@@ -25,6 +25,9 @@ build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
      and links OUT/fw89-<board>.elf;
   5. the image size is checked against the fw region, and fw89img mkimage writes
      OUT/fw89-<board>.img.
+  6. installed builds publish a portable ZIP for each phone under OUT/flasher/<phone>/.
+     FW89_FULLFLASH_<PHONE> also generates private Flasher buffers beside the ZIP.
+     A default release build includes the full S66 (sgold-132x176).
 flash and run put a sieffs volume in the data region (/data is the phones' own file system,
 D67, D68; the image is made by the driver's tools/sieffsimg, built into build/tools/mksieffs, in
 the board's layout: ELKA on the EL71, SGOLD2 on the S75) holding the sample music of assets/samples/ in /data/music/samples/ (D37) and, with --data-dir,
@@ -640,16 +643,27 @@ def build_image(name, debug, fresh, jobs):
     phone's view of it. check.sh's builds may ask for one image from two phones at once: one
     build at a time."""
     image = image_for(name) if name in BOARDS else name
-    if image not in SHARED_IMAGES:
-        return build_fw89(image, debug, fresh, jobs)
+    if __package__:
+        from . import flasher_kit
+    else:
+        import flasher_kit
     lock_path = ROOT / 'build' / f'{out_dir(image, debug).name}.lock'
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with open(lock_path, 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        img = build_fw89(image, debug, fresh, jobs)
-        for board in SHARED_IMAGES[image]:
-            publish(image, board, debug)
-        log(f'{img.relative_to(ROOT)} for {", ".join(SHARED_IMAGES[image])}')
+        phones = phones_of(image)
+        try:
+            for board in phones:
+                flasher_kit.clear(out_dir(board, debug), board)
+            img = build_fw89(image, debug, fresh, jobs)
+            for board in phones:
+                if image in SHARED_IMAGES:
+                    publish(image, board, debug)
+                archive = flasher_kit.publish(out_dir(board, debug), board,
+                                               os.environ.get(f'FW89_FULLFLASH_{board.upper()}'))
+                log(f'portable kit: {archive}')
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            raise BuildError(f'{image} Flasher kit: {exc}') from exc
         return img
 
 
@@ -949,6 +963,8 @@ def main():
             sys.exit('fw89: error: --config nsh --ram is only available for --board s66')
     if a.cmd != 'run' and not a.board:
         a.board = list(BOARDS)
+        if a.cmd == 'build' and CONFIG == 'fw89' and not RAM and not a.debug:
+            a.board.append('sgold-132x176')
     # scripts/check.sh builds what its emulator tests share before they run in parallel.
     if os.environ.get('FW89_CHECK_PARALLEL') and (
             a.cmd in ('build', 'clean') or (a.cmd == 'run' and not a.no_build) or

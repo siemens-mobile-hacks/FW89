@@ -11,6 +11,8 @@ For each board it builds, from the current tree (debug builds):
   - the memory-card image: sdcard/<b>/fw89.img (EL71, S75), the same payload; the image it
     replaces is kept as fw89-previous.img;
   - the emulator's whole flash: emu/fw89-<b>-emu.bin (no .esn: FW89 doesn't use the ESN or IMEI).
+  - a portable flasher/<board>/FW89-<board>-Flasher.zip. S66 publishes the release
+    Flasher kit only and keeps its dedicated RAM loader and diagnostic files.
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on every board,
 card boot on the EL71 and S75; a failure is retried once alone) and installs only the boards whose
 tests all passed. It recomputes every SHA256SUMS in the kit and writes BUILD.txt.
@@ -31,7 +33,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BOARDS = ('el71', 's75', 's68')
+BOARDS = ('el71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
 TEST_TIMEOUT = 1200
@@ -91,6 +93,16 @@ def build(board, out, logs, env):
     """Every image of one board into OUT/<board>/; returns {kit path: built file}."""
     py = sys.executable
     fw = [py, 'tools/fw89.py']
+    name = f'FW89-{board}-Flasher.zip'
+    folder = 'sgold-132x176' if board == 's66' else f'{board}-debug'
+    archive = ROOT / 'build' / folder / 'flasher' / board / name
+    portable = {f'flasher/{board}/{name}': archive}
+    if board == 's66':
+        log = logs / 'build-s66-flash.log'
+        say('s66: build installed release and Flasher kit')
+        if run(fw + ['build', '--board', folder], log, env):
+            raise KitError(f's66: installed build failed, see {log}')
+        return portable
     steps = [('ram', fw + ['build', '--board', board, '--ram', '--debug']),
              ('flash', fw + ['build', '--board', board, '--debug']),
              ('emu', fw +['flash', '--board', board, '--debug', '--base', str(base(env, board, emu=True)),
@@ -106,12 +118,17 @@ def build(board, out, logs, env):
         files['s68/fw89-s68-cs2.bin'] = ram
     if board in CARD_BOARDS:
         files[f'sdcard/{board}/fw89.img'] = ram
-    return files
+    return {**files, **portable}
 
 
 def tests(board, kit, out, env):
     """(name, command) of every acceptance test of one board."""
     py = sys.executable
+    if board == 's66':
+        if not env.get('FW89_FULLFLASH_S66'):
+            return []
+        return [('s66-full', [py, 'test/emu/sgold_full.py', '--board', board,
+                              '--no-build', '--name', 'kit-s66-full'])]
     t = [(f'{board}-ram', [py, 'test/emu/ramboot_test.py', '--board', board, '--payload', 'fw89',
                            '--no-build', '--name', f'kit-{board}-ram'])]
     if board in CARD_BOARDS:
@@ -181,6 +198,9 @@ def build_loader(kit, out, logs, env):
 
 def install_loader(kit, loader, boards):
     """Only switch the current full FW89 payloads, keeping the kit's port and speed options."""
+    boards = [b for b in boards if b != 's66']
+    if not boards:
+        return
     scripts = {}
     for board in boards:
         path = kit / f'{board}.sh'
@@ -233,7 +253,16 @@ def install(kit, files):
 def sums(kit):
     """Recompute each SHA256SUMS (paths relative to the kit), adding a card's fw89-previous.img."""
     for f in sorted(kit.rglob('SHA256SUMS')):
-        if 'node_modules' in f.parts:
+        if 'node_modules' in f.parts or 'flasher' in f.relative_to(kit).parts or any(
+                part.startswith('flasher-') for part in f.relative_to(kit).parts):
+            continue
+        if (f.parent == kit / 'emu' or f.parent == kit / 'emu/s66'):
+            # The emulator ZIP uses filenames relative to its own directory.
+            paths = sorted(f.parent.glob('fw89-*-emu.bin'))
+            if paths:
+                f.write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n'
+                                     for p in paths))
+            continue
             continue
         paths = [line.split('  ', 1)[1] for line in f.read_text().splitlines() if '  ' in line]
         prev = f.parent / 'fw89-previous.img'
@@ -270,13 +299,16 @@ def main():
     logs.mkdir(parents=True)
     say(f'FW89 {rev}, boards {" ".join(boards)}, kit {kit}')
 
-    loader = build_loader(kit, out, logs, env)
+    loader = build_loader(kit, out, logs, env) if any(b != 's66' for b in boards) else None
     if a.loader_only:
         install_loader(kit, loader, boards)
         say('installed ram89 only, images unchanged')
         return 0
-    env['FW89_RAM_LOADER'] = str(loader)
+    if loader:
+        env['FW89_RAM_LOADER'] = str(loader)
     for b in boards:
+        if b == 's66':
+            continue
         base(env, b)
         base(env, b, emu=True)
     files = {}
@@ -287,8 +319,11 @@ def main():
         passed = {b: None for b in boards}
     else:
         all_tests = [t for b in boards for t in tests(b, kit, out, env)]
-        result = run_tests(all_tests, logs, env)
-        passed = {b: all(ok for n, ok in result.items() if n.startswith(b + '-')) for b in boards}
+        result = run_tests(all_tests, logs, env) if all_tests else {}
+        passed = {}
+        for board in boards:
+            checks = [ok for n, ok in result.items() if n.startswith(board + '-')]
+            passed[board] = all(checks) if checks else None
 
     installed = [b for b in boards if passed[b] is not False]
     if installed:
@@ -297,8 +332,8 @@ def main():
         install(kit, files[b])
     sums(kit)
     now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
-    status = {None: 'built, NOT tested (--quick)', True: 'emulator tests PASS', False: 'emulator tests FAIL: not installed'}
-    report = [f'FW89 {rev}, built {now} by tools/kit.py (debug builds).', '']
+    status = {None: 'built, no emulator tests', True: 'emulator tests PASS', False: 'emulator tests FAIL: not installed'}
+    report = [f'FW89 {rev}, built {now} by tools/kit.py (debug builds, S66 Flasher release).', '']
     for b in boards:
         report.append(f'{b}: FW89 {rev if b in installed else "unchanged"}, {status[passed[b]]}')
         if b in installed:
@@ -307,7 +342,7 @@ def main():
     keep = [line for line in old.splitlines() if line.split(':')[0] not in boards and not line.startswith('  ')]
     (kit / 'BUILD.txt').write_text('\n'.join(report + [line for line in keep if line]) + '\n')
     readme = kit / 'emu/README.txt'
-    if readme.exists() and installed:
+    if readme.exists() and any(b != 's66' for b in installed):
         text = readme.read_text().split('\n', 1)
         text[0] = f'FW89 in the emulator (pmb887x-emu), built {now[:10]} from FW89 {rev}, debug builds.'
         readme.write_text('\n'.join(text))
