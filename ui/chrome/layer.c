@@ -761,7 +761,12 @@ void ui_shutdown_show(bool restart, int step) {
 /* The steps follow powerd's order: audio stops, then the files are synced. The UI stops audiod
    itself while "Stopping audio" shows; powerd syncs after the UI has asked and stopped drawing. */
 static void wind_down(bool restart) {
-#ifdef FW89_SGOLD_FULL
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	/* Neither PMIC shutdown nor restart is part of the S66 cable image.
+	 * Refuse before entering the modal sequence that freezes rendering. */
+	ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
+	return;
+#elif defined(FW89_SGOLD_FULL)
 	/* Only the off sequence is qualified on S66. */
 	if (restart) {
 		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
