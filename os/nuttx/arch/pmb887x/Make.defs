@@ -71,9 +71,14 @@ CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c lagtrace.c gfxstats.c
-ifneq ($(FW89_GFX_PROTO),)
-gfxstats$(OBJEXT): CFLAGS += -DGFX_PROTO_DEFAULT=$(FW89_GFX_PROTO)
-endif
+# The display-path spike's starting switches (os/nuttx/adapters/gfxstats.c); the stamp named
+# after the mask rebuilds the object when it changes.
+GFX_PROTO_MASK = $(if $(FW89_GFX_PROTO),$(FW89_GFX_PROTO),0)
+gfxstats$(OBJEXT): CFLAGS += -DGFX_PROTO_DEFAULT=$(GFX_PROTO_MASK)
+gfxstats$(OBJEXT): gfx_proto_$(GFX_PROTO_MASK).stamp
+gfx_proto_$(GFX_PROTO_MASK).stamp:
+	$(Q) rm -f gfx_proto_*.stamp
+	$(Q) touch $@
 # The resolver's name servers for services (platform/net.h), the one place with NuttX's headers.
 CHIP_CSRCS += net.c
 CHIP_CSRCS += input.c input_core.c names.c board.c platform_board.c
