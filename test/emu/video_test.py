@@ -223,6 +223,31 @@ class Video:
         out = self.run.cmd('heap', r'fw89: heap [^\n]*\n', 20) or ''
         m = re.search(r'fw89: heap ([^\n]*)', out)
         print(f'heap: {m.group(1) if m else "?"}', flush=True)
+        free = re.search(r'free=(\d+)', out)
+        return int(free[1]) if free else None
+
+    def hide(self):
+        """END leaves the app in the switcher but releases its decoder for other apps."""
+        before = self.heap()
+        if not uidemo.emu_ok('key', self.name, f'{QEMU_KEYS["END_CALL"]}:150'):
+            return self.fail('hide: END key failed')
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            out = self.run.cmd('ui-state', r'ui-state: [^\n]*\n', 10) or ''
+            if 'ui-state: home ' in out:
+                break
+            time.sleep(0.2)
+        else:
+            return self.fail('hide: did not return home')
+        st = self.state()
+        if not st or st['state'] != 'closed':
+            return self.fail(f'hide: decoder still open ({st})')
+        after = self.heap()
+        # The four 32 KiB file windows alone account for 128 KiB.
+        if before is None or after is None or after - before < 128 * 1024:
+            return self.fail(f'hide: free heap {before} -> {after}')
+        print(f'heap: hiding video released {after - before} bytes', flush=True)
+        return True
 
     def open(self, path, wait=30):
         self.heap()
@@ -781,6 +806,7 @@ def main():
             v.huge()
         elif a.only == 'overlay':
             v.overlay()
+            v.hide()
         elif a.only == 'codecs':
             v.codecs()
             v.deep()
@@ -797,6 +823,7 @@ def main():
             v.fullscreen()
             v.orient()
             v.overlay()
+            v.hide()
             v.audio()
     finally:
         uidemo.emu_ok('stop', name)
