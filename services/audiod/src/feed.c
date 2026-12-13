@@ -21,7 +21,7 @@ struct audiod_feed {
 	uint64_t wr;  /* bytes written */
 	uint64_t pos; /* the reader's position */
 	uint64_t hi;  /* the furthest the reader has read */
-	bool ended, aborted;
+	bool ended, aborted, read_aborted;
 };
 
 struct audiod_feed *audiod_feed_create(size_t cap, const struct audiod_feed_info *info) {
@@ -138,6 +138,13 @@ void audiod_feed_abort(struct audiod_feed *f) {
 	set_flag(f, &f->aborted);
 }
 
+bool audiod_feed_read_aborted(struct audiod_feed *f) {
+	pthread_mutex_lock(&f->mu);
+	bool cancelled = f->read_aborted;
+	pthread_mutex_unlock(&f->mu);
+	return cancelled;
+}
+
 static ssize_t feed_read(void *ctx, void *buf, size_t n) {
 	struct audiod_feed *f = ctx;
 	ssize_t r;
@@ -145,9 +152,10 @@ static ssize_t feed_read(void *ctx, void *buf, size_t n) {
 	pthread_mutex_lock(&f->mu);
 	while (!f->aborted && f->pos >= f->wr && !f->ended)
 		pthread_cond_wait(&f->cv, &f->mu);
-	if (f->aborted)
+	if (f->aborted) {
+		f->read_aborted = true;
 		r = -1;
-	else if (f->pos >= f->wr)
+	} else if (f->pos >= f->wr)
 		r = 0;
 	else {
 		uint64_t avail = f->wr - f->pos;

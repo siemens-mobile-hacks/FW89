@@ -608,8 +608,8 @@ static void test_player_basic(void) {
 	CHECK(e >= 0 && ev.m[e].u.error.error == -ENOENT && ev.m[e].u.error.where == AUDIOD_AT_READ);
 	CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_FILE);
 
-	/* Video close and seek abort a live feed before stopping audiod. The decoder
-	   waiting for more bytes can report a read error during that interval. */
+	/* Video close and seek abort a live feed before stopping audiod. A blocked
+	   read is cancelled. Delay stop until the decoder has handled the cancellation. */
 	struct audiod_feed_info pcm = {.format = TAGS_FMT_WAV, .channels = 2, .sample_rate = 44100};
 	struct audiod_feed *live = audiod_feed_create(
 	        AUDIOD_FEED_BACK + AUDIOD_FEED_LOOKAHEAD + 8192, &pcm);
@@ -630,11 +630,50 @@ static void test_player_basic(void) {
 		CHECK_INT(player_open(p, 1, wpath("a44.wav"), feed_track + 1, false), -ECANCELED);
 		player_status(p, &st);
 		CHECK(st.track == feed_track && !st.has_next);
+		CHECK(!audiod_feed_read_aborted(live));
 		audiod_feed_abort(live);
-		WAIT_UNTIL((e = find_event(&ev, AUDIOD_EVT_ERROR, before)) >= 0);
-		CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_DECODE &&
-		        ev.m[e].u.error.source == AUDIOD_ERROR_FEED);
+		CHECK_INT(player_wait_idle(p, 20000), 0);
+		CHECK(audiod_feed_read_aborted(live));
+		CHECK(find_event(&ev, AUDIOD_EVT_ERROR, before) < 0);
 		player_stop(p);
+		audiod_feed_unref(live);
+	}
+
+	/* An ended feed missing its WAV header is a real I/O error. */
+	live = audiod_feed_create(AUDIOD_FEED_BACK + AUDIOD_FEED_LOOKAHEAD + 1, &pcm);
+	CHECK(live);
+	if (live) {
+		before = ev.n;
+		audiod_feed_end(live);
+		CHECK_INT(player_open_feed(p, live, 0, true), -EIO);
+		audiod_feed_abort(live);
+		CHECK(!audiod_feed_read_aborted(live));
+		e = find_event(&ev, AUDIOD_EVT_ERROR, before);
+		CHECK(e >= 0 && ev.m[e].u.error.error == -EIO &&
+		        ev.m[e].u.error.source == AUDIOD_ERROR_FEED);
+		audiod_feed_unref(live);
+	}
+
+	/* The WAV header opens, but the first IMA ADPCM block has an invalid step
+	   index (89). Decoder errors from the feed must still reach the caller. */
+	static const uint8_t bad_block[] = {
+	        'R', 'I', 'F', 'F', 56, 0, 0, 0, 'W', 'A', 'V', 'E',
+	        'f', 'm', 't', ' ', 20, 0, 0, 0, 0x11, 0, 2, 0, 0x44, 0xac, 0, 0,
+	        0x40, 0x32, 1, 0, 16, 0, 4, 0, 2, 0, 9, 0,
+	        'd', 'a', 't', 'a', 16, 0, 0, 0,
+	        0, 0, 89, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+	live = audiod_feed_create(AUDIOD_FEED_BACK + AUDIOD_FEED_LOOKAHEAD + 1, &pcm);
+	CHECK(live);
+	if (live) {
+		before = ev.n;
+		CHECK_INT(audiod_feed_put(live, NULL, 0, bad_block, sizeof(bad_block)), 0);
+		audiod_feed_end(live);
+		CHECK_INT(player_open_feed(p, live, 0, true), 0);
+		CHECK_INT(player_wait_idle(p, 20000), 0);
+		e = find_event(&ev, AUDIOD_EVT_ERROR, before);
+		CHECK(e >= 0 && ev.m[e].u.error.error == -EBADMSG &&
+		        ev.m[e].u.error.where == AUDIOD_AT_DECODE &&
+		        ev.m[e].u.error.source == AUDIOD_ERROR_FEED);
 		audiod_feed_unref(live);
 	}
 

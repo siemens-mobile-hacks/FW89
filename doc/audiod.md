@@ -41,9 +41,10 @@ The UI still delivers every error as a playback event. Only failure of a file op
 for current playback shows the file warning. A failed preload leaves the current song
 playing and mediad can retry the next song at the transition. Video feeds and Java
 MIDI data have their own callers. In particular, the video player's `audio_stop`
-aborts its feed before requesting stop. The blocked reader can wake and report
-a decode error before that request arrives. The source travels with the error
-even if the UI receives it after playback has stopped.
+aborts its feed before requesting stop. A reader that wakes because of the abort
+records the cancelled read. In this case audiod skips the resulting decoder I/O
+error. A later stop cannot hide an earlier failure. The source travels with each
+error even if the UI receives it after playback has stopped.
 
 The debug line `audio: error ... source=... where=... track=...`
 omits filenames. Source 1 is the current file (including a MIDI file), 2 a preload,

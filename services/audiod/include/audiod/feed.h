@@ -63,6 +63,8 @@ void audiod_feed_end(struct audiod_feed *f);
 /* Fails the reader's waiting and future reads (before a stop or seek of the track it plays,
    so audiod's decoder never waits for a writer that has stopped). */
 void audiod_feed_abort(struct audiod_feed *f);
+/* True once a read has failed because of an explicit abort. */
+bool audiod_feed_read_aborted(struct audiod_feed *f);
 
 /* Reader, audiod: a dec_reader over the feed (blocking read; seek within the kept bytes or
    ahead; size: unbounded). */

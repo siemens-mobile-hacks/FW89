@@ -564,7 +564,9 @@ static void *decode_main(void *arg) {
 			pthread_cond_broadcast(&p->out_cv);
 			continue;
 		}
-		if (n < 0)
+		/* A video stop or seek can cancel a blocked read before STOP reaches us.
+		   Check what the reader saw, since a later abort can race a genuine error. */
+		if (n < 0 && !(n == DEC_ERR_IO && t->feed && audiod_feed_read_aborted(t->feed)))
 			emit_error(p, dec_errno(n), AUDIOD_AT_DECODE, t->id,
 			        t->feed ? AUDIOD_ERROR_FEED : AUDIOD_ERROR_FILE);
 		advance(p);
