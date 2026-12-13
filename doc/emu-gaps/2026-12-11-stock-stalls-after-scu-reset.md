@@ -51,3 +51,25 @@ FW89 RAM boot then *Restart*: `test/emu/restart_test.py --board el71 --mode ram`
 Whether the stock starts after FW89's restart can't be checked in the emulator;
 `restart_test.py` checks the boot ROM's pass and the stock's PM_WADOG take-over, and that FW89
 wrote the stock's restart sequence. The owner's phone decides (tmp/NEXT-el71-restart.txt).
+
+## Patched EL71 control, 2026-12-13
+
+The owner's cable boot case uses EL71v45 with the SD startup hook and Evgr's SDHC
+patch 10541 v1.5. With a disposable copy of that flash as `$PATCHED`, the kit's
+`ram89.mjs` as `$FW89_RAM_LOADER` and the matching cable payload in the build tree,
+run from the repository root
+
+```sh
+python3 test/emu/sdboot_test.py --board el71 --name coldhc --flash "$PATCHED" \
+  --payload build/el71-ram-debug/fw89-el71.bin --card sdhc
+python3 test/emu/restart_test.py --board el71 --mode ram --no-build --name warmhc \
+  --base "$PATCHED" --sdcard "$PWD/build/run/coldhc-card.img"
+```
+
+With kit `ce611d9`, cold boot on the 4 GiB card reached the FW89 banner at 32.344 s
+(115165 baud). Cable boot followed by the menu restart wrote SCU_RST_CON at 76.626 s,
+450 ms after the last PM_WADOG edge. The boot ROM ran and the stock took PM_WADOG
+over at 76.747 s, then toggled it once. The same stall occurs without 10541 on a
+directory card. The RAM test ends at takeover. It cannot demonstrate another SD boot
+or reproduce the physical host's serial port across reset. The test now also checks
+the EL71 light shutdown before reset, which the old kit fails.

@@ -32,6 +32,7 @@ static int writes;
 static int fail_in = -1;  /* the write after this many more fails (-1: none) */
 static bool fail_applied; /* the failing write still reached the PMIC: a timeout after the end */
 static bool held_off = true;
+static bool fail_read, stuck_boost, drained;
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
 	uint32_t first = GPIO_BASE + 0x20;
@@ -46,7 +47,11 @@ int hal_pmic_init(void) {
 }
 
 int hal_pmic_read(uint8_t reg, uint8_t *value) {
+	if (fail_read)
+		return -ETIMEDOUT;
 	*value = pmic[reg];
+	if (reg == CONTROL && stuck_boost)
+		*value |= D1094XX_LIGHT_CONTROL_LED2_EN;
 	return 0;
 }
 
@@ -83,7 +88,8 @@ bool hal_w2182_flash_held_off(void) {
 }
 
 void hal_msleep(uint32_t ms) {
-	(void)ms;
+	if (ms == 20 && pmic[CONTROL] == 0x3A && pmic[PWM1])
+		drained = true;
 }
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
@@ -174,11 +180,31 @@ static void test_s75_refused(void) {
 }
 #endif
 
+static void test_boost_off(void) {
+	for (int at = 0; at < 3; at++) {
+		CHECK_INT(hal_light_display(8), 0);
+		fail(at, false);
+		CHECK_INT(hal_light_boost_off(), -ETIMEDOUT);
+	}
+	fail_read = true;
+	CHECK_INT(hal_light_boost_off(), -ETIMEDOUT);
+	fail_read = false;
+	stuck_boost = true;
+	CHECK_INT(hal_light_boost_off(), -EIO);
+	stuck_boost = false;
+
+	CHECK_INT(hal_light_display(8), 0);
+	drained = false;
+	CHECK_INT(hal_light_boost_off(), 0);
+	CHECK(drained && dark() && pmic[D1094XX_LIGHT_PWM2] == 0);
+}
+
 int main(void) {
 	test_on_off_on();
 	test_failed_on();
 	test_failed_level();
 	test_failed_off();
+	test_boost_off();
 #if FW89_IMAGE_HAS_S75
 	test_s75_refused();
 #endif

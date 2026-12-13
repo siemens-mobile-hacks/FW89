@@ -122,6 +122,50 @@ toggles it once and stalls in its idle loop
 ([../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md)).
 From the FW89 flash image the restart starts FW89 again on all three boards.
 
+### EL71 restart report 2026-12-13
+
+The owner ran kit `ce611d9` over the cable, with the SD boot patch and Evgr's 10541
+installed and a card containing a valid `fw89.img`. After *Restart* the screen stayed
+black, then the owner heard a crash sound. A possible flash LED pulse lasting less
+than a second was also reported, with uncertainty. The last console lines were
+
+```text
+powerd: restart request
+powerd: sync
+powerd: stack 3552 of 16360 before the restart
+power: restart: SCU reset as the stock's (PM_WADOG low >= 450 ms, caches and MMU off, flash async, clocks on the oscillator)
+```
+
+This leaves 12,808 bytes of powerd stack at the report. The method line in
+`platform/power/power.c` precedes the console drain and `hal_scu_reset()`. Neither
+the line nor the sound locates the failure relative to the reset or the SD hook.
+
+On a reset the boot ROM starts from flash (facts 24–26). The cable loader does a
+single upload followed by console forwarding (kit `ram89/ram89.mjs`, `el71.sh`).
+The EL71v45 stock start-mode decision at A0548AB4 ([charging fact 25](charging.md))
+matters here. The MMI handler A0506E50 calls the startup CSM creator A05C0B3C in
+normal mode 0x12, with separate paths for charge-only and RTC. The SD patch hooks
+the creator's onCreate slot A083054C to A1400000 (kit `vkp/NOTES.md`, startup CSM
+slots). Thus normal startup can load the card before the animation. A dark screen
+doesn't distinguish these stages. The card boot console uses 115200 baud even when
+the preceding cable upload used the kit default of 1625000.
+
+The flash and display share VBOOST ([board facts 49, 52, 63](board-el71.md)).
+The old EL71 trace shows PWM1 zero before LED2 disable, without verification.
+FW89 now uses `hal_light_boost_off()` before reset. It disables LED2, allows 20 ms
+for any lit backlight to drain the supply, writes both PWM levels to zero and
+checks LED2 by reading LIGHT_CONTROL ([display facts 34–35](display.md),
+[PMIC fact 28](pmic.md)). A failed check selects switch-off. This guards the pin
+transition. Readback cannot establish the capacitor voltage or identify the cause
+of the sound. The SCU sequence and restart slots are unchanged.
+
+The [emulator controls](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md)
+cannot establish whether the phone reached the hook. The [PMIC window](../emu-gaps/2026-12-11-restart-hides-pmic-window.md)
+also remains untested on this path. Useful hardware evidence would be the next
+PMIC turn-off reason and a passive 115200-baud capture after the reset. A stock
+startup control with the same card but `fw89.img` temporarily renamed while off
+would separate loading that image from earlier steps, without changing flash.
+
 ## How long FW89 has
 
 | Watchdog | Deadline | Confidence |

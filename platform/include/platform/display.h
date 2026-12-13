@@ -75,3 +75,7 @@ int display_sleep(bool sleep);
 #endif
 int display_backlight_set(unsigned int level);
 unsigned int display_backlight_get(void);
+
+/* Final step before reset. EL71 rejects further light-on requests and checks that
+ * EXTBOOST_EN reads clear. On failure switch off instead of resetting the GPIOs. */
+int display_backlight_prepare_reset(void);

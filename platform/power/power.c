@@ -175,7 +175,10 @@ void power_off(void) {
 /* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
 void power_restart(void) {
 	dsp_pcm_shutdown();
-	display_backlight_set(0);
+	if (display_backlight_prepare_reset() < 0) {
+		hal_log(HAL_LOG_ERR, "power: restart: boost not confirmed off, switching off");
+		power_off();
+	}
 	hal_log(HAL_LOG_INFO,
 	        "power: restart: SCU reset as the stock's (PM_WADOG low >= 450 ms, caches and MMU off, "
 	        "flash async, clocks on the oscillator)");

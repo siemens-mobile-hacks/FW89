@@ -32,6 +32,8 @@ static struct {
 	uint32_t id;
 	const char *detected;
 	unsigned int backlight;
+	hal_mutex_t light_lock;
+	bool restarting;
 	uint64_t start_us;
 	uint32_t last_us;
 	uint32_t stat_t0, stat_px;
@@ -124,6 +126,8 @@ int display_init(void) {
 		return ret;
 	if (blit_init() < 0)
 		hal_log(HAL_LOG_WARN, "display: no DMA channel for blits");
+	if (fw89_board_is(FW89_PHONE_EL71))
+		hal_mutex_init(&st.light_lock);
 	st.ready = true;
 	hal_log(HAL_LOG_INFO, "display: %s %ux%u", PANEL->name, PANEL->width, PANEL->height);
 	return 0;
@@ -241,9 +245,32 @@ int display_backlight_set(unsigned int level) {
 		return -EINVAL;
 	if (!st.ready)
 		return -ENODEV;
-	int ret = hal_light_display(backlight_pwm[level]);
+	if (fw89_board_is(FW89_PHONE_EL71))
+		hal_mutex_lock(&st.light_lock);
+	int ret = st.restarting && level ? -EBUSY : hal_light_display(backlight_pwm[level]);
 	if (ret == 0)
 		st.backlight = level;
+	if (fw89_board_is(FW89_PHONE_EL71))
+		hal_mutex_unlock(&st.light_lock);
+	return ret;
+}
+
+int display_backlight_prepare_reset(void) {
+	if (!fw89_board_is(FW89_PHONE_EL71)) {
+		display_backlight_set(0);
+		return 0;
+	}
+	/* VBOOST also feeds the flash LED (doc/hw/board-el71.md facts 49, 52, 63).
+	   Let the lit backlight drain it and verify LED2 off before resetting the pins.
+	   A console restart can race powerd, including during the console drain. */
+	if (!st.ready)
+		return hal_light_boost_off();
+	hal_mutex_lock(&st.light_lock);
+	st.restarting = true;
+	int ret = hal_light_boost_off();
+	if (ret == 0)
+		st.backlight = 0;
+	hal_mutex_unlock(&st.light_lock);
 	return ret;
 }
 
