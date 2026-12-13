@@ -5,7 +5,18 @@
 - Found by: the EL71 restart task (2026-12-11)
 - Status: open
 
-## What happens
+## Correction, 2026-12-13
+
+The earlier observation of a dark display and no further watchdog edges did
+not distinguish a stall from a deliberate switch-off. An EL71v45 RAM restart
+with PMIC tracing now shows stock reading END released and requesting power-off
+through POWER 0x0E = 0x14 ([watchdog.md](../hw/watchdog.md) fact 33).
+The reproducer below calls the pre-reset routine directly. It skips the
+restart record written by the normal mode manager (facts 31–32), so it
+cannot establish that a stock-initiated normal-mode restart stalls. The earlier
+traces without PMIC evidence remain inconclusive.
+
+## Original observation
 
 After a write of SCU_RST_CON = 0 (the stock's own restart, [../hw/watchdog.md](../hw/watchdog.md)
 facts 24-30) the boot ROM, the bootcore and the stock firmware start again, but the stock stops
@@ -16,7 +27,7 @@ again; once every 20 s it reads its restart-record slot (A05488B0 via A05488C4).
 PMIC would switch it off about 3 s later. It is the same whether the stock itself or FW89 resets,
 and with FW89's leftovers in SRAM or not (the record slot is all zero after the stock's run).
 
-## What should happen
+## Original expectation
 
 The stock restarts itself this way in normal use (its fatal exit and A0549404's mode changes,
 watchdog.md fact 25), so on a phone it starts again. In the emulator a cold start reaches the idle

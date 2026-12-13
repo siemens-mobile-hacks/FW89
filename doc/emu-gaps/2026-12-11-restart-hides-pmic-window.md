@@ -1,4 +1,4 @@
-# A restart through SCU_RST_CON always succeeds: no PMIC window, every block reset, END held
+# SCU reset bypasses the PMIC window and resets every emulated block
 
 - Phone(s): el71, s75, s68
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19, binary build-fresh/pmb887x-emu
@@ -8,10 +8,8 @@
 ## What happens
 
 A write of SCU_RST_CON with ENDINIT clear resets the whole emulated machine
-(`qemu_system_reset_request`): CGU, EBU, GPIO, the flash and the CPU, and the board holds END
-again for 5 s as at power-on. Whatever state the firmware leaves, the boot ROM, the bootcore and
-the firmware start again. Three things that can stop a real phone from coming back are therefore
-invisible:
+(`qemu_system_reset_request`), including CGU, EBU, GPIO, the flash and the CPU.
+The boot ROM and bootcore run again. Two uncertainties remain for a real phone.
 
 1. The PMIC window watchdog isn't modelled (known: [2026-12-06-pmic-d1094xx.md](2026-12-06-pmic-d1094xx.md)).
    An edge on PM_WADOG at the reset (the pin going tristate while high) followed by the firmware's
@@ -19,9 +17,16 @@ invisible:
 2. Which blocks a real RST_CON reset resets is unknown. The stock puts the clocks on the
    oscillator and the flash window back to asynchronous slow timing before it resets
    ([../hw/watchdog.md](../hw/watchdog.md) facts 29-30), as if it couldn't rely on it.
-3. END is held after the reset, so a firmware that switches off when started without the key
-   can't be seen (known: [../research/emulator-audit.md](../research/emulator-audit.md), "END
-   held at startup").
+
+### Correction, 2026-12-13
+
+The initial report also claimed END would be pressed again for five seconds.
+In pmb887x-emu `1c52d6433a` (QEMU `8d09f959fd`), `qemu/hw/arm/pmb887x/board.c`
+calls startup initialization once at machine creation (line 382). The CPU reset
+handler (lines 72–77) does not repeat it. The activation and release timers in
+`board/startup.c` (lines 26–40, 89–95) run once. Both RAM restart traces show
+END released at the stock key check. The EL71 then requested power-off
+([watchdog.md](../hw/watchdog.md) fact 33).
 
 ## What should happen
 
@@ -31,7 +36,6 @@ invisible:
 2. Unknown for hardware: a datasheet or a bare-metal test on a phone (write CGU_CON1 to a PLL
    setting, reset through RST_CON, read CGU_CON1 in a payload loaded again by boot.sh) would settle
    it.
-3. END not held after an SCU reset: nobody presses the key.
 
 ## Minimal reproducer
 
