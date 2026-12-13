@@ -363,6 +363,36 @@ static void test_empty_at_rest(void) {
 	CHECK(!gauge_empty(&g));
 }
 
+/* A second voltage dip must earn the full hold again, even across a clock wrap. */
+static void test_floor_hold(void) {
+	struct gauge g;
+	const int floor = prof.cutoff_floor_mv;
+	uint32_t t = UINT32_MAX - GAUGE_FLOOR_HOLD_MS / 2;
+
+	gauge_init(&g, &prof);
+	gauge_add(&g, floor, false, true, t - 10000);
+	gauge_add(&g, floor + 1, false, true, t - 8000);
+	gauge_add(&g, floor + 1, false, true, t - 6000);
+	CHECK(g.median > floor);
+	gauge_add(&g, floor, false, true, t - 2000);
+	gauge_add(&g, floor, false, true, t);
+	CHECK_INT(g.median, floor);
+	gauge_add(&g, floor, false, true, t + GAUGE_FLOOR_HOLD_MS - 1);
+	CHECK(!gauge_empty(&g));
+	gauge_add(&g, floor, false, true, t + GAUGE_FLOOR_HOLD_MS);
+	CHECK(gauge_empty(&g));
+
+	/* The charger cancels a pending floor condition, even at a sustained low voltage. */
+	gauge_reset(&g);
+	hold(&g, floor, false, true, GAUGE_FLOOR_HOLD_MS - 2000);
+	hold(&g, floor, true, true, GAUGE_EMPTY_HOLD_MS);
+	CHECK(!gauge_empty(&g));
+	hold(&g, floor, false, true, GAUGE_FLOOR_HOLD_MS - 2000);
+	CHECK(!gauge_empty(&g));
+	add(&g, floor, false, true);
+	CHECK(gauge_empty(&g));
+}
+
 /* Under a steady load whose sag was learned, a rested estimate that falls below the cut-off while
    the readings stay above the floor: the level comes down a point a minute and the battery is
    empty only once it is 0, without a jump. */
@@ -772,6 +802,7 @@ int main(void) {
 	test_fall_rate();
 	test_owner_2026_12_12();
 	test_empty_at_rest();
+	test_floor_hold();
 	test_empty_estimate();
 	test_discharge();
 	test_alerts();

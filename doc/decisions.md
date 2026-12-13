@@ -1141,10 +1141,9 @@ entries the image header allows: a new S75 region needs a header format change.
   once the level has come down to 0 (at most 1 point a minute, so no jump from 60 % to 0 %); or,
   held for 10 s, the reading at any load at the floor, the lowest loaded cut-off the stock
   adapts to (EL71 3210, S75 3190, S68 3180 mV; board key `cutoff_floor_mv` replaces
-  `cutoff_loaded_mv`). The floor keeps a deep discharge or a brown-out during a flash write from
-  happening when the estimate is wrong; it switches off from any level. For the owner: whether
-  the floor is high enough on an aged cell (a reading under load of 3.21 V while writing the FFS)
-  is a hardware question; raising it only moves the switch-off earlier.
+  `cutoff_loaded_mv`). The floor triggers shutdown from any level to reduce the risk of deep
+  discharge or a brown-out when the estimate is wrong. FW89 chose both hold times. Whether
+  the floor leaves enough margin for flash writes on an aged cell still needs hardware validation.
 - Charge-only start: the DSP, audiod, mediad and telephony start on a separate thread once END is
   held; the debug console stays usable; removing the charger switches off.
 - Defaults: brightness 5 (D26), backlight 30 s, keypad lock 60 s. *Amended 2026-12-10 (owner):*
