@@ -15,6 +15,16 @@
 
 #define SYS_COUNT (FW89_SYS_RAM_WIDGET + 1)
 
+/* The running clock's caps (D65), fastest first. */
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+#define CPU_DEFAULT_MHZ 104
+static const int16_t cpu_caps[] = {CPU_DEFAULT_MHZ, 52, 26};
+#else
+#define CPU_DEFAULT_MHZ 208
+static const int16_t cpu_caps[] = {CPU_DEFAULT_MHZ, 104, 52};
+#endif
+#define N_CPU_CAPS (sizeof(cpu_caps) / sizeof(cpu_caps[0]))
+
 static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_LANGUAGE] = 0,
         [FW89_SYS_CLOCK_24H] = 1,
@@ -30,7 +40,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_KEY_CLICKS] = 0,
         [FW89_SYS_SLIDER_LOCK] = 1,
         [FW89_SYS_CPU_WIDGET] = 0,
-        [FW89_SYS_CPU_MAX_MHZ] = 208,
+        [FW89_SYS_CPU_MAX_MHZ] = CPU_DEFAULT_MHZ,
         [FW89_SYS_RAM_WIDGET] = 0,
 };
 static bool setting; /* inside st_set: its own FW89_EV_SETTING needs no reading back */
@@ -533,10 +543,6 @@ static const struct fw89_screen_def storage_def = {
 
 /* --- Processor ----------------------------------------------------------------------------- */
 
-/* The running clock's caps (D65), fastest first. */
-static const int16_t cpu_caps[] = {208, 104, 52};
-#define N_CPU_CAPS (sizeof(cpu_caps) / sizeof(cpu_caps[0]))
-
 static const char *mhz_text(char *buf, size_t len, const char *key, int32_t mhz) {
 	char n[12];
 	snprintf(n, sizeof(n), "%ld", (long)mhz);
@@ -551,17 +557,22 @@ static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("settings.cpu_max");
 		return;
 	}
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	r->kind = FW89_ROW_SINGLE;
+	const char *key = "settings.mhz";
+#else
 	r->kind = FW89_ROW_DOUBLE;
 	/* 52 MHz only where the work allows: the SIM, calls and data lift it to 104 (D70). The narrow
 	   screen has no room for "(best effort)" on the label: its second line says it. */
 	const bool best = cpu_caps[i - 1] == 52;
 	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
 	const char *key = best && !narrow ? "settings.mhz_best" : "settings.mhz";
-	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), key, cpu_caps[i - 1]),
-	        st_get(FW89_SYS_CPU_MAX_MHZ) == cpu_caps[i - 1]);
 	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_fastest", "settings.cpu_saving",
 	        "settings.cpu_slowest"};
 	r->sub = fw89_tr(best && narrow ? "settings.cpu_best_slowest" : subs[i - 1]);
+#endif
+	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), key, cpu_caps[i - 1]),
+	        st_get(FW89_SYS_CPU_MAX_MHZ) == cpu_caps[i - 1]);
 }
 
 static void processor_build(fw89_screen *s) {
@@ -575,8 +586,14 @@ static void processor_build(fw89_screen *s) {
 }
 
 static void processor_activate(fw89_screen *s, unsigned row) {
-	if (row >= 1 && row <= N_CPU_CAPS)
-		st_set(FW89_SYS_CPU_MAX_MHZ, cpu_caps[row - 1]);
+	if (row < 1 || row > N_CPU_CAPS)
+		return;
+	if (st_set(FW89_SYS_CPU_MAX_MHZ, cpu_caps[row - 1]) < 0) {
+		load(FW89_SYS_CPU_MAX_MHZ);
+		fw89_toast(fw89_tr("settings.cpu_failed"), FW89_ICON_WARNING);
+		fw89_screen_rebuild(s);
+		return;
+	}
 	fw89_list_set_focus(s, row);
 }
 
@@ -615,7 +632,7 @@ static const struct {
 };
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-static const uint8_t s66_rows[] = {R_DISPLAY, R_LANGUAGE, R_STORAGE, R_ABOUT};
+static const uint8_t s66_rows[] = {R_DISPLAY, R_LANGUAGE, R_STORAGE, R_PROCESSOR, R_ABOUT};
 #define ROOT_COUNT (sizeof(s66_rows) / sizeof(s66_rows[0]))
 #else
 #define ROOT_COUNT R_COUNT
@@ -660,7 +677,11 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			st_free_text(b, n, FW89_DIR_DATA);
 			break;
 		case R_PROCESSOR:
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+			mhz_text(b, n, "settings.mhz", st_get(FW89_SYS_CPU_MAX_MHZ));
+#else
 			mhz_text(b, n, "settings.cpu_up_to", st_get(FW89_SYS_CPU_MAX_MHZ));
+#endif
 			break;
 		case R_RESET:
 			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));

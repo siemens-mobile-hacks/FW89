@@ -77,7 +77,7 @@ enum fw89_sys_setting {
 	FW89_SYS_SLIDER_LOCK,     /* 0 or 1: closing the slider locks the keypad (fw89/device.h) */
 	FW89_SYS_CPU_WIDGET,      /* 0 or 1: the CPU's clock and load in the status bar (SDK 0.19) */
 	FW89_SYS_CPU_MAX_MHZ,     /* the CPU's top clock, 208 (default), 104 (SDK 0.19) or 52 MHz
-	                             (SDK 0.21) */
+	                             (SDK 0.21). S66 RAM: 104 (default), 52 or 26 MHz for this boot. */
 	FW89_SYS_RAM_WIDGET,      /* 0 or 1: free heap space in the status bar (SDK 0.38) */
 };
 
