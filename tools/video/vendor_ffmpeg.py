@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DECODERS = [
     # video
     'h264', 'hevc', 'mpeg4', 'h263', 'h263p', 'flv', 'msmpeg4v1', 'msmpeg4v2', 'msmpeg4v3',
-    'mjpeg', 'vp8', 'vp6', 'vp6f', 'vp6a', 'mpeg1video', 'mpeg2video', 'theora',
+    'mjpeg', 'vp8', 'vp6', 'vp6f', 'vp6a', 'mpeg1video', 'mpeg2video', 'theora', 'msvideo1',
     # audio the player decodes itself, integer decoders only: AAC in mono and stereo, MP3 and
     # AMR go to audiod's decoders, Vorbis to Tremor and Opus to libopus (services/video/src/pcm.c)
     # (not mp2: its Layer I-III tables are 230 KB more, for MPEG-1 and DVB files)

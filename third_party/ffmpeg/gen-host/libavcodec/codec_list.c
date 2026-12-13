@@ -11,6 +11,7 @@ static const FFCodec * const codec_list[] = {
     &ff_msmpeg4v1_decoder,
     &ff_msmpeg4v2_decoder,
     &ff_msmpeg4v3_decoder,
+    &ff_msvideo1_decoder,
     &ff_theora_decoder,
     &ff_vp3_decoder,
     &ff_vp6_decoder,
