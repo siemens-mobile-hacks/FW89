@@ -29,10 +29,26 @@ def run(*cmd, **kw):
     subprocess.run(cmd, check=True, cwd=ROOT, **kw)
 
 
+def cable_straps(path, log, expected):
+    line = f'S66 straps raw={expected} input={expected}/{expected} expected=46'
+    if line not in log.splitlines():
+        raise ValueError(f'missing or truncated strap diagnostic: {line}')
+    trace = (path / 'trace.log').read_text(errors='replace')
+    for bit, pin in enumerate((68, 67, 66, 69, 70, 71, 72, 73)):
+        address = 0xf4300020 + pin * 4
+        events = re.findall(rf'\[GPIO\] +(READ|WRITE)\[4\] {address:08X}: (\w+)', trace)
+        state = 0x300 if int(expected, 16) & (1 << bit) else 0x100
+        samples = [(op, int(value, 16)) for op, value in events[:6]]
+        if samples != [('READ', state | 0xc000), ('WRITE', state | 0xc000), ('WRITE', 0x100),
+                       ('READ', state), ('READ', state), ('WRITE', state | 0x8000)]:
+            raise ValueError(f'unexpected S66 strap setup on pin {pin}: {samples}')
+
+
 def exercise(board, name, flash, payload=None, reject=None):
     path = ROOT / 'build/run' / name
-    device = 's65' if reject == 'straps' else board
+    device = {'straps': 's65', 'raw07': 'c65'}.get(reject, board)
     pattern = {'straps': 'Invalid HW: no board matches', 'crc': 'imgcheck: a stopped:',
+               'raw07': 'Invalid HW: no board matches',
                None: r'HB 60\r?\n'}[reject]
     run(*EMU, 'start', name, '--device', f'siemens-{device}', '--flash', flash, '--serial',
         '--rw', '--sim', 'none', '--trace-io', 'GPIO', '--trace-time',
@@ -50,6 +66,8 @@ def exercise(board, name, flash, payload=None, reject=None):
     if not filecmp.cmp(flash, path / 'flash.bin', shallow=False):
         raise ValueError('flash changed while running')
     log = (path / 'serial.log').read_text(errors='replace')
+    if payload and reject != 'crc':
+        cable_straps(path, log, '07' if reject == 'raw07' else '46')
     if reject:
         if not re.search(pattern, log) or 'SDRAM OK' in log or 'HB 1\n' in log:
             raise ValueError(f'unexpected {reject} rejection: {log[-320:]}')
@@ -99,6 +117,7 @@ def main():
             exercise(board, args.name + '-wrong', flash, reject='straps')
             stock = Path(temp) / 'stock.bin'
             shutil.copyfile(base, stock)
+            exercise(board, args.name + '-raw07', stock, CABLE, 'raw07')
             exercise(board, args.name + '-cable', stock, CABLE)
             bad = Path(temp) / CABLE.name
             image = bytearray(CABLE.read_bytes())
