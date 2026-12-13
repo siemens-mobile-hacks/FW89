@@ -21,6 +21,7 @@
 #include <fw89/ui.h>
 #include <fw89/settings.h>
 #include <fw89/sms.h>
+#include <fw89/ussd.h>
 #include <fw89/version.h>
 
 #include "check.h"
