@@ -23,6 +23,7 @@ struct fop {
 	pthread_mutex_t lock;
 	struct fop_progress p; /* under lock */
 	atomic_bool cancel;
+	bool created; /* worker owns the copy destination */
 	int kind;
 	struct fop_scan scan;
 	char src[FOP_PATH_MAX], dst[FOP_PATH_MAX];
@@ -164,24 +165,26 @@ int fop_unique(const char *dir, const char *name, bool is_dir, char *out, size_t
 		if (r < 0 || (size_t)r >= len)
 			return -ENAMETOOLONG;
 		if (lstat(out, &st) != 0)
-			return 0;
+			return errno == ENOENT ? 0 : -errno;
 	}
 	return -EEXIST;
 }
 
 static int remove_at(char *path, size_t n, fop *op) {
 	struct stat st;
+	if (op && atomic_load(&op->cancel))
+		return -ECANCELED;
 	if (lstat(path, &st) != 0)
 		return -errno;
 	if (!S_ISDIR(st.st_mode)) {
-		if (op) {
+		if (op && op->kind == FOP_DELETE) {
 			pthread_mutex_lock(&op->lock);
 			op->p.index++;
 			snprintf(op->p.item, sizeof(op->p.item), "%s", base_name(path));
 			pthread_mutex_unlock(&op->lock);
 		}
 		int err = unlink(path) == 0 ? 0 : -errno;
-		if (op && !err) {
+		if (op && op->kind == FOP_DELETE && !err) {
 			pthread_mutex_lock(&op->lock);
 			op->p.done += (uint64_t)st.st_size;
 			pthread_mutex_unlock(&op->lock);
@@ -200,6 +203,8 @@ static int remove_at(char *path, size_t n, fop *op) {
 		path[n] = '\0';
 	}
 	free_names(v, count);
+	if (!err && op && atomic_load(&op->cancel))
+		return -ECANCELED;
 	if (!err && rmdir(path) != 0)
 		err = -errno;
 	return err;
@@ -254,6 +259,7 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 		close(in);
 		return err;
 	}
+	op->created = true;
 	int err = 0;
 	for (;;) {
 		if (atomic_load(&op->cancel)) {
@@ -300,6 +306,7 @@ static int copy_at(fop *op, char *from, size_t nf, char *to, size_t nt) {
 		return copy_file(op, from, to, &st);
 	if (mkdir(to, 0755) != 0)
 		return -errno;
+	op->created = true;
 	unsigned count;
 	int err;
 	char **v = names_of(from, &count, &err);
@@ -318,16 +325,30 @@ static int copy_at(fop *op, char *from, size_t nf, char *to, size_t nt) {
 	return err;
 }
 
-static int copy_tree(fop *op) {
+static int copy_or_move(fop *op) {
 	char from[FOP_PATH_MAX], to[FOP_PATH_MAX];
 	struct stat st;
 	if (lstat(op->dst, &st) == 0)
 		return -EEXIST;
+	if (errno != ENOENT)
+		return -errno;
+	if (atomic_load(&op->cancel))
+		return -ECANCELED;
+	if (op->kind == FOP_MOVE) {
+		if (rename(op->src, op->dst) == 0)
+			return 0;
+		if (errno != EXDEV)
+			return -errno;
+	}
 	strcpy(from, op->src);
 	strcpy(to, op->dst);
 	int err = copy_at(op, from, strlen(from), to, strlen(to));
-	if (err && lstat(op->dst, &st) == 0)
+	if (!err && atomic_load(&op->cancel))
+		err = -ECANCELED;
+	if (err && op->created)
 		fop_remove_tree(op->dst);
+	if (!err && op->kind == FOP_MOVE)
+		return remove_at(from, strlen(from), op);
 	return err;
 }
 
@@ -338,18 +359,8 @@ static void *run(void *arg) {
 		char p[FOP_PATH_MAX];
 		strcpy(p, op->src);
 		err = remove_at(p, strlen(p), op);
-	} else if (op->kind == FOP_MOVE && rename(op->src, op->dst) == 0) {
-		err = 0;
-	} else if (op->kind == FOP_MOVE && errno != EXDEV) {
-		err = -errno;
 	} else {
-		err = copy_tree(op);
-		if (!err && op->kind == FOP_MOVE) {
-			pthread_mutex_lock(&op->lock);
-			op->p.index = 0;
-			pthread_mutex_unlock(&op->lock);
-			err = fop_remove_tree(op->src);
-		}
+		err = copy_or_move(op);
 	}
 	pthread_mutex_lock(&op->lock);
 	op->p.finished = true;
