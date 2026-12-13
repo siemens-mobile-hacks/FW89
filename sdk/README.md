@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.33
+# FW89 SDK v0.38
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -258,6 +258,8 @@ something, the major; `sdk/README.md` lists what each version added.
   frame into an RGB565 surface: the element shows javad's buffer where it is (its pixel format
   is not part of the API), and each show sends what changed straight to the panel when nothing
   covers it, or lets the UI draw it under what covers it.
+- **0.38** adds `FW89_SYS_RAM_WIDGET` (`settings.h`). Set it to 1 to show free RAM in the
+  status bar or 0 to hide it (the default).
 
 ## The function table
 

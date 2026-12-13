@@ -78,6 +78,7 @@ enum fw89_sys_setting {
 	FW89_SYS_CPU_WIDGET,      /* 0 or 1: the CPU's clock and load in the status bar (SDK 0.19) */
 	FW89_SYS_CPU_MAX_MHZ,     /* the CPU's top clock, 208 (default), 104 (SDK 0.19) or 52 MHz
 	                             (SDK 0.21) */
+	FW89_SYS_RAM_WIDGET,      /* 0 or 1: free heap space in the status bar (SDK 0.38) */
 };
 
 int fw89_sys_get(int id, int32_t *value);

@@ -1241,7 +1241,7 @@ void ui_appmgr_tick(void) {
 	if (built && built->body == UI_BODY_TERMINAL)
 		ui_term_tick(built);
 	ui_layer_tick();
-	ui_cpu_tick();
+	ui_stats_tick();
 }
 
 static fw89_screen *sys_screen(

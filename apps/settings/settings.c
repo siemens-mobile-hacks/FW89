@@ -13,7 +13,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_CPU_MAX_MHZ + 1)
+#define SYS_COUNT (FW89_SYS_RAM_WIDGET + 1)
 
 static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_LANGUAGE] = 0,
@@ -31,6 +31,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_SLIDER_LOCK] = 1,
         [FW89_SYS_CPU_WIDGET] = 0,
         [FW89_SYS_CPU_MAX_MHZ] = 208,
+        [FW89_SYS_RAM_WIDGET] = 0,
 };
 static bool setting; /* inside st_set: its own FW89_EV_SETTING needs no reading back */
 
@@ -266,6 +267,7 @@ enum {
 	D_BACKLIGHT,
 	D_WALLPAPER,
 	D_CPU,
+	D_RAM,
 	D_COUNT
 };
 
@@ -284,6 +286,10 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_IMAGE;
 		r->label = fw89_tr("settings.wallpaper_reset");
+		return;
+	}
+	if (i == D_RAM) {
+		toggle(r, "settings.ram_widget", st_get(FW89_SYS_RAM_WIDGET));
 		return;
 	}
 	if (i == D_CPU) {
@@ -315,8 +321,9 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
-	else if (row == D_CPU) {
-		st_set(FW89_SYS_CPU_WIDGET, !st_get(FW89_SYS_CPU_WIDGET));
+	else if (row == D_CPU || row == D_RAM) {
+		int id = row == D_CPU ? FW89_SYS_CPU_WIDGET : FW89_SYS_RAM_WIDGET;
+		st_set(id, !st_get(id));
 		fw89_list_set_focus(s, row);
 	}
 }

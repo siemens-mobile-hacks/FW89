@@ -476,7 +476,7 @@ The MIDlet suites and CLDC programs (`apps/j2me`, D61; doc/java.md). The walk is
 | `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About; each row shows its value | centre or 1–9 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar (toggle, off by default; the status bar's CPU widget) | Left/Right brightness; centre on Backlight, Theme wallpaper or the toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme wallpaper or either toggle |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
 | `date-time` | Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset) | centre edits; Left/Right on time zone: ±30 min |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
@@ -530,7 +530,7 @@ focused) are also shown on their own in the page's *Common elements* section.
   registration, limited service or a phone that may not transmit, D38: all dim, the cell's name
   still shown; no SIM or no telephony: no bars); with GSM turned off in the END menu, the
   airplane (`airplane`, fill) in their place — telephony builds;
-- the CPU widget, when Settings › Display › CPU in status bar is on (below);
+- the CPU and free RAM readings enabled under Settings › Display (below);
 - play or pause while something is queued;
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
@@ -548,8 +548,9 @@ running time plus each wait's level weighted by its time, so it shows both how b
 and how deep it idles; with the governor off every wait is at the running clock, so it shows the
 running clock. **Space:** the clock (or the network's name) and the icons come first; when the
 widest text (every digit as the widest) doesn't fit in what they leave, the MHz go (`34%`), and
-when that doesn't fit either, the widget. On the EL71 it fits with every icon and a 12-hour
-clock; on the S75 and S68 the MHz go with the 12-hour clock, play, the lock and the card.
+when that doesn't fit either, the widget. With Free RAM off, the EL71 fits the CPU widget with
+every icon and a 12-hour clock. On the S75 and S68 the MHz go with the 12-hour clock, play,
+the lock and the card.
 **Cost:** no thread or timer of its own: the UI loop's tick (the one that checks the clock's
 minute) takes a snapshot of the counters at most once a second, only while it is on and the
 screen is lit, and the label is set only when its text changes; while the screen is dark nothing
@@ -560,6 +561,13 @@ changed (four seconds in five at idle), so about 1.3 ms of CPU a second (0.13 %)
 on the idle screen showed no difference beyond the runs' own spread: running 2 % and the
 6.5 MHz waits at 96-97 % with it on or off (1.3-1.5 s of 60 s running either way); with the screen
 dark, the same as off.
+
+**Free RAM** (`FW89_SYS_RAM_WIDGET`, off by default) shows the total free heap space reported
+by `fw89 heap`. Below 1000 KiB it shows whole KiB (`100k`). From 1000 KiB it shows MiB to
+one decimal place (`1.5M`). The UI reads the heap at most once a second while the screen is lit
+and the reading fits. It shares the CPU widget's fixed-width label, with CPU first. When space
+is tight the bar drops MHz first, then CPU load if only free RAM fits. The clock, network name
+and icons always take priority.
 
 ### SIM PIN
 

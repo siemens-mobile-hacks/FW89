@@ -727,6 +727,7 @@ enum {
 	SYS_SLIDER_LOCK = 6,
 	SYS_CPU_WIDGET = 7,
 	SYS_CPU_MAX = 8,
+	SYS_RAM_WIDGET = 9,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -740,6 +741,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_SLIDER_LOCK, "slider_lock", 1),
         SETTINGS_KEY_BOOL(SYS_CPU_WIDGET, "cpu_widget", 0),
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 208, 52, 208),
+        SETTINGS_KEY_BOOL(SYS_RAM_WIDGET, "ram_widget", 0),
 };
 
 static const struct settings_ns sys_ns = {
@@ -841,6 +843,9 @@ int fw89_sys_get(int id, int32_t *value) {
 				return -ENOSYS;
 			*value = sys_int(SYS_SLIDER_LOCK);
 			return 0;
+		case FW89_SYS_RAM_WIDGET:
+			*value = ui_status.ram;
+			return 0;
 		case FW89_SYS_CPU_WIDGET:
 			*value = ui_status.cpu;
 			return 0;
@@ -930,14 +935,18 @@ int fw89_sys_set(int id, int32_t value) {
 			ret = sys_store(SYS_SLIDER_LOCK, value);
 			break;
 		case FW89_SYS_CPU_WIDGET:
+		case FW89_SYS_RAM_WIDGET: {
 			if (!is_bool(value))
 				return -ERANGE;
-			ret = sys_store(SYS_CPU_WIDGET, value);
-			if (ui_status.cpu != (bool)value) {
-				ui_status.cpu = value;
+			bool cpu = id == FW89_SYS_CPU_WIDGET;
+			bool *flag = cpu ? &ui_status.cpu : &ui_status.ram;
+			ret = sys_store(cpu ? SYS_CPU_WIDGET : SYS_RAM_WIDGET, value);
+			if (*flag != (bool)value) {
+				*flag = value;
 				ui_status_changed();
 			}
 			break;
+		}
 		case FW89_SYS_CPU_MAX_MHZ:
 			if (cpu_cap(value) == CPU_LEVELS)
 				return -ERANGE;
@@ -989,6 +998,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_KEY_CLICKS, sys_keys[SYS_KEY_CLICKS - 1].def},
 	        {FW89_SYS_SLIDER_LOCK, sys_keys[SYS_SLIDER_LOCK - 1].def},
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
+	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
 	        {FW89_SYS_CPU_MAX_MHZ, sys_keys[SYS_CPU_MAX - 1].def},
 	        {FW89_SYS_EQ, AUDIOD_EQ_FLAT},
 	        {FW89_SYS_PAUSE_ON_UNPLUG, AUDIOD_PAUSE_ON_UNPLUG_DEFAULT},
@@ -1042,6 +1052,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_SLIDER_LOCK] = "slider_lock",
 	        [FW89_SYS_CPU_WIDGET] = "cpu_widget",
 	        [FW89_SYS_CPU_MAX_MHZ] = "cpu_max_mhz",
+	        [FW89_SYS_RAM_WIDGET] = "ram_widget",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
@@ -1099,6 +1110,7 @@ void ui_sdk_start(struct bus *bus) {
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
 		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
+		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);
 		enum cpu_level cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));
 		if (cap != CPU_LEVELS)
 			cpu_max_set(cap);

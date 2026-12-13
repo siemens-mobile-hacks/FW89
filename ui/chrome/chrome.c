@@ -67,12 +67,8 @@ static void signal_bars(lv_obj_t *bar) {
 	}
 }
 
-/*
- * The CPU widget (doc/ui/README.md, "Status bar"; Settings > Display): the average clock in MHz
- * and the share of time not waiting, over the last second, "13 3%". Sampled from the UI loop's
- * tick, at most once a second, only while on and the screen is lit; its label is redrawn only
- * when the text changes.
- */
+/* Settings > Display. Both readings share one label and the UI loop's one-second sample.
+   The CPU needs two snapshots for an average. Free RAM needs just the current heap. */
 enum cpu_fit {
 	CPU_NONE,
 	CPU_LOAD,
@@ -82,12 +78,14 @@ enum cpu_fit {
 static struct {
 	lv_obj_t *label;
 	enum cpu_fit fit;
+	bool ram, ram_valid, sampled;
+	uint32_t kib;
 	struct cpu_snapshot last;
 	uint32_t last_ms;
 	bool have, shown;
 	struct cpu_load load;
-	char text[16];
-} cpu;
+	char text[24];
+} stats;
 
 static void cpu_format(char *buf, size_t len, enum cpu_fit fit, const struct cpu_load *l) {
 	uint32_t tenths = (l->khz + 50) / 100;
@@ -108,66 +106,104 @@ static int32_t text_w(enum ui_type t, const char *s) {
 }
 
 /* The widest text of a kind: each digit as the font's widest. */
-static int32_t cpu_width(enum cpu_fit fit) {
+static char widest_digit(void) {
 	const lv_font_t *f = ui_font(UI_T_CAPTION);
-	char d = '0', s[12];
+	char d = '0';
 	for (char c = '1'; c <= '9'; c++)
 		if (lv_font_get_glyph_width(f, (uint32_t)c, 0) > lv_font_get_glyph_width(f, (uint32_t)d, 0))
 			d = c;
-	if (fit == CPU_LOAD)
-		snprintf(s, sizeof(s), "%c%c%c%%", d, d, d);
-	else
-		snprintf(s, sizeof(s), "%c%c%c %c%c%c%%", d, d, d, d, d, d);
+	return d;
+}
+
+/* Measure the whole line. LVGL trims a space measured on its own. */
+static int32_t reading_width(enum cpu_fit fit, bool ram, char d) {
+	char s[24];
+	const char *prefix = fit == CPU_FULL ? "000 000%" : fit == CPU_LOAD ? "000%" : "";
+	const char *gap = fit != CPU_NONE && ram ? " " : "";
+	snprintf(s, sizeof(s), "%s%s%s", prefix, gap, ram ? "00.0M" : "");
+	for (char *c = s; *c; c++)
+		if (*c == '0')
+			*c = d;
 	return text_w(UI_T_CAPTION, s);
 }
 
-static void cpu_label_deleted(lv_event_t *e) {
-	if (lv_event_get_target(e) == cpu.label)
-		cpu.label = NULL;
+static void stats_label_deleted(lv_event_t *e) {
+	if (lv_event_get_target(e) == stats.label)
+		stats.label = NULL;
 }
 
-static void cpu_show(void) {
-	char buf[sizeof(cpu.text)];
-	if (!cpu.label || !cpu.shown)
+static void stats_show(void) {
+	char buf[sizeof(stats.text)] = "";
+	if (!stats.label || !stats.sampled)
 		return;
-	cpu_format(buf, sizeof(buf), cpu.fit, &cpu.load);
-	if (strcmp(buf, cpu.text)) {
-		snprintf(cpu.text, sizeof(cpu.text), "%s", buf);
-		lv_label_set_text(cpu.label, cpu.text);
+	if (stats.fit != CPU_NONE && stats.shown)
+		cpu_format(buf, sizeof(buf), stats.fit, &stats.load);
+	if (stats.ram && stats.ram_valid) {
+		size_t n = strlen(buf);
+		if (n)
+			buf[n++] = ' ';
+		if (stats.kib < 1000)
+			snprintf(buf + n, sizeof(buf) - n, "%uk", (unsigned)stats.kib);
+		else {
+			unsigned t = (stats.kib * 10 + 512) / 1024;
+			snprintf(buf + n, sizeof(buf) - n, "%u.%uM", t / 10, t % 10);
+		}
+	}
+	if (strcmp(buf, stats.text)) {
+		snprintf(stats.text, sizeof(stats.text), "%s", buf);
+		lv_label_set_text_static(stats.label, stats.text);
 	}
 }
 
-/* What the clock (or the network's name) and the icons leave, with the widget among the bar's
-   children: the MHz go first, then the widget. */
-static enum cpu_fit cpu_fit(lv_obj_t *bar, int32_t used) {
-	int32_t free = UI_SCREEN_W - 2 * UI_PAD - used;
-	free -= (int32_t)(lv_obj_get_child_count(bar) - 1) * UI_SPACE_XS;
-	if (free >= cpu_width(CPU_FULL))
-		return CPU_FULL;
-	if (free >= cpu_width(CPU_LOAD))
-		return CPU_LOAD;
-	return CPU_NONE;
+/* Reserve the clock or network and the icons first. Keep load and RAM together ahead of MHz. */
+static int32_t stats_width(lv_obj_t *bar, int32_t used) {
+	int32_t room = UI_SCREEN_W - 2 * UI_PAD - used;
+	room -= (int32_t)(lv_obj_get_child_count(bar) - 1) * UI_SPACE_XS;
+	char d = widest_digit();
+	int32_t ram = ui_status.ram ? reading_width(CPU_NONE, true, d) : 0;
+	stats.ram = ram > 0 && room >= ram;
+	stats.fit = CPU_NONE;
+	if (ui_status.cpu) {
+		for (enum cpu_fit fit = CPU_FULL; fit != CPU_NONE; fit--) {
+			int32_t width = reading_width(fit, stats.ram, d);
+			if (width <= room) {
+				stats.fit = fit;
+				return width;
+			}
+		}
+	}
+	return stats.ram ? ram : 0;
 }
 
-void ui_cpu_tick(void) {
-	if (!ui_status.cpu) {
-		cpu.have = cpu.shown = false;
+void ui_stats_tick(void) {
+	if (!ui_status.ram)
+		stats.ram_valid = false;
+	if (!ui_status.cpu)
+		stats.have = stats.shown = false;
+	if (!ui_status.cpu && !ui_status.ram) {
+		stats.sampled = false;
 		return;
 	}
 	if (ui_power.dark)
 		return;
 	uint32_t now = ui_ms();
-	if (cpu.have && now - cpu.last_ms < 1000)
+	if (stats.sampled && now - stats.last_ms < 1000)
 		return;
-	struct cpu_snapshot s;
-	cpu_stats_snapshot(&s);
-	if (cpu.have && cpu_load(&cpu.last, &s, &cpu.load)) {
-		cpu.shown = true;
-		cpu_show();
+	if (ui_status.cpu) {
+		struct cpu_snapshot s;
+		cpu_stats_snapshot(&s);
+		if (stats.have && cpu_load(&stats.last, &s, &stats.load))
+			stats.shown = true;
+		stats.last = s;
+		stats.have = true;
 	}
-	cpu.last = s;
-	cpu.last_ms = now;
-	cpu.have = true;
+	if (ui_status.ram && stats.label && stats.ram) {
+		stats.kib = ui_heap_free() / 1024;
+		stats.ram_valid = true;
+	}
+	stats.last_ms = now;
+	stats.sampled = true;
+	stats_show();
 }
 
 void ui_statusbar_update(lv_obj_t *bar) {
@@ -189,7 +225,9 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		left = ui_box(bar);
 	}
 	lv_obj_set_flex_grow(left, 1);
-	lv_obj_t *cpu_label = ui_status.cpu ? ui_label(bar, UI_T_CAPTION, UI_C_TEXT2, "") : NULL;
+	lv_obj_t *label = (ui_status.cpu || ui_status.ram)
+	                          ? ui_label(bar, UI_T_CAPTION, UI_C_TEXT2, "")
+	                          : NULL;
 	signal_bars(bar);
 	if (ui_status.registration != FW89_REG_OFF)
 		used += 4 * ((px - 3) / 4) + 3;
@@ -209,20 +247,21 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	enum ui_color bc;
 	uint16_t bi = battery_icon(&bc);
 	ui_icon(bar, bi, UI_IS_STATUS, bc);
-	if (!cpu_label)
+	if (!label)
 		return;
-	cpu.fit = cpu_fit(bar, used);
-	if (cpu.fit == CPU_NONE) {
-		lv_obj_delete(cpu_label);
+	int32_t width = stats_width(bar, used);
+	if (!width) {
+		lv_obj_delete(label);
 		return;
 	}
 	/* A fixed width: a new text redraws only the label's own area. */
-	cpu.label = cpu_label;
-	lv_obj_set_width(cpu.label, cpu_width(cpu.fit));
-	lv_obj_set_style_text_align(cpu.label, LV_TEXT_ALIGN_RIGHT, 0);
-	lv_obj_add_event_cb(cpu.label, cpu_label_deleted, LV_EVENT_DELETE, NULL);
-	cpu.text[0] = '\0';
-	cpu_show();
+	stats.label = label;
+	lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+	lv_obj_set_width(label, width);
+	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_RIGHT, 0);
+	lv_obj_add_event_cb(label, stats_label_deleted, LV_EVENT_DELETE, NULL);
+	stats.text[0] = '\0';
+	stats_show();
 }
 
 lv_obj_t *ui_statusbar_create(lv_obj_t *parent, bool clock) {

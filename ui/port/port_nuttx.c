@@ -6,6 +6,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <malloc.h>
 #include <poll.h>
 #include <pthread.h>
 #include <semaphore.h>
@@ -54,6 +55,10 @@ static struct {
 	char **argv;
 } cmd = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
 static bool started_pending; /* ui_started() waits on cmd.cv until the UI thread took it */
+
+size_t ui_heap_free(void) {
+	return mallinfo().fordblks;
+}
 
 void ui_assert_failed(void) {
 	printf("ui: FAIL LVGL assert\n");
