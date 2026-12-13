@@ -585,6 +585,13 @@ HAL_RAMFUNC void hal_boot_ebu_restart(uint32_t busap) {
 
 #endif
 
+#if defined(FW89_SGOLD_ONLY) && defined(FW89_RAMBOOT)
+/* Keep the base fixed, widen only after board identification. */
+HAL_RAMFUNC void hal_sgold_expand_ram(void) {
+	EBU_ADDRSEL(1) = SDRAM_WINDOW | ENABLE;
+}
+#endif
+
 #if defined(FW89_DIAG_132) && !defined(FW89_RAMBOOT)
 /* The S66 uses the same EBU registers but distinct timings. doc/hw/sgold-startup.md. */
 static HAL_ALWAYS_INLINE void set_mode(unsigned bank) {

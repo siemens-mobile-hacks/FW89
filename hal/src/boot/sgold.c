@@ -61,13 +61,6 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 	return NULL;
 }
 
-#ifdef FW89_RAMBOOT
-/* Keep the base fixed, widen only after board identification. */
-HAL_RAMFUNC void hal_sgold_expand_ram(void) {
-	EBU_ADDRSEL(1) = 0xa8000031;
-}
-#endif
-
 #ifndef FW89_RAMBOOT
 HAL_RAMFUNC void hal_sgold_clocks(void) {
 	CGU_OSC = 0x01070000;
