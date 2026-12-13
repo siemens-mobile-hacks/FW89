@@ -486,7 +486,7 @@ def build_fw89(board, debug, fresh, jobs):
         elf = out / f'fw89-{board}.elf'
         payload = elf.with_suffix('.img')
         payload.unlink(missing_ok=True)
-        run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', '--sgold-flash', elf])
+        run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', '--s66-full', elf])
         run(['node', '--import', FW89IMG.parent / 'node_modules/tsx/dist/loader.mjs',
              FW89IMG.parent / 'src/sgold-diag.ts', elf, payload, 's66full'])
         return payload
