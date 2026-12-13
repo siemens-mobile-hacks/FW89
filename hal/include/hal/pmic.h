@@ -72,6 +72,8 @@ int hal_pmic_power_off(void);
  * (pmic.md facts 13-14; 0x0D, on the EL71 0x00 for an unknown type, fact 28).
  */
 int hal_pmic_switch_off_supplies(void);
+/* Restart only. Block later SIM rail enables, including from audio init, until reset. */
+int hal_pmic_inhibit_sim(void);
 /*
  * SUPPLY_CONTROL_1 (0x09: VREG1_MODE, the VREG2/VREG3 levels, STEPDOWN_MODE) as the stock writes
  * it at start: 0xFF on the S75 and S68 (doc/hw/pmic.md facts 23, 36), 0xB7 on the EL71 for

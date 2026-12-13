@@ -12,6 +12,10 @@
          Watchdog activity alone cannot prove that the SD hook or the UI ran.
   flash: the debug flash image; `fw89 restart`, then FW89 starts again ("fw89_main: start").
 
+Both modes wait for an active virtual SIM and check the SIM deactivation and rail
+readback before the reset. The PMIC model restores its reset defaults on SCU reset,
+so a successful second boot alone cannot detect an active handoff.
+
 In both, before the reset: the line "power: restart: SCU reset as the stock's (...)" reached the
 console whole (the console is drained before the reset), and the trace shows the stock's restart
 sequence: PM_WADOG low with its last edge at least 450 ms (trace time) before SCU_RST_CON = 0;
@@ -80,7 +84,33 @@ def split_at_reset(phone):
     return events, []
 
 
+def check_sim(before, failures):
+    """Check actual line transitions and VSIM bit 4, including late audio writes."""
+    sim_con, sim_clc = 0xF1300020, 0xF1300000
+    transitions = []
+    for _, channel, op, addr, value in before:
+        if channel == 'SIM' and op == 'WRITE' and addr == sim_con:
+            transitions.append(('con', value & 0x242c))  # UART, reset, clock, I/O, enable
+        elif channel == 'SIM' and op == 'WRITE' and addr == sim_clc:
+            transitions.append(('disable', value & 1))
+        elif channel == 'PMIC' and addr == 6:
+            transitions.append((op, value & 0x10))
+    active = ('con', 0x242c)
+    if active not in transitions:
+        failures.append('SIM never active before restart')
+        return
+    # Other PMIC clients can read the rail. Flash also reads before updating 06.
+    tail = transitions[len(transitions) - transitions[::-1].index(active):]
+    expected = [('con', 0x42c), ('con', 0x40c), ('con', 0x0c), ('con', 8),
+                ('WRITE', 0), ('con', 0), ('disable', 1)]
+    if [t for t in tail if t[0] != 'READ'] != expected or tail[-1:] != [('READ', 0)]:
+        failures.append(f'incomplete SIM shutdown before reset: {tail[-12:]}')
+    else:
+        print('sequence: SIM UART, reset, clock, I/O and supply off, rail read back off')
+
+
 def check_sequence(board, before, failures):
+    check_sim(before, failures)
     known = len(failures)
     writes = [(t, addr, val) for t, ch, op, addr, val in before if op == 'WRITE']
     if not writes or writes[-1][1] != SCU_RST_CON:
@@ -237,11 +267,12 @@ def ram(a, base, failures):
     phone = Phone(name, a.board)
     card = ['--sdcard', a.sdcard] if a.sdcard else []
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', base, '--rw',
-               '--serial', '--wait-serial', *card, '--trace-io', 'SCU,CGU,EBU,GPIO,PMIC', '--trace-time'])
+               '--serial', '--wait-serial', *card, '--trace-io', 'SCU,CGU,EBU,GPIO,PMIC,SIM', '--trace-time'])
     try:
         boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
         if failures:
             return
+        need(phone, rb'sim: up, ATR ', 0, 'virtual SIM not active', 60)
         show_record(phone)
         if a.board == 's75':
             start = restart_console(phone)
@@ -279,9 +310,10 @@ def flash(a, base, failures):
          '--base', str(Path(base).resolve()), '--out', image])
     phone = Phone(name, a.board)
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', image, '--serial',
-               '--trace-io', 'SCU,CGU,EBU,GPIO,PMIC', '--trace-time'])
+               '--trace-io', 'SCU,CGU,EBU,GPIO,PMIC,SIM', '--trace-time'])
     try:
         need(phone, rb'fw89_main: ui ', 0, 'FW89 did not come up', 180)
+        need(phone, rb'sim: up, ATR ', 0, 'virtual SIM not active', 60)
         start = restart_console(phone)
         at = need(phone, METHOD, start, 'the method line did not reach the console whole', 30).end()
         need(phone, rb'fw89_main: start ', at, 'FW89 did not start again', 180)

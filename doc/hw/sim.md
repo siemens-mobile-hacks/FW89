@@ -203,3 +203,35 @@ now 09 00 10`. A `fw89 sim atr` right after tells whether those registers gate t
   15 ETU); after `lose 0` the recovery's new start negotiated 0x95 again (BRF 8, TXSPC 2, RXSPC
   0xFF) and the phone registered. `fw89 sim lose 1` on the EL71, S75 and S68: the reset writes
   BRF 8, TXSPC 2, RXSPC 0xFF in that order; registered (S68: camped, receive only).
+
+## SIM state at restart
+
+A physical EL71 v45 booted from the card with a SIM inserted, then after
+UI Restart reported a stock exit naming `sim_hw` (Exit 0001, empty string,
+CepId FFFF). The report contains no call site. It does not establish which
+stock check failed or whether SIM power caused it.
+
+T-SIM-RESET (2026-12-13) used the EL71 v45 emulator with a 10541 SDHC
+fixture, a 32 GiB FAT32 card with 32 KiB clusters, the virtual SIM, and
+`--trace-io SIM,PMIC,SCU --trace-time`. From Home, END, Down, Center.
+On FW89 7a766c4c the last PMIC 06 write was 1D at 17.393208 s, the last
+SIM_CON was 242C at 17.440826 s and SCU_RST_CON was written at 29.850814 s.
+The SIM clock, reset, I/O, UART and supply remained enabled at handoff.
+Stock wrote PMIC 06 = 0D at 30.002644 s then 1D at 31.825096 s. FW89 came
+up again. The emulator resets the external PMIC register image in
+`qemu/hw/pmic/d1094xx/d1094xx.c` (`d1094xx_reset`), so this test cannot
+reproduce a rail retained across a physical SCU reset.
+
+FW89 now closes the SIM interface to new transactions on restart. It
+allows an in-flight transaction up to 2 s to release the card lock. For
+an active SIM it inhibits later supply enables, including an audio
+initialization, under the PMIC lock. It then uses the existing deactivation
+sequence and verifies bit 4 clear in register 06. A timeout or failed
+deactivation selects the existing switch-off path. A card already inactive
+needs no extra PMIC writes. Normal and emergency power-off do not wait for
+this restart-only procedure.
+
+The revised emulator trace at 29.740990–29.741182 s showed SIM_CON
+242C → 042C → 040C → 000C → 0008, PMIC 06 = 0D, SIM_CON = 0, SIM_CLC =
+0401 and PMIC 06 read back 0D. Both the active and absent SIM runs booted
+FW89 a second time. Physical restart with a SIM remains unverified.

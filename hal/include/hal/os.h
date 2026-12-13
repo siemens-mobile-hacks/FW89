@@ -52,6 +52,8 @@ typedef struct {
 void hal_mutex_init(hal_mutex_t *m);
 void hal_mutex_destroy(hal_mutex_t *m);
 void hal_mutex_lock(hal_mutex_t *m);
+/* Acquire once, waiting at most timeout_ms. */
+bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms);
 void hal_mutex_unlock(hal_mutex_t *m);
 
 void hal_sem_init(hal_sem_t *s, unsigned int value);

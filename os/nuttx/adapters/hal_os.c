@@ -119,6 +119,10 @@ void hal_mutex_lock(hal_mutex_t *m) {
 	nxmutex_lock(os_mutex(m));
 }
 
+bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
+	return nxmutex_timedlock(os_mutex(m), timeout_ms) == OK;
+}
+
 void hal_mutex_unlock(hal_mutex_t *m) {
 	nxmutex_unlock(os_mutex(m));
 }
