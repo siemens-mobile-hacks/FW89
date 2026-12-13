@@ -40,7 +40,7 @@ SCREENS = {
 RAM_SCREENS = {
     'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
     'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
-    'menu': '0f4580e97c60185f9f2795f557ceb7eb7dbdb28b070bd80d3d01ce24836fd24f',
+    'menu': '698e61d0a08c91ed05fb82b035a42ef21d0e47b070cf92f899dfcf7eb5ab77b1',
     'settings': 'f29f6613b83ca38b6be1593a7fcce1147bc88c7539cf74450606917cc37b2d45',
 }
 # Skip the clock, date and the blinking terminal cursor.
@@ -162,7 +162,7 @@ def exercise(name, flash, ram=None):
             boot(name, ram, 921600, 'fw89_main: ui 0|PANIC|Assertion failed', 180, errors)
             require(not errors, str(errors))
             time.sleep(2)
-            require(not re.search(r'fw89_main: (powerd|dsp|audiod|telephony) ', con.text()),
+            require(not re.search(r'fw89_main: (powerd|telephony) ', con.text()),
                     'unexpected hardware service')
         else:
             wait(con, 'input: END released')
@@ -171,6 +171,7 @@ def exercise(name, flash, ram=None):
         for marker in (('board=s66 hwid=333 cpu=104 os=nuttx ram-boot (full, no flash writer) ram=8M',
                         'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
                         'fw89_main: javad 0', 'fw89_main: mediad 0',
+                        'fw89_main: dsp 0', 'fw89_main: audiod 0',
                         'sgold: /tmp /data /cache /config in RAM',
                         'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, no flash writer) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
@@ -199,7 +200,7 @@ def exercise(name, flash, ram=None):
             screen('fast')
             press('f4')
             screen('home')
-        apps = ('files', 'java', 'terminal', 'settings') if ram else (
+        apps = ('music', 'files', 'java', 'settings') if ram else (
             'music', 'files', 'browser', 'java', 'terminal', 'settings')
         for i, app in enumerate(apps):
             print(f'app {app}', flush=True)

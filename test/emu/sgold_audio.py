@@ -66,17 +66,27 @@ def spectrum(wav):
                 f'insufficient clean audio at {tone} Hz')
 
 
-def exercise(name, tmp, base, image):
+def exercise(name, tmp, base, image, ram=None):
     flash = tmp / 'guest.bin'
-    package('s66', base, image, flash)
+    if ram:
+        flash.write_bytes(base)
+    else:
+        package('s66', base, image, flash)
     con = Console(name)
     path = con.log.parent
     trace = path / 'trace.log'
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
-        '--sim', 'none', '--trace-io', 'GPIO,PMIC', '--wav', '--trace-time')
+        '--sim', 'none', '--trace-io', 'GPIO,PMIC,CGU', '--wav', '--trace-time',
+        *(['--wait-serial'] if ram else []))
     try:
-        wait(con, 'input: END released')
-        wait(con, 'fw89_main: ui 0')
+        if ram:
+            from ramboot_test import boot
+            errors = []
+            boot(name, ram, 921600, 'fw89_main: ui 0|PANIC|Assertion failed', 180, errors)
+            require(not errors, str(errors))
+        else:
+            wait(con, 'input: END released')
+            wait(con, 'fw89_main: ui 0')
         require('fw89_main: audiod 0' in con.text(), 'audio service unavailable')
         time.sleep(.8)
         # Home → Files → Phone → Sounds → A.wav. The player advances automatically.
@@ -84,7 +94,7 @@ def exercise(name, tmp, base, image):
             before = len(con.text())
             monitor(name, f'sendkey {key} 100')
             wait(con, r'sgold: \w+ release', before)
-            time.sleep(.25)
+            time.sleep(.5 if ram else .25)
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
             require(not re.search(FAULT, con.text()), 'firmware fault during playback')
@@ -93,7 +103,10 @@ def exercise(name, tmp, base, image):
             time.sleep(.6)
     finally:
         run(*EMU, 'stop', name)
-        package('s66', base, image, path / 'flash.bin', verify=True)
+        if ram:
+            require((path / 'flash.bin').read_bytes() == base, 'NOR changed during RAM playback')
+        else:
+            package('s66', base, image, path / 'flash.bin', verify=True)
     changes = re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
                          trace.read_text(errors='replace'))
     require([v for _, v in changes] == ['83', 'B9'] * 4, f'unexpected amplifier switches {changes}')
@@ -108,14 +121,17 @@ def main():
     parser.add_argument('--name', required=True)
     parser.add_argument('--board', choices=['s66'], required=True)
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--ram', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
+            *(['--ram'] if args.ram else []))
     control = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
+    image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
-        exercise(args.name, tmp, tones(tmp, control), image)
+        exercise(args.name, tmp, tones(tmp, control), image, ram)
     print('PASS S66 speaker, playlist, both stereo channels, MP3, WAV, four rates and unchanged NOR')
 
 

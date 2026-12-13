@@ -268,7 +268,6 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 		return;
 	if (e->dir) {
 		files_push_folder(fw89_screen_app(s), p);
-#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	} else if (files_is_audio(e->name)) {
 		/* The folder becomes the queue; Now playing opens in Music and Back returns here. A file
 		 * outside the library plays alone. Music gets the path either way, to show the song before
@@ -280,7 +279,6 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 			fw89_app_start("music", arg);
 		else
 			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);
-#endif
 	} else if (files_is_jar(e->name)) {
 		/* It runs in Java, with the .jad beside it; Back from its screen returns here. */
 		if (files_jar_runs_here(p))

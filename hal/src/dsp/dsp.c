@@ -126,12 +126,50 @@ bool hal_dsp_active(void) {
 
 #endif
 
+#if defined(FW89_BOARD_CPU_PMB8875) && defined(FW89_S66_RAM)
+/* doc/hw/sgold-s66-dsp.md. Keep both system buses on the oscillator
+ * for cable boot. A faster boot may already have selected the PLL. */
+static int s66_audio_clock(void) {
+	const uint32_t fields = CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL;
+	const uint32_t running = CGU_CON2_DSP_CLKSEL_PLL | CGU_CON2_MS_CLKSEL_PLL;
+	uint32_t osc = CGU_OSC, con2 = CGU_CON2;
+	uint32_t n = 1 + ((osc & CGU_OSC_NDIV) >> CGU_OSC_NDIV_SHIFT);
+	uint32_t m = 1 + ((osc & CGU_OSC_MDIV) >> CGU_OSC_MDIV_SHIFT);
+	if (n != 4 * m || !(osc & CGU_OSC_PLL_POWER_UP))
+		return -ENOTSUP;
+	if ((osc & CGU_OSC_PLL_BYPASS_N) && (con2 & fields) == running)
+		return (CGU_STAT & CGU_STAT_LOCK) ? 0 : -EIO;
+	if (osc != 0x01070001 || CGU_CON1 || con2)
+		return -ENOTSUP;
+
+	uint64_t start = hal_time_us();
+	while (!(CGU_STAT & CGU_STAT_LOCK)) {
+		if (hal_time_us() - start >= START_TIMEOUT_US)
+			return -ETIMEDOUT;
+	}
+
+	CGU_OSC = osc | CGU_OSC_PLL_BYPASS_N;
+	CGU_CON2 = running;
+	if (CGU_CON2 != running || CGU_OSC != (osc | CGU_OSC_PLL_BYPASS_N) ||
+	        !(CGU_STAT & CGU_STAT_LOCK)) {
+		CGU_CON2 = con2;
+		CGU_OSC = osc;
+		return -EIO;
+	}
+	return 0;
+}
+#endif
+
 int hal_dsp_start(uint16_t *mask) {
+#if defined(FW89_BOARD_CPU_PMB8875) && defined(FW89_S66_RAM)
+	int ret = s66_audio_clock();
+	if (ret < 0)
+		return ret;
+#endif
 	DSP_CLC = 1u << MOD_CLC_RMC_SHIFT;
 #ifndef FW89_BOARD_CPU_PMB8875
 	hal_dsp_clock(true);
 #endif
-	/* PMB8875 is already on its stock PLL (doc/hw/sgold-s66-dsp.md). */
 	SCU_DSP_INT = 0;
 #ifdef FW89_BOARD_CPU_PMB8875
 	if (!wait_flags_clear(BOOT_FLAG, START_TIMEOUT_US))

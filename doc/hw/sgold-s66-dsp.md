@@ -144,3 +144,21 @@ Files also played two generated IMA WAVs at 8 and 16 kHz. The player
 showed pause and resumed with the center key. These are emulator results
 for the speaker path with the S66 Cingular tables. They do not qualify
 the headset, MIDI or actual acoustic levels.
+
+## Cable boot at 26 MHz
+
+The BSP PMB8875 speaker test in
+`unit/dsp/audio/board/siemens/siemens.c`, `audio_board_configure_clocks`,
+uses the 104 MHz PLL for DSP and mixed signal. It bounds the lock wait
+at 100 ms, releases PLL bypass, then selects PLL in CGU_CON2 bits 2–0
+and 29–28. The [stock clock trace](sgold-startup.md) also passes through
+20000002 in F45000AC. The other clock selectors need no change.
+
+The siemens-s66 cable preflight in the emulator reports CGU_OSC F45000A0
+= 01070001, CGU_CON1 F45000A8 and CGU_CON2 F45000AC both zero.
+The PLL is already powered at 26 × (7+1)/(1+1) = 104 MHz. Confirm lock
+at F45000B0 bit 13 and keep AHB, CPU, FPI and EBU on their oscillator
+settings. After accepting the exact DSP stream, only PLL bypass and the
+two DSP-related selectors need changing. A locked 104 MHz PLL with both
+selectors already set needs no writes. An unexpected clock configuration
+prevents audio startup and leaves the rest of FW89 available.

@@ -59,8 +59,9 @@ declare -A DESCRIPTION=(
 emu_tests() {
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	if [[ " $BOARDS " == *" s66 "* ]]; then
-		if [[ " $TESTS " == *" sgold-audio "* ]]; then
+		if [[ " $TESTS " == *" sgold-audio "* || " $TESTS " == *" sgold-audio-ram "* ]]; then
 			emu_test sgold-audio s66 '^(audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build
+			emu_test sgold-audio-ram s66 '^(audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build --ram
 		fi
 		if [[ " $TESTS " == *" sgold-full "* ]]; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
@@ -340,10 +341,10 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full sgold-audio'
+	[sgold-full]='sgold-full sgold-audio' [sgold-full-ram]='sgold-audio-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! sgold-audio sgold-full sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='sgold-audio sgold-full sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
+	[debug]='! sgold-audio sgold-audio-ram sgold-full sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='sgold-audio sgold-audio-ram sgold-full sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )
@@ -533,6 +534,10 @@ queue_images() {
 		if needed sgold-full; then
 			queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
 				python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
+		fi
+		if needed sgold-full-ram; then
+			queue_job "$tier $board full-ram" "build/check-$tier-$board-full-ram.log" \
+				python3 tools/fw89.py build --board sgold-132x176 --ram -j "$BUILD_J"
 		fi
 		if needed sgold-shell; then
 			queue_job "$tier $board shell" "build/check-$tier-$board-shell.log" \
