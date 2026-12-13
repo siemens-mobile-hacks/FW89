@@ -125,6 +125,8 @@ static const char *const stock_dirs[] = {
         FW89_DIR_DATA "/Applications", FW89_DIR_DATA "/Games",
 #ifdef FW89_DIR_STOCK
         FW89_DIR_STOCK "/Java/jam/Applications", FW89_DIR_STOCK "/Java/jam/Games",
+#elif defined(FW89_SGOLD_FULL)
+        FW89_DIR_DATA "/Java/jam/Applications", FW89_DIR_DATA "/Java/jam/Games",
 #endif
 };
 

@@ -20,9 +20,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* The S66 application image exposes the stock user volume read-only. /data is
+/* The S66 RAM image exposes the stock user volume read-only. /data is
  * volatile tmpfs on this target, and statvfs cannot predict its free heap. */
-#ifdef FW89_SGOLD_FULL
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define FW89_DIR_STOCK     "/stock"
 #define FW89_DATA_VOLATILE 1
 #else
