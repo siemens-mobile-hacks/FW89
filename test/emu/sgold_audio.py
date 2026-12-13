@@ -16,6 +16,7 @@ import numpy as np
 from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
+from tools.sgold import audio  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 
 
@@ -173,6 +174,11 @@ def main():
     control = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
     ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
     image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    if image and audio.embedded(image):
+        control = bytearray(control)
+        for _, lo, hi, _ in audio.PARTS:
+            control[lo:hi] = b'\xff' * (hi - lo)
+        print('audio embedded resources, both legacy ranges erased')
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         exercise(args.name, tmp, tones(tmp, control, args.low_rate), image, ram, args.boost)

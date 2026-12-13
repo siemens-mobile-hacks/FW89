@@ -123,10 +123,12 @@ volume signature. An interrupted format can leave the layout incomplete.
 * Two audio sectors at 1180000–11C0000 contain the [S66 DSP routing table
   and boot stream](hw/sgold-s66-dsp.md), at 119D838–11A04DE and
   11A8886–11AAC6E respectively. These sectors share a bank with writable
-  storage. The installed build validates both resources in RAM and saves
-  the [EELITE battery calibration](hw/sgold-s66-power.md) before mounting.
-  If any check fails, the firmware blocks storage and drive reset. Playback
-  and voltage readings use the copies while flash may be busy.
+  storage. The installed build checks both resources before mounting. It
+  uses the embedded firmware copies when available and otherwise snapshots
+  the original resources in RAM. The sectors stay reserved for compatibility
+  with existing disks. The firmware also saves the
+  [EELITE battery calibration](hw/sgold-s66-power.md) before mounting.
+  If any check fails, the firmware blocks storage and drive reset.
 
 ### Verification and rollback
 

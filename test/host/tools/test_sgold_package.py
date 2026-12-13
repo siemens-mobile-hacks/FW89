@@ -12,7 +12,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from tools.sgold import full, kit, layout_plan, package
+from tools.sgold import audio, flasher, full, kit, layout_plan, package
 
 
 def seal(image):
@@ -208,7 +208,7 @@ class Full(unittest.TestCase):
             self.assertFalse((root / 'private').exists())
             with zipfile.ZipFile(archive) as files:
                 self.assertEqual(files.read('fw89-s66.img'), self.image)
-                for name in ('flasher.py', 'full.py', 'layout_plan.py', 'package.py',
+                for name in ('flasher.py', 'audio.py', 'full.py', 'layout_plan.py', 'package.py',
                              'README.md', 'LICENSE'):
                     self.assertIn(name, files.namelist())
                 sums = files.read('SHA256SUMS').decode().splitlines()
@@ -249,6 +249,45 @@ class Full(unittest.TestCase):
             (out / 'flasher/s66').symlink_to(out)
             with self.assertRaises(ValueError):
                 kit.clear(out)
+
+    def test_legacy_audio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gen = Path(directory) / 'gen'
+            audio.generate(None, gen)
+            header = (gen / 'fw89_audio.h').read_text()
+            self.assertIn('#define FW89_AUDIO_BUILTIN 0', header)
+            self.assertFalse(audio.embedded(self.image))
+            with self.assertRaises(ValueError):
+                audio.embedded(self.image + audio.MARKER + bytes(200))
+            with self.assertRaises(ValueError):
+                audio.embedded(audio.MARKER * 2)
+
+    @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_S66'), 'no private S66 stock backup')
+    def test_embedded_audio(self):
+        original = Path(os.environ['FW89_FULLFLASH_S66'])
+        control = bytearray(original.read_bytes())
+        payload = audio.resources(control)
+        for _, start, end, _ in audio.PARTS:
+            control[start:end] = b'\xff' * (end - start)
+        edited = bytearray(self.image + audio.MARKER + payload)
+        struct.pack_into('<I', edited, 0x5c, len(edited))
+        image = seal(edited)
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            audio.generate(original, out)
+            header = out / 'fw89_audio.h'
+            self.assertIn('#define FW89_AUDIO_BUILTIN 1', header.read_text())
+            self.assertTrue(audio.embedded(image))
+            flasher.prepare(control, image, out / 'kit')
+            with self.assertRaises(ValueError):
+                flasher.prepare(control, self.image, out / 'legacy')
+            for at in (-1, -len(payload)):
+                damaged = bytearray(image)
+                damaged[at] ^= 1
+                with self.assertRaises(ValueError):
+                    flasher.prepare(control, seal(damaged), out / 'bad')
+            audio.generate(None, out)
+            self.assertNotIn('fw89_s66_audio', header.read_text())
 
     @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_S66'), 'no private S66 stock backup')
     def test_private_buffers_stay_out_of_archive(self):

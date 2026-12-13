@@ -13,9 +13,15 @@ second device. Do not use another handset's backup.
 contains FW89, the offline tools, checksums and instructions. Extract it
 into a fresh directory and run `sha256sum -c SHA256SUMS` there.
 
-Set `FW89_FULLFLASH_S66` to the verified stock backup before building to
-also generate `private/install`, `private/undo-os-only` and `private/README.txt`
-beside the ZIP. Stock-derived buffers stay out of the ZIP. A configured
+Set `FW89_FULLFLASH_S66` to the verified stock backup before building. The
+firmware then embeds the validated S66 DSP stream and audio routing data.
+Use `FW89_AUDIO_S66` to choose a separate S66 stock backup for those resources.
+Without either variable, the installed image reads the original audio sectors.
+The installer checks the resource hashes in whichever source the build uses.
+
+Setting `FW89_FULLFLASH_S66` also generates `private/install`,
+`private/undo-os-only` and `private/README.txt` beside the ZIP. The backup and
+these device-specific buffers stay outside the archive. A configured
 but unreadable or incompatible backup fails the build. The next installed
 build removes the previous generated kit and private buffers before compiling.
 Keep original backups and readbacks outside the build directory.

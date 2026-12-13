@@ -17,6 +17,7 @@ from PIL import Image
 from sgold_shell import Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
 
 sys.path.insert(0, str(ROOT))
+from tools.sgold import audio  # noqa: E402
 from tools.sgold.flasher import prepare  # noqa: E402
 from tools.sgold.layout_plan import MAX_RANGES  # noqa: E402
 from tools.sgold.full import package, validate  # noqa: E402
@@ -294,7 +295,17 @@ def exercise(name, flash, ram=None):
 def reject_bad_stream(name, base, image, tmp):
     # Flip one payload byte in the disposable input. The S66 data and descriptors stay intact.
     changed = bytearray(base)
-    changed[0x11A888D] ^= 1
+    if audio.embedded(image):
+        # Re-seal the outer image to exercise the runtime stream check.
+        edited = bytearray(image)
+        start = edited.index(audio.MARKER) + len(audio.MARKER)
+        _, lo, hi, _ = audio.PARTS[0]
+        edited[start + hi - lo + 7] ^= 1
+        edited[0x64:0x84] = bytes(32)
+        edited[0x64:0x84] = hashlib.sha256(edited).digest()
+        image = bytes(edited)
+    else:
+        changed[0x11A888D] ^= 1
     flash = tmp / 'unsupported.bin'
     package('s66', changed, image, flash)
     con = Console(name)
