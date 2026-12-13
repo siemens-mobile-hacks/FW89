@@ -17,6 +17,13 @@ else:
 BOOT_END = 0xA0000
 BODY = 0x840000
 LIMIT = 0xFE0000
+BLOCK = 0x20000
+# Partition order and addresses from doc/hw/sgold-ffs.md, including both FFS runs.
+VOLUMES = (
+    (0x83A468, ((0x4E0000, 0x800000), (0x1800000, 0x2000000))),
+    (0x83A730, ((0x260000, 0x2E0000),)),
+    (0x83A750, ((0x2E0000, 0x4E0000),)),
+)
 
 
 def validate(board: str, base: bytes, image: bytes) -> None:
@@ -30,6 +37,12 @@ def validate(board: str, base: bytes, image: bytes) -> None:
                         (full, 0xA0220000), (full + 8, 0xA0240000)):
         if struct.unpack_from('<II', base, at) != (address, 0x20000):
             raise ValueError(f'S66 descriptor mismatch at {at:#x}')
+    for offset, ranges in VOLUMES:
+        for start, end in ranges:
+            for block in range(start, end, BLOCK):
+                if struct.unpack_from('<II', base, offset) != (0xA0000000 + block, BLOCK):
+                    raise ValueError(f'S66 filesystem block mismatch at {offset:#x}')
+                offset += 8
     if not BODY - START < len(image) <= LIMIT - START:
         raise ValueError('missing body or image exceeds the S66 firmware slot')
     if (struct.unpack_from('<II', image) != (0xE51FF004, 0xA0080100)
@@ -52,22 +65,28 @@ def write_new(path: Path, data: bytes) -> None:
 
 
 def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = False,
-            restore: Path | None = None) -> None:
+            restore: Path | None = None, *, after_run: bool = False) -> None:
     validate(board, base, image)
     end = START + len(image)
     expected = bytearray(base)
     expected[START:BOOT_END] = image[:BOOT_END - START]
     expected[BODY:end] = image[BODY - START:]
-    if not verify and restore is None:
+    if not verify and not after_run and restore is None:
         write_new(out, expected)
         return
     actual = bytearray(out.read_bytes())
+    if len(actual) != len(expected):
+        raise ValueError('unexpected fullflash size')
+    if after_run:
+        for _, ranges in VOLUMES:
+            for start, stop in ranges:
+                expected[start:stop] = actual[start:stop]
     if actual != expected:
         raise ValueError('package differs from the expected overlay or preserved stock data')
     if restore is not None:
         actual[START:BOOT_END] = base[START:BOOT_END]
         actual[BODY:end] = base[BODY:end]
-        if actual != base:
+        if not after_run and actual != base:
             raise ValueError('restored flash differs from the stock control')
         write_new(restore, actual)
 
@@ -80,10 +99,15 @@ def main():
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--verify', action='store_true', help='verify an existing package')
     action.add_argument('--restore', type=Path, help='restore a verified package into a new file')
+    parser.add_argument('--after-run', action='store_true',
+                        help='allow stock filesystem edits when verifying or restoring')
     args = parser.parse_args()
+    if args.after_run and not (args.verify or args.restore):
+        parser.error('--after-run needs --verify or --restore')
     try:
         image = args.image.read_bytes()
-        package(args.board, args.base.read_bytes(), image, args.out, args.verify, args.restore)
+        package(args.board, args.base.read_bytes(), image, args.out, args.verify, args.restore,
+                after_run=args.after_run)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     print(f'{args.board} verified {len(image)} image bytes, SHA-256 {hashlib.sha256(image).hexdigest()}')

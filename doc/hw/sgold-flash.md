@@ -103,3 +103,18 @@ from the same stock control into a fresh copy. Compare that copy
 with the control before running either in the emulator. This operation
 targets disposable files only. Keep the original and both private copies
 out of version control.
+
+For the standard release build, `python3 tools/fw89.py flash --board s66 --out tmp/s66.bin`
+uses `FW89_FULLFLASH_S66` and `build/sgold-132x176/fw89-sgold-132x176.img`.
+It creates a private emulator image and refuses an existing output path.
+The packager checks every stock FFS, FFS_B and FFS_C block descriptor
+before applying the overlay.
+
+Use strict verification before first boot. For a writable emulator copy,
+`tools/sgold/full.py` accepts `--after-run` with `--verify` or `--restore`.
+This permits differences only in the stock filesystem blocks
+[260000, 800000) and [1800000, 2000000). It still checks firmware,
+descriptors, bootcore, EEPROM and every other kept byte. Restoring in this
+mode preserves the filesystem changes. It does not check the content of
+the filesystems or guarantee they mount in stock firmware. Keep the
+original fullflash separately.

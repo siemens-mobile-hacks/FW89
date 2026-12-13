@@ -47,8 +47,9 @@ On S66, --config nsh requires --ram and produces build/s66-ram-nsh/nuttx-nsh.bin
 keypad and serial diagnostic with no NOR driver (D90). S66's default graphical diagnostic produces
 build/s66/fw89-s66.img for tools/sgold/package.py on disposable emulator copies only. With --ram
 the cable image is build/s66-ram/fw89-s66.bin. The separate --board sgold-132x176 builds the
-S66 release application image under build/sgold-132x176 for tools/sgold/full.py (emulator only,
-doc/spikes/sgold-full.md). With --ram it makes the S66 application cable image in
+S66 release application image under build/sgold-132x176. Use flash --board s66 to overlay
+it on a stock S66 emulator copy. This preserves the existing filesystems and requires a
+new output path (doc/spikes/sgold-full.md). With --ram it makes the S66 application cable image in
 build/sgold-132x176-ram/fw89-s66.bin.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
@@ -772,7 +773,20 @@ def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=N
 def cmd_flash(a):
     if a.out and len(a.board) != 1:
         raise BuildError('--out takes one --board')
+    if 's66' in a.board and (a.debug or a.config != 'fw89' or a.data_dir or a.stock_midi_bank):
+        raise BuildError('S66 fullflash requires release fw89 and preserves stock data')
     for board in a.board:
+        if board == 's66':
+            out = out_dir('sgold-132x176', False)
+            image = out / 'fw89-sgold-132x176.img'
+            if not image.is_file():
+                raise BuildError('S66: run fw89.py build --board sgold-132x176 first')
+            target = (a.out or out / 'flash.bin').resolve()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            run([sys.executable, ROOT / 'tools/sgold/full.py', '--board', board,
+                 '--base', base_for(board, a.base), '--image', image, '--out', target])
+            log(f'{target}')
+            continue
         make_flash(board, a.debug, a.config, base_for(board, a.base),
                    a.data_dir, not a.no_samples, a.out, a.stock_midi_bank)
 
@@ -836,11 +850,11 @@ def main():
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
     sub = p.add_subparsers(dest='cmd', required=True)
 
-    def common(sp, multi_board=True, config=True, images=False):
+    def common(sp, multi_board=True, config=True, images=False, extra_boards=()):
         if multi_board:
-            choices = BOARDS + (tuple(SHARED_IMAGES) + ('s66', 'sgold-132x176') if images else ())
+            choices = BOARDS + (tuple(SHARED_IMAGES) + ('s66', 'sgold-132x176') if images else extra_boards)
             sp.add_argument('--board', choices=choices, action='append',
-                            help=', '.join(choices) + ' (repeatable; default: all phones)')
+                            help=', '.join(choices) + ' (repeatable; default: ' + ', '.join(BOARDS) + ')')
         else:
             sp.add_argument('--board', choices=BOARDS, required=True)
         sp.add_argument('--debug', action='store_true', help='debug build (build/<board>-debug)')
@@ -859,7 +873,7 @@ def main():
     sp.set_defaults(func=cmd_build)
 
     sp = sub.add_parser('flash', help='make an emulator flash from FW89_FULLFLASH_<BOARD>')
-    common(sp)
+    common(sp, extra_boards=('s66',))
     sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
     sp.add_argument('--stock-midi-bank', action='store_true',
