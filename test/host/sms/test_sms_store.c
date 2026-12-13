@@ -90,6 +90,21 @@ int main(void) {
 		assert(telephony_sms_delete(m.id) == -ENOENT);
 	}
 	assert(telephony_sms_get(0, &m) == -ENOENT);
+	telephony_sms_start();
+	struct siegsm_sms_data payload;
+	assert(siegsm_sms_encode("full", &payload) == 0);
+	for (unsigned i = 0; i < 64; i++)
+		assert(receive("1000", i + 1, 0, payload.udl, payload.data, sizeof(payload.data)) == 0);
+	assert(receive("1000", 65, 0, payload.udl, payload.data, sizeof(payload.data)) == -ENOSPC);
+	assert(telephony_sms_get(0, &m) == 0 && m.time == 64);
+	assert(telephony_sms_get(63, &m) == 0 && m.time == 1);
+	assert(telephony_sms_delete(m.id) == 0);
+	assert(receive("1000", 66, 0, payload.udl, payload.data, sizeof(payload.data)) == 0);
+	assert(telephony_sms_get(0, &m) == 0 && m.time == 66);
+	for (unsigned i = 0; i < 64; i++) {
+		assert(telephony_sms_get(0, &m) == 0);
+		assert(telephony_sms_delete(m.id) == 0);
+	}
 	assert(!rmdir("sms-test") && !chdir("..") && !rmdir(path));
 	return 0;
 }
