@@ -454,8 +454,8 @@ static int build_listing(struct obex_server *s, const char *dir, int root, struc
 }
 
 /* The bytes of body one GET response carries. */
-static size_t chunk_size(const struct obex_server *s) {
-	size_t c = (size_t)s->peer_max - 11;
+static size_t chunk_size(const struct obex_server *s, size_t limit) {
+	size_t c = limit - 11;
 	return s->cfg.body_chunk && s->cfg.body_chunk < c ? s->cfg.body_chunk : c;
 }
 
@@ -463,7 +463,8 @@ static size_t chunk_size(const struct obex_server *s) {
    END-OF-BODY after its data, a file with its last data, as the stock firmware sends them. */
 static size_t get_next(struct obex_server *s, uint8_t *rsp, size_t cap, int first) {
 	struct obex_builder b;
-	size_t limit = cap < s->peer_max ? cap : s->peer_max, chunk = chunk_size(s);
+	size_t limit = cap < s->peer_max ? cap : s->peer_max;
+	size_t chunk = chunk_size(s, limit);
 
 	if (s->xfer == OBEX_XFER_GET_LISTING) {
 		size_t left = s->listing_len - s->listing_off, take = left < chunk ? left : chunk;
