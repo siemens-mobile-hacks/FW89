@@ -183,6 +183,26 @@ when *direct* ends; or (b) javad's frame becomes ARGB (300 KB on the EL71 instea
 the UI's image is drawn by LVGL from ARGB8888 when covered. Both need the hardware check of the
 map first.
 
+**On the owner's EL71 (2026-12-12, FW89 225f66e4, RAM boot):** the map is right. The photos of
+`fw89 gfx-argb rgb` and `fw89 gfx-argb` show the same hue sweep (red, yellow, green, cyan, blue,
+magenta, red across; darker downwards; white grid), with no swapped channels, noise, shift or
+mirroring. The times are not the emulator's:
+
+| `gfx-argb`, 240×320, 5 runs, µs | conv (CPU) | RGB565 send | ARGB send |
+|---|---:|---:|---:|
+| first run | 14808 | 18664 | 37399 |
+| second run | 14832 | 15369 | 33138 |
+
+- **ARGB send:** about twice the RGB565 send (+18 ms), where the emulator showed +1 %. That is
+  probably the DMA's 4-byte reads from SDRAM (an inference; the emulator doesn't charge for them).
+- **CPU conversion:** 14.8 ms, against 4.9 ms in the emulator. In the same session `gfx-stats`
+  gave javad's `java_conv` 17.6 ms and `java_copy` 6.1 ms a frame while JBenchmark ran (score
+  1330, 9.4 frames/s, conversion 38 % of the CPU).
+
+So ARGB still frees about 15 ms of CPU a full-screen Java frame; the send runs on the DMA while
+the CPU works on. The cost is a longer panel transfer, about 35 ms, which caps a full-screen flush
+at about 28 frames/s: well above what MIDlets reach today.
+
 **YUV.** The video engine's conversion plus scaling (`video_conv`, 18.2 ms a full-screen EL71
 frame) was the biggest single cost left; prototyped as *yuv* in section 5.
 
