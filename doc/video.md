@@ -10,7 +10,7 @@ screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmp
 | | |
 |---|---|
 | Files | 3GP and 3G2, MP4, M4V, MOV, AVI, FLV and F4V, MKV, WebM, TS (M2TS, MTS), MPG and VOB (MPEG program streams), OGV (Ogg with Theora): by the extension or, without one, by the first bytes (an MP4 with only sound, such as M4A, and Ogg sound stay Music's) |
-| Picture | H.264 (Baseline, Main and High, 8-bit), H.265/HEVC (Main, 8-bit), MPEG-4 Part 2 (Xvid, DivX 4-6, with B-frames, quarter-pel and GMC), H.263 and H.263+, Sorenson (FLV), DivX 3 and MS-MPEG-4 v1/v2, MJPEG, VP8, VP6 (FLV), MPEG-1 and MPEG-2, Theora |
+| Picture | H.264 (Baseline, Main and High, 8-bit), H.265/HEVC (Main, 8-bit), MPEG-4 Part 2 (Xvid, DivX 4-6, with B-frames, quarter-pel and GMC), H.263 and H.263+, Sorenson (FLV), DivX 3 and MS-MPEG-4 v1/v2, Microsoft Video 1 (16-bit), MJPEG, VP8, VP6 (FLV), MPEG-1 and MPEG-2, Theora |
 | Sound | AAC (LC, HE, HE v2) in mono and stereo, MP3, AMR-NB and AMR-WB through audiod's decoders; decoded by the player and fed to audiod as PCM: Opus (libopus), Vorbis (Tremor), FLAC, AAC with more than two channels, AC-3, PCM (8 to 32-bit, float, A-law, µ-law, DVD and Blu-ray) and ADPCM (IMA, MS, QuickTime, Flash). More than two channels are mixed to stereo |
 
 Not played: 10-bit H.264 and HEVC (refused at once: *This video's format isn't supported*), VP9,
@@ -69,7 +69,7 @@ stereo or mono to more channels, then the file's default track.
   nearest-neighbour from the centre of each pixel, BT.601 to RGB565, two pixels a step; turned
   a quarter counter-clockwise for landscape (the picture's top at the screen's left), as the
   stock player turns it ([hw/stock-video-rotation.md](hw/stock-video-rotation.md); clockwise
-  before round 3, which the owner saw as the wrong way). `#` (or Options, Rotate) turns landscape full screen on and off; `0`, which did
+  before round 3, which the owner saw as the wrong way). `#` (or Options, Rotate) toggles full screen. Portrait files stay upright. `0`, which did
   this before, no longer does (the owner's choice, 2026-12-11). In full screen the picture is
   alone: the time and progress bar appear only while scrubbing and for 2 s after a seek, a
   scrub, play or pause. The other keys are in [ui/README.md](ui/README.md), "Video".
@@ -172,6 +172,8 @@ for the rest of the phone** (`RESERVE`), in blocks of any size, as pictures do (
     says 5; the estimate went from 3.6 MB to 1.9 MB (the real peak is 1.4 MB).
   - MPEG-4, H.263, Sorenson, DivX 3, MS-MPEG-4: 4 (the two references, the picture decoded,
     the engine's last).
+  - Microsoft Video 1 uses two packed 16-bit pictures, one held for redraw and one being
+    decoded, plus a 32 KiB allowance for the context. It uses RGB565 display buffers.
   - MJPEG: 2 (FFmpeg's and the engine's), and two frame-sized buffers (the packet and the
     unescaped scan); VP8: 6 (`vp8.c`'s five frames and the engine's); VP6: 6.
 - **The decoder's own tables:** H.264 820 KB (the `H264Context` 284 KB, two PPSs at 174 KB
@@ -549,7 +551,59 @@ and MJPEG, which decode at a reduced size):
 | Larger than the memory allows (1080p H.264) | refused at once: *Video too large* |
 | Sound in any of the codecs above | in sync; 5.1 mixed to stereo; MP2, DTS, E-AC-3, WMA: silent with a toast |
 
-### 25 frames/s in landscape
+### Native 25 fps on EL71
+
+Use 16-bit Microsoft Video 1 in Matroska with mono AAC. Open the MKV in Files and
+press `#` while playing. Leave the technical overlay (`*`) off for maximum speed.
+The picture fits upright for portrait and turns counter-clockwise for landscape.
+A 16:9 source fills 320 × 180, leaving black bars. For a 4:3 source change the
+scale below to 320:240, or to 240:320 for a 3:4 portrait source. Both dimensions
+must be multiples of four. The example converts up to 30 minutes.
+
+```sh
+ffmpeg -n -i input.mp4 -t 1800 -map 0:v:0 -map '0:a:0?' \
+  -vf 'fps=25,scale=320:180:flags=lanczos,setsar=1,format=rgb555le' \
+  -c:v msvideo1 -threads:v 1 -g 25 -c:a aac -ac 1 -ar 32000 -b:a 48k output.mkv
+```
+
+This codec represents each 4 × 4 block with at most eight colours and can reuse
+unchanged blocks. Expect visible colour steps and block edges in fine detail.
+The eight-second samples below use roughly 75–303 kB/s including sound, or
+135–545 MB for 30 minutes if the same rates hold. Files with more detail may
+need much more card bandwidth and space.
+
+Measured on the EL71 debug flash in the emulator with memory timing on,
+208 MHz, no SIM and the stereo headset. Each run used a separate card directory.
+The player opened a paused clip, began playing, then entered full screen.
+Counts come from `fw89 gfx-stats` after controls hid. Drops include startup.
+These short tests need repeating on a physical phone.
+
+| Source | Screen | Direct transfers / guest time | Dropped | CPU busy |
+|---|---|---:|---:|---:|
+| Camera crop 240 × 320 | 240 × 320 | 108 / 4.292 s | 0 | 82% |
+| Camera crop 320 × 240 | 240 × 320 | 108 / 4.293 s | 0 | 80% |
+| Second camera 320 × 240 | 240 × 320 | 108 / 4.293 s | 0 | 77% |
+| Concert 320 × 180 | 180 × 320 | 107 / 4.292 s | 0 | 79% |
+| Film 320 × 240 | 240 × 320 | 107 / 4.292 s | 0 | 78% |
+
+Two 30-second tests of a concert crop in both native orientations finished
+with all 750 distinct frames shown and no engine drops. Starting playback with
+the controls already visible in full screen cost six early drops on the second
+camera clip. Pressing `#` during playback hid the controls immediately.
+With a virtual SIM, a 60-second 320 × 180 concert trial sent 1,426 frames to
+the panel in a 57.138 s window at 96% CPU, with no engine drops. The UI uses
+the newest available frame, so a tight CPU budget can cost display updates
+even if the engine reports no dropped pictures.
+
+FFmpeg decodes to RGB555. The scaler expands green to six bits and discards the
+high flag bit. At native size it converts pairs together, transposing two rows
+at a time for a quarter turn. With the same display checks as the EL71 direct
+VUY path, the engine lends the converted frame to the panel until the transfer
+finishes. If a popup or animation covers the image, or the controls are visible,
+the normal UI draws a copy. The direct gate is on by default on EL71 and off
+on S75 and S68. The 8-bit paletted form of Microsoft Video 1 is unsupported.
+
+### Smaller files at 25 frames/s in landscape
 
 The 2× nearest-neighbour map repeats each source pixel in a 2 × 2 square, including
 when turned. The scaler now converts that pixel once and stores the four copies.

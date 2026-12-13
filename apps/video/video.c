@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Video: the player Files opens videos in (doc/ui/README.md, "Video"; doc/video.md). One
- * screen, the picture fitted between the bars, or full screen turned to landscape, and its Info
- * screen. fw89/video.h decodes on a thread of its own; a 20 ms timer copies its newest picture
+ * screen, the picture fitted between the bars, or full screen turned for landscape video, and
+ * its Info screen. fw89/video.h decodes on a thread of its own; a 20 ms timer copies its newest picture
  * into the view and draws the time over it while paused, scrubbing or just after a key, and
  * the technical overlay (*) while it is on.
  */
@@ -43,7 +43,7 @@ struct player {
 	int box_w, box_h, pw, ph, turns; /* the picture: pw x ph, centred in the box */
 	uint32_t seq;
 	fw89_el img;
-	bool has_img, in_front;
+	bool has_img, in_front, fullscreen;
 
 	uint32_t osd_until, osd_drawn; /* osd_drawn: the second shown, VIEW_NONE when hidden */
 	uint8_t lr_role;
@@ -250,7 +250,7 @@ static void draw_osd(struct player *p) {
 
 static bool osd_visible(const struct player *p) {
 	bool shown = p->scrubbing || (int32_t)(p->osd_until - fw89_ms()) > 0;
-	return p->turns ? shown : shown || p->state != FW89_VIDEO_PLAYING;
+	return p->fullscreen ? shown : shown || p->state != FW89_VIDEO_PLAYING;
 }
 
 /* Where the picture goes in the box: the engine copies it there directly. */
@@ -400,13 +400,13 @@ static void compose(struct player *p, bool fresh) {
 
 /* The time over the picture for a while; in full screen nothing covers the picture. */
 static void show_osd(struct player *p) {
-	if (!p->turns)
+	if (!p->fullscreen)
 		p->osd_until = fw89_ms() + OSD_MS;
 }
 
 /* After a scrub, seek, play or pause: in full screen too, more briefly. */
 static void show_seek_osd(struct player *p) {
-	p->osd_until = fw89_ms() + (p->turns ? FULL_OSD_MS : OSD_MS);
+	p->osd_until = fw89_ms() + (p->fullscreen ? FULL_OSD_MS : OSD_MS);
 }
 
 static void fmt(char *buf, size_t len, const char *key, int pairs, ...);
@@ -560,8 +560,9 @@ static void ov_reset(struct player *p) {
 /* --- Playing ---------------------------------------------------------------------------------- */
 
 static void layout(struct player *p) {
+	p->turns = p->fullscreen && p->info.w >= p->info.h;
 	int w = fw89_ui_size(FW89_SIZE_SCREEN_W), h = fw89_ui_size(FW89_SIZE_SCREEN_H);
-	if (!p->turns)
+	if (!p->fullscreen)
 		h -= fw89_ui_size(FW89_SIZE_STATUS_BAR) + fw89_ui_size(FW89_SIZE_HEADER) +
 		     fw89_ui_size(FW89_SIZE_SOFTKEY_BAR);
 	if (w != p->box_w || h != p->box_h || !p->box) {
@@ -924,8 +925,8 @@ static void push_info(struct player *p) {
 /* --- The screen ------------------------------------------------------------------------------- */
 
 static void rotate(struct player *p) {
-	p->turns ^= 1;
-	if (p->turns)
+	p->fullscreen = !p->fullscreen;
+	if (p->fullscreen)
 		p->osd_until = fw89_ms(); /* full screen starts with the picture alone */
 	else
 		show_osd(p);
@@ -955,7 +956,7 @@ static void view_build(fw89_screen *s) {
 	struct player *p = player_of(fw89_screen_app(s));
 	p->s = s;
 	p->has_img = false;
-	fw89_screen_style(s, p->turns && p->fv ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
+	fw89_screen_style(s, p->fullscreen && p->fv ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
 	fw89_title_data(s, fw89_path_name(p->path));
 	fw89_softkeys(s, fw89_tr("ui.options"),
 	        !p->fv                           ? FW89_ICON_NONE
@@ -1145,6 +1146,7 @@ static void open_path(fw89_app *app, const char *arg, bool play) {
 		return;
 	if (p->info_s)
 		fw89_screen_pop(p->info_s);
+	p->fullscreen = false;
 	p->turns = 0;
 	load_folder(p, arg);
 	snprintf(p->path, sizeof(p->path), "%s", arg);

@@ -652,14 +652,18 @@ static bool direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 #endif
 
 #ifdef __NuttX__
-/* The DIF converts the caller's VUY words for an unobscured rectangle. */
-static int direct_vuy(
-        fw89_screen *s, struct ui_el *e, int x, int y, int w, int h, const uint32_t *px) {
+/* The DIF takes RGB565 or converts VUY for an unobscured video rectangle. */
+static int direct_video(
+        fw89_screen *s, struct ui_el *e, int x, int y, int w, int h, const void *px, bool vuy) {
 	lv_area_t a;
 	const char *why = !gfx_proto_on(GFX_P_YUV) ? "off" : direct_fails(s, e, x, y, w, h, &a);
 	uint32_t t0 = GFX_NOW();
-	if (!why && px && ui_port_direct_vuy(a.x1, a.y1, a.x2, a.y2, px) < 0)
-		why = "flush";
+	if (!why && px) {
+		int r = vuy ? ui_port_direct_vuy(a.x1, a.y1, a.x2, a.y2, px)
+		            : ui_port_direct(a.x1, a.y1, a.x2, a.y2, px);
+		if (r < 0)
+			why = "flush";
+	}
 #if FW89_DEBUG
 	static const char *said = "unreported";
 	if (why != said && (why || px))
@@ -675,15 +679,17 @@ static int direct_vuy(
 }
 #endif
 
-int sdk_ui_direct_vuy(fw89_screen *s, fw89_el el, int x, int y, int w, int h, const uint32_t *px) {
+int sdk_ui_direct_video(
+        fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px, bool vuy) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_IMAGE || !e->obj || x < 0 || y < 0 || w <= 0 || h <= 0 ||
 	        x + w > e->w || y + h > e->h)
 		return -EINVAL;
 #ifdef __NuttX__
-	return direct_vuy(s, e, x, y, w, h, px);
+	return direct_video(s, e, x, y, w, h, px, vuy);
 #else
 	(void)px;
+	(void)vuy;
 	return -ENOTSUP;
 #endif
 }

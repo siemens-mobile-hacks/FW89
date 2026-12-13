@@ -116,7 +116,7 @@ struct video {
 	uint32_t seq;
 	bool vuy_blocked; /* this open only fits RGB565 */
 	bool want_vuy;    /* the consumer sends frames to the DIF as VUY (video_set_vuy) */
-	const void *lent; /* the ready frame's pixels while video_frame_vuy sends them */
+	const void *lent; /* the ready frame's pixels while video_frame_direct sends them */
 	enum video_state state;
 	uint32_t pos_ms;
 	struct video_info info;
@@ -266,6 +266,8 @@ static const char *video_codec_name(enum AVCodecID id) {
 			return "DivX 3";
 		case AV_CODEC_ID_MJPEG:
 			return "MJPEG";
+		case AV_CODEC_ID_MSVIDEO1:
+			return "MS Video 1";
 		case AV_CODEC_ID_VP8:
 			return "VP8";
 		case AV_CODEC_ID_VP6:
@@ -555,7 +557,8 @@ static int pick_video(struct video *v) {
 		if (par->codec_type != AVMEDIA_TYPE_VIDEO ||
 		        (st->disposition & AV_DISPOSITION_ATTACHED_PIC))
 			continue;
-		if (!avcodec_find_decoder(par->codec_id) || deep(par)) {
+		if (!avcodec_find_decoder(par->codec_id) || deep(par) ||
+		        (par->codec_id == AV_CODEC_ID_MSVIDEO1 && par->bits_per_coded_sample == 8)) {
 			if (best_score < 0)
 				best = -ENOTSUP;
 			continue;
@@ -958,13 +961,17 @@ static bool frame_src(const AVFrame *f, struct vscale_src *s) {
 static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	struct vscale_src s;
 
-	if (!frame_src(f, &s))
+	bool rgb = f->format == AV_PIX_FMT_RGB555;
+	if (rgb)
+		s = (struct vscale_src){.y = f->data[0], .w = f->width, .h = f->height,
+		        .y_stride = f->linesize[0] / 2, .full_range = true};
+	else if (!frame_src(f, &s))
 		return;
 	pthread_mutex_lock(&v->mu);
 	unsigned int gen = v->view_gen;
 	int w = v->view_w, h = v->view_h, turns = v->view_turns;
 	bool vuy = v->want_vuy && !v->vuy_blocked && !s.full_range;
-	/* The back buffer is the frame shown before: video_frame_vuy may still be sending it. */
+	/* The back buffer is the frame shown before: video_frame_direct may still be sending it. */
 	while (v->lent && v->lent == v->back.px)
 		pthread_cond_wait(&v->cv, &v->mu);
 	pthread_mutex_unlock(&v->mu);
@@ -994,7 +1001,9 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 		v->back_gen = gen;
 	}
 	uint32_t t0 = GFX_NOW();
-	if (vuy)
+	if (rgb)
+		vscale_rgb555(&v->map, &s, v->back.px, w);
+	else if (vuy)
 		vscale_run_vuy(&v->map, &s, v->back.px, w);
 	else
 		vscale_run(&v->map, &s, v->back.px, w);
@@ -1764,7 +1773,7 @@ static int open_streams(struct video *v, const char *path) {
 	        .sound = v->info.sound,
 	        .screen_w = v->cfg.screen_w,
 	        .screen_h = v->cfg.screen_h,
-	        .vuy = VUY_PROTO()};
+	        .vuy = VUY_PROTO() && vp->codec_id != AV_CODEC_ID_MSVIDEO1};
 	struct vmem m;
 	vmem_estimate(&es, FEED_CAP, &m);
 	bool fits = found != -EFBIG && room_for(&m, HELD_AT_CHECK);
@@ -2040,14 +2049,14 @@ void video_view_size(struct video *v, int *w, int *h) {
 	pthread_mutex_unlock(&v->mu);
 }
 
-int video_frame_vuy(struct video *v, uint32_t *seq,
-        int (*send)(void *ctx, const uint32_t *px, int w, int h), void *ctx) {
+int video_frame_direct(struct video *v, uint32_t *seq,
+        int (*send)(void *ctx, const void *px, int w, int h, bool vuy), void *ctx) {
 	pthread_mutex_lock(&v->mu);
 	if (!v->ready.px || v->seq == *seq || v->ready.w != v->view_w || v->ready.h != v->view_h) {
 		pthread_mutex_unlock(&v->mu);
 		return 0;
 	}
-	if (!v->ready.vuy) {
+	if (!v->ready.vuy && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1) {
 		pthread_mutex_unlock(&v->mu);
 		return -EAGAIN;
 	}
@@ -2055,7 +2064,7 @@ int video_frame_vuy(struct video *v, uint32_t *seq,
 	uint32_t n = v->seq;
 	v->lent = b.px;
 	pthread_mutex_unlock(&v->mu);
-	int r = send(ctx, b.px, b.w, b.h);
+	int r = send(ctx, b.px, b.w, b.h, b.vuy);
 	pthread_mutex_lock(&v->mu);
 	v->lent = NULL;
 	pthread_cond_broadcast(&v->cv);

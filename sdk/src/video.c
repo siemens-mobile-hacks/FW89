@@ -143,9 +143,9 @@ struct direct_to {
 	int x, y;
 };
 
-static int send_direct(void *ctx, const uint32_t *px, int w, int h) {
+static int send_direct(void *ctx, const void *px, int w, int h, bool vuy) {
 	struct direct_to *d = ctx;
-	return sdk_ui_direct_vuy(d->s, d->el, d->x, d->y, w, h, px);
+	return sdk_ui_direct_video(d->s, d->el, d->x, d->y, w, h, px, vuy);
 }
 
 int fw89_video_frame_direct(
@@ -155,10 +155,10 @@ int fw89_video_frame_direct(
 
 	w->asked = true;
 	video_view_size(w->v, &vw, &vh);
-	bool ok = vw > 0 && sdk_ui_direct_vuy(s, el, x, y, vw, vh, NULL) == 0;
+	bool ok = vw > 0 && sdk_ui_direct_video(s, el, x, y, vw, vh, NULL, true) == 0;
 	video_set_vuy(w->v, ok);
 	if (ok)
-		r = video_frame_vuy(w->v, seq, send_direct, &d);
+		r = video_frame_direct(w->v, seq, send_direct, &d);
 	if (r >= 0) {
 		w->stale = w->stale || r == 1;
 		return r;

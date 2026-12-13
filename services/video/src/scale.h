@@ -38,6 +38,8 @@ void vscale_free(struct vscale_map *m);
 /* The map must match the source's size, subsampling and strides (vscale_map again if not). */
 bool vscale_matches(const struct vscale_map *m, const struct vscale_src *s);
 void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride);
+/* MS Video 1: y holds RGB555 with y_stride measured in pixels. */
+void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride);
 /* The same scaling into words 0x00YYUUVV, the chroma of the nearest sample, no conversion: what
    the DIF's colour matrix takes (hal_dif_write_vuy_async). The source must have video levels. */
 void vscale_run_vuy(
