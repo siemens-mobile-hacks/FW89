@@ -121,3 +121,61 @@ or 0800 (2), then 0020, 0080, 0010, 0050 and 0080. The observed checksums
 were 0760 and 0B60 respectively. Acceptance of newly formatted media by
 stock, interrupted transactions and journal replay remain unverified.
 Only a fresh, simulated host volume is a candidate for the builder.
+
+## Stock journal and directory update order
+
+Ghidra on the same S66 image identifies the following boundaries. IDs and
+byte counts in this section are decimal, addresses and status values hex.
+
+* A126D074–A126D140 reads record 1, checks length 80 and scans twenty
+  four-byte slots. The slot holds a state byte, operation byte and a
+  little-endian 16-bit argument. The scanner skips state 00, handles 55
+  separately and inspects an FF slot before choosing its recovery action.
+  State FF alone does not prove that all four bytes are erased.
+* A126D148–A126D1E4 selects a slot at index times four. A126D1B4–A126D1DC
+  submits all four bytes with an FF state. A126D1E0–A126D24C changes the
+  state to 55 in a separate one-byte operation. A126D250–A126D28C handles
+  optional record 2 after that marker. Examples include operation 05 with
+  12 extra bytes at A12FA4C0–A12FA4D0 and 0D with two extra bytes at
+  A10243D0–A10243E4 and A11D2064–A11D207C.
+* A126D294–A126D328 checks for auxiliary record 2 and removes it if present.
+  It normally writes 00 to the first byte and advances the cursor. At index
+  19 it instead resets the cursor and allocates a new 80-byte record 1.
+* A15EE004–A15EE064 writes two bytes at an offset in a record. A15EE0CC
+  selects offset four times the directory slot number. With mode 2 it
+  writes the child ID first (A15EE128) and hash second (A15EE150). Mode 0
+  selects just the ID, mode 1 just the hash. A15EE16C–A15EE1CC removes a
+  slot in reverse order, zeroing hash then ID. A12FA3CC–A12FA3FC illustrates
+  removal, hashing and insertion. These writes can be interrupted separately.
+* Live S66 record 1 occurs at file offsets 1BA247B, 2C1FC9 and 3A2D60 for
+  FFS, FFS_B and FFS_C. The counts of 00 slots were 9, 14 and 18
+  respectively. Across all 30 volumes, 272 slots had state 00, and 328
+  were erased. No 55 slot was present to prove replay behavior in an
+  original backup. A read-only mount does not replay or repair transactions.
+
+SieFFS 249de53 built a fresh four-block FFS_B snapshot with 45 synthetic
+files, including more than 32 root entries and a multipart file with a UTF-8
+name. All 45 matched the independent reader. The snapshot replaced only
+260000–2E0000 in a disposable emulator copy. Two other runs changed
+only the first slot in the synthetic record 1 before starting stock.
+All three reached the insert-SIM prompt with no SIM. After stopping each
+instance, compare its **build/run/NAME/flash.bin** with the launch input.
+Even with `--rw` the launcher creates a separate copy. The simulated
+FFS_B result, with offsets relative to the volume and bytes in hex, was:
+
+| Slot before | Slot after | Changed bytes | Other effects in FFS_B |
+| --- | --- | ---: | --- |
+| FF FF FF FF | 00 FF FF FF | 1 | none |
+| FF 04 0A 00 | 00 04 0A 00 | 1 | none |
+| 55 04 0A 00 | 00 04 0A 00 | 143 | root directory record 7 replaced |
+
+The slot starts at +20. In the last case the FIT entry at +1FFC0 became
+deleted, its replacement at +1EB90 points to +1E960, and its 128 payload
+bytes match the previous directory at +82 exactly. No live record ID
+was lost or added. SieFFS on each post-run image found all 447 records,
+no pending repairs and all 45 expected paths with the same lengths and
+FNV-1a checksums. This exercises one recovery case, not the complete
+set of operations or power cuts. Stock changed other areas in the
+disposable copies. The FW89 shutdown test separately verified that its
+actual post-run flash restores byte-for-byte to the original 32 MiB.
+The SGOLD stock mount remains read-only.
