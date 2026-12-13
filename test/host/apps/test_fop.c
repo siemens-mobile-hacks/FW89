@@ -50,6 +50,14 @@ static void write_file(const char *path, size_t size, unsigned seed) {
 /* Another writer takes the free name before the copy can create it. */
 static const char *claim;
 
+/* A file with an advertised size can end early during a copy. */
+static bool short_source;
+
+ssize_t __real_read(int fd, void *buf, size_t len);
+ssize_t __wrap_read(int fd, void *buf, size_t len) {
+	return short_source ? 0 : __real_read(fd, buf, len);
+}
+
 int __real_lstat(const char *path, struct stat *st);
 int __wrap_lstat(const char *path, struct stat *st) {
 	int rc = __real_lstat(path, st);
@@ -258,6 +266,16 @@ static void test_move_across(void) {
 		printf("test_fop: no second file system, move across skipped\n");
 		return;
 	}
+	write_file(at("short-read"), 512, 7);
+	short_source = true;
+	CHECK(run(FOP_MOVE, at("short-read"), other, &p) == -EIO);
+	short_source = false;
+	CHECK(exists(at("short-read")) && !exists(other));
+	if (exists(other))
+		CHECK(fop_remove_tree(other) == 0);
+	if (exists(at("short-read")))
+		CHECK(fop_remove_tree(at("short-read")) == 0);
+
 	CHECK(run(FOP_COPY, at("src"), at("across"), &p) == 0);
 	CHECK(run(FOP_MOVE, at("across"), other, &p) == 0);
 	CHECK(!exists(at("across")));
