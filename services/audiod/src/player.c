@@ -198,12 +198,14 @@ static bool deliver(struct player *p) {
 	return dropped;
 }
 
-static void emit_error(struct player *p, int err, unsigned int where, uint32_t track) {
+static void emit_error(struct player *p, int err, unsigned int where, uint32_t track,
+        enum audiod_error_source source) {
 	struct audiod_msg m = {0};
 
 	m.u.error.error = err;
 	m.u.error.where = (uint8_t)where;
 	m.u.error.track = track;
+	m.u.error.source = (uint8_t)source;
 	emit(p, AUDIOD_EVT_ERROR, &m, sizeof(m.u.error));
 }
 
@@ -547,7 +549,8 @@ static void *decode_main(void *arg) {
 			continue;
 		}
 		if (n < 0)
-			emit_error(p, dec_errno(n), AUDIOD_AT_DECODE, t->id);
+			emit_error(p, dec_errno(n), AUDIOD_AT_DECODE, t->id,
+			        t->feed ? AUDIOD_ERROR_FEED : AUDIOD_ERROR_FILE);
 		struct track *old = advance(p);
 
 		if (old) {
@@ -669,7 +672,7 @@ static void midi_step(struct player *p) {
 	}
 	if (err) {
 		midi_out_stop(p);
-		emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id);
+		emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
 		if (p->state == AUDIOD_PLAYING)
 			p->state = AUDIOD_PAUSED;
 		emit_state(p);
@@ -740,7 +743,7 @@ static void *output_main(void *arg) {
 			int err = out_start(p, rate);
 
 			if (err) {
-				emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id);
+				emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
 				if (p->state == AUDIOD_PLAYING)
 					p->state = AUDIOD_PAUSED;
 				audiod_beep_init(&p->beep);
@@ -818,7 +821,7 @@ static void *output_main(void *arg) {
 		p->st.blocks++;
 		p->st.output_frames += frames;
 		if (err) {
-			emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id);
+			emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
 			p->running = false;
 			if (p->state == AUDIOD_PLAYING)
 				p->state = AUDIOD_PAUSED;
@@ -997,7 +1000,8 @@ static void *bank_main(void *arg) {
 	} else {
 		p->bank_state = err;
 		if (p->midi) {
-			emit_error(p, err, AUDIOD_AT_OPEN, p->pi.id);
+			emit_error(p, err, AUDIOD_AT_OPEN, p->pi.id,
+			        p->midi_path[0] ? AUDIOD_ERROR_FILE : AUDIOD_ERROR_MIDI);
 			midi_close_locked(p);
 			p->state = AUDIOD_STOPPED;
 			memset(&p->pi, 0, sizeof(p->pi));
@@ -1052,7 +1056,8 @@ static int open_midi(struct player *p, uint8_t *data, size_t len, const char *pa
 	if (err) {
 		free(mp);
 		free(data);
-		emit_error(p, err, AUDIOD_AT_OPEN, ++p->track_ids);
+		emit_error(p, err, AUDIOD_AT_OPEN, ++p->track_ids,
+		        path ? AUDIOD_ERROR_FILE : AUDIOD_ERROR_MIDI);
 		emit_state(p);
 		deliver(p);
 		pthread_mutex_unlock(&p->mu);
@@ -1122,7 +1127,7 @@ static int open_current(struct player *p, const char *path, struct audiod_feed *
 
 		if ((err = midi_load(path, &data, &len)) < 0) {
 			pthread_mutex_lock(&p->mu);
-			emit_error(p, err, AUDIOD_AT_READ, ++p->track_ids);
+			emit_error(p, err, AUDIOD_AT_READ, ++p->track_ids, AUDIOD_ERROR_FILE);
 			emit_state(p);
 			deliver(p);
 			pthread_mutex_unlock(&p->mu);
@@ -1151,7 +1156,8 @@ static int open_current(struct player *p, const char *path, struct audiod_feed *
 	pthread_cond_broadcast(&p->busy_cv);
 	if (err) {
 		t->used = false;
-		emit_error(p, err, err == -ENOENT || err == -EIO ? AUDIOD_AT_READ : AUDIOD_AT_OPEN, t->id);
+		emit_error(p, err, err == -ENOENT || err == -EIO ? AUDIOD_AT_READ : AUDIOD_AT_OPEN,
+		        t->id, feed ? AUDIOD_ERROR_FEED : AUDIOD_ERROR_FILE);
 		emit_state(p);
 		deliver(p);
 		pthread_mutex_unlock(&p->mu);
@@ -1211,7 +1217,7 @@ static int open_next(struct player *p, const char *path) {
 	pthread_cond_broadcast(&p->busy_cv);
 	if (err) {
 		t->used = false;
-		emit_error(p, err, AUDIOD_AT_OPEN, t->id);
+		emit_error(p, err, AUDIOD_AT_OPEN, t->id, AUDIOD_ERROR_PRELOAD);
 		deliver(p);
 		pthread_mutex_unlock(&p->mu);
 		return err;

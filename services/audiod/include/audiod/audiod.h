@@ -112,6 +112,15 @@ enum audiod_where {
 	AUDIOD_AT_READ = 4,   /* the file couldn't be read */
 };
 
+/* What failed, independent of the playback state when the UI receives the event. */
+enum audiod_error_source {
+	AUDIOD_ERROR_FILE = 1, /* opening or decoding the current file, including MIDI files */
+	AUDIOD_ERROR_PRELOAD,  /* preparing a possible next track */
+	AUDIOD_ERROR_FEED,     /* audio supplied by the video player */
+	AUDIOD_ERROR_MIDI,     /* MIDI supplied in memory by a MIDlet */
+	AUDIOD_ERROR_OUTPUT,
+};
+
 struct audiod_status {
 	uint8_t state;  /* enum audiod_state */
 	uint8_t output; /* enum audiod_output */
@@ -186,7 +195,8 @@ struct audiod_msg {
 		} track;
 		struct {
 			int32_t error; /* negative errno or DEC_ERR_* mapped to errno */
-			uint8_t where; /* enum audiod_where */
+			uint8_t where;  /* enum audiod_where */
+			uint8_t source; /* enum audiod_error_source */
 			uint32_t track;
 		} error;
 		struct {

@@ -33,8 +33,21 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 Events on `BUS_TOPIC_PLAYBACK`: `AUDIOD_EVT_STATE` (0x0440: state, position, duration, format,
 rate, output, volume, EQ, next track; on every change and once a second while playing),
 `AUDIOD_EVT_TRACK` (0x0441: a track starts playing, with its format and rates),
-`AUDIOD_EVT_ERROR` (0x0442: error code, where: open, decode, read or output) and
+`AUDIOD_EVT_ERROR` (0x0442, error code, stage, source and track number) and
 `AUDIOD_EVT_END` (0x0443: end of a track).
+
+The UI still delivers every error as a playback event. Only failure of a file opened
+for current playback shows the file warning. A failed preload leaves the current song
+playing and mediad can retry the next song at the transition. Video feeds and Java
+MIDI data have their own callers. In particular, the video player's `audio_stop`
+aborts its feed before requesting stop. The blocked reader can wake and report
+a decode error before that request arrives. The source travels with the error
+even if the UI receives it after playback has stopped.
+
+The debug line `audio: error ... source=... where=... track=...`
+omits filenames. Source 1 is the current file (including a MIDI file), 2 a preload,
+3 a video feed, 4 in-memory MIDI and 5 audio output. Stage 1 is open, 2 decode,
+3 output and 4 read.
 
 Settings (namespace `audio`): volume, EQ preset, custom gains, pause on unplug, and the path and
 position of the current track. The position is saved every 30 s while playing, and on open,

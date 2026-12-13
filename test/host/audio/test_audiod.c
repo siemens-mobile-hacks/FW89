@@ -18,6 +18,7 @@
 
 #include "../lib/check.h"
 #include "audiod/audiod.h"
+#include "audiod/feed.h"
 #include "audiod/pipeline.h"
 #include "audiod/service.h"
 #include "bus/bus.h"
@@ -581,12 +582,60 @@ static void test_player_basic(void) {
 	same_signal(out, 22050, 44100, 44100, 2, "open at 500 ms");
 	free(out);
 
-	/* Errors. */
+	/* A failed speculative open leaves the current track alone and reports a different
+	   source from the real attempt at the end of the song. */
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, false), 0);
+	player_status(p, &st);
+	uint32_t current = st.track;
 	unsigned int before = ev.n;
+	CHECK_INT(player_open(p, 1, wpath("missing.wav"), 0, true), -ENOENT);
+	e = find_event(&ev, AUDIOD_EVT_ERROR, before);
+	CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_PRELOAD);
+	player_status(p, &st);
+	CHECK(st.track == current && st.state == AUDIOD_PAUSED);
 
+	before = ev.n;
 	CHECK_INT(player_open(p, 0, wpath("missing.wav"), 0, true), -ENOENT);
 	e = find_event(&ev, AUDIOD_EVT_ERROR, before);
 	CHECK(e >= 0 && ev.m[e].u.error.error == -ENOENT && ev.m[e].u.error.where == AUDIOD_AT_READ);
+	CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_FILE);
+
+	/* Video close and seek abort a live feed before stopping audiod. The decoder
+	   waiting for more bytes can report a read error during that interval. */
+	struct audiod_feed_info pcm = {.format = TAGS_FMT_WAV, .channels = 2, .sample_rate = 44100};
+	struct audiod_feed *live = audiod_feed_create(
+	        AUDIOD_FEED_BACK + AUDIOD_FEED_LOOKAHEAD + 8192, &pcm);
+	CHECK(live);
+	if (live) {
+		uint8_t start[8192];
+		FILE *file = fopen(wpath("a44.wav"), "rb");
+		CHECK(file && fread(start, 1, sizeof(start), file) == sizeof(start));
+		if (file)
+			fclose(file);
+		CHECK_INT(audiod_feed_put(live, NULL, 0, start, sizeof(start)), 0);
+		before = ev.n;
+		CHECK_INT(player_open_feed(p, live, 0, true), 0);
+		WAIT_UNTIL(!audiod_feed_queued(live));
+		audiod_feed_abort(live);
+		WAIT_UNTIL((e = find_event(&ev, AUDIOD_EVT_ERROR, before)) >= 0);
+		CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_DECODE &&
+		        ev.m[e].u.error.source == AUDIOD_ERROR_FEED);
+		player_stop(p);
+		audiod_feed_unref(live);
+	}
+
+	struct audiod_feed_info invalid = {0};
+	struct audiod_feed *feed = audiod_feed_create(
+	        AUDIOD_FEED_BACK + AUDIOD_FEED_LOOKAHEAD + 1, &invalid);
+	CHECK(feed);
+	if (feed) {
+		before = ev.n;
+		audiod_feed_end(feed);
+		CHECK(player_open_feed(p, feed, 0, true) < 0);
+		e = find_event(&ev, AUDIOD_EVT_ERROR, before);
+		CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_FEED);
+		audiod_feed_unref(feed);
+	}
 	CHECK_INT(player_open(p, 0, wpath("cache.bin"), 0, true), -EPROTO);
 	player_status(p, &st);
 	CHECK(st.state == AUDIOD_STOPPED && st.track == 0);
@@ -665,7 +714,10 @@ static void test_player_midi(void) {
 	CHECK_INT(fo.starts, 1);
 
 	/* With damaged data nothing opens. The bank was looked for once. */
+	unsigned int damaged = ev.n;
 	CHECK_INT(player_open_midi(p, (const uint8_t *)"MThd", 4, &opt), -EINVAL);
+	e = find_event(&ev, AUDIOD_EVT_ERROR, damaged);
+	CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_MIDI);
 	CHECK_INT(fo.bank_calls, 1);
 	player_destroy(p);
 	fakeout_free(&fo);
@@ -682,6 +734,7 @@ static void test_player_midi(void) {
 	fakeout_release_bank(&fo);
 	WAIT_UNTIL((e = find_event(&ev, AUDIOD_EVT_ERROR, before)) >= 0);
 	CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_OPEN && ev.m[e].u.error.error == -ENOENT);
+	CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_FILE);
 	player_status(p, &st);
 	CHECK(st.state == AUDIOD_STOPPED);
 	before = ev.n;
