@@ -193,15 +193,7 @@ void ui_list_build(fw89_screen *s) {
 	lv_obj_set_y(w->area, s->list_path ? UI_BAR_PATH : 0);
 	lv_obj_add_event_cb(w->area, on_delete, LV_EVENT_DELETE, w);
 	s->widget = w;
-	measure(s, w);
-	if (s->list.focus >= s->list.count)
-		s->list.focus = s->list.count ? s->list.count - 1 : 0;
-	if (s->list.count && !focusable(w, s->list.focus)) {
-		int f = first_focusable(s, w);
-		s->list.focus = f < 0 ? 0 : (unsigned)f;
-	}
-	keep_visible(s, w);
-	draw(s, w);
+	ui_list_redraw(s);
 }
 
 void ui_list_redraw(fw89_screen *s) {
@@ -209,6 +201,12 @@ void ui_list_redraw(fw89_screen *s) {
 	if (!w || s->body != UI_BODY_LIST)
 		return;
 	measure(s, w);
+	if (s->list.focus >= s->list.count)
+		s->list.focus = s->list.count ? s->list.count - 1 : 0;
+	if (s->list.count && !focusable(w, s->list.focus)) {
+		int f = first_focusable(s, w);
+		s->list.focus = f < 0 ? 0 : (unsigned)f;
+	}
 	keep_visible(s, w);
 	draw(s, w);
 }
@@ -238,7 +236,7 @@ bool ui_list_key(fw89_screen *s, const struct fw89_key *k) {
 			move(s, w, 1);
 			return true;
 		case FW89_ROLE_CENTER:
-			if (k->type != FW89_KEY_PRESS || !s->def->activate)
+			if (k->type != FW89_KEY_PRESS || !s->def->activate || !focusable(w, s->list.focus))
 				return false;
 			s->def->activate(s, s->list.focus);
 			return true;
