@@ -6,6 +6,7 @@
 # CHECK_JOBS=N: how many builds, host tests and emulator tests run at once (default: half the
 # cores; 1 runs them one after another, in table order).
 # CHECK_BOARDS="el71 s75 s68": the boards the build and emulator tiers cover (default all three).
+# Add e71 for the E71, s66 for SGOLD diagnostics.
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
 # CHECK_TESTS="settings idle" scripts/check.sh build emu); the build tier and emu_prepare then
 # make only what those tests need (NEEDED_BY). The quick loop while working (AGENTS.md).
@@ -24,8 +25,8 @@ if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
 fi
 readonly BOARDS=${CHECK_BOARDS:-el71 s75 s68}
 for b in $BOARDS; do
-	if [ "$b" != el71 ] && [ "$b" != s75 ] && [ "$b" != s68 ] && [ "$b" != s66 ]; then
-		echo "check.sh: CHECK_BOARDS takes el71, s75, s68 and s66, not '$b'" >&2
+	if [ "$b" != el71 ] && [ "$b" != e71 ] && [ "$b" != s75 ] && [ "$b" != s68 ] && [ "$b" != s66 ]; then
+		echo "check.sh: CHECK_BOARDS takes el71, e71, s75, s68 and s66, not '$b'" >&2
 		exit 2
 	fi
 done
@@ -57,6 +58,7 @@ declare -A DESCRIPTION=(
 # Anything new a test needs built goes into emu_prepare. A test that must compare the phone with
 # the host's clock is marked "emu_test --alone ...": it runs after the others, one at a time.
 emu_tests() {
+	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	if [[ " $BOARDS " == *" s66 "* ]]; then
 		if [[ " $TESTS " == *" sgold-audio "* || " $TESTS " == *" sgold-audio-ram "* ]]; then
@@ -93,13 +95,13 @@ emu_tests() {
 	fi
 	# T1.3 bare-metal first light; T2.1 NuttX NSH with the uptime check; T2.2 FW89's image,
 	# release and debug, up to fw89_main's banner and bus check
-	emu_test bare-hello 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
+	emu_test bare-hello 'el71 e71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/bare_hello.py --no-build --heartbeats 10
-	emu_test --alone nuttx-nsh 'el71 s75 s68' '^(uptime|PM_WADOG|FAIL|PASS)' \
+	emu_test --alone nuttx-nsh 'el71 e71 s75 s68' '^(uptime|PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --uptime 30
-	emu_test fw89-release 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
+	emu_test fw89-release 'el71 e71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --config fw89 --banner-timeout 30 --main-timeout 30 --idle 5
-	emu_test fw89-debug 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
+	emu_test fw89-debug 'el71 e71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --config fw89 --debug --banner-timeout 30 --main-timeout 30 \
 		--idle 5
 	# D83: a thread's stack overflow stops the phone with the thread's name

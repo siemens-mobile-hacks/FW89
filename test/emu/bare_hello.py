@@ -63,7 +63,7 @@ def check(board, heartbeats, base, name, banner_timeout, build):
         run([str(ROOT / 'os/bare/build.sh'), board])
     flashmap = out / 'gen-bare/flashmap.json'
     hwid = json.loads(flashmap.read_text()).get('hardware_id', 0)
-    flash = out / 'flash.bin'
+    flash = out / 'flash-test-bare.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
          '--image', out / 'fw89-bare.img', '--out', flash])
 
@@ -118,7 +118,7 @@ def check(board, heartbeats, base, name, banner_timeout, build):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
     p.add_argument('--heartbeats', type=int, default=120)
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: bare-hello-<board>)')
