@@ -173,7 +173,7 @@ int java_frame_prepare(void);
 /* javad: the run's VM has ended. */
 void java_frame_ended(void);
 /* The writer's side: the w x h ARGB pixels at (x, y) of the window, as the VM's thread
-   flushes them (cut to the window). Returns the frame's number. */
+   flushes them (cut to the window). Returns the frame number or 0 if nothing was written. */
 unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int y, int w, int h);
 /* The window the writes go to (D74): w x h at (x, y) of the screen, the rest black. Every run
    starts with the whole screen. 0, or -EINVAL when it does not fit the screen. */

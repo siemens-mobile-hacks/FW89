@@ -259,6 +259,9 @@ def main():
                 ph.cmd('java stop', r'java: stop', 30)
                 time.sleep(2)
                 if 'heap' in only:
+                    # END alone minimises Java and leaves the last frame pinned.
+                    if 'j2me/midlet' in ph.cmd('ui-state', r'ui-state: [^\n]*\n'):
+                        ph.key('center', 1)
                     home('heap')
                     time.sleep(2)
                     record(setting, 'heap-after', free())

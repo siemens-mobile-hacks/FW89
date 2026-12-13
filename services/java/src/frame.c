@@ -199,7 +199,7 @@ void java_frame_ended(void) {
 int java_frame_window(int x, int y, int w, int h) {
 	pthread_mutex_lock(&lock);
 	int ret = allocate();
-	if (ret == 0 && (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height))
+	if (ret == 0 && (x < 0 || y < 0 || w <= 0 || h <= 0 || x > width - w || y > height - h))
 		ret = -EINVAL;
 	if (ret == 0) {
 		if (x == 0 && y == 0 && w == width && h == height)
@@ -235,17 +235,19 @@ unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int
 		   display path doesn't use it). */
 		int ww = win_w ? win_w : width, wh = win_w ? win_h : height;
 		int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
-		int x1 = x + w > ww ? ww : x + w, y1 = y + h > wh ? wh : y + h;
+		if (w <= 0 || h <= 0 || x >= ww || y >= wh || x <= -w || y <= -h) {
+			pthread_mutex_unlock(&lock);
+			return 0;
+		}
+		int x1 = x > ww - w ? ww : x + w, y1 = y > wh - h ? wh : y + h;
 		wait_unheld();
 		uint32_t t0 = GFX_NOW();
 		for (int yy = y0; yy < y1; yy++)
 			memcpy(frame + (size_t)(yy + win_y) * width + x0 + win_x,
 			        rgb + offset + (yy - y) * scanlength + x0 - x,
 			        (size_t)(x1 - x0) * sizeof(*frame));
-		if (x1 > x0 && y1 > y0) {
-			GFX_ADD(GFX_JAVA_WRITE, t0, (uint32_t)((x1 - x0) * (y1 - y0)));
-			mark(x0 + win_x, y0 + win_y, x1 + win_x, y1 + win_y);
-		}
+		GFX_ADD(GFX_JAVA_WRITE, t0, (uint32_t)((x1 - x0) * (y1 - y0)));
+		mark(x0 + win_x, y0 + win_y, x1 + win_x, y1 + win_y);
 		ret = ++number;
 	}
 	pthread_mutex_unlock(&lock);
