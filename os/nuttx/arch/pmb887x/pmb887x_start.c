@@ -58,7 +58,7 @@ static void put_u32(uint32_t v, unsigned int base, unsigned int min_digits) {
 		hal_usart0_putc(buf[--n]);
 }
 
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_NSH)
 /* "cs0 0020:8819 cfi 0200 64 MiB", an AMD die "cs0 0001:227e:2230 cfi 0002 32 MiB", or "cs0 none"
  * without a CFI answer. */
 static void put_flash_id(const char *cs, const struct hal_boot_flash_id *id) {
@@ -112,8 +112,12 @@ static void banner(uint32_t boot_flags) {
 	pmb887x_lowputs(" cpu=");
 	put_u32(hal_clock_cpu_hz() / 1000000, 10, 1);
 	pmb887x_lowputs(" os=nuttx");
+#ifdef CONFIG_PMB887X_SGOLD_NSH
+	pmb887x_lowputs(" ram-boot (diagnostic, no flash writer)");
+#else
 	if (boot_flags & HAL_BOOT_RAM)
 		pmb887x_lowputs(" ram-boot (FFS read-write)");
+#endif
 	pmb887x_lowputs("\n");
 	char facts[160];
 	hal_board_facts_text(hal_board_facts(), facts, sizeof(facts));
@@ -122,7 +126,7 @@ static void banner(uint32_t boot_flags) {
 	pmb887x_lowputs(" image=" FW89_IMAGE_ID ", ");
 	pmb887x_lowputs(facts);
 	pmb887x_lowputs("\n");
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_NSH)
 	static const char *const layouts[] = {
 	        [HAL_FLASH_ONE_64] = "cs0 64 MiB",
 	        [HAL_FLASH_TWO_32] = "cs0 32 MiB, cs2 32 MiB at 0xa2000000",
@@ -154,10 +158,12 @@ static void banner(uint32_t boot_flags) {
 	put_flash_id(", cs2", &f->id[1]);
 	pmb887x_lowputs("\n");
 #endif
+#ifndef CONFIG_PMB887X_SGOLD_NSH
 	char imei[96];
 	platform_imei_line(imei, sizeof(imei));
 	pmb887x_lowputs(imei);
 	pmb887x_lowputs("\n");
+#endif
 	if (boot_flags & HAL_BOOT_SCU_WDT_ON)
 		pmb887x_lowputs("WARN scu watchdog still on\n");
 }
@@ -185,7 +191,7 @@ _Noreturn void fw89_os_start(uint32_t boot_flags) {
 	hal_usart0_init(pmb887x_console_baud());
 	pmb887x_mmu_init();
 	init_ram();
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_NSH)
 	pmb887x_paging_init();
 #endif
 #ifdef USE_EARLYSERIALINIT

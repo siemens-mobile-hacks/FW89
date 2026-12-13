@@ -39,6 +39,14 @@ VPATH += $(FW89_SRC)/os/nuttx/adapters
 HEAD_ASRC = head.S
 
 CHIP_ASRCS = pmb887x_vectors.S
+ifeq ($(CONFIG_PMB887X_SGOLD_NSH),y)
+# Only the probe, loader and scheduler console. No NOR, storage, PMIC or governor.
+HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c stm.c usart.c
+HAL_CSRCS += sgold.c imgcheck.c imgcheck_core.c
+CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
+CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS)
+CHIP_ASRCS += flash_id.S flash_otp.S
+else
 # Jazelle: the probe (hal/jazelle.h) and the VM's handlers (hal/jazelle_vm.h).
 CHIP_ASRCS += jazelle_entry.S jazelle_handlers.S jazelle_call.S
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
@@ -100,6 +108,8 @@ ifeq ($(CONFIG_FW89_GSM_L1),y)
 VPATH += $(FW89_SRC)/platform/gsm-l1
 CHIP_CSRCS += gsm_l1.c l1_dsp.c l1_sched.c l1_sync.c l1_camp.c l1_pdch.c l1_tch.c l1_windows.c
 CHIP_CSRCS += l1_agc.c l1_agc_cal.c l1_afc.c l1_afc_cal.c l1_txpwr.c l1_txpower.c
+endif
+
 endif
 
 # .ramfunc code must not turn loops into calls to memcpy/memset in flash.

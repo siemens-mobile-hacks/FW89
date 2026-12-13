@@ -293,7 +293,7 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
             logfile=logfile, env=nuttx_env())
         stamp_file.write_text(json.dumps(stamp, indent=1) + '\n')
         # The common fragments come after the extra ones; what was asked for must have held.
-        if cfg != 'nsh' and 'CONFIG_FS_SIEFFS=y' not in \
+        if cfg not in ('nsh', 'sgold-nsh') and 'CONFIG_FS_SIEFFS=y' not in \
                 (tree / 'nuttx/.config').read_text().splitlines():
             raise BuildError('CONFIG_FS_SIEFFS is not set (configs/common/data.defconfig)')
     return configure
@@ -338,13 +338,25 @@ def build_nsh(board, fresh, jobs):
     out.mkdir(parents=True, exist_ok=True)
     logfile = out / 'nuttx-nsh.log'
     logfile.write_text('')
-    gen = boardgen(board, out)
+    cfg = 'sgold-nsh' if board == 's66' else 'nsh'
+    if board == 's66':
+        gen = out / 'gen'
+        board_images.s66_nsh(gen)
+    else:
+        gen = boardgen(board, out)
     tree = out / 'nuttx-nsh'
-    prepare_tree(tree, 'nsh', gen, fresh, logfile)
+    prepare_tree(tree, cfg, gen, fresh, logfile)
     log(f'NuttX make ({board} nsh)')
     run(['make', f'-j{jobs}'], cwd=tree / 'nuttx', logfile=logfile, env=nuttx_env())
     elf = out / 'nuttx-nsh.elf'
     shutil.copyfile(tree / 'nuttx/nuttx', elf)
+    if RAM:
+        payload = out / 'nuttx-nsh.bin'
+        payload.unlink(missing_ok=True)
+        run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', elf])
+        run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
+             '--out', payload])
+        return payload
     return finish_image(board, out, gen, elf, out / 'nuttx-nsh.img', debug=False)
 
 
@@ -574,8 +586,8 @@ def cmd_build(a):
     done = set()
     for board in a.board:
         t0 = time.monotonic()
-        if board == 's66' and a.config != 'bare':
-            raise BuildError('S66: only --config bare is supported')
+        if board == 's66' and a.config != 'bare' and not (a.config == 'nsh' and RAM):
+            raise BuildError('S66: use --config bare or --config nsh --ram')
         if board in SHARED_IMAGES and (a.config != 'fw89' or RAM):
             raise BuildError(f'{board} is a flash image; nsh, bare and --ram build per phone '
                              f'({", ".join(SHARED_IMAGES[board])})')
@@ -845,7 +857,8 @@ def main():
     if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
         sys.exit('fw89: error: --config bare is only built (os/bare/build.sh)')
     if RAM and getattr(a, 'config', 'fw89') == 'nsh':
-        sys.exit('fw89: error: --ram builds the fw89 or bare configuration')
+        if a.cmd != 'build' or a.board != ['s66']:
+            sys.exit('fw89: error: --config nsh --ram is only available for --board s66')
     if a.cmd != 'run' and not a.board:
         a.board = list(BOARDS)
     # scripts/check.sh builds what its emulator tests share before they run in parallel.

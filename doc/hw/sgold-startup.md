@@ -54,3 +54,19 @@ models the bus and timers but cannot qualify physical SDRAM timing.
    the number of address bits. A 23-bit window at A8000000 uses F0000088 =
    A8000041. The bare cable diagnostic retains that preloader's timing and
    clock. It neither reprograms SDRAM nor reads the 16 MiB card page list.
+
+## S66 NuttX diagnostic sources
+
+7. The pinned BSP's generated `pmb8875_regs.h` assigns 128 VIC slots, including
+   the no-source slot 0. VIC at F2800000 has FIQ/IRQ ACK at +10/+14, CURRENT
+   at +18/+1C and source controls from +30 at four-byte intervals. The priority
+   occupies bits 3:0 and bit 8 selects FIQ, as on PMB8876. The external source
+   test in the BSP's `unit/vic/test.c` uses SCU_EXTI0_SRC (F44000B8), VIC
+   source 48. USART0 at F1000000 has TBUF source 5 and RX source 6.
+8. The BSP's `unit/gptu/interrupts.c` and the PMB8875 header use GPTU0 at
+   F4900000. T2CON is +18, T012RUN +60, SRSEL +DC and SRC6 +F8. Source
+   6 is VIC 93. These registers, the T2A overflow selection and the
+   reload setting agree with [timers.md](timers.md). The crystal is
+   26 MHz. The NSH diagnostic measures GPTU0 against STM after the cable
+   preloader, without a PLL change. The ARM926EJ-S CP15 wait-for-interrupt
+   instruction (c7,c0,4) leaves the clocks and EBU untouched.

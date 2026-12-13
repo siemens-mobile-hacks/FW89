@@ -15,13 +15,14 @@ import argparse
 import os
 import sys
 import tomllib
+from types import SimpleNamespace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import emit  # noqa: E402
 import overlay  # noqa: E402
-from bsp import BoardError  # noqa: E402
+from bsp import BoardError, load_board, cfi_geometry, cpu_gpios  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BOARDS = ROOT / 'boards'
@@ -95,6 +96,34 @@ def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, bsp_data=DEFAULT_
                 tmp.write_text(text, encoding='utf-8')
                 tmp.replace(path)
     return image
+
+
+def s66_nsh(out):
+    """P3 cable diagnostic. Use the verified boot descriptor in hal/src/boot/sgold.c.
+    There is no production flash layout or stock FFS in this image."""
+    board, files = load_board(DEFAULT_BSP_DATA, 'siemens-s66')
+    cpu = board['board']['cpu']['type']
+    periph = board['peripheral']
+    ram = periph['SDRAM']['ram']['size']
+    flash = periph['FLASH0']['flash']
+    size, _ = cfi_geometry(DEFAULT_BSP_DATA, flash['vid'], flash['pid'])
+    if (cpu, ram, size, flash['vid'], flash['pid']) != ('pmb8875', 8 << 20, 32 << 20, 0x89, 0x880D):
+        raise BoardError('S66 geometry differs from the cable diagnostic')
+    pins = cpu_gpios(DEFAULT_BSP_DATA, cpu)
+    gpios = {name: pins[k] for k, name in board['gpio']['aliases'].items()
+             if name in ('AC_TX', 'AC_RX', 'PM_WADOG')}
+    b = SimpleNamespace(name='s66', overlay=files[-1], bsp_files=files[:-1], cpu=cpu,
+                        ram_size=ram, flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
+                        panel=dict(periph['LCD0'], backlight='pmic'), pmic=periph['PMIC'])
+    image = emit.Image([b], images()[0])
+    output = {
+        'board.h': emit.board_h(image, ROOT, diagnostic=True),
+        'board.c': '/* SPDX-License-Identifier: MIT */\n#include "board.h"\n' + emit.accessors(),
+        'defconfig.fragment': f'CONFIG_RAM_SIZE={ram}\nCONFIG_FW89_BOARD="s66"\n'
+    }
+    out.mkdir(exist_ok=True, parents=True)
+    for name, data in output.items():
+        (out / name).write_text(data, encoding='utf-8')
 
 
 def main(argv=None):

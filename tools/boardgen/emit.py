@@ -115,7 +115,7 @@ def _region(board, kind):
     return next(r for r in board.regions if r.kind == kind)
 
 
-def board_h(image, root):
+def board_h(image, root, *, diagnostic=False):
     first = image.boards[0]
     header = [f' *   {s}' for b in image.boards for s in _sources(b, root)]
     parts = [
@@ -204,6 +204,7 @@ def board_h(image, root):
         _defines([
             ('FW89_FLASH_BASE', f'0x{first.flash["base"]:08X}u'),
             ('FW89_FLASH_SIZE', f'0x{first.flash["size"]:08X}u'),
+        ] + ([] if diagnostic else [
             ('FW89_FLASH_DATA_MIN_START',
              f'0x{min(_region(b, "data").start for b in image.boards):08X}u',
              'the lowest data region of the boards'),
@@ -211,7 +212,7 @@ def board_h(image, root):
             row for kind in SHARED_KINDS for r in [_region(first, kind)]
             for row in ((f'FW89_FLASH_{kind.upper()}_START', f'0x{r.start:08X}u'),
                         (f'FW89_FLASH_{kind.upper()}_SIZE', f'0x{r.size:08X}u'))
-        ]),
+        ])),
         '',
         'struct fw89_board_region {',
         '\tconst char *name;',
@@ -520,9 +521,11 @@ def board_c(image, root):
     lines.append('const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {')
     for board in image.boards:
         lines += _descriptor(image, board, board.name)
-    lines += [
-        '};',
-        '',
+    return '\n'.join(lines + ['};', '', accessors()])
+
+
+def accessors():
+    lines = [
         '#if defined(__arm__)',
         '/* SRAM that nothing initialises: the detection sets it in hal_boot_early(), before',
         ' * .data and .bss exist. */',

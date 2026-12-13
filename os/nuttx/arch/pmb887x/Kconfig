@@ -45,3 +45,11 @@ config PMB887X_FIQ_SELFTEST
 		first timer tick.
 
 endif
+
+config PMB887X_SGOLD_NSH
+	bool "S66 cable-only NSH diagnostic"
+	depends on PMB887X && FW89_RAMBOOT
+	default n
+	---help---
+		Boot the PMB8875 on the loader's clock. No paging, card, flash
+		writers, RTC or PMIC drivers. See doc/hw/sgold-startup.md.

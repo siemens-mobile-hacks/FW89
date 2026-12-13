@@ -34,12 +34,16 @@ static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOAR
 #define DATA_SECTIONS (FW89_FLASH_DATA_MIN_START & ~(MIB(1) - 1))
 
 const struct pmb887x_map g_pmb887x_map[] = {
+#ifdef CONFIG_PMB887X_SGOLD_NSH
+        {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
+#else
         /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; read-only, a store to them
          * faults before it reaches the bus (XIP in a flash image, the stock firmware in a RAM boot). */
         {FW89_FLASH_BASE, DATA_SECTIONS - FW89_FLASH_BASE, PMB887X_ROM_CACHED},
         /* Data banks: sieffs keeps its own copies in RAM, and CFI status reads must not be cached.
          * A RAM boot's stock FFS volumes lie here; the NOR driver writes nothing else (hal/cfi.h). */
         {DATA_SECTIONS, FW89_FLASH_BASE + FW89_FLASH_SIZE - DATA_SECTIONS, PMB887X_RAM_UNCACHED},
+#endif
         {HAL_SDRAM_BASE, FW89_BOARD_RAM_SIZE, PMB887X_RAM_CACHED},
         /* Internal SRAM shares the first MiB with VA 0, which stays unmapped. */
         {0x00080000, 0x00018000, PMB887X_RAM_CACHED},
@@ -82,14 +86,18 @@ void board_init_rngseed(void) {
 
 void board_late_initialize(void) {
 	fw89_syslog_initialize();
+#ifndef CONFIG_PMB887X_SGOLD_NSH
 	pmb887x_power_initialize();
+#endif
 #ifdef CONFIG_FS_PROCFS
 	int ret = nx_mount(NULL, "/proc", "procfs", 0, NULL);
 
 	if (ret < 0)
 		syslog(LOG_ERR, "procfs mount failed: %d\n", ret);
 #endif
+#ifndef CONFIG_PMB887X_SGOLD_NSH
 	pmb887x_input_initialize();
+#endif
 #ifdef CONFIG_FS_ROMFS
 	fw89_rom_mount();
 #endif

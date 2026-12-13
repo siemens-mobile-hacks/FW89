@@ -10,7 +10,10 @@ FW89_DIR := $(TOPDIR)/../fw89
 # /dev/keys' events and the flash map. No register headers.
 CFLAGS += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/platform/include
 
-CSRCS = pmb887x_board.c pmb887x_input.c pmb887x_power.c fw89_syslog.c
+CSRCS = pmb887x_board.c fw89_syslog.c
+ifneq ($(CONFIG_PMB887X_SGOLD_NSH),y)
+CSRCS += pmb887x_input.c pmb887x_power.c
+endif
 
 ifeq ($(CONFIG_FS_SIEFFS),y)
 CSRCS += fw89_data.c

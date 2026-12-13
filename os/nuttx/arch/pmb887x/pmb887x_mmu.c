@@ -105,7 +105,7 @@ void pmb887x_mmu_init(void) {
 	memset(g_l1, 0, sizeof(g_l1));
 	for (size_t i = 0; i < g_pmb887x_nmap; i++)
 		map_region(&g_pmb887x_map[i], &used);
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_NSH)
 	pmb887x_paging_map_l1(g_l1);
 #endif
 
