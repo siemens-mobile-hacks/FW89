@@ -143,7 +143,7 @@ def exercise(name, flash):
         press('f4')
         press('kp_enter')
         wait(con, 'power: S66 power-off requested')
-        require('ui: sync' in con.text(), 'missing sync')
+        require('powerd: sync' in con.text(), 'missing sync')
     finally:
         run(*EMU, 'stop', name)
     trace = (path / 'trace.log').read_text(errors='replace')
