@@ -87,6 +87,12 @@ void ui_port_freeze(void) {
 }
 
 void ui_port_switch_off(void) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	lv_mem_monitor_t mon;
+	lv_mem_monitor(&mon);
+	printf("ui: LVGL high water %lu/%lu\n", (unsigned long)mon.max_used,
+	        (unsigned long)mon.total_size);
+#endif
 	frozen = true;
 #if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	if (ui_power_off())

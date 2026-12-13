@@ -298,6 +298,12 @@ static void *service_main(void *arg) {
 	pc.out_ctx = s->cfg.out_ctx;
 	memcpy(pc.step_db10, s->cfg.step_db10, sizeof(pc.step_db10));
 	pc.ring_ms = s->cfg.ring_ms;
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	/* RAM handsets stream from memory-mapped NOR. Eight 8 KiB blocks
+	 * keep two file slots and read-ahead without reserving 256 KiB
+	 * while the player is idle. Keep the entire PCM playback ring. */
+	pc.cache_blocks = 8;
+#endif
 	pc.priorities = s->cfg.priorities;
 	pc.event = on_event;
 	pc.event_arg = s;
