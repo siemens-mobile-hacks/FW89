@@ -21,6 +21,12 @@
 
 #define APP_MAX 16
 
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+#define S66_RAM_UI 1
+#else
+#define S66_RAM_UI 0
+#endif
+
 static struct fw89_app apps[APP_MAX];
 static unsigned napps;
 /* The apps the main menu lists (indexes into apps), without the menu_hidden ones. */
@@ -591,7 +597,7 @@ void ui_home_playback(void) {
 static void home_body(fw89_screen *s, lv_obj_t *body) {
 	(void)s;
 	int h, m, wd, md, mo, y;
-	char buf[32];
+	char buf[48];
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	lv_obj_t *c = ui_col(body, 0);
 	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
@@ -600,13 +606,19 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 
-	if (UI_SHELL_ONLY) {
+	if (UI_SHELL_ONLY || S66_RAM_UI) {
 		struct platform_board_device device;
 		platform_board_device(&device);
 		snprintf(buf, sizeof(buf), "Siemens %s", device.model);
 		ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
 		ui_label(c, UI_T_TITLE, UI_C_TEXT, "FW89");
 		ui_label(c, UI_T_CAPTION, UI_C_TEXT2, FW89_BUILD_COMMIT);
+		if (S66_RAM_UI) {
+			char amount[40];
+			ui_free_text(amount, sizeof(amount), ui_heap_free());
+			snprintf(buf, sizeof(buf), "RAM %s", amount);
+			ui_label(c, UI_T_CAPTION, UI_C_TEXT2, buf);
+		}
 		return;
 	}
 	lv_obj_t *clk = ui_row(c, UI_SPACE_S);
@@ -647,7 +659,8 @@ static void home_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_SQUARES_FOUR, NULL);
 		return;
 	}
-	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
+	fw89_softkeys(s, ui_tr(S66_RAM_UI ? "j2me.name" : "ui.music"), FW89_ICON_SQUARES_FOUR,
+	        ui_tr("ui.files"));
 }
 
 /* Starts Music in the background when playback starts outside it (doc/ui/README.md, "Running
@@ -728,6 +741,9 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	if (UI_SHELL_ONLY && k->role != FW89_ROLE_CENTER)
 		return false;
+	if (S66_RAM_UI && k->role != FW89_ROLE_CENTER && k->role != FW89_ROLE_SOFT_LEFT &&
+	        k->role != FW89_ROLE_SOFT_RIGHT)
+		return false;
 	/* A digit or * starts a number: the dialler (doc/ui/README.md, "Calls"). The Send key
 	 * opens it empty. */
 	int d = fw89_key_digit(k);
@@ -743,7 +759,8 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		case FW89_ROLE_SOFT_LEFT:
 		case FW89_ROLE_SOFT_RIGHT:
-			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ? "music" : "files");
+			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ?
+			                      (S66_RAM_UI ? "j2me" : "music") : "files");
 			if (a)
 				user_open(a);
 			return true;
