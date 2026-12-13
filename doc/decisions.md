@@ -1132,8 +1132,9 @@ entries the image header allows: a new S75 region needs a header format change.
   alert clears, the UI stops its countdown (the stock sends "empty off"). The owner confirmed
   this on 2026-12-11: FW89 switches off only at the cut-off voltage, as the stock does; no
   level-based empty.
-  *Amended 2026-12-12 (proposed; battery.md facts 37–39; the owner's EL71 switched off at 70 %
-  with its estimate at 3668 mV):* a reading under load no longer meets the stock's loaded cut-off
+  *Amendment of 2026-12-12, accepted by the owner on 2026-12-13.* The owner approved the
+  timing and voltage rules for now. The owner's EL71 switched off at 70 % with its estimate
+  at 3668 mV (battery.md facts 37–39). A reading under load no longer meets the stock's loaded cut-off
   (EL71 3400 mV) by itself. That cut-off allows for the stock's load, and the stock compares a
   slow, slew-limited average with it while its capacity is above 9 (facts 37–38); FW89's load
   drops the reading 150–500 mV below the rested voltage. Empty is now, held for 30 s: the
