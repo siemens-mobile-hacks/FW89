@@ -46,6 +46,39 @@ RAM_SCREENS = {
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110)}
 
 
+def check_ram_clock(log, trace):
+    checks = re.findall(r'imgcheck: ([ab]) ok, (\d+) pages \((\d+) bytes\) in \d+ us at (\d+) MHz', log)
+    require(len(checks) == 2 and checks[0][1:3] == checks[1][1:3] and
+            [(row[0], row[3]) for row in checks] == [('a', '26'), ('b', '104')],
+            f'wrong clock or CRC checks: {checks}')
+    tick = re.search(r'tick: GPTU0 (\d+) Hz against the STM', log)
+    require(tick and abs(int(tick[1]) - 26000000) < 26000 and
+            'tick: 100 ticks in 100 GPTU0 interrupts' in log, 'GPTU0 calibration or tick rate')
+
+    writes = re.findall(r'\[(?:EBU|CGU|SCU)\] WRITE\[4\] (\w+): (\w+) .*?PC: (\w+)', trace)
+    # The early ID probe also uses a protected alias. Select the final switch.
+    addresses = {'F00000E0', 'F0000120', 'F00000A0', 'F0000080', 'F0000040', 'F0000048',
+                 'F0000088', 'F00000C8', 'F0000050', 'F0000060', 'F4400044'}
+    start = max(i for i, (addr, val, _) in enumerate(writes)
+                if addr == 'F00000E0' and val == '80520637')
+    bus = [(a, v, pc) for a, v, pc in writes[start:] if a in addresses or a.startswith('F45000A')]
+    expected = [('F00000E0', '80520637'), ('F0000120', 'FFFFFFFF'),
+                ('F00000A0', 'A0000011'), ('F0000080', 'A0000010'),
+                ('F0000040', '00001A06'), ('F0000040', '00000A06'),
+                ('F45000A0', '01070000'), ('F45000A0', '00030000'),
+                ('F45000A0', '00030001'), ('F45000A0', '00030101'),
+                ('F45000AC', '20000000'), ('F45000AC', '20000002'),
+                ('F45000AC', '20000102'), ('F45000A8', '00200000'),
+                ('F45000A8', '00200002'), ('F45000A8', '00220002'),
+                ('F45000AC', '2000C102'), ('F45000AC', '2000C122'),
+                ('F45000AC', '2000E122'), ('F4400044', '000000F1'),
+                ('F0000040', '00000E06'), ('F0000040', '00000A06')]
+    settings = [('F45000AC', value) for value in ('2000F122', '2000F322', '2000F122', '2000E122')]
+    require([(a, v) for a, v, _ in bus] == expected + settings and
+            all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
+            f'unexpected S66 clock path: {bus}')
+
+
 def exercise(name, flash, ram=None):
     con = Console(name)
     path = con.log.parent
@@ -114,7 +147,8 @@ def exercise(name, flash, ram=None):
         screen('picture')
 
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
-        '--sim', 'none', '--trace-io', 'GPIO,PMIC', '--trace-time', *(['--wait-serial'] if ram else []))
+        '--sim', 'none', '--trace-io', 'GPIO,PMIC,EBU,CGU,SCU' if ram else 'GPIO,PMIC',
+        '--trace-time', *(['--wait-serial'] if ram else []))
     try:
         if ram:
             from ramboot_test import boot
@@ -128,7 +162,7 @@ def exercise(name, flash, ram=None):
             wait(con, 'input: END released')
             wait(con, 'fw89_main: ui 0')
         log = con.text()
-        for marker in (('board=s66 hwid=333 cpu=26 os=nuttx ram-boot (full, no flash writer) ram=8M',
+        for marker in (('board=s66 hwid=333 cpu=104 os=nuttx ram-boot (full, no flash writer) ram=8M',
                         'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
                         'fw89_main: javad 0', 'fw89_main: mediad 0',
                         'sgold: /tmp /data /cache /config in RAM',
@@ -154,6 +188,12 @@ def exercise(name, flash, ram=None):
                 screen('menu')
             press('kp_enter')
             screen(app)
+            if ram and app == 'settings':
+                press('down', 3)
+                press('kp_enter')
+                for direction in ('down', 'down', 'up', 'up'):
+                    press(direction)
+                    press('kp_enter')
             if app == 'files':
                 files()
             if app == 'java':
@@ -184,6 +224,7 @@ def exercise(name, flash, ram=None):
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
     if ram:
         from sgold_nsh import check_s66_ram_light
+        check_ram_clock(con.text(), trace)
         check_s66_ram_light(trace, wake=True)
     else:
         require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')

@@ -21,6 +21,12 @@ enum cpu_level {
 	CPU_LEVELS
 };
 
+/* On the RAM S66 the external bus stays at 104 MHz. No 6.5 MHz level
+ * exists, so slot zero represents the CPU-only /4 setting. */
+#if defined(FW89_S66_RAM_104) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
+#define CPU_LEVEL_26M CPU_LEVEL_6M5
+#endif
+
 enum cpu_client {
 	CPU_CLIENT_AUDIO,
 	CPU_CLIENT_L1,

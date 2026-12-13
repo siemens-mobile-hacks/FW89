@@ -129,3 +129,51 @@ alone.
 lists nominal 1.5 V UC and DSP domains and 1.8 V memory domains on
 that design. These are reference values for the S65. No S66 rail was
 measured and there is no evidence for raising supply voltage.
+
+## FW89 S66 application RAM path
+
+The full S66 RAM image selects the stock 104 MHz PLL output once.
+The cable loader and first image check run at 26 MHz. The older
+`50c5d2a3` payload also stays there after the first image check. Bare,
+NSH and the diagnostic shell keep their original clock setup.
+
+The cable path enters with IRQ and FIQ masked, the stack in internal
+SRAM and caches and MMU prepared by `head.S`. The first check covers
+every page at 26 MHz. The switch requires the S66 board match, CHIPID
+1A05, 8 MiB and the pinned BSP loader's controller 0 layout. The CS1
+window has moved from B0000041 to A8000041. BUSCON1 remains 30700200.
+The S66 flash code's cold SDRAM setup would reinitialize live storage.
+
+| Field | Cable, retained | Stock cold setup |
+| --- | --- | --- |
+| SDRMCON | 0087CFFF | 20D52070 |
+| CRAS / CRP / CRCD | 15 / 3 / 3 | 0 / 0 / 0 |
+| CRFSH / CRSC / CRC during initialization | 15 / 3 / 7 | 7 / 0 / 5 |
+| Burst length / CAS | 8 / 3 | 8 / 2 |
+| Refresh count, units of 64 cycles | 6 | 25 |
+
+The BSP `loaders/flasher89/src/clocks.c` live switch keeps those
+conservative memory settings on PMB8875. It skips its PMB8876 208 MHz
+phase. FW89 uses stock's protected asynchronous CS4 alias for NOR,
+disables CS0, enters controller 0 self-refresh, applies the stock CGU
+sequence above, requests the BSP's SCU_EBUCLC2 handshake and exits
+self-refresh. The flash cold path has no live memory to preserve.
+Only internal SRAM code, constants and stack are used during the
+transition. PLL and handshake polling are bounded. An invalid initial
+layout stops before clock changes. After a transition fault the CPU
+stays in SRAM and stops feeding the external PMIC watchdog. No further
+serial output is guaranteed in that case.
+
+With FPI1 at 52 MHz FW89 reprograms USART0 for the detected cable baud.
+FPI2 stays at 26 MHz for I²C, STM and GPTU0. CRC check b verifies all
+payload pages at the new clock before entering NuttX. In the first
+emulator test, checks a and b covered the same 684 pages, GPTU0 measured
+26,000,500 Hz against STM and NOR remained identical. These checks cannot
+qualify SDRAM margins, rail voltages or the watchdog on a physical board.
+
+Settings changes only CGU_CON2 bits 1300 (hex). 104, 52 and 26 MHz use
+0100, 1100 and 1300 respectively. Readback precedes publication to the UI.
+A new statistics interval starts at each change. All other clock domains
+retain their boot settings. Choosing 26 MHz in Settings still runs the
+bus at its new rate. Use the earlier image to test the original cable
+boot clock and bus setup.

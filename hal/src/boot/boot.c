@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include <hal/boot.h>
+#include <hal/wdt.h>
 #include <hal/usart.h>
 #include <pmb887x.h>
 
@@ -106,7 +107,14 @@ uint32_t hal_boot_early(void) {
 		if (board->ram_size > FW89_BOARD_RAM_SIZE)
 			hal_sgold_expand_ram();
 #endif
-		/* Keep the preloader's clock and memory timings while running from CS1. */
+#ifdef FW89_S66_RAM_104
+		if (board->phone != FW89_PHONE_S66 || board->ram_size != (8u << 20) ||
+		        hal_clock_cpu_hz() != 26000000 || !hal_s66_ram_clocks()) {
+			hal_usart0_puts("S66: unexpected cable clock or memory layout, stopping\r\n");
+			hal_usart0_flush();
+			hal_pmic_wdt_force_off(true);
+		}
+#endif
 		hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
 #else
 		hal_sgold_start();

@@ -82,7 +82,11 @@ void cpu_policy_reset(struct cpu_policy *p, uint64_t now_us) {
 }
 
 /* The levels' nominal clocks (hal_clock_level_hz() with FW89's PLL), without reading the CGU. */
+#ifdef FW89_S66_RAM_104
+static const uint32_t level_khz[CPU_LEVELS] = {26000, 52000, 104000, 208000};
+#else
 static const uint32_t level_khz[CPU_LEVELS] = {6500, 52000, 104000, 208000};
+#endif
 
 bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct cpu_load *out) {
 	if (a->since_us != b->since_us || b->now_us <= a->now_us)
@@ -107,16 +111,15 @@ bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct
 	uint64_t khz = (khz_us + elapsed / 2) / elapsed;
 
 	out->khz = (uint32_t)(khz < run_khz ? khz : run_khz);
-#ifdef FW89_S66_RAM
-	/* The S66 cable loader stays on the oscillator even in idle. Its
-	 * idle accounting shares the SGOLD flash build's counter slot. */
-	out->khz = 26000;
-#endif
 	out->pct = (uint8_t)((running * 100 + elapsed / 2) / elapsed);
 	return true;
 }
 
 const char *cpu_level_name(enum cpu_level level) {
+#ifdef FW89_S66_RAM_104
+	if (level == CPU_LEVEL_26M)
+		return "26";
+#endif
 	static const char *const names[CPU_LEVELS] = {"6.5", "52", "104", "208"};
 
 	return (unsigned)level < CPU_LEVELS ? names[level] : "?";

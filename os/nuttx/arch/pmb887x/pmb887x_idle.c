@@ -13,30 +13,42 @@
 
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 #include <errno.h>
+#include <hal/clock.h>
 #include <hal/os.h>
 
-/* The S66 runs at 104 MHz from flash or 26 MHz over the cable (doc/hw/sgold-startup.md).
- * Wait times still drive the normal status widget. No CGU or EBU writes. */
-static uint64_t idle_us;
+/* The flash build stays at 104 MHz. The S66 RAM build also offers CPU-only
+ * /2 and /4 settings. Invalidate the interval spanning a switch for the status widget. */
+static uint64_t idle_us, since_us;
+static enum cpu_level running = CPU_LEVEL_104M;
 
 void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	irqstate_t flags = up_irq_save();
 	*out = (struct cpu_snapshot){
+	        .since_us = since_us,
 	        .now_us = hal_time_us(),
-	        .wait_us = {[CPU_LEVEL_104M] = idle_us},
-	        .max = CPU_LEVEL_104M,
+	        .max = running,
 	};
+	out->wait_us[running] = idle_us;
 	up_irq_restore(flags);
 }
 
 enum cpu_level cpu_max(void) {
-	return CPU_LEVEL_104M;
+	return running;
 }
 
 int cpu_max_set(enum cpu_level max) {
-#ifdef CONFIG_FW89_RAMBOOT
-	(void)max;
-	return -ENOTSUP;
+#ifdef FW89_S66_RAM_104
+	if (max != CPU_LEVEL_104M && max != CPU_LEVEL_52M && max != CPU_LEVEL_26M)
+		return -ENOTSUP;
+	irqstate_t flags = up_irq_save();
+	bool ok = hal_s66_set_cpu_mhz(max == CPU_LEVEL_104M ? 104 : max == CPU_LEVEL_52M ? 52 : 26);
+	if (ok && running != max) {
+		running = max;
+		since_us = hal_time_us();
+		idle_us = 0;
+	}
+	up_irq_restore(flags);
+	return ok ? 0 : -EIO;
 #else
 	return max == cpu_max() ? 0 : -ENOTSUP;
 #endif
@@ -53,7 +65,7 @@ void up_idle(void) {
 	irqstate_t flags = up_irq_save();
 
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
-	/* Wait on the cable loader's clock. No SGOLD2 governor on this part. */
+	/* Keep the selected CPU clock. No SGOLD2 governor on this part. */
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 	uint64_t start = hal_time_us();
 #endif

@@ -3,6 +3,7 @@
 #define FW89_REGS_PMB8875
 #include <board.h>
 #include <hal/board.h>
+#include <hal/clock.h>
 #include <hal/stm.h>
 #include <hal/usart.h>
 #include <pmb887x.h>
@@ -129,13 +130,49 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 	return NULL;
 }
 
-#ifndef FW89_RAMBOOT
+#if !defined(FW89_RAMBOOT) || defined(FW89_S66_RAM_104)
+#ifdef FW89_S66_RAM_104
+/* Stock A14B78C0..D8 divides only the CPU. Never touch the PLL or the
+ * EBU while running the UI. The 104 MHz state has a dormant /2 setting. */
+bool hal_s66_set_cpu_mhz(unsigned mhz) {
+	uint32_t mask = CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN;
+	uint32_t old = CGU_CON2;
+
+	if ((mhz != 104 && mhz != 52 && mhz != 26) || (old & ~mask) != (0x2000E122 & ~mask) ||
+	        hal_clock_ahb_hz() != 104000000)
+		return false;
+	uint32_t next = (old & ~mask) | (mhz == 104 ? 0x100u : mhz == 52 ? 0x1100u : 0x1300u);
+	if (old != next) {
+		__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
+		CGU_CON2 = next;
+		if (CGU_CON2 != next) {
+			CGU_CON2 = old;
+			return false;
+		}
+	}
+	return true;
+}
+
+/* SRAM only, including the stack and literal pools. A failed transition must never
+ * fetch another instruction from external memory. Let the PMIC watchdog expire. */
+static HAL_ALWAYS_INLINE void require_ready(bool ready) {
+	if (!ready)
+		for (;;)
+			;
+}
+#endif
+
 HAL_RAMFUNC void hal_sgold_clocks(void) {
 	CGU_OSC = 0x01070000;
 	CGU_OSC = 0x00030000;
 	CGU_OSC = 0x00030001;
+#ifdef FW89_S66_RAM_104
+	for (unsigned n = 100000; !(CGU_STAT & CGU_STAT_LOCK); --n)
+		require_ready(n != 0);
+#else
 	while ((CGU_STAT & CGU_STAT_LOCK) == 0)
 		;
+#endif
 	CGU_OSC = 0x00030101;
 	CGU_CON2 = 0x20000000;
 	CGU_CON2 = 0x20000002;
@@ -146,6 +183,40 @@ HAL_RAMFUNC void hal_sgold_clocks(void) {
 	CGU_CON2 = 0x2000C102;
 	CGU_CON2 = 0x2000C122;
 	CGU_CON2 = 0x2000E122;
+}
+#endif
+
+#ifdef FW89_S66_RAM_104
+/* The S66 cable preloader uses controller 0 at CAS3. The cold-start pass
+ * (hal_sgold_start) changes controllers and mode and would destroy the payload.
+ * Preserve the BSP layout and use its live-SDRAM handshake. See sgold-startup.md. */
+static HAL_ALWAYS_INLINE bool s66_ram_layout(void) {
+	return EBU_ADDRSEL(1) == 0xA8000041 && EBU_BUSCON(1) == 0x30700200 &&
+	       EBU_SDRMCON(0) == 0x0087CFFF && EBU_SDRMOD(0) == 0x33 &&
+	       (EBU_SDRMREF(0) & EBU_SDRMREF_REFRESHC) == 6 &&
+	       !(EBU_SDRSTAT(0) & EBU_SDRSTAT_SDRM_BUSY);
+}
+
+HAL_RAMFUNC bool hal_s66_ram_clocks(void) {
+	if ((SCU_CHIPID & 0xFFFF) != 0x1A05 || !s66_ram_layout() ||
+	        EBU_ADDRSEL(0) != 0xA0000011 || EBU_BUSCON(0) != 0x80502600 ||
+	        (EBU_ADDRSEL(4) & 1) || (EBU_ADDRSEL(5) & 1) ||
+	        (CGU_OSC & CGU_OSC_PLL_BYPASS_N) || (CGU_CON2 & CGU_CON2_EBU_CLKSEL))
+		return false;
+
+	/* As on the flash path, keep NOR on the protected asynchronous window. */
+	EBU_BUSCON(4) = 0x80520637;
+	EBU_BUSAP(4) = 0xFFFFFFFF;
+	EBU_ADDRSEL(4) = 0xA0000011;
+	EBU_ADDRSEL(0) = 0xA0000010;
+	hal_boot_sdram_self_refresh(true);
+	hal_sgold_clocks();
+	SCU_EBUCLC2 |= BIT(SCU_EBUCLC2_FLAG1_SHIFT);
+	for (unsigned n = 100000; !(SCU_EBUCLC2 & BIT(SCU_EBUCLC2_READY_SHIFT)); --n)
+		require_ready(n != 0);
+	hal_boot_sdram_self_refresh(false);
+	require_ready(s66_ram_layout() && CGU_CON1 == 0x00220002 && CGU_CON2 == 0x2000E122);
+	return true;
 }
 #endif
 

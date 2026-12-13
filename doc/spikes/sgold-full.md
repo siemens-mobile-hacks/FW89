@@ -3,7 +3,7 @@
 ## RAM boot on the S66
 
 Use the S66 cable loader with the release application target. This runs
-the normal FW89 service bus, NuttX UI and app registry at the tested 26 MHz
+the normal FW89 service bus, NuttX UI and app registry at 104 MHz by default
 on HWID 333 with 8 MiB SDRAM. No stock dump is needed to build the payload.
 The emulator test uses a disposable copy of the Cingular control below.
 
@@ -20,6 +20,9 @@ save memory in the absence of DSP output and networking. The release RAM
 target omits the DSP, audio and power service startup. The known backlight
 sequence remains gated by the S66 identity and PMIC checks. No SD paging,
 charging, radio or flash writer is enabled.
+
+Settings → Processor selects 104, 52 or 26 MHz. See the
+[S66 clock notes](../hw/sgold-s66-clocks.md) for the cable transition.
 
 The writable roots are temporary. Matching stock partitions are mounted
 read-only. End returns Home. Disconnect the terminal, detach the cable
