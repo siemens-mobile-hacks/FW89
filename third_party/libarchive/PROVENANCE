@@ -1,0 +1,11 @@
+https://codeload.github.com/libarchive/libarchive/tar.gz/refs/tags/v3.8.2
+SHA256 97548897f06ed7f5cd847fc62a67420809dbbd9b45ec13a25d3290fafba046c8
+
+Selected libarchive/*.c and headers for read support, the ZIP writer and
+libarchive/test/test_read_format_rar5_compressed.rar.uu for the host test.
+COPYING, source notices and the RAR5 test's copyright notice are in LICENSE. The BLAKE2
+sources are used under CC0. See each file for its notices.
+
+FW89 provides config.h. archive_read_open_fd.c and archive_write_open_fd.c
+prefix their static file_* callbacks to avoid NuttX declarations. In
+archive_string.c the fallback for platforms without a locale codeset is UTF-8.

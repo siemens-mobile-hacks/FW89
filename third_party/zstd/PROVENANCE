@@ -1,0 +1,4 @@
+https://codeload.github.com/facebook/zstd/tar.gz/refs/tags/v1.5.7
+SHA256 37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3
+lib/zstd.h, lib/zstd_errors.h and the decoder generated in build/single_file_libs
+by bash create_single_file_decoder.sh. Used under the BSD licence in LICENSE.

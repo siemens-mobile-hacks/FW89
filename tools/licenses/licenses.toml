@@ -101,6 +101,30 @@ license = "LGPL-2.1-or-later"
 files = ["third_party/ffmpeg/NOTICE", "third_party/ffmpeg/COPYING.LGPLv2.1"]
 
 [[component]]
+row = "bzip2"
+name = "bzip2"
+license = "bzip2-1.0.6"
+files = ["third_party/bzip2/LICENSE"]
+
+[[component]]
+row = "libarchive"
+name = "libarchive"
+license = "BSD-2-Clause and others"
+files = ["third_party/libarchive/LICENSE"]
+
+[[component]]
+row = "zlib"
+name = "zlib"
+license = "Zlib"
+files = ["third_party/zlib/LICENSE"]
+
+[[component]]
+row = "zstd"
+name = "zstd"
+license = "BSD-3-Clause"
+files = ["third_party/zstd/LICENSE"]
+
+[[component]]
 row = "miniz"
 name = "miniz"
 license = "MIT"
