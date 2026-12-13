@@ -67,11 +67,28 @@ static uint32_t data_start, data_size;
 #endif
 
 #ifdef CFI_S66
-/* Cingular S66 only, doc/hw/sgold-ffs.md. The two runs exclude the EEPROM,
- * stock table and both portions of the executable. Keep in SRAM during writes. */
+/* S66-only bounds, doc/hw/sgold-ffs.md. The extra banks are eligible only
+ * for an explicitly formatted FW89 volume. Keep this in SRAM during writes. */
+static bool s66_pool;
+HAL_RAMFUNC void hal_cfi_s66_pool(bool enabled) {
+	s66_pool = enabled;
+}
+
+static HAL_ALWAYS_INLINE bool within(uint32_t addr, uint32_t len, uint32_t lo, uint32_t hi) {
+	return addr >= lo && addr < hi && len <= hi - addr;
+}
+
 HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len) {
-	return len && ((addr >= 0xa0260000u && addr < 0xa0800000u && len <= 0xa0800000u - addr) ||
-	               (addr >= 0xa1800000u && addr < 0xa2000000u && len <= 0xa2000000u - addr));
+	if (!len)
+		return false;
+	if (within(addr, len, 0xa0260000u, 0xa0800000u) ||
+	    within(addr, len, 0xa1800000u, 0xa2000000u))
+		return true;
+	return s66_pool && (within(addr, len, 0xa0020000u, 0xa0080000u) ||
+	                    within(addr, len, 0xa00a0000u, 0xa0220000u) ||
+	                    within(addr, len, 0xa0e00000u, 0xa0fe0000u) ||
+	                    within(addr, len, 0xa1000000u, 0xa1180000u) ||
+	                    within(addr, len, 0xa11c0000u, 0xa2000000u));
 }
 #endif
 

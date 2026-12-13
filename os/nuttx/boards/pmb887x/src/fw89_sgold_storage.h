@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
-/* Volatile application storage for full SGOLD emulator boots. */
+/* Storage initialization for full SGOLD boots. Cable boots use volatile drives. */
 int fw89_sgold_storage(void);

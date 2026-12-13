@@ -18,6 +18,9 @@
 #include <hal/boot.h>
 #include <hal/rtc.h>
 #include <hal/stm.h>
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+#include <platform/sgold_resources.h>
+#endif
 
 #include "chip.h"
 #include "board_init.h"
@@ -36,12 +39,24 @@ static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOAR
 
 const struct pmb887x_map g_pmb887x_map[] = {
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
-        {0xa0000000, MIB(2), PMB887X_ROM_CACHED},
-        {0xa0200000, 0x60000, PMB887X_ROM_CACHED},
+        {0xa0000000, 0x20000, PMB887X_ROM_CACHED},
+        {0xa0020000, 0x60000, PMB887X_RAM_UNCACHED},
+        {0xa0080000, 0x20000, PMB887X_ROM_CACHED},
+        {0xa00a0000, 0x60000, PMB887X_RAM_UNCACHED},
+        {0xa0100000, MIB(1), PMB887X_RAM_UNCACHED},
+        {0xa0200000, 0x20000, PMB887X_RAM_UNCACHED},
+        {0xa0220000, 0x40000, PMB887X_ROM_CACHED},
         {0xa0260000, 0xa0000, PMB887X_RAM_UNCACHED},
         {0xa0300000, MIB(5), PMB887X_RAM_UNCACHED},
-        {0xa0800000, MIB(16), PMB887X_ROM_CACHED},
-        {0xa1800000, MIB(8), PMB887X_RAM_UNCACHED},
+        {0xa0800000, MIB(6), PMB887X_ROM_CACHED},
+        {0xa0e00000, MIB(1), PMB887X_RAM_UNCACHED},
+        {0xa0f00000, 0xe0000, PMB887X_RAM_UNCACHED},
+        {0xa0fe0000, 0x20000, PMB887X_ROM_CACHED},
+        {0xa1000000, MIB(1), PMB887X_RAM_UNCACHED},
+        {0xa1100000, 0x80000, PMB887X_RAM_UNCACHED},
+        {0xa1180000, 0x40000, PMB887X_ROM_CACHED},
+        {0xa11c0000, 0x40000, PMB887X_RAM_UNCACHED},
+        {0xa1200000, MIB(14), PMB887X_RAM_UNCACHED},
 #elif defined(CONFIG_PMB887X_SGOLD_DIAG)
         {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
 #else
@@ -138,6 +153,12 @@ void board_late_initialize(void) {
 	fw89_rom_mount();
 #endif
 #ifdef CONFIG_PMB887X_SGOLD_FULL
+#ifndef CONFIG_FW89_RAMBOOT
+	if (!sgold_resources_load()) {
+		syslog(LOG_ERR, "sgold: invalid audio or calibration, storage disabled\n");
+		return;
+	}
+#endif
 	if (fw89_sgold_storage() < 0)
 		syslog(LOG_ERR, "sgold: storage mount failed\n");
 #elif defined(CONFIG_FS_SIEFFS)
