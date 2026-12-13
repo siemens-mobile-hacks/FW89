@@ -447,6 +447,23 @@ def build_fw89(board, debug, fresh, jobs):
         board_images.r65_files(gen, shell=True, full=full)
     else:
         gen = boardgen(board, out)
+    if not RAM and not shell:
+        try:
+            if full:
+                if __package__:
+                    from .sgold.audio import generate
+                else:
+                    from sgold.audio import generate
+                source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
+                generate(Path(source) if source else None, gen)
+            else:
+                if __package__:
+                    from . import embedded_audio
+                else:
+                    import embedded_audio
+                embedded_audio.generate(phones_of(board), gen)
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'{board} embedded resources: {exc}') from exc
     tree = out / f'nuttx-{cfg}'
     prepare_tree(tree, cfg, gen, fresh, logfile)
 
@@ -662,6 +679,8 @@ def build_image(name, debug, fresh, jobs):
                 archive = flasher_kit.publish(out_dir(board, debug), board,
                                                os.environ.get(f'FW89_FULLFLASH_{board.upper()}'))
                 log(f'portable kit: {archive}')
+                if (archive.parent / 'private').exists():
+                    log(f'private buffers: {archive.parent / "private"}')
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:
             raise BuildError(f'{image} Flasher kit: {exc}') from exc
         return img
@@ -669,6 +688,11 @@ def build_image(name, debug, fresh, jobs):
 
 def cmd_build(a):
     done = set()
+    bundle = ROOT / 'build/flasher/FW89-132x176-Flasher.zip'
+    targets = {image_for(b) for b in a.board}
+    installed = CONFIG == 'fw89' and not RAM and not a.debug
+    if installed and targets.intersection({'sgold-132x176', 'sgold2-132x176'}):
+        bundle.unlink(missing_ok=True)
     for board in a.board:
         t0 = time.monotonic()
         if board == 'sgold-132x176' and (a.config != 'fw89' or a.debug):
@@ -696,6 +720,19 @@ def cmd_build(a):
             done.add(image)
             build_image(image, a.debug, a.fresh, a.jobs)
         log(f'{board} done in {time.monotonic() - t0:.0f} s')
+
+    if installed and {'sgold-132x176', 'sgold2-132x176'} <= targets:
+        if __package__:
+            from . import flasher_kit
+        else:
+            import flasher_kit
+        kits = {b: out_dir('sgold-132x176' if b == 's66' else b, False) /
+                'flasher' / b / f'FW89-{b}-Flasher.zip' for b in ('s66', 's75', 's68')}
+        try:
+            flasher_kit.bundle_132(kits, bundle)
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'132x176 Flasher kit: {exc}') from exc
+        log(f'combined kit: {bundle}')
 
 
 def base_for(board, given):

@@ -1353,6 +1353,39 @@ the real phones, its status and the emulator gaps to watch in
 [hardware-bringup.md](hardware-bringup.md). The emulator test is
 `test/emu/ramboot_test.py --board el71|s75` (in `scripts/check.sh`).
 
+### Flasher kits
+
+`python3 tools/fw89.py build` produces release firmware and Flasher ZIPs
+for EL71, S75, S68 and S66. Use `--board sgold-132x176` for the installed
+S66 application. `--board s66` retains the diagnostic shell. Selecting either
+S75 or S68 builds both views of the same SGOLD2 image. Debug builds cover
+the three SGOLD2 models. Diagnostic and RAM targets do not publish kits.
+
+Each ZIP is under `build/<target>/flasher/<phone>/FW89-<phone>-Flasher.zip`.
+For S66 the target is sgold-132x176. The S75 and S68 targets are their
+per-phone directories. When both processor generations are built together,
+`build/flasher/FW89-132x176-Flasher.zip` contains both executables and
+`prepare.py` selects one by validating the original backup.
+
+Set `FW89_FULLFLASH_<PHONE>` to a matching stock read for each model.
+The build extracts only hash-verified audio resources and writes a private
+set of Flasher buffers beside the archive. `FW89_AUDIO_<PHONE>` optionally
+selects a different validated audio donor for the same model or supplies
+audio without generating private buffers. With no source, that board uses
+its legacy install path. The generated ZIPs can contain Siemens audio data.
+Keep them private. The original dump and all derived install and restore
+buffers stay outside the ZIP. Never write the firmware .img as one buffer.
+Use the extracted README and generated field table.
+
+`python3 tools/kit.py --flasher-only` loads the environment and the local
+`../FW89-hw/kit.env` defaults, builds release kits and refreshes only
+`../FW89-hw/flasher/`. Verify from that directory with `sha256sum -c SHA256SUMS`.
+The normal hardware kit run also publishes Flasher ZIPs for successful targets
+using its debug SGOLD2 builds and release S66. It leaves S66 RAM diagnostics
+under their dedicated loader. The combined kit requires all three 132×176
+targets in one run. See [S66 installation](s66-installation.md) and
+[the combined kit](flasher-132.md).
+
 ### The hardware kit
 
 `tools/kit.py` rebuilds every image the owner uses in one go, from a committed tree, into the kit

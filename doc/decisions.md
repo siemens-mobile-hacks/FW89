@@ -3017,3 +3017,23 @@ RAM bring-up. D83 hot-code placement needs an 8 MiB fit check before use and D89
 paging depends on verified card support. Neither is assumed for the diagnostic.
 Physical testing and installation remain owner-supervised and gated on emulator
 qualification. See [SGOLD startup](hw/sgold-startup.md).
+
+## D93. Per-phone Flasher kits and built-in audio
+
+2026-12-13. Installed builds produce portable Siemens web-tools Flasher kits.
+The full application targets are EL71, S75, S68 and S66. S75 and S68 share
+one executable. The common 132×176 package also carries the S66 executable
+because its PMB8875 startup, 8 MiB RAM target, DSP and NOR banks differ.
+Use the board selected by the existing hardware probe to choose embedded
+resources. Screen resolution alone cannot select a driver.
+
+This extends D19, D75, D84 and D85. A configured build may include the
+verified DSP stream, routing data, MIDI bank and temperature table in the
+installed firmware. S66 uses its own stream and route. No extracted vendor
+data belongs in Git. The owner permits these resources in the ZIPs. Never
+include the complete backup, calibration, user files or rollback buffers.
+Without a source for a given board, preserve the legacy resource path for
+that board. Preserve the bootcore, EEPROM and user volumes when installing.
+Installed SGOLD2 mounts recognized stock volumes, continuing to recognize
+existing FW89 disks. Only entirely blank data may be formatted automatically.
+See [build instructions](development.md#flasher-kits).

@@ -275,11 +275,44 @@ def sums(kit):
         f.write_text('\n'.join(lines) + '\n')
 
 
+def publish_flashers(kit, outputs):
+    """Publish verified archives without copying the private buffer directory."""
+    if __package__:
+        from . import flasher_kit
+    else:
+        import flasher_kit
+    folder = kit / 'flasher'
+    folder.mkdir(exist_ok=True)
+    bundle = folder / 'FW89-132x176-Flasher.zip'
+    if {'s66', 's75', 's68'} <= outputs.keys():
+        flasher_kit.bundle_132(outputs, bundle)
+    elif outputs.keys() & {'s66', 's75', 's68'}:
+        bundle.unlink(missing_ok=True)
+    for b, archive in outputs.items():
+        dest = folder / b / archive.name
+        dest.parent.mkdir(exist_ok=True)
+        stage = dest.with_suffix('.zip.new')
+        shutil.copyfile(archive, stage)
+        if stage.read_bytes() != archive.read_bytes():
+            raise KitError(f'Flasher kit copy failed for {b}')
+        stage.replace(dest)
+        say(f'published {dest}')
+    files = sorted(folder.glob('*/FW89-*-Flasher.zip'))
+    if bundle.exists():
+        files.append(bundle)
+    (folder / 'SHA256SUMS').write_text(''.join(
+        f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(folder)}\n'
+        for path in files))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--kit', type=Path, default=ROOT.parent / 'FW89-hw')
     ap.add_argument('--board', action='append', choices=BOARDS)
-    ap.add_argument('--loader-only', action='store_true',
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument('--flasher-only', action='store_true',
+                      help='refresh only release Flasher kits, without RAM, card or emulator builds')
+    mode.add_argument('--loader-only', action='store_true',
                     help='update only the serial RAM loader and board launchers')
     ap.add_argument('--quick', action='store_true', help='no emulator tests: install what builds')
     ap.add_argument('--allow-dirty', action='store_true',
@@ -287,7 +320,7 @@ def main():
     a = ap.parse_args()
     boards = a.board or list(BOARDS)
     kit = a.kit.resolve()
-    if not (kit / 'vkp/build.py').is_file():
+    if not a.flasher_only and not (kit / 'vkp/build.py').is_file():
         raise KitError(f'{kit} is not the kit (no vkp/build.py)')
     rev = commit()
     if rev.endswith('-dirty') and not a.allow_dirty:
@@ -298,6 +331,19 @@ def main():
     shutil.rmtree(logs, ignore_errors=True)
     logs.mkdir(parents=True)
     say(f'FW89 {rev}, boards {" ".join(boards)}, kit {kit}')
+
+    if a.flasher_only:
+        folders = {b: ('sgold-132x176' if b == 's66' else b) for b in boards}
+        cmd = [sys.executable, 'tools/fw89.py', 'build']
+        for target in folders.values():
+            cmd.extend(['--board', target])
+        log = logs / 'build-flasher.log'
+        if run(cmd, log, env):
+            raise KitError(f'Flasher build failed, see {log}')
+        kit.mkdir(parents=True, exist_ok=True)
+        publish_flashers(kit, {b: ROOT / 'build' / folder / 'flasher' / b /
+                              f'FW89-{b}-Flasher.zip' for b, folder in folders.items()})
+        return 0
 
     loader = build_loader(kit, out, logs, env) if any(b != 's66' for b in boards) else None
     if a.loader_only:
@@ -329,7 +375,9 @@ def main():
     if installed:
         install_loader(kit, loader, installed)
     for b in installed:
-        install(kit, files[b])
+        install(kit, {k: v for k, v in files[b].items() if not k.startswith('flasher/')})
+    if installed:
+        publish_flashers(kit, {b: files[b][f'flasher/{b}/FW89-{b}-Flasher.zip'] for b in installed})
     sums(kit)
     now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
     status = {None: 'built, no emulator tests', True: 'emulator tests PASS', False: 'emulator tests FAIL: not installed'}

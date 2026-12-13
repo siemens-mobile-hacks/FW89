@@ -5,6 +5,12 @@ backup from the same phone**. Keep the backup and any generated buffers private.
 Only emulator testing has been performed. A failed or interrupted write may
 prevent startup. Confirm independent cable recovery before installing.
 
+A build with embedded audio carries the verified DSP, routing and MIDI
+resources inside the firmware. It needs only the two firmware buffers.
+A build without a configured donor also prepares a stock resource buffer
+from the backup. In either case, use exactly the files listed by the tool.
+The stock backup is required for identity, verification and restoration.
+
 ## Prepare the files
 
 Extract this ZIP on a computer with Python 3.10 or newer. Compare two complete

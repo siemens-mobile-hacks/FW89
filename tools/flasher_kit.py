@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Make one portable Flasher ZIP per phone, isolating local backup-derived files."""
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,6 +59,14 @@ def publish(out, board, stock):
     files = {image.name: image.read_bytes(), 'gen/flashmap.json': flashmap.read_bytes(),
              'flasher.py': tool.read_bytes(), 'LICENSE': (ROOT / 'LICENSE').read_bytes(),
              'README.md': (ROOT / 'doc/flasher.md').read_text().replace('@BOARD@', board).encode()}
+    if __package__:
+        from . import flasher_ranges as ranges
+    else:
+        import flasher_ranges as ranges
+    m = json.loads(files['gen/flashmap.json'])
+    ranges.check_map(board, m)
+    ranges.check_image(files[image.name], m)
+    ranges.embedded(files[image.name], board, m)
     name = f'FW89-{board}-Flasher.zip'
     with tempfile.TemporaryDirectory(dir=root.parent, prefix=f'.{board}-') as directory:
         stage = Path(directory) / board
@@ -66,7 +75,29 @@ def publish(out, board, stock):
         if stock:
             subprocess.run([sys.executable, tool, '--board', board, '--base', Path(stock).resolve(),
                             '--image', image, '--flashmap', flashmap, '--out', stage / 'private'],
-                           check=True)
+                           check=True, stdout=subprocess.DEVNULL)
         (stage / '.generated').write_text(inventory(stage))
         stage.rename(root)
     return root / name
+
+
+def bundle_132(kits, dest):
+    """Use only the three archives produced in the current invocation."""
+    files = {'README.md': (ROOT / 'doc/flasher-132.md').read_bytes(),
+             'prepare.py': (ROOT / 'tools/flasher_132.py').read_bytes()}
+    with zipfile.ZipFile(kits['s66']) as kit:
+        for member in kit.namelist():
+            files['s66/' + member] = kit.read(member)
+    for board in ('s75', 's68'):
+        with zipfile.ZipFile(kits[board]) as kit:
+            files[f'sgold2/{board}.json'] = kit.read('gen/flashmap.json')
+            for src, target in [(f'fw89-{board}.img', 'fw89-132x176.img'),
+                                ('flasher.py', 'flasher.py'), ('LICENSE', 'LICENSE')]:
+                data = kit.read(src)
+                if files.setdefault('sgold2/' + target, data) != data:
+                    raise ValueError(f'S75 and S68 kits disagree on {target}')
+    dest.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+        path = Path(folder) / dest.name
+        archive(path, files)
+        path.replace(dest)

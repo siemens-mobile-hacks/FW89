@@ -28,6 +28,7 @@ MAPS = {
 }
 REGION_ID = {'BCORE': 1, 'EELITE': 2, 'EEFULL': 3, 'fw': 16, 'stock': 17,
              'crashlog': 18, 'data': 19, 'spare': 20, 'apps': 21}
+MIDI = '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532'
 NTC = '35f5e64a3c8952a882040a7abca08eddd4715461f82bfae17d07b7954aaaa154'
 
 
@@ -150,8 +151,55 @@ def temperature_table(base):
     raise ValueError('no supported temperature table in backup')
 
 
-def stock_area(base, m):
+def marker(board):
+    return ('FW89-RES1-' + board).encode().ljust(16, b'\0')
+
+
+def index_size(data):
+    require(len(data) >= 272 and data[:12] == struct.pack('<4sHHI', b'F89S', 1, 4, 272),
+            'unexpected built-in resource index')
+    end = 272
+    for i in range(4):
+        start, size = struct.unpack_from('<II', data, 16 + i * 64 + 20)
+        require(start == (end + 255) & ~255 and size >= 2, 'invalid built-in resource bounds')
+        end = start + size
+        require(end <= len(data), 'truncated built-in resources')
+    return end
+
+
+def embedded(img, board, m):
+    tag = marker(board)
+    at = img.find(tag)
+    if at < 0:
+        return False
+    require(img.find(tag, at + 1) == -1, 'duplicate built-in resource index')
+    bank = img[at + 16:at + 16 + SLOT]
+    index_size(bank)
+    roles = [(1, m['dsp']['mask'], m['dsp']['stream_sha256']), (3, 110, [NTC]),
+             (4, None, m['audio']['script_sha256']), (2, 0x112d, [MIDI])]
+    for i, (kind, param, accepted) in enumerate(roles):
+        entry = 16 + i * 64
+        actual, extra, start, size = struct.unpack_from('<HHII', bank, entry + 16)
+        if param is None:
+            param = struct.unpack_from('<H', bank, start)[0]
+        require((actual, extra) == (kind, param), 'unexpected built-in resource type or parameter')
+        digest = hashlib.sha256(bank[start:start + size]).digest()
+        require(digest == bank[entry + 32:entry + 64] and digest.hex() in accepted,
+                'invalid built-in resource hash')
+    return True
+
+
+def stock_area(base, m, midi=False):
     blobs = [dsp_stream(base, m['dsp']), temperature_table(base), audio_script(base, m['audio'])]
+    if midi:
+        # doc/hw/dsp-midi.md, stock instrument and wave tables.
+        for pos in candidates(base, bytes.fromhex('000907090e091509')):
+            bank = base[pos:pos + (0x112d + 0x155d) * 2]
+            if sha(bank) == MIDI:
+                blobs.append((b'midi-bank', 2, 0x112d, pos, bank))
+                break
+        else:
+            raise ValueError('no accepted MIDI bank in backup')
     area = bytearray(b'\xff' * SLOT)
     index_end = 16 + 64 * len(blobs)
     struct.pack_into('<4sHHI', area, 0, b'F89S', 1, len(blobs), index_end)
@@ -173,8 +221,9 @@ def prepare(board, base, image, flashmap):
     block = flashmap['flash']['block']
     padded = image.ljust((len(image) + block - 1) // block * block, b'\xff')
     require(ENTRY + len(padded) <= STOCK, 'firmware overlaps stock area')
-    return [(STOCK, stock_area(base, flashmap)), (ENTRY + block, padded[block:]),
-            (ENTRY, padded[:block])]
+    # A built-in index leaves the legacy stock area entirely untouched.
+    ranges = [] if embedded(image, board, flashmap) else [(STOCK, stock_area(base, flashmap))]
+    return ranges + [(ENTRY + block, padded[block:]), (ENTRY, padded[:block])]
 
 
 def verify_readback(expected, actual, flashmap, after_boot=False):
@@ -222,7 +271,7 @@ def emit(out, board, base, img, raw_map, ranges, installed):
         simulated = bytearray(base)
         for action, source in [('install', installed), ('restore', base)]:
             (out / action).mkdir(mode=0o700)
-            for i, ((start, payload), part) in enumerate(zip(ranges, ('stock', 'body', 'startup')), 1):
+            for i, ((start, payload), part) in enumerate(zip(ranges, ('stock', 'body', 'startup')[-len(ranges):]), 1):
                 stop = start + len(payload)
                 file = f'{action}/{i:02d}-{part}_From_{start >> 16:04X}.bin'
                 data = source[start:stop]

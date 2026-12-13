@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+"""Emit only allowlisted, hash-verified resources into the installed FW89 image."""
+import json
+import os
+from pathlib import Path
+
+if __package__:
+    from . import flasher_ranges as f
+else:
+    import flasher_ranges as f
+
+
+def generate(phones, gen):
+    lines = ['/* Generated private resources. Do not commit. */', '#include <board.h>']
+    cases = []
+    for phone in phones:
+        path = os.environ.get('FW89_AUDIO_' + phone.upper()) or os.environ.get(
+            'FW89_FULLFLASH_' + phone.upper())
+        if not path:
+            continue
+        name = 'flashmap.json' if len(phones) == 1 else f'flashmap-{phone}.json'
+        m = json.loads((gen / name).read_bytes())
+        f.check_map(phone, m)
+        base = Path(path).read_bytes()
+        f.check_base(phone, base, m)
+        bank = f.stock_area(base, m, midi=True)
+        data = f.marker(phone) + bank[:f.index_size(bank)]
+        lines.append(f'static const uint8_t resources_{phone}[] __attribute__((aligned(16))) = {{')
+        for at in range(0, len(data), 16):
+            lines.append(','.join(f'0x{x:02x}' for x in data[at:at + 16]) + ',')
+        lines.append('};')
+        cases += [f'    if (fw89_board_is(FW89_PHONE_{phone.upper()})) {{',
+                  f'        *bytes = sizeof(resources_{phone}) - 16;',
+                  f'        return resources_{phone} + 16;', '    }']
+    lines.extend(['static const uint8_t *installed_index(const uint8_t *region, size_t *bytes) {',
+                  '    (void)bytes;', '    if ((uintptr_t)region != FW89_FLASH_STOCK_START)',
+                  '        return region;', *cases, '    return region;', '}', ''])
+    target = gen / 'fw89_embedded.h'
+    data = '\n'.join(lines).encode()
+    if not target.exists() or target.read_bytes() != data:
+        target.write_bytes(data)

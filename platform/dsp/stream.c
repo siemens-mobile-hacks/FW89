@@ -5,6 +5,11 @@
 
 #include "stream.h"
 
+#if __has_include(<fw89_embedded.h>)
+#include <fw89_embedded.h>
+#define FW89_INSTALLED_INDEX
+#endif
+
 #define INDEX_MAGIC       "F89S"
 #define INDEX_VERSION     1u
 #define INDEX_HEADER      0x10u
@@ -20,6 +25,9 @@ static uint32_t le32(const uint8_t *p) {
 }
 
 int dsp_stock_entry(const uint8_t *region, size_t size, uint16_t type, struct dsp_stock_entry *e) {
+#ifdef FW89_INSTALLED_INDEX
+	region = installed_index(region, &size);
+#endif
 	if (size < INDEX_HEADER || memcmp(region, INDEX_MAGIC, 4) != 0)
 		return -ENOENT;
 	if (dsp_le16(region + 4) != INDEX_VERSION)

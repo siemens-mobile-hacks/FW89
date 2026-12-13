@@ -20,6 +20,7 @@ instance is stopped.
   test/emu/dsp_test.py --board el71|s75 [--name N] [--no-build] [--only tone|headset|corrupted]
 """
 import argparse
+import hashlib
 import os
 import re
 import struct
@@ -207,15 +208,25 @@ def check_headset(a, out, flash, failures):
         failures.append(f'headset: {spans[0].end - spans[0].start:.3f} s, expected {SECONDS:g} s')
 
 
-def corrupt(flash, out):
+def corrupt(flash, out, board):
     data = bytearray(flash.read_bytes())
     region = struct.unpack_from('<I', data, HEADER_STOCK)[0] - FLASH_BASE
+    marker = ('FW89-RES1-' + board).encode().ljust(16, b'\0')
+    offset = data.find(marker, 0x80000, region)
+    if offset >= 0:
+        region = offset + len(marker)
     if data[region:region + 4] != b'F89S':
         sys.exit(f'dsp_test: no stock index at 0x{region + FLASH_BASE:08X}')
     entry = region + 0x10
     offset, length = struct.unpack_from('<II', data, entry + 0x14)
     at = region + offset + length // 2
     data[at] ^= 0x01
+    if region < 0xf80000:
+        # Isolate the DSP stream check from the enclosing image checksum.
+        begin = 0x80000
+        size = struct.unpack_from('<I', data, begin + 0x5c)[0]
+        data[begin + 0x64:begin + 0x84] = bytes(32)
+        data[begin + 0x64:begin + 0x84] = hashlib.sha256(data[begin:begin + size]).digest()
     out.write_bytes(data)
     print(f'corrupted: flipped bit 0 of the stream byte at 0x{at + FLASH_BASE:08X}', flush=True)
 
@@ -224,7 +235,7 @@ def check_corrupted(a, out, flash, failures):
     name = (a.name or f'dsp-test-{a.board}') + '-bad'
     rundir = ROOT / 'build/run' / name
     bad = out / 'flash-test-dsp-bad.bin'
-    corrupt(flash, bad)
+    corrupt(flash, bad, a.board)
     start(name, bad, a.board)
     try:
         if not emu_ok('wait', name, '--serial', r'fw89_main: dsp -?\d+', '--timeout', 90):
