@@ -1063,10 +1063,32 @@ static void test_service(void) {
 	CHECK(st.state == AUDIOD_STOPPED && st.output == AUDIOD_OUT_HEADSET);
 	CHECK(st.volume == AUDIOD_VOLUME_MAX * 6 / 10 && st.eq == AUDIOD_EQ_FLAT);
 
+	/* A partial path belongs to its sender. Reopening the same endpoint does
+	 * not grant it a previous client's unfinished transfer. */
+	struct bus *other = bus_open(BUS_EP_TEST0, 0);
+	CHECK(other != NULL);
+	m = (struct audiod_msg){.u.part = {.len = 3, .data = "abc"}};
+	CHECK_INT(call(other, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), 0);
+	m.u.part.offset = 3;
+	CHECK_INT(call(ui, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), -ECANCELED);
+	bus_close(other);
+	other = bus_open(BUS_EP_TEST0, 0);
+	CHECK(other != NULL);
+	CHECK_INT(call(other, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), -ECANCELED);
+	m.u.part.offset = 0;
+	CHECK_INT(call(ui, AUDIOD_REQ_PATH, &m, 4, NULL), -EINVAL);
+	CHECK_INT(call(ui, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), 0);
+	m.u.part.offset = 4;
+	CHECK_INT(call(ui, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), -EINVAL);
+	m = (struct audiod_msg){0};
+	CHECK_INT(call(other, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
+	bus_close(other);
+
 	/* A path longer than one message, in parts. */
 	struct audiod_open open = {.play = 1};
 	struct audiod_status opened = {0};
 	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, &opened, 5000), 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PLAYING && fo.running));
 	CHECK(st.state == AUDIOD_PLAYING && st.sample_rate == 48000 && st.out_rate == 48000);
 	CHECK(fo.running && fo.output == AUDIOD_OUT_HEADSET);

@@ -15,7 +15,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 
 | Request | Type | Arguments |
 |---|---|---|
-| `AUDIOD_REQ_PATH` | 0x0401 | one part of a path (paths are up to 512 bytes, sent in 48-byte parts before `OPEN`) |
+| `AUDIOD_REQ_PATH` | 0x0401 | one part of a path (paths are up to 512 bytes, sent in contiguous parts of up to 48 bytes from the same endpoint instance and consumed by `OPEN`) |
 | `AUDIOD_REQ_OPEN` | 0x0402 | slot 0 (replace the track) or 1 (the next track, for gapless), play, start ms (slot 0) or expected current track ID (slot 1) |
 | `AUDIOD_REQ_PLAY`, `PAUSE`, `STOP` | 0x0403-05 | play after the end of a track starts it again |
 | `AUDIOD_REQ_SEEK` | 0x0406 | ms |
