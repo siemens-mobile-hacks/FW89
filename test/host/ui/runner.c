@@ -73,6 +73,7 @@
 #include "lvgl.h"
 #include "powerd/powerd.h"
 #include "ui/core.h"
+#include <fw89/ussd.h>
 #include "ui/port.h"
 #include "ui_assert.h"
 #include "httpd.h"
@@ -148,6 +149,43 @@ static char tel_ops[32][48];
 static unsigned tel_n;
 static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony refuse") */
 static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The host SDK has no USSD service. Only the call walkthrough binary wraps it. */
+static uint32_t ussd_id;
+static struct fw89_ussd ussd;
+
+static int ussd_request(const char *op, const char *text) {
+	pthread_mutex_lock(&tel_lock);
+	if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+		snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "%s%s", op, text);
+	int ret = tel_reply;
+	pthread_mutex_unlock(&tel_lock);
+	if (!ret)
+		ussd = (struct fw89_ussd){.status = -EINPROGRESS};
+	return ret;
+}
+
+int __wrap_fw89_ussd_send(const char *code, uint32_t *id) {
+	int ret = ussd_request("ussd ", code);
+	if (!ret)
+		*id = ++ussd_id;
+	return ret;
+}
+
+int __wrap_fw89_ussd_reply(uint32_t id, const char *text) {
+	return id == ussd_id ? ussd_request("reply ", text) : -ENOENT;
+}
+
+int __wrap_fw89_ussd_cancel(uint32_t id) {
+	return id == ussd_id ? ussd_request("cancel", "") : -ENOENT;
+}
+
+int __wrap_fw89_ussd_get(uint32_t id, struct fw89_ussd *out) {
+	if (id != ussd_id)
+		return -ENOENT;
+	*out = ussd;
+	return 0;
+}
 
 static void telephony_serve(void) {
 	static const char *const ops[] = {"dial", "answer", "hangup", "reject", "clear", "dtmf"};
@@ -559,7 +597,7 @@ int main(int argc, char *argv[]) {
 				const char *name;
 				int err;
 			} errs[] = {{"0", 0}, {"ENETDOWN", ENETDOWN}, {"ENETUNREACH", ENETUNREACH},
-			            {"ENOTCONN", ENOTCONN}};
+			            {"ENOTCONN", ENOTCONN}, {"EPERM", EPERM}};
 			unsigned i = 0;
 
 			while (i < sizeof(errs) / sizeof(errs[0]) && strcmp(av[3], errs[i].name))
@@ -571,6 +609,25 @@ int main(int argc, char *argv[]) {
 				tel_reply = -errs[i].err;
 				pthread_mutex_unlock(&tel_lock);
 			}
+		} else if (!strcmp(av[0], "ussd") && ac == 3) {
+			if (!strcmp(av[1], "expect")) {
+				const char *text = av[2][0] == '@' ? ui_tr(av[2] + 1) : av[2];
+				if (!ui_front()->text || strcmp(text, ui_front()->text))
+					fail(walk, lineno, "unexpected USSD response text");
+				continue;
+			}
+			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
+			                          .type = TELEPHONY_EVT_USSD}};
+			uint32_t id = ussd_id - (!strcmp(av[1], "stale") ? 1 : 0);
+			if (id == ussd_id) {
+				ussd.status = !strcmp(av[1], "timeout") ? -ETIMEDOUT : 0;
+				ussd.more = !strcmp(av[1], "prompt");
+				snprintf(ussd.text, sizeof(ussd.text), "%s", av[2]);
+			}
+			memcpy(m.data, &id, sizeof(id));
+			if (strcmp(av[1], "dropped"))
+				ui_sdk_bus_in(&m);
+			advance(100);
 		} else if (!strcmp(av[0], "saw") && ac >= 2) {
 			/* The UI's request is a synchronous call made while the key was pressed;
 			   the stand-in's thread needs a moment. */

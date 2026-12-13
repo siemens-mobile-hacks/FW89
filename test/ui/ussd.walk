@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: MIT
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 lang=en theme=dark
+status locked=0 registration=registered signal=4
+key star
+type 100
+key hash
+expect dial
+key send
+saw ussd *100#
+expect ussd
+ussd expect @ui.ussd_wait
+shot wait
+ussd result Balance:125
+ussd expect Balance:125
+shot result
+key center
+expect home
+# Exactly 32 characters must arrive intact.
+key star
+type 123456789012345678901234567890
+key hash
+key soft_left
+saw ussd *123456789012345678901234567890#
+key soft_right
+saw cancel
+expect home
+# A trailing # that would exceed 32 must not turn the input into a voice call.
+key star
+type 1234567890123456789012345678901
+key hash
+expect dial+toast
+key up
+key send
+expect dial+toast
+key up
+key end
+expect home
+cfg lang=ru
+key star
+type 101
+key hash
+key center
+saw ussd *101#
+ussd stale Unrelated
+ussd expect @ui.ussd_wait
+ussd prompt Баланс:123
+ussd expect Баланс:123
+shot prompt-ru
+key soft_left
+key 3
+key soft_right
+key 4
+key send
+saw reply 4
+ussd expect @ui.ussd_wait
+ussd dropped Принято
+wait 1500
+ussd expect Принято
+shot result-ru
+key soft_right
+expect home
+key star
+type 100
+key hash
+key send
+saw ussd *100#
+ussd timeout -
+ussd expect @ui.ussd_timeout
+shot timeout-ru
+key end
+expect home
+key star
+type 100
+key hash
+key send
+saw ussd *100#
+key end
+saw cancel
+expect home
+svc telephony refuse EPERM
+key star
+type 100
+key hash
+key send
+saw ussd *100#
+expect dial+toast
+shot disabled-ru

@@ -88,7 +88,8 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src")
 	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${name} PRIVATE ${UI_SANITIZE})
+	target_link_options(${name} PRIVATE ${UI_SANITIZE}
+		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel)
 	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_dependencies(${name} fw89_build_info_${board})
@@ -161,6 +162,8 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.battery.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/battery.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix battery-)
+	add_test(NAME ui.ussd.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/ussd.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix ussd-)
 	add_test(NAME ui.calls.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/calls.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
