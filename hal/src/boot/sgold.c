@@ -89,15 +89,19 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 		hal_usart0_putc('/');
 		put_byte(second);
 		hal_usart0_puts(" expected=46\r\n");
+		hal_usart0_flush();
 		if (first != second)
 			return NULL;
 	}
 #ifndef FW89_SGOLD_ONLY
 	else {
-		hal_usart0_puts("S66 model bytes=");
+		hal_usart0_puts("S66 straps raw=");
+		put_byte(raw);
+		hal_usart0_puts(" model bytes=");
 		for (unsigned i = 0; i < 4; ++i)
 			put_byte(model[i]);
 		hal_usart0_puts(" expected=53363600\r\n");
+		hal_usart0_flush();
 	}
 #endif
 #endif
