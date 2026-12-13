@@ -107,6 +107,9 @@ R65 = {
     'cx70': (322, 0x20, 0x0200),
     'c75': (341, 0x09, 0x0202),
     'me75': (5004, 0x0D, 0x0202),
+    'cx75': (5000, 0x01, 0x0200),
+    'm75': (0, 0x02, 0x0200),  # unknown numeric ID, require exact straps
+
 }
 
 
@@ -117,7 +120,9 @@ def r65_board(name):
     ram = periph['SDRAM']['ram']['size']
     flash = periph['FLASH0']['flash']
     size, _ = cfi_geometry(DEFAULT_BSP_DATA, flash['vid'], flash['pid'])
-    if (cpu, ram, size, flash['vid'], flash['pid']) != ('pmb8875', 8 << 20, 32 << 20, 0x89, 0x880D):
+    sirius = name in ('cx75', 'm75')
+    required_ram = (16 if sirius else 8) << 20
+    if (cpu, ram, size, flash['vid'], flash['pid']) != ('pmb8875', required_ram, 32 << 20, 0x89, 0x880D):
         raise BoardError(f'{name}: unexpected R65 geometry')
     pins = cpu_gpios(DEFAULT_BSP_DATA, cpu)
     gpios = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()
@@ -132,10 +137,14 @@ def r65_board(name):
     end = overlay._end_key(checker, periph, pins.__getitem__)
     if (end['key'], end['gpio'], end['level']) != ('END_CALL', 1, 0):
         raise BoardError(f'{name}: unexpected End wiring')
+    bridge = 's1d13732' if sirius else 's1d13716'
+    panel = 'ssd1286' if name in ('c75', 'me75', 'm75') else 'lr38826'
+    if name == 'cx75':
+        panel = 'pcf8882'
     if (periph['GIMMICK']['type'], b.panel['type'], b.pmic['type'], b.pmic['addr']) != (
-            's1d13716', 'ssd1286' if name in ('c75', 'me75') else 'lr38826', 'd1094xx', 0x31):
+            bridge, panel, 'd1094xx', 0x31):
         raise BoardError(f'{name}: unexpected R65 peripherals')
-    if b.panel['type'] == 'ssd1286':
+    if b.panel['type'] in ('ssd1286', 'pcf8882'):
         b.panel.setdefault('width', 132)
         b.panel.setdefault('height', 176)
     b.hwid, b.straps, b.version = R65[name]

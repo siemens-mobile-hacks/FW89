@@ -60,7 +60,10 @@ emu_tests() {
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	if [[ " $BOARDS " == *" s66 "* ]]; then
 		if [[ " $TESTS " == *" sgold-r65 "* ]]; then
-			emu_test sgold-r65 s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile all --all-keys
+			emu_test sgold-r65 s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile r65 --all-keys
+		fi
+		if [[ " $TESTS " == *" sgold-sirius "* ]]; then
+			emu_test sgold-sirius s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sirius --all-keys
 		fi
 		emu_test sgold-shell s66 '^(navigation|PASS|FAIL)' test/emu/sgold_shell.py --no-build
 		emu_test sgold-nsh s66 '^(tick|heap|stack|pattern|keys|ostest|PASS|FAIL)' test/emu/sgold_nsh.py --no-build
@@ -320,9 +323,9 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-shell]='sgold-shell sgold-r65' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! sgold-shell sgold-r65 sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck paging restart' [bsp-boot]='sgold-shell sgold-r65 sgold-bare sgold-nsh ramboot ramboot-mmc imgcheck paging'
+	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
+	[debug]='! sgold-shell sgold-r65 sgold-sirius sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck paging restart' [bsp-boot]='sgold-shell sgold-r65 sgold-sirius sgold-bare sgold-nsh ramboot ramboot-mmc imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )

@@ -132,3 +132,11 @@ The [additional R65 traces](sgold-r65-peripherals.md) verify this
 same restricted ID and display light sequence on S65, CX65, CX70,
 C75 and ME75. The shared diagnostic sends only 0C=06, 12=00 or 40,
 and 14=00 or 20 following a positive FC identification.
+
+### SGOLD Sirius emulator diagnostics
+
+CX75 v25 / alternate M75 I2C_BUSCON=A0007E11 at A0A95FDC / A0A917A4,
+I2C_RTB A0ACCCBC / A0AC85D0. D1094xx at 31 reads ID 94. Both stock
+traces write 0C=06, 12=00, 13=00, 14=00 then 14=38. Use 12=40 for
+CX75 and 12=20 for M75 (observed at 2.562617498 s during the ramp).
+Keep the second channel at zero. No other writes for this diagnostic.

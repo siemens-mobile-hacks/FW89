@@ -39,7 +39,11 @@ class Image:
                     raise BoardError(f'image {self.name}: {b.name} and {first.name} differ in '
                                      f'{what} ({get(b)!r}, {get(first)!r}); one image needs one')
         same('CPU', lambda b: b.cpu)
-        same('RAM size', lambda b: b.ram_size)
+        if diagnostic:
+            if first.ram_size != min(b.ram_size for b in boards):
+                raise BoardError('diagnostic must link against smallest SDRAM')
+        else:
+            same('RAM size', lambda b: b.ram_size)
         same('screen size', lambda b: (b.panel['width'], b.panel['height']))
         same('backlight', lambda b: b.panel['backlight'])
         same('PMIC', lambda b: (b.pmic['type'], b.pmic['addr']))
@@ -276,6 +280,7 @@ def board_h(image, root, *, diagnostic=False):
         '\t * numbering), the bootcore, and the accepted flash packages */',
         '\tuint16_t chip;',
         '\tuint16_t hardware_id;',
+        *(['\tuint32_t ram_size;'] if diagnostic else []),
         '\tconst char *bootcore;',
         '\tuint16_t bootcore_version;',
         '\tuint8_t die_sets;',
@@ -379,7 +384,7 @@ def r65_descriptor(board):
     present = {k for k, _, _ in board.keys} | {'END_CALL'}
     return [
         f'    {{.name = "{n}", .model = "{n.upper()}", .phone = FW89_PHONE_{n.upper()},',
-        f'     .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
+        f'     .ram_size = {board.ram_size}u, .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
         f'     .bootcore_version = {board.version:#06x}, .dies = r65_dies, .die_sets = 1,',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
         f'     .keys = {n}_keys, .key_count = sizeof({n}_keys) / sizeof({n}_keys[0]),',

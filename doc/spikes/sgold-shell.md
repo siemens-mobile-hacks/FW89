@@ -85,13 +85,23 @@ CHECK_BOARDS=s66 CHECK_TESTS=sgold-r65 CHECK_JOBS=4 scripts/check.sh lint build 
 
 This adds press, hold, repeat where supported and release checks for all
 mapped keys. For a shorter functional check after building both payloads,
-run the following with either a profile name or `all`.
+run the following with either a profile name or `r65`.
 
 ```sh
 python3 test/emu/sgold_shell.py --board s66 --name sgold-smoke --no-build \
-    --profile all --all-keys --cycles 2
+    --profile r65 --all-keys --cycles 2
 ```
 
 Two cycles do not qualify the 100-cycle or 60-second requirements.
 M65 and CF75 remain blocked at stock control, so even a successful
 six-profile run leaves the eight-profile milestone open. No physical tests.
+
+## Sirius
+
+Use FW89_FULLFLASH_CX75 (v25) and FW89_FULLFLASH_M75 (alternate,
+descriptor 21D774). These use the same images and commands as R65,
+with `CHECK_TESTS=sgold-sirius` or `--profile sirius`. Both have 16 MiB.
+The [Sirius notes](../hw/sgold-sirius.md) describe detection, the S1D13732
+bridge and the unknown numeric M75 ID, reported as zero. Only these two
+models get the extra 8 MiB of heap. Verification compares the stock light
+register subset and checks the total heap against the detected size.

@@ -33,7 +33,7 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 	unsigned matches;
 	const struct fw89_board *detected =
 	        hal_board_match(facts, fw89_boards, FW89_IMAGE_BOARDS, &matches);
-	if (!detected || matches != 1)
+	if (!detected || matches != 1 || fw89_sgold_straps[detected - fw89_boards] != facts->straps)
 		return NULL;
 #else
 	const struct fw89_board *detected = &s66;
@@ -48,6 +48,13 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 	}
 	return NULL;
 }
+
+#ifdef FW89_RAMBOOT
+/* Keep the base fixed, widen only after board identification. */
+HAL_RAMFUNC void hal_sgold_expand_ram(void) {
+	EBU_ADDRSEL(1) = 0xa8000031;
+}
+#endif
 
 #ifndef FW89_RAMBOOT
 HAL_RAMFUNC void hal_sgold_clocks(void) {

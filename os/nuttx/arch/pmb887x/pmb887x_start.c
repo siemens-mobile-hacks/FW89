@@ -38,6 +38,15 @@ extern const uint32_t _lsdram_text[];
 /* The idle stack sits right after .bss (boards/pmb887x/scripts/ld.script); the heap follows. */
 const uintptr_t g_idle_topstack = (uintptr_t)_ebss + CONFIG_IDLETHREAD_STACKSIZE;
 
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+/* The default flat heap ends at the link-time limit. The additional
+ * mapped sections on Sirius can form a single contiguous heap. */
+void up_allocate_heap(void **heap_start, size_t *heap_size) {
+	*heap_start = (void *)g_idle_topstack;
+	*heap_size = CONFIG_RAM_START + fw89_board()->ram_size - g_idle_topstack;
+}
+#endif
+
 void pmb887x_lowputs(const char *s) {
 	for (; *s; s++) {
 		if (*s == '\n')
@@ -115,7 +124,9 @@ static void banner(uint32_t boot_flags) {
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
 	if (boot_flags & HAL_BOOT_RAM)
 		pmb887x_lowputs(" ram-boot");
-	pmb887x_lowputs(" (diagnostic, no flash writer)");
+	pmb887x_lowputs(" (diagnostic, no flash writer) ram=");
+	put_u32(fw89_board()->ram_size >> 20, 10, 1);
+	pmb887x_lowputs("M");
 #else
 	if (boot_flags & HAL_BOOT_RAM)
 		pmb887x_lowputs(" ram-boot (FFS read-write)");

@@ -33,6 +33,7 @@ struct hal_board_facts;
 const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts);
 HAL_RAMFUNC void hal_sgold_clocks(void);
 HAL_RAMFUNC void hal_sgold_start(void);
+HAL_RAMFUNC void hal_sgold_expand_ram(void);
 #endif
 
 /* Returns whether the watchdog reports itself disabled afterwards. */

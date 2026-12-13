@@ -26,7 +26,7 @@ layout cannot be inferred from these fields.
 | S65 v58 | 32 | 83A8C4 | 83A8BC | 83A544 | A |
 | CX65 v50, CX70 v56, M65 v58 | 32 | 83A6C4 | 83A6BC | 83A344 | A |
 | C75 v24, CF75 v23, ME75 v22 | 32 | 21D6C8 | 21D6C0 | 21D350 | B |
-| CX75 v13 | 32 | 21D774 | 21D76C | 21D47C | B |
+| CX75 v13, alternate M75 | 32 | 21D774 | 21D76C | 21D47C | B |
 | CX75 v25, M75 v25 | 32 | 21D848 | 21D840 | 21D550 | B |
 | SK65 v50, both keyboards | 64 | 21D6E8 | 21D6E0 | 21CC78 | B |
 
@@ -73,7 +73,8 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
 
 7. Shared R65 diagnostic header `r65diag` uses a conservative end
    offset 200000, an empty stock entry, and hardware ID zero for runtime
-   detection. Only S66, S65, CX65, CX70, C75 and ME75 are admitted. Match
+   detection. Admit S66, S65, CX65, CX70, C75, ME75, CX75 v25 and
+   alternate M75. Match
    the descriptor offsets for the exact model and revision in the table
    above, with the addresses and lengths in layout A or B. Both EEFULL
    entries must match. C75 and ME75 EEFULL is much later at 1FC0000.

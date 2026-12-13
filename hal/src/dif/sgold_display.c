@@ -9,6 +9,7 @@
 #include <hal/stm.h>
 
 enum {
+	AAC_CS = 20,
 	CLOCK = 23,
 	DATA = 24,
 	RS = 25,
@@ -73,8 +74,75 @@ static void serial_mode(bool wide) {
 	DIF_CON = wide ? 0xfc030 : 0x7c030;
 }
 
+/* S1D13732 serial bridge, doc/hw/sgold-sirius.md. */
+static bool sirius(void) {
+	return fw89_board_is(FW89_PHONE_CX75) || fw89_board_is(FW89_PHONE_M75);
+}
+
+static bool bridge_register(uint16_t addr, uint16_t value) {
+	return bridge_word(false, 0) && bridge_word(true, addr) && bridge_word(true, value);
+}
+
+static bool panel_byte(bool data, uint8_t value) {
+	GPIO_PIN(LCD_CS) = LOW;
+	return bridge_word(false, (data ? 0x1000 : 0x3000) | (value << 4));
+}
+
+static bool sirius_init(void) {
+	GPIO_PIN(LCD_CS) = 0x300;
+	if (!bridge_register(4, 0xc0) || !bridge_register(0x14, 0x1211) ||
+	        !bridge_register(0xc, 0x1027) || !bridge_register(0xe, 0x2840) ||
+	        !bridge_register(0x10, 0x103) || !bridge_register(0x18, 0) ||
+	        !bridge_register(0x12, 0) || !bridge_register(0x14, 0) ||
+	        !bridge_register(0x60, 0xc0))
+		return false;
+	if (fw89_board_is(FW89_PHONE_CX75) &&
+	        (!bridge_register(0x60, 0xe0) || !bridge_register(0x60, 0xc1)))
+		return false;
+	GPIO_PIN(LCD_CS) = HIGH;
+	if (!bridge_register(0x60, 0))
+		return false;
+	delay_us(140000);
+	if (fw89_board_is(FW89_PHONE_M75))
+		return true;
+	GPIO_PIN(PANEL_RESET) = HIGH;
+	delay_us(150);
+	GPIO_PIN(PANEL_RESET) = LOW;
+	delay_us(150);
+	GPIO_PIN(PANEL_RESET) = HIGH;
+	delay_us(14000);
+	if (!panel_byte(false, 0xd2) || !panel_byte(true, 0) ||
+	        !panel_byte(false, 0xc9) || !panel_byte(true, 0) ||
+	        !panel_byte(false, 0xd6) || !panel_byte(true, 0) ||
+	        !panel_byte(false, 0x26) || !panel_byte(true, 4) || !panel_byte(false, 0x11))
+		return false;
+	delay_us(122000);
+	if (!panel_byte(false, 0xd2) || !panel_byte(true, 1))
+		return false;
+	delay_us(14000);
+	bool ok = panel_byte(false, 0x29) && panel_byte(false, 0x3a) && panel_byte(true, 5);
+	GPIO_PIN(LCD_CS) = HIGH;
+	return ok;
+}
+
+static bool sirius_pixels(const uint16_t *pixels, unsigned stride, unsigned w, unsigned h) {
+	if (!bridge_word(false, 0xd000))
+		return false;
+	GPIO_PIN(RS) = HIGH;
+	GPIO_PIN(BRIDGE_CS) = LOW;
+	bool ok = true;
+	for (unsigned y = 0; y < h && ok; y++)
+		for (unsigned x = 0; x < w && ok; x++)
+			ok = send_word(pixels[y * stride + x]);
+	GPIO_PIN(BRIDGE_CS) = HIGH;
+	GPIO_PIN(LCD_CS) = HIGH;
+	return ok;
+}
+
 bool hal_sgold_display_init(void) {
-	bool wide = fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65);
+	if (sirius())
+		GPIO_PIN(AAC_CS) = HIGH;
+	bool wide = sirius() || fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65);
 	GPIO_PIN(PANEL_RESET) = LOW;
 	GPIO_PIN(PANEL_CS) = LOW;
 	GPIO_PIN(BRIDGE_RESET) = LOW;
@@ -104,6 +172,8 @@ bool hal_sgold_display_init(void) {
 	GPIO_PIN(BRIDGE_RESET) = HIGH;
 	GPIO_PIN(PANEL_CS) = HIGH;
 	GPIO_PIN(BRIDGE_CS) = HIGH;
+	if (sirius())
+		return sirius_init();
 	if (wide) {
 		if (!bridge_word(false, 0) || !bridge_word(true, 0x14) || !bridge_word(true, 0x1600))
 			return false;
@@ -163,7 +233,13 @@ bool hal_sgold_display_init(void) {
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride) {
 	if (!pixels || x >= WIDTH || y >= HEIGHT || !w || w > WIDTH - x || !h ||
-	        h > HEIGHT - y || stride < w || !window(x, y, w, h))
+	        h > HEIGHT - y || stride < w)
+		return false;
+	if (fw89_board_is(FW89_PHONE_CX75))
+		return panel_byte(false, 0x2a) && panel_byte(true, x) && panel_byte(true, x + w - 1) &&
+		       panel_byte(false, 0x2b) && panel_byte(true, y) && panel_byte(true, y + h - 1) &&
+		       panel_byte(false, 0x2c) && sirius_pixels(pixels, stride, w, h);
+	if (!window(x, y, w, h))
 		return false;
 	GPIO_PIN(RS) = LOW;
 	for (unsigned row = 0; row < h; row++)
@@ -185,6 +261,12 @@ void hal_dif_panel_reset(bool active) {
 static int bytes_out(const uint8_t *bytes, size_t n, bool data) {
 	if (!bytes || !n)
 		return -EINVAL;
+	if (sirius()) {
+		for (size_t i = 0; i < n; i++)
+			if (!panel_byte(data, bytes[i]))
+				return -ETIMEDOUT;
+		return 0;
+	}
 	GPIO_PIN(LCD_CS) = LOW;
 	GPIO_PIN(RS) = data ? HIGH : LOW;
 	for (size_t i = 0; i < n; i++) {
@@ -207,6 +289,13 @@ int hal_dif_write_data(const uint8_t *bytes, size_t n) {
 int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
 	if (!px || !n)
 		return -EINVAL;
+	if (sirius()) {
+		if (!sirius_pixels(px, n, n, 1))
+			return -ETIMEDOUT;
+		if (done)
+			done(0, arg);
+		return 0;
+	}
 	GPIO_PIN(RS) = HIGH;
 	serial_mode(true);
 	int status = 0;

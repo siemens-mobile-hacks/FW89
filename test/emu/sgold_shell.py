@@ -30,10 +30,17 @@ PROFILES = {
     'cx70': (322, 'lr38826', 22),
     'c75': (341, 'ssd1286', 22),
     'me75': (5004, 'ssd1286', 22),
+    'cx75': (5000, 'pcf8882', 24),
+    'm75': (0, 'ssd1286', 24),
 }
 
-# Reviewed R65 RGB captures, excluding the variable memory and version labels.
+SIRIUS = ('cx75', 'm75')
+GROUPS = {'r65': [p for p in PROFILES if p not in SIRIUS], 'sirius': SIRIUS, 'all': list(PROFILES)}
+
+# Reviewed SGOLD RGB captures, excluding the variable memory and version labels.
 GOLDENS = {
+    'cx75': '5a386fc4f50742988eb1d8e57fa28c4466f7664fd3ea618ed7a643785e70f9a2',
+    'm75': 'aefc0bb5ebac62fa091429236456a950e70c2357397e3baa6a2587542aba6a07',
     'c75': 'd48e50714af5030149262bc1767839645262d6426133bb0331039f8f0e0255c6',
     'cx65': '8ea1f78631613a6f86b5da33d6d9a27984865ef5c7aafd2aeeabf4a117eaf19f',
     'cx70': '390032b6a0cdf9ccef8fc04dc929dc02a4e976bf71d8d6c043f2cd93374e90a2',
@@ -95,6 +102,8 @@ def check_input(name, con, profile, total):
 
 def exercise(name, flash, payload, cycles, profile, all_keys):
     hwid, panel, total = PROFILES[profile]
+    sirius = profile in SIRIUS
+    ram = 16 if sirius else 8
     con = Console(name)
     path = con.log.parent
     run(*EMU, 'start', name, '--device', 'siemens-' + profile, '--flash', flash, '--rw', '--serial',
@@ -110,6 +119,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys):
         cpu = 26 if payload else 104
         require(f'board={profile} hwid={hwid} cpu={cpu} os=nuttx' in log, 'unexpected board or clock')
         require('chip 1a00 rev 05, flash cs0 0089:880d 32M' in log, 'unexpected flash')
+        require(f'ram={ram}M' in log, 'unexpected SDRAM')
         require('FIQ selftest OK' in log and 'diagnostic, no flash writer' in log, 'wrong build')
         require(f'sgold: display {panel} 132x176' in log, 'incorrect panel')
         if payload:
@@ -159,7 +169,15 @@ def exercise(name, flash, payload, cycles, profile, all_keys):
     peak = max(m[3] for m in stats)
     require(0 < peak < stats[0][4] - 256 and min(free, largest) > 3 << 20, 'memory budget')
     require(stats[cycles * 6][1] >= stats[6][1] - 1024, 'idle heap drift')
-    intervals = wadog_intervals((path / 'trace.log').read_text(errors='replace'))
+    require((ram - 2) << 20 < free < ram << 20, 'heap inconsistent with SDRAM')
+    trace = (path / 'trace.log').read_text(errors='replace')
+    writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
+    expected = ['0C: 06', '12: 40', '14: 20']
+    if sirius:
+        expected = ['0C: 06', '12: 00', '13: 00', '14: 00', '14: 38',
+                    '12: 40' if profile == 'cx75' else '12: 20']
+    require(writes == expected, f'wrong backlight or extra PMIC writes: {writes[:12]}')
+    intervals = wadog_intervals(trace)
     require(intervals and min(intervals) >= WINDOW_S[0] and max(intervals) <= WINDOW_S[1],
             f'watchdog gap: {intervals[:5]}')
     require(cycles < 100 or sum(intervals) >= 60, 'less than 60 s scheduled operation')
@@ -173,12 +191,12 @@ def main():
     parser.add_argument('--board', choices=['s66'], required=True)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--cycles', type=int, default=100)
-    parser.add_argument('--profile', choices=[*PROFILES, 'all'], default='s66')
+    parser.add_argument('--profile', choices=[*PROFILES, *GROUPS], default='s66')
     parser.add_argument('--all-keys', action='store_true')
     parser.add_argument('--only', choices=['flash', 'ram'])
     args = parser.parse_args()
     require(args.cycles > 0, 'expected at least one cycle')
-    profiles = list(PROFILES) if args.profile == 'all' else [args.profile]
+    profiles = GROUPS.get(args.profile, [args.profile])
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='sgold-shell-') as tmp:
         for mode in ('flash', 'ram'):
             if args.only and mode != args.only:

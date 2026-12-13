@@ -13,6 +13,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#include <board.h>
+#endif
+
 #include "arm.h"
 #include "chip.h"
 
@@ -105,6 +109,13 @@ void pmb887x_mmu_init(void) {
 	memset(g_l1, 0, sizeof(g_l1));
 	for (size_t i = 0; i < g_pmb887x_nmap; i++)
 		map_region(&g_pmb887x_map[i], &used);
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+	if (fw89_board()->ram_size > CONFIG_RAM_SIZE) {
+		const struct pmb887x_map extra = {CONFIG_RAM_START + CONFIG_RAM_SIZE,
+		        fw89_board()->ram_size - CONFIG_RAM_SIZE, PMB887X_RAM_CACHED};
+		map_region(&extra, &used);
+	}
+#endif
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	pmb887x_paging_map_l1(g_l1);
 #endif

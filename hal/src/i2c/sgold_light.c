@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* PMB8875 I2C v1 polling, S66 D1094xx. See doc/hw/pmic-stock-writes.md. */
+/* PMB8875 I2C v1 polling, SGOLD D1094xx. See doc/hw/pmic-stock-writes.md. */
 #define FW89_REGS_PMB8875
 #include <board.h>
 #include <pmb887x.h>
@@ -36,7 +36,7 @@ static bool finish(bool ok) {
 	return ok;
 }
 
-static bool identify(void) {
+static bool identify(uint8_t expected) {
 	if (!begin(0))
 		return finish(false);
 	I2C_SYSCON &= ~I2C_SYSCON_CI;
@@ -48,12 +48,16 @@ static bool identify(void) {
 	I2C_WHBSYSCON = I2C_WHBSYSCON_SETSTP;
 	I2C_WHBSYSCON = I2C_WHBSYSCON_SETACKDIS;
 	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
-	return finish(wait_for(I2C_SYSCON_IRQD) && (I2C_RTB & 0xff) == 0xfc);
+	return finish(wait_for(I2C_SYSCON_IRQD) && (I2C_RTB & 0xff) == expected);
 }
 
 static bool light_write(uint8_t reg, uint8_t value) {
-	if (!((reg == 0x0c && value == 6) || (reg == 0x12 && (value == 0 || value == 0x40)) ||
-	            (reg == 0x14 && (value == 0 || value == 0x20))))
+	bool m75 = fw89_board_is(FW89_PHONE_M75);
+	bool sirius = m75 || fw89_board_is(FW89_PHONE_CX75);
+	if (!((reg == 0x0c && value == 6) ||
+	            (reg == 0x12 && (value == 0 || value == (m75 ? 0x20 : 0x40))) ||
+	            (reg == 0x13 && sirius && value == 0) ||
+	            (reg == 0x14 && (value == 0 || value == (sirius ? 0x38 : 0x20)))))
 		return false;
 	if (!begin(reg))
 		return finish(false);
@@ -67,8 +71,16 @@ bool hal_sgold_light(bool on) {
 	GPIO_PIN(29) = 0x1011;
 	I2C_CLC = 0x100;
 	I2C_BUSCON = 0xa0007e11;
-	bool ok = identify() && light_write(0x0c, 6) && light_write(0x12, on ? 0x40 : 0) &&
-	          light_write(0x14, on ? 0x20 : 0);
+	bool m75 = fw89_board_is(FW89_PHONE_M75);
+	bool sirius = m75 || fw89_board_is(FW89_PHONE_CX75);
+	bool ok = identify(sirius ? 0x94 : 0xfc) && light_write(0x0c, 6);
+	if (ok && sirius) {
+		ok = light_write(0x12, 0) && light_write(0x13, 0) && light_write(0x14, 0);
+		if (ok && on)
+			ok = light_write(0x14, 0x38) && light_write(0x12, m75 ? 0x20 : 0x40);
+	} else if (ok) {
+		ok = light_write(0x12, on ? 0x40 : 0) && light_write(0x14, on ? 0x20 : 0);
+	}
 	I2C_SYSCON = I2C_SYSCON_MOD_MASTER;
 	I2C_BUSCON = 0;
 	I2C_CLC = 1;

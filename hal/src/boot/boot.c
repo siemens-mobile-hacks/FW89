@@ -102,6 +102,10 @@ uint32_t hal_boot_early(void) {
 #ifdef FW89_DIAG_132
 	if (board->chip == SCU_CHIPID_CHIPD_PMB8875) {
 #ifdef FW89_S66_RAM
+#ifdef FW89_SGOLD_ONLY
+		if (board->ram_size > FW89_BOARD_RAM_SIZE)
+			hal_sgold_expand_ram();
+#endif
 		/* Keep the preloader's clock and memory timings while running from CS1. */
 		hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
 #else
