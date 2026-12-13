@@ -2344,6 +2344,10 @@ again".
 *Owner, 2026-12-12:* round 2's choices confirmed: full screen on `9` (Centre zooms), up to
 640 KB of fitted neighbours kept, animations limited to 4 MP.
 
+On 2026-12-13 the owner requested that `#` toggle full screen. Keep `9` as an alias
+and move stepwise zoom-in to the unused `7`, above zoom-out on `*`. Centre still
+toggles between fit and zoom.
+
 ## D77. Video: FFmpeg whole, the sound through audiod
 
 *Owner, 2026-12-11: "A: FFmpeg whole"*, after the survey

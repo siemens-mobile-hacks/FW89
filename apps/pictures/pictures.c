@@ -1470,7 +1470,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!press)
 		return false;
 	switch (k->code) {
-		case FW89_KC_HASH:
+		case FW89_KC_NUM7:
 			zoom_by(v, 1);
 			return true;
 		case FW89_KC_STAR:
@@ -1488,6 +1488,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 		case FW89_KC_NUM5:
 			push_info(v);
 			return true;
+		case FW89_KC_HASH:
 		case FW89_KC_NUM9:
 			toggle_full(v);
 			return true;
@@ -1585,14 +1586,14 @@ static int pictures_command(fw89_app *app, int argc, char *argv[]) {
 		for (unsigned i = 0; i < CACHE_N; i++)
 			kept += v->cache[i].c.px != NULL;
 		printf("pictures: %s %u/%u %s %ux%u copy %ux%u zoom %u%% turns %u err %d%s ms %u peak "
-		       "%u first %u sharp %ux%u ms %u peak %u render %u kept %u%s%s\n",
+		       "%u first %u sharp %ux%u ms %u peak %u render %u kept %u full %d%s%s\n",
 		        fw89_path_name(v->path), v->n ? v->at + 1 : 0, v->n,
 		        fw89_picture_format_name(v->info.format), (unsigned)v->info.w, (unsigned)v->info.h,
 		        (unsigned)v->fit.w, (unsigned)v->fit.h, (unsigned)(v->scale * 100 + 0.5f),
 		        total_turns(v), v->err, v->info.flags & FW89_PICTURE_PREVIEW ? " preview" : "",
 		        (unsigned)v->took, (unsigned)v->mem_peak, (unsigned)v->first, (unsigned)v->zoom.w,
 		        (unsigned)v->zoom.h, (unsigned)v->sharp_took, (unsigned)v->sharp_peak,
-		        (unsigned)v->render_ms, kept, v->cached ? " cached" : "",
+		        (unsigned)v->render_ms, kept, v->full, v->cached ? " cached" : "",
 		        v->job || v->sharp || v->lister ? " busy" : "");
 		return 0;
 	}

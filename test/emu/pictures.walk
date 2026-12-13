@@ -18,6 +18,16 @@ key center                      # landscape.jpg
 expect pictures/picture
 @settled
 @state landscape.jpg 2/4 JPEG 320x240
+@state full 0
+key hash
+@state full 1
+key hash
+@state full 0
+key 9                           # the original shortcut still toggles full screen
+@state full 1
+key 9
+@state full 0
+@settled
 shot landscape
 key right                       # spinner.gif, playing
 @settled

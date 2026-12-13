@@ -19,17 +19,17 @@ shot zoom
 key right                                          # zoomed: the joystick pans
 key down
 shot pan
-key hash                                           # zoom in: 200 %
+key 7                                              # zoom in: 200 %
 until pictures idle
 shot zoom2
 key center                                         # Centre again: back to fit
 key 0                                              # a quarter turn
 wait 500
 shot rotated
-key 9                                              # full screen
+key hash                                           # full screen
 wait 500
 shot full
-key 9
+key hash                                           # restore the bars
 wait 500
 key soft_left                                      # Options
 expect pictures/picture+sheet
