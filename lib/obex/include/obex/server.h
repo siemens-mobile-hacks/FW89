@@ -62,6 +62,9 @@ struct obex_server {
 	int fd;
 	char path[OBEX_PATH_MAX]; /* the file of a GET or PUT in progress */
 	uint32_t remaining;   /* GET of a file: bytes still to send */
+	uint64_t put_bytes;
+	uint32_t put_length;
+	int put_has_length;
 	char *listing;
 	size_t listing_len, listing_off;
 };

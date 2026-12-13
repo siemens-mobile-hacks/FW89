@@ -113,6 +113,11 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | Attributes (0x38) | A0 when the target exists, no effect |
 | Names | UTF-16; `:` `/` `\` `..` and names over 120 characters C4 |
 
+FW89 writes every BODY and END-OF-BODY fragment of a PUT in packet order. LENGTH is
+optional. When supplied, it applies to the whole file. An overrun or a final byte count
+that differs from LENGTH returns C0 (Bad Request). A malformed first packet leaves an
+existing file untouched. A mismatch during an upload removes the partial file.
+
 Errors map: ENOENT, ENOTDIR, ENAMETOOLONG, EINVAL → C4; ENOTEMPTY → CC; EEXIST, EACCES, EPERM,
 EROFS, EISDIR, EBUSY → C3; ENOSPC, EFBIG → E0 (Database full); anything else D0. ENOMEM from
 writing a file (a PUT, or the copy of a move or copy between volumes) is E0 as well: in a
