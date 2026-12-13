@@ -97,6 +97,86 @@ static bool accepted(const uint8_t *p, size_t size) {
 	return false;
 }
 
+#ifdef FW89_RAMBOOT
+/*
+ * The payload's own copy (D85: placed per phone at install time): tools/ramboot/mkram.py replaces
+ * this placeholder with a stock region holding the accepted script of the build's base fullflash.
+ * Without a base it stays the placeholder, which holds no entry. The marker's last word is the
+ * size, so that mkram knows how much it may write.
+ */
+#define PAYLOAD_STOCK_SIZE 0x8000u
+static const uint8_t payload_stock[PAYLOAD_STOCK_SIZE] __attribute__((aligned(256))) = {
+        'F', 'W', '8', '9', '-', 'R', 'A', 'M', '-', 'S', 'T', 'O', 0x00, 0x80, 0x00, 0x00};
+
+/* The first 4 bytes of the SHA-256 over the first listed length at P, as the log shows hashes. */
+static uint32_t sha_prefix(const uint8_t *p, size_t size) {
+	const struct fw89_board *b = fw89_board();
+	uint8_t digest[SHA256_BYTES];
+	const size_t n = b->audio_script_words[0] * 2u;
+
+	if (size < n)
+		return 0;
+	fw89_sha256(p, n, digest);
+	return (uint32_t)digest[0] << 24 | (uint32_t)digest[1] << 16 | (uint32_t)digest[2] << 8 |
+	       digest[3];
+}
+
+/* RAM boot: the stock firmware's own script, at the board's address or wherever this version
+ * keeps it; else the payload's copy. A firmware the owner patched may change bytes inside the
+ * script (a louder speaker ladder): one line then says what was found, for the report. */
+static int find_ramboot_script(void) {
+	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
+	const size_t size = FW89_FLASH_FW_SIZE;
+	const uintptr_t hint = fw89_board()->audio_script_addr;
+	const bool hint_in = hint >= (uintptr_t)area && hint - (uintptr_t)area < size;
+	unsigned int matches = 0;
+	uintptr_t first = 0;
+	struct dsp_stock_entry e;
+
+	if (hint_in && accepted((const uint8_t *)hint, size - (hint - (uintptr_t)area)))
+		return 0;
+	for (size_t at = 0; at + FORMAT_AT + sizeof(format_words) <= size; at += 2) {
+		if (area[at + FORMAT_AT] != format_words[0] ||
+		        memcmp(area + at + FORMAT_AT, format_words, sizeof(format_words)) != 0)
+			continue;
+		if (!matches++)
+			first = (uintptr_t)(area + at);
+		if (accepted(area + at, size - at))
+			return 0;
+	}
+	/* Under the console's 160 characters: the searched area is the board's fw region. */
+	hal_log(HAL_LOG_WARN,
+	        "audio: firmware's script not accepted: at 0x%08lx sha256 %08lx; %u format matches, "
+	        "first 0x%08lx sha256 %08lx (0x%x words)",
+	        (unsigned long)hint,
+	        (unsigned long)(hint_in ? sha_prefix((const uint8_t *)hint,
+	                                          size - (hint - (uintptr_t)area))
+	                                : 0),
+	        matches, (unsigned long)first,
+	        (unsigned long)(matches ? sha_prefix((const uint8_t *)first,
+	                                          size - (first - (uintptr_t)area))
+	                                : 0),
+	        (unsigned int)fw89_board()->audio_script_words[0]);
+
+	/* The compiler must read what mkram wrote, not the placeholder it was given. */
+	const uint8_t *own = payload_stock;
+	__asm__("" : "+r"(own));
+	if (dsp_stock_entry(own, PAYLOAD_STOCK_SIZE, DSP_STOCK_AUDIO_SCRIPT, &e) != 0) {
+		hal_log(HAL_LOG_WARN, "audio: the payload carries no script (built without a base "
+		                      "fullflash)");
+		return -ENOENT;
+	}
+	if (((uintptr_t)e.data & 1u) || !accepted(e.data, e.size)) {
+		hal_log(HAL_LOG_WARN, "audio: the payload's script (from 0x%08lx) is not this phone's",
+		        (unsigned long)e.from);
+		return -EACCES;
+	}
+	hal_log(HAL_LOG_INFO, "audio: using the payload's script, from 0x%08lx of the build's base",
+	        (unsigned long)e.from);
+	return 0;
+}
+#endif
+
 static int find_script(void) {
 	struct dsp_stock_entry e;
 	int ret;
@@ -109,24 +189,10 @@ static int find_script(void) {
 	if (ret == 0)
 		return ((uintptr_t)e.data & 1u) == 0 && accepted(e.data, e.size) ? 0 : -EACCES;
 #ifdef FW89_RAMBOOT
-	/* RAM boot: the stock firmware's own script, at the board's address or wherever this
-	 * version keeps it. */
-	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
-	const size_t size = FW89_FLASH_FW_SIZE;
-	const uintptr_t hint = fw89_board()->audio_script_addr;
-
-	if (hint >= (uintptr_t)area && hint - (uintptr_t)area < size &&
-	        accepted((const uint8_t *)hint, size - (hint - (uintptr_t)area)))
-		return 0;
-	for (size_t at = 0; at + FORMAT_AT + sizeof(format_words) <= size; at += 2) {
-		if (area[at + FORMAT_AT] != format_words[0] ||
-		        memcmp(area + at + FORMAT_AT, format_words, sizeof(format_words)) != 0)
-			continue;
-		if (accepted(area + at, size - at))
-			return 0;
-	}
-#endif
+	return find_ramboot_script();
+#else
 	return ret == -ENOENT ? -ENOENT : -EACCES;
+#endif
 }
 
 /* --- Callbacks ------------------------------------------------------------------------------ */

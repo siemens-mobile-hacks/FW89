@@ -2758,7 +2758,11 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   lists the five hashes. *Extended 2026-12-12 (owner: "explore the fullflashes … for other
   versions"):* the stock versions of the owner's collection with the same interpreter, EL71 v12,
   v22, v31, v41; S75 v31, v32, v35, v42, v52; S68 v38, v47 (11 distinct scripts in all;
-  [hw/firmware-versions.md](hw/firmware-versions.md)). A RAM boot finds it in the stock firmware the same way. The script is
+  [hw/firmware-versions.md](hw/firmware-versions.md)). A RAM boot finds it in the stock firmware the same way. *Amended
+  2026-12-12* (the owner's EL71 logged `no accepted routing script (-2)`: a vkp patch can change
+  bytes inside the script, firmware-versions.md fact 9): the RAM-boot payload, an install package,
+  also carries the accepted script of the build's base fullflash, used only when the phone's
+  firmware has none (doc/ramboot.md). The script is
   per phone: fw89img writes the flashed phone's own script into that phone's stock region, and
   the firmware takes the accepted hashes from the detected board's descriptor
   (`fw89_board()->audio_script_*`, D84), so the shared S75+S68 image carries no script and no

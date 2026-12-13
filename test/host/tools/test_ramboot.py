@@ -6,6 +6,7 @@ writes in doc/hw/pmic-stock-writes.md."""
 
 import hashlib
 import importlib.util
+import re
 import shutil
 import struct
 import subprocess
@@ -84,6 +85,107 @@ class Mkram(unittest.TestCase):
             mkram.make_payload(elf([(0xA0080000, code)], entry=0xA0080100), 'el71', git_id=0)
         with self.assertRaisesRegex(mkram.MkramError, 'not free'):
             mkram.make_payload(elf([(0xA8000000, b'\1' + code[1:])]), 'el71', git_id=0)
+
+
+STOCK_ENTRY_DRIVER = r'''
+#include <stdio.h>
+#include <stdlib.h>
+#include "stream.h"
+int main(int argc, char **argv) {
+	static uint8_t buf[0x10000];
+	if (argc != 3)
+		return 2;
+	FILE *f = fopen(argv[1], "rb");
+	size_t n = fread(buf, 1, sizeof(buf), f);
+	struct dsp_stock_entry e;
+	int ret = dsp_stock_entry(buf, n, (uint16_t)atoi(argv[2]), &e);
+	if (ret)
+		printf("%d\n", ret);
+	else
+		printf("0 %zu %zu %u %lx\n", (size_t)(e.data - buf), e.size, e.extra, (unsigned long)e.from);
+	return 0;
+}
+'''
+
+
+class AudioScript(unittest.TestCase):
+    """mkram --base: the board's accepted script from the base into the payload's placeholder
+    (platform/dsp/routing.c), as a stock region that platform/dsp/stream.c reads. Synthetic
+    data: nothing stock is committed."""
+
+    @staticmethod
+    def script(words, fill=0x1234):
+        s = bytearray(struct.pack('<H', 0x25) + struct.pack('<H', fill) * (words - 1))
+        s[mkram.SCRIPT_FORMAT_AT:mkram.SCRIPT_FORMAT_AT + 8] = mkram.SCRIPT_FORMAT
+        return bytes(s)
+
+    def setUp(self):
+        self.s = self.script(0x40)
+        self.accepted = [(hashlib.sha256(self.s).hexdigest(), 0x40)]
+        self.base = bytearray(b'\xff' * 0x4000)
+        self.base[0x1002:0x1002 + len(self.s)] = self.s
+
+    def test_find(self):
+        self.assertEqual(mkram.find_audio_script(self.base, 0xA0001002, self.accepted),
+                         (0x1002, 0x80))
+        # Another version keeps it elsewhere: found by the format words.
+        self.assertEqual(mkram.find_audio_script(self.base, 0xA0002000, self.accepted),
+                         (0x1002, 0x80))
+        # A patch changed a byte inside it: no accepted script anywhere.
+        patched = bytearray(self.base)
+        patched[0x1002 + 0x70] ^= 1
+        self.assertIsNone(mkram.find_audio_script(patched, 0xA0001002, self.accepted))
+        other = [(hashlib.sha256(self.script(0x40, 0x4321)).hexdigest(), 0x40)]
+        self.assertIsNone(mkram.find_audio_script(self.base, 0xA0001002, other))
+
+    def test_region_read_by_stream_c(self):
+        TMP.mkdir(parents=True, exist_ok=True)
+        src, exe, region = TMP / 'stock_entry.c', TMP / 'stock_entry', TMP / 'stock_region.bin'
+        src.write_text(STOCK_ENTRY_DRIVER)
+        subprocess.run(['cc', '-std=c17', '-O1', '-Wall', '-Wextra', '-Werror',
+                        f'-I{ROOT / "platform/dsp"}', src, ROOT / 'platform/dsp/stream.c',
+                        ROOT / 'platform/dsp/sha256.c', '-o', exe], check=True)
+        r = mkram.script_region(self.s, 0xA0001002)
+        region.write_bytes(r)
+        out = subprocess.run([exe, region, '4'], check=True, capture_output=True,
+                             text=True).stdout.split()
+        self.assertEqual(out, ['0', '256', '128', str(0x25), 'a0001002'])
+        self.assertEqual(r[256:], self.s)
+        self.assertEqual(subprocess.run([exe, region, '1'], check=True, capture_output=True,
+                                        text=True).stdout.strip(), '-2')
+
+    def test_payload(self):
+        size = 0x200
+        holder = mkram.STOCK_MARKER + struct.pack('<I', size) + bytes(size - 16)
+        code = bytes(0x100) + b'\x01\x02\x03\x04'
+        e = elf([(0xA8000000, code), (0xA8000200, holder)])
+        plain = mkram.make_payload(e, 'el71', git_id=0)
+        self.assertEqual(plain[0x200:0x200 + size], holder)
+        r = mkram.script_region(self.s, 0xA0001002)
+        p = mkram.make_payload(e, 'el71', git_id=0, stock=r)
+        self.assertEqual(p[0x200:0x200 + len(r)], r)
+        self.assertEqual(imgcrc.bad_pages(p), [])
+        zeroed = bytearray(p)
+        zeroed[0x64:0x84] = bytes(32)
+        self.assertEqual(p[0x64:0x84], hashlib.sha256(zeroed).digest())
+        with self.assertRaisesRegex(mkram.MkramError, 'does not fit'):
+            mkram.make_payload(e, 'el71', git_id=0, stock=mkram.script_region(
+                self.script(0x100), 0xA0001002))
+        with self.assertRaisesRegex(mkram.MkramError, 'no single'):
+            mkram.make_payload(elf([(0xA8000000, code)]), 'el71', git_id=0, stock=r)
+
+    def test_board_files(self):
+        """Every board's listed script fits routing.c's placeholder."""
+        holder = int(re.search(r'#define PAYLOAD_STOCK_SIZE (0x[0-9A-Fa-f]+)u',
+                               (ROOT / 'platform/dsp/routing.c').read_text()).group(1), 16)
+        for board in ('el71', 's75', 's68'):
+            _, accepted = mkram.board_audio(board)
+            for _, words in accepted:
+                self.assertLessEqual(len(mkram.script_region(bytes(words * 2), 0)), holder, board)
+
+    def test_base_refused(self):
+        with self.assertRaisesRegex(mkram.MkramError, 'no audio script'):
+            mkram.base_stock(bytes(0x1000), 'el71')
 
 
 class PageCrcs(unittest.TestCase):

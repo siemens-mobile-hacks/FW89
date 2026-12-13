@@ -459,8 +459,14 @@ def finish_ram(board, out, elf, debug):
     payload = out / f'fw89-{board}.bin'
     payload.unlink(missing_ok=True)
     run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', elf])
+    # The phone's own audio script is used when its firmware has an accepted one; the payload
+    # carries the base's for a firmware that doesn't (D85, doc/ramboot.md).
+    base = os.environ.get(f'FW89_FULLFLASH_{board.upper()}')
+    if not base:
+        log(f'warning: FW89_FULLFLASH_{board.upper()} is unset: the payload carries no audio '
+            'script, and a phone whose firmware holds no accepted one plays no sound')
     run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
-         '--out', payload] + (['--debug'] if debug else []))
+         '--out', payload] + (['--debug'] if debug else []) + (['--base', base] if base else []))
     end = max(addr + sz for name, sz, addr in sections(elf) if 0xA8000000 <= addr < 0xB0000000)
     subprocess.run([f'{CROSS}size', str(elf)], check=True)
     log(f'{payload.relative_to(ROOT)}: {payload.stat().st_size} bytes; image and .bss end at '
