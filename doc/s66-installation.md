@@ -50,11 +50,12 @@ python3 -m tools.sgold.rehearse_volume "$FW89_FULLFLASH_S66"
    sessions if needed. Compare all bytes and reconcile any differences before
    proceeding. Keep both backups and their SHA-256 values off the device.
 2. Validate model, chip, region descriptors and every block address. Export
-   files and metadata from all three filesystems. Require a clean journal and
-   a complete readable tree. Stop on any mismatch, corruption or unknown layout.
-3. Prepare a private package and its reverse from this exact base. Include a
-   hash for each complete original and proposed erase sector, and the firmware
-   length and revision. Rehearse both directions offline and in the emulator.
+   files and metadata from all three filesystems. For preservation, check the
+   journal and export a complete readable tree. If a volume is damaged, retain
+   the raw backup for recovery. Missing filesystems can be initialized later.
+   Reject unknown hardware and partition layouts.
+3. Prepare a private package and its reverse from this exact base. Check the
+   hashes for both complete images and every individual Flasher buffer. Rehearse both directions offline and in the emulator.
 4. Verify an independent recovery connection with the BSP RAM diagnostic.
    Retain the stock bootcore and an offline restore path. Use stable power and
    defer any hardware writes until the owner is present and approves the
@@ -63,8 +64,8 @@ python3 -m tools.sgold.rehearse_volume "$FW89_FULLFLASH_S66"
 ## A. Replace the OS while keeping the stock volumes
 
 The default package changes the startup sector and the firmware body only.
-The production installer must merge untouched bytes into the last partial
-sector. Validate the stock table at 83Axxx, both 89-block data runs, cache,
+The Flasher tool copies untouched bytes into the last partial sector.
+Validate the stock table at 83A458–83A9BF, both runs of the 89-block Data volume, cache,
 config, bootcore and both EEPROM areas byte for byte before the first boot.
 
 Program and verify the body before switching

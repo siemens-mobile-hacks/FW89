@@ -107,6 +107,18 @@ def main():
         flash = directory / 'installed.bin'
         package('s66', base, image, flash)
         blank = bytearray(flash.read_bytes())
+        # Partial stock layout must be distinguished from entirely missing media.
+        start, end = RANGES[1]
+        blank[start:end] = b'\xff' * (end - start)
+        partial = directory / 'partial.bin'
+        partial.write_bytes(blank)
+        with boot(args.name, partial) as (con, key):
+            wait(con, PROMPT + 'damaged')
+            require('fw89_main: mediad' not in con.text(), 'media opened a partial layout')
+            confirm(con, key)
+            key('f2')
+            wait(con, 'power: S66 power-off requested')
+        require(partial.read_bytes() == blank, 'changed flash on partial-layout cancel')
         for start, end in RANGES:
             blank[start:end] = b'\xff' * (end - start)
         missing = directory / 'missing.bin'

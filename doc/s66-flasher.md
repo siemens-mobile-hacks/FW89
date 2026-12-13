@@ -3,7 +3,7 @@
 This kit is experimental. It was designed for the 32 MiB S66 with BC65 0200
 and hardware ID 333. Testing is in the emulator. The ability to bypass the
 cable loader on an actual handset, write its protected sectors and recover
-from an interrupted write remains unverified. Keep the original backup on a
+from an interrupted write remains unverified. Use a fully charged battery. Keep the original backup on a
 second device. Do not use another handset's backup.
 
 ## Make the buffers
@@ -61,14 +61,17 @@ A clean stock layout keeps Data, Cache and Config. A previously created
 FW89 disk opens as one drive. If storage is missing or damaged, the UI
 explains the condition. Choose Off to preserve the current contents. If a
 disk is damaged and files matter, recover them from the backup first. An
-I/O error blocks erasure.
+I/O error blocks erasure. The firmware also checks for a fresh battery
+reading above the gauge’s empty range and checks each erase block for
+protection. These checks cannot guarantee sustained voltage during an erase.
 
 To deliberately start over, use **Settings → Storage → Erase drives** or
 the boot prompt. Continue to the warning, then press **#** to erase. Cancel
 before # to keep the files. Wait for completion, switch off and restart.
 The single disk uses 201 sectors of 128 KiB each, including space formerly
 occupied by stock code. Filesystem overhead reduces the 25.125 MiB raw
-capacity. This erases all internal files and settings. It does not migrate
+capacity. The emulator reported 23,968,238 bytes (22.86 MiB) free immediately
+after formatting. This erases all internal files and settings. It does not migrate
 files or erase a removable card. The cable RAM image has no such command.
 
 ## Return to stock
