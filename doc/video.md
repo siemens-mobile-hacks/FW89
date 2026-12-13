@@ -297,7 +297,37 @@ the owner's sizes (320 x 240 H.264 with 4 references, MPEG-4 at 176 x 144, 480 x
 640 x 480) after the others; a 480 x 272 H.264 with 3 references (decoder 2.9 MB) is refused
 as on 5bc523a2. In the owner's own lines the 320 x 240 H.264 and the 640 x 480 MPEG-4 now have
 about 40 KB to spare; the HEVC MP4 (above) is still refused after another video, and the 3GP's
-line had only 2.8 MB free, 2.6 MB less than idle, held by something outside the video engine.
+line had only 2.8 MB free, 2.6 MB less than idle, investigated below.
+
+### The VTY's tables
+
+On the EL71 RAM boot, 2026-12-13, the Osmocom port frees the VTY allocation context when
+`telnet_init_default()` runs after configuration loading. FW89 has no telnet console and
+edits the configuration as text. Any future live VTY, command registration or config reload
+would have to keep or rebuild these tables. The video reserve stays at 1,572,864 bytes.
+
+In the baseline idle heap snapshot (2,188,744 bytes used), VTY commands and vectors accounted
+for 454,856 and 247,776 bytes. Matching the partial allocation trace against this snapshot
+suggests another 428,104 bytes in sieffs setup, 420,840 in the audio player (including the
+384,000-byte PCM ring) and 263,648 in its cache (32 blocks of 8,192 plus overhead). These
+are estimates across two runs. The trace does not identify every allocation.
+
+On the rebased debug build with the Java ARGB frame, the emulator reported 702,744 bytes
+released in 10,280 blocks at startup. `fw89 heap` showed 6,077,648 bytes free at idle,
+5,313,520 in the largest block, 6,075,992 free after playing and stopping an MP3, and
+6,075,120 after running and stopping JBenchmark. In the same session, `fw89 video state`
+reported playing, at least one frame shown and error 0 for each clip in sequence. The
+640 × 480 MOV and 320 × 240 FLV match the phone's estimates exactly (decoder and buffers
+1,217,800 + 2,414,313 and 2,074,365 + 1,290,240 respectively). The HEVC MP4, 3GP and the
+Aloe Vera and Moscow MKVs followed. This checks startup only. The test used an emulated
+2 GiB FAT32 card. Physical EL71 memory and playback remain to be checked.
+
+The 1,100-second Prostokvashino 3GP uses much more memory before the admission check.
+On the host, measuring allocated bytes across `avformat_open_input` in `vidtool info`
+with ASan gave 2,300,140 bytes retained for this file, against 58,605 for the 640 × 480
+MOV and 131,392 for the FLV. FFmpeg's video and audio indexes alone took 161,592 and
+1,320,576 bytes (6,733 and 55,024 entries). This accounts for much of the low free
+memory during open. Host allocator totals do not give exact ARM heap usage.
 
 ## Speed
 

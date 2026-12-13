@@ -285,6 +285,12 @@ static unsigned report_every; /* seconds, 0: no periodic report */
 static uint64_t report_next_ms, start_ms;
 static size_t heap_base;
 
+/* The heap's growth since the start: negative once the stack has freed its configuration's
+ * command tables (osmo_port.c) while the rest of the phone allocated less meanwhile. */
+static long heap_grown(const struct mallinfo *mi) {
+	return (long)mi->uordblks - (long)heap_base;
+}
+
 static uint64_t now_ms(void) {
 	struct timespec ts;
 
@@ -300,8 +306,8 @@ static void report_locked(void) {
 	struct mallinfo mi = mallinfo();
 	struct osmo_l1ctl_inproc_stats st;
 
-	printf("telephony: heap %u used=%lu free=%lu largest=%lu\n", uptime_s(),
-	       (unsigned long)((size_t)mi.uordblks - heap_base), (unsigned long)mi.fordblks,
+	printf("telephony: heap %u used=%ld free=%lu largest=%lu\n", uptime_s(), heap_grown(&mi),
+	       (unsigned long)mi.fordblks,
 	       (unsigned long)mi.mxordblk);
 	l1_report();
 #ifndef FW89_DEBUG /* NuttX's debug build repaints new stacks with its own pattern */
@@ -343,8 +349,8 @@ static void summary(unsigned at) {
 	char l1[96];
 
 	l1_brief(l1, sizeof(l1));
-	printf("telephony: summary %u heap used=%lu free=%lu largest=%lu %s", at,
-	       (unsigned long)((size_t)mi.uordblks - heap_base), (unsigned long)mi.fordblks,
+	printf("telephony: summary %u heap used=%ld free=%lu largest=%lu %s", at, heap_grown(&mi),
+	       (unsigned long)mi.fordblks,
 	       (unsigned long)mi.mxordblk, l1);
 #ifndef FW89_DEBUG
 	if (at == 30) {
