@@ -138,7 +138,61 @@ bool vscale_map(struct vscale_map *m, const struct vscale_src *s, int dw, int dh
 	return true;
 }
 
+/* A quarter turn at native size on the EL71. A whole destination scanline touches
+ * 240 luma and 2 x 120 chroma lines before revisiting any of them on the next
+ * scanline. Work in strips one RGB565 cache line wide instead. Two adjacent
+ * destination rows let us use each 4:2:0 chroma sample for all four pixels. */
+static bool turn_420(const struct vscale_map *m) {
+	return m->turns && m->dw == m->sh && m->dh == m->sw && !((m->dw | m->dh) & 1) &&
+	       m->cx == 1 && m->cy == 1;
+}
+
+static inline uint32_t rgb565(int l, const uint16_t *r, const uint16_t *g, const uint16_t *b) {
+	return r[l] | g[l] | b[l];
+}
+
+static inline void turn_strip(
+        const struct vscale_src *restrict s, void *restrict dst, int stride, bool vuy) {
+	const struct ctab *c = &tabs[s->full_range ? 1 : 0];
+	for (int x0 = 0; x0 < s->h; x0 += 16) {
+		int end = x0 + 16 < s->h ? x0 + 16 : s->h;
+		for (int y = 0; y < s->w; y += 2) {
+			int col = s->w - 2 - y;
+			size_t row = (size_t)y * stride;
+			for (int i = x0 / 2; i < end / 2; i++) {
+				int x = 2 * i;
+				const uint8_t *a = s->y + x * s->y_stride + col;
+				const uint8_t *b = a + s->y_stride;
+				int ci = i * s->c_stride + col / 2;
+				unsigned u = s->u[ci], v = s->v[ci];
+				/* The right column becomes the top row after the turn. */
+				if (vuy) {
+					uint32_t uv = u << 8 | v;
+					uint32_t *o = (uint32_t *)dst + row + x;
+					o[0] = a[1] << 16 | uv;
+					o[1] = b[1] << 16 | uv;
+					o[stride] = a[0] << 16 | uv;
+					o[stride + 1] = b[0] << 16 | uv;
+				} else {
+					const uint16_t *red = clamp_r + CLAMP_OFF + c->vr[v];
+					const uint16_t *green = clamp_g + CLAMP_OFF - c->ug[u] - c->vg[v];
+					const uint16_t *blue = clamp_b + CLAMP_OFF + c->ub[u];
+					uint16_t *o = (uint16_t *)dst + row + x;
+					*(pair *)(void *)o = rgb565(c->y[a[1]], red, green, blue) |
+					                       rgb565(c->y[b[1]], red, green, blue) << 16;
+					*(pair *)(void *)(o + stride) = rgb565(c->y[a[0]], red, green, blue) |
+					                                rgb565(c->y[b[0]], red, green, blue) << 16;
+				}
+			}
+		}
+	}
+}
+
 void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
+	if (turn_420(m) && !(stride & 1) && !((uintptr_t)dst & 3)) {
+		turn_strip(s, dst, stride, false);
+		return;
+	}
 	const struct ctab *c = &tabs[m->full_range ? 1 : 0];
 	const uint16_t *cr = clamp_r + CLAMP_OFF, *cg = clamp_g + CLAMP_OFF, *cb = clamp_b + CLAMP_OFF;
 
@@ -183,6 +237,10 @@ void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t
 
 void vscale_run_vuy(
         const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride) {
+	if (turn_420(m)) {
+		turn_strip(s, dst, stride, true);
+		return;
+	}
 	for (int y = 0; y < m->dh; y++) {
 		const uint8_t *py = s->y + m->row_y[y];
 		const uint8_t *pu = s->u + m->row_c[y], *pv = s->v + m->row_c[y];

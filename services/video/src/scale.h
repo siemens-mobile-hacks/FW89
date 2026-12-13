@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Planar 8-bit YUV to RGB565 (or to packed VUY words for the DIF), scaled by nearest neighbour
- * and optionally turned a quarter clockwise. A map is made once per source size and view, then used
+ * and optionally turned a quarter counter-clockwise. A map is made once per source size and view, then used
  * for every frame.
  */
 #ifndef FW89_VIDEO_SCALE_H
