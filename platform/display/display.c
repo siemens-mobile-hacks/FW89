@@ -126,7 +126,7 @@ int display_init(void) {
 		return ret;
 	if (blit_init() < 0)
 		hal_log(HAL_LOG_WARN, "display: no DMA channel for blits");
-	if (fw89_board_is(FW89_PHONE_EL71))
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
 		hal_mutex_init(&st.light_lock);
 	st.ready = true;
 	hal_log(HAL_LOG_INFO, "display: %s %ux%u", PANEL->name, PANEL->width, PANEL->height);
@@ -242,18 +242,18 @@ int display_backlight_set(unsigned int level) {
 		return -EINVAL;
 	if (!st.ready)
 		return -ENODEV;
-	if (fw89_board_is(FW89_PHONE_EL71))
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
 		hal_mutex_lock(&st.light_lock);
 	int ret = st.restarting && level ? -EBUSY : hal_light_display(backlight_pwm[level]);
 	if (ret == 0)
 		st.backlight = level;
-	if (fw89_board_is(FW89_PHONE_EL71))
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
 		hal_mutex_unlock(&st.light_lock);
 	return ret;
 }
 
 int display_backlight_prepare_reset(void) {
-	if (!fw89_board_is(FW89_PHONE_EL71)) {
+	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_E71)) {
 		display_backlight_set(0);
 		return 0;
 	}

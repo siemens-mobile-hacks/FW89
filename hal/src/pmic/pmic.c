@@ -192,7 +192,7 @@ int hal_pmic_stock_boot_rest(uint8_t before[3]) {
 	};
 	int ret = 0;
 
-	if (fw89_board_is(FW89_PHONE_EL71))
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
 		return -ENOTSUP;
 	for (unsigned int i = 0; i < 3 && ret == 0; i++)
 		ret = hal_pmic_read(rest[i][0], &before[i]);

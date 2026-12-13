@@ -101,7 +101,7 @@ struct expect {
 };
 
 static const struct expect *expected(uint8_t type) {
-#if FW89_IMAGE_HAS_EL71
+#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_E71
 	static const struct expect t01 = {0xB7, 0x01, 0x05, 0x00, 0x08, 0x0D, 0x1D, 0x3F}; /* 25, 28 */
 	static const struct expect t23 = {-1, 0x3A, 0x3E, 0x12, 0x1A, 0x0D, 0x1D, 0xFF};    /* 25, 28 */
 	static const struct expect t45 = {-1, 0xBA, 0xBE, 0x12, 0x1A, 0x0D, 0x1D, 0xFF};    /* 25, 28 */
@@ -130,7 +130,7 @@ static uint8_t stock_type(uint8_t id) {
 		case 0x86:
 			return 4;
 		case 0x06:
-#if FW89_IMAGE_HAS_EL71
+#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_E71
 			return 5;
 #else
 			return 0x0F;

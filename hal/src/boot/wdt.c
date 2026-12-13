@@ -148,7 +148,7 @@ void hal_scu_reset(void) {
 #ifdef FW89_RAMBOOT
 	if (fw89_board_is(FW89_PHONE_S68))
 		last_record = RECORD_SRAM;
-	else if (fw89_board_is(FW89_PHONE_EL71))
+	else if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
 		last_record = RECORD_SRAM_NEW;
 #endif
 

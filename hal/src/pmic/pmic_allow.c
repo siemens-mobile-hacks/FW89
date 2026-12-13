@@ -17,13 +17,15 @@
 
 /* reg may be written with lo, lo + step, ... up to hi, on the phones in the mask (D84). */
 struct allow {
-	uint8_t reg, lo, hi, step, phones;
+	uint8_t reg, lo, hi, step;
+	uint32_t phones;
 };
 
 #define PHONE(p)   (1u << FW89_PHONE_##p)
-#define ALL_PHONES 0xFFu
+#define ALL_PHONES UINT32_MAX
+#define ELKA_240   (PHONE(EL71) | PHONE(E71))
 #define S75_S68    (PHONE(S75) | PHONE(S68))
-#define NOT_S75    (PHONE(EL71) | PHONE(S68))
+#define NOT_S75    (ELKA_240 | PHONE(S68))
 #define EL71_S75   (PHONE(EL71) | PHONE(S75))
 
 #define ONE_ON(m, r, v)            {(r), (v), (v), 1, (m)}
@@ -64,8 +66,8 @@ static const struct allow allowed[] = {
         ONE_ON(S75_S68, D1094XX_LIGHT_PWM1, 0x40),
         RANGE_ON(S75_S68, D1094XX_LIGHT_PWM2, 0x00, 0x28),
         ONE_ON(S75_S68, D1094XX_LIGHT_PWM2, 0x40),
-        RANGE_ON(PHONE(EL71), D1094XX_LIGHT_PWM1, 0x00, 0x40),
-        RANGE_ON(PHONE(EL71), D1094XX_LIGHT_PWM2, 0x00, 0x40),
+        RANGE_ON(ELKA_240, D1094XX_LIGHT_PWM1, 0x00, 0x40),
+        RANGE_ON(ELKA_240, D1094XX_LIGHT_PWM2, 0x00, 0x40),
         /* Audio: the boot mutes, playback start and stop. */
         ONE(D1094XX_AMPLIFIER_GAIN_0, 0x39),
         ONE(D1094XX_AMPLIFIER_GAIN_1, 0x39),
@@ -120,7 +122,7 @@ static const struct allow allowed[] = {
         ONE_ON(PHONE(EL71), D1094XX_STEREO_CONTROL, 0x01),
         EVERY_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_7_8, 0x91, 0xAD, 2),
         /* The EL71's switch-off request (pmic.md fact 13); the S75 never writes POWER (fact 14). */
-        ONE_ON(PHONE(EL71), D1094XX_POWER, 0x14),
+        ONE_ON(ELKA_240, D1094XX_POWER, 0x14),
 };
 
 /*

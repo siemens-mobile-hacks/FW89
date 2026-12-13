@@ -96,6 +96,7 @@ static const struct hal_boot_ebu ebu_s75 = {
 const struct hal_boot_ebu *hal_boot_ebu_for(const struct fw89_board *board) {
 	switch (board->phone) {
 	case FW89_PHONE_EL71:
+	case FW89_PHONE_E71:
 		return &ebu_el71;
 	case FW89_PHONE_S68:
 		return &ebu_s68;

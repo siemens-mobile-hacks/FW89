@@ -26,10 +26,12 @@ import overlay  # noqa: E402
 
 BSP = ROOT / 'third_party' / 'bsp' / 'lib'
 TMP = ROOT / 'build' / 'host-tests' / 'boardgen'
-BOARDS = {'el71': 'siemens-el71', 's75': 'siemens-s75', 's68': 'siemens-s68'}
+BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's68': 'siemens-s68'}
 # D20 and the bsp boards: the app switcher key, and whether there is a slider. The hardware IDs
 # are the ones the stock firmware accepts (doc/hw/boot-handover.md, "Hardware ID").
 EXPECTED = {
+    'e71': {'app_switcher': 'MUSIC', 'slider': [], 'block': 0x40000,
+            'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 413, 'card': ('1', '1')},
     'el71': {'app_switcher': 'MUSIC', 'slider': ['OPEN_CLOSE_SW1', 'OPEN_CLOSE_SW2'],
              'block': 0x40000, 'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 408,
              'card': ('1', '1')},
@@ -89,6 +91,8 @@ def bsp_lines(bsp_name):
 def architecture_map(board):
     """[(region names, start, end)] from the board's flash map table in architecture section 4."""
     text = (ROOT / 'doc' / 'architecture.md').read_text()
+    if board == 'e71':  # Section 4 explicitly shares the EL71 map.
+        board = 'el71'
     section = re.search(rf'### {board.upper()} flash map\n(.*?)\n###', text, re.S).group(1)
     rows = []
     for m in re.finditer(r'^\| ([^|]+?) \| ([0-9A-F]{8})–([0-9A-F]{8}) \|', section, re.M):

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 /* The board detection's matcher (hal/src/board/board_match.c, D84) on synthetic facts, against
  * the descriptors boardgen writes for an image: the S75 and S68 image (FW89_TEST_IMAGE_SGOLD2) or
- * the EL71's. Every fact must agree on exactly one board; anything else stops the phone. */
+ * the EL71 and E71 image. Every fact must agree on exactly one board; anything else stops the phone. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -154,8 +154,13 @@ static void test_sgold2_132x176(void) {
 	EXPECT(facts(st64, none, 8, "BC85", 0x0300), "none");
 }
 #else
-static void test_el71(void) {
-	CHECK(FW89_IMAGE_BOARDS == 1, "one board");
+static void test_sgold2_240x320(void) {
+	CHECK(FW89_IMAGE_BOARDS == 2, "two boards");
+	EXPECT(facts(st64, none, 13, "BC85", 0x0300), "e71");
+	EXPECT(facts(st64, none, 13, "BC85", 0x0200), "none");
+	EXPECT(facts(die(0x0089, 0x887E, 26), none, 13, "BC85", 0x0300), "none");
+	CHECK(board("e71")->slider_gpios == 0, "E71 has no slider");
+	CHECK(board("el71")->slider_gpios == 2, "EL71 has a slider");
 	EXPECT(facts(st64, none, 8, "BC85", 0x0300), "el71");
 	EXPECT(facts(die(0x0089, 0x887E, 26), none, 8, "BC85", 0x0300), "el71");
 	/* The S68 has the EL71's flash and bootcore: its straps alone keep it out. */
@@ -170,7 +175,7 @@ int main(void) {
 #ifdef FW89_TEST_IMAGE_SGOLD2
 	test_sgold2_132x176();
 #else
-	test_el71();
+	test_sgold2_240x320();
 #endif
 	if (failures)
 		return 1;

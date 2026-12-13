@@ -119,7 +119,8 @@ FW89/
   - audio routes;
   - key roles (which key is softkey left, play/pause, volume, …).
 - **Images** (`boards/images.toml`, D84): one flash image serves the phones of one screen size.
-  The S75 and the S68 share `sgold2-132x176` (header id `132x176`); the EL71 has its own for now.
+  The S75 and S68 share `sgold2-132x176` (header ID `132x176`). The EL71 and E71 share
+  `sgold2-240x320` (header ID `240x320`).
 - **boardgen** (`tools/boardgen`, Python):
   - resolves `extends` and merges the bsp TOML with the overlay;
   - emits, per image, C tables and a const descriptor per board (`struct fw89_board`: keymap and
@@ -156,6 +157,8 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 | 0x100 | `head.S` entry, ARM state |
 
 ### EL71 flash map
+
+The [E71](hw/board-e71.md) uses this same map.
 
 One ST M58PR512LE with eight read-while-write partitions of 8 MiB ([hw/nor-flash.md](hw/nor-flash.md)
 facts 1, 6; verified in the emulator). fw, stock and crashlog lie in partitions 0–1, apps is
