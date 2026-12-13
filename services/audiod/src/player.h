@@ -82,6 +82,8 @@ int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_
 int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
+/* Cancel the successor only if track is still the one being heard. */
+int player_cancel_next(struct player *p, uint32_t track);
 int player_seek(struct player *p, uint32_t ms);
 /* level 0 .. AUDIOD_VOLUME_MAX */
 int player_set_volume(struct player *p, unsigned int level);

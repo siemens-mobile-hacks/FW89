@@ -146,6 +146,8 @@ static int handle(struct service *s, const struct bus_msg *req, struct audiod_st
 				save_position(s, true);
 			return err;
 		}
+		case AUDIOD_REQ_CANCEL_NEXT:
+			return player_cancel_next(s->pl, m->u.value);
 		case AUDIOD_REQ_PLAY:
 			return player_play(s->pl);
 		case AUDIOD_REQ_PAUSE:

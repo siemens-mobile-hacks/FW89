@@ -593,6 +593,14 @@ static void test_player_basic(void) {
 	CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_PRELOAD);
 	player_status(p, &st);
 	CHECK(st.track == current && st.state == AUDIOD_PAUSED);
+	fo.n = 0;
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 66150 && n < 66150 + 320);
+	if (n >= 66150)
+		same_signal(out, 0, 66150, 44100, 2, "failed preload");
+	free(out);
 
 	before = ev.n;
 	CHECK_INT(player_open(p, 0, wpath("missing.wav"), 0, true), -ENOENT);
@@ -824,6 +832,50 @@ static void test_player_gapless(void) {
 		same_signal(out + 2 * 30870, 0, 66150, 44100, 2, "late next, second");
 	free(out);
 
+	/* Removing the last queue entry while paused must keep the preceding track's
+	 * exact samples, including when its successor has already entered the ring. */
+	for (unsigned int i = 0; i < 2; i++) {
+		fo.n = 0;
+		CHECK_INT(player_open(p, 0, wpath(i ? "b44.wav" : "a44.wav"), 0, false), 0);
+		if (i)
+			sleep_ms(300);
+		CHECK_INT(player_open(p, 1, wpath("d48.wav"), 0, false), 0);
+		player_status(p, &st);
+		CHECK(st.has_next);
+		CHECK_INT(player_cancel_next(p, st.track - 1), 0);
+		player_status(p, &st);
+		CHECK(st.has_next);
+		CHECK_INT(player_cancel_next(p, st.track), 0);
+		player_status(p, &st);
+		CHECK(!st.has_next && st.state == AUDIOD_PAUSED);
+		CHECK_INT(player_play(p), 0);
+		CHECK_INT(player_wait_idle(p, 20000), 0);
+		n = fakeout_take(&fo, &out) / 2;
+		size_t frames = i ? 30870 : 66150;
+		CHECK(n >= frames && n < frames + 320);
+		if (n >= frames)
+			same_signal(out, 0, frames, 44100, 2, "cancel next");
+		free(out);
+	}
+
+	/* Replace audio already decoded ahead of a paused track. */
+	fo.n = 0;
+	player_reset_stats(p);
+	CHECK_INT(player_open(p, 0, wpath("b44.wav"), 0, false), 0);
+	struct player_stats stats;
+	CHECK_INT(player_open(p, 1, wpath("d48.wav"), 0, false), 0);
+	WAIT_UNTIL((player_get_stats(p, &stats), stats.decoded_frames >= 30870 + 19200));
+	CHECK_INT(player_open(p, 1, wpath("a44.wav"), 0, false), 0);
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 30870 + 66150 && n < 30870 + 66150 + 320);
+	if (n >= 30870 + 66150) {
+		same_signal(out, 0, 30870, 44100, 2, "replace next, first");
+		same_signal(out + 2 * 30870, 0, 66150, 44100, 2, "replace next, second");
+	}
+	free(out);
+
 	/* Stop drops both tracks. */
 	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, false), 0);
 	CHECK_INT(player_open(p, 1, wpath("b44.wav"), 0, false), 0);
@@ -1006,6 +1058,16 @@ static void test_service(void) {
 	CHECK(st.state == AUDIOD_PLAYING && st.sample_rate == 48000 && st.out_rate == 48000);
 	CHECK(fo.running && fo.output == AUDIOD_OUT_HEADSET);
 	CHECK_INT(audiod_client_open(ui, "/nonexistent/x.mp3", 1, 0, 0, 5000), -ENOENT);
+
+	/* A delayed cancellation for a previous track cannot drop a new successor. */
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	CHECK(status(ui).has_next);
+	m = (struct audiod_msg){.u.value = st.track + 1};
+	CHECK_INT(call(ui, AUDIOD_REQ_CANCEL_NEXT, &m, sizeof(m.u.value), NULL), 0);
+	CHECK(status(ui).has_next);
+	m.u.value = st.track;
+	CHECK_INT(call(ui, AUDIOD_REQ_CANCEL_NEXT, &m, sizeof(m.u.value), NULL), 0);
+	CHECK(!status(ui).has_next);
 
 	/* Volume: absolute, relative, clamped; stored. */
 	memset(&m, 0, sizeof(m));

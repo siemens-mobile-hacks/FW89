@@ -19,6 +19,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_OPEN` | 0x0402 | slot 0 (replace the track) or 1 (the next track, for gapless), play, start ms |
 | `AUDIOD_REQ_PLAY`, `PAUSE`, `STOP` | 0x0403-05 | play after the end of a track starts it again |
 | `AUDIOD_REQ_SEEK` | 0x0406 | ms |
+| `AUDIOD_REQ_CANCEL_NEXT` | 0x0411 | current track ID in value. Discard its successor, preserving the current audio through its last frame. Ignore obsolete IDs. |
 | `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys) |
 | `AUDIOD_REQ_EQ` | 0x0408 | preset, or `custom` and five gains of ±12 dB |
 | `AUDIOD_REQ_BEEP` | 0x0409 | key, confirm, error, warning |
@@ -146,6 +147,13 @@ for 22.05 and 48 kHz tones.
 The decoder continues into it without a gap; if the rate changes, the output drains and
 restarts at the new rate at the mark. The host test checks that the frames of two 44.1 kHz WAVs
 come out back to back, with no sample missing or added.
+
+When the decoder reaches the next file first, audiod keeps the audible file's
+decoder in its existing slot until the output reaches the mark. Changing the
+queue or repeat mode can then discard the successor's samples at that boundary,
+including while paused. The current track keeps its position and remains seekable.
+A cancellation carries the audible track ID so a delayed command cannot discard
+the next song of a different track.
 
 ## Volume
 
