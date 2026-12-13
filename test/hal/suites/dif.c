@@ -335,6 +335,10 @@ static void test_blocking_and_errors(void) {
 	for (size_t i = 0; i < W; i++)
 		px[i] = sample(i);
 	tap_eq_u32("window", 0, (uint32_t)gram_at(0, 0));
+	tap_eq_u32("missing pixel buffer", (uint32_t)-EINVAL,
+	        (uint32_t)hal_dif_write_pixels_async(NULL, 1, on_done, NULL));
+	tap_eq_u32("oversize word transfer", (uint32_t)-EINVAL,
+	        (uint32_t)hal_dif_write_vuy_async((const uint32_t *)px, SIZE_MAX, on_done, NULL));
 	tap_eq_u32("blocking write of one line", 0, (uint32_t)hal_dif_write_pixels(px, W));
 	tap_eq_u32("one pixel (CPU only)", 0, (uint32_t)hal_dif_write_pixels(px, 1));
 	tap_eq_u32("misaligned buffer", (uint32_t)-EINVAL,

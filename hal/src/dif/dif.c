@@ -392,7 +392,8 @@ int hal_dif_sync(void) {
 }
 
 int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
-	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0)
+	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0 || (n && !px) ||
+	        n > SIZE_MAX / sizeof(*px))
 		return -EINVAL;
 	if (!hal_dma_reachable(px, n * sizeof(*px)))
 		return -EFAULT;
@@ -428,8 +429,11 @@ int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn don
 /* One 32-bit word a pixel, sent as RGB565 by bm_argb565, through the colour matrix if yuv. */
 static int write_words_async(
         const uint32_t *px, size_t n, bool yuv, hal_dif_done_fn done, void *arg) {
-	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0)
+	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0 || (n && !px) ||
+	        n > SIZE_MAX / sizeof(*px))
 		return -EINVAL;
+	if (!hal_dma_reachable(px, n * sizeof(*px)))
+		return -EFAULT;
 	if (xfer.busy)
 		return -EBUSY;
 	if (n == 0) {
