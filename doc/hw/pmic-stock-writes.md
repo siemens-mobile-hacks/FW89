@@ -127,3 +127,8 @@ At 767 ms it writes 14=20 (master enable), at 1066 ms both PWM
 registers 12 and 13 receive 40 and at 1787 ms both receive 50.
 This grants only the listed light register/value pairs on the S66
 diagnostic. No supply, charging or shutdown writes.
+
+The [additional R65 traces](sgold-r65-peripherals.md) verify this
+same restricted ID and display light sequence on S65, CX65, CX70,
+C75 and ME75. The shared diagnostic sends only 0C=06, 12=00 or 40,
+and 14=00 or 20 following a positive FC identification.

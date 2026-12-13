@@ -7,37 +7,12 @@
 
 #include "boot-internal.h"
 
+#ifndef FW89_SGOLD_ONLY
 static const struct fw89_board_dies s66_dies[] = {
         {.cs = {{.vendor = 0x89, .device = 0x880D, .size_log2 = 25}}}};
 
-#ifdef FW89_S66_KEYS
-#include "sgold_keys.h"
-#endif
-
 static const struct fw89_board s66 = {.name = "s66",
         .model = "S66",
-#ifdef FW89_S66_KEYS
-        .role = {[FW89_ROLE_SOFT_LEFT] = FW89_KEY_SOFT_LEFT,
-                [FW89_ROLE_SOFT_RIGHT] = FW89_KEY_SOFT_RIGHT,
-                [FW89_ROLE_CENTER] = FW89_KEY_NAV_CENTER,
-                [FW89_ROLE_UP] = FW89_KEY_NAV_UP,
-                [FW89_ROLE_DOWN] = FW89_KEY_NAV_DOWN,
-                [FW89_ROLE_LEFT] = FW89_KEY_NAV_LEFT,
-                [FW89_ROLE_RIGHT] = FW89_KEY_NAV_RIGHT,
-                [FW89_ROLE_END] = FW89_KEY_END_CALL,
-                [FW89_ROLE_SEND] = FW89_KEY_SEND,
-                [FW89_ROLE_APP_SWITCHER] = FW89_KEY_BROWSER,
-                [FW89_ROLE_VOLUME_UP] = FW89_KEY_VOLUME_UP,
-                [FW89_ROLE_VOLUME_DOWN] = FW89_KEY_VOLUME_DOWN},
-        .keys = s66_keys,
-        .key_count = sizeof(s66_keys) / sizeof(s66_keys[0]),
-        .kp_out = s66_kp_out,
-        .kp_outs = sizeof(s66_kp_out),
-        .kp_in = s66_kp_in,
-        .kp_ins = sizeof(s66_kp_in),
-        .end_gpio = GPIO_KP_IN1,
-        .end_key = FW89_KEY_END_CALL,
-#endif
         .phone = FW89_PHONE_S66,
         .chip = SCU_CHIPID_CHIPD_PMB8875,
         .hardware_id = 333,
@@ -45,6 +20,7 @@ static const struct fw89_board s66 = {.name = "s66",
         .bootcore_version = 0x0200,
         .dies = s66_dies,
         .die_sets = 1};
+#endif
 
 const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 	const uint8_t pins[] = {GPIO_PIPESTAT0, GPIO_PIPESTAT1, GPIO_PIPESTAT2, GPIO_TRACEPKT0,
@@ -53,9 +29,24 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 		if (GPIO_PIN(pins[i]) & GPIO_DATA)
 			facts->straps |= 1u << i;
 	const volatile uint8_t *model = (const volatile uint8_t *)0xA0000210;
-	if (model[0] != 'S' || model[1] != '6' || model[2] != '6' || model[3] != 0)
+#ifdef FW89_SGOLD_ONLY
+	unsigned matches;
+	const struct fw89_board *detected =
+	        hal_board_match(facts, fw89_boards, FW89_IMAGE_BOARDS, &matches);
+	if (!detected || matches != 1)
 		return NULL;
-	return !hal_board_check(facts, &s66) ? &s66 : NULL;
+#else
+	const struct fw89_board *detected = &s66;
+	if (hal_board_check(facts, detected))
+		return NULL;
+#endif
+	for (unsigned i = 0; i < 8; i++) {
+		if (model[i] != (uint8_t)detected->model[i])
+			return NULL;
+		if (!model[i])
+			return detected;
+	}
+	return NULL;
 }
 
 #ifndef FW89_RAMBOOT

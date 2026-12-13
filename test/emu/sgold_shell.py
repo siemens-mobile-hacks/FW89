@@ -18,13 +18,28 @@ from PIL import Image, ImageDraw
 from nuttx_nsh import Console, EMU, ROOT, WINDOW_S, wadog_intervals
 from ramboot_test import boot
 from sgold_nsh import require
+from key_log import board_keys, QEMU_KEYS
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 from emu import monitor  # noqa: E402
 
-# Reviewed S66 RGB captures, excluding the variable memory and version labels.
+PROFILES = {
+    's66': (333, 'lr38826', 24),
+    's65': (323, 'lr38826', 24),
+    'cx65': (341, 'lr38826', 22),
+    'cx70': (322, 'lr38826', 22),
+    'c75': (341, 'ssd1286', 22),
+    'me75': (5004, 'ssd1286', 22),
+}
+
+# Reviewed R65 RGB captures, excluding the variable memory and version labels.
 GOLDENS = {
-    'idle': '3f262f6acc0c7c18fb1cbe3a0ed9352c75761e30e201709c54865b67d73ec9bf',
+    'c75': 'd48e50714af5030149262bc1767839645262d6426133bb0331039f8f0e0255c6',
+    'cx65': '8ea1f78631613a6f86b5da33d6d9a27984865ef5c7aafd2aeeabf4a117eaf19f',
+    'cx70': '390032b6a0cdf9ccef8fc04dc929dc02a4e976bf71d8d6c043f2cd93374e90a2',
+    'me75': '4448d0e0b12111a1c425402355bc69343404024e781e764bdd63963215f6bac3',
+    's65': 'd281fd358964934299afd01aaaaa20791405bb8102c7f27fffe4ae552e4d9832',
+    's66': '3f262f6acc0c7c18fb1cbe3a0ed9352c75761e30e201709c54865b67d73ec9bf',
     'menu': 'ebf8646616ea31b88a490d3ec4047678d6e3f09edeb6dc0fbaca5452e5c1c54a',
     'bottom': '95ad9973895e9a548a97a71d40dba71bfdae821ba6fb1c56b4af4ce5ae850d5f',
 }
@@ -36,7 +51,7 @@ def run(*args):
     subprocess.run(args, cwd=ROOT, check=True)
 
 
-def compare(name, path, screen):
+def compare(name, path, screen, profile):
     out = path / f'{screen}.png'
     run(*EMU, 'shot', name, out)
     with Image.open(out) as source:
@@ -49,7 +64,7 @@ def compare(name, path, screen):
     if screen == 'menu':
         draw.rectangle((36, 53, 129, 66), fill='black')
     digest = hashlib.sha256(image.tobytes()).hexdigest()
-    require(digest == GOLDENS[screen], f'unexpected {screen} pixels: {digest}, see {out}')
+    require(digest == GOLDENS[profile if screen == 'idle' else screen], f'unexpected {screen} pixels: {digest}, see {out}')
 
 
 def wait(con, pattern, offset=0):
@@ -64,10 +79,25 @@ def wait(con, pattern, offset=0):
         time.sleep(0.025)
 
 
-def exercise(name, flash, payload, cycles):
+def check_input(name, con, profile, total):
+    keys = board_keys(ROOT / 'build/s66-ram', profile) + ['END_CALL']
+    require(len(keys) == len(set(keys)) == total, f'{profile} keypad size')
+    for key in keys:
+        start = len(con.text())
+        monitor(name, f'sendkey {QEMU_KEYS[key]} 1050')
+        wait(con, f'sgold: {key} release', start)
+        events = re.findall(r'sgold: (\w+) (press|long|repeat|release)', con.text()[start:])
+        require([e for e in events if e[1] != 'repeat'] ==
+                [(key, a) for a in ('press', 'long', 'release')], f'{key}: {events}')
+        require(((key, 'repeat') in events) == (key != 'END_CALL'), f'{key}: repeat mismatch')
+    print(f'keys: {profile} {total} keys passed', flush=True)
+
+
+def exercise(name, flash, payload, cycles, profile, all_keys):
+    hwid, panel, total = PROFILES[profile]
     con = Console(name)
     path = con.log.parent
-    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+    run(*EMU, 'start', name, '--device', 'siemens-' + profile, '--flash', flash, '--rw', '--serial',
         '--sim', 'none', '--trace-io', 'GPIO,PMIC', '--trace-time',
         *(['--wait-serial'] if payload else []))
     try:
@@ -78,14 +108,15 @@ def exercise(name, flash, payload, cycles):
         wait(con, MEM)
         log = con.text()
         cpu = 26 if payload else 104
-        require(f'board=s66 hwid=333 cpu={cpu} os=nuttx' in log, 'unexpected board or clock')
+        require(f'board={profile} hwid={hwid} cpu={cpu} os=nuttx' in log, 'unexpected board or clock')
         require('chip 1a00 rev 05, flash cs0 0089:880d 32M' in log, 'unexpected flash')
         require('FIQ selftest OK' in log and 'diagnostic, no flash writer' in log, 'wrong build')
+        require(f'sgold: display {panel} 132x176' in log, 'incorrect panel')
         if payload:
             require('imgcheck: a ok' in log and 'imgcheck: b ok' in log, 'missing CRC checks')
         if 'input: END held' in log:
             wait(con, 'input: END released')
-        compare(name, path, 'idle')
+        compare(name, path, 'idle', profile)
         count = 0
 
         def press(key, screen):
@@ -99,10 +130,10 @@ def exercise(name, flash, payload, cycles):
         for step in range(cycles):
             press('kp_enter', 'menu')
             if step == 0:
-                compare(name, path, 'menu')
+                compare(name, path, 'menu', profile)
             press('up', 'menu')
             if step == 0:
-                compare(name, path, 'bottom')
+                compare(name, path, 'bottom', profile)
             press('down', 'menu')
             press('kp_enter', 'about/info')
             press('f2', 'menu')
@@ -114,12 +145,14 @@ def exercise(name, flash, payload, cycles):
         press('kp_enter', r'menu\+toast')
         wait(con, f'ui: shown menu keys {count}\\b')
         press('f4', 'home')
+        if all_keys:
+            check_input(name, con, profile, total)
     finally:
         run(*EMU, 'stop', name)
     require(filecmp.cmp(flash, path / 'flash.bin', shallow=False), 'NOR changed')
     log = con.text()
-    require(log.count('board=s66 hwid=') == 1 and not re.search(FAULT, log), 'reset or fault')
-    stats = [tuple(map(int, m)) for m in re.findall(MEM, log)]
+    require(log.count(f'board={profile} hwid=') == 1 and not re.search(FAULT, log), 'reset or fault')
+    stats = [tuple(map(int, m)) for m in re.findall(MEM, log)][:count + 1]
     require([m[0] for m in stats] == list(range(count + 1)), 'missing memory samples')
     free = min(m[1] for m in stats)
     largest = min(m[2] for m in stats)
@@ -129,6 +162,7 @@ def exercise(name, flash, payload, cycles):
     intervals = wadog_intervals((path / 'trace.log').read_text(errors='replace'))
     require(intervals and min(intervals) >= WINDOW_S[0] and max(intervals) <= WINDOW_S[1],
             f'watchdog gap: {intervals[:5]}')
+    require(cycles < 100 or sum(intervals) >= 60, 'less than 60 s scheduled operation')
     print(f'PASS {name}: {cycles} cycles, minimum free {free}, largest {largest}, '
           f'stack {peak}/{stats[0][4]}, NOR unchanged', flush=True)
 
@@ -139,10 +173,12 @@ def main():
     parser.add_argument('--board', choices=['s66'], required=True)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--cycles', type=int, default=100)
+    parser.add_argument('--profile', choices=[*PROFILES, 'all'], default='s66')
+    parser.add_argument('--all-keys', action='store_true')
     parser.add_argument('--only', choices=['flash', 'ram'])
     args = parser.parse_args()
     require(args.cycles > 0, 'expected at least one cycle')
-    base = Path(os.environ['FW89_FULLFLASH_S66'])
+    profiles = list(PROFILES) if args.profile == 'all' else [args.profile]
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='sgold-shell-') as tmp:
         for mode in ('flash', 'ram'):
             if args.only and mode != args.only:
@@ -151,19 +187,24 @@ def main():
             if not args.no_build:
                 run(sys.executable, 'tools/fw89.py', 'build', '--board', args.board,
                     *(['--ram'] if cable else []))
-            flash = Path(tmp) / f'{mode}.bin'
-            if cable:
-                shutil.copyfile(base, flash)
-                payload = ROOT / 'build/s66-ram/fw89-s66.bin'
-            else:
-                payload = None
-                run(sys.executable, 'tools/sgold/package.py', '--board', args.board, '--base',
-                    base, '--image', ROOT / 'build/s66/fw89-s66.img', '--out', flash)
-            exercise(args.name + '-' + mode, flash, payload, args.cycles)
+            for profile in profiles:
+                base = Path(os.environ['FW89_FULLFLASH_' + profile.upper()])
+                flash = Path(tmp) / f'{profile}-{mode}.bin'
+                if cable:
+                    shutil.copyfile(base, flash)
+                    payload = ROOT / 'build/s66-ram/fw89-s66.bin'
+                else:
+                    payload = None
+                    run(sys.executable, 'tools/sgold/package.py', '--board', profile,
+                        '--base', base, '--image', ROOT / 'build/s66/fw89-s66.img', '--out', flash)
+                exercise(f'{args.name}-{profile}-{mode}', flash, payload, args.cycles,
+                         profile, args.all_keys)
+                flash.unlink()
+
 
 
 if __name__ == '__main__':
     try:
         main()
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
-        sys.exit(f'FAIL s66: {exc}')
+        sys.exit(f'FAIL SGOLD: {exc}')

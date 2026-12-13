@@ -23,7 +23,7 @@ class Image:
     header's board field (fw89img), set only when the image has several boards; phones: board
     name -> enum fw89_phone value."""
 
-    def __init__(self, boards, phones, name=None, header_id=None):
+    def __init__(self, boards, phones, name=None, header_id=None, *, diagnostic=False):
         self.boards = boards
         self.name = name or boards[0].name
         self.header_id = header_id if len(boards) > 1 else None
@@ -44,7 +44,7 @@ class Image:
         same('backlight', lambda b: b.panel['backlight'])
         same('PMIC', lambda b: (b.pmic['type'], b.pmic['addr']))
         same('flash base and size', lambda b: (b.flash['base'], b.flash['size']))
-        for kind in SHARED_KINDS:
+        for kind in (() if diagnostic else SHARED_KINDS):
             same(f'the {kind} region', lambda b: next((r.start, r.size) for r in b.regions
                                                       if r.kind == kind))
         self.gpios = {}
@@ -366,6 +366,30 @@ def board_h(image, root, *, diagnostic=False):
         '',
     ]
     return '\n'.join(parts)
+
+
+def r65_descriptor(board):
+    """The R65 diagnostic has no persistent storage regions."""
+    n = board.name
+    panel = board.panel['type']
+    roles = {'SOFT_LEFT': 'SOFT_LEFT', 'SOFT_RIGHT': 'SOFT_RIGHT', 'END': 'END_CALL',
+             'SEND': 'SEND', 'APP_SWITCHER': 'BROWSER', 'VOLUME_UP': 'VOLUME_UP',
+             'VOLUME_DOWN': 'VOLUME_DOWN'}
+    roles.update({d: 'NAV_' + d for d in ('CENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT')})
+    present = {k for k, _, _ in board.keys} | {'END_CALL'}
+    return [
+        f'    {{.name = "{n}", .model = "{n.upper()}", .phone = FW89_PHONE_{n.upper()},',
+        f'     .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
+        f'     .bootcore_version = {board.version:#06x}, .dies = r65_dies, .die_sets = 1,',
+        f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
+        f'     .keys = {n}_keys, .key_count = sizeof({n}_keys) / sizeof({n}_keys[0]),',
+        f'     .kp_out = {n}_kp_out, .kp_outs = sizeof({n}_kp_out),',
+        f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),',
+        '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
+        *(f'        [FW89_ROLE_{role}] = FW89_KEY_{key},'
+          for role, key in roles.items() if key in present),
+        '    }},',
+    ]
 
 
 def keypad_tables(board, p):

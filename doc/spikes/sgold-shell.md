@@ -64,3 +64,34 @@ the menu, wraps to Video and back, selects About, returns with Back and
 exits with End. The final sequence tries an unavailable app. Every run
 checks the initial board and CPU identity, stack and heap, watchdog
 intervals, absence of resets and exact NOR contents.
+
+The first S66 shell ran 100 cycles per path with 604 releases each.
+Minimum free / largest free were 7396984 / 7392688 bytes on RAM boot and
+7945672 / 7941376 on flash boot. Peak UI stack use was 5668 of 16336 bytes.
+These are P5 measurements, before linking additional display support.
+
+## Shared R65 diagnostic
+
+The S66 build now produces one shared pair of emulator images. Each
+profile uses the same payloads and its own unmodified stock base.
+Set FW89_FULLFLASH_S66, FW89_FULLFLASH_S65, FW89_FULLFLASH_CX65,
+FW89_FULLFLASH_CX70, FW89_FULLFLASH_C75 and FW89_FULLFLASH_ME75 to
+the [audited revisions](../hw/sgold-stock.md). Use the matching model
+for both `--board` in package.py and `--device siemens-...` in emu.py.
+
+```sh
+CHECK_BOARDS=s66 CHECK_TESTS=sgold-r65 CHECK_JOBS=4 scripts/check.sh lint build emu
+```
+
+This adds press, hold, repeat where supported and release checks for all
+mapped keys. For a shorter functional check after building both payloads,
+run the following with either a profile name or `all`.
+
+```sh
+python3 test/emu/sgold_shell.py --board s66 --name sgold-smoke --no-build \
+    --profile all --all-keys --cycles 2
+```
+
+Two cycles do not qualify the 100-cycle or 60-second requirements.
+M65 and CF75 remain blocked at stock control, so even a successful
+six-profile run leaves the eight-profile milestone open. No physical tests.

@@ -70,3 +70,14 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    and compare all other bytes before and after emulation. The diagnostic
    header describes only the test slot. It is unsuitable for installation.
    The shared bare test retains its 128 KiB limit.
+
+7. Shared R65 diagnostic header `r65diag` uses a conservative end
+   offset 200000, an empty stock entry, and hardware ID zero for runtime
+   detection. Only S66, S65, CX65, CX70, C75 and ME75 are admitted. Match
+   the descriptor offsets for the exact model and revision in the table
+   above, with the addresses and lengths in layout A or B. Both EEFULL
+   entries must match. C75 and ME75 EEFULL is much later at 1FC0000.
+   Their early table descriptors at 21D350 and 21D6C0 must also survive
+   even though they are inside the broad envelope. End the shared
+   diagnostic at or before 200000, before the first descriptor sector.
+   The active image is compared byte for byte after emulation.

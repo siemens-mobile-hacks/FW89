@@ -17,6 +17,7 @@
 
 #include "ui/core.h"
 #include "fw89_build.h"
+#include <platform/board.h>
 
 #define APP_MAX 16
 
@@ -575,7 +576,10 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 
 	if (UI_SHELL_ONLY) {
-		ui_label(c, UI_T_TITLE, UI_C_TEXT, "Siemens S66");
+		struct platform_board_device device;
+		platform_board_device(&device);
+		snprintf(buf, sizeof(buf), "Siemens %s", device.model);
+		ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
 		ui_label(c, UI_T_TITLE, UI_C_TEXT, "FW89");
 		ui_label(c, UI_T_CAPTION, UI_C_TEXT2, FW89_BUILD_COMMIT);
 		return;

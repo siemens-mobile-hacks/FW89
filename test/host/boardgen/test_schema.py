@@ -51,7 +51,7 @@ class Base(unittest.TestCase):
 
 class S66Shell(Base):
     def test_diagnostic(self):
-        boardgen.s66_nsh(self.dir)
+        boardgen.r65_files(self.dir, shell=False)
         header = (self.dir / 'board.h').read_text()
         self.assertIn('FW89_BOARD_CPU_PMB8875', header)
         self.assertRegex(header, r'FW89_BOARD_RAM_SIZE +0x00800000u')
@@ -60,16 +60,36 @@ class S66Shell(Base):
         self.assertFalse((self.dir / 'flashmap.json').exists())
         self.assertIn('CONFIG_RAM_SIZE=8388608', (self.dir / 'defconfig.fragment').read_text())
 
+    def test_r65_shell(self):
+        boardgen.r65_files(self.dir, shell=True)
+        header = (self.dir / 'board.h').read_text()
+        table = (self.dir / 'board.c').read_text()
+        self.assertRegex(header, r'FW89_IMAGE_BOARDS +6')
+        self.assertIn('FW89_PANEL_LR38826', header)
+        self.assertEqual(table.count('.panel = FW89_PANEL_LR38826'), 4)
+        self.assertEqual(table.count('.panel = FW89_PANEL_SSD1286'), 2)
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 2)
+        self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 6)
+        for name in ('s66', 's65', 'cx65', 'cx70', 'c75', 'me75'):
+            self.assertIn(f'.name = "{name}"', table)
+        self.assertNotIn('FW89_FLASH_DATA_MIN_START', header)
+        self.assertFalse((self.dir / 'flashmap.json').exists())
+
+    def test_ambiguous_r65(self):
+        with patch.dict(boardgen.R65, {'s65': (323, 0x46, 0x0200)}):
+            with self.assertRaisesRegex(bsp.BoardError, 'ambiguous R65'):
+                boardgen.r65_files(self.dir, shell=True)
+
     def test_wrong_profile(self):
         board, files = bsp.load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-s66')
         with patch.object(boardgen, 'load_board', return_value=(board, files)):
             board['peripheral']['SDRAM']['ram']['size'] = 16 << 20
             with self.assertRaisesRegex(BoardError, 'geometry'):
-                boardgen.s66_nsh(self.dir)
+                boardgen.r65_files(self.dir, shell=False)
             board['peripheral']['SDRAM']['ram']['size'] = 8 << 20
             board['gpio']['aliases'].clear()
             with self.assertRaisesRegex(BoardError, 'pins'):
-                boardgen.s66_nsh(self.dir)
+                boardgen.r65_files(self.dir, shell=False)
         self.assertFalse((self.dir / 'board.h').exists())
 
 

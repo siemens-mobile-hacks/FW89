@@ -1,12 +1,18 @@
 /* SPDX-License-Identifier: MIT */
 /* The compact shell keeps menu positions visible while the services are absent. */
 #include <errno.h>
+#include <stdio.h>
+#include <platform/board.h>
 #include "ui/core.h"
 #include "fw89_build.h"
 
 static void info_build(fw89_screen *screen) {
 	fw89_title(screen, ui_tr("settings.about"));
-	fw89_empty(screen, FW89_ICON_INFO, "S66 • PMB8875", FW89_BUILD_COMMIT);
+	struct platform_board_device device;
+	static char label[32];
+	platform_board_device(&device);
+	snprintf(label, sizeof(label), "%s • %s", device.model, device.chip);
+	fw89_empty(screen, FW89_ICON_INFO, label, FW89_BUILD_COMMIT);
 	fw89_softkeys(screen, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
 }
 

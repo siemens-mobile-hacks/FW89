@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Create or verify a disposable emulator flash for the 132x176 bare or S66 shell diagnostic."""
+"""Create or verify a disposable emulator flash for the 132x176 bare or R65 shell diagnostic."""
 
 import argparse
 import hashlib
@@ -13,6 +13,16 @@ LAYOUT_A = ('s66', 's65', 'cx65', 'cx70', 'm65')
 BOARDS = LAYOUT_A + ('c75', 'cf75', 'me75', 'cx75', 'm75', 'sk65', 'sk65ru', 's75', 's68')
 START = 0x80000
 LIMIT = 0x20000
+
+# BCORE, EELITE, first EEFULL descriptor (doc/hw/sgold-flash.md).
+R65 = {
+    's66': (0x83A7D8, 0x83A7D0, 0x83A458),
+    's65': (0x83A8C4, 0x83A8BC, 0x83A544),
+    'cx65': (0x83A6C4, 0x83A6BC, 0x83A344),
+    'cx70': (0x83A6C4, 0x83A6BC, 0x83A344),
+    'c75': (0x21D6C8, 0x21D6C0, 0x21D350),
+    'me75': (0x21D6C8, 0x21D6C0, 0x21D350),
+}
 
 
 def check_base(board: str, base: bytes) -> None:
@@ -53,16 +63,21 @@ def check_base(board: str, base: bytes) -> None:
 def check_image(image: bytes, board: str, base: bytes) -> None:
     identity = bytes(2) + b'132x176\0'
     limit = LIMIT
-    if board == 's66' and image[0x54:0x5C] == b's66diag\0':
-        # Only the measured Cingular layout (doc/hw/sgold-flash.md, fact 6).
-        for at, address in ((0x83A7D8, 0xA0000000), (0x83A7D0, 0xA0FE0000),
-                            (0x83A458, 0xA0220000), (0x83A460, 0xA0240000)):
+    shared = image[0x54:0x5C] == b'r65diag\0'
+    pilot = board == 's66' and image[0x54:0x5C] == b's66diag\0'
+    if (shared and board in R65) or pilot:
+        core, lite, full = R65[board]
+        lite_addr, full_addr = ((0xA0FE0000, 0xA0220000) if board in LAYOUT_A else
+                                (0xA0020000, 0xA1FC0000))
+        for at, address in ((core, 0xA0000000), (lite, lite_addr),
+                            (full, full_addr), (full + 8, full_addr + 0x20000)):
             if struct.unpack_from('<II', base, at) != (address, 0x20000):
-                raise ValueError(f'S66 descriptor mismatch at {at:#x}')
+                raise ValueError(f'{board}: descriptor mismatch at {at:#x}')
         if image[0x60:0x64] != bytes(4):
-            raise ValueError('unexpected S66 diagnostic stock pointer')
-        limit = 0x220000 - START
-        identity = struct.pack('<H', 333) + b's66diag\0'
+            raise ValueError('unexpected diagnostic stock pointer')
+        limit = (0x200000 if shared else 0x220000) - START
+        identity = (bytes(2) + b'r65diag\0' if shared else
+                    struct.pack('<H', 333) + b's66diag\0')
     if not 0x104 <= len(image) <= limit:
         raise ValueError('diagnostic outside the permitted firmware slot')
     if (struct.unpack_from('<II', image) != (0xE51FF004, 0xA0080100)

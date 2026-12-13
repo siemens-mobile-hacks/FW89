@@ -98,36 +98,73 @@ def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, bsp_data=DEFAULT_
     return image
 
 
-def s66_nsh(out):
-    """P3 cable diagnostic. Use the verified boot descriptor in hal/src/boot/sgold.c.
-    There is no production flash layout or stock FFS in this image."""
-    board, files = load_board(DEFAULT_BSP_DATA, 'siemens-s66')
+# Audited references only. See doc/hw/sgold-stock.md and sgold-r65-peripherals.md.
+# Name -> hardware ID, straps in GPIO 68,67,66,69..73 order, bootcore version.
+R65 = {
+    's66': (333, 0x46, 0x0200),
+    's65': (323, 0x06, 0x0200),
+    'cx65': (341, 0x00, 0x0200),
+    'cx70': (322, 0x20, 0x0200),
+    'c75': (341, 0x09, 0x0202),
+    'me75': (5004, 0x0D, 0x0202),
+}
+
+
+def r65_board(name):
+    board, files = load_board(DEFAULT_BSP_DATA, 'siemens-' + name)
     cpu = board['board']['cpu']['type']
     periph = board['peripheral']
     ram = periph['SDRAM']['ram']['size']
     flash = periph['FLASH0']['flash']
     size, _ = cfi_geometry(DEFAULT_BSP_DATA, flash['vid'], flash['pid'])
     if (cpu, ram, size, flash['vid'], flash['pid']) != ('pmb8875', 8 << 20, 32 << 20, 0x89, 0x880D):
-        raise BoardError('S66 geometry differs from the cable diagnostic')
+        raise BoardError(f'{name}: unexpected R65 geometry')
     pins = cpu_gpios(DEFAULT_BSP_DATA, cpu)
-    gpios = {name: pins[k] for k, name in board['gpio']['aliases'].items()
-             if name in ('AC_TX', 'AC_RX', 'PM_WADOG')}
+    gpios = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()
+             if alias in ('AC_TX', 'AC_RX', 'PM_WADOG')}
     if gpios != {'AC_RX': 11, 'AC_TX': 12, 'PM_WADOG': 62}:
-        raise BoardError('S66 pins differ from the cable diagnostic')
-    b = SimpleNamespace(name='s66', overlay=files[-1], bsp_files=files[:-1], cpu=cpu,
+        raise BoardError(f'{name}: unexpected diagnostic pins')
+    b = SimpleNamespace(name=name, overlay=files[-1], bsp_files=files[:-1], cpu=cpu,
                         ram_size=ram, flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
                         panel=dict(periph['LCD0'], backlight='pmic'), pmic=periph['PMIC'])
-    checker = overlay._Checker('s66')
+    checker = overlay._Checker(name)
     b.kp_out, b.kp_in, b.keys = overlay._keypad(checker, periph, pins.__getitem__)
     end = overlay._end_key(checker, periph, pins.__getitem__)
     if (end['key'], end['gpio'], end['level']) != ('END_CALL', 1, 0):
-        raise BoardError('S66 End wiring differs from the cable diagnostic')
-    image = emit.Image([b], images()[0])
+        raise BoardError(f'{name}: unexpected End wiring')
+    if (periph['GIMMICK']['type'], b.panel['type'], b.pmic['type'], b.pmic['addr']) != (
+            's1d13716', 'ssd1286' if name in ('c75', 'me75') else 'lr38826', 'd1094xx', 0x31):
+        raise BoardError(f'{name}: unexpected R65 peripherals')
+    if b.panel['type'] == 'ssd1286':
+        b.panel.setdefault('width', 132)
+        b.panel.setdefault('height', 176)
+    b.hwid, b.straps, b.version = R65[name]
+    return b
+
+
+def r65_files(out, *, shell):
+    """Generate the read-only R65 diagnostic. Only S66 uses the NSH pilot."""
+    boards = [r65_board(n) for n in (R65 if shell else ['s66'])]
+    if len({b.straps for b in boards}) != len(boards):
+        raise BoardError('ambiguous R65 straps')
+    image = emit.Image(boards, images()[0], 'r65' if shell else 's66', diagnostic=True)
+    tables = ['/* SPDX-License-Identifier: MIT */', '#include "board.h"', '']
+    for b in boards:
+        tables += emit.keypad_tables(b, b.name)
+    tables += [
+        'static const struct fw89_board_dies r65_dies[] = {',
+        '        {.cs = {{.vendor = 0x89, .device = 0x880d, .size_log2 = 25}}}};',
+        'const uint8_t fw89_sgold_straps[] = {' + ', '.join(hex(b.straps) for b in boards) + '};',
+        'const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {',
+    ]
+    for b in boards:
+        tables += emit.r65_descriptor(b)
+    tables += ['};', '', emit.accessors()]
     output = {
-        'board.h': emit.board_h(image, ROOT, diagnostic=True) + '#define FW89_S66_KEYS 1\n',
-        'sgold_keys.h': '\n'.join(emit.keypad_tables(b, 's66')),
-        'board.c': '/* SPDX-License-Identifier: MIT */\n#include "board.h"\n' + emit.accessors(),
-        'defconfig.fragment': f'CONFIG_RAM_SIZE={ram}\nCONFIG_FW89_BOARD="s66"\n'
+        'board.h': emit.board_h(image, ROOT, diagnostic=True) +
+                   'extern const uint8_t fw89_sgold_straps[FW89_IMAGE_BOARDS];\n',
+        'board.c': '\n'.join(tables),
+        'defconfig.fragment': f'CONFIG_RAM_SIZE={boards[0].ram_size}\nCONFIG_FW89_BOARD="s66"\n'
     }
     out.mkdir(exist_ok=True, parents=True)
     for name, data in output.items():

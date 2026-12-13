@@ -348,7 +348,7 @@ def build_nsh(board, fresh, jobs):
     cfg = 'sgold-nsh' if board == 's66' else 'nsh'
     if board == 's66':
         gen = out / 'gen'
-        board_images.s66_nsh(gen)
+        board_images.r65_files(gen, shell=False)
     else:
         gen = boardgen(board, out)
     tree = out / 'nuttx-nsh'
@@ -414,7 +414,7 @@ def build_fw89(board, debug, fresh, jobs):
     logfile.write_text('')
     if shell:
         gen = out / 'gen'
-        board_images.s66_nsh(gen)
+        board_images.r65_files(gen, shell=True)
     else:
         gen = boardgen(board, out)
     tree = out / f'nuttx-{cfg}'

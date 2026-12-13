@@ -76,17 +76,17 @@ def check_display(con, name, path):
 
 
 def check_keys(con, name):
-    table = (BUILD / 'gen/sgold_keys.h').read_text()
+    table = (BUILD / 'gen/board.c').read_text()
     keys = re.findall(r'\{FW89_KEY_(\w+),', table) + ['END_CALL']
     require(len(set(keys)) == len(keys) == 24, 'unexpected S66 matrix')
     start = len(con.text())
     for key in keys:
         subprocess.run([*EMU, 'key', name, QEMU_KEYS[key] + ':1100'], check=True)
         deadline = time.monotonic() + 12
-        while f's66: {key} release' not in con.text()[start:]:
+        while f'sgold: {key} release' not in con.text()[start:]:
             require(time.monotonic() < deadline, f'missing {key} release')
             time.sleep(0.1)
-    events = re.findall(r's66: (\w+) (press|long|repeat|release)', con.text()[start:])
+    events = re.findall(r'sgold: (\w+) (press|long|repeat|release)', con.text()[start:])
     expected = [(key, action) for key in keys for action in ('press', 'long', 'release')]
     require([event for event in events if event[1] != 'repeat'] == expected,
             f'wrong key events: {events}')

@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* PMB8875 serial DIF, S1D13716 passthrough, LR38826 (doc/hw/sgold-s66-peripherals.md). */
 #define FW89_REGS_PMB8875
+#include <errno.h>
+#include <board.h>
 #include <pmb887x.h>
+#include <hal/dif.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
 
@@ -61,7 +64,17 @@ static bool window(unsigned x, unsigned y, unsigned w, unsigned h) {
 	       command(0x0600 | x) && command(0x0700 | y);
 }
 
+/* The later R65 boards configure the bridge in 8-bit mode. The LR38826
+ * and RGB565 pixels use 16-bit mode. See doc/hw/sgold-r65-peripherals.md. */
+static void serial_mode(bool wide) {
+	DIF_CON = 0x4000;
+	DIF_BR = 1;
+	DIF_CON = wide ? 0xf4030 : 0x74030;
+	DIF_CON = wide ? 0xfc030 : 0x7c030;
+}
+
 bool hal_sgold_display_init(void) {
+	bool wide = fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65);
 	GPIO_PIN(PANEL_RESET) = LOW;
 	GPIO_PIN(PANEL_CS) = LOW;
 	GPIO_PIN(BRIDGE_RESET) = LOW;
@@ -80,23 +93,32 @@ bool hal_sgold_display_init(void) {
 	DIF_PBCCON = 0;
 	GPIO_PIN(INPUT) = 0x204;
 	DIF_CON = 0;
-	DIF_BR = 1;
-	DIF_CON = 0xf4030;
-	DIF_CON = 0xfc030;
-
-	delay_us(260);
-	GPIO_PIN(BRIDGE_RESET) = HIGH;
-	delay_us(16);
-	GPIO_PIN(BRIDGE_RESET) = LOW;
+	serial_mode(wide);
+	if (wide) {
+		delay_us(260);
+		GPIO_PIN(BRIDGE_RESET) = HIGH;
+		delay_us(16);
+		GPIO_PIN(BRIDGE_RESET) = LOW;
+	}
 	delay_us(260);
 	GPIO_PIN(BRIDGE_RESET) = HIGH;
 	GPIO_PIN(PANEL_CS) = HIGH;
 	GPIO_PIN(BRIDGE_CS) = HIGH;
-	if (!bridge_word(false, 0) || !bridge_word(true, 0x14) || !bridge_word(true, 0x1600))
+	if (wide) {
+		if (!bridge_word(false, 0) || !bridge_word(true, 0x14) || !bridge_word(true, 0x1600))
+			return false;
+	} else if (!bridge_word(false, 0x40) || !bridge_word(true, 0x4c) ||
+	           !bridge_word(true, 0) || !bridge_word(false, 0x80) || !bridge_word(true, 3)) {
 		return false;
+	}
 	GPIO_PIN(PANEL_CS) = LOW;
 	delay_us(9000);
 	GPIO_PIN(LCD_CS) = 0x300;
+	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
+		delay_us(44000);
+		GPIO_PIN(LCD_CS) = HIGH;
+		return true;
+	}
 	GPIO_PIN(RS) = LOW;
 	delay_us(19000);
 	GPIO_PIN(RS) = HIGH;
@@ -109,6 +131,8 @@ bool hal_sgold_display_init(void) {
 	GPIO_PIN(DATA) = SERIAL;
 	delay_us(24000);
 	GPIO_PIN(PANEL_RESET) = HIGH;
+	if (!wide)
+		serial_mode(true);
 	delay_us(33000);
 
 	if (!command(0xfdfd) || !command(0xfdfd))
@@ -150,4 +174,51 @@ bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
 			}
 	GPIO_PIN(LCD_CS) = HIGH;
 	return true;
+}
+
+/* SSD1286 register transfers. Keep the LCD selected through command,
+ * parameter bytes and the following pixel burst. */
+void hal_dif_panel_reset(bool active) {
+	GPIO_PIN(PANEL_RESET) = active ? LOW : HIGH;
+}
+
+static int bytes_out(const uint8_t *bytes, size_t n, bool data) {
+	if (!bytes || !n)
+		return -EINVAL;
+	GPIO_PIN(LCD_CS) = LOW;
+	GPIO_PIN(RS) = data ? HIGH : LOW;
+	for (size_t i = 0; i < n; i++) {
+		if (!send_word(bytes[i])) {
+			GPIO_PIN(LCD_CS) = HIGH;
+			return -ETIMEDOUT;
+		}
+	}
+	return 0;
+}
+
+int hal_dif_write_cmd(const uint8_t *bytes, size_t n) {
+	return bytes_out(bytes, n, false);
+}
+
+int hal_dif_write_data(const uint8_t *bytes, size_t n) {
+	return bytes_out(bytes, n, true);
+}
+
+int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
+	if (!px || !n)
+		return -EINVAL;
+	GPIO_PIN(RS) = HIGH;
+	serial_mode(true);
+	int status = 0;
+	for (size_t i = 0; i < n; i++) {
+		if (!send_word(px[i])) {
+			status = -ETIMEDOUT;
+			break;
+		}
+	}
+	GPIO_PIN(LCD_CS) = HIGH;
+	serial_mode(false);
+	if (status == 0 && done)
+		done(status, arg);
+	return status;
 }
