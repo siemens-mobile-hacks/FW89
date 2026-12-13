@@ -7,7 +7,8 @@
  *                       are kept). The users are optional: GSMTAP, the MNCC and TCH data
  *                       sockets, SAP (remote SIM), statsd. POSIX sockets themselves are
  *                       NuttX's (net.defconfig), as the modem's TUN is (osmo_tun.c).
- *   telnet_interface.c  no telnet VTY. The configuration file is still read through the VTY.
+ *   telnet_interface.c  no telnet VTY. The configuration file is still read through the VTY,
+ *                       whose command tables are freed once it is read.
  *   stats_tcp.c         no TCP statistics.
  *   backtrace.c         no backtraces.
  *   cpu_sched_vty.c     no CPU affinity on one core.
@@ -23,8 +24,10 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <getopt.h>
+#include <malloc.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -35,6 +38,8 @@
 #include <osmocom/core/logging.h>
 #include <osmocom/core/socket.h>
 #include <osmocom/core/stats_tcp.h>
+#include <osmocom/core/talloc.h>
+#include <osmocom/vty/command.h>
 #include <osmocom/vty/cpu_sched_vty.h>
 #include <osmocom/vty/misc.h>
 #include <osmocom/vty/telnet_interface.h>
@@ -153,8 +158,34 @@ int osmo_sock_set_nonblock(int fd, int on)
 /* --- telnet_interface.c ---------------------------------------------------------------------- */
 LLIST_HEAD(active_connections);
 
+/* libosmocore's globals that point into the "vty" context, not in its headers. */
+extern vector cmdvec;
+extern struct host host;
+extern char *vty_cwd;
+
+/* The app's main() calls this right after reading its configuration file. Without telnet nothing
+ * reads the command tables again (FW89 edits the file as text, services/telephony), so the whole
+ * "vty" context goes: about 700 KB in 10,000 talloc blocks (doc/video.md, "The VTY's tables"). */
+static void vty_tables_free(void)
+{
+	if (!tall_vty_ctx)
+		return;
+	size_t blocks = talloc_total_blocks(tall_vty_ctx);
+	size_t used = (size_t)mallinfo().uordblks;
+
+	talloc_free(tall_vty_ctx);
+	tall_vty_ctx = tall_vty_cmd_ctx = tall_vty_vec_ctx = NULL;
+	cmdvec = NULL;
+	vty_cwd = NULL;
+	host.name = host.password = host.password_encrypt = NULL;
+	host.enable = host.enable_encrypt = host.logfile = host.config = host.motdfile = NULL;
+	printf("osmo: vty tables freed, %zu bytes of heap in %zu blocks\n",
+	       used - (size_t)mallinfo().uordblks, blocks);
+}
+
 int telnet_init_default(void *tall_ctx, void *priv, int default_port)
 {
+	vty_tables_free();
 	return 0;
 }
 

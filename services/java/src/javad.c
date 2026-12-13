@@ -103,6 +103,8 @@ static void stop_progress(void) {
 	if (!running) {
 		printf("javad: stopped in %lld ms\n", now_ms() - stopping.since);
 		fflush(stdout);
+		/* A stopped run's screen is gone: its last frame is not shown again. */
+		java_frame_reset();
 		stop_answer(0);
 		stopping.phase = STOP_NONE;
 		return;
@@ -256,6 +258,10 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 		}
 		case JAVA_REQ_STOP:
 			if (!running) {
+				/* The app closes the screen of a run that ended by itself, which kept its
+				 * last frame until now. */
+				if (stopping.phase == STOP_NONE)
+					java_frame_reset();
 				reply(b, m, -EINVAL, &status);
 				return;
 			}
