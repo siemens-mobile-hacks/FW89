@@ -58,12 +58,18 @@ static void finish(uint16_t *dst, int dst_stride, const uint16_t *src, int src_s
 int blit_copy16(uint16_t *dst, int dst_stride, const uint16_t *src, int src_stride, int w, int h) {
 	if (!ready)
 		return -ENODEV;
-	if (w <= 0 || h <= 0 || h > HAL_DMA_MAX_ROWS)
+	if (!dst || !src || w <= 0 || h <= 0 || h > HAL_DMA_MAX_ROWS || dst_stride < 0 ||
+	        src_stride < 0)
 		return -EINVAL;
+	/* The caller can fall back to the CPU. Never fault on a paged asset under the lock. */
+	size_t src_bytes = span(src_stride, w, h);
+	size_t dst_bytes = span(dst_stride, w, h);
+	if (!hal_dma_reachable(src, src_bytes) || !hal_dma_reachable(dst, dst_bytes))
+		return -EFAULT;
 	hal_mutex_lock(&lock);
-	hal_dcache_clean(src, span(src_stride, w, h));
+	hal_dcache_clean(src, src_bytes);
 	/* Dirty lines must not be evicted over the DMA's data. */
-	hal_dcache_clean(dst, span(dst_stride, w, h));
+	hal_dcache_clean(dst, dst_bytes);
 	int ret = hal_dma_copy2d(dst, (size_t)dst_stride * 2u, src, (size_t)src_stride * 2u,
 	        (size_t)w * 2u, (size_t)h);
 	if (ret == 0)
@@ -75,10 +81,13 @@ int blit_copy16(uint16_t *dst, int dst_stride, const uint16_t *src, int src_stri
 int blit_fill16(uint16_t *dst, int dst_stride, uint16_t color, int w, int h) {
 	if (!ready)
 		return -ENODEV;
-	if (w <= 0 || h <= 0 || h > HAL_DMA_MAX_ROWS)
+	if (!dst || w <= 0 || h <= 0 || h > HAL_DMA_MAX_ROWS || dst_stride < 0)
 		return -EINVAL;
+	size_t dst_bytes = span(dst_stride, w, h);
+	if (!hal_dma_reachable(dst, dst_bytes))
+		return -EFAULT;
 	hal_mutex_lock(&lock);
-	hal_dcache_clean(dst, span(dst_stride, w, h));
+	hal_dcache_clean(dst, dst_bytes);
 	int ret = hal_dma_fill2d(dst, (size_t)dst_stride * 2u, color | (uint32_t)color << 16,
 	        (size_t)w * 2u, (size_t)h);
 	if (ret == 0)

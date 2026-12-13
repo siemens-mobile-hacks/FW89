@@ -73,6 +73,17 @@ foreach(board el71 s75)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
+	set(name test_display_${board})
+	add_executable(${name} test_display.c "${FW89_ROOT}/platform/display/display.c"
+		"${FW89_ROOT}/platform/display/panel_detect.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/display")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${name} COMMAND ${name})
+
 	set(name test_pmic_info_${board})
 	add_executable(${name} test_pmic_info.c "${FW89_ROOT}/platform/pmic/pmic_info.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_type.c")
@@ -201,3 +212,20 @@ add_test(NAME platform.test_sim_pps COMMAND test_sim_pps)
 # without the Teakra tools (dsp/tools/build-teakra.sh).
 add_test(NAME dsp.flac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/flac/gen.py" --check)
 set_tests_properties(dsp.flac_code_check PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(test_watchdog test_watchdog.c "${FW89_ROOT}/platform/watchdog/watchdog.c")
+set_target_properties(test_watchdog PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_watchdog PRIVATE "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/include")
+target_compile_options(test_watchdog PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_watchdog PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.watchdog_race COMMAND test_watchdog race)
+add_test(NAME platform.watchdog_long COMMAND test_watchdog long)
+
+add_executable(test_blit test_blit.c "${FW89_ROOT}/platform/display/blit.c")
+set_target_properties(test_blit PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_blit PRIVATE "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/include")
+target_compile_options(test_blit PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_blit PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.blit COMMAND test_blit)
