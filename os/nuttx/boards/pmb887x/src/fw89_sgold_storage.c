@@ -75,6 +75,8 @@ static bool stock_matches(const struct stock *s) {
 
 #ifdef STOCK_WRITE
 static struct hal_cfi_chip chip;
+/* SGOLD never repairs on mount. Enable writes only once every MTD is bound. */
+static bool mounts_ready;
 static mutex_t bus_lock = NXMUTEX_INITIALIZER;
 
 /* The top logical sector spans four 32 KiB erase blocks. Check every block
@@ -103,6 +105,8 @@ static bool stock_geometry(void) {
 }
 
 static int stock_change(const struct stock *s, size_t off, size_t len, const uint8_t *src) {
+	if (!mounts_ready)
+		return -EROFS;
 	int ret = nxmutex_lock(&bus_lock);
 	if (ret < 0)
 		return ret;
@@ -217,19 +221,20 @@ static int stock_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
 	return -ENOTTY;
 }
 
-static void stock_mount(void) {
+static int stock_mount(void) {
+	int status = 0;
 	if (!fw89_board_is(FW89_PHONE_S66))
-		return;
+		return -ENODEV;
 	for (size_t i = 0; i < sizeof(volumes) / sizeof(volumes[0]); i++) {
 		if (!stock_matches(&volumes[i])) {
 			syslog(LOG_WARNING, "sgold: unknown S66 table, no stock mounts\n");
-			return;
+			return -EINVAL;
 		}
 	}
 #ifdef STOCK_WRITE
 	if (!stock_geometry()) {
 		syslog(LOG_ERR, "sgold: unknown S66 CFI geometry, no stock mounts\n");
-		return;
+		return -ENODEV;
 	}
 #endif
 	for (size_t i = 0; i < sizeof(volumes) / sizeof(volumes[0]); i++) {
@@ -243,11 +248,17 @@ static void stock_mount(void) {
 		int ret = register_mtddriver(s->device, &s->mtd, 0444, NULL);
 		if (!ret)
 			ret = nx_mount(s->device, s->mount, "sieffs", STOCK_FLAGS, s->options);
-		if (ret < 0)
+		if (ret < 0) {
 			syslog(LOG_WARNING, "sgold: %s unavailable %d\n", s->mount, ret);
-		else
+			status = ret;
+		} else {
 			syslog(LOG_INFO, "sgold: %s %s\n", s->mount, STOCK_FLAGS ? "read-only" : "mounted");
+		}
 	}
+#ifdef STOCK_WRITE
+	mounts_ready = !status;
+#endif
+	return status;
 }
 #endif
 
@@ -268,8 +279,13 @@ int fw89_sgold_storage(void) {
 #ifndef STOCK_WRITE
 	syslog(LOG_INFO, "sgold: /tmp /data /cache /config in RAM\n");
 #endif
+#ifdef STOCK_WRITE
+	return stock_mount();
+#else
 #ifdef CONFIG_FS_SIEFFS
-	stock_mount();
+	/* Optional read-only views alongside the RAM filesystems. */
+	(void)stock_mount();
 #endif
 	return 0;
+#endif
 }
