@@ -6,7 +6,17 @@ import { CJKT, LDR_PC_PC_M4, checkImage, entryForms, imageHash, readHeader, regi
 import { headerFields, makeImage, readElf } from '../src/image.ts';
 import { FIELDS, dummyElf, dummyImage, makeElf, testBoard } from './helpers.ts';
 
-const el71 = loadBoard('el71');
+// Retain coverage of single-board headers used by per-phone diagnostics.
+const el71 = { ...loadBoard('el71'), image: undefined };
+
+test('EL71 and E71 accept one installed image and reject the smaller display family', () => {
+	const slider = loadBoard('el71');
+	const bar = loadBoard('e71');
+	const image = dummyImage(slider);
+	assert.equal(checkImage(image, slider).board, '240x320');
+	assert.equal(checkImage(image, bar).board, '240x320');
+	assert.throws(() => checkImage(image, loadBoard('s68')), /132x176/);
+});
 const s75 = loadBoard('s75');
 
 test('mkimage fills in both entry forms and the header', () => {

@@ -2,13 +2,32 @@
 
 FW89 is an open-source replacement firmware for Siemens and BenQ-Siemens phones built on the
 Infineon PMB887x basebands (ARM926EJ-S). It replaces the stock firmware in the phone's firmware
-slot and keeps the stock bootcore. The first phone is the BenQ-Siemens EL71; version 1 also runs
-on the Siemens S75.
+slot and keeps the stock bootcore.
 
-**Status:** design. Nothing is built yet. Version 1 is a media player with the phone shell around
-it (idle screen, menu, file manager, settings, power and charging). It is developed on the
-[pmb887x-emu](https://github.com/Azq2/pmb887x-emu) emulator first and goes to real
-phones later.
+## Installed images
+
+| Image | Phones |
+| --- | --- |
+| `sgold2-240x320` | EL71 and E71 |
+| `sgold2-132x176` | S75 and S68 |
+| `sgold-132x176` | S66 |
+
+FW89 detects the phone at startup. Each emulator fullflash still uses the matching model's
+stock backup. E71 support is experimental and has only been tested in the emulator.
+
+After [toolchain setup](doc/development.md), build an E71 emulator flash with the following
+commands. Use E71 v45 for the E71 backup. Setting `FW89_FULLFLASH_EL71` as well embeds the
+EL71 audio resources in the same image.
+
+```sh
+export FW89_FULLFLASH_E71=/path/to/E71v45.bin
+python3 tools/fw89.py build --board e71
+python3 tools/fw89.py flash --board e71
+```
+
+Load `build/e71/flash.bin` on the `siemens-e71` profile in
+[pmb887x-emu](https://github.com/Azq2/pmb887x-emu). Keep this file private and use it
+only for emulation. It contains data from the backup.
 
 ## Documents
 

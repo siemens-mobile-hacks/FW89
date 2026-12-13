@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """FW89's build front end (doc/development.md, "Building FW89").
 
-  tools/fw89.py build --board el71|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
+  tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--no-samples] [--stock-midi-bank]
@@ -42,7 +42,9 @@ share sgold2-132x176, which finds the phone at start. Building it (--board sgold
 --board s75 or s68) makes build/sgold2-132x176[-debug]/fw89-sgold2-132x176.img; each of its phones
 then gets in build/<board>[-debug]/ the image as fw89-<board>.img and .elf (hard links) and in
 gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run and the tests.
-The image holds no stock data: flash puts the phone's own in (fw89img build-flash). nsh, bare
+The EL71 and E71 share sgold2-240x320 in the same way. Installed images embed verified
+audio from FW89_AUDIO_<BOARD> or FW89_FULLFLASH_<BOARD> when set. Without a donor for a
+phone, flash provides its stock resources at install time (fw89img build-flash). nsh, bare
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
 build/<board>/gen-bare, build/<board>-ram[-debug]/gen), never in a phone's view.
 --config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
@@ -89,12 +91,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import boardgen as board_images  # noqa: E402
 
-BOARDS = ('el71', 's75', 's68')
+BOARDS = ('el71', 'e71', 's75', 's68')
 # boards/images.toml: the images several phones share, by name (D84).
 SHARED_IMAGES = {name: image['boards'] for name, image in board_images.images()[1].items()
                  if len(image['boards']) > 1}
 # The phone's FFS layout (sieffs): ELKA or SGOLD2.
-DATA_LAYOUT = {'el71': 'elka', 's75': 'sgold2', 's68': 'elka'}
+DATA_LAYOUT = {'el71': 'elka', 'e71': 'elka', 's75': 'sgold2', 's68': 'elka'}
 CONFIGS = ('fw89', 'nsh', 'bare')
 CROSS = 'arm-none-eabi-'
 FW89IMG = ROOT / 'tools/fw89img/fw89img'

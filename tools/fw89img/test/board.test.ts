@@ -122,8 +122,8 @@ test('other board-file errors are refused', () => {
 const PYTHON = existsSync(join(REPO_ROOT, '.venv', 'bin', 'python')) ? join(REPO_ROOT, '.venv', 'bin', 'python') : 'python3';
 
 test('boardgen\'s flashmap.json loads like the board file', () => {
-	// The S75 in the image it shares with the S68 (boards/images.toml, D84).
-	for (const [name, image] of [['el71', 'el71'], ['s75', 'sgold2-132x176']]) {
+	// Per-phone views of the two shared SGOLD2 images (boards/images.toml, D84).
+	for (const [name, image] of [['el71', 'sgold2-240x320'], ['e71', 'sgold2-240x320'], ['s75', 'sgold2-132x176']]) {
 		const out = tmpDir();
 		const r = spawnSync(PYTHON, [join(REPO_ROOT, 'tools', 'boardgen', 'boardgen.py'), '--board', name, '--image', image, '--out', out], { encoding: 'utf8' });
 		assert.equal(r.status, 0, r.stderr);

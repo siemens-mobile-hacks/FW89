@@ -2816,6 +2816,19 @@ for Siemens phones: 132x176 and 320x240 … I want to support SGOLD phones too i
   RAM builds have out directories of their own), so building them never changes the view's
   `gen/` (found by check.sh: a HAL test build had replaced the view's flashmap).
 
+*Amended 2026-12-13 for the E71 emulator and embedded audio.*
+
+The three installed images are `sgold-132x176` for S66, `sgold2-132x176` for S75 and S68,
+and `sgold2-240x320` for EL71 and E71. The latter carries the header ID `240x320`.
+The boards have the same installed layout. Boot selects the display, keypad and audio
+settings using the detected board. A complete emulator flash still needs its own
+model's bootcore, EEPROM and flash map. Hardware validation for E71 remains open.
+
+With a configured donor the build embeds verified audio resources for that phone in
+the installed image. These may travel in the generated kits and stay outside version
+control. Without a donor the installer supplies that phone's resources from its backup.
+The bootcore and EEPROM always come from the destination phone.
+
 ## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
 
 *Owner, 2026-12-12, on [S-audio-scripts](spikes/S-audio-scripts.md): "Let's do it with a plan to

@@ -94,7 +94,8 @@ plus `"format": 1` and `"board"`, the board name, and `"image"`, the id of the i
 with other boards, if it does.
 
 **Shared images (D84).** A board listed with others in an image of `boards/images.toml` (the S75
-and S68: `132x176`) runs an image that finds the phone at start. `--board` reads that file next
+and S68 share `132x176`, EL71 and E71 share `240x320`) detects the phone at startup.
+`--board` reads that file next
 to the board files; `--flashmap` the `"image"` key. Such an image's header has the image's id as
 board id, hardware ID 0, and only the regions the image places (fw, stock, crashlog, apps; the
 same on each of its boards), so one image passes the check with any of its boards.

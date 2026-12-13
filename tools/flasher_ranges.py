@@ -22,7 +22,8 @@ SLOT = 0x40000
 # whitespace. Updating the maps requires checking the range tests again.
 FIELDS = ('board', 'image', 'hardware_id', 'flash', 'bootcore', 'dsp', 'audio', 'stock_ffs')
 MAPS = {
-    'el71': 'f35dd07b0fae592212f22e722979cd6cd6235bfddcf6f7d312d86b349ab64916',
+    'e71': '25792d9782c7375fc48b92794fd46eab12e1b3f01a05a91a46770b37f8be3a6c',
+    'el71': '40a1841f15eb06b9f2aa25f2ab29fea1e16b4abaac38e405a903a74f884dd036',
     's75': 'cd1f53ddef0b4267cbc26c8aa9118e889275c0ce918d110708c24a7e187c955c',
     's68': '2a3638f63e9b3746bb37089f80f90bca02fe78b15768a502b7ecda2c4c16e350',
 }
@@ -57,9 +58,10 @@ def check_base(board, base, m):
             base[version:version + 4] == struct.pack('<H2s', core['version'], b'LS') and
             base[model:model + 8] == tag, 'bootcore, version or phone model mismatch')
     ptr = BASE + (ENTRY if board == 's75' else 0x90000)
+    vendor = b'BENQ-SIEMENS\0' if board == 'e71' else b'SIEMENS\0'
     require(base[ENTRY + 56:ENTRY + 64] == struct.pack('<I4s', ptr, b'CJKT') and
             base[ENTRY + 64:ENTRY + 68] != b'FW89' and
-            base[0x8fc70:0x8fc78] == tag and base[0x8fc80:0x8fc88] == b'SIEMENS\0',
+            base[0x8fc70:0x8fc78] == tag and base[0x8fc80:0x8fc80 + len(vendor)] == vendor,
             'expected original matching stock firmware')
     for region in m['flash']['region']:
         if region['kind'] == 'kept':

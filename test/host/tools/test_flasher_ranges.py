@@ -23,7 +23,8 @@ def synthetic(board):
     struct.pack_into('<H2s', data, version, 514 if board == 's75' else 768, b'LS')
     tag = board.upper().encode().ljust(8, b'\0')
     data[model:model + 8] = data[0x8fc70:0x8fc78] = tag
-    data[0x8fc80:0x8fc88] = b'SIEMENS\0'
+    vendor = b'BENQ-SIEMENS\0' if board == 'e71' else b'SIEMENS\0'
+    data[0x8fc80:0x8fc80 + len(vendor)] = vendor
     struct.pack_into('<I4s', data, 0x80038, 0xa0080000 if board == 's75' else 0xa0090000, b'CJKT')
     data[0x40000] = data[0x3fa0000] = 7
     return data
@@ -50,8 +51,7 @@ class Ranges(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             for board in f.MAPS:
                 args = ['--board', board, '--out', directory]
-                if board != 'el71':
-                    args += ['--image', 'sgold2-132x176']
+                args += ['--image', 'sgold2-240x320' if board in ('e71', 'el71') else 'sgold2-132x176']
                 subprocess.run([sys.executable, ROOT / 'tools/boardgen/boardgen.py', *args],
                                capture_output=True, check=True)
                 cls.maps[board] = json.loads((Path(directory) / 'flashmap.json').read_bytes())
@@ -65,6 +65,16 @@ class Ranges(unittest.TestCase):
                 f.check_map(board, dict(m, dsp={'stream_sha256': ['0' * 64]}))
         with self.assertRaises(ValueError):
             f.check_map('s68', self.maps['s75'])
+
+    def test_shared_image_distinct_backups(self):
+        for board, other in [('el71', 'e71'), ('e71', 'el71')]:
+            original = synthetic(board)
+            f.check_base(board, original, self.maps[board])
+            with self.assertRaises(ValueError):
+                f.check_base(other, original, self.maps[other])
+            original[0x8fc80] ^= 1
+            with self.assertRaises(ValueError):
+                f.check_base(board, original, self.maps[board])
 
     def test_identity_and_payload(self):
         original = synthetic('s68')

@@ -5,10 +5,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* The board's name: "el71", "s75", "s68". */
+/* The board's name: "el71", "e71", "s75", "s68". */
 const char *platform_board_name(void);
 
-/* The image's name: "el71", "sgold2-132x176". */
+/* The image's name: "sgold2-240x320", "sgold2-132x176". */
 const char *platform_board_image(void);
 
 /* The phone as fw89_device_info() reports it (sdk/include/fw89/device.h). */
