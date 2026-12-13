@@ -279,7 +279,7 @@ emu_tests() {
 	emu_test --alone gsmnet-call 'el71' '^(PASS|FAIL|SKIP|el71: |gsmnet: |skipped)' \
 		third_party/siegsm/test/emu/gsmnet_call.py --no-build
 	# Native web fork and local relay, enabled with FW89_GSM_RELAY (doc/development.md).
-	emu_test --alone gsm-relay 'el71' '^(PASS|FAIL|SKIP|el71|s75|skipped)' \
+	emu_test --alone gsm-relay 'el71 s75' '^(PASS|FAIL|SKIP|el71|s75|skipped)' \
 		test/emu/gsm_relay_test.py --no-build
 	# Both roles on both devices, once. EL71 is the label of the paired run.
 	if [[ " $EMU_BOARDS " == *" s75 "* ]]; then

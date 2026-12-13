@@ -943,7 +943,7 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   The `gsmnet-release` row rejects and cancels during ringing, then answers and hangs up
   with Centre. It uses the same two-cell setup as `gsmnet-pair`.
 
-  The web fork's **300 echo service** needs a local relay. The bare cell rejects voice calls.
+  The web fork's **USSD and 300 echo services** need a local relay. The bare cell rejects voice calls.
   To use an unmodified native web QEMU with the usual launcher, set these paths for your
   checkout. Run from the FW89 root with the EL71 debug image built and FFmpeg installed.
 
@@ -957,12 +957,17 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   python3 test/emu/gsm_relay_test.py --no-build
   ```
 
-  This is the `gsm-relay` row. It starts a private relay allowing only localhost, uses
-  a disposable flash copy, dials 300 from Home, verifies the greeting and microphone echo
+  This is the `gsm-relay` row for EL71 and S75 (use `--board s75` for the latter).
+  It starts a private relay allowing only localhost and uses a disposable flash copy.
+  From Home the test keys in `*100#` for the balance and `*101#` for the subscriber number,
+  pressing Call each time. The test compares each Cyrillic reply in the UI trace with
+  the relay's full text, checks that neither request started a voice call, and closes
+  each result with Centre. It then dials 300, verifies the greeting and microphone echo
   at distinct frequencies, hangs up and checks registration and a second call. The trace
   must contain one SETUP per attempt. The relay sends RELEASE without a cause, so the test
-  checks the handset's DISCONNECT cause at the relay. Logs and active-call screenshots go
-  under `build/run/<name>-el71-relay/`. Without `FW89_GSM_RELAY` the row skips.
+  checks the handset's DISCONNECT cause at the relay. Logs and screenshots of the USSD
+  replies and calls go under `build/run/<name>-<board>-relay/`. Without `FW89_GSM_RELAY`
+  the row skips.
 
   **Both (D64):** the app is the mobile app with the modem app's GPRS stack running in it:
   one boot, one layer 1, one cell selection, GSM service and GPRS data at the same time. The

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Dial the local web relay's 300 echo service twice, with real keypad and sound paths.
+"""Check USSD replies and two calls to 300 through the local web relay and phone keypad.
 
 PMB887X_EMU must be a launcher for the native web QEMU fork. Set FW89_GSM_RELAY to
 the local gsmrelay/smsrelay/relay.py. No remote service or physical radio is used.
@@ -9,6 +9,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -44,6 +45,25 @@ def check_tone(phone, source, label, start, end):
     print(f'{phone.board}: {label} {audio.TONES[source]} Hz low {low:.2f} high {high:.2f}')
     if high < 8 or high < 10 * low:
         raise Failure(f'{phone.board}: missing or ungated {label}')
+
+
+def ussd(phone, relay, log, digits, prefix):
+    code = f'*{digits}#'
+    phone.pos = phone.log.stat().st_size
+    offset = log.stat().st_size
+    phone.press('kp_multiply', *digits, 'kp_divide', 'f3')
+    phone.await_line('ui: shown ussd keys', timeout=20)
+    wait_relay(relay, log, offset, f"{code!r} -> ", 45)
+    wait_relay(relay, log, offset, 'channel end (normal)', 30)
+    trace = read(log, offset)
+    replies = re.findall(rf"USSD \d+: {re.escape(repr(code))} -> '([^'\r\n]+)'", trace)
+    if len(replies) != 1 or not replies[0].startswith(prefix) or 'phone -> CC SETUP' in trace:
+        raise Failure(f'expected one USSD reply for {code} and no voice call, see {log}')
+    phone.await_line(r'ui: ussd id=\d+ status=0 more=0 text=' + re.escape(replies[0]) + r'\r?\n')
+    phone.shot(log.parent, f'ussd-{digits}')
+    phone.pos = phone.log.stat().st_size
+    phone.press('kp_enter')
+    phone.await_line('ui: shown home keys')
 
 
 def call(phone, relay, log, index):
@@ -108,9 +128,10 @@ def main():
     log = folder / 'relay.log'
     pcm = folder / 'mic.pcm'
     audio.microphone(pcm, args.board)
-    # The web microphone loops. End the test signal at 10.5 s, then keep
-    # silent well beyond both calls so local sidetone cannot pass as echo.
-    pcm.write_bytes(pcm.read_bytes() * 4 + bytes(120 * 8000 * 2))
+    # The bot sends 1 s silence, 6 s greeting and a beep, then records 6 s.
+    # Gate the microphone at 8–9.5 and 11–12.5 s, before playback. Keep it
+    # silent thereafter so that local sidetone cannot pass as echo.
+    pcm.write_bytes(bytes(8 * 8000 * 2) + pcm.read_bytes() * 2 + bytes(120 * 8000 * 2))
     os.environ['PMB887X_MIC_FILE'] = str(pcm)
     peer = 's75' if args.board == 'el71' else 'el71'
     tone = folder / 'greeting.pcm'
@@ -120,8 +141,12 @@ def main():
         wavefile.setparams((1, 2, 8000, 0, 'NONE', ''))
         wavefile.writeframes(tone.read_bytes() * 2)
     port = free_port()
+    # The relay also writes relay.log next to its script. Keep that copy private.
+    server = folder / 'server' / 'relay.py'
+    server.parent.mkdir(exist_ok=True)
+    shutil.copyfile(args.relay, server)
     with log.open('w') as stream:
-        relay = subprocess.Popen([sys.executable, '-u', args.relay.resolve(), '--port', str(port),
+        relay = subprocess.Popen([sys.executable, '-u', server, '--port', str(port),
                                   '--allow', '127.0.0.1', '--pic-host', '127.0.0.1:0',
                                   '--prompt', prompt, '--balances', folder / 'balances.json'], cwd=folder,
                                  stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
@@ -135,6 +160,9 @@ def main():
             try:
                 phone.wake()
                 phone.await_line(r'telephony: registered .* signal [1-9]', timeout=300)
+                wait_relay(relay, log, 0, 'channel end (normal)', 30)
+                ussd(phone, relay, log, '100', 'Баланс:')
+                ussd(phone, relay, log, '101', 'Ваш номер:')
                 for index in (1, 2):
                     call(phone, relay, log, index)
             finally:
@@ -144,7 +172,7 @@ def main():
             relay.wait(timeout=10)
     check_tone(phone, args.board, 'echo', *phone.recordings[0])
     check_tone(phone, peer, 'greeting', audio.HEADER, audio.HEADER + 6 * audio.RATE * 4)
-    print(f'PASS {args.board} 300 microphone echo, normal clearing, re-registration and redial')
+    print(f'PASS {args.board} USSD *100# and *101#, 300 echo, normal clearing and redial')
     return 0
 
 
