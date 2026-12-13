@@ -27,6 +27,10 @@ def validate(board: str, base: bytes, image: bytes) -> None:
     plan(base)
     if base[START + 0x3C:START + 0x40] != b'CJKT' or base.startswith(b'FW89', START + 0x40):
         raise ValueError('expected an original S66 stock base')
+    validate_image(image)
+
+
+def validate_image(image: bytes) -> None:
     if not BODY - START < len(image) <= LIMIT - START:
         raise ValueError('missing body or image exceeds the S66 firmware slot')
     if (struct.unpack_from('<II', image) != (0xE51FF004, 0xA0080100)

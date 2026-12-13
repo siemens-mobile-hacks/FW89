@@ -47,7 +47,9 @@ On S66, --config nsh requires --ram and produces build/s66-ram-nsh/nuttx-nsh.bin
 keypad and serial diagnostic with no NOR driver (D90). S66's default graphical diagnostic produces
 build/s66/fw89-s66.img for tools/sgold/package.py on disposable emulator copies only. With --ram
 the cable image is build/s66-ram/fw89-s66.bin. The separate --board sgold-132x176 builds the
-S66 release application image under build/sgold-132x176. Use flash --board s66 to overlay
+S66 release application image under build/sgold-132x176 and a portable FW89-s66-Flasher.zip
+in flasher/s66 beneath it. Set FW89_FULLFLASH_S66 for private install and undo files next
+to the archive (doc/s66-flasher.md). Use flash --board s66 to overlay
 it on a stock S66 emulator copy. This preserves the existing filesystems and requires a
 new output path (doc/spikes/sgold-full.md). With --ram it makes the S66 application cable image in
 build/sgold-132x176-ram/fw89-s66.bin.
@@ -420,6 +422,16 @@ def build_fw89(board, debug, fresh, jobs):
         raise BuildError('no Osmocom sources: run tools/telephony/fetch_osmocom.py first')
     out = out_dir(board, debug)
     out.mkdir(parents=True, exist_ok=True)
+    if full and not RAM:
+        if __package__:
+            from .sgold import kit
+        else:
+            from sgold import kit
+        try:
+            kit.clear(out)
+            (out / f'fw89-{board}.img').unlink(missing_ok=True)
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'S66 Flasher cleanup: {exc}') from exc
     cfg = nuttx_config('fw89', debug)
     if full:
         cfg = 'sgold-full-ram' if RAM else 'sgold-full'
@@ -486,10 +498,17 @@ def build_fw89(board, debug, fresh, jobs):
     if full and not RAM:
         elf = out / f'fw89-{board}.elf'
         payload = elf.with_suffix('.img')
-        payload.unlink(missing_ok=True)
         run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', '--s66-full', elf])
         run(['node', '--import', FW89IMG.parent / 'node_modules/tsx/dist/loader.mjs',
              FW89IMG.parent / 'src/sgold-diag.ts', elf, payload, 's66full'])
+        stock = os.environ.get('FW89_FULLFLASH_S66')
+        try:
+            archive = kit.publish(out, payload.read_bytes(), stock)
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'S66 Flasher kit: {exc}') from exc
+        log(f'portable kit: {archive}')
+        if stock:
+            log(f'private install and undo buffers: {archive.parent / "private"}')
         return payload
     if shell or full:
         elf = out / f'fw89-{board}.elf'

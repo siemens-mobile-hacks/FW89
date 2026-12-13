@@ -6,6 +6,21 @@ cable loader on an actual handset, write its protected sectors and recover
 from an interrupted write remains unverified. Use a fully charged battery. Keep the original backup on a
 second device. Do not use another handset's backup.
 
+## Build outputs
+
+`python3 tools/fw89.py build --board sgold-132x176` publishes
+`build/sgold-132x176/flasher/s66/FW89-s66-Flasher.zip`. The archive
+contains FW89, the offline tools, checksums and instructions. Extract it
+into a fresh directory and run `sha256sum -c SHA256SUMS` there.
+
+Set `FW89_FULLFLASH_S66` to the verified stock backup before building to
+also generate `private/install`, `private/undo-os-only` and `private/README.txt`
+beside the ZIP. Stock-derived buffers stay out of the ZIP. A configured
+but unreadable or incompatible backup fails the build. The next installed
+build removes the previous generated kit and private buffers before compiling.
+Keep original backups and readbacks outside the build directory.
+RAM and diagnostic builds do not replace this kit.
+
 ## Make the buffers
 
 Use Python 3.10 or later in the extracted kit. Compare two complete stock reads

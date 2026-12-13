@@ -8,10 +8,11 @@ import struct
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from tools.sgold import full, package
+from tools.sgold import full, kit, layout_plan, package
 
 
 def seal(image):
@@ -138,11 +139,18 @@ class Full(unittest.TestCase):
         for at, addr in ((0x83A7D8, 0xA0000000), (0x83A7D0, 0xA0FE0000),
                          (0x83A458, 0xA0220000), (0x83A460, 0xA0240000)):
             struct.pack_into('<II', cls.base, at, addr, 0x20000)
+        for name, entry, table, label, runs in layout_plan.PARTS:
+            offsets = list(layout_plan.blocks(*runs))
+            cls.base[label:label + len(name)] = name.encode()
+            struct.pack_into('<I16xII', cls.base, entry, 0xA0000000 + label, len(offsets),
+                             0xA0000000 + table)
+            for i, offset in enumerate(offsets):
+                struct.pack_into('<II', cls.base, table + 8 * i, 0xA0000000 + offset, 0x20000)
         cls.image = full_image()
 
     def test_layout(self):
-        full.validate('s66', self.base, full_image(0xFE0000))
-        for data in (diagnostic(), full_image(0x840000), full_image(0xFE0001), self.image[:-1],
+        full.validate('s66', self.base, full_image(0xE00000))
+        for data in (diagnostic(), full_image(0x840000), full_image(0xE00001), self.image[:-1],
                      self.image[:-1] + b'y'):
             with self.assertRaises(ValueError):
                 full.validate('s66', self.base, data)
@@ -151,7 +159,7 @@ class Full(unittest.TestCase):
             image[offset] ^= 1
             with self.subTest(offset=offset), self.assertRaises(ValueError):
                 full.validate('s66', self.base, seal(image))
-        for offset in (0x8003C, 0x83A7D8, 0x83A7D4, 0x83A458, 0x83A464):
+        for offset in (0x8003C, 0x83A7D8, 0x83A7D4, 0x83A458, 0x83A464, 0x83A730, 0x83A8BC):
             base = bytearray(self.base)
             base[offset] ^= 1
             with self.subTest(offset=offset), self.assertRaises(ValueError):
@@ -189,3 +197,68 @@ class Full(unittest.TestCase):
                 with out.open('r+b') as f:
                     f.seek(at)
                     f.write(data[at:at + 1])
+
+    def test_kit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            kit.clear(out)
+            archive = kit.publish(out, self.image)
+            root = out / 'flasher/s66'
+            self.assertEqual(archive, root / 'FW89-s66-Flasher.zip')
+            self.assertFalse((root / 'private').exists())
+            with zipfile.ZipFile(archive) as files:
+                self.assertEqual(files.read('fw89-s66.img'), self.image)
+                for name in ('flasher.py', 'full.py', 'layout_plan.py', 'package.py',
+                             'README.md', 'LICENSE'):
+                    self.assertIn(name, files.namelist())
+                sums = files.read('SHA256SUMS').decode().splitlines()
+                self.assertEqual(len(sums), len(files.namelist()) - 1)
+                for row in sums:
+                    digest, name = row.split('  ')
+                    self.assertEqual(hashlib.sha256(files.read(name)).hexdigest(), digest)
+            kit.clear(out)
+            with self.assertRaises(ValueError):
+                kit.publish(out, self.image[:-1])
+            self.assertFalse(root.exists())
+            invalid = out / 'invalid.bin'
+            invalid.write_bytes(b'bad')
+            with self.assertRaises(ValueError):
+                kit.publish(out, self.image, invalid)
+            self.assertFalse(root.exists())
+            self.assertEqual(invalid.read_bytes(), b'bad')
+
+    def test_kit_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            archive = kit.publish(out, self.image)
+            private = archive.parent / 'private'
+            for name in kit.PRIVATE:
+                path = private / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'old')
+            backup = private / 'original.bin'
+            backup.write_bytes(b'keep')
+            with self.assertRaises(OSError):
+                kit.clear(out)
+            self.assertFalse(archive.exists())
+            self.assertEqual(backup.read_bytes(), b'keep')
+            self.assertFalse(any((private / name).exists() for name in kit.PRIVATE))
+            backup.unlink()
+            kit.clear(out)
+            self.assertFalse(archive.parent.exists())
+            (out / 'flasher/s66').symlink_to(out)
+            with self.assertRaises(ValueError):
+                kit.clear(out)
+
+    @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_S66'), 'no private S66 stock backup')
+    def test_private_buffers_stay_out_of_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            archive = kit.publish(out, self.image, os.environ['FW89_FULLFLASH_S66'])
+            public = archive.read_bytes()
+            private = archive.parent / 'private'
+            for name in kit.PRIVATE:
+                self.assertEqual((private / name).stat().st_mode & 0o777, 0o600)
+            kit.clear(out)
+            self.assertFalse(private.exists())
+            self.assertEqual(kit.publish(out, self.image).read_bytes(), public)
