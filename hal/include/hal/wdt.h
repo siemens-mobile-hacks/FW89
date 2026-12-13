@@ -46,7 +46,7 @@ void hal_pmic_wdt_force_off(bool guarded) __attribute__((noreturn));
  * Restarts the phone as the stock firmware does (doc/hw/watchdog.md facts 24-33): IRQ and FIQ
  * masked, every VIC source off; PM_WADOG left low with its last edge at least
  * HAL_PMIC_WDT_MIN_US old (up to 2 x 450 ms of waiting); D-cache cleaned, caches and MMU off; the
- * SRAM restart record set for normal stock startup on S68 RAM boot and cleared otherwise;
+ * SRAM restart record set for normal stock startup on S68 and EL71 RAM boots and cleared otherwise;
  * RF_CLK parked, the flash windows CS0 and CS2 asynchronous
  * with the stock's restart timing; CGU_CON1-3 = 0 (every clock on the oscillator); then the SCU's
  * ENDINIT cleared, SCU_BOOT_FLAG = 0 and SCU_RST_CON = 0. The boot ROM starts again and the

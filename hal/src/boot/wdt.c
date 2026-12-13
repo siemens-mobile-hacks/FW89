@@ -87,7 +87,8 @@ static void wadog_hand_over(void) {
  * Fact 27's cache and MMU steps, then facts 29-30 and 24. Runs from SRAM: the flash timing and
  * the EBU clock change under it, and the MMU maps everything one to one (pmb887x_mmu.c).
  */
-static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap, bool normal_start) {
+static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap,
+                                                                  uintptr_t last_record) {
 	uint32_t sctlr;
 
 	__asm__ volatile("1: mrc p15, 0, APSR_nzcv, c7, c14, 3\n"
@@ -109,10 +110,10 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap
 		((volatile uint8_t *)RECORD_SRAM)[i] = 0;
 		((volatile uint8_t *)RECORD_SRAM_NEW)[i] = 0;
 	}
-	if (normal_start) {
+	for (uintptr_t slot = RECORD_SRAM; slot <= last_record; slot += RECORD_SRAM_NEW - RECORD_SRAM) {
 		/* Facts 32-33: END is up. Use stock's cold default as the previous mode,
 		 * request normal mode with the restart flag and a zero argument. */
-		volatile uint8_t *record = (volatile uint8_t *)RECORD_SRAM;
+		volatile uint8_t *record = (volatile uint8_t *)slot;
 		const uint32_t payload = 1u | (0x12u << 7) | (1u << 14);
 		record[3] = (uint8_t)payload;
 		record[4] = (uint8_t)(payload >> 8);
@@ -143,9 +144,12 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap
 
 void hal_scu_reset(void) {
 	uint32_t busap = hal_boot_ebu_for(fw89_board())->reset_busap;
-	bool normal_start = false;
+	uintptr_t last_record = 0;
 #ifdef FW89_RAMBOOT
-	normal_start = fw89_board_is(FW89_PHONE_S68);
+	if (fw89_board_is(FW89_PHONE_S68))
+		last_record = RECORD_SRAM;
+	else if (fw89_board_is(FW89_PHONE_EL71))
+		last_record = RECORD_SRAM_NEW;
 #endif
 
 	__asm__ volatile("mrs r0, cpsr\n"
@@ -157,7 +161,7 @@ void hal_scu_reset(void) {
 	for (unsigned n = 0; n < VIC_IRQ_COUNT; n++)
 		VIC_CON(n) = 0;
 	wadog_hand_over();
-	reset_from_sram(busap, normal_start);
+	reset_from_sram(busap, last_record);
 }
 
 void hal_pmic_wdt_start(void) {
