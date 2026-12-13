@@ -14,6 +14,13 @@ shot start                                         # the first frame, the time a
 ui video seek 2000
 ui video settle
 shot seek                                          # the key frame at 2 s
+key end                                            # hide and release the decoder
+expect home
+key app_switcher
+key center
+await video/video
+ui video settle
+shot seek                                          # reopen paused at the saved key frame
 key star                                           # the technical overlay, top left
 ui video settle
 shot overlay
