@@ -15,6 +15,12 @@
  */
 #pragma once
 
+#ifdef FW89_SGOLD_SHELL
+#define UI_SHELL_ONLY 1
+#else
+#define UI_SHELL_ONLY 0
+#endif
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -307,6 +313,12 @@ void ui_appmgr_key(const struct fw89_key *k);
 void ui_appmgr_tick(void);
 /* The screen in front (system or app). */
 fw89_screen *ui_front(void);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+void ui_format_prompt(void);
+#endif
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+bool ui_clock_test_accepted(void);
+#endif
 /* "uidemo/folder+sheet", "home", "menu", "switcher+dialog". */
 void ui_front_path(char *buf, size_t len);
 /* Rebuild everything (language, theme, status). */
@@ -401,6 +413,8 @@ lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, 
 lv_obj_t *ui_keycap(lv_obj_t *parent, const char *text, bool hold);
 void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char *right);
 
+bool ui_static_launcher(const fw89_screen *s);
+bool ui_menu_recolor(lv_obj_t *row, bool focused);
 lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet);
 int32_t ui_row_height(int kind);
 

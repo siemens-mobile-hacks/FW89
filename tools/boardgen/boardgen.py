@@ -16,12 +16,13 @@ import os
 import sys
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import emit  # noqa: E402
 import overlay  # noqa: E402
-from bsp import BoardError  # noqa: E402
+from bsp import BoardError, load_board, cfi_geometry, cpu_gpios  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BOARDS = ROOT / 'boards'
@@ -95,6 +96,137 @@ def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, bsp_data=DEFAULT_
                 tmp.write_text(text, encoding='utf-8')
                 tmp.replace(path)
     return image
+
+
+# Audited references only. See doc/hw/sgold-stock.md and sgold-r65-peripherals.md.
+# Name -> hardware ID, straps in GPIO 68,67,66,69..73 order, bootcore version.
+R65 = {
+    's66': (333, 0x46, 0x0200),
+    's65': (323, 0x06, 0x0200),
+    'cx65': (341, 0x00, 0x0200),
+    'cx70': (322, 0x20, 0x0200),
+    'm65': (321, 0x04, 0x0200),
+    'c75': (341, 0x09, 0x0202),
+    'me75': (5004, 0x0D, 0x0202),
+    'cx75': (5000, 0x01, 0x0200),
+    'm75': (0, 0x02, 0x0200),  # unknown numeric ID, require exact straps
+    'sk65': (0, 0x0F, 0x0200),
+}
+
+
+def sk65_keys(periph, ru):
+    matrix = periph['KEYPAD_MATRIX']['keys']
+    if periph['KEYPAD_EXPANDER']['addr'] != 0x51:
+        raise BoardError('unexpected SK65 keypad address')
+    if ru and matrix['QWERTY_SHIFT_LEFT'] != matrix['QWERTY_SHIFT_RIGHT']:
+        raise BoardError('unexpected RU Shift wiring')
+    keys = [(name, row, col) for name, (row, col) in matrix.items()
+            if not (ru and name == 'QWERTY_SHIFT_RIGHT')]
+    if (len(keys) != 59 or len({(r, c) for _, r, c in keys}) != len(keys) or
+            any(r not in range(8) or c not in (*range(8), 10) for _, r, c in keys)):
+        raise BoardError('unexpected SK65 matrix')
+    return keys
+
+
+def r65_board(name):
+    board, files = load_board(DEFAULT_BSP_DATA, 'siemens-' + name)
+    cpu = board['board']['cpu']['type']
+    periph = board['peripheral']
+    ram = periph['SDRAM']['ram']['size']
+    flash = periph['FLASH0']['flash']
+    size, _ = cfi_geometry(DEFAULT_BSP_DATA, flash['vid'], flash['pid'])
+    sirius = name in ('cx75', 'm75')
+    sk65 = name == "sk65"
+    required_ram = (16 if sirius or sk65 else 8) << 20
+    if (cpu, ram, size, flash['vid'], flash['pid']) != ('pmb8875', required_ram, 32 << 20, 0x89, 0x880D):
+        raise BoardError(f'{name}: unexpected R65 geometry')
+    pins = cpu_gpios(DEFAULT_BSP_DATA, cpu)
+    gpios = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()
+             if alias in ('AC_TX', 'AC_RX', 'PM_WADOG')}
+    if gpios != {'AC_RX': 11, 'AC_TX': 12, 'PM_WADOG': 62}:
+        raise BoardError(f'{name}: unexpected diagnostic pins')
+    b = SimpleNamespace(name=name, overlay=files[-1], bsp_files=files[:-1], cpu=cpu,
+                        ram_size=ram, flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
+                        panel=dict(periph['LCD0'], backlight='pmic'), pmic=periph['PMIC'])
+    b.hwid, b.straps, b.version = R65[name]
+    if sk65:
+        flash1 = periph['FLASH1']['flash']
+        if (flash1['vid'], flash1['pid'], periph['FLASH1']['ebu']['cs'],
+                b.panel['bus'], b.panel['type']) != (0x89, 0x881C, 2, 'DIF', 'lr38826'):
+            raise BoardError('unexpected SK65 peripherals')
+        b.keys = sk65_keys(periph, False)
+        ru, sources = load_board(DEFAULT_BSP_DATA, 'siemens-sk65ru')
+        b.bsp_files = [*b.bsp_files, sources[-1]]
+        b.ru = SimpleNamespace(keys=sk65_keys(ru['peripheral'], True))
+        return b
+    checker = overlay._Checker(name)
+    b.kp_out, b.kp_in, b.keys = overlay._keypad(checker, periph, pins.__getitem__)
+    end = overlay._end_key(checker, periph, pins.__getitem__)
+    if (end['key'], end['gpio'], end['level']) != ('END_CALL', 1, 0):
+        raise BoardError(f'{name}: unexpected End wiring')
+    bridge = 's1d13732' if sirius else 's1d13716'
+    panel = 'ssd1286' if name in ('c75', 'me75', 'm75') else 'lr38826'
+    if name == 'cx75':
+        panel = 'pcf8882'
+    if (periph['GIMMICK']['type'], b.panel['type'], b.pmic['type'], b.pmic['addr']) != (
+            bridge, panel, 'd1094xx', 0x31):
+        raise BoardError(f'{name}: unexpected R65 peripherals')
+    if b.panel['type'] in ('ssd1286', 'pcf8882'):
+        b.panel.setdefault('width', 132)
+        b.panel.setdefault('height', 176)
+    return b
+
+
+def r65_files(out, *, shell, full=False):
+    """Generate the read-only R65 diagnostic. Only S66 uses the NSH pilot."""
+    boards = [r65_board(n) for n in (R65 if shell and not full else ['s66'])]
+    if len({b.straps for b in boards}) != len(boards):
+        raise BoardError('ambiguous R65 straps')
+    image = emit.Image(boards, images()[0], 'r65' if shell and not full else 's66', diagnostic=True)
+    tables = ['/* SPDX-License-Identifier: MIT */', '#include "board.h"', '']
+    extra_header = ''
+    for b in boards:
+        if b.name != 'sk65':
+            tables += emit.keypad_tables(b, b.name)
+            continue
+        codes = sorted({k for k, _, _ in b.keys + b.ru.keys if k.startswith('QWERTY_')})
+        extra_header = '\n'.join([
+            '#define FW89_SK65 1',
+            'enum fw89_expander_key {',
+            *(f'    FW89_KEY_{k} = FW89_KEY_COUNT + {i},' for i, k in enumerate(codes)),
+            '    FW89_KEY_EXPANDER_LIMIT,',
+            '};',
+            'extern const char *const fw89_expander_names[];',
+            'extern const struct fw89_board_key sk65ru_keys[59];', ''])
+        tables += [
+            'const char *const fw89_expander_names[] = {',
+            *(f'    "{k}",' for k in codes), '    0', '};',
+            'static const uint8_t sk65_slider[] = {3, 5};',
+            'static const struct fw89_board_dies sk65_dies[] = {',
+            '    {.cs = {{.vendor = 0x89, .device = 0x880d, .size_log2 = 25},',
+            '            {.vendor = 0x89, .device = 0x881c, .size_log2 = 25}}}};']
+        for name, keys in [('sk65', b.keys), ('sk65ru', b.ru.keys)]:
+            tables += [f'const struct fw89_board_key {name}_keys[] = {{',
+                       *(f'    {{FW89_KEY_{k}, {r}, {c}}},' for k, r, c in keys), '};']
+
+    tables += [
+        'static const struct fw89_board_dies r65_dies[] = {',
+        '        {.cs = {{.vendor = 0x89, .device = 0x880d, .size_log2 = 25}}}};',
+        'const uint8_t fw89_sgold_straps[] = {' + ', '.join(hex(b.straps) for b in boards) + '};',
+        'const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {',
+    ]
+    for b in boards:
+        tables += emit.r65_descriptor(b)
+    tables += ['};', '', emit.accessors()]
+    output = {
+        'board.h': emit.board_h(image, ROOT, diagnostic=True) +
+                   'extern const uint8_t fw89_sgold_straps[FW89_IMAGE_BOARDS];\n' + extra_header,
+        'board.c': '\n'.join(tables),
+        'defconfig.fragment': f'CONFIG_RAM_SIZE={boards[0].ram_size}\nCONFIG_FW89_BOARD="s66"\n'
+    }
+    out.mkdir(exist_ok=True, parents=True)
+    for name, data in output.items():
+        (out / name).write_text(data, encoding='utf-8')
 
 
 def main(argv=None):

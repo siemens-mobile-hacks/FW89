@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Exercise the S66 application image on a disposable copy of the Cingular control."""
+import argparse
+import filecmp
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+from PIL import Image
+
+from sgold_shell import Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
+
+sys.path.insert(0, str(ROOT))
+from tools.sgold.flasher import prepare  # noqa: E402
+from tools.sgold.layout_plan import MAX_RANGES  # noqa: E402
+from tools.sgold.full import package, validate  # noqa: E402
+
+# Hashes only. Never publish the control or images of its contents.
+SCREENS = {
+    'home': 'e2834fd83a95ff5af2608081c28681b70d5c6fc28c465061f02a13f227f16f6d',
+    'menu': 'af241ef57f004de117c5e0b1e7caa174bbafa469b59f3eddf4d8df2005091ec8',
+    'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
+    'files': '18570b7862e98b05f5e4e3976db6ad89392ea6ace97f2ee7e8a873029dcdfcfb',
+    'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
+    'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
+    'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
+    'settings': '7b8ea53fe7b00d127a133d1d9f2082f9f43e058d6c0f3d0af57e8b54ca7e540f',
+    'stock': '4ef3a00e855c1ae86c2d5c504b8126f82acfc72508f6641f2eb1bb8bdc3de1b8',
+    'picture': '33793add5b8a8249c4aa4e8a55febf888cfa44d1aeac67c31b795c1c578c05c5',
+    'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
+    'options': '13819ccc5426d201659fe00f30626eabe921fc82e05444712288049ecfdcd842',
+    'archive': 'f508b47ecd530feb94d9a3a276ef9d0f779f9f455f0e35a8e5eb02055c122905',
+    'midlet': '0044cae5f9e7faf217ba45b0bac4a7c7a81e31c50423fc8a0cebecb2593da55c',
+    'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
+}
+RAM_SCREENS = {
+    'options': 'f93b2975070b18d444c69cc4f8c9631943415619ae6be090c2e5006373d5d292',
+    'files': '3a69a14daa89eddd2bfad8e9d7234800044c19e253f0c4dd5d1c1acf892b99d2',
+    'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
+    'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
+    'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
+    'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
+    'menu': '698e61d0a08c91ed05fb82b035a42ef21d0e47b070cf92f899dfcf7eb5ab77b1',
+    'settings': 'f29f6613b83ca38b6be1593a7fcce1147bc88c7539cf74450606917cc37b2d45',
+}
+# Skip the clock, date and the blinking terminal cursor.
+REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110)}
+
+
+def check_ram_clock(log, trace):
+    checks = re.findall(r'imgcheck: ([ab]) ok, (\d+) pages \((\d+) bytes\) in \d+ us at (\d+) MHz', log)
+    require(len(checks) == 2 and checks[0][1:3] == checks[1][1:3] and
+            [(row[0], row[3]) for row in checks] == [('a', '26'), ('b', '104')],
+            f'wrong clock or CRC checks: {checks}')
+    tick = re.search(r'tick: GPTU0 (\d+) Hz against the STM', log)
+    # tick_due() uses elapsed STM time. An early overflow can cost one
+    # extra IRQ without losing a tick. Match sgold_nsh.py's S66 bounds.
+    irqs = re.search(r'tick: 100 ticks in (\d+) GPTU0 interrupts', log)
+    require(tick and abs(int(tick[1]) - 26000000) <= 520000, 'GPTU0 frequency')
+    require(irqs and abs(int(irqs[1]) - 100) <= 3, 'expected about 100 IRQs per 100 ticks')
+
+    writes = re.findall(r'\[(?:EBU|CGU|SCU)\] WRITE\[4\] (\w+): (\w+) .*?PC: (\w+)', trace)
+    # The early ID probe also uses a protected alias. Select the final switch.
+    addresses = {'F00000E0', 'F0000120', 'F00000A0', 'F0000080', 'F0000040', 'F0000048',
+                 'F0000088', 'F00000C8', 'F0000050', 'F0000060', 'F4400044'}
+    start = max(i for i, (addr, val, _) in enumerate(writes)
+                if addr == 'F00000E0' and val == '80520637')
+    bus = [(a, v, pc) for a, v, pc in writes[start:] if a in addresses or a.startswith('F45000A')]
+    expected = [('F00000E0', '80520637'), ('F0000120', 'FFFFFFFF'),
+                ('F00000A0', 'A0000011'), ('F0000080', 'A0000010'),
+                ('F0000040', '00001A06'), ('F0000040', '00000A06'),
+                ('F45000A0', '01070000'), ('F45000A0', '00030000'),
+                ('F45000A0', '00030001'), ('F45000A0', '00030101'),
+                ('F45000AC', '20000000'), ('F45000AC', '20000002'),
+                ('F45000AC', '20000102'), ('F45000A8', '00200000'),
+                ('F45000A8', '00200002'), ('F45000A8', '00220002'),
+                ('F45000AC', '2000C102'), ('F45000AC', '2000C122'),
+                ('F45000AC', '2000E122'), ('F4400044', '000000F1'),
+                ('F0000040', '00000E06'), ('F0000040', '00000A06')]
+    settings = [('F45000AC', value) for value in ('2000F122', '2000F322', '2000F122', '2000E122')]
+    enter = [('F45000A4', '22000812'), ('F45000A0', '00030505'), ('F45000A8', '00420002')]
+    leave = [('F45000A8', '00220002'), ('F45000A0', '00030101'), ('F45000A4', '22000012')]
+    require([(a, v) for a, v, _ in bus] == expected + enter + leave + settings and
+            all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
+            f'unexpected S66 clock path: {bus}')
+
+
+def exercise(name, flash, ram=None):
+    con = Console(name)
+    path = con.log.parent
+
+    screens = {**SCREENS, **RAM_SCREENS} if ram else SCREENS
+    regions = {**REGIONS, 'settings': (0, 16, 132, 102), 'power': (0, 120, 132, 176)} if ram else REGIONS
+
+    def screen(label):
+        out = path / (label + '.png')
+        deadline = time.monotonic() + (90 if label == 'midlet' else 12)
+        while True:
+            require(not re.search(FAULT, con.text()), con.text()[-400:])
+            subprocess.run([*EMU, 'shot', name, out], check=True, stdout=subprocess.DEVNULL)
+            with Image.open(out) as im:
+                require(im.size == (132, 176), 'wrong panel dimensions')
+                region = im.convert('RGB').crop(regions.get(label, (0, 16, 132, 176)))
+            digest = hashlib.sha256(region.tobytes()).hexdigest()
+            if digest == screens[label]:
+                return
+            require(time.monotonic() < deadline, f'{label}: got {digest}, see {out}')
+            time.sleep(.4)
+
+    def press(key, count=1, ms=100):
+        for _ in range(count):
+            before = len(con.text())
+            monitor(name, f'sendkey {key} {ms}')
+            wait(con, r'sgold: \w+ release', before)
+            time.sleep(.35 if ram else .2)
+
+    def files():
+        if ram:
+            press('down')
+        press('kp_enter')
+        screen('stock')
+        press('down', 3)
+        press('kp_enter', 3)
+        screen('picture')
+        press('kp_divide')
+        screen('fullscreen')
+        press('kp_divide')
+        screen('picture')
+        press('f2')
+        press('f1')
+        screen('options')
+        if ram:
+            press('down', 3)  # Copy to RAM
+            press('kp_enter', 2)
+            press('f1')
+            time.sleep(2)
+            press('f2', 3)
+            press('up')
+            press('kp_enter')
+            press('down')
+            press('f1')
+        press('down', 7)  # Create ZIP
+        press('kp_enter')
+        screen('archive')
+        press('f2')
+        press('down')
+        press('kp_enter')
+        screen('archive')
+        press('f1')  # Extract into a new .out folder
+        press('f1')
+        time.sleep(1)
+        press('f2', 2)
+        press('up')
+        press('kp_enter', 2)
+        screen('picture')
+
+    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+        '--sim', 'none', '--trace-io', 'GPIO,PMIC,EBU,CGU,SCU' if ram else 'GPIO,PMIC',
+        '--trace-time', *(['--wait-serial'] if ram else []))
+    try:
+        if ram:
+            from ramboot_test import boot
+            errors = []
+            boot(name, ram, 921600, 'fw89_main: ui 0|PANIC|Assertion failed', 180, errors)
+            require(not errors, str(errors))
+            time.sleep(2)
+            require(not re.search(r'fw89_main: (powerd|telephony) ', con.text()),
+                    'unexpected hardware service')
+        else:
+            wait(con, 'input: END released')
+            wait(con, 'fw89_main: ui 0')
+        log = con.text()
+        for marker in (('board=s66 hwid=333 cpu=104 os=nuttx ram-boot (full, no flash writer) ram=8M',
+                        'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
+                        'fw89_main: javad 0', 'fw89_main: mediad 0',
+                        'fw89_main: dsp deferred', 'fw89_main: audiod 0',
+                        'sgold: /tmp /data /cache /config in RAM',
+                        'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, SieFFS) ram=8M',
+                       'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
+                       'fw89_main: audiod 0',
+                       'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
+                       'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
+                       'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
+            require(marker in log, f'missing {marker}')
+        if ram:
+            mounts = re.findall(r'(\d+) records, 0 repaired, read only\s+sgold: (/stock\S*) read-only', log)
+            require(mounts == [('21102', '/stock'), ('156', '/stock-cache'), ('1572', '/stock-config')],
+                    f'unexpected mounts {mounts}')
+        else:
+            mounts = re.findall(r'(\d+) records, 0 repaired\s+sgold: (/\S+) mounted', log)
+            require(mounts == [('21102', '/data'), ('156', '/cache'), ('1572', '/config')]
+                    and 'in RAM' not in log,
+                    f'unexpected mounts {mounts}')
+        screen('home')
+        if ram:
+            press('kp_enter')
+            screen('menu')
+            press('down', 3)
+            press('kp_enter')
+            screen('settings')
+            press('down', 3)
+            press('kp_enter')
+            press('up')
+            press('kp_enter')
+            press('f2')  # Cancel first. The trace must show only one activation.
+            press('kp_enter')
+            press('f1')
+            screen('fast')
+            press('f4')
+            screen('home')
+        apps = ('music', 'files', 'java', 'settings') if ram else (
+            'music', 'files', 'browser', 'java', 'terminal', 'settings')
+        for i, app in enumerate(apps):
+            print(f'app {app}', flush=True)
+            press('kp_enter')
+            if i:
+                press('down')
+            else:
+                if ram:
+                    press('up', 3)
+                screen('menu')
+            press('kp_enter')
+            screen('fast' if ram and app == 'settings' else app)
+            if ram and app == 'settings':
+                for direction in ('down', 'down', 'down', 'up', 'up'):
+                    press(direction)
+                    press('kp_enter')
+            if app == 'files':
+                files()
+            if app == 'java':
+                press('down', 2)
+                press('kp_enter')
+                screen('midlet')
+                press('kp_enter')
+                screen('players')
+            press('f4')
+            screen('home')
+        require('javad: hidden' in con.text(), 'Java surface still visible')
+        press('f4')
+        if ram:
+            screen('home')
+            wait(con, 'S66 backlight off 07=09', len(con.text()), timeout=60)
+            press('down')
+            screen('home')
+            press('f4', ms=1050)
+            screen('power')
+            press('f2')
+            screen('home')
+            require('ui: sync' not in con.text(), 'shutdown on cancel')
+            press('f4', ms=1050)
+            screen('power')
+            press('kp_enter')
+            wait(con, 'power: S66 power-off requested')
+            require('ui: sync' in con.text(), 'missing RAM shutdown sync')
+        else:
+            press('kp_enter')
+            wait(con, 'power: S66 power-off requested')
+            require('powerd: sync' in con.text(), 'missing sync')
+    finally:
+        run(*EMU, 'stop', name)
+    trace = (path / 'trace.log').read_text(errors='replace')
+    gaps = wadog_intervals(trace)
+    require(sum(gaps) > (60 if ram else 30) and min(gaps) >= WINDOW_S[0] and max(gaps) <= WINDOW_S[1],
+            f'watchdog lease or timing: {gaps[:4]}')
+    writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
+    if ram:
+        from sgold_nsh import check_s66_ram_light
+        log = con.text()
+        require('S66 keys poll' in log and 'S66 keys recovered' not in log,
+                'expected real keypad interrupts throughout normal operation')
+        require(re.search(r'S66 keys poll .*irq=[1-9]\d*', log),
+                'keypad interrupt counter did not advance')
+        require('sgold: DSP mask' not in log.split('fw89_main: ui 0')[0],
+                'audio hardware started before UI was ready')
+        check_ram_clock(log, trace)
+        require(writes[-1:] == ['0E: 14'] and writes.count('0E: 14') == 1,
+                f'expected one final POWER request: {writes[-4:]}')
+        check_s66_ram_light(trace.replace('[PMIC] WRITE[1] 0E: 14', ''))
+    else:
+        require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
+    print(f'app watchdog {sum(gaps):.1f}s, longest gap {max(gaps):.3f}s')
+
+
+def reject_bad_stream(name, base, image, tmp):
+    # Flip one payload byte in the disposable input. The S66 data and descriptors stay intact.
+    changed = bytearray(base)
+    changed[0x11A888D] ^= 1
+    flash = tmp / 'unsupported.bin'
+    package('s66', changed, image, flash)
+    con = Console(name)
+    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+        '--sim', 'none', '--trace-io', 'DSP,SCU', '--trace-time')
+    try:
+        wait(con, 'ui: storage settings.drive_io')
+        require('sgold: invalid audio or calibration' in con.text(), 'damaged DSP stream accepted')
+        require('sgold: /data mounted' not in con.text(), 'unexpected mount after a resource error')
+        require('fw89_main: audiod 0' not in con.text(), 'audio started despite invalid DSP stream')
+    finally:
+        run(*EMU, 'stop', name)
+    package('s66', changed, image, con.log.parent / 'flash.bin', verify=True)
+    trace = (con.log.parent / 'trace.log').read_text(errors='replace')
+    require('[DSP] WRITE' not in trace, 'DSP writes before validation')
+
+
+def check_restored_data(base, image, used, tmp):
+    restored = tmp / 'restored-after-run.bin'
+    package('s66', base, image, used, restore=restored, after_run=True)
+    actual = used.read_bytes()
+    expected = bytearray(base)
+    expected[0x260000:0x800000] = actual[0x260000:0x800000]
+    expected[0x1800000:] = actual[0x1800000:]
+    require(expected != base, 'no persistent edits')
+    require(restored.read_bytes() == expected, 'restoring the OS lost filesystem edits')
+    try:
+        package('s66', base, image, used, verify=True)
+    except ValueError:
+        pass
+    else:
+        raise ValueError('strict verification accepted a used flash')
+    # The EEPROM ends just before FFS_B. Post-run mode must still check it.
+    changed = bytearray(actual)
+    changed[0x25FFFF] ^= 1
+    bad = tmp / 'bad-eeprom.bin'
+    bad.write_bytes(changed)
+    try:
+        package('s66', base, image, bad, verify=True, after_run=True)
+    except ValueError:
+        return
+    raise ValueError('post-run verification accepted an EEPROM edit')
+
+
+def check_flasher(base, image, flash, tmp):
+    def apply(start, directory):
+        result = bytearray(start)
+        for path in sorted(directory.glob('*.bin')):
+            offset = int(path.stem.split('_From_')[1], 16) << 16
+            result[offset:offset + path.stat().st_size] = path.read_bytes()
+        return result
+
+    kit = tmp / 'flasher'
+    prepare(base, image, kit)
+    installed = apply(base, kit / 'install')
+    require(installed == flash.read_bytes(), 'Flasher offsets do not reproduce emulator image')
+    require(apply(installed, kit / 'undo-os-only') == base, 'OS rollback mismatch')
+    for lo, hi in MAX_RANGES:
+        installed[lo:hi] = b'X' * (hi - lo)
+    current = tmp / 'reset.bin'
+    current.write_bytes(installed)
+    restore = tmp / 'recovery'
+    prepare(base, image, restore, recover=current)
+    require(apply(installed, restore / 'restore-original') == base, 'full recovery mismatch')
+    installed[0x220000] ^= 1
+    current.write_bytes(installed)
+    try:
+        prepare(base, image, tmp / 'unexpected', recover=current)
+    except ValueError:
+        return
+    raise ValueError('accepted an unexpected EEPROM change during recovery')
+
+
+def reject_bad_layout(base, image):
+    changed = bytearray(base)
+    # Label pointers, counts, table pointers, names and sector pairs.
+    for offset in (0x83a864, 0x83a878, 0x83a87c, 0x83a99f, 0x83a468, 0x83a7d0,
+                   0x83a7d8, 0x83a458, 0x83a460, 0x83a730, 0x83a750,
+                   0x83a8a8, 0x83a9a3, 0x83a8d4, 0x83a9a9):
+        changed[offset] ^= 1
+        try:
+            validate('s66', changed, image)
+        except ValueError:
+            pass
+        else:
+            raise ValueError(f'accepted unexpected stock layout at {offset:#x}')
+        changed[offset] ^= 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--name', required=True)
+    parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--ram', action='store_true')
+    args = parser.parse_args()
+    if not args.no_build:
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
+            *(['--ram'] if args.ram else []))
+    if args.ram:
+        flash = Path(os.environ['FW89_FULLFLASH_S66'])
+        exercise(args.name, flash, ROOT / 'build/sgold-132x176-ram/fw89-s66.bin')
+        require(filecmp.cmp(flash, Console(args.name).log.parent / 'flash.bin', shallow=False),
+                'NOR changed')
+        print('PASS S66 RAM applications, storage, MIDlet, backlight and unchanged NOR')
+        return
+    base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
+    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
+        flash, original = Path(tmp) / 'test.bin', Path(tmp) / 'restore.bin'
+        package('s66', base, image, flash)
+        reject_bad_layout(base, image)
+        check_flasher(base, image, flash, Path(tmp))
+        package('s66', base, image, flash, restore=original)
+        require(original.read_bytes() == base, 'restoration mismatch')
+        reject_bad_stream(args.name + '-bad', base, image, Path(tmp))
+        try:
+            exercise(args.name, flash)
+        finally:
+            # emu.py --rw retains mutations in its own run directory.
+            used = Console(args.name).log.parent / 'flash.bin'
+            package('s66', base, image, used, verify=True, after_run=True)
+        check_restored_data(base, image, used, Path(tmp))
+    print('PASS S66 applications, storage, MIDlet, PMIC request, restoration and unchanged non-FFS regions')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        sys.exit(f'FAIL {exc}')

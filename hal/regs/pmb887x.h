@@ -10,7 +10,7 @@
  * file provides the helper macros the generated header uses. The bsp's gen/ also has a board.h:
  * boardgen's output directory must come before it.
  *
- * Both version 1 phones have a PMB8876.
+ * Only the SGOLD-specific startup translation unit selects the PMB8875 header.
  */
 #pragma once
 
@@ -20,4 +20,8 @@
 #define GENMASK(h, l) ((~0U << (l)) & (~0U >> (31 - (h))))
 #define MMIO32(addr)  (*(volatile uint32_t *)(addr))
 
+#ifdef FW89_REGS_PMB8875
+#include <pmb8875_regs.h>
+#else
 #include <pmb8876_regs.h>
+#endif

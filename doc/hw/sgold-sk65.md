@@ -1,0 +1,45 @@
+# SK65 emulator diagnostic
+
+[Stock v50](sgold-stock.md), same 64 MiB base on siemens-sk65 and
+siemens-sk65ru. Numbers below are hexadecimal unless noted.
+
+1. Both BSP profiles have 16 MiB CS1, CS0 0089:880D and CS2 0089:881C
+   (each 32 MiB). Stock BC65 0200, SK65 at 210, first four HW_DET
+   inputs high (A0979264). Numeric HWID unknown. Do not infer layout
+   from straps. EEPROM descriptors are in [the flash table](sgold-flash.md).
+2. Serial DIF clock at A0A2AFA0, TB A0A2AC24. P23/24 = 0210, P25/26
+   manual RS and CS (A0979278). P52 low, high at A0979528, 32 ms to
+   the first FDFD. The LR38826 receives the same 16-bit command and
+   RGB565 format as S66. The SK65 BSP routes the panel directly, with
+   no S1D bridge. The earlier 8-bit TB traffic has no bridge recipient.
+3. The COP8TAC5XLQ8 sits at I2C 51. P40 reset low (A09791AC), P7
+   input 0003 and P40 high (A0979278), brief low-high at A0979528.
+   I2C_BUSCON A0007E11 (A097B894). Stock starts with D0 status and
+   reads 20 for events, writing 20A2 then repeating start with A3
+   (A09E03F8, A09E017C). Read up to 16 bytes, zero ends valid data
+   (A09DFD3C / A09DFE0C). The active-low P7 reports queued events.
+4. Disposable stock capture with GPIO and I2C trace and keypad Center,
+   Q, Up and F2. Press/release pairs F7/77, 83/03, 87/07, 88/08.
+   The boot-time End key gives A9/29. Bit 7 marks a press. In BSP
+   [out,in] coordinates bits 6..4 count rows starting at 2 modulo 8,
+   low nibble counts columns starting at 1, ground contact uses 9.
+   Both layouts are defined in the BSP, including different placements
+   for Shift, punctuation and letters. Closed P3 and open P5 are inputs
+   0003 (A0979278) from the two TLE4913 switches.
+5. The RU BSP inherits SHIFT_LEFT at [0,0] and assigns SHIFT_RIGHT
+   to that same contact. Report this as one Shift key, independently
+   of which emulator key closes it. Reject any other duplicate.
+   Volume uses BSP ground index 10. Each layout has 59 matrix
+   contacts plus End. The user-selectable code set is larger than
+   the matrix driver's 64-bit key mask. Keep the existing SDK IDs
+   and pass expander events individually to the same input timers.
+6. The diagnostic package may carry an eight-byte layout trailer right
+   after the shared image, within its bounded firmware area. The bytes
+   are SK65-US followed by zero, or SK65-RU followed by zero. The
+   length at 5C refers to the shared image alone. Its SHA and CRCs
+   remain intact. A plain shared payload defaults to the US layout.
+7. The cable package ends at A808B76C in the pilot. BSS spans A80890A0
+   to A80EEA90, so capture layout during early board detection alongside
+   the other facts in retained internal SRAM. The cable loader must pass
+   the full package. Both Hall signals are active low. The emulator starts
+   open (P3/P5 levels 1/0), moves through 1/1, then reaches 0/1 closed.

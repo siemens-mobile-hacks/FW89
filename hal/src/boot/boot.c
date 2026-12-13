@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include <hal/boot.h>
+#include <hal/wdt.h>
 #include <hal/usart.h>
 #include <pmb887x.h>
 
@@ -30,6 +31,7 @@ static void copy_ramfunc(void) {
 	__asm__ volatile("mcr p15, 0, %0, c7, c5, 0" : : "r"(0) : "memory");
 }
 
+#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
 #ifndef FW89_RAMBOOT
 /* No flash fetch between the EBU clock switch and the final flash timings. */
 static HAL_RAMFUNC void clocks_and_memory(const struct hal_boot_ebu *e) {
@@ -70,9 +72,17 @@ static void dma_stop(void) {
 	DMAC_ERR_CLEAR = 0xFF;
 }
 
+#endif
+
 uint32_t hal_boot_early(void) {
 	uint32_t flags = 0;
 
+#ifdef FW89_DIAG_132
+	/* Only the common SCU, watchdog and timer registers before family detection. */
+	uint32_t chip = SCU_CHIPID & SCU_CHIPID_CHIPD;
+	if (chip != SCU_CHIPID_CHIPD_PMB8875 && chip != SCU_CHIPID_CHIPD_PMB8876)
+		hal_board_detect(0);
+#endif
 	if (!hal_scu_wdt_disable())
 		flags |= HAL_BOOT_SCU_WDT_ON;
 	hal_stm_init();
@@ -90,9 +100,39 @@ uint32_t hal_boot_early(void) {
 	/* Which phone this is, before anything board-specific (D84); the board's flash timings then
 	 * go to the SRAM stack, as nothing may read the flash or SDRAM during the clock switch. */
 	const struct fw89_board *board = hal_board_detect(console_baud);
+#ifdef FW89_DIAG_132
+	if (board->chip == SCU_CHIPID_CHIPD_PMB8875) {
+#ifdef FW89_S66_RAM
+#ifdef FW89_SGOLD_ONLY
+		if (board->ram_size > FW89_BOARD_RAM_SIZE)
+			hal_sgold_expand_ram();
+#endif
+#ifdef FW89_S66_RAM_104
+		uint32_t timing;
+		if (!hal_s66_ram_ready(board, &timing)) {
+			hal_usart0_puts("S66: unexpected cable clock or memory layout, stopping\r\n");
+			hal_usart0_flush();
+			hal_pmic_wdt_force_off(true);
+		}
+		if (timing)
+			hal_s66_ram_clocks(timing);
+		else {
+			hal_usart0_puts("S66: keeping cable clock 26 MHz, no bus switch\r\n");
+			hal_usart0_flush();
+		}
+#endif
+		hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
+#else
+		hal_sgold_start();
+#endif
+		return flags;
+	}
+#endif
+#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
 	struct hal_boot_ebu ebu = *hal_boot_ebu_for(board);
 	clocks_and_memory(&ebu);
 	dma_stop();
+#endif
 #ifdef FW89_RAMBOOT
 	hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
 #endif

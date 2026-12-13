@@ -105,13 +105,32 @@ void files_card_changed(struct files *f) {
 
 /* --- Drives --------------------------------------------------------------------------------- */
 
+/* The stock volume is a source only. Keep the destination picker unchanged. */
+static int drive_at(unsigned row) {
+#ifdef FW89_DIR_STOCK
+	if (row == 1)
+		return DRIVE_STOCK;
+#endif
+	return (int)row;
+}
+
 static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[48];
 	uint64_t avail, total;
 	struct fw89_status st;
 	r->icon = i == DRIVE_CARD ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
-	r->label = files_drive_name((int)i);
+	int drive = drive_at(i);
+	r->label = files_drive_name(drive);
+	if (drive == DRIVE_STOCK) {
+		r->icon = FW89_ICON_DEVICE_MOBILE;
+		r->sub = fw89_tr("files.read_only");
+		return;
+	}
+	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE) {
+		r->sub = fw89_tr("files.temporary");
+		return;
+	}
 	if (files_space((int)i, &avail, &total, NULL)) {
 		files_free_text(sub, sizeof(sub), avail);
 		r->sub = sub;
@@ -128,14 +147,16 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void drives_build(fw89_screen *s) {
 	files_front(s);
 	fw89_title(s, fw89_tr("files.name"));
-	fw89_list(s, fw89_has_card_slot() ? 2 : 1, FW89_ROW_DOUBLE, drives_row, 0);
+	bool second = drive_at(1) == DRIVE_STOCK ? files_drive_ready(DRIVE_STOCK) : fw89_has_card_slot();
+	fw89_list(s, second ? 2 : 1, FW89_ROW_DOUBLE, drives_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void drives_activate(fw89_screen *s, unsigned row) {
 	struct fw89_status st;
-	if (files_drive_ready((int)row)) {
-		files_push_folder(fw89_screen_app(s), files_drive_root((int)row));
+	int drive = drive_at(row);
+	if (files_drive_ready(drive)) {
+		files_push_folder(fw89_screen_app(s), files_drive_root(drive));
 		return;
 	}
 	fw89_status_get(&st);
@@ -214,7 +235,8 @@ static void folder_build(fw89_screen *s) {
 	if (!d->n) {
 		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.folder_empty"),
 		        fw89_tr("files.folder_empty_hint"));
-		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
+		const char *options = files_drive_of(d->path) == DRIVE_STOCK ? NULL : fw89_tr("ui.options");
+		fw89_softkeys(s, options, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
 	fw89_list(s, d->n, FW89_ROW_DOUBLE, folder_row, 0);
@@ -265,9 +287,11 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 			files_ask_install(s, p);
 	} else if (files_is_document(e->name)) {
 		fw89_app_start("documents", p);
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	} else if (fw89_video_name(e->name) || fw89_video_probe(p)) {
 		/* A video, by its extension or its first bytes; Back from the player returns here. */
 		fw89_app_start("video", p);
+#endif
 	} else if (fw89_picture_name(e->name) ||
 	           fw89_picture_probe(p, &(struct fw89_picture_info){0}) == 0) {
 		/* A picture, by its extension or its first bytes; Back from the viewer returns here. */

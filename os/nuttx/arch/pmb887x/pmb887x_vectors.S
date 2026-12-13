@@ -25,7 +25,7 @@ pmb887x_vector_start:
 .Lreset:	.word	__start
 .Lundef:	.word	arm_vectorundefinsn
 .Lsvc:		.word	arm_vectorsvc
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 /* Faults on paged memory first (pmb887x_pgfault.S, D89); the rest go on to NuttX's. */
 .Lpabort:	.word	pmb887x_vectorprefetch
 .Ldabort:	.word	pmb887x_vectordata

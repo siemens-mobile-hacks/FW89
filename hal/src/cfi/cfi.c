@@ -60,14 +60,42 @@ static HAL_ALWAYS_INLINE void irq_restore(uint32_t cpsr) {
 	cfi_irq_restore(cpsr);
 }
 
-#ifndef FW89_RAMBOOT
+#if !defined(FW89_RAMBOOT) && !defined(CFI_S66)
 /* The board's data region, out of its descriptor in the flash (hal_cfi_probe()): this check runs
  * while a die is busy. */
 static uint32_t data_start, data_size;
 #endif
 
+#ifdef CFI_S66
+/* S66-only bounds, doc/hw/sgold-ffs.md. The extra banks are eligible only
+ * for an explicitly formatted FW89 volume. Keep this in SRAM during writes. */
+static bool s66_pool;
+HAL_RAMFUNC void hal_cfi_s66_pool(bool enabled) {
+	s66_pool = enabled;
+}
+
+static HAL_ALWAYS_INLINE bool within(uint32_t addr, uint32_t len, uint32_t lo, uint32_t hi) {
+	return addr >= lo && addr < hi && len <= hi - addr;
+}
+
+HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len) {
+	if (!len)
+		return false;
+	if (within(addr, len, 0xa0260000u, 0xa0800000u) ||
+	    within(addr, len, 0xa1800000u, 0xa2000000u))
+		return true;
+	return s66_pool && (within(addr, len, 0xa0020000u, 0xa0080000u) ||
+	                    within(addr, len, 0xa00a0000u, 0xa0220000u) ||
+	                    within(addr, len, 0xa0e00000u, 0xa0fe0000u) ||
+	                    within(addr, len, 0xa1000000u, 0xa1180000u) ||
+	                    within(addr, len, 0xa11c0000u, 0xa2000000u));
+}
+#endif
+
 HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
-#ifdef FW89_RAMBOOT
+#ifdef CFI_S66
+	return hal_cfi_s66_ffs(addr, len);
+#elif defined(FW89_RAMBOOT)
 	const struct fw89_board *b = fw89_board();
 
 	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
@@ -199,6 +227,12 @@ HAL_RAMFUNC static uint16_t wait_ready(
 
 /* Ends an operation: clears the status register's errors and returns to read-array mode. */
 HAL_RAMFUNC static int finish(uint32_t addr, uint16_t sr) {
+#ifdef CFI_S66
+	/* A timed-out Intel operation may still be in progress. Leave busy
+	 * asserted so the S66 MTD quarantines the chip until reset. */
+	if (!(sr & HAL_CFI_SR_READY))
+		return HAL_CFI_ERR_TIMEOUT;
+#endif
 	int err = sr & HAL_CFI_SR_READY ? hal_cfi_decode_status(sr) : HAL_CFI_ERR_TIMEOUT;
 	uint32_t s = irq_mask();
 
@@ -363,7 +397,7 @@ HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
 HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 	if (query & 0xFFFF)
 		return HAL_CFI_ERR_PARAM;
-#ifndef FW89_RAMBOOT
+#if !defined(FW89_RAMBOOT) && !defined(CFI_S66)
 	data_start = fw89_board()->data_start;
 	data_size = fw89_board()->data_size;
 #endif
@@ -551,9 +585,13 @@ HAL_RAMFUNC static int program_chunk(
 			break;
 	}
 	if (!(sr & HAL_CFI_SR_READY)) {
+#ifdef CFI_S66
+		irq_restore(s);
+#else
 		put(addr, CMD_READ_ARRAY);
 		irq_restore(s);
 		g_busy = 0;
+#endif
 		return HAL_CFI_ERR_TIMEOUT;
 	}
 	put(addr, (uint16_t)(words - 1));

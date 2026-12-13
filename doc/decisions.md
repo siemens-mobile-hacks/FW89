@@ -3003,3 +3003,17 @@ before playback can restart. Hold, release, radio off and shutdown release the r
 The stock script chooses the handset path using the traced EL71 and S75 volume selectors
 ([audio-scripts.md](hw/audio-scripts.md) facts 48, 49 and 60). No call profile has been
 validated for headsets, loudspeaker or S68. Hardware speech remains unverified.
+
+## D92. Investigate a shared 132×176 image on PMB8875 and PMB8876
+
+2026-12-13, owner-requested port, starting with a diagnostic. D2 expands to the
+132×176 SGOLD phones, beginning with the S66. The first D84 experiment shares a
+bare flash executable with the S75 and S68. Production image selection stays
+unchanged pending tests. The original bootcore and EEPROM stay intact.
+
+D38 still applies. Initial SGOLD RAM diagnostics must have no persistent writes,
+including to stock FFS. The requested D66 exception is limited to staged SGOLD
+RAM bring-up. D83 hot-code placement needs an 8 MiB fit check before use and D89
+paging depends on verified card support. Neither is assumed for the diagnostic.
+Physical testing and installation remain owner-supervised and gated on emulator
+qualification. See [SGOLD startup](hw/sgold-startup.md).

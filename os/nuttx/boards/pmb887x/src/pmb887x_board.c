@@ -18,11 +18,15 @@
 #include <hal/boot.h>
 #include <hal/rtc.h>
 #include <hal/stm.h>
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+#include <platform/sgold_resources.h>
+#endif
 
 #include "chip.h"
 #include "board_init.h"
 #include "fw89_card.h"
 #include "fw89_data.h"
+#include "fw89_sgold_storage.h"
 #include "fw89_rom.h"
 #include "fw89_syslog.h"
 
@@ -34,12 +38,35 @@ static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOAR
 #define DATA_SECTIONS (FW89_FLASH_DATA_MIN_START & ~(MIB(1) - 1))
 
 const struct pmb887x_map g_pmb887x_map[] = {
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+        {0xa0000000, 0x20000, PMB887X_ROM_CACHED},
+        {0xa0020000, 0x60000, PMB887X_RAM_UNCACHED},
+        {0xa0080000, 0x20000, PMB887X_ROM_CACHED},
+        {0xa00a0000, 0x60000, PMB887X_RAM_UNCACHED},
+        {0xa0100000, MIB(1), PMB887X_RAM_UNCACHED},
+        {0xa0200000, 0x20000, PMB887X_RAM_UNCACHED},
+        {0xa0220000, 0x40000, PMB887X_ROM_CACHED},
+        {0xa0260000, 0xa0000, PMB887X_RAM_UNCACHED},
+        {0xa0300000, MIB(5), PMB887X_RAM_UNCACHED},
+        {0xa0800000, MIB(6), PMB887X_ROM_CACHED},
+        {0xa0e00000, MIB(1), PMB887X_RAM_UNCACHED},
+        {0xa0f00000, 0xe0000, PMB887X_RAM_UNCACHED},
+        {0xa0fe0000, 0x20000, PMB887X_ROM_CACHED},
+        {0xa1000000, MIB(1), PMB887X_RAM_UNCACHED},
+        {0xa1100000, 0x80000, PMB887X_RAM_UNCACHED},
+        {0xa1180000, 0x40000, PMB887X_ROM_CACHED},
+        {0xa11c0000, 0x40000, PMB887X_RAM_UNCACHED},
+        {0xa1200000, MIB(14), PMB887X_RAM_UNCACHED},
+#elif defined(CONFIG_PMB887X_SGOLD_DIAG)
+        {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
+#else
         /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; read-only, a store to them
          * faults before it reaches the bus (XIP in a flash image, the stock firmware in a RAM boot). */
         {FW89_FLASH_BASE, DATA_SECTIONS - FW89_FLASH_BASE, PMB887X_ROM_CACHED},
         /* Data banks: sieffs keeps its own copies in RAM, and CFI status reads must not be cached.
          * A RAM boot's stock FFS volumes lie here; the NOR driver writes nothing else (hal/cfi.h). */
         {DATA_SECTIONS, FW89_FLASH_BASE + FW89_FLASH_SIZE - DATA_SECTIONS, PMB887X_RAM_UNCACHED},
+#endif
         {HAL_SDRAM_BASE, FW89_BOARD_RAM_SIZE, PMB887X_RAM_CACHED},
         /* Internal SRAM shares the first MiB with VA 0, which stays unmapped. */
         {0x00080000, 0x00018000, PMB887X_RAM_CACHED},
@@ -80,9 +107,41 @@ void board_init_rngseed(void) {
 }
 #endif
 
+#if defined(CONFIG_PMB887X_SGOLD_DIAG) && defined(CONFIG_SYSTEM_NSH)
+#include <hal/sgold.h>
+
+static void s66_pattern(void) {
+	static uint16_t frame[176][132];
+	static const uint16_t bars[] = {0xf800, 0x07e0, 0x001f, 0xffe0, 0xf81f, 0x07ff};
+	for (unsigned y = 0; y < 176; y++)
+		for (unsigned x = 0; x < 132; x++) {
+			uint16_t color = bars[x / 22];
+			if (x == 0 || y == 0 || x == 131 || y == 175)
+				color = 0xffff;
+			else if (x < 16 && y < 16)
+				color = 0;
+			frame[y][x] = color;
+		}
+	bool ready = hal_sgold_display_init();
+	uint32_t start = hal_stm_us();
+	bool ok = ready && hal_sgold_display_write(0, 0, 132, 176, frame[0], 132);
+	uint32_t elapsed = hal_stm_us() - start;
+#ifdef FW89_S66_PULSE
+	bool light = ok && hal_s66_light_pulse();
+#else
+	bool light = ok && hal_sgold_light(true);
+#endif
+	syslog(LOG_INFO, "s66: LR38826 %d pattern %d in %u us light %d\n", ready, ok, (unsigned)elapsed, light);
+}
+#endif
+
 void board_late_initialize(void) {
 	fw89_syslog_initialize();
+#if !defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL)
 	pmb887x_power_initialize();
+#elif defined(CONFIG_SYSTEM_NSH)
+	s66_pattern();
+#endif
 #ifdef CONFIG_FS_PROCFS
 	int ret = nx_mount(NULL, "/proc", "procfs", 0, NULL);
 
@@ -93,7 +152,16 @@ void board_late_initialize(void) {
 #ifdef CONFIG_FS_ROMFS
 	fw89_rom_mount();
 #endif
-#ifdef CONFIG_FS_SIEFFS
+#ifdef CONFIG_PMB887X_SGOLD_FULL
+#ifndef CONFIG_FW89_RAMBOOT
+	if (!sgold_resources_load()) {
+		syslog(LOG_ERR, "sgold: invalid audio or calibration, storage disabled\n");
+		return;
+	}
+#endif
+	if (fw89_sgold_storage() < 0)
+		syslog(LOG_ERR, "sgold: storage mount failed\n");
+#elif defined(CONFIG_FS_SIEFFS)
 	fw89_data_mount();
 #endif
 #ifdef CONFIG_FS_FAT

@@ -55,6 +55,8 @@ const char *sdk_port_apps_dir(void);
 
 /* mediad announced a new library: the index is opened again before its next use (media.c). */
 void sdk_media_library_changed(void);
+/* Release both reader handles before unmounting storage. UI thread only. */
+void sdk_media_close_index(void);
 /* Host tests: where mediad keeps library.idx and thumbs.pack (default MEDIAD_CACHE_DIR). */
 void sdk_media_set_dir(const char *dir);
 

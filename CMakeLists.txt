@@ -103,6 +103,21 @@ function(fw89_add_layer_dirs pattern layer)
 	endforeach()
 endfunction()
 
+if(FW89_BOARD STREQUAL "sgold-132x176")
+	add_compile_definitions(FW89_SGOLD_FULL=1)
+	set(FW89_SGOLD_FULL ON)
+endif()
+
+if(FW89_BOARD STREQUAL "s66")
+	set(FW89_SGOLD_SHELL ON)
+	add_compile_definitions(FW89_SGOLD_SHELL)
+	fw89_add_layer(lib/text lib)
+	fw89_add_layer(lib/bus lib)
+	fw89_add_layer(services/audiod services)
+	fw89_add_layer(sdk sdk)
+	fw89_add_layer(ui ui)
+	fw89_add_layer(services/init init)
+else()
 # T5.1's decoders: third_party/codecs/ defines the decoder libraries (as ARM code, above);
 # services/audiod/ (found by the services glob) builds the registry on top of them.
 # pvmp3 and PV aacdec are C++ (no exceptions, RTTI or C++ runtime); the image still links as C.
@@ -138,6 +153,11 @@ endfunction()
 option(FW89_RAMBOOT "RAM-boot payload" OFF)
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1)
+	if(FW89_SGOLD_FULL)
+		# The 8 MiB S66 shares the in-RAM image with the Java heap and native reserve.
+		set(FW89_DEC_VORBIS OFF)
+		set(FW89_DEC_FLAC OFF)
+	endif()
 endif()
 
 # Telephony (D30, S8.3, D64, D66): every image of tools/fw89.py has it, RAM-boot payloads too. The Osmocom upper stack (third_party/siegsm/third_party/osmocom) with its one app, the mobile app
@@ -187,6 +207,10 @@ fw89_add_layer_dirs("ui" ui)
 fw89_add_layer_dirs("apps/*" apps)
 
 get_property(found GLOBAL PROPERTY FW89_APPS)
+if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
+	# Keep room for Music and phoneME on the 8 MiB cable target.
+	list(REMOVE_ITEM found terminal video browser)
+endif()
 list(SORT found)
 set(apps)
 foreach(app IN LISTS FW89_APP_ORDER found)
@@ -199,6 +223,8 @@ target_sources(fw89_ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c")
 foreach(app IN LISTS apps)
 	target_link_libraries(fw89_ui PRIVATE fw89_app_${app})
 endforeach()
+
+endif()
 
 foreach(t IN LISTS FW89_ARM_CODE)
 	get_target_property(type ${t} TYPE)

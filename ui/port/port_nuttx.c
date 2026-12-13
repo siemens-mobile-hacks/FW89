@@ -29,6 +29,9 @@
 #include "ui/port.h"
 #include "ui/ui.h"
 #include "ui_assert.h"
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#include "sgold_format.h"
+#endif
 
 #define BUF_ROWS    (UI_DENSITY_COMPACT ? 44 : 40)
 #define STACK_SIZE  16384
@@ -38,9 +41,17 @@
 /* A UI thread stuck this long switches the phone off (platform/watchdog.h). */
 #define WDT_TIMEOUT_MS 20000
 
+#ifdef FW89_SGOLD_FULL
+/* SGOLD transfers synchronously. Let LVGL finish rendering even a full
+ * invalidation before the first DIF word. Partial mode still bounds a
+ * small redraw to the changed area. Keep the 46,464-byte buffer in SDRAM. */
+static uint16_t buf1[UI_SCREEN_W * UI_SCREEN_H] __attribute__((aligned(4)));
+static uint16_t *const buf2 = NULL;
+#else
 /* Rendered here, sent by DMA (hal/dif cleans the D-cache first). */
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
 static uint16_t buf2[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
+#endif
 
 static sem_t flush_sem;
 static volatile bool flushing, flush_last;
@@ -79,9 +90,17 @@ void ui_port_freeze(void) {
 }
 
 void ui_port_switch_off(void) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	lv_mem_monitor_t mon;
+	lv_mem_monitor(&mon);
+	printf("ui: LVGL high water %lu/%lu\n", (unsigned long)mon.max_used,
+	        (unsigned long)mon.total_size);
+#endif
 	frozen = true;
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	if (ui_power_off())
 		return;
+#endif
 	printf("ui: sync\n");
 	fflush(stdout);
 	sync();
@@ -89,6 +108,7 @@ void ui_port_switch_off(void) {
 }
 
 void ui_port_restart(void) {
+#ifndef FW89_SGOLD_FULL
 	frozen = true;
 	if (ui_power_restart())
 		return;
@@ -96,11 +116,19 @@ void ui_port_restart(void) {
 	fflush(stdout);
 	sync();
 	power_restart();
+#endif
 }
 
 void ui_port_lit(void) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	/* The cable image has no ADC or powerd. The keypad thread handles
+	 * the idle timer and wake once the first frame reaches the display. */
+	if (display_backlight_set(1) < 0)
+		printf("ui: S66 backlight failed, continuing without light\n");
+#else
 	if (!ui_power_lit())
 		display_backlight_set(DISPLAY_BACKLIGHT_DEFAULT);
+#endif
 }
 
 static uint32_t tick_ms(void) {
@@ -243,6 +271,14 @@ static int setup(void) {
 
 	keys_fd = open("/dev/keys", O_RDONLY | O_NONBLOCK);
 	bus = bus_open(BUS_EP_UI, 0);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	if (ui_format_setup()) {
+		if (keys_fd < 0)
+			return -ENODEV;
+		ui_port_lit();
+		return 0;
+	}
+#endif
 	if (bus) {
 		bus_subscribe(bus, BUS_TOPIC_BATTERY);
 		bus_subscribe(bus, BUS_TOPIC_PLAYBACK);
@@ -278,12 +314,23 @@ static void *ui_thread(void *arg) {
 	int wdt = watchdog_register("ui", WDT_TIMEOUT_MS);
 	for (;;) {
 		watchdog_beat(wdt);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+		if (!frozen && ui_format_pending()) {
+			ui_format_run(keys_fd, wdt, bus);
+			continue;
+		}
+#endif
 		uint32_t next = LV_NO_TIMER_READY;
 		if (!ui_core_paused() && !frozen)
 			next = lv_timer_handler();
 		struct input_event ev;
-		while (keys_fd >= 0 && read(keys_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
+		while (keys_fd >= 0 && read(keys_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
 			key_in(&ev);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+			if (ui_format_pending())
+				break;
+#endif
+		}
 		if (ui_core_new_front() && !ui_core_paused() && !frozen)
 			lv_refr_now(NULL);
 		bus_in();

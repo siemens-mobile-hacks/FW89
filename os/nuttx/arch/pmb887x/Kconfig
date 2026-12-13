@@ -45,3 +45,20 @@ config PMB887X_FIQ_SELFTEST
 		first timer tick.
 
 endif
+
+config PMB887X_SGOLD_DIAG
+	bool "PMB8875 diagnostic"
+	depends on PMB887X
+	default n
+	---help---
+		Boot the PMB8875 diagnostic. No paging, card, flash
+		writers or RTC. I2C is limited to panel light and PMIC ID.
+		See doc/hw/sgold-s66-peripherals.md.
+
+config PMB887X_SGOLD_FULL
+	bool "S66 application image"
+	depends on PMB887X_SGOLD_DIAG
+	default n
+	---help---
+		Extend the read-only PMB8875 port with the regular application
+		framework and keep all persistent stock data intact.

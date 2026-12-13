@@ -17,8 +17,16 @@
 #include <powerd/powerd.h>
 
 #include "ui/core.h"
+#include "fw89_build.h"
+#include <platform/board.h>
 
 #define APP_MAX 16
+
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+#define S66_RAM_UI 1
+#else
+#define S66_RAM_UI 0
+#endif
 
 static struct fw89_app apps[APP_MAX];
 static unsigned napps;
@@ -72,6 +80,23 @@ static int32_t thumb_h(void) {
 	return (UI_SCREEN_H * (UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
 }
 
+#if defined(FW89_SGOLD_SHELL) || defined(FW89_SGOLD_FULL)
+/* Move green to the high half so the RGB565 channels have room for
+ * four samples plus a rounding bias without carrying into each other. */
+static inline uint32_t spread565(uint16_t px) {
+	return (px | ((uint32_t)px << 16)) & 0x07e0f81fu;
+}
+
+static void half_row(uint16_t *dst, const uint16_t *top, const uint16_t *bottom, int32_t width) {
+	for (int32_t x = 0; x < width; x++, top += 2, bottom += 2) {
+		uint32_t sum = spread565(top[0]) + spread565(top[1]) + spread565(bottom[0]) +
+		               spread565(bottom[1]) + spread565(0x1042);
+		uint32_t avg = (sum >> 2) & 0x07e0f81fu;
+		dst[x] = (uint16_t)(avg | (avg >> 16));
+	}
+}
+#endif
+
 /* The app's screen as it was, shrunk for the switcher (box filter, RGB565). */
 static void snapshot(struct fw89_app *a, fw89_screen *s) {
 	if (!s->obj)
@@ -97,6 +122,14 @@ static void snapshot(struct fw89_app *a, fw89_screen *s) {
 		a->thumb = lv_malloc((size_t)(tw * th) * 2);
 	if (a->thumb) {
 		for (int32_t y = 0; y < th; y++) {
+#if defined(FW89_SGOLD_SHELL) || defined(FW89_SGOLD_FULL)
+			if (sw == tw * 2 && sh == th * 2) {
+				const uint8_t *p = db->data + 2 * y * db->header.stride;
+				half_row(a->thumb + y * tw, (const uint16_t *)p,
+				        (const uint16_t *)(p + db->header.stride), tw);
+				continue;
+			}
+#endif
 			int32_t y0 = y * sh / th, y1 = (y + 1) * sh / th;
 			for (int32_t x = 0; x < tw; x++) {
 				int32_t x0 = x * sw / tw, x1 = (x + 1) * sw / tw;
@@ -170,6 +203,10 @@ static void leave_fg(void) {
 }
 
 static int open_app(struct fw89_app *a, struct fw89_app *ret) {
+	if (UI_SHELL_ONLY && !a->def->create) {
+		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
+		return -ENOSYS;
+	}
 	if (fg == a)
 		return 0;
 	leave_fg();
@@ -396,6 +433,13 @@ void fw89_screen_pop(fw89_screen *s) {
 }
 
 int fw89_app_start(const char *id, const char *arg) {
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	/* System-owned prompt. It must never remain in the app switcher. */
+	if (fg && !strcmp(fg->def->id, "settings") && !strcmp(id, "storage-setup")) {
+		ui_format_prompt();
+		return 0;
+	}
+#endif
 	struct fw89_app *a = app_by_id(id);
 	if (!a)
 		return -ENOENT;
@@ -561,7 +605,7 @@ void ui_home_playback(void) {
 static void home_body(fw89_screen *s, lv_obj_t *body) {
 	(void)s;
 	int h, m, wd, md, mo, y;
-	char buf[32];
+	char buf[48];
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	lv_obj_t *c = ui_col(body, 0);
 	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
@@ -570,6 +614,21 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 
+	if (UI_SHELL_ONLY || S66_RAM_UI) {
+		struct platform_board_device device;
+		platform_board_device(&device);
+		snprintf(buf, sizeof(buf), "Siemens %s", device.model);
+		ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
+		ui_label(c, UI_T_TITLE, UI_C_TEXT, "FW89");
+		ui_label(c, UI_T_CAPTION, UI_C_TEXT2, FW89_BUILD_COMMIT);
+		if (S66_RAM_UI) {
+			char amount[40];
+			ui_free_text(amount, sizeof(amount), ui_heap_free());
+			snprintf(buf, sizeof(buf), "RAM %s", amount);
+			ui_label(c, UI_T_CAPTION, UI_C_TEXT2, buf);
+		}
+		return;
+	}
 	lv_obj_t *clk = ui_row(c, UI_SPACE_S);
 	lv_obj_set_style_flex_cross_place(clk, LV_FLEX_ALIGN_END, 0);
 	if (ui_status.h24)
@@ -606,7 +665,12 @@ static void home_build(fw89_screen *s) {
 	s->wall = true;
 	s->noclock = true;
 	s->body = UI_BODY_CUSTOM;
-	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
+	if (UI_SHELL_ONLY) {
+		fw89_softkeys(s, NULL, FW89_ICON_SQUARES_FOUR, NULL);
+		return;
+	}
+	fw89_softkeys(s, ui_tr(S66_RAM_UI ? "j2me.name" : "ui.music"), FW89_ICON_SQUARES_FOUR,
+	        ui_tr("ui.files"));
 }
 
 /* Starts Music in the background when playback starts outside it (doc/ui/README.md, "Running
@@ -670,6 +734,11 @@ static void power_chosen(fw89_screen *s, int index) {
 }
 
 static void power_menu(fw89_screen *s) {
+	if (S66_RAM_UI) {
+		const char *items[] = {ui_tr("ui.switch_off")};
+		fw89_sheet(s, ui_tr("ui.power_menu"), items, 1, 0, power_chosen);
+		return;
+	}
 	const char *items[] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
 	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off")};
 	fw89_sheet(s, ui_tr("ui.power_menu"), items, 3, 0, power_chosen);
@@ -684,6 +753,11 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	if (k->type != FW89_KEY_PRESS)
+		return false;
+	if (UI_SHELL_ONLY && k->role != FW89_ROLE_CENTER)
+		return false;
+	if (S66_RAM_UI && k->role != FW89_ROLE_CENTER && k->role != FW89_ROLE_SOFT_LEFT &&
+	        k->role != FW89_ROLE_SOFT_RIGHT)
 		return false;
 	/* A digit or * starts a number: the dialler (doc/ui/README.md, "Calls"). The Send key
 	 * opens it empty. */
@@ -700,7 +774,8 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		case FW89_ROLE_SOFT_LEFT:
 		case FW89_ROLE_SOFT_RIGHT:
-			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ? "music" : "files");
+			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ?
+			                      (S66_RAM_UI ? "j2me" : "music") : "files");
 			if (a)
 				user_open(a);
 			return true;
@@ -737,6 +812,10 @@ static bool pin_row(void) {
    space; otherwise the app's own status line. */
 static const char *menu_status(struct fw89_app *a, char *buf, size_t len, bool *data) {
 	*data = false;
+	if (UI_SHELL_ONLY)
+		return a->def->create ? FW89_BUILD_COMMIT : ui_tr("ui.unavailable");
+	if (S66_RAM_UI)
+		return !strcmp(a->def->id, "settings") ? NULL : a->def->status ? ui_tr(a->def->status) : NULL;
 	if (!strcmp(a->def->id, "music") && ui_media_now()->song != FW89_MEDIA_NONE) {
 		struct fw89_song *song = lv_malloc(sizeof(*song));
 		bool ok = song && fw89_media_song(ui_media_now()->song, song) == 0 && song->title[0];
@@ -775,6 +854,10 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->sub = menu_status(a, sub[i], sizeof(sub[i]), &data);
 	if (data)
 		r->flags |= FW89_ROW_DATA2;
+}
+
+bool ui_static_launcher(const fw89_screen *s) {
+	return (S66_RAM_UI || UI_SHELL_ONLY) && s == menu_s;
 }
 
 static void menu_build(fw89_screen *s) {
@@ -1083,6 +1166,11 @@ static void end_key(const struct fw89_key *k) {
 		return;
 	}
 	fw89_screen *f = ui_front();
+	if (S66_RAM_UI && held && m == UI_SYS_NONE && !ui_status.locked &&
+	        !sw_open && f->ov == UI_OV_NONE) {
+		power_menu(f);
+		return;
+	}
 	if (held && m == UI_SYS_NONE && f == home_s && f->ov == UI_OV_NONE && !sw_open) {
 		/* Locked or not: the screen off, as its timeout does. */
 		ui_power_screen_off();
@@ -1122,6 +1210,9 @@ static void end_key(const struct fw89_key *k) {
 }
 
 static void dispatch(const struct fw89_key *k) {
+	if (UI_SHELL_ONLY && (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
+	        k->role == FW89_ROLE_PLAY_PAUSE))
+		return;
 	if (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN) {
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) {
 			unsigned volume = fw89_audio_volume();

@@ -49,7 +49,7 @@
 #include "chip.h"
 #include "sched/sched.h"
 
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 
 #define PAGE           4096u
 #define SECTOR         512u

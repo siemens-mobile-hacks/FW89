@@ -36,7 +36,11 @@
 
 	@ EBU_ADDRSEL1 and FW89's SDRAM window: 0xA8000000, 16 MiB, enabled (ebu-sdram.md fact 1)
 	.equ	EBU_ADDRSEL1, 0xF0000088
+#ifdef FW89_S66_RAM
+	.equ	SDRAM_WINDOW, 0xA8000041
+#else
 	.equ	SDRAM_WINDOW, 0xA8000031
+#endif
 	@ Where the window move runs: the start of internal SRAM, unused until the MMU tables
 	.equ	MOVE_STUB, 0x00080000
 

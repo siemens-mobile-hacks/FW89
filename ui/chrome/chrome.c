@@ -189,7 +189,7 @@ void ui_stats_tick(void) {
 	uint32_t now = ui_ms();
 	if (stats.sampled && now - stats.last_ms < 1000)
 		return;
-	if (ui_status.cpu) {
+	if (!UI_SHELL_ONLY && ui_status.cpu) {
 		struct cpu_snapshot s;
 		cpu_stats_snapshot(&s);
 		if (stats.have && cpu_load(&stats.last, &s, &stats.load))
@@ -213,6 +213,14 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	lv_obj_t *left;
 
 	lv_obj_clean(bar);
+	if (UI_SHELL_ONLY) {
+		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, "FW89");
+		lv_obj_set_flex_grow(ui_box(bar), 1);
+		unsigned tenths = (ui_heap_free() * 10 + 524288) / 1048576;
+		snprintf(buf, sizeof(buf), "%u.%uM", tenths / 10, tenths % 10);
+		ui_label(bar, UI_T_CAPTION, UI_C_TEXT2, buf);
+		return;
+	}
 	if (clock) {
 		ui_clock_text(buf, sizeof(buf));
 		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, buf);

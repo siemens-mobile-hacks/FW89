@@ -24,8 +24,8 @@ if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
 fi
 readonly BOARDS=${CHECK_BOARDS:-el71 s75 s68}
 for b in $BOARDS; do
-	if [ "$b" != el71 ] && [ "$b" != s75 ] && [ "$b" != s68 ]; then
-		echo "check.sh: CHECK_BOARDS takes el71, s75 and s68, not '$b'" >&2
+	if [ "$b" != el71 ] && [ "$b" != s75 ] && [ "$b" != s68 ] && [ "$b" != s66 ]; then
+		echo "check.sh: CHECK_BOARDS takes el71, s75, s68 and s66, not '$b'" >&2
 		exit 2
 	fi
 done
@@ -57,6 +57,40 @@ declare -A DESCRIPTION=(
 # Anything new a test needs built goes into emu_prepare. A test that must compare the phone with
 # the host's clock is marked "emu_test --alone ...": it runs after the others, one at a time.
 emu_tests() {
+	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
+	if [[ " $BOARDS " == *" s66 "* ]]; then
+		if [[ " $TESTS " == *" sgold-audio "* || " $TESTS " == *" sgold-audio-ram "* ]]; then
+			emu_test sgold-audio s66 '^(audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build
+			emu_test sgold-audio-ram s66 '^(audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build --ram
+		fi
+		if [[ " $TESTS " == *" sgold-full-ram "* ]]; then
+			emu_test sgold-full-ram s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build --ram
+		fi
+		if [[ " $TESTS " == *" sgold-format "* ]]; then
+			emu_test --alone sgold-format s66 '^(PASS|FAIL)' test/emu/sgold_format.py --no-build
+		fi
+		if [[ " $TESTS " == *" sgold-storage "* ]]; then
+			emu_test --alone sgold-storage s66 '^(PASS|FAIL)' test/emu/sgold_storage.py --no-build
+		fi
+		if [[ " $TESTS " == *" sgold-full "* ]]; then
+			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
+		fi
+		if [[ " $TESTS " == *" sgold-r65 "* ]]; then
+			emu_test sgold-r65 s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile r65 --all-keys
+		fi
+		if [[ " $TESTS " == *" sgold-sirius "* ]]; then
+			emu_test sgold-sirius s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sirius --all-keys
+		fi
+		if [[ " $TESTS " == *" sgold-sk65 "* ]]; then
+			emu_test sgold-sk65 s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sk --all-keys
+		fi
+		if [[ " $TESTS " == *" sgold-package "* ]]; then
+			emu_test sgold-package s66 '^(flash:|cable:|PASS|FAIL)' test/emu/sgold_package.py
+		fi
+		emu_test sgold-shell s66 '^(navigation|PASS|FAIL)' test/emu/sgold_shell.py --no-build
+		emu_test sgold-nsh s66 '^(tick|heap|stack|pattern|keys|ostest|PASS|FAIL)' test/emu/sgold_nsh.py --no-build
+		emu_test sgold-bare 's66 s75 s68' '^(image:|PASS|FAIL)' test/emu/sgold_bare.py --no-build
+	fi
 	# T1.3 bare-metal first light; T2.1 NuttX NSH with the uptime check; T2.2 FW89's image,
 	# release and debug, up to fw89_main's banner and bus check
 	emu_test bare-hello 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
@@ -298,10 +332,14 @@ emu_tests() {
 # the build tier are skipped when that tier passed in this run.
 emu_prepare() {
 	local board
+	if [[ " $BOARDS " == *" s66 "* ]] && needed sgold-bare; then
+		prepare sgold-cable env FW89_BARE_HEARTBEATS=0 os/bare/build.sh --ram s66
+	fi
 	for board in $EMU_BOARDS; do
 		if [ "${RESULT[build]:-}" != PASS ]; then
 			queue_images "$board" emu-prepare
 		fi
+		[ "$board" = s66 ] && continue
 		needed ram-bare && prepare "$board ram-bare" python3 tools/fw89.py build --board "$board" \
 			--config bare --ram
 		needed ram-debug && prepare "$board ram-debug" python3 tools/fw89.py build --board "$board" \
@@ -320,10 +358,10 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart'
-	[bsp-boot]='ramboot ramboot-mmc ramboot-stock imgcheck paging'
+	[sgold-full]='sgold-full sgold-audio sgold-storage sgold-format' [sgold-full-ram]='sgold-audio-ram sgold-full-ram'
+	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
+	[debug]='! sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )
@@ -509,6 +547,27 @@ tier_lint() {
 IMAGES=(bare nsh release debug)
 queue_images() {
 	local board=$1 tier=$2 what
+	if [ "$board" = s66 ]; then
+		if needed sgold-full; then
+			queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
+				python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
+		fi
+		if needed sgold-full-ram; then
+			queue_job "$tier $board full-ram" "build/check-$tier-$board-full-ram.log" \
+				python3 tools/fw89.py build --board sgold-132x176 --ram -j "$BUILD_J"
+		fi
+		if needed sgold-shell; then
+			queue_job "$tier $board shell" "build/check-$tier-$board-shell.log" \
+				python3 tools/fw89.py build --board s66 -j "$BUILD_J"
+			queue_job "$tier $board shell-ram" "build/check-$tier-$board-shell-ram.log" \
+				python3 tools/fw89.py build --board s66 --ram -j "$BUILD_J"
+		fi
+		needed sgold-bare && queue_job "$tier $board bare" "build/check-$tier-$board-bare.log" \
+			os/bare/build.sh 132x176-bare
+		needed sgold-nsh && queue_job "$tier $board nsh" "build/check-$tier-$board-nsh.log" \
+			python3 tools/fw89.py build --board s66 --config nsh --ram -j "$BUILD_J"
+		return
+	fi
 	for what in "${IMAGES[@]}"; do
 		needed "$what" || continue
 		set -- python3 tools/fw89.py build --board "$board" -j "$BUILD_J"
@@ -521,7 +580,7 @@ queue_images() {
 	done
 }
 
-# The images of CHECK_BOARDS, built at the same time.
+# The images of CHECK_BOARDS, built at the same time. S66 only has bare and cable NSH.
 tier_build() {
 	if ! command -v arm-none-eabi-gcc >/dev/null; then
 		echo "skipped: arm-none-eabi-gcc not found; run scripts/setup-toolchain.sh"
@@ -539,7 +598,12 @@ tier_build() {
 	[ "$status" -ne 130 ] || return 1
 	for board in $BOARDS; do
 		for what in "${IMAGES[@]}"; do
-			needed "$what" || continue
+			if [ "$board" = s66 ]; then
+				[[ "$what" == bare || "$what" == nsh ]] || continue
+				needed "sgold-$what" || continue
+			else
+				needed "$what" || continue
+			fi
 			label="build $board $what"
 			echo "$what image, $board: $(job_result "$label") (${JOB_TIME[$label]:-?} s)"
 			if [ "${JOB_STATUS[$label]:-1}" -ne 0 ]; then

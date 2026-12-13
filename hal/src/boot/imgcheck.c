@@ -34,6 +34,11 @@ static void serve(void) {
 /* The card patch's page list (imgcheck.h), when it is there and matches this image; a cable boot
    leaves whatever SDRAM held. */
 static const uint32_t *page_sources(uint32_t *pages) {
+#ifdef FW89_S66_RAM
+	/* Cable only. The card page list lies outside the S66's 8 MiB. */
+	*pages = 0;
+	return NULL;
+#else
 	const uint32_t *l = (const uint32_t *)(HAL_SDRAM_BASE + IMGCHECK_SRC_OFF);
 	uint32_t size = *(const uint32_t *)(_fw89_header + 0x5C);
 	uint32_t n = l[1], check = l[0] ^ n;
@@ -48,6 +53,7 @@ static const uint32_t *page_sources(uint32_t *pages) {
 		return NULL;
 	*pages = n;
 	return l + 4;
+#endif
 }
 
 void hal_boot_image_check(char which, uint32_t baud) {
@@ -69,7 +75,12 @@ void hal_boot_image_check(char which, uint32_t baud) {
 	        .src_pages = src_pages,
 	};
 
-	if (imgcheck_run(_fw89_header, HAL_SDRAM_SIZE, which, &crc_tables, &io) != IMGCHECK_BAD) {
+#ifdef FW89_S66_RAM
+	const uint32_t limit = 8u << 20;
+#else
+	const uint32_t limit = HAL_SDRAM_SIZE;
+#endif
+	if (imgcheck_run(_fw89_header, limit, which, &crc_tables, &io) != IMGCHECK_BAD) {
 		hal_usart0_flush();
 		return;
 	}

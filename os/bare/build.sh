@@ -3,6 +3,8 @@
 #
 # Builds the bare-metal images on os/bare until T2.2's build replaces this script.
 # Usage:
+#   os/bare/build.sh 132x176-bare                  shared flash diagnostic (S66/S75/S68)
+#   os/bare/build.sh --ram s66                     S66 cable diagnostic, 8 MiB
 #   os/bare/build.sh el71|s75                      the first light of task T1.3:
 #                                                  build/<board>/fw89-bare.elf and .img
 #   os/bare/build.sh [--name NAME] el71|s75 haltest SUITE.c...
@@ -57,6 +59,11 @@ if [ $ram = 1 ] && [ $# -gt 1 ]; then
 fi
 board=$1
 shift
+# Cross-family flash diagnostic only. Never select production features for this image.
+if [ "$board" = 132x176-bare ] && { [ "$ram" = 1 ] || [ "$#" != 0 ]; }; then
+	echo "132x176-bare is a flash diagnostic" >&2
+	exit 2
+fi
 out=build/$board
 ldscript=os/bare/fw89-bare.ld
 if [ $ram = 1 ]; then
@@ -76,7 +83,18 @@ gen=$out/gen-bare
 rm -rf "$obj"
 mkdir -p "$obj"
 
-python3 tools/boardgen/boardgen.py --board "$board" --out "$gen" >/dev/null
+map=$gen/flashmap.json
+if [ "$board" = s66 ] && { [ "$ram" != 1 ] || [ "$#" != 0 ]; }; then
+	echo "s66: use --ram s66 or the shared flash diagnostic 132x176-bare" >&2
+	exit 2
+fi
+if [ "$board" = 132x176-bare ] || [ "$board" = s66 ]; then
+	python3 tools/boardgen/boardgen.py --image sgold2-132x176 --out "$gen" >/dev/null
+	map=$gen/flashmap-s75.json
+	if [ "$ram" = 0 ]; then name=fw89-132x176; fi
+else
+	python3 tools/boardgen/boardgen.py --board "$board" --out "$gen" >/dev/null
+fi
 
 cc=arm-none-eabi-gcc
 cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -O2 -g -ffreestanding -fno-common
@@ -117,8 +135,13 @@ if [ $ram = 1 ]; then
 	cflags+=(-DFW89_RAMBOOT=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")
 	hal_src+=(hal/src/pmic/pmic_allow.c hal/src/boot/imgcheck.c
 		hal/src/boot/imgcheck_core.c)
-else
+elif [ "$board" != 132x176-bare ]; then
 	hal_src+=(hal/src/cfi/cfi.c hal/src/cfi/cfi_amd.c hal/src/cfi/cfi_bus.c)
+fi
+if [ "$board" = 132x176-bare ] || [ "$board" = s66 ]; then
+	cflags+=(-DFW89_DIAG_132=1 -Wl,--defsym=_small_sdram=1)
+	hal_src+=(hal/src/boot/sgold.c)
+	if [ "$ram" = 1 ]; then cflags+=(-DFW89_S66_RAM=1); fi
 fi
 os_src=(os/bare/os.c os/bare/vectors.S)
 
@@ -157,6 +180,6 @@ if [ $ram = 1 ]; then
 	python3 tools/ramboot/check_flash_writes.py "$out/$name.elf"
 	python3 tools/ramboot/mkram.py --elf "$out/$name.elf" --board "$board" --out "$out/$name.bin"
 else
-	tools/fw89img/fw89img mkimage --flashmap "$gen/flashmap.json" --elf "$out/$name.elf" \
+	tools/fw89img/fw89img mkimage --flashmap "$map" --elf "$out/$name.elf" \
 		--out "$out/$name.img"
 fi

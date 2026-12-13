@@ -2,6 +2,10 @@
 /* GPIO pins and the SCU's external interrupts (doc/hw/keypad.md, facts 11-15). */
 #include <stddef.h>
 
+#include <board.h>
+#ifdef FW89_BOARD_CPU_PMB8875
+#define FW89_REGS_PMB8875
+#endif
 #include <pmb887x.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
@@ -25,8 +29,10 @@ struct exti_pin {
 static const struct exti_pin exti_pins[] = {
         {GPIO_KP_IN0, 2, 0},
         {GPIO_KP_OUT0, 2, 1},
+#ifndef FW89_BOARD_CPU_PMB8875
         {GPIO_MMCI_DAT1, 2, 1},
         {GPIO_DIF_HD, 2, 7},
+#endif
 };
 
 struct exti_slot {

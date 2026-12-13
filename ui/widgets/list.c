@@ -12,7 +12,7 @@
 #include "ui/core.h"
 
 struct list_w {
-	lv_obj_t *area, *bar, *thumb;
+	lv_obj_t *area, *rows_parent, *bar, *thumb;
 	int32_t *tops; /* row tops, count + 1 entries (the last is the total height) */
 	uint8_t *kinds;
 	lv_obj_t **rows; /* the row objects that exist, by row */
@@ -58,6 +58,16 @@ static void measure(fw89_screen *s, struct list_w *w) {
 		y += ui_row_height(w->kinds[i]);
 	}
 	w->tops[n] = y;
+	w->rows_parent = w->area;
+#if defined(FW89_SGOLD_SHELL) || defined(FW89_SGOLD_FULL)
+	/* New rows used to cover the scrollbar. Moving it back to the front
+	 * invalidates the whole list in LVGL. Keep it above a stable row layer
+	 * so a focus change only redraws the old and new rows on the slow DIF. */
+	if (y > view_h(s)) {
+		w->rows_parent = ui_box(w->area);
+		lv_obj_set_size(w->rows_parent, UI_SCREEN_W, view_h(s));
+	}
+#endif
 }
 
 static bool focusable(const struct list_w *w, unsigned i) {
@@ -128,6 +138,20 @@ static void draw(fw89_screen *s, struct list_w *w) {
 	for (unsigned i = 0; i < s->list.count; i++) {
 		bool shown = w->tops[i + 1] > sc && w->tops[i] < sc + vh;
 		bool stale = focus != w->focus && (i == focus || i == w->focus);
+#if defined(FW89_SGOLD_SHELL) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
+		/* The SGOLD launcher is bounded by APP_MAX and its labels and icons
+		 * are static for the life of this screen. A rebuild or list mutation
+		 * calls measure(), which destroys all retained rows. */
+		if (s->list.kind == FW89_ROW_MENU && w->rows[i] && ui_static_launcher(s)) {
+			if (stale && ui_menu_recolor(w->rows[i], i == focus))
+				stale = false;
+			if (!stale) {
+				lv_obj_set_hidden(w->rows[i], !shown);
+				if (!shown)
+					continue;
+			}
+		}
+#endif
 		if (w->rows[i] && (!shown || stale)) {
 			lv_obj_delete(w->rows[i]);
 			w->rows[i] = NULL;
@@ -138,7 +162,7 @@ static void draw(fw89_screen *s, struct list_w *w) {
 			struct fw89_row r;
 			fill(s, i, &r);
 			r.kind = w->kinds[i];
-			w->rows[i] = ui_row_create(w->area, &r, i == focus && focusable(w, i), false);
+			w->rows[i] = ui_row_create(w->rows_parent, &r, i == focus && focusable(w, i), false);
 		}
 		lv_obj_set_pos(w->rows[i], 0, w->tops[i] - sc);
 	}

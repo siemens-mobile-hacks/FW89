@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """FW89's build front end (doc/development.md, "Building FW89").
 
-  tools/fw89.py build --board el71|s75|s68|sgold2-132x176 [--debug] [--config fw89|nsh|bare]
+  tools/fw89.py build --board el71|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--no-samples] [--stock-midi-bank]
@@ -43,7 +43,14 @@ The image holds no stock data: flash puts the phone's own in (fw89img build-flas
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
 build/<board>/gen-bare, build/<board>-ram[-debug]/gen), never in a phone's view.
 --config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
-Every image has every feature (D66): there is one image per board and build type.
+On S66, --config nsh requires --ram and produces build/s66-ram-nsh/nuttx-nsh.bin, a display,
+keypad and serial diagnostic with no NOR driver (D90). S66's default graphical diagnostic produces
+build/s66/fw89-s66.img for tools/sgold/package.py on disposable emulator copies only. With --ram
+the cable image is build/s66-ram/fw89-s66.bin. The separate --board sgold-132x176 builds the
+S66 release application image under build/sgold-132x176. Use flash --board s66 to overlay
+it on a stock S66 emulator copy. This preserves the existing filesystems and requires a
+new output path (doc/spikes/sgold-full.md). With --ram it makes the S66 application cable image in
+build/sgold-132x176-ram/fw89-s66.bin.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
 gcc and the arm-none-eabi toolchain). It has the Osmocom upper stack with the layer23 app that
@@ -162,10 +169,9 @@ def nuttx_config(config, debug):
     return f'{cfg}-debug' if debug else cfg
 
 
-def config_extra():
+def config_extra(cfg):
     """Kconfig lines appended to boardgen's fragment for this build's options."""
-    content = TELEPHONY_FRAGMENT.read_bytes() if TELEPHONY else b''
-    return content
+    return TELEPHONY_FRAGMENT.read_bytes() if TELEPHONY and not cfg.startswith('sgold-') else b''
 
 
 def sync_tree(src, dst, manifest):
@@ -243,7 +249,7 @@ def tree_stamp(cfg, fragment):
     h = hashlib.sha256()
     for f in config_inputs(cfg) + [fragment]:
         h.update(f.relative_to(ROOT).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
-    h.update(config_extra())
+    h.update(config_extra(cfg))
     names = ['nuttx', 'nuttx-apps', 'sieffs']
     return {name: git(ROOT / 'third_party' / name, 'rev-parse', 'HEAD')
             for name in names} | {'config': h.hexdigest()}
@@ -286,7 +292,7 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
     sync_tree(gen, fw89 / 'gen', tree / 'sync/gen')
     sync_tree(ROOT / 'third_party/bsp/lib/gen', fw89 / 'bsp/lib/gen', tree / 'sync/bsp')
     frag = fw89 / 'os/nuttx/boards/pmb887x/configs/common/boardgen.defconfig'
-    content = (gen / 'defconfig.fragment').read_bytes() + config_extra()
+    content = (gen / 'defconfig.fragment').read_bytes() + config_extra(cfg)
     if not frag.exists() or frag.read_bytes() != content:
         frag.write_bytes(content)
 
@@ -296,9 +302,17 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
             logfile=logfile, env=nuttx_env())
         stamp_file.write_text(json.dumps(stamp, indent=1) + '\n')
         # The common fragments come after the extra ones; what was asked for must have held.
-        if cfg != 'nsh' and 'CONFIG_FS_SIEFFS=y' not in \
+        if cfg not in ('nsh', 'sgold-nsh', 'sgold-shell', 'sgold-shell-ram') and 'CONFIG_FS_SIEFFS=y' not in \
                 (tree / 'nuttx/.config').read_text().splitlines():
             raise BuildError('CONFIG_FS_SIEFFS is not set (configs/common/data.defconfig)')
+    if cfg.startswith('sgold-'):
+        options = (tree / 'nuttx/.config').read_text().splitlines()
+        excluded = ('FW89_GSM_L1', 'FS_FAT')
+        if cfg not in ('sgold-full', 'sgold-full-ram'):
+            excluded += ('NET', 'FS_TMPFS', 'FS_SIEFFS')
+        for option in excluded:
+            if f'CONFIG_{option}=y' in options:
+                raise BuildError(f'unexpected CONFIG_{option} in {cfg}')
     return configure
 
 
@@ -338,16 +352,30 @@ def view_of(board):
 
 def build_nsh(board, fresh, jobs):
     out = out_dir(board, False)
+    if board == 's66' and RAM and os.environ.get('FW89_S66_PULSE') == '1':
+        out = out.with_name('s66-ram-pulse')
     out.mkdir(parents=True, exist_ok=True)
     logfile = out / 'nuttx-nsh.log'
     logfile.write_text('')
-    gen = boardgen(board, out)
+    cfg = 'sgold-nsh' if board == 's66' else 'nsh'
+    if board == 's66':
+        gen = out / 'gen'
+        board_images.r65_files(gen, shell=False)
+    else:
+        gen = boardgen(board, out)
     tree = out / 'nuttx-nsh'
-    prepare_tree(tree, 'nsh', gen, fresh, logfile)
+    prepare_tree(tree, cfg, gen, fresh, logfile)
     log(f'NuttX make ({board} nsh)')
     run(['make', f'-j{jobs}'], cwd=tree / 'nuttx', logfile=logfile, env=nuttx_env())
     elf = out / 'nuttx-nsh.elf'
     shutil.copyfile(tree / 'nuttx/nuttx', elf)
+    if RAM:
+        payload = out / 'nuttx-nsh.bin'
+        payload.unlink(missing_ok=True)
+        run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', elf])
+        run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
+             '--out', payload])
+        return payload
     return finish_image(board, out, gen, elf, out / 'nuttx-nsh.img', debug=False)
 
 
@@ -386,14 +414,24 @@ def preprocess_ldscript(export, dest):
 
 
 def build_fw89(board, debug, fresh, jobs):
-    if TELEPHONY and not (OSMOCOM_SRC / 'libosmocore/src/core/msgb.c').exists():
+    shell = board == 's66'
+    full = board == 'sgold-132x176'
+    if not shell and not full and TELEPHONY and not (OSMOCOM_SRC / 'libosmocore/src/core/msgb.c').exists():
         raise BuildError('no Osmocom sources: run tools/telephony/fetch_osmocom.py first')
     out = out_dir(board, debug)
     out.mkdir(parents=True, exist_ok=True)
     cfg = nuttx_config('fw89', debug)
+    if full:
+        cfg = 'sgold-full-ram' if RAM else 'sgold-full'
+    if shell:
+        cfg = 'sgold-shell-ram' if RAM else 'sgold-shell'
     logfile = out / f'nuttx-{cfg}.log'
     logfile.write_text('')
-    gen = boardgen(board, out)
+    if shell or full:
+        gen = out / 'gen'
+        board_images.r65_files(gen, shell=True, full=full)
+    else:
+        gen = boardgen(board, out)
     tree = out / f'nuttx-{cfg}'
     prepare_tree(tree, cfg, gen, fresh, logfile)
 
@@ -413,13 +451,13 @@ def build_fw89(board, debug, fresh, jobs):
     ldscript = preprocess_ldscript(export, tree / 'ld.script')
 
     java_args = []
-    if JAVA:
+    if JAVA and not shell:
         # phoneME's VM, built with its own build system into OUT/phoneme (doc/java.md), and
         # FW89's MIDP 2.0 classes (tools/java/build_midp.py, board independent) for /rom.
         log(f'phoneME CLDC VM ({board})')
         phoneme = out / 'phoneme'
         # The VM depends on the CPU only, the same for every phone of an image.
-        run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', phones_of(board)[0],
+        run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', 's66' if full else phones_of(board)[0],
              '--nuttx-include', export / 'include', '--out', phoneme, f'-j{jobs}'], cwd=ROOT,
             logfile=logfile, env=nuttx_env())
         java_args = ['-DFW89_JAVA=ON', f'-DFW89_PHONEME={phoneme}']
@@ -441,10 +479,33 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DCMAKE_BUILD_TYPE={"Debug" if debug else "Release"}',
          f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
          f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
-         f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY else "OFF"}',
+         f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY and not (shell or full) else "OFF"}',
          f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}'] + java_args)
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
+    if full and not RAM:
+        elf = out / f'fw89-{board}.elf'
+        payload = elf.with_suffix('.img')
+        payload.unlink(missing_ok=True)
+        run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', '--s66-full', elf])
+        run(['node', '--import', FW89IMG.parent / 'node_modules/tsx/dist/loader.mjs',
+             FW89IMG.parent / 'src/sgold-diag.ts', elf, payload, 's66full'])
+        return payload
+    if shell or full:
+        elf = out / f'fw89-{board}.elf'
+        if not RAM:
+            payload = out / 'fw89-s66.img'
+            payload.unlink(missing_ok=True)
+            run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', '--sgold-flash', elf])
+            run(['node', '--import', FW89IMG.parent / 'node_modules/tsx/dist/loader.mjs',
+                 FW89IMG.parent / 'src/sgold-diag.ts', elf, payload])
+            return payload
+        payload = out / 'fw89-s66.bin'
+        payload.unlink(missing_ok=True)
+        run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', elf])
+        run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', 's66',
+             '--out', payload])
+        return payload
     if RAM:
         return finish_ram(board, out, out / f'fw89-{board}.elf', debug)
     return finish_image(board, out, gen, out / f'fw89-{board}.elf', out / f'fw89-{board}.img',
@@ -452,6 +513,9 @@ def build_fw89(board, debug, fresh, jobs):
 
 
 def build_bare(board):
+    if board == 's66' and not RAM:
+        run(['os/bare/build.sh', '132x176-bare'])
+        return ROOT / 'build/132x176-bare/fw89-132x176.img'
     run(['os/bare/build.sh', *(['--ram'] if RAM else []), board])
     out = out_dir(board, False)
     return out / ('fw89-bare.bin' if RAM else 'fw89-bare.img')
@@ -574,6 +638,12 @@ def cmd_build(a):
     done = set()
     for board in a.board:
         t0 = time.monotonic()
+        if board == 'sgold-132x176' and (a.config != 'fw89' or a.debug):
+            raise BuildError('sgold-132x176 requires the release fw89 configuration')
+        if board == 's66' and a.debug:
+            raise BuildError('The S66 shell uses a dedicated diagnostic configuration without --debug')
+        if board == 's66' and a.config == 'nsh' and not RAM:
+            raise BuildError('S66: use --config bare or --ram')
         if board in SHARED_IMAGES and (a.config != 'fw89' or RAM):
             raise BuildError(f'{board} is a flash image; nsh, bare and --ram build per phone '
                              f'({", ".join(SHARED_IMAGES[board])})')
@@ -584,7 +654,7 @@ def cmd_build(a):
             if a.debug:
                 raise BuildError('--debug applies to the fw89 configuration only')
             build_bare(board)
-        elif RAM:
+        elif RAM or board in ('s66', 'sgold-132x176'):
             build_fw89(board, a.debug, a.fresh, a.jobs)
         else:
             image = image_for(board) if board in BOARDS else board
@@ -703,7 +773,20 @@ def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=N
 def cmd_flash(a):
     if a.out and len(a.board) != 1:
         raise BuildError('--out takes one --board')
+    if 's66' in a.board and (a.debug or a.config != 'fw89' or a.data_dir or a.stock_midi_bank):
+        raise BuildError('S66 fullflash requires release fw89 and preserves stock data')
     for board in a.board:
+        if board == 's66':
+            out = out_dir('sgold-132x176', False)
+            image = out / 'fw89-sgold-132x176.img'
+            if not image.is_file():
+                raise BuildError('S66: run fw89.py build --board sgold-132x176 first')
+            target = (a.out or out / 'flash.bin').resolve()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            run([sys.executable, ROOT / 'tools/sgold/full.py', '--board', board,
+                 '--base', base_for(board, a.base), '--image', image, '--out', target])
+            log(f'{target}')
+            continue
         make_flash(board, a.debug, a.config, base_for(board, a.base),
                    a.data_dir, not a.no_samples, a.out, a.stock_midi_bank)
 
@@ -767,11 +850,11 @@ def main():
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
     sub = p.add_subparsers(dest='cmd', required=True)
 
-    def common(sp, multi_board=True, config=True, images=False):
+    def common(sp, multi_board=True, config=True, images=False, extra_boards=()):
         if multi_board:
-            choices = BOARDS + (tuple(SHARED_IMAGES) if images else ())
+            choices = BOARDS + (tuple(SHARED_IMAGES) + ('s66', 'sgold-132x176') if images else extra_boards)
             sp.add_argument('--board', choices=choices, action='append',
-                            help=', '.join(choices) + ' (repeatable; default: all phones)')
+                            help=', '.join(choices) + ' (repeatable; default: ' + ', '.join(BOARDS) + ')')
         else:
             sp.add_argument('--board', choices=BOARDS, required=True)
         sp.add_argument('--debug', action='store_true', help='debug build (build/<board>-debug)')
@@ -790,7 +873,7 @@ def main():
     sp.set_defaults(func=cmd_build)
 
     sp = sub.add_parser('flash', help='make an emulator flash from FW89_FULLFLASH_<BOARD>')
-    common(sp)
+    common(sp, extra_boards=('s66',))
     sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
     sp.add_argument('--stock-midi-bank', action='store_true',
@@ -843,7 +926,8 @@ def main():
     if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
         sys.exit('fw89: error: --config bare is only built (os/bare/build.sh)')
     if RAM and getattr(a, 'config', 'fw89') == 'nsh':
-        sys.exit('fw89: error: --ram builds the fw89 or bare configuration')
+        if a.cmd != 'build' or a.board != ['s66']:
+            sys.exit('fw89: error: --config nsh --ram is only available for --board s66')
     if a.cmd != 'run' and not a.board:
         a.board = list(BOARDS)
     # scripts/check.sh builds what its emulator tests share before they run in parallel.

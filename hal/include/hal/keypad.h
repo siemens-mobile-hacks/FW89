@@ -34,6 +34,11 @@ typedef void (*hal_keypad_handler_t)(const struct hal_keypad_scan *scan, void *a
  * name a line the controller can't scan or the interrupts can't be attached.
  */
 int hal_keypad_init(hal_keypad_handler_t handler, void *arg);
+#ifdef FW89_S66_RAM_104
+/* Restore the scanner once the cable boot has changed the DSP/MS clock. */
+void hal_s66_keypad_after_clock(void);
+void hal_s66_keypad_trace(const char *stage);
+#endif
 /* Masks the interrupts and returns the pins to pulled-up inputs. */
 void hal_keypad_shutdown(void);
 /* The ports as the controller last scanned them. */

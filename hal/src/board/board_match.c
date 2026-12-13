@@ -13,6 +13,17 @@
 #define SGOLD2_HWID0 400u
 
 uint16_t hal_board_hwid(const struct hal_board_facts *f) {
+#ifdef FW89_SGOLD_ONLY
+	if (f->chip == 0x1A00) {
+		for (size_t i = 0; i < FW89_IMAGE_BOARDS; i++)
+			if (fw89_sgold_straps[i] == f->straps)
+				return fw89_boards[i].hardware_id;
+		return 0;
+	}
+#elif defined(FW89_DIAG_132)
+	if (f->chip == 0x1A00 && f->straps == 0x46)
+		return 333;
+#endif
 	return f->chip == CHIP_SGOLD2 ? (uint16_t)(SGOLD2_HWID0 + f->straps) : 0;
 }
 

@@ -20,6 +20,16 @@
 #include <nuttx/mutex.h>
 #include <nuttx/semaphore.h>
 
+#if defined(CONFIG_PMB887X_SGOLD_DIAG) && !defined(CONFIG_NSH_CONSOLE)
+#define S66_INPUT_TRACE
+#include <hal/keypad.h>
+#include <hal/os.h>
+#endif
+#ifdef FW89_S66_RAM_LIGHT
+#include <board.h>
+#include <hal/os.h>
+#include <hal/sgold.h>
+#endif
 #include <platform/input.h>
 
 #include "board_init.h"
@@ -27,7 +37,11 @@
 #define READERS      4
 #define QUEUE        32
 #define THREAD_PRIO  200
+#ifdef FW89_S66_RAM_LIGHT
+#define THREAD_STACK 4096
+#else
 #define THREAD_STACK 2048
+#endif
 #define WAIT_FOREVER 60000
 
 struct keys_reader {
@@ -41,6 +55,22 @@ struct keys_reader {
 
 static struct keys_reader g_readers[READERS];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
+
+#ifdef S66_INPUT_TRACE
+static unsigned int g_polls;
+
+/* Compare UI progress and delivered events with the keypad's last scan. Never
+ * synthesize a key or acknowledge an interrupt from the diagnostic. */
+static void trace_input(unsigned int events, const struct hal_keypad_scan *scan) {
+	int polls = -1;
+	if (nxmutex_trylock(&g_lock) == OK) {
+		polls = (int)g_polls;
+		nxmutex_unlock(&g_lock);
+	}
+	syslog(LOG_INFO, "sgold: input p=%d e=%u raw=%08lx/%08lx/%08lx\n", polls, events,
+	        (unsigned long)scan->port[0], (unsigned long)scan->port[1], (unsigned long)scan->port[2]);
+}
+#endif
 
 static int keys_open(struct file *filep) {
 	int ret = -EMFILE;
@@ -114,6 +144,9 @@ static int keys_poll(struct file *filep, struct pollfd *fds, bool setup) {
 			nxmutex_unlock(&g_lock);
 			return -EBUSY;
 		}
+#ifdef S66_INPUT_TRACE
+		g_polls++;
+#endif
 		r->fds = fds;
 		fds->priv = &r->fds;
 		if (r->count)
@@ -134,6 +167,9 @@ static const struct file_operations g_keys_fops = {
 };
 
 static void deliver(const struct input_event *ev) {
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+	syslog(LOG_INFO, "sgold: %s %s\n", input_key_name(ev->key), input_type_name(ev->type));
+#endif
 	nxmutex_lock(&g_lock);
 	for (int i = 0; i < READERS; i++) {
 		struct keys_reader *r = &g_readers[i];
@@ -156,12 +192,67 @@ static void deliver(const struct input_event *ev) {
 
 static int input_thread(int argc, char *argv[]) {
 	struct input_event ev;
+	unsigned int timeout = WAIT_FOREVER;
+#ifdef S66_INPUT_TRACE
+	unsigned int reports = fw89_board_is(FW89_PHONE_S66) ? 10 : 0;
+	unsigned int changes = 12, events = 0;
+	uint64_t due = hal_time_us() + 3000000;
+	struct hal_keypad_scan last = {0};
+	if (reports) {
+		hal_keypad_read(&last);
+		timeout = 100;
+	}
+#endif
 
+#ifdef FW89_S66_RAM_LIGHT
+	uint64_t light_deadline = 0;
+	bool asleep = false;
+#endif
 	UNUSED(argc);
 	UNUSED(argv);
 	for (;;) {
-		if (input_wait(&ev, WAIT_FOREVER))
+#ifdef FW89_S66_RAM_LIGHT
+		if (fw89_board_is(FW89_PHONE_S66) && timeout > 250 && !asleep)
+			timeout = 250;
+#endif
+		bool ready = input_wait(&ev, timeout);
+		if (ready)
 			deliver(&ev);
+#ifdef FW89_S66_RAM_LIGHT
+		if (hal_s66_light_armed()) {
+			uint64_t now = hal_time_us();
+			if (ready || !light_deadline) {
+				if (asleep && ready)
+					hal_sgold_light(true);
+				asleep = false;
+				light_deadline = now + 15000000;
+			} else if (!asleep && now >= light_deadline) {
+				hal_sgold_light(false);
+				asleep = true;
+			}
+		}
+#endif
+#ifdef S66_INPUT_TRACE
+		if (reports) {
+			events += ready;
+			struct hal_keypad_scan scan;
+			hal_keypad_read(&scan);
+			uint64_t now = hal_time_us();
+			if (now >= due) {
+				trace_input(events, &scan);
+#ifdef FW89_S66_RAM_104
+				hal_s66_keypad_trace("poll");
+#endif
+				due = now + 3000000;
+				if (--reports == 0)
+					timeout = WAIT_FOREVER;
+			} else if (changes && memcmp(&scan, &last, sizeof(scan))) {
+				trace_input(events, &scan);
+				changes--;
+			}
+			last = scan;
+		}
+#endif
 	}
 	return 0;
 }

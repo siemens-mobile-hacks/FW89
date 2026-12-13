@@ -136,6 +136,9 @@ HAL_CFI_FN int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr);
 
+/* Installed S66 only. Extend the default stock-only bounds to include
+ * reclaimable sectors after validating a pool or confirming a reset. */
+HAL_CFI_FN void hal_cfi_s66_pool(bool enabled);
 /* Whether [addr, addr + len) may be programmed, erased or (un)locked. */
 HAL_CFI_FN bool hal_cfi_writable(uint32_t addr, uint32_t len);
 /* Writes one word to the flash with its window's write protection lifted for it: the driver's

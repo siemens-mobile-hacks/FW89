@@ -17,7 +17,7 @@ struct client {
 };
 
 static struct client clients[WATCHDOG_MAX_CLIENTS];
-static bool stopped;
+static volatile bool stopped;
 static uint64_t renewed_us;
 
 int watchdog_register(const char *name, uint32_t timeout_ms) {
@@ -49,6 +49,13 @@ void watchdog_beat(int id) {
 		clients[id].last_us = hal_time_us();
 		hal_irq_restore(irq);
 	}
+}
+
+void watchdog_shutdown(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	stopped = true;
+	hal_pmic_wdt_stop();
+	hal_irq_restore(irq);
 }
 
 bool watchdog_check(void) {

@@ -27,3 +27,5 @@ void watchdog_beat(int id);
 
 /* One check; returns false once serving has stopped. Called by the watchdog thread only. */
 bool watchdog_check(void);
+/* Permanently stop servicing the watchdog after a power-off request. */
+void watchdog_shutdown(void);

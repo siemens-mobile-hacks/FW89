@@ -1,4 +1,10 @@
 # SPDX-License-Identifier: MIT
+if(FW89_SGOLD_SHELL)
+	add_library(fw89_audiod STATIC src/client.c)
+	target_include_directories(fw89_audiod PUBLIC include)
+	target_link_libraries(fw89_audiod PUBLIC fw89_bus)
+	return()
+endif()
 #
 # services/audiod (doc/audiod.md): the decoder registry and ARM fallback decoders (T5.1), the
 # player and its bus service (T5.2). fw89_audiod is POSIX only and builds for the host tests
@@ -27,7 +33,11 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
 endif()
 
 if(NOT FW89_AUDIOD_HOST)
-	add_library(fw89_audiod_dsp STATIC src/out_dsp.c)
+	if(FW89_SGOLD_FULL)
+		add_library(fw89_audiod_dsp STATIC src/out_sgold.c)
+	else()
+		add_library(fw89_audiod_dsp STATIC src/out_dsp.c)
+	endif()
 	target_include_directories(fw89_audiod_dsp PRIVATE src)
 	target_link_libraries(fw89_audiod_dsp PUBLIC fw89_audiod fw89_platform)
 	set_target_properties(fw89_audiod_dsp PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON

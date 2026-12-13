@@ -41,6 +41,30 @@ VPATH += $(FW89_SRC)/os/nuttx/adapters
 HEAD_ASRC = head.S
 
 CHIP_ASRCS = pmb887x_vectors.S
+ifeq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
+# Read-only probe, console and S66 peripherals. No storage or governor.
+HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c stm.c usart.c
+CHIP_CSRCS_S66 = platform_board.c display_sgold.c ssd1286.c input.c input_core.c names.c
+HAL_CSRCS += sgold_display.c sgold_light.c
+HAL_CSRCS += gpio.c keypad.c sgold.c imgcheck.c imgcheck_core.c
+CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
+CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS) $(CHIP_CSRCS_S66)
+CHIP_ASRCS += flash_id.S flash_otp.S
+ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
+CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c
+CHIP_CSRCS += imei.c imei_decode.c
+# The shared phoneME interpreter references the ARM handlers even in software mode.
+CHIP_ASRCS += jazelle_handlers.S
+CHIP_CSRCS += jazelle_vm.c jazelle_switch.c
+CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c stream.c sha256.c sgold_power.c
+ifneq ($(CONFIG_FW89_RAMBOOT),y)
+CHIP_CSRCS += sgold_adc.c sgold_battery.c eelite.c
+CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
+CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
+$(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls -DCFI_S66
+endif
+endif
+else
 # Jazelle: the probe (hal/jazelle.h) and the VM's handlers (hal/jazelle_vm.h).
 CHIP_ASRCS += jazelle_entry.S jazelle_handlers.S jazelle_call.S
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
@@ -102,6 +126,8 @@ ifeq ($(CONFIG_FW89_GSM_L1),y)
 VPATH += $(FW89_SRC)/siegsm/platform/gsm-l1
 CHIP_CSRCS += gsm_l1.c l1_dsp.c l1_sched.c l1_sync.c l1_camp.c l1_pdch.c l1_tch.c l1_windows.c
 CHIP_CSRCS += l1_agc.c l1_agc_cal.c l1_afc.c l1_afc_cal.c l1_txpwr.c l1_txpower.c
+endif
+
 endif
 
 # .ramfunc code must not turn loops into calls to memcpy/memset in flash.

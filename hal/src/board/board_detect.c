@@ -96,6 +96,21 @@ const struct fw89_board *hal_board_detect(uint32_t console_baud) {
 	for (unsigned int cs = 0; cs < FW89_BOARD_FLASH_CS; cs++)
 		facts.die[cs].size_log2 = 0;
 	/* The probe and the straps are the SGOLD2's; another chip gets no further. */
+#ifdef FW89_DIAG_132
+	if (facts.chip == SCU_CHIPID_CHIPD_PMB8875) {
+		hal_boot_flash_probe_ids(facts.die, &raw);
+		parse_bootcore(&raw);
+		facts.probed = true;
+		const struct fw89_board *sgold = hal_sgold_detect(&facts);
+		if (!sgold)
+			stop(console_baud, 0);
+		fw89_board_set(sgold);
+		return sgold;
+	}
+#endif
+#if defined(FW89_S66_RAM) || defined(FW89_SGOLD_ONLY)
+	stop(console_baud, 0);
+#endif
 	if (chip_known(facts.chip)) {
 		hal_boot_flash_probe_ids(facts.die, &raw);
 		facts.straps = (uint8_t)hal_boot_straps();

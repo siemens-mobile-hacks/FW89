@@ -1,0 +1,116 @@
+/* SPDX-License-Identifier: MIT */
+/* Panel writes are synchronous. Only a single nonzero brightness has been qualified. */
+#include <errno.h>
+#include <board.h>
+#include <hal/sgold.h>
+#include <hal/os.h>
+#include <hal/stm.h>
+#include "panel.h"
+#include <platform/display.h>
+
+void panel_reset(unsigned settle_ms) {
+	hal_dif_panel_reset(true);
+	hal_msleep(24);
+	hal_dif_panel_reset(false);
+	hal_msleep(settle_ms + 2);
+}
+
+int panel_write_pixels(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
+	return hal_dif_write_pixels_async(px, n, done, arg);
+}
+
+static bool initialized;
+static unsigned brightness;
+static uint32_t elapsed;
+
+int display_init(void) {
+	if (initialized)
+		return 0;
+	if (!hal_sgold_display_init())
+		return -EIO;
+	hal_log(HAL_LOG_INFO, "sgold: display %s 132x176", fw89_board()->panel_name);
+	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
+		int ret = panel_ssd1286.init();
+		if (ret < 0)
+			return ret;
+	}
+	initialized = true;
+	return 0;
+}
+
+static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
+	if (!px || x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 || x2 >= 132 || y2 >= 176)
+		return -EINVAL;
+	unsigned width = x2 - x1 + 1;
+	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
+		int ret = panel_ssd1286.set_window(x1, y1, x2, y2);
+		if (ret < 0)
+			return ret;
+		return panel_ssd1286.write(px, width * (y2 - y1 + 1), NULL, NULL);
+	}
+	return hal_sgold_display_write(x1, y1, width, y2 - y1 + 1, px, width) ? 0 : -EIO;
+}
+
+int display_backlight_set(unsigned level) {
+	if (level > DISPLAY_BACKLIGHT_LEVELS)
+		return -EINVAL;
+	if (!hal_sgold_light(level != 0))
+		return -EIO;
+	brightness = level != 0;
+	return 0;
+}
+
+unsigned display_backlight_get(void) {
+	return brightness;
+}
+
+void display_get_info(struct display_info *info) {
+	*info = (struct display_info){.width = 132, .height = 176, .panel = fw89_board()->panel_name};
+}
+
+uint32_t display_last_flush_us(void) {
+	return elapsed;
+}
+
+int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px) {
+	uint32_t start = hal_stm_us();
+	int ret = write_rect(x1, y1, x2, y2, px);
+	elapsed = hal_stm_us() - start;
+	return ret;
+}
+
+int display_flush_async(
+        int x1, int y1, int x2, int y2, const uint16_t *px, display_done_fn done, void *arg) {
+	int ret = display_flush(x1, y1, x2, y2, px);
+	if (!ret && done)
+		done(0, arg);
+	return ret;
+}
+
+int display_flush_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
+	if (!px || x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 || x2 >= 132 || y2 >= 176)
+		return -EINVAL;
+	uint32_t start = hal_stm_us();
+	uint16_t row[132];
+	for (int y = y1; y <= y2; ++y) {
+		for (int x = x1; x <= x2; ++x) {
+			uint32_t c = *px++;
+			row[x - x1] = (uint16_t)(((c >> 8) & 0xf800) | ((c >> 5) & 0x7e0) | ((c >> 3) & 31));
+		}
+		int ret = write_rect(x1, y, x2, y, row);
+		if (ret < 0)
+			return ret;
+	}
+	elapsed = hal_stm_us() - start;
+	return 0;
+}
+
+/* No colour matrix on the SGOLD path. The video renderer can supply RGB565. */
+int display_flush_vuy(int x1, int y1, int x2, int y2, const uint32_t *px) {
+	(void)x1;
+	(void)y1;
+	(void)x2;
+	(void)y2;
+	(void)px;
+	return -ENOTSUP;
+}

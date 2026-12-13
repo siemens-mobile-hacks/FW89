@@ -14,4 +14,8 @@
 
 volatile uint32_t *fake_mmio32(uint32_t addr);
 
+#ifdef FW89_REGS_PMB8875
+#include <pmb8875_regs.h>
+#else
 #include <pmb8876_regs.h>
+#endif

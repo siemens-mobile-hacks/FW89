@@ -87,7 +87,13 @@
 
 MEMORY
 {
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+	/* XIP must end before the first writable bank at A0E00000 (S66). */
+	boot (rx) : ORIGIN = 0xA0080000, LENGTH = 0x20000
+	flash (rx) : ORIGIN = 0xA0840000, LENGTH = 0x5C0000
+#else
 	flash (rx) : ORIGIN = 0xA0080000, LENGTH = 0x00F00000
+#endif
 	sram (rwx) : ORIGIN = 0x00080000, LENGTH = 96K
 	sdram (rwx) : ORIGIN = CONFIG_RAM_START, LENGTH = CONFIG_RAM_SIZE
 }
@@ -99,10 +105,19 @@ BOOT_STACK_SIZE = 8K;
 
 SECTIONS
 {
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+	.entry : {
+		. = 0x100;
+		KEEP(*(.head))
+	} > boot
+	.text : {
+		_stext = ABSOLUTE(.);
+#else
 	.text : {
 		_stext = ABSOLUTE(.);
 		. = 0x100;
 		KEEP(*(.head))
+#endif
 		/*
 		 * hal_boot_early(), the image check and all they call first, in the image's first
 		 * 64 KiB: the check has to report damage elsewhere in the image (doc/ramboot.md "Image
@@ -125,16 +140,18 @@ SECTIONS
 		*libgcc.a:_aeabi_uldivmod.o(.text .text.*)
 		*libgcc.a:_udivmoddi4.o(.text .text.*)
 		*libgcc.a:_clzdi2.o(.text .text.*)
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 		/* fw89_rom_mount registers the paged MIDP data from the start-up thread. */
 		*libboard.a:fw89_rom.o(.text .text.* .rodata .rodata.*)
 		EXCLUDE_FILE(PAGED(PAGED_FILE) LOCKED(LOCKED_FILE) *libc.a:* *libm.a:* *libgcc.a:*) *(.text .text.*)
+#elif defined(CONFIG_FW89_RAMBOOT)
+		*(.text .text.*)
 #else
 		EXCLUDE_FILE(SDRAM_TEXT(SDRAM_TEXT_FILE)) *(.text .text.*)
 #endif
 		*(.fixup)
 		*(.gnu.warning)
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 		EXCLUDE_FILE(PAGED(PAGED_FILE) LOCKED(LOCKED_FILE) *libc.a:* *libm.a:* *libgcc.a:*) *(.rodata .rodata.*)
 #else
 		*(.rodata .rodata.*)
@@ -147,9 +164,13 @@ SECTIONS
 		*(.gnu.linkonce.r.*)
 		_etext = ABSOLUTE(.);
 	} > IMAGE
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+	_fw89_header = ADDR(.entry);
+#else
 	_fw89_header = ADDR(.text);
+#endif
 
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	.locked : ALIGN(32) {
 		_slocked = ABSOLUTE(.);
 		LOCKED(LOCKED_INPUT)
@@ -217,7 +238,7 @@ SECTIONS
 	} DATA_PLACEMENT
 	_eronly = LOADADDR(.data);
 
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	/* A virtual page is a page of the payload file and of its page CRC table (doc/ramboot.md). */
 	.paged_align (NOLOAD) : { . = ALIGN(4096); } > sdram
 	.paged PAGED_VBASE : ALIGN(4096) {
@@ -241,6 +262,10 @@ SECTIONS
 		_ebss = ABSOLUTE(.);
 	} > sdram
 
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+	/* D89's borrowed virtual address range has no pager in the S66 diagnostic. */
+	ASSERT(_ebss <= CONFIG_RAM_START + CONFIG_RAM_SIZE - 3M, "S66 minimum heap")
+#endif
 	.comment 0 : { *(.comment) }
 	.debug_abbrev 0 : { *(.debug_abbrev) }
 	.debug_info 0 : { *(.debug_info) }
@@ -255,6 +280,6 @@ SECTIONS
 	.debug_loclists 0 : { *(.debug_loclists) }
 }
 
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 NOCROSSREFS_TO(.paged .locked)
 #endif

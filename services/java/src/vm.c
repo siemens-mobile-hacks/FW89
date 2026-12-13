@@ -224,6 +224,10 @@ static void jazelle_fatal(int reason, uint32_t lr) {
 /* The run uses Jazelle: the CPU has it (or a debug image, whose emulator runs exercise the
    switch's way without it), JAVA_JAZELLE_FILE is there and JAVA_NOJAZELLE_FILE is not. */
 static bool jazelle_wanted(void) {
+#ifdef FW89_SGOLD_FULL
+	/* No PMB8875 DBX qualification. Use phoneME's software interpreter. */
+	return false;
+#endif
 	if (access(JAVA_JAZELLE_FILE, F_OK) != 0 || access(JAVA_NOJAZELLE_FILE, F_OK) == 0)
 		return false;
 #ifdef FW89_DEBUG

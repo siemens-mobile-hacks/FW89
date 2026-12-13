@@ -13,13 +13,22 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#include <board.h>
+#endif
+
 #include "arm.h"
 #include "chip.h"
 
 #define L1_ENTRIES 4096
 #define L2_ENTRIES 256
 /* Coarse tables: the SRAM MiB, the ITCM MiB and the vector MiB. */
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+/* S66 mixed MiB pages at the bootcore, EEFULL, EELITE and DSP. */
+#define L2_POOL    7
+#else
 #define L2_POOL    3
+#endif
 #define VECTORS_VA 0xFFFF0000u
 #define PAGE_SIZE  4096u
 
@@ -105,7 +114,14 @@ void pmb887x_mmu_init(void) {
 	memset(g_l1, 0, sizeof(g_l1));
 	for (size_t i = 0; i < g_pmb887x_nmap; i++)
 		map_region(&g_pmb887x_map[i], &used);
-#ifdef CONFIG_FW89_RAMBOOT
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+	if (fw89_board()->ram_size > CONFIG_RAM_SIZE) {
+		const struct pmb887x_map extra = {CONFIG_RAM_START + CONFIG_RAM_SIZE,
+		        fw89_board()->ram_size - CONFIG_RAM_SIZE, PMB887X_RAM_CACHED};
+		map_region(&extra, &used);
+	}
+#endif
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	pmb887x_paging_map_l1(g_l1);
 #endif
 

@@ -483,7 +483,7 @@ The MIDlet suites and CLDC programs (`apps/j2me`, D61; doc/java.md). The walk is
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
 | `storage` | Phone memory and Memory card: free space with a usage bar; Rescan music (mediad) | centre on Rescan |
-| `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (D65: the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz" | centre chooses |
+| `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (D65: the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". On S66 RAM, Processor is row 4 and shows the current speed. Select 104 (boot default), 52 or 26 MHz for this boot | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default; files, music and the time stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (EL71 or S75, PMB8876), hardware ID, build (date and commit), free space on both drives, battery voltage and level, Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
 | `licenses` | Every component and its license, plus "DSP startup code: from this phone's flash" | centre opens the text |

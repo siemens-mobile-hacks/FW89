@@ -23,7 +23,7 @@ class Image:
     header's board field (fw89img), set only when the image has several boards; phones: board
     name -> enum fw89_phone value."""
 
-    def __init__(self, boards, phones, name=None, header_id=None):
+    def __init__(self, boards, phones, name=None, header_id=None, *, diagnostic=False):
         self.boards = boards
         self.name = name or boards[0].name
         self.header_id = header_id if len(boards) > 1 else None
@@ -39,12 +39,16 @@ class Image:
                     raise BoardError(f'image {self.name}: {b.name} and {first.name} differ in '
                                      f'{what} ({get(b)!r}, {get(first)!r}); one image needs one')
         same('CPU', lambda b: b.cpu)
-        same('RAM size', lambda b: b.ram_size)
+        if diagnostic:
+            if first.ram_size != min(b.ram_size for b in boards):
+                raise BoardError('diagnostic must link against smallest SDRAM')
+        else:
+            same('RAM size', lambda b: b.ram_size)
         same('screen size', lambda b: (b.panel['width'], b.panel['height']))
         same('backlight', lambda b: b.panel['backlight'])
         same('PMIC', lambda b: (b.pmic['type'], b.pmic['addr']))
         same('flash base and size', lambda b: (b.flash['base'], b.flash['size']))
-        for kind in SHARED_KINDS:
+        for kind in (() if diagnostic else SHARED_KINDS):
             same(f'the {kind} region', lambda b: next((r.start, r.size) for r in b.regions
                                                       if r.kind == kind))
         self.gpios = {}
@@ -115,7 +119,7 @@ def _region(board, kind):
     return next(r for r in board.regions if r.kind == kind)
 
 
-def board_h(image, root):
+def board_h(image, root, *, diagnostic=False):
     first = image.boards[0]
     header = [f' *   {s}' for b in image.boards for s in _sources(b, root)]
     parts = [
@@ -204,6 +208,7 @@ def board_h(image, root):
         _defines([
             ('FW89_FLASH_BASE', f'0x{first.flash["base"]:08X}u'),
             ('FW89_FLASH_SIZE', f'0x{first.flash["size"]:08X}u'),
+        ] + ([] if diagnostic else [
             ('FW89_FLASH_DATA_MIN_START',
              f'0x{min(_region(b, "data").start for b in image.boards):08X}u',
              'the lowest data region of the boards'),
@@ -211,7 +216,7 @@ def board_h(image, root):
             row for kind in SHARED_KINDS for r in [_region(first, kind)]
             for row in ((f'FW89_FLASH_{kind.upper()}_START', f'0x{r.start:08X}u'),
                         (f'FW89_FLASH_{kind.upper()}_SIZE', f'0x{r.size:08X}u'))
-        ]),
+        ])),
         '',
         'struct fw89_board_region {',
         '\tconst char *name;',
@@ -275,6 +280,7 @@ def board_h(image, root):
         '\t * numbering), the bootcore, and the accepted flash packages */',
         '\tuint16_t chip;',
         '\tuint16_t hardware_id;',
+        *(['\tuint32_t ram_size;'] if diagnostic else []),
         '\tconst char *bootcore;',
         '\tuint16_t bootcore_version;',
         '\tuint8_t die_sets;',
@@ -367,7 +373,34 @@ def board_h(image, root):
     return '\n'.join(parts)
 
 
-def _board_tables(board, p):
+def r65_descriptor(board):
+    """The R65 diagnostic has no persistent storage regions."""
+    n = board.name
+    panel = board.panel['type']
+    sk65 = n == 'sk65'
+    dies = 'sk65_dies' if sk65 else 'r65_dies'
+    roles = {'SOFT_LEFT': 'SOFT_LEFT', 'SOFT_RIGHT': 'SOFT_RIGHT', 'END': 'END_CALL',
+             'SEND': 'SEND', 'APP_SWITCHER': 'BROWSER', 'VOLUME_UP': 'VOLUME_UP',
+             'VOLUME_DOWN': 'VOLUME_DOWN'}
+    roles.update({d: 'NAV_' + d for d in ('CENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT')})
+    present = {k for k, _, _ in board.keys} | {'END_CALL'}
+    return [
+        f'    {{.name = "{n}", .model = "{n.upper()}", .phone = FW89_PHONE_{n.upper()},',
+        f'     .ram_size = {board.ram_size}u, .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
+        f'     .bootcore_version = {board.version:#06x}, .dies = {dies}, .die_sets = 1,',
+        f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
+        f'     .keys = {n}_keys, .key_count = sizeof({n}_keys) / sizeof({n}_keys[0]),',
+        *(['     .slider_gpio = sk65_slider, .slider_gpios = 2,'] if sk65 else [
+            f'     .kp_out = {n}_kp_out, .kp_outs = sizeof({n}_kp_out),',
+            f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),']),
+        '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
+        *(f'        [FW89_ROLE_{role}] = FW89_KEY_{key},'
+          for role, key in roles.items() if key in present),
+        '    }},',
+    ]
+
+
+def keypad_tables(board, p):
     """The static tables of one board's descriptor, named p_*."""
     lines = [
         _array(f'static const uint8_t {p}_kp_out[]', _kp_lines(board.kp_out)),
@@ -379,6 +412,11 @@ def _board_tables(board, p):
     lines += [f'\t{{FW89_KEY_{name},{" " * (width - len(name))} {out}, {in_}}},'
               for name, out, in_ in board.keys]
     lines += ['};', '']
+    return lines
+
+
+def _board_tables(board, p):
+    lines = keypad_tables(board, p)
     if board.slider:
         names = [f'FW89_GPIO_{n}' if n in board.gpios else str(pin) for n, pin in board.slider]
         lines += [_array(f'static const uint8_t {p}_slider[]', names), '']
@@ -520,9 +558,11 @@ def board_c(image, root):
     lines.append('const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {')
     for board in image.boards:
         lines += _descriptor(image, board, board.name)
-    lines += [
-        '};',
-        '',
+    return '\n'.join(lines + ['};', '', accessors()])
+
+
+def accessors():
+    lines = [
         '#if defined(__arm__)',
         '/* SRAM that nothing initialises: the detection sets it in hal_boot_early(), before',
         ' * .data and .bss exist. */',

@@ -114,3 +114,151 @@ for every second one, `—` for none.
   ([pmic.md](pmic.md) facts 13-14).
 
 Confidence: verified (emulated), traces S-S75 and S-EL71 (2026-12-06), S-S68 and S-RF (2026-12-10), every value seen written.
+
+## S66 diagnostic light subset
+
+[Stock trace setup](sgold-s66-peripherals.md). GPIO28/29 use 1011.
+I²C v1 CLC = 100 at A1131B6C, BUSCON = A0007E11, SYSCON master
+= 00080000. A09708xx services DATA_SRC. RTB carries the wire address
+62 (7-bit 31), register then payload in ascending byte lanes. PMIC
+register 00 reads FC (Dialog model 4 revision F) at guest 155 ms.
+Stock at 154 ms writes 0C=06 (LED2, LED3), 12=00, 13=00, 14=00.
+At 767 ms it writes 14=20 (master enable), at 1066 ms both PWM
+registers 12 and 13 receive 40 and at 1787 ms both receive 50.
+In the same trace, SUPPLY_ENABLE_2 (07) starts at 09 at 0.153922936 s.
+At 1.066223971 s it becomes 0D. The only changed bit is VBOOST_EN
+(bit 2 per BSP D1094XX.cfg). The two PWM writes at 1.066323650 and
+1.066421608 s follow it. I2C_RTB (F4800018) shows 0762, 0D,
+1262, 40, 1362, 40 in this order. Ghidra confirms the ARM register
+stores at A15472C0 for address and register and A0970760 for data.
+No separate GPIO transition accompanies the PWM writes. The panel
+reset on GPIO52 at 0.756458939 s precedes the master enable.
+The BSP pmic-d1094xx unit checks readback of PWM1. Log the observed
+supply and PWM levels after setup. An acknowledged I²C write alone
+does not establish illumination. No supply, charging or shutdown
+writes in this light diagnostic.
+
+The [additional R65 traces](sgold-r65-peripherals.md) verify this
+same restricted ID and display light sequence on S65, CX65, CX70,
+C75 and ME75. The shared diagnostic sends only 0C=06, 12=00 or 40,
+and 14=00 or 20 following a positive FC identification.
+
+### SGOLD Sirius emulator diagnostics
+
+CX75 v25 / alternate M75 I2C_BUSCON=A0007E11 at A0A95FDC / A0A917A4,
+I2C_RTB A0ACCCBC / A0AC85D0. D1094xx at 31 reads ID 94. Both stock
+traces write 0C=06, 12=00, 13=00, 14=00 then 14=38. Use 12=40 for
+CX75 and 12=20 for M75 (observed at 2.562617498 s during the ramp).
+Keep the second channel at zero. No other writes for this diagnostic.
+
+### SK65 and SK65 RU stock v50
+
+Both profiles use I2C_BUSCON=A0007E11 (A097B894), RTB writes A09E03F8
+and ID FC at 31. Stock writes 0C=06, 12/13/14=00 then 14=20 and 12=40.
+Use the same diagnostic light write subset as S66.
+
+### S66 user-requested switch-off
+
+On 2026-12-13 a disposable copy of the Cingular S66 in sgold-stock.md
+ran with `--device siemens-s66 --sim none --trace-io I2C,PMIC --trace-time`.
+After “Please insert your SmartChip”, the emulated red End key
+(`emu.py key NAME f4:7200`) triggered stock shutdown. Stock wrote 0E=10 at
+154 ms during boot and its last PMIC write was 0E=14 (POWER, POWEROFF set)
+at 93.241362 s. The latter was a single three-byte transaction.
+
+The polling transfer uses I2C_BUSCON A0007E11 at A1131B74, transmit master at
+A1131B84, I2C_RTB 00140E62 at A1131CB0, CI=3 at A1131CC0 and SETBUM at
+A1131CCC. At A1131CD0 the SYSCON response has IRQD and count 3. A1131D0C
+clears BUM and A1131D10 sees IRQE. A1131D30 and A1131D3C clear IRQD and
+IRQE. A1131A9C and A1131AA4 release BUSCON and disable CLC.
+
+FW89 restricts this command to user-requested shutdown on S66 with ID FC.
+It is separate from light writes. This does not qualify restart, charging,
+battery measurement, other supplies or any other model's shutdown sequence.
+The [emulator gap](../emu-gaps/2026-12-06-pmic-d1094xx.md) limits acceptance
+to seeing the identified transaction complete.
+
+### S66 stock mono output
+
+The stock S66 control and the generated IMA tone in
+[sgold-s66-dsp.md](sgold-s66-dsp.md) used the D1094xx ID FC, I²C
+address 31. A second capture of startup audio with I2C and PMIC tracing
+confirms A15472C0 writes the register and device byte to F4800018 and
+A0970760 the value. Example at 5.809224–5.809294, 5062 then 83.
+For mono 16 kHz playback at 46.230–46.231 the order was
+5B=72, 5C=72, 5A=03, 59=30, 52=72, 4F=03, 42=02, 50=83.
+On stopping at 57.608–57.611, the relevant writes were 50=B9 (mute),
+42=00, 52=00 and 4F=00, in that order. Only these audio pairs on the
+S66 with ID FC are in the test scope. The observed supply, stereo,
+microphone, charger and vibrator controls are outside this test.
+
+### S66 RAM light read and stop handshake
+
+The owner's physical dd451c95 NSH run reported LR38826 ready, pattern
+success (143,775 us) and light failure. The trimmed UI displayed a dim
+frame, exited with EIO and continued logging keypad interrupts. Neither
+log identifies a physical PMIC ID or a particular failed bus phase.
+
+On the stock S66 Cingular control, I2C v1 at F4800000, trace time
+0.155060–0.155155 s, A15472C0 loads RTB with 0062, A15472D8 selects
+two bytes and A15472F8 starts master activity. A0970954 sees SYSCON
+04980230 (IRQD, count 2). A09709A4 selects one byte, A09709BC sets
+repeated start and A09709D8 loads 63. A0970514 sees 00980130 (IRQD,
+count 1). A0970608 clears TRX. A097062C and A0970640 set STP and
+ACKDIS. A0970664 selects one byte, then A0970668 reads RTB to advance
+the receive phase. The PMIC supplies FC. A0970514 sees 000801A0
+(IRQD and IRQE, count 1). A0970594 sets INT, A0970598 reads RTB and
+A09705AC clears INT. A0970904 and A0970918 clear IRQE and IRQD.
+
+At 0.767373–0.767446 s the stock 14=20 transfer uses RTB 1462 and
+CI=2, count 2 at A0970690, CI=1 at A0970754, payload 20 at A0970760
+and count 1 at A0970690. A09708D0 releases BUM, A09708D8 sees IRQE,
+then A0970904 and A0970918 clear IRQE and IRQD. This establishes the
+bus protocol only. The S66 PMIC ID and light write allowlist are unchanged.
+
+### S66 STOP when the bus is already idle
+
+The physical fb6c33e7 UI reached the STOP wait after reading register 07.
+NSH reached it during its second register 00 read. Both reported SYSCON
+02080028 after consuming the byte. This is master mode with STP, IRQD and
+LRB set, CO zero, bus busy (BB) and master busy (BUM) clear, and no IRQE.
+The earlier receive count check had already passed. LRB on a terminal read
+can reflect the master's own NACK. Transmit and address ACK checks still apply.
+
+Read-only Ghidra inspection of the Cingular S66 ARM handler confirms that
+A09708AC–A09708BC tests BB (bit 4). If clear, it goes straight to A09708F4.
+Otherwise it requests CLRBUM at A09708D0 and checks BB at A09708D8–A09708E0
+and IRQE (bit 7) at A09708E4–A09708F0. The loop ends when BB clears or
+IRQE sets. The common tail clears IRQE then IRQD at A0970904 and A0970918.
+This explains why the earlier unconditional IRQE wait failed on an idle bus.
+The stock emulator ID read at 0.155155829 s had both idle and IRQE, so
+the emulator alone does not exercise the physical idle-only completion.
+
+The diagnostic checks for protocol errors and bounds the wait to 3 ms.
+An idle-only completion also requires BUM clear and master mode. Readback
+of 07 is logged separately before the remaining PWM and control reads.
+Supply settings remain untouched. A successful transfer does not prove
+that the physical backlight is on.
+
+### S66 RAM NSH pulse diagnostic only
+
+The physical S66 running 58ae8968 identified FC twice and read back 07=09,
+12=40, 13=40 and 14=20 with the pattern visible under external light.
+For this one diagnostic use `FW89_S66_PULSE=1 python3 test/emu/sgold_nsh.py
+--board s66 --name s66-pulse`. Its separate build/s66-ram-pulse image
+uses the stock enable sequence above, after verifying dark PWM levels,
+master state, FC and the exact initial supply value. In the Cingular
+stock shutdown trace sgp-stock the idle fade ends with 12=00, 13=00,
+07=09 at 79.121477551, 79.121574470 and 79.121671361 s. The pulse
+uses this order after three seconds or immediately on readback failure.
+It checks the restored register values. No supply writes are added to
+the normal NSH, UI or flash images.
+
+### S66 RAM shell and regular RAM NSH
+
+On the physical S66, 765c140d lit the pattern for the pulse, then reported
+`active=1 restored=1`. The S66 RAM shell and regular RAM NSH use the same
+guards and cleanup. The input thread turns the light off after 15 seconds
+idle. A key still reaches its consumer and wakes the light. Failed transfers
+disable automatic attempts for the rest of that boot. Other models and
+flash builds do not use this boost path.

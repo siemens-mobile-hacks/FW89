@@ -223,6 +223,7 @@ target_compile_options(test_watchdog PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Ws
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_watchdog PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.watchdog_race COMMAND test_watchdog race)
+add_test(NAME platform.watchdog_shutdown COMMAND test_watchdog shutdown)
 add_test(NAME platform.watchdog_long COMMAND test_watchdog long)
 
 add_executable(test_blit test_blit.c "${FW89_ROOT}/platform/display/blit.c")

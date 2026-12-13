@@ -1,0 +1,518 @@
+/* SPDX-License-Identifier: MIT */
+#include <nuttx/config.h>
+
+#include <stddef.h>
+#include <syslog.h>
+
+#include <nuttx/fs/fs.h>
+
+#include "fw89_sgold_storage.h"
+
+#ifdef CONFIG_FS_SIEFFS
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/mount.h>
+
+#include <nuttx/mtd/mtd.h>
+
+#include <board.h>
+
+/* The Cingular S66 table and the two runs making up FFS are documented in
+ * doc/hw/sgold-ffs.md. Read through fixed addresses, never a pointer from flash. */
+#define SECTOR 0x20000u
+#define UNIT 16u
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+#include <hal/cfi.h>
+#include <nuttx/mutex.h>
+#include <platform/sgold_storage.h>
+#include <platform/sgold_resources.h>
+#include <unistd.h>
+
+#define STOCK_WRITE
+#define STOCK(name) "layout=sgold,chunk=1024,records=256,name=" name
+#define TARGET(ro, rw) rw
+#define STOCK_FLAGS 0
+#else
+#define STOCK(name) "layout=sgold,ro,chunk=1024,records=256,name=" name
+#define TARGET(ro, rw) ro
+#define STOCK_FLAGS MS_RDONLY
+#endif
+
+struct stock {
+	struct mtd_dev_s mtd;
+	uintptr_t entry, pairs, label, start;
+	unsigned count;
+	const char *name, *device, *mount, *options;
+};
+
+static struct stock volumes[] = {
+	{{0}, 0xa083a864, 0xa083a468, 0xa083a99f, 0xa04e0000, 89,
+	 "FFS", "/dev/stock", TARGET("/stock", "/data"), STOCK("FFS")},
+	{{0}, 0xa083a890, 0xa083a730, 0xa083a9a3, 0xa0260000, 4,
+	 "FFS_B", "/dev/stock-cache", TARGET("/stock-cache", "/cache"), STOCK("FFS_B")},
+	{{0}, 0xa083a8bc, 0xa083a750, 0xa083a9a9, 0xa02e0000, 16,
+	 "FFS_C", "/dev/stock-config", TARGET("/stock-config", "/config"), STOCK("FFS_C")},
+};
+
+#define STOCK_COUNT (sizeof(volumes) / sizeof(volumes[0]))
+#ifdef STOCK_WRITE
+/* Physical order defines the pooled volume. Excludes all live XIP banks. */
+static const struct {
+	uint32_t first, limit;
+} runs[] = {
+	{0xa0020000, 0xa0080000}, {0xa00a0000, 0xa0220000},
+	{0xa0260000, 0xa0800000}, {0xa0e00000, 0xa0fe0000},
+	{0xa1000000, 0xa1180000}, {0xa11c0000, 0xa2000000}
+};
+#define POOL_OPTIONS STOCK("FW89")
+#define FORMAT_POINT "/fw89format"
+static struct stock pool = {
+	.count = 201, .name = "FW89", .device = "/dev/fw89pool",
+	.mount = "/data", .options = POOL_OPTIONS
+};
+static enum fw89_storage_state state = FW89_STORAGE_IO;
+static bool pooled;
+static pid_t formatting;
+static mutex_t reset_lock = NXMUTEX_INITIALIZER;
+#endif
+
+static uintptr_t sector(const struct stock *s, unsigned i) {
+#ifdef STOCK_WRITE
+	if (s == &pool) {
+		for (unsigned r = 0; r < sizeof(runs) / sizeof(runs[0]); r++) {
+			unsigned count = (runs[r].limit - runs[r].first) / SECTOR;
+			if (i < count)
+				return runs[r].first + i * SECTOR;
+			i -= count;
+		}
+		return 0;
+	}
+#endif
+	if (s == &volumes[0] && i >= 25)
+		return 0xa1800000u + (i - 25) * SECTOR;
+	return s->start + i * SECTOR;
+}
+
+static bool stock_matches(const struct stock *s) {
+	const uint32_t *entry = (const uint32_t *)s->entry;
+	const uint32_t *pairs = (const uint32_t *)s->pairs;
+
+	if (entry[0] != s->label || entry[5] != s->count || entry[6] != s->pairs ||
+	    memcmp((const void *)s->label, s->name, strlen(s->name) + 1))
+		return false;
+	for (unsigned i = 0; i < s->count; i++) {
+		if (pairs[2 * i] != sector(s, i) || pairs[2 * i + 1] != SECTOR)
+			return false;
+	}
+	return true;
+}
+
+#ifdef STOCK_WRITE
+static struct hal_cfi_chip chip;
+/* SGOLD never repairs on mount. Enable writes only once every MTD is bound. */
+static bool mounts_ready;
+static mutex_t bus_lock = NXMUTEX_INITIALIZER;
+
+/* The top logical sector spans four 32 KiB erase blocks. */
+static bool valid_blocks(const struct stock *s) {
+	for (unsigned j = 0; j < s->count; j++) {
+		uint32_t addr = sector(s, j);
+		uint32_t end = addr + SECTOR;
+		while (addr < end) {
+			uint32_t base, len, bank, size;
+			if (hal_cfi_block(&chip, addr, &base, &len) || base != addr ||
+			    !len || len > end - addr || !hal_cfi_writable(addr, len) ||
+			    hal_cfi_partition(&chip, addr, &bank, &size) ||
+			    size != 0x200000 || bank != (addr & ~0x1fffffu) ||
+			    (bank >= 0xa0800000 && bank < 0xa0e00000))
+				return false;
+			/* An ordinary block lock can be lifted for the operation.
+			 * A locked-down block could fail late in a destructive reset. */
+			int lock = hal_cfi_lock_state(&chip, addr);
+			if (lock < 0 || (lock & 2))
+				return false;
+			addr += len;
+		}
+	}
+	return true;
+}
+
+static bool matches_pair(uintptr_t at, uint32_t base) {
+	const uint32_t *pair = (const uint32_t *)at;
+	return pair[0] == base && pair[1] == SECTOR;
+}
+
+static bool stock_geometry(void) {
+	if (!sgold_resources_ready() || !matches_pair(0xa083a7d8, 0xa0000000) ||
+	    !matches_pair(0xa083a7d0, 0xa0fe0000) || !matches_pair(0xa083a458, 0xa0220000) ||
+	    !matches_pair(0xa083a460, 0xa0240000) ||
+	    hal_cfi_probe(0xa1800000, &chip) || chip.base != 0xa0000000 ||
+	    chip.size != 0x2000000 || chip.vendor != 0x89 || chip.device != 0x880d ||
+	    chip.cmdset != HAL_CFI_CMDSET_INTEL_EXT)
+		return false;
+	for (size_t i = 0; i < STOCK_COUNT; i++)
+		if (!valid_blocks(&volumes[i]))
+			return false;
+	return true;
+}
+
+/* Pre-erase clears the old headers. Skip already blank blocks during format. */
+static bool blank(uint32_t addr, size_t size) {
+	const volatile uint32_t *p = (const volatile uint32_t *)addr;
+	for (unsigned i = 0; i < size / 4; i++)
+		if (p[i] != UINT32_MAX)
+			return false;
+	return true;
+}
+
+static int stock_change(const struct stock *s, size_t off, size_t len, const uint8_t *src) {
+	int ret = nxmutex_lock(&bus_lock);
+	if (ret < 0)
+		return ret;
+	if ((s == &pool) != pooled || hal_cfi_busy() ||
+	    (!mounts_ready && (!formatting || formatting != gettid()))) {
+		nxmutex_unlock(&bus_lock);
+		return -EROFS;
+	}
+	while (len) {
+		uint32_t addr = sector(s, off / SECTOR) + off % SECTOR;
+		uint32_t base, size;
+		if (hal_cfi_block(&chip, addr, &base, &size)) {
+			ret = -EIO;
+			break;
+		}
+		size_t n = size - (addr - base);
+		if (n > len)
+			n = len;
+		if (!src && (base != addr || n != size)) {
+			ret = -EINVAL;
+			break;
+		}
+		if (formatting && !src && blank(base, size)) {
+			off += n;
+			len -= n;
+			continue;
+		}
+		int err = hal_cfi_unlock(&chip, base);
+		if (!err && hal_cfi_lock_state(&chip, base) != 0)
+			err = HAL_CFI_ERR_LOCKED;
+		if (!err)
+			err = src ? hal_cfi_program(&chip, addr, src, n) : hal_cfi_erase(&chip, addr);
+		int lock = hal_cfi_busy() ? HAL_CFI_ERR_TIMEOUT : hal_cfi_lock(&chip, base);
+		if (!lock && hal_cfi_lock_state(&chip, base) != 1)
+			lock = HAL_CFI_ERR_VERIFY;
+		if (!err && !lock && !src && !blank(base, size))
+			err = HAL_CFI_ERR_VERIFY;
+		if (err || lock) {
+			mounts_ready = false;
+			formatting = 0;
+			state = FW89_STORAGE_IO;
+			syslog(LOG_ERR, "sgold: CFI %08lx error %d lock %d\n",
+			       (unsigned long)addr, err, lock);
+			ret = -EIO;
+			break;
+		}
+		if (src)
+			src += n;
+		off += n;
+		len -= n;
+	}
+	nxmutex_unlock(&bus_lock);
+	return ret;
+}
+
+static int stock_erase(struct mtd_dev_s *dev, off_t block, size_t n) {
+	const struct stock *s = (const struct stock *)dev;
+	if (block < 0 || block > (off_t)s->count || n > s->count - block)
+		return -EINVAL;
+	int ret = stock_change(s, block * SECTOR, n * SECTOR, NULL);
+	return ret < 0 ? ret : (int)n;
+}
+
+static ssize_t stock_write(struct mtd_dev_s *dev, off_t block, size_t n, const uint8_t *buf) {
+	const struct stock *s = (const struct stock *)dev;
+	size_t count = s->count * (SECTOR / UNIT);
+	if (block < 0 || block > (off_t)count || n > count - block || !buf)
+		return -EINVAL;
+	int ret = stock_change(s, block * UNIT, n * UNIT, buf);
+	return ret < 0 ? ret : (ssize_t)n;
+}
+#else
+static int stock_erase(struct mtd_dev_s *dev, off_t block, size_t n) {
+	return -EROFS;
+}
+
+static ssize_t stock_write(struct mtd_dev_s *dev, off_t block, size_t n, const uint8_t *buf) {
+	return -EROFS;
+}
+
+#endif
+
+static ssize_t stock_read(struct mtd_dev_s *dev, off_t off, size_t len, uint8_t *buf) {
+	const struct stock *s = (const struct stock *)dev;
+	size_t size = s->count * SECTOR;
+	if (off < 0 || off > (off_t)size || len > size - off || (!buf && len))
+		return -EINVAL;
+#ifdef STOCK_WRITE
+	int ret = nxmutex_lock(&bus_lock);
+	if (ret < 0)
+		return ret;
+	if (hal_cfi_busy()) {
+		nxmutex_unlock(&bus_lock);
+		return -EIO;
+	}
+#endif
+	size_t left = len;
+	while (left) {
+		size_t within = off % SECTOR;
+		size_t take = SECTOR - within;
+		if (take > left)
+			take = left;
+		memcpy(buf, (const void *)(sector(s, off / SECTOR) + within), take);
+		left -= take;
+		off += take;
+		buf += take;
+	}
+#ifdef STOCK_WRITE
+	nxmutex_unlock(&bus_lock);
+#endif
+	return len;
+}
+
+static ssize_t stock_blocks(struct mtd_dev_s *dev, off_t block, size_t n, uint8_t *buf) {
+	const struct stock *s = (const struct stock *)dev;
+	size_t count = s->count * (SECTOR / UNIT);
+	if (block < 0 || block > (off_t)count || n > count - block)
+		return -EINVAL;
+	ssize_t ret = stock_read(dev, block * UNIT, n * UNIT, buf);
+	return ret < 0 ? ret : (ssize_t)n;
+}
+
+static int stock_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
+	const struct stock *s = (const struct stock *)dev;
+	if (cmd == MTDIOC_BULKERASE)
+		return -EROFS;
+	if (cmd == MTDIOC_GEOMETRY && arg) {
+		struct mtd_geometry_s *geo = (struct mtd_geometry_s *)arg;
+		memset(geo, 0, sizeof(*geo));
+		geo->blocksize = UNIT;
+		geo->erasesize = SECTOR;
+		geo->neraseblocks = s->count;
+		return 0;
+	}
+	return -ENOTTY;
+}
+
+static int register_volume(struct stock *s) {
+	s->mtd.erase = stock_erase;
+	s->mtd.bwrite = stock_write;
+	s->mtd.read = stock_read;
+	s->mtd.bread = stock_blocks;
+	s->mtd.ioctl = stock_ioctl;
+	s->mtd.name = s->name;
+	return register_mtddriver(s->device, &s->mtd, 0444, NULL);
+}
+
+static int mount_volume(struct stock *s) {
+	int ret = nx_mount(s->device, s->mount, "sieffs", STOCK_FLAGS, s->options);
+	if (ret < 0)
+		syslog(LOG_WARNING, "sgold: %s unavailable %d\n", s->mount, ret);
+	else
+		syslog(LOG_INFO, "sgold: %s %s\n", s->mount, STOCK_FLAGS ? "read-only" : "mounted");
+	return ret;
+}
+
+#ifdef STOCK_WRITE
+enum fw89_storage_state fw89_storage_state(void) {
+	if (nxmutex_lock(&bus_lock) < 0)
+		return FW89_STORAGE_IO;
+	enum fw89_storage_state current = state;
+	nxmutex_unlock(&bus_lock);
+	return current;
+}
+
+/* Any matching header rules out an absent filesystem. Require a complete
+ * set and clean SieFFS mount before enabling normal writes. */
+static enum fw89_storage_state detect(void) {
+	unsigned fresh = 0, stock = 0, expected = 0;
+	for (unsigned i = 0; i < pool.count; i++)
+		if (!memcmp((const void *)sector(&pool, i), "FW89\0\0\0", 8))
+			fresh++;
+	if (fresh)
+		return fresh == pool.count ? FW89_STORAGE_POOLED : FW89_STORAGE_DAMAGED;
+	for (size_t i = 0; i < STOCK_COUNT; i++) {
+		struct stock *s = &volumes[i];
+		char tag[8] = {0};
+		memcpy(tag, s->name, strlen(s->name));
+		expected += s->count;
+		for (unsigned j = 0; j < s->count; j++)
+			if (!memcmp((const void *)sector(s, j), tag, 8))
+				stock++;
+	}
+	if (!stock)
+		return FW89_STORAGE_MISSING;
+	return stock == expected ? FW89_STORAGE_STOCK : FW89_STORAGE_DAMAGED;
+}
+
+static int reset(void) {
+	enum fw89_storage_state initial = fw89_storage_state();
+	if (initial == FW89_STORAGE_IO || !sgold_resources_ready())
+		return -EIO;
+	struct stock *drives = pooled ? &pool : volumes;
+	unsigned count = pooled ? 1 : STOCK_COUNT;
+	if (initial == FW89_STORAGE_STOCK || initial == FW89_STORAGE_POOLED) {
+		for (unsigned i = 0; i < count; i++) {
+			int ret = nx_umount2(drives[i].mount, 0);
+			if (ret < 0) {
+				while (i) {
+					if (mount_volume(&drives[--i]) < 0) {
+						mounts_ready = false;
+						state = FW89_STORAGE_IO;
+						return -EIO;
+					}
+				}
+				return ret;
+			}
+		}
+	}
+
+	/* No old volume remains bound. Only the formatting thread can write. */
+	int ret = nxmutex_lock(&bus_lock);
+	if (ret < 0)
+		return ret;
+	/* An operation finishing during unmount may have quarantined the chip. */
+	if (state != initial || hal_cfi_busy()) {
+		nxmutex_unlock(&bus_lock);
+		return -EIO;
+	}
+	state = FW89_STORAGE_IO;
+	mounts_ready = false;
+	pooled = true;
+	hal_cfi_s66_pool(true);
+	if (hal_cfi_busy() || !valid_blocks(&pool)) {
+		nxmutex_unlock(&bus_lock);
+		return -EIO;
+	}
+	formatting = gettid();
+	nxmutex_unlock(&bus_lock);
+
+	syslog(LOG_INFO, "sgold: resetting %u sectors\n", pool.count);
+	ret = stock_change(&pool, 0, pool.count * SECTOR, NULL);
+	if (!ret)
+		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS ",format");
+	if (!ret)
+		ret = nx_umount2(FORMAT_POINT, 0);
+	if (nxmutex_lock(&bus_lock) < 0)
+		return -EIO;
+	formatting = 0;
+	nxmutex_unlock(&bus_lock);
+	/* Verify on-flash journal, tree and headers in an independent mount. */
+	if (!ret)
+		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS);
+	if (!ret)
+		ret = nx_umount2(FORMAT_POINT, 0);
+	if (ret < 0) {
+		syslog(LOG_ERR, "sgold: format failed %d\n", ret);
+		return -EIO;
+	}
+	syslog(LOG_INFO, "sgold: format verified %u sectors\n", pool.count);
+	return 0;
+}
+
+int fw89_storage_reset(void) {
+	int ret = nxmutex_trylock(&reset_lock);
+	if (ret < 0)
+		return ret;
+	ret = reset();
+	nxmutex_unlock(&reset_lock);
+	return ret;
+}
+#endif
+
+static int stock_mount(void) {
+	if (!fw89_board_is(FW89_PHONE_S66))
+		return -ENODEV;
+	for (size_t i = 0; i < STOCK_COUNT; i++) {
+		if (!stock_matches(&volumes[i])) {
+			syslog(LOG_WARNING, "sgold: unknown S66 table, no stock mounts\n");
+			return -EINVAL;
+		}
+	}
+#ifdef STOCK_WRITE
+	if (!stock_geometry()) {
+		syslog(LOG_ERR, "sgold: unknown S66 CFI geometry, no stock mounts\n");
+		return -ENODEV;
+	}
+	int ret = register_volume(&pool);
+	if (ret < 0)
+		return ret;
+	enum fw89_storage_state found = detect();
+	if (found == FW89_STORAGE_MISSING || found == FW89_STORAGE_DAMAGED) {
+		state = found;
+		syslog(LOG_WARNING, "sgold: FFS %s\n", found == FW89_STORAGE_MISSING ? "missing" : "damaged");
+		return -EINVAL;
+	}
+	pooled = found == FW89_STORAGE_POOLED;
+	if (pooled) {
+		hal_cfi_s66_pool(true);
+		if (!valid_blocks(&pool))
+			return -ENODEV;
+	}
+	struct stock *drives = pooled ? &pool : volumes;
+	unsigned count = pooled ? 1 : STOCK_COUNT;
+	for (unsigned i = 0; i < count; i++) {
+		if (!pooled && (ret = register_volume(&drives[i])) < 0)
+			return ret;
+		ret = mount_volume(&drives[i]);
+		if (ret < 0) {
+			while (i)
+				if (nx_umount2(drives[--i].mount, 0) < 0)
+					return -EIO;
+			if (ret == -EINVAL || ret == -EROFS || ret == -ENOENT || ret == -EEXIST)
+				state = FW89_STORAGE_DAMAGED;
+			return ret;
+		}
+	}
+	state = found;
+	mounts_ready = true;
+	if (pooled)
+		syslog(LOG_INFO, "sgold: FW89 pooled %u sectors\n", pool.count);
+#else
+	for (unsigned i = 0; i < STOCK_COUNT; i++) {
+		if (!register_volume(&volumes[i]))
+			mount_volume(&volumes[i]);
+	}
+#endif
+	return 0;
+}
+#endif
+
+int fw89_sgold_storage(void) {
+#ifdef STOCK_WRITE
+	static const char *const dirs[] = {"/tmp"};
+#else
+	static const char *const dirs[] = {"/tmp", "/data", "/cache", "/config"};
+#endif
+
+	for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+		int ret = nx_mount(NULL, dirs[i], "tmpfs", 0, NULL);
+		if (ret < 0) {
+			syslog(LOG_ERR, "sgold: tmpfs %s failed %d\n", dirs[i], ret);
+			return ret;
+		}
+	}
+#ifndef STOCK_WRITE
+	syslog(LOG_INFO, "sgold: /tmp /data /cache /config in RAM\n");
+#endif
+#ifdef STOCK_WRITE
+	return stock_mount();
+#else
+#ifdef CONFIG_FS_SIEFFS
+	/* Optional read-only views alongside the RAM filesystems. */
+	(void)stock_mount();
+#endif
+	return 0;
+#endif
+}

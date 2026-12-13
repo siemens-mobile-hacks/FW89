@@ -15,6 +15,16 @@
 
 #define SYS_COUNT (FW89_SYS_RAM_WIDGET + 1)
 
+/* The running clock's caps (D65), fastest first. */
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+#define CPU_DEFAULT_MHZ 104
+static const int16_t cpu_caps[] = {208, CPU_DEFAULT_MHZ, 52, 26};
+#else
+#define CPU_DEFAULT_MHZ 208
+static const int16_t cpu_caps[] = {CPU_DEFAULT_MHZ, 104, 52};
+#endif
+#define N_CPU_CAPS (sizeof(cpu_caps) / sizeof(cpu_caps[0]))
+
 static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_LANGUAGE] = 0,
         [FW89_SYS_CLOCK_24H] = 1,
@@ -30,7 +40,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_KEY_CLICKS] = 0,
         [FW89_SYS_SLIDER_LOCK] = 1,
         [FW89_SYS_CPU_WIDGET] = 0,
-        [FW89_SYS_CPU_MAX_MHZ] = 208,
+        [FW89_SYS_CPU_MAX_MHZ] = CPU_DEFAULT_MHZ,
         [FW89_SYS_RAM_WIDGET] = 0,
 };
 static bool setting; /* inside st_set: its own FW89_EV_SETTING needs no reading back */
@@ -271,6 +281,14 @@ enum {
 	D_COUNT
 };
 
+/* The S66 cable image has one backlight setting and a fixed key idle
+ * timer. Keep the software-only display options, in their usual order. */
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+#define D_FIRST D_WALLPAPER
+#else
+#define D_FIRST D_BRIGHTNESS
+#endif
+
 #define BRIGHTNESS_MAX 5
 
 static const struct fw89_screen_def backlight_def;
@@ -278,6 +296,7 @@ static const struct fw89_screen_def backlight_def;
 static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char v[12], sub[16];
+	i += D_FIRST;
 	if (i == D_BRIGHTNESS) {
 		slider(r, "settings.brightness", st_get(FW89_SYS_BRIGHTNESS), BRIGHTNESS_MAX, v);
 		return;
@@ -305,18 +324,19 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void display_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.display"));
-	fw89_list(s, D_COUNT, -1, display_row, 0);
+	fw89_list(s, D_COUNT - D_FIRST, -1, display_row, 0);
 	back_softkeys(s, false);
 }
 
 static bool display_key(fw89_screen *s, const struct fw89_key *k) {
-	if (!left_right(k) || fw89_list_focus(s) != D_BRIGHTNESS)
+	if (!left_right(k) || fw89_list_focus(s) + D_FIRST != D_BRIGHTNESS)
 		return false;
 	step(s, FW89_SYS_BRIGHTNESS, 1, BRIGHTNESS_MAX, k);
 	return true;
 }
 
 static void display_activate(fw89_screen *s, unsigned row) {
+	row += D_FIRST;
 	if (row == D_BACKLIGHT)
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
@@ -324,7 +344,7 @@ static void display_activate(fw89_screen *s, unsigned row) {
 	else if (row == D_CPU || row == D_RAM) {
 		int id = row == D_CPU ? FW89_SYS_CPU_WIDGET : FW89_SYS_RAM_WIDGET;
 		st_set(id, !st_get(id));
-		fw89_list_set_focus(s, row);
+		fw89_list_set_focus(s, row - D_FIRST);
 	}
 }
 
@@ -478,13 +498,26 @@ enum {
 	M_PHONE,
 	M_CARD,
 	M_RESCAN,
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	M_ERASE,
+#endif
 	M_COUNT
 };
 
 static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	if (i >= M_CARD && !fw89_has_card_slot())
+		i++;
 	(void)s;
 	static char sub[2][40];
-	if (i == M_RESCAN || (i == M_CARD && !fw89_has_card_slot())) {
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	if (i == M_ERASE) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_WARNING;
+		r->label = fw89_tr("settings.erase_drives");
+		return;
+	}
+#endif
+	if (i == M_RESCAN) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_MUSIC_NOTES;
 		r->label = fw89_tr("settings.rescan");
@@ -509,8 +542,16 @@ static void storage_build(fw89_screen *s) {
 }
 
 static void storage_activate(fw89_screen *s, unsigned row) {
+	if (row >= M_CARD && !fw89_has_card_slot())
+		row++;
 	(void)s;
-	if (row != (fw89_has_card_slot() ? M_RESCAN : M_RESCAN - 1))
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	if (row == M_ERASE) {
+		fw89_app_start("storage-setup", NULL);
+		return;
+	}
+#endif
+	if (row != M_RESCAN)
 		return;
 	if (fw89_media_rescan() == 0)
 		fw89_toast(fw89_tr("settings.rescanning"), FW89_ICON_MUSIC_NOTES);
@@ -522,10 +563,6 @@ static const struct fw89_screen_def storage_def = {
         .id = "storage", .build = storage_build, .activate = storage_activate};
 
 /* --- Processor ----------------------------------------------------------------------------- */
-
-/* The running clock's caps (D65), fastest first. */
-static const int16_t cpu_caps[] = {208, 104, 52};
-#define N_CPU_CAPS (sizeof(cpu_caps) / sizeof(cpu_caps[0]))
 
 static const char *mhz_text(char *buf, size_t len, const char *key, int32_t mhz) {
 	char n[12];
@@ -541,17 +578,22 @@ static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("settings.cpu_max");
 		return;
 	}
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	r->kind = FW89_ROW_SINGLE;
+	const char *key = "settings.mhz";
+#else
 	r->kind = FW89_ROW_DOUBLE;
 	/* 52 MHz only where the work allows: the SIM, calls and data lift it to 104 (D70). The narrow
 	   screen has no room for "(best effort)" on the label: its second line says it. */
 	const bool best = cpu_caps[i - 1] == 52;
 	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
 	const char *key = best && !narrow ? "settings.mhz_best" : "settings.mhz";
-	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), key, cpu_caps[i - 1]),
-	        st_get(FW89_SYS_CPU_MAX_MHZ) == cpu_caps[i - 1]);
 	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_fastest", "settings.cpu_saving",
 	        "settings.cpu_slowest"};
 	r->sub = fw89_tr(best && narrow ? "settings.cpu_best_slowest" : subs[i - 1]);
+#endif
+	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), key, cpu_caps[i - 1]),
+	        st_get(FW89_SYS_CPU_MAX_MHZ) == cpu_caps[i - 1]);
 }
 
 static void processor_build(fw89_screen *s) {
@@ -564,10 +606,46 @@ static void processor_build(fw89_screen *s) {
 	back_softkeys(s, true);
 }
 
-static void processor_activate(fw89_screen *s, unsigned row) {
-	if (row >= 1 && row <= N_CPU_CAPS)
-		st_set(FW89_SYS_CPU_MAX_MHZ, cpu_caps[row - 1]);
+static void processor_apply(fw89_screen *s, unsigned row) {
+	if (row < 1 || row > N_CPU_CAPS)
+		return;
+	int32_t mhz = cpu_caps[row - 1];
+	if (st_set(FW89_SYS_CPU_MAX_MHZ, mhz) < 0) {
+		/* Saving the preference can fail after a successful clock change. */
+		load(FW89_SYS_CPU_MAX_MHZ);
+		if (st_get(FW89_SYS_CPU_MAX_MHZ) != mhz) {
+			fw89_toast(fw89_tr("settings.cpu_failed"), FW89_ICON_WARNING);
+			fw89_screen_rebuild(s);
+			return;
+		}
+	}
 	fw89_list_set_focus(s, row);
+}
+
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+static void confirm_fast(fw89_screen *s, bool left) {
+	if (left)
+		processor_apply(s, 1);
+}
+#endif
+
+static void processor_activate(fw89_screen *s, unsigned row) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	if (row == 1) {
+		struct fw89_dialog d = {
+		        .icon = FW89_ICON_WARNING,
+		        .tone = FW89_TONE_WARN,
+		        .title = fw89_tr("settings.overclock"),
+		        .text = fw89_tr("settings.overclock_risk"),
+		        .left = fw89_tr("settings.overclock_try"),
+		        .right = fw89_tr("ui.cancel"),
+		        .done = confirm_fast,
+		};
+		fw89_dialog_show(s, &d);
+		return;
+	}
+#endif
+	processor_apply(s, row);
 }
 
 static const struct fw89_screen_def processor_def = {
@@ -604,7 +682,17 @@ static const struct {
         [R_ABOUT] = {FW89_ICON_INFO, "settings.about", NULL},
 };
 
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+static const uint8_t s66_rows[] = {R_DISPLAY, R_LANGUAGE, R_STORAGE, R_PROCESSOR, R_ABOUT};
+#define ROOT_COUNT (sizeof(s66_rows) / sizeof(s66_rows[0]))
+#else
+#define ROOT_COUNT R_COUNT
+#endif
+
 static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	i = s66_rows[i];
+#endif
 	(void)s;
 	static char sub[R_COUNT][48];
 	char *b = sub[i];
@@ -619,6 +707,10 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			        (long)st_get(FW89_SYS_KEY_TONES));
 			break;
 		case R_DISPLAY:
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+			snprintf(b, n, "132 × 176");
+			break;
+#endif
 			snprintf(b, n, "%s %ld · %s", fw89_tr("settings.brightness"),
 			        (long)st_get(FW89_SYS_BRIGHTNESS),
 			        st_duration(d, sizeof(d), st_get(FW89_SYS_BACKLIGHT_S)));
@@ -636,7 +728,11 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			st_free_text(b, n, FW89_DIR_DATA);
 			break;
 		case R_PROCESSOR:
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+			mhz_text(b, n, "settings.mhz", st_get(FW89_SYS_CPU_MAX_MHZ));
+#else
 			mhz_text(b, n, "settings.cpu_up_to", st_get(FW89_SYS_CPU_MAX_MHZ));
+#endif
 			break;
 		case R_RESET:
 			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));
@@ -653,7 +749,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void list_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.name"));
-	fw89_list(s, R_COUNT, FW89_ROW_DOUBLE, list_row, 0);
+	fw89_list(s, ROOT_COUNT, FW89_ROW_DOUBLE, list_row, 0);
 	fw89_list_digits(s, true);
 	back_softkeys(s, true);
 }
@@ -674,6 +770,9 @@ static void reset_done(fw89_screen *s, bool left) {
 }
 
 static void list_activate(fw89_screen *s, unsigned row) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	row = s66_rows[row];
+#endif
 	fw89_app *app = fw89_screen_app(s);
 	if (rows[row].def) {
 		fw89_screen_push(app, rows[row].def, NULL);

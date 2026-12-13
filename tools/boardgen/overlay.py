@@ -45,7 +45,7 @@ ROLES = {
     'music': False,  # the S68 has no music key (doc/hw/board-s68.md, "Keypad")
 }
 # Panel drivers FW89 has (or will have), with their ids in the generated tables.
-PANELS = {'jbt6k71': 1, 'ssd1286': 2, 'l2f50333t': 3}
+PANELS = {'jbt6k71': 1, 'ssd1286': 2, 'l2f50333t': 3, 'lr38826': 4, 'pcf8882': 5}
 BACKLIGHTS = ('pmic',)
 ADC_TYPES = {'resistor': 1, 'resistor_divider': 2, 'voltage': 3}
 # The END key reaches the CPU through this PMIC output (architecture section 6, "Input").

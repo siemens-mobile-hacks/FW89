@@ -2,7 +2,13 @@
 /* The CPU clock while waiting for an interrupt (doc/hw/clocks.md facts 13-19). */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
+
+#ifdef FW89_S66_RAM_104
+/* Fixed S66 bus. Caller holds the CPU settings lock (IRQ masked). */
+bool hal_s66_set_cpu_mhz(unsigned mhz);
+#endif
 
 enum hal_clock_level {
 	/* AHB on the oscillator, CPU / 4, the EBU on the AHB, SDRAM in self-refresh (the stock's). */

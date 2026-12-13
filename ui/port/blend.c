@@ -18,6 +18,7 @@ int fw89_blend_rgb565_image(struct _lv_draw_sw_blend_image_dsc_t *dsc) {
 	uint32_t px = (uint32_t)(w * h);
 	uint32_t t0 = GFX_NOW();
 
+#ifndef FW89_SGOLD_FULL
 	if (GFX_PROTO(GFX_P_DMA2D) && px >= DMA_MIN_PX && (dsc->dest_stride & 1) == 0 &&
 	        (dsc->src_stride & 1) == 0 &&
 	        blit_copy16(dsc->dest_buf, dsc->dest_stride / 2, dsc->src_buf, dsc->src_stride / 2,
@@ -25,6 +26,7 @@ int fw89_blend_rgb565_image(struct _lv_draw_sw_blend_image_dsc_t *dsc) {
 		GFX_ADD(GFX_IMG_DMA, t0, px);
 		return LV_RESULT_OK;
 	}
+#endif
 	uint8_t *d = dsc->dest_buf;
 	const uint8_t *s = dsc->src_buf;
 	for (int32_t y = 0; y < h; y++) {
@@ -58,6 +60,10 @@ int fw89_blend_xrgb8888_image(struct _lv_draw_sw_blend_image_dsc_t *dsc, int src
 }
 
 int fw89_blend_rgb565_fill(struct _lv_draw_sw_blend_fill_dsc_t *dsc) {
+#ifdef FW89_SGOLD_FULL
+	(void)dsc;
+	return LV_RESULT_INVALID;
+#else
 	uint32_t px = (uint32_t)(dsc->dest_w * dsc->dest_h);
 	if (!GFX_PROTO(GFX_P_DMA2D) || px < DMA_MIN_PX || (dsc->dest_stride & 1) != 0)
 		return LV_RESULT_INVALID;
@@ -67,4 +73,5 @@ int fw89_blend_rgb565_fill(struct _lv_draw_sw_blend_fill_dsc_t *dsc) {
 		return LV_RESULT_INVALID;
 	GFX_ADD(GFX_FILL_DMA, t0, px);
 	return LV_RESULT_OK;
+#endif
 }

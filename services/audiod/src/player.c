@@ -441,8 +441,10 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 		t->info.seekable = false;
 		t->info.duration_ms = 0;
 	}
-	t->out_rate = audiod_out_rate(t->info.sample_rate);
-	err = audiod_resampler_init(&t->rs, t->info.sample_rate, t->info.channels, t->out_rate);
+	t->out_rate = p->cfg.out->fixed_rate ?
+	        p->cfg.out->fixed_rate : audiod_out_rate(t->info.sample_rate);
+	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
+	err = audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
 	if (err) {
 		track_close(p, t);
 		return err;
@@ -547,8 +549,13 @@ static void *decode_main(void *arg) {
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
 		long n = dec_decode(t->dec, p->pcm, chunk_frames(t));
 
-		if (n > 0)
+		if (n > 0) {
+			if (t->rs.channels == 1 && t->info.channels == 2) {
+				for (long i = 0; i < n; ++i)
+					p->pcm[i] = (p->pcm[2 * i] + p->pcm[2 * i + 1]) / 2;
+			}
 			out = audiod_resample(&t->rs, p->pcm, (size_t)n, p->rsout, DEC_CHUNK_OUT);
+		}
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_DECODE);
 		pthread_mutex_lock(&p->mu);
@@ -735,7 +742,8 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (p->beep_req >= 0) {
-			unsigned int rate = p->running ? p->run_rate : p->pi.out_rate ? p->pi.out_rate : 48000;
+			unsigned int rate = p->running ? p->run_rate : p->pi.out_rate ? p->pi.out_rate :
+			        p->cfg.out->fixed_rate ? p->cfg.out->fixed_rate : 48000;
 
 			if (p->beep_req & BEEP_REQ_TONE)
 				audiod_tone_start(&p->beep, (uint32_t)p->beep_req & ~BEEP_REQ_TONE, rate);
@@ -878,6 +886,15 @@ int player_create(const struct player_config *cfg, struct player **out) {
 	dec_register_arm();
 	ring_ms = cfg->ring_ms ? cfg->ring_ms : 2000;
 	p->ring_frames = (size_t)48 * ring_ms;
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	/* S66 has a fixed 16 kHz IMA output. Keep at least two full
+	 * resampler chunks and the requested playback duration. */
+	if (cfg->out->fixed_rate == 16000) {
+		p->ring_frames = (size_t)16 * ring_ms;
+		if (p->ring_frames < 2 * DEC_CHUNK_OUT)
+			p->ring_frames = 2 * DEC_CHUNK_OUT;
+	}
+#endif
 	p->ring = malloc(p->ring_frames * 4);
 	p->pcm = malloc(DEC_CHUNK_MAX * 2 * sizeof(int16_t));
 	p->rsout = malloc(DEC_CHUNK_OUT * 2 * sizeof(int16_t));

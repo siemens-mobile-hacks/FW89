@@ -39,7 +39,12 @@ extern uint32_t _ebss[];
 #else
 #define TEST_BASE HAL_SDRAM_BASE
 #endif
-#define TEST_SIZE (HAL_SDRAM_BASE + HAL_SDRAM_SIZE - TEST_BASE)
+#ifdef FW89_DIAG_132
+#define MEMORY_SIZE (fw89_board_is(FW89_PHONE_S66) ? 8u << 20 : HAL_SDRAM_SIZE)
+#else
+#define MEMORY_SIZE HAL_SDRAM_SIZE
+#endif
+#define TEST_SIZE (HAL_SDRAM_BASE + MEMORY_SIZE - TEST_BASE)
 
 static void put_u32(uint32_t v, unsigned base, unsigned min_digits) {
 	char buf[11];
@@ -65,7 +70,13 @@ static void banner(void) {
 	hal_usart0_puts(" cpu=");
 	put_u32(hal_clock_cpu_hz() / 1000000, 10, 1);
 	hal_usart0_puts(" sdram=");
-	put_u32(HAL_SDRAM_SIZE >> 20, 10, 1);
+	put_u32(MEMORY_SIZE >> 20, 10, 1);
+#ifdef FW89_DIAG_132
+	char facts[160];
+	hal_board_facts_text(hal_board_facts(), facts, sizeof(facts));
+	hal_usart0_puts("\n");
+	hal_usart0_puts(facts);
+#endif
 #ifdef FW89_RAMBOOT
 	hal_usart0_puts(" ram-boot (flash read-only)");
 #endif

@@ -22,7 +22,7 @@
  *              classes, JAVA_MIDP_JAR, on the board's read-only /rom; D68)
  *   fw89_main: javad <0|-errno>
  *   fw89_main: powerd <0 normal|1 charge|-errno>
- *   fw89_main: dsp <0|-errno>
+ *   fw89_main: dsp <0|-errno|deferred>
  *   fw89_main: audiod <0|-errno>
  *   fw89_main: mediad <0|-errno>
  *   fw89_main: ui <0|-errno>   (ui_start's result, printed once the start is done; in charge-only
@@ -40,6 +40,9 @@
 #include <ui/ui.h>
 #include <platform/board.h>
 #include <platform/dsp.h>
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#include <platform/sgold_storage.h>
+#endif
 #include <obexd/obexd.h>
 #include <powerd/powerd.h>
 #include <storaged/storaged.h>
@@ -136,7 +139,13 @@ static void start_audiod(void) {
 
 static void start_mediad(void) {
 	struct mediad_daemon_config cfg = {
-	        .roots = {MEDIAD_ROOT_CARD, MEDIAD_ROOT_DATA, MEDIAD_ROOT_SOUNDS},
+	        .roots = {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	                "/stock/Sounds",
+#else
+	                MEDIAD_ROOT_CARD,
+#endif
+	                MEDIAD_ROOT_DATA, MEDIAD_ROOT_SOUNDS},
 	        .cache_dir = MEDIAD_CACHE_DIR,
 	        .playlist_dir = MEDIAD_PLAYLIST_DIR,
 	        .priority = MEDIAD_PRIORITY,
@@ -148,12 +157,21 @@ static void start_mediad(void) {
 
 /* The DSP, audiod and mediad: before the UI, or after charge-only mode (END held). */
 static void start_rest(void) {
-	printf("fw89_main: dsp %d\n", dsp_init());
-	fflush(stdout);
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	/* Preserve the cable clock and keypad setup until sound is requested. */
+	puts("fw89_main: dsp deferred");
 	start_audiod();
+#else
+	int dsp = dsp_init();
+	printf("fw89_main: dsp %d\n", dsp);
+	fflush(stdout);
+	if (!dsp)
+		start_audiod();
+#endif
 	start_mediad();
 }
 
+#ifndef FW89_SGOLD_FULL
 static void *start_after_charging(void *arg) {
 	(void)arg;
 	powerd_wait_normal();
@@ -165,16 +183,32 @@ static void *start_after_charging(void *arg) {
 	return NULL;
 }
 
+#endif
+
 int fw89_main(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
 
 	printf("fw89_main: start board=%s build=%s\n", platform_board_name(), BUILD_TYPE);
 	fflush(stdout);
+#ifndef FW89_SGOLD_FULL
 	storaged_start();
+#endif
 	if (bus_check() == 0)
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	/* No clients of internal storage while the setup screen owns the device. */
+	enum fw89_storage_state state = fw89_storage_state();
+	if (state != FW89_STORAGE_STOCK && state != FW89_STORAGE_POOLED) {
+		printf("fw89_main: storage setup %d\n", state);
+		printf("fw89_main: powerd %d\n", powerd_start());
+		printf("fw89_main: setup UI %d\n", ui_start());
+		fflush(stdout);
+		for (;;)
+			sleep(60);
+	}
+#endif
 #ifdef FW89_JAVA
 	struct stat midp;
 	if (stat(JAVA_MIDP_JAR, &midp) == 0)
@@ -184,9 +218,12 @@ int fw89_main(int argc, char *argv[]) {
 	printf("fw89_main: javad %d\n", javad_start());
 	fflush(stdout);
 #endif
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	int mode = powerd_start();
 	printf("fw89_main: powerd %d\n", mode);
+#endif
 	fflush(stdout);
+#ifndef FW89_SGOLD_FULL
 	if (mode == POWERD_MODE_CHARGE) {
 		printf("fw89_main: ui %d\n", ui_start());
 		fflush(stdout);
@@ -200,7 +237,9 @@ int fw89_main(int argc, char *argv[]) {
 			pthread_detach(th);
 		else
 			printf("fw89_main: start thread %d\n", -ret);
-	} else {
+	} else
+#endif
+	{
 		int ui = ui_start();
 		start_rest();
 		ui_started();

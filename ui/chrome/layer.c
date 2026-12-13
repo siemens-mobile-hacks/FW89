@@ -761,13 +761,26 @@ void ui_shutdown_show(bool restart, int step) {
 /* The steps follow powerd's order: audio stops, then the files are synced. The UI stops audiod
    itself while "Stopping audio" shows; powerd syncs after the UI has asked and stopped drawing. */
 static void wind_down(bool restart) {
+#ifdef FW89_SGOLD_FULL
+	/* Only the off sequence is qualified on S66. */
+	if (restart) {
+		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
+		return;
+	}
+#endif
 	if (ui_test.trace)
 		printf("ui: %s\n", restart ? "restart" : "switch off");
 	bool audio = audio_active();
 	ui_shutdown_show(restart, audio ? UI_SHUTDOWN_AUDIO : UI_SHUTDOWN_FILES);
 	shutdown_step(L.value);
-	if (!audio)
+	if (!audio) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+		/* No powerd on the S66 cable path. A new track can start before
+		 * its status event reaches the UI. Stop it before syncing. */
+		(void)fw89_audio_stop();
+#endif
 		return;
+	}
 	lv_refr_now(NULL);
 	ui_core_trace();
 	int err = fw89_audio_stop();
@@ -803,7 +816,7 @@ void ui_layer_tick(void) {
 	if (L.modal == UI_SYS_SHUTDOWN && L.value == UI_SHUTDOWN_AUDIO && !L.off_sent &&
 	        expired(L.step_at))
 		shutdown_step(UI_SHUTDOWN_FILES);
-	if (L.modal == UI_SYS_SHUTDOWN && !L.off_sent && expired(L.modal_next)) {
+	if (!UI_SHELL_ONLY && L.modal == UI_SYS_SHUTDOWN && !L.off_sent && expired(L.modal_next)) {
 		/* The last step is on the panel before the UI stops drawing. */
 		L.off_sent = true;
 		lv_refr_now(NULL);

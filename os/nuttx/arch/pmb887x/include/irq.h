@@ -7,6 +7,10 @@
 #define __ARCH_PMB887X_INCLUDE_IRQ_H
 
 /* VIC_IRQ_COUNT of the PMB8876 (third_party/bsp/lib/gen/pmb8876_regs.h). */
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#define NR_IRQS 128
+#else
 #define NR_IRQS 170
+#endif
 
 #endif

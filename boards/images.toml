@@ -6,7 +6,7 @@
 # per phone.
 
 # The phones' numbers in the descriptors (enum fw89_phone, from 1): append only.
-phones = ["el71", "s75", "s68"]
+phones = ["el71", "s75", "s68", "s66", "s65", "cx65", "cx70", "m65", "c75", "me75", "cx75", "m75", "sk65"]
 
 # id: the image header's board field (8 bytes; tools/fw89img/README.md). An image of one board
 # uses the board's name and carries its flash map; an image of several carries none.

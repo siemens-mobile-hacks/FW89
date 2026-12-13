@@ -1,0 +1,206 @@
+# S66 stock clocks and supply
+
+**Use 104 MHz for the active ARM clock on this S66.** The Cingular stock
+firmware reached 104 MHz and reduced the CPU clock to 26 or 52 MHz while
+waiting for interrupts. The PLL, AHB and peripheral clocks did not follow
+those idle divisions.
+
+[Siemens S65 Service Repair Documentation, Level 2.5e, release 1.0, §5.2.1, p. 19](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65%20-%20SRD%20L2.5e.pdf#page=19)
+identifies SGOLDlite PMB8875 and rates its ARM926EJ-S up to 125 MHz and
+TEAKLite DSP at 104 MHz. The S66 has the same processor family, with
+CHIPID 1A05 on the [tested hardware](sgold-startup.md). The 125 MHz
+processor rating does not qualify the entire S66 board at that speed.
+208 MHz exceeds that rating by 66%. Increasing this PLL would also
+change the memory and peripheral clocks derived from it. No higher-speed
+or physical tests were made.
+
+## Evidence
+
+On 2026-12-13 the [stock S66 control](sgold-stock.md), SHA-256 prefix
+`c965c3c0dee4e2fe`, ran on isolated copies under `siemens-s66` without
+a SIM. The host checkouts were pmb887x-emu 1c52d6433a and QEMU
+8d09f959fd. Reproduce from the firmware root with `tools/emu/emu.py start`,
+a distinct instance name per run, `--device siemens-s66 --flash COPY
+--trace-time`, and the following trace options.
+
+- Run A used `--trace-io CGU,EBU,SCU,PMIC --trace-log PMIC,CGU`. It
+  recorded 46 seconds of guest time with F1, Down, a 24-second pause
+  and F1 again. Timing varies with input and emulator speed.
+- Run B used `--trace-io CGU,SCU,PMIC,STM,USART0,GPTU0,DIF --trace-log CGU`.
+  Monitor reads after startup checked the clock and memory registers.
+- Ghidra ARM little-endian v5T at A0000000 verified the clock and idle
+  routines. A separate monitor read at 00001404 verified the ARM wait
+  routine in RAM. Addresses and register values below are hexadecimal.
+  Times and frequencies are decimal. The clock decoder is QEMU
+  `hw/arm/pmb887x/cgu.c`, with module wiring in `gen/cpu_modules.c`.
+  These are configured rates. Emulator throughput is not a CPU benchmark.
+
+## Startup and idle
+
+| Guest time (s) | Evidence | Effect |
+|---|---|---|
+| 0–0.120097 | CGU clock log | CPU, AHB and FPI2 at 26 MHz |
+| 0.120073626 | A082DC4C, F45000A0 = 01070000 | PLL off. NDIV 7 and MDIV 1 give a ratio of 8/2 |
+| 0.120073780–0.120074549 | A082DC5C and A082D99C, same register = 00030000 then 00030001 | Power up with 26 × (3+1)/(0+1) = 104 MHz |
+| 0.120084780–0.120084934 | A082D9A0 sees F45000B0 bit 13, A082D9B0 writes 00030101 | PLL locked, bypass released |
+| 0.120097126 | A082DB9C, F45000A8 = 00200000 | CPU and AHB both switch to 104 MHz |
+| 0.120098462–0.120101202 | A082DB34 then A082DB9C, F45000A8 = 00200002 then 00220002 | FPI1 and SYS at 52 MHz, FPI2 remains on 26 MHz |
+| 0.120104346 | A082DF44, F45000AC = 2000E122 | DSP and EBU select PLL, CPU division disabled |
+| 0.651549943 | A082DDDC, F45000AC = 2100E122 | CLK32K enabled |
+| 1.702733241 | A082DB18, F45000AC = 2100E172 | EBU selects AHB, still 104 MHz at the selector |
+
+See the [full startup sequence](sgold-startup.md) for intervening writes.
+The DSP clock can subsequently be gated independently, for example
+A082DB18 writes 1100E177 at 5.685930872 s. The only later CON1 write
+in run A reused 00220002. The active PLL setting stayed at 00030101.
+
+A14B78C0–A14B78D8 saves CGU_CON2, changes bits under mask 1300 for
+the wait and restores the saved value immediately afterwards. At
+A14B78D0, 1300 selects 104/4 and 1100 selects 104/2. A14B78D4 calls
+through A14FA964 to 00001404, where ARM drains the write buffer.
+The wait-for-interrupt instruction is at 00001414. A14B78D8 restores
+the original clock, including the other clock selectors. The first
+26 MHz wait starts at 1.762656171 s and the first 52 MHz wait at
+3.147270302 s. A set divider field alone has no effect while its enable
+bit is clear.
+
+Integrating intervals between consecutive `[CGU]: fCPU` records in run A
+gave 96.78% at 104 MHz from 3 to 4 s. Between 31 and 36 s, after the
+backlight boost went off, 98.77% was at 26 MHz and 1.23% at 104 MHz.
+There were no other CPU rates in that run. A low idle reading alone
+cannot establish the speed of foreground work.
+
+## Bus and memory
+
+- A00000D8 and A0090008 write F4400048 (SCU_EBUCLC) = 00000100,
+  VCOBYP, at 0.119986974 and 0.120008666 s before the PLL switch.
+  There was no stock access to F4400040 or F4400044 (EBUCLC1/2) in
+  run A. Run B read back F0, F0 and 100 at 0040, 0044 and 0048.
+  Stock boots from reset. This observation cannot establish the
+  handshake requirements for changing clocks with SDRAM already live.
+- At 0.120178305 s, PC 00087148 first writes EBU_CON F0000010 =
+  05000000, decoded as BUSCLK LMB_DIV2 with SDCMSEL. Three subsequent
+  writes through 0.120232649 s repeat the value. The CGU selector
+  frequency is upstream of the bus divider. QEMU models EBU on SYS
+  and cannot validate the physical SDRAM clock or signal margins.
+- By 0.120219611 s, PCs 00087148 and 00087020 have set NOR CS0
+  F0000080 = A0000021, BUSCON0 F00000C0 = A2520E00 (burst flash,
+  synchronous wait), BUSAP0 F0000100 = 89321220. This is distinct
+  from a conservative asynchronous NOR mapping.
+- The same PCs complete the second SDRAM pass at 0.120233101 s.
+  CS1 F0000088 = A8000031, BUSCON1 F00000C8 = 40720200 (SDRAM
+  controller 1, 16-bit port), BUSAP1 F0000108 = 0. Both controllers
+  retain SDRMCON = 20D52070, SDRMOD = 23 (burst 8, CAS 2) and
+  SDRMREF = 0A19. Run B confirmed both sets at F0000050/58,
+  F0000060/68 and F0000040/48. No later SDRAM timing writes accompanied
+  the CPU clock changes. Only 8 MiB are physically present.
+- The BSP cable preloader instead uses controller 0, CAS 3, a refresh
+  count of 6 and conservative timings (`loaders/preloader/src/sdram.c`).
+  A cable path needs independent checks for memory already containing
+  executing code and live data. Stock boot initializes SDRAM after
+  selecting the faster clock.
+
+## Peripheral checks
+
+- FPI1 feeds USART0 and DIF. At A100BEA8 the UART CLC divisor is 2.
+  A100C5F8/A100C600 select BG = 9, FDV = 16B in fractional mode,
+  giving 26 MHz × 363 / (512 × 16 × 10) ≈ 115,210 baud.
+- At A0B311B4 and A0B3161C, DIF_CLC = 100 and BR = 1 give
+  52 MHz / (2 × (1 + 1)) = 13 Mbit/s in QEMU's serial DIF model.
+  This predicts 28.593 ms for 132 × 176 × 16 bits and agrees with
+  the [stock DMA trace](sgold-s66-peripherals.md). CPU speed alone
+  cannot shorten the serial transfer once the FIFO stays fed.
+- FPI2 feeds STM, GPTU0 and I²C. STM_CLC = 001A1A14 at A175C008
+  divides 26 MHz by 26 for a 1 MHz time base. GPTU0_CLC at A1531730
+  uses RMC = 1. The ADC is on SYS. The [DSP startup](sgold-s66-dsp.md)
+  uses the PLL clock.
+
+## Supply
+
+Stock first writes PMIC register 09 = B7 (SUPPLY_CONTROL_1) and 0A =
+0E (SUPPLY_MODE) at 0.153782720 s, after the ARM switch. At 0.153922936 s
+registers 06/07 become 2F/09. The later values 3F/0D enable audio
+and boost. Register 07 changes from 0D to 09 at 30.678597429 s and
+back at 37.422932830 s. The CPU waits do not rewrite register 09.
+No inference about actual rail voltage follows from a register value
+alone.
+
+[Siemens S65 §6.1.2.11, p. 27](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65%20-%20SRD%20L2.5e.pdf#page=27)
+lists nominal 1.5 V UC and DSP domains and 1.8 V memory domains on
+that design. These are reference values for the S65. No S66 rail was
+measured and there is no evidence for raising supply voltage.
+
+## FW89 S66 application RAM path
+
+The full S66 RAM image selects the stock 104 MHz PLL output once.
+The cable loader and first image check run at 26 MHz. The older
+`50c5d2a3` payload also stays there after the first image check. Bare,
+NSH and the diagnostic shell keep their original clock setup.
+
+The cable path enters with IRQ and FIQ masked, the stack in internal
+SRAM and caches and MMU prepared by `head.S`. The first check covers
+every page at 26 MHz. The switch requires the S66 board match, CHIPID
+1A05, 8 MiB and the pinned BSP loader's controller 0 layout. The CS1
+window has moved from B0000041 to A8000041. BUSCON1 remains 30700200.
+The S66 flash code's cold SDRAM setup would reinitialize live storage.
+
+| Field | Cable, retained | Stock cold setup |
+| --- | --- | --- |
+| SDRMCON | 0087CFFF in the emulator | 20D52070 |
+| CRAS / CRP / CRCD | 15 / 3 / 3 | 0 / 0 / 0 |
+| CRFSH / CRSC / CRC during initialization | 15 / 3 / 7 | 7 / 0 / 5 |
+| Burst length / CAS | 8 / 3 | 8 / 2 |
+| Refresh count, units of 64 cycles | 6 | 25 |
+
+The pinned loader (SHA-256 `9a300cb94fea0c3590958586dc44a529eba117f92fec7905d9fc8fb48926965c`)
+probes AWIDTH 0–3 and keeps the first width giving the largest address
+space. For a 23-bit result it sets BANKM to 2 and mirrors AWIDTH in
+PAGEM. At offsets 5F4–624 the binary combines 0087CFFF with the width
+times 81000 (hex). The only possible words are 0087CFFF, 008FDFFF,
+0097EFFF and 009FFFFF. FW89 checks that equation before the switch
+and requires the identical incoming word afterward. It does not set
+or probe a new geometry. The 8 MiB window, controller, CAS mode and
+refresh count are checked separately.
+
+The BSP `loaders/flasher89/src/clocks.c` live switch keeps those
+conservative memory settings on PMB8875. It skips its PMB8876 208 MHz
+phase. FW89 uses stock's protected asynchronous CS4 alias for NOR,
+disables CS0, enters controller 0 self-refresh, applies the stock CGU
+sequence above, requests the BSP's SCU_EBUCLC2 handshake and exits
+self-refresh. The flash cold path has no live memory to preserve.
+Only internal SRAM code, constants and stack are used during the
+transition. PLL and handshake polling are bounded. An invalid initial
+layout stops before clock changes. After a transition fault the CPU
+stays in SRAM and stops feeding the external PMIC watchdog. No further
+serial output is guaranteed in that case.
+
+With FPI1 at 52 MHz FW89 reprograms USART0 for the detected cable baud.
+FPI2 stays at 26 MHz for I²C, STM and GPTU0. CRC check b verifies all
+payload pages at the new clock before entering NuttX. In the first
+emulator test, checks a and b covered the same 684 pages, GPTU0 measured
+26,000,500 Hz against STM and NOR remained identical. These checks cannot
+qualify SDRAM margins, rail voltages or the watchdog on a physical board.
+
+The three standard Settings rates use CGU_CON2 bits 1300 (hex). 104, 52 and 26 MHz use
+0100, 1100 and 1300 respectively. Readback precedes publication to the UI.
+A new statistics interval starts at each change. All other clock domains
+retain their boot settings. Choosing 26 MHz in Settings still runs the
+bus at its new rate. Use the earlier image to test the original cable
+boot clock and bus setup.
+
+## Cable fallback and experimental speed
+
+The S66 preflight logs a single snapshot. The board, chip, oscillator,
+SDRAM controller, geometry, refresh and protected CS0 are mandatory.
+When just the protected CS0 timings or EBU_CON differ, the firmware
+keeps the original bus setup at 26 MHz and repeats the image check at
+that rate. The DSP can use the independent 104 MHz PLL output after
+checking the BSP's oscillator configuration. The CPU and EBU do not
+switch in this path.
+
+On an accepted 104 MHz transition, the explicit 208 MHz warning can
+authorize one attempt. The CPU and AHB use phase 2. The EBU retains
+the PLL selector, FPI1 and FPI2 keep their existing sources, and no
+SDRAM mode or supply change accompanies the selection. Leaving this
+mode selects PLL for AHB before disabling phase 2. This mode exceeds
+the published rating. See [C75 evidence and limits](sgold-208-evidence.md).

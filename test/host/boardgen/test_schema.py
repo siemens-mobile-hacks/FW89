@@ -11,6 +11,7 @@ import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools' / 'boardgen'))
@@ -46,6 +47,74 @@ class Base(unittest.TestCase):
             overlay.load('test', boards, boardgen.DEFAULT_BSP_DATA)
         self.assertIn(message, str(caught.exception))
         self.assertIn('test.toml', str(caught.exception))
+
+
+class S66Shell(Base):
+    def test_diagnostic(self):
+        boardgen.r65_files(self.dir, shell=False)
+        header = (self.dir / 'board.h').read_text()
+        self.assertIn('FW89_BOARD_CPU_PMB8875', header)
+        self.assertRegex(header, r'FW89_BOARD_RAM_SIZE +0x00800000u')
+        self.assertRegex(header, r'FW89_FLASH_SIZE +0x02000000u')
+        self.assertNotIn('FW89_FLASH_DATA_MIN_START', header)
+        self.assertFalse((self.dir / 'flashmap.json').exists())
+        self.assertIn('CONFIG_RAM_SIZE=8388608', (self.dir / 'defconfig.fragment').read_text())
+
+    def test_r65_shell(self):
+        boardgen.r65_files(self.dir, shell=True)
+        header = (self.dir / 'board.h').read_text()
+        table = (self.dir / 'board.c').read_text()
+        self.assertRegex(header, r'FW89_IMAGE_BOARDS +10')
+        self.assertIn('FW89_PANEL_LR38826', header)
+        self.assertEqual(table.count('.panel = FW89_PANEL_LR38826'), 6)
+        self.assertEqual(table.count('.panel = FW89_PANEL_SSD1286'), 3)
+        self.assertEqual(table.count('.panel = FW89_PANEL_PCF8882'), 1)
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 5)
+        self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 10)
+        for name in ('s66', 's65', 'cx65', 'cx70', 'm65', 'c75', 'me75', 'cx75', 'm75', 'sk65'):
+            self.assertIn(f'.name = "{name}"', table)
+        self.assertNotIn('FW89_FLASH_DATA_MIN_START', header)
+        self.assertFalse((self.dir / 'flashmap.json').exists())
+
+    def test_sk65_layouts(self):
+        board = boardgen.r65_board('sk65')
+        for layout in (board, board.ru):
+            self.assertEqual(len(layout.keys), 59)
+            self.assertEqual(len({(row, col) for _, row, col in layout.keys}), 59)
+        self.assertIn(('QWERTY_SHIFT_RIGHT', 0, 4), board.keys)
+        self.assertIn(('QWERTY_DOT', 0, 4), board.ru.keys)
+        self.assertIn(('QWERTY_MINUS', 5, 4), board.ru.keys)
+        ru, _ = bsp.load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-sk65ru')
+        matrix = ru['peripheral']['KEYPAD_MATRIX']['keys']
+        matrix['NAV_CENTER'] = matrix['NAV_LEFT']
+        with self.assertRaisesRegex(bsp.BoardError, 'matrix'):
+            boardgen.sk65_keys(ru['peripheral'], True)
+
+    def test_sgold_memory(self):
+        boardgen.r65_files(self.dir, shell=True)
+        header = (self.dir / 'board.h').read_text()
+        table = (self.dir / 'board.c').read_text()
+        self.assertRegex(header, r'FW89_BOARD_RAM_SIZE +0x00800000u')
+        self.assertEqual(table.count('.ram_size = 8388608u'), 7)
+        self.assertEqual(table.count('.ram_size = 16777216u'), 3)
+        self.assertIn('.device = 0x881c, .size_log2 = 25', table)
+
+    def test_ambiguous_r65(self):
+        with patch.dict(boardgen.R65, {'s65': (323, 0x46, 0x0200)}):
+            with self.assertRaisesRegex(bsp.BoardError, 'ambiguous R65'):
+                boardgen.r65_files(self.dir, shell=True)
+
+    def test_wrong_profile(self):
+        board, files = bsp.load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-s66')
+        with patch.object(boardgen, 'load_board', return_value=(board, files)):
+            board['peripheral']['SDRAM']['ram']['size'] = 16 << 20
+            with self.assertRaisesRegex(BoardError, 'geometry'):
+                boardgen.r65_files(self.dir, shell=False)
+            board['peripheral']['SDRAM']['ram']['size'] = 8 << 20
+            board['gpio']['aliases'].clear()
+            with self.assertRaisesRegex(BoardError, 'pins'):
+                boardgen.r65_files(self.dir, shell=False)
+        self.assertFalse((self.dir / 'board.h').exists())
 
 
 class Overlay(Base):

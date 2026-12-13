@@ -18,6 +18,9 @@
 
 #include <hal/os.h>
 #include <hal/stm.h>
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#define FW89_REGS_PMB8875
+#endif
 #include <pmb887x.h>
 
 #include "arm.h"
@@ -25,6 +28,8 @@
 #include "chip.h"
 
 #define FIQ_STACK_SIZE 256
+
+_Static_assert(NR_IRQS == VIC_IRQ_COUNT, "VIC source count");
 
 static uint8_t g_prio[NR_IRQS];
 

@@ -1,4 +1,9 @@
 # SPDX-License-Identifier: MIT
+if(FW89_SGOLD_SHELL)
+	add_library(fw89_init OBJECT src/sgold.c)
+	target_link_libraries(fw89_init PRIVATE fw89_ui fw89_platform)
+	return()
+endif()
 #
 # services/init: fw89_main, the init task. Firmware build only. An object library, so the image
 # links fw89_main even though only NuttX's libraries refer to it.
@@ -12,25 +17,27 @@
 # stack every FW89 configuration has (configs/common/net.defconfig).
 # Builds with Java carry the MIDP classes as the ROMFS image the board mounts on /rom
 # (tools/romfs.py, os/nuttx/boards/pmb887x/src/fw89_rom.c; D68): nothing is copied to /data.
-add_library(fw89_init OBJECT
-	src/fw89_main.c
-	src/debug_cmd.c
-	src/cpu_cmd.c
-	src/display_test.c
-	src/backlight_stress.c
-	src/key_log.c
-	src/data_test.c
-	src/dsp_cmd.c
-	src/card_cmd.c
-	src/audio_cmd.c
-	src/decode_cmd.c
-	src/media_cmd.c
-	src/power_cmd.c
-	src/svc_test.c
-	src/net_cmd.c
-	src/httpd.c
-	src/httpd_tls.c
-)
+add_library(fw89_init OBJECT src/fw89_main.c)
+if(NOT FW89_SGOLD_FULL)
+	target_sources(fw89_init PRIVATE
+		src/debug_cmd.c
+		src/cpu_cmd.c
+		src/display_test.c
+		src/backlight_stress.c
+		src/key_log.c
+		src/data_test.c
+		src/dsp_cmd.c
+		src/card_cmd.c
+		src/audio_cmd.c
+		src/decode_cmd.c
+		src/media_cmd.c
+		src/power_cmd.c
+		src/svc_test.c
+		src/net_cmd.c
+		src/httpd.c
+		src/httpd_tls.c
+	)
+endif()
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
 	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon fw89_powerd fw89_obexd)
 target_include_directories(fw89_init PUBLIC src)
@@ -45,7 +52,9 @@ if(FW89_TELEPHONY)
 	target_compile_definitions(fw89_init PRIVATE FW89_TELEPHONY=1)
 endif()
 if(FW89_JAVA)
-	target_sources(fw89_init PRIVATE src/java_cmd.c)
+	if(NOT FW89_SGOLD_FULL)
+		target_sources(fw89_init PRIVATE src/java_cmd.c)
+	endif()
 	target_link_libraries(fw89_init PUBLIC fw89_javad)
 	target_include_directories(fw89_init PRIVATE "${FW89_ROOT}/services/java/include")
 	set(midp_jar "${FW89_ROOT}/build/midp20/midp20.jar")

@@ -16,7 +16,7 @@ ENTRY(__start)
 MEMORY {
 	flash (rx) : ORIGIN = 0xA0080000, LENGTH = 0xF00000
 	sram (rwx) : ORIGIN = 0x00080000, LENGTH = 96K
-	sdram (rw) : ORIGIN = 0xA8000000, LENGTH = 16M
+	sdram (rw) : ORIGIN = 0xA8000000, LENGTH = DEFINED(_small_sdram) ? 8M : 16M
 }
 
 BOOT_STACK_SIZE = 8K;
