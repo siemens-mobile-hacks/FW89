@@ -173,7 +173,7 @@ def exercise(name, flash, ram=None):
         for marker in (('board=s66 hwid=333 cpu=104 os=nuttx ram-boot (full, no flash writer) ram=8M',
                         'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
                         'fw89_main: javad 0', 'fw89_main: mediad 0',
-                        'fw89_main: dsp 0', 'fw89_main: audiod 0',
+                        'fw89_main: dsp deferred', 'fw89_main: audiod 0',
                         'sgold: /tmp /data /cache /config in RAM',
                         'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, no flash writer) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
@@ -259,7 +259,14 @@ def exercise(name, flash, ram=None):
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
     if ram:
         from sgold_nsh import check_s66_ram_light
-        check_ram_clock(con.text(), trace)
+        log = con.text()
+        require('S66 keys poll' in log and 'S66 keys recovered' not in log,
+                'expected real keypad interrupts throughout normal operation')
+        require(re.search(r'S66 keys poll .*irq=[1-9]\d*', log),
+                'keypad interrupt counter did not advance')
+        require('sgold: DSP mask' not in log.split('fw89_main: ui 0')[0],
+                'audio hardware started before UI was ready')
+        check_ram_clock(log, trace)
         require(writes[-1:] == ['0E: 14'] and writes.count('0E: 14') == 1,
                 f'expected one final POWER request: {writes[-4:]}')
         check_s66_ram_light(trace.replace('[PMIC] WRITE[1] 0E: 14', ''))
