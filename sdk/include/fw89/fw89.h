@@ -18,6 +18,7 @@
 #include <fw89/picture.h>
 #include <fw89/settings.h>
 #include <fw89/sms.h>
+#include <fw89/sim_menu.h>
 #include <fw89/ussd.h>
 #include <fw89/timer.h>
 #include <fw89/tls.h>

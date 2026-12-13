@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 210
+#define FW89_API_COUNT 215
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -225,6 +225,11 @@ struct fw89_api {
 	int (*fw89_ussd_get)(uint32_t id, struct fw89_ussd *out);
 	int (*fw89_ussd_reply)(uint32_t id, const char *text);
 	int (*fw89_ussd_cancel)(uint32_t id);
+	int (*fw89_sim_menu_open)(struct fw89_sim_menu **out);
+	const char *(*fw89_sim_menu_label)(struct fw89_sim_menu *menu, unsigned index);
+	int (*fw89_sim_menu_select)(struct fw89_sim_menu *menu, unsigned index, const char **text);
+	void (*fw89_sim_menu_done)(struct fw89_sim_menu *menu);
+	void (*fw89_sim_menu_close)(struct fw89_sim_menu *menu);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -442,4 +447,9 @@ struct fw89_api {
 		fw89_ussd_get, \
 		fw89_ussd_reply, \
 		fw89_ussd_cancel, \
+		fw89_sim_menu_open, \
+		fw89_sim_menu_label, \
+		fw89_sim_menu_select, \
+		fw89_sim_menu_done, \
+		fw89_sim_menu_close, \
 	}

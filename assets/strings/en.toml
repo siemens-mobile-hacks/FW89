@@ -710,3 +710,9 @@ encoding = "Invalid character"
 invalid = "Invalid number"
 unavailable = "SMS unavailable"
 error = "SMS error"
+
+[simmenu]
+name = "SIM menu"
+no_card = "SIM not ready"
+empty = "SIM menu unavailable"
+failed = "SIM request failed"

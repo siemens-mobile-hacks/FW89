@@ -11,9 +11,11 @@
 
 #include <bus/bus.h>
 #include <fw89/sms.h>
+#include <fw89/sim_menu.h>
 #include <fw89/ussd.h>
 #ifdef FW89_SDK_MESSAGING
 #include <telephony/sms.h>
+#include <telephony/menu.h>
 #include <telephony/ussd.h>
 #endif
 #include <telephony/telephony.h>
@@ -211,3 +213,55 @@ int fw89_ussd_cancel(uint32_t id) {
 	return -ENOSYS;
 }
 #endif
+
+int fw89_sim_menu_open(struct fw89_sim_menu **out) {
+	if (!out)
+		return -EINVAL;
+	*out = NULL;
+#ifdef FW89_SDK_MESSAGING
+	struct telephony_menu *m;
+	int rc = telephony_menu_open(&m);
+	if (rc >= 0)
+		*out = (struct fw89_sim_menu *)m;
+	return rc;
+#else
+	return -ENOSYS;
+#endif
+}
+
+const char *fw89_sim_menu_label(struct fw89_sim_menu *menu, unsigned index) {
+#ifdef FW89_SDK_MESSAGING
+	return telephony_menu_label((struct telephony_menu *)menu, index);
+#else
+	(void)menu;
+	(void)index;
+	return NULL;
+#endif
+}
+
+int fw89_sim_menu_select(struct fw89_sim_menu *menu, unsigned index, const char **text) {
+#ifdef FW89_SDK_MESSAGING
+	return telephony_menu_select((struct telephony_menu *)menu, index, text);
+#else
+	(void)menu;
+	(void)index;
+	(void)text;
+	return -ENOSYS;
+#endif
+}
+
+void fw89_sim_menu_done(struct fw89_sim_menu *menu) {
+#ifdef FW89_SDK_MESSAGING
+	telephony_menu_done((struct telephony_menu *)menu);
+#else
+	(void)menu;
+#endif
+}
+
+void fw89_sim_menu_close(struct fw89_sim_menu *menu) {
+#ifdef FW89_SDK_MESSAGING
+	telephony_menu_close((struct telephony_menu *)menu);
+#else
+	(void)menu;
+#endif
+}

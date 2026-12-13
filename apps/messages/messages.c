@@ -16,7 +16,7 @@ struct summary {
 
 struct messages {
 	fw89_screen *list, *view;
-	struct summary rows[64];
+	struct summary rows[100 + 64]; /* Stock SMS.dat and existing FW89 records. */
 	unsigned n;
 	struct fw89_sms opened;
 	char number[21], text[481];

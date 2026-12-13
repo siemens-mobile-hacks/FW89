@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.41
+# FW89 SDK v0.42
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -96,6 +96,7 @@ An app may also have a console command of its own for debug builds, `command` in
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
 | `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`), the clock and date in the user's format |
 | `sms.h` | Read, send, mark read and delete single text messages. Count GSM 7-bit units or UCS-2 characters with `fw89_sms_length`. |
+| `sim_menu.h` | Read the SIM Toolkit menu, select an item and acknowledge its text. |
 | `ussd.h` | Send a service code, read the network response, answer a prompt or cancel the session. |
 | `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
 | `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding) and `fw89_sys_reset` |
@@ -263,6 +264,7 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.38** adds `FW89_SYS_RAM_WIDGET` (`settings.h`). Set it to 1 to show free RAM in the
   status bar or 0 to hide it (the default).
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
+- **0.42** adds the SIM Toolkit menu interface in `fw89/sim_menu.h`.
 - **0.41** adds `fw89/ussd.h` for one USSD session at a time. Read its latest response with `fw89_ussd_get`.
 - **0.40** adds `fw89/sms.h` for single text SMS, `FW89_EV_SMS` with the changed id, and
   `digits` and `count` in `fw89_editor_def` for phone numbers and encoded text length.

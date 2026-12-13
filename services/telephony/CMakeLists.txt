@@ -7,7 +7,7 @@ if(NOT FW89_TELEPHONY)
 	return()
 endif()
 
-add_library(fw89_telephony STATIC src/telephony.c src/status.c src/sms.c src/ussd.c)
+add_library(fw89_telephony STATIC src/telephony.c src/status.c src/sms.c src/ussd.c src/menu.c)
 target_include_directories(fw89_telephony PUBLIC include)
 # The headers alone, for the SDK (services must not pull the stack's objects in).
 add_library(fw89_telephony_if INTERFACE)

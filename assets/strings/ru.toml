@@ -706,3 +706,9 @@ encoding = "Ошибка символа"
 invalid = "Неверный номер"
 unavailable = "SMS недоступны"
 error = "Ошибка SMS"
+
+[simmenu]
+name = "Меню SIM"
+no_card = "SIM не готова"
+empty = "Меню SIM недоступно"
+failed = "Ошибка SIM"
