@@ -724,6 +724,11 @@ static void power_chosen(fw89_screen *s, int index) {
 }
 
 static void power_menu(fw89_screen *s) {
+	if (S66_RAM_UI) {
+		const char *items[] = {ui_tr("ui.switch_off")};
+		fw89_sheet(s, ui_tr("ui.power_menu"), items, 1, 0, power_chosen);
+		return;
+	}
 	const char *items[] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
 	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off")};
 	fw89_sheet(s, ui_tr("ui.power_menu"), items, 3, 0, power_chosen);
@@ -1151,6 +1156,11 @@ static void end_key(const struct fw89_key *k) {
 		return;
 	}
 	fw89_screen *f = ui_front();
+	if (S66_RAM_UI && held && m == UI_SYS_NONE && !ui_status.locked &&
+	        !sw_open && f->ov == UI_OV_NONE) {
+		power_menu(f);
+		return;
+	}
 	if (held && m == UI_SYS_NONE && f == home_s && f->ov == UI_OV_NONE && !sw_open) {
 		/* Locked or not: the screen off, as its timeout does. */
 		ui_power_screen_off();

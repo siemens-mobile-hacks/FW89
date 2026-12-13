@@ -761,12 +761,7 @@ void ui_shutdown_show(bool restart, int step) {
 /* The steps follow powerd's order: audio stops, then the files are synced. The UI stops audiod
    itself while "Stopping audio" shows; powerd syncs after the UI has asked and stopped drawing. */
 static void wind_down(bool restart) {
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-	/* Neither PMIC shutdown nor restart is part of the S66 cable image.
-	 * Refuse before entering the modal sequence that freezes rendering. */
-	ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
-	return;
-#elif defined(FW89_SGOLD_FULL)
+#ifdef FW89_SGOLD_FULL
 	/* Only the off sequence is qualified on S66. */
 	if (restart) {
 		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
@@ -778,8 +773,14 @@ static void wind_down(bool restart) {
 	bool audio = audio_active();
 	ui_shutdown_show(restart, audio ? UI_SHUTDOWN_AUDIO : UI_SHUTDOWN_FILES);
 	shutdown_step(L.value);
-	if (!audio)
+	if (!audio) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+		/* No powerd on the S66 cable path. A new track can start before
+		 * its status event reaches the UI. Stop it before syncing. */
+		(void)fw89_audio_stop();
+#endif
 		return;
+	}
 	lv_refr_now(NULL);
 	ui_core_trace();
 	int err = fw89_audio_stop();

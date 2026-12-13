@@ -59,3 +59,19 @@ establish how stock software restarts the phone or sustains the PMIC during
 a reboot. There is no verified user restart sequence here. The S66 UI
 therefore keeps restart disabled. An emulator monitor reset would bypass
 the firmware and cannot qualify that path.
+
+## RAM shutdown
+
+On an unlocked S66, hold the red End key for at least 700 ms on the
+home screen or in an app without an open overlay. The power menu offers
+Switch off. Back dismisses the menu, and the centre key confirms. A
+short End press retains its navigation behavior.
+
+The RAM build has no powerd. The UI requests audio stop, finishes the
+shutdown screen and syncs the filesystems. The stock volumes remain
+read-only. Under the PMIC lock the cable path restores the backlight,
+disarms automatic wake and checks ID FC before the
+[stock POWER transaction](pmic-stock-writes.md#s66-user-requested-switch-off).
+The external watchdog is then left unserviced even if the PMIC command
+failed. An emulator trace can verify the request, not the loss of power.
+No charging, radio or restart action is part of this menu.

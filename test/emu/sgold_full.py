@@ -40,6 +40,7 @@ SCREENS = {
 RAM_SCREENS = {
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
+    'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
     'menu': '698e61d0a08c91ed05fb82b035a42ef21d0e47b070cf92f899dfcf7eb5ab77b1',
     'settings': 'f29f6613b83ca38b6be1593a7fcce1147bc88c7539cf74450606917cc37b2d45',
@@ -91,7 +92,7 @@ def exercise(name, flash, ram=None):
     path = con.log.parent
 
     screens = {**SCREENS, **RAM_SCREENS} if ram else SCREENS
-    regions = {**REGIONS, 'settings': (0, 16, 132, 102)} if ram else REGIONS
+    regions = {**REGIONS, 'settings': (0, 16, 132, 102), 'power': (0, 120, 132, 176)} if ram else REGIONS
 
     def screen(label):
         out = path / (label + '.png')
@@ -108,10 +109,10 @@ def exercise(name, flash, ram=None):
             require(time.monotonic() < deadline, f'{label}: got {digest}, see {out}')
             time.sleep(.4)
 
-    def press(key, count=1):
+    def press(key, count=1, ms=100):
         for _ in range(count):
             before = len(con.text())
-            monitor(name, f'sendkey {key} 100')
+            monitor(name, f'sendkey {key} {ms}')
             wait(con, r'sgold: \w+ release', before)
             time.sleep(.35 if ram else .2)
 
@@ -235,6 +236,16 @@ def exercise(name, flash, ram=None):
             wait(con, 'S66 backlight off 07=09', len(con.text()), timeout=60)
             press('down')
             screen('home')
+            press('f4', ms=1050)
+            screen('power')
+            press('f2')
+            screen('home')
+            require('ui: sync' not in con.text(), 'shutdown on cancel')
+            press('f4', ms=1050)
+            screen('power')
+            press('kp_enter')
+            wait(con, 'power: S66 power-off requested')
+            require('ui: sync' in con.text(), 'missing RAM shutdown sync')
         else:
             press('kp_enter')
             wait(con, 'power: S66 power-off requested')
@@ -249,7 +260,9 @@ def exercise(name, flash, ram=None):
     if ram:
         from sgold_nsh import check_s66_ram_light
         check_ram_clock(con.text(), trace)
-        check_s66_ram_light(trace, wake=True)
+        require(writes[-1:] == ['0E: 14'] and writes.count('0E: 14') == 1,
+                f'expected one final POWER request: {writes[-4:]}')
+        check_s66_ram_light(trace.replace('[PMIC] WRITE[1] 0E: 14', ''))
     else:
         require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
     print(f'app watchdog {sum(gaps):.1f}s, longest gap {max(gaps):.3f}s')

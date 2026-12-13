@@ -223,14 +223,14 @@ bool hal_s66_light_pulse(void) {
 /* Only a successful initial enable lets the key thread arm idle/wake.
  * Latch a fault to prevent automatic retries after any failed transaction. */
 static volatile bool armed;
-static bool active, failed;
+static bool active, failed, shutting_down;
 
 bool hal_s66_light_armed(void) {
 	return armed;
 }
 
 static bool s66_set(bool on) {
-	if (failed)
+	if (failed || shutting_down)
 		return false;
 	if (active == on)
 		return true;
@@ -304,9 +304,19 @@ bool hal_s66_power_off(void) {
 	if (!fw89_board_is(FW89_PHONE_S66))
 		return false;
 
-	uint8_t id;
 	acquire();
+#ifdef FW89_S66_RAM_LIGHT
+	/* Serialize the final light restore and POWER write with idle/wake.
+	 * A key already waiting on the bus lock must not relight the panel. */
+	if (!s66_set(false))
+		hal_log(HAL_LOG_WARN, "S66: backlight off unconfirmed");
+	shutting_down = true;
+	armed = false;
+	bool ok = matches(0, 0xfc);
+#else
+	uint8_t id;
 	bool ok = read_bytes(ADDRESS, 0, &id, 1) && id == 0xfc;
+#endif
 	if (ok) {
 		I2C_SYSCON = TX;
 		I2C_RTB = ADDRESS | (0x0eu << 8) | (0x14u << 16);
@@ -390,6 +400,12 @@ bool hal_s66_speaker(bool on) {
 	if (!fw89_board_is(FW89_PHONE_S66))
 		return false;
 	acquire();
+#ifdef FW89_S66_RAM_LIGHT
+	if (shutting_down) {
+		release();
+		return false;
+	}
+#endif
 	uint8_t id;
 	bool ok = read_bytes(ADDRESS, 0, &id, 1) && id == 0xfc;
 	if (ok) {

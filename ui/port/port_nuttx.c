@@ -87,15 +87,15 @@ void ui_port_freeze(void) {
 }
 
 void ui_port_switch_off(void) {
-#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	frozen = true;
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	if (ui_power_off())
 		return;
+#endif
 	printf("ui: sync\n");
 	fflush(stdout);
 	sync();
 	power_off();
-#endif
 }
 
 void ui_port_restart(void) {

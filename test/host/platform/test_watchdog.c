@@ -59,6 +59,10 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "healthy client rejected (%s)\n", argv[1]);
 		return 1;
 	}
+	if (strcmp(argv[1], "shutdown") == 0) {
+		watchdog_shutdown();
+		return watchdog_check() || stops != 1 || renewals != 1;
+	}
 	now = (race ? now : 0) + (uint64_t)ms * 1000;
 	if (!watchdog_check() || renewals != 2 || stops != 0)
 		return 1;
