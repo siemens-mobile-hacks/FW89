@@ -32,7 +32,8 @@ const struct hal_boot_ebu *hal_boot_ebu_for(const struct fw89_board *board);
 struct hal_board_facts;
 const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts);
 HAL_RAMFUNC void hal_sgold_clocks(void);
-HAL_RAMFUNC bool hal_s66_ram_clocks(void);
+bool hal_s66_ram_ready(const struct fw89_board *board);
+HAL_RAMFUNC void hal_s66_ram_clocks(void);
 HAL_RAMFUNC void hal_sgold_start(void);
 HAL_RAMFUNC void hal_sgold_expand_ram(void);
 #endif

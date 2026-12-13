@@ -108,12 +108,12 @@ uint32_t hal_boot_early(void) {
 			hal_sgold_expand_ram();
 #endif
 #ifdef FW89_S66_RAM_104
-		if (board->phone != FW89_PHONE_S66 || board->ram_size != (8u << 20) ||
-		        hal_clock_cpu_hz() != 26000000 || !hal_s66_ram_clocks()) {
+		if (!hal_s66_ram_ready(board)) {
 			hal_usart0_puts("S66: unexpected cable clock or memory layout, stopping\r\n");
 			hal_usart0_flush();
 			hal_pmic_wdt_force_off(true);
 		}
+		hal_s66_ram_clocks();
 #endif
 		hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
 #else
