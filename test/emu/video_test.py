@@ -481,6 +481,44 @@ class Video:
                 ok = self.fail(f'codecs: {name}: no 440 Hz in the capture ({level:.0f} dBFS)')
         return ok
 
+    def summary(self):
+        """One record on short Right, one on EOF, none extra on hide. No overlay."""
+        if not self.open('/card/Videos/first.mp4'):
+            return self.fail('summary: first clip failed')
+        self.send('video rotate')
+        time.sleep(1)
+        if not uidemo.emu_ok('key', self.name, f'{QEMU_KEYS["NAV_RIGHT"]}:120'):
+            return self.fail('summary: short Right failed')
+        if not uidemo.emu_ok('wait', self.name, '--serial', 'video summary: stop ', '--timeout', 20):
+            return self.fail('summary: no stop report')
+        time.sleep(1)
+        self.send('video seek 3000')
+        if not uidemo.emu_ok('wait', self.name, '--serial', 'video summary: end ', '--timeout', 45):
+            return self.fail('summary: no EOF report')
+        st = self.state()
+        if not st or st['name'] != 'second.mp4' or not self.hide():
+            return self.fail(f'summary: next clip or hide failed ({st})')
+        log = (ROOT / 'build/run' / self.name / 'serial.log').read_text(errors='replace')
+        lines = re.findall(r'video summary: [^\n]+', log)
+        if len(lines) != 2:
+            return self.fail(f'summary: expected two reports, got {lines}')
+        for reason, line in zip(('stop', 'end'), lines):
+            print(line, flush=True)
+            if not line.startswith(f'video summary: {reason} ') or '160x90@25.00' not in line or \
+                    '.mp4' in line:
+                return self.fail(f'summary: incorrect clip identification ({line})')
+            f = dict(x.split('=') for x in line.split() if '=' in x)
+            expected_segments = 1 if reason == 'stop' else 2
+            if int(f['segments']) != expected_segments or int(f['ui']) != int(f['copied']) + int(f['direct']) or \
+                    int(f['direct']) != int(f['vuy']) + int(f['rgb']) or \
+                    int(f['vuy' if self.a.yuv else 'copied']) <= 0 or \
+                    int(f['rgb']) or int(f['ui']) > int(f['shown']):
+                return self.fail(f'summary: inconsistent frame counts ({line})')
+            for k in ('shown', 'ui', 'direct'):
+                if abs(float(f[k + '_fps']) - 1000 * int(f[k]) / int(f['ms'])) > 0.0051:
+                    return self.fail(f'summary: incorrect {k} rate ({line})')
+        return True
+
     def fullscreen(self):
         st = self.open('/card/Videos/opus.mkv', wait=60)
         if not st:
@@ -750,7 +788,7 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--only', choices=['drops', 'large', 'codecs', 'overlay'],
+    p.add_argument('--only', choices=['drops', 'large', 'codecs', 'overlay', 'summary'],
                    help='only that part (large: and wide and huge)')
     p.add_argument('--files', type=Path,
                    help='instead of the test: play each video in this folder (never committed) '
@@ -781,6 +819,11 @@ def main():
             except OSError:
                 shutil.copyfile(f, work / 'clips' / short)
             survey.append((short, f.name))
+    elif a.only == 'summary':
+        first = work / 'clips' / 'first.mp4'
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=25:duration=7', '-c:v', 'libx264',
+           '-profile:v', 'baseline', '-refs', '1', '-g', '25', first)
+        shutil.copyfile(first, work / 'clips' / 'second.mp4')
     else:
         make_clips(work / 'clips')
     flash = work / 'flash.bin'
@@ -807,6 +850,8 @@ def main():
             v.large()
             v.wide()
             v.huge()
+        elif a.only == 'summary':
+            v.summary()
         elif a.only == 'overlay':
             v.overlay()
             v.hide()
