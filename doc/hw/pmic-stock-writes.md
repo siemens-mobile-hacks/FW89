@@ -146,3 +146,24 @@ Keep the second channel at zero. No other writes for this diagnostic.
 Both profiles use I2C_BUSCON=A0007E11 (A097B894), RTB writes A09E03F8
 and ID FC at 31. Stock writes 0C=06, 12/13/14=00 then 14=20 and 12=40.
 Use the same diagnostic light write subset as S66.
+
+### S66 user-requested switch-off
+
+On 2026-12-13 a disposable copy of the Cingular S66 in sgold-stock.md
+ran with `--device siemens-s66 --sim none --trace-io I2C,PMIC --trace-time`.
+After “Please insert your SmartChip”, the emulated red End key
+(`emu.py key NAME f4:7200`) triggered stock shutdown. Stock wrote 0E=10 at
+154 ms during boot and its last PMIC write was 0E=14 (POWER, POWEROFF set)
+at 93.241362 s. The latter was a single three-byte transaction.
+
+The polling transfer uses I2C_BUSCON A0007E11 at A1131B74, transmit master at
+A1131B84, I2C_RTB 00140E62 at A1131CB0, CI=3 at A1131CC0 and SETBUM at
+A1131CCC. At A1131CD0 the SYSCON response has IRQD and count 3. A1131D0C
+clears BUM and A1131D10 sees IRQE. A1131D30 and A1131D3C clear IRQD and
+IRQE. A1131A9C and A1131AA4 release BUSCON and disable CLC.
+
+FW89 restricts this command to user-requested shutdown on S66 with ID FC.
+It is separate from light writes. This does not qualify restart, charging,
+battery measurement, other supplies or any other model's shutdown sequence.
+The [emulator gap](../emu-gaps/2026-12-06-pmic-d1094xx.md) limits acceptance
+to seeing the identified transaction complete.

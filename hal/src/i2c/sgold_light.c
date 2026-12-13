@@ -116,6 +116,30 @@ bool hal_sgold_light(bool on) {
 	return ok;
 }
 
+/* Stock S66 polling transfer, doc/hw/pmic-stock-writes.md. */
+bool hal_s66_power_off(void) {
+	if (!fw89_board_is(FW89_PHONE_S66))
+		return false;
+
+	uint8_t id;
+	acquire();
+	bool ok = read_bytes(ADDRESS, 0, &id, 1) && id == 0xfc;
+	if (ok) {
+		I2C_SYSCON = TX;
+		I2C_RTB = ADDRESS | (0x0eu << 8) | (0x14u << 16);
+		I2C_SYSCON = TX | I2C_SYSCON_CI_3;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_SETBUM;
+		ok = wait_for(I2C_SYSCON_IRQD) &&
+		     ((I2C_SYSCON & I2C_SYSCON_CO) >> I2C_SYSCON_CO_SHIFT) == 3;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRBUM;
+		ok = ok && wait_for(I2C_SYSCON_IRQE);
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
+	}
+	release();
+	return ok;
+}
+
 #ifdef FW89_SK65
 /* SK65 COP8 expander. Caller polls the active-low event line from the
  * input thread. Neither the IRQ path nor the display waits in this loop. */
