@@ -2975,3 +2975,17 @@ the demand-paging task. Design, risks and measurements:
   including a fill needed while the card is absent.
 - **Still proposed.** All other policy points, including whether to expose pool size as a
   setting and the write and deletion rules for `fw89.img`, remain open.
+
+## D90. Investigate a shared 132×176 image on PMB8875 and PMB8876
+
+2026-12-13, owner-requested port, starting with a diagnostic. D2 expands to the
+132×176 SGOLD phones, beginning with the S66. The first D84 experiment shares a
+bare flash executable with the S75 and S68. Production image selection stays
+unchanged pending tests. The original bootcore and EEPROM stay intact.
+
+D38 still applies. Initial SGOLD RAM diagnostics must have no persistent writes,
+including to stock FFS. The requested D66 exception is limited to staged SGOLD
+RAM bring-up. D83 hot-code placement needs an 8 MiB fit check before use and D89
+paging depends on verified card support. Neither is assumed for the diagnostic.
+Physical testing and installation remain owner-supervised and gated on emulator
+qualification. See [SGOLD startup](hw/sgold-startup.md).

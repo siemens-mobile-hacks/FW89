@@ -73,6 +73,12 @@ static void dma_stop(void) {
 uint32_t hal_boot_early(void) {
 	uint32_t flags = 0;
 
+#ifdef FW89_DIAG_132
+	/* Only the common SCU, watchdog and timer registers before family detection. */
+	uint32_t chip = SCU_CHIPID & SCU_CHIPID_CHIPD;
+	if (chip != SCU_CHIPID_CHIPD_PMB8875 && chip != SCU_CHIPID_CHIPD_PMB8876)
+		hal_board_detect(0);
+#endif
 	if (!hal_scu_wdt_disable())
 		flags |= HAL_BOOT_SCU_WDT_ON;
 	hal_stm_init();
@@ -90,6 +96,17 @@ uint32_t hal_boot_early(void) {
 	/* Which phone this is, before anything board-specific (D84); the board's flash timings then
 	 * go to the SRAM stack, as nothing may read the flash or SDRAM during the clock switch. */
 	const struct fw89_board *board = hal_board_detect(console_baud);
+#ifdef FW89_DIAG_132
+	if (board->chip == SCU_CHIPID_CHIPD_PMB8875) {
+#ifdef FW89_S66_RAM
+		/* Keep the preloader's clock and memory timings while running from CS1. */
+		hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
+#else
+		hal_sgold_start();
+#endif
+		return flags;
+	}
+#endif
 	struct hal_boot_ebu ebu = *hal_boot_ebu_for(board);
 	clocks_and_memory(&ebu);
 	dma_stop();

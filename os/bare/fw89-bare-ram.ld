@@ -9,7 +9,7 @@ ENTRY(__start)
 
 MEMORY {
 	sram (rwx) : ORIGIN = 0x00080000, LENGTH = 96K
-	sdram (rwx) : ORIGIN = 0xA8000000, LENGTH = 16M
+	sdram (rwx) : ORIGIN = 0xA8000000, LENGTH = DEFINED(_small_sdram) ? 8M : 16M
 }
 
 BOOT_STACK_SIZE = 8K;
