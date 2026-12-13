@@ -468,6 +468,10 @@ area, at most `CompilerAreaPercentage`, 20 %, of the heap). What it took:
 - **`-fno-delete-null-pointer-checks`** for the VM's C++: `CompilerState::oops_do()` tests
   `this` for NULL, GCC drops the test, and a collection between two compilations crashed in
   `ObjectHeap::roots_do_to` (the crash that kept the compiler off before).
+- **`-fcheck-new`** for the VM's C++: the JIT's `CompilerObject::operator new` returns NULL when
+  compiler scratch space runs out. GCC must check that result before constructing the object.
+  Otherwise the store of the `CompilerState` vtable faults at address zero, before the VM's own
+  null check can decline compilation (EL71 RAM boot, Brick Challenge).
 - **`ENABLE_CSE=false`:** with common subexpression elimination two corpus games
   (Rayman_Bowling, TomClancysRainbowSix3) drew lines with garbage coordinates on every run,
   x from 0xafbceb6d to 0xf95a4c63; without it they play as interpreted, and the benchmarks

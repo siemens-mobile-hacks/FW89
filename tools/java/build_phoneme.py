@@ -87,11 +87,14 @@ def wrappers(out, nuttx_include):
     # -fno-delete-null-pointer-checks: the VM's C++ tests "this" for NULL (CompilerState::oops_do,
     # LargeObject, CompilerObject::is), which GCC 6 and later otherwise drop as always true: a
     # collection between two compilations then crashed in ObjectHeap::roots_do_to.
+    # -fcheck-new: CompilerObject::operator new can return NULL under JIT memory pressure.
+    # Check before constructing the object. Otherwise GCC stores the CompilerState vtable
+    # through NULL before the VM can decline compilation (EL71, Brick Challenge).
     # -fwrapv: the VM's soft-float conversions count on signed overflow wrapping (jvm_l2d's
     # hi++ of 0x7fffffff, int64_to_float32's -a of the smallest long); GCC otherwise drops
     # those cases, and (double)Long.MAX_VALUE came out negative.
     write(tools / 'bin/g++', filt + f'arm-none-eabi-g++ {cpu} -fno-exceptions -fno-rtti '
-                             f'-fno-delete-null-pointer-checks -fwrapv '
+                             f'-fno-delete-null-pointer-checks -fcheck-new -fwrapv '
                              f'-Wno-narrowing {common} ' + passed + '\n')
     write(tools / 'bin/as', '#!/bin/bash\n'
           "# phoneME's makefiles pass options of 2007-era binutils; current ones reject them.\n"
