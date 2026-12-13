@@ -133,8 +133,9 @@ size_t power_audit_pins(struct power_audit_pin *out, size_t max);
 void power_off(void) __attribute__((noreturn));
 /*
  * Restarts the phone: PCM stopped (no DSP command), backlight off, a log line naming the method,
- * the console drained, then the stock's restart sequence and SCU reset (hal_scu_reset(); in a RAM
- * boot the phone comes back in its stock firmware). The caller syncs files first. Never returns.
+ * the console drained, then the stock's restart sequence and SCU reset (hal_scu_reset()).
+ * RAM boot returns to the flash boot path. EL71 switches off if it cannot confirm boost off.
+ * The caller syncs files first. Never returns.
  */
 void power_restart(void) __attribute__((noreturn));
 

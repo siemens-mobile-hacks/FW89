@@ -150,8 +150,7 @@ int powerd_start(void);
 void powerd_wait_normal(void);
 /* The clean switch-off from any thread: audio stop, sync, platform power_off(). */
 void powerd_shutdown(const char *reason) __attribute__((noreturn));
-/* The same steps, then platform power_restart(): the phone starts again (a RAM boot: in its
- * stock firmware). */
+/* The same steps, then platform power_restart(): a RAM boot returns to the flash boot path. */
 void powerd_restart(const char *reason) __attribute__((noreturn));
 
 #endif

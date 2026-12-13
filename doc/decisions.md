@@ -333,12 +333,16 @@ END on idle turns off the screen." Both amendments of 2026-12-10 on the idle scr
 - GSM off is kept over restarts, like flight mode (services/telephony's settings namespace
   "telephony"), and no call can be made while it is off, emergency calls included;
 - *Restart* restarts the phone through the stock's SCU reset (doc/hw/watchdog.md facts 24-26):
-  a flashed FW89 starts again; a RAM-boot FW89 can't reload itself, so the phone starts in its
-  stock firmware (owner: "restart into stock"). Since 2026-12-11 (the owner's EL71 didn't come
+  a flashed FW89 starts again. A RAM boot returns to flash, where the stock firmware may
+  load FW89 from a card if patched. Since 2026-12-11 (the owner's EL71 didn't come
   back) FW89 first puts the phone the way the stock's own restart leaves it (watchdog.md facts
   27-31: PM_WADOG low with its last edge 450 ms old, caches and MMU off, the flash asynchronous,
   every clock on the oscillator), sends the DSP no command, drains the console and logs
   `power: restart: SCU reset as the stock's (...)` first.
+  Since 2026-12-13 EL71 first blocks backlight activation, drains the shared VBOOST through
+  any lit backlight and verifies that the PMIC reports LED2 off. Failure selects the normal
+  switch-off path to avoid resetting flash LED control pins with an unconfirmed supply
+  ([hardware report](hw/watchdog.md#el71-restart-report-2026-12-13)).
 The "Switch off? Playback stops and files are saved." dialog and its strings are gone.*
 
 *Amended 2026-12-11 (owner): "Red button should minimize all windows and show Idle screen. When

@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: MIT
 """Restart in the emulator, on one board (doc/hw/watchdog.md facts 24-31, D20).
 
-  ram:   the RAM-boot debug payload loaded by the bsp's boot.sh, as on the owner's phone; Restart
+  ram:   the RAM-boot debug payload loaded over the cable (FW89_RAM_LOADER). Restart
          from the idle screen's END menu (EL71, S68; the S75's RAM boot has no display, so
          `fw89 restart` there). Afterwards the stock firmware starts from the flash: the boot ROM
          runs again (SCU_BOOT_FLAG = 1) and the stock takes PM_WADOG over (0x0D00, 0x0F00). How
          far it gets after that the emulator can't show: after any SCU reset, its own included,
          the emulated stock stalls (doc/emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md);
-         its later toggles are only printed.
+         its later toggles are only printed. --sdcard keeps the card attached across the reset.
+         A pass with a patched --base does not imply the stock reached the SD hook.
   flash: the debug flash image; `fw89 restart`, then FW89 starts again ("fw89_main: start").
 
 In both, before the reset: the line "power: restart: SCU reset as the stock's (...)" reached the
@@ -22,7 +23,7 @@ menu's restart, and debug builds log powerd's stack high-water mark after its sy
 prints it and fails if less than 2 KiB stays free. The emulator holds END at every start, so a
 stock that needs the key held is not tested (doc/research/emulator-audit.md, "END held at
 startup"); nor is the PMIC window (doc/emu-gaps/2026-12-11-restart-hides-pmic-window.md). Every
-instance is stopped.
+instance is stopped. On EL71 check the final VBOOST shutdown and readback before the reset.
 
   test/emu/restart_test.py --board el71|s75|s68 [--mode ram|flash] [--name N] [--no-build]
 """
@@ -84,6 +85,16 @@ def check_sequence(board, before, failures):
     if not writes or writes[-1][1] != SCU_RST_CON:
         failures.append('no SCU_RST_CON write')
         return
+    if board == 'el71':
+        # Check the final light operations. Startup also runs the boost-off sequence.
+        lights = [(op, a, v) for _, ch, op, a, v in before
+                  if ch == 'PMIC' and a in (0x12, 0x13, 0x14)]
+        off = [('WRITE', 0x14, 0x3A), ('WRITE', 0x12, 0), ('WRITE', 0x13, 0),
+               ('READ', 0x14, 0x3A)]
+        if lights[-4:] != off:
+            failures.append(f'EL71 boost shutdown or readback missing: {lights[-4:]}')
+        else:
+            print('sequence: EL71 boost disabled, PWM1 and PWM2 zero, LED2 read back off')
     t_reset = writes[-1][0]
     wadog = [(t, v) for t, a, v in writes if a == PM_WADOG]
     edges = [t for (t, v), (_, p) in zip(wadog[1:], wadog) if (v ^ p) & GPIO_DATA]
@@ -198,8 +209,9 @@ def ram(a, base, failures):
     if not payload.exists():
         raise Failed(f'{payload.relative_to(ROOT)} does not exist (build it, or drop --no-build)')
     phone = Phone(name, a.board)
+    card = ['--sdcard', a.sdcard] if a.sdcard else []
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', base, '--rw',
-               '--serial', '--wait-serial', '--trace-io', 'SCU,CGU,EBU,GPIO', '--trace-time'])
+               '--serial', '--wait-serial', *card, '--trace-io', 'SCU,CGU,EBU,GPIO,PMIC', '--trace-time'])
     try:
         boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
         if failures:
@@ -241,7 +253,7 @@ def flash(a, base, failures):
          '--base', str(Path(base).resolve()), '--out', image])
     phone = Phone(name, a.board)
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', image, '--serial',
-               '--trace-io', 'SCU,CGU,EBU,GPIO', '--trace-time'])
+               '--trace-io', 'SCU,CGU,EBU,GPIO,PMIC', '--trace-time'])
     try:
         need(phone, rb'fw89_main: ui ', 0, 'FW89 did not come up', 180)
         start = restart_console(phone)
@@ -260,6 +272,7 @@ def flash(a, base, failures):
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--sdcard', help='card directory or image for the cable RAM boot and reset')
     p.add_argument('--mode', choices=['ram', 'flash'], action='append')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name prefix (default: restart-<board>)')
