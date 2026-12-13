@@ -72,13 +72,58 @@ static void test_geometry(void) {
 	CHECK(d->start == fw89_board()->data_start, "start %08x", d->start);
 	CHECK(d->block == fw89_board()->flash_block, "block %x", d->block);
 	CHECK(d->blocks == fw89_board()->data_size / fw89_board()->flash_block, "blocks %u", d->blocks);
-#if FW89_IMAGE_HAS_EL71
-	CHECK(d->blocks == 157 && d->buffer == 1024, "el71: 157 blocks, buffer %u", d->buffer);
+#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
+	CHECK(d->blocks == 157 && d->buffer == 1024, "ELKA: 157 blocks, buffer %u", d->buffer);
 #else
 	CHECK(d->blocks == 317 && d->buffer == 64, "s75: 317 blocks, buffer %u", d->buffer);
 #endif
 	CHECK(FW89_FLASH_APPS_SIZE == 8u << 20, "apps: 8 MiB, not %x", FW89_FLASH_APPS_SIZE);
 	CHECK(FW89_FLASH_APPS_START + FW89_FLASH_APPS_SIZE == d->start, "apps ends where data starts");
+}
+
+static void header(uint8_t *h, const char *name) {
+	memset(h, 0, 8);
+	memcpy(h, name, strlen(name));
+	h[12] = 0xf0;
+}
+
+static void test_layout(void) {
+	const struct flashmap_data *d = flashmap_data();
+	const struct fw89_board *b = fw89_board();
+	uint8_t *data = fake_flash + (d->start - FW89_FLASH_BASE);
+	uint8_t *first = data + (FW89_IMAGE_HAS_S75 ? 0 : d->block - 32);
+	CHECK(flashmap_identify() == FLASHMAP_ERASED, "completely erased");
+	data[d->size - 1] = 0;
+	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "data without headers");
+	data[d->size - 1] = 0xff;
+	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
+		const struct fw89_board_stock_ffs *v = &b->stock_ffs[i];
+		for (uint32_t off = 0; off < v->size; off += d->block)
+			header(first + (v->start - d->start) + off, v->name);
+		if (i + 1 < b->stock_ffs_count)
+			CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "incomplete stock");
+	}
+	CHECK(flashmap_identify() == FLASHMAP_STOCK, "three stock volumes");
+	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
+		uint8_t *h = first + (b->stock_ffs[i].start - d->start);
+		h[12] = 0xfc;
+		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "interrupted stock format");
+		h[12] = 0xf0;
+		h[0] ^= 1;
+		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "damaged stock label");
+		h[0] ^= 1;
+	}
+	for (uint32_t off = 0; off < d->size; off += d->block)
+		header(first + off, "FFS_0");
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "FW89 data image");
+	first[12] = 0xc0;
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "FW89 interrupted reclaim");
+	header(first, "FFS");
+	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "mixed labels");
+	for (uint32_t off = 0; off < d->size; off += d->block)
+		header(first + off, "FFS");
+	CHECK(flashmap_identify() == FLASHMAP_LEGACY_FFS, "legacy FFS disk");
+	CHECK(!fake_erases && !fake_programs, "layout detection cannot modify flash");
 }
 
 static void test_erase_program(void) {
@@ -158,6 +203,7 @@ int main(void) {
 	        "no protected Intel/ST block");
 	test_geometry();
 	test_refusals();
+	test_layout();
 	test_erase_program();
 	test_readonly();
 	printf("%s: %s\n", FW89_BOARD_NAME_STR, failures ? "FAIL" : "PASS");

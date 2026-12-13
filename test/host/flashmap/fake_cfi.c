@@ -47,7 +47,7 @@ void fake_init(void) {
 	fake_erases = fake_programs = fake_unlocked_now = 0;
 	nlocks = 0;
 	nchips = 0;
-#if FW89_IMAGE_HAS_EL71
+#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
 	static const struct hal_cfi_region r[] = {{0, 256, 0x40000}};
 	add_chip(0xA0000000u, 0x4000000u, r, 1, 1024);
 #else

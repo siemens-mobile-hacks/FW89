@@ -208,6 +208,48 @@ int flashmap_read(uint32_t off, void *buf, size_t len) {
 	return 0;
 }
 
+/* ELKA puts the 16-byte header in the last 32-byte unit. SGOLD2 puts it
+ * first. FFS_0 alone cannot distinguish stock Data from FW89's whole disk.
+ * Require all three stock runs, or a single label across the whole region. */
+enum flashmap_layout flashmap_identify(void) {
+	const struct fw89_board *b = fw89_board();
+	bool stock = b->stock_ffs_count == 3;
+	unsigned single = 0, legacy = 0;
+	uint32_t header = fw89_board_is(FW89_PHONE_S75) ? 0 : g_data.block - 32;
+	if (!g_data.blocks)
+		return FLASHMAP_UNKNOWN;
+	for (uint32_t i = 0; i < g_data.blocks; i++) {
+		uint32_t addr = g_data.start + i * g_data.block;
+		const uint8_t *h = FLASHMAP_PTR(addr + header);
+		bool valid = !memcmp(h + 12, "\xf0\xff\xff\xff", 4);
+		bool reclaim = !memcmp(h + 12, "\xc0\xff\xff\xff", 4);
+		if (valid || reclaim) {
+			single += !memcmp(h, "FFS_0\0\0", 8);
+			legacy += !memcmp(h, "FFS\0\0\0\0", 8);
+		}
+		for (unsigned j = 0; stock && j < b->stock_ffs_count; j++) {
+			const struct fw89_board_stock_ffs *v = &b->stock_ffs[j];
+			if (addr < v->start || addr - v->start >= v->size)
+				continue;
+			char name[8] = {0};
+			memcpy(name, v->name, strlen(v->name));
+			stock = valid && !memcmp(h, name, 8);
+		}
+	}
+	if (stock)
+		return FLASHMAP_STOCK;
+	if (single == g_data.blocks)
+		return FLASHMAP_SINGLE;
+	if (legacy == g_data.blocks)
+		return FLASHMAP_LEGACY_FFS;
+	/* The absence of a valid block header does not imply blank NOR. */
+	const uint32_t *words = FLASHMAP_PTR(g_data.start);
+	for (uint32_t i = 0; i < g_data.size / sizeof(*words); i++)
+		if (words[i] != UINT32_MAX)
+			return FLASHMAP_UNKNOWN;
+	return FLASHMAP_ERASED;
+}
+
 /* Runs op on [addr, addr + len) one erase block at a time, unlocking each block for it. */
 static int each_block(uint32_t addr, uint32_t len, const uint8_t *src, bool erase) {
 	flashmap_check(addr, len);

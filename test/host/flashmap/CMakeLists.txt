@@ -7,7 +7,7 @@ enable_language(C)
 set(FW89_FLASHMAP_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all
 	-fno-omit-frame-pointer)
 
-foreach(board el71 s75)
+foreach(board el71 s75 s68)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
 	add_custom_command(OUTPUT "${gen}/board.h" "${gen}/board.c"
 		COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py" --board ${board}

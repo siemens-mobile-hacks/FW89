@@ -31,6 +31,17 @@ int flashmap_init_readonly(void);
 /* The data region; valid after flashmap_init() succeeded. */
 const struct flashmap_data *flashmap_data(void);
 
+/* Installed SGOLD2 phones. Inspect before registering the MTD. Only a fully
+ * erased region may be formatted automatically. */
+enum flashmap_layout {
+	FLASHMAP_UNKNOWN,
+	FLASHMAP_STOCK,
+	FLASHMAP_SINGLE,
+	FLASHMAP_LEGACY_FFS,
+	FLASHMAP_ERASED
+};
+enum flashmap_layout flashmap_identify(void);
+
 int flashmap_read(uint32_t off, void *buf, size_t len);
 /* off and len even; the range lies in one data block. */
 int flashmap_program(uint32_t off, const void *src, size_t len);
