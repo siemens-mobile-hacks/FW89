@@ -169,3 +169,55 @@ bool hal_sk65_read(uint8_t events[16]) {
 	return ok;
 }
 #endif
+
+/* Fixed mono route. The caller cannot request arbitrary register writes. */
+static bool mono_path(bool on) {
+	static const uint8_t enable[][2] = {{0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},
+	        {0x52, 0x72}, {0x4f, 3}, {0x42, 2}, {0x50, 0x83}};
+	static const uint8_t disable[][2] = {{0x50, 0xb9}, {0x42, 0}, {0x52, 0}, {0x4f, 0}};
+	const uint8_t (*pairs)[2] = on ? enable : disable;
+	unsigned n = on ? sizeof(enable) / sizeof(*enable) : sizeof(disable) / sizeof(*disable);
+	bool ok = true;
+	for (unsigned i = 0; i < n; ++i) {
+		bool sent = begin(ADDRESS, pairs[i][0]);
+		if (sent) {
+			I2C_SYSCON &= ~I2C_SYSCON_CI;
+			I2C_RTB = pairs[i][1];
+			sent = wait_for(I2C_SYSCON_IRQD);
+		}
+		if (!finish(sent)) {
+			ok = false;
+			if (on)
+				break;
+		}
+	}
+	return ok;
+}
+
+static void audio_pins(bool on) {
+	for (unsigned pin = 31; pin <= 34; ++pin) {
+		uint32_t parked = pin == 32 ? 0x0100 : 0x0500;
+		if (on)
+			GPIO_PIN(pin) = 0x8000 | parked;
+		GPIO_PIN(pin) = on ? (pin == 32 ? 0x2001 : 0x2410) : parked;
+	}
+}
+
+bool hal_s66_speaker(bool on) {
+	if (!fw89_board_is(FW89_PHONE_S66))
+		return false;
+	acquire();
+	uint8_t id;
+	bool ok = read_bytes(ADDRESS, 0, &id, 1) && id == 0xfc;
+	if (ok) {
+		if (on)
+			audio_pins(true);
+		ok = mono_path(on);
+		if (on && !ok)
+			mono_path(false);
+	}
+	if (!on || !ok)
+		audio_pins(false);
+	release();
+	return ok;
+}

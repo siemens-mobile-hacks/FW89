@@ -35,11 +35,12 @@
 #define CON2_GATED    (CGU_CON2_DSP_CLKSEL_DISABLE | CGU_CON2_MS_CLKSEL_DISABLE_01)
 #define OSC_PHASE1_ON (CGU_OSC_PHASE1_POWER_UP | CGU_OSC_PHASE1_BYPASS_N)
 
+#endif
+
 static struct {
 	hal_irq_handler_t handler;
 	void *arg;
 } lines[HAL_DSP_IRQ_LINES];
-#endif
 
 static bool wait_flags_clear(uint16_t flags, uint32_t timeout_us) {
 	uint64_t start = hal_time_us();
@@ -237,7 +238,6 @@ void hal_dsp_signal(uint16_t mask) {
 	SCU_DSP_INT = 0;
 }
 
-#ifndef FW89_BOARD_CPU_PMB8875
 static void dsp_irq(int irq, void *arg) {
 	unsigned int line = (unsigned int)(irq - VIC_SCU_DSP0_IRQ);
 
@@ -275,4 +275,3 @@ void hal_dsp_irq_enable(unsigned int line, bool enable) {
 		SCU_DSP_SRC(line) = MOD_SRC_CLRR;
 	}
 }
-#endif

@@ -81,3 +81,37 @@ copy carried mono 440 Hz tones. The original control stayed unchanged.
 * A100A04C/58 sets GPIO 31,32,33,34 (F430009C–F43000A8) for I2S:
   8500→2410, 8100→2001, 8500→2410, 8500→2410. Park at 0500,0100,0500,0500.
   See [speaker register evidence](pmic-stock-writes.md).
+
+At 46.2283–46.2302 on the generated 16 kHz tone, the following additional
+configuration precedes opening output. Numbers here are hexadecimal
+except counts in words. A10C0A48 command 2B starts with length 1 and
+selector 1. Its reply is not a conventional negative command ID. After
+command 24 with three zero words and the 2D stop, A10C0918 command 25
+uses 20 words found at A119D838. A10C0A9E command 2C takes 14 words
+at A119D868. After command 29, two more 2C calls have 14 words each at
+A11A04C2 and A119D96E. A second 2B with length 1 selector 1 precedes
+2D start. The following 2B selectors in order are 6015,612F,6242,6343,
+6446,6547,664A,6706,803F. Their lengths including the selector are
+2,11,19,3,19,3,2,1,1. The long parameter lists match the user's preserved
+NOR at A119FF2A, A119FF78 and A119FFA8. The clock configuration in
+A10C0918 matches eleven words at A119E92E. Derive any tuning data
+from this exact control and verify the range, never ship a table copy.
+
+For the Cingular control the retained parameter interval
+A119D838–A11A04DE (exclusive end) hashes to SHA-256
+`7a399ec7c11c4d655f1b3e1d5423ebf3fbb0ce1b0ef11db410b86c9d15f10726`.
+The one-word parameters for selectors 6015 and 664A match A119FF24 and
+A119EAB4 respectively. These are matching values, without evidence
+that the stock caller reads these particular addresses. Replaying the
+sequence in the emulator produces a negative command ID even for 2B
+once its busy bit clears. Require this acknowledgement on every command.
+
+A temporary caller of `sgold_ima_start` supplied 100 generated packets,
+waited 45 ms after the final refill and called `sgold_ima_stop`. Repeating
+in the same boot returned success on both starts and stops, 100 packets
+each. The emulator WAV capture downmixed to 8 kHz mono had a 440 Hz peak
+in all eight full half-second FFT windows, mean −19.7 dB and peak −15.5 dB.
+The emulator's NOR copy matched the installation after shutdown. This
+validates only the 16 kHz mono packet path. There is no boot tone or test
+payload in the release. The player still needs a producer for these
+packets, including sample-rate conversion, queueing, volume and drain.
