@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Exercise the S66 application image on a disposable copy of the Cingular control."""
 import argparse
+import filecmp
 import hashlib
 import os
 from pathlib import Path
@@ -36,25 +37,33 @@ SCREENS = {
     'midlet': '0044cae5f9e7faf217ba45b0bac4a7c7a81e31c50423fc8a0cebecb2593da55c',
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
+RAM_SCREENS = {
+    'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
+    'menu': '0f4580e97c60185f9f2795f557ceb7eb7dbdb28b070bd80d3d01ce24836fd24f',
+    'settings': '4174b579c2323bb9f6dbb334e01d6451b52719e8ec80ea15b4cc5e54fb6cb2e9',
+}
 # Skip the clock, date and the blinking terminal cursor.
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110)}
 
 
-def exercise(name, flash):
+def exercise(name, flash, ram=None):
     con = Console(name)
     path = con.log.parent
 
+    screens = {**SCREENS, **RAM_SCREENS} if ram else SCREENS
+    regions = {**REGIONS, 'settings': (0, 16, 132, 102)} if ram else REGIONS
+
     def screen(label):
         out = path / (label + '.png')
-        deadline = time.monotonic() + (45 if label == 'midlet' else 8)
+        deadline = time.monotonic() + (90 if label == 'midlet' else 12)
         while True:
             require(not re.search(FAULT, con.text()), con.text()[-400:])
             subprocess.run([*EMU, 'shot', name, out], check=True, stdout=subprocess.DEVNULL)
             with Image.open(out) as im:
                 require(im.size == (132, 176), 'wrong panel dimensions')
-                region = im.convert('RGB').crop(REGIONS.get(label, (0, 16, 132, 176)))
+                region = im.convert('RGB').crop(regions.get(label, (0, 16, 132, 176)))
             digest = hashlib.sha256(region.tobytes()).hexdigest()
-            if digest == SCREENS[label]:
+            if digest == screens[label]:
                 return
             require(time.monotonic() < deadline, f'{label}: got {digest}, see {out}')
             time.sleep(.4)
@@ -64,7 +73,7 @@ def exercise(name, flash):
             before = len(con.text())
             monitor(name, f'sendkey {key} 100')
             wait(con, r'sgold: \w+ release', before)
-            time.sleep(.2)
+            time.sleep(.35 if ram else .2)
 
     def files():
         press('down')
@@ -105,23 +114,38 @@ def exercise(name, flash):
         screen('picture')
 
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
-        '--sim', 'none', '--trace-io', 'GPIO,PMIC', '--trace-time')
+        '--sim', 'none', '--trace-io', 'GPIO,PMIC', '--trace-time', *(['--wait-serial'] if ram else []))
     try:
-        wait(con, 'input: END released')
-        wait(con, 'fw89_main: ui 0')
+        if ram:
+            from ramboot_test import boot
+            errors = []
+            boot(name, ram, 921600, 'fw89_main: ui 0|PANIC|Assertion failed', 180, errors)
+            require(not errors, str(errors))
+            time.sleep(2)
+            require(not re.search(r'fw89_main: (powerd|dsp|audiod|telephony) ', con.text()),
+                    'unexpected hardware service')
+        else:
+            wait(con, 'input: END released')
+            wait(con, 'fw89_main: ui 0')
         log = con.text()
-        for marker in ('board=s66 hwid=333 cpu=104 os=nuttx (full, no flash writer) ram=8M',
+        for marker in (('board=s66 hwid=333 cpu=26 os=nuttx ram-boot (full, no flash writer) ram=8M',
+                        'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
+                        'fw89_main: javad 0', 'fw89_main: mediad 0',
+                        'sgold: /tmp /data /cache /config in RAM',
+                        'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, no flash writer) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
                        'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
-                       'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0'):
+                       'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
             require(marker in log, f'missing {marker}')
         mounts = re.findall(r'(\d+) records, 0 repaired, read only\s+sgold: (/stock\S*) read-only', log)
         require(mounts == [('21102', '/stock'), ('156', '/stock-cache'), ('1572', '/stock-config')],
                 f'unexpected mounts {mounts}')
         screen('home')
-        for i, app in enumerate(('music', 'files', 'browser', 'java', 'terminal', 'settings')):
+        apps = ('files', 'java', 'terminal', 'settings') if ram else (
+            'music', 'files', 'browser', 'java', 'terminal', 'settings')
+        for i, app in enumerate(apps):
             print(f'app {app}', flush=True)
             press('kp_enter')
             if i:
@@ -142,17 +166,27 @@ def exercise(name, flash):
             screen('home')
         require('javad: hidden' in con.text(), 'Java surface still visible')
         press('f4')
-        press('kp_enter')
-        wait(con, 'power: S66 power-off requested')
-        require('powerd: sync' in con.text(), 'missing sync')
+        if ram:
+            screen('home')
+            wait(con, 'S66 backlight off 07=09', len(con.text()), timeout=60)
+            press('down')
+            screen('home')
+        else:
+            press('kp_enter')
+            wait(con, 'power: S66 power-off requested')
+            require('powerd: sync' in con.text(), 'missing sync')
     finally:
         run(*EMU, 'stop', name)
     trace = (path / 'trace.log').read_text(errors='replace')
     gaps = wadog_intervals(trace)
-    require(sum(gaps) > 30 and min(gaps) >= WINDOW_S[0] and max(gaps) <= WINDOW_S[1],
+    require(sum(gaps) > (60 if ram else 30) and min(gaps) >= WINDOW_S[0] and max(gaps) <= WINDOW_S[1],
             f'watchdog lease or timing: {gaps[:4]}')
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
-    require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
+    if ram:
+        from sgold_nsh import check_s66_ram_light
+        check_s66_ram_light(trace, wake=True)
+    else:
+        require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
     print(f'app watchdog {sum(gaps):.1f}s, longest gap {max(gaps):.3f}s')
 
 
@@ -181,9 +215,18 @@ def main():
     parser.add_argument('--board', choices=['s66'], required=True)
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--ram', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
+            *(['--ram'] if args.ram else []))
+    if args.ram:
+        flash = Path(os.environ['FW89_FULLFLASH_S66'])
+        exercise(args.name, flash, ROOT / 'build/sgold-132x176-ram/fw89-s66.bin')
+        require(filecmp.cmp(flash, Console(args.name).log.parent / 'flash.bin', shallow=False),
+                'NOR changed')
+        print('PASS S66 RAM applications, storage, MIDlet, backlight and unchanged NOR')
+        return
     base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
     image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:

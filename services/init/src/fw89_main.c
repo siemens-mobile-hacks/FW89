@@ -118,6 +118,7 @@ out:
 	return ret;
 }
 
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 static void start_audiod(void) {
 	struct audiod_config cfg;
 	int err = audiod_platform_config(&cfg);
@@ -130,6 +131,8 @@ static void start_audiod(void) {
 	printf("fw89_main: audiod %d\n", err);
 	fflush(stdout);
 }
+
+#endif
 
 /* Below the UI (100): a scan never delays a key. */
 #define MEDIAD_PRIORITY 90
@@ -148,11 +151,13 @@ static void start_mediad(void) {
 
 /* The DSP, audiod and mediad: before the UI, or after charge-only mode (END held). */
 static void start_rest(void) {
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	int dsp = dsp_init();
 	printf("fw89_main: dsp %d\n", dsp);
 	fflush(stdout);
 	if (!dsp)
 		start_audiod();
+#endif
 	start_mediad();
 }
 
@@ -191,8 +196,10 @@ int fw89_main(int argc, char *argv[]) {
 	printf("fw89_main: javad %d\n", javad_start());
 	fflush(stdout);
 #endif
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	int mode = powerd_start();
 	printf("fw89_main: powerd %d\n", mode);
+#endif
 	fflush(stdout);
 #ifndef FW89_SGOLD_FULL
 	if (mode == POWERD_MODE_CHARGE) {

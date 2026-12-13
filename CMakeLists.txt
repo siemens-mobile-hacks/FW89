@@ -202,6 +202,11 @@ fw89_add_layer_dirs("ui" ui)
 fw89_add_layer_dirs("apps/*" apps)
 
 get_property(found GLOBAL PROPERTY FW89_APPS)
+if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
+	# The S66's RAM image has no DSP output or network. Leave out the players
+	# and browser so the service bus and native apps retain room to run.
+	list(REMOVE_ITEM found music video browser)
+endif()
 list(SORT found)
 set(apps)
 foreach(app IN LISTS FW89_APP_ORDER found)

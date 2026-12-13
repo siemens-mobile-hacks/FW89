@@ -87,7 +87,7 @@
 
 MEMORY
 {
-#ifdef CONFIG_PMB887X_SGOLD_FULL
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 	/* Do not occupy the S66's stock partitions (doc/hw/sgold-flash.md). */
 	boot (rx) : ORIGIN = 0xA0080000, LENGTH = 0x20000
 	flash (rx) : ORIGIN = 0xA0840000, LENGTH = 0x7A0000
@@ -105,7 +105,7 @@ BOOT_STACK_SIZE = 8K;
 
 SECTIONS
 {
-#ifdef CONFIG_PMB887X_SGOLD_FULL
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 	.entry : {
 		. = 0x100;
 		KEEP(*(.head))
@@ -164,7 +164,7 @@ SECTIONS
 		*(.gnu.linkonce.r.*)
 		_etext = ABSOLUTE(.);
 	} > IMAGE
-#ifdef CONFIG_PMB887X_SGOLD_FULL
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 	_fw89_header = ADDR(.entry);
 #else
 	_fw89_header = ADDR(.text);

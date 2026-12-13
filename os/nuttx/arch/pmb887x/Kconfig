@@ -56,8 +56,8 @@ config PMB887X_SGOLD_DIAG
 		See doc/hw/sgold-s66-peripherals.md.
 
 config PMB887X_SGOLD_FULL
-	bool "S66 flash application image"
-	depends on PMB887X_SGOLD_DIAG && !FW89_RAMBOOT
+	bool "S66 application image"
+	depends on PMB887X_SGOLD_DIAG
 	default n
 	---help---
 		Extend the read-only PMB8875 port with the regular application

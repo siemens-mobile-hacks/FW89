@@ -1,4 +1,31 @@
-# S66 application image in the emulator
+# S66 application images
+
+## RAM boot on the S66
+
+Use the S66 cable loader with the release application target. This runs
+the normal FW89 service bus, NuttX UI and app registry at the tested 26 MHz
+on HWID 333 with 8 MiB SDRAM. No stock dump is needed to build the payload.
+The emulator test uses a disposable copy of the Cingular control below.
+
+```sh
+python3 tools/fw89.py build --board sgold-132x176 --ram
+python3 test/emu/sgold_full.py --board s66 --ram --no-build --name s66-app-ram
+```
+
+The cable payload is `build/sgold-132x176-ram/fw89-s66.bin`. In the hardware
+kit it is `s66/fw89-s66.bin`, started with `./s66.sh fw89` at 921600 baud.
+Files, Java, Terminal and Settings share RAM with phoneME. Files includes
+the image viewer and Documents. Music, Video and Browser are omitted to
+save memory in the absence of DSP output and networking. The release RAM
+target omits the DSP, audio and power service startup. The known backlight
+sequence remains gated by the S66 identity and PMIC checks. No SD paging,
+charging, radio or flash writer is enabled.
+
+The writable roots are temporary. Matching stock partitions are mounted
+read-only. End returns Home. Disconnect the terminal, detach the cable
+and remove the battery to stop. RAM changes disappear at power loss.
+
+## Flash layout for emulator copies only
 
 Build on the SGOLD branch from a normal FW89 development checkout. Use
 the Cingular control identified in [the flash notes](../hw/sgold-flash.md).
@@ -24,8 +51,7 @@ The flat payload includes a hole over the stock volume table and data.
 Only the two windows in the packager are valid overlays. Never install
 this payload on a phone. The flash writer audit runs after the ELF link.
 The family diagnostic remains available as `--board s66`, including its
-cable package with `--ram`. This new application target accepts only a
-release flash build for S66.
+cable package with `--ram`. Both application targets use release builds for S66.
 
 ## Integration
 

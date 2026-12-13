@@ -213,8 +213,10 @@ uint16_t files_icon(const char *name, bool dir) {
 		return !strcasecmp(fw89_path_ext(name), "pdf") ? FW89_ICON_FILE_PDF : FW89_ICON_FILE_ZIP;
 	if (fw89_picture_name(name))
 		return FW89_ICON_FILE_IMAGE;
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	if (fw89_video_name(name))
 		return FW89_ICON_PLAY;
+#endif
 	if (ext_in(name, text, sizeof(text) / sizeof(text[0])))
 		return FW89_ICON_FILE_TEXT;
 	return FW89_ICON_FILE;

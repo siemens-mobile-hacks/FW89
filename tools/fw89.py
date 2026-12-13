@@ -48,7 +48,8 @@ keypad and serial diagnostic with no NOR driver (D90). S66's default graphical d
 build/s66/fw89-s66.img for tools/sgold/package.py on disposable emulator copies only. With --ram
 the cable image is build/s66-ram/fw89-s66.bin. The separate --board sgold-132x176 builds the
 S66 release application image under build/sgold-132x176 for tools/sgold/full.py (emulator only,
-doc/spikes/sgold-full.md). Each production image has every feature (D66).
+doc/spikes/sgold-full.md). With --ram it makes the S66 application cable image in
+build/sgold-132x176-ram/fw89-s66.bin.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
 gcc and the arm-none-eabi toolchain). It has the Osmocom upper stack with the layer23 app that
@@ -306,7 +307,7 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
     if cfg.startswith('sgold-'):
         options = (tree / 'nuttx/.config').read_text().splitlines()
         excluded = ('FW89_GSM_L1', 'FS_FAT')
-        if cfg != 'sgold-full':
+        if cfg not in ('sgold-full', 'sgold-full-ram'):
             excluded += ('NET', 'FS_TMPFS', 'FS_SIEFFS')
         for option in excluded:
             if f'CONFIG_{option}=y' in options:
@@ -420,7 +421,7 @@ def build_fw89(board, debug, fresh, jobs):
     out.mkdir(parents=True, exist_ok=True)
     cfg = nuttx_config('fw89', debug)
     if full:
-        cfg = 'sgold-full'
+        cfg = 'sgold-full-ram' if RAM else 'sgold-full'
     if shell:
         cfg = 'sgold-shell-ram' if RAM else 'sgold-shell'
     logfile = out / f'nuttx-{cfg}.log'
@@ -481,7 +482,7 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}'] + java_args)
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
-    if full:
+    if full and not RAM:
         elf = out / f'fw89-{board}.elf'
         payload = elf.with_suffix('.img')
         payload.unlink(missing_ok=True)
@@ -489,8 +490,8 @@ def build_fw89(board, debug, fresh, jobs):
         run(['node', '--import', FW89IMG.parent / 'node_modules/tsx/dist/loader.mjs',
              FW89IMG.parent / 'src/sgold-diag.ts', elf, payload, 's66full'])
         return payload
-    if shell:
-        elf = out / 'fw89-s66.elf'
+    if shell or full:
+        elf = out / f'fw89-{board}.elf'
         if not RAM:
             payload = out / 'fw89-s66.img'
             payload.unlink(missing_ok=True)
@@ -501,7 +502,7 @@ def build_fw89(board, debug, fresh, jobs):
         payload = out / 'fw89-s66.bin'
         payload.unlink(missing_ok=True)
         run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', elf])
-        run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
+        run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', 's66',
              '--out', payload])
         return payload
     if RAM:
@@ -636,8 +637,8 @@ def cmd_build(a):
     done = set()
     for board in a.board:
         t0 = time.monotonic()
-        if board == 'sgold-132x176' and (RAM or a.config != 'fw89' or a.debug):
-            raise BuildError('sgold-132x176 is a release flash target; use s66 for RAM diagnostics')
+        if board == 'sgold-132x176' and (a.config != 'fw89' or a.debug):
+            raise BuildError('sgold-132x176 requires the release fw89 configuration')
         if board == 's66' and a.debug:
             raise BuildError('The S66 shell uses a dedicated diagnostic configuration without --debug')
         if board == 's66' and a.config == 'nsh' and not RAM:
