@@ -84,3 +84,22 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    even though they are inside the broad envelope. End the shared
    diagnostic at or before 200000, before the first descriptor sector.
    The active image is compared byte for byte after emulation.
+
+### S66 full emulator image
+
+The S66 stock sample with SHA-256 prefix `ef21751c6f715f57` has
+`CJKT` at 08003C. Reading little-endian address and length pairs at
+83A7D8, 83A7D0, 83A458 and 83A460 gives A0000000, A0FE0000,
+A0220000 and A0240000 respectively, each 20000 bytes. Keep the sector
+containing the descriptors. The FW89 emulator image uses two windows
+in flash offsets, [080000, 0A0000) and [840000, end), end at most FE0000.
+The gap in the flat input image is FF padding. Copy the corresponding
+bytes from the stock control so its storage and descriptors survive.
+
+Use `python3 tools/sgold/full.py --board s66 --base "$stock" --image "$image" --out tmp/s66.bin`.
+Add `--verify` to check an existing package byte for byte, or
+`--restore tmp/restored.bin` to verify it and restore both windows
+from the same stock control into a fresh copy. Compare that copy
+with the control before running either in the emulator. This operation
+targets disposable files only. Keep the original and both private copies
+out of version control.
