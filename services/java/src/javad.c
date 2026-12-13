@@ -4,6 +4,7 @@
  */
 #include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -21,7 +22,7 @@
 
 static struct bus *bus;
 static struct java_status status;
-static volatile bool running;
+static atomic_bool running;
 static bool midlet; /* the running suite is a MIDlet: it ends through its event loop */
 static char jar[JAVA_PATH_MAX + 1];
 static char main_class[16];
@@ -89,6 +90,15 @@ static void *vm_main(void *arg) {
 	return NULL;
 }
 
+/* A stop reply can precede the final event. Keep the worker's status, jar and bus
+ * intact until it has finished publishing, including across immediate relaunch. */
+static void wait_for_worker(void) {
+	pthread_mutex_lock(&ended_lock);
+	while (vm_alive)
+		pthread_cond_wait(&vm_gone, &ended_lock);
+	pthread_mutex_unlock(&ended_lock);
+}
+
 static void stop_answer(int ret) {
 	for (unsigned i = 0; i < stopping.count; i++)
 		bus_reply(bus, &stopping.waiters[i], ret, NULL, 0);
@@ -121,6 +131,7 @@ static void stop_progress(void) {
 		pthread_mutex_lock(&ended_lock);
 		if (running) {
 			status.state = JAVA_STUCK;
+			publish_state();
 			stuck = true;
 		}
 		pthread_mutex_unlock(&ended_lock);
@@ -129,7 +140,6 @@ static void stop_progress(void) {
 		stopping.phase = STOP_STUCK;
 		printf("javad: %s does not stop: no run until it ends\n", jar);
 		fflush(stdout);
-		publish_state();
 		stop_answer(-ETIMEDOUT);
 	}
 }
@@ -204,12 +214,15 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 				reply(b, m, -ENOENT, NULL);
 				return;
 			}
-			/* A stop of the run before is over now: its escalation must not reach this one. */
-			stop_progress();
 			if (running) {
+				pthread_mutex_lock(&ended_lock);
 				reply(b, m, -EBUSY, &status);
+				pthread_mutex_unlock(&ended_lock);
 				return;
 			}
+			wait_for_worker();
+			/* A stop of the run before is over now: its escalation must not reach this one. */
+			stop_progress();
 			/* A run starts empty even if the previous view is still open. */
 			java_frame_reset();
 			/* A MIDlet's record stores go under JAVA_RMS_DIR; nothing else makes it (the
@@ -227,10 +240,10 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			/* The run is RUNNING before its thread exists: the VM draws and prints at
 			 * once, and a reader of the status (the Java app, on its first event)
 			 * must not get the state of the run before. */
-			running = true;
+			/* Even a VM which exits immediately must publish EXITED after RUNNING. */
 			pthread_mutex_lock(&ended_lock);
+			running = true;
 			vm_alive = true;
-			pthread_mutex_unlock(&ended_lock);
 			status.state = JAVA_RUNNING;
 			status.code = 0;
 			status.ms = 0;
@@ -241,17 +254,17 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			pthread_attr_destroy(&attr);
 			if (ret != 0) {
 				java_frame_ended();
-				pthread_mutex_lock(&ended_lock);
 				vm_alive = false;
-				pthread_mutex_unlock(&ended_lock);
 				running = false;
 				status.state = JAVA_FAILED;
+				pthread_mutex_unlock(&ended_lock);
 				reply(b, m, -ret, &status);
 				return;
 			}
 			pthread_detach(vm_thread);
 			reply(b, m, 0, &status);
 			publish_state();
+			pthread_mutex_unlock(&ended_lock);
 			return;
 		}
 		case JAVA_REQ_STOP:
@@ -277,7 +290,9 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			return;
 		}
 		case JAVA_REQ_STATUS:
+			pthread_mutex_lock(&ended_lock);
 			reply(b, m, 0, &status);
+			pthread_mutex_unlock(&ended_lock);
 			return;
 		case JAVA_REQ_SHOWN: {
 			struct java_shown shown;
@@ -315,10 +330,7 @@ static void *loop(void *arg) {
 		}
 		stop_progress();
 	}
-	pthread_mutex_lock(&ended_lock);
-	while (vm_alive)
-		pthread_cond_wait(&vm_gone, &ended_lock);
-	pthread_mutex_unlock(&ended_lock);
+	wait_for_worker();
 	bus_close(bus);
 	bus = NULL;
 	return NULL;
