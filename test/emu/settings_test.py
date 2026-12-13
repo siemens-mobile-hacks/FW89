@@ -47,11 +47,11 @@ STATUS = 'ui-status batt=76 card=1 play=none charging=0 locked=0'
 DEFAULTS = {'language': '0', 'clock_24h': '1', 'timezone_min': '0', 'volume': '9',
             'key_tones': '8', 'eq': '0', 'pause_on_unplug': '1', 'brightness': '5',
             'backlight_s': '30', 'autolock_s': '0', 'legacy_cp1251': '0', 'key_clicks': '0',
-            'slider_lock': '1', 'cpu_widget': '0', 'cpu_max_mhz': '208'}
+            'slider_lock': '1', 'cpu_widget': '0', 'cpu_max_mhz': '208', 'ram_widget': '0'}
 CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '4',
            'key_tones': '10', 'eq': '1', 'pause_on_unplug': '0', 'brightness': '3',
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
-           'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104'}
+           'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1'}
 
 
 
@@ -74,7 +74,8 @@ SCRIPT_SOUND = ['left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'center',  # Pause on unplug off
                 'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
-                  'soft_right', 'soft_right']
+                  'soft_right', 'down', 'down', 'down', 'center', 'soft_right']
+TOGGLE_RAM = ['down', 'center'] + ['down'] * 4 + ['center', 'soft_right', 'up']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down', 'down', 'center']
@@ -277,7 +278,12 @@ def check(a, base):
             if keys(phone, ['center', SETTINGS_DIGIT], failures, 'restart') and phone.path != \
                     'settings/settings':
                 failures.append(f'restart: front is {phone.path}, expected settings/settings')
+            # Hide the live heap value for the fixed screenshot, then test reset from on.
+            keys(phone, TOGGLE_RAM, failures, 'hide RAM')
+            check_values(phone, dict(CHANGED, ram_widget='0'), failures, 'RAM hidden', slider)
             shot(phone, a, rundir, 'restart-ru', failures)
+            keys(phone, TOGGLE_RAM, failures, 'restore RAM')
+            check_values(phone, CHANGED, failures, 'RAM restored', slider)
             keys(phone, ['end'], failures, 'restart')
             if levels_judged and None not in (level_default, level_changed, level_kept):
                 if level_changed > level_default - 6:

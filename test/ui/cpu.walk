@@ -84,6 +84,35 @@ key down
 key down
 key center                   # off again: the bar as before
 shot display-off-again
+key down                     # Free RAM alone, CPU stays off
+key center
+wait 1100
+shot ram-mib                 # 1.5M
+heap 100
+wait 1100
+shot ram-kib                 # 100k
+heap 999
+wait 1100
+shot ram-under               # 999k
+heap 1000
+wait 1100
+shot ram-one                 # 1.0M after rounding
+key up
+key center                   # CPU and RAM together
+cpu 100 208
+heap 16282
+wait 2100
+shot ram-both                # 100% and 15.9M
+status play=playing card=1 h24=0 locked=1 batt=100
+wait 1100
+shot ram-icons               # retain the clock and icons on a crowded compact bar
+status play=none card=0 h24=1 locked=0 batt=76
+key down
+key center                   # removing RAM leaves CPU alone
+wait 1100
+shot ram-off
+key up
+key center
 key soft_right
 key soft_right
 key end

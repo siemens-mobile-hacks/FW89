@@ -40,6 +40,7 @@
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
+ *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
@@ -92,6 +93,11 @@ static struct {
 } fake_cpu = {.pct = 100};
 
 static enum cpu_level fake_cpu_max = CPU_LEVEL_208M;
+static size_t fake_heap_free = 1536 * 1024;
+
+size_t ui_heap_free(void) {
+	return fake_heap_free;
+}
 
 int cpu_max_set(enum cpu_level max) {
 	if (max != CPU_LEVEL_52M && max != CPU_LEVEL_104M && max != CPU_LEVEL_208M)
@@ -629,6 +635,13 @@ int main(int argc, char *argv[]) {
 				strcpy(fake_imei, av[1]);
 			else
 				fail(walk, lineno, "imei <15 digits>|unknown");
+		} else if (!strcmp(av[0], "heap") && ac == 2) {
+			char *end;
+			unsigned long kib = strtoul(av[1], &end, 10);
+			if (end == av[1] || *end || kib > 16 * 1024)
+				fail(walk, lineno, "heap KIB (0..16384)");
+			else
+				fake_heap_free = kib * 1024;
 		} else if (!strcmp(av[0], "cpu") && ac == 3) {
 			static const char *const levels[CPU_LEVELS] = {"6.5", "52", "104", "208"};
 			struct cpu_snapshot now;
