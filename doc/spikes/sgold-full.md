@@ -46,3 +46,33 @@ the power policy, charger, restart, clock scaling, SD card, radio and DSP
 audio. There is no trusted RTC, so TLS cannot validate certificate dates.
 The battery icon has no valid measurement. A service starting by itself
 does not establish app or peripheral compatibility.
+
+## Repeatable acceptance on the Cingular control
+
+```sh
+CHECK_BOARDS=s66 CHECK_TESTS=sgold-full scripts/check.sh emu
+```
+
+The application test takes a stock control, packages it, verifies the
+restored file against that control and compares every byte of the
+emulated NOR with the expected package after the run. It checks the six
+app entry screens and return home. Files shows RAM for the writable
+volume and Phone for /stock. Its read-only options let the user copy a
+wallpaper to RAM. The viewer toggles fullscreen with #. Documents creates
+a ZIP from that copy, opens it again and extracts it into RAM. The image
+after extraction matches the original pixels below the status bar. The
+test uses hashes rather than distributing private screen or file contents.
+
+Java discovers seven bundled suites in /stock/Java/jam. OceanBattle reached
+its interactive menu and player selection from both Files and Java. Its
+MIDI request failed with no audio service. In a separate check,
+CocktailManager exited with status 0 after 930 ms without an interactive
+screen. Do not infer general MIDlet compatibility from the launcher or
+the OceanBattle test.
+
+A 51.5 s guest run on SieFFS 249de53 had a maximum PM_WADOG gap of
+1.010 s. The shutdown test requires sync and the stock D1094xx power-off
+request. [The emulator keeps running](../emu-gaps/2026-12-06-pmic-d1094xx.md)
+after the same write by stock firmware. Restart remains unqualified.
+[The card connection](../hw/sgold-s66-card.md) is through the Epson
+controller, with [no emulated attachment](../emu-gaps/2026-12-13-s66-mmc.md).

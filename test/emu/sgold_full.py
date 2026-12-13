@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Exercise the S66 application image on a disposable copy of the Cingular control."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+from PIL import Image
+
+from sgold_shell import Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
+
+sys.path.insert(0, str(ROOT))
+from tools.sgold.full import package  # noqa: E402
+
+# Hashes only. Never publish the control or images of its contents.
+SCREENS = {
+    'home': 'e68ae1f43d3176213b706416a0151a7eecaf43a8226285c875e0729ec26976cd',
+    'menu': 'af241ef57f004de117c5e0b1e7caa174bbafa469b59f3eddf4d8df2005091ec8',
+    'music': '0db4b217997b17213b1bfb072517d848516ef54b5a3c5b03f88a03dbecbd6284',
+    'files': '3a69a14daa89eddd2bfad8e9d7234800044c19e253f0c4dd5d1c1acf892b99d2',
+    'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
+    'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
+    'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
+    'settings': '7b8ea53fe7b00d127a133d1d9f2082f9f43e058d6c0f3d0af57e8b54ca7e540f',
+    'stock': '4ef3a00e855c1ae86c2d5c504b8126f82acfc72508f6641f2eb1bb8bdc3de1b8',
+    'picture': '33793add5b8a8249c4aa4e8a55febf888cfa44d1aeac67c31b795c1c578c05c5',
+    'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
+    'options': 'f93b2975070b18d444c69cc4f8c9631943415619ae6be090c2e5006373d5d292',
+    'archive': 'f508b47ecd530feb94d9a3a276ef9d0f779f9f455f0e35a8e5eb02055c122905',
+    'midlet': '0044cae5f9e7faf217ba45b0bac4a7c7a81e31c50423fc8a0cebecb2593da55c',
+    'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
+}
+# Skip the clock, date and the blinking terminal cursor.
+REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110)}
+
+
+def exercise(name, flash):
+    con = Console(name)
+    path = con.log.parent
+
+    def screen(label):
+        out = path / (label + '.png')
+        deadline = time.monotonic() + (45 if label == 'midlet' else 8)
+        while True:
+            require(not re.search(FAULT, con.text()), con.text()[-400:])
+            subprocess.run([*EMU, 'shot', name, out], check=True, stdout=subprocess.DEVNULL)
+            with Image.open(out) as im:
+                require(im.size == (132, 176), 'wrong panel dimensions')
+                region = im.convert('RGB').crop(REGIONS.get(label, (0, 16, 132, 176)))
+            digest = hashlib.sha256(region.tobytes()).hexdigest()
+            if digest == SCREENS[label]:
+                return
+            require(time.monotonic() < deadline, f'{label}: got {digest}, see {out}')
+            time.sleep(.4)
+
+    def press(key, count=1):
+        for _ in range(count):
+            before = len(con.text())
+            monitor(name, f'sendkey {key} 100')
+            wait(con, r'sgold: \w+ release', before)
+            time.sleep(.2)
+
+    def files():
+        press('down')
+        press('kp_enter')
+        screen('stock')
+        press('down', 3)
+        press('kp_enter', 3)
+        screen('picture')
+        press('kp_divide')
+        screen('fullscreen')
+        press('kp_divide')
+        screen('picture')
+        press('f2')
+        press('f1')
+        screen('options')
+        press('down', 3)  # Copy to RAM
+        press('kp_enter', 2)
+        press('f1')
+        time.sleep(2)
+        press('f2', 3)
+        press('up')
+        press('kp_enter')
+        press('down')
+        press('f1')
+        press('down', 7)  # Create ZIP
+        press('kp_enter')
+        screen('archive')
+        press('f2')
+        press('down')
+        press('kp_enter')
+        screen('archive')
+        press('f1')  # Extract into the RAM root, in a new .out folder
+        press('f1')
+        time.sleep(1)
+        press('f2', 2)
+        press('up')
+        press('kp_enter', 2)
+        screen('picture')
+
+    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+        '--sim', 'none', '--trace-io', 'GPIO,PMIC', '--trace-time')
+    try:
+        wait(con, 'input: END released')
+        wait(con, 'fw89_main: ui 0')
+        log = con.text()
+        for marker in ('board=s66 hwid=333 cpu=104 os=nuttx (full, no flash writer) ram=8M',
+                       'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
+                       'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom'):
+            require(marker in log, f'missing {marker}')
+        mounts = re.findall(r'(\d+) records, 0 repaired, read only\s+sgold: (/stock\S*) read-only', log)
+        require(mounts == [('21102', '/stock'), ('156', '/stock-cache'), ('1572', '/stock-config')],
+                f'unexpected mounts {mounts}')
+        screen('home')
+        for i, app in enumerate(('music', 'files', 'browser', 'java', 'terminal', 'settings')):
+            print(f'app {app}', flush=True)
+            press('kp_enter')
+            if i:
+                press('down')
+            else:
+                screen('menu')
+            press('kp_enter')
+            screen(app)
+            if app == 'files':
+                files()
+            if app == 'java':
+                press('down', 2)
+                press('kp_enter')
+                screen('midlet')
+                press('kp_enter')
+                screen('players')
+            press('f4')
+            screen('home')
+        require('javad: hidden' in con.text(), 'Java surface still visible')
+        press('f4')
+        press('kp_enter')
+        wait(con, 'power: S66 power-off requested')
+        require('ui: sync' in con.text(), 'missing sync')
+    finally:
+        run(*EMU, 'stop', name)
+    trace = (path / 'trace.log').read_text(errors='replace')
+    gaps = wadog_intervals(trace)
+    require(sum(gaps) > 30 and min(gaps) >= WINDOW_S[0] and max(gaps) <= WINDOW_S[1],
+            f'watchdog lease or timing: {gaps[:4]}')
+    writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
+    require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
+    print(f'app watchdog {sum(gaps):.1f}s, longest gap {max(gaps):.3f}s')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--name', required=True)
+    parser.add_argument('--no-build', action='store_true')
+    args = parser.parse_args()
+    if not args.no_build:
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+    base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
+    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
+        flash, original = Path(tmp) / 'test.bin', Path(tmp) / 'restore.bin'
+        package('s66', base, image, flash)
+        package('s66', base, image, flash, restore=original)
+        require(original.read_bytes() == base, 'restoration mismatch')
+        try:
+            exercise(args.name, flash)
+        finally:
+            package('s66', base, image, flash, verify=True)
+    print('PASS S66 applications, storage, MIDlet, PMIC request, restoration and unchanged NOR')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        sys.exit(f'FAIL {exc}')
