@@ -42,10 +42,12 @@ fixed 104 MHz clock. The boot logs show 8 MiB of SDRAM, the FIQ test and
 Writes to /data, /config, /cache and /tmp only last until the emulator
 stops. See [S66 storage](../hw/sgold-ffs.md) for the read-only stock
 mounts. Java uses the software interpreter. Unqualified services include
-the power policy, charger, restart, clock scaling, SD card, radio and DSP
-audio. There is no trusted RTC, so TLS cannot validate certificate dates.
-The battery icon has no valid measurement. A service starting by itself
-does not establish app or peripheral compatibility.
+the power policy, charger, restart, clock scaling, SD card and radio.
+There is no trusted RTC, so TLS cannot validate certificate dates.
+The [read-only battery monitor](../hw/sgold-s66-power.md) publishes the
+calibrated voltage and percentage. The Cingular emulator reports 3604 mV
+and 5%. [DSP mono output](../hw/sgold-s66-dsp.md) passed a separate
+generated tone test. The release has no audio player connection yet.
 
 ## Repeatable acceptance on the Cingular control
 

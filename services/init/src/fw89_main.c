@@ -194,10 +194,10 @@ int fw89_main(int argc, char *argv[]) {
 	printf("fw89_main: javad %d\n", javad_start());
 	fflush(stdout);
 #endif
-#ifndef FW89_SGOLD_FULL
 	int mode = powerd_start();
 	printf("fw89_main: powerd %d\n", mode);
 	fflush(stdout);
+#ifndef FW89_SGOLD_FULL
 	if (mode == POWERD_MODE_CHARGE) {
 		printf("fw89_main: ui %d\n", ui_start());
 		fflush(stdout);

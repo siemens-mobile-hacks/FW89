@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <time.h>
+#include <unistd.h>
 #include <platform/power.h>
 #include <powerd/powerd.h>
 
@@ -50,6 +51,12 @@ static void *monitor(void *arg) {
 			continue;
 		if (msg.h.kind != BUS_K_REQUEST && msg.h.kind != BUS_K_CALL)
 			continue;
+		if (msg.h.type == POWERD_REQ_POWEROFF) {
+			printf("powerd: sync\n");
+			fflush(stdout);
+			sync();
+			power_off();
+		}
 		if (msg.h.type == POWERD_REQ_STATUS)
 			bus_reply(bus, &msg, 0, &status, sizeof(status));
 		else
