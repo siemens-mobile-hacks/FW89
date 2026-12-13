@@ -1625,6 +1625,8 @@ payload should build with the stack if possible".*
   `modem`-only app; their code paths in `services/telephony` and the port (the modem app's
   fixed channel, its GMM-based status, `l23_call_none.c`) are removed. The host build of
   layer23 (`tools/telephony/hostnet`) keeps Osmocom's own `mobile` and `modem` programs.
+- The standard RAM payload uses music already on the phone or card. Only flash packaging
+  adds the bundled tracks to the data image by default.
 - **The RAM payload fits:** 5.79 MB with the stack (EL71 debug), its image and .bss end at
   0xA8613DA8, leaving about 9.9 MB of the 16 MiB SDRAM for the heap, against the stack's 1.4 MB
   after registration. It still has no flash write code (`check_flash_free.py`). On a real phone

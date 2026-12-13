@@ -129,7 +129,6 @@ The owner's kit is a folder outside git, one per phone, with:
 | `chip_id.bin` | `cmake -S third_party/bsp/examples/chip_id -B tmp/chip_id -DBOARD=siemens-<board>` and `cmake --build tmp/chip_id` (once: `git -C third_party/bsp submodule update --init third_party/printf`) | 115200 | [B](#b-the-bsps-chip_id) |
 | `fw89-bare.bin` | `python3 tools/fw89.py build --board <board> --config bare --ram` → `build/<board>-ram/fw89-bare.bin` | 115200 | [C](#c-fw89-bare-metal) |
 | `fw89-<board>-debug.bin` | `python3 tools/fw89.py build --board <board> --ram --debug` → `build/<board>-ram-debug/fw89-<board>.bin` | EL71 1625000 (PL2303), S75 921600 (FT232R with the pause) | [D](#d-full-fw89-feature-by-feature), [W2](#w2-full-fw89-with-the-boost-gate) |
-| `fw89-<board>-music.bin` | the same with `--samples` → `build/<board>-ram-samples-debug/` | as above | [D8](#d8-music) |
 | `w2182-probe.bin` (S75) | `os/bare/build.sh --ram s75 haltest test/hal/suites/w2182.c` → `build/s75-ram/haltest.bin` | 115200 | [W1](#w1-the-probe) |
 
 Each kit notes the commit it was built from. After copying the payloads out, delete `build/` and
@@ -301,8 +300,7 @@ start). One feature per session where possible; end each session as in
 
 ### D2. Tick and time
 
-Checks H1's fix (D47; [hw/timers.md](hw/timers.md) facts 9–11). Kit step `music` (EL71) or `fw89`
-(S75).
+Checks H1's fix (D47; [hw/timers.md](hw/timers.md) facts 9–11). Use kit step `fw89` on both phones.
 
 1. Note both `tick:` lines of D1. 104,000,000 Hz with about 100 interrupts means GPTU0 counts
    104 MHz; about 26,000,000 Hz with about 410 interrupts means the 16-bit reload (fact 11). The
@@ -388,8 +386,7 @@ facts 48, 49).
 
 ### D8. Music
 
-Kit step `music` (the debug payload with `--samples`): `fw89_main: samples <n> files, <k> KiB`
-(`services/init/src/ram_samples.c:43`). Play each sample from Music. During playback
+Use the standard `fw89` payload and play tracks from the phone or card in Music. During playback
 `fw89 audio stats` (`services/init/src/audio_cmd.c:53`): `underruns=0`; `decode_us` against the
 song's length gives the CPU share (EL71 run 4: about 41 %, measured with the fast tick). On the
 S75 the card's MP3s play silently until the W2182 works.

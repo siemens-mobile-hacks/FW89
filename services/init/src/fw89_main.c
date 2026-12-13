@@ -24,7 +24,6 @@
  *   fw89_main: powerd <0 normal|1 charge|-errno>
  *   fw89_main: dsp <0|-errno>
  *   fw89_main: audiod <0|-errno>
- *   fw89_main: samples <n> files, <k> KiB   (RAM builds with --samples, ram_samples.c)
  *   fw89_main: mediad <0|-errno>
  *   fw89_main: ui <0|-errno>   (ui_start's result, printed once the start is done; in charge-only
  *                               mode right after powerd's line)
@@ -52,9 +51,6 @@
 #include "mediad/daemon.h"
 
 #include "debug_cmd.h"
-#ifdef FW89_RAMBOOT_SAMPLES
-#include "ram_samples.h"
-#endif
 
 /* The DSP stream loader and audiod_start() run here after charge-only mode. */
 #define REST_STACK_SIZE 16384
@@ -152,10 +148,6 @@ static void start_rest(void) {
 	printf("fw89_main: dsp %d\n", dsp_init());
 	fflush(stdout);
 	start_audiod();
-#ifdef FW89_RAMBOOT_SAMPLES
-	ram_samples_install();
-	fflush(stdout);
-#endif
 	start_mediad();
 }
 

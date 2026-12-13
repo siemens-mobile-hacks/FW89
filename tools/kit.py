@@ -5,8 +5,7 @@
   tools/kit.py [--kit DIR] [--board B ...] [--quick] [--allow-dirty]
 
 For each board it builds, from the current tree (debug builds):
-  - the RAM-boot payload: <b>/fw89-<b>-debug.bin (S68: also fw89-s68-cs2.bin), and on the EL71
-    the music payload with the samples, el71/fw89-el71-music.bin;
+  - the RAM-boot payload: <b>/fw89-<b>-debug.bin (S68: also fw89-s68-cs2.bin);
   - the memory-card image: sdcard/<b>/fw89.img (EL71, S75), the same payload; the image it
     replaces is kept as fw89-previous.img;
   - the emulator's whole flash: emu/fw89-<b>-emu.bin (no .esn: FW89 doesn't use the ESN or IMEI).
@@ -94,8 +93,6 @@ def build(board, out, logs, env):
              ('flash', fw + ['build', '--board', board, '--debug']),
              ('emu', fw +['flash', '--board', board, '--debug', '--base', str(base(env, board, emu=True)),
                            '--out', str(out / f'fw89-{board}-emu.bin')])]
-    if board == 'el71':
-        steps.insert(1, ('music', fw + ['build', '--board', board, '--ram', '--samples', '--debug']))
     for name, cmd in steps:
         say(f'{board}: build {name}')
         if run(cmd, logs / f'build-{board}-{name}.log', env) != 0:
@@ -105,8 +102,6 @@ def build(board, out, logs, env):
              f'emu/fw89-{board}-emu.bin': out / f'fw89-{board}-emu.bin'}
     if board == 's68':
         files['s68/fw89-s68-cs2.bin'] = ram
-    if board == 'el71':
-        files['el71/fw89-el71-music.bin'] = ROOT / 'build/el71-ram-samples-debug/fw89-el71.bin'
     if board in CARD_BOARDS:
         files[f'sdcard/{board}/fw89.img'] = ram
     return files

@@ -103,7 +103,6 @@ TELEPHONY = True
 JAVA = True
 CONFIG = 'fw89'
 RAM = False
-RAM_SAMPLES = False
 
 
 class BuildError(Exception):
@@ -142,8 +141,6 @@ def out_dir(board, debug):
     name = board
     if RAM:
         name += '-ram'
-        if RAM_SAMPLES:
-            name += '-samples'
     if debug:
         name += '-debug'
     if CONFIG == 'nsh':
@@ -442,8 +439,7 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
          f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
          f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY else "OFF"}',
-         f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}',
-         f'-DFW89_RAMBOOT_SAMPLES={"ON" if RAM_SAMPLES else "OFF"}'] + java_args)
+         f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}'] + java_args)
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
     if RAM:
@@ -755,7 +751,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE, TELEPHONY, JAVA, CONFIG, RAM, RAM_SAMPLES
+    global VERBOSE, TELEPHONY, JAVA, CONFIG, RAM
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
@@ -781,9 +777,6 @@ def main():
                     help='make the NuttX tree and the CMake directory afresh')
     sp.add_argument('--ram', action='store_true',
                     help='RAM-boot payload for the bsp\'s boot.sh (doc/ramboot.md)')
-    sp.add_argument('--samples', action='store_true',
-                    help='with --ram: carry the built-in samples and write them to /data/music/samples '
-                         'at start (3 MiB RAM /data)')
     sp.set_defaults(func=cmd_build)
 
     sp = sub.add_parser('flash', help='make an emulator flash from FW89_FULLFLASH_<BOARD>')
@@ -833,7 +826,6 @@ def main():
     a = p.parse_args()
     VERBOSE = getattr(a, 'verbose', False)
     RAM = getattr(a, 'ram', False)
-    RAM_SAMPLES = getattr(a, 'samples', False)
     # Every build of FW89's userland, flash image or RAM payload, has every feature (D66); NuttX's
     # own image (nsh) and the bare first light have none of it.
     CONFIG = getattr(a, 'config', 'fw89')

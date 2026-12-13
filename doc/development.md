@@ -1296,8 +1296,7 @@ the real phones, its status and the emulator gaps to watch in
 
 `tools/kit.py` rebuilds every image the owner uses in one go, from a committed tree, into the kit
 folder (default `../FW89-hw`):
-- **RAM boot:** `<board>/fw89-<board>-debug.bin` (S68: also `fw89-s68-cs2.bin`), and on the EL71
-  `el71/fw89-el71-music.bin`.
+- **RAM boot:** `<board>/fw89-<board>-debug.bin` (S68: also `fw89-s68-cs2.bin`).
 - **Memory card:** `sdcard/<board>/fw89.img` on the EL71 and S75, keeping the image it replaces as
   `fw89-previous.img`.
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin`.
