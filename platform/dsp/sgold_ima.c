@@ -4,6 +4,9 @@
 #include <string.h>
 
 #include <board.h>
+#ifndef FW89_RAMBOOT
+#include <fw89_audio.h>
+#endif
 #include <hal/dsp.h>
 #include <hal/os.h>
 #include <hal/sgold.h>
@@ -27,6 +30,9 @@ static bool attached;
 
 #ifdef FW89_RAMBOOT
 static const uint8_t *const route = (const uint8_t *)(FW89_FLASH_BASE + ROUTE_BEGIN);
+#elif FW89_AUDIO_BUILTIN
+_Static_assert(FW89_AUDIO_ROUTE_SIZE == ROUTE_END - ROUTE_BEGIN, "S66 embedded route size");
+static const uint8_t *const route = FW89_AUDIO_ROUTE;
 #else
 static uint8_t route[ROUTE_END - ROUTE_BEGIN];
 #endif
@@ -43,7 +49,9 @@ static bool valid_route(void) {
 
 #ifndef FW89_RAMBOOT
 bool sgold_route_snapshot(void) {
+#if !FW89_AUDIO_BUILTIN
 	memcpy(route, (const void *)(FW89_FLASH_BASE + ROUTE_BEGIN), sizeof(route));
+#endif
 	return valid_route();
 }
 #endif

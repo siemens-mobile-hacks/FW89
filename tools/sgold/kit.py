@@ -41,7 +41,7 @@ def portable(image):
     # Only source-controlled support files and this exact firmware. No staging tree walk.
     files = {'fw89-s66.img': image, 'README.md': (ROOT / 'doc/s66-flasher.md').read_bytes(),
              'LICENSE': (ROOT / 'LICENSE').read_bytes()}
-    for name in ('flasher.py', 'full.py', 'layout_plan.py', 'package.py'):
+    for name in ('flasher.py', 'audio.py', 'full.py', 'layout_plan.py', 'package.py'):
         files[name] = (ROOT / 'tools/sgold' / name).read_bytes()
     for name in ('s66-installation', 's66-flasher', 'hw/sgold-ffs', 'hw/sgold-flash',
                  'hw/sgold-s66-dsp', 'hw/sgold-s66-power'):
