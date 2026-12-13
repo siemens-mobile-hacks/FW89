@@ -202,6 +202,8 @@ emu_tests() {
 	# (bare: byte-identical); on a nearly full FFS_0: the start, MIDP on /rom, a stock MIDlet,
 	# /data filled until ENOSPC and its space back once removed, every thread's stack. T3.4b:
 	# the fw89 payload with an MMC card (the owner's S75 RS-MMC step), on the stock FFS as it is
+	emu_test paging 'el71 s75 s68' '^(paging|FAIL|PASS)' \
+		test/emu/paging_test.py --no-build
 	emu_test ramboot 'el71 s75 s68' '^(==|pmic|tone|card|player|midlet|full|flash|stacks|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build
 	emu_test ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
@@ -307,7 +309,7 @@ emu_prepare() {
 declare -A NEEDED_BY=(
 	[bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
 	[debug]='! bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck' [bsp-boot]='ramboot ramboot-mmc imgcheck'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck paging' [bsp-boot]='ramboot ramboot-mmc imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )
