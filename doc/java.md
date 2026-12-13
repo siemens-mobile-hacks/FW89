@@ -195,8 +195,8 @@ The debug log reports the chosen capacity after the VM starts.
 The final check runs on the VM thread, after its 320 KiB native stack and the
 MIDlet frame have been allocated. Try whole MiB from 6 down through 3. Only if
 none fits, try 2 MiB under the same reserve rules. Larger games can exhaust this
-smaller heap. For
-each candidate, probe one block with an additional 16 KiB for phoneME's 8 KiB
+smaller heap.
+For each candidate, probe one block with an additional 16 KiB for phoneME's 8 KiB
 marking stack, alignment and startup overhead. While holding it, check that a
 separate block can fit the mark bitmap and slice table (allow 1/16 of capacity).
 The 1.5 MiB native reserve (D68) includes the thread stack and those allocations.
@@ -207,6 +207,14 @@ If even 2 MiB fails, javad reports the free bytes and largest hole, returns
 `-ENOMEM` and tells the user to close other apps. The next launch probes again.
 The probe is an estimate. A concurrent allocation can still change the layout
 before PCSL allocates the real chunks.
+
+On an emulated EL71 cable boot with the firmware resident in RAM, the original
+build (ce611d92) had 5.40 MB free after Back but only 2.37 MB in its largest
+block. End kept the decoder open. Both Wappo2 and JBenchmark failed to start.
+With the decoder released on hide, the retained picture allocated first and
+the fallback enabled, both suites ran after either key in four separate boots.
+The largest free block just before launch was 4.11 MB after Back. These are
+emulator measurements. A different card or running services can change them.
 
 ## Sound
 
