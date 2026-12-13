@@ -884,6 +884,15 @@ int player_create(const struct player_config *cfg, struct player **out) {
 	dec_register_arm();
 	ring_ms = cfg->ring_ms ? cfg->ring_ms : 2000;
 	p->ring_frames = (size_t)48 * ring_ms;
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	/* S66 has a fixed 16 kHz IMA output. Keep at least two full
+	 * resampler chunks and the requested playback duration. */
+	if (cfg->out->fixed_rate == 16000) {
+		p->ring_frames = (size_t)16 * ring_ms;
+		if (p->ring_frames < 2 * DEC_CHUNK_OUT)
+			p->ring_frames = 2 * DEC_CHUNK_OUT;
+	}
+#endif
 	p->ring = malloc(p->ring_frames * 4);
 	p->pcm = malloc(DEC_CHUNK_MAX * 2 * sizeof(int16_t));
 	p->rsout = malloc(DEC_CHUNK_OUT * 2 * sizeof(int16_t));
