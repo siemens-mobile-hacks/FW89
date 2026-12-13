@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """FW89's build front end (doc/development.md, "Building FW89").
 
-  tools/fw89.py build --board el71|s75|s68|sgold2-132x176|s66 [--debug] [--config fw89|nsh|bare]
+  tools/fw89.py build --board el71|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--no-samples] [--stock-midi-bank]
@@ -46,7 +46,9 @@ build/<board>/gen-bare, build/<board>-ram[-debug]/gen), never in a phone's view.
 On S66, --config nsh requires --ram and produces build/s66-ram-nsh/nuttx-nsh.bin, a display,
 keypad and serial diagnostic with no NOR driver (D90). S66's default graphical diagnostic produces
 build/s66/fw89-s66.img for tools/sgold/package.py on disposable emulator copies only. With --ram
-the cable image is build/s66-ram/fw89-s66.bin. Each production image has every feature (D66).
+the cable image is build/s66-ram/fw89-s66.bin. The separate --board sgold-132x176 builds the
+S66 release application image under build/sgold-132x176 for tools/sgold/full.py (emulator only,
+doc/spikes/sgold-full.md). Each production image has every feature (D66).
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
 gcc and the arm-none-eabi toolchain). It has the Osmocom upper stack with the layer23 app that
@@ -303,7 +305,10 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
             raise BuildError('CONFIG_FS_SIEFFS is not set (configs/common/data.defconfig)')
     if cfg.startswith('sgold-'):
         options = (tree / 'nuttx/.config').read_text().splitlines()
-        for option in ('FW89_GSM_L1', 'FS_SIEFFS', 'FS_FAT', 'NET', 'FS_TMPFS'):
+        excluded = ('FW89_GSM_L1', 'FS_FAT')
+        if cfg != 'sgold-full':
+            excluded += ('NET', 'FS_TMPFS', 'FS_SIEFFS')
+        for option in excluded:
             if f'CONFIG_{option}=y' in options:
                 raise BuildError(f'unexpected CONFIG_{option} in {cfg}')
     return configure
@@ -406,18 +411,21 @@ def preprocess_ldscript(export, dest):
 
 def build_fw89(board, debug, fresh, jobs):
     shell = board == 's66'
-    if not shell and TELEPHONY and not (OSMOCOM_SRC / 'libosmocore/src/core/msgb.c').exists():
+    full = board == 'sgold-132x176'
+    if not shell and not full and TELEPHONY and not (OSMOCOM_SRC / 'libosmocore/src/core/msgb.c').exists():
         raise BuildError('no Osmocom sources: run tools/telephony/fetch_osmocom.py first')
     out = out_dir(board, debug)
     out.mkdir(parents=True, exist_ok=True)
     cfg = nuttx_config('fw89', debug)
+    if full:
+        cfg = 'sgold-full'
     if shell:
         cfg = 'sgold-shell-ram' if RAM else 'sgold-shell'
     logfile = out / f'nuttx-{cfg}.log'
     logfile.write_text('')
-    if shell:
+    if shell or full:
         gen = out / 'gen'
-        board_images.r65_files(gen, shell=True)
+        board_images.r65_files(gen, shell=True, full=full)
     else:
         gen = boardgen(board, out)
     tree = out / f'nuttx-{cfg}'
@@ -445,7 +453,7 @@ def build_fw89(board, debug, fresh, jobs):
         log(f'phoneME CLDC VM ({board})')
         phoneme = out / 'phoneme'
         # The VM depends on the CPU only, the same for every phone of an image.
-        run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', phones_of(board)[0],
+        run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', 's66' if full else phones_of(board)[0],
              '--nuttx-include', export / 'include', '--out', phoneme, f'-j{jobs}'], cwd=ROOT,
             logfile=logfile, env=nuttx_env())
         java_args = ['-DFW89_JAVA=ON', f'-DFW89_PHONEME={phoneme}']
@@ -467,10 +475,18 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DCMAKE_BUILD_TYPE={"Debug" if debug else "Release"}',
          f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
          f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
-         f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY and not shell else "OFF"}',
+         f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY and not (shell or full) else "OFF"}',
          f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}'] + java_args)
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
+    if full:
+        elf = out / f'fw89-{board}.elf'
+        payload = elf.with_suffix('.img')
+        payload.unlink(missing_ok=True)
+        run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', '--sgold-flash', elf])
+        run(['node', '--import', FW89IMG.parent / 'node_modules/tsx/dist/loader.mjs',
+             FW89IMG.parent / 'src/sgold-diag.ts', elf, payload, 's66full'])
+        return payload
     if shell:
         elf = out / 'fw89-s66.elf'
         if not RAM:
@@ -618,6 +634,8 @@ def cmd_build(a):
     done = set()
     for board in a.board:
         t0 = time.monotonic()
+        if board == 'sgold-132x176' and (RAM or a.config != 'fw89' or a.debug):
+            raise BuildError('sgold-132x176 is a release flash target; use s66 for RAM diagnostics')
         if board == 's66' and a.debug:
             raise BuildError('The S66 shell uses a dedicated diagnostic configuration without --debug')
         if board == 's66' and a.config == 'nsh' and not RAM:
@@ -632,7 +650,7 @@ def cmd_build(a):
             if a.debug:
                 raise BuildError('--debug applies to the fw89 configuration only')
             build_bare(board)
-        elif RAM or board == 's66':
+        elif RAM or board in ('s66', 'sgold-132x176'):
             build_fw89(board, a.debug, a.fresh, a.jobs)
         else:
             image = image_for(board) if board in BOARDS else board
@@ -817,7 +835,7 @@ def main():
 
     def common(sp, multi_board=True, config=True, images=False):
         if multi_board:
-            choices = BOARDS + (tuple(SHARED_IMAGES) + ('s66',) if images else ())
+            choices = BOARDS + (tuple(SHARED_IMAGES) + ('s66', 'sgold-132x176') if images else ())
             sp.add_argument('--board', choices=choices, action='append',
                             help=', '.join(choices) + ' (repeatable; default: all phones)')
         else:

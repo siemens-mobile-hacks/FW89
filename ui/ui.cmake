@@ -68,7 +68,7 @@ function(fw89_ui_generate dir board)
 		set(ram_boot --ram-boot)
 	endif()
 	# The 132x176 phones and their shared image (boards/images.toml, D84) are compact.
-	if(board MATCHES "^(s66|s75|s68|sgold2-132x176)$")
+	if(board MATCHES "^(s66|s75|s68|sgold-132x176|sgold2-132x176)$")
 		set(density compact)
 	else()
 		set(density regular)

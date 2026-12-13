@@ -23,6 +23,7 @@
 #include "board_init.h"
 #include "fw89_card.h"
 #include "fw89_data.h"
+#include "fw89_sgold_storage.h"
 #include "fw89_rom.h"
 #include "fw89_syslog.h"
 
@@ -110,7 +111,7 @@ static void s66_pattern(void) {
 
 void board_late_initialize(void) {
 	fw89_syslog_initialize();
-#ifndef CONFIG_PMB887X_SGOLD_DIAG
+#if !defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL)
 	pmb887x_power_initialize();
 #elif defined(CONFIG_SYSTEM_NSH)
 	s66_pattern();
@@ -125,7 +126,10 @@ void board_late_initialize(void) {
 #ifdef CONFIG_FS_ROMFS
 	fw89_rom_mount();
 #endif
-#ifdef CONFIG_FS_SIEFFS
+#ifdef CONFIG_PMB887X_SGOLD_FULL
+	if (fw89_sgold_storage() < 0)
+		syslog(LOG_ERR, "sgold: storage mount failed\n");
+#elif defined(CONFIG_FS_SIEFFS)
 	fw89_data_mount();
 #endif
 #ifdef CONFIG_FS_FAT

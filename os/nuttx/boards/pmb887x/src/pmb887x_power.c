@@ -24,6 +24,7 @@
 #define CHARGER_PRIO  200
 #define CHARGER_STACK 2048
 
+#ifndef CONFIG_PMB887X_SGOLD_FULL
 static int charger_thread(int argc, char *argv[]) {
 	UNUSED(argc);
 	UNUSED(argv);
@@ -31,6 +32,8 @@ static int charger_thread(int argc, char *argv[]) {
 		power_charger_service();
 	return 0;
 }
+
+#endif
 
 #ifdef CONFIG_FW89_WATCHDOG
 static int watchdog_thread(int argc, char *argv[]) {
@@ -50,6 +53,7 @@ int pmb887x_power_initialize(void) {
 	if (ret < 0)
 		syslog(LOG_ERR, "wdt: thread failed: %d\n", ret);
 #endif
+#ifndef CONFIG_PMB887X_SGOLD_FULL
 	pmic_init();
 	if (power_charger_init() == 0) {
 		int r = kthread_create("charger", CHARGER_PRIO, CHARGER_STACK, charger_thread, NULL);
@@ -58,5 +62,6 @@ int pmb887x_power_initialize(void) {
 	}
 	if (power_init() < 0)
 		syslog(LOG_ERR, "power: ADC failed\n");
+#endif
 	return ret < 0 ? ret : 0;
 }

@@ -118,6 +118,7 @@ out:
 	return ret;
 }
 
+#ifndef FW89_SGOLD_FULL
 static void start_audiod(void) {
 	struct audiod_config cfg;
 	int err = audiod_platform_config(&cfg);
@@ -130,6 +131,8 @@ static void start_audiod(void) {
 	printf("fw89_main: audiod %d\n", err);
 	fflush(stdout);
 }
+
+#endif
 
 /* Below the UI (100): a scan never delays a key. */
 #define MEDIAD_PRIORITY 90
@@ -148,12 +151,15 @@ static void start_mediad(void) {
 
 /* The DSP, audiod and mediad: before the UI, or after charge-only mode (END held). */
 static void start_rest(void) {
+#ifndef FW89_SGOLD_FULL
 	printf("fw89_main: dsp %d\n", dsp_init());
 	fflush(stdout);
 	start_audiod();
+#endif
 	start_mediad();
 }
 
+#ifndef FW89_SGOLD_FULL
 static void *start_after_charging(void *arg) {
 	(void)arg;
 	powerd_wait_normal();
@@ -165,13 +171,17 @@ static void *start_after_charging(void *arg) {
 	return NULL;
 }
 
+#endif
+
 int fw89_main(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
 
 	printf("fw89_main: start board=%s build=%s\n", platform_board_name(), BUILD_TYPE);
 	fflush(stdout);
+#ifndef FW89_SGOLD_FULL
 	storaged_start();
+#endif
 	if (bus_check() == 0)
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
@@ -184,6 +194,7 @@ int fw89_main(int argc, char *argv[]) {
 	printf("fw89_main: javad %d\n", javad_start());
 	fflush(stdout);
 #endif
+#ifndef FW89_SGOLD_FULL
 	int mode = powerd_start();
 	printf("fw89_main: powerd %d\n", mode);
 	fflush(stdout);
@@ -200,7 +211,9 @@ int fw89_main(int argc, char *argv[]) {
 			pthread_detach(th);
 		else
 			printf("fw89_main: start thread %d\n", -ret);
-	} else {
+	} else
+#endif
+	{
 		int ui = ui_start();
 		start_rest();
 		ui_started();

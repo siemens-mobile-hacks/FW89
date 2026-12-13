@@ -761,6 +761,11 @@ void ui_shutdown_show(bool restart, int step) {
 /* The steps follow powerd's order: audio stops, then the files are synced. The UI stops audiod
    itself while "Stopping audio" shows; powerd syncs after the UI has asked and stopped drawing. */
 static void wind_down(bool restart) {
+#ifdef FW89_SGOLD_FULL
+	/* Do not enter the terminal shutdown modal without a qualified power service. */
+	ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
+	return;
+#endif
 	if (ui_test.trace)
 		printf("ui: %s\n", restart ? "restart" : "switch off");
 	bool audio = audio_active();

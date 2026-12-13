@@ -103,6 +103,11 @@ function(fw89_add_layer_dirs pattern layer)
 	endforeach()
 endfunction()
 
+if(FW89_BOARD STREQUAL "sgold-132x176")
+	add_compile_definitions(FW89_SGOLD_FULL=1)
+	set(FW89_SGOLD_FULL ON)
+endif()
+
 if(FW89_BOARD STREQUAL "s66")
 	set(FW89_SGOLD_SHELL ON)
 	add_compile_definitions(FW89_SGOLD_SHELL)

@@ -124,7 +124,11 @@ static void banner(uint32_t boot_flags) {
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
 	if (boot_flags & HAL_BOOT_RAM)
 		pmb887x_lowputs(" ram-boot");
+#ifdef CONFIG_PMB887X_SGOLD_FULL
+	pmb887x_lowputs(" (full, no flash writer) ram=");
+#else
 	pmb887x_lowputs(" (diagnostic, no flash writer) ram=");
+#endif
 	put_u32(fw89_board()->ram_size >> 20, 10, 1);
 	pmb887x_lowputs("M");
 #else

@@ -176,12 +176,12 @@ def r65_board(name):
     return b
 
 
-def r65_files(out, *, shell):
+def r65_files(out, *, shell, full=False):
     """Generate the read-only R65 diagnostic. Only S66 uses the NSH pilot."""
-    boards = [r65_board(n) for n in (R65 if shell else ['s66'])]
+    boards = [r65_board(n) for n in (R65 if shell and not full else ['s66'])]
     if len({b.straps for b in boards}) != len(boards):
         raise BoardError('ambiguous R65 straps')
-    image = emit.Image(boards, images()[0], 'r65' if shell else 's66', diagnostic=True)
+    image = emit.Image(boards, images()[0], 'r65' if shell and not full else 's66', diagnostic=True)
     tables = ['/* SPDX-License-Identifier: MIT */', '#include "board.h"', '']
     extra_header = ''
     for b in boards:

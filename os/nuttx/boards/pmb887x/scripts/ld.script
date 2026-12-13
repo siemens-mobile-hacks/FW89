@@ -87,7 +87,13 @@
 
 MEMORY
 {
+#ifdef CONFIG_PMB887X_SGOLD_FULL
+	/* Do not occupy the S66's stock partitions (doc/hw/sgold-flash.md). */
+	boot (rx) : ORIGIN = 0xA0080000, LENGTH = 0x20000
+	flash (rx) : ORIGIN = 0xA0840000, LENGTH = 0x7A0000
+#else
 	flash (rx) : ORIGIN = 0xA0080000, LENGTH = 0x00F00000
+#endif
 	sram (rwx) : ORIGIN = 0x00080000, LENGTH = 96K
 	sdram (rwx) : ORIGIN = CONFIG_RAM_START, LENGTH = CONFIG_RAM_SIZE
 }
@@ -99,10 +105,19 @@ BOOT_STACK_SIZE = 8K;
 
 SECTIONS
 {
+#ifdef CONFIG_PMB887X_SGOLD_FULL
+	.entry : {
+		. = 0x100;
+		KEEP(*(.head))
+	} > boot
+	.text : {
+		_stext = ABSOLUTE(.);
+#else
 	.text : {
 		_stext = ABSOLUTE(.);
 		. = 0x100;
 		KEEP(*(.head))
+#endif
 		/*
 		 * hal_boot_early(), the image check and all they call first, in the image's first
 		 * 64 KiB: the check has to report damage elsewhere in the image (doc/ramboot.md "Image
@@ -149,7 +164,11 @@ SECTIONS
 		*(.gnu.linkonce.r.*)
 		_etext = ABSOLUTE(.);
 	} > IMAGE
+#ifdef CONFIG_PMB887X_SGOLD_FULL
+	_fw89_header = ADDR(.entry);
+#else
 	_fw89_header = ADDR(.text);
+#endif
 
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	.locked : ALIGN(32) {

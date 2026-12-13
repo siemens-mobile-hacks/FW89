@@ -31,7 +31,8 @@ bool hal_sk65_ru(void) {
 #endif
 
 const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
-	const uint8_t pins[] = {GPIO_PIPESTAT0, GPIO_PIPESTAT1, GPIO_PIPESTAT2, GPIO_TRACEPKT0,
+	/* Before SDRAM is live, an automatic array could call the relocated memcpy. */
+	static const uint8_t pins[] = {GPIO_PIPESTAT0, GPIO_PIPESTAT1, GPIO_PIPESTAT2, GPIO_TRACEPKT0,
 	        GPIO_TRACEPKT1, GPIO_TRACEPKT2, GPIO_TRACEPKT3, GPIO_TRACEPKT4};
 	for (unsigned i = 0; i < sizeof(pins); i++)
 		if (GPIO_PIN(pins[i]) & GPIO_DATA)

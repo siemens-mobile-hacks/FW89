@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+#include "base.defconfig"
+#include "boardgen.defconfig"
+#include "fw89.defconfig"
+#include "net.defconfig"
+CONFIG_PMB887X_SGOLD_DIAG=y
+CONFIG_PMB887X_SGOLD_FULL=y
+CONFIG_PMB887X_FIQ_SELFTEST=y
+#include "data.defconfig"
+# No PMB8875 RTC or ADC seed source qualified yet.
+# CONFIG_RTC is not set
+# CONFIG_BOARD_INITRNGSEED is not set
+CONFIG_NDEBUG=y

@@ -15,7 +15,9 @@ ifneq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
 CSRCS += pmb887x_power.c
 endif
 
-ifeq ($(CONFIG_FS_SIEFFS),y)
+ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
+CSRCS += fw89_sgold_storage.c pmb887x_power.c
+else ifeq ($(CONFIG_FS_SIEFFS),y)
 CSRCS += fw89_data.c
 endif
 
