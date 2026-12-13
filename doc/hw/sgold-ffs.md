@@ -102,3 +102,22 @@ above is used in FW89.
 | SK65, SK65 RU | 21D774 | 21CD28 | 311 | 21CC88 | 21CCA8 |
 * A15EDAF8–A15EDB1C returns an empty name for lengths up to 16 and takes
   a name from the byte after that fixed prefix otherwise.
+
+## Stock format sequence
+
+The callback at A1545E94–A1545F80 writes config record 0 (10 hex bytes),
+allocates record 1 (50 hex bytes), calls A0AA9A70 to initialize the root,
+writes the root via A15EDCB8 and allocates a directory record of 80 hex
+bytes at root ID plus one. A15EE1E0–A15EE214 supplies no payload pointer
+for a new empty allocation. A0AA9A70–A0AA9AA8 sets the ID and parent to 6,
+the time, data ID 7 and attributes 8010. The root name at A110CAF0 is a
+single backslash followed by NUL. A15EDE2C–A15EDE80 copies a 16-byte
+header prefix and submits the object record to A112F520.
+
+A14A30B4–A14A30EC sets the second configuration halfword to the piece
+size and the last to the XOR of the seven preceding halfwords. The first
+seven fields on all 30 volumes were version 0300, piece size 0400 (28)
+or 0800 (2), then 0020, 0080, 0010, 0050 and 0080. The observed checksums
+were 0760 and 0B60 respectively. Acceptance of newly formatted media by
+stock, interrupted transactions and journal replay remain unverified.
+Only a fresh, simulated host volume is a candidate for the builder.
