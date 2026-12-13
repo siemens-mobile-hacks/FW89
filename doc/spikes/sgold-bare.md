@@ -87,7 +87,7 @@ The payload is `build/s66-ram-nsh/nuttx-nsh.bin`. The test runs the BSP
 serial loader at 115200 baud on the emulator's serial bridge. It compares
 the full 32 MiB run copy to its input after stopping the emulator. Inspect
 `build/run/sgold-shell/serial.log` and `trace.log` for the shell and GPIO
-observations. A console prompt is expected. There is no display driver yet.
+observations. The P3 run used only the serial console.
 
 The first guarded run used 250,796 transferred bytes and ended BSS at
 0xA803F798. Stack coloration and a 256-byte context-switch guard were enabled.
@@ -107,3 +107,33 @@ loader was 1.473 seconds. The NOR bytes were unchanged.
 This only exercises an emulated cable boot. The bare flash overlay remains
 limited to 128 KiB. It cannot take this shell payload. Flash packaging for
 NuttX, peripherals and physical operation are separate milestones.
+
+## P4 S66 display and input
+
+The S66 NSH RAM target now boots with a synchronous LR38826 color and
+edge test and logs keypad events on the same console. Reproduce in the
+emulator with the S66 base configured as above.
+
+```sh
+CHECK_JOBS=4 CHECK_BOARDS=s66 CHECK_TESTS=sgold-nsh scripts/check.sh lint build emu
+```
+
+The first passing pilot transferred 260,420 bytes. The 132×176 capture
+has a one-pixel white perimeter, a black 15×15 square just inside the
+upper left, and six vertical bars in red, green, blue, yellow, magenta and
+cyan order. It matched the generated expected image pixel for pixel.
+A synchronous frame took 94.4 ms, about 10.6 frames/s before rendering
+at the loader clock. The shared input service delivered a press, long
+press and release for all 24 contacts including End via PMIC. Only End
+suppressed repeats. The NOR copy remained byte-identical.
+
+The emulator sees the expected light writes and PMIC identification.
+It cannot establish actual panel brightness, physical LED routing or safe
+operation on a phone. See the [signal observations](../hw/sgold-s66-peripherals.md)
+and [light write limits](../hw/pmic-stock-writes.md).
+
+The combined P4 run measured 94,415 µs per frame, 100 interrupts in
+100 ticks, 123.36 guest seconds through ostest and a maximum watchdog
+interval of 1.360 s. The final heap had 8,055,672 bytes free and
+8,054,336 contiguous. Idle and NSH peak stack usage remained 424/2,024
+and 1,336/4,048 bytes respectively.

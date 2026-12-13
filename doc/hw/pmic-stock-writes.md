@@ -114,3 +114,16 @@ for every second one, `—` for none.
   ([pmic.md](pmic.md) facts 13-14).
 
 Confidence: verified (emulated), traces S-S75 and S-EL71 (2026-12-06), S-S68 and S-RF (2026-12-10), every value seen written.
+
+## S66 diagnostic light subset
+
+[Stock trace setup](sgold-s66-peripherals.md). GPIO28/29 use 1011.
+I²C v1 CLC = 100 at A1131B6C, BUSCON = A0007E11, SYSCON master
+= 00080000. A09708xx services DATA_SRC. RTB carries the wire address
+62 (7-bit 31), register then payload in ascending byte lanes. PMIC
+register 00 reads FC (Dialog model 4 revision F) at guest 155 ms.
+Stock at 154 ms writes 0C=06 (LED2, LED3), 12=00, 13=00, 14=00.
+At 767 ms it writes 14=20 (master enable), at 1066 ms both PWM
+registers 12 and 13 receive 40 and at 1787 ms both receive 50.
+This grants only the listed light register/value pairs on the S66
+diagnostic. No supply, charging or shutdown writes.

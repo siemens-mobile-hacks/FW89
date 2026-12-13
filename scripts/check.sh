@@ -59,7 +59,7 @@ declare -A DESCRIPTION=(
 emu_tests() {
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh".
 	if [[ " $BOARDS " == *" s66 "* ]]; then
-		emu_test sgold-nsh s66 '^(tick|heap|stack|ostest|PASS|FAIL)' test/emu/sgold_nsh.py --no-build
+		emu_test sgold-nsh s66 '^(tick|heap|stack|pattern|keys|ostest|PASS|FAIL)' test/emu/sgold_nsh.py --no-build
 		emu_test sgold-bare 's66 s75 s68' '^(image:|PASS|FAIL)' test/emu/sgold_bare.py --no-build
 	fi
 	# T1.3 bare-metal first light; T2.1 NuttX NSH with the uptime check; T2.2 FW89's image,

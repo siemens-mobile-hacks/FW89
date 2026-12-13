@@ -1,0 +1,76 @@
+/* SPDX-License-Identifier: MIT */
+/* PMB8875 I2C v1 polling, S66 D1094xx. See doc/hw/pmic-stock-writes.md. */
+#define FW89_REGS_PMB8875
+#include <board.h>
+#include <pmb887x.h>
+#include <hal/sgold.h>
+#include <hal/stm.h>
+
+#define ADDRESS (FW89_BOARD_PMIC_I2C_ADDR << 1)
+#define TX      (I2C_SYSCON_MOD_MASTER | I2C_SYSCON_TRX)
+
+static bool wait_for(uint32_t bit) {
+	uint32_t start = hal_stm_us();
+	do {
+		uint32_t state = I2C_SYSCON;
+		if (state & (I2C_SYSCON_AL | I2C_SYSCON_IRQP))
+			return false;
+		if (state & bit)
+			return true;
+	} while (hal_stm_us() - start < 3000);
+	return false;
+}
+
+static bool begin(uint8_t reg) {
+	I2C_SYSCON = TX;
+	I2C_RTB = ADDRESS | (reg << 8);
+	I2C_SYSCON = TX | I2C_SYSCON_CI_2;
+	I2C_WHBSYSCON = I2C_WHBSYSCON_SETBUM;
+	return wait_for(I2C_SYSCON_IRQD);
+}
+
+static bool finish(bool ok) {
+	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRBUM;
+	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE | I2C_WHBSYSCON_CLRIRQD |
+	                I2C_WHBSYSCON_CLRIRQP | I2C_WHBSYSCON_CLRAL;
+	return ok;
+}
+
+static bool identify(void) {
+	if (!begin(0))
+		return finish(false);
+	I2C_SYSCON &= ~I2C_SYSCON_CI;
+	I2C_WHBSYSCON = I2C_WHBSYSCON_SETRSC;
+	I2C_RTB = ADDRESS | 1;
+	if (!wait_for(I2C_SYSCON_IRQD))
+		return finish(false);
+	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRTRX;
+	I2C_WHBSYSCON = I2C_WHBSYSCON_SETSTP;
+	I2C_WHBSYSCON = I2C_WHBSYSCON_SETACKDIS;
+	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+	return finish(wait_for(I2C_SYSCON_IRQD) && (I2C_RTB & 0xff) == 0xfc);
+}
+
+static bool light_write(uint8_t reg, uint8_t value) {
+	if (!((reg == 0x0c && value == 6) || (reg == 0x12 && (value == 0 || value == 0x40)) ||
+	            (reg == 0x14 && (value == 0 || value == 0x20))))
+		return false;
+	if (!begin(reg))
+		return finish(false);
+	I2C_SYSCON &= ~I2C_SYSCON_CI;
+	I2C_RTB = value;
+	return finish(wait_for(I2C_SYSCON_IRQD));
+}
+
+bool hal_sgold_light(bool on) {
+	GPIO_PIN(28) = 0x1011;
+	GPIO_PIN(29) = 0x1011;
+	I2C_CLC = 0x100;
+	I2C_BUSCON = 0xa0007e11;
+	bool ok = identify() && light_write(0x0c, 6) && light_write(0x12, on ? 0x40 : 0) &&
+	          light_write(0x14, on ? 0x20 : 0);
+	I2C_SYSCON = I2C_SYSCON_MOD_MASTER;
+	I2C_BUSCON = 0;
+	I2C_CLC = 1;
+	return ok;
+}

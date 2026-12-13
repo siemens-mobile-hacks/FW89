@@ -52,4 +52,5 @@ config PMB887X_SGOLD_NSH
 	default n
 	---help---
 		Boot the PMB8875 on the loader's clock. No paging, card, flash
-		writers, RTC or PMIC drivers. See doc/hw/sgold-startup.md.
+		writers or RTC. I2C is limited to panel light and PMIC ID.
+		See doc/hw/sgold-s66-peripherals.md.

@@ -2,8 +2,11 @@
 /* The keypad controller (doc/hw/keypad.md, facts 1-10). */
 #include <stddef.h>
 
-#include <pmb887x.h>
 #include <board.h>
+#ifdef FW89_BOARD_CPU_PMB8875
+#define FW89_REGS_PMB8875
+#endif
+#include <pmb887x.h>
 #include <hal/gpio.h>
 #include <hal/keypad.h>
 #include <hal/os.h>

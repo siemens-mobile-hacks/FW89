@@ -11,6 +11,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+
+from PIL import Image, ImageDraw
+
+from key_log import QEMU_KEYS
 
 from nuttx_nsh import Console, EMU, PROMPT, ROOT, WINDOW_S, check_nsh, wadog_intervals
 from ramboot_test import boot
@@ -52,12 +57,59 @@ def check_memory(con):
         print(f'stack: {name} used {used}/{size} at {base:#x}', flush=True)
 
 
+def check_display(con, name, path):
+    m = re.search(r's66: LR38826 1 pattern 1 in (\d+) us light 1', con.text())
+    require(m and int(m[1]) > 0, 'display or light diagnostic failed')
+    shot = path / 'pattern.png'
+    subprocess.run([*EMU, 'shot', name, shot], check=True)
+    # Reviewed golden, generated here so it needs no binary fixture.
+    expected = Image.new('RGB', (132, 176), 'white')
+    bars = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff']
+    draw = ImageDraw.Draw(expected)
+    for i, color in enumerate(bars):
+        draw.rectangle((max(1, i * 22), 1, min(130, i * 22 + 21), 174), fill=color)
+    draw.rectangle((1, 1, 15, 15), fill='black')
+    with Image.open(shot) as frame:
+        require(frame.size == expected.size and frame.convert('RGB').tobytes() == expected.tobytes(),
+                f'LR38826 pixel mismatch, see {shot}')
+    print(f'pattern: LR38826 132x176 edge and color check passed in {m[1]} us', flush=True)
+
+
+def check_keys(con, name):
+    table = (BUILD / 'gen/sgold_keys.h').read_text()
+    keys = re.findall(r'\{FW89_KEY_(\w+),', table) + ['END_CALL']
+    require(len(set(keys)) == len(keys) == 24, 'unexpected S66 matrix')
+    start = len(con.text())
+    for key in keys:
+        subprocess.run([*EMU, 'key', name, QEMU_KEYS[key] + ':1100'], check=True)
+        deadline = time.monotonic() + 12
+        while f's66: {key} release' not in con.text()[start:]:
+            require(time.monotonic() < deadline, f'missing {key} release')
+            time.sleep(0.1)
+    events = re.findall(r's66: (\w+) (press|long|repeat|release)', con.text()[start:])
+    expected = [(key, action) for key in keys for action in ('press', 'long', 'release')]
+    require([event for event in events if event[1] != 'repeat'] == expected,
+            f'wrong key events: {events}')
+    repeats = {key for key, action in events if action == 'repeat'}
+    require(repeats == set(keys) - {'END_CALL'}, f'wrong repeat keys: {repeats}')
+    print('keys: 24 S66 keys, press, long, release and repeat policy passed', flush=True)
+
+
+def check_light(trace):
+    ids = re.findall(r'\[PMIC\] +READ\[1\] 00: (\w+)', trace)
+    writes = re.findall(r'\[PMIC\] WRITE\[1\] (\w+): (\w+)', trace)
+    require(ids == ['FC', 'FC'], f'unexpected PMIC identification: {ids}')
+    require(writes == [('0C', '06'), ('12', '00'), ('14', '00'),
+                       ('0C', '06'), ('12', '40'), ('14', '20')],
+            f'unexpected light writes: {writes}')
+
+
 def run(name, flash):
     con = Console(name)
     path = con.log.parent
     failures = []
     subprocess.run([*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash,
-                    '--serial', '--rw', '--sim', 'none', '--trace-io', 'GPIO', '--trace-time',
+                    '--serial', '--rw', '--sim', 'none', '--trace-io', 'GPIO,PMIC', '--trace-time',
                     '--wait-serial'], check=True)
     try:
         boot(name, BUILD / 'nuttx-nsh.bin', 115200, PROMPT, 180, failures)
@@ -81,6 +133,8 @@ def run(name, flash):
         mounts = [line.strip() for line in command(con, 'mount').splitlines() if ' type ' in line]
         require(mounts == ['/proc type procfs'], f'unexpected mounted filesystem: {mounts}')
         check_memory(con)
+        check_display(con, name, path)
+        check_keys(con, name)
         start, _ = con.uptime()
         require(start is not None, 'missing start uptime')
         # Use the existing scheduler checks, with no wall-clock comparison under parallel load.
@@ -99,7 +153,9 @@ def run(name, flash):
     log = con.text()
     require(log.count('board=s66 hwid=') == 1 and not re.search(
         r'PANIC|Assertion failed|Data abort|Prefetch abort|WARN scu', log), 'reset or fault')
-    intervals = wadog_intervals((path / 'trace.log').read_text(errors='replace'))
+    trace = (path / 'trace.log').read_text(errors='replace')
+    check_light(trace)
+    intervals = wadog_intervals(trace)
     require(intervals and sum(intervals) >= finish - start - 2 and
             min(intervals) >= WINDOW_S[0] and max(intervals) <= WINDOW_S[1],
             f'invalid PM_WADOG timing: {intervals[:5]}')

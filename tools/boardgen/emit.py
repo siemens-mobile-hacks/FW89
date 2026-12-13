@@ -368,7 +368,7 @@ def board_h(image, root, *, diagnostic=False):
     return '\n'.join(parts)
 
 
-def _board_tables(board, p):
+def keypad_tables(board, p):
     """The static tables of one board's descriptor, named p_*."""
     lines = [
         _array(f'static const uint8_t {p}_kp_out[]', _kp_lines(board.kp_out)),
@@ -380,6 +380,11 @@ def _board_tables(board, p):
     lines += [f'\t{{FW89_KEY_{name},{" " * (width - len(name))} {out}, {in_}}},'
               for name, out, in_ in board.keys]
     lines += ['};', '']
+    return lines
+
+
+def _board_tables(board, p):
+    lines = keypad_tables(board, p)
     if board.slider:
         names = [f'FW89_GPIO_{n}' if n in board.gpios else str(pin) for n, pin in board.slider]
         lines += [_array(f'static const uint8_t {p}_slider[]', names), '']

@@ -43,8 +43,8 @@ The image holds no stock data: flash puts the phone's own in (fw89img build-flas
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
 build/<board>/gen-bare, build/<board>-ram[-debug]/gen), never in a phone's view.
 --config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
-On S66, --config nsh requires --ram and produces build/s66-ram-nsh/nuttx-nsh.bin, a serial
-diagnostic with no NOR driver (D90). Each production image has every feature (D66).
+On S66, --config nsh requires --ram and produces build/s66-ram-nsh/nuttx-nsh.bin, a display,
+keypad and serial diagnostic with no NOR driver (D90). Each production image has every feature (D66).
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
 gcc and the arm-none-eabi toolchain). It has the Osmocom upper stack with the layer23 app that

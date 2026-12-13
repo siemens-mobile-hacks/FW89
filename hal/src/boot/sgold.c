@@ -10,8 +10,22 @@
 static const struct fw89_board_dies s66_dies[] = {
         {.cs = {{.vendor = 0x89, .device = 0x880D, .size_log2 = 25}}}};
 
+#ifdef FW89_S66_KEYS
+#include "sgold_keys.h"
+#endif
+
 static const struct fw89_board s66 = {.name = "s66",
         .model = "S66",
+#ifdef FW89_S66_KEYS
+        .keys = s66_keys,
+        .key_count = sizeof(s66_keys) / sizeof(s66_keys[0]),
+        .kp_out = s66_kp_out,
+        .kp_outs = sizeof(s66_kp_out),
+        .kp_in = s66_kp_in,
+        .kp_ins = sizeof(s66_kp_in),
+        .end_gpio = GPIO_KP_IN1,
+        .end_key = FW89_KEY_END_CALL,
+#endif
         .phone = FW89_PHONE_S66,
         .chip = SCU_CHIPID_CHIPD_PMB8875,
         .hardware_id = 333,

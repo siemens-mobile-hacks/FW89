@@ -84,10 +84,36 @@ void board_init_rngseed(void) {
 }
 #endif
 
+#ifdef CONFIG_PMB887X_SGOLD_NSH
+#include <hal/sgold.h>
+
+static void s66_pattern(void) {
+	static uint16_t frame[176][132];
+	static const uint16_t bars[] = {0xf800, 0x07e0, 0x001f, 0xffe0, 0xf81f, 0x07ff};
+	for (unsigned y = 0; y < 176; y++)
+		for (unsigned x = 0; x < 132; x++) {
+			uint16_t color = bars[x / 22];
+			if (x == 0 || y == 0 || x == 131 || y == 175)
+				color = 0xffff;
+			else if (x < 16 && y < 16)
+				color = 0;
+			frame[y][x] = color;
+		}
+	bool ready = hal_sgold_display_init();
+	uint32_t start = hal_stm_us();
+	bool ok = ready && hal_sgold_display_write(0, 0, 132, 176, frame[0], 132);
+	uint32_t elapsed = hal_stm_us() - start;
+	bool light = ok && hal_sgold_light(false) && hal_sgold_light(true);
+	syslog(LOG_INFO, "s66: LR38826 %d pattern %d in %u us light %d\n", ready, ok, elapsed, light);
+}
+#endif
+
 void board_late_initialize(void) {
 	fw89_syslog_initialize();
 #ifndef CONFIG_PMB887X_SGOLD_NSH
 	pmb887x_power_initialize();
+#else
+	s66_pattern();
 #endif
 #ifdef CONFIG_FS_PROCFS
 	int ret = nx_mount(NULL, "/proc", "procfs", 0, NULL);
@@ -95,9 +121,7 @@ void board_late_initialize(void) {
 	if (ret < 0)
 		syslog(LOG_ERR, "procfs mount failed: %d\n", ret);
 #endif
-#ifndef CONFIG_PMB887X_SGOLD_NSH
 	pmb887x_input_initialize();
-#endif
 #ifdef CONFIG_FS_ROMFS
 	fw89_rom_mount();
 #endif

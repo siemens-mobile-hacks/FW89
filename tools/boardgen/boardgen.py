@@ -117,9 +117,15 @@ def s66_nsh(out):
     b = SimpleNamespace(name='s66', overlay=files[-1], bsp_files=files[:-1], cpu=cpu,
                         ram_size=ram, flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
                         panel=dict(periph['LCD0'], backlight='pmic'), pmic=periph['PMIC'])
+    checker = overlay._Checker('s66')
+    b.kp_out, b.kp_in, b.keys = overlay._keypad(checker, periph, pins.__getitem__)
+    end = overlay._end_key(checker, periph, pins.__getitem__)
+    if (end['key'], end['gpio'], end['level']) != ('END_CALL', 1, 0):
+        raise BoardError('S66 End wiring differs from the cable diagnostic')
     image = emit.Image([b], images()[0])
     output = {
-        'board.h': emit.board_h(image, ROOT, diagnostic=True),
+        'board.h': emit.board_h(image, ROOT, diagnostic=True) + '#define FW89_S66_KEYS 1\n',
+        'sgold_keys.h': '\n'.join(emit.keypad_tables(b, 's66')),
         'board.c': '/* SPDX-License-Identifier: MIT */\n#include "board.h"\n' + emit.accessors(),
         'defconfig.fragment': f'CONFIG_RAM_SIZE={ram}\nCONFIG_FW89_BOARD="s66"\n'
     }
