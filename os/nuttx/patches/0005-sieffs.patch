@@ -173,10 +173,10 @@ index 0000000000..07f40a5b0d
 +endif
 diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 new file mode 100644
-index 0000000000..e988ce4a78
+index 0000000000..4e96f2668a
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1429 @@
+@@ -0,0 +1,1432 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -1382,6 +1382,9 @@ index 0000000000..e988ce4a78
 +             !sieffs_formatted(&fs->vol) ? ", not formatted" :
 +             fresh ? ", formatted on mount" : "",
 +             fs->vol.readonly ? (fs->cfg.readonly ? ", read only" : ", READ ONLY (damaged)") : "");
++      syslog(LOG_INFO, "sieffs: %s object check, %u %s\n", fs->cfg.name,
++             (unsigned)fs->vol.mended,
++             fs->vol.readonly ? "found (read only)" : "mended");
 +    }
 +
 +  if (ret < 0)
