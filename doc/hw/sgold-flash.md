@@ -92,7 +92,7 @@ The S66 stock sample with SHA-256 prefix `ef21751c6f715f57` has
 83A7D8, 83A7D0, 83A458 and 83A460 gives A0000000, A0FE0000,
 A0220000 and A0240000 respectively, each 20000 bytes. Keep the sector
 containing the descriptors. The FW89 emulator image uses two windows
-in flash offsets, [080000, 0A0000) and [840000, end), end at most FE0000.
+in flash offsets, [080000, 0A0000) and [840000, end), end at most E00000.
 The gap in the flat input image is FF padding. Copy the corresponding
 bytes from the stock control so its storage and descriptors survive.
 
@@ -118,3 +118,11 @@ descriptors, bootcore, EEPROM and every other kept byte. Restoring in this
 mode preserves the filesystem changes. It does not check the content of
 the filesystems or guarantee they mount in stock firmware. Keep the
 original fullflash separately.
+
+After a drive reset, use `--verify --after-run --pooled` instead. The
+[201-sector disk](../s66-installation.md#b-opt-in-to-one-shared-disk)
+occupies parts of the old OS. Verification permits changes within its six
+runs and still checks reserved data, including the two audio sectors at
+[1180000, 11C0000). OS-only restore is disabled in this mode. Use the
+[Flasher recovery procedure](../s66-flasher.md#return-to-stock) for the
+original disk and firmware together.
