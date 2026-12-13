@@ -259,6 +259,12 @@ void *hal_dma_alloc(size_t size) {
 	return p;
 }
 
+bool hal_dma_reachable(const void *addr, size_t len) {
+	(void)addr;
+	(void)len;
+	return true;
+}
+
 /*
  * Enough of printf for driver messages: %c %s %d %i %u %x %p %%, a width and the 0 and l flags,
  * written through put(). The console uses it through hal_usart0_putc(), vsnprintf() below into a

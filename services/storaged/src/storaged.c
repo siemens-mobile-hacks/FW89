@@ -12,6 +12,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 
+#include <platform/paging.h>
 #include <platform/sd.h>
 
 #include "storaged/storaged.h"
@@ -87,8 +88,21 @@ static void attach(void) {
 	publish(STORAGED_EVT_MOUNTED);
 }
 
+/*
+ * A RAM-boot image pages its big libraries from the payload on the card once it finds it there
+ * (platform/paging.h, D89); every image calls this, flash images do nothing. Without g_lock: the
+ * switch takes a second or two.
+ */
+static void tell_paging(void) {
+	struct storaged_card card;
+
+	storaged_get(&card);
+	paging_card_attach(card.state == STORAGED_MOUNTED ? STORAGED_MOUNTPOINT "/fw89.img" : NULL);
+}
+
 /* g_lock held. */
 static void detach(void) {
+	paging_card_detach();
 	if (g_card.state == STORAGED_MOUNTED) {
 		if (umount2(STORAGED_MOUNTPOINT, MNT_FORCE) < 0)
 			say("umount failed %d", -errno);
@@ -102,18 +116,23 @@ static void detach(void) {
 /* D25: any edge, either direction, means "look again". */
 static void *detect_thread(void *arg) {
 	(void)arg;
+	tell_paging();
 	for (;;) {
 		sd_wait_event(-1);
 		pthread_mutex_lock(&g_lock);
 		say("cd edge, level %s", level());
+		bool again = false;
 		if (g_card.state != STORAGED_NONE && sd_alive()) {
 			say("card still there");
 		} else {
 			if (g_card.state != STORAGED_NONE)
 				detach();
 			attach();
+			again = true;
 		}
 		pthread_mutex_unlock(&g_lock);
+		if (again)
+			tell_paging();
 	}
 	return NULL;
 }

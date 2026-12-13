@@ -14,6 +14,8 @@
  * the header and .text at 0xA8000000, .data in place (nothing to copy), then .bss, the idle stack
  * and the heap. boot.sh loads them at 0xB0000000, where the bsp's preloader maps SDRAM; head.S
  * moves the window to 0xA8000000 first thing. _fw89_header is the image's first byte either way.
+ * The paged libraries (PAGED below, D89) follow .data in the file but are linked at PAGED_VBASE;
+ * .bss comes after them. The locked code (LOCKED) gets its own section after .text.
  */
 #include <nuttx/config.h>
 
@@ -50,6 +52,38 @@
 	X(*libc.a:lib_memmove.o) X(*libgcc.a:_arm_addsubdf3.o) X(*libgcc.a:_arm_muldivdf3.o)
 #define SDRAM_TEXT_FILE(f) f
 #define SDRAM_TEXT_INPUT(f) f(.text .text.*)
+
+/*
+ * RAM-boot images page these libraries' code and read-only data from fw89.img on the card (D89,
+ * os/nuttx/arch/pmb887x/pmb887x_paging.c): linked at PAGED_VBASE, no RAM, and loaded after .data.
+ * Only code that never runs in interrupt context and never with interrupts off may be listed:
+ * the pager stops the phone on such a fault. Everything else stays resident.
+ */
+#define PAGED(X) \
+	X(*libfw89_ffmpeg.a:*) X(*libfw89_ui_assets.a:*) X(*rom_data.S.obj) \
+	X(*libjvm.a:*) X(*ROMImage.o) X(*libfw89_javad.a:*) X(*libpcsl_*.a:*) \
+	X(*libfw89_codec_pvaac.a:*) X(*libfw89_codec_opus.a:*) X(*libfw89_codec_tremor.a:*) \
+	X(*libfw89_codec_amrnb.a:*) X(*libfw89_codec_amrwb.a:*) X(*libfw89_codec_drflac.a:*) \
+	X(*libfw89_codec_pvmp3.a:*) X(*libfw89_mbedtls.a:*) X(*libfw89_sdk_impl.a:tls_roots.c.obj) \
+	X(*libfw89_jpeg.a:*) X(*libfw89_picture.a:*) X(*libfw89_lodepng.a:*) \
+	X(*libfw89_app_about.a:fw89_licenses.c.obj)
+#define PAGED_FILE(f) f
+#define PAGED_INPUT(f) f(.text .text.* .rodata .rodata.*)
+#define PAGED_VBASE 0xA9000000
+#define PAGED_VSIZE 0x00800000
+
+/*
+ * What must never wait for the card: the vectors and every interrupt handler, the scheduler, the
+ * pager and its card driver, the hal and platform (GSM layer 1, TPU, DSP, audio DMA, display,
+ * watchdog: all in libarch.a), the allocator and libc, and the A5 ciphers layer 1 uses. Its own
+ * output section, .locked, so the link fails on any reference from it into .paged
+ * (NOCROSSREFS_TO below).
+ */
+#define LOCKED(X) \
+	X(*libarch.a:*) X(*libsched.a:*) X(*libmm.a:*) \
+	X(*libdrivers.a:*) X(*libboard.a:*) X(*libosmo_gsm_algos.a:*)
+#define LOCKED_FILE(f) f
+#define LOCKED_INPUT(f) f(.text .text.* .rodata .rodata.*)
 
 MEMORY
 {
@@ -92,13 +126,19 @@ SECTIONS
 		*libgcc.a:_udivmoddi4.o(.text .text.*)
 		*libgcc.a:_clzdi2.o(.text .text.*)
 #ifdef CONFIG_FW89_RAMBOOT
-		*(.text .text.*)
+		/* fw89_rom_mount registers the paged MIDP data from the start-up thread. */
+		*libboard.a:fw89_rom.o(.text .text.* .rodata .rodata.*)
+		EXCLUDE_FILE(PAGED(PAGED_FILE) LOCKED(LOCKED_FILE) *libc.a:* *libm.a:* *libgcc.a:*) *(.text .text.*)
 #else
 		EXCLUDE_FILE(SDRAM_TEXT(SDRAM_TEXT_FILE)) *(.text .text.*)
 #endif
 		*(.fixup)
 		*(.gnu.warning)
+#ifdef CONFIG_FW89_RAMBOOT
+		EXCLUDE_FILE(PAGED(PAGED_FILE) LOCKED(LOCKED_FILE) *libc.a:* *libm.a:* *libgcc.a:*) *(.rodata .rodata.*)
+#else
 		*(.rodata .rodata.*)
+#endif
 		*(.gnu.linkonce.t.*)
 		*(.glue_7)
 		*(.glue_7t)
@@ -108,6 +148,17 @@ SECTIONS
 		_etext = ABSOLUTE(.);
 	} > IMAGE
 	_fw89_header = ADDR(.text);
+
+#ifdef CONFIG_FW89_RAMBOOT
+	.locked : ALIGN(32) {
+		_slocked = ABSOLUTE(.);
+		LOCKED(LOCKED_INPUT)
+		_elocked = ABSOLUTE(.);
+		/* Generic library routines like memcpy can access a thread's paged arguments.
+		 * Check their static references too, but count only faults in critical code. */
+		LOCKED_INPUT(*libc.a:*) LOCKED_INPUT(*libm.a:*) LOCKED_INPUT(*libgcc.a:*)
+	} > IMAGE
+#endif
 
 	.init_section : ALIGN(4) {
 		_sinit = ABSOLUTE(.);
@@ -166,6 +217,21 @@ SECTIONS
 	} DATA_PLACEMENT
 	_eronly = LOADADDR(.data);
 
+#ifdef CONFIG_FW89_RAMBOOT
+	/* A virtual page is a page of the payload file and of its page CRC table (doc/ramboot.md). */
+	.paged_align (NOLOAD) : { . = ALIGN(4096); } > sdram
+	.paged PAGED_VBASE : ALIGN(4096) {
+		_spaged = ABSOLUTE(.);
+		PAGED(PAGED_INPUT)
+		. = ALIGN(4096);
+		_epaged = ABSOLUTE(.);
+	} AT > sdram
+	_lpaged = LOADADDR(.paged);
+	ASSERT(_lpaged % 4096 == 0, "the paged section's load address is not page aligned")
+	ASSERT(_epaged <= PAGED_VBASE + PAGED_VSIZE, "the paged section is over PAGED_VSIZE")
+	ASSERT(PAGED_VBASE >= ORIGIN(sdram) + LENGTH(sdram), "the paged addresses overlap SDRAM")
+#endif
+
 	.bss (NOLOAD) : ALIGN(8) {
 		_sbss = ABSOLUTE(.);
 		*(.bss .bss.*)
@@ -188,3 +254,7 @@ SECTIONS
 	.debug_line_str 0 : { *(.debug_line_str) }
 	.debug_loclists 0 : { *(.debug_loclists) }
 }
+
+#ifdef CONFIG_FW89_RAMBOOT
+NOCROSSREFS_TO(.paged .locked)
+#endif

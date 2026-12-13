@@ -55,3 +55,12 @@ config FW89_RAMBOOT
 		(tools/ramboot/check_flash_writes.py fails the build otherwise), maps the rest of the
 		flash read-only, reads the DSP stream from the stock firmware in place, and writes
 		only the PMIC registers and values of the stock allow-list.
+
+config FW89_PAGING_POOL_KB
+	int "Frames for paged code and data (KiB)"
+	default 1024
+	depends on FW89_RAMBOOT
+	---help---
+		The RAM-boot image's paged libraries (ld.script's .paged, D89) are read from
+		fw89.img on the memory card into this many KiB of 4 KiB frames once the card's
+		file matches the payload; the payload's paged bytes go to the heap.

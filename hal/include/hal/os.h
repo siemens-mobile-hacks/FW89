@@ -76,6 +76,12 @@ void hal_dcache_invalidate(void *addr, size_t len);
 void hal_code_sync(const void *addr, size_t len);
 /* HAL_DCACHE_LINE aligned, size rounded up to a whole line. For use at init; never freed. */
 void *hal_dma_alloc(size_t size);
+/*
+ * False if any of [addr, addr + len) is paged memory (a RAM-boot image's paged libraries, D89):
+ * its virtual address is no physical one, so it must never reach a DMA channel, and touching it
+ * may wait for the card, so a driver must not touch it while holding its lock.
+ */
+bool hal_dma_reachable(const void *addr, size_t len);
 
 /* Diagnostics. A message is one line without its newline; the OS adds it. */
 enum hal_log_level {

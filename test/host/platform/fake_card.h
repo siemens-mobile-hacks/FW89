@@ -10,6 +10,10 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
+
+extern const void *fake_paged_start;
+extern size_t fake_paged_len;
 
 enum fc_kind {
 	FC_SD1,

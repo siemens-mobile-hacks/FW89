@@ -394,6 +394,8 @@ int hal_dif_sync(void) {
 int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
 	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0)
 		return -EINVAL;
+	if (!hal_dma_reachable(px, n * sizeof(*px)))
+		return -EFAULT;
 	if (xfer.busy)
 		return -EBUSY;
 	if (n == 0) {

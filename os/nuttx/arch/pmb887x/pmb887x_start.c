@@ -185,6 +185,9 @@ _Noreturn void fw89_os_start(uint32_t boot_flags) {
 	hal_usart0_init(pmb887x_console_baud());
 	pmb887x_mmu_init();
 	init_ram();
+#ifdef CONFIG_FW89_RAMBOOT
+	pmb887x_paging_init();
+#endif
 #ifdef USE_EARLYSERIALINIT
 	arm_earlyserialinit();
 #endif

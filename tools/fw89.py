@@ -467,7 +467,8 @@ def finish_ram(board, out, elf, debug):
             'script, and a phone whose firmware holds no accepted one plays no sound')
     run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
          '--out', payload] + (['--debug'] if debug else []) + (['--base', base] if base else []))
-    end = max(addr + sz for name, sz, addr in sections(elf) if 0xA8000000 <= addr < 0xB0000000)
+    # .paged is linked just beyond the 16 MiB SDRAM. Its load bytes precede .bss.
+    end = max(addr + sz for name, sz, addr in sections(elf) if 0xA8000000 <= addr < 0xA9000000)
     subprocess.run([f'{CROSS}size', str(elf)], check=True)
     log(f'{payload.relative_to(ROOT)}: {payload.stat().st_size} bytes; image and .bss end at '
         f'{end:#010x}, the heap gets the SDRAM above')

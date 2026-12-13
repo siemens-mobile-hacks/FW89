@@ -6,3 +6,7 @@
 # (os/nuttx/boards/pmb887x/src/fw89_data.c, D38 amended 2026-12-11).
 #
 CONFIG_FW89_RAMBOOT=y
+# The payload's paged bytes become a second heap region once paging from the card starts
+# (os/nuttx/arch/pmb887x/pmb887x_paging.c, D89).
+CONFIG_MM_REGIONS=2
+CONFIG_FW89_PAGING_POOL_KB=1024

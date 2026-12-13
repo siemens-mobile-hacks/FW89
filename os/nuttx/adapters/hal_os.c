@@ -161,6 +161,16 @@ void *hal_dma_alloc(size_t size) {
 	return kmm_memalign(HAL_DCACHE_LINE, rounded);
 }
 
+bool hal_dma_reachable(const void *addr, size_t len) {
+#ifdef CONFIG_FW89_RAMBOOT
+	return !pmb887x_paging_overlaps((uintptr_t)addr, len);
+#else
+	(void)addr;
+	(void)len;
+	return true;
+#endif
+}
+
 void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
 	static const int priority[] = {LOG_ERR, LOG_WARNING, LOG_INFO, LOG_DEBUG};
 	char line[LOG_LINE_MAX];

@@ -43,6 +43,9 @@ CHIP_ASRCS = pmb887x_vectors.S
 CHIP_ASRCS += jazelle_entry.S jazelle_handlers.S jazelle_call.S
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
 CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_rtc.c pmb887x_stack.c
+# Demand paging of RAM-boot images (D89); flash images get its no-op API.
+CHIP_CSRCS += pmb887x_paging.c
+CHIP_ASRCS += pmb887x_pgfault.S
 
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c
 HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c

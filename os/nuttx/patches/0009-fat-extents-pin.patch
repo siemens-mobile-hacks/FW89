@@ -1,0 +1,212 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: FIOC_FATEXTENTS, an open file's sector runs, and a pin against writes.
+
+Why: RAM-boot images page their big libraries from fw89.img on the memory card (doc/decisions.md
+D89, os/nuttx/arch/pmb887x/pmb887x_paging.c). The pager reads the file's sectors with raw block
+reads, without FAT, so that a page fault never waits for FAT's lock; it asks FAT once for the
+file's cluster chain as runs of absolute sectors. While the pager holds the file open, nothing
+may change those sectors: FAT already keeps an unlinked open file's clusters until its last
+close; the pin makes open for writing, write and truncate of the file fail with EBUSY.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -534,6 +534,21 @@
+           goto errout_with_lock;
+         }
+
++      /* A file pinned by FIOC_FATEXTENTS is read in place by sector */
++
++      if ((oflags & O_ACCMODE) != O_RDONLY)
++        {
++          FAR struct fat_shared_s *pinned;
++
++          pinned = fat_shared_find(fs, fs->fs_currentsector,
++                                   dirinfo.dir.fd_index);
++          if (pinned != NULL && pinned->s_pinned)
++            {
++              ret = -EBUSY;
++              goto errout_with_lock;
++            }
++        }
++
+       /* If O_TRUNC is specified and the file is opened for writing,
+        * then truncate the file.  This operation requires that the file is
+        * writeable, but we have already checked that. O_TRUNC without write
+@@ -1418,6 +1433,12 @@
+       goto errout_with_lock;
+     }
+
++  if (ff->ff_shared->s_pinned)
++    {
++      ret = -EBUSY;
++      goto errout_with_lock;
++    }
++
+   /* Check if the file size would exceed the range of off_t */
+
+   if (buflen > OFF_MAX || ff->ff_shared->s_size > OFF_MAX - (off_t)buflen)
+@@ -2178,6 +2199,91 @@
+           return ret;
+         }
+
++      case FIOC_FATEXTENTS:
++        {
++          FAR struct fat_extents_s *ext;
++          FAR struct fat_shared_s *shared = ff->ff_shared;
++          off_t clusterbytes = fs->fs_fatsecperclus * fs->fs_hwsectorsize;
++          off_t left = shared->s_size;
++          uint32_t cluster = shared->s_startcluster;
++          uint32_t n = 0;
++
++          ext = (FAR struct fat_extents_s *)(uintptr_t)arg;
++          ret = OK;
++          while (left > 0)
++            {
++              off_t sector;
++              off_t next;
++              uint32_t nsect;
++
++              if (cluster < 2 || cluster >= fs->fs_nclusters + 2)
++                {
++                  ret = -EIO;
++                  break;
++                }
++
++              sector = fat_cluster2sector(fs, cluster);
++              if (sector < 0)
++                {
++                  ret = (int)sector;
++                  break;
++                }
++
++              nsect = fs->fs_fatsecperclus;
++              if (left < clusterbytes)
++                {
++                  nsect = (left + fs->fs_hwsectorsize - 1) /
++                          fs->fs_hwsectorsize;
++                }
++
++              if (n > 0 && n <= ext->max &&
++                  ext->extent[n - 1].sector + ext->extent[n - 1].nsectors ==
++                  (uint32_t)sector)
++                {
++                  ext->extent[n - 1].nsectors += nsect;
++                }
++              else
++                {
++                  if (n < ext->max)
++                    {
++                      ext->extent[n].sector = (uint32_t)sector;
++                      ext->extent[n].nsectors = nsect;
++                    }
++
++                  n++;
++                }
++
++              left -= left < clusterbytes ? left : clusterbytes;
++              if (left > 0)
++                {
++                  next = fat_getcluster(fs, cluster);
++                  if (next < 0)
++                    {
++                      ret = (int)next;
++                      break;
++                    }
++
++                  cluster = (uint32_t)next;
++                }
++            }
++
++          ext->count = n;
++          ext->sectorsize = fs->fs_hwsectorsize;
++          ext->size = shared->s_size;
++          if (ret == OK && n > ext->max)
++            {
++              ret = -E2BIG;
++            }
++
++          if (ret == OK)
++            {
++              shared->s_pinned = true;
++            }
++
++          nxmutex_unlock(&fs->fs_lock);
++          return ret;
++        }
++
+       default:
+         break;
+     }
+@@ -2735,6 +2841,12 @@
+       goto errout_with_lock;
+     }
+
++  if (ff->ff_shared->s_pinned)
++    {
++      ret = -EBUSY;
++      goto errout_with_lock;
++    }
++
+   /* Are we shrinking the file?  Or extending it? */
+
+   oldsize = ff->ff_shared->s_size;
+diff --git a/fs/fat/fs_fat32.h b/fs/fat/fs_fat32.h
+--- a/fs/fat/fs_fat32.h
++++ b/fs/fat/fs_fat32.h
+@@ -922,6 +922,7 @@
+   FAR struct fat_shared_s *s_next;    /* Retained in a singly linked list */
+   uint16_t s_refs;                    /* Open handles referencing this file */
+   bool     s_pending;                 /* True after unlink, dir entry is gone */
++  bool     s_pinned;                  /* FIOC_FATEXTENTS: no writes until closed */
+   uint8_t  s_attr;                    /* Directory entry attributes snapshot */
+   uint16_t s_dirindex;                /* Index into s_dirsector to dir entry */
+   off_t    s_dirsector;               /* Sector containing the directory entry */
+diff --git a/include/nuttx/fs/fat.h b/include/nuttx/fs/fat.h
+--- a/include/nuttx/fs/fat.h
++++ b/include/nuttx/fs/fat.h
+@@ -52,6 +52,28 @@
+
+ typedef uint8_t fat_attrib_t;
+
++/* FIOC_FATEXTENTS: the sector runs of an open file, in file order, as
++ * absolute sectors of the block device.  The call pins the file: until
++ * its last handle is closed, it can't be opened for writing, written or
++ * truncated (EBUSY).  Unlinking it is allowed; its clusters stay until the
++ * last close.
++ */
++
++struct fat_extent_s
++{
++  uint32_t sector;              /* First sector of the run */
++  uint32_t nsectors;            /* Sectors in the run */
++};
++
++struct fat_extents_s
++{
++  uint32_t max;                 /* IN: entries in extent[] */
++  uint32_t count;               /* OUT: runs the file has */
++  uint32_t sectorsize;          /* OUT: bytes per sector */
++  uint32_t size;                /* OUT: the file's size in bytes */
++  FAR struct fat_extent_s *extent;
++};
++
+ /****************************************************************************
+  * Public Function Prototypes
+  ****************************************************************************/
+diff --git a/include/nuttx/fs/ioctl.h b/include/nuttx/fs/ioctl.h
+--- a/include/nuttx/fs/ioctl.h
++++ b/include/nuttx/fs/ioctl.h
+@@ -281,5 +281,9 @@
+ #define XIPFSIOC_UNPIN      _FIOC(0x001e) /* IN:  None
+                                            * OUT: Releases one pin
+                                            */
++#define FIOC_FATEXTENTS     _FIOC(0x0080) /* IN:  FAR struct fat_extents_s *
++                                           * OUT: The FAT file's sector runs;
++                                           *      pins the file
++                                           */
+
+ /* NuttX character driver ioctl definitions *********************************/
