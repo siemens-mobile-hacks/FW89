@@ -27,6 +27,25 @@ static void tint(lv_obj_t *o, bool focused, enum ui_color c, lv_opa_t opa, bool 
 	ui_set_text_color(o, focused ? UI_C_ON_ACCENT : c, o2);
 }
 
+/* The SGOLD launcher has a fixed set of tiles. Change only the four or
+ * five colors involved in focus. The ordinary rebuild path still handles
+ * different row shapes, live data and rows with an action at the end. */
+bool ui_menu_recolor(lv_obj_t *row, bool focused) {
+	if (lv_obj_get_child_count(row) != 2)
+		return false;
+	lv_obj_t *tile = lv_obj_get_child(row, 0), *text = lv_obj_get_child(row, 1);
+	uint32_t labels = lv_obj_get_child_count(text);
+	if (lv_obj_get_child_count(tile) != 1 || !labels || labels > 2)
+		return false;
+	ui_set_bg(row, UI_C_ACCENT, focused ? LV_OPA_COVER : LV_OPA_TRANSP);
+	ui_set_bg(tile, focused ? UI_C_ON_ACCENT : UI_C_ACCENT_SOFT, focused ? 41 : LV_OPA_COVER);
+	tint(lv_obj_get_child(tile, 0), focused, UI_C_ACCENT, LV_OPA_COVER, false);
+	tint(lv_obj_get_child(text, 0), focused, UI_C_TEXT, LV_OPA_COVER, false);
+	if (labels == 2)
+		tint(lv_obj_get_child(text, 1), focused, UI_C_TEXT2, UI_OPA_SECONDARY, false);
+	return true;
+}
+
 static void segments(lv_obj_t *parent, unsigned level, unsigned max, bool focused) {
 	lv_obj_t *seg = ui_row(parent, UI_SEGMENT_GAP);
 	lv_obj_set_width(seg, LV_PCT(100));

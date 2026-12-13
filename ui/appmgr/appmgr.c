@@ -799,6 +799,8 @@ static const char *menu_status(struct fw89_app *a, char *buf, size_t len, bool *
 	*data = false;
 	if (UI_SHELL_ONLY)
 		return a->def->create ? FW89_BUILD_COMMIT : ui_tr("ui.unavailable");
+	if (S66_RAM_UI)
+		return !strcmp(a->def->id, "settings") ? NULL : a->def->status ? ui_tr(a->def->status) : NULL;
 	if (!strcmp(a->def->id, "music") && ui_media_now()->song != FW89_MEDIA_NONE) {
 		struct fw89_song *song = lv_malloc(sizeof(*song));
 		bool ok = song && fw89_media_song(ui_media_now()->song, song) == 0 && song->title[0];
@@ -837,6 +839,10 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->sub = menu_status(a, sub[i], sizeof(sub[i]), &data);
 	if (data)
 		r->flags |= FW89_ROW_DATA2;
+}
+
+bool ui_static_launcher(const fw89_screen *s) {
+	return (S66_RAM_UI || UI_SHELL_ONLY) && s == menu_s;
 }
 
 static void menu_build(fw89_screen *s) {

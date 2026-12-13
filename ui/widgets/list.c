@@ -138,6 +138,20 @@ static void draw(fw89_screen *s, struct list_w *w) {
 	for (unsigned i = 0; i < s->list.count; i++) {
 		bool shown = w->tops[i + 1] > sc && w->tops[i] < sc + vh;
 		bool stale = focus != w->focus && (i == focus || i == w->focus);
+#if defined(FW89_SGOLD_SHELL) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
+		/* The SGOLD launcher is bounded by APP_MAX and its labels and icons
+		 * are static for the life of this screen. A rebuild or list mutation
+		 * calls measure(), which destroys all retained rows. */
+		if (s->list.kind == FW89_ROW_MENU && w->rows[i] && ui_static_launcher(s)) {
+			if (stale && ui_menu_recolor(w->rows[i], i == focus))
+				stale = false;
+			if (!stale) {
+				lv_obj_set_hidden(w->rows[i], !shown);
+				if (!shown)
+					continue;
+			}
+		}
+#endif
 		if (w->rows[i] && (!shown || stale)) {
 			lv_obj_delete(w->rows[i]);
 			w->rows[i] = NULL;

@@ -402,6 +402,8 @@ lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, 
 lv_obj_t *ui_keycap(lv_obj_t *parent, const char *text, bool hold);
 void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char *right);
 
+bool ui_static_launcher(const fw89_screen *s);
+bool ui_menu_recolor(lv_obj_t *row, bool focused);
 lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet);
 int32_t ui_row_height(int kind);
 
