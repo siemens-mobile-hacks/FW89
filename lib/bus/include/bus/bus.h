@@ -50,7 +50,10 @@ struct bus_hdr {
 	uint16_t seq;   /* requests: chosen by the sender; replies: the request's */
 	uint8_t sender; /* enum bus_endpoint */
 	uint8_t kind;   /* enum bus_kind */
-	int16_t status; /* replies: 0 or a negative errno */
+	union {
+		int16_t status;    /* replies: 0 or a negative errno */
+		uint16_t instance; /* requests: identifies the sender across close/reopen */
+	};
 };
 
 struct bus_msg {
@@ -108,7 +111,8 @@ int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *da
 
 /*
  * Answers req (a BUS_K_REQUEST or BUS_K_CALL message) with status and a payload. -EINVAL for
- * other kinds. Services answer an unknown request type with -ENOSYS.
+ * other kinds, -ENOENT if the requester has closed its endpoint. Services
+ * answer an unknown request type with -ENOSYS.
  */
 int bus_reply(struct bus *b, const struct bus_msg *req, int status, const void *data, size_t len);
 

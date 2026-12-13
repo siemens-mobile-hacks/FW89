@@ -156,6 +156,7 @@ int main(void) {
 	(void)bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000);
 	CHECK(shown_calls == 4 && shown_last);
 
+	CHECK_INT(bus_subscribe(b, BUS_TOPIC_JAVA), 0);
 	long t0 = now_ms();
 	n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STOP, NULL, 0, &reply, 5000);
 	long took = now_ms() - t0;
@@ -170,6 +171,21 @@ int main(void) {
 	struct java_status st;
 	memcpy(&st, reply.data, sizeof(st));
 	CHECK(n >= 0 && st.state == JAVA_EXITED);
+
+	/* Restart as soon as the stop reply arrives, while the previous worker can still
+	 * be publishing its final state. Its EXITED must precede the next RUNNING. */
+	exit_asked = false;
+	strcpy(req.path, "next.jar");
+	n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &req, sizeof(req), &reply, 3000);
+	CHECK(n >= 0 && reply.h.status == 0);
+	CHECK_INT(bus_recv(b, &reply, 2000), sizeof(st));
+	memcpy(&st, reply.data, sizeof(st));
+	CHECK_INT(st.state, JAVA_EXITED);
+	CHECK_INT(bus_recv(b, &reply, 2000), sizeof(st));
+	memcpy(&st, reply.data, sizeof(st));
+	CHECK_INT(st.state, JAVA_RUNNING);
+	n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STOP, NULL, 0, &reply, 5000);
+	CHECK(n >= 0 && reply.h.status == 0);
 	bus_close(b);
 	/* Its queues go with it: none of this test's are left in /dev/mqueue. */
 	CHECK_INT(javad_stop(), 0);
