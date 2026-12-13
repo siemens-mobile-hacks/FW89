@@ -41,7 +41,7 @@
 
 #include <platform/cpu.h>
 #include <platform/gfxstats.h>
-#define VUY_PROTO() GFX_PROTO(GFX_P_YUV)
+#define VUY_PROTO() gfx_proto_on(GFX_P_YUV)
 #else
 #define GFX_NOW()                  0u
 #define GFX_ADD(stage, t0, pixels) ((void)(t0))
@@ -114,6 +114,7 @@ struct video {
 	unsigned int view_gen;
 	struct buf ready;
 	uint32_t seq;
+	bool vuy_blocked; /* this open only fits RGB565 */
 	bool want_vuy;    /* the consumer sends frames to the DIF as VUY (video_set_vuy) */
 	const void *lent; /* the ready frame's pixels while video_frame_vuy sends them */
 	enum video_state state;
@@ -962,7 +963,7 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	pthread_mutex_lock(&v->mu);
 	unsigned int gen = v->view_gen;
 	int w = v->view_w, h = v->view_h, turns = v->view_turns;
-	bool vuy = v->want_vuy && !s.full_range;
+	bool vuy = v->want_vuy && !v->vuy_blocked && !s.full_range;
 	/* The back buffer is the frame shown before: video_frame_vuy may still be sending it. */
 	while (v->lent && v->lent == v->back.px)
 		pthread_cond_wait(&v->cv, &v->mu);
@@ -974,6 +975,12 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	if (v->back.cap < bytes) {
 		free(v->back.px);
 		v->back.px = malloc(bytes);
+		if (!v->back.px && vuy) {
+			v->vuy_blocked = true;
+			vuy = false;
+			bytes /= 2;
+			v->back.px = malloc(bytes);
+		}
 		v->back.cap = v->back.px ? bytes : 0;
 		if (!v->back.px)
 			return;
@@ -1756,13 +1763,21 @@ static int open_streams(struct video *v, const char *path) {
 	        .vuy = VUY_PROTO()};
 	struct vmem m;
 	vmem_estimate(&es, FEED_CAP, &m);
+	bool fits = found != -EFBIG && room_for(&m, HELD_AT_CHECK);
+	if (!fits && es.vuy && found != -EFBIG) {
+		/* Never reject a playable clip just to use the DIF colour matrix. */
+		es.vuy = false;
+		v->vuy_blocked = true;
+		vmem_estimate(&es, FEED_CAP, &m);
+		fits = room_for(&m, HELD_AT_CHECK);
+	}
 	v->vq_max = m.vq_max;
 	v->aq_max = m.aq_max;
 	v->info.est_pictures = m.pictures;
 	v->info.est_decoder = (uint32_t)m.decoder;
 	v->info.est_buffers = (uint32_t)m.buffers;
 	r = 0;
-	if (found == -EFBIG || !room_for(&m, HELD_AT_CHECK)) {
+	if (!fits) {
 		r = -EFBIG;
 #if FW89_VIDEO_CPU
 		struct mallinfo mi = mallinfo();

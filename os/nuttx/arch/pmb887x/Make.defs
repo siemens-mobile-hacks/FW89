@@ -76,8 +76,10 @@ $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c lagtrace.c gfxstats.c
 # The display-path spike's starting switches (os/nuttx/adapters/gfxstats.c); the stamp named
 # after the mask rebuilds the object when it changes.
-GFX_PROTO_MASK = $(if $(FW89_GFX_PROTO),$(FW89_GFX_PROTO),0)
+GFX_PROTO_MASK = $(if $(FW89_GFX_PROTO),$(FW89_GFX_PROTO),default)
+ifneq ($(GFX_PROTO_MASK),default)
 gfxstats$(OBJEXT): CFLAGS += -DGFX_PROTO_DEFAULT=$(GFX_PROTO_MASK)
+endif
 gfxstats$(OBJEXT): gfx_proto_$(GFX_PROTO_MASK).stamp
 gfx_proto_$(GFX_PROTO_MASK).stamp:
 	$(Q) rm -f gfx_proto_*.stamp

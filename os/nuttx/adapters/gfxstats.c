@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <board.h>
 #include <hal/os.h>
 #include <hal/stm.h>
 #include <platform/gfxstats.h>
@@ -26,7 +27,11 @@ static uint32_t since;
 /* A build's starting switches, a mask in enum gfx_proto's order: FW89_GFX_PROTO in the build's
    environment (os/nuttx/arch/pmb887x/Make.defs), for the emulator tests with prototypes on. */
 #ifndef GFX_PROTO_DEFAULT
+#if FW89_IMAGE_HAS_EL71
+#define GFX_PROTO_DEFAULT (1u << GFX_P_YUV)
+#else
 #define GFX_PROTO_DEFAULT 0
+#endif
 #endif
 static volatile bool protos[GFX_PROTOS] = {GFX_PROTO_DEFAULT & 1, GFX_PROTO_DEFAULT >> 1 & 1,
         GFX_PROTO_DEFAULT >> 2 & 1, GFX_PROTO_DEFAULT >> 3 & 1, GFX_PROTO_DEFAULT >> 4 & 1};

@@ -1,8 +1,8 @@
 # S-display-path: partial updates, the DMAC and colour conversion on the DIF
 
 *2026-12-12, for the owner's advice of the same day: (1) partial update, (2) the DMAC, (3) no
-colour conversion on the CPU (the DIF converts), (4) large copies on the DMAC. Proposals only:
-the owner decides. Branch `worktree-agent-a0311a7c4c93d32c5`.*
+colour conversion on the CPU (the DIF converts), (4) large copies on the DMAC.
+See the [EL71 hardware decision](#el71-hardware-2026-12-13) for the updated YUV default. Branch `worktree-agent-a0311a7c4c93d32c5`.*
 
 **Short answer.** The biggest gain the emulator shows is not a DMA blit but skipping LVGL for a
 full-screen picture nobody covers (prototype *direct*): Java and video frames then cost the CPU
@@ -245,8 +245,10 @@ Recipe for the stock trace (doc/hw/display.md "The stock's YUV path"). A card wi
 down down`, `key kp_enter`, `sleep 12`. That is My stuff, the card's tab, the third entry. Stock
 screenshots and traces stay in tmp/.
 
-**Design.** Off by default (`fw89 gfx-proto yuv on`, or bit 8 of `FW89_GFX_PROTO` at build time).
-Only debug images have it.
+**Design.** The original debug prototype started disabled. Since 2026-12-13 EL71
+enables it in debug and release images. The debug console accepts `fw89 gfx-proto yuv on`
+and `fw89 gfx-proto yuv off`. An explicit `FW89_GFX_PROTO` mask overrides the default
+at build time (YUV has value 8).
 - **The words:** 0x00YYUUVV, a pixel each, in the same byte order as the stock's. They go out with
   CSREG.GRACMD instead of in-band control, with BSCONF 2x8 and FW89's RGB565 map (fact 51), so the
   matrix's 0x00RRGGBB leaves as RGB565 (fact 67). The panel stays in 16-bit mode: no panel command
@@ -331,6 +333,31 @@ handful of +1 in G comes from the matrix's Q7 coefficients against the tables' e
 and −0.813 become −50/128 = −0.3906 and −104/128 = −0.8125). Nobody will see the difference. The
 stock's own path has the same rounding.
 
+## EL71 hardware, 2026-12-13
+
+On a physical EL71 running `ce611d92` at 208 MHz, the tester reported correct colours
+throughout playback and approved YUV by default ([D77](../decisions.md#d77-video-ffmpeg-whole-the-sound-through-audiod)).
+The following measurements come from the phone’s debug counters.
+
+| Counter window | Stage | Calls | Pixels | Total (µs) | Mean (µs) | Maximum (µs) |
+|---|---|---:|---:|---:|---:|---:|
+| YUV off, 33,272 ms after reset | `video_conv` | 103 | 7,910,400 | 14,909,618 | 144,753 | 175,168 |
+| Same window | `video_copy` | 103 | 7,910,400 | 1,112,562 | 10,801 | 23,360 |
+| Mixed off/on, 2,012,289 ms | `direct` | 32 | 2,457,600 | 905,092 | 28,284 | 39,645 |
+
+Each operation covered 76,800 pixels, a full EL71 screen. With YUV off, CPU conversion
+and scaling took **44.8% of elapsed time**. The 102 LVGL refreshes (3.0/s as printed)
+count UI updates separately from video conversions. The earlier cumulative window
+included both modes and logged `gfx-yuv: on`. Its direct transfers include the display
+wait. These counters measure different stages over different intervals, so a speedup
+requires separate reset windows for the same playback segment.
+
+EL71 now enables the DIF path in debug and release images. Overlays use the RGB565
+composition path and full-range frames stay RGB565. If four-byte pictures exceed the
+memory budget, the engine repeats its estimate with two-byte RGB565 pictures. A failed
+VUY buffer allocation also retries at two bytes per pixel. In either case that open
+stays on RGB565. S75 and S68 still start with YUV off.
+
 ## Hardware steps for the owner
 
 For the kit's NEXT notes; a debug image of this branch on the EL71 and the S75. Nothing here
@@ -341,7 +368,8 @@ changes the phone's settings; the switches are lost at reboot.
    `fw89 ui-resume`. Both should show the same hue sweep (red, yellow, green, cyan, blue, magenta
    from the left, darker downwards) under a white 8-pixel grid; a wrong map shows as swapped or
    noisy colours. Send the two `gfx-argb:` lines (the DIF's real full-screen times).
-2. **Baseline:** `fw89 gfx-stats reset`, then 10 s of each, then `fw89 gfx-stats`: a game
+2. **Baseline.** Set `fw89 gfx-proto yuv off`. Run `fw89 gfx-stats reset` before each
+   10 s sample and `fw89 gfx-stats` afterwards. Sample a game
    (`fw89 j2me run game` with test/java/game.jar, or any game), a video in view and in full
    screen (#), the main menu while scrolling, and `fw89 ui-bench` on its own. Send the lines.
 3. **direct and area:** `fw89 gfx-proto direct on`, `fw89 gfx-proto area on`, then step 2's game
@@ -358,8 +386,9 @@ changes the phone's settings; the switches are lost at reboot.
 6. **YUV on the DIF (first use of the colour matrix with GRACMD and the 2x8 map on hardware;
    section 5).** On the EL71 and the S75, a debug image and a clip on the card (any H.264 or
    MPEG-4; the kit's test clips do).
-   1. Open the clip and let it play in the view, with the time hidden (3 s after the last key).
-      `fw89 gfx-proto yuv on` and watch the console. It should print `gfx-yuv: on`, and then a
+   1. Set `fw89 gfx-proto yuv off` for the baseline. Open the clip and let it play in the view,
+      with the time hidden (3 s after the last key). Run `fw89 gfx-proto yuv on` and watch
+      the console. It should print `gfx-yuv: on`, and then a
       reason each time the time or `*` appears (`covered` or `layer`) and `on` again when they go.
    2. Compare the picture with what it was before the switch. The colours should be the same,
       with no tint, no swapped red and blue, no noise, no mirroring, and the picture in the same
@@ -367,13 +396,14 @@ changes the phone's settings; the switches are lost at reboot.
       on. Do the same in full screen (`#`).
    3. Press `*`, wait, press `*` again, and seek with the side keys. The picture should stay
       right while the time and overlay come and go: no stale or half-drawn frames, no stripes.
-   4. `fw89 gfx-stats reset`, 10 s of play, `fw89 gfx-stats`, once with the switch on and once
-      off, in the view and in full screen. Send the lines: `video_conv` gives the CPU's real
-      saving, and `direct` the DIF's real time with 4-byte reads.
+   4. Measure the same 10 s segment with YUV on and off, in the view and in full screen.
+      After each switch, wait for the overlay to disappear and run `fw89 gfx-stats reset`.
+      Run `fw89 gfx-stats` after 10 s. Compare `video_conv` per pixel across runs and
+      record `direct` separately for the display transfer.
    5. Watch for wrong colours after the video in other screens (menus, a game). That would mean
       GRACMD was left on, which the end of every transfer is meant to clear.
 
-## Recommendations, effort and risks
+## Original recommendations, effort and risks (2026-12-12)
 
 | Prototype | Recommendation | Effort to finish | Risks |
 |---|---|---|---|

@@ -641,19 +641,24 @@ static bool direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 	return true;
 }
 
-/* Prototype "yuv": as direct(), for a rectangle of the image from the caller's VUY words. */
+#endif
+
+#ifdef __NuttX__
+/* The DIF converts the caller's VUY words for an unobscured rectangle. */
 static int direct_vuy(
         fw89_screen *s, struct ui_el *e, int x, int y, int w, int h, const uint32_t *px) {
-	static const char *said;
 	lv_area_t a;
-	const char *why = !GFX_PROTO(GFX_P_YUV) ? "off" : direct_fails(s, e, x, y, w, h, &a);
+	const char *why = !gfx_proto_on(GFX_P_YUV) ? "off" : direct_fails(s, e, x, y, w, h, &a);
 	uint32_t t0 = GFX_NOW();
 	if (!why && px && ui_port_direct_vuy(a.x1, a.y1, a.x2, a.y2, px) < 0)
 		why = "flush";
+#if FW89_DEBUG
+	static const char *said = "unreported";
 	if (why != said && (why || px))
 		printf("gfx-yuv: %s\n", why ? why : "on");
 	if (why || px)
 		said = why;
+#endif
 	if (why)
 		return -EPERM;
 	if (px)
@@ -667,7 +672,7 @@ int sdk_ui_direct_vuy(fw89_screen *s, fw89_el el, int x, int y, int w, int h, co
 	if (!e || e->kind != UI_EL_IMAGE || !e->obj || x < 0 || y < 0 || w <= 0 || h <= 0 ||
 	        x + w > e->w || y + h > e->h)
 		return -EINVAL;
-#if defined(__NuttX__) && FW89_DEBUG
+#ifdef __NuttX__
 	return direct_vuy(s, e, x, y, w, h, px);
 #else
 	(void)px;
