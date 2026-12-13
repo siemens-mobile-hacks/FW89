@@ -161,13 +161,14 @@ slot = false
 
 # Battery gauge (doc/hw/battery.md facts 15-19, doc/hw/board-s68.md facts 16-17): the stock S68's
 # idle curve for the battery type it picks in the emulator and its default idle cut-off;
-# cutoff_loaded_mv: the default loaded one, for the empty test under load (fact 17).
+# cutoff_floor_mv: the lowest loaded cut-off the stock adapts to (fact 17), empty at any load
+# (doc/powerd.md, "Battery gauge", step 6).
 [battery]
 curve = [[3205, 1000], [3407, 988], [3509, 976], [3632, 951], [3672, 939], [3684, 927],
 	[3703, 866], [3730, 817], [3767, 707], [3786, 598], [3810, 500], [3861, 402], [3967, 207],
 	[4015, 146], [4064, 122], [4150, 0]]
 cutoff_mv = 3485
-cutoff_loaded_mv = 3345
+cutoff_floor_mv = 3180
 start_min_mv = 3200
 
 # The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock

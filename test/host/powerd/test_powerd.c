@@ -69,6 +69,12 @@ static void add(struct gauge *g, int mv, bool charging, bool loaded) {
 	gauge_add(g, mv, charging, loaded, clock_ms);
 }
 
+/* Readings at mv for ms, the first included. */
+static void hold(struct gauge *g, int mv, bool charging, bool loaded, uint32_t ms) {
+	for (uint32_t t = 0; t <= ms; t += 2000)
+		add(g, mv, charging, loaded);
+}
+
 static void test_filter(void) {
 	struct gauge g;
 
@@ -106,8 +112,10 @@ static void test_filter(void) {
 	/* Unplugging restarts it again. */
 	add(&g, 3800, false, false);
 	CHECK_INT(gauge_mv(&g), 3800);
-	/* Down to the cut-off; under load down to the loaded one (fact 19), level 0 (fact 20). */
+	/* At the cut-off without load for GAUGE_EMPTY_HOLD_MS: empty, level 0 (facts 19-20). */
 	gauge_reset(&g);
+	hold(&g, prof.cutoff_mv, false, false, GAUGE_EMPTY_HOLD_MS - 2000);
+	CHECK(!gauge_empty(&g));
 	add(&g, prof.cutoff_mv, false, false);
 	CHECK(gauge_empty(&g));
 	CHECK_INT(gauge_percent(&g), 0);
@@ -117,16 +125,19 @@ static void test_filter(void) {
 	CHECK(gauge_empty(&g));
 	add(&g, prof.cutoff_mv, true, false);
 	CHECK(!gauge_empty(&g));
-	add(&g, prof.cutoff_mv, false, false);
+	hold(&g, prof.cutoff_mv, false, false, GAUGE_EMPTY_HOLD_MS);
 	CHECK(gauge_empty(&g));
 	gauge_reset(&g);
-	add(&g, prof.cutoff_mv + 1, false, false);
+	hold(&g, prof.cutoff_mv + 1, false, false, 10 * 60 * 1000);
 	CHECK(!gauge_empty(&g));
+	/* At the floor, at any load, for GAUGE_FLOOR_HOLD_MS, even while the estimate and the level
+	   are well above empty. */
 	gauge_reset(&g);
-	add(&g, prof.cutoff_loaded_mv + 10, false, true);
+	hold(&g, 3900, false, false, 60 * 1000);
+	hold(&g, prof.cutoff_floor_mv + 1, false, true, 10 * 60 * 1000);
 	CHECK(!gauge_empty(&g));
-	add(&g, prof.cutoff_loaded_mv, false, true);
-	add(&g, prof.cutoff_loaded_mv, false, true);
+	CHECK(gauge_percent(&g) > 50);
+	hold(&g, prof.cutoff_floor_mv, false, true, GAUGE_FLOOR_HOLD_MS + 4000);
 	CHECK(gauge_empty(&g));
 	/* Out-of-range readings are clamped, not wrapped. */
 	gauge_reset(&g);
@@ -248,6 +259,167 @@ static void test_fall_rate(void) {
 	CHECK(g.capacity < cap);
 }
 
+/* Readings along a piecewise-linear path of {s, mv, loaded} points, with +-15 mV of noise; the
+   level never rises and falls at most one capacity point a minute; returns the lowest median. */
+struct leg {
+	int s, mv;
+	bool loaded;
+};
+
+static int replay(struct gauge *g, const struct leg *legs, unsigned int n, uint32_t *seed) {
+	int lowest = 0xFFFF, last = 100;
+	int cap_min = g->capacity, minute = 0;
+
+	for (int ms = 0; ms <= legs[n - 1].s * 1000; ms += 2000) {
+		unsigned int i = 1;
+		while (i < n - 1 && ms > legs[i].s * 1000)
+			i++;
+		const struct leg *a = &legs[i - 1], *b = &legs[i];
+		int mv = ms <= a->s * 1000
+		                 ? a->mv
+		                 : a->mv + (b->mv - a->mv) * (ms - a->s * 1000) / ((b->s - a->s) * 1000);
+		*seed = *seed * 1103515245u + 12345u;
+		mv += (int)((*seed >> 16) % 31) - 15;
+		add(g, mv, false, ms <= a->s * 1000 ? a->loaded : b->loaded);
+		if (g->median < lowest)
+			lowest = g->median;
+		int pct = gauge_percent(g);
+		CHECK(pct <= last);
+		last = pct;
+		if (ms / 60000 != minute) {
+			minute = ms / 60000;
+			cap_min = g->capacity;
+		}
+		CHECK(gauge_empty(g) || cap_min - g->capacity <= GAUGE_FALL_PER_MIN + 1);
+	}
+	return lowest;
+}
+
+/*
+ * The owner's EL71 on 2026-12-12 (FW89 f9b8b383, RAM boot, about 70 % by the stock, no charger;
+ * screen on, playback tries, the receiver scanning, 208 MHz without sleep). powerd's lines: rested
+ * 3887 mV, then under load raw 3577, 3478, 3437, 3388, 3368 mV over about 40 minutes with the
+ * offset learned at the start, 151 mV; the old rule took the median reading under load against
+ * the loaded cut-off (EL71 3400 mV) and switched off at 70 %, the estimate at 3668 mV. The times
+ * between the lines are not in the log: the path spreads them over the 40 minutes, the last step a
+ * playback starting, and holds the last reading 20 minutes more. No switch-off.
+ */
+static void test_owner_2026_12_12(void) {
+	static const struct leg evening[] = {{0, 3887, false}, {20, 3736, true}, {120, 3736, true},
+	        {600, 3577, true}, {1200, 3478, true}, {1800, 3437, true}, {2280, 3388, true},
+	        {2400, 3368, true}, {3600, 3368, true}};
+	/* The earlier session: rested 3934, then 3707 (offset 125), 3580, a pause, 3600 (235), 3649
+	   (261). */
+	static const struct leg earlier[] = {{0, 3934, false}, {20, 3809, true}, {180, 3809, true},
+	        {480, 3707, true}, {780, 3580, true}, {800, 3700, false}, {980, 3700, false},
+	        {1000, 3600, true}, {1300, 3600, true}, {1600, 3649, true}};
+	struct gauge g;
+	uint32_t seed = 7;
+
+	gauge_init(&g, &prof);
+	int lowest = replay(&g, evening, sizeof(evening) / sizeof(evening[0]), &seed);
+	printf("owner 2026-12-12: lowest median %d mV under load, offset %d mV, estimate %d mV, "
+	       "%d %% after an hour, empty %d\n",
+	        lowest, g.offset[1], gauge_mv(&g), gauge_percent(&g), gauge_empty(&g));
+	CHECK(lowest <= 3400); /* the old rule's switch-off */
+	CHECK(!gauge_empty(&g));
+	CHECK(gauge_percent(&g) > 0);
+
+	gauge_init(&g, &prof);
+	replay(&g, earlier, sizeof(earlier) / sizeof(earlier[0]), &seed);
+	CHECK(!gauge_empty(&g));
+}
+
+/* A rested battery that really runs down below the cut-off switches off, GAUGE_EMPTY_HOLD_MS after
+   its median reached it and from a level already near 0; a dip of 20 s doesn't. */
+static void test_empty_at_rest(void) {
+	static const struct leg down[] = {{0, 3700, false}, {1200, 3440, false}, {1500, 3440, false}};
+	struct gauge g;
+	uint32_t seed = 3, since = 0;
+	int before = -1;
+	bool below = false;
+
+	gauge_init(&g, &prof);
+	hold(&g, 3700, false, false, 60 * 1000);
+	for (int ms = 0; ms <= down[2].s * 1000 && !gauge_empty(&g); ms += 2000) {
+		int mv = ms >= 1200 * 1000 ? 3440 : 3700 - 260 * ms / (1200 * 1000);
+		seed = seed * 1103515245u + 12345u;
+		before = gauge_percent(&g);
+		add(&g, mv + (int)((seed >> 16) % 31) - 15, false, false);
+		if (g.median <= prof.cutoff_mv && !below)
+			since = clock_ms;
+		below = g.median <= prof.cutoff_mv;
+	}
+	printf("empty at rest: %d %% before, the median at the cut-off for %u ms\n", before,
+	        (unsigned)(clock_ms - since));
+	CHECK(gauge_empty(&g));
+	CHECK(below && clock_ms - since == GAUGE_EMPTY_HOLD_MS);
+	CHECK(before <= 5);
+
+	gauge_init(&g, &prof);
+	hold(&g, 3560, false, false, 5 * 60 * 1000);
+	hold(&g, prof.cutoff_mv - 100, false, false, 18 * 1000);
+	hold(&g, 3560, false, false, 5 * 60 * 1000);
+	CHECK(!gauge_empty(&g));
+}
+
+/* A second voltage dip must earn the full hold again, even across a clock wrap. */
+static void test_floor_hold(void) {
+	struct gauge g;
+	const int floor = prof.cutoff_floor_mv;
+	uint32_t t = UINT32_MAX - GAUGE_FLOOR_HOLD_MS / 2;
+
+	gauge_init(&g, &prof);
+	gauge_add(&g, floor, false, true, t - 10000);
+	gauge_add(&g, floor + 1, false, true, t - 8000);
+	gauge_add(&g, floor + 1, false, true, t - 6000);
+	CHECK(g.median > floor);
+	gauge_add(&g, floor, false, true, t - 2000);
+	gauge_add(&g, floor, false, true, t);
+	CHECK_INT(g.median, floor);
+	gauge_add(&g, floor, false, true, t + GAUGE_FLOOR_HOLD_MS - 1);
+	CHECK(!gauge_empty(&g));
+	gauge_add(&g, floor, false, true, t + GAUGE_FLOOR_HOLD_MS);
+	CHECK(gauge_empty(&g));
+
+	/* The charger cancels a pending floor condition, even at a sustained low voltage. */
+	gauge_reset(&g);
+	hold(&g, floor, false, true, GAUGE_FLOOR_HOLD_MS - 2000);
+	hold(&g, floor, true, true, GAUGE_EMPTY_HOLD_MS);
+	CHECK(!gauge_empty(&g));
+	hold(&g, floor, false, true, GAUGE_FLOOR_HOLD_MS - 2000);
+	CHECK(!gauge_empty(&g));
+	add(&g, floor, false, true);
+	CHECK(gauge_empty(&g));
+}
+
+/* Under a steady load whose sag was learned, a rested estimate that falls below the cut-off while
+   the readings stay above the floor: the level comes down a point a minute and the battery is
+   empty only once it is 0, without a jump. */
+static void test_empty_estimate(void) {
+	struct gauge g;
+	int last = 100, before = -1;
+
+	/* A sag of 200 mV; the readings end 20 mV below the cut-off less the sag, above the floor. */
+	const int end = prof.cutoff_mv - 220;
+	CHECK(end > prof.cutoff_floor_mv + 30);
+	gauge_init(&g, &prof);
+	add(&g, 3800, false, false);
+	hold(&g, 3600, false, true, 3 * 60 * 1000);
+	CHECK(g.offset[1] >= 190);
+	for (int i = 0; i < 2 * 3600 / 2 && !gauge_empty(&g); i++) {
+		int mv = i < 3600 / 2 ? 3600 - (3600 - end) * i / (3600 / 2) : end;
+		before = gauge_percent(&g);
+		add(&g, mv, false, true);
+		CHECK(gauge_empty(&g) || before - gauge_percent(&g) <= 2);
+		last = gauge_percent(&g);
+	}
+	printf("empty from the estimate: estimate %d mV, %d %% before\n", gauge_mv(&g), before);
+	CHECK(gauge_empty(&g));
+	CHECK_INT(before, 0);
+	CHECK_INT(last, 0);
+}
+
 static const struct policy_cfg cfg = {.brightness = 5, .backlight_ms = 30000, .autolock_ms = 60000};
 
 /* The voltage at a used capacity (per mille * 1000) on the board's curve; past empty it falls on
@@ -265,14 +437,15 @@ static int curve_mv(int used_k) {
 }
 
 /* A discharge from full, even in charge over 4 hours, with noise, a reading every 2 s: one low
-   alert, repeated every POLICY_LOW_REPEAT_MS, then one empty alert, then the switch-off 15 s
-   later. The level never rises. */
+   alert, repeated every POLICY_LOW_REPEAT_MS, then one empty alert GAUGE_EMPTY_HOLD_MS after the
+   median reached the cut-off, then the switch-off 15 s later. The level never rises. */
 static void test_discharge(void) {
 	struct gauge g;
 	struct policy p;
 	uint32_t now = 1000, seed = 1;
 	int low = 0, repeats = 0, empty = 0, shutdown = 0, last = 100, low_pct = -1, empty_pct = -1;
-	uint32_t empty_at = 0, off_at = 0, low_at = 0, first_low = 0;
+	uint32_t empty_at = 0, off_at = 0, low_at = 0, first_low = 0, below_at = 0;
+	bool below = false;
 	const int step_k = 1000 * 1000 / (4 * 3600 / 2);
 
 	gauge_init(&g, &prof);
@@ -287,6 +460,9 @@ static void test_discharge(void) {
 		CHECK(pct <= last);
 		last = pct;
 		uint32_t act = policy_battery(&p, pct, gauge_empty(&g), false, now);
+		if (g.median <= prof.cutoff_mv && !below)
+			below_at = clock_ms;
+		below = g.median <= prof.cutoff_mv;
 		if (act & POLICY_ACT_ALERT_LOW) {
 			low++;
 			low_pct = pct;
@@ -296,10 +472,10 @@ static void test_discharge(void) {
 			empty++;
 			empty_pct = pct;
 			empty_at = now;
-			CHECK(g.median <= prof.cutoff_mv);
+			CHECK(below && clock_ms - below_at == GAUGE_EMPTY_HOLD_MS);
 		}
 		if (!empty)
-			CHECK(g.median > prof.cutoff_mv);
+			CHECK(!below || clock_ms - below_at < GAUGE_EMPTY_HOLD_MS);
 		for (uint32_t t = 0; t < 2000 && !shutdown; t += 100) {
 			now += 100;
 			uint32_t tick = policy_tick(&p, now);
@@ -624,6 +800,10 @@ int main(void) {
 	test_owner_log();
 	test_toggles();
 	test_fall_rate();
+	test_owner_2026_12_12();
+	test_empty_at_rest();
+	test_floor_hold();
+	test_empty_estimate();
 	test_discharge();
 	test_alerts();
 	test_s68_readings();

@@ -59,6 +59,7 @@ void gauge_reset(struct gauge *g) {
 	g->offset[0] = g->offset[1] = 0;
 	g->learning = false;
 	g->empty = false;
+	g->low = g->floor = false;
 }
 
 static int median(const struct gauge *g) {
@@ -83,6 +84,30 @@ static void set_capacity(struct gauge *g, int cap) {
 	g->capm = cap * 1000;
 }
 
+static bool held(bool cond, bool *on, uint32_t *since, uint32_t now_ms, uint32_t hold_ms) {
+	if (!cond)
+		return *on = false;
+	if (!*on) {
+		*on = true;
+		*since = now_ms;
+	}
+	return now_ms - *since >= hold_ms;
+}
+
+static void check_empty(struct gauge *g, bool loaded, uint32_t now_ms) {
+	const struct power_battery_profile *p = &g->prof;
+	bool rest = !loaded && g->median <= p->cutoff_mv;
+	bool est = gauge_mv(g) <= p->cutoff_mv && g->capacity == 0;
+
+	bool low = held(rest || est, &g->low, &g->low_ms, now_ms, GAUGE_EMPTY_HOLD_MS);
+	bool floor = held(
+	        g->median <= p->cutoff_floor_mv, &g->floor, &g->floor_ms, now_ms, GAUGE_FLOOR_HOLD_MS);
+	if (low || floor) {
+		g->empty = true;
+		set_capacity(g, 0); /* fact 20 */
+	}
+}
+
 void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now_ms) {
 	if (mv < 0)
 		mv = 0;
@@ -98,8 +123,6 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 		g->n++;
 	int m = median(g);
 	g->median = (uint16_t)m;
-	if (!charging && m <= (loaded ? g->prof.cutoff_loaded_mv : g->prof.cutoff_mv))
-		g->empty = true;
 
 	if (first) {
 		g->charging = charging;
@@ -109,7 +132,9 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 		g->offset[0] = g->offset[1] = 0;
 		g->learning = g->start = true;
 		g->learn_ms = g->change_ms = g->last_ms = now_ms;
-		set_capacity(g, gauge_empty(g) && !charging ? 0 : gauge_capacity(&g->prof, m));
+		set_capacity(g, gauge_capacity(&g->prof, m));
+		if (!charging)
+			check_empty(g, loaded, now_ms);
 		return;
 	}
 
@@ -154,15 +179,16 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 		return;
 	}
 	if (gauge_empty(g)) {
-		set_capacity(g, 0); /* fact 20 */
+		set_capacity(g, 0);
 		return;
 	}
-	if (cap >= g->capacity)
-		return;
-	int32_t floor = cap * 1000;
-	int32_t step = (int32_t)(dt * GAUGE_FALL_PER_MIN * 1000u / 60000u);
-	g->capm = g->capm - step > floor ? g->capm - step : floor;
-	g->capacity = (g->capm + 999) / 1000;
+	if (cap < g->capacity) {
+		int32_t floor = cap * 1000;
+		int32_t step = (int32_t)(dt * GAUGE_FALL_PER_MIN * 1000u / 60000u);
+		g->capm = g->capm - step > floor ? g->capm - step : floor;
+		g->capacity = (g->capm + 999) / 1000;
+	}
+	check_empty(g, loaded, now_ms);
 }
 
 int gauge_mv(const struct gauge *g) {

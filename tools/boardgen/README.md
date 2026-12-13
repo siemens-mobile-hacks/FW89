@@ -110,6 +110,7 @@ switch_mux_5_mask = 0x3F
 [battery]                  # required: the gauge (doc/hw/battery.md facts 15-19)
 curve = [[3398, 1000], [3590, 970], [4141, 0]]  # [mV, used capacity per mille], rising in mV,
 cutoff_mv = 3480           #   used falling to 0; the battery is empty at cutoff_mv
+cutoff_floor_mv = 3210     # empty at any load (the stock's lowest loaded cut-off, fact 19)
 start_min_mv = 3200        # a normal start needs more (doc/hw/charging.md fact 23)
 ```
 

@@ -55,12 +55,22 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
 5. **Rate:** without a charger the capacity only falls (fact 17), and by at most 1 point a
    minute (full to empty in 100 minutes, faster than any FW89 load without transmitting is
    expected to drain a phone). It is 0 once the battery is empty (fact 20).
-6. **Empty:** the median reading at or below the cut-off: the idle one (EL71 3480, S75 3450, S68
-   3485 mV), or under load the stock's loaded one (fact 19: EL71 3400, S75 3350; S68 3345,
-   [hw/board-s68.md](hw/board-s68.md) fact 17), `cutoff_loaded_mv` in the board file. Only the
-   cut-off makes it empty, not the level (facts 20–21). Once empty without a charger it stays
-   empty, as the stock's state does until charging starts (fact 26): a reading that recovers
-   doesn't open and close the countdown again near the cut-off.
+6. **Empty** (proposed D45 amendment, 2026-12-12). Without a charger, either condition below
+   triggers the empty alert.
+   - for 30 s (`GAUGE_EMPTY_HOLD_MS`): the median reading **without load** at or below the idle
+     cut-off (EL71 3480, S75 3450, S68 3485 mV; fact 19), or the **estimate** (step 4) at or
+     below it once the held level has come down to 0;
+   - for 10 s (`GAUGE_FLOOR_HOLD_MS`): the median reading **at any load** at or below the
+     **floor**, the lowest loaded cut-off the stock adapts to (fact 19: EL71 3210, S75 3190;
+     S68 3180, [hw/board-s68.md](hw/board-s68.md) fact 17), `cutoff_floor_mv` in the board file.
+
+   Above the floor, the loaded reading alone cannot trigger shutdown. The stock firmware
+   normally compares its loaded cut-off (EL71 3400 mV) with a slowly changing average
+   (facts 37–38). FW89 uses a five-reading median and requires a sustained drop. Each timer
+   resets as soon as its condition clears. The floor applies even when the gauge still shows
+   a high percentage. The margin for flash writes on an aged cell remains unverified.
+   Once the gauge reports empty it stays empty until charging starts (fact 26), so a rebound
+   near the cut-off cannot repeatedly open and close the countdown.
 7. Plugging in or out restarts the gauge, since the voltage jumps; with a charger the level
    follows the voltage, without offsets. A faked value restarts it too.
 
@@ -72,8 +82,22 @@ warm, so the current was modest and the drop was the cell's sag, not charge: 2.5
 0.5 A take about 3 % of a 700 mAh cell. The idle curve is steep there (3787 → 598 ‰, 3867 → 399
 ‰ used): 150 mV of sag is 45 capacity points. With the estimate the same readings stay at 69 %
 (offset 157 mV); `test/host/powerd` replays them (`test_owner_log`), a key every minute during a
-slow discharge (`test_toggles`), an unexplained lasting drop (`test_fall_rate`) and a discharge
-even in charge over 4 hours with its alerts (`test_discharge`).
+slow discharge (`test_toggles`), an unexplained lasting drop (`test_fall_rate`), a discharge
+even in charge over 4 hours with its alerts (`test_discharge`), and the empty rule's cases
+(`test_owner_2026_12_12`, `test_empty_at_rest`, `test_empty_estimate`, the floor in
+`test_filter` and `test_floor_hold`).
+
+**Why the empty rule changed** (2026-12-12, the owner's EL71, [hw/battery.md](hw/battery.md)
+fact 39): with the screen on, playback tries and the receiver scanning, the readings under load
+fell from 3577 to 3368 mV over about 40 minutes while the estimate was 3668 mV and the level 70 %;
+the old rule took the median reading under load against the stock's loaded cut-off, 3400 mV, and
+switched off. In the log, `mv` is the estimate (step 4: the median plus the offset, smoothed over
+2 minutes), `raw` the single reading of that moment, `offset` the offset in use, learned in the
+first 2 minutes (151 mV); `mv − raw` is the offset plus the median's distance from that reading
+plus the smoothing's lag behind a falling voltage, so it can be well above `offset` while the
+readings fall. These readings alone cannot separate increased load from real discharge or
+establish the remaining charge. The host test `test_owner_2026_12_12` interpolates the logged
+voltages with estimated timings and added noise. Neither simulated session triggers shutdown.
 
 **Limits:** the anchor is a reading under the boot's own load (the CPU, the display), so the
 level can be a little high; real discharge during a 2-minute learning is counted only after it,

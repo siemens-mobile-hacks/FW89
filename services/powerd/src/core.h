@@ -26,6 +26,10 @@
 #define GAUGE_FALL_PER_MIN 1
 /* A longer gap between readings counts as this long (a suspended thread, a wrapped clock). */
 #define GAUGE_DT_MAX_MS (10u * 60u * 1000u)
+/* How long the cut-off must hold before the battery counts as empty (rules in gauge_empty()). */
+#define GAUGE_EMPTY_HOLD_MS (30u * 1000u)
+/* The same for the floor, where waiting risks the cell and a brown-out during a flash write. */
+#define GAUGE_FLOOR_HOLD_MS (10u * 1000u)
 
 /* Used capacity in per mille at mv, linear between the curve's points, clamped at its ends. */
 int gauge_used(const struct power_battery_profile *p, int mv);
@@ -53,6 +57,8 @@ struct gauge {
 	uint32_t change_ms; /* when the load last changed (or the first reading) */
 	uint32_t last_ms;   /* the last reading's time */
 	bool empty;         /* reached the cut-off without a charger: kept until the gauge restarts */
+	bool low, floor;    /* the cut-off's and the floor's condition, held since low_ms, floor_ms */
+	uint32_t low_ms, floor_ms;
 };
 
 void gauge_init(struct gauge *g, const struct power_battery_profile *p);
@@ -75,9 +81,15 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 /* The estimated unloaded voltage. */
 int gauge_mv(const struct gauge *g);
 int gauge_percent(const struct gauge *g);
-/* Empty (fact 19): the median reading came to the cut-off, the loaded one under load, without a
- * charger. Kept, as the stock keeps its empty state until charging starts (fact 20), until the
- * gauge restarts: the charger plugged in or out, a faked value. */
+/*
+ * Empty, without a charger (doc/powerd.md, "Battery gauge", step 6): for GAUGE_EMPTY_HOLD_MS
+ * either the median reading without load at or below the cut-off (fact 19's idle test), or the
+ * estimate at or below it once the held level has come down to 0; or for GAUGE_FLOOR_HOLD_MS the
+ * median reading, at any load, at or below cutoff_floor_mv. Under load the reading alone doesn't
+ * count above the floor: FW89's load drops it far more than the stock's loaded cut-off allows for.
+ * Kept, as the stock keeps its empty state until charging starts (fact 20), until the gauge
+ * restarts: the charger plugged in or out, a faked value.
+ */
 bool gauge_empty(const struct gauge *g);
 
 /* --- Policy --------------------------------------------------------------------------------- */
