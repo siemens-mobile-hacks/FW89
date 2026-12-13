@@ -30,6 +30,7 @@
 #include <siegsm/l1.h>
 #include <siegsm/port.h>
 #include "status.h"
+#include "sms_internal.h"
 
 #define POLL_MS 500
 /* How often a card that failed is tried again while the stack runs without one. The stock tries
@@ -268,12 +269,14 @@ static void sim_retry(const struct telephony_status *now) {
 static void *status_thread(void *arg) {
 	(void)arg;
 	bus = bus_open(BUS_EP_TELEPHONY, 4);
+	telephony_sms_start();
 	for (;;) {
 		struct telephony_status now;
 		struct telephony_call call;
 		struct bus_msg msg;
 		struct timespec t0, t;
 
+		telephony_sms_publish(bus);
 		if (telephony_status(&now) == 0) {
 			if (bus && (!have_last || memcmp(&now, &last, sizeof(now)) != 0))
 				publish(&now);
