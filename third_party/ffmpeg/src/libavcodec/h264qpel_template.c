@@ -74,6 +74,10 @@ static inline void FUNC(copy_block16)(uint8_t *dst, const uint8_t *restrict src,
     }
 }
 
+/* FW89: factor the six-tap H.264 filter [1, -5, 20, 20, -5, 1]
+ * so the ARM926 can use shifted adds. All operands are promoted to int. */
+#define FW89_SIX_TAP(a, b, c, d, e, f) ((a) + (f) + 5 * (4 * ((c) + (d)) - ((b) + (e))))
+
 #define H264_LOWPASS(OPNAME, OP, OP2) \
 static void FUNC(OPNAME ## h264_qpel4_h_lowpass)(uint8_t *_dst, const uint8_t *restrict _src, ptrdiff_t dstStride, ptrdiff_t srcStride)\
 {\
@@ -173,14 +177,14 @@ static void FUNC(OPNAME ## h264_qpel8_h_lowpass)(uint8_t *_dst, const uint8_t *r
     srcStride >>= sizeof(pixel)-1;\
     for(i=0; i<h; i++)\
     {\
-        OP(dst[0], (src[0]+src[1])*20 - (src[-1]+src[2])*5 + (src[-2]+src[3 ]));\
-        OP(dst[1], (src[1]+src[2])*20 - (src[0 ]+src[3])*5 + (src[-1]+src[4 ]));\
-        OP(dst[2], (src[2]+src[3])*20 - (src[1 ]+src[4])*5 + (src[0 ]+src[5 ]));\
-        OP(dst[3], (src[3]+src[4])*20 - (src[2 ]+src[5])*5 + (src[1 ]+src[6 ]));\
-        OP(dst[4], (src[4]+src[5])*20 - (src[3 ]+src[6])*5 + (src[2 ]+src[7 ]));\
-        OP(dst[5], (src[5]+src[6])*20 - (src[4 ]+src[7])*5 + (src[3 ]+src[8 ]));\
-        OP(dst[6], (src[6]+src[7])*20 - (src[5 ]+src[8])*5 + (src[4 ]+src[9 ]));\
-        OP(dst[7], (src[7]+src[8])*20 - (src[6 ]+src[9])*5 + (src[5 ]+src[10]));\
+        OP(dst[0], FW89_SIX_TAP(src[-2], src[-1], src[0], src[1], src[2], src[3 ]));\
+        OP(dst[1], FW89_SIX_TAP(src[-1], src[0 ], src[1], src[2], src[3], src[4 ]));\
+        OP(dst[2], FW89_SIX_TAP(src[0 ], src[1 ], src[2], src[3], src[4], src[5 ]));\
+        OP(dst[3], FW89_SIX_TAP(src[1 ], src[2 ], src[3], src[4], src[5], src[6 ]));\
+        OP(dst[4], FW89_SIX_TAP(src[2 ], src[3 ], src[4], src[5], src[6], src[7 ]));\
+        OP(dst[5], FW89_SIX_TAP(src[3 ], src[4 ], src[5], src[6], src[7], src[8 ]));\
+        OP(dst[6], FW89_SIX_TAP(src[4 ], src[5 ], src[6], src[7], src[8], src[9 ]));\
+        OP(dst[7], FW89_SIX_TAP(src[5 ], src[6 ], src[7], src[8], src[9], src[10]));\
         dst+=dstStride;\
         src+=srcStride;\
     }\
@@ -196,27 +200,30 @@ static void FUNC(OPNAME ## h264_qpel8_v_lowpass)(uint8_t *_dst, const uint8_t *r
     srcStride >>= sizeof(pixel)-1;\
     for(i=0; i<w; i++)\
     {\
-        const int srcB= src[-2*srcStride];\
-        const int srcA= src[-1*srcStride];\
-        const int src0= src[0 *srcStride];\
-        const int src1= src[1 *srcStride];\
-        const int src2= src[2 *srcStride];\
-        const int src3= src[3 *srcStride];\
-        const int src4= src[4 *srcStride];\
-        const int src5= src[5 *srcStride];\
-        const int src6= src[6 *srcStride];\
-        const int src7= src[7 *srcStride];\
-        const int src8= src[8 *srcStride];\
-        const int src9= src[9 *srcStride];\
-        const int src10=src[10*srcStride];\
-        OP(dst[0*dstStride], (src0+src1)*20 - (srcA+src2)*5 + (srcB+src3));\
-        OP(dst[1*dstStride], (src1+src2)*20 - (src0+src3)*5 + (srcA+src4));\
-        OP(dst[2*dstStride], (src2+src3)*20 - (src1+src4)*5 + (src0+src5));\
-        OP(dst[3*dstStride], (src3+src4)*20 - (src2+src5)*5 + (src1+src6));\
-        OP(dst[4*dstStride], (src4+src5)*20 - (src3+src6)*5 + (src2+src7));\
-        OP(dst[5*dstStride], (src5+src6)*20 - (src4+src7)*5 + (src3+src8));\
-        OP(dst[6*dstStride], (src6+src7)*20 - (src5+src8)*5 + (src4+src9));\
-        OP(dst[7*dstStride], (src7+src8)*20 - (src6+src9)*5 + (src5+src10));\
+        /* FW89: roll six taps down the column to limit ARM register spills. */\
+        const pixel *p = src - 2 * srcStride;\
+        pixel *q = dst;\
+        int a = *p; p += srcStride;\
+        int b = *p; p += srcStride;\
+        int c = *p; p += srcStride;\
+        int d = *p; p += srcStride;\
+        int e = *p; p += srcStride;\
+        int f = *p;\
+        OP(*q, FW89_SIX_TAP(a, b, c, d, e, f));\
+        p += srcStride; a = *p; q += dstStride;\
+        OP(*q, FW89_SIX_TAP(b, c, d, e, f, a));\
+        p += srcStride; b = *p; q += dstStride;\
+        OP(*q, FW89_SIX_TAP(c, d, e, f, a, b));\
+        p += srcStride; c = *p; q += dstStride;\
+        OP(*q, FW89_SIX_TAP(d, e, f, a, b, c));\
+        p += srcStride; d = *p; q += dstStride;\
+        OP(*q, FW89_SIX_TAP(e, f, a, b, c, d));\
+        p += srcStride; e = *p; q += dstStride;\
+        OP(*q, FW89_SIX_TAP(f, a, b, c, d, e));\
+        p += srcStride; f = *p; q += dstStride;\
+        OP(*q, FW89_SIX_TAP(a, b, c, d, e, f));\
+        p += srcStride; a = *p; q += dstStride;\
+        OP(*q, FW89_SIX_TAP(b, c, d, e, f, a));\
         dst++;\
         src++;\
     }\
@@ -235,14 +242,14 @@ static void FUNC(OPNAME ## h264_qpel8_hv_lowpass)(uint8_t *_dst, pixeltmp *tmp, 
     src -= 2*srcStride;\
     for(i=0; i<h+5; i++)\
     {\
-        tmp[0]= (src[0]+src[1])*20 - (src[-1]+src[2])*5 + (src[-2]+src[3 ]) + pad;\
-        tmp[1]= (src[1]+src[2])*20 - (src[0 ]+src[3])*5 + (src[-1]+src[4 ]) + pad;\
-        tmp[2]= (src[2]+src[3])*20 - (src[1 ]+src[4])*5 + (src[0 ]+src[5 ]) + pad;\
-        tmp[3]= (src[3]+src[4])*20 - (src[2 ]+src[5])*5 + (src[1 ]+src[6 ]) + pad;\
-        tmp[4]= (src[4]+src[5])*20 - (src[3 ]+src[6])*5 + (src[2 ]+src[7 ]) + pad;\
-        tmp[5]= (src[5]+src[6])*20 - (src[4 ]+src[7])*5 + (src[3 ]+src[8 ]) + pad;\
-        tmp[6]= (src[6]+src[7])*20 - (src[5 ]+src[8])*5 + (src[4 ]+src[9 ]) + pad;\
-        tmp[7]= (src[7]+src[8])*20 - (src[6 ]+src[9])*5 + (src[5 ]+src[10]) + pad;\
+        tmp[0]= FW89_SIX_TAP(src[-2], src[-1], src[0], src[1], src[2], src[3 ]) + pad;\
+        tmp[1]= FW89_SIX_TAP(src[-1], src[0 ], src[1], src[2], src[3], src[4 ]) + pad;\
+        tmp[2]= FW89_SIX_TAP(src[0 ], src[1 ], src[2], src[3], src[4], src[5 ]) + pad;\
+        tmp[3]= FW89_SIX_TAP(src[1 ], src[2 ], src[3], src[4], src[5], src[6 ]) + pad;\
+        tmp[4]= FW89_SIX_TAP(src[2 ], src[3 ], src[4], src[5], src[6], src[7 ]) + pad;\
+        tmp[5]= FW89_SIX_TAP(src[3 ], src[4 ], src[5], src[6], src[7], src[8 ]) + pad;\
+        tmp[6]= FW89_SIX_TAP(src[4 ], src[5 ], src[6], src[7], src[8], src[9 ]) + pad;\
+        tmp[7]= FW89_SIX_TAP(src[5 ], src[6 ], src[7], src[8], src[9], src[10]) + pad;\
         tmp+=tmpStride;\
         src+=srcStride;\
     }\
@@ -262,14 +269,14 @@ static void FUNC(OPNAME ## h264_qpel8_hv_lowpass)(uint8_t *_dst, pixeltmp *tmp, 
         const int tmp8= tmp[8 *tmpStride] - pad;\
         const int tmp9= tmp[9 *tmpStride] - pad;\
         const int tmp10=tmp[10*tmpStride] - pad;\
-        OP2(dst[0*dstStride], (tmp0+tmp1)*20 - (tmpA+tmp2)*5 + (tmpB+tmp3));\
-        OP2(dst[1*dstStride], (tmp1+tmp2)*20 - (tmp0+tmp3)*5 + (tmpA+tmp4));\
-        OP2(dst[2*dstStride], (tmp2+tmp3)*20 - (tmp1+tmp4)*5 + (tmp0+tmp5));\
-        OP2(dst[3*dstStride], (tmp3+tmp4)*20 - (tmp2+tmp5)*5 + (tmp1+tmp6));\
-        OP2(dst[4*dstStride], (tmp4+tmp5)*20 - (tmp3+tmp6)*5 + (tmp2+tmp7));\
-        OP2(dst[5*dstStride], (tmp5+tmp6)*20 - (tmp4+tmp7)*5 + (tmp3+tmp8));\
-        OP2(dst[6*dstStride], (tmp6+tmp7)*20 - (tmp5+tmp8)*5 + (tmp4+tmp9));\
-        OP2(dst[7*dstStride], (tmp7+tmp8)*20 - (tmp6+tmp9)*5 + (tmp5+tmp10));\
+        OP2(dst[0*dstStride], FW89_SIX_TAP(tmpB, tmpA, tmp0, tmp1, tmp2, tmp3));\
+        OP2(dst[1*dstStride], FW89_SIX_TAP(tmpA, tmp0, tmp1, tmp2, tmp3, tmp4));\
+        OP2(dst[2*dstStride], FW89_SIX_TAP(tmp0, tmp1, tmp2, tmp3, tmp4, tmp5));\
+        OP2(dst[3*dstStride], FW89_SIX_TAP(tmp1, tmp2, tmp3, tmp4, tmp5, tmp6));\
+        OP2(dst[4*dstStride], FW89_SIX_TAP(tmp2, tmp3, tmp4, tmp5, tmp6, tmp7));\
+        OP2(dst[5*dstStride], FW89_SIX_TAP(tmp3, tmp4, tmp5, tmp6, tmp7, tmp8));\
+        OP2(dst[6*dstStride], FW89_SIX_TAP(tmp4, tmp5, tmp6, tmp7, tmp8, tmp9));\
+        OP2(dst[7*dstStride], FW89_SIX_TAP(tmp5, tmp6, tmp7, tmp8, tmp9, tmp10));\
         dst++;\
         tmp++;\
     }\
@@ -484,6 +491,7 @@ H264_QPEL(avg_, h264, 8)
 H264_QPEL(avg_, h264, 16)
 #endif
 
+#undef FW89_SIX_TAP
 #undef op_avg
 #undef op_put
 #undef op2_avg

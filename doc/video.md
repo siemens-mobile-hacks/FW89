@@ -349,6 +349,30 @@ instruction, less the system's share):
 `-O2` for the whole of FFmpeg saves 3 % on H.264 and MPEG-4 for 455 KB; only HEVC, where it
 saves 20 %, is built so.
 
+**H.264 on ARM926, patch 0008.** The CABAC decoder keeps the arithmetic interval in
+registers and uses ARM conditional instructions and CLZ. The 8-wide quarter-pixel
+filters factor the six coefficients and keep a rolling window down the column.
+On the first ten video packets of each 320 × 240 file, including decoder setup and
+drain, the following counts are millions of ARM instructions per run.
+
+| Stream | Before | After |
+|---|---:|---:|
+| MVI | 108.34 | 102.16 |
+| FLV | 72.05 | 68.29 |
+| Aloe Vera | 26.39 | 26.05 |
+| Moscow | 24.94 | 24.81 |
+| Baseline control (x264, testsrc2, 25 frames/s) | 27.78 | 27.36 |
+
+The standalone test used the ARM build of FFmpeg at `-Os` with GCC 14.2, newlib,
+one thread and `AV_CODEC_FLAG2_FAST`. It fed Annex B packets directly to the decoder
+and counted `qemu-arm -cpu arm926 -d in_asm,exec,nochain` with
+`test/arm/audio/icount.py`. This excludes demuxing, audio, display and SD reads.
+The 5–6 % saving on the two busiest samples measures decoder work only. Physical
+frame rate still needs checking. SHA-256 of the visible YUV planes matched before
+and after for each file in each mode (full, skipping non-reference frames, and
+also skipping the loop filter), over the first 55 packets per file and 50 for the
+control, 638 output pictures across the 15 runs.
+
 **In the emulator** with `--icount shift=3,sleep=off` (one instruction every 8 ns, 125 M a
 second, close to the phone's budget; the emulator's timing is not the phone's, so compare the
 before and after rather than the absolute numbers), `test/emu/video_test.py --files`, 20 s of
