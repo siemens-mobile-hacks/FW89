@@ -9,6 +9,10 @@ firmware, **with the files FW89 wrote, renamed or removed as FW89 left them**: t
 sees them. Take a fullflash backup before the first RAM boot that writes. Every first hardware
 test runs this way. The bare payload (`--config bare`) has no flash driver at all.
 
+The [S66 NuttX shell](spikes/sgold-bare.md#s66-nuttx-shell) is an emulator-only bring-up
+target. Its only filesystem mount is procfs. Neither the bare diagnostic nor the S66
+shell links a NOR driver.
+
 ## Building
 
 ```sh

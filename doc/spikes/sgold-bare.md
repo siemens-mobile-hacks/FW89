@@ -60,3 +60,50 @@ These tests cover three flash paths and one cable path. They do not establish
 absence of out-of-range bus cycles or unchanged-value NOR writes by trace, nor
 do they exercise scheduled operation. The [stock matrix](../hw/sgold-stock.md)
 documents the remaining emulator limits.
+
+## S66 NuttX shell
+
+P3, 2026-12-13. This cable diagnostic uses the same PMB8875 handover as the
+bare RAM test. The loader leaves the clock at 26 MHz. NuttX uses 128 VIC sources
+and maps 8 MiB of SDRAM. The NOR is mapped read-only. No NOR writer, card,
+paging pool or stock filesystem is linked. Only procfs is mounted. See
+[SGOLD startup](../hw/sgold-startup.md) for the register sources.
+
+Use the same Cingular S66 input as above, a configured emulator and the
+repository's Python environment. Run the following from the repository root.
+
+```sh
+CHECK_BOARDS=s66 CHECK_TESTS=sgold-nsh scripts/check.sh build emu
+```
+
+The first command below builds only. The second replays this build under its own instance name.
+
+```sh
+python3 tools/fw89.py build --board s66 --config nsh --ram -j 4
+python3 test/emu/sgold_nsh.py --board s66 --name sgold-shell --no-build
+```
+
+The payload is `build/s66-ram-nsh/nuttx-nsh.bin`. The test runs the BSP
+serial loader at 115200 baud on the emulator's serial bridge. It compares
+the full 32 MiB run copy to its input after stopping the emulator. Inspect
+`build/run/sgold-shell/serial.log` and `trace.log` for the shell and GPIO
+observations. A console prompt is expected. There is no display driver yet.
+
+The first guarded run used 250,796 transferred bytes and ended BSS at
+0xA803F798. Stack coloration and a 256-byte context-switch guard were enabled.
+Both image checks passed, the FIQ self-test completed and GPTU0 measured
+26,005,000 Hz against STM, with 100 interrupts for 100 scheduler ticks.
+The shell ran NuttX's `ostest` to exit 0 in 124.19 guest seconds between the
+two uptime samples. The longest GPIO62 watchdog interval including the
+loader was 1.473 seconds. The NOR bytes were unchanged.
+
+| Measurement (bytes) | Before ostest | After ostest |
+|---|---:|---:|
+| Heap free | 8,117,168 | 8,117,064 |
+| Largest free block | 8,115,728 | 8,115,728 |
+| Idle stack used of 2,024 | 424 | 424 |
+| Shell stack used of 4,048 | 1,336 | 1,336 |
+
+This only exercises an emulated cable boot. The bare flash overlay remains
+limited to 128 KiB. It cannot take this shell payload. Flash packaging for
+NuttX, peripherals and physical operation are separate milestones.

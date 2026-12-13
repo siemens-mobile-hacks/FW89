@@ -11,6 +11,7 @@ import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools' / 'boardgen'))
@@ -46,6 +47,30 @@ class Base(unittest.TestCase):
             overlay.load('test', boards, boardgen.DEFAULT_BSP_DATA)
         self.assertIn(message, str(caught.exception))
         self.assertIn('test.toml', str(caught.exception))
+
+
+class S66Shell(Base):
+    def test_diagnostic(self):
+        boardgen.s66_nsh(self.dir)
+        header = (self.dir / 'board.h').read_text()
+        self.assertIn('FW89_BOARD_CPU_PMB8875', header)
+        self.assertRegex(header, r'FW89_BOARD_RAM_SIZE +0x00800000u')
+        self.assertRegex(header, r'FW89_FLASH_SIZE +0x02000000u')
+        self.assertNotIn('FW89_FLASH_DATA_MIN_START', header)
+        self.assertFalse((self.dir / 'flashmap.json').exists())
+        self.assertIn('CONFIG_RAM_SIZE=8388608', (self.dir / 'defconfig.fragment').read_text())
+
+    def test_wrong_profile(self):
+        board, files = bsp.load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-s66')
+        with patch.object(boardgen, 'load_board', return_value=(board, files)):
+            board['peripheral']['SDRAM']['ram']['size'] = 16 << 20
+            with self.assertRaisesRegex(BoardError, 'geometry'):
+                boardgen.s66_nsh(self.dir)
+            board['peripheral']['SDRAM']['ram']['size'] = 8 << 20
+            board['gpio']['aliases'].clear()
+            with self.assertRaisesRegex(BoardError, 'pins'):
+                boardgen.s66_nsh(self.dir)
+        self.assertFalse((self.dir / 'board.h').exists())
 
 
 class Overlay(Base):

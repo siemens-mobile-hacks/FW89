@@ -15,8 +15,8 @@ import argparse
 import os
 import sys
 import tomllib
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -112,6 +112,8 @@ def s66_nsh(out):
     pins = cpu_gpios(DEFAULT_BSP_DATA, cpu)
     gpios = {name: pins[k] for k, name in board['gpio']['aliases'].items()
              if name in ('AC_TX', 'AC_RX', 'PM_WADOG')}
+    if gpios != {'AC_RX': 11, 'AC_TX': 12, 'PM_WADOG': 62}:
+        raise BoardError('S66 pins differ from the cable diagnostic')
     b = SimpleNamespace(name='s66', overlay=files[-1], bsp_files=files[:-1], cpu=cpu,
                         ram_size=ram, flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
                         panel=dict(periph['LCD0'], backlight='pmic'), pmic=periph['PMIC'])

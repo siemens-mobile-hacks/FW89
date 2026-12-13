@@ -57,8 +57,9 @@ declare -A DESCRIPTION=(
 # Anything new a test needs built goes into emu_prepare. A test that must compare the phone with
 # the host's clock is marked "emu_test --alone ...": it runs after the others, one at a time.
 emu_tests() {
-	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS=sgold-bare.
+	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh".
 	if [[ " $BOARDS " == *" s66 "* ]]; then
+		emu_test sgold-nsh s66 '^(tick|heap|stack|ostest|PASS|FAIL)' test/emu/sgold_nsh.py --no-build
 		emu_test sgold-bare 's66 s75 s68' '^(image:|PASS|FAIL)' test/emu/sgold_bare.py --no-build
 	fi
 	# T1.3 bare-metal first light; T2.1 NuttX NSH with the uptime check; T2.2 FW89's image,
@@ -290,14 +291,13 @@ emu_tests() {
 emu_prepare() {
 	local board
 	if [[ " $BOARDS " == *" s66 "* ]] && needed sgold-bare; then
-		prepare sgold-bare os/bare/build.sh 132x176-bare
 		prepare sgold-cable env FW89_BARE_HEARTBEATS=0 os/bare/build.sh --ram s66
 	fi
 	for board in $EMU_BOARDS; do
-		[ "$board" = s66 ] && continue
 		if [ "${RESULT[build]:-}" != PASS ]; then
 			queue_images "$board" emu-prepare
 		fi
+		[ "$board" = s66 ] && continue
 		needed ram-bare && prepare "$board ram-bare" python3 tools/fw89.py build --board "$board" \
 			--config bare --ram
 		needed ram-debug && prepare "$board ram-debug" python3 tools/fw89.py build --board "$board" \
@@ -316,9 +316,9 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-bare]='sgold-bare' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! sgold-bare bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck paging restart' [bsp-boot]='sgold-bare ramboot ramboot-mmc imgcheck paging'
+	[sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
+	[debug]='! sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck paging restart' [bsp-boot]='sgold-bare sgold-nsh ramboot ramboot-mmc imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )
@@ -505,7 +505,10 @@ IMAGES=(bare nsh release debug)
 queue_images() {
 	local board=$1 tier=$2 what
 	if [ "$board" = s66 ]; then
-		queue_job "$tier $board bare" "build/check-$tier-$board-bare.log" os/bare/build.sh 132x176-bare
+		needed sgold-bare && queue_job "$tier $board bare" "build/check-$tier-$board-bare.log" \
+			os/bare/build.sh 132x176-bare
+		needed sgold-nsh && queue_job "$tier $board nsh" "build/check-$tier-$board-nsh.log" \
+			python3 tools/fw89.py build --board s66 --config nsh --ram -j "$BUILD_J"
 		return
 	fi
 	for what in "${IMAGES[@]}"; do
@@ -520,7 +523,7 @@ queue_images() {
 	done
 }
 
-# The images of CHECK_BOARDS, built at the same time.
+# The images of CHECK_BOARDS, built at the same time. S66 only has bare and cable NSH.
 tier_build() {
 	if ! command -v arm-none-eabi-gcc >/dev/null; then
 		echo "skipped: arm-none-eabi-gcc not found; run scripts/setup-toolchain.sh"
@@ -539,7 +542,8 @@ tier_build() {
 	for board in $BOARDS; do
 		for what in "${IMAGES[@]}"; do
 			if [ "$board" = s66 ]; then
-				[ "$what" = bare ] || continue
+				[[ "$what" == bare || "$what" == nsh ]] || continue
+				needed "sgold-$what" || continue
 			else
 				needed "$what" || continue
 			fi
