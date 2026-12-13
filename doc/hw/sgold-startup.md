@@ -73,8 +73,8 @@ models the bus and timers but cannot qualify physical SDRAM timing.
 
 ## S66 cable strap sampling, 2026-12-13
 
-The owner's physical S66 at RAM diagnostic e2eea5d0 printed MANID 1823,
-CHIPID 1A05, Intel 0089:880D 32 MiB on CS0, BC65 0200 and straps 7
+The owner's physical S66 BSP test printed MANID 1823 and CHIPID 1A05.
+The e2eea5d0 bare test found Intel 0089:880D 32 MiB on CS0, BC65 0200 and straps 7
 (hex). That last value indicates DATA high on 68, 67 and 66. It was
 sampled without pin setup. It cannot identify the board as HWID 333.
 The known 46 pattern requires 67, 66 and 72 high.
@@ -99,3 +99,11 @@ RAM. A140BFB8 uses bits 0–4. Mobile type 6 maps to base 323 and type 7
 to 327 (A140C120/A140C124). Band bit 40 is separate. A140BF60–A140BF8C
 requires type 6. The S66 BSP identifies the combined profile as 333.
 The C65 BSP has 07, so accepting that value risks a model collision.
+
+The physical retry at dd451c95 on the same S66 confirmed the distinction.
+The initial sample was 07 and both configured samples were 46. The board
+matched as HWID 333, CS2 and CS3 absent, with the same chip, CS0 and BC65
+0200. Image checks a and b covered 22,452 bytes in six pages at 26 MHz
+in 14,795 and 14,798 us, respectively. The cable memory test reported
+7 whole MiB available to test from the 8 MiB board. See the
+[physical log summary](../spikes/sgold-bare.md#revised-kit-and-physical-s66-observations).

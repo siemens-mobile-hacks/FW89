@@ -144,7 +144,7 @@ The owner explicitly accepted an exception to the CF75 qualification
 blocker for **S66 RAM diagnostics only**. CF75 is still excluded. No
 production flash installation or other handset is covered by the exception.
 
-The kit remains at FW89 `e2eea5d0` with BSP `e0a5937`. The emulator used
+The first kit used FW89 `e2eea5d0` with BSP `e0a5937`. The emulator used
 a different terminal for the host and the serial bridge, so the installed
 kit's BSP loader handled keyboard forwarding, Ctrl-] and every transfer at
 115200 baud. Separate cold boots used writable copies of the S66 Cingular
@@ -161,3 +161,27 @@ Ctrl-] disconnects the host terminal. The watchdog message establishes the
 bare program's intent only. Physical power-off, actual panel behavior and
 return to stock require separate evidence. The later full application
 image remains an emulator target outside this exception.
+
+### Revised kit and physical S66 observations
+
+The replacement FW89 binaries at `dd451c95` were 22,892 bytes for bare,
+263,308 for NSH and 571,748 for the trimmed UI. All three passed the
+S66 emulator, rejected a C65 profile with 07 straps on the same S66 NOR
+and left their NOR copies unchanged. Bare also rejected the S65 profile
+and an S65 bootcore on S66 pins.
+
+The owner's physical logs give the following results.
+
+* `s66-chipid.log` recorded SCU_MANID 1823 and SCU_CHIPID 1A05.
+* `s66-bare.log` from the first kit passed image check a but rejected
+  unconfigured straps 07 before the SDRAM test. The owner confirmed
+  normal power-off and a successful return to stock on this attempt.
+* `s66-bare-2.log` recorded both image checks, `raw=07 input=46/46`,
+  board S66 HWID 333 at 26 MHz, 8 MiB SDRAM and `SDRAM OK 7`. The
+  [input configuration](../hw/sgold-startup.md#s66-cable-strap-sampling-2026-12-13)
+  resolved the identification failure without accepting another pattern.
+  Heartbeats were consecutive from 1 through 21. After HB 20 the
+  diagnostic stopped servicing PM_WADOG and printed the shutdown
+  warning. The loop in `os/bare/main.c` continues while the watchdog
+  expires, so HB 21 is expected. The log ends there. It cannot confirm
+  physical power-off or a stock restart for this second attempt.
