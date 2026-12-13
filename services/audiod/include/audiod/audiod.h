@@ -138,6 +138,16 @@ struct audiod_status {
 	uint32_t underruns;   /* output blocks the ring couldn't fill since start-up */
 };
 
+struct audiod_open {
+	uint8_t slot;
+	uint8_t play; /* start playing at once (slot 0) */
+	uint16_t reserved;
+	union {
+		uint32_t start_ms;    /* slot 0: where to start */
+		uint32_t after_track; /* slot 1: only after this track, 0 for unconditional */
+	};
+};
+
 struct audiod_msg {
 	union {
 		struct {
@@ -146,12 +156,7 @@ struct audiod_msg {
 			uint16_t offset;
 			char data[AUDIOD_PART_MAX];
 		} part;
-		struct {
-			uint8_t slot;
-			uint8_t play; /* start playing at once (slot 0) */
-			uint16_t reserved;
-			uint32_t start_ms; /* slot 0: where to start */
-		} open;
+		struct audiod_open open;
 		uint32_t value;
 		struct {
 			int8_t level; /* absolute level, or -1 to use delta */
@@ -219,6 +224,10 @@ const char *audiod_eq_name(unsigned int preset);
  * reply. Returns the reply's status or a bus error. */
 int audiod_client_open(struct bus *b, const char *path, unsigned int slot, uint32_t start_ms,
         int play, int timeout_ms);
+/* As above, with an optional track condition for preloads. A successful slot 0
+ * reply carries the status of the newly opened track. */
+int audiod_client_open_slot(struct bus *b, const char *path, const struct audiod_open *open,
+        struct audiod_status *status, int timeout_ms);
 /* A request with an optional payload, waited for; *status gets the reply if not NULL. */
 int audiod_client_call(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
         struct audiod_status *status, int timeout_ms);

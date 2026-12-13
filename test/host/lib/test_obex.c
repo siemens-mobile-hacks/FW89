@@ -122,16 +122,18 @@ static uint8_t setpath(struct obex_server *s, uint8_t flags, const char *name) {
 	return code(s);
 }
 
-/* A whole GET: the body in out, the codes of all responses in codes (as a string of hex). */
-static size_t get_all(struct obex_server *s, uint8_t *out, size_t cap, uint32_t *length, int *packets) {
-	size_t got = 0, n = call(s);
+/* A whole GET using the given response buffer size on every packet. */
+static size_t get_limited(struct obex_server *s, uint8_t *out, size_t cap, uint32_t *length,
+        int *packets, size_t limit) {
+	size_t got = 0, n = obex_server_request(s, req, req_len, rsp, limit);
 	*packets = 0;
 	*length = 0xFFFFFFFF;
 	for (;;) {
 		size_t off = 3;
 		struct obex_hdr h;
 		(*packets)++;
-		if (rsp[0] != OBEX_RSP_CONTINUE && rsp[0] != OBEX_RSP_SUCCESS)
+		CHECK(n >= 3 && n <= limit);
+		if (n < 3 || (rsp[0] != OBEX_RSP_CONTINUE && rsp[0] != OBEX_RSP_SUCCESS))
 			return (size_t)-1;
 		while (obex_hdr_next(rsp, n, &off, &h) > 0) {
 			if (h.id == OBEX_HDR_LENGTH)
@@ -145,8 +147,12 @@ static size_t get_all(struct obex_server *s, uint8_t *out, size_t cap, uint32_t 
 			return got;
 		begin(OBEX_OP_GET | OBEX_FINAL);
 		finish();
-		n = call(s);
+		n = obex_server_request(s, req, req_len, rsp, limit);
 	}
+}
+
+static size_t get_all(struct obex_server *s, uint8_t *out, size_t cap, uint32_t *length, int *packets) {
+	return get_limited(s, out, cap, length, packets, s->cfg.max_packet);
 }
 
 static char listing[70000];
@@ -446,6 +452,15 @@ static void test_server(void) {
 	             "<folder name=\"Data\" modified=\"19970101T000000\" user-perm=\"W\" group-perm=\"W\" />\r\n"
 	             "<folder name=\"MMCard\" modified=\"19970101T000000\" user-perm=\"W\" group-perm=\"RW\" />\r\n"
 	             "</folder-listing>\r\n");
+	/* The caller may offer less space than the peer negotiated at CONNECT. */
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	obex_build_hdr(&rb, OBEX_HDR_TYPE, "x-obex/folder-listing", 22);
+	finish();
+	n = get_limited(&s, back, sizeof(back), &length, &packets, OBEX_MIN_PACKET);
+	CHECK_INT(n, strlen(l));
+	CHECK_INT(length, strlen(l));
+	CHECK(packets >= 3);
+	CHECK(!memcmp(back, l, strlen(l)));
 	CHECK_INT(setpath(&s, 2, "Cache"), OBEX_RSP_NOT_FOUND);
 	CHECK_INT(setpath(&s, 0, "NewRoot"), OBEX_RSP_NOT_FOUND);
 	CHECK_INT(delete(&s, "Data"), OBEX_RSP_NOT_FOUND);
@@ -497,6 +512,15 @@ static void test_server(void) {
 	CHECK_INT(n, sizeof(big));
 	CHECK_INT(length, sizeof(big));
 	CHECK_INT(packets, 3);
+	CHECK(!memcmp(back, big, sizeof(big)));
+	memset(back, 0, sizeof(back));
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("big.bin");
+	finish();
+	n = get_limited(&s, back, sizeof(back), &length, &packets, OBEX_MIN_PACKET);
+	CHECK_INT(n, sizeof(big));
+	CHECK_INT(length, sizeof(big));
+	CHECK(packets > 3);
 	CHECK(!memcmp(back, big, sizeof(big)));
 	/* From an offset (S75: any offset), and past the end: empty. */
 	{

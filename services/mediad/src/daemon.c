@@ -96,6 +96,7 @@ struct daemon {
 	} ops[3];
 	/* The preload waiting for its time (preload_ms). */
 	bool preload_set;
+	uint32_t preloaded_for; /* audiod track whose successor we installed */
 	uint32_t preload_ms;
 	struct deferred_op preload;
 };
@@ -109,13 +110,6 @@ static uint32_t now_ms(void) {
 }
 
 /* --- Player: audiod ------------------------------------------------------------------------ */
-
-static uint32_t audiod_track(struct daemon *d) {
-	struct audiod_status st;
-	if (audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) < 0)
-		return 0;
-	return st.track;
-}
 
 static bool deferred(struct daemon *d, int kind, uint32_t track, const char *path, uint32_t start_ms) {
 	if (!d->defer)
@@ -137,10 +131,12 @@ static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_
 	if (deferred(d, OP_PLAY, track, path, start_ms))
 		return;
 	d->preload_set = false;
-	int err = audiod_client_open(d->bus, path, 0, start_ms, 1, CALL_MS);
+	struct audiod_status st = {0};
+	const struct audiod_open open = {.play = 1, .start_ms = start_ms};
+	int err = audiod_client_open_slot(d->bus, path, &open, &st, CALL_MS);
 	if (LAG_MARKED(LAG_MEDIAD))
 		LAG_MARK(LAG_OPEN);
-	d->atrack = err ? 0 : audiod_track(d);
+	d->atrack = err ? 0 : st.track;
 	d->astate = err ? AUDIOD_STOPPED : AUDIOD_PLAYING;
 	d->at_end = d->follow = false;
 	if (err)
@@ -152,6 +148,15 @@ static void op_preload(void *ctx, uint32_t track, const char *path) {
 	struct daemon *d = ctx;
 	if (deferred(d, OP_PRELOAD, track, path, 0))
 		return;
+	if (d->atrack && d->preloaded_for == d->atrack && !d->at_end && !d->follow) {
+		/* Editing a later item must not enqueue the same song twice if the
+		 * decoder already reached the successor while playback was paused. */
+		if (track == d->preload.track && !strcmp(path, d->preload.path))
+			return;
+		struct audiod_msg m = {.u.value = d->atrack};
+		audiod_client_call(d->bus, AUDIOD_REQ_CANCEL_NEXT, &m, sizeof(m.u.value), NULL, CALL_MS);
+		d->preloaded_for = 0;
+	}
 	d->preload_set = track != MDX_NONE && !d->at_end && d->atrack;
 	if (!d->preload_set)
 		return;
@@ -167,7 +172,9 @@ static void preload_due(struct daemon *d) {
 	if (d->at_end || !d->atrack)
 		return;
 	/* A next track that can't be opened is found again when the current one ends. */
-	audiod_client_open(d->bus, d->preload.path, 1, 0, 1, CALL_MS);
+	const struct audiod_open open = {.slot = 1, .after_track = d->atrack};
+	if (audiod_client_open_slot(d->bus, d->preload.path, &open, NULL, CALL_MS) == 0)
+		d->preloaded_for = d->atrack;
 	if (LAG_MARKED(LAG_MEDIAD))
 		LAG_MARK(LAG_PRELOAD);
 }

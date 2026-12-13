@@ -139,7 +139,9 @@ while the UI's boot screen is up, or before the UI started (it reads the level f
 
 When the empty level clears (a charger, a faked value above the cut-off), powerd cancels its own
 switch-off and its next `POWERD_EVT_BATTERY` says so (`alert` no longer EMPTY): the UI closes the
-countdown dialog, as the stock sends "empty off" when charging starts (facts 25–26). If nothing
+countdown dialog, as the stock sends "empty off" when charging starts (facts 25–26).
+A charger or USB supply clears the countdown even when the voltage read fails. The
+last reading stays visible. A failed read by itself does not cancel the countdown. If nothing
 has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
 ("battery-empty").
 

@@ -9,7 +9,7 @@
  * The key is in the repository on purpose: it is test material, and nothing trusts that CA
  * but the image's own TLS client, which httpd_tls_trust() tells (fw89_tls_trust). The
  * handshake and the record layer run on the server thread, on the accepted socket made
- * non-blocking: each wait for the socket is at most HTTPD_TLS_IDLE_MS.
+ * non-blocking: httpd_wait_fd observes stop requests and the idle timeout.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -60,7 +60,6 @@ void httpd_tls_close(struct httpd_tls *t) {
 
 #include "httpd_tls.h"
 
-#define HTTPD_TLS_IDLE_MS 5000
 
 struct httpd_tls {
 	int fd;
@@ -96,13 +95,6 @@ static int recv_bio(void *ctx, unsigned char *buf, size_t len) {
 	if (r == 0)
 		return MBEDTLS_ERR_SSL_CONN_EOF;
 	return (int)r;
-}
-
-/* Waits for the socket to be readable or writable; 1 when it is, 0 at the timeout. */
-static int wait_fd(struct httpd_tls *t, short events) {
-	struct pollfd pfd = {.fd = t->fd, .events = events};
-
-	return poll(&pfd, 1, HTTPD_TLS_IDLE_MS);
 }
 
 void httpd_tls_trust(void) {
@@ -150,9 +142,9 @@ struct httpd_tls *httpd_tls_accept(int fd) {
 		ret = mbedtls_ssl_handshake(&t->ssl);
 		if (!ret)
 			break;
-		if (ret == MBEDTLS_ERR_SSL_WANT_READ && wait_fd(t, POLLIN) > 0)
+		if (ret == MBEDTLS_ERR_SSL_WANT_READ && httpd_wait_fd(t->fd, POLLIN) > 0)
 			continue;
-		if (ret == MBEDTLS_ERR_SSL_WANT_WRITE && wait_fd(t, POLLOUT) > 0)
+		if (ret == MBEDTLS_ERR_SSL_WANT_WRITE && httpd_wait_fd(t->fd, POLLOUT) > 0)
 			continue;
 		break; /* failed, or the peer fell silent */
 	}
@@ -173,7 +165,7 @@ ssize_t httpd_tls_recv(struct httpd_tls *t, void *buf, size_t len) {
 		if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY)
 			return 0;
 		if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
-			if (wait_fd(t, POLLIN) > 0)
+			if (httpd_wait_fd(t->fd, POLLIN) > 0)
 				continue;
 			return -ETIMEDOUT;
 		}
@@ -188,7 +180,7 @@ ssize_t httpd_tls_send(struct httpd_tls *t, const void *buf, size_t len) {
 		if (ret >= 0)
 			return ret;
 		if (ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-			if (wait_fd(t, POLLOUT) > 0)
+			if (httpd_wait_fd(t->fd, POLLOUT) > 0)
 				continue;
 			return -ETIMEDOUT;
 		}

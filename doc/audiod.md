@@ -15,10 +15,11 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 
 | Request | Type | Arguments |
 |---|---|---|
-| `AUDIOD_REQ_PATH` | 0x0401 | one part of a path (paths are up to 512 bytes, sent in 48-byte parts before `OPEN`) |
-| `AUDIOD_REQ_OPEN` | 0x0402 | slot 0 (replace the track) or 1 (the next track, for gapless), play, start ms |
+| `AUDIOD_REQ_PATH` | 0x0401 | one part of a path (paths are up to 512 bytes, sent in contiguous parts of up to 48 bytes from the same endpoint instance and consumed by `OPEN`) |
+| `AUDIOD_REQ_OPEN` | 0x0402 | slot 0 (replace the track) or 1 (the next track, for gapless), play, start ms (slot 0) or expected current track ID (slot 1) |
 | `AUDIOD_REQ_PLAY`, `PAUSE`, `STOP` | 0x0403-05 | play after the end of a track starts it again |
 | `AUDIOD_REQ_SEEK` | 0x0406 | ms |
+| `AUDIOD_REQ_CANCEL_NEXT` | 0x0411 | current track ID in value. Discard its successor, preserving the current audio through its last frame. Ignore obsolete IDs. |
 | `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys) |
 | `AUDIOD_REQ_EQ` | 0x0408 | preset, or `custom` and five gains of ±12 dB |
 | `AUDIOD_REQ_BEEP` | 0x0409 | key, confirm, error, warning |
@@ -146,6 +147,16 @@ for 22.05 and 48 kHz tones.
 The decoder continues into it without a gap; if the rate changes, the output drains and
 restarts at the new rate at the mark. The host test checks that the frames of two 44.1 kHz WAVs
 come out back to back, with no sample missing or added.
+
+When the decoder reaches the next file first, audiod keeps the audible file's
+decoder in its existing slot until the output reaches the mark. Changing the
+queue or repeat mode can then discard the successor's samples at that boundary,
+including while paused. The current track keeps its position and remains seekable.
+The slot 0 reply includes the opened track's status. Mediad uses that track ID
+for preloads and cancellations. Audiod declines a delayed preload with
+`-ECANCELED` if the track changed or ended, keeping a new video feed or another
+client's song intact. Slot 1 with ID zero retains the unconditional behavior
+used by the console.
 
 ## Volume
 

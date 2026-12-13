@@ -338,6 +338,19 @@ static int get_url(const char *text) {
 	return err;
 }
 
+static void stop_with_partial_request(unsigned port, const char *partial) {
+	/* Stopping the server must interrupt a client still sending its request. */
+	struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(port)};
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	CHECK(fd >= 0);
+	CHECK(connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+	CHECK(send(fd, partial, strlen(partial), 0) == (ssize_t)strlen(partial));
+	usleep(150000);
+	CHECK(httpd_stop() == 0);
+	close(fd);
+}
+
 static void test_httpd(void) {
 	struct url u;
 	fetch *f;
@@ -356,7 +369,8 @@ static void test_httpd(void) {
 	CHECK(res.len == strlen(HTTPD_PAGE) && !strcmp(res.body, HTTPD_PAGE));
 	free(res.body);
 	CHECK(httpd_status(&port, &tls, &count) == 0 && count == 1 && !tls);
-	CHECK(httpd_stop() == 0);
+
+	stop_with_partial_request(port, "GET /");
 }
 
 /* The phone's test server with TLS ("fw89 httpd start --tls", httpd_tls.c: the test
@@ -380,7 +394,7 @@ static void test_httpd_tls(void) {
 	snprintf(text, sizeof(text), "http://127.0.0.1:%u/", port); /* plain HTTP on the TLS port */
 	CHECK(get_url(text) == -ECONNRESET || get_url(text) == -EPIPE);
 	CHECK(httpd_status(&port, &tls, &count) == 0 && count == 2);
-	CHECK(httpd_stop() == 0);
+	stop_with_partial_request(port, "\x16");
 
 	/* The other way round: https:// at the plain server, which closes at the first byte. */
 	CHECK(httpd_start(0, false) == 0);
