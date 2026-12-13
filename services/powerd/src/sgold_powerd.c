@@ -49,14 +49,19 @@ static void *monitor(void *arg) {
 		struct bus_msg msg;
 		if (bus_recv(bus, &msg, (int)(SAMPLE_MS - (now - last))) < 0)
 			continue;
-		if (msg.h.kind != BUS_K_REQUEST && msg.h.kind != BUS_K_CALL)
+		bool answer = msg.h.kind == BUS_K_REQUEST || msg.h.kind == BUS_K_CALL;
+		if (!answer && msg.h.kind != BUS_K_SEND)
 			continue;
 		if (msg.h.type == POWERD_REQ_POWEROFF) {
+			if (answer)
+				bus_reply(bus, &msg, 0, NULL, 0);
 			printf("powerd: sync\n");
 			fflush(stdout);
 			sync();
 			power_off();
 		}
+		if (!answer)
+			continue;
 		if (msg.h.type == POWERD_REQ_STATUS)
 			bus_reply(bus, &msg, 0, &status, sizeof(status));
 		else
