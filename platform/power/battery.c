@@ -75,6 +75,6 @@ void power_battery_profile(struct power_battery_profile *out) {
 	out->curve = (const struct power_battery_point *)fw89_board()->battery_curve;
 	out->points = fw89_board()->battery_points;
 	out->cutoff_mv = fw89_board()->battery_cutoff_mv;
-	out->cutoff_loaded_mv = fw89_board()->battery_cutoff_loaded_mv;
+	out->cutoff_floor_mv = fw89_board()->battery_cutoff_floor_mv;
 	out->start_min_mv = fw89_board()->battery_start_min_mv;
 }

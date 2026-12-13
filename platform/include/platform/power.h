@@ -38,7 +38,7 @@ struct power_battery_profile {
 	const struct power_battery_point *curve;
 	unsigned int points;
 	uint16_t cutoff_mv;
-	uint16_t cutoff_loaded_mv; /* the stock's cut-off for a loaded battery */
+	uint16_t cutoff_floor_mv; /* the stock's lowest loaded cut-off: empty at any load */
 	uint16_t start_min_mv;
 };
 void power_battery_profile(struct power_battery_profile *out);

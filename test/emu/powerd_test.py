@@ -27,8 +27,8 @@ discharges by test/host/powerd. Two instances, one after the other:
     4. A charger (faked): "ui: battery N charging", the charging toast. Screenshot.
     5. Low battery (faked voltage): "powerd: alert low", the dialog. Screenshot. OK closes it;
        back above 10 % and low again while the boot screen is up ("ui-alert boot"): the dialog
-       waits for the boot screen to close (T6.4). Then empty:
-       "powerd: alert empty", the countdown dialog (screenshot), the UI's switch-off after it,
+       waits for the boot screen to close (T6.4). Then empty (the idle cut-off, held for 30 s of
+       the phone's time): "powerd: alert empty", the countdown dialog (screenshot), the UI's switch-off after it,
        "powerd: shutdown request", "powerd: sync", "power: off", and in the trace
        SUPPLY_ENABLE_1 = 0x0D, the backlight off, then POWER = POWEROFF.
   charge: the same flash with /data/powerd-test.cfg "start=charger" (the start reason the
@@ -89,7 +89,6 @@ class Gauge:
         bat = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['battery']
         self.curve = [tuple(p) for p in bat['curve']]
         self.cutoff = bat['cutoff_mv']
-        self.cutoff_loaded = bat['cutoff_loaded_mv']
 
     def used(self, mv):
         c = self.curve
@@ -428,9 +427,10 @@ def check_charger(phone, failures):
 
 def check_low_empty(phone, gauge, failures):
     low_mv = gauge.mv_for(4, 10)
-    # Empty is the cut-off, not a level (doc/hw/battery.md facts 19-21); the loaded one, below
-    # the idle one, is empty with the screen lit or dark.
-    empty_mv = min(gauge.cutoff, gauge.cutoff_loaded)
+    # Empty is the cut-off, not a level (doc/hw/battery.md facts 19-21): at the idle cut-off the
+    # estimate and the level are at empty with the screen lit or dark (doc/powerd.md step 6),
+    # after GAUGE_EMPTY_HOLD_MS of the phone's time.
+    empty_mv = gauge.cutoff
     print(f'low: {low_mv} mV = {gauge.percent(low_mv)} %, empty: {empty_mv} mV = '
           f'{gauge.percent(empty_mv)} %', flush=True)
     phone.release_end(0)
@@ -444,7 +444,7 @@ def check_low_empty(phone, gauge, failures):
     check_low_during_boot(phone, gauge, low_mv, failures)
     start = len(phone.log())
     phone.command(f'powerd fake-mv {empty_mv}', rb'powerd: fake-mv -?\d+' + NL)
-    if not expect(phone, rb'powerd: alert empty', start, failures, 'empty: no alert') or \
+    if not expect(phone, rb'powerd: alert empty', start, failures, 'empty: no alert', 120) or \
             not expect(phone, rb'ui: shown \S*\+batteryempty', start, failures,
                        'empty: no battery-empty dialog'):
         return

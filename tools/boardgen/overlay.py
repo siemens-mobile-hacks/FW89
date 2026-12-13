@@ -112,7 +112,7 @@ class Board:
     adc_battery: int
     slider: list = field(default_factory=list)  # (board name, CPU pin)
     card: dict = field(default_factory=dict)    # detect ('high'/'low'), detect_needs_power
-    battery: dict = field(default_factory=dict)  # curve [(mV, used)], cutoff_mv, cutoff_loaded_mv, start_min_mv
+    battery: dict = field(default_factory=dict)  # curve [(mV, used)], cutoff_mv, cutoff_floor_mv, start_min_mv
     stock_ffs: list = field(default_factory=list)  # the stock FFS volumes, sorted by start
     # The stock's PMIC values per type: [(types mask, values)], the unknown identification's
     # last with mask 0.
@@ -344,7 +344,7 @@ def _adc(c, cfg, overlay):
 
 def _battery(c, overlay):
     table = c.table(overlay, 'battery', '')
-    c.only(table, {'curve', 'cutoff_mv', 'cutoff_loaded_mv', 'start_min_mv'}, 'battery.')
+    c.only(table, {'curve', 'cutoff_mv', 'cutoff_floor_mv', 'start_min_mv'}, 'battery.')
     curve = table.get('curve')
     if not isinstance(curve, list) or not 2 <= len(curve) <= BATTERY_POINTS_MAX or not all(
             isinstance(p, list) and len(p) == 2 and all(
@@ -359,9 +359,9 @@ def _battery(c, overlay):
     if points[-1][1] != 0:
         c.fail('"battery.curve" must end at used capacity 0 (full)')
     cutoff = c.int(table, 'cutoff_mv', 'battery.', 2000, points[-1][0])
-    loaded = c.int(table, 'cutoff_loaded_mv', 'battery.', 2000, cutoff)
+    floor = c.int(table, 'cutoff_floor_mv', 'battery.', 2000, cutoff)
     start = c.int(table, 'start_min_mv', 'battery.', 2000, 5000)
-    return {'curve': points, 'cutoff_mv': cutoff, 'cutoff_loaded_mv': loaded, 'start_min_mv': start}
+    return {'curve': points, 'cutoff_mv': cutoff, 'cutoff_floor_mv': floor, 'start_min_mv': start}
 
 
 def _pmic_stock(c, overlay):

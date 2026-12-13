@@ -1132,6 +1132,19 @@ entries the image header allows: a new S75 region needs a header format change.
   alert clears, the UI stops its countdown (the stock sends "empty off"). The owner confirmed
   this on 2026-12-11: FW89 switches off only at the cut-off voltage, as the stock does; no
   level-based empty.
+  *Amended 2026-12-12 (proposed; battery.md facts 37–39; the owner's EL71 switched off at 70 %
+  with its estimate at 3668 mV):* a reading under load no longer meets the stock's loaded cut-off
+  (EL71 3400 mV) by itself. That cut-off allows for the stock's load, and the stock compares a
+  slow, slew-limited average with it while its capacity is above 9 (facts 37–38); FW89's load
+  drops the reading 150–500 mV below the rested voltage. Empty is now, held for 30 s: the
+  reading without load at the idle cut-off, or the estimated rested voltage at the idle cut-off
+  once the level has come down to 0 (at most 1 point a minute, so no jump from 60 % to 0 %); or,
+  held for 10 s, the reading at any load at the floor, the lowest loaded cut-off the stock
+  adapts to (EL71 3210, S75 3190, S68 3180 mV; board key `cutoff_floor_mv` replaces
+  `cutoff_loaded_mv`). The floor keeps a deep discharge or a brown-out during a flash write from
+  happening when the estimate is wrong; it switches off from any level. For the owner: whether
+  the floor is high enough on an aged cell (a reading under load of 3.21 V while writing the FFS)
+  is a hardware question; raising it only moves the switch-off earlier.
 - Charge-only start: the DSP, audiod, mediad and telephony start on a separate thread once END is
   held; the debug console stays usable; removing the charger switches off.
 - Defaults: brightness 5 (D26), backlight 30 s, keypad lock 60 s. *Amended 2026-12-10 (owner):*
