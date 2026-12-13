@@ -137,6 +137,41 @@ not measured.
 G2 comes before calls because the built-in cell already supports GPRS without Docker and GPRS is
 in the request; G3 and G4 need the Osmocom network. The order of G2–G4 is decision 3.
 
+### G3 single-part SMS (2026-12-13)
+
+SieGSM submits text on SAPI 3 with the service centre from the SIM SMSP
+record or layer23 configuration. The modem accepts up to 160 GSM default
+alphabet septets including extension escapes, or 70 UCS-2 characters for
+Cyrillic and other BMP text. The network acknowledges submission with
+RP-ACK. That is the meaning of Sent. It does not prove recipient delivery.
+
+FW89 stores up to 64 messages in `/data/sms`. Each message has an id and
+its own checksummed safefile. The incoming callback saves a message before
+acknowledging it. A full store returns RP memory capacity exceeded. An
+interrupted pending send becomes failed at next startup without resubmitting.
+The telephony status thread publishes the changed id. See
+`services/telephony/include/telephony/sms.h` for the UTF-8 API. Existing
+radio, registration and transmit checks still apply. EF-SMS storage on
+the SIM, multipart messages, binary data, alphanumeric senders and delivery
+reports are outside this implementation.
+
+The isolated debug test `third_party/siegsm/test/emu/gsmnet_sms.py --no-build`
+uses the two-cell setup of the voice pair. The debug console supports
+`fw89 sms send NUMBER WORD` (one UTF-8 token) and `fw89 sms get INDEX`
+(newest first, index zero). Readback explicitly prints the number and
+message, so keep serial captures private. The single-cell built-in network
+cannot forward SMS.
+
+In the two-cell emulator both directions exchanged exact GSM extension
+characters and Cyrillic text. Some attempts failed during SDCCH setup
+before SAPI 3, with MM cause 47 and a failed outgoing record reporting
+cause 21. A fresh send after registration could succeed. The service never
+automatically resends a failed message. A separate S75 boot from the saved
+disposable flash without a SIM retained the unread incoming text and the
+failed outgoing text with error 21. The S68 test image refused to
+transmit with the calibration check failing and did not queue the send.
+There was no physical RF testing.
+
 ### Where the phases stand: G4's traffic channel (2026-12-13)
 
 Layer 1 runs a TCH/F (`third_party/siegsm/platform/gsm-l1/l1_tch.c`, [hw/gsm-l1.md](hw/gsm-l1.md) fact 23,
