@@ -484,7 +484,7 @@ enum {
 static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[2][40];
-	if (i == M_RESCAN) {
+	if (i == M_RESCAN || (i == M_CARD && !fw89_has_card_slot())) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_MUSIC_NOTES;
 		r->label = fw89_tr("settings.rescan");
@@ -504,13 +504,13 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void storage_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.storage"));
-	fw89_list(s, M_COUNT, -1, storage_row, 0);
+	fw89_list(s, fw89_has_card_slot() ? M_COUNT : M_COUNT - 1, -1, storage_row, 0);
 	back_softkeys(s, false);
 }
 
 static void storage_activate(fw89_screen *s, unsigned row) {
 	(void)s;
-	if (row != M_RESCAN)
+	if (row != (fw89_has_card_slot() ? M_RESCAN : M_RESCAN - 1))
 		return;
 	if (fw89_media_rescan() == 0)
 		fw89_toast(fw89_tr("settings.rescanning"), FW89_ICON_MUSIC_NOTES);

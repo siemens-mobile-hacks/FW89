@@ -20,6 +20,7 @@ void platform_board_device(struct platform_board_device *out) {
 	out->chip = FW89_BOARD_CPU_NAME;
 	out->hardware_id = b->hardware_id;
 	out->slider = b->slider_gpios != 0;
+	out->has_card = b->has_card;
 }
 
 size_t platform_board_detection(char *buf, size_t size) {

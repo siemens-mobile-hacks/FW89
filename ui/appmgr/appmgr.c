@@ -11,6 +11,7 @@
 
 #include <fw89/audio.h>
 #include <fw89/bus.h>
+#include <fw89/device.h>
 #include <fw89/media.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
@@ -584,16 +585,18 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	ui_date_short(buf, sizeof(buf), wd, md, mo);
 	ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
 
-	lv_obj_t *card = ui_row(c, UI_SPACE_S);
-	lv_obj_set_style_margin_top(card, UI_SPACE_XS, 0);
-	ui_icon(card, FW89_ICON_SIM_CARD | (ui_status.card ? FW89_ICON_FILL : 0), UI_IS_INLINE,
-	        UI_C_TEXT2);
-	uint64_t free_bytes;
-	if (ui_status.card && ui_card_free(&free_bytes))
-		ui_free_text(buf, sizeof(buf), free_bytes);
-	else
-		snprintf(buf, sizeof(buf), "%s", ui_tr(ui_status.card ? "ui.card_in" : "ui.no_card"));
-	ui_label(card, UI_T_CAPTION, UI_C_TEXT2, buf);
+	if (fw89_has_card_slot()) {
+		lv_obj_t *card = ui_row(c, UI_SPACE_S);
+		lv_obj_set_style_margin_top(card, UI_SPACE_XS, 0);
+		ui_icon(card, FW89_ICON_SIM_CARD | (ui_status.card ? FW89_ICON_FILL : 0), UI_IS_INLINE,
+		        UI_C_TEXT2);
+		uint64_t free_bytes;
+		if (ui_status.card && ui_card_free(&free_bytes))
+			ui_free_text(buf, sizeof(buf), free_bytes);
+		else
+			snprintf(buf, sizeof(buf), "%s", ui_tr(ui_status.card ? "ui.card_in" : "ui.no_card"));
+		ui_label(card, UI_T_CAPTION, UI_C_TEXT2, buf);
+	}
 
 	lv_obj_set_flex_grow(ui_box(c), 1);
 	home_widget(c);

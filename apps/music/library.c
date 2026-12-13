@@ -84,7 +84,8 @@ static void lib_build(fw89_screen *s) {
 		bool scanning = fw89_media_status(&st) == 0 && st.scanning;
 		fw89_empty(s, FW89_ICON_MUSIC_NOTES,
 		        fw89_tr(scanning ? "music.scanning" : "music.no_music"),
-		        scanning ? NULL : fw89_tr("music.no_music_hint"));
+		        scanning ? NULL : fw89_tr(fw89_has_card_slot() ? "music.no_music_hint"
+		                                               : "music.no_music_phone"));
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}

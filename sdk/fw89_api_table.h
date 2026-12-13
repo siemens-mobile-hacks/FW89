@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 200
+#define FW89_API_COUNT 201
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -215,6 +215,7 @@ struct fw89_api {
 	int (*fw89_archive_zip)(const char *path, fw89_archive_cancel cancel, void *ctx);
 	fw89_el (*fw89_java_frame_el)(fw89_screen *s, fw89_el parent, unsigned flags);
 	int (*fw89_java_frame_show)(fw89_screen *s, fw89_el el);
+	bool (*fw89_has_card_slot)(void);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -422,4 +423,5 @@ struct fw89_api {
 		fw89_archive_zip, \
 		fw89_java_frame_el, \
 		fw89_java_frame_show, \
+		fw89_has_card_slot, \
 	}

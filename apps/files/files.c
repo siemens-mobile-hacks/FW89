@@ -10,7 +10,7 @@
 #include "files.h"
 
 /* /data's own folders: the phone's settings, caches and app files, not the user's. */
-static const char *const system_dirs[] = {"apps", "cache", "settings"};
+static const char *const system_dirs[] = {"apps", "cache", "settings", "telephony", "sms"};
 
 struct files *files_of(fw89_screen *s) {
 	return fw89_app_data(fw89_screen_app(s));

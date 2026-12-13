@@ -1024,6 +1024,12 @@ int fw89_sys_reset(void) {
 	return first;
 }
 
+bool fw89_has_card_slot(void) {
+	struct platform_board_device dev;
+	platform_board_device(&dev);
+	return dev.has_card;
+}
+
 void fw89_device_info(struct fw89_device *out) {
 	memset(out, 0, sizeof(*out));
 	struct platform_board_device dev;

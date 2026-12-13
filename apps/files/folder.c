@@ -128,7 +128,7 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void drives_build(fw89_screen *s) {
 	files_front(s);
 	fw89_title(s, fw89_tr("files.name"));
-	fw89_list(s, 2, FW89_ROW_DOUBLE, drives_row, 0);
+	fw89_list(s, fw89_has_card_slot() ? 2 : 1, FW89_ROW_DOUBLE, drives_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 

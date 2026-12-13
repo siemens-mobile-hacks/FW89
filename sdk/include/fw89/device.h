@@ -19,3 +19,6 @@ struct fw89_device {
 };
 
 void fw89_device_info(struct fw89_device *out);
+
+/* True if the phone has a memory card slot, even when no card is inserted. */
+bool fw89_has_card_slot(void);
