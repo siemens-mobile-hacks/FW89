@@ -9,16 +9,16 @@ from pathlib import Path
 import struct
 
 if __package__:
-    from .layout_plan import PARTS, plan
+    from .layout_plan import BODY_LIMIT, MAX_RANGES, PARTS, plan
     from .package import START
 else:
-    from layout_plan import PARTS, plan
+    from layout_plan import BODY_LIMIT, MAX_RANGES, PARTS, plan
     from package import START
 
 # Flash offsets in doc/hw/sgold-flash.md. The middle gap belongs to stock.
 BOOT_END = 0xA0000
 BODY = 0x840000
-LIMIT = 0xFE0000
+LIMIT = BODY_LIMIT
 
 
 def validate(board: str, base: bytes, image: bytes) -> None:
@@ -49,7 +49,9 @@ def write_new(path: Path, data: bytes) -> None:
 
 
 def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = False,
-            restore: Path | None = None, *, after_run: bool = False) -> None:
+            restore: Path | None = None, *, after_run: bool = False, pooled: bool = False) -> None:
+    if pooled and (not verify or not after_run or restore is not None):
+        raise ValueError('pooled layout requires --verify --after-run, OS-only restore is unsafe')
     validate(board, base, image)
     end = START + len(image)
     expected = bytearray(base)
@@ -61,7 +63,10 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
     actual = bytearray(out.read_bytes())
     if len(actual) != len(expected):
         raise ValueError('unexpected fullflash size')
-    if after_run:
+    if pooled:
+        for start, stop in MAX_RANGES:
+            expected[start:stop] = actual[start:stop]
+    elif after_run:
         for *_, ranges in PARTS:
             for start, stop in ranges:
                 expected[start:stop] = actual[start:stop]
@@ -85,13 +90,14 @@ def main():
     action.add_argument('--restore', type=Path, help='restore a verified package into a new file')
     parser.add_argument('--after-run', action='store_true',
                         help='allow stock filesystem edits when verifying or restoring')
+    parser.add_argument('--pooled', action='store_true', help='verify after intentional formatting')
     args = parser.parse_args()
     if args.after_run and not (args.verify or args.restore):
         parser.error('--after-run needs --verify or --restore')
     try:
         image = args.image.read_bytes()
         package(args.board, args.base.read_bytes(), image, args.out, args.verify, args.restore,
-                after_run=args.after_run)
+                after_run=args.after_run, pooled=args.pooled)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     print(f'{args.board} verified {len(image)} image bytes, SHA-256 {hashlib.sha256(image).hexdigest()}')

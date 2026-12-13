@@ -18,7 +18,8 @@ RANGES = ((0x260000, 0x2e0000), (0x2e0000, 0x4e0000), (0x4e0000, 0x800000),
 FILE = 'fw89-check.bin'
 
 
-def exercise(name, flash, directory, phase):
+def exercise(name, flash, directory, phase, *, pooled=False):
+    volumes = ('Data',) if pooled else VOLUMES
     con = Console(name)
     before = flash.read_bytes()
     home = directory / 'sieobex'
@@ -31,13 +32,13 @@ def exercise(name, flash, directory, phase):
     try:
         wait(con, 'fw89_main: ui 0')
         wait(con, 'input: END released')
-        for volume in VOLUMES:
+        for volume in volumes:
             require(f'sgold: /{volume.lower()} mounted' in con.text(), f'unmounted {volume}')
-        require(len(re.findall(r'sieffs: .* records, 0 repaired$', con.text(), re.M)) == 3,
+        require(len(re.findall(r'sieffs: .* records, 0 repaired$', con.text(), re.M)) == (1 if pooled else 3),
                 'unexpected recovery or read-only volume')
         client('connect', con.log.parent / 'serial.pty')
         try:
-            for volume in VOLUMES:
+            for volume in volumes:
                 remote = f'/{volume}/{FILE}'
                 upload = directory / f'{volume}.bin'
                 if phase == 'write':
@@ -61,6 +62,16 @@ def exercise(name, flash, directory, phase):
         run(*EMU, 'stop', name)
     after = (con.log.parent / 'flash.bin').read_bytes()
     require(len(after) == len(before), 'flash size changed')
+    if pooled:
+        from tools.sgold.layout_plan import MAX_BLOCKS, SECTOR
+        require(f'sgold: FW89 pooled {len(MAX_BLOCKS)} sectors' in con.text(), 'missing pool')
+        changed = {at for at in range(0, len(before), SECTOR)
+                   if before[at:at + SECTOR] != after[at:at + SECTOR]}
+        require(changed.issubset(MAX_BLOCKS), 'changed bytes outside pool')
+        require(phase == 'removed' or changed, 'missing NOR changes')
+        flash.write_bytes(after)
+        print(f'PASS S66 pooled storage {phase}', flush=True)
+        return
     for start, end in ((0, 0x260000), (0x800000, 0x1800000)):
         require(before[start:end] == after[start:end], 'changed bytes outside stock storage')
     if phase != 'removed':
