@@ -107,9 +107,9 @@ static void s66_pattern(void) {
 #ifdef FW89_S66_PULSE
 	bool light = ok && hal_s66_light_pulse();
 #else
-	bool light = ok && hal_sgold_light(false) && hal_sgold_light(true);
+	bool light = ok && hal_sgold_light(true);
 #endif
-	syslog(LOG_INFO, "s66: LR38826 %d pattern %d in %u us light %d\n", ready, ok, elapsed, light);
+	syslog(LOG_INFO, "s66: LR38826 %d pattern %d in %u us light %d\n", ready, ok, (unsigned)elapsed, light);
 }
 #endif
 

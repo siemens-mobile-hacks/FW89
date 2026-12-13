@@ -99,7 +99,7 @@ def check_keys(con, name):
 def check_light(trace):
     ids = re.findall(r'\[PMIC\] +READ\[1\] 00: (\w+)', trace)
     writes = re.findall(r'\[PMIC\] WRITE\[1\] (\w+): (\w+)', trace)
-    require(ids == ['FC', 'FC'], f'unexpected PMIC identification: {ids}')
+    require(ids and all(v == 'FC' for v in ids), f'unexpected PMIC identification: {ids}')
     dark = [('0C', '06'), ('12', '00'), ('13', '00'), ('14', '00')]
     if PULSE:
         require(writes == dark + [('14', '20'), ('07', '0D'), ('12', '40'), ('13', '40'),
@@ -111,8 +111,20 @@ def check_light(trace):
         require(len(times) == 2 and 2.98 < float(times[1]) - float(times[0]) < 3.1,
                 f'invalid boost duration: {times}')
         return
-    require(writes == dark * 2 + [('14', '20'), ('12', '40'), ('13', '40')],
-            f'unexpected light writes: {writes}')
+    check_s66_ram_light(trace)
+
+
+def check_s66_ram_light(trace, wake=False):
+    writes = re.findall(r'\[PMIC\] WRITE\[1\] (\w+): (\w+)', trace)
+    on = [('0C', '06'), ('12', '00'), ('13', '00'), ('14', '00'),
+          ('14', '20'), ('07', '0D'), ('12', '40'), ('13', '40')]
+    off = [('12', '00'), ('13', '00'), ('07', '09')]
+    cycles, tail = divmod(len(writes), len(on + off))
+    require(cycles >= 1 and tail == (len(on) if wake else 0), 'missing idle transition')
+    require(writes == (on + off) * cycles + (on if wake else []), f'wrong PMIC writes {writes}')
+    levels = re.findall(r'\[PMIC\] +READ\[1\] 07: (\w+)', trace)
+    require(levels == ['09', '09', '0D', '09'] * cycles + (['09', '09', '0D'] if wake else []),
+            f'wrong supply readbacks {levels}')
 
 
 def run(name, flash):
@@ -129,9 +141,7 @@ def run(name, flash):
         if PULSE:
             require('S66 pulse active=1 restored=1' in log, 'pulse or cleanup failed')
         else:
-            require(log.count('S66 light PMIC ID=fc expected=fc') == 2, 'incomplete light identification')
-            require(log.count('S66 light supply 07=09') == 1, 'missing independent supply reading')
-            require('S66 light read 07=09 12=40 13=40 14=20' in log, 'wrong light readback')
+            require('S66 backlight on 07=0d 12=40 13=40' in log, 'missing verified light enable')
         for expected in ('imgcheck: a ok,', 'imgcheck: b ok,',
                          'board=s66 hwid=333 cpu=26 os=nuttx ram-boot (diagnostic, no flash writer)',
                          'chip 1a00 rev 05, flash cs0 0089:880d 32M cs2 none cs3 none',

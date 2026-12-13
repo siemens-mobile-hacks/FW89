@@ -155,43 +155,19 @@ static void release(void) {
 	hal_mutex_unlock(&bus_lock);
 }
 
-#ifdef FW89_S66_PULSE
-/* S66 RAM NSH only. See doc/hw/pmic-stock-writes.md. */
+#if defined(FW89_S66_PULSE) || defined(FW89_S66_RAM_LIGHT)
+/* S66 RAM diagnostic only. See doc/hw/pmic-stock-writes.md. */
 static bool matches(uint8_t reg, uint8_t expected) {
 	uint8_t value;
 	if (!s66_transfer(reg, &value, true))
 		return false;
 	if (value == expected)
 		return true;
-	hal_log(HAL_LOG_WARN, "S66 pulse %02x=%02x expected=%02x", reg, value, expected);
+	hal_log(HAL_LOG_WARN, "S66 light %02x=%02x expected=%02x", reg, value, expected);
 	return false;
 }
 
-bool hal_s66_light_pulse(void) {
-	if (!fw89_board_is(FW89_PHONE_S66))
-		return false;
-	acquire();
-	bool ready = matches(0, 0xfc) && matches(7, 9) &&
-	             light_write(0x0c, 6) && light_write(0x12, 0) && light_write(0x13, 0) &&
-	             light_write(0x14, 0) && matches(0x0c, 6) && matches(0x12, 0) &&
-	             matches(0x13, 0) && matches(0x14, 0) && light_write(0x14, 0x20);
-	if (ready) {
-		hal_msleep(300);
-		ready = matches(0, 0xfc) && matches(7, 9) && matches(0x14, 0x20);
-	}
-	if (!ready) {
-		release();
-		hal_log(HAL_LOG_WARN, "S66 pulse skipped, no supply write");
-		return false;
-	}
-	hal_log(HAL_LOG_INFO, "S66 pulse ID=fc 07=09 0c=06 12=00 13=00 14=20, 3 seconds");
-	uint8_t enable = 0x0d;
-	bool lit = s66_transfer(7, &enable, false) && matches(7, 0x0d) &&
-	           light_write(0x12, 0x40) && light_write(0x13, 0x40) &&
-	           matches(0x12, 0x40) && matches(0x13, 0x40) && matches(0x14, 0x20);
-	if (lit)
-		hal_msleep(3000);
-
+static bool s66_restore(void) {
 	/* Even an unacknowledged transfer may have reached the PMIC. Execute
 	 * every cleanup step once, regardless of any earlier failure. */
 	uint8_t restore = 9;
@@ -199,16 +175,89 @@ bool hal_s66_light_pulse(void) {
 	bool second = light_write(0x13, 0);
 	bool off = s66_transfer(7, &restore, false);
 	bool verified = matches(7, 9) && matches(0x12, 0) && matches(0x13, 0);
+	return first && second && off && verified;
+}
+
+static bool s66_enable(void) {
+	bool verified = matches(0, 0xfc) && matches(7, 9) &&
+	             light_write(0x0c, 6) && light_write(0x12, 0) && light_write(0x13, 0) &&
+	             light_write(0x14, 0) && matches(0x0c, 6) && matches(0x12, 0) &&
+	             matches(0x13, 0) && matches(0x14, 0) && light_write(0x14, 0x20);
+	if (verified) {
+		hal_msleep(300);
+		verified = matches(0, 0xfc) && matches(7, 9) && matches(0x14, 0x20);
+	}
+	if (!verified) {
+		hal_log(HAL_LOG_WARN, "S66 light skipped, no supply write");
+		return false;
+	}
+#ifdef FW89_S66_PULSE
+	hal_log(HAL_LOG_INFO, "S66 pulse ID=fc 07=09 0c=06 12=00 13=00 14=20, 3 seconds");
+#endif
+	uint8_t enable = 0x0d;
+	bool lit = s66_transfer(7, &enable, false) && matches(7, 0x0d) &&
+	           light_write(0x12, 0x40) && light_write(0x13, 0x40) &&
+	           matches(0x12, 0x40) && matches(0x13, 0x40) && matches(0x14, 0x20);
+	if (!lit) {
+		bool restored = s66_restore();
+		hal_log(HAL_LOG_WARN, "S66 enable failed restored=%d", restored);
+	}
+	return lit;
+}
+
+#ifdef FW89_S66_PULSE
+bool hal_s66_light_pulse(void) {
+	if (!fw89_board_is(FW89_PHONE_S66))
+		return false;
+	acquire();
+	bool lit = s66_enable();
+	if (lit)
+		hal_msleep(3000);
+	bool clean = lit && s66_restore();
 	release();
-	bool clean = first && second && off && verified;
 	hal_log(lit && clean ? HAL_LOG_INFO : HAL_LOG_WARN,
 	        "S66 pulse active=%d restored=%d", lit, clean);
 	return lit && clean;
 }
+#else
+/* Only a successful initial enable lets the key thread arm idle/wake.
+ * Latch a fault to prevent automatic retries after any failed transaction. */
+static volatile bool armed;
+static bool active, failed;
+
+bool hal_s66_light_armed(void) {
+	return armed;
+}
+
+static bool s66_set(bool on) {
+	if (failed)
+		return false;
+	if (active == on)
+		return true;
+	bool ok = on ? s66_enable() : s66_restore();
+	if (!ok) {
+		failed = true;
+		armed = false;
+		hal_log(HAL_LOG_WARN, "S66 backlight %s failed", on ? "enable" : "restore");
+		return false;
+	}
+	active = on;
+	armed = true;
+	hal_log(HAL_LOG_INFO, "S66 backlight %s", on ? "on 07=0d 12=40 13=40" : "off 07=09 12=00 13=00");
+	return true;
+}
+#endif
 #endif
 
 bool hal_sgold_light(bool on) {
 	acquire();
+#ifdef FW89_S66_RAM_LIGHT
+	if (fw89_board_is(FW89_PHONE_S66)) {
+		bool ok = s66_set(on);
+		release();
+		return ok;
+	}
+#endif
 	uint8_t id;
 	bool m75 = fw89_board_is(FW89_PHONE_M75);
 	bool sirius = m75 || fw89_board_is(FW89_PHONE_CX75);

@@ -88,8 +88,8 @@ def compare(name, path, screen, profile):
     require(digest == GOLDENS[profile if screen == 'idle' else screen], f'unexpected {screen} pixels: {digest}, see {out}')
 
 
-def wait(con, pattern, offset=0):
-    deadline = time.monotonic() + 20
+def wait(con, pattern, offset=0, timeout=20):
+    deadline = time.monotonic() + timeout
     while True:
         log = con.text()[offset:]
         require(not re.search(FAULT, log), f'guest fault: {log[-320:]}')
@@ -155,7 +155,10 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         require(f'ram={ram}M' in log, 'unexpected SDRAM')
         require('FIQ selftest OK' in log and 'diagnostic, no flash writer' in log, 'wrong build')
         require(f'sgold: display {panel} 132x176' in log, 'incorrect panel')
-        if profile == 's66':
+        if profile == 's66' and payload:
+            wait(con, 'S66 backlight on 07=0d 12=40 13=40')
+            wait(con, 'S66 backlight off 07=09 12=00 13=00', timeout=80)
+        elif profile == 's66':
             require('S66 light PMIC ID=fc expected=fc' in log, 'missing light identification')
             require(log.count('S66 light supply 07=09') == 1, 'missing independent supply reading')
             require('S66 light read 07=09 12=40 13=40 14=20' in log, 'wrong light readback')
@@ -182,6 +185,8 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         for step in range(cycles):
             press('kp_enter', 'menu')
             if step == 0:
+                if profile == 's66' and payload:
+                    wait(con, 'S66 backlight on', con.text().index('S66 backlight off'))
                 compare(name, path, 'menu', profile)
             press('up', 'menu')
             if step == 0:
@@ -220,7 +225,11 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     if sirius:
         expected = ['0C: 06', '12: 00', '13: 00', '14: 00', '14: 38',
                     '12: 40' if profile == 'cx75' else '12: 20']
-    require(writes == expected, f'wrong backlight or extra PMIC writes: {writes[:12]}')
+    if profile == 's66' and payload:
+        from sgold_nsh import check_s66_ram_light
+        check_s66_ram_light(trace, wake=True)
+    else:
+        require(writes == expected, f'wrong backlight or extra PMIC writes: {writes[:12]}')
     intervals = wadog_intervals(trace)
     require(intervals and min(intervals) >= WINDOW_S[0] and max(intervals) <= WINDOW_S[1],
             f'watchdog gap: {intervals[:5]}')

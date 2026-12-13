@@ -9,6 +9,9 @@ bool hal_sgold_display_init(void);
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
 bool hal_sgold_light(bool on);
+#ifdef FW89_S66_RAM_LIGHT
+bool hal_s66_light_armed(void);
+#endif
 #ifdef FW89_S66_PULSE
 bool hal_s66_light_pulse(void);
 #endif

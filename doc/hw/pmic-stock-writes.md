@@ -253,3 +253,12 @@ stock shutdown trace sgp-stock the idle fade ends with 12=00, 13=00,
 uses this order after three seconds or immediately on readback failure.
 It checks the restored register values. No supply writes are added to
 the normal NSH, UI or flash images.
+
+### S66 RAM shell and regular RAM NSH
+
+On the physical S66, 765c140d lit the pattern for the pulse, then reported
+`active=1 restored=1`. The S66 RAM shell and regular RAM NSH use the same
+guards and cleanup. The input thread turns the light off after 15 seconds
+idle. A key still reaches its consumer and wakes the light. Failed transfers
+disable automatic attempts for the rest of that boot. Other models and
+flash builds do not use this boost path.
