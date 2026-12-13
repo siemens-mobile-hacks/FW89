@@ -154,6 +154,25 @@ def exercise(name, flash):
     print(f'app watchdog {sum(gaps):.1f}s, longest gap {max(gaps):.3f}s')
 
 
+def reject_bad_stream(name, base, image, tmp):
+    # Flip one payload byte in the disposable input. The S66 data and descriptors stay intact.
+    changed = bytearray(base)
+    changed[0x11A888D] ^= 1
+    flash = tmp / 'unsupported.bin'
+    package('s66', changed, image, flash)
+    con = Console(name)
+    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+        '--sim', 'none', '--trace-io', 'DSP,SCU', '--trace-time')
+    try:
+        wait(con, 'fw89_main: ui 0')
+        require('fw89_main: dsp -' in con.text(), 'damaged DSP stream accepted')
+    finally:
+        run(*EMU, 'stop', name)
+    package('s66', changed, image, con.log.parent / 'flash.bin', verify=True)
+    trace = (con.log.parent / 'trace.log').read_text(errors='replace')
+    require('[DSP] WRITE' not in trace, 'DSP writes before validation')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['s66'], required=True)
@@ -169,6 +188,7 @@ def main():
         package('s66', base, image, flash)
         package('s66', base, image, flash, restore=original)
         require(original.read_bytes() == base, 'restoration mismatch')
+        reject_bad_stream(args.name + '-bad', base, image, Path(tmp))
         try:
             exercise(args.name, flash)
         finally:
