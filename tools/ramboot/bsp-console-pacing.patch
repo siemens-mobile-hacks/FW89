@@ -1,0 +1,73 @@
+--- a/bsp/host/src/hostCommands.ts
++++ b/bsp/host/src/hostCommands.ts
+@@ -131,0 +132,2 @@
++const KEY_GAP_MS = 4;
++const LINE_GAP_MS = 50;
+@@ -140,0 +143,21 @@
++	let stopped = false;
++	let afterCR = false;
++
++	// At 1625000 baud an eight-byte RX FIFO fills in 49 us. A completed host
++	// write does not mean the phone drained it. Pace terminal text only.
++	const send = async (keys: Buffer) => {
++		if (!raw)
++			return currentPort().write(keys);
++		for (const byte of keys) {
++			if (stopped)
++				return;
++			// A CRLF pair can straddle stdin events. Enter sends one CR.
++			const skip = afterCR && byte === 0x0A;
++			afterCR = byte === 0x0D;
++			if (skip)
++				continue;
++			const enter = afterCR || byte === 0x0A;
++			await currentPort().write(Buffer.from([enter ? 0x0D : byte]));
++			await delay(enter ? LINE_GAP_MS : KEY_GAP_MS);
++		}
++	};
+@@ -142,0 +166 @@
++		stopped = true;
+@@ -154 +178 @@
+-		writes = writes.then(() => currentPort().write(keys)).catch((error: unknown) => {
++		writes = writes.then(() => send(keys)).catch((error: unknown) => {
+--- a/bsp-boot-input.patch
++++ b/bsp-boot-input.patch
+@@ -14 +14 @@
+-@@ -127,12 +127,51 @@
++@@ -127,12 +127,75 @@
+@@ -20,0 +21,2 @@
+++const KEY_GAP_MS = 4;
+++const LINE_GAP_MS = 50;
+@@ -29,0 +32,21 @@
+++	let stopped = false;
+++	let afterCR = false;
+++
+++	// At 1625000 baud an eight-byte RX FIFO fills in 49 us. A completed host
+++	// write does not mean the phone drained it. Pace terminal text only.
+++	const send = async (keys: Buffer) => {
+++		if (!raw)
+++			return currentPort().write(keys);
+++		for (const byte of keys) {
+++			if (stopped)
+++				return;
+++			// A CRLF pair can straddle stdin events. Enter sends one CR.
+++			const skip = afterCR && byte === 0x0A;
+++			afterCR = byte === 0x0D;
+++			if (skip)
+++				continue;
+++			const enter = afterCR || byte === 0x0A;
+++			await currentPort().write(Buffer.from([enter ? 0x0D : byte]));
+++			await delay(enter ? LINE_GAP_MS : KEY_GAP_MS);
+++		}
+++	};
+@@ -31,0 +55 @@
+++		stopped = true;
+@@ -43 +67 @@
+-+		writes = writes.then(() => currentPort().write(keys)).catch((error: unknown) => {
+++		writes = writes.then(() => send(keys)).catch((error: unknown) => {
+@@ -67 +91 @@
+-@@ -198,7 +237,9 @@
++@@ -198,7 +261,9 @@
+@@ -78 +102 @@
+-@@ -250,6 +291,7 @@
++@@ -250,6 +315,7 @@

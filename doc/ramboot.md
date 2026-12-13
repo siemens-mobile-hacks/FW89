@@ -444,6 +444,18 @@ default level (1 of 20, which maps to step 2). Its top step is the stock's maxim
 
 ## Hardware kit serial upload
 
+The kit's BSP console, boot.sh and ram89 share a keyboard handler. At 1625000 baud
+the eight-byte receive FIFO fills in 49 µs. The host spaces terminal bytes by
+4 ms and pauses for 50 ms after Enter to give the phone time to drain it.
+CR, LF and CRLF each send one CR. Ctrl-C or Ctrl-] cancels queued text.
+Binary uploads and piped input keep their original timing.
+
+For an older kit with the unpaced BSP keyboard patch, apply
+`patch -p1 -d /path/to/FW89-hw < tools/ramboot/bsp-console-pacing.patch`
+once. This updates the live host and its companion patch. A loader refresh
+leaves both intact. Run `python3 tools/ramboot/check_console.py --kit /path/to/FW89-hw`
+to check terminal handling without a phone. Reconnect any open session.
+
 Run `./el71.sh fw89`, `./s75.sh fw89` or `./s68.sh fw89` in the hardware kit as before.
 The full image (including `./s68.sh fw89-cs2`) uses ram89. The port, speed, progress and
 interactive console stay on the same cable. For the original 4 KiB transfer use, for example,
