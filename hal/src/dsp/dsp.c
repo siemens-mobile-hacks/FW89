@@ -13,6 +13,9 @@
 #include <hal/dsp.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
+#ifdef FW89_BOARD_CPU_PMB8875
+#define FW89_REGS_PMB8875
+#endif
 #include <pmb887x.h>
 
 #define SHARED ((volatile uint16_t *)DSP_RAM_BASE)
@@ -26,6 +29,7 @@
 #define START_TIMEOUT_US  100000u
 #define RECORD_TIMEOUT_US 20000u
 
+#ifndef FW89_BOARD_CPU_PMB8875
 #define CON2_FIELDS   (CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL)
 #define CON2_RUNNING  (CGU_CON2_DSP_CLKSEL_PHASE1 | CGU_CON2_MS_CLKSEL_PLL)
 #define CON2_GATED    (CGU_CON2_DSP_CLKSEL_DISABLE | CGU_CON2_MS_CLKSEL_DISABLE_01)
@@ -35,6 +39,7 @@ static struct {
 	hal_irq_handler_t handler;
 	void *arg;
 } lines[HAL_DSP_IRQ_LINES];
+#endif
 
 static bool wait_flags_clear(uint16_t flags, uint32_t timeout_us) {
 	uint64_t start = hal_time_us();
@@ -67,6 +72,7 @@ static int wait_mask_rom(uint16_t *mask) {
 	return 0;
 }
 
+#ifndef FW89_BOARD_CPU_PMB8875
 void hal_dsp_clock(bool on) {
 	hal_irqstate_t state = hal_irq_save();
 
@@ -117,13 +123,23 @@ bool hal_dsp_active(void) {
 	return (CGU_STAT & CGU_STAT_DSP_CLK) != 0;
 }
 
+#endif
+
 int hal_dsp_start(uint16_t *mask) {
 	DSP_CLC = 1u << MOD_CLC_RMC_SHIFT;
+#ifndef FW89_BOARD_CPU_PMB8875
 	hal_dsp_clock(true);
+#endif
+	/* PMB8875 is already on its stock PLL (doc/hw/sgold-s66-dsp.md). */
 	SCU_DSP_INT = 0;
+#ifdef FW89_BOARD_CPU_PMB8875
+	if (!wait_flags_clear(BOOT_FLAG, START_TIMEOUT_US))
+		return -ETIMEDOUT;
+#endif
 	return wait_mask_rom(mask);
 }
 
+#ifndef FW89_BOARD_CPU_PMB8875
 int hal_dsp_reset(uint16_t *mask) {
 	DSP_CLC = 1u << MOD_CLC_RMC_SHIFT;
 	hal_dsp_clock(true);
@@ -134,6 +150,8 @@ int hal_dsp_reset(uint16_t *mask) {
 	SCU_RST_REQ = 0;
 	return wait_mask_rom(mask);
 }
+
+#endif
 
 static int boot_submit(void) {
 	DSP_COM_SET = BOOT_FLAG;
@@ -219,6 +237,7 @@ void hal_dsp_signal(uint16_t mask) {
 	SCU_DSP_INT = 0;
 }
 
+#ifndef FW89_BOARD_CPU_PMB8875
 static void dsp_irq(int irq, void *arg) {
 	unsigned int line = (unsigned int)(irq - VIC_SCU_DSP0_IRQ);
 
@@ -256,3 +275,4 @@ void hal_dsp_irq_enable(unsigned int line, bool enable) {
 		SCU_DSP_SRC(line) = MOD_SRC_CLRR;
 	}
 }
+#endif

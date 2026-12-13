@@ -151,9 +151,9 @@ static void start_mediad(void) {
 
 /* The DSP, audiod and mediad: before the UI, or after charge-only mode (END held). */
 static void start_rest(void) {
-#ifndef FW89_SGOLD_FULL
 	printf("fw89_main: dsp %d\n", dsp_init());
 	fflush(stdout);
+#ifndef FW89_SGOLD_FULL
 	start_audiod();
 #endif
 	start_mediad();

@@ -32,3 +32,9 @@ are seconds of guest time. No image or stream is distributed here.
    A12723CA reads FFFB at F600100A after sending command 5 there.
    A boot flag acknowledgement alone does not qualify the later command
    mailbox, PCM, power-down or any audio route.
+
+A run of the S66 application image with the preserved control and the
+same flags gave an identical sequence of 5,429 writes to the DSP and
+SCU_DSP_INT through the end of the shared clear. Compare address and
+value in order, beginning at the first DSP_CLC write. The mask, each
+record and branch acknowledged, and javad, mediad and the UI started.
