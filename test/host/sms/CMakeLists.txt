@@ -14,16 +14,16 @@ target_link_options(test_sms_store PRIVATE -fsanitize=address,undefined)
 target_link_libraries(test_sms_store PRIVATE pthread)
 add_test(NAME telephony.sms_store COMMAND test_sms_store)
 
-add_executable(test_ussd test_ussd.c "${FW89_ROOT}/services/telephony/src/ussd.c")
-target_include_directories(test_ussd PRIVATE "${FW89_ROOT}/services/telephony/include"
+add_executable(test_fw89_ussd test_ussd.c "${FW89_ROOT}/services/telephony/src/ussd.c")
+target_include_directories(test_fw89_ussd PRIVATE "${FW89_ROOT}/services/telephony/include"
 	"${FW89_ROOT}/services/telephony/src" "${FW89_ROOT}/lib/bus/include"
 	"${SIEGSM}/third_party/osmocom/port/nuttx/api")
-target_compile_definitions(test_ussd PRIVATE _POSIX_C_SOURCE=200809L)
-target_compile_options(test_ussd PRIVATE -g -Wall -Wextra -Wpedantic -Werror
+target_compile_definitions(test_fw89_ussd PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(test_fw89_ussd PRIVATE -g -Wall -Wextra -Wpedantic -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
-target_link_options(test_ussd PRIVATE -fsanitize=address,undefined)
-target_link_libraries(test_ussd PRIVATE pthread)
-add_test(NAME telephony.ussd COMMAND test_ussd)
+target_link_options(test_fw89_ussd PRIVATE -fsanitize=address,undefined)
+target_link_libraries(test_fw89_ussd PRIVATE pthread)
+add_test(NAME telephony.ussd COMMAND test_fw89_ussd)
 
 add_executable(test_sms_dat test_sms_dat.c
 	"${FW89_ROOT}/services/telephony/src/sms_book.c" "${FW89_ROOT}/services/telephony/src/sms_dat.c"
