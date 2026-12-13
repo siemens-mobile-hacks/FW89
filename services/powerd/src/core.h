@@ -161,6 +161,9 @@ uint32_t policy_tick(struct policy *p, uint32_t now);
 /* A new battery state; empty_mv: at or below the cut-off, the only "empty" whatever the level
  * (doc/hw/battery.md facts 19-21). */
 uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charging, uint32_t now);
+/* Update the previous published battery state. Negative raw means the ADC read failed. */
+uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery *b, int raw,
+        enum power_charger charger, bool loaded, uint32_t now);
 /* Milliseconds until policy_tick() has something to do; UINT32_MAX for nothing. */
 uint32_t policy_wait_ms(const struct policy *p, uint32_t now);
 /* The backlight level for the current screen state. */
