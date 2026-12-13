@@ -116,3 +116,9 @@ target_compile_options(test_sgold_stop PRIVATE -g -O1 -Wall -Wextra -Wpedantic -
 	${FW89_HAL_SANITIZE})
 target_link_options(test_sgold_stop PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_sgold_stop COMMAND test_sgold_stop)
+
+add_executable(test_s66_sdram test_s66_sdram.c)
+target_include_directories(test_s66_sdram PRIVATE "${FW89_ROOT}/hal/src/boot")
+target_compile_options(test_s66_sdram PRIVATE -Wall -Wextra -Werror ${FW89_HAL_SANITIZE})
+target_link_options(test_s66_sdram PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_s66_sdram COMMAND test_s66_sdram)

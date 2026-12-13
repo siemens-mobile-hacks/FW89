@@ -9,6 +9,7 @@
 #include <pmb887x.h>
 
 #include "boot-internal.h"
+#include "s66_sdram.h"
 
 #ifndef FW89_SGOLD_ONLY
 static const struct fw89_board_dies s66_dies[] = {
@@ -190,9 +191,9 @@ HAL_RAMFUNC void hal_sgold_clocks(void) {
 /* The S66 cable preloader uses controller 0 at CAS3. The cold-start pass
  * (hal_sgold_start) changes controllers and mode and would destroy the payload.
  * Preserve the BSP layout and use its live-SDRAM handshake. See sgold-startup.md. */
-static HAL_ALWAYS_INLINE bool s66_ram_layout(void) {
+static HAL_ALWAYS_INLINE bool s66_ram_layout(uint32_t expected) {
 	return EBU_ADDRSEL(1) == 0xA8000041 && EBU_BUSCON(1) == 0x30700200 &&
-	       EBU_SDRMCON(0) == 0x0087CFFF && EBU_SDRMOD(0) == 0x33 &&
+	       EBU_SDRMCON(0) == expected && EBU_SDRMOD(0) == 0x33 &&
 	       (EBU_SDRMREF(0) & EBU_SDRMREF_REFRESHC) == 6 &&
 	       !(EBU_SDRSTAT(0) & EBU_SDRSTAT_SDRM_BUSY);
 }
@@ -207,7 +208,7 @@ static bool report_reg(const char *name, uint32_t value, bool accepted) {
 
 /* Capture each guarded field once. Mark the exact failing fields before any
  * transition. No bus-dependent code or logging inside the switch itself. */
-bool hal_s66_ram_ready(const struct fw89_board *board) {
+bool hal_s66_ram_ready(const struct fw89_board *board, uint32_t *expected) {
 	uint32_t chip = SCU_CHIPID, osc = CGU_OSC, con1 = CGU_CON1, con2 = CGU_CON2;
 	uint32_t cs0 = EBU_ADDRSEL(0), bus0 = EBU_BUSCON(0), cs4 = EBU_ADDRSEL(4);
 	uint32_t cs1 = EBU_ADDRSEL(1), bus1 = EBU_BUSCON(1), cs5 = EBU_ADDRSEL(5);
@@ -231,16 +232,17 @@ bool hal_s66_ram_ready(const struct fw89_board *board) {
 	ok &= report_reg("\r\nS66 cs1", cs1, cs1 == 0xA8000041);
 	ok &= report_reg(" bus1", bus1, bus1 == 0x30700200);
 	ok &= report_reg(" cs5", cs5, !(cs5 & 1));
-	ok &= report_reg("\r\nS66 timing", timing, timing == 0x0087CFFF);
+	ok &= report_reg("\r\nS66 timing", timing, s66_loader_timing(timing));
 	ok &= report_reg(" mode", mode, mode == 0x33);
 	ok &= report_reg(" ref", ref, (ref & EBU_SDRMREF_REFRESHC) == 6);
 	ok &= report_reg(" stat", stat, !(stat & EBU_SDRSTAT_SDRM_BUSY));
 	hal_usart0_puts("\r\n");
 	hal_usart0_flush();
+	*expected = timing;
 	return ok;
 }
 
-HAL_RAMFUNC void hal_s66_ram_clocks(void) {
+HAL_RAMFUNC void hal_s66_ram_clocks(uint32_t expected) {
 	/* As on the flash path, keep NOR on the protected asynchronous window. */
 	EBU_BUSCON(4) = 0x80520637;
 	EBU_BUSAP(4) = 0xFFFFFFFF;
@@ -252,7 +254,7 @@ HAL_RAMFUNC void hal_s66_ram_clocks(void) {
 	for (unsigned n = 100000; !(SCU_EBUCLC2 & BIT(SCU_EBUCLC2_READY_SHIFT)); --n)
 		require_ready(n != 0);
 	hal_boot_sdram_self_refresh(false);
-	require_ready(s66_ram_layout() && CGU_CON1 == 0x00220002 && CGU_CON2 == 0x2000E122);
+	require_ready(s66_ram_layout(expected) && CGU_CON1 == 0x00220002 && CGU_CON2 == 0x2000E122);
 }
 #endif
 

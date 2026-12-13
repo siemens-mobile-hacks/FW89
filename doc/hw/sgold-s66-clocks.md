@@ -146,11 +146,21 @@ The S66 flash code's cold SDRAM setup would reinitialize live storage.
 
 | Field | Cable, retained | Stock cold setup |
 | --- | --- | --- |
-| SDRMCON | 0087CFFF | 20D52070 |
+| SDRMCON | 0087CFFF in the emulator | 20D52070 |
 | CRAS / CRP / CRCD | 15 / 3 / 3 | 0 / 0 / 0 |
 | CRFSH / CRSC / CRC during initialization | 15 / 3 / 7 | 7 / 0 / 5 |
 | Burst length / CAS | 8 / 3 | 8 / 2 |
 | Refresh count, units of 64 cycles | 6 | 25 |
+
+The pinned loader (SHA-256 `9a300cb94fea0c3590958586dc44a529eba117f92fec7905d9fc8fb48926965c`)
+probes AWIDTH 0–3 and keeps the first width giving the largest address
+space. For a 23-bit result it sets BANKM to 2 and mirrors AWIDTH in
+PAGEM. At offsets 5F4–624 the binary combines 0087CFFF with the width
+times 81000 (hex). The only possible words are 0087CFFF, 008FDFFF,
+0097EFFF and 009FFFFF. FW89 checks that equation before the switch
+and requires the identical incoming word afterward. It does not set
+or probe a new geometry. The 8 MiB window, controller, CAS mode and
+refresh count are checked separately.
 
 The BSP `loaders/flasher89/src/clocks.c` live switch keeps those
 conservative memory settings on PMB8875. It skips its PMB8876 208 MHz
