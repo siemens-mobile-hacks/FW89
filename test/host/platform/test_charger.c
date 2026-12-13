@@ -66,6 +66,12 @@ void hal_mutex_lock(hal_mutex_t *m) {
 	m->opaque[0] = 1;
 }
 
+bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
+	(void)timeout_ms;
+	hal_mutex_lock(m);
+	return true;
+}
+
 void hal_mutex_unlock(hal_mutex_t *m) {
 	CHECK(m->opaque[0] == 1);
 	m->opaque[0] = 0;

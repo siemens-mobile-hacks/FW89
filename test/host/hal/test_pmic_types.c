@@ -71,6 +71,12 @@ void hal_mutex_lock(hal_mutex_t *m) {
 	(void)m;
 }
 
+bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
+	(void)timeout_ms;
+	hal_mutex_lock(m);
+	return true;
+}
+
 void hal_mutex_unlock(hal_mutex_t *m) {
 	(void)m;
 }
@@ -211,6 +217,12 @@ static void run(uint8_t id) {
 	EXPECT(hal_pmic_script_write(D1094XX_SUPPLY_ENABLE_1, 0) == -EPERM, "script outside 0x40-0x5C");
 	EXPECT(hal_pmic_script_write(D1094XX_SWITCH_MUX_5, 0) == 0, "audio off");
 	nlog = script_at;
+	EXPECT(hal_pmic_inhibit_sim() == 0, "inhibit card power for restart");
+	const uint8_t on[][2] = {{D1094XX_SUPPLY_ENABLE_1, 0x1D}};
+	EXPECT(hal_pmic_write(on[0][0], on[0][1]) == -EPERM, "card re-enable blocked");
+	EXPECT(hal_pmic_update(on[0][0], 0x10, 0x10) == -EPERM, "card update blocked");
+	EXPECT(hal_pmic_write_seq(on, 1) == -EPERM, "card sequence blocked");
+	EXPECT(nlog == script_at, "inhibited card enables reached the bus");
 	EXPECT(hal_pmic_switch_off_supplies() == 0, "switch-off");
 	EXPECT(log_[nlog - 1].reg == D1094XX_SUPPLY_ENABLE_1 && log_[nlog - 1].value == e->card_off,
 	        "id 0x%02x: switch-off 0x%02x", id, log_[nlog - 1].value);

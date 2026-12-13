@@ -173,6 +173,12 @@ void hal_mutex_lock(hal_mutex_t *m) {
 	(void)m;
 }
 
+bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
+	(void)timeout_ms;
+	hal_mutex_lock(m);
+	return true;
+}
+
 void hal_mutex_unlock(hal_mutex_t *m) {
 	(void)m;
 }

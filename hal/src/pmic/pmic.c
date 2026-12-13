@@ -26,7 +26,7 @@
 #define IRQ_MASK_1_START 0x0Au
 #define IRQ_MASK_2_START 0x40u
 static hal_mutex_t lock;
-static bool initialized, id_read;
+static bool initialized, id_read, sim_inhibited;
 static uint8_t id;
 
 int hal_pmic_init(void) {
@@ -66,13 +66,31 @@ int hal_pmic_read(uint8_t reg, uint8_t *value) {
 	return ret;
 }
 
+int hal_pmic_inhibit_sim(void) {
+	if (!initialized)
+		return -EINVAL;
+	if (!hal_mutex_timedlock(&lock, 100))
+		return -ETIMEDOUT;
+	sim_inhibited = true;
+	hal_mutex_unlock(&lock);
+	return 0;
+}
+
+/* Called under lock. The BSP calls the SIM supply audio A (doc/hw/sim.md fact 1). */
+static int write_locked(uint8_t reg, uint8_t value) {
+	if (sim_inhibited && reg == D1094XX_SUPPLY_ENABLE_1 &&
+	        (value & D1094XX_SUPPLY_ENABLE_1_VAUDREGA_EN))
+		return -EPERM;
+	return hal_i2c_write_reg(PMIC, reg, value);
+}
+
 int hal_pmic_write(uint8_t reg, uint8_t value) {
 	if (!initialized)
 		return -EINVAL;
 	if (reg == D1094XX_CHARGE_CONTROL)
 		return -EPERM;
 	hal_mutex_lock(&lock);
-	int ret = hal_i2c_write_reg(PMIC, reg, value);
+	int ret = write_locked(reg, value);
 	hal_mutex_unlock(&lock);
 	return ret;
 }
@@ -87,7 +105,7 @@ int hal_pmic_update(uint8_t reg, uint8_t mask, uint8_t bits) {
 	hal_mutex_lock(&lock);
 	int ret = hal_i2c_read_reg(PMIC, reg, &v, 1);
 	if (ret == 0)
-		ret = hal_i2c_write_reg(PMIC, reg, (uint8_t)((v & ~mask) | (bits & mask)));
+		ret = write_locked(reg, (uint8_t)((v & ~mask) | (bits & mask)));
 	hal_mutex_unlock(&lock);
 	return ret;
 }
@@ -102,7 +120,7 @@ int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n) {
 			return -EPERM;
 	hal_mutex_lock(&lock);
 	for (size_t i = 0; i < n && ret == 0; i++)
-		ret = hal_i2c_write_reg(PMIC, regs[i][0], regs[i][1]);
+		ret = write_locked(regs[i][0], regs[i][1]);
 	hal_mutex_unlock(&lock);
 	return ret;
 }

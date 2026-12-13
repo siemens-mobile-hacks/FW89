@@ -16,6 +16,7 @@
 #include <platform/dsp.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
+#include <platform/sim.h>
 
 #include "../dsp/stream.h"
 #include "eelite.h"
@@ -188,6 +189,13 @@ void power_off_with_console_drain(void) {
 /* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
 void power_restart(void) {
 	dsp_pcm_shutdown();
+	/* Allow one SIM answer timeout. A reset must not interrupt a live exchange. */
+	int sim = sim_prepare_reset(2000);
+	if (sim < 0) {
+		hal_log(HAL_LOG_ERR, "power: restart: SIM shutdown failed (%d), switching off", sim);
+		power_off();
+	}
+	hal_log(HAL_LOG_INFO, "power: restart: SIM %s", sim ? "supply off" : "inactive");
 	if (display_backlight_prepare_reset() < 0) {
 		hal_log(HAL_LOG_ERR, "power: restart: boost not confirmed off, switching off");
 		power_off();
