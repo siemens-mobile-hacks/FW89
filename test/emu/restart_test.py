@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Restart in the emulator, on one board (doc/hw/watchdog.md facts 24-31, D20).
+"""Restart in the emulator, on one board (doc/hw/watchdog.md facts 24-34, D20).
 
   ram:   the RAM-boot debug payload loaded over the cable (FW89_RAM_LOADER). Restart
          from the idle screen's END menu (EL71, S68; the S75's RAM boot has no display, so
          `fw89 restart` there). Afterwards the stock firmware starts from the flash: the boot ROM
-         runs again (SCU_BOOT_FLAG = 1) and the stock takes PM_WADOG over (0x0D00, 0x0F00). How
-         far it gets after that the emulator can't show: after any SCU reset, its own included,
-         the emulated stock stalls (doc/emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md);
-         its later toggles are only printed. --sdcard keeps the card attached across the reset.
-         A pass with a patched --base does not imply the stock reached the SD hook.
+         runs again (SCU_BOOT_FLAG = 1) and the stock takes PM_WADOG over (0x0D00, 0x0F00).
+         On EL71 and S68, require the stock to keep servicing the watchdog for six guest
+         seconds. Reject a PMIC switch-off request, rapid shutdown loop or second reset.
+         The S75 check ends at takeover. --sdcard keeps the card attached across reset.
+         Watchdog activity alone cannot prove that the SD hook or the UI ran.
   flash: the debug flash image; `fw89 restart`, then FW89 starts again ("fw89_main: start").
 
 In both, before the reset: the line "power: restart: SCU reset as the stock's (...)" reached the
@@ -17,12 +17,11 @@ console whole (the console is drained before the reset), and the trace shows the
 sequence: PM_WADOG low with its last edge at least 450 ms (trace time) before SCU_RST_CON = 0;
 RF_CLK parked (0x100, 0x500, 0x2100, 0x100); EBU_BUSCON0/2 = 0x80520600 and BUSAP0/2 the board's
 restart timing; CGU_CON1-3 = 0; SCU_BOOT_FLAG = 0, then SCU_RST_CON = 0. The RAM mode also prints
-the stock's restart-record slot at SRAM 0x80000 as FW89 leaves it (watchdog.md fact 31). EL71 and
+the first SRAM slot at 0x80000 before requesting restart (watchdog.md fact 31). EL71 and
 S68 RAM: two `fw89 powerd set brightness` (a settings file written on powerd's thread) before the
 menu's restart, and debug builds log powerd's stack high-water mark after its sync; the test
-prints it and fails if less than 2 KiB stays free. The emulator holds END at every start, so a
-stock that needs the key held is not tested (doc/research/emulator-audit.md, "END held at
-startup"); nor is the PMIC window (doc/emu-gaps/2026-12-11-restart-hides-pmic-window.md). Every
+prints it and fails if less than 2 KiB stays free. END is released before the menu restart. The emulator
+doesn't model the physical PMIC window (doc/emu-gaps/2026-12-11-restart-hides-pmic-window.md). Every
 instance is stopped. On EL71 check the final VBOOST shutdown and readback before the reset.
 
   test/emu/restart_test.py --board el71|s75|s68 [--mode ram|flash] [--name N] [--no-build]
@@ -36,7 +35,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
+from power_test import EMU, PMIC_POWER, POWEROFF, ROOT, Phone, emu_ok, run  # noqa: E402
 from ramboot_test import SPEED, UI_UP, boot  # noqa: E402
 
 SHORT_MS = 120
@@ -56,6 +55,8 @@ RESET_BUSAP = {'el71': 0xFFFFFFFF, 's68': 0xFFFFFFFF, 's75': 0x88F21000}
 CGU_CON = (0xF45000A8, 0xF45000AC, 0xF45000B4)
 SCU_RST_CON, SCU_BOOT_FLAG = 0xF4400014, 0xF4400078
 WADOG_MIN = 0.45
+WADOG_MAX = 3.0  # stock PMIC setting, watchdog.md fact 21
+SERVICE_SECONDS = 6.0  # three stock periods of about 2.2 s
 STOCK_TAKE_OVER = [0x0D00, 0x0F00]
 
 
@@ -134,11 +135,29 @@ def check_sequence(board, before, failures):
               flush=True)
 
 
+def check_service(after, wadog):
+    """Count real edges after stock drives low then high. Ignore repeated level writes."""
+    for _, ch, op, addr, val in after:
+        if op == 'WRITE' and ch == 'PMIC' and addr == PMIC_POWER and val & POWEROFF:
+            raise Failed(f'stock requested power-off after reset (POWER=0x{val:02x})')
+        if op == 'WRITE' and ch == 'SCU' and addr == SCU_RST_CON:
+            raise Failed('second SCU reset during startup')
+    start, prev = wadog[1]
+    last = start
+    for t, val in wadog[2:]:
+        if (val ^ prev) & GPIO_DATA:
+            gap = t - last
+            if not WADOG_MIN <= gap <= WADOG_MAX:
+                raise Failed(f'PM_WADOG interval {gap:.4f} s after reset '
+                             '(stock shutdown loop or missed service)')
+            last, prev = t, val
+    return last - start
+
+
 def check_stock_started(phone, failures, timeout=60):
-    """The boot ROM's pass and the stock's PM_WADOG take-over (watchdog.md fact 14). How far the
-    stock gets after that can't be judged in the emulator
-    (doc/emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md): its toggles are only printed."""
+    """Require boot ROM, stock takeover and (EL71 and S68) continuing service."""
     deadline = time.monotonic() + timeout
+    progress = None
     while time.monotonic() < deadline:
         _, after = split_at_reset(phone)
         boot_rom = any(ch == 'SCU' and op == 'WRITE' and a == SCU_BOOT_FLAG and v == 1
@@ -146,15 +165,26 @@ def check_stock_started(phone, failures, timeout=60):
         wadog = [(t, v) for t, ch, op, a, v in after if ch == 'GPIO' and op == 'WRITE'
                  and a == PM_WADOG]
         if boot_rom and [v for _, v in wadog[:2]] == STOCK_TAKE_OVER:
-            time.sleep(10)
-            _, after = split_at_reset(phone)
-            times = [t for t, ch, op, a, v in after if ch == 'GPIO' and op == 'WRITE'
-                     and a == PM_WADOG]
-            print(f'stock: boot ROM ran, PM_WADOG taken over at {times[0]:.3f} s, '
-                  f'{len(times) - 2} toggles after (trace time {after[-1][0]:.1f} s)', flush=True)
-            return
+            if phone.board == 's75':
+                time.sleep(10)
+                _, after = split_at_reset(phone)
+                count = sum(ch == 'GPIO' and op == 'WRITE' and addr == PM_WADOG
+                            for _, ch, op, addr, _ in after)
+                print(f'stock: boot ROM ran, PM_WADOG taken over at {wadog[0][0]:.3f} s, '
+                      f'{count - 2} toggles after (trace time {after[-1][0]:.1f} s)', flush=True)
+                return
+            if progress is None:
+                deadline = time.monotonic() + timeout
+            progress = check_service(after, wadog)
+            if progress >= SERVICE_SECONDS:
+                print(f'stock: boot ROM ran, PM_WADOG serviced for {progress:.3f} s '
+                      'after takeover', flush=True)
+                return
         time.sleep(2)
-    failures.append('no boot ROM pass and stock PM_WADOG take-over after the restart')
+    if progress is None:
+        failures.append('no boot ROM pass and stock PM_WADOG take-over after the restart')
+    else:
+        failures.append(f'PM_WADOG serviced for only {progress:.3f} s after takeover')
 
 
 def check_stack(phone, failures):
@@ -169,16 +199,12 @@ def check_stack(phone, failures):
 
 
 def show_record(phone):
-    """The stock's restart record slot (watchdog.md fact 31) as FW89 leaves it before the
-    restart: 7 bytes at SRAM 0x80000; the stock takes it if b1 != 0 and b0 ^ b1 == b2."""
+    """Page table bytes before restart preparation, not the record sent at reset."""
     out = subprocess.run(EMU + ['mon', phone.name, 'xp /7bx 0x80000'], cwd=ROOT,
                          capture_output=True, text=True).stdout
     b = [int(x, 16) for x in re.findall(r'0x([0-9a-f]{2})\b', out)][:7]
     if len(b) == 7:
-        valid = b[1] != 0 and b[0] ^ b[1] == b[2]
-        print(f'record slot before the restart: {" ".join(f"{x:02x}" for x in b)} '
-              f'({"passes" if valid else "fails"} the stock\'s check; cleared at the reset)',
-              flush=True)
+        print(f'SRAM 0x80000 before restart request: {bytes(b).hex(" ")}', flush=True)
 
 
 def restart_menu(phone):
