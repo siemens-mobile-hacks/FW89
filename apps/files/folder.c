@@ -263,6 +263,8 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 			fw89_app_start("j2me", p);
 		else
 			files_ask_install(s, p);
+	} else if (files_is_document(e->name)) {
+		fw89_app_start("documents", p);
 	} else if (fw89_video_name(e->name) || fw89_video_probe(p)) {
 		/* A video, by its extension or its first bytes; Back from the player returns here. */
 		fw89_app_start("video", p);

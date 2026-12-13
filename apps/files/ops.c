@@ -673,6 +673,7 @@ enum {
 	OPT_MOVE,
 	OPT_DELETE,
 	OPT_RENAME,
+	OPT_ZIP,
 	OPT_INFO,
 	OPT_NEW,
 	OPT_COUNT
@@ -723,6 +724,12 @@ static void option_chosen(fw89_screen *s, int index) {
 		case OPT_RENAME:
 			edit(s, e);
 			break;
+		case OPT_ZIP: {
+			char arg[FOP_PATH_MAX + 4];
+			snprintf(arg, sizeof(arg), "zip:%s", path);
+			fw89_app_start("documents", arg);
+			break;
+		}
 		case OPT_INFO:
 			files_push_info(s, path);
 			break;
@@ -734,7 +741,7 @@ static void option_chosen(fw89_screen *s, int index) {
 
 void files_options(fw89_screen *s) {
 	static const char *const keys[OPT_COUNT] = {NULL, "files.open_text", "files.open_hex",
-	        "files.copy", "files.move", "files.delete", "files.rename", "files.info",
+	        "files.copy", "files.move", "files.delete", "files.rename", "documents.zip", "files.info",
 	        "files.new_folder"};
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = focused(s);

@@ -1,0 +1,657 @@
+/* SPDX-License-Identifier: MIT */
+/* A text-mode PDF reader. Follow the page tree, not the physical stream order (which
+ * includes fonts, images and metadata). Decode only the requested page. */
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fw89/app.h>
+#include "pdf.h"
+
+#define FILE_LIMIT   (4 * 1024 * 1024)
+#define STREAM_LIMIT (512 * 1024)
+#define TEXT_LIMIT   32768
+#define OBJECT_LIMIT 8192
+#define PAGE_LIMIT   1024
+
+struct span {
+	const unsigned char *p, *end;
+};
+struct object {
+	unsigned id;
+	struct span dict, stream;
+	unsigned char *owned;
+};
+struct pdf {
+	unsigned char *data;
+	struct object *objects;
+	unsigned n, count;
+	size_t expanded;
+	unsigned page[PAGE_LIMIT];
+};
+
+static bool equal(struct span s, const char *str) {
+	return s.p && (size_t)(s.end - s.p) == strlen(str) && !memcmp(s.p, str, strlen(str));
+}
+static void skip(struct span *s) {
+	while (s->p < s->end) {
+		if (*s->p == '%') {
+			while (s->p < s->end && *s->p != '\r' && *s->p != '\n')
+				s->p++;
+		} else if (*s->p <= 32)
+			s->p++;
+		else
+			break;
+	}
+}
+static struct span token(struct span *s) {
+	skip(s);
+	const unsigned char *p = s->p;
+	if (p == s->end)
+		return (struct span){0};
+	int c = *s->p++;
+	if (c == '(') {
+		unsigned depth = 1;
+		while (s->p < s->end && depth) {
+			int x = *s->p++;
+			if (x == '\\' && s->p < s->end)
+				s->p++;
+			else if (x == '(')
+				depth++;
+			else if (x == ')')
+				depth--;
+		}
+	} else if ((c == '<' || c == '>') && s->p < s->end && *s->p == c)
+		s->p++;
+	else if (c == '<') {
+		while (s->p < s->end && *s->p++ != '>') {
+		}
+	} else if (!strchr("[])>", c)) {
+		while (s->p < s->end && *s->p > 32 && !strchr("()<>[]/%", *s->p))
+			s->p++;
+	}
+	return (struct span){p, s->p};
+}
+static int number(struct span s) {
+	if (!s.p)
+		return -1;
+	int n = 0;
+	while (s.p < s.end) {
+		int c = *s.p++;
+		if (c < '0' || c > '9' || n > 10000000)
+			return -1;
+		n = n * 10 + c - '0';
+	}
+	return n;
+}
+static struct span after(struct span s, const char *key) {
+	struct span t;
+	while ((t = token(&s)).p)
+		if (equal(t, key))
+			return s;
+	return (struct span){0};
+}
+static struct span value(struct span s, const char *key) {
+	s = after(s, key);
+	return s.p ? token(&s) : (struct span){0};
+}
+static int compare(const void *a, const void *b) {
+	const struct object *x = a, *y = b;
+	return (int)x->id - (int)y->id;
+}
+static const struct object *lookup(const struct pdf *d, unsigned id) {
+	struct object key = {.id = id};
+	return bsearch(&key, d->objects, d->n, sizeof(key), compare);
+}
+static int reference(struct span *s) {
+	int id = number(token(s));
+	if (id <= 0 || number(token(s)) < 0 || !equal(token(s), "R"))
+		return -1;
+	return id;
+}
+static bool pages(struct pdf *d, int id, unsigned depth, unsigned *budget) {
+	if (id < 1 || depth > 24 || !*budget)
+		return false;
+	(*budget)--;
+	const struct object *o = lookup(d, (unsigned)id);
+	if (!o)
+		return false;
+	if (equal(value(o->dict, "/Type"), "/Page")) {
+		if (d->count == PAGE_LIMIT)
+			return false;
+		d->page[d->count++] = (unsigned)id;
+		return true;
+	}
+	struct span kids = after(o->dict, "/Kids");
+	if (!kids.p || !equal(token(&kids), "["))
+		return false;
+	for (;;) {
+		skip(&kids);
+		if (kids.p == kids.end)
+			return false;
+		if (*kids.p == ']')
+			return true;
+		if (!pages(d, reference(&kids), depth + 1, budget))
+			return false;
+	}
+}
+
+static bool filter_is(const struct object *o, const char *name) {
+	struct span s = after(o->dict, "/Filter");
+	if (!s.p)
+		return false;
+	struct span t = token(&s);
+	if (equal(t, "["))
+		t = token(&s);
+	return equal(t, name);
+}
+
+/* A five-character group encodes four bytes. A final partial group is padded with 'u'. */
+static size_t ascii85(struct span s, unsigned char *out) {
+	size_t n = 0;
+	unsigned digits = 0;
+	uint64_t acc = 0;
+	while (s.p < s.end) {
+		unsigned c = *s.p++;
+		if (c <= 32)
+			continue;
+		if (c == '~' && s.p < s.end && *s.p == '>') {
+			if (!digits)
+				return n;
+			if (digits == 1)
+				return 0;
+			for (unsigned i = digits; i < 5; i++)
+				acc = acc * 85 + 84;
+		} else if (c == 'z' && !digits)
+			digits = 5;
+		else if (c >= '!' && c <= 'u') {
+			acc = acc * 85 + c - '!';
+			if (++digits < 5)
+				continue;
+		} else
+			return 0;
+		if (acc > UINT32_MAX || n > STREAM_LIMIT - 4)
+			return 0;
+		for (unsigned i = 0; i < digits - 1; i++)
+			out[n++] = (unsigned char)(acc >> (24 - 8 * i));
+		if (digits < 5)
+			return n;
+		digits = 0;
+		acc = 0;
+	}
+	return 0;
+}
+
+static struct span decode(const struct object *o, unsigned char **owned) {
+	struct span b = o->stream, filters = after(o->dict, "/Filter");
+	if (!b.p || !filters.p)
+		return b;
+	struct span f = token(&filters);
+	bool array = equal(f, "[");
+	if (array)
+		f = token(&filters);
+	if (equal(f, "/ASCII85Decode")) {
+		*owned = malloc(STREAM_LIMIT);
+		if (!*owned)
+			return (struct span){0};
+		size_t len = ascii85(b, *owned);
+		if (!len)
+			return (struct span){0};
+		b = (struct span){*owned, *owned + len};
+		if (!array || equal((f = token(&filters)), "]"))
+			return b;
+	}
+	if (!equal(f, "/FlateDecode") || b.end - b.p <= 6)
+		return (struct span){0};
+	unsigned char *p = malloc(STREAM_LIMIT);
+	if (!p)
+		return (struct span){0};
+	/* The SDK accepts raw deflate, without the zlib header. */
+	long n = fw89_inflate(p, STREAM_LIMIT, b.p + 2, (size_t)(b.end - b.p) - 2);
+	if (n <= 0) {
+		free(p);
+		return (struct span){0};
+	}
+	free(*owned);
+	unsigned char *small = realloc(p, (size_t)n);
+	*owned = small ? small : p;
+	return (struct span){*owned, *owned + n};
+}
+
+static struct object *append(struct pdf *d) {
+	if (d->n == OBJECT_LIMIT)
+		return NULL;
+	if (d->n % 64 == 0) {
+		void *p = realloc(d->objects, (d->n + 64) * sizeof(*d->objects));
+		if (!p)
+			return NULL;
+		d->objects = p;
+	}
+	return &d->objects[d->n++];
+}
+
+static bool unpack(struct pdf *d, struct object *o) {
+	int first = number(value(o->dict, "/First")), n = number(value(o->dict, "/N"));
+	struct span data = decode(o, &o->owned);
+	if (!data.p || first < 0 || first > data.end - data.p || n < 1 || n > OBJECT_LIMIT)
+		return false;
+	if (o->owned) {
+		d->expanded += (size_t)(data.end - data.p);
+		if (d->expanded > 1024 * 1024)
+			return false;
+	}
+	struct span header = {data.p, data.p + first};
+	const unsigned char *base = header.end;
+	for (int i = 0; i < n; i++) {
+		int id = number(token(&header)), offset = number(token(&header));
+		if (id <= 0 || offset < 0 || offset >= data.end - base)
+			return false;
+		if (i) {
+			if (base + offset <= d->objects[d->n - 1].dict.p)
+				return false;
+			d->objects[d->n - 1].dict.end = base + offset;
+		}
+		struct object *obj = append(d);
+		if (!obj)
+			return false;
+		*obj = (struct object){.id = (unsigned)id, .dict = {base + offset, data.end}};
+	}
+	return true;
+}
+
+static bool index_pdf(struct pdf *d, struct span s) {
+	int root = -1;
+	struct span t;
+	while ((t = token(&s)).p) {
+		if (equal(t, "/Encrypt"))
+			return false;
+		int id = number(t);
+		if (id <= 0)
+			continue;
+		struct span rest = s;
+		if (number(token(&rest)) < 0 || !equal(token(&rest), "obj"))
+			continue;
+		struct object *o = append(d);
+		if (!o)
+			return false;
+		*o = (struct object){.id = (unsigned)id, .dict = rest};
+		s = rest;
+		while ((t = token(&s)).p && !equal(t, "stream") && !equal(t, "endobj")) {
+		}
+		if (!t.p)
+			return false;
+		o->dict.end = t.p;
+		if (!equal(t, "stream"))
+			continue;
+		if (s.p < s.end && *s.p == '\r')
+			s.p++;
+		if (s.p < s.end && *s.p == '\n')
+			s.p++;
+		const unsigned char *start = s.p;
+		int len = number(value(o->dict, "/Length"));
+		if (len >= 0 && s.end - s.p >= len) {
+			rest = s;
+			rest.p += len;
+			if (equal(token(&rest), "endstream"))
+				s.p += len;
+		}
+		if (s.p == start) {
+			while (s.end - s.p >= 9 && memcmp(s.p, "endstream", 9))
+				s.p++;
+			if (s.end - s.p < 9)
+				return false;
+		}
+		o->stream = (struct span){start, s.p};
+		if (!equal(token(&s), "endstream"))
+			return false;
+	}
+	if (!d->n)
+		return false;
+	unsigned outer = d->n;
+	for (unsigned i = 0; i < outer; i++)
+		if (equal(value(d->objects[i].dict, "/Type"), "/ObjStm") && !unpack(d, &d->objects[i]))
+			return false;
+	for (unsigned i = 0; i < d->n; i++) {
+		struct span dict = d->objects[i].dict;
+		if (equal(value(dict, "/Type"), "/Catalog")) {
+			struct span ref = after(dict, "/Pages");
+			if (ref.p)
+				root = reference(&ref);
+		}
+	}
+	qsort(d->objects, d->n, sizeof(*d->objects), compare);
+	unsigned budget = d->n;
+	return pages(d, root, 0, &budget) && d->count;
+}
+
+struct pdf *pdf_open(const char *path) {
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return NULL;
+	struct pdf *d = calloc(1, sizeof(*d));
+	long n;
+	if (!d || fseek(f, 0, SEEK_END) || (n = ftell(f)) < 5 || n > FILE_LIMIT ||
+	        fseek(f, 0, SEEK_SET) || !(d->data = malloc((size_t)n)) ||
+	        fread(d->data, 1, (size_t)n, f) != (size_t)n || memcmp(d->data, "%PDF-", 5) ||
+	        !index_pdf(d, (struct span){d->data, d->data + n})) {
+		pdf_close(d);
+		d = NULL;
+	}
+	fclose(f);
+	return d;
+}
+void pdf_close(struct pdf *d) {
+	if (d) {
+		for (unsigned i = 0; i < d->n; i++)
+			free(d->objects[i].owned);
+		free(d->data);
+		free(d->objects);
+		free(d);
+	}
+}
+unsigned pdf_pages(const struct pdf *d) {
+	return d ? d->count : 0;
+}
+
+static struct span dictionary(const struct pdf *d, struct span dict, const char *key) {
+	struct span s = after(dict, key);
+	if (!s.p)
+		return s;
+	struct span at = s;
+	if (equal(token(&at), "<<"))
+		return s;
+	int id = reference(&s);
+	const struct object *o = id > 0 ? lookup(d, (unsigned)id) : NULL;
+	return o ? o->dict : (struct span){0};
+}
+
+static struct span resources(const struct pdf *d, const struct object *page) {
+	for (unsigned depth = 0; page && depth < 24; depth++) {
+		struct span r = dictionary(d, page->dict, "/Resources");
+		if (r.p)
+			return r;
+		struct span parent = after(page->dict, "/Parent");
+		if (!parent.p)
+			break;
+		int id = reference(&parent);
+		page = id > 0 ? lookup(d, (unsigned)id) : NULL;
+	}
+	return (struct span){0};
+}
+
+#define MAP_SIZE 4096
+#define FONTS    8
+struct cmap {
+	char name[48];
+	bool wide;
+	uint16_t *unicode;
+};
+struct text {
+	const struct pdf *doc;
+	struct span fonts;
+	struct cmap cache[FONTS], *font;
+	unsigned count;
+	char *buf;
+	unsigned n;
+};
+static void put(struct text *t, unsigned c) {
+	if (t->n > TEXT_LIMIT - 4 || !c)
+		return;
+	if (c < 128)
+		t->buf[t->n++] = (char)c;
+	else {
+		if (c >= 2048) {
+			t->buf[t->n++] = (char)(224 | (c >> 12));
+			t->buf[t->n++] = (char)(128 | ((c >> 6) & 63));
+		} else
+			t->buf[t->n++] = (char)(192 | (c >> 6));
+		t->buf[t->n++] = (char)(128 | (c & 63));
+	}
+}
+static int byte(struct span *s, bool hex) {
+	if (s->p >= s->end)
+		return -1;
+	if (hex) {
+		int n = 0, i = 0;
+		while (i < 2 && s->p < s->end) {
+			int c = tolower(*s->p++);
+			if (isspace(c))
+				continue;
+			if (!isxdigit(c))
+				return -1;
+			n = n * 16 + (isdigit(c) ? c - '0' : c - 'a' + 10);
+			i++;
+		}
+		return i == 2 ? n : i ? n * 16 : -1;
+	}
+	int c = *s->p++;
+	if (c != '\\' || s->p == s->end)
+		return c;
+	c = *s->p++;
+	if (c >= '0' && c <= '7') {
+		c -= '0';
+		for (int i = 0; i < 2 && s->p < s->end && *s->p >= '0' && *s->p <= '7'; i++)
+			c = c * 8 + *s->p++ - '0';
+		return c & 255;
+	}
+	if (c == '\n' || c == '\r') {
+		if (c == '\r' && s->p < s->end && *s->p == '\n')
+			s->p++;
+		return -2;
+	}
+	return c == 'n' || c == 'r' ? '\n' : c == 't' ? ' ' : c;
+}
+static int hex_code(struct span token_value) {
+	if (!token_value.p || *token_value.p != '<' || token_value.end - token_value.p < 4 ||
+	        token_value.end - token_value.p > 6)
+		return -1;
+	token_value.p++;
+	token_value.end--;
+	int a = byte(&token_value, true);
+	if (a < 0 || token_value.p == token_value.end)
+		return a;
+	int b = byte(&token_value, true);
+	return b < 0 ? -1 : a * 256 + b;
+}
+
+/* Common ToUnicode mappings. Retain only small glyph IDs and single BMP characters. */
+static void mapping(struct cmap *font, struct span stream) {
+	struct span t;
+	bool range = false, active = false;
+	unsigned budget = MAP_SIZE * 2;
+	while ((t = token(&stream)).p && budget) {
+		if (equal(t, "beginbfchar") || equal(t, "beginbfrange")) {
+			active = true;
+			range = equal(t, "beginbfrange");
+			continue;
+		}
+		if (equal(t, "endbfchar") || equal(t, "endbfrange"))
+			active = false;
+		if (!active)
+			continue;
+		int first = hex_code(t);
+		int last = range ? hex_code(token(&stream)) : first;
+		struct span dst = token(&stream);
+		if (first < 0 || last < first)
+			continue;
+		font->wide = t.end - t.p > 4;
+		bool array = equal(dst, "[");
+		int code = hex_code(dst);
+		for (int i = first; i <= last && budget; i++, budget--) {
+			if (array)
+				code = hex_code(token(&stream));
+			if (i < MAP_SIZE && code > 0 && code <= 65535)
+				font->unicode[i] = (uint16_t)code;
+			if (code >= 0)
+				code++;
+		}
+		if (array)
+			token(&stream);
+	}
+}
+
+static struct cmap *select_font(struct text *t, struct span name) {
+	if (!name.p || *name.p != '/' || !t->fonts.p || name.end - name.p >= 48)
+		return NULL;
+	for (unsigned i = 0; i < t->count; i++)
+		if (equal(name, t->cache[i].name))
+			return &t->cache[i];
+	if (t->count == FONTS)
+		return NULL;
+	struct cmap *font = &t->cache[t->count++];
+	memcpy(font->name, name.p, (size_t)(name.end - name.p));
+	struct span dict = dictionary(t->doc, t->fonts, font->name);
+	if (!dict.p)
+		return NULL;
+	font->wide = equal(value(dict, "/Encoding"), "/Identity-H");
+	struct span ref = after(dict, "/ToUnicode");
+	if (!ref.p)
+		return font;
+	int id = reference(&ref);
+	const struct object *o = id > 0 ? lookup(t->doc, (unsigned)id) : NULL;
+	if (!o)
+		return font;
+	unsigned char *owned = NULL;
+	struct span b = decode(o, &owned);
+	if (b.p) {
+		font->unicode = calloc(MAP_SIZE, sizeof(uint16_t));
+		if (font->unicode)
+			mapping(font, b);
+	}
+	free(owned);
+	return font;
+}
+
+static void string_text(struct text *t, struct span s) {
+	bool hex = *s.p++ == '<';
+	s.end--;
+	struct span probe = s;
+	bool wide = byte(&probe, hex) == 254 && byte(&probe, hex) == 255;
+	if (wide)
+		s = probe;
+	while (s.p < s.end) {
+		int c = byte(&s, hex);
+		if (c == -2)
+			continue;
+		if (c < 0)
+			break;
+		if (wide || (t->font && t->font->wide)) {
+			int lo = byte(&s, hex);
+			if (lo < 0)
+				break;
+			c = c * 256 + lo;
+		}
+		if (!wide && t->font && t->font->unicode && c < MAP_SIZE && t->font->unicode[c])
+			c = t->font->unicode[c];
+		if (c >= 0xd800 && c <= 0xdfff)
+			c = '?';
+		if (c >= 32 || c == '\n')
+			put(t, (unsigned)c);
+	}
+}
+static void content(struct text *t, struct span s) {
+	bool in = false;
+	struct span tok, arg = {0}, prev = {0}, array = {0};
+	while ((tok = token(&s)).p && t->n < TEXT_LIMIT - 4) {
+		if (equal(tok, "BT"))
+			in = true;
+		if (!in)
+			continue;
+		if (equal(tok, "Tf"))
+			t->font = select_font(t, prev);
+		else if (equal(tok, "["))
+			array = s;
+		else if (equal(tok, "TJ") && array.p) {
+			array.end = tok.p;
+			struct span item;
+			while ((item = token(&array)).p) {
+				if (*item.p == '(' || *item.p == '<')
+					string_text(t, item);
+				else if (*item.p == '-') {
+					item.p++;
+					if (number(item) > 120)
+						put(t, ' ');
+				}
+			}
+			array.p = NULL;
+		} else {
+			bool quote = equal(tok, "'") || equal(tok, "\"");
+			if ((quote || equal(tok, "Td") || equal(tok, "TD") || equal(tok, "Tm") ||
+			            equal(tok, "T*") || equal(tok, "ET")) &&
+			        t->n && t->buf[t->n - 1] != '\n')
+				put(t, '\n');
+			if ((quote || equal(tok, "Tj")) && arg.p && (*arg.p == '(' || *arg.p == '<'))
+				string_text(t, arg);
+		}
+		if (equal(tok, "ET"))
+			in = false;
+		prev = arg;
+		arg = tok;
+	}
+}
+char *pdf_text(const struct pdf *d, unsigned page) {
+	if (page >= pdf_pages(d))
+		return NULL;
+	const struct object *o = lookup(d, d->page[page]);
+	struct span s = after(o->dict, "/Contents");
+	if (!s.p)
+		return NULL;
+	skip(&s);
+	bool array = s.p < s.end && *s.p == '[';
+	if (array)
+		s.p++;
+	struct text t = {.doc = d, .buf = malloc(TEXT_LIMIT)};
+	struct span res = resources(d, o);
+	if (res.p)
+		t.fonts = dictionary(d, res, "/Font");
+	if (!t.buf)
+		return NULL;
+	for (unsigned i = 0; i < 64; i++) {
+		int id = reference(&s);
+		if (id < 1)
+			break;
+		o = lookup(d, (unsigned)id);
+		if (!o || !o->stream.p)
+			break;
+		unsigned char *owned = NULL;
+		struct span b = decode(o, &owned);
+		if (b.p)
+			content(&t, b);
+		free(owned);
+		if (!array || t.n >= TEXT_LIMIT - 4)
+			break;
+	}
+	for (unsigned i = 0; i < t.count; i++)
+		free(t.cache[i].unicode);
+	if (!t.n) {
+		free(t.buf);
+		return NULL;
+	}
+	t.buf[t.n] = 0;
+	return t.buf;
+}
+
+/* A common scan is a single DCT image filling the page. */
+const void *pdf_scan(const struct pdf *d, unsigned page, size_t *length) {
+	if (page >= pdf_pages(d))
+		return NULL;
+	const struct object *o = lookup(d, d->page[page]);
+	struct span res = resources(d, o);
+	if (!res.p)
+		return NULL;
+	struct span s = dictionary(d, res, "/XObject");
+	if (!s.p || !equal(token(&s), "<<"))
+		return NULL;
+	struct span image = token(&s);
+	if (!image.p || *image.p != '/')
+		return NULL;
+	int id = reference(&s);
+	if (id <= 0 || !equal(token(&s), ">>"))
+		return NULL;
+	o = lookup(d, (unsigned)id);
+	if (!o || !o->stream.p || !equal(value(o->dict, "/Subtype"), "/Image") ||
+	        !filter_is(o, "/DCTDecode"))
+		return NULL;
+	*length = (size_t)(o->stream.end - o->stream.p);
+	return o->stream.p;
+}

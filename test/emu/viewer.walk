@@ -56,4 +56,38 @@ expect viewer/viewer
 shot readme-hex
 key soft_right
 expect files/folder
+key down
+key down
+key center
+expect documents/documents
+@document page 1/2 entries 0 error 0
+shot pdf
+key right
+@document page 2/2 entries 0 error 0
+shot pdf-next
+key soft_right
+expect files/folder
+key soft_left
+key up
+key up
+key up
+key center                      # Create ZIP
+expect documents/documents
+@document entries 1 error 0
+key soft_right
+expect files/folder
+key down                        # welcome.pdf.zip
+key down
+key center
+expect documents/documents
+@document entries 1 error 0
+shot archive
+key soft_left
+expect documents/documents+dialog
+key soft_left
+@wait documents/documents+dialog 30
+shot extracted
+key soft_right
+key soft_right
+expect files/folder
 key soft_right

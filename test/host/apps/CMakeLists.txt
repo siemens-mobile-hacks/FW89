@@ -29,3 +29,12 @@ target_link_options(test_tv PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.test_tv COMMAND test_tv "${CMAKE_CURRENT_BINARY_DIR}/work-tv")
 set_tests_properties(apps.test_tv PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
+add_executable(test_documents documents.c "${FW89_ROOT}/apps/documents/pdf.c"
+	"${FW89_ROOT}/sdk/src/archive.c" "${FW89_ROOT}/sdk/src/inflate.c")
+target_include_directories(test_documents PRIVATE "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_documents PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_documents PRIVATE ${APPS_SANITIZE})
+target_link_libraries(test_documents PRIVATE fw89_archive fw89_lodepng fw89_mediad)
+add_test(NAME apps.documents COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/documents.py"
+	$<TARGET_FILE:test_documents>)

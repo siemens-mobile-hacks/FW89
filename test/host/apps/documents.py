@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: MIT
+"""Exercise the firmware readers, including compressed page streams and extraction boundaries."""
+import base64
+import binascii
+import bz2
+import gzip
+import io
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def pdf(armored=False):
+    data = bytearray(b'%PDF-1.4\n')
+    offsets = {}
+
+    def obj(i, body):
+        offsets[i] = len(data)
+        data.extend(f'{i} 0 obj\n'.encode() + body + b'\nendobj\n')
+
+    obj(1, b'<</Type/Catalog/Pages 2 0 R>>')
+    obj(2, b'<</Type/Pages/Count 2/Kids[4 0 R 3 0 R]/MediaBox[0 0 240 320]'
+           b'/Resources<</Font<</F1 7 0 R>>>>>>')
+    obj(3, b'<</Type/Page/Parent 2 0 R/Contents 5 0 R>>')
+    obj(4, b'<</Type/Page/Parent 2 0 R/Contents [6 0 R]>>')
+    for i, text in [(5, rb'(Page two \(end\)) Tj'), (6, b'[(Hello) -300 <46573839>] TJ')]:
+        stream = b'BT /F1 14 Tf 20 250 Td ' + text + b' ET'
+        filt = b''
+        if i == 6:
+            stream = zlib.compress(stream)
+            filt = b'/Filter/FlateDecode'
+            if armored:
+                stream = base64.a85encode(stream) + b'~>'
+                filt = b'/Filter[/ASCII85Decode /FlateDecode]'
+        obj(i, b'<</Length %d%s>>\nstream\n' % (len(stream), filt) + stream + b'\nendstream')
+    obj(7, b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>')
+    xref = len(data)
+    data.extend(b'xref\n0 8\n0000000000 65535 f \n')
+    for i in range(1, 8):
+        data.extend(b'%010d 00000 n \n' % offsets[i])
+    return bytes(data) + b'trailer\n<</Size 8/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n' % xref
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+
+        def run(*args, ok=True):
+            result = subprocess.run([sys.argv[1], *args], cwd=root, stdout=subprocess.PIPE)
+            assert result.returncode == (0 if ok else 1), (args, result)
+            return result.stdout
+
+        (root / 'a.pdf').write_bytes(pdf())
+        assert run('a.pdf') == b'[0]Hello FW89\n[1]Page two (end)\n'
+        (root / 'ascii.pdf').write_bytes(pdf(armored=True))
+        assert run('ascii.pdf') == run('a.pdf')
+        scan = pdf().replace(b'/Font<</F1 7 0 R>>', b'/XObject<</Image 8 0 R>>')
+        scan = scan.replace(b'/Contents 5 0 R', b'').replace(b'/Contents [6 0 R]', b'')
+        scan += (b'8 0 obj <</Subtype/Image/Filter/DCTDecode/Length 4>>stream\n'
+                 b'\xff\xd8\xff\xd9\nendstream endobj')
+        (root / 'scan.pdf').write_bytes(scan)
+        assert run('scan.pdf') == b'[0]\xff\xd8\xff\xd9[1]\xff\xd8\xff\xd9'
+        catalog = b'1 0 <</Type/Catalog/Pages 2 0 R>>'
+        compressed = zlib.compress(catalog)
+        stream = (b'8 0 obj\n<</Type/ObjStm/N 1/First 4/Length %d/Filter/FlateDecode>>'
+                  b'\nstream\n' % len(compressed) + compressed + b'\nendstream\nendobj\n')
+        (root / 'objects.pdf').write_bytes(b'%PDF-1.5\n' + stream + pdf()[pdf().index(b'2 0 obj'):])
+        assert run('objects.pdf') == run('a.pdf')
+        mapping = b'1 beginbfchar <48> <0416> endbfchar 1 beginbfrange <65> <66> <0410> endbfrange'
+        mapped = pdf().replace(b'/BaseFont', b'/ToUnicode 8 0 R/BaseFont')
+        mapped += b'8 0 obj <</Length %d>> stream\n' % len(mapping) + mapping + b'\nendstream endobj'
+        (root / 'mapped.pdf').write_bytes(mapped)
+        assert run('mapped.pdf').decode().startswith('[0]ЖАllo')
+        (root / 'bad.pdf').write_bytes(pdf().replace(b'4 0 R 3', b'2 0 R 3'))
+        run('bad.pdf', ok=False)
+        data = b'hello world'
+        with zipfile.ZipFile(root / 'a.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('dir/a', data)
+            z.writestr('other', data * 1024)
+        assert run('a.zip', '-', '-1') == b'dir/a 11\nother 11264\n'
+        run('a.zip', 'cancel', '-1', 'cancel', ok=False)
+        assert not (root / 'cancel/dir/a').exists()
+        run('a.zip', 'one', '1')
+        assert (root / 'one/other').read_bytes() == data * 1024
+        assert not (root / 'one/dir').exists()
+        run('a.zip', 'one', '-1', ok=False)
+        run('pack', 'one')
+        run('pack', 'one', ok=False)
+        with zipfile.ZipFile(root / 'one.zip') as packed:
+            assert packed.read('one/other') == data * 1024
+            assert packed.getinfo('one/other').compress_type == zipfile.ZIP_DEFLATED
+        with zipfile.ZipFile(root / 'utf.zip', 'w') as z:
+            z.writestr('тест.txt', data)
+        run('utf.zip', 'utf', '-1')
+        assert (root / 'utf/тест.txt').read_bytes() == data
+        run('pack', 'utf/тест.txt')
+        with zipfile.ZipFile(root / 'utf/тест.txt.zip') as z:
+            assert z.read('тест.txt') == data
+        with tarfile.open(root / 'a.tar', 'w') as t:
+            entry = tarfile.TarInfo('./dir/a')
+            entry.size = len(data)
+            t.addfile(entry, io.BytesIO(data))
+        (root / 'a.tgz').write_bytes(gzip.compress((root / 'a.tar').read_bytes()))
+        (root / 'a.bz2').write_bytes(bz2.compress(data))
+        (root / 'a.tbz2').write_bytes(bz2.compress((root / 'a.tar').read_bytes()))
+        (root / 'a.gz').write_bytes(gzip.compress(data))
+        (root / 'a.zst').write_bytes(bytes.fromhex('28b52ffd200b59000068656c6c6f20776f726c64'))
+        # Single-segment Zstandard frame with one raw block.
+        tar = (root / 'a.tar').read_bytes()
+        frame = bytes.fromhex('28b52ffd60') + (len(tar) - 256).to_bytes(2, 'little')
+        (root / 'a.tzst').write_bytes(frame + (len(tar) * 8 + 1).to_bytes(3, 'little') + tar)
+        for ext in ('tzst', 'zip', 'tar', 'tgz', 'tbz2', 'bz2', 'gz', 'zst'):
+            run('a.' + ext, ext, '-1')
+            assert (root / ext / ('a' if ext in ('gz', 'zst', 'bz2') else 'dir/a')).read_bytes() == data
+        rar = ROOT / 'third_party/libarchive/test_read_format_rar5_compressed.rar.uu'
+        (root / 'a.rar').write_bytes(b''.join(binascii.a2b_uu(line)
+                                    for line in rar.read_bytes().splitlines()[1:] if line != b'end'))
+        run('a.rar', 'rar', '-1')
+        assert (root / 'rar/test.bin').read_bytes() == b''.join(
+            max(0, i * i - 3 * i + 1).to_bytes(4, 'little') for i in range(1, 301))
+
+        def cpio(name, payload):
+            fields = (1, 0o100644, 0, 0, 1, 0, len(payload), 0, 0, 0, 0, len(name) + 1, 0)
+            header = b'070701' + b''.join(b'%08x' % n for n in fields) + name + b'\0'
+            return header + bytes(-len(header) % 4) + payload + bytes(-len(payload) % 4)
+
+        (root / 'a.cpio').write_bytes(cpio(b'a', data) + cpio(b'TRAILER!!!', b''))
+        run('a.cpio', 'cpio', '-1')
+        assert (root / 'cpio/a').read_bytes() == data
+        for name in ('../escape', 'dir/../escape', '/absolute', 'C:/drive', 'dir/.. /escape'):
+            with zipfile.ZipFile(root / 'bad.zip', 'w') as z:
+                z.writestr(name, data)
+            run('bad.zip', 'bad', '-1', ok=False)
+            assert not (root / 'bad').exists()
+        with tarfile.open(root / 'link.tar', 'w') as t:
+            entry = tarfile.TarInfo('link')
+            entry.type, entry.linkname = tarfile.SYMTYPE, '../escape'
+            t.addfile(entry)
+        run('link.tar', 'bad', '-1', ok=False)
+        with zipfile.ZipFile(root / 'duplicate.zip', 'w') as z:
+            z.writestr('file', data)
+            z.writestr('./file', b'changed')
+        run('duplicate.zip', 'dup', '-1', ok=False)
+        assert (root / 'dup/file').read_bytes() == data
+
+
+if __name__ == '__main__':
+    main()

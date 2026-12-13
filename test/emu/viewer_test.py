@@ -18,12 +18,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
 sys.path.insert(0, str(ROOT / 'test/ui/viewer'))
+sys.path.insert(0, str(ROOT / 'test/host/apps'))
+import documents  # noqa: E402
 import files_test  # noqa: E402
 import gen  # noqa: E402
 import make  # noqa: E402
@@ -57,6 +60,9 @@ def make_card(out):
         for name, data in make.FILES.items():
             (top / name).write_bytes(data())
         (top / 'big.log').write_bytes(big_log())
+        (top / 'welcome.pdf').write_bytes(documents.pdf())
+        with zipfile.ZipFile(top / 'work.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('docs/notes.txt', b'Hello from FW89')
         for p in [top, *top.rglob('*')]:
             os.utime(p, (files_test.DATE, files_test.DATE))
         files_test.mtools(['mcopy', '-s', '-m', '-i', gen.part_spec(out), str(top), '::'])
@@ -66,6 +72,14 @@ class Run(files_test.Run):
     WALK = WALK
 
     def action(self, where, op, arg):
+        if op == 'document':
+            for _ in range(30):
+                out = self.cmd('documents state', r'documents: [^\n]*\n', 30) or ''
+                if 'documents: busy' not in out:
+                    return arg in out or self.fail(where, f'{out!r} lacks {arg!r}')
+            return self.fail(where, 'document still loading')
+        if op == 'wait':
+            return super().action(where, op, arg)
         if op == 'state':
             out = self.cmd('viewer state', STATE, 30) or ''
             m = re.search(STATE, out)
@@ -113,6 +127,18 @@ def main():
             run.walk()
     finally:
         uidemo.emu_ok('stop', name)
+    if not run.failures:
+        files_test.card_files(run.rundir / 'sdcard.img', work / 'after')
+        packed = work / 'after/Text/welcome.pdf.zip'
+        if not zipfile.is_zipfile(packed):
+            run.failures.append('no valid ZIP on card')
+        else:
+            with zipfile.ZipFile(packed) as z:
+                if z.read('welcome.pdf') != documents.pdf():
+                    run.failures.append('wrong ZIP contents')
+        extracted = work / 'after/Text/work.zip.out1/docs/notes.txt'
+        if not extracted.is_file() or extracted.read_bytes() != b'Hello from FW89':
+            run.failures.append('wrong extracted file on card')
     (run.rundir / 'sdcard.img').unlink(missing_ok=True)
     shutil.rmtree(work, ignore_errors=True)
     for f in run.failures:

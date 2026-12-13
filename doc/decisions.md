@@ -2822,3 +2822,15 @@ so the camped case can't be accepted, and the work stops there (D13).*
      500 ms (watchdog.md), the stock serves every 2.2 s. The 500 ms renewal caps a sleep at about
      108 frames, still more than the 102-frame paging period, so nothing is lost while camped;
      only an idle phone without a cell would sleep longer with the stock's periods.
+
+## D87. Documents in Files (proposed)
+
+Files opens PDFs and archives in a hidden app, following the existing viewer convention.
+The phone's narrow screen and limited memory favour reflowing PDF text with the UI fonts
+and fitting single JPEG scans to the panel. The reader indexes a bounded file and decodes
+the current page on demand. It uses the existing SDK inflate and picture calls.
+
+Archive work runs off the UI thread. SDK 0.36 exposes listing, extraction and ZIP creation.
+A single service uses a subset of libarchive with zlib, Zstandard and bzip2. It writes
+regular files itself so it can limit output, refuse links and require a new destination.
+See [Documents](ui/README.md#documents) for controls, limits and tests.

@@ -117,6 +117,7 @@ void files_error(fw89_screen *s, const char *title_key, int err, int drive);
 
 /* The type of a file by its name. */
 bool files_is_audio(const char *name);
+bool files_is_document(const char *name);
 bool files_is_jar(const char *name);
 /* Whether Java runs the jar at path where it is (fw89_java_run's limits). */
 bool files_jar_runs_here(const char *path);

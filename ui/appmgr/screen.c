@@ -298,6 +298,7 @@ void fw89_textview(fw89_screen *s, const char *text) {
 }
 
 void fw89_empty(fw89_screen *s, uint16_t icon, const char *line, const char *hint) {
+	s->text_scroll = 0;
 	s->body = UI_BODY_EMPTY;
 	s->empty_icon = icon;
 	ui_strset(&s->text, line);

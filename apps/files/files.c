@@ -162,6 +162,12 @@ bool files_is_audio(const char *name) {
 	return ext_in(name, audio, sizeof(audio) / sizeof(audio[0]));
 }
 
+bool files_is_document(const char *name) {
+	static const char *const types[] = {"pdf", "zip", "rar", "zst", "zstd", "tar", "gz", "tgz",
+	        "tzst", "bz2", "tbz", "tbz2", "cpio", "z", "cbz", "cbr"};
+	return ext_in(name, types, sizeof(types) / sizeof(types[0]));
+}
+
 bool files_is_jar(const char *name) {
 	return !strcasecmp(fw89_path_ext(name), "jar");
 }

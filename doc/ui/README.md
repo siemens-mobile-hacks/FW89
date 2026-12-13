@@ -303,8 +303,8 @@ state follow as mediad's and audiod's events arrive.
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
-| `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder) | as options sheets |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
+| `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied") |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
@@ -394,6 +394,35 @@ menu): 3GP, MP4, M4V, MOV, AVI, FLV, MKV and WebM. The walk is `test/ui/video.wa
 | `video` | The picture between the bars on black, fitted and centred (letterboxed), the title the file's name (data). It plays on opening. While paused, scrubbing and for 3 s after a key, a band over the picture's bottom shows a progress bar and the time (`0:02/0:04`), with a pause sign when paused. Landscape: full screen, the picture turned a quarter counter-clockwise (its top at the screen's left, as the stock player) and alone; the band, along the right edge, shows only while scrubbing and for 2 s after a seek, scrub, play or pause. A sound the player can't decode: the toast *No sound: MP2* (the codec), and the picture plays. A video that can't play: the empty state *Can't play the video* and why (*Video too large*, *Not enough memory*, *The file is damaged or not a video*, *This video's picture format isn't supported*, *Can't read the file*). The screen stays on while it plays (`fw89_app_keep_screen_on`); a call or leaving the app pauses it | Centre (the centre softkey: Play or Pause): play/pause; at the end, again from the start. Left/Right held: scrub back/forward (2 s steps, 5 s after 3 s, 10 s after 6 s), one seek at the release; pressed: the previous/next video in the folder (by name, wrapping). Up/Down and the volume keys: the volume (the HUD). `#` (released before it is held): landscape on/off. `*`: the technical overlay on/off (four lines at the picture's top left: frames shown a second against the file's rate and the drops, coded and drawn size, the picture's codec, profile, level and bit rate, the sound's; [../video.md](../video.md)). `5`: Info. Left softkey: Options. Right softkey, END held: back to Files |
 | `video+sheet` | Options: Rotate, Info | as options sheets |
 | `video-info` | Name, format (*3GP*), picture (*H.263, 176 × 144*, *shown at half size or less* when decoded smaller), picture profile (*High, level 4.1*; *Advanced Simple, level 5*; where known), pixel format (*yuv420p*), shown size (*240 × 180*, as drawn now), frame rate, picture bit rate, sound (*AAC, 16 kHz, mono*; *None*; *Vorbis (not played)*), sound profile (*LC*, *HE-AAC*, *HE-AACv2*; AAC), sound bit rate, duration, dropped frames (*3 of 120*), file size. Opening it pauses the video | scroll; Back |
+
+### Documents
+
+Files opens `apps/documents` by extension. Back returns to the folder. The normal
+*Open as text* and *Open as hex* actions remain available.
+
+- **PDF** shows reflowed text and a page counter. Up and Down scroll, Left and Right turn
+  pages, and *Pages* jumps to the first or last page. The reader follows the page tree and
+  reads literal and hex strings, including simple ToUnicode mappings. It handles plain,
+  ASCII85 and Flate streams and compressed objects. A page without text can show a single
+  embedded JPEG scan. Complex layouts, drawing commands, custom font encodings, other
+  image filters and encrypted PDFs are outside this reader. Limits are 4 MiB per file,
+  8192 objects, 1024 pages, 512 KiB per decoded stream, 1 MiB of expanded object streams
+  and about 32 KiB of displayed UTF-8 per page.
+- **Archives** lists relative names and sizes where known. Centre extracts the selected
+  entry. The left softkey extracts all entries. Both ask first and save next to the archive
+  in a new folder named after it with `.out1`, `.out2`, etc. A directory entry creates
+  the directory itself. Use *Extract all* for its contents. ZIP, RAR and RAR5, TAR, CPIO,
+  gzip, Zstandard, bzip2 and Unix compress are supported, including compressed TAR files,
+  CBZ and CBR. Support depends on the compression method and available memory. Encrypted
+  archives, split volumes, links, special files and unsafe paths are unsupported.
+- **Create ZIP** in Files' options compresses a file or a folder tree to a sibling with
+  `.zip` appended, then opens it. Existing files are never replaced. The limits are 2048
+  entries, 128 MiB of uncompressed data per operation, 255 bytes per path and 16 levels
+  of recursion when creating. Back during extraction stops the job. Completed files may
+  remain after a cancellation or error.
+
+Host tests are in `test/host/apps/documents.py`. The EL71 walk in `test/emu/viewer.walk`
+opens a two-page PDF, creates a ZIP, lists another ZIP and extracts it to a writable card.
 
 ### Viewer
 
