@@ -48,6 +48,7 @@ PAIRS = {
     'mov-mjpeg-adpcm': ('mov', ['-c:v', 'mjpeg', '-q:v', '5'], ['-c:a', 'adpcm_ima_qt'],
                         '176x144'),
     'avi-mjpeg-pcm': ('avi', ['-c:v', 'mjpeg', '-q:v', '5'], ['-c:a', 'pcm_s16le'], '320x240'),
+    'mkv-msvideo1-aac': ('mkv', ['-c:v', 'msvideo1'], ['-c:a', 'aac'], '240x320'),
     'avi-xvid-mp3': ('avi', ['-c:v', 'libxvid', '-bf', '2'], ['-c:a', 'libmp3lame'], '320x240'),
     'avi-divx3-adpcm': ('avi', ['-c:v', 'msmpeg4'], ['-c:a', 'adpcm_ima_wav'], '320x240'),
     'avi-h264-adpcm-ms': ('avi', ['-c:v', 'libx264'], ['-c:a', 'adpcm_ms'], '176x144'),
@@ -76,7 +77,7 @@ PAIRS = {
 }
 NAMES = {'h263': 'H.263', 'mpeg4': 'MPEG-4', 'xvid': 'MPEG-4', 'h264': 'H.264', 'mjpeg': 'MJPEG',
          'divx3': 'DivX 3', 'msmpeg4v2': 'MS MPEG-4', 'sorenson': 'Sorenson', 'vp8': 'VP8',
-         'hevc': 'H.265', 'mpeg2': 'MPEG-2', 'theora': 'Theora'}
+         'hevc': 'H.265', 'mpeg2': 'MPEG-2', 'theora': 'Theora', 'msvideo1': 'MS Video 1'}
 CONTAINERS = {'3gp': '3GP', 'mp4': 'MP4', 'm4v': 'MP4', 'mov': 'MOV', 'avi': 'AVI', 'flv': 'FLV',
               'mkv': 'MKV', 'webm': 'WebM', 'ts': 'TS', 'mpg': 'MPEG', 'ogv': 'Ogg'}
 SOUNDS = {'mkv-h264-opus': ('Opus', 1), 'mkv-h264-opus51': ('Opus', 6),
@@ -124,9 +125,9 @@ def make_clip(name, seconds=2, size=None, flashes=False):
         a = f'sine=frequency=440:duration={seconds}:sample_rate=44100'
     if name.startswith('flv-sorenson'):
         aopts = aopts  # FLV's MP3 at 22050 Hz
+    pix = {'mjpeg': 'yuvj420p', 'msvideo1': 'rgb555le'}.get(vopts[1], 'yuv420p')
     args = ['-f', 'lavfi', '-i', v, '-f', 'lavfi', '-i', a, *vopts, '-g', '25',
-            '-pix_fmt', 'yuvj420p' if 'mjpeg' in vopts else 'yuv420p', *aopts, '-shortest',
-            str(path)]
+            '-pix_fmt', pix, *aopts, '-shortest', str(path)]
     ffmpeg(*args)
     return path
 

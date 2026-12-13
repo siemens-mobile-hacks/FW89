@@ -340,7 +340,7 @@ declare -A NEEDED_BY=(
 	[sgold-full]='sgold-full'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
 	[debug]='! sgold-full sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck paging restart' [bsp-boot]='sgold-full sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc imgcheck paging'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='sgold-full sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )

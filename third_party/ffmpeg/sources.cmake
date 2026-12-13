@@ -179,6 +179,7 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/msmpeg4_vc1_data.c
 	src/libavcodec/msmpeg4data.c
 	src/libavcodec/msmpeg4dec.c
+	src/libavcodec/msvideo1.c
 	src/libavcodec/options.c
 	src/libavcodec/opus/frame_duration_tab.c
 	src/libavcodec/opus/parse.c
@@ -540,6 +541,7 @@ set(FFMPEG_SOURCES_HOST
 	src/libavcodec/msmpeg4_vc1_data.c
 	src/libavcodec/msmpeg4data.c
 	src/libavcodec/msmpeg4dec.c
+	src/libavcodec/msvideo1.c
 	src/libavcodec/options.c
 	src/libavcodec/opus/frame_duration_tab.c
 	src/libavcodec/opus/parse.c

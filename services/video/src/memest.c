@@ -649,6 +649,12 @@ void vmem_estimate(const struct vmem_stream *in, size_t feed_cap, struct vmem *m
 		size_t edge = align_up(pl_linesize + 64, 32);
 		size_t yc = (2 * mb_w + 1) * (2 * mb_h + 1) + 2 * stride * (mb_h + 1);
 		ctx = MPV_CTX + edge * (280 + 128) + yc * 32 + MPV_CTX_MB * stride * (mb_h + 2);
+	} else if (in->id == AV_CODEC_ID_MSVIDEO1) {
+		/* Packed RGB555. The decoder reuses its previous frame, also held by the engine. */
+		m->pictures = 2;
+		pl[0] = 2 * align_up((size_t)w, 16) * align_up((size_t)h, 32) + POOL_EXTRA;
+		pl[1] = 0;
+		ctx = 32 * 1024;
 	} else if (in->id == AV_CODEC_ID_MJPEG) {
 		/* mjpegdec.c releases its picture before allocating the next: that one and the
 		   engine's last. Two buffers as large as the largest frame (the packet's copy and the

@@ -318,6 +318,7 @@ CLIPS = {
     'mpeg4-asp-b': ('avi', ['-c:v', 'libxvid', '-bf', '2'], True),
     'mpeg4-qpel-b': ('mp4', ['-c:v', 'mpeg4', '-bf', '2', '-flags', '+qpel+mv4'], True),
     'h263': ('avi', ['-c:v', 'h263p'], True),
+    'msvideo1': ('mkv', ['-c:v', 'msvideo1', '-pix_fmt', 'rgb555le'], False),
     'mjpeg-420': ('avi', ['-c:v', 'mjpeg', '-q:v', '5', '-pix_fmt', 'yuvj420p'], True),
     'mjpeg-422': ('avi', ['-c:v', 'mjpeg', '-q:v', '5', '-pix_fmt', 'yuvj422p'], True),
     'vp8': ('mkv', ['-c:v', 'libvpx', '-b:v', '1M'], False),

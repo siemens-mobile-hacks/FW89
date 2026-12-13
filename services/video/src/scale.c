@@ -138,6 +138,57 @@ bool vscale_map(struct vscale_map *m, const struct vscale_src *s, int dw, int dh
 	return true;
 }
 
+/* Copy the high green bit to the new low bit, ignoring the block flag in bit 15. */
+static inline uint16_t rgb555(uint16_t c) {
+	return (uint16_t)(((c & 0x7fe0) << 1) | ((c >> 4) & 32) | (c & 31));
+}
+
+static inline uint32_t rgb555_pair(uint32_t c) {
+	return ((c & 0x7fe07fe0) << 1) | ((c >> 4) & 0x00200020) | (c & 0x001f001f);
+}
+
+void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
+	const uint16_t *src = (const uint16_t *)s->y;
+	bool pairs = !(((uintptr_t)dst | (uintptr_t)src) & 3) &&
+	             !((m->dw | m->dh | stride | s->y_stride) & 1);
+	if (pairs && !m->turns && m->dw == s->w && m->dh == s->h) {
+		for (int y = 0; y < m->dh; y++) {
+			const pair *in = (const pair *)(src + y * s->y_stride);
+			pair *out = (pair *)(dst + y * stride);
+			for (int x = 0; x < m->dw / 2; x++) {
+				uint32_t c = in[x];
+				out[x] = rgb555_pair(c);
+			}
+		}
+		return;
+	}
+	/* Transpose pairs of rows in a strip one destination cache line wide. */
+	if (pairs && m->turns && m->dw == s->h && m->dh == s->w) {
+		for (int x = 0; x < m->dw; x += 16) {
+			int end = x + 16 < m->dw ? x + 16 : m->dw;
+			for (int y = 0; y < m->dh; y += 2) {
+				pair *out = (pair *)(dst + y * stride);
+				for (int i = x; i < end; i += 2) {
+					const uint16_t *in = src + i * s->y_stride + s->w - y - 2;
+					uint32_t a = *(const pair *)in, b = *(const pair *)(in + s->y_stride);
+					out[i / 2] = rgb555_pair((a >> 16) | (b & 0xffff0000));
+					out[(i + stride) / 2] = rgb555_pair((a & 65535) | (b << 16));
+				}
+			}
+		}
+		return;
+	}
+	for (int x = 0; x < m->dw; x += 16) {
+		int end = x + 16 < m->dw ? x + 16 : m->dw;
+		for (int y = 0; y < m->dh; y++) {
+			const uint16_t *row = src + m->row_y[y];
+			uint16_t *out = dst + y * stride;
+			for (int i = x; i < end; i++)
+				out[i] = rgb555(row[m->along_y[i]]);
+		}
+	}
+}
+
 /* A quarter turn at native size on the EL71. A whole destination scanline touches
  * 240 luma and 2 x 120 chroma lines before revisiting any of them on the next
  * scanline. Work in strips one RGB565 cache line wide instead. Two adjacent

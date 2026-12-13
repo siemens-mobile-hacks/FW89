@@ -25,7 +25,7 @@ Configured set, with each part's licence:
              (ogg's oggdec.c and its ogm, speex, theora and vorbis parsers are MIT, NOTICE)
   Video      h264 (8-bit only, patch 0001), hevc (8-bit only, patch 0005), mpeg4 (Part 2: Xvid,
              DivX), h263, h263p, flv (Sorenson H.263), msmpeg4v1/v2/v3 (DivX 3), mjpeg, vp8,
-             vp6, vp6f, vp6a, mpeg1video, mpeg2video, theora                  LGPL-2.1+
+             vp6, vp6f, vp6a, mpeg1video, mpeg2video, theora, msvideo1        LGPL-2.1+
              (mjpeg's and the MPEG-4 family's IDCTs: jrevdct.c, arm/jrevdct_arm.S, faandct.c,
              jfdctfst.c, jfdctint_template.c are the IJG's licence, NOTICE)
   Audio      aac_fixed, flac, ac3_fixed, pcm_s16le, pcm_s16be, pcm_u8, pcm_s8, pcm_s24le,

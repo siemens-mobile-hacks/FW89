@@ -2382,6 +2382,10 @@ VP8, and AMR-NB, AAC, MP3 and PCM/ADPCM sound. Details: [video.md](video.md).
     (phoneME, D61) and AGPL-3.0 with telephony (D30), both compatible with it, and its source
     is public. Nothing is configured GPL. Every part's licence is in PROVENANCE,
     THIRD_PARTY.md and About.
+  - 2026-12-13. Use FFmpeg's 16-bit Microsoft Video 1 decoder for native 240 × 320 at
+    25 frames/s on EL71. Direct RGB565 for this codec uses the same frame lifetime,
+    display eligibility checks and UI fallback as direct VUY. Landscape files turn on
+    entering full screen and portrait files stay upright. See [video.md](video.md).
   - MJPEG: FFmpeg's (TJpgDec in the image would save nothing worth a second path).
 - **Sound: one demuxer, audiod decodes.** The player reads the file once; its AAC, MP3 and AMR
   packets go to audiod as a *feed* track (`AUDIOD_REQ_FEED`, [audiod.md](audiod.md), "Feeds"),

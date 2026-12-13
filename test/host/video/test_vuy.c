@@ -166,7 +166,39 @@ static void test_matrix(void) {
 	CHECK(dif(0x108080u) == 0x0000 && dif(0xEB8080u) == 0xFFFF, "black or white");
 }
 
+static void test_rgb555(int turns, int rgb_offset, int zoom) {
+	enum { W = 20, H = 18, PITCH = 24, STRIDE = 46 };
+	_Alignas(4) uint16_t src[PITCH * H], dst[STRIDE * 2 * W + 1];
+	struct vscale_src s = {.y = (const uint8_t *)src, .y_stride = PITCH, .w = W, .h = H};
+	struct vscale_map m = {0};
+	int dw = (turns ? H : W) * zoom, dh = (turns ? W : H) * zoom;
+	for (int i = 0; i < PITCH * H; i++)
+		src[i] = (uint16_t)(i * 43967);
+	memset(dst, 0xa5, sizeof(dst));
+	CHECK(vscale_map(&m, &s, dw, dh, turns), "RGB555 map");
+	vscale_rgb555(&m, &s, dst + rgb_offset, STRIDE);
+	for (int y = 0; y < dh; y++) {
+		for (int x = 0; x < STRIDE; x++) {
+			uint16_t want = 0xa5a5;
+			if (x < dw) {
+				int sx = turns ? W - 1 - y / zoom : x / zoom;
+				int sy = turns ? x / zoom : y / zoom;
+				int c = src[sy * PITCH + sx];
+				int r = c >> 10 & 31, g = c >> 5 & 31, b = c & 31;
+				want = (uint16_t)(r << 11 | (g * 2 + g / 16) << 5 | b);
+			}
+			CHECK(dst[rgb_offset + y * STRIDE + x] == want, "RGB555 at %d,%d", x, y);
+		}
+	}
+	vscale_free(&m);
+}
+
 int main(void) {
+	for (int turns = 0; turns <= 1; turns++) {
+		test_rgb555(turns, 0, 1);
+		test_rgb555(turns, 1, 1);
+		test_rgb555(turns, 0, 2);
+	}
 	test_packing(176, 144, 1, 240, 196, 0); /* the stock's case, up */
 	test_packing(240, 180, 1, 240, 180, 0);
 	test_packing(640, 480, 1, 240, 180, 0); /* down */

@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -14,11 +15,12 @@ typedef int fw89_el;
 
 /*
  * The UI's direct path (ui/widgets/panel.c) for the part x, y, w, h of an image element, from
- * words 0x00YYUUVV that the DIF converts (prototype "yuv", doc/spikes/S-display-path.md): sends
- * them and returns 0 when nothing is drawn over that part, else -EPERM without sending. With px
- * NULL only the check. -ENOTSUP outside the phones' debug images. UI thread.
+ * RGB565 pixels or words 0x00YYUUVV that the DIF converts. Sends them and returns 0 when
+ * nothing is drawn over that part, else -EPERM without sending. With px NULL only the check.
+ * -ENOTSUP outside the phones. UI thread.
  */
-int sdk_ui_direct_vuy(fw89_screen *s, fw89_el el, int x, int y, int w, int h, const uint32_t *px);
+int sdk_ui_direct_video(
+        fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px, bool vuy);
 
 /*
  * A frame (D88): pixels another thread writes, shown where they are by an image element of a
