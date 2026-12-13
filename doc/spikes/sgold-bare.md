@@ -34,3 +34,29 @@ This supports sharing the early flash entry. It does not qualify a production
 memory map, NuttX, the remaining boards or any physical device. S66 cable testing
 uses the loader's memory probe before FW89 gains control. No writable filesystems
 are mounted. No changes to the three existing production image memberships.
+
+## Automated repeat
+
+Set `FW89_FULLFLASH_S66`, `FW89_FULLFLASH_S75` and `FW89_FULLFLASH_S68` to
+the matching stock inputs described above and configure the emulator as usual.
+The SGOLD milestone is opt-in while these boards lack production qualification.
+
+```sh
+CHECK_BOARDS="s66 s75 s68" CHECK_TESTS=sgold-bare scripts/check.sh emu
+```
+
+The automated repeat after moving RAM EBU setup into the audited HAL used one
+14,196-byte image for all three launches. Its SHA-256 was
+`1c16a2319858b063c1b119f4b9d9ec5da256c7f0b24a0d528c97e57f61433177`.
+The revision string is embedded, so compare hashes within a build. Each
+[diagnostic package](../hw/sgold-flash.md) passed verification before and after
+launch. The test compares the emulator's entire writable NOR copy with its input
+after stopping. Both RAM and flash launches reached heartbeat 60. The largest
+PM_WADOG interval measured on the S66 cable path including loader activity was
+1.525 s. S65 straps with S66 flash failed identification before the memory test.
+Flipping a bit at offset 0x24 of the S66 cable image stopped the first CRC check.
+
+These tests cover three flash paths and one cable path. They do not establish
+absence of out-of-range bus cycles or unchanged-value NOR writes by trace, nor
+do they exercise scheduled operation. The [stock matrix](../hw/sgold-stock.md)
+documents the remaining emulator limits.

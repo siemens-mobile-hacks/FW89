@@ -24,8 +24,8 @@ if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
 fi
 readonly BOARDS=${CHECK_BOARDS:-el71 s75 s68}
 for b in $BOARDS; do
-	if [ "$b" != el71 ] && [ "$b" != s75 ] && [ "$b" != s68 ]; then
-		echo "check.sh: CHECK_BOARDS takes el71, s75 and s68, not '$b'" >&2
+	if [ "$b" != el71 ] && [ "$b" != s75 ] && [ "$b" != s68 ] && [ "$b" != s66 ]; then
+		echo "check.sh: CHECK_BOARDS takes el71, s75, s68 and s66, not '$b'" >&2
 		exit 2
 	fi
 done
@@ -57,6 +57,10 @@ declare -A DESCRIPTION=(
 # Anything new a test needs built goes into emu_prepare. A test that must compare the phone with
 # the host's clock is marked "emu_test --alone ...": it runs after the others, one at a time.
 emu_tests() {
+	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS=sgold-bare.
+	if [[ " $BOARDS " == *" s66 "* ]]; then
+		emu_test sgold-bare 's66 s75 s68' '^(image:|PASS|FAIL)' test/emu/sgold_bare.py --no-build
+	fi
 	# T1.3 bare-metal first light; T2.1 NuttX NSH with the uptime check; T2.2 FW89's image,
 	# release and debug, up to fw89_main's banner and bus check
 	emu_test bare-hello 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
@@ -285,7 +289,12 @@ emu_tests() {
 # the build tier are skipped when that tier passed in this run.
 emu_prepare() {
 	local board
+	if [[ " $BOARDS " == *" s66 "* ]] && needed sgold-bare; then
+		prepare sgold-bare os/bare/build.sh 132x176-bare
+		prepare sgold-cable env FW89_BARE_HEARTBEATS=0 os/bare/build.sh --ram s66
+	fi
 	for board in $EMU_BOARDS; do
+		[ "$board" = s66 ] && continue
 		if [ "${RESULT[build]:-}" != PASS ]; then
 			queue_images "$board" emu-prepare
 		fi
@@ -307,9 +316,9 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck paging restart' [bsp-boot]='ramboot ramboot-mmc imgcheck paging'
+	[sgold-bare]='sgold-bare' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
+	[debug]='! sgold-bare bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck paging restart' [bsp-boot]='sgold-bare ramboot ramboot-mmc imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )
@@ -495,6 +504,10 @@ tier_lint() {
 IMAGES=(bare nsh release debug)
 queue_images() {
 	local board=$1 tier=$2 what
+	if [ "$board" = s66 ]; then
+		queue_job "$tier $board bare" "build/check-$tier-$board-bare.log" os/bare/build.sh 132x176-bare
+		return
+	fi
 	for what in "${IMAGES[@]}"; do
 		needed "$what" || continue
 		set -- python3 tools/fw89.py build --board "$board" -j "$BUILD_J"
@@ -525,7 +538,11 @@ tier_build() {
 	[ "$status" -ne 130 ] || return 1
 	for board in $BOARDS; do
 		for what in "${IMAGES[@]}"; do
-			needed "$what" || continue
+			if [ "$board" = s66 ]; then
+				[ "$what" = bare ] || continue
+			else
+				needed "$what" || continue
+			fi
 			label="build $board $what"
 			echo "$what image, $board: $(job_result "$label") (${JOB_TIME[$label]:-?} s)"
 			if [ "${JOB_STATUS[$label]:-1}" -ne 0 ]; then
