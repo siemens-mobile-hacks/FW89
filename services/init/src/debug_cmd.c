@@ -491,7 +491,7 @@ static int gfx_proto_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	if (argc != 1 && argc != 3) {
-		printf("gfx-proto: FAIL usage: gfx-proto [dma2d|direct|area|yuv on|off]\n");
+		printf("gfx-proto: FAIL usage: gfx-proto [dma2d|direct|area|yuv|javalvgl on|off]\n");
 		return -1;
 	}
 	gfx_proto_print();

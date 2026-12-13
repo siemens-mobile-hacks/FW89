@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * javad's MIDlet frame buffer (java/java.h): the screen's size in RGB565, written by the VM's
- * thread (the flush native of a MIDlet) and read on the UI thread. A mutex keeps a frame
- * whole: a read never sees half of a write. The MIDlet's pixels go to a window of the screen
- * (D74: a game centred at its own size), the whole screen unless the MIDlet asks for less.
+ * javad's MIDlet frame buffer (java/java.h, D88): the screen's size in ARGB8888 words, written by
+ * the VM's thread (the flush native of a MIDlet) and shown from where it is by the UI thread,
+ * straight to the panel or drawn by LVGL; nothing copies or converts it on the way. A mutex keeps
+ * the state whole, and the UI's hold keeps the pixels still while it reads them: a write waits
+ * for the hold's end, so a refresh or a send to the panel never shows half of two frames. The
+ * MIDlet's pixels go to a window of the screen (D74: a game centred at its own size), the whole
+ * screen unless the MIDlet asks for less.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -16,12 +19,15 @@
 #include "java/java.h"
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static uint16_t *frame;
+static pthread_cond_t unheld = PTHREAD_COND_INITIALIZER;
+static uint32_t *frame;
 static int width, height;
-static unsigned number;
+static unsigned number, shown;
+static unsigned viewers;
+static bool held, ended;
 /* The window; win_w 0 is the whole screen. */
 static int win_x, win_y, win_w, win_h;
-/* What changed since the last read, in the frame's pixels: x0..x1-1, y0..y1-1. */
+/* What changed since the last java_frame_take(), in the frame's pixels: x0..x1-1, y0..y1-1. */
 static int dirty_x0, dirty_y0, dirty_x1, dirty_y1;
 
 static void mark(int x0, int y0, int x1, int y1) {
@@ -49,18 +55,42 @@ static int dimensions(void) {
 	return 0;
 }
 
+static size_t bytes(void) {
+	return (size_t)width * (size_t)height * sizeof(*frame);
+}
+
 static int allocate(void) {
 	int ret = dimensions();
 	if (ret != 0)
 		return ret;
 	if (!frame) {
-		frame = malloc((size_t)width * height * sizeof(*frame));
+		frame = malloc(bytes());
 		if (!frame)
 			return -ENOMEM;
-		memset(frame, 0, (size_t)width * height * sizeof(*frame));
+		memset(frame, 0, bytes());
 		mark(0, 0, width, height);
 	}
 	return 0;
+}
+
+/* Under lock: until the UI's hold ends, for anything that changes the pixels. The time is the
+   VM's (or javad's) wait for the UI. */
+static void wait_unheld(void) {
+	if (!held)
+		return;
+	uint32_t t0 = GFX_NOW();
+	while (held)
+		pthread_cond_wait(&unheld, &lock);
+	GFX_ADD(GFX_JAVA_WAIT, t0, 0);
+}
+
+/* Under lock: the buffer goes once its run has ended and nothing shows it. */
+static void drop_unused(void) {
+	if (!ended || viewers || held || !frame)
+		return;
+	free(frame);
+	frame = NULL;
+	number = shown = 0;
 }
 
 int java_frame_size(int *w, int *h) {
@@ -77,43 +107,58 @@ int java_frame_size(int *w, int *h) {
 	return ret;
 }
 
-int java_frame_read(uint16_t *dst, int stride) {
-	int ret;
+const uint32_t *java_frame_open(int *w, int *h) {
+	const uint32_t *px = NULL;
 	pthread_mutex_lock(&lock);
-	ret = dimensions();
-	if (ret == 0 && (!frame || number == 0))
-		ret = -ENOENT;
-	if (ret == 0) {
-		uint32_t t0 = GFX_NOW();
-		for (int y = 0; y < height; y++)
-			memcpy(dst + (size_t)y * stride, frame + (size_t)y * width,
-			        (size_t)width * sizeof(*dst));
-		GFX_ADD(GFX_JAVA_COPY, t0, (uint32_t)(width * height));
-		dirty_x1 = dirty_x0;
+	if (dimensions() == 0 && frame && number) {
+		px = frame;
+		*w = width;
+		*h = height;
+		viewers++;
 	}
 	pthread_mutex_unlock(&lock);
-	return ret;
+	return px;
 }
 
-int java_frame_read_area(uint16_t *dst, int stride, int area[4]) {
+void java_frame_close(void) {
+	pthread_mutex_lock(&lock);
+	if (viewers)
+		viewers--;
+	drop_unused();
+	pthread_mutex_unlock(&lock);
+}
+
+void java_frame_hold(void) {
+	pthread_mutex_lock(&lock);
+	held = true;
+	pthread_mutex_unlock(&lock);
+}
+
+void java_frame_release(void) {
+	pthread_mutex_lock(&lock);
+	held = false;
+	pthread_cond_broadcast(&unheld);
+	drop_unused();
+	pthread_mutex_unlock(&lock);
+}
+
+int java_frame_take(int area[4]) {
 	int ret;
 	pthread_mutex_lock(&lock);
 	ret = dimensions();
 	if (ret == 0 && (!frame || number == 0))
 		ret = -ENOENT;
 	area[0] = area[1] = area[2] = area[3] = 0;
-	if (ret == 0 && dirty_x1 > dirty_x0) {
-		uint32_t t0 = GFX_NOW();
-		int w = dirty_x1 - dirty_x0;
-		for (int y = dirty_y0; y < dirty_y1; y++)
-			memcpy(dst + (size_t)y * stride + dirty_x0, frame + (size_t)y * width + dirty_x0,
-			        (size_t)w * sizeof(*dst));
-		GFX_ADD(GFX_JAVA_COPY, t0, (uint32_t)(w * (dirty_y1 - dirty_y0)));
-		area[0] = dirty_x0;
-		area[1] = dirty_y0;
-		area[2] = w;
-		area[3] = dirty_y1 - dirty_y0;
+	if (ret == 0) {
+		if (number != shown && dirty_x1 > dirty_x0) {
+			area[0] = dirty_x0;
+			area[1] = dirty_y0;
+			area[2] = dirty_x1 - dirty_x0;
+			area[3] = dirty_y1 - dirty_y0;
+		}
 		dirty_x1 = dirty_x0;
+		shown = number;
+		ret = (int)number;
 	}
 	pthread_mutex_unlock(&lock);
 	return ret;
@@ -128,25 +173,42 @@ int java_frame_prepare(void) {
 
 void java_frame_reset(void) {
 	pthread_mutex_lock(&lock);
-	free(frame);
-	frame = NULL;
-	number = 0;
+	wait_unheld();
+	if (viewers && frame) {
+		/* The screen of the run before still shows it until the next run's screen comes:
+		   the same buffer serves the next run, black. */
+		memset(frame, 0, bytes());
+	} else {
+		free(frame);
+		frame = NULL;
+	}
+	number = shown = 0;
+	ended = false;
+	dirty_x1 = dirty_x0;
 	win_x = win_y = win_w = win_h = 0;
+	pthread_mutex_unlock(&lock);
+}
+
+void java_frame_ended(void) {
+	pthread_mutex_lock(&lock);
+	ended = true;
+	drop_unused();
 	pthread_mutex_unlock(&lock);
 }
 
 int java_frame_window(int x, int y, int w, int h) {
 	pthread_mutex_lock(&lock);
 	int ret = allocate();
-	if (ret == 0 && (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height))
+	if (ret == 0 && (x < 0 || y < 0 || w <= 0 || h <= 0 || x > width - w || y > height - h))
 		ret = -EINVAL;
 	if (ret == 0) {
 		if (x == 0 && y == 0 && w == width && h == height)
 			w = h = 0;
 		if (x != win_x || y != win_y || w != win_w || h != win_h) {
+			wait_unheld();
 			/* What is outside the new window is black; inside, the next write draws. */
 			for (int yy = 0; w && yy < height; yy++) {
-				uint16_t *row = frame + (size_t)yy * width;
+				uint32_t *row = frame + (size_t)yy * width;
 				if (yy < y || yy >= y + h) {
 					memset(row, 0, (size_t)width * sizeof(*row));
 				} else {
@@ -169,24 +231,23 @@ unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int
 	unsigned ret = 0;
 	pthread_mutex_lock(&lock);
 	if (allocate() == 0) {
-		/* The region is clipped to the window; pixels with alpha keep their colour (the
-		   display has no alpha). */
+		/* The region is clipped to the window; the words go as they are, alpha included (the
+		   display path doesn't use it). */
 		int ww = win_w ? win_w : width, wh = win_w ? win_h : height;
 		int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
-		int x1 = x + w > ww ? ww : x + w, y1 = y + h > wh ? wh : y + h;
+		if (w <= 0 || h <= 0 || x >= ww || y >= wh || x <= -w || y <= -h) {
+			pthread_mutex_unlock(&lock);
+			return 0;
+		}
+		int x1 = x > ww - w ? ww : x + w, y1 = y > wh - h ? wh : y + h;
+		wait_unheld();
 		uint32_t t0 = GFX_NOW();
-		for (int yy = y0; yy < y1; yy++) {
-			const int *src = rgb + offset + (yy - y) * scanlength + x0 - x;
-			uint16_t *dst = frame + (size_t)(yy + win_y) * width + x0 + win_x;
-			for (int xx = x0; xx < x1; xx++) {
-				int p = *src++;
-				*dst++ = (uint16_t)((p >> 8 & 0xf800) | (p >> 5 & 0x7e0) | (p >> 3 & 0x1f));
-			}
-		}
-		if (x1 > x0 && y1 > y0) {
-			GFX_ADD(GFX_JAVA_CONV, t0, (uint32_t)((x1 - x0) * (y1 - y0)));
-			mark(x0 + win_x, y0 + win_y, x1 + win_x, y1 + win_y);
-		}
+		for (int yy = y0; yy < y1; yy++)
+			memcpy(frame + (size_t)(yy + win_y) * width + x0 + win_x,
+			        rgb + offset + (yy - y) * scanlength + x0 - x,
+			        (size_t)(x1 - x0) * sizeof(*frame));
+		GFX_ADD(GFX_JAVA_WRITE, t0, (uint32_t)((x1 - x0) * (y1 - y0)));
+		mark(x0 + win_x, y0 + win_y, x1 + win_x, y1 + win_y);
 		ret = ++number;
 	}
 	pthread_mutex_unlock(&lock);

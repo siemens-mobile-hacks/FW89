@@ -34,3 +34,6 @@ bool ui_core_new_front(void);
 int ui_port_direct(int x1, int y1, int x2, int y2, const uint16_t *px);
 /* The same from words 0x00YYUUVV, converted by the DIF (prototype "yuv"). */
 int ui_port_direct_vuy(int x1, int y1, int x2, int y2, const uint32_t *px);
+/* The same from words 0xAARRGGBB, converted by the DIF's bit map: the MIDlet's frame (D88), in
+   every phone image. */
+int ui_port_direct_argb(int x1, int y1, int x2, int y2, const uint32_t *px);

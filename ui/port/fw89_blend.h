@@ -12,6 +12,11 @@ struct _lv_draw_sw_blend_fill_dsc_t;
 
 int fw89_blend_rgb565_image(struct _lv_draw_sw_blend_image_dsc_t *dsc);
 int fw89_blend_rgb565_fill(struct _lv_draw_sw_blend_fill_dsc_t *dsc);
+/* An opaque XRGB8888 image (the MIDlet's frame, D88) converted into the RGB565 buffer, timed;
+   src_px_size 3 (RGB888) is left to LVGL. */
+int fw89_blend_xrgb8888_image(struct _lv_draw_sw_blend_image_dsc_t *dsc, int src_px_size);
 
 #define LV_DRAW_SW_RGB565_BLEND_NORMAL_TO_RGB565(dsc) fw89_blend_rgb565_image(dsc)
 #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565(dsc)         fw89_blend_rgb565_fill(dsc)
+#define LV_DRAW_SW_RGB888_BLEND_NORMAL_TO_RGB565(dsc, src_px_size) \
+	fw89_blend_xrgb8888_image(dsc, src_px_size)

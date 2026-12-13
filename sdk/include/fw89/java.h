@@ -3,7 +3,7 @@
  * Java: a jar on the phone's CLDC 1.1 virtual machine (doc/java.md), run by javad
  * (services/java). An app starts a run with fw89_java_run() and reads what the program printed
  * with fw89_java_output(); FW89_EV_JAVA (fw89/bus.h) says there is some, that the state changed
- * (fw89_java_status()) or that a MIDlet flushed a new frame (fw89_java_frame()).
+ * (fw89_java_status()) or that a MIDlet flushed a new frame (fw89_java_frame_show()).
  *
  * Every image has the VM (D61, D66); in a host build without it fw89_java_run() fails with
  * -ENOENT.
@@ -13,6 +13,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include <fw89/ui.h>
 
 #define FW89_JAVA_DIR      "/data/java" /* the jars (with a .jad beside them: doc/java.md) */
 #define FW89_JAVA_NAME_MAX 39          /* bytes of a jar's name (without NUL) */
@@ -63,16 +65,19 @@ int fw89_java_status(struct fw89_java_status *out);
  */
 int fw89_java_output(char *buf, size_t len);
 /*
- * The MIDlet's frame: the screen's size in RGB565, the pixels a MIDlet last flushed. The app
- * shows it in a full-screen surface (FW89_SCREEN_FULLSCREEN) and copies it after each
- * FW89_EV_JAVA event. fw89_java_frame() returns the frame's number (0: none yet) or -ENOENT
- * when no MIDlet has run.
+ * The MIDlet's frame: the screen's size, the pixels a MIDlet last flushed, in javad's buffer
+ * (its pixel format is the firmware's business: doc/decisions.md D88). fw89_java_frame_size()
+ * gives the size once the running MIDlet has drawn, -ENOENT before. The app shows the frame in
+ * a full-screen surface (FW89_SCREEN_FULLSCREEN) as an element of its panel,
+ * fw89_java_frame_el(), which shows the buffer where it is (-1 before the first frame), and
+ * calls fw89_java_frame_show() after each FW89_EV_JAVA event: what changed goes straight to
+ * the panel when nothing covers the element, otherwise the UI draws it under what covers it.
+ * fw89_java_frame_show() returns the frame's number (0: none yet) or -ENOENT when no MIDlet has
+ * drawn. The buffer of a run that ended stays while such an element shows it.
  */
 int fw89_java_frame_size(int *w, int *h);
-int fw89_java_frame(uint16_t *dst, int stride);
-/* The same into a dst that holds the frames before: area gets x, y, w, h of what may have
-   changed (w 0: nothing), for fw89_el_refresh_area(). */
-int fw89_java_frame_area(uint16_t *dst, int stride, int area[4]);
+fw89_el fw89_java_frame_el(fw89_screen *s, fw89_el parent, unsigned flags);
+int fw89_java_frame_show(fw89_screen *s, fw89_el el);
 /* A key for the MIDlet: the screen in front passes every key of a running MIDlet. */
 int fw89_java_key(const struct fw89_key *key);
 /*

@@ -62,7 +62,7 @@ keys.
   from the switcher six times. Each stop takes 1.06–1.12 s by the phone's clock, and from the
   second on the free heap is the first's (within a few bytes) with telephony up (EL71:
   12 894 208 bytes free, largest block 12.82 MB; S75: 12 740 272 and 12.42 MB; S68:
-  13 016 488 and 12.70 MB; the first run of a MIDlet keeps its frame buffer), and the next
+  13 016 488 and 12.70 MB; these historical figures predate D88, which frees the frame after close), and the next
   MIDlet would get the heap it got before the runs (`fw89 free`, 6 MiB on all three: the heap
   in one block, the 1.5 MiB reserve free anywhere). `hello.jar` then shows its
   own screen (`goldens/java-hello.png`). A run that does not take its stop (the debug images'
@@ -410,7 +410,7 @@ code (sieve 560 against 680), not explained; the drawing figures don't depend on
    bugs, covered by test_midp.py and bench.jar: opaque white in a PNG without tRNS became
    transparent, an RGB tRNS colour was read from the wrong bytes, 16-bit samples were indexed
    wrongly.
-4. **The frame flush** (frame.c's ARGB to RGB565) is compiled ARM -O2: frames 940 to 620 ms on
+4. **The original frame flush** (ARGB to RGB565, superseded by [D88](java-display.md)) used ARM -O2: frames 940 to 620 ms on
    the EL71, 270 to 180 on the S75.
 
 **JBenchmark 1.0.3**, S75, emulator default mode: 1746-1769 before, **10596** after (Text 3412,
@@ -688,6 +688,7 @@ Why a full frame and not everything drawn: sprites leave the screen, backgrounds
 it, and the commands' menu over a canvas spans more than the game (a 132x176 game's menu open
 on 240x320 measured 150x182). A game's first screen is often a logo smaller than the game.
 
+The [ARGB8888 frame](java-display.md) stays in javad while the UI reads it.
 The window is javad's (`java_frame_window`, `services/java/src/frame.c`): the parts of the
 frame outside it are black and stay so, and a flush writes inside it only. Keys carry no
 position, so a centred game gets them unchanged. FW89's phones have no touch screen

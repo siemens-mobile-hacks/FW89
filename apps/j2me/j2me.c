@@ -42,8 +42,7 @@ struct state {
 	char text[TEXT_MAX + 1];
 	size_t len;
 	fw89_screen *run_screen; /* the run screen while it exists */
-	struct fw89_surface *surf;
-	fw89_el image;
+	fw89_el image; /* the MIDlet's frame on it; -1 until the MIDlet has drawn */
 	unsigned frame;
 	bool midlet_shown;  /* the run screen shows a MIDlet's frame, not a program's output */
 	bool ended;        /* that MIDlet ended by itself */
@@ -287,26 +286,14 @@ static void midlet_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
 	fw89_screen_style(s, FW89_SCREEN_FULLSCREEN);
-	int w = 0, h = 0;
-	if (fw89_java_frame_size(&w, &h) != 0)
-		return;
-	if (!st->surf || st->surf->w != w || st->surf->h != h) {
-		fw89_surface_free(st->surf);
-		st->surf = fw89_surface_new(w, h);
-		st->frame = 0;
-		if (!st->surf)
-			return;
-	}
-	st->frame = (unsigned)fw89_java_frame(st->surf->px, st->surf->stride);
-	st->image = fw89_el_image(s, fw89_panel(s, 0), 0, st->surf->px, w, h, st->surf->stride);
+	/* The frame is shown where javad keeps it: building draws the newest pixels. */
+	st->image = fw89_java_frame_el(s, fw89_panel(s, 0), 0);
 }
 
 static void midlet_destroy(fw89_screen *s) {
 	struct state *st = fw89_app_data(fw89_screen_app(s));
 	st->run_screen = NULL;
-	/* The next run makes its own: no surface means the MIDlet has not drawn yet. */
-	fw89_surface_free(st->surf);
-	st->surf = NULL;
+	st->image = -1;
 	if (!st->keep) {
 		if (st->started)
 			fw89_java_stop();
@@ -461,7 +448,7 @@ static void event(const struct fw89_event *ev, void *ctx) {
 			return;
 		}
 		if (fw89_java_status(&js) == 0 && js.state != FW89_JAVA_RUNNING) {
-			if (!st->surf) {
+			if (st->image < 0) {
 				/* It ended before it drew anything: what it printed is shown instead
 				 * (a MIDlet that fails to start says why). */
 				fw89_screen_pop(st->run_screen);
@@ -475,16 +462,13 @@ static void event(const struct fw89_event *ev, void *ctx) {
 			fw89_toast(fw89_tr("j2me.ended"), FW89_ICON_INFO);
 			return;
 		}
-		if (!st->surf) {
+		if (st->image < 0) {
 			/* The screen was pushed before the MIDlet drew: its first frame is here
-			 * now, and the build makes the surface for it. */
+			 * now, and the build shows it. */
 			fw89_screen_rebuild(st->run_screen);
 			return;
 		}
-		int area[4];
-		st->frame = (unsigned)fw89_java_frame_area(st->surf->px, st->surf->stride, area);
-		if (area[2] > 0)
-			fw89_el_refresh_area(st->run_screen, st->image, area[0], area[1], area[2], area[3]);
+		st->frame = (unsigned)fw89_java_frame_show(st->run_screen, st->image);
 	} else {
 		drain(app);
 	}
@@ -722,6 +706,7 @@ static int j2me_create(fw89_app *app) {
 		fw89_app_set_data(app, st);
 	}
 	st->app = app;
+	st->image = -1;
 	output_def.id = "output";
 	output_def.build = output_build;
 	output_def.key = output_key;
@@ -737,7 +722,6 @@ static int j2me_create(fw89_app *app) {
 
 static void j2me_destroy(fw89_app *app) {
 	struct state *st = fw89_app_data(app);
-	fw89_surface_free(st->surf);
 	icons_free(st->icons);
 	free(st);
 }

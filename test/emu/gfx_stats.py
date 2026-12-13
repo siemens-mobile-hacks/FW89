@@ -7,7 +7,11 @@ frames/s), then for each prototype setting ("fw89 gfx-proto"):
   - idle: the idle screen for IDLE_S (the clock's tick and the status bar);
   - menu: the main menu, DOWN pressed MENU_KEYS times;
   - list: "fw89 ui-bench" (a full-screen list redrawn and stepped);
-  - java: game.jar for RUN_S;
+  - java: game.jar (or --jar's) for RUN_S;
+  - javapop: the same with a popup over the game ("ui-alert low-battery"), which LVGL draws on
+    the MIDlet's frame;
+  - heap: "fw89 free" on the idle screen, while the MIDlet runs, and back on the idle screen
+    after it ended;
   - video: view.mp4 at the view's size, then full screen ("video rotate"), RUN_S each.
 Before the settings, on a boot of its own (--only ...,yuvcmp): still.mp4 (one picture of
 testsrc2, every frame the same) playing in the view and in full screen, a screenshot with the
@@ -16,8 +20,12 @@ the colour difference between them over the picture (yuvcmp-*.png).
 Prints each scenario's gfx-stats lines with the setting, and writes them to build/check/
 gfx-stats-<board>/stats.txt. Numbers are the emulator's: see the spike for what they mean.
 
-  test/emu/gfx_stats.py --board el71|s75 [--protos off,dma2d,...] [--name N] [--no-build]
-                        [--only idle,menu,list,java,video,argb,yuvcmp]
+  test/emu/gfx_stats.py --board el71|s75|s68 [--protos off,dma2d,...] [--name N] [--no-build]
+                        [--only idle,menu,list,java,javapop,heap,video,argb,yuvcmp]
+                        [--jar PATH [--start-keys center,center,...]] [--run-s S]
+
+--jar runs another MIDlet in the java scenarios (a game from the owner's corpus, never
+committed), after pressing --start-keys (roles, 2 s apart) to get it past its menus.
 """
 import argparse
 import os
@@ -66,14 +74,18 @@ class Phone:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: gfx-<board>)')
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--protos', default=SETTINGS,
                    help='settings to measure: off, a prototype, or several joined by +')
     p.add_argument('--only', default='idle,menu,list,java,video,argb')
+    p.add_argument('--jar', type=Path, help='the MIDlet of the java scenarios (default game.jar)')
+    p.add_argument('--start-keys', default='', help='roles pressed after its start, 2 s apart')
+    p.add_argument('--run-s', type=float, default=RUN_S, help='seconds each scenario is measured')
     a = p.parse_args()
+    run_s = a.run_s
     name = a.name or f'gfx-{a.board}'
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
@@ -87,6 +99,12 @@ def main():
     (out / 'data/java').mkdir(parents=True)
     for f in ('game.jar', 'game.jad'):
         shutil.copyfile(ROOT / 'test/java' / f, out / 'data/java' / f)
+    jar = 'game'
+    if a.jar:
+        jar = 'corpus'
+        shutil.copyfile(a.jar, out / 'data/java/corpus.jar')
+        if a.jar.with_suffix('.jad').exists():
+            shutil.copyfile(a.jar.with_suffix('.jad'), out / 'data/java/corpus.jad')
     video_test.ff('-f', 'lavfi', '-i', 'testsrc2=s=240x180:r=15:d=60', '-c:v', 'libx264',
                   '-profile:v', 'baseline', '-g', '15', '-pix_fmt', 'yuv420p', out / 'clips/view.mp4')
     video_test.ff('-f', 'lavfi', '-i', 'testsrc2=s=240x180:r=15:d=1', '-frames:v', '1',
@@ -120,6 +138,11 @@ def main():
         uidemo.emu_ok('wait', name, '--serial', r'storaged: mounted /card', '--timeout', 240)
         time.sleep(3)
         ph.cmd('test-cfg hold=1 noanim=1', r'\n', 5)
+
+    def free():
+        out = ph.cmd('free', r'fw89: free midlet-heap \d+')
+        return ['gfx-stats: ' + line.split('fw89: ', 1)[1] for line in out.splitlines()
+                if line.startswith('fw89: free ')]
 
     def home(scenario):
         """Each scenario starts on the idle screen."""
@@ -189,7 +212,7 @@ def main():
             if i or 'argb' in only:
                 boot()
             on = [] if setting == 'off' else setting.split('+')
-            for proto in PROTOS:
+            for proto in [*PROTOS, *(p for p in on if p not in PROTOS)]:
                 ph.cmd(f'gfx-proto {proto} {"on" if proto in on else "off"}', r'gfx-proto: ')
             if 'idle' in only:
                 home('idle')
@@ -211,15 +234,37 @@ def main():
                 for line in bench.splitlines():
                     if 'list render' in line:
                         record(setting, 'list', ['gfx-stats: ' + line])
-            if 'java' in only:
+            if {'java', 'javapop', 'heap'} & set(only):
                 home('java')
-                ph.cmd('j2me run game', r'\n', 10)
+                if 'heap' in only:
+                    record(setting, 'heap-idle', free())
+                ph.cmd(f'j2me run {jar}', r'\n', 10)
                 time.sleep(RUN_S)
-                ph.cmd('gfx-stats reset', r'gfx-stats: reset')
-                time.sleep(RUN_S)
-                record(setting, 'java', ph.stats())
+                for role in filter(None, a.start_keys.split(',')):
+                    ph.key(role, 2)
+                if 'heap' in only:
+                    record(setting, 'heap-java', free())
+                for scenario in ('java', 'javapop'):
+                    if scenario not in only:
+                        continue
+                    if scenario == 'javapop':
+                        ph.cmd('ui-alert low-battery 10', r'ui-alert: ')
+                        time.sleep(1)
+                    ph.cmd('gfx-stats reset', r'gfx-stats: reset')
+                    time.sleep(run_s)
+                    record(setting, scenario, ph.stats())
+                    uidemo.emu_ok('shot', name, out / f'{scenario}-{setting}.png')
+                    if scenario == 'javapop':
+                        ph.cmd('ui-alert none', r'ui-alert: ')
                 ph.cmd('java stop', r'java: stop', 30)
                 time.sleep(2)
+                if 'heap' in only:
+                    # END alone minimises Java and leaves the last frame pinned.
+                    if 'j2me/midlet' in ph.cmd('ui-state', r'ui-state: [^\n]*\n'):
+                        ph.key('center', 1)
+                    home('heap')
+                    time.sleep(2)
+                    record(setting, 'heap-after', free())
             if 'video' in only:
                 home('video')
                 ph.cmd('video open /card/Videos/view.mp4', r'\n', 30)

@@ -71,6 +71,7 @@ static long long now_ms(void) {
 static void *vm_main(void *arg) {
 	(void)arg;
 	int code = vm_run(bus, jar, main_class);
+	java_frame_ended();
 	pthread_mutex_lock(&ended_lock);
 	status.ms = vm_last_ms;
 	status.code = (int16_t)code;
@@ -209,8 +210,7 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 				reply(b, m, -EBUSY, &status);
 				return;
 			}
-			/* A run's screen starts empty: the buffer keeps the last frame of the run
-			 * before only until now (no surface is made before a MIDlet's first one). */
+			/* A run starts empty even if the previous view is still open. */
 			java_frame_reset();
 			/* A MIDlet's record stores go under JAVA_RMS_DIR; nothing else makes it (the
 			 * MIDP classes are on /rom, D68), and a RAM boot's /data starts without it. */
@@ -240,6 +240,7 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			ret = pthread_create(&vm_thread, &attr, vm_main, NULL);
 			pthread_attr_destroy(&attr);
 			if (ret != 0) {
+				java_frame_ended();
 				pthread_mutex_lock(&ended_lock);
 				vm_alive = false;
 				pthread_mutex_unlock(&ended_lock);

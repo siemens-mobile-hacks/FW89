@@ -2872,3 +2872,16 @@ regular files itself so it can limit output, refuse links and require a new dest
 The user picks the parent folder independently of the source drive so a read-only memory
 card can supply an archive for extraction to the phone.
 See [Documents](ui/README.md#documents) for controls, limits and tests.
+
+## D88. Java displays a single ARGB8888 frame
+
+*2026-12-13. The owner chose option (b) of [the display spike](spikes/S-display-path.md).
+The lock and debug switch defaults are proposed. See [Java display](java-display.md).*
+
+- The VM copies its changed pixels into one screen-sized ARGB8888 buffer in javad. The Java
+  app uses a frame element (SDK 0.37). Only the UI thread sends to the display.
+- For unobscured rows the DIF converts directly. Otherwise LVGL reads the same buffer as
+  XRGB8888 and composites the UI. Both ignore alpha. A UI hold prevents the VM overwriting
+  pixels until a send or refresh finishes. A second buffer would cost another 300 KiB on EL71.
+- Keep full-frame updates by default. Debug builds can restrict updates to the changed area
+  with `area` or force composition with `javalvgl`.

@@ -70,6 +70,9 @@ int java_frame_prepare(void) {
 	return 0;
 }
 
+void java_frame_ended(void) {
+}
+
 bool java_run_path_take(char *out, size_t len) {
 	(void)out, (void)len;
 	return false;

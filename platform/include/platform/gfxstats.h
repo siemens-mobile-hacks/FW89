@@ -24,11 +24,14 @@ enum gfx_stage {
 	GFX_IMG_COPY,   /* LVGL copying an opaque RGB565 image into its draw buffer (CPU) */
 	GFX_IMG_DMA,    /* the same by hal/dma (prototype "dma2d"), wait included */
 	GFX_FILL_DMA,   /* an opaque fill by hal/dma (prototype "dma2d"), wait included */
-	GFX_JAVA_CONV,  /* a MIDlet's flush: ARGB8888 to RGB565 into javad's frame */
-	GFX_JAVA_COPY,  /* javad's frame into the app's surface */
+	GFX_JAVA_WRITE, /* a MIDlet's flush: its ARGB8888 rows copied into javad's frame (D88) */
+	GFX_JAVA_WAIT,  /* that flush waiting while the UI holds the frame (a refresh, a send) */
 	GFX_VIDEO_CONV, /* a video frame: YUV to RGB565 with scaling, into the engine's buffer */
 	GFX_VIDEO_COPY, /* the engine's frame into the app's picture */
 	GFX_DIRECT,     /* an image straight to the panel (prototype "direct"), wait included */
+	GFX_JAVA_DIRECT, /* the MIDlet's frame straight to the panel as ARGB8888, converted by the
+	                    DIF's bit map (D88): LVGL's last flush and the DMA waited for */
+	GFX_IMG_ARGB,   /* LVGL converting an XRGB8888 image (the MIDlet's frame) into its buffer */
 	GFX_STAGES
 };
 
@@ -37,6 +40,7 @@ enum gfx_proto {
 	GFX_P_DIRECT, /* an unobscured image goes to the panel without LVGL */
 	GFX_P_AREA,   /* Java and video pass only their changed area */
 	GFX_P_YUV,    /* video frames as VUY words, straight to the panel, converted by the DIF */
+	GFX_P_JAVALVGL, /* the MIDlet's frame always drawn by LVGL, never straight (to compare) */
 	GFX_PROTOS
 };
 
@@ -45,7 +49,7 @@ void gfx_stat_add(enum gfx_stage stage, uint32_t us, uint32_t pixels);
 void gfx_stats_reset(void);
 void gfx_stats_print(void);
 bool gfx_proto_on(enum gfx_proto p);
-/* By name ("dma2d", "direct", "area", "yuv"); -1 for an unknown name. */
+/* By name ("dma2d", "direct", "area", "yuv", "javalvgl"); -1 for an unknown name. */
 int gfx_proto_set(const char *name, bool on);
 void gfx_proto_print(void);
 

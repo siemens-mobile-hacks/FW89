@@ -76,3 +76,15 @@ target_compile_options(test_m3g PRIVATE -g -O1 -fwrapv -fsanitize=address,undefi
 target_link_options(test_m3g PRIVATE -fsanitize=address,undefined)
 target_link_libraries(test_m3g PRIVATE m)
 add_test(NAME java.test_m3g COMMAND test_m3g)
+
+add_executable(test_java_frame test_frame.c "${FW89_ROOT}/services/java/src/frame.c")
+set_target_properties(test_java_frame PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_java_frame PRIVATE _POSIX_C_SOURCE=200809L)
+target_include_directories(test_java_frame PRIVATE "${FW89_ROOT}/services/java/include"
+	"${FW89_ROOT}/platform/include")
+target_compile_options(test_java_frame PRIVATE -g -O1 -Wall -Wextra -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_java_frame PRIVATE -fsanitize=address,undefined -Wl,--wrap=pthread_cond_wait)
+target_link_libraries(test_java_frame PRIVATE fw89_bus Threads::Threads)
+add_test(NAME java.test_frame COMMAND test_java_frame)
+set_tests_properties(java.test_frame PROPERTIES TIMEOUT 10)

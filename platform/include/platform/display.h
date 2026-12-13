@@ -47,7 +47,7 @@ int display_flush_async(
 int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px);
 /*
  * The same from ARGB8888 words (0xAARRGGBB, alpha ignored): the DIF's bit map makes the RGB565
- * (hal_dif_write_argb_async; spike prototype, emulator-verified only).
+ * (hal_dif_write_argb_async; EL71 hardware and all three emulators, doc/spikes/S-display-path.md).
  */
 int display_flush_argb_async(
         int x1, int y1, int x2, int y2, const uint32_t *px, display_done_fn done, void *arg);

@@ -99,9 +99,16 @@ void fw89_panel_area(fw89_screen *s, int *w, int *h) {
 
 /* --- Records ------------------------------------------------------------------------------- */
 
+static void frame_unheld(void);
+
 void ui_panel_free(fw89_screen *s) {
-	for (unsigned i = 0; i < s->panel.n; i++)
+	for (unsigned i = 0; i < s->panel.n; i++) {
 		lv_free(s->panel.els[i].text);
+		if (s->panel.els[i].src) {
+			frame_unheld();
+			s->panel.els[i].src->close();
+		}
+	}
 	lv_free(s->panel.els);
 	memset(&s->panel, 0, sizeof(s->panel));
 }
@@ -259,7 +266,65 @@ static void make_text(struct ui_el *e, lv_obj_t *parent, bool sized) {
 	e->obj = l;
 }
 
+/*
+ * A frame's pixels stay still from the first time a refresh draws its image to the refresh's
+ * end (D88): the writer waits meanwhile, so the refresh shows one frame whole, under whatever
+ * LVGL draws over it. A snapshot (the switcher's) draws outside a refresh: the UI thread's loop
+ * ends the hold after it (ui_panel_frame_unhold).
+ */
+static const struct sdk_frame_src *held;
+
+static void frame_unheld(void) {
+	if (held) {
+		held->release();
+		held = NULL;
+	}
+}
+
+void ui_panel_frame_unhold(void) {
+	frame_unheld();
+}
+
+static void frame_refr_ready(lv_event_t *ev) {
+	(void)ev;
+	frame_unheld();
+}
+
+static void frame_draw(lv_event_t *ev) {
+	const struct sdk_frame_src *src = lv_event_get_user_data(ev);
+	if (held == src)
+		return;
+	frame_unheld();
+	static lv_display_t *registered;
+	lv_display_t *d = lv_obj_get_display(lv_event_get_target_obj(ev));
+	if (d != registered) {
+		lv_display_add_event_cb(d, frame_refr_ready, LV_EVENT_REFR_READY, NULL);
+		registered = d;
+	}
+	src->hold();
+	held = src;
+}
+
+static void make_frame(struct ui_el *e, lv_obj_t *parent) {
+	memset(&e->dsc, 0, sizeof(e->dsc));
+	e->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+	e->dsc.header.cf = LV_COLOR_FORMAT_XRGB8888;
+	e->dsc.header.w = (uint32_t)e->w;
+	e->dsc.header.h = (uint32_t)e->h;
+	e->dsc.header.stride = (uint32_t)e->stride * 4;
+	e->dsc.data_size = (uint32_t)e->stride * 4 * (uint32_t)e->h;
+	e->dsc.data = (const uint8_t *)e->px32;
+	lv_obj_t *img = lv_image_create(parent);
+	lv_image_set_src(img, &e->dsc);
+	lv_obj_add_event_cb(img, frame_draw, LV_EVENT_DRAW_MAIN_BEGIN, (void *)e->src);
+	e->obj = img;
+}
+
 static void make_image(struct ui_el *e, lv_obj_t *parent) {
+	if (e->src) {
+		make_frame(e, parent);
+		return;
+	}
 	if (!e->px) {
 		/* The cover placeholder: a neutral square with a note (doc/ui/README.md, "Covers"). */
 		lv_obj_t *b = ui_box(parent);
@@ -408,7 +473,7 @@ void fw89_el_set_hidden(fw89_screen *s, fw89_el el, bool hidden) {
 	}
 }
 
-#if defined(__NuttX__) && FW89_DEBUG
+#ifdef __NuttX__
 /* Whether o, or something in it, may draw over a. Leaves are taken to draw. */
 static bool overlap(const lv_area_t *a, const lv_area_t *b) {
 	return a->x1 <= b->x2 && b->x1 <= a->x2 && a->y1 <= b->y2 && b->y1 <= a->y2;
@@ -436,10 +501,11 @@ static bool covers(lv_obj_t *o, const lv_area_t *a) {
 }
 
 /*
- * The spike's prototype "direct": the image goes from its pixels to the panel when it is wholly
- * on the screen in front, unscaled, with nothing drawn after it over the rows sent (no popup, no
- * layer, no other element) and no animation running. Otherwise LVGL draws it. The rows y..y+h
- * of the image are sent whole: they are contiguous in memory.
+ * The direct path (the spike's "direct", D88's for the MIDlet's frame): the image goes from its
+ * pixels to the panel when it is wholly on the screen in front, unscaled, with nothing drawn
+ * after it over the rows sent (no popup, no layer, no other element) and no animation running.
+ * Otherwise LVGL draws it. The rows y..y+h of the image are sent whole: they are contiguous in
+ * memory.
  */
 /* The display's top and system layers are empty full-screen objects: only their children draw. */
 static bool layer_covers(lv_obj_t *layer, const lv_area_t *a) {
@@ -490,6 +556,72 @@ static const char *direct_fails(
 	return NULL;
 }
 
+/* A frame's rows y..y+h to the panel as ARGB8888, converted by the DIF's bit map, the pixels
+   held still meanwhile; false (LVGL draws them) when something covers them. */
+static bool frame_direct(fw89_screen *s, struct ui_el *e, int y, int h) {
+	lv_area_t a;
+	const char *why = GFX_PROTO(GFX_P_JAVALVGL) ? "javalvgl" : direct_fails(s, e, 0, y, e->w, h, &a);
+	uint32_t t0 = GFX_NOW();
+	if (!why) {
+		frame_unheld();
+		e->src->hold();
+		if (ui_port_direct_argb(a.x1, a.y1, a.x2, a.y2, e->px32 + (size_t)y * (size_t)e->stride) < 0)
+			why = "flush";
+		e->src->release();
+	}
+#if FW89_DEBUG
+	/* Each change between the direct path and LVGL's, once, for the tests and the owner. */
+	static const char *said = "";
+	if (why != said)
+		printf("gfx-java: %s\n", why ? why : "direct");
+	said = why;
+#endif
+	if (why)
+		return false;
+	GFX_ADD(GFX_JAVA_DIRECT, t0, (uint32_t)(e->w * h));
+	return true;
+}
+#endif
+
+fw89_el sdk_ui_frame(fw89_screen *s, fw89_el parent, unsigned flags, const uint32_t *px, int w,
+        int h, const struct sdk_frame_src *src) {
+	fw89_el el = add(s, parent, UI_EL_IMAGE, flags);
+	if (el < 0) {
+		src->close();
+		return el;
+	}
+	struct ui_el *e = &s->panel.els[el];
+	e->px32 = px;
+	e->src = src;
+	e->w = (int16_t)w;
+	e->h = (int16_t)h;
+	e->stride = (int16_t)w;
+	return el;
+}
+
+int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
+	struct ui_el *e = el_get(s, el);
+	if (!e || !e->src || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > e->w || y + h > e->h)
+		return -EINVAL;
+	/* Not built (the screen is behind another): its next build draws the newest pixels. */
+	if (!e->obj)
+		return 0;
+#ifdef __NuttX__
+	if (frame_direct(s, e, y, h))
+		return 1;
+#endif
+	lv_area_t a;
+	lv_obj_get_coords(e->obj, &a);
+	a.x1 += x;
+	a.y1 += y;
+	a.x2 = a.x1 + w - 1;
+	a.y2 = a.y1 + h - 1;
+	lv_obj_invalidate_area(e->obj, &a);
+	ui_changed();
+	return 0;
+}
+
+#if defined(__NuttX__) && FW89_DEBUG
 static bool direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 	static const char *said;
 	if (!GFX_PROTO(GFX_P_DIRECT))

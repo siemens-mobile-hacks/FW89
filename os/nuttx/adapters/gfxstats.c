@@ -12,9 +12,9 @@
 #include <platform/gfxstats.h>
 
 static const char *const names[GFX_STAGES] = {"refresh", "render", "flush_wait", "dif",
-        "img_copy", "img_dma", "fill_dma", "java_conv", "java_copy", "video_conv", "video_copy",
-        "direct"};
-static const char *const proto_names[GFX_PROTOS] = {"dma2d", "direct", "area", "yuv"};
+        "img_copy", "img_dma", "fill_dma", "java_write", "java_wait", "video_conv", "video_copy",
+        "direct", "java_direct", "img_argb"};
+static const char *const proto_names[GFX_PROTOS] = {"dma2d", "direct", "area", "yuv", "javalvgl"};
 
 struct stage {
 	uint32_t n, total, max;
@@ -29,7 +29,7 @@ static uint32_t since;
 #define GFX_PROTO_DEFAULT 0
 #endif
 static volatile bool protos[GFX_PROTOS] = {GFX_PROTO_DEFAULT & 1, GFX_PROTO_DEFAULT >> 1 & 1,
-        GFX_PROTO_DEFAULT >> 2 & 1, GFX_PROTO_DEFAULT >> 3 & 1};
+        GFX_PROTO_DEFAULT >> 2 & 1, GFX_PROTO_DEFAULT >> 3 & 1, GFX_PROTO_DEFAULT >> 4 & 1};
 
 uint32_t gfx_now(void) {
 	return hal_stm_us();
@@ -60,7 +60,7 @@ void gfx_stats_print(void) {
 	hal_irq_restore(flags);
 
 	uint32_t ms = window / 1000u ? window / 1000u : 1u;
-	uint32_t frames = s[GFX_REFRESH].n;
+	uint32_t frames = s[GFX_REFRESH].n + s[GFX_JAVA_DIRECT].n + s[GFX_DIRECT].n;
 	printf("gfx-stats: window %lu ms frames %lu (%lu.%lu/s)\n", (unsigned long)ms,
 	        (unsigned long)frames, (unsigned long)(frames * 1000u / ms),
 	        (unsigned long)(frames * 10000u / ms % 10u));

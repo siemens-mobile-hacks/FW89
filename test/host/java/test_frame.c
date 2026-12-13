@@ -1,0 +1,87 @@
+/* SPDX-License-Identifier: MIT */
+#include <errno.h>
+#include <pthread.h>
+#include <semaphore.h>
+
+#include <java/java.h>
+#include <platform/display.h>
+#include "../lib/check.h"
+
+static sem_t waiting;
+static const int pixels[] = {0x12345678, -1, 0x00abcdef, 0x56789abc};
+
+void display_get_info(struct display_info *info) {
+	*info = (struct display_info){.width = 6, .height = 4};
+}
+
+/* Signal when the writer has actually hit a hold, independent of scheduling. */
+int __real_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *lock);
+int __wrap_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *lock) {
+	sem_post(&waiting);
+	return __real_pthread_cond_wait(cond, lock);
+}
+
+static void *write_pixel(void *arg) {
+	unsigned *number = arg;
+	*number = java_frame_write(pixels, 2, 2, 1, 1, 1, 1);
+	return NULL;
+}
+
+static void take(unsigned number, int x, int y, int w, int h) {
+	int area[4];
+	CHECK_INT(java_frame_take(area), number);
+	CHECK_INT(area[0], x);
+	CHECK_INT(area[1], y);
+	CHECK_INT(area[2], w);
+	CHECK_INT(area[3], h);
+}
+
+int main(void) {
+	int w, h;
+	java_frame_reset();
+	CHECK_INT(java_frame_prepare(), 0);
+	CHECK(!java_frame_open(&w, &h));
+	CHECK_INT(java_frame_window(1, 1, 4, 2), 0);
+	CHECK_INT(java_frame_write(pixels, 0, 2, -1, 0, 2, 2), 1);
+	const uint32_t *view = java_frame_open(&w, &h);
+	CHECK(view);
+	CHECK_INT(w, 6);
+	CHECK_INT(h, 4);
+	CHECK_INT(view[0], 0);
+	CHECK_INT(view[7], UINT32_MAX);
+	CHECK_INT(view[13], pixels[3]);
+	take(1, 0, 0, 6, 4);
+	CHECK_INT(java_frame_write(pixels, 0, 2, -3, 0, 2, 2), 0);
+	CHECK_INT(java_frame_write(pixels, 0, 2, 5, 0, 2, 2), 0);
+	take(1, 0, 0, 0, 0);
+
+	pthread_t writer;
+	unsigned number = 0;
+	CHECK_INT(sem_init(&waiting, 0, 0), 0);
+	java_frame_hold();
+	CHECK_INT(pthread_create(&writer, NULL, write_pixel, &number), 0);
+	CHECK_INT(sem_wait(&waiting), 0);
+	CHECK_INT(view[14], 0);
+	java_frame_release();
+	CHECK_INT(pthread_join(writer, NULL), 0);
+	CHECK_INT(sem_destroy(&waiting), 0);
+	CHECK_INT(number, 2);
+	CHECK_INT(view[14], pixels[2]);
+	CHECK_INT(java_frame_write(pixels, 0, 2, 3, 0, 2, 2), 3);
+	CHECK_INT(view[10], pixels[0]);
+	CHECK_INT(view[11], 0);
+	take(3, 2, 1, 3, 2);
+
+	java_frame_ended();
+	CHECK_INT(view[10], pixels[0]);
+	java_frame_reset();
+	CHECK_INT(view[10], 0);
+	CHECK_INT(java_frame_size(&w, &h), -ENOENT);
+	CHECK_INT(java_frame_write(pixels, 0, 2, 0, 0, 2, 2), 1);
+	CHECK_INT(view[0], pixels[0]);
+	java_frame_ended();
+	CHECK_INT(java_frame_size(&w, &h), 0);
+	java_frame_close();
+	CHECK_INT(java_frame_size(&w, &h), -ENOENT);
+	return check_result("java frame");
+}

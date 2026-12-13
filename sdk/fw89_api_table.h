@@ -167,7 +167,6 @@ struct fw89_api {
 	int (*fw89_java_output)(char *buf, size_t len);
 	int (*fw89_java_run_midlet)(const char *jar);
 	int (*fw89_java_frame_size)(int *w, int *h);
-	int (*fw89_java_frame)(uint16_t *dst, int stride);
 	int (*fw89_java_key)(const struct fw89_key *key);
 	void (*fw89_app_set_label)(fw89_app *app, const char *label);
 	uint32_t (*fw89_tls_received)(const fw89_tls *t);
@@ -210,11 +209,12 @@ struct fw89_api {
 	void (*fw89_term_set_line)(fw89_screen *s, const char *text, unsigned cursor);
 	int (*fw89_term_command)(fw89_screen *s, const char *line);
 	const char *(*fw89_console_at)(unsigned index);
-	int (*fw89_java_frame_area)(uint16_t *dst, int stride, int area[4]);
 	void (*fw89_el_refresh_area)(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
 	int (*fw89_video_frame_direct)(fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
 	int (*fw89_archive_read)(const char *path, const char *dest, int index, fw89_archive_visit visit, fw89_archive_cancel cancel, void *ctx);
 	int (*fw89_archive_zip)(const char *path, fw89_archive_cancel cancel, void *ctx);
+	fw89_el (*fw89_java_frame_el)(fw89_screen *s, fw89_el parent, unsigned flags);
+	int (*fw89_java_frame_show)(fw89_screen *s, fw89_el el);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -374,7 +374,6 @@ struct fw89_api {
 		fw89_java_output, \
 		fw89_java_run_midlet, \
 		fw89_java_frame_size, \
-		fw89_java_frame, \
 		fw89_java_key, \
 		fw89_app_set_label, \
 		fw89_tls_received, \
@@ -417,9 +416,10 @@ struct fw89_api {
 		fw89_term_set_line, \
 		fw89_term_command, \
 		fw89_console_at, \
-		fw89_java_frame_area, \
 		fw89_el_refresh_area, \
 		fw89_video_frame_direct, \
 		fw89_archive_read, \
 		fw89_archive_zip, \
+		fw89_java_frame_el, \
+		fw89_java_frame_show, \
 	}

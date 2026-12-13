@@ -172,6 +172,11 @@ int ui_port_direct_vuy(int x1, int y1, int x2, int y2, const uint32_t *px) {
 	return display_flush_vuy(x1, y1, x2, y2, px);
 }
 
+int ui_port_direct_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
+	flush_wait_cb(NULL);
+	return display_flush_argb(x1, y1, x2, y2, px);
+}
+
 static void key_in(const struct input_event *ev) {
 	if (ev->type < INPUT_PRESS || ev->type > INPUT_LONG)
 		return;
@@ -283,6 +288,7 @@ static void *ui_thread(void *arg) {
 			ui_core_tick();
 			ui_core_trace();
 		}
+		ui_panel_frame_unhold();
 		struct pollfd pfd = {.fd = keys_fd, .events = POLLIN};
 		int wait = next < MAX_WAIT_MS ? (int)next : MAX_WAIT_MS;
 		poll(&pfd, keys_fd >= 0 ? 1 : 0, wait);

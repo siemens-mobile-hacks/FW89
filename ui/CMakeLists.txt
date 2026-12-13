@@ -26,6 +26,8 @@ target_compile_options(fw89_ui_assets PRIVATE -w)
 
 add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_nuttx.c port/blend.c
 	"${gen}/ui_tokens.h")
+# A MIDlet's frame under a popup is converted to RGB565 here, a refresh at a time (D88).
+set_source_files_properties(port/blend.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")
 target_include_directories(fw89_ui PUBLIC include PRIVATE "${gen}"
 	"${FW89_ROOT}/services/telephony/include")
 target_link_libraries(fw89_ui PUBLIC fw89_sdk fw89_sdk_impl PRIVATE fw89_ui_assets fw89_lvgl

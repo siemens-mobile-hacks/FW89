@@ -224,6 +224,8 @@ enum ui_el_kind {
 	UI_EL_BAR
 };
 
+struct sdk_frame_src; /* sdk/src/sdk_port.h */
+
 struct ui_el {
 	uint8_t kind; /* enum ui_el_kind */
 	uint8_t style, color, size, gap;
@@ -234,6 +236,9 @@ struct ui_el {
 	uint32_t value, max;
 	char *text;
 	const uint16_t *px;
+	/* A frame (sdk_ui_frame): XRGB8888 pixels another thread writes, and their owner's calls. */
+	const uint32_t *px32;
+	const struct sdk_frame_src *src;
 	lv_obj_t *obj, *fill; /* while built; fill: the bar's indicator */
 	lv_image_dsc_t dsc;
 };
@@ -426,6 +431,9 @@ fw89_screen *ui_screen_push_with(
 enum ui_color ui_sdk_color(int c);
 void ui_panel_build(fw89_screen *s);
 void ui_panel_free(fw89_screen *s);
+/* Ends a frame's hold that a draw outside a refresh took (a snapshot); the port's loop calls it
+   after each pass (ui/widgets/panel.c, D88). */
+void ui_panel_frame_unhold(void);
 void ui_panel_unbuilt(fw89_screen *s);
 
 void ui_overlay_build(fw89_screen *s);
