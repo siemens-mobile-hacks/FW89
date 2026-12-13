@@ -95,6 +95,22 @@ uint32_t video_position(struct video *v);
 int video_frame(struct video *v, uint16_t *dst, int stride, uint32_t *seq);
 void video_get_stats(struct video *v, struct video_stats *out);
 
+/*
+ * The DIF's colour conversion (prototype "yuv", doc/spikes/S-display-path.md): while on, frames
+ * of video-level sources are made as words 0x00YYUUVV instead of RGB565 (video_frame still gives
+ * RGB565, converting them on the CPU).
+ */
+void video_set_vuy(struct video *v, bool on);
+/* The picture's size in the current view (0 before video_set_view). */
+void video_view_size(struct video *v, int *w, int *h);
+/*
+ * If the newest frame is new to *seq and in VUY words: send(ctx, px, w, h) with them, during
+ * which the engine leaves them alone; 1 and *seq updated when send returned 0, send's negative
+ * errno otherwise. 0: nothing new. -EAGAIN: the newest frame is RGB565 (take it by video_frame).
+ */
+int video_frame_vuy(struct video *v, uint32_t *seq,
+        int (*send)(void *ctx, const uint32_t *px, int w, int h), void *ctx);
+
 /* By the name's extension: .3gp, .3g2, .3gpp, .mp4, .m4v, .mov, .avi, .flv, .f4v, .mkv,
    .webm, .ts, .mts, .m2ts, .mpg, .mpeg, .vob, .ogv. */
 bool video_name(const char *name);

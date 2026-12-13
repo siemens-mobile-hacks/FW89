@@ -39,6 +39,14 @@ if(TARGET amrtool)
 	list(APPEND FW89_VIDEO_ENV "AMRTOOL=$<TARGET_FILE:amrtool>")
 endif()
 
+# The VUY packing and the DIF matrix's model against the CPU's conversion (prototype "yuv").
+add_executable(test_vuy test_vuy.c "${FW89_ROOT}/services/video/src/scale.c")
+set_target_properties(test_vuy PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_options(test_vuy PRIVATE -g -O2 ${FW89_VIDEO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(test_vuy PRIVATE ${FW89_SANITIZE})
+target_include_directories(test_vuy PRIVATE "${FW89_ROOT}/services/video/src")
+add_test(NAME video.vuy COMMAND test_vuy)
+
 add_test(NAME video.engine
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_video
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

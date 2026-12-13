@@ -86,8 +86,10 @@ struct pktq {
 };
 
 struct buf {
-	uint16_t *px;
+	void *px; /* RGB565, or words 0x00YYUUVV when vuy */
+	size_t cap;
 	int w, h;
+	bool vuy;
 };
 
 struct video {
@@ -108,6 +110,8 @@ struct video {
 	unsigned int view_gen;
 	struct buf ready;
 	uint32_t seq;
+	bool want_vuy;    /* the consumer sends frames to the DIF as VUY (video_set_vuy) */
+	const void *lent; /* the ready frame's pixels while video_frame_vuy sends them */
 	enum video_state state;
 	uint32_t pos_ms;
 	struct video_info info;
@@ -952,27 +956,37 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	pthread_mutex_lock(&v->mu);
 	unsigned int gen = v->view_gen;
 	int w = v->view_w, h = v->view_h, turns = v->view_turns;
+	bool vuy = v->want_vuy && !s.full_range;
+	/* The back buffer is the frame shown before: video_frame_vuy may still be sending it. */
+	while (v->lent && v->lent == v->back.px)
+		pthread_cond_wait(&v->cv, &v->mu);
 	pthread_mutex_unlock(&v->mu);
 	if (w <= 0 || h <= 0)
 		return;
 	v->last_gen = gen;
-	if (v->back.w != w || v->back.h != h) {
+	size_t bytes = (size_t)w * h * (vuy ? 4 : 2);
+	if (v->back.cap < bytes) {
 		free(v->back.px);
-		v->back.px = malloc((size_t)w * h * 2);
-		v->back.w = v->back.px ? w : 0;
-		v->back.h = v->back.px ? h : 0;
+		v->back.px = malloc(bytes);
+		v->back.cap = v->back.px ? bytes : 0;
 		if (!v->back.px)
 			return;
 	}
+	v->back.w = w;
+	v->back.h = h;
+	v->back.vuy = vuy;
 	if (gen != v->back_gen || !vscale_matches(&v->map, &s) || v->map.dw != w || v->map.dh != h) {
 		if (!vscale_map(&v->map, &s, w, h, turns))
 			return;
 		v->back_gen = gen;
 	}
 	uint32_t t0 = GFX_NOW();
-	vscale_run(&v->map, &s, v->back.px, w);
+	if (vuy)
+		vscale_run_vuy(&v->map, &s, v->back.px, w);
+	else
+		vscale_run(&v->map, &s, v->back.px, w);
 	GFX_ADD(GFX_VIDEO_CONV, t0, (uint32_t)(w * h));
-	if (v->cfg.on_frame)
+	if (v->cfg.on_frame && !vuy)
 		v->cfg.on_frame(v->cfg.on_frame_ctx, v->back.px, w, h, ms);
 	pthread_mutex_lock(&v->mu);
 	if (gen == v->view_gen) {
@@ -1881,15 +1895,58 @@ int video_frame(struct video *v, uint16_t *dst, int stride, uint32_t *seq) {
 	pthread_mutex_lock(&v->mu);
 	if (v->ready.px && v->seq != *seq && v->ready.w == v->view_w && v->ready.h == v->view_h) {
 		uint32_t t0 = GFX_NOW();
-		for (int y = 0; y < v->ready.h; y++)
-			memcpy(dst + (size_t)y * stride, v->ready.px + (size_t)y * v->ready.w,
+		for (int y = 0; y < v->ready.h && v->ready.vuy; y++)
+			vscale_vuy_to_rgb565((const uint32_t *)v->ready.px + (size_t)y * v->ready.w, v->ready.w,
+			        dst + (size_t)y * stride);
+		for (int y = 0; y < v->ready.h && !v->ready.vuy; y++)
+			memcpy(dst + (size_t)y * stride, (const uint16_t *)v->ready.px + (size_t)y * v->ready.w,
 			        (size_t)v->ready.w * 2);
-		GFX_ADD(GFX_VIDEO_COPY, t0, (uint32_t)(v->ready.w * v->ready.h));
+		GFX_ADD(v->ready.vuy ? GFX_VIDEO_CONV : GFX_VIDEO_COPY, t0,
+		        (uint32_t)(v->ready.w * v->ready.h));
 		*seq = v->seq;
 		r = 1;
 	}
 	pthread_mutex_unlock(&v->mu);
 	return r;
+}
+
+void video_set_vuy(struct video *v, bool on) {
+	pthread_mutex_lock(&v->mu);
+	v->want_vuy = on;
+	pthread_mutex_unlock(&v->mu);
+}
+
+void video_view_size(struct video *v, int *w, int *h) {
+	pthread_mutex_lock(&v->mu);
+	*w = v->view_w;
+	*h = v->view_h;
+	pthread_mutex_unlock(&v->mu);
+}
+
+int video_frame_vuy(struct video *v, uint32_t *seq,
+        int (*send)(void *ctx, const uint32_t *px, int w, int h), void *ctx) {
+	pthread_mutex_lock(&v->mu);
+	if (!v->ready.px || v->seq == *seq || v->ready.w != v->view_w || v->ready.h != v->view_h) {
+		pthread_mutex_unlock(&v->mu);
+		return 0;
+	}
+	if (!v->ready.vuy) {
+		pthread_mutex_unlock(&v->mu);
+		return -EAGAIN;
+	}
+	struct buf b = v->ready;
+	uint32_t n = v->seq;
+	v->lent = b.px;
+	pthread_mutex_unlock(&v->mu);
+	int r = send(ctx, b.px, b.w, b.h);
+	pthread_mutex_lock(&v->mu);
+	v->lent = NULL;
+	pthread_cond_broadcast(&v->cv);
+	pthread_mutex_unlock(&v->mu);
+	if (r < 0)
+		return r;
+	*seq = n;
+	return 1;
 }
 
 void video_get_stats(struct video *v, struct video_stats *out) {

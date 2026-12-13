@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Planar 8-bit YUV to RGB565, scaled by nearest neighbour and optionally turned a quarter
- * clockwise. A map is made once per source size and view, then used for every frame.
+ * Planar 8-bit YUV to RGB565 (or to packed VUY words for the DIF), scaled by nearest neighbour
+ * and optionally turned a quarter clockwise. A map is made once per source size and view, then used
+ * for every frame.
  */
 #ifndef FW89_VIDEO_SCALE_H
 #define FW89_VIDEO_SCALE_H
@@ -37,5 +38,11 @@ void vscale_free(struct vscale_map *m);
 /* The map must match the source's size, subsampling and strides (vscale_map again if not). */
 bool vscale_matches(const struct vscale_map *m, const struct vscale_src *s);
 void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride);
+/* The same scaling into words 0x00YYUUVV, the chroma of the nearest sample, no conversion: what
+   the DIF's colour matrix takes (hal_dif_write_vuy_async). The source must have video levels. */
+void vscale_run_vuy(
+        const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride);
+/* n such words to RGB565 as vscale_run converts video levels. */
+void vscale_vuy_to_rgb565(const uint32_t *src, int n, uint16_t *dst);
 
 #endif

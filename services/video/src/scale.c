@@ -180,3 +180,32 @@ void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t
 		}
 	}
 }
+
+void vscale_run_vuy(
+        const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride) {
+	for (int y = 0; y < m->dh; y++) {
+		const uint8_t *py = s->y + m->row_y[y];
+		const uint8_t *pu = s->u + m->row_c[y], *pv = s->v + m->row_c[y];
+		const int32_t *ay = m->along_y, *ac = m->along_c;
+		uint32_t *o = dst + (size_t)y * stride;
+
+		for (int x = 0; x < m->dw; x++) {
+			int c = ac[x];
+			o[x] = (uint32_t)py[ay[x]] << 16 | (uint32_t)pu[c] << 8 | pv[c];
+		}
+	}
+}
+
+void vscale_vuy_to_rgb565(const uint32_t *src, int n, uint16_t *dst) {
+	if (!tabs_ready)
+		make_tabs();
+	const struct ctab *c = &tabs[0];
+	const uint16_t *cr = clamp_r + CLAMP_OFF, *cg = clamp_g + CLAMP_OFF, *cb = clamp_b + CLAMP_OFF;
+
+	for (int i = 0; i < n; i++) {
+		uint32_t w = src[i];
+		int l = c->y[w >> 16 & 0xFF];
+		unsigned u = w >> 8 & 0xFF, v = w & 0xFF;
+		dst[i] = (uint16_t)(cr[l + c->vr[v]] | cg[l - c->ug[u] - c->vg[v]] | cb[l + c->ub[u]]);
+	}
+}
