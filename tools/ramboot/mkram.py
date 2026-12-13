@@ -141,14 +141,20 @@ def put_stock(image, region):
 
 def load_segments(elf):
     """(physical address, bytes) of every PT_LOAD segment with file data, and e_entry."""
-    if elf[:4] != b'\x7fELF' or elf[4] != 1 or elf[5] != 1:
+    if len(elf) < 0x34 or elf[:4] != b'\x7fELF' or elf[4] != 1 or elf[5] != 1:
         raise MkramError('not a 32-bit little-endian ELF')
+    if struct.unpack_from('<H', elf, 0x12)[0] != 40:
+        raise MkramError('not an ARM ELF')
     entry, phoff = struct.unpack_from('<II', elf, 0x18)
     phentsize, phnum = struct.unpack_from('<HH', elf, 0x2A)
+    if phentsize < 0x20 or phoff + phnum * phentsize > len(elf):
+        raise MkramError('damaged ELF program header table')
     segments = []
     for i in range(phnum):
         ptype, offset, _vaddr, paddr, filesz = struct.unpack_from('<IIIII', elf, phoff + i * phentsize)
         if ptype == 1 and filesz:
+            if offset + filesz > len(elf):
+                raise MkramError(f'segment {i} runs past the end of the ELF')
             segments.append((paddr, elf[offset:offset + filesz]))
     return entry, segments
 
@@ -170,13 +176,21 @@ def make_payload(elf, board, debug=False, git_id=None, stock=None):
     if entry != LINK_BASE + ENTRY_OFFSET:
         raise MkramError(f'entry {entry:#010x}, expected {LINK_BASE + ENTRY_OFFSET:#010x}: '
                          'not linked for RAM boot (CONFIG_FW89_RAMBOOT)')
+    segments.sort(key=lambda segment: segment[0])
     end = LINK_BASE
     for addr, data in segments:
         if not LINK_BASE <= addr or addr + len(data) > LINK_BASE + SDRAM_SIZE:
             raise MkramError(f'segment at {addr:#010x} ({len(data)} bytes) is outside SDRAM: '
                              'a RAM-boot image may only load into SDRAM')
-        end = max(end, addr + len(data))
-    image = bytearray((end - LINK_BASE + 3) & ~3)
+        if addr < end:
+            raise MkramError(f'overlapping ELF segments at {addr:#010x}')
+        end = addr + len(data)
+    if not any(addr <= entry and entry + 4 <= addr + len(data) for addr, data in segments):
+        raise MkramError('entry instruction missing from ELF load segments')
+    covered = (end - LINK_BASE + 3) & ~3
+    if covered + imgcrc.COPIES * imgcrc.table_size(covered) > SDRAM_SIZE:
+        raise MkramError('image and CRC tables exceed SDRAM')
+    image = bytearray(covered)
     for addr, data in segments:
         image[addr - LINK_BASE:addr - LINK_BASE + len(data)] = data
     if any(image[:ENTRY_OFFSET]):
@@ -210,6 +224,10 @@ def main():
     p.add_argument('--base', type=Path, help="fullflash to copy the board's audio script from")
     a = p.parse_args()
     try:
+        if a.out.exists():
+            for source in (a.elf, a.base):
+                if source is not None and a.out.samefile(source):
+                    raise MkramError(f'refusing to overwrite input {source}')
         stock = base_stock(a.base.read_bytes(), a.board) if a.base else None
         payload = make_payload(a.elf.read_bytes(), a.board, a.debug, a.git_id, stock)
     except MkramError as e:

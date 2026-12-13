@@ -11,6 +11,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import unittest
 import zlib
 from pathlib import Path
@@ -48,6 +49,35 @@ def elf(segments, entry=0xA8000100):
 
 
 class Mkram(unittest.TestCase):
+    def test_invalid_loads(self):
+        code = (0xA8000100, b'abcdEFGH')
+        good = elf([code])
+        for case in (good[:5], good[:60], good[:-1], elf([]), elf([(0xA8000200, b'gap')]),
+                     elf([code, (0xA8000104, b'overlap')]),
+                     elf([code, (0xA8FFFFFC, b'full')])):
+            with self.subTest(case=case), self.assertRaises(mkram.MkramError):
+                mkram.make_payload(case, 's75', git_id=0)
+
+    def test_never_overwrite_input(self):
+        TMP.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=TMP) as work:
+            src = Path(work) / 'input.elf'
+            base = Path(work) / 'stock.bin'
+            link = Path(work) / 'out.bin'
+            data = elf([(0xA8000100, b'code')])
+            src.write_bytes(data)
+            base.write_bytes(b'fake')
+            link.hardlink_to(base)
+            for path in (src, base, link):
+                proc = subprocess.run([sys.executable, mkram.__file__, '--elf', src,
+                                       '--board', 's75', '--base', base, '--out', path],
+                                      capture_output=True, text=True)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn('refusing to overwrite input', proc.stderr)
+                self.assertEqual(src.read_bytes(), data)
+                self.assertEqual(base.read_bytes(), b'fake')
+
+
     def test_layout(self):
         code = bytes(0x100) + b'\x01\x02\x03\x04' * 4
         data = b'\xAA' * 8
