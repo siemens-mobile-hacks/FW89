@@ -71,7 +71,12 @@ static uint32_t data_start, data_size;
  * for an explicitly formatted FW89 volume. Keep this in SRAM during writes. */
 static bool s66_pool;
 HAL_RAMFUNC void hal_cfi_s66_pool(bool enabled) {
+#ifdef FW89_RAMBOOT
+	/* The pool's sectors hold the running stock firmware during a RAM boot. */
+	(void)enabled;
+#else
 	s66_pool = enabled;
+#endif
 }
 
 static HAL_ALWAYS_INLINE bool within(uint32_t addr, uint32_t len, uint32_t lo, uint32_t hi) {

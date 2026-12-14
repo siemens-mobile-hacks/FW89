@@ -18,7 +18,7 @@ RANGES = ((0x260000, 0x2e0000), (0x2e0000, 0x4e0000), (0x4e0000, 0x800000),
 FILE = 'fw89-check.bin'
 
 
-def exercise(name, flash, directory, phase, *, pooled=False):
+def exercise(name, flash, directory, phase, *, pooled=False, ram=None):
     volumes = ('Data',) if pooled else VOLUMES
     con = Console(name)
     before = flash.read_bytes()
@@ -28,10 +28,17 @@ def exercise(name, flash, directory, phase, *, pooled=False):
         return sieobex(con, home, *args, **kwargs)
 
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
-        '--sim', 'none')
+        '--sim', 'none', *(['--wait-serial'] if ram else []))
     try:
-        wait(con, 'fw89_main: ui 0')
-        wait(con, 'input: END released')
+        if ram:
+            from ramboot_test import boot
+            errors = []
+            boot(name, ram, 921600, 'fw89_main: ui 0|PANIC|Assertion failed', 180, errors)
+            require(not errors, str(errors))
+            time.sleep(2)
+        else:
+            wait(con, 'fw89_main: ui 0')
+            wait(con, 'input: END released')
         for volume in volumes:
             require(f'sgold: /{volume.lower()} mounted' in con.text(), f'unmounted {volume}')
         require(len(re.findall(r'sieffs: .* records, 0 repaired$', con.text(), re.M)) == (1 if pooled else 3),
@@ -86,10 +93,21 @@ def main():
     parser.add_argument('--name', default='sgold-storage')
     parser.add_argument('--board', choices=['s66'], default='s66')
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--ram', action='store_true', help='cable RAM boot over the stock firmware')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
+            *(['--ram'] if args.ram else []))
     base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
+    if args.ram:
+        payload = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin'
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as tmp:
+            directory = Path(tmp)
+            flash = directory / 'test.bin'
+            flash.write_bytes(base)
+            for phase in ('write', 'check', 'removed'):
+                exercise(args.name, flash, directory, phase, ram=payload)
+        return
     image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as tmp:
         directory = Path(tmp)

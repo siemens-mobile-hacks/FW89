@@ -59,10 +59,11 @@ CHIP_CSRCS += jazelle_vm.c jazelle_switch.c
 CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c stream.c sha256.c sgold_power.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += sgold_adc.c sgold_battery.c eelite.c
+endif
+# RAM boot writes the three stock FFS volumes too, never the pool (fw89_sgold_storage.c).
 CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls -DCFI_S66
-endif
 endif
 else
 # Jazelle: the probe (hal/jazelle.h) and the VM's handlers (hal/jazelle_vm.h).

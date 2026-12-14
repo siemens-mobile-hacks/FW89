@@ -543,7 +543,8 @@ def build_fw89(board, debug, fresh, jobs):
             return payload
         payload = out / 'fw89-s66.bin'
         payload.unlink(missing_ok=True)
-        run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', elf])
+        run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py',
+             *(['--s66-ram'] if full else []), elf])
         run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', 's66',
              '--out', payload])
         return payload

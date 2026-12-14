@@ -2,10 +2,13 @@
 # SPDX-License-Identifier: MIT
 """Verify flash guards on RAM builds and disposable SGOLD emulator images.
 
-  tools/ramboot/check_flash_writes.py [--sgold-flash|--s66-full] ELF
+  tools/ramboot/check_flash_writes.py [--sgold-flash|--s66-full|--s66-ram] ELF
 
 --sgold-flash rejects all writers in the diagnostic. --s66-full checks the
 stock-boot S66 application and uses its explicit FFS bounds predicate.
+--s66-ram checks the S66 RAM-boot application against the same predicate and
+requires that hal_cfi_s66_pool stores nothing: the pool's sectors hold the
+running stock firmware.
 
 A RAM-boot image programs and erases the phone's own FFS volumes and nothing else (doc/ramboot.md,
 D38 amended 2026-12-11). tools/fw89.py build --ram and os/bare/build.sh run this after the link.
@@ -355,7 +358,7 @@ def check_amd(funcs, addresses):
     return errors
 
 
-def check_ebu_users(root=ROOT, *, s66_full=False, linked=()):
+def check_ebu_users(root=ROOT, *, s66_full=False, linked=()):  # s66_full: any S66 image
     """Source files outside EBU_USERS that name an EBU window register."""
     errors = []
     # The SGOLD boot object sets up protected S66 windows. It isn't built for
@@ -388,7 +391,7 @@ def addresses_of(elf, names):
     return found
 
 
-def check(elf, *, sgold_flash=False, s66_full=False):
+def check(elf, *, sgold_flash=False, s66_full=False, s66_ram=False):
     names = set(symbols(elf))
     errors = [f'{name}: flash write or erase code' for name in sorted(names)
               if DENIED_RE.fullmatch(name)]
@@ -407,6 +410,8 @@ def check(elf, *, sgold_flash=False, s66_full=False):
                        if WRITERS_RE.fullmatch(name) or name.startswith('hal_cfi_')]
     else:
         errors += [f'{name}: missing, not a RAM-boot build' for name in REQUIRED if name not in names]
+        if s66_ram and not all(g in names for g in GUARD):
+            errors.append('expected guarded S66 filesystem writer')
     writers = sorted(name for name in names if WRITERS_RE.fullmatch(name))
     if writers and not all(g in names for g in GUARD):
         errors += [f'{name}: flash write code without the guard ({", ".join(GUARD)})'
@@ -415,20 +420,24 @@ def check(elf, *, sgold_flash=False, s66_full=False):
         listing = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', str(elf)],
                                  check=True, capture_output=True, text=True).stdout
         funcs = functions(listing)
-        bounds = S66_FFS if s66_full else STOCK_FFS
+        bounds = S66_FFS if s66_full or s66_ram else STOCK_FFS
         addresses = addresses_of(elf, GUARD + (bounds, AMD_GUARD, '_sramfunc', '_eramfunc'))
         errors += check_guard(funcs, {k: addresses.get(k, -1) for k in GUARD})
         if AMD_GUARD in names:
             errors += check_amd(funcs, addresses)
         if not references(funcs.get(GUARD[1], []), (bounds, addresses.get(bounds, -1))):
             errors.append(f'{GUARD[1]}: does not ask {bounds}() for the stock FFS volumes')
-        if s66_full:
+        if s66_ram:
+            pool = funcs.get('hal_cfi_s66_pool')
+            if pool is None or any(re.search(r'\tstr', line) for line in pool):
+                errors.append('hal_cfi_s66_pool: must store nothing in a RAM-boot image')
+        if s66_full or s66_ram:
             start = addresses.get('_sramfunc', 0)
             end = addresses.get('_eramfunc', 0)
             for name in (GUARD[0], GUARD[1], bounds):
                 if not 0x80000 <= start <= addresses.get(name, 0) < end <= 0x98000:
                     errors.append(f'{name}: expected in S66 SRAM .ramfunc')
-        errors += check_ebu_users(s66_full=s66_full, linked=names)
+        errors += check_ebu_users(s66_full=s66_full or s66_ram, linked=names)
     if ID_PROBE in names:
         errors += check_probe(disassemble(elf))[0]
     if OTP_READ in names:
@@ -439,10 +448,11 @@ def check(elf, *, sgold_flash=False, s66_full=False):
 def main():
     sgold_flash = sys.argv[1:2] == ['--sgold-flash']
     s66_full = sys.argv[1:2] == ['--s66-full']
-    if len(sys.argv) != (3 if sgold_flash or s66_full else 2):
+    s66_ram = sys.argv[1:2] == ['--s66-ram']
+    if len(sys.argv) != (3 if sgold_flash or s66_full or s66_ram else 2):
         sys.exit(__doc__.splitlines()[2].strip())
     elf = Path(sys.argv[-1])
-    errors = check(elf, sgold_flash=sgold_flash, s66_full=s66_full)
+    errors = check(elf, sgold_flash=sgold_flash, s66_full=s66_full, s66_ram=s66_ram)
     for e in errors:
         print(f'check_flash_writes: {elf.name}: {e}', file=sys.stderr)
     if errors:

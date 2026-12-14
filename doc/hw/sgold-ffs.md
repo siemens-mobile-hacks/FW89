@@ -178,4 +178,5 @@ FNV-1a checksums. This exercises one recovery case, not the complete
 set of operations or power cuts. Stock changed other areas in the
 disposable copies. The FW89 shutdown test separately verified that its
 actual post-run flash restores byte-for-byte to the original 32 MiB.
-The SGOLD stock mount remains read-only.
+The S66 RAM image mounts the three stock volumes read-write since 2026-12-13
+(decisions.md D38, last amendment).

@@ -57,6 +57,15 @@ const struct pmb887x_map g_pmb887x_map[] = {
         {0xa1180000, 0x40000, PMB887X_ROM_CACHED},
         {0xa11c0000, 0x40000, PMB887X_RAM_UNCACHED},
         {0xa1200000, MIB(14), PMB887X_RAM_UNCACHED},
+#elif defined(CONFIG_PMB887X_SGOLD_FULL)
+        /* S66 RAM boot: the stock firmware stays read-only, so a stray store faults. Only the
+         * stock FFS volumes are writable (hal_cfi_s66_ffs()), uncached for CFI status reads. */
+        {0xa0000000, MIB(2), PMB887X_ROM_CACHED},
+        {0xa0200000, 0x60000, PMB887X_ROM_CACHED},
+        {0xa0260000, 0xa0000, PMB887X_RAM_UNCACHED},
+        {0xa0300000, MIB(5), PMB887X_RAM_UNCACHED},
+        {0xa0800000, MIB(16), PMB887X_ROM_CACHED},
+        {0xa1800000, MIB(8), PMB887X_RAM_UNCACHED},
 #elif defined(CONFIG_PMB887X_SGOLD_DIAG)
         {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
 #else

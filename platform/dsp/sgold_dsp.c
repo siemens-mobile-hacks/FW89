@@ -72,6 +72,12 @@ bool sgold_resources_load(void) {
 bool sgold_resources_ready(void) {
 	return ready;
 }
+#else
+/* RAM boot runs over the intact stock firmware: its stream proves which firmware it is. */
+bool sgold_resources_ready(void) {
+	struct dsp_stream stream;
+	return valid_stream(&stream);
+}
 #endif
 
 int dsp_init(void) {

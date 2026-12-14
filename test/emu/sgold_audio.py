@@ -147,7 +147,10 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
     finally:
         run(*EMU, 'stop', name)
         if ram:
-            require((path / 'flash.bin').read_bytes() == base, 'NOR changed during RAM playback')
+            after = (path / 'flash.bin').read_bytes()
+            # FW89's own files go to the stock FFS volumes; nothing else may change.
+            for start, end in ((0, 0x260000), (0x800000, 0x1800000)):
+                require(after[start:end] == base[start:end], 'NOR changed outside stock FFS')
         else:
             package('s66', base, image, path / 'flash.bin', verify=True, after_run=True)
     if boost:
@@ -183,7 +186,7 @@ def main():
         tmp = Path(directory)
         exercise(args.name, tmp, tones(tmp, control, args.low_rate), image, ram, args.boost)
     rates = '8/16 kHz' if args.low_rate else '8/16/44.1/48 kHz'
-    kept = 'NOR' if ram else 'non-FFS regions'
+    kept = 'non-FFS regions'
     print(f'PASS S66 speaker, playlist, MP3, WAV, {rates} and unchanged {kept}')
 
 

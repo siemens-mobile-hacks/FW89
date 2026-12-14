@@ -74,6 +74,9 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-storage "* ]]; then
 			emu_test --alone sgold-storage s66 '^(PASS|FAIL)' test/emu/sgold_storage.py --no-build
 		fi
+		if [[ " $TESTS " == *" sgold-storage-ram "* ]]; then
+			emu_test --alone sgold-storage-ram s66 '^(PASS|FAIL)' test/emu/sgold_storage.py --no-build --ram
+		fi
 		if [[ " $TESTS " == *" sgold-full "* ]]; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
 		fi

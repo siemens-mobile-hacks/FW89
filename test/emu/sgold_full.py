@@ -41,8 +41,7 @@ SCREENS = {
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
 RAM_SCREENS = {
-    'options': 'f93b2975070b18d444c69cc4f8c9631943415619ae6be090c2e5006373d5d292',
-    'files': '3a69a14daa89eddd2bfad8e9d7234800044c19e253f0c4dd5d1c1acf892b99d2',
+    'files': '0bb1d687576a19fda089ff3a86745b938385ed18a05901d04c9f42b009e767e6',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
     'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
@@ -70,9 +69,13 @@ def check_ram_clock(log, trace):
     # The early ID probe also uses a protected alias. Select the final switch.
     addresses = {'F00000E0', 'F0000120', 'F00000A0', 'F0000080', 'F0000040', 'F0000048',
                  'F0000088', 'F00000C8', 'F0000050', 'F0000060', 'F4400044'}
-    start = max(i for i, (addr, val, _) in enumerate(writes)
+    first_cgu = min(i for i, (addr, val, _) in enumerate(writes)
+                    if addr == 'F45000A0' and val == '01070000')
+    start = max(i for i, (addr, val, _) in enumerate(writes[:first_cgu])
                 if addr == 'F00000E0' and val == '80520637')
-    bus = [(a, v, pc) for a, v, pc in writes[start:] if a in addresses or a.startswith('F45000A')]
+    # Later BUSCON4 writes are the NOR driver lifting write protection for one store.
+    bus = [(a, v, pc) for i, (a, v, pc) in enumerate(writes[start:], start)
+           if (a in addresses or a.startswith('F45000A')) and (a != 'F00000E0' or i == start)]
     expected = [('F00000E0', '80520637'), ('F0000120', 'FFFFFFFF'),
                 ('F00000A0', 'A0000011'), ('F0000080', 'A0000010'),
                 ('F0000040', '00001A06'), ('F0000040', '00000A06'),
@@ -122,8 +125,6 @@ def exercise(name, flash, ram=None):
             time.sleep(.35 if ram else .2)
 
     def files():
-        if ram:
-            press('down')
         press('kp_enter')
         screen('stock')
         press('down', 3)
@@ -136,16 +137,6 @@ def exercise(name, flash, ram=None):
         press('f2')
         press('f1')
         screen('options')
-        if ram:
-            press('down', 3)  # Copy to RAM
-            press('kp_enter', 2)
-            press('f1')
-            time.sleep(2)
-            press('f2', 3)
-            press('up')
-            press('kp_enter')
-            press('down')
-            press('f1')
         press('down', 7)  # Create ZIP
         press('kp_enter')
         screen('archive')
@@ -177,11 +168,10 @@ def exercise(name, flash, ram=None):
             wait(con, 'input: END released')
             wait(con, 'fw89_main: ui 0')
         log = con.text()
-        for marker in (('board=s66 hwid=333 cpu=104 os=nuttx ram-boot (full, no flash writer) ram=8M',
+        for marker in (('board=s66 hwid=333 cpu=104 os=nuttx ram-boot (full, SieFFS) ram=8M',
                         'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
                         'fw89_main: javad 0', 'fw89_main: mediad 0',
                         'fw89_main: dsp deferred', 'fw89_main: audiod 0',
-                        'sgold: /tmp /data /cache /config in RAM',
                         'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, SieFFS) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
@@ -189,19 +179,12 @@ def exercise(name, flash, ram=None):
                        'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
             require(marker in log, f'missing {marker}')
-        if ram:
-            mounts = re.findall(r'(\d+) records, 0 repaired, read only\s+'
-                                r'sieffs: (\S+) object check, 0 found \(read only\)\s+'
-                                r'sgold: (/stock\S*) read-only', log)
-            require(mounts == [('21102', 'FFS', '/stock'), ('156', 'FFS_B', '/stock-cache'),
-                               ('1572', 'FFS_C', '/stock-config')], f'unexpected mounts {mounts}')
-        else:
-            mounts = re.findall(r'(\d+) records, 0 repaired\s+'
-                                r'sieffs: (\S+) object check, 0 mended\s+'
-                                r'sgold: (/\S+) mounted', log)
-            require(mounts == [('21102', 'FFS', '/data'), ('156', 'FFS_B', '/cache'),
-                               ('1572', 'FFS_C', '/config')] and 'in RAM' not in log,
-                    f'unexpected mounts {mounts}')
+        mounts = re.findall(r'(\d+) records, 0 repaired\s+'
+                            r'sieffs: (\S+) object check, 0 mended\s+'
+                            r'sgold: (/\S+) mounted', log)
+        require(mounts == [('21102', 'FFS', '/data'), ('156', 'FFS_B', '/cache'),
+                           ('1572', 'FFS_C', '/config')] and 'in RAM' not in log,
+                f'unexpected mounts {mounts}')
         screen('home')
         if ram:
             press('kp_enter')
@@ -408,9 +391,13 @@ def main():
     if args.ram:
         flash = Path(os.environ['FW89_FULLFLASH_S66'])
         exercise(args.name, flash, ROOT / 'build/sgold-132x176-ram/fw89-s66.bin')
-        require(filecmp.cmp(flash, Console(args.name).log.parent / 'flash.bin', shallow=False),
-                'NOR changed')
-        print('PASS S66 RAM applications, storage, MIDlet, backlight and unchanged NOR')
+        before = flash.read_bytes()
+        after = (Console(args.name).log.parent / 'flash.bin').read_bytes()
+        # The three stock FFS volumes take FW89's files; nothing else may change.
+        for start, end in ((0, 0x260000), (0x800000, 0x1800000)):
+            require(before[start:end] == after[start:end], 'NOR changed outside stock FFS')
+        require(len(before) == len(after), 'flash size changed')
+        print('PASS S66 RAM applications, storage, MIDlet, backlight and NOR outside FFS unchanged')
         return
     base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
     image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()

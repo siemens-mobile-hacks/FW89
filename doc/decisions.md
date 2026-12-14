@@ -1015,6 +1015,21 @@ and load a second stage in SRAM for full RAM builds. Reuse flasher89 framing wit
 commands, 64 KiB blocks and XXH32 readback. No flasher89 flash commands are linked. The
 stock preloader remains available with `RAM89=0`. See [ramboot.md](ramboot.md#hardware-kit-serial-upload).
 
+*Amended 2026-12-13 (owner), S66: "switch the main fw89 to rw".* The S66 RAM image writes the
+three stock FFS volumes as the installed S66 image does, mounted at `/data`, `/cache` and
+`/config`. The owner holds two matching 32 MiB reads of this handset. Its guards:
+- The NOR driver checks every store against `hal_cfi_s66_ffs()`, which covers only A0260000–A0800000
+  and A1800000–A2000000. In a RAM boot `hal_cfi_s66_pool()` stores nothing (the audit's
+  `--s66-ram` mode checks this), so the installed image's pool sectors stay out of reach.
+  Those sectors hold the running stock firmware.
+- The MMU maps everything outside those two ranges read-only, so a stray store faults.
+- Erase drives (`fw89_storage_reset()`) returns `-EPERM`, and a pooled FW89 drive found at
+  start mounts nothing.
+- `test/emu/sgold_storage.py --ram` writes, restarts, reads back and removes a file on each
+  volume. It requires the bytes outside the FFS ranges to be unchanged.
+Physical program and erase timing, protection and power loss on this chip remain untested
+(emulator gaps `2026-12-06-cfi-flash-instant-operations.md`, `2026-12-06-ebu-flash-write-protect-ignored.md`).
+
 ## D39. Audio service (T5.2)
 
 *Coordinator, 2026-12-06, from T5.2's report and `doc/audiod.md`; extends D29:*

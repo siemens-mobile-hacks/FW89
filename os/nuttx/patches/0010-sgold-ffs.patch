@@ -29,7 +29,7 @@ index 3b3e084..719891f 100644
 +          else if (!strcmp(token + 7, "sgold"))
 +            {
 +              cfg->layout = SIEFFS_LAYOUT_SGOLD;
-+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
++#ifdef CONFIG_PMB887X_SGOLD_FULL
 +              cfg->sgold_write = 1;
 +#else
 +              cfg->readonly = 1;

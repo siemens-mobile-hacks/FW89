@@ -23,7 +23,7 @@
  * doc/hw/sgold-ffs.md. Read through fixed addresses, never a pointer from flash. */
 #define SECTOR 0x20000u
 #define UNIT 16u
-#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+#ifdef CONFIG_PMB887X_SGOLD_FULL
 #include <hal/cfi.h>
 #include <nuttx/mutex.h>
 #include <platform/sgold_storage.h>
@@ -357,6 +357,10 @@ static enum fw89_storage_state detect(void) {
 }
 
 static int reset(void) {
+#ifdef CONFIG_FW89_RAMBOOT
+	/* Erasing the drives reuses the OS sectors, which a RAM boot runs from. */
+	return -EPERM;
+#endif
 	enum fw89_storage_state initial = fw89_storage_state();
 	if (initial == FW89_STORAGE_IO || !sgold_resources_ready())
 		return -EIO;
@@ -454,6 +458,12 @@ static int stock_mount(void) {
 		syslog(LOG_WARNING, "sgold: FFS %s\n", found == FW89_STORAGE_MISSING ? "missing" : "damaged");
 		return -EINVAL;
 	}
+#ifdef CONFIG_FW89_RAMBOOT
+	if (found == FW89_STORAGE_POOLED) {
+		syslog(LOG_ERR, "sgold: pooled FW89 drive found during a RAM boot, no mounts\n");
+		return -EPERM;
+	}
+#endif
 	pooled = found == FW89_STORAGE_POOLED;
 	if (pooled) {
 		hal_cfi_s66_pool(true);

@@ -26,6 +26,9 @@
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 /* S66 mixed MiB pages at the bootcore, EEFULL, EELITE and DSP. */
 #define L2_POOL    7
+#elif defined(CONFIG_PMB887X_SGOLD_FULL)
+/* S66 RAM boot: the MiB holding the first stock FFS sector is split. */
+#define L2_POOL    4
 #else
 #define L2_POOL    3
 #endif

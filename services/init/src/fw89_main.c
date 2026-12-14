@@ -140,11 +140,7 @@ static void start_audiod(void) {
 static void start_mediad(void) {
 	struct mediad_daemon_config cfg = {
 	        .roots = {
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-	                "/stock/Sounds",
-#else
 	                MEDIAD_ROOT_CARD,
-#endif
 	                MEDIAD_ROOT_DATA, MEDIAD_ROOT_SOUNDS},
 	        .cache_dir = MEDIAD_CACHE_DIR,
 	        .playlist_dir = MEDIAD_PLAYLIST_DIR,
