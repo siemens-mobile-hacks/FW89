@@ -23,6 +23,7 @@ struct encoder {
 };
 
 static struct encoder speaker;
+static unsigned int write_errors;
 
 static unsigned int nibble(struct encoder *e, int sample) {
 	int diff = sample - e->predictor;
@@ -66,6 +67,8 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 	memset(e, 0, sizeof(*e));
 	e->step = step;
 	e->saved = 4;
+	write_errors = 0;
+	printf("audio: s66 start rate=%u step=%u\n", rate, step);
 	return 0;
 }
 
@@ -76,6 +79,7 @@ static size_t block(void *ctx) {
 
 static int volume(void *ctx, unsigned int step) {
 	((struct encoder *)ctx)->step = step;
+	printf("audio: s66 volume step=%u\n", step);
 	return 0;
 }
 
@@ -123,12 +127,17 @@ static int write_block(void *ctx, const int16_t *samples, size_t n) {
 		}
 	}
 	memcpy(e->carry, src, e->saved * sizeof(*e->carry));
-	return sgold_ima_write(packet);
+	int err = sgold_ima_write(packet);
+	if (err < 0 && write_errors++ < 3)
+		printf("audio: s66 write %d (error %u)\n", err, write_errors);
+	return err;
 }
 
 static int stop(void *ctx) {
 	(void)ctx;
-	return sgold_ima_stop();
+	int err = sgold_ima_stop();
+	printf("audio: s66 stop %d, %u write errors\n", err, write_errors);
+	return err;
 }
 
 static const struct player_out_ops ops = {

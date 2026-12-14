@@ -213,3 +213,23 @@ and 3.34 s for the 3 s WAV at 48 kHz. Use the low-rate fixtures for a
 real-time check at that CPU speed. These emulator measurements establish
 neither the acoustic level of a physical speaker nor silicon stability
 above the rated clock.
+
+## Handset speaker results, 2026-12-13
+
+On the owner's S66 (hwid 333, cable RAM boot at 26 MHz) the generic
+`read_bytes()` I²C read of PMIC register 00 failed on every attempt,
+so the speaker never switched on and playback failed with -EIO. The S66
+polling transfer `s66_transfer()`, which the backlight already used,
+works. The speaker path now uses it for the ID read, the eight route
+writes and the readback
+([emulator gap](../emu-gaps/2026-12-13-s66-i2c-generic-read.md)).
+
+With a weak battery the phone switched off silently within about a
+second of the speaker route starting (`s66-diag-2` to `-5` logs). Polled
+traces showed the CPU clock switch completing and then everything,
+timer interrupt included, stopping at once. That points to power loss,
+not a hang. With a better battery
+(`FW89-hw/logs/s66-diag-8.log`) five plays ran with every DSP command
+acknowledged, 50–52 refill interrupts per second, 50=83 on and 50=B9
+off, no write errors, and normal power-off. Use a well-charged, healthy
+cell for speaker tests.

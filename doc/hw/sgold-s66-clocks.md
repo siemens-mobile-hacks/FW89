@@ -192,9 +192,18 @@ boot clock and bus setup.
 
 The S66 preflight logs a single snapshot. The board, chip, oscillator,
 SDRAM controller, geometry, refresh and protected CS0 are mandatory.
-When just the protected CS0 timings or EBU_CON differ, the firmware
-keeps the original bus setup at 26 MHz and repeats the image check at
-that rate. The DSP can use the independent 104 MHz PLL output after
+When just the protected CS0 timings differ, or EBU_CON has SDCMSEL or
+BUSCLK set, the firmware keeps the original bus setup at 26 MHz and
+repeats the image check at that rate. Other EBU_CON fields don't block
+the switch. The owner's S66 (hwid 333) reads EBU_CON = 00000068 after
+every cable boot (`FW89-hw/logs/s66-*.log`, 2026-12-13): ARBMODE 01,
+ARBSYNC and EXTACC, with BUSCLK and SDCMSEL clear. The bsp example
+`examples/another_timer/main.c:263` uses 68 as its baseline, so this is
+probably the reset value. The emulator reads 0
+([gap](../emu-gaps/2026-12-13-s66-ebu-con-after-cable-boot.md)). The
+switch's own check `stable_memory_clock()` only tests those two fields.
+An emulator run with EBU_CON preset to 68 reached 104 MHz and passed
+the full-rate audio test. The DSP can use the independent 104 MHz PLL output after
 checking the BSP's oscillator configuration. The CPU and EBU do not
 switch in this path.
 

@@ -38,6 +38,8 @@ added three.
 
 | File | Phones | Gap |
 |---|---|---|
+| [2026-12-13-s66-i2c-generic-read.md](2026-12-13-s66-i2c-generic-read.md) | s66 | The emulator accepts the generic I²C register read (IRQD-clear receive, no CO/LRB checks) that fails on the real S66 PMIC bus: the speaker passed emulation but stayed silent on the phone |
+| [2026-12-13-s66-ebu-con-after-cable-boot.md](2026-12-13-s66-ebu-con-after-cable-boot.md) | s66 | EBU_CON after the cable boot is 00000068 on the phone, 0 in the emulator. The phone stays at 26 MHz while the emulator runs at 104 MHz |
 | [2026-12-12-host-folder-extraction.md](2026-12-12-host-folder-extraction.md) | el71 | Repeat extraction fails on a directory-backed memory card |
 | [2026-12-11-fetch-span-indirect-jumps.md](2026-12-11-fetch-span-indirect-jumps.md) | el71, s75, s68 | Memory timing charges the code after `ldr pc`, `ldm …{pc}`, `mov pc, rN` or `bxj` as fetched, up to the next `b` or the page end: interpreters are overcharged and evict the modelled I-cache too often |
 | [2026-12-11-stock-stalls-after-scu-reset.md](2026-12-11-stock-stalls-after-scu-reset.md) | el71, s68 | Resolved by stock controls. With END released, a cleared restart record can select switch-off |

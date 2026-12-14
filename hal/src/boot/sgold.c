@@ -289,7 +289,9 @@ bool hal_s66_ram_ready(const struct fw89_board *board, uint32_t *expected) {
 	bool switch_ok = report_reg(" bus0", bus0, bus0 == 0x80502600);
 	ok &= (bus0 & BIT(31)) != 0;
 	ok &= report_reg(" cs4", cs4, !(cs4 & 1));
-	switch_ok &= report_reg(" ebu", ebu, ebu == 0);
+	/* The handset reads 68 (arbitration fields, apparently the reset value), the emulator 0.
+	 * Only the bus clock divider and SDRAM clock select matter for the switch. */
+	switch_ok &= report_reg(" ebu", ebu, !(ebu & (EBU_CON_SDCMSEL | EBU_CON_BUSCLK)));
 	ok &= report_reg("\r\nS66 cs1", cs1, cs1 == 0xA8000041);
 	ok &= report_reg(" bus1", bus1, bus1 == 0x30700200);
 	ok &= report_reg(" cs5", cs5, !(cs5 & 1));

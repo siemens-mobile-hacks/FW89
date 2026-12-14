@@ -364,7 +364,7 @@ bool hal_sk65_read(uint8_t events[16]) {
 #endif
 
 /* Fixed mono route. The caller cannot request arbitrary register writes. */
-static bool mono_path(bool on) {
+static bool mono_path(bool on, int *failed_reg) {
 	static const uint8_t enable[][2] = {{0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},
 	        {0x52, 0x72}, {0x4f, 3}, {0x42, 2}, {0x50, 0x83}};
 	static const uint8_t disable[][2] = {{0x50, 0xb9}, {0x42, 0}, {0x52, 0}, {0x4f, 0}};
@@ -372,13 +372,10 @@ static bool mono_path(bool on) {
 	unsigned n = on ? sizeof(enable) / sizeof(*enable) : sizeof(disable) / sizeof(*disable);
 	bool ok = true;
 	for (unsigned i = 0; i < n; ++i) {
-		bool sent = begin(ADDRESS, pairs[i][0]);
-		if (sent) {
-			I2C_SYSCON &= ~I2C_SYSCON_CI;
-			I2C_RTB = pairs[i][1];
-			sent = wait_for(I2C_SYSCON_IRQD);
-		}
-		if (!finish(sent)) {
+		uint8_t value = pairs[i][1];
+		if (!s66_transfer(pairs[i][0], &value, false)) {
+			if (ok)
+				*failed_reg = pairs[i][0];
 			ok = false;
 			if (on)
 				break;
@@ -406,17 +403,23 @@ bool hal_s66_speaker(bool on) {
 		return false;
 	}
 #endif
-	uint8_t id;
-	bool ok = read_bytes(ADDRESS, 0, &id, 1) && id == 0xfc;
+	uint8_t id = 0, r50 = 0, r42 = 0;
+	int failed_reg = -1, unused = -1;
+	bool id_ok = s66_transfer(0, &id, true);
+	bool ok = id_ok && id == 0xfc;
 	if (ok) {
 		if (on)
 			audio_pins(true);
-		ok = mono_path(on);
+		ok = mono_path(on, &failed_reg);
 		if (on && !ok)
-			mono_path(false);
+			mono_path(false, &unused);
 	}
 	if (!on || !ok)
 		audio_pins(false);
+	bool read_back = id_ok && s66_transfer(0x50, &r50, true) && s66_transfer(0x42, &r42, true);
 	release();
+	hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN,
+	        "S66 speaker %s ok=%d id=%02x/%d failed_reg=%d 50=%02x 42=%02x readback=%d", on ? "on" : "off",
+	        ok, id, id_ok, failed_reg, r50, r42, read_back);
 	return ok;
 }
