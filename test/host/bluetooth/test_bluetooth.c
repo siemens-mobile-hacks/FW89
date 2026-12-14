@@ -1,0 +1,231 @@
+/* SPDX-License-Identifier: MIT */
+#include <stdio.h>
+#include <fw89/bluetooth.h>
+#include <platform/bluetooth.h>
+#include <platform/board.h>
+#include <bluetooth/pan.h>
+#include <assert.h>
+#include <errno.h>
+#include <stdatomic.h>
+#include <string.h>
+#include <time.h>
+
+static const char *model = "e71";
+static atomic_int mode, closed;
+static uint8_t buf[4096];
+static atomic_int online;
+int bt_pan_start(const uint8_t local[6], const uint8_t remote[6], uint16_t mtu) {
+	assert(local[0] == 1 && remote[0] == 10 && mtu == 1691);
+	online = 1;
+	return 0;
+}
+int bt_pan_next(uint8_t *out, size_t n) {
+	(void)out;
+	(void)n;
+	return 0;
+}
+int bt_pan_ipv4(char ip[16]) {
+	assert(online);
+	strcpy(ip, "192.168.44.2");
+	return 1;
+}
+void bt_pan_stop(void) {
+	online = 0;
+}
+int bt_pan_receive(const uint8_t *sdu, size_t len) {
+	assert(len == 4 && sdu[0] == 0x11 && sdu[3] == 0x44);
+	return 0;
+}
+static size_t at, end;
+
+const char *platform_board_name(void) {
+	return model;
+}
+
+int platform_bt_open(void) {
+	at = end = 0;
+	return 0;
+}
+
+void platform_bt_close(void) {
+	closed++;
+}
+
+static void event(uint8_t type, const uint8_t *data, size_t len) {
+	assert(end + 3 + len <= sizeof(buf));
+	buf[end++] = 4;
+	buf[end++] = type;
+	buf[end++] = len;
+	memcpy(buf + end, data, len);
+	end += len;
+}
+
+static void acl(const uint8_t *bytes, size_t size, uint8_t flags) {
+	assert(end + 5 + size < sizeof(buf));
+	buf[end++] = 2;
+	buf[end++] = 1;
+	buf[end++] = flags;
+	buf[end++] = size;
+	buf[end++] = 0;
+	memcpy(buf + end, bytes, size);
+	end += size;
+}
+
+int platform_bt_write(const uint8_t *data, size_t size) {
+	if (data[0] == 2) {
+		assert(size >= 13 && data[7] == 1);
+		if (data[9] == 2) {
+			assert(data[13] == 15);
+			uint8_t config[] = {24,0,1,0, 3,1,8,0, 65,0,64,0,0,0,0,0,
+			                    4,8,8,0, 64,0,0,0,1,2,155,6};
+			acl(config, 12, 0x20);
+			acl(config + 12, sizeof(config) - 12, 0x10);
+		} else if (data[9] == 4) {
+			uint8_t done[] = {10,0,1,0, 5,2,6,0, 64,0,0,0,0,0};
+			acl(done, sizeof(done), 0x20);
+			if (mode == 4)
+				acl(done, 2, 0x10);
+		}
+		return 0;
+	}
+	assert(size >= 4 && data[0] == 1 && size == 4u + data[3]);
+	uint8_t done[] = {1, data[1], data[2], 0, 1, 2, 3, 4, 5, 6};
+	uint8_t status[] = {0, 1, data[1], data[2]};
+	switch (data[1] | (data[2] << 8)) {
+	case 0x0405: {
+		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
+		event(3, complete, sizeof(complete));
+		break;
+	}
+	case 0x0411:
+		event(23, (uint8_t[]){10,20,30,40,50,60}, 6);
+		break;
+	case 0x040c:
+		event(22, data + 4, 6);
+		break;
+	case 0x040d:
+		assert(data[10] == 4 && !memcmp(data + 11, "0123", 4));
+		event(6, (uint8_t[]){mode == 3 ? 5 : 0,1,0}, 3);
+		break;
+	case 0x0413:
+		event(8, (uint8_t[]){0,1,0,1}, 4);
+		break;
+	case 0x0406:
+		/* A final fragment already buffered before the disconnect. */
+		acl((uint8_t[]){1,2,3}, 3, 0x10);
+		event(5, (uint8_t[]){0,1,0,0x13}, 4);
+		break;
+	case 0x1009:
+		event(14, done, sizeof(done));
+		break;
+	case 0x0401: {
+		event(15, status, sizeof(status));
+		if (mode == 1)
+			break;
+		uint8_t result[15] = {1, 10, 20, 30, 40, 50, 60, 1};
+		event(2, result, 5);
+		event(2, result, sizeof(result));
+		event(2, result, sizeof(result));
+		event(1, (uint8_t[]){0}, 1);
+		break;
+	}
+	case 0x0419: {
+		assert(size == 14 && data[4] == 10);
+		event(15, status, sizeof(status));
+		uint8_t name[255] = {0, 10, 20, 30, 40, 50, 60, 't', 'e', 's', 't'};
+		event(7, name, sizeof(name));
+		break;
+	}
+	default:
+		if (mode == 2)
+			done[3] = 1;
+		event(14, done, 4);
+	}
+	return 0;
+}
+
+int platform_bt_read(uint8_t *out, size_t size) {
+	assert(size);
+	if (at == end) {
+		if (online && mode == 5) {
+			mode = 0;
+			event(8, (uint8_t[]){0,1,0,0}, 4);
+		} else
+			return 0;
+	}
+	*out = buf[at++];
+	return 1;
+}
+
+static struct fw89_bluetooth_status wait_for(enum fw89_bt_state state) {
+	struct fw89_bluetooth_status s;
+	for (int i = 0; i < 300; i++) {
+		fw89_bluetooth_status(&s);
+		if (s.state == state)
+			return s;
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	}
+	assert(0);
+	return s;
+}
+
+static struct fw89_bluetooth_status wait_link(enum fw89_bt_link link) {
+	struct fw89_bluetooth_status s;
+	for (int i = 0; i < 300; i++) {
+		fw89_bluetooth_status(&s);
+		if (s.link == link)
+			return s;
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	}
+	fprintf(stderr,"waiting for %d saw %d link error %d, state %d err %d, mode %d\n",link,s.link,s.link_error,s.state,s.error,mode);
+	assert(0);
+	return s;
+}
+
+int main(void) {
+	setbuf(stdout, NULL);
+	assert(!fw89_bluetooth_supported() && fw89_bluetooth_enable(true) == -ENOTSUP);
+	model = "el71";
+	assert(fw89_bluetooth_supported());
+	assert(fw89_bluetooth_discover() == -EBUSY);
+	mode = 2;
+	assert(!fw89_bluetooth_enable(true));
+	assert(wait_for(FW89_BT_ERROR).error == -EIO);
+	mode = 0;
+	assert(!fw89_bluetooth_enable(true));
+	assert(!strcmp(wait_for(FW89_BT_READY).address, "06:05:04:03:02:01"));
+	assert(!fw89_bluetooth_discover());
+	struct fw89_bluetooth_status s = wait_for(FW89_BT_READY);
+	assert(s.count == 1 && !strcmp(s.devices[0].name, "test"));
+	assert(!strcmp(s.devices[0].address, "3C:32:28:1E:14:0A"));
+	const char *peer = s.devices[0].address;
+	assert(fw89_bluetooth_connect("unknown", "1234") == -ENOENT);
+	assert(fw89_bluetooth_connect(peer, "ab") == -EINVAL);
+	mode = 3;
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
+	mode = 4;
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EPROTO);
+	assert(!online);
+	mode = 0;
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	assert(!strcmp(wait_link(FW89_BT_CONNECTED).ip, "192.168.44.2"));
+	mode = 5;
+	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
+	assert(!online);
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	wait_link(FW89_BT_CONNECTED);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(!online);
+	mode = 1;
+	assert(!fw89_bluetooth_discover());
+	assert(fw89_bluetooth_discover() == -EBUSY);
+	assert(!wait_for(FW89_BT_SCANNING).count);
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	assert(!fw89_bluetooth_enable(false));
+	assert(!wait_for(FW89_BT_OFF).address[0]);
+	assert(closed == 2);
+	return 0;
+}

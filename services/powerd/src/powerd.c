@@ -5,6 +5,7 @@
  * and shows its alerts.
  */
 #include <errno.h>
+#include <bluetooth/service.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -537,6 +538,7 @@ static void wind_down(const char *reason, bool restart) {
 	snprintf(s.reason, sizeof(s.reason), "%s", reason);
 	say("%s %s", restart ? "restart" : "shutdown", reason);
 	publish(POWERD_EVT_SHUTDOWN, &s, sizeof(s));
+	bluetooth_shutdown();
 	if (P.bus && strcmp(reason, "request") != 0)
 		usleep(SHUTDOWN_UI_MS * 1000u);
 	if (P.bus) {

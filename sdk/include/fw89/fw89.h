@@ -7,6 +7,7 @@
 #include <fw89/app.h>
 #include <fw89/archive.h>
 #include <fw89/audio.h>
+#include <fw89/bluetooth.h>
 #include <fw89/bus.h>
 #include <fw89/canvas.h>
 #include <fw89/device.h>

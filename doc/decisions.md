@@ -3050,3 +3050,11 @@ that board. Preserve the bootcore, EEPROM and user volumes when installing.
 Installed SGOLD2 mounts recognized stock volumes, continuing to recognize
 existing FW89 disks. Only entirely blank data may be formatted automatically.
 See [build instructions](development.md#flasher-kits).
+
+## D94. EL71 Bluetooth and Android network sharing
+
+Bluetooth starts off. The EL71 uses USART1 for the BRF6150 and leaves USART0
+available for the console. Settings controls one worker that owns the controller.
+The first network profile is PAN User over an authenticated, encrypted Classic
+connection to a tethering phone. Keep the PIN transient. Test on a private
+virtual network before physical trials. See [Bluetooth](bluetooth.md).

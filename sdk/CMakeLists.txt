@@ -33,6 +33,7 @@ add_library(fw89_sdk_impl STATIC
 	src/api_table.c
 	src/archive.c
 	src/audio.c
+	src/bluetooth.c
 	src/fs.c
 	src/inflate.c
 	src/java.c
@@ -60,3 +61,7 @@ else()
 	target_include_directories(fw89_sdk_impl PRIVATE "${FW89_ROOT}/services/telephony/include")
 endif()
 target_compile_definitions(fw89_sdk_impl PRIVATE _POSIX_C_SOURCE=200809L)
+if(TARGET fw89_bluetooth)
+	target_link_libraries(fw89_sdk_impl PRIVATE fw89_bluetooth)
+	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SDK_BLUETOOTH)
+endif()
