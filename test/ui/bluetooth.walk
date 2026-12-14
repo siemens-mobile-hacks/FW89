@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=1 play=none charging=0 locked=0
+key center
+key up
+key center
+expect settings/settings
+key up
+shot list
+key center
+expect settings/bluetooth
+shot off
+key center
+key center                   # busy, ignore
+shot starting
+wait 1600
+shot failed
+key center                   # retry
+wait 1600
+shot on
+key down
+key center
+key center                   # no concurrent inquiry
+shot scanning
+wait 1600
+shot empty
+key center
+wait 1600
+shot found
+cfg lang=ru
+shot found-ru
+key center
+key up
+key center                   # stop during inquiry
+shot stopping-ru
+wait 1600
+shot off-ru
+key center
+wait 1600
+key down
+key center
+key soft_right               # close with a poll pending
+expect settings/settings
+wait 1600
+key center
+expect settings/bluetooth
+shot reopened-ru

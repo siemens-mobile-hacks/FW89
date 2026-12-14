@@ -53,20 +53,12 @@ CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
            'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1'}
 
-
-
-def menu_digit(app):
-    """The digit of an app's row in the debug menu: the apps of FW89_APP_ORDER in apps/ first."""
-    order = re.search(r'set\(FW89_APP_ORDER ([^)]*)\)', (ROOT / 'CMakeLists.txt').read_text())
-    built = [a for a in order.group(1).split() if (ROOT / 'apps' / a).is_dir()]
-    return str(built.index(app) + 1)
-
-
-SETTINGS_DIGIT = menu_digit('settings')
+# Settings is last even when a two-digit menu index has no direct keypad shortcut.
+OPEN_SETTINGS = ['center', 'up', 'center']
 # From the home screen to every change of CHANGED, through the screens (rows as in
 # apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
-# on (D20 amended 2026-12-11), its list with About, the last row, in focus: Down wraps to Sound.
-SCRIPT_OPEN_SOUND = ['center', SETTINGS_DIGIT, 'down', 'center']
+# on (D20 amended 2026-12-11), its list with the last row in focus: Down wraps to Sound.
+SCRIPT_OPEN_SOUND = ['center', 'center', '1']  # Menu remembers Settings, 1 selects Sound.
 SCRIPT_SOUND = ['left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'right', 'right',  # Tones 8 -> 10
                 'down', 'center',  # Key clicks on
@@ -275,7 +267,7 @@ def check(a, base):
             check_values(phone, CHANGED, failures, 'after restart', slider)
             check_pwm(rundir, 3, failures, 'after restart')
             level_kept = beep_db(phone, rundir, failures, 'volume 4 after restart')
-            if keys(phone, ['center', SETTINGS_DIGIT], failures, 'restart') and phone.path != \
+            if keys(phone, OPEN_SETTINGS, failures, 'restart') and phone.path != \
                     'settings/settings':
                 failures.append(f'restart: front is {phone.path}, expected settings/settings')
             # Hide the live heap value for the fixed screenshot, then test reset from on.

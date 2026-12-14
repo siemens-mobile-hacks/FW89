@@ -140,6 +140,17 @@ foreach(board el71 s75)
 	target_link_options(${sname} PRIVATE ${UI_SANITIZE})
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
+	if(board STREQUAL "el71")
+		target_sources(${sname} PRIVATE bluetooth.c)
+		target_link_options(${sname} PRIVATE
+			-Wl,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status
+			-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_discover)
+		add_test(NAME ui.bluetooth.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/bluetooth.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix bluetooth-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+		set_tests_properties(ui.bluetooth.${board} PROPERTIES ENVIRONMENT
+			"FW89_TEST_BT=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	endif()
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")

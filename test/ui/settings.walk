@@ -15,7 +15,7 @@ key up                       # wraps to Settings, the last app (About isn't list
 key center
 expect settings/settings
 shot list
-key up                       # wraps to About
+key up                       # wraps to the last row
 shot list-end
 key down
 # --- Sound
@@ -191,14 +191,13 @@ key soft_right
 expect settings/settings     # back in Settings, which opened About
 cfg lang=ru
 shot list-ru
-key down                     # from About, where the focus was left, wraps to Sound
-key center
+key 1                        # Sound, including when Bluetooth follows About
 expect settings/sound
 shot sound-ru
 key up                       # headphones toggle, off screen on compact phones
 shot sound-unplug-ru
 key soft_right
-key up                       # the focus back on About, as the emulator test expects next
+key up                       # the focus back on the last row, as the emulator test expects next
 cfg lang=en
 key end                      # END: the idle screen, Settings kept on its screen
 expect home
