@@ -26,6 +26,13 @@ struct eelite_block {
 int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *block);
 
 /*
+ * Like eelite_find(), but returns the block's data where it lies in the partition, or NULL when
+ * the block is missing, damaged or not stored contiguously (an NSG inline block that crosses a
+ * 16-byte chunk). Uses no memory but the stack: the bootcore's service hook calls it (bootsvc.c).
+ */
+const uint8_t *eelite_flat(const uint8_t *region, uint32_t size, uint32_t id, uint32_t *len);
+
+/*
  * Copies EEFULL block id (5000 and up) from region (the board's EEFULL region) into buf: the data
  * after the block's version byte, *len bytes, and the version. Returns 0, -ENOENT, -EINVAL (a
  * damaged index) or -ENOSPC (more than max bytes). Never writes the partition.

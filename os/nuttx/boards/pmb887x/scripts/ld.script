@@ -100,6 +100,9 @@ MEMORY
 
 OUTPUT_ARCH(arm)
 ENTRY(__start)
+#if !defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_FULL)
+EXTERN(fw89_bootsvc)
+#endif
 
 BOOT_STACK_SIZE = 8K;
 
@@ -140,6 +143,18 @@ SECTIONS
 		*libgcc.a:_aeabi_uldivmod.o(.text .text.*)
 		*libgcc.a:_udivmoddi4.o(.text .text.*)
 		*libgcc.a:_clzdi2.o(.text .text.*)
+#if !defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_FULL)
+		/*
+		 * The bootcore's service hook and all it calls stay in the first erase block, which the
+		 * flasher kit writes first (platform/power/bootsvc.c). Its header must be at 0xA008FE00
+		 * (doc/hw/uart-boot.md fact 22): the code above has to end before it, or the link fails.
+		 * Images without the hook leave zeros there, which the bootcore ignores.
+		 */
+		*libarch.a:bootsvc.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:eelite.o(.text .text.* .rodata .rodata.*)
+		. = 0xFE00;
+		KEEP(*(.fw89.bootsvc))
+#endif
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 		/* fw89_rom_mount registers the paged MIDP data from the start-up thread. */
 		*libboard.a:fw89_rom.o(.text .text.* .rodata .rodata.*)

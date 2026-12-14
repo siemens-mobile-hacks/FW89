@@ -112,7 +112,10 @@ blocks.
 The bootcore's service mode lets a flasher rewrite the firmware area even when the firmware does
 not start. See `/workspace/reference/papuas111/02-boot-and-modes.md`, `/workspace/sieflasher` and
 web-tools' flasher. Because the bootcore is never touched (decision D3), a broken FW89 on a real
-phone is recovered by flashing a backup of the original fullflash. On the emulator, every run uses
+phone is recovered by flashing a backup of the original fullflash. On the EL71 the bootcore runs
+a keyless loader only when the slot's hook at 0xA008FE00 returns the phone's boot key
+([../hw/uart-boot.md](../hw/uart-boot.md) facts 20-27, D95); with the slot half-written, the
+flasher needs a loader that carries the key itself. On the emulator, every run uses
 a copy, so nothing needs recovering.
 
 ## Emulator model detection

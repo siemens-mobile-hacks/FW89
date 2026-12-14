@@ -18,6 +18,8 @@ SIZE = 0x4000000
 ENTRY = 0x80000
 STOCK = 0xf80000
 SLOT = 0x40000
+HOOK = 0xfe00
+HOOK_MAGIC = 0x534c0200
 # Pin all safety-relevant boardgen fields, independent of paths and JSON
 # whitespace. Updating the maps requires checking the range tests again.
 FIELDS = ('board', 'image', 'hardware_id', 'flash', 'bootcore', 'dsp', 'audio', 'stock_ffs')
@@ -215,6 +217,18 @@ def stock_area(base, m, midi=False):
     return bytes(area)
 
 
+def install_order(ranges, image):
+    """With the bootcore's service hook in the startup block (platform/power/bootsvc.c), the
+    startup block and the body as one write: flashers write upwards, so the hook comes first and
+    keyless loaders still connect after any interruption. Without the hook, as in a restore."""
+    if image[HOOK:HOOK + 4] != struct.pack('<I', HOOK_MAGIC):
+        return ranges
+    startup = next(data for start, data in ranges if start == ENTRY)
+    body = next(data for start, data in ranges if start == ENTRY + len(startup))
+    rest = [r for r in ranges if r[0] not in (ENTRY, ENTRY + len(startup))]
+    return [(ENTRY, startup + body)] + rest
+
+
 def prepare(board, base, image, flashmap):
     """Return raw (offset, bytes) writes, with the startup block last."""
     check_map(board, flashmap)
@@ -271,9 +285,12 @@ def emit(out, board, base, img, raw_map, ranges, installed):
     out.mkdir(mode=0o700)
     try:
         simulated = bytearray(base)
-        for action, source in [('install', installed), ('restore', base)]:
+        for action, source, order in [('install', installed, install_order(ranges, img)),
+                                      ('restore', base, ranges)]:
             (out / action).mkdir(mode=0o700)
-            for i, ((start, payload), part) in enumerate(zip(ranges, ('stock', 'body', 'startup')[-len(ranges):]), 1):
+            for i, (start, payload) in enumerate(order, 1):
+                part = ('stock' if start == STOCK else 'body' if start != ENTRY else
+                        'startup' if len(payload) <= SLOT else 'fw89')
                 stop = start + len(payload)
                 file = f'{action}/{i:02d}-{part}_From_{start >> 16:04X}.bin'
                 data = source[start:stop]

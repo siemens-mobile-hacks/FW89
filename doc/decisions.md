@@ -3073,3 +3073,19 @@ available for the console. Settings controls one worker that owns the controller
 The first network profile is PAN User over an authenticated, encrypted Classic
 connection to a tethering phone. Keep the PIN transient. Test on a private
 virtual network before physical trials. See [Bluetooth](bluetooth.md).
+
+## D95. Flash images answer the bootcore's service hook
+
+The EL71's bootcore runs a flasher's keyless loader only when the firmware
+slot's hook at 0xA008FE00 returns the phone's boot key
+([uart-boot](hw/uart-boot.md) facts 20-27). Without it, an installed FW89 locks
+out every keyless loader, including web-tools and flasher89. SGOLD2 flash images
+therefore carry the header at image offset 0xFE00. The hook returns EEPROM block
+52, or 320, in place from EELITE, and uses no RAM, hardware or start-up state.
+The hook and its code sit in the first erase block. The kit installs the
+startup block and body as one file, written upwards, and restores the startup
+block last. A keyless loader then connects
+after every step, so an interrupted write never needs the phone's key.
+The bootcore still checks the key against its own HASH, so the hook can open
+nothing that the phone's own key would not. Drivers carrying a phone's key are
+private and are not distributed. The S75 and S68 bootcores remain unchecked.

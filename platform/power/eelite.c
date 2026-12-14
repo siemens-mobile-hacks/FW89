@@ -59,7 +59,11 @@ static bool header_ok(const uint8_t *h, uint32_t size, bool full) {
 	static const uint8_t names[2][8] = {
 	        {'E', 'E', 'L', 'I', 'T', 'E', 0, 0}, {'E', 'E', 'F', 'U', 'L', 'L', 0, 0}};
 
-	if (memcmp(h, names[full], sizeof(names[0])) != 0 || u16(h + 10) != 0 || u32(h + 12) != MARKER)
+	/* A loop, not memcmp: the bootcore's service hook runs this before libc is reachable. */
+	for (uint32_t i = 0; i < sizeof(names[0]); i++)
+		if (h[i] != names[full][i])
+			return false;
+	if (u16(h + 10) != 0 || u32(h + 12) != MARKER)
 		return false;
 	for (uint32_t i = SG_HEADER; i < size; i++)
 		if (h[i] != 0xFF)
@@ -206,6 +210,19 @@ int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite
 	int ret = find(region, size, false, id, &pt, &at);
 
 	return ret < 0 ? ret : decode(&pt, at, b);
+}
+
+const uint8_t *eelite_flat(const uint8_t *region, uint32_t size, uint32_t id, uint32_t *len) {
+	struct part pt;
+	struct loc l;
+	uint32_t at;
+
+	if (find(region, size, false, id, &pt, &at) < 0 || locate(&pt, at, &l) < 0)
+		return NULL;
+	*len = pt.nsg ? l.stored : l.stored - 1;
+	if (l.strided && (l.off & (CHUNK - 1)) + l.stored > CHUNK)
+		return NULL;
+	return pt.p + l.off;
 }
 
 int eefull_read(const uint8_t *region, uint32_t size, uint32_t id, uint8_t *buf, uint32_t max,

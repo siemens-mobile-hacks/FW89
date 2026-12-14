@@ -660,8 +660,8 @@ volume step 10/12. And until it is restored, the phone has no stock firmware (D3
 2. Every RAM-boot stage above passed on that phone.
 3. Backups as in [A](#a-backups): two identical reads, compared with the older dumps, kept regions
    cut out, two copies.
-4. D42's change: flash builds write SUPPLY_ENABLE_1 as the stock's whole value 0x1D (today
-   `hal/src/pmic/pmic_audio.c:57` still does a read-modify-write, which gives 0x3F).
+4. D42's change: flash builds write SUPPLY_ENABLE_1 as the stock's whole value 0x1D (done
+   2026-12-14, `hal/src/pmic/pmic_audio.c`).
 5. The [region-file command](#region-files-for-the-flasher) in fw89img.
 6. A web-tools driver for the phone that marks BCORE as `bootcore` and EELITE and EEFULL as
    `nowrite` (`MCUMemAreaNN = name, address, size, bootcore|nowrite`): the flasher then skips any
@@ -670,10 +670,14 @@ volume step 10/12. And until it is restored, the phone has no stock firmware (D3
 7. A rehearsal of steps 1–5 below against the emulator (sieflasher's e2e set-up drives the web
    tools' flasher library against pmb887x-emu), on a copy of the backup.
 
-**Recovery path.** The boot ROM's UART load runs before anything in the flash is used
-([hw/uart-boot.md](hw/uart-boot.md), "Summary"), and the web-tools flasher connects that way. So
-whatever is in the firmware slot, even an FW89 that hangs at once, the flasher can still connect
-and write the backup back. The bootcore isn't needed for that, and it is never written (D3).
+**Recovery path.** The boot ROM's UART load runs before anything in the flash is used, but on the
+EL71 the bootcore decides whether the uploaded loader runs ([hw/uart-boot.md](hw/uart-boot.md)
+facts 20-27): a keyless loader runs only if the firmware slot's hook at 0xA008FE00 supplies the
+phone's boot key. The stock firmware's does, and FW89 images carry one since 2026-12-14 (D95). A
+half-written slot without FW89's startup block, or an FW89 image from before that, has none (the
+kits write the startup block first for this reason): then only a loader with the phone's own key
+(EEPROM block 52 at offset 0x40 of the loader) connects. Prepare such a private driver from the
+backup before the first write. The bootcore is never written (D3).
 
 **Steps:**
 

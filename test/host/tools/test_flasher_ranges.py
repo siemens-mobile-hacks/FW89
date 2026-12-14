@@ -130,6 +130,14 @@ class Ranges(unittest.TestCase):
             with self.assertRaises(ValueError):
                 f.verify_readback(installed, actual, m, after_boot=True)
 
+    def test_install_order_with_service_hook(self):
+        startup, body = b't' * f.SLOT, b'b' * 0x80000
+        spans = [(f.STOCK, b's'), (f.ENTRY + f.SLOT, body), (f.ENTRY, startup)]
+        img = bytearray(0x10000)
+        self.assertEqual(f.install_order(spans, img), spans)
+        struct.pack_into('<I', img, f.HOOK, f.HOOK_MAGIC)
+        self.assertEqual(f.install_order(spans, img), [(f.ENTRY, startup + body), spans[0]])
+
     def test_resource_hashes(self):
         stream = struct.pack('<5H', 0, 0, 1, 0xabcd, 2) + bytes(2)
         dsp = dict(stream=f.BASE, stream_sha256=[f.sha(stream)], mask=0x801)
