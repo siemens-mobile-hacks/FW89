@@ -5,7 +5,6 @@
  */
 #include <errno.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/statvfs.h>
 
@@ -653,137 +652,6 @@ static void processor_activate(fw89_screen *s, unsigned row) {
 static const struct fw89_screen_def processor_def = {
         .id = "processor", .build = processor_build, .activate = processor_activate};
 
-/* --- Bluetooth ------------------------------------------------------------------------------ */
-
-struct bt_screen {
-	struct fw89_bluetooth_status status;
-	fw89_timer *poll;
-	bool searched;
-};
-
-static const char *bt_state(enum fw89_bt_state state) {
-	switch (state) {
-		case FW89_BT_OFF:
-			return fw89_tr("settings.bt_off");
-		case FW89_BT_STARTING:
-			return fw89_tr("settings.bt_starting");
-		case FW89_BT_READY:
-			return fw89_tr("settings.bt_on");
-		case FW89_BT_SCANNING:
-			return fw89_tr("settings.bt_scanning");
-		case FW89_BT_STOPPING:
-			return fw89_tr("settings.bt_stopping");
-		default:
-			return fw89_tr("settings.bt_error");
-	}
-}
-
-static bool bt_busy(enum fw89_bt_state state) {
-	return state == FW89_BT_STARTING || state == FW89_BT_STOPPING || state == FW89_BT_SCANNING;
-}
-
-static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	const struct bt_screen *bt = fw89_screen_ctx(s);
-	const struct fw89_bluetooth_status *st = &bt->status;
-	if (i == 0) {
-		toggle(r, "settings.bluetooth",
-		        st->state == FW89_BT_READY || st->state == FW89_BT_SCANNING);
-		r->sub = bt_state(st->state == FW89_BT_SCANNING ? FW89_BT_READY : st->state);
-		if (st->state == FW89_BT_STARTING || st->state == FW89_BT_STOPPING)
-			r->flags = FW89_ROW_DIM;
-	} else if (i == 1) {
-		r->label = fw89_tr("settings.bt_search");
-		if (st->state == FW89_BT_SCANNING) {
-			r->sub = bt_state(st->state);
-			r->flags = FW89_ROW_DIM;
-		} else if (st->error) {
-			r->sub = fw89_tr("settings.bt_failed");
-		} else if (bt->searched && !st->count) {
-			r->sub = fw89_tr("settings.bt_empty");
-		} else {
-			r->sub = fw89_tr("settings.bt_nearby");
-		}
-	} else if (i == 2) {
-		r->label = fw89_tr("settings.bt_address");
-		r->sub = st->address;
-		r->flags = FW89_ROW_DATA2;
-	} else {
-		const struct fw89_bt_device *d = &st->devices[i - 3];
-		r->icon = FW89_ICON_DEVICE_MOBILE;
-		r->label = d->name[0] ? d->name : fw89_tr("settings.unknown");
-		r->sub = d->address;
-		r->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
-	}
-}
-
-static void bt_poll(void *ctx);
-
-static void bt_build(fw89_screen *s) {
-	struct bt_screen *bt = fw89_screen_ctx(s);
-	fw89_bluetooth_status(&bt->status);
-	enum fw89_bt_state state = bt->status.state;
-	if (state == FW89_BT_SCANNING)
-		bt->searched = true;
-	if (bt_busy(state)) {
-		if (!bt->poll)
-			bt->poll = fw89_timer_start(fw89_screen_app(s), 400, true, bt_poll, s);
-	} else {
-		fw89_timer_stop(bt->poll);
-		bt->poll = NULL;
-	}
-	bool on = state == FW89_BT_READY || state == FW89_BT_SCANNING;
-	fw89_title(s, fw89_tr("settings.bluetooth"));
-	fw89_list(s, on ? 3 + bt->status.count : 1, FW89_ROW_DOUBLE, bt_row, 0);
-	back_softkeys(s, state != FW89_BT_STARTING && state != FW89_BT_STOPPING);
-}
-
-static void bt_poll(void *ctx) {
-	fw89_screen *s = ctx;
-	struct bt_screen *bt = fw89_screen_ctx(s);
-	struct fw89_bluetooth_status next = {0};
-	fw89_bluetooth_status(&next);
-	if (!bt_busy(next.state)) {
-		fw89_timer_stop(bt->poll);
-		bt->poll = NULL;
-	}
-	if (memcmp(&bt->status, &next, sizeof(next)))
-		fw89_screen_rebuild(s);
-}
-
-static void bt_activate(fw89_screen *s, unsigned row) {
-	struct bt_screen *bt = fw89_screen_ctx(s);
-	enum fw89_bt_state state = bt->status.state;
-	if (bt_busy(state) && !(row == 0 && state == FW89_BT_SCANNING)) {
-		if (!bt->poll)
-			fw89_screen_rebuild(s);
-		return;
-	}
-	int ret;
-	if (row == 0) {
-		ret = fw89_bluetooth_enable(state == FW89_BT_OFF || state == FW89_BT_ERROR);
-		if (!ret)
-			bt->searched = false;
-	} else if (row == 1 && state == FW89_BT_READY) {
-		ret = fw89_bluetooth_discover();
-		if (!ret)
-			bt->searched = true;
-	} else {
-		return;
-	}
-	if (ret < 0)
-		fw89_toast(fw89_tr("settings.bt_failed"), FW89_ICON_WARNING);
-	fw89_screen_rebuild(s);
-}
-
-static void bt_destroy(fw89_screen *s) {
-	struct bt_screen *bt = fw89_screen_ctx(s);
-	fw89_timer_stop(bt->poll);
-	free(bt);
-}
-
-static const struct fw89_screen_def bt_def = {
-        .id = "bluetooth", .build = bt_build, .activate = bt_activate, .destroy = bt_destroy};
-
 /* --- The list ------------------------------------------------------------------------------- */
 
 enum {
@@ -872,7 +740,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_BLUETOOTH: {
 			struct fw89_bluetooth_status status;
 			fw89_bluetooth_status(&status);
-			snprintf(b, n, "%s", bt_state(status.state));
+			snprintf(b, n, "%s", bt_summary(&status));
 			break;
 		}
 		case R_RESET:
@@ -922,11 +790,7 @@ static void list_activate(fw89_screen *s, unsigned row) {
 	} else if (row == R_ABOUT) {
 		fw89_app_start("about", NULL);
 	} else if (row == R_BLUETOOTH) {
-		struct bt_screen *bt = calloc(1, sizeof(*bt));
-		if (!bt || !fw89_screen_push(app, &bt_def, bt)) {
-			free(bt);
-			fw89_toast(fw89_tr("settings.bt_failed"), FW89_ICON_WARNING);
-		}
+		bt_push(app);
 	} else if (row == R_RESET) {
 		struct fw89_dialog d = {
 		        .icon = FW89_ICON_WARNING,
@@ -970,4 +834,5 @@ const struct fw89_app_def fw89_app_settings = {
         .icon = FW89_ICON_GEAR_SIX,
         .create = settings_create,
         .resume = settings_resume,
+        .pause = bt_pause,
 };

@@ -129,6 +129,7 @@ foreach(board el71 s75)
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
+		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
 	add_dependencies(${sname} fw89_build_info_${board})
@@ -144,7 +145,8 @@ foreach(board el71 s75)
 		target_sources(${sname} PRIVATE bluetooth.c)
 		target_link_options(${sname} PRIVATE
 			-Wl,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status
-			-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_discover)
+			-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_discover
+			-Wl,--wrap=fw89_bluetooth_connect,--wrap=fw89_bluetooth_disconnect)
 		add_test(NAME ui.bluetooth.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/bluetooth.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix bluetooth-
 			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")

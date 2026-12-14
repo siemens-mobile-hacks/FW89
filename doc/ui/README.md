@@ -474,7 +474,9 @@ The MIDlet suites and CLDC programs (`apps/j2me`, D61; doc/java.md). The walk is
 | Id | Screen | Keys |
 |---|---|---|
 | `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About and Bluetooth on EL71 | centre or 1–9 for the first nine rows |
-| `bluetooth` | Live radio state, device search, the local address and up to eight nearby devices. Discovery lists names and addresses only. | Up from Sound opens the last row. Centre on Bluetooth switches power or retries a failed start. Centre on Find devices starts a scan. Switch off to cancel a scan. |
+| `bluetooth` | Live radio state, device search, the local address and up to eight nearby devices. Select a device to use its Bluetooth internet connection. | Up from Sound selects Bluetooth. Centre on the toggle switches power. Find devices starts a scan. Switch off to cancel discovery. |
+| `bt-pin` | Turn on Bluetooth tethering on Android. Enter the same PIN on both devices. The code is masked and forgotten on leaving the screen. | Enter 1–16 digits. Centre connects. Right softkey deletes a digit or cancels an empty entry. |
+| `bluetooth` during connection | Pairing and network setup progress, then the connected device and IPv4 address | Centre on the status row cancels, disconnects or retries. After failure, Find devices starts another scan. |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme wallpaper or either toggle |

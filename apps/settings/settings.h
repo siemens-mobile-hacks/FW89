@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The Settings app's parts: settings.c and datetime.c. */
+/* The Settings app's parts: settings.c, datetime.c and bluetooth.c. */
 #pragma once
 
 #include <stddef.h>
@@ -28,3 +28,9 @@ const char *st_free_text(char *buf, size_t len, const char *dir);
 void datetime_push(fw89_app *app);
 /* "07.12.2026 · 05:24" */
 const char *datetime_now_text(char *buf, size_t len);
+
+/* Bluetooth (bluetooth.c). */
+struct fw89_bluetooth_status;
+void bt_push(fw89_app *app);
+void bt_pause(fw89_app *app);
+const char *bt_summary(const struct fw89_bluetooth_status *st);

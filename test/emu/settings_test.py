@@ -57,7 +57,7 @@ CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '
 OPEN_SETTINGS = ['center', 'up', 'center']
 # From the home screen to every change of CHANGED, through the screens (rows as in
 # apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
-# on (D20 amended 2026-12-11), its list with the last row in focus: Down wraps to Sound.
+# on (D20 amended 2026-12-11). The main menu keeps Settings selected.
 SCRIPT_OPEN_SOUND = ['center', 'center', '1']  # Menu remembers Settings, 1 selects Sound.
 SCRIPT_SOUND = ['left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'right', 'right',  # Tones 8 -> 10

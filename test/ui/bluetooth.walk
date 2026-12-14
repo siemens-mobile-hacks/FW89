@@ -29,6 +29,41 @@ wait 1600
 shot found
 cfg lang=ru
 shot found-ru
+key down
+key down
+key center
+expect settings/bt-pin
+shot pin-ru
+key center                   # no empty PIN
+expect settings/bt-pin
+type 0124
+key soft_right
+key 3
+shot masked-ru
+key center
+expect settings/bluetooth
+shot connecting-ru
+wait 1200
+shot pairing-ru
+wait 1200
+shot rejected-ru
+key center
+expect settings/bt-pin
+cfg lang=en
+shot pin
+type 01234567890123456       # 17th digit must be ignored
+shot masked
+key soft_left
+expect settings/bluetooth
+wait 2400
+shot network
+wait 1200
+shot connected
+key center
+shot disconnecting
+wait 1600
+shot found
+cfg lang=ru
 key center
 key up
 key center                   # stop during inquiry
