@@ -6,16 +6,19 @@
 
 The serial loader is installed in ram89/. --loader-only updates it and the launchers without
 rebuilding images or running acceptance tests. RAM89=0 selects the original loader at boot.
-For each board it builds, from the current tree (debug builds):
-  - the RAM-boot payload: <b>/fw89-<b>-debug.bin (S68: also fw89-s68-cs2.bin);
-  - the memory-card image: sdcard/<b>/fw89.img (EL71, S75), the same payload; the image it
-    replaces is kept as fw89-previous.img;
-  - the emulator's whole flash: emu/fw89-<b>-emu.bin (no .esn: FW89 doesn't use the ESN or IMEI).
-  - a portable flasher/<board>/FW89-<board>-Flasher.zip. S66 publishes the release
-    Flasher kit only and keeps its dedicated RAM loader and diagnostic files.
-Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on every board,
-card boot on the EL71 and S75; a failure is retried once alone) and installs only the boards whose
-tests all passed. It recomputes every SHA256SUMS in the kit and writes BUILD.txt.
+Every phone gets the three variations:
+  - RAM boot: <b>/fw89-<b>-debug.bin, a debug payload (S68: also fw89-s68-cs2.bin; S66: the
+    release application payload <b>/fw89-s66-app.bin, beside its own diagnostic files);
+  - card boot: sdcard/<b>/fw89.img, the same payload; the image it replaces is kept as
+    fw89-previous.img. Only the EL71 and S75 have the stock patch that boots it (vkp/);
+  - flash, per image and release, unzipped, in flasher/<image>/: one install file for every
+    phone of a shared image (FW89_<PHONES>_From_<addr>.bin, written at the fw region with
+    nothing else), and for the S66 the install and undo files of its backup (s66/).
+Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
+Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
+S75 and S68, card boot on the EL71 and S75, the S66 full image; a failure is retried once alone)
+and installs only the boards whose tests all passed. It recomputes every SHA256SUMS in the kit
+and writes BUILD.txt.
 
 The stock fullflashes are the owner's and are never in FW89: they come from the environment, or
 from DIR/kit.env (KEY=VALUE lines, read when present):
@@ -26,6 +29,7 @@ import argparse
 import concurrent.futures
 import datetime
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -33,10 +37,16 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BOARDS = ('el71', 's75', 's68', 's66')
+BOARDS = ('el71', 'e71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
+RAM_TEST_BOARDS = ('el71', 's75', 's68')
+# The flash installs: each image, its phones (the first one's base is --base, the rest --also).
+FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68'),
+                'sgold-132x176': ('s66',)}
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
 TEST_TIMEOUT = 1200
+# Boards built at once: each build already uses every core, so a few overlap the serial steps.
+BUILD_JOBS = 3
 
 
 class KitError(Exception):
@@ -90,22 +100,17 @@ def commit():
 
 
 def build(board, out, logs, env):
-    """Every image of one board into OUT/<board>/; returns {kit path: built file}."""
-    py = sys.executable
-    fw = [py, 'tools/fw89.py']
-    name = f'FW89-{board}-Flasher.zip'
-    folder = 'sgold-132x176' if board == 's66' else f'{board}-debug'
-    archive = ROOT / 'build' / folder / 'flasher' / board / name
-    portable = {f'flasher/{board}/{name}': archive}
+    """The RAM, card and emulator images of one board; returns {kit path: built file}."""
+    fw = [sys.executable, 'tools/fw89.py']
     if board == 's66':
-        log = logs / 'build-s66-flash.log'
-        say('s66: build installed release and Flasher kit')
-        if run(fw + ['build', '--board', folder], log, env):
-            raise KitError(f's66: installed build failed, see {log}')
-        return portable
+        say('s66: build ram')
+        if run(fw + ['build', '--board', 'sgold-132x176', '--ram'], logs / 'build-s66-ram.log', env):
+            raise KitError(f's66: build ram failed, see {logs}/build-s66-ram.log')
+        ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin'
+        return {'s66/fw89-s66-app.bin': ram, 'sdcard/s66/fw89.img': ram}
     steps = [('ram', fw + ['build', '--board', board, '--ram', '--debug']),
              ('flash', fw + ['build', '--board', board, '--debug']),
-             ('emu', fw +['flash', '--board', board, '--debug', '--base', str(base(env, board, emu=True)),
+             ('emu', fw + ['flash', '--board', board, '--debug', '--base', str(base(env, board, emu=True)),
                            '--out', str(out / f'fw89-{board}-emu.bin')])]
     for name, cmd in steps:
         say(f'{board}: build {name}')
@@ -113,12 +118,40 @@ def build(board, out, logs, env):
             raise KitError(f'{board}: build {name} failed, see {logs}/build-{board}-{name}.log')
     ram = ROOT / f'build/{board}-ram-debug/fw89-{board}.bin'
     files = {f'{board}/fw89-{board}-debug.bin': ram,
-             f'emu/fw89-{board}-emu.bin': out / f'fw89-{board}-emu.bin'}
+             f'emu/fw89-{board}-emu.bin': out / f'fw89-{board}-emu.bin',
+             f'sdcard/{board}/fw89.img': ram}
     if board == 's68':
         files['s68/fw89-s68-cs2.bin'] = ram
-    if board in CARD_BOARDS:
-        files[f'sdcard/{board}/fw89.img'] = ram
-    return {**files, **portable}
+    return files
+
+
+def build_flash(image, phones, out, logs, env):
+    """The release install files of one image; returns {kit path: built file}."""
+    fw = [sys.executable, 'tools/fw89.py']
+    log = logs / f'build-{image}-flash.log'
+    say(f'{image}: build flash ({" ".join(phones)})')
+    if run(fw + ['build', '--board', image], log, env):
+        raise KitError(f'{image}: release build failed, see {log}')
+    stage = out / 'flash' / image
+    shutil.rmtree(stage, ignore_errors=True)
+    stage.mkdir(parents=True)
+    if image == 'sgold-132x176':
+        cmd = [sys.executable, 'tools/sgold/flasher.py', '--base', str(base(env, 's66')),
+               '--image', str(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'), '--out', str(stage / 's66')]
+        if run(cmd, log.with_name(f'install-{image}.log'), env):
+            raise KitError(f'{image}: install files failed, see {log.with_name(f"install-{image}.log")}')
+        return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
+    # The image embeds each phone's stock resources (tools/embedded_audio.py, from kit.env's
+    # FW89_FULLFLASH_<B>), so it is the whole install: written at the fw region, nothing else.
+    gen = (ROOT / f'build/{image}/gen/fw89_embedded.h').read_text()
+    missing = [p for p in phones if f'resources_{p}[]' not in gen]
+    if missing:
+        raise KitError(f'{image}: the image lacks the stock resources of {" ".join(missing)}')
+    fwmap = json.loads((ROOT / f'build/{phones[0]}/gen/flashmap.json').read_text())
+    start = next(r for r in fwmap['flash']['region'] if r['kind'] == 'fw')['start'] - fwmap['flash']['base']
+    name = f'FW89_{"_".join(p.upper() for p in phones)}_From_{start >> 16:04X}.bin'
+    shutil.copyfile(ROOT / f'build/{image}/fw89-{image}.img', stage / name)
+    return {f'flasher/{image}/{name}': stage / name}
 
 
 def tests(board, kit, out, env):
@@ -130,7 +163,7 @@ def tests(board, kit, out, env):
         return [('s66-full', [py, 'test/emu/sgold_full.py', '--board', board,
                               '--no-build', '--name', 'kit-s66-full'])]
     t = [(f'{board}-ram', [py, 'test/emu/ramboot_test.py', '--board', board, '--payload', 'fw89',
-                           '--no-build', '--name', f'kit-{board}-ram'])]
+                           '--no-build', '--name', f'kit-{board}-ram'])] if board in RAM_TEST_BOARDS else []
     if board in CARD_BOARDS:
         flash = out / f'{board}-card-base.bin'
         if not flash.exists():
@@ -274,34 +307,19 @@ def sums(kit):
         f.write_text('\n'.join(lines) + '\n')
 
 
-def publish_flashers(kit, outputs):
-    """Publish verified archives without copying the private buffer directory."""
-    if __package__:
-        from . import flasher_kit
-    else:
-        import flasher_kit
-    folder = kit / 'flasher'
-    folder.mkdir(exist_ok=True)
-    bundle = folder / 'FW89-132x176-Flasher.zip'
-    if {'s66', 's75', 's68'} <= outputs.keys():
-        flasher_kit.bundle_132(outputs, bundle)
-    elif outputs.keys() & {'s66', 's75', 's68'}:
-        bundle.unlink(missing_ok=True)
-    for b, archive in outputs.items():
-        dest = folder / b / archive.name
-        dest.parent.mkdir(exist_ok=True)
-        stage = dest.with_suffix('.zip.new')
-        shutil.copyfile(archive, stage)
-        if stage.read_bytes() != archive.read_bytes():
-            raise KitError(f'Flasher kit copy failed for {b}')
-        stage.replace(dest)
-        say(f'published {dest}')
-    files = sorted(folder.glob('*/FW89-*-Flasher.zip'))
-    if bundle.exists():
-        files.append(bundle)
+def install_flash(kit, image, files):
+    """Replace flasher/<image>'s install files (the drivers and INSTALL.md there stay)."""
+    folder = kit / 'flasher' / image
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob('FW89_*_From_*.bin'):
+        old.unlink()
+    shutil.rmtree(folder / 's66', ignore_errors=True)
+    install(kit, files)
+    paths = sorted(p for p in folder.rglob('*') if p.is_file() and p.name != 'SHA256SUMS')
     (folder / 'SHA256SUMS').write_text(''.join(
-        f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(folder)}\n'
-        for path in files))
+        f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(folder)}\n' for p in paths))
+    for p in files:
+        say(f'published {kit / p}')
 
 
 def main():
@@ -310,7 +328,7 @@ def main():
     ap.add_argument('--board', action='append', choices=BOARDS)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--flasher-only', action='store_true',
-                      help='refresh only release Flasher kits, without RAM, card or emulator builds')
+                      help='build only the flash install files, without RAM, card or emulator builds')
     mode.add_argument('--loader-only', action='store_true',
                     help='update only the serial RAM loader and board launchers')
     ap.add_argument('--quick', action='store_true', help='no emulator tests: install what builds')
@@ -331,17 +349,24 @@ def main():
     logs.mkdir(parents=True)
     say(f'FW89 {rev}, boards {" ".join(boards)}, kit {kit}')
 
+    images = {i: p for i, p in FLASH_IMAGES.items() if set(p) & set(boards)}
+    for phones in images.values():
+        for b in phones:
+            base(env, b)
+
+    def build_flash_all():
+        return {image: build_flash(image, phones, out, logs, env) for image, phones in images.items()}
+
+    def flash_all(built=None):
+        built = built or build_flash_all()
+        for image, files in built.items():
+            install_flash(kit, image, files)
+        return built
+
     if a.flasher_only:
-        folders = {b: ('sgold-132x176' if b == 's66' else b) for b in boards}
-        cmd = [sys.executable, 'tools/fw89.py', 'build']
-        for target in folders.values():
-            cmd.extend(['--board', target])
-        log = logs / 'build-flasher.log'
-        if run(cmd, log, env):
-            raise KitError(f'Flasher build failed, see {log}')
         kit.mkdir(parents=True, exist_ok=True)
-        publish_flashers(kit, {b: ROOT / 'build' / folder / 'flasher' / b /
-                              f'FW89-{b}-Flasher.zip' for b, folder in folders.items()})
+        flash_all()
+        sums(kit)
         return 0
 
     loader = build_loader(kit, out, logs, env) if any(b != 's66' for b in boards) else None
@@ -352,14 +377,17 @@ def main():
     if loader:
         env['FW89_RAM_LOADER'] = str(loader)
     for b in boards:
-        if b == 's66':
-            continue
-        base(env, b)
-        base(env, b, emu=True)
-    files = {}
+        if b != 's66':
+            base(env, b, emu=True)
     for b in boards:
         (out / b).mkdir(exist_ok=True)
-        files[b] = build(b, out / b, logs, env)
+    # Each board's builds are in a tree of their own (the phones of an image share it under a
+    # lock), so the boards build side by side; the release flash builds run beside the tests.
+    with concurrent.futures.ThreadPoolExecutor(BUILD_JOBS) as pool:
+        jobs = {b: pool.submit(build, b, out / b, logs, env) for b in boards}
+        files = {b: job.result() for b, job in jobs.items()}
+    flash_pool = concurrent.futures.ThreadPoolExecutor(1)
+    flash_job = flash_pool.submit(build_flash_all)
     if a.quick:
         passed = {b: None for b in boards}
     else:
@@ -374,19 +402,24 @@ def main():
     if installed:
         install_loader(kit, loader, installed)
     for b in installed:
-        install(kit, {k: v for k, v in files[b].items() if not k.startswith('flasher/')})
-    if installed:
-        publish_flashers(kit, {b: files[b][f'flasher/{b}/FW89-{b}-Flasher.zip'] for b in installed})
+        install(kit, files[b])
+    built = flash_job.result()
+    flash_pool.shutdown()
+    flashed = flash_all(built) if all(passed[b] is not False for b in boards) else {}
     sums(kit)
     now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
     status = {None: 'built, no emulator tests', True: 'emulator tests PASS', False: 'emulator tests FAIL: not installed'}
-    report = [f'FW89 {rev}, built {now} by tools/kit.py (debug builds, S66 Flasher release).', '']
+    report = [f'FW89 {rev}, built {now} by tools/kit.py (RAM and card debug, flash release).', '']
     for b in boards:
         report.append(f'{b}: FW89 {rev if b in installed else "unchanged"}, {status[passed[b]]}')
         if b in installed:
             report += [f'  {p}' for p in files[b]]
+    for image, paths in flashed.items():
+        report.append(f'{image}: flash install, FW89 {rev}')
+        report += [f'  {p}' for p in paths]
     old = (kit / 'BUILD.txt').read_text().split('\n\n', 1)[1] if (kit / 'BUILD.txt').exists() else ''
-    keep = [line for line in old.splitlines() if line.split(':')[0] not in boards and not line.startswith('  ')]
+    keep = [line for line in old.splitlines() if line.split(':')[0] not in (*boards, *flashed)
+            and not line.startswith('  ')]
     (kit / 'BUILD.txt').write_text('\n'.join(report + [line for line in keep if line]) + '\n')
     readme = kit / 'emu/README.txt'
     if readme.exists() and any(b != 's66' for b in installed):
