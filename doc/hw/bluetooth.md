@@ -43,8 +43,9 @@ failure. A stuck transmit FIFO fails after 250 ms without progress.
 
 The test `hal.test_bluetooth_uart` exercises the transport on simulated
 registers. The emulator returned a Bluetooth address through the integrated
-service. No physical EL71 was tested. Real power rail requirements, vendor
-initialization, controller sleep and Bluetooth voice routing remain unverified.
+service. A physical EL71 reached Ready and PAN with the CLK32 setup below.
+Vendor initialization, controller sleep and Bluetooth voice routing remain
+unverified.
 
 ## Diagnostics
 
@@ -81,3 +82,8 @@ On the phone, FW89 9915e5ad without CLK32 released reset and saw CTS after
 130 ms. It sent HCI Reset (4 bytes left the FIFO) and received nothing in 2.5 s:
 no bytes, no framing or overrun error. The emulator's BRF6150 answers without
 CLK32, so emulator runs could not show this.
+
+FW89 badc9a8b, with CLK32 enabled before reset, on the same EL71
+(2026-12-13): CTS after 90 ms, HCI Reset and setup succeeded, the service
+reached Ready, and PAN to an Android phone worked. `CGU_CON2` read 21002023
+and GPIO 61 read 0x220 (ALT1 output, CLK32).

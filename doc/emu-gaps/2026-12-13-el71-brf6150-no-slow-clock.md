@@ -35,4 +35,5 @@ FW89_FULLFLASH_EL71=/workspace/es89/EL71v45.bin \
 ## Effect on FW89
 
 The missing slow-clock setup passed every emulator check and reached the phone. The driver now
-follows stock. Until the model checks the clock, only a phone run proves the clock setup.
+follows stock (badc9a8b); with it the owner's EL71 reached Ready and PAN on 2026-12-13. Until
+the model checks the clock, only a phone run proves the clock setup.
