@@ -5,7 +5,7 @@
 
   emu.py start NAME --device D --flash FILE [--rw] [--serial [--wait-serial]] [--wav]
                 [--sdcard DIR|IMG] [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
-                [--trace-log CH] [--trace-time]
+                [--trace-log CH] [--trace-time] [--bt-socket PATH|HOST:PORT]
                 [--gsm cell|off|trxmux[:HOST:PORT]|osmotrx:HOST:PORT] [--gsm-arfcn N]
                 [--gsm-pcs1900] [--gsm-gsmtap HOST] [--sim virtual|none] [--sim-imsi IMSI]
                 [--sim-operator MCCMNC] [--sim-ki HEX] [--sim-pin1 PIN] [--sim-storage FILE]
@@ -56,7 +56,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / 'build' / 'run'
 ESN_CACHE = ROOT / 'build' / 'cache' / 'esn'
-EMU = os.environ.get('PMB887X_EMU', '/workspace/pmb887x-emu/build-fresh/pmb887x-emu')
+UPSTREAM = Path('/workspace/pmb887x-emu-bt/build')
+DEFAULT_EMU = (UPSTREAM / 'pmb887x-emu' if (UPSTREAM / 'pmb887x-emu').is_file() and
+               (UPSTREAM / 'qemu-install/bin/qemu-system-arm').is_file() else
+               Path('/workspace/pmb887x-emu/build-fresh/pmb887x-emu'))
+EMU = os.environ.get('PMB887X_EMU', str(DEFAULT_EMU))
 AUDIO_RATE = 48000
 START_TIMEOUT = 300
 NAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -375,7 +379,8 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
-        rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None):
+        rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None,
+        bt_socket=None):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -409,6 +414,8 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         esn_note = f'{ident["ESN"]} from {sidecar}'
     else:
         esn_note = 'none: the emulator searches for it'
+    if bt_socket:
+        args += ['--bt-socket', bt_socket if ':' in bt_socket else str(Path(bt_socket).resolve())]
     if accessory:
         args += ['--accessory', accessory]
     if startup:
@@ -646,6 +653,8 @@ def add_start_options(p):
                    help='serial-boot mode: wait for the first serial byte, then the boot ROM')
     p.add_argument('--wav', action='store_true', help='record audio to build/run/NAME/audio.wav')
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
+    p.add_argument('--bt-socket', metavar='PATH|HOST:PORT',
+                   help='Bluetooth H4 server, e.g. the private bt-server-bredr from bt_peer.py')
     p.add_argument('--accessory')
     p.add_argument('--startup', help='ONLINE (default), OFFLINE or PTEST')
     p.add_argument('--gdb', action='store_true', help='gdb server on :1234, CPU halted')
@@ -676,7 +685,7 @@ def start_kwargs(a, qemu):
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
         qemu=qemu, wait_serial=a.wait_serial, icount=a.icount, imei=a.siemens_imei,
-        esn=a.siemens_esn)
+        esn=a.siemens_esn, bt_socket=a.bt_socket)
 
 
 def decode_text(text):

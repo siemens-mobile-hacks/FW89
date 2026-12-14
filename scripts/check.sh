@@ -260,6 +260,10 @@ emu_tests() {
 	emu_test powerd 'el71 s75 s68' \
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
+	# Virtual BR/EDR network requires a native emulator with --bt-socket and BlueZ btvirt.
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth "* ]]; then
+		emu_test bluetooth el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_test.py --no-build
+	fi
 	# T6.3 Settings and About: test/ui/settings.walk against the settings-* goldens, every setting
 	# changed by keys and kept over a restart (fw89 sys), brightness on the PMIC trace, volume in the
 	# WAV, language in a screenshot, fw89 sys reset
