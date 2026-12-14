@@ -213,6 +213,11 @@ HAL_RAMFUNC int hal_cfi_busy(void) {
  * clear) on timeout. Long waits sleep, so other threads run (and, in os/bare, the PMIC watchdog
  * is served).
  */
+/* The last program's phase, status and time, for hal_cfi_last_status(). */
+static uint8_t g_last_phase;
+static uint16_t g_last_sr;
+static uint32_t g_last_us;
+
 HAL_RAMFUNC static uint16_t wait_ready(
         uint32_t addr, uint32_t start, uint32_t timeout_us, bool sleep) {
 	uint16_t sr;
@@ -221,6 +226,8 @@ HAL_RAMFUNC static uint16_t wait_ready(
 	for (;;) {
 		uint32_t elapsed = hal_stm_us() - start;
 		sr = get(addr);
+		g_last_sr = sr;
+		g_last_us = elapsed;
 		if ((sr & HAL_CFI_SR_READY) && elapsed >= g_min_busy_us)
 			return sr;
 		if (elapsed > timeout_us + g_min_busy_us)
@@ -551,6 +558,7 @@ HAL_RAMFUNC int hal_cfi_program_word(
 		put(addr, value);
 		irq_restore(s);
 		uint32_t t0 = hal_stm_us();
+		g_last_phase = HAL_CFI_PHASE_WORD;
 		err = finish(addr, wait_ready(addr, t0, program_timeout(chip), false));
 	}
 	if (err == 0 && (get(addr) & value) != get(addr))
@@ -584,11 +592,14 @@ HAL_RAMFUNC static int program_chunk(
 	uint32_t s = irq_mask();
 	put(addr, CMD_CLEAR_STATUS);
 	put(addr, cmd);
+	g_last_phase = HAL_CFI_PHASE_BUFFER_SETUP;
 	for (uint32_t n = 0; n < SEQ_POLLS; n++) {
 		sr = get(addr);
 		if (sr & HAL_CFI_SR_READY)
 			break;
 	}
+	g_last_sr = sr;
+	g_last_us = 0;
 	if (!(sr & HAL_CFI_SR_READY)) {
 #ifdef CFI_S66
 		irq_restore(s);
@@ -605,8 +616,34 @@ HAL_RAMFUNC static int program_chunk(
 	put(addr, CMD_CONFIRM);
 	irq_restore(s);
 
+	g_last_phase = HAL_CFI_PHASE_BUFFER;
 	int err = finish(addr, wait_ready(addr, hal_stm_us(), program_timeout(chip), false));
 	return err ? err : verify(addr, src, words);
+}
+
+/*
+ * A range that already holds data gets single-word programs of the words that change, as the
+ * stock EL71/E71 firmware changes state words in place (doc/hw/nor-flash.md fact 37); a buffered
+ * program over a programmed A half timed out on the first E71 (doc/hw/board-e71.md fact 5).
+ */
+HAL_RAMFUNC static bool holds_data(uint32_t addr, uint32_t words) {
+	for (uint32_t i = 0; i < words; i++)
+		if (get(addr + i * 2) != 0xFFFF)
+			return true;
+	return false;
+}
+
+HAL_RAMFUNC static int program_words(
+        const struct hal_cfi_chip *chip, uint32_t addr, const uint8_t *src, uint32_t words) {
+	for (uint32_t i = 0; i < words; i++) {
+		uint16_t v = (uint16_t)(src[2 * i] | (src[2 * i + 1] << 8));
+		if (get(addr + i * 2) == v)
+			continue;
+		int err = hal_cfi_program_word(chip, addr + i * 2, v);
+		if (err)
+			return err;
+	}
+	return verify(addr, src, words);
 }
 
 HAL_RAMFUNC int hal_cfi_program(
@@ -622,7 +659,8 @@ HAL_RAMFUNC int hal_cfi_program(
 		uint32_t n = len < room ? (uint32_t)len : room;
 		if (n > CHUNK_MAX)
 			n = CHUNK_MAX;
-		int err = program_chunk(chip, addr, p, n);
+		int err = !amd(chip) && holds_data(addr, n / 2) ? program_words(chip, addr, p, n / 2)
+		                                                : program_chunk(chip, addr, p, n);
 		if (err)
 			return err;
 		addr += n;
@@ -732,4 +770,10 @@ HAL_RAMFUNC int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr) {
 	put(start, CMD_READ_STATUS);
 	irq_restore(s);
 	return 0;
+}
+
+void hal_cfi_last_status(uint8_t *phase, uint16_t *sr, uint32_t *us) {
+	*phase = g_last_phase;
+	*sr = g_last_sr;
+	*us = g_last_us;
 }

@@ -154,6 +154,11 @@ HAL_CFI_FN uint16_t hal_cfi_status(uint32_t addr);
 HAL_CFI_FN int hal_cfi_decode_status(uint16_t sr);
 const char *hal_cfi_strerror(int err);
 
+enum { HAL_CFI_PHASE_BUFFER_SETUP = 1, HAL_CFI_PHASE_BUFFER = 2, HAL_CFI_PHASE_WORD = 3 };
+/* The last Intel/ST program's phase, its last status register read and the microseconds it
+ * had waited then: what a failure log reports. */
+void hal_cfi_last_status(uint8_t *phase, uint16_t *sr, uint32_t *us);
+
 /*
  * Keeps every program and erase in status mode for at least us microseconds after its command
  * (0, the default, waits only for the chip). Used by the read-while-write proof so that timer

@@ -145,8 +145,14 @@ static ssize_t data_bwrite(
 		len -= n;
 	}
 	nxmutex_unlock(&d->lock);
-	if (err)
-		syslog(LOG_ERR, "data: program at 0x%lx: %s\n", (unsigned long)off, hal_cfi_strerror(err));
+	if (err) {
+		uint8_t phase;
+		uint16_t sr;
+		uint32_t us;
+		hal_cfi_last_status(&phase, &sr, &us);
+		syslog(LOG_ERR, "data: program before 0x%lx: %s (phase %u, SR 0x%04x after %lu us)\n",
+		        (unsigned long)off, hal_cfi_strerror(err), phase, sr, (unsigned long)us);
+	}
 	return err ? to_errno(err) : (ssize_t)nblocks;
 }
 
