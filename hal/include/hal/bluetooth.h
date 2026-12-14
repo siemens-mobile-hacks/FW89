@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: MIT */
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* Single owner, task context. Open waits for the BRF6150 at its power-on
+ * rate. The caller owns H4 framing, including the first HCI Reset command. */
+int hal_bt_open(void);
+void hal_bt_close(void);
+/* Queue all bytes or return a negative errno. Reopen after a transport error. */
+int hal_bt_write(const uint8_t *data, size_t size);
+/* Nonblocking, up to size bytes. Zero means empty, negative means error. */
+int hal_bt_read(uint8_t *data, size_t size);

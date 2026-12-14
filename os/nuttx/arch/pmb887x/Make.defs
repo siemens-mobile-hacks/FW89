@@ -74,7 +74,8 @@ CHIP_CSRCS += pmb887x_paging.c
 CHIP_ASRCS += pmb887x_pgfault.S
 
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c
-HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c
+HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c bt_uart.c
+CHIP_CSRCS += platform_bt.c
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_chip.c w2182_seq.c
 HAL_CSRCS += tpu.c rf.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
 HAL_CSRCS += pmic_type.c dma.c

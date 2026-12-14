@@ -1,0 +1,162 @@
+/* SPDX-License-Identifier: MIT */
+/* BRF6150 transport on a fake EL71 register file, including the platform API. */
+#include <assert.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <board.h>
+#include <hal/boot.h>
+#include <hal/os.h>
+#include <hal/pmic.h>
+#include <hal/stm.h>
+#include <platform/bluetooth.h>
+#include <pmb887x.h>
+#include <peripheral/pmic/D1094XX.h>
+
+static uint32_t gpio[128], original[128], uart[64], now, byte;
+static unsigned reset, pending;
+static uint32_t fpi;
+static bool ready, irq_enabled, fail_high;
+static hal_irq_handler_t irq_handler;
+
+volatile uint32_t *fake_mmio32(uint32_t addr) {
+	if (addr >= GPIO_BASE + 0x20 && addr < GPIO_BASE + 0x20 + sizeof(gpio))
+		return &gpio[(addr - GPIO_BASE - 0x20) / 4];
+	assert(addr >= USART1 && addr < USART1 + sizeof(uart));
+	if (addr == USART1 + 0x24) {
+		assert(pending);
+		pending--;
+		uart[0x48 / 4] = pending;
+		byte++;
+		return &byte;
+	}
+	return &uart[(addr - USART1) / 4];
+}
+
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	(void)level;
+	(void)fmt;
+}
+
+uint32_t hal_stm_us(void) {
+	return now;
+}
+
+void hal_udelay(uint32_t us) {
+	now += us;
+}
+
+void hal_msleep(uint32_t ms) {
+	now += ms * 1000u;
+	if (ready && reset == 6 && ms >= 73)
+		USART_FCSTAT(USART1) = USART_FCSTAT_CTS;
+}
+
+uint32_t hal_clock_fpi1_hz(void) {
+	return fpi;
+}
+
+int hal_pmic_write(uint8_t reg, uint8_t value) {
+	assert(reg == D1094XX_OUTPORT_CONTROL && (value == 2 || value == 6));
+	if (value == 6 && fail_high)
+		return -EIO;
+	reset = value;
+	if (reset == 2)
+		USART_FCSTAT(USART1) = 0;
+	return 0;
+}
+
+int hal_irq_attach(int irq, hal_irq_handler_t handler, void *arg) {
+	assert(irq == VIC_USART1_RX_IRQ && !arg);
+	irq_handler = handler;
+	return 0;
+}
+
+void hal_irq_enable(int irq) {
+	assert(irq == VIC_USART1_RX_IRQ);
+	irq_enabled = true;
+}
+
+void hal_irq_disable(int irq) {
+	assert(irq == VIC_USART1_RX_IRQ);
+	irq_enabled = false;
+}
+
+hal_irqstate_t hal_irq_save(void) {
+	return 0;
+}
+
+void hal_irq_restore(hal_irqstate_t flags) {
+	(void)flags;
+}
+
+static void receive(unsigned n) {
+	assert(irq_enabled && !pending && n <= 8);
+	pending = n;
+	USART_FSTAT(USART1) = n;
+	irq_handler(VIC_USART1_RX_IRQ, NULL);
+}
+
+static void stopped(void) {
+	assert(reset == 2 && !irq_enabled && !USART_IMSC(USART1) && !USART_CON(USART1));
+	assert(memcmp(gpio, original, sizeof(gpio)) == 0);
+	assert(platform_bt_read(NULL, 0) == -ENODEV);
+	assert(platform_bt_write(NULL, 0) == -ENODEV);
+}
+
+int main(void) {
+	uint8_t b[1024];
+	for (size_t i = 0; i < 128; ++i)
+		original[i] = gpio[i] = i;
+	for (unsigned i = 0; i < FW89_IMAGE_BOARDS; i++) {
+		fw89_board_set(&fw89_boards[i]);
+		if (fw89_board_is(FW89_PHONE_E71))
+			assert(platform_bt_open() == -ENODEV && !reset);
+	}
+	fw89_board_set(&fw89_boards[0]);
+	assert(fw89_board_is(FW89_PHONE_EL71));
+	assert(platform_bt_open() == -ERANGE && !reset);
+	fpi = 52000000;
+	fail_high = true;
+	assert(platform_bt_open() == -EIO);
+	stopped();
+	fail_high = false;
+	now = UINT32_MAX - 50000;
+	assert(platform_bt_open() == -ETIMEDOUT);
+	stopped();
+	ready = true;
+	assert(platform_bt_open() == 0);
+	assert(platform_bt_open() == -EBUSY);
+	assert(GPIO_PIN(17) == 17 && (GPIO_PIN(110) & GPIO_OS_ALT2) == GPIO_OS_ALT2);
+	assert(USART_FCCON(USART1) & USART_FCCON_RTSEN);
+	assert(USART_FCCON(USART1) & USART_FCCON_CTSEN);
+	assert(platform_bt_read(b, sizeof(b)) == 0);
+	assert(platform_bt_read(NULL, 1) == -EINVAL);
+	assert(platform_bt_write(NULL, 1) == -EINVAL);
+	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0 && USART_TXB(USART1) == 'C');
+	receive(6);
+	assert(platform_bt_read(b, 2) == 2 && b[0] == 1 && b[1] == 2);
+	assert(platform_bt_read(b, sizeof(b)) == 4 && b[0] == 3 && b[3] == 6);
+	for (int i = 0; i < 128; ++i)
+		receive(8);
+	receive(6);
+	assert(!USART_IMSC(USART1) && pending == 6);
+	assert(platform_bt_read(b, sizeof(b)) == 1024);
+	for (unsigned i = 0; i < sizeof(b); ++i)
+		assert(b[i] == (uint8_t)(i + 7));
+	assert(USART_IMSC(USART1) && platform_bt_read(b, sizeof(b)) == 6);
+	USART_CON(USART1) |= USART_CON_OE;
+	assert(platform_bt_read(b, 1) == -EIO);
+	platform_bt_close();
+	stopped();
+	assert(platform_bt_open() == 0);
+	USART_FSTAT(USART1) = 8u << USART_FSTAT_TXFFL_SHIFT;
+	assert(platform_bt_write(b, 1) == -ETIMEDOUT);
+	platform_bt_close();
+	platform_bt_close();
+	stopped();
+	puts("PASS");
+	return 0;
+}
