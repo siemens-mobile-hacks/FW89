@@ -304,7 +304,7 @@ export function buildFlash({ base, board, image, dataImage, midiBank, also, warn
 	for (const other of also ?? []) {
 		const script = otherScript(other, board, blobs);
 		if (script)
-			blobs.push({ ...script, name: `audio-script-${other.board.name}` });
+			blobs.push({ ...script, name: `script-${other.board.name}` });
 	}
 	checkImage(image, board);
 	const data = regionOf(board, 'data');
