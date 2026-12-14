@@ -2260,6 +2260,10 @@ flash somewhere when booting from RAM. And for the full image have an option to 
   was never traced, so MIDI stands aside while a claim is held. A ringtone before the traffic
   channel is not affected.
 
+- **Update, owner, 2026-12-14:** "midi should be included by default (from Siemens bank)".
+  `fw89.py flash` and `run` now copy the stock bank unless `--no-stock-midi-bank`; fw89img's
+  own `--stock-midi-bank` stays explicit.
+
 ## D76. Pictures: small decoders behind one streaming scaler, nine formats
 
 *Owner, 2026-12-11: "an image viewer for file explorer. Support as many formats as reasonably

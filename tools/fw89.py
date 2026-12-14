@@ -6,9 +6,9 @@
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--also BOARD=FULLFLASH ...] [--install-out FILE]
-                      [--no-samples] [--stock-midi-bank]
+                      [--no-samples] [--no-stock-midi-bank]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
-                      [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [--stock-midi-bank]
+                      [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [--no-stock-midi-bank]
                       [-- QEMU args]
   tools/fw89.py mkdata --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
@@ -850,7 +850,7 @@ def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=N
 def cmd_flash(a):
     if (a.out or a.also or a.install_out) and len(a.board) != 1:
         raise BuildError('--out, --also and --install-out take one --board')
-    if 's66' in a.board and (a.debug or a.config != 'fw89' or a.data_dir or a.stock_midi_bank):
+    if 's66' in a.board and (a.debug or a.config != 'fw89' or a.data_dir):
         raise BuildError('S66 fullflash requires release fw89 and preserves stock data')
     for board in a.board:
         if board == 's66':
@@ -954,8 +954,8 @@ def main():
     common(sp, extra_boards=('s66',))
     sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
-    sp.add_argument('--stock-midi-bank', action='store_true',
-                    help='copy the stock MIDI bank from the fullflash into the stock region (D75)')
+    sp.add_argument('--stock-midi-bank', action=argparse.BooleanOptionalAction, default=True,
+                    help='copy the stock MIDI bank from the fullflash into the stock region (D75; default on)')
     sp.add_argument('--no-samples', action='store_true',
                     help='leave the sample music (assets/samples) out of /data/music/samples')
     sp.add_argument('--also', action='append', metavar='BOARD=FULLFLASH',
@@ -977,8 +977,8 @@ def main():
     sp.add_argument('--sdcard', metavar='DIR|IMG',
                     help='memory card: a directory, or a FAT image (copied, the original is kept)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
-    sp.add_argument('--stock-midi-bank', action='store_true',
-                    help='copy the stock MIDI bank from the fullflash into the stock region (D75)')
+    sp.add_argument('--stock-midi-bank', action=argparse.BooleanOptionalAction, default=True,
+                    help='copy the stock MIDI bank from the fullflash into the stock region (D75; default on)')
     sp.add_argument('--no-samples', action='store_true',
                     help='leave the sample music (assets/samples) out of /data/music/samples')
     sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')
