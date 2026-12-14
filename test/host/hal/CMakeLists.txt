@@ -124,7 +124,7 @@ target_link_options(test_s66_sdram PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_s66_sdram COMMAND test_s66_sdram)
 
 set(bt_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-240x320")
-add_executable(test_bluetooth_uart test_bluetooth.c "${FW89_ROOT}/hal/src/usart/bt_uart.c"
+add_executable(test_bluetooth_uart fake/test_bluetooth.c "${FW89_ROOT}/hal/src/usart/bt_uart.c"
 	"${FW89_ROOT}/platform/board/platform_bt.c" "${bt_gen}/board.c")
 set_target_properties(test_bluetooth_uart PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_bluetooth_uart PRIVATE "${bt_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
