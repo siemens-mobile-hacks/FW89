@@ -231,7 +231,7 @@ def build_loader(kit, out, logs, env):
 
 def install_loader(kit, loader, boards):
     """Only switch the current full FW89 payloads, keeping the kit's port and speed options."""
-    boards = [b for b in boards if b != 's66']
+    boards = [b for b in boards if b != 's66' and (kit / f'{b}.sh').is_file()]
     if not boards:
         return
     scripts = {}
@@ -255,7 +255,7 @@ def install_loader(kit, loader, boards):
                     '    (cd "$here" && sha256sum -c --quiet ram89/SHA256SUMS) || exit 1\n'
                     '    ramboot="$here/ram89/ram89.mjs"\n'
                     'fi\n')
-        if anchor + selector not in text:
+        if anchor + selector not in text and 'ramboot="$here/ram89/ram89.mjs"' not in text:
             if text.count(anchor) != 1 or 'ramboot=' in text:
                 raise KitError(f'{path}: unexpected boot script layout')
             text = text.replace(anchor, anchor + selector)
