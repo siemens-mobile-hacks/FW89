@@ -1378,26 +1378,29 @@ buffers stay outside the ZIP. Never write the firmware .img as one buffer.
 Use the extracted README and generated field table.
 
 `python3 tools/kit.py --flasher-only` loads the environment and the local
-`../FW89-hw/kit.env` defaults, builds release kits and refreshes only
-`../FW89-hw/flasher/`. Verify from that directory with `sha256sum -c SHA256SUMS`.
-The normal hardware kit run also publishes Flasher ZIPs for successful targets
-using its debug SGOLD2 builds and release S66. It leaves S66 RAM diagnostics
-under their dedicated loader. The combined kit requires all three 132×176
-targets in one run. See [S66 installation](s66-installation.md) and
-[the combined kit](flasher-132.md).
+`../FW89-hw/kit.env` defaults, builds the release images and refreshes only the flash installs in
+`../FW89-hw/flasher/` (see "The hardware kit" below). Verify each from its folder with
+`sha256sum -c SHA256SUMS`.
 
 ### The hardware kit
 
 `tools/kit.py` rebuilds every image the owner uses in one go, from a committed tree, into the kit
-folder (default `../FW89-hw`):
-- **RAM boot:** `<board>/fw89-<board>-debug.bin` (S68: also `fw89-s68-cs2.bin`).
-- **Memory card:** `sdcard/<board>/fw89.img` on the EL71 and S75, keeping the image it replaces as
-  `fw89-previous.img`.
-- **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin`.
+folder (default `../FW89-hw`). Every phone (EL71, E71, S75, S68, S66) gets three variations:
+- **RAM boot:** `<board>/fw89-<board>-debug.bin` (S68: also `fw89-s68-cs2.bin`; S66: the release
+  application payload `s66/fw89-s66-app.bin`).
+- **Memory card:** `sdcard/<board>/fw89.img`, the same payload, keeping the image it replaces as
+  `fw89-previous.img`. Only the EL71 and S75 have the stock patch that boots it (`vkp/`).
+- **Flash,** per image and release, unzipped, in `flasher/<image>/`. A shared image's install is
+  the image itself, `FW89_<PHONES>_From_0008.bin`, written at 0x80000 and nothing else: built
+  with `kit.env`'s bases, it embeds every phone's stock resources (`tools/embedded_audio.py`). The
+  S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`).
+- **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
-It then runs the RAM-boot test on every board and the card-boot test on the EL71 and S75, all in
-parallel, retrying a failure once alone, and installs only the boards that passed. It also
-recomputes the kit's `SHA256SUMS` and writes `BUILD.txt`.
+The boards build three at a time; the release flash builds run beside the tests. The tests are
+the RAM-boot test on the EL71, S75 and S68, the card-boot test on the EL71 and S75 and the S66
+full image, all in parallel, retrying a failure once alone. Only the boards that passed are
+installed, and the flash installs only when all did. It also recomputes the kit's `SHA256SUMS`
+and writes `BUILD.txt`.
 - **Options** include `--board B` to limit the run and `--quick` to skip the tests.
 - **Serial loader.** The kit tests full RAM images through the staged ram89 uploader using
   `FW89_RAM_LOADER`. To update only the uploader and board launchers in an existing kit, run
