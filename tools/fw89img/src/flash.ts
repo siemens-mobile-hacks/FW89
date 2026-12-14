@@ -71,8 +71,9 @@ export function checkBase(base: Uint8Array, board: Board): void {
 	const stock = modelRecord(base);
 	if ((retained && retained.toLowerCase() !== board.name) || (stock && stock.toLowerCase() !== board.name))
 		fail(`the base identifies bootcore model ${retained ?? '(none)'} and firmware model ${stock ?? '(none)'}: wrong board for "${board.name}"`);
-	if (bootcore.name === 'BC85' && board.flash.size === 64 * 0x100000 && !retained)
-		fail('the base has no BC85 model tag: wrong board or damaged dump');
+	// Some E71s have no tag at 0x3E000 (doc/hw/board-e71.md fact 4); their stock record names them.
+	if (bootcore.name === 'BC85' && board.flash.size === 64 * 0x100000 && !retained && !stock)
+		fail('the base has neither a BC85 model tag nor a firmware model record: wrong board or damaged dump');
 	for (const r of keptRegions(board)) {
 		const at = offsetOf(board, r.start);
 		if (isErased(base.subarray(at, at + r.size)))

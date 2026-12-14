@@ -36,6 +36,17 @@ entry at file offset 0x12D64FC gives 0x3343 words. The board overlay
 pins the SHA-256 hashes of both resources. The BSP connects DSP AFE_EP
 and the FM chip through the PMIC line input. This port does not implement FM.
 
+## Backlight
+
+The E71 doesn't have the EL71's external LM2733 boost or its EXTBOOST_EN gate.
+
+| # | Fact | Source |
+|---|---|---|
+| 1 | VBOOST comes from the D1094's own DC-DC step-up: BOOST_OUT (H12) drives FET V1376 (FDFMA3N109) from BATT_DCDC through L1302, with feedback on BOOST_FB and BOOST_IFB_P/N. LED1 (M7) is SLI_LED. LED2 (J2) is unconnected. LIGHT_PWM1 (H14) is LCD_BCKLT_PWM and LIGHT_PWM2 (G13) is KPD_BCKLT_PWM. | `TD_Repair_E71 Diagram Set_R1.0.pdf` p10 (sheet13), schematic |
+| 2 | The stock E71v45 switches the step-up with SUPPLY_ENABLE_2 bit 2 (VBOOST_EN). On: 0C = 07, 07 = 0D, 0C = 05, then 12 and 13 = 40, later 50. Off: PWM1 and PWM2 fade to 00, then 07 = 09. LIGHT_CONTROL (14) is written once at start (BA with the emulator's PMIC) and never during on or off. | stock E71v45, `emu.py start --device siemens-e71 --trace-io PMIC --trace-time`, 30 s of boot and fade (2026-12-14), from stock code (trace) |
+| 3 | FW89 up to 19c27d3d drove the EL71 sequence (LIGHT_CONTROL LED2) on the E71, which lights nothing. The first hardware run (flash install with V_Klay) logged `screen on level=...` with no PMIC error and a dark screen. FW89 now uses the stock sequence from fact 2 on the E71. Its keypad light (PWM2) stays off. | E71 hardware run 1 (2026-12-14) |
+| 4 | Not every E71 has the BC85 model tag at 0x3E000: a tester's E71 (BC85 v0300, stock firmware model record `E71` / `BENQ-SIEMENS` at 0x8FC70) has 0xFF there; the clean E71v45 backup has `E71`. fw89img accepts such a base by its model record. | tester's backup `E71_(Password_Boot)_2026-12-14_23-55-17_From_00.bin` (not committed) |
+
 ## Limits of validation
 
 The shared ELKA bus timings, card detect polarity, backlight gate

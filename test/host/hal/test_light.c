@@ -24,6 +24,17 @@
 #define ENABLE  D1094XX_LIGHT_ENABLE
 #define PWM1    D1094XX_LIGHT_PWM1
 #define CONTROL D1094XX_LIGHT_CONTROL
+#define SUPPLY2 D1094XX_SUPPLY_ENABLE_2
+#define VBOOST  D1094XX_SUPPLY_ENABLE_2_VBOOST_EN
+
+/* The E71's step-up is the PMIC's own (doc/hw/board-e71.md facts 1, 2). */
+static bool e71(void) {
+#if FW89_IMAGE_HAS_E71
+	return fw89_board_is(FW89_PHONE_E71);
+#else
+	return false;
+#endif
+}
 
 static uint8_t pmic[256];
 static uint32_t gpio[256];
@@ -52,6 +63,8 @@ int hal_pmic_read(uint8_t reg, uint8_t *value) {
 	*value = pmic[reg];
 	if (reg == CONTROL && stuck_boost)
 		*value |= D1094XX_LIGHT_CONTROL_LED2_EN;
+	if (reg == SUPPLY2 && stuck_boost)
+		*value |= VBOOST;
 	return 0;
 }
 
@@ -98,10 +111,14 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 }
 
 static bool lit(uint8_t pwm) {
+	if (e71())
+		return pmic[PWM1] == pwm && pmic[SUPPLY2] == 0x0D && pmic[ENABLE] == 0x05;
 	return pmic[PWM1] == pwm && pmic[CONTROL] == 0x3E && pmic[ENABLE] == 0x05;
 }
 
 static bool dark(void) {
+	if (e71())
+		return pmic[PWM1] == 0 && !(pmic[SUPPLY2] & VBOOST) && !(pmic[CONTROL] & 0x04);
 	return pmic[PWM1] == 0 && pmic[CONTROL] == 0x3A;
 }
 
@@ -153,6 +170,7 @@ static void test_failed_level(void) {
 	fail(0, false);
 	CHECK_INT(hal_light_display(16), -ETIMEDOUT);
 	pmic[CONTROL] = 0x3A; /* whatever happened to the light block meanwhile */
+	pmic[SUPPLY2] = 0x09;
 	writes = 0;
 	CHECK_INT(hal_light_display(16), 0);
 	CHECK_INT(writes, 4);
@@ -196,7 +214,7 @@ static void test_boost_off(void) {
 	CHECK_INT(hal_light_display(8), 0);
 	drained = false;
 	CHECK_INT(hal_light_boost_off(), 0);
-	CHECK(drained && dark() && pmic[D1094XX_LIGHT_PWM2] == 0);
+	CHECK((drained || e71()) && dark() && pmic[D1094XX_LIGHT_PWM2] == 0);
 }
 
 int main(void) {

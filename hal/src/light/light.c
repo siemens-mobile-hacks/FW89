@@ -13,6 +13,11 @@
  * hands LED_FL_TRIG to ALT4 at level low (doc/hw/board-el71.md facts 51, 52, 63). On the S75 the
  * flash LED's switch is the W2182's GPIO3: the boost starts only while hal/w2182 reports it held
  * off (D46, doc/hw/board-s75.md facts 45-47).
+ *
+ * The E71 has no external boost: VBOOST comes from the D1094's own step-up (BOOST_OUT driving
+ * V1376), switched by SUPPLY_ENABLE_2's VBOOST_EN, and LED2 is unconnected. The stock E71v45
+ * writes 07 = 0D before the PWM and 07 = 09 after the fade, never LIGHT_CONTROL
+ * (doc/hw/board-e71.md facts 1-3).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -38,6 +43,17 @@
 
 static bool on, initialized;
 
+#define SUPPLY2_IDLE  0x09u
+#define SUPPLY2_BOOST (SUPPLY2_IDLE | D1094XX_SUPPLY_ENABLE_2_VBOOST_EN)
+
+static bool internal_boost(void) {
+#if FW89_IMAGE_HAS_E71
+	return fw89_board_is(FW89_PHONE_E71);
+#else
+	return false;
+#endif
+}
+
 /* FW89's own: lets a lit backlight drain VBOOST's capacitor before the sinks are switched off. */
 #define BOOST_DRAIN_MS 20u
 
@@ -50,6 +66,20 @@ int hal_light_boost_off(void) {
 	int ret = hal_pmic_init();
 
 	on = false;
+	if (ret == 0 && internal_boost()) {
+		/* The stock's order: the sinks, then the step-up. */
+		ret = hal_pmic_write_seq(pwm_off, sizeof(pwm_off) / sizeof(pwm_off[0]));
+		if (ret == 0)
+			ret = hal_pmic_write(D1094XX_SUPPLY_ENABLE_2, SUPPLY2_IDLE);
+		if (ret == 0)
+			ret = hal_pmic_read(D1094XX_SUPPLY_ENABLE_2, &control);
+		if (ret == 0 && (control & D1094XX_SUPPLY_ENABLE_2_VBOOST_EN))
+			ret = -EIO;
+		if (ret < 0)
+			hal_log(HAL_LOG_ERR, "light: boost not confirmed off (%d, SUPPLY_ENABLE_2 0x%02x)",
+			        ret, control);
+		return ret;
+	}
 	if (ret == 0)
 		ret = hal_pmic_write(D1094XX_LIGHT_CONTROL, CONTROL_IDLE);
 	if (ret == 0) {
@@ -108,6 +138,15 @@ int hal_light_display(unsigned int pwm) {
 
 	if (pwm > HAL_LIGHT_PWM_MAX)
 		return -EINVAL;
+	if (pwm == 0 && internal_boost()) {
+		const uint8_t e71_off[][2] = {
+		        {D1094XX_LIGHT_PWM1, 0},
+		        {D1094XX_SUPPLY_ENABLE_2, SUPPLY2_IDLE},
+		};
+
+		on = false;
+		return hal_pmic_write_seq(e71_off, sizeof(e71_off) / sizeof(e71_off[0]));
+	}
 	if (pwm == 0) {
 		on = false;
 		return hal_pmic_write_seq(light_off, sizeof(light_off) / sizeof(light_off[0]));
@@ -145,6 +184,18 @@ int hal_light_display(unsigned int pwm) {
 	        {D1094XX_LIGHT_CONTROL, CONTROL_BOOST},
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ON},
 	};
+	const uint8_t e71_on[][2] = {
+	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},
+	        {D1094XX_SUPPLY_ENABLE_2, SUPPLY2_BOOST},
+	        {D1094XX_LIGHT_ENABLE, ENABLE_ON},
+	        {D1094XX_LIGHT_PWM1, (uint8_t)pwm},
+	};
+	if (internal_boost()) {
+		int ret = hal_pmic_write_seq(e71_on, sizeof(e71_on) / sizeof(e71_on[0]));
+
+		on = ret == 0;
+		return ret;
+	}
 	int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
 	if (ret == 0)
 		ret = hal_pmic_write_seq(boost_on, sizeof(boost_on) / sizeof(boost_on[0]));
