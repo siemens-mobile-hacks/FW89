@@ -92,7 +92,7 @@ static char *license_text(unsigned i) {
 	const struct fw89_license *l = &fw89_licenses[i];
 	char *t = malloc(l->size + 1u);
 
-	if (t && fw89_inflate(t, l->size, l->text, l->packed) != (long)l->size) {
+	if (t && fw89_license_unpack(i, t, l->size) != (long)l->size) {
 		free(t);
 		return NULL;
 	}

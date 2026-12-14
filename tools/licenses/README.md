@@ -9,11 +9,15 @@ and `test/host/ui/CMakeLists.txt` for the host tests); nothing it makes is commi
                     [--java] [--plain]
     gen_licenses.py --check
 
-The texts are stored as raw deflate (zlib level 9, about a quarter of their size: the EL71's
-240 KB in 65 KB); About unpacks the one it shows with `fw89_inflate` (SDK 0.12, lodepng's
-inflate) and frees it when the screen goes. `--plain` also writes `fw89_licenses_plain.c`, the
-same texts unpacked: `test/host/ui/test_licenses.c` (ctest `ui.licenses.<board>`) unpacks every
-text with `fw89_inflate` and compares it with that, byte for byte.
+The texts are stored as raw deflate (zlib level 9). A standard licence that components carry
+whole (Apache-2.0, GPL-2.0, LGPL-2.1, GPL-3.0, AGPL-3.0, MPL-2.0: `SHARED` in the script, from its
+first line to its end) is stored once, however many components or files have it, when the
+copies are the same with whitespace ignored; a component's text keeps a 3-byte reference in its
+place. `fw89_license_unpack(i, ...)`, in the generated C, unpacks a text with `fw89_inflate`
+(SDK 0.12, lodepng's inflate) and puts the shared texts back; About frees it when the screen
+goes. `--plain` also writes `fw89_licenses_plain.c`, the texts as shown:
+`test/host/ui/test_licenses.c` (ctest `ui.licenses.<board>`) unpacks every one and compares it
+with that, byte for byte.
 
 ## What it lists
 
@@ -30,7 +34,13 @@ apps). The texts are the files as they are, except that:
 - Paragraphs become single lines, since the screens are narrower than the files' 70-80 columns.
 - The UI's fonts are shown in ASCII: `©` becomes `(c)` and so on; a line in another script (the
   Chinese and Japanese summaries in Cubic 11's licence) becomes one marker line.
-- Identical texts are stored once (the two PacketVideo decoders).
+- Identical texts are stored once (the two PacketVideo decoders), and so is each standard licence
+  (above): NuttX, NuttX apps, Mbed TLS and PacketVideo share one Apache-2.0, Osmocom's three
+  copies of GPL-2.0 are one.
+- A component with `notice = false` is not listed: its licence asks for no notice in a binary
+  (`why` says which terms). These are zlib and lodepng (the Zlib licence: the notice is required
+  in source distributions only), bzip2 (likewise), stb_image and dr_flac (taken under their
+  public-domain alternatives) and the CC0 boot image. They stay in `THIRD_PARTY.md`.
 - In an image with the Java VM (every FW89 image, D66) the entry of FW89 does not only
   say "MIT": its text starts with the statement that the image contains phoneME (GPL-2.0-only)
   and is therefore GPL-2.0 as a whole (D61), and the list shows "MIT; this image: GPL-2.0".

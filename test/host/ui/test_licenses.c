@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * About's licence texts (tools/licenses/gen_licenses.py) are kept packed: each one unpacked with
- * fw89_inflate (sdk/src/inflate.c, lodepng) is byte for byte the text the generator wrote
+ * fw89_license_unpack (fw89_inflate, sdk/src/inflate.c, lodepng; the shared texts put back) is
+ * byte for byte the text the generator wrote
  * (fw89_licenses_plain.c, --plain). Too small a buffer and data that isn't deflate are refused.
  */
 #include <errno.h>
@@ -24,12 +25,12 @@ int main(void) {
 		const struct fw89_license *l = &fw89_licenses[i];
 		size_t n = strlen(fw89_license_plain[i]);
 		char *buf = malloc(n + 1);
-		long got = buf ? fw89_inflate(buf, l->size, l->text, l->packed) : -ENOMEM;
+		long got = buf ? fw89_license_unpack(i, buf, l->size) : -ENOMEM;
 
 		if (l->size != n || got != (long)n || memcmp(buf, fw89_license_plain[i], n)) {
 			printf("FAIL %s: size %u, plain %zu, unpacked %ld\n", l->name, l->size, n, got);
 			fails++;
-		} else if (n && fw89_inflate(buf, n - 1, l->text, l->packed) != -EINVAL) {
+		} else if (n && fw89_license_unpack(i, buf, n - 1) != -EINVAL) {
 			printf("FAIL %s: unpacked into %zu bytes\n", l->name, n - 1);
 			fails++;
 		}

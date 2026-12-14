@@ -13,6 +13,7 @@
 #   apache_only  the file is a dual licence (Apache-2.0, then another one after a line of "="):
 #            only the Apache-2.0 part is shown, with FW89's choice of it
 #   lib      in the image only when this NuttX export library has members beyond dummy.c
+#   notice   false: not listed, its licence asks for no notice in a binary; why says which terms
 #
 # [exempt] names the vendored directories that need no licence file here, with the reason;
 # [excluded] the THIRD_PARTY.md rows with a place in the tree that About does not list, with the
@@ -87,12 +88,16 @@ row = "lodepng"
 name = "lodepng"
 license = "Zlib"
 files = ["third_party/lodepng/LICENSE"]
+notice = false
+why = "the Zlib licence: the notice must stay in source distributions only; an acknowledgment in a product is appreciated but not required"
 
 [[component]]
 row = "stb_image"
 name = "stb_image"
 license = "MIT"
 files = ["third_party/stb/LICENSE"]
+notice = false
+why = "taken under its Alternative B, public domain (Unlicense): no conditions"
 
 [[component]]
 row = "SimpleWebP"
@@ -111,6 +116,8 @@ row = "bzip2"
 name = "bzip2"
 license = "bzip2-1.0.6"
 files = ["third_party/bzip2/LICENSE"]
+notice = false
+why = "bzip2-1.0.6: only redistributions of source code must retain the notice; an acknowledgment in a product is appreciated but not required"
 
 [[component]]
 row = "libarchive"
@@ -123,6 +130,8 @@ row = "zlib"
 name = "zlib"
 license = "Zlib"
 files = ["third_party/zlib/LICENSE"]
+notice = false
+why = "the Zlib licence: the notice must stay in source distributions only; an acknowledgment in a product is appreciated but not required"
 
 [[component]]
 row = "zstd"
@@ -171,6 +180,8 @@ row = "dr_flac"
 name = "dr_flac"
 license = "MIT-0"
 files = ["third_party/codecs/dr_libs/LICENSE"]
+notice = false
+why = "taken under its Alternative 1, public domain (Unlicense); Alternative 2, MIT-0, asks for no notice either"
 
 [[component]]
 row = "SpeexDSP resampler"
@@ -228,6 +239,8 @@ row = "Viktor89 snowflake (boot image, from SE89 commit `3b6ca34`)"
 name = "Viktor89 snowflake"
 license = "CC0-1.0"
 files = ["assets/images/boot/LICENSE-CC0.txt"]
+notice = false
+why = "CC0-1.0: no conditions"
 
 [[component]]
 row = "OsmocomBB `layer23` (mobile, modem), libosmo-gprs, libosmocore, talloc"
