@@ -8,6 +8,7 @@
 
 #include <board.h>
 #include <hal/boot.h>
+#include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/stm.h>
@@ -15,13 +16,15 @@
 #include <pmb887x.h>
 #include <peripheral/pmic/D1094XX.h>
 
-static uint32_t gpio[128], original[128], uart[64], now, byte;
+static uint32_t gpio[128], original[128], uart[64], now, byte, cgu_con2;
 static unsigned reset, pending;
 static uint32_t fpi;
 static bool ready, irq_enabled, fail_high;
 static hal_irq_handler_t irq_handler;
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
+	if (addr == CGU_BASE + 0xAC)
+		return &cgu_con2;
 	if (addr >= GPIO_BASE + 0x20 && addr < GPIO_BASE + 0x20 + sizeof(gpio))
 		return &gpio[(addr - GPIO_BASE - 0x20) / 4];
 	assert(addr >= USART1 && addr < USART1 + sizeof(uart));
@@ -68,6 +71,11 @@ int hal_pmic_write(uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+void hal_gpio_config(unsigned int pin, uint32_t config) {
+	assert(pin == GPIO_DSPIN0 && config == HAL_GPIO_OUT_ALT(1));
+	gpio[pin] = config;
+}
+
 int hal_pmic_read(uint8_t reg, uint8_t *value) {
 	assert(reg == D1094XX_OUTPORT_CONTROL);
 	*value = (uint8_t)reset;
@@ -107,7 +115,9 @@ static void receive(unsigned n) {
 
 static void stopped(void) {
 	assert(reset == 2 && !irq_enabled && !USART_IMSC(USART1) && !USART_CON(USART1));
-	assert(memcmp(gpio, original, sizeof(gpio)) == 0);
+	/* CLK32 stays on after close, as in stock. */
+	for (unsigned i = 0; i < 128; i++)
+		assert(gpio[i] == original[i] || (i == GPIO_DSPIN0 && gpio[i] == HAL_GPIO_OUT_ALT(1)));
 	assert(platform_bt_read(NULL, 0) == -ENODEV);
 	assert(platform_bt_write(NULL, 0) == -ENODEV);
 }
@@ -134,6 +144,8 @@ int main(void) {
 	stopped();
 	ready = true;
 	assert(platform_bt_open() == 0);
+	assert(cgu_con2 & CGU_CON2_CLK32K_EN);
+	assert(GPIO_PIN(GPIO_DSPIN0) == HAL_GPIO_OUT_ALT(1));
 	assert(platform_bt_open() == -EBUSY);
 	assert(GPIO_PIN(17) == 17 && (GPIO_PIN(110) & GPIO_OS_ALT2) == GPIO_OS_ALT2);
 	assert(USART_FCCON(USART1) & USART_FCCON_RTSEN);

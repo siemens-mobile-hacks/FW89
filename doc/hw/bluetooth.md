@@ -25,7 +25,9 @@ permits those two values for this controller on EL71.
 
 ## Operation and limits
 
-The driver holds reset low for 10 ms, selects 115200 baud 8N1 with hardware
+Before the reset pulse the driver routes GPIO 61 (DSPIN0) to the CGU's
+CLK32 output (ALT1) and sets `CGU_CON2.CLK32K_EN`, as stock does. Both stay
+on after close. The driver holds reset low for 10 ms, selects 115200 baud 8N1 with hardware
 RTS/CTS and releases reset. After 80 ms it waits for active CTS, with a
 250 ms deadline measured from release. The BRF6150 model at QEMU 650b85d36e
 takes 72.5 ms to boot and defaults to plain H4 with sleep disabled. No
@@ -53,3 +55,29 @@ the byte counters, USART1 registers, pin registers and OUTPORT. The
 service logs each setup step, any HCI status code or non-H4 bytes, and the
 final error. `fw89 bt on|off|status|dump` drives the same service from the
 debug console.
+
+## Stock EL71 v45 start, traced in the emulator
+
+Emulator trace of unmodified EL71v45 (`--trace-io USART1,PMIC,GPIO,SCU,CGU`,
+2026-12-13). Stock starts the controller during boot, about 2.2 s in:
+
+| Time (s) | Access | Code |
+|---|---|---|
+| 0.136 | GPIO 61 = 0x20: output ALT1 (CLK32) | 0xA04D65B8 |
+| 2.2037 | `CGU_CON2` \|= 0x01000000 (`CLK32K_EN`), on for the rest of the run | 0xA054EAA0, from the clock-domain table `clock_domain_set_state` 0xA054E494 |
+| 2.2037 | PMIC 0x58 = 0x02 (reset low) | |
+| 2.2039 | GPIO 16 = 0x201, 110 = 0x230, 18 = 0x210, 19 = 0x201 | 0xA04D1884 |
+| 2.2039 | USART1 CLC = 0x200, BG = 9, FDV = 0x16B: 115200 baud. FCCON 0x700, flow control off | 0xA04C351C |
+| 2.2040 | PMIC 0x58 = 0x02, then 0x06 (reset released) | |
+| 2.2766 | CTS active; first command `01 36 FF 04 00 10 0E 00` (vendor 0xFF36, 921600 baud) | 0xA05348FC |
+| 2.2779 | Switch to BG = 0, FDV = 0x122 (921600), then vendor commands 0xFE37, 0xFE42 | 0xA04C3524 |
+
+The USART1 driver at 0xA0533BEC–0xA0535500 is USART1-only, with handlers for RX,
+autobaud start and autobaud detection. FW89's divider (CLC RMC 1, BG 27,
+FDV 0x1FC) gives the same 115200 baud. FW89 sends HCI Reset first and stays at
+115200.
+
+On the phone, FW89 9915e5ad without CLK32 released reset and saw CTS after
+130 ms. It sent HCI Reset (4 bytes left the FIFO) and received nothing in 2.5 s:
+no bytes, no framing or overrun error. The emulator's BRF6150 answers without
+CLK32, so emulator runs could not show this.

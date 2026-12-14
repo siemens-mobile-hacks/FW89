@@ -8,6 +8,7 @@
 #include <board.h>
 #include <hal/bluetooth.h>
 #include <hal/boot.h>
+#include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/stm.h>
@@ -53,6 +54,8 @@ void hal_bt_dump(const char *why) {
 	        (unsigned long)USART_FCCON(USART1), (unsigned long)USART_FCSTAT(USART1),
 	        (unsigned long)USART_IMSC(USART1), (unsigned long)USART_RIS(USART1),
 	        (unsigned long)USART_RXFCON(USART1), (unsigned long)USART_TXFCON(USART1));
+	hal_log(HAL_LOG_ERR, "bt: cgu_con2=%08lx clk32 gpio%u=%08lx", (unsigned long)CGU_CON2,
+	        GPIO_DSPIN0, (unsigned long)GPIO_PIN(GPIO_DSPIN0));
 	hal_log(HAL_LOG_ERR, "bt: gpio rx%u=%08lx tx%u=%08lx rts%u=%08lx cts%u=%08lx",
 	        FW89_GPIO_BT_RX, (unsigned long)GPIO_PIN(FW89_GPIO_BT_RX),
 	        FW89_GPIO_BT_TX, (unsigned long)GPIO_PIN(FW89_GPIO_BT_TX),
@@ -149,6 +152,12 @@ int hal_bt_open(void) {
 		return ret;
 	}
 	hal_irq_disable(VIC_USART1_RX_IRQ);
+	/* The BRF6150's slow clock. Stock enables it just before the reset pulse
+	 * and never turns it off (doc/hw/bluetooth.md). */
+	hal_gpio_config(GPIO_DSPIN0, HAL_GPIO_OUT_ALT(1));
+	hal_irqstate_t state = hal_irq_save();
+	CGU_CON2 |= CGU_CON2_CLK32K_EN;
+	hal_irq_restore(state);
 	ret = hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_LOW);
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "bt: pmic outport 0x%02x write %d", RESET_LOW, ret);

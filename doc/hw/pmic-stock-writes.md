@@ -108,7 +108,7 @@ for every second one, `—` for none.
   system tones 96 with 40 = 16. Ringtones > Volume levels 0-5 write B9, A0, 9A, 92, 8A, 84. Each
   press writes the key click first, as on the EL71. Playback start is the EL71's sequence with
   59 = 60; stop is the EL71's. Switch-off: 06 = 0D, the tune, then 0E = 14 and 0.6 s later 44 = 24,
-  46 = 5F, 42 = 08. 0x58 toggles 02/06 only when the stock's Bluetooth start fails in the emulator.
+  46 = 5F, 42 = 08. 0x58 toggles 02/06 at the stock's Bluetooth start, about 2.2 s into boot ([bluetooth.md](bluetooth.md)).
 - **Switch-off:** S75 06 = 0D, the tune, then (about 30 s later) 44 = 24, 46 = 5F, 42 = 08, no
   POWER write; EL71 06 = 0D, the tune, 14 = 3A, 0E = 14, then 44, 46, 42 as on the S75
   ([pmic.md](pmic.md) facts 13-14).
