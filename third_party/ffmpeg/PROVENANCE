@@ -28,13 +28,13 @@ Configured set, with each part's licence:
              vp6, vp6f, vp6a, mpeg1video, mpeg2video, theora, msvideo1        LGPL-2.1+
              (mjpeg's and the MPEG-4 family's IDCTs: jrevdct.c, arm/jrevdct_arm.S, faandct.c,
              jfdctfst.c, jfdctint_template.c are the IJG's licence, NOTICE)
-  Audio      aac_fixed, flac, ac3_fixed, pcm_s16le, pcm_s16be, pcm_u8, pcm_s8, pcm_s24le,
+  Audio      flac, ac3_fixed, pcm_s16le, pcm_s16be, pcm_u8, pcm_s8, pcm_s24le,
              pcm_s24be, pcm_s32le, pcm_s32be, pcm_f32le, pcm_f32be, pcm_s16le_planar, pcm_dvd,
              pcm_bluray, pcm_alaw, pcm_mulaw, adpcm_ima_wav, adpcm_ms, adpcm_ima_qt, adpcm_swf
                                                                                LGPL-2.1+
              Integer decoders only (the float ones cost 7 to 15 times more on the ARM926).
-             AAC in mono and stereo, MP3 and AMR in videos go to audiod's own decoders
-             (third_party/codecs); aac_fixed takes multichannel AAC. Vorbis goes to Tremor and
+             AAC, MP3 and AMR in videos go to audiod's own decoders (third_party/codecs);
+             not aac_fixed, a second AAC decoder only for more than two channels (188 KB). Vorbis goes to Tremor and
              Opus to libopus (services/video/src/pcm.c), not to FFmpeg. Not mp2: its tables
              are 230 KB more, for MPEG-1 and DVB files.
   Parsers    h264, hevc, mpeg4video, h263, vp8, mjpeg, mpegvideo, mpegaudio, aac, ac3, flac,

@@ -108,8 +108,8 @@ struct video {
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
 	bool thread_ok;
-	/* The open runs on the engine's thread: libavformat's probe opens decoders (FLV's AAC
-	   builds VLC tables with 12 KB on the stack) and must not run on the caller's. */
+	/* The open runs on the engine's thread: libavformat's probe opens decoders, which can
+	   build tables on the stack, and must not run on the caller's. */
 	char *path;
 	bool opened;
 	int open_err;

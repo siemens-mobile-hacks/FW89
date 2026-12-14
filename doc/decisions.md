@@ -2569,6 +2569,11 @@ average at 208 MHz. The YUV sample mixed modes, so the speedup remains unmeasure
   the same safety margin. If a VUY frame allocation fails during playback, it retries
   with two-byte RGB565 pixels. Either fallback keeps VUY disabled for that open.
 
+- **Amended 2026-12-14 (owner: "Solve the AAC duplication"; of the two decoders, drop FFmpeg's):**
+  `aac_fixed` is left out of FFmpeg (`tools/video/vendor_ffmpeg.py`), about 188 KB. All AAC is
+  audiod's PacketVideo decoder; a video track of more than two channels plays silent (a stereo
+  track beside it still plays), and Info names no AAC profile for ADTS without a config (TS).
+
 ## D78. Java drawing and PNG decoding are native, the Java loops their reference
 
 *Java speed task, 2026-12-11*, after the owner's S75 scored 999 on JBenchmark with FW89 and 2500

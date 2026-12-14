@@ -25,10 +25,11 @@ DECODERS = [
     # video
     'h264', 'hevc', 'mpeg4', 'h263', 'h263p', 'flv', 'msmpeg4v1', 'msmpeg4v2', 'msmpeg4v3',
     'mjpeg', 'vp8', 'vp6', 'vp6f', 'vp6a', 'mpeg1video', 'mpeg2video', 'theora', 'msvideo1',
-    # audio the player decodes itself, integer decoders only: AAC in mono and stereo, MP3 and
-    # AMR go to audiod's decoders, Vorbis to Tremor and Opus to libopus (services/video/src/pcm.c)
+    # audio the player decodes itself, integer decoders only: AAC, MP3 and AMR go to audiod's
+    # decoders, Vorbis to Tremor and Opus to libopus (services/video/src/pcm.c); not aac_fixed,
+    # the same as audiod's PacketVideo AAC but for more than two channels (about 190 KB)
     # (not mp2: its Layer I-III tables are 230 KB more, for MPEG-1 and DVB files)
-    'aac_fixed', 'flac', 'ac3_fixed',
+    'flac', 'ac3_fixed',
     'pcm_s16le', 'pcm_s16be', 'pcm_u8', 'pcm_s24le', 'pcm_alaw', 'pcm_mulaw', 'pcm_s24be',
     'pcm_s32le', 'pcm_s32be', 'pcm_f32le', 'pcm_f32be', 'pcm_s16le_planar', 'pcm_s8', 'pcm_dvd',
     'pcm_bluray', 'adpcm_ima_wav', 'adpcm_ms', 'adpcm_ima_qt', 'adpcm_swf',

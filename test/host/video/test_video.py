@@ -61,7 +61,7 @@ PAIRS = {
                     '320x240'),
     'webm-vp8-vorbis': ('webm', ['-c:v', 'libvpx', '-b:v', '400k'], ['-c:a', 'libvorbis'],
                         '320x240'),
-    # The engine's own sound decoders (pcm.c): Opus, FLAC, Vorbis, multichannel AAC, AC-3
+    # The engine's own sound decoders (pcm.c): Opus, FLAC, Vorbis, AC-3; 5.1 AAC plays silent
     'mp4-hevc-aac': ('mp4', ['-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params',
                              'log-level=error'], ['-c:a', 'aac'], '320x240'),
     'mkv-h264-opus': ('mkv', ['-c:v', 'libx264'], ['-c:a', 'libopus'], '320x240'),
@@ -81,7 +81,7 @@ NAMES = {'h263': 'H.263', 'mpeg4': 'MPEG-4', 'xvid': 'MPEG-4', 'h264': 'H.264', 
 CONTAINERS = {'3gp': '3GP', 'mp4': 'MP4', 'm4v': 'MP4', 'mov': 'MOV', 'avi': 'AVI', 'flv': 'FLV',
               'mkv': 'MKV', 'webm': 'WebM', 'ts': 'TS', 'mpg': 'MPEG', 'ogv': 'Ogg'}
 SOUNDS = {'mkv-h264-opus': ('Opus', 1), 'mkv-h264-opus51': ('Opus', 6),
-          'mkv-h264-flac': ('FLAC', 1), 'mkv-h264-aac51': ('AAC', 6),
+          'mkv-h264-flac': ('FLAC', 1),
           'mkv-h264-ac3': ('AC-3', 6), 'webm-vp8-vorbis': ('Vorbis', 1),
           'ts-h264-aac': ('AAC', 1), 'mpg-mpeg2-ac3': ('AC-3', 1),
           'ogv-theora-vorbis': ('Vorbis', 1), 'mp4-hevc-aac': ('AAC', 1)}
@@ -92,7 +92,9 @@ PROFILES = {
     'mp4-h264-baseline-aac': ('Constrained Baseline', '1.3', 'yuv420p', 'LC'),
     'mp4-h264-high-aac': ('High', '1.3', 'yuv420p', 'LC'),
     'mkv-h264-aac': ('High', '1.3', 'yuv420p', 'LC'),
-    'ts-h264-aac': ('High', '1.3', 'yuv420p', 'LC'),
+    # TS carries ADTS without an AudioSpecificConfig: only a decoder's probe would name the
+    # profile, and stereo AAC is audiod's, so none is shown.
+    'ts-h264-aac': ('High', '1.3', 'yuv420p', ''),
     '3gp-mpeg4-aac': ('Simple', '1', 'yuv420p', 'LC'),
     'm4v-xvid-aac': ('Advanced Simple', '5', 'yuv420p', 'LC'),
     'avi-xvid-mp3': ('Advanced Simple', '5', 'yuv420p', ''),
@@ -399,6 +401,15 @@ class Engine(unittest.TestCase):
                 if ch > 1:
                     self.assertEqual(int(kv['audio_channels']), ch)
                 self.check_sync(name, path)
+
+    def test_aac_5_1_silent(self):
+        # AAC with more than two channels has no decoder (audiod's PacketVideo AAC is stereo, and
+        # FFmpeg's aac_fixed is left out): the picture plays without sound.
+        path = make_clip('mkv-h264-aac51', seconds=3, size='176x144', flashes=True)
+        r, kv = run('info', path)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual((kv['audio'], kv['audio_channels'], kv['sound']), ('AAC', '6', '0'))
+        self.assertEqual((kv['w'], kv['h']), ('176', '144'))
 
     def test_stereo_track_before_5_1(self):
         # Moscow-style: a 5.1 AAC track first, a stereo one second, and a second video stream

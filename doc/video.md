@@ -28,7 +28,7 @@ stereo or mono to more channels, then the file's default track.
 - **One thread** (the engine, SCHED_FIFO priority 90, 64 KB stack) opens and probes the file,
   reads it through libavformat, decodes the picture with libavcodec and scales it into a view.
   `fw89_video_open` waits for the open's result on the caller's thread but runs none of it
-  there: probing opens decoders (an FLV's AAC builds its VLC tables with 12 KB on the stack),
+  there: probing opens decoders, which can build tables on the stack,
   which overflowed the UI thread's 16 KB on the phone (round 3, below). The app's 20 ms timer
   copies the newest picture straight into its image element (`fw89_video_frame`).
 - **The sound goes through audiod as a feed** ([audiod.md](audiod.md), "Feeds"): the engine
@@ -38,8 +38,9 @@ stereo or mono to more channels, then the file's default track.
   is read once.
 - **The engine's own sound decoders** (`services/video/src/pcm.c`) are integer ones, as the
   ARM926 has no FPU: Opus through libopus's fixed-point decoder (`third_party/codecs/opus`),
-  Vorbis through Tremor (audiod's), FLAC, multichannel AAC (`aac_fixed`) and AC-3
-  (`ac3_fixed`) through FFmpeg. FFmpeg's own Opus and Vorbis decoders are floating point and
+  Vorbis through Tremor (audiod's), FLAC and AC-3 (`ac3_fixed`) through FFmpeg. AAC is always
+  audiod's PacketVideo decoder, which takes mono and stereo: a track of more than two channels
+  plays silent (FFmpeg's `aac_fixed` was left out, 2026-12-14, as a second AAC decoder). FFmpeg's own Opus and Vorbis decoders are floating point and
   cost 7 to 9 times more (table below). More than two channels are mixed to stereo: front at
   full level, centre and surround at -3 dB, LFE left out, scaled so nothing clips.
 - **Reading:** the file is read through four 32 KB windows; libavformat's reads are served
@@ -713,7 +714,6 @@ listed first):
 | Part | Flash | Note |
 |---|---:|---|
 | HEVC decoder (8-bit, `-O2`) | 212 KB | 147 KB at `-Os`, 20 % slower |
-| AAC with more than two channels (`aac_fixed`, its SBR and PS, tables in flash) | 188 KB | stereo AAC goes to audiod |
 | Opus (libopus) | 106 KB | FFmpeg's float decoder: 151 KB with libswresample |
 | Transforms for AAC and AC-3 (`tx`, int32, up to 8192 points: patch 0006) | 58 KB | unpatched: 1.2 MB more static RAM |
 | TS, MPEG-PS and Ogg demuxers, the elementary-stream probes and parsers | 46 KB | |
@@ -741,7 +741,7 @@ windows (128 KB) and the views; "Memory" above.
   whole, seek, pause, another app taking the sound, files cut short, and a fuzz of each
   demuxer (`FW89_VIDEO_FUZZ=300` for 300 mutations each). Round 2: HEVC, TS, MPEG-PS with
   MPEG-2 and AC-3, Ogg Theora; A/V sync for the engine's own sound decoders (Opus in stereo
-  and 5.1, FLAC, Vorbis, 5.1 AAC and AC-3); a 5.1 track before a stereo one with a second
+  and 5.1, FLAC, Vorbis, 5.1 AAC (since 2026-12-14: silent) and AC-3); a 5.1 track before a stereo one with a second
   video stream and a cover (the stereo one plays, the first video shows); MP2 playing silent
   on the system clock; 10-bit HEVC refused; a 10 s GOP under a slowed decoder still showing a
   picture at least every 1.1 s when skipping non-references is sufficient. The QVGA pacing

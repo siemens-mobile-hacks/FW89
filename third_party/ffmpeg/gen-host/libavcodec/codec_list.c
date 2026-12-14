@@ -18,7 +18,6 @@ static const FFCodec * const codec_list[] = {
     &ff_vp6a_decoder,
     &ff_vp6f_decoder,
     &ff_vp8_decoder,
-    &ff_aac_fixed_decoder,
     &ff_ac3_fixed_decoder,
     &ff_flac_decoder,
     &ff_pcm_alaw_decoder,
