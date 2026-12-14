@@ -192,7 +192,7 @@ through boot.sh; `--card PATCHED` does the good and zeroed cases from the card.
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
 | Radio (GSM) | layer 1 and the Osmocom stack, receive and transmit | **on, receive only** (D38 amended 2026-12-10): the stack finds the network, reads its system information and the SIM, and camps without registering; nothing is transmitted (no RACH, no channel, no location update, no GPRS), the SIM is read-only, and calls are refused. `fw89 radio off` stops layer 1 ("SIM and radio", below) |
 | SIM | read and written by the stack | **read-only**: only commands that read reach the card |
-| Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), step 2 |
+| Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), volume level 10 of 20 (owner, 2026-12-13) |
 | `fw89 rww` | yes | no (it proves that code in flash runs while a partition is busy; a RAM boot's code is in SDRAM) |
 | Fonts | every range of `tools/fonts/fonts.toml`, CJK included, read in place from the flash | **no kana, kanji or Hangul** (the `flash_only` ranges; D66's owner amendment): such characters, in file names or tags, draw as missing glyphs; the CJK fallback fonts keep only the arrows the UI's strings use. About 1 MB less in SDRAM on the EL71 |
 | Boot image | one copy of the snowflake (deflated RGB565 plus alpha), put on the theme's glow in the heap while the boot or shutdown screen is up | the same (D66's owner amendment): storing it once instead of once per theme took 216 KB off the EL71 debug payload and 62 KB off the S75's |

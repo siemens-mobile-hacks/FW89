@@ -27,7 +27,7 @@ extern "C" {
 #define AUDIOD_EQ_DB_MAX  12 /* band gains -12 .. +12 dB */
 
 #ifdef FW89_RAMBOOT
-#define AUDIOD_VOLUME_DEFAULT 1 /* RAM boot starts at the lowest audible step (doc/ramboot.md) */
+#define AUDIOD_VOLUME_DEFAULT (AUDIOD_VOLUME_MAX / 2) /* RAM boot starts in the middle (doc/ramboot.md) */
 #else
 #define AUDIOD_VOLUME_DEFAULT (AUDIOD_VOLUME_MAX * 6 / 10)
 #endif
