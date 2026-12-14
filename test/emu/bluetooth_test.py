@@ -20,6 +20,7 @@ from PIL import Image
 from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
+from bt_nap import BODY  # noqa: E402
 from bt_peer import inquire, peer  # noqa: E402
 
 
@@ -41,6 +42,34 @@ def check_screen(phone, state, label=None):
         time.sleep(.25)
 
 
+def network(phone, connected):
+    start = phone.size()
+    if not emu_ok('serial', phone.name, '--send', r'fw89 net status\r', '--expect', 'net: OK',
+                  '--timeout', 15):
+        raise RuntimeError('net status failed')
+    lines = phone.log.read_bytes()[start:].decode(errors='replace')
+    print('bluetooth:', [line for line in lines.splitlines() if line.startswith('net:')])
+    if not connected and 'via 192.168.44.1' in lines:
+        raise RuntimeError('PAN route still active after disconnect')
+    for value in ('net: if bnep0 192.168.44.2/24 RUNNING', 'net: dns 192.168.44.1'):
+        if (value in lines) != connected:
+            raise RuntimeError(f'unexpected IP configuration for connected={connected}: {value}')
+
+
+def browse(phone):
+    start = phone.size()
+    if not emu_ok('serial', phone.name, '--send', r'fw89 browser fetch http://fw89.test/\r',
+                  '--expect', 'browser: OK', '--timeout', 15):
+        raise RuntimeError('could not start the browser')
+    result = phone.wait(re.compile(rb'browser: (?:loaded|failed) [^\r\n]+\r?\n'), start, 60)
+    if not result or f'status=200 bytes={len(BODY)} '.encode() not in result.group():
+        raise RuntimeError(f'PAN HTTP request failed: {result and result.group()}')
+    print('bluetooth:', result.group().decode().strip())
+    if not phone.wait(re.compile(rb'ui: shown browser/page keys '), result.end()):
+        raise RuntimeError('browser did not show page')
+    check_screen(phone, 'page')
+
+
 def walk(phone, path, addr):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError(f'UI did not start, see {phone.log}')
@@ -50,12 +79,12 @@ def walk(phone, path, addr):
     if err := phone.command('test-cfg trace=1 hold=1 noanim=1 lang=en theme=dark'):
         raise RuntimeError(err)
 
-    def keys(*sequence):
+    def keys(*sequence, expected='settings/bluetooth'):
         for key in sequence:
             if err := phone.key(key):
                 raise RuntimeError(err)
-        if phone.path != 'settings/bluetooth':
-            raise RuntimeError(f'expected Bluetooth settings, saw {phone.path}')
+        if phone.path != expected:
+            raise RuntimeError(f'expected {expected}, saw {phone.path}')
 
     # Settings is last in the debug menu, Bluetooth is last in Settings.
     keys('center', 'up', 'center', 'up', 'center')
@@ -75,6 +104,22 @@ def walk(phone, path, addr):
     keys('down', 'center')
     check_screen(phone, 'found')
     visible(both)
+
+    keys('down', 'down', 'center', expected='settings/bt-pin')
+    keys(*'3509', 'center')
+    check_screen(phone, 'rejected')
+    network(phone, False)
+    keys('center', expected='settings/bt-pin')
+    keys(*'1234', 'center')
+    check_screen(phone, 'connected')
+    network(phone, True)
+    browse(phone)
+    keys('end', expected='home')
+    # The menu remembers Settings. Returning to it keeps Disconnect selected.
+    keys('center', 'center')
+    keys('center')
+    check_screen(phone, 'found', 'disconnected')
+    network(phone, False)
     keys('up', 'center')
     check_screen(phone, 'off', 'disabled')
     visible(only_peer)
@@ -99,14 +144,14 @@ def main():
             flash = Path(tmp) / 'flash.bin'
             run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json',
                  '--base', base, '--image', out / 'fw89-el71.img', '--out', flash])
-        with peer(Path(tmp) / 'network') as (path, addr):
+        with peer(Path(tmp) / 'network', nap_pin='1234') as (path, addr):
             run(EMU + ['start', args.name, '--device', 'siemens-el71', '--flash', flash.resolve(),
-                       '--serial', '--bt-socket', path])
+                       '--serial', '--gsm', 'off', '--bt-socket', path])
             try:
                 walk(Phone(args.name, args.board), path, addr)
             finally:
                 emu_ok('stop', args.name)
-    print('PASS EL71 Bluetooth Settings, remote name, reverse discovery and power-off')
+    print('PASS EL71 Bluetooth discovery, PIN rejection and retry, PAN DNS/HTTP, disconnect and power-off')
 
 
 if __name__ == '__main__':

@@ -2,14 +2,28 @@
 # SPDX-License-Identifier: MIT
 """A named, discoverable virtual Bluetooth Classic peer for EL71 emulator tests.
 
-  python3 tools/emu/bt_peer.py --dir /tmp/fw89-bt-qa --name FW89-peer
+  python3 tools/emu/bt_peer.py --dir /tmp/fw89-bt-qa --name FW89-peer --nap-pin 1234
   python3 tools/emu/emu.py start ... --bt-socket /tmp/fw89-bt-qa/bt-server-bredr
   python3 tools/emu/bt_peer.py --dir /tmp/fw89-bt-qa --inquire
 
 Use an unused directory. The first command keeps the peer up until Ctrl-C. The
 last command connects a separate virtual controller and lists visible devices.
-Needs BlueZ btvirt with -s[path] (e.g. BlueZ a083e526 in upstream QEMU).
-No kernel Bluetooth interface or radio is used.
+Omit --nap-pin for discovery only. With it, the simulated NAP uses legacy
+PIN pairing, a single encrypted channel on PSM 15, and DHCP. Browse to
+http://fw89.test/ to fetch its synthetic page via DNS and the PAN router.
+It has no SDP, Internet forwarding, kernel Bluetooth interface or radio.
+
+Use BlueZ btvirt with -s[path] support. Set BTVIRT to its executable,
+or use the copy under pmb887x-emu-bt/build/bluez/emulator. To reproduce
+with pmb887x-emu b843c39334 and its QEMU BlueZ submodule a083e526, run
+the following from a fresh copy of qemu/third_party/bluez:
+
+  ./bootstrap
+  ./configure --enable-testing --disable-systemd --disable-udev --disable-obex \
+      --disable-cups --disable-client --disable-manpages
+  make -j4 emulator/btvirt
+  export BTVIRT="$PWD/emulator/btvirt"
+
 """
 
 import argparse
@@ -20,8 +34,10 @@ import struct
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+
+from bt_nap import serve_nap
 
 BUNDLED = Path('/workspace/pmb887x-emu-bt/build/bluez/emulator/btvirt')
 
@@ -92,7 +108,7 @@ def inquire(path):
 
 
 @contextmanager
-def peer(directory, name='FW89-peer', btvirt=None):
+def peer(directory, name='FW89-peer', btvirt=None, nap_pin=None):
     """Start a private BR/EDR network. Yield its H4 socket and the peer address."""
     exe = btvirt or os.environ.get('BTVIRT') or (BUNDLED if BUNDLED.is_file() else 'btvirt')
     name = name.encode()
@@ -117,7 +133,8 @@ def peer(directory, name='FW89-peer', btvirt=None):
                     command(sock, 0x0c13, name.ljust(248, b'\0'))  # Local Name
                     command(sock, 0x0c24, bytes.fromhex('0c0100'))  # Laptop
                     command(sock, 0x0c1a, b'\x03')  # Inquiry and page scan
-                    yield path, addr[::-1].hex(':')
+                    with serve_nap(sock, addr, nap_pin, read) if nap_pin else nullcontext():
+                        yield path, addr[::-1].hex(':')
             finally:
                 proc.terminate()
     finally:
@@ -133,6 +150,7 @@ def main():
     parser.add_argument('--dir', type=Path, required=True)
     parser.add_argument('--name', default='FW89-peer')
     parser.add_argument('--btvirt')
+    parser.add_argument('--nap-pin', help='offer a simulated network access point with this PIN')
     parser.add_argument('--inquire', action='store_true')
     args = parser.parse_args()
     if args.inquire:
@@ -140,7 +158,7 @@ def main():
             print(addr, name)
         return
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    with peer(args.dir, args.name, args.btvirt) as (path, addr):
+    with peer(args.dir, args.name, args.btvirt, args.nap_pin) as (path, addr):
         print(f'{args.name} {addr} ready at {path}', flush=True)
         signal.pause()
 
