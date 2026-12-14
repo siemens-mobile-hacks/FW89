@@ -4,13 +4,11 @@
 # The network stack (IPv4, TCP, UDP), the loopback device, the TUN the telephony app's
 # APN hands its IP packets to (third_party/osmocom/port/nuttx/osmo_tun.c), a small IPv4 routing
 # table and the DNS client. Included by the fw89 configurations (fw89.defconfig's neighbours),
-# not by nsh, which brings its own. The telephony app is the only user with a network beyond the
-# loopback: its PDP context is a TUN device, registered when its APN starts and given its
-# address, the default route and the interface flag IFF_UP when the network accepts the context
+# not by nsh, which brings its own. The telephony app registers a TUN when its APN starts. It receives
+# its address, the default route and the interface flag IFF_UP when the network accepts the context
 # (osmocom-bb's sm.c and apn_fsm.c, as on Linux).
 #
-# TUN: 1500-byte packets (the MTU is the packet size, TUN has no link header). A packet of
-# that size is 9 I/O buffers of the pool below.
+# The board configurations set the number and packet size of TUN/TAP interfaces.
 #
 # The driver's transmit side runs on the low priority work queue (tun_txavail_work), which
 # polls the stack for the next packet whenever the TUN's reader caught up: the work queue and
@@ -25,7 +23,7 @@
 # common code would want arm_netinitialize()); the loopback and /dev/net/tun register
 # themselves from NuttX's driver initialisation.
 #
-# NET_ROUTE: the default route the TUN port adds when the PDP context is up; /proc/net/route
+# NET_ROUTE: the default route the TUN port adds when the PDP context is up; /proc/net/route/ipv4
 # shows it (fw89 net status). NET_SOCKOPTS: SO_RCVTIMEO and friends for the browser's and the
 # test server's threads.
 #
@@ -59,5 +57,3 @@ CONFIG_ROUTE_IPv4_RAMROUTE=y
 CONFIG_ROUTE_MAX_IPv4_RAMROUTES=4
 CONFIG_SCHED_LPWORK=y
 CONFIG_SCHED_LPWORKSTACKSIZE=8192
-CONFIG_TUN_NINTERFACES=1
-CONFIG_NET_TUN_PKTSIZE=1500

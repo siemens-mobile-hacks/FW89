@@ -1,0 +1,32 @@
+diff --git a/drivers/net/tun.c b/drivers/net/tun.c
+--- a/drivers/net/tun.c
++++ b/drivers/net/tun.c
+@@ -929,3 +929,27 @@
+   work_cancel_sync(TUNWORK, &priv->work);
+-
++
++  /* A closing reader can leave both an unconsumed TX packet and an
++   * immediate reply to an incoming packet.  The worker has stopped and
++   * the interface is down.  Each queue took ownership of its chain via
++   * netdev_iob_clear(), independently of any current device buffer.
++   */
++
++  netdev_lock(&priv->dev);
++  if (priv->read_buf != NULL)
++    {
++      iob_free_chain(priv->read_buf);
++      priv->read_buf = NULL;
++      priv->read_d_len = 0;
++    }
++
++  if (priv->write_buf != NULL)
++    {
++      iob_free_chain(priv->write_buf);
++      priv->write_buf = NULL;
++      priv->write_d_len = 0;
++    }
++
++  netdev_iob_release(&priv->dev);
++  netdev_unlock(&priv->dev);
++
+   /* Remove the device from the OS */

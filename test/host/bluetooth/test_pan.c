@@ -1,0 +1,185 @@
+/* SPDX-License-Identifier: MIT */
+#include <assert.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <bluetooth/pan.h>
+#include <platform/pan_net.h>
+
+static const uint8_t local[] = {1, 2, 3, 4, 5, 6}, peer[] = {7, 8, 9, 10, 11, 12};
+static const uint8_t mac[] = {6, 5, 4, 3, 2, 1}, nap[] = {12, 11, 10, 9, 8, 7};
+static uint64_t now;
+static bool active, tx;
+static uint8_t out[1691], frame[PAN_FRAME], offer[343];
+static size_t frame_size;
+static int open_rc;
+
+uint64_t pan_net_time_ms(void) {
+	return now;
+}
+
+int pan_net_open(const uint8_t addr[6], const struct pan_lease *l) {
+	assert(!active && !memcmp(addr, mac, 6));
+	assert(l->address == 0xc0a82c02 && l->router == 0xc0a82c01 && l->mask == 0xffffff00);
+	assert(l->dns == l->server && l->server == l->router && l->seconds == 600);
+	active = open_rc == 0;
+	return open_rc;
+}
+
+void pan_net_close(void) {
+	assert(active);
+	active = false;
+}
+
+int pan_net_write(const uint8_t *data, size_t len) {
+	assert(active && len <= sizeof(frame));
+	memcpy(frame, data, len);
+	frame_size = len;
+	return 0;
+}
+
+int pan_net_read(uint8_t *data, size_t capacity) {
+	assert(active);
+	if (!tx)
+		return 0;
+	tx = false;
+	assert(frame_size <= capacity);
+	memcpy(data, frame, frame_size);
+	return (int)frame_size;
+}
+
+static int next(void) {
+	return bt_pan_next(out, sizeof(out));
+}
+
+static void prepare(void) {
+	static const uint8_t setup[] = {1, 1, 2, 0x11, 0x16, 0x11, 0x15};
+	static const uint8_t success[] = {1, 2, 0, 0};
+	assert(bt_pan_start(local, peer, 1691) == 0);
+	assert(bt_pan_start(local, peer, 1691) == -EBUSY);
+	assert(bt_pan_next(out, 100) == -EMSGSIZE);
+	assert(next() == 7 && !memcmp(out, setup, sizeof(setup)));
+	assert(next() == 0);
+	assert(!bt_pan_receive(success, sizeof(success)));
+	assert(next() == 343 && !memcmp(out + 7, mac, 6) && out[13] == 8);
+	assert(out[43] == 1 && out[43 + 242] == 1);
+}
+
+static void make_offer(unsigned type) {
+	/* Convert the current DHCP message into the NAP's general Ethernet reply. */
+	memcpy(offer, out, sizeof(offer));
+	memcpy(offer + 1, mac, 6);
+	memcpy(offer + 7, nap, 6);
+	uint8_t *ip = offer + 15, *udp = ip + 20, *b = udp + 8;
+	ip[10] = ip[11] = 0;
+	memcpy(ip + 12, (uint8_t[]){192, 168, 44, 1}, 4);
+	unsigned sum = 0;
+	for (int i = 0; i < 20; i += 2)
+		sum += ip[i] * 256 + ip[i + 1];
+	while (sum >> 16)
+		sum = (sum & 65535) + (sum >> 16);
+	ip[10] = ~sum >> 8;
+	ip[11] = ~sum;
+	udp[1] = 67;
+	udp[3] = 68;
+	b[0] = 2;
+	memcpy(b + 16, (uint8_t[]){192, 168, 44, 2}, 4);
+	uint8_t options[] = {53, 1, type, 54, 4, 192, 168, 44, 1, 1, 4, 255, 255, 255, 0,
+	                     3, 4, 192, 168, 44, 1, 6, 4, 192, 168, 44, 1, 51, 4, 0, 0, 2, 88, 255};
+	memcpy(b + 240, options, sizeof(options));
+}
+
+static void request(void) {
+	make_offer(2);
+	for (size_t n = 0; n < sizeof(offer); n++)
+		bt_pan_receive(offer, n);
+	assert(next() == 0);
+	offer[47] ^= 1;
+	assert(!bt_pan_receive(offer, sizeof(offer)) && next() == 0);
+	offer[47] ^= 1;
+	offer[43 + 244] = 255;
+	assert(!bt_pan_receive(offer, sizeof(offer)) && next() == 0);
+	offer[43 + 244] = 4;
+	assert(!bt_pan_receive(offer, sizeof(offer)));
+	assert(next() == 343 && out[43 + 242] == 3 && out[43 + 252] == 50);
+	make_offer(5);
+}
+
+static void packets(void) {
+	for (int type = 0; type <= 4; type++) {
+		if (type == 1)
+			continue;
+		uint8_t b[80] = {type};
+		unsigned at = 1;
+		if (type == 0 || type == 4) {
+			memcpy(b + at, mac, 6);
+			at += 6;
+		}
+		if (type == 0 || type == 3) {
+			memcpy(b + at, nap, 6);
+			at += 6;
+		}
+		b[at++] = 8;
+		b[at++] = 6;
+		for (unsigned len = 0; len < at; len++)
+			assert(bt_pan_receive(b, len) < 0);
+		assert(!bt_pan_receive(b, at + 28));
+		assert(frame_size == 42 && !memcmp(frame, mac, 6) && !memcmp(frame + 6, nap, 6));
+		assert(frame[12] == 8 && frame[13] == 6);
+	}
+	tx = true;
+	assert(next() == 43 && out[0] == 0 && !memcmp(out + 1, frame, frame_size));
+	uint8_t extension[33] = {0x82, 8, 6, 1, 0};
+	assert(!bt_pan_receive(extension, sizeof(extension)) && frame_size == 42);
+	extension[4] = 99;
+	assert(bt_pan_receive(extension, sizeof(extension)) == -EPROTO);
+	uint8_t filter[] = {1, 3, 0, 0};
+	assert(!bt_pan_receive(filter, sizeof(filter)));
+	assert(next() == 4 && !memcmp(out, (uint8_t[]){1, 4, 0, 0}, 4));
+}
+
+int main(void) {
+	char ip[16];
+	assert(bt_pan_start(local, peer, 128) == -EINVAL);
+	assert(next() == -ENOTCONN);
+	prepare();
+	assert(!bt_pan_ipv4(ip));
+	request();
+	assert(!bt_pan_receive(offer, sizeof(offer)));
+	assert(active && bt_pan_ipv4(ip) && !strcmp(ip, "192.168.44.2"));
+	packets();
+	now = 300000;
+	assert(next() == 343 && out[43 + 12] == 192);
+	make_offer(5);
+	assert(!bt_pan_receive(offer, sizeof(offer)));
+	now = 600000;
+	assert(next() == 343);
+	now = 900000;
+	assert(next() == -ETIMEDOUT);
+	bt_pan_stop();
+	assert(!active && !bt_pan_ipv4(ip));
+	prepare();
+	request();
+	open_rc = -ENOSPC;
+	assert(bt_pan_receive(offer, sizeof(offer)) == -ENOSPC);
+	bt_pan_stop();
+	assert(!active);
+	prepare();
+	request();
+	offer[43 + 242] = 6;
+	assert(bt_pan_receive(offer, sizeof(offer)) == -EADDRNOTAVAIL);
+	bt_pan_stop();
+	assert(!active);
+	prepare();
+	for (int i = 0; i < 3; i++) {
+		now += 10000;
+		assert(next() == 343);
+	}
+	now += 10000;
+	assert(next() == -ETIMEDOUT);
+	bt_pan_stop();
+	puts("PASS");
+	return 0;
+}

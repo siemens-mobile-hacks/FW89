@@ -2,10 +2,10 @@
 /*
  * fw89 net status: the network interfaces with their addresses and state, and the IPv4 routing
  * table, as lines for the console (doc/browser.md): /proc/net/<name> per device (NuttX's procfs
- * has no dev file) and /proc/net/route.
+ * has no dev file) and /proc/net/route/ipv4.
  *   net: if NAME ADDRESS/BITS STATE mtu N     every registered device (lo, the modem's TUN), its
  *                                            address and prefix, RUNNING, UP or DOWN, its MTU
- *   net: route TARGET/BITS via ROUTER         the routing table (/proc/net/route: one line
+ *   net: route TARGET/BITS via ROUTER         the routing table (/proc/net/route/ipv4: one line
  *                                            per route, "SEQ. TARGET NETMASK ROUTER"), "-" for none
  *   net: routes N
  *   net: dns ADDRESS                         the resolver's name servers (NuttX's DNS client),
@@ -79,7 +79,7 @@ static void interfaces(void) {
 	closedir(dir);
 }
 
-/* /proc/net/route: a header, then one line per route: "SEQ. TARGET NETMASK ROUTER". */
+/* /proc/net/route/ipv4: a header, then one line per route: "SEQ. TARGET NETMASK ROUTER". */
 static void routes(FILE *f) {
 	char line[128];
 	unsigned n = 0;
@@ -118,9 +118,9 @@ int net_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	interfaces();
-	f = fopen("/proc/net/route", "r");
+	f = fopen("/proc/net/route/ipv4", "r");
 	if (!f) {
-		printf("net: FAIL no /proc/net/route\n");
+		printf("net: FAIL no /proc/net/route/ipv4\n");
 		return -1;
 	}
 	routes(f);

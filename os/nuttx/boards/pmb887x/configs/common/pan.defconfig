@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# A second /dev/net/tun slot for the Bluetooth PAN TAP alongside the PDP TUN.
+# Both limits include the Ethernet header on a TAP (1500 + 14).
+CONFIG_NET_ETHERNET=y
+CONFIG_NET_ARP=y
+CONFIG_NET_ETH_PKTSIZE=1514
+CONFIG_TUN_NINTERFACES=2
+CONFIG_NET_TUN_PKTSIZE=1514

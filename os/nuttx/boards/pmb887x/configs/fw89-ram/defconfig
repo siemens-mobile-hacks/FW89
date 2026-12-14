@@ -10,6 +10,7 @@
 #include "card.defconfig"
 #include "fw89.defconfig"
 #include "net.defconfig"
+#include "pan.defconfig"
 #include "ram.defconfig"
 CONFIG_NDEBUG=y
 CONFIG_STACKCHECK_MARGIN=64

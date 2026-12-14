@@ -3,6 +3,8 @@
 #include "boardgen.defconfig"
 #include "fw89.defconfig"
 #include "net.defconfig"
+CONFIG_TUN_NINTERFACES=1
+CONFIG_NET_TUN_PKTSIZE=1500
 CONFIG_PMB887X_SGOLD_DIAG=y
 CONFIG_PMB887X_SGOLD_FULL=y
 CONFIG_PMB887X_FIQ_SELFTEST=y

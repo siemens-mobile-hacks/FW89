@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+enable_language(C)
+add_executable(test_bluetooth test_bluetooth.c
+	"${FW89_ROOT}/sdk/src/bluetooth.c" "${FW89_ROOT}/services/bluetooth/src/service.c"
+	"${FW89_ROOT}/services/bluetooth/src/link.c")
+target_include_directories(test_bluetooth PRIVATE "${FW89_ROOT}/sdk/include"
+	"${FW89_ROOT}/services/bluetooth/include" "${FW89_ROOT}/platform/include")
+target_compile_definitions(test_bluetooth PRIVATE _POSIX_C_SOURCE=200809L FW89_SDK_BLUETOOTH)
+target_compile_options(test_bluetooth PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+target_link_libraries(test_bluetooth PRIVATE pthread)
+add_test(NAME bluetooth.controller COMMAND test_bluetooth)
+
+add_executable(test_bluetooth_pan test_pan.c "${FW89_ROOT}/services/bluetooth/src/pan.c")
+target_include_directories(test_bluetooth_pan PRIVATE "${FW89_ROOT}/services/bluetooth/include"
+	"${FW89_ROOT}/platform/include")
+target_compile_options(test_bluetooth_pan PRIVATE -Wall -Wextra -Werror -UNDEBUG
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_bluetooth_pan PRIVATE -fsanitize=address,undefined)
+add_test(NAME bluetooth.pan COMMAND test_bluetooth_pan)
