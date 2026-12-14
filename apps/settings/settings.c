@@ -499,7 +499,7 @@ enum {
 	M_PHONE,
 	M_CARD,
 	M_RESCAN,
-#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#ifdef FW89_ERASE_DRIVES
 	M_ERASE,
 #endif
 	M_COUNT
@@ -510,7 +510,7 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		i++;
 	(void)s;
 	static char sub[2][40];
-#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#ifdef FW89_ERASE_DRIVES
 	if (i == M_ERASE) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_WARNING;
@@ -546,7 +546,7 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 	if (row >= M_CARD && !fw89_has_card_slot())
 		row++;
 	(void)s;
-#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#ifdef FW89_ERASE_DRIVES
 	if (row == M_ERASE) {
 		fw89_app_start("storage-setup", NULL);
 		return;

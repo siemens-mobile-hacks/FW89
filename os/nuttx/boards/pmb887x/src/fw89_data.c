@@ -40,10 +40,13 @@
 #include <hal/cfi.h>
 #include <platform/flashmap.h>
 
+#include <platform/sgold_storage.h>
+
 #include "fw89_data.h"
 
 #define DATA_DEV "/dev/data"
 #define DATA_PROG 16u
+#define FORMAT_POINT "/fw89format"
 
 struct data_mtd {
 	struct mtd_dev_s mtd;
@@ -217,39 +220,43 @@ static struct mtd_dev_s *data_mtd(void) {
  * stock file system"; boards/<board>.toml [[stock_ffs]]): ids= is what each volume's index holds
  * in the phone's drive table (F14), first= orders the mount's scan as the firmware's (W4), chunk=
  * is its piece size (a volume of larger pieces than chunk= does not mount). */
+static int mount_one(const struct fw89_board_stock_ffs *v) {
+	const char *shared = g_readonly ? NULL : flashmap_shares_partition(v->start, v->size);
+	unsigned protected = g_readonly ? 0 : flashmap_protected(v->start, v->size);
+	char options[160];
+	int n;
+
+	if (shared)
+		syslog(LOG_ERR, "data: %s shares a flash partition with %s: read-only\n", v->name,
+		        shared);
+	if (protected)
+		syslog(LOG_ERR, "data: %s has %u sectors the flash protects: read-only\n", v->name,
+		        protected);
+	n = snprintf(options, sizeof(options),
+	        "layout=%s,name=%s,base=0x%lx,blocks=%lu,ids=0x%lx,chunk=%u",
+	        v->sgold2 ? "sgold2" : "elka", v->name,
+	        (unsigned long)(v->start - fw89_board()->data_start),
+	        (unsigned long)(v->size / fw89_board()->flash_block), (unsigned long)v->ids, v->chunk);
+	if (v->records)
+		n += snprintf(options + n, sizeof(options) - n, ",records=%u", v->records);
+	if (v->first)
+		n += snprintf(options + n, sizeof(options) - n, ",first=%u", v->first);
+	if (shared || protected || g_readonly)
+		snprintf(options + n, sizeof(options) - n, ",ro");
+	int ret = nx_mount(DATA_DEV, v->mount, "sieffs", 0, options);
+	if (ret < 0)
+		syslog(LOG_ERR, "data: FAIL mount %s as %s %d\n", v->name, v->mount, ret);
+	return ret;
+}
+
 static int mount_stock(void) {
 	int failed = 0;
 
 	for (unsigned i = 0; i < fw89_board()->stock_ffs_count; i++) {
 		const struct fw89_board_stock_ffs *v = &fw89_board()->stock_ffs[i];
-		const char *shared = g_readonly ? NULL : flashmap_shares_partition(v->start, v->size);
-		unsigned protected = g_readonly ? 0 : flashmap_protected(v->start, v->size);
-		char options[160];
-		int n;
-
-		if (shared)
-			syslog(LOG_ERR, "data: %s shares a flash partition with %s: read-only\n", v->name,
-			        shared);
-		if (protected)
-			syslog(LOG_ERR, "data: %s has %u sectors the flash protects: read-only\n", v->name,
-			        protected);
-		n = snprintf(options, sizeof(options),
-		        "layout=%s,name=%s,base=0x%lx,blocks=%lu,ids=0x%lx,chunk=%u",
-		        v->sgold2 ? "sgold2" : "elka", v->name,
-		        (unsigned long)(v->start - fw89_board()->data_start),
-		        (unsigned long)(v->size / fw89_board()->flash_block), (unsigned long)v->ids, v->chunk);
-		if (v->records)
-			n += snprintf(options + n, sizeof(options) - n, ",records=%u", v->records);
-		if (v->first)
-			n += snprintf(options + n, sizeof(options) - n, ",first=%u", v->first);
-		if (shared || protected || g_readonly)
-			snprintf(options + n, sizeof(options) - n, ",ro");
-		int ret = nx_mount(DATA_DEV, v->mount, "sieffs", 0, options);
-		if (ret < 0) {
-			syslog(LOG_ERR, "data: FAIL mount %s as %s %d\n", v->name, v->mount, ret);
-			if (!strcmp(v->mount, "/data"))
-				failed = ret;
-		}
+		int ret = mount_one(v);
+		if (ret < 0 && !strcmp(v->mount, "/data"))
+			failed = ret;
 	}
 	if (!failed && g_readonly)
 		syslog(LOG_WARNING, "data: /data /cache /config the phone's FFS, read-only\n");
@@ -258,6 +265,97 @@ static int mount_stock(void) {
 		        "the phone's flash\n");
 	return failed;
 }
+
+#ifndef CONFIG_FW89_RAMBOOT
+/* Set once /data mounted; the stock layout or one FW89 volume. */
+static bool g_mounted;
+/* /dev/data exists: also with an unknown layout, which only an erase may write. */
+static bool g_registered;
+
+static int mount_single(const char *point, bool format) {
+	char options[48];
+	snprintf(options, sizeof(options), "layout=%s,name=%s%s",
+	        fw89_board_is(FW89_PHONE_S75) ? "sgold2" : "elka",
+	        g_layout == FLASHMAP_LEGACY_FFS ? "FFS" : "FFS_0", format ? ",format" : "");
+	return nx_mount(DATA_DEV, point, "sieffs", 0, options);
+}
+
+enum fw89_storage_state fw89_storage_state(void) {
+	if (g_readonly || !g_registered)
+		return FW89_STORAGE_IO;
+	if (g_layout == FLASHMAP_UNKNOWN)
+		return FW89_STORAGE_DAMAGED;
+	if (!g_mounted)
+		return FW89_STORAGE_IO;
+	return g_layout == FLASHMAP_STOCK ? FW89_STORAGE_STOCK : FW89_STORAGE_POOLED;
+}
+
+/* Settings > Storage > Erase drives (ui/port/sgold_format.c): the whole data region becomes one
+ * empty FW89 volume. Nothing is erased unless every volume unmounted. */
+static int reset(void) {
+	const struct fw89_board *b = fw89_board();
+	const struct flashmap_data *map = flashmap_data();
+	enum fw89_storage_state initial = fw89_storage_state();
+	unsigned count = g_layout == FLASHMAP_STOCK ? b->stock_ffs_count : 1;
+
+	if (initial == FW89_STORAGE_IO)
+		return -EIO;
+	if (flashmap_shares_partition(map->start, map->size) || flashmap_protected(map->start, map->size)) {
+		syslog(LOG_ERR, "data: erase: the region shares or protects blocks, nothing erased\n");
+		return -EIO;
+	}
+	if (initial != FW89_STORAGE_DAMAGED) {
+		for (unsigned i = 0; i < count; i++) {
+			const char *point = g_layout == FLASHMAP_STOCK ? b->stock_ffs[i].mount : "/data";
+			int ret = nx_umount2(point, 0);
+			if (ret < 0 && ret != -EINVAL && ret != -ENOENT) {
+				syslog(LOG_ERR, "data: erase: %s busy %d, nothing erased\n", point, ret);
+				while (i--) {
+					if ((g_layout == FLASHMAP_STOCK ? mount_one(&b->stock_ffs[i]) :
+					                                  mount_single("/data", false)) < 0)
+						g_mounted = false;
+				}
+				return ret;
+			}
+		}
+	}
+	g_mounted = false;
+	/* From here the whole region is FW89's single volume (writable()). */
+	g_layout = FLASHMAP_ERASED;
+	syslog(LOG_WARNING, "data: erasing %lu blocks at 0x%08lx\n", (unsigned long)map->blocks,
+	        (unsigned long)map->start);
+	int ret = data_erase(&g_data_mtd.mtd, 0, map->blocks);
+	if (ret < 0)
+		goto fail;
+	ret = mount_single(FORMAT_POINT, true);
+	if (!ret)
+		ret = nx_umount2(FORMAT_POINT, 0);
+	g_layout = FLASHMAP_SINGLE;
+	/* Check the new volume in an independent mount. */
+	if (!ret)
+		ret = mount_single(FORMAT_POINT, false);
+	if (!ret)
+		ret = nx_umount2(FORMAT_POINT, 0);
+	if (ret < 0)
+		goto fail;
+	syslog(LOG_WARNING, "data: erased, one empty volume of %lu blocks\n",
+	        (unsigned long)map->blocks);
+	return 0;
+fail:
+	syslog(LOG_ERR, "data: erase FAIL %d\n", ret);
+	return -EIO;
+}
+
+int fw89_storage_reset(void) {
+	static mutex_t lock = NXMUTEX_INITIALIZER;
+	int ret = nxmutex_trylock(&lock);
+	if (ret < 0)
+		return ret;
+	ret = reset();
+	nxmutex_unlock(&lock);
+	return ret;
+}
+#endif
 
 int fw89_data_mount(void) {
 #ifdef CONFIG_FS_TMPFS
@@ -270,10 +368,6 @@ int fw89_data_mount(void) {
 		return -ENODEV;
 #ifndef CONFIG_FW89_RAMBOOT
 	g_layout = flashmap_identify();
-	if (g_layout == FLASHMAP_UNKNOWN) {
-		syslog(LOG_ERR, "data: unknown or damaged layout, no writes\n");
-		return -EINVAL;
-	}
 #endif
 	int ret = register_mtddriver(DATA_DEV, mtd, 0755, NULL);
 	if (ret < 0) {
@@ -283,15 +377,18 @@ int fw89_data_mount(void) {
 #ifdef CONFIG_FW89_RAMBOOT
 	return mount_stock();
 #else
-	if (g_layout == FLASHMAP_STOCK)
-		return mount_stock();
+	g_registered = true;
+	if (g_layout == FLASHMAP_UNKNOWN) {
+		syslog(LOG_ERR, "data: unknown or damaged layout, no writes\n");
+		return -EINVAL;
+	}
+	if (g_layout == FLASHMAP_STOCK) {
+		ret = mount_stock();
+		g_mounted = ret == 0;
+		return ret;
+	}
 	const struct flashmap_data *map = flashmap_data();
-	char options[48];
-	snprintf(options, sizeof(options), "layout=%s,name=%s%s",
-	        fw89_board_is(FW89_PHONE_S75) ? "sgold2" : "elka",
-	        g_layout == FLASHMAP_LEGACY_FFS ? "FFS" : "FFS_0",
-	        g_layout == FLASHMAP_ERASED ? ",format" : "");
-	ret = nx_mount(DATA_DEV, "/data", "sieffs", 0, options);
+	ret = mount_single("/data", g_layout == FLASHMAP_ERASED);
 	if (ret < 0) {
 		syslog(LOG_ERR, "data: FAIL mount sieffs %d\n", ret);
 		return ret;
@@ -299,6 +396,7 @@ int fw89_data_mount(void) {
 	syslog(LOG_INFO, "data: /data sieffs, %lu blocks of %lu KiB at 0x%08lx\n",
 	        (unsigned long)map->blocks, (unsigned long)(map->block >> 10),
 	        (unsigned long)map->start);
+	g_mounted = true;
 	return OK;
 #endif
 }

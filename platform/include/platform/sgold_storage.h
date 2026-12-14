@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
-/* Installed S66 only. Cable boots never include the NOR writer. */
+/* Installed images only (the S66: fw89_sgold_storage.c; SGOLD2: fw89_data.c). RAM boots have
+ * neither. */
 enum fw89_storage_state {
 	FW89_STORAGE_STOCK,
 	FW89_STORAGE_POOLED,

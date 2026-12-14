@@ -151,6 +151,11 @@ endfunction()
 # RAM-boot payloads (tools/fw89.py build --ram, doc/ramboot.md): every layer sees FW89_RAMBOOT, as
 # hal/ and platform/ do through the NuttX board's Make.defs.
 option(FW89_RAMBOOT "RAM-boot payload" OFF)
+# Settings > Storage > Erase drives: installed images with a storage stack (not the S66 shell).
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_ERASE_DRIVES ON)
+	add_compile_definitions(FW89_ERASE_DRIVES=1)
+endif()
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1)
 	if(FW89_SGOLD_FULL)

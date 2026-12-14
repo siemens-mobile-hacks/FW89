@@ -273,6 +273,10 @@ emu_tests() {
 	emu_test settings 'el71 s75 s68' \
 		'^(defaults|changed|after restart|brightness|reset|volume|default volume|FAIL|PASS)' \
 		test/emu/settings_test.py --no-build
+	# Settings > Storage > Erase drives on the release image installed as the flasher kit does: the
+	# stock FFS, then one FW89 volume, each erased and mounted after a restart (key pauses: alone)
+	emu_test --alone erase-drives 'el71 s75 s68' '^(stock|cancel|erase|again|FAIL|PASS)' \
+		test/emu/erase_drives_test.py --no-build
 	# The IMEI from the OTP (doc/hw/imei.md) against the test IMEI the emulator was given, and
 	# *#06# opening About; the S75 also with its Spansion die
 	emu_test imei 'el71 s75 s68' '^(otp|spansion|FAIL|PASS)' test/emu/imei_test.py --no-build
@@ -368,7 +372,7 @@ emu_prepare() {
 # is made.
 declare -A NEEDED_BY=(
 	[sgold-full]='sgold-full sgold-audio sgold-storage sgold-format' [sgold-full-ram]='sgold-audio-ram sgold-full-ram'
-	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
+	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release erase-drives'
 	[debug]='! sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'

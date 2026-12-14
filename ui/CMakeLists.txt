@@ -51,6 +51,6 @@ target_link_libraries(fw89_ui PUBLIC fw89_sdk fw89_sdk_impl PRIVATE fw89_ui_asse
 	fw89_mediad fw89_safefile)
 target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
 add_dependencies(fw89_ui fw89_build_info_${FW89_BOARD})
-if(FW89_SGOLD_FULL AND NOT FW89_RAMBOOT)
+if(FW89_ERASE_DRIVES)
 	target_sources(fw89_ui PRIVATE port/sgold_format.c)
 endif()

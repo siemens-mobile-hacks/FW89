@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Settings > Storage > Erase drives on an installed SGOLD2 phone, in the emulator.
+
+Installs the release image on a copy of the user's fullflash as the flasher kit does
+(tools/flasher_ranges.py), so the stock FFS stays, boots it with the serial console and checks:
+  stock:   /data /cache /config are the phone's FFS;
+  cancel:  Erase drives, Next, then OK again (not #) erases nothing; Off-softkey cancels;
+  erase:   Next, # erases ("data: erased, one empty volume"), "ui: storage format 0";
+  single:  after a system reset /data is one FW89 volume ("data: /data sieffs");
+  again:   Erase drives on that volume works too, and /data is one volume after a reset.
+The instance is always stopped.
+
+  test/emu/erase_drives_test.py --board el71|s75|s68 [--name N] [--no-build]
+"""
+import argparse
+import os
+import re
+import sys
+import tempfile
+import time
+import tomllib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
+
+HOLD = 120
+PROMPT = rb'ui: storage settings\.drive_'
+STOCK = rb'data: /data /cache /config the phone\'s FFS'
+SINGLE = rb'data: /data sieffs, \d+ blocks'
+BOOTED = rb'fw89_main: bus OK'
+CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed|data: erase FAIL')
+
+
+class Failed(Exception):
+    pass
+
+
+def need(phone, pattern, start, what, timeout=60):
+    m = phone.wait(pattern, start, timeout)
+    if not m:
+        raise Failed(what)
+    return m
+
+
+def press(phone, key, pause=0.6):
+    if key in phone.keys:
+        phone.key(key, HOLD)
+    else:
+        emu_ok('key', phone.name, f'{key}:{HOLD}')
+    time.sleep(pause)
+
+
+def booted(phone, start, label):
+    need(phone, BOOTED, start, f'{label}: FW89 did not start', 180)
+    need(phone, rb'fw89_main: ui 0', start, f'{label}: the UI did not start', 120)
+    phone.release_end(start)
+    time.sleep(8)  # the UI's first screens
+
+
+
+
+def full_path(board):
+    """Phone memory, Memory card (a phone with a slot), Rescan music, Erase drives."""
+    card = tomllib.loads((ROOT / f'boards/{board}.toml').read_text()).get('card', {}).get('slot', True)
+    return ['center', 'up', 'center', '6'] + ['down'] * (3 if card else 2) + ['center']
+
+
+def open_erase(phone, keys):
+    """full_path(): Home > Menu > Settings (the last item) > 6 Storage > the last row, Erase drives.
+    Settings comes back where it was left (D20): after a cancel, Erase drives is still selected."""
+    start = len(phone.log())
+    for key in keys:
+        press(phone, key)
+    need(phone, PROMPT + rb'replace', start, 'Erase drives did not show its question', 20)
+    return start
+
+
+def cancel(phone):
+    start = open_erase(phone, full_path(phone.board))
+    press(phone, 'center')
+    need(phone, PROMPT + rb'confirm', start, 'Next did not ask for #', 20)
+    press(phone, 'center')
+    press(phone, 'soft_right')
+    need(phone, rb'ui: storage cancelled', start, 'Cancel did not close the screen', 20)
+    if re.search(PROMPT + rb'wait', phone.log()[start:]):
+        raise Failed('cancel: erased without #')
+    print('cancel: OK twice and Cancel erased nothing', flush=True)
+
+
+def erase(phone, label, keys):
+    start = open_erase(phone, keys)
+    press(phone, 'center')
+    need(phone, PROMPT + rb'confirm', start, f'{label}: Next did not ask for #', 20)
+    press(phone, 'kp_divide')
+    need(phone, PROMPT + rb'wait', start, f'{label}: # did not start the erase', 20)
+    m = need(phone, rb'ui: storage format (-?\d+)', start, f'{label}: the erase never ended', 900)
+    if m.group(1) != b'0':
+        raise Failed(f'{label}: the erase returned {m.group(1).decode()}')
+    need(phone, rb'data: erased, one empty volume of \d+ blocks', start,
+         f'{label}: no "data: erased" line')
+    need(phone, PROMPT + rb'done', start, f'{label}: no "done" screen')
+    phone.shot(f'{label}-done')
+    at = len(phone.log())
+    emu_ok('mon', phone.name, 'system_reset')
+    booted(phone, at, label)
+    need(phone, SINGLE, at, f'{label}: /data is not one FW89 volume after the restart', 5)
+    if re.search(STOCK, phone.log()[at:]):
+        raise Failed(f'{label}: the stock FFS still mounts')
+    print(f'{label}: erased, /data one FW89 volume after a restart', flush=True)
+
+
+def install(board, base, out):
+    """The kit's install files on a copy of base, as tools/flasher_ranges.py writes them."""
+    images = tomllib.loads((ROOT / 'boards/images.toml').read_text())['image']
+    image = next(n for n, i in images.items() if board in i['boards'])
+    img = ROOT / 'build' / image / f'fw89-{image}.img'
+    gen = ROOT / 'build' / image / 'gen' / f'flashmap-{board}.json'
+    private = out / 'private'
+    run([sys.executable, str(ROOT / 'tools/flasher_ranges.py'), '--board', board, '--base', str(base),
+         '--image', str(img), '--flashmap', str(gen), '--out', str(private)])
+    flash = bytearray(Path(base).read_bytes())
+    for f in sorted((private / 'install').iterdir()):
+        at = int(f.stem.split('_From_')[1], 16) << 16
+        data = f.read_bytes()
+        flash[at:at + len(data)] = data
+    path = out / 'flash.bin'
+    path.write_bytes(flash)
+    return path
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance name (default: erase-drives-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--shots', default=str(ROOT / 'tmp/erase-drives-shots'), help='screenshots')
+    a = p.parse_args()
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'erase_drives_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    if not a.no_build:
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
+    name = a.name or f'erase-drives-{a.board}'
+    failures = []
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
+        flash = install(a.board, Path(base).resolve(), Path(tmp))
+        phone = Phone(name, a.board, Path(a.shots))
+        run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
+        try:
+            booted(phone, 0, 'boot')
+            need(phone, STOCK, 0, 'stock: the phone\'s FFS did not mount', 5)
+            print('stock: /data /cache /config are the phone\'s FFS', flush=True)
+            cancel(phone)
+            erase(phone, 'erase', ['center'])
+            erase(phone, 'again', full_path(a.board))
+        except Failed as e:
+            failures.append(str(e))
+            phone.shot('failed')
+            print(phone.log()[-1500:].decode(errors='replace'), flush=True)
+        finally:
+            emu_ok('stop', name)
+    crash = CRASH.search(phone.log())
+    if crash:
+        failures.append(f'{crash.group(0).decode()} on the console')
+    for f in failures:
+        print(f'FAIL {a.board}: {f}')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: erase-drives')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()

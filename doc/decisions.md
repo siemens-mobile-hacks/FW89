@@ -3089,3 +3089,21 @@ after every step, so an interrupted write never needs the phone's key.
 The bootcore still checks the key against its own HASH, so the hook can open
 nothing that the phone's own key would not. Drivers carrying a phone's key are
 private and are not distributed. The S75 and S68 bootcores remain unchecked.
+
+## D96. Erase drives on every installed image
+
+Settings → Storage → Erase drives, until now only on the installed S66, is on
+every installed image: the EL71, E71, S75 and S68 too. It turns the whole data
+region into one empty FW89 volume, whether the phone's stock FFS or an FW89
+volume was there. The same screens and the same # confirmation as on the S66
+(`ui/port/sgold_format.c`); the SGOLD2 side is `fw89_data.c`. Nothing is erased
+unless every volume unmounts, or if a data block is chip-protected or shares a
+read-while-write partition with code FW89 runs. After it, the flasher kit's
+restore files no longer bring back the stock files: only the full backup does.
+
+RAM boots and the S66 shell keep it out (build flag `FW89_ERASE_DRIVES`): a RAM
+boot writes only the stock volumes, and the shell has no storage stack. SGOLD2
+phones never ask at start, unlike the S66: they format an erased region
+themselves, and an unknown layout still mounts nothing until Erase drives is
+chosen. Tested by `test/emu/erase_drives_test.py`.
+

@@ -29,7 +29,7 @@
 #include "ui/port.h"
 #include "ui/ui.h"
 #include "ui_assert.h"
-#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#ifdef FW89_ERASE_DRIVES
 #include "sgold_format.h"
 #endif
 
@@ -271,7 +271,7 @@ static int setup(void) {
 
 	keys_fd = open("/dev/keys", O_RDONLY | O_NONBLOCK);
 	bus = bus_open(BUS_EP_UI, 0);
-#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#ifdef FW89_ERASE_DRIVES
 	if (ui_format_setup()) {
 		if (keys_fd < 0)
 			return -ENODEV;
@@ -314,7 +314,7 @@ static void *ui_thread(void *arg) {
 	int wdt = watchdog_register("ui", WDT_TIMEOUT_MS);
 	for (;;) {
 		watchdog_beat(wdt);
-#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#ifdef FW89_ERASE_DRIVES
 		if (!frozen && ui_format_pending()) {
 			ui_format_run(keys_fd, wdt, bus);
 			continue;
@@ -326,7 +326,7 @@ static void *ui_thread(void *arg) {
 		struct input_event ev;
 		while (keys_fd >= 0 && read(keys_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
 			key_in(&ev);
-#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#ifdef FW89_ERASE_DRIVES
 			if (ui_format_pending())
 				break;
 #endif
