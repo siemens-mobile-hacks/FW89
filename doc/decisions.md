@@ -3111,3 +3111,25 @@ phones never ask at start, unlike the S66: they format an erased region
 themselves, and an unknown layout still mounts nothing until Erase drives is
 chosen. Tested by `test/emu/erase_drives_test.py`.
 
+
+## D97. Charge-only mode's power state and the charging log
+
+On the owner's EL71 (2026-12-14), switched off and charging (FW89's charge-only
+mode), the level only fell, while with the phone switched on it charged. The
+charger was detected (the charging screen showed). With a wall charger the stock
+programs no charge current either (only its USB stack does, [hw/charging.md](hw/charging.md)
+facts 15–17), so the difference is what FW89 draws in that mode.
+
+Charge-only mode now sets the power state the stock has at start
+(`power_charge_only()`): SUPPLY_ENABLE_1 = 0x0D ([hw/pmic.md](hw/pmic.md) fact 4;
+until now only the audio set-up wrote it, so charge-only mode kept the PMIC's
+reset value with VREG2B and VAUDREGB on) and the clock of the DSP that isn't
+booted gated (`dsp_park()`, as the stock gates it between jobs,
+[hw/dsp-boot.md](hw/dsp-boot.md) fact 13). Switching on boots the DSP and writes
+0x1D as before.
+
+Since the charger and the cable share the socket, powerd keeps a charging log on
+the phone, in every build: a line a minute while a charger is in, in either mode
+(`/data/powerd-charge.log`, at 64 KiB moved to `.old`). It is read with
+`fw89 powerd charge-log` or from the data drive. Whether the change is enough is
+only known from that log on the phone.
