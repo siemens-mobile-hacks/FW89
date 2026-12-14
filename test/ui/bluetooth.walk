@@ -34,6 +34,17 @@ key down
 key center
 expect settings/bt-pin
 shot pin-ru
+type 0567                    # leaving Settings clears a partial PIN
+key end
+expect home
+key center
+key center
+expect settings/bt-pin
+shot pin-ru
+key soft_right
+expect settings/bluetooth
+key center
+expect settings/bt-pin
 key center                   # no empty PIN
 expect settings/bt-pin
 type 0124
