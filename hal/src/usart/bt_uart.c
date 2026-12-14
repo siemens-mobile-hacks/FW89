@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <board.h>
 #include <hal/bluetooth.h>
@@ -27,11 +28,43 @@ static bool active;
 static uint8_t rx[RX_SIZE];
 static unsigned head, tail;
 static int fault;
+static uint32_t received, sent, fault_con;
+
+static void outport(char out[16]) {
+	uint8_t v;
+	int rc = hal_pmic_read(D1094XX_OUTPORT_CONTROL, &v);
+	if (rc < 0)
+		snprintf(out, 16, "err%d", rc);
+	else
+		snprintf(out, 16, "0x%02x", v);
+}
+
+void hal_bt_dump(const char *why) {
+	char pmic[16];
+	outport(pmic);
+	hal_log(HAL_LOG_ERR, "bt: dump %s active=%d fault=%d fault_con=%08lx rx=%lu tx=%lu ring=%u outport=%s",
+	        why, active, fault, (unsigned long)fault_con, (unsigned long)received,
+	        (unsigned long)sent, head - tail, pmic);
+	hal_log(HAL_LOG_ERR, "bt: usart1 clc=%08lx id=%08lx con=%08lx bg=%08lx fdv=%08lx fstat=%08lx",
+	        (unsigned long)USART_CLC(USART1), (unsigned long)USART_ID(USART1),
+	        (unsigned long)USART_CON(USART1), (unsigned long)USART_BG(USART1),
+	        (unsigned long)USART_FDV(USART1), (unsigned long)USART_FSTAT(USART1));
+	hal_log(HAL_LOG_ERR, "bt: usart1 fccon=%08lx fcstat=%08lx imsc=%08lx ris=%08lx rxfcon=%08lx txfcon=%08lx",
+	        (unsigned long)USART_FCCON(USART1), (unsigned long)USART_FCSTAT(USART1),
+	        (unsigned long)USART_IMSC(USART1), (unsigned long)USART_RIS(USART1),
+	        (unsigned long)USART_RXFCON(USART1), (unsigned long)USART_TXFCON(USART1));
+	hal_log(HAL_LOG_ERR, "bt: gpio rx%u=%08lx tx%u=%08lx rts%u=%08lx cts%u=%08lx",
+	        FW89_GPIO_BT_RX, (unsigned long)GPIO_PIN(FW89_GPIO_BT_RX),
+	        FW89_GPIO_BT_TX, (unsigned long)GPIO_PIN(FW89_GPIO_BT_TX),
+	        FW89_GPIO_BT_RTS, (unsigned long)GPIO_PIN(FW89_GPIO_BT_RTS),
+	        FW89_GPIO_BT_CTS, (unsigned long)GPIO_PIN(FW89_GPIO_BT_CTS));
+}
 
 /* In the IRQ or with IRQs masked. Leave the FIFO occupied when the ring
  * fills. Hardware deasserts RTS at six bytes, allowing two in flight. */
 static void drain(void) {
 	if (USART_CON(USART1) & (USART_CON_OE | USART_CON_FE)) {
+		fault_con = USART_CON(USART1);
 		fault = -EIO;
 		USART_IMSC(USART1) = 0;
 		return;
@@ -42,6 +75,7 @@ static void drain(void) {
 			return;
 		}
 		rx[head++ % RX_SIZE] = (uint8_t)USART_RXB(USART1);
+		received++;
 	}
 }
 
@@ -82,6 +116,7 @@ static void setup(uint32_t rate) {
 void hal_bt_close(void) {
 	if (!active)
 		return;
+	hal_log(HAL_LOG_INFO, "bt: close rx=%lu tx=%lu", (unsigned long)received, (unsigned long)sent);
 	hal_irq_disable(VIC_USART1_RX_IRQ);
 	USART_IMSC(USART1) = 0;
 	if (hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_LOW) < 0)
@@ -95,29 +130,46 @@ void hal_bt_close(void) {
 }
 
 int hal_bt_open(void) {
-	if (!fw89_board_is(FW89_PHONE_EL71))
+	if (!fw89_board_is(FW89_PHONE_EL71)) {
+		hal_log(HAL_LOG_ERR, "bt: open refused, board is not el71");
 		return -ENODEV;
+	}
 	if (active)
 		return -EBUSY;
-	uint32_t rate = hal_clock_fpi1_hz() / 16;
+	char pmic[16];
+	outport(pmic);
+	uint32_t fpi1 = hal_clock_fpi1_hz(), rate = fpi1 / 16;
+	hal_log(HAL_LOG_INFO, "bt: open fpi1=%lu rate=%lu div=%lu outport=%s",
+	        (unsigned long)fpi1, (unsigned long)rate, (unsigned long)(rate / BT_BAUD), pmic);
 	if (rate < BT_BAUD)
 		return -ERANGE;
 	int ret = hal_irq_attach(VIC_USART1_RX_IRQ, receive_irq, NULL);
-	if (ret < 0)
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "bt: irq attach %d", ret);
 		return ret;
+	}
 	hal_irq_disable(VIC_USART1_RX_IRQ);
 	ret = hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_LOW);
-	if (ret < 0)
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "bt: pmic outport 0x%02x write %d", RESET_LOW, ret);
 		return ret;
+	}
 	hal_msleep(10);
 	for (unsigned i = 0; i < sizeof(pins); i++)
 		saved[i] = GPIO_PIN(pins[i]);
+	hal_log(HAL_LOG_INFO, "bt: pins before rx=%08lx tx=%08lx rts=%08lx cts=%08lx",
+	        (unsigned long)saved[0], (unsigned long)saved[1], (unsigned long)saved[2],
+	        (unsigned long)saved[3]);
 	setup(rate);
 	head = tail = 0;
 	fault = 0;
+	fault_con = received = sent = 0;
 	active = true;
+	uint32_t cts_low = USART_FCSTAT(USART1);
 	ret = hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_HIGH);
 	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "bt: pmic outport 0x%02x write %d", RESET_HIGH, ret);
+		hal_bt_dump("reset-release");
 		hal_bt_close();
 		return ret;
 	}
@@ -125,11 +177,18 @@ int hal_bt_open(void) {
 	hal_msleep(80);
 	while (!(USART_FCSTAT(USART1) & USART_FCSTAT_CTS)) {
 		if (hal_stm_us() - start >= STALL_US) {
+			hal_log(HAL_LOG_ERR, "bt: no CTS %lu us after reset release (fcstat in reset %08lx)",
+			        (unsigned long)(hal_stm_us() - start), (unsigned long)cts_low);
+			hal_bt_dump("cts");
 			hal_bt_close();
 			return -ETIMEDOUT;
 		}
 		hal_msleep(1);
 	}
+	outport(pmic);
+	hal_log(HAL_LOG_INFO, "bt: CTS after %lu us (fcstat in reset %08lx) fstat=%08lx outport=%s",
+	        (unsigned long)(hal_stm_us() - start), (unsigned long)cts_low,
+	        (unsigned long)USART_FSTAT(USART1), pmic);
 	USART_IMSC(USART1) = USART_IMSC_RX;
 	hal_irq_enable(VIC_USART1_RX_IRQ);
 	return 0;
@@ -143,11 +202,15 @@ int hal_bt_write(const uint8_t *data, size_t size) {
 	for (size_t i = 0; i < size; i++) {
 		uint32_t start = hal_stm_us();
 		while (((USART_FSTAT(USART1) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT) >= FIFO_SIZE) {
-			if (hal_stm_us() - start >= STALL_US)
+			if (hal_stm_us() - start >= STALL_US) {
+				hal_log(HAL_LOG_ERR, "bt: tx stalled at byte %u of %u", (unsigned)i, (unsigned)size);
+				hal_bt_dump("tx");
 				return -ETIMEDOUT;
+			}
 			hal_udelay(20);
 		}
 		USART_TXB(USART1) = data[i];
+		sent++;
 	}
 	return 0;
 }
@@ -173,6 +236,10 @@ int hal_bt_read(uint8_t *data, size_t size) {
 }
 
 #else
+void hal_bt_dump(const char *why) {
+	(void)why;
+}
+
 int hal_bt_open(void) {
 	return -ENODEV;
 }

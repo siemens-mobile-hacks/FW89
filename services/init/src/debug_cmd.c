@@ -594,6 +594,7 @@ static const struct {
         {"java", java_cmd, false},
 #endif
         {"net", net_cmd, false},
+        {"bt", bt_cmd, false},
         {"httpd", httpd_cmd, false},
         {"stack", stack_cmd, false},
         {"heap", heap_cmd, false},

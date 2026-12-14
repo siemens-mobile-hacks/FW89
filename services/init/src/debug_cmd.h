@@ -48,6 +48,7 @@ int powerd_cmd(int argc, char *argv[]);
 int svc_test(int argc, char *argv[]);
 int java_cmd(int argc, char *argv[]);
 int net_cmd(int argc, char *argv[]);
+int bt_cmd(int argc, char *argv[]);
 int httpd_cmd(int argc, char *argv[]);
 int cpu_info_cmd(int argc, char *argv[]);
 int cpu_cmd(int argc, char *argv[]);

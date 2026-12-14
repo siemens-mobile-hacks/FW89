@@ -12,3 +12,5 @@ void platform_bt_close(void);
 int platform_bt_write(const uint8_t *data, size_t size);
 /* Nonblocking, up to size bytes. Zero means empty, negative means error. */
 int platform_bt_read(uint8_t *data, size_t size);
+/* Log the transport counters, USART1, pin and PMIC OUTPORT registers. */
+void platform_bt_dump(const char *why);

@@ -68,6 +68,12 @@ int hal_pmic_write(uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+int hal_pmic_read(uint8_t reg, uint8_t *value) {
+	assert(reg == D1094XX_OUTPORT_CONTROL);
+	*value = (uint8_t)reset;
+	return 0;
+}
+
 int hal_irq_attach(int irq, hal_irq_handler_t handler, void *arg) {
 	assert(irq == VIC_USART1_RX_IRQ && !arg);
 	irq_handler = handler;

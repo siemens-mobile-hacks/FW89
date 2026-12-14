@@ -47,6 +47,10 @@ int platform_bt_open(void) {
 	return 0;
 }
 
+void platform_bt_dump(const char *why) {
+	(void)why;
+}
+
 void platform_bt_close(void) {
 	closed++;
 }

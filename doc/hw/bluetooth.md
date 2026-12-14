@@ -43,3 +43,13 @@ The test `hal.test_bluetooth_uart` exercises the transport on simulated
 registers. The emulator returned a Bluetooth address through the integrated
 service. No physical EL71 was tested. Real power rail requirements, vendor
 initialization, controller sleep and Bluetooth voice routing remain unverified.
+
+## Diagnostics
+
+Opening logs the FPI1 clock, divider, PMIC OUTPORT readback and the four
+pins' prior settings, then the time to CTS. Any transport failure (no CTS,
+PMIC write, transmit stall, framing or overrun) logs `bt: dump` lines with
+the byte counters, USART1 registers, pin registers and OUTPORT. The
+service logs each setup step, any HCI status code or non-H4 bytes, and the
+final error. `fw89 bt on|off|status|dump` drives the same service from the
+debug console.

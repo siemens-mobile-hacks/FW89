@@ -123,8 +123,15 @@ static int receive(struct packet *p, uint32_t deadline, bool closing, bool idle)
 	rc = read_bytes(h + idle, sizeof(h) - idle, deadline, closing);
 	if (rc)
 		return rc;
-	if (h[0] != 4)
+	if (h[0] != 4) {
+		uint8_t more[16];
+		int n = platform_bt_read(more, sizeof(more));
+		printf("bluetooth: not an H4 event: %02x %02x %02x +", h[0], h[1], h[2]);
+		for (int i = 0; i < n; i++)
+			printf(" %02x", more[i]);
+		printf("\n");
 		return -EPROTO;
+	}
 	p->event = h[1];
 	p->len = h[2];
 	rc = read_bytes(p->data, p->len, deadline, closing);
@@ -150,12 +157,22 @@ static int command(unsigned op, const uint8_t *params, uint8_t len, struct packe
 		bool status = reply->event == STATUS;
 		if (!status && reply->event != COMPLETE)
 			continue;
-		if (reply->len < 4)
+		if (reply->len < 4) {
+			printf("bluetooth: cmd %04x short event %u len %u\n", op, reply->event, reply->len);
 			return -EPROTO;
+		}
 		const uint8_t *a = reply->data + (status ? 2 : 1);
-		if ((a[0] | ((unsigned)a[1] << 8)) == op)
-			return reply->data[status ? 0 : 3] ? -EIO : 0;
+		if ((a[0] | ((unsigned)a[1] << 8)) == op) {
+			uint8_t code = reply->data[status ? 0 : 3];
+			if (code)
+				printf("bluetooth: cmd %04x %s hci status 0x%02x\n", op,
+				       status ? "command-status" : "complete", code);
+			return code ? -EIO : 0;
+		}
+		printf("bluetooth: cmd %04x got reply for %04x\n", op, a[0] | ((unsigned)a[1] << 8));
 	}
+	if (rc)
+		printf("bluetooth: cmd %04x failed %d\n", op, rc);
 	return rc;
 }
 
@@ -165,12 +182,15 @@ static int setup(void) {
 	static const uint8_t phone[] = {4, 2, 0};
 	static const uint8_t inquiry_scan = 3;
 	int rc = command(RESET, NULL, 0, &p);
+	printf("bluetooth: hci reset %d\n", rc);
 	if (!rc)
 		rc = command(READ_ADDRESS, NULL, 0, &p);
 	if (rc)
 		return rc;
-	if (p.event != COMPLETE || p.len != 10)
+	if (p.event != COMPLETE || p.len != 10) {
+		printf("bluetooth: read address event %u len %u\n", p.event, p.len);
 		return -EPROTO;
+	}
 	pthread_mutex_lock(&lock);
 	address(snapshot.address, p.data + 4);
 	memcpy(request.local, p.data + 4, 6);
@@ -180,6 +200,7 @@ static int setup(void) {
 		rc = command(WRITE_CLASS, phone, sizeof(phone), &p);
 	if (!rc)
 		rc = command(WRITE_SCAN, &inquiry_scan, 1, &p);
+	printf("bluetooth: setup %d\n", rc);
 	return rc;
 }
 
@@ -267,7 +288,9 @@ static int discover(void) {
 
 static void *worker(void *arg) {
 	(void)arg;
+	printf("bluetooth: power on\n");
 	int rc = platform_bt_open();
+	printf("bluetooth: transport open %d\n", rc);
 	if (!rc)
 		rc = setup();
 	while (!rc) {
@@ -302,6 +325,10 @@ static void *worker(void *arg) {
 		if (rc || state() == BT_STOPPING)
 			break;
 		rc = discover();
+	}
+	if (rc && rc != -ECANCELED) {
+		printf("bluetooth: stopped with error %d\n", rc);
+		platform_bt_dump("service");
 	}
 	if (!rc || rc == -ECANCELED) {
 		struct packet p;

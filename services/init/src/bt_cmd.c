@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * fw89 bt [status|on|off|dump]: the Bluetooth service from the console, the same calls as
+ * Settings → Bluetooth. "on" waits up to 5 s for Ready or Error. "dump" logs the transport
+ * counters and the USART1, pin and PMIC OUTPORT registers.
+ *   bt: state NAME error N link NAME link_error N devices N
+ *   bt: OK | bt: FAIL <reason>
+ */
+#include <bluetooth/service.h>
+#include <platform/bluetooth.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "debug_cmd.h"
+
+static const char *const states[] = {"off", "starting", "ready", "scanning", "stopping", "error"};
+static const char *const links[] = {"disconnected", "connecting",    "pairing", "configuring",
+                                    "connected",    "disconnecting", "error"};
+
+static enum bt_state show(void) {
+	struct bluetooth_status s;
+	bluetooth_status(&s);
+	printf("bt: state %s error %d link %s link_error %d devices %u\n", states[s.state], s.error,
+	       links[s.link], s.link_error, s.count);
+	return s.state;
+}
+
+int bt_cmd(int argc, char *argv[]) {
+	const char *sub = argc > 1 ? argv[1] : "status";
+	if (!bluetooth_supported()) {
+		printf("bt: FAIL not on this board\n");
+		return 1;
+	}
+	if (!strcmp(sub, "status")) {
+		show();
+	} else if (!strcmp(sub, "dump")) {
+		platform_bt_dump("console");
+	} else if (!strcmp(sub, "on") || !strcmp(sub, "off")) {
+		bool on = !strcmp(sub, "on");
+		int rc = bluetooth_enable(on);
+		if (rc) {
+			printf("bt: FAIL enable %d\n", rc);
+			return 1;
+		}
+		struct timespec step = {.tv_nsec = 100000000L};
+		for (int i = 0; i < 50; i++) {
+			enum bt_state s = show();
+			if (on ? s == BT_READY || s == BT_ERROR : s == BT_OFF)
+				break;
+			nanosleep(&step, NULL);
+		}
+	} else {
+		printf("bt: FAIL usage: bt [status|on|off|dump]\n");
+		return 1;
+	}
+	printf("bt: OK\n");
+	return 0;
+}

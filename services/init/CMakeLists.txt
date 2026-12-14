@@ -36,7 +36,9 @@ if(NOT FW89_SGOLD_FULL)
 		src/net_cmd.c
 		src/httpd.c
 		src/httpd_tls.c
+		src/bt_cmd.c
 	)
+	target_link_libraries(fw89_init PUBLIC fw89_bluetooth)
 endif()
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
 	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon fw89_powerd fw89_obexd)
