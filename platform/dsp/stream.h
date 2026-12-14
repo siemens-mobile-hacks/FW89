@@ -45,6 +45,10 @@ struct dsp_stock_entry {
 
 /* The first entry of type in the stock region: 0, -ENOENT or -EBADMSG as dsp_stream_find(). */
 int dsp_stock_entry(const uint8_t *region, size_t size, uint16_t type, struct dsp_stock_entry *e);
+/* The nth (from 0) entry of TYPE: an install file for several phones holds one audio script per
+ * phone. */
+int dsp_stock_entry_nth(
+        const uint8_t *region, size_t size, uint16_t type, unsigned nth, struct dsp_stock_entry *e);
 
 /*
  * Finds the DSP stream entry in the stock region at region (size bytes). Returns 0, -ENOENT

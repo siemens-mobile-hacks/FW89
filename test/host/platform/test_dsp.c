@@ -226,9 +226,39 @@ static void test_personalities(void) {
 	}
 }
 
+/* An install file for two phones: one DSP stream, then one audio script per phone. */
+static void test_entry_nth(void) {
+	static uint8_t r[0x400];
+	struct dsp_stock_entry e;
+
+	make_region(r, sizeof(r));
+	r[6] = 3;
+	for (unsigned i = 1; i < 3; i++) {
+		uint8_t *x = r + 0x10 + i * 0x40;
+		uint32_t offset = 0x200 + i * 0x40, length = 0x20;
+		memset(x, 0, 0x40);
+		memcpy(x, "audio-script", 12);
+		x[0x10] = 4;
+		x[0x12] = (uint8_t)i;
+		memcpy(x + 0x14, &offset, 4);
+		memcpy(x + 0x18, &length, 4);
+	}
+	CHECK_INT(dsp_stock_entry_nth(r, sizeof(r), DSP_STOCK_AUDIO_SCRIPT, 0, &e), 0);
+	CHECK_INT(e.extra, 1);
+	CHECK(e.data == r + 0x240);
+	CHECK_INT(dsp_stock_entry_nth(r, sizeof(r), DSP_STOCK_AUDIO_SCRIPT, 1, &e), 0);
+	CHECK_INT(e.extra, 2);
+	CHECK(e.data == r + 0x280);
+	CHECK_INT(dsp_stock_entry_nth(r, sizeof(r), DSP_STOCK_AUDIO_SCRIPT, 2, &e), -ENOENT);
+	CHECK_INT(dsp_stock_entry(r, sizeof(r), DSP_STOCK_AUDIO_SCRIPT, &e), 0);
+	CHECK_INT(e.extra, 1);
+	CHECK_INT(dsp_stock_entry_nth(r, sizeof(r), DSP_STOCK_STREAM, 1, &e), -ENOENT);
+}
+
 int main(void) {
 	test_sha256();
 	test_stream();
+	test_entry_nth();
 	test_search();
 	test_personalities();
 	return check_result("dsp");

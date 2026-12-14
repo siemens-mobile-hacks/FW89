@@ -25,6 +25,11 @@ static uint32_t le32(const uint8_t *p) {
 }
 
 int dsp_stock_entry(const uint8_t *region, size_t size, uint16_t type, struct dsp_stock_entry *e) {
+	return dsp_stock_entry_nth(region, size, type, 0, e);
+}
+
+int dsp_stock_entry_nth(
+        const uint8_t *region, size_t size, uint16_t type, unsigned nth, struct dsp_stock_entry *e) {
 #ifdef FW89_INSTALLED_INDEX
 	region = installed_index(region, &size);
 #endif
@@ -40,7 +45,7 @@ int dsp_stock_entry(const uint8_t *region, size_t size, uint16_t type, struct ds
 		const uint8_t *x = region + INDEX_HEADER + (size_t)i * ENTRY_SIZE;
 		uint32_t offset = le32(x + 0x14), length = le32(x + 0x18);
 
-		if (dsp_le16(x + 0x10) != type)
+		if (dsp_le16(x + 0x10) != type || nth-- > 0)
 			continue;
 		if (offset > size || length > size - offset)
 			return -EBADMSG;

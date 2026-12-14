@@ -183,11 +183,18 @@ static int find_script(void) {
 
 	if (fw89_board()->audio_script_hashes == 0)
 		return -ENOENT;
-	ret = dsp_stock_entry((const uint8_t *)FW89_FLASH_STOCK_START, FW89_FLASH_STOCK_SIZE,
-	        DSP_STOCK_AUDIO_SCRIPT, &e);
-
-	if (ret == 0)
-		return ((uintptr_t)e.data & 1u) == 0 && accepted(e.data, e.size) ? 0 : -EACCES;
+	/* One script per phone of the install file: the first that this board accepts. */
+	unsigned n = 0;
+	for (;; n++) {
+		ret = dsp_stock_entry_nth((const uint8_t *)FW89_FLASH_STOCK_START, FW89_FLASH_STOCK_SIZE,
+		        DSP_STOCK_AUDIO_SCRIPT, n, &e);
+		if (ret != 0)
+			break;
+		if (((uintptr_t)e.data & 1u) == 0 && accepted(e.data, e.size))
+			return 0;
+	}
+	if (ret == -ENOENT && n > 0)
+		return -EACCES;
 #ifdef FW89_RAMBOOT
 	return find_ramboot_script();
 #else

@@ -8,6 +8,7 @@ dependencies (`pnpm --dir tools/fw89img install --frozen-lockfile`).
 tools/fw89img/fw89img inspect FULLFLASH [--board B] [--json]
 tools/fw89img/fw89img mkimage --board B --elf ELF --out IMG [--version X.Y.Z] [--git-id HEX] [--dirty] [--debug]
 tools/fw89img/fw89img build-flash --board B --base FULLFLASH --image IMG [--out OUT] [--data-image LFS.bin]
+    [--also BOARD=FULLFLASH ...] [--install-out FILE]
 tools/fw89img/fw89img verify --board B --base FULLFLASH --flash FLASH
 ```
 
@@ -27,6 +28,15 @@ both `--flashmap` and `--board`, the board names must match. Errors print
 - Output is written to `OUT.partial-<pid>`, read back and checked, then renamed to `OUT`. On any
   error the partial file is deleted, so a failed run leaves no new output.
 - `build-flash` without `--out` runs every check and writes nothing.
+- `--also BOARD=FULLFLASH` names another phone of the same image (boards/images.toml) and that
+  phone's own backup: the backup is checked like the base (step 1), and its accepted audio
+  script joins the stock region as a further type 4 entry. FW89 takes the first script its
+  board accepts (`platform/dsp/routing.c`), so the stock region serves every phone named. The
+  rest of the stock region (DSP stream, NTC table) is the same bytes on the EL71 and the E71.
+- `--install-out FILE` writes the image's regions from the start of fw to the end of crashlog
+  (on the ELKA image 0xA0080000-0xA0FFFFFF, flash offset 0x80000) as one file to write at fw's
+  start. It leaves the data region and the kept regions alone. With `--also` the same file
+  installs on every phone named.
 - The kept regions (BCORE, EELITE, EEFULL) of every flash written are compared byte for byte with
   the base, after writing.
 

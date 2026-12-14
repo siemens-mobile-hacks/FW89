@@ -5,6 +5,7 @@
   tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
+                      [--also BOARD=FULLFLASH ...] [--install-out FILE]
                       [--no-samples] [--stock-midi-bank]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
                       [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [--stock-midi-bank]
@@ -814,7 +815,7 @@ def stage_data(board, debug, data_dir, samples, stage=None):
 
 
 def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=None,
-               midi_bank=False):
+               midi_bank=False, also=(), install_out=None):
     """SAMPLES (the CLI's default) adds assets/samples to /data; direct callers opt in. FLASH
     (default OUT/flash.bin) names the output; the data image and its staging directory are
     named after it (FLASH's stem + -data.img, -data-staging) unless it is the default."""
@@ -837,15 +838,18 @@ def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=N
             data = ['--data-image', make_data_image(board, debug, src, data_img)]
         except BuildError as e:
             raise BuildError(f'{e}; --no-samples leaves the samples out' if samples else e)
+    extra = [x for other in also for x in ('--also', other)]
+    if install_out:
+        extra += ['--install-out', Path(install_out).resolve()]
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', img, '--out', flash] + data + (['--stock-midi-bank'] if midi_bank else []))
+         '--image', img, '--out', flash] + data + (['--stock-midi-bank'] if midi_bank else []) + extra)
     log(f'{flash.relative_to(ROOT) if flash.is_relative_to(ROOT) else flash}')
     return flash
 
 
 def cmd_flash(a):
-    if a.out and len(a.board) != 1:
-        raise BuildError('--out takes one --board')
+    if (a.out or a.also or a.install_out) and len(a.board) != 1:
+        raise BuildError('--out, --also and --install-out take one --board')
     if 's66' in a.board and (a.debug or a.config != 'fw89' or a.data_dir or a.stock_midi_bank):
         raise BuildError('S66 fullflash requires release fw89 and preserves stock data')
     for board in a.board:
@@ -861,7 +865,8 @@ def cmd_flash(a):
             log(f'{target}')
             continue
         make_flash(board, a.debug, a.config, base_for(board, a.base),
-                   a.data_dir, not a.no_samples, a.out, a.stock_midi_bank)
+                   a.data_dir, not a.no_samples, a.out, a.stock_midi_bank,
+                   a.also or (), a.install_out)
 
 
 def cmd_mkdata(a):
@@ -953,6 +958,10 @@ def main():
                     help='copy the stock MIDI bank from the fullflash into the stock region (D75)')
     sp.add_argument('--no-samples', action='store_true',
                     help='leave the sample music (assets/samples) out of /data/music/samples')
+    sp.add_argument('--also', action='append', metavar='BOARD=FULLFLASH',
+                    help="another phone of the image: its backup's audio script joins the stock region")
+    sp.add_argument('--install-out', metavar='FILE',
+                    help='also write the install file (fw to the end of crashlog), one for every phone given')
     sp.add_argument('--out', type=Path, metavar='FILE',
                     help='the flash (default OUT/flash.bin); its data image and staging '
                     'directory are named after it')

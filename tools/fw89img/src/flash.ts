@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Building and checking flashes in memory. File handling is in cli.ts.
-import { type Board, keptRegions, offsetOf, regionOf } from './board.ts';
+import { type Board, IMAGE_KINDS, keptRegions, offsetOf, regionOf } from './board.ts';
 import { streamStartsAt, walkStream } from './dsp.ts';
 import { checkImage } from './header.ts';
 import { type StockBlob, TYPE_AUDIO_SCRIPT, TYPE_DSP_STREAM, TYPE_MIDI_BANK, TYPE_NTC_TABLE, buildStock } from './stock.ts';
@@ -263,18 +263,49 @@ export function mismatchText(m: KeptMismatch[]): string {
 	return m.map((x) => `kept region ${x.region} differs from the base in ${x.count} bytes, the first at ${hex(x.first)}`).join('; ');
 }
 
+// Another phone of the same image and its own backup: its audio script joins the stock region,
+// so that one install file serves both phones (the runtime takes the script its board accepts).
+export interface OtherPhone {
+	base: Uint8Array;
+	board: Board;
+}
+
+export function otherScript(other: OtherPhone, board: Board, blobs: StockBlob[]): StockBlob | undefined {
+	if (!board.image || other.board.image !== board.image)
+		fail(`board "${other.board.name}" doesn't share board "${board.name}"'s image: one install file can't serve both`);
+	for (const kind of IMAGE_KINDS) {
+		const a = regionOf(board, kind), b = regionOf(other.board, kind);
+		if (a.start !== b.start || a.size !== b.size)
+			fail(`boards "${board.name}" and "${other.board.name}" place region ${kind} differently`);
+	}
+	checkBase(other.base, other.board);
+	if (!other.board.audio?.sha256.length)
+		fail(`board "${other.board.name}" accepts no audio script (${other.board.file} lists no hashes)`);
+	const script = findAudioScript(other.base, other.board);
+	if (!script)
+		fail(`the ${other.board.name} base has no audio script that ${other.board.file} accepts: another firmware version?`);
+	const hash = sha256(script.data);
+	return blobs.some((b) => b.type === TYPE_AUDIO_SCRIPT && sha256(b.data) === hash) ? undefined : script;
+}
+
 export interface BuildInput {
 	base: Uint8Array;
 	board: Board;
 	image: Uint8Array;
 	dataImage?: Uint8Array;
 	midiBank?: boolean;
+	also?: OtherPhone[];
 	warn: (text: string) => void;
 }
 
-export function buildFlash({ base, board, image, dataImage, midiBank, warn }: BuildInput): { flash: Uint8Array; blobs: StockBlob[] } {
+export function buildFlash({ base, board, image, dataImage, midiBank, also, warn }: BuildInput): { flash: Uint8Array; blobs: StockBlob[] } {
 	checkBase(base, board);
 	const blobs = extractStock(base, board, warn, midiBank);
+	for (const other of also ?? []) {
+		const script = otherScript(other, board, blobs);
+		if (script)
+			blobs.push({ ...script, name: `audio-script-${other.board.name}` });
+	}
 	checkImage(image, board);
 	const data = regionOf(board, 'data');
 	if (dataImage && dataImage.length > data.size)
