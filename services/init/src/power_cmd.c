@@ -40,6 +40,7 @@
  *   powerd: charge-log <line>   (each line of both files), then powerd: charge-log <lines>
  */
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +50,7 @@
 #include <bus/bus.h>
 #include <platform/display.h>
 #include <platform/dsp.h>
+#include <platform/logs.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/rtc.h>
@@ -197,6 +199,29 @@ int time_cmd(int argc, char *argv[]) {
 	printf("time: now=%lu rtc=%lu state=%s\n", (unsigned long)now.tv_sec, (unsigned long)rtc,
 	        rtc_state_name(rtc_state()));
 	return 0;
+}
+
+/* /data/logs (D101): "logs flush" writes the ring to dmesg.log now ("logs: flush <ret>");
+   "logs crash" stores to an unmapped address, a data abort: the panic, the crash report and the
+   restart (debug images only). */
+int logs_cmd(int argc, char *argv[]) {
+	const char *what = argc >= 2 ? argv[1] : "";
+
+	if (!strcmp(what, "flush")) {
+		printf("logs: flush %d\n", platform_log_flush());
+		return 0;
+	}
+#ifdef FW89_DEBUG
+	if (!strcmp(what, "crash")) {
+		printf("logs: crash\n");
+		fflush(stdout);
+		usleep(100000);
+		*(volatile uint32_t *)0x30000000u = 0xDEAD;
+		return 0;
+	}
+#endif
+	printf("logs: usage: logs flush|crash\n");
+	return -EINVAL;
 }
 
 int wdt_hang_cmd(int argc, char *argv[]) {

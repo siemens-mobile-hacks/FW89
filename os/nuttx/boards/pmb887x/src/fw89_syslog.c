@@ -23,6 +23,11 @@
 #include <platform/console.h>
 #endif
 
+#if defined(CONFIG_FS_SIEFFS) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
+#define FW89_LOGS
+#include <platform/logs.h>
+#endif
+
 #include "fw89_syslog.h"
 
 /* With the console gate (pmb887x_serial.c) the channel writes the UART itself and honours the
@@ -52,6 +57,9 @@ static int force_putc(FAR syslog_channel_t *channel, int ch) {
 static ssize_t console_write(FAR syslog_channel_t *channel, FAR const char *buf, size_t len) {
 	if (up_interrupt_context())
 		return force_write(channel, buf, len);
+#ifdef FW89_LOGS
+	platform_log_feed(buf, len);
+#endif
 #ifdef CONFIG_PMB887X_CONSOLE_GATE
 	if (platform_console_muted())
 		return (ssize_t)len;

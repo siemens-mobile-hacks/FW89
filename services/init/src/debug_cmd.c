@@ -18,6 +18,7 @@
 #include <platform/board.h>
 #include <platform/display.h>
 #include <platform/gfxstats.h>
+#include <platform/logs.h>
 #include <platform/pmic.h>
 #include <platform/sim.h>
 #if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
@@ -683,6 +684,7 @@ static const struct {
         {"restart", restart_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},
+        {"logs", logs_cmd, false},
         {"powerd", powerd_cmd, false},
         {"svc-test", svc_test, false},
 #ifdef FW89_JAVA
@@ -800,6 +802,7 @@ static void dispatch(char *line, bool shell) {
 static void *cmd_thread(void *arg) {
 	char line[384];
 	(void)arg;
+	platform_log_unlogged();
 #ifdef FW89_DEBUG
 	ui_console_register(console_at);
 #endif

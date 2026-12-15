@@ -3176,3 +3176,71 @@ the `fw89 …` commands unchanged.*
   nshlib and readline, 2.7 KB of netlib (ifconfig, arp); 32 bytes of static RAM; the session
   takes about 1.6 KB of heap at the first NSH line; commands use the command thread's stack (`ps`:
   3.5 KiB of its 32).
+
+## D101. Logs on /data/logs: the system log, crash reports, the charging log
+
+*Owner, 2026-12-15: a logs directory on the data drive; powerd's charging log moves there; the
+serial console's system messages also go to `/data/logs/dmesg.log`, safely from any context;
+crashes kept across the restart and written on the next start; both images.*
+
+- **Where:** `/data/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`): `dmesg.log` and
+  `dmesg.old.log`, `crash-<n>.log` (the last 4), `powerd-charge.log` and `powerd-charge.old.log`.
+  The `.old.log` names keep D97's form so Files and a PC still see `.log` files. powerd moves the
+  charging log of an older FW89 from `/data` at start, never over a file already there.
+  `/data/logs` is made only when `statfs("/data")` reports sieffs: `mkdir` on an unmounted
+  `/data` would make a pseudo-file-system node in the way of its next mount (Erase drives).
+- **What counts as the system log:** what the serial console shows, less the debug console's
+  command thread (replies to `fw89 …` and NSH commands, file dumps: `cat dmesg.log` must not feed
+  itself; `platform_log_unlogged()`) and the OBEX/AT link (it writes `/dev/ttyS0`, not the
+  console). So: every syslog/hal_log line (thread, interrupt, before the channel exists, the panic
+  dump), the early UART lines (banner, `board:`, `imei:`, `boot:`, `PANIC stack overflow`), and
+  services' stdout/stderr through the console gate (`powerd: …`, `fw89_main: …`, telephony's
+  `DMM …`), also while OBEX mutes the console.
+- **How, without blocking anyone:** the three console paths (`fw89_syslog.c`'s channel,
+  `pmb887x_serial.c`'s `up_putc` and console gate, `pmb887x_lowputs`) copy into a 16 KiB RAM ring
+  with interrupts off for the copy only: no sleeping lock, usable from interrupts, with locks held,
+  before the OS runs and in a panic. Each line gets a 9-byte stamp (uptime ms, wall clock s); the
+  writer turns it into `YYYY-MM-DD HH:MM:SS up=S.mmm ` as the charging log has. The ring and its
+  text are pure C (`platform/logs/logring.c`, host test `test_logring`); the glue is
+  `os/nuttx/boards/pmb887x/src/fw89_logs.c` (only os/ sees NuttX). A kernel thread `logs`,
+  priority 60 (below every service), checks once a second and appends when 4 KiB wait or the
+  oldest waiting line is 30 s old, and on `platform_log_flush()` (powerd's switch-off and restart
+  before `sync()`, `fw89 logs flush`). It opens, appends and closes each time (no handle across an
+  unmount). Lines from before `/data` mounts stay in the ring and are written with their own
+  stamps; past 16 KiB unwritten the oldest are lost and the file says `[logs: N bytes lost]`.
+- **Size and wear:** `dmesg.log` becomes `dmesg.old.log` at 128 KiB: at most 256 KiB, with the
+  charging logs' 128 KiB and 4 crash reports of about 12 KiB, under 0.5 MB of `/data`. A boot
+  writes about 14 KiB (S75 debug: 168 lines up to the idle screen). At idle (S75 debug in the emulator, from 20 to 36 s up: 4 lines, 311 bytes; the periodic one is telephony's summary every 30 s) about 0.2 KiB a minute, so at most two appends a minute, about 12 KiB an hour or 0.3 MB a day; a release image without the debug lines logs less. The emulator's clock reached only 36 s in 25 minutes idle, so a longer idle measurement needs the phone. sieffs appends a
+  file's data and rewrites its header once at the close (D67), so a write costs the bytes plus one
+  small record; the flash erases only when sieffs reclaims blocks, about one 256 KiB block per
+  256 KiB logged. At the measured idle rate that is about one block erase a day, far from the NOR's 100,000 cycles a
+  block spread over `/data`'s 157 blocks.
+- **Crash reports:** a panic notifier copies the task, `file:line` and message, the registers, up
+  to 128 stack words from sp and the ring's 2 KiB before the panic into `.sram_noinit` (internal
+  SRAM), then, at NuttX's final panic step, up to 6 KiB of its dump; a magic and a CRC-32 cover the
+  8.9 KiB record. The writer turns a valid record into `crash-<n>.log` (the last 4 kept) and logs
+  `logs: crash report …` in `dmesg.log`.
+- **A panic still stops the phone** (owner, 2026-12-15; D83 unchanged): no restart on any phone.
+  It prints `crash: report kept in SRAM, stopped`; the PMIC watchdog then switches the phone off
+  (hw/watchdog.md, "FW89's policy") and the SRAM record is lost with the power. **So a panic's
+  report does not survive today.** The record code stays as the input of a flash crash writer.
+  A restart (`hal_scu_reset()`, which keeps SRAM: the stock passes its restart record there,
+  watchdog.md fact 31) was tried and worked in the emulator on the S75 and S68, but was refused:
+  the EL71's restart must first switch off VBOOST, which also feeds the flash LED, over the PMIC's
+  locked I2C (not possible from a panic), and the owner wants no restart on a crash on any phone.
+- **Open, owner deciding:** writing the record to the crashlog flash region (A0FC0000–A0FFFFFF)
+  from RAM with interrupts off, the block unlocked only there, erased in advance at boot; the next
+  start would copy it to `crash-<n>.log`. Not implemented. The risks to weigh: the region shares a
+  partition with the running code (nor-flash.md fact 7), and the panic may interrupt a flash
+  operation in progress.
+- **An assertion in an ordinary thread** (`assert`, `DEBUGASSERT`, `hal_panic` there): NuttX
+  doesn't panic but ends the thread's task, which for FW89's services is `fw89_main` with all its
+  threads; the `logs` kernel thread lives on and writes the report (with the dump from the ring)
+  within a second, before the watchdog switches the phone off. This is the one case where a
+  report is saved today. A hang ended by the watchdog switches the phone off without a report.
+- **RAM boot:** as on a flash image (the logs go to the phone's own `FFS_0`, as the charging log
+  already did).
+- **Release and debug alike:** no reason to differ (D66, D84): the release image prints less, so
+  it logs less. `fw89 logs crash` is debug only.
+- **Cost:** 16 KiB of SDRAM for the ring, 3 KiB of buffers, 8.9 KiB of SRAM (S75 debug: SRAM
+  82,604 bytes of 96 KiB, boot stack included), an 8 KiB kernel stack.

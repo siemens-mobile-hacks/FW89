@@ -232,9 +232,12 @@ static_assert(sizeof(struct powerd_shutdown) <= BUS_PAYLOAD_MAX, "powerd shutdow
 #define POWERD_EMPTY_COUNTDOWN_S 10
 
 /* The charging log (doc/powerd.md, "Charging log"): a line a minute while a charger is in; at
-   64 KiB the file becomes the .old one. */
-#define POWERD_CHARGE_LOG     "/data/powerd-charge.log"
-#define POWERD_CHARGE_LOG_OLD "/data/powerd-charge.old.log"
+   64 KiB the file becomes the .old one. In /data/logs since D101; powerd_start() moves the
+   files of /data (the _V1 names) there. */
+#define POWERD_CHARGE_LOG        "/data/logs/powerd-charge.log"
+#define POWERD_CHARGE_LOG_OLD    "/data/logs/powerd-charge.old.log"
+#define POWERD_CHARGE_LOG_V1     "/data/powerd-charge.log"
+#define POWERD_CHARGE_LOG_OLD_V1 "/data/powerd-charge.old.log"
 
 /*
  * Opens the endpoint, reads the settings, takes the first battery readings and decides the start

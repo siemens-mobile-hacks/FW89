@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The system log and crash reports on /data/logs (doc/decisions.md D101, doc/development.md
+ * "Logs"): what reaches the serial console (syslog, the banner, and services' stdio) is kept in
+ * a RAM ring and appended to /data/logs/dmesg.log by a low-priority thread.
+ */
+#ifndef FW89_PLATFORM_LOGS_H
+#define FW89_PLATFORM_LOGS_H
+
+#include <stddef.h>
+
+#define PLATFORM_LOG_DIR "/data/logs"
+
+/* os-internal: the console paths copy into the ring. Any context, also before the OS runs. */
+void platform_log_feed(const char *buf, size_t len);
+/* The same for stdio on /dev/console: skipped for platform_log_unlogged() threads. */
+void platform_log_feed_stdio(const char *buf, size_t len);
+
+/* The calling thread's console writes (stdio) stay out of the log: the debug console's command
+   thread, whose replies and file dumps would otherwise loop back into dmesg.log. */
+void platform_log_unlogged(void);
+
+/* Writes what the ring holds to dmesg.log now (thread context; waits for the writer). 0, or a
+   negative errno when /data can't take it (the lines stay in the ring). */
+int platform_log_flush(void);
+
+/* Makes PLATFORM_LOG_DIR if /data is a mounted, writable sieffs. 0, or a negative errno. */
+int platform_log_dir(void);
+
+#endif

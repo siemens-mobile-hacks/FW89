@@ -20,6 +20,7 @@
 #include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/dsp.h>
+#include <platform/logs.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
@@ -394,6 +395,24 @@ static void charge_events_in(uint32_t events) {
 }
 
 /* --- The charging log (doc/powerd.md, "Charging log") ---------------------------------------- */
+
+/* D101: the files of /data move to /data/logs once, nothing replaced. */
+static void charge_log_move(void) {
+	static const char *const from[] = {POWERD_CHARGE_LOG_V1, POWERD_CHARGE_LOG_OLD_V1};
+	static const char *const to[] = {POWERD_CHARGE_LOG, POWERD_CHARGE_LOG_OLD};
+	struct stat st;
+
+	if (platform_log_dir() < 0)
+		return;
+	for (int i = 0; i < 2; i++) {
+		if (stat(from[i], &st) < 0)
+			continue;
+		if (stat(to[i], &st) == 0 || rename(from[i], to[i]) < 0)
+			say("charge log %s kept: %s exists or %d", from[i], to[i], -errno);
+		else
+			say("charge log moved to %s", to[i]);
+	}
+}
 
 __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ...) {
 	struct stat st;
@@ -861,6 +880,7 @@ int powerd_start(void) {
 	P.charge_ret = power_charge_request(0, NULL);
 	P.start = charger_start ? POWER_START_CHARGER : power_start_reason();
 	sample(now);
+	charge_log_move();
 
 	int mode = policy_start_mode(
 	        (enum power_start)P.start, charging(), P.bat.raw_mv, prof.start_min_mv);
@@ -943,6 +963,7 @@ static void wind_down(const char *reason, bool restart) {
 		bus_call(P.bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	}
 	say("sync");
+	platform_log_flush();
 	sync();
 #ifdef FW89_DEBUG
 	stack_report(restart);

@@ -39,6 +39,7 @@ VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic $(FW89_SRC)/platform
 VPATH += $(FW89_SRC)/platform/accessory $(FW89_SRC)/platform/audio
 VPATH += $(FW89_SRC)/platform/power $(FW89_SRC)/platform/rtc $(FW89_SRC)/platform/watchdog
 VPATH += $(FW89_SRC)/platform/cpu $(FW89_SRC)/platform/imei $(FW89_SRC)/platform/board
+VPATH += $(FW89_SRC)/platform/logs
 VPATH += $(FW89_SRC)/gen
 VPATH += $(FW89_SRC)/os/nuttx/adapters
 
@@ -136,6 +137,8 @@ CHIP_CSRCS += charger_eval.c
 CHIP_CSRCS += cpu.c cpu_policy.c cache.c jazelle_probe.c jazelle_tests.c jazelle_switch.c
 # The IMEI from the boot's OTP read (platform/imei.h).
 CHIP_CSRCS += imei.c imei_decode.c
+# The system log's ring (platform/logring.h, D101).
+CHIP_CSRCS += logring.c
 
 # GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change.
 ifeq ($(CONFIG_FW89_GSM_L1),y)

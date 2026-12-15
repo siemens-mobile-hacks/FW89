@@ -19,6 +19,7 @@
 #include <nuttx/signal.h>
 
 #include <hal/os.h>
+#include <platform/logs.h>
 #include <hal/stm.h>
 
 #include "chip.h"
@@ -202,4 +203,26 @@ _Noreturn void hal_panic(const char *fmt, ...) {
 	PANIC();
 	for (;;)
 		;
+}
+
+/* Images without /data/logs (fw89_logs.c, D101): S66 and NSH builds. */
+__attribute__((weak)) void platform_log_feed(const char *buf, size_t len) {
+	(void)buf;
+	(void)len;
+}
+
+__attribute__((weak)) void platform_log_feed_stdio(const char *buf, size_t len) {
+	(void)buf;
+	(void)len;
+}
+
+__attribute__((weak)) void platform_log_unlogged(void) {
+}
+
+__attribute__((weak)) int platform_log_flush(void) {
+	return -ENOSYS;
+}
+
+__attribute__((weak)) int platform_log_dir(void) {
+	return -ENOSYS;
 }

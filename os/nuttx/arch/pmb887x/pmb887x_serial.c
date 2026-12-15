@@ -24,6 +24,10 @@
 #include <nuttx/serial/serial.h>
 
 #include <platform/console.h>
+#if defined(CONFIG_FS_SIEFFS) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
+#define FW89_LOGS
+#include <platform/logs.h>
+#endif
 
 #include <hal/usart.h>
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
@@ -245,6 +249,9 @@ static ssize_t gate_read(FAR struct file *filep, FAR char *buf, size_t len) {
 }
 
 static ssize_t gate_write(FAR struct file *filep, FAR const char *buf, size_t len) {
+#ifdef FW89_LOGS
+	platform_log_feed_stdio(buf, len);
+#endif
 	if (g_console_muted)
 		return (ssize_t)len;
 	return file_write(filep->f_priv, buf, len);
@@ -325,6 +332,10 @@ int platform_console_drain(unsigned int timeout_ms) {
 /* Syslog's path from interrupt context and before the console exists: CR LF as the console
  * driver writes it (configs/common/base.defconfig, SYSLOG_CRLF off). */
 void up_putc(int ch) {
+#ifdef FW89_LOGS
+	char c = (char)ch;
+	platform_log_feed(&c, 1);
+#endif
 	if (ch == '\n')
 		hal_usart0_putc('\r');
 	hal_usart0_putc((char)ch);

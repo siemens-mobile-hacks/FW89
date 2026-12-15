@@ -244,3 +244,12 @@ target_compile_options(test_l1_camp_tx PRIVATE -g -O1 -Wall -Wextra -Wpedantic -
 	-ffunction-sections ${FW89_PLATFORM_SANITIZE})
 target_link_options(test_l1_camp_tx PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_l1_camp_tx COMMAND test_l1_camp_tx)
+
+# platform/logs's ring and its text (D101): stamps, loss after an overrun, resync, the CRC.
+add_executable(test_logring test_logring.c "${FW89_ROOT}/platform/logs/logring.c")
+set_target_properties(test_logring PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_logring PRIVATE "${FW89_ROOT}/platform/include")
+target_compile_options(test_logring PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_logring PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_logring COMMAND test_logring)

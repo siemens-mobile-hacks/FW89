@@ -391,13 +391,13 @@ stock.
    If it isn't full after 3 h, the timer's fault stops it; unplug.
 5. **Compare the charge time with the stock's,** from the same level: charge once with the
    stock firmware and once with FW89.
-6. Afterwards, read the history from the diagnostics or `/data/powerd-charge.log` and send it
+6. Afterwards, read the history from the diagnostics or `/data/logs/powerd-charge.log` and send it
    with the times.
 
 ## Charging log
 
 While a charger is in, in either mode and in every build, powerd appends to
-`/data/powerd-charge.log` (D97): a line at start, at each charger change and at "switch on", and
+`/data/logs/powerd-charge.log` (D97; in `/data/logs` since D101): a line at start, at each charger change and at "switch on", and
 one a minute:
 
 ```
@@ -406,8 +406,14 @@ one a minute:
 
 `mv` is the gauge's estimate, `raw` the reading, `cpu` the share of time not waiting and the
 average clock over the minute (`cpu_load()`, `-` for the first line), `fake` marks faked values.
-At 64 KiB the file becomes `/data/powerd-charge.old.log` (about 10 hours each). Read it with
-`fw89 powerd charge-log` (both files, the old one first) or from the phone's data drive. The
+At 64 KiB the file becomes `/data/logs/powerd-charge.old.log` (about 10 hours each). Read it with
+`fw89 powerd charge-log` (both files, the old one first), `cat /data/logs/powerd-charge.log` on the
+debug console, or from the phone's data drive (Files, OBEX: `logs` on the data drive). At start
+powerd moves the files an older FW89 left at `/data/powerd-charge.log` and
+`/data/powerd-charge.old.log` into `/data/logs` (`powerd: charge log moved to …`); a name already
+taken there is never replaced, the old file then stays (`powerd: charge log … kept`). The system
+log beside it, `/data/logs/dmesg.log`, is D101's ([development.md](development.md#logs-on-the-phone)).
+At switch-off and restart powerd writes the system log's RAM ring to it before `sync()`. The
 backlight times out as usual and the level stops pulsing while the screen is dark; the first key
 only lights it again. The keypad doesn't lock.
 

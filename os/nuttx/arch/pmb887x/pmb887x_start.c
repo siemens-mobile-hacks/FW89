@@ -8,6 +8,7 @@
 #include <nuttx/config.h>
 
 #include <stdint.h>
+#include <string.h>
 
 #include <nuttx/init.h>
 
@@ -16,6 +17,10 @@
 #include <hal/boot.h>
 #include <hal/usart.h>
 #include <platform/imei.h>
+#if defined(CONFIG_FS_SIEFFS) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
+#define FW89_LOGS
+#include <platform/logs.h>
+#endif
 
 #include "arm.h"
 #include "arm_internal.h"
@@ -48,6 +53,9 @@ void up_allocate_heap(void **heap_start, size_t *heap_size) {
 #endif
 
 void pmb887x_lowputs(const char *s) {
+#ifdef FW89_LOGS
+	platform_log_feed(s, strlen(s));
+#endif
 	for (; *s; s++) {
 		if (*s == '\n')
 			hal_usart0_putc('\r');
@@ -56,15 +64,15 @@ void pmb887x_lowputs(const char *s) {
 }
 
 static void put_u32(uint32_t v, unsigned int base, unsigned int min_digits) {
-	char buf[11];
-	unsigned int n = 0;
+	char buf[12];
+	unsigned int n = sizeof(buf) - 1;
 
+	buf[n] = '\0';
 	do {
-		buf[n++] = "0123456789abcdef"[v % base];
+		buf[--n] = "0123456789abcdef"[v % base];
 		v /= base;
-	} while (v != 0 || n < min_digits);
-	while (n > 0)
-		hal_usart0_putc(buf[--n]);
+	} while ((v != 0 || sizeof(buf) - 1 - n < min_digits) && n > 0);
+	pmb887x_lowputs(&buf[n]);
 }
 
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)

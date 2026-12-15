@@ -26,6 +26,9 @@
 #include "board_init.h"
 #include "fw89_card.h"
 #include "fw89_data.h"
+#if defined(CONFIG_FS_SIEFFS) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
+#include "fw89_logs.h"
+#endif
 #include "fw89_sgold_storage.h"
 #include "fw89_rom.h"
 #include "fw89_syslog.h"
@@ -172,6 +175,9 @@ void board_late_initialize(void) {
 		syslog(LOG_ERR, "sgold: storage mount failed\n");
 #elif defined(CONFIG_FS_SIEFFS)
 	fw89_data_mount();
+#ifndef CONFIG_PMB887X_SGOLD_DIAG
+	fw89_logs_initialize();
+#endif
 #endif
 #ifdef CONFIG_FS_FAT
 	fw89_card_initialize();
