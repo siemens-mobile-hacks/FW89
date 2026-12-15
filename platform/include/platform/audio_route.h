@@ -60,6 +60,11 @@ void audio_route_poll(void);
 
 /* Connected handset speech, serialized by audiod's output thread. */
 int audio_route_call(bool active);
+/*
+ * The stock's click on a key press, the PMIC's key-click generator (doc/hw/pmic.md fact 42), on
+ * the phones whose stock firmware plays it; -ENOTSUP elsewhere. audiod's output thread calls it.
+ */
+int audio_route_key_click(void);
 
 /* The PMIC gain code (low 6 bits of the gain register) the script gives a PCM user at a step on
  * an output, from a request run without side effects; HAL_PMIC_GAIN_MUTE when unknown. */

@@ -586,6 +586,13 @@ int audio_route_call(bool active) {
 	return 0;
 }
 
+/* The stock EL71 and S68 click on every key press; the S75's digit keys write nothing. */
+int audio_route_key_click(void) {
+	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_S68))
+		return -ENOTSUP;
+	return hal_pmic_key_click();
+}
+
 void audio_route_poll(void) {
 	if (!rt.lock_ready || rt.state < 0 || !rs_suspended(&rt.rs))
 		return;
