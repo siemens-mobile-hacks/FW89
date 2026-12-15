@@ -8,11 +8,16 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 
-#define CHARGE_UC_OUT_LOW (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW)
+#define CHARGE_UC_OUT_LOW  (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW)
+#define CHARGE_UC_OUT_HIGH (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH)
 #define PMIC_IRQ          VIC_SCU_PM_INT_IRQ
 
 void hal_pmic_charge_uc_low(void) {
 	GPIO_PIN(FW89_GPIO_PM_CHARGE_UC) = CHARGE_UC_OUT_LOW;
+}
+
+void hal_pmic_charge_uc_high(void) {
+	GPIO_PIN(FW89_GPIO_PM_CHARGE_UC) = CHARGE_UC_OUT_HIGH;
 }
 
 static hal_pmic_irq_handler_t irq_handler;

@@ -612,7 +612,7 @@ def check_charge_log(phone, failures):
     if not text or not any('start mode=charge reason=charger' in x for x in lines):
         failures.append('charge log: no start line')
     if not any(re.search(r'mode=charge charger=charger mv=\d+ raw=\d+ percent=\d+ screen=\w+ '
-                         r'playing=0 cpu=\S+ fake$', x) for x in lines):
+                         r'playing=0 cpu=\S+ charge=[a-z]+ reason=[a-z-]+ temp=-?\d+ fake$', x) for x in lines):
         failures.append('charge log: no minute line')
 
 

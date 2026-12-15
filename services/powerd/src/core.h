@@ -184,3 +184,118 @@ int policy_start_mode(enum power_start reason, bool charger, int mv, int start_m
 
 const char *policy_screen_name(unsigned int state);
 const char *policy_alert_name(unsigned int alert);
+
+/* --- Charging supervision (doc/powerd.md, "Charging supervision") --------------------------- */
+
+/*
+ * The stock EL71v45's charging state machine (doc/hw/charging.md facts 28-48; D98): its check
+ * interval, limits and regulator. Temperatures in 0.1 K, voltages in mV.
+ */
+#define CHARGE_TICK_MS        5000u /* 1083 ticks of 4.615 ms */
+#define CHARGE_DEADLINE_TICKS 2160u /* 3 hours of checks while charging */
+#define CHARGE_FULL_MV        4150  /* "already high": full without charging */
+#define CHARGE_RESTART_MV     4000  /* full: charge again below this */
+#define CHARGE_ON_MV          4100  /* stepped/on-off: more current below this ... */
+#define CHARGE_OFF_MV         4200  /* ... less above this, kept in between */
+#define CHARGE_GUARD_MV       4250  /* overvoltage: above this ... */
+#define CHARGE_GUARD_COUNT    10    /* ... for more than this many checks */
+#define CHARGE_TB_MIN_DK      2730  /* the battery window, open: 0 C ... */
+#define CHARGE_TB_MAX_DK      3180  /* ... 45 C */
+#define CHARGE_TB_HYST_DK     50    /* narrower on each side after a failed check */
+#define CHARGE_START_DK       50    /* a start needs the battery this far below the top */
+#define CHARGE_TB_OFFSET_DK   30    /* the battery is taken 3 K below the board (fact 33) */
+#define CHARGE_BOARD_MAX_DK   3330  /* "system OK": the board at most 60 C ... */
+#define CHARGE_Q_MIN          80    /* ... and the sampling health at least this (fact 42) */
+#define CHARGE_Q_MAX          100
+#define CHARGE_LOW_START_MV   3600  /* a start below this: full current, duty 100 */
+#define CHARGE_CEIL_MA        1000  /* the row's and the profile's limit (facts 29, 37) */
+#define CHARGE_WALL_MA        450   /* class 1's limit and step (fact 30) */
+#define CHARGE_NO_LIMIT       0xFFFFu /* the ceiling outside the stepped path: code 5 */
+#define CHARGE_PULSE_TARGET   4200  /* the pulsed path's target ... */
+#define CHARGE_PULSE_TOP      4240  /* ... at most this */
+#define CHARGE_DUTY_LOW       100   /* the duty at a start below CHARGE_LOW_START_MV ... */
+#define CHARGE_DUTY_START     20    /* ... else */
+#define CHARGE_DUTY_FULL      20    /* full at or below this */
+#define CHARGE_DUTY_CAP       95    /* the most with the peak at CHARGE_ON_MV or above */
+#define CHARGE_PULSE_ON_MS    97    /* 21 ticks of 4.615 ms on ... */
+#define CHARGE_PULSE_BASE_MS  10000u /* ... then off for (this / duty - 100) ms in whole ticks */
+#define CHARGE_PULSE_ROW_MS   100   /* the row's pulse length, P+0x40 (fact 55) */
+#define CHARGE_OS_TICK_US     4615  /* the stock's OS tick, 60/13 ms */
+/* FW89's own: how old a temperature may be (D98). */
+#define CHARGE_TEMP_MAX_AGE_MS (2u * CHARGE_TICK_MS)
+
+/* One check's inputs besides the battery readings. */
+struct charge_in {
+	bool temp_ok; /* a board temperature no older than CHARGE_TEMP_MAX_AGE_MS */
+	int dk;       /* the board temperature, 0.1 K */
+	bool busy;    /* the stock's layer-1 state 0x10 (fact 43): FW89 has a call (D98) */
+	unsigned q;   /* the battery sampling's health, 0-100 (fact 42; charge_q) */
+};
+
+struct charge {
+	uint8_t state;           /* enum powerd_charge_state */
+	uint8_t reason;          /* enum powerd_charge_reason */
+	uint8_t resume;          /* the state INHIBITED returns to */
+	uint8_t path;            /* enum powerd_charge_path */
+	bool present;            /* a supply is in */
+	bool supported;          /* it is a wall charger (class 1); USB and car kit are refused */
+	bool hyst;               /* the last battery temperature check failed */
+	unsigned int guard;      /* consecutive checks above CHARGE_GUARD_MV */
+	uint32_t ticks;          /* checks since the start */
+	uint32_t deadline;       /* ticks allowed; stretched while paused or busy (fact 31) */
+	int high, low;           /* readings since the last check; low < 0: none */
+	int last_high, last_low; /* the last check's, corrected */
+	int last_dk;             /* the last check's board temperature, -1 none */
+	unsigned int current;    /* the regulator's current I, mA (CHARGE_NO_LIMIT: code 5) */
+	unsigned int ceiling;    /* the regulator's ceiling */
+	int duty;                /* the pulsed path's duty, 0-100 */
+	uint32_t pulse_t0;       /* the pulsed path: when the current period began (ms) */
+	unsigned int request;    /* mA asked for now (the pulse included) */
+	unsigned int samples;    /* readings since the last check */
+	unsigned int in_pulse;   /* of them, taken while a pulse's current was asked for */
+	uint32_t rest_min;       /* of them, the shortest time since a pulse's end, ms */
+	uint32_t low_rest;       /* the lowest reading's time since a pulse's end, ms */
+	struct charge_step {     /* the last check's regulator inputs and result, for diagnostics */
+		unsigned int samples, in_pulse, q;
+		uint32_t rest_min; /* CHARGE_REST_NONE: no pulse before any reading */
+		uint32_t low_rest; /* the same for the reading that gave L */
+		int target, e;           /* the pulsed path's; 0 on the others */
+		int duty_before, duty_after;
+	} step;
+};
+
+void charge_init(struct charge *c);
+/*
+ * The supply came, changed or went (enum power_charger); going clears everything, faults
+ * included. A USB supply, or any supply when !allowed (power_charge_supported()), is refused:
+ * INHIBITED, reason UNSUPPORTED. True on a change.
+ */
+bool charge_present(struct charge *c, int charger, bool allowed);
+/* A battery reading (mV), between checks; mv < 0 a failed one. Counted as taken during a pulse
+   when c->request is non-zero; rest_ms is the time since the last pulse ended (CHARGE_REST_NONE:
+   none). */
+#define CHARGE_REST_NONE UINT32_MAX
+void charge_reading(struct charge *c, int mv, uint32_t rest_ms);
+/* A reading for H only (the pulsed path's 2 s readings, D99). */
+void charge_peak(struct charge *c, int mv);
+/* The sampling's health: +1 per good reading, -1 per failed one, in 0-100. */
+unsigned charge_q(unsigned q, bool ok);
+/* Stops charging until the supply is taken out (FAULT, reason). True on a change. */
+bool charge_fault(struct charge *c, uint8_t reason);
+/* PMIC events (POWER_CHARGER_EVT_*): the faults stop charging at once. True on a change. */
+bool charge_events(struct charge *c, uint32_t events);
+/* The check every CHARGE_TICK_MS while a supply is in. True on a change of state, reason,
+   path or regulator current. */
+bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now_ms);
+/* The request at now_ms: the pulsed path switches between the ceiling and 0. */
+unsigned int charge_output(struct charge *c, uint32_t now_ms);
+/* The pulsed path's off period at a duty, ms; 0: no off period, the current stays on (duty 96
+   and above, fact 55). */
+uint32_t charge_off_ms(int duty);
+/* The pulsed path with a current and no off period: the readings give L as well (fact 55). */
+bool charge_continuous(const struct charge *c);
+/* ms until the request may change by itself (a pulse edge); UINT32_MAX none. */
+uint32_t charge_next_ms(const struct charge *c, uint32_t now_ms);
+const char *charge_state_name(unsigned int state);
+const char *charge_reason_name(unsigned int reason);
+const char *charge_path_name(unsigned int path);

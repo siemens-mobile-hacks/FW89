@@ -3,8 +3,9 @@
  * powerd: the power policy (doc/architecture.md section 6, "Power"; doc/powerd.md). One thread
  * owns the battery gauge, the low-battery warning and shutdown, the backlight (brightness,
  * timeout, dimming), the automatic keypad lock, the idle DSP clock gating, the clean switch-off
- * and the charge-only start mode. It reads the charger state from platform/power and never
- * controls charging (D34).
+ * and the charge-only start mode, and supervises charging: from the battery voltage, the
+ * temperature, the time, calls and the PMIC's faults it runs the stock's charging state machine
+ * and asks platform/power for the current (D98; refused on phones not decoded yet).
  *
  * Bus: endpoint BUS_EP_POWERD. Events on BUS_TOPIC_BATTERY:
  *   POWERD_EVT_CHARGER  struct power_charger_event (platform/power.h), as the PMIC reports it
@@ -23,11 +24,14 @@
  *   POWERD_REQ_INHIBIT   .value 1: no backlight or lock timeouts (the UI's test hold and its
  *                        pause), 0: back to normal
  *   POWERD_REQ_SWITCH_ON leave charge-only mode for the normal start
- *   POWERD_REQ_FAKE      debug builds: .id POWERD_FAKE_MV (mV, 0 off) or POWERD_FAKE_CHARGER
- *                        (enum power_charger, 0 off)
+ *   POWERD_REQ_FAKE      debug builds: .id POWERD_FAKE_MV (mV, 0 off), POWERD_FAKE_CHARGER
+ *                        (enum power_charger, 0 off), POWERD_FAKE_TEMP (0.1 K, -1 failed, 0 off)
+ *                        or POWERD_FAKE_EVENTS (charger event bits, once)
  *   POWERD_REQ_SCREEN_OFF the backlight off now, as its timeout does (END held on the idle
  *                        screen); the next key lights it, the keypad lock's timer goes on
  *   POWERD_REQ_RESTART   the clean switch-off's steps, then a reset (one-way; doesn't return)
+ *   POWERD_REQ_CHARGE_DIAG    reply struct powerd_charge_diag (the charging diagnostics view)
+ *   POWERD_REQ_CHARGE_HISTORY reply struct powerd_charge_history: the last state changes
  *
  * Console lines (test/emu/powerd_test.py):
  *   powerd: start mode=<normal|charge> reason=<key|charger|alarm|none> mv=<mV>
@@ -39,6 +43,11 @@
  *                                   again in 100 ms, up to 5 times)
  *   powerd: autolock
  *   powerd: alert <low|empty> percent=<n>
+ *   powerd: charge state=<none|wait|active|full|fault|inhibited> reason=<..>
+ *           path=<none|stepped|pulsed|on-off> code=<0-5> current=<mA> duty=<0-100> high=<mV>
+ *           low=<mV> temp=<board 0.1 K|-> battery=<0.1 K|-> ticks=<n> deadline=<n> q=<0-100>
+ *           busy=<0|1> request=<mA> ret=<0|-errno>
+ *                                   (every check, 5 s, while a supply is in, and on a change)
  *   powerd: dsp <gated|busy|error> <ret>
  *   powerd: shutdown <reason>      powerd: restart <reason>      powerd: sync
  */
@@ -81,6 +90,43 @@ enum powerd_setting {
 enum powerd_fake {
 	POWERD_FAKE_MV = 1,
 	POWERD_FAKE_CHARGER = 2,
+	POWERD_FAKE_TEMP = 3,   /* the board temperature in 0.1 K, -1 a failed reading, 0 off */
+	POWERD_FAKE_EVENTS = 4, /* POWER_CHARGER_EVT_* bits, handled once as if the PMIC sent them */
+};
+
+/*
+ * The charging supervision's state (doc/powerd.md, "Charging supervision"), numbered as the
+ * stock's status values (doc/hw/charging.md fact 41).
+ */
+enum powerd_charge_state {
+	POWERD_CHARGE_NONE = 0,      /* no charger */
+	POWERD_CHARGE_WAIT = 1,      /* a charger, the start conditions not met yet */
+	POWERD_CHARGE_ACTIVE = 2,    /* charging: the regulator runs */
+	POWERD_CHARGE_FULL = 3,      /* full: watching for the restart voltage */
+	POWERD_CHARGE_FAULT = 4,     /* stopped until the charger is taken out */
+	POWERD_CHARGE_INHIBITED = 5, /* stopped until the reason clears */
+};
+
+/* Why the supervision is in FAULT or INHIBITED. */
+enum powerd_charge_reason {
+	POWERD_CHARGE_OK = 0,
+	POWERD_CHARGE_PMIC_OVERVOLTAGE = 1, /* IRQ_STATUS_2 bit 5 (fault) */
+	POWERD_CHARGE_OVERVOLTAGE = 2,      /* the battery above 4250 mV for 11 checks (fault) */
+	POWERD_CHARGE_SHORT = 3,            /* IRQ_STATUS_2 bit 1 (fault) */
+	POWERD_CHARGE_UNEXPECTED = 4,       /* IRQ_STATUS_2 bit 2 (fault) */
+	POWERD_CHARGE_TIMEOUT = 5,          /* 3 hours of charging without full (fault) */
+	POWERD_CHARGE_TEMPERATURE = 6,      /* outside the battery's window, or the board too hot */
+	POWERD_CHARGE_NO_TEMPERATURE = 7,   /* no fresh temperature reading */
+	POWERD_CHARGE_NO_VOLTAGE = 8,       /* no battery reading since the last check */
+	POWERD_CHARGE_UNSUPPORTED = 9,      /* a USB supply, or a phone whose stock isn't decoded */
+	POWERD_CHARGE_REFUSED = 10,         /* platform/power refused or failed the request (fault) */
+};
+/* The stock's regulator path (doc/hw/charging.md facts 37, 44). */
+enum powerd_charge_path {
+	POWERD_PATH_NONE = 0,
+	POWERD_PATH_STEPPED = 1, /* the board outside 20-40 C: 450 mA steps, code 4 */
+	POWERD_PATH_PULSED = 2,  /* idle: code 5 for 97 ms of every 10000/duty ms */
+	POWERD_PATH_ONOFF = 3,   /* in a call: code 5 on below 4100 mV, off above 4200 */
 };
 
 struct powerd_battery {
@@ -89,13 +135,59 @@ struct powerd_battery {
 	int16_t offset_mv; /* added to the reading for its load (services/powerd/src/core.h) */
 	uint8_t percent;   /* the level shown */
 	uint8_t capacity;
-	uint8_t charger;  /* enum power_charger */
-	uint8_t charging; /* a charger or USB supply is in */
-	uint8_t alert;    /* enum powerd_alert_id: the level's state, not a request to show it */
-	uint8_t fake;     /* faked values (debug) */
-	uint8_t loaded;   /* the reading was taken under load: the screen lit, playback */
+	uint8_t charger;       /* enum power_charger */
+	uint8_t charging;      /* a charger or USB supply is in */
+	uint8_t alert;         /* enum powerd_alert_id: the level's state, not a request to show it */
+	uint8_t fake;          /* faked values (debug) */
+	uint8_t loaded;        /* the reading was taken under load: the screen lit, playback */
+	uint8_t charge;        /* enum powerd_charge_state */
+	uint8_t charge_reason; /* enum powerd_charge_reason */
 };
 
+/* The charging diagnostics (doc/powerd.md, "Charging diagnostics"). */
+struct powerd_charge_diag {
+	uint8_t state;       /* enum powerd_charge_state */
+	uint8_t reason;      /* enum powerd_charge_reason */
+	uint8_t path;        /* enum powerd_charge_path */
+	uint8_t code;        /* the current code last asked for, 0-5 (charging.md fact 15) */
+	uint8_t duty;        /* the pulsed path's duty, 0-100 */
+	uint8_t q;           /* the battery sampling's health, 0-100 */
+	uint8_t busy;        /* a call: the stock's layer-1 state 0x10 */
+	uint8_t fault;       /* the last FAULT's reason since start, 0 none */
+	int16_t high, low;   /* the last check's corrected readings, mV; -1 none */
+	int16_t board_dk;    /* the board temperature, 0.1 K; -1 none */
+	int16_t battery_dk;  /* the battery's estimate (board - 3 K), 0.1 K; -1 none */
+	uint16_t ticks;      /* checks since the start of charging */
+	uint16_t deadline;   /* the limit for ticks */
+	uint16_t current;    /* the regulator's current, mA (0xFFFF: code 5) */
+	int16_t ret;         /* platform/power's last answer */
+	uint32_t fault_s;    /* when the last fault came, seconds since start */
+	uint32_t now_s;      /* seconds since start */
+	/* The last check's regulator step: */
+	int16_t target;      /* the pulsed path's target, mV; 0 on the others */
+	int16_t e;           /* low - target, mV */
+	uint8_t step_q;      /* q as the check used it */
+	uint8_t duty_before; /* the duty before the step; duty above is after it */
+	uint8_t samples;     /* readings in the check's interval */
+	uint8_t in_pulse;    /* of them, taken during a pulse */
+	uint16_t rest_min;   /* the shortest time from a pulse's end to a reading, ms; 0xFFFF none */
+	uint16_t low_rest;   /* the same for the lowest reading (L) */
+};
+#define POWERD_CHARGE_HISTORY 6
+struct powerd_charge_change {
+	uint32_t s;     /* seconds since start */
+	uint8_t state;  /* enum powerd_charge_state */
+	uint8_t reason; /* enum powerd_charge_reason */
+	uint8_t path;   /* enum powerd_charge_path */
+	uint8_t code;
+};
+struct powerd_charge_history {
+	uint8_t count; /* entries, the newest first */
+	uint8_t reserved[3];
+	struct powerd_charge_change at[POWERD_CHARGE_HISTORY];
+};
+static_assert(sizeof(struct powerd_charge_diag) <= BUS_PAYLOAD_MAX, "charge diag payload");
+static_assert(sizeof(struct powerd_charge_history) <= BUS_PAYLOAD_MAX, "charge history payload");
 struct powerd_screen {
 	uint8_t state; /* enum powerd_screen_state */
 	uint8_t level; /* backlight level 0 .. 5 */

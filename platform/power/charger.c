@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /* Charger detection and the start reason on the phone (doc/hw/charging.md, "FW89"). */
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#include <board.h>
 #include <hal/keypad.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
@@ -20,6 +22,8 @@ static enum power_charger state = POWER_CHARGER_NONE;
 static enum power_start start = POWER_START_NONE;
 static bool known;
 static bool started;
+static unsigned int written; /* the code last written to CHARGE_CONTROL, 0 none */
+static int fake;
 
 static void push(uint32_t events, enum power_charger now) {
 	bool post = false;
@@ -46,6 +50,8 @@ static void evaluate(uint8_t s1, uint8_t s2) {
 
 	if (ev == 0)
 		return;
+	if (ev & POWER_CHARGER_EVT_REMOVED)
+		written = 0;
 	hal_log(ev & ~(POWER_CHARGER_EVT_CHARGER | POWER_CHARGER_EVT_USB | POWER_CHARGER_EVT_REMOVED)
 	                ? HAL_LOG_WARN
 	                : HAL_LOG_INFO,
@@ -143,4 +149,50 @@ bool power_charger_wait(struct power_charger_event *ev, uint32_t timeout_ms) {
 
 enum power_start power_start_reason(void) {
 	return start;
+}
+
+bool power_charge_supported(void) {
+#ifdef FW89_RAMBOOT
+	return false;
+#else
+	return fw89_board()->phone == FW89_PHONE_EL71;
+#endif
+}
+
+void power_charger_fake(int s) {
+	fake = s;
+	written = 0;
+}
+
+int power_charge_request(unsigned int ma, unsigned int *code_out) {
+	unsigned int code = power_charge_code(ma);
+	uint8_t clear, set;
+
+	if (code_out)
+		*code_out = code;
+	if (code == 0) {
+		hal_pmic_charge_uc_low();
+		return 0;
+	}
+	enum power_charger now = fake ? (enum power_charger)fake : power_charger();
+	/* USB needs the USB stack's negotiation, which FW89 doesn't have (D98). */
+	if (!power_charge_supported() || now != POWER_CHARGER_CHARGER ||
+	        !power_charge_bits(code, now, &clear, &set)) {
+		hal_pmic_charge_uc_low();
+		return -EPERM;
+	}
+	if (code != written) {
+		uint8_t v = 0;
+		int ret = hal_pmic_charge_current(clear, set, &v);
+		if (ret < 0) {
+			written = 0;
+			hal_pmic_charge_uc_low();
+			hal_log(HAL_LOG_ERR, "charger: code %u failed (%d)", code, ret);
+			return ret;
+		}
+		written = code;
+		hal_log(HAL_LOG_INFO, "charger: code %u CHARGE_CONTROL 0x%02x", code, v);
+	}
+	hal_pmic_charge_uc_high();
+	return 0;
 }

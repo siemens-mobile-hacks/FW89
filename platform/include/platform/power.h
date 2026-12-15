@@ -150,8 +150,9 @@ void power_off_with_console_drain(void) __attribute__((noreturn));
 void power_restart(void) __attribute__((noreturn));
 
 /*
- * Charger (doc/hw/charging.md). The state follows the stock's three values (fact 6); FW89 only
- * detects and reports, it never programs a charge current or sets CHARGE_CONTROL bit 3.
+ * Charger (doc/hw/charging.md). The state follows the stock's three values (fact 6). FW89 programs
+ * the charge current as the stock EL71v45 does, for a wall charger only and only on a phone whose
+ * stock charging is decoded (D98); it never sets CHARGE_CONTROL bit 3.
  */
 enum power_charger {
 	POWER_CHARGER_CHARGER = 1, /* IRQ_STATUS_1 bit 0 */
@@ -213,3 +214,33 @@ enum power_charger power_charger(void);
 /* The next queued event, for powerd (T4.3). Returns false if the timeout passed first. */
 bool power_charger_wait(struct power_charger_event *ev, uint32_t timeout_ms);
 enum power_start power_start_reason(void);
+
+/*
+ * The stock's charge current code for a request in mA (charging.md fact 15): below 75 -> 0,
+ * 75-149 -> 1, 150-299 -> 2, 300-399 -> 3, 400-499 -> 4, 500 and more -> 5 (no programmed limit).
+ * Pure.
+ */
+unsigned int power_charge_code(unsigned int ma);
+/*
+ * The CHARGE_CONTROL bits PASIC_SetChargeCurrent clears and sets for code 1-5 in charger state
+ * (charging.md facts 16, 48): state 1 codes 1-4 clear 0x13 and set 0x80 | (code - 1), code 5
+ * clears 0x90; state 2 codes 1-4 clear 0x03 and set 0x90 | (code - 1), code 5 refused. False when
+ * refused. Pure.
+ */
+bool power_charge_bits(unsigned int code, enum power_charger state, uint8_t *clear, uint8_t *set);
+/*
+ * Whether this phone may charge: its stock's charging is decoded (D98; the EL71 only, T3.5c for
+ * the others) and the image isn't a RAM boot (D38).
+ */
+bool power_charge_supported(void);
+/*
+ * powerd's charge request in mA (doc/powerd.md, "Charging supervision"), as the stock's callback
+ * and PASIC_SetChargeCurrent (facts 15-17, 48): 0 drives PM_CHARGE_UC low and writes nothing;
+ * any other request becomes code 1-5, writes CHARGE_CONTROL when the code differs from the last
+ * one written, and then drives PM_CHARGE_UC high. A USB supply, a phone that may not charge or a
+ * failed write: PM_CHARGE_UC low and -EPERM or the write's errno. *code gets the code (NULL ok).
+ */
+int power_charge_request(unsigned int ma, unsigned int *code);
+/* For powerd's fake-charger (debug builds only call it; the emulator has no charger): the
+   charger state power_charge_request() uses; 0 the real one. */
+void power_charger_fake(int state);

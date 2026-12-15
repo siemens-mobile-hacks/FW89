@@ -211,3 +211,26 @@ int hal_pmic_irq_masks_init(void) {
 int hal_pmic_charge_bit3_clear(void) {
 	return hal_pmic_update(D1094XX_CHARGE_CONTROL, D1094XX_CHARGE_CONTROL_CHARGE_EN, 0);
 }
+
+/* The bits PASIC_SetChargeCurrent writes (charging.md facts 16, 48): the current, 4 and 7. */
+#define CHARGE_CURRENT_BITS 0x93u
+
+int hal_pmic_charge_current(uint8_t clear, uint8_t set, uint8_t *now) {
+#ifdef FW89_RAMBOOT
+	(void)clear;
+	(void)set;
+	(void)now;
+	return -EPERM; /* D38: RAM-boot images never write CHARGE_CONTROL */
+#else
+	if (((unsigned)clear | set) & ~CHARGE_CURRENT_BITS)
+		return -EINVAL;
+	/* As the stock: the clear, then the set (code 5's empty one included), each a
+	   read-modify-write. */
+	int ret = hal_pmic_update(D1094XX_CHARGE_CONTROL, clear, 0);
+	if (ret == 0)
+		ret = hal_pmic_update(D1094XX_CHARGE_CONTROL, set, set);
+	if (ret == 0 && now)
+		ret = hal_pmic_read(D1094XX_CHARGE_CONTROL, now);
+	return ret;
+#endif
+}

@@ -1053,12 +1053,24 @@ static const struct fw89_screen_def sw_def = {.id = "switcher", .build = sw_buil
 
 void ui_charger_changed(void) {
 	enum ui_sysmodal m = ui_sysmodal_get();
-	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING)
+	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING ||
+	        m == UI_SYS_CHARGE_DIAG)
 		return;
 	if (ui_status.charging && (m == UI_SYS_LOW_BATTERY || m == UI_SYS_BATTERY_EMPTY))
 		ui_sysmodal_close();
 	ui_toast_show(ui_tr(ui_status.charging ? "ui.charging" : "ui.charger_unplugged"),
 	        ui_status.charging ? FW89_ICON_LIGHTNING : FW89_ICON_PLUG);
+}
+
+/* powerd stopped charging for a fault (doc/powerd.md, "Charging supervision"): unplug. */
+void ui_charge_fault(void) {
+	if (ui_test.trace)
+		printf("ui: charge fault %u\n", ui_power.charge_reason);
+	enum ui_sysmodal m = ui_sysmodal_get();
+	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING ||
+	        m == UI_SYS_CHARGE_DIAG)
+		return;
+	ui_toast_show(ui_tr("ui.charge_fault"), FW89_ICON_PLUG);
 }
 
 /* Only on the idle screen: elsewhere the event is dropped, and powerd sends it again after the
@@ -1082,7 +1094,8 @@ void ui_power_alert(int alert, int value) {
 		}
 		return;
 	}
-	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING || ui_status.charging)
+	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING ||
+	        m == UI_SYS_CHARGE_DIAG || ui_status.charging)
 		return;
 	if (alert == POWERD_ALERT_EMPTY)
 		ui_sysmodal_show(UI_SYS_BATTERY_EMPTY, value);
@@ -1121,6 +1134,15 @@ static bool sysmodal_key(const struct fw89_key *k) {
 			if (ui_test.hold)
 				ui_boot_done();
 			break;
+		case UI_SYS_CHARGING:
+			if (k->role == FW89_ROLE_CENTER)
+				ui_charge_diag_open();
+			break;
+		case UI_SYS_CHARGE_DIAG:
+			if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_CENTER ||
+			        k->role == FW89_ROLE_END)
+				ui_charge_diag_close();
+			break;
 		default:
 			break;
 	}
@@ -1157,6 +1179,10 @@ static void end_key(const struct fw89_key *k) {
 		/* Switching on from charge-only mode: powerd lets the rest of the start go on. */
 		ui_power_switch_on();
 		ui_power_switched_on();
+		return;
+	}
+	if (m == UI_SYS_CHARGE_DIAG) {
+		ui_charge_diag_close();
 		return;
 	}
 	if (m == UI_SYS_CHARGING || m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_BOOT ||

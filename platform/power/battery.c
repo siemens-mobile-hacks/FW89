@@ -15,9 +15,21 @@
 /* The pre-amplifier's nominal gain on M_1, in percent. */
 #define PREAMP_GAIN 44
 
-/* The two conversions are mirror images around the middle code; their mean cancels the offset. */
+#define ADC_MID          0x800
+#define ADC_OFFSET_LIMIT 30
+
+/*
+ * The two conversions are mirror images around the middle code; their mean less the middle is
+ * the ADC's offset, which the stock clamps to +-30 before subtracting it from every channel's
+ * code, the battery's included (doc/hw/battery.md facts 11, 30).
+ */
 static int effective(uint16_t normal, uint16_t inverted) {
-	return (normal + (ADC_FULL_SCALE + 1) - inverted) / 2;
+	int offset = (normal + inverted) / 2 - ADC_MID;
+	if (offset > ADC_OFFSET_LIMIT)
+		offset = ADC_OFFSET_LIMIT;
+	if (offset < -ADC_OFFSET_LIMIT)
+		offset = -ADC_OFFSET_LIMIT;
+	return normal - offset;
 }
 
 int power_battery_mv(uint16_t normal, uint16_t inverted, const struct power_calibration *cal) {

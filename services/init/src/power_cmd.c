@@ -8,6 +8,7 @@
  * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through clock_settime().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
  * fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off
+ *            | fake-temp DK|fail|off | fake-events BITS
  *            | set brightness|backlight|autolock N | load | charge-log: powerd's state, faked
  *            battery readings and charger (powerd/powerd.h), its settings, the CPU load
  *            (/proc/cpuload, debug builds) and the charging log (the .old file first).
@@ -33,6 +34,7 @@
  *   powerd: status mode=<normal|charge> start=<reason> mv=<mV> raw=<mV> percent=<n>
  *           capacity=<n> charger=<..> alert=<..> screen=<on|dim|off> level=<n>
  *           brightness=<n> backlight=<s> autolock=<s> inhibit=<0|1> offset=<mV> load=<0|1>
+ *           charge=<none|wait|active|full|fault|inhibited> reason=<ok|..>
  *   powerd: <command> <0|-errno>
  *   powerd: load <text of /proc/cpuload>
  *   powerd: charge-log <line>   (each line of both files), then powerd: charge-log <lines>
@@ -220,6 +222,10 @@ static int powerd_call(uint16_t type, int32_t id, int32_t value, struct bus_msg 
 
 static const char *const screen_names[] = {"on", "dim", "off"};
 static const char *const alert_names[] = {"none", "low", "empty"};
+static const char *const charge_names[] = {"none", "wait", "active", "full", "fault", "inhibited"};
+static const char *const reason_names[] = {"ok", "pmic-overvoltage", "overvoltage", "short",
+        "unexpected", "timeout", "temperature", "no-temperature", "no-voltage", "unsupported",
+        "refused"};
 
 static int powerd_status_cmd(void) {
 	struct bus_msg reply;
@@ -232,14 +238,16 @@ static int powerd_status_cmd(void) {
 	memcpy(&s, reply.data, sizeof(s));
 	printf("powerd: status mode=%s start=%s mv=%u raw=%u percent=%u capacity=%u charger=%s "
 	       "alert=%s screen=%s level=%u brightness=%u backlight=%u autolock=%u inhibit=%u "
-	       "offset=%d load=%u\n",
+	       "offset=%d load=%u charge=%s reason=%s\n",
 	        s.mode == POWERD_MODE_CHARGE ? "charge" : "normal",
 	        power_start_name((enum power_start)s.start), s.battery.mv, s.battery.raw_mv,
 	        s.battery.percent, s.battery.capacity,
 	        power_charger_name((enum power_charger)s.battery.charger),
 	        s.battery.alert < 3 ? alert_names[s.battery.alert] : "?",
 	        s.screen.state < 3 ? screen_names[s.screen.state] : "?", s.screen.level, s.brightness,
-	        s.backlight_s, s.autolock_s, s.inhibit, s.battery.offset_mv, s.battery.loaded);
+	        s.backlight_s, s.autolock_s, s.inhibit, s.battery.offset_mv, s.battery.loaded,
+	        s.battery.charge < 6 ? charge_names[s.battery.charge] : "?",
+	        s.battery.charge_reason < 9 ? reason_names[s.battery.charge_reason] : "?");
 	return 0;
 }
 
@@ -300,6 +308,14 @@ int powerd_cmd(int argc, char *argv[]) {
 				v = i;
 		if (v >= 0)
 			ret = powerd_call(POWERD_REQ_FAKE, POWERD_FAKE_CHARGER, v, &reply);
+	} else if (!strcmp(what, "fake-temp") && argc >= 3) {
+		int32_t dk = !strcmp(argv[2], "off")    ? 0
+		             : !strcmp(argv[2], "fail") ? -1
+		                                        : (int32_t)strtol(argv[2], NULL, 0);
+		ret = powerd_call(POWERD_REQ_FAKE, POWERD_FAKE_TEMP, dk, &reply);
+	} else if (!strcmp(what, "fake-events") && argc >= 3) {
+		ret = powerd_call(
+		        POWERD_REQ_FAKE, POWERD_FAKE_EVENTS, (int32_t)strtol(argv[2], NULL, 0), &reply);
 	} else if (!strcmp(what, "set") && argc >= 4) {
 		static const char *const names[] = {"", "brightness", "backlight", "autolock"};
 		for (int i = 1; i < 4; i++)
@@ -307,7 +323,8 @@ int powerd_cmd(int argc, char *argv[]) {
 				ret = powerd_call(POWERD_REQ_SET, i, (int32_t)strtol(argv[3], NULL, 0), &reply);
 	} else {
 		printf("powerd: usage: fw89 powerd status | fake-mv MV|off | "
-		       "fake-charger none|charger|usb|off | set brightness|backlight|autolock N | load | "
+		       "fake-charger none|charger|usb|off | fake-temp DK|fail|off | fake-events BITS | "
+		       "set brightness|backlight|autolock N | load | "
 		       "charge-log\n");
 		return -EINVAL;
 	}

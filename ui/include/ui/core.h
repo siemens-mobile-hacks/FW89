@@ -476,6 +476,9 @@ enum ui_sysmodal {
 	UI_SYS_BOOT,
 	UI_SYS_SHUTDOWN,
 	UI_SYS_CHARGING,
+	/* The charging diagnostics (doc/ui/README.md, "Charging diagnostics"): from the charging
+	   screen's centre key, or the dialler's *#2427#. */
+	UI_SYS_CHARGE_DIAG,
 };
 /* The status bar's clock text (24 h or 12 h with AM/PM, as set). */
 void ui_clock_text(char *buf, size_t len);
@@ -503,6 +506,8 @@ void ui_restart(void);
 void ui_shutdown_show(bool restart, int step);
 /* The charger went in or out: closes the battery warnings and says so in a toast. */
 void ui_charger_changed(void);
+/* powerd stopped charging for a fault: a toast to unplug the charger. */
+void ui_charge_fault(void);
 void ui_toast_show(const char *text, uint16_t icon);
 void ui_hud_show(unsigned level, unsigned max);
 void ui_lock_hint(bool unlocking);
@@ -537,8 +542,10 @@ struct ui_power {
 	bool swallow;       /* the rest of a key that woke the screen */
 	uint8_t swallow_code;
 	uint16_t mv;
-	bool starting;     /* the services are still starting (ui/port): the boot screen stays */
-	int pending_alert; /* enum powerd_alert_id that came before the boot screen closed, or 0 */
+	uint8_t charge;        /* enum powerd_charge_state */
+	uint8_t charge_reason; /* enum powerd_charge_reason */
+	bool starting;         /* the services are still starting (ui/port): the boot screen stays */
+	int pending_alert;     /* enum powerd_alert_id that came before the boot screen closed, or 0 */
 	int pending_value;
 	uint8_t alert; /* enum powerd_alert_id: the level's state in powerd's last battery event */
 };
@@ -549,6 +556,13 @@ bool ui_power_key(const struct fw89_key *k);
 void ui_power_inhibit(bool on);
 /* Charging screen, END held: asks powerd for the normal start. */
 void ui_power_switch_on(void);
+/* powerd's charging diagnostics and its last state changes; 0 or a negative errno. */
+struct powerd_charge_diag;
+struct powerd_charge_history;
+int ui_power_charge_diag(struct powerd_charge_diag *d, struct powerd_charge_history *h);
+/* Opens the charging diagnostics over what is shown; closing goes back to it. */
+void ui_charge_diag_open(void);
+void ui_charge_diag_close(void);
 /* Asks powerd to switch off; false if it can't be asked (no bus, powerd not running). */
 bool ui_power_off(void);
 /* The same for a restart. */

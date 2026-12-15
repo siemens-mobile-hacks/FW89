@@ -173,6 +173,9 @@ static void test_fullflash(const char *var) {
 	        ntc ? (unsigned long)(FW89_FLASH_BASE + (ntc - all)) : 0ul);
 	CHECK(cal.found);
 	CHECK(ntc != NULL);
+	/* Input parity with the stock EL71v45 (battery.md fact 33): the table the stock reads. */
+	if (fw89_board()->phone == FW89_PHONE_EL71 && ntc)
+		CHECK_INT(FW89_FLASH_BASE + (unsigned long)(ntc - all), 0xA01DDDCCul);
 	CHECK(thr[1] > thr[0] && (unsigned int)(thr[1] - thr[0]) > 2u * thr[2]);
 	if (!cal.found || !ntc)
 		goto out;

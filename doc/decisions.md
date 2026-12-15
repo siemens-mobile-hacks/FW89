@@ -693,6 +693,10 @@ as far as the DSP command wrappers.
   drives PM_CHARGE_UC high, and `hal/pmic` refuses whole-register CHARGE_CONTROL writes. PMIC
   overtemperature switches FW89 off, as the stock treats it as fatal. Charge-only start mode is
   powerd's (T4.3).
+  *Corrected 2026-12-14 (D98):* the premise was wrong: the stock does run a charging state
+  machine (`doc/hw/charging.md` facts 28–51). Superseded for the current and PM_CHARGE_UC: FW89
+  now charges as each phone's stock does, once that phone is decoded (D98). Bit 3 is still never
+  set.
 - **Test hook:** `hold=1` in the test config keeps the shutdown screen up instead of switching off.
 
 ## D35. Pixel fonts and pixel-art icons on the S75
@@ -3162,3 +3166,120 @@ the phone, in every build: a line a minute while a charger is in, in either mode
 (`/data/powerd-charge.log`, at 64 KiB moved to `.old`). It is read with
 `fw89 powerd charge-log` or from the data drive. Whether the change is enough is
 only known from that log on the phone.
+*Corrected 2026-12-14 (D98):* the stock does program a current with a wall charger, through its
+charging state machine ([hw/charging.md](hw/charging.md) facts 15, 28–41). FW89 didn't then,
+so the charging seen on the owner's EL71 was the hardware's own; since D98 the EL71 charges as
+its stock does.
+
+## D98. Charging follows each phone's stock exactly, with stricter faults
+
+*Owner's decision, 2026-12-14. Replaces the proposed "supervised but stays off" of the same day.
+Facts: [hw/charging.md](hw/charging.md) facts 28–51.*
+
+**Policy, for every phone.** FW89 charges exactly as that phone's own stock firmware does: the
+same requests and register writes, thresholds, timers and conditions. On top of that, FW89's
+fault handling is stricter (below). Each supported phone's stock charging state machine is
+investigated in Ghidra under
+[T3.5c](tasks/T3.5c-charging-per-phone.md). **Charging stays refused on a phone until all its
+inputs are decoded** (`power_charge_supported()`; the supply is then shown as paused,
+"unsupported"). No current meter is available, so there is no bench measurement. Exact stock
+parity takes its place, and the owner's first charges are attended (the checklist in
+[powerd.md](powerd.md), "First charge on hardware").
+
+**Where it stands:** the EL71 (EL71v45) is decoded and charges. The S75, S68 and E71 are
+refused until T3.5c is done for each of them. RAM-boot images never charge (D38).
+
+**What the EL71 does, the stock's** (`services/powerd/src/charge.c`, [powerd.md](powerd.md)
+"Charging supervision"):
+- a check every 5 s with the highest and lowest battery reading of the interval, both corrected
+  for the board temperature; a battery window of board − 3 K between 0 and 45 °C, 5 K narrower
+  after a failed check; a start only below 40 °C; "system OK" means the board at most 60 °C and
+  the sampling health at least 80. In FW89 that health is a 0–100 count of good battery
+  readings, standing in for the stock's AMC count (fact 42);
+- full above 4150 mV, restart below 4000 mV, 2160 checks (3 h). The deadline is stretched while
+  paused or busy;
+- the three regulator paths:
+  - **stepped**, when the board is outside 20–40 °C: 450 mA steps, code 4;
+  - **pulsed**, at idle: code 5 for 97 ms, then off for (10000/duty − 100) ms in whole 4.615 ms ticks (none from duty 96: always on), the duty following the
+    battery towards 4200 mV;
+  - **on/off**, when busy: code 5 below 4100 mV, off above 4200 mV.
+
+  Full comes when the duty is at most 20 (pulsed) or the current is 0;
+- the stock's register writes (facts 15–17, 48):
+  - codes 1–4 clear CHARGE_CONTROL bits 0, 1 and 4, then set bit 7 and the current;
+  - code 5 clears bits 7 and 4 and then does an empty set;
+  - a code is written only when it differs from the last one;
+  - PM_CHARGE_UC goes high after the write and low for 0;
+- a wall charger only (class 1, IRQ_STATUS_1 bit 0). USB needs the USB stack's negotiation, and
+  the car-kit class needs accessory identification. FW89 has neither, so both are refused and
+  logged ("unsupported").
+
+**Busy.** The stock's "busy" input is layer-1 state 0x10, a dedicated channel (fact 49). FW89
+uses a call that is being set up or connected (`TELEPHONY_EVT_CALL`, dialling to held). That
+leaves out the stock's short dedicated channels: location updates, SMS and supplementary
+services. FW89 then stays on the pulsed path, where the stock would switch to on/off for those
+seconds. GPRS transfers are not layer-1 state 0x10 in the stock either.
+
+**FW89's stricter fault handling:**
+- **No stale data:** a failed or missing temperature or voltage reading pauses charging until a
+  fresh one comes. The stock keeps its last value.
+- **The overvoltage guard runs in every state:** above 4250 mV for more than 10 checks is a
+  fault. The stock's guard runs only while the accessory supply is on (fact 51), so never with a
+  charger in.
+- **PMIC faults latch until the supply is taken out:**
+  - battery overvoltage (IRQ_STATUS_2 bit 5);
+  - supply short (bit 1);
+  - unexpected charging (bit 2).
+
+  The stock ignores bit 5 and uses the other two only for CHARGE_CONTROL bit 3 (fact 40).
+- **A refused or failed write is a fault ("refused")**, and PM_CHARGE_UC goes low.
+- Faults and pauses are published on `BUS_TOPIC_BATTERY`. The UI shows them as before, and the
+  charging diagnostics view ([ui/README.md](ui/README.md), "Charging diagnostics") shows the
+  state, the path, the code, the readings, the timer, the last fault and the last six changes.
+
+**Not stock-exact yet, on the EL71:**
+- the "busy" mapping above;
+- the pulse edges follow powerd's loop, so a pulse is 97–110 ms rather than exactly 21 ticks;
+- the stock's shadow keeps the code across an unplug except for bit 4, while FW89 forgets it
+  and writes again;
+- the stock reads the peak from the AMC's own peak channel, while FW89 takes the highest of
+  its 2 s readings.
+
+What the PMIC does with code 5 (bit 7 clear) is not documented, and FW89 does what the stock
+does there.
+
+## D99. The pulsed path's L: one reading at the end of each off period
+
+*2026-12-14, after two hardware charges on the EL71 ended as full at about 4070 and 4030 mV.*
+
+The stock's L is the lowest no-load battery sample of the AMC's cycle, from many samples a
+second ([hw/charging.md](hw/charging.md) fact 54); FW89 reads the battery every 2 s. Two or three
+such readings, taken in a pulse or up to 250 ms after one, read 4216–4250 mV on a battery
+resting at 4010–4040 mV; e went positive and the duty fell to the full threshold (facts 52, 53).
+
+**Decision:** while the pulsed path has a current, powerd takes one reading at the end of every
+off period, just before switching the next pulse on, the most rested moment, and L is the lowest
+of those since the last check (one a pulse: 10 at duty 20, 47 at 95). The 2 s readings give H
+only then. On the stepped and on/off paths, and before the first pulse, the 2 s readings give
+both, as before.
+
+**Not like the stock:** the stock's minimum may come from any no-load sample, also mid-period;
+FW89's comes from the ends of the off periods only, where the pulse's lift has decayed most.
+
+**Duty 96–100** (amended after the third hardware charge of 2026-12-14, fact 55): the stock's off
+period is whole ticks, (10000/duty − 100) ms × 1000 / 4615 truncated, so it is 4.6 ms at 91–95
+and there is none from 96: the current stays on. FW89 had 3 ms off at 100 that its loop rarely
+caught, so no reading came, every check paused for "no voltage" and the 2 s readings of the pause
+resumed it, every 5–15 s. Now FW89 times the off period in the stock's ticks, keeps the current
+on from duty 96, and then the 2 s readings give L as well, like the stock's AMC, whose samples
+are all under current then. H takes every reading, in a pulse or not, as the stock's does
+(fact 56).
+
+**H above 4250 mV** (facts 58–60, after the owner's log of 2026-12-14 late): at duty 95 the
+in-pulse readings reach 4.5–4.6 V with the rested L at 4.13–4.24 V. The stock has no limit on H
+while charging besides the cap at 95, and FW89 does the same: it does not exceed the stock's
+rules. The phone also switched itself off on charge, at duty 100 with low peaks too, so the
+cause is open; each charging log now starts with the PMIC's turn-off reason. Whether FW89 should
+add its own in-pulse limit (stricter than the stock, like D98's faults) is the owner's call. Each check logs the rest times
+(`rest=`, `low-rest=`; [powerd.md](powerd.md), "Reports"), so the next hardware run shows how
+far the lift decays.

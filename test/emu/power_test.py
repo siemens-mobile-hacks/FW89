@@ -20,8 +20,9 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
      doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off during playback
      (a built-in sample playing, D37): END on the idle screen opens its menu and the centre key
      chooses Switch off (doc/ui/README.md, "power-menu"), the shutdown screen's steps "Stopping audio" (the UI stops audiod) and "Saving files", the UI's request
-     to powerd, "powerd: sync" and "power: off" on the console, no assertion, the
-     PMIC's POWER register written with POWEROFF, then PM_WADOG toggled every 112.5 ms (the
+     to powerd, "powerd: sync" and "power: off" on the console, no assertion, on the EL71 the
+     JBT6K71's stock off ramp (DISPLAY_CONTROL F7EE..0010 with its waits) and its reset held low
+     (doc/hw/display.md fact 71, LCD0 trace), the PMIC's POWER register written with POWEROFF, then PM_WADOG toggled every 112.5 ms (the
      stock watchdog switch-off).
   3. After another reset: the hang test. "fw89 wdt-hang 1000" registers a client that never
      beats; the console names it and PM_WADOG stops toggling within the lease.
@@ -53,6 +54,10 @@ FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 TRACE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\]\s+(READ|WRITE)\[\d\]\s+([0-9A-Fa-f]+):\s+'
                    r'([0-9A-Fa-f]+)')
 PM_WADOG_REG = 0xF4300118
+JBT_DISPLAY_CONTROL = 0x100
+JBT_OFF_RAMP = [(0xF7EE, 50), (0xF012, 50), (0xE011, 50), (0xC011, 50), (0x4010, 25), (0x0010, 0)]
+DISP_RESET1_REG = 0xF430008C
+GPIO_LEVEL_MASK, GPIO_OUT_LOW = 0x700, 0x500
 GPIO_DATA = 1 << 9
 RTC_CNT = 0xF470001C
 PMIC_POWER, POWEROFF = 0x0E, 0x04
@@ -283,6 +288,24 @@ def check_boot(phone, failures):
         failures.append('boot: the idle screen came before the start was done (or never)')
 
 
+def check_display_off(last, at, failures):
+    """EL71: the JBT6K71's stock off sequence before POWEROFF (doc/hw/display.md fact 71)."""
+    ramp = [(t, val) for t, ch, op, reg, val in last
+            if ch == 'LCD0' and op == 'WRITE' and reg == JBT_DISPLAY_CONTROL and t < at]
+    ramp = ramp[-len(JBT_OFF_RAMP):]
+    resets = [t for t, ch, op, reg, val in last if ch == 'GPIO' and op == 'WRITE'
+              and reg == DISP_RESET1_REG and val & GPIO_LEVEL_MASK == GPIO_OUT_LOW and t < at]
+    print('poweroff: display off ' + ', '.join(f'{v:04X} at {t:.3f}' for t, v in ramp) +
+          (f', reset low at {resets[-1]:.3f} s' if resets else ', no reset'), flush=True)
+    if [v for _, v in ramp] != [v for v, _ in JBT_OFF_RAMP]:
+        failures.append('poweroff: DISPLAY_CONTROL not F7EE, F012, E011, C011, 4010, 0010')
+        return
+    if any(b[0] - a[0] < ms / 1000 * 0.95 for a, b, (_, ms) in zip(ramp, ramp[1:], JBT_OFF_RAMP)):
+        failures.append('poweroff: display off steps closer than 50, 50, 50, 50, 25 ms')
+    if not resets or resets[-1] < ramp[-1][0]:
+        failures.append('poweroff: the panel reset (DISP_RESET1) not held low after the off ramp')
+
+
 def check_poweroff(phone, since, failures):
     if not phone.wait(rb'fw89_main: ui -?\d+\r?\n', since, 60):
         failures.append('poweroff: the start did not finish after the reset')
@@ -340,6 +363,8 @@ def check_poweroff(phone, since, failures):
           flush=True)
     if not off or not uc or not off[-1] < uc[-1] < at:
         failures.append('poweroff: not SUPPLY_ENABLE_1 = 0x0D, PM_CHARGE_UC low, POWEROFF in order')
+    if phone.board == 'el71':
+        check_display_off(last, at, failures)
     phone.off_start, phone.off_at = len(phone.trace()) - 1, at
     late = [t for t in phone.toggles(last) if t > at]
     gaps = [b - a for a, b in zip(late, late[1:])]
@@ -412,7 +437,7 @@ def main():
     phone = Phone(name, a.board, Path(a.shots))
     failures = []
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
-               '--trace-io', 'PMIC,GPIO,RTC', '--trace-time'])
+               '--trace-io', 'PMIC,GPIO,RTC,LCD0', '--trace-time'])
     try:
         if phone.wait(rb'ui: shown home\+boot', 0, 120):
             phone.shot('boot')

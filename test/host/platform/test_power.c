@@ -152,6 +152,10 @@ static void test_battery(void) {
 	CHECK_INT(power_battery_mv_nominal(0xD37, 0x2C9), 3704);
 	CHECK_INT(power_battery_mv(0xD37, 0x2C9, NULL), 3704);
 	CHECK_INT(power_battery_mv(0x800, 0x800, NULL), 0);
+	/* The ADC's offset, clamped to +-30 as the stock does (facts 11, 30). */
+	CHECK_INT(power_battery_mv(0xD37 + 20, 0x2C9 + 20, &cal), 3383 * 3000 / 1000 - 6400);
+	CHECK_INT(power_battery_mv(0xD37 + 50, 0x2C9 + 50, &cal), (3383 + 20) * 3000 / 1000 - 6400);
+	CHECK_INT(power_battery_mv(0xD37 - 50, 0x2C9 - 50, &cal), (3383 - 20) * 3000 / 1000 - 6400);
 }
 
 static void test_fullflash(const char *var) {
@@ -183,6 +187,13 @@ static void test_fullflash(const char *var) {
 		        cal.gain, cal.offset);
 		CHECK(cal.found);
 		CHECK(cal.gain > 2500 && cal.gain < 3500);
+		/* Input parity with the stock EL71v45's GetAkku(0) (battery.md facts 9-11): its block 67
+		   values, and mV = (code - the ADC's offset) * gain / 1000 - offset. */
+		if (fw89_board()->phone == FW89_PHONE_EL71) {
+			CHECK_INT(cal.gain, 3004);
+			CHECK_INT(cal.offset, 6447);
+			CHECK_INT(power_battery_mv(0xD37, 0x2C9, &cal), 3383 * 3004 / 1000 - 6447);
+		}
 		free(region);
 	}
 	fclose(f);

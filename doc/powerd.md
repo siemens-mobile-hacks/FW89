@@ -2,13 +2,15 @@
 
 The power service (T4.3): the battery gauge, the low-battery warning and battery-empty
 switch-off, the backlight, the automatic keypad lock, idle DSP clock gating, the clean
-switch-off and the charge-only start mode. The code is in `services/powerd`; the interface
+switch-off, the charge-only start mode and the charging supervision. The code is in `services/powerd`; the interface
 (bus messages, structs, console lines) is in
 [`services/powerd/include/powerd/powerd.h`](../services/powerd/include/powerd/powerd.h).
 
-**powerd never controls charging** (D34, D38). The PMIC charges by itself. powerd only reads the
-charger state (`power_charger()`), passes the PMIC's charger events on
-(`POWERD_EVT_CHARGER`) and shows them. It writes no PMIC register itself: the backlight goes
+**powerd supervises charging but never switches it on** (D98). It reads the charger state
+(`power_charger()`), passes the PMIC's charger events on (`POWERD_EVT_CHARGER`), runs the stock's
+charging checks and asks `power_charge_request()` for a current, which platform/power refuses;
+it only ever gets PM_CHARGE_UC driven low ("Charging supervision" below). It writes no PMIC
+register itself: the backlight goes
 through `display_backlight_set()` (platform/display, the stock's PWM levels) and the switch-off
 through `power_off()` (platform/power, the stock's sequence, [hw/pmic.md](hw/pmic.md) facts 13–14).
 
@@ -18,12 +20,14 @@ through `power_off()` (platform/power, the stock's sequence, [hw/pmic.md](hw/pmi
 |---|---|
 | `src/gauge.c` | The gauge: the board's curve, the stock's capacity formula and display map, the filter. Pure. |
 | `src/policy.c` | Timers (backlight, dimming, keypad lock), alerts, the start mode. Pure, testable with simulated time. |
+| `src/charge.c` | The charging supervision: the stock's checks, FW89's fail-safe choices. Pure. |
 | `src/powerd.c` | The thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes. |
 
 `fw89_main` calls `powerd_start()` after the bus check and before the DSP and the UI. It opens
 `BUS_EP_POWERD`, reads its settings, takes the first battery reading, decides the start mode and
 starts one thread (8 KiB stack, watchdog client "powerd", 10 s). The thread wakes every 500 ms at
-most: bus requests, charger events, a battery reading every 2 s, the policy's timers.
+most: bus requests, charger events, a battery reading every 2 s, a charging check every 5 s
+while a charger is in, the policy's timers.
 
 ## Battery gauge
 
@@ -242,6 +246,154 @@ and the clock of the DSP that isn't booted gated (`dsp_park()`); console
 again, and the audio set-up writes 0x1D.
 Taking the charger out in charge-only mode switches off ("charger-removed", fact 26).
 
+## Charging supervision
+
+The stock EL71v45's charging state machine ([hw/charging.md](hw/charging.md) facts 28–51), in
+`src/charge.c`, with FW89's stricter fault handling (D98). powerd asks `power_charge_request()`
+(platform/power) for the current in mA. platform/power turns it into the stock's code and
+register writes, and refuses anything other than a wall charger on a phone whose stock is
+decoded (`power_charge_supported()`: the EL71 only, T3.5c for the others; never in a RAM boot).
+
+**Inputs.** Every battery reading (every 2 s) goes in. While the pulsed path has a current,
+those give H only, and L comes from one reading at the end of every off period, just before the
+next pulse is switched on (D99); from duty 96 there is no off period, the current stays on and
+the 2 s readings give L too (fact 55): the stock's L is the lowest of the AMC's many samples
+([hw/charging.md](hw/charging.md) fact 54), and a pulse lifts the battery for a while after it
+ends. With L from two or three 2 s readings, two hardware charges on 2026-12-14 ended as full at
+about 4070 and 4030 mV (facts 52–54). Every 5 s with a supply in
+(`CHARGE_TICK_MS`, the stock's 1083 ticks), powerd reads the board temperature
+(`power_temperature_read()`) and runs one check on the interval's highest (H) and lowest (L)
+reading. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
+2·(2930 − T)/10 mV below 20 °C, 5·(T − 3130)/10 mV above 40 °C. Two more inputs stand in for
+the stock's own:
+- **busy:** a call from dialling to held, from `TELEPHONY_EVT_CALL`, for the stock's layer-1
+  state 0x10 (fact 49);
+- **the sampling health Q:** +1 per good battery reading and −1 per failed one, 0–100, for the
+  AMC's count (fact 42).
+
+**States** (`enum powerd_charge_state`, numbered as the stock's status values, fact 41):
+
+| State | Entered | Current | Left |
+|---|---|---|---|
+| none | no supply | 0 | a supply → wait (a wall charger on a supported phone) or inhibited "unsupported" |
+| wait | a charger; full and H < 4000 mV | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
+| active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20 | the regulator's | complete → full; the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited |
+| full | above | 0 | H < 4000 → wait |
+| inhibited | not OK (the window, the board above 60 °C, Q below 80), no fresh temperature or voltage, or an unsupported supply | 0 | the next check that is OK → the state before, with no current until the check after |
+| fault | PMIC overvoltage, short or unexpected-charging event; L > 4250 for more than 10 checks; the timeout; a refused or failed write | 0 | only the supply taken out |
+
+**The regulator** (facts 37, 38, 44), chosen again at every check:
+
+| Path | When | Ceiling | Each check | Complete |
+|---|---|---|---|---|
+| stepped | the board correction isn't 0 (below 20 or above 40 °C) | 450 mA (code 4) | L < 4100: I + 450, at most the ceiling; L > 4200: I − 450, or 0 when I ≤ 900 | I = 0 |
+| pulsed | not busy | 0xFFFF (code 5) | e = L − (4200 − the battery correction − (100 − Q)·10, at most 4240): e < −500 → duty 100; e < −60 → +20; e < 10 → −e/3; else −e; 0–100, at most 95 with H ≥ 4100 | duty ≤ 20 |
+| on/off | busy | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
+
+As the stock's (fact 52), "complete" is tested after the check's step, and the start duty 20
+is the full threshold: a step that doesn't raise it ends the charge.
+
+On the pulsed path the current is on for 97 ms (the stock's 21 ticks), then off for
+(10000/duty − 100) ms in whole 4.615 ms ticks (`charge_off_ms()`: 147 ms at 40, 4 ms at 91–95),
+counted from the start; from duty 96 there is no off period and the current stays on
+(`charge_continuous()`, fact 55). powerd's loop wakes at each edge (`charge_next_ms()`).
+
+**The writes** (platform/power, facts 15–17, 48): code = the request in mA through the stock's
+steps (75/150/300/400/500 → 1–5).
+- **0:** PM_CHARGE_UC low, nothing written.
+- **Codes 1–4:** CHARGE_CONTROL bits 0, 1 and 4 cleared, then bit 7 and the current (code − 1)
+  set.
+- **Code 5:** bits 7 and 4 cleared, then an empty set.
+
+Each step is a read-modify-write (`hal_pmic_charge_current()`), done only when the code differs
+from the last one written. PM_CHARGE_UC then goes high. A USB supply, an unsupported phone or a
+failed write drives PM_CHARGE_UC low and returns an error, which powerd makes a fault
+("refused").
+
+**Temperature** (fact 33): the battery is taken as the board less 3 K. It is OK when 0 °C <
+battery < 45 °C, 5 K narrower on each side after a failed check. A start needs the battery
+below 40 °C; until then the state stays at wait. The board may be at most 60 °C. A failed
+reading, or none at all, is never replaced by the last good one: charging pauses
+("no-temperature").
+
+**Unplugging** clears everything, faults included, and asks for 0.
+
+**FW89's stricter handling** (D98):
+- stale readings pause charging;
+- the overvoltage guard runs in every state (the stock's runs only with the accessory supply on,
+  fact 51);
+- the PMIC's overvoltage, short and unexpected-charging events are faults latched until unplug;
+- a refused write is a fault.
+
+**Reports:**
+- **Battery event:** `struct powerd_battery` carries `charge` and `charge_reason`, so
+  `POWERD_EVT_BATTERY` is published on every change.
+- **Console:** at every check and on every change, three lines (say() keeps 126 characters):
+  `powerd: charge state=<..> reason=<..> path=<..> code=<0-5> current=<mA> duty=<..> high=<mV>
+  low=<mV> temp=<board 0.1 K> battery=<0.1 K>`, `powerd: charge timer ticks=<n> deadline=<n>
+  q=<..> busy=<0|1> request=<mA> ret=<..>` and `powerd: charge step q=<..> target=<mV> e=<mV>
+  duty=<before>><after> samples=<n> in-pulse=<n> rest=<ms> low-rest=<ms>` (the last check's
+  step; rest is the shortest time from a pulse's end to a reading, low-rest the one for L, −1
+  with no pulse before). Each new code also
+  gives platform's `charger: code N CHARGE_CONTROL 0xNN`.
+- **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`.
+- **Diagnostics:** `POWERD_REQ_CHARGE_DIAG` and `POWERD_REQ_CHARGE_HISTORY` feed the view below.
+- **UI:** a fault shows as a toast ("Charging fault: unplug") and on the charging screen; a pause
+  shows "Charging paused" there, and full shows "Charged".
+
+## Charging diagnostics
+
+The serial port is the charger's connector, so a charge can't be followed on the console. The
+phone's screen shows it instead ([ui/README.md](ui/README.md), "Charging diagnostics"):
+- **opening it:** in charge-only mode, the centre key on the charging screen; with the phone on,
+  `*#2427#` (C-H-A-R) in the dialler. The right softkey, the centre key or END goes back;
+- **refresh:** every 5 s;
+- **the lines:**
+  - the state and its reason;
+  - the path, with "(call)" when busy;
+  - the code, and the duty on the pulsed path;
+  - the battery's lowest and highest corrected reading;
+  - the last check's step: Q, the target and e (pulsed path), the duty before and after, the
+    number of readings and how many of them fell in a pulse (always 0, see "Inputs"); while
+    pulsing, "rest min / at L": the shortest time from a pulse's end to a reading, and the one
+    for L (ms);
+  - the board and battery temperatures;
+  - the timer as checks of the deadline, and as hours;
+  - the last fault, with when it came (seconds since start);
+  - the last six state changes, newest first, each with seconds since start, state, reason,
+    path and code.
+
+The six changes are kept in RAM (`POWERD_CHARGE_HISTORY`). Each change also goes to the
+charging log's file (`charge state=… reason=… path=… code=… high= low= temp=`), so a charge can
+be read afterwards with `fw89 powerd charge-log` or from the data drive. Every check adds a line
+too: `check state=… path=… q= target= e= duty=<before>><after> samples= in-pulse= rest= low-rest=
+high= low=`.
+
+## First charge on hardware
+
+The owner, the EL71, a wall charger. There's no current meter, so the comparison is with the
+stock.
+1. **Stay with the phone for the whole charge.** Unplug at once if the phone or the battery
+   gets warm to the touch, or anything below looks wrong.
+2. Plug in with the phone off (charge-only mode). Press the centre key for the diagnostics.
+   Expect "State: active" within 5–10 s, the path "pulsed" at room temperature, the code
+   changing between 5 and 0 as it pulses, and the board temperature plausible.
+3. **Watch the screen** every few minutes:
+   - the lowest and highest readings should rise slowly;
+   - the duty should fall as the battery nears 4.2 V;
+   - the timer should count up;
+   - the step line: "in pulse" should stay 0 below duty 96; n about 5 s × duty / 10 (one reading
+     a pulse) once pulsing; "rest … at L" the off time (`charge_off_ms()`); at duty 96–100 the
+     current stays on: n 2–3, all "in pulse", and no "paused, no voltage"; e well below 0 while the battery
+     is below 4.2 V; a "full" with the battery near 4.0–4.1 V is the 2026-12-14 bug again;
+   - no fault should appear.
+4. **Stop at full:** expect "State: full" with the duty at 20 or less. Note the time and unplug.
+   If it isn't full after 3 h, the timer's fault stops it; unplug.
+5. **Compare the charge time with the stock's,** from the same level: charge once with the
+   stock firmware and once with FW89.
+6. Afterwards, read the history from the diagnostics or `/data/powerd-charge.log` and send it
+   with the times.
+
 ## Charging log
 
 While a charger is in, in either mode and in every build, powerd appends to
@@ -249,7 +401,7 @@ While a charger is in, in either mode and in every build, powerd appends to
 one a minute:
 
 ```
-2026-12-14 22:13:23 up=61 mode=charge charger=charger mv=3901 raw=3950 percent=55 screen=off playing=0 cpu=3%@6MHz
+2026-12-14 22:13:23 up=61 mode=charge charger=charger mv=3901 raw=3950 percent=55 screen=off playing=0 cpu=3%@6MHz charge=active reason=ok temp=2946
 ```
 
 `mv` is the gauge's estimate, `raw` the reading, `cpu` the share of time not waiting and the
@@ -263,8 +415,12 @@ only lights it again. The keypad doesn't lock.
 
 Debug builds only:
 - `fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off |
-  set brightness|backlight|autolock N | load | charge-log` (`services/init/src/power_cmd.c`). A faked
-  voltage restarts the gauge; faked values are marked `fake` in the battery line.
+  fake-temp DK|fail|off | fake-events BITS | set brightness|backlight|autolock N | load |
+  charge-log` (`services/init/src/power_cmd.c`). A faked voltage restarts the gauge; faked values
+  are marked `fake` in the battery line. `fake-temp` replaces the board temperature of the
+  charging checks (0.1 K; `fail` a failed reading); `fake-events` hands powerd charger event bits
+  (`POWER_CHARGER_EVT_*`: 0x10 short, 0x20 unexpected, 0x40 overvoltage) once, as if the PMIC
+  had sent them; with a faked charger the PMIC's own events are not used for the supervision.
 - `/data/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with a
   faked charger), `mv=N`, `charger=charger|usb`.
 - `load` prints `/proc/cpuload` (`CONFIG_SCHED_CPULOAD_SYSCLK` in the debug configuration).
@@ -287,6 +443,29 @@ Debug builds only:
   (charger, unplugged at a low level, empty; also across the clock's wrap), the timers (also
   across the millisecond clock's wrap), the start mode; on the S68 also its emulated 3631 mV (3 %,
   low, never empty) and the owner's 3895 mV (76 %).
+- `test/host/powerd/test_charge.c`: the stock's state machine:
+  - the three paths: their steps, ceilings, the pulse timing and full;
+  - the start, the restart, the temperature window with its hysteresis and start margin, and
+    system OK;
+  - FW89's stricter faults: stale readings, the guard in every state, latched PMIC events,
+    refused writes;
+  - the timeout and its stretch when busy, USB and unsupported phones;
+  - fact 15's codes and fact 48's CHARGE_CONTROL bits.
+- `test/host/platform/test_charger.c` (per board): `power_charge_request()`'s writes:
+  - CHARGE_CONTROL and PM_CHARGE_UC for codes 0, 4 and 5;
+  - no rewrite of the same code, a failed write, USB refused, the shadow forgotten at unplug;
+  - refused outright on the S75 and S68.
+- Input parity with the stock (`test_power`, `test_temperature` with `FW89_FULLFLASH_EL71`): block
+  67's 3004/6447 and GetAkku(0)'s formula, and the NTC table at the stock's own A01DDDCC.
+- `test/emu/charge_test.py` (three boards, in `scripts/check.sh`): faked supply, temperature and
+  events, with the CHARGE_CONTROL writes and GPIO 44 read from the emulator's PMIC and GPIO traces
+  and compared with the stock's documented ones:
+  - pulsed (code 5, GPIO 44 pulsing) and stepped (code 4, 0x83, GPIO 44 steady);
+  - too hot, a fault with its toast, USB refused;
+  - the diagnostics from `*#2427#` and from the charging screen.
+
+  On the S75 and S68 the supply is refused and nothing is written. Screenshots go to
+  `tmp/charge-shots/`.
 - `test/ui/battery.walk` on the host (`ui.battery.<board>`): powerd's events handed to the UI; the
   countdown stops when the empty alert clears (back above the cut-off, a charger) and switches off
   when it stays.
@@ -305,4 +484,6 @@ The emulator has no charger, no charger start and a fixed battery voltage
 ([emu-gaps/2026-12-06-pmic-d1094xx.md](emu-gaps/2026-12-06-pmic-d1094xx.md),
 [emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md)): the
 levels and the charger are faked in powerd, after the platform layer. Real charger events,
-real discharge and the start reason "charger" are untested until hardware.
+real discharge and the start reason "charger" are untested until hardware; so are a real
+charge, the band and full detection on a rising voltage, and a changing temperature
+([emu-gaps/2026-12-14-charging-supervision.md](emu-gaps/2026-12-14-charging-supervision.md)).

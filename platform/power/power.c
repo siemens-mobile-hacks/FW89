@@ -168,7 +168,7 @@ static _Noreturn void switch_off(bool drain) {
 	if (ret < 0)
 		hal_log(HAL_LOG_ERR, "power: SUPPLY_ENABLE_1 failed (%d)", ret);
 	display_backlight_set(0);
-	display_sleep(true);
+	display_off();
 	hal_pmic_charge_uc_low();
 
 	/* The stock order (doc/hw/pmic.md, "Switching off"): the request, then the watchdog loop. */

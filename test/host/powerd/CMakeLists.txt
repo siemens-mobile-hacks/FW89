@@ -28,6 +28,17 @@ foreach(board el71 s75 s68)
 	add_test(NAME powerd.${name} COMMAND ${name})
 endforeach()
 
+add_executable(test_charge test_charge.c "${FW89_ROOT}/services/powerd/src/charge.c"
+	"${FW89_ROOT}/platform/power/charger_eval.c")
+set_target_properties(test_charge PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_charge PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/powerd/src"
+	"${FW89_ROOT}/lib/bus/include")
+target_compile_options(test_charge PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_POWERD_SANITIZE})
+target_link_options(test_charge PRIVATE ${FW89_POWERD_SANITIZE})
+add_test(NAME powerd.test_charge COMMAND test_charge)
+
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-s66")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"

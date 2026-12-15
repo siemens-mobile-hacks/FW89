@@ -12,6 +12,7 @@
 
 #include <fw89/audio.h>
 #include <fw89/bus.h>
+#include <powerd/powerd.h>
 
 #include "ui/core.h"
 #include "ui/port.h"
@@ -37,6 +38,8 @@ static struct {
 	int boot_theme;
 	lv_image_dsc_t boot_dsc;
 	lv_obj_t *chg_clock, *chg_fill, *chg_pct, *chg_state;
+	lv_obj_t *diag_text; /* the charging diagnostics' lines */
+	enum ui_sysmodal diag_back; /* what the diagnostics go back to */
 	int32_t chg_inner;
 	bool chg_pulse;
 	bool lock_shown, unlocking;
@@ -167,7 +170,8 @@ void ui_pin_required(bool required) {
 	if (required) {
 		if (L.modal == UI_SYS_PIN)
 			return;
-		if (L.modal == UI_SYS_BOOT || L.modal == UI_SYS_SHUTDOWN || L.modal == UI_SYS_CHARGING)
+		if (L.modal == UI_SYS_BOOT || L.modal == UI_SYS_SHUTDOWN || L.modal == UI_SYS_CHARGING ||
+		        L.modal == UI_SYS_CHARGE_DIAG)
 			return; /* ui_status_changed asks again when that screen goes */
 		ui_sysmodal_show(UI_SYS_PIN, 0);
 		L.pin_auto = true;
@@ -501,7 +505,14 @@ static void charging_update(void) {
 	lv_obj_set_height(L.chg_fill, L.chg_inner * level / 100);
 	snprintf(buf, sizeof(buf), "%d %%", level);
 	lv_label_set_text(L.chg_pct, buf);
-	lv_label_set_text(L.chg_state, ui_tr(level >= 100 ? "ui.charged" : "ui.charging"));
+	const char *state = level >= 100 ? "ui.charged" : "ui.charging";
+	if (ui_power.charge == POWERD_CHARGE_FAULT)
+		state = "ui.charge_fault";
+	else if (ui_power.charge == POWERD_CHARGE_INHIBITED)
+		state = "ui.charge_paused";
+	else if (ui_power.charge == POWERD_CHARGE_FULL)
+		state = "ui.charged";
+	lv_label_set_text(L.chg_state, ui_tr(state));
 }
 
 /* .chg: the clock, a battery filled to the level, the percentage, the state and the hint. */
@@ -559,6 +570,109 @@ static void build_charging(lv_obj_t *o) {
 	lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_M);
 }
 
+/* --- The charging diagnostics (doc/ui/README.md, "Charging diagnostics") ------------------ */
+
+#define DIAG_REFRESH_MS 5000u
+
+static const char *diag_name(const char *const *names, unsigned n, unsigned i) {
+	return i < n ? names[i] : "?";
+}
+#define DIAG_NAME(names, i) diag_name(names, sizeof(names) / sizeof(names[0]), i)
+
+static const char *const diag_states[] = {"none", "wait", "active", "full", "FAULT", "paused"};
+static const char *const diag_reasons[] = {"ok", "PMIC overvoltage", "overvoltage", "short",
+        "unexpected charging", "timeout", "temperature", "no temperature", "no voltage",
+        "unsupported", "refused"};
+static const char *const diag_paths[] = {"-", "stepped", "pulsed", "on/off"};
+
+static void diag_dk(char *buf, size_t len, int dk) {
+	if (dk < 0)
+		snprintf(buf, len, "-");
+	else
+		snprintf(buf, len, "%d.%d C", (dk - 2730) / 10, abs(dk - 2730) % 10);
+}
+
+/* Every DIAG_REFRESH_MS from powerd: labelled lines, readable at a glance. */
+static void charge_diag_update(void) {
+	struct powerd_charge_diag d;
+	struct powerd_charge_history h;
+	char text[640], board[16], battery[16];
+	size_t o = 0;
+	if (!L.diag_text)
+		return;
+	int ret = ui_power_charge_diag(&d, &h);
+	if (ret < 0) {
+		snprintf(text, sizeof(text), "%s: %d", ui_tr("ui.chg_unavailable"), ret);
+		lv_label_set_text(L.diag_text, text);
+		return;
+	}
+	diag_dk(board, sizeof(board), d.board_dk);
+	diag_dk(battery, sizeof(battery), d.battery_dk);
+#define ADD(...) o += (size_t)snprintf(text + o, o < sizeof(text) ? sizeof(text) - o : 0, __VA_ARGS__)
+	ADD("%s: %s, %s\n", ui_tr("ui.chg_state"), DIAG_NAME(diag_states, d.state),
+	        DIAG_NAME(diag_reasons, d.reason));
+	ADD("%s: %s%s\n", ui_tr("ui.chg_path"), DIAG_NAME(diag_paths, d.path),
+	        d.busy ? " (call)" : "");
+	ADD("%s: %u", ui_tr("ui.chg_code"), d.code);
+	if (d.path == POWERD_PATH_PULSED)
+		ADD(", %s %u %%", ui_tr("ui.chg_duty"), d.duty);
+	ADD("\n%s: %d / %d mV\n", ui_tr("ui.chg_volt"), d.low, d.high);
+	ADD("%s: q %u, %d, e %d mV\n", ui_tr("ui.chg_step"), d.step_q, d.target, d.e);
+	ADD(" %u>%u %%, n %u, %s %u\n", d.duty_before, d.duty, d.samples, ui_tr("ui.chg_in_pulse"),
+	        d.in_pulse);
+	if (d.rest_min != 0xFFFF)
+		ADD(" %s %u / %u ms\n", ui_tr("ui.chg_rest"), d.rest_min, d.low_rest);
+	ADD("%s: %s\n%s: %s\n", ui_tr("ui.chg_board"), board, ui_tr("ui.chg_battery"), battery);
+	ADD("%s: %u / %u (%u:%02u h)\n", ui_tr("ui.chg_timer"), d.ticks, d.deadline,
+	        d.ticks * 5u / 3600u, d.ticks * 5u / 60u % 60u);
+	if (d.fault)
+		ADD("%s: %s, %lu s\n", ui_tr("ui.chg_last_fault"), DIAG_NAME(diag_reasons, d.fault),
+		        (unsigned long)d.fault_s);
+	else
+		ADD("%s: -\n", ui_tr("ui.chg_last_fault"));
+	ADD("%s:\n", ui_tr("ui.chg_history"));
+	for (unsigned i = 0; i < h.count && i < POWERD_CHARGE_HISTORY; i++)
+		ADD(" %lu s %s %s %s %u\n", (unsigned long)h.at[i].s,
+		        DIAG_NAME(diag_states, h.at[i].state), DIAG_NAME(diag_reasons, h.at[i].reason),
+		        DIAG_NAME(diag_paths, h.at[i].path), h.at[i].code);
+#undef ADD
+	lv_label_set_text(L.diag_text, text);
+	if (ui_test.trace)
+		printf("ui: charge diag state=%u path=%u code=%u\n", d.state, d.path, d.code);
+}
+
+static void build_charge_diag(lv_obj_t *o) {
+	lv_obj_set_style_bg_color(o, lv_color_hex(CHG_BG), 0);
+	lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+	lv_obj_t *t = centred(o, UI_T_BODY, CHG_TEXT, ui_tr("ui.chg_diag_title"), UI_SPACE_S);
+	(void)t;
+	L.diag_text = ui_label(o, UI_T_CAPTION, UI_C_TEXT, "");
+	lv_obj_set_style_text_color(L.diag_text, lv_color_hex(CHG_TEXT), 0);
+	lv_obj_set_width(L.diag_text, UI_SCREEN_W - 2 * UI_PAD);
+	lv_label_set_long_mode(L.diag_text, LV_LABEL_LONG_CLIP);
+	int32_t top = UI_SPACE_S + ui_line(UI_T_BODY) + UI_SPACE_S;
+	lv_obj_set_pos(L.diag_text, UI_PAD, top);
+	lv_obj_set_height(L.diag_text, UI_SCREEN_H - top - ui_line(UI_T_CAPTION) - 2 * UI_SPACE_S);
+	lv_obj_t *back = ui_label(o, UI_T_CAPTION, UI_C_TEXT, ui_tr("ui.back"));
+	lv_obj_set_style_text_color(back, lv_color_hex(CHG_TEXT3), 0);
+	lv_obj_align(back, LV_ALIGN_BOTTOM_RIGHT, -UI_PAD, -UI_SPACE_S);
+	charge_diag_update();
+}
+
+/* Back to the charging screen, or to what was shown. */
+void ui_charge_diag_close(void) {
+	if (L.diag_back == UI_SYS_CHARGING && ui_power.charge_mode)
+		ui_sysmodal_show(UI_SYS_CHARGING, 0);
+	else
+		ui_sysmodal_close();
+}
+
+void ui_charge_diag_open(void) {
+	enum ui_sysmodal m = ui_sysmodal_get();
+	L.diag_back = m == UI_SYS_CHARGING ? UI_SYS_CHARGING : UI_SYS_NONE;
+	ui_sysmodal_show(UI_SYS_CHARGE_DIAG, 0);
+}
+
 static void build_modal(void) {
 	char text[160];
 	drop(&L.modal_obj);
@@ -566,6 +680,7 @@ static void build_modal(void) {
 		boot_image_free();
 	L.chg_fill = NULL;
 	L.chg_pulse = false;
+	L.diag_text = NULL;
 	if (L.modal == UI_SYS_NONE)
 		return;
 	L.modal_obj = ui_box(lv_layer_top());
@@ -580,6 +695,9 @@ static void build_modal(void) {
 			return;
 		case UI_SYS_CHARGING:
 			build_charging(L.modal_obj);
+			return;
+		case UI_SYS_CHARGE_DIAG:
+			build_charge_diag(L.modal_obj);
 			return;
 		default:
 			break;
@@ -693,7 +811,8 @@ void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 		L.restart = false;
 	L.modal = m;
 	L.value = value;
-	L.modal_next = ui_ms() + (m == UI_SYS_BOOT ? UI_BOOT_MS : 1000);
+	L.modal_next = ui_ms() + (m == UI_SYS_BOOT          ? UI_BOOT_MS :
+	                          m == UI_SYS_CHARGE_DIAG ? DIAG_REFRESH_MS : 1000);
 	L.step_at = ui_ms() + UI_SHUTDOWN_AUDIO_MS;
 	build_modal();
 	restack();
@@ -838,6 +957,11 @@ void ui_layer_tick(void) {
 	}
 	if (L.modal == UI_SYS_CHARGING)
 		charge_pulse(!ui_test.noanim && !ui_power.dark);
+	if (L.modal == UI_SYS_CHARGE_DIAG && expired(L.modal_next)) {
+		L.modal_next = ui_ms() + DIAG_REFRESH_MS;
+		charge_diag_update();
+		ui_changed();
+	}
 	if (L.toast_shown && expired(L.toast_until)) {
 		L.toast_shown = false;
 		drop(&L.toast_obj);
@@ -876,7 +1000,8 @@ bool ui_layer_transient(void) {
 
 void ui_layer_path(char *buf, size_t len) {
 	static const char *const names[] = {
-	        "", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown", "+charging"};
+	        "", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown", "+charging",
+	        "+chargediag"};
 	size_t o = strlen(buf);
 	snprintf(buf + o, len - o, "%s%s%s%s",
 	        L.modal == UI_SYS_SHUTDOWN && L.restart ? "+restart" : names[L.modal],

@@ -351,6 +351,15 @@ static bool card_in(const struct bus_msg *m) {
 /* notify: after start, with the screens built. */
 static void battery_in(const struct powerd_battery *b, bool notify) {
 	ui_power.mv = b->mv;
+	bool fault = b->charge == POWERD_CHARGE_FAULT && ui_power.charge != POWERD_CHARGE_FAULT;
+	bool charge_changed =
+	        b->charge != ui_power.charge || b->charge_reason != ui_power.charge_reason;
+	ui_power.charge = b->charge;
+	ui_power.charge_reason = b->charge_reason;
+	if (fault && notify)
+		ui_charge_fault();
+	if (charge_changed && notify)
+		ui_layer_status();
 	bool cleared = ui_power.alert == POWERD_ALERT_EMPTY && b->alert != POWERD_ALERT_EMPTY;
 	ui_power.alert = b->alert;
 	if (cleared)
@@ -482,6 +491,28 @@ void fw89_app_keep_screen_on(fw89_app *app, bool on) {
 
 void ui_power_switch_on(void) {
 	powerd_send(POWERD_REQ_SWITCH_ON, 0, 0);
+}
+
+static int powerd_get(uint16_t type, void *out, size_t len) {
+	struct bus_msg reply;
+	if (!sdk_port_bus())
+		return -ENOSYS;
+	int ret = bus_call(sdk_port_bus(), BUS_EP_POWERD, type, NULL, 0, &reply, POWERD_TIMEOUT_MS);
+	if (ret < 0)
+		return ret;
+	if (reply.h.status < 0)
+		return reply.h.status;
+	if (ret < (int)len)
+		return -EPROTO;
+	memcpy(out, reply.data, len);
+	return 0;
+}
+
+int ui_power_charge_diag(struct powerd_charge_diag *d, struct powerd_charge_history *h) {
+	int ret = powerd_get(POWERD_REQ_CHARGE_DIAG, d, sizeof(*d));
+	if (ret == 0)
+		ret = powerd_get(POWERD_REQ_CHARGE_HISTORY, h, sizeof(*h));
+	return ret;
 }
 
 bool ui_power_off(void) {

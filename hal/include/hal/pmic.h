@@ -103,6 +103,14 @@ int hal_pmic_irq_masks_init(void);
 int hal_pmic_charge_bit3_clear(void);
 /* PM_CHARGE_UC (GPIO 44) as an output, low (fact 18). */
 void hal_pmic_charge_uc_low(void);
+/* PM_CHARGE_UC high: the charge gate on (facts 17, 48). */
+void hal_pmic_charge_uc_high(void);
+/*
+ * CHARGE_CONTROL's current bits as the stock's PASIC_SetChargeCurrent writes them (facts 16,
+ * 48): clear, then set, each a read-modify-write; *now (NULL ok) the register read back. Only
+ * bits 0, 1, 4 and 7; -EINVAL for others, -EPERM in RAM-boot images (D38).
+ */
+int hal_pmic_charge_current(uint8_t clear, uint8_t set, uint8_t *now);
 /*
  * The PMIC interrupt (VIC 56, SCU PM_INT, rising edge; fact 5). handler runs in interrupt
  * context and must not touch the PMIC: it wakes a thread that calls hal_pmic_irq_status().

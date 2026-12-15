@@ -24,6 +24,7 @@ bool ui_call_shown, ui_dial_shown;
 #define CALL_CONFIRM_MS 10000
 /* The GSM code that shows the IMEI (3GPP TS 22.030); it opens About as soon as it is typed. */
 #define DIAL_CODE_IMEI "*#06#"
+#define DIAL_CODE_CHARGE "*#2427#" /* C-H-A-R: the charging diagnostics */
 
 static fw89_screen *call_s, *dial_s;
 static char dial_number[FW89_NUMBER_MAX + 1];
@@ -337,6 +338,12 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 			dial_forget();
 			if (fw89_app_start("about", NULL) != 0)
 				ui_show_front();
+			return true;
+		}
+		if (!strcmp(dial_number, DIAL_CODE_CHARGE)) {
+			dial_forget();
+			ui_show_front();
+			ui_charge_diag_open();
 			return true;
 		}
 		ui_rebuild_all();

@@ -6,10 +6,10 @@
 if(FW89_SGOLD_FULL)
 	add_library(fw89_powerd STATIC src/sgold_powerd.c)
 else()
-	add_library(fw89_powerd STATIC src/powerd.c src/gauge.c src/policy.c)
+	add_library(fw89_powerd STATIC src/powerd.c src/gauge.c src/policy.c src/charge.c)
 	target_link_libraries(fw89_powerd PRIVATE fw89_bluetooth)
 endif()
 target_include_directories(fw89_powerd PUBLIC include PRIVATE src
-	"${FW89_ROOT}/services/audiod/include")
+	"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/telephony/include")
 target_link_libraries(fw89_powerd PUBLIC fw89_bus fw89_platform fw89_settings)
 target_compile_definitions(fw89_powerd PRIVATE _POSIX_C_SOURCE=200809L)
