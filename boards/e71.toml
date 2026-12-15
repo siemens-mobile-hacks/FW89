@@ -108,6 +108,9 @@ switch_mux_5_mask = 0xFF
 [detect]
 flash = [
 	["0020:8819 64M", "none"], # the bsp's ST M58PR512LE (the emulator)
+	# The owner's prototype E71 (hwid 413, BC85 0300); the stock's table has 0089:887E as a
+	# 64 MiB chip (doc/hw/nor-flash.md fact 24), as on the owner's EL71.
+	["0089:887E 64M", "none"],
 ]
 
 # The DSP startup stream (doc/decisions.md D12, doc/research/dsp.md), copied into the stock region.
