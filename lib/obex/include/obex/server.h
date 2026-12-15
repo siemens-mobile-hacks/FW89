@@ -82,7 +82,7 @@ size_t obex_server_request(struct obex_server *s, const uint8_t *req, size_t n, 
 
 /* The response to a file system error err (doc/obex.md, "Errors map"); 0 is Internal Server
    Error. writing: err came from writing a file, where ENOMEM is the volume's room running out
-   (a RAM-boot overlay's RAM for changes) and so Database Full. */
+   (the sieffs glue reports an MTD without room as ENOMEM) and so Database Full. */
 uint8_t obex_errno_rsp(int err, int writing);
 
 #endif

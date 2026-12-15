@@ -662,7 +662,7 @@ const AUTOLOCK = [0, 30, 60, 120, 300];
 const dur = s => s < 60 ? s + L(' s', ' с') : (s / 60) + L(' min', ' мин');
 const LIC = [
 	['FW89', 'MIT', 'Copyright (c) 2026 FW89 contributors'], ['Apache NuttX', 'Apache-2.0', 'The Apache Software Foundation'],
-	['LVGL', 'MIT', 'Copyright (c) 2021 LVGL Kft'], ['littlefs', 'BSD-3-Clause', 'Copyright (c) 2022, The littlefs authors'],
+	['LVGL', 'MIT', 'Copyright (c) 2021 LVGL Kft'], ['sieffs', 'MIT', 'Copyright (c) 2026 Konstantin Pereiaslov'],
 	['Noto Sans, Noto Sans JP', 'OFL-1.1', 'Copyright 2022 The Noto Project Authors; 2014-2021 Adobe'], ['Phosphor Icons', 'MIT', 'Copyright (c) 2023 Phosphor Icons'],
 	['PacketVideo MP3, AAC', 'Apache-2.0', 'Copyright (C) 1998-2009 PacketVideo'], ['opencore-amr', 'Apache-2.0', 'Copyright (C) 2009 The Android Open Source Project'],
 	['Tremor', 'BSD-3-Clause', 'Copyright (c) 2002-2008 Xiph.org Foundation'], ['dr_flac', 'MIT-0', 'David Reid'],
@@ -1203,7 +1203,7 @@ def('sinfo', {
 /* files */
 def('fm', {
 	nm: 'File manager: drives', t: () => L('Files', 'Файлы'), app: 'files',
-	ds: 'Phone memory (0:\\, littlefs) and the memory card (4:\\, FAT).',
+	ds: 'Phone memory (0:\\, sieffs) and the memory card (4:\\, FAT).',
 	items: st => [
 		{ic: 'device-mobile', l: L('Phone', 'Телефон') + ' 0:\\', s: L(size(freeSpace(st, '0')) + ' free', 'Свободно ' + size(freeSpace(st, '0'))), bar: 1 - freeSpace(st, '0') / (22 * MB), go: st => push(st, 'dir', {p: ['0']})},
 		st.card ? {ic: 'sim-card', l: L('Memory card', 'Карта памяти') + ' 4:\\', s: L(size(freeSpace(st, '4')) + ' free', 'Свободно ' + size(freeSpace(st, '4'))), bar: 1 - freeSpace(st, '4') / (3.8 * GB), go: st => push(st, 'dir', {p: ['4']})}

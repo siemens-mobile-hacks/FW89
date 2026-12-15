@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
+ * History: /data was littlefs until D68 replaced it with sieffs; third_party/littlefs is gone, so
+ * building this needs a littlefs checkout (v2.11.3) in its place.
+ *
  * littlefs cost per file rewrite on a RAM block device, for doc/hw/nor-flash.md ("metadata_max").
  * Uses FW89's littlefs submodule and /data's parameters (16-byte read and program, 1 KiB cache,
  * 64-byte lookahead, block_cycles 200) and rewrites 8 files round-robin, like "fw89 fs stress".

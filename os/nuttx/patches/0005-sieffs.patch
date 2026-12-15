@@ -6,10 +6,9 @@ copy after 0004; the submodule stays unmodified (doc/decisions.md D28, doc/devel
 fs/sieffs: the Siemens file system of the SGOLD2 and SGOLD2 ELKA phones as a NuttX file system
 on an MTD device ("sieffs").
 
-Why: /data can be the phones' own file system instead of littlefs (tools/fw89.py build
---data-fs sieffs; doc/decisions.md D67). fs/sieffs/sieffs_vfs.c gives the sieffs driver
-(third_party/sieffs, copied to fs/sieffs/sieffs by tools/fw89.py as littlefs is to
-fs/littlefs/littlefs) NuttX's mount point operations, a lock, its memory, and programs in the
+Why: /data is the phones' own file system (doc/decisions.md D67, D68). fs/sieffs/sieffs_vfs.c
+gives the sieffs driver (third_party/sieffs, copied to fs/sieffs/sieffs by tools/fw89.py)
+NuttX's mount point operations, a lock, its memory, and programs in the
 MTD's units. The rest registers it: fs/Makefile, fs/Kconfig and the MTD file systems' table in
 fs/mount/fs_mount.c. Everything else in NuttX is as it was.
 
@@ -301,7 +300,7 @@ index 0000000000..4e96f2668a
 +  uint32_t              nblocks;   /* how many, 0: all the MTD's */
 +  unsigned int          opened;    /* files and directories open */
 +  bool                  nospc;     /* the MTD refused with ENOSPC: no room for a
-+                                    * change (a RAM-boot image's copies in RAM) */
++                                    * change */
 +  char                  name[9];
 +};
 +
@@ -403,7 +402,7 @@ index 0000000000..4e96f2668a
 +static int sieffs_errno(FAR struct sieffs_mountpt_s *fs, int ret)
 +{
 +  /* The driver reports any failed program or erase as an I/O error; an MTD
-+   * without room for the change (a RAM-boot image's copies in RAM) said
++   * without room for the change said
 +   * ENOSPC: that is ENOMEM, as the volume itself may have room.
 +   */
 +

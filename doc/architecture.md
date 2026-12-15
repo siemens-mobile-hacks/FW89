@@ -171,7 +171,7 @@ partition 2, and the data region starts at partition 3.
 | stock | A0F80000–A0FBFFFF | Vendor data copied from the user's fullflash at build time (D19): the DSP startup stream (kept for the install tools; the DSP boots from the image's own copy, D12), the audio script, the temperature table, the MIDI bank and any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
-| data | A1800000–A3F3FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region). A RAM-boot image mounts the stock FFS partitions in it instead, read only, with its changes in RAM |
+| data | A1800000–A3F3FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | spare | A3FC0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
@@ -191,7 +191,7 @@ the emulator).
 | stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
-| data | A1800000–A3F9FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). A RAM-boot image mounts the stock FFS partitions in it instead, read only, with its changes in RAM |
+| data | A1800000–A3F9FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | spare | A3FE0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
@@ -208,12 +208,13 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 | stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
-| data | A1800000–A3F3FFFF | `/data`: sieffs (D67, D68), as on the EL71. A RAM-boot image mounts the stock FFS partitions in it instead, with its changes in RAM |
+| data | A1800000–A3F3FFFF | `/data`: sieffs (D67, D68), as on the EL71. The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | spare | A3FC0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
 **Rules:**
-- **FW89's own layout (D8).** The stock partition table is ignored. Only the kept regions
+- **FW89's own layout (D8).** The stock partition table doesn't define FW89's regions (the stock
+  FFS volumes inside the data region are mounted in place). Only the kept regions
   (BCORE, EELITE, EEFULL) are fixed; everything else is laid out here.
 - **Same slots on both phones.** fw, stock, crashlog and apps sit at the same addresses on both
   phones, so most of the image layout is shared. Only the data region's end and block size
@@ -391,17 +392,17 @@ lists it as "leave erased" (T7.4).
   suspend and resume, read-while-write per bank or partition; the EL71's ST M58PR512LE and the
   S75's two Intel chips) → a NuttX MTD partition from the flash map → sieffs at `/data`.
 - **sieffs, the phones' own file system (D67, D68):** `third_party/sieffs` behind NuttX's
-  `fs/sieffs` (patch 0005). A flash image has one volume, `FFS_0`, over the whole data region in
-  the phone's block layout (ELKA on the EL71, SGOLD2 on the S75), laid out and written as the
-  stock firmware does, formatted when the region holds no volume. The layout keeps to the EL71's
+  `fs/sieffs` (patch 0005). An installed image mounts the stock volumes it recognizes in the data
+  region, or one FW89 volume, `FFS_0`, over the whole region, in the phone's block layout (ELKA on
+  the EL71, SGOLD2 on the S75), laid out and written as the stock firmware does; only an entirely
+  erased region is formatted (D93). The layout keeps to the EL71's
   program regions by itself ([hw/nor-flash.md](hw/nor-flash.md) fact 16). A small file costs its
   bytes and one 32-byte index entry, a folder no block of its own; `statfs` counts 1 KiB blocks.
   Names are up to 126 bytes and fold case (`FW89_NAME_MAX_DATA`).
 - **RAM boot** ([ramboot.md](ramboot.md)) mounts the phone's own three partitions where the
-  stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`) and `/config` (`FFS_2`), and
-  never writes the flash: an erase block that changes is copied into RAM and changed there
-  (from the heap, as long as it keeps `CONFIG_FW89_RAMBOOT_DATA_KEEP` free), until the next start; a write past that
-  RAM fails with `ENOMEM` (D68).
+  stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`) and `/config` (`FFS_2`),
+  read-write; the NOR driver programs and erases only those volumes' blocks (D38, amended
+  2026-12-11).
 - `/rom` is the image's own read-only files (ROMFS, `fw89_rom.c`): FW89's MIDP 2.0 classes (D68).
 - Caches (thumbnails, library index) are single pack files; files on `/data` are replaced, never
   rewritten in place (D28, `lib/safefile`).

@@ -1,5 +1,7 @@
 # S-sieffs-data-fs: sieffs against the `/data` report's findings
 
+*History: written while sieffs was a build option beside littlefs; since D68 it is the only file system on `/data`, and `--data-fs` and `--data-stock` are gone. The findings stand as the record.*
+
 *Agent, 2026-12-09. The question: does the sieffs driver (`third_party/sieffs`, D67), as `/data`
 in FW89, answer the problems the report `/data in FW89: littlefs, NOR write rules and the
 alternatives` (S-lfs-block-size, D54) found with littlefs? Measured as that report measured: its

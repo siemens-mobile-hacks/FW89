@@ -711,7 +711,7 @@ static void test_server_failures(void) {
 	cfg.ops.failed = on_failed;
 	obex_server_init(&s, &cfg);
 
-	/* ENOMEM from writing a file is the volume's room (a RAM-boot overlay's RAM for changes);
+	/* ENOMEM from writing a file is the volume's room (sieffs reports an MTD without room as ENOMEM);
 	   elsewhere it is the server's own. */
 	CHECK_INT(obex_errno_rsp(ENOMEM, 1), OBEX_RSP_DATABASE_FULL);
 	CHECK_INT(obex_errno_rsp(ENOMEM, 0), OBEX_RSP_INTERNAL);

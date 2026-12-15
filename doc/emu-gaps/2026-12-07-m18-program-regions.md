@@ -64,10 +64,11 @@ emulator completed with status 0x80. On a real M58PR512LE each would end with SR
 
 ## Effect on FW89
 
-The emulator can't show that /data, as configured (littlefs prog_size 16), fails on real EL71
-hardware: FW89's littlefs appends 16-byte-aligned commits into regions it has already programmed
-in object mode. The spike recommends a littlefs program size of 1 KiB on the EL71, which keeps
-every program a whole, aligned, single object-mode program; that the emulator accepts it proves
-nothing about the hardware. Until the emulator models program regions, an EL71 /data change can
+The emulator can't show whether a file system breaks the EL71's program regions. When this
+was found, `/data` was littlefs with prog_size 16, which appended 16-byte-aligned commits into
+regions it had already programmed in object mode. Since D68 `/data` is sieffs, whose layout keeps
+the rules by itself and whose host simulator and trace replay check them
+([../spikes/S-sieffs-data-fs.md](../spikes/S-sieffs-data-fs.md)); that the emulator accepts its
+programs proves nothing about the hardware. Until the emulator models program regions, an EL71 /data change can
 only be checked by replaying the trace (`nortrace.py`) or on the owner's phone. Nothing was
 worked around.

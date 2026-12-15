@@ -11,11 +11,11 @@ Sources: the stock firmware's own region table, recorded by web-tools' region te
 | BCORE | A0000000, 256 KiB | Bootcore "BC85" v0300, BROM header, FFS descriptor at A003A000, model/IMEI records near A003E000 | **never written** |
 | EELITE | A0040000, 256 KiB | Small EEPROM blocks (calibration and settings); patched images also keep a swilib table at A0074000 | **never written**; calibration may be read |
 | Firmware | A0080000 … A1FFFFFF | Stock code and data, language pack at A15C0000, resources at A1B00000 | replaced by FW89 |
-| TEGIC | A2000000, 256 KiB | T9 dictionary | reused as littlefs |
-| FFS_2 "Config" (2:) | A2040000, 8 MiB | Stock file system | reused as littlefs |
-| FFS_0 "Data" (0:) | A2840000, 17.75 MiB | Stock file system | reused as littlefs |
-| FFS_1 "Cache" (1:) | A3A00000, 5 MiB | Stock file system | reused as littlefs |
-| (unnamed) | A3F00000, 256 KiB | Empty (all 0xFF) in EL71v45; x65flasher counts it as firmware | FW89's (littlefs) |
+| TEGIC | A2000000, 256 KiB | T9 dictionary | part of FW89's data region (sieffs, D68) |
+| FFS_2 "Config" (2:) | A2040000, 8 MiB | Stock file system | part of FW89's data region; mounted in place by sieffs (D68, D93) |
+| FFS_0 "Data" (0:) | A2840000, 17.75 MiB | Stock file system | part of FW89's data region; mounted in place by sieffs (D68, D93) |
+| FFS_1 "Cache" (1:) | A3A00000, 5 MiB | Stock file system | part of FW89's data region; mounted in place by sieffs (D68, D93) |
+| (unnamed) | A3F00000, 256 KiB | Empty (all 0xFF) in EL71v45; x65flasher counts it as firmware | FW89's (data region) |
 | EEFULL | A3F40000, 512 KiB | Large EEPROM blocks (calibration, IMEI-related, settings) | **never written**; calibration may be read |
 | EXIT | A3FC0000, 256 KiB | Records of unverified purpose (28 % non-0xFF) | FW89's (spare) |
 
@@ -54,10 +54,10 @@ Source: `report.json` entry for `S75v40lg1.bin` (same file as `/workspace/fullfl
 | EELITE | A0040000, 128 KiB | **never written** |
 | UNUSED | A0060000, 128 KiB | Empty (all 0xFF) in S75v40lg1; x65flasher counts it as firmware. FW89's: spare, see the architecture's S75 map |
 | Firmware | A0080000 … A1BFFFFF | replaced by FW89 |
-| FFS_0 | A1C00000, 27.75 MiB | reused as littlefs |
-| FFS_1 | A37C0000, 2 MiB | reused as littlefs |
-| FFS_2 | A39C0000, 5.75 MiB | reused as littlefs |
-| (unnamed) | A3F80000, 128 KiB | Empty (all 0xFF) in S75v40lg1; x65flasher counts it as firmware. FW89's (littlefs) |
+| FFS_0 | A1C00000, 27.75 MiB | part of FW89's data region; mounted in place by sieffs (D68, D93) |
+| FFS_1 | A37C0000, 2 MiB | part of FW89's data region; mounted in place by sieffs (D68, D93) |
+| FFS_2 | A39C0000, 5.75 MiB | part of FW89's data region; mounted in place by sieffs (D68, D93) |
+| (unnamed) | A3F80000, 128 KiB | Empty (all 0xFF) in S75v40lg1; x65flasher counts it as firmware. FW89's (data region) |
 | EEFULL | A3FA0000, 256 KiB | **never written** |
 | EXIT | A3FE0000, 128 KiB | Records of unverified purpose, including the string `M_x75`. FW89's (spare) |
 

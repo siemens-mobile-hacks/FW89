@@ -25,7 +25,7 @@ forwards anything useful (decision D7).
 | Project | Language, license | What it offers FW89 |
 |---|---|---|
 | node-sie-ffs | TypeScript, MIT | Partition discovery in a fullflash (`src/fullflash/partitions.ts`), the FFS format |
-| libffshit, ffnightman | C++, MIT | Siemens FFS reader and writer (not needed: FW89 uses littlefs) |
+| libffshit, ffnightman | C++, MIT | Siemens FFS reader and writer (FW89 uses its own sieffs, D67) |
 | node-sie-serial | TypeScript, MIT | BFC, AT, BSL, DWD, OBEX protocols. A reference if FW89 later offers a PC link. |
 | sieflasher, web-tools | TypeScript, MIT | Flashing and patching. The path to put FW89 on a real phone later. |
 | sieobex | TypeScript, MIT | OBEX file client (FlexMem protocol spec: `/workspace/reference/doc/siemens-obex-protocol.md`) |

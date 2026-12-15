@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance runs of /data (sieffs, D67, D68; doc/tasks/T3.1-nor-littlefs.md for the steps) in the
-emulator, for one board.
+"""Acceptance runs of /data (sieffs, D67, D68) in the emulator, for one board.
 
 Builds FW89's debug image (unless --no-build) and runs, each from the flash the previous one left:
   preload    a directory made here, written into the data region (tools/fw89.py flash

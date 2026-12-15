@@ -1,5 +1,7 @@
 # S-lfs-block-size: littlefs on /data, its block size and small files
 
+*History: written while `/data` was littlefs; littlefs was replaced by sieffs, the phones' own file system (D67, D68). The findings stand as the record.*
+
 A review of `/data` prompted by questions in the owner's chat, done on 2026-12-07 on branch
 `fw89-lfscheck` (from main ccfb485). The emulator was pmb887x-emu ef7555cf19 (qemu 96ef1208ad),
 driven by `tools/emu/emu.py`; the phones EL71v45 and S75v40lg1; littlefs v2.11.3 and NuttX

@@ -15,8 +15,8 @@ line fills at the SDRAM's cost (`target/arm/tcg/arm9e-memory.c`, `arm9e_loop_mem
 cacheable. The per-region data cost (`data_first_mcycles`, `FLASH_READ_FIRST` for flash) exists
 but doesn't apply to such loops.
 
-FW89 maps its NOR data banks uncached (`doc/architecture.md`, memory map), and littlefs reads
-`/data` with copies from them (`platform/flashmap`). Reading a 637 KB file from `/data` takes
+FW89 maps its NOR data banks uncached (`doc/architecture.md`, memory map), and the file system
+(littlefs when this was measured, sieffs since D68) reads `/data` with copies from them (`platform/flashmap`). Reading a 637 KB file from `/data` takes
 117 ms of guest time with the model and 116 ms without it (`fw89 read-bench`, EL71). Loading
 the same file as a module reads 1.67 MB from NOR and the model adds almost nothing for it.
 

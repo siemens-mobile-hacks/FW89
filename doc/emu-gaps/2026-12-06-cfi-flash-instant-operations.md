@@ -43,8 +43,8 @@ FW89_FULLFLASH_EL71=… python3 tools/emu/haltest.py --board el71 --suite cfi
   0xD0) but are untested: the HAL suite skips its suspend test. `/data` doesn't use them yet.
 - The read-while-write proof (`fw89 rww`) has to hold the data partition in status mode for a
   set time (`hal_cfi_set_min_busy`) instead of relying on real busy periods.
-- Write and erase timings, and with them littlefs's latency on the phone (an erase per compaction
-  or per new data block, about 1 s each on hardware), can't be measured in the emulator.
+- Write and erase timings, and with them `/data`'s latency on the phone (an erase per sieffs
+  reclaim, about 1 s each on hardware), can't be measured in the emulator.
 - A power cut can't fall inside an operation: the power-cut test (`test/emu/nor_data.py`) only
   covers cuts between flash operations. Half-programmed words or half-erased blocks are not
   exercised.

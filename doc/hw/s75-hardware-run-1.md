@@ -1,5 +1,7 @@
 # S75: first hardware runs (2026-12-06)
 
+*History: written while `/data` was littlefs; littlefs was replaced by sieffs, the phones' own file system (D67, D68). The findings stand as the record.*
+
 ## Summary
 
 The owner ran FW89 for the first time on real hardware: the S75 (SW **v47**, PMIC **ST 0x25**,

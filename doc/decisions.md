@@ -2,7 +2,8 @@
 
 Each entry says what was decided, why, and what follows from it. New decisions are added at the
 end with the next number; a decision that replaces an earlier one says so, and the old entry gets
-a "Replaced by" line. All entries below were made by the owner on 2026-12-06, after the research
+a "Replaced by" line. An entry that no longer holds keeps its number with one "Removed" line
+naming its successor, so references don't dangle and numbers are never reused. All entries below were made by the owner on 2026-12-06, after the research
 in [research/](research/).
 
 ## D1. Own code, blobs only where unavoidable
@@ -103,19 +104,17 @@ is built from. FW89 writes its own drivers and uses the bsp's hardware-validated
 lines). The bsp's README forbids AI-written contributions, so FW89 sends nothing upstream; the
 owner forwards anything worth sending.
 
-## D8. Storage: littlefs on NOR, FAT on the card
+## D8. Flash layout: FW89's own map; /data and the card
 
-- **FW89 owns the flash layout (owner, 2026-12-06).** The stock partition table, FFS_0/1/2,
-  TEGIC and the language and resource areas mean nothing to FW89.
+- **FW89 owns the flash layout (owner, 2026-12-06).** The stock partition table, TEGIC and the
+  language and resource areas don't define FW89's regions.
   - All flash is FW89's except the bootcore (BCORE) and the EEPROM regions (EELITE, EEFULL).
     EXIT is FW89's too (owner, same day).
   - Each board overlay defines FW89's map; it is not read from the stock firmware.
-- The old FFS regions are reformatted as littlefs, and old files are not imported.
-- The memory card uses FAT with long file names.
+- `/data` is sieffs, the phones' own file system (D67, D68): the stock FFS volumes inside the
+  data region are mounted where the stock keeps them (D38, D93), not reformatted.
+- The memory card uses FAT with long file names (D25, D32).
 - Paths are POSIX only (`/data`, `/card`); drive letters were dropped with D17.
-
-*Why:* littlefs is power-loss safe and well tested. A Siemens FFS implementation would only buy
-compatibility with the stock firmware, which FW89 replaces anyway.
 
 *What the regions hold:* checked in EL71v45 and S75v40lg1 (non-0xFF share per region):
 
@@ -234,15 +233,14 @@ code is never transcribed.
 ## D15. Process
 
 - Docs and the full v1 roadmap come first, with one brief per task.
-- Tasks are done by subagents, one per task, each in its own worktree
-  `/workspace/FW89-wt/<name>` on branch `fw89-<name>`, with the shared [BRIEF.md](../BRIEF.md).
-  The coordinator session merges into `main`.
-- At most 3 task agents run at once.
+- Work lands directly on `main`. Task agents read the shared [BRIEF.md](../BRIEF.md) and may use
+  a temporary worktree, which is removed once its work is merged. There is no fixed limit on how
+  many agents run at once.
 - es89's `tools/emu.py` (the owner's) may be copied into FW89 under MIT as the base of the
   emulator driver.
 
-*Why:* this is the pattern that worked for SE89. Three agents in parallel limits merge conflicts
-while the foundations are laid.
+*Why:* one branch keeps every agent on the current code; a worktree is only a place to work
+without disturbing the others, not a branch that lives on.
 
 ## D16. After v1: SDK and loadable apps, then J2ME with phoneME
 
@@ -304,9 +302,7 @@ damage nothing but are hard to debug, and keeps the repository free of Siemens c
 ## D20. UI navigation and running apps
 
 *Owner, 2026-12-06, reviewing the first mockups (T0.3):*
-- **END:** short press goes back one screen; long press goes to the idle screen. On the idle
-  screen a long press opens the power-off dialog (coordinator's resolution, since power-off needs
-  a key too).
+- **END:** as amended on 2026-12-11 below (the END menu on the idle screen, END held, XTask).
 - **Running apps:** apps keep running when you leave them. A key shows the list of running apps
   and their screens to switch between: the S75's BROWSER (OPERATOR) key at [1,6]. The EL71 has
   the same key at [1,6], labelled DIRECT LINE, with the same stock key code (0x11; T3.3,
@@ -329,22 +325,11 @@ damage nothing but are hard to debug, and keeps the repository free of Siemens c
 the memory budget (architecture §6 "UI", §8).
 
 *Amended 2026-12-10 (owner): in the switcher the left softkey is "Idle" (to the idle screen, the
-apps keep running) and `*` closes the focused app, which the left softkey did before.*
-
-*Amended 2026-12-10 (owner): "Holding the end key for a long time should turn the phone off ...
-Match the stock firmware for this", for the duration. As the stock EL71 (emulator): END held
-2 s on the unlocked idle screen switches off at once, with no question (1.9 s does nothing);
-held in an app it only goes to idle, however long; with the keypad locked it does nothing. The
-power-off dialog of the coordinator's resolution above is gone.*
-
-*Amended 2026-12-10 (owner): "Do show the turn off prompt when short pressing the red key on
-idle screen". END released within 2 s on the unlocked idle screen asks "Switch off?" (left
-softkey or centre: switch off; right softkey or END: cancel); held 2 s it still switches off at
-once, as the stock. Elsewhere and while locked END is unchanged.*
+apps keep running); `#` closes the focused app (XTask amendment below).*
 
 *Amended 2026-12-11 (owner): "When pressing end button on idle screen, change it to the menu with
 options "Switch Off", "Restart", "Turn GSM off/on"", and "holding end should not open it. Holding
-END on idle turns off the screen." Both amendments of 2026-12-10 on the idle screen are replaced:
+END on idle turns off the screen."*
 - a short END on the idle screen (unlocked) opens the END menu, an options sheet titled "Phone":
   *Switch off* (the shutdown screen at once: the menu is the question, there is no other),
   *Restart*, and *Turn GSM off* or *Turn GSM on* as GSM is. Back or END closes it;
@@ -456,9 +441,7 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **PV aacdec keeps PS** (HE-AAC v2), at 136 KB of state per stream, because HE-AAC v2 is common
   in downloaded music.
 - **audiod's decoding thread** gets a 16 KB stack (8 KB is the most measured, Tremor's `alloca`).
-- **Linking:** until audiod refers to the decoders, debug images keep them through
-  `-Wl,--undefined=dec_register_arm` so their link against NuttX is checked; release images get
-  them when something references them. T5.2 removes the linker root.
+- **Linking:** audiod registers the decoders (`dec_register_arm()`), so every image links them.
 - **Ranks:** `DEC_RANK_DSP` (200) over `DEC_RANK_ARM` (100); a DSP backend that refuses a stream
   hands it to the ARM one (D11, D22).
 
@@ -513,9 +496,9 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 *Coordinator, 2026-12-06, from T3.1's report and `doc/hw/nor-flash.md`:*
 - **Updating a file on `/data`:** write `<name>.tmp`, `fsync`, close, rename over `<name>`. A
   reader that finds `<name>` missing but a complete `<name>.tmp` finishes the rename; a stale
-  `.tmp` next to a valid `<name>` is deleted. Never rewrite a file in place with `O_TRUNC`. This is
-  needed because NuttX commits `O_TRUNC` at once and the target is removed in a separate step
-  (by NuttX's `rename()` then; by safefile itself since the amendment below). **`lib/safefile`** does it (T3.1b): `safefile_begin/write/commit/abort`,
+  `.tmp` next to a valid `<name>` is deleted. Never rewrite a file in place with `O_TRUNC`, so
+  a power cut leaves the old or the new file, on `/data` and `/card` alike; sieffs's own writes
+  don't need the scheme but don't break it (D67). **`lib/safefile`** does it (T3.1b): `safefile_begin/write/commit/abort`,
   `safefile_replace` for a buffer, and `safefile_recover`/`safefile_open` with a caller-supplied
   validity check for a leftover `.tmp`. If the rename fails after the target was removed,
   commit retries once and otherwise keeps the complete `.tmp` for recovery. Every file
@@ -524,13 +507,9 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **NuttX patches:** the submodule is never modified, but FW89 may carry small patches in
   `os/nuttx/patches/` that `tools/fw89.py` applies to the build copy, each listed with its reason
   in `doc/development.md`. This keeps NuttX replaceable (D4) at the cost of rebasing the patches on
-  a NuttX update; a copy of a whole NuttX component in `os/nuttx/` would cost more. The first patch
-  lets the board set littlefs's `metadata_max`, which FW89 sets to 16 KiB (benchmark in
-  `doc/hw/nor-flash.md`).
+  a NuttX update; a copy of a whole NuttX component in `os/nuttx/` would cost more.
 - **How patches are applied:** `git apply` without fuzz, in name order, each with a header giving
-  its reason; one that doesn't apply stops the build with a message to rebase it. With
-  `metadata_max` = 16 KiB, `/data` updates hold at about 12 per second in the emulator instead of
-  falling to 1.4 within a minute.
+  its reason; one that doesn't apply stops the build with a message to rebase it.
 - **Flash facts settled:** the EL71's M58PR512LE uses command set 0x0200 (program 0x41, buffered
   program 0xE9); the S75's second chip sits at 0xA2000000 and declares no read-while-write
   partitions; FW89 never runs code from it. The crash log shares a partition with the firmware
@@ -563,12 +542,9 @@ the editor open with "name taken", and `fw89 fs mv` on both drives).
   refuses PW_DOWN; the stock firmware gates the clock too); wake is clock-on, or reset + FAST +
   BRANCH after a PW_DOWN.
 - **PCM:** 32, 44.1 or 48 kHz through a 4-block ring that starts when full, with 6 silence blocks
-  before the stop sequence. **Mono only for now:** stereo needs the stock stereo graph, which
-  hasn't been traced. Stereo is required for v1 music playback and is part of T5.2.
+  before the stop sequence. Stereo through the stock stereo graph came with T5.2 (D39).
 - **Volume:** 16 steps, 1 = mute, from the stock gain tables (EL71 speaker: 3 dB per step up to
   step 10, 1.5 dB above; headset 3 dB).
-- **Headset test without a console:** debug builds play `tone 440 3` on the headset when the
-  play/pause role is held, until test configs exist.
 
 ## D30. Telephony: GSM and GPRS after v1, on Osmocom's upper stack
 
@@ -612,9 +588,8 @@ as far as the DSP command wrappers.
   is a constant until the build provides one.
 - **Erasing:** holding the right softkey erases at the key repeat rate (150 ms, about 6.7
   characters a second) rather than the mockup's 9.
-- **Status data on the bus:** until powerd, the card service and audiod publish battery, card and
-  playback state, the debug command `ui-status` supplies them; each of those services publishes
-  the same fields when it lands.
+- **Status data on the bus:** powerd, storaged and audiod publish battery, card and playback
+  state; the debug command `ui-status` stays a test override (D45).
 
 ## D32. Memory card (T3.4)
 
@@ -635,7 +610,7 @@ as far as the DSP command wrappers.
   synchronously at boot, then follows detect edges, and publishes `BUS_TOPIC_STORAGE` events.
   The UI's card status should come from those events.
 - **FAT:** long UTF-8 names, `NAME_MAX` 255; NuttX patch `0002-fat-lfn-utf8-short-names.patch`
-  (D28) fixes short names derived from UTF-8 long names. littlefs names stay at 32 to match mklfs.
+  (D28) fixes short names derived from UTF-8 long names. Names on `/data` are up to 126 bytes (D68).
 - **Card types:** SD and SDHC in v1. MMC and RS-MMC are detected and refused (`-EMEDIUMTYPE`),
   but **the S75's slot is an RS-MMC socket, so MMC support is needed for real S75 cards:** task
   T3.4b.
@@ -647,12 +622,10 @@ as far as the DSP command wrappers.
   target and, on the host, register (with authentication) and attach to GPRS against Osmocom's
   network over `virtphy`. Nothing GPL-2.0-only is linked (`crc16.c`, `isdnhdlc.c`, `hashtable.h`,
   `jhash.h` stay out); libosmocore's milenage/kdf code is taken under BSD.
-- **Build:** `tools/fw89.py build --telephony mobile|modem` (output `build/<board>-tel-<app>/`),
-  sources fetched at pinned commits by `tools/telephony/fetch_osmocom.py` into
-  `build/osmocom-src/`, FW89's own CMake and MIT port layer in `third_party/osmocom/`, local
-  patches as files applied to copies at build time (as D28). Without the switch the image is
-  unchanged. Pinned shallow submodules instead of the fetch script are G1's choice.
-  *(The switch is gone since D66: every image has the stack.)*
+- **Build:** in every image (D66). Sources fetched at pinned commits by
+  `tools/telephony/fetch_osmocom.py` into `build/osmocom-src/`, FW89's own CMake and MIT port
+  layer (`third_party/osmocom/` then, in SieGSM's `third_party/osmocom/` since D90), local
+  patches as files applied to copies at build time (as D28).
 - **Layer-1 interface:** layer23's L1CTL protocol over an in-process transport (ring buffer plus
   eventfd). `platform/gsm-l1` stays MIT with its own API; `services/telephony` translates. Layer 1
   must send `L1CTL_GPRS_UL_BLOCK_CNF` for every uplink GPRS block.
@@ -753,39 +726,30 @@ telephony phases of D30:*
   one Cyrillic, one CJK title among them) and two have embedded cover art, to exercise mediad.
 - The player's library includes `/data/music` as well as `/card`.
 
-## D38. Hardware testing starts from RAM, not flash
+## D38. Hardware testing: RAM boot and flashing
 
 *Owner, 2026-12-06: "Let's also come up with the safest hardware check, I don't want to break my
-phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5:
-- **RAM boot first.** The phone's boot ROM loads programs over the serial cable; the bsp's
+phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5. Since the
+per-phone Flasher kits ([D93](#d93-per-phone-flasher-kits-and-built-in-audio),
+[D95](#d95-flash-images-answer-the-bootcores-service-hook)) a phone may run an installed image;
+the first plan's rules that every check runs from RAM before any flash write and that one phone
+stays on stock are gone. What still holds:
+- **RAM boot.** The phone's boot ROM loads programs over the serial cable; the bsp's
   `boot.sh` and preloader (validated on hardware) set up SDRAM, load a payload and run it. FW89
-  gets a RAM-boot build (T7.5) that runs entirely from SDRAM and **contains no flash write or
-  erase code at all**, so nothing on the phone changes: taking the battery out returns the phone
-  to the stock firmware. Every hardware check that doesn't need flash runs this way first.
-- **Order:** backups (read twice, compared, plus the existing dumps) → the bsp's own hardware-
-  validated example over UART boot (proves the cable and the boot ROM path with no FW89 code) →
-  FW89 bare-metal over UART boot → full FW89 over UART boot, feature by feature → only then a
-  flash write.
-- **Flashing (owner, 2026-12-06): never a full fullflash, and with the owner's web-tools flasher
-  (`/workspace/web-tools`), not the bsp's flasher89, which is beta.** `fw89img` produces region
-  files: one raw `.bin` per FW89 region (firmware, DSP stream, data if needed) with its
-  flash-relative start address, never touching BCORE, EELITE or EEFULL; the owner writes them with
-  the web-tools flasher's partial write ("From address"), (T7.4: blocks a file covers completely are
-  erased and written without a compare; only partly covered blocks are compared). Backups are reads with the same tool. The recovery path (bootcore intact → the web-tools
-  flasher writes the stock firmware region back from the backup) is shown on one block first.
+  has a RAM-boot build (T7.5) that runs entirely from SDRAM and writes the phone's flash only in
+  the stock FFS volumes (amended 2026-12-11 below); taking the battery out returns the phone to
+  the stock firmware.
+- **Flashing: never a full fullflash,** never touching BCORE, EELITE or EEFULL. Installs go
+  through the per-phone Flasher kits for the owner's web-tools flasher (D93), which preserve the
+  bootcore, EEPROM and user volumes. Backups are reads with the same tool.
 - **What RAM boot still touches:** the PMIC and peripherals. FW89's RAM-boot build writes only
   PMIC registers and values the stock firmware writes (audited list in T7.4), starts at the lowest
   backlight and volume levels, never touches charging, and runs with the charger unplugged.
 - **Risk rule (owner, 2026-12-06: "if anything is risky I would rather not do it"):** every
-  hardware step is labelled with its worst case. The planned steps are only those whose worst case
-  is "take the battery out and the phone is exactly as before": reads, UART boot, and RAM-booted
-  FW89 doing only what the stock firmware does (its PMIC writes and values). Anything else —
-  any flash write, charging, a PMIC write or level the stock doesn't use, a speaker or backlight
-  level above the stock's, card writes (amended below) — is **not planned**: the checklist lists it as optional
-  with its risk, and it happens only if the owner asks for it after reading that. FW89 can be used
-  in full from RAM boot (loaded over the cable each time), so testing doesn't need flashing.
-- **One phone at a time,** the other kept on stock as a reference. **The S75 goes first** (owner,
-  2026-12-06); the EL71 stays on stock until the S75 has passed every stage.
+  hardware step is labelled with its worst case. A step whose worst case is worse than "take the
+  battery out and the phone is exactly as before" — charging, a PMIC write or level the stock
+  doesn't use, a speaker or backlight level above the stock's — is listed as optional with its
+  risk, and happens only if the owner asks for it after reading that.
 - **Cable:** the owner's PL2303 USB-serial adapter. UART boot and the console must work at speeds
   a PL2303 handles (the bsp's default 1,625,000 baud may not be; T7.5 states the tested fallback,
   for example 115200 or 921600, and the load time at each).
@@ -793,13 +757,11 @@ phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5
 *Amended 2026-12-10 (owner), after the S75 RAM boot printed `storaged: mounted /card read-only`:
 "card was read-only, that was not intended."* RAM-boot images read and write the memory card as
 a flash image does; card writes are no longer an optional step. The read-only card and the
-`--card-write` build that wrote it are gone (one image per board and build type, D66). The rest
-of D38 stands: a RAM-boot image never writes the phone's flash (no flash write or erase code,
-the whole flash mapped read-only, the stock-only PMIC allow-list).
+`--card-write` build that wrote it are gone (one image per screen size and build type, D66, D84).
 
 *Amended 2026-12-10 (owner): "let's also build EL71 with GSM on".* RAM-boot images start the
-radio: layer 1 and the Osmocom stack run as in a flash image, on every board (one image per board
-and build type, D66, so no GSM variant). The radio's rails are written with the stock's four
+radio: layer 1 and the Osmocom stack run as in a flash image, on every board (one image per screen size
+and build type, D66, D84, so no GSM variant). The radio's rails are written with the stock's four
 values only, the same on the EL71, S75 and S68 (RF_VOLTAGE 0x12 and 0x1A, RF_ENABLE 0x01 and
 0x03, traced on a network start, [hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF); the
 SIM's supply was already on the list (SUPPLY_ENABLE_1 0x0D). **Receive only, for now:** (as written
@@ -812,8 +774,6 @@ and the SIM and camps without registering; calls are refused. This keeps D38's r
 out, and the phone, the SIM and the network's records are as before. Transmitting needs the
 transmit power from the phone's own EEPROM blocks, the way the stock builds it (G6), and the
 owner's go. `fw89 radio off|on` on the debug console stops and restarts layer 1 without a rebuild.
-The rest of D38 stands (no flash write or erase code, the flash mapped read-only,
-`check_flash_free` passes).
 
 *Amended 2026-12-10 (owner), after the owner's S68 RAM boot couldn't see /data and /cache and FW89
 could find its second flash die by reads only. Asked "Reading the flash chips' own ID would need
@@ -827,21 +787,18 @@ window ([hw/nor-flash.md](hw/nor-flash.md) facts 22–26):
 - **0xFF, Read Array,** at the die's base, after each of the two.
 
 They come from one routine, `hal_boot_flash_id` (`hal/src/boot/flash_id.S`), run from SRAM with
-IRQ and FIQ masked, from `hal_boot_ebu_ram()` before anything reads the flash (before the DSP
-stream search and the FFS mounts): CS0's die through CS4 at 0xA0000000 and CS2's through CS6 at
+IRQ and FIQ masked, from `hal_boot_ebu_ram()` before anything reads the flash (before the FFS
+mounts): CS0's die through CS4 at 0xA0000000 and CS2's through CS6 at
 0x90000000, as the stock probes them, each window's write protection lifted only around the call.
 Never program, erase, (un)lock, lock-down, clear or read status, suspend, or write a configuration
-or protection register. `tools/ramboot/check_flash_free.py` accepts this one routine by name and
-command set (every store in it a `strh` of 0x98, 0x90 or 0xFF set by the instruction before) and
-fails on any other command or unprovable store there, and on any flash-command symbol elsewhere.
-The rest of D38 is unchanged: no flash write or erase code, the whole flash mapped read-only by
-the MMU and write-protected in the EBU after the probe, the stock-only PMIC allow-list.
+or protection register. `tools/ramboot/check_flash_writes.py` accepts this one routine by name
+and command set (every store in it a `strh` of 0x98, 0x90 or 0xFF set by the instruction before)
+and fails on any other command or unprovable store there.
 
 *Amended 2026-12-11 (owner): "let's switch the RAM boots to support writes, I'm confident enough
 in sieffs now."* RAM-boot images mount the phone's own FFS volumes, `/data` (FFS_0), `/cache`
-(FFS_1) and `/config` (FFS_2), **read-write on the phone's flash**, with sieffs (D67); the
-copy-on-write overlay in RAM (D68's "RAM for changes", `CONFIG_FW89_RAMBOOT_DATA_KEEP` and
-`_RESERVE`) is gone. Taking the battery out no longer returns the FFS's contents to what they
+(FFS_1) and `/config` (FFS_2), **read-write on the phone's flash**, with sieffs (D67), instead
+of D68's first copy-on-write overlay in RAM. Taking the battery out no longer returns the FFS's contents to what they
 were: a file FW89 wrote stays, and the stock firmware sees it at its next start. The kit says so
 and asks for a fullflash backup before the first write-enabled RAM boot ([ramboot.md](ramboot.md),
 "Writing the FFS"). What may be written, and how that is enforced:
@@ -1109,13 +1066,13 @@ measured in [S9.1](spikes/S9.1-app-load-speed.md):*
 ## D42. RAM-boot builds (T7.5) and the first S75 hardware runs
 
 *Coordinator, 2026-12-06, from T7.5's report (`doc/ramboot.md`) and the owner's runs:*
-- RAM-boot builds (`tools/fw89.py build --ram`) are the only way FW89 runs on hardware until the
-  owner decides on a flash write (D38). Their guarantees: no flash write or erase code (four
-  layers), PMIC writes limited to the stock's values (`hal/src/pmic/pmic_allow.c`), the card
-  read-only (NuttX patch 0003, adopted as a D28 patch), /data on a RAM disk, lowest backlight and
+- RAM-boot builds (`tools/fw89.py build --ram`) run FW89 on hardware without a flash install
+  (D38). Their guarantees: flash writes only in the stock FFS volumes (D38 amended 2026-12-11),
+  PMIC writes limited to the stock's values (`hal/src/pmic/pmic_allow.c`), lowest backlight and
   volume. `ramboot_test.py` is part of check.sh.
-- Flash builds take the stock's whole value 0x1D for SUPPLY_ENABLE_1 (proposed by T7.5; the
-  read-modify-write gives 0x3F, which the stock never writes) — to be done before any flash write.
+- RAM and flash builds write the stock's whole value 0x1D for SUPPLY_ENABLE_1
+  (`hal/src/pmic/pmic_audio.c`); a read-modify-write would give 0x3F, which the stock never
+  writes.
 - **Hardware, owner's S75 (SW v47), 2026-12-06:** chip_id (SCU_CHIPID 0x1B10, revision 0x10, no
   secure boot), the bare payload (SDRAM, PMIC watchdog) and full FW89 load and run. The cable is an
   FT232R. The bsp host's speed switch races the adapter's FIFO (`drain()` returns before the bytes
@@ -1127,7 +1084,7 @@ measured in [S9.1](spikes/S9.1-app-load-speed.md):*
 
 *Owner, 2026-12-06: "Can we also research a loader that will work with the filesystem directly so
 that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9.2-xip-apps.md):*
-- Code can't run from littlefs files or the card. An app is **installed once** into a reserved
+- Code can't run from files on `/data` or the card. An app is **installed once** into a reserved
   flash area (relocated for its address while copying) and then runs in place: it opens within
   1 ms of a built-in app and its code takes no RAM (only its variables, rounded to 4 KB). Install
   takes about 1.3 s (EL71) or 5 s (S75) for a 546 KB app, under 0.1 s for small ones (estimates).
@@ -1169,39 +1126,28 @@ entries the image header allows: a new S75 region needs a header format change.
   sequence yet).
 - The gauge follows the stock's method: the board's idle curve and default cut-off live in the
   board file's `[battery]` table; the shown level maps capacity as the stock does. Low alert at
-  ≤10 % (again only after rising above 10 %), empty at ≤3 % or the cut-off (the cut-off only since the 2026-12-11 amendment below) with a 10 s countdown;
-  powerd switches off by itself 15 s after the empty alert, waiting 1 s for the shutdown screen.
-  *Amended 2026-12-11 (coordinator, from 204136b, d12e390; the owner's EL71 log, battery.md fact
-  24, where an old battery's sag under load read as 69 → 16 % in 150 s):* the curve is applied to
-  an estimated unloaded voltage. The first reading is the anchor; the drop over the first 2 minutes
-  and after each settled screen/playback change is learned as an offset per load state. The voltage
-  is smoothed over about 2 minutes, the shown level falls at most 1 point a minute, and under load
-  "empty" uses the stock's loaded cut-off (EL71 3400, S75 3350, S68 3345 mV). FW89 measures no
-  current, so the level may read a little high, and an unrecognised load still counts as discharge.
-  *Amended 2026-12-11 (battery-empty follow-up; battery.md facts 20–21, 25–27):* the curve was
-  right (the S68's is its stock's; it gives the owner's 3895 mV → 76 %), the empty rule was not.
-  Empty is the cut-off only, at any level, as in the stock: its level 0 (≤ 5 %) raises the low
-  message, and only the voltage test raises the empty one. The ≤ 3 % rule came from taking that
-  level-0 handler for the switch-off; it switched FW89 off a minute after start on the S68 in the
-  emulator (3631 mV, 3 %), where the stock shows 2 % and runs on. Once empty, it stays empty
-  until the charger changes or a faked value restarts the gauge (the stock clears its empty state
-  when charging starts), so the countdown doesn't flicker near the cut-off. When powerd's empty
-  alert clears, the UI stops its countdown (the stock sends "empty off"). The owner confirmed
-  this on 2026-12-11: FW89 switches off only at the cut-off voltage, as the stock does; no
-  level-based empty.
-  *Amendment of 2026-12-12, accepted by the owner on 2026-12-13.* The owner approved the
-  timing and voltage rules for now. The owner's EL71 switched off at 70 % with its estimate
-  at 3668 mV (battery.md facts 37–39). A reading under load no longer meets the stock's loaded cut-off
-  (EL71 3400 mV) by itself. That cut-off allows for the stock's load, and the stock compares a
-  slow, slew-limited average with it while its capacity is above 9 (facts 37–38); FW89's load
-  drops the reading 150–500 mV below the rested voltage. Empty is now, held for 30 s: the
-  reading without load at the idle cut-off, or the estimated rested voltage at the idle cut-off
-  once the level has come down to 0 (at most 1 point a minute, so no jump from 60 % to 0 %); or,
-  held for 10 s, the reading at any load at the floor, the lowest loaded cut-off the stock
-  adapts to (EL71 3210, S75 3190, S68 3180 mV; board key `cutoff_floor_mv` replaces
-  `cutoff_loaded_mv`). The floor triggers shutdown from any level to reduce the risk of deep
-  discharge or a brown-out when the estimate is wrong. FW89 chose both hold times. Whether
-  the floor leaves enough margin for flash writes on an aged cell still needs hardware validation.
+  ≤10 % (again only after rising above 10 %); the stock's level 0 (≤ 5 %) also raises the low
+  message, never the empty one.
+- The curve is applied to an estimated unloaded voltage (battery.md facts 24, 37–39: an old
+  battery's sag under load read as 69 → 16 % in 150 s). The first reading is the anchor; the drop
+  over the first 2 minutes and after each settled screen/playback change is learned as an offset
+  per load state. The voltage is smoothed over about 2 minutes and the shown level falls at most
+  1 point a minute. FW89 measures no current, so the level may read a little high, and an
+  unrecognised load still counts as discharge.
+- Empty is by voltage only, never by level (owner, 2026-12-11; battery.md facts 20–21, 25–27).
+  It is, held for 30 s, the reading without load at the idle cut-off, or the estimated rested
+  voltage at the idle cut-off once the level has come down to 0; or, held for 10 s, the reading
+  at any load at the floor, the lowest loaded cut-off the stock adapts to (EL71 3210, S75 3190,
+  S68 3180 mV; board key `cutoff_floor_mv`). The stock's loaded cut-off is not used alone: FW89's
+  load drops the reading 150–500 mV below the rested voltage, and the stock compares a slow,
+  slew-limited average with it (facts 37–38). The floor switches off from any level against deep
+  discharge or a brown-out when the estimate is wrong. FW89 chose both hold times; the owner
+  accepted these rules on 2026-12-13. Whether the floor leaves enough margin for flash writes on
+  an aged cell still needs hardware validation.
+- Once empty, it stays empty until the charger changes or a faked value restarts the gauge (the
+  stock clears its empty state when charging starts). The empty alert has a 10 s countdown;
+  powerd switches off by itself 15 s after it, waiting 1 s for the shutdown screen. When powerd's
+  empty alert clears, the UI stops its countdown (the stock sends "empty off").
 - Charge-only start: the DSP, audiod, mediad and telephony start on a separate thread once END is
   held; the debug console stays usable; removing the charger switches off.
 - Defaults: brightness 5 (D26), backlight 30 s, keypad lock 60 s. *Amended 2026-12-10 (owner):*
@@ -1341,31 +1287,9 @@ it must read GPIO3's pin function back again.
 - Proposed, not started: a `fw89img regions` task (region files `<board>-<region>_From_<HHHH>.bin`,
   four hex digits, a manifest, refusal when a write range touches a kept region).
 - Open: whether a backup of the owner's own EL71 exists (EL71v45 may not be from that phone); the
-  bare payload's `SDRAM FAIL` loop never switches off (battery pull on the EL71); flash builds still
-  set SUPPLY_ENABLE_1 by read-modify-write (0x3F, stock 0x1D: D42's prerequisite).
+  bare payload's `SDRAM FAIL` loop never switches off (battery pull on the EL71).
 
-## D54. /data on real NOR: EL71 program regions and small files (spike, open for the owner)
-
-*Coordinator, 2026-12-07, from doc/spikes/S-lfs-block-size.md:*
-- Fact (doc/hw/nor-flash.md 16–18): the EL71's ST M58PR512LE (M18 MLC) splits each block into
-  1 KiB program regions; a region is either re-programmed only in the first 16 bytes of each
-  32-byte segment, or programmed once whole. Stock EL71 firmware keeps to this (6,054 writes, 0
-  violations); FW89's littlefs with prog_size 16 breaks it (1,390 writes a real chip would refuse,
-  12 at first boot). The emulator does not model it (emu-gap 2026-12-07-m18-program-regions).
-  RAM-boot builds are unaffected (their /data is a RAM MTD). The S75's Intel chips have no
-  program regions.
-- Fact: littlefs v2 inlines files only up to 1022 bytes (on-disk limit); every larger file takes a
-  whole erase block (EL71 256 KiB × 157 blocks, S75 128 KiB × 317), a directory two. With 1–10 KiB
-  files the EL71 is full after 128 files, the S75 after 281. The owner ruled out packing data into
-  fewer, bigger files ("not an option").
-- Fact: geometry-B phones (Spansion 0001:227E:2230:2200, command set 0x0002) are in both stock
-  firmwares' flash-ID tables; FW89's `hal/cfi` and `ebu.c` don't support them.
-- Proposed, awaiting the owner: EL71 prog_size 1024 (mandatory before any flash boot; mklfs the
-  same); metadata_max a quarter block (EL71 64 KiB, S75 32 KiB; changes D28); lookahead stays 64
-  bytes; settings saves move off the UI thread (an erase takes ~1–4 s); a follow-up spike for many
-  small files — littlefs on the dhara FTL (page = one 1 KiB region) against a SmartFS fork that
-  keeps the EL71's rules — decided before user files go into /data. JFFS2 (GPLv2+, no NuttX port,
-  full scan at mount), SPIFFS and NXFFS (no directories) are not recommended.
+## D54. Removed (2026-12-14): superseded by D67/D68 (sieffs on /data keeps the EL71's program regions, [hw/nor-flash.md](hw/nor-flash.md) fact 16); the Spansion command set is supported since D38's AMD amendment. History: [spikes/S-lfs-block-size.md](spikes/S-lfs-block-size.md).
 
 ## D55. FLAC on the DSP (T5.1d)
 
@@ -1439,33 +1363,7 @@ time for the same audio; 32 kHz stereo still decodes about 8x faster than real t
   `test/emu/browser_test.py --gprs` and exits 77 until the TUN has an address; check.sh runs the
   loopback part.
 
-## D58. GPRS on the packet channel with the signalling commands (G2)
-
-*Coordinator, 2026-12-08, from the G2 investigation (facts in [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) 27–29):*
-- The DSP's own packet mode (PDCH command 11, BB_TIMESLOT_CONFIG, the per-frame PDCH scheduler)
-  is documented on the ARM side but its DSP-side protocol (where the decoded block lands, how the
-  USF is watched, the per-block signal) is not; the stock's GPRS trace never completed in the
-  emulator. FW89's layer 1 therefore runs the packet channel with the signalling commands:
-  CS-1 blocks are the SACCH's code, received with CCH_RX and sent with CCH_TX.
-- Costs, traced and accepted: two blocks of three on the downlink, those at 0 and 8 of the
-  thirteen frames (a CCH_RX at the frame task that ends the previous block abandons it; only
-  across the idle frame is the next block late enough; every other block until 2026-12-11),
-  uplink blocks every other block start at the most, the block after one sent not received, the
-  monitor off while the channel runs (its result work costs the fourth burst). That is 33
-  blocks/s downlink and 12 uplink, enough for the emulator
-  cell's TBFs (attach and PDP context in about a second).
-- The uplink block of timeslot 7 goes out in the TPU frame after the air frame's; the emulator's
-  air credits bursts to the frame before the one the TN7 window lies in (RACH credit check). This
-  is an emulator fact until hardware says otherwise (open question, gsm-l1.md).
-- The layer's decisions on the upper layers' behalf: a request names a block (RTS_IND, 10 frames
-  ahead); it goes out at the block start before the named one when free, else at the named one,
-  else the one after. UL_CONF carries the *named* frame (libosmo-gprs matches PACKET CONTROL ACK
-  confirmations against it). The USF of an RTS_IND is the grant only when the block before the
-  named one can go out; dummy control blocks are not sent. BCCH/CCCH reception continues
-  between TBFs and pauses while one is up.
-- Alternatives not taken: the DSP's PDCH mode (unknown protocol, see the first point), a second
-  decoder profile for the packet channel (none found), the host Osmocom network first (G2 is
-  accepted on the built-in cell, which needs no Docker).
+## D58. Removed (2026-12-14): the signalling-command packet channel was replaced on 2026-12-11 by the DSP's own packet mode, as the stock runs it ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) "The packet mode", facts 38–43); layer 1 is SieGSM's since D90 (`platform/gsm-l1/l1_pdch.c` there).
 
 ## D59. HTTPS: Mbed TLS, the Mozilla roots and the SDK's TLS client (browser)
 
@@ -1556,9 +1454,7 @@ The owner's decisions of 2026-12-09 and 2026-12-10 are below. What runs and what
   [java.md](java.md). It is the one exception to D6's rule that GPL-2.0-only code is never
   linked with NuttX.
 - **The owner's decision (2026-12-10): "every build should include phoneme."** The VM is in
-  every image: `tools/fw89.py build` has it by default, and `--no-java` is the opt-out (an
-  image without the VM, `build/<board>[-debug]-nojava`, which is not GPL-2.0; removed by D66). JDK 8 and the
-  32-bit host compilers are therefore what every build needs
+  every image, with no opt-out (D66). JDK 8 and the 32-bit host compilers are therefore what every build needs
   ([development.md](development.md), "Java (in every image)").
 - **What it does not change:** FW89's own code stays MIT ([LICENSE](../LICENSE)). Open is
   what a later move of all of FW89 to the GPL would change.
@@ -1574,14 +1470,9 @@ each one is written down with the fact it answers.*
   the SNDCP's N201-U is capped at 240 when a PDP context's TUN comes up
   (`third_party/osmocom/port/nuttx/l23_pdp.c`), so that longer packets are segmented. Live
   networks' N201-U is at least 270: the cap only adds segmentation there.
-- **Control blocks only across the idle frame, one uplink data block a period** (facts 31, 33,
-  `doc/hw/gsm-l1-dsp.md`): the limits of the CCH_RX/CCH_TX scheme; gone with the DSP's packet
-  mode (facts 38–43, 2026-12-11), which takes every block either way.
 - **An access burst in the SDCCH/4's uplink frames is dropped** (T3 0–13 and 37–50 of
   timeslot 0, combined channel or not; `l1_rach_frame_ok()` in `platform/gsm-l1/l1_camp.c`):
   the channel request waits for T3 14–36.
-- **The release with a block in flight deafened the DSP** (fact 32): a limit of the CCH_RX
-  scheme; the packet mode's release is the stock's (BB_OFF after the last control block).
 - **The TFI of an uplink control message is read two bits early** by the cell (`rlcmac_handle_control`
   skips the page mode), which comes out right while the downlink TFI is below 8: the cell's TFI
   counter is left to wrap by itself; nothing is done.
@@ -1601,7 +1492,8 @@ works with real stacks (the gap report), so these are the emulator's limits, not
   frame is moved onto the channel's timeslot with the stock's frame correction
   ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 34, [hw/gsm-l1.md](hw/gsm-l1.md) fact 23), so that
   the receive, the transmit and the monitor keep the positions they have on timeslot 0. The
-  alternative, windows shifted by the timeslot (as the packet channel's are, D58), would be new
+  alternative, windows shifted by the timeslot (as the old signalling-command packet channel's
+  were), would be new
   behaviour where the stock's is traced and simple.
 - **Signalling first.** Layer 1 reports the channel to layer23 as L1CTL names it (chan_nr 0x08 | tn)
   and moves the FACCH and SACCH blocks; the speech frames stay in the DSP. A call is thereby
@@ -1622,7 +1514,7 @@ every later feature (speech, handover, ciphering) stands on.
 *Owner, 2026-12-10, on being shown the two separate images (mobile: the number, calls; modem:
 GPRS): "Both".*
 
-- **`--telephony both`** builds OsmocomBB's `mobile` app (MM, CC: the registration with the
+- **The telephony app ("both", every image's since D66)** is OsmocomBB's `mobile` app (MM, CC: the registration with the
   SIM's number, calls) with the GPRS stack of its `modem` app (RLC/MAC, LLC, SNDCP, GMM, SM and
   the GPRS radio resource FSM of `src/modem`) running in the same process, on the same layer 1
   and under the mobile app's cell selection. The two other ways were weighed: MM and CC into
@@ -1638,8 +1530,7 @@ GPRS): "Both".*
   that asked, and the packet channel is released without the app's re-sync of the layer 1.
 - **Accepted by** `test/emu/telephony.py --both` (check.sh's `gsm-gprs` row): one boot with the
   location update, the SIM's number, GPRS attach and PDP context, a page by address over GPRS,
-  a call dialled to its dedicated channel and the page again. The `mobile` and `modem` builds
-  stay as they were *(until D66, which made "both" the only app)*.
+  a call dialled to its dedicated channel and the page again.
 - **Still missing**, in [development.md](development.md) "Telephony (in every image)": the
   assignment of a traffic channel in the both image (the built-in cell takes no calls to one; on
   the Osmocom network D63 shows it with the mobile image), the routing area update after a cell
@@ -1689,11 +1580,13 @@ GPRS): "Both".*
   call ([emu-gaps/2026-12-10-cpu-clock-change-time.md](emu-gaps/2026-12-10-cpu-clock-change-time.md)),
   which the lift's own switch can also meet; the phone decides.
 
-## D66. One image per board and build type, with every feature
+## D66. One image per screen size and build type, with every feature
 
 *Owner, 2026-12-10: "Let's get rid of builds without telephony/gsm etc. All the builds we're
 testing should contain all the features. There are too many different builds now", and "RAM
-payload should build with the stack if possible".*
+payload should build with the stack if possible".* First written as one image per board;
+since [D84](#d84-one-image-per-screen-size-the-phone-is-detected-at-start) one image serves
+every phone of a screen size, and `<board>` below stands for the image's name.
 
 - **Every image of FW89's userland has the Java VM and the telephony stack:** release and debug
   flash images and the RAM-boot payloads. `tools/fw89.py` has no `--telephony` and no
@@ -1708,7 +1601,7 @@ payload should build with the stack if possible".*
   adds the bundled tracks to the data image by default.
 - **The RAM payload fits:** 5.79 MB with the stack (EL71 debug), its image and .bss end at
   0xA8613DA8, leaving about 9.9 MB of the 16 MiB SDRAM for the heap, against the stack's 1.4 MB
-  after registration. It still has no flash write code (`check_flash_free.py`). On a real phone
+  after registration. Its flash writes stay within D38's limits (`check_flash_writes.py`). On a real phone
   a RAM-booted image with a SIM registers on the network like a flashed one.
 - **What stays apart:** the bring-up configurations, NuttX's NSH image (`build/<board>-nsh`)
   and `os/bare`'s first light, and the HAL test images, which are test harnesses, not FW89.
@@ -1776,7 +1669,7 @@ glow at run time: "Yes, store one copy of the snowflake".*
 - **Payload:** EL71 RAM-boot debug 4,835,024 to 4,619,248 bytes (−216 KB), S75 4,061,512 to
   3,999,448 (−62 KB); flash images save the same.
 
-## D67. The phone's own file system on /data (sieffs, optional build)
+## D67. The phone's own file system on /data (sieffs)
 
 *Agent, 2026-12-09, from the owner's request for a driver for the Siemens FFS usable in place of
 littlefs:*
@@ -1786,22 +1679,12 @@ littlefs:*
   (EL71) and SGOLD2 (S75), in the stock order of flash operations, so the stock firmware's and
   node-sie-ffs's volumes are one format with its.
 - NuttX's binding is FW89's patch `0005-sieffs.patch` (`fs/sieffs`, compiled from the copy of
-  the submodule that `tools/fw89.py` puts at `fs/sieffs/sieffs`). The board configuration chooses
-  (`FW89_DATA_FS_LITTLEFS`, default, or `FW89_DATA_FS_SIEFFS`); `tools/fw89.py --data-fs sieffs`
-  sets the latter with `configs/sieffs.defconfig` and builds into `build/<board>-sieffs[-debug]`.
-  The default build and the littlefs configurations are unchanged. *(Since D68 sieffs is the only
-  file system on `/data`; the choice, the fragment and `--data-fs` are gone.)*
-- By default one volume, named `FFS_0`, over the whole data region, with the phone's block
-  layout; a region without a volume is formatted at mount.
-- `--data-stock` mounts the stock firmware's three partitions where the phone keeps them, in the
-  base fullflash (`FW89_DATA_SIEFFS_STOCK`): `/data` is `FFS_0`, `/cache` (`FFS_1`) and `/config` (`FFS_2`) the other
-  two; nothing is formatted, a partition that is not there mounts empty and read only, and the
-  flash step copies the base's data region instead of erasing it. For a phone that boots the
-  stock firmware as well: the stock EL71 and S75 firmware, run in the emulator over partitions
-  FW89 had written a file into each of, boots as on the untouched dump and lists the three files
-  with the same bytes. *(D68 removed `--data-stock`: RAM-boot images mount these partitions
-  with their changes in RAM, and flash images no longer can.)*
-- Why over D54's littlefs on the EL71: the layout keeps to the M58PR512LE's program regions by
+  the submodule that `tools/fw89.py` puts at `fs/sieffs/sieffs`). It is the only file system on
+  `/data` (D68); how each image mounts it is in D68, D38 and D93.
+- The stock firmware's three partitions, written by FW89, stay the stock's: the stock EL71 and
+  S75 firmware, run in the emulator over partitions FW89 had written a file into each of, boots
+  as on the untouched dump and lists the three files with the same bytes.
+- Why over littlefs, `/data`'s first file system, on the EL71: the layout keeps to the M58PR512LE's program regions by
   itself (small records lie in the first 16 bytes of each 32), and a small file costs its bytes
   and one 32-byte index entry, not an erase block.
 - Against the findings of the `/data` report (S-lfs-block-size): measured with that spike's
@@ -1821,21 +1704,17 @@ littlefs:*
   NuttX rounds down to 1 KiB blocks for `df` and FW89's OBEX service. Metadata, fragmentation
   and record or index limits can reduce what a particular write fits. `sieffs_obex_space` and
   the host tool's `obex-info` retain the stock calculation for comparisons.
-- Verified in the emulator: `test/emu/nor_data.py --data-fs sieffs` passes on both boards (a
+- Verified in the emulator: `test/emu/nor_data.py` passes on both boards (a
   preloaded volume mounted without formatting, files kept over restarts, `fw89 rww` without a
   lost tick, 8 power cuts each with every file old or new, `fw89img verify`). The emulator does
   not model the program regions; the driver's host simulator does, and the stock firmware's own
   trace replays under the same rules. Not verified on real hardware.
-- Open for the owner: whether `/data` should take sieffs by default; until then it is a build
-  option, and the settings and caches keep their safe-update scheme (D28), which the driver's
-  writes do not need but do not break. *(Settled by D68: sieffs only.)*
 - *2026-12-10, from the owner's "parity with the firmware, full disk-level compatibility":* the
   driver's mount writes what the stock firmware's boot writes after a cut of power, and only
   then: a cut entry deleted, the second of two records of one id deleted, a cut format or
   reclaim finished (`sieffs/doc/stock-ffs.md`, W2, W4, B4). Without it, a cut in a record's data
   followed by any write of FW89 left a volume the stock firmware restarts on at every boot (W5).
-  The scan follows the phone's block table: `first=32` for the S75's `FFS_0` under
-  `--data-stock`. The mount log says how many repairs it made.
+  The scan follows the phone's block table: `first=32` for the S75's stock `FFS_0`. The mount log says how many repairs it made.
 - *2026-12-10, same request:* two more of the stock firmware's boot checks the driver now keeps.
   Its mount stops (`0x97`) unless the block with the most free room can take the live records of
   the block it would reclaim next (W6): the driver places a record only where that block can still
@@ -1871,7 +1750,7 @@ littlefs:*
   refused (`EXIST`), and the glue then leaves the volume mounted empty and read-only. The mount
   line says `not formatted` for a volume without a file system.
 
-## D68. /data is sieffs only; RAM boot overlays the phone's own FFS
+## D68. /data is sieffs only; MIDP on /rom
 
 **Owner amendment, 2026-12-13.** For fragmented memory after video, try a 2 MiB MIDlet
 heap only if all capacities from 6 through 3 MiB fail. Keep the 1.5 MiB native reserve.
@@ -1879,12 +1758,12 @@ This changes the launch minimum only. See [Java heap sizing](java.md#midlet-heap
 
 *2026-12-10, settling D67's open question (whether `/data` takes sieffs by default):*
 
-- **Every flash image mounts sieffs on `/data`:** one volume, `FFS_0`, over the whole data
-  region in the phone's layout (ELKA on the EL71, SGOLD2 on the S75), formatted at mount when
-  the region holds none (`os/nuttx/boards/pmb887x/src/fw89_data.c`, options in
-  `configs/common/data.defconfig`). Console: `data: /data sieffs, <n> blocks of <k> KiB at
-  0x<addr>`. The EL71's program regions are kept by the layout itself, so
-  [hw/nor-flash.md](hw/nor-flash.md) fact 18 (littlefs breaking them) no longer applies.
+- **Every image mounts sieffs on `/data`,** in the phone's layout (ELKA on the EL71 and S68,
+  SGOLD2 on the S75; `os/nuttx/boards/pmb887x/src/fw89_data.c`, options in
+  `configs/common/data.defconfig`). An installed image mounts the stock volumes it recognizes
+  (`/data` `FFS_0`, `/cache` `FFS_1`, `/config` `FFS_2`) or one FW89 volume, `FFS_0`, over the
+  whole data region; only an entirely erased region is formatted (D93, D96). The EL71's program
+  regions are kept by the layout itself ([hw/nor-flash.md](hw/nor-flash.md) fact 16).
 - **littlefs is gone:** the `third_party/littlefs` submodule, its NuttX patch
   (`0001-littlefs-metadata-max.patch`), `tools/mklfs` and its host test, the Kconfig choice
   "File system on /data", `configs/sieffs.defconfig`, and `tools/fw89.py`'s `--data-fs` and
@@ -1894,14 +1773,9 @@ This changes the launch minimum only. See [Java heap sizing](java.md#midlet-heap
   `-data.img`), with the sample music (D37) as before.
 - **RAM boot (D38) mounts the phone's own partitions:** `/data` is the stock `FFS_0`, `/cache`
   `FFS_1` and `/config` `FFS_2`, read where the stock firmware keeps them, with each volume's
-  `ids=` from the phone's drive table (D67). The flash is never written and gets no command: the
-  MTD reads the mapped flash, and an erase block that changes is first copied into RAM and
-  changed there (copy-on-write, whole blocks). `CONFIG_FW89_RAMBOOT_DATA_SIZE` is the RAM for
-  those copies, 3 MiB (4 MiB in the samples payload); past it a write fails with `ENOSPC`
-  (`data: RAM for changes full …`). Everything is gone at the next start. A partition that is
-  not there mounts empty and read only. Console: `data: /data /cache /config the phone's FFS,
-  <k> KiB of RAM for changes`. This replaces the 1 MiB littlefs on a RAM MTD, empty at every
-  start, and `--data-stock`'s flash mode, which wrote the stock partitions.
+  `ids=` from the phone's drive table (D67), read-write on the phone's flash since D38's
+  amendment of 2026-12-11 (which replaced a first copy-on-write overlay in RAM). A partition that
+  is not there mounts empty and read only.
 - **The EL71's stock `FFS_0` gets 256 index slots a block:** it holds 11,042 records of the
   stock firmware (EL71v45) and stores files in 1 KiB records, so with data.defconfig's 128 its
   index was full after 1.2 MB of new files; 256 a block is 32,768 slots, 256 KiB of RAM. The
@@ -1921,25 +1795,14 @@ This changes the launch minimum only. See [Java heap sizing](java.md#midlet-heap
   channel is registered, and from interrupt context, the default `up_putc` path remains, which
   now adds the CR itself.
 - **Tests:** `test/emu/nor_data.py` runs the `/data` acceptance steps on the default debug image;
-  `test/emu/ramboot_test.py` writes a file to `/data`, reads it back and checks that the flash is
-  byte-identical afterwards.
+  `test/emu/ramboot_test.py` runs RAM boot's.
 
-*Amended 2026-12-10, after the owner's S75 (FFS_0 with 45,281 records) ran out of RAM for
-changes at the start: `data: RAM for changes full (24 blocks)`, `fw89_main: midp FAIL -5`, and no
-MIDlet ran (`NoClassDefFoundError: fw89/midp/Midp`). The numbers are in
-[ramboot.md](ramboot.md), "RAM for changes".*
+*Amended 2026-12-10, after the owner's S75 RAM boot (FFS_0 with 45,281 records) could not copy
+FW89's MIDP jar to `/data` at the start (`fw89_main: midp FAIL -5`) and no MIDlet ran
+(`NoClassDefFoundError: fw89/midp/Midp`):* a write into a nearly full stock volume costs far more
+than its size (sieffs places each record in the fullest block it fits, B1, and keeps the stock
+firmware's room rule, W6).
 
-- **Why:** a write into a nearly full stock volume costs far more than its size. sieffs places
-  each record in the fullest block it fits (B1) and keeps the stock firmware's room rule (W6), so
-  a file's records scatter over many partly filled blocks, and when room runs out it reclaims
-  blocks, moving their live records. Every block touched costs a whole 128 KiB copy. The 223 KiB
-  MIDP jar cost 9 of the 24 blocks on the stock S75v40 volume (18,626 records, 8.7 MB free) and
-  6 to 19 on volumes filled to 45,000 records with 2 MB to 150 KiB free. The other writers of
-  a start cost 1 to 3 blocks together. The driver update of the same day (sieffs d5f6801,
-  `55e68c7`) changed nothing here: the old driver (183cfa5) touched the same blocks on every test
-  volume. The 21:04 run worked and the 22:04 one did not because the volume had moved closer to
-  full in between (45,125 → 45,281 records, as the stock firmware ran): the MIDP copy alone took
-  the whole pool.
 - **FW89's MIDP 2.0 classes are on `/rom` in every image**, not on `/data`: `tools/romfs.py` makes
   a ROMFS image of `build/midp20/midp20.jar` that `services/init` links in, and the board mounts
   it read only on `/rom` (`os/nuttx/boards/pmb887x/src/fw89_rom.c`, `CONFIG_FS_ROMFS`) through
@@ -1949,33 +1812,14 @@ MIDlet ran (`NoClassDefFoundError: fw89/midp/Midp`). The numbers are in
   data image, which leaves an erased region erased again (`nor_data.py`'s overhead step).
   javad makes `/data/java/rms` when a MIDlet starts. Console: `rom: /rom romfs, <k> KiB`,
   `fw89_main: midp <k> KiB in /rom`.
-- **The RAM for changes is the heap, taken as it is needed:** a block's copy is allocated when
-  the block first changes, while the heap's largest free block keeps
-  `CONFIG_FW89_RAMBOOT_DATA_KEEP` (4 MiB: a MIDlet's least heap of 3 MiB and 1 MiB beside it)
-  beside it; past that from `CONFIG_FW89_RAMBOOT_DATA_RESERVE`
-  (1 MiB set aside at mount, for a running MIDlet's saves). There is no pool sized at mount any
-  more (`CONFIG_FW89_RAMBOOT_DATA_SIZE` is gone): a fixed pool could not leave a MIDlet's 6 MiB
-  heap (e94dba2) on the EL71 and was smaller than the owner's 3.5 MB OBEX push. After the start
-  a MIDlet gets 5 MiB on the S75 and the EL71 (0050df5 probes 6 down to 3, now with 1.5 MiB
-  kept free beside it for the VM and the running services: with 512 KiB a 6 MiB heap on the S75
-  starved the GSM stack, doc/ramboot.md); copies
-  never take it below 3 MiB. `statfs`'s `f_bavail` is no more than three quarters of the copies
-  still to be had, for writers that know a file's size. The EL71 still cannot take a 3.5 MB file
-  in a RAM boot with the 3 MiB floor kept.
-- **A write past that RAM fails with `ENOMEM`**, not `EIO`: the sieffs glue (patch 0005) notes
-  the MTD's `ENOSPC` and reports the driver's I/O error as `ENOMEM`; `ENOSPC` still means the
-  volume is full. **SDK 0.12** says so in `fw89/fs.h`, and Files shows "The RAM that keeps
-  changes to the phone's memory in a RAM boot is full. They are gone at switch-off." for it.
-- **Not done:** sieffs leaves the records of a new file whose write was refused, with no name,
-  until the next mount (reported, [ramboot.md](ramboot.md)). The other writers of a start stay where their roles put them (`/data/settings`,
-  `/data/cache/mediad`, `/data/telephony`): they cost 1 to 3 blocks. Copy-on-write of 1 KiB
-  pages instead of whole blocks would save only 20 to 25 % on a nearly full volume, where the
-  reclaims' moves dominate, and was left out.
+- **A MIDlet's heap** is probed from 6 MiB down to 3 MiB with 1.5 MiB kept free beside it for
+  the VM and the running services (with 512 KiB a 6 MiB heap on the S75 starved the GSM stack,
+  [ramboot.md](ramboot.md)); the owner's amendment above adds 2 MiB as the last try.
 - **Tests:** `test/emu/ramboot_test.py` fills a copy's FFS_0 first (EL71, S75; about the owner's
   45,000 records on the S75, 300 KiB free; `test/emu/sieffs_fill.c`, built at test time), checks
-  that the start leaves RAM for changes, that MIDP is on `/rom`, runs a MIDlet of the phone's own
-  `/data/Games` on it (`fw89 java midlet PATH`), and last fills `/data` until a write is refused
-  with `ENOMEM` or `ENOSPC`, printing how much fitted. `--stock-data` leaves the FFS as it is.
+  that MIDP is on `/rom`, runs a MIDlet of the phone's own `/data/Games` on it (`fw89 java
+  midlet PATH`), and last fills `/data` until a write is refused with `ENOSPC`, printing how much
+  fitted. `--stock-data` leaves the FFS as it is.
 
 ## D69. The S68 is the third board
 
@@ -3056,7 +2900,9 @@ The same sources run in the HAL harness and the firmware. Linux builds can exerc
 the portable protocol and network tests independently. Board and UI acceptance
 tests still use FW89's emulator tooling and reference images. Keeping upstream
 sources outside both repositories preserves the existing revision and checksum
-checks. The license and upstream inventory travel with the module.
+checks. The license and upstream inventory travel with the module. Paths such as
+`platform/gsm-l1/`, `platform/sim/` and `third_party/osmocom/` in earlier decisions are now under
+`third_party/siegsm/`.
 
 ## D91. audiod owns connected handset audio
 

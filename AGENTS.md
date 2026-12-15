@@ -35,7 +35,7 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
 - **Kept regions:** BCORE (the bootcore), EELITE and EEFULL (EEPROM) are never written. The image tool checks that
   they are byte-identical to the base fullflash and refuses to write otherwise.
 - **The rest of the flash is FW89's,** laid out by the board overlays. The stock partition layout
-  is not followed ([D8](doc/decisions.md)).
+  is not followed ([D8](doc/decisions.md#d8-flash-layout-fw89s-own-map-data-and-the-card)).
 - Real hardware is touched only by the owner or with the owner present. Every task is done and
   accepted in the emulator first.
 
@@ -43,7 +43,7 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
 
 - Testing is done in pmb887x-emu, on a copy of the user's fullflash. The original files are
   never written.
-- One image per board and build type, with every feature: no build variants (D66). A test runs
+- One image per screen size and build type, with every feature: no build variants (D66, D84). A test runs
   on the debug image unless it is about the release one.
 - Iterate quickly: build the board you changed and run the tests that cover the change; the
   full `scripts/check.sh` and the regeneration of screenshot goldens wait for the end of a

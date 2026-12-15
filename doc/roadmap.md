@@ -51,8 +51,8 @@ what a task agent works from.
 | [T2.1](tasks/T2.1-nuttx-port.md) | A | NuttX chip and board: MMU, VIC, timer, serial (NuttX's own SVC handler, D17) | S0.1, T1.3 | NSH prompt, `ostest` passes on both phones |
 | [T2.2](tasks/T2.2-build-pipeline.md) | B | `tools/fw89.py build`, CMake userland, image; boot test in check.sh | T2.1 | check.sh builds and boots both phones |
 | [T2.3](tasks/T2.3-hal-test-harness.md) | B | Bare-metal HAL tests over serial boot | T1.3 | HAL tests run and report TAP |
-| [T3.1](tasks/T3.1-nor-littlefs.md) | A | NOR driver, MTD, littlefs at `/data` | T2.1 | Files survive reboot; power-cut test |
-| [T3.1b](tasks/T3.1b-data-updates.md) | A | Safe file updates on `/data`, littlefs `metadata_max` patch | T3.1, T4.1 | Settings survive 20 power cuts; update rate kept |
+| [T3.1](tasks/T3.1-nor-littlefs.md) | A | NOR driver, MTD, littlefs at `/data` (replaced by sieffs, D67/D68) | T2.1 | Files survive reboot; power-cut test |
+| [T3.1b](tasks/T3.1b-data-updates.md) | A | Safe file updates on `/data` (the littlefs `metadata_max` patch went with D68) | T3.1, T4.1 | Settings survive 20 power cuts; update rate kept |
 | [T3.2](tasks/T3.2-display.md) | B | DIF, DMA, JBT6K71 and SSD1286, backlight | T2.2 | Test-pattern screenshots match goldens |
 | [T3.2c](tasks/T3.2c-w2182-setup.md) | A | S75: the W2182 set-up (display, audio through I2S, flash LED off) | H1 | Owner's S75 shows a picture and plays sound, flash off |
 | [T3.3](tasks/T3.3-keypad.md) | B | Keypad, END via the PMIC, slider, key roles | T2.2 | Key script gives the expected event log |
@@ -118,7 +118,7 @@ A possible sequence of waves (at most three tasks at a time):
 | 2 | No room or no toolchain for DSP decoders (about 1.3k words free) | Overlays via WRITE_PROG; ARM decoders built in parallel (D11) |
 | 3 | The S75's DSP stream uses a different command sequence than the EL71's, the bsp has no S75 audio test, and the emulator doesn't fully model S75 audio | S0.2 finds the S75's PCM playback sequence only; full audio work is EL71-first; per-board personalities; the rest waits for the emulator (D11) |
 | 4 | Emulator gaps: PMIC watchdog, power-off, charger and lights; headset key; battery variation | T0.2 audits early; acceptance uses I2C/GPIO traces where an effect isn't modelled; gaps reported (D13) |
-| 5 | littlefs on 128–256 KiB blocks: space use, compaction pauses | metadata_max tuning, inline files, few directories, pack files; T3.1 measures; deep audio buffers. Since D68 `/data` is sieffs, the phones' own file system: a small file costs its bytes and one index entry |
+| 5 | `/data` on 128–256 KiB NOR blocks: space use, reclaim pauses | sieffs, the phones' own file system (D67, D68): a small file costs its bytes and one index entry; pack files for caches; deep audio buffers |
 | 6 | Code runs from the same flash that `/data` programs | Separate read-while-write banks; flash code in RAM; T3.1 verifies the partitions on both chips |
 | 7 | Real-hardware safety: PMIC watchdog window, charging, kept regions | Tools verify kept regions byte by byte; owner review; T7.4 checklist; hardware sessions only with the owner |
 | 8 | Licensing: Siemens data slipping into the repo, a GPL dependency sneaking in | Blob guard in check.sh, facts-only reverse engineering (D14), THIRD_PARTY.md reviewed in T7.1 |

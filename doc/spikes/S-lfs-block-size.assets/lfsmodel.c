@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
+ * History: /data was littlefs until D68 replaced it with sieffs; third_party/littlefs is gone, so
+ * building this needs a littlefs checkout (v2.11.3) in its place.
+ *
  * littlefs on /data's geometry, on a RAM block device, for doc/spikes/S-lfs-block-size.md.
  * Uses FW89's littlefs submodule (v2.11.3). Starts from the layout of a fresh FW89 /data
  * (/music/samples with the six samples, /cache/mediad/thumbs.pack, /settings) and then runs one
