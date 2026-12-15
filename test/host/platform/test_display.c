@@ -2,6 +2,8 @@
 /* Exercise the display's blocking flushes using a DMA completion we can delay. */
 #include <errno.h>
 
+#include <board.h>
+
 #include <hal/dif.h>
 #include <hal/light.h>
 #include <hal/os.h>
@@ -112,7 +114,9 @@ int hal_dif_write_pixels(const uint16_t *px, size_t n) {
 }
 
 int hal_dif_init(void) { return 0; }
-int hal_dif_panel_strap(void) { return 7; }
+static int strap = 7;
+int hal_dif_panel_strap(void) { return strap; }
+int hal_dif_vd_loopback(void) { return 0; }
 void hal_dif_panel_reset(bool active) { (void)active; }
 int hal_light_display(unsigned int pwm) { (void)pwm; return 0; }
 int hal_light_init(void) { return 0; }
@@ -140,7 +144,18 @@ static int flush(int fmt) {
 }
 
 int main(void) {
+	struct display_info info;
+
+	/* EL71: CS1 follows CD (an L5F30007T); S75: a = 0, b = 1 (the LR38826A). No driver. */
+	strap = 0x02;
+	CHECK_INT(display_init(), -ENODEV);
+	strap = 7;
 	CHECK_INT(display_init(), 0);
+	display_get_info(&info);
+	CHECK_INT(info.panel_strap, 7);
+	/* The emulator's reading: GPIO 108 low both times, no frame sync. Only the EL71 checks it. */
+	CHECK_INT(info.vd_loopback, fw89_board_is(FW89_PHONE_EL71) ? 0 : -1);
+	CHECK_STR(info.detected, fw89_board_is(FW89_PHONE_EL71) ? "jbt6k71" : "ssd1286");
 	for (int fmt = 0; fmt < 3; fmt++) {
 		behavior = STUCK;
 		CHECK_INT(flush(fmt), -ETIMEDOUT);
@@ -159,5 +174,8 @@ int main(void) {
 		CHECK(!hal_dif_busy());
 		callback = NULL;
 	}
+	display_get_info(&info);
+	CHECK_INT(info.recoveries, 3);
+	CHECK(!display_recover());
 	return check_result("display");
 }

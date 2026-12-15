@@ -444,6 +444,77 @@ static int board_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
+/*
+ * "display-info": the panel driver, its id read, the module's strap and what it selects, and
+ * the DMA timeouts recovered (doc/hw/display.md facts 44, 68-69, 74).
+ *   display: panel <name> <w>x<h> id 0x<id> <unread|ok|mismatch> strap <0xNN|none>
+ *            detected <name|none> recoveries <n> vsync <high><low> <present|absent>|vsync none
+ * vsync: the stock's loopback check (DIF_VD 100 driven high, then low, GPIO 108 read each time);
+ * "present" is the stock's 1 then 0 (fact 73).
+ */
+static int display_info_cmd(int argc, char *argv[]) {
+	struct display_info info;
+	char strap[16] = "none", vsync[32] = "none";
+
+	(void)argc;
+	(void)argv;
+	display_get_info(&info);
+	if (info.panel_strap >= 0)
+		snprintf(strap, sizeof(strap), "0x%02x", (unsigned int)info.panel_strap);
+	if (info.vd_loopback >= 0)
+		snprintf(vsync, sizeof(vsync), "%u%u %s", (unsigned int)info.vd_loopback & 1u,
+		        (unsigned int)info.vd_loopback >> 1 & 1u,
+		        info.vd_loopback == DISPLAY_VSYNC_PRESENT ? "present" : "absent");
+	printf("display: panel %s %ux%u id 0x%04lx %s strap %s detected %s recoveries %u vsync %s\n",
+	        info.panel ? info.panel : "none", info.width, info.height,
+	        (unsigned long)info.panel_id,
+	        !info.panel_id_read     ? "unread"
+	        : info.panel_id_matches ? "ok"
+	                                : "mismatch",
+	        strap, info.detected ? info.detected : "none", info.recoveries, vsync);
+	return 0;
+}
+
+/*
+ * "display-standby-test" (the UI paused): the owner's check whether the panel keeps its picture
+ * through the stock deep standby (doc/hw/display.md, open questions). Deep standby (stock case
+ * 5), about 2 s, the stock wake-up (case 0) without drawing anything, about 5 s to look, then the
+ * UI resumes and redraws everything.
+ *   display-standby-test: deep standby now, wake-up in 2 s
+ *   display-standby-test: awake, nothing redrawn: look for 5 s
+ *   display-standby-test: redrawing
+ *   display-standby-test: done | FAIL <step> <errno>
+ */
+static int display_standby_test_cmd(int argc, char *argv[]) {
+	char resume[] = "ui-resume";
+	char *resume_argv[] = {resume};
+	int ret;
+
+	(void)argc;
+	(void)argv;
+	printf("display-standby-test: deep standby now, wake-up in 2 s\n");
+	fflush(stdout);
+	if ((ret = display_sleep(true)) < 0) {
+		printf("display-standby-test: FAIL standby %d\n", -ret);
+		ui_command(1, resume_argv);
+		return -1;
+	}
+	sleep(2);
+	ret = display_sleep(false);
+	if (ret < 0)
+		printf("display-standby-test: FAIL wake-up %d\n", -ret);
+	else
+		printf("display-standby-test: awake, nothing redrawn: look for 5 s\n");
+	fflush(stdout);
+	sleep(5);
+	printf("display-standby-test: redrawing\n");
+	fflush(stdout);
+	ui_command(1, resume_argv);
+	if (ret == 0)
+		printf("display-standby-test: done\n");
+	return ret < 0 ? -1 : 0;
+}
+
 #ifdef FW89_DEBUG
 /* "gfx-stats [reset]": the graphics path's counters since the last reset (platform/gfxstats.h). */
 static int gfx_stats_cmd(int argc, char *argv[]) {
@@ -554,6 +625,8 @@ static const struct {
 	bool screen;
 } commands[] = {
         {"display-test", display_test, true},
+        {"display-info", display_info_cmd, false},
+        {"display-standby-test", display_standby_test_cmd, true},
 #ifdef FW89_DEBUG
         {"gfx-stats", gfx_stats_cmd, false},
         {"gfx-proto", gfx_proto_cmd, false},

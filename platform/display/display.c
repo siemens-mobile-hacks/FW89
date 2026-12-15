@@ -41,7 +41,11 @@ static struct {
 	void *arg;
 	hal_sem_t sem;
 	int status;
-} st;
+	int strap;
+	int vd_loopback;
+	unsigned int recoveries;
+	bool off;
+} st = {.strap = -1, .vd_loopback = -1};
 
 void panel_reset(unsigned int settle_ms) {
 	hal_dif_panel_reset(true);
@@ -72,17 +76,61 @@ static int clear(void) {
 	return ret;
 }
 
+/* The stock's VSYNC loopback check, logged only: FW89 doesn't sync frames (fact 73). */
+static void check_vsync(void) {
+	int vd = hal_dif_vd_loopback();
+
+	if (vd < 0) {
+		hal_log(HAL_LOG_WARN, "display: VD loopback not read (%d)", vd);
+		return;
+	}
+	st.vd_loopback = vd;
+	hal_log(HAL_LOG_INFO, "display: VD loopback (VD 100 -> GPIO 108) high %u low %u: %s",
+	        (unsigned int)vd & 1u, (unsigned int)vd >> 1 & 1u,
+	        vd == DISPLAY_VSYNC_PRESENT ? "frame sync present, as the stock would use it"
+	                                    : "no frame sync, as in the stock");
+}
+
+/* EL71, E71: the stock's table (doc/hw/display.md facts 68, 69); only the JBT6K71 has a driver. */
+static int detect_el71(void) {
+	int strap = hal_dif_panel_strap();
+
+	if (strap < 0)
+		return strap;
+	st.strap = strap;
+	unsigned int b = (unsigned int)strap;
+	struct el71_panel p = el71_panel_from_strap(b, fw89_board_is(FW89_PHONE_EL71));
+
+	st.detected = el71_panel_name(p.type);
+	if (p.type != EL71_PANEL_JBT6K71) {
+		hal_log(HAL_LOG_ERR,
+		        "display: panel strap 0x%02x (cd %u%u d0 %u%u d1 %u%u): type %u %s, sub %u, "
+		        "which FW89 has no driver for",
+		        b, b & 1u, b >> 1 & 1u, b >> 2 & 1u, b >> 3 & 1u, b >> 4 & 1u, b >> 5 & 1u,
+		        (unsigned int)p.type, st.detected, p.sub);
+		return -ENODEV;
+	}
+	hal_log(HAL_LOG_INFO,
+	        "display: panel strap 0x%02x (cd %u%u d0 %u%u d1 %u%u): type 2 %s, sub %u", b, b & 1u,
+	        b >> 1 & 1u, b >> 2 & 1u, b >> 3 & 1u, b >> 4 & 1u, b >> 5 & 1u, st.detected, p.sub);
+	check_vsync();
+	return 0;
+}
+
 /*
  * S75: the stock firmware's panel detection (doc/hw/display.md facts 39-41). An unknown strap
  * gets the SSD1286, as in stock; the two other panels have no driver in FW89.
  */
 static int detect(void) {
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
+		return detect_el71();
 	if (!fw89_board_is(FW89_PHONE_S75))
 		return 0;
 	int strap = hal_dif_panel_strap();
 
 	if (strap < 0)
 		return strap;
+	st.strap = strap;
 	enum panel_kind kind = panel_from_strap((unsigned int)strap);
 	unsigned int b = (unsigned int)strap;
 
@@ -141,6 +189,9 @@ void display_get_info(struct display_info *info) {
 	info->panel_id_read = st.id_read;
 	info->panel_id = st.id;
 	info->panel_id_matches = st.id_read && st.id == PANEL->id;
+	info->panel_strap = st.strap;
+	info->vd_loopback = st.vd_loopback;
+	info->recoveries = st.recoveries;
 }
 
 static void flush_done(int status, void *arg) {
@@ -207,7 +258,7 @@ static int flush_blocking(int x1, int y1, int x2, int y2, const void *px, enum f
 	if (ret < 0)
 		return ret;
 	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS)) {
-		if (hal_dif_cancel())
+		if (display_recover())
 			return -ETIMEDOUT;
 		/* A late completion belongs to this frame, never the next one. */
 		hal_sem_wait(&st.sem);
@@ -231,10 +282,26 @@ uint32_t display_last_flush_us(void) {
 	return st.last_us;
 }
 
+bool display_recover(void) {
+	if (!st.ready || !hal_dif_cancel())
+		return false;
+	st.recoveries++;
+	hal_log(HAL_LOG_ERR, "display: DMA timeout, transfer stopped and DIF set up again (%u)",
+	        st.recoveries);
+	return true;
+}
+
 int display_sleep(bool sleep) {
-	if (!st.ready)
+	if (!st.ready || st.off)
 		return -ENODEV;
 	return PANEL->sleep(sleep);
+}
+
+int display_off(void) {
+	if (!st.ready || st.off)
+		return -ENODEV;
+	st.off = true;
+	return PANEL->off ? PANEL->off() : PANEL->sleep(true);
 }
 
 int display_backlight_set(unsigned int level) {

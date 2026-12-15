@@ -91,24 +91,40 @@ static void test_init(void) {
 	tap_eq_u32("IMSC: the TX requests (as the bsp)", 0xF0u, DIF_IMSC);
 }
 
-/* S75: the strap read leaves the three pins as hal_dif_init set them. */
+/* S75, EL71, E71: the strap read leaves its pins as hal_dif_init set them. */
 static void test_strap(void) {
-	const unsigned int pins[3] = {GPIO_DIF_CS1, GPIO_DIF_CD, GPIO_DIF_D0};
-	uint32_t before[3];
+	const unsigned int pins[4] = {GPIO_DIF_CS1, GPIO_DIF_CD, GPIO_DIF_D0, GPIO_DIF_D1};
+	uint32_t before[4];
 
-	if (JBT || L2F) {
+	if (L2F) {
 		tap_eq_u32("panel strap: not on this board", (uint32_t)-ENOTSUP,
 		        (uint32_t)hal_dif_panel_strap());
 		return;
 	}
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; i < 4; i++)
 		before[i] = GPIO_PIN(pins[i]) & ~GPIO_DATA;
 	int bits = hal_dif_panel_strap();
-	tap_ok(bits >= 0 && bits <= 7, "panel strap read: %d", bits);
-	tap_diag("strap %d (the emulator reads all low: doc/emu-gaps/2026-12-06-s75-panel-strap.md)",
-	        bits);
-	for (int i = 0; i < 3; i++)
+	tap_ok(bits >= 0 && bits <= (JBT ? 63 : 7), "panel strap read: %d", bits);
+	tap_diag("strap 0x%02x (the emulator reads all low: doc/emu-gaps/%s)", (unsigned int)bits,
+	        JBT ? "2026-12-14-el71-panel-strap.md" : "2026-12-06-s75-panel-strap.md");
+	for (int i = 0; i < 4; i++)
 		tap_eq_u32("pin back on the DIF", before[i], GPIO_PIN(pins[i]) & ~GPIO_DATA);
+}
+
+/* EL71, E71: the stock's VD loopback leaves DIF_VD and GPIO 108 exactly as they were. */
+static void test_vd_loopback(void) {
+	if (!JBT) {
+		tap_eq_u32("VD loopback: not on this board", (uint32_t)-ENOTSUP,
+		        (uint32_t)hal_dif_vd_loopback());
+		return;
+	}
+	uint32_t vd = GPIO_PIN(GPIO_DIF_VD), rx = GPIO_PIN(GPIO_USIF_RXD_MRST);
+	int bits = hal_dif_vd_loopback();
+
+	tap_ok(bits >= 0 && bits <= 3, "VD loopback read: %d", bits);
+	tap_diag("VD loopback high %d low %d (the emulator reads 0 0)", bits & 1, bits >> 1 & 1);
+	tap_eq_u32("DIF_VD restored", vd & ~GPIO_DATA, GPIO_PIN(GPIO_DIF_VD) & ~GPIO_DATA);
+	tap_eq_u32("GPIO 108 restored", rx & ~GPIO_DATA, GPIO_PIN(GPIO_USIF_RXD_MRST) & ~GPIO_DATA);
 }
 
 static void test_bytes_and_id(void) {
@@ -329,6 +345,13 @@ static void test_cancel(void) {
 	tap_ok(!hal_dif_busy() && !hal_dif_cancel(), "idle after cancellation");
 	tap_eq_u32("cancel suppresses callback", 0, done_calls);
 	tap_eq_u32("cancel restores command mode", DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, DIF_CSREG);
+	/* The DIF set up again from scratch (doc/hw/display.md fact 74). */
+	tap_ok((DMAC_CH_CONFIG(1) & DMAC_CH_CONFIG_ENABLE) == 0, "cancel: DMA channel 1 off");
+	tap_eq_u32("cancel: identity bit map", 0x14830820u, DIF_BMREG0);
+	tap_eq_u32("cancel: DIF running", DIF_RUNCTRL_RUN, DIF_RUNCTRL & DIF_RUNCTRL_RUN);
+	tap_eq_u32("cancel: frame timing", JBT ? 0x00000400u : L2F ? 0x00010600u : 0x00001000u,
+	        DIF_LCDTIM1);
+	tap_eq_u32("cancel: IMSC", 0xF0u, DIF_IMSC);
 }
 
 static void test_blocking_and_errors(void) {
@@ -350,6 +373,7 @@ static void test_blocking_and_errors(void) {
 HALTEST_SUITE(dif) {
 	test_init();
 	test_strap();
+	test_vd_loopback();
 	test_bytes_and_id();
 	test_dma(4 * hal_dif_packet_words() + 1001, "three packets, odd count");
 	test_dma(2 * hal_dif_packet_words(), "exactly one packet");

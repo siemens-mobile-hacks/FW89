@@ -31,6 +31,8 @@ struct panel {
 	/* Pixels into the window set last. */
 	int (*write)(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg);
 	int (*sleep)(bool in);
+	/* Display off before the phone switches off; NULL: sleep(true). */
+	int (*off)(void);
 };
 
 extern const struct panel panel_jbt6k71;
@@ -64,6 +66,23 @@ enum panel_kind {
 
 enum panel_kind panel_from_strap(unsigned int bits);
 const char *panel_kind_name(enum panel_kind kind);
+
+/* The EL71's and E71's panels: the stock driver types of doc/hw/display.md fact 69. */
+enum el71_panel_type {
+	EL71_PANEL_L2F50333T = 0, /* hardware ID 0x24 only, never from the strap */
+	EL71_PANEL_L5F30007T = 1,
+	EL71_PANEL_JBT6K71 = 2,
+	EL71_PANEL_PD161971A = 3,
+};
+
+struct el71_panel {
+	enum el71_panel_type type;
+	unsigned int sub; /* the stock's sub-variant 0-3 (A8EA9224); its use isn't known */
+};
+
+/* hal_dif_panel_strap()'s six bits; hwid_28: the EL71 (0x28), else the E71's table (0x2D). */
+struct el71_panel el71_panel_from_strap(unsigned int bits, bool hwid_28);
+const char *el71_panel_name(enum el71_panel_type type);
 
 /* Panel reset: low for 10 ms, then settle_ms after release (bsp lcd_transport). */
 void panel_reset(unsigned int settle_ms);

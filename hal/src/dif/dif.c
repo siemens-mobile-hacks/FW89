@@ -126,6 +126,8 @@ static hal_sem_t done_sem;
 static int done_status;
 static bool initialized;
 
+static void controller_setup(void);
+
 static bool wait_idle(void) {
 	uint64_t start = hal_time_us();
 
@@ -179,13 +181,64 @@ static unsigned int strap_read(void) {
 	return (GPIO_PIN(GPIO_DIF_CS1) & GPIO_DATA) != 0 ? 1u : 0u;
 }
 
-int hal_dif_panel_strap(void) {
+/* CS1 with the pin driven low, then high: bit 0 and bit 1 (doc/hw/display.md fact 68). */
+static unsigned int strap_pair(unsigned int pin) {
 	unsigned int bits;
 
-	if (!fw89_board_is(FW89_PHONE_S75))
+	GPIO_PIN(pin) = PIN_OUT_LOW;
+	bits = strap_read();
+	GPIO_PIN(pin) = PIN_OUT_HIGH;
+	return bits | strap_read() << 1;
+}
+
+static int el71_strap(void) {
+	unsigned int bits;
+
+	if (xfer.busy || !wait_idle())
+		return -EBUSY;
+	GPIO_PIN(GPIO_DIF_CS1) = PIN_IN;
+	bits = strap_pair(GPIO_DIF_CD);
+	GPIO_PIN(GPIO_DIF_CD) = PIN_IN;
+	bits |= strap_pair(GPIO_DIF_D0) << 2;
+	GPIO_PIN(GPIO_DIF_D0) = PIN_D0;
+	bits |= strap_pair(GPIO_DIF_D1) << 4;
+	GPIO_PIN(GPIO_DIF_CS1) = PIN_CTRL;
+	GPIO_PIN(GPIO_DIF_CD) = PIN_CTRL;
+	GPIO_PIN(GPIO_DIF_D1) = PIN_DATA;
+	return (int)bits;
+}
+
+int hal_dif_vd_loopback(void) {
+	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_E71))
 		return -ENOTSUP;
 	if (!initialized)
 		return -EINVAL;
+	const uint32_t vd = GPIO_PIN(GPIO_DIF_VD), rx = GPIO_PIN(GPIO_USIF_RXD_MRST);
+	unsigned int bits;
+
+	GPIO_PIN(GPIO_USIF_RXD_MRST) = PIN_IN;
+	GPIO_PIN(GPIO_DIF_VD) = PIN_OUT_HIGH;
+	hal_msleep(STRAP_SETTLE_MS);
+	bits = (GPIO_PIN(GPIO_USIF_RXD_MRST) & GPIO_DATA) != 0 ? 1u : 0u;
+	GPIO_PIN(GPIO_DIF_VD) = PIN_OUT_LOW;
+	hal_msleep(STRAP_SETTLE_MS);
+	bits |= (GPIO_PIN(GPIO_USIF_RXD_MRST) & GPIO_DATA) != 0 ? 2u : 0u;
+	GPIO_PIN(GPIO_DIF_VD) = vd;
+	GPIO_PIN(GPIO_USIF_RXD_MRST) = rx;
+	return (int)bits;
+}
+
+int hal_dif_panel_strap(void) {
+	unsigned int bits;
+
+	bool el71 = fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71);
+
+	if (!el71 && !fw89_board_is(FW89_PHONE_S75))
+		return -ENOTSUP;
+	if (!initialized)
+		return -EINVAL;
+	if (el71)
+		return el71_strap();
 	/* Behind the W2182 these pins reach the chip, not the panel. */
 	const int chip = hal_dif_w2182_panel_strap();
 	if (chip != -ENODEV)
@@ -281,6 +334,22 @@ int hal_dif_init(void) {
 
 	pins_init();
 	hal_dif_panel_reset(true);
+	controller_setup();
+
+	hal_sem_init(&done_sem, 0);
+	ret = hal_irq_attach(DMA_IRQ, dma_irq, NULL);
+	if (ret < 0)
+		return ret;
+	hal_irq_set_prio(DMA_IRQ, HAL_IRQ_PRIO_DEFAULT);
+	hal_irq_enable(DMA_IRQ);
+	initialized = true;
+	return 0;
+}
+
+/* The DIF and its DMA channel from scratch, as after reset; the pins and the panel stay. */
+static void controller_setup(void) {
+	DMAC_CH_CONFIG(DMA_CH) = 0;
+	/* No DIF register may be touched before CLC: on hardware that is a data abort. */
 	DIF_CLC = 1u << MOD_CLC_RMC_SHIFT;
 	DIF_RUNCTRL = 0;
 	DIF_CON = 0;
@@ -305,15 +374,6 @@ int hal_dif_init(void) {
 	DMAC_CH_CONFIG(DMA_CH) = 0;
 	DMAC_TC_CLEAR = BIT(DMA_CH);
 	DMAC_ERR_CLEAR = BIT(DMA_CH);
-
-	hal_sem_init(&done_sem, 0);
-	ret = hal_irq_attach(DMA_IRQ, dma_irq, NULL);
-	if (ret < 0)
-		return ret;
-	hal_irq_set_prio(DMA_IRQ, HAL_IRQ_PRIO_DEFAULT);
-	hal_irq_enable(DMA_IRQ);
-	initialized = true;
-	return 0;
 }
 
 static int write_bytes(uint32_t csreg, const uint8_t *bytes, size_t n) {
@@ -498,6 +558,8 @@ static void log_stuck(void) {
 }
 
 bool hal_dif_cancel(void) {
+	if (xfer.busy)
+		log_stuck();
 	hal_irqstate_t flags = hal_irq_save();
 	bool pending = xfer.busy;
 	if (pending) {
@@ -505,10 +567,9 @@ bool hal_dif_cancel(void) {
 		DMAC_TC_CLEAR = BIT(DMA_CH);
 		DMAC_ERR_CLEAR = BIT(DMA_CH);
 		xfer.busy = false;
+		controller_setup();
 	}
 	hal_irq_restore(flags);
-	if (pending && wait_idle())
-		set_mode(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, bm_identity);
 	return pending;
 }
 
@@ -520,8 +581,6 @@ int hal_dif_write_pixels(const uint16_t *px, size_t n) {
 	if (hal_sem_timedwait(&done_sem, DONE_TIMEOUT_MS))
 		return done_status;
 
-	if (xfer.busy)
-		log_stuck();
 	if (hal_dif_cancel())
 		return -ETIMEDOUT;
 	/* The callback ran between the timeout and cancellation. */

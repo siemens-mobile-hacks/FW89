@@ -2,7 +2,8 @@
 /*
  * Toshiba JBT6K71 (EL71, 240x320, 16-bit register indices and values over the 8-bit bus).
  * Init sequence: the bsp's validated unit/lcd/jbt6k71.c, which matches the stock EL71 firmware
- * (doc/hw/display.md, "EL71: JBT6K71").
+ * (doc/hw/display.md, "EL71: JBT6K71"). Sleep, wake-up and off: the stock EL71's sequences
+ * (display.md facts 70-72).
  *
  * Mounting: the EL71 has the panel rotated by 180 degrees. With the stock DISPLAY_CONTROL
  * (UD = 0) the gate scan already turns the picture over vertically, so the upright screen is the
@@ -24,7 +25,10 @@
 enum {
 	REG_OSCILLATION = 0x000,
 	REG_ENTRY_MODE = 0x003,
+	REG_DISPLAY_MODE_1 = 0x007,
+	REG_GATE_SCAN = 0x01C,
 	REG_MODE = 0x01D,
+	REG_OFF_TIMING = 0x01E, /* written 000A before the off ramp; meaning not known */
 	REG_DISPLAY_CONTROL = 0x100,
 	REG_AUTO_MANAGEMENT = 0x101,
 	REG_RAM_ADDRESS_LOW = 0x200,
@@ -35,6 +39,7 @@ enum {
 	REG_VSA = 0x408,
 	REG_VEA = 0x409,
 	REG_UNLOCK = 0x5FF,
+	REG_DEEP_STANDBY = 0x6FF, /* written 0000 before the oscillator stops; meaning not known */
 };
 
 #define ENTRY_MODE_HWM    0x0100u
@@ -76,6 +81,37 @@ static const struct {
         {0x409, 0x013F},
         {0x200, 0x00EF},
         {0x201, 0x0000},
+};
+#define INIT_REGS_BEFORE_WINDOW 18 /* up to 0305 */
+
+static const struct {
+	uint16_t reg, value;
+} restore[] = {
+        {0x102, 0x00F6},
+        {0x00D, 0x0011},
+        {0x002, 0x0200},
+        {REG_ENTRY_MODE, 0}, /* the current address mode */
+        {REG_DISPLAY_MODE_1, 0x4004},
+        {REG_GATE_SCAN, 0x0000},
+        {0x402, 0x0000},
+        {0x403, 0x013F},
+        {REG_HSA, 0x0000},
+        {REG_HEA, 0x00EF},
+        {REG_VSA, 0x0000},
+        {REG_VEA, 0x013F},
+        {REG_RAM_ADDRESS_LOW, 0x00EF},
+        {REG_RAM_ADDRESS_HIGH, 0x0000},
+};
+
+static const struct {
+	uint16_t value, ms;
+} off_steps[] = {
+        {0xF7EE, 50},
+        {0xF012, 50},
+        {0xE011, 50},
+        {0xC011, 50},
+        {0x4010, 25},
+        {0x0010, 0},
 };
 
 static struct panel_mode gram_mode;
@@ -166,20 +202,72 @@ static int jbt_set_window(unsigned int x1, unsigned int y1, unsigned int x2, uns
 	return write_index(REG_GRAM_DATA);
 }
 
-/* Not from the stock firmware: the bsp's display-on steps reversed, then standby (STB = 0). */
+/* The stock's restore_regs (doc/hw/display.md fact 70): power and mode registers, full window. */
+static int restore_regs(void) {
+	int ret = 0;
+
+	for (size_t i = 0; i < sizeof(restore) / sizeof(restore[0]) && ret == 0; i++) {
+		if (restore[i].reg == REG_ENTRY_MODE)
+			ret = apply_entry_mode();
+		else
+			ret = write_reg(restore[i].reg, restore[i].value);
+		if (restore[i].reg == REG_GATE_SCAN)
+			hal_msleep(1);
+	}
+	return ret;
+}
+
+/* The stock's display-off ramp (fact 71): restore_regs, then DISPLAY_CONTROL down in steps. */
+static int display_off_ramp(void) {
+	int ret = restore_regs();
+
+	if (ret == 0)
+		ret = write_reg(REG_OFF_TIMING, 0x000A);
+	for (size_t i = 0; i < sizeof(off_steps) / sizeof(off_steps[0]) && ret == 0; i++) {
+		ret = write_reg(REG_DISPLAY_CONTROL, off_steps[i].value);
+		if (off_steps[i].ms)
+			hal_msleep(off_steps[i].ms);
+	}
+	return ret;
+}
+
+/* The stock's re-init after a wake-up (fact 72): no reset and no 0x0000 commands. */
+static int reinit(void) {
+	int ret = write_reg(REG_UNLOCK, 0x0000);
+
+	if (ret == 0)
+		ret = hal_dif_sync();
+	if (ret == 0)
+		ret = write_reg(REG_MODE, MODE_STB | MODE_DSTB);
+	hal_msleep(1);
+	for (size_t i = 0; i < INIT_REGS_BEFORE_WINDOW && ret == 0; i++)
+		ret = init_regs[i].reg == REG_ENTRY_MODE ? apply_entry_mode()
+		                                         : write_reg(init_regs[i].reg, init_regs[i].value);
+	return ret < 0 ? ret : write_reg(REG_DISPLAY_CONTROL, DISPLAY_ON);
+}
+
+/* In: the off ramp, then deep standby. Out: restore_regs, 10 ms, the re-init (facts 71, 72). */
 static int jbt_sleep(bool in) {
 	int ret;
 
 	if (in) {
-		ret = write_reg(REG_DISPLAY_CONTROL, DISPLAY_ON_STEP);
-		return ret < 0 ? ret : write_reg(REG_MODE, MODE_DSTB);
+		ret = display_off_ramp();
+		if (ret == 0)
+			ret = write_reg(REG_DEEP_STANDBY, 0x0000);
+		return ret < 0 ? ret : write_reg(REG_OSCILLATION, 0x0000);
 	}
-	ret = write_reg(REG_MODE, MODE_STB | MODE_DSTB);
-	hal_msleep(1);
-	if (ret == 0)
-		ret = write_reg(REG_DISPLAY_CONTROL, DISPLAY_ON_STEP);
-	hal_msleep(30);
-	return ret < 0 ? ret : write_reg(REG_DISPLAY_CONTROL, DISPLAY_ON);
+	ret = restore_regs();
+	hal_msleep(10);
+	return ret < 0 ? ret : reinit();
+}
+
+/* Switching off: the off ramp, 5 ms, the panel's reset held (fact 71). */
+static int jbt_off(void) {
+	int ret = display_off_ramp();
+
+	hal_msleep(5);
+	hal_dif_panel_reset(true);
+	return ret;
 }
 
 const struct panel panel_jbt6k71 = {
@@ -193,4 +281,5 @@ const struct panel panel_jbt6k71 = {
         .set_window = jbt_set_window,
         .write = panel_write_pixels,
         .sleep = jbt_sleep,
+        .off = jbt_off,
 };

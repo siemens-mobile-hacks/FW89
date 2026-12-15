@@ -65,7 +65,8 @@ unsigned display_backlight_get(void) {
 }
 
 void display_get_info(struct display_info *info) {
-	*info = (struct display_info){.width = 132, .height = 176, .panel = fw89_board()->panel_name};
+	*info = (struct display_info){.width = 132, .height = 176, .panel = fw89_board()->panel_name,
+	        .panel_strap = -1};
 }
 
 uint32_t display_last_flush_us(void) {

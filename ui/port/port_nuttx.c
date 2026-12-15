@@ -36,8 +36,10 @@
 #define BUF_ROWS    (UI_DENSITY_COMPACT ? 44 : 40)
 #define STACK_SIZE  16384
 #define MAX_WAIT_MS 50
-#define CFG_DATA    "/data/fw89-test.cfg"
-#define CFG_CARD    "/card/fw89-test.cfg"
+/* FW89's policy; the stock firmware waits forever (doc/hw/display.md fact 74). */
+#define FLUSH_TIMEOUT_MS 100
+#define CFG_DATA         "/data/fw89-test.cfg"
+#define CFG_CARD         "/card/fw89-test.cfg"
 /* A UI thread stuck this long switches the phone off (platform/watchdog.h). */
 #define WDT_TIMEOUT_MS 20000
 
@@ -54,7 +56,8 @@ static uint16_t buf2[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noini
 #endif
 
 static sem_t flush_sem;
-static volatile bool flushing, flush_last;
+static volatile bool flushing, flush_last, redraw_all;
+static lv_display_t *flush_disp;
 static int keys_fd = -1;
 static struct bus *bus;
 
@@ -169,6 +172,7 @@ static void refr_event(lv_event_t *e) {
 static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
 	refr.areas++;
 	refr.px += (uint32_t)lv_area_get_size(a);
+	flush_disp = disp;
 	flushing = true;
 	flush_last = lv_display_flush_is_last(disp);
 	if (LAG_MARKED(LAG_UPDATE)) {
@@ -180,12 +184,28 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
 		flush_done(-1, disp);
 }
 
+/* A flush stuck this long is stopped and the whole screen redrawn (display_recover()). */
+static void flush_wait(void) {
+	while (flushing) {
+		struct timespec ts;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		ts.tv_nsec += FLUSH_TIMEOUT_MS * 1000000L;
+		ts.tv_sec += ts.tv_nsec / 1000000000L;
+		ts.tv_nsec %= 1000000000L;
+		if (sem_clockwait(&flush_sem, CLOCK_MONOTONIC, &ts) == 0 || errno != ETIMEDOUT ||
+		        !flushing || !display_recover())
+			continue;
+		flushing = false;
+		lv_display_flush_ready(flush_disp);
+		redraw_all = true;
+	}
+}
+
 static void flush_wait_cb(lv_display_t *disp) {
 	(void)disp;
 	uint32_t t0 = GFX_NOW();
 	bool waited = flushing;
-	while (flushing)
-		sem_wait(&flush_sem);
+	flush_wait();
 	if (waited) {
 		uint32_t us = GFX_NOW() - t0;
 		refr.wait += us;
@@ -321,6 +341,10 @@ static void *ui_thread(void *arg) {
 		}
 #endif
 		uint32_t next = LV_NO_TIMER_READY;
+		if (redraw_all && !frozen) {
+			redraw_all = false;
+			lv_obj_invalidate(lv_screen_active());
+		}
 		if (!ui_core_paused() && !frozen)
 			next = lv_timer_handler();
 		struct input_event ev;
@@ -402,6 +426,5 @@ void ui_pause(void) {
 	if (cmd.started)
 		ui_command(2, argv);
 	/* LVGL returns before its last area has left by DMA; the caller wants the display free. */
-	while (flushing)
-		usleep(1000);
+	flush_wait();
 }

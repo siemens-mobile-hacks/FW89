@@ -12,7 +12,9 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
   - the call screens (doc/ui/README.md, "Calls"): the dialler after the keys 8 9 1 6 on the idle
     screen, and the active, incoming and ended call screens set with "fw89 ui-status call=",
     equal to test/emu/<board>/goldens/call-{dial,active,incoming,ended}.png (exactly);
-  - the panel line: id "ok" on the EL71; on the S75 the id isn't read (as in stock) and the panel
+  - the panel line: id "ok" and detected "jbt6k71" on the EL71, whose strap the emulator reads
+    as 0x00 (doc/emu-gaps/2026-12-14-el71-panel-strap.md), logged at start and shown by
+    "fw89 display-info"; on the S75 the id isn't read (as in stock) and the panel
     strap says "unknown" in the emulator, which reads it as all low
     (doc/emu-gaps/2026-12-06-s75-panel-strap.md), so FW89 takes the SSD1286 as the stock does;
   - the full-screen update time, printed as "full-screen update: ...";
@@ -24,6 +26,10 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
     87 high, doc/hw/w2182.md facts 5, 9, 10), "backlight refused" twice, no LIGHT_CONTROL write
     with the boost at all, LED_FL_OFF driven low; the DIF draws as the stock does when its id
     read fails (on hardware the panel then stays dark);
+  - EL71: the stock's VD loopback logged at start and in "fw89 display-info" as 00 (no frame
+    sync; the emulator reads GPIO 108 low); "fw89 display-standby-test" runs its four steps;
+  - EL71: the sleep and the wake-up in the LCD0 trace are the stock JBT6K71 sequences
+    (doc/hw/display.md facts 70-72); the screen drawn again after the wake-up is the golden;
   - "display-test: done" and no "FAIL" line.
 The instance is always stopped. Screenshots: build/run/<name>/display-test-{windows,full}.png.
 
@@ -121,6 +127,82 @@ def check_w2182(trace, serial, failures):
         failures.append(f'"display-test: backlight refused" {refused} times, expected 2')
 
 
+def check_el71_strap(serial, failures):
+    """The strap at start and in "fw89 display-info" (doc/hw/display.md facts 68-69). The
+    emulator reads CS1 low in every step (doc/emu-gaps/2026-12-14-el71-panel-strap.md): no pin
+    follows, so the stock table gives type 2 (JBT6K71), sub-variant 1."""
+    m = re.search(r'display: panel strap (0x[0-9a-f]{2}) \(cd (\d\d) d0 (\d\d) d1 (\d\d)\): '
+                  r'type (\d) (\S+), sub (\d)', serial)
+    if not m:
+        failures.append('no "display: panel strap ..." line')
+        return
+    print(f'panel: strap {m.group(1)} (cd {m.group(2)} d0 {m.group(3)} d1 {m.group(4)}): '
+          f'type {m.group(5)} {m.group(6)}, sub {m.group(7)}', flush=True)
+    if m.group(1) != '0x00' or m.group(6) != 'jbt6k71' or m.group(7) != '1':
+        failures.append(f'panel strap {m.group(1)}: {m.group(6)} sub {m.group(7)}, expected the '
+                        "emulator's 0x00: jbt6k71 sub 1")
+    m = re.search(r'display: panel (\S+) (\d+x\d+) id \S+ \S+ strap (\S+) detected (\S+) '
+                  r'recoveries (\d+)', serial)
+    if not m:
+        failures.append('no "display: panel ..." line from "fw89 display-info"')
+    elif (m.group(1), m.group(3), m.group(4), m.group(5)) != ('jbt6k71', '0x00', 'jbt6k71', '0'):
+        failures.append(f'display-info: {m.group(0)}')
+    # The stock's VSYNC loopback (fact 73): the emulator reads GPIO 108 low both times.
+    m = re.search(r'display: VD loopback \(VD 100 -> GPIO 108\) high (\d) low (\d): ([^\r\n]*)',
+                  serial)
+    v = re.search(r'display: panel [^\r\n]* recoveries \d+ vsync (\d\d \w+|none)', serial)
+    if not m or not v:
+        failures.append('no VD loopback line at start or no "vsync" in display-info')
+    else:
+        print(f'panel: VD loopback high {m.group(1)} low {m.group(2)}: {m.group(3)}; '
+              f'display-info vsync {v.group(1)}', flush=True)
+        if (m.group(1), m.group(2), v.group(1)) != ('0', '0', '00 absent'):
+            failures.append(f'VD loopback {m.group(1)}{m.group(2)}, display-info {v.group(1)}: '
+                            "expected the emulator's 00 absent")
+    steps = re.findall(r'display-standby-test: (deep standby now|awake, nothing redrawn|'
+                       r'redrawing|done|FAIL[^\r\n]*)', serial)
+    print(f'panel: display-standby-test {", ".join(steps) or "no output"}', flush=True)
+    if steps != ['deep standby now', 'awake, nothing redrawn', 'redrawing', 'done']:
+        failures.append(f'display-standby-test: {steps}')
+
+
+LCD_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[LCD0\] WRITE\[2\] ([0-9A-F]{4}): ([0-9A-F]{4})')
+# doc/hw/display.md facts 70-72: the off ramp, deep standby, then the wake-up's re-init.
+JBT_SLEEP = [('001E', '000A', 0), ('0100', 'F7EE', 0), ('0100', 'F012', 50), ('0100', 'E011', 50),
+             ('0100', 'C011', 50), ('0100', '4010', 50), ('0100', '0010', 25), ('06FF', '0000', 0),
+             ('0000', '0000', 0), ('0102', '00F6', 0), ('05FF', '0000', 10), ('001D', '0005', 0),
+             ('0000', '0001', 1), ('0305', '0070', 0), ('0100', 'F7FE', 0)]
+
+
+def check_jbt_sleep(trace, failures):
+    """EL71: display-test's sleep in and out are the stock JBT6K71 sequences, in order, with
+    at least the stock waits (by trace time) before the steps that have one."""
+    writes = [(float(m.group(1)), m.group(2), m.group(3)) for m in map(LCD_WRITE.match, trace)
+              if m]
+    start = next((i for i, (_, reg, val) in enumerate(writes) if (reg, val) == ('001E', '000A')),
+                 None)
+    if start is None:
+        failures.append('LCD0 trace: no sleep (001E = 000A)')
+        return
+    i, prev, found = start, None, []
+    for reg, val, ms in JBT_SLEEP:
+        while i < len(writes) and writes[i][1:] != (reg, val):
+            i += 1
+        if i == len(writes):
+            failures.append(f'LCD0 trace: sleep/wake-up step {reg} = {val} missing after '
+                            f'{" ".join(found)}')
+            return
+        t = writes[i][0]
+        if prev is not None and t - prev < ms / 1000 * 0.95:
+            failures.append(f'LCD0 trace: {reg} = {val} {(t - prev) * 1000:.1f} ms after the '
+                            f'step before, stock waits {ms} ms')
+        found.append(f'{reg}={val}')
+        prev = t
+        i += 1
+    print(f'panel: sleep and wake-up as stock ({len(found)} steps, '
+          f'{(prev - writes[start][0]) * 1000:.0f} ms)', flush=True)
+
+
 def shot(name, out, golden, update, failures):
     # The UI's screens show the status bar: taken once the phone has registered (the
     # display-test patterns are drawn with the UI paused).
@@ -156,8 +238,9 @@ def check(a, base):
 
     def call(state):
         return ROOT / 'test/emu' / a.board / 'goldens' / f'call-{state}.png'
+    trace_io = 'PMIC,GPIO,LCD0' if a.board == 'el71' else 'PMIC,GPIO'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
-               '--trace-io', 'PMIC,GPIO', '--trace-time'])
+               '--trace-io', trace_io, '--trace-time'])
     try:
         if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
             return failures + ['no "fw89_main: bus OK"']
@@ -169,6 +252,13 @@ def check(a, base):
                       r'display-test: (done|FAIL[^\r\n]*)\r?\n', '--timeout', 60):
             failures.append('no "display-test: done"')
         shot(name, rundir / 'display-test-full.png', golden, a.update_goldens, failures)
+        if not emu_ok('serial', name, '--send', r'fw89 display-info\r', '--expect',
+                      r'display: panel [^\r\n]*\r?\n', '--timeout', 20):
+            failures.append('no answer to "fw89 display-info"')
+        if a.board == 'el71' and not emu_ok(
+                'serial', name, '--send', r'fw89 display-standby-test\r', '--expect',
+                r'display-standby-test: (done|FAIL[^\r\n]*)\r?\n', '--timeout', 60):
+            failures.append('no "display-standby-test: done"')
         # The SIM PIN dialog (doc/ui/README.md, "SIM PIN") over the idle screen: a fixed clock and
         # date for the golden (the S75's date line shows at the dialog's edge), the UI draws again
         # after "ui-resume", then the modal comes up by hand.
@@ -240,8 +330,10 @@ def check(a, base):
             # The L2F50333T driver reads no id: the stock S68 never does (board-s68.md fact 10).
             if m.group(4) != 'unread' or m.group(5) != 'none':
                 failures.append(f'S68 panel id {m.group(4)}, detected {m.group(5)}')
-        elif m.group(4) != 'ok' or m.group(5) != 'none':
+        elif m.group(4) != 'ok' or m.group(5) != 'jbt6k71':
             failures.append(f'panel id {m.group(3)} {m.group(4)}, detected {m.group(5)}')
+    if a.board == 'el71':
+        check_el71_strap(serial, failures)
     m = re.search(r'display-test: full-screen update avg (\d+) us min (\d+) max (\d+) runs (\d+)',
                   serial)
     if not m:
@@ -257,6 +349,8 @@ def check(a, base):
         check_no_boost(trace, failures)
     else:
         check_backlight(trace, failures)
+    if a.board == 'el71':
+        check_jbt_sleep(trace, failures)
     return failures
 
 

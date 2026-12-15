@@ -19,12 +19,19 @@
 struct display_info {
 	uint16_t width;
 	uint16_t height;
-	const char *panel;     /* "jbt6k71", "ssd1286", "l2f50333t" */
-	const char *detected;  /* S75: what the panel strap says ("ssd1286", "unknown"); else NULL */
-	bool panel_id_read;    /* the controller's id was read (not on the S75, as in stock) */
-	uint32_t panel_id;     /* what the probe read back */
-	bool panel_id_matches; /* the probe found the expected id */
+	const char *panel;       /* "jbt6k71", "ssd1286", "l2f50333t" */
+	const char *detected;    /* what the panel strap selects (S75, EL71, E71); else NULL */
+	bool panel_id_read;      /* the controller's id was read (not on the S75, as in stock) */
+	uint32_t panel_id;       /* what the probe read back */
+	bool panel_id_matches;   /* the probe found the expected id */
+	int panel_strap;         /* hal_dif_panel_strap()'s bits (S75, EL71, E71), else -1 */
+	unsigned int recoveries; /* DMA timeouts recovered by display_recover() */
+	/* EL71, E71: the stock's VSYNC loopback, bit 0 GPIO 108 with VD high, bit 1 with VD low; -1
+	   not read. DISPLAY_VSYNC_PRESENT is what the stock takes as frame sync (fact 73). */
+	int vd_loopback;
 };
+
+#define DISPLAY_VSYNC_PRESENT 0x1
 
 /* Called from interrupt context when the pixels have been sent; the buffer is free again. */
 typedef void (*display_done_fn)(int status, void *arg);
@@ -62,8 +69,19 @@ int display_flush_vuy(int x1, int y1, int x2, int y2, const uint32_t *px);
 /* Microseconds from the start of the last completed flush to its end. */
 uint32_t display_last_flush_us(void);
 
-/* Panel sleep (display off, panel in standby) and wake-up. */
+/*
+ * After a flush whose done callback didn't come in time (FW89's policy; the stock firmware waits
+ * forever, doc/hw/display.md fact 74): stops the transfer and sets the DIF up again. True if a
+ * transfer was stopped: its done callback won't run and the caller redraws the whole screen.
+ * False if it had finished (its callback has run or is running). Thread context only.
+ */
+bool display_recover(void);
+
+/* Panel sleep (display off, panel in deep standby) and wake-up (doc/hw/display.md fact 72). */
 int display_sleep(bool sleep);
+/* Display off for switching off: the stock off sequence, panel left in reset (fact 71). Final:
+   sleep and wake-up refuse afterwards. */
+int display_off(void);
 
 /* Backlight brightness: 0 is off, DISPLAY_BACKLIGHT_LEVELS the brightest. */
 #define DISPLAY_BACKLIGHT_LEVELS 5

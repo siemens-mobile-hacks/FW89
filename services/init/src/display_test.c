@@ -3,7 +3,7 @@
  * fw89 display-test: draws colour bars, a 1-pixel grid and gradients in separate windows,
  * waits for Enter (at most 10 s) so a screenshot can be taken, clears the screen and redraws the
  * same picture with timed full-screen DMA updates, then switches the backlight off and on and
- * the panel to sleep and back. On the S75 the backlight is refused (-EPERM) unless the W2182 holds
+ * the panel to sleep and back, and draws the windows again after the wake-up. On the S75 the backlight is refused (-EPERM) unless the W2182 holds
  * the flash LED off (D46); the test goes on without it. test/emu/display_test.py compares both
  * pictures with test/emu/<board>/goldens/display-test.png.
  *
@@ -15,6 +15,7 @@
  *   display-test: patterns drawn
  *   display-test: full-screen update avg <us> us min <us> max <us> runs <n>
  *   display-test: backlight off | backlight on level <n> | sleep in | sleep out
+ *   display-test: redrawn after the wake-up
  *   display-test: backlight refused (no boost: the flash LED isn't held off)   (S75, D46)
  *   display-test: done
  *   display-test: FAIL <step> <errno>
@@ -181,25 +182,42 @@ int display_test(int argc, char *argv[]) {
 	printf("display-test: patterns drawn\n");
 	wait_enter();
 
-	ret = timed_full(frame);
-	free(frame);
-	if (ret < 0)
+	if ((ret = timed_full(frame)) < 0) {
+		free(frame);
 		return fail("full", ret);
+	}
 
-	if ((ret = display_backlight_set(0)) < 0)
+	if ((ret = display_backlight_set(0)) < 0) {
+		free(frame);
 		return fail("backlight-off", ret);
+	}
 	printf("display-test: backlight off\n");
 	usleep(500000);
-	if ((ret = backlight_on()) < 0)
+	if ((ret = backlight_on()) < 0) {
+		free(frame);
 		return fail("backlight-on", ret);
+	}
 
-	if ((ret = display_sleep(true)) < 0)
+	if ((ret = display_sleep(true)) < 0) {
+		free(frame);
 		return fail("sleep-in", ret);
+	}
 	printf("display-test: sleep in\n");
 	usleep(200000);
-	if ((ret = display_sleep(false)) < 0)
+	if ((ret = display_sleep(false)) < 0) {
+		free(frame);
 		return fail("sleep-out", ret);
+	}
 	printf("display-test: sleep out\n");
+	/* The panel's memory isn't relied on across deep standby: black, then the windows again. */
+	memset(frame, 0, (size_t)w * h * sizeof(*frame));
+	ret = display_flush(0, 0, (int)w - 1, (int)h - 1, frame);
+	if (ret == 0)
+		ret = draw_windows(frame);
+	free(frame);
+	if (ret < 0)
+		return fail("redraw", ret);
+	printf("display-test: redrawn after the wake-up\n");
 	printf("display-test: done\n");
 	return 0;
 }

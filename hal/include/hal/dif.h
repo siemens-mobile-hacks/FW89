@@ -28,10 +28,21 @@ int hal_dif_init(void);
  * firmware does after hal_dif_init(): DIF_CS1 as input, DIF_CD and DIF_D0 driven; bit 0 is CS1
  * with both low, bit 1 with CD high, bit 2 with D0 high. The pins are back on the DIF afterwards.
  * Takes about 60 ms. With the W2182 in the pin bypass these pins reach the chip, so the chip-side
- * strap's result (doc/hw/w2182.md fact 38) is returned in the same bits instead. -ENOTSUP on
- * other boards.
+ * strap's result (doc/hw/w2182.md fact 38) is returned in the same bits instead.
+ * EL71 and E71 (doc/hw/display.md fact 68): CS1 read with DIF_CD, DIF_D0 and DIF_D1 each driven
+ * low, then high: bits 0-1 (CD low, high), 2-3 (D0), 4-5 (D1). Takes about 120 ms.
+ * -ENOTSUP on other boards.
  */
 int hal_dif_panel_strap(void);
+
+/*
+ * EL71, E71: the stock's VSYNC loopback check (doc/hw/display.md fact 73): DIF_VD (100) driven
+ * high, then low, GPIO 108 (USIF_RXD_MRST) read as an input after each (about 20 ms). Bit 0: the
+ * read with VD high, bit 1: with VD low; the stock takes 0b01 (1 then 0) as frame sync present.
+ * Both pins are restored to their exact previous configuration. Nothing is switched on.
+ * -ENOTSUP on other boards.
+ */
+int hal_dif_vd_loopback(void);
 
 /* The panel's reset line (DIF_RESET1): true holds the panel in reset. */
 void hal_dif_panel_reset(bool active);
@@ -73,8 +84,9 @@ int hal_dif_write_argb_async(const uint32_t *px, size_t n, hal_dif_done_fn done,
  */
 int hal_dif_write_vuy_async(const uint32_t *px, size_t n, hal_dif_done_fn done, void *arg);
 bool hal_dif_busy(void);
-/* On timeout, stop a pending DMA transfer and suppress its callback. False means
- * the transfer already completed and its callback has run. Thread context only. */
+/* On timeout: log the stuck state, stop a pending DMA transfer, suppress its callback and set
+ * the DIF up again from scratch (doc/hw/display.md fact 74). False means the transfer already
+ * completed and its callback has run. Thread context only. */
 bool hal_dif_cancel(void);
 
 /* Words per DMA packet on this board, for tests. */

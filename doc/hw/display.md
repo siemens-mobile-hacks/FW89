@@ -105,6 +105,26 @@ the DIF").
 | 20 | Orientation: the stock firmware writes ENTRY_MODE 0120 (x counter down, y up), window 0..EF x 0..13F and starts every frame at x = EF, y = 0, with DISPLAY_CONTROL UD (bit 11) = 0 (C010, F7FE). The emulator board has rotation 180 and turns UD = 0 into a vertical flip, so the result is upright: screen (x, y) = GRAM (239 − x, y). FW89 maps a window x1..x2 to HSA = 239 − x2, HEA = 239 − x1, start x = 239 − x1, ID0 = 0. | el71 | stock writes at 2.028 s; pmb887x-emu `jbt6k71.c` (`lcd_set_transform(lcd, ss, !ud)`), bsp `siemens-el71.toml` (rotation = 180); display-test golden | verified (emulator) |
 | 21 | Colour order: RGB, no BGR bit (ENTRY_MODE bit 12 = 0): pure red, green and blue bars show as such. | el71 | `test/emu/el71/goldens/display-test.png` | verified (emulator) |
 
+### EL71: panel detection, sleep, off and DMA recovery (research review items 6, 8, 25, 30)
+
+Static reading of Ghidra /es89/EL71 (EL71 v45), whose bytes in A0608000–A0611000,
+A077DE00–A077F000 and A0871A00–A0871D00 equal the clean EL71v45.bin; trace T-STRAP-EL71: the
+stock v45 in the emulator, `--trace-io LCD0,DIF,GPIO --trace-time`, 2026-12-14. Stock waits:
+`NU_Sleep(n)` is n ticks of 4.615 ms; the panel driver's `lcd_sleep(ms)` (A077DF1C) sleeps
+ms × 1300 / 6000 + 1 ticks, about ms plus one tick.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 68 | **The strap** (`lcd_detect_controller_type` A060BDA4, run by the display task's first state, A051EE6C): before the panel's reset is released (DIF_RESET1 low since 0.8366 s), DIF_CS1 (26) becomes a manual input without pull (0x100) and DIF_CD (25) a manual output low. Then for CD, D0 (24) and D1 (30) in turn: the pin driven low, `NU_Sleep(4)` (18.5 ms), CS1 read; the pin high, `NU_Sleep(4)`, CS1 read. After CD's pair CD becomes a manual input (0x300); after D0's, D0 returns to ALT0 (0x211). At the end CS1 (0x011), CD (0x211) and D1 (0x4211, pull-down) return to ALT0. A pin "follows" when CS1 reads 0 with it low and 1 with it high (A060BE64..BE70, A060BECC..BED8, A060BF34..BF48). The emulator reads CS1 0 in all six reads (0.9712–1.0774 s): nothing follows. | el71, e71 | Ghidra A060BDA4; logical pins via `lcd_gpio_write` A060A2C0 / `lcd_gpio_read` A060A400 and the RAM pin table at [A8D94C88]; T-STRAP-EL71 GPIO writes and reads at PCs A04D1A70, A04D1B98, A04D1BB0 | verified (trace); emulator values: [../emu-gaps/2026-12-14-el71-panel-strap.md](../emu-gaps/2026-12-14-el71-panel-strap.md) |
+| 69 | **Decision** (`display_type` byte A8EA921C, sub-variant word A8EA9224): hardware ID 0x24 → type 0 (EPSON L2F50333T) and sub 0 without the strap; IDs other than 0x24, 0x27, 0x28 and 0x2D log "PCB type unknown" and get type 1 without the strap. For 0x27, 0x28 and 0x2D (the EL71 is 0x28, the E71 0x2D): if CS1 follows CD, the type is 1 (EPSON L5F30007T) on 0x28 and 3 (EPSON PD161971A) on 0x27/0x2D, and the sub is 0 when it follows D0 and D1, 1 when only D0, 2 when only D1, 3 when neither. If CS1 doesn't follow CD: D1 only → type 2 (JBT6K71) sub 0; neither → type 2 sub 1; D0 only → type 2 sub 2; both → type 3 sub 3, on every ID. The type indexes the driver table A0871ACC (0x58 bytes each, from +4: index, code, name): 0 "EPSON_L2F50333T" 0x3B, 1 "EPSON_L5F30007T" 0x40, 2 "PHILIPS_TOSHIBA_JBT6K71" 0x41 (A0871B80), 3 "EPSON_PD161971A" 0x42. What the sub-variant changes wasn't followed. So the emulator (nothing follows) gets type 2 sub 1. | el71, e71 | Ghidra A060BF4C..A060C050 (the branches), A060C088..A060C0A4 (table lookup); A0871ACC..A0871C2C | from stock code |
+| 70 | **restore_regs** (A077E1CC): 0102 = 00F6, 000D = 0011, 0002 = 0200, then the pixel format's ENTRY_MODE and DISPLAY_MODE_1 (RGB565: 0003 = 0120, 0007 = 4004, A077EB58; 18-bit: E120, 0004, A077EB24), 001C = 0000, `lcd_sleep(1)`, then the full window (A077DE94): 0402 = 0000, 0403 = 013F, 0406 = 0000, 0407 = 00EF, 0408 = 0000, 0409 = 013F, 0200 = 00EF, 0201 = 0000. | el71 | Ghidra A077E1CC, A077EB24, A077EB58, A077DE94; literals A077E84C, A077DF54..A077DF70, A077EBAC, A077EBB0 | from stock code |
+| 71 | **Off** (A077E410, the JBT6K71 descriptor's slot +0x34 at A0871BB4): DIF to parallel mode (A06099D0(1)); the ramp A077E240 = restore_regs, 001E = 000A, then DISPLAY_CONTROL 0100 = F7EE, F012, E011, C011 with `lcd_sleep(50)` after each, 4010 with `lcd_sleep(25)`, 0010; then `lcd_sleep(5)` and DIF_RESET1 (logical pin 0x0D = GPIO 27) low. FW89 (`jbt_off()`, `display_off()`) does the same at power-off, without the DIF mode call (FW89's DIF is always parallel); the LCD0 trace of `test/emu/power_test.py` shows the ramp 60/60/60/60/40 ms apart and the reset low before POWEROFF. | el71 | Ghidra A077E410, A077E240; literals A077E874..A077E884; FW89 emulator run 2026-12-14 | from stock code; FW89: verified (emulator) |
+| 72 | **Power modes** (A077E8BC, descriptor slot +0x48 at A0871BC8; each case first sets the DIF parallel, A0609BD0(0) and `dif_init`): case 5 (deep standby) = the off ramp of fact 71, then 06FF = 0000 and 0000 = 0000 (oscillator off); case 0 (wake-up) = restore_regs, `lcd_sleep(10)`, then the re-init A077E3D8: 05FF = 0000, the interface sync of fact 17, 001D = 0005, `lcd_sleep(1)`, the init table of fact 17 from 0000 = 0001 to 0305 = 0070 without the window (A077E03C(1)), 0100 = F7FE (A077E174(1), without C010 and the 30 ms). No reset and no 0x0000 commands. Case 0 also has a branch for "coming from case 5" (0000 = 0001, A077E174(0)) that can't run: it tests the mode byte (A8F410C8 + 2) right after setting it to 0. FW89's `display_sleep(true/false)` is cases 5 and 0; `test/emu/display_test.py` checks the sequence in the LCD0 trace and the screen drawn after the wake-up. | el71 | Ghidra A077E8BC, A077E3D8, A077DF8C, A077E03C, A077E174; literal A077EBA8 | from stock code; FW89: verified (emulator) |
+| 73 | **VSYNC (item 30):** after the strap the routine drives DIF_VD (100) as a manual output high, `NU_Sleep(4)`, reads GPIO 108 (USIF_RXD_MRST, logical pin 0x12), drives VD low, `NU_Sleep(4)`, reads 108 again; only if it reads 1 then 0 does it put 108 in its alternate mode and install the VS interrupt (`dif_vs_irq_init` A060B0C8), which `dif_dma_write` then waits on before each frame. Otherwise VD goes back to a manual input. In the emulator both reads are 0, so the stock has no frame sync there; whether a real EL71 passes the check isn't known (board-el71.md fact 41 wires DIF_VD to DISP_VD, and names no link to GPIO 108). FW89 runs the same check once in `display_init()` after the strap (20 ms per step instead of 18.5), restores both pins' previous configuration exactly and switches nothing on; it logs `display: VD loopback (VD 100 -> GPIO 108) high <h> low <l>: …` and `fw89 display-info` shows `vsync <h><l> present|absent` (present = the stock's 1 then 0). The emulator gives 00, absent. | el71 | Ghidra A060C0B8..A060C138; T-STRAP-EL71 1.0778–1.1147 s | verified (trace); hardware: open |
+| 74 | **DMA timeout (item 25): the stock has none.** `dif_dma_write` (A060A67C) starts the transfer and returns; the completion (A077EB8C: `dif_init`, then the HISR A051E740) releases the semaphore "DISPLDMA" (A8E0B504), which the display task's state 0x14 takes with NU_SUSPEND (A051EE6C, read at A051F168): it waits forever. Only a failed start (the writer returning −1) releases it at once. Both the JBT6K71 writer (A077E438) and the completion call `dif_init` (A0608B1C: RUNCTRL, PERREG, CSREG mode bits and the identity bit map) around every frame. FW89's recovery is its own policy: the UI waits 100 ms for a flush, then `display_recover()` → `hal_dif_cancel()` logs the DMA and DIF state, stops channel 1, sets the DIF up again from scratch (as `hal_dif_init`, without the pins and the panel), and the UI redraws the whole screen. The emulator can't stall a DIF DMA; the HAL suite `dif` checks the set-up after a cancelled transfer and a transfer after it. | el71 | Ghidra A060A67C, A077EB8C, A051E740, A051FB00 (creates DISPLDMA), A051EE6C; `hal/src/dif/dif.c`, `ui/port/port_nuttx.c` | from stock code; FW89: emulator (cancel path only) |
+| 75 | **EL71 hardware run 2** (owner's EL71, RAM boot, FW89 87f17440-dirty): `display: panel strap 0x20 (cd 00 d0 00 d1 01): type 2 jbt6k71, sub 0`, so CS1 follows D1 only and the stock table (fact 69) gives the JBT6K71, sub-variant 0, not the emulator's sub 1 (no pin follows). `display: VD loopback (VD 100 -> GPIO 108) high 0 low 0`: GPIO 108 doesn't follow DIF_VD, so the stock firmware has no frame sync on this phone either (fact 73); FW89 has nothing against tearing to copy. The panel id read gives 0x0000 again (fact 47). The display works. | el71 | owner's console log 2026-12-14 | verified (hardware: log) |
+| 76 | **Deep standby on hardware** (owner's EL71, RAM boot, `fw89 display-standby-test`, run twice): during the 5 s after the stock wake-up, with nothing redrawn, the screen showed the idle screen normally. So the JBT6K71 keeps its GRAM through the stock deep standby (fact 72) and the stock case 0 wake-up switches the display back on; FW89's redraw after wake-up is a safety measure, not required. The screen went dark during the 2 s of standby, so the panel did enter deep standby. | el71 | owner's report 2026-12-14 | verified (hardware: observation) |
+
 ### S75: SSD1286
 
 | # | Fact | Phones | Source | Confidence |
@@ -168,20 +188,27 @@ FW89's bring-up (`platform/display/display.c`, `display_init`):
    (facts 10–11).
 3. PMIC light init: VBOOST off and read back first, then LED_FL_OFF low (facts 33, 37);
    backlight off.
-4. S75 only: the panel strap (facts 40, 44); a panel without a driver stops here.
+4. The panel strap: S75 facts 40, 44; EL71 and E71 facts 68, 69, logged as
+   `display: panel strap 0x.. (cd .. d0 .. d1 ..): type <n> <panel>, sub <n>` and shown by
+   `fw89 display-info`. A panel without a driver stops here with an error (EL71: types 1
+   and 3).
 5. Panel: reset, init sequence (facts 16–17 or 22–23), address mode.
 6. EL71 only: panel id read, logged only. The stock firmware never reads it (fact 6); on the S75
    FW89 doesn't either (fact 26).
 7. Clear the whole screen to black by DMA.
 
 A frame or a partial area: window and address counter, the GRAM command, then the pixels by DMA
-in packets (facts 9–13).
+in packets (facts 9–13). A flush the UI hasn't seen finish within 100 ms is stopped, the DIF set
+up again and the whole screen redrawn (fact 74). Sleep and wake-up: facts 71, 72 on the EL71;
+switching off: fact 71 (`display_off()`), the other panels their `sleep(true)`.
 
 ## Open questions
 
-- Panel sleep: `display_sleep()` uses the JBT6K71's MODE (001D) STB bit and the SSD1286's
-  POWER_1 SLP bit after switching the display off. Neither sequence is from the stock firmware
-  or a validated bsp test, and the emulator doesn't model either.
+- Panel sleep on the S75: `display_sleep()` uses the SSD1286's POWER_1 SLP bit after switching
+  the display off; not from the stock firmware or a validated bsp test. (The JBT6K71's is the
+  stock's since 2026-12-14, facts 70–72.)
+- What the stock's sub-variant (A8EA9224) changes. The owner's EL71 gives sub 0 (fact 75), the
+  emulator sub 1.
 - The W2182 register set-up and the per-frame CS2 command (facts 15, 30, 46), including the
   level it gives the flash LED's enable (W2182 GPIO3). It has to come from the stock code (the
   routine around v40 A02AF1BC and its callers), or from a W2182 model in the emulator. Until then
