@@ -131,6 +131,14 @@ size_t power_audit_pins(struct power_audit_pin *out, size_t max);
  * returns.
  */
 void power_off(void) __attribute__((noreturn));
+/*
+ * Charge-only mode's power state (doc/powerd.md, "Start, boot screen and charge-only mode"):
+ * SUPPLY_ENABLE_1 = 0x0D, the value the stock writes at every start (doc/hw/pmic.md fact 4),
+ * and the clock of the DSP that isn't booted gated (dsp_park()). Called before anything can
+ * start the DSP; the normal start's audio set-up writes 0x1D after it. Returns the PMIC write's
+ * result.
+ */
+int power_charge_only(void);
 /* User-requested debug shutdown only. Allows up to 30 ms for the final UART log. */
 void power_off_with_console_drain(void) __attribute__((noreturn));
 /*

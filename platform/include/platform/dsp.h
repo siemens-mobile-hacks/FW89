@@ -126,6 +126,12 @@ int dsp_mem_write(uint16_t address, const uint16_t *in, size_t n);
 int dsp_power_down(void);
 int dsp_wake(void);
 /*
+ * Before dsp_init(): gates the clock of the DSP nobody booted, the stock's idle state
+ * (doc/hw/dsp-boot.md fact 13), for charge-only mode. dsp_init() clocks it again. -EBUSY once
+ * dsp_init() ran, -ENOTSUP where FW89 doesn't gate the DSP clock (PMB8875).
+ */
+int dsp_park(void);
+/*
  * Keeps the DSP awake across several commands or a session: each hold pairs with a release, and
  * a held DSP is not powered down in between (so its state survives). -ENODEV before dsp_init().
  */

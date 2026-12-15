@@ -230,7 +230,27 @@ level pulsing, percentage, "Hold END to switch on"); the DSP, audiod and telepho
 on a thread in `powerd_wait_normal()`. Holding END sends `POWERD_REQ_SWITCH_ON`: powerd
 publishes `POWERD_EVT_MODE` normal, the rest of the start runs and the UI shows the boot screen
 until that thread calls `ui_started()`.
-Taking the charger out in charge-only mode switches off ("charger-removed", fact 26). The
+In charge-only mode powerd calls `power_charge_only()` before the rest of the start can run
+(D97): SUPPLY_ENABLE_1 = 0x0D, the stock's value at start ([hw/pmic.md](hw/pmic.md) fact 4),
+and the clock of the DSP that isn't booted gated (`dsp_park()`); console
+`power: charge-only supplies <ret> dsp <ret>`. Switching on boots the DSP, which clocks it
+again, and the audio set-up writes 0x1D.
+Taking the charger out in charge-only mode switches off ("charger-removed", fact 26).
+
+## Charging log
+
+While a charger is in, in either mode and in every build, powerd appends to
+`/data/powerd-charge.log` (D97): a line at start, at each charger change and at "switch on", and
+one a minute:
+
+```
+2026-12-14 22:13:23 up=61 mode=charge charger=charger mv=3901 raw=3950 percent=55 screen=off playing=0 cpu=3%@6MHz
+```
+
+`mv` is the gauge's estimate, `raw` the reading, `cpu` the share of time not waiting and the
+average clock over the minute (`cpu_load()`, `-` for the first line), `fake` marks faked values.
+At 64 KiB the file becomes `/data/powerd-charge.old.log` (about 10 hours each). Read it with
+`fw89 powerd charge-log` (both files, the old one first) or from the phone's data drive. The
 backlight times out as usual and the level stops pulsing while the screen is dark; the first key
 only lights it again. The keypad doesn't lock.
 
@@ -238,7 +258,7 @@ only lights it again. The keypad doesn't lock.
 
 Debug builds only:
 - `fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off |
-  set brightness|backlight|autolock N | load` (`services/init/src/power_cmd.c`). A faked
+  set brightness|backlight|autolock N | load | charge-log` (`services/init/src/power_cmd.c`). A faked
   voltage restarts the gauge; faked values are marked `fake` in the battery line.
 - `/data/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with a
   faked charger), `mv=N`, `charger=charger|usb`.

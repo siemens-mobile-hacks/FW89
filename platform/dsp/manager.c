@@ -499,6 +499,17 @@ int dsp_init(void) {
 	return 0;
 }
 
+int dsp_park(void) {
+#ifdef FW89_BOARD_CPU_PMB8875
+	return -ENOTSUP;
+#else
+	if (dsp.initialised)
+		return -EBUSY;
+	hal_dsp_clock(false);
+	return 0;
+#endif
+}
+
 /*
  * PW_DOWN is refused while the mask ROM's word D:7CA6 is negative (handler P:2B5A). The stock
  * firmware never sends it; it gates the DSP clock between jobs (doc/hw/dsp-boot.md fact 13).

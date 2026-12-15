@@ -139,6 +139,11 @@ static_assert(sizeof(struct powerd_shutdown) <= BUS_PAYLOAD_MAX, "powerd shutdow
 /* The countdown of the battery-empty dialog (doc/ui/README.md, "battery-empty"). */
 #define POWERD_EMPTY_COUNTDOWN_S 10
 
+/* The charging log (doc/powerd.md, "Charging log"): a line a minute while a charger is in; at
+   64 KiB the file becomes the .old one. */
+#define POWERD_CHARGE_LOG     "/data/powerd-charge.log"
+#define POWERD_CHARGE_LOG_OLD "/data/powerd-charge.old.log"
+
 /*
  * Opens the endpoint, reads the settings, takes the first battery readings and decides the start
  * mode (normal or charge-only; a battery too low to start switches off here), then starts the

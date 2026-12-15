@@ -8,9 +8,9 @@
  * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through clock_settime().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
  * fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off
- *            | set brightness|backlight|autolock N | load: powerd's state, faked battery
- *            readings and charger (powerd/powerd.h), its settings, and the CPU load
- *            (/proc/cpuload, debug builds).
+ *            | set brightness|backlight|autolock N | load | charge-log: powerd's state, faked
+ *            battery readings and charger (powerd/powerd.h), its settings, the CPU load
+ *            (/proc/cpuload, debug builds) and the charging log (the .old file first).
  *
  * Serial lines, matched by test/emu/power_test.py:
  *   power-info: pmic id=0x<id> known=<0|1> turnoff=0x<code> <name> irq=0x<s1>,0x<s2>
@@ -35,6 +35,7 @@
  *           brightness=<n> backlight=<s> autolock=<s> inhibit=<0|1> offset=<mV> load=<0|1>
  *   powerd: <command> <0|-errno>
  *   powerd: load <text of /proc/cpuload>
+ *   powerd: charge-log <line>   (each line of both files), then powerd: charge-log <lines>
  */
 #include <errno.h>
 #include <stdio.h>
@@ -257,6 +258,26 @@ static int cpuload(void) {
 	return 0;
 }
 
+static int charge_log_cmd(void) {
+	static const char *const files[] = {POWERD_CHARGE_LOG_OLD, POWERD_CHARGE_LOG};
+	char line[160];
+	int lines = 0;
+
+	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+		FILE *f = fopen(files[i], "r");
+		if (!f)
+			continue;
+		while (fgets(line, sizeof(line), f)) {
+			line[strcspn(line, "\r\n")] = '\0';
+			printf("powerd: charge-log %s\n", line);
+			lines++;
+		}
+		fclose(f);
+	}
+	printf("powerd: charge-log %d\n", lines);
+	return 0;
+}
+
 int powerd_cmd(int argc, char *argv[]) {
 	struct bus_msg reply;
 	int ret = -EINVAL;
@@ -266,6 +287,8 @@ int powerd_cmd(int argc, char *argv[]) {
 		return powerd_status_cmd();
 	if (!strcmp(what, "load"))
 		return cpuload();
+	if (!strcmp(what, "charge-log"))
+		return charge_log_cmd();
 	if (!strcmp(what, "fake-mv") && argc >= 3) {
 		int32_t mv = strcmp(argv[2], "off") ? (int32_t)strtol(argv[2], NULL, 0) : 0;
 		ret = powerd_call(POWERD_REQ_FAKE, POWERD_FAKE_MV, mv, &reply);
@@ -284,7 +307,8 @@ int powerd_cmd(int argc, char *argv[]) {
 				ret = powerd_call(POWERD_REQ_SET, i, (int32_t)strtol(argv[3], NULL, 0), &reply);
 	} else {
 		printf("powerd: usage: fw89 powerd status | fake-mv MV|off | "
-		       "fake-charger none|charger|usb|off | set brightness|backlight|autolock N | load\n");
+		       "fake-charger none|charger|usb|off | set brightness|backlight|autolock N | load | "
+		       "charge-log\n");
 		return -EINVAL;
 	}
 	printf("powerd: %s %d\n", what, ret);

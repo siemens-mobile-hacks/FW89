@@ -186,6 +186,15 @@ void power_off_with_console_drain(void) {
 	switch_off(true);
 }
 
+int power_charge_only(void) {
+	int ret = hal_pmic_switch_off_supplies();
+	int dsp = dsp_park();
+
+	hal_log(ret < 0 ? HAL_LOG_ERR : HAL_LOG_INFO, "power: charge-only supplies %d dsp %d", ret,
+	        dsp);
+	return ret;
+}
+
 /* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
 void power_restart(void) {
 	dsp_pcm_shutdown();

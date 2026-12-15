@@ -11,11 +11,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <audiod/audiod.h>
+#include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/dsp.h>
 #include <platform/power.h>
@@ -32,6 +34,8 @@
 #define STOP_TIMEOUT   1000 /* audiod's stop at switch-off */
 #define SHUTDOWN_UI_MS 1000 /* the UI's shutdown screen, when powerd switches off by itself */
 #define TEST_CFG       "/data/powerd-test.cfg"
+#define CHARGE_LOG_MAX 65536L
+#define CHARGE_LOG_MS  60000u
 
 static const struct settings_key keys[] = {
         SETTINGS_KEY_INT(POWERD_SET_BRIGHTNESS, "brightness", DISPLAY_BACKLIGHT_DEFAULT, 1,
@@ -64,6 +68,9 @@ static struct {
 	bool playing;
 	uint32_t next_sample, last_publish;
 	int wdt;
+	uint32_t next_log;
+	struct cpu_snapshot log_cpu;
+	bool log_cpu_valid, log_failed;
 } P = {.lock = PTHREAD_MUTEX_INITIALIZER, .mode_cv = PTHREAD_COND_INITIALIZER, .wdt = -1};
 
 static pthread_mutex_t shutdown_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -182,6 +189,63 @@ static void resample(uint32_t now) {
 	sample(now);
 }
 
+/* --- The charging log (doc/powerd.md, "Charging log") ---------------------------------------- */
+
+__attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ...) {
+	struct stat st;
+
+	if (stat(POWERD_CHARGE_LOG, &st) == 0 && st.st_size >= CHARGE_LOG_MAX) {
+		unlink(POWERD_CHARGE_LOG_OLD);
+		rename(POWERD_CHARGE_LOG, POWERD_CHARGE_LOG_OLD);
+	}
+	FILE *f = fopen(POWERD_CHARGE_LOG, "a");
+	if (!f) {
+		if (!P.log_failed)
+			say("charge log failed %d", -errno);
+		P.log_failed = true;
+		return;
+	}
+	P.log_failed = false;
+	struct timespec ts;
+	struct tm tm;
+	time_t t = time(NULL);
+	char stamp[24] = "-";
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	if (gmtime_r(&t, &tm))
+		strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &tm);
+	fprintf(f, "%s up=%lu ", stamp, (unsigned long)ts.tv_sec);
+	va_list ap;
+	va_start(ap, fmt);
+	vfprintf(f, fmt, ap);
+	va_end(ap);
+	fputc('\n', f);
+	fclose(f);
+}
+
+static const char *mode_name(int mode) {
+	return mode == POWERD_MODE_CHARGE ? "charge" : mode < 0 ? "off" : "normal";
+}
+
+/* Once a minute while a charger is in: what the battery does and what the phone draws. */
+static void charge_log_tick(uint32_t now) {
+	if (charger_now() == POWER_CHARGER_NONE || (int32_t)(now - P.next_log) < 0)
+		return;
+	P.next_log = now + CHARGE_LOG_MS;
+
+	struct cpu_snapshot s;
+	struct cpu_load load;
+	char cpu[24] = "-";
+	cpu_stats_snapshot(&s);
+	if (P.log_cpu_valid && cpu_load(&P.log_cpu, &s, &load))
+		snprintf(cpu, sizeof(cpu), "%u%%@%luMHz", load.pct, (unsigned long)(load.khz / 1000u));
+	P.log_cpu = s;
+	P.log_cpu_valid = true;
+	charge_log("mode=%s charger=%s mv=%u raw=%u percent=%u screen=%s playing=%u cpu=%s%s",
+	        mode_name(P.mode), power_charger_name(P.bat.charger), P.bat.mv, P.bat.raw_mv,
+	        P.bat.percent, policy_screen_name(P.pol.screen), P.playing, cpu,
+	        P.bat.fake ? " fake" : "");
+}
+
 /* --- Screen, DSP, alerts -------------------------------------------------------------------- */
 
 static void dsp_idle(void) {
@@ -245,6 +309,8 @@ static void charger_changed(uint32_t now) {
 	if (c == P.charger)
 		return;
 	P.charger = c;
+	charge_log("charger %s", power_charger_name(c));
+	P.next_log = now;
 	resample(now);
 	apply(policy_activity(&P.pol, now), now);
 	if (c == POWER_CHARGER_NONE && P.mode == POWERD_MODE_CHARGE)
@@ -360,6 +426,8 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 			if (P.mode == POWERD_MODE_CHARGE) {
 				say("switch on");
 				set_mode(POWERD_MODE_NORMAL);
+				if (charging())
+					charge_log("switch on");
 			}
 			apply(policy_activity(&P.pol, now), now);
 			break;
@@ -416,6 +484,7 @@ static void *thread(void *arg) {
 		if ((int32_t)(now - P.next_sample) >= 0)
 			sample(now);
 		apply(policy_tick(&P.pol, now), now);
+		charge_log_tick(now);
 	}
 	return NULL;
 }
@@ -480,11 +549,14 @@ int powerd_start(void) {
 
 	int mode = policy_start_mode(
 	        (enum power_start)P.start, charging(), P.bat.raw_mv, prof.start_min_mv);
-	say("start mode=%s reason=%s mv=%u",
-	        mode == POWERD_MODE_CHARGE ? "charge"
-	        : mode < 0                 ? "off"
-	                                   : "normal",
+	say("start mode=%s reason=%s mv=%u", mode_name(mode),
 	        power_start_name((enum power_start)P.start), P.bat.raw_mv);
+	if (charging())
+		charge_log("start mode=%s reason=%s mv=%u", mode_name(mode),
+		        power_start_name((enum power_start)P.start), P.bat.raw_mv);
+	if (mode == POWERD_MODE_CHARGE)
+		power_charge_only();
+	P.next_log = now;
 	if (mode < 0)
 		powerd_shutdown("battery-low-at-start");
 	P.mode = (uint8_t)mode;

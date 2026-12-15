@@ -69,6 +69,7 @@ LIGHT_REGS = {'LIGHT_ENABLE': 0x0C, 'LIGHT_PWM1': LIGHT_PWM1, 'LIGHT_CONTROL': 0
 PWM = [0, 8, 16, 28, 40, 64]  # backlight levels 0-5 (platform/display)
 PMIC_POWER, POWEROFF = 0x0E, 0x04
 PMIC_SUPPLY_ENABLE_1, SWITCH_OFF_SUPPLIES = 0x06, 0x0D
+SUPPLIES_AUDIO = 0x1D
 LONG_MS = 1500
 NL = rb'\r?\n'
 
@@ -542,6 +543,8 @@ def check_charge_mode(phone, failures):
     line = status(phone, failures, 'charge')
     if (field(line, 'mode'), field(line, 'charger')) != ('charge', 'charger'):
         failures.append('charge: status is not mode=charge charger=charger')
+    check_charge_power(phone, failures)
+    check_charge_log(phone, failures)
     check_charge_dark(phone, failures)
     if b'fw89_main: dsp' in phone.log():
         failures.append('charge: the DSP started in charge-only mode')
@@ -563,6 +566,36 @@ def check_charge_mode(phone, failures):
             return
         at = m.end()
     phone.shot('switched-on')
+    time.sleep(2)  # the trace file is written behind the console
+    sup = [v for t, reg, v in phone.pmic_writes() if reg == PMIC_SUPPLY_ENABLE_1]
+    if SUPPLIES_AUDIO not in sup or sup.index(SUPPLIES_AUDIO) < sup.index(SWITCH_OFF_SUPPLIES):
+        failures.append(f'switch on: SUPPLY_ENABLE_1 not 0x1D after 0x0D: {sup}')
+
+
+def check_charge_power(phone, failures):
+    """Charge-only mode's power state: SUPPLY_ENABLE_1 = 0x0D, the unbooted DSP's clock gated."""
+    m = expect(phone, rb'power: charge-only supplies (-?\d+) dsp (-?\d+)', 0, failures,
+               'charge: no "power: charge-only" line', 10)
+    if m and (m.group(1), m.group(2)) != (b'0', b'0'):
+        failures.append(f'charge: {m.group(0).decode()}')
+    time.sleep(2)  # the trace file is written behind the console
+    sup = [v for t, reg, v in phone.pmic_writes() if reg == PMIC_SUPPLY_ENABLE_1]
+    print(f'charge: SUPPLY_ENABLE_1 writes {[hex(v) for v in sup]}', flush=True)
+    if sup != [SWITCH_OFF_SUPPLIES]:
+        failures.append(f'charge: SUPPLY_ENABLE_1 writes {sup}, expected only 0x0D')
+
+
+def check_charge_log(phone, failures):
+    """The charging log: the start line and the first minute's line, read back over the console."""
+    text = phone.command('powerd charge-log', rb'powerd: charge-log -?\d+' + NL)
+    lines = re.findall(r'powerd: charge-log (\S+(?: \S+)? up=[^\r\n]*)', text or '')
+    for line in lines:
+        print(f'charge log: {line}', flush=True)
+    if not text or not any('start mode=charge reason=charger' in x for x in lines):
+        failures.append('charge log: no start line')
+    if not any(re.search(r'mode=charge charger=charger mv=\d+ raw=\d+ percent=\d+ screen=\w+ '
+                         r'playing=0 cpu=\S+ fake$', x) for x in lines):
+        failures.append('charge log: no minute line')
 
 
 def check_charger_removed(phone, failures):

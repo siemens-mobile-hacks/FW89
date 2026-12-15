@@ -68,8 +68,8 @@ int hal_pmic_irq_status(uint8_t status[2]);
  */
 int hal_pmic_power_off(void);
 /*
- * SUPPLY_ENABLE_1 with the SIM's supply off, the value the stock firmwares write at switch-off
- * (pmic.md facts 13-14; 0x0D, on the EL71 0x00 for an unknown type, fact 28).
+ * SUPPLY_ENABLE_1 with the SIM's supply off, the value the stock firmwares write at start and at
+ * switch-off (pmic.md facts 4, 13-14; 0x0D, on the EL71 0x00 for an unknown type, fact 28).
  */
 int hal_pmic_switch_off_supplies(void);
 /* Restart only. Block later SIM rail enables, including from audio init, until reset. */
