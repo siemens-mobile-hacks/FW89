@@ -4,6 +4,7 @@
  * fw89 power audit: the PMIC's power registers, the power pins, the backlight, the CPU's
  *            levels, powerd's status and five battery readings, all read only (doc/powerd.md).
  * fw89 poweroff: sync, then platform/power's switch-off.
+ * fw89 crash-beep: the sound a panic makes, without the panic (doc/hw/pmic.md "Crash sound").
  * fw89 restart: sync, then platform/power's restart (a RAM boot comes back in the stock firmware).
  * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through clock_settime().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
@@ -22,6 +23,7 @@
  *               status=<ok|no EELITE 67 type 3|no NTC table> ntc=0x<table address, 0 if none>
  *   power-info: charger=<unknown|absent|present> state=<none|charger|usb> start=<reason>
  *   power-info: rtc state=<ok|not-set|reset|none> seconds=<unix>
+ *   crash-beep: <0|-errno>
  *   time: now=<unix> rtc=<unix> state=<...>
  *   time: set <unix> <0|-errno>
  *   wdt-hang: registered <id> timeout=<ms>
@@ -163,6 +165,15 @@ int power_cmd(int argc, char *argv[]) {
 		return power_audit_cmd();
 	printf("usage: fw89 power audit\n");
 	return -EINVAL;
+}
+
+int crash_beep_cmd(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	int ret = pmic_crash_beep();
+
+	printf("crash-beep: %d\n", ret);
+	return ret < 0 ? 1 : 0;
 }
 
 int poweroff_cmd(int argc, char *argv[]) {

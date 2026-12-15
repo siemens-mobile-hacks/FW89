@@ -41,6 +41,11 @@ int hal_pmic_irq_status(uint8_t status[2]) {
 	return 0;
 }
 
+int hal_pmic_crash_beep(bool panic) {
+	(void)panic;
+	return 0;
+}
+
 int hal_pmic_power_off(void) {
 	return 0;
 }

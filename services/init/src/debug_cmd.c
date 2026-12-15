@@ -680,6 +680,7 @@ static const struct {
         {"cpu-info", cpu_info_cmd, false},
         {"governor", governor_cmd, false},
         {"cpu", cpu_cmd, false},
+        {"crash-beep", crash_beep_cmd, false},
         {"poweroff", poweroff_cmd, false},
         {"restart", restart_cmd, false},
         {"time", time_cmd, false},

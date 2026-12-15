@@ -59,3 +59,6 @@ void pmic_id_decode(uint8_t id, unsigned int *model, unsigned int *revision, boo
 enum pmic_charger pmic_charger(void);
 /* The PMIC's switch-off request (POWER.POWEROFF). Returns 0 or a negative errno. */
 int pmic_power_off(void);
+/* FW89's crash sound without a crash (`fw89 crash-beep`): 0, a negative errno, -EPERM in a RAM
+ * boot (doc/hw/pmic.md "Crash sound"). */
+int pmic_crash_beep(void);

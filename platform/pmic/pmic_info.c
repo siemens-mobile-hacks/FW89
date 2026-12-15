@@ -122,3 +122,7 @@ enum pmic_charger pmic_charger(void) {
 int pmic_power_off(void) {
 	return hal_pmic_power_off();
 }
+
+int pmic_crash_beep(void) {
+	return hal_pmic_crash_beep(false);
+}

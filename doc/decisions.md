@@ -3291,3 +3291,40 @@ crashes kept across the restart and written on the next start; both images.*
   it logs less. `fw89 logs crash` is debug only.
 - **Cost:** 16 KiB of SDRAM for the ring, 3 KiB of buffers, 8.9 KiB of SRAM (S75 debug: SRAM
   82,604 bytes of 96 KiB, boot stack included), an 8 KiB kernel stack.
+
+*Amended 2026-12-15 (owner): the stock firmware makes a short sound when it crashes, and FW89 should
+too, but one the owner can tell apart by ear.* **Crash sound:** at the end of the panic, after the
+crash writer and before the phone stops (D83), `hal_pmic_crash_beep(true)` plays the sound on the
+same PMIC key-click generator the stock's fatal exit uses
+([hw/pmic.md](hw/pmic.md#crash-sound), facts 37–41). The stock plays `44 = 24, 46 = 5F, 42 = 08`,
+one click at the longest duration with modulation 2. FW89 keeps the stock's level and gain
+(`44 = 24`) and changes the tone to `46 = 2F` (modulation 1, duration 15). It plays **two clicks
+150 ms apart** (`42 = 00, 08`, twice), about 0.3 s in all. The I2C writes are polled without the
+bus or PMIC lock, the waits are busy waits that serve the PMIC watchdog, and nothing is
+allocated. The code is in its own file (`hal/src/pmic/pmic_crash_beep.c`), with one call from the
+panic notifier in `fw89_logs.c`. `fw89 crash-beep` plays it without a crash. **RAM boots don't
+play it:** `46 = 2F` is not a write the stock makes, and D38 admits only stock values. Whether a
+cleared and set KEY_CLICK_EN starts a second click, and what the codes sound like, is for the owner
+to hear (`fw89 crash-beep` on a flash image). The emulator has no model of the generator
+([emu-gaps/2026-12-15-pmic-key-click-crash-tone.md](emu-gaps/2026-12-15-pmic-key-click-crash-tone.md)).
+
+## D102. A second panel on the EL71/E71 image, chosen by the strap
+
+*Owner, 2026-12-15: the prototype E71 has no picture; make its panel work. If a panel fails, keep
+the backlight off as now.*
+
+- **What:** the EL71/E71 image carries a driver for the stock table's type 3, the Epson
+  PD161971A (`platform/display/pd161971a.c`, [hw/display.md](hw/display.md) facts 77–87), as
+  well as the JBT6K71. `display_init()` takes it when the strap gives type 3 (any sub-variant,
+  which the stock ignores for this type), on both boards: the stock's table gives type 3 for
+  D0 and D1 following on every hardware ID.
+- **Why at run time, not in the board file:** `boards/*.toml`'s `panel.driver` must equal the
+  bsp board's LCD0 (the JBT6K71) and picks the board's DIF frame set-up; the PD161971A is a
+  module variant of the same phone, told apart only by the strap, and one image serves both
+  (D66). Its slower stock write timing is set by the driver through
+  `hal_dif_set_write_timing()`; the DMA set-up stays the board's (the stock's is shared).
+- **Unchanged:** a panel without a driver (type 1) still stops `display_init()` with −ENODEV,
+  and the backlight stays off with it; the UI's error is logged as before.
+- **Testing:** the emulator can't present the panel
+  ([emu-gaps/2026-12-15-pd161971a-panel.md](emu-gaps/2026-12-15-pd161971a-panel.md)); the
+  command stream is host-tested on a fake bus and the picture is for the owner to check.

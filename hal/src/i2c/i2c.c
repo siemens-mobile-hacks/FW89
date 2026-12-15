@@ -266,3 +266,18 @@ int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	hal_mutex_unlock(&lock);
 	return ret;
 }
+
+int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value) {
+#ifdef FW89_RAMBOOT
+	(void)addr;
+	(void)reg;
+	(void)value;
+	return -EPERM;
+#else
+	if (!initialized)
+		return -EINVAL;
+	if ((I2C_BUSSTAT & I2C_BUSSTAT_BS) != I2C_BUSSTAT_BS_FREE)
+		abort_transfer();
+	return write_locked(addr, &reg, 1, &value, 1);
+#endif
+}

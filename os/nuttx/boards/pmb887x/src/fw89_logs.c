@@ -48,6 +48,7 @@
 #ifndef CONFIG_FW89_RAMBOOT
 #include <board.h>
 #include <hal/cfi.h>
+#include <hal/pmic.h>
 #include <platform/exitlog.h>
 #include <platform/pmic.h>
 #endif
@@ -408,6 +409,7 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 	syslog(LOG_EMERG, "crash: report kept in SRAM (no crash writer in a RAM boot), stopped\n");
 #else
 	exit_crash();
+	hal_pmic_crash_beep(true);
 #endif
 	return 0;
 }

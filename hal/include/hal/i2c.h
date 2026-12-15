@@ -17,3 +17,8 @@ int hal_i2c_read(uint8_t addr, uint8_t *data, size_t n);
 /* Writes reg, then reads n bytes. */
 int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n);
 int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value);
+/*
+ * Only from a panic with interrupts masked: no lock (its holder may be the crashed thread), an
+ * interrupted transfer is aborted first. -EPERM in RAM-boot images (it skips the allow-list).
+ */
+int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value);

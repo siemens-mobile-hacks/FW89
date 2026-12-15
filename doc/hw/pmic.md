@@ -160,6 +160,37 @@ phones; the emulator doesn't switch off (D13).
 See [charging.md](charging.md). `pmic_charger()` returns "present" or "absent" from the stock's
 charger detection (charging.md facts 6–9), and "unknown" only if the PMIC didn't answer.
 
+## Crash sound
+
+The short sound a stock phone makes when it crashes is the PMIC's **key-click generator**
+(MONO_CONTROL bit 3, KEY_CLICK_EN), set by an exit hook the PASIC driver registers. No DSP, codec,
+W2182 or GPIO buzzer is involved, and the SRAM-side stop (A0548770) leaves the PMIC alone
+(watchdog.md fact 27). The emulator has no model of the generator
+([emu gap](../emu-gaps/2026-12-15-pmic-key-click-crash-tone.md)).
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 37 | **Exit hooks.** The fatal-exit handler (A0560A34) calls the registered exit hooks before it writes the EXIT record (A0560CD0) and before `fatal_shutdown` (A04D22B4). The hook table is at A8E2E5D8, with 8 slots of 12 bytes: a check word, a priority byte at +4 and the function at +8. The check word is the function XOR 0xAAAAAAAA. The handler runs priorities 1 to 5 in order, then slots 0 to 7 within each (A0560B88–A0560BD8). Hooks are registered by A0560984(function, priority). | el71 | Ghidra /es89/EL71 A0560A34, A0560984, table pointer at A0560D5C | from stock code |
+| 38 | **The PASIC's hooks.** `pasic_init` registers A04FD730 with priority 4 (A04FA58C) and A04FD75C with priority 5 (A04FA598). A04FD730 writes three registers through PASIC_SetRegister (A04FA434, whose index + 0x25 is the register number): AMPLIFIER_GAIN_2 (0x44) = **0x24**, TONE_CONTROL (0x46) = **0x5F**, then MONO_CONTROL (0x42) = **0x08**. A04FD75C makes one GPIO configuration call (A04D1B6C, with 0x5C), if a PASIC configuration byte is set. It writes no PMIC register. | el71 | A04FD730–A04FD758, A04FD75C, A04FA434 | from stock code |
+| 39 | **What the values mean** (bsp D1094XX.cfg; the stock's PASIC_ClickControl A04FC42C writes the same fields). 0x44 = 0x24: TONE_LEVEL (bits 7:6) is 0 and the gain is 0x24. 0x46 = 0x5F: duration code 31, the longest (bits 4:0), and modulation 2 (bits 6:5). 0x42 = 0x08: only KEY_CLICK_EN, with the RINGIN routing (bit 2) cleared. This makes one click of the longest duration at tone level 0. The stock's key click on a key press uses 0x44 = 0x62 (level 1), 0x46 = 0x67 (modulation 3, duration 7) and 0x42 = 0x0A (pmic-stock-writes.md). The duration and frequency each code stands for are not documented. No register for a frequency or divider is known. Modulation is the only tone selector. | el71 | bsp `D1094XX.cfg` 0x42–0x46; A04FC42C | from stock code; encodings not verified |
+| 40 | **How and when the writes go out.** PASIC_SetRegister passes the write to `pasic_i2c_transfer` (A057D920). This queues an I2C message unless the supply lock is held (audio-scripts.md fact 26). The stock never turns the generator off: 0x42 stays 0x08, and the terminal loop (fact 11) runs until the PMIC switches the phone off. It is not known whether IRQs are masked. In the emulator, the three writes are on the bus before the 112.5 ms terminal toggles. | el71 | A057D920; fact 13 trace (208.403 s, then 208.431 s) | from stock code; verified (emulated, bus writes only) |
+| 41 | **Same on the S75 and S68.** Their fatal exits write the same three values (0x44 = 0x24, 0x46 = 0x5F, 0x42 = 0x08) in the same order (S75: LR A0243A94). The S68 writes them 0.6 s after POWER = 0x14. Their hook registration was not looked up. | s75, s68 | facts 13–14; pmic-stock-writes.md S-S68 | verified (emulated) |
+
+**What FW89 plays** (`hal/src/pmic/pmic_crash_beep.c`, decisions.md D101). FW89 uses the same
+generator and the same level: 0x44 = 0x24, so it is no louder than the stock. TONE_CONTROL is
+**0x2F** (modulation **1** instead of 2, duration code **15** instead of 31), followed by **two clicks
+150 ms apart**. Each click is 0x42 = 0x00, then 0x42 = 0x08. After the second click 0x42 stays 0x08,
+as the stock leaves it. The sequence takes about 0.3 s plus six I2C writes. The stock plays one long
+click, and FW89 plays a shorter double click with another modulation. Even if modulation 1 turned out
+to sound the same as 2, the rhythm alone tells the two apart. The design assumes that clearing and
+setting KEY_CLICK_EN starts a new click, as the stock's repeated key clicks suggest. This needs
+checking on hardware. At a panic the writes are polled with no lock (`hal_i2c_write_reg_panic`,
+which first aborts an interrupted transfer). The waits are busy waits in 10 ms slices that serve
+PM_WADOG through `hal_pmic_wdt_poll()`. The sequence runs after the crash writer, before the phone
+stops (D83). RAM-boot images don't play it, because TONE_CONTROL = 0x2F is not a stock write (D38).
+`fw89 crash-beep` plays the sound without a crash, through the locked PMIC path, and prints
+`crash-beep: <0|-errno>`.
+
 ## Open questions
 
 - Whether the D1094 switches off on POWEROFF at once (the first hardware switch-off answers it:

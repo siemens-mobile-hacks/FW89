@@ -40,6 +40,7 @@ int play_cmd(int argc, char *argv[]);
 int decode_cmd(int argc, char *argv[]);
 int media_cmd(int argc, char *argv[]);
 int power_info_cmd(int argc, char *argv[]);
+int crash_beep_cmd(int argc, char *argv[]);
 int power_cmd(int argc, char *argv[]);
 int poweroff_cmd(int argc, char *argv[]) __attribute__((noreturn));
 int restart_cmd(int argc, char *argv[]) __attribute__((noreturn));

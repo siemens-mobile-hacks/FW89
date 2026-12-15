@@ -107,6 +107,23 @@ foreach(board el71 e71 s75 s68)
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
 
+# FW89's crash sound on a fake bus (doc/hw/pmic.md "Crash sound"): flash image and RAM boot.
+foreach(variant flash ramboot)
+	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-el71")
+	set(name test_pmic_crash_beep_${variant})
+	add_executable(${name} test_pmic_crash_beep.c "${FW89_ROOT}/hal/src/pmic/pmic_crash_beep.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	if(variant STREQUAL "ramboot")
+		target_compile_definitions(${name} PRIVATE FW89_RAMBOOT=1)
+	endif()
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/third_party/bsp/lib/gen" "${FW89_ROOT}/third_party/bsp/lib")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_HAL_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
+	add_test(NAME hal.${name} COMMAND ${name})
+endforeach()
+
 add_executable(test_sgold_stop test_sgold_stop.c)
 set_target_properties(test_sgold_stop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_sgold_stop PRIVATE FW89_REGS_PMB8875)
