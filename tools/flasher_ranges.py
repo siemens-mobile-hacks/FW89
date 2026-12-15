@@ -24,10 +24,10 @@ HOOK_MAGIC = 0x534c0200
 # whitespace. Updating the maps requires checking the range tests again.
 FIELDS = ('board', 'image', 'hardware_id', 'flash', 'bootcore', 'dsp', 'audio', 'stock_ffs')
 MAPS = {
-    'e71': '25792d9782c7375fc48b92794fd46eab12e1b3f01a05a91a46770b37f8be3a6c',
-    'el71': '40a1841f15eb06b9f2aa25f2ab29fea1e16b4abaac38e405a903a74f884dd036',
-    's75': 'cd1f53ddef0b4267cbc26c8aa9118e889275c0ce918d110708c24a7e187c955c',
-    's68': '2a3638f63e9b3746bb37089f80f90bca02fe78b15768a502b7ecda2c4c16e350',
+    'e71': '5fcb14f0563434afb6efffd2d3d79f3ad89bd358a48d44bdea62278c97c658a2',
+    'el71': '77c9be4e0e2630730bb208bc3cf36d646251d81465ac9af1994c665e0a645cd6',
+    's75': 'f32ef41484e36050852447bdfee55aa9d151d921b544f41ba0e643ab88fd626d',
+    's68': '13b8d0bd2d80891a3423275bc5d2eb40c2fcd10df7b721e6be9b223678708678',
 }
 REGION_ID = {'BCORE': 1, 'EELITE': 2, 'EEFULL': 3, 'fw': 16, 'stock': 17,
              'crashlog': 18, 'data': 19, 'spare': 20, 'apps': 21}

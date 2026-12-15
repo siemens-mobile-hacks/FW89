@@ -71,11 +71,16 @@ kind = "kept"
 start = 0xA3FA0000
 size = 0x40000
 
+# The stock's EXIT region, its crash and turn-off log, which FW89 writes as the stock does
+# ([exit] below, doc/hw/exit-crashlog.md).
 [[flash.region]]
-name = "spare"
+name = "EXIT"
 kind = "spare"
 start = 0xA3FE0000
 size = 0x20000
+
+[exit]
+layout = "contiguous"      # the log's stream (S75: contiguous), doc/hw/exit-crashlog.md
 
 [bootcore]
 name = "BC75"              # at file offset 0x870

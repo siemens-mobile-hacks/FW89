@@ -169,11 +169,11 @@ partition 2, and the data region starts at partition 3.
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A0F7FFFF | FW89 image, partitions 0–1 |
 | stock | A0F80000–A0FBFFFF | Vendor data copied from the user's fullflash at build time (D19): the DSP startup stream (kept for the install tools; the DSP boots from the image's own copy, D12), the audio script, the temperature table, the MIDI bank and any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
-| crashlog | A0FC0000–A0FFFFFF | panic dump |
+| crashlog | A0FC0000–A0FFFFFF | unused (the crash writer moved to EXIT, D101); images leave it as it is |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
 | data | A1800000–A3F3FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
-| spare | A3FC0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
+| EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
 
 ### S75 flash map
 
@@ -189,11 +189,11 @@ the emulator).
 | spare | A0060000–A007FFFF | FW89's (stock UNUSED, empty). It shares the first bank with the code, so it suits only rarely written records; v1 leaves it erased |
 | fw | A0080000–A0F7FFFF | FW89 image |
 | stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
-| crashlog | A0FC0000–A0FFFFFF | panic dump |
+| crashlog | A0FC0000–A0FFFFFF | unused (the crash writer moved to EXIT, D101); images leave it as it is |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
 | data | A1800000–A3F9FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
-| spare | A3FE0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
+| EXIT | A3FE0000–A3FFFFFF | crash and turn-off log in the stock's format (contiguous), shared with the stock (D101, siesexit) |
 
 ### S68 flash map
 
@@ -206,11 +206,11 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A0F7FFFF | FW89 image, partitions 0–1 |
 | stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
-| crashlog | A0FC0000–A0FFFFFF | panic dump |
+| crashlog | A0FC0000–A0FFFFFF | unused (the crash writer moved to EXIT, D101); images leave it as it is |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
 | data | A1800000–A3F3FFFF | `/data`: sieffs (D67, D68), as on the EL71. The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
-| spare | A3FC0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
+| EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
 
 **Rules:**
 - **FW89's own layout (D8).** The stock partition table doesn't define FW89's regions (the stock
@@ -227,7 +227,7 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
   T7.3 a first-use erase), and `platform/flashmap` refuses to write it. Its size is in the board
   files only; changing it later moves the apps/data boundary, which is a map change (below).
 - **Code and data never share a bank.** The fw banks are never programmed while FW89 runs (only
-  the crash writer touches crashlog, from RAM with interrupts off). Writing `/data` therefore
+  the crash writer touches EXIT, which lies outside them, D101). Writing `/data` therefore
   never stalls code fetches, on both phones ([hw/nor-flash.md](hw/nor-flash.md) facts 7, 15).
 - **Calibration is read once.** EEFULL shares a bank with the end of the data region, so the
   calibration FW89 needs from EELITE and EEFULL is read at boot and kept in RAM.

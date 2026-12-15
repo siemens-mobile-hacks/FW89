@@ -78,6 +78,12 @@ license = "MIT"
 files = ["third_party/sieffs/LICENSE"]
 
 [[component]]
+row = "siesexit"
+name = "siesexit"
+license = "MIT"
+files = ["third_party/siesexit/LICENSE"]
+
+[[component]]
 row = "libjpeg-turbo"
 name = "libjpeg-turbo"
 license = "IJG"

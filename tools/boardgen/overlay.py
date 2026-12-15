@@ -54,7 +54,7 @@ PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
 TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'audio', 'panel', 'adc',
-            'keys', 'slider', 'card', 'battery', 'stock_ffs', 'pmic'}
+            'keys', 'slider', 'card', 'battery', 'stock_ffs', 'pmic', 'exit'}
 # The stock firmware's PMIC types (doc/hw/pmic.md fact 16): 0-5; the overlay says which this
 # board's stock knows and the values it writes for each.
 PMIC_TYPES = range(6)
@@ -69,6 +69,9 @@ STOCK_FFS_LAYOUTS = ('elka', 'sgold2')
 # The battery gauge's curve: mV to used capacity in per mille (doc/hw/battery.md facts 15-19).
 BATTERY_USED_MAX = 1000
 BATTERY_POINTS_MAX = 32
+# The stock's EXIT region (doc/hw/exit-crashlog.md): a spare region of this name, its layout.
+EXIT_NAME = 'EXIT'
+EXIT_LAYOUTS = ('contiguous', 'a-half')
 # The level of MMC_CD with a card in the slot (doc/hw/mmci.md fact 13).
 CARD_DETECT = ('high', 'low')
 
@@ -120,6 +123,8 @@ class Board:
     # Accepted flash packages: per set, one (vendor, device, size_log2, any_id) per chip select
     # of DETECT_CHIP_SELECTS; size_log2 0 is no die.
     dies: list = field(default_factory=list)
+    # The EXIT region (siesexit): {'start', 'size', 'layout'}, or empty: none.
+    exit: dict = field(default_factory=dict)
 
 
 def _hex(value):
@@ -406,6 +411,24 @@ def _pmic_stock(c, overlay):
     return out + [(0, unknown)]
 
 
+def _exit(c, overlay, regions):
+    """[exit]: the stock's crash and turn-off log, which FW89 writes as the stock (siesexit). It is
+    the spare region named EXIT."""
+    table = overlay.get('exit')
+    if table is None:
+        return {}
+    if not isinstance(table, dict):
+        c.fail('[exit] must be a table')
+    c.only(table, {'layout'}, 'exit.')
+    layout = c.str(table, 'layout', 'exit.')
+    if layout not in EXIT_LAYOUTS:
+        c.fail(f'"exit.layout" = "{layout}" must be one of {", ".join(EXIT_LAYOUTS)}')
+    region = next((r for r in regions if r.name == EXIT_NAME), None)
+    if region is None or region.kind != 'spare':
+        c.fail(f'[exit] needs a "spare" region named "{EXIT_NAME}"')
+    return {'start': region.start, 'size': region.size, 'layout': layout}
+
+
 def _stock_ffs(c, overlay, flash, regions):
     """[[stock_ffs]]: the stock firmware's FFS volumes, which a RAM boot mounts and is the only
     flash it may program or erase (D38 amended 2026-12-11). Each lies in the data region, in whole
@@ -679,10 +702,11 @@ def load(name, boards_dir, data_dir):
         c.fail(f'bsp board {bsp_name}: CPU {cpu} has no SCU_CHIPID value in CHIP_IDS')
     dies = _detect(c, overlay)
     pmic_stock = _pmic_stock(c, overlay)
+    exit_region = _exit(c, overlay, regions)
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, audio=audio, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
         adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile,
-        stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock)
+        stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock, exit=exit_region)

@@ -22,3 +22,6 @@
 [submodule "third_party/siegsm"]
 	path = third_party/siegsm
 	url = ../siegsm
+[submodule "third_party/siesexit"]
+	path = third_party/siesexit
+	url = ../siesexit

@@ -122,7 +122,7 @@ map_version = 2                # bump when the map changes (`/data` is lost othe
 
 [[flash.region]]               # one per region, any order
 name = "BCORE"
-kind = "kept"                  # kept, fw, stock, crashlog, apps, data or spare
+kind = "kept"                  # kept, fw, stock, crashlog, apps, data or spare (a spare named "EXIT" is the stock's log, with [exit] layout)
 start = 0xA0000000
 size = 0x40000
 

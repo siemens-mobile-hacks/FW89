@@ -59,5 +59,6 @@ Step-by-step, where order matters.
 | `radio-capabilities.md` (what the stock firmware announces to the network) | S8.1 |
 | `gsm-l1.md` (TPU, interrupts, sequence), `gsm-l1-rf.md`, `gsm-l1-dsp.md`, `gsm-l1-calibration.md` (also IMEI and SIM) | S8.2 |
 | `sim.md` (the card's supply, activation, retries; all three phones) | SIM on hardware |
+| `exit-crashlog.md` (the stock's EXIT region: crash and turn-off record format, writers, readers) | EXIT research |
 | `imei.md` (the IMEI in the flash's OTP: where, how the stock reads it, FW89's read) | IMEI, About |
 | `uart-boot.md`, `s75-hardware-run-1.md`, `el71-hardware-run-1.md` (the owner's hardware runs) | T7.5, H1 |

@@ -119,7 +119,7 @@ Unknown keys are refused, so typos don't go unnoticed.
 ## Checks
 
 On top of fw89img's flash-map rules (no gaps or overlaps, regions aligned to `block`, the map
-covers the flash, BCORE/EELITE/EEFULL kept, exactly one fw/stock/crashlog/apps/data, fw at
+covers the flash, an `[exit]` table (`layout = "a-half"` or `"contiguous"`) that needs a spare region named EXIT, BCORE/EELITE/EEFULL kept, exactly one fw/stock/crashlog/apps/data, fw at
 base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
 
 - `[flash] size` is the sum of the bsp's flash chips and `block` is their largest erase block
