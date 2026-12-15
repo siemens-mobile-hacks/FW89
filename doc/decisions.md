@@ -191,6 +191,29 @@ before the BRANCH are lost; see D23).
 *Why:* the stream sets up the command routes that the audio path depends on. The owner chose to
 keep it rather than write a replacement.
 
+*Amended by the owner, 2026-12-14: the stream is bundled into every image and never read from
+the phone's flash at run time.*
+- **Every image carries the stream:** flash images and RAM-boot payloads alike. `tools/fw89.py
+  build` takes it from the fullflash the build is given (`FW89_AUDIO_<PHONE>`, else
+  `FW89_FULLFLASH_<PHONE>`), checks its SHA-256 against the board's `[dsp] stream_sha256`, and
+  builds it into the image (`tools/dsp_bundle.py`, the generated `gen/fw89_dsp_stream.h`, in
+  `build/` only, never committed). A shared image carries one per phone it has a fullflash for.
+- **At run time** `platform/dsp` boots the DSP from that copy, after the same record walk,
+  hash and mask checks as before (a safety check: a damaged image is refused, not booted). The
+  RAM boot's search of the stock firmware (`dsp_stream_search()`, [hw/dsp-boot.md](hw/dsp-boot.md)
+  fact 23) is gone; the flash image's stock region keeps its stream entry for the install tools,
+  but the DSP boot doesn't read it.
+- **Build rules:** a fullflash without an accepted stream fails the build with the reason. A
+  build with no fullflash for a phone (CI, D18) succeeds and prints a WARNING that the image
+  carries no stream; on that phone the DSP then stays off (`dsp: refused: the image carries no
+  DSP stream …`), as builds without stock audio resources already do.
+- *Why:* on the owner's EL71 a RAM boot was refused ("no accepted DSP stream in the stock
+  firmware at 0xa0080000-0xa0f80000") although his December 10 dump holds the accepted stream
+  at 0xA0C83C18 and the DSP had booted on that phone in hardware run 3: the phone's flash had
+  most likely changed since. With the stream in the image, the phone's flash contents don't
+  matter. The cost is the stream's size in each image (EL71 14,742 bytes, S75 and S68 v52
+  14,752).
+
 ## D13. Emulator problems are reported, not worked around
 
 When FW89 hits an emulator bug or a missing model, the agent writes it up with a minimal
@@ -532,8 +555,8 @@ the editor open with "name taken", and `fw89 fs mv` on both drives).
 ## D29. DSP manager and PCM output (T3.6)
 
 *Coordinator, 2026-12-06, from T3.6's report and `doc/hw/dsp-*.md`:*
-- **Boot:** `fw89_main` boots the DSP at start in every build, from the stock region: records
-  walked, SHA-256 against the board's accepted list (emitted by boardgen as
+- **Boot:** `fw89_main` boots the DSP at start in every build, from the image's own copy of the
+  stream (D12): records walked, SHA-256 against the board's accepted list (emitted by boardgen as
   `fw89_board_dsp_stream_sha256[]`), mask ID checked. A refused stream is logged and nothing else
   is affected; audio is then unavailable.
 - **Power:** power-down tries PW_DOWN and falls back to gating the DSP clock (the booted stream
@@ -837,8 +860,8 @@ and asks for a fullflash backup before the first write-enabled RAM boot ([ramboo
   read configuration register writes, `up_progmem`, MTD flash writers, the crash log's writer and
   stock code stay denied.
 - **Read-while-write:** a volume that shares a flash partition with what FW89 reads of the stock
-  firmware while it runs (EELITE's calibration, the DSP stream and the MIDI bank in fw and stock)
-  is mounted read-only (`data: FFS_<n> shares a flash partition with <region>: read-only`); on the
+  firmware while it runs (EELITE's calibration and the MIDI bank in fw and stock; the DSP stream
+  no longer, D12 amended 2026-12-14) is mounted read-only (`data: FFS_<n> shares a flash partition with <region>: read-only`); on the
   three boards none does. Reads of the volumes go through the MTD's lock, as programs and erases.
 - **Still forbidden:** any write outside those blocks (BCORE, EELITE, EEFULL, the firmware, the
   apps and crash log regions), lock-down, protection and configuration register writes, burst
@@ -3070,7 +3093,8 @@ installed firmware. S66 uses its own stream and route. No extracted vendor
 data belongs in Git. The owner permits these resources in the ZIPs. Never
 include the complete backup, calibration, user files or rollback buffers.
 Without a source for a given board, preserve the legacy resource path for
-that board. Preserve the bootcore, EEPROM and user volumes when installing.
+that board (except the DSP stream: since D12's 2026-12-14 amendment such a
+board's image has no DSP). Preserve the bootcore, EEPROM and user volumes when installing.
 Installed SGOLD2 mounts recognized stock volumes, continuing to recognize
 existing FW89 disks. Only entirely blank data may be formatted automatically.
 See [build instructions](development.md#flasher-kits).

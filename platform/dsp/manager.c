@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Boot, command pipes and power (doc/hw/dsp-boot.md "Sequence"; decisions D12, D23). The stream
- * is read where fw89img build-flash put it, the stock region (tools/fw89img/README.md); its hash
- * must be one of the board overlay's `[dsp] stream_sha256` values.
+ * is the image's own copy (tools/dsp_bundle.py), in flash images and RAM payloads alike; its
+ * hash must still be one of the board overlay's `[dsp] stream_sha256` values.
  *
  * Serial lines (log), matched by test/emu/dsp_test.py:
  *   dsp: booted mask 0x0801 stream <bytes> bytes sha256 <first 8 hex digits> in <us> us
@@ -22,6 +22,18 @@
 
 #include "dsp_internal.h"
 #include "stream.h"
+
+#if __has_include(<fw89_dsp_stream.h>)
+#include <fw89_dsp_stream.h>
+#else
+/* Configurations built without tools/dsp_bundle.py (nsh) have no stream. */
+static inline const uint8_t *dsp_bundled_stream(size_t *size, uint16_t *mask, uint32_t *from) {
+	(void)size;
+	(void)mask;
+	(void)from;
+	return NULL;
+}
+#endif
 
 #define PIPE_TIMEOUT_US  20000u
 #define READY_TIMEOUT_MS 50u
@@ -378,46 +390,23 @@ static int refuse(int err, const char *fmt, ...) {
 	return err;
 }
 
-#ifdef FW89_RAMBOOT
 /*
- * RAM boot: the flash holds the stock firmware, whose version may differ from the one the board
- * overlay names, so the accepted stream is searched for in the stock firmware's area, the
- * overlay's address first (doc/hw/dsp-boot.md fact 23).
+ * The stream is the image's own copy, bundled at build time from the user's fullflash
+ * (tools/dsp_bundle.py, D12): the phone's flash is never read for it.
  */
-static int search_stream(void) {
-	const struct fw89_board *b = fw89_board();
-	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
-	uint64_t start = hal_time_us();
-
-	if (dsp_stream_search(area, FW89_FLASH_FW_SIZE, b->dsp_stream_addr - FW89_FLASH_FW_START,
-	            b->dsp_rom, HAL_DSP_BOOT_MAX_WORDS, b->dsp_stream_sha256, b->dsp_stream_hashes,
-	            &dsp.stream) < 0)
-		return refuse(-ENOENT, "no accepted DSP stream in the stock firmware at 0x%08lx-0x%08lx",
-		        (unsigned long)FW89_FLASH_FW_START,
-		        (unsigned long)(FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE));
-	if ((uintptr_t)dsp.stream.data != fw89_board()->dsp_stream_addr)
-		hal_log(HAL_LOG_INFO, "dsp: stream found at 0x%08lx, not 0x%08lx, in %lu ms",
-		        (unsigned long)(uintptr_t)dsp.stream.data,
-		        (unsigned long)fw89_board()->dsp_stream_addr,
-		        (unsigned long)((hal_time_us() - start) / 1000u));
-	return 0;
-}
-#endif
-
 static int locate_stream(void) {
-#ifdef FW89_RAMBOOT
-	if (fw89_board()->dsp_stream_addr && fw89_board()->dsp_stream_hashes > 0)
-		return search_stream();
-#endif
-	const uint8_t *region = (const uint8_t *)FW89_FLASH_STOCK_START;
-	int ret = dsp_stream_find(region, FW89_FLASH_STOCK_SIZE, &dsp.stream);
+	size_t size = 0;
+	uint16_t mask = 0;
+	uint32_t from = 0;
+	const uint8_t *data = dsp_bundled_stream(&size, &mask, &from);
 
-	if (ret == -ENOENT)
-		return refuse(ret, "no DSP stream in the stock region at 0x%08lx",
-		        (unsigned long)FW89_FLASH_STOCK_START);
-	if (ret < 0)
-		return refuse(ret, "stock region index at 0x%08lx is damaged",
-		        (unsigned long)FW89_FLASH_STOCK_START);
+	if (!data)
+		return refuse(-ENOENT, "the image carries no DSP stream for %s (no fullflash at build)",
+		        fw89_board()->name);
+	if (dsp_stream_at(data, size, mask, &dsp.stream) < 0 || dsp.stream.size != size)
+		return refuse(
+		        -EBADMSG, "the image's DSP stream (%lu bytes) is malformed", (unsigned long)size);
+	dsp.stream.from = from;
 	return 0;
 }
 

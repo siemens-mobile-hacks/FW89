@@ -168,7 +168,7 @@ partition 2, and the data region starts at partition 3.
 |---|---|---|
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A0F7FFFF | FW89 image, partitions 0–1 |
-| stock | A0F80000–A0FBFFFF | Vendor code copied from the user's fullflash at build time (D19): the DSP startup stream, plus any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
+| stock | A0F80000–A0FBFFFF | Vendor data copied from the user's fullflash at build time (D19): the DSP startup stream (kept for the install tools; the DSP boots from the image's own copy, D12), the audio script, the temperature table, the MIDI bank and any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
 | data | A1800000–A3F3FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region). A RAM-boot image mounts the stock FFS partitions in it instead, read only, with its changes in RAM |
@@ -277,8 +277,9 @@ image, which `--board s75` and `s68` also build: [development.md](development.md
 1. Check that the base fits the board: flash size, bootcore version, and that each kept region
    in `boards/el71.toml` holds data (a blank kept region means a wrong board or a damaged dump).
    Abort on any mismatch. The stock partition table is not consulted (D8).
-2. Extract the DSP startup stream into the stock region with an index, found as RAM boot finds
-   it ([hw/dsp-boot.md](hw/dsp-boot.md) fact 23): at the board overlay's `[dsp] stream` address,
+2. Extract the DSP startup stream into the stock region with an index (the install tools check
+   it there; the DSP boots from the image's own copy, D12, which `tools/fw89.py build` took from
+   the same fullflash): at the board overlay's `[dsp] stream` address,
    else the first chain of records from a PLOAD to P:0000 up to a BRANCH anywhere in the base,
    taken only if its SHA-256 is on the overlay's `stream_sha256` list; refuse when none is. The
    audio script (entry type 4, D85) is found the same way, by address then by hash. Copy any
@@ -415,10 +416,13 @@ lists it as "leave erased" (T7.4).
 **DSP manager** (`platform/dsp`) owns:
 - the DSP: reset, the boot protocol and the three command pipes, with per-pipe queues and
   completion interrupts;
-- the startup stream from the stock region, chosen by mask-ROM ID and hash (D12);
+- the startup stream the image carries, extracted from the user's fullflash and checked against
+  the board's hashes at build time (`tools/dsp_bundle.py`), checked again by mask-ROM ID and hash
+  before the boot; the phone's flash is never read for it, in flash images and RAM boot alike
+  (D12, amended 2026-12-14);
 - FW89's own DSP code: WRITE_PROG after the stream's BRANCH (D23) and run-time overlays the
   same way, plus routes for user-extension command IDs 53–66 written last. This code is FW89's (MIT), so it is built into the FW89
-  image as read-only data; the stock region holds only the stock stream.
+  image as read-only data, next to the bundled stock stream.
 
 **Pipe use:** pipe 0 is reserved for a future layer 1, pipe 1 carries configuration, pipe 2
 carries PCM.

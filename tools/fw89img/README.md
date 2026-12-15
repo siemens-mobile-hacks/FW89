@@ -71,9 +71,10 @@ overrides it (dirty only with `--dirty`). The version defaults to 0.0.0.
 2. Reads the DSP startup stream (PLOAD/DLOAD records up to the BRANCH, as the bsp's
    `extract_dsp_firmware.pl` does) at the board's `[dsp] stream` address, else the first chain
    anywhere in the base that starts with a PLOAD to P:0000, whose SHA-256 is one of
-   `stream_sha256` (as RAM boot's `dsp_stream_search()`, doc/hw/dsp-boot.md fact 23). None
-   accepted is an error. With an empty list the stock region stays erased and a warning is
-   printed.
+   `stream_sha256` (as `tools/dsp_bundle.py` does at build time). None accepted is an error.
+   With an empty list the stock region stays erased and a warning is printed. The entry is
+   kept for the install and readback checks; FW89 doesn't boot the DSP from it: every image
+   carries its own copy of the stream (D12, amended 2026-12-14).
    The audio-routing script (D85) likewise: at the board's `[audio] script` address, else
    wherever the base has a script header (format words 2, 22, 1, 4), as one of the
    `script_sha256` hashes over its `script_words` words. None accepted is an error; a board
@@ -223,6 +224,10 @@ base, found by content and checked by its SHA-256; without the option there is n
 
 The blobs follow the index, each at the next 0x100 boundary; the rest of the region is 0xFF. The
 DSP stream is stored as it is in the stock firmware: PLOAD/DLOAD records and the closing BRANCH.
+Since D12's amendment of 2026-12-14 the firmware doesn't read this entry: `tools/fw89.py build`
+puts the stream into the image itself (`tools/dsp_bundle.py`, the generated
+`gen/fw89_dsp_stream.h`, preceded in the image by the 16-byte marker `FW89-DSP1-<phone>`), and
+the DSP manager boots from that copy.
 
 ## Tests
 

@@ -34,7 +34,7 @@ the owner's two fullflash folders: 382 files of at least 1 MiB). The fields come
 - **Script:** `tools/audio_scripts.py find_scripts()`, hashed over the length in the firmware's
   own table, as fw89img does.
 - **Stream:** a record chain from a 256-word PLOAD to P:0000 up to a BRANCH, with at least 4000
-  program words, hashed as `[dsp] stream_sha256` is. This is `dsp_stream_search()`'s rule. The
+  program words, hashed as `[dsp] stream_sha256` is. The build's `tools/dsp_bundle.py` (`find_stream()`) uses this rule; the run-time `dsp_stream_search()` it replaced (D12, 2026-12-14) did too. The
   0800 stream starts with a short PLOAD to P:0006 and is not listed.
 - **Code:** the EL71v45 interpreter core (A0510B00–A05123BD, from audio_routing_get_script_version
   to the end of audio_routing_get_selector_value) and the executor (A04B33E0–A04B383B) are

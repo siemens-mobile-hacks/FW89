@@ -13,8 +13,8 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
   - fw89 (tools/fw89.py build --ram --debug) at 921600 baud: the banner with "ram-boot (FFS
     read-write)", the phone's own FFS partitions read-write on /data, /cache and /config ("data:
     ... READ-WRITE"; a file written to /data and read back), the NOR driver refusing to program
-    outside them ("fw89 flash-refuse", D38 amended 2026-12-11), the DSP
-    stream accepted from the stock firmware, fw89_main up; then on the console at that rate
+    outside them ("fw89 flash-refuse", D38 amended 2026-12-11), the DSP booted from the
+    payload's own stream with the stock firmware's zeroed in the copy (D12), fw89_main up; then on the console at that rate
     display-test (both screens equal to the flash build's golden, backlight level 1; on the S75
     the display is refused instead, doc/hw/board-s75.md facts 45-47), key-log
     (two keys pressed and released), power-info (the board temperature read, its NTC table
@@ -83,6 +83,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 import zlib
 from pathlib import Path
 
@@ -92,6 +93,8 @@ import audio  # noqa: E402
 sys.path.insert(0, str(ROOT / 'test/emu'))
 import obex_test  # noqa: E402
 import midi_test  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools'))
+import dsp_bundle  # noqa: E402
 import numpy as np  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -829,6 +832,29 @@ def fill_ffs(a, name):
     return str(copy)
 
 
+def strip_streams(a, base, name):
+    """BASE with every accepted DSP stream of the stock firmware zeroed: the payload must boot the
+    DSP from its own copy (D12). BASE is the test's copy when it has one, else a copy is made."""
+    if base == a.base:
+        work = ROOT / 'build/run' / f'{name}-nostream'
+        work.mkdir(parents=True, exist_ok=True)
+        copy = work / 'flash.bin'
+        shutil.copyfile(a.base, copy)
+        base = str(copy)
+    data = bytearray(Path(base).read_bytes())
+    dsp = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['dsp']
+    zeroed = []
+    while (found := dsp_bundle.find_stream(data, None, set(dsp['stream_sha256']))):
+        at, stream = found
+        data[at:at + len(stream)] = bytes(len(stream))
+        zeroed.append(f'0x{at + 0xA0000000:08X}')
+    if not zeroed:
+        sys.exit(f'ramboot_test: no accepted DSP stream in {a.base} to zero')
+    Path(base).write_bytes(data)
+    print(f'flash: the stock DSP stream zeroed at {", ".join(zeroed)}', flush=True)
+    return base
+
+
 def check_refuse(name, serial, failures):
     """fw89 flash-refuse: the NOR driver refuses to program (0xFFFF words, which change nothing)
     at each board region outside the FFS volumes and around the volumes' ends."""
@@ -926,7 +952,7 @@ def check_rest(name, board, rundir, serial, failures):
     if not re.search(r'dsp-info: state=0 [^\r\n]*volume=2 ', text):
         failures.append('dsp-info: not booted at volume step 2')
     if not re.search(r'dsp-info: stream [^\r\n]*accepted=1', text):
-        failures.append('dsp-info: the stock stream was not accepted')
+        failures.append('dsp-info: the bundled stream was not accepted')
 
     if expect(name, f'fw89 tone {TONE_HZ} 1', r'tone: (done|FAIL)[^\r\n]*\r?\n', failures):
         text = serial.read_text(errors='replace')
@@ -1266,6 +1292,8 @@ def run_payload(a, payload_kind, failures):
     base = a.base
     if payload_kind == 'fw89' and a.board in FFS0 and not a.stock_data:
         base = fill_ffs(a, name)
+    if payload_kind == 'fw89':
+        base = strip_streams(a, base, name)
     radio_args, tap, sim_state = [], None, rundir.with_name(name + '-sim.bin')
     if payload_kind == 'fw89':
         tap = Gsmtap(name)

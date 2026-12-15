@@ -165,44 +165,35 @@ static void put_words(uint8_t *at, const uint16_t *w, size_t n) {
 		at[2 * i] = (uint8_t)w[i], at[2 * i + 1] = (uint8_t)(w[i] >> 8);
 }
 
-/* RAM boot: the accepted stream wherever the stock firmware version keeps it. */
-static void test_search(void) {
-	static uint8_t area[0x10000];
+/* The image's own copy (tools/dsp_bundle.py): as manager.c's locate_stream() and find_stream(). */
+static void test_bundled(void) {
 	static const uint16_t good[] = {0, 0x0000, 2, 0x1234, 0x5678, 1, 0x61E6, 1, 0xAAAA, 2, 0x0020};
-	static const uint16_t other[] = {0, 0x0000, 2, 0x1234, 0x5679, 2, 0x0020};
 	static const uint16_t broken[] = {0, 0x0000, 2, 0x1234, 0x5678, 7, 0x0000};
-	const size_t at = 0x8002, size = sizeof(good);
+	uint8_t data[sizeof(good)], bad[sizeof(broken)];
 	uint8_t accepted[2][SHA256_BYTES] = {{0}};
 	const uint8_t (*list)[SHA256_BYTES] = (const uint8_t (*)[SHA256_BYTES])accepted;
 	struct dsp_stream s;
 
-	memset(area, 0xFF, sizeof(area));
-	memset(area + 0x1000, 0, 0x1000);
-	put_words(area + 0x100, other, 7);
-	put_words(area + 0x3000, broken, 7);
-	put_words(area + at, good, 11);
-	fw89_sha256(area + at, size, accepted[1]);
+	put_words(data, good, 11);
+	put_words(bad, broken, 7);
+	fw89_sha256(data, sizeof(data), accepted[1]);
 
-	CHECK_INT(dsp_stream_search(area, sizeof(area), SIZE_MAX, 0x0801, 507, list, 2, &s), 0);
-	CHECK(s.data == area + at);
-	CHECK_INT(s.size, size);
-	CHECK_INT(s.records, 2);
+	CHECK_INT(dsp_stream_at(data, sizeof(data), 0x0801, &s), 0);
+	CHECK_INT(s.size, sizeof(data));
 	CHECK_INT(s.mask, 0x0801);
-	/* The hint: right, wrong, past the end. */
-	CHECK_INT(dsp_stream_search(area, sizeof(area), at, 0x0801, 507, list, 2, &s), 0);
-	CHECK(s.data == area + at);
-	CHECK_INT(dsp_stream_search(area, sizeof(area), 0x100, 0x0801, 507, list, 2, &s), 0);
-	CHECK(s.data == area + at);
-	CHECK_INT(dsp_stream_search(area, sizeof(area), sizeof(area), 0x0801, 507, list, 2, &s), 0);
-	/* Not accepted, records too long for the boot pipe, cut off by the end of the area. */
-	CHECK_INT(dsp_stream_search(area, sizeof(area), at, 0x0801, 507, list, 1, &s), -ENOENT);
-	CHECK_INT(dsp_stream_search(area, sizeof(area), at, 0x0801, 1, list, 2, &s), -ENOENT);
-	CHECK_INT(dsp_stream_search(area, at + size - 2, SIZE_MAX, 0x0801, 507, list, 2, &s), -ENOENT);
-	CHECK_INT(dsp_stream_search(area, 4, SIZE_MAX, 0x0801, 507, list, 2, &s), -ENOENT);
-	/* The unaccepted stream is found once its hash is listed. */
-	fw89_sha256(area + 0x100, sizeof(other), accepted[0]);
-	CHECK_INT(dsp_stream_search(area, sizeof(area), SIZE_MAX, 0x0801, 507, list, 2, &s), 0);
-	CHECK(s.data == area + 0x100);
+	CHECK_INT(dsp_stream_check(&s, 507), 0);
+	CHECK_INT(s.records, 2);
+	CHECK_INT(s.branch, 0x0020);
+	CHECK(dsp_stream_accepted(&s, list, 2));
+	CHECK(!dsp_stream_accepted(&s, list, 1));
+	/* One changed byte is no longer accepted; records too long for the boot pipe are refused. */
+	data[7] ^= 1;
+	CHECK_INT(dsp_stream_check(&s, 507), 0);
+	CHECK(!dsp_stream_accepted(&s, list, 2));
+	CHECK_INT(dsp_stream_check(&s, 1), -EBADMSG);
+	/* Cut before its BRANCH, or not records at all. */
+	CHECK_INT(dsp_stream_at(data, sizeof(data) - 2, 0x0801, &s), -EBADMSG);
+	CHECK_INT(dsp_stream_at(bad, sizeof(bad), 0x0801, &s), -EBADMSG);
 }
 
 static void test_personalities(void) {
@@ -259,7 +250,7 @@ int main(void) {
 	test_sha256();
 	test_stream();
 	test_entry_nth();
-	test_search();
+	test_bundled();
 	test_personalities();
 	return check_result("dsp");
 }

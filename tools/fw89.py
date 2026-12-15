@@ -43,7 +43,10 @@ share sgold2-132x176, which finds the phone at start. Building it (--board sgold
 --board s75 or s68) makes build/sgold2-132x176[-debug]/fw89-sgold2-132x176.img; each of its phones
 then gets in build/<board>[-debug]/ the image as fw89-<board>.img and .elf (hard links) and in
 gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run and the tests.
-The EL71 and E71 share sgold2-240x320 in the same way. Installed images embed verified
+The EL71 and E71 share sgold2-240x320 in the same way. Every fw89 image and RAM payload carries
+the DSP startup stream of FW89_AUDIO_<PHONE> or FW89_FULLFLASH_<PHONE>, checked against the
+board's hashes (tools/dsp_bundle.py, D12): a fullflash without an accepted stream fails the
+build; without a fullflash the build warns and that phone's DSP stays off. Installed images embed verified
 audio from FW89_AUDIO_<BOARD> or FW89_FULLFLASH_<BOARD> when set. Without a donor for a
 phone, flash provides its stock resources at install time (fw89img build-flash). nsh, bare
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
@@ -467,6 +470,16 @@ def build_fw89(board, debug, fresh, jobs):
                 embedded_audio.generate(phones_of(board), gen)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} embedded resources: {exc}') from exc
+    if not shell and not full:
+        # Every image and RAM payload boots the DSP from its own copy of the stream (D12).
+        if __package__:
+            from . import dsp_bundle
+        else:
+            import dsp_bundle
+        try:
+            dsp_bundle.generate(phones_of(board), gen, log)
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'{board} DSP stream: {exc}') from exc
     tree = out / f'nuttx-{cfg}'
     prepare_tree(tree, cfg, gen, fresh, logfile)
 

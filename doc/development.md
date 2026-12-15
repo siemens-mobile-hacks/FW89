@@ -1394,7 +1394,8 @@ folder (default `../FW89-hw`). Every phone (EL71, E71, S75, S68, S66) gets three
   `fw89-previous.img`. Only the EL71 and S75 have the stock patch that boots it (`vkp/`).
 - **Flash,** per image and release, unzipped, in `flasher/<image>/`. A shared image's install is
   the image itself, `FW89_<PHONES>_From_0008.bin`, written at 0x80000 and nothing else: built
-  with `kit.env`'s bases, it embeds every phone's stock resources (`tools/embedded_audio.py`). The
+  with `kit.env`'s bases, it embeds every phone's stock resources (`tools/embedded_audio.py`;
+  the DSP startup stream goes into every variation, RAM payloads too, `tools/dsp_bundle.py`). The
   S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`).
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 

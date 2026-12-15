@@ -185,9 +185,9 @@ through boot.sh; `--card PATCHED` does the good and zeroed cases from the card.
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
 | `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), **read-write on the phone's flash** (D38 amended 2026-12-11, "Writing the FFS" below; until then the changes were kept in RAM, "RAM for changes (until 2026-12-11)"); nothing is formatted; a volume that can't be read mounts read-only, and a setting changed then holds until the next start (`lib/settings`, `-EROFS`) |
 | `/rom` | FW89's MIDP 2.0 classes, read in place from the flash | the same, from SDRAM: nothing is copied to `/data` (D68) |
-| DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
+| DSP stream | the image's own copy | the same: the payload carries the stream, taken at build time from `FW89_FULLFLASH_<B>` (or `FW89_AUDIO_<B>`) and checked against the board's hashes (`tools/dsp_bundle.py`); the phone's flash is never read for it, so any firmware version, patched or not, boots the DSP (D12 amended 2026-12-14; until then RAM boot searched the stock firmware for it, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23). A build with no accepted stream in the given fullflash fails; a build without a fullflash warns, and its payload runs without the DSP (`dsp: refused: the image carries no DSP stream for <board> …`) |
 | Demand paging (D89) | disabled | optional libraries use a bounded cache when a matching `fw89.img` is mounted on the card |
-| Audio script (D85) | from FW89's stock region | the stock firmware's own, in place, found as the DSP stream is (board address, else the header's format words) and accepted by hash; if none is accepted (a vkp patch that changes the script's bytes, such as a louder speaker ladder, or a version no board lists), the copy the payload carries: `fw89.py build --ram` has mkram copy the accepted script of `FW89_FULLFLASH_<B>` into a 32 KiB placeholder of the image (`platform/dsp/routing.c`, `tools/ramboot/mkram.py --base`). The console then says `audio: firmware's script not accepted: at <board address> sha256 <first 4 bytes>; <n> format matches, first <address> sha256 …` and `audio: using the payload's script, from 0x… of the build's base`. Without `FW89_FULLFLASH_<B>` at build time the payload carries none, and such a phone plays nothing |
+| Audio script (D85) | from FW89's stock region | the stock firmware's own, in place, found at the board address, else by the header's format words, and accepted by hash; if none is accepted (a vkp patch that changes the script's bytes, such as a louder speaker ladder, or a version no board lists), the copy the payload carries: `fw89.py build --ram` has mkram copy the accepted script of `FW89_FULLFLASH_<B>` into a 32 KiB placeholder of the image (`platform/dsp/routing.c`, `tools/ramboot/mkram.py --base`). The console then says `audio: firmware's script not accepted: at <board address> sha256 <first 4 bytes>; <n> format matches, first <address> sha256 …` and `audio: using the payload's script, from 0x… of the build's base`. Without `FW89_FULLFLASH_<B>` at build time the payload carries none, and such a phone plays nothing |
 | Memory card | read/write | read/write, the same (D38 amended 2026-12-10; read-only before) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
 | Radio (GSM) | layer 1 and the Osmocom stack, receive and transmit | **on, receive only** (D38 amended 2026-12-10): the stack finds the network, reads its system information and the SIM, and camps without registering; nothing is transmitted (no RACH, no channel, no location update, no GPRS), the SIM is read-only, and calls are refused. `fw89 radio off` stops layer 1 ("SIM and radio", below) |
@@ -289,8 +289,9 @@ How everything else is kept from being written, each layer alone enough:
 
 **Reading while writing.** The volumes' reads go through the same lock as their programs and
 erases (`fw89_data.c`), so nothing reads a partition sieffs has put in status mode. What else FW89
-reads of the flash while it runs (EELITE's battery calibration at start, the DSP stream and the
-MIDI bank in the firmware) lies in other read-while-write partitions: the EL71's 8 MiB partitions
+reads of the flash while it runs (EELITE's battery calibration at start, the audio script, the
+temperature table and the MIDI bank in the firmware; not the DSP stream, which the payload
+carries, D12) lies in other read-while-write partitions: the EL71's 8 MiB partitions
 0–2 against the volumes in 4–7; the S75's chip 1 (2 MiB partitions) up to 0xA1000000 against the
 volumes from 0xA1C00000 and on chip 2. The Spansion part's banks are 2 MiB too, sixteen per die
 (EELITE in die 0's bank 0, the firmware and stock regions in banks 0–7, the volumes in bank 14 up
@@ -317,7 +318,7 @@ guard; it is built when a log shows that line.
 
 The first flash commands (D38 amended 2026-12-10, owner: "Yes"), before the NOR driver's. Once at boot,
 in `hal_boot_ebu_ram()` from SRAM with IRQ and FIQ masked, before anything reads the flash (the
-DSP stream search and the FFS mounts come much later), `hal/src/boot/flash_id.S` reads each die's
+FFS mounts come much later), `hal/src/boot/flash_id.S` reads each die's
 identification as the stock firmware does ([hw/nor-flash.md](hw/nor-flash.md) facts 22–26):
 
 1. CS0 is disabled; CS4 maps CS0's die at 0xA0000000 (64 MiB, BUSCON 0x80520637, BUSAP
@@ -625,8 +626,8 @@ The full staged procedure, with each stage's status and what to watch, is
    `tick: 100 ticks in … GPTU0 interrupts`: note both numbers ([hw/timers.md](hw/timers.md)
    facts 9, 11). Then `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
    `rom: /rom romfs, 224 KiB`, `data: /data /cache /config the phone's FFS, READ-WRITE: FW89 writes
-   the phone's flash`, `fw89_main: midp 223 KiB in /rom`, on a stock version other than the overlay's
-   `dsp: stream found at 0x…, not 0x…`, `dsp: booted mask 0x0801 stream 14752 bytes sha256
+   the phone's flash`, `fw89_main: midp 223 KiB in /rom`,
+   `dsp: booted mask 0x0801 stream 14752 bytes sha256
    c7e5cd6a …`, then on the S75 either `w2182: id 0x574b1002, flash LED held off (…)` and
    `fw89_main: ui 0` (backlight on at level 1, the screen probably white, the flash LED dark) or
    `w2182: flash LED not held off (…): powered down, no backlight` and `fw89_main: ui -19`

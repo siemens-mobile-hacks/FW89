@@ -11,9 +11,13 @@ For one board: builds FW89's debug image, makes a flash from the user's fullflas
     holds the play/pause key (PTT on the EL71, F7): the debug build then plays the tone on the
     headset. The PMIC trace must show SWITCH_MUX_5 = 0x0C, STEREO_CONTROL = 0x22 and
     GAIN_7_8 = 0x80 | gain of the default step, and the WAV the 3 s tone;
-  - corrupted: one byte of the DSP stream changed in a copy of the flash: the boot log must
-    refuse it ("dsp: refused: stream sha256 ... is not accepted"), and the debug console must
-    still answer (dsp-info with the error, tone failing cleanly).
+  - corrupted: one byte of the image's own DSP stream changed in a copy of the flash (the image's
+    SHA-256 resealed): the boot log must refuse it ("dsp: refused: stream sha256 ... is not
+    accepted"), and the debug console must still answer (dsp-info with the error, tone failing
+    cleanly).
+Every run's flash has every other copy of the stream zeroed (the stock region's entry, the
+image's embedded stock resources): the DSP boots from the copy the image carries (D12,
+tools/dsp_bundle.py) and never from the phone's flash.
 The S75 runs the tone (without the volume part) and the corrupted check only (D11). Every
 instance is stopped.
 
@@ -32,13 +36,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools'))
+import dsp_bundle  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 
 PMIC_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 FLASH_BASE = 0xA0000000
-HEADER_STOCK = 0x80060
+IMAGE = 0x80000  # the fw region, where the image starts
 FREQ, SECONDS = 440, 3.0
 # Default step and its PMIC gain codes (the EL71 script's, doc/hw/dsp-audio-el71.md facts 38-39).
 EL71_STEP, EL71_SPEAKER_GAIN, EL71_HEADSET_GAIN = 10, 0x08, 0x1D
@@ -208,27 +214,56 @@ def check_headset(a, out, flash, failures):
         failures.append(f'headset: {spans[0].end - spans[0].start:.3f} s, expected {SECONDS:g} s')
 
 
+def bundled(data, board):
+    """(offset, length) of the stream the image carries (tools/dsp_bundle.py) in the flash."""
+    tag = dsp_bundle.marker(board)
+    at = data.find(tag, IMAGE)
+    if at < 0 or data.find(tag, at + 1) >= 0:
+        sys.exit(f'dsp_test: no single bundled DSP stream in the image ({tag!r})')
+    stream = dsp_bundle.chain(data, at + len(tag))
+    if not stream:
+        sys.exit('dsp_test: the bundled DSP stream is malformed')
+    return at + len(tag), len(stream)
+
+
+def reseal(data):
+    """The image's SHA-256 after a change inside it, so only the DSP's own check sees it."""
+    size = struct.unpack_from('<I', data, IMAGE + 0x5c)[0]
+    data[IMAGE + 0x64:IMAGE + 0x84] = bytes(32)
+    data[IMAGE + 0x64:IMAGE + 0x84] = hashlib.sha256(data[IMAGE:IMAGE + size]).digest()
+
+
+def strip_streams(flash, board):
+    """Zeroes every copy of the stream in the flash but the image's own: the stock region's
+    entry and the image's embedded stock resources, so the DSP can boot only from the bundled
+    copy (D12)."""
+    data = bytearray(flash.read_bytes())
+    at, length = bundled(data, board)
+    stream = bytes(data[at:at + length])
+    zeroed = []
+    pos = data.find(stream)
+    while pos >= 0:
+        if pos != at:
+            data[pos:pos + length] = bytes(length)
+            zeroed.append(f'0x{pos + FLASH_BASE:08X}')
+        pos = data.find(stream, pos + 1)
+    if not zeroed:
+        sys.exit('dsp_test: no copy of the stream outside the image to zero (stock region?)')
+    reseal(data)
+    flash.write_bytes(data)
+    print(f'stripped: the stream zeroed at {", ".join(zeroed)}; the image\'s own at '
+          f'0x{at + FLASH_BASE:08X}', flush=True)
+
+
 def corrupt(flash, out, board):
     data = bytearray(flash.read_bytes())
-    region = struct.unpack_from('<I', data, HEADER_STOCK)[0] - FLASH_BASE
-    marker = ('FW89-RES1-' + board).encode().ljust(16, b'\0')
-    offset = data.find(marker, 0x80000, region)
-    if offset >= 0:
-        region = offset + len(marker)
-    if data[region:region + 4] != b'F89S':
-        sys.exit(f'dsp_test: no stock index at 0x{region + FLASH_BASE:08X}')
-    entry = region + 0x10
-    offset, length = struct.unpack_from('<II', data, entry + 0x14)
-    at = region + offset + length // 2
+    at, length = bundled(data, board)
+    at += length // 2
     data[at] ^= 0x01
-    if region < 0xf80000:
-        # Isolate the DSP stream check from the enclosing image checksum.
-        begin = 0x80000
-        size = struct.unpack_from('<I', data, begin + 0x5c)[0]
-        data[begin + 0x64:begin + 0x84] = bytes(32)
-        data[begin + 0x64:begin + 0x84] = hashlib.sha256(data[begin:begin + size]).digest()
+    reseal(data)
     out.write_bytes(data)
-    print(f'corrupted: flipped bit 0 of the stream byte at 0x{at + FLASH_BASE:08X}', flush=True)
+    print(f'corrupted: flipped bit 0 of the bundled stream byte at 0x{at + FLASH_BASE:08X}',
+          flush=True)
 
 
 def check_corrupted(a, out, flash, failures):
@@ -279,6 +314,7 @@ def main():
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json',
          '--base', str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img',
          '--out', flash])
+    strip_streams(flash, a.board)
     checks = {'tone': check_tone, 'corrupted': check_corrupted}
     if a.board == 'el71':
         checks['headset'] = check_headset

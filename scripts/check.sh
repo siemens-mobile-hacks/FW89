@@ -125,8 +125,9 @@ emu_tests() {
 	# acceptance run is test/emu/nor_data.py --runs 20), fw89img verify
 	emu_test nor-data 'el71 s75' '^(preload|persist|overhead|rww|powercut:|verify|FAIL|PASS)' \
 		test/emu/nor_data.py --no-build --runs 5
-	# T3.6 DSP: tone, volume step and headset route (EL71), corrupted stream refused
-	emu_test dsp 'el71 s75 s68' '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
+	# T3.6 DSP: tone, volume step and headset route (EL71), corrupted stream refused; the DSP boots
+	# from the image's own stream with every other copy zeroed (D12)
+	emu_test dsp 'el71 s75 s68' '^(stripped|dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
 		test/emu/dsp_test.py --no-build
 	# T3.5 power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the UI's
 	# switch-off on the PMIC trace, the watchdog hang test
