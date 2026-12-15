@@ -83,6 +83,18 @@ foreach(board el71 s75)
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
+	if(board STREQUAL "el71")
+		add_test(NAME platform.${name}_pd161971a COMMAND ${name} pd161971a)
+		set(name test_pd161971a)
+		add_executable(${name} test_pd161971a.c "${FW89_ROOT}/platform/display/pd161971a.c")
+		set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+		target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+			"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/display")
+		target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+			${FW89_PLATFORM_SANITIZE})
+		target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+		add_test(NAME platform.${name} COMMAND ${name})
+	endif()
 
 	set(name test_pmic_info_${board})
 	add_executable(${name} test_pmic_info.c "${FW89_ROOT}/platform/pmic/pmic_info.c"

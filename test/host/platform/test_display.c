@@ -100,6 +100,8 @@ static int window(unsigned int x, unsigned int y, unsigned int end_x, unsigned i
 const struct panel panel_jbt6k71 = PANEL;
 const struct panel panel_ssd1286 = PANEL;
 const struct panel panel_l2f50333t = PANEL;
+const struct panel panel_pd161971a = {.name = "pd161971a", .width = 2, .height = 2,
+        .init = hal_dif_init, .set_mode = mode, .set_window = window, .write = panel_write_pixels};
 
 void *hal_dma_alloc(size_t size) {
 	static uint32_t buf[16];
@@ -143,8 +145,25 @@ static int flush(int fmt) {
 	return display_flush_vuy(0, 0, 0, 0, &pixel);
 }
 
-int main(void) {
+/* EL71, E71: D0 and D1 follow, CD doesn't (the E71 prototype's 0x28): type 3 on every ID. */
+static int pd161971a(void) {
 	struct display_info info;
+
+	strap = 0x28;
+	CHECK_INT(display_init(), 0);
+	display_get_info(&info);
+	CHECK_STR(info.detected, "pd161971a");
+	CHECK_STR(info.panel, "pd161971a");
+	CHECK_INT(info.panel_strap, 0x28);
+	return check_result("display pd161971a");
+}
+
+int main(int argc, char **argv) {
+	struct display_info info;
+
+	(void)argv;
+	if (argc > 1)
+		return pd161971a();
 
 	/* EL71: CS1 follows CD (an L5F30007T); S75: a = 0, b = 1 (the LR38826A). No driver. */
 	strap = 0x02;

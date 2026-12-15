@@ -47,6 +47,13 @@ int hal_dif_vd_loopback(void);
 /* The panel's reset line (DIF_RESET1): true holds the panel in reset. */
 void hal_dif_panel_reset(bool active);
 
+/*
+ * A panel's own write timing (LCDTIM1, LCDTIM2) instead of the board's, from now on and after
+ * every later set-up of the DIF (hal_dif_cancel); 0, 0 returns to the board's. -EBUSY while a
+ * transfer runs.
+ */
+int hal_dif_set_write_timing(uint32_t tim1, uint32_t tim2);
+
 /* Bytes with CD active (command) or not (data), one bus cycle each. */
 int hal_dif_write_cmd(const uint8_t *bytes, size_t n);
 int hal_dif_write_data(const uint8_t *bytes, size_t n);

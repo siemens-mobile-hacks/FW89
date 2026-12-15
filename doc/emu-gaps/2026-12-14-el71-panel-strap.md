@@ -37,5 +37,6 @@ FW89_FULLFLASH_EL71=… python3 tools/emu/haltest.py --board el71 --suite dif   
 ## Effect on FW89
 
 None for the EL71's own panel: FW89 follows the stock table and drives the JBT6K71. The refusal
-of the L5F30007T and PD161971A (types 1 and 3, no FW89 driver) and the other sub-variants are
-covered by the host tests `test_panel_detect` and `test_display` only.
+of the L5F30007T (type 1, no FW89 driver), the PD161971A's selection (type 3, the E71
+prototype's 0x28; [2026-12-15-pd161971a-panel.md](2026-12-15-pd161971a-panel.md)) and the other
+sub-variants are covered by the host tests `test_panel_detect` and `test_display` only.

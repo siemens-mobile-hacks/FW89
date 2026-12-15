@@ -38,6 +38,8 @@ struct panel {
 extern const struct panel panel_jbt6k71;
 extern const struct panel panel_ssd1286;
 extern const struct panel panel_l2f50333t;
+/* EL71, E71: chosen at run time by the strap (type 3), not by the board. */
+extern const struct panel panel_pd161971a;
 
 /*
  * One axis of a window: start and end register values and the first address, for a counter
@@ -77,7 +79,7 @@ enum el71_panel_type {
 
 struct el71_panel {
 	enum el71_panel_type type;
-	unsigned int sub; /* the stock's sub-variant 0-3 (A8EA9224); its use isn't known */
+	unsigned int sub; /* the stock's sub-variant 0-3 (A8EA9224); only type 1 uses it */
 };
 
 /* hal_dif_panel_strap()'s six bits; hwid_28: the EL71 (0x28), else the E71's table (0x2D). */

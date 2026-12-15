@@ -92,7 +92,7 @@ HAL_CSRCS += pmic_type.c pmic_crash_beep.c dma.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim).
 CHIP_CSRCS += card.c pps.c
-CHIP_CSRCS += display.c panel_detect.c jbt6k71.c ssd1286.c l2f50333t.c blit.c
+CHIP_CSRCS += display.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
 CHIP_CSRCS += sd.c sd_regs.c
 
 # The NOR driver is .ramfunc and calls the timer and the OS out of its reach (hal/src/cfi/cfi.c).

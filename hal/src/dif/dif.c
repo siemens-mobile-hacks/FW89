@@ -125,6 +125,8 @@ static struct {
 static hal_sem_t done_sem;
 static int done_status;
 static bool initialized;
+/* The write timing a panel driver chose (hal_dif_set_write_timing); 0: the board's. */
+static uint32_t write_tim1, write_tim2;
 
 static void controller_setup(void);
 
@@ -357,8 +359,8 @@ static void controller_setup(void) {
 	DIF_PBCCON = 0;
 	DIF_TXFIFO_CFG = board_cfg.txfifo_cfg;
 	DIF_RXFIFO_CFG = DIF_RXFIFO_CFG_RXBS_4_WORD | DIF_RXFIFO_CFG_RXFA_4 | DIF_RXFIFO_CFG_RXFC;
-	DIF_LCDTIM1 = board_cfg.tim1;
-	DIF_LCDTIM2 = board_cfg.tim2;
+	DIF_LCDTIM1 = write_tim1 ? write_tim1 : board_cfg.tim1;
+	DIF_LCDTIM2 = write_tim2 ? write_tim2 : board_cfg.tim2;
 	DIF_CSREG = DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT;
 	set_bitmap(bm_identity);
 	DIF_ICR = DIF_ICR_TXLSREQ | DIF_ICR_TXSREQ | DIF_ICR_TXLBREQ | DIF_ICR_TXBREQ | DIF_ICR_ERR;
@@ -434,8 +436,8 @@ int hal_dif_read_data(uint8_t *bytes, size_t n) {
 	}
 	DIF_RUNCTRL = 0;
 	DIF_STARTLCDRD = 0;
-	DIF_LCDTIM1 = board_cfg.tim1;
-	DIF_LCDTIM2 = board_cfg.tim2;
+	DIF_LCDTIM1 = write_tim1 ? write_tim1 : board_cfg.tim1;
+	DIF_LCDTIM2 = write_tim2 ? write_tim2 : board_cfg.tim2;
 	DIF_RUNCTRL = DIF_RUNCTRL_RUN;
 	return ret;
 }
@@ -590,6 +592,20 @@ int hal_dif_write_pixels(const uint16_t *px, size_t n) {
 
 bool hal_dif_busy(void) {
 	return xfer.busy;
+}
+
+int hal_dif_set_write_timing(uint32_t tim1, uint32_t tim2) {
+	if (xfer.busy || (initialized && !wait_idle()))
+		return -EBUSY;
+	write_tim1 = tim1;
+	write_tim2 = tim2;
+	if (initialized) {
+		DIF_RUNCTRL = 0;
+		DIF_LCDTIM1 = tim1;
+		DIF_LCDTIM2 = tim2;
+		DIF_RUNCTRL = DIF_RUNCTRL_RUN;
+	}
+	return 0;
 }
 
 size_t hal_dif_packet_words(void) {

@@ -21,12 +21,14 @@ static const struct panel *const panels[] = {
         [FW89_PANEL_SSD1286] = &panel_ssd1286,
         [FW89_PANEL_L2F50333T] = &panel_l2f50333t,
 };
-#define PANEL (panels[fw89_board()->panel])
+/* The strap may replace the board's panel (EL71, E71: the PD161971A). */
+#define PANEL (st.panel ? st.panel : panels[fw89_board()->panel])
 
 /* PWM per level, 0 = off; the top level is the stock firmware's 0x40. */
 static const uint8_t backlight_pwm[DISPLAY_BACKLIGHT_LEVELS + 1] = {0, 8, 16, 28, 40, 64};
 
 static struct {
+	const struct panel *panel;
 	bool ready;
 	bool id_read;
 	uint32_t id;
@@ -91,7 +93,7 @@ static void check_vsync(void) {
 	                                    : "no frame sync, as in the stock");
 }
 
-/* EL71, E71: the stock's table (doc/hw/display.md facts 68, 69); only the JBT6K71 has a driver. */
+/* EL71, E71: the stock's table (doc/hw/display.md facts 68, 69); types 2 and 3 have drivers. */
 static int detect_el71(void) {
 	int strap = hal_dif_panel_strap();
 
@@ -100,19 +102,17 @@ static int detect_el71(void) {
 	st.strap = strap;
 	unsigned int b = (unsigned int)strap;
 	struct el71_panel p = el71_panel_from_strap(b, fw89_board_is(FW89_PHONE_EL71));
+	bool driver = p.type == EL71_PANEL_JBT6K71 || p.type == EL71_PANEL_PD161971A;
 
 	st.detected = el71_panel_name(p.type);
-	if (p.type != EL71_PANEL_JBT6K71) {
-		hal_log(HAL_LOG_ERR,
-		        "display: panel strap 0x%02x (cd %u%u d0 %u%u d1 %u%u): type %u %s, sub %u, "
-		        "which FW89 has no driver for",
-		        b, b & 1u, b >> 1 & 1u, b >> 2 & 1u, b >> 3 & 1u, b >> 4 & 1u, b >> 5 & 1u,
-		        (unsigned int)p.type, st.detected, p.sub);
+	hal_log(driver ? HAL_LOG_INFO : HAL_LOG_ERR,
+	        "display: panel strap 0x%02x (cd %u%u d0 %u%u d1 %u%u): type %u %s, sub %u%s", b,
+	        b & 1u, b >> 1 & 1u, b >> 2 & 1u, b >> 3 & 1u, b >> 4 & 1u, b >> 5 & 1u,
+	        (unsigned int)p.type, st.detected, p.sub,
+	        driver ? "" : ", which FW89 has no driver for");
+	if (!driver)
 		return -ENODEV;
-	}
-	hal_log(HAL_LOG_INFO,
-	        "display: panel strap 0x%02x (cd %u%u d0 %u%u d1 %u%u): type 2 %s, sub %u", b, b & 1u,
-	        b >> 1 & 1u, b >> 2 & 1u, b >> 3 & 1u, b >> 4 & 1u, b >> 5 & 1u, st.detected, p.sub);
+	st.panel = p.type == EL71_PANEL_PD161971A ? &panel_pd161971a : NULL;
 	check_vsync();
 	return 0;
 }
