@@ -22,8 +22,8 @@ What pmb887x-emu's GSM model does, checked with the **stock** firmware of both p
 |---|---|---|
 | Setup | none | Osmocom packages, `gsmnet.py`, a patched osmo-sgsn for GPRS; see §1.2 for the limits here |
 | Registration, operator, signal | works on both phones: "CC 001 NC 01", CSQ 24–26 | works on both phones; HLR shows both attached (§3) |
-| GPRS attach, PDP context | works on both phones (scripted, §2.2) | attach works with the patched SGSN, fails with the packaged one; PDP rejected (no GGSN) |
-| IP data through the host | handshake and small packets only; packets over ~240 bytes are lost ([gap](../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md)) | needs a GGSN, which needs `/dev/net/tun` (§1.2) |
+| GPRS attach, PDP context | works on both phones (scripted, §2.2) | attach works with the patched SGSN, fails with the packaged one; PDP context accepted with the GGSN in the VM (2026-12-14, §3), rejected without a GGSN |
+| IP data through the host | handshake and small packets only; packets over ~240 bytes are lost ([gap](../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md)) | through the GGSN's `apn0` and the host's NAT (§1.2); not tried with data yet |
 | Calls | rejected by design (CM Service Reject, phone shows `NO DIALTONE`) | EL71 ↔ S75 calls work with FR and EFR, also A5/1-ciphered; AMR drops ([gap](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)); no speech because the microphone is silent ([gap](../emu-gaps/2026-12-06-microphone-input-silent.md)) |
 | SMS | not supported by design | EL71 → S75 delivered (PDU mode) |
 | USSD, MMS | not supported by design | not tried (USSD); MMS needs the GGSN |
@@ -50,14 +50,33 @@ filter-dump,id=d,netdev=gsm-net,file=F.pcap` records the phone's IP traffic, and
 
 ### 1.2 Osmocom network
 
-The emulator's `bts/` project runs the network in Docker (`docker compose up -d`). This container
-has no Docker, and it can't get one: the bounding set lacks `CAP_NET_ADMIN`, user namespaces are
-refused (`unshare -Ur` fails), and a `/dev/net/tun` made with `mknod` can't make an interface
-(`TUNSETIFF`: EPERM).
+The emulator's `bts/` project runs the network in Docker (`docker compose up -d`). FW89 runs it
+natively instead, from Osmocom's packages.
 
-**Native packages work instead.** Osmocom publishes Ubuntu 26.04 builds:
+**Where it runs.** Since 2026-12-14 the development environment is a pipod-vm guest (a
+libkrun/Microsandbox VM) with passwordless sudo, a full capability bounding set and a working
+`/dev/net/tun`, so the whole network runs, GGSN included. The guest kernel needs SCTP built in
+(`CONFIG_IP_SCTP=y`; it has no loadable modules): osmo-msc and osmo-cbc use SCTP sockets (M3UA
+to osmo-stp, SGs, SBc-AP) and restart in a loop without them. Microsandbox's stock
+`libkrunfw.so` doesn't have it; pipod-vm runs one built with it. To check:
 
 ```sh
+python3 -c "import socket; socket.socket(socket.AF_INET, socket.SOCK_STREAM, 132); print('SCTP ok')"
+```
+
+The Docker container used before 2026-12-14 could run neither: its bounding set lacked
+`CAP_NET_ADMIN`, user namespaces were refused, and `TUNSETIFF` on a `mknod`-made `/dev/net/tun`
+failed with EPERM.
+
+**`scripts/setup-gsmnet.sh` does all of the setup below on a fresh VM** (idempotent; rerun it
+after every guest boot, which loses the routing): it checks SCTP and TUN, installs the packages
+and the emulator's libraries, sets up the GGSN and builds the patched osmo-sgsn (§3) into
+`build/gsmnet-sgsn/osmo-sgsn`. Then `gsmnet.py start --sgsn build/gsmnet-sgsn/osmo-sgsn`.
+
+**Packages.** Osmocom publishes Ubuntu 26.04 builds (a fresh guest needs `gpg` first):
+
+```sh
+sudo apt-get install -y gpg iproute2 iptables
 R=https://downloads.osmocom.org/packages/osmocom:/latest/xUbuntu_26.04
 curl -sS $R/Release.key | gpg --dearmor | sudo tee /usr/share/keyrings/osmocom-latest.gpg >/dev/null
 echo "deb [signed-by=/usr/share/keyrings/osmocom-latest.gpg] $R/ ./" \
@@ -69,7 +88,9 @@ sudo apt-get install -y --no-install-recommends osmo-bsc osmo-bts-trx osmo-cbc o
 
 Installed on 2026-12-06: OsmoBSC 1.15.0, OsmoBTS 1.12.0, OsmoMSC 1.16.0, OsmoHLR 1.9.5, OsmoMGW
 1.16.1, OsmoSGSN 1.13.2, OsmoPCU 1.5.3, OsmoSTP 2.3.0, OsmoGGSN 1.15.0, OsmoCBC 0.5.3. The packages
-don't start services in a container without systemd.
+don't start services in a container without systemd. Reinstalled in the VM on 2026-12-14 from the
+same repository. The emulator binary also needs `libcapstone5 libslirp0 libcacard0 libgtk-3-0t64
+libaio1t64 libpulse0` there (`ldd` shows what is missing).
 
 `tools/gsmnet/gsmnet.py` runs them:
 
@@ -103,11 +124,22 @@ python3 tools/gsmnet/gsmnet.py stop
   GGSN, trxmux, then one osmo-bts-trx and osmo-pcu per cell) and restarts any that exits, at
   most 20 times; logs go to `build/gsmnet/logs/`.
 
-**Limits in this container:**
-- **No GGSN.** osmo-ggsn needs a tun device and `CAP_NET_ADMIN`. `gsmnet.py` skips it when it
-  can't make a TUN interface (`gsmnet.tun_error()`: a `TUNSETIFF` on `/dev/net/tun`), so GPRS
-  attach works but PDP contexts are rejected, and there is no internet or MMS. This blocks FW89's
-  `gprs-ip` over the Osmocom network ("GPRS IP through a GGSN" below).
+**GGSN.** osmo-ggsn needs `/dev/net/tun` and `CAP_NET_ADMIN` to make `apn0` (the template's pool
+172.16.32.0/24), and the pool routed out. In the VM, once per guest boot for the last two lines:
+
+```sh
+sudo setcap cap_net_admin+ep "$(command -v osmo-ggsn)"     # survives a restart
+sudo sysctl -w net.ipv4.ip_forward=1
+sudo iptables -t nat -A POSTROUTING -s 172.16.32.0/24 -j MASQUERADE
+```
+
+`gsmnet.py` skips osmo-ggsn when `gsmnet.tun_error()` reports that it can't make a TUN interface:
+a `TUNSETIFF` probe on `/dev/net/tun`, which passes when the probe succeeds or when it fails with
+EPERM but osmo-ggsn's file capabilities grant `CAP_NET_ADMIN` (the probe runs unprivileged). Without
+a GGSN, GPRS attach works but PDP contexts are rejected and there is no internet or MMS. `gsmnet.py
+status` and `ip -br addr show apn0` (172.16.32.1/24) show it running.
+
+**Limits:**
 - **One Osmocom network per machine.** The BSC's OML/RSL ports (3002/3003) and the HLR's GSUP port
   (4222) are fixed and bound to all addresses. `gsmnet.py start` checks the fixed ports first and
   refuses to start when another network holds them. On 2026-12-06 the S8.3 spike's network held
@@ -133,29 +165,21 @@ The Docker network uses the same ports as `gsmnet.py`; run one or the other. Wit
 native route works on a host where osmo-ggsn may create `apn0` (root or `CAP_NET_ADMIN`, and
 `/dev/net/tun`); the WAP/MMS services are then still missing.
 
-**GPRS IP through a GGSN (FW89's `gprs-ip`): blocked in this container.** check.sh's `gprs-ip`
+**GPRS IP through a GGSN (FW89's `gprs-ip`): possible in the VM, not run yet.** check.sh's `gprs-ip`
 row fetches `https://example.com/` over the built-in cell, too slow for that server's 15.2 s
 TLS handshake limit (../browser.md, Open; the slirp gap once blamed for it was the browser's own
 close_notify: [closed](../emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)). The
 other way to run it is the Osmocom network with osmo-ggsn, whose `apn0` TUN gives the host's own
-TCP. Checked on
-2026-12-10: `/dev/net/tun` can be made with `mknod`, but `TUNSETIFF` fails with EPERM even as
-root, because the container's capability bounding set (`CapBnd` 0xa80425fb in
-`/proc/self/status`) has no `CAP_NET_ADMIN`, and user and network namespaces are refused. No
-package or setting inside the container changes that. A run needs:
+TCP. It was blocked in the Docker container (2026-12-10: `TUNSETIFF` EPERM even as root,
+`CapBnd` 0xa80425fb without `CAP_NET_ADMIN`). In the VM a run needs:
 
-1. The container recreated with the capability and the device (a running container can't gain
-   one): `docker run … --cap-add NET_ADMIN --device /dev/net/tun …`. Then this prints `TUN ok`:
+1. This prints `TUN ok`:
    ```sh
    python3 -c 'import sys; sys.path.insert(0, "tools/gsmnet"); import gsmnet; print(gsmnet.tun_error() or "TUN ok")'
    ```
-2. osmo-ggsn allowed to make `apn0` (the template's pool 172.16.32.0/24), and that pool routed
-   out:
+2. The GGSN set up as above, and the network started with the patched SGSN:
    ```sh
-   sudo setcap cap_net_admin+ep "$(command -v osmo-ggsn)"
-   sudo sysctl -w net.ipv4.ip_forward=1
-   sudo iptables -t nat -A POSTROUTING -s 172.16.32.0/24 -j MASQUERADE
-   python3 tools/gsmnet/gsmnet.py start          # osmo-ggsn is started now (gsmnet.py status)
+   python3 tools/gsmnet/gsmnet.py start --sgsn PATCHED_SGSN   # osmo-ggsn is started (gsmnet.py status)
    ```
 3. The phone on that network, and the fetch (`browser_test.py --gprs` drives the built-in cell
    only, so by hand):
@@ -300,7 +324,8 @@ python3 tools/gsmnet/gsmnet.py stop
 | Call audio | both WAVs are recorded but carry no speech: the uplinks are digital silence because the microphone model always delivers zeros ([gap](../emu-gaps/2026-12-06-microphone-input-silent.md)). The EL71's earpiece gets the decoded far-end silence (about −82 dBFS of codec noise, not zeros), so its downlink speech path runs; the S75's earpiece gets exact zeros after it answers (it also has the [measurement gap](../emu-gaps/2026-12-06-s75-tch-measurements-invalid.md) on unciphered calls) | `osmo-full/{a,b}-audio.wav`, `tools/emu/audio.py info` |
 | GPRS attach, packaged osmo-sgsn | **fails.** Run 1: authentication repeats, then "GMM ATTACH REJECT: MS identity cannot be derived by the network"; run 2: authentication repeats for 150 s and `AT+CGACT` never answers | `osmo-default/net-logs/sgsn.log`, `osmo-sms-gprs/` |
 | GPRS attach, patched osmo-sgsn | works: `+CGATT: 1`, `+CGREG: 0,1`. The PDP context is rejected (`+CME ERROR: unspecified GPRS error`; SGSN "Create PDP ctx req timed out", "ACTIVATE PDP CONTEXT REJ: Network Failure") because there is no GGSN | `osmo-full/`, `osmo-gprs-patched/` |
-| IP data, MMS | not possible here: no GGSN (§1.2) | – |
+| IP data, MMS | not possible in the container: no GGSN (§1.2) | – |
+| PDP context with the GGSN (VM, 2026-12-14) | works: `stock_check.py` printed PASS for every check, the PDP context included (EL71v45 as A, S75v40lg1 as B, patched osmo-sgsn); the SGSN logged "Create PDP Context" for A. No data was sent over it | `tmp/stockcheck-vm/` |
 
 `stock_check.py` printed PASS for every check of the full run (`osmo-full/check.log`) except the
 PDP context, which can't work without a GGSN; the script now reports that check as SKIP when
@@ -413,7 +438,7 @@ drifts against the host clock. It didn't break registration, calls or GPRS.
 - **G2 on the built-in cell, with care:** GMM attach, PDP context, CS-1 RLC/MAC and SNDCP work,
   but the LLC gap limits uplink IP packets to about 240 bytes. FW89's LLC must negotiate N201-U
   properly and must not shrink its MSS for this emulator (D13); large transfers need the Osmocom
-  network with a GGSN, i.e. the owner's host until this container gets a tun device. CS-2–4 and
+  network with a GGSN, which the VM runs (§1.2). CS-2–4 and
   multislot exist only on the Osmocom network.
 - **G2 on Osmocom:** run the bts project's patched osmo-sgsn (`gsmnet.py start --sgsn`, §3);
   FW89's LLC should accept downlink UI frames with either C/R value, so that it also works with

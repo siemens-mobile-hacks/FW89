@@ -700,7 +700,8 @@ telephony phases of D30:*
   authentication, A5/1, TMSI and paging are tested on Osmocom, run natively by `tools/gsmnet`
   with the bts project's patched osmo-sgsn (the packaged one fails GPRS attach). Only one Osmocom
   network runs per machine (fixed ports), so G-phase tasks don't run them at the same time. A
-  GGSN (PDP, internet) needs the owner's host until the container has `/dev/net/tun`.
+  GGSN (PDP, internet) runs since 2026-12-14, when development moved to a VM with
+  `/dev/net/tun` and an SCTP kernel (research/emulator-gsm.md §1.2).
 - **What FW89 announces** until the emulator gaps are fixed: GPRS only (no EGPRS), A5/1 (since
   2026-12-11 really: `third_party/osmocom/patches/gmm-ms-capabilities.patch` replaced
   libosmo-gprs's test vector with GPRS multislot class 1, GEA/0 only, no DTM, 8PSK, HSCSD or

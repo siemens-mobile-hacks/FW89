@@ -268,8 +268,8 @@ net: OK
   `--update-goldens` writes the goldens. `--gprs`, after the loopback part, fetches `https://example.com/` through the built-in cell's GPRS (check.sh's
   `gprs-ip` row; example.com's servers drop a TLS handshake that isn't done 15.2 s after
   the connect, met since 2026-12-11 with 3–4.5 s to spare, Open below; the Osmocom network with a GGSN,
-  the other way to run it, needs `CAP_NET_ADMIN`: [research/emulator-gsm.md](research/emulator-gsm.md)
-  §1.2); with `FW89_GSMTAP` set in the environment the emulator also sends the air's
+  the other way to run it, runs in the development VM but hasn't been tried with the browser:
+  [research/emulator-gsm.md](research/emulator-gsm.md) §1.2); with `FW89_GSMTAP` set in the environment the emulator also sends the air's
   frames as GSMTap to 127.0.0.1 (`tmp/gsmtap_collect.py`-style collectors listen there), for
   decoding the RLC/MAC blocks of a failed load.
 
