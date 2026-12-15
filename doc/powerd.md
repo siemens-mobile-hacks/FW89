@@ -196,7 +196,12 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/settings/power`), throu
 - When the backlight goes off and audiod isn't playing, powerd gates the DSP's clock
   (`dsp_power_down()`, D29). Anything that needs the DSP wakes it: `dsp_pcm_start()` and every DSP
   command hold it awake (`dsp_power_hold()`), and `dsp_power_down()` refuses (-EBUSY) while a
-  hold or PCM is active.
+  hold or PCM is active. While the screen stays off powerd tries again every 5 s whenever the
+  DSP is awake and audiod isn't playing. That covers playback, a beep, layer 1 (which holds the
+  DSP while the radio is on) or a call that ends after the screen went off, and anything that
+  woke the DSP meanwhile. `powerd: dsp busy -16` is logged once per screen-off, and
+  `powerd: dsp gated 0` each time a retry succeeds (E71 hardware run 3, 2026-12-14: playback
+  that ended after the screen went off left the DSP running).
 - END held on the idle screen turns the screen off at once (`POWERD_REQ_SCREEN_OFF`, D20 amended
   2026-12-11): the backlight state goes to off as after the timeout (published, the DSP gated as
   above), the keypad lock's timer goes on, and the next key lights it as above.

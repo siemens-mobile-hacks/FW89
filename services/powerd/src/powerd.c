@@ -33,6 +33,7 @@
 #define WDT_TIMEOUT_MS 10000u
 #define STOP_TIMEOUT   1000 /* audiod's stop at switch-off */
 #define SHUTDOWN_UI_MS 1000 /* the UI's shutdown screen, when powerd switches off by itself */
+#define DSP_RETRY_MS   5000u  /* screen off: the next try to idle a DSP that is awake */
 #define TEST_CFG       "/data/powerd-test.cfg"
 #define CHARGE_LOG_MAX 65536L
 #define CHARGE_LOG_MS  60000u
@@ -66,6 +67,8 @@ static struct {
 	int fake_mv;      /* 0: off */
 	int fake_charger; /* 0: off, else enum power_charger */
 	bool playing;
+	bool dsp_busy_said; /* "dsp busy" once per screen-off, not at every retry */
+	uint32_t dsp_next;
 	uint32_t next_sample, last_publish;
 	int wdt;
 	uint32_t next_log;
@@ -248,12 +251,24 @@ static void charge_log_tick(uint32_t now) {
 
 /* --- Screen, DSP, alerts -------------------------------------------------------------------- */
 
-static void dsp_idle(void) {
-	if (P.playing)
+/*
+ * With the screen off the DSP is idled whenever it is awake and audiod isn't playing: at the
+ * screen's off, then every DSP_RETRY_MS. That covers playback, a beep, layer 1 or a call that
+ * ends after the screen went off, and anything that woke the DSP meanwhile.
+ */
+static void dsp_idle(uint32_t now) {
+	struct dsp_info info;
+
+	if (P.playing || P.pol.screen != POWERD_SCREEN_OFF || (int32_t)(now - P.dsp_next) < 0)
 		return;
+	P.dsp_next = now + DSP_RETRY_MS;
+	dsp_get_info(&info);
+	if (info.state < 0 || info.powered_down)
+		return; /* not booted (charge-only mode, a refused stream), or idle already */
 	int ret = dsp_power_down();
-	if (ret == -ENODEV)
-		return; /* not booted: charge-only mode, or a refused stream */
+	if (ret == -EBUSY && P.dsp_busy_said)
+		return;
+	P.dsp_busy_said = ret == -EBUSY;
 	say("dsp %s %d", ret == 0 ? "gated" : ret == -EBUSY ? "busy" : "error", ret);
 }
 
@@ -271,8 +286,11 @@ static void apply(uint32_t act, uint32_t now) {
 		backlight(true, now);
 		say("screen %s level=%u", policy_screen_name(s.state), s.level);
 		publish(POWERD_EVT_SCREEN, &s, sizeof(s));
-		if (s.state == POWERD_SCREEN_OFF)
-			dsp_idle();
+		if (s.state == POWERD_SCREEN_OFF) {
+			P.dsp_next = now;
+			P.dsp_busy_said = false;
+			dsp_idle(now);
+		}
 	} else if (act & POLICY_ACT_BACKLIGHT) {
 		backlight(false, now);
 	}
@@ -485,6 +503,7 @@ static void *thread(void *arg) {
 			sample(now);
 		apply(policy_tick(&P.pol, now), now);
 		charge_log_tick(now);
+		dsp_idle(now);
 	}
 	return NULL;
 }

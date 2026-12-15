@@ -274,6 +274,8 @@ def check_sleep(phone, failures):
     order = [log.find(s) for s in ('powerd: screen off', 'powerd: autolock')]
     if order[0] > order[1]:
         failures.append('sleep: the keypad locked before the backlight went off (12 s > 10 s)')
+    if 'powerd: dsp busy -16' in log:
+        check_dsp_retry(phone, failures)
 
     start = len(phone.log())
     phone.key('down', 120)
@@ -295,6 +297,22 @@ def check_sleep(phone, failures):
         if not phone.command(cmd, rb'powerd: set -?\d+' + NL) or \
                 b'powerd: set 0' not in phone.log()[start:]:
             failures.append(f'settings: "{cmd}" failed')
+
+
+def check_dsp_retry(phone, failures):
+    """E71 hardware run 3 (2026-12-14): a DSP user that ended after the screen went off left the
+    DSP running. Layer 1 holds it ("dsp busy" at screen off); with the screen still off, the
+    radio off releases it and powerd's retry idles it, with "busy" logged only once."""
+    start = len(phone.log())
+    if not phone.command('radio off', rb'radio: \S+ -?\d+' + NL):
+        failures.append('dsp retry: "radio off" failed')
+        return
+    expect(phone, rb'powerd: dsp gated 0', start, failures,
+           'dsp retry: the DSP not idled after layer 1 released it with the screen off', 15)
+    if phone.log()[start:].count(b'powerd: dsp busy') > 0:
+        failures.append('dsp retry: "dsp busy" logged again at a retry')
+    if not phone.command('radio on', rb'radio: \S+ -?\d+' + NL):
+        failures.append('dsp retry: "radio on" failed')
 
 
 def light_state(writes, until=float('inf')):
