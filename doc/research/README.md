@@ -16,6 +16,7 @@ conclusion that no source states directly. "(unverified)" marks a claim nobody h
 | [emulator-gsm.md](emulator-gsm.md) | S8.1: the GSM model, the built-in cell and the Osmocom network with the stock phones |
 | [el71-research-review.md](el71-research-review.md) | 2026-12-14: the Symbian-port EL71 research checked against FW89 and the stock firmware, with a prioritised list of improvements |
 | [ecosystem.md](ecosystem.md) | The bsp, related projects, file formats, prior art, toolchains |
+| [rom-elf-apps.md](rom-elf-apps.md) | 2026-12-15: non-core apps in the 8 MiB apps partition: loading options measured, OTA update design; on hold |
 
 Hardware facts found while working go to [../hw/](../hw/), emulator problems to
 [../emu-gaps/](../emu-gaps/). These research files are a snapshot: correct them when a fact turns
