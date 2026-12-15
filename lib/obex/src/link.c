@@ -214,6 +214,7 @@ static void enter(struct obex_link *l, enum obex_link_mode mode) {
 		l->line_len = 0;
 		l->line_over = 0;
 		l->after_cr = 0;
+		l->esc = 0;
 	}
 	if (l->cfg.ops.data_mode)
 		l->cfg.ops.data_mode(l->cfg.ops.ctx, mode != OBEX_LINK_AT);
@@ -262,6 +263,21 @@ int obex_link_at_coming(const struct obex_link *l, const uint8_t *p, size_t n) {
 	return at_start(line) != NULL;
 }
 
+/* Erases the typed line on the terminal and puts text in its place. */
+static void replace_line(struct obex_link *l, const char *text) {
+	while (l->line_len) {
+		uint8_t gone = (uint8_t)l->line[--l->line_len];
+		if (l->echo && gone >= 0x20 && gone < 0x7F)
+			outs(l, "\b \b");
+	}
+	l->line_over = 0;
+	for (; *text && l->line_len < OBEX_LINE_MAX; text++) {
+		l->line[l->line_len++] = *text;
+		if (l->echo && (uint8_t)*text >= 0x20 && (uint8_t)*text < 0x7F)
+			out(l, text, 1);
+	}
+}
+
 /* One byte in AT mode; 1 when a line that is not AT ended (it is in l->line). */
 static int at_byte(struct obex_link *l, uint8_t c) {
 	if (c == '\r' || c == '\n') {
@@ -288,11 +304,36 @@ static int at_byte(struct obex_link *l, uint8_t c) {
 		if (l->echo)
 			outs(l, "\n");
 		for (const char *p = l->line; *p; p++)
-			if (*p != ' ' && *p != '\t')
+			if (*p != ' ' && *p != '\t') {
+				memcpy(l->prev, l->line, sizeof(l->prev));
 				return 1;
+			}
 		return 0;
 	}
 	l->after_cr = 0;
+	if (l->esc == 1) {
+		l->esc = c == '[' || c == 'O' ? 2 : 0;
+		if (l->esc)
+			return 0;
+	} else if (l->esc == 2) {
+		if (c >= 0x40 && c <= 0x7E) {
+			l->esc = 0;
+			if (c == 'A' || c == 'B')
+				replace_line(l, c == 'A' ? l->prev : "");
+		}
+		return 0;
+	}
+	if (c == 0x1B) {
+		l->esc = 1;
+		return 0;
+	}
+	if (c == 0x03) {
+		l->line_len = 0;
+		l->line_over = 0;
+		if (l->echo)
+			outs(l, "^C\r\n");
+		return 0;
+	}
 	if (c == 0x08 || c == 0x7F) {
 		if (l->line_len) {
 			uint8_t gone = (uint8_t)l->line[--l->line_len];

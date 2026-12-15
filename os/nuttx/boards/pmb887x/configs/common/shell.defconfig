@@ -1,0 +1,51 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# The debug console's shell (D100): NSH's command library, fed line by line by the console's
+# reader in services/init through os/nuttx/adapters/shell.c. NSH reads no console lines itself;
+# its minimal readline (NSH_READLINE) only reads the lines of scripts ("source FILE", "sh FILE"). Left out:
+# exit (it would end fw89_main), commands that loop until Ctrl-C (top, watch: the console has no
+# way to stop a running command), raw memory and address commands (mb, mh, mw, exec), power and
+# boot control (fw89 poweroff/restart do it the phone's way), RAM disks, loop devices and
+# formatting, the network's file transfer and remote shells, and users and passwords.
+#
+CONFIG_NSH_LIBRARY=y
+CONFIG_NSH_READLINE=y
+CONFIG_NSH_MAXARGUMENTS=16
+CONFIG_NSH_NETINIT=n
+CONFIG_NSH_TELNET=n
+CONFIG_NSH_DISABLEBG=y
+CONFIG_NSH_DISABLE_EXIT=y
+CONFIG_NSH_DISABLE_TOP=y
+CONFIG_NSH_DISABLE_WATCH=y
+CONFIG_NSH_DISABLE_MB=y
+CONFIG_NSH_DISABLE_MH=y
+CONFIG_NSH_DISABLE_MW=y
+CONFIG_NSH_DISABLE_EXEC=y
+CONFIG_NSH_DISABLE_POWEROFF=y
+CONFIG_NSH_DISABLE_REBOOT=y
+CONFIG_NSH_DISABLE_SHUTDOWN=y
+CONFIG_NSH_DISABLE_BOOT=y
+CONFIG_NSH_DISABLE_SWITCHBOOT=y
+CONFIG_NSH_DISABLE_RESET_CAUSE=y
+CONFIG_NSH_DISABLE_PMCONFIG=y
+CONFIG_NSH_DISABLE_MKRD=y
+CONFIG_NSH_DISABLE_MKFATFS=y
+CONFIG_NSH_DISABLE_MKSMARTFS=y
+CONFIG_NSH_DISABLE_LOSETUP=y
+CONFIG_NSH_DISABLE_LOMTD=y
+CONFIG_NSH_DISABLE_LOSMART=y
+CONFIG_NSH_DISABLE_NFSMOUNT=y
+CONFIG_NSH_DISABLE_WGET=y
+CONFIG_NSH_DISABLE_GET=y
+CONFIG_NSH_DISABLE_PUT=y
+CONFIG_NSH_DISABLE_TELNETSTART=y
+CONFIG_NSH_DISABLE_RPMSG=y
+CONFIG_NSH_DISABLE_RPTUN=y
+CONFIG_NSH_DISABLE_MODCMDS=y
+CONFIG_NSH_DISABLE_CHROOT=y
+CONFIG_NSH_DISABLE_SU=y
+CONFIG_NSH_DISABLE_PASSWD=y
+CONFIG_NSH_DISABLE_USERADD=y
+CONFIG_NSH_DISABLE_USERDEL=y
+CONFIG_NSH_DISABLE_IRQ_AFFINITY=y

@@ -11,6 +11,7 @@
 #include "fw89.defconfig"
 #include "net.defconfig"
 #include "pan.defconfig"
+#include "shell.defconfig"
 #include "ram.defconfig"
 CONFIG_DEBUG_ASSERTIONS=y
 CONFIG_DEBUG_ERROR=y

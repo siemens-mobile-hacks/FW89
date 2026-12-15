@@ -1019,6 +1019,14 @@ static void test_link_at(void) {
 	port_len = 0;
 	CHECK_STR(feeds(&l, "   \r", 0), "");
 	port_len = 0;
+	/* Ctrl-C drops the line; the up arrow brings back the last line, the down arrow clears it;
+	   other escape sequences are skipped. */
+	CHECK_STR(feeds(&l, "ls\x03", 0), "");
+	CHECK(port_is("ls^C\r\n"));
+	CHECK_STR(feeds(&l, "x\x1b[A\r", 0), "data-test");
+	CHECK(port_is("x\b \bdata-test\r\n"));
+	CHECK_STR(feeds(&l, "ab\x1b[B\x1b[1;5Cc\x1bOD\r", 0), "c");
+	CHECK(port_is("ab\b \b\b \bc\r\n"));
 	/* "+++" left over in front of an AT command, as after an escape the phone missed. */
 	feeds(&l, "+++AT\r", 0);
 	CHECK(port_is("+++AT\r\r\nOK\r\n"));

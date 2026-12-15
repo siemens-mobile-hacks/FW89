@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <dirent.h>
+#include <errno.h>
 #include <malloc.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -27,6 +28,7 @@
 #endif
 #include <obexd/obexd.h>
 #include <platform/paging.h>
+#include <platform/shell.h>
 #include <ui/ui.h>
 
 #include "debug_cmd.h"
@@ -722,8 +724,42 @@ static const char *console_at(unsigned index) {
 }
 #endif
 
-static void dispatch(char *line) {
+static bool is_fw89_command(const char *name) {
+	if (!strcmp(name, "help") || ui_is_command(name))
+		return true;
+	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
+		if (!strcmp(commands[i].name, name))
+			return true;
+	return false;
+}
+
+/* A console line for NSH: not "fw89 ...", not a bare FW89 command name, or after "nsh ". */
+static bool shell_line(char *line) {
+	size_t skip = strspn(line, " \t");
+	size_t len = strcspn(line + skip, " \t\r\n");
+	char name[32];
+
+	if (!len)
+		return false;
+	if (len < sizeof(name)) {
+		memcpy(name, line + skip, len);
+		name[len] = '\0';
+		if (!strcmp(name, "nsh"))
+			line += skip + len;
+		else if (!strcmp(name, "fw89") || is_fw89_command(name))
+			return false;
+	}
+	line[strcspn(line, "\r\n")] = '\0';
+	if (platform_shell_run(line) == -ENOSYS)
+		return false;
+	fflush(stdout);
+	return true;
+}
+
+static void dispatch(char *line, bool shell) {
 	char *argv[MAX_ARGS];
+	if (shell && shell_line(line))
+		return;
 	int argc = split(line, argv);
 	char **args = argv;
 
@@ -770,7 +806,7 @@ static void *cmd_thread(void *arg) {
 	for (;;) {
 #ifdef FW89_DEBUG
 		if (ui_console_take(line, sizeof(line))) {
-			dispatch(line);
+			dispatch(line, false);
 			ui_console_done();
 		}
 #endif
@@ -779,7 +815,7 @@ static void *cmd_thread(void *arg) {
 		if (rc < 0 && !fgets(line, sizeof(line), stdin))
 			break;
 		if (rc)
-			dispatch(line);
+			dispatch(line, true);
 	}
 	return NULL;
 }

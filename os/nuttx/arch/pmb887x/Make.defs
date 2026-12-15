@@ -17,6 +17,10 @@ INCLUDES += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/hal/regs
 INCLUDES += -I$(FW89_DIR)/bsp/lib/gen -I$(FW89_DIR)/platform/include
 INCLUDES += -I$(FW89_DIR)/siegsm/hal/include -I$(FW89_DIR)/siegsm/platform/include
 INCLUDES += -I$(FW89_DIR)/platform/power
+# nshlib's internal headers, in the apps tree, for os/nuttx/adapters/shell.c (D100).
+ifeq ($(CONFIG_NSH_LIBRARY),y)
+INCLUDES += -I$(TOPDIR)/../apps/nshlib -I$(TOPDIR)/../apps/include
+endif
 
 # Relative to arch/arm/src, where this file is read: NuttX's tools/mkdeps finds sources only by
 # relative paths.
@@ -52,6 +56,7 @@ CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(
 CHIP_ASRCS += flash_id.S flash_otp.S
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
 CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c
+CHIP_CSRCS += shell.c
 CHIP_CSRCS += imei.c imei_decode.c
 # The shared phoneME interpreter references the ARM handlers even in software mode.
 CHIP_ASRCS += jazelle_handlers.S
@@ -105,6 +110,8 @@ CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c lagtrace.c gfxstats.c
+# The debug console's shell (platform/shell.h).
+CHIP_CSRCS += shell.c
 # The display-path spike's starting switches (os/nuttx/adapters/gfxstats.c); the stamp named
 # after the mask rebuilds the object when it changes.
 GFX_PROTO_MASK = $(if $(FW89_GFX_PROTO),$(FW89_GFX_PROTO),default)

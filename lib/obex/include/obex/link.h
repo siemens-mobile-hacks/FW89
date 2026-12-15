@@ -7,7 +7,9 @@
  *
  * In AT mode the link also keeps the console's line: it echoes what is typed (printable ASCII,
  * while ATE1) and hands every line that is not an AT command to its caller, so the debug console
- * and a PC tool share the port. Everything goes through the caller's ops; nothing here blocks,
+ * and a PC tool share the port. Backspace and DEL erase a character, Ctrl-C drops the line, the up
+ * arrow brings back the last line handed over and the down arrow clears the line; other escape
+ * sequences (ESC [ or ESC O ...) are skipped. Everything goes through the caller's ops; nothing here blocks,
  * sleeps or reads a clock: bytes come in with the time they arrived, and obex_link_poll() is
  * called when none came for as long as it asked.
  */
@@ -61,6 +63,10 @@ struct obex_link {
 	char line[OBEX_LINE_MAX + 1];
 	size_t line_len;
 	int line_over, after_cr;
+	/* Line editing: an escape sequence being skipped (1 after ESC, 2 inside one) and the last
+	   line handed to the caller, which the up arrow brings back. */
+	int esc;
+	char prev[OBEX_LINE_MAX + 1];
 	int echo, quiet, verbose, sqwe;
 	uint32_t at_count; /* AT command lines answered so far */
 	/* OBEX */

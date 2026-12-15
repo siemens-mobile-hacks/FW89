@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Debug-build commands on the serial console: one line per command, "fw89 <name> [args]" (the
- * "fw89 " prefix is optional). Each command prints its results as "<name>: ..." lines. The UI's
+ * "fw89 " prefix is optional for FW89's own names). Every other line, and "nsh LINE", runs in NSH
+ * (platform/shell.h, D100) on the same thread. Each command prints its results as "<name>: ..." lines. The UI's
  * commands (ui/include/ui/ui.h: ui-state, test-cfg, ...) run on the UI thread, the others on the
  * command thread (32 KiB of stack). Its stack lines, from procfs (CONFIG_STACK_COLORATION in debug
  * builds):

@@ -3145,3 +3145,34 @@ cause is open; each charging log now starts with the PMIC's turn-off reason. Whe
 add its own in-pulse limit (stricter than the stock, like D98's faults) is the owner's call. Each check logs the rest times
 (`rest=`, `low-rest=`; [powerd.md](powerd.md), "Reports"), so the next hardware run shows how
 far the lift decays.
+
+## D100. NSH on the debug console
+
+*Owner, 2026-12-15: the serial console should take normal shell commands (cat, ls, cp, rm, mkdir,
+echo, ps, free, df, mount, hexdump), from NuttX's NSH rather than one-off `fw89` commands, with
+the `fw89 …` commands unchanged.*
+
+- **Where:** debug images (flash and RAM boot) link apps/nshlib (Apache-2.0, `nuttx-apps`) through
+  `configs/common/shell.defconfig`. Release images keep no console (obexd serves only AT and OBEX
+  there, as before) and no NSH.
+- **Who reads the port:** still the 32 KiB command thread (D48) through `obexd_readline()`, so AT
+  and OBEX keep sharing the port (D71). A line starting with `fw89`, or with the bare name of an
+  FW89 firmware, UI or app command, goes to the same dispatch as before, byte for byte; `nsh LINE`
+  and every other line go to one NSH session (`os/nuttx/adapters/shell.c`, `platform/shell.h`)
+  that lives for the whole run and runs its commands on the command thread. NSH's own reader,
+  banner and prompt aren't used, so the boot and readiness lines don't change. `nsh_system()`
+  isn't used either: it ends the calling task with `exit()`.
+- **No `fw89` builtin in NSH:** builtins run as tasks of their own, which would move FW89's
+  commands off the command thread (stack check, terminal capture). FW89's names win when bare;
+  NSH's `free`, `help` and `time` are reached as `nsh free` etc.
+- **Commands:** NSH's defaults less what can't be stopped (no Ctrl-C reaches a running command:
+  `top`, `watch`), what ends or reboots FW89 behind powerd's back (`exit`, `reboot`, `poweroff`,
+  `shutdown`, `boot`), raw memory and code (`mb`, `mh`, `mw`, `exec`), RAM disks, loop devices and
+  formatting, TFTP/wget/telnet, and users and passwords. 16 arguments a command.
+- **Line editing** stays lib/obex's link's (the port is raw for OBEX): Backspace, and new: Ctrl-C
+  drops the line (`^C`), the up arrow brings back the last line, the down arrow clears it, other
+  escape sequences are skipped (they used to put `[A` into the line).
+- **Cost** (EL71 debug, sgold2-240x320): about 38 KB of code and 2 KB of read-only data from
+  nshlib and readline, 2.7 KB of netlib (ifconfig, arp); 32 bytes of static RAM; the session
+  takes about 1.6 KB of heap at the first NSH line; commands use the command thread's stack (`ps`:
+  3.5 KiB of its 32).

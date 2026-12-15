@@ -1142,6 +1142,23 @@ Debug builds read commands from the serial console after `fw89_main: bus OK`, on
 `fw89 <command> [args]` (the `fw89 ` is optional). They print `<command>: …` lines; the list is
 in `services/init/src/debug_cmd.c`.
 
+**Shell.** Every other line goes to NuttX's shell, NSH (D100): `ls /data`, `cat
+/data/logs/dmesg.log`, `cp`, `mv`, `rm`, `mkdir`, `rmdir`, `echo text > /tmp/f`, `hexdump FILE`
+(`xd` for a short dump), `cmp`, `du`, `df`, `mount`, `ps`, `kill`, `uptime`, `date`, `dmesg`,
+`ifconfig`, `env`, `set`, `cd` and `pwd`, pipes and redirections, `source FILE`; `nsh help` lists
+them. A bare name that is also an FW89 command (`help`, `free`, `time`, ...) stays FW89's; `nsh
+LINE` sends a line to NSH anyway (`nsh free` for NuttX's heap table, `nsh time CMD`). NSH has no
+`tail` or `head`: `cat` prints a whole file, `hexdump FILE skip=N count=M` a part of it, `ls -l`
+gives the size. NSH prints no banner and no prompt, so the boot output and the readiness lines
+(`fw89_main: ui 0`) are as before. The console's line editing is the port's (lib/obex's link):
+Backspace, Ctrl-C drops the line, the up arrow brings back the last line, the down arrow clears
+it. A running command can't be interrupted, so NSH's endless commands (`top`, `watch`) are not
+built; `exit`, `reboot`, `poweroff`, memory pokes and formatting aren't either
+(`os/nuttx/boards/pmb887x/configs/common/shell.defconfig`). `cd` changes the working directory
+of all of FW89, whose own paths are absolute. Release images have no console (obexd only serves
+AT and OBEX there) and no NSH. The phone's terminal app (`fw89_term_command`) still takes only
+FW89's commands.
+
 **Stack.** The commands run on their own thread with 32 KiB of stack (the init task's 4 KiB
 overflowed in a FLAC decode, S9.1). Every build colours every stack (`CONFIG_STACK_COLORATION`,
 D83): `/proc/<pid>/stack` gives a thread's high-water mark, and at every switch away from a
