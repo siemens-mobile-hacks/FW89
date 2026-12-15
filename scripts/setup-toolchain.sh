@@ -3,7 +3,8 @@
 #
 # Installs FW89's toolchain: arm-none-eabi-gcc with newlib, g++ (host tools such as the DSP
 # assembler, dsp/tools/build-teakra.sh), JDK 8 and the 32-bit host compilers (the Java VM is in
-# every image: tools/java/build_phoneme.py, doc/java.md), CMake, Ninja, genromfs, Perl, the
+# every image: tools/java/build_phoneme.py, doc/java.md; 32-bit programs that the kernel cannot
+# run itself go through qemu-i386, by binfmt_misc), CMake, Ninja, genromfs, Perl, the
 # Python venv in .venv/ (tools/requirements.txt), checks Node and pnpm, and installs the TypeScript
 # tools' dependencies (tools/fw89img/node_modules, tools/fonts/node_modules: lv_font_conv).
 # Idempotent: rerun it whenever the container has lost packages.
@@ -43,7 +44,14 @@ readonly APT_PACKAGES=(
 	"openjdk-8-jdk-headless:file /usr/lib/jvm/java-8-openjdk-amd64/jre/lib/rt.jar"
 	"gcc-multilib:c32 int main(void) { return 0; }"
 	"g++-multilib:cxx32 int main() { return 0; }"
+	# The 32-bit generators run through qemu-i386 where the kernel cannot execute them itself
+	# (setup_32bit).
+	"qemu-user:command qemu-i386"
 )
+# binfmt_misc's entry for 32-bit x86 ELF programs: run them with qemu-i386 (as qemu-user-binfmt's
+# does; F opens the interpreter once, so the entry works in other namespaces and chroots).
+readonly BINFMT_DIR=/proc/sys/fs/binfmt_misc
+readonly BINFMT_I386=':qemu-i386:M::\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x03\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-i386:OCF'
 readonly NODE_MIN_MAJOR=20
 # pnpm 12 does not run under Ubuntu's corepack 0.24; this is used only when pnpm doesn't start.
 readonly PNPM_FALLBACK=pnpm@10.34.9
@@ -67,7 +75,8 @@ probe() {
 		command) command -v "$arg" >/dev/null ;;
 		file) [ -e "$arg" ] ;;
 		python) python3 -c "$arg" 2>/dev/null ;;
-		# A 32-bit program compiles and links: the compilers with their multilib files.
+		# A 32-bit program compiles and links: the compilers with their multilib files. (Running it
+	# is setup_32bit's: a kernel without IA32 emulation is not a broken package.)
 		c32) multilib_probe c "$arg" ;;
 		cxx32) multilib_probe c++ "$arg" ;;
 	esac
@@ -79,7 +88,7 @@ multilib_probe() {
 	dir=tmp/setup-toolchain/$lang
 	mkdir -p "$dir"
 	printf '%s\n' "$src" >"$dir/probe.$ext"
-	"$compiler" -m32 "$dir/probe.$ext" -o "$dir/probe" 2>/dev/null && "$dir/probe"
+	"$compiler" -m32 "$dir/probe.$ext" -o "$dir/probe" 2>/dev/null
 }
 
 install_apt_packages() {
@@ -98,6 +107,42 @@ install_apt_packages() {
 	log "apt packages to install: ${missing[*]}"
 	as_root env DEBIAN_FRONTEND=noninteractive apt-get update -q
 	as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --reinstall "${missing[@]}"
+	for entry in "${APT_PACKAGES[@]}"; do
+		if ! dpkg-query -W -f='${db:Status-Status}' "${entry%%:*}" 2>/dev/null | grep -qx installed \
+			|| ! probe "${entry#*:}"; then
+			die "apt installed ${entry%%:*}, but its probe still fails: \"${entry#*:}\""
+		fi
+	done
+}
+
+# The Java VM's generators and the preverifier are 32-bit x86 host programs (doc/java.md).
+# gcc-multilib only builds them: running them needs either the kernel's IA32 emulation or, where
+# the kernel has none (a VM whose kernel is built without CONFIG_IA32_EMULATION: the binary then
+# dies with "Exec format error"), binfmt_misc running them with qemu-i386. That registration is
+# not persistent (it lives in the kernel and is lost at every restart of the machine or VM), so
+# a 32-bit program is run here every time and the entry is made when it does not start.
+setup_32bit() {
+	local dir=tmp/setup-toolchain/run32 entry
+	mkdir -p "$dir"
+	printf '%s\n' '#include <stdio.h>' 'int main(void) { puts("32-bit ok"); return 0; }' >"$dir/probe.c"
+	gcc -m32 "$dir/probe.c" -o "$dir/probe" || die "gcc -m32 cannot build a program"
+	if "$dir/probe" >/dev/null 2>&1; then
+		log "32-bit programs: start (the kernel runs them itself)"
+		return
+	fi
+	log "32-bit programs do not start (Exec format error: the kernel has no IA32 emulation): registering qemu-i386 with binfmt_misc"
+	if ! grep -qs " $BINFMT_DIR " /proc/mounts; then
+		as_root mkdir -p "$BINFMT_DIR"
+		as_root mount -t binfmt_misc binfmt_misc "$BINFMT_DIR" \
+			|| die "cannot mount binfmt_misc ($BINFMT_DIR); 32-bit programs cannot run without it"
+	fi
+	# An entry is made by writing "register", and changed by writing its own file.
+	entry=$BINFMT_DIR/register
+	[ ! -e "$BINFMT_DIR/qemu-i386" ] || entry=$BINFMT_DIR/qemu-i386
+	printf '%s\n' "$BINFMT_I386" | as_root tee "$entry" >/dev/null
+	"$dir/probe" >/dev/null 2>&1 \
+		|| die "32-bit programs still do not start through qemu-i386; see $BINFMT_DIR/qemu-i386"
+	log "32-bit programs: run through qemu-i386 (binfmt_misc; rerun this script after a restart)"
 }
 
 setup_venv() {
@@ -152,6 +197,7 @@ check_cross_compiler() {
 }
 
 install_apt_packages
+setup_32bit
 setup_venv
 check_node
 install_node_tools

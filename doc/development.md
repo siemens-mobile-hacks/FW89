@@ -23,7 +23,13 @@ when everything is present it finishes in about two seconds. It:
 - installs with apt (through sudo when not root) whatever is missing or no longer works:
   `gcc-arm-none-eabi`, `libnewlib-arm-none-eabi`, `openjdk-8-jdk-headless`, `gcc-multilib`,
   `g++-multilib` (the Java VM is in every image), `cmake`, `ninja-build`, `genromfs`,
-  `python3-venv`, `perl`, `nodejs`, `node-corepack`;
+  `python3-venv`, `perl`, `nodejs`, `node-corepack`, `qemu-user` (below);
+- runs a 32-bit x86 program. The Java VM's generators and the preverifier are 32-bit host
+  programs; a kernel without IA32 emulation (a VM such as the development container's: the binary
+  then dies with `Exec format error`, whatever 32-bit libraries are installed) runs them through
+  binfmt_misc with `qemu-i386`, which the script mounts and registers when they do not start.
+  The registration lives in the kernel and is gone after every restart of the machine or VM, so
+  rerun the script then (Java, [java.md](java.md));
 - creates the Python venv in `.venv/` and installs `tools/requirements.txt` into it (tasks that
   need a Python package add it there, pinned);
 - checks Node (20 or newer) and that `pnpm` starts. Ubuntu's corepack 0.24 cannot run pnpm 12, the
@@ -31,8 +37,14 @@ when everything is present it finishes in about two seconds. It:
   the global default;
 - links a small program against newlib-nano for the ARM926EJ-S, to prove the cross compiler works.
 
+It stops with an error when a package's probe still fails after apt installed it.
+
 Use the venv's tools with `. .venv/bin/activate` or by prefixing `PATH` with `.venv/bin`. NuttX's
-build finds kconfiglib's `olddefconfig`, `menuconfig` and friends there.
+build finds kconfiglib's `olddefconfig`, `menuconfig` and friends there (`tools/fw89.py` puts it
+first itself). `tools/fw89.py` and the CMake build use the venv's Python for the tools that need
+its packages themselves: started with a Python that has no fontTools, `tools/fw89.py` starts
+itself again with `.venv/bin/python`, and CMake stops with a message when the tree has no venv
+and its Python lacks fontTools. Without `.venv`, run `scripts/setup-toolchain.sh` in the tree.
 
 Fetching uses https only; the container has no ssh.
 
@@ -1036,12 +1048,19 @@ javad (doc/java.md, D61, D66: every image has every feature). (`--config nsh` is
 image and has none of FW89, so it has no VM; the RAM boot image has it too.)
 
 **So every build needs JDK 8** (`/usr/lib/jvm/java-8-openjdk-amd64`, or `JDK_DIR`),
-**`gcc-multilib` and `g++-multilib`** (the generators are 32-bit host programs), besides
-`arm-none-eabi-gcc` and GNU make; `scripts/setup-toolchain.sh` installs them.
+**`gcc-multilib` and `g++-multilib`** (the generators are 32-bit host programs), a host that runs
+32-bit x86 programs ([Setup](#setup): `scripts/setup-toolchain.sh` installs all of them), besides
+`arm-none-eabi-gcc` and GNU make.
 `tools/java/build_phoneme.py` builds the VM and PCSL into `OUT/phoneme` (with the `-j` of the
 build); the build runs under `setarch linux32`; the patches of `third_party/j2me/patches` go
 to the build copy, never to the submodule. It also puts phoneME's preverifier into
 `build/tools/preverify` (renamed over the old one, since several images are built at once).
+An existing `OUT/phoneme` stays in place while the VM is rebuilt and is restored when that build
+fails (the failed one is then `OUT/phoneme.failed`); `OUT/phoneme/BUILD.json` says what the VM
+was built from. `FW89_PHONEME_PREBUILT=DIR` makes `tools/fw89.py build` use such a finished
+output of another tree (another worktree's `build/<image>/phoneme`) in place of building the VM,
+and the build stops when `DIR/BUILD.json` is not what it would build: another phoneME commit,
+other patches, board, NuttX export headers or Java port sources ([java.md](java.md)).
 `tools/java/build_midp.py` then compiles `services/java/midp/src` (JDK 8's javac, `-source 1.4`,
 class files of format 45.3, phoneME's preverifier) into `build/midp20/midp20.jar`, which every
 image shares, so `fw89.py` builds it one image at a time (`build/midp20.lock`);

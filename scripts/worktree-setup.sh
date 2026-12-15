@@ -23,7 +23,7 @@ git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r _
 	# this checkout's config only, never a file URL supplied by .gitmodules.
 	git_flags=()
 	case "$path" in
-		third_party/sieffs|third_party/siegsm)
+		third_party/sieffs|third_party/siegsm|third_party/siesexit)
 			local_url=$(git config --local --get "submodule.$path.url" || true)
 			if [[ "$local_url" == /* ]] && [ -d "$local_url" ]; then
 				git_flags=(-c protocol.file.allow=always)

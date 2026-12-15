@@ -31,10 +31,22 @@
 
 set(FW89_UI_DIR "${CMAKE_CURRENT_LIST_DIR}")
 get_filename_component(FW89_UI_ROOT "${FW89_UI_DIR}/.." ABSOLUTE)
+# The venv is per tree (each worktree runs scripts/setup-toolchain.sh). Without one, CMake's
+# Python is taken only when it has fontTools itself.
+set(FW89_UI_PYTHON "")
 if(EXISTS "${FW89_UI_ROOT}/.venv/bin/python")
 	set(FW89_UI_PYTHON "${FW89_UI_ROOT}/.venv/bin/python")
 else()
-	set(FW89_UI_PYTHON "${Python3_EXECUTABLE}")
+	execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import fontTools.ttLib"
+		RESULT_VARIABLE _fw89_no_fonttools OUTPUT_QUIET ERROR_QUIET)
+	if(NOT _fw89_no_fonttools)
+		set(FW89_UI_PYTHON "${Python3_EXECUTABLE}")
+	endif()
+endif()
+if(NOT FW89_UI_PYTHON)
+	message(FATAL_ERROR "no Python with fontTools for the UI generators: ${FW89_UI_ROOT}/.venv does "
+		"not exist and ${Python3_EXECUTABLE} has no fontTools. Run scripts/setup-toolchain.sh in "
+		"this tree (doc/development.md, Setup)")
 endif()
 
 set(FW89_UI_SOURCES

@@ -979,6 +979,9 @@ CLDC's parser refuses "NaN" and "Infinity", which the JDK's takes; the test leav
 ```sh
 export FW89_FULLFLASH_EL71=/workspace/es89/EL71v45.bin FW89_FULLFLASH_S75=/workspace/fullflashes/S75v40lg1.bin
 python3 tools/fw89.py build --board el71 --debug                         # build/el71-debug/
+# The VM of another tree instead of building it again (the same NuttX headers, commit, patches):
+FW89_PHONEME_PREBUILT=/workspace/FW89/build/sgold2-240x320/phoneme \
+  python3 tools/fw89.py build --board el71 --debug
 python3 tools/java/build_midlets.py                                      # test/java/*.jar
 mkdir -p tmp/data-java/java && cp test/java/*.jar test/java/*.jad tmp/data-java/java/
 python3 tools/fw89.py flash --board el71 --debug --data-dir tmp/data-java
@@ -986,6 +989,13 @@ python3 tools/emu/emu.py start phoneme-java --device siemens-el71 --flash build/
 fw89 java run hello-cldc.jar HelloCLDC          # on the console; fw89 java status, fw89 java output
 fw89 j2me run hello                             # the Java app comes to the front with the MIDlet
 ```
+
+The VM is built by `tools/java/build_phoneme.py` (development.md, Java): its generators and the
+preverifier are 32-bit x86 host programs, which the host must be able to run
+(`scripts/setup-toolchain.sh`); the build's first one to run is the preverifier, and when it
+cannot start the build says so. `FW89_PHONEME_PREBUILT=DIR` skips building the VM for a finished
+output of another tree whose `BUILD.json` matches (the preverifier is taken from it when
+`build/tools/preverify` is missing).
 
 The Java app's list holds the jars in `/data/java` and, as the stock firmware keeps them, those
 in `/data/Applications` and `/data/Games` on the phone's FFS: a jar there, or in a folder of its
