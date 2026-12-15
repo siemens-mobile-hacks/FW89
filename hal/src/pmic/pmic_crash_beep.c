@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * FW89's crash sound (doc/hw/pmic.md "Crash sound", facts 37-41; decisions.md D101). The stock's
+ * The D1094's key-click generator: the click on a key press and FW89's crash sound (doc/hw/pmic.md
+ * "Crash sound", facts 37-41; decisions.md D101). The stock's
  * fatal exit sets the key-click generator once: AMPLIFIER_GAIN_2 = 0x24 (tone level 0),
  * TONE_CONTROL = 0x5F (modulation 2, duration 31), MONO_CONTROL = 0x08. FW89 keeps the level and
  * gain, so it is as loud, but uses modulation 1 and duration 15 and clicks twice, 150 ms apart.
@@ -20,6 +21,10 @@
 #define TONE       ((1u << D1094XX_TONE_CONTROL_MODULATION_SHIFT) | 15u)
 #define CLICK      D1094XX_MONO_CONTROL_KEY_CLICK_EN
 #define GAP_US     150000u
+
+/* The stock's key press (fact 39; pmic-stock-writes.md): tone level 1, modulation 3, duration 7. */
+#define KEY_GAIN   0x62u
+#define KEY_TONE   ((3u << D1094XX_TONE_CONTROL_MODULATION_SHIFT) | 7u)
 
 const struct hal_pmic_beep_step hal_pmic_crash_beep_steps[] = {
         {D1094XX_AMPLIFIER_GAIN_2, LEVEL_GAIN, 0},
@@ -68,4 +73,24 @@ int hal_pmic_crash_beep(bool panic) {
 	}
 	return first;
 #endif
+}
+
+int hal_pmic_key_click(void) {
+	uint8_t mono;
+	int ret = hal_pmic_read(D1094XX_MONO_CONTROL, &mono);
+
+	if (ret < 0)
+		return ret;
+	/* The stock writes the whole register with its routing as it is (0x08, 0x0A over playback). */
+	const uint8_t writes[][2] = {
+	        {D1094XX_AMPLIFIER_GAIN_2, KEY_GAIN},
+	        {D1094XX_TONE_CONTROL, KEY_TONE},
+	        {D1094XX_MONO_CONTROL, (uint8_t)(mono | CLICK)},
+	};
+	for (unsigned int i = 0; i < sizeof(writes) / sizeof(writes[0]); i++) {
+		ret = hal_pmic_write(writes[i][0], writes[i][1]);
+		if (ret < 0)
+			return ret;
+	}
+	return 0;
 }

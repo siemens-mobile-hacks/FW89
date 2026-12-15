@@ -3336,3 +3336,23 @@ the backlight off as now.*
 - **Testing:** the emulator can't present the panel
   ([emu-gaps/2026-12-15-pd161971a-panel.md](emu-gaps/2026-12-15-pd161971a-panel.md)); the
   command stream is host-tested on a fake bus and the picture is for the owner to check.
+
+## D103. The key click is the stock's PMIC key-click generator
+
+*Agent, 2026-12-15: make the key press sound as the stock's, now that the emulator models the PMIC's generators.*
+
+- **What:** with key clicks on (`FW89_SYS_KEY_CLICKS`), a key press plays the stock's click on the
+  PMIC's key-click generator ([hw/pmic.md](hw/pmic.md) facts 39, 42): 0x44 = 0x62, 0x46 = 0x67 and
+  0x42 with KEY_CLICK_EN over its routing. `hal_pmic_key_click()` makes the three writes; audiod
+  calls it from its output thread for the key beep (`AUDIOD_BEEP_KEY`), which `sdk_audio_click()`
+  and `fw89_audio_beep(FW89_BEEP_KEY)` still send. The SDK's API is unchanged.
+- **Why:** the stock EL71 and S68 play this click on every key press; FW89's software beep was a
+  stand-in that needed the DSP, audiod's pipeline and the media volume. The generator is the
+  stock's path, and it works while a call or the synth has the DSP.
+- **Phones:** EL71 and S68, where the stock writes it. Elsewhere (S75; E71: no stock write known)
+  the output has no key click and audiod keeps the software beep.
+- **Level:** the click has no level setting in the stock; the key tones level still silences it
+  (nothing is sent at 0).
+- **RAM boots:** the four values are on the PMIC allow-list for those phones (D38).
+- **Testing:** host tests only so far (`test/host/hal/test_pmic_crash_beep.c`,
+  `test/host/audio/test_audiod.c`); the image link, the emulator and hardware runs are open.

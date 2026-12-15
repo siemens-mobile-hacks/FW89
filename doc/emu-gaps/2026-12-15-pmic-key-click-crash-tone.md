@@ -46,3 +46,10 @@ image put the six writes on the emulated bus both from `fw89 crash-beep` and fro
 (`fw89 logs crash`: the writes came after `crash: report written to EXIT`, with the two clicks
 150.1 ms apart). Only hardware can show what it
 sounds like.
+
+**2026-12-15, later:** pmb887x-emu 9c9b5764b5's PMIC model has the generator
+(`qemu/hw/pmic/d1094xx/d1094xx.c`, `d1094xx_click_write`, `d1094xx_click_render`: the tone from
+TONE_LEVEL's frequency, the duration in cycles of it, KEY_CLICK_EN cleared when they have run, a
+cold start after 950 ms idle). Whether the build FW89 tested with already had it was not checked.
+FW89's key press now uses the same generator ([../hw/pmic.md](../hw/pmic.md) fact 42, D103); a
+capture of `fw89 crash-beep` and of a key press on this emulator is still to be made.

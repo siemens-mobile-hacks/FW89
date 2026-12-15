@@ -119,6 +119,11 @@ static const struct allow allowed[] = {
         /* S75 loudspeaker steps 2-16. */
         EVERY_ON(PHONE(S75), D1094XX_AMPLIFIER_GAIN_4_5, 0x87, 0xA3, 2),
         ONE_ON(PHONE(EL71), D1094XX_MONO_CONTROL, 0x02),
+        /* The key click on a key press (pmic.md fact 39): EL71 and S68. */
+        ONE_ON(PHONE(EL71) | PHONE(S68), D1094XX_AMPLIFIER_GAIN_2, 0x62),
+        ONE_ON(PHONE(EL71) | PHONE(S68), D1094XX_TONE_CONTROL, 0x67),
+        ONE_ON(PHONE(EL71) | PHONE(S68), D1094XX_MONO_CONTROL, 0x08),
+        ONE_ON(PHONE(EL71) | PHONE(S68), D1094XX_MONO_CONTROL, 0x0A),
         /* EL71 loudspeaker steps 2-16 (dsp-audio-el71.md fact 38). */
         EVERY_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_4_5, 0x88, 0x98, 2),
         RANGE_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_4_5, 0x82, 0x87),

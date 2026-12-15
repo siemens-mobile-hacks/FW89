@@ -11,6 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <board.h>
+#include <hal/pmic.h>
 #include <platform/accessory.h>
 #include <platform/audio_route.h>
 #include <platform/cpu.h>
@@ -105,6 +107,15 @@ static void o_voice(void *ctx, bool active) {
 	printf("audiod: handset call %s %d\n", active ? "on" : "off", err);
 }
 
+/* The stock's click on a key press: the PMIC's key-click generator (doc/hw/pmic.md fact 39), on
+ * the phones whose stock firmware plays it. */
+static int o_key_click(void *ctx) {
+	(void)ctx;
+	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_S68))
+		return -ENOTSUP;
+	return hal_pmic_key_click();
+}
+
 static const struct player_out_ops dsp_ops = {
         .voice = o_voice,
         .start = o_start,
@@ -116,6 +127,7 @@ static const struct player_out_ops dsp_ops = {
         .midi_start = o_midi_start,
         .midi_write = o_midi_write,
         .midi_stop = o_midi_stop,
+        .key_click = o_key_click,
 };
 
 static int detect(void *ctx) {

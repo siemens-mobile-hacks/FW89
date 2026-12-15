@@ -767,6 +767,18 @@ static void *output_main(void *arg) {
 				pthread_cond_wait(&p->out_cv, &p->mu);
 			continue;
 		}
+		/* The phone's key click is the stock's: over anything that plays. */
+		if (p->beep_req >= 0 && !(p->beep_req & BEEP_REQ_TONE) &&
+		    (unsigned int)p->beep_req % 256u == AUDIOD_BEEP_KEY && p->cfg.out->key_click) {
+			pthread_mutex_unlock(&p->mu);
+			int err = p->cfg.out->key_click(p->cfg.out_ctx);
+
+			pthread_mutex_lock(&p->mu);
+			p->beep_req = -1;
+			if (err)
+				printf("audiod: key click %d\n", err);
+			continue;
+		}
 		if (p->midi && p->state == AUDIOD_PLAYING && !p->at_end) {
 			p->beep_req = -1; /* no beeps over the synth */
 			midi_step(p);

@@ -36,6 +36,9 @@ struct player_out_ops {
 	int (*midi_write)(void *ctx, const uint16_t *frame);
 	int (*midi_stop)(void *ctx);
 	void (*voice)(void *ctx, bool active); /* exclusive, connected handset call */
+	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
+	 * Called from the output thread, without the lock. */
+	int (*key_click)(void *ctx);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };

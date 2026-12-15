@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * hal_pmic_crash_beep() on a fake bus (doc/hw/pmic.md "Crash sound"): the register sequence on
- * both paths, the waits, the watchdog served in the panic's waits, the lock-free I2C path only
- * in a panic, and nothing written in a RAM boot.
+ * hal_pmic_crash_beep() and hal_pmic_key_click() on a fake bus (doc/hw/pmic.md "Crash sound"):
+ * the register sequences on both paths, the waits, the watchdog served in the panic's waits, the
+ * lock-free I2C path only in a panic, and nothing written in a RAM boot.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -52,6 +52,15 @@ int hal_pmic_write(uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+static uint8_t mono = 0x02; /* I2S to the loudspeaker: the stock's 0x0A while playing */
+
+int hal_pmic_read(uint8_t reg, uint8_t *value) {
+	EXPECT(reg == D1094XX_MONO_CONTROL, "read 0x%02x", reg);
+	add('R', reg, mono, 0);
+	*value = mono;
+	return 0;
+}
+
 void hal_udelay(uint32_t us) {
 	add('U', 0, 0, us);
 }
@@ -72,6 +81,8 @@ static unsigned int writes(char kind, uint8_t (*w)[2], uint32_t *wait) {
 	for (unsigned int i = 0; i < nevents; i++) {
 		const struct event *e = &events[i];
 
+		if (e->kind == 'R')
+			continue;
 		if (e->kind == kind) {
 			w[n][0] = e->reg;
 			w[n][1] = e->value;
@@ -98,6 +109,34 @@ static const uint8_t expected[][2] = {
 static const uint32_t expected_wait[] = {0, 0, 0, 150000, 0, 150000};
 #define NEXPECTED (sizeof(expected) / sizeof(expected[0]))
 
+/* The stock's key press (fact 39): 0x44 = 0x62, 0x46 = 0x67, and KEY_CLICK_EN over MONO_CONTROL. */
+static __attribute__((unused)) void check_key_click(char kind) {
+	static const uint8_t key[][2] = {
+	        {D1094XX_AMPLIFIER_GAIN_2, 0x62},
+	        {D1094XX_TONE_CONTROL, 0x67},
+	        {D1094XX_MONO_CONTROL, 0x02 | D1094XX_MONO_CONTROL_KEY_CLICK_EN},
+	};
+	uint8_t w[64][2];
+	uint32_t wait[64];
+	unsigned int n;
+
+	nevents = 0;
+	EXPECT(hal_pmic_key_click() == 0, "key click failed");
+	n = writes(kind, w, wait);
+	EXPECT(n == 3, "key click: %u writes", n);
+	for (unsigned int i = 0; i < n && i < 3; i++) {
+		EXPECT(w[i][0] == key[i][0] && w[i][1] == key[i][1], "key click write %u: 0x%02x = 0x%02x",
+		        i, w[i][0], w[i][1]);
+		EXPECT(wait[i] == 0, "key click: a wait after write %u", i);
+	}
+	mono = 0;
+	nevents = 0;
+	EXPECT(hal_pmic_key_click() == 0, "key click at rest failed");
+	n = writes(kind, w, wait);
+	EXPECT(n == 3 && w[2][1] == D1094XX_MONO_CONTROL_KEY_CLICK_EN, "at rest: 0x%02x = 0x%02x",
+	        n > 2 ? w[2][0] : 0, n > 2 ? w[2][1] : 0);
+}
+
 static __attribute__((unused)) void check(char kind) {
 	uint8_t w[64][2];
 	uint32_t wait[64], total = 0;
@@ -122,6 +161,7 @@ int main(void) {
 #else
 	unsigned int polls = 0;
 
+
 	EXPECT(hal_pmic_crash_beep(true) == 0, "panic beep failed");
 	check('P');
 	for (unsigned int i = 0; i < nevents; i++) {
@@ -134,6 +174,7 @@ int main(void) {
 	nevents = 0;
 	EXPECT(hal_pmic_crash_beep(false) == 0, "command beep failed");
 	check('W');
+	check_key_click('W');
 #endif
 	if (failures == 0)
 		printf("test_pmic_crash_beep: ok\n");

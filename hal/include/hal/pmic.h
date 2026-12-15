@@ -108,6 +108,13 @@ struct hal_pmic_beep_step {
 extern const struct hal_pmic_beep_step hal_pmic_crash_beep_steps[];
 extern const unsigned int hal_pmic_crash_beep_nsteps;
 int hal_pmic_crash_beep(bool panic);
+/*
+ * The stock's click on a key press (doc/hw/pmic.md fact 39; pmic-stock-writes.md): the key-click
+ * generator, AMPLIFIER_GAIN_2 = 0x62 (tone level 1), TONE_CONTROL = 0x67 (modulation 3, duration
+ * code 7) and KEY_CLICK_EN added to MONO_CONTROL's routing. The PMIC clears KEY_CLICK_EN when the
+ * click has played, so nothing switches it off. 0, or a negative errno.
+ */
+int hal_pmic_key_click(void);
 
 /*
  * Charger (doc/hw/charging.md). IRQ_MASK_1 = 0x0A and IRQ_MASK_2 = 0x40, the stock's start-up

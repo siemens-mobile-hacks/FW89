@@ -505,6 +505,34 @@ static struct player *make_player(
 	return p;
 }
 
+/* The fake output behind an output that also counts key clicks (test_beep's key click part). */
+struct click_out {
+	struct fakeout *fo;
+	unsigned int clicks;
+};
+
+/* An output whose ctx is a struct click_out: the fake output's, plus a key click counter. */
+static int c_start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
+	return fakeout_ops.start(((struct click_out *)ctx)->fo, rate, output, step);
+}
+
+static size_t c_block(void *ctx) {
+	return fakeout_ops.block(((struct click_out *)ctx)->fo);
+}
+
+static int c_write(void *ctx, const int16_t *s, size_t n) {
+	return fakeout_ops.write(((struct click_out *)ctx)->fo, s, n);
+}
+
+static int c_stop(void *ctx) {
+	return fakeout_ops.stop(((struct click_out *)ctx)->fo);
+}
+
+static int c_key_click(void *ctx) {
+	((struct click_out *)ctx)->clicks++;
+	return 0;
+}
+
 /* Checks that out (stereo) holds the WAV signal's frames from..from+n at offset. */
 static bool same_signal(const int16_t *out, size_t from, size_t n, unsigned int rate,
         unsigned int ch, const char *what) {
@@ -986,6 +1014,41 @@ static void test_player_realtime(void) {
 	CHECK(n >= 44100 * 140 / 1000 && n < 44100 * 300 / 1000);
 	CHECK(rms(out, n, 2) > 500);
 	free(out);
+	player_destroy(p);
+	fakeout_free(&fo);
+
+	/* The phone's key click: the output's own generator (the stock's PMIC key-click generator),
+	 * not the software beep. The output never starts for it, and other beeps are as before. */
+	struct click_out co;
+	memset(&co, 0, sizeof(co));
+	fo = (struct fakeout){0};
+	fakeout_init(&fo, 640, false);
+	co.fo = &fo;
+	struct player_out_ops cops = fakeout_ops;
+	cops.start = c_start;
+	cops.block = c_block;
+	cops.write = c_write;
+	cops.stop = c_stop;
+	cops.key_click = c_key_click;
+	struct player_config cc = {0};
+
+	steps(cc.step_db10[0]);
+	steps(cc.step_db10[1]);
+	cc.out = &cops;
+	cc.out_ctx = &co;
+	cc.event = on_event;
+	cc.event_arg = &ev;
+	p = NULL;
+	CHECK_INT(player_create(&cc, &p), 0);
+	starts = fo.starts;
+	CHECK_INT(player_beep(p, AUDIOD_BEEP_KEY), 0);
+	CHECK_INT(player_wait_idle(p, 5000), 0);
+	CHECK_INT(co.clicks, 1);
+	CHECK(fo.starts == starts && !fo.n);
+	CHECK_INT(player_beep(p, AUDIOD_BEEP_CONFIRM), 0);
+	CHECK_INT(player_wait_idle(p, 5000), 0);
+	CHECK_INT(co.clicks, 1);
+	CHECK(fo.starts == starts + 1);
 	player_destroy(p);
 	fakeout_free(&fo);
 
