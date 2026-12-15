@@ -28,10 +28,10 @@
  *   telephony: location updating of <path> <on|off> <0|-errno>   (the line turned over)
  *   telephony: transmit setting <on|off> <0|-errno> (from the next start) | transmit setting
  *              refused (<why>, block <id>, <-errno>)   (fw89 radio tx on|off)
- *   telephony: summary <1|5|30> heap used=<bytes> free=<bytes> largest=<bytes> pm=<n> fbsb=<n>
+ *   telephony: summary <1|5|30> heap used=<bytes> grown=<+-bytes> free=<bytes> largest=<bytes> pm=<n> fbsb=<n>
  *              ccch_mode=<n> dm_est=<n> data_ind=<n> [stack=<bytes>/<bytes>, release, at 30]
  *   the report (fw89 telephony report [SECONDS|off]), ending with its l1ctl line:
- *   telephony: heap <seconds> used=<bytes> free=<bytes> largest=<bytes>
+ *   telephony: heap <seconds> used=<bytes> grown=<+-bytes> free=<bytes> largest=<bytes>
  *   telephony: l1 requests reset=<n> pm=<n> fbsb=<n> ... sim=<n> sched_resets=<n> | indications reset=<n> pm=<n> ...
  *   (debug) telephony: cell blocks ..., and the packet channel's lines while it runs (l1.c)
  *   (release) telephony: stack used=<bytes> of <bytes> (<bytes> reserved by the OS)
@@ -285,8 +285,9 @@ static unsigned report_every; /* seconds, 0: no periodic report */
 static uint64_t report_next_ms, start_ms;
 static size_t heap_base;
 
-/* The heap's growth since the start: negative once the stack has freed its configuration's
- * command tables (osmo_port.c) while the rest of the phone allocated less meanwhile. */
+/* The shared heap's growth since telephony started, not telephony's own use: negative once the
+ * stack has freed its configuration's command tables (osmo_port.c) or other services freed more
+ * than was allocated meanwhile. Printed as grown=; used= is the heap in use. */
 static long heap_grown(const struct mallinfo *mi) {
 	return (long)mi->uordblks - (long)heap_base;
 }
@@ -306,8 +307,8 @@ static void report_locked(void) {
 	struct mallinfo mi = mallinfo();
 	struct osmo_l1ctl_inproc_stats st;
 
-	printf("telephony: heap %u used=%ld free=%lu largest=%lu\n", uptime_s(), heap_grown(&mi),
-	       (unsigned long)mi.fordblks,
+	printf("telephony: heap %u used=%lu grown=%+ld free=%lu largest=%lu\n", uptime_s(),
+	       (unsigned long)mi.uordblks, heap_grown(&mi), (unsigned long)mi.fordblks,
 	       (unsigned long)mi.mxordblk);
 	l1_report();
 #ifndef FW89_DEBUG /* NuttX's debug build repaints new stacks with its own pattern */
@@ -349,8 +350,8 @@ static void summary(unsigned at) {
 	char l1[96];
 
 	l1_brief(l1, sizeof(l1));
-	printf("telephony: summary %u heap used=%ld free=%lu largest=%lu %s", at, heap_grown(&mi),
-	       (unsigned long)mi.fordblks,
+	printf("telephony: summary %u heap used=%lu grown=%+ld free=%lu largest=%lu %s", at,
+	       (unsigned long)mi.uordblks, heap_grown(&mi), (unsigned long)mi.fordblks,
 	       (unsigned long)mi.mxordblk, l1);
 #ifndef FW89_DEBUG
 	if (at == 30) {

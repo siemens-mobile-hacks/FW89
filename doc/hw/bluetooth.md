@@ -1,13 +1,15 @@
-# EL71 Bluetooth UART
+# EL71 and E71 Bluetooth UART
 
-The driver in `hal/src/usart/bt_uart.c` serves the EL71 only. The shared
-240×320 image returns `-ENODEV` on E71. One service thread owns the port
+The driver in `hal/src/usart/bt_uart.c` serves the EL71 and the E71, which
+have the same BRF6150 wiring ([board-e71.md](board-e71.md) facts 6-9). Other
+boards get `-ENODEV`. One service thread owns the port
 from `platform_bt_open()` through `platform_bt_close()`. H4 framing and
 the initial HCI Reset command belong to that thread.
 
 ## Connections
 
-The EL71 board notes [identify the PMIC reset and pin assignments](board-el71.md).
+The EL71 board notes [identify the PMIC reset and pin assignments](board-el71.md);
+the E71's schematic has the same nets ([board-e71.md](board-e71.md) facts 6, 7).
 The BSP's `lib/data/pmb8876.cfg` gives the alternate functions. The emulator
 BSP at revision 7a6bccba5d connects a BRF6150 to USART1.
 
@@ -21,7 +23,7 @@ BSP at revision 7a6bccba5d connects a BRF6150 to USART1.
 GPIO 17 remains LIGHT_PWM3. The serial console uses USART0 independently.
 D1094XX OUTPORT drives NSHUT_DOWN. The EL71 [stock PMIC trace](pmic-stock-writes.md)
 shows writes of 0x02 and 0x06 to register 0x58. The RAM write filter
-permits those two values for this controller on EL71.
+permits those two values for this controller on EL71 and E71.
 
 ## Operation and limits
 
@@ -42,8 +44,11 @@ error or overrun fails the stream. The service must close and reopen on
 failure. A stuck transmit FIFO fails after 250 ms without progress.
 
 The test `hal.test_bluetooth_uart` exercises the transport on simulated
-registers. The emulator returned a Bluetooth address through the integrated
-service. A physical EL71 reached Ready and PAN with the CLK32 setup below.
+registers, on both boards. The emulator returned a Bluetooth address through
+the integrated service. A physical EL71 reached Ready and PAN with the CLK32
+setup below, and the owner confirmed Bluetooth working on their EL71
+(2026-12-15). On the E71 it is unverified on hardware: the emulator's
+`siemens-e71` has no BRF6150 ([emu gap](../emu-gaps/2026-12-15-e71-no-brf6150.md)).
 Vendor initialization, controller sleep and Bluetooth voice routing remain
 unverified.
 
@@ -54,8 +59,14 @@ pins' prior settings, then the time to CTS. Any transport failure (no CTS,
 PMIC write, transmit stall, framing or overrun) logs `bt: dump` lines with
 the byte counters, USART1 registers, pin registers and OUTPORT. The
 service logs each setup step, any HCI status code or non-H4 bytes, and the
-final error. `fw89 bt on|off|status|dump` drives the same service from the
-debug console.
+final error. Every start ends with one line, in the release image's
+`dmesg.log` too: `bluetooth: controller ready board=<b> bdaddr=<addr>
+hci=<v> rev=<r> lmp=<v> sub=<s> mfr=<m>` (HCI Read Local Version; `unknown`
+if the controller refuses it; mfr 13 is Texas Instruments) or `bluetooth:
+start failed board=<b> step=<transport|hci-reset|read-address|write-name|write-class|write-scan>
+error=<-errno>`, after the transport's own `bt:` lines (`bt: no CTS …` and
+the `bt: dump` registers). `fw89 bt on|off|status|dump` drives the same
+service from the debug console (debug images only).
 
 ## Stock EL71 v45 start, traced in the emulator
 

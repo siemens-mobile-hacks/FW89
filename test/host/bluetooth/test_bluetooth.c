@@ -10,7 +10,7 @@
 #include <string.h>
 #include <time.h>
 
-static const char *model = "e71";
+static const char *model = "s75";
 static atomic_int mode, closed;
 static uint8_t buf[4096];
 static atomic_int online;
@@ -122,6 +122,11 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x1009:
 		event(14, done, sizeof(done));
 		break;
+	case 0x1001: {
+		uint8_t version[] = {1, 1, 0x10, 0, 2, 0x34, 0x12, 2, 13, 0, 0x78, 0x56};
+		event(14, version, sizeof(version));
+		break;
+	}
 	case 0x0401: {
 		event(15, status, sizeof(status));
 		if (mode == 1)
@@ -189,6 +194,8 @@ static struct fw89_bluetooth_status wait_link(enum fw89_bt_link link) {
 int main(void) {
 	setbuf(stdout, NULL);
 	assert(!fw89_bluetooth_supported() && fw89_bluetooth_enable(true) == -ENOTSUP);
+	model = "e71";
+	assert(fw89_bluetooth_supported());
 	model = "el71";
 	assert(fw89_bluetooth_supported());
 	assert(fw89_bluetooth_discover() == -EBUSY);

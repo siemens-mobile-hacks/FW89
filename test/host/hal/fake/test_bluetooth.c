@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* BRF6150 transport on a fake EL71 register file, including the platform API. */
+/* BRF6150 transport on a fake EL71/E71 register file, including the platform API. */
 #include <assert.h>
 #include <errno.h>
 #include <stdint.h>
@@ -128,7 +128,7 @@ int main(void) {
 		original[i] = gpio[i] = i;
 	for (unsigned i = 0; i < FW89_IMAGE_BOARDS; i++) {
 		fw89_board_set(&fw89_boards[i]);
-		if (fw89_board_is(FW89_PHONE_E71))
+		if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_E71))
 			assert(platform_bt_open() == -ENODEV && !reset);
 	}
 	fw89_board_set(&fw89_boards[0]);
@@ -173,6 +173,15 @@ int main(void) {
 	USART_FSTAT(USART1) = 8u << USART_FSTAT_TXFFL_SHIFT;
 	assert(platform_bt_write(b, 1) == -ETIMEDOUT);
 	platform_bt_close();
+	platform_bt_close();
+	stopped();
+	/* The E71 has the same wiring (doc/hw/board-e71.md facts 6-8). */
+	for (unsigned i = 0; i < FW89_IMAGE_BOARDS; i++)
+		if (fw89_boards[i].phone == FW89_PHONE_E71)
+			fw89_board_set(&fw89_boards[i]);
+	assert(fw89_board_is(FW89_PHONE_E71));
+	USART_FSTAT(USART1) = 0;
+	assert(platform_bt_open() == 0 && reset == 6);
 	platform_bt_close();
 	stopped();
 	puts("PASS");

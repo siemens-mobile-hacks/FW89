@@ -1,9 +1,14 @@
-# Bluetooth on the EL71
+# Bluetooth on the EL71 and E71
 
 The native pmb887x-emu has an EL71 BRF6150 model. Use the native emulator at
 `b843c39334` (QEMU `650b85d36e`) or a compatible newer version. The web
-emulator at `21350ae` lacks that model. The E71 shares the firmware image,
-but only the EL71 exposes these controls. Physical operation is unverified.
+emulator at `21350ae` lacks that model. Physical operation is verified on
+the owner's EL71 (2026-12-15). The E71 has the same controller and wiring
+([hw/board-e71.md](hw/board-e71.md#bluetooth)) and shows the same controls
+since 2026-12-15; it is unverified on hardware, and the emulator's E71 board
+has no controller model. Each start logs `bluetooth: controller ready …` or
+`bluetooth: start failed … step=… error=…` in `dmesg.log`
+([hw/bluetooth.md](hw/bluetooth.md#diagnostics)).
 
 ## Reproduce with virtual devices
 

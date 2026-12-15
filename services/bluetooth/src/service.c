@@ -13,7 +13,7 @@
 enum {
 	INQUIRY = 0x0401, REMOTE_NAME = 0x0419,
 	RESET = 0x0c03, WRITE_NAME = 0x0c13, WRITE_SCAN = 0x0c1a, WRITE_CLASS = 0x0c24,
-	READ_ADDRESS = 0x1009,
+	READ_VERSION = 0x1001, READ_ADDRESS = 0x1009,
 	INQUIRY_DONE = 1, RESULT = 2, CONNECTION_REQUEST = 4, NAME_DONE = 7, COMPLETE = 14, STATUS = 15,
 	RESULT_RSSI = 0x22, EXTENDED_RESULT = 0x2f,
 };
@@ -60,7 +60,8 @@ struct peer {
 };
 
 bool bluetooth_supported(void) {
-	return strcmp(platform_board_name(), "el71") == 0;
+	const char *board = platform_board_name();
+	return strcmp(board, "el71") == 0 || strcmp(board, "e71") == 0;
 }
 
 void bluetooth_status(struct bluetooth_status *out) {
@@ -176,31 +177,60 @@ static int command(unsigned op, const uint8_t *params, uint8_t len, struct packe
 	return rc;
 }
 
+/* Informational: a controller that refuses it still starts. */
+static void version(char *out, size_t size) {
+	struct packet p;
+	snprintf(out, size, "unknown");
+	if (command(READ_VERSION, NULL, 0, &p) || p.event != COMPLETE || p.len != 12)
+		return;
+	const uint8_t *v = p.data + 4;
+	snprintf(out, size, "hci=%u rev=0x%04x lmp=%u sub=0x%04x mfr=%u", v[0], v[1] | v[2] << 8, v[3],
+	         v[6] | v[7] << 8, v[4] | v[5] << 8);
+}
+
+/* Logs one line with the result, for the release image's dmesg.log. */
 static int setup(void) {
 	struct packet p;
-	static const uint8_t name[248] = "FW89 EL71";
+	static uint8_t name[248];
 	static const uint8_t phone[] = {4, 2, 0};
 	static const uint8_t inquiry_scan = 3;
+	const char *step = "hci-reset";
+	char addr[18] = "", ver[64] = "";
+	snprintf((char *)name, sizeof(name), "FW89 %s",
+	         strcmp(platform_board_name(), "e71") == 0 ? "E71" : "EL71");
 	int rc = command(RESET, NULL, 0, &p);
 	printf("bluetooth: hci reset %d\n", rc);
-	if (!rc)
+	if (!rc) {
+		version(ver, sizeof(ver));
+		step = "read-address";
 		rc = command(READ_ADDRESS, NULL, 0, &p);
-	if (rc)
-		return rc;
-	if (p.event != COMPLETE || p.len != 10) {
-		printf("bluetooth: read address event %u len %u\n", p.event, p.len);
-		return -EPROTO;
 	}
-	pthread_mutex_lock(&lock);
-	address(snapshot.address, p.data + 4);
-	memcpy(request.local, p.data + 4, 6);
-	pthread_mutex_unlock(&lock);
-	rc = command(WRITE_NAME, name, sizeof(name), &p);
-	if (!rc)
+	if (!rc && (p.event != COMPLETE || p.len != 10)) {
+		printf("bluetooth: read address event %u len %u\n", p.event, p.len);
+		rc = -EPROTO;
+	}
+	if (!rc) {
+		address(addr, p.data + 4);
+		pthread_mutex_lock(&lock);
+		memcpy(snapshot.address, addr, sizeof(addr));
+		memcpy(request.local, p.data + 4, 6);
+		pthread_mutex_unlock(&lock);
+		step = "write-name";
+		rc = command(WRITE_NAME, name, sizeof(name), &p);
+	}
+	if (!rc) {
+		step = "write-class";
 		rc = command(WRITE_CLASS, phone, sizeof(phone), &p);
-	if (!rc)
+	}
+	if (!rc) {
+		step = "write-scan";
 		rc = command(WRITE_SCAN, &inquiry_scan, 1, &p);
+	}
 	printf("bluetooth: setup %d\n", rc);
+	if (rc)
+		printf("bluetooth: start failed board=%s step=%s error=%d\n", platform_board_name(), step, rc);
+	else
+		printf("bluetooth: controller ready board=%s bdaddr=%s %s\n", platform_board_name(), addr, ver);
 	return rc;
 }
 
@@ -291,7 +321,9 @@ static void *worker(void *arg) {
 	printf("bluetooth: power on\n");
 	int rc = platform_bt_open();
 	printf("bluetooth: transport open %d\n", rc);
-	if (!rc)
+	if (rc)
+		printf("bluetooth: start failed board=%s step=transport error=%d\n", platform_board_name(), rc);
+	else
 		rc = setup();
 	while (!rc) {
 		pthread_mutex_lock(&lock);

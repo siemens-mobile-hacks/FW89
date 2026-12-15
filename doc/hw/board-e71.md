@@ -48,6 +48,20 @@ The E71 doesn't have the EL71's external LM2733 boost or its EXTBOOST_EN gate.
 | 4 | Not every E71 has the BC85 model tag at 0x3E000: a tester's E71 (BC85 v0300, stock firmware model record `E71` / `BENQ-SIEMENS` at 0x8FC70) has 0xFF there; the clean E71v45 backup has `E71`. fw89img accepts such a base by its model record. | tester's backup `E71_(Password_Boot)_2026-12-14_23-55-17_From_00.bin` (not committed) |
 | 5 | On the tester's E71 a 16-byte buffered program (0xE9) over an A half that already held data timed out: closing a sieffs journal (`3333 0400 4c450000` at 0x393C2E0, `3333` to `0000`) logged `data: program at 0x213c2f0: timeout` twice. The two writes lost in the session before were the same kind (a directory entry next to one already in its A half, and a journal close). Whether the setup or the program timed out wasn't logged. FW89 now changes such words with single-word programs, as the stock does (nor-flash.md fact 37). | E71 hardware run 2 (2026-12-14) |
 
+## Bluetooth
+
+The E71 has the EL71's BRF6150, wired the same way, and FW89 drives it with
+the EL71 sequence unchanged ([bluetooth.md](bluetooth.md)). Only the local
+name differs (`FW89 E71`).
+
+| # | Fact | Source |
+|---|---|---|
+| 6 | Sheet51 "BLUETOOTH Solution 2" (5100-5199): BRF6150 D5100. HCI_RX (E4) = BT_TX from USART1 TXD, HCI_TX (E5) = BT_RX to USART1_RXD, HCI_RTS (E7) = BT_CTS to USART1_CTS, HCI_CTS (E8) = BT_RTS from USART1_RTS. NSHUT_DOWN (E3) = BT_RESET. SLOW_CLK_IN (F6) = CLK32. XTALP_FAST_CLK_IN (E2) = BT_SIN26M through C5122/R5122. IO0_EXT_CLK_REQ_OUT (D7) = BT_VCXOEN. PCM: AUD_IN/OUT/CLK/FSYNC = BT_PCM_IN/OUT/CLK/SYNC on I2S1_TX/RX/CLK0/WA0. Supplies VDD_BT and VDD_BT_RF2, I/O at 2.65V. TX_DEBUG goes to SW_TP5114. | `TD_Repair_E71 Diagram Set_R1.0.pdf` p25 (sheet51), schematic |
+| 7 | PMIC D1300 ("MOZART"): OUTPORT (N14) drives BT_RESET; VRF3 (C14) gives VDD_BT through XG1335; BT_VCXOEN goes to SLEEP2_N (M2). On sheet10 CLK32 is DSPIN0 (F3), as the shared ELKA include says. | same PDF p10 (sheet13) and p7 (sheet10), schematic |
+| 8 | Stock E71v45 starts the controller as the EL71 does ([bluetooth.md](bluetooth.md), "Stock EL71 v45 start"): at 2.4108 s `CGU_CON2` 2000E123 → 2100E123 (`CLK32K_EN`), PMIC 0x58 = 02, USART1 CLC 0x200, BG 9, FDV 0x16B (115200 baud) with RTS/CTS (FCCON 0x713), then 0x58 = 02, 06. The emulator's `siemens-e71` has no BRF6150, so CTS never comes: the stock retries at 2.6195 s and 2.8224 s, then leaves reset low. USART1 code at PCs A04BCC34–A04BD15C, A04BA0B8–A04BA1C4. | stock E71v45, `emu.py start --device siemens-e71 --trace-io USART1,PMIC,CGU --trace-time`, 2026-12-15, from stock code (trace) |
+| 9 | Hardware ID straps (sheet10): MOB_TYPE1 R1041, TYPE3 R1053 and TYPE4 R1046 100K to 2.65V; TYPE2 R1049, HW_DET_BLUETOOTH R1055 and HW_DET_BAND_SEL R1052 100K to GND. ID 400 + 13 = 413, as the bsp says; the Bluetooth strap is 0, as on the EL71 (board-el71.md fact 60). HW_DET_FM-Radio (DIF_HD) has R1015 100K to 2.65V. Whether the stock gates Bluetooth on the strap was not checked; the prototype's own strap reading is unknown (FW89 reads only TYPE1–4). | same PDF p7 (sheet10), schematic |
+| 10 | The owner's prototype E71 (hwid 413) has stock firmware with Bluetooth: its sw45 backup matches the clean E71v45 everywhere from 0x20000 to 0x2000000 except 0x30000–0x8FFFF (per-phone blocks), so it runs the code of fact 8; its sw37 backup has the Bluetooth menu strings too. Neither backup's FFS (Data, Cache, Config) holds a Bluetooth pairing or settings file, so they don't show whether Bluetooth was ever used. | `tmp/E71 prototype  351776010757029_sw45.bin`, `…_sw37.bin` (not committed), compared by 64 KiB block; `sieffs IMAGE tree` on copies |
+
 ## Limits of validation
 
 The shared ELKA bus timings, card detect polarity, backlight gate

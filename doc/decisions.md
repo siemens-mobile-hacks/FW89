@@ -2957,6 +2957,13 @@ The first network profile is PAN User over an authenticated, encrypted Classic
 connection to a tethering phone. Keep the PIN transient. Test on a private
 virtual network before physical trials. See [Bluetooth](bluetooth.md).
 
+*Amended 2026-12-15:* Bluetooth works on the owner's EL71. The E71 has the same BRF6150 on the
+same USART1 pins, PMIC OUTPORT reset and CLK32 slow clock, and its stock firmware starts it the
+same way ([hw/board-e71.md](hw/board-e71.md#bluetooth)), so the E71 gets the same controls and
+driver with no E71-specific step (its local name is `FW89 E71`). Each start writes one result
+line (`bluetooth: controller ready …` or `bluetooth: start failed … step=…`) to the normal log,
+so a release image's `dmesg.log` shows it; the `fw89 bt` commands stay debug-only.
+
 ## D95. Flash images answer the bootcore's service hook
 
 The EL71's bootcore runs a flasher's keyless loader only when the firmware

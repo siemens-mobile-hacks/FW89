@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* EL71 TI BRF6150, doc/hw/bluetooth.md. USART0 remains the console. */
+/* EL71 and E71 TI BRF6150, doc/hw/bluetooth.md. USART0 remains the console. */
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -133,8 +133,8 @@ void hal_bt_close(void) {
 }
 
 int hal_bt_open(void) {
-	if (!fw89_board_is(FW89_PHONE_EL71)) {
-		hal_log(HAL_LOG_ERR, "bt: open refused, board is not el71");
+	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_E71)) {
+		hal_log(HAL_LOG_ERR, "bt: open refused, board has no BRF6150");
 		return -ENODEV;
 	}
 	if (active)
