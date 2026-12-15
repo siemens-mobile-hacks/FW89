@@ -279,11 +279,14 @@ static bool g_mounted;
 /* /dev/data exists: also with an unknown layout, which only an erase may write. */
 static bool g_registered;
 
-static int mount_single(const char *point, bool format) {
-	char options[48];
-	snprintf(options, sizeof(options), "layout=%s,name=%s%s",
+/* trust_blank: every block was just erased to completion here (reset()), so the format need not
+ * erase them again; never for a region found erased at boot, which a cut erase may have left. */
+static int mount_single(const char *point, bool format, bool trust_blank) {
+	char options[64];
+	snprintf(options, sizeof(options), "layout=%s,name=%s%s%s",
 	        fw89_board_is(FW89_PHONE_S75) ? "sgold2" : "elka",
-	        g_layout == FLASHMAP_LEGACY_FFS ? "FFS" : "FFS_0", format ? ",format" : "");
+	        g_layout == FLASHMAP_LEGACY_FFS ? "FFS" : "FFS_0", format ? ",format" : "",
+	        trust_blank ? ",trustblank" : "");
 	return nx_mount(DATA_DEV, point, "sieffs", 0, options);
 }
 
@@ -319,7 +322,7 @@ static int reset(void) {
 				syslog(LOG_ERR, "data: erase: %s busy %d, nothing erased\n", point, ret);
 				while (i--) {
 					if ((g_layout == FLASHMAP_STOCK ? mount_one(&b->stock_ffs[i]) :
-					                                  mount_single("/data", false)) < 0)
+					                                  mount_single("/data", false, false)) < 0)
 						g_mounted = false;
 				}
 				return ret;
@@ -342,14 +345,14 @@ static int reset(void) {
 	if (ret < 0)
 		goto fail;
 	storage_progress_phase(FW89_STORAGE_PHASE_FORMAT);
-	ret = mount_single(FORMAT_POINT, true);
+	ret = mount_single(FORMAT_POINT, true, true);
 	if (!ret)
 		ret = nx_umount2(FORMAT_POINT, 0);
 	g_layout = FLASHMAP_SINGLE;
 	/* Check the new volume in an independent mount. */
 	storage_progress_phase(FW89_STORAGE_PHASE_CHECK);
 	if (!ret)
-		ret = mount_single(FORMAT_POINT, false);
+		ret = mount_single(FORMAT_POINT, false, false);
 	if (!ret)
 		ret = nx_umount2(FORMAT_POINT, 0);
 	if (ret < 0)
@@ -406,7 +409,7 @@ int fw89_data_mount(void) {
 		return ret;
 	}
 	const struct flashmap_data *map = flashmap_data();
-	ret = mount_single("/data", g_layout == FLASHMAP_ERASED);
+	ret = mount_single("/data", g_layout == FLASHMAP_ERASED, false);
 	if (ret < 0) {
 		syslog(LOG_ERR, "data: FAIL mount sieffs %d\n", ret);
 		return ret;

@@ -175,7 +175,7 @@ new file mode 100644
 index 0000000000..4e96f2668a
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1432 @@
+@@ -0,0 +1,1439 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -207,6 +207,9 @@ index 0000000000..4e96f2668a
 + *   forceformat          format before mounting
 + *   ro                   mount read only: nothing is written, not even what
 + *                        the mount would repair
++ *   trustblank           format a block that reads erased without erasing
++ *                        it: only right after the caller erased every block
++ *                        to completion itself
 + *
 + * Memory: the record index, eight bytes a slot; the blocks' states; and a
 + * piece buffer for each file open for writing.
@@ -1127,6 +1130,10 @@ index 0000000000..4e96f2668a
 +      else if (!strcmp(token, "ro"))
 +        {
 +          cfg->readonly = 1;
++        }
++      else if (!strcmp(token, "trustblank"))
++        {
++          cfg->trust_blank = 1;
 +        }
 +      else if (!strncmp(token, "layout=", 7))
 +        {
