@@ -126,6 +126,17 @@ interrupt is masked, because on the EL71 the detect level follows the card's pow
 whose detect needs card power (EL71, fact 13) MMC_VCC_EN stays on while the slot is empty, so an
 inserted card can raise the line.
 
+## Measured on hardware
+
+- **24 MHz on the owner's EL71** (RAM boot, 2026-12-14, a 30250 MiB SDHC card, CID AD LS
+  USD00). The probe's check chose 24 MHz (`storaged: … sdhc clock 24000000`).
+  - `fw89 card raw 8192` gave 2712, 2712 and 2730 KiB/s, about the emulator's 2767 KiB/s.
+  - `fw89 card sum` read a 125,822,593-byte MP3 at 2049–2051 KiB/s through vfat, twice, both
+    times with CRC-32 E35DB644: the same as the PC's copy of the file.
+  - After about 250 MB read, `card info` still showed clock 24000000, retries 0 and errors 0.
+
+  So the 24 MHz clock is confirmed on this phone and card; writes at 24 MHz weren't tested.
+
 ## Measured in the emulator
 
 Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
@@ -134,7 +145,7 @@ Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
   (fact 3).
 - Recovery89-style probe and 31-block DMA, 2026-12-13, debug emulator directory card.
   The 4 MiB reads in `test/emu/card_test.py` measured the following KiB/s before and
-  after the change. Both runs used the phone clock. Physical device rates are unmeasured.
+  after the change. Both runs used the phone clock. For the EL71 on hardware, see "Measured on hardware" above.
 
   | Board | FAT at 12 MHz | FAT at 24 MHz | Raw at 12 MHz | Raw at 24 MHz |
   |---|---:|---:|---:|---:|
