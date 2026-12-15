@@ -72,6 +72,10 @@ static const struct hal_cfi_chip *chip_at(uint32_t addr) {
 	return NULL;
 }
 
+const struct hal_cfi_chip *flashmap_chip(uint32_t addr) {
+	return chip_at(addr);
+}
+
 int flashmap_init(void) {
 	const struct fw89_board_region *data = region_at(fw89_board()->data_start);
 	uint32_t addr = fw89_board()->data_start, end = fw89_board()->data_start + fw89_board()->data_size;

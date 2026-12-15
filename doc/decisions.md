@@ -122,7 +122,7 @@ owner forwards anything worth sending.
 |---|---|---|---|
 | EELITE | 23 % | 35 % | phone-specific EEPROM blocks: calibration, settings |
 | EEFULL | 23 % | 27 % | phone-specific EEPROM blocks: calibration, identity |
-| EXIT | 28 % | 22 % | records of unverified purpose (the S75's include a model string); FW89's anyway |
+| EXIT | 28 % | 22 % | the stock's crash and turn-off log, format in [hw/exit-crashlog.md](hw/exit-crashlog.md) (the model string is in its firmware-info records); FW89's anyway |
 | unnamed region | empty | empty | – |
 | S75 UNUSED region | – | empty | – |
 
@@ -3219,20 +3219,67 @@ crashes kept across the restart and written on the next start; both images.*
   to 128 stack words from sp and the ring's 2 KiB before the panic into `.sram_noinit` (internal
   SRAM), then, at NuttX's final panic step, up to 6 KiB of its dump; a magic and a CRC-32 cover the
   8.9 KiB record. The writer turns a valid record into `crash-<n>.log` (the last 4 kept) and logs
-  `logs: crash report …` in `dmesg.log`.
+  `logs: crash report …` in `dmesg.log`. A flash image also writes it to the EXIT region at
+  the panic (the crash writer, below).
 - **A panic still stops the phone** (owner, 2026-12-15; D83 unchanged): no restart on any phone.
-  It prints `crash: report kept in SRAM, stopped`; the PMIC watchdog then switches the phone off
-  (hw/watchdog.md, "FW89's policy") and the SRAM record is lost with the power. **So a panic's
-  report does not survive today.** The record code stays as the input of a flash crash writer.
+  A flash image writes the record to the EXIT region and prints
+  `crash: report written to EXIT, seq <n>, <n> bytes in <us> us (…), stopped` (or `crash: exit
+  record written to EXIT, seq <n>, no room for the report …` or `crash: report not written to
+  EXIT: <why>`); the PMIC watchdog then switches the phone off (hw/watchdog.md, "FW89's policy"). A RAM
+  boot has no crash writer and prints `crash: report kept in SRAM (no crash writer in a RAM boot),
+  stopped`: its report is lost with the power.
   A restart (`hal_scu_reset()`, which keeps SRAM: the stock passes its restart record there,
   watchdog.md fact 31) was tried and worked in the emulator on the S75 and S68, but was refused:
   the EL71's restart must first switch off VBOOST, which also feeds the flash LED, over the PMIC's
   locked I2C (not possible from a panic), and the owner wants no restart on a crash on any phone.
-- **Open, owner deciding:** writing the record to the crashlog flash region (A0FC0000–A0FFFFFF)
-  from RAM with interrupts off, the block unlocked only there, erased in advance at boot; the next
-  start would copy it to `crash-<n>.log`. Not implemented. The risks to weigh: the region shares a
-  partition with the running code (nor-flash.md fact 7), and the panic may interrupt a flash
-  operation in progress.
+- **The crash writer: the stock's EXIT log** (*owner, 2026-12-15: a crash stops the phone, the
+  report survives the power-off; amended 2026-12-15: in the stock's EXIT region and format, not
+  in a region of FW89's own*). The stock's crash and turn-off log (EXIT, A3FC0000 256 KiB in A
+  halves on the EL71, E71 and S68, A3FE0000 128 KiB on the S75; [hw/exit-crashlog.md](hw/exit-crashlog.md))
+  is read and written with **siesexit** (MIT, own repo, submodule `third_party/siesexit`; its
+  doc/stock-exit.md has the format). Its board facts are the boards' `EXIT` region and
+  `[exit] layout`, in `fw89_board()` at run time (one image serves two boards). The crashlog region
+  at A0FC0000 (`kind = "crashlog"`) goes back to unused: nothing writes it any more, the map keeps
+  it so the map hashes and region ids stay. Flash images with `/data` only (`platform/logs/exitlog.c`
+  policy, `exitflash.c` flash glue, `hal/src/cfi/cfi_crash.c`); RAM boots, NSH and the S66 have
+  none (`tools/ramboot/check_flash_writes.py` refuses `exitlog_*`, `exitflash_*`, `siesexit_*`,
+  `hal_cfi_crash_*` and `cfi_exit_*` in a RAM-boot image).
+  - *Records:* every FW89 write is one the stock accepts: nothing its walker treats as corrupt or
+    as a reason to erase, and at least its boot free threshold (0xFDC bytes) left. A crash is an
+    exit record (kind 3, type 7 with code 0x203/0x205/0x206 and the stock's FILE text for a CPU
+    fault, type 2 for an assertion or `hal_panic`, ExitString `Address: 0x<pc>`), preceded by a
+    firmware-info record when FW89's differs from the last one (FW89 version, git id with
+    `-dirty`/`-debug`, build time, board, project `FW89`), and followed by the SRAM report as kind
+    0x89 parts (≤ 255-byte records with sequence, index, count, length and CRC-32, siesexit's
+    payload API). Short of room, only the exit record is written.
+  - *At the panic* (`PANIC_KERNEL_FINAL`, after the dump): siesexit's append with callbacks only
+    (no malloc, no locks, bounded stack), the program and erase steps in SRAM with IRQ and FIQ
+    masked; EXIT is mapped uncached, so the MMU stays on. `hal_cfi_writable()` accepts EXIT only
+    while the writer has it open, and the routines refuse any address outside it; EEFULL, which
+    shares the S75's last bank, is never touched. A panic inside a NOR-driver command waits up to
+    1 s for the chip's partitions (an interrupted `/data` operation), then writes. It never erases.
+  - *At the next start* (the `logs` thread, once `/data/logs` exists): every unchecked FW89 exit
+    record (status F8) becomes `crash-<n>.log` from its parts (or from SRAM, or a short file from
+    the exit record alone) with the dmesg line `logs: crash report /data/logs/crash-<n>.log from
+    EXIT seq <n>: <task> pc <pc> <where>`, and the record and its parts are marked checked (F0):
+    they stay in EXIT, as the stock keeps its own. Then a turn-off record (type 1, `TurnOff!`, the
+    PMIC's reason with the stock's texts), FW89's firmware info if it changed, and the stock's
+    compaction when the free space is below the stock's threshold plus one crash. A summary line
+    `logs: EXIT <n> crash(es) copied, turn-off seq …, firmware info …, … bytes free` follows. A region
+    the stock would not accept is formatted (block header only). The start-time writer shares the
+    NOR with sieffs: its short programs (SRAM routines, IRQs masked for one program) refuse while
+    the driver is busy and retry. A compaction's erase (about 1 s on the phone) goes through the
+    ordinary driver with IRQs on, like sieffs's own erases: EXIT is not in a code partition, but
+    it shares a read-while-write partition with the end of `/data` (and EEFULL, read only at
+    start), so the erase holds `/data`'s MTD lock (`fw89_data_hold()`) and sieffs neither reads
+    nor writes that partition meanwhile (hw/nor-flash.md facts 7, 15). Only the panic-time writer
+    keeps IRQs off, and it never erases.
+  - *Stock compatibility:* the stock boots on an EXIT that FW89 wrote, lists FW89's records, and
+    appends its own (EL71 in the emulator). The stock's compaction keeps only unchecked exit
+    records, so checked FW89 reports (and the stock's own checked exits) go when it compacts.
+  - *Tests:* siesexit `make test` (NOR simulator, a power cut at every program and erase, a model
+    of the stock's checks after each step, the user's dumps); FW89 `test_exitlog`; emulator
+    `test/emu/logs_test.py` on the EL71, S75 and S68.
 - **An assertion in an ordinary thread** (`assert`, `DEBUGASSERT`, `hal_panic` there): NuttX
   doesn't panic but ends the thread's task, which for FW89's services is `fw89_main` with all its
   threads; the `logs` kernel thread lives on and writes the report (with the dump from the ring)

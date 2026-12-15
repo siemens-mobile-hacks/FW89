@@ -16,7 +16,7 @@ FW89_DIR := $(TOPDIR)/../fw89
 INCLUDES += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/hal/regs
 INCLUDES += -I$(FW89_DIR)/bsp/lib/gen -I$(FW89_DIR)/platform/include
 INCLUDES += -I$(FW89_DIR)/siegsm/hal/include -I$(FW89_DIR)/siegsm/platform/include
-INCLUDES += -I$(FW89_DIR)/platform/power
+INCLUDES += -I$(FW89_DIR)/platform/power -I$(FW89_DIR)/siesexit/include
 # nshlib's internal headers, in the apps tree, for os/nuttx/adapters/shell.c (D100).
 ifeq ($(CONFIG_NSH_LIBRARY),y)
 INCLUDES += -I$(TOPDIR)/../apps/nshlib -I$(TOPDIR)/../apps/include
@@ -109,6 +109,15 @@ CHIP_ASRCS += flash_id.S flash_otp.S
 CHIP_CSRCS += flashmap.c
 CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
+# The crash writer into the stock's EXIT log (platform/exitlog.h, siesexit; D101): flash images
+# with /data only, never a RAM boot.
+ifneq ($(CONFIG_FW89_RAMBOOT),y)
+ifeq ($(CONFIG_FS_SIEFFS),y)
+VPATH += $(FW89_SRC)/siesexit/src
+CHIP_CSRCS += cfi_crash.c exitlog.c exitflash.c siesexit.c
+CFI_OBJS += cfi_crash$(OBJEXT)
+endif
+endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c lagtrace.c gfxstats.c
 # The debug console's shell (platform/shell.h).

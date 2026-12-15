@@ -28,6 +28,10 @@ int flashmap_init(void);
 /* The data region for reading only, without a probe: for a chip FW89 can't drive (a command
  * set other than Intel's, as AMD's 0002). No chip is known, so every program and erase fails. */
 int flashmap_init_readonly(void);
+/* The probed chip under addr, or NULL (none probed, or flashmap_init_readonly()): the crash
+ * writer's chip (platform/exitlog.h), the one under EXIT. */
+struct hal_cfi_chip;
+const struct hal_cfi_chip *flashmap_chip(uint32_t addr);
 /* The data region; valid after flashmap_init() succeeded. */
 const struct flashmap_data *flashmap_data(void);
 

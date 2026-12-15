@@ -299,6 +299,10 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
     for layer in ('hal', 'platform'):
         sync_tree(ROOT / 'third_party/siegsm' / layer, fw89 / 'siegsm' / layer,
                   tree / 'sync/siegsm' / layer)
+    # The EXIT log library (D101): its source and header, compiled by the chip's Make.defs.
+    for part in ('src', 'include'):
+        sync_tree(ROOT / 'third_party/siesexit' / part, fw89 / 'siesexit' / part,
+                  tree / 'sync/siesexit' / part)
     sync_tree(ROOT / 'os/nuttx', fw89 / 'os/nuttx', tree / 'sync/os')
     sync_tree(gen, fw89 / 'gen', tree / 'sync/gen')
     sync_tree(ROOT / 'third_party/bsp/lib/gen', fw89 / 'bsp/lib/gen', tree / 'sync/bsp')

@@ -208,6 +208,18 @@ bool hal_pmic_wdt_poll(void) {
 	return done;
 }
 
+HAL_RAMFUNC bool hal_pmic_wdt_poll_sram(void) {
+	uint32_t now = STM_TIM0;
+
+	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
+		stopped = true;
+	if (stopped || now - wadog_last_us < HAL_PMIC_WDT_PERIOD_US)
+		return false;
+	GPIO_PIN(FW89_GPIO_PM_WADOG) ^= GPIO_DATA;
+	wadog_last_us = now;
+	return true;
+}
+
 bool hal_pmic_wdt_lease(uint32_t us) {
 	hal_irqstate_t irq = hal_irq_save();
 	uint32_t now = hal_stm_us();

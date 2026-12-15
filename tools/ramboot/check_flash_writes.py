@@ -60,6 +60,11 @@ DENIED = [
     r'up_progmem\w*',          # NuttX's on-chip flash programming interface
     r'\w*mtd_(?:erase|bwrite|write)_flash\w*',
     r'(?:fw89_)?crashlog_(?:write|save|erase)\w*',
+    r'exit(?:log|flash)_\w+',   # the crash writer into EXIT (platform/exitlog.h, D101): flash images only
+    r'siesexit_\w+',           # its library (third_party/siesexit)
+    r'hal_cfi_crash_\w+',      # its SRAM routines (hal/src/cfi/cfi_crash.c)
+    r'cfi_exit_\w+',           # and the NOR driver's EXIT allowance
+    r'hal_cfi_exit_\w+',       # and its run-time EXIT erase
     r'stock_code_\w+',         # stock routines copied from the fullflash (doc/stock-code.md)
 ]
 DENIED_RE = re.compile('|'.join(f'(?:{d})' for d in DENIED))

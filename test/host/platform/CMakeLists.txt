@@ -253,3 +253,15 @@ target_compile_options(test_logring PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wsh
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_logring PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_logring COMMAND test_logring)
+
+# The crash log in EXIT (platform/exitlog.h, D101) over siesexit, checked by its stock model.
+set(SIESEXIT "${FW89_ROOT}/third_party/siesexit")
+add_executable(test_exitlog test_exitlog.c "${FW89_ROOT}/platform/logs/exitlog.c"
+	"${SIESEXIT}/src/siesexit.c" "${SIESEXIT}/tests/stock_model.c")
+set_target_properties(test_exitlog PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_exitlog PRIVATE "${FW89_ROOT}/platform/include"
+	"${SIESEXIT}/include" "${SIESEXIT}/tests")
+target_compile_options(test_exitlog PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_exitlog PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_exitlog COMMAND test_exitlog)

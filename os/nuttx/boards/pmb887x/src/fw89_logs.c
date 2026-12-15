@@ -11,9 +11,11 @@
  *
  * The crash report: a panic notifier copies the registers, the stack near sp, the ring's last
  * 2 KiB and then NuttX's dump (up to 6 KiB) into .sram_noinit with a CRC. A fatal panic still
- * stops the phone (D83) and the PMIC switches it off, so that copy is lost with the power; it is
- * the input for a flash crash writer (D101, open). An assertion that only ends its task leaves
- * this kernel thread running, which saves the report as crash-<n>.log within a second.
+ * stops the phone (D83) and the PMIC switches it off; a flash image first writes an exit record and
+ * the report into the stock's EXIT log (platform/exitlog.h, siesexit), and this thread copies it to
+ * crash-<n>.log at the next start and marks it checked, as the stock does; it also logs the last
+ * turn-off there. A RAM boot has no crash writer. An assertion that only ends its task leaves this
+ * kernel thread running, which saves the report within a second.
  */
 #include <nuttx/config.h>
 
@@ -43,7 +45,14 @@
 
 #include <platform/logring.h>
 #include <platform/logs.h>
+#ifndef CONFIG_FW89_RAMBOOT
+#include <board.h>
+#include <hal/cfi.h>
+#include <platform/exitlog.h>
+#include <platform/pmic.h>
+#endif
 
+#include "fw89_data.h"
 #include "fw89_logs.h"
 
 #define DMESG        PLATFORM_LOG_DIR "/dmesg.log"
@@ -248,8 +257,13 @@ int platform_log_flush(void) {
 
 /* --- Crash reports ------------------------------------------------------------------------- */
 
-static uint32_t crash_crc(void) {
-	return logring_crc32(0, (const uint8_t *)&g_crash + 8, sizeof(g_crash) - 8);
+static uint32_t crash_crc(const struct crash_record *c) {
+	return logring_crc32(0, (const uint8_t *)c + 8, sizeof(*c) - 8);
+}
+
+static bool crash_valid(const struct crash_record *c) {
+	return c->magic == CRASH_MAGIC && c->crc == crash_crc(c) && c->before_len <= CRASH_BEFORE &&
+	       c->dump_len <= CRASH_DUMP && c->stack_words <= CRASH_STACK;
 }
 
 
@@ -260,7 +274,7 @@ static void crash_dump(void) {
 
 static void crash_seal(void) {
 	g_crash.magic = CRASH_MAGIC;
-	g_crash.crc = crash_crc();
+	g_crash.crc = crash_crc(&g_crash);
 }
 
 static void crash_fill(const struct panic_notifier_s *p, bool fatal) {
@@ -295,6 +309,89 @@ static void crash_fill(const struct panic_notifier_s *p, bool fatal) {
 	crash_seal();
 }
 
+#ifndef CONFIG_FW89_RAMBOOT
+/* --- EXIT (platform/exitlog.h) --------------------------------------------------------------- */
+
+/* The image header (tools/fw89img/README.md): version, git id, flags. */
+extern const uint8_t _fw89_header[];
+
+static uint32_t header32(unsigned off) {
+	const uint8_t *p = _fw89_header + off;
+	return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* FW89's firmware info (exitlog.h): version, git id, build time, project, board. */
+static void exit_info(const char *info[SIESEXIT_INFO_STRINGS]) {
+	static char version[24], git[24], built[24];
+	static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+	static const char date[] = __DATE__, time[] = __TIME__;
+	uint32_t v = header32(0x48), flags = _fw89_header[0x50];
+	int month = 0;
+
+	snprintf(version, sizeof(version), "FW89 %lu.%lu.%lu", (unsigned long)(v >> 24),
+	        (unsigned long)((v >> 16) & 0xFF), (unsigned long)(v & 0xFFFF));
+	snprintf(git, sizeof(git), "%08lx%s%s", (unsigned long)header32(0x4C),
+	        flags & 1 ? "-dirty" : "", flags & 2 ? "-debug" : "");
+	for (int i = 0; i < 12; i++)
+		if (!strncmp(date, months + 3 * i, 3))
+			month = i + 1;
+	/* "Dec 15 2026" and "12:34:56" as the stock writes its build time: 20261215T123456 */
+	snprintf(built, sizeof(built), "%.4s%02d%02dT%.2s%.2s%.2s", date + 7, month,
+	        atoi(date + 4), time, time + 3, time + 6);
+	info[0] = version;
+	info[1] = git;
+	info[2] = built;
+	info[3] = EXITLOG_PROJECT;
+	info[4] = fw89_board()->name;
+}
+
+/* At the panic, after the report is sealed: everything static, the stack may be short. */
+static void exit_crash(void) {
+	static struct exitflash x;
+	static struct siesexit_exit e;
+	static struct exitlog_crash out;
+	const char *info[SIESEXIT_INFO_STRINGS];
+	const struct exitlog_fault f = {
+	        .log = g_crash.before,
+	        .log_len = g_crash.before_len,
+	        .regs = g_crash.regs,
+	        .cpsr = g_crash.regs[REG_CPSR],
+	        .time = g_crash.rt_s,
+	        .counter = g_crash.up_ms,
+	        .task = g_crash.task,
+	        .where = g_crash.where,
+	        .pid = (uint16_t)g_crash.pid,
+	        .stack = g_crash.stack,
+	        .stack_words = g_crash.stack_words,
+	};
+
+	exit_info(info);
+	exitlog_fault(&e, &f);
+	int err = exitflash_open(&x, true);
+	if (err == 0)
+		err = exitlog_write_crash(&x.f, info, &e, &g_crash, sizeof(g_crash), &out);
+	else
+		out.step = "flash";
+	if (err == 0 && out.report)
+		syslog(LOG_EMERG,
+		        "crash: report written to EXIT, seq %u, %lu bytes in %lu us (waited %lu us, %lu "
+		        "wdt toggles, %lu programs), stopped\n",
+		        out.seq, (unsigned long)sizeof(g_crash), (unsigned long)x.write_us,
+		        (unsigned long)x.wait_us, (unsigned long)x.toggles, (unsigned long)x.programs);
+	else if (err == 0)
+		syslog(LOG_EMERG,
+		        "crash: exit record written to EXIT, seq %u, no room for the report (%lu bytes "
+		        "free) in %lu us, stopped\n",
+		        out.seq, (unsigned long)out.free, (unsigned long)x.write_us);
+	else
+		syslog(LOG_EMERG,
+		        "crash: report not written to EXIT: %s %d (flash: %s %s at 0x%08lx sr 0x%04x) "
+		        "after %lu us, stopped\n",
+		        out.step, err, x.step, x.err ? hal_cfi_strerror(x.err) : "ok",
+		        (unsigned long)x.addr, x.sr, (unsigned long)x.write_us);
+}
+#endif
+
 static int panic_cb(struct notifier_block *nb, unsigned long action, void *data) {
 	const struct panic_notifier_s *p = data;
 	(void)nb;
@@ -306,8 +403,12 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 	crash_dump();
 	crash_seal();
 	/* No restart (D101, owner 2026-12-15): the phone stops as D83 says and the PMIC switches it
-	   off, so this report is lost with the power. It is kept for a flash crash writer. */
-	syslog(LOG_EMERG, "crash: report kept in SRAM, stopped\n");
+	   off. The crash writer keeps the report in EXIT for the next start. */
+#ifdef CONFIG_FW89_RAMBOOT
+	syslog(LOG_EMERG, "crash: report kept in SRAM (no crash writer in a RAM boot), stopped\n");
+#else
+	exit_crash();
+#endif
 	return 0;
 }
 
@@ -359,21 +460,21 @@ static void put_ring(int fd, const uint8_t *raw, uint32_t n) {
 	}
 }
 
-/* With g_lock held and the directory there. */
-static void crash_write(void) {
-	char path[48], stamp[LOGFMT_STAMP_MAX];
+/* With g_lock held and the directory there; the file's path in path. 0 or a negative errno. */
+static int crash_write(const struct crash_record *c, char *path, size_t path_size) {
+	char stamp[LOGFMT_STAMP_MAX];
 	unsigned n = crash_number();
-	const struct crash_record *c = &g_crash;
 
-	snprintf(path, sizeof(path), PLATFORM_LOG_DIR "/crash-%u.log", n);
+	snprintf(path, path_size, PLATFORM_LOG_DIR "/crash-%u.log", n);
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 	if (fd < 0) {
-		syslog(LOG_ERR, "logs: %s failed %d\n", path, -errno);
-		return;
+		int err = -errno;
+		syslog(LOG_ERR, "logs: %s failed %d\n", path, err);
+		return err;
 	}
 	stamp[logfmt_stamp(c->up_ms, c->rt_s, stamp) - 1] = '\0';
 	put_text(fd, "FW89 crash report\ntime: %s\nkind: %s\ntask: %s pid %ld\nwhere: %s\n", stamp,
-	        c->fatal ? "panic (restarted)" : "assertion in a thread", c->task, (long)c->pid,
+	        c->fatal ? "panic (the phone stopped)" : "assertion in a thread", c->task, (long)c->pid,
 	        c->where);
 	put_text(fd, "pc %08lx lr %08lx sp %08lx cpsr %08lx\n", (unsigned long)c->regs[REG_PC],
 	        (unsigned long)c->regs[REG_LR], (unsigned long)c->regs[REG_SP],
@@ -395,16 +496,151 @@ static void crash_write(void) {
 	put_ring(fd, c->before, c->before_len);
 	put_text(fd, "\ndump:\n");
 	put_ring(fd, c->dump, c->dump_len);
-	close(fd);
-	syslog(LOG_WARNING, "logs: crash report %s: %s pc %08lx %s\n", path, c->task,
-	        (unsigned long)c->regs[REG_PC], c->where);
+	return close(fd) < 0 ? -errno : 0;
 }
 
+#ifndef CONFIG_FW89_RAMBOOT
+/* An exit record without a usable report (one that didn't fit, or the stock's own): crash-<n>.log
+ * with what the record holds. */
+static int exit_write(const struct siesexit_exit *e, uint16_t seq, const char *why, char *path,
+        size_t path_size) {
+	unsigned n = crash_number();
+
+	snprintf(path, path_size, PLATFORM_LOG_DIR "/crash-%u.log", n);
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+	if (fd < 0) {
+		int err = -errno;
+		syslog(LOG_ERR, "logs: %s failed %d\n", path, err);
+		return err;
+	}
+	put_text(fd, "FW89 crash report\nfrom: the EXIT record seq %u only (%s)\n", seq, why);
+	put_text(fd, "type: %u code 0x%04x time %lu counter %lu\nfile: %.32s\ntext: %.32s\n", e->type,
+	        e->code, (unsigned long)e->time, (unsigned long)e->counter, e->file, e->text);
+	put_text(fd, "pc %08lx cpsr %08lx\n", (unsigned long)e->regs[15], (unsigned long)e->cpsr);
+	for (int i = 0; i < 16; i += 4)
+		put_text(fd, "r%-2d %08lx %08lx %08lx %08lx\n", i, (unsigned long)e->regs[i],
+		        (unsigned long)e->regs[i + 1], (unsigned long)e->regs[i + 2],
+		        (unsigned long)e->regs[i + 3]);
+	return close(fd) < 0 ? -errno : 0;
+}
+
+static const char *exit_why(int err) {
+	switch (err) {
+		case SIESEXIT_ERR_NOTFOUND:
+			return "no report";
+		case SIESEXIT_ERR_PARTIAL:
+			return "report incomplete";
+		case SIESEXIT_ERR_CRC:
+			return "report damaged";
+		default:
+			return "report unreadable";
+	}
+}
+
+/*
+ * Once per start, with g_lock held and the directory there (platform/exitlog.h): every unchecked
+ * crash in EXIT becomes crash-<n>.log (from its report, else from SRAM, else from the record) and
+ * is marked checked; then compaction if needed, FW89's firmware info and the turn-off record.
+ */
+static void exit_boot(void) {
+	static struct exitflash x;
+	struct siesexit_scan s;
+	struct siesexit_exit e;
+	uint32_t pos = 0, off, damaged = 0, copied = 0;
+	uint16_t seq;
+	char path[48];
+	bool formatted;
+
+	if (exitflash_open(&x, false) < 0) {
+		syslog(LOG_WARNING, "logs: EXIT: no crash log on this flash\n");
+		return;
+	}
+	x.hold = fw89_data_hold;
+	if (siesexit_scan(&x.f, &s) == 0)
+		damaged = s.flags & SIESEXIT_F_UNSAFE & ~SIESEXIT_F_CRASH_LOW;
+	int ret = exitlog_boot_open(&x.f, &s, &formatted);
+	if (formatted)
+		syslog(LOG_WARNING, "logs: EXIT damaged (flags 0x%lx), %s\n", (unsigned long)damaged,
+		        ret < 0 ? "erase failed" : "erased");
+	if (ret < 0) {
+		syslog(LOG_ERR, "logs: EXIT unusable: %d (flash: %s %s at 0x%08lx)\n", ret, x.step,
+		        x.err ? hal_cfi_strerror(x.err) : "ok", (unsigned long)x.addr);
+		return;
+	}
+	struct crash_record *c = malloc(sizeof(*c));
+	while (exitlog_next_unchecked(&x.f, &s, &pos, &off, &seq, &e) > 0) {
+		if (e.type != SIESEXIT_TYPE_TURNOFF) {
+			uint32_t len = 0;
+			int pr = c ? siesexit_read_payload(&x.f, &s, EXITLOG_KIND, seq, c, sizeof(*c), &len)
+			           : SIESEXIT_ERR_NOSPC;
+			if (pr == 0 && (len != sizeof(*c) || !crash_valid(c)))
+				pr = SIESEXIT_ERR_CRC;
+			bool sram = g_crash.magic == CRASH_MAGIC && crash_valid(&g_crash) && g_crash.fatal;
+			if (pr == 0) {
+				if (crash_write(c, path, sizeof(path)) < 0)
+					continue;
+				syslog(LOG_WARNING, "logs: crash report %s from EXIT seq %u: %s pc %08lx %s\n",
+				        path, seq, c->task, (unsigned long)c->regs[REG_PC], c->where);
+				if (sram && g_crash.crc == c->crc)
+					g_crash.magic = 0;
+			} else if (sram) {
+				if (crash_write(&g_crash, path, sizeof(path)) < 0)
+					continue;
+				syslog(LOG_WARNING, "logs: crash report %s from SRAM (EXIT seq %u: %s): %s pc %08lx\n",
+				        path, seq, exit_why(pr), g_crash.task, (unsigned long)g_crash.regs[REG_PC]);
+				g_crash.magic = 0;
+			} else {
+				if (exit_write(&e, seq, exit_why(pr), path, sizeof(path)) < 0)
+					continue;
+				syslog(LOG_WARNING, "logs: crash report %s from the EXIT record seq %u (%s): %.32s %.32s\n",
+				        path, seq, exit_why(pr), e.file, e.text);
+			}
+			copied++;
+		}
+		ret = siesexit_mark(&x.f, &s, seq, EXITLOG_KIND, SIESEXIT_ST_CHECKED);
+		if (ret < 0)
+			syslog(LOG_ERR, "logs: EXIT seq %u not marked checked: %d (flash: %s %s)\n", seq, ret,
+			        x.step, x.err ? hal_cfi_strerror(x.err) : "ok");
+	}
+	free(c);
+
+	const struct pmic_boot *pb = pmic_boot_info();
+	struct siesexit_exit turnoff;
+	uint32_t up_ms, rt_s;
+	const char *info[SIESEXIT_INFO_STRINGS];
+	struct exitlog_boot b;
+	uint8_t *buf = malloc(SIESEXIT_COMPACT_BUF);
+
+	stamps(&up_ms, &rt_s);
+	exitlog_turnoff(&turnoff, pmic_turnoff_decode(pb->turnoff), rt_s);
+	turnoff.counter = up_ms;
+	exit_info(info);
+	ret = buf ? exitlog_boot_finish(&x.f, &s, info, pb->turnoff_read ? &turnoff : NULL,
+	                    sizeof(struct crash_record), buf, SIESEXIT_COMPACT_BUF, &b)
+	          : -ENOMEM;
+	free(buf);
+	if (ret == -ENOMEM) {
+		syslog(LOG_ERR, "logs: EXIT: no memory for the turn-off record\n");
+		return;
+	}
+	syslog(ret < 0 ? LOG_ERR : LOG_INFO,
+	        "logs: EXIT %u crash%s copied, turn-off seq %u %s (%d), firmware info %s (%d), %s, "
+	        "%lu bytes free\n",
+	        (unsigned)copied, copied == 1 ? "" : "es", b.turnoff_seq,
+	        pb->turnoff_read ? turnoff.text : "unknown", b.turnoff,
+	        b.info == 0 ? "written" : b.info == 1 ? "unchanged" : "failed", b.info,
+	        b.compacted == 1 ? "compacted" : b.compacted == 0 ? "not compacted" : "compaction failed",
+	        (unsigned long)b.free);
+}
+
+#endif
+
 static void crash_check(void) {
+	char path[48];
+
 	if (g_crash.magic != CRASH_MAGIC)
 		return;
-	if (g_crash.crc != crash_crc() || g_crash.before_len > CRASH_BEFORE ||
-	        g_crash.dump_len > CRASH_DUMP || g_crash.stack_words > CRASH_STACK) {
+	if (!crash_valid(&g_crash)) {
 		g_crash.magic = 0;
 		syslog(LOG_WARNING, "logs: a crash report in SRAM failed its check, dropped\n");
 		return;
@@ -420,15 +656,28 @@ static void crash_check(void) {
 		crash_dump();
 		up_irq_restore(flags);
 	}
-	crash_write();
+	if (crash_write(&g_crash, path, sizeof(path)) == 0)
+		syslog(LOG_WARNING, "logs: crash report %s: %s pc %08lx %s\n", path, g_crash.task,
+		        (unsigned long)g_crash.regs[REG_PC], g_crash.where);
 	g_crash.magic = 0;
 }
 
 static int writer(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
+	bool flash_done = false;
+
 	for (;;) {
 		nxmutex_lock(&g_lock);
+#ifndef CONFIG_FW89_RAMBOOT
+		if (!flash_done && (g_dir_ok || platform_log_dir() == 0)) {
+			g_dir_ok = true;
+			flash_done = true;
+			exit_boot();
+		}
+#else
+		(void)flash_done;
+#endif
 		crash_check();
 		uint32_t now = uptime_ms();
 		uint32_t pending = g_ring.head - g_pos;

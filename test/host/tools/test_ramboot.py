@@ -305,10 +305,13 @@ class PageCrcs(unittest.TestCase):
 class FlashWrites(unittest.TestCase):
     def test_deny_list(self):
         for name in ('hal_boot_ebu', 'flash_set_rcr', 'up_progmem_write', 'crashlog_write',
-                     'stock_code_foo'):
+                     'exitflash_open', 'exitlog_write_crash', 'siesexit_append',
+                     'hal_cfi_crash_program', 'hal_cfi_exit_erase', 'hal_cfi_crash_ready',
+                     'cfi_exit_open', 'stock_code_foo'):
             self.assertTrue(check.DENIED_RE.fullmatch(name), name)
         for name in ('hal_boot_ebu_ram', 'hal_pmic_allowed', 'dsp_stream_at', 'fw89_data_mount',
-                     'sd_write', 'hal_boot_flash_id', 'hal_cfi_program', 'flashmap_erase'):
+                     'sd_write', 'hal_boot_flash_id', 'hal_cfi_program', 'flashmap_erase',
+                     'crash_check', 'hal_pmic_wdt_poll_sram', 'exit_boot'):
             self.assertFalse(check.DENIED_RE.fullmatch(name), name)
         for name in ('hal_cfi_program', 'hal_cfi_init', 'cfi_write_buffer', 'flashmap_erase'):
             self.assertTrue(check.WRITERS_RE.fullmatch(name), name)

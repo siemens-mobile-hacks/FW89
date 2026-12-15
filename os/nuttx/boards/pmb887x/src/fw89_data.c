@@ -96,6 +96,13 @@ static bool writable(uint32_t off, size_t len) {
 	return !g_readonly;
 }
 
+void fw89_data_hold(bool on) {
+	if (on)
+		nxmutex_lock(&g_data_mtd.lock);
+	else
+		nxmutex_unlock(&g_data_mtd.lock);
+}
+
 static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
 	struct data_mtd *d = (struct data_mtd *)dev;
 	const struct flashmap_data *map = flashmap_data();

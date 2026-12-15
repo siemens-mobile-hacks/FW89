@@ -20,6 +20,14 @@
  * ran out or hal_pmic_wdt_stop() it never toggles again.
  */
 bool hal_pmic_wdt_poll(void);
+/*
+ * The same from SRAM with interrupts masked, calling nothing in flash: for code that runs while
+ * the flash partition FW89 runs from reads status (the crash writer, hal/cfi.h).
+ */
+#ifdef __arm__
+__attribute__((long_call))
+#endif
+bool hal_pmic_wdt_poll_sram(void);
 
 /*
  * Lets hal_pmic_wdt_poll() serve for the next us microseconds (the watchdog policy in

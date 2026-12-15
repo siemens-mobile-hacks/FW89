@@ -34,6 +34,14 @@ HAL_CFI_FN void cfi_irq_restore(uint32_t cpsr);
  * with cfi_amd_allowed() instead of the Intel/ST rule. */
 HAL_CFI_FN void cfi_set_amd(uint32_t addr);
 
+/* Non-zero while a command sequence holds IRQ masked (cfi_irq_mask() without its restore yet):
+ * a panic seen then came from inside the driver, with the chip possibly half-way through. */
+HAL_CFI_FN uint32_t cfi_in_sequence(void);
+
+/* cfi.c, flash images: lets hal_cfi_writable() accept the EXIT region [start, start + size)
+ * (cfi_crash.c only, IRQ and FIQ masked); size 0 closes it again. */
+HAL_CFI_FN void cfi_exit_open(uint32_t start, uint32_t size);
+
 /* cfi_amd.c */
 /* Whether hal_cfi_put() may send value to addr on an AMD chip, by the command sequence the cycle
  * belongs to; window keeps the two chip selects' sequences apart. */

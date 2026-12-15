@@ -1,0 +1,368 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The crash writer's flash side (hal/cfi.h hal_cfi_crash_*, doc/decisions.md D101): programs and
+ * erases in the board's EXIT region (fw89_board()->exit_start, exit_size; doc/hw/exit-crashlog.md)
+ * and nowhere else. Flash images only: tools/ramboot/check_flash_writes.py refuses these in a
+ * RAM-boot image, and the build leaves this file out of RAM boots and the S66.
+ *
+ * EXIT shares its read-while-write partition with EEFULL and the end of /data, not with code
+ * (doc/hw/nor-flash.md fact 7). Each call still runs entirely from SRAM, with no switch tables or
+ * library calls, IRQ and FIQ masked, the MMU and the D-cache off (everything is mapped one to one)
+ * and the PMIC watchdog served by hal_pmic_wdt_poll_sram(): at a panic nothing else is certain.
+ * Every store goes through hal_cfi_put(), which accepts EXIT only while cfi_exit_open() is set,
+ * and only after this file's own check of the address.
+ */
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <board.h>
+#include <hal/cfi.h>
+#include <hal/wdt.h>
+#include <pmb887x.h>
+
+#include "cfi-internal.h"
+
+#define CMD_LOCK_CONFIRM 0x01
+#define CMD_ERASE        0x20
+#define CMD_WORD_EXT     0x40
+#define CMD_WORD_PERF    0x41
+#define CMD_CLEAR_STATUS 0x50
+#define CMD_LOCK_SETUP   0x60
+#define CMD_READ_STATUS  0x70
+#define CMD_CONFIRM      0xD0
+#define CMD_BUFFER_EXT   0xE8
+#define CMD_BUFFER_PERF  0xE9
+#define CMD_READ_ARRAY   0xFF
+
+#define PSR_IF          0xC0u
+#define SCTLR_MMU_DCACHE 0x5u
+
+#define SETUP_POLLS        100000u
+#define MIN_PROGRAM_US     10000u
+
+struct session {
+	const struct hal_cfi_chip *chip;
+	struct hal_cfi_crash *out;
+	uint32_t cpsr, sctlr, t0;
+	uint32_t start, size; /* EXIT */
+	bool panic;
+};
+
+static inline __attribute__((always_inline)) uint32_t now_us(void) {
+	return STM_TIM0;
+}
+
+static inline __attribute__((always_inline)) bool in_log(
+        const struct session *s, uint32_t addr, uint32_t len) {
+	return len && s->size && addr >= s->start && len <= s->size &&
+	       addr - s->start <= s->size - len;
+}
+
+/*
+ * IRQ and FIQ masked, D-cache cleaned and invalidated, MMU and D-cache off, in one asm block: a
+ * store between the clean and the switch would stay dirty in the cache and be lost.
+ */
+static HAL_RAMFUNC void enter(struct session *s) {
+	uint32_t cpsr, sctlr, tmp;
+
+	__asm__ volatile("mrs %0, cpsr\n"
+	                 "orr %2, %0, #0xC0\n"
+	                 "msr cpsr_c, %2\n"
+	                 "1: mrc p15, 0, APSR_nzcv, c7, c14, 3\n"
+	                 "bne 1b\n"
+	                 "mov %2, #0\n"
+	                 "mcr p15, 0, %2, c7, c10, 4\n"
+	                 "mrc p15, 0, %1, c1, c0, 0\n"
+	                 "bic %2, %1, %3\n"
+	                 "mcr p15, 0, %2, c1, c0, 0\n"
+	                 "nop\n"
+	                 "nop\n"
+	                 : "=&r"(cpsr), "=&r"(sctlr), "=&r"(tmp)
+	                 : "I"(SCTLR_MMU_DCACHE)
+	                 : "cc", "memory");
+	s->cpsr = cpsr;
+	s->sctlr = sctlr;
+	cfi_exit_open(s->start, s->size);
+}
+
+/* Back as before: the D-cache was off meanwhile, so it starts empty. */
+static HAL_RAMFUNC int leave(struct session *s, int err) {
+	uint32_t zero = 0;
+
+	cfi_exit_open(0, 0);
+	__asm__ volatile("mcr p15, 0, %0, c7, c6, 0\n"
+	                 "mcr p15, 0, %1, c1, c0, 0\n"
+	                 "nop\n"
+	                 "nop\n"
+	                 :
+	                 : "r"(zero), "r"(s->sctlr)
+	                 : "memory");
+	s->out->op_us = now_us() - s->t0;
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(s->cpsr) : "memory");
+	return err;
+}
+
+static HAL_RAMFUNC void serve(struct session *s) {
+	if (hal_pmic_wdt_poll_sram())
+		s->out->toggles++;
+}
+
+/* Waits in status mode until SR.7; 0 on timeout. */
+static HAL_RAMFUNC uint16_t wait_ready(struct session *s, uint32_t addr, uint32_t timeout_us) {
+	uint32_t t0 = now_us();
+
+	for (;;) {
+		uint16_t sr = cfi_get(addr);
+		s->out->sr = sr;
+		if (sr & HAL_CFI_SR_READY)
+			return sr;
+		if (now_us() - t0 > timeout_us)
+			return 0;
+		serve(s);
+	}
+}
+
+static HAL_RAMFUNC int fail(struct session *s, uint8_t step, uint32_t addr, int err) {
+	s->out->step = step;
+	s->out->addr = addr;
+	return err;
+}
+
+/* Ends a command: its status decoded, errors cleared, the partition back to read array. */
+static HAL_RAMFUNC int finish(struct session *s, uint8_t step, uint32_t addr, uint16_t sr) {
+	int err = sr & HAL_CFI_SR_READY ? hal_cfi_decode_status(sr) : HAL_CFI_ERR_TIMEOUT;
+
+	if (!(sr & HAL_CFI_SR_READY))
+		return fail(s, step, addr, err);
+	if (err)
+		hal_cfi_put(addr, CMD_CLEAR_STATUS);
+	hal_cfi_put(addr, CMD_READ_ARRAY);
+	return err ? fail(s, step, addr, err) : 0;
+}
+
+/*
+ * The checks before anything reaches the bus: an Intel/ST chip that holds EXIT, the range inside
+ * one EXIT block, and no command sequence of the driver left half-way.
+ */
+static HAL_RAMFUNC int check(struct session *s, uint32_t addr, uint32_t len, uint32_t *block,
+        uint32_t *block_size) {
+	const struct hal_cfi_chip *c = s->chip;
+
+	if (!c || (c->cmdset != HAL_CFI_CMDSET_INTEL_EXT && c->cmdset != HAL_CFI_CMDSET_INTEL_PERF))
+		return fail(s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_NOCHIP);
+	if (!s->size || s->start < c->base || s->size > c->size || s->start - c->base > c->size - s->size)
+		return fail(s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_NOCHIP);
+	if (!in_log(s, addr, len) || (addr & 1) || (len & 1))
+		return fail(s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_REFUSED);
+	if (hal_cfi_block(c, addr, block, block_size) || !in_log(s, *block, *block_size) ||
+	        addr + len - *block > *block_size)
+		return fail(s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_REFUSED);
+	if (cfi_in_sequence())
+		return fail(s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_SEQUENCE);
+	return 0;
+}
+
+/*
+ * Waits until no partition of the chip is busy, then puts each into read-array mode. Outside a
+ * panic an operation of the NOR driver still running (its thread polls the status) is refused
+ * instead: the caller tries again later.
+ */
+static HAL_RAMFUNC int wait_idle(struct session *s, uint32_t busy_us) {
+	const struct hal_cfi_chip *c = s->chip;
+	uint32_t t0 = now_us();
+
+	if (!s->panic && hal_cfi_busy())
+		return fail(s, HAL_CFI_CRASH_WAIT, c->base, HAL_CFI_ERR_BUSY);
+
+	for (unsigned r = 0; r < c->nparts && r < HAL_CFI_MAX_REGIONS; r++) {
+		for (uint32_t i = 0; i < c->part[r].count; i++) {
+			uint32_t p = c->base + c->part[r].offset + i * c->part[r].size;
+			hal_cfi_put(p, CMD_READ_STATUS);
+			uint32_t spent = now_us() - t0;
+			uint16_t sr = wait_ready(s, p, busy_us > spent ? busy_us - spent : 0);
+			if (!(sr & HAL_CFI_SR_READY)) {
+				s->out->wait_us = now_us() - t0;
+				return fail(s, HAL_CFI_CRASH_WAIT, p, HAL_CFI_ERR_BUSY);
+			}
+			hal_cfi_put(p, CMD_READ_ARRAY);
+		}
+	}
+	s->out->wait_us = now_us() - t0;
+	return 0;
+}
+
+static HAL_RAMFUNC int lock_command(struct session *s, uint32_t block, uint16_t confirm) {
+	hal_cfi_put(block, CMD_CLEAR_STATUS);
+	hal_cfi_put(block, CMD_LOCK_SETUP);
+	hal_cfi_put(block, confirm);
+	hal_cfi_put(block, CMD_READ_STATUS);
+	return finish(s, confirm == CMD_CONFIRM ? HAL_CFI_CRASH_UNLOCK : HAL_CFI_CRASH_LOCK, block,
+	        wait_ready(s, block, MIN_PROGRAM_US));
+}
+
+static HAL_RAMFUNC uint32_t program_timeout(const struct hal_cfi_chip *c, bool words) {
+	uint32_t t = 2 * (words ? c->word_max_us : c->buffer_max_us);
+
+	return t > MIN_PROGRAM_US ? t : MIN_PROGRAM_US;
+}
+
+static HAL_RAMFUNC uint16_t word_at(const uint8_t *src, uint32_t len, uint32_t off) {
+	return off < len ? (uint16_t)(src[off] | (off + 1 < len ? src[off + 1] << 8 : 0xFF00)) : 0xFFFF;
+}
+
+static HAL_RAMFUNC int program_words(
+        struct session *s, uint32_t addr, const uint8_t *src, uint32_t len) {
+	uint16_t cmd = s->chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? CMD_WORD_PERF : CMD_WORD_EXT;
+
+	for (uint32_t off = 0; off < len; off += 2) {
+		uint16_t v = word_at(src, len, off), cur = cfi_get(addr + off);
+		if (cur == v)
+			continue;
+		hal_cfi_put(addr + off, CMD_CLEAR_STATUS);
+		hal_cfi_put(addr + off, cmd);
+		hal_cfi_put(addr + off, v);
+		int err = finish(s, HAL_CFI_CRASH_PROGRAM, addr + off,
+		        wait_ready(s, addr + off, program_timeout(s->chip, true)));
+		if (err)
+			return err;
+	}
+	return 0;
+}
+
+/* One whole write buffer at addr, src's bytes from off on, 0xFF past len. */
+static HAL_RAMFUNC int program_buffer(
+        struct session *s, uint32_t addr, const uint8_t *src, uint32_t len, uint32_t off) {
+	uint32_t words = s->chip->buffer_size / 2u;
+	uint16_t cmd = s->chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? CMD_BUFFER_PERF : CMD_BUFFER_EXT;
+	uint16_t sr = 0;
+
+	hal_cfi_put(addr, CMD_CLEAR_STATUS);
+	hal_cfi_put(addr, cmd);
+	for (uint32_t n = 0; n < SETUP_POLLS && !(sr & HAL_CFI_SR_READY); n++)
+		sr = cfi_get(addr);
+	s->out->sr = sr;
+	if (!(sr & HAL_CFI_SR_READY)) {
+		hal_cfi_put(addr, CMD_READ_ARRAY);
+		return fail(s, HAL_CFI_CRASH_PROGRAM, addr, HAL_CFI_ERR_TIMEOUT);
+	}
+	hal_cfi_put(addr, (uint16_t)(words - 1));
+	for (uint32_t i = 0; i < words; i++)
+		hal_cfi_put(addr + i * 2, word_at(src, len, off + i * 2));
+	hal_cfi_put(addr, CMD_CONFIRM);
+	return finish(s, HAL_CFI_CRASH_PROGRAM, addr,
+	        wait_ready(s, addr, program_timeout(s->chip, false)));
+}
+
+/* What may be programmed: buffers only over blank flash, words only clearing bits. */
+static HAL_RAMFUNC int programmable(struct session *s, uint32_t addr, const uint8_t *src,
+        uint32_t len, uint32_t span, bool words) {
+	for (uint32_t off = 0; off < span; off += 2) {
+		uint16_t cur = cfi_get(addr + off), v = word_at(src, len, off);
+		if (words ? (cur & v) != v : cur != 0xFFFF)
+			return fail(s, HAL_CFI_CRASH_CHECK, addr + off, HAL_CFI_ERR_DIRTY);
+	}
+	return 0;
+}
+
+static HAL_RAMFUNC int verify(struct session *s, uint32_t addr, const uint8_t *src, uint32_t len) {
+	for (uint32_t off = 0; off < len; off += 2) {
+		if (cfi_get(addr + off) != word_at(src, len, off))
+			return fail(s, HAL_CFI_CRASH_VERIFY, addr + off, HAL_CFI_ERR_VERIFY);
+	}
+	return 0;
+}
+
+static HAL_RAMFUNC void session_init(struct session *s, const struct hal_cfi_chip *chip,
+        struct hal_cfi_crash *out, bool panic) {
+	s->chip = chip;
+	s->out = out;
+	s->t0 = now_us();
+	s->start = fw89_board()->exit_start;
+	s->size = fw89_board()->exit_size;
+	s->panic = panic;
+	for (uint32_t i = 0; i < sizeof(*out); i++)
+		((volatile uint8_t *)out)[i] = 0;
+}
+
+HAL_RAMFUNC int hal_cfi_crash_ready(
+        const struct hal_cfi_chip *chip, uint32_t busy_us, bool panic, struct hal_cfi_crash *out) {
+	struct session s;
+	uint32_t block, block_size;
+
+	session_init(&s, chip, out, panic);
+	int err = check(&s, s.start, 2, &block, &block_size);
+	if (err) {
+		out->op_us = now_us() - s.t0;
+		return err;
+	}
+	enter(&s);
+	return leave(&s, wait_idle(&s, busy_us));
+}
+
+HAL_RAMFUNC int hal_cfi_crash_program(const struct hal_cfi_chip *chip, uint32_t addr, const void *src,
+        uint32_t len, bool words, uint32_t busy_us, bool panic, struct hal_cfi_crash *out) {
+	struct session s;
+	const uint8_t *p = src;
+	uint32_t block, block_size, span = len;
+
+	session_init(&s, chip, out, panic);
+	int err = check(&s, addr, len, &block, &block_size);
+	if (!err && !words) {
+		uint32_t buf = chip->buffer_size;
+		span = (len + buf - 1) & ~(buf - 1);
+		if (!buf || (buf & (buf - 1)) || (addr & (buf - 1)) || !in_log(&s, addr, span) ||
+		        addr + span - block > block_size)
+			err = fail(&s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_PARAM);
+	}
+	if (err) {
+		out->op_us = now_us() - s.t0;
+		return err;
+	}
+
+	enter(&s);
+	err = wait_idle(&s, busy_us);
+	if (!err)
+		err = programmable(&s, addr, p, len, span, words);
+	if (!err)
+		err = lock_command(&s, block, CMD_CONFIRM);
+	if (!err) {
+		if (words) {
+			err = program_words(&s, addr, p, len);
+		} else {
+			for (uint32_t off = 0; !err && off < span; off += chip->buffer_size)
+				err = program_buffer(&s, addr + off, p, len, off);
+		}
+		int lerr = lock_command(&s, block, CMD_LOCK_CONFIRM);
+		if (!err)
+			err = lerr;
+	}
+	if (!err)
+		err = verify(&s, addr, p, len);
+	return leave(&s, err);
+}
+
+/* Not an SRAM routine: the ordinary driver's erase, which sleeps with IRQs on (hal/cfi.h). */
+int hal_cfi_exit_erase(const struct hal_cfi_chip *chip) {
+	const struct fw89_board *b = fw89_board();
+	uint32_t block, size;
+	int err = 0;
+
+	if (!b->exit_size)
+		return HAL_CFI_ERR_REFUSED;
+	cfi_exit_open(b->exit_start, b->exit_size);
+	for (uint32_t a = b->exit_start; !err && a - b->exit_start < b->exit_size; a = block + size) {
+		if (hal_cfi_block(chip, a, &block, &size) || block < b->exit_start ||
+		        block + size - b->exit_start > b->exit_size) {
+			err = HAL_CFI_ERR_REFUSED;
+			break;
+		}
+		err = hal_cfi_unlock(chip, block);
+		if (!err)
+			err = hal_cfi_erase(chip, block);
+		int lerr = hal_cfi_lock(chip, block);
+		if (!err)
+			err = lerr;
+	}
+	cfi_exit_open(0, 0);
+	return err;
+}

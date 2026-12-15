@@ -42,6 +42,8 @@
 #define HAL_CFI_ERR_TIMEOUT  (-9)  /* not ready within the CFI maximum time */
 #define HAL_CFI_ERR_VERIFY   (-10) /* read back differs after a successful program */
 #define HAL_CFI_ERR_REFUSED  (-11) /* outside hal_cfi_writable(): nothing was sent */
+#define HAL_CFI_ERR_BUSY     (-12) /* the crash writer: another operation didn't end in time */
+#define HAL_CFI_ERR_DIRTY    (-13) /* the crash writer: the range isn't blank (or only clears bits) */
 
 /* Status register bits. */
 #define HAL_CFI_SR_READY         (1u << 7)
@@ -165,6 +167,56 @@ void hal_cfi_last_status(uint8_t *phase, uint16_t *sr, uint32_t *us);
  * interrupts land while a data partition is busy, independent of the chip's real timing.
  */
 HAL_CFI_FN void hal_cfi_set_min_busy(uint32_t us);
+/*
+ * The crash writer's flash side (doc/decisions.md D101; flash images only, never a RAM boot or
+ * the S66): programs or erases inside the board's EXIT region (fw89_board()->exit_start and
+ * exit_size, doc/hw/exit-crashlog.md) and refuses any other address itself, whatever
+ * hal_cfi_writable() says. Intel/ST chips only.
+ *
+ * Each call runs entirely from SRAM: IRQ and FIQ masked, the D-cache cleaned and the MMU and
+ * D-cache off, no call into flash, the PMIC watchdog served under its lease
+ * (hal_pmic_wdt_poll_sram()). It first waits up to busy_us for every partition of the chip to be
+ * ready and refuses if the NOR driver was stopped inside a command sequence. panic true: an
+ * operation of the /data writer the panic interrupted is waited out; false (a thread at run
+ * time): an operation of the NOR driver in progress is refused with HAL_CFI_ERR_BUSY (its thread
+ * polls the status, which this would end), so the caller tries again later. It unlocks only the
+ * EXIT block it works on and locks it again, and leaves every partition in read-array mode.
+ *
+ * hal_cfi_crash_ready: only the waiting, so that EXIT can be read.
+ * hal_cfi_crash_program: [addr, addr + len) in one erase block. words false: the range must be
+ * blank; addr is aligned to the write buffer and every buffer is programmed whole in one buffered
+ * program, src's tail padded with 0xFF (on the EL71 a buffer is a 1 KiB program region, fact 16).
+ * words true: single-word programs of the words that change, which may only clear bits. Then the
+ * range is read back and compared with src.
+ *
+ * hal_cfi_exit_erase is not one of them: it erases the board's EXIT blocks through the ordinary
+ * driver (hal_cfi_erase(), IRQs on, the thread sleeps), for a thread at run time only. EXIT shares
+ * a read-while-write partition with the end of /data (and EEFULL), so the caller must keep every
+ * other reader of that partition out meanwhile (fw89_data_hold()). Never at a panic.
+ */
+enum {
+	HAL_CFI_CRASH_CHECK = 1,
+	HAL_CFI_CRASH_WAIT,
+	HAL_CFI_CRASH_UNLOCK,
+	HAL_CFI_CRASH_PROGRAM,
+	HAL_CFI_CRASH_LOCK,
+	HAL_CFI_CRASH_VERIFY,
+};
+struct hal_cfi_crash {
+	uint8_t step;     /* HAL_CFI_CRASH_*: where it stopped */
+	uint16_t sr;      /* the last status register read */
+	uint32_t addr;    /* the address of the step that failed */
+	uint32_t wait_us; /* waiting for other operations */
+	uint32_t op_us;   /* the whole call */
+	uint32_t toggles; /* PMIC watchdog toggles meanwhile */
+};
+HAL_CFI_FN int hal_cfi_crash_ready(
+        const struct hal_cfi_chip *chip, uint32_t busy_us, bool panic, struct hal_cfi_crash *out);
+HAL_CFI_FN int hal_cfi_crash_program(const struct hal_cfi_chip *chip, uint32_t addr,
+        const void *src, uint32_t len, bool words, uint32_t busy_us, bool panic,
+        struct hal_cfi_crash *out);
+HAL_CFI_FN int hal_cfi_exit_erase(const struct hal_cfi_chip *chip);
+
 /* Number of operations so far during which a partition was out of read-array mode. */
 HAL_CFI_FN uint32_t hal_cfi_busy_count(void);
 /* Non-zero while an operation keeps a partition out of read-array mode. */

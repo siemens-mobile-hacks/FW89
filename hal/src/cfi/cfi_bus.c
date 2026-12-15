@@ -30,6 +30,7 @@
 
 /* Bit n: the chip behind window n (2 or 4) has AMD's command set. */
 static uint32_t g_amd_windows;
+static volatile uint32_t g_sequence;
 
 HAL_RAMFUNC uint32_t cfi_irq_mask(void) {
 	uint32_t cpsr = 0;
@@ -38,15 +39,21 @@ HAL_RAMFUNC uint32_t cfi_irq_mask(void) {
 	__asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr | PSR_I) : "memory");
 #endif
+	g_sequence++;
 	return cpsr;
 }
 
 HAL_RAMFUNC void cfi_irq_restore(uint32_t cpsr) {
+	g_sequence--;
 #ifdef __arm__
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr) : "memory");
 #else
 	(void)cpsr;
 #endif
+}
+
+HAL_RAMFUNC uint32_t cfi_in_sequence(void) {
+	return g_sequence;
 }
 
 HAL_RAMFUNC uint16_t cfi_get(uint32_t addr) {

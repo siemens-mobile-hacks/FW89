@@ -7,8 +7,10 @@ include $(TOPDIR)/Make.defs
 FW89_DIR := $(TOPDIR)/../fw89
 
 # hal/include for hal/boot.h, boardgen's gen/ for the phone's board.h, platform/include for
-# /dev/keys' events and the flash map. No register headers.
+# /dev/keys' events and the flash map, siesexit for the EXIT log (fw89_logs.c). No register
+# headers.
 CFLAGS += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/platform/include
+CFLAGS += -I$(FW89_DIR)/siesexit/include
 
 CSRCS = pmb887x_board.c fw89_syslog.c pmb887x_input.c
 ifneq ($(CONFIG_PMB887X_SGOLD_DIAG),y)

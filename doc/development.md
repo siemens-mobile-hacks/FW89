@@ -1143,7 +1143,7 @@ Every image (D101) keeps on `/data/logs` (the data drive's `logs` folder in File
 | File | What |
 |---|---|
 | `dmesg.log`, `dmesg.old.log` | the system log: every line the serial console shows except the debug console's replies, stamped `YYYY-MM-DD HH:MM:SS up=S.mmm ` (wall clock UTC, uptime). At 128 KiB `dmesg.log` becomes `dmesg.old.log`. |
-| `crash-<n>.log` | an assertion's report (a panic's is not saved yet, D101): time, task, `file:line`, registers, up to 128 stack words from sp, the 2 KiB of log before it and NuttX's dump. The last 4 are kept. |
+| `crash-<n>.log` | a panic's report (copied from the EXIT region at the start after it; flash images, D101) or an assertion's: time, task, `file:line`, registers, up to 128 stack words from sp, the 2 KiB of log before it and NuttX's dump. The last 4 are kept. |
 | `powerd-charge.log`, `powerd-charge.old.log` | the charging log ([powerd.md](powerd.md#charging-log)) |
 
 What `dmesg.log` holds: syslog (hal_log, NuttX, `syslog()` from interrupts and before the console
@@ -1164,13 +1164,20 @@ debug console; on a release image, which has no console, copy them from the data
 or a PC (OBEX). NSH's own `dmesg` command is not this file (NuttX's RAM log isn't built).
 
 Crashes: a panic (data abort, an assertion in an interrupt or kernel thread) stops the phone as
-before (D83): it prints `crash: report kept in SRAM, stopped` and the PMIC watchdog switches the
-phone off, so the report in SRAM is lost and no `crash-<n>.log` is written; read the dump on the
-serial console. A flash crash writer is open (D101). An assertion in an ordinary thread
+before (D83). A flash image first writes the report to the stock's EXIT log (D101) and prints
+`crash: report written to EXIT, seq <n>, …, stopped` (or `crash: report not written to EXIT:
+<why>`); the PMIC watchdog then switches the phone off. At the next start the `logs` thread copies
+it to `crash-<n>.log`, logs `logs: crash report /data/logs/crash-<n>.log from EXIT seq <n>: …` in
+dmesg.log and marks the record checked; it also adds a turn-off record to EXIT at every start.
+`third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89` (`make -C
+third_party/siesexit build/siesexit-dump`) lists EXIT the way the stock's Exit Info does. A RAM
+boot has no crash writer: its panic report is lost (`crash: report kept in SRAM (no crash writer
+in a RAM boot), stopped`); read the dump on the serial console. An assertion in an ordinary thread
 (`DEBUGASSERT`, `assert`, `hal_panic`) ends its task (`fw89_main`, with every service thread); the
 `logs` thread still writes `crash-<n>.log` within a second (`logs: crash report …` in dmesg.log),
 then the watchdog switches the phone off. `fw89 logs crash` (debug images) makes a data abort;
-`test/emu/logs_test.py` checks that the phone stops.
+`test/emu/logs_test.py` checks that the phone stops, and after two power cycles that
+`crash-1.log` and `crash-2.log` exist and the region is blank again.
 
 ### Debug commands
 
@@ -1215,7 +1222,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 fs fill DIR N SIZE`, `fs rm PATH`, `fs ls DIR`, `fs df [PATH]` | N files `DIR/sNNN`; remove a file or a directory tree; list (`fs: ls NAME SIZE`, then `fs: ls done`); blocks used of `/data` or of PATH's file system (`fs: df blocks <n> used <n> bsize <bytes>`, then `fs: df avail <n>`: blocks a new file may take) |
 | `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin through lib/safefile and, after each, saves its version in the lib/settings namespace `/data/stress/settings`, until reset, printing `fs: stress <version>` after each; after a restart, reads each file and the settings with recovery (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify settings <version> [tmp]\|default\|BAD`, `fs: verify done …`) |
 | `fw89 fs rate SECONDS F` | the stress pattern in a fresh `/data/rate` for SECONDS of phone time, printing the updates in each 5 s window (`fs: rate <s> <n>`, then `fs: rate done <n> in <ms>`) |
-| `fw89 logs flush`, `logs crash` | writes the system log's RAM ring to `/data/logs/dmesg.log` now (`logs: flush <ret>`, 0 when written); `crash` (debug images) stores to an unmapped address: a data abort, the panic, and the phone stops (D101, "Logs on the phone" above) |
+| `fw89 logs flush`, `logs crash` | writes the system log's RAM ring to `/data/logs/dmesg.log` now (`logs: flush <ret>`, 0 when written); `crash` (debug images) stores to an unmapped address: a data abort, the panic, the report to the crashlog flash region, and the phone stops (D101, "Logs on the phone" above) |
 | `fw89 card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
 | `fw89 card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |
 | `fw89 card tree DIR` | Every file under DIR (on `/card` or `/data`, single spaces allowed) with its size and CRC-32, and every folder: `card: tree <size> <crc> <path under DIR>`, `card: tree dir <path>`, then `card: tree done <files>` (T6.2) |

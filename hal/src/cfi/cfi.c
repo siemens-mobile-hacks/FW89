@@ -64,6 +64,13 @@ static HAL_ALWAYS_INLINE void irq_restore(uint32_t cpsr) {
 /* The board's data region, out of its descriptor in the flash (hal_cfi_probe()): this check runs
  * while a die is busy. */
 static uint32_t data_start, data_size;
+/* Set only by the crash writer (cfi_crash.c) for the time of one call, IRQ and FIQ masked. */
+static uint32_t g_exit_start, g_exit_size;
+
+HAL_RAMFUNC void cfi_exit_open(uint32_t start, uint32_t size) {
+	g_exit_start = start;
+	g_exit_size = size;
+}
 #endif
 
 #ifdef CFI_S66
@@ -110,6 +117,9 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 	}
 	return false;
 #else
+	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
+	        addr - g_exit_start <= g_exit_size - len)
+		return true;
 	return addr >= data_start && len <= data_size && addr - data_start <= data_size - len;
 #endif
 }
@@ -190,6 +200,10 @@ const char *hal_cfi_strerror(int err) {
 			return "verify failed";
 		case HAL_CFI_ERR_REFUSED:
 			return "outside the writable flash";
+		case HAL_CFI_ERR_BUSY:
+			return "flash busy";
+		case HAL_CFI_ERR_DIRTY:
+			return "not blank";
 		default:
 			return "unknown error";
 	}
