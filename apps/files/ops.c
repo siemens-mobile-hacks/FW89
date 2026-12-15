@@ -655,7 +655,7 @@ static void edit(fw89_screen *s, struct files_entry *e) {
 			ext = dot;
 		snprintf(base, sizeof(base), "%.*s", (int)(strlen(e->name) - strlen(ext)), e->name);
 	} else {
-		snprintf(base, sizeof(base), "%s", fw89_tr("files.new_folder"));
+		base[0] = '\0';
 	}
 	ed->ext = strlen(ext);
 	struct fw89_editor_def def = {.title = fw89_tr(e ? "files.rename_title" : "files.new_folder"),

@@ -18,6 +18,7 @@ struct ui_editor {
 	int (*count)(const char *, unsigned *, unsigned *);
 	char *title, *ext;
 	unsigned ext_len;
+	bool opened_empty; /* the left softkey cancels while the field is empty */
 	struct ui_mtfield f; /* the field */
 	/* objects while in front */
 	int8_t star_down; /* * is down and no hold has come: its release opens the sheet */
@@ -47,6 +48,9 @@ static void redraw(fw89_screen *s) {
 	ui_strset(&s->pill, mt_mode_label(m));
 	if (s->header)
 		lv_label_set_text(lv_obj_get_child(s->header, -1), s->pill);
+	bool cancel = e->opened_empty && m->len == 0;
+	ui_strset(&s->sk_left, ui_tr(cancel ? "ui.cancel" : "ui.done"));
+	s->sk_icon = cancel ? FW89_ICON_X : FW89_ICON_CHECK;
 	ui_strset(&s->sk_right, ui_tr(m->len ? "ui.clear" : "ui.back"));
 	ui_screen_refresh_chrome(s);
 	ui_changed();
@@ -109,11 +113,15 @@ void ui_editor_tick(fw89_screen *s) {
 		redraw(s);
 }
 
-static void save(fw89_screen *s) {
+static void save(fw89_screen *s, bool soft) {
 	struct ui_editor *e = ed_of(s);
 	char text[MT_TEXT_MAX + 64];
 	const char *why = NULL;
 	mt_commit(&e->m);
+	if (soft && e->opened_empty && e->m.len == 0) {
+		fw89_screen_pop(s);
+		return;
+	}
 	snprintf(text, sizeof(text), "%s%s", e->m.text, e->ext ? e->ext : "");
 	if (!e->done || e->done(s, text, &why)) {
 		fw89_screen_pop(s);
@@ -195,7 +203,7 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		case FW89_ROLE_SOFT_LEFT:
 		case FW89_ROLE_CENTER:
 			if (press)
-				save(s);
+				save(s, k->role == FW89_ROLE_SOFT_LEFT);
 			return true;
 		default:
 			return false;
@@ -208,7 +216,9 @@ static void editor_build(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	fw89_title(s, e->title);
 	fw89_title_pill(s, mt_mode_label(&e->m));
-	fw89_softkeys(s, ui_tr("ui.done"), FW89_ICON_CHECK, ui_tr(e->m.len ? "ui.clear" : "ui.back"));
+	bool cancel = e->opened_empty && e->m.len == 0;
+	fw89_softkeys(s, ui_tr(cancel ? "ui.cancel" : "ui.done"), cancel ? FW89_ICON_X : FW89_ICON_CHECK,
+	        ui_tr(e->m.len ? "ui.clear" : "ui.back"));
 	s->body = UI_BODY_EDITOR;
 }
 
@@ -228,5 +238,6 @@ fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, 
 	e->title = ui_strdup(def->title);
 	e->ext = ui_strdup(def->ext);
 	e->ext_len = ext_len;
+	e->opened_empty = !def->text || !def->text[0];
 	return ui_screen_push_with(app, &editor_def, ctx, e);
 }
