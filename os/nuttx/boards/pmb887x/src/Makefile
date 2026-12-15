@@ -16,9 +16,9 @@ CSRCS += pmb887x_power.c
 endif
 
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
-CSRCS += fw89_sgold_storage.c pmb887x_power.c
+CSRCS += fw89_sgold_storage.c fw89_storage_progress.c pmb887x_power.c
 else ifeq ($(CONFIG_FS_SIEFFS),y)
-CSRCS += fw89_data.c
+CSRCS += fw89_data.c fw89_storage_progress.c
 endif
 
 ifeq ($(CONFIG_FS_FAT),y)

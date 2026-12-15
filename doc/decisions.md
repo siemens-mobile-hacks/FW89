@@ -3144,6 +3144,22 @@ phones never ask at start, unlike the S66: they format an erased region
 themselves, and an unknown layout still mounts nothing until Erase drives is
 chosen. Tested by `test/emu/erase_drives_test.py`.
 
+*Amended 2026-12-14 (the owner):* on the EL71 the erase takes 157 blocks of
+about 1 s each, up to 4 s ([hw/nor-flash.md](hw/nor-flash.md) fact 4), and the
+screen went dark under a static "please wait". The data layer now erases block by
+block and reports `fw89_storage_progress()` (blocks done of the total, phase
+erase/format/check; `platform/sgold_storage.h`, shared by `fw89_data.c` and the
+S66's `fw89_sgold_storage.c` through `fw89_storage_progress.c`). The screen shows a
+bar, "Erasing n of N blocks", the time left from the UI's measured average (after
+three blocks), then "Formatting…" and "Checking…". The UI asks powerd for its
+existing inhibit (an activity first, so the screen is at the normal level) for the
+whole reset and releases it afterwards, back to what the rest of the UI asked for;
+powerd is unchanged. Each reset ends with one console line,
+`storage: erase timing blocks=… erased=… kib=… erase_ms=… avg_ms=… min_ms=… max_ms=…
+format_ms=… check_ms=… delay_ms=… result=…`, the hardware measurement of fact 4.
+The emulator erases instantly, so the debug console's `fw89 erase-delay MS`
+slows each block for the test, which therefore runs on the debug image.
+
 
 ## D97. Charge-only mode's power state and the charging log
 

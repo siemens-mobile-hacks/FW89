@@ -43,6 +43,7 @@
 #include <platform/sgold_storage.h>
 
 #include "fw89_data.h"
+#include "fw89_storage_progress.h"
 
 #define DATA_DEV "/dev/data"
 #define DATA_PROG 16u
@@ -330,24 +331,35 @@ static int reset(void) {
 	g_layout = FLASHMAP_ERASED;
 	syslog(LOG_WARNING, "data: erasing %lu blocks at 0x%08lx\n", (unsigned long)map->blocks,
 	        (unsigned long)map->start);
-	int ret = data_erase(&g_data_mtd.mtd, 0, map->blocks);
+	storage_progress_begin(map->blocks, map->block >> 10);
+	int ret = 0;
+	for (size_t i = 0; i < map->blocks && ret >= 0; i++) {
+		uint32_t started = storage_progress_ms();
+		ret = data_erase(&g_data_mtd.mtd, (off_t)i, 1);
+		if (ret >= 0)
+			storage_progress_block(started, true);
+	}
 	if (ret < 0)
 		goto fail;
+	storage_progress_phase(FW89_STORAGE_PHASE_FORMAT);
 	ret = mount_single(FORMAT_POINT, true);
 	if (!ret)
 		ret = nx_umount2(FORMAT_POINT, 0);
 	g_layout = FLASHMAP_SINGLE;
 	/* Check the new volume in an independent mount. */
+	storage_progress_phase(FW89_STORAGE_PHASE_CHECK);
 	if (!ret)
 		ret = mount_single(FORMAT_POINT, false);
 	if (!ret)
 		ret = nx_umount2(FORMAT_POINT, 0);
 	if (ret < 0)
 		goto fail;
+	storage_progress_end(0);
 	syslog(LOG_WARNING, "data: erased, one empty volume of %lu blocks\n",
 	        (unsigned long)map->blocks);
 	return 0;
 fail:
+	storage_progress_end(ret);
 	syslog(LOG_ERR, "data: erase FAIL %d\n", ret);
 	return -EIO;
 }

@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: MIT
 """Settings > Storage > Erase drives on an installed SGOLD2 phone, in the emulator.
 
-Installs the release image on a copy of the user's fullflash as the flasher kit does
+Installs the debug image (for fw89 erase-delay) on a copy of the user's fullflash as the flasher kit does
 (tools/flasher_ranges.py), so the stock FFS stays, boots it with the serial console and checks:
   stock:   /data /cache /config are the phone's FFS;
   cancel:  Erase drives, Next, then OK again (not #) erases nothing; Off-softkey cancels;
-  erase:   Next, # erases ("data: erased, one empty volume"), "ui: storage format 0";
+  erase:   Next, # erases ("data: erased, one empty volume"), "ui: storage format 0"; with each
+           block slowed (fw89 erase-delay) and a 5 s backlight, the progress reaches N of N with a
+           time left on the way, the screen stays lit (no "powerd: screen dim|off" while held) and
+           the "storage: erase timing" line follows;
   single:  after a system reset /data is one FW89 volume ("data: /data sieffs");
   again:   Erase drives on that volume works too, and /data is one volume after a reset.
 The instance is always stopped.
@@ -30,6 +33,11 @@ PROMPT = rb'ui: storage settings\.drive_'
 STOCK = rb'data: /data /cache /config the phone\'s FFS'
 SINGLE = rb'data: /data sieffs, \d+ blocks'
 BOOTED = rb'fw89_main: bus OK'
+# Slow enough that the erase outlasts the backlight (5 s, then 5 s dim) on every board.
+DELAY_MS = 120
+PROGRESS = rb'ui: storage progress (\w+) (\d+)/(\d+) left=(-?\d+)'
+TIMING = (rb'storage: erase timing blocks=(\d+) erased=(\d+) kib=\d+ erase_ms=\d+ avg_ms=\d+ '
+          rb'min_ms=\d+ max_ms=\d+ format_ms=\d+ check_ms=\d+ delay_ms=\d+ result=(-?\d+)')
 CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed|data: erase FAIL')
 
 
@@ -89,15 +97,54 @@ def cancel(phone):
     print('cancel: OK twice and Cancel erased nothing', flush=True)
 
 
+def check_progress(phone, label, start):
+    """The progress lines between "held" and "released": rising to N of N, a time left on the way,
+    the screen never dimmed or switched off meanwhile; then the timing line."""
+    log = phone.log()
+    held = need(phone, rb'ui: storage screen held', start, f'{label}: the screen was not held', 5)
+    released = need(phone, rb'ui: storage screen released', held.end(),
+                    f'{label}: the screen was not released', 5)
+    window = log[held.end():released.start()]
+    seen = [(m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4)))
+            for m in re.finditer(PROGRESS, window)]
+    erasing = [p for p in seen if p[0] == b'erase']
+    if not erasing or not any(0 < d < n for _, d, n, _ in erasing):
+        raise Failed(f'{label}: no "Erasing n of N" progress on the way ({len(seen)} lines)')
+    total = erasing[0][2]
+    if [d for _, d, _, _ in erasing] != sorted(d for _, d, _, _ in erasing):
+        raise Failed(f'{label}: the progress went backwards')
+    if not any(left >= 0 for _, _, _, left in erasing):
+        raise Failed(f'{label}: no time left was shown')
+    if not any(d == total == n for _, d, n, _ in seen):
+        raise Failed(f'{label}: the progress never reached {total} of {total}')
+    dark = re.search(rb'powerd: screen (dim|off)', window)
+    if dark:
+        raise Failed(f'{label}: the screen went {dark.group(1).decode()} during the erase')
+    timing = need(phone, TIMING, held.end(), f'{label}: no "storage: erase timing" line', 5)
+    if int(timing.group(1)) != total or int(timing.group(2)) != total or timing.group(3) != b'0':
+        raise Failed(f'{label}: timing line {timing.group(0).decode()} for {total} blocks')
+    print(f'{label}: progress to {total} of {total}, a time left, the screen lit throughout; '
+          f'{timing.group(0).decode()}', flush=True)
+
+
 def erase(phone, label, keys):
+    if not phone.command(f'erase-delay {DELAY_MS}', rb'erase-delay: \d+ ms'):
+        raise Failed(f'{label}: fw89 erase-delay did not answer')
+    if not phone.command('powerd set backlight 5', rb'powerd: set 0'):
+        raise Failed(f'{label}: powerd did not take a 5 s backlight')
     start = open_erase(phone, keys)
     press(phone, 'center')
     need(phone, PROMPT + rb'confirm', start, f'{label}: Next did not ask for #', 20)
     press(phone, 'kp_divide')
     need(phone, PROMPT + rb'wait', start, f'{label}: # did not start the erase', 20)
+    need(phone, rb'ui: storage progress erase \d+/\d+ left=\d+', start,
+         f'{label}: no time left during the erase', 120)
+    phone.shot(f'{label}-progress')
     m = need(phone, rb'ui: storage format (-?\d+)', start, f'{label}: the erase never ended', 900)
     if m.group(1) != b'0':
         raise Failed(f'{label}: the erase returned {m.group(1).decode()}')
+    check_progress(phone, label, start)
+    phone.command('powerd set backlight 30', rb'powerd: set 0')
     need(phone, rb'data: erased, one empty volume of \d+ blocks', start,
          f'{label}: no "data: erased" line')
     need(phone, PROMPT + rb'done', start, f'{label}: no "done" screen')
@@ -115,8 +162,8 @@ def install(board, base, out):
     """The kit's install files on a copy of base, as tools/flasher_ranges.py writes them."""
     images = tomllib.loads((ROOT / 'boards/images.toml').read_text())['image']
     image = next(n for n, i in images.items() if board in i['boards'])
-    img = ROOT / 'build' / image / f'fw89-{image}.img'
-    gen = ROOT / 'build' / image / 'gen' / f'flashmap-{board}.json'
+    img = ROOT / 'build' / f'{image}-debug' / f'fw89-{image}.img'
+    gen = ROOT / 'build' / f'{image}-debug' / 'gen' / f'flashmap-{board}.json'
     private = out / 'private'
     run([sys.executable, str(ROOT / 'tools/flasher_ranges.py'), '--board', board, '--base', str(base),
          '--image', str(img), '--flashmap', str(gen), '--out', str(private)])
@@ -135,14 +182,14 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: erase-drives-<board>)')
-    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--no-build', action='store_true', help='use the existing debug image')
     p.add_argument('--shots', default=str(ROOT / 'tmp/erase-drives-shots'), help='screenshots')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'erase_drives_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
     name = a.name or f'erase-drives-{a.board}'
     failures = []
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:

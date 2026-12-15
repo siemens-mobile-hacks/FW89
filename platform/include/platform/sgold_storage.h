@@ -17,3 +17,19 @@ enum fw89_storage_state fw89_storage_state(void);
  * quiesced. Returns -EBUSY without erasing if a volume is still in use.
  * Restart after success, or on an I/O error after the erase has begun. */
 int fw89_storage_reset(void);
+
+enum fw89_storage_phase {
+	FW89_STORAGE_PHASE_IDLE,
+	FW89_STORAGE_PHASE_ERASE,
+	FW89_STORAGE_PHASE_FORMAT,
+	FW89_STORAGE_PHASE_CHECK
+};
+
+/* fw89_storage_reset()'s progress, safe from any thread: blocks erased of the total, updated per
+ * block; done == total from the format on. IDLE until a first erase; after a reset its last phase
+ * stays until the next begins erasing. */
+void fw89_storage_progress(unsigned *done, unsigned *total, enum fw89_storage_phase *phase);
+
+/* Debug console only (fw89 erase-delay): sleep ms after each block erased, so the emulator's
+ * instant erase (doc/emu-gaps/2026-12-06-cfi-flash-instant-operations.md) can be watched. */
+void fw89_storage_test_delay(unsigned ms);

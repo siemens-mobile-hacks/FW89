@@ -16,6 +16,7 @@
 #include <platform/sgold_storage.h>
 #include <platform/watchdog.h>
 
+#include "erase_eta.h"
 #include "sdk_port.h"
 #include "sgold_format.h"
 #include "ui/core.h"
@@ -44,7 +45,8 @@ bool ui_format_pending(void) {
 	return pending;
 }
 
-static void show(lv_obj_t *panel, int fd, const char *text, const char *left, const char *right) {
+static lv_obj_t *show(
+        lv_obj_t *panel, int fd, const char *text, const char *left, const char *right) {
 	lv_obj_clean(panel);
 	lv_obj_t *title = ui_label(panel, UI_T_CAPTION_STRONG, UI_C_ACCENT, ui_tr("settings.storage"));
 	lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
@@ -68,6 +70,113 @@ static void show(lv_obj_t *panel, int fd, const char *text, const char *left, co
 		;
 	printf("ui: storage %s\n", text);
 	fflush(stdout);
+	return body;
+}
+
+/* Erase drives' wait screen: the bar, "Erasing n of N blocks" and the time left. */
+struct progress {
+	lv_obj_t *fill, *count, *left;
+	struct erase_eta eta;
+	enum fw89_storage_phase phase;
+	unsigned done, total;
+	int32_t left_s;
+	uint32_t at;
+};
+
+#define PROGRESS_MS 250u
+
+static lv_obj_t *centered(lv_obj_t *panel, lv_obj_t *under, int32_t gap) {
+	lv_obj_t *label = ui_label(panel, UI_T_CAPTION, UI_C_TEXT, "");
+	lv_obj_set_width(label, UI_SCREEN_W - 10);
+	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_align_to(label, under, LV_ALIGN_OUT_BOTTOM_MID, 0, gap);
+	return label;
+}
+
+static void progress_show(lv_obj_t *panel, int fd, struct progress *p) {
+	lv_obj_t *body = show(panel, fd, "settings.drive_wait", NULL, NULL);
+	lv_obj_align(body, LV_ALIGN_TOP_MID, 0, 26);
+	lv_obj_t *track = ui_box(panel);
+	lv_obj_set_size(track, UI_SCREEN_W - 20, UI_PROGRESS);
+	lv_obj_set_style_radius(track, 2, 0);
+	ui_set_bg(track, UI_C_LINE, LV_OPA_COVER);
+	lv_obj_align(track, LV_ALIGN_CENTER, 0, 8);
+	p->fill = ui_box(track);
+	lv_obj_set_size(p->fill, 0, UI_PROGRESS);
+	lv_obj_set_style_radius(p->fill, 2, 0);
+	ui_set_bg(p->fill, UI_C_ACCENT, LV_OPA_COVER);
+	p->count = centered(panel, track, 8);
+	p->left = centered(panel, p->count, 2);
+	p->eta = (struct erase_eta){0};
+	p->phase = FW89_STORAGE_PHASE_IDLE;
+	p->done = p->total = 0;
+	p->left_s = -1;
+	p->at = lv_tick_get() - PROGRESS_MS;
+}
+
+static void fill_i(char *buf, size_t len, const char *fmt, unsigned i) {
+	const char *at = strstr(fmt, "{i}");
+	if (!at) {
+		snprintf(buf, len, "%s", fmt);
+		return;
+	}
+	snprintf(buf, len, "%.*s%u%s", (int)(at - fmt), fmt, i, at + 3);
+}
+
+static void progress_update(struct progress *p) {
+	uint32_t now = lv_tick_get();
+	if (now - p->at < PROGRESS_MS)
+		return;
+	p->at = now;
+	unsigned done, total;
+	enum fw89_storage_phase phase;
+	fw89_storage_progress(&done, &total, &phase);
+	int32_t left_s =
+	        phase == FW89_STORAGE_PHASE_ERASE ? erase_eta_left_s(&p->eta, done, total, now) : -1;
+	/* Before this erase begins, the last one's phase is still there. */
+	if ((p->phase == FW89_STORAGE_PHASE_IDLE && phase != FW89_STORAGE_PHASE_ERASE) ||
+	        (phase == p->phase && done == p->done && total == p->total && left_s == p->left_s))
+		return;
+	p->phase = phase;
+	p->done = done;
+	p->total = total;
+	p->left_s = left_s;
+	char text[96], fmt[96];
+	if (phase == FW89_STORAGE_PHASE_ERASE)
+		fill_i(text, sizeof(text), ui_trn("settings.drive_erasing", total, fmt, sizeof(fmt)), done);
+	else
+		snprintf(text, sizeof(text), "%s",
+		        ui_tr(phase == FW89_STORAGE_PHASE_FORMAT ? "settings.drive_formatting"
+		                                                 : "settings.drive_checking"));
+	lv_label_set_text(p->count, text);
+	if (left_s < 0)
+		text[0] = '\0';
+	else if (left_s < 60)
+		snprintf(text, sizeof(text), "%s", ui_tr("settings.drive_left_soon"));
+	else
+		ui_trn("settings.drive_left", (left_s + 59) / 60, text, sizeof(text));
+	lv_label_set_text(p->left, text);
+	int32_t width = (UI_SCREEN_W - 20) * (int32_t)(total ? (done > total ? total : done) : 0) /
+	                (int32_t)(total ? total : 1);
+	lv_obj_set_width(p->fill, width);
+	lv_refr_now(NULL);
+	static const char *const names[] = {"idle", "erase", "format", "check"};
+	printf("ui: storage progress %s %u/%u left=%ld\n", names[phase], done, total, (long)left_s);
+	fflush(stdout);
+}
+
+/* Lit at the normal level, no dim or off, while the drives are erased (powerd's inhibit); then
+ * back to whatever the rest of the UI asked for. */
+static void keep_on(struct bus *bus, bool on) {
+	if (!bus)
+		return;
+	struct powerd_req req = {0};
+	if (on)
+		bus_send(bus, BUS_EP_POWERD, POWERD_REQ_ACTIVITY, &req, sizeof(req));
+	req.value = on || ui_power.inhibit;
+	bus_send(bus, BUS_EP_POWERD, POWERD_REQ_INHIBIT, &req, sizeof(req));
+	printf("ui: storage screen %s\n", on ? "held" : "released");
+	fflush(stdout);
 }
 
 static void *erase(void *arg) {
@@ -82,7 +191,7 @@ static void *erase(void *arg) {
 	return NULL;
 }
 
-static int format(int fd, int wdt) {
+static int format(int fd, int wdt, struct progress *p) {
 	/* Erasing every sector can take longer than the UI watchdog lease. */
 	atomic_store(&result, INT_MAX);
 	pthread_attr_t attr;
@@ -100,8 +209,11 @@ static int format(int fd, int wdt) {
 		struct input_event ev;
 		while (read(fd, &ev, sizeof(ev)) == sizeof(ev))
 			;
+		progress_update(p);
 	}
 	pthread_join(thread, NULL);
+	p->at = lv_tick_get() - PROGRESS_MS;
+	progress_update(p);
 	return atomic_load(&result);
 }
 
@@ -161,10 +273,13 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 				show(panel, fd, "settings.drive_battery", NULL, "settings.drive_off");
 				continue;
 			}
-			show(panel, fd, "settings.drive_wait", NULL, NULL);
+			struct progress progress;
+			progress_show(panel, fd, &progress);
+			keep_on(bus, true);
 			if (!setup)
 				sdk_media_close_index();
-			int ret = format(fd, wdt);
+			int ret = format(fd, wdt, &progress);
+			keep_on(bus, false);
 			printf("ui: storage format %d\n", ret);
 			finished = true;
 			show(panel, fd, !ret ? "settings.drive_done" :

@@ -7,6 +7,7 @@
 #include <nuttx/fs/fs.h>
 
 #include "fw89_sgold_storage.h"
+#include "fw89_storage_progress.h"
 
 #ifdef CONFIG_FS_SIEFFS
 #include <errno.h>
@@ -403,20 +404,32 @@ static int reset(void) {
 	nxmutex_unlock(&bus_lock);
 
 	syslog(LOG_INFO, "sgold: resetting %u sectors\n", pool.count);
-	ret = stock_change(&pool, 0, pool.count * SECTOR, NULL);
+	storage_progress_begin(pool.count, SECTOR >> 10);
+	for (unsigned i = 0; i < pool.count && !ret; i++) {
+		uint32_t started = storage_progress_ms();
+		bool erased = !blank(sector(&pool, i), SECTOR);
+		ret = stock_change(&pool, i * SECTOR, SECTOR, NULL);
+		if (!ret)
+			storage_progress_block(started, erased);
+	}
+	storage_progress_phase(FW89_STORAGE_PHASE_FORMAT);
 	if (!ret)
 		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS ",format");
 	if (!ret)
 		ret = nx_umount2(FORMAT_POINT, 0);
-	if (nxmutex_lock(&bus_lock) < 0)
+	if (nxmutex_lock(&bus_lock) < 0) {
+		storage_progress_end(-EIO);
 		return -EIO;
+	}
 	formatting = 0;
 	nxmutex_unlock(&bus_lock);
 	/* Verify on-flash journal, tree and headers in an independent mount. */
+	storage_progress_phase(FW89_STORAGE_PHASE_CHECK);
 	if (!ret)
 		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS);
 	if (!ret)
 		ret = nx_umount2(FORMAT_POINT, 0);
+	storage_progress_end(ret);
 	if (ret < 0) {
 		syslog(LOG_ERR, "sgold: format failed %d\n", ret);
 		return -EIO;

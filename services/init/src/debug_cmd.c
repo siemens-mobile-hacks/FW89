@@ -19,6 +19,9 @@
 #include <platform/gfxstats.h>
 #include <platform/pmic.h>
 #include <platform/sim.h>
+#if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
+#include <platform/sgold_storage.h>
+#endif
 #include <telephony/telephony.h>
 #include <telephony/sms.h>
 #endif
@@ -515,6 +518,20 @@ static int display_standby_test_cmd(int argc, char *argv[]) {
 	return ret < 0 ? -1 : 0;
 }
 
+#if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
+/* "erase-delay MS": Erase drives sleeps MS after each block (test/emu/erase_drives_test.py). */
+static int erase_delay_cmd(int argc, char *argv[]) {
+	if (argc < 2) {
+		printf("erase-delay: usage: fw89 erase-delay MS\n");
+		return -1;
+	}
+	unsigned ms = (unsigned)strtoul(argv[1], NULL, 0);
+	fw89_storage_test_delay(ms);
+	printf("erase-delay: %u ms\n", ms);
+	return 0;
+}
+#endif
+
 #ifdef FW89_DEBUG
 /* "gfx-stats [reset]": the graphics path's counters since the last reset (platform/gfxstats.h). */
 static int gfx_stats_cmd(int argc, char *argv[]) {
@@ -627,6 +644,9 @@ static const struct {
         {"display-test", display_test, true},
         {"display-info", display_info_cmd, false},
         {"display-standby-test", display_standby_test_cmd, true},
+#if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
+        {"erase-delay", erase_delay_cmd, false},
+#endif
 #ifdef FW89_DEBUG
         {"gfx-stats", gfx_stats_cmd, false},
         {"gfx-proto", gfx_proto_cmd, false},

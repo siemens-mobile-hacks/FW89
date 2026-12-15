@@ -82,7 +82,7 @@ of facts 33 and 34 is `$E start nor-stock-s75a --device siemens-s75+spansion --f
 | 1 | EL71: 0020:8819 (ST M58PR512LE), CFI primary command set 0x0200, PRI v1.4, PRI features 0x7E6. One chip on CS0, A0000000–A3FFFFFF: 256 uniform blocks of 256 KiB; write buffer 1024 bytes (512 words). Four 8 KiB EFA blocks besides. | el71 | FW89 probe (HAL suite `cfi`: `chip 0020:8819 cmdset 0200, 8 partitions of 8192 KiB, buffer 1024 B`); emulator `parts.c`; stock trace (`FLASH` lines) | verified (emulator) |
 | 2 | S75 chip 1: 0089:880D at A0000000–A1FFFFFF, command set 0x0001, PRI v1.3, PRI features 0x400003E6. 255 blocks of 128 KiB, then four 32 KiB parameter blocks at A1FE0000 (top boot); write buffer 64 bytes. | s75 | FW89 probe (`chip 0089:880d cmdset 0001, 16 partitions of 2048 KiB, buffer 64 B`); `parts.c` | verified (emulator) |
 | 3 | S75 chip 2: 0089:881C at A2000000–A3FFFFFF on CS2 ([ebu-sdram.md](ebu-sdram.md) fact 18, BUSCON2 writable): four 32 KiB parameter blocks at A2000000 (bottom boot), then 255 blocks of 128 KiB; write buffer 64 bytes. PRI features 0xA6: no read-while-write partitions (bit 9) and no protection fields (bit 6). | s75 | FW89 probe at A2000000 (HAL suite `cfi`, "second chip"); `parts.c`; emulator `hw partition` lines (one for this chip) | verified (emulator) |
-| 4 | CFI times, typical: EL71 word 64 µs, full buffer 2048 µs, block erase 1024 ms, each at most four times that; S75 (both chips) word 256 µs, buffer 512 µs, block erase 1024 ms. | el71 / s75 | CFI query (FW89 probe diagnostics) | verified (emulator); not measured on hardware |
+| 4 | CFI times, typical: EL71 word 64 µs, full buffer 2048 µs, block erase 1024 ms, each at most four times that; S75 (both chips) word 256 µs, buffer 512 µs, block erase 1024 ms. | el71 / s75 | CFI query (FW89 probe diagnostics) | verified (emulator); not measured on hardware (how: "Not established", the `storage: erase timing` line) |
 | 5 | The PRI partition-region list follows the PRI's protection fields (present only with feature bit 6), the page-mode byte and the synchronous-mode list, and is present only with feature bit 9. Each region gives its partition count and size; PRI v1.4 regions carry 2 more bytes per region and 6 more per erase-block type than v1.3. FW89 takes one partition per chip when the list doesn't cover the chip. | el71, s75 | emulator `intel.c` PRI encoding; FW89 probe agrees with the emulator's `hw partition` lines on both phones | verified (emulator) |
 | 6 | Read-while-write partitions: EL71 eight of 8 MiB (A0000000, A0800000, … A3800000); S75 chip 1 sixteen of 2 MiB; S75 chip 2 one (32 MiB). The emulator keeps a read mode per partition: a partition in status mode reads status while the others read array data. | el71 / s75 | FW89 probe; emulator `--trace 'FLASH*'` lines `<n> hw partition 0x… ... 0x…` (`cfi-flash.c:566`) | verified (emulator) |
 | 7 | With the flash maps of [../architecture.md](../architecture.md) section 4 (map version 2): the apps region (A1000000–A17FFFFF) is EL71 partition 2 and S75 chip-1 partitions 8–11; the data region begins at A1800000, the start of EL71 partition 3 and of S75 chip-1 partition 12. The fw region (A0080000–A0F7FFFF), stock and crashlog lie in the partitions below (EL71 0–1, S75 0–7); the data region's tail shares a partition with EEFULL (EL71 partition 7, A3800000–A3FFFFFF; S75 chip 2). Writing the crashlog would busy a partition FW89 runs from. | el71, s75 | `build/<board>/gen/flashmap.json` against fact 6 | verified |
@@ -248,7 +248,16 @@ only; on hardware every erase adds about a second.
   write guard); implement when a log shows protected FFS sectors (D38 amended 2026-12-11).
 - Whether the owner's dies' PPBs are all erased (fact 32; the stock programs none, fact 34).
 - Program, erase and suspend timing on hardware, and whether erase suspend works with FW89's
-  driver (the emulator can't show it, fact 13).
+  driver (the emulator can't show it, fact 13). **Measuring fact 4's block erase:** Settings →
+  Storage → Erase drives (D96) ends with one serial line,
+  `storage: erase timing blocks=<n> erased=<n> kib=<k> erase_ms=<ms> avg_ms=<ms> min_ms=<ms> max_ms=<ms> format_ms=<ms> check_ms=<ms> delay_ms=<ms> result=<0|-errno>`
+  (`os/nuttx/boards/pmb887x/src/fw89_storage_progress.c`): every block of the data region
+  erased one at a time through `hal_cfi_erase` (unlock, erase, status poll, lock, as FW89 always
+  erases), each timed on the monotonic clock (10 ms tick) with the driver's overhead included.
+  `erased` counts the blocks actually erased (the S66 skips blocks already blank, which aren't
+  timed); `delay_ms` must be 0 (the debug console's `fw89 erase-delay` adds it to every block).
+  In the emulator: `blocks=157 erased=157 kib=256 erase_ms=20410 avg_ms=130 min_ms=130
+  max_ms=130 … delay_ms=120` on the EL71, i.e. ~10 ms a block without the delay (fact 13).
 - Whether a write through a window with WRITE set is really dropped on hardware (fact 10).
 - Whether the S75's chip 2 really has no read-while-write partitions or the emulator's PRI just
   doesn't declare them (fact 3). FW89 never runs code from chip 2, so it doesn't matter yet.

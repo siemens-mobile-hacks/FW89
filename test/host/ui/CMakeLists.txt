@@ -338,6 +338,13 @@ target_link_options(test_multitap PRIVATE ${UI_SANITIZE})
 target_link_libraries(test_multitap PRIVATE fw89_text)
 add_test(NAME ui.test_multitap COMMAND test_multitap)
 
+add_executable(test_erase_eta test_erase_eta.c "${FW89_ROOT}/ui/port/erase_eta.c")
+set_target_properties(test_erase_eta PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_erase_eta PRIVATE "${FW89_ROOT}/ui/port")
+target_compile_options(test_erase_eta PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_erase_eta PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_erase_eta COMMAND test_erase_eta)
+
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)
 add_test(NAME ui.icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_icons.py" --check)
 add_test(NAME ui.pixel_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_pixel_icons.py" --check)
