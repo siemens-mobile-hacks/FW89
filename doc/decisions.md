@@ -3354,8 +3354,9 @@ the backlight off as now.*
 - **Level:** the click has no level setting in the stock; the key tones level still silences it
   (nothing is sent at 0).
 - **RAM boots:** the four values are on the PMIC allow-list for those phones (D38).
-- **Testing:** host tests only so far (`test/host/hal/test_pmic_crash_beep.c`,
-  `test/host/audio/test_audiod.c`); the image link, the emulator and hardware runs are open.
+- **Testing:** host tests (`test/host/hal/test_pmic_crash_beep.c`,
+  `test/host/audio/test_audiod.c`) and the emulator (`test/emu/key_click_test.py`: the three writes
+  in the PMIC trace per key press, on the EL71). The sound on hardware is for the owner.
 
 ## D104. Bit 2's resource is CAPCOM1 CC5 on PM_RINGIN, started as the stock does
 

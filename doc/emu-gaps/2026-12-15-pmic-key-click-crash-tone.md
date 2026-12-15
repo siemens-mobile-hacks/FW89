@@ -51,5 +51,5 @@ sounds like.
 (`qemu/hw/pmic/d1094xx/d1094xx.c`, `d1094xx_click_write`, `d1094xx_click_render`: the tone from
 TONE_LEVEL's frequency, the duration in cycles of it, KEY_CLICK_EN cleared when they have run, a
 cold start after 950 ms idle). Whether the build FW89 tested with already had it was not checked.
-FW89's key press now uses the same generator ([../hw/pmic.md](../hw/pmic.md) fact 42, D103); a
-capture of `fw89 crash-beep` and of a key press on this emulator is still to be made.
+FW89's key press now uses the same generator ([../hw/pmic.md](../hw/pmic.md) fact 42, D103); `test/emu/key_click_test.py` sees the key press's three writes on this emulator; a WAV capture of
+`fw89 crash-beep` and of a key press is still to be made.
