@@ -14,6 +14,7 @@ conclusion that no source states directly. "(unverified)" marks a claim nobody h
 | [emulator.md](emulator.md) | What pmb887x-emu models, how to drive it, known gaps |
 | [emulator-audit.md](emulator-audit.md) | T0.2: the emulator checked with the stock firmware |
 | [emulator-gsm.md](emulator-gsm.md) | S8.1: the GSM model, the built-in cell and the Osmocom network with the stock phones |
+| [el71-research-review.md](el71-research-review.md) | 2026-12-14: the Symbian-port EL71 research checked against FW89 and the stock firmware, with a prioritised list of improvements |
 | [ecosystem.md](ecosystem.md) | The bsp, related projects, file formats, prior art, toolchains |
 
 Hardware facts found while working go to [../hw/](../hw/), emulator problems to
