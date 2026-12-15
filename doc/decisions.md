@@ -3356,3 +3356,25 @@ the backlight off as now.*
 - **RAM boots:** the four values are on the PMIC allow-list for those phones (D38).
 - **Testing:** host tests only so far (`test/host/hal/test_pmic_crash_beep.c`,
   `test/host/audio/test_audiod.c`); the image link, the emulator and hardware runs are open.
+
+## D104. Bit 2's resource is CAPCOM1 CC5 on PM_RINGIN, started as the stock does
+
+*Agent, 2026-12-15: the emulator models CAPCOM PWM; do what the stock's PASIC does for bit 2.*
+
+- **What:** when the audio-routing script's first MONO_CONTROL or STEREO_CONTROL write with bit 2
+  goes out, the route script's vote callback holds the stock's PWM pair ([hw/audio-scripts.md](hw/audio-scripts.md)
+  facts 51, 62): CAPCOM1's timer runs at the stock's rest period (0x32 << 10 us = 51.2 ms) and
+  compare channel 5, the PM_RINGIN pin in output function ALT2, has no compare, so the line stays
+  low. When the last write clears bit 2, the timer stops and the pin is back as it was.
+  `hal/ringin.h` (`hal_ringin_hold()`, `hal_ringin_release()`, `hal_ringin_note()`).
+- **Why:** the stock holds the pair for exactly that time, and its tone player (SRT,
+  [hw/srt.md](hw/srt.md)) changes the period per ringer note while it does. FW89's scripts only
+  reach bit 2 in the call scenarios, so the line is silent today; the primitive is there for
+  the SRT player.
+- **Not bit-exact:** the stock computes the prescaler and reload in capcom_pwm_compute_period
+  (A054D2AC) with the 8:1 input divider and bits 16 and 17 of CLC; their exact register result was
+  not reproduced. FW89 sets RMC = 1 and T0I = 10 (the stock's prescaler count), which gives the
+  same period in the emulator's timer model. `hal_ringin_note()` uses compare mode 3 with the match
+  in the middle of the period; the stock starts compare mode 0. Stock-unverified: whether mode 0
+  with that match gives the note's frequency or half of it.
+- **Testing:** compiled into the EL71 debug image; no test drives bit 2 in the emulator yet.

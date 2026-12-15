@@ -21,6 +21,7 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/pmic_audio.h>
+#include <hal/ringin.h>
 #include <platform/audio_route.h>
 #include <platform/dsp.h>
 
@@ -239,11 +240,21 @@ static int op_ext(void *ctx, unsigned int op, unsigned int value) {
 	return 0;
 }
 
-/* Bit 2 of 42/43 (fact 51): PWM purpose unknown. Log if a script sets it. */
+/*
+ * Bit 2 of 42/43 (fact 51): the stock's PASIC starts the CAPCOM1 CC5 PWM on PM_RINGIN, silent at
+ * its rest period, and stops it when the last of the two registers gives bit 2 up.
+ */
 static void op_vote(void *ctx, bool hold) {
 	(void)ctx;
-	hal_log(HAL_LOG_INFO, "audio: script %s the PASIC resource (not modelled)",
-	        hold ? "holds" : "releases");
+	if (hold) {
+		int ret = hal_ringin_hold();
+
+		if (ret < 0)
+			hal_log(HAL_LOG_ERR, "audio: RINGIN PWM hold failed (%d)", ret);
+	} else {
+		hal_ringin_note(0);
+		hal_ringin_release();
+	}
 }
 
 static const struct rs_ops ops = {
