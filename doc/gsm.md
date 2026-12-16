@@ -143,9 +143,43 @@ both attach entries exceeded the packet block. See
 [TS 44.060 §11.2.16](https://www.etsi.org/deliver/etsi_ts/144000_144099/144060/05.06.00_60/ts_144060v050600p.pdf).
 
 S75 received a downlink mask of 0x3C while using TN4 in the failed A5/0
-attempt on d6fc170. That trace does not establish a two-phase request
-preceded the assignment. The driver still operates one slot. Verify
-the PCU allocation separately from the capability round trip.
+attempt on d6fc170. The original trace lacked PCU allocation logs.
+
+#### Two-phase allocation verified
+
+`gsmnet_access.py --no-build` forces single-block grants on the two
+local PCUs. Each phone confirmed its Packet Resource Request on TN7.
+The test matched the frame and slot to the PCU decoder, checked class
+1 in the allocator and matched its single-slot mask to the following
+handset assignment before the next RACH.
+
+| Phone | Request frame | PCU | Granted uplink |
+|---|---|---|---|
+| EL71 | 5191 | 0 | TN2 (0x04) |
+| S75 | 4576 | 1 | TN2 (0x04) |
+
+This check ends at allocation. PDP activation has its own test.
+A [repeat run](emu-gaps/2026-12-16-gsm-trx-clock-skew.md#two-phase-packet-run)
+timed out before either PCU received the request.
+
+#### One-phase assignment
+
+With SieGSM 9f89c8f and PCU debug logging, S75 RACH frame 3482 matched
+PCU 1 on ARFCN 517. The PCU logged one-phase packet access, an unknown
+class (0/0), Rx=4 and Tx=4. Its installed VTY reference
+(`osmo-pcu --vty-ref-mode expert --vty-ref-xml`) gives class 12 as
+the default when unknown. Algorithm B assigned a single uplink slot
+on TN4 (mask 0x10). S75 confirmed uplink frame 3570 and PCU 1 received
+the same block on TN4 with zero reported bit errors.
+
+The PCU then received downlink class 0/0 and allocated four downlink
+slots (0x3C, TN2–5) including TN4. That explains how this mask arises
+without a Packet Resource Request. The driver selects TN4 because it
+belongs to both masks. EL71 logged this pair of masks on the phone.
+The S75 trace establishes the network allocation, without confirming
+that S75 decoded this particular downlink assignment. Both phones
+subsequently logged attach failure. The cause of the unknown downlink
+class and the attach failure remain unproven.
 
 ## Messages
 
@@ -267,6 +301,7 @@ Run these commands from the repository root with the donor paths set for your ma
 ```sh
 export FW89_FULLFLASH_EL71="/path/to/EL71v45.bin" FW89_FULLFLASH_S75="/path/to/S75v40lg1.bin"
 python3 third_party/siegsm/test/emu/gsmnet_call.py --board el71 --no-build    # A5/0, one cell
+python3 third_party/siegsm/test/emu/gsmnet_access.py --no-build
 python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build               # A5/1, two cells
 python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject   # A5/0, two cells
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build

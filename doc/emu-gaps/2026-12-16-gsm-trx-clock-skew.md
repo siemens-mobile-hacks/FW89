@@ -80,3 +80,25 @@ through reboot. The test stops the phones after reception and a counter
 increase, so it cannot establish delivery acknowledgement or rule out
 early teardown. BTS 0 and 1 logged one and two clock skew shutdowns
 respectively. No causal link was established.
+
+### One-phase packet run
+
+Run `gsmnet_cipher.py --no-build --packet --trace-pcu` alone. With
+SieGSM firmware 9f89c8f and equivalent PCU debug logging, BTS 0 logged
+five clock-skew shutdowns and BTS 1 logged two. Both phones logged
+GMM attach failure. The harness timed out waiting for EL71 registration
+before the PDP assertions. The [allocation trace](../gsm.md#one-phase-assignment)
+shows the PCU received an uplink block and assigned four downlink
+slots. The trace does not isolate the cause of the timeout.
+
+### Two-phase packet run
+
+Run `gsmnet_access.py --no-build` alone. The first successful run had
+one clock-skew shutdown on each BTS and matched class 1 grants on both
+phones. A repeat had two shutdowns per BTS. PCU 0 allocated a single
+block on TN7 at frame 23348. PCU 1 allocated frames 11921 and 11986
+on TN7 and reported timeouts for both. Neither handset logged a
+confirmed uplink block in the assigned frames. Neither PCU decoded
+a Packet Resource Request. Both phones logged T3310 timeouts.
+A trace of the immediate assignments and handset receive windows
+is needed before attributing the failure to clock skew.
