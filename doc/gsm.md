@@ -228,9 +228,15 @@ block and survive SIM removal. Layer23 clears the SIM list on removal,
 failure or subscriber teardown, and drops a queued request if its
 classification changed before dispatch. Call status keeps the original
 digits. A camped but unregistered phone may submit these requests.
-Radio off, searching, PIN required and no usable SIM remain blocked. See the [EL71 comparison and standards
-basis](hw/gsm-call.md#emergency-number-recognition). The host test
-uses a mock MNCC handler. No emergency call was placed.
+When activation received no ATR, the service permits only the device
+records and the eight EL71 defaults (000, 08, 110, 112, 118, 119, 911
+and 999). This requires an idle NO IMSI state, a selected cell with
+SI3 in C7 and no valid card, stale IMSI or pending PIN. A missing ATR
+can also indicate a supply failure. Radio off, searching and PIN entry
+remain blocked. The [EL71 classification](hw/gsm-call.md#emergency-number-recognition)
+does not consult a separate network list. The [setup trace](hw/gsm-call.md#emergency-setup-without-a-subscriber)
+and host tests cover the software gates with a mock MNCC handler.
+No emergency call was placed.
 
 ## Cell broadcast on SDCCH/8
 

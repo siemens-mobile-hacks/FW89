@@ -30,8 +30,8 @@ complicate diagnosis. The logs do not establish a common cause.
 [Idle cell reselection](../gsm.md#idle-cell-reselection) needs live timing
 with simultaneous signals. [SIM network lists](../gsm.md#sim-network-lists)
 need a physical persistence check. [Emergency dialling](../gsm.md#emergency-dialling) still needs
-network-provided number lists, no-SIM and PIN-locked behaviour, and
-isolated signalling verification. A5/3, packet encryption and sustained
+proof of camp without a SIM, PIN-locked behaviour and isolated
+signalling verification. A5/3, packet encryption and sustained
 IP throughput lack end-to-end verification.
 
 ## Emulator and hardware limits
