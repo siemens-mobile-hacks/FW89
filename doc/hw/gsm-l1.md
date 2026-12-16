@@ -680,3 +680,54 @@ the match type to 0x4064, the same notification as ordinary paging
 requests 0x11, 0x12 and 0x13 in A0DAAC5A. Packet service instead
 calls A0D8E844 to signal 0x40C5. This establishes when the page is
 reported. It does not time TBF release or subsequent random access.
+
+#### Deferring RR establishment for pending packet responses
+
+The EL71 path from `gprs_grr_match_packet_page` at A0D8ACF4 and
+`rr_match_ccch_page` at A0DAAC5A shares `rr_save_page_match` at
+A0DADE34. A0D446DC registers 0x4064 as MM_Sublayer. For example,
+A0D44C04 in state 0x13 dispatches through A0D44618 and A0FF420C.
+Substates 1 and 2 handle event 0x0D through A0E38044. With argument
+4, A0E3613C `mm_send_rr_establish` sends 0x30000002 with arguments
+2 and 0 to RR (0x4065). A0D42F4E then sends 0x3000000D to GMM
+(0x40C5, registered by A0D85F94). In substate 3 A0E38078 excludes
+the TMSI match. This is a specific accepted-page path.
+
+* A0D46B08 selects RR states 19 and 20 through A0FF4358. Their
+  event tables A0FFDDD4 and A0FFDE3C route 2 to A0D8F6D6
+  `rr_defer_establish_for_packet_release`. A0E3C86E checks access
+  and saves the arguments. A0D8E7DA returns zero, so A0D8F2E0 sends
+  0x60000024 with reason 8 to GRR_NB_Process. RR puts the original
+  0x30000002 back with GBS_PendMessage.
+* A0E0B26C and A0E0B2CE retain the higher priority and send
+  0x6000000B to GPRS_GRR_PROCESS. For reason 8 in states 6 and
+  9 through 12, A0D8BEEA `gprs_grr_handle_release_request` sets
+  both A8F256E8 and A8F256EC, with A8F256DC and A8F256DD both 2.
+  If responses have drained it calls A0E0EA90(2, 2) immediately.
+  Otherwise A0D93194 starts a 100-tick watchdog.
+* A0D8D890 `gprs_grr_responses_drained` requires the counter at
+  A8F25828 to be zero and A0D8E566 to find no active timer in the
+  ten scheduled-response slots at A8F2592C. A0D8D23A and A0D8D326
+  increment via A0D8D22C after A0E1CE10 accepts a record. A0D8CB18
+  decrements via A0D8D880 and, when its argument is 1 and the guard
+  clears, stops the watchdog via A0D931AA. A0E0F87E then rechecks
+  the flags and guard. With both flags set and A8F25720 zero, it
+  posts 0xC0000028 to GRR with direction 2 and reason 2.
+* In states 10 through 12 watchdog event 0x4D calls A0D8B6A6.
+  When A8F25720 is zero this diagnoses the timeout, resets the
+  outstanding count via A0D8CD2E and calls A0E0F87E again. The
+  scheduled-response timers still participate in the check.
+* A009258A GBS_StartTimer passes 100 to A0097AA2 unchanged. That
+  routine passes nonzero counts directly to NU_Reset_Timer at
+  A009E8FC. IRQ branch 0000025C goes to 000006C8, which increments
+  A8E2A574 (GetSessionAge), decrements the timer counters and runs
+  the TPU INT0 handler once per frame. At nominal timing the guard
+  spans 100 × 60/13 ms, about 462 ms. It applies to in-flight work.
+  The page itself has already been delivered to MM.
+
+The corresponding queues in FW89 are the scheduled poll nodes in
+libosmo-gprs `sched.ulc` and the control blocks already handed to
+the driver. On both boards `l1_pdch.c` drains pending control and
+active blocks in PHASE_RELEASE, matching confirmations by the requested
+frame. This describes queue ownership. It does not establish that a
+specific transmitted response reached the BTS.
