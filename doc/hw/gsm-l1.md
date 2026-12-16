@@ -472,6 +472,13 @@ calls A0982436 with 4 or 3 respectively and clears A8EA2874 after
 the extended position. Reserving both possible positions conservatively
 also protects an extended page when its trigger has not been decoded.
 
+A0B1F288 installs both positions from the idle cell parameters in
+one call to A098313C. In FW89 the serving SI3 can be selected again
+before L1 finishes returning from a neighbour search. The scheduler
+discards paging updates outside camp. Wait for serving synchronisation
+before advertising these positions to L1, even when the ARFCN and
+paging group have stayed the same.
+
 #### CBCH early completion on EL71
 
 A0D9A914 handles a null block (sequence 15), the final block and
