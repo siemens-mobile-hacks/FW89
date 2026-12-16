@@ -229,15 +229,16 @@ unsigned int power_charge_code(unsigned int ma);
  */
 bool power_charge_bits(unsigned int code, enum power_charger state, uint8_t *clear, uint8_t *set);
 /*
- * Whether this phone may charge: its stock's charging is decoded (D98; the EL71 only, T3.5c for
- * the others) and the image isn't a RAM boot (D38).
+ * Whether this phone may charge: its stock's charging is decoded (D98; every phone: the EL71,
+ * the E71, the S75 and the S68, charging.md facts 28-66) and the image isn't a RAM boot (D38).
  */
 bool power_charge_supported(void);
 /*
  * powerd's charge request in mA (doc/powerd.md, "Charging supervision"), as the stock's callback
  * and PASIC_SetChargeCurrent (facts 15-17, 48): 0 drives PM_CHARGE_UC low and writes nothing;
  * any other request becomes code 1-5, writes CHARGE_CONTROL when the code differs from the last
- * one written, and then drives PM_CHARGE_UC high. A USB supply, a phone that may not charge or a
+ * one written (the EL71 and E71: the clear, then the set; the S75 and S68: the value once,
+ * facts 16 and 66), and then drives PM_CHARGE_UC high. A USB supply, a phone that may not charge or a
  * failed write: PM_CHARGE_UC low and -EPERM or the write's errno. *code gets the code (NULL ok).
  */
 int power_charge_request(unsigned int ma, unsigned int *code);

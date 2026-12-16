@@ -3056,8 +3056,14 @@ inputs are decoded** (`power_charge_supported()`; the supply is then shown as pa
 parity takes its place, and the owner's first charges are attended (the checklist in
 [powerd.md](powerd.md), "First charge on hardware").
 
-**Where it stands:** the EL71 (EL71v45) is decoded and charges. The S75, S68 and E71 are
-refused until T3.5c is done for each of them. RAM-boot images never charge (D38).
+**Where it stands:** the EL71 (EL71v45) is decoded and charges. Since 2026-12-15 the E71
+(whose stock is the EL71's code and tables), the S75 and the S68 charge too
+([hw/charging.md](hw/charging.md) facts 61-66): their tables and state machine are the EL71's,
+the request-to-code mapping and the register bits are the EL71's; the S75 and S68 write
+CHARGE_CONTROL once, as a value. Not decoded for the S75 and S68 (fact 67): the PMIC event to
+charger-class path beyond the functions that match the EL71's, and the stepped path's layout;
+FW89 uses its EL71 implementation there. No first charge on hardware has been made on the
+E71, S75 or S68. RAM-boot images never charge (D38).
 
 **What the EL71 does, the stock's** (`services/powerd/src/charge.c`, [powerd.md](powerd.md)
 "Charging supervision"):

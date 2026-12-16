@@ -127,6 +127,12 @@ void hal_pmic_charge_uc_high(void);
  */
 int hal_pmic_charge_current(uint8_t clear, uint8_t set, uint8_t *now);
 /*
+ * The S75's and S68's form (charging.md fact 66): VALUE written to CHARGE_CONTROL once, a plain
+ * write, then read back to *now (NULL ok). Only bits 0, 1, 4 and 7; -EINVAL for others, -EPERM
+ * in RAM-boot images (D38).
+ */
+int hal_pmic_charge_write(uint8_t value, uint8_t *now);
+/*
  * The PMIC interrupt (VIC 56, SCU PM_INT, rising edge; fact 5). handler runs in interrupt
  * context and must not touch the PMIC: it wakes a thread that calls hal_pmic_irq_status().
  * Returns 0 or a negative errno.

@@ -251,8 +251,10 @@ Taking the charger out in charge-only mode switches off ("charger-removed", fact
 The stock EL71v45's charging state machine ([hw/charging.md](hw/charging.md) facts 28–51), in
 `src/charge.c`, with FW89's stricter fault handling (D98). powerd asks `power_charge_request()`
 (platform/power) for the current in mA. platform/power turns it into the stock's code and
-register writes, and refuses anything other than a wall charger on a phone whose stock is
-decoded (`power_charge_supported()`: the EL71 only, T3.5c for the others; never in a RAM boot).
+register writes, and refuses anything other than a wall charger (`power_charge_supported()`
+holds on the EL71, E71, S75 and S68 since 2026-12-15, [hw/charging.md](hw/charging.md) facts
+61-66; never in a RAM boot). The EL71 and E71's stock clears, then sets CHARGE_CONTROL's bits;
+the S75's and S68's writes its value once.
 
 **Inputs.** Every battery reading (every 2 s) goes in. While the pulsed path has a current,
 those give H only, and L comes from one reading at the end of every off period, just before the
