@@ -258,3 +258,18 @@ the assignment on the FACCH, carries the SACCH both ways and takes the release b
    v1 ships. **Chosen: spikes now, G1 onwards after v1.**
 3. **Order after G1:** GPRS data first (testable on the built-in cell), or SMS and voice first.
    **Chosen: GPRS data first.**
+
+## Cell broadcast
+
+`telephony_broadcast_subscribe` replaces the session list with up to eight
+topic IDs. Passing zero topics switches reception off. Changes take effect
+on the next SI4. `telephony_broadcast_read` returns one page of the most
+recent complete message. Page numbers start at one. A missing page or
+empty receiver returns `-ENOENT`. The receiver accepts GSM-7 and UCS-2
+text and checks the first-block topic before collecting further blocks.
+It keeps one in-progress message and one complete message. Interleaved
+messages may supersede an incomplete one.
+
+The debug console supports `fw89 cbch subscribe 50`, `fw89 cbch read 1`
+and `fw89 cbch off`. Use the serving cell's fixed SDCCH/4 subchannel 2,
+TN0, for the [EL71 receive schedule](hw/gsm-l1.md#layer-1-receive-schedule).

@@ -26,7 +26,7 @@ complicate diagnosis. The logs do not establish a common cause.
 | 17 | Handover and live reassignment | Exercise an in-call timeslot change, release and return to camp. Verify inter-cell handover separately. |
 | 28 | Half-rate speech | Confirm the CHT 9 candidate with a stock trace showing both subchannels, then exercise TCH/H. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
 | 31 | In-call services | Verify successful DTMF playback and live hold/resume. Cover in-call SMS, call waiting and multiparty calls. |
-| 32 | Cell broadcast | Schedule CBCH reception, assemble pages and apply subscriptions. Verify burst alignment against the [stock schedule](../hw/gsm-l1.md#layer-1-receive-schedule). |
+| 32 | Other cell broadcast layouts | Add SDCCH/8 timeslot offsets and hopping without losing paging or immediate assignments. Verify skip handling and scheduled broadcasts against the [stock schedule](../hw/gsm-l1.md#layer-1-receive-schedule). |
 
 The [stock audit](../gsm.md#stock-coverage-audit-2026-12-15) also left
 cell reselection, PLMN and forbidden-list handling, and emergency dialler
