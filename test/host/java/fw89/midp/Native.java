@@ -42,9 +42,13 @@ public final class Native {
 	public static final int[] frame = new int[SCREEN_W * SCREEN_H];
 	public static int[] lastWindow = {0, 0, SCREEN_W, SCREEN_H};
 
-	public static boolean flushGame(int[] src, int[] screen, int w, int h) {
-		System.arraycopy(src, 0, screen, 0, w * h);
-		flush(screen, 0, w, 0, 0, w, h);
+	public static boolean flushGame(int[] src, int[] screen, int stride, int x, int y, int w, int h) {
+		if (x < 0 || y < 0 || w <= 0 || h <= 0 || x > lastWindow[2] - w || y > lastWindow[3] - h ||
+		        stride < x + w || (long)stride * (y + h) > src.length)
+			return false;
+		for (int i = y; i < y + h; i++)
+			System.arraycopy(src, i * stride + x, screen, i * SCREEN_W + x, w);
+		flush(screen, y * SCREEN_W + x, SCREEN_W, x, y, w, h);
 		return true;
 	}
 

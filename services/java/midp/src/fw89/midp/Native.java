@@ -20,7 +20,7 @@ public final class Native {
 	public static native int screenHeight();
 	/* The w x h pixels of rgb (offset: the first one's index, scanlength per line) go to (x, y)
 	   of the window, cut to it. */
-	public static native boolean flushGame(int[] src, int[] screen, int w, int h);
+	public static native boolean flushGame(int[] src, int[] screen, int stride, int x, int y, int w, int h);
 	public static native void flush(int[] rgb, int offset, int scanlength, int x, int y, int w, int h);
 	/* The window of the screen the flushes go to (D74: a game centred at its size): w x h at
 	   (x, y), the rest of the screen black. A run starts with the whole screen. */

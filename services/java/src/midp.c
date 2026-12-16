@@ -289,16 +289,20 @@ jint Java_fw89_midp_Native_screenHeight(void) {
 }
 
 jboolean Java_fw89_midp_Native_flushGame(void) {
-	jint w = KNI_GetParameterAsInt(3), h = KNI_GetParameterAsInt(4);
+	jint stride = KNI_GetParameterAsInt(3);
+	jint x = KNI_GetParameterAsInt(4), y = KNI_GetParameterAsInt(5);
+	jint w = KNI_GetParameterAsInt(6), h = KNI_GetParameterAsInt(7);
 	bool ok = false;
 	KNI_StartHandles(2);
 	KNI_DeclareHandle(src);
 	KNI_DeclareHandle(screen);
 	KNI_GetParameterAsObject(1, src);
 	KNI_GetParameterAsObject(2, screen);
-	if (w > 0 && h > 0 && !KNI_IsNullHandle(src) && !KNI_IsNullHandle(screen) &&
-	        (int64_t)w * h <= KNI_GetArrayLength(src) && (int64_t)w * h <= KNI_GetArrayLength(screen))
-		ok = java_frame_game(SNI_GetRawArrayPointer(src), SNI_GetRawArrayPointer(screen), w, h);
+	if (!KNI_IsNullHandle(src) && !KNI_IsNullHandle(screen)) {
+		int count = KNI_GetArrayLength(src), capacity = KNI_GetArrayLength(screen);
+		ok = java_frame_game(SNI_GetRawArrayPointer(src), SNI_GetRawArrayPointer(screen),
+		        count, capacity, stride, x, y, w, h);
+	}
 	KNI_EndHandles();
 	if (ok)
 		bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);

@@ -172,9 +172,10 @@ void java_frame_reset(void);
 int java_frame_prepare(void);
 /* javad: the run's VM has ended. */
 void java_frame_ended(void);
-/* Copy a full-sized opaque GameCanvas to the screen snapshot and UI frame.
+/* Copy an in-bounds opaque GameCanvas rectangle to the screen snapshot and UI frame.
    False leaves both untouched and requests a normal clipped flush. */
-bool java_frame_game(const int *src, int *screen, int w, int h);
+bool java_frame_game(const int *src, int *screen, int count, int capacity, int stride,
+        int x, int y, int w, int h);
 /* The writer's side: the w x h ARGB pixels at (x, y) of the window, as the VM's thread
    flushes them (cut to the window). Returns the frame number or 0 if nothing was written. */
 unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int y, int w, int h);

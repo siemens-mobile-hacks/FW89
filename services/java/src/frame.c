@@ -242,26 +242,41 @@ static inline void copy_pixels(uint32_t *dst, const int *src, int n) {
 		*dst++ = (uint32_t)*src++;
 }
 
-bool java_frame_game(const int *src, int *screen, int w, int h) {
+/* Inlining this loop into the rectangle checks split the ARM block transfers. */
+static __attribute__((noinline)) void game_pixels(const int *src, int *screen, uint32_t *dst, int n) {
+	/* One aligned ARM block load feeds both stores. A larger block spills to the stack. */
+	typedef uint32_t pixels4 __attribute__((vector_size(16), aligned(4)));
+	int i = 0;
+	for (; i <= n - 4; i += 4) {
+		pixels4 block;
+		__builtin_memcpy(&block, __builtin_assume_aligned(src + i, 4), sizeof(block));
+		__builtin_memcpy(__builtin_assume_aligned(screen + i, 4), &block, sizeof(block));
+		__builtin_memcpy(__builtin_assume_aligned(dst + i, 4), &block, sizeof(block));
+	}
+	for (; i < n; i++)
+		dst[i] = (uint32_t)(screen[i] = src[i]);
+}
+
+bool java_frame_game(const int *src, int *screen, int count, int capacity, int stride,
+        int x, int y, int w, int h) {
 	bool ok = false;
 	pthread_mutex_lock(&lock);
-	if (frame && w == width && h == height && !win_w) {
+	int ww = win_w ? win_w : width, wh = win_w ? win_h : height;
+	if (frame && w > 0 && h > 0 && x >= 0 && y >= 0 && x <= ww - w && y <= wh - h &&
+	        stride >= x + w && (int64_t)stride * (y + h) <= count && width * height <= capacity) {
 		wait_unheld();
 		uint32_t t0 = GFX_NOW();
-		/* One aligned ARM block load feeds both stores. A larger block spills to the stack. */
-		typedef uint32_t pixels4 __attribute__((vector_size(16), aligned(4)));
-		int n = w * h;
-		int i = 0;
-		for (; i <= n - 4; i += 4) {
-			pixels4 block;
-			__builtin_memcpy(&block, __builtin_assume_aligned(src + i, 4), sizeof(block));
-			__builtin_memcpy(__builtin_assume_aligned(screen + i, 4), &block, sizeof(block));
-			__builtin_memcpy(__builtin_assume_aligned(frame + i, 4), &block, sizeof(block));
+		uint32_t *dst = frame + (win_y + y) * width + win_x + x;
+		screen += y * width + x;
+		src += y * stride + x;
+		if (w == width && w == stride) {
+			game_pixels(src, screen, dst, w * h);
+		} else {
+			for (int i = 0; i < h; i++)
+				game_pixels(src + i * stride, screen + i * width, dst + i * width, w);
 		}
-		for (; i < n; i++)
-			frame[i] = (uint32_t)(screen[i] = src[i]);
-		GFX_ADD(GFX_JAVA_WRITE, t0, (uint32_t)n);
-		mark(0, 0, w, h);
+		GFX_ADD(GFX_JAVA_WRITE, t0, (uint32_t)(w * h));
+		mark(win_x + x, win_y + y, win_x + x + w, win_y + y + h);
 		number++;
 		ok = true;
 	}

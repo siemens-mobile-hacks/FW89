@@ -96,8 +96,8 @@ int main(void) {
 		CHECK_INT(view[i], page[from]);
 	}
 	int snapshot[24] = {0};
-	CHECK(!java_frame_game(page, snapshot, 5, 4));
-	CHECK(java_frame_game(page, snapshot, 6, 4));
+	CHECK(!java_frame_game(page, snapshot, 24, 24, 5, 0, 0, 6, 4));
+	CHECK(java_frame_game(page, snapshot, 24, 24, 6, 0, 0, 6, 4));
 	take(4, 0, 0, 6, 4);
 	for (int i = 0; i < 24; i++) {
 		CHECK_INT(snapshot[i], page[i]);
@@ -107,7 +107,7 @@ int main(void) {
 	CHECK_INT(view[0], 1);
 	CHECK_INT(snapshot[0], 1);
 	CHECK_INT(java_frame_window(1, 1, 4, 2), 0);
-	CHECK(!java_frame_game(page, snapshot, 6, 4));
+	CHECK(!java_frame_game(page, snapshot, 24, 24, 6, 0, 0, 6, 4));
 	CHECK_INT(snapshot[0], 1);
 	CHECK_INT(view[0], 0);
 	/* The first centred flush must repaint the old borders. Subsequent
@@ -120,6 +120,29 @@ int main(void) {
 	CHECK_INT(java_frame_window(0, 0, 6, 4), 0);
 	CHECK_INT(java_frame_write(page, 2, 6, 0, 1, 1, 1), 8);
 	take(8, 0, 0, 6, 4);
+
+	/* A narrower GameCanvas uses its own stride, the screen keeps the
+	   panel stride and only the UI copy gets the window offset. */
+	CHECK_INT(java_frame_window(1, 1, 4, 2), 0);
+	CHECK(!java_frame_game(page, snapshot, 7, 24, 4, 0, 0, 4, 2));
+	CHECK(!java_frame_game(page, snapshot, 8, 23, 4, 0, 0, 4, 2));
+	CHECK(!java_frame_game(page, snapshot, 8, 24, 4, -1, 0, 3, 2));
+	CHECK(!java_frame_game(page, snapshot, 8, 24, 4, 2, 0, 3, 2));
+	CHECK_INT(snapshot[0], 1);
+	CHECK(java_frame_game(page, snapshot, 8, 24, 4, 0, 0, 4, 2));
+	take(9, 0, 0, 6, 4);
+	CHECK_INT(view[7], 99);
+	CHECK_INT(view[12], 0);
+	CHECK_INT(view[13], 5);
+	CHECK_INT(snapshot[6], 5);
+	page[5] = 100;
+	page[7] = 101;
+	CHECK(java_frame_game(page, snapshot, 8, 24, 4, 1, 1, 2, 1));
+	take(10, 2, 2, 2, 1);
+	CHECK_INT(view[14], 100);
+	CHECK_INT(snapshot[7], 100);
+	CHECK_INT(view[16], 8);
+	CHECK_INT(snapshot[9], 8);
 	java_frame_ended();
 	CHECK_INT(java_frame_size(&w, &h), 0);
 	java_frame_close();

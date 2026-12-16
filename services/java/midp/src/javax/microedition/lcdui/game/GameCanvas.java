@@ -61,7 +61,7 @@ public abstract class GameCanvas extends Canvas {
 		synchronized (d.lock) {
 			if (d.getCurrent() != this)
 				return;
-			if (x == 0 && y == 0 && width == buffer.w && height == buffer.h && d.flushGame(buffer))
+			if (d.flushGame(buffer, x, y, width, height))
 				return;
 			d.blitToScreen(buffer, x, y, width, height, x, y);
 			d.flushLocked(x, y, width, height);
