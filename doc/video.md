@@ -125,6 +125,15 @@ stereo or mono to more channels, then the file's default track.
   video summary: end H.264 160x90@25.00 ms=6960 segments=1 decoded=174 shown=174 dropped=0 skipped=0 ui=174 copied=0 direct=174 vuy=174 rgb=0 shown_fps=25.00 ui_fps=25.00 direct_fps=25.00
   ```
 
+  The preceding `video timing` line records the configured display bounds
+  and the source audio format. `key_ms` gives the last observed interval
+  between key packets. `decode_ms` is the player's latest smoothed decode
+  estimate. Zero can mean no estimate was available. Before waiting or
+  converting each picture, the player compares its timestamp with the
+  playback clock. `late` counts pictures over 120 ms behind and `very_late`
+  counts the subset over 250 ms behind. `max_late_ms` is the worst delay.
+  A late picture can still be displayed during recovery.
+
   `ms` adds elapsed monotonic time across active playback segments. Pausing or
   seeking ends a segment. Opening, the initial preview, seek preroll, time paused
   and an audio-only tail are excluded. File reads and decoder stalls during play

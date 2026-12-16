@@ -106,6 +106,8 @@ struct measurement {
 	struct video_stats before, total;
 	int64_t start, ms;
 	uint32_t seq, final_seq, copied, vuy, rgb, segments;
+	uint32_t late, very_late;
+	int64_t max_late, key_gap, decode_ms;
 	bool running;
 };
 
@@ -258,6 +260,23 @@ static void measure_frame(struct video *v, uint32_t seq, bool direct, bool vuy) 
 		m->rgb++;
 }
 
+/* Sample the existing clock decision, before any wait or conversion.
+ * Keep the last known key spacing across short segments without a key. */
+static void measure_timing(struct video *v, int64_t late) {
+	struct measurement *m = &v->measure;
+	if (!m->running)
+		return;
+	if (late > DROP_MS)
+		m->late++;
+	if (late > SHOW_LATE_MS)
+		m->very_late++;
+	if (late > m->max_late)
+		m->max_late = late;
+	if (v->key_gap > 0)
+		m->key_gap = v->key_gap;
+	m->decode_ms = v->decode_ms;
+}
+
 static unsigned rate100(uint32_t frames, int64_t ms) {
 	return ms > 0 ? (unsigned)(((int64_t)frames * 100000 + ms / 2) / ms) : 0;
 }
@@ -273,6 +292,12 @@ static void measure_finish(struct video *v) {
 	unsigned shown_fps = rate100(m->total.shown, m->ms), ui_fps = rate100(ui, m->ms);
 	unsigned direct_fps = rate100(direct, m->ms), fps = v->info.fps_x100;
 	const char *end = v->state == VIDEO_ENDED ? "end" : v->state == VIDEO_FAILED ? "error" : "stop";
+	printf("video timing: screen=%dx%d audio=%s hz=%u channels=%u key_ms=%lld "
+	       "decode_ms=%lld late=%u very_late=%u max_late_ms=%lld\n",
+	        v->cfg.screen_w, v->cfg.screen_h, v->info.audio[0] ? v->info.audio : "none",
+	        (unsigned)v->info.audio_rate, (unsigned)v->info.audio_channels,
+	        (long long)m->key_gap, (long long)m->decode_ms, (unsigned)m->late,
+	        (unsigned)m->very_late, (long long)m->max_late);
 	printf("video summary: %s %s %dx%d@%u.%02u ms=%lld segments=%u decoded=%u shown=%u "
 	       "dropped=%u skipped=%u ui=%u copied=%u direct=%u vuy=%u rgb=%u "
 	       "shown_fps=%u.%02u ui_fps=%u.%02u direct_fps=%u.%02u\n",
@@ -1447,6 +1472,7 @@ static void present(struct video *v, AVFrame *f) {
 	                                   (gap < SHOW_STALL_MS || keys_often(v));
 	if (late > DROP_MS && v->last_show_t && drop) {
 		pthread_mutex_lock(&v->mu);
+		measure_timing(v, late);
 		v->stats.dropped++;
 		v->stats.av_ms = (int32_t)late;
 		pthread_mutex_unlock(&v->mu);
@@ -1470,6 +1496,7 @@ static void present(struct video *v, AVFrame *f) {
 	av_frame_unref(v->last);
 	av_frame_ref(v->last, f);
 	pthread_mutex_lock(&v->mu);
+	measure_timing(v, late);
 	v->stats.shown++;
 	v->stats.av_ms = (int32_t)(clock_now(v) - ms);
 	if (!pace_by_clock(v) || ms > v->pos_ms || v->preroll)
