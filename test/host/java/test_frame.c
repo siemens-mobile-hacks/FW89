@@ -79,6 +79,22 @@ int main(void) {
 	CHECK_INT(java_frame_size(&w, &h), -ENOENT);
 	CHECK_INT(java_frame_write(pixels, 0, 2, 0, 0, 2, 2), 1);
 	CHECK_INT(view[0], pixels[0]);
+	/* Full-width writes coalesce across rows. A short reverse-stride
+	 * write must leave the surrounding pixels unchanged. */
+	int page[24];
+	for (int i = 0; i < 24; i++)
+		page[i] = i + 1;
+	CHECK_INT(java_frame_write(page, 0, 6, 0, 0, 6, 4), 2);
+	take(2, 0, 0, 6, 4);
+	for (int i = 0; i < 24; i++)
+		CHECK_INT(view[i], page[i]);
+	CHECK_INT(java_frame_write(page, 13, -6, 1, 1, 4, 2), 3);
+	take(3, 1, 1, 4, 2);
+	for (int i = 0; i < 24; i++) {
+		int x = i % 6, y = i / 6;
+		int from = x >= 1 && x < 5 && y >= 1 && y < 3 ? (3 - y) * 6 + x : i;
+		CHECK_INT(view[i], page[from]);
+	}
 	java_frame_ended();
 	CHECK_INT(java_frame_size(&w, &h), 0);
 	java_frame_close();
