@@ -225,6 +225,69 @@ both CBCH channel types from LAPDm. FW89 still needs a scheduled receiver
 and a consumer for broadcast blocks. A channel description alone does
 not demonstrate reception.
 
+#### CBCH decoder and delivery on EL71
+
+The following addresses and function names are from the stock EL71
+Ghidra project. This is a static trace. Live CBCH timing on a handset
+remains unverified.
+
+* A098254C decrements A8EA27EA and skips decoder 5 when that counter
+  is positive. Otherwise A0982436 snapshots A8EF3F78 via A0A6FBEE
+  before starting the job. Initially A0A6FB80 clears this word.
+  A0A6F20E calls A0A6FBF4 after a completed block to set it to 7.
+* For the lower relative slots, A0C6A4EC selects A0A6F1BA, which calls
+  A0A6F2D4 (`l1_start_scheduled_cch_rx`) with the job in A8EF44EC.
+  It uses the saved word at job offset 2. The upper-slot table A0C6A518
+  selects A0A6F232 and A0A6F31A (`l1_start_cch_rx_zero_offset`),
+  which forces zero. Both paths pass the selector at offset 6 to
+  A0B19DDA (`l1_cch_rx_burst_parameters`). Selector 5 gives 0x0404.
+  A0A74EAC splits this into two bytes. Thus the ongoing camp command
+  on TN0 after a completed block is CCH_RX with 0xFFFF, channel TSC,
+  2, 7, 0, 4, 4. See [DSP fact 6](gsm-l1-dsp.md).
+* A0A6F566 (`l1_finish_cch_rx`) reserves a result via A0CE8D08
+  (`l1_reserve_rx_result`). Success copies twelve words from F60011B6
+  with A0A75D90 (`dsp_read_cch_block`) and sets result 2. CRC failure
+  gives result 3 and increments A8EF45FC for selector 5. A0A714A4
+  posts to 0x400A. The DSP status is acknowledged with 3.
+* A0D43EE8 (`l1_drain_rx_results`) uses A0CE8CDC
+  (`l1_dequeue_rx_result`) for the four-slot ring at A8EA3F2C.
+  A0D43E98 (`l1_dispatch_rx_result`) uses table A0FF41C0.
+  Entry 5, A0DA62E4 (`rr_forward_cbch_result`), sends 0x30000043
+  on success or 0x30000029 on failure to 0x406A.
+* A0DB1600 (`rr_sap0_dispatch`) uses A0DA6340 and table A10008E0
+  to select A0DA6220 (`rr_copy_cbch_block`). It copies 23 bytes
+  from payload offset 4. A0E3D9FE and A0E3D91C route success to
+  0x4066 as event 0x39. A0E3B2BC routes errors as 0x40 in the
+  supported RR states. In CBCH state 2, A0D44E26 (`rr_cbch_data_ind`)
+  passes data to A0D9A914 (`rr_cbch_process_block`) when A8EFA864
+  is zero. A0D44E3A (`rr_cbch_error_ind`) calls A0D9ABC4 instead.
+
+#### Block and subscription checks
+
+* A0E28E88 (`cb_decode_block_header`) requires bits 6–5 to be 01.
+  Bit 4 marks the final block. Sequence numbers 0–3 carry text, 8
+  begins schedule handling and 15 denotes an empty block. A0D9A914
+  checks the 23-byte length and compares the low three sequence bits
+  against the multiframe index modulo eight via A0D8310E, except for
+  15. A0E28EC2 (`cb_decode_page_header`) reads six bytes after the
+  block header and rejects page or count zero and page above count.
+  A0E28F08 (`cb_append_block_payload`) takes 16 bytes from offset 7
+  in block zero and 22 from offset 1 thereafter.
+* A0D40CB4 (`cb_accept_page_header`) checks for an unrestricted
+  subscription through A0D40C8E. Otherwise A0D4091A
+  (`cb_match_subscriptions`) walks 20-byte entries and A0D9A70E
+  (`cb_find_cached_header`) tests all six header bytes for repeats.
+  Bit 1 of the flags at A8EFA1D8 bypasses filtering. A0D40858
+  (`cb_match_identifier`) uses header bytes 2 and 3 in network order.
+  A0D4082E supports a callback or A0D40E68
+  (`cb_match_identifier_range`), which uses inclusive limits and
+  inverts the match for flag bit 2. Bit 11 additionally restricts
+  the ten-bit message code to 0x2AA.
+* A0D40894 (`cb_match_language_mask`) accepts any coding if mask bit
+  15 is set. Coding group 0 selects the bit indexed by the low nibble,
+  group 2 selects that bit plus 16, and group 15 accepts a nonzero
+  mask. Other groups fail without the wildcard.
+
 ## Open questions
 
 1. Decoder codes 21 and 22 and triggers 48 and 49 in the transmit window (fact 17): probably the
