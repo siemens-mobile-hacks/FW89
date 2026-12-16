@@ -2,7 +2,7 @@
 /*
  * The NOR driver's bus (cfi-internal.h): its only store to the flash, hal_cfi_put(), with the
  * window's write protection lifted for that one store, and its reads. The stock firmware writes
- * every flash command through the asynchronous alias CS4 (or the second chip's CS2) with the
+ * every flash command through the asynchronous alias CS4 (CS2 or CS6 on the second chip) with the
  * protection lifted for the moment (doc/hw/nor-flash.md facts 9-11).
  */
 #include <stdbool.h>
@@ -28,7 +28,7 @@
 #define CFI_LOAD16(addr)         (*(volatile uint16_t *)(addr))
 #endif
 
-/* Bit n: the chip behind window n (2 or 4) has AMD's command set. */
+/* Bit n: the chip behind window n (2, 4 or 6) has AMD's command set. */
 static uint32_t g_amd_windows;
 static volatile uint32_t g_sequence;
 
@@ -66,12 +66,13 @@ static HAL_ALWAYS_INLINE bool harmless(uint16_t value) {
 	       value == CMD_READ_STATUS || value == CMD_CLEAR_STATUS;
 }
 
-/* The window whose write protection guards addr: the second chip's own CS2 where it is mapped,
- * else CS4, the asynchronous alias of CS0 (fact 10). */
+/* The second die uses CS6 for commands when CS2 is in burst mode (s75-flash-boot.md). */
 static HAL_ALWAYS_INLINE unsigned window(uint32_t addr) {
 	uint32_t cs2 = EBU_ADDRSEL(2);
 
-	return (cs2 & EBU_ADDRSEL_REGENAB) && addr >= (cs2 & 0xFFFFF000u) ? 2 : 4;
+	if (!(cs2 & EBU_ADDRSEL_REGENAB) || addr < (cs2 & 0xFFFFF000u))
+		return 4;
+	return EBU_ADDRSEL(6) == cs2 ? 6 : 2;
 }
 
 HAL_RAMFUNC void cfi_set_amd(uint32_t addr) {
@@ -88,7 +89,7 @@ HAL_RAMFUNC void cfi_set_amd(uint32_t addr) {
  */
 HAL_RAMFUNC __attribute__((noinline)) void hal_cfi_put(uint32_t addr, uint16_t value) {
 	unsigned cs = window(addr);
-	bool ok = g_amd_windows & (1u << cs) ? cfi_amd_allowed(cs == 2, addr, value)
+	bool ok = g_amd_windows & (1u << cs) ? cfi_amd_allowed(cs != 4, addr, value)
 	                                     : harmless(value) || hal_cfi_writable(addr, 2);
 
 	if (!ok)

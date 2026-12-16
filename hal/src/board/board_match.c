@@ -32,7 +32,14 @@ static bool die_matches(const struct hal_boot_flash_id *found, const struct fw89
 		return found->size_log2 == 0;
 	if (found->size_log2 != want->size_log2)
 		return false;
-	return want->any_id || (found->vendor == want->vendor && found->device == want->device);
+	if (want->any_id)
+		return true;
+	if (found->vendor != want->vendor || found->device != want->device)
+		return false;
+	/* 227E alone also identifies parts with different burst commands (s75-flash-boot.md). */
+	if (found->vendor == 0x0001 && found->device == 0x227E)
+		return found->cmdset == 2 && found->device2 == 0x2230;
+	return true;
 }
 
 static bool dies_match(const struct hal_board_facts *f, const struct fw89_board *board) {

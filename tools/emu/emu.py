@@ -107,8 +107,9 @@ def board_file(device, d):
     if '+' not in device:
         return device
     base, variant = device.split('+', 1)
+    intel_pair = device == 'siemens-s68+intel-pair'
     pmic = PMIC_VARIANT_RE.fullmatch(variant)
-    if variant not in FLASH_VARIANTS and not (pmic and pmic.group(1) in PMIC_REVISIONS):
+    if not intel_pair and variant not in FLASH_VARIANTS and not (pmic and pmic.group(1) in PMIC_REVISIONS):
         raise EmuError(f'unknown variant {variant!r}: {", ".join(FLASH_VARIANTS)}, '
                        + ', '.join(f'pmic-{r}' for r in PMIC_REVISIONS))
     base_file = emulator_boards() / f'{base}.toml'
@@ -118,7 +119,12 @@ def board_file(device, d):
     lines = ['[board]', f'extends = "{os.path.relpath(base_file, d)}"']
     if pmic:
         lines += ['', '[peripheral.PMIC]', f'revision = 0x{pmic.group(1).upper()}']
-    for name in flash_peripherals(base_file) if not pmic else ():
+    if intel_pair:
+        # S68 stock v31/v52, doc/hw/board-s68.md. The default S68 has no FLASH1.
+        lines += ['', '[peripheral.FLASH0]', 'flash = { vid = 0x0089, pid = 0x880D }',
+                  '', '[peripheral.FLASH1]', 'type = "cfi-flash"', 'bus = "EBU"', 'ebu.cs = 2',
+                  'flash = { vid = 0x0089, pid = 0x881C }']
+    for name in flash_peripherals(base_file) if not pmic and not intel_pair else ():
         lines += ['', f'[peripheral.{name}]', f'flash = {{ {FLASH_VARIANTS[variant]} }}']
     out = d / 'board.toml'
     out.write_text('\n'.join(lines) + '\n')

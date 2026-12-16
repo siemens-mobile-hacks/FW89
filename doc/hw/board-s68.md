@@ -348,3 +348,28 @@ them (the telegram is value << 3 | address, [gsm-l1-rf.md](gsm-l1-rf.md) fact 5)
 - What drives VSIM1CTRL (fact 85): no load besides the boost gate and a test pad; not the SIM's
   supply. A meter on SW_TP1343 would show whether it ever changes.
 - Why the owner's S68 gives no ATR ([sim.md](sim.md) fact 16 and "Diagnostics").
+
+## Installed boot on the Intel pair (2026-12-16)
+
+The owner's flasher reports device 880D and, in order, 255 × 128 KiB,
+4 × 32 KiB, 4 × 32 KiB, 255 × 128 KiB. Together with fact 82 this
+matches the Intel 880D top-boot and 881C bottom-boot pair. The flasher
+line does not give the vendor or second ID. Select by probing both dies.
+
+Ghidra S68v52 A01F8260 (FLASH_DetectChipLayout) probes CS0 at A01F830C,
+assigns 32 MiB for type 07 at A01F8368 and probes CS2 at A01F83AC.
+It places type 09 after 07 at A2000000 (A01F8470). See the
+[shared type table](s75-flash-boot.md), S68v52 first vendor A107D110.
+Other paths include single 64 MiB types 0B and 0E. Fact 83's inference
+about all possible first types was incomplete. A01F8260 also handles
+types 12 and 14. The size alone cannot select burst timing.
+
+With the same 0089:880D + 0089:881C model as fact 83, stock v31 and v52
+both select the [S75 Intel profile](ebu-sdram.md) (FLASH*,EBU traces,
+pmb887x-emu 9c9b5764b5). BUSAP0 literals at A028E4C4 / A028FE88 are
+89221222. BUSAP2 at A028E840 / A0290204 is 48D05211. CS0 receives
+20C3, BFCON ends at 4F43, and CS2 stays asynchronous. FW89 a6dabccb
+instead sent 2803 to CS0, left a single 64 MiB window and failed the
+flash probe in emulation. The emulator cannot establish the exact
+hardware failure point. The change only selects the Intel pair on an
+exact match. Keep S68 restart timings and RAM boot independent.
