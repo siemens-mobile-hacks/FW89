@@ -305,6 +305,8 @@ def main():
             got = got and serial('--expect', f'HelloMIDlet: canvas {w}x{h} free',
                                  '--timeout', '30')
             check(got, 'java: MIDlet started')
+            check('HelloMIDlet: weak ok' in lines(ROOT / 'build/run' / name / 'serial.log', start),
+                  'java: a repeated GC clears a weak reference on the MIDlet heap')
             time.sleep(2.5)
             golden_dir = GOLDENS / board / 'goldens'
             tmp = work

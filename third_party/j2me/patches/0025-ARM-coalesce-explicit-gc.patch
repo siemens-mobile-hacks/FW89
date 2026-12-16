@@ -1,0 +1,66 @@
+--- a/cldc/src/vm/share/memory/ObjectHeap.hpp
++++ b/cldc/src/vm/share/memory/ObjectHeap.hpp
+@@ -248,2 +248,4 @@
+   static void full_collect(JVM_SINGLE_ARG_TRAPS);
++  static void collect_on_request(JVM_SINGLE_ARG_TRAPS);
++  static void note_java_weak_reference();
+   static void safe_collect(size_t min_free_after_collection JVM_TRAPS)
+--- a/cldc/src/vm/share/memory/ObjectHeap.cpp
++++ b/cldc/src/vm/share/memory/ObjectHeap.cpp
+@@ -678,3 +678,13 @@
+
++#if defined(__arm__) && !ENABLE_ISOLATES
++static bool java_weak_references;
++static jlong last_request_end;
++static size_t last_request_used;
++#endif
++
+ inline void ObjectHeap::init_finalizers( void ) {
++#if defined(__arm__) && !ENABLE_ISOLATES
++  java_weak_references = false;
++  last_request_end = 0;
++#endif
+   jvm_memset( _finalizer_reachable, 0, sizeof _finalizer_reachable );
+@@ -3175,2 +3185,31 @@
+
++// JarFileParser always uses VM weak handles. Only enable the shortcut
++// until the first Java WeakReference in this VM session.
++void ObjectHeap::note_java_weak_reference() {
++#if defined(__arm__) && !ENABLE_ISOLATES
++  java_weak_references = true;
++#endif
++}
++
++// Only combine Runtime.gc hints. Leave allocation-driven collections
++// and pending finalizers alone. Measure from the end
++// of the last full pass, without extending the window on a skipped hint.
++void ObjectHeap::collect_on_request(JVM_SINGLE_ARG_TRAPS) {
++#if defined(__arm__) && !ENABLE_ISOLATES
++  if (last_request_end && free_memory() >= 1024 * 1024 &&
++      used_memory() - last_request_used < 128 * 1024 &&
++      !java_weak_references && !_finalizer_pending[0]) {
++    const jlong elapsed = Os::monotonic_time_millis() - last_request_end;
++    if (elapsed >= 0 && elapsed < 250) {
++      return;
++    }
++  }
++#endif
++  full_collect(JVM_SINGLE_ARG_NO_CHECK_AT_BOTTOM);
++#if defined(__arm__) && !ENABLE_ISOLATES
++  last_request_used = used_memory();
++  last_request_end = Os::monotonic_time_millis();
++#endif
++}
++
+ void ObjectHeap::full_collect(JVM_SINGLE_ARG_TRAPS) {
+--- a/cldc/src/vm/share/natives/Natives.cpp
++++ b/cldc/src/vm/share/natives/Natives.cpp
+@@ -707,3 +707,3 @@
+ #else
+-  ObjectHeap::full_collect(JVM_SINGLE_ARG_NO_CHECK_AT_BOTTOM);
++  ObjectHeap::collect_on_request(JVM_SINGLE_ARG_NO_CHECK_AT_BOTTOM);
+ #endif /* ENABLE_FREQUENT_FORCED_GC_SUPPRESSION */
+@@ -1418,2 +1418,3 @@
+
++  ObjectHeap::note_java_weak_reference();
+   thisObj().set_referent_index(-1); // in case of failure, or if referent==NULL

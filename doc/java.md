@@ -814,9 +814,41 @@ tmp/NEXT-java-jazelle2.txt.
   S75 3171 to 3066, the same within its noise (Text 910/848, 2D 558/531, 3D 672/670, Fill
   238/227, Animation 793/790).
 - **The fplinux phoneME patches** (alpine/aports/fplinux-phoneme): GPL-2.0-only, so no code is
-  taken. Ideas noted, not implemented: skip `System.gc()` with no weak references and a
-  quarter of the heap free, a jar index by name hash, a faster stack-map search in the
+  taken. Other ideas still to try include a jar index by name hash and a faster stack-map search in the
   verifier. The interpretation log stays: the compiler chooses its methods from it.
+
+### Repeated garbage collection requests
+
+On ARM, phoneME patch 0025 combines bursts of explicit `System.gc()` and
+`Runtime.gc()` calls. The first request runs a full collection. A repeat
+can return early only within 250 ms of completion, with at least 1 MiB
+free, heap growth below 128 KiB and no pending finalizers. A skipped
+request does not extend the interval. Allocation failures and ordinary
+VM collections keep their existing behavior. Free memory may reflect
+uncollected garbage for longer during a burst.
+
+The VM's JAR parser uses internal weak handles even without a Java
+`WeakReference`. Creating a Java weak reference disables the shortcut
+for the rest of this VM session. The Hello MIDlet tests this by requesting
+two collections with a weak reference to a temporary object in between.
+
+On the memory-timed EL71 emulator, the Siemens S75 Marble Madness JAR
+(SHA-256 prefix `2c59859518e8`) made 20 explicit requests while loading.
+Temporary STM probes measured each request and sampled the progress
+bar at x=10 and x=230 on row 315 of the 240×320 game buffer. Three fresh
+flash copies per version, no keys, no PC sampling. Times are milliseconds
+from the first sample turning blue until the second turned blue.
+
+| VM | Bar times | Median time in GC requests | Full passes |
+|---|---|---:|---:|
+| Original | 5342, 5304, 5263 | 1695 | 20 |
+| Combined requests | 3864, 3893, 3791 | 337 | 2 |
+
+The median from the first white splash frame to the bar disappearing
+fell from 10,349 to 8,988 ms. These measurements isolate collection
+policy with the same frame copy path. They exclude launch before the
+first splash, input at the title screen and loading the selected level.
+See also [GameCanvas timing](spikes/2026-12-16-j2me-rasterizer.md).
 
 ## Screen size
 

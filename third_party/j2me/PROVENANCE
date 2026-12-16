@@ -113,6 +113,10 @@ Local changes (patches/, applied to the copy with git apply):
                    names.patch                  names without directory allocations
            0023-CLDC-buffered-resource-       read one buffered byte without reacquiring
                    byte.patch                   the parser or copying through a temporary
+           0025-ARM-coalesce-explicit-gc.patch
+                                               combine repeated Runtime.gc hints on ARM
+                                               while the heap has room and the MIDlet
+                                               has not created a Java weak reference
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

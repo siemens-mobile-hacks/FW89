@@ -3,6 +3,7 @@
  * The first FW89 MIDlet: a Canvas that paints text and reports every key it gets
  * (doc/java.md). Built by tools/java/build_midlets.py into test/java/hello.jar.
  */
+import java.lang.ref.WeakReference;
 import javax.microedition.lcdui.Canvas;
 import javax.microedition.lcdui.Command;
 import javax.microedition.lcdui.CommandListener;
@@ -18,8 +19,17 @@ public class HelloMIDlet extends MIDlet implements CommandListener {
 	private HelloCanvas canvas;
 	private boolean started;
 
+	/* Leave no strong local in the frame that requests the second collection. */
+	private static WeakReference weakObject() {
+		return new WeakReference(new Object());
+	}
+
 	public void startApp() {
 		if (canvas == null) {
+			System.gc();
+			WeakReference ref = weakObject();
+			System.gc();
+			System.out.println(ref.get() == null ? "HelloMIDlet: weak ok" : "HelloMIDlet: weak failed");
 			canvas = new HelloCanvas();
 			canvas.addCommand(exit);
 			canvas.setCommandListener(this);
