@@ -178,8 +178,11 @@ already 1095 frames (about 5.05 seconds) after the last page.
 EL71 reports a circuit match immediately to Mobility Management.
 [TS 44.060 §6.1.4](https://www.etsi.org/deliver/etsi_ts/144000_144099/144060/10.13.00_60/ts_144060v101300p.pdf#page=70)
 allows a Class B station to abort packet transfers for a circuit
-response. SieGSM uses the packet stack's normal deferred channel
-release to return to the common control channel.
+response. SieGSM drains scheduled poll replies before releasing both
+directions. The watchdog bounds this wait at 100 GSM frames and
+repeated pages do not restart it. A final downlink acknowledgement
+does not request another uplink transfer. Layer 1 finishes queued
+control blocks before restoring the common control channel.
 Queued LLC data waits while the circuit connection is pending or
 active. On the first serving block an ordinary RR setup takes priority.
 Otherwise the subscriber, location and serving cell are checked again
