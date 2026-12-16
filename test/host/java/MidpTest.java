@@ -507,6 +507,19 @@ public final class MidpTest {
 	}
 
 	private static void transforms() {
+		int[] argb = {0x00123456, -1, 0x7f345678, -2, -3, -4};
+		Image mixed = Image.createRGBImage(argb, 3, 2, true);
+		String[] order = {"012345", "345012", "210543", "543210", "031425", "304152", "251403", "524130"};
+		int[] out = new int[7];
+		for (int i = 0; i < order.length; i++) {
+			Image r = Image.createImage(mixed, 0, 0, 3, 2, i);
+			int stride = i < 4 ? 3 : 2;
+			r.getRGB(out, 1, stride, 0, 0, stride, 6 / stride);
+			for (int j = 0; j < 6; j++)
+				check("ARGB transform " + i + " pixel " + j, out[1 + j] == argb[order[i].charAt(j) - '0']);
+		}
+		Image.createRGBImage(argb, 3, 2, false).getRGB(out, 0, 3, 0, 0, 3, 2);
+		check("force opaque", out[0] == 0xff123456 && out[2] == 0xff345678);
 		Image src = square(0xff0000);
 		int[] rgb = new int[16];
 		Image t = Image.createImage(src, 0, 0, 4, 4, Sprite.TRANS_ROT90);

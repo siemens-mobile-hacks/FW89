@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.lcdui;
 
+import fw89.midp.Native;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -68,7 +69,9 @@ public class Image {
 	   transparent too). */
 	public static Image fw89Mutable(int width, int height, int argb) {
 		int[] px = new int[width * height];
-		if (argb != 0) {
+		if (argb >>> 24 == 255) {
+			Native.fill(px, width, 0, 0, width, height, argb);
+		} else if (argb != 0) {
 			for (int i = 0; i < px.length; i++)
 				px[i] = argb;
 		}
@@ -147,15 +150,15 @@ public class Image {
 			throw new NullPointerException();
 		if (width <= 0 || height <= 0 || offset < 0 || scanlength < width)
 			throw new IllegalArgumentException();
-		Image img = new Image(width, height, new int[width * height], false);
-		for (int y = 0; y < height; y++) {
-			for (int x = 0; x < width; x++) {
-				int p = rgb[offset + y * scanlength + x];
-				img.px[y * width + x] = p;
-				if ((p >>> 24) != 255)
-					img.alpha = true;
-			}
-		}
+		return copy(width, height, rgb, offset, 1, scanlength, false);
+	}
+
+	private static Image copy(int w, int h, int[] src, int sp, int du, int dv, boolean channel) {
+		Image img = new Image(w, h, new int[w * h], false);
+		int flags = Native.imageCopy(img.px, w, h, src, sp, du, dv);
+		if (flags < 0)
+			throw new ArrayIndexOutOfBoundsException();
+		img.fw89PngAlpha(flags, channel);
 		return img;
 	}
 
@@ -164,15 +167,12 @@ public class Image {
 			throw new NullPointerException();
 		if (width <= 0 || height <= 0)
 			throw new IllegalArgumentException();
-		if (width * height > rgb.length)
+		if (height > rgb.length / width)
 			throw new ArrayIndexOutOfBoundsException();
-		Image img = createImage(width, height, rgb, 0, width);
-		img.mutable = false;
-		if (!processAlpha) {
-			for (int i = 0; i < img.px.length; i++)
-				img.px[i] |= 0xff000000;
-			img.alpha = false;
-		}
+		if (processAlpha)
+			return copy(width, height, rgb, 0, 1, width, false);
+		Image img = new Image(width, height, new int[width * height], false);
+		Native.blit(img.px, width, 0, 0, width, height, rgb, 0, 1, width, 0);
 		return img;
 	}
 
@@ -184,55 +184,17 @@ public class Image {
 	public static Image createImage(Image image, int x, int y, int width, int height, int transform) {
 		if (image == null)
 			throw new NullPointerException();
-		if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > image.w || y + height > image.h)
+		if (x < 0 || y < 0 || width <= 0 || height <= 0 || x > image.w - width || y > image.h - height)
 			throw new IllegalArgumentException();
 		if (transform < TRANS_NONE || transform > TRANS_MIRROR_ROT90)
 			throw new IllegalArgumentException();
 		boolean inverted = (transform & 4) != 0;
 		int dw = inverted ? height : width, dh = inverted ? width : height;
-		Image img = new Image(dw, dh, new int[dw * dh], false);
-		for (int dy = 0; dy < dh; dy++) {
-			for (int dx = 0; dx < dw; dx++) {
-				int sx, sy;
-				switch (transform) {
-					default:
-					case TRANS_NONE:
-						sx = dx;
-						sy = dy;
-						break;
-					case TRANS_MIRROR_ROT180:
-						sx = dx;
-						sy = height - 1 - dy;
-						break;
-					case TRANS_MIRROR:
-						sx = width - 1 - dx;
-						sy = dy;
-						break;
-					case TRANS_ROT180:
-						sx = width - 1 - dx;
-						sy = height - 1 - dy;
-						break;
-					case TRANS_MIRROR_ROT270:
-						sx = dy;
-						sy = dx;
-						break;
-					case TRANS_ROT90:
-						sx = dy;
-						sy = height - 1 - dx;
-						break;
-					case TRANS_ROT270:
-						sx = width - 1 - dy;
-						sy = dx;
-						break;
-					case TRANS_MIRROR_ROT90:
-						sx = width - 1 - dy;
-						sy = height - 1 - dx;
-						break;
-				}
-				img.px[dy * dw + dx] = image.px[(y + sy) * image.w + x + sx];
-			}
-		}
-		img.alpha = image.alpha;
+		/* Mirror source axes before transposing. Copy even the RGB of clear pixels. */
+		int du = (transform & 2) == 0 ? 1 : -1;
+		int dv = (transform & 1) == 0 ? image.w : -image.w;
+		int sp = (y + (dv < 0 ? height - 1 : 0)) * image.w + x + (du < 0 ? width - 1 : 0);
+		Image img = copy(dw, dh, image.px, sp, inverted ? dv : du, inverted ? du : dv, image.alpha);
 		img.name = image.name;
 		return img;
 	}
@@ -261,9 +223,13 @@ public class Image {
 	public void getRGB(int[] rgbData, int offset, int scanlength, int x, int y, int width, int height) {
 		if (rgbData == null)
 			throw new NullPointerException();
-		if (width <= 0 || height <= 0 || x < 0 || y < 0 || x + width > w || y + height > h ||
+		if (width <= 0 || height <= 0 || x < 0 || y < 0 || x > w - width || y > h - height ||
 		        offset < 0 || scanlength < width)
 			throw new IllegalArgumentException();
+		if (width == w && scanlength == w) {
+			System.arraycopy(px, y * w, rgbData, offset, w * height);
+			return;
+		}
 		for (int yy = 0; yy < height; yy++)
 			System.arraycopy(px, (y + yy) * w + x, rgbData, offset + yy * scanlength, width);
 	}

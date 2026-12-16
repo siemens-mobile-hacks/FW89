@@ -92,6 +92,8 @@ public final class Native {
 	   Into px (scan pixels per line), in device coordinates; a clip is [cx0, cx1) x [cy0, cy1)
 	   and must lie inside px. Each does what the Java loops of the host's twin do. */
 	/* The colour over [x0, x1) x [y0, y1), blended when not opaque. */
+	public static native int imageCopy(int[] dst, int w, int h, int[] src, int sp, int du, int dv);
+
 	public static native void fill(int[] px, int scan, int x0, int y0, int x1, int y1, int argb);
 	/* Destination (x, y) of [x0, x1) x [y0, y1) takes src[sp + (x - x0) * du + (y - y0) * dv],
 	   0 opaque, 1 blended, 2 binary mask. False, with nothing drawn, when an index is outside src. */

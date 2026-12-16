@@ -52,6 +52,25 @@ void Java_fw89_midp_Native_fill(void) {
 	KNI_ReturnVoid();
 }
 
+jint Java_fw89_midp_Native_imageCopy(void) {
+	jint w = KNI_GetParameterAsInt(2), h = KNI_GetParameterAsInt(3);
+	jint sp = KNI_GetParameterAsInt(5), du = KNI_GetParameterAsInt(6);
+	jint dv = KNI_GetParameterAsInt(7), dlen, slen, flags = -1;
+
+	KNI_StartHandles(2);
+	KNI_DeclareHandle(dst);
+	KNI_DeclareHandle(src);
+	KNI_GetParameterAsObject(1, dst);
+	KNI_GetParameterAsObject(4, src);
+	int32_t *d = array(dst, &dlen);
+	const int32_t *s = array(src, &slen);
+	if (d && s && w > 0 && h > 0 && (int64_t)w * h <= dlen &&
+	        gfx_blit_inside(0, 0, w, h, sp, du, dv, slen))
+		flags = gfx_image_copy(d, w, h, s, sp, du, dv);
+	KNI_EndHandles();
+	KNI_ReturnInt(flags);
+}
+
 /* blit(dst, scan, x0, y0, x1, y1, src, sp, du, dv, alpha) */
 jboolean Java_fw89_midp_Native_blit(void) {
 	jint scan = KNI_GetParameterAsInt(2);

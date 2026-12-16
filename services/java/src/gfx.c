@@ -50,6 +50,21 @@ bool gfx_blit_inside(int x0, int y0, int x1, int y1, int sp, int du, int dv, int
 	return lo >= 0 && hi < len;
 }
 
+int gfx_image_copy(int32_t *dst, int w, int h, const int32_t *src,
+        int sp, int du, int dv) {
+	int flags = 0;
+	for (int y = 0; y < h; y++, sp += dv) {
+		for (int x = 0; x < w; x++) {
+			int32_t p = src[sp + x * du];
+			*dst++ = p;
+			uint32_t a = (uint32_t)p >> 24;
+			if (a != 255)
+				flags |= a ? 2 : 1;
+		}
+	}
+	return flags;
+}
+
 void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int32_t *src,
         int sp, int du, int dv, int alpha) {
 	int n = x1 - x0;

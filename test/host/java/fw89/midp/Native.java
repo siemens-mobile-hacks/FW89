@@ -292,6 +292,18 @@ public final class Native {
 		return 0xff000000 | r << 16 | g << 8 | b;
 	}
 
+	public static int imageCopy(int[] dst, int w, int h, int[] src, int sp, int du, int dv) {
+		int flags = 0;
+		for (int y = 0; y < h; y++, sp += dv)
+			for (int x = 0; x < w; x++) {
+				int p = src[sp + x * du];
+				dst[y * w + x] = p;
+				if (p >>> 24 != 255)
+					flags |= p >>> 24 == 0 ? 1 : 2;
+			}
+		return flags;
+	}
+
 	public static void fill(int[] px, int scan, int x0, int y0, int x1, int y1, int argb) {
 		for (int y = y0; y < y1; y++)
 			for (int x = x0; x < x1; x++)

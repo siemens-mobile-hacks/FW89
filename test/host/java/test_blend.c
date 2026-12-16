@@ -90,6 +90,17 @@ int main(void) {
 		fprintf(stderr, "PNG mask mismatch\n");
 		return 1;
 	}
+	int32_t pixels[] = {0x00123456, -1, 0x7f345678, -2, -3, -4};
+	int32_t rotated[6], expected[] = {-2, 0x00123456, -3, -1, -4, 0x7f345678};
+	if (!gfx_blit_inside(0, 0, 2, 3, 3, -3, 1, 6) ||
+	        gfx_blit_inside(0, 0, 2, 3, 2, -3, 1, 6) ||
+	        gfx_image_copy(rotated, 2, 3, pixels, 3, -3, 1) != 3 ||
+	        memcmp(rotated, expected, sizeof(expected)) ||
+	        gfx_image_copy(rotated, 2, 1, pixels, 0, 1, 3) != 1 ||
+	        gfx_image_copy(rotated, 3, 1, pixels, 3, 1, 3) != 0) {
+		fprintf(stderr, "raw ARGB copy mismatch\n");
+		return 1;
+	}
 	if (check_fill()) {
 		fprintf(stderr, "opaque fill mismatch\n");
 		return 1;

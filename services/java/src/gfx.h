@@ -20,6 +20,10 @@ struct gfx_clip {
 /* The colour over [x0, x1) x [y0, y1): stored when opaque, blended otherwise. */
 void gfx_fill(int32_t *px, int scan, int x0, int y0, int x1, int y1, uint32_t argb);
 
+/* Copy a transformed image verbatim. Return bit 0 for clear pixels, bit 1 for partial alpha. */
+int gfx_image_copy(int32_t *dst, int w, int h, const int32_t *src,
+        int sp, int du, int dv);
+
 /* Native.blit modes, also used by javax.microedition.lcdui.Image. */
 enum { GFX_OPAQUE = 0, GFX_BLEND = 1, GFX_MASKED = 2 };
 
