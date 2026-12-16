@@ -555,6 +555,20 @@ cut the median time for 500,000 Java clock reads from 2170 to 1070 ms.
 See [runtime profiles](spikes/2026-12-16-j2me-runtime.md) for the controls
 and Rayman 3 results.
 
+### Canvas, tile maps and floating point
+
+A full Canvas repaint now limits the screen copy to the furthest changed
+row and column. Text and vectors include the current clip. Raw access to
+the screen array disables this shortcut. TiledLayer batches visible cells,
+including partial edges and animated tiles, and retains the snapshot path
+when drawing into the source itself. A compatible replacement sheet
+preserves animations. Incompatible smaller tile counts clear the map.
+
+Patch 0019 selects the toolchain's software routines for ARM float
+multiplication and division together, since the generated versions share
+underflow handling. See the [EL71 tests and game profiles](spikes/2026-12-16-j2me-runtime.md)
+for output hashes, timings, and the limits of the frame rate comparison.
+
 ### The dynamic compiler (D80)
 
 phoneME's compiler turns often-run methods into ARM code inside the Java heap (its compiler
