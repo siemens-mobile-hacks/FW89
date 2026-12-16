@@ -83,6 +83,28 @@ Each one starts the network itself and must run alone (the network's ports are f
   The host test checks all 64 low-bit combinations against Osmocom’s
   frequency map. All four donors lacked the optional block.
 
+### Final checks with siegsm e6d5dbd
+
+Both debug profiles built. All 24 selected host tests passed and the
+standalone L1 test passed 32/32 on each board. The network checks below
+used fixed SCH timing, one carrier per cell and separate test databases.
+The hopping test covers 1,048,576 vectors against libosmocore
+([TS 45.002 §6.2.3](https://www.etsi.org/deliver/etsi_ts/145000_145099/145002/17.00.00_60/ts_145002v170000p.pdf)).
+Live hopping and timed reassignment still need a suitable network.
+
+| Scenario | Observation |
+|---|---|
+| A5/1 packet, FR and EFR runs | Both phones authenticated sufficiently to activate IPv4. All four post-activation timing reports showed 0 late frames, 0 late INT1 and 0 late commits. The full call scenarios failed before the final authentication-log checks. |
+| A5/0 FR | The first call lasted 1144 frames and cleared normally. EL71 recorded 3 failed FACCH decodes. The earlier fr-clean control images recorded 4 with the same test. A repeat with current images ended with cause 27 before S75 rang. |
+| A5/1 FR | The call lasted 728 frames and cleared normally. EL71 recorded 6 failed FACCH decodes. |
+| A5/1 EFR | Mode 33 on both phones. The downlink failed to sustain the call during repeated BTS restarts. |
+| SMS | Both texts arrived, but redelivery displaced the outgoing message in the reboot check. A second run failed establishing RR for the S75 submission (cause 47, SMS error 21). Keep the end-to-end case open alongside gap 34. |
+
+See [TRX clock skew](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md) for
+a reproduction. The failed FACCH counts on the control and current images
+leave the cause open. Do not use the older passes below as acceptance of
+this revision.
+
 ## Verification on 2026-12-16 with siegsm e8aa4d7
 
 Both debug image profiles built. All 22 selected host tests passed (GSM network,
