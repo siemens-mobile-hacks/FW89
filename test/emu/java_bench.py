@@ -4,6 +4,7 @@
 
   test/emu/java_bench.py --board B [--name N] [--no-build] [--timing default|memory|icount]
                          [--jar PATH --shot-after S] [--profile N] [--profile-after S] [--flag-file NAME]
+                         [--profile-from REGEX] [--profile-until REGEX]
 
 Without --jar: runs test/java/bench.jar ("fw89 j2me run bench") and prints its "Bench: ..."
 lines, each test's time by the phone's clock. It passes when the run ends with its total and the
@@ -22,6 +23,8 @@ emulator's memory cost model, PMB887X_MEMORY_TIMING=1: the closer to the phone) 
 (every 5 ms of wall time, until --profile-until matches the console) and prints the hottest
 symbols of the image's ELF (and the interpreter's bytecode templates). For games, use
 --profile-after S to skip the first S wall-clock seconds of loading and initialization.
+To sample a single stage use its preceding and closing reports as console markers,
+for example --profile-from "Bench: arcs" --profile-until "Bench: png ".
 Exit 77 when the fullflash is not set.
 """
 
@@ -42,17 +45,33 @@ ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 SCENE = '3781214b'
+OUTSIDE = '<outside linked code>'
 
 
 def symbols(elf):
+    # Do not assign dynamic code in the VM heap to the last linker veneer.
+    sections = subprocess.run(['arm-none-eabi-objdump', '-h', '-w', str(elf)],
+                              capture_output=True, text=True, check=True).stdout
+    code = []
+    for line in sections.splitlines():
+        fields = line.split()
+        if len(fields) > 7 and 'CODE' in fields[7:]:
+            start = int(fields[3], 16)
+            code.append((start, start + int(fields[2], 16)))
     out = subprocess.run(['arm-none-eabi-nm', '-n', '-C', str(elf)], capture_output=True,
-                         text=True).stdout
+                         text=True, check=True).stdout
     addrs, names = [], []
     for line in out.splitlines():
         parts = line.split(' ', 2)
         if len(parts) == 3 and parts[1] in 'tTwW':
-            addrs.append(int(parts[0], 16))
-            names.append(parts[2])
+            addr = int(parts[0], 16)
+            if any(start <= addr < end for start, end in code):
+                addrs.append(addr)
+                names.append(parts[2])
+    for _, end in code:
+        i = bisect.bisect_left(addrs, end)
+        addrs.insert(i, end)
+        names.insert(i, OUTSIDE)
     return addrs, names
 
 
@@ -93,6 +112,8 @@ def main():
     p.add_argument('--shot-after', type=int, default=240)
     p.add_argument('--profile', type=int, default=0, metavar='N')
     p.add_argument('--profile-after', type=float, default=0, metavar='S')
+    p.add_argument('--profile-from', metavar='REGEX',
+                   help='start sampling when the console matches (e.g. "Bench: floats")')
     p.add_argument('--profile-until', metavar='REGEX',
                    help='stop sampling when the console matches (e.g. "Bench: strings")')
     p.add_argument('--flag-file', action='append', default=[], metavar='NAME',
@@ -170,6 +191,9 @@ def main():
             if a.profile and time.monotonic() >= begin + a.profile_after and \
                     sum(samples.values()) < a.profile and \
                     not (a.profile_until and re.search(a.profile_until, text)):
+                if a.profile_from and not re.search(a.profile_from, text):
+                    time.sleep(0.005)
+                    continue
                 if mon is None:
                     mon = Monitor(ROOT / 'build/run' / name / 'mon.sock')
                 m = re.search(r'R15=([0-9a-f]{8})', mon.command('info registers'))
@@ -192,7 +216,7 @@ def main():
         by = collections.Counter()
         for pc, c in samples.items():
             i = bisect.bisect_right(addrs, pc) - 1
-            by[names[i] if i >= 0 else hex(pc)] += c
+            by[names[i] if i >= 0 else OUTSIDE] += c
         total = sum(samples.values())
         print(f'profile: {total} samples')
         groups = collections.Counter()
