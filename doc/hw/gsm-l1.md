@@ -484,6 +484,32 @@ discards paging updates outside camp. Wait for serving synchronisation
 before advertising these positions to L1, even when the ARFCN and
 paging group have stayed the same.
 
+#### Idle synchronisation between scheduled jobs on EL71
+
+EL71 v45 A0B1AEA8, A0B1AEF6 and A0B1AF1C pass cell records and
+modes 3, 5 and 1 respectively to A0983900 `l1_queue_idle_sync`.
+It stores the cell at A8EA27FC and the mode at A8EA27C6 and sets
+A8EA27C4. A0983918 `l1_cancel_queued_idle_sync` clears that flag.
+
+With a pending request A098254C recomputes the schedule. It takes
+the minimum frame distance at A8EA2872 + 8 × index across enabled
+jobs 0 through 8, including CBCH (5). The sentinel 0x7FFF becomes
+zero. It starts sync only when the current job is -1, the distance
+is zero or greater than 17 and A8EF44DA, A8EA2810, A8EA2818 and
+A8EA27F2 are clear. A0A71748 selects the queued record separately
+from the serving pointer A8EF4440. A0A6FB0C `l1_start_idle_sync`
+logs `aufsync` and enters A0A6C8B8.
+
+For unknown timing (record +0x10 equals 0xFFFF), A0A6C710 clears
+the unsuccessful-window counter and selects A0A6C61A
+`l1_idle_sync_init_fc`. This sets up the band and channel and calls
+`dsp_fc_init(0, 0x21, 0x73)`. A0A6C57E schedules INT1 at 5000.
+A0A6C4DE `l1_idle_sync_check_fc` repeats the window until detection
+or the twelfth failure. A0A6C3C4 reports failure and calls
+`SwitchToIdle`. A0A6C33E schedules the inverse correction after
+the SCH window and A0A6C31C returns to idle. The 12-window limit
+applies to this idle search, independently of initial cell selection.
+
 #### CBCH early completion on EL71
 
 A0D9A914 handles a null block (sequence 15), the final block and
