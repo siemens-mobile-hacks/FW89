@@ -57,7 +57,10 @@ def check(a, base):
         if not emu('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
             return 'boot'
         for path, expected, windows in streams:
-            pcm, result = ph.decode(path)
+            _, auto = ph.decode(path, timing=True)
+            if not isinstance(auto, dict) or auto['backend'] != 'pvmp3' or auto['dsp_frames']:
+                return f'{path} automatic selection {auto}'
+            pcm, result = ph.decode(path, 'mp3-dsp')
             stats = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 ')
             print(f'mp3 {path} PCM {pcm} {result} {stats}', flush=True)
             m = INFO.search(stats or '')

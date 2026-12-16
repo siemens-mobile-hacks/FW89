@@ -5,7 +5,7 @@
  * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
- * Set it to 2 to force DSP decoding for video comparisons.
+ * Set it to 2 to force DSP decoding for file and video comparisons.
  * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
 #include <stdio.h>
@@ -361,7 +361,7 @@ static void register_dsp_decoders(void) {
 	read_test_cfg("/card/fw89-test.cfg", &mode);
 #endif
 	bool enabled = mode != 0;
-	dec_set_force_dsp_feeds(mode == 2);
+	dec_set_force_dsp_codecs(mode == 2);
 #ifdef DEC_HAVE_FLAC
 	static const struct dec_flac_dsp_ops flac_ops = {.frame = flac_frame};
 

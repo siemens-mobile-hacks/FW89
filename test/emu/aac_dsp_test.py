@@ -120,6 +120,7 @@ def check(a, base):
                 return f'timing {backend}'
             if backend == 'aac-dsp' and (result['dsp_frames'] != count or result['dsp_refused']):
                 return 'rotation refused during timing'
+        before = INFO.search(ph.cmd('fw89 dsp-info', r'dsp-info: aac ') or '')
         err, _ = ph.play(path, 'aac-dsp')
         if err:
             return err
@@ -128,6 +129,8 @@ def check(a, base):
         m = INFO.search(stats or '')
         if not m or not count < int(m[1]) <= 2 * count or int(m[2]) or int(m[3]):
             return 'DSP rotations during playback'
+        if not before or m[5] != before[5]:
+            return 'extended FFT entered the playback path'
     finally:
         emu('stop', a.name)
     rate, x = audio.read_wav(ROOT / 'build/run' / a.name / 'audio.wav')

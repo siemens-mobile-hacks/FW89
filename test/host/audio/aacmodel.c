@@ -122,6 +122,7 @@ unsigned aacmodel_ffts(void) {
 void aacmodel_init(unsigned refuse_every) {
 	refuse = refuse_every;
 	dec_aac_dsp_init(rotate, fft);
+	dec_set_force_dsp_codecs(true);
 	dec_register(&dec_backend_aac_dsp);
 	dec_register(&dec_backend_m4a_dsp);
 }

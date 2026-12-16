@@ -14,14 +14,14 @@ struct dec {
 static const struct dec_backend *backends[DEC_MAX_BACKENDS];
 static unsigned n_backends;
 static const struct dec_backend *preferred;
-static bool force_dsp_feeds;
+static bool force_dsp_codecs;
 
-void dec_set_force_dsp_feeds(bool enable) {
-	force_dsp_feeds = enable;
+void dec_set_force_dsp_codecs(bool enable) {
+	force_dsp_codecs = enable;
 }
 
-bool dec_force_dsp_feeds(void) {
-	return force_dsp_feeds;
+bool dec_force_dsp_codecs(void) {
+	return force_dsp_codecs;
 }
 
 int dec_register(const struct dec_backend *b) {
@@ -82,9 +82,17 @@ void dec_register_arm(void) {
 		dec_register(arm[i]);
 }
 
+/* The partial AAC/MP3 transforms cost more ARM busy time than they save,
+ * including time spent handing off intermediate buffers. Keep them available
+ * for explicit comparisons. This does not affect DSP output or filtering. */
+static bool automatic(const struct dec_backend *b) {
+	return force_dsp_codecs || b->rank != DEC_RANK_DSP ||
+	       (b->format != TAGS_FMT_MP3 && b->format != TAGS_FMT_AAC && b->format != TAGS_FMT_M4A);
+}
+
 const struct dec_backend *dec_backend_for(uint8_t format) {
 	for (unsigned i = 0; i < n_backends; i++)
-		if (backends[i]->format == format)
+		if (backends[i]->format == format && automatic(backends[i]))
 			return backends[i];
 	return NULL;
 }
@@ -216,12 +224,7 @@ int dec_open_known(struct dec **out, const struct dec_reader *rd, const struct d
 	}
 	for (unsigned i = 0; i < n_backends; i++) {
 		const struct dec_backend *b = backends[i];
-		if (b->format != p->format || b == first)
-			continue;
-		/* Partial transforms cost more ARM time than they save here.
-		 * Video can still use the DSP for the final resampling filter. */
-		if (p->feed && !force_dsp_feeds && b->rank == DEC_RANK_DSP &&
-		        (p->format == TAGS_FMT_AAC || p->format == TAGS_FMT_MP3))
+		if (b->format != p->format || b == first || !automatic(b))
 			continue;
 		r = try_open(out, rd, p, b);
 		if (r == DEC_OK)

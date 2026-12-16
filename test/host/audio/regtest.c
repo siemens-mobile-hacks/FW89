@@ -148,6 +148,20 @@ int main(int argc, char **argv) {
 	/* Other formats are untouched. */
 	CHECK(strcmp(open_name(mp3, mp3_size, "b.mp3", &r), "pvmp3") == 0 && r == DEC_OK);
 
+	struct dec_backend experimental = dsp_amr;
+	experimental.format = TAGS_FMT_MP3;
+	experimental.name = "test-mp3-dsp";
+	fake_result = DEC_OK;
+	CHECK(dec_register(&experimental) == DEC_OK);
+	CHECK(strcmp(dec_backend_for(TAGS_FMT_MP3)->name, "pvmp3") == 0);
+	CHECK(strcmp(open_name(mp3, mp3_size, "b.mp3", &r), "pvmp3") == 0);
+	CHECK(dec_backend_named(experimental.name) == &experimental);
+	dec_set_force_dsp_codecs(true);
+	CHECK(dec_backend_for(TAGS_FMT_MP3) == &experimental);
+	CHECK(strcmp(open_name(mp3, mp3_size, "b.mp3", &r), experimental.name) == 0);
+	dec_set_force_dsp_codecs(false);
+	dec_unregister(&experimental);
+
 	dec_unregister(&dsp_amr);
 	CHECK(dec_backend_for(TAGS_FMT_AMR) != &dsp_amr);
 	CHECK(strcmp(open_name(amr, amr_size, "a.amr", &r), "opencore-amrnb") == 0 && r == DEC_OK);

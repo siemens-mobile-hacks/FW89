@@ -603,7 +603,7 @@ static bool adts_from_asc(struct video *v, const uint8_t *asc, int len) {
    within the registered backend's limits. */
 static bool flac_feed(const AVCodecParameters *par) {
 	const uint8_t *si = par->extradata;
-	if (!dec_force_dsp_feeds() || !si || par->extradata_size != 34)
+	if (!dec_force_dsp_codecs() || !si || par->extradata_size != 34)
 		return false;
 	const struct dec_backend *backend = dec_backend_for(TAGS_FMT_FLAC);
 	if (!backend || backend != dec_backend_named("flac-dsp"))

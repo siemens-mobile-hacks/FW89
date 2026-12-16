@@ -2,7 +2,7 @@
 /*
  * audiod's decoder registry: one interface over every v1 format (D10). Each format has one or
  * more backends with a rank; dec_open() tries them from the highest rank down, so a FW89 DSP
- * decoder (DEC_RANK_DSP) is preferred and the ARM decoder (DEC_RANK_ARM) is the fallback (D11).
+ * decoder (DEC_RANK_DSP) eligible for automatic selection is preferred and the ARM decoder (DEC_RANK_ARM) is the fallback (D11).
  *
  * Output is what the DSP PCM path takes (doc/hw/dsp-audio-el71.md): interleaved signed 16-bit
  * samples in native byte order, mono or stereo, at the stream's own sample rate. Resampling to
@@ -114,10 +114,10 @@ int dec_register(const struct dec_backend *b);
 void dec_unregister(const struct dec_backend *b);
 /* Registers the built-in ARM decoders. */
 void dec_register_arm(void);
-/* Startup policy for video feeds. Force the registered DSP decoders in
+/* Startup policy for files and video feeds. Force the registered DSP decoders in
  * debug comparisons even where command overhead costs more ARM time. */
-void dec_set_force_dsp_feeds(bool enable);
-bool dec_force_dsp_feeds(void);
+void dec_set_force_dsp_codecs(bool enable);
+bool dec_force_dsp_codecs(void);
 /* The best backend for a format, or NULL. */
 const struct dec_backend *dec_backend_for(uint8_t format);
 /* The registered backend of that name ("dr_flac", "flac-dsp", ...), or NULL. */

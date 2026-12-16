@@ -60,6 +60,7 @@ static int window(const int32_t *raw, const int32_t *history, const int32_t *w, 
 void mp3model_init(unsigned refuse_every) {
 	refuse = refuse_every;
 	dec_mp3_dsp_init(window);
+	dec_set_force_dsp_codecs(true);
 	dec_register(&dec_backend_mp3_dsp);
 }
 

@@ -608,12 +608,11 @@ const struct dec_backend dec_backend_m4a = {
         .close = aac_close,
 };
 
-static PV_AAC_Transforms dsp, feed;
+static PV_AAC_Transforms dsp, realtime;
 
 void dec_aac_dsp_init(dec_aac_rotate rotate, dec_aac_fft fft) {
-	/* The extended FFT round trips can interrupt the video soundtrack.
-	 * Keep forced feeds on the bounded pre-rotation path. */
-	feed.rotate = rotate;
+	/* FFT round trips can interrupt the stock PCM player. */
+	realtime.rotate = rotate;
 	dsp.rotate = rotate;
 	/* Extra transfers are expensive. Only enable the extended path on request. */
 	dsp.post = fft ? rotate : NULL;
@@ -625,12 +624,16 @@ static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_p
 		return DEC_ERR_UNSUPPORTED;
 	int ret = p->format == TAGS_FMT_M4A ? m4a_open(state, rd, p) : aac_open(state, rd, p);
 	if (ret == DEC_OK)
-		((struct aac *)state)->transforms = p->feed ? &feed : &dsp;
+		((struct aac *)state)->transforms = p->feed ? &realtime : &dsp;
 	return ret;
 }
 
 static void aac_urgent(void *state, bool low) {
-	((struct aac *)state)->urgent = low;
+	/* The player reports its reserve before each decode, including
+	 * prefill. Only offline decodes may use the extended transforms. */
+	struct aac *s = state;
+	s->transforms = &realtime;
+	s->urgent = low;
 }
 
 const struct dec_backend dec_backend_aac_dsp = {

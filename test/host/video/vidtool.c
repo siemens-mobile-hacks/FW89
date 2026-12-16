@@ -227,7 +227,7 @@ static int cmd_play(int argc, char **argv) {
 			if (dec_register(&dec_backend_flac_dsp) != DEC_OK)
 				return 1;
 		} else if (!strcmp(argv[i], "--force-dsp"))
-			dec_set_force_dsp_feeds(true);
+			dec_set_force_dsp_codecs(true);
 		else if (!strcmp(argv[i], "--limit") && i + 1 < argc)
 			limit = (unsigned int)atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--steal") && i + 2 < argc) {
