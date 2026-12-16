@@ -932,6 +932,41 @@ Neither change was retained.
   The synthetic B-frame control showed 69. Those results do not justify
   depending on container timestamps for a change in decoder output order.
 
+**Decode while waiting to present a restarted H.264 key.** In the original
+FLAC camera clip the second key arrived in the decoder at 9,163 ms. Its
+reordered output was ready at 9,723 ms, but decoding the next reference
+started after the 10,000 ms deadline and took 210 ms. Use this wait if the
+estimated cost fits and the decoder is already skipping non-references and
+deblocking. The next output stays in FFmpeg until the ordinary receive loop
+resumes. Release the old display picture first so the held key takes its
+place in the memory estimate. Retry only after a cheap submission, for
+example a discarded B-picture. Leave other keys, missing PTS and unaccepted
+packets for the usual path.
+
+EL71 debug, QEMU memory timing on, 15 s per clip, same QVGA MVI encodes
+and 440 Hz AAC tone as above. For the new long intervals set GOP 75, 125
+or 250, retaining two B-frames, or GOP 75 with three B-frames at the 45 s
+offset. Counts below use the engine's measured segment, which excludes
+the opening presentation. UI counts are the pictures actually copied by
+the UI. Long and short intervals were tested separately in the order below.
+
+| Camera clip | Shown / decoded before → after | UI before → after |
+| --- | ---: | ---: |
+| GOP 75 | 7/19 → 9/21 | 7 → 9 |
+| GOP 125 | 4/10 → 5/11 | 4 → 5 |
+| GOP 250 | 2/7 → 3/8 | 2 → 3 |
+| GOP 75, 45 s offset | 8/19 → 9/21 | 8 → 9 |
+| GOP 25 | 38/40 → 43/45 | 34 → 43 |
+| GOP 25, 45 s offset | 41/41 → 40/41 | 40 → 40 |
+| GOP 50 | 21/23 → 23/27 | 20 → 22 |
+| GOP 25, 220 kbit/s | 30/47 → 30/48 | 29 → 30 |
+| GOP 12 | 54/54 → 55/55 | 52 → 53 |
+
+All nine 15 s tones were continuous in 20 ms windows. This spends some
+previously idle time on decoding. On GOP 50 the extra four decodes gave
+two more presentations and two more late drops. The longer intervals
+still leave stretches of several seconds with a stationary picture.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
