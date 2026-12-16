@@ -22,10 +22,9 @@ complicate diagnosis. The logs do not establish a common cause.
 
 | ID | Remaining work | Evidence needed |
 |---|---|---|
-| 7 | Dedicated neighbour measurements | Confirm [SI5 monitor timing](../hw/gsm-l1.md#dedicated-monitor-timing-on-el71) on both boards, including no lost uplink bursts. Decode fresh neighbour BSIC and quality reports during a call. See [DSP fact 29](../hw/gsm-l1-dsp.md). |
-| 17 | Handover and live reassignment | Exercise an in-call timeslot change, release and return to camp. Verify inter-cell handover separately. |
+| 17 | Live reassignment | Sustain both links through an in-call timeslot change on each phone, release and return to camp. |
 | 28 | Half-rate speech | Confirm the CHT 9 candidate with a stock trace showing both subchannels, then exercise TCH/H. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
-| 31 | In-call services | Verify successful DTMF playback and live hold/resume. Cover in-call SMS, call waiting and multiparty calls. |
+| 31 | In-call services | Verify successful DTMF playback and live hold/resume. Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms), call waiting and multiparty calls. |
 | 32 | Other cell broadcast layouts | Add SDCCH/8 timeslot offsets and hopping without losing paging or immediate assignments. Verify skip handling and scheduled broadcasts against the [stock schedule](../hw/gsm-l1.md#layer-1-receive-schedule). |
 
 The [stock audit](../gsm.md#stock-coverage-audit-2026-12-15) also left
@@ -39,6 +38,7 @@ IP throughput lack end-to-end verification.
 |---|---|---|
 | 3 | Verify hopping, off-BCCH assignment and timed frequency changes over the air | Each local cell has one TRX. |
 | 4, 26 | Implement the per-frame AFC loop and measure residual offset and correction | [AFC has no effect in the emulator](../emu-gaps/2026-12-06-afc-no-effect.md). |
+| 7, 17 | Decode fresh neighbour BSIC and quality during a call, verify inter-cell handover | [One downlink per receiver](../emu-gaps/2026-12-16-gsm-neighbour-downlink.md). Confirm the [SI5 schedule](../hw/gsm-l1.md#dedicated-monitor-timing-on-el71) with two signals at one receiver and check for lost SDCCH uplink bursts. |
 | 10 | Verify shutdown of the separate VRF rail | [EL71 RF shutdown](../hw/gsm-l1-rf.md#rf-shutdown-on-el71) needs physical measurement. |
 | 11, 25 | Calibrate serving and neighbour RXLEV in camp | Fixed-gain measurements require a known RF input. |
 | 12, 13 | Measure actual RF output during power orders and verify nonzero timing advance | The emulator provides no propagation delay. |
