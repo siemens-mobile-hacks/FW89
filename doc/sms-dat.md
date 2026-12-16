@@ -142,3 +142,16 @@ repeat for S75. The test uses a disposable virtual SIM with synthetic
 UCS-2 parts in reverse order in slots 2 and 4 and a separate text in
 slot 20. It checks the raw slots, grouped order and end of the list,
 then compares every record with the original after shutdown.
+
+## SMS acknowledgement and MM release
+
+The phone uses the patched osmocom-bb 168b8c5 SMS handler. In a synthetic
+incoming transaction, the real control layer sends CP-ACK, delivers the
+service centre and TPDU to the store, then returns RP-ACK with the
+original RP reference. It waits for the peer's CP-ACK before asking MM
+to release SAPI 3. The host test exposed a duplicate release there.
+`gsm411_mm_send` forwards the control layer's request to MM and the old
+`gsm411_trans_free` helper also allocated and sent a release for the same
+transaction. After forwarding the request only local cleanup is needed.
+This is a Layer 23 integration issue. It occurs after the peer's CP-ACK
+and does not explain the missing RP acknowledgements during BTS restarts.
