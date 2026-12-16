@@ -30,7 +30,8 @@ These rules bind everyone who works on FW89, people and agents. Task agents also
   and the address and evidence go to `doc/hw/` next to the name. A guess stays `FUN_…`. An
   existing name is reused, not renamed. The project is saved after naming, so the names persist.
   On `es89` this goes through the server's rename and save tools; on another project, through a
-  headless run that saves. Nothing else in a project is changed: no analysis, no imports.
+  headless run that saves. Running analysis on an existing project is allowed when it helps (for
+  example to get functions in a project that has none); no fullflash is imported.
 - When a hardware sequence isn't understood, follow the stock firmware's sequence exactly. Running
   a stock routine (copied from the user's fullflash at build time) is a temporary last resort,
   listed in `doc/stock-code.md` with the task that replaces it (D19).
