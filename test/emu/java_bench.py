@@ -4,7 +4,7 @@
 
   test/emu/java_bench.py --board B [--name N] [--no-build] [--timing default|memory|icount]
                          [--jar PATH --shot-after S] [--profile N] [--profile-after S] [--flag-file NAME]
-                         [--profile-from REGEX] [--profile-until REGEX]
+                         [--profile-from REGEX] [--profile-until REGEX] [--settle S]
 
 Without --jar: runs test/java/bench.jar ("fw89 j2me run bench") and prints its "Bench: ..."
 lines, each test's time by the phone's clock. It passes when the run ends with its total and the
@@ -111,6 +111,8 @@ def main():
     p.add_argument('--jar', type=Path)
     p.add_argument('--shot-after', type=int, default=240)
     p.add_argument('--profile', type=int, default=0, metavar='N')
+    p.add_argument('--settle', type=float, default=0, metavar='S',
+                   help='extra wall-clock seconds to wait after test-cfg before launching Java')
     p.add_argument('--profile-after', type=float, default=0, metavar='S')
     p.add_argument('--profile-from', metavar='REGEX',
                    help='start sampling when the console matches (e.g. "Bench: floats")')
@@ -168,6 +170,8 @@ def main():
         serial('--expect', 'input: END released', '--timeout', '180')
         time.sleep(3)
         serial('--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
+        if a.settle > 0:
+            time.sleep(a.settle)
         start = log.stat().st_size
         target = a.jar.stem if a.jar else 'bench'
         serial('--send', f'fw89 j2me run {target}' + r'\n', '--timeout', '3')
