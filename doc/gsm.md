@@ -392,6 +392,21 @@ It covers sparse records, eligibility, fallback, home removal, eviction,
 deletion and reloading. `osmocom.registration` checks the roaming
 indicator. The host checks do not measure physical SIM persistence.
 
+### Idle cell reselection
+
+The [stock calculation](hw/gsm-l1.md#idle-neighbour-ranking-on-el71)
+uses positive C1, signed C2 offsets and a 620-second age limit. The
+six strongest monitored neighbours each have an age and a winning
+streak. Leaving the set resets both. A fresh measurement set counts
+once even when system information triggers a second evaluation. The
+required streak is the larger of four and 25 divided by the paging
+period, rounded down. Normal service uses the serving cell's hysteresis
+across location areas. The low-priority fallback no longer overrides
+a normal candidate. The `osmocom.cs_leave_idle` host test covers C1 zero,
+C2 penalty expiry, age, streaks, hysteresis and competing priorities.
+The [emulator limitation](emu-gaps/2026-12-16-gsm-neighbour-downlink.md)
+prevents measuring the timing with two simultaneous downlinks.
+
 ### In-call signalling and playback
 
 The isolated `gsmnet_services.py` test uses OsmoMSC's external MNCC v8

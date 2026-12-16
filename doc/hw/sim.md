@@ -272,3 +272,10 @@ A missing third MNC digit matches any digit except for MCC 310–316,
 where stock substitutes zero for the missing digit. A0CE9238 prefers
 a provisioned home PLMN at SIM cache offset 28A hex, falling back to
 A8EA3FDD, which A0CE9266 fills from the IMSI via A0CE4FDA.
+
+On this EL71 v45 image the override stays disabled. Table entry 65 at
+A0FED4E4 maps 4F34 to A8EA4316. A0CE9C58 initializes all three bytes
+to FF. State 0x26 in A0CEB640 would read this entry only with bit 0
+set in A8EA499C. A0CEC0A8 calls A0CEDBE2 at A0CEC0F2. Its complete
+body returns zero, so the state machine clears the flags at A0CEC10A.
+The SIM accessor therefore uses the IMSI-derived home PLMN.

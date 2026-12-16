@@ -27,9 +27,9 @@ complicate diagnosis. The logs do not establish a common cause.
 | 31 | In-call services | Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms), [call waiting on S75](../gsm.md#call-waiting) and [live conference setup and audio](../gsm.md#joining-calls). |
 | 32 | Other cell broadcast layouts | Verify SDCCH/8 TN1–3 under paging and access load. Cover upper timeslots, unreserved paging blocks and hopping. Verify early completion over the air, whole-page skips and scheduled broadcasts against the [stock schedule](../hw/gsm-l1.md#layer-1-receive-schedule). |
 
-The [stock audit](../gsm.md#stock-coverage-audit-2026-12-15) also left
-cell reselection unreviewed against stock. [SIM network lists](../gsm.md#sim-network-lists)
-still need a provisioned home-network override and physical persistence checks. [Emergency dialling](../gsm.md#emergency-dialling) still needs
+[Idle cell reselection](../gsm.md#idle-cell-reselection) needs live timing
+with simultaneous signals. [SIM network lists](../gsm.md#sim-network-lists)
+need a physical persistence check. [Emergency dialling](../gsm.md#emergency-dialling) still needs
 SIM and network number lists, no-SIM and PIN-locked behaviour, and
 isolated signalling verification. A5/3, packet encryption and sustained
 IP throughput lack end-to-end verification.

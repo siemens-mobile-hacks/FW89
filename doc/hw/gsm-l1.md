@@ -489,12 +489,12 @@ paths. The packet branch at A0E39F1C also dispatches to A0EFB724.
   below 20 times (penalty time + 1).
 * A0DAFCAE clears age on insertion into the monitored set. A0DAFD0E
   clears it on removal. A0DB0528 sets the serving age to 620.
-  A0DAF416 accounts for each elapsed 216-frame interval. A0DAF4CC
+  A0DAF416 `rr_update_cell_ages` accounts for each elapsed 216-frame interval. A0DAF4CC
   `rr_cell_age_tick` saturates the age at 620 and decrements a separate
   positive holdoff at 0x1E.
-* A0DB0342 requires C1 above zero. It checks the holdoff and compares
+* A0DB0342 `rr_cell_compare_candidate` requires C1 above zero. It checks the holdoff and compares
   C2 against the best score with an adjustment when the LAC at 0x22
-  changes. A0E39E34 clears byte 0x18 when the candidate fails and
+  changes. A0E39E34 `rr_idle_rank_neighbours` clears byte 0x18 when the candidate fails and
   increments it on successive wins. A0E39F48 passes the larger of
   four and the integer quotient of 25 by the paging period (2 to 9,
   default 3). A0FBC694 divides r1 by r0. FW89 counts fresh measurement
