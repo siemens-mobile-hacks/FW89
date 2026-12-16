@@ -346,6 +346,12 @@ public final class Native {
 		return true;
 	}
 
+	public static int tiles(int[] dst, int scan, int x0, int y0, int x1, int y1,
+	        int[] src, int sw, int mode, int tw, int th, int[] cells, int cols, int first,
+	        int[] tiles, int ox, int oy) {
+		return 0; /* Exercise the per-cell fallback. */
+	}
+
 	public static boolean blit16(int[] dst, int scan, int x0, int y0, int x1, int y1,
 	        short[] src, int sp, int du, int dv, int format) {
 		for (int y = y0; y < y1; y++)

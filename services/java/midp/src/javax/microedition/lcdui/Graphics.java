@@ -395,6 +395,30 @@ public class Graphics {
 		img.blitTo(this, x, y);
 	}
 
+	/* TiledLayer has already selected the cells intersecting the clip. Draw
+	   the visible rectangle together, including both partial edge cells. */
+	public boolean fw89Tiles(Image image, int[] cells, int[] tiles, int cols, int first,
+	        int nx, int ny, int x, int y, int tw, int th) {
+		x += transX;
+		y += transY;
+		int x0 = Math.max(x, clipX), y0 = Math.max(y, clipY);
+		int x1 = Math.min(x + nx * tw, clipX + clipW);
+		int y1 = Math.min(y + ny * th, clipY + clipH);
+		if (x0 >= x1 || y0 >= y1 || x0 - x < 0 || y0 - y < 0 || x0 - x >= tw || y0 - y >= th)
+			return false;
+		touched(x1, y1);
+		if (tracker != null && x0 == 0 && y0 == 0) {
+			int index = cells[first];
+			if ((index < 0 ? tiles[-index] : index) != 0)
+				tracker.covered(Math.min(x + tw, x1), Math.min(y + th, y1));
+		}
+		int result = fw89.midp.Native.tiles(px, scan, x0, y0, x1, y1, image.px, image.w,
+		        image.blitMode(), tw, th, cells, cols, first, tiles, x0 - x, y0 - y);
+		if (result < 0)
+			throw new ArrayIndexOutOfBoundsException();
+		return result > 0;
+	}
+
 	public void drawRegion(Image src, int x_src, int y_src, int width, int height, int transform,
 	        int x_dest, int y_dest, int anchor) {
 		if (src == null)

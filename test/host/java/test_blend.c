@@ -167,7 +167,55 @@ static int check_text(void) {
 	return 0;
 }
 
+/* Visible cells of a scrolling map with an empty tile and animated indirection. */
+static int check_tiles(void) {
+	int32_t got[11 * 8], want[11 * 8], src[6 * 4];
+	int32_t cells[] = {0, 1, 2, 0, -1, 0, 3, 4, 1, 3, 0, 0, -1, 2, 1, 0, 2, 1, 4, 3};
+	int32_t tiles[] = {0, 4};
+	struct gfx_clip clip = {1, 2, 10, 7};
+	for (int mode = GFX_OPAQUE; mode <= GFX_MASKED; mode++) {
+		for (int i = 0; i < 24; i++)
+			src[i] = (int32_t)((i % 3 == 0 ? 0u : mode == GFX_BLEND ?
+			        0x70000000u : 0xff000000u) | (unsigned)i * 0x10505);
+		for (int ox = 0; ox < 3; ox++) {
+			for (int oy = 0; oy < 2; oy++) {
+				memset(got, 0x35, sizeof(got));
+				memcpy(want, got, sizeof(got));
+				for (int y = 0; y < 5; y++)
+					for (int x = 0; x < 9; x++) {
+						int u = ox + x, v = oy + y;
+						int i = cells[1 + v / 2 * 5 + u / 3];
+						if (i < 0)
+							i = tiles[-i];
+						if (i) {
+							int sx = (i - 1) % 2 * 3 + u % 3;
+							int sy = (i - 1) / 2 * 2 + v % 2;
+							gfx_blit(want, 11, x + 1, y + 2, x + 2, y + 3,
+							        src, sy * 6 + sx, 1, 6, mode);
+						}
+					}
+				if (!gfx_tiles(got, 11, &clip, src, 24, 6, mode, 3, 2,
+				            cells, 20, 5, 1, tiles, 2, ox, oy) ||
+				        memcmp(got, want, sizeof(got)))
+					return 1;
+			}
+		}
+	}
+	for (int i = 0; i < 3; i++) {
+		cells[1] = i == 0 ? INT32_MIN : i == 1 ? 5 : -1;
+		tiles[1] = -1;
+		if (gfx_tiles(got, 11, &clip, src, 24, 6, 0, 3, 2, cells, 20, 5, 1, tiles, 2, 0, 0))
+			return 1;
+	}
+	cells[1] = 1;
+	return gfx_tiles(got, 11, &clip, src, 24, 6, 0, 3, 2, cells, 2, 5, 1, tiles, 2, 0, 0);
+}
+
 int main(void) {
+	if (check_tiles()) {
+		fprintf(stderr, "tile batch mismatch\n");
+		return 1;
+	}
 	if (check_text()) {
 		fprintf(stderr, "batched glyph mismatch\n");
 		return 1;

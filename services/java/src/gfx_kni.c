@@ -133,6 +133,30 @@ jboolean Java_fw89_midp_Native_blit16(void) {
 	return blit(true);
 }
 
+jint Java_fw89_midp_Native_tiles(void) {
+	jint scan = KNI_GetParameterAsInt(2), len, slen, count, entries;
+	struct gfx_clip c;
+	bool ok;
+	KNI_StartHandles(4);
+	KNI_DeclareHandle(dst);
+	KNI_DeclareHandle(src);
+	KNI_DeclareHandle(cells);
+	KNI_DeclareHandle(tiles);
+	KNI_GetParameterAsObject(1, dst);
+	KNI_GetParameterAsObject(7, src);
+	KNI_GetParameterAsObject(12, cells);
+	KNI_GetParameterAsObject(15, tiles);
+	int32_t *d = array(dst, &len), *s = array(src, &slen);
+	int32_t *a = array(cells, &count), *t = array(tiles, &entries);
+	ok = d && s && a && t && clip_param(3, scan, len, &c) &&
+	        gfx_tiles(d, scan, &c, s, slen, KNI_GetParameterAsInt(8), KNI_GetParameterAsInt(9),
+	                KNI_GetParameterAsInt(10), KNI_GetParameterAsInt(11), a, count,
+	                KNI_GetParameterAsInt(13), KNI_GetParameterAsInt(14), t, entries,
+	                KNI_GetParameterAsInt(16), KNI_GetParameterAsInt(17));
+	KNI_EndHandles();
+	KNI_ReturnInt(ok ? 1 : -1);
+}
+
 /* line(px, scan, cx0, cy0, cx1, cy1, x0, y0, x1, y1, argb, dotted) */
 void Java_fw89_midp_Native_line(void) {
 	jint scan = KNI_GetParameterAsInt(2), len;

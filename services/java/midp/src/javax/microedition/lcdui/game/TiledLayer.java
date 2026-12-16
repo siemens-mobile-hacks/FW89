@@ -110,8 +110,11 @@ public class TiledLayer extends Layer {
 		int r0 = top <= 0 ? 0 : (int)top / tileHeight;
 		int c1 = right >= w ? cols : ((int)right - 1) / tileWidth + 1;
 		int r1 = bottom >= h ? rows : ((int)bottom - 1) / tileHeight + 1;
-		int stride = image.getWidth() / tileWidth;
 		boolean self = image.fw89TargetOf(g);
+		if (!self && g.fw89Tiles(image, cells, tiles, cols, r0 * cols + c0, c1 - c0, r1 - r0,
+		        x + c0 * tileWidth, y + r0 * tileHeight, tileWidth, tileHeight))
+			return;
+		int stride = image.getWidth() / tileWidth;
 		for (int r = r0; r < r1; r++) {
 			int dy = y + r * tileHeight;
 			for (int c = c0; c < c1; c++) {

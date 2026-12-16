@@ -136,6 +136,48 @@ void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int3
 	}
 }
 
+bool gfx_tiles(int32_t *dst, int scan, const struct gfx_clip *c, const int32_t *src, int slen,
+        int sw, int mode, int tw, int th, const int32_t *cells, int count, int cols, int first,
+        const int32_t *tiles, int entries, int ox, int oy) {
+	if (sw <= 0 || tw <= 0 || th <= 0 || sw < tw || sw > slen || first < 0 ||
+	        ox < 0 || oy < 0 || ox >= tw || oy >= th || cols <= 0 || src == dst ||
+	        dst == cells || dst == tiles)
+		return false;
+	int stride = sw / tw;
+	int limit = stride * ((slen / sw) / th);
+	for (int y = c->y0; y < c->y1; oy = 0) {
+		int h = th - oy < c->y1 - y ? th - oy : c->y1 - y;
+		int index = first;
+		for (int x = c->x0, u = ox; x < c->x1; u = 0) {
+			if (index >= count || index - first >= cols)
+				return false;
+			int tile = cells[index++];
+			if (tile < 0) {
+				if (tile <= -entries)
+					return false;
+				tile = tiles[-tile];
+			}
+			if (tile < 0 || tile > limit)
+				return false;
+			int w = tw - u < c->x1 - x ? tw - u : c->x1 - x;
+			if (tile) {
+				int row = (tile - 1) / stride;
+				int col = tile - 1 - row * stride;
+				int sp = (row * th + oy) * sw + col * tw + u;
+				gfx_blit(dst, scan, x, y, x + w, y + h, src, sp, 1, sw, mode);
+			}
+			x += w;
+		}
+		y += h;
+		if (y < c->y1) {
+			if (first > count - cols)
+				return false;
+			first += cols;
+		}
+	}
+	return true;
+}
+
 static inline uint32_t expand5(uint32_t v) {
 	return v << 3 | v >> 2;
 }
