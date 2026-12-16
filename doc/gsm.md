@@ -231,9 +231,16 @@ passes with the length and value appended together.
 OsmoPCU 1.5.3 `decode_gsm_ra_cap` decoded the shifted example
 `d3022840407c5cc80000` as one entry without a multislot class.
 It decoded `14d3022840407c5cc800` as two entries with GPRS class 1.
-The initial one-phase request precedes this information. The relevant
-check is the later BSSGP downlink class in each PCU log. Registration
-and PDP activation require separate evidence.
+The initial one-phase request precedes this information. The later
+BSSGP downlink class was 1/0 on both PCUs in a paired report run
+with the corrected images. Both phones registered, attached to GPRS
+and received PDP Context Accept. Both selected TN4. The PCU retained
+[an earlier four-slot reservation](emu-gaps/2026-12-16-pcu-one-phase-reservation.md).
+
+`gsmnet_access.py --no-build --one-phase` checks the class against
+each IMSI, matches the two masks with the handset and checks its
+selected slot, warning on an excessive grant. Add `--packet` to
+require a running tunnel with an address and check TPU timing.
 
 ## Emergency dialling
 

@@ -386,6 +386,8 @@ emu_tests() {
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --in-call --trace-meas
 		emu_test --alone gsmnet-access 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_access.py --no-build
+		emu_test --alone gsmnet-one-phase 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_access.py --no-build --one-phase
 		emu_test --alone gsmnet-sms-report 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --report
 		emu_test --alone gsmnet-sms-named 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
