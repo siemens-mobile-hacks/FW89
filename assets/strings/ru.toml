@@ -784,3 +784,7 @@ name = "Меню SIM"
 no_card = "SIM не готова"
 empty = "Меню SIM недоступно"
 failed = "Ошибка SIM"
+
+[cellmon]
+name = "Монитор сети"
+status = "Сота GSM и слой 1"

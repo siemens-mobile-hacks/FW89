@@ -788,3 +788,7 @@ name = "SIM menu"
 no_card = "SIM not ready"
 empty = "SIM menu unavailable"
 failed = "SIM request failed"
+
+[cellmon]
+name = "Cell monitor"
+status = "GSM cell and layer 1"
