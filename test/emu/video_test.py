@@ -192,6 +192,25 @@ def tone_windows(x, rate, freq, win):
     return level, max(level.max() * 0.25, 1e-4)
 
 
+def stereo_span(levels, fade):
+    """Windows from first to last simultaneous tone, including any gaps."""
+    # One common threshold keeps leakage from the other tone from passing.
+    threshold = max(1e-4, max(level.max() for level in levels) * 0.18)
+    weaker = np.minimum(*levels)
+    both = weaker > threshold
+    loud = np.flatnonzero(both)
+    if not loud.size:
+        return both[:0]
+    start, stop = loud[0], loud[-1] + 1
+    if fade:
+        # The S75 speaker ramps up. A 20 ms bin contains 8.8 cycles of
+        # 440 Hz, so the estimate can recross the threshold on the way up.
+        # Hold within 5% for the next two bins only, never across silence.
+        end = min(start + 3, stop, S75_FADE_MS // 20)
+        both[start:end] = weaker[start:end] > threshold * 0.95
+    return both[start:stop]
+
+
 class Video:
     def __init__(self, a, name):
         self.a = a
@@ -384,13 +403,9 @@ class Video:
             return self.fail('aac: incomplete capture')
         levels = [tone_windows(x[:, i] if stereo else audio.mono(x), rate, hz, 0.02)[0]
                   for i, hz in enumerate((440, 880))]
-        # One common threshold keeps leakage from the other tone from passing.
-        threshold = max(1e-4, max(level.max() for level in levels) * 0.18)
-        both = (levels[0] > threshold) & (levels[1] > threshold)
-        loud = np.flatnonzero(both)
-        if not loud.size:
+        span = stereo_span(levels, not stereo)
+        if not span.size:
             return self.fail('aac: missing stereo tone')
-        span = both[loud[0]:loud[-1] + 1]
         holes = int((~span).sum())
         print(f'aac: both tones {span.size * 20} ms, missing windows {holes}', flush=True)
         if holes or span.size * 20 < 9500 - (0 if stereo else S75_FADE_MS):
