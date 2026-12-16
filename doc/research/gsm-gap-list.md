@@ -26,7 +26,6 @@ complicate diagnosis. The logs do not establish a common cause.
 | 17 | Handover and live reassignment | Exercise an in-call timeslot change, release and return to camp. Verify inter-cell handover separately. |
 | 18 | SMS coverage | Verify a live alphanumeric sender. Add multipart grouping and write support for [SIM records](../sms-dat.md#sim-messages). |
 | 28 | Half-rate speech | Confirm the CHT 9 candidate with a stock trace showing both subchannels, then exercise TCH/H. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
-| 30 | Band fallback | Confirm the stock defaults outside EL71 when EELITE 299 is absent and compare the advertised classmark with the scan map. |
 | 31 | In-call services | Verify successful DTMF playback and live hold/resume. Cover in-call SMS, call waiting and multiparty calls. |
 | 32 | Cell broadcast | Schedule CBCH reception, assemble pages and apply subscriptions. See [stock dispatch](../hw/gsm-l1.md#cell-broadcast-on-el71). |
 | 34 | Incoming access during neighbour search | Exercise a mobile-terminated request immediately before the search starts. |

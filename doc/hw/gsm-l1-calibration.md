@@ -183,6 +183,22 @@ PCS and GSM 850 respectively. Index 0 is also the range of bit 2.
 are called by the AGC loader. The monitor mask alone does not establish
 transmit calibration or whether the stock sends the same classmark.
 
+### Band mask on S75, S68 and E71
+
+Ghidra identifies `rf_load_band_mask` on S75v47 at A099F46C and
+S68v52 at A0B21E78. Both request block 299, read the first halfword
+on success and derive the adjacent halfword from bit 0 and bits 3 up.
+When the lookup fails they store 0x1B and 7, as on EL71. The lookup
+and address thunks lead to A01E6640 and A01E5CB4 on S75v47 and
+A01A8FF4 and A01A8668 on S68v52.
+
+Using `tools/re/locate.py` on EL71 A0982340–A0982378 and checking
+the branches with `tools/re/dis.sh` gives the same loader on S75v40
+at A099FAAC, S75v52 at A099FF3C and E71v45 at A09785BC. Only the
+two call targets differ in the 28 halfwords. Each missing-record
+path loads 0x1B and 7. None enables GSM 850 by default. A present
+mask can still enable that band explicitly.
+
 ## Sequence
 
 Receive calibration, as the bsp applies it:

@@ -27,9 +27,11 @@ No physical handset was tested.
 
 * **Bands (30).** The L1CTL bridge accepts E-GSM 975–1023. Layer 23
   applies EELITE 299 before scanning and rebuilds its frequency map
-  (`a27d493`). EL71 defaults to 0x1B. The host test checks all 64 low-bit
-  combinations against Osmocom. All four donors lacked the optional
-  block. See [enabled monitor bands](hw/gsm-l1-calibration.md#enabled-monitor-bands-el71-ghidra).
+  (`a27d493`). All four donors lack the optional block. EL71, E71,
+  S75 and S68 default to 0x1B. GSM 850 requires an explicit mask bit.
+  The host test `osmocom.bands` compares the frequency map with the
+  phone’s Classmark 2 and decoded Classmark 3 for all 64 low-bit masks
+  and a user-disabled DCS band. See [stock loaders](hw/gsm-l1-calibration.md#band-mask-on-s75-s68-and-e71).
 * **Random access (8).** Non-combined cells allow all 51 frames.
   Combined cells use 4–5, 14–36 and 45–46. `l1_camp.c` at `7509344`
   passed both layouts over 102 frames and both boards passed `gsm-l1`.
