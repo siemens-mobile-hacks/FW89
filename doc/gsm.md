@@ -213,6 +213,15 @@ identified this as the pending PACCH page. The same PCU block decodes
 and matches in `osmocom.packet_page`. A repeated CCCH page remains
 a possible explanation for the live response.
 
+After the joint release change, both targeted runs passed on 6834a5e.
+EL71 matched the TN2 page at frame 13710, left PDCH at 13719 and
+confirmed RACH at 13733. S75 matched at 2734, left PDCH at 2746 and
+confirmed RACH at 2772. RR accepted the requests after 70 and 100 ms
+respectively. In each isolated run the MSC counter advanced from zero
+to one. The paired full-rate test also rang S75 after a matched page
+and the call cleared on both sides with cause 16. EL71 recorded three
+bad FACCH results, so this run failed the strict voice criterion.
+
 ### 36. GPRS capability during two-phase access
 
 The GMM attachment capability decoded as GPRS class 1 with extended

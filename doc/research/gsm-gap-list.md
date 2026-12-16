@@ -15,7 +15,6 @@ complicate diagnosis. The logs do not establish a common cause.
 | 1 | Intermittent FACCH failures on A5/0 and A5/1 | Sustain and release calls in both directions with zero bad FACCH blocks. Repeat FR and EFR runs to check intermittency. |
 | 18 | Single and multipart SMS redelivery | Confirm the complete GSM-7 and UCS-2 messages in both directions, correct mailbox ordering and persistence after reboot. Reproduce the missing acknowledgement and repeated first segment. |
 | 18 | [Delivery report return path](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#delivery-report-run) | Observe the MSC mark the original sent and generate the report. Match TP-MR and TP-ST on the sender and retain both entries across reboot. |
-| 35 | [Circuit paging during packet transfer](../gsm.md#35-circuit-paging-while-a-packet-channel-is-active) | Confirm the handset used the saved page for the [live RR response](../gsm.md#35-circuit-paging-while-a-packet-channel-is-active). Check whether a long TBF can outlast the page. |
 | 36 | [Packet access reliability](../gsm.md#36-gprs-capability-during-two-phase-access) | Trace EL71 access attempts that never establish PDCH in the [two-phase repeat](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#two-phase-packet-run) and intermittent loss of initial TN2 data grants on S75. See the separate [one-phase PCU limitation](../emu-gaps/2026-12-16-pcu-one-phase-reservation.md). |
 
 ## Implementation and protocol coverage
