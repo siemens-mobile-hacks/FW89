@@ -1096,8 +1096,8 @@ static __attribute__((noinline)) void modulated_span(const struct pix *P, uint32
 }
 
 /* One row of pixels [x0, x1) of row y, the attributes at x0 in a[], their steps in dx[]. */
-static inline __attribute__((always_inline)) void draw_span(int ntex, const struct pix *P, int y,
-        int x0, int x1, int32_t *a, const int32_t *dx) {
+static inline __attribute__((always_inline)) void draw_span_body(int ntex, bool modulated,
+        const struct pix *P, int y, int x0, int x1, int32_t *a, const int32_t *dx) {
 	uint32_t *row = P->px + y * P->scan;
 	uint16_t *zrow = P->zb ? P->zb + y * P->scan : NULL;
 	unsigned fl = P->flags;
@@ -1117,9 +1117,6 @@ static inline __attribute__((always_inline)) void draw_span(int ntex, const stru
 			v[k] = pdiv(vw[k], p);
 		}
 	}
-	bool modulated = ntex == 1 && P->tx->func == M3G_FUNC_MODULATE && !P->tx->alpha_only &&
-	        P->gouraud && P->fast && !P->alpha_ref &&
-	        (fl & (F_DEPTH_TEST | F_DEPTH_WRITE)) == (F_DEPTH_TEST | F_DEPTH_WRITE);
 	int x = x0;
 	while (x < x1) {
 		int end = x1;
@@ -1128,6 +1125,10 @@ static inline __attribute__((always_inline)) void draw_span(int ntex, const stru
 				/* exact at both ends of each SPAN pixels, linear between */
 				end = x + SPAN < x1 ? x + SPAN : x1;
 				int len = end - x;
+				if (modulated && len == 1) {
+					modulated_span(P, row, zrow, x0, x, end, a, dx, u[0], v[0], 0, 0);
+					return;
+				}
 				oow += doow * len;
 				struct prcp p = prcp_make((uint32_t)oow, P->tsh);
 				for (int k = 0; k < ntex; k++) {
@@ -1212,6 +1213,18 @@ static inline __attribute__((always_inline)) void draw_span(int ntex, const stru
 			}
 		}
 	}
+}
+
+/* A single modulated texture uses only one coordinate pair. Specializing
+   the segment loop as well as the pixels removes the indexed arrays. */
+static inline __attribute__((always_inline)) void draw_span(int ntex, const struct pix *P, int y,
+        int x0, int x1, int32_t *a, const int32_t *dx) {
+	if (ntex == 1 && P->tx->func == M3G_FUNC_MODULATE && !P->tx->alpha_only &&
+	        P->gouraud && P->fast && !P->alpha_ref &&
+	        (P->flags & (F_DEPTH_TEST | F_DEPTH_WRITE)) == (F_DEPTH_TEST | F_DEPTH_WRITE))
+		draw_span_body(1, true, P, y, x0, x1, a, dx);
+	else
+		draw_span_body(ntex, false, P, y, x0, x1, a, dx);
 }
 
 /* A constant unit count removes the coordinate arrays and texture loops entirely
@@ -1380,6 +1393,11 @@ static void triangle(
 			use |= 1u << (A_U0 + k);
 	}
 
+	/* A constant attribute has the same starting value on every
+	   scanline. Depth is reset even when constant because zoff is
+	   added to it in place below. */
+	int32_t a[A_N] = {0};
+	int active[A_N], count = 0;
 	/* gradients per pixel */
 	struct rcp ra = rcp_make(abs64(area));
 	int32_t gx[A_N], gy[A_N];
@@ -1390,6 +1408,11 @@ static void triangle(
 		if (!(use & (1u << k)))
 			continue;
 		int64_t d1 = at[1][k] - at[0][k], d2 = at[2][k] - at[0][k];
+		if (k != A_Z && !d1 && !d2) {
+			a[k] = sat32(at[0][k]);
+			continue;
+		}
+		active[count++] = k;
 		int64_t nx = (d1 * dy2 - d2 * dy1) * 16, ny = (d2 * dx1 - d1 * dx2) * 16;
 		if (area < 0) {
 			nx = -nx;
@@ -1435,13 +1458,10 @@ static void triangle(
 			xe = c->vx1;
 		if (xs >= xe)
 			continue;
-		int32_t a[A_N];
 		int64_t ox = (int64_t)xs * 16 + 8 - x0, oy = (int64_t)yc - y0;
-		for (int k = 0; k < A_N; k++) {
-			if (use & (1u << k))
-				a[k] = sat32(at[0][k] + (((int64_t)gx[k] * ox + (int64_t)gy[k] * oy) >> 4));
-			else
-				a[k] = 0;
+		for (int j = 0; j < count; j++) {
+			int k = active[j];
+			a[k] = sat32(at[0][k] + (((int64_t)gx[k] * ox + (int64_t)gy[k] * oy) >> 4));
 		}
 		a[A_Z] += zoff;
 		if (a[A_Z] < 0)
@@ -1599,6 +1619,26 @@ static int bg_coord(int i, int n, int c, int cw, int size, bool repeat) {
 	return v < 0 || v >= size ? -1 : v;
 }
 
+/* Shared by 1:1 crops and repeated rows. Keep the block stores out
+ * of both coordinate loops on ARM. */
+static __attribute__((noinline)) void background_row(
+        uint32_t *d, const uint32_t *s, int w, bool ta) {
+	if (ta) {
+		memcpy(d, s, (size_t)w * sizeof(*d));
+	} else {
+		int x = 0;
+		for (; x <= w - 4; x += 4) {
+			uint32_t a = s[x], b = s[x + 1], c = s[x + 2], f = s[x + 3];
+			d[x] = (d[x] & 0xff000000u) | (a & 0xffffffu);
+			d[x + 1] = (d[x + 1] & 0xff000000u) | (b & 0xffffffu);
+			d[x + 2] = (d[x + 2] & 0xff000000u) | (c & 0xffffffu);
+			d[x + 3] = (d[x + 3] & 0xff000000u) | (f & 0xffffffu);
+		}
+		for (; x < w; x++)
+			d[x] = (d[x] & 0xff000000u) | (s[x] & 0xffffffu);
+	}
+}
+
 void m3g_background(const struct m3g_target *t, const int32_t *st, const uint32_t *img) {
 	int iw = st[BG_IW], ih = st[BG_IH];
 	uint32_t color = (uint32_t)st[BG_COLOR];
@@ -1618,20 +1658,7 @@ void m3g_background(const struct m3g_target *t, const int32_t *st, const uint32_
 			for (int y = 0; y < h; y++) {
 				uint32_t *d = dst + y * t->scan;
 				const uint32_t *s = src + y * iw;
-				if (ta) {
-					memcpy(d, s, (size_t)w * sizeof(*d));
-				} else {
-					int x = 0;
-					for (; x <= w - 4; x += 4) {
-						uint32_t a = s[x], b = s[x + 1], c = s[x + 2], f = s[x + 3];
-						d[x] = (d[x] & 0xff000000u) | (a & 0xffffffu);
-						d[x + 1] = (d[x + 1] & 0xff000000u) | (b & 0xffffffu);
-						d[x + 2] = (d[x + 2] & 0xff000000u) | (c & 0xffffffu);
-						d[x + 3] = (d[x + 3] & 0xff000000u) | (f & 0xffffffu);
-					}
-					for (; x < w; x++)
-						d[x] = (d[x] & 0xff000000u) | (s[x] & 0xffffffu);
-				}
+				background_row(d, s, w, ta);
 			}
 			return;
 		}
@@ -1642,10 +1669,18 @@ void m3g_background(const struct m3g_target *t, const int32_t *st, const uint32_
 		for (int x = x0; x < x1; x++)
 			cols[x - x0] = (int16_t)bg_coord(
 			        x - st[BG_VX], st[BG_VW], st[BG_CROP_X], st[BG_CROP_W], iw, st[BG_REPEAT_X]);
+		int previous = -2;
 		for (int y = st[BG_CY0]; y < st[BG_CY1]; y++) {
 			uint32_t *row = t->px + y * t->scan;
 			int iy = bg_coord(
 			        y - st[BG_VY], st[BG_VH], st[BG_CROP_Y], st[BG_CROP_H], ih, st[BG_REPEAT_Y]);
+			/* On vertical enlargement consecutive rows often sample
+			   the same texels. Keep the new row's own alpha bytes. */
+			if (iy == previous && img != t->px) {
+				background_row(row + x0, row - t->scan + x0, x1 - x0, ta);
+				continue;
+			}
+			previous = iy;
 			const uint32_t *src = iy < 0 ? NULL : img + iy * iw;
 			for (int x = x0; x < x1; x++) {
 				int ix = cols[x - x0];

@@ -560,6 +560,24 @@ static void test_background_copy(void) {
 			CHECK(dest[i] == expected, "cropped background %d at %d: %08x", alpha, i, dest[i]);
 		}
 	}
+	/* Stretch a single source row across the clip. Repeated rows can
+	 * reuse RGB, but their destination alpha bytes differ. */
+	bg[BG_CROP_H] = 1;
+	for (int alpha = 0; alpha < 2; alpha++) {
+		bg[BG_TARGET_ALPHA] = alpha;
+		for (int i = 0; i < 14 * 8; i++)
+			dest[i] = (uint32_t)i << 24;
+		m3g_background(&target, bg, source);
+		for (int y = 3; y < 7; y++) {
+			for (int x = 3; x < 10; x++) {
+				int i = 14 * y + x;
+				uint32_t c = source[11 + x];
+				uint32_t expected = alpha ? c : (uint32_t)i << 24 | (c & 0xffffffu);
+				CHECK(dest[i] == expected, "repeated row %d at %d: %08x", alpha, i, dest[i]);
+			}
+		}
+	}
+	bg[BG_CROP_H] = 5;
 	bg[BG_CROP_X] = -3;
 	m3g_background(&target, bg, source);
 	CHECK(dest[45] == 0x10234567u && dest[46] == source[22], "cropped border: %08x", dest[45]);
