@@ -568,7 +568,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <li><b>No C key.</b> Siemens phones have none. In text input the right softkey shows "Clear" and erases the character before the cursor (held, it keeps erasing); with the field empty it shows "Back" and goes back. The date and time editors do the same with typed digits. (D20)</li>
     <li><b>Boot screen:</b> the Viktor89 snowflake (owner-supplied, from SE89), scaled to 120 px on the S75 and 216 px on the EL71, with the version below it, on the theme background. Shutdown uses the same image. It was drawn for a white background, so the dark theme puts a pale glow (token <code>bootGlow</code>) behind it; the image itself is unchanged. (D20)</li>
     <li><b>Keypad lock:</b> hold # on the idle screen, or auto-lock after a set time; hold # to unlock. Volume, PLAY_PAUSE and the headset button keep working while locked. On the EL71, closing the slider locks too (a setting).</li>
-    <li><b>Idle screen:</b> joystick Up plays or pauses, Left and Right skip, Down opens Now playing; the left softkey opens Music and the right one Files.</li>
+    <li><b>Idle screen:</b> Left and Right skip, Down opens Now playing; the left softkey opens Music and the right one Files.</li>
     <li><b>Now playing:</b> Up and Down change volume, Left and Right skip, the centre key plays or pauses. Library and queue are in Options (and on keys 1 and 2).</li>
     <li><b>Rename:</b> the file extension is kept and shown dimmed; the 1 key and the symbol table leave out the characters FAT forbids (<code>\ / : * ? " &lt; &gt; |</code>). Title tags keep them, so the tag "Хочешь?" sits in the file "Земфира – Хочешь.mp3".</li>
     <li><b>Long names</b> end in an ellipsis and scroll sideways when focused. Fixed interface text never truncates: the fit check below proves it in English and Russian.</li>
@@ -973,7 +973,7 @@ def('idle', {
 		const ap = st.set.h24 ? '' : `<small>${t.getHours() < 12 ? 'AM' : 'PM'}</small>`;
 		const w = s ? `<div class="wg"><div class="wr">${cover(s.al, 'widget', d)}<span class="tx"><span class="l nm">${esc(s.t)}</span><span class="s nm">${esc(s.a || unkA())}</span></span></div>` +
 			`<div class="wc"><span class="t" data-live="pos">${mmss(p.pos)}</span><span class="pb"><i data-live="bar" style="width:${(p.pos / s.d * 100).toFixed(1)}%"></i></span><span class="bt">${I(p.playing ? 'pause' : 'play', 'i-in', 'f')}${I('skip-forward', 'i-in', 'f')}</span></div></div>`
-			: `<div class="wg"><div class="wr"><span class="tx"><span class="l t">${L('Nothing playing', 'Ничего не играет')}</span><span class="s t">${avail(st).length ? L('Up plays all songs', 'Вверх — все песни') : L('No music found', 'Музыка не найдена')}</span></span></div></div>`;
+			: `<div class="wg"><div class="wr"><span class="tx"><span class="l t">${L('Nothing playing', 'Ничего не играет')}</span><span class="s t">${avail(st).length ? '' : L('No music found', 'Музыка не найдена')}</span></span></div></div>`;
 		return `<div class="idle fit"><div class="clk"><span data-live="clockbig">${st.set.h24 ? hhmm(st) : hhmm(st).split(' ')[0]}</span>${ap}</div><div class="date t">${esc(dateShort(t))}</div><div class="card">${card}</div><div class="sp"></div>${w}</div>`;
 	},
 	sk: () => [L('Music', 'Музыка'), 'squares-four', L('Files', 'Файлы')],
@@ -984,11 +984,11 @@ def('idle', {
 			if (k === 'send') { push(st, 'dial', {n: ''}); return true; }
 			return false;
 		},
-		ok: st => push(st, 'menu'), lsk: st => openApp(st, 'music'), rsk: st => openApp(st, 'files'), up: playToggle,
+		ok: st => push(st, 'menu'), lsk: st => openApp(st, 'music'), rsk: st => openApp(st, 'files'),
 		left: st => skip(st, -1), right: st => skip(st, 1), down: st => cur(st) ? showNp(st) : openApp(st, 'music'), end: () => {},
 		hash_long: st => { st.locked = true; toast(st, L('Keypad locked', 'Клавиатура заблокирована'), 'lock-simple'); },
 	},
-	keys: [['Centre', 'main menu'], ['Left softkey', 'Music, where you left it'], ['Right softkey', 'Files, where you left it'], ['Up', 'play / pause'], ['Left, Right', 'previous / next track'], ['Down', 'Now playing'], ['Hold #', 'lock the keypad'], ['Hold END', 'switch off (asks first)']],
+	keys: [['Centre', 'main menu'], ['Left softkey', 'Music, where you left it'], ['Right softkey', 'Files, where you left it'], ['Left, Right', 'previous / next track'], ['Down', 'Now playing'], ['Hold #', 'lock the keypad'], ['Hold END', 'switch off (asks first)']],
 });
 
 /* ---------- Calls (doc/ui/README.md, "Calls") ------------------------------------------------ */
