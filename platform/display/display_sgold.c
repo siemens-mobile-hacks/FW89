@@ -88,6 +88,11 @@ int display_flush_async(
 	return ret;
 }
 
+bool display_recover(void) {
+	/* Synchronous writes leave no transfer pending after display_flush_async returns. */
+	return false;
+}
+
 int display_flush_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
 	if (!px || x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 || x2 >= 132 || y2 >= 176)
 		return -EINVAL;
