@@ -558,3 +558,22 @@ SieGSM keeps a running frame counter for the TPU. At the packet
 interface, frame zero follows 2715647. A near-future request across
 that boundary must still reach the DSP before its block, and a late
 one from the previous hyperframe must remain late.
+
+### Timing advance at dedicated assignment
+
+EL71 v45 A0BAD9C0 reads the new channel's timing advance at offset
+0x13E and calls A0B1ED44 `l1_apply_timing_advance` at A0BAD9F2.
+The latter skips 0x7F, bounds other values to 63, calls A0A73FC6
+`tpu_write_tx_advance` with minus eight ticks per bit and updates the
+channel chain through A0DAD7BA `l1_set_context_timing_advance`.
+A0BAE506 uses the same field in the SACCH header. A0B1EA80
+`l1_adjust_frame_for_timeslot` uses the previous applied TN and steps
+the frame counter when the correction wraps below zero.
+
+Layer23's `gsm48_rr_activate_channel` requests timing and power before
+DM EST. Zeroing timing in DM EST discarded that request on both
+initial and replacement channels. A failed assignment can send DM REL
+and restore the previous control channel in the same scheduler turn
+(`gsm48_rr_rel_cnf`). The previous shifted frame must be undone before
+SDCCH takes over. Host checks exercise that order. Physical burst
+placement with propagation delay remains unmeasured.
