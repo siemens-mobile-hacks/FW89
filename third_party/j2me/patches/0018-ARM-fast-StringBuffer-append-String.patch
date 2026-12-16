@@ -1,0 +1,90 @@
+diff --git a/cldc/src/tools/jcc/runtime/CLDC_HI_NativesWriter.java b/cldc/src/tools/jcc/runtime/CLDC_HI_NativesWriter.java
+--- a/cldc/src/tools/jcc/runtime/CLDC_HI_NativesWriter.java
++++ b/cldc/src/tools/jcc/runtime/CLDC_HI_NativesWriter.java
+@@ -95,2 +95,4 @@
+                                         "native_stringbuffer_append_entry"},
++        {STRINGBUFFER, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;",
++                                        "native_stringbuffer_appendString_entry"},
+         {INTEGER, "toString", "(I)Ljava/lang/String;",
+diff --git a/cldc/src/vm/share/interpreter/InterpreterSkeleton.cpp b/cldc/src/vm/share/interpreter/InterpreterSkeleton.cpp
+--- a/cldc/src/vm/share/interpreter/InterpreterSkeleton.cpp
++++ b/cldc/src/vm/share/interpreter/InterpreterSkeleton.cpp
+@@ -188,2 +188,3 @@
+ void native_stringbuffer_append_entry()            {}
++void native_stringbuffer_appendString_entry()      {}
+ void native_integer_toString_entry()               {}
+diff --git a/cldc/src/vm/cpu/c/Interpreter_c.cpp b/cldc/src/vm/cpu/c/Interpreter_c.cpp
+--- a/cldc/src/vm/cpu/c/Interpreter_c.cpp
++++ b/cldc/src/vm/cpu/c/Interpreter_c.cpp
+@@ -741,2 +741,6 @@
+     // call generic implementation
++    interpreter_method_entry();
++  }
++
++  void native_stringbuffer_appendString_entry() {
+     interpreter_method_entry();
+diff --git a/cldc/src/vm/cpu/i386/NativeGenerator_i386.cpp b/cldc/src/vm/cpu/i386/NativeGenerator_i386.cpp
+--- a/cldc/src/vm/cpu/i386/NativeGenerator_i386.cpp
++++ b/cldc/src/vm/cpu/i386/NativeGenerator_i386.cpp
+@@ -801,2 +801,3 @@
+   MAKE_DUMMY_NATIVE_ENTRY(native_stringbuffer_append_entry)
++  MAKE_DUMMY_NATIVE_ENTRY(native_stringbuffer_appendString_entry)
+   MAKE_DUMMY_NATIVE_ENTRY(native_string_substringI_entry)
+diff --git a/cldc/src/vm/cpu/arm/NativeGenerator_arm.cpp b/cldc/src/vm/cpu/arm/NativeGenerator_arm.cpp
+--- a/cldc/src/vm/cpu/arm/NativeGenerator_arm.cpp
++++ b/cldc/src/vm/cpu/arm/NativeGenerator_arm.cpp
+@@ -1893,2 +1893,54 @@
+ void NativeGenerator::generate_native_misc_entries() {
++  // FW89: as with append(char), no Java thread can run in the middle
++  // of this leaf entry. Leave the frame intact for the Java slow path.
++  {
++    Segment seg(this, code_segment, "StringBuffer.append(String)");
++    bind_rom_linkable("native_stringbuffer_appendString_entry");
++    Register obj = tmp0, source = tmp1, count = tmp2;
++    Register dst = tmp3, len = tmp4, scratch = tmp5;
++    Label copy, done;
++
++    ldr(obj, imm_index(jsp, JavaFrame::arg_offset_from_sp(1)));
++    ldr(source, imm_index(jsp, JavaFrame::arg_offset_from_sp(0)));
++    cmp(source, zero);
++    b("interpreter_method_entry", eq);
++    ldr(scratch, imm_index(obj, Oop::klass_offset()));
++    ldr(scratch, imm_index(scratch, JavaNear::raw_value_offset()));
++    tst(scratch, one);
++    b("interpreter_method_entry", ne);
++    ldr(len, imm_index(source, String::count_offset()));
++    cmp(len, imm(128));
++    b("interpreter_method_entry", hi);
++    cmp(len, zero);
++    b(done, eq);
++
++    ldr(dst, imm_index(obj, Instance::header_size()));
++    ldr(count, imm_index(obj, Instance::header_size()+sizeof(jobject)));
++    ldr(scratch, imm_index(dst, Array::length_offset()));
++    sub(scratch, scratch, reg(count));
++    cmp(scratch, reg(len));
++    b("interpreter_method_entry", lt);
++    ldr(scratch, imm_index(source, String::offset_offset()));
++    ldr(source, imm_index(source, String::value_offset()));
++    cmp(source, reg(dst));
++    b("interpreter_method_entry", eq);
++
++    add(source, source, imm_shift(scratch, lsl, LogBytesPerShort));
++    add(dst, dst, imm_shift(count, lsl, LogBytesPerShort));
++    add(source, source, imm(Array::base_offset()));
++    add(dst, dst, imm(Array::base_offset()));
++    add(count, count, reg(len));
++  bind(copy);
++    ldrh(scratch, imm_index3(source, BytesPerShort, post_indexed));
++    strh(scratch, imm_index3(dst, BytesPerShort, post_indexed));
++    sub(len, len, one, set_CC);
++    b(copy, ne);
++    str(count, imm_index(obj, Instance::header_size()+sizeof(jobject)));
++  bind(done);
++    mov(tos_val, reg(obj));
++    set_return_type(T_OBJECT);
++    add_imm(jsp, jsp, -JavaStackDirection * 2 * BytesPerStackElement);
++    jmpx(lr);
++  }
++
+   //----------------------java.lang.StringBuffer.append-----------------------
