@@ -25,6 +25,7 @@ static struct {
 	bool loaded;
 	bool failed;
 	uint32_t words[PAIRS * 3];
+	uint16_t index[PAIRS];
 	struct dsp_aac_stats stats;
 } aac;
 
@@ -57,20 +58,32 @@ static uint32_t normalize(int32_t v, int shift) {
 }
 
 static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift) {
-	for (unsigned i = 0; i < N; i += PAIRS) {
-		unsigned n = N - i > PAIRS ? PAIRS : N - i;
-		const uint16_t params[] = {n, FW89_DSP_AAC_SHARED + 4 * n};
-
-		/* PacketVideo pairs ascending even and
-		 * descending odd coefficients, then one packed twiddle per pair. */
-		for (unsigned j = 0; j < n; j++) {
-			unsigned k = 2 * (i + j);
-			aac.words[2 * j] = normalize(data[k], shift);
-			aac.words[2 * j + 1] = normalize(data[2 * N - 1 - k], shift);
-			if (aac.words[2 * j] == 0x80000000u)
+	for (unsigned i = 0; i < N;) {
+		/* PacketVideo pairs ascending even and descending odd coefficients.
+		 * Both outputs vanish for (0, 0). Keep those pairs off the bus
+		 * and gather the rest with their own twiddles, in input order. */
+		unsigned n = 0;
+		while (i < N && n < PAIRS) {
+			unsigned k = 2 * i++;
+			uint32_t x = normalize(data[k], shift);
+			uint32_t y = normalize(data[2 * N - 1 - k], shift);
+			if (!(x | y)) {
+				out[k] = out[k + 1] = 0;
+				continue;
+			}
+			if (x == 0x80000000u)
 				return -ENOTSUP; /* the ARM negates x in 32 bits */
+			aac.index[n] = k;
+			aac.words[2 * n] = x;
+			aac.words[2 * n + 1] = y;
+			aac.words[2 * PAIRS + n] = twiddle[k / 2];
+			n++;
 		}
-		memcpy(aac.words + 2 * n, twiddle + i, n * sizeof(*twiddle));
+		if (!n)
+			break;
+		const uint16_t params[] = {n, FW89_DSP_AAC_SHARED + 4 * n};
+		if (n < PAIRS)
+			memmove(aac.words + 2 * n, aac.words + 2 * PAIRS, n * sizeof(*twiddle));
 		if (!dsp_staging_enter())
 			return -ENOTSUP;
 		hal_dsp_shared_write(SHARED, (const uint16_t *)(const void *)aac.words, 6 * n);
@@ -84,11 +97,16 @@ static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int
 		if (us > aac.stats.max_slice_us)
 			aac.stats.max_slice_us = us;
 		if (!ret)
-			hal_dsp_shared_read(SHARED, (uint16_t *)(void *)(out + 2 * i), 4 * n);
+			hal_dsp_shared_read(SHARED, (uint16_t *)(void *)aac.words, 4 * n);
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
 		aac.stats.slices++;
+		for (unsigned j = 0; j < n; j++) {
+			unsigned k = aac.index[j];
+			out[k] = (int32_t)aac.words[2 * j];
+			out[k + 1] = (int32_t)aac.words[2 * j + 1];
+		}
 	}
 	return 0;
 }

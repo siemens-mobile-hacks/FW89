@@ -1348,7 +1348,7 @@ time for the same audio; 32 kHz stereo still decodes about 8x faster than real t
 *Amended 2026-12-16.* [AAC long IMDCT pre-rotation](aac-dsp.md) uses the
 same completion interrupt and codec lock. Each slice carries its own twiddles
 to avoid persistent XRAM ownership. The original spectrum stays on the ARM
-until all seven commands succeed.
+until all required commands succeed (at most seven for 512 nonzero pairs).
 
 ## D56. Parallel check.sh (T0.5)
 
