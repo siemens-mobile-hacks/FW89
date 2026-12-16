@@ -92,7 +92,15 @@ generator with its initializer to avoid a zero-rate fade on release.
   These tests verify the reported cells. Absolute levels still need RF
   calibration.
   [DSP fact 14](hw/gsm-l1-dsp.md) covers the EL71 reader. Dedicated
-  neighbour scheduling remains open under gap 7.
+  measurements now use the [EL71 two-frame schedule](hw/gsm-l1.md#dedicated-monitor-timing-on-el71).
+  A complete consistent SI5 allocation replaces the idle list. An
+  incomplete or mismatched allocation clears the request. SDCCH
+  transmit windows retain the dedicated carrier. L1 reads fresh slot
+  zero samples before frame acknowledgement and batches per-cell
+  averages at the reporting boundary. The monitor index stays disabled
+  as in the dedicated trace. The sanitized host test covers all SDCCH
+  subchannels and TCH/F slots, stale results, frame counter wrap and a
+  32-cell list. Live verification remains under gap 7.
 
 * The bridge maps failed CCH decodes to the layer 23 loss value 2 and excludes
   them from cached system information. Packet blocks with invalid CRC no longer

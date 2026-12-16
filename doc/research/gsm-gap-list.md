@@ -22,7 +22,7 @@ complicate diagnosis. The logs do not establish a common cause.
 
 | ID | Remaining work | Evidence needed |
 |---|---|---|
-| 7 | Dedicated neighbour measurements | Schedule fresh SI5 measurements without overlapping SDCCH transmit bursts. Verify BSIC and quality reports during a call. See [DSP fact 29](../hw/gsm-l1-dsp.md). |
+| 7 | Dedicated neighbour measurements | Confirm [SI5 monitor timing](../hw/gsm-l1.md#dedicated-monitor-timing-on-el71) on both boards, including no lost uplink bursts. Decode fresh neighbour BSIC and quality reports during a call. See [DSP fact 29](../hw/gsm-l1-dsp.md). |
 | 17 | Handover and live reassignment | Exercise an in-call timeslot change, release and return to camp. Verify inter-cell handover separately. |
 | 28 | Half-rate speech | Confirm the CHT 9 candidate with a stock trace showing both subchannels, then exercise TCH/H. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
 | 31 | In-call services | Verify successful DTMF playback and live hold/resume. Cover in-call SMS, call waiting and multiparty calls. |
