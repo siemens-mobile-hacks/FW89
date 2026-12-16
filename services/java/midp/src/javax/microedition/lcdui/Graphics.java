@@ -32,17 +32,32 @@ public class Graphics {
 	   GameCanvas buffers have explicit flush rectangles instead. */
 	Display surface;
 
-	void touched(int right, int bottom) {
+	void touched(int left, int top, int right, int bottom) {
 		if (surface != null) {
-			if (right > surface.dirtyW)
-				surface.dirtyW = right;
-			if (bottom > surface.dirtyH)
-				surface.dirtyH = bottom;
+			if (left < surface.dirtyLeft)
+				surface.dirtyLeft = left;
+			if (top < surface.dirtyTop)
+				surface.dirtyTop = top;
+			if (right > surface.dirtyRight)
+				surface.dirtyRight = right;
+			if (bottom > surface.dirtyBottom)
+				surface.dirtyBottom = bottom;
 		}
 	}
 
 	void touchedClip() {
-		touched(clipX + clipW, clipY + clipH);
+		touched(clipX, clipY, clipX + clipW, clipY + clipH);
+	}
+
+	/* The generated font's ascent and descent bound every glyph.
+	   Text can touch the full clip width due to bearings and style. */
+	void touchedText(int y, int height) {
+		if (surface == null)
+			return;
+		int top = Math.max(clipY, y + transY);
+		int bottom = Math.min(clipY + clipH, y + transY + height);
+		if (top < bottom)
+			touched(clipX, top, clipX + clipW, bottom);
 	}
 
 	Font font = Font.getDefaultFont();
@@ -204,7 +219,7 @@ public class Graphics {
 		y += transY;
 		if (x < clipX || y < clipY || x >= clipX + clipW || y >= clipY + clipH)
 			return;
-		touched(x + 1, y + 1);
+		touched(x, y, x + 1, y + 1);
 		px[y * scan + x] = argb;
 	}
 
@@ -222,7 +237,7 @@ public class Graphics {
 		int yb = Math.min(y + height + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
-		touched(xb, yb);
+		touched(xa, ya, xb, yb);
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
 		fw89.midp.Native.fill(px, scan, xa, ya, xb, yb, argb);
@@ -358,7 +373,7 @@ public class Graphics {
 		int yb = Math.min(dy + height + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
-		touched(xb, yb);
+		touched(xa, ya, xb, yb);
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
 		/* Blending preserves opacity. A zero-alpha source leaves the destination
@@ -406,7 +421,7 @@ public class Graphics {
 		int y1 = Math.min(y + ny * th, clipY + clipH);
 		if (x0 >= x1 || y0 >= y1 || x0 - x < 0 || y0 - y < 0 || x0 - x >= tw || y0 - y >= th)
 			return false;
-		touched(x1, y1);
+		touched(x0, y0, x1, y1);
 		if (tracker != null && x0 == 0 && y0 == 0) {
 			int index = cells[first];
 			if ((index < 0 ? tiles[-index] : index) != 0)
@@ -450,7 +465,7 @@ public class Graphics {
 		int xb = Math.min(x + dw + transX, clipX + clipW), yb = Math.min(y + dh + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
-		touched(xb, yb);
+		touched(xa, ya, xb, yb);
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
 		/* The source pixel of destination (u, v) in the region: s = base + u * du + v * dv. */
@@ -507,7 +522,7 @@ public class Graphics {
 		int right = Math.min(dx + w, clipX + clipW), bottom = Math.min(dy + h, clipY + clipH);
 		if (left >= right || top >= bottom)
 			return;
-		touched(right, bottom);
+		touched(left, top, right, bottom);
 		/* Keep unread rows intact. The row buffer also handles horizontal overlap
 		   and leaves zero padding for the opaque blit. */
 		int step = dy > sy ? -1 : 1;

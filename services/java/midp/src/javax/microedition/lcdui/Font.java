@@ -146,7 +146,7 @@ public final class Font {
 		int top = y - bf.yoff(gi) - h;
 		int left = x + bf.xoff(gi);
 		int bold = isBold() ? 1 : 0;
-		g.touchedClip();
+		g.touchedText(top, h);
 		if (g.clipW > 0 && g.clipH > 0)
 			fw89.midp.Native.glyph(g.px, g.scan, g.clipX, g.clipY, g.clipX + g.clipW,
 			        g.clipY + g.clipH, bf.pool, bf.offset(gi), w, h, left + g.transX, top + g.transY,
@@ -171,7 +171,7 @@ public final class Font {
 			baseline = y + getBaselinePosition();
 		if (g.clipW == 0 || g.clipH == 0)
 			return;
-		g.touchedClip();
+		g.touchedText(baseline - bf.ascent, bf.size);
 		if (!isUnderlined() && fw89.midp.Native.text(g.px, g.scan, g.clipX, g.clipY,
 		        g.clipX + g.clipW, g.clipY + g.clipH, bf.table, bf.pool, bf.first, str,
 		        x + g.transX, baseline + g.transY, style, g.argb, data, offset, length))

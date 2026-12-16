@@ -1967,6 +1967,10 @@ public final class MidpTest {
 					g.fillRect(0, 0, 20, 20);
 					g.drawRGB(new int[] {0xff224466}, 0, 1, 2, 2, 1, 1, true);
 				} else if (step == 3) {
+					g.translate(10, 8);
+					g.setClip(3, 5, 80, 120);
+					g.drawString("Test", 5, 60, Graphics.TOP | Graphics.LEFT);
+				} else if (step == 4) {
 					raw[0] = g.fw89Pixels();
 				}
 			}
@@ -1975,11 +1979,19 @@ public final class MidpTest {
 		d.runWork();
 		check("canvas keeps earlier partial writes and clips new draws", frame(4, 5) == 0x224466 &&
 		        frame(9, 11) == 0x998877 && frame(10, 20) == 0x123456 &&
-		        Native.lastFlush[2] == 15 && Native.lastFlush[3] == 25);
+		        Native.lastFlush[0] == 3 && Native.lastFlush[1] == 4 &&
+		        Native.lastFlush[2] == 12 && Native.lastFlush[3] == 21);
 		corner.repaint();
 		d.runWork();
-		check("full canvas repaint clips to translated writes", Native.lastFlush[2] == 10 &&
-		        Native.lastFlush[3] == 12 && frame(9, 11) == 0x998877);
+		check("full canvas repaint clips to translated writes", Native.lastFlush[0] == 3 &&
+		        Native.lastFlush[1] == 4 && Native.lastFlush[2] == 7 &&
+		        Native.lastFlush[3] == 8 && frame(9, 11) == 0x998877);
+		corner.repaint();
+		d.runWork();
+		check("translated text only flushes the clipped font rows",
+		        Native.lastFlush[0] == 13 && Native.lastFlush[1] == 68 &&
+		        Native.lastFlush[2] == 80 && Native.lastFlush[3] == Font.getDefaultFont().getHeight() &&
+		        Native.lastFlush[4] == 68 * d.sw + 13);
 		corner.repaint();
 		d.runWork();
 		raw[0][300 * d.sw + 210] = 0xff654321;

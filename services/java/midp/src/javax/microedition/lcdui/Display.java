@@ -35,10 +35,10 @@ public class Display {
 	private static Display instance;
 
 	int[] screen;
-	/* Paint writes since the last full-canvas repaint, bounded from (0, 0).
+	/* Paint writes since the last full-canvas repaint, with exclusive ends.
 	   Keep the bounds across partial or interrupted paints. Raw access can
 	   write outside them even after paint returns. */
-	int dirtyW, dirtyH;
+	int dirtyLeft, dirtyTop, dirtyRight, dirtyBottom;
 	boolean exposed;
 	public int sw, sh;
 	private Displayable current;
@@ -69,8 +69,8 @@ public class Display {
 		sw = Native.screenWidth();
 		sh = Native.screenHeight();
 		screen = new int[sw * sh];
-		dirtyW = sw;
-		dirtyH = sh;
+		dirtyRight = sw;
+		dirtyBottom = sh;
 		cw = winW = sw;
 		ch = winH = sh;
 		Native.window(0, 0, sw, sh);
@@ -435,8 +435,10 @@ public class Display {
 			if (menuOpen)
 				drawMenu(g, windowWidth(canvas), windowHeight(canvas));
 			if (!exposed && canvas && x == 0 && y == 0 && w >= cw && h >= ch) {
-				flushLocked(0, 0, dirtyW, dirtyH);
-				dirtyW = dirtyH = 0;
+				flushLocked(dirtyLeft, dirtyTop, dirtyRight - dirtyLeft, dirtyBottom - dirtyTop);
+				dirtyLeft = sw;
+				dirtyTop = sh;
+				dirtyRight = dirtyBottom = 0;
 			} else {
 				flushLocked(x, y, w, h);
 			}
