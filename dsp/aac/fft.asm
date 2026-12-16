@@ -8,7 +8,6 @@
 //   1: first 16 butterflies of a long FFT, 45 packed twiddles
 //   2: another 16 butterflies of a long FFT, 48 packed twiddles
 //   3: weighted radix-2 butterflies in split.asm
-//   4, 5, 6: run just stage 1, 2 or 3 of operation 0
 // For selectors 1 and 2 each leg holds 16 consecutive complex
 // samples, with the four legs packed back to back. The ARM computes
 // the peak on readback. Keep the dispatcher's b1 intact.
@@ -68,11 +67,6 @@ long_tail:
 	mov a0l [page:0x{WEIGHT}u8]
 
 first:
-	// A stage at a time uses the same sample and twiddle layout.
-	// Reinitialize every shift on each command, including stage 3.
-	mov [page:0x{MODE}u8] a0
-	cmp 0x0005 a0
-	br 0x0000${later} ge
 	// Only the group containing index zero starts with a unit butterfly.
 	mov 0x{SHARED} r0
 	mov 0x{SHARED+40} r1
@@ -95,17 +89,11 @@ first_end:
 	cmp 0x0000 a0
 	br 0x0000${finish} neq
 
-later:
-	// Neither of the remaining stages pre-shifts the inputs.
+	// Four groups of sixteen, sharing the last nine twiddles.
 	clr a0 always
 	mov a0l [page:0x{PRE}u8]
 	mov a0l [page:0x{POST}u8]
-	mov [page:0x{MODE}u8] a0
-	cmp 0x0006 a0
-	brr {third} eq
-
-	// Four groups of sixteen, sharing the last nine twiddles.
-	mov 0x0001 a0
+	inc a0 always
 	sub [page:0x{PRODUCT}u8] a0
 	mov a0l [page:0x{WEIGHT}u8]
 	mov 0x{SHARED} r0
@@ -125,11 +113,7 @@ second_inner:
 	nop
 second_end:
 	mov r3 r0
-	mov [page:0x{MODE}u8] a0
-	cmp 0x0000 a0
-	brr {finish} neq
 
-third:
 	// Sixteen groups of four. All twiddles are unity.
 	mov 0x0000 r7
 	mov 0x{SHARED} r0

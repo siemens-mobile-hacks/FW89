@@ -122,11 +122,11 @@ static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int
 	return 0;
 }
 
-static int fft_command(const uint16_t *params, unsigned width, unsigned count) {
+static int fft_command(const uint16_t *params, unsigned width) {
 	uint64_t start = hal_time_us();
-	int ret = dsp_codec_group(DSP_CMD_AAC_FFT, params, width, count);
+	int ret = dsp_codec_group(DSP_CMD_AAC_FFT, params, width, 1);
 	if (!ret)
-		aac.stats.slices += count;
+		aac.stats.slices++;
 	uint32_t us = (uint32_t)(hal_time_us() - start);
 	aac.stats.wait_us += us;
 	if (us > aac.stats.max_slice_us)
@@ -149,16 +149,8 @@ static int fft_slice(const int32_t *data, const int32_t *twiddle, int32_t *out, 
 		hal_dsp_shared_write_s32(SHARED, data, 128);
 		hal_dsp_shared_write_s32(SHARED + 256, twiddle, 54);
 	}
-	int ret;
-	if (!selector && dsp_pcm_running()) {
-		/* The stock dispatcher only services PCM between commands.
-		 * Leave the samples in staging while each radix-4 stage runs. */
-		const uint16_t stages[] = {exponent, 4, exponent, 5, exponent, 6};
-		ret = fft_command(stages, 2, 3);
-	} else {
-		const uint16_t params[] = {exponent, selector};
-		ret = fft_command(params, 2, 1);
-	}
+	const uint16_t params[] = {exponent, selector};
+	int ret = fft_command(params, 2);
 	if (!ret && selector) {
 		for (unsigned leg = 0; leg < 4; leg++)
 			hal_dsp_shared_read(SHARED + 64 * leg, (uint16_t *)(void *)(out + 128 * leg), 64);
@@ -194,7 +186,7 @@ static int split(const int32_t *data, const int32_t *twiddle, int32_t *out, int 
 			hal_dsp_shared_write(SHARED, (const uint16_t *)(const void *)aac.words, 8 * n);
 			hal_dsp_shared_write_s32(SHARED + 320, twiddle + j - 1, n);
 			const uint16_t params[] = {exponent, 3, branch, n};
-			int ret = fft_command(params, 4, 1);
+			int ret = fft_command(params, 4);
 			if (!ret)
 				hal_dsp_shared_read(SHARED, (uint16_t *)(void *)aac.words, 8 * n);
 			dsp_staging_leave();
