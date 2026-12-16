@@ -18,7 +18,7 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
   2. After a system reset: CLOCK_REALTIME is the RTC's counter again and FW89 never wrote the
      counter at start (it keeps the time; the emulator itself reseeds the counter at reset,
      doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off during playback
-     (a built-in sample playing, D37): END on the idle screen opens its menu and the centre key
+     (a generated test track playing): END on the idle screen opens its menu and the centre key
      chooses Switch off (doc/ui/README.md, "power-menu"), the shutdown screen's steps "Stopping audio" (the UI stops audiod) and "Saving files", the UI's request
      to powerd, "powerd: sync" and "power: off" on the console, no assertion, on the EL71 the
      JBT6K71's stock off ramp (DISPLAY_CONTROL F7EE..0010 with its waits) and its reset held low

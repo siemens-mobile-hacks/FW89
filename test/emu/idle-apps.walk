@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
 # The idle screen and the main menu with the phone's apps and services (doc/tasks/T6.1-idle-menu.md),
-# run by test/emu/idle_test.py after test/ui/idle.walk, with the built-in samples in
+# run by test/emu/idle_test.py after test/ui/idle.walk, with test tracks in
 # /data/music/samples and a card holding two pictures (idle_test.py makes them). Emulator-only
 # ("fw89", "ui" and "sleep" steps); playback is paused at 0:00 before every shot of a song.
 # Key 2 opens Developer.
@@ -11,7 +11,7 @@ expect home
 shot home-card                 # the card's free space
 key center
 expect menu
-shot menu                      # Music's line is its own while nothing is queued
+shot menu
 key up
 shot developer-row
 key center
@@ -79,7 +79,7 @@ expect home
 shot home-widget
 key center
 expect menu
-shot menu-song                 # Music's line is the song
+shot menu-song
 key end
 expect home
 key down                       # Now playing

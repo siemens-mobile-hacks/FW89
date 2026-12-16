@@ -15,9 +15,8 @@ One instance, in this order:
   3. Keypad lock, an event-log check: after holding #, every key other than the media keys,
      END held and # held reaches the UI ("ui: key press ...") and is blocked ("ui: locked, key N
      blocked") with the lock card in front; volume and play/pause act; holding # unlocks.
-  4. The idle widget controls playback (EL71 on a stereo headset, S75 on its loudspeaker): Up
-     plays (sound in the capture), Up pauses (no sound is captured while paused, and audiod's
-     position stands still), Up resumes (sound again), Right goes to the next song.
+  4. Up leaves the track and playback state unchanged while stopped, playing and paused.
+     Right advances to the next song.
   5. Wallpaper: a JPEG is fitted (colours of the picture's two halves where nothing covers it);
      the PNG of step 2 stays over a reset; "default" brings the theme's back.
 
