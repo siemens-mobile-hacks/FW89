@@ -66,6 +66,25 @@ Each one starts the network itself and must run alone (the network's ports are f
 | 33 | **GPRS attachment on A5/1.** Retuning for neighbour search interrupted packet access, L1 truncated CS-2 uplinks and a slot change could leave TPU timing on the old slot. Also fixed GMM SIM response ownership and dynamic IPv4 allocation (a zeroed sockaddr had requested static 0.0.0.0). | `gsmnet_cipher.py` requires both attachments. With `--packet` on 2026-12-16 both received PDP Accept and active TUN addresses, 172.16.32.2 and .3. This checks A5/1 on the circuit side, not GEA encryption. A subsequent reverse call had a BTS radio link timeout (gap 1). | fixed for this network |
 | 27 | `l1_dsp_mon_level()` returns the raw value for negative readings and `>> 2` otherwise; the stock's `l1mon_convert_result_batch` A0A74546 maps 0xFF80 to 0 and shifts non-negative values by 2, and leaves negatives as they are (so the two agree); noted because the comment in `l1_dsp.c` says "quarter dB" for both | `l1_dsp.c` (`l1_dsp_mon_level()`) | no change (agrees) |
 
+## Verification on 2026-12-16 with siegsm e8aa4d7
+
+Both debug image profiles built. All 22 selected host tests passed (GSM network,
+RF, L1, telephony and Osmocom). The bare L1 tests passed 32/32 per board during
+the carrier work. Final emulator runs used separate EL71 and S75 instances.
+
+| Check | Result |
+|---|---|
+| `gsmnet_cipher.py --no-build --packet --calls` | A5/1 registration, GPRS attach and two active IPv4 interfaces. FR calls in both directions held 728 frames and released normally. |
+| Same with `--codecs efr,fr` | Mode 33 on both phones in both directions. One reverse call released normally but failed the check with 16 failed FACCH decodes on EL71. The last valid FACCH was UA at frame 14788. An independent repeat passed with zero failed FACCH decodes. Keep gap 1 open for intermittency. |
+| `gsmnet_sms.py --no-build` | GSM-7 and UCS-2 delivered and retained after reboot. |
+| `power_menu_test.py --no-build --board el71` | GSM off stopped L1, persisted across restart and allowed GSM on again. |
+| `fw89 radio` on the FR pair | No late frame or INT1 callbacks. Late window commits numbered 363 on EL71 and 364 on S75. Gap 9 adds observability. The cause of these counts is open. |
+
+Packet checks verify dynamic allocation and interface state. They do not
+establish end-to-end IP throughput, GEA encryption or multislot operation.
+The phones used one carrier per cell. Hardware RF levels, timing advance,
+AFC tracking and speech quality remain unverified.
+
 ## Additional receive path corrections (2026-12-16)
 
 * The bridge maps failed CCH decodes to the layer 23 loss value 2 and excludes
