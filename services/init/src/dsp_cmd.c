@@ -306,6 +306,11 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu step=%u\n",
 	        (unsigned long)info.pcm.blocks, (unsigned long)info.pcm.requests,
 	        (unsigned long)info.pcm.underruns, (unsigned long)info.pcm.silence, dsp_pcm_step());
+	struct dsp_mp3_stats ms;
+	dsp_mp3_get_stats(&ms);
+	printf("dsp-info: mp3 granules=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu\n",
+	        (unsigned long)ms.granules, (unsigned long)ms.fallback, (unsigned long)ms.errors,
+	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us);
 	struct dsp_flac_stats fs;
 	dsp_flac_get_stats(&fs, argc > 1 && !strcmp(argv[1], "flac-reset"));
 	printf("dsp-info: flac available=%d frames=%lu refused=%lu slices=%lu samples=%llu "

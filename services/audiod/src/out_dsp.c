@@ -20,6 +20,7 @@
 
 #include "audiod/decoder.h"
 #include "audiod/flac_dsp.h"
+#include "audiod/mp3_dsp.h"
 #include "audiod/service.h"
 #include "player.h"
 
@@ -364,6 +365,13 @@ static void register_dsp_decoders(void) {
 		dec_flac_dsp_init(&flac_ops);
 		if (dec_register(&dec_backend_flac_dsp) == DEC_OK)
 			names = dec_backend_flac_dsp.name;
+	}
+#endif
+#ifdef DEC_HAVE_MP3
+	if (enabled && dsp_mp3_available()) {
+		dec_mp3_dsp_init(dsp_mp3_window);
+		if (dec_register(&dec_backend_mp3_dsp) == DEC_OK)
+			names = !strcmp(names, "none") ? "mp3-dsp" : "flac-dsp mp3-dsp";
 	}
 #endif
 	printf("audiod: dsp decoders %s\n", names);

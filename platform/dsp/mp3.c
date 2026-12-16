@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: MIT */
+/* MP3 polyphase window. The ARM retains the DCT history, so pvmp3 can redo
+ * the whole channel granule if any slice fails. See doc/mp3-dsp.md. */
+#include <errno.h>
+#include <string.h>
+
+#include <hal/dsp.h>
+#include <hal/os.h>
+#include <platform/dsp.h>
+
+#include "dsp_flac_code.h"
+#include "dsp_internal.h"
+#include "dsp_mp3_code.h"
+#include "mp3_window.h"
+
+#define SHARED      (FW89_DSP_MP3_OUT - HAL_DSP_SHARED_DSP)
+#define STAGE_WORDS 0x1e0u
+#define BLOCK_WORDS 64u
+#define TAP_WORDS   (16u * 3u)
+#define PHASES      (STAGE_WORDS / TAP_WORDS)
+#define SAMPLES     64u
+
+_Static_assert(FW89_DSP_MP3_CODE >= FW89_DSP_FLAC_FLAC_END && FW89_DSP_MP3_MP3_END <= 0x1fc0,
+        "MP3 must fit between FLAC and the command table");
+_Static_assert(FW89_DSP_MP3_BLOCKS >= 0x0a00 &&
+                       FW89_DSP_MP3_BLOCKS + 33 * BLOCK_WORDS <= FW89_DSP_MP3_TAPS &&
+                       FW89_DSP_MP3_TAPS + 32 * TAP_WORDS <= 0x1c00,
+        "MP3 uses FLAC channel 0 XRAM");
+_Static_assert(SHARED >= 0x380 && SHARED + STAGE_WORDS <= 0x560, "FLAC staging area");
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "pvmp3 DCT blocks, low half first");
+
+static struct {
+	bool loaded;
+	bool failed;
+	bool taps;
+	uint32_t epoch;
+	uint16_t words[STAGE_WORDS];
+	struct dsp_mp3_stats stats;
+} mp3;
+
+bool dsp_mp3_available(void) {
+	return dsp_codecs_ready();
+}
+
+/* Called under the codec lock for FLAC, or with the power lock and no
+ * active users at DSP restart. */
+void dsp_mp3_invalidate(bool reset) {
+	mp3.taps = false;
+	if (reset)
+		mp3.loaded = mp3.failed = false;
+}
+
+static bool available(uint32_t epoch) {
+	bool claimed;
+	return dsp_xram_epoch(&claimed) == epoch && !claimed;
+}
+
+static int upload(uint16_t base, size_t n) {
+	if (!available(mp3.epoch) || !dsp_staging_enter())
+		return -ENOTSUP;
+	hal_dsp_shared_write(SHARED, mp3.words, n);
+	const uint16_t params[] = {SHARED, base, (uint16_t)n};
+	int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
+	dsp_staging_leave();
+	return ret;
+}
+
+static int prepare(const int32_t *blocks, const int32_t *window, uint32_t epoch) {
+	if (mp3.failed)
+		return -ENODEV;
+	if (!mp3.loaded) {
+		/* The generator emits the route last, after its target. */
+		for (unsigned i = 0; i < FW89_DSP_MP3_RECORDS; i++) {
+			const struct fw89_dsp_record *r = &fw89_dsp_mp3_records[i];
+			int ret = dsp_write_prog(r->address, r->data, r->words);
+			if (ret < 0)
+				return ret;
+		}
+		mp3.loaded = true;
+	}
+	if (!mp3.taps || mp3.epoch != epoch) {
+		mp3.taps = false;
+		mp3.epoch = epoch;
+		for (unsigned i = 0; i < 32; i += PHASES) {
+			unsigned n = 32 - i < PHASES ? 32 - i : PHASES;
+			mp3_window_table(mp3.words, window, i, n);
+			int ret = upload(FW89_DSP_MP3_TAPS + i * TAP_WORDS, n * TAP_WORDS);
+			if (ret < 0)
+				return ret;
+		}
+		mp3.taps = true;
+	}
+	for (unsigned i = 0; i < 33 * BLOCK_WORDS; i += STAGE_WORDS) {
+		unsigned n = 33 * BLOCK_WORDS - i;
+		if (n > STAGE_WORDS)
+			n = STAGE_WORDS;
+		memcpy(mp3.words, blocks + i / 2, n * sizeof(uint16_t));
+		int ret = upload(FW89_DSP_MP3_BLOCKS + i, n);
+		if (ret < 0)
+			return ret;
+	}
+	return 0;
+}
+
+static int run(int16_t *pcm, int channels) {
+	for (int slot = 17; slot >= 1; slot -= 2) {
+		if (!available(mp3.epoch) || !dsp_staging_enter())
+			return -ENOTSUP;
+		const uint16_t params[] = {FW89_DSP_MP3_BLOCKS + slot * BLOCK_WORDS};
+		while (hal_sem_timedwait(&dsp_codec_done, 0))
+			; /* Drain any late completion after a timeout. */
+		int ret = dsp_pipe_command(
+		        DSP_PIPE_CONFIG, DSP_CMD_MP3_WINDOW, params, 1, NULL, 0, &dsp_codec_done);
+		if (ret == 0)
+			hal_dsp_shared_read(SHARED, mp3.words, SAMPLES);
+		dsp_staging_leave();
+		if (ret < 0)
+			return ret;
+		mp3.stats.slices++;
+		unsigned first = (unsigned)(17 - slot) * 32;
+		for (unsigned i = 0; i < SAMPLES; i++)
+			pcm[(first + i) * channels] = (int16_t)mp3.words[i];
+	}
+	return available(mp3.epoch) ? 0 : -ENOTSUP;
+}
+
+int dsp_mp3_window(const int32_t *blocks, const int32_t *window, int16_t *pcm, int channels) {
+	if (!dsp_mp3_available() || (channels != 1 && channels != 2))
+		return -ENOTSUP;
+	hal_mutex_lock(&dsp_codec_lock);
+	uint64_t start = hal_time_us();
+	bool claimed;
+	uint32_t epoch = dsp_xram_epoch(&claimed);
+	int ret = claimed ? -ENOTSUP : dsp_power_hold();
+	if (ret == 0) {
+		ret = prepare(blocks, window, epoch);
+		if (!ret)
+			ret = run(pcm, channels);
+		if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY && ret != -ENODEV) {
+			mp3.failed = true;
+			mp3.stats.errors++;
+			hal_log(HAL_LOG_WARN, "dsp: MP3 window off after error %d", ret);
+		}
+		dsp_power_release();
+	}
+	if (ret < 0)
+		mp3.stats.fallback++;
+	else
+		mp3.stats.granules++;
+	mp3.stats.busy_us += hal_time_us() - start;
+	hal_mutex_unlock(&dsp_codec_lock);
+	return ret;
+}
+
+void dsp_mp3_get_stats(struct dsp_mp3_stats *out) {
+	if (!dsp_mp3_available()) {
+		memset(out, 0, sizeof(*out));
+		return;
+	}
+	hal_mutex_lock(&dsp_codec_lock);
+	*out = mp3.stats;
+	hal_mutex_unlock(&dsp_codec_lock);
+}
