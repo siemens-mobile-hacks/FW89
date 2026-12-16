@@ -88,3 +88,39 @@ the synthesis counters. `dsp_frames` counts successful channel transforms.
 the command round trips. During playback take differences between two
 `fw89 dsp-info` readings of the `aac` line. The general PCM counters only
 measure output delivery.
+
+## Emulator measurements, 2026-12-16
+
+The EL71 and E71 debug builds passed the emulator test with memory timing
+enabled. Both matched ARM PCM for 44.1 kHz stereo ADTS (170 transforms,
+1,026 commands), 16 kHz mono M4A, silence (zero commands) and bursts
+(22 transforms, 148 commands). Both speaker captures measured 997 Hz
+with no gaps. The lowest 20 ms sine purities were 0.9957 and 0.9963.
+The host suite also exercised ADIF, PNS, seeks and long tracks. These
+measurements cover AAC-LC. HE-AAC and physical phones remain unverified.
+
+EL71 standalone decode below used `fw89 decode --time` with memory timing
+enabled and GSM off. Both inputs were 44.1 kHz stereo ADTS, FFmpeg native
+AAC at 128 kbit/s with PNS disabled. The music clip was a 12-second excerpt
+transcoded from the audiod underrun fixture (chords and noise bursts).
+The second pass follows the first without rebooting.
+
+| Input | Long transforms | Commands before / packed | Seconds before / packed | ARM only |
+| --- | ---: | ---: | ---: | ---: |
+| Music, first pass | 910 | 6,370 / 4,259 | 5.55 / 4.70 | 2.76–2.77 |
+| Music, second pass | 910 | 6,370 / 4,259 | 5.35 / 4.47 | — |
+| 997 Hz, 8 s | 690 | 4,830 / 4,150 | 3.90 / 3.66 | 1.79–1.80 |
+
+Packing saved 33% of the music commands and 16% of second-pass decode
+time. **ARM alone was still faster.** On the second pass the packed
+driver took 1.75 s, including 1.11 s in command round trips. Moving
+more work per transfer would be needed for a speedup over ARM.
+
+During actual 8-second tone playback the DSP handled 566 channel
+transforms with GSM off. Audiod routed the other 124 directly to ARM
+to maintain its reserve. With the radio active, 343 transforms reached
+completion on DSP, 223 fell back to ARM in the driver and 124 bypassed
+it. Both tests recorded zero driver errors, PCM underruns or speaker
+gaps on either backend. With GSM off, a mid-playback whole-phone load
+sample was 74% with DSP and 55% on ARM alone. These are individual
+samples, not sustained utilization measurements.
