@@ -374,7 +374,7 @@ events_sub = "Battery and card"
 [settings]
 ssh = "SSH server"
 ssh_info = "Full shell access\nuntil disconnect."
-ssh_code = "Password (12–16 digits)"
+ssh_code = "Fw! + 12–16 digits"
 ssh_running = "User fw89, port 2222"
 bt_pin = "Bluetooth PIN"
 bt_android = "Turn on Bluetooth tethering on Android."

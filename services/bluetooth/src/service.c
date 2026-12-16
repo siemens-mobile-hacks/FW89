@@ -559,8 +559,15 @@ int bluetooth_ssh(const char *password) {
 		platform_ssh_stop();
 	else if (snapshot.state != BT_READY || snapshot.link != BT_CONNECTED || !snapshot.ip[0])
 		rc = -ENOTCONN;
-	else
-		rc = platform_ssh_start(snapshot.ip, password);
+	else {
+		/* NuttX requires both cases and punctuation. The keypad supplies the digits. */
+		char full[20];
+		snprintf(full, sizeof(full), "Fw!%s", password);
+		rc = platform_ssh_start(snapshot.ip, full);
+		volatile char *p = full;
+		for (size_t i = 0; i < sizeof(full); i++)
+			p[i] = 0;
+	}
 	pthread_mutex_unlock(&lock);
 	return rc;
 }

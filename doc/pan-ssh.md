@@ -2,7 +2,8 @@
 
 Enable Bluetooth tethering on Android. On FW89, open Settings with # from
 the main menu. Pair in Bluetooth, wait for the PAN address and select SSH
-server. Set a unique random password of 12 to 16 digits. This enables full
+server. Enter a fresh sequence of 12 to 16 random digits. At the PC password prompt type
+`Fw!` immediately followed by those digits, without spaces. This enables full
 NSH access for the current connection. Turning the switch off or disconnecting
 PAN ends access. Re-enable it to choose a new password.
 

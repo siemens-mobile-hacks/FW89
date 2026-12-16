@@ -22,7 +22,7 @@ static bool ssh;
 bool platform_ssh_running(void) { return ssh; }
 void platform_ssh_stop(void) { ssh = false; }
 int platform_ssh_start(const char *ip, const char *password) {
-	assert(!strcmp(ip, "192.168.44.2") && strlen(password) == 12);
+	assert(!strcmp(ip, "192.168.44.2") && !strcmp(password, "Fw!123456789012"));
 	ssh = true;
 	return 0;
 }
