@@ -38,6 +38,33 @@ static int check_opaque(void) {
 	return 0;
 }
 
+static int check_indexed(void) {
+	const int32_t palette[] = {0x10203, 0xabcdef, 0x40506};
+	const uint8_t trns[] = {0, 127};
+	for (int depth = 1; depth <= 8; depth *= 2) {
+		uint8_t raw[18] = {0};
+		int32_t pixels[34] = {0};
+		int mask = (1 << depth) - 1;
+		for (int i = 0; i < 17; i++) {
+			int bit = i * depth;
+			raw[1 + bit / 8] |= (i & mask) << (8 - depth - bit % 8);
+		}
+		size_t pos = 0;
+		int flags = gfx_png_pass(raw, sizeof(raw), &pos, pixels, 34, 1, 17, 1, 0, 2, 1,
+		        depth, 3, palette, 3, trns, 2, false, 0);
+		if (flags != 3 || pos != 1 + (size_t)(17 * depth + 7) / 8)
+			return 1;
+		for (int i = 0; i < 17; i++) {
+			int idx = i & mask;
+			uint32_t a = idx < 2 ? trns[idx] : 255;
+			uint32_t want = a << 24 | (idx < 3 ? (uint32_t)palette[idx] : 0);
+			if (pixels[2 * i] || (uint32_t)pixels[2 * i + 1] != want)
+				return 1;
+		}
+	}
+	return 0;
+}
+
 static int check_mask(void) {
 	/* Two passes, the first masked, the second translucent. */
 	uint8_t raw[] = {0, 1, 2, 3, 0, 4, 5, 6, 255, 0, 7, 8, 9, 128, 10, 11, 12, 255};
@@ -54,6 +81,8 @@ static int check_mask(void) {
 }
 
 int main(void) {
+	if (check_indexed())
+		return 1;
 	if (check_mask()) {
 		fprintf(stderr, "PNG mask mismatch\n");
 		return 1;
