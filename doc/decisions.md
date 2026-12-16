@@ -569,6 +569,15 @@ stream. Layer 1 runs from ordinary IRQs as in the stock (no FIQ needed for idle)
 feasible from the facts gathered; access is mapped up to the PA ramp, packet and traffic modes only
 as far as the DSP command wrappers.
 
+**Implementation update, 2026-12-16.** User GSM-off and shutdown request
+IMSI detach while L1 still runs. The worker allows up to three seconds
+before stopping the radio. A missing network cannot hold shutdown indefinitely.
+The call UI owns one reference, including while held. A second dial is busy.
+Messages asks for confirmation of the segment count before a multipart
+submission. The existing single-message API keeps a one-segment limit.
+A failed or interrupted submission is never automatically repeated.
+See [the implementation and checks](telephony-plan.md#4-phases).
+
 ## D31. UI framework (T4.2)
 
 *Coordinator, 2026-12-06, from T4.2's report:*
