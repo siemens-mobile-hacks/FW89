@@ -228,13 +228,17 @@ uses a mock MNCC handler. No emergency call was placed.
 
 ## Cell broadcast on SDCCH/8
 
-SI4 may select a fixed serving carrier on subchannel 2, TN1–3.
+SI4 may select a fixed serving carrier on subchannel 2, TN1–7.
 The [stock timing](hw/gsm-l1.md#cbch-slot-correction-on-el71)
 shifts the frame for the four bursts, then restores TN0. The
 scheduler yields to paging when SI3 does not reserve the first
-CCCH block. It also yields to an access burst, the five-second
+CCCH block. On TN4–7 the longer correction skips frame 12, so
+the second block must also be reserved. It also yields to an access burst, the five-second
 grant wait, reset, dedicated service and packet access.
 `gsmnet_cbch.py --no-build --sdcch8` uses the default TN1 network.
+An explicit slot, e.g. `--sdcch8 4`, moves CBCH on both cells and
+reserves both grant blocks for upper slots. The test identifies each
+serving cell from successful synchronization.
 [Early completion](hw/gsm-l1.md#cbch-early-completion-on-el71) frees
 the remaining receive windows in the same 408-frame period on either
 layout. A missing, invalid, duplicate, empty or filtered block ends
