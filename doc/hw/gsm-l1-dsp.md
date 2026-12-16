@@ -241,3 +241,29 @@ entries 187, 191 and 193 at positions 0, 4 and 8 all contain 107
 before the first transmit window for the candidate. In SieGSM the
 normal mid-frame handler follows tick 8000. The first block after
 the idle frame can check the mask directly at staging.
+
+### Dynamic selection on the paired emulator
+
+The `selected2-single` one-phase run used SieGSM 135946b with the
+EL71 and S75 on separate local cells. The last sampled channel-end
+counters showed 34 selections from 767 candidate writes on EL71 and
+62 from 146 on S75. These are cumulative snapshots at release. Some
+traffic followed each phone's last snapshot.
+
+For every uplink DATA.ind with SAPI 5 and payload type zero, extract
+TFI from bits 1–5 of the second octet. On that PCU compare the most
+recent assigned USF for the same TN and TFI against the low three bits
+of the first octet in the preceding downlink DATA.req for that TN.
+The preceding block starts four frames earlier, or five at a multiple
+of 13. All 39 decoded EL71 blocks matched USF 0. All 68 S75 blocks
+matched their assignments, 45 with USF 0 and 23 with USF 1. Use the
+actual transmitted header even at a reserved poll. At FN 14664 and
+21675 the S75 cell logged a free USF for polling but sent headers 48
+and 40 hex respectively, both carrying USF 0.
+
+This verifies the grant on each decoded data block. It cannot count
+undecodable transmissions or establish successful registration. Only
+S75 logged PDP Context Accept. The two-phase `selected2-packet` run
+never reached dynamic data on either phone. Both reported zero data
+candidates, and the two base stations logged 15 and 16 PC clock
+skew events respectively.

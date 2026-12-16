@@ -325,6 +325,14 @@ first two data opportunities and decoded the next one at 3280 and
 channel establishment failures and an attach rejection with cause 20.
 The allocation check alone cannot establish PDP connectivity.
 
+With 135946b the driver retains a staged data record until the DSP
+selects it. Withdrawal or replacement of the allocation discards pending
+data while preserving scheduled control replies. In the one-phase run
+all 39 EL71 and 68 S75 data blocks decoded at the PCUs matched the
+assigned USF in the preceding downlink. Only S75 reached PDP acceptance.
+Both two-phase repeats had base station clock failures and no dynamic
+data candidates. See [the DSP trace](hw/gsm-l1-dsp.md).
+
 #### One-phase assignment
 
 With SieGSM 9f89c8f and PCU debug logging, S75 RACH frame 3482 matched
@@ -667,6 +675,25 @@ evidence nor the emulator runs establish physical RF or microphone behavior.
 See [TRX clock skew and redelivery](emu-gaps/2026-12-16-gsm-trx-clock-skew.md).
 A clock restart at startup does not explain all later FACCH errors. Keep
 the zero-error and exact mailbox checks. No physical handset was tested.
+
+### Receive-only registration
+
+On S68 a missing transmit calibration leaves location updating disabled.
+The stack tried to forbid the home PLMN, which the SIM layer refuses,
+then re-entered idle selection. That chose the same update repeatedly
+until the stack overflowed. With SieGSM e19b66e a local restriction
+clears the pending update, retry and periodic flags, stops T3212 and
+enters limited service directly. It leaves both home and visited PLMNs
+out of the forbidden list. This is a local policy. The [EL71 network
+reject path](hw/sim.md#rejecting-registration-on-the-home-plmn)
+also ends the attempt independently of a SIM write.
+
+The real MM handler hit the host test's transition limit before the fix.
+`osmocom.mm_disabled` now requires one transition, an inactive T3212
+and no queued registration failure or forbidden list mutation. On S68
+the phone reached the 30-second report, remained camped and passed
+the PIN check. The driver still refused a separate packet RACH request
+even though its accepted RACH counter stayed at zero.
 
 ### SIM network lists
 
