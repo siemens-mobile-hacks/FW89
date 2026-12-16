@@ -970,7 +970,7 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 static void menu_build(fw89_screen *s) {
 	if (!other_open) {
 		struct fw89_app *a = slot(selected);
-		const char *name = selected == OTHER ? "ui.other" : !a ? "ui.menu" :
+		const char *name = selected == OTHER ? "ui.menu_other" : !a ? "ui.menu" :
 		        selected == 7 ? "ui.mediaplayer" : selected == 10 ? "ui.explorer" : a->def->name;
 		fw89_title(s, ui_tr(name));
 		s->body = UI_BODY_CUSTOM;
@@ -978,7 +978,7 @@ static void menu_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
 		return;
 	}
-	fw89_title(s, ui_tr("ui.other"));
+	fw89_title(s, ui_tr("ui.menu_other"));
 	if (!nmenu && !pin_row()) {
 		fw89_empty(s, FW89_ICON_SQUARES_FOUR, ui_tr("ui.no_apps_installed"), NULL);
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));

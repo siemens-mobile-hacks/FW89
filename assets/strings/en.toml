@@ -9,7 +9,7 @@
 name = "English"
 
 [ui]
-other = "Other"
+menu_other = "Other"
 mediaplayer = "Mediaplayer"
 explorer = "File Explorer"
 unavailable = "Unavailable"

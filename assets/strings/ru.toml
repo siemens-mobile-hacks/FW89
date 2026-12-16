@@ -6,7 +6,7 @@
 name = "Русский"
 
 [ui]
-other = "Прочее"
+menu_other = "Прочее"
 mediaplayer = "Медиаплеер"
 explorer = "Проводник"
 unavailable = "Недоступно"
