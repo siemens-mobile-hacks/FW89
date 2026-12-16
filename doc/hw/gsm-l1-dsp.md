@@ -229,3 +229,15 @@ after acknowledgement. The first TN2 ticks were 13 frames late
 grant. SieGSM requests a block for B + 13 using the USF decoded at B,
 explaining the initial two unused grants. A prefilled candidate would
 need the deferred commit semantics above to retain an ungranted block.
+
+The 104-frame pair at A0C82A4C links A0C813E8 and A0C814B8.
+The latter's entries 216 at positions 3 and 7 of each thirteen
+frames run handler 116 (A0BAF792) and 123 (A0BAFCC0). For dynamic
+uplink A0BAFCC0 schedules the TPU callback at tick 8000. A0BAFC02
+calls A0BAFACC. At position 12 entry 219 instead follows 116 with
+124 (A0BAFD58), calling the filter directly. In the first table
+entries 187, 191 and 193 at positions 0, 4 and 8 all contain 107
+(A0BAFDF2). Thus the selection is sampled during the staging frame,
+before the first transmit window for the candidate. In SieGSM the
+normal mid-frame handler follows tick 8000. The first block after
+the idle frame can check the mask directly at staging.
