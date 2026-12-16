@@ -2141,9 +2141,11 @@ static int open_file(struct video *v) {
 	v->pkt = av_packet_alloc();
 	v->frame = av_frame_alloc();
 	v->last = av_frame_alloc();
+	/* Whole-sector reads into a cache-line-aligned window can go directly
+	   through SD DMA. An unaligned window needs a bounce buffer and copy. */
 	bool wins = true;
 	for (int i = 0; i < IO_WINDOWS; i++)
-		wins = (v->win[i].data = malloc(IO_BUF)) && wins;
+		wins = (v->win[i].data = aligned_alloc(32, IO_BUF)) && wins;
 	if (!wins || !v->pkt || !v->frame || !v->last || !q_init(&v->vq) || !q_init(&v->aq))
 		return -ENOMEM;
 	return open_streams(v, v->path);
