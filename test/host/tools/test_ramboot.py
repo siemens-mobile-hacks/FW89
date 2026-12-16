@@ -386,7 +386,16 @@ class FlashWrites(unittest.TestCase):
                'a0000300 <cfi_amd_allowed>:',
                'a0000300:\tbl\ta0000100 <hal_cfi_writable>',
                'a0000304:\tstrh\tr3, [sp, #6]',
-               'a0000308:\tbx\tlr']
+               'a0000308:\tbl\ta0000320 <cfi_amd_dyb_allowed>',
+               'a0000320 <cfi_amd_dyb_allowed>:',
+               'a0000320:\tbx\tlr',
+               'a0000340 <hal_cfi_clear_stock_dyb>:',
+               'a0000340:\tbl\ta0000360 <cfi_amd_stock_sector>',
+               'a0000344:\tbl\ta0000000 <hal_cfi_put>',
+               'a0000348:\tbl\ta0000401 <cfi_amd_protected>',
+               'a0000360 <cfi_amd_stock_sector>:',
+               'a0000360:\tbl\ta0000100 <hal_cfi_writable>',
+               'a0000364:\tbl\ta0000370 <fw89_board>']
     AMD_ADDR = dict(ADDR, cfi_amd_allowed=0xA0000300)
 
     def amd(self, lines, senders=check.AMD_SENDERS):
@@ -400,6 +409,10 @@ class FlashWrites(unittest.TestCase):
         self.assertEqual(self.guard(self.AMD_PUT), [])
 
     def test_amd_fails(self):
+        for address, target in [('0308', 'cfi_amd_dyb_allowed'), ('0340', 'cfi_amd_stock_sector'),
+                                ('0348', 'cfi_amd_protected'), ('0364', 'fw89_board')]:
+            lines = [l for l in self.AMD_PUT if not l.startswith(f'a000{address}:')]
+            self.assertIn(f'does not call {target}', ' '.join(self.amd(lines)))
         no_call = [l for l in self.AMD_PUT if 'blx' not in l and '[pc, #20]' not in l]
         self.assertIn('does not call cfi_amd_allowed', ' '.join(self.amd(no_call)))
         late = list(self.AMD_PUT)
@@ -640,7 +653,7 @@ class PoweroffTrace(unittest.TestCase):
 class AmdFlashTrace(unittest.TestCase):
     """ramboot_test.check_flash_ids() on the emulator's AMD log (an S75 with the Spansion part):
     autoselect and CFI query are the ID probe, programs and erases must lie in the volumes, and
-    any protection, configuration or ignored command fails."""
+    only an in-volume DYB clear is allowed among protection commands."""
     FFS = [('FFS_0', 0x01C00000, 0x01BC0000)]
     MODELS = ['[   0.000000000] [FLASH0]: FLASH 0001:227E:2230:2200, 0x00000000 ... 0x01FFFFFF',
               '[   0.000000000] [FLASH1]: FLASH 0001:227E:2230:2200, 0x02000000 ... 0x03FFFFFF']
@@ -657,6 +670,15 @@ class AmdFlashTrace(unittest.TestCase):
         failures = []
         ramboot_test.check_flash_ids(rundir, kind, text, self.FFS, failures)
         return failures
+
+    def test_dyb(self):
+        entry = '[  65.0] [FLASH0]: <14> DYB mode'
+        clear = '[  65.1] [FLASH0]: <14> DYB 01C20000: unprotected'
+        self.assertEqual(self.run_check([entry, clear]), [])
+        for bad in ('00040000', '01C20002', '03FA0000', '01800000'):
+            self.assertTrue(self.run_check([entry, clear.replace('01C20000', bad)]))
+        self.assertTrue(self.run_check([entry, clear.replace('unprotected', 'protected')]))
+        self.assertTrue(self.run_check([entry, clear], kind='bare'))
 
     def test_writes_in_the_volume(self):
         lines = ['[  65.0] [FLASH0]: <14> erase sector 01C20000...01C3FFFF',

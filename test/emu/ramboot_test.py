@@ -298,6 +298,19 @@ OTP_READ_COMMANDS = (('read cfi (98)',), ('secsi (88)',))
 # erase lines with their flash offsets; and the writes it ignored, none of which FW89 may send.
 AMD_MODE = re.compile(r'\[FLASH(\d)\]: <\d+> (.+) mode$')
 AMD_ID_MODES = {'CFI query': 'read cfi (98)', 'autoselect': 'read devid (90)'}
+DYB_CLEAR = re.compile(r'\[FLASH(\d+)\]: <(\d+)> DYB ([0-9A-F]{8}): unprotected$')
+
+
+def s75_dyb_sectors(ffs):
+    """The two S29WS256N dies each have four 32 KiB sectors at either end."""
+    for die in (0, 0x2000000):
+        for lo, hi, size in ((0, 0x20000, 0x8000), (0x20000, 0x1fe0000, 0x20000),
+                             (0x1fe0000, 0x2000000, 0x8000)):
+            for addr in range(die + lo, die + hi, size):
+                if any(start <= addr and addr + size <= start + n for _, start, n in ffs):
+                    yield addr
+
+
 AMD_FORBIDDEN_MODES = {'SecSi sector', 'configuration register', 'DYB', 'PPB', 'PPB lock',
                        'lock register', 'password'}
 AMD_WRITE = re.compile(r'\[FLASH\d\]: <\d+> (write to buffer at page|program buffer to flash at page|'
@@ -318,12 +331,14 @@ def check_flash_ids(rundir, payload_kind, text, ffs, failures):
     """The flash commands. bare (D38 amended 2026-12-10): the only ones in the whole run are one
     CFI Query and one Read Identifier per modelled chip (each followed by Read Array, which the
     emulator logs as "back to read array mode"). fw89 (D38 amended 2026-12-11): the ID probe's for
-    every chip, and every unlock, lock, erase and program inside a stock FFS volume, nothing that
-    configures, protects or locks down. The fw89 payload's "flash id:" line names the emulator's
+    every chip, and every unlock, lock, erase, program and S75 DYB clear inside a stock FFS
+    volume. The fw89 payload's "flash id:" line names the emulator's
     chips with their sizes."""
     commands, outside, forbidden, writes = [], [], set(), 0
     models = {'cs0': 'none', 'cs2': 'none'}
     chips = set()
+    dyb = None
+    allowed = set(s75_dyb_sectors(ffs)) if payload_kind == 'fw89' else set()
     with open(rundir / 'trace.log', errors='replace') as f:
         for line in f:
             if '[FLASH' not in line:
@@ -341,12 +356,23 @@ def check_flash_ids(rundir, payload_kind, text, ffs, failures):
                 continue
             m = AMD_MODE.search(line.rstrip())
             if m:
+                if dyb is not None:
+                    forbidden.add('DYB mode without clear')
+                    dyb = None
+                if m.group(2) == 'DYB' and allowed:
+                    dyb = m.group(1)
+                    continue
                 if m.group(2) in AMD_ID_MODES:
                     commands.append((m.group(1), AMD_ID_MODES[m.group(2)]))
                 elif m.group(2) == 'SecSi sector' and m.group(1) == '0':
                     commands.append(('0', 'secsi (88)'))
                 elif m.group(2) in AMD_FORBIDDEN_MODES:
                     forbidden.add(f'{m.group(2)} mode')
+                continue
+            m = DYB_CLEAR.search(line.rstrip())
+            if m and dyb == m[1] and int(m[3], 16) in allowed and int(m[3], 16) >> 25 == int(m[1]):
+                writes += 1
+                dyb = None
                 continue
             m = AMD_FORBIDDEN.search(line)
             if m:
@@ -362,6 +388,8 @@ def check_flash_ids(rundir, payload_kind, text, ffs, failures):
                 hi = int(m.group(3), 16) if m.group(3) else lo
                 if not any(o <= lo and hi < o + n for _, o, n in ffs):
                     outside.append(f'{m.group(1)} {lo:08X}')
+    if dyb is not None:
+        forbidden.add('DYB mode without clear')
     if sum(1 for n, c in commands if c == 'secsi (88)') > 1:
         forbidden.add('SecSi sector mode more than once (the IMEI read enters it once)')
     if payload_kind == 'bare':

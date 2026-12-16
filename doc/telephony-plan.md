@@ -88,16 +88,13 @@ The user turns GSM off and on in the idle screen's END menu ("Turn GSM off" / "T
   starts: with GSM off the layer never starts ("telephony: l1 start 0, radio off") and the stack
   runs without it. Settings' reset does not touch it, as flight mode survives a reset of the
   settings on a stock phone.
-- **Off:** `gsm_l1_stop()`: the TPU frame scheduler stops (no power scan, no FCCH/SCH, no paging,
-  no transmit), the DSP's GSM firmware goes to idle (BB_OFF, IDLE) and its power vote is released,
-  so powerd can gate the DSP clock, and layer 1's CPU request drops to the 6.5 MHz floor. The
-  stack's next power scan is held unanswered (answered, it would scan again at once) and asked of
-  the layer again when GSM comes back, so the search goes on where it stopped. The status is
-  `TELEPHONY_RADIO_OFF` ("telephony: gsm off - signal 0"; the UI's airplane in place of the signal
-  bars) and every call and PIN request is answered `-ENETDOWN`.
-- **The SIM stays powered:** the stack keeps its card session, so turning GSM on again needs no
-  PIN and no new card read. An idle card draws little next to the radio and the DSP, and powering
-  it down would need the stack to give the card up and read it again (with the PIN) afterwards.
+- **Off** requests logical SIM removal in Layer 23. The worker pumps L1 for
+  up to three seconds while MM attempts IMSI detach. It then stops scheduling,
+  idles the DSP and releases its power and CPU requests. The service reports
+  `TELEPHONY_RADIO_OFF` and refuses calls and PIN requests.
+- **On** restarts L1 and resumes the subscriber through the SIM worker.
+  `gsmnet_detach.py` checks network-side detach and a fresh registration
+  on both EL71 and S75. A virtual SIM does not verify physical supply switching.
 - **No emergency calls while off**, as on a phone in flight mode: the dialler refuses every
   number with "GSM is off.".
 
@@ -141,13 +138,21 @@ not measured.
 G2 comes before calls because the built-in cell already supports GPRS without Docker and GPRS is
 in the request; G3 and G4 need the Osmocom network. The order of G2–G4 is decision 3.
 
-### G3 single-part SMS (2026-12-13)
+### G3 point-to-point SMS (2026-12-16)
 
-SieGSM submits text on SAPI 3 with the service centre from the SIM SMSP
-record or layer23 configuration. The modem accepts up to 160 GSM default
-alphabet septets including extension escapes, or 70 UCS-2 characters for
-Cyrillic and other BMP text. The network acknowledges submission with
-RP-ACK. That is the meaning of Sent. It does not prove recipient delivery.
+SieGSM submits text on SAPI 3 with the service centre from SIM SMSP or
+Layer 23 configuration. One part fits 160 GSM default alphabet septets
+including escapes or 70 UCS-2 characters. A 16-bit concatenation reference
+leaves 152 septets or 66 UCS-2 characters per part. An escape pair stays
+together. The service accepts up to 480 UTF-8 bytes and eight parts.
+
+`fw89_sms_send` permits one part. Messages uses `fw89_sms_parts` and
+`fw89_sms_submit` to limit the send to the confirmed count. The first
+part and all following parts share one mailbox ID. Each RP-ACK permits
+one more submission. Layer 23 waits for the preceding connection to
+release and checks transmit permission before dispatch. Sent means
+every part was acknowledged by the service centre. Delivery to the
+recipient requires separate evidence.
 
 FW89 reads and updates the [stock 100-slot SMS.dat mailbox](sms-dat.md).
 It also reads up to 64 legacy messages in `/data/sms`. The incoming
@@ -156,8 +161,17 @@ RP memory capacity exceeded. An interrupted pending send becomes failed
 at next startup without resubmitting. The telephony status thread publishes
 the changed id. See `services/telephony/include/telephony/sms.h` for the
 UTF-8 API. Existing radio, registration and transmit checks still apply.
-The network path does not implement SIM EF-SMS, multipart transfer,
-binary payloads, alphanumeric senders or delivery reports.
+Use `fw89_sms_submit_report` for optional per-part delivery reports.
+The debug command `fw89 sms send-report NUMBER TEXT` requests one for a
+single part. Run `gsmnet_sms.py --report` to check the request at the MSC,
+the returning status and persistence across reboot. The SIM browser reads
+EF-SMS with `fw89_sms_sim_next` and releases the grouped snapshot with
+`fw89_sms_sim_close`. The debug command `fw89 sms sim N` reads one-based
+raw records. `fw89 sms sim-view N` reads zero-based grouped entries.
+Writing to the card remains open. Incoming alphanumeric addresses are display names and cannot be used for replies.
+The debug-only `fw89 sms send2 NUMBER TEXT` permits up to two segments.
+Use `gsmnet_sms.py --multipart` for both directions and reboot checks.
+See the [network results](gsm.md#network-results) for live limitations.
 
 The isolated debug test `third_party/siegsm/test/emu/gsmnet_sms.py --no-build`
 uses the two-cell setup of the voice pair. The debug console supports
@@ -166,7 +180,7 @@ uses the two-cell setup of the voice pair. The debug console supports
 message, so keep serial captures private. The single-cell built-in network
 cannot forward SMS.
 
-In the two-cell emulator both directions exchanged exact GSM extension
+In the earlier single-part test both directions exchanged exact GSM extension
 characters and Cyrillic text. Some attempts failed during SDCCH setup
 before SAPI 3, with MM cause 47 and a failed outgoing record reporting
 cause 21. A fresh send after registration could succeed. The service never
@@ -176,7 +190,11 @@ failed outgoing text with error 21. The S68 test image refused to
 transmit with the calibration check failing and did not queue the send.
 There was no physical RF testing.
 
-### Where the phases stand: G4's traffic channel (2026-12-13)
+### G4 traffic channel
+
+The following table records the original 2026-12-13 checks. For current
+FR/EFR, A5/1, quality, audio and control results see the
+[GSM implementation and verification](gsm.md#calls-and-ciphering).
 
 Layer 1 runs a TCH/F (`third_party/siegsm/platform/gsm-l1/l1_tch.c`, [hw/gsm-l1.md](hw/gsm-l1.md) fact 23,
 [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) facts 34-37): the Osmocom network assigns it, the image answers
@@ -189,7 +207,7 @@ the assignment on the FACCH, carries the SACCH both ways and takes the release b
 | SACCH: measurement reports up (layer23's block with its L1 header), SI5/SI6 and the timing advance down | verified in the emulator (1-6 blocks a way in calls of 0.2-3 s) |
 | Timing advance other than 0, transmit power changes | the window moves by the TA (the HAL's rule of eight ticks a bit), the level steps 2 dB every 13 frames from the next reporting period; not seen: the emulator's cell gives TA 0 and a fixed level 5 (emu-gaps/2026-12-11-no-power-control-orders.md) |
 | A channel asked for again (channel mode modify: the command once more) and a reassignment to another timeslot (back to timeslot 0, then the new channel) | written, not exercised: the network's calls end before |
-| Ciphering | the signalling channel: the key reaches the DSP and, since the frame words carry T1 (2026-12-15, second pass; [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 45), both phones register on an A5/1 network and a ciphered call reaches active (`gsmnet_cipher.py`); how that call then ended in the runs is in [research/gsm-gap-list.md](research/gsm-gap-list.md) (gap 1). The traffic channel: the stock's TCH_26 also carries CIPH 0xFFFF (hw/gsm-l1-dsp.md fact 44), so FW89 passes no algorithm there; unverified, no ciphered call gets that far. EFR and AMR channels: not done (other CHT values untraced) |
+| Ciphering | The original check covered signalling only. Later [A5/1 tests](gsm.md#calls-and-ciphering) reached active FR and EFR calls in both directions. [Intermittent FACCH errors](research/gsm-gap-list.md#network-regressions) remain under investigation. |
 | Speech | audiod reserves the DSP output on an active call. EL71 and S75 run the stock handset Call profile on pipes 1 and 2, using the script's PMIC path ([audio-scripts.md](hw/audio-scripts.md) facts 48, 49 and 60). The DSP runs full-rate speech on pipe 0. Raw ARM traffic injection remains unsupported. The [emulator microphone](emu-gaps/2026-12-06-microphone-input-silent.md) supplies silence. The physical microphone and earpiece still need testing. |
 | Sustained calls | `third_party/siegsm/test/emu/gsmnet_pair.py` provisions both virtual subscribers and checks both directions. Both phones reach active, exchange SACCH, and return home after End with cause 16. The SDCCH scheduler now leaves pending SACCH reports to TCH/F. The receiving phone handles MNCC_SETUP_COMPL_IND. |
 

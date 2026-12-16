@@ -298,6 +298,7 @@ emu_tests() {
 	emu_test imei 'el71 s75 s68' '^(otp|spansion|FAIL|PASS)' test/emu/imei_test.py --no-build
 	# D84: the S75 and S68 image finds its phone at start (the S75 with both its flash models),
 	# and stops on the EL71, which isn't in it
+	emu_test s75-dyb 's75' '^(FAIL|PASS)' test/emu/s75_dyb_test.py --no-build
 	emu_test board-detect 's75 s68' '^(image|s75|s68|el71|FAIL|PASS)' \
 		test/emu/board_detect_test.py --no-build
 	# S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
@@ -333,6 +334,7 @@ emu_tests() {
 	# SIM read, the refusal once, no uplink burst, no registration, About.
 	emu_test telephony 'el71 s75 s68' '^(PASS|FAIL|SKIP|(el71|s75|s68): |skipped)' third_party/siegsm/test/emu/telephony.py --no-build
 	emu_test sim-menu 'el71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
+	emu_test sim-sms 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
 	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN
 	# (apps/browser, third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c). The loopback walk is the row above.
 	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
@@ -353,11 +355,17 @@ emu_tests() {
 	# Both roles on both devices, once. EL71 is the label of the paired run.
 	if [[ " $EMU_BOARDS " == *" s75 "* ]]; then
 		emu_test --alone gsmnet-pair 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
-			third_party/siegsm/test/emu/gsmnet_pair.py --no-build
+			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject
 		emu_test --alone gsmnet-release 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_release.py --no-build
+		emu_test --alone gsmnet-detach 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_detach.py --no-build
 		emu_test --alone gsmnet-sms 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build
+		emu_test --alone gsmnet-sms-report 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --report
+		emu_test --alone gsmnet-sms-multipart 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --multipart
 		# Authentication and ciphering (third_party/siegsm/src/l1.c L1CTL_CRYPTO_REQ, the CIPH_KEY
 		# command): on an A5/1 network both phones authenticate, register and attach to GPRS.
 		# Exercise both EFR call directions. Add --packet to check IP allocation on a host with TUN.

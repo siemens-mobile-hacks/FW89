@@ -625,6 +625,8 @@ system screens without a header, so the number gets the whole width:
   - Outgoing, alerting or active: the centre icon is `x` and the right softkey *End call*; either
     ends the call. END (short) does the same here, not "back". The time (*0:05*) shows once the
     call connected and counts while it runs.
+  - During an active call, press a digit, * or # to send a tone. The left softkey requests
+    *Hold*, then *Resume* when the network confirms the hold. End works while held too.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).
     The incoming call lights the screen without unlocking it.
     The call screen takes its keys with the keypad locked too, and under a system dialog it
@@ -642,15 +644,25 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
 
 - The first row starts a text SMS or resumes the draft. Centre edits the phone number or text.
   Use `*` for symbols, including a leading `+`. The number allows 20 characters including the sign.
+- Centre on the third row toggles Delivery report for this draft. It starts off.
+  The network may return a separate report for each part. Reports show the recipient,
+  reference and status code. They can be read and deleted. Reply is unavailable.
 - The counter shows GSM 7-bit units out of 160, or UCS-2 characters out of 70 for text such as
-  Cyrillic. Some GSM symbols take two units. The editor accepts one message at a time.
-- The left softkey or green Send opens a confirmation showing the destination. Cancel keeps
+  Cyrillic. Some GSM symbols take two units. Longer texts use up to 152 GSM units or 66
+  UCS-2 characters per part, within 480 UTF-8 bytes. A two-unit symbol stays in one part.
+- The left softkey or green Send opens a confirmation showing the destination
+  and, for multipart texts, the number of SMS. Each part can incur a charge. Cancel keeps
   the draft. If transmission is disabled, the warning leaves the composer open. Back keeps
   the draft in memory until Messages closes. Reply asks before replacing a draft.
-- The remaining rows show saved messages, newest first. Opening a received message marks it
+- Phone messages appear newest first. Opening a received message marks it
   read. Centre or Options offers Reply (New SMS for outgoing messages) and Delete.
+  A sender name, including one made entirely of digits, has no reply address.
   Deletion requires confirmation. Sent means the SMS centre accepted the message.
-  Delivery to the recipient is unconfirmed.
+  Only a Delivered report confirms receipt by the destination phone. A failure stops the sequence. Earlier parts may
+  already have arrived. An interrupted send is never retried on restart.
+- The last row opens SIM messages. Next or Centre advances past empty slots.
+  Back returns to the phone mailbox. Complete multipart texts appear together.
+  Missing or duplicate parts stay separate. Reading leaves unread flags unchanged. The screen offers no edit or delete.
 
 ### Browser
 

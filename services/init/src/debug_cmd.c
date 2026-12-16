@@ -289,15 +289,49 @@ static int sim_pin_cmd(int argc, char *argv[]) {
 #ifdef FW89_TELEPHONY
 /* Debug-only explicit SMS operations for the isolated two-phone test. */
 static int sms_cmd(int argc, char *argv[]) {
-	if (argc == 4 && strcmp(argv[1], "send") == 0) {
+	bool report = argc == 4 && !strcmp(argv[1], "send-report");
+	if (argc == 4 && (report || !strcmp(argv[1], "send") || !strcmp(argv[1], "send2"))) {
 		uint32_t id = 0;
-		int rc = telephony_sms_send(argv[2], argv[3], &id);
+		unsigned limit = !strcmp(argv[1], "send2") ? 2 : 1;
+		int rc = telephony_sms_submit_report(argv[2], argv[3], limit, report, &id);
 		printf("sms: send %d id=%lu\n", rc, (unsigned long)id);
 		return rc;
 	}
-	if (argc == 3 && !strcmp(argv[1], "get")) {
+	if (argc == 3 && !strcmp(argv[1], "sim-view")) {
+		struct telephony_sms_reader *reader = NULL;
+		struct telephony_sms msg;
+		unsigned index = (unsigned)strtoul(argv[2], NULL, 10);
+		int rc;
+		do {
+			rc = telephony_sms_sim_next(&reader, &msg);
+			if (rc == -EAGAIN)
+				usleep(25000);
+		} while (rc == -EAGAIN || (rc > 0 && index--));
+		telephony_sms_sim_close(reader);
+		if (rc > 0)
+			printf("sms: slot=%d unread=%u text=%s\n", rc, msg.unread, msg.text);
+		else
+			printf("sms: view %d\n", rc);
+		return rc > 0 ? 0 : rc;
+	}
+	if (argc == 3 && (!strcmp(argv[1], "get") || !strcmp(argv[1], "sim"))) {
 		struct telephony_sms m;
-		int rc = telephony_sms_get((unsigned)strtoul(argv[2], NULL, 10), &m);
+		unsigned index = (unsigned)strtoul(argv[2], NULL, 10);
+		int rc;
+		if (!strcmp(argv[1], "sim")) {
+			uint32_t ticket;
+			rc = telephony_sms_sim_start(index, &ticket);
+			if (!rc) {
+				for (unsigned i = 0; i < 100; i++) {
+					rc = telephony_sms_sim_poll(ticket, &m);
+					if (rc != -EAGAIN)
+						break;
+					usleep(50000);
+				}
+			}
+		} else {
+			rc = telephony_sms_get(index, &m);
+		}
 		if (rc == 0)
 			printf("sms: id=%lu state=%u error=%ld unread=%u number=%s text=%s\n",
 			        (unsigned long)m.id, m.state, (long)m.error, m.unread, m.number, m.text);
@@ -308,7 +342,7 @@ static int sms_cmd(int argc, char *argv[]) {
 	return -1;
 }
 
-/* call dial NUMBER | answer | hangup | reject | clear | dtmf DIGITS: as an app does
+/* call dial NUMBER | answer | hangup | reject | clear | hold | retrieve | dtmf DIGITS: as an app does
    (TELEPHONY_REQ_CALL on the bus, what fw89_telephony_dial and friends send); the call's
    progress is on the console ("telephony: call ..."). */
 static int call_cmd(int argc, char *argv[]) {
@@ -318,7 +352,8 @@ static int call_cmd(int argc, char *argv[]) {
 		bool text;
 	} ops[] = {{"dial", TELEPHONY_CALL_DIAL, true}, {"answer", TELEPHONY_CALL_ANSWER, false},
 	        {"hangup", TELEPHONY_CALL_HANGUP, false}, {"reject", TELEPHONY_CALL_REJECT, false},
-	        {"clear", TELEPHONY_CALL_CLEAR, false}, {"dtmf", TELEPHONY_CALL_DTMF, true}};
+	        {"clear", TELEPHONY_CALL_CLEAR, false}, {"dtmf", TELEPHONY_CALL_DTMF, true},
+	        {"hold", TELEPHONY_CALL_HOLD, false}, {"retrieve", TELEPHONY_CALL_RETRIEVE, false}};
 	struct bus *b = bus_open(BUS_EP_TEST0, 0);
 	struct telephony_call_req c = {0};
 	struct bus_msg reply;

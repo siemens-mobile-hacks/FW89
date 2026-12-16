@@ -39,8 +39,8 @@ a complete temporary file and the usual safefile recovery, so they need
 space for another copy of the mailbox. The entire file is held in RAM only
 during initial indexing and updates. Reading one message fetches its slots.
 
-The network callback supplies no SMSC number, so new records carry the
-address type with no SMSC digits. Incoming timestamps use UTC. SUBMIT
+Incoming records preserve the service centre address from the network.
+Locally encoded records carry the address type with no SMSC digits. Incoming timestamps use UTC. SUBMIT
 has no send timestamp. FW89 keeps ordering, time and error information in
 optional checksummed `/data/sms/NN.idx` files matched to the slot contents.
 Losing a hint can lose this extra information. Existing v1 `NN.msg` files
@@ -51,8 +51,16 @@ GSM-7 and UCS-2 text can be read, including alphanumeric originators.
 Complete, unambiguous concatenations up to 480 UTF-8 bytes display as one
 message. Reading or deleting one affects every constituent slot. Missing
 or ambiguous parts and larger groups stay separate. EMS attachments and
-formatting are not rendered. Text handling does not add multipart sending,
-SIM storage or network delivery reports.
+formatting are not rendered. Outgoing multipart messages use one SUBMIT slot per part.
+The SIM browser reads individual card records separately.
+
+Each outgoing part carries its own TP-MR and the selected TP-SRR flag.
+A received SMS-STATUS-REPORT occupies a separate unread slot with the
+original TPDU. The display uses the recipient, discharge time, decimal
+reference and hexadecimal TP-ST. Only 00 means confirmed delivery.
+Codes 20–3F indicate ongoing retries and 40–7F indicate failure.
+Other values retain their exact code without claiming delivery.
+Optional user data stays in the slot and is not displayed.
 
 ## Checks
 
@@ -66,3 +74,42 @@ and all 100 on S66. This counted slots without exporting text or numbers.
 The upstream parser independently read synthetic FW89 incoming Cyrillic
 and outgoing GSM-7 extension text and their folder flags. These are host
 checks. They do not verify stock firmware accepting edits or real RF.
+
+## Delivery report evidence
+
+The EL71v45 Ghidra project contains separate per-message request and
+confirmation strings at A109A9A4, A109B3A0 and A109B3D4. A109B174
+identifies a delivery report display. This establishes the stock UI
+option only. Report storage above is an FW89 decision. The wire format
+comes from [TS 23.040 §§9.2.2.3 and 9.2.3.15](https://www.etsi.org/deliver/etsi_ts/123000_123099/123040/05.03.00_60/ts_123040v050300p.pdf#page=61).
+
+## SIM messages
+
+The stock EL71v45 string at A15F08EA in Ghidra identifies a count of
+SMS on the SIM. It does not establish the stock browser behaviour.
+The virtual card model in `qemu/hw/smartcard/gsm-sim.c` defines 20
+linear fixed records of 176 bytes at DF TELECOM / EF-SMS (7F10/6F3C).
+FW89 requests absolute records through the existing Layer 23 SIM queue.
+It uses the two-byte SMS.dat marker only in a temporary buffer so the
+same decoder can read the returned 176 bytes.
+
+The browser skips free slots. Reading a SIM message never changes the
+status byte or saves the message in the phone mailbox. The NuttX port
+passes the SELECT file size and stride to the matching read ticket.
+The browser accepts 1–254 records of 176 bytes. It reads all slots
+before joining parts, since even the last slot can duplicate a part.
+A failed read or changed count stops the scan. A separate snapshot
+holds 178 bytes per slot plus the index until the screen closes.
+
+The phone and SIM indexes share the same matching and size checks.
+Only complete, unique sets of up to 480 UTF-8 bytes appear together.
+The first part supplies the displayed slot number. Any unread part
+makes the group unread. Ambiguous and incomplete sets stay separate.
+The SDK read ticket expires in five seconds. Suspension cancels the
+read. A later callback cannot overwrite the next request.
+
+Run `python test/emu/sim_sms_test.py --board el71 --no-build` and
+repeat for S75. The test uses a disposable virtual SIM with synthetic
+UCS-2 parts in reverse order in slots 2 and 4 and a separate text in
+slot 20. It checks the raw slots, grouped order and end of the list,
+then compares every record with the original after shutdown.

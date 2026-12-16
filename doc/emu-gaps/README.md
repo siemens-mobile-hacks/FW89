@@ -81,6 +81,7 @@ added three.
 | [2026-12-06-sd-card-no-read-access-time.md](2026-12-06-sd-card-no-read-access-time.md) | el71, s75 | The emulated card answers reads in 2 clocks although its CSD says 1.5 ms access time |
 | [2026-12-06-memory-timing-uncached-nor-copies.md](2026-12-06-memory-timing-uncached-nor-copies.md) | el71, s75 | Memory-timing mode charges copies from uncached NOR like cached SDRAM reads |
 | [2026-12-06-s75-panel-strap.md](2026-12-06-s75-panel-strap.md) | s75 | The panel strap on DIF_CS1 reads 000, so the stock (and FW89) take the "unknown panel" fallback |
+| [2026-12-16-s75-panel-selection.md](2026-12-16-s75-panel-selection.md) | s75 | PCF8882 and LR38826 profiles both return 000. W2182 selection, backlight and alternate-panel frames remain unverified. |
 | [2026-12-06-usart-rate-not-enforced.md](2026-12-06-usart-rate-not-enforced.md) | el71, s75 | Any USART rate works: a host rate mismatch or a lost SET_SPEED can't be seen |
 | [2026-12-06-bsp-set-speed-unrecoverable.md](2026-12-06-bsp-set-speed-unrecoverable.md) | any (bsp, @sie-js/serial) | bsp report: a lost SET_SPEED isn't answered, retried or recovered, and the phone then switches off |
 | [2026-12-06-bsp-default-speed-ft232r.md](2026-12-06-bsp-default-speed-ft232r.md) | any (bsp) | bsp report: the default 1,625,000 baud can't be made by an FT232R |
@@ -102,7 +103,7 @@ added three.
 | [2026-12-11-el71-card-boot-hang.md](2026-12-11-el71-card-boot-hang.md) | el71 | The owner's EL71 card boot stops between FW89's banner and the `tick:` line; the emulator (same flash patches, other flash part) boots through. **Closed 2026-12-12:** not a gap; reproduced on an SDHC card image (Evgr's 10541, boot-handover.md fact 36) |
 | [2026-12-12-dmac-mem2mem-zero-time.md](2026-12-12-dmac-mem2mem-zero-time.md) | el71, s75 | PL080 memory-to-memory transfers finish the moment they start and don't share the bus: DMA blit timings are upper bounds |
 | [2026-12-11-sim-card-waits-for-rxb.md](2026-12-11-sim-card-waits-for-rxb.md) | el71, s75, s68 | The virtual SIM card sends its next byte only after RXB is read: a slow reader never overruns, as it would with a real card |
-| [2026-12-11-no-power-control-orders.md](2026-12-11-no-power-control-orders.md) | el71, s75 | No cell orders a power change: the built-in cell's SACCH level is fixed at 5, the Osmocom network's channels last about a second |
+| [2026-12-11-no-power-control-orders.md](2026-12-11-no-power-control-orders.md) | el71, s75 | The built-in cell has fixed power orders. The paired Osmocom network now orders changes |
 | [2026-12-10-s68-flash-second-die.md](2026-12-10-s68-flash-second-die.md) | s68 | The S68 is modelled with one 64 MiB flash chip on CS0; the owner's S68 has two 32 MiB dies, CS0 and CS2 (confirmed on hardware) |
 | [2026-12-14-el71-flash-chip-intel.md](2026-12-14-el71-flash-chip-intel.md) | el71 | The emulated EL71 always has the ST 0020:8819 flash; the owner's has the Intel 0089:887E, which no emulated run covers |
 | [2026-12-14-m18-rewrite-of-programmed-a-half.md](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over an A half that already holds data completes at once; on the tester's E71 it timed out and left FFS_0 read only |

@@ -9,8 +9,12 @@
 enum telephony_sms_state {
 	TELEPHONY_SMS_INBOX,
 	TELEPHONY_SMS_SENDING,
-	TELEPHONY_SMS_SENT, /* network service centre acknowledged, no recipient delivery receipt */
+	TELEPHONY_SMS_SENT, /* network service centre acknowledged, recipient status arrives separately */
 	TELEPHONY_SMS_FAILED,
+	TELEPHONY_SMS_DELIVERED,
+	TELEPHONY_SMS_REPORT_PENDING,
+	TELEPHONY_SMS_REPORT_FAILED,
+	TELEPHONY_SMS_REPORT_OTHER,
 };
 
 struct telephony_sms {
@@ -30,7 +34,31 @@ int telephony_sms_length(const char *text, unsigned *used, unsigned *limit);
 /* Queuing a send requires both user permission to transmit and registration.
  * The number is up to 20 digits including an optional leading + in the length.
  * On success *id identifies the pending message. */
+/* Explicit multipart submission. Count first, confirm the number of SMS with
+ * the user, then pass that count as max_parts. The original send accepts one. */
+int telephony_sms_parts(const char *text);
+int telephony_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id);
+/* Request a separate SMS-STATUS-REPORT for each transmitted part.
+ * Reports are independent mailbox items. The original send stays SENT. */
+int telephony_sms_submit_report(const char *number, const char *text, unsigned max_parts,
+        bool report, uint32_t *id);
 int telephony_sms_send(const char *number, const char *text, uint32_t *id);
+/* 1 for an alphanumeric address (even a name made of digits), 0 for a
+ * numeric or legacy address, negative errno for a missing record or error. */
+int telephony_sms_named(uint32_t id);
 int telephony_sms_get(unsigned index, struct telephony_sms *out); /* -ENOENT at end */
 int telephony_sms_read(uint32_t id); /* mark read */
 int telephony_sms_delete(uint32_t id);
+
+/* Read one absolute EF-SMS record (1..254) without changing the card.
+ * Poll until the result differs from -EAGAIN. Empty slots return -ENOENT.
+ * A successful result has no phone mailbox id and is consumed once. */
+int telephony_sms_sim_start(unsigned record, uint32_t *ticket);
+int telephony_sms_sim_poll(uint32_t ticket, struct telephony_sms *out);
+
+/* Read-only SIM snapshot. Start with a NULL reader and poll until next
+ * returns a one-based record number, -ENOENT at end, or another error.
+ * -EAGAIN means the scan is still in progress. Always close on exit. */
+struct telephony_sms_reader;
+int telephony_sms_sim_next(struct telephony_sms_reader **reader, struct telephony_sms *out);
+void telephony_sms_sim_close(struct telephony_sms_reader *reader);

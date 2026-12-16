@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 225
+#define FW89_API_COUNT 235
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -239,7 +239,17 @@ struct fw89_api {
 	int (*fw89_cell_get)(struct fw89_cell *out);
 	unsigned (*fw89_cell_rows)(const struct fw89_cell *c);
 	bool (*fw89_cell_line)(const struct fw89_cell *c, unsigned i, const char **label, char *value, size_t len);
+	int (*fw89_telephony_hold)(void);
+	int (*fw89_telephony_retrieve)(void);
+	int (*fw89_sms_parts)(const char *text);
+	int (*fw89_sms_submit)(const char *number, const char *text, unsigned max_parts, uint32_t *id);
+	int (*fw89_sms_named)(uint32_t id);
+	int (*fw89_sms_submit_report)(const char *number, const char *text, unsigned max_parts, bool report, uint32_t *id);
+	int (*fw89_sms_sim_start)(unsigned record, uint32_t *ticket);
+	int (*fw89_sms_sim_poll)(uint32_t ticket, struct fw89_sms *out);
 	int (*fw89_bluetooth_ssh)(const char *password);
+	int (*fw89_sms_sim_next)(struct fw89_sms_reader **reader, struct fw89_sms *out);
+	void (*fw89_sms_sim_close)(struct fw89_sms_reader *reader);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -471,5 +481,15 @@ struct fw89_api {
 		fw89_cell_get, \
 		fw89_cell_rows, \
 		fw89_cell_line, \
+		fw89_telephony_hold, \
+		fw89_telephony_retrieve, \
+		fw89_sms_parts, \
+		fw89_sms_submit, \
+		fw89_sms_named, \
+		fw89_sms_submit_report, \
+		fw89_sms_sim_start, \
+		fw89_sms_sim_poll, \
 		fw89_bluetooth_ssh, \
+		fw89_sms_sim_next, \
+		fw89_sms_sim_close, \
 	}

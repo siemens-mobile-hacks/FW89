@@ -153,9 +153,20 @@ static void set_bitmap(const uint32_t *bm) {
 	DIF_BMREG5 = bm[5];
 }
 
+static bool pixel_cd_high;
+
+void hal_dif_pixel_cd_high(bool high) {
+	pixel_cd_high = high;
+}
+
 /* Call with the bus idle. */
 static void set_mode(uint32_t csreg, const uint32_t *bm) {
 	DIF_RUNCTRL = 0;
+	if (pixel_cd_high) {
+		/* Include an odd last pixel, then restore register polarity before the callback. */
+		bool pixels = xfer.busy && bm != bm_identity;
+		DIF_PERREG = DIF_PERREG_DIFPERMODE_PARALLEL | (pixels ? DIF_PERREG_CDPOL : 0);
+	}
 	DIF_CSREG = csreg;
 	if (bm)
 		set_bitmap(bm);

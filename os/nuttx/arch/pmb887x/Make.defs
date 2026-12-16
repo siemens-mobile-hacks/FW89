@@ -96,6 +96,7 @@ CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim).
 CHIP_CSRCS += card.c pps.c
 CHIP_CSRCS += display.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
+CHIP_CSRCS += s75_panels.c
 CHIP_CSRCS += sd.c sd_regs.c
 
 # The NOR driver is .ramfunc and calls the timer and the OS out of its reach (hal/src/cfi/cfi.c).
@@ -122,6 +123,8 @@ CFI_OBJS += cfi_crash$(OBJEXT)
 endif
 endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
+# Keep the command guard's switch tables out of flash during DYB mode.
+cfi_amd$(OBJEXT): CFLAGS += -fno-jump-tables
 CHIP_CSRCS += hal_os.c lagtrace.c gfxstats.c
 # The debug console's shell (platform/shell.h).
 CHIP_CSRCS += shell.c
@@ -155,8 +158,12 @@ CHIP_CSRCS += logring.c
 # GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change.
 ifeq ($(CONFIG_FW89_GSM_L1),y)
 VPATH += $(FW89_SRC)/siegsm/platform/gsm-l1
-CHIP_CSRCS += gsm_l1.c l1_dsp.c l1_sched.c l1_sync.c l1_camp.c l1_pdch.c l1_tch.c l1_windows.c
-CHIP_CSRCS += l1_agc.c l1_agc_cal.c l1_afc.c l1_afc_cal.c l1_modu_cal.c l1_txpwr.c l1_txpower.c
+# Match siegsm/test/emu/gsm-l1/run.py, including newly added drivers.
+FW89_L1_SRCS := $(notdir $(wildcard $(FW89_SRC)/siegsm/platform/gsm-l1/*.c))
+ifeq ($(filter gsm_l1.c,$(FW89_L1_SRCS)),)
+$(error Missing staged GSM Layer 1 sources)
+endif
+CHIP_CSRCS += $(FW89_L1_SRCS)
 endif
 
 endif

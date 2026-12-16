@@ -6,12 +6,14 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <osmo_l23_sms.h>
+#include <osmo_l23_sim.h>
 #include <safefile/safefile.h>
 #include <siegsm/sms.h>
 #include <telephony/sms.h>
@@ -34,6 +36,9 @@ static uint32_t ids[SLOTS];
 static uint32_t changed[SLOTS];
 static uint32_t newest;
 static uint32_t sending;
+static struct siegsm_sms_data outgoing[SIEGSM_SMS_PARTS];
+static unsigned sent_parts, total_parts;
+static char destination[21];
 static bool ready;
 
 static uint32_t digest(const struct record *r) {
@@ -122,14 +127,31 @@ static int init(void) {
 	return 0;
 }
 
-static int insert(struct telephony_sms *msg) {
+static int insert(struct telephony_sms *msg, unsigned max_parts, bool report) {
+	static uint8_t next_ref = 1;
 	int rc = init();
 	if (rc < 0)
 		return rc;
 	if (newest == UINT32_MAX)
 		return -EOVERFLOW;
-	msg->id = ++newest;
-	rc = sms_book_insert(msg);
+	msg->id = newest + 1;
+	rc = siegsm_sms_split(msg->text, (uint16_t)msg->id, outgoing);
+	if (rc < 0)
+		return rc;
+	if ((unsigned)rc > max_parts)
+		return -E2BIG;
+	total_parts = rc;
+	sent_parts = 0;
+	strcpy(destination, msg->number);
+	for (unsigned i = 0; i < total_parts; i++) {
+		outgoing[i].reference = next_ref + i;
+		outgoing[i].request_report = report;
+	}
+	rc = sms_book_submit(msg, outgoing, total_parts);
+	if (rc >= 0)
+		next_ref += total_parts;
+	if (rc >= 0)
+		newest = msg->id;
 	if (rc < 0)
 		return rc;
 	ids[LEGACY + rc] = changed[LEGACY + rc] = msg->id;
@@ -182,24 +204,40 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 	return -ENOENT;
 }
 
-static int receive(const char *number, uint32_t stamp, uint8_t dcs, uint8_t udl,
-        const uint8_t *data, size_t bytes) {
-	struct telephony_sms msg = {.state = TELEPHONY_SMS_INBOX, .time = stamp, .unread = true};
-	if (strlen(number) >= sizeof(msg.number))
-		return -EINVAL;
-	strcpy(msg.number, number);
-	int rc = siegsm_sms_decode(dcs, udl, data, bytes, msg.text);
-	if (rc < 0)
+static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size_t bytes) {
+	struct telephony_sms msg;
+	struct sms_parts parts;
+	uint8_t record[SMS_DAT_RECORD];
+	int rc = sms_dat_deliver(record, sca, sca_len, tpdu, bytes, &msg, &parts);
+	if (rc)
 		return rc;
 	pthread_mutex_lock(&lock);
-	rc = insert(&msg);
+	rc = init();
+	if (!rc && newest == UINT32_MAX)
+		rc = -EOVERFLOW;
+	if (!rc) {
+		msg.id = newest + 1;
+		rc = sms_book_receive(&msg, record, parts.total > 1 ? ids + LEGACY : NULL);
+		if (rc >= 0) {
+			ids[LEGACY + rc] = changed[LEGACY + rc] = ++newest;
+			rc = 0;
+		}
+	}
 	pthread_mutex_unlock(&lock);
 	return rc;
 }
 
 static void result(uint32_t id, int error) {
 	pthread_mutex_lock(&lock);
-	if (id == sending) {
+	if (id && id == sending) {
+		if (!error && ++sent_parts < total_parts) {
+			error = telephony_transmit_on() && telephony_radio_on() ?
+			        osmo_l23_sms_send(id, destination, &outgoing[sent_parts]) : -EPERM;
+			if (!error) {
+				pthread_mutex_unlock(&lock);
+				return;
+			}
+		}
 		int rc = change(id, false, true, error);
 		if (rc < 0)
 			printf("telephony: SMS result storage error %d\n", rc);
@@ -208,8 +246,12 @@ static void result(uint32_t id, int error) {
 	pthread_mutex_unlock(&lock);
 }
 
+static bool can_submit(void) {
+	return telephony_transmit_on() && telephony_radio_on();
+}
+
 void telephony_sms_start(void) {
-	osmo_l23_sms_callbacks(receive, result);
+	osmo_l23_sms_callbacks(receive, result, can_submit);
 }
 
 void telephony_sms_publish(struct bus *bus) {
@@ -228,17 +270,47 @@ int telephony_sms_length(const char *text, unsigned *used, unsigned *limit) {
 	return siegsm_sms_length(text, used, limit);
 }
 
+int telephony_sms_named(uint32_t id) {
+	pthread_mutex_lock(&lock);
+	int rc = init();
+	if (!rc) {
+		rc = -ENOENT;
+		for (unsigned i = 0; id && i < SLOTS; i++) {
+			if (ids[i] != id)
+				continue;
+			rc = i >= LEGACY && sms_book_named(i - LEGACY);
+			break;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	return rc;
+}
+
+int telephony_sms_parts(const char *text) {
+	return siegsm_sms_split(text, 0, NULL);
+}
+
 int telephony_sms_send(const char *number, const char *text, uint32_t *id) {
+	return telephony_sms_submit(number, text, 1, id);
+}
+
+int telephony_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id) {
+	return telephony_sms_submit_report(number, text, max_parts, false, id);
+}
+
+int telephony_sms_submit_report(const char *number, const char *text, unsigned max_parts,
+        bool report, uint32_t *id) {
 	struct telephony_sms msg = {.state = TELEPHONY_SMS_SENDING};
-	struct siegsm_sms_data data;
 	if (!id || !number || !*number || strlen(number) > 20 || !text || !*text)
 		return -EINVAL;
 	const char *digits = number + (number[0] == '+');
 	if (!*digits || digits[strspn(digits, "0123456789")])
 		return -EINVAL;
-	int rc = siegsm_sms_encode(text, &data);
+	int rc = telephony_sms_parts(text);
 	if (rc < 0)
 		return rc;
+	if ((unsigned)rc > max_parts)
+		return -E2BIG;
 	if (!telephony_transmit_on())
 		return -EPERM;
 	struct telephony_status status;
@@ -250,9 +322,9 @@ int telephony_sms_send(const char *number, const char *text, uint32_t *id) {
 	time_t now = time(NULL);
 	msg.time = now > 0 ? (uint32_t)now : 0;
 	pthread_mutex_lock(&lock);
-	rc = sending ? -EBUSY : insert(&msg);
+	rc = sending ? -EBUSY : insert(&msg, max_parts, report);
 	if (rc == 0) {
-		rc = osmo_l23_sms_send(msg.id, number, &data);
+		rc = osmo_l23_sms_send(msg.id, number, outgoing);
 		if (rc < 0) {
 			change(msg.id, false, true, rc);
 		} else {
@@ -317,4 +389,106 @@ int telephony_sms_delete(uint32_t id) {
 	int rc = change(id, true, false, 0);
 	pthread_mutex_unlock(&lock);
 	return rc;
+}
+
+int telephony_sms_sim_start(unsigned record, uint32_t *ticket) {
+	return osmo_l23_sim_sms_start(record, ticket);
+}
+
+int telephony_sms_sim_poll(uint32_t ticket, struct telephony_sms *out) {
+	if (!out)
+		return -EINVAL;
+	_Static_assert(SMS_DAT_RECORD == L23_SIM_SMS_SIZE + 2, "SIM record size");
+	uint8_t slot[SMS_DAT_RECORD] = {0x11, 0x11};
+	int rc = osmo_l23_sim_sms_poll(ticket, slot + 2, NULL);
+	if (rc)
+		return rc;
+	if (!(slot[2] & 1))
+		return -ENOENT;
+	struct sms_parts parts;
+	return sms_dat_decode(slot, out, &parts);
+}
+
+/* The SIM list has its own storage and links. Build the index only
+ * after reading every slot, since the last can duplicate an earlier part. */
+struct telephony_sms_reader {
+	uint32_t ticket;
+	unsigned count, loaded, cursor;
+	int error;
+	uint8_t (*slots)[SMS_DAT_RECORD];
+	struct sms_book_entry *links;
+};
+
+void telephony_sms_sim_close(struct telephony_sms_reader *r) {
+	if (!r)
+		return;
+	free(r->links);
+	free(r->slots);
+	free(r);
+}
+
+static int card_load(struct telephony_sms_reader *r) {
+	uint8_t raw[L23_SIM_SMS_SIZE];
+	unsigned count;
+	if (!r->ticket) {
+		int rc = osmo_l23_sim_sms_start(1, &r->ticket);
+		return rc ? rc : -EAGAIN;
+	}
+	int rc = osmo_l23_sim_sms_poll(r->ticket, raw, &count);
+	if (rc)
+		return rc;
+	if (!count || count > 254 || (r->loaded && count != r->count))
+		return -EIO;
+	if (!r->loaded) {
+		r->count = count;
+		r->slots = calloc(count, sizeof(*r->slots));
+		r->links = calloc(count, sizeof(*r->links));
+		if (!r->slots || !r->links)
+			return -ENOMEM;
+	}
+	uint8_t *slot = r->slots[r->loaded++];
+	slot[0] = slot[1] = 0x11;
+	memcpy(slot + 2, raw, sizeof(raw));
+	if (r->loaded == r->count)
+		return sms_book_index_card(r->slots, r->count, r->links);
+	rc = osmo_l23_sim_sms_start(r->loaded + 1, &r->ticket);
+	return rc ? rc : -EAGAIN;
+}
+
+int telephony_sms_sim_next(struct telephony_sms_reader **reader, struct telephony_sms *out) {
+	if (!reader || !out)
+		return -EINVAL;
+	if (!*reader) {
+		*reader = calloc(1, sizeof(**reader));
+		if (!*reader)
+			return -ENOMEM;
+	}
+	struct telephony_sms_reader *r = *reader;
+	if (r->error)
+		return r->error;
+	if (!r->count || r->loaded < r->count) {
+		int rc = card_load(r);
+		if (rc && rc != -EAGAIN)
+			r->error = rc;
+		if (rc)
+			return rc;
+	}
+	while (r->cursor < r->count && r->links[r->cursor].free)
+		r->cursor++;
+	if (r->cursor == r->count)
+		return -ENOENT;
+	unsigned i = r->cursor++;
+	struct sms_parts parts;
+	if (sms_dat_decode(r->slots[i], out, &parts))
+		return -ENOTSUP;
+	while (r->links[i].next) {
+		struct telephony_sms part;
+		i = r->links[i].next - 1;
+		if (sms_dat_decode(r->slots[i], &part, &parts) ||
+		        strlen(out->text) + strlen(part.text) >= sizeof(out->text))
+			return -EINVAL;
+		strcat(out->text, part.text);
+		out->unread |= part.unread;
+	}
+	return r->cursor;
 }

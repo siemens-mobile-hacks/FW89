@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Read synthetic SIM messages without changing the card or phone mailbox."""
+import argparse
+import json
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'third_party/siegsm/test/emu'))
+from gsmnet_pair import Phone, Failure, check, emu, flash_for  # noqa: E402
+
+SMS = '3F00/7F10/6F3C'
+
+
+def record(status, text, part=0):
+    body = text.encode('utf-16-be')
+    # SMS-DELIVER from +1000 with a UCS-2 payload.
+    prefix = bytes.fromhex('01 81 04 04 91 01 00 00 08 62 21 61 21 30 40 00')
+    if part:
+        prefix = prefix[:2] + bytes([0x44]) + prefix[3:]
+        body = bytes([5, 0, 3, 7, 2, part]) + body
+    return (bytes([status]) + prefix + bytes([len(body)]) + body).ljust(176, b'\xff').hex()
+
+
+def exercise(args, storage):
+    records = ['00' + 'ff' * 175] * 20
+    records[1] = record(3, 'вет', 2)
+    records[3] = record(1, 'При', 1)
+    records[19] = record(1, 'Last')
+    chv = dict(pin='0000', attempts=3, puk='12345678', unblock_attempts=10)
+    storage.write_text(json.dumps(dict(chv1=dict(chv, enabled=False), chv2=chv,
+                                      files={SMS: dict(invalidated=False, records=records)})))
+    flash = args.flash.resolve() if args.flash else flash_for(args.board, args.name)
+    phone = Phone(args.name, args.board, '1000', flash)
+    check(emu, 'start', phone.name, '--device', 'siemens-' + args.board,
+          '--flash', flash, '--serial', '--sim', 'virtual', '--sim-storage', str(storage),
+          '--gsm', 'cell')
+    try:
+        phone.wake()
+        phone.await_line('telephony: summary 5 ', timeout=120)
+        for cmd, expected in [('sim 1', 'get -2'), ('sim 2', r'id=0 state=0 error=0 unread=1 number=\+1000 text=вет'),
+                              ('sim 20', r'id=0 state=0 error=0 unread=0 number=\+1000 text=Last'),
+                              ('sim 2', r'id=0 state=0 error=0 unread=1 number=\+1000 text=вет'),
+                              ('sim-view 0', 'slot=4 unread=1 text=Привет'),
+                              ('sim-view 1', 'slot=20 unread=0 text=Last'),
+                              ('sim-view 2', 'view -2'),
+                              ('get 0', 'get -2')]:
+            check(emu, 'serial', phone.name, '--send', rf'fw89 sms {cmd}\r',
+                  '--expect', 'sms: ' + expected, '--timeout', '15')
+        phone.pos = phone.log.stat().st_size
+        phone.press('kp_enter:180')
+        phone.await_line('ui: shown menu keys')
+        phone.press('5:180')
+        phone.await_line('ui: shown messages/messages keys', timeout=12)
+        phone.press('down:180')
+        phone.await_line('ui: key release down', timeout=10)
+        phone.press('kp_enter:180')
+        phone.await_line('ui: shown messages/sim_messages keys', timeout=12)
+        time.sleep(2)
+        phone.shot(phone.log.parent, 'first')
+        phone.press('kp_enter:180')
+        time.sleep(1)
+        phone.shot(phone.log.parent, 'last')
+        phone.pos = phone.log.stat().st_size
+        phone.press('f2:180')
+        phone.await_line('ui: shown messages/messages keys', timeout=12)
+    finally:
+        emu('stop', phone.name)
+    files = json.loads(storage.read_text())['files']
+    if [s.lower() for s in files[SMS]['records']] != records:
+        raise Failure('EF-SMS changed')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--board', required=True, choices=['el71', 's75'])
+    parser.add_argument('--name', default='sim-sms')
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--flash', type=Path)
+    source.add_argument('--no-build', action='store_true')
+    args = parser.parse_args()
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            exercise(args, Path(folder) / 'card.json')
+    except Failure as error:
+        print('FAIL', error)
+        return 1
+    print('PASS read-only SIM SMS', args.board)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

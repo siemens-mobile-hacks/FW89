@@ -102,6 +102,8 @@ enum telephony_call_op {
 	TELEPHONY_CALL_REJECT,  /* the incoming call */
 	TELEPHONY_CALL_CLEAR,   /* the UI showed how the call ended: back to TELEPHONY_CALL_NONE */
 	TELEPHONY_CALL_DTMF,
+	TELEPHONY_CALL_HOLD,
+	TELEPHONY_CALL_RETRIEVE,
 };
 
 #define TELEPHONY_NUMBER_MAX 32

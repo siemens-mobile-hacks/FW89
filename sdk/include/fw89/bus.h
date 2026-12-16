@@ -146,6 +146,8 @@ int fw89_telephony_answer(void);
 int fw89_telephony_reject(void);
 int fw89_telephony_hangup(void);
 int fw89_telephony_call_clear(void);
+int fw89_telephony_hold(void);
+int fw89_telephony_retrieve(void);
 int fw89_telephony_dtmf(const char *digits);
 
 /* Gives the SIM its PIN while fw89_status.registration is FW89_REG_PIN_REQUIRED: 4 to 8 digits.

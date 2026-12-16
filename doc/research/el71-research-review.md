@@ -324,8 +324,8 @@ filed 2026-12-06. Three risks remain:
   ciphered channel the second block each way was still lost and the cell was lost afterwards.
   Found in the second pass of that day: the third frame word before each channel command was the
   constant 1 where the stock writes T1, and the DSP's cipher unit keys A5 with it
-  (hw/gsm-l1-dsp.md fact 45, gsm-gap-list gap 21, fixed): registration is complete and a ciphered
-  call reaches active; how the call then ends is in the gap list's results. Also found: the
+  (hw/gsm-l1-dsp.md fact 45, [T1 correction](../gsm.md#calls-and-ciphering), gap 21): registration is complete and a ciphered
+  call reaches active; how the call then ends is in the [network results](../gsm.md#network-results). Also found: the
   modulator's set-up was one fixed table where the stock reads EELITE 65 (hw/gsm-l1-calibration.md
   facts 40–43, gap 20, fixed), and the stock's per-frame AFC loop, traced to its addresses and not
   ported (facts 44–46, gap 26).

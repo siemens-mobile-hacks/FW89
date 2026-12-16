@@ -119,7 +119,7 @@ static int detect_el71(void) {
 
 /*
  * S75: the stock firmware's panel detection (doc/hw/display.md facts 39-41). An unknown strap
- * gets the SSD1286, as in stock; the two other panels have no driver in FW89.
+ * gets the SSD1286, as in stock.
  */
 static int detect(void) {
 	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
@@ -135,20 +135,25 @@ static int detect(void) {
 	unsigned int b = (unsigned int)strap;
 
 	st.detected = panel_kind_name(kind);
+	st.panel = NULL;
+	hal_dif_pixel_cd_high(kind == PANEL_KIND_LR38826A);
 	switch (kind) {
 		case PANEL_KIND_SSD1286:
-			hal_log(HAL_LOG_INFO, "display: panel strap %u%u%u: ssd1286", b & 1u, b >> 1 & 1u,
-			        b >> 2 & 1u);
-			return 0;
+			break;
+		case PANEL_KIND_PCF8882:
+			st.panel = &panel_pcf8882;
+			break;
+		case PANEL_KIND_LR38826A:
+			st.panel = &panel_lr38826a;
+			break;
 		case PANEL_KIND_UNKNOWN:
 			hal_log(HAL_LOG_WARN, "display: panel strap %u%u%u: unknown, ssd1286 as in stock",
 			        b & 1u, b >> 1 & 1u, b >> 2 & 1u);
 			return 0;
-		default:
-			hal_log(HAL_LOG_ERR, "display: panel strap %u%u%u: %s, which FW89 has no driver for",
-			        b & 1u, b >> 1 & 1u, b >> 2 & 1u, st.detected);
-			return -ENODEV;
 	}
+	hal_log(HAL_LOG_INFO, "display: panel strap %u%u%u: %s", b & 1u, b >> 1 & 1u,
+	        b >> 2 & 1u, st.detected);
+	return 0;
 }
 
 int display_init(void) {

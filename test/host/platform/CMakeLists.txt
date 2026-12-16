@@ -86,6 +86,7 @@ foreach(board el71 s75)
 
 	set(name test_display_${board})
 	add_executable(${name} test_display.c "${FW89_ROOT}/platform/display/display.c"
+		"${FW89_ROOT}/platform/display/s75_panels.c"
 		"${FW89_ROOT}/platform/display/panel_detect.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -94,6 +95,10 @@ foreach(board el71 s75)
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
+	if(board STREQUAL "s75")
+		add_test(NAME platform.${name}_pcf8882 COMMAND ${name} pcf8882)
+		add_test(NAME platform.${name}_lr38826a COMMAND ${name} lr38826a)
+	endif()
 	if(board STREQUAL "el71")
 		add_test(NAME platform.${name}_pd161971a COMMAND ${name} pd161971a)
 		set(name test_pd161971a)
@@ -272,14 +277,28 @@ add_test(NAME platform.blit COMMAND test_blit)
 
 # Link the production transmit step with a recording DSP. Drop the unrelated receive paths.
 add_executable(test_l1_camp_tx "${SIEGSM}/test/host/platform/test_l1_camp_tx.c"
-	"${SIEGSM}/platform/gsm-l1/l1_camp.c")
+	"${SIEGSM}/platform/gsm-l1/l1_camp.c" "${SIEGSM}/platform/gsm-l1/l1_txpower.c"
+	"${SIEGSM}/platform/gsm-l1/l1_txpwr.c")
 set_target_properties(test_l1_camp_tx PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_l1_camp_tx PRIVATE "${FW89_ROOT}/hal/include"
+target_include_directories(test_l1_camp_tx PRIVATE "${FW89_ROOT}/platform/power"
+	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
 	"${SIEGSM}/platform/gsm-l1" "${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
 target_compile_options(test_l1_camp_tx PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	-ffunction-sections ${FW89_PLATFORM_SANITIZE})
 target_link_options(test_l1_camp_tx PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_l1_camp_tx COMMAND test_l1_camp_tx)
+
+add_executable(test_l1_scan "${SIEGSM}/test/host/platform/test_l1_scan.c"
+	"${SIEGSM}/platform/gsm-l1/l1_sync.c")
+target_compile_features(test_l1_scan PRIVATE c_std_17)
+target_include_directories(test_l1_scan PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
+	"${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
+target_compile_options(test_l1_scan PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
+	-ffunction-sections -fdata-sections ${FW89_PLATFORM_SANITIZE})
+target_link_options(test_l1_scan PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_l1_scan COMMAND test_l1_scan)
 
 add_executable(test_l1_pdch "${SIEGSM}/test/host/platform/test_l1_pdch.c"
 	"${SIEGSM}/platform/gsm-l1/l1_dsp.c")

@@ -158,6 +158,23 @@ The bsp and FW89's test differ as follows; each difference is explained:
 | RF init sends R6 slots 0–7 | R6 slots 0–7; slots 5–7 differ between EL71 and S75 | R6 slots 0, 1, 2, 4 only | slots 5–7 are per phone (gsm-l1-rf.md fact 8) |
 | phase tick = (start mod 1250) × 8 − 72 | from (word 90 − 6) × 8 plus frame-state terms (Ghidra `dsp_fc_get_start_adjusted` A0A754F4, `l1_sync_fc_result_process` A0A6BD5A) | bsp's formula | the stock's other terms are not resolved (open question 2) |
 
+## Cell broadcast on EL71
+
+Ghidra, EL71v45. The RR process creator at A0D469FC registers
+`RR_CBCh` as 0x4066 with callback A0DA7D34. The callback selects a
+handler through A1001DC4 using the byte at A8F37930. A0DA7D5A sets
+that state. The three handlers A0E39C30, A0E39C3E and A0E39C4E
+dispatch six, four and nine messages respectively. A0D44ECC sends
+message 0x0B to 0x4040 and enters state 2 when its guard permits.
+A0D44E90 sends 0x0D to the same destination and returns to state 1.
+The guard and the mapping to receive windows remain unidentified.
+
+In the fetched Layer 23 sources, `src/common/sysinfo.c` parses the SI4
+CBCH description and optional allocation. `src/common/l1ctl.c` excludes
+both CBCH channel types from LAPDm. FW89 still needs a scheduled receiver
+and a consumer for broadcast blocks. A channel description alone does
+not demonstrate reception.
+
 ## Open questions
 
 1. Decoder codes 21 and 22 and triggers 48 and 49 in the transmit window (fact 17): probably the
