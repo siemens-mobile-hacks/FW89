@@ -4,7 +4,7 @@
 
 FW89's `mp3-dsp` backend runs the polyphase synthesis **window** on the DSP.
 This stage produces PCM from 32-point cosine transforms and the filter's
-history. It runs on the EL71 and E71 when `audio.dsp_decoders` is on.
+history. It runs on EL71, E71, S75 and S68 when `audio.dsp_decoders` is on.
 The stock DSP still plays the audio. The [DSP investigation](research/dsp.md)
 found no verified stock MP3 decoder entry point.
 
@@ -103,3 +103,18 @@ Before drawing conclusions about handset performance, compare busy time at
 the same clock and output route, listen for repeated samples and check
 underruns during long playback, calls and packet traffic. The next candidate
 is moving the DCT if the hardware budget supports the extra code.
+
+## Compact boards
+
+S75 and S68 share the s75-0801 DSP personality. Only the MP3 window is
+enabled there. FLAC still runs on ARM. The [memory probes](hw/dsp-memory-map.md)
+in fact 29 cover the smaller MP3 workspace. The codec lock, completion IRQ,
+packet-channel guard, power-cycle reload and automatic fallback apply to both
+screen sizes.
+
+With memory timing enabled and GSM off, the S75 and S68 emulators produced
+the reference PCM hashes for stereo 44.1 kHz and mono 16 kHz, with 160 and
+30 channel granules respectively. The speaker test measured 997 Hz and zero
+gaps, with purity 0.9965 on S75 and 0.9967 on S68. S75's stereo timing run
+took 1210 ms with the DSP and 280 ms on ARM. These figures include transfers
+and command waits. They are emulator results, not hardware speedups.

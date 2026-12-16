@@ -99,16 +99,22 @@ and nothing in them knows the difference.
 | bank | 60 | 4 KB | once, at the first MIDI track: looks for the MIDI bank ("MIDI") |
 
 All of them are above the UI, the output highest: the UI can't starve playback, and a slow
-decoder can't starve the output while the ring has data. Once the ring holds 300 ms (`FILL_MS`,
-the 200 ms prefill and a margin), the decoder decodes its chunks at 80, below the UI and mediad
-(90) and above Java's VM (50): after a new track or a seek, the rest of the 2 s fill would
+decoder can't starve the output while the ring has data. Once the ring holds 300 ms for a file
+(`FILL_MS`) or 600 ms for a video feed (`FEED_FILL_MS`), the decoder decodes its chunks at 80,
+below the UI and mediad (90) and above Java's VM (50): after a new track or a seek, the rest of the 2 s fill would
 otherwise hold back the UI for as long as it takes (0.35-0.55 s in the emulator, about 0.4 s of
 ARM time for a 44.1 kHz MP3 on the phone), and the screen showed the new song well after it was
 heard. Only the decoding drops: the lock is taken and held at 160, since without priority
 inheritance (not configured) the output thread would wait on it behind the UI, and the output
-thread raises a chunk still being decoded at 80 as soon as the ring falls under 300 ms. The service thread needs the decoders'
-stack because `dec_open()` and `dec_seek()` run on it: with 6 KB, opening a Vorbis file
+thread raises a chunk still being decoded at 80 as soon as the ring falls under its threshold.
+The service thread needs the decoders' stack because `dec_open()` and `dec_seek()` run on it: with 6 KB, opening a Vorbis file
 overflowed into the thread's TLS (found in the emulator).
+
+The output still starts at 200 ms. A feed refill can wait behind the video decoder for
+hundreds of milliseconds. The overload detector excludes chunks that began as background
+feed refills from its busy time. Otherwise preemption alone can force the next urgent
+chunk below video priority even with the PCM ring empty. The detector still measures
+urgent decoding. See [video.md](video.md#speed) for the stress test.
 
 - **Read-ahead:** 32 blocks of 8 KB (256 KB). A read that continues the previous one is
   sequential. The reader then keeps up to 28 blocks ahead of it, so 224 KB of compressed data is

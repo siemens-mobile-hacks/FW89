@@ -87,7 +87,7 @@ public final class Png {
 		int r = Native.pngDecode(zdata, idat.size, w, h, depth, color, interlace, palette,
 		        alphaTable, hasTrans, transColor, fast.px);
 		if (r >= 0) {
-			fast.alpha = r != 0 || anyAlpha;
+			fast.fw89PngAlpha(r, anyAlpha);
 			return fast;
 		}
 		fast = null;

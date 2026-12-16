@@ -94,9 +94,9 @@ public final class Native {
 	/* The colour over [x0, x1) x [y0, y1), blended when not opaque. */
 	public static native void fill(int[] px, int scan, int x0, int y0, int x1, int y1, int argb);
 	/* Destination (x, y) of [x0, x1) x [y0, y1) takes src[sp + (x - x0) * du + (y - y0) * dv],
-	   opaque or with its alpha. False, with nothing drawn, when an index is outside src. */
+	   0 opaque, 1 blended, 2 binary mask. False, with nothing drawn, when an index is outside src. */
 	public static native boolean blit(int[] dst, int scan, int x0, int y0, int x1, int y1,
-	        int[] src, int sp, int du, int dv, boolean alpha);
+	        int[] src, int sp, int du, int dv, int alpha);
 	public static native void line(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x0,
 	        int y0, int x1, int y1, int argb, boolean dotted);
 	/* A glyph of h rows of (w + 7) / 8 bytes from rows[off], its top left at (left, top). */
@@ -107,9 +107,8 @@ public final class Native {
 	        int x1, int y1, int x2, int y2, int x3, int y3, int argb);
 	public static native void arc(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x,
 	        int y, int w, int h, int start, int arc, boolean fill, int argb);
-	/* The pixels of a PNG (fw89.midp.Png) from its IDAT chunks' zlib stream: 1 when some pixel
-	   is not opaque, 0 when none is, negative when the native decoder can't (the Java one then
-	   tries). */
+	/* The pixels of a PNG (fw89.midp.Png) from its IDAT chunks' zlib stream: bit 0 for alpha 0,
+	   bit 1 for partial alpha, negative for Java fallback. */
 	public static native int pngDecode(byte[] zdata, int zlen, int w, int h, int depth, int color,
 	        int interlace, int[] palette, byte[] trns, boolean hasTrans, int transColor, int[] px);
 }

@@ -145,7 +145,7 @@ stereo or mono to more channels, then the file's default track.
 On the RAM-booted EL71 the owner saw several seconds of slow motion followed by a jump
 at about 3 displayed frames/s. With long or unknown intervals between key frames, the old
 player showed a decoded picture every 100 ms even if it was seconds behind the audio.
-From 2026-12-13, H.264 uses these rules (D77). MPEG-4 Part 2 can also switch to
+H.264, VP8 and MJPEG use these rules (D77). MPEG-4 Part 2 can also switch to
 them when it needs to recover. It must have no reordered pictures, two consecutive
 pictures more than 120 ms late, and a measured average decode time longer than the
 frame interval. This keeps a brief stall in the UI from immediately changing how
@@ -159,7 +159,8 @@ A seek clears the measurements and restores the starting policy.
 2. While skipping, look for the newest key frame due within the estimated decode time.
    The engine smooths packet decode times with a quarter of each new measurement and allows
    for the decoder's reorder depth. When already skipping the loop filter, it budgets another
-   decode to avoid missing a key by starting the current packet. The lead is capped at 500 ms.
+   decode to avoid missing a key by starting the current packet. MJPEG needs just
+   one decode per picture and can switch packets without flushing the decoder. The lead is capped at 500 ms.
    The engine waits for presentation time before displaying an early picture.
    While skipping the loop filter it tries to keep 16 video packets queued within the
    existing byte and packet caps. A silent clip would otherwise have just two packets
@@ -545,6 +546,43 @@ gave 14.92 shown/s after patch 0010, compared with 21.26 just before it, althoug
 the MPEG-4 decoder does not call the changed H.264 code. Use the same order, image
 and clips when comparing player settings. The measurements are for these builds
 and inputs, not a fixed speedup for other firmware layouts.
+
+**Video feed refill, follow-up on 9237f312.** The overload detector included wall
+time from a background decode preempted by video. In one trace, a refill that started
+with 1.83 s of audio in the ring took 1.27 s. Treating the whole interval as decoder
+work could leave the next urgent refill below video priority. The player now excludes
+background feed chunks from overload busy time. A feed gets priority back below
+600 ms of PCM, leaving more time for the video thread to finish a picture and demux
+the next sound packets. File playback, startup prefill and ring size are unchanged.
+
+On the EL71 480 × 360 Mandelbrot stress run above, the new baseline missed 74 tone
+windows. Correcting just the accounting left two. With the 600 ms threshold, three
+runs had all 8.02 s of the tone. A separate build combining this change with a
+decoder experiment missed two windows. The test counts 20 ms windows below the
+440 Hz threshold between the first and last audible windows of the recorded WAV.
+It does not guarantee uninterrupted sound for every clip.
+
+**Other codecs, EL71 debug, memory timing enabled.** Comparing 9237f312
+with the feed and scheduling changes, using 12 s of FFmpeg testsrc2 at
+320 × 240, 25 fps, one encoder thread, GOP 12, 380 kbit/s unless specified.
+The last column includes compiling vp8.c at `-O2` and the MPEG-2 recovery
+experiment. Rates count pictures presented by the engine.
+
+| Stream | Original fps | Clock pacing | Further changes |
+| --- | ---: | ---: | ---: |
+| VP8 WebM, libvpx speed 3 | 0.78 | 14.55 | 17.28 |
+| VP8 with Opus at 64 kbit/s | 2.72 | 6.20 | 6.45 |
+| Motion JPEG AVI, yuvj420p q6 | 0.07 | 7.15 | 7.15 |
+| Motion JPEG with PCM at 16 kHz | 2.01 | 5.27 | 5.26 |
+
+With the original silent VP8 run only nine of 223 decoded pictures reached
+presentation. With the changes 208 of 219 did. For Motion JPEG the counts
+went from one of 153 to 86 of 86. In separate PC samples the VP8 macroblock
+row decoder alone took 34% and the Motion JPEG scan decoder 28%. Compiling
+both files at `-O2` yielded 16.93 and 6.57 fps, respectively. Keep the change
+for VP8 alone. The last build above added 1,296 bytes of text vs clock pacing
+alone. Moving both files into SDRAM required 74,208 resident bytes, with no
+clear advantage over compiling VP8 for speed.
 
 ### Standalone decoder counts
 

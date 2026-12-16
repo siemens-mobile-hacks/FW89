@@ -69,9 +69,7 @@ public class Image extends com.siemens.mp.ui.Image {
 	public static void setPixelColor(javax.microedition.lcdui.Image image, int x, int y, int color) {
 		if (x < 0 || y < 0 || x >= image.w || y >= image.h)
 			throw new IllegalArgumentException();
-		image.px[y * image.w + x] = color;
-		if ((color >>> 24) != 255)
-			image.alpha = true;
+		image.fw89SetPixel(x, y, color);
 	}
 
 	public static void writeBmpToFile(javax.microedition.lcdui.Image image, String filename)

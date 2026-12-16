@@ -77,7 +77,7 @@ static void run_done(int irq, void *arg) {
 int dsp_flac_init(void) {
 	const struct dsp_personality *p = dsp_current_personality();
 
-	if (!p || !p->fw89_code)
+	if (!p || (!p->fw89_code && !p->mp3_only))
 		return -ENOTSUP;
 	hal_mutex_init(&dsp_codec_lock);
 	hal_sem_init(&dsp_codec_done, 0);
@@ -115,6 +115,8 @@ void dsp_flac_load(void) {
 	if (!flac.init)
 		return;
 	dsp_mp3_invalidate(true);
+	if (!dsp_current_personality()->fw89_code)
+		return;
 	flac.loaded = false;
 	flac.load_held = false;
 	/* Code first, routes last: no route points at code that isn't there yet. */
@@ -144,7 +146,7 @@ void dsp_flac_load(void) {
 long dsp_flac_check_code(void) {
 	long differ = 0;
 
-	if (!flac.init)
+	if (!flac.init || !dsp_current_personality()->fw89_code)
 		return -ENOTSUP;
 	hal_mutex_lock(&dsp_codec_lock);
 	for (size_t i = 0; i < FW89_DSP_FLAC_RECORDS && differ >= 0; i++) {
@@ -263,7 +265,7 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
 long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 	long ret;
 
-	if (!flac.init)
+	if (!flac.init || !dsp_current_personality()->fw89_code)
 		return -ENOTSUP;
 	if (f->len > DSP_FLAC_MAX_FRAME || f->len < 4u || f->blocksize == 0 || f->channels < 1 ||
 	        f->channels > 2 || f->bps < 4 || f->bps > 16 || f->header_len >= f->len) {

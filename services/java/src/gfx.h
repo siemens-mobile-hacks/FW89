@@ -20,11 +20,14 @@ struct gfx_clip {
 /* The colour over [x0, x1) x [y0, y1): stored when opaque, blended otherwise. */
 void gfx_fill(int32_t *px, int scan, int x0, int y0, int x1, int y1, uint32_t argb);
 
+/* Native.blit modes, also used by javax.microedition.lcdui.Image. */
+enum { GFX_OPAQUE = 0, GFX_BLEND = 1, GFX_MASKED = 2 };
+
 /* Destination (x, y) of [x0, x1) x [y0, y1) takes src[sp + (x - x0) * du + (y - y0) * dv]:
-   opaque (alpha false: the source's alpha byte is replaced by 0xff) or with its alpha
-   (transparent skipped, translucent blended). The caller has checked the indices. */
+   GFX_OPAQUE forces alpha to 255. GFX_MASKED accepts only alpha 0 or 255.
+   GFX_BLEND also handles partial transparency. The caller has checked the indices. */
 void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int32_t *src,
-        int sp, int du, int dv, bool alpha);
+        int sp, int du, int dv, int alpha);
 
 /* Whether every source index of gfx_blit's rectangle lies in [0, len). */
 bool gfx_blit_inside(int x0, int y0, int x1, int y1, int sp, int du, int dv, int len);
@@ -49,8 +52,8 @@ void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, i
 /* The scanlines of one PNG pass (fw89.midp.Png.scanlines): rows of inflated data (filter
    byte, then the row) from data[*pos], unfiltered in place, placed at (x0 + i * dx,
    y0 + j * dy). palette has npal ARGB entries, trns ntrns alpha bytes; with has_trans, pixels
-   of trans_color become transparent. Returns -1 when the data ends early, else 1 when a pixel
-   is not opaque, 0 when none was. */
+   of trans_color become transparent. Returns -1 when the data ends early, else bit 0 for any completely
+   transparent pixel and bit 1 for any partially transparent pixel. */
 int gfx_png_pass(uint8_t *data, size_t len, size_t *pos, int32_t *px, int w, int h,
         int row_width, int x0, int y0, int dx, int dy, int depth, int color,
         const int32_t *palette, int npal, const uint8_t *trns, int ntrns, bool has_trans,

@@ -2451,6 +2451,11 @@ playback clock. If lag keeps growing past 300 ms, abandon the remaining predicti
 keep the sound and playhead advancing and restart at a key frame. On very slow material the
 last timely picture can stay visible until then. See [video.md](video.md#h264-pacing).
 
+*Video feed scheduling, 2026-12-16.* Keep 600 ms of PCM ahead of video decoding
+before lowering the audio decoder priority. Exclude background feed fills from overload
+busy time because a video frame can preempt one for an entire measurement window.
+File playback retains 300 ms and both still start at 200 ms. See [audiod.md](audiod.md).
+
 *H.264 read-ahead, 2026-12-16.* While skipping the loop filter, try to keep 16 video
 packets queued so the existing deadline check can see approaching key frames even on silent
 clips. Keep the packet and byte limits and the original two-packet minimum at other times.
@@ -2463,6 +2468,10 @@ short stalls and retry the normal policy after a seek. For streams with reordere
 pictures keep the original discard threshold but ease it after one timely picture
 instead of twelve, so that skipping B-frames does not prolong a short stall.
 See [video.md](video.md#speed).
+
+*VP8 and MJPEG recovery, 2026-12-16.* Use clock-based key selection for both.
+MJPEG can start at any picture, so budget one decode and keep the decoder open
+across jumps. The every-frame mode still decodes all pictures.
 
 *Amended 2026-12-13 (owner).* **EL71 video uses the DIF colour matrix by default**
 in debug and release builds. The owner confirmed correct colours on the phone and

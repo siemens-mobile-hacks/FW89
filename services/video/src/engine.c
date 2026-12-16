@@ -965,7 +965,10 @@ static bool simple_mpeg4(const struct video *v) {
 }
 
 static bool pace_by_clock(const struct video *v) {
-	return !v->cfg.every_frame && (v->vc->codec_id == AV_CODEC_ID_H264 || v->mpeg4_pacing);
+	if (v->cfg.every_frame)
+		return false;
+	return v->vc->codec_id == AV_CODEC_ID_H264 || v->vc->codec_id == AV_CODEC_ID_VP8 ||
+	       v->vc->codec_id == AV_CODEC_ID_MJPEG || v->mpeg4_pacing;
 }
 
 static bool want_more(struct video *v) {
@@ -1194,7 +1197,10 @@ static bool catch_up(struct video *v) {
 	if (paced) {
 		/* Account for the reorder buffer and, if already dropping frames, skip the
 		   current packet if decoding it would put the next key past its deadline. */
-		lead = v->decode_ms * (1 + v->vc->has_b_frames + (v->lag == 2));
+		/* Each Motion JPEG packet is a picture. Allow just one decode,
+		   so we do not wait an extra frame for every jump. */
+		bool extra = v->lag == 2 && v->vc->codec_id != AV_CODEC_ID_MJPEG;
+		lead = v->decode_ms * (1 + v->vc->has_b_frames + extra);
 		if (lead > KEY_LEAD_MS)
 			lead = KEY_LEAD_MS;
 	}
@@ -1229,7 +1235,7 @@ static bool catch_up(struct video *v) {
 	pthread_mutex_lock(&v->mu);
 	v->stats.skipped += k;
 	pthread_mutex_unlock(&v->mu);
-	if (paced) {
+	if (paced && v->vc->codec_id != AV_CODEC_ID_MJPEG) {
 		/* Discard the old GOP's reordered output. Resume references at this key,
 		   without waiting for twelve on-time key frames to leave keys-only mode. */
 		avcodec_flush_buffers(v->vc);

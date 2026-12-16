@@ -299,16 +299,16 @@ public final class Native {
 	}
 
 	public static boolean blit(int[] dst, int scan, int x0, int y0, int x1, int y1, int[] src,
-	        int sp, int du, int dv, boolean alpha) {
+	        int sp, int du, int dv, int alpha) {
 		for (int y = y0; y < y1; y++) {
 			for (int x = x0; x < x1; x++) {
 				int p = src[sp + (x - x0) * du + (y - y0) * dv];
 				int a = p >>> 24;
-				if (!alpha)
+				if (alpha == 0)
 					dst[y * scan + x] = 0xff000000 | p;
 				else if (a == 255)
 					dst[y * scan + x] = p;
-				else if (a != 0)
+				else if (alpha != 2 && a != 0)
 					dst[y * scan + x] = blend(p, dst[y * scan + x]);
 			}
 		}

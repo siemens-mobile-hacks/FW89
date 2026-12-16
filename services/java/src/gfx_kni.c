@@ -59,7 +59,7 @@ jboolean Java_fw89_midp_Native_blit(void) {
 	jint x1 = KNI_GetParameterAsInt(5), y1 = KNI_GetParameterAsInt(6);
 	jint sp = KNI_GetParameterAsInt(8), du = KNI_GetParameterAsInt(9);
 	jint dv = KNI_GetParameterAsInt(10);
-	jboolean alpha = KNI_GetParameterAsBoolean(11);
+	jint alpha = KNI_GetParameterAsInt(11);
 	jint dlen, slen;
 	bool ok = false;
 
@@ -160,7 +160,7 @@ static const int PASS_X[7] = {0, 4, 0, 2, 0, 1, 0}, PASS_Y[7] = {0, 0, 4, 0, 2, 
 static const int PASS_DX[7] = {8, 8, 4, 4, 2, 2, 1}, PASS_DY[7] = {8, 8, 8, 4, 4, 2, 2};
 
 /* pngDecode(zdata, zlen, w, h, depth, color, interlace, palette, trns, hasTrans, transColor,
-   px): 1 or 0 (a pixel is not opaque, or none), -1 when it can't. */
+   px): alpha flags from gfx_png_pass, -1 when it can't. */
 jint Java_fw89_midp_Native_pngDecode(void) {
 	jint zlen = KNI_GetParameterAsInt(2), w = KNI_GetParameterAsInt(3);
 	jint h = KNI_GetParameterAsInt(4), depth = KNI_GetParameterAsInt(5);

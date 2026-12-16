@@ -18,6 +18,8 @@ struct dsp_personality {
 	 * traffic channel's XRAM and the packet channel's shared words (doc/hw/dsp-memory-map.md
 	 * facts 25-28). */
 	bool fw89_code;
+	/* Compact personality supports the smaller MP3 window program alone. */
+	bool mp3_only;
 	/* The synth's channel count, the script's SampleChn for it (doc/hw/dsp-midi.md fact 6). */
 	unsigned int midi_channels;
 };
