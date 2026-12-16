@@ -463,11 +463,14 @@ class Engine(unittest.TestCase):
     def test_silent_pacing(self):
         # With no audio feed to drive read-ahead, a two-packet queue misses keys
         # that are already due. Most frames we spend time decoding should be shown.
-        for codec in ('libx264', 'mpeg4'):
+        for codec, ext, opts in (
+                ('libx264', 'mp4', ('-sc_threshold', '0')),
+                ('mpeg4', 'mp4', ('-b:v', '380k')),
+                ('libvpx', 'webm', ('-b:v', '380k', '-speed', '3')),
+                ('mjpeg', 'avi', ('-q:v', '6', '-pix_fmt', 'yuvj420p'))):
             with self.subTest(codec=codec):
-                path = WORK / f'pace-silent-{codec}.mp4'
+                path = WORK / f'pace-silent-{codec}.{ext}'
                 if not path.exists():
-                    opts = ('-sc_threshold', '0') if codec == 'libx264' else ('-b:v', '380k')
                     ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=6',
                            '-c:v', codec, '-g', '12', '-bf', '0', *opts, str(path))
                 kv, _, frames = self.play(path, '--delay', '70', '--limit', '9000')
