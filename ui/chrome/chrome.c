@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <fw89/bus.h>
+#include <fw89/bluetooth.h>
 #include <platform/cpu.h>
 
 #include "ui/core.h"
@@ -175,7 +176,37 @@ static int32_t stats_width(lv_obj_t *bar, int32_t used) {
 	return stats.ram ? ram : 0;
 }
 
+static unsigned bt_icon;
+
+static void bluetooth_tick(void) {
+	static uint32_t last;
+	if (UI_SHELL_ONLY || ui_power.dark || ui_ms() - last < 500)
+		return;
+	last = ui_ms();
+	static struct fw89_bluetooth_status bt;
+	fw89_bluetooth_status(&bt);
+	unsigned icon = bt.state == FW89_BT_READY || bt.state == FW89_BT_SCANNING
+	                        ? 1u + (bt.link == FW89_BT_CONNECTED) : 0;
+	if (icon != bt_icon) {
+		bt_icon = icon;
+		ui_status_changed();
+	}
+}
+
+static void bluetooth_symbol(lv_obj_t *bar, int32_t px) {
+	static const lv_point_precise_t points[] = {
+	        {1, 2}, {7, 7}, {4, 9}, {4, 0}, {7, 2}, {1, 7}};
+	lv_obj_t *box = ui_box(bar);
+	lv_obj_set_size(box, px, px);
+	lv_obj_t *line = lv_line_create(box);
+	lv_line_set_points(line, points, sizeof(points) / sizeof(points[0]));
+	lv_obj_set_style_line_width(line, px >= 14 ? 2 : 1, 0);
+	lv_obj_set_style_line_color(line, ui_color(bt_icon == 2 ? UI_C_ACCENT : UI_C_TEXT), 0);
+	lv_obj_center(line);
+}
+
 void ui_stats_tick(void) {
+	bluetooth_tick();
 	if (!ui_status.ram)
 		stats.ram_valid = false;
 	if (!ui_status.cpu)
@@ -239,6 +270,10 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	signal_bars(bar);
 	if (ui_status.registration != FW89_REG_OFF)
 		used += 4 * ((px - 3) / 4) + 3;
+	if (bt_icon) {
+		bluetooth_symbol(bar, px);
+		used += px;
+	}
 	if (ui_status.playing >= 0)
 		ui_icon(bar, (ui_status.playing ? FW89_ICON_PLAY : FW89_ICON_PAUSE) | FW89_ICON_FILL,
 		        UI_IS_STATUS, UI_C_TEXT);
