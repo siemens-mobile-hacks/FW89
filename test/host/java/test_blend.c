@@ -2,7 +2,33 @@
 #include "gfx.h"
 #include <stdio.h>
 
+static int check_opaque(void) {
+	int32_t src[16], dst[16];
+	for (unsigned i = 0; i < 16; i++)
+		src[i] = (int32_t)((i * 15) << 24 | i);
+	for (unsigned n = 1; n < 15; n++) {
+		for (int i = 0; i < 16; i++)
+			dst[i] = 0;
+		gfx_blit(dst, 16, 1, 0, n + 1, 1, src, 0, 1, 16, false);
+		for (unsigned i = 0; i < 16; i++) {
+			uint32_t want = i && i <= n ? 0xff000000u | (i - 1) : 0;
+			if ((uint32_t)dst[i] != want)
+				return 1;
+		}
+	}
+	/* With one pixel of overlap the first value propagates through the row. */
+	gfx_blit(src, 16, 1, 0, 16, 1, src, 0, 1, 16, false);
+	for (int i = 1; i < 16; i++)
+		if ((uint32_t)src[i] != 0xff000000u)
+			return 1;
+	return 0;
+}
+
 int main(void) {
+	if (check_opaque()) {
+		fprintf(stderr, "opaque blit mismatch\n");
+		return 1;
+	}
 	int32_t src[256], dst[256];
 	for (unsigned a = 0; a < 256; a++) {
 		for (unsigned s = 0; s < 256; s++) {

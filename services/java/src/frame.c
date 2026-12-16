@@ -227,6 +227,21 @@ int java_frame_window(int x, int y, int w, int h) {
 	return ret;
 }
 
+/* Both buffers are arrays of 32-bit pixels. A constant-size copy with the
+ * word alignment explicit gives ARM926 block transfers even when a game's
+ * centred window starts four bytes off an eight-byte boundary. */
+static inline void copy_pixels(uint32_t *dst, const int *src, int n) {
+	while (n >= 8) {
+		memcpy(__builtin_assume_aligned(dst, 4), __builtin_assume_aligned(src, 4),
+		        8 * sizeof(*dst));
+		src += 8;
+		dst += 8;
+		n -= 8;
+	}
+	while (n-- > 0)
+		*dst++ = (uint32_t)*src++;
+}
+
 unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int y, int w, int h) {
 	unsigned ret = 0;
 	pthread_mutex_lock(&lock);
@@ -242,10 +257,15 @@ unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int
 		int x1 = x > ww - w ? ww : x + w, y1 = y > wh - h ? wh : y + h;
 		wait_unheld();
 		uint32_t t0 = GFX_NOW();
-		for (int yy = y0; yy < y1; yy++)
-			memcpy(frame + (size_t)(yy + win_y) * width + x0 + win_x,
-			        rgb + offset + (yy - y) * scanlength + x0 - x,
-			        (size_t)(x1 - x0) * sizeof(*frame));
+		uint32_t *dst = frame + (size_t)(y0 + win_y) * width + x0 + win_x;
+		const int *src = rgb + offset + (y0 - y) * scanlength + x0 - x;
+		int n = x1 - x0;
+		if (n == width && n == scanlength) {
+			copy_pixels(dst, src, n * (y1 - y0));
+		} else {
+			for (int row = 0; row < y1 - y0; row++)
+				copy_pixels(dst + row * width, src + row * scanlength, n);
+		}
 		GFX_ADD(GFX_JAVA_WRITE, t0, (uint32_t)((x1 - x0) * (y1 - y0)));
 		mark(x0 + win_x, y0 + win_y, x1 + win_x, y1 + win_y);
 		ret = ++number;

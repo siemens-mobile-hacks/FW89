@@ -3,7 +3,7 @@
 """Java speed in the emulator (doc/java.md, "Speed"), on the debug image.
 
   test/emu/java_bench.py --board B [--name N] [--no-build] [--timing default|memory|icount]
-                         [--jar PATH --shot-after S] [--profile N] [--flag-file NAME]
+                         [--jar PATH --shot-after S] [--profile N] [--profile-after S] [--flag-file NAME]
 
 Without --jar: runs test/java/bench.jar ("fw89 j2me run bench") and prints its "Bench: ..."
 lines, each test's time by the phone's clock. It passes when the run ends with its total and the
@@ -20,7 +20,8 @@ emulator's memory cost model, PMB887X_MEMORY_TIMING=1: the closer to the phone) 
 
 --profile N: while the benchmark runs, samples the CPU's PC N times through the QEMU monitor
 (every 5 ms of wall time, until --profile-until matches the console) and prints the hottest
-symbols of the image's ELF (and the interpreter's bytecode templates).
+symbols of the image's ELF (and the interpreter's bytecode templates). For games, use
+--profile-after S to skip the first S wall-clock seconds of loading and initialization.
 Exit 77 when the fullflash is not set.
 """
 
@@ -91,6 +92,7 @@ def main():
     p.add_argument('--jar', type=Path)
     p.add_argument('--shot-after', type=int, default=240)
     p.add_argument('--profile', type=int, default=0, metavar='N')
+    p.add_argument('--profile-after', type=float, default=0, metavar='S')
     p.add_argument('--profile-until', metavar='REGEX',
                    help='stop sampling when the console matches (e.g. "Bench: strings")')
     p.add_argument('--flag-file', action='append', default=[], metavar='NAME',
@@ -148,14 +150,25 @@ def main():
         start = log.stat().st_size
         target = a.jar.stem if a.jar else 'bench'
         serial('--send', f'fw89 j2me run {target}' + r'\n', '--timeout', '3')
-        deadline = time.time() + (a.shot_after if a.jar else 900)
-        shot_at = time.time() + 10
+        begin = time.monotonic()
+        deadline = begin + (a.shot_after if a.jar else 900)
+        shot_at = begin + 10
         n = 0
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             text = ANSI.sub('', log.read_bytes()[start:].decode('utf-8', 'replace'))
             if 'Bench: total' in text or 'Bench: failed' in text:
                 break
-            if a.profile and sum(samples.values()) < a.profile and \
+            if a.jar and time.monotonic() >= shot_at:
+                # emu.py shot needs exclusive access to the same monitor.
+                if mon is not None:
+                    mon.close()
+                    mon = None
+                run([PY, 'tools/emu/emu.py', 'shot', name, ROOT / 'build/run' / name /
+                     f'bench-{n:03d}.png'])
+                n += 1
+                shot_at += 10
+            if a.profile and time.monotonic() >= begin + a.profile_after and \
+                    sum(samples.values()) < a.profile and \
                     not (a.profile_until and re.search(a.profile_until, text)):
                 if mon is None:
                     mon = Monitor(ROOT / 'build/run' / name / 'mon.sock')
@@ -164,11 +177,6 @@ def main():
                     samples[int(m.group(1), 16)] += 1
                 time.sleep(0.005)
                 continue
-            if a.jar and time.time() >= shot_at:
-                run([PY, 'tools/emu/emu.py', 'shot', name, ROOT / 'build/run' / name /
-                     f'bench-{n:03d}.png'])
-                n += 1
-                shot_at += 10
             time.sleep(0.5)
         text = ANSI.sub('', log.read_bytes()[start:].decode('utf-8', 'replace'))
         for line in text.splitlines():
