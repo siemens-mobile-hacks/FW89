@@ -196,7 +196,11 @@ handset assignment before the next RACH.
 
 This check ends at allocation. PDP activation has its own test.
 A [repeat run](emu-gaps/2026-12-16-gsm-trx-clock-skew.md#two-phase-packet-run)
-timed out before either PCU received the request.
+timed out before either PCU received the request. With the assignment
+trace enabled, the next paired check passed. EL71 sent RACH at 3890,
+decoded the assignment at 3933 and confirmed the resource request at
+3965. The S75 sequence was 3297, 3327, 3371. Both requests matched
+TN7 reservations and both PCUs granted class 1 on TN2.
 
 #### One-phase assignment
 
@@ -214,8 +218,22 @@ without a Packet Resource Request. The driver selects TN4 because it
 belongs to both masks. EL71 logged this pair of masks on the phone.
 The S75 trace establishes the network allocation, without confirming
 that S75 decoded this particular downlink assignment. Both phones
-subsequently logged attach failure. The cause of the unknown downlink
-class and the attach failure remain unproven.
+subsequently logged attach failure.
+
+SieGSM 01e419c fixes a GMM length error in Attach and Routing Area
+Update. The encoder took the payload pointer before reserving the
+length, overwriting the first octet with 10. The final octet came
+from outside the vector. The original Python check tested the vector
+alone. The new `osmocom.gmm_capability` test uses the patched GMM
+encoder on a partially filled message. It failed before the fix and
+passes with the length and value appended together.
+
+OsmoPCU 1.5.3 `decode_gsm_ra_cap` decoded the shifted example
+`d3022840407c5cc80000` as one entry without a multislot class.
+It decoded `14d3022840407c5cc800` as two entries with GPRS class 1.
+The initial one-phase request precedes this information. The relevant
+check is the later BSSGP downlink class in each PCU log. Registration
+and PDP activation require separate evidence.
 
 ## Emergency dialling
 

@@ -95,3 +95,14 @@ and result 1. A09BDD88 (`ccala_send_mpty_ok`, trace A0C51F0C) uses
 pending request distinct from a confirmed conference. The service
 number here is internal to CCALA. Layer23 uses the BuildMPTY operation
 defined by its GSM 04.80 header on the network.
+
+### Multipart SMS table
+
+EL71 A09CBD48 (`NewConcatTableEntryObject`) initializes the entry,
+including a zero count at offset 0x12 and a null pointer at 0x14.
+A09CBDFE (`DestroyConcatTableEntryObject`) traces destruction of a
+non-null entry. Both identify the EMS concatenation table in their
+trace strings at A09CBF6C and A09CBF90. A09D28BE iterates the count
+and reads two-byte record identifiers through that pointer, skipping
+0xFFF4. These facts do not determine whether a repeated segment with
+a new service-centre timestamp belongs to the same message.
