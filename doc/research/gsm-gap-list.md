@@ -25,7 +25,7 @@ complicate diagnosis. The logs do not establish a common cause.
 | 17 | Live reassignment | Sustain both links through an in-call timeslot change on each phone, release and return to camp. |
 | 28 | Half-rate speech | Sustain FW89 calls on each subchannel and verify release on both boards. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
 | 31 | In-call services | Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms), [call waiting on S75](../gsm.md#call-waiting) and [conference on S75, mixed audio and guest release](../gsm.md#joining-calls). |
-| 32 | Other cell broadcast layouts | Verify SDCCH/8 TN1–3 under paging and access load. Cover unreserved paging blocks and hopping. Verify early completion over the air, whole-page skips and scheduled broadcasts against the [stock schedule](../hw/gsm-l1.md#layer-1-receive-schedule). |
+| 32 | Other cell broadcast layouts | Verify SDCCH/8 TN1–3 under paging and access load. Cover unreserved paging blocks and hopping. Verify [whole-page skips](../hw/gsm-l1.md#whole-page-skips-and-schedule-messages-on-el71) on a live multipage broadcast. |
 
 [Idle cell reselection](../gsm.md#idle-cell-reselection) needs live timing
 with simultaneous signals. [SIM network lists](../gsm.md#sim-network-lists)

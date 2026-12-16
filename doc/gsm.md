@@ -266,7 +266,11 @@ serving cell from successful synchronization.
 the remaining receive windows in the same 408-frame period on either
 layout. A missing, invalid, duplicate, empty or filtered block ends
 assembly. The scheduler checks both the channel and the period so a
-delayed request cannot cancel a later page. Host tests exercise both
+delayed request cannot extend the skip window. A valid filtered or
+duplicate header skips the declared remaining pages, up to 14 more.
+The [EL71 schedule path](hw/gsm-l1.md#whole-page-skips-and-schedule-messages-on-el71)
+ignores sequence 8 and resumes at the next bulletin. Corrupt headers
+cannot request a whole-page skip. Host tests exercise both
 layouts and the transition to the next period.
 The four blocks must start at FN 8, 59, 110 and 161 modulo 408.
 The host checks cover the selector, reservation and conflict cases.
