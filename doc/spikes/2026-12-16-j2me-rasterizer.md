@@ -575,3 +575,49 @@ screenshots showed the title menu and level transition on both builds.
 
 The two extra pairs show a small difference in this view. They do
 not establish that the loading issue is fixed.
+
+## Removing unused ARM multiplies
+
+The two Golden Warrior retries above had 154 and 153 samples out of
+2,000 in tinted_span. The object dump for `c16c4971e4df` showed three
+colour multiplies at offsets 0x98, 0xac and 0xcc before the first
+test for replacement at 0xec. ARM GCC emitted the arithmetic even when
+only the unmodified texel was needed. 3eeb898f chooses a constant
+boolean once per perspective segment and inlines the same pixel loop
+for both cases. The untinted loop has no multiply instructions.
+
+Three runs used images `443a1aaa58ab` and `6fe40a1b9b27`. The ARM object
+disassembly and image bytes after the 132-byte header matched. The
+new image grew by 128 bytes relative to `c16c4971e4df`. The third
+run paired that control with the second split-loop image. Median
+total time fell from 3,420 to 3,050 ms (10.8%).
+
+| Mode | Before, ms | Split loop, ms |
+| --- | ---: | ---: |
+| Modulate | 480 / 450 / 470 | 430 / 380 / 410 |
+| Replace | 200 / 250 / 210 | 170 / 170 / 190 |
+| Alpha threshold 0.5 | 530 / 530 / 530 | 490 / 490 / 480 |
+| Alpha blend | 800 / 810 / 800 | 720 / 730 / 710 |
+| Flat modulate | 190 / 200 / 200 | 150 / 160 / 150 |
+| Flat alpha blend | 810 / 810 / 810 | 720 / 720 / 720 |
+| Bilinear modulate | 400 / 400 / 400 | 390 / 390 / 390 |
+| Total | 3410 / 3450 / 3420 | 3070 / 3040 / 3050 |
+
+Only nearest-filtered replacement and constant tint cases select
+the new loop when the output does not depend on fragment alpha. Other timings can vary with code placement. Stock
+immediate rendering held at 13.1 / 13.2 fps and world rendering reached
+17.6 fps in both runs. All seven texture hashes and all four stock
+hashes matched. The same randomized sanitizer probes matched on both
+colour and depth. Host M3G and all 435 MIDP checks passed.
+
+Golden Warrior reached the same door and displayed 25 frames in
+11,133 ms (2.25 fps). Only 94 of 2,000 samples hit tinted_span.
+The lower sampling count did not produce a clear gain in displayed
+frame rate on this scene.
+
+The interpreter-only acceptance test also matched all stock hashes
+at 11.0 immediate and 9.3 world fps. Dragon & Dracula 3D displayed
+51 frames in 11,119 ms (4.59 fps) in the winter level. Its camera
+position was closer to the earlier 4.39 fps control than to the 5.45
+fps capture. No consistent gain in either game's displayed frame rate
+can be attributed to this last change.
