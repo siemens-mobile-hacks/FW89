@@ -2465,7 +2465,7 @@ No change to the presentation deadlines or to which pictures may be discarded.
 without frame reordering if consecutive pictures miss the 120 ms limit and decoding
 alone takes longer than one frame period. Preserve normal MPEG-4 playback through
 short stalls and retry the normal policy after a seek. For streams with reordered
-pictures keep the original discard threshold but ease it after one timely picture
+pictures in MPEG-4 and MPEG-2 keep the original discard threshold but ease it after one timely picture
 instead of twelve, so that skipping B-frames does not prolong a short stall.
 See [video.md](video.md#speed).
 

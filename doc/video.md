@@ -584,6 +584,12 @@ for VP8 alone. The last build above added 1,296 bytes of text vs clock pacing
 alone. Moving both files into SDRAM required 74,208 resident bytes, with no
 clear advantage over compiling VP8 for speed.
 
+For silent MPEG-2 in an MPEG program stream with two B-frames per reference,
+easing discard after one timely reference as for MPEG-4 took playback from
+9.33 to 17.50 fps (17.08 at the UI). Clock-based jumps instead gave 8.83 fps.
+A host test with a 43 ms delay per picture and AAC in MP4 checks both MPEG
+codecs for timely recovery, synchronization and complete sound.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
