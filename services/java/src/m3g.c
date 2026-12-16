@@ -142,22 +142,6 @@ static inline int32_t fxs_mul(int32_t x, struct fxs f) {
 	return sat32(shr64((int64_t)x * f.m, f.s));
 }
 
-static uint32_t isqrt64(uint64_t v) {
-	uint64_t r = 0, b = (uint64_t)1 << 62;
-	while (b > v)
-		b >>= 2;
-	while (b) {
-		if (v >= r + b) {
-			v -= r + b;
-			r = (r >> 1) + b;
-		} else {
-			r >>= 1;
-		}
-		b >>= 2;
-	}
-	return (uint32_t)r;
-}
-
 /* (x, y, z) as a unit vector in Q14; (0, 0, 1) for the zero vector. Returns the length in the
    units of the input shifted right by *sh (sh may be negative). */
 static uint32_t norm14(int64_t x, int64_t y, int64_t z, int32_t out[3], int *sh) {
@@ -178,7 +162,7 @@ static uint32_t norm14(int64_t x, int64_t y, int64_t z, int32_t out[3], int *sh)
 	y = shr64(y, s);
 	z = shr64(z, s);
 	uint64_t ss = (uint64_t)(x * x) + (uint64_t)(y * y) + (uint64_t)(z * z);
-	uint32_t len = isqrt64(ss);
+	uint32_t len = normal_length(ss);
 	/* Scaling the largest component into [2^29, 2^30] keeps the
 	   length between 2^29 and sqrt(3) * 2^30. */
 	uint32_t r = len < (1u << 30) ? reciprocal61(len << 1) : reciprocal61(len) >> 1;

@@ -687,6 +687,26 @@ static void test_clip(void) {
 	CHECK(c > 500 && d * 100 <= c * 2, "%d of %d pixels differ", d, c);
 }
 
+static void check_length(uint64_t v) {
+	uint64_t r = normal_length(v);
+	CHECK(r * r <= v && v - r * r < 2 * r + 1, "normal length at %llx", (unsigned long long)v);
+}
+
+static void test_normal_length(void) {
+	check_length((uint64_t)1 << 58);
+	check_length(((uint64_t)1 << 60) - 1);
+	check_length((uint64_t)1 << 60);
+	check_length((uint64_t)3 << 60);
+	uint32_t seed = 71;
+	for (int i = 0; i < 65536; i++) {
+		seed = 1664525u * seed + 1013904223u;
+		uint64_t r = (1u << 29) + 1 + (seed >> 2);
+		check_length(r * r - 1);
+		check_length(r * r);
+		check_length(r * r + 1);
+	}
+}
+
 static void test_reciprocals(void) {
 	const uint64_t n = (uint64_t)1 << 61;
 	uint32_t seed = 3;
@@ -704,6 +724,7 @@ int main(int argc, char **argv) {
 	if (argc > 1)
 		outdir = argv[1];
 	test_reciprocals();
+	test_normal_length();
 	test_gouraud();
 	test_clear();
 	test_depth();
