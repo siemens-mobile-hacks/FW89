@@ -135,6 +135,8 @@ static int transform(uint16_t base, const int32_t *blocks, bool warm) {
 		WIDTH = 10
 	};
 	_Static_assert(ROWS * BLOCK_WORDS <= STAGE_WORDS, "MP3 input group");
+	_Static_assert((FW89_DSP_MP3_OUT & 64) == 0 && BLOCK_WORDS == 64 && ROWS % 2 == 0,
+	        "DCT command uses bit 6 to identify odd time slots");
 	for (unsigned first = 0; first < 18; first += ROWS) {
 		uint16_t params[2 * WIDTH] = {0};
 		for (unsigned i = 0; i < ROWS; i++) {

@@ -21,8 +21,11 @@ static int window(const int32_t *raw, const int32_t *history, const int32_t *w, 
 	if (!*cookie)
 		memcpy(blocks + 18 * 32, history, 15 * 32 * sizeof(*blocks));
 	for (int i = 0; i < (*cookie ? 33 : 18); i++)
-		for (int ch = 0; ch < 32; ch++)
-			blocks[32 * i + ch] = (i < 18 ? raw : history)[ch * 18 + 17 - i % 18];
+		for (int ch = 0; ch < 32; ch++) {
+			int slot = 17 - i % 18;
+			int32_t sample = (i < 18 ? raw : history)[ch * 18 + slot];
+			blocks[32 * i + ch] = (ch & slot & 1) ? (int32_t)(0u - (uint32_t)sample) : sample;
+		}
 	for (int i = 0; i < (*cookie ? 33 : 18); i++) {
 		int32_t *row = blocks + i * 32;
 		pvmp3_split(row + 16);
