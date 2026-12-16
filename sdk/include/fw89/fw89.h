@@ -10,6 +10,7 @@
 #include <fw89/bluetooth.h>
 #include <fw89/bus.h>
 #include <fw89/canvas.h>
+#include <fw89/cell.h>
 #include <fw89/device.h>
 #include <fw89/fs.h>
 #include <fw89/icons.h>

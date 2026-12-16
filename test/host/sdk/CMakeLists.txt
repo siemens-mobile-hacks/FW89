@@ -29,6 +29,17 @@ add_test(NAME sdk.test_sdk COMMAND test_sdk "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(sdk.test_sdk PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+# The cell monitor's lines (apps/cellmon): sdk/src/cell.c alone, with no stack behind it.
+add_executable(test_cell test_cell.c "${FW89_ROOT}/sdk/src/cell.c")
+set_target_properties(test_cell PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_cell PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/test/host/lib")
+target_compile_definitions(test_cell PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(test_cell PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
+target_link_options(test_cell PRIVATE ${SDK_SANITIZE})
+add_test(NAME sdk.test_cell COMMAND test_cell)
+set_tests_properties(sdk.test_cell PROPERTIES ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
 add_test(NAME sdk.api_table_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/gen_api_table.py" --check)
 add_test(NAME sdk.api_table_self_test
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/gen_api_table.py" --self-test)

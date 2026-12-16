@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.42
+# FW89 SDK v0.43
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -264,6 +264,9 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.38** adds `FW89_SYS_RAM_WIDGET` (`settings.h`). Set it to 1 to show free RAM in the
   status bar or 0 to hide it (the default).
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
+- **0.43** adds `fw89/cell.h`: the cell monitor's data (`fw89_cell_get`) and lines
+  (`fw89_cell_rows`, `fw89_cell_line`), from the GSM stack; `-ENOSYS` without a telephony build
+  ([doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)).
 - **0.42** adds the SIM Toolkit menu interface in `fw89/sim_menu.h`.
 - **0.41** adds `fw89/ussd.h` for one USSD session at a time. Read its latest response with `fw89_ussd_get`.
 - **0.40** adds `fw89/sms.h` for single text SMS, `FW89_EV_SMS` with the changed id, and

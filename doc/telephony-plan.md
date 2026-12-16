@@ -112,6 +112,10 @@ the layer's counters, the in-process transport) comes on the debug console's req
 scan`, `fbsb sweep`, the tries of a search) come at most once a minute and sum up the scans and
 sweeps since the last; the Osmocom MM's "no cell found" is logged at debug.
 
+The cell monitor ([gsm-cell-monitor.md](gsm-cell-monitor.md), `fw89 cellmon`) shows the serving
+cell, its system information, layer 1's values and the neighbours live, from the same
+structures the status above is read from.
+
 The console stays responsive while the phone searches: the stack's thread and layer 1's worker
 (SCHED_FIFO 120, above the command thread's 100) block in poll and on the layer's semaphore
 between messages, and the UART sends from its interrupt. In the emulator, with no network and

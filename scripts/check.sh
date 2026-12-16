@@ -339,6 +339,11 @@ emu_tests() {
 	# network's ports are fixed: alone, after the others.
 	emu_test --alone gsmnet-call 'el71' '^(PASS|FAIL|SKIP|el71: |gsmnet: |skipped)' \
 		third_party/siegsm/test/emu/gsmnet_call.py --no-build
+	# The cell monitor (apps/cellmon, doc/gsm-cell-monitor.md): the Osmocom network with two cells; the
+	# console's "fw89 cellmon" must name the serving cell (ARFCN 512, BSIC, PLMN, LAC, CI, a receive
+	# level) and the second cell as a neighbour. The network's ports are fixed: alone.
+	emu_test --alone cellmon 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): |cellmon: |gsmnet: |skipped)' \
+		test/emu/cellmon_test.py --no-build
 	# Native web fork and local relay, enabled with FW89_GSM_RELAY (doc/development.md).
 	emu_test --alone gsm-relay 'el71 s75' '^(PASS|FAIL|SKIP|el71|s75|skipped)' \
 		test/emu/gsm_relay_test.py --no-build
