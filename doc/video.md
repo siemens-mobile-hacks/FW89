@@ -1349,6 +1349,27 @@ comparisons with memory timing did not justify shipping the changes.
   160 × 120 MPEG-4 at 15 fps gave 90 → 79 pictures. At 30 fps it showed
   142 both ways and PCM underruns rose from 3 to 17. This demanding
   combination can still interrupt sound.
+- Packing the CABAC range and transition into one lookup matched 262,144
+  arithmetic cases. ARM926 instruction counts from qemu-arm over 24 H.264
+  packets of the camera re-encode with a 12-frame GOP went from 44.47
+  million to 44.00 million in C and 44.03 million with inline assembly.
+  The EL71 displayed 54 pictures in all three runs. Across six files the
+  totals were 373, 372 and 376, at a cost of another 2 KiB of tables.
+- Clipping motion compensation results through a table or conditional ARM
+  instructions matched 6,144 blocks each. These and the CABAC trials also
+  matched decoded YUV for the first 24 packets of eight clips in normal,
+  non-reference discard and loop-filter skip modes. The clipping table
+  brought the same 44.47 million instructions down to 43.01 million, but
+  the EL71 displayed 55 → 46 pictures on the camera clip and 160 → 132 on
+  the 240-pixel control. Conditional instructions gave 48 and 133.
+- ARM assembly packing for DIF matched 756 cases at native, 3:2 and 2×
+  size. With the shorter presentation timer, six 30 fps EL71 controls
+  lost 27 pictures in total. The S75 showed no consistent benefit.
+  A separate 4:3 reduction matched 504 cases and saved 30% of packing
+  instructions. The camera control displayed 242 pictures either way.
+- Unrolling the CELT decoder loops in libopus saved 1.2% of ARM
+  instructions on 20 stereo packets at 96 kbit/s but added 34,936 bytes.
+  Compiling the same code at `-O3` saved less than 1%.
 
 **Remaining opportunities, in order.**
 
