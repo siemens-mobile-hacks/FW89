@@ -416,6 +416,14 @@ clean blocks at 31016, 31067, 31118 and 31169 and returned the new
 serial and text. The equivalent TN2 repeat stopped before paging.
 EL71 saw only empty headers and both BTSs restarted with clock errors.
 
+A further TN2 repeat on 135946b passed on both phones. S75 protected
+FN 6942, received its grant at 17499, released and failed the neighbour
+search on 512 at 18314. Only then did the test send the new bulletin.
+The phone decoded 19592, 19643, 19694 and 19745 and returned serial
+16418 with the new text. The extra order check used a temporary
+version of the loaded test that waited for the failed search after
+RR release before changing the bulletin on S75.
+
 `gsmnet_cbch.py --no-build --sdcch8 --unreserved` sets zero reserved
 blocks and a nine-multiframe paging period on both cells. It checks
 the active BSC configuration and the recorded CBCH frame numbers,
