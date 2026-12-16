@@ -235,6 +235,12 @@ scheduler yields to paging when SI3 does not reserve the first
 CCCH block. It also yields to an access burst, the five-second
 grant wait, reset, dedicated service and packet access.
 `gsmnet_cbch.py --no-build --sdcch8` uses the default TN1 network.
+[Early completion](hw/gsm-l1.md#cbch-early-completion-on-el71) frees
+the remaining receive windows in the same 408-frame period on either
+layout. A missing, invalid, duplicate, empty or filtered block ends
+assembly. The scheduler checks both the channel and the period so a
+delayed request cannot cancel a later page. Host tests exercise both
+layouts and the transition to the next period.
 The four blocks must start at FN 8, 59, 110 and 161 modulo 408.
 The host checks cover the selector, reservation and conflict cases.
 The paired TN1 test passed after registration on 2026-12-16. EL71
