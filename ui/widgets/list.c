@@ -16,6 +16,7 @@ struct list_w {
 	int32_t *tops; /* row tops, count + 1 entries (the last is the total height) */
 	uint8_t *kinds;
 	lv_obj_t **rows; /* the row objects that exist, by row */
+	unsigned first, end; /* previous visible range for fixed-height lists */
 	unsigned focus;  /* the focused row they were made with */
 };
 
@@ -45,6 +46,7 @@ static void measure(fw89_screen *s, struct list_w *w) {
 	LV_ASSERT_MALLOC(w->rows);
 	lv_obj_clean(w->area);
 	w->bar = w->thumb = NULL;
+	w->first = w->end = 0;
 	int32_t y = 0;
 	for (unsigned i = 0; i < n; i++) {
 		if (s->list.kind >= 0) {
@@ -114,12 +116,14 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 	if (s->list.kind >= 0 && s->list.kind != FW89_ROW_SECTION) {
 		n = s->list.count;
 		pos = s->list.focus + 1;
-	} else for (unsigned i = 0; i < s->list.count; i++) {
-		if (!focusable(w, i))
-			continue;
-		n++;
-		if (i == s->list.focus)
-			pos = n;
+	} else {
+		for (unsigned i = 0; i < s->list.count; i++) {
+			if (!focusable(w, i))
+				continue;
+			n++;
+			if (i == s->list.focus)
+				pos = n;
+		}
 	}
 	if (w->tops[s->list.count] <= view_h(s) || !pos) {
 		lv_obj_set_hidden(s->counter, true);
@@ -134,7 +138,23 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 static void draw(fw89_screen *s, struct list_w *w) {
 	int32_t vh = view_h(s), sc = s->list.scroll, total = w->tops[s->list.count];
 	unsigned focus = s->list.focus;
-	for (unsigned i = 0; i < s->list.count; i++) {
+	unsigned first = 0, end = s->list.count;
+	if (end && s->list.kind >= 0 && !ui_static_launcher(s)) {
+		int32_t height = w->tops[1];
+		first = (unsigned)(sc / height);
+		if (sc + vh < total)
+			end = (unsigned)((sc + vh + height - 1) / height);
+		/* Wrapping between the first and last entry must not walk the folder. */
+		for (unsigned i = w->first; i < w->end; i++) {
+			if ((i < first || i >= end) && w->rows[i]) {
+				lv_obj_delete(w->rows[i]);
+				w->rows[i] = NULL;
+			}
+		}
+		w->first = first;
+		w->end = end;
+	}
+	for (unsigned i = first; i < end; i++) {
 		bool shown = w->tops[i + 1] > sc && w->tops[i] < sc + vh;
 		bool stale = focus != w->focus && (i == focus || i == w->focus);
 #if defined(FW89_SGOLD_SHELL) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
