@@ -120,6 +120,26 @@ static int check_indexed(void) {
 				return 1;
 		}
 	}
+	/* Contiguous pairs, an odd last pixel and unused transparent palette entries.
+	 * At four bits the padding nibble must not contribute any alpha flags. */
+	for (int depth = 4; depth <= 8; depth *= 2) {
+		for (int last = 0; last <= 2; last++) {
+			uint8_t raw[4] = {0, 2, 2, (uint8_t)last};
+			if (depth == 4) {
+				raw[1] = 0x22;
+				raw[2] = (uint8_t)(last << 4);
+			}
+			int32_t pixels[4] = {0};
+			size_t pos = 0;
+			int flags = gfx_png_pass(raw, sizeof(raw), &pos, pixels, 3, 1, 3, 0, 0, 1, 1,
+			        depth, 3, palette, 3, trns, 2, false, 0);
+			uint32_t a = last < 2 ? trns[last] : 255;
+			if (flags != (last == 2 ? 0 : last + 1) || pos != (depth == 4 ? 3u : 4u) ||
+			    (uint32_t)pixels[0] != 0xff040506u || pixels[0] != pixels[1] || pixels[3] ||
+			    (uint32_t)pixels[2] != (a << 24 | (uint32_t)palette[last]))
+				return 1;
+		}
+	}
 	return 0;
 }
 

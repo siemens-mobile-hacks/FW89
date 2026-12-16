@@ -522,6 +522,38 @@ static inline int paeth(int a, int b, int c) {
 	return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
 
+static inline int png_alpha(uint32_t pixel) {
+	return pixel >> 24 == 255 ? 0 : pixel >> 24 ? 2 : 1;
+}
+
+/* Most game sprites use packed nibbles or bytes. Test two alpha channels
+ * together, ignoring transparent colours that the row never uses. */
+static inline int png_pair(int32_t *dst, uint32_t a, uint32_t b) {
+	dst[0] = (int32_t)a;
+	dst[1] = (int32_t)b;
+	return (a & b) >> 24 == 255 ? 0 : png_alpha(a) | png_alpha(b);
+}
+
+static int png_indexed(int32_t *dst, const uint8_t *src, const uint32_t *colors,
+        int width, int depth) {
+	int alpha = 0;
+	if (depth == 8) {
+		for (int i = 0; i + 1 < width; i += 2)
+			alpha |= png_pair(dst + i, colors[src[i]], colors[src[i + 1]]);
+	} else {
+		for (int i = 0; i + 1 < width; i += 2) {
+			unsigned v = src[i >> 1];
+			alpha |= png_pair(dst + i, colors[v >> 4], colors[v & 15]);
+		}
+	}
+	if (width & 1) {
+		uint32_t p = colors[sample(src, width - 1, depth)];
+		dst[width - 1] = (int32_t)p;
+		alpha |= png_alpha(p);
+	}
+	return alpha;
+}
+
 int gfx_png_pass(uint8_t *data, size_t len, size_t *pos, int32_t *px, int w, int h,
         int row_width, int x0, int y0, int dx, int dy, int depth, int color,
         const int32_t *palette, int npal, const uint8_t *trns, int ntrns, bool has_trans,
@@ -579,6 +611,11 @@ int gfx_png_pass(uint8_t *data, size_t len, size_t *pos, int32_t *px, int w, int
 				break;
 		}
 		int32_t *out = px + (size_t)y * w;
+		if (color == 3 && dx == 1 && (depth == 8 || depth == 4)) {
+			alpha |= png_indexed(out + x0, cur, colors, row_width, depth);
+			prev = cur;
+			continue;
+		}
 		for (int i = 0, x = x0; x < w; i++, x += dx) {
 			uint32_t p;
 			int s = i * channels;
