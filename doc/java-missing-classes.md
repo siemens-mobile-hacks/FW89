@@ -83,6 +83,58 @@ for name in missing:
 PYTHON
 ```
 
+## Checking a suite against the list
+
+To repeat the dependency check, set `GAMES_CSV` to a corpus CSV with a
+`path` column and `MIDLETS` to the directory containing unpacked suites
+named `*.jar`. Save the Python block above as `tmp/inventory_el71.py`
+and append this code. Run `PYTHONPATH=test/emu python3 tmp/inventory_el71.py`
+from the repository root. The two sets separate names supplied by the
+suite from external dependencies. Unreadable inputs and empty suites
+do not count as checked.
+
+```python
+import csv
+import os
+from zipfile import BadZipFile
+from java_corpus import excluded, parse_class
+
+absent = {n[:-6] for n in missing}
+
+def check(paths):
+    checked = skipped = 0
+    for path in paths:
+        if excluded(path):
+            continue
+        try:
+            if path.is_dir():
+                files = [p.read_bytes() for p in path.rglob('*.class')]
+            else:
+                with ZipFile(path) as jar:
+                    files = [jar.read(n) for n in jar.namelist() if n.endswith('.class')]
+            if not files:
+                skipped += 1
+                continue
+            classes = [parse_class(data) for data in files]
+        except (OSError, BadZipFile, ValueError, IndexError) as error:
+            print('Unreadable', path, error)
+            skipped += 1
+            continue
+        own = {c[0] for c in classes}
+        refs = {r[1] for c in classes for r in c[5]}
+        bundled = absent & own
+        external = (absent & refs) - own
+        if bundled or external:
+            print(path.name, 'bundled', len(bundled), 'external', sorted(external))
+        checked += 1
+    print('Checked', checked, 'skipped', skipped)
+
+with open(os.environ['GAMES_CSV'], newline='') as f:
+    check(Path(row['path']) for row in csv.DictReader(f)
+          if not excluded(row['path'], row.get('name', '')))
+check(Path(os.environ['MIDLETS']).glob('*.jar'))
+```
+
 ## Named classes by package
 
 Join a package and a simple name with a dot. The dollar sign is part of
