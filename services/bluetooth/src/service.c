@@ -60,8 +60,10 @@ struct peer {
 };
 
 bool bluetooth_supported(void) {
+	/* Every phone with the BRF6150 (doc/hw/bluetooth.md, "Connections"). */
 	const char *board = platform_board_name();
-	return strcmp(board, "el71") == 0 || strcmp(board, "e71") == 0;
+	return strcmp(board, "el71") == 0 || strcmp(board, "e71") == 0 ||
+	       strcmp(board, "s75") == 0 || strcmp(board, "s68") == 0;
 }
 
 void bluetooth_status(struct bluetooth_status *out) {
@@ -188,6 +190,15 @@ static void version(char *out, size_t size) {
 	         v[6] | v[7] << 8, v[4] | v[5] << 8);
 }
 
+/* The board's name in capitals: the local name is "FW89 <EL71|E71|S75|S68>". */
+static const char *local_name(const char *board) {
+	static char name[8];
+	for (size_t i = 0; i < sizeof(name) - 1 && board[i]; i++)
+		name[i] = (char)(board[i] >= 'a' && board[i] <= 'z' ? board[i] - 'a' + 'A' : board[i]);
+	name[strlen(board) < sizeof(name) - 1 ? strlen(board) : sizeof(name) - 1] = '\0';
+	return name;
+}
+
 /* Logs one line with the result, for the release image's dmesg.log. */
 static int setup(void) {
 	struct packet p;
@@ -196,8 +207,7 @@ static int setup(void) {
 	static const uint8_t inquiry_scan = 3;
 	const char *step = "hci-reset";
 	char addr[18] = "", ver[64] = "";
-	snprintf((char *)name, sizeof(name), "FW89 %s",
-	         strcmp(platform_board_name(), "e71") == 0 ? "E71" : "EL71");
+	snprintf((char *)name, sizeof(name), "FW89 %s", local_name(platform_board_name()));
 	int rc = command(RESET, NULL, 0, &p);
 	printf("bluetooth: hci reset %d\n", rc);
 	if (!rc) {
