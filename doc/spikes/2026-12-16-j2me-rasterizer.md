@@ -462,12 +462,13 @@ a 60-second wait, five center presses, two 5 presses and two more
 center presses. Keys were held for 150 ms with two seconds between
 commands. After another 12 seconds the script held Up for 3.2 seconds,
 then waited until 13 seconds after key-down before resetting gfx-stats.
-There was no input during the sample. All three before and after pairs
+There was no input during the sample. All included before and after pairs
 showed the same dungeon and door. The exact character position varied
 slightly. These are uninstrumented game builds.
 
 | Image prefix | Java and M3G changes beyond the skinning control | Frames | Window ms | Frames/s |
 | --- | --- | ---: | ---: | ---: |
+| `60281ad3d1c2` | Skinning control | 6 | 11380 | 0.53 |
 | `3d4df9363372` | VM helper | 9 | 11263 | 0.80 |
 | `74fa2fe30d2b` | Also packed state, corrected arithmetic, flat shading, direct references and indexed loading | 16 | 11523 | 1.39 |
 | `14bacc7337bb` | Also search-local visited set | 24 | 11437 | 2.10 |
@@ -476,5 +477,92 @@ In a separate moving capture, holding Up during sampling instead, the
 pre-helper control displayed 6 frames in 11,438 ms and the helper alone
 displayed 9 in 11,530 ms. A longer approach sometimes triggered the
 tutorial scroll and two trials stopped on a loading bar without a logged
-fault. Those samples were excluded. Several poses of Golf Pro 3D were
-also menus, which do not measure game rendering.
+fault. Those samples were excluded. Golf Pro 3D also stopped at menus in
+both captures, so those results were excluded.
+
+## Flat shading and texture sampling
+
+A temporary sample of the span state in Golden Warrior showed flat
+shading, one repeating nearest-filtered modulated texture, depth test
+and write, no fog and no alpha test in 55 of 60 samples. The smooth
+shading condition had kept that combination in the general loop.
+aa40f4e3 uses the provoking vertex's colour and zero colour gradients,
+including on clipped triangles. In a separate texture probe, flat
+shading went from 1,210 to 250 ms and the full suite went from 7,370
+to 6,490 ms (`5db8d72f7bbf` and `a0251dba4647`). The second build
+included experimental scene traversal and loading code. This probe
+uses neither.
+
+The private probe rendered a quad to a 240 by 320 mutable image. A
+64 by 64 RGBA texture repeats over the quad with alternating transparent
+and opaque eight-pixel bands. The camera has a 55-degree field of view.
+The quad is rotated 15 degrees about Y and translated to Z = -4.
+Perspective correction is enabled. Each timed mode calls render five
+times on a cleared target. Readback and hashing happen after the timer.
+The first row includes startup cost. Times below are guest milliseconds.
+All three builds use the same Java classes. Each column gives two runs.
+
+| Mode | 46e30d25 control | Inline bilinear trial | 111da9ad |
+| --- | ---: | ---: | ---: |
+| Modulate | 530 / 510 | 500 / 510 | 480 / 450 |
+| Replace | 1180 / 1190 | 230 / 230 | 200 / 250 |
+| Alpha threshold 0.5 | 1180 / 1180 | 530 / 520 | 530 / 530 |
+| Alpha blend | 1350 / 1350 | 810 / 810 | 800 / 810 |
+| Flat modulate | 250 / 240 | 220 / 220 | 190 / 200 |
+| Flat alpha blend | 1310 / 1310 | 810 / 810 | 810 / 810 |
+| Bilinear modulate | 420 / 420 | 410 / 410 | 400 / 400 |
+| Total | 6220 / 6200 | 3510 / 3510 | 3410 / 3450 |
+
+| Image prefix | Stock immediate fps | Stock world fps |
+| --- | ---: | ---: |
+| `25cb13d1cea9` control | 13.0 / 12.7 | 14.6 / 14.4 |
+| `6b066e52d80a` initial trial | 12.9 / 12.8 | 16.1 / 17.3 |
+| `c16c4971e4df` final | 13.1 | 16.2 |
+
+The final build factors the nearest/repeat condition into a shared
+helper, changing ARM branch placement. It adds 4,032 bytes over the
+control. Small differences between the initial and final trials are
+within the scope of run and code layout variation. Immediate fps is
+essentially unchanged. All four stock hashes matched (`ccb7a4c1`,
+`4ea6e31a`, `ebe8a792`, `6a1e617b`). The seven texture hash lines had
+the same SHA-256 prefix `0ea7b262a1fd` throughout.
+
+111da9ad gives the compiler a constant number of active texture units
+inside each span loop. For a single texture with nearest filtering,
+repeat wrapping, depth test and write, no fog and no dependence on
+fragment alpha, the code handles constant tint or replacement separately.
+Transparent and opaque alpha blends skip colour arithmetic while still
+honouring depth and write masks. Packed unsigned bilinear interpolation
+uses two fewer multiplications per pair of pixels. All 16,777,216 input
+byte and weight combinations matched the old interpolation in a host
+probe. Host regression checks compare colour and depth in eight modes
+and cover transparent and opaque blending. Two temporary sanitizer
+harnesses matched earlier output across 50,000 randomized spans and
+50,000 triangles.
+
+Reusing a reciprocal across a row slowed the probe from 6,180 to
+6,450 ms. Splitting only the one- and two-unit paths took 4,160 ms
+but immediate rendering fell to 10.4 fps. Further variants selecting a
+span type once per row or separating the most common inner loop reached
+17.4 to 17.6 world fps but 10.5 to 11.2 immediate fps. Keeping bilinear
+sampling out of line throughout took only 2,970 ms in the texture probe
+but reached 11.0 immediate fps. Inlining it only in the modulated loop
+kept the stock bilinear scene near its control rate.
+
+The standard EL71 java_m3g acceptance run also passed all checks and
+four hashes in both JIT (12.9 immediate, 15.8 world fps) and interpreter
+mode (10.9 immediate, 9.1 world fps), with memory timing verified in
+both QEMU processes.
+
+Dragon & Dracula 3D reached the winter level using the longer lead-in
+above. The control displayed 50 frames in 11,398 ms and 55 in 12,872 ms
+(4.39 and 4.27 fps). The initial trial displayed 59 in 12,003 ms
+(4.92 fps) and the final image displayed 63 in 11,569 ms (5.45 fps).
+The camera moves, so the exact view differed between captures.
+
+At the Golden Warrior door the control displayed 26 frames in 12,304 ms
+(2.11 fps) and the initial trial displayed 25 in 11,225 ms (2.23 fps).
+The final image stopped on the loading bar in the completed run, with
+1,903 of 2,000 samples in hal_clock_wait and no logged fault. The cause
+remains unknown. There is no comparable dungeon rate for the final
+image. Incomplete retries were excluded.
