@@ -160,13 +160,13 @@ static const int PASS_X[7] = {0, 4, 0, 2, 0, 1, 0}, PASS_Y[7] = {0, 0, 4, 0, 2, 
 static const int PASS_DX[7] = {8, 8, 4, 4, 2, 2, 1}, PASS_DY[7] = {8, 8, 8, 4, 4, 2, 2};
 
 /* pngDecode(zdata, zlen, w, h, depth, color, interlace, palette, trns, hasTrans, transColor,
-   px): alpha flags from gfx_png_pass, -1 when it can't. */
+   px, zoff): alpha flags from gfx_png_pass, -1 when it can't. */
 jint Java_fw89_midp_Native_pngDecode(void) {
 	jint zlen = KNI_GetParameterAsInt(2), w = KNI_GetParameterAsInt(3);
 	jint h = KNI_GetParameterAsInt(4), depth = KNI_GetParameterAsInt(5);
 	jint color = KNI_GetParameterAsInt(6), interlace = KNI_GetParameterAsInt(7);
 	jboolean has_trans = KNI_GetParameterAsBoolean(10);
-	jint trans_color = KNI_GetParameterAsInt(11);
+	jint trans_color = KNI_GetParameterAsInt(11), zoff = KNI_GetParameterAsInt(13);
 	jint dlen, plen, tlen, xlen;
 	int ret = -1;
 
@@ -202,8 +202,8 @@ jint Java_fw89_midp_Native_pngDecode(void) {
 	const uint8_t *t = array(trns, &tlen);
 	int32_t *out = array(px, &xlen);
 	uint8_t *raw = NULL;
-	if (z && out && zlen > 0 && zlen <= dlen && (int64_t)w * h <= xlen)
-		raw = java_inflate(z, (size_t)zlen, need, JAVA_IDAT);
+	if (z && out && zoff >= 0 && zlen > 0 && zoff <= dlen - zlen && (int64_t)w * h <= xlen)
+		raw = java_inflate(z + zoff, (size_t)zlen, need, JAVA_IDAT);
 	if (raw) {
 		size_t pos = 0;
 		ret = 0;

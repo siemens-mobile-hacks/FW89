@@ -409,7 +409,10 @@ public final class MidpTest {
 		z.finish();
 		byte[] buf = new byte[1024];
 		int n = z.deflate(buf);
-		chunk(png, "IDAT", java.util.Arrays.copyOf(buf, n));
+		/* Split inside the zlib header and include an empty chunk. */
+		chunk(png, "IDAT", java.util.Arrays.copyOf(buf, 1));
+		chunk(png, "IDAT", new byte[0]);
+		chunk(png, "IDAT", java.util.Arrays.copyOfRange(buf, 1, n));
 		chunk(png, "IEND", new byte[0]);
 		byte[] data = png.toByteArray();
 		Image img = Image.createImage(data, 0, data.length);
@@ -439,6 +442,24 @@ public final class MidpTest {
 		img.getRGB(rgb, 0, w, 0, 0, w, h);
 		/* The test image (test_midp.py): 8x8, the top half red, the bottom blue, a transparent
 		   corner pixel, one green pixel at (3, 4). */
+		byte[] padded = new byte[data.length + 13];
+		System.arraycopy(data, 0, padded, 7, data.length);
+		Image offset = Image.createImage(padded, 7, data.length);
+		Image partial = Image.createImage(new java.io.ByteArrayInputStream(data) {
+			public int available() { return 1; }
+			public int read(byte[] b, int off, int len) {
+				return super.read(b, off, Math.min(3, len));
+			}
+		});
+		Image unknown = Image.createImage(new java.io.ByteArrayInputStream(data) {
+			public int available() { return 0; }
+		});
+		Image[] variants = {offset, partial, unknown};
+		for (int i = 0; i < variants.length; i++) {
+			int[] pixels = new int[w * h];
+			variants[i].getRGB(pixels, 0, w, 0, 0, w, h);
+			check("png slice or short stream", java.util.Arrays.equals(pixels, rgb));
+		}
 		check("png size", w == 8 && h == 8, w + "x" + h);
 		check("png red", pixel(rgb, w, 0, 0) == 0xffff0000 && pixel(rgb, w, 7, 3) == 0xffff0000,
 		        Integer.toHexString(pixel(rgb, w, 0, 0)));

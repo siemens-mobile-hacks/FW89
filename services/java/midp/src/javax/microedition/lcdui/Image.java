@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.lcdui;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -98,7 +97,7 @@ public class Image {
 	        throws IOException {
 		if (imageData == null)
 			throw new NullPointerException();
-		if (imageOffset + imageLength > imageData.length)
+		if (imageOffset < 0 || imageLength < 0 || imageOffset > imageData.length - imageLength)
 			throw new ArrayIndexOutOfBoundsException();
 		return fw89.midp.Png.decode(imageData, imageOffset, imageLength);
 	}
@@ -106,13 +105,33 @@ public class Image {
 	public static Image createImage(InputStream stream) throws IOException {
 		if (stream == null)
 			throw new NullPointerException();
-		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		byte[] buf = new byte[2048];
-		int n;
-		while ((n = stream.read(buf)) > 0)
-			out.write(buf, 0, n);
-		stream.close();
-		return fw89.midp.Png.decode(out.toByteArray(), 0, out.size());
+		/* phoneME knows the remaining size of a JAR resource. Other streams can
+		   underestimate it, so grow on demand and read through EOF. */
+		byte[] data;
+		int used = 0;
+		try {
+			int hint = stream.available();
+			data = new byte[hint > 0 && hint <= 256 * 1024 ? hint : 2048];
+			while (true) {
+				if (used == data.length) {
+					int next = stream.read();
+					if (next == -1)
+						break;
+					byte[] bigger = new byte[used * 2];
+					System.arraycopy(data, 0, bigger, 0, used);
+					data = bigger;
+					data[used++] = (byte)next;
+					continue;
+				}
+				int n = stream.read(data, used, data.length - used);
+				if (n <= 0)
+					break;
+				used += n;
+			}
+		} finally {
+			stream.close();
+		}
+		return fw89.midp.Png.decode(data, 0, used);
 	}
 
 	/* A resource of the MIDlet's suite: a name starting with "/" is absolute, otherwise it is
