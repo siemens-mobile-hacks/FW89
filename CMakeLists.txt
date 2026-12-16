@@ -165,6 +165,9 @@ option(FW89_TELEPHONY "Link the Osmocom stack and services/telephony (every fw89
 if(FW89_TELEPHONY)
 	set(OSMO_PORT nuttx)
 	add_subdirectory(third_party/siegsm)
+	# Keep Osmocom's definitions distinct from NuttX crypto and Dropbear.
+	target_compile_definitions(osmo_gsm PRIVATE aes_encrypt=osmo_aes_encrypt)
+	target_compile_definitions(osmo_vty PRIVATE print_version=osmo_print_version)
 endif()
 
 # J2ME (D16, D61, D66): every tools/fw89.py build of FW89's userland has it. It links
