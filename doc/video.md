@@ -172,7 +172,8 @@ A seek clears the measurements and restores the starting policy.
    decoding at the chosen key. No second jump is allowed before its first output.
 4. H.264 and HEVC may hold that key in the reorder buffer. When the last key
    interval was at most two seconds and the estimated time to decode the key
-   and its reorder depth covers that interval, drain the pending key immediately.
+   and its reorder depth reaches that interval or the 500 ms lead cap, drain
+   the pending key immediately.
    Discard the drained decoder's references and wait for the next key before
    retrying. Every-frame mode bypasses this policy.
 
@@ -708,6 +709,69 @@ gave 8.68 vs 7.44 shown/s. A second pair playing MPEG-4 first gave 8.01 vs
 7.05. In contrast, adding an early return just for zero rows in the assembly
 gave 7.49. Kept only the block shortcut. The original 640 × 480 MOV uses a
 reduced-size IDCT and therefore benefits from the resampler change instead.
+
+**Detailed camera motion.** EL71 debug flash, QEMU memory timing verified in
+the running process. Compare cba2a006 with the paired resampler, residual
+shortcut and 500 ms reorder budget. Use the first 15 s of the 1080p
+`MVI_1586.MOV.mkv`, scale to 320 × 240 with Lanczos, square pixels and
+YUV420P, one encoder thread, 25 fps, 600 kbit/s, GOP 25. H.264 uses
+libx264 medium, two B-frames and scene cuts disabled. MPEG-4 Part 2 uses
+FFmpeg mpeg4 with no B-frames. Both have 44.1 kHz 440 Hz mono AAC at
+80 kbit/s. Also trim the first 15 s of the existing QVGA MVI and camera
+MOV with stream copy. Play in table order. Separate ten-second PC samples
+used the emulator monitor. The table uses runs without sampling.
+
+| Stream | Packets | Shown/s before → after | Shown / decoded before → after | Late drops before → after | Packets skipped before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| H.264 and AAC | 375 | 0.40 → 1.00 | 6/31 → 15/15 | 25 → 0 | 301 → 358 |
+| MPEG-4 and AAC | 375 | 7.44 → 9.28 | 112/214 → 140/242 | 102 → 102 | 160 → 132 |
+| Original QVGA H.264 High and 48 kHz FLAC | 377 | 0.20 → 0.20 | 3/6 → 3/6 | 3 → 3 | 361 → 361 |
+| 640 × 480 MPEG-4 camera MOV and µ-law | 450 | 1.68 → 2.09 | 24/28 → 31/40 | 4 → 9 | 421 → 409 |
+
+These are engine summaries taken as the last video segment ends. A final
+picture can still reach the UI after the summary. FFmpeg can also discard
+non-reference pictures internally, so decoded plus skipped need not equal
+input packets. The player kept both 15 s tones continuous in 20 ms windows.
+The 480 × 360 stress run showed eight pictures of ten decoded, with all
+8.00 s of tone. The camera clips still lose much of the motion. In the
+H.264 re-encode just the 15 keys are shown. A trace showed the first key
+held behind two more packets, already 722 ms late on output. After a jump,
+draining the pending key when the reorder cost consumes the allowed lead
+can trade intervening predictions for a timely key. The existing overload
+rules can skip deblocking, which can leave visible block edges. No new
+scaling or colour approximation is involved. Every-frame mode bypasses
+clock recovery.
+
+The 10 s key interval in the original MVI leaves long holds. Its 40.2%
+of CPU samples in clock wait includes the time waiting for the next safe
+restart. Delaying audio until the first picture left it at three pictures.
+Allowing up to 850 ms of lead still gave three, and the AAC re-encode
+still showed 15. Keeping FFmpeg's extra simple macroblock paths cost
+41,728 bytes of text with 0.40 fps on the re-encode and 4.93 on the
+QVGA test pattern vs 6.09 before. These trials were discarded.
+
+On the same final image, the 12 s silent QVGA controls played at 21.04 fps
+for VP8, 14.62 for MJPEG, 6.17 for H.264 with B-frames, 22.44 for MPEG-4
+and 2.09 for HEVC. The earlier 15 s H.264 controls with AAC played at
+5.66 fps with three B-frames and 8.33 with none. The wider lead trial
+gave 5.87 and 8.52 on these less demanding inputs, too little to justify
+changing the lead cap given the camera results.
+
+**Remaining opportunities, in order.**
+
+1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
+   12.5% of PC samples were in the CABAC macroblock routine, 3.3% in non-DC
+   residual decoding and 3.2% in get_cabac. A further ARM entropy decoder
+   rewrite needs decoded-frame comparisons across profiles and malformed
+   streams. Skipping arbitrary references risks corruption. For inputs
+   under the user's control, shorter closed GOPs give more restart points.
+2. MPEG-4 spends 5.0% and 4.8% in macroblock and block decoding, plus 4.0%
+   in motion compensation. Potential future work includes ARM-specific VLC
+   decoding and packed saturating residual adds with full pixel comparisons.
+3. Check these workloads on physical phones. The emulator does not establish
+   handset NOR wait states, actual display contention or audible sync. More
+   SDRAM-resident code competes with the decoder heap and needs a measured
+   advantage on the target.
 
 ### Standalone decoder counts
 

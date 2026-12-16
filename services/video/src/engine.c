@@ -1462,12 +1462,14 @@ static void step(struct video *v) {
 	cal_packet(v, p);
 	if (pace_by_clock(v) || adaptive_pacing(v))
 		v->decode_t = now_ms();
-	/* When the reorder delay alone would cost an entire short GOP, release
-	   the new key immediately. No older picture remains after catch_up. */
+	/* After catch_up no older picture remains. Release a delayed key if
+	   filling the reorder buffer would exceed the available lead or cost
+	   an entire short GOP. A sparse key interval still needs references. */
+	int64_t budget = v->key_gap < KEY_LEAD_MS ? v->key_gap : KEY_LEAD_MS;
 	bool drain_key = v->key_pending && (p->flags & AV_PKT_FLAG_KEY) &&
 	                 v->vc->has_b_frames && keys_often(v) &&
 	                 (v->vc->codec_id == AV_CODEC_ID_HEVC || v->vc->codec_id == AV_CODEC_ID_H264) &&
-	                 v->decode_ms * (1 + v->vc->has_b_frames) >= v->key_gap;
+	                 v->decode_ms * (1 + v->vc->has_b_frames) >= budget;
 	int r = avcodec_send_packet(v->vc, p);
 	av_packet_free(&p);
 	v->pk_sent++;

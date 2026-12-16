@@ -528,10 +528,10 @@ class Engine(unittest.TestCase):
 
     def test_h264_pacing(self):
         # Six seconds of QVGA at 25 fps. The first case is near 3 decoded frames/s.
-        # The other two have reference B-frames and reordering, including a three-second
-        # gap during which decoding even just the references cannot keep up.
-        for gop, bframes, delay in ((10, 0, 280), (25, 3, 130), (75, 3, 130)):
-            with self.subTest(gop=gop):
+        # Reordered pictures cover a short stall, a reorder delay beyond the
+        # allowed lead, and a three-second gap with no safe restart point.
+        for gop, bframes, delay in ((10, 0, 280), (25, 3, 130), (25, 3, 210), (75, 3, 130)):
+            with self.subTest(gop=gop, delay=delay):
                 path = WORK / f'pace-{gop}.mp4'
                 if not path.exists():
                     ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=6',
@@ -552,7 +552,11 @@ class Engine(unittest.TestCase):
                 keys = range(0, 6000, gop * 40)
                 self.assertGreaterEqual(len(set(shown).intersection(keys)), max(2, len(keys) - 2),
                                         shown)
-                if bframes:
+                if delay == 210:
+                    # At this cost the decoder cannot fill the reorder buffer
+                    # within 500 ms. Avoid doing so repeatedly for stale pictures.
+                    self.assertLessEqual(int(kv['decoded']), len(keys) + 2)
+                elif bframes:
                     # Decoding resumes within the new GOP, not just at the next key.
                     self.assertTrue(any(ms > gop * 40 and ms not in keys for ms in shown), shown)
 
