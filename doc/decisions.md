@@ -2473,6 +2473,11 @@ See [video.md](video.md#speed).
 MJPEG can start at any picture, so budget one decode and keep the decoder open
 across jumps. The every-frame mode still decodes all pictures.
 
+*HEVC and delayed random access pictures, 2026-12-16.* Use clock recovery
+for HEVC. For HEVC and H.264, drain a newly selected key if the measured
+cost of filling the reorder buffer would consume a whole short GOP.
+Resume only at the next key after draining. See [video.md](video.md#speed).
+
 *Amended 2026-12-13 (owner).* **EL71 video uses the DIF colour matrix by default**
 in debug and release builds. The owner confirmed correct colours on the phone and
 approved the default. In the [EL71 hardware run](spikes/S-display-path.md#el71-hardware-2026-12-13),

@@ -968,7 +968,8 @@ static bool pace_by_clock(const struct video *v) {
 	if (v->cfg.every_frame)
 		return false;
 	return v->vc->codec_id == AV_CODEC_ID_H264 || v->vc->codec_id == AV_CODEC_ID_VP8 ||
-	       v->vc->codec_id == AV_CODEC_ID_MJPEG || v->mpeg4_pacing;
+	       v->vc->codec_id == AV_CODEC_ID_MJPEG || v->vc->codec_id == AV_CODEC_ID_HEVC ||
+	       v->mpeg4_pacing;
 }
 
 static bool want_more(struct video *v) {
@@ -1449,6 +1450,12 @@ static void step(struct video *v) {
 	cal_packet(v, p);
 	if (pace_by_clock(v) || simple_mpeg4(v))
 		v->decode_t = now_ms();
+	/* When the reorder delay alone would cost an entire short GOP, release
+	   the new key immediately. No older picture remains after catch_up. */
+	bool drain_key = v->key_pending && (p->flags & AV_PKT_FLAG_KEY) &&
+	                 v->vc->has_b_frames && keys_often(v) &&
+	                 (v->vc->codec_id == AV_CODEC_ID_HEVC || v->vc->codec_id == AV_CODEC_ID_H264) &&
+	                 v->decode_ms * (1 + v->vc->has_b_frames) >= v->key_gap;
 	int r = avcodec_send_packet(v->vc, p);
 	av_packet_free(&p);
 	v->pk_sent++;
@@ -1458,6 +1465,14 @@ static void step(struct video *v) {
 		return;
 	}
 	receive(v);
+	if (drain_key && v->key_pending && avcodec_send_packet(v->vc, NULL) >= 0) {
+		receive(v);
+		avcodec_flush_buffers(v->vc);
+		v->drained = false;
+		v->key_pending = false;
+		/* References are gone. Wait for a key even if present reduced lag. */
+		set_lag(v, 3);
+	}
 	audio_start(v);
 }
 

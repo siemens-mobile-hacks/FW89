@@ -466,6 +466,7 @@ class Engine(unittest.TestCase):
         for codec, ext, opts in (
                 ('libx264', 'mp4', ('-sc_threshold', '0')),
                 ('mpeg4', 'mp4', ('-b:v', '380k')),
+                ('libx265', 'mp4', ('-x265-params', 'pools=none:log-level=error:open-gop=0')),
                 ('libvpx', 'webm', ('-b:v', '380k', '-speed', '3')),
                 ('mjpeg', 'avi', ('-q:v', '6', '-pix_fmt', 'yuvj420p'))):
             with self.subTest(codec=codec):
@@ -500,6 +501,25 @@ class Engine(unittest.TestCase):
                 late = [played * 1000 / rate - ms for _, ms, played, _ in frames]
                 self.assertLess(max(late), 200)
                 self.assertLess(float(np.median(np.abs(late))), 80)
+
+    def test_hevc_reorder_delay(self):
+        # At 180 ms per picture, waiting for two more pictures after a jump
+        # costs more than the full 480 ms between keys.
+        path = WORK / 'pace-hevc-b.mp4'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=6',
+                   '-f', 'lavfi', '-i', 'sine=duration=6', '-c:v', 'libx265',
+                   '-x265-params', 'pools=none:frame-threads=1:log-level=error:scenecut=0',
+                   '-g', '12', '-bf', '3', '-c:a', 'aac', str(path))
+        kv, _, frames = self.play(path, '--delay', '180', '--limit', '9000')
+        self.assertEqual(kv['underruns'], '0')
+        self.assertGreater(int(kv['position_ms']), 5500)
+        shown = [ms for _, ms, _, _ in frames]
+        self.assertGreaterEqual(len(set(shown).intersection(range(0, 6000, 480))), 9, shown)
+        self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
+        rate = int(kv['out_rate'])
+        late = [played * 1000 / rate - ms for _, ms, played, _ in frames[1:]]
+        self.assertLess(max(late), 330)
 
     def test_h264_pacing(self):
         # Six seconds of QVGA at 25 fps. The first case is near 3 decoded frames/s.
