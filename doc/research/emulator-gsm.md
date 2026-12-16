@@ -429,7 +429,9 @@ drifts against the host clock. It didn't break registration, calls or GPRS.
   the Osmocom network (authentication, A5/1, TMSI, paging) or hardware (TA, levels).
 - **G1 on Osmocom:** the stock phones show that authentication (XOR test algorithm against the
   virtual SIM), A5/1 ciphering, TMSI allocation and paging all work there, so G1 can be tested
-  against them; announce A5/1 only, like the EL71. The acceptance "HLR shows the IMSI attached"
+  against them; announce A5/1 only, like the EL71. Until 2026-12-15 no FW89 check ran on an A5/1
+  network, and the first one (§7) found that FW89's ciphering had never worked: two faults, both
+  now fixed, ciphering itself still partial ([gsm-gap-list.md](gsm-gap-list.md), gap 1). The acceptance "HLR shows the IMSI attached"
   can use `gsmnet.py vty hlr show subscriber imsi …` and `vty msc show subscriber cache`. With
   authentication on, provision the IMSI first (`gsmnet.py subscriber IMSI`).
 - **Use the EL71 as the reference phone.** The S75 sends invalid measurement reports on
@@ -454,3 +456,47 @@ drifts against the host clock. It didn't break registration, calls or GPRS.
   any Siemens data entering the repository (the captures stay in `tmp/`).
 - **Schedule the Osmocom runs:** only one Osmocom network can run per machine, so G-phase tasks
   that need it (and S8.3) should not run at the same time, or should share one network.
+
+## 7. FW89 on the Osmocom network: ciphering (2026-12-15)
+
+The gaps between FW89 and the GSM standard, with the stock firmware as the reference, are in
+[gsm-gap-list.md](gsm-gap-list.md). This section is what the runs for it add to the pages above.
+
+**A check on a ciphering network.** The tests of §5's table ran with the stock phones; FW89's own
+rows in `scripts/check.sh` (`gsmnet-call`, `-pair`, `-release`, `-sms`) all ran with A5/0. The row
+`gsmnet-cipher` starts the two-cell network with `--a5 1` (the MSC then requires authentication;
+the subscribers get their Ki before the phones start) and requires both FW89 phones to
+authenticate, have the location update accepted on the ciphered SDCCH and get a TMSI:
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build            # PASS
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --a5 1 --no-build        # FAIL: gap 1
+```
+
+`gsmnet_pair.py`'s harness takes `--a5 0|1|3` for any test built on it.
+
+**What the stock EL71 sends to cipher** (its trace on that network, `--trace-io DSP --trace-log
+DSP`): one CIPH_KEY on pipe 2 with CIPH = 1 for A5/1 and Kc, and nothing else ever: every CCH_RX
+and CCH_TX keeps CIPH 0xFFFF, before, during and after the ciphered channel, and BCCH and paging
+are read again after one BB_OFF. Written up as hw/gsm-l1-dsp.md fact 44. A stock trace of the
+phone on an A5/1 network is therefore the reference for the next step, the same way §2.5's
+GSMTAP capture is for the plain signalling; it is not kept in the repository.
+
+**Limits met in these runs:**
+
+- **The BTS's clock against the emulator's.** "We were N FN faster/slower than TRX" is logged
+  continuously; at an emulator's start the BTS now and then decides "TRX clock skew too high" and
+  exits, and the supervisor restarts it. A phone that sends its RACH in that minute gets no
+  Immediate Assignment and its location update times out. Runs that start the emulators within
+  seconds of the network (the test scripts) meet it less than a run that adds a phone to a
+  running network. On a loaded host (other builds in parallel) a test can fail this way without
+  the firmware being at fault: rerun before reading a failure as one.
+- **Network-side debugging is not at hand.** `gsmnet.py vty ELEMENT COMMAND` changes the logging
+  of the VTY session only, not of the element's log file, so LAPDm and RSL debug lines were not
+  obtained; the BTS could be given `gsmtap-sapi sacch/facch/...` in the rendered copy of its
+  configuration and a decoder used on the capture, but there is no tshark on the guest.
+- **Building in a fresh worktree** needs what the main checkout already has: the venv on `PATH`
+  (fontTools for the UI fonts), `pnpm --dir tools/fw89img install` and `pnpm --dir tools/fonts
+  install`, and a host that runs 32-bit programs for the phoneME step (the VM guest needs
+  binfmt_misc mounted).
+

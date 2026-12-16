@@ -61,6 +61,10 @@ the research says so. **n/a** means a protocol requirement, not a stock fact.
   charging, do not reuse the last value.
 
 ### 3. AFC is never tracked after the first lock (GSM, hardware)
+
+- **Open 2026-12-15** (no change; [gsm-gap-list.md](gsm-gap-list.md) gap 4). The emulator's AFC
+  output has no effect ([emu-gap](../emu-gaps/2026-12-06-afc-no-effect.md)), so a loop can only
+  be checked on the host and on hardware.
 - FW89: `hal_afc_set` is called only from `afc_start()`
   (`third_party/siegsm/platform/gsm-l1/l1_sched.c:87-91`). The FCCH frequency error is only
   reported (`l1_sync.c:187,205`). This is listed as open in telephony-plan.md:135.
@@ -73,6 +77,11 @@ the research says so. **n/a** means a protocol requirement, not a stock fact.
   calibration data.
 
 ### 4. Frame timing is never corrected after the SCH (GSM, hardware)
+
+- **Open 2026-12-15** (no change; gap 5). Checked again in Ghidra: A0A6BC22 calls A0A6BFF4 with
+  0x1ADB + equaliser position − reference (A0A6BFF4 takes the frame as 10000 + that, mod 10000).
+  FW89's 16266 is 10000 + 6266, so its constant already holds position − reference = −11; the
+  emulator's positions (−60..3 in FW89's searches) would move the frame by a few bits only.
 - FW89: `l1_sync.c:334` always uses `L1_AFTER_SCH_TICKS` 16266. The SCH equalizer position is
   read (`l1_sync.c:340`) but only traced. There is no timing correction while camped.
 - Stock, **verified**: a0a6bc22 cuts that frame with
@@ -148,6 +157,9 @@ the research says so. **n/a** means a protocol requirement, not a stock fact.
 - Change: use these sequences and close display.md's open question.
 
 ### 9. FW89 accepts any sync result (GSM)
+
+- **Open 2026-12-15** (no change; gap 6): the check is in A0A6BC22, which also sends
+  `dsp_fc_init(1,0x23,…)` again when it fails; FW89 has the same retry (`fbsb_retry`).
 - FW89: any FCCH result with status 2 and any SCH with status 0 is accepted
   (`l1_sync.c:271,351`).
 - Stock, **verified**: a0a6bc22 rejects |freq| > 0x167 (359) and re-runs `dsp_fc_init(1,0x23,..)`.
@@ -302,8 +314,14 @@ filed 2026-12-06. Three risks remain:
   turnoff reason; switching off on PMIC overtemperature; CHARGE_CONTROL protection; IRQ masks;
   the 3200 mV start threshold; the NTC table.
 - **GSM:** AGC from EELITE 55/56/58/285; the AFC start value; transmit power and ramps;
-  MS_TXPWR_MAX_CCH; timing advance; HD155153 telegrams; ciphering. The research's "P0" chan_nr
-  and SDCCH calendar bugs target upstream siegsm f09fc58 and are already fixed in FW89.
+  MS_TXPWR_MAX_CCH; timing advance; HD155153 telegrams. The research's "P0" chan_nr and SDCCH
+  calendar bugs target upstream siegsm f09fc58 and are already fixed in FW89.
+- **Not right: ciphering** (corrected 2026-12-15, [gsm-gap-list.md](gsm-gap-list.md) gap 1). No
+  check had run on a ciphering network. Two faults are fixed: the key request was read without
+  its header (algorithm = channel number, key empty) and A5/1 went to the DSP as 2 where the
+  stock sends 1 (hw/gsm-l1-dsp.md fact 44, from a stock trace on an A5/1 network and Ghidra
+  A0A74EAC, A0A75264). With them both FW89 phones register on A5/1 (`gsmnet_cipher.py`); on a
+  ciphered channel the second block each way is still lost and the cell is lost afterwards.
 - **Display, storage and BT:** DIF and DMA; the JBT6K71 init and mirroring; MMCI clocks and DMA;
   SDHC; CD polarity flags; forced FAT unmount; EELITE and EEFULL left alone; Intel and ST NOR
   command sets; BT pins and CLK32.
