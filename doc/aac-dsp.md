@@ -12,18 +12,17 @@ FW89's `aac-dsp` backend handles ADTS, ADIF and the AAC feeds supplied by video.
 AAC decoder on the DSP. Stock firmware uses an ARM AAC decoder too
 ([stock investigation](hw/dsp-aac-el71.md)).
 
-The DSP performs up to 512 complex pre-rotations for each nonzero long inverse
-modified discrete cosine transform (IMDCT). The ARM still parses the stream,
+The DSP performs up to 512 complex pre-rotations for a long inverse
+modified discrete cosine transform (IMDCT) or 64 for a short one. The ARM still parses the stream,
 decodes Huffman data, applies inverse quantization, stereo tools and TNS,
 normalizes coefficients, computes the FFT, performs post-rotation, windowing
-and overlap-add, and handles SBR and parametric stereo. Short transforms
-and all-zero spectra stay on ARM. The stock DSP plays the final PCM.
+and overlap-add, and handles SBR and parametric stereo. All-zero spectra need no DSP command. The stock DSP plays the final PCM.
 
 ## Exact fixed-point arithmetic
 
 [The optional per-stream hook](../third_party/codecs/pvaac/src/imdct_fxp.cpp)
 is available in both output paths. For pair `i` the ARM normalizes the
-coefficients at indices `2*i` and `1023-2*i` into signed 32-bit values
+coefficients at indices `2*i` and `2*N-1-2*i` for `N` complex pairs into signed 32-bit values
 `x` and `y`. It passes PacketVideo's packed Q15 sine `s` and cosine `c`
 unchanged. The two 32-bit results are
 
@@ -55,7 +54,9 @@ the transform exponent, FFT inputs or overlap state is needed.
   twiddles. The DSP replaces each packed pair in place with its two 32-bit
   outputs. An 80-entry index (160 bytes) restores the original ordering.
   A channel with 512 nonzero pairs needs six full slices and one of 32
-  pairs. That worst case at 44.1 kHz stereo moves about 441,000 16-bit
+  pairs. Each nonzero short block fits in a single command. Its 128
+  coefficient words are separate from the scratch output, so even a
+  partial write can be discarded on an error. That worst long-block case at 44.1 kHz stereo moves about 441,000 16-bit
   words and issues 603 commands per second.
 - If a command fails, the original coefficients are untouched. PacketVideo
   computes the whole pre-rotation on ARM. A staging conflict or a busy

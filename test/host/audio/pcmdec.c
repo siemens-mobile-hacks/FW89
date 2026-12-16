@@ -31,6 +31,7 @@
 #ifdef PCMDEC_AAC_MODEL
 void aacmodel_init(unsigned refuse_every);
 unsigned aacmodel_count(void);
+unsigned aacmodel_short_count(void);
 unsigned aacmodel_slices(void);
 #endif
 #ifdef PCMDEC_MP3_MODEL
@@ -303,7 +304,8 @@ int main(int argc, char **argv) {
 #endif
 #ifdef PCMDEC_AAC_MODEL
 	if (aac_model)
-		printf(", \"aac_rotations\": %u, \"aac_slices\": %u", aacmodel_count(), aacmodel_slices());
+		printf(", \"aac_rotations\": %u, \"aac_slices\": %u, \"aac_short\": %u",
+		        aacmodel_count(), aacmodel_slices(), aacmodel_short_count());
 #endif
 #ifdef PCMDEC_STACK_PAINT
 	printf(", \"stack\": %lu", (unsigned long)stack);

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* AAC IMDCT pre-rotation (doc/aac-dsp.md). The output is PacketVideo scratch.
- * On any failure the caller still has the untouched 1024 input coefficients. */
+ * On any failure the caller still has the untouched input coefficients. */
 #include <errno.h>
 #include <string.h>
 
@@ -14,7 +14,6 @@
 
 #define SHARED (FW89_DSP_AAC_SHARED - HAL_DSP_SHARED_DSP)
 #define PAIRS  80u
-#define N      512u
 
 _Static_assert(FW89_DSP_AAC_CODE >= FW89_DSP_FLAC_FLAC_END && FW89_DSP_AAC_AAC_END <= 0x1eb0,
         "AAC must fit in the checked program range after FLAC");
@@ -57,16 +56,17 @@ static uint32_t normalize(int32_t v, int shift) {
 	return shift < 0 ? (uint32_t)(v >> 1) : (uint32_t)v << shift;
 }
 
-static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift) {
-	for (unsigned i = 0; i < N;) {
+static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
+        unsigned pairs) {
+	for (unsigned i = 0; i < pairs;) {
 		/* PacketVideo pairs ascending even and descending odd coefficients.
 		 * Both outputs vanish for (0, 0). Keep those pairs off the bus
 		 * and gather the rest with their own twiddles, in input order. */
 		unsigned n = 0;
-		while (i < N && n < PAIRS) {
+		while (i < pairs && n < PAIRS) {
 			unsigned k = 2 * i++;
 			uint32_t x = normalize(data[k], shift);
-			uint32_t y = normalize(data[2 * N - 1 - k], shift);
+			uint32_t y = normalize(data[2 * pairs - 1 - k], shift);
 			if (!(x | y)) {
 				out[k] = out[k + 1] = 0;
 				continue;
@@ -111,8 +111,9 @@ static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int
 	return 0;
 }
 
-int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift) {
-	if (!dsp_aac_available() || shift < -1 || shift > 30)
+int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
+        unsigned pairs) {
+	if ((pairs != 64 && pairs != 512) || !dsp_aac_available() || shift < -1 || shift > 30)
 		return -ENOTSUP;
 	hal_mutex_lock(&dsp_codec_lock);
 	uint64_t start = hal_time_us();
@@ -122,7 +123,7 @@ int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, in
 	if (ret == 0) {
 		ret = load();
 		if (!ret)
-			ret = rotate(data, twiddle, out, shift);
+			ret = rotate(data, twiddle, out, shift, pairs);
 		if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY && ret != -ENODEV) {
 			aac.failed = true;
 			aac.stats.errors++;

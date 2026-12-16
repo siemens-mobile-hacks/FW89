@@ -4,22 +4,25 @@
 
 #include "audiod/aac_dsp.h"
 
-static unsigned count, slices, refuse;
+static unsigned count, short_count, slices, refuse;
 
 static int32_t normalize(int32_t v, int shift) {
 	return shift < 0 ? v >> 1 : (int32_t)((uint32_t)v << shift);
 }
 
-static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift) {
+static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
+        unsigned length) {
 	unsigned pairs = 0;
 	count++;
-	for (int i = 0; i < 512; i++) {
-		if (pairs == 80 && refuse && count % refuse == 0) {
+	if (length == 64)
+		short_count++;
+	for (unsigned i = 0; i < length; i++) {
+		if ((pairs == 80 || (length == 64 && i == 32)) && refuse && count % refuse == 0) {
 			slices++;
 			return -1;
 		}
 		int64_t x = normalize(data[2 * i], shift);
-		int64_t y = normalize(data[1023 - 2 * i], shift);
+		int64_t y = normalize(data[2 * length - 1 - 2 * i], shift);
 		if (x || y)
 			pairs++;
 		int16_t c = (int16_t)(twiddle[i] >> 16);
@@ -40,6 +43,10 @@ void aacmodel_init(unsigned refuse_every) {
 
 unsigned aacmodel_count(void) {
 	return count;
+}
+
+unsigned aacmodel_short_count(void) {
+	return short_count;
 }
 
 unsigned aacmodel_slices(void) {

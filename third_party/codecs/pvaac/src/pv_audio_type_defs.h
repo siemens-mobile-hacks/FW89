@@ -119,8 +119,8 @@ typedef uint16_t      UInt16;
 typedef int32_t       Int32;
 #endif
 
-/* FW89: rotate one long IMDCT spectrum into scratch; zero on success. */
-typedef int (*PV_AAC_Rotate)(const Int32 *, const Int32 *, Int32 *, int);
+/* FW89: rotate 64 or 512 IMDCT pairs into scratch; zero on success. */
+typedef int (*PV_AAC_Rotate)(const Int32 *, const Int32 *, Int32 *, int, unsigned);
 
 #ifndef INT32_MIN
 #define INT32_MIN   (-2147483647 - 1)

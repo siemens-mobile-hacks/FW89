@@ -36,6 +36,8 @@ def fixture(data, name, rate, channels, duration):
     expected = (json.loads(ref.stdout)['decoded'], hashlib.sha256(pcm.read_bytes()).hexdigest())
     ref = run([PCMDEC, '-A', 0, path], stdout=subprocess.PIPE)
     result = json.loads(ref.stdout)
+    if name == 'bursts.aac' and not result['aac_short']:
+        raise AssertionError('burst fixture did not exercise short IMDCT blocks')
     return '/data/' + name, expected, result['backend'], result['aac_rotations'], result['aac_slices']
 
 

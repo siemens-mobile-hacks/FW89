@@ -2,9 +2,9 @@
 #pragma once
 #include <audiod/decoder.h>
 
-/* One long transform. On failure the decoder discards the scratch output. */
+/* One transform of 64 or 512 pairs. On failure the decoder discards the scratch output. */
 typedef int (*dec_aac_rotate)(
-        const int32_t *data, const int32_t *twiddle, int32_t *scratch, int shift);
+        const int32_t *data, const int32_t *twiddle, int32_t *scratch, int shift, unsigned pairs);
 void dec_aac_dsp_init(dec_aac_rotate rotate);
 extern const struct dec_backend dec_backend_aac_dsp;
 extern const struct dec_backend dec_backend_m4a_dsp;
