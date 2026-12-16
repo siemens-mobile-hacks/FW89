@@ -733,6 +733,10 @@ class Video:
         uidemo.emu_ok('stop', self.name)
         rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
         x = audio.mono(x)
+        ok = self.a.only == 'drops' or self.sync_audio(rate, x)
+        return self.drops_audio(rate, x) and ok
+
+    def sync_audio(self, rate, x):
         ok = True
         # The beeps of sync.mp4 before the pause: onsets 1000 ms apart.
         lo, hi = (int(self.marks.get(k, 0) * rate) for k in ('sync', 'pause'))
@@ -748,8 +752,13 @@ class Video:
             level, _ = tone_windows(x[lo:hi], rate, 1000, 0.005)
             if level.size and level.max() > thr:
                 ok = self.fail('audio: a beep while paused')
+        return ok
+
+    def drops_audio(self, rate, x):
         # heavy.mp4's tone, whole while frames are dropped.
         lo, hi = int(self.marks['heavy'] * rate), int(self.marks['heavy_end'] * rate)
+        if len(x[lo:hi]) < int(rate * 0.02):
+            return self.fail('audio: no capture for heavy.mp4')
         level, thr = tone_windows(x[lo:hi], rate, 440, 0.02)
         loud = np.flatnonzero(level > thr)
         if loud.size == 0:
@@ -760,8 +769,8 @@ class Video:
               flush=True)
         least = TONE_MIN_MS - (S75_FADE_MS if self.a.board == 's75' else 0)
         if span.size * 20 < least or holes:
-            ok = self.fail(f'audio: the tone lasts {span.size * 20} ms with {holes} holes')
-        return ok
+            return self.fail(f'audio: the tone lasts {span.size * 20} ms with {holes} holes')
+        return True
 
 
 def start(name, board, flash, card, icount=False):
@@ -845,7 +854,8 @@ def main():
         elif survey:
             v.survey(survey, a.seconds)
         elif a.only == 'drops':
-            v.drops()
+            if v.drops():
+                v.audio()
         elif a.only == 'large':
             v.large()
             v.wide()
