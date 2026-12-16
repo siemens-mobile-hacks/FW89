@@ -166,6 +166,15 @@ void gfx_line(int32_t *px, int scan, const struct gfx_clip *clip, int x0, int y0
 		if (!clip_line(clip, &x0, &y0, &x1, &y1))
 			return;
 	}
+	/* The line includes both endpoints. Only opaque colours can use
+	 * fill, since plot stores a translucent colour without blending. */
+	if (!dotted && (x0 == x1 || y0 == y1) && argb >> 24 == 255) {
+		int left = x0 < x1 ? x0 : x1, right = (x0 > x1 ? x0 : x1) + 1;
+		int top = y0 < y1 ? y0 : y1, bottom = (y0 > y1 ? y0 : y1) + 1;
+		gfx_fill(px, scan, left < clip->x0 ? clip->x0 : left, top < clip->y0 ? clip->y0 : top,
+		        right > clip->x1 ? clip->x1 : right, bottom > clip->y1 ? clip->y1 : bottom, argb);
+		return;
+	}
 	int dx = iabs(x1 - x0), sx = x0 < x1 ? 1 : -1;
 	int dy = -iabs(y1 - y0), sy = y0 < y1 ? 1 : -1;
 	int err = dx + dy;

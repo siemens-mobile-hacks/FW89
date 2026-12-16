@@ -17,6 +17,30 @@ static int check_fill(void) {
 	return 0;
 }
 
+static int check_lines(void) {
+	const struct gfx_clip clip = {1, 2, 10, 9};
+	for (int k = 0; k < 16; k++)
+		for (int from = -2; from <= 12; from++)
+			for (int to = -2; to <= 12; to++) {
+				int32_t pixels[11 * 11] = {0};
+				int fixed = (k & 8) ? 0 : 4;
+				int vertical = k & 1;
+				uint32_t color = (k & 2) ? 0xaa123456u : 0xff123456u;
+				gfx_line(pixels, 11, &clip, vertical ? fixed : from, vertical ? from : fixed,
+				        vertical ? fixed : to, vertical ? to : fixed, color, k & 4);
+				for (int y = 0; y < 11; y++)
+					for (int x = 0; x < 11; x++) {
+						int i = vertical ? y : x;
+						bool on = x >= 1 && x < 10 && y >= 2 && y < 9 && (vertical ? x : y) == fixed &&
+						        i >= (from < to ? from : to) && i <= (from > to ? from : to) &&
+						        (!(k & 4) || !((i - from) & 1));
+						if ((uint32_t)pixels[y * 11 + x] != (on ? color : 0))
+							return 1;
+					}
+			}
+	return 0;
+}
+
 static int check_opaque(void) {
 	int32_t src[16], dst[16];
 	for (unsigned i = 0; i < 16; i++)
@@ -115,7 +139,7 @@ int main(void) {
 		fprintf(stderr, "batched glyph mismatch\n");
 		return 1;
 	}
-	if (check_indexed())
+	if (check_indexed() || check_lines())
 		return 1;
 	if (check_mask()) {
 		fprintf(stderr, "PNG mask mismatch\n");
