@@ -225,6 +225,15 @@ both CBCH channel types from LAPDm. FW89 still needs a scheduled receiver
 and a consumer for broadcast blocks. A channel description alone does
 not demonstrate reception.
 
+A098254C gives already selected jobs 0–4 priority over job 5. It
+checks the closest upcoming job at A8EA27DA before dispatch. If job
+2 or 4 is less than eight frames away, or any of A8EA281C, A8EA2820,
+A8EA2818 or A8EA27F2 indicates a conflict, it reports the missed
+opportunity through A0A71480 instead of starting selector 5.
+On an SDCCH/8 cell the CBCH block at frames 8–11 overlaps the end
+of the CCCH block starting at frame 6. A receiver that listens to all
+CCCH blocks needs an explicit paging and access policy there.
+
 #### CBCH decoder and delivery on EL71
 
 The following addresses and function names are from the stock EL71
