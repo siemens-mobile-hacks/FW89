@@ -688,7 +688,7 @@ ERROR_CODE pvmp3_framedecoder(tPVMP3DecoderExternal *pExt,
                 pvmp3_poly_phase_synthesis(pChVars[ch],
                                            pVars->num_channels,
                                            pExt->equalizerType,
-                                           &ptrOutBuffer[ch]);
+                                           &ptrOutBuffer[ch], pExt->window); /* FW89: per-stream window */
 
 
             }/* end ch loop */

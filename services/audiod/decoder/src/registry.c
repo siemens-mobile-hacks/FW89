@@ -245,6 +245,11 @@ const char *dec_backend_name(const struct dec *d) {
 	return d->b->name;
 }
 
+void dec_set_urgent(struct dec *d, bool low) {
+	if (d->b->urgent)
+		d->b->urgent(d->state, low);
+}
+
 long dec_decode(struct dec *d, int16_t *pcm, size_t max_frames) {
 	if (!pcm && max_frames)
 		return DEC_ERR_ARG;

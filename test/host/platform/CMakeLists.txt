@@ -342,3 +342,6 @@ target_compile_options(test_exitlog PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wsh
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_exitlog PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_exitlog COMMAND test_exitlog)
+
+add_test(NAME dsp.mp3_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/mp3/gen.py" --check)
+set_tests_properties(dsp.mp3_code_check PROPERTIES SKIP_RETURN_CODE 77)

@@ -19,7 +19,8 @@ EL71, one instance:
   - unplug: the headset pulled during playback: paused, output back on the loudspeaker.
 EL71, a second instance (skipped with --quick):
   - underruns: a 3-minute MP3 on the loudspeaker while a key script walks the UI; the count, and
-    the counters that tell the cause, are reported.
+    the counters that tell the cause, are reported. Require MP3 synthesis on the DSP with no
+    command errors. GSM can claim its workspace and cause temporary ARM fallback.
 S75 (D11): the WAV pipeline only, on the loudspeaker (no headset is detectable there in the
 emulator, doc/emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md) with noise inside the stock
 graph's passband (800-1800 Hz) and the graph's fade-in skipped. That graph is not flat even
@@ -523,6 +524,11 @@ def el71_underruns(a, flash, failures):
         if len(screens) < 2:
             failures.append('underruns: the key script did not change the screen')
         print(f'underruns: {dsp}')
+        mp3 = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 [^\r\n]*' + NL, 15) or ''
+        print(f'underruns: {mp3}')
+        window = re.search(r'granules=(\d+) fallback=\d+ errors=(\d+)', mp3)
+        if not window or int(window[1]) == 0 or int(window[2]) != 0:
+            failures.append('underruns: missing DSP MP3 synthesis or a command failed')
         pcm = re.search(pattern, dsp)
         if not before or not pcm or any(int(pcm[i]) <= int(before[i]) for i in (1, 2)):
             failures.append('underruns: no DSP PCM activity for MP3 playback')

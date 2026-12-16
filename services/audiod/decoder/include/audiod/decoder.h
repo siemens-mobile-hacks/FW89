@@ -100,6 +100,8 @@ struct dec_backend {
 	/* Moves to ms from the start; returns the position reached in ms or DEC_ERR_*. */
 	long (*seek)(void *state, uint32_t ms);
 	void (*close)(void *state);
+	/* Optional. Prefer low latency while the output ring runs low. */
+	void (*urgent)(void *state, bool low);
 };
 
 #define DEC_MAX_BACKENDS 16
@@ -136,6 +138,7 @@ int dec_open_with(struct dec **out, const struct dec_reader *rd, const char *nam
         const struct dec_backend *b);
 void dec_get_info(const struct dec *d, struct dec_info *out);
 const char *dec_backend_name(const struct dec *d);
+void dec_set_urgent(struct dec *d, bool low);
 long dec_decode(struct dec *d, int16_t *pcm, size_t max_frames);
 long dec_seek(struct dec *d, uint32_t ms);
 void dec_close(struct dec *d);

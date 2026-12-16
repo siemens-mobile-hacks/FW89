@@ -575,10 +575,14 @@ static void *decode_main(void *arg) {
 		size_t out = 0;
 
 		p->dec_busy = true;
+		/* The initial prefill has no deadline. Once output starts, restore
+		 * half a ring of PCM before spending time on more DSP round trips. */
+		bool low = p->running && p->wr - p->rd < p->ring_frames / 2;
 		bool fill = dec_fill_start(p, t) || (p->cfg.priorities && p->overload);
 		pthread_mutex_unlock(&p->mu);
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
+		dec_set_urgent(t->dec, low);
 		long n = dec_decode(t->dec, p->pcm, chunk_frames(t));
 
 		if (n > 0) {

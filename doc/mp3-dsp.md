@@ -1,83 +1,93 @@
-# MP3 decoding on the EL71 DSP
+# MP3 synthesis on the TeakLite DSP
 
-## What runs where today
+## What runs where
 
-FW89 plays MP3 through the DSP. The ARM decodes the compressed stream.
-[dec_mp3.c](../services/audiod/decoder/src/dec_mp3.c) handles frame sync, seeking,
-gapless trimming and damaged frames. It calls PacketVideo's `pvmp3_framedecoder`
-once per frame. The ARM audio service processes the PCM, including resampling,
-equalization and volume, and sends it to the DSP for playback.
+FW89's `mp3-dsp` backend runs the polyphase synthesis **window** on the DSP.
+This stage produces PCM from 32-point cosine transforms and the filter's
+history. It runs on the EL71 and E71 when `audio.dsp_decoders` is on.
+The stock DSP still plays the audio. The [DSP investigation](research/dsp.md)
+found no verified stock MP3 decoder entry point.
 
-[The DSP investigation](research/dsp.md) found no verified MP3 decoder entry
-point in the stock DSP. The stock firmware also decodes MP3 on the ARM.
-The command names in the chip manual alone do not establish MP3 support.
+[dec_mp3.c](../services/audiod/decoder/src/dec_mp3.c) and PacketVideo's pvmp3
+run on the ARM. They handle frame sync, gapless trimming, seeks, the bit
+reservoir, Huffman decoding, requantization, stereo, reordering, alias
+reduction, IMDCT and the 32-point cosine transform (DCT). The ARM receives
+interleaved PCM for audiod's resampling, EQ and volume control. Select
+`pvmp3` to run the window on the ARM too. That is also the default on
+boards without the required DSP memory and when DSP decoders are disabled.
 
-The EL71 emulator run of [audiod_test.py](../test/emu/audiod_test.py) on this
-branch played a three-minute MP3 to completion with 24,807 PCM blocks, 24,818
-requests and zero underruns. The test compares the DSP counters before and
-after playback. These counters demonstrate PCM delivery. They cannot tell
-which processor decoded the MP3.
+The [earlier ARM profile](spikes/T5.1d-next.md) attributed 6.5 million of
+14.2 million instructions per second of 44.1 kHz stereo playback to the DCT
+**and** window together. The fraction moved so far is smaller. A handset
+measurement of ARM busy time including transfers and interrupts is still needed.
 
-## First candidate for offload
+## One channel granule
 
-Move polyphase synthesis to the TeakLite DSP. This is the final calculation
-that converts subband samples to PCM. It is a bounded first step toward DSP
-decoding. A complete decoder would also need to handle the bit reservoir,
-Huffman decoding, requantization, stereo processing, reordering, alias reduction
-and the inverse modified discrete cosine transform (IMDCT), among other steps.
-There is no demonstrated memory or timing budget for all of those stages.
+1. [pvmp3's synthesis loop](../third_party/codecs/pvmp3/src/pvmp3_poly_phase_synthesis.cpp)
+   computes 18 blocks of 32 DCT values. The optional stream callback also
+   sees 15 previous blocks, newest first in memory. The ARM keeps this history.
+2. [The driver](../platform/dsp/mp3.c) uploads the 2,112 16-bit words in
+   five writes and invokes command 55 eighteen times. Each command returns
+   one slot of 32 samples. Short commands allow the stock PCM handler
+   to run between them ([DSP boot](hw/dsp-boot.md), fact 16). Line 2 wakes the
+   ARM. It copies each result to the appropriate channel at the PCM stride.
+3. [The kernel](../dsp/mp3/window.asm) sums 16 taps per sample. Each tap
+   uses four 16-bit multiplies to take the signed high half of a 32-bit
+   DCT value times a Q30 coefficient. Start the sum at 32, shift right by six
+   and saturate to signed 16-bit PCM. [The tap table](../platform/dsp/mp3_window.h)
+   expands pvmp3's symmetries once per load. Folding subtraction into a signed
+   coefficient before truncation can change the last PCM bit.
+4. If any slice fails, pvmp3 recomputes **all 576 samples** for that channel
+   on the ARM, overwriting partial output. It advances the same history once
+   either way. A transport error disables further attempts until DSP restart.
+   A temporary GSM claim permits retry with the next granule.
 
-The [earlier profile](spikes/T5.1d-next.md) measured 14.2 million ARM instructions
-per second of 44.1 kHz stereo MP3 under qemu-arm. The 32-point cosine transform
-and synthesis window used 6.5 million of those instructions (46%). That is the
-work available to move. The net saving depends on transfer, command, interrupt
-and scheduling costs. Each second of stereo audio would move roughly 265,000
-16-bit words, counting 32-bit inputs and 16-bit outputs.
+## Memory and ownership
 
-## What to measure first
+| DSP words | Use |
+| --- | --- |
+| P:1E21–1E4F | 47 program words immediately after FLAC |
+| P:1FE8–1FE9 | command 55 branch, installed last |
+| D:0A00–123F | 33 DCT blocks of 32 signed 32-bit values |
+| D:1300–18FF | 512 triples of word offset, coefficient low and high |
+| D:D380–D55F | 480 staging words, reused for output |
 
-[D55](decisions.md#d55-flac-on-the-dsp-t51d) calls for handset measurements
-before the next DSP decoder. Start on an EL71 with a debug build. Use the
-same audio, sample rate, output route and CPU clock for comparisons.
+The code loads on first use after each DSP boot. FLAC and MP3 share the
+codec lock, completion semaphore, staging area and XRAM. Using FLAC, a voice
+channel claiming XRAM or a DSP restart invalidates the tap cache. The driver
+checks the XRAM epoch at each transfer and on completion and acquires the
+staging words separately for each command so the packet channel can claim them
+([memory map](hw/dsp-memory-map.md), facts 26–28).
 
-1. Record a baseline with `fw89 decode FILE --backend pvmp3 --time` and normal
-   playback. Record ARM busy time separately from elapsed time. Capture
-   `fw89 dsp-info` before and after playback.
-2. Use the existing FLAC path to measure the command cost. Compare the same
-   16-bit stereo FLAC with `--backend flac-dsp` and `--backend dr_flac` under
-   `fw89 decode FILE --backend NAME --time`. Collect the slice counts and
-   timings from `fw89 dsp-info`. Run without `--time` to compare PCM hashes.
-3. Instrument shared-memory copies and command round trips separately. Vary
-   transfer size to estimate the cost per word and fixed cost per command.
-   Include interrupt handling and wakeups. Estimate the cost at the MP3 data
-   rate above and verify the estimate against a prototype before enabling it.
-   Emulator wall time cannot establish these handset costs.
+Regenerate [the image](../platform/dsp/dsp_mp3_code.h) with
+`python3 dsp/mp3/gen.py`. Use `--check` to verify it against the assembly.
 
-## Implementation and acceptance
+## Reproducing the checks
 
-- Add a narrow hook at `pvmp3_poly_phase_synthesis` after the IMDCT in
-  [pvmp3_framedecoder.cpp](../third_party/codecs/pvmp3/src/pvmp3_framedecoder.cpp).
-  Keep the original ARM implementation available and record the vendor change
-  in the codec provenance. Return PCM to audiod to preserve its processing.
-- Validate a fixed-point C model first. Each step takes 32 subband samples
-  and produces 32 PCM samples per channel. Preserve the precision of 32-bit
-  samples multiplied by 16-bit coefficients, including rounding and clipping.
-  Compare aligned output with FFmpeg at zero lag and require at least 80 dB
-  signal-to-noise ratio, as in the [decoder tests](audiod-decoders.md).
-- Assemble and size the DSP routine. The [generated FLAC image](../platform/dsp/dsp_flac_code.h)
-  occupies 963 words starting at P:1A5E. P:1E21–1FBF leaves 415 words before
-  the command table. The earlier synthesis estimate is 200–300 program words
-  and about 6 K data words. Verify both against the actual assembled code,
-  current routes and [memory map](hw/dsp-memory-map.md), especially facts 26–28.
-- Use short commands. A running command delays PCM interrupts. Measure maximum
-  slice duration and check for repeated output as well as underruns. Respect
-  GSM voice and packet-data claims on XRAM and shared staging memory. The
-  [FLAC implementation](../platform/dsp/flac.c) illustrates the sharing rules.
-- Preserve per-channel filter history across commands. On contention, timeout
-  or DSP reset, restore the matching ARM state or rebuild it by decoding from
-  a safe pre-roll point. Test seeks, track changes, mono and stereo, variable
-  bit rates, damaged frames, calls and packet data.
-- Add separate counters for DSP synthesis blocks, ARM fallbacks and failures.
-  Repeat the long playback test with offload enabled and disabled. Confirm
-  correct audio, no new glitches and lower ARM busy time on the handset.
-  Check the memory layout and timings independently on other boards.
+- [Host decoder tests](../test/host/audio/test_decoders.py) exercise a
+  [64-bit reference](../test/host/audio/mp3model.c), including partial
+  refusals and seeks. The 14 short fixtures measured 82.49–86.19 dB SNR
+  against FFmpeg at zero lag (80 dB required).
+- [The emulator test](../test/emu/mp3_dsp_test.py) runs with
+  `python3 test/emu/mp3_dsp_test.py --board el71` and the corresponding
+  `FW89_FULLFLASH_EL71`. It compares PCM SHA-256 with that reference under
+  qemu-arm because the ARM assembly DCT rounds differently from host C++.
+  The 44.1 kHz stereo and 16 kHz mono streams require 160 and 30 channel
+  granules respectively, with no refusals. GSM is off for this comparison.
+  The test then plays the stereo tone through audiod and checks the capture.
+  On EL71, two slots per command gave correct hashes and zero PCM underruns,
+  yet audible phase jumps reduced the worst 20 ms sine purity to 0.002.
+  One slot restored it to 0.9968, passing the 0.98 threshold.
+- On a debug image, run `fw89 decode FILE --backend mp3-dsp --time` and
+  `fw89 decode FILE --backend pvmp3 --time`. Omit `--time` for a PCM hash.
+  For MP3 the fields `dsp_frames` and `dsp_refused` count channel granules.
+  `dsp_us` includes staging and waiting, `dsp_run_us` covers the window
+  commands and `max_slice_us` is the longest such command including wakeup.
+  Each decode resets the counters. During normal playback compare two
+  `fw89 dsp-info` readings for MP3 granules, fallbacks, errors, slices and
+  elapsed microseconds. PCM counters alone only prove delivery.
+
+Before drawing conclusions about handset performance, compare busy time at
+the same clock and output route, listen for repeated samples and check
+underruns during long playback, calls and packet traffic. The next candidate
+is moving the DCT if the hardware budget supports the extra code.

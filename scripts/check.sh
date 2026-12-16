@@ -199,6 +199,7 @@ emu_tests() {
 	# T5.1d DSP FLAC decoder (EL71): every FLAC fixture's PCM hash with flac-dsp and dr_flac against
 	# the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the ARM decoder
 	# alone with audio.dsp_decoders = 0
+	emu_test mp3-dsp el71 '^(mp3|FAIL|PASS)' test/emu/mp3_dsp_test.py --no-build
 	emu_test flac-dsp el71 '^(time|sine|tone|vol|FAIL|PASS)' test/emu/flac_dsp_test.py --no-build
 	# T5.4 player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
@@ -392,6 +393,7 @@ emu_prepare() {
 		needed ram-debug && prepare "$board ram-debug" python3 tools/fw89.py build --board "$board" \
 			--ram --debug -j "$BUILD_J"
 	done
+	needed mp3-model && prepare mp3-model python3 test/emu/mp3_dsp_test.py --prepare
 	needed host-tools && prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
 		cmake --build build/host --target audiod_render amrtool pcmdec'
 	needed mksieffs && prepare mksieffs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89; fw89.build_mksieffs()'
@@ -410,7 +412,7 @@ declare -A NEEDED_BY=(
 	[debug]='! sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
-	[card-image]='haltest-card'
+	[card-image]='haltest-card' [mp3-model]='mp3-dsp'
 )
 
 # needed WHAT: whether a test of CHECK_TESTS needs WHAT (always true without CHECK_TESTS).

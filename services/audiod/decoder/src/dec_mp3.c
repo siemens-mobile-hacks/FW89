@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "audiod/mp3_dsp.h"
 #include "pvmp3decoder_api.h"
 
 #define MP3_IN_BUF        4096
@@ -357,6 +358,40 @@ const struct dec_backend dec_backend_mp3 = {
         .rank = DEC_RANK_ARM,
         .state_size = sizeof(struct mp3),
         .open = mp3_open,
+        .info = mp3_info,
+        .decode = mp3_decode,
+        .seek = mp3_seek,
+        .close = mp3_close,
+};
+
+static dec_mp3_window dsp_window;
+
+void dec_mp3_dsp_init(dec_mp3_window window) {
+	dsp_window = window;
+}
+
+static int mp3_dsp_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
+	if (!dsp_window)
+		return DEC_ERR_UNSUPPORTED;
+	int ret = mp3_open(state, rd, p);
+	if (ret == DEC_OK)
+		((struct mp3 *)state)->ext.window = dsp_window;
+	return ret;
+}
+
+/* The ARM already has all 15 history blocks. Bypass command waits when
+ * the player needs to catch up, and resume with the next chunk. */
+static void mp3_urgent(void *state, bool low) {
+	((struct mp3 *)state)->ext.window = low ? NULL : dsp_window;
+}
+
+const struct dec_backend dec_backend_mp3_dsp = {
+        .urgent = mp3_urgent,
+        .name = "mp3-dsp",
+        .format = TAGS_FMT_MP3,
+        .rank = DEC_RANK_DSP,
+        .state_size = sizeof(struct mp3),
+        .open = mp3_dsp_open,
         .info = mp3_info,
         .decode = mp3_decode,
         .seek = mp3_seek,

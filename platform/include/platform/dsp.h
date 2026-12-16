@@ -231,3 +231,14 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm);
 void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);
 /* Reads the loaded code back: the number of words that differ from it, or a negative errno. */
 long dsp_flac_check_code(void);
+
+/* MP3 synthesis on FW89's DSP code. One channel of 18 DCT blocks plus the
+ * previous 15 as history. pcm points at the first sample of this channel. */
+struct dsp_mp3_stats {
+	uint32_t granules, fallback, errors, slices;
+	uint64_t busy_us, wait_us;
+	uint32_t max_slice_us;
+};
+bool dsp_mp3_available(void);
+int dsp_mp3_window(const int32_t *blocks, const int32_t *window, int16_t *pcm, int channels);
+void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset);
