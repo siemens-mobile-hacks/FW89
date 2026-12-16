@@ -69,6 +69,48 @@ public class HelloCLDC {
 			sb.append("HelloCLDC: utf-8 unsupported");
 		}
 		System.out.println(sb.toString());
+		System.out.println(appendTest() ? "HelloCLDC: append ok" : "HelloCLDC: append failed");
 		System.out.println("HelloCLDC: exit 0");
+	}
+
+	/* append(String) has an ARM fast path. A writer must still wait when
+	   another thread owns the buffer, even when capacity is sufficient. */
+	private static final class Writer extends Thread {
+		final StringBuffer target = new StringBuffer(32);
+		volatile boolean entered;
+
+		public void run() {
+			entered = true;
+			target.append("worker");
+		}
+	}
+
+	private static boolean appendTest() {
+		Writer w = new Writer();
+		try {
+			synchronized (w.target) {
+				w.start();
+				for (int k = 0; k < 100 && !w.entered; k++)
+					Thread.sleep(10);
+				Thread.sleep(60);
+				if (!w.entered || w.target.length() != 0)
+					return false;
+				w.target.append("owner:");
+			}
+			w.join();
+		} catch (InterruptedException e) {
+			return false;
+		}
+		if (!"owner:worker".equals(w.target.toString()))
+			return false;
+		String part = "x\u4e16\u754cy".substring(1, 3);
+		StringBuffer b = new StringBuffer(6);
+		if (b.append("") != b)
+			return false;
+		b.append((String)null).append(part);
+		String snapshot = b.toString();
+		System.gc();
+		b.append(snapshot);
+		return "null\u4e16\u754c".equals(snapshot) && "null\u4e16\u754cnull\u4e16\u754c".equals(b.toString());
 	}
 }
