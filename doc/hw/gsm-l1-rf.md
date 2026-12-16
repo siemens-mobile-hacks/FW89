@@ -91,6 +91,21 @@ owner's S68) with a throwaway script (`tmp/afc/dump.py`, not committed); no valu
 | 34 | **FW89 (2026-12-11, the owner's "yes", D38)** works the start value out at layer 1's start and for every FBSB_REQ (on the requesting thread; the frame interrupt writes it when the search starts) from a fresh `power_temperature_read()` (the sensor and EELITE 67 type 3 entry of fact 30, the stock's `GetAkku(4,3)` source), with facts 27–28 on the phone's EEFULL 5439, 5437 and EELITE 306 (`platform/gsm-l1/l1_afc.c`, `l1_afc_cal.c`; EEFULL through `eefull_read`, read only), and writes AFCVAL with ENAFC as the stock does. It keeps 0x4800 when 5439 or 306 is missing or fails the stock's checks (version, size, reference frequency, point count and order), when 5437 has the wrong version or size, when the curve falls (the stock's second search isn't known), or when there is no temperature; `fw89 telephony report` says which (`telephony: l1 afc start=… temperature=… correction=… mode=… <ok|why>`), and debug builds print the same before a search's try lines. Differences from the stock: FW89 evaluates the model for every search, the stock keeps its start correction and moves it slowly (fact 31) — the same value at a steady temperature, and FW89's temperature is a single reading where the stock takes the 30 s cycle's mean; FW89 doesn't track the AFC after the FCCH (fact 24) and doesn't learn (fact 32). Same on all three boards. | el71, s75, s68 | `platform/gsm-l1/l1_afc*.c`; `test/host/platform/test_l1_afc.c`; `test/emu/afc_test.py` | verified (emulator, host) |
 
 
+## RF shutdown on EL71
+
+In Ghidra, `SwitchToIdle` calls `l1_rf_power_off` (A0984AA2) at A0A6F896
+before `dsp_bb_off`. The indirect call at A0984AA8 selects
+`hd155153np_power_off` (A0B20F8E), the counterpart to initialization at
+A0B20F76. It calls `rf_analog_power_off` (A0A743EE) at A0B20F90 and
+`rf_disable_secondary_supply` (A0A744C8) at A0B20F94. The latter drives
+logical pin 0x6B low (PM_RF2_EN, fact 1). A0A744B8 drives it high.
+
+The analog call reaches `rf_release_analog_supply` (A01AC704), which clears user
+bit 0 at A8E09E80. Only the last user releases AMC 2 and ADC clock user 0x20.
+`adc_release_clock` (A01AF8CC) gates ADC_CLC when no users remain at A8EA6408.
+FW89's RF initialization does not take these shared ADC references. This path
+gives no evidence for writing PMIC RF_ENABLE to zero on L1 idle.
+
 ## Sequence
 
 1. Pins (fact 2), RF rails (fact 3), AFC CLC and start-up value (fact 4), then the model's value

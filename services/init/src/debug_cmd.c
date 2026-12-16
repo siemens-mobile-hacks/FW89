@@ -368,6 +368,8 @@ static int radio_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	printf("radio: %s %d\n", telephony_radio_on() ? "on" : "off", ret);
+	if (argc == 1)
+		telephony_radio_timing();
 	return ret;
 }
 

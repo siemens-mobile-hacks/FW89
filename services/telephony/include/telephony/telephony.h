@@ -16,6 +16,7 @@ bool telephony_call_active(void);
 int telephony_radio(bool on);
 /* Layer 1 runs (the radio is on). */
 bool telephony_radio_on(void);
+void telephony_radio_timing(void);
 /*
  * fw89 radio tx on|off (the debug console, the owner's switch; decisions D38, proposal of
  * 2026-12-11): the setting "transmit" of the namespace "telephony", read at the next start.

@@ -311,6 +311,7 @@ static void report_locked(void) {
 	       (unsigned long)mi.uordblks, heap_grown(&mi), (unsigned long)mi.fordblks,
 	       (unsigned long)mi.mxordblk);
 	l1_report();
+	l1_report_timing();
 #ifndef FW89_DEBUG /* NuttX's debug build repaints new stacks with its own pattern */
 	size_t reserved, used = stack_used(&reserved);
 
@@ -535,6 +536,10 @@ int telephony_radio(bool on) {
 
 bool telephony_radio_on(void) {
 	return l1_radio_on();
+}
+
+void telephony_radio_timing(void) {
+	l1_report_timing();
 }
 
 int telephony_start(void) {

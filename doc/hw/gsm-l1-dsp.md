@@ -88,6 +88,11 @@ the packet mode).
 
 | 46 | On the transition to idle, SwitchToIdle calls dsp_bb_off at A0A6F89A after checking the idle state and the result of A0A709CA. The wrapper writes command 13, signals flag 1 and waits on runtime pipe 0. Fact 44 places the single command between the SDCCH and resumed common-channel reads. The TCH release has its own IDLE sequence. | el71 | Ghidra SwitchToIdle A0A6F874, dsp_bb_off A0A74E1C and trace in fact 44 | verified |
 
+| 47 | The packet uplink scheduler at A0BAF792 calls `dsp_write_pdch_ul_data` at A0BAF94A with channel, coding index and data. The writer selects record type 0, 1, 2 or 3 (table A0C82DB0) and copies 12, 17, 20 or 27 halfwords respectively (table A0C82DC4) to the record in fact 42. These match the padded L1CTL lengths of 23, 34, 40 and 54 bytes for CS-1 through CS-4. | el71 | Ghidra A0B1FFA2, A0BAF94A and the two tables | verified |
+| 48 | `dsp_take_pdch_dl_status` marks the record read with status bit 15. It accepts status zero for all schemes and also normalizes status 1 at coding word 0 and status 2 at coding word 3 to success. | el71 | Ghidra A0B2023A called at A0BB01E6 and A0B17BA4 | verified |
+
+| 49 | The stock frame callback checks TPU_COUNTER after preprocessing and callbacks against 2166 ticks. INT1 samples the counter on entry and flags a wrap below the programmed INT1 or a delay over 900 ticks. Schedule commit checks that COUNTER + 100 does not exceed OVERFLOW. The comparisons are strict. FW89 counts violations at the corresponding callbacks and before publishing a window. | el71 | Ghidra tpu_frame_irq_callback A0984EAE, tpu_int1_irq_handler A0984E2E, tpu_frame_schedule_commit A0984836 | verified |
+
 ## Sequence
 
 1. Boot the stock stream (dsp-boot.md). Send the set-up of fact 3 (FW89 test: fact 4). Set word 191
@@ -126,7 +131,8 @@ AMR channels (other CHT values) are not done.
 
 ## Open questions
 
-1. The packet mode (facts 38–43) runs CS-1 on one timeslot. Open: CS-2–4 and EGPRS (the
+1. The packet mode (facts 38–43, 47–48) handles CS-1 through CS-4 on one timeslot.
+   CS-1 and CS-2 have run on gsmnet. CS-3 and CS-4 have host coverage. Open: EGPRS (the
    coding word's other values, the records at 0x432), several timeslots (channels 1–3), the
    access burst records (types 4 and 5) on the PACCH, what words 0x42A–0x431 and 0x247 are,
    and what +0 of the downlink record holds.
