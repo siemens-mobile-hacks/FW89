@@ -344,15 +344,28 @@ and 1 otherwise before starting the traffic channel. This identifies
 the role of PAR3 independently of the mode byte at +1F.
 
 Both schedule pairs span 104 frames. In each 26-frame period the
-per-burst handler A0BAD4D0 runs twelve times. The first schedule
+AMR-only handler A0BAD4D0 is scheduled twelve times. It exits early for mode 8. The first schedule
 (A0C805C2) runs it on odd positions 1–11 and even positions 14–24.
 The second (A0C80762) is one frame later. The four associated
 A0BAE2C8 calls occur at position 13 or 0 respectively. In the paired
 prepare schedules (A0C80692 and A0C80832), the A0B1DD1E monitor
 exclusions are 23–24 for the first and 11–12 for the second. Collection
-skips the corresponding positions two frames later. A stock capture
-of the DSP command for an actual HR call on both subchannels is still
-needed to confirm [the mode mapping](gsm-l1-dsp.md).
+skips the corresponding positions two frames later. For non-AMR HR, A0BB1832
+(`l1_accumulate_half_rate_speech_errors`) reads speech error word 188
+and retains its contribution for possible replacement by A0BB189A.
+A0BAE070 processes the intervening FACCH or speech blocks. These two
+handlers alternate with twelve calls each per 104 frames. A0BAE506
+(`l1_submit_sacch_with_power_and_ta`) prepares SACCH at relative
+position 10 or 23 respectively. A0BAE4AC takes the result at 91 or 0.
+
+The 2026-12-16 two-cell stock run `half1` used `--codecs hr` and
+`stock_check.py --skip sms,gprs --call-seconds 5` with DSP I/O tracing
+on each emulator. Both BSC channels were TCH_H, TN2, subslot 0,
+SPEECH_V1. The call stayed active through the check. EL71 at 33.336769 s
+(PC A0A750D6) and S75 at 35.432445 s (PC A0A5B26E) wrote CHT 9 to
+F600100C, TN 2 to F6001014 and PAR3 0 to F6001018. In `half2`, a VTY
+move to subslot 1 timed out in WAIT_RLL_RTP_ESTABLISH. Neither phone
+issued a second TCH_26 command.
 
 ## Open questions
 

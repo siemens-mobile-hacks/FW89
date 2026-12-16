@@ -277,7 +277,8 @@ add_test(NAME platform.blit COMMAND test_blit)
 
 # Link the production transmit step with a recording DSP. Drop the unrelated receive paths.
 add_executable(test_l1_camp_tx "${SIEGSM}/test/host/platform/test_l1_camp_tx.c"
-	"${SIEGSM}/platform/gsm-l1/l1_camp.c" "${SIEGSM}/platform/gsm-l1/l1_txpower.c"
+	"${SIEGSM}/platform/gsm-l1/l1_camp.c" "${SIEGSM}/platform/gsm-l1/l1_tch.c"
+	"${SIEGSM}/platform/gsm-l1/l1_txpower.c"
 	"${SIEGSM}/platform/gsm-l1/l1_txpwr.c")
 set_target_properties(test_l1_camp_tx PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_l1_camp_tx PRIVATE "${FW89_ROOT}/platform/power"

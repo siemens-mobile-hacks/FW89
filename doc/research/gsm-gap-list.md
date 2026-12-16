@@ -23,7 +23,7 @@ complicate diagnosis. The logs do not establish a common cause.
 | ID | Remaining work | Evidence needed |
 |---|---|---|
 | 17 | Live reassignment | Sustain both links through an in-call timeslot change on each phone, release and return to camp. |
-| 28 | Half-rate speech | Confirm the CHT 9 candidate with a stock trace showing both subchannels, then exercise TCH/H. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
+| 28 | Half-rate speech | Capture subchannel 1 on stock and exercise TCH/H in FW89. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
 | 31 | In-call services | Verify successful DTMF playback and live hold/resume. Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms), call waiting and multiparty calls. |
 | 32 | Other cell broadcast layouts | Add SDCCH/8 timeslot offsets and hopping without losing paging or immediate assignments. Verify skip handling and scheduled broadcasts against the [stock schedule](../hw/gsm-l1.md#layer-1-receive-schedule). |
 
