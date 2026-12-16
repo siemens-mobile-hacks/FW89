@@ -13,19 +13,18 @@ complicate diagnosis. The logs do not establish a common cause.
 | ID | Remaining check | Acceptance |
 |---|---|---|
 | 1 | Intermittent FACCH failures on A5/0 and A5/1 | Sustain and release calls in both directions with zero bad FACCH blocks. Repeat FR and EFR runs to check intermittency. |
-| 18 | Single and multipart SMS redelivery | Confirm the complete GSM-7 and UCS-2 messages in both directions, correct mailbox ordering and persistence after reboot. Reproduce the missing acknowledgement and repeated first segment. |
+| 18 | Single and multipart SMS redelivery | Confirm the complete GSM-7 and UCS-2 messages in both directions, correct mailbox ordering and persistence after reboot. See the [per-segment MSC evidence](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#per-segment-acknowledgement-with-retained-msc-rows). |
 | 18 | [Delivery report return path](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#delivery-report-run) | Observe the MSC mark the original sent and generate the report. Match TP-MR and TP-ST on the sender and retain both entries across reboot. |
-| 35 | [Circuit paging during packet transfer](../gsm.md#35-circuit-paging-while-a-packet-channel-is-active) | Capture a live PACCH page addressed to the phone and its RR response. Check whether a long TBF can outlast the page. |
-| 36 | [Packet access reliability](../gsm.md#36-gprs-capability-during-two-phase-access) | Trace the missing transmissions in the [two-phase repeat](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#two-phase-packet-run). Distinguish missed grants from late assignments. See the separate [one-phase PCU limitation](../emu-gaps/2026-12-16-pcu-one-phase-reservation.md). |
+| 36 | [Packet access reliability](../gsm.md#36-gprs-capability-during-two-phase-access) | Trace EL71 access attempts that never establish PDCH in the [two-phase repeat](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#two-phase-packet-run) and intermittent loss of initial TN2 data grants on S75. See the separate [one-phase PCU limitation](../emu-gaps/2026-12-16-pcu-one-phase-reservation.md). |
 
 ## Implementation and protocol coverage
 
 | ID | Remaining work | Evidence needed |
 |---|---|---|
 | 17 | Live reassignment | Sustain both links through an in-call timeslot change on each phone, release and return to camp. |
-| 28 | Half-rate speech | Sustain FW89 calls on each subchannel and verify release on both boards. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
-| 31 | In-call services | Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms), [call waiting on S75](../gsm.md#call-waiting) and [conference on S75, mixed audio and guest release](../gsm.md#joining-calls). |
-| 32 | Other cell broadcast layouts | Verify SDCCH/8 TN1–3 under paging and access load. Cover unreserved paging blocks and hopping. Verify [whole-page skips](../hw/gsm-l1.md#whole-page-skips-and-schedule-messages-on-el71) on a live multipage broadcast. |
+| 28 | Half-rate speech | Sustain FW89 calls on each subchannel and verify release on both boards. See [DSP fact 59](../hw/gsm-l1-dsp.md) and [active-call clock failures](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#half-rate-and-reassignment-under-clock-loss). |
+| 31 | In-call services | Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms) and the complete [reject, reoffer, answer and retrieve sequence on S75](../gsm.md#call-waiting). |
+| 32 | Other cell broadcast layouts | Verify SDCCH/8 TN1–3 under paging and access load. Cover hopping. Investigate the intermittent [S75 loss on resumption](../gsm.md#broadcast-overlap-and-skip-checks). |
 
 [Idle cell reselection](../gsm.md#idle-cell-reselection) needs live timing
 with simultaneous signals. [SIM network lists](../gsm.md#sim-network-lists)

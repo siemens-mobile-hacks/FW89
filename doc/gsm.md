@@ -19,7 +19,7 @@ revisions tested. No physical handset was tested.
 | Gain and level (11, 25, 27) | The four-pass scan uses EELITE 55, 56, 58 and 285. `l1_dsp_mon_level()` matches EL71 A0A74546. It maps 0xFF80 to zero, preserves other negatives and shifts non-negative readings right by two. Fixed-gain camp levels are marked uncalibrated. See [RF facts 22 and 35](hw/gsm-l1-rf.md). |
 | AFC (4, 26) | The start value uses EEFULL 5439 and 5437 and EELITE 306. At three VCXO temperatures it matched stock on both boards. DSP word 0x57A is a receiver reference. The stock loop runs through A0B2110A and the callback at A8F1D6D8. See [calibration facts 44–46](hw/gsm-l1-calibration.md). |
 | Modulator (20) | `l1_modu_cal` reads the phone’s EELITE 65 at startup and selects the band’s I/Q pair on each rearm. Missing calibration prevents L1 startup. `test_l1_modu_<board>` covers synthetic and donor blocks. See [calibration facts 40–43](hw/gsm-l1-calibration.md). |
-| Transmit power and timing (12, 13) | The single-slot GMSK path uses the band class, ramps from EELITE 1–7 and 15, AM loop from 27 and channel correction. `l1_txpower.c` applies power orders at reporting boundaries. EL71 reflected PCL 7–15 in SDCCH uplink headers. Host tests cover both SDCCH layouts and all eight full-rate slots. Live timing advance was zero. |
+| Transmit power and timing (12, 13) | The single-slot GMSK path uses the band class, ramps from EELITE 1–7 and 15, AM loop from 27 and channel correction. `l1_txpower.c` applies power orders at reporting boundaries. EL71 reflected PCL 7–15 in SDCCH uplink headers. Host tests cover both SDCCH layouts and all eight full-rate slots. The scheduler retains [assignment timing advance](hw/gsm-l1.md#timing-advance-at-dedicated-assignment) from Layer23 through DM EST. Host tests cover nonzero advance, the 0x7F sentinel and SDCCH fallback. Live timing advance was zero. |
 | Shutdown (10) | `hal/src/rf/rf.c` lowers PM_RF2_EN on L1 stop, flight mode and failed start. `test_rf_power` covers both boards. See [RF shutdown](hw/gsm-l1-rf.md#rf-shutdown-on-el71). |
 | Build and diagnostics (9, 22, 23) | The bare build generates `fw89_dsp_stream.h` with `tools/dsp_bundle.py`. NuttX discovers the same L1 source directory as `gsm-l1/run.py` and rejects a missing staged `gsm_l1.c`. GSM-on and GSM-off builds were checked with a scratch source. `fw89 radio` exposes late frame, INT1 and window commit counters from `hal/src/tpu/tpu.c`. See [DSP fact 49](hw/gsm-l1-dsp.md). |
 
@@ -49,6 +49,18 @@ revisions tested. No physical handset was tested.
   TRX clock skew and lost the S75 link. The call ended with cause 47.
   `gsmnet_reassign.py` checks the subscriber on both slots, the old
   channel's counters, both downlinks and release in both directions.
+* **Traffic-channel preparation.** A queued FACCH block waits for the
+  [stock preparation positions](hw/gsm-l1.md#uplink-facch-timing-on-el71)
+  before the driver writes the DSP request. The driver primes and
+  restores the [idle FACCH buffer](hw/gsm-l1.md#idle-facch-buffer-on-el71)
+  without a transmit request. Half-rate subchannel 1
+  omits neighbour monitor preparation on frames 11 and 12 modulo 26.
+  The frame-start handler confirms completed transmissions before
+  submitting queued traffic. At the mid-frame interrupt the driver
+  [acknowledges a partial SACCH period](hw/gsm-l1.md#first-sacch-result-on-a-traffic-channel)
+  without delivering a stale header.
+  Host tests cover all timeslots, both subchannels, requests crossing
+  the hyperframe and cancellation on channel release.
 * **FACCH result timing (1).** The driver acknowledges a speech-only
   opportunity without delivering the buffer. In the paired logs
   `night7-pair`, `night16-efr`, `shift1-tn` and `incall-m2` all clean
@@ -56,6 +68,13 @@ revisions tested. No physical handset was tested.
   `incall-hr0` used only 7, 16 and 24. These are the frames immediately
   preceding the corresponding [stock schedule positions](hw/gsm-l1.md#facch-result-acknowledgement).
   The DSP host test covers the empty, accepted and failed cases.
+* **SACCH orders.** Valid downlink headers update the pending power
+  and timing orders, including during SAPI 3 signalling. At the
+  [stock preparation times](hw/gsm-l1.md#sacch-power-and-timing-orders-on-el71)
+  the driver applies the advance and saves the power level for the next
+  report. It then steps toward the new level. Host tests replay the
+  first power change on each half-rate subchannel. Physical transmit
+  power and nonzero propagation delay still require measurement.
 * **Measurement reports (7).** FR and EFR use speech, FACCH and SACCH
   errors for FULL and SUB quality. RR ranks six permitted neighbours
   with recent system information and known BSIC. All 64 requested
@@ -85,7 +104,10 @@ also occur on A5/0 (1). See [DSP facts 44–45](hw/gsm-l1-dsp.md).
 TCH/F uses TCH_26 with CHT 1 for FR and CHT 2 for EFR (2).
 `gsmnet_cipher.py --packet --calls --codecs efr,fr` negotiated mode 33
 in both directions. Clean runs held 728 frames and cleared normally.
-TCH/H uses CHT 9 with the assigned subchannel in PAR3. The
+TCH/H uses CHT 9 with the assigned subchannel in PAR3. When FACCH
+occupies either [subset window](hw/gsm-l1.md#half-rate-subset-quality-on-el71),
+RXQUAL SUB uses SACCH alone for the entire period. Host tests cover
+both subchannels on every timeslot. The
 [stock captures](hw/gsm-l1.md#half-rate-schedule-selection) confirm
 both subchannels. The paired tests use `--codecs hr` and optionally
 `--hr-subslot 1` to reserve subslot 0 on fixed TCH/H timeslot 2.
@@ -156,14 +178,26 @@ log did not include their destination, so it cannot establish either was
 for S75. [TS 44.060 §7](https://www.etsi.org/deliver/etsi_ts/144000_144099/144060/05.06.00_60/ts_144060v050600p.pdf#page=45)
 allows circuit pages on PACCH during packet transfer.
 
-The decoder now passes these messages to the mobile. Only a matching
-circuit page is retained, for up to five seconds locally. On the first
-serving block after packet release, an ordinary RR setup takes priority.
+In a later S75 call the phone matched PACCH pages at 3943 and 4160.
+The transfer lasted until 5233. The first serving block at 5255 was
+already 1095 frames (about 5.05 seconds) after the last page.
+
+EL71 reports a circuit match immediately to Mobility Management.
+[TS 44.060 §6.1.4](https://www.etsi.org/deliver/etsi_ts/144000_144099/144060/10.13.00_60/ts_144060v101300p.pdf#page=70)
+allows a Class B station to abort packet transfers for a circuit
+response. SieGSM drains scheduled poll replies before releasing both
+directions. The watchdog bounds this wait at 100 GSM frames and
+repeated pages do not restart it. A final downlink acknowledgement
+does not request another uplink transfer. Layer 1 finishes queued
+control blocks before restoring the common control channel.
+Queued LLC data waits while the circuit connection is pending or
+active. On the first serving block an ordinary RR setup takes priority.
 Otherwise the subscriber, location and serving cell are checked again
-before RR starts the requested access. An ongoing TBF is allowed to
-finish. A long transfer can still outlast the page. `osmocom.packet_page`
-injects encoded control blocks with mixed page types and both identity
-forms.
+before RR starts the requested access. A five-second local limit
+discards stale pages. The first idle BCCH lets the packet stack resume.
+`osmocom.packet_page` exercises mixed page types and both identities.
+`osmocom.rlcmac_circuit_page` keeps an unrelated transfer active,
+then checks release, deferral and resumption for a matched page.
 
 `gsmnet_access.py --no-build --page el71` (or `--page s75`) uses the
 isolated MSC to page the selected test subscriber during a downlink
@@ -171,6 +205,22 @@ TBF. The handset must take the saved PACCH page and confirm a RACH
 before another packet channel opens. The MSC accepted paging response
 counter must advance by exactly one. An ordinary CCCH page or a dropped
 access by itself cannot pass this test.
+
+In the first EL71 run the PCU scheduled a page for the assigned TMSI
+at frame 3245 on TN2. The packet channel ended at 4357, a RACH was
+confirmed at 4710 and the MSC accepted one response. No handset trace
+identified this as the pending PACCH page. The same PCU block decodes
+and matches in `osmocom.packet_page`. A repeated CCCH page remains
+a possible explanation for the live response.
+
+After the joint release change, both targeted runs passed on 6834a5e.
+EL71 matched the TN2 page at frame 13710, left PDCH at 13719 and
+confirmed RACH at 13733. S75 matched at 2734, left PDCH at 2746 and
+confirmed RACH at 2772. RR accepted the requests after 70 and 100 ms
+respectively. In each isolated run the MSC counter advanced from zero
+to one. The paired full-rate test also rang S75 after a matched page
+and the call cleared on both sides with cause 16. EL71 recorded three
+bad FACCH results, so this run failed the strict voice criterion.
 
 ### 36. GPRS capability during two-phase access
 
@@ -236,6 +286,32 @@ later indication for the same slot. The queued LLC data triggers fresh
 access once Layer 1 confirms CCCH readiness. The host tests
 `osmocom.rlcmac_sba_late` and `osmocom.rlcmac_sba_exact` replay that
 assignment. Only the missed block should trigger another RACH.
+
+With SieGSM 4910ccd, both phones completed two-phase packet activation.
+EL71 sent the request at 2561 and acknowledged at 2604. S75 sent at
+2556 and acknowledged at 2600. Both PCUs granted TN2 and both tunnels
+came up. The strict timing test failed on one S75 mid-frame deadline.
+
+Another repeat delivered the CCCH assignment at frame 2556 for
+EL71's single block at 2556 and at 3372 for S75's block at 3371.
+Neither transfer requested uplink scheduling. No transmit indication
+could release that wait. The assignment handler now releases the
+expired reservation immediately. `osmocom.rlcmac_sba_same` and
+`osmocom.rlcmac_sba_past` verify that no scheduling indication is
+needed and that a fresh RACH waits for CCCH readiness.
+
+The 051eea6 paired run passed the strict test. EL71 requested at 2556
+and acknowledged at 2600. S75 requested at 3150 and acknowledged at
+3193. The PCUs granted TN2, both PDP contexts activated and both
+interfaces were running with zero late-frame, mid-frame or commit
+counts. The first TN2 scheduling indications came 13 frames after
+the dynamic starting times. Those grants remained usable.
+
+A separate EL71 paging run on the same images exercised both late
+CCCH cases. The phone released block 2556 received at 2556, sent
+a new RACH at 2921, released block 2985 received at 3015 and obtained
+a usable reservation at 3150 after a RACH at 3074. The phone then
+activated its PDP context without a restart.
 
 #### One-phase assignment
 
@@ -308,11 +384,41 @@ blocks and a nine-multiframe paging period on both cells. It checks
 the active BSC configuration and the recorded CBCH frame numbers,
 including failed decodes, for overlap with either possible page.
 
+With SieGSM 4910ccd, both phones passed this TN1 test on 2026-12-16.
+EL71 received serial 16402 at frames 13064/13115/13166/13217 and S75
+received 16401 at 13880/13931/13982/14033. All eight CRCs were clean.
+Neither handset logged a CBCH block in a protected paging multiframe.
+
+On 051eea6, the same unreserved check passed on TN2. EL71 received
+16402 and S75 received 16401. On TN3 EL71 received 16402. S75 logged
+four clean blocks starting at 15920 and ending at 16073, then a search
+at 16123 before the next mailbox read. The old sync handler cleared
+the latest bulletin even on a failed search.
+
+The [stock delivery path](hw/gsm-l1.md#broadcast-payload-lifetime-on-el71)
+copies the payload out of the receive buffer. For the SieGSM read API,
+a search now discards unfinished blocks and pages while preserving
+the latest complete message. A change in the SI3 cell identity or
+location area, invalid or changed SI4 channel, new subscription list
+or radio shutdown clears the message. With c8846fa the unreserved
+TN3 test passed on both phones, EL71 receiving 16402 and S75 16401.
+
 `gsmnet_cbch.py --no-build --multipage` sends two one-shot pages on
 an unsubscribed topic, then two subscribed pages. The first rejected
 header must be followed by a 408-frame page with no receive attempts
 and two complete four-block sequences beginning 816 and 1224 frames
 after that header. Both subscribed texts must match.
+
+In the first paired run EL71 rejected the first header at 5744, skipped
+6152 and read complete pages at 6560 and 6968. S75 saw the header at
+8600, skipped 9008 and logged only the last block of the 9416 page at
+9569. Its following page at 9824 was complete. This does not establish
+why the first three blocks were missing.
+
+The paired repeat on 051eea6 passed on both boards. EL71 rejected
+5336, skipped 5744 and decoded full pages starting at 6152 and 6560.
+S75 rejected 7784, skipped 8192 and decoded full pages at 8600 and
+9008. Each handset returned both subscribed texts in order.
 
 ## Cell broadcast on SDCCH/8
 
@@ -412,6 +518,44 @@ slot 2 preserved its unread flag. The handset mailbox stayed empty and
 all card records matched the initial fixture. The keypad walk opened
 Messages, advanced to the last text and returned to the mailbox. See
 [SIM messages](sms-dat.md#sim-messages) for reproduction and limits.
+
+### Paging and access while subscribed to CBCH
+
+Run `third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 1 --loaded`
+on the isolated two-cell test network. Repeat with 2 and 3. The
+`gsmnet-cbch-loaded-tn1`, `gsmnet-cbch-loaded-tn2` and
+`gsmnet-cbch-loaded-tn3` cases in `scripts/check.sh` run separately.
+
+Each phone reads an initial broadcast with no reserved AGCH blocks and
+a nine-multiframe paging period. While the subscription remains active,
+the MSC pages that subscriber. The check requires a CCCH page in its
+normal or extended position, a paging RACH and an Immediate Assignment
+matching the access value and reduced request frame number. SAPI 0 must
+establish and release and the MSC must count one accepted paging response.
+After release the BSC changes the serial and text. Four clean blocks
+and the new mailbox contents must follow.
+
+The debug trace also has to show a successful CCCH block-zero read in
+a protected multiframe that overlaps a possible CBCH receive window.
+Any CBCH attempt in a protected multiframe fails the test, including
+failed decodes. Synthetic tests cover these checks. The loaded runs
+require fresh debug images and a separate live result.
+
+### Paired SMS acknowledgement checks
+
+The disposable network retains delivered messages with
+`database delete-delivered 0` in the MSC's `smsc` section. The paired
+SMS test records the latest database ID before each submission. It
+requires one new original row per part for the exact sender and recipient,
+each with a `sent` timestamp. Earlier rows and report rows cannot satisfy
+this check. For delivery reports it uses the same acknowledged row's
+TP-MR and checks TP-SRR. The handset contents, reboot and MSC counter
+checks still apply. The test reads only the local `build/gsmnet/sms.db`.
+
+Synthetic host fixtures cover stale rows, wrong peers, a missing second
+acknowledgement, report rows and duplicate submissions. Earlier live
+results below predate this check. The counter alone can advance during
+a failed delivery.
 
 ### Alphanumeric SMS sender on EL71 and S75
 
@@ -568,6 +712,12 @@ On 2026-12-16 with `--first s75 --a5 1 --trace-meas`, EL71 declined
 for another 728 GSM frames and cleared with cause 16. S75 reported
 13 bad FACCH blocks, stopping the test before the reverse direction.
 
+In the b02ddf1 run with `--first el71`, S75 rejected 1002 and
+returned to the original call, then showed the second offer.
+BTS 0 reported a stale clock at 6917 and S75 failed the next SACCH
+at 6980. The test did not observe the second answer. A separate
+conference run verified S75 could answer and hold the first call.
+
 ### Joining calls
 
 For one active and one held participant, `fw89_telephony_join` invokes
@@ -590,7 +740,14 @@ original call to continue. On 2026-12-16 EL71 accepted 1002 while
 1001 was held and reached conference after the matching result.
 Both BTS processes restarted and the original leg dropped. Neither
 recording confirmed both tones. Host tests validate the mixed payloads
-independently. Live audio and guest release remain open.
+independently.
+
+With b02ddf1 and `--first el71 --conference --trace-meas`, S75
+answered 1002 while talking to 1000 and entered conference. Both
+recordings contained both tones during 728 frames of active speech.
+After the guest left, S75 returned to 1000 for another 728 frames.
+Both handsets cleared with cause 16. The strict call check still
+failed with nine bad FACCH results on EL71 and four on S75.
 
 ### Registration during a call
 

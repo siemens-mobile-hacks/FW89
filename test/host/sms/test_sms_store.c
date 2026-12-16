@@ -374,11 +374,79 @@ static void reports(void) {
 	assert(!telephony_sms_delete(id));
 }
 
+/* Match the two texts and mailbox orders in gsmnet_sms.py --multipart.
+ * A separate process reopens the committed records without the live index. */
+static void paired_messages(bool reply, bool reboot) {
+	char latin[162], cyrillic[160] = "";
+	memset(latin, 'A', 146);
+	strcpy(latin + 146, "Hello^[]{}~");
+	for (unsigned i = 0; i < 12; i++)
+		strcat(cyrillic, "Привет");
+	const char *texts[] = {latin, cyrillic};
+	telephony_sms_start();
+	if (!reboot) {
+		tx = radio = true;
+		for (unsigned i = 0; i < 2; i++) {
+			if (i == reply) {
+				uint32_t id;
+				assert(!telephony_sms_submit("+1001", texts[i], 2, &id));
+				assert(last.udhi && last.data[6] == 1 && last.udl == (i ? 139 : 159));
+				result(id, 0);
+				assert(last.udhi && last.data[6] == 2 && last.udl == (i ? 19 : 20));
+				result(id, 0);
+				continue;
+			}
+			struct siegsm_sms_data parts[SIEGSM_SMS_PARTS];
+			assert(siegsm_sms_split(texts[i], 0x1234, parts) == 2);
+			uint8_t sca[] = {0x91, 0x21};
+			uint8_t pdu[155] = {0x40, 4, 0x91, 0x01, 0x10, 0, 0,
+			        0x62, 0x21, 0x61, 0, 0, 0, 0};
+			for (unsigned j = 0; j < 2; j++) {
+				const struct siegsm_sms_data *part = &parts[j];
+				pdu[6] = part->dcs;
+				pdu[14] = part->udl;
+				size_t n = i ? part->udl : (7 * part->udl + 7) / 8;
+				memcpy(pdu + 15, part->data, n);
+				assert(!receive(sca, sizeof(sca), pdu, 15 + n));
+			}
+		}
+	}
+	struct telephony_sms m;
+	assert(telephony_sms_get(2, &m) == -ENOENT);
+	for (unsigned i = 0; i < 2; i++) {
+		assert(!telephony_sms_get(reboot ? 0 : i, &m));
+		assert(!strcmp(m.text, texts[1 - i]) && !strcmp(m.number, "+1001"));
+		assert(m.state == (i == reply ? TELEPHONY_SMS_INBOX : TELEPHONY_SMS_SENT));
+		assert(m.unread == (i == reply));
+		if (reboot)
+			assert(!telephony_sms_delete(m.id));
+	}
+	if (reboot) {
+		assert(!submitted && telephony_sms_get(0, &m) == -ENOENT);
+		assert(!unlink(SMS_DAT_PATH) && !rmdir(SMS_FOLDER) && !rmdir(SMS_SYSTEM));
+		assert(!rmdir(SMS_DIR));
+	}
+}
+
+static void paired_reboot(void) {
+	for (unsigned i = 0; i < 4; i++) {
+		pid_t child = fork();
+		assert(child >= 0);
+		if (!child) {
+			paired_messages(i / 2, i % 2);
+			_exit(0);
+		}
+		int status;
+		assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+	}
+}
+
 int main(void) {
 	char path[] = "store-XXXXXX";
 	assert(mkdtemp(path) && chdir(path) == 0);
 	card();
 	card_parts();
+	paired_reboot();
 	legacy();
 	pid_t child = fork();
 	assert(child >= 0);

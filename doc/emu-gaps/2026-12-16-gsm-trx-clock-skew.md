@@ -181,3 +181,52 @@ on both devices and EL71 outgoing dialling. Both BTS logs recorded
 `TRX clock skew too high`. S75 never reported an incoming call and
 EL71 ended with cause 47. This run did not reach SMS submission and
 does not test the SACCH queue fix.
+
+### Per-segment acknowledgement with retained MSC rows
+
+Run each command alone with the paired debug builds and the local
+test network prerequisites. Inspect the SMS database before starting
+the next test, since the network creates a fresh database.
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --multipart
+```
+
+Using the f3941b4 test with 6834a5e images, EL71 reported a sent
+message and S75 read the correct single text. The MSC still had a null
+sent timestamp for row 1. The two BTS logs recorded two and seven
+TRX clock skew shutdowns. The multipart run recorded seven and three.
+The MSC retained two rows for reference 1, with headers
+`06 08 04 00 01 02 01` and `06 08 04 00 01 02 02`. Both sent timestamps
+were null. The first row had five delivery attempts and the second
+had zero. The S75 mailbox returned the same 151-character prefix
+under three record IDs. Segment two was never attempted, so the run
+cannot test reassembly of two received segments.
+
+With b02ddf1, after correcting the single MM release and RP reference
+checks, the same single-text run still delivered the full text to S75
+but left the MSC sent timestamp null. Both cells again restarted for
+clock skew. The isolated relay tests and this network result measure
+different stages.
+
+### Half-rate and reassignment under clock loss
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --codecs hr --trace-meas
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --codecs hr --trace-meas --hr-subslot 1
+python3 third_party/siegsm/test/emu/gsmnet_reassign.py --no-build
+```
+
+With 6834a5e both phones reached active speech on TN2 on each half-rate
+subchannel. Both runs lost the call before the planned release. On
+subchannel 0 BTS 0 reported a stale clock at FN 5218, 389352 µs late.
+On subchannel 1 BTS 0 reported FN 6472, 573898 µs late, and BTS 1
+reported FN 6581, 276609 µs late. All three reports caused shutdown.
+EL71 already had a failed SACCH at 4692 and 6369 respectively. The
+shutdowns explain loss of service but do not establish the cause of
+the first failed block.
+
+The reassignment test established both TN2 links. BTS 0 stopped at a
+stale FN 6157, 672291 µs late. S75 recorded cause 47 and neither phone
+logged a new slot. This run did not exercise the switch itself.
