@@ -27,13 +27,14 @@ public final class Png {
 		boolean hasTrans = false;
 		int transColor = 0;
 		byte[] alphaTable = null;
-		ByteStream idat = new ByteStream();
+		byte[] zdata = d;
+		int zoff = 0, zlen = 0;
 		boolean iend = false;
 		while (pos + 8 <= end && !iend) {
 			int length = u32(d, pos);
 			int type = u32(d, pos + 4);
 			int p = pos + 8;
-			if (length < 0 || p + length + 4 > end)
+			if (length < 0 || length > end - p - 4)
 				throw new IOException("bad chunk");
 			switch (type) {
 				case 0x49484452: /* IHDR */
@@ -65,7 +66,19 @@ public final class Png {
 					}
 					break;
 				case 0x49444154: /* IDAT */
-					idat.write(d, p, length);
+					/* Most images have just one IDAT. Borrow that slice until
+					   another chunk actually needs joining. */
+					if (zlen == 0) {
+						zoff = p;
+					} else if (length != 0) {
+						if (zdata == d) {
+							zdata = new byte[zlen + end - p - 4];
+							System.arraycopy(d, zoff, zdata, 0, zlen);
+							zoff = 0;
+						}
+						System.arraycopy(d, p, zdata, zlen, length);
+					}
+					zlen += length;
 					break;
 				case 0x49454e44: /* IEND */
 					iend = true;
@@ -79,13 +92,13 @@ public final class Png {
 			throw new IOException("bad size");
 		/* The zlib stream of the IDAT chunks: a 2-byte header, then the deflate blocks and an
 		   Adler-32 that is not checked. */
-		byte[] zdata = idat.buf;
-		if (idat.size < 6 || (zdata[0] & 0x0f) != 8 || ((zdata[0] << 8) | zdata[1] & 255) % 31 != 0)
+		if (zlen < 6 || (zdata[zoff] & 0x0f) != 8 ||
+		        ((zdata[zoff] << 8) | zdata[zoff + 1] & 255) % 31 != 0)
 			throw new IOException("bad zlib");
 		boolean anyAlpha = color == 4 || color == 6 || alphaTable != null || hasTrans;
 		Image fast = Image.fw89Blank(w, h);
-		int r = Native.pngDecode(zdata, idat.size, w, h, depth, color, interlace, palette,
-		        alphaTable, hasTrans, transColor, fast.px);
+		int r = Native.pngDecode(zdata, zlen, w, h, depth, color, interlace, palette,
+		        alphaTable, hasTrans, transColor, fast.px, zoff);
 		if (r >= 0) {
 			fast.fw89PngAlpha(r, anyAlpha);
 			return fast;
@@ -93,7 +106,9 @@ public final class Png {
 		fast = null;
 		int[] px = new int[w * h];
 		boolean[] alpha = new boolean[1];
-		Inflater z = new Inflater(idat.toByteArray(), 2);
+		byte[] compressed = new byte[zlen];
+		System.arraycopy(zdata, zoff, compressed, 0, zlen);
+		Inflater z = new Inflater(compressed, 2);
 		int channels = color == 0 ? 1 : color == 2 ? 3 : color == 3 ? 1 : color == 4 ? 2 : 4;
 		if (interlace == 0) {
 			scanlines(z, px, w, h, w, 0, 0, 1, 1, depth, color, channels, palette, alphaTable,
@@ -225,28 +240,4 @@ public final class Png {
 			cur = t;
 		}
 	}
-
-	/* A growing byte array. */
-	static final class ByteStream {
-		byte[] buf = new byte[4096];
-		int size;
-
-		void write(byte[] d, int off, int len) {
-			if (size + len > buf.length) {
-				byte[] n = new byte[Math.max(buf.length * 2, size + len)];
-				System.arraycopy(buf, 0, n, 0, size);
-				buf = n;
-			}
-			System.arraycopy(d, off, buf, size, len);
-			size += len;
-		}
-
-		byte[] toByteArray() {
-			byte[] out = new byte[size];
-			System.arraycopy(buf, 0, out, 0, size);
-			return out;
-		}
-	}
-
-
 }

@@ -118,5 +118,6 @@ public final class Native {
 	/* The pixels of a PNG (fw89.midp.Png) from its IDAT chunks' zlib stream: bit 0 for alpha 0,
 	   bit 1 for partial alpha, negative for Java fallback. */
 	public static native int pngDecode(byte[] zdata, int zlen, int w, int h, int depth, int color,
-	        int interlace, int[] palette, byte[] trns, boolean hasTrans, int transColor, int[] px);
+	        int interlace, int[] palette, byte[] trns, boolean hasTrans, int transColor, int[] px,
+	        int zoff);
 }

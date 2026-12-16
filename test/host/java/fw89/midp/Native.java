@@ -490,7 +490,8 @@ public final class Native {
 
 	/* The host decodes PNGs with fw89.midp.Png's own Java path. */
 	public static int pngDecode(byte[] zdata, int zlen, int w, int h, int depth, int color,
-	        int interlace, int[] palette, byte[] trns, boolean hasTrans, int transColor, int[] px) {
+	        int interlace, int[] palette, byte[] trns, boolean hasTrans, int transColor, int[] px,
+	        int zoff) {
 		return -1;
 	}
 }

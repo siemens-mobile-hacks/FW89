@@ -2476,6 +2476,9 @@ extern "C"
 
         bit_buf = num_bits = dist = counter = num_extra = r->m_zhdr0 = r->m_zhdr1 = 0;
         r->m_z_adler32 = r->m_check_adler32 = 1;
+        /* FW89: table 2 has at least four lengths in a dynamic block. Reserve 1
+           for fixed tables already built in this stream, 0 for a fresh stream. */
+        r->m_table_sizes[2] = 0;
         if (decomp_flags & TINFL_FLAG_PARSE_ZLIB_HEADER)
         {
             TINFL_GET_BYTE(1, r->m_zhdr0);
@@ -2541,10 +2544,17 @@ extern "C"
             }
             else
             {
-                if (r->m_type == 1)
+                if ((r->m_type == 1) && (r->m_table_sizes[2] == 1))
+                {
+                    /* FW89: skip the table construction loop. Stored blocks
+                       leave both tables intact, dynamic blocks reset size 2. */
+                    r->m_type = (mz_uint32)-1;
+                }
+                else if (r->m_type == 1)
                 {
                     mz_uint8 *p = r->m_code_size_0;
                     mz_uint i;
+                    r->m_table_sizes[2] = 1;
                     r->m_table_sizes[0] = 288;
                     r->m_table_sizes[1] = 32;
                     TINFL_MEMSET(r->m_code_size_1, 5, 32);

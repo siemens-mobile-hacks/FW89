@@ -201,6 +201,9 @@ list(APPEND FW89_ARM_CODE fw89_ffmpeg)
 # services/mediad includes it): ARM code is smaller than Thumb-1 for it, and faster.
 list(APPEND FW89_ARM_CODE fw89_jpeg)
 
+# ARM tinfl cuts game PNG startup time even with Thumb code elsewhere.
+list(APPEND FW89_ARM_CODE fw89_miniz)
+
 fw89_add_layer_dirs("lib/*" lib)
 fw89_add_layer_dirs("services/*" services)
 fw89_add_layer_dirs("sdk" sdk)

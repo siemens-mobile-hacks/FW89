@@ -6,10 +6,14 @@ Archive:   https://github.com/richgel999/miniz/releases/download/3.1.2/miniz-3.1
 Fetched:   2026-12-11
 Files:     miniz.c (SHA-256 e2c1aeb66eef9191d8c3feb164db2def2335a61d039bf04ed849f6b042433b30),
            miniz.h (b53b62ed122e559b8f679e3cb787a0b0035fe87a58f909da0e44931678f4e85f): the
-           release's amalgamation, unchanged; LICENSE
+           release's amalgamation before local changes, and LICENSE
 License:   MIT, see LICENSE
 
-Local changes: none. FW89 uses only its streaming inflate (tinfl) for the PNG decoder of
-services/mediad/src/picture/png.c: compiled with MINIZ_NO_STDIO, MINIZ_NO_ARCHIVE_APIS,
-MINIZ_NO_DEFLATE_APIS, MINIZ_NO_ZLIB_APIS, MINIZ_NO_TIME, MINIZ_NO_MALLOC and NDEBUG (about
-4.8 KB of Thumb code).
+Local changes: tinfl_decompress in miniz.c reuses existing fixed Huffman tables
+within a stream until a dynamic block replaces them. See the FW89 comments and
+doc/spikes/2026-12-16-j2me-startup.md.
+
+FW89 uses only tinfl for services/mediad/src/picture/png.c (streaming) and
+services/java/src/inflate.c (PNG and ZIP). Compiled with MINIZ_NO_STDIO,
+MINIZ_NO_ARCHIVE_APIS, MINIZ_NO_DEFLATE_APIS, MINIZ_NO_ZLIB_APIS, MINIZ_NO_TIME,
+MINIZ_NO_MALLOC and NDEBUG.

@@ -401,9 +401,8 @@ static inline int sample(const uint8_t *row, int i, int depth) {
 		return row[i];
 	if (depth == 16)
 		return row[i * 2];
-	int per = 8 / depth, mask = (1 << depth) - 1;
-	int shift = 8 - depth * (i % per + 1);
-	return row[i / per] >> shift & mask;
+	int bit = i * depth, mask = (1 << depth) - 1;
+	return row[bit >> 3] >> (8 - depth - (bit & 7)) & mask;
 }
 
 /* A sample as 0..255 (16-bit ones are already their high byte). */
@@ -424,6 +423,18 @@ int gfx_png_pass(uint8_t *data, size_t len, size_t *pos, int32_t *px, int w, int
 	size_t row_bytes = ((size_t)row_width * channels * depth + 7) >> 3;
 	int bpp = channels * depth >> 3;
 	int alpha = 0;
+	/* Combine PLTE and tRNS once per pass. Unspecified colours stay black,
+	 * unspecified alpha values opaque. Only indices in use affect alpha. */
+	uint32_t colors[256];
+	if (color == 3) {
+		if (depth != 1 && depth != 2 && depth != 4 && depth != 8)
+			return -1;
+		for (int i = 0; i < (1 << depth); i++) {
+			uint32_t a = trns && i < ntrns ? trns[i] : 255;
+			uint32_t rgb = palette && i < npal ? (uint32_t)palette[i] : 0;
+			colors[i] = (a << 24) | (rgb & 0xffffff);
+		}
+	}
 	const uint8_t *prev = NULL;
 	if (bpp < 1)
 		bpp = 1;
@@ -465,12 +476,9 @@ int gfx_png_pass(uint8_t *data, size_t len, size_t *pos, int32_t *px, int w, int
 			uint32_t p;
 			int s = i * channels;
 			if (color == 3) {
-				int idx = sample(cur, s, depth);
-				uint32_t a = trns && idx < ntrns ? trns[idx] : 255;
-				p = palette && idx < npal ? (uint32_t)palette[idx] : 0xff000000u;
-				p = a << 24 | (p & 0xffffff);
-				if (a != 255)
-					alpha |= a ? 2 : 1;
+				p = colors[sample(cur, i, depth)];
+				if (p >> 24 != 255)
+					alpha |= p >> 24 ? 2 : 1;
 			} else if (color == 0) {
 				uint32_t g = level(sample(cur, s, depth), depth);
 				p = 0xff000000u | g << 16 | g << 8 | g;

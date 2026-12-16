@@ -197,7 +197,7 @@ about twice the box a side.
 |---|---|---|---|---|
 | JPEG | libjpeg-turbo 3.2.1, its decoder (D76's amendment) | IJG | ARM code, the image +87 KB net (TJpgDec and stb's JPEG gone) | baseline, extended and progressive, Huffman and arithmetic coded, any sampling, restart markers, greyscale, YCbCr, RGB, CMYK and Adobe's inverted CMYK; scaled to the smallest M/8 (1/8-8/8) that covers the box while decoding, with the fast integer IDCT and plain (not "fancy") upsampling, which the box filter after it averages away; Exif orientation. Not 12-bit, lossless or hierarchical JPEG |
 | BMP, TGA, PNM | stb_image 2.34 | MIT or public domain | 8.2 KB (its BMP, TGA and PNM) | whole |
-| PNG | FW89's own on miniz 3.1.2's tinfl | MIT | 3.0 KB + 4.2 KB | every colour type and depth, tRNS, rows streamed; Adam7 whole |
+| PNG | FW89's own on miniz 3.1.2's tinfl | MIT | 3.0 KB + 8.2 KiB (ARM tinfl shared with Java) | every colour type and depth, tRNS, rows streamed; Adam7 whole |
 | GIF | FW89's own (`gif.c`, D76 amended 2026-12-11) | MIT | 3.6 KB (stb's GIF gone) | frames, transparency, disposal 1-3, local palettes, interlacing; a still's rows streamed (an interlaced one in bands of 1 MB, the file read once a band); an animation on one RGB565 canvas of its size (4 MP at most) |
 | WebP | SimpleWebP | BSD-3-Clause | 25.8 KB | lossy (via its YUV planes), lossless, alpha; not animated |
 | BMP, TGA, PNM (P5, P6) | stb_image | | (above) | whole |
