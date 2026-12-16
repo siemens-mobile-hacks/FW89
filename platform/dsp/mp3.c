@@ -104,28 +104,31 @@ static int prepare(const int32_t *blocks, const int32_t *window, uint32_t epoch)
 }
 
 static int run(int16_t *pcm, int channels) {
-	for (int slot = 17; slot >= 0; slot--) {
+	enum { GROUP = 9 };
+	_Static_assert(GROUP * SAMPLES <= STAGE_WORDS, "MP3 output group");
+	for (unsigned first = 0; first < 18; first += GROUP) {
+		uint16_t params[2 * GROUP];
+
+		for (unsigned i = 0; i < GROUP; i++) {
+			params[2 * i] = FW89_DSP_MP3_BLOCKS + (17 - first - i) * BLOCK_WORDS;
+			params[2 * i + 1] = FW89_DSP_MP3_OUT + i * SAMPLES;
+		}
 		if (!available(mp3.epoch) || !dsp_staging_enter())
 			return -ENOTSUP;
-		const uint16_t params[] = {FW89_DSP_MP3_BLOCKS + slot * BLOCK_WORDS};
-		while (hal_sem_timedwait(&dsp_codec_done, 0))
-			; /* Drain any late completion after a timeout. */
 		uint64_t start = hal_time_us();
-		int ret = dsp_pipe_command(
-		        DSP_PIPE_CONFIG, DSP_CMD_MP3_WINDOW, params, 1, NULL, 0, &dsp_codec_done);
+		int ret = dsp_codec_group(DSP_CMD_MP3_WINDOW, params, 2, GROUP);
 		uint32_t us = (uint32_t)(hal_time_us() - start);
 		mp3.stats.wait_us += us;
 		if (us > mp3.stats.max_slice_us)
 			mp3.stats.max_slice_us = us;
-		if (ret == 0)
-			hal_dsp_shared_read(SHARED, mp3.words, SAMPLES);
+		if (!ret)
+			hal_dsp_shared_read(SHARED, mp3.words, GROUP * SAMPLES);
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
-		mp3.stats.slices++;
-		unsigned first = (unsigned)(17 - slot) * 32;
-		for (unsigned i = 0; i < SAMPLES; i++)
-			pcm[(first + i) * channels] = (int16_t)mp3.words[i];
+		mp3.stats.slices += GROUP;
+		for (unsigned i = 0; i < GROUP * SAMPLES; i++)
+			pcm[(first * SAMPLES + i) * channels] = (int16_t)mp3.words[i];
 	}
 	return available(mp3.epoch) ? 0 : -ENOTSUP;
 }

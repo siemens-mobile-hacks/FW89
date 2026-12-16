@@ -71,7 +71,8 @@ static struct {
 static void run_done(int irq, void *arg) {
 	(void)irq;
 	(void)arg;
-	hal_sem_post(&dsp_codec_done);
+	if (!dsp_codec_next())
+		hal_sem_post(&dsp_codec_done);
 }
 
 int dsp_flac_init(void) {

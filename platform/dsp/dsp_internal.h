@@ -92,4 +92,10 @@ extern hal_sem_t dsp_codec_done;
 int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n);
 void dsp_mp3_invalidate(bool reset);
 void dsp_aac_reset(void);
+/* The IRQ handler tries another command, posting the completion semaphore
+ * when the group ends. Submit with the codec lock, power and staging held.
+ * All count commands share an ID and take width consecutive parameter words.
+ * Each command writes its results to a separate part of the staging area. */
+bool dsp_codec_next(void);
+int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigned count);
 bool dsp_codecs_ready(void);
