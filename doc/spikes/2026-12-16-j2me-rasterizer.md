@@ -174,3 +174,72 @@ combination of multiplication. No Float.floatToIntBits differences.
 A combined lane replay displayed 162 frames in 11,276 ms (14.3 fps)
 while Java submitted 241 writes. Displayed rate and application render
 rate diverge once the display consumes fewer frames than submitted.
+
+## Follow-up lane runs and interpolation
+
+Four further control/quarter-arc pairs completed the lane sequence.
+The controls showed 11.5, 11.6, 11.6 and 9.9 displayed fps. The arc
+trial showed 14.2, 14.0, 14.2 and 14.3. None of these eight launches
+reproduced the marking fault. A second combined run displayed 162
+frames and submitted 243 writes in 11,381 ms.
+
+R15 samples in the combined immediate scene put 199 in triangle and
+308 in modulated_span. The world scene put 214 in triangle, 132 in
+m3g_background and 102 in modulated_span. Triangle setup rebuilt
+values for unused and constant channels on each row. Keep a list of
+varying channels per triangle, resetting depth even if constant because
+the depth offset modifies it. A second specialization passes a constant
+texture count through the perspective subdivision code for the
+single-modulate case. The last segment needs no endpoint division
+when only one pixel remains.
+
+| Experiment | Image | Immediate fps | World fps |
+| --- | --- | --- | --- |
+| Combined through matrices | `10e10c4fa044` | 10.3 | 12.7 |
+| Active and constant channels | `29777ce94fa3` | 11.0 | 13.5 |
+| Also specialize single modulated segments | `14cce03e5570` | 12.7 | 13.9 |
+| Reuse scaled rows alone | `f1cc2300769e` | 10.2 | 12.9 |
+| All three, including one-pixel shortcut | `83c0ede27945` | 11.9 | 14.2 |
+
+An equivalent active-list probe got 11.0/13.8. Active-list only
+gave 10.8/13.1, constant channels only 10.9/13.3. A short-segment
+reciprocal table with exact remainder correction gave 11.4/13.9
+with the active list. After specializing segments it gave 12.1/13.9,
+below the simpler version. Keeping the segment specialization in a
+separate function gave 12.4/14.1 and grew the image by 128 bytes.
+These are single emulator trials and small differences may reflect
+code placement. All scene hashes matched. The final image also passed
+java_m3g and displayed 155 bowling frames with 256 Java writes over
+11,327 ms.
+
+For a scaled background, reuse the preceding row only when it samples
+the same source row and the source is distinct. The world scene uses
+an 8 × 8 repeating image with a 16 × 16 crop at 128 × 128. The separate
+background probe fell from 2,330 to 2,000 ms. Scaled rows took 370/370
+ms vs 490/480. Leaving the helper inline gave 2,040 ms and forcing it
+inline gave 2,090 ms. The pixel hash stayed -251849712. The sanitized
+random background comparison and the new destination-alpha test passed.
+
+Besides the 50,000 scanline comparisons, a temporary C differential
+test seeded with 0x5fee3b ran 50,000 randomized projected triangles
+against the combined control. Cases include zero, one and two textures,
+perspective, flat and varying colors, degenerate and clipped triangles,
+fog, depth, alpha and blending. Address and undefined-behavior sanitizers
+passed. Color and depth buffers on 36 × 23 targets retained SHA-256
+`c82df75a0b24807b09c869e14bad97f84d60acb5e54e70b19b927b1f303da120`.
+
+## NuttX rebuild discovery
+
+Real Football 2007 (`bbdfa5013063`) at team selection put 348 of 2,000
+samples in __udivmoddi4 and 182 in JVMScheduler::wake_up_timed_out_sleepers.
+The incremental EL71 export underlying the controls in this note had
+retained a scheduler object built with -Os before the Make.defs change
+in 56ac4e33. Changing the flags refreshed the export but left the old
+object in its build tree. The module's DW_AT_producer and a call to
+__aeabi_ldivmod confirmed this. The above comparisons all reused the
+same object, including the variants labelled as combined.
+
+76481750 hashes Make.defs with NuttX configuration inputs. Building
+the existing tree without forcing a clean rebuild selected a fresh tree
+and the regenerated clock_systime_timespec object recorded -Os -O2.
+Its ARM code uses UMULL at offsets 0x44 and 0x78, with no division call.
