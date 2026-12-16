@@ -49,7 +49,7 @@ Each one starts the network itself and must run alone (the network's ports are f
 | 15 | Speech: the emulator's microphone is silent, so no call carries sound | – | – | blocked in the emulator ([microphone-input-silent](../emu-gaps/2026-12-06-microphone-input-silent.md)); the physical microphone and earpiece need the owner |
 | 16 | AMR calls drop in the emulator on the stock phones too | – | – | blocked in the emulator ([amr-call-radio-link-timeout](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)) |
 | 17 | TCH reassignment used the requested slot when undoing the old offset. L1 now tracks the applied slot through release and cancels pending restarts on shutdown. | `l1_tch.c`, `test_l1_tch` | The host test failed before the fix on a move from TN2 to TN5. It now passes that move, same-slot restart, cancellation and immediate shutdown. | partial, live in-call reassignment untested |
-| 18 | SMS: no EF-SMS, multipart, delivery reports, alphanumeric senders | telephony-plan.md §G3 | – | open (by design for now) |
+| 18 | SMS: single-part send, plus reassembly of complete, unambiguous sets of incoming parts in sms_book.c. sms_dat.c handles alphanumeric TP address lengths. | telephony-plan.md §G3 | gsmnet_sms.py passed GSM-7 and UCS-2 both ways including persistence on 2026-12-16. | partial, outgoing multipart, EF-SMS, delivery reports and live alphanumeric sender verification remain |
 | 19 | The S75 sends invalid measurement reports on unciphered channels | – | – | blocked in the emulator ([s75-tch-measurements-invalid](../emu-gaps/2026-12-06-s75-tch-measurements-invalid.md)); FW89's reports are its own |
 
 ## New gaps found in the second pass (2026-12-15)
@@ -185,9 +185,9 @@ New rows above that are not in the tables before:
 | # | Gap | State |
 |---|---|---|
 | 28 | Half-rate channels (TCH/HS, the DSP's CHT for them) | open (not traced) |
-| 29 | IMSI detach at power-off and at the GSM-off menu: not checked whether layer23 sends it | open (unchecked) |
+| 29 | GSM off calls telephony_radio_user → l1_radio_set → radio_off, bypassing app_mobile.c’s GSM48_MM_EVENT_IMSI_DETACH. The SIM_DETACHED handler in l23_gprs.c is a packet detach. | open, including power-off |
 | 30 | Classmark: what layer23 sends and whether the band support follows the phone's (EELITE 299 absent on the EL71: the stock's mask 0x1B) | open (unchecked) |
-| 31 | In-call SMS, call hold, call waiting, multiparty, DTMF | open (DTMF and the others not done or not audited) |
+| 31 | DTMF reaches mncc_dtmf via status.c and l23_call.c with digit validation. | Live DTMF, in-call SMS, call hold, call waiting and multiparty still need verification or implementation. |
 | 32 | Cell broadcast (SMSCB, SI4/SI15 schedules) | open (the stock's reception not read either) |
 
 ## What the documents claim that the code or the tests did not back up
