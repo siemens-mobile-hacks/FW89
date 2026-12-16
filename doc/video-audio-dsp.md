@@ -107,3 +107,27 @@ A prototype also used 128 to 256 taps for twofold to fourfold downsampling.
 Despite lower percentage CPU use, a 12 s mono 96 kHz AAC clip required
 16,893 busy ms versus 12,996 with the ARM filter. Stereo stretched even
 further. The committed driver only handles interpolation.
+
+## Filter call size
+
+The 64-tap integer interpolation paths buffer up to 768 input samples per
+channel in Speex, up from 192. A 2× conversion can process four DSP groups
+before moving the history, comparing the table and taking the codec lock
+again. This costs 1,152 extra bytes per channel. A shorter request still
+runs immediately. The individual DSP command limit stays at 48 outputs.
+
+A second EL71 comparison used the same 12 s MPEG-4 clips, eight seconds
+after the card mounted, with headset, radio and memory timing on. These
+are whole-phone busy milliseconds. The final stereo replay had 1,040,432
+DSP outputs in all three runs.
+
+| AAC | 192 inputs | 384 inputs | 768 inputs |
+| --- | ---: | ---: | ---: |
+| 22.05 kHz stereo | 11,904 | 11,959 | 11,810 |
+| 16 kHz mono | 10,055 | 9,876 | 9,836 |
+| 12 kHz mono | 10,574 | 10,441 | 10,394 |
+| 22.05 kHz stereo replay | 11,474 | 11,339 | 11,304 |
+
+All captures were continuous. Keeping 63 samples in DSP RAM between groups
+and transferring input from strided decoder buffers were separate trials.
+Neither consistently beat the 768-input calls with the original DSP kernel.

@@ -888,11 +888,12 @@ EXPORT SpeexResamplerState *speex_resampler_init_frac(spx_uint32_t nb_channels, 
    st->in_stride = 1;
    st->out_stride = 1;
 
-   /* Two-phase FIR processes up to 384 output samples at a time. */
+   /* FW89: feed up to four groups of 192 inputs per call at 2x.
+      Speex still processes shorter requests without waiting for more. */
    st->buffer_size = 160;
    if (quality == 4 && ratio_den % ratio_num == 0 &&
        ratio_den / ratio_num >= 2 && ratio_den / ratio_num <= 6)
-      st->buffer_size = 192;
+      st->buffer_size = 768;
 
    /* Per channel data */
    if (!(st->last_sample = (spx_int32_t*)speex_alloc(nb_channels*sizeof(spx_int32_t))))

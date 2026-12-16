@@ -100,4 +100,8 @@ void dsp_fir_reset(void);
  * Each command writes its results to a separate part of the staging area. */
 bool dsp_codec_next(void);
 int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigned count);
+/* FLAC repeats one continuation until a refill, drain or frame boundary.
+ * The thread reads the final reply and accounts for all issued commands. */
+bool dsp_flac_continue(unsigned base, unsigned channels, bool last);
+int dsp_flac_group(const uint16_t *params, uint16_t *reply, unsigned channels, unsigned *issued);
 bool dsp_codecs_ready(void);

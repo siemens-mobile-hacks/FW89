@@ -123,6 +123,7 @@ struct codec_group {
 	unsigned width;
 	uint16_t id;
 	uint32_t sent_us;
+	unsigned channels; /* FLAC_RUN only */
 };
 
 static struct codec_group *volatile active_group;
@@ -333,9 +334,13 @@ bool dsp_codec_next(void) {
 		return false;
 	if (hal_dsp_shared_get(base) != (uint16_t)-g->id)
 		return false;
+	if (g->id == DSP_CMD_FLAC_RUN &&
+	        !dsp_flac_continue(base, g->channels, g->next[2] & 1))
+		return false;
 	hal_dsp_shared_set(base, g->id);
 	hal_dsp_shared_write(base + 1, g->next, g->width);
-	g->next += g->width;
+	if (g->id != DSP_CMD_FLAC_RUN)
+		g->next += g->width;
 	g->left--;
 	dsp.stats[pipe].sent++;
 	g->sent_us = hal_stm_us();
@@ -352,7 +357,8 @@ int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigne
 	while (count) {
 		if (staging.claims || xram.claims)
 			return -ENOTSUP;
-		struct codec_group g = {params + width, count - 1, width, id, 0};
+		struct codec_group g = {
+		        .next = params + width, .left = count - 1, .width = width, .id = id};
 		int ret = pipe_send_ex(DSP_PIPE_CONFIG, id, params, width, NULL, 0, &dsp_codec_done, &g);
 		if (ret < 0)
 			return ret;
@@ -360,6 +366,18 @@ int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigne
 		count = g.left;
 	}
 	return 0;
+}
+
+int dsp_flac_group(const uint16_t *params, uint16_t *reply, unsigned channels, unsigned *issued) {
+	/* Repeat the same budget without a refill, preserving the end marker and
+	 * setting the append bit. Bound the time for which the pipe stays held. */
+	enum { GROUP = 8, APPEND = 2 };
+	const uint16_t more[] = {params[0], 0, params[2] | APPEND};
+	struct codec_group g = {.next = more, .left = GROUP - 1, .width = 3,
+	        .id = DSP_CMD_FLAC_RUN, .channels = channels};
+	int ret = pipe_send_ex(DSP_PIPE_CONFIG, g.id, params, 3, reply, 3, &dsp_codec_done, &g);
+	*issued = GROUP - g.left;
+	return ret;
 }
 
 void dsp_staging_claim(void) {

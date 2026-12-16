@@ -6,13 +6,15 @@
 // frame, doc/hw/dsp-memory-map.md facts 24, 25). Then:
 //   53 FLAC_FRAME  assignment, bps, header bytes, frame bytes, block size, words in the window
 //                  sets the frame up; rejected (ack 0) for a channel assignment it can't do
-//   54 FLAC_RUN    budget, new words, last
+//   54 FLAC_RUN    budget, new words, flags
 //                  with new words: moves the window's unread words down to FRAME and appends the
 //                  new words from OUT (the ARM sends them only when few are left unread, so a move
-//                  is short); last = 1: the frame's end is in the window now; then decodes up to budget
+//                  is short). Bit 0 marks the end of the frame in the window. Bit 1 appends the
+//                  PCM of a continuation with no new words. Decodes up to budget
 //                  samples (plus a subframe's warm-up samples) and writes their 16-bit PCM to OUT,
 //                  interleaved;
-//                  reply: pipe[1] = 0 more to come, 1 frame done, 2 error; pipe[2] = PCM frames;
+//                  reply: pipe[1] = 0 more to come, 1 frame done, 2 error; pipe[2] = total PCM
+//                  frames in OUT;
 //                  pipe[3] = unread words left in the window
 //                  then raises INT_TOMCU2
 // A slice that would read past the window's words before the frame's end has arrived fails like
@@ -231,8 +233,21 @@ fr_hi:
 	mov a0l [page:0x{V_BUDGET}u8]
 	mov sp a0
 	mov a0l [page:0x{V_SP}u8]
+	// Continuations append PCM, returning the cumulative frame count.
+	tst0 0x0002 [page:0x{V_LAST}u8]
+	brr {fr_reset} eq
+	mov [page:0x{V_BUDGET}u8] a0
+	cmp 0x{APPEND_BUDGET}u8 a0
+	brr {fr_reset} gt
+	mov [page:0x{V_OUTP}u8] a0
+	sub 0x{OUT} a0
+	brr {fr_reset} lt
+	cmp 0x{APPEND_LIMIT} a0
+	brr {fr_keep} le
+fr_reset:
 	mov 0x{OUT} a0l
 	mov a0l [page:0x{V_OUTP}u8]
+fr_keep:
 	// keep the last HIST samples of history in front of the slice
 	mov [page:0x{V_WPOS}u8] a0
 	sub 0x{HIST} a0
