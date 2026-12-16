@@ -594,7 +594,13 @@ static void *decode_main(void *arg) {
 		pthread_mutex_unlock(&p->mu);
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
-		if (t->feed && t->rs.st)
+		/* On compressed files, the 2x interpolation filter frees ARM
+		 * time without sending intermediate decoder state over the bus.
+		 * The first 200 ms and any low-reserve refill stay on ARM. */
+		bool file_fir = t->out_rate == 2 * t->info.sample_rate &&
+		        (t->info.format == TAGS_FMT_MP3 || t->info.format == TAGS_FMT_AAC ||
+		                t->info.format == TAGS_FMT_M4A);
+		if (t->rs.st && (t->feed || file_fir))
 			audiod_resampler_set_fir(&t->rs, filter ? p->cfg.out->fir : NULL);
 		dec_set_urgent(t->dec, low);
 		long n = dec_decode(t->dec, pcm, chunk);
