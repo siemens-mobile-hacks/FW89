@@ -81,3 +81,22 @@ on EL71 and 0.45 ms on S75. Earlier default LVGL runs spent 5.95 + 0.81 ms and
 The lock cost the VM 10.1 and 13.9 ms per wait during direct sends on this
 fixture. The race logged no waits. Keep the single buffer pending phone measurements.
 JBenchmark 1.0.3 scored 7,732 on EL71 and 19,120 on S75 in the emulator only.
+
+## Changed rows in a centered game
+
+On the EL71 debug emulator with memory timing enabled, Kawai Kart drew a
+176 × 208 race inside the 240 × 320 display. After entering the race, reset
+the graphics counters and sample 2,000 program counters about 5 ms apart.
+The two runs below used the old full-frame default and the former `area`
+prototype. Changed rows are now the default for Java.
+
+| Transfer | Frames / elapsed | Pixels per send | Mean send | VM waits | Total VM wait |
+|---|---:|---:|---:|---:|---:|
+| Full frame | 165 / 11.557 s | 76,800 | 15.86 ms | 69 | 1,003 ms |
+| Changed rows | 166 / 11.674 s | 49,920 | 10.47 ms | 56 | 495 ms |
+
+Both runs sustained about 14.2 fps. The display takes contiguous data, so
+each transfer still spans the panel width. A window change repaints the
+borders. With the low-battery alert visible, LVGL drew the game under the
+alert and direct transfers resumed on dismissal. Scaled views refresh the
+whole element because frame coordinates no longer match display coordinates.

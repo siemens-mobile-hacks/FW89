@@ -110,6 +110,16 @@ int main(void) {
 	CHECK(!java_frame_game(page, snapshot, 6, 4));
 	CHECK_INT(snapshot[0], 1);
 	CHECK_INT(view[0], 0);
+	/* The first centred flush must repaint the old borders. Subsequent
+	   writes accumulate only their changed rectangle until the UI takes it. */
+	CHECK_INT(java_frame_write(page, 0, 6, 0, 0, 4, 2), 5);
+	take(5, 0, 0, 6, 4);
+	CHECK_INT(java_frame_write(page, 0, 6, 1, 0, 1, 1), 6);
+	CHECK_INT(java_frame_write(page, 1, 6, 2, 0, 1, 1), 7);
+	take(7, 2, 1, 2, 1);
+	CHECK_INT(java_frame_window(0, 0, 6, 4), 0);
+	CHECK_INT(java_frame_write(page, 2, 6, 0, 1, 1, 1), 8);
+	take(8, 0, 0, 6, 4);
 	java_frame_ended();
 	CHECK_INT(java_frame_size(&w, &h), 0);
 	java_frame_close();

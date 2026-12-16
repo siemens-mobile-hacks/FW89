@@ -13,7 +13,6 @@
 
 #include "bus/bus.h"
 #include "java/java.h"
-#include "platform/gfxstats.h"
 
 #include "sdk_port.h"
 
@@ -136,12 +135,7 @@ int fw89_java_frame_show(fw89_screen *s, fw89_el el) {
 	int ret = java_frame_take(area);
 	if (ret <= 0 || area[2] <= 0)
 		return ret;
-	/* Only the changed rectangle with the display-path prototype "area" (the spike's); the
-	   whole frame otherwise. */
-	if (!GFX_PROTO(GFX_P_AREA)) {
-		area[0] = area[1] = 0;
-		java_frame_size(&area[2], &area[3]);
-	}
+	/* A window change marks the whole frame, including the old borders. */
 	sdk_ui_frame_refresh(s, el, area[0], area[1], area[2], area[3]);
 	return ret;
 }

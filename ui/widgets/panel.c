@@ -620,11 +620,16 @@ int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h)
 #endif
 	lv_area_t a;
 	lv_obj_get_coords(e->obj, &a);
-	a.x1 += x;
-	a.y1 += y;
-	a.x2 = a.x1 + w - 1;
-	a.y2 = a.y1 + h - 1;
-	lv_obj_invalidate_area(e->obj, &a);
+	if (lv_area_get_width(&a) == e->w && lv_area_get_height(&a) == e->h) {
+		a.x1 += x;
+		a.y1 += y;
+		a.x2 = a.x1 + w - 1;
+		a.y2 = a.y1 + h - 1;
+		lv_obj_invalidate_area(e->obj, &a);
+	} else {
+		/* Frame coordinates cannot be applied directly to a scaled element. */
+		lv_obj_invalidate(e->obj);
+	}
 	ui_changed();
 	return 0;
 }

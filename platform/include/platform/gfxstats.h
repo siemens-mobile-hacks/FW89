@@ -38,7 +38,7 @@ enum gfx_stage {
 enum gfx_proto {
 	GFX_P_DMA2D,  /* LVGL's opaque RGB565 image copies and fills above a size by hal/dma */
 	GFX_P_DIRECT, /* an unobscured image goes to the panel without LVGL */
-	GFX_P_AREA,   /* Java and video pass only their changed area */
+	GFX_P_AREA,   /* limit RGB565 image refreshes to the changed area */
 	GFX_P_YUV,    /* video frames as VUY words, straight to the panel, converted by the DIF */
 	GFX_P_JAVALVGL, /* the MIDlet's frame always drawn by LVGL, never straight (to compare) */
 	GFX_PROTOS
