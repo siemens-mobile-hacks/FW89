@@ -22,14 +22,16 @@ def walk(args, flash, sim):
         p.await_line('telephony: summary 5 ', timeout=90)
         p.press('kp_enter:180')
         p.await_line('ui: shown menu keys')
-        for _ in range(3):  # Settings, Developer, SIM menu
-            p.pos = p.log.stat().st_size
-            p.press('up:180')
-            p.await_line('ui: key release up', timeout=10)
+        p.pos = p.log.stat().st_size
+        p.press('kp_multiply:180')  # Other
+        p.await_line('ui: shown menu keys', timeout=10)
         p.press('kp_enter:180')
-        p.await_line('ui: shown simmenu/simmenu keys')
-        p.shot(p.log.parent, 'menu')
-        if sim == 'virtual':
+        if sim == 'none':
+            # About moves to the first row when no SIM menu is available.
+            p.await_line('ui: shown about/about keys', timeout=15)
+        else:
+            p.await_line('ui: shown simmenu/simmenu keys', timeout=15)
+            p.shot(p.log.parent, 'menu')
             for attempt in (1, 2):
                 p.pos = p.log.stat().st_size
                 p.press('kp_enter:180')
