@@ -313,7 +313,7 @@ target_link_options(test_l1_pdch PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANIT
 add_test(NAME platform.test_l1_pdch COMMAND test_l1_pdch)
 
 add_executable(test_l1_tch "${SIEGSM}/test/host/platform/test_l1_tch.c"
-	"${SIEGSM}/platform/gsm-l1/l1_tch.c")
+	"${SIEGSM}/platform/gsm-l1/l1_tch.c" "${SIEGSM}/platform/gsm-l1/l1_sched.c")
 target_compile_features(test_l1_tch PRIVATE c_std_17)
 target_include_directories(test_l1_tch PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
