@@ -1,17 +1,44 @@
 /* SPDX-License-Identifier: MIT */
 package fw89.midp;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Hashtable;
 
 /* A jar's manifest: the headers of its main section, continuation lines joined. */
 final class Manifest {
 	Hashtable props = new Hashtable();
 
-	static Manifest read(Jar jar) throws IOException {
-		if (!jar.has("META-INF/MANIFEST.MF"))
+	static Manifest suite(String path, String name) throws IOException {
+		/* phoneME already has the suite open on the class path. */
+		String entry = "META-INF/MANIFEST.MF";
+		InputStream in = Midp.resource("/" + entry);
+		Manifest m = read(in);
+		if (in != null && m.get("MIDlet-1") == null) {
+			/* A parent class loader (the host JDK) may supply an unrelated
+			   manifest. Check the suite itself before seeking a JAD. */
+			Jar jar = new Jar(path, name);
+			m = jar.has(entry) ? parse(jar.read(entry)) : new Manifest();
+		}
+		m.addJad(path);
+		return m;
+	}
+
+	/* A suite without a manifest can still be launched using its JAD. */
+	static Manifest read(InputStream in) throws IOException {
+		if (in == null)
 			return new Manifest();
-		return parse(jar.read("META-INF/MANIFEST.MF"));
+		try {
+			byte[] buf = new byte[512];
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream(buf.length);
+			int n;
+			while ((n = in.read(buf, 0, buf.length)) > 0)
+				bytes.write(buf, 0, n);
+			return parse(bytes.toByteArray());
+		} finally {
+			in.close();
+		}
 	}
 
 	/* The .jad beside the jar (its name with .jad): the attributes the manifest lacks. MIDP 1.0

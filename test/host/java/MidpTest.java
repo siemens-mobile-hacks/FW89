@@ -846,7 +846,14 @@ public final class MidpTest {
 		Jar jar = new Jar(hello, "hello");
 		check("jar entries", jar.has("META-INF/MANIFEST.MF") && jar.has("HelloMIDlet.class") &&
 		        jar.has("HelloMIDlet$HelloCanvas.class"));
-		Manifest m = Manifest.read(jar);
+		final boolean[] closed = new boolean[1];
+		Manifest m = Manifest.read(new java.io.ByteArrayInputStream(jar.read("META-INF/MANIFEST.MF")) {
+			public void close() {
+				closed[0] = true;
+			}
+		});
+		check("manifest stream closed", closed[0]);
+		check("manifest optional", Manifest.read(null).get("MIDlet-1") == null);
 		check("jar manifest", "HelloMIDlet".equals(Midp.midletClass(m.get("MIDlet-1"))) &&
 		        "property from the manifest".equals(m.get("Hello-Text")));
 		byte[] cls = jar.read("HelloMIDlet.class");

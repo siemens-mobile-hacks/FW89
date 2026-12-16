@@ -8,9 +8,8 @@ import java.io.InputStream;
 import java.util.Vector;
 
 /*
- * A jar's entries read through its central directory (the VM reads the classes itself;
- * this is for the MIDlet launcher and for a suite's resources when a MIDlet asks for a
- * file by name).
+ * The Siemens ZIP API reads a jar's entries through its central directory.
+ * The VM reads the suite's classes and resources itself.
  */
 public final class Jar {
 	String name;
