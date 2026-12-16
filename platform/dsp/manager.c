@@ -145,17 +145,18 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	}
 	hal_dsp_shared_set(base, id);
 	hal_dsp_shared_write(base + 1, params, n);
+	/* The flag and SCU interrupt pulse form one submission. Do not let a
+	 * frame IRQ interrupt the pulse, or a context switch consume the
+	 * command's timeout between reading the clock and signalling the DSP. */
+	hal_irqstate_t irq = hal_irq_save();
 	start = hal_time_us();
-	hal_irqstate_t irq = 0;
 	if (group) {
-		irq = hal_irq_save();
 		group->sent_us = (uint32_t)start;
 		active_group = group;
 	}
 	hal_dsp_flags_set(flag);
 	hal_dsp_signal(flag);
-	if (group)
-		hal_irq_restore(irq);
+	hal_irq_restore(irq);
 	if (done)
 		hal_sem_timedwait(done, PIPE_TIMEOUT_US / 1000u);
 	if (group) {
