@@ -1,0 +1,171 @@
+# Profiling playback on a real EL71
+
+## What the phone already tells us
+
+The November 16 EL71 release log contains two very different playback failures.
+These are separate plays, not a controlled comparison between builds.
+
+| Source | Active seconds | Decoded/s | Taken by UI/s | Dropped after decoding | Packets skipped |
+|---|---:|---:|---:|---:|---:|
+| H.264 320×240 at 25 fps | 52.99 | 0.89 | 0.42 | 25 of 47 | 1,112 |
+| H.264 320×180 at 15 fps | 31.47 | 9.18 | 7.82 | 42 of 289 | 183 |
+| H.263 320×240 at 15 fps | 14.20 | 6.48 | 6.34 | 1 of 92 | 121 |
+| H.263 132×176 at 25 fps | 18.47 | 23.50 | 9.42 | 258 of 434 | 24 |
+
+In the last row the engine published 176 pictures and the UI took 174.
+Investigate why frames arrived late before tuning UI handoff. In the first
+row measure how much time went into finding the next usable picture, reading
+the card, feeding audio and decoding. Dividing 52.99 seconds by 47 would
+charge all that time to the decoder. A skipped packet need not be one frame.
+UI uptake does not prove that the display transfer finished or pixels were correct.
+
+Do not identify clips by dimensions alone. The log covers both the test
+card and other material. The [earlier display measurements](spikes/S-display-path.md)
+also give a reason to distrust absolute emulator timings. One CPU conversion
+took 14.8 ms on EL71 and 4.9 ms in the emulator. That was an ARGB benchmark,
+not a correction factor for video.
+
+## Available today
+
+On release firmware, play a clip, stop it or let it finish, then copy
+`/data/logs/dmesg.log` and, if rotated, `dmesg.old.log` after the log
+writer flushes. It normally wakes every 30 seconds and also at shutdown.
+There is no need for a cable during playback. Run on the PC
+
+```sh
+python3 tools/video/playback_report.py dmesg.old.log dmesg.log > playback.csv
+```
+
+Pass only the files present, oldest first. The tool also reads serial logs.
+Use the log and line number to join each play with the test order. It leaves
+unavailable values blank. `drop_pct` uses decoded pictures as its denominator,
+`direct_pct` uses UI pictures. From 51096774, [video timing](video.md)
+adds lateness, audio format and key spacing. The smoothed decode estimate
+is neither a cumulative timer nor a hardware CPU measurement.
+
+For a first breakdown on a debug image record these serial commands. Capture
+the replies on the PC as the debug shell excludes replies from dmesg.
+Use the same boot mode on both runs.
+
+```text
+fw89 paging
+fw89 dsp-info
+fw89 cpu-info reset
+fw89 gfx-stats reset
+fw89 video open /card/COMPARE/A15.mp4
+```
+
+After playback, collect the following.
+
+```text
+fw89 gfx-stats
+fw89 cpu-info
+fw89 dsp-info
+fw89 paging
+```
+
+Compare CPU residency, actual bus clocks, video conversion and copy, direct
+send, DMA completion, PCM underruns and DSP fallback. Use counter differences
+only within a session where the counter did not reset. These windows include
+command and startup time. RAM boot can add card reads for paging. Compare
+flashed release to flashed release for the final result.
+
+## Proposed first implementation for release firmware
+
+The following controls and records are a design. Only the measurements above
+are in the current release. Prioritize one automatic, bounded report the
+owner can collect from Files, without a special image or serial console.
+
+1. Add **Profile next playback** in the player options. Arm one play in RAM,
+   consume the request on open and disarm on failure, close or reboot. Give
+   the debug console an equivalent command. Keep profiling off by default.
+   Reserve a profile ID and record board, build hash, boot mode, CPU cap,
+   actual clocks, viewport, rotation, overlay, codec/profile, audio backend,
+   output rate and duration. Use an optional test ID instead of a filename.
+2. Use the engine's `measure_start`, `measure_stop` and `measure_finish`
+   boundaries. Report open-to-preview separately. Exclude pause, seek
+   preroll and audio tail. Split active time by changes in orientation,
+   display path or audio clock. For repeatable runs, keep startup, then a
+   fixed 20-second steady interval beginning 5 seconds into playback, then
+   totals. Mark incomplete intervals. Keep the last valid sample on stop.
+3. Expose a platform microsecond clock using the existing `gfx_now()` STM
+   source. The 10 ms OS tick is too coarse for the 40 ms frame budget at
+   25 fps. Subtract unsigned 32-bit timestamps for short spans, accumulate
+   in 64 bits. Keep counts, total, maximum and fixed histogram bins with
+   upper edges of 0.25, 0.5, 1, 2, 4, 8, 16, 24, 32, 40, 60, 80, 120,
+   250 and 500 ms plus overflow. Report percentile buckets as bounds.
+4. Keep single-writer counters per thread. Snapshot the existing CPU,
+   graphics, PCM and paging totals at boundaries without resetting global
+   counters. Add a snapshot API alongside `gfx_stats_print` and enable
+   only the selected timing hooks in an armed release. No heap allocation,
+   file I/O, printing or lock per sample. Target at most 8 KiB of extra
+   RAM for basic counters. Freeze at stop, then emit numbered lines with
+   ID and a final record, under 3 KiB total, through the existing log writer.
+   Reject incomplete reports on the host. Keep filenames and media data out.
+
+| Instrument here | Record | What it distinguishes |
+|---|---|---|
+| `io_read`, window refill, seek | Physical read calls, bytes, latency, refills, seeks, short reads | Slow card or FAT stalls versus buffered reads |
+| `av_read_frame`, packet dispatch | Demux time excluding nested reads, packet counts and bytes, queue empty/full time | Parsing, starvation and backpressure |
+| `avcodec_send_packet`, `avcodec_receive_frame` | Separate elapsed times, packets consumed, output types, no-output calls, drain time | Decode cost versus reordering and waiting for output |
+| `catch_up`, `set_lag`, `present` | Time in each lag level, jumps, rejected key flags, lateness before conversion, intentional waits, longest gap between UI frames | Late decoding, bad restart metadata, overly aggressive skipping and bursts |
+| Audio feed and audiod worker | Queue minimum, blocked feed time, PCM underrun duration, audio vs system clock, discontinuities, DSP busy time and fallback | Audio-driven stalls versus codec saturation |
+| Scale, publish, UI and DIF completion | Per-path pixels and time, publish-to-take delay by frame sequence, transfer duration and completed frames | ARM conversion, contention, display bandwidth and missed updates |
+
+Measure wall time around the codec calls themselves. End the receive timer
+before calling `present`. Count nested file reads once. Use a separate
+timeline for audiod, the UI and asynchronous DMA. Their times overlap and
+must not be summed as CPU load. Track wall time left unattributed in the
+video thread. Keep at most eight worst stalls with media timestamp, stage,
+lag, queue fill, audio lead and elapsed time. Export after playback only.
+
+## Second step when a stage is expensive
+
+Sample the interrupted PC in the existing GPTU tick ISR in
+`os/nuttx/arch/pmb887x/pmb887x_timer.c` before scheduler processing.
+Use the saved ARM context, once per physical interrupt, even if several
+logical ticks are due. Leave the watchdog, interrupt priority and tick
+frequency unchanged. Use resident code and storage. No stack walk, symbols,
+allocation or logging in interrupt context. Record PC, interrupted task ID
+and a small phase tag in a preallocated 4,096 × 8-byte buffer. Refuse this
+optional mode if 32 KiB is unavailable. Freeze when full and report gaps
+and lost samples. At nominal 100 Hz a 30-second run yields about 3,000
+samples. Check actual coverage against STM elapsed time.
+
+Dump the buffer to a separate file after stopping, with format version,
+board, firmware hash, load addresses, sample count and CRC. Use the exact
+unstripped ELF on the PC. Resolve addresses against executable ranges,
+normalize the Thumb bit and group by thread, function and source line.
+Retain unknown PCs and idle as separate categories. JIT addresses require a
+matching method-range map. Never assign them to the nearest ELF symbol.
+The same sampler can profile Java with `java_write`, `java_wait` and
+`java_direct` counters. Fixed 100 Hz sampling can alias 25 fps playback.
+Repeat with different start phases, compare against stage timers, and
+report masked-IRQ blind spots. A PC histogram cannot measure blocked time.
+
+## Hardware acceptance plan
+
+- Keep a manifest with SHA-256 of each file, its card path, build, board,
+  test order and power state. Keep the card, CPU limit, volume, radio
+  activity, orientation and overlay fixed. Use the same bytes in a
+  memory-timed emulator run. Never pool debug, release and RAM boot results.
+- Start with `COMPARE/A15.mp4`, `COMPARE/C25.mp4` and `STEP25/W256.mp4`.
+  Include the small H.263 clip when identified. Keep `25fps.mkv` as the
+  S75 correctness control. Compare the original audio with a video-only
+  stream copy, then compare windowed and full screen one change at a time.
+  A muted track can still be decoded. Record the selected clock in each case.
+- Alternate baseline and candidate for at least three paired plays. Separate
+  cold from warm starts. Report median and range for UI fps, longest UI gap,
+  late frames, underruns and A/V drift. Compare the same on-screen content,
+  including around skipped frames. The H.263 regression made the higher
+  frame count visually worse.
+- Measure profiler overhead first on identical firmware with profiling off,
+  counters on and PC sampling on. Target under 2% change in median UI fps
+  for counters, under 5% for sampling, no extra underruns and no increase
+  in long stalls. Repeat inconclusive pairs. Shrink instrumentation before
+  using a result outside those bounds.
+- Test timestamp wrap, partial logs, pause, seek, stop, EOF, full buffers,
+  unavailable storage and the disabled path. In the emulator inject a slow
+  read, a decode delay and a delayed display completion separately. Each
+  should increase the corresponding bucket. Require a repeatable gain on
+  EL71 before calling an emulator improvement a hardware improvement.

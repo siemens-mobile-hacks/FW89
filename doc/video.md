@@ -119,6 +119,8 @@ stereo or mono to more channels, then the file's default track.
   second; each new picture gets the box darkened to a quarter and the mask's pixels white
   (at most 120 x 31 pixels on the S75, 240 x 62 on the EL71). `fw89 video overlay` prints
   the lines.
+- **Hardware profiling.** See [EL71 profiling](hardware-profiling.md) for the release log
+  report tool, debug counters and proposed on-device profiler.
 - **Playback measurement.** Leave the overlay off for speed tests. Play in full
   screen with `#`. At EOF, on failure or when leaving a playing clip (including
   short Left or Right), the serial console automatically prints one summary.
