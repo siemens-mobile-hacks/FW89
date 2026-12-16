@@ -332,8 +332,8 @@ public class Graphics {
 			return;
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
-		if (alpha && owner != null)
-			owner.alpha = true;
+		/* Blending preserves opacity. A zero-alpha source leaves the destination
+		   alone, and every written pixel has alpha 255, including drawRegion. */
 		int sp = soffset + (ya - dy - transY) * scanlength + (xa - dx - transX);
 		if (!fw89.midp.Native.blit(px, scan, xa, ya, xb, yb, src, sp, 1, scanlength, alpha))
 			throw new ArrayIndexOutOfBoundsException();
@@ -389,8 +389,6 @@ public class Graphics {
 			return;
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
-		if (src.alpha && owner != null)
-			owner.alpha = true;
 		/* The source pixel of destination (u, v) in the region: s = base + u * du + v * dv. */
 		int base, du, dv, sw = src.w;
 		switch (transform) {

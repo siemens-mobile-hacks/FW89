@@ -173,6 +173,18 @@ public final class MidpTest {
 	}
 
 	private static void areaAndChoices() {
+		Image sprite = Image.createRGBImage(new int[] {0, 0x80000000}, 2, 1, true);
+		Image target = Image.createImage(2, 1);
+		Graphics tg = target.getGraphics();
+		tg.drawImage(sprite, 0, 0, 0);
+		check("sprite on white stays opaque", !target.alpha && pixel(target, 0, 0) == 0xffffffff &&
+		        pixel(target, 1, 0) == 0xff7f7f7f);
+		tg.drawRegion(sprite, 0, 0, 2, 1, 2, 0, 0, 0);
+		check("mirrored sprite stays opaque", !target.alpha && pixel(target, 0, 0) == 0xff7f7f7f);
+		target = Image.fw89Mutable(2, 1, 0);
+		target.getGraphics().drawImage(sprite, 0, 0, 0);
+		check("transparent backing retained", target.alpha && pixel(target, 0, 0) == 0);
+
 		Image area = Image.createImage(4, 4);
 		Graphics ag = area.getGraphics();
 		int[] a = ag.fw89Pixels();
