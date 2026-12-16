@@ -101,8 +101,55 @@ public class GraphChecks {
 		}
 	}
 
+	private static class Collision extends Link {
+		private final int key;
+
+		Collision(int key, Group root) {
+			this.key = key;
+			target = root;
+		}
+
+		public boolean equals(Object other) {
+			return other instanceof Collision && ((Collision) other).key == key;
+		}
+
+		public int hashCode() {
+			return -1;
+		}
+	}
+
+	private static class Nested extends Group {
+		boolean busy;
+
+		public int getReferences(Object3D[] out) {
+			if (!busy) {
+				busy = true;
+				if (find(77) == null)
+					throw new AssertionError("nested search");
+				busy = false;
+			}
+			return super.getReferences(out);
+		}
+	}
+
+	private static void search() {
+		Group root = new Group();
+		for (int i = 0; i < 64; i++)
+			root.addChild(new Collision(i, root));
+		Collision duplicate = new Collision(3, root);
+		root.addChild(duplicate);
+		Nested nested = new Nested();
+		Group target = new Group();
+		target.setUserID(77);
+		nested.addChild(target);
+		root.addChild(nested);
+		if (root.find(77) != target || root.find(-1) != null || duplicate.visits != 0)
+			throw new AssertionError("collisions or duplicate references");
+	}
+
 	public static void check() throws IOException {
 		load();
+		search();
 		Group root = new Group();
 		Link cycle = new Link();
 		cycle.target = root;

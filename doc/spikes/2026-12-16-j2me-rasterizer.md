@@ -442,3 +442,39 @@ length. The host fixture shares one material across 40 appearances
 in another section. It checks identity, order, null, bad indexes,
 wrong types and a truncated track list. The benchmark checksum stayed
 526932.
+
+## Golden Warrior after the first search optimization
+
+A new compilation trace after the VM, reference enumeration and flat
+shading changes mapped 445 of 2,000 gameplay samples to
+`Vector.indexOfLocked` and 80 to `Object.equals`. The faster scan still
+searched every object already visited. In the large-file harness's
+separate three searches through a 385-node tree, a small open-addressed
+set brought cold/warm time from 160/80 to 70/10 ms. Identity hashing
+gave 90/10 but visited distinct objects that an application subclass
+considered equal. b5af6fca uses the ordinary hashCode/equals contract.
+It keeps the table local to one search so a getReferences callback can
+perform a nested search. The host test includes 64 deliberately colliding
+keys, cycles and equal objects.
+
+The dungeon sequence in 3D Golden Warrior used 1,400 startup samples,
+a 60-second wait, five center presses, two 5 presses and two more
+center presses. Keys were held for 150 ms with two seconds between
+commands. After another 12 seconds the script held Up for 3.2 seconds,
+then waited until 13 seconds after key-down before resetting gfx-stats.
+There was no input during the sample. All three before and after pairs
+showed the same dungeon and door. The exact character position varied
+slightly. These are uninstrumented game builds.
+
+| Image prefix | Java and M3G changes beyond the skinning control | Frames | Window ms | Frames/s |
+| --- | --- | ---: | ---: | ---: |
+| `3d4df9363372` | VM helper | 9 | 11263 | 0.80 |
+| `74fa2fe30d2b` | Also packed state, corrected arithmetic, flat shading, direct references and indexed loading | 16 | 11523 | 1.39 |
+| `14bacc7337bb` | Also search-local visited set | 24 | 11437 | 2.10 |
+
+In a separate moving capture, holding Up during sampling instead, the
+pre-helper control displayed 6 frames in 11,438 ms and the helper alone
+displayed 9 in 11,530 ms. A longer approach sometimes triggered the
+tutorial scroll and two trials stopped on a loading bar without a logged
+fault. Those samples were excluded. Several poses of Golf Pro 3D were
+also menus, which do not measure game rendering.
