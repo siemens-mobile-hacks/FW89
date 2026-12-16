@@ -293,3 +293,40 @@ and a longer lead-in (12 s wait, seven center presses and 5 s wait),
 the unoptimized skinning build (`f349ae58d0b6`) displayed 17 frames
 in 11,248 ms versus 49 in 11,342 ms (`60281ad3d1c2`), 1.5 to 4.3 fps.
 Other games and menus do not necessarily have this bone distribution.
+
+## Per-render M3G state
+
+From this point the EL71 trials use the corrected scheduler object.
+The control image was `60281ad3d1c2` with the skinning changes. A private
+MIDlet lit a mesh with ambient and directional light. Its 256 triangles
+were split across eight submeshes with different materials. The camera
+had a 52-degree field of view and the mesh rotated by four degrees per
+draw. The table gives phone milliseconds for three groups of ten world
+renders into a 240 by 320 image. All trials had 13,142 nonblack pixels
+and a rolling pixel hash of 1284352096 (multiply by 31 and add ARGB).
+
+| Variant | Total ms |
+| --- | ---: |
+| Control | 2390 |
+| Affine normal inverse only | 2390 |
+| Reset only enabled fields | 2230 |
+| Also share one clip rectangle | 2340 |
+| Clear all integer fields with arraycopy | 2250 |
+| Also use affine normal inverse | 2210 |
+| Also reuse light packing and omit unused light arithmetic | 2100 |
+| Full clear, reuse packed projection, normals and lights, omit unused light arithmetic | 2070 |
+
+f1597361 uses the last combination (`048324901991`). The three groups took
+770, 650 and 650 ms versus 870, 760 and 760. It preserves the complete
+reset of the integer state. The camera projection lasts one render call.
+The inverse transpose can be reused between submeshes sharing the same
+modelview and packed lights between meshes sharing a scope. Each public
+render path invalidates all three in prepareLights. A new JNI host check
+compares grouped and independent renders at two projections, poses and
+light colors with two scopes. No affine inverse shortcut was needed.
+
+The winter scene in Dragon & Dracula 3D displayed 47 frames in 11,337 ms
+with the control and 57 in 11,343 ms and 56 in 11,309 ms with the selected
+variant. The stock M3G MIDlet gave 11.9/14.1 versus 11.8/14.3 immediate
+and world fps with the same four hashes. The win depends on how many
+meshes and submeshes are submitted per frame.
