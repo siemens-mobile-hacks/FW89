@@ -4,8 +4,8 @@
  * (osmo_l23_status(), osmo_l23_call_status()) twice a second, published on the bus whenever it
  * changes; the PIN and call requests are answered as they come, in between.
  *
- * A dial is refused at once unless the phone is registered: -ENOTCONN while the stack has not
- * started, -ENETUNREACH without a network. With layer 1 down (radio_off: it refused to start, or
+ * Normal dialling requires registration. Emergency setup also allows limited service.
+ * Return -ENOTCONN before startup and -ENETUNREACH without a network. With layer 1 down (radio_off: it refused to start, or
  * fw89 radio off stopped it) the status is published as "off" and every request is answered
  * -ENETDOWN. With GSM turned off by the user (TELEPHONY_REQ_RADIO) the status is "gsm off"
  * (TELEPHONY_RADIO_OFF) instead, from the request on.
@@ -144,19 +144,25 @@ static void publish_call(const struct telephony_call *now) {
 	have_last_call = true;
 }
 
-/* 0 when a call can be placed now, else why not. */
-static int can_dial(const char *number) {
+/* Enqueue only calls allowed under the current service state. */
+static int dial(const char *number) {
 	struct telephony_status now;
 
-	if (radio_off)
+	if (radio_off || user_off)
 		return -ENETDOWN;
 	if (telephony_status(&now) != 0)
 		return -ENOTCONN;
-	if (now.registration == TELEPHONY_UNREGISTERED && osmo_l23_call_emergency(number))
-		return 0;
-	if (now.registration != TELEPHONY_REGISTERED && now.registration != TELEPHONY_ROAMING)
-		return -ENETUNREACH;
-	return 0;
+	if (now.registration == TELEPHONY_OFF) {
+		struct sim_status card;
+		sim_status(&card);
+		if (card.starts && card.state == SIM_NO_ATR)
+			return osmo_l23_call_dial_no_sim(number);
+	}
+	if (now.registration == TELEPHONY_UNREGISTERED)
+		return osmo_l23_call_dial_limited(number);
+	if (now.registration == TELEPHONY_REGISTERED || now.registration == TELEPHONY_ROAMING)
+		return osmo_l23_call_dial(number);
+	return -ENETUNREACH;
 }
 
 static void call_request(const struct bus_msg *req) {
@@ -171,10 +177,8 @@ static void call_request(const struct bus_msg *req) {
 	}
 	switch (c->op) {
 	case TELEPHONY_CALL_DIAL:
-		ret = can_dial(c->text);
-		if (ret == 0)
-			ret = osmo_l23_call_dial(c->text);
-		else
+		ret = dial(c->text);
+		if (ret != 0)
 			printf("telephony: dial refused %d\n", ret);
 		break;
 	case TELEPHONY_CALL_ANSWER:

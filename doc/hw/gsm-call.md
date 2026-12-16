@@ -144,3 +144,24 @@ trace strings at A09CBF6C and A09CBF90. A09D28BE iterates the count
 and reads two-byte record identifiers through that pointer, skipping
 0xFFF4. These facts do not determine whether a repeated segment with
 a new service-centre timestamp belongs to the same message.
+
+### Emergency setup without a subscriber
+
+EL71 A09300FA calls A09C1AC0, an exact-match wrapper around A09C19E2.
+On a match with flag 0x10 set and bit 0 clear, it forwards the category
+to A09300EA `ccala_request_emergency_category`. A09303B0
+`ccala_request_emergency` is the category-zero entry used at A0958B52.
+Both supply the caller CEPID to A09C0BA0 `ccala_start_emergency`.
+That function requires A8EB7A18 clear, stores the category through
+A0CE58D0 `cc_set_emergency_category`, allocates a call via A0CE58E8,
+sets flag 8 and sends 0x6014 to 0x4211 without a called-party number.
+No separate network list is consulted by this exact-match path.
+
+The pinned Layer23 sources implement this distinction in
+`mnccms.c` and `gsm48_cc.c`. An emergency request has no called-party
+IE. The MM table in `gsm48_mm.c` accepts MMCC EST in MM idle, NO IMSI
+and rejects ordinary setup there. Without a valid SIM the request uses
+the IMEI by default. `gsm48_rr.c` still checks the selected cell,
+camp state, SI3 and access barring. This source trace cannot establish
+whether an absent card reaches camp on either board, or whether an
+operator will accept the request. There was no radio test.
