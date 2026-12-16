@@ -107,7 +107,7 @@ for (const name of ['el71', 'e71', 's75'] as const) {
 			const stock = regionOf(board, 'stock');
 			const flash = readFileSync(out);
 			const index = readStock(flash.subarray(offsetOf(board, stock.start), offsetOf(board, stock.start + stock.size)));
-			assert.deepEqual(index?.map((e) => e.name), ['dsp-stream', 'ntc-table', 'midi-bank', 'audio-script']);
+			assert.deepEqual(index?.map((e) => e.name), ['dsp-stream', 'ntc-table', 'midi-bank', 'srt-tones', 'audio-script']);
 			assert.equal(index![2].source, offsets?.midiBank ?? doc.midiBank);
 			assert.equal(index![2].length, 19732);
 			assert.equal(index![2].sha256, '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532');
@@ -120,7 +120,10 @@ for (const name of ['el71', 'e71', 's75'] as const) {
 			const flash = readFileSync(out);
 			const stock = regionOf(board, 'stock');
 			const index = readStock(flash.subarray(offsetOf(board, stock.start), offsetOf(board, stock.start + stock.size)));
-			assert.deepEqual(index?.map((e) => e.name), ['dsp-stream', 'ntc-table', 'audio-script']);
+			assert.deepEqual(index?.map((e) => e.name), ['dsp-stream', 'ntc-table', 'srt-tones', 'audio-script']);
+			assert.equal(index![2].type, 5);
+			assert.equal(index![2].length, 1272);
+			assert.equal(index![2].sha256, '93800d6c9855a41e5e8bdf3c49275319e3ec59a9b5ffa71e6abdcc27201dd670');
 			assert.equal(index![2].source, offsets?.script ?? board.audio!.script);
 			assert.ok(board.audio!.sha256.includes(index![2].sha256));
 			assert.equal(index![2].type, 4);

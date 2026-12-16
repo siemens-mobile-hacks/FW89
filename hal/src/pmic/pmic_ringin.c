@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * CAPCOM1 CC5 on PM_RINGIN as the stock's PWM driver leaves it for bit 2's resource
- * (doc/hw/audio-scripts.md fact 51): pwm_configure(A04D4624) with the period 0x32 << 10 us and
- * duty 0, the timer started (capcom_pwm_start_timer A054D5C0).
+ * CAPCOM1 CC5 on PM_RINGIN, the stock's PWM driver (doc/hw/srt.md facts 21-22): the period and
+ * the duty as capcom_pwm_compute_period (A054D2AC) and capcom_pwm_set_duty (A054D9A0) compute
+ * them, the timer as capcom_pwm_start_timer (A054D5C0) starts it. The stock's PASIC starts the
+ * pair at the hold period of 0x32 << 10 us with duty 0 (doc/hw/audio-scripts.md fact 51) and
+ * its SRT player calls pasic_RingerControl(freq, 0, owner): period freq << 10 us, duty 500,
+ * and for freq 0 the duty 0, which clears the compare mode.
  */
 #include <board.h>
 #include <hal/gpio.h>
@@ -10,40 +13,63 @@
 #include <hal/ringin.h>
 #include <pmb887x.h>
 
-#define RMC        1u /* 26 MHz / 1 */
-#define PRESCALE   10u /* T0I: a further 2^10; the stock's prescaler for the hold period */
-#define TICK_HZ    (26000000u / 8u >> PRESCALE) /* the emulator's timer clock: RMC, 8, 2^T0I */
-#define HOLD_US    (0x32u << 10)                /* 51200 us */
-#define NOTE_US    1024u                        /* a note's period unit */
+#define RMC          1u /* the reset value: the module clock undivided */
+#define CLC_RMC_BITS 0x30000u /* what capcom_pwm_compute_period tests: the clock then is /8 */
+#define KHZ          26000u /* the module clock, in kHz, before that /8 */
+#define HOLD_NOTE    0x32u
+#define DUTY_HALF    500u /* permille */
 
 static uint32_t pin_config;
 static bool held;
 
-static unsigned period_ticks(uint32_t us) {
-	uint32_t ticks = (uint32_t)((uint64_t)us * TICK_HZ / 1000000u);
+/* The stock's count per period and its T0I for a period in us (A054D2AC): n = period x f / 1e6
+ * with f = 26 MHz / 8 / 1000 when CLC has its bits 16 and 17, else 26 MHz / 1000; while
+ * n x 1024 is above 0x10000, f is halved and T0I raised. A T0I above 7 with the CLC bits clear
+ * becomes T0I - 3 and the CLC gets the bits. */
+static unsigned int period_of(uint32_t us, uint32_t *count) {
+	uint32_t clc = CAPCOM_CLC(CAPCOM1_BASE);
+	uint32_t f = (clc & CLC_RMC_BITS) ? KHZ / 8u : KHZ;
+	unsigned int prescale = 0;
+	uint64_t n = (uint64_t)us * f / 1000000u;
 
-	return ticks < 1u ? 1u : ticks > 0xFFFFu ? 0xFFFFu : ticks;
+	while ((n << 10) > 0x10000u) {
+		f >>= 1;
+		n = (uint64_t)us * f / 1000000u;
+		prescale++;
+	}
+	if (prescale > 7u && !(clc & CLC_RMC_BITS)) {
+		prescale -= 3u;
+		CAPCOM_CLC(CAPCOM1_BASE) = clc | CLC_RMC_BITS;
+	}
+	*count = (uint32_t)n << 10;
+	return prescale;
 }
 
-static void timer_start(uint32_t us) {
-	unsigned ticks = period_ticks(us);
+static void pwm(uint32_t us, unsigned int duty) {
+	uint32_t count;
+	unsigned int prescale = period_of(us, &count);
 
-	hal_irqstate_t s = hal_irq_save();
 	CAPCOM_T01CON(CAPCOM1_BASE) = 0;
-	CAPCOM_T0(CAPCOM1_BASE) = 0x10000u - ticks;
-	CAPCOM_T0REL(CAPCOM1_BASE) = 0x10000u - ticks;
-	CAPCOM_T01CON(CAPCOM1_BASE) = CAPCOM_T01CON_T0R_ENABLED | (PRESCALE << CAPCOM_T01CON_T0I_SHIFT);
-	hal_irq_restore(s);
+	CAPCOM_T0(CAPCOM1_BASE) = 0x10000u - count;
+	CAPCOM_T0REL(CAPCOM1_BASE) = 0x10000u - count;
+	/* capcom_pwm_set_duty: the compare at 0x10000 - duty x count / 1000; compare mode 7 for
+	 * a duty, mode 0 (the channel off) for none. */
+	CAPCOM_CC(CAPCOM1_BASE, 5) = 0x10000u - (uint32_t)(count * duty / 1000u);
+	CAPCOM_CCM1(CAPCOM1_BASE) = (CAPCOM_CCM1(CAPCOM1_BASE) & ~CAPCOM_CCM1_MOD5) |
+	                            (duty ? CAPCOM_CCM1_MOD5_MODE3 : 0u);
+	CAPCOM_T01CON(CAPCOM1_BASE) = CAPCOM_T01CON_T0R_ENABLED |
+	                              (prescale << CAPCOM_T01CON_T0I_SHIFT);
 }
 
 int hal_ringin_hold(void) {
 	if (held)
 		return 0;
 	pin_config = hal_gpio_get_config(FW89_GPIO_PM_RINGIN);
+	/* The stock's environment of the driver: the module on, its clock bits 16 and 17 set. */
 	if (CAPCOM_CLC(CAPCOM1_BASE) & MOD_CLC_DISS)
-		CAPCOM_CLC(CAPCOM1_BASE) = RMC << MOD_CLC_RMC_SHIFT;
+		CAPCOM_CLC(CAPCOM1_BASE) = (RMC << MOD_CLC_RMC_SHIFT) | CLC_RMC_BITS;
 	hal_ringin_note(0);
-	timer_start(HOLD_US);
+	pwm(HOLD_NOTE << 10, 0);
 	hal_gpio_config(FW89_GPIO_PM_RINGIN, HAL_GPIO_OUT_ALT(2));
 	held = true;
 	return 0;
@@ -64,21 +90,11 @@ void hal_ringin_release(void) {
 void hal_ringin_note(unsigned int note) {
 	hal_irqstate_t s = hal_irq_save();
 
-	CAPCOM_CCM1(CAPCOM1_BASE) &= ~CAPCOM_CCM1_MOD5;
 	if (note == 0) {
-		hal_irq_restore(s);
-		return;
+		CAPCOM_CCM1(CAPCOM1_BASE) &= ~CAPCOM_CCM1_MOD5;
+		CAPCOM_CC(CAPCOM1_BASE, 5) = 0;
+	} else {
+		pwm(note << 10, DUTY_HALF);
 	}
-	/* Stock-unverified: the stock's compare mode 0 (toggle at the match); mode 3 with the match
-	 * in the middle of the period gives the same square wave at the note's own frequency in the
-	 * emulator (its bsp/unit/pmic-d1094xx/ringer.c). */
-	unsigned ticks = period_ticks(note * NOTE_US);
-
-	CAPCOM_T01CON(CAPCOM1_BASE) = 0;
-	CAPCOM_T0(CAPCOM1_BASE) = 0x10000u - ticks;
-	CAPCOM_T0REL(CAPCOM1_BASE) = 0x10000u - ticks;
-	CAPCOM_CC(CAPCOM1_BASE, 5) = 0x10000u - ticks + ticks / 2u;
-	CAPCOM_CCM1(CAPCOM1_BASE) = (CAPCOM_CCM1(CAPCOM1_BASE) & ~CAPCOM_CCM1_MOD5) | CAPCOM_CCM1_MOD5_MODE3;
-	CAPCOM_T01CON(CAPCOM1_BASE) = CAPCOM_T01CON_T0R_ENABLED | (PRESCALE << CAPCOM_T01CON_T0I_SHIFT);
 	hal_irq_restore(s);
 }

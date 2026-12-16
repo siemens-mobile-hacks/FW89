@@ -3,7 +3,7 @@
 import { type Board, IMAGE_KINDS, keptRegions, offsetOf, regionOf } from './board.ts';
 import { streamStartsAt, walkStream } from './dsp.ts';
 import { checkImage } from './header.ts';
-import { type StockBlob, TYPE_AUDIO_SCRIPT, TYPE_DSP_STREAM, TYPE_MIDI_BANK, TYPE_NTC_TABLE, buildStock } from './stock.ts';
+import { type StockBlob, TYPE_AUDIO_SCRIPT, TYPE_DSP_STREAM, TYPE_MIDI_BANK, TYPE_NTC_TABLE, TYPE_SRT_TONES, buildStock } from './stock.ts';
 import { ascii, fail, hex, isErased, sha256, size, view } from './util.ts';
 
 // Where the bootcore keeps its name and version (web-tools' and node-sie-ffs' fullflash readers;
@@ -120,6 +120,25 @@ export function findNtcTable(base: Uint8Array, board: Board): StockBlob | undefi
 	return undefined;
 }
 
+// The stock's table of SRT tones (doc/hw/srt.md facts S1-S2): 42 records of the format `SRTF`,
+// the same 1272 bytes in every EL71, E71 and S75 firmware checked, found by shape and hash.
+// Without it FW89 plays no stock ringtone (the reader is lib/srt).
+const SRT_TAG = [0x53, 0x52, 0x54, 0x46];
+const SRT_TABLE_BYTES = 1272;
+const SRT_TONES = 42;
+const SRT_SHA256 = '93800d6c9855a41e5e8bdf3c49275319e3ec59a9b5ffa71e6abdcc27201dd670';
+
+export function findSrtTones(base: Uint8Array, board: Board): StockBlob | undefined {
+	for (let at = 0; at + SRT_TABLE_BYTES <= base.length; at += 2) {
+		if (base[at] !== SRT_TAG[0] || !SRT_TAG.every((b, i) => base[at + i] === b))
+			continue;
+		const data = base.subarray(at, at + SRT_TABLE_BYTES);
+		if (sha256(data) === SRT_SHA256)
+			return { name: 'srt-tones', type: TYPE_SRT_TONES, param: SRT_TONES, source: board.flash.base + at, data };
+	}
+	return undefined;
+}
+
 // Step 2: the vendor blobs for the stock region, each checked against the board's hashes; the
 // NTC table when the base has it (without it FW89 holds the ramp's temperature state at 0); the
 // MIDI bank only when asked for (D75: off by default).
@@ -137,6 +156,11 @@ export function extractStock(base: Uint8Array, board: Board, warn: (text: string
 			fail('--stock-midi-bank: the base has no stock MIDI bank (doc/hw/dsp-midi.md fact 3)');
 		blobs.push(bank);
 	}
+	const tones = findSrtTones(base, board);
+	if (tones)
+		blobs.push(tones);
+	else
+		warn('the base has no stock table of SRT tones (doc/hw/srt.md fact S2): FW89 will play no stock ringtone');
 	if (script)
 		blobs.push(script);
 	return blobs;
