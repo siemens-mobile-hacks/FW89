@@ -313,6 +313,26 @@ a new RACH at 2921, released block 2985 received at 3015 and obtained
 a usable reservation at 3150 after a RACH at 3074. The phone then
 activated its PDP context without a restart.
 
+#### Dynamic allocation checks
+
+The assignment now carries the allocated USF into the DSP before the
+first uplink data record. See [EL71 packet channel timing](hw/gsm-l1-dsp.md#pdch-assignment-and-usf-changes-on-el71).
+The 6341458 two-phase run matched each RACH reference to its immediate
+assignment. Both phones transmitted a TN7 request at 3150 and accepted
+TN2. EL71 acknowledged at 3237 and S75 at 3280. Each PCU missed the
+first two data opportunities and decoded the next one at 3280 and
+3323 respectively. S75 activated its PDP context. EL71 logged two
+channel establishment failures and an attach rejection with cause 20.
+The allocation check alone cannot establish PDP connectivity.
+
+With 135946b the driver retains a staged data record until the DSP
+selects it. Withdrawal or replacement of the allocation discards pending
+data while preserving scheduled control replies. In the one-phase run
+all 39 EL71 and 68 S75 data blocks decoded at the PCUs matched the
+assigned USF in the preceding downlink. Only S75 reached PDP acceptance.
+Both two-phase repeats had base station clock failures and no dynamic
+data candidates. See [the DSP trace](hw/gsm-l1-dsp.md).
+
 #### One-phase assignment
 
 With SieGSM 9f89c8f and PCU debug logging, S75 RACH frame 3482 matched
@@ -394,6 +414,23 @@ update issued before the driver had returned to the serving cell on
 and retains the last cell for revocation. 7a62b8b also withholds the
 mask while synchronization is pending. The idle selection test covers
 the failed search and return with combined and noncombined CCCH.
+
+With 6341458 both phones passed the loaded TN2 and TN3 tests. S75
+received the new serial 16418 after grants at 21630 and 20253
+respectively. Its failed neighbour searches preceded these pages.
+In a separate TN3 repeat the test withheld the new bulletin until
+after RR release and a failed search on 512 at FN 30301. S75 read
+clean blocks at 31016, 31067, 31118 and 31169 and returned the new
+serial and text. The equivalent TN2 repeat stopped before paging.
+EL71 saw only empty headers and both BTSs restarted with clock errors.
+
+A further TN2 repeat on 135946b passed on both phones. S75 protected
+FN 6942, received its grant at 17499, released and failed the neighbour
+search on 512 at 18314. Only then did the test send the new bulletin.
+The phone decoded 19592, 19643, 19694 and 19745 and returned serial
+16418 with the new text. The extra order check used a temporary
+version of the loaded test that waited for the failed search after
+RR release before changing the bulletin on S75.
 
 `gsmnet_cbch.py --no-build --sdcch8 --unreserved` sets zero reserved
 blocks and a nine-multiframe paging period on both cells. It checks
@@ -638,6 +675,25 @@ evidence nor the emulator runs establish physical RF or microphone behavior.
 See [TRX clock skew and redelivery](emu-gaps/2026-12-16-gsm-trx-clock-skew.md).
 A clock restart at startup does not explain all later FACCH errors. Keep
 the zero-error and exact mailbox checks. No physical handset was tested.
+
+### Receive-only registration
+
+On S68 a missing transmit calibration leaves location updating disabled.
+The stack tried to forbid the home PLMN, which the SIM layer refuses,
+then re-entered idle selection. That chose the same update repeatedly
+until the stack overflowed. With SieGSM e19b66e a local restriction
+clears the pending update, retry and periodic flags, stops T3212 and
+enters limited service directly. It leaves both home and visited PLMNs
+out of the forbidden list. This is a local policy. The [EL71 network
+reject path](hw/sim.md#rejecting-registration-on-the-home-plmn)
+also ends the attempt independently of a SIM write.
+
+The real MM handler hit the host test's transition limit before the fix.
+`osmocom.mm_disabled` now requires one transition, an inactive T3212
+and no queued registration failure or forbidden list mutation. On S68
+the phone reached the 30-second report, remained camped and passed
+the PIN check. The driver still refused a separate packet RACH request
+even though its accepted RACH counter stayed at zero.
 
 ### SIM network lists
 

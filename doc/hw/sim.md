@@ -279,3 +279,28 @@ to FF. State 0x26 in A0CEB640 would read this entry only with bit 0
 set in A8EA499C. A0CEC0A8 calls A0CEDBE2 at A0CEC0F2. Its complete
 body returns zero, so the state machine clears the flags at A0CEC10A.
 The SIM accessor therefore uses the IMSI-derived home PLMN.
+
+### Rejecting registration on the home PLMN
+
+In EL71 v45 the table entries at A100160C and A1001614 dispatch
+events 0x0C and 0x05 to A0DA73A6 `mm_handle_registration_reject`.
+For the encoded cause 0x40B (PLMN not allowed) this handler calls
+A0CE94F4 with status 3 and the location at A8EFA7E4, calls A0CE8E84,
+clears A8F37928 and calls `UpdateNetworkState` with state 3. It then
+calls A0E38344, which calls `SetRealNetworkState` with 7. All these
+steps precede applying the reject to the network lists.
+
+A0DA7356 `mm_apply_rejected_network` receives the low byte of the
+cause. For cause 11 it calls A0CE830E `plmn_forbid`, then A0CE8A10
+`plmn_set_candidate_forbidden` with flag 1. The former returns without
+changing the forbidden list or writing the SIM when A0CE93E4 identifies
+the home network. The latter independently searches A8EA3DDC entries
+of 16 bytes at A8EA3DE0 and sets byte 6 on a PLMN match. The handler
+returns without restarting location updating. Reject handling therefore
+does not depend on inserting the network in EF-FPLMN.
+
+Osmocom's local `no_lupd` configuration has no identified equivalent in
+this stock path. Keeping the phone in limited service when local policy
+prevents an update is a SieGSM decision. The stock evidence supports
+retaining the home-network exclusion and ending the failed attempt
+independently of any SIM write.
