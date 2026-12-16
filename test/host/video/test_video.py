@@ -466,6 +466,11 @@ class Engine(unittest.TestCase):
         for codec, ext, opts in (
                 ('libx264', 'mp4', ('-sc_threshold', '0')),
                 ('mpeg4', 'mp4', ('-b:v', '380k')),
+                ('msmpeg4', 'avi', ('-b:v', '380k')),
+                ('msmpeg4v2', 'avi', ('-b:v', '380k')),
+                ('h263p', 'avi', ('-b:v', '380k')),
+                ('flv', 'flv', ('-b:v', '380k')),
+                ('libtheora', 'ogv', ('-q:v', '6')),
                 ('libx265', 'mp4', ('-x265-params', 'pools=none:log-level=error:open-gop=0')),
                 ('libvpx', 'webm', ('-b:v', '380k', '-speed', '3')),
                 ('mjpeg', 'avi', ('-q:v', '6', '-pix_fmt', 'yuvj420p'))):
@@ -485,7 +490,7 @@ class Engine(unittest.TestCase):
     def test_mpeg4_recovery(self):
         # Just over budget at 25 fps. Waiting for twelve timely references
         # after a stall can suppress another 24 B-frames with this pattern.
-        for codec in ('mpeg4', 'mpeg2video'):
+        for codec in ('mpeg4', 'mpeg2video', 'mpeg1video'):
             with self.subTest(codec=codec):
                 path = WORK / f'pace-{codec}-b.mp4'
                 if not path.exists():
