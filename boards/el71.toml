@@ -180,6 +180,12 @@ gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
 [card]
 detect = "high"
 detect_needs_power = true
+# Charging (doc/hw/charging.md, D98): enabled once this phone's stock charging is decoded;
+# how its stock writes CHARGE_CONTROL for a current code: "clear_set", a read-modify-write that
+# clears bits, then one that sets them (facts 16, 48), or "value", the whole value once (fact 66).
+[charging]
+enabled = true
+charge_control_write = "clear_set"
 
 # Battery gauge (doc/hw/battery.md facts 15-19): the stock's idle curve for the battery type it
 # picks in the emulator (type 2), mV to used capacity in per mille, and its default idle cut-off;

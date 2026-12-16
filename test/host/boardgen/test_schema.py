@@ -258,6 +258,10 @@ class Overlay(Base):
         self.refused('"pmic.stock[0].light" must be two values 0-0xFF', 'el71',
                      (r'^light = \[0x01, 0x05\]', 'light = [0x01]'))
         self.refused('[battery] is missing', 'el71', (r'^\[battery\]\n(.*\n)*', ''))
+        self.refused('[charging] is missing', 'el71', (r'^\[charging\]\nenabled = true\n.*\n', ''))
+        self.refused('"charging.charge_control_write" = "bits" must be one of clear_set, value', 's75',
+                     ('charge_control_write = "value"', 'charge_control_write = "bits"'))
+        self.refused('"charging.enabled" must be true or false', 's68', ('enabled = true', 'enabled = 1'))
         self.refused('must rise in mV and fall in used capacity', 'el71',
                      (r'\[3590, 970\]', '[3390, 970]'))
         self.refused('battery.curve[1] = [3590, 1001] is out of range', 's75',

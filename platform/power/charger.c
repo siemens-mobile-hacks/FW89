@@ -154,38 +154,11 @@ enum power_start power_start_reason(void) {
 	return start;
 }
 
-/*
- * Per phone (charging.md): whether its stock's charging is decoded, and how its stock writes
- * CHARGE_CONTROL for a current code. EL71, E71: facts 16 and 48, the clear, then the set.
- * S75, S68: fact 66, the value once.
- */
-struct charge_stock {
-	enum fw89_phone phone;
-	bool charges;
-	bool single_write;
-};
-
-static const struct charge_stock charge_stock[] = {
-	{FW89_PHONE_EL71, true, false},
-	{FW89_PHONE_E71, true, false},
-	{FW89_PHONE_S75, true, true},
-	{FW89_PHONE_S68, true, true},
-};
-
-static const struct charge_stock *stock(void) {
-	enum fw89_phone phone = fw89_board()->phone;
-	for (unsigned i = 0; i < sizeof(charge_stock) / sizeof(charge_stock[0]); i++)
-		if (charge_stock[i].phone == phone)
-			return &charge_stock[i];
-	static const struct charge_stock none = {FW89_PHONE_EL71, false, false};
-	return &none;
-}
-
 bool power_charge_supported(void) {
 #ifdef FW89_RAMBOOT
 	return false;
 #else
-	return stock()->charges;
+	return fw89_board()->charge_enabled;
 #endif
 }
 
@@ -215,7 +188,7 @@ int power_charge_request(unsigned int ma, unsigned int *code_out) {
 	if (code != written) {
 		uint8_t v = 0;
 		int ret;
-		if (stock()->single_write) {
+		if (fw89_board()->charge_single_write) {
 			/* One plain write of the value their stock computes from its shadow (fact 66). */
 			v = (uint8_t)((shadow & ~clear) | set);
 			ret = hal_pmic_charge_write(v, &v);

@@ -54,7 +54,7 @@ PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
 TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'audio', 'panel', 'adc',
-            'keys', 'slider', 'card', 'battery', 'stock_ffs', 'pmic', 'exit'}
+            'keys', 'slider', 'card', 'battery', 'charging', 'stock_ffs', 'pmic', 'exit'}
 # The stock firmware's PMIC types (doc/hw/pmic.md fact 16): 0-5; the overlay says which this
 # board's stock knows and the values it writes for each.
 PMIC_TYPES = range(6)
@@ -69,6 +69,8 @@ STOCK_FFS_LAYOUTS = ('elka', 'sgold2')
 # The battery gauge's curve: mV to used capacity in per mille (doc/hw/battery.md facts 15-19).
 BATTERY_USED_MAX = 1000
 BATTERY_POINTS_MAX = 32
+# How the stock writes CHARGE_CONTROL for a current code (doc/hw/charging.md facts 48, 66).
+CHARGE_WRITES = ('clear_set', 'value')
 # The stock's EXIT region (doc/hw/exit-crashlog.md): a spare region of this name, its layout.
 EXIT_NAME = 'EXIT'
 EXIT_LAYOUTS = ('contiguous', 'a-half')
@@ -116,6 +118,7 @@ class Board:
     slider: list = field(default_factory=list)  # (board name, CPU pin)
     card: dict = field(default_factory=dict)    # detect ('high'/'low'), detect_needs_power
     battery: dict = field(default_factory=dict)  # curve [(mV, used)], cutoff_mv, cutoff_floor_mv, start_min_mv
+    charging: dict = field(default_factory=dict)  # enabled, write
     stock_ffs: list = field(default_factory=list)  # the stock FFS volumes, sorted by start
     # The stock's PMIC values per type: [(types mask, values)], the unknown identification's
     # last with mask 0.
@@ -345,6 +348,18 @@ def _adc(c, cfg, overlay):
     if match[0][1] != 'resistor_divider':
         c.fail(f'adc.battery: {battery} is a {match[0][1]}, not a resistor_divider')
     return channels, channel
+
+
+def _charging(c, overlay):
+    table = c.table(overlay, 'charging', '')
+    c.only(table, {'enabled', 'charge_control_write'}, 'charging.')
+    enabled = table.get('enabled')
+    if not isinstance(enabled, bool):
+        c.fail('"charging.enabled" must be true or false')
+    write = c.str(table, 'charge_control_write', 'charging.')
+    if write not in CHARGE_WRITES:
+        c.fail(f'"charging.charge_control_write" = "{write}" must be one of {", ".join(CHARGE_WRITES)}')
+    return {'enabled': enabled, 'write': write}
 
 
 def _battery(c, overlay):
@@ -696,6 +711,7 @@ def load(name, boards_dir, data_dir):
         card = {'detect': detect, 'detect_needs_power': needs_power}
 
     battery_profile = _battery(c, overlay)
+    charging = _charging(c, overlay)
     stock_ffs = _stock_ffs(c, overlay, flash, regions)
     hardware_id = c.int(overlay, 'hardware_id', '', 0, 0xFFFF, required=False)
     if cpu not in CHIP_IDS:
@@ -708,5 +724,5 @@ def load(name, boards_dir, data_dir):
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, audio=audio, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
-        adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile,
+        adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile, charging=charging,
         stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock, exit=exit_region)

@@ -167,6 +167,13 @@ volume_down = "VOLUME_DOWN"
 detect = "high"
 detect_needs_power = true
 
+# Charging (doc/hw/charging.md, D98): enabled once this phone's stock charging is decoded;
+# how its stock writes CHARGE_CONTROL for a current code: "clear_set", a read-modify-write that
+# clears bits, then one that sets them (facts 16, 48), or "value", the whole value once (fact 66).
+[charging]
+enabled = true
+charge_control_write = "clear_set"
+
 # Provisional EL71 thresholds and idle curve. See doc/hw/board-e71.md.
 [battery]
 curve = [[3398, 1000], [3590, 970], [3641, 956], [3657, 941], [3669, 913], [3694, 870],
