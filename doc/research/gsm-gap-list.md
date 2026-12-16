@@ -15,7 +15,7 @@ complicate diagnosis. The logs do not establish a common cause.
 | 1 | Intermittent FACCH failures on A5/0 and A5/1 | Sustain and release calls in both directions with zero bad FACCH blocks. Repeat FR and EFR runs to check intermittency. |
 | 18 | Single and multipart SMS redelivery | Confirm the complete GSM-7 and UCS-2 messages in both directions, correct mailbox ordering and persistence after reboot. See the [per-segment MSC evidence](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#per-segment-acknowledgement-with-retained-msc-rows). |
 | 18 | [Delivery report return path](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#delivery-report-run) | Observe the MSC mark the original sent and generate the report. Match TP-MR and TP-ST on the sender and retain both entries across reboot. |
-| 36 | [Packet access reliability](../gsm.md#36-gprs-capability-during-two-phase-access) | Trace EL71 access attempts that never establish PDCH in the [two-phase repeat](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#two-phase-packet-run) and intermittent loss of initial TN2 data grants on S75. Verify [both PDP contexts after the slot switch](../gsm.md#dynamic-allocation-checks), including recovery from S75 T3310 timeouts. See the separate [one-phase PCU limitation](../emu-gaps/2026-12-16-pcu-one-phase-reservation.md). |
+| 36 | [Packet access reliability](../gsm.md#36-gprs-capability-during-two-phase-access) | Trace EL71 access attempts that never establish PDCH in the [two-phase repeat](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#two-phase-packet-run) and intermittent loss of initial TN2 data grants on S75. Verify [recovery from S75 T3310 timeouts](../gsm.md#dynamic-allocation-checks). See the separate [one-phase PCU limitation](../emu-gaps/2026-12-16-pcu-one-phase-reservation.md). |
 
 ## Implementation and protocol coverage
 
@@ -24,7 +24,7 @@ complicate diagnosis. The logs do not establish a common cause.
 | 17 | Live reassignment | Sustain both links through an in-call timeslot change on each phone, release and return to camp. |
 | 28 | Half-rate speech | Sustain FW89 calls on each subchannel and verify release on both boards. See [DSP fact 59](../hw/gsm-l1-dsp.md) and [active-call clock failures](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#half-rate-and-reassignment-under-clock-loss). |
 | 31 | In-call services | Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms) and the complete [reject, reoffer, answer and retrieve sequence on S75](../gsm.md#call-waiting). |
-| 32 | Other cell broadcast layouts | Verify hopping. Investigate the intermittent [S75 loss on multipage resumption](../gsm.md#broadcast-overlap-and-skip-checks). |
+| 32 | Other cell broadcast layouts | Verify hopping. Confirm [S75 multipage reception during a neighbour search](../gsm.md#broadcast-overlap-and-skip-checks) and repeat loaded TN3 on the new scheduler with [host SCTP support](../emu-gaps/2026-12-16-gsm-neighbour-downlink.md#host-sctp-requirement). |
 
 [Idle cell reselection](../gsm.md#idle-cell-reselection) needs live timing
 with simultaneous signals. [SIM network lists](../gsm.md#sim-network-lists)
