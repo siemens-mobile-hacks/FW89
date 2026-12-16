@@ -49,6 +49,13 @@ revisions tested. No physical handset was tested.
   TRX clock skew and lost the S75 link. The call ended with cause 47.
   `gsmnet_reassign.py` checks the subscriber on both slots, the old
   channel's counters, both downlinks and release in both directions.
+* **FACCH result timing (1).** The driver acknowledges a speech-only
+  opportunity without delivering the buffer. In the paired logs
+  `night7-pair`, `night16-efr`, `shift1-tn` and `incall-m2` all clean
+  FACCH results arrived at FN modulo 26 of 3, 7, 11, 16, 20 or 24.
+  `incall-hr0` used only 7, 16 and 24. These are the frames immediately
+  preceding the corresponding [stock schedule positions](hw/gsm-l1.md#facch-result-acknowledgement).
+  The DSP host test covers the empty, accepted and failed cases.
 * **Measurement reports (7).** FR and EFR use speech, FACCH and SACCH
   errors for FULL and SUB quality. RR ranks six permitted neighbours
   with recent system information and known BSIC. All 64 requested
