@@ -1381,6 +1381,45 @@ count rose from 4 to 42. With one key every six frames, MPEG-4 showed
 The regression test checks the gap during the stall and the number of
 subsequent pictures with increasing timestamps.
 
+**H.263 recovery on S75.** In the owner's 177 s `25fps.mkv`, 320 × 240
+H.263 at 25 fps with 22.05 kHz mono AAC, the demuxer reported all
+4,424 packets as keys. The H.263 header check matched all 370 I and
+4,054 P pictures in a sequential decode. Flushing references and
+resuming on a P picture made FFmpeg predict from a black image.
+Check PTYPE or PLUSPTYPE before accepting a flagged restart point.
+The filter leaves intact reference chains alone.
+
+At a simulated 70 ms per picture for the first 20 seconds on the host,
+159 of 179 RGB565 frames differed from a sequential decode at the same
+timestamps. With the check, all 211 presented frames matched exactly.
+In three six-second H.263+ AVIs made from C25 at 132 × 176, 176 × 132
+and 320 × 240, each original run showed 44–45 nearly black pictures
+(mean luma under 8) out of 54. Each corrected run showed 65 pictures
+with minimum mean luma 116.
+
+The S75 debug emulator with memory timing played the full MKV, comparing
+8ae6eda0 with 35751b34. No PCM underruns were counted. Measuring from
+the start of playback excludes the opening preview.
+
+| Run | Decoded | Skipped | Late drops | UI pictures | UI fps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unchecked flags, corrupted | 3,568 | 855 | 2 | 3,555 | 20.07 |
+| Verified restart pictures | 3,469 | 954 | 237 | 3,152 | 17.80 |
+
+For 84 screenshots per run between 4 and 60 seconds, compare the full
+132 × 74 image to the closest RGB565 reference in a window of 15 frames
+before to 25 after the last position query. Median absolute RGB error
+fell from 7.75 to 0.32 levels out of 255. The worst corrected capture
+was 3.53. This checks visible image content. The window allows for
+serial and capture delays, so it cannot measure synchronization.
+
+Comparing the scaler before and after e5878906 separately produced
+identical output for 14,592 conversions under host sanitizers and
+1,140 on ARM926, covering both screen sizes and rotations across
+18 hardware test clips and the three AVIs. On timed S75, the central
+120 × 103 pixels matched across 18 paused, sought and rotated screen
+pairs for those AVIs and the S25, C25 and W192 controls.
+
 **Opus small divisors.** ARM builds enable libopus's
 `USE_SMALL_DIV_TABLE`. The CELT range decoder and band allocation use
 the high half of a reciprocal product plus an exact correction for

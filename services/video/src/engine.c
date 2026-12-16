@@ -1104,8 +1104,8 @@ static bool want_more(struct video *v) {
 	       (!v->a.feed || audiod_feed_queued(v->a.feed) < FEED_TARGET);
 }
 
-/* AVI and Matroska may mark predictive H.263 pictures as random-access points. An
-   incorrect jump leaves the decoder predicting against a black frame. */
+/* AVI and Matroska can mark predictive H.263 pictures as random-access
+   points. A jump there leaves the decoder predicting against black. */
 static bool h263_intra(const AVPacket *pkt) {
 	const uint8_t *b = pkt->data;
 	if (!b || pkt->size < 5 || b[0] || b[1] || (b[2] & 0xfc) != 0x80 || (b[3] & 3) != 2)
