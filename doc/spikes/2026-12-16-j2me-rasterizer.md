@@ -53,3 +53,36 @@ depth, textures, coordinates, blend, filter, fog and alpha settings.
 All variants retained the same SHA-256 for the concatenated color and
 depth buffers, `08137e2a0baf17568667b9834561679882939f1117a9bd00524d1f63002c9133`,
 under address and undefined-behavior sanitizers.
+
+## Color clear and arithmetic
+
+The clear trial rendered to a 240 × 320 image with varying background
+color. Two passes each timed 120 clears per case (full color, full depth,
+both and clipped both at 7,3 with extent 129 × 159). On the original VM
+the total fell from 3,600 ms to 2,960 ms, final pixel hash 321530783.
+The inline version (`5621865966ce`) reached 9.9, 10.0 immediate and
+10.9, 10.9 world fps including both span improvements. A helper kept
+out of line reached 2,840 ms but dropped the scenes to 8.2, 8.1 and
+10.5, 10.2 fps, so was discarded. The host clear test checks clipping,
+padding, independent planes and the preserved alpha byte.
+
+The standalone VM trial (`0f5ecb77fe23`) used the baseline renderer
+(`13d5a0200eb9`). Patch 0021 selects the ARM compiler's single-precision
+add/subtract routines. It reduced the image by 1,792 bytes. On the
+same four-operation kernels as the
+[arithmetic spike](2026-12-16-j2me-runtime.md#single-precision-arithmetic),
+after 10,000 warmup iterations, each round comprised 200,000 iterations.
+
+| Operation | Baseline ms | Patch ms | 25,225-pair Java reference hash |
+| --- | --- | --- | --- |
+| Add | 390, 380, 390 | 290, 280, 290 | -219093688 |
+| Subtract | 380, 370, 380 | 290, 290, 290 | 1599399166 |
+
+A second fixture checked both operations by Float.floatToIntBits
+against the host JDK on 6,184 directed pairs. Cases included signed
+zero, infinities, NaNs (canonicalized), subnormal boundaries, equal
+and opposite values, adjacent floats and half-ulp ties. Both interpreted
+and compiled runs passed, as did java_math (1,235 values and 83 strings).
+The VM-only scene reached 6.0 immediate and 6.3 world fps. Combined with
+the span and clear changes (`7d3446f10d48`) it reached 9.6 and 11.3 fps
+with all scene hashes unchanged. Frame rates vary with code layout.

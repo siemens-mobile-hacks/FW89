@@ -524,6 +524,58 @@ static void test_blend(void) {
 	CHECK(covered(px) > 1000, "front culling drew %d pixels of the back face", covered(px));
 }
 
+static void test_background_copy(void) {
+	/* Distinct source and destination strides, with a clipped crop.
+	 * The seven visible columns cover both a complete block and a tail. */
+	uint32_t source[11 * 6], dest[14 * 8];
+	struct m3g_target target = {dest, 14, NULL};
+	for (int i = 0; i < 11 * 6; i++)
+		source[i] = 0x42010000u + i;
+	int32_t bg[BG_SIZE] = {0};
+	bg[BG_IW] = 11;
+	bg[BG_IH] = 6;
+	bg[BG_VX] = 1;
+	bg[BG_VY] = 2;
+	bg[BG_VW] = bg[BG_CROP_W] = 9;
+	bg[BG_VH] = bg[BG_CROP_H] = 5;
+	bg[BG_CROP_X] = 1;
+	bg[BG_CROP_Y] = 1;
+	bg[BG_CX0] = 3;
+	bg[BG_CX1] = 10;
+	bg[BG_CY0] = 3;
+	bg[BG_CY1] = 7;
+	bg[BG_COLOR] = 0x10234567;
+	for (int alpha = 0; alpha < 2; alpha++) {
+		bg[BG_TARGET_ALPHA] = alpha;
+		for (int i = 0; i < 14 * 8; i++)
+			dest[i] = (uint32_t)i << 24 | 0x123456u;
+		m3g_background(&target, bg, source);
+		for (int i = 0; i < 14 * 8; i++) {
+			int x = i % 14, y = i / 14;
+			uint32_t expected = (uint32_t)i << 24 | 0x123456u;
+			if (x >= 3 && x < 10 && y >= 3 && y < 7) {
+				uint32_t c = source[(y - 1) * 11 + x];
+				expected = alpha ? c : (expected & 0xff000000u) | (c & 0xffffffu);
+			}
+			CHECK(dest[i] == expected, "cropped background %d at %d: %08x", alpha, i, dest[i]);
+		}
+	}
+	bg[BG_CROP_X] = -3;
+	m3g_background(&target, bg, source);
+	CHECK(dest[45] == 0x10234567u && dest[46] == source[22], "cropped border: %08x", dest[45]);
+	bg[BG_REPEAT_X] = 1;
+	m3g_background(&target, bg, source);
+	CHECK(dest[45] == source[32], "cropped repeat: %08x", dest[45]);
+
+	/* A source identical to the target observes preceding writes. */
+	bg[BG_IW] = 14;
+	bg[BG_IH] = 8;
+	bg[BG_CROP_X] = 0;
+	bg[BG_CROP_Y] = 2;
+	m3g_background(&target, bg, dest);
+	CHECK(dest[45] == dest[44] && dest[51] == dest[44], "overlapping background: %08x", dest[51]);
+}
+
 static void test_sprite_background(void) {
 	scene();
 	uint32_t img[4] = {0xffff0000, 0xff00ff00, 0xff0000ff, 0x00ffffff};
@@ -628,6 +680,7 @@ int main(int argc, char **argv) {
 	test_fog();
 	test_blend();
 	test_sprite_background();
+	test_background_copy();
 	test_morph_skin();
 	test_clip();
 	if (failures) {

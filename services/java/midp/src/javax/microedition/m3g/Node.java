@@ -86,6 +86,8 @@ public abstract class Node extends Transformable {
 	/* This node's coordinates to its root's. */
 	void toRoot(float[] out) {
 		composite(out);
+		if (parent == null)
+			return;
 		float[] t = new float[16];
 		for (Node n = parent; n != null; n = n.parent) {
 			n.composite(t);

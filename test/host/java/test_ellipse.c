@@ -49,6 +49,12 @@ static int check(int x, int y, int w, int h, bool filled) {
 }
 
 int main(void) {
+	for (int w = 2; w <= 32; w += 2)
+		for (int start = -360; start <= 360; start += 90)
+			for (int angle = -180; angle <= 180; angle += 90)
+				if (angle && (arc(-2, 4, w, w + 2, true, start, angle) ||
+				        arc(3, -1, w + 8, w, false, start, angle)))
+					return 1;
 	for (int i = 1; i < 360; i++) {
 		/* Include exact axis and diagonal crossings, near-axis pixels, clipping
 		 * and the transition from integer to double-precision coverage. */

@@ -439,11 +439,34 @@ void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, i
 	if (!all) {
 		span = arc < 0 ? -arc : arc;
 		int first = arc < 0 ? start + arc : start;
-		double s0 = first * M_PI / 180.0, s1 = (first + span) * M_PI / 180.0;
-		ax = cos(s0);
-		ay = sin(s0);
-		bx = cos(s1);
-		by = sin(s1);
+		/* For an even-sized ellipse no pixel centre lies on an axis.
+		   An axis-aligned quarter or half sweep is exactly a rectangle
+		   intersected with the ellipse, including outlined arcs. */
+		if ((span == 90 || span == 180) && w <= 1024 && h <= 1024 &&
+		        !((w | h) & 1) && first >= -360 && first <= 360 && first % 90 == 0) {
+			int q = (first / 90) & 3;
+			if (span == 90 || (q & 1)) {
+				if (q == 1 || q == 2)
+					xx1 = xx1 < w / 2 ? xx1 : w / 2;
+				else
+					xx0 = xx0 > w / 2 ? xx0 : w / 2;
+			}
+			if (span == 90 || !(q & 1)) {
+				if (q >= 2)
+					yy1 = yy1 < h / 2 ? yy1 : h / 2;
+				else
+					yy0 = yy0 > h / 2 ? yy0 : h / 2;
+			}
+			if (xx0 >= xx1 || yy0 >= yy1)
+				return;
+			all = true;
+		} else {
+			double s0 = first * M_PI / 180.0, s1 = (first + span) * M_PI / 180.0;
+			ax = cos(s0);
+			ay = sin(s0);
+			bx = cos(s1);
+			by = sin(s1);
+		}
 	}
 	/* In doubled coordinates the squared ellipse test needs at most
 	 * 1024^4 per term. Clear the angle tests' denominators as well. */

@@ -11,14 +11,17 @@ final class Mat {
 
 	static final float PI = 3.14159265f;
 
+	private static final float[] IDENTITY = {
+		1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
+	};
+
 	static void identity(float[] m) {
-		for (int i = 0; i < 16; i++)
-			m[i] = (i % 5) == 0 ? 1f : 0f;
+		System.arraycopy(IDENTITY, 0, m, 0, 16);
 	}
 
 	static boolean isIdentity(float[] m) {
 		for (int i = 0; i < 16; i++) {
-			if (m[i] != ((i % 5) == 0 ? 1f : 0f))
+			if (m[i] != IDENTITY[i])
 				return false;
 		}
 		return true;
@@ -27,7 +30,8 @@ final class Mat {
 	/* out = a * b; out may be a or b. */
 	static void mul(float[] out, float[] a, float[] b) {
 		float r0, r1, r2, r3;
-		float[] t = (out == a || out == b) ? new float[16] : out;
+		/* Loading a complete row before writing it permits out == a. */
+		float[] t = out == b ? new float[16] : out;
 		for (int i = 0; i < 4; i++) {
 			r0 = a[i * 4];
 			r1 = a[i * 4 + 1];
@@ -43,38 +47,27 @@ final class Mat {
 	/* out = inverse(m); false when m is singular (out unchanged). */
 	static boolean invert(float[] out, float[] m) {
 		float[] inv = new float[16];
-		inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15]
-				+ m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
-		inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15]
-				- m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
-		inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15]
-				+ m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
-		inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14]
-				- m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
-		inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15]
-				- m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
-		inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15]
-				+ m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
-		inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15]
-				- m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
-		inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14]
-				+ m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
-		inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15]
-				+ m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
-		inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15]
-				- m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
-		inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15]
-				+ m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
-		inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14]
-				- m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
-		inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11]
-				- m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
-		inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11]
-				+ m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
-		inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11]
-				- m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
-		inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10]
-				+ m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+		/* Each inverse entry uses a signed 3x3 minor. Skip one row
+		 * and column, retaining the evaluation order of each cofactor. */
+		for (int row = 0; row < 4; row++) {
+			int a = row == 0 ? 4 : 0;
+			int b = row < 2 ? 8 : 4;
+			int c = row < 3 ? 12 : 8;
+			for (int col = 0; col < 4; col++) {
+				int x = col == 0 ? 1 : 0;
+				int y = col < 2 ? 2 : 1;
+				int z = col < 3 ? 3 : 2;
+				float ax = m[a + x], ay = m[a + y], az = m[a + z];
+				float bx = m[b + x], by = m[b + y], bz = m[b + z];
+				float cx = m[c + x], cy = m[c + y], cz = m[c + z];
+				if (((row + col) & 1) == 0)
+					inv[col * 4 + row] = ax * by * cz - ax * bz * cy - bx * ay * cz
+							+ bx * az * cy + cx * ay * bz - cx * az * by;
+				else
+					inv[col * 4 + row] = -ax * by * cz + ax * bz * cy + bx * ay * cz
+							- bx * az * cy - cx * ay * bz + cx * az * by;
+			}
+		}
 		float det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
 		if (det == 0f || det != det)
 			return false;
@@ -122,16 +115,25 @@ final class Mat {
 	/* The rotation of a unit quaternion. */
 	static void fromQuat(float[] m, float[] q) {
 		float x = q[0], y = q[1], z = q[2], w = q[3];
-		identity(m);
-		m[0] = 1 - 2 * (y * y + z * z);
-		m[1] = 2 * (x * y - z * w);
-		m[2] = 2 * (x * z + y * w);
-		m[4] = 2 * (x * y + z * w);
-		m[5] = 1 - 2 * (x * x + z * z);
-		m[6] = 2 * (y * z - x * w);
-		m[8] = 2 * (x * z - y * w);
-		m[9] = 2 * (y * z + x * w);
-		m[10] = 1 - 2 * (x * x + y * y);
+		if (w == 1f && Float.floatToIntBits(x) == 0 && Float.floatToIntBits(y) == 0
+				&& Float.floatToIntBits(z) == 0) {
+			identity(m);
+			return;
+		}
+		float xx = x * x, yy = y * y, zz = z * z;
+		float xy = x * y, xz = x * z, yz = y * z;
+		float xw = x * w, yw = y * w, zw = z * w;
+		m[0] = 1 - 2 * (yy + zz);
+		m[1] = 2 * (xy - zw);
+		m[2] = 2 * (xz + yw);
+		m[4] = 2 * (xy + zw);
+		m[5] = 1 - 2 * (xx + zz);
+		m[6] = 2 * (yz - xw);
+		m[8] = 2 * (xz - yw);
+		m[9] = 2 * (yz + xw);
+		m[10] = 1 - 2 * (xx + yy);
+		m[3] = m[7] = m[11] = m[12] = m[13] = m[14] = 0f;
+		m[15] = 1f;
 	}
 
 	static void quatFromAxisAngle(float[] q, float angle, float ax, float ay, float az) {
