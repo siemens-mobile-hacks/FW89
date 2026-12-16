@@ -186,7 +186,7 @@ conventions above.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with "FW89 0.1.0-dev" below it, on the theme background; see [Boot image](#boot-image) | – |
+| `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with `FW89 0.1.0-<commit>` below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
 | `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |

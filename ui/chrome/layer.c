@@ -16,6 +16,7 @@
 
 #include "ui/core.h"
 #include "ui/port.h"
+#include "fw89_build.h"
 #include "ui_images.h"
 
 /* The charging screen's own colours (the mockup's .chg: the phone is off, no theme). */
@@ -687,7 +688,10 @@ static void build_modal(void) {
 	lv_obj_set_size(L.modal_obj, UI_SCREEN_W, UI_SCREEN_H);
 	switch (L.modal) {
 		case UI_SYS_BOOT:
-			build_boot(L.modal_obj, UI_FW_VERSION, NULL);
+			build_boot(L.modal_obj,
+			        ui_test.build_fixed ? UI_FW_BASE_VERSION "-0000000"
+			                            : UI_FW_BASE_VERSION "-" FW89_BUILD_COMMIT,
+			        NULL);
 			return;
 		case UI_SYS_SHUTDOWN:
 			build_boot(L.modal_obj, ui_tr(L.restart ? "ui.restarting" : "ui.switching_off"),

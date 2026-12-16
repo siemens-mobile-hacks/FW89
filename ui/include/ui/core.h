@@ -482,8 +482,9 @@ enum ui_sysmodal {
 };
 /* The status bar's clock text (24 h or 12 h with AM/PM, as set). */
 void ui_clock_text(char *buf, size_t len);
-/* The version the boot screen shows (the mockup's; the build has none yet). */
-#define UI_FW_VERSION "FW89 0.1.0-dev"
+/* Shared by the boot screen and About. */
+#define UI_FW_BASE_VERSION "FW89 0.1.0"
+#define UI_FW_VERSION UI_FW_BASE_VERSION "-dev"
 /* The boot screen stays until the start is done (ui_core_started), and at least this long unless
    test-cfg noanim=1. */
 #define UI_BOOT_MS 1500
