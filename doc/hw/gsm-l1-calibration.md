@@ -53,16 +53,16 @@ the cell's band. Host test `test_l1_modu_<board>`: the word selection on a built
 `FW89_FULLFLASH_<BOARD>` the phone's own block (version 6, 24 bytes, found by `eelite_find`).
 `gsm-l1` passes on EL71v45 and S75v40lg1 in the emulator with it.
 
-### The AFC's per-frame loop (traced 2026-12-15, open)
+### Receiver gain and the optional DSP reference (corrected 2026-12-16)
 
-What the stock does with the DSP's measurement once a channel runs. Addresses only: the
-algorithm's arithmetic is not transcribed, and FW89 does not run it (gsm-gap-list gap 4).
+The earlier AFC attribution conflated receiver gain selection with oscillator tracking.
+See the separate AFC path at A0B2110A below.
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 44 | **The step.** `afc_process_frame` A0B2318A(arfcn, band, record) calls the algorithm through the pointer table A8F1E788…A8F1E86C (the last is the step's value), and writes the result to the DSP's word 0x57A (DSP 0x1AF4) with `dsp_afc_state_set` A0A75F66 (a signed 14-bit word; 0x4000 outside −8192…8191) when A8F1E5BC is 1 (A0B22FF0 sets it from FUN_A0787870: 1 and the word is written; otherwise the other form, FUN_A0A75FCA). It is called from a channel's set-up (A0B22E6C, callers A0B1BDF4 and A0A6FFC0) and from every tune to a channel (A0B22C7E, callers A0A6F408, A0A6EC14, A0A6F0C8…: the tune callbacks), and from A0BEC320, A0BB523C, A0BB528A, A0BB530C, A0BB4BB0, A0BB4EE2. | el71 | Ghidra A0B2318A and its callers | from stock code |
-| 45 | **The value** (`afc_algorithm2_compute_value` A0B23480): the sum of a 64-entry table A8F1E7A8 at the measurement's low six bits, a signed byte per channel A8F1DA50 + 972·band + arfcn (three such tables, A0B22FF0), two per-band terms (A8F1E87A and A8F1E874, the latter by the measurement's bit 7) and 2 × A8F1E794 (= FUN_A0984BF8() >> 2). | el71 | Ghidra A0B23480, A0B22FF0 | from stock code |
-| 46 | **The table's installation** (`afc_algorithm2_install_callbacks` A0B23678): the callbacks above, the defaults A8F1E780 = 5, A8F1E782 = 3, A8F1E784 = 4, A8F1E792 = FUN_A0984BFE() − 1 (fatal above 0x3F), A8F1E796 and A8F1E77E derived from it, A8F1E794 = FUN_A0984BF8() >> 2; with A8F1E870 = 2 and A8F1E89C = 2 the ranges A8F1E798/A8F1E7A0 are 0x200/0x300 or, with a block through A8F1E908 (version 1, 0x28 bytes, its word 6 = 2: EEFULL 5437's algorithm sub-record), (word − A8F1E874) × 8. Not traced: which DSP word the measurement is (the per-frame block of gsm-l1-dsp.md fact 15 is the candidate), who fills A8F1DA50 (a per-channel correction: the blocks of fact 1 are candidates), and the other callbacks. | el71 | Ghidra A0B23678 | from stock code; the rest inference |
+| 44 | A0B2318A calls A8F1E848 to apply a receiver gain. A0B228FC and A0B23B54 both use the supplied state or the indexed gain when the pointer is null, then A0984AC0 dispatches to the RF driver’s gain operation. A8F1E86C computes the reference from the channel, band and this gain. | el71 | Ghidra A0B2318A, A0B228FC, A0B23B54, A0984AC0 | from stock code |
+| 45 | The reference for AGC algorithms 2 and 3 comes from A0B23480 and A0B22210 respectively. It includes the gain step, channel correction, band and range terms and twice the monitor offset. Their monitor conversion callbacks subtract twice each reading from this same value (gsm-l1-rf.md fact 35). | el71 | Ghidra A0B23678, A0B22480, A0B23480, A0B22210 | from stock code |
+| 46 | A0B22FF0 asks A0787870 about EELITE 77. When the block info result differs from 2 and the first byte is zero, A0A75FB4 disables the optional DSP reference (0xC000). Otherwise A0A75FCA enables it (0x4000). A0A75F66 checks the enable byte at A8EF49FE before writing word 0x57A. The raw index on the four donors has no 77. Keep the observed EL71 and S75 startup value from gsm-l1-dsp.md fact 3. The raw index alone does not resolve stock defaults. | el71, s75 | Ghidra A0B22FF0, A0787870, A0A75FB4, A0A75FCA, A0A75F66 and tools/re/eelite_dump.py | code and startup trace |
 
 ### IMEI
 
