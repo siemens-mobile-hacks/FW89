@@ -142,13 +142,15 @@ static void publish_call(const struct telephony_call *now) {
 }
 
 /* 0 when a call can be placed now, else why not. */
-static int can_dial(void) {
+static int can_dial(const char *number) {
 	struct telephony_status now;
 
 	if (radio_off)
 		return -ENETDOWN;
 	if (telephony_status(&now) != 0)
 		return -ENOTCONN;
+	if (now.registration == TELEPHONY_UNREGISTERED && osmo_l23_call_emergency(number))
+		return 0;
 	if (now.registration != TELEPHONY_REGISTERED && now.registration != TELEPHONY_ROAMING)
 		return -ENETUNREACH;
 	return 0;
@@ -166,7 +168,7 @@ static void call_request(const struct bus_msg *req) {
 	}
 	switch (c->op) {
 	case TELEPHONY_CALL_DIAL:
-		ret = can_dial();
+		ret = can_dial(c->text);
 		if (ret == 0)
 			ret = osmo_l23_call_dial(c->text);
 		else

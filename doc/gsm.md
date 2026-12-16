@@ -217,6 +217,15 @@ that S75 decoded this particular downlink assignment. Both phones
 subsequently logged attach failure. The cause of the unknown downlink
 class and the attach failure remain unproven.
 
+## Emergency dialling
+
+The dialler selects Layer23 emergency setup for exact 112 and 911 and
+keeps the original digits in call status. A camped but unregistered
+phone may submit these requests. Radio off, searching, PIN required and
+no usable SIM remain blocked. See the [EL71 comparison and standards
+basis](hw/gsm-call.md#emergency-number-recognition). The host test
+uses a mock MNCC handler. No emergency call was placed.
+
 ## Cell broadcast on SDCCH/8
 
 SI4 may select a fixed serving carrier on subchannel 2, TN1–3.
@@ -228,6 +237,10 @@ grant wait, reset, dedicated service and packet access.
 `gsmnet_cbch.py --no-build --sdcch8` uses the default TN1 network.
 The four blocks must start at FN 8, 59, 110 and 161 modulo 408.
 The host checks cover the selector, reservation and conflict cases.
+The paired TN1 test passed after registration on 2026-12-16. EL71
+decoded serial 16401 at frames 4904/4955/5006/5057 and S75 decoded
+16402 at 5720/5771/5822/5873. All eight blocks passed CRC and both
+messages matched their cell's text.
 
 ## Cell broadcast on the combined channel
 

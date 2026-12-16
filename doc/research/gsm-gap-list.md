@@ -28,8 +28,10 @@ complicate diagnosis. The logs do not establish a common cause.
 | 32 | Other cell broadcast layouts | Verify SDCCH/8 TN1–3 under paging and access load. Cover upper timeslots, unreserved paging blocks and hopping. Verify skip handling and scheduled broadcasts against the [stock schedule](../hw/gsm-l1.md#layer-1-receive-schedule). |
 
 The [stock audit](../gsm.md#stock-coverage-audit-2026-12-15) also left
-cell reselection, PLMN and forbidden-list handling, and emergency dialler
-behaviour unreviewed against stock. A5/3, packet encryption and sustained
+cell reselection, PLMN and forbidden-list handling unreviewed against
+stock. [Emergency dialling](../gsm.md#emergency-dialling) still needs
+SIM and network number lists, no-SIM and PIN-locked behaviour, and
+isolated signalling verification. A5/3, packet encryption and sustained
 IP throughput lack end-to-end verification.
 
 ## Emulator and hardware limits
