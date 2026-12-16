@@ -137,17 +137,50 @@ public abstract class Object3D {
 		return dup();
 	}
 
+	/* Keep a private visited set per search so even reentrant calls can
+	   traverse cycles. Linear probing at most half full avoids one entry
+	   object per node. Use application subclasses' hashCode and equals. */
+	private static final class Visited {
+		private Object3D[] table = new Object3D[32];
+		private int size;
+
+		private static int slot(Object3D[] table, Object3D node) {
+			int mask = table.length - 1;
+			int hash = node.hashCode();
+			int i = (hash ^ (hash >>> 16)) & mask;
+			while (table[i] != null && !node.equals(table[i]))
+				i = (i + 1) & mask;
+			return i;
+		}
+
+		boolean add(Object3D node) {
+			int i = slot(table, node);
+			if (table[i] != null)
+				return false;
+			table[i] = node;
+			if (++size * 2 == table.length) {
+				Object3D[] next = new Object3D[table.length * 2];
+				for (int j = 0; j < table.length; j++) {
+					Object3D n = table[j];
+					if (n != null)
+						next[slot(next, n)] = n;
+				}
+				table = next;
+			}
+			return true;
+		}
+	}
+
 	public Object3D find(int userID) {
-		Vector seen = new Vector();
+		Visited seen = new Visited();
 		return find(userID, seen);
 	}
 
-	private Object3D find(int id, Vector seen) {
+	private Object3D find(int id, Visited seen) {
 		if (userID == id)
 			return this;
-		if (seen.contains(this))
+		if (!seen.add(this))
 			return null;
-		seen.addElement(this);
 		int n = getReferences(null);
 		if (n == 0)
 			return null;
