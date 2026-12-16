@@ -336,6 +336,15 @@ public class Graphics3D {
 		boolean blended;
 	}
 
+	private static final int[] CLEAR_STATE = new int[Render.S_SIZE];
+
+	/* The projection, normal matrix and lights occupy separate regions of
+	   fl. Submeshes of one mesh share an immutable modelview. Invalidate
+	   all three regions in prepareLights at the start of every render. */
+	private float[] normalView;
+	private boolean packedProjection;
+	private int packedScope, packedLights;
+
 	/* Lights in eye coordinates, for the draws of one frame. */
 	private Light[] frameLights;
 	private float[][] frameLightEye;
@@ -442,6 +451,9 @@ public class Graphics3D {
 	}
 
 	private void prepareLights(Vector ls, Vector ms, Object unused) {
+		normalView = null;
+		packedProjection = false;
+		packedLights = -1;
 		int n = ls.size();
 		frameLights = new Light[n];
 		frameLightEye = new float[n][];
@@ -587,8 +599,7 @@ public class Graphics3D {
 		Material mat = a.material;
 		int[] s = st;
 		float[] f = fl;
-		for (int i = 0; i < s.length; i++)
-			s[i] = 0;
+		System.arraycopy(CLEAR_STATE, 0, s, 0, s.length);
 		int flags = compositingFlags(cm);
 		boolean lit = mat != null && g.nrm != null;
 		if (lit) {
@@ -633,8 +644,11 @@ public class Graphics3D {
 		s[Render.S_ALPHA_FACTOR] = (int) (it.alpha * 65536f + 0.5f);
 		float[] mv = it.mv;
 		System.arraycopy(mv, 0, f, Render.L_MV, 12);
-		camera.projection(tmp16);
-		System.arraycopy(tmp16, 0, f, Render.L_PROJ, 16);
+		if (!packedProjection) {
+			camera.projection(tmp16);
+			System.arraycopy(tmp16, 0, f, Render.L_PROJ, 16);
+			packedProjection = true;
+		}
 		f[Render.L_POS_SCALE] = g.posScale;
 		f[Render.L_POS_BIAS] = g.posBias[0];
 		f[Render.L_POS_BIAS + 1] = g.posBias[1];
@@ -648,13 +662,20 @@ public class Graphics3D {
 			f[Render.L_OFFSET_FACTOR] = f[Render.L_OFFSET_UNITS] = 0f;
 		}
 		if (lit) {
-			normalMatrix(mv, f);
+			if (mv != normalView) {
+				normalMatrix(mv, f);
+				normalView = mv;
+			}
 			s[Render.S_MAT_AMBIENT] = mat.ambient;
 			s[Render.S_MAT_DIFFUSE] = mat.diffuse;
 			s[Render.S_MAT_EMISSIVE] = mat.emissive;
 			s[Render.S_MAT_SPECULAR] = mat.specular;
 			f[Render.L_SHININESS] = mat.shininess;
-			s[Render.S_NLIGHTS] = packLights(it.scope, f);
+			if (packedLights < 0 || packedScope != it.scope) {
+				packedLights = packLights(it.scope, f);
+				packedScope = it.scope;
+			}
+			s[Render.S_NLIGHTS] = packedLights;
 		}
 		Fog fog = a.fog;
 		if (fog != null) {
@@ -728,6 +749,10 @@ public class Graphics3D {
 			f[o + 1] = (l.color >> 16 & 255) * k;
 			f[o + 2] = (l.color >> 8 & 255) * k;
 			f[o + 3] = (l.color & 255) * k;
+			if (l.mode == Light.AMBIENT) {
+				n++;
+				continue;
+			}
 			f[o + 4] = e[3];
 			f[o + 5] = e[7];
 			f[o + 6] = e[11];
@@ -747,7 +772,7 @@ public class Graphics3D {
 			f[o + 7] = dx;
 			f[o + 8] = dy;
 			f[o + 9] = dz;
-			f[o + 10] = Mat.cos((float) Math.toRadians(l.spotAngle));
+			f[o + 10] = l.mode == Light.SPOT ? Mat.cos((float) Math.toRadians(l.spotAngle)) : 0f;
 			f[o + 11] = l.spotExponent;
 			f[o + 12] = l.constant;
 			f[o + 13] = l.linear;
