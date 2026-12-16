@@ -525,3 +525,17 @@ The first returns 3, the second returns zero and the last does nothing.
 Case 5 therefore reaches A0D9A2BE (`cb_reset_schedule_reception`)
 and requests zero more pages to skip. This build ignores schedule
 payloads and listens again at the next first block.
+
+### Packet frame numbers at hyperframe rollover
+
+EL71 A0D8D13E uses the 52-frame packet multiframe and groups of
+13 frames, writes the adjusted frame modulo 0x297000 through its
+argument and returns an index modulo 12. A0D8FF8C
+(`gsm_forward_frame_distance`) subtracts the second frame from the
+first and adds 0x297000 if the result is negative. A0D902D4 also
+reduces a stored frame plus a displacement modulo 0x297000.
+
+SieGSM keeps a running frame counter for the TPU. At the packet
+interface, frame zero follows 2715647. A near-future request across
+that boundary must still reach the DSP before its block, and a late
+one from the previous hyperframe must remain late.
