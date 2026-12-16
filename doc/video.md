@@ -73,8 +73,11 @@ stereo or mono to more channels, then the file's default track.
   [H.264 pacing](#h264-pacing) below. Other codecs skip non-reference pictures past 40 ms
   late, the loop filter past 150 ms, and everything but key frames past a second when keys come
   at least every 2 s. At 300 ms behind, the decoder jumps to the newest due key frame in the
-  read-ahead. After 12 on-time frames it relaxes one step. The player shows pictures up to
-  120 ms late. After 500 ms without a picture it allows 250 ms of lag, and for sparse keys
+  read-ahead. After 12 on-time frames it normally relaxes one step.
+  On non-reordered MPEG-4, H.263, FLV1 and Theora streams a temporary stall can
+  trigger keys-only mode without arming clock recovery. In this case the first
+  timely key provides a clean reference and the player resumes decoding
+  interframes immediately. The player shows pictures up to 120 ms late. After 500 ms without a picture it allows 250 ms of lag, and for sparse keys
   it still shows a picture after 100 ms at any lag.
 - **The CPU:** while a video plays the engine holds `CPU_CLIENT_VIDEO` at 208 MHz (D70): the
   idle thread waits at the running clock, so a frame's decode starts without a switch up. It
@@ -1169,11 +1172,46 @@ For MJPEG use 25 fps, Q8, yuvj420p and MP3. All runs had zero PCM underruns.
 | MJPEG 160 × 120 | 232 → 246 | 197 → 246 | 0 → 0 | 9 → 1 | 92 → 92% |
 | H.264 160 × 90 | 217 → 240 | 182 → 240 | 19 → 2 | 7 → 1 | 92 → 93% |
 
-Separate trials left the UI timer at 20 ms. Cutting it to 10 ms increased
+The first trials left the UI timer at 20 ms. Cutting it to 10 ms increased
 UI frames for 160 × 120 MPEG-4 from 250 to 259 but late drops rose from
 6 to 22. Waiting up to 10 or 20 ms to let the UI take an unclaimed frame
 gave 240 and 248 UI frames. Scaling before waiting for presentation gave
 242. None of these scheduling changes was retained.
+
+**Polling during long panel transfers.** With the clock in the border,
+the UI now checks for a new picture every 10 ms when all of these hold.
+
+- The player is running above 25 fps, with the technical overlay off.
+- The picture is unrotated, at least as wide as the source, and clear of
+  the clock.
+- The picture covers more than 16,384 pixels (64 KiB of VUY words).
+  Smaller transfers on S75 showed no consistent benefit.
+
+Other views keep the 20 ms interval. Rebuilding a screen or toggling the
+overlay updates the interval. Playback timing and late-frame policy are
+unchanged. An unconditional 10 ms trial reduced UI pictures on the 25 fps
+QVGA camera clip from 263 to 241 and increased late drops on 120 × 160
+portrait MPEG-4 from 35 to 39. Both cases retain the slower poll.
+
+EL71 debug, memory timing on, 7954b923 firmware archive contents, 10 s of
+testsrc2 at 30 fps with a 44.1 kHz mono AAC tone at 64 kbit/s. MPEG-4 used
+210 kbit/s, GOP 12 without B-frames. H.264 used x264 Baseline, veryfast,
+CRF 23 and GOP 30. Each row counts UI pictures after the preview, of 299.
+
+| Clip | UI pictures, 20 ms → selective | Late drops | Skipped packets | CPU busy |
+| --- | ---: | ---: | ---: | ---: |
+| MPEG-4 120 × 90 | 280 → 287 | 0 → 0 | 0 → 0 | 80 → 79% |
+| MPEG-4 160 × 120 | 281 → 290 | 0 → 0 | 0 → 0 | 80 → 78% |
+| MPEG-4 240 × 176 | 283 → 294 | 0 → 0 | 0 → 0 | 85 → 81% |
+| H.264 240 × 176 | 157 → 168 | 79 → 64 | 62 → 67 | 94 → 95% |
+| H.264 120 × 90 | 271 → 291 | 2 → 2 | 0 → 0 | 94 → 91% |
+| H.264 160 × 120 | 263 → 276 | 13 → 12 | 9 → 11 | 95 → 93% |
+
+Total CPU time was 60,590 → 59,721 ms. All 440 Hz tones lasted
+10.00–10.02 s in 20 ms windows and no PCM underruns occurred. S75 controls
+at 66 × 48, 88 × 64 and 132 × 96 kept the original cadence and gave
+1,739 → 1,734 UI pictures across six runs, with no late drops or underruns
+and six skipped packets in each image.
 
 **Direct sound packets.** Counts from the host player with an allocation
 counter at the sound queue. With 12 s of MPEG-4 at 160 × 120, 15 fps, the
@@ -1239,6 +1277,125 @@ interrupt and copy costs made this path more expensive in video playback,
 so it remains opt-in. The separate interpolation filter was added after
 this comparison.
 
+**MPEG-4 Part 2 block decoding.** On ARM build just
+`libavcodec/mpeg4videodec.c` at `-O2` in addition to the existing FFmpeg
+exceptions. This adds 9,344 linked text bytes on both EL71 and S75 debug
+images, of which 9,312 are copied into SDRAM. A standalone arm926 trace
+replayed 1,024 inter residual blocks sampled every 53rd block from a
+320 × 240 Simple Profile camera re-encode. QEMU translation-block counts
+inside `mpeg4_decode_block` fell from 305,305 to 268,331 ARM instruction
+slots (12.1%). Status, bit position, last index and all 64 coefficients
+matched for every block. This count excludes memory stalls. `-O3` used
+270,844 slots. Reusing the lookahead across multiple symbols used 300,195
+at `-O2`. Neither alternative was retained.
+
+Memory-timed debug flash runs played a 15 s, 25 fps camera re-encode with
+mono AAC, and the original 640 × 480, 30 fps MOV with µ-law audio. Counts
+exclude the preview. The EL71 comparison used the video and audio changes
+through ff42c4ff and inserted padding after the `-Os` object in the control
+only, to match addresses for shared reconstruction, H.263, the player and
+the end of static RAM. S75 used ordinary links, with both run orders.
+There were no PCM underruns in these comparisons.
+
+| Camera clip | UI pictures, `-Os` → `-O2` | Late drops | Skipped packets | CPU busy |
+| --- | ---: | ---: | ---: | ---: |
+| EL71 320 × 240 | 184 → 245 | 88 → 55 | 102 → 73 | 96 → 95% |
+| EL71 MOV | 30 → 40 | 7 → 9 | 412 → 400 | 88 → 89% |
+| S75 320 × 240 | 125 → 154 | 121 → 124 | 128 → 96 | 98 → 99% |
+| S75 repeat | 136 → 169 | 121 → 117 | 117 → 88 | 97 → 97% |
+| S75 MOV | 34 → 41 | 5 → 5 | 410 → 403 | 88 → 88% |
+| S75 MOV repeat | 27 → 43 | 11 → 6 | 411 → 400 | 88 → 90% |
+
+Results depend on the clip and build. On a synthetic QVGA control, S75
+showed 294 → 298 and 284 → 293 pictures, with CPU busy falling from 83
+to 78% and 88 to 81%. EL71 showed all 300 pictures both ways, but CPU
+busy rose from 71 to 77%. Even the unchanged H.263 control varied from
+61 to 71% on EL71. In an earlier EL71 build, extending `-O2` to H.263,
+motion compensation and shared MPEG video decoding gave only 234 and 239
+pictures on the 320 × 240 camera test, versus 298 and 299 for the narrow
+change. Those extra flags were dropped.
+
+**Recovery from a temporary stall.** The host player’s
+`--stall 1600 1350` pauses the presentation callback for 1,350 ms at
+1,600 ms, outside the measured decode time. A six-second silent 176 × 144
+testsrc2 AVI at 15 fps with one key every 12 frames showed 29 → 67 of
+90 pictures in both MPEG-4 and H.263. In the last three seconds the
+count rose from 4 to 42. With one key every six frames, MPEG-4 showed
+32 → 67. The previous wait for twelve timely keys outlasted these clips.
+The regression test checks the gap during the stall and the number of
+subsequent pictures with increasing timestamps.
+
+**Opus small divisors.** ARM builds enable libopus's
+`USE_SMALL_DIV_TABLE`. The CELT range decoder and band allocation use
+the high half of a reciprocal product plus an exact correction for
+divisors up to 256. Larger divisors still use division. The EL71
+debug image grew by 1,504 bytes, including 992 bytes of SDRAM code.
+The general division helper stays in the boot image's first 64 KiB
+for the image check.
+
+Under qemu-arm on ARM926, the first 20 packets of 48 kHz stereo Opus
+at 96 kbit/s took 11.38 → 10.80 million instructions. Decoded PCM
+matched byte for byte across 55 seconds of inputs including mono,
+stereo, voice and low-delay modes at 12–192 kbit/s with packets from
+2.5 to 60 ms. A 12 kbit/s voice control showed no instruction gain.
+
+Memory-timed EL71, nine-second MKVs with 160 × 120 MPEG-4 testsrc2
+at 210 kbit/s, GOP 12, no B frames and Opus tones. Reversing run
+order gave a second comparison. At 15 fps with 96 kbit/s stereo,
+displayed frames went 81 → 93 and 82 → 90, with active CPU time
+8,857 → 8,728 and 8,836 → 8,655 ms. Skipped packets went 18 → 7
+and 12 → 7, late drops 5 → 15 and 16 → 18. At 20 fps with 32 kbit/s
+stereo the display counts were 111 → 122 and 111 → 112. Both channels
+were continuous in those captures. The 15 fps mono control was within
+one picture. At 30 fps, 96 kbit/s stereo still had audible gaps
+with this change alone (189 → 186 and 175 → 184 displayed frames).
+
+**Further decoder and queue trials.** The following debug EL71
+comparisons with memory timing did not justify shipping the changes.
+
+- Making the H.264 pixel shift constant across the macroblock, slice and
+  deblocking code preserved the complete RGB565 hashes of eight clips.
+  The synthetic 240-pixel control improved from 145 to 163 UI pictures,
+  then 133 to 144 in reverse order. The camera clip with a 25-frame GOP
+  fell from 40 to 36 and from 40 to 35. A CAVLC single-coefficient
+  shortcut gave 136 pictures on the first control. Arbitrary references
+  were never skipped to improve a result.
+- Moving the H.264 and HEVC CABAC objects' read-only tables into SDRAM
+  cost 2,624 bytes. With equal space reserved in the flash-table control,
+  six H.264 streams gave 145 → 143, 36 → 35, 23 → 23, 55 → 54, 70 → 69
+  and 40 → 40 UI pictures. The tables stay in flash.
+- Retaining one empty packet header per queue gave 283 → 283 and
+  274 → 276 pictures on 160 × 90 and 160 × 120 MPEG-4, 242 → 241 on
+  H.264 and 245 → 245 and 247 → 247 on MJPEG. Queues still free headers
+  on use.
+- Bypassing Opus multistream scratch for an identity channel map
+  preserved WAV hashes for seven host tracks including gain, remapped
+  stereo and surround. But the 48 kHz, 96 kbit/s stereo track with
+  160 × 120 MPEG-4 at 15 fps gave 90 → 79 pictures. At 30 fps it showed
+  142 both ways and PCM underruns rose from 3 to 17. This demanding
+  combination can still interrupt sound.
+- Packing the CABAC range and transition into one lookup matched 262,144
+  arithmetic cases. ARM926 instruction counts from qemu-arm over 24 H.264
+  packets of the camera re-encode with a 12-frame GOP went from 44.47
+  million to 44.00 million in C and 44.03 million with inline assembly.
+  The EL71 displayed 54 pictures in all three runs. Across six files the
+  totals were 373, 372 and 376, at a cost of another 2 KiB of tables.
+- Clipping motion compensation results through a table or conditional ARM
+  instructions matched 6,144 blocks each. These and the CABAC trials also
+  matched decoded YUV for the first 24 packets of eight clips in normal,
+  non-reference discard and loop-filter skip modes. The clipping table
+  brought the same 44.47 million instructions down to 43.01 million, but
+  the EL71 displayed 55 → 46 pictures on the camera clip and 160 → 132 on
+  the 240-pixel control. Conditional instructions gave 48 and 133.
+- ARM assembly packing for DIF matched 756 cases at native, 3:2 and 2×
+  size. With the shorter presentation timer, six 30 fps EL71 controls
+  lost 27 pictures in total. The S75 showed no consistent benefit.
+  A separate 4:3 reduction matched 504 cases and saved 30% of packing
+  instructions. The camera control displayed 242 pictures either way.
+- Unrolling the CELT decoder loops in libopus saved 1.2% of ARM
+  instructions on 20 stereo packets at 96 kbit/s but added 34,936 bytes.
+  Compiling the same code at `-O3` saved less than 1%.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
@@ -1272,8 +1429,9 @@ instruction, less the system's share):
 | Sound: FLAC / `aac_fixed` stereo / 5.1 / AC-3 5.1 to stereo | 13 / 15 / 42 / 26 | | |
 | Sound, not used: FFmpeg's float Opus / Vorbis / AAC | 218 / 105 / 113 | | |
 
-`-O2` for the whole of FFmpeg saves 3 % on H.264 and MPEG-4 for 455 KB; only HEVC, where it
-saves 20 %, is built so.
+The original trial of `-O2` for the whole of FFmpeg saved 3% on H.264
+and MPEG-4 for 455 KB. The firmware uses selected per-file flags in
+`third_party/ffmpeg/CMakeLists.txt`.
 
 **H.264 on ARM926, patch 0008.** The CABAC decoder keeps the arithmetic interval in
 registers and uses ARM conditional instructions and CLZ. The 8-wide quarter-pixel

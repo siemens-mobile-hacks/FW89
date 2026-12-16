@@ -511,6 +511,22 @@ class Engine(unittest.TestCase):
                 shown = [ms for _, ms, _, _ in frames]
                 self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
 
+    def test_recover_after_stall(self):
+        # Force keys-only playback after the decoder has measured an 800 ms
+        # key interval. Twelve keys would outlast the rest of this clip.
+        for codec in ('mpeg4', 'h263'):
+            with self.subTest(codec=codec):
+                path = WORK / f'stall-{codec}.avi'
+                if not path.exists():
+                    ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=15:duration=6',
+                           '-c:v', codec, '-g', '12', '-bf', '0', str(path))
+                kv, _, frames = self.play(path, '--stall', '1600', '1350', '--limit', '9000')
+                shown = [ms for _, ms, _, _ in frames]
+                self.assertLess(int(kv['decoded']), 80)
+                self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
+                self.assertGreater(max(b - a for a, b in zip(shown, shown[1:])), 1000)
+                self.assertGreater(sum(ms >= 3500 for ms in shown), 24)
+
     def test_mpeg4_recovery(self):
         # Just over budget at 25 fps. Waiting for twelve timely references
         # after a stall can suppress another 24 B-frames with this pattern.

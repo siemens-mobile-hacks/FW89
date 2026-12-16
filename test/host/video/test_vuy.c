@@ -141,8 +141,8 @@ static void test_turn(int w, int h, bool full, bool bottom_up, int pad, int rgb_
 	free(vuy);
 }
 
-/* Full-range 4:2:0 with reversed input rows, padded output and an odd width. */
-static void test_three_halves(void) {
+/* Unrotated 4:2:0 with reversed input rows, padded output and odd strides. */
+static void test_squares(void) {
 	uint8_t y[6 * 13], u[3 * 7], v[3 * 7];
 	uint16_t plain[6 * 10], scaled[9 * 17 + 1];
 	for (size_t i = 0; i < sizeof(y); i++)
@@ -165,6 +165,28 @@ static void test_three_halves(void) {
 			uint16_t want = x < 15 ? plain[src] : 0xA5A5;
 			CHECK(scaled[1 + row * 17 + x] == want, "3:2 RGB at %d,%d", x, row);
 		}
+
+	/* A square of four source pixels maps to 2, 3 or 4 rows and columns.
+	   Check the exact DIF words, including the spare byte and row padding. */
+	s.full_range = false;
+	for (int size = 2; size <= 4; size++) {
+		int w = 5 * size, h = 3 * size, stride = w + 2;
+		uint32_t out[12 * 22];
+		memset(out, 0xA5, sizeof(out));
+		CHECK(vscale_map(&m, &s, w, h, 0), "square map");
+		vscale_run_vuy(&m, &s, out, stride);
+		for (int row = 0; row < h; row++)
+			for (int x = 0; x < stride; x++) {
+				uint32_t want = 0xA5A5A5A5u;
+				if (x < w) {
+					int sx = (2 * x + 1) / size, sy = (2 * row + 1) / size;
+					int c = sy / 2 * s.c_stride + sx / 2;
+					want = (uint32_t)s.y[sy * s.y_stride + sx] << 16 |
+					       (uint32_t)s.u[c] << 8 | s.v[c];
+				}
+				CHECK(out[row * stride + x] == want, "%dx%d at %d,%d", size, size, x, row);
+			}
+	}
 	vscale_free(&m);
 }
 
@@ -239,8 +261,11 @@ int main(void) {
 	test_packing(160, 120, 1, 240, 180, 0);
 	test_packing(160, 90, 1, 240, 135, 0);
 	test_packing(88, 72, 1, 132, 108, 0);
-	test_three_halves();
+	test_squares();
 	test_packing(240, 180, 1, 240, 180, 0);
+	test_packing(120, 90, 1, 240, 180, 0);
+	test_packing(2, 2, 1, 4, 4, 0);
+	test_packing(119, 89, 1, 238, 178, 0); /* incomplete final squares */
 	test_packing(175, 143, 0, 175, 201, 0);
 	test_packing(320, 240, 1, 240, 180, 0); /* 4:3 reduction on EL71 */
 	test_packing(176, 144, 0, 132, 183, 0); /* 4:3 reduction with repeated rows */

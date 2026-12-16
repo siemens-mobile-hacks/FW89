@@ -31,7 +31,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
 	set(_ff_o2 ${_ff_sources})
 	list(FILTER _ff_o2 INCLUDE REGEX "libavcodec/hevc/")
 	# VP8 macroblock decoding dominates QVGA WebM (doc/video.md, Speed).
-	set_source_files_properties(${_ff_o2} src/libavcodec/vp8.c PROPERTIES COMPILE_OPTIONS -O2)
+	# MPEG-4 block decode uses 12% fewer ARM instructions at -O2 (doc/video.md).
+	set_source_files_properties(${_ff_o2} src/libavcodec/vp8.c src/libavcodec/mpeg4videodec.c
+		PROPERTIES COMPILE_OPTIONS -O2)
 	set_source_files_properties(src/libavcodec/msvideo1.c PROPERTIES COMPILE_OPTIONS -O3)
 	target_compile_options(fw89_ffmpeg PRIVATE -marm -mcpu=arm926ej-s
 		$<$<COMPILE_LANGUAGE:ASM>:-DHAVE_AV_CONFIG_H>)

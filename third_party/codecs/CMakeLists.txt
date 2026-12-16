@@ -159,7 +159,10 @@ target_include_directories(fw89_codec_opus PUBLIC "${FW89_CODECS_DIR}/opus/inclu
 target_compile_definitions(fw89_codec_opus PRIVATE OPUS_BUILD FIXED_POINT DISABLE_FLOAT_API
 	VAR_ARRAYS HAVE_LRINTF)
 if(FW89_CODECS_ARM)
-	target_compile_definitions(fw89_codec_opus PRIVATE OPUS_ARM_INLINE_ASM OPUS_ARM_INLINE_EDSP)
+	# ARM926 has no divide instruction. Use libopus's exact reciprocal table
+	# for divisors through 256, including CELT range decoding.
+	target_compile_definitions(fw89_codec_opus PRIVATE OPUS_ARM_INLINE_ASM OPUS_ARM_INLINE_EDSP
+		USE_SMALL_DIV_TABLE)
 endif()
 set_target_properties(fw89_codec_opus PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 fw89_codec_target(fw89_codec_opus)
