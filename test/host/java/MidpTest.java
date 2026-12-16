@@ -1878,6 +1878,38 @@ public final class MidpTest {
 		check("a partial repaint flushes its own pixels", Native.lastFlush[4] == 20 * 240 + 10 &&
 		        frame(10, 20) == 0x123456 && frame(30, 30) == 0x2060c0,
 		        Native.lastFlush[4] + " " + Integer.toHexString(frame(10, 20)));
+
+		/* A game requests the whole canvas each time but only uses a corner. */
+		final int[][] raw = new int[1][];
+		Canvas corner = new Canvas() {
+			int step;
+			protected void paint(Graphics g) {
+				if (step++ < 2) {
+					g.translate(2, 3);
+					g.setClip(1, 1, 7, 8);
+					g.setColor(0x998877);
+					g.fillRect(0, 0, 20, 20);
+					g.drawRGB(new int[] {0xff224466}, 0, 1, 2, 2, 1, 1, true);
+				} else if (step == 3) {
+					raw[0] = g.fw89Pixels();
+				}
+			}
+		};
+		d.setCurrent(corner);
+		d.runWork();
+		check("canvas keeps earlier partial writes and clips new draws", frame(4, 5) == 0x224466 &&
+		        frame(9, 11) == 0x998877 && frame(10, 20) == 0x123456 &&
+		        Native.lastFlush[2] == 15 && Native.lastFlush[3] == 25);
+		corner.repaint();
+		d.runWork();
+		check("full canvas repaint clips to translated writes", Native.lastFlush[2] == 10 &&
+		        Native.lastFlush[3] == 12 && frame(9, 11) == 0x998877);
+		corner.repaint();
+		d.runWork();
+		raw[0][300 * d.sw + 210] = 0xff654321;
+		corner.repaint();
+		d.runWork();
+		check("raw canvas pixels remain live after the paint", frame(210, 300) == 0x654321);
 	}
 
 	private static void sleep(long ms) {

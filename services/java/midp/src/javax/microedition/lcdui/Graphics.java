@@ -28,6 +28,23 @@ public class Graphics {
 	/* The display that learns a game's size from what covers its canvas from (0, 0)
 	   (D74, Centre.AUTO), or null. */
 	Display tracker;
+	/* Only Display.paint draws into the shared screen this way. Image and
+	   GameCanvas buffers have explicit flush rectangles instead. */
+	Display surface;
+
+	void touched(int right, int bottom) {
+		if (surface != null) {
+			if (right > surface.dirtyW)
+				surface.dirtyW = right;
+			if (bottom > surface.dirtyH)
+				surface.dirtyH = bottom;
+		}
+	}
+
+	void touchedClip() {
+		touched(clipX + clipW, clipY + clipH);
+	}
+
 	Font font = Font.getDefaultFont();
 	int stroke = SOLID;
 
@@ -74,6 +91,8 @@ public class Graphics {
 	}
 
 	public int[] fw89Pixels() {
+		if (surface != null)
+			surface.exposed = true;
 		return px;
 	}
 
@@ -185,12 +204,14 @@ public class Graphics {
 		y += transY;
 		if (x < clipX || y < clipY || x >= clipX + clipW || y >= clipY + clipH)
 			return;
+		touched(x + 1, y + 1);
 		px[y * scan + x] = argb;
 	}
 
 	public void drawLine(int x0, int y0, int x1, int y1) {
 		if (clipW <= 0 || clipH <= 0)
 			return;
+		touchedClip();
 		fw89.midp.Native.line(px, scan, clipX, clipY, clipX + clipW, clipY + clipH, x0 + transX,
 		        y0 + transY, x1 + transX, y1 + transY, argb, stroke != SOLID);
 	}
@@ -201,6 +222,7 @@ public class Graphics {
 		int yb = Math.min(y + height + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
+		touched(xb, yb);
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
 		fw89.midp.Native.fill(px, scan, xa, ya, xb, yb, argb);
@@ -225,6 +247,7 @@ public class Graphics {
 	public void drawArc(int x, int y, int width, int height, int startAngle, int arcAngle) {
 		if (width < 0 || height < 0 || arcAngle == 0 || clipW <= 0 || clipH <= 0)
 			return;
+		touchedClip();
 		fw89.midp.Native.arc(px, scan, clipX, clipY, clipX + clipW, clipY + clipH, x + transX,
 		        y + transY, width, height, startAngle, arcAngle, false, argb);
 	}
@@ -232,6 +255,7 @@ public class Graphics {
 	public void fillArc(int x, int y, int width, int height, int startAngle, int arcAngle) {
 		if (width < 0 || height < 0 || arcAngle == 0 || clipW <= 0 || clipH <= 0)
 			return;
+		touchedClip();
 		fw89.midp.Native.arc(px, scan, clipX, clipY, clipX + clipW, clipY + clipH, x + transX,
 		        y + transY, width, height, startAngle, arcAngle, true, argb);
 	}
@@ -268,6 +292,7 @@ public class Graphics {
 	public void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3) {
 		if (clipW <= 0 || clipH <= 0)
 			return;
+		touchedClip();
 		fw89.midp.Native.triangle(px, scan, clipX, clipY, clipX + clipW, clipY + clipH,
 		        x1 + transX, y1 + transY, x2 + transX, y2 + transY, x3 + transX, y3 + transY, argb);
 	}
@@ -333,6 +358,7 @@ public class Graphics {
 		int yb = Math.min(dy + height + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
+		touched(xb, yb);
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
 		/* Blending preserves opacity. A zero-alpha source leaves the destination
@@ -400,6 +426,7 @@ public class Graphics {
 		int xb = Math.min(x + dw + transX, clipX + clipW), yb = Math.min(y + dh + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
+		touched(xb, yb);
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
 		/* The source pixel of destination (u, v) in the region: s = base + u * du + v * dv. */
@@ -456,6 +483,7 @@ public class Graphics {
 		int right = Math.min(dx + w, clipX + clipW), bottom = Math.min(dy + h, clipY + clipH);
 		if (left >= right || top >= bottom)
 			return;
+		touched(right, bottom);
 		int step = dy > sy ? -1 : 1;
 		int row = step < 0 ? bottom - 1 : top;
 		for (int n = bottom - top; n > 0; n--, row += step)
