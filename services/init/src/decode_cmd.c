@@ -164,14 +164,22 @@ int decode_cmd(int argc, char *argv[]) {
 	dsp_flac_get_stats(&st, true);
 	dsp_mp3_get_stats(&mp3, true);
 	dsp_aac_get_stats(&aac, true);
-	uint64_t t0 = now_us();
+	uint64_t t0 = now_us(), last_yield = t0;
 	err = b ? dec_open_with(&d, &fr.r, path, b) : dec_open(&d, &fr.r, path);
 	if (err == DEC_OK) {
 		dec_get_info(d, &info);
 		sha256_init(&sha);
 		while ((n = dec_decode(d, pcm, CHUNK_FRAMES)) > 0) {
-			if (!timing)
+			if (!timing) {
 				sha256_update(&sha, pcm, (size_t)n * info.channels * sizeof(pcm[0]));
+				/* A long CPU-bound hash at shell priority can starve
+				 * powerd for its entire watchdog interval. */
+				uint64_t now = now_us();
+				if (now - last_yield >= 1000000u) {
+					usleep(10000);
+					last_yield = now;
+				}
+			}
 			frames += (uint64_t)n;
 		}
 	}
