@@ -2459,7 +2459,10 @@ No change to the presentation deadlines or to which pictures may be discarded.
 *MPEG-4 recovery, 2026-12-16.* Use the same clock-based restarts for MPEG-4 Part 2
 without frame reordering if consecutive pictures miss the 120 ms limit and decoding
 alone takes longer than one frame period. Preserve normal MPEG-4 playback through
-short stalls and retry the normal policy after a seek. See [video.md](video.md#speed).
+short stalls and retry the normal policy after a seek. For streams with reordered
+pictures keep the original discard threshold but ease it after one timely picture
+instead of twelve, so that skipping B-frames does not prolong a short stall.
+See [video.md](video.md#speed).
 
 *Amended 2026-12-13 (owner).* **EL71 video uses the DIF colour matrix by default**
 in debug and release builds. The owner confirmed correct colours on the phone and
