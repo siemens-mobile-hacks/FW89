@@ -452,3 +452,22 @@ acknowledgement even when no control block was returned.
    design suggests the budget: the window is published within about 400 µs of frame start, and
    the second handler runs at tick 9000.
 4. Group 14 is enabled in most windows (TGER bit 14), but no event uses it.
+
+#### CBCH early completion on EL71
+
+A0D9A914 handles a null block (sequence 15), the final block and
+rejected page headers. A0D9ABC4 (`rr_cbch_process_error`) handles
+reception errors. A0D9A884 (`cb_remaining_pages`) derives the page
+count remaining from octet 6 of the page header and the block index.
+A0D9A2B2 calls A0D9A1DE (`cb_request_schedule_update`) and A0D9A8FC
+(`cb_clear_partial_page`). The former sends 0x30000048 to 0x4066
+unless the count is zero and block 3 has already arrived.
+
+The state 2 entry at A100C40C dispatches message 0x48 to A0D44EAE
+(`rr_cbch_forward_schedule_update`). It forwards the count to 0x4040
+as request 0x0C. A098366C reduces the schedule to one position, resets
+the cursor and stores the count. For zero, A098254C restores the
+four-position schedule at the next first position. This permits
+dropping the unused tail of a page without losing the next first
+block. Nonzero counts can suppress entire later pages and require
+additional handling.
