@@ -202,6 +202,20 @@ decoded the assignment at 3933 and confirmed the resource request at
 3965. The S75 sequence was 3297, 3327, 3371. Both requests matched
 TN7 reservations and both PCUs granted class 1 on TN2.
 
+#### Switching PACCH after the assignment
+
+The paired two-phase PDP run confirmed TN7 requests at 2556 on EL71
+and 3150 on S75 and both TN2 grants, then timed out before PDP
+activation on EL71. PCU 1 scheduled the assignment acknowledgment
+on TN7 at 3193 and timed out. The first S75 transfer reported two
+uplink requests, one control transmission and one late request.
+SieGSM ignored the TBF Starting Time and replaced the requested
+uplink slot with the new slot. It now preserves the requested slot
+and drains the poll before retiming the TPU. The host test
+`platform.test_l1_pdch_switch` exercises the 3193 poll, verifies the
+confirmation on TN7, checks TN2 activation, then cancels a pending
+change on release.
+
 #### One-phase assignment
 
 With SieGSM 9f89c8f and PCU debug logging, S75 RACH frame 3482 matched
@@ -241,6 +255,9 @@ and received PDP Context Accept. Both selected TN4. The PCU retained
 each IMSI, matches the two masks with the handset and checks its
 selected slot, warning on an excessive grant. Add `--packet` to
 require a running tunnel with an address and check TPU timing.
+The paired one-phase run passed on both boards with EL71 at
+172.16.32.3/30 and S75 at 172.16.32.2/30. All three late counters
+were zero on both phones.
 
 ## Emergency dialling
 
