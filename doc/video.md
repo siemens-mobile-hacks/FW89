@@ -424,7 +424,8 @@ Use `fw89 cpu-info reset`, `fw89 video open /card/Videos/<file>` and `fw89 cpu-i
 at the end. In `video summary: end`, `shown_fps` counts pictures the engine made ready.
 The UI can coalesce them. Use `ui_fps` for actual presentations (copied plus direct).
 Play H.264 first, then MPEG-4. Two alternating runs per build, with no profiler
-attached, gave these ranges.
+attached, gave these ranges for the first three changes (look-ahead, VUY triplets
+and coefficient clearing).
 
 | Clip | Shown/s before | Shown/s after | Decoded then dropped before → after | CPU busy before → after |
 |---|---:|---:|---:|---:|
@@ -529,6 +530,15 @@ The host check is six seconds of the same content with an artificial 43 ms delay
 There were no host underruns or gaps in the emulated 440 Hz tone. Also tried a
 120 ms skip threshold with a three-picture recovery. It delivered more pictures
 in the emulator but raised the host 95th percentile to 139 ms.
+
+**Final combined run.** Repeating the original silent sequence on the image with
+all video changes through 0a94e484, again with memory timing and no sampler, gave
+the following results. Both clips ran for 25 s and reached the end.
+
+| Clip | Original UI frames/s | Final UI frames/s | Final engine shown/s | Decoded | Shown | UI presentations |
+|---|---:|---:|---:|---:|---:|---:|
+| H.264 | 4.06–4.25 | 11.06 | 11.06 | 331 | 276 | 276 |
+| MPEG-4 | 19.73–19.77 | 22.15 | 22.79 | 588 | 570 | 554 |
 
 Frame rates vary with build and playback order. For example, opening MPEG-4 first
 gave 14.92 shown/s after patch 0010, compared with 21.26 just before it, although
