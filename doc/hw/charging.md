@@ -170,14 +170,14 @@ identification that FW89 doesn't have, so they are refused.
 ## Facts: the E71, S75 and S68 stocks (2026-12-15, T3.5c)
 
 Method. The reference is the EL71v45 program `/es89/EL71` (Ghidra project
-`ghidra-projects/es89/EL71.gpr`), read through its running GhidraMCP server with read-only
+/workspace/ghidra-projects/es89/EL71.gpr), read through its running GhidraMCP server with read-only
 tools only (`get_function`, `read_bytes`, `decompile_function`, `get_xrefs_to`). No fullflash
 was imported into any project, nothing was analysed, renamed, commented or saved. The other
 stocks were read as raw bytes of the fullflashes (`EL71v45`, `E71v45`, `S68v52`, `S75v52` from
 `fullflashes/clean-fullflashes`, `rSIEMENS_S75_v47_clean.bin` from `fullflashes-untracked`),
 placed by 12-byte anchors and compared halfword for halfword; differing halfwords are
 relocated literal-pool words and branch offsets. The S75v47 Ghidra project
-(`ghidra-projects/S75v47.gpr`, program `rSIEMENS_S75_v47_clean.bin`) has no functions defined
+(/workspace/ghidra-projects/S75v47/S75v47.gpr, program `rSIEMENS_S75_v47_clean.bin`) has no functions defined
 at these addresses, so its code was read as an `arm-none-eabi-objdump` disassembly of the raw
 bytes, in a copy of the project opened by a separate headless process (`-noanalysis -readOnly`).
 Stock traces: the emulator's `siemens-s75` and `siemens-s68` with S75v52 and S68v52.
