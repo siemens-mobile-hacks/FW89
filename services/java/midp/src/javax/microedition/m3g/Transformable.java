@@ -180,10 +180,12 @@ public abstract class Transformable extends Object3D {
 	/* T R S M into out. */
 	void composite(float[] out) {
 		Mat.fromQuat(out, q);
-		for (int i = 0; i < 3; i++) {
-			out[i * 4] *= sx;
-			out[i * 4 + 1] *= sy;
-			out[i * 4 + 2] *= sz;
+		if (sx != 1f || sy != 1f || sz != 1f) {
+			for (int i = 0; i < 3; i++) {
+				out[i * 4] *= sx;
+				out[i * 4 + 1] *= sy;
+				out[i * 4 + 2] *= sz;
+			}
 		}
 		out[3] = tx;
 		out[7] = ty;
