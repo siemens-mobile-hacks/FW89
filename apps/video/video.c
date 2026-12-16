@@ -32,6 +32,7 @@ struct player {
 	fw89_screen *s, *info_s;
 	fw89_video *fv;
 	fw89_timer *tick;
+	unsigned tick_ms;
 	char path[PATH_LEN * 2], dir[PATH_LEN];
 	char **names;
 	unsigned n, at;
@@ -598,6 +599,12 @@ static void set_state(struct player *p, enum fw89_video_state st) {
 		fw89_screen_rebuild(p->s); /* the centre softkey's icon */
 }
 
+static bool clock_in_border(struct player *p) {
+	struct osd o = osd_of(p);
+	int spare = o.lh - (p->turns ? p->pw : p->ph);
+	return spare - spare / 2 >= band_h(&o);
+}
+
 /* The newest picture: straight to the panel while nothing is drawn over it (2), else copied
    into the box (1); 0 when there is none. */
 static bool pic_alone(struct player *p) {
@@ -606,10 +613,7 @@ static bool pic_alone(struct player *p) {
 	if (p->osd_drawn == VIEW_NONE && !osd_visible(p))
 		return true;
 	/* The time in the letterbox doesn't cover any video pixels. */
-	struct osd o = osd_of(p);
-	int spare = o.lh - (p->turns ? p->pw : p->ph);
-	return p->state == FW89_VIDEO_PLAYING && !p->scrubbing &&
-	       spare - spare / 2 >= band_h(&o);
+	return p->state == FW89_VIDEO_PLAYING && !p->scrubbing && clock_in_border(p);
 }
 
 static int pull(struct player *p) {
@@ -634,22 +638,38 @@ static void tick(void *ctx) {
 		compose(p, got);
 }
 
+static void ticking(struct player *p, bool on) {
+	if (!on || !p->fv) {
+		fw89_timer_stop(p->tick);
+		p->tick = NULL;
+		return;
+	}
+	/* At 30 fps a 20 ms poll can miss a frame during a long panel transfer.
+	   A faster poll helped direct pictures above 16K pixels. Smaller views
+	   and clips already downscaled for the panel gained little (doc/video.md). */
+	bool fast = p->state == FW89_VIDEO_PLAYING && p->info.fps_x100 > 2500 &&
+	            !p->turns && !p->ov.on && p->pw >= p->info.w &&
+	            p->pw * p->ph > 16 * 1024 && clock_in_border(p);
+	unsigned ms = fast ? TICK_MS / 2 : TICK_MS;
+	if (p->tick && p->tick_ms == ms)
+		return;
+	fw89_timer *t = fw89_timer_start(p->app, ms, true, tick, p);
+	if (t) {
+		fw89_timer_stop(p->tick);
+		p->tick = t;
+		p->tick_ms = ms;
+	}
+}
+
 /* *: the overlay on or off; it stays on for the next videos. */
 static void ov_toggle(struct player *p) {
 	p->ov.on = !p->ov.on;
+	if (p->tick)
+		ticking(p, true);
 	if (p->ov.on && p->fv)
 		ov_lines(p);
 	if (p->fv && p->pw && p->box)
 		compose(p, false);
-}
-
-static void ticking(struct player *p, bool on) {
-	if (on && !p->tick && p->fv)
-		p->tick = fw89_timer_start(p->app, TICK_MS, true, tick, p);
-	else if (!on && p->tick) {
-		fw89_timer_stop(p->tick);
-		p->tick = NULL;
-	}
 }
 
 static void pause_video(struct player *p) {
@@ -984,6 +1004,8 @@ static void view_build(fw89_screen *s) {
 	fw89_el root = fw89_panel(s, FW89_GAP_0);
 	p->img = fw89_el_image(s, root, 0, p->box, p->box_w, p->box_h, p->box_w);
 	p->has_img = true;
+	if (p->tick)
+		ticking(p, true);
 	if (p->pw)
 		compose(p, false);
 }

@@ -1169,11 +1169,46 @@ For MJPEG use 25 fps, Q8, yuvj420p and MP3. All runs had zero PCM underruns.
 | MJPEG 160 × 120 | 232 → 246 | 197 → 246 | 0 → 0 | 9 → 1 | 92 → 92% |
 | H.264 160 × 90 | 217 → 240 | 182 → 240 | 19 → 2 | 7 → 1 | 92 → 93% |
 
-Separate trials left the UI timer at 20 ms. Cutting it to 10 ms increased
+The first trials left the UI timer at 20 ms. Cutting it to 10 ms increased
 UI frames for 160 × 120 MPEG-4 from 250 to 259 but late drops rose from
 6 to 22. Waiting up to 10 or 20 ms to let the UI take an unclaimed frame
 gave 240 and 248 UI frames. Scaling before waiting for presentation gave
 242. None of these scheduling changes was retained.
+
+**Polling during long panel transfers.** With the clock in the border,
+the UI now checks for a new picture every 10 ms when all of these hold.
+
+- The player is running above 25 fps, with the technical overlay off.
+- The picture is unrotated, at least as wide as the source, and clear of
+  the clock.
+- The picture covers more than 16,384 pixels (64 KiB of VUY words).
+  Smaller transfers on S75 showed no consistent benefit.
+
+Other views keep the 20 ms interval. Rebuilding a screen or toggling the
+overlay updates the interval. Playback timing and late-frame policy are
+unchanged. An unconditional 10 ms trial reduced UI pictures on the 25 fps
+QVGA camera clip from 263 to 241 and increased late drops on 120 × 160
+portrait MPEG-4 from 35 to 39. Both cases retain the slower poll.
+
+EL71 debug, memory timing on, 7954b923 firmware archive contents, 10 s of
+testsrc2 at 30 fps with a 44.1 kHz mono AAC tone at 64 kbit/s. MPEG-4 used
+210 kbit/s, GOP 12 without B-frames. H.264 used x264 Baseline, veryfast,
+CRF 23 and GOP 30. Each row counts UI pictures after the preview, of 299.
+
+| Clip | UI pictures, 20 ms → selective | Late drops | Skipped packets | CPU busy |
+| --- | ---: | ---: | ---: | ---: |
+| MPEG-4 120 × 90 | 280 → 287 | 0 → 0 | 0 → 0 | 80 → 79% |
+| MPEG-4 160 × 120 | 281 → 290 | 0 → 0 | 0 → 0 | 80 → 78% |
+| MPEG-4 240 × 176 | 283 → 294 | 0 → 0 | 0 → 0 | 85 → 81% |
+| H.264 240 × 176 | 157 → 168 | 79 → 64 | 62 → 67 | 94 → 95% |
+| H.264 120 × 90 | 271 → 291 | 2 → 2 | 0 → 0 | 94 → 91% |
+| H.264 160 × 120 | 263 → 276 | 13 → 12 | 9 → 11 | 95 → 93% |
+
+Total CPU time was 60,590 → 59,721 ms. All 440 Hz tones lasted
+10.00–10.02 s in 20 ms windows and no PCM underruns occurred. S75 controls
+at 66 × 48, 88 × 64 and 132 × 96 kept the original cadence and gave
+1,739 → 1,734 UI pictures across six runs, with no late drops or underruns
+and six skipped packets in each image.
 
 **Direct sound packets.** Counts from the host player with an allocation
 counter at the sound queue. With 12 s of MPEG-4 at 160 × 120, 15 fps, the
