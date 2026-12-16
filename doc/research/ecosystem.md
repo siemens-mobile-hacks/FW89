@@ -31,6 +31,7 @@ forwards anything useful (decision D7).
 | sieobex | TypeScript, MIT | OBEX file client (FlexMem protocol spec: `/workspace/reference/doc/siemens-obex-protocol.md`) |
 | bts-emulator, gsmrelay | Python/Docker | GSM network for the emulator, for future telephony tests |
 | es89 | Python | Tools and docs for the stock resource formats, `tools/emu.py` |
+| 7cmOS (`git.fasoley.net/fasoley-dev/7cmOS`) | C, Python, MIT | A fork of FW89 for the Nokia 6300 4G on Android's kernel and radio layer; nothing in it for FW89 ([7cmos-review.md](7cmos-review.md)) |
 | sie-pit-extract | Python | Stock picture table format |
 | ghidra-load | Python | Ghidra setup; `downloads/swilib-types-ELKA.h`, `cpu-EL71.txt` |
 | reference/, TgSorted/ | various | Community docs, leaked manuals and sources. Reference only, never code. |
