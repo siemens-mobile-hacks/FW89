@@ -11,14 +11,35 @@ States: **fixed** (changed, with a test that fails without it), **partial**, **o
 
 ## Current results on gsm-closure
 
-EL71 and S75 debug images with siegsm d6fc170 built and linked both
-`osmo_l23_packet_page` and `osmo_l23_rr_packet_page`. All 30 selected
-host checks passed, including the real RLC/MAC packet decoder and the
-patched MNCC timer sequence. Both `ui.calls` profiles passed. The separate
-`audiod.unit` case failed before the idle call correction and passed after
-it. Zeroing the tone generator had armed a fade with sample rate zero.
-The output thread now resets it using the normal initializer. Both phones
-closed the handset route without the previous output error in the FR check.
+### Latest checks with siegsm 356ef45
+
+Both debug images built. The linked EL71 and S75 binaries contain the
+packet capability, page receiver and RR handoff. All 34 selected host
+checks passed, including `audiod.unit`, both `ui.calls` profiles, the
+real RLC/MAC decoder and the patched MNCC state machine. The last bare
+run on d6fc170 passed 32/32 on each board. Display tests passed on S68,
+EL71 and S75. The subsequent two-phase change affects the upper stack.
+
+* A5/0 FR with `--dtmf reject` sustained 1144 active frames. The local
+  MSC rejected both STARTs. Both calls cleared with cause 16. EL71
+  reported six bad FACCH decodes from FN 6074 to 6108 between responses
+  at 6056 and 6182. S75 reported zero. The zero-error assertion failed.
+* A5/1 with `--packet --calls --codecs efr,fr` activated IPv4 on both
+  phones with zero late frame, INT1 and commit counters. EFR mode 33
+  lasted 728 active frames and cleared normally. S75 reported one bad
+  FACCH at FN 10203 with 69 errors. EL71 reported zero. The reverse
+  call did not run after the assertion failed.
+* Both runs closed handset audio without the earlier output error.
+  Zeroing the tone generator had armed a fade with sample rate zero.
+  The output thread now resets it using the normal initializer. The
+  idle release test failed before the change and passed afterwards.
+* On d6fc170, A5/0 setup ended with cause 27 before ringing. No log
+  confirmed a targeted PACCH handoff. Multipart submission received
+  both acknowledgements, but S75 again showed three copies of the first
+  segment. The complete receive, reverse and persistence checks remain open.
+
+The linked results above supersede earlier trials. Neither the Ghidra
+evidence nor the emulator runs establish physical RF or microphone behavior.
 
 ### Live checks before the packet-page handoff (siegsm 15cbe5d)
 
@@ -56,7 +77,7 @@ Each one starts the network itself and must run alone (the network's ports are f
 
 | # | Gap | Where | Done means | State |
 |---|---|---|---|---|
-| 1 | The traffic channel is always started unciphered: `TCH_26` is sent with CIPH 0 whatever the channel's algorithm. On a network that ciphers (nearly all), the FACCH after the assignment is discarded and every call fails at the assignment. | `platform/gsm-l1/l1_tch.c:122,126` (`l1_dsp_tch26(l1.dm_tsc, 0, …)`) | An A5/1 call between two FW89 phones on the Osmocom network (`--a5 1`) connects, carries FACCH and SACCH and clears | see §Results |
+| 1 | A5/1 on SDCCH and TCH/F | l1_dsp.c and l1_tch.c | Both directions connect and clear without bad FACCH | Ciphered FR and EFR reach active. Intermittent FACCH errors remain, including on A5/0. See current results. |
 | 2 | FR and EFR reach TCH_26 on assignment and mode changes. The mobile does not advertise AMR. | siegsm d9f0371 | `gsmnet_cipher.py --no-build --packet --calls --codecs efr,fr` negotiated mode 33 on both phones in both directions. Each call sustained 728 frames, ended with cause 16 and had zero reported bad blocks. Audio content remains unverified. | EFR fixed, AMR blocked by gap 16 |
 | 3 | Fixed and hopping SDCCH, TCH/F and PDCH assignments, including timed dedicated frequency changes. Common channels stay on the BCCH. | siegsm 1b169db | test_hopping checks all 64 HSNs and allocation sizes 1–64 against libosmocore, plus reduced frame wrap and TSC changes. test_l1_pdch covers explicit ARFCN 0 and BCCH fallback. | Host verified. Multi-carrier operation still needs an air test because each local cell has one TRX. |
 | 4 | AFC tracking after search | l1_afc.c | Measure residual carrier offset and correction on hardware | Start value calibrated. See 26 and [the emulator limit](../emu-gaps/2026-12-06-afc-no-effect.md). |
