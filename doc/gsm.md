@@ -357,6 +357,28 @@ all card records matched the initial fixture. The keypad walk opened
 Messages, advanced to the last text and returned to the mailbox. See
 [SIM messages](sms-dat.md#sim-messages) for reproduction and limits.
 
+### Paging and access while subscribed to CBCH
+
+Run `third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 1 --loaded`
+on the isolated two-cell test network. Repeat with 2 and 3. The
+`gsmnet-cbch-loaded-tn1`, `gsmnet-cbch-loaded-tn2` and
+`gsmnet-cbch-loaded-tn3` cases in `scripts/check.sh` run separately.
+
+Each phone reads an initial broadcast with no reserved AGCH blocks and
+a nine-multiframe paging period. While the subscription remains active,
+the MSC pages that subscriber. The check requires a CCCH page in its
+normal or extended position, a paging RACH and an Immediate Assignment
+matching the access value and reduced request frame number. SAPI 0 must
+establish and release and the MSC must count one accepted paging response.
+After release the BSC changes the serial and text. Four clean blocks
+and the new mailbox contents must follow.
+
+The debug trace also has to show a successful CCCH block-zero read in
+a protected multiframe that overlaps a possible CBCH receive window.
+Any CBCH attempt in a protected multiframe fails the test, including
+failed decodes. Synthetic tests cover these checks. The loaded runs
+require fresh debug images and a separate live result.
+
 ### Paired SMS acknowledgement checks
 
 The disposable network retains delivered messages with
