@@ -26,10 +26,9 @@ software touches the charger in five places:
 What the PMIC does by itself (limits, termination, pre-charge, its reaction to a hot or
 overvoltage battery) and what PM_CHARGE_UC low really means are not known: the owner's EL71
 charged under FW89 with PM_CHARGE_UC low ([../decisions.md](../decisions.md) D97). **FW89
-charges as the stock does** (D98): on the EL71, with a wall charger, the same state machine,
-requests, CHARGE_CONTROL writes and PM_CHARGE_UC, with stricter fault handling; on phones whose
-stock isn't decoded yet (T3.5c) charging is refused. CHARGE_CONTROL bit 3 stays clear. See
-"FW89" below.
+charges as the stock does** (D98): on every phone (the EL71, E71, S75 and S68; facts 61–66),
+with a wall charger, the same state machine, requests, CHARGE_CONTROL writes and PM_CHARGE_UC,
+with stricter fault handling. CHARGE_CONTROL bit 3 stays clear. See "FW89" below.
 
 The start reason (key, charger, RTC alarm) follows the stock's start-mode decision (facts 23–27).
 
@@ -168,6 +167,31 @@ What the PMIC does with code 5 (bit 7 clear) is still not known, and FW89 does e
 stock does there. USB (classes 2 and 3) and the car kit (class 4) need negotiation and
 identification that FW89 doesn't have, so they are refused.
 
+## Facts: the E71, S75 and S68 stocks (2026-12-15, T3.5c)
+
+Method. The reference is the EL71v45 program `/es89/EL71` (Ghidra project
+`ghidra-projects/es89/EL71.gpr`), read through its running GhidraMCP server with read-only
+tools only (`get_function`, `read_bytes`, `decompile_function`, `get_xrefs_to`). No fullflash
+was imported into any project, nothing was analysed, renamed, commented or saved. The other
+stocks were read as raw bytes of the fullflashes (`EL71v45`, `E71v45`, `S68v52`, `S75v52` from
+`fullflashes/clean-fullflashes`, `rSIEMENS_S75_v47_clean.bin` from `fullflashes-untracked`),
+placed by 12-byte anchors and compared halfword for halfword; differing halfwords are
+relocated literal-pool words and branch offsets. The S75v47 Ghidra project
+(`ghidra-projects/S75v47.gpr`, program `rSIEMENS_S75_v47_clean.bin`) has no functions defined
+at these addresses, so its code was read as an `arm-none-eabi-objdump` disassembly of the raw
+bytes, in a copy of the project opened by a separate headless process (`-noanalysis -readOnly`).
+Stock traces: the emulator's `siemens-s75` and `siemens-s68` with S75v52 and S68v52.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 61 | **The E71v45's charging is the EL71v45's code**, function for function: PASIC_SetChargeCurrent A04F60DC (219 of 226 halfwords), PASIC_SetChargeEnabled A04F5FF4 (111/116), pasic_i2c_completion A057BE44 (1420/1462), pasic_write_reg A057CB9C (175/186), the set form A057BC74 (177/188), acc_phy_power_on_message A04C7448 (617/642), acc_phy_power_set_usb A04C6D58 (77/82), acc_phy_power_pmic_event A04C7328 (142/144), the charger controller A061B6A4 (944/998), A061B558 (95/98), A053B97C (760/782), the state machine A01A6B08 (394/410), its step A01ADA24 (80/80), A01AD8EC (145/146), A01AD840 (85/86), A01AD728 (138/140), A01ADAC4 (40/40), A01AD13C (83/86), A01AE3A0 (158/166), the check A01A712C (68/76), A01A7204 (79/80), the guard A01A6A6C (38/38), the grant A01AD2D4 (88/88), the row choice A01AD1E8 (64/66), the pulse timer A01AD454 (151/156). Its tables are byte-identical to the EL71's: battery rows A01E7FE0 (30 × 100 bytes), supply records A01E2D54, profile A01E2F48. So facts 15–19, 28–51 hold for the E71 with these addresses. | e71 | raw bytes of E71v45 against `/es89/EL71` | verified (fullflash bytes) |
+| 62 | **The S68v52 and S75 (v47, v52) carry the EL71's tables unchanged**: battery rows S68 A03E2A0C, S75v52 A041AB54, S75v47 A041A60C (the same 30 rows, the same words +0x0C..+0x60 in every row); supply records S68 A03BD3AC, S75v52 A03F7864, S75v47 A03F7304 (class 1 6500/450/450/1/0/1, 2 5000/400/100/1/1, 3 5000/75/75/0/1, 4 12000/700/700/1/0); profile S68 A03BD5A0, S75v52 A03F7A58, S75v47 A03F74F8 (1000, 1000, 1000, 3330, 2, 5, 0). | s68, s75 | raw bytes | verified (fullflash bytes) |
+| 63 | **The S68's and S75's state machine is the EL71's logic.** S75v47 / S68v52 addresses, equal halfwords of the function's: step A01AB25C / A016D21C (373, 378 of 410), start A01FF670 / A01C47A0 (77, 77 of 80), the step's regulator A01FF538 / A01C4668 (138, 139 of 146), pulsed A01FF37C / A01C44AC (132, 132 of 140), full A01FF710 / A01C4840 (39/40), temperature window A01FEC90 / A01C3DC0 (80/86), measurements A01FFF50 / A01C5080 (150/166), the check A01AB880 / A016D840 (60/76), elapsed count A01AB958 / A016D918 (78, 77 of 80), guard A01AB1C0 / A016D180 (38/38), grant A01FEF50 / A01C4080 (87/88), row choice A01FED3C / A01C3E6C (62/66), the process A01AB590 / A016D550 (405, 410 of 452), its supply handler A01AB684 / A016D644 (297, 300 of 330), "OK" A01ABA20 / A016D9E0 (20/20). The charger controller A02B2590 / A0289BF8 (886, 890 of 998) and A02B2444 / A0289AAC (92/98), and the accessory controller A022C49C / A01F46B0 (726, 755 of 782) likewise. The stepped path A01FF48C / A01C45C4 (33 of 86) differs in layout and was not decoded; its thresholds come from the tables of fact 62. | s75, s68 | raw bytes against `/es89/EL71` | verified (fullflash bytes); the unequal parts: inference from the tables |
+| 64 | **The S75's request-to-code mapping is the EL71's** (fact 15): in acc_phy_power_on_message (S75v47 A01C9718), at A01C9A50–A01C9AB0: 500 and more → 5, 400–499 → 4, 300–399 → 3, 150–299 → 2, 75–149 → 1, below 75 → 0; `PASIC_SetChargeCurrent(1, 1, code, owner)` unless the owner field is 0xFFFF; it reports 0, 75, 150, 300, 400 mA for codes 0–4 (A01C9ADC–A01C9B08). The same code in S68v52 A018A23C (91/96), the EL71 A04CDB50 (91/96), the E71 A04C7788 (91/96). | s75, s68 | S75v47 disassembly; raw bytes | from stock code |
+| 65 | **The S75's PASIC_SetChargeCurrent (S75v47 A01F2E14; S75v52 A01F2F1C; S68v52 A01B57C8, 216 of 222 halfwords equal to the S75's)** does what fact 16 and 48 describe: the owner must match the block's word +4 (A01F2E20, pickoff 108 otherwise); value = the shadow byte of CHARGE_CONTROL (A01F2E80), bit 5 (0x20) set unless the request is 1 (A01F2E90), bit 2 (0x04) cleared for source 1, set otherwise (A01F2E98); the code selects (table A01F2EB8): 0 → resource 0x59 and the client's event 10 (A01F2ED0–A01F2F00: PM_CHARGE_UC low), 1 → (v & ~3) \| 0x80, 2 → \| 0x81, 3 → \| 0x82, 4 → \| 0x83, 5 → v & ~0x80 (A01F2F04–A01F2F30); then the charger state (A01F2E34): 1 → bit 4 cleared, 2 → bit 4 set and bit 7 required (else false), any other → false (A01F2F34–A01F2F54). The value equal to the shadow → event 8 (A01F2F60–A01F2F8C); otherwise the shadow is stored and the register written with completion tag 0x21 (A01F2F98–A01F2FB4). | s75, s68 | S75v47 disassembly | from stock code |
+| 66 | **The S75's and S68's write is one plain write of the whole value**: the call at A01F2F9C–A01F2FB4 is `(mode 0, register 0x10, &shadow[0x10], 1, tag 0x21)` to the transfer routine A0262060 (S68v52 A022CBC0, 207/224), which has no refusal for a plain write of 0x10: its only register check is SUPPLY_MODE (10) in modes 0 and 1 (A0262084–A02620AC). The EL71's routine A057D920 refuses a plain write of CHARGE_CONTROL with pickoff 0xC (fact 2), so the EL71 clears, then sets. On the bus the S75 and S68 write `[0x10, value]` once; the EL71 and E71 a read and two writes per code. The stock's shadow starts at 0 (its start-up image writes 0x10 = 00, [pmic.md](pmic.md) fact 36), so the value has only bits 0, 1, 4 and 7. No stock trace with a charger exists to confirm the bytes. | s75, s68 | S75v47 disassembly A01F2E14, A0262060 | from stock code; bus bytes: inference |
+| 67 | **Not decoded for the S75 and S68:** acc_phy_power_pmic_event (S75v47 A01C95F8, 97 of 144 halfwords equal to the EL71's A04CD6F0) and the message layout of acc_phy_power_on_message (A01C9718, 585/636): the PMIC event → accessory state → charger class path of facts 7, 8 and 45 was not re-derived; the stepped path (fact 63). FW89 uses its EL71 implementation there. | s75, s68 | raw bytes | open |
+
 ## Corrections (2026-12-14)
 
 Facts 15, 20 and 22 said that only the USB stack sets a charge current and that nothing in the
@@ -211,12 +235,15 @@ rest on the old facts; D98 records what changes.
    `power_charge_code()` maps it as fact 15 does.
    - **0:** PM_CHARGE_UC low, nothing written (fact 17).
    - **Any other request,** only for a wall charger (state 1) and only where
-     `power_charge_supported()` holds (the EL71, not in a RAM boot): the CHARGE_CONTROL bits of
-     fact 48 (`power_charge_bits()`). A code different from the last one written goes through
-     `hal_pmic_charge_current()`: the clear, then the set, each a read-modify-write, the result
-     read back and logged as `charger: code N CHARGE_CONTROL 0xNN`. Then PM_CHARGE_UC goes high
+     `power_charge_supported()` holds (every phone, not in a RAM boot): the CHARGE_CONTROL bits
+     of fact 48 (`power_charge_bits()`). A code different from the last one written is written in
+     the phone's stock's form: on the EL71 and E71 through `hal_pmic_charge_current()`, the
+     clear, then the set, each a read-modify-write; on the S75 and S68 through
+     `hal_pmic_charge_write()`, the new value computed from FW89's shadow of the register,
+     written once (fact 66). The result is read back and logged as
+     `charger: code N CHARGE_CONTROL 0xNN`. Then PM_CHARGE_UC goes high
      (`hal_pmic_charge_uc_high()`).
-   - **Refused:** USB, other phones and a failed write give PM_CHARGE_UC low and an error.
+   - **Refused:** USB and a failed write give PM_CHARGE_UC low and an error.
 5. **Never:** setting bit 3 (facts 10–14) or CHARGE_CONTROL bits 2 and 5. `hal/pmic` refuses a
    plain write of 0x10, any bit operation on 0x24 there (fact 2), and any bit other than 0, 1, 4
    and 7 in `hal_pmic_charge_current()`. The charge-only mode, the battery checks of fact 25 and
@@ -234,9 +261,10 @@ other write of 0x10). The charger itself can't be exercised there (D13,
 `test/emu/charge_test.py` fakes the supply (passed on to platform/power), the temperature and
 the PMIC's events. It compares the CHARGE_CONTROL writes and GPIO 44 in the emulator's traces
 with the stock's documented ones, since the stock can't be traced with a charger. The cases are
-pulsed (code 5: two writes with bits 7 and 4 clear, GPIO 44 pulsing) and stepped (code 4: 0x83,
-GPIO 44 steady), plus a pause, a fault and USB. On the S75 and S68 the supply is refused and
-nothing is written.
+pulsed (code 5: bits 7 and 4 clear, GPIO 44 pulsing) and stepped (code 4: 0x93 and 0x83, GPIO 44
+steady), plus a pause, a fault and USB, on the EL71 with two writes a code (the clear and the
+set) and on the S75 and S68 with one (the value). `test/host/platform/test_charger.c` holds both
+images to the same per-phone forms.
 
 ## Open questions
 
@@ -274,3 +302,5 @@ meter is available):
 - Whether the stock behaves differently with a real charger or a USB host (no trace exists: the
   emulator has neither, [../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md)).
 - Fact 27's flags, and source 1 of fact 23.
+- For the S75 and S68 (2026-12-15): fact 67's two paths; a stock trace with a charger, to see
+  the one write of fact 66 on the bus; a first charge on hardware (D98: attended).

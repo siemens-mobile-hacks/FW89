@@ -178,6 +178,13 @@ Other board data:
 - **ADC:** `M_1` 330k/220k agrees (fact 14).
 - **Flash:** CS0 + CS2 agree (fact 44).
 
+## Charging and Bluetooth in the stock (2026-12-15)
+
+| # | Fact | Source | Confidence |
+|---|---|---|---|
+| 115 | **Charging:** the S75's stock (v47 and v52) carries the EL71's battery rows (A041A60C, A041AB54), supply records (A03F7304, A03F7864) and profile (A03F74F8, A03F7A58) unchanged, and its state machine is the EL71's logic; the request-to-code thresholds are the EL71's (v47 A01C9A50); `PASIC_SetChargeCurrent` (v47 A01F2E14, v52 A01F2F1C) uses the EL71's codes and bits but writes CHARGE_CONTROL once, as a whole value. Details: [charging.md](charging.md) facts 62-66. FW89 charges on the S75 with that one-write form. | S75v47 disassembly, raw bytes of S75v52 | from stock code; bus bytes: inference |
+| 116 | **Bluetooth's start is not in the stock's trace:** S75v52 in the emulator never starts the controller (40 s, `--gsm off`): PMIC 0x58 = 02 once in `pasic_init`'s burst, `CLK32K_EN` never set, the BT pins at their start-up table's values (16 input, 18 output high, 19 input, 110 output high; GPIO 55 `IR_SEL` output high), USART1 idle. FW89 drives the S75 with the EL71's sequence; unverified ([bluetooth.md](bluetooth.md); [emu gap](../emu-gaps/2026-12-15-s75-s68-no-brf6150.md)). | stock trace | verified (emulated); FW89's sequence: inference |
+
 ## Open questions
 
 - How the W2182 is set up for bypass and what the stock firmware writes to it (fact 31),

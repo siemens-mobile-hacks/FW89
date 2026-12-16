@@ -10,7 +10,7 @@ board temperature and the PMIC's events are faked ("fw89 powerd fake-charger / f
 fake-events"); the fake supply reaches platform/power too, so its CHARGE_CONTROL writes and
 PM_CHARGE_UC (GPIO 44) are the real ones, read from the emulator's PMIC and GPIO traces.
 
-EL71:
+Every phone (EL71, S75, S68; their stocks' charging is decoded, charging.md facts 28-66):
   1. A wall charger at 25 C on the board (fake-temp 2980): "state=active path=pulsed", then
      code 5: CHARGE_CONTROL bits 7 and 4 cleared, nothing set (two writes, the clear and the
      empty set), and GPIO 44 pulsing high and low.
@@ -23,10 +23,10 @@ EL71:
   6. The diagnostics: the dialler's *#2427# opens them (screenshot "charge-diag").
   7. Charge-only mode: the charging screen's centre key opens the diagnostics (screenshot
      "charge-diag-charging"), the right softkey goes back to the charging screen.
-S75, S68 (their stock not decoded yet, T3.5c): "reason=unsupported", no CHARGE_CONTROL current
-write and GPIO 44 never high.
+The EL71's stock clears, then sets (two writes); the S75's and S68's writes its shadow's value
+once (charging.md fact 66). Both end with the same bits and the same GPIO 44 sequence.
 
-  test/emu/charge_test.py --board el71|s75|s68 [--name PREFIX] [--no-build] [--shots DIR]
+  test/emu/charge_test.py --board el71|e71|s75|s68 [--name PREFIX] [--no-build] [--shots DIR]
 """
 import argparse
 import os
@@ -103,7 +103,8 @@ def press(phone, *keys):
         time.sleep(0.3)
 
 
-def check_el71(phone, failures):
+def check_charge(phone, failures):
+    steps = 1 if phone.board in ('s75', 's68') else 2
     if not phone.command('test-cfg trace=1', rb'test-cfg: (OK|FAIL)[^\r\n]*' + NL):
         failures.append('test-cfg: no answer')
     # 1. pulsed, code 5
@@ -115,8 +116,10 @@ def check_el71(phone, failures):
         time.sleep(3)
         w = control_writes(phone, t0)
         print(f'pulsed: CHARGE_CONTROL writes {[hex(v) for v in w]}', flush=True)
-        if len(w) != 2 or any(v & 0x90 for v in w):
-            failures.append(f'pulsed: CHARGE_CONTROL {w}, expected the clear and the empty set '
+        # The EL71: the clear and the empty set, two read-modify-writes; the S75 and S68: their
+        # shadow's value once (charging.md fact 66)
+        if len(w) != steps or any(v & 0x90 for v in w):
+            failures.append(f'pulsed: CHARGE_CONTROL {w}, expected {steps} write(s) '
                             'with bits 7 and 4 clear (code 5)')
         lv = uc_levels(phone, t0)
         if 'HIGH' not in lv or lv.count('LOW') < 2:
@@ -130,8 +133,8 @@ def check_el71(phone, failures):
         time.sleep(1)
         w = control_writes(phone, t0)
         print(f'stepped: CHARGE_CONTROL writes {[hex(v) for v in w]}', flush=True)
-        if len(w) != 2 or (w[-1] & 0x93) != 0x83:
-            failures.append(f'stepped: CHARGE_CONTROL {w}, expected two writes ending '
+        if len(w) != steps or (w[-1] & 0x93) != 0x83:
+            failures.append(f'stepped: CHARGE_CONTROL {w}, expected {steps} write(s) ending '
                             'with & 0x93 = 0x83 (code 4)')
         t1 = marks(phone)
         time.sleep(3)
@@ -188,16 +191,6 @@ def check_el71(phone, failures):
     press(phone, 'f2')
     if not phone.wait(rb'ui: sysmodal 7 closed' + NL, start, 10):
         failures.append('diag: the right softkey did not close it')
-    send(phone, 'powerd fake-charger off', failures)
-
-
-def check_refused(phone, failures):
-    start, t0 = len(phone.log()), marks(phone)
-    send(phone, 'powerd fake-charger charger', failures)
-    charge_line(phone, start, failures, 'refused', 'inhibited', reason='unsupported')
-    time.sleep(6)
-    if 'HIGH' in uc_levels(phone, t0) or control_writes(phone, t0):
-        failures.append('refused: GPIO 44 high or CHARGE_CONTROL written')
     send(phone, 'powerd fake-charger off', failures)
 
 
@@ -263,7 +256,7 @@ def boot(phone, flash, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name (default: charge-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
@@ -281,7 +274,7 @@ def main():
     flash = work / 'flash.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
          Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash])
-    runs = [('normal', flash, check_el71 if a.board == 'el71' else check_refused)]
+    runs = [('normal', flash, check_charge)]
     if a.board == 'el71':
         data = work / 'data'
         shutil.rmtree(data, ignore_errors=True)

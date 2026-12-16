@@ -23,6 +23,7 @@ static enum power_start start = POWER_START_NONE;
 static bool known;
 static bool started;
 static unsigned int written; /* the code last written to CHARGE_CONTROL, 0 none */
+static uint8_t shadow;      /* the S75's and S68's: the value last written (fact 66) */
 static int fake;
 
 static void push(uint32_t events, enum power_charger now) {
@@ -50,8 +51,10 @@ static void evaluate(uint8_t s1, uint8_t s2) {
 
 	if (ev == 0)
 		return;
-	if (ev & POWER_CHARGER_EVT_REMOVED)
+	if (ev & POWER_CHARGER_EVT_REMOVED) {
 		written = 0;
+		shadow = 0;
+	}
 	hal_log(ev & ~(POWER_CHARGER_EVT_CHARGER | POWER_CHARGER_EVT_USB | POWER_CHARGER_EVT_REMOVED)
 	                ? HAL_LOG_WARN
 	                : HAL_LOG_INFO,
@@ -151,17 +154,45 @@ enum power_start power_start_reason(void) {
 	return start;
 }
 
+/*
+ * Per phone (charging.md): whether its stock's charging is decoded, and how its stock writes
+ * CHARGE_CONTROL for a current code. EL71, E71: facts 16 and 48, the clear, then the set.
+ * S75, S68: fact 66, the value once.
+ */
+struct charge_stock {
+	enum fw89_phone phone;
+	bool charges;
+	bool single_write;
+};
+
+static const struct charge_stock charge_stock[] = {
+	{FW89_PHONE_EL71, true, false},
+	{FW89_PHONE_E71, true, false},
+	{FW89_PHONE_S75, true, true},
+	{FW89_PHONE_S68, true, true},
+};
+
+static const struct charge_stock *stock(void) {
+	enum fw89_phone phone = fw89_board()->phone;
+	for (unsigned i = 0; i < sizeof(charge_stock) / sizeof(charge_stock[0]); i++)
+		if (charge_stock[i].phone == phone)
+			return &charge_stock[i];
+	static const struct charge_stock none = {FW89_PHONE_EL71, false, false};
+	return &none;
+}
+
 bool power_charge_supported(void) {
 #ifdef FW89_RAMBOOT
 	return false;
 #else
-	return fw89_board()->phone == FW89_PHONE_EL71;
+	return stock()->charges;
 #endif
 }
 
 void power_charger_fake(int s) {
 	fake = s;
 	written = 0;
+	shadow = 0;
 }
 
 int power_charge_request(unsigned int ma, unsigned int *code_out) {
@@ -183,9 +214,18 @@ int power_charge_request(unsigned int ma, unsigned int *code_out) {
 	}
 	if (code != written) {
 		uint8_t v = 0;
-		int ret = hal_pmic_charge_current(clear, set, &v);
+		int ret;
+		if (stock()->single_write) {
+			/* One plain write of the value their stock computes from its shadow (fact 66). */
+			v = (uint8_t)((shadow & ~clear) | set);
+			ret = hal_pmic_charge_write(v, &v);
+		} else {
+			ret = hal_pmic_charge_current(clear, set, &v);
+		}
+		shadow = v;
 		if (ret < 0) {
 			written = 0;
+			shadow = 0;
 			hal_pmic_charge_uc_low();
 			hal_log(HAL_LOG_ERR, "charger: code %u failed (%d)", code, ret);
 			return ret;

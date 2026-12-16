@@ -107,6 +107,7 @@ added three.
 | [2026-12-14-el71-flash-chip-intel.md](2026-12-14-el71-flash-chip-intel.md) | el71 | The emulated EL71 always has the ST 0020:8819 flash; the owner's has the Intel 0089:887E, which no emulated run covers |
 | [2026-12-14-m18-rewrite-of-programmed-a-half.md](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over an A half that already holds data completes at once; on the tester's E71 it timed out and left FFS_0 read only |
 | [2026-12-15-e71-no-brf6150.md](2026-12-15-e71-no-brf6150.md) | e71 | The bsp's `siemens-e71` has no BRF6150, though the E71 schematic has the EL71's wiring; FW89's Bluetooth can't be tested on the E71 |
+| [2026-12-15-s75-s68-no-brf6150.md](2026-12-15-s75-s68-no-brf6150.md) | s75, s68 | The bsp's S75 and S68 have no BRF6150, and their stock firmware never starts Bluetooth in the emulator, so there is no stock start to trace; FW89's Bluetooth can't be tested on them |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

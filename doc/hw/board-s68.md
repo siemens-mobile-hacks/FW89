@@ -317,6 +317,13 @@ them (the telegram is value << 3 | address, [gsm-l1-rf.md](gsm-l1-rf.md) fact 5)
 
 | 85 | **VSIM1CTRL is not the SIM's supply control.** The PMIC's VSIM1CTRL (G3) goes only to test pad SW_TP1343 and to the boost gate's NAND (fact 53); VSIM2CTRL (F3) only to SW_TP1344. The card's supply is VSIMREGA (H1) → XG1305 → VDD_SIM (C1332-1 2U2), switched by SUPPLY_ENABLE_1 bit 4 in the stock ([sim.md](sim.md) facts 14, 18); VSIMREGB (G2) has only C1327 1U0. The SIM lines go straight from the SGOLD2 to the card (p6 → p12), not through the PMIC. Which register drives VSIM1CTRL is not known: the stock's SIM driver writes only 0x06 and 0x0A ([sim.md](sim.md) facts 1, 17). The SIM and the backlight can't fight over it in FW89: FW89 keeps `LED_FL_OFF` low (fact 13), so the NAND's output is high whatever VSIM1CTRL does, and the boost follows EXTBOOST_EN alone. | s68 | p9/sheet13 (rendered crop of the regulator and control pins), p12/sheet16; ToO §10.1.1, §13.4 | schematic; FW89's pin state from fact 13 |
 
+## Charging and Bluetooth in the stock (2026-12-15)
+
+| # | Fact | Source | Confidence |
+|---|---|---|---|
+| 132 | **Charging:** the S68v52 stock carries the EL71's battery rows (A03E2A0C), supply records (A03BD3AC) and profile (A03BD5A0) unchanged, and its state machine is the EL71's logic; `PASIC_SetChargeCurrent` (A01B57C8) is the S75v47's (216 of 222 halfwords), with the EL71's codes and bits and one whole-value write of CHARGE_CONTROL. Details: [charging.md](charging.md) facts 62-66. FW89 charges on the S68 with that one-write form. | raw bytes of S68v52 against `/es89/EL71` and S75v47 | verified (fullflash bytes) |
+| 133 | **Bluetooth's start is not in the stock's trace:** S68v52 in the emulator never starts the controller (12 s `--gsm off`, 25 s on the default cell): PMIC 0x58 = 02 once in `pasic_init`'s burst at 0.267 s, `CLK32K_EN` never set, the BT pins at their start-up table's values. The "02, 06" of [pmic-stock-writes.md](pmic-stock-writes.md) was not seen in these runs. FW89 drives the S68 with the EL71's sequence; unverified ([bluetooth.md](bluetooth.md); [emu gap](../emu-gaps/2026-12-15-s75-s68-no-brf6150.md)). | stock trace | verified (emulated); FW89's sequence: inference |
+
 ## Corrections to the earlier survey
 
 [../research/schematics.md](../research/schematics.md) "Later targets", S68 column:

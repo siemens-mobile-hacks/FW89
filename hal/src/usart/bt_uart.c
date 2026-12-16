@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* EL71 and E71 TI BRF6150, doc/hw/bluetooth.md. USART0 remains the console. */
+/* EL71, E71, S75 and S68 TI BRF6150, doc/hw/bluetooth.md. USART0 remains the console. */
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -15,7 +15,7 @@
 #include <pmb887x.h>
 #include <peripheral/pmic/D1094XX.h>
 
-#if FW89_IMAGE_HAS_EL71
+#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S75
 #define BT_BAUD       115200u
 #define FIFO_SIZE     8u
 #define RX_SIZE       1024u
@@ -133,7 +133,10 @@ void hal_bt_close(void) {
 }
 
 int hal_bt_open(void) {
-	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_E71)) {
+	/* The BRF6150 is wired the same way on all four (doc/hw/bluetooth.md, "Connections"). */
+	bool has = fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71) ||
+	           fw89_board_is(FW89_PHONE_S75) || fw89_board_is(FW89_PHONE_S68);
+	if (!has) {
 		hal_log(HAL_LOG_ERR, "bt: open refused, board has no BRF6150");
 		return -ENODEV;
 	}

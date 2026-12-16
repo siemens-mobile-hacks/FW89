@@ -334,44 +334,42 @@ static void test_runtime(void) {
 }
 
 /* powerd's requests (charging.md facts 15-17, 48): the stock's CHARGE_CONTROL writes and
-   PM_CHARGE_UC, the EL71 only (D98), a wall charger only. */
+   PM_CHARGE_UC (D98), on every phone, a wall charger only. */
 static void test_request(void) {
 	reset_pmic();
 	regs[D1094XX_CHARGE_CONTROL] = 0x40; /* other bits stay as they are */
 	interrupt(0x01, 0);
 	(void)next_events();
 	unsigned int code = 9;
-	bool el71 = fw89_board()->phone == FW89_PHONE_EL71;
-	CHECK(power_charge_supported() == el71);
+	/* Every phone charges (the EL71 and E71 image, the S75 and S68 image alike). The EL71 and
+	 * E71's stock clears, then sets, two read-modify-writes that keep the other bits; the S75
+	 * and S68's writes its shadow's whole value once (charging.md facts 16, 66). */
+	CHECK(power_charge_supported());
+	enum fw89_phone phone = fw89_board()->phone;
+	unsigned int steps = (phone == FW89_PHONE_S75 || phone == FW89_PHONE_S68) ? 1 : 2;
 	int ret = power_charge_request(450, &code);
 	CHECK_INT(code, 4);
-	if (!el71) {
-		CHECK_INT(ret, -EPERM);
-		CHECK_INT(charge_uc, 0);
-		CHECK_INT(writes[D1094XX_CHARGE_CONTROL], 0);
-		return;
-	}
 	CHECK_INT(ret, 0);
-	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], 0xC3);
-	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], 2); /* the clear, then the set */
+	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], steps == 1 ? 0x83 : 0xC3);
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], steps);
 	CHECK_INT(charge_uc, 1);
 	/* The same code again: no write, the gate high. */
 	CHECK_INT(power_charge_request(400, &code), 0);
-	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], 2);
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], steps);
 	/* 0: the gate low, nothing written, the code remembered (the stock's shadow). */
 	CHECK_INT(power_charge_request(0, &code), 0);
 	CHECK_INT(code, 0);
 	CHECK_INT(charge_uc, 0);
-	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], 2);
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], steps);
 	CHECK_INT(power_charge_request(450, NULL), 0);
-	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], 2);
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], steps);
 	CHECK_INT(charge_uc, 1);
 	/* Code 5, the pulsed and on/off paths' 0xFFFF: bits 7 and 4 cleared, nothing set. */
 	regs[D1094XX_CHARGE_CONTROL] = 0xD3;
 	CHECK_INT(power_charge_request(0xFFFF, &code), 0);
 	CHECK_INT(code, 5);
-	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], 0x43);
-	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], 4); /* the clear and the empty set */
+	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], steps == 1 ? 0x03 : 0x43);
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], 2 * steps);
 	CHECK_INT(charge_uc, 1);
 	/* A failed write: the gate low and the error; the next request writes again. */
 	i2c_fail = true;
@@ -392,11 +390,13 @@ static void test_request(void) {
 	(void)next_events();
 	unsigned int before = writes[D1094XX_CHARGE_CONTROL];
 	CHECK_INT(power_charge_request(75, &code), 0);
-	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], before + 2); /* written again, both steps */
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], before + steps); /* written again, every step */
 	/* No bit 3, 2 or 5 ever. */
 	CHECK((regs[D1094XX_CHARGE_CONTROL] & 0x2C) == 0);
 	CHECK_INT(hal_pmic_charge_current(0x08, 0, NULL), -EINVAL);
 	CHECK_INT(hal_pmic_charge_current(0, 0x20, NULL), -EINVAL);
+	CHECK_INT(hal_pmic_charge_write(0x08, NULL), -EINVAL);
+	CHECK_INT(hal_pmic_charge_write(0x24, NULL), -EINVAL);
 }
 
 int main(void) {

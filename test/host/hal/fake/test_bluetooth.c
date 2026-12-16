@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* BRF6150 transport on a fake EL71/E71 register file, including the platform API. */
+/* BRF6150 transport on a fake EL71/E71/S75/S68 register file, including the platform API. */
 #include <assert.h>
 #include <errno.h>
 #include <stdint.h>
@@ -122,17 +122,23 @@ static void stopped(void) {
 	assert(platform_bt_write(NULL, 0) == -ENODEV);
 }
 
+/* The phones with a BRF6150 on USART1 (hal/src/usart/bt_uart.c). */
+static bool has_brf(void) {
+	enum fw89_phone p = fw89_board()->phone;
+	return p == FW89_PHONE_EL71 || p == FW89_PHONE_E71 || p == FW89_PHONE_S75 || p == FW89_PHONE_S68;
+}
+
 int main(void) {
 	uint8_t b[1024];
 	for (size_t i = 0; i < 128; ++i)
 		original[i] = gpio[i] = i;
 	for (unsigned i = 0; i < FW89_IMAGE_BOARDS; i++) {
 		fw89_board_set(&fw89_boards[i]);
-		if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_E71))
+		if (!has_brf())
 			assert(platform_bt_open() == -ENODEV && !reset);
 	}
 	fw89_board_set(&fw89_boards[0]);
-	assert(fw89_board_is(FW89_PHONE_EL71));
+	assert(has_brf());
 	assert(platform_bt_open() == -ERANGE && !reset);
 	fpi = 52000000;
 	fail_high = true;
@@ -175,14 +181,16 @@ int main(void) {
 	platform_bt_close();
 	platform_bt_close();
 	stopped();
-	/* The E71 has the same wiring (doc/hw/board-e71.md facts 6-8). */
-	for (unsigned i = 0; i < FW89_IMAGE_BOARDS; i++)
-		if (fw89_boards[i].phone == FW89_PHONE_E71)
-			fw89_board_set(&fw89_boards[i]);
-	assert(fw89_board_is(FW89_PHONE_E71));
-	USART_FSTAT(USART1) = 0;
-	assert(platform_bt_open() == 0 && reset == 6);
-	platform_bt_close();
+	/* The other phones of the image have the same wiring (doc/hw/board-e71.md facts 6-8,
+	 * board-s75.md fact 41, board-s68.md fact 57). */
+	for (unsigned i = 1; i < FW89_IMAGE_BOARDS; i++) {
+		fw89_board_set(&fw89_boards[i]);
+		if (!has_brf())
+			continue;
+		USART_FSTAT(USART1) = 0;
+		assert(platform_bt_open() == 0 && reset == 6);
+		platform_bt_close();
+	}
 	stopped();
 	puts("PASS");
 	return 0;

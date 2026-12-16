@@ -1,7 +1,8 @@
 # Hardware facts
 
 What FW89 knows about the hardware, one file per topic, written while working. Code that depends on
-a fact cites the file it comes from.
+a fact cites the file it comes from. [driver-status.md](driver-status.md) sums up, per phone and
+driver, where FW89 stands against the stocks and what is left.
 
 ## Rules
 

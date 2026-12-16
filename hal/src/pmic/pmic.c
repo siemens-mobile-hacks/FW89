@@ -215,6 +215,31 @@ int hal_pmic_charge_bit3_clear(void) {
 /* The bits PASIC_SetChargeCurrent writes (charging.md facts 16, 48): the current, 4 and 7. */
 #define CHARGE_CURRENT_BITS 0x93u
 
+/*
+ * The S75's and S68's form (charging.md fact 66): their PASIC_SetChargeCurrent computes the new
+ * value from its shadow and writes the whole byte once, a plain write their transfer routine
+ * allows (it has no refusal for 0x10, the EL71's has).
+ */
+int hal_pmic_charge_write(uint8_t value, uint8_t *now) {
+#ifdef FW89_RAMBOOT
+	(void)value;
+	(void)now;
+	return -EPERM; /* D38: RAM-boot images never write CHARGE_CONTROL */
+#else
+	if (!initialized)
+		return -EINVAL;
+	if (value & ~CHARGE_CURRENT_BITS)
+		return -EINVAL;
+	int ret;
+	hal_mutex_lock(&lock);
+	ret = write_locked(D1094XX_CHARGE_CONTROL, value);
+	hal_mutex_unlock(&lock);
+	if (ret == 0 && now)
+		ret = hal_pmic_read(D1094XX_CHARGE_CONTROL, now);
+	return ret;
+#endif
+}
+
 int hal_pmic_charge_current(uint8_t clear, uint8_t set, uint8_t *now) {
 #ifdef FW89_RAMBOOT
 	(void)clear;

@@ -10,7 +10,7 @@
 #include <string.h>
 #include <time.h>
 
-static const char *model = "s75";
+static const char *model = "s66";
 static atomic_int mode, closed;
 static uint8_t buf[4096];
 static atomic_int online;
@@ -195,6 +195,10 @@ int main(void) {
 	setbuf(stdout, NULL);
 	assert(!fw89_bluetooth_supported() && fw89_bluetooth_enable(true) == -ENOTSUP);
 	model = "e71";
+	assert(fw89_bluetooth_supported());
+	model = "s75";
+	assert(fw89_bluetooth_supported());
+	model = "s68";
 	assert(fw89_bluetooth_supported());
 	model = "el71";
 	assert(fw89_bluetooth_supported());

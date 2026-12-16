@@ -1,6 +1,9 @@
-# Bluetooth on the EL71 and E71
+# Bluetooth on the EL71, E71, S75 and S68
 
-The native pmb887x-emu has an EL71 BRF6150 model. Use the native emulator at
+Since 2026-12-15 the service also runs on the S75 and S68, which have the EL71's BRF6150 and
+wiring ([hw/bluetooth.md](hw/bluetooth.md), "The S75 and S68"); there it is unverified: the
+emulator has no controller for them, their stock's start was never traced, and no hardware run
+was made. The native pmb887x-emu has an EL71 BRF6150 model. Use the native emulator at
 `b843c39334` (QEMU `650b85d36e`) or a compatible newer version. The web
 emulator at `21350ae` lacks that model. Physical operation is verified on
 the owner's EL71 (2026-12-15). The E71 has the same controller and wiring

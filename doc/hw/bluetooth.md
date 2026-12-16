@@ -1,8 +1,10 @@
-# EL71 and E71 Bluetooth UART
+# EL71, E71, S75 and S68 Bluetooth UART
 
-The driver in `hal/src/usart/bt_uart.c` serves the EL71 and the E71, which
-have the same BRF6150 wiring ([board-e71.md](board-e71.md) facts 6-9). Other
-boards get `-ENODEV`. One service thread owns the port
+The driver in `hal/src/usart/bt_uart.c` serves the EL71, the E71, the S75 and
+the S68, which have the same BRF6150 wiring
+([board-e71.md](board-e71.md) facts 6-9, [board-s75.md](board-s75.md) facts
+40-41, [board-s68.md](board-s68.md) fact 57). Other boards get `-ENODEV`. It is
+built into both SGOLD2 images (`FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S75`). One service thread owns the port
 from `platform_bt_open()` through `platform_bt_close()`. H4 framing and
 the initial HCI Reset command belong to that thread.
 
@@ -25,6 +27,28 @@ D1094XX OUTPORT drives NSHUT_DOWN. The EL71 [stock PMIC trace](pmic-stock-writes
 shows writes of 0x02 and 0x06 to register 0x58. The RAM write filter
 permits those two values for this controller on EL71 and E71.
 
+## The S75 and S68 (2026-12-15)
+
+The chip and its nets are the EL71's; the BSP's `siemens-sg2-x75.toml` names the same pins
+(GPIO 16, 110, 18, 19, CLK32 on DSPIN0, PCM on I2S1_CLK0/RX/TX/WA0). Two things differ from the
+EL71:
+
+- The S75's IrDA transceiver shares USART1's receive line (board-s75.md fact 40); its shutdown
+  is `IR_SEL` (T_OUT12, GPIO 55). The stock S75v52's start-up table drives GPIO 55 high (0x700,
+  output), as FW89's table does; FW89 never writes it again.
+- **The stock's own start is not known.** In the emulator the stock S75v52 (40 s, `--gsm off`)
+  and S68v52 (12 s off, 25 s on the default cell) never start Bluetooth: PMIC 0x58 is written
+  02 once, in `pasic_init`'s burst over the shadow (S75 0.188 s, S68 0.267 s), `CLK32K_EN` is
+  never set, the BT pins keep the start-up table's values and USART1 is only initialised idle
+  ([emu gap](../emu-gaps/2026-12-15-s75-s68-no-brf6150.md)). The table of "Stock EL71 v45 start"
+  below is therefore the EL71's and the E71's, not theirs.
+
+FW89 drives the S75 and S68 with the EL71's sequence unchanged. It is unverified: the emulator
+has no controller for them (the start fails at `step=transport`), and no hardware run was made.
+The local name is `FW89 S75` / `FW89 S68`. In a RAM boot the PMIC allow-list has no OUTPORT
+value for these two phones (the stock there writes only 02, at its start), so the start fails at
+the reset write; only flash images start Bluetooth on them.
+
 ## Operation and limits
 
 Before the reset pulse the driver routes GPIO 61 (DSPIN0) to the CGU's
@@ -43,8 +67,9 @@ eight FIFO slots. A subsequent read makes room and unmasks RX. A framing
 error or overrun fails the stream. The service must close and reopen on
 failure. A stuck transmit FIFO fails after 250 ms without progress.
 
-The test `hal.test_bluetooth_uart` exercises the transport on simulated
-registers, on both boards. The emulator returned a Bluetooth address through
+The tests `hal.test_bluetooth_uart_sgold2-240x320` and
+`hal.test_bluetooth_uart_sgold2-132x176` exercise the transport on simulated
+registers, on every board of each image. The emulator returned a Bluetooth address through
 the integrated service. A physical EL71 reached Ready and PAN with the CLK32
 setup below, and the owner confirmed Bluetooth working on their EL71
 (2026-12-15). On the E71 it is unverified on hardware: the emulator's
