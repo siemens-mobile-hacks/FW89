@@ -22,15 +22,21 @@ INFO = re.compile(r'dsp-info: aac rotations=(\d+) fallback=(\d+) errors=(\d+) sl
 
 def fixture(data, name, rate, channels, duration):
     path = data / name
+    source = f'sine=frequency=997:sample_rate={rate}:duration={duration}'
+    if name == 'silence.aac':
+        source = 'anullsrc=r=44100:cl=stereo:d=1'
+    if name == 'bursts.aac':
+        # Abrupt attacks and long stretches of zero coefficients between them.
+        source += ",volume='lt(mod(t,0.4),0.07)':eval=frame"
     run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
-         f'sine=frequency=997:sample_rate={rate}:duration={duration}', '-ac', channels,
+         source, '-ac', channels,
          '-c:a', 'aac', '-b:a', '128k' if channels == 2 else '48k', '-aac_pns', 0, path])
     pcm = data.parent / 'reference.pcm'
     ref = run([PCMDEC, '-o', pcm, path], stdout=subprocess.PIPE)
     expected = (json.loads(ref.stdout)['decoded'], hashlib.sha256(pcm.read_bytes()).hexdigest())
     ref = run([PCMDEC, '-A', 0, path], stdout=subprocess.PIPE)
     result = json.loads(ref.stdout)
-    return '/data/' + name, expected, result['backend'], result['aac_rotations']
+    return '/data/' + name, expected, result['backend'], result['aac_rotations'], result['aac_slices']
 
 
 def check(a, base):
@@ -40,7 +46,9 @@ def check(a, base):
     compact = a.board in ('s75', 's68')
     duration = 5 if compact else 2
     streams = [fixture(data, 'tone.aac', 44100, 2, duration),
-               fixture(data, 'mono.m4a', 16000, 1, 1)]
+               fixture(data, 'mono.m4a', 16000, 1, 1),
+               fixture(data, 'silence.aac', 44100, 2, 1),
+               fixture(data, 'bursts.aac', 44100, 2, 2)]
     flash = work / 'test.bin'
     run(FW + ['flash', '--board', a.board, '--debug', '--base', Path(base).resolve(),
               '--data-dir', data, '--out', flash])
@@ -50,16 +58,21 @@ def check(a, base):
                    '--serial', '--gsm', 'off', '--wav'])
         if not emu('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
             return 'boot'
-        for path, expected, backend, count in streams:
+        for path, expected, backend, count, slices in streams:
             pcm, result = ph.decode(path)
             stats = ph.cmd('fw89 dsp-info', r'dsp-info: aac ')
             print(f'aac {path} PCM {pcm} {result} {stats}', flush=True)
             if pcm != expected or result['backend'] != backend:
                 return f'{path} expected {backend} PCM {expected}'
             m = INFO.search(stats or '')
-            if not m or not count or tuple(map(int, m.groups())) != (count, 0, 0, 7 * count):
-                return f'{path} expected {count} rotations without errors or refusals'
-        path, expected, _, count = streams[0]
+            if path.endswith('silence.aac'):
+                if count or slices:
+                    return f'{path} expected no transforms'
+            elif not count or not slices:
+                return f'{path} expected DSP work'
+            if not m or tuple(map(int, m.groups())) != (count, 0, 0, slices):
+                return f'{path} expected {count} rotations and {slices} slices without refusals'
+        path, expected, _, count, _ = streams[0]
         pcm, result = ph.decode(path, 'pvaac')
         if pcm != expected:
             return f'ARM PCM {pcm} {result}, expected {expected}'

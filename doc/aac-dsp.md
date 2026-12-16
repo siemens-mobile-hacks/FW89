@@ -9,7 +9,7 @@ FW89's `aac-dsp` backend handles ADTS, ADIF and the AAC feeds supplied by video.
 AAC decoder on the DSP. Stock firmware uses an ARM AAC decoder too
 ([stock investigation](hw/dsp-aac-el71.md)).
 
-The DSP performs the 512 complex pre-rotations for each nonzero long inverse
+The DSP performs up to 512 complex pre-rotations for each nonzero long inverse
 modified discrete cosine transform (IMDCT). The ARM still parses the stream,
 decodes Huffman data, applies inverse quantization, stereo tools and TNS,
 normalizes coefficients, computes the FFT, performs post-rotation, windowing
@@ -47,9 +47,13 @@ the transform exponent, FFT inputs or overlap state is needed.
   before the next command. It uses no persistent XRAM.
 - The two parameters are the number of pairs and the address of the first
   twiddle. Up to 80 pairs of 32-bit inputs precede the packed twiddles.
-  The DSP replaces each pair in place with its two 32-bit outputs. Six
-  full slices and one of 32 pairs complete a channel. All-long 44.1 kHz
-  stereo moves about 441,000 16-bit words and issues 603 commands per second.
+  Both results are zero when both inputs are zero. The ARM writes those
+  results straight to scratch and packs the other pairs with their own
+  twiddles. The DSP replaces each packed pair in place with its two 32-bit
+  outputs. An 80-entry index (160 bytes) restores the original ordering.
+  A channel with 512 nonzero pairs needs six full slices and one of 32
+  pairs. That worst case at 44.1 kHz stereo moves about 441,000 16-bit
+  words and issues 603 commands per second.
 - If a command fails, the original coefficients are untouched. PacketVideo
   computes the whole pre-rotation on ARM. A staging conflict or a busy
   traffic channel permits retry on the next transform. A transport error
@@ -72,9 +76,10 @@ interpreter instructions.
 
 With the board's fullflash environment variable set, run
 `python3 test/emu/aac_dsp_test.py --board el71`. The test compares stereo
-ADTS and mono M4A hashes with the ARM decoder, requires seven completed
-slices per long transform, checks the speaker capture, and times the ARM
-and DSP backends. GSM is off for the hash comparison.
+ADTS and mono M4A hashes with the ARM decoder, checks silence and bursts,
+compares completed slices against the independent count of nonzero pairs,
+checks the speaker capture, and times the ARM and DSP backends. GSM is off
+for the hash comparison.
 
 For manual profiling use `fw89 decode FILE --backend aac-dsp --time` or
 `--backend m4a-dsp`. Omit `--time` for a PCM SHA-256. Each decode resets
