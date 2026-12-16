@@ -500,7 +500,7 @@ refill reduced gaps in some runs but showed fewer pictures both here and on norm
 AAC clips. A paired ARM fixed-point resampling experiment matched the original dot
 product in 32,768 comparisons including halfword-aligned inputs and reduced the
 resampler from 10.9% to 6.3% of PC samples. It still produced 167 missing windows
-in a stress run. Neither change was adopted.
+in a stress run. Neither change was adopted in that build. See the later camera trials below.
 
 **MPEG-4 Part 2 under sustained overload.** To reproduce the large clip use the
 same test source at 640 × 480, 15 s and 1,500 kbit/s with `-g 12 -bf 0`.
@@ -670,6 +670,28 @@ For MPEG-1 with two B-frames, the MPEG-2 recovery rule improved QVGA
 from 8.69 to 16.20 fps at 380 kbit/s, 13.51 to 21.52 at 850 kbit/s.
 The host checks MPEG-1 with AAC and the other formats under silent
 overload, including strictly increasing presentation timestamps.
+
+**Camera audio and fixed-point resampling.** With the feed refill fix in
+place, retested the paired ARM dot product using the first 15 s of the
+owner’s `100_4964.MOV` (640 × 480 MPEG-4 Simple Profile at 29.99 fps,
+4.05 Mbit/s, 16 kHz µ-law). This stream spends 25.2% of PC samples in
+`resampler_basic_direct_single` on the EL71 with memory timing on. Its
+ordinary playback went from 24 shown of 28 decoded (1.68 fps) to 30 of
+39 (2.02). The extra decode budget can also go to pictures which end up
+late. Rates vary with image layout. The stress test now played all 8 s
+with no missing 20 ms tone windows in the paired build.
+
+The direct SpeexDSP filter on little-endian ARM with DSP instructions
+now loads pairs of 16-bit filter taps. Filter lengths are multiples of
+eight. Each input can start at either half of a word. The multiplication
+order, clipping and rounding are unchanged. The interpolated filter and
+other targets keep the original code. A standalone qemu-arm test with
+`-mcpu=arm926ej-s -marm -O2 -fwrapv` compared 128 pseudorandom vectors
+at both input alignments and lengths 8 to 1024 in steps of eight. All
+32,768 matched the scalar output. Three one-second samples of the camera
+audio matched after aligning captures. For AAC the capture start phase
+varied even between controls. With the same phase the first 700,000
+samples of the tone matched exactly.
 
 ### Standalone decoder counts
 
