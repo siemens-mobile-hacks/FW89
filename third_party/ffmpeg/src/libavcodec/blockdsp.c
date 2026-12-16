@@ -32,7 +32,7 @@ static void clear_block_c(int16_t *block)
 static void clear_blocks_c(int16_t *blocks)
 {
 #if FW89_LAVC_8BIT && HAVE_ARMV5TE
-    /* NuttX memset stores individual bytes. Six 8x8 blocks are 768 bytes. */
+    /* Clear six 8x8 blocks (768 bytes) in 32-byte chunks. */
     if (!((uintptr_t)blocks & 7)) {
         for (int i = 0; i < 6 * 64; i += 16) {
             AV_ZERO128(blocks + i);

@@ -625,6 +625,32 @@ On qemu-arm with `-cpu arm926`, a standalone comparison against byte copies
 checked all three widths and heights (4, 8 and 16), source and destination
 offsets 4–7 and strides 24–27, including untouched padding.
 
+**Uniform blocks, patch 0012.** The Motion JPEG profile after clock recovery
+still spent 13.2% of sampled PCs in `ff_simple_idct_put_armv5te`, plus 2.6%
+and 2.0% in its row and column helpers. Check a few low frequencies first,
+then verify all 63 AC coefficients before filling an aligned 8 × 8 block.
+This wraps just the ARMv5TE simple IDCT put operation. Residual addition and
+reduced-resolution decoding are unchanged. With the same QVGA generator and
+timing, the first trial rose from 7.27 to 13.88 fps silent and from 5.26 to
+10.45 with PCM. The benefit depends on how many blocks are uniform. MPEG-2,
+MPEG-4 and H.263 stayed within 0.5 fps of a JPEG-only trial.
+
+For a standalone comparison, expose `put_block` in the firmware object with
+`arm-none-eabi-objcopy --globalize-symbol=put_block` and link the original
+`simple_idct_armv5te.S` object. On qemu-arm, CPU arm926, compare the entire
+destination, padding included, with `ff_simple_idct_put_armv5te` using fresh
+input blocks for both calls. All 65,536 possible signed DC values matched.
+Another 65,536 cases each populated one AC location in turn, varying the
+destination offset and stride. These matched too.
+
+Tracking DC-only blocks in the JPEG bit reader yielded 11.06 fps silent and
+8.45 with PCM. Deferring coefficient clearing to the first AC coefficient
+gave 10.93 and 8.23. A direct full-range RGB565 scaler for the 4:3 reduction
+gave 11.26 and 8.40. Neither variation gave a consistent improvement. Also
+rejected a CLZ replacement for the VP8 range normalization table (21.24
+silent, 9.91 with Opus) and removing patch 0009 after the SGOLD2 memset
+change (20.75 fps MPEG-4 with PC sampling vs 21.77 retaining it).
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
