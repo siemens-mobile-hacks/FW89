@@ -237,6 +237,34 @@ On an SDCCH/8 cell the CBCH block at frames 8–11 overlaps the end
 of the CCCH block starting at frame 6. A receiver that listens to all
 CCCH blocks needs an explicit paging and access policy there.
 
+#### CBCH slot correction on EL71
+
+A0982436 passes the relative timeslot expressed in TPU ticks to
+A0A719F0. The first halfword of the queued job at A8EF44EC holds this
+offset. The two receive tables start the block through A0A6F1BA or
+A0A6F232. Both call A0A6F386 (`l1_apply_receive_slot_offset`), which
+sets the pending correction to 9999 plus the offset. Count values in
+this register are one below the frame length.
+
+After the four receive windows the lower-slot table calls A0A6F1F6.
+A0A6F39E (`l1_restore_receive_slot_offset`) requests 9999 minus the
+offset and schedules INT1 for 9000 minus the offset. The upper-slot
+table calls A0A6F242 instead. A0A6F3C8
+(`l1_restore_receive_slot_and_skip_frame`) requests 19998 minus the
+offset, steps the frame counters and calls A098254C. A lower-slot
+restore cannot be used for slots 4–7.
+
+In the local two-cell `hrone-a` EL71 DSP trace, the SI3 control
+description at F60011C0 (7.093121 s) has CCCH_CONF 1 and
+BS_AG_BLKS_RES 1. The first CCCH block is reserved for grants
+([TS 45.002 section 6.5](https://www.etsi.org/deliver/etsi_TS/145000_145099/145002/08.00.00_60/ts_145002v080000p.pdf#page=56)).
+SI4 at F60011C2–F60011C6 (7.328506 s) describes fixed SDCCH/8
+subchannel 2 on TN1 with the serving ARFCN. Layer 23 starts T3126 for
+five seconds after access (`gsm48_rr.c`, both calls to
+`start_rr_t3126`). An access request or grant wait therefore precludes
+using this block for CBCH. A zero grant reservation leaves possible
+paging at frame 6.
+
 #### CBCH decoder and delivery on EL71
 
 The following addresses and function names are from the stock EL71
