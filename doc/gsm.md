@@ -238,14 +238,31 @@ does not consult a separate network list. The [setup trace](hw/gsm-call.md#emerg
 and host tests cover the software gates with a mock MNCC handler.
 No emergency call was placed.
 
+## Broadcast overlap and skip checks
+
+`gsmnet_cbch.py --no-build --sdcch8 --unreserved` sets zero reserved
+blocks and a nine-multiframe paging period on both cells. It checks
+the active BSC configuration and the recorded CBCH frame numbers,
+including failed decodes, for overlap with either possible page.
+
+`gsmnet_cbch.py --no-build --multipage` sends two one-shot pages on
+an unsubscribed topic, then two subscribed pages. The first rejected
+header must be followed by a 408-frame page with no receive attempts
+and two complete four-block sequences beginning 816 and 1224 frames
+after that header. Both subscribed texts must match.
+
 ## Cell broadcast on SDCCH/8
 
 SI4 may select a fixed serving carrier on subchannel 2, TN1–3.
 The [stock timing](hw/gsm-l1.md#cbch-slot-correction-on-el71)
 shifts the frame for the four bursts, then restores TN0. The
-scheduler yields to paging when SI3 does not reserve the first
-CCCH block. It also yields to an access burst, the five-second
-grant wait, reset, dedicated service and packet access.
+scheduler protects [normal and extended paging](hw/gsm-l1.md#paging-overlap-with-cbch-on-el71)
+when SI3 does not reserve the first CCCH block. Layer23 sends the period
+and a mask of protected multiframes for the selected cell. No subscriber
+identity crosses this interface. An unknown group, inconsistent SI3,
+GMM procedure, READY timer, pending circuit page or packet transfer
+keeps the unreserved block for CCCH. Both configurations yield to an
+access burst, the five-second grant wait, reset and dedicated service.
 `gsmnet_cbch.py --no-build --sdcch8` uses the default TN1 network.
 [Early completion](hw/gsm-l1.md#cbch-early-completion-on-el71) frees
 the remaining receive windows in the same 408-frame period on either
@@ -517,6 +534,8 @@ Run these commands from the repository root with the donor paths set for your ma
 ```sh
 export FW89_FULLFLASH_EL71="/path/to/EL71v45.bin" FW89_FULLFLASH_S75="/path/to/S75v40lg1.bin"
 python3 third_party/siegsm/test/emu/gsmnet_call.py --board el71 --no-build    # A5/0, one cell
+python3 third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 --unreserved
+python3 third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --multipage
 python3 third_party/siegsm/test/emu/gsmnet_cbch.py --no-build
 python3 third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8
 python3 third_party/siegsm/test/emu/gsmnet_reassign.py --no-build

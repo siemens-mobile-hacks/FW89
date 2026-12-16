@@ -453,6 +453,25 @@ acknowledgement even when no control block was returned.
    the second handler runs at tick 9000.
 4. Group 14 is enabled in most windows (TGER bit 14), but no event uses it.
 
+#### Paging overlap with CBCH on EL71
+
+EL71 v45 `l1_start_idle_paging` at A0B1F288 uses the nine block
+start frames at A0C82D9C (6, 12, 16, 22, 26, 32, 36, 42, 46).
+Offset 0x16 selects nine blocks when zero and three otherwise.
+Offset 0x19 is the primary block index. For the extended page the
+routine adds two to that index. Each wrap increments the multiframe
+and resumes after the reserved blocks at offset 0x15.
+
+A098313C `l1_set_paging_frames` takes the period at 0x14 (2 through
+9 multiframes) and the primary multiframe at 0x18. A8EA27E0 receives
+51 times the period. A8EA27DC and A8EA27DE hold the normal and extended
+start frames minus one, each relative to its multiframe. A8EA286C
+enables normal paging. A09831BE sets A8EA2874 to arm the extended
+position separately. A098254C runs the due page before selector 5,
+calls A0982436 with 4 or 3 respectively and clears A8EA2874 after
+the extended position. Reserving both possible positions conservatively
+also protects an extended page when its trigger has not been decoded.
+
 #### CBCH early completion on EL71
 
 A0D9A914 handles a null block (sequence 15), the final block and
