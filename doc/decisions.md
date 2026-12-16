@@ -2679,8 +2679,8 @@ for Siemens phones: 132x176 and 320x240 … I want to support SGOLD phones too i
   copies from the owner's fullflash today (the DSP stream, the flash layout's kept regions) is
   added per phone by the install step (`tools/fw89.py flash`, the kit, the card-boot packages),
   or found by the firmware in the phone's own flash at run time. Install packages stay per phone.
-- **SGOLD (x65, PMB8875) later:** the same detection; its images are separate until its 8 MiB RAM
-  and chip differences are worked out (D2).
+- **SGOLD (x65, PMB8875):** S66 uses the same detection approach and a separate installed
+  executable for its 8 MiB RAM and chip-specific startup (D92, D93).
 - **First step:** the S75 and the S68 share one 132x176 image; the EL71 image follows.
 
 *Amended 2026-12-12 (coordinator), the first step as built:*
@@ -2918,12 +2918,13 @@ The stock script chooses the handset path using the traced EL71 and S75 volume s
 ([audio-scripts.md](hw/audio-scripts.md) facts 48, 49 and 60). No call profile has been
 validated for headsets, loudspeaker or S68. Hardware speech remains unverified.
 
-## D92. Investigate a shared 132×176 image on PMB8875 and PMB8876
+## D92. Separate PMB8875 and PMB8876 executables in the 132×176 package
 
 2026-12-13, owner-requested port, starting with a diagnostic. D2 expands to the
-132×176 SGOLD phones, beginning with the S66. The first D84 experiment shares a
-bare flash executable with the S75 and S68. Production image selection stays
-unchanged pending tests. The original bootcore and EEPROM stay intact.
+132×176 SGOLD phones, beginning with the S66. The first D84 experiment shared a
+bare flash executable with the S75 and S68. For installed firmware, D93 settled
+on separate executables in a common package. The S66 uses `sgold-132x176` and
+the S75 and S68 use `sgold2-132x176` (`tools/kit.py`). The original bootcore and EEPROM stay intact.
 
 D38 still applies. Initial SGOLD RAM diagnostics must have no persistent writes,
 including to stock FFS. The requested D66 exception is limited to staged SGOLD
