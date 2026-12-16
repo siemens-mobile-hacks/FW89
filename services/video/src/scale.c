@@ -274,7 +274,52 @@ static inline void double_pixels(const struct vscale_map *m, const struct vscale
 	}
 }
 
+/* At 3:2 (160 to 240) centred sampling picks 0,1,1 then 2,3,3.
+ * Each 3 x 3 output square uses one 4:2:0 chroma pair and four lumas. */
+static bool three_halves(const struct vscale_map *m) {
+	return !m->turns && m->cx == 1 && m->cy == 1 && 2 * m->dw == 3 * m->sw &&
+	       2 * m->dh == 3 * m->sh;
+}
+
+static inline void expand_420(const struct vscale_src *restrict s,
+        void *restrict dst, int stride, bool vuy) {
+	const struct ctab *c = &tabs[s->full_range ? 1 : 0];
+	for (int y = 0; y < s->h / 2; y++) {
+		const uint8_t *a = s->y + 2 * y * s->y_stride;
+		const uint8_t *b = a + s->y_stride;
+		const uint8_t *pu = s->u + y * s->c_stride;
+		const uint8_t *pv = s->v + y * s->c_stride;
+		for (int i = 0; i < s->w / 2; i++) {
+			size_t j = 3 * ((size_t)y * stride + i);
+			unsigned u = pu[i], v = pv[i];
+			if (vuy) {
+				uint32_t uv = u << 8 | v;
+				uint32_t *o = (uint32_t *)dst + j;
+				o[0] = a[2 * i] << 16 | uv;
+				o[1] = o[2] = a[2 * i + 1] << 16 | uv;
+				o[stride] = o[2 * stride] = b[2 * i] << 16 | uv;
+				o[stride + 1] = o[stride + 2] = o[2 * stride + 1] = o[2 * stride + 2] =
+				        b[2 * i + 1] << 16 | uv;
+			} else {
+				const uint16_t *red = clamp_r + CLAMP_OFF + c->vr[v];
+				const uint16_t *green = clamp_g + CLAMP_OFF - c->ug[u] - c->vg[v];
+				const uint16_t *blue = clamp_b + CLAMP_OFF + c->ub[u];
+				uint16_t *o = (uint16_t *)dst + j;
+				o[0] = rgb565(c->y[a[2 * i]], red, green, blue);
+				o[1] = o[2] = rgb565(c->y[a[2 * i + 1]], red, green, blue);
+				o[stride] = o[2 * stride] = rgb565(c->y[b[2 * i]], red, green, blue);
+				o[stride + 1] = o[stride + 2] = o[2 * stride + 1] = o[2 * stride + 2] =
+				        rgb565(c->y[b[2 * i + 1]], red, green, blue);
+			}
+		}
+	}
+}
+
 void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
+	if (three_halves(m)) {
+		expand_420(s, dst, stride, false);
+		return;
+	}
 	if (!(stride & 1) && !((uintptr_t)dst & 3)) {
 		if (turn_420(m)) {
 			turn_strip(s, dst, stride, false);
@@ -333,6 +378,10 @@ void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t
 
 void vscale_run_vuy(
         const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride) {
+	if (three_halves(m)) {
+		expand_420(s, dst, stride, true);
+		return;
+	}
 	if (turn_420(m)) {
 		turn_strip(s, dst, stride, true);
 		return;

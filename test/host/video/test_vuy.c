@@ -141,6 +141,33 @@ static void test_turn(int w, int h, bool full, bool bottom_up, int pad, int rgb_
 	free(vuy);
 }
 
+/* Full-range 4:2:0 with reversed input rows, padded output and an odd width. */
+static void test_three_halves(void) {
+	uint8_t y[6 * 13], u[3 * 7], v[3 * 7];
+	uint16_t plain[6 * 10], scaled[9 * 17 + 1];
+	for (size_t i = 0; i < sizeof(y); i++)
+		y[i] = (uint8_t)(i * 37);
+	for (size_t i = 0; i < sizeof(u); i++) {
+		u[i] = (uint8_t)(i * 53);
+		v[i] = (uint8_t)(i * 31);
+	}
+	struct vscale_src s = {y + 5 * 13, u + 2 * 7, v + 2 * 7, -13, -7, 10, 6, 1, 1, true};
+	struct vscale_map m = {0};
+	CHECK(vscale_map(&m, &s, 10, 6, 0), "plain map");
+	vscale_run(&m, &s, plain, 10);
+	CHECK(vscale_map(&m, &s, 15, 9, 0), "3:2 map");
+	memset(scaled, 0xA5, sizeof(scaled));
+	vscale_run(&m, &s, scaled + 1, 17);
+	CHECK(scaled[0] == 0xA5A5, "leading padding");
+	for (int row = 0; row < 9; row++)
+		for (int x = 0; x < 17; x++) {
+			int src = (2 * row + 1) / 3 * 10 + (2 * x + 1) / 3;
+			uint16_t want = x < 15 ? plain[src] : 0xA5A5;
+			CHECK(scaled[1 + row * 17 + x] == want, "3:2 RGB at %d,%d", x, row);
+		}
+	vscale_free(&m);
+}
+
 static void test_matrix(void) {
 	/* Every video-level triple: Y 16-235, U and V 16-240. */
 	unsigned long n = 0, equal = 0, worst = 0, steps[3][3] = {{0}};
@@ -207,6 +234,10 @@ int main(void) {
 		test_rgb555(turns, 0, 2);
 	}
 	test_packing(176, 144, 1, 240, 196, 0); /* the stock's case, up */
+	test_packing(160, 120, 1, 240, 180, 0);
+	test_packing(160, 90, 1, 240, 135, 0);
+	test_packing(88, 72, 1, 132, 108, 0);
+	test_three_halves();
 	test_packing(240, 180, 1, 240, 180, 0);
 	test_packing(175, 143, 0, 175, 201, 0);
 	test_packing(320, 240, 1, 240, 180, 0); /* 4:3 reduction on EL71 */
