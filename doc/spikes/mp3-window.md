@@ -1,0 +1,87 @@
+# MP3 synthesis window measurements, 2026-12-16
+
+See [MP3 synthesis](../mp3-dsp.md) for the implementation. All results below
+come from emulation. The phone tests used an EL71/E71 debug image relinked
+with the changed drivers, decoder and player and the board-specific DSP
+startup streams. Wall time includes scheduling and the emulator's host
+clock. CPU percentages are single mid-play samples of the whole phone.
+
+## Correctness
+
+- The 47-word TeakLite handler matched the independent 64-bit product
+  calculation on 20,736 decoded samples and 36,864 randomized full-scale
+  samples in the Teakra interpreter. A 32-sample command ran about 8,550
+  instructions.
+- [mp3_dsp_test.py](../../test/emu/mp3_dsp_test.py) matched the ARM926 model's
+  PCM hashes for 44.1 kHz stereo and 16 kHz mono on both EL71 and E71.
+  It measured 997 Hz with no gaps on both. The lowest 20 ms sine purity
+  was 0.9965 on EL71 and 0.9966 on E71.
+- EL71 alternated MP3, FLAC, MP3, FLAC and MP3 through one DSP boot. Both
+  codecs returned the same hashes on each pass with zero refusals.
+- With normal emulator timing and GSM, the three-minute VBR playback
+  test on EL71 processed 24,807 PCM blocks and 24,818 requests while the
+  test navigated the UI. It recorded 27,165 channel granules on the DSP,
+  403 ARM fallbacks, zero command errors and zero underruns. This run
+  preceded the low-buffer safeguard.
+
+## Cost
+
+For one second of 997 Hz stereo, 44.1 kHz at 128 kbit/s, the normal-timing
+EL71 and E71 runs of `fw89 decode --time` took about 410 ms with the DSP
+window, around 120 ms on ARM. The following EL71 comparisons used
+`--memory-timing --gsm-off` on pmb887x-emu and eight seconds of the same tone.
+The raw decode used the entire file. Playback used audiod's buffer safeguard.
+
+| Window | Raw decode | Time in driver | Window commands | Mid-play CPU load |
+| --- | ---: | ---: | ---: | ---: |
+| ARM | 2.21 s | — | — | 61.4% |
+| DSP with completion IRQ | 9.41 s | 7.65 s | 6.01 s | 90.0% |
+| DSP with rolling history prototype | 9.57 s | 7.78 s | 5.99 s | 90.7% |
+| DSP with polling prototype | 5.58 s | 3.81 s | 2.40 s | 100% |
+
+The driver timings include waiting. Raw DSP decode submitted 1,232 channel
+granules, 22,176 commands. During playback the player sent 744 of those
+granules to the DSP. It synthesized the rest locally when the PCM reserve
+fell below half a ring. The two eight-second captures had no gaps and minimum
+sine purity above 0.996. Without the safeguard the memory-timed DSP run
+drained the ring. The two prototypes used the earlier 200 ms reserve.
+That threshold sufficed for the tone, but on a 180-second track with
+UI and GSM activity it gave 544 audiod underruns (3.58 seconds of silence).
+
+## Three-minute UI and GSM test
+
+The memory-timed EL71 run used
+[audiod_test.py](../../test/emu/audiod_test.py)'s three-minute 44.1 kHz
+stereo VBR music fixture, the regular emulated cell and its UI key sequence.
+With a half-ring reserve after startup, 164 key presses reached four
+different screens. The minimum reserve after filling was 724 ms.
+Both audiod and the DSP PCM layer counted **zero underruns** over 24,807
+blocks and 24,818 requests. The window driver completed 16,280 channel
+granules, refused 468 temporarily and reported zero errors. A further
+10,820 channel granules ran on the ARM without submitting a DSP command
+as the player refilled the ring. Disabling DSP decoding in the same
+scenario also gave zero underruns and zero DSP window completions.
+
+The speaker driver still queues four blocks. On the EL71 video sync
+fixture (H.264 and AAC, headset) both four and eight queued blocks yielded
+150 frames displayed, zero dropped, and a maximum reported A/V offset
+of 9 ms. The reported clock follows audiod's position. Four extra stereo
+blocks could add another 29 ms of downstream audio at 44.1 kHz, and the
+larger queue used about 5 KiB more RAM.
+
+## Other prototypes
+
+The rolling prototype held two 16-slot histories in DSP XRAM and compared
+their ARM copies on each granule to catch seeks, channel changes and
+fallback. It moved 1,152 input words per warm granule instead of 2,112 and
+saved five transfers, but took 3,872 additional bytes of ARM RAM and about
+640 more DSP instructions per command. There was no measurable speedup.
+Polling occupied the ARM during each command. The interrupt-driven driver
+leaves that time available to the UI and other tasks.
+
+These results show a functioning partial DSP decoder and a substantial cost
+per command. A useful next measurement is on-device time between signaling
+the command, receiving its completion interrupt and resuming the decoder
+thread. Shortening that interval may be more valuable than reducing the
+number of words transferred. A larger command needs its own captured-audio
+test, since two slots per command already caused repeated output on EL71.
