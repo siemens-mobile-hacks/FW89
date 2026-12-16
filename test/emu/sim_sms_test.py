@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Read synthetic SIM messages without changing the card or phone mailbox."""
+"""Check read-only browsing or confirmed copies on a disposable virtual SIM."""
 import argparse
 import json
 import re
@@ -26,20 +26,25 @@ def record(status, text, part=0):
     return (bytes([status]) + prefix + bytes([len(body)]) + body).ljust(176, b'\xff').hex()
 
 
-def copy_text(phone):
+def copy_text(phone, multipart):
     phone.await_line('telephony: registered 001-01 signal [1-9]', timeout=90)
 
     def command(cmd, expected):
         check(emu, 'serial', phone.name, '--send', rf'fw89 sms {cmd}\r',
               '--expect', 'sms: ' + expected, '--timeout', '15')
 
-    command('send 1001 CopyMe', 'send 0 id=')
+    # The 16-bit concatenation header consumes eight GSM-7 septets.
+    first = 'A' * 152 if multipart else 'CopyMe'
+    tail = 'BTailText' if multipart else ''
+    text = first + tail
+    send = 'send2' if multipart else 'send'
+    command(f'{send} 1001 {text}', 'send 0 id=')
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         pos = phone.log.stat().st_size
         command('get 0', 'id=')
         line = phone.log.read_bytes()[pos:].decode(errors='replace')
-        match = re.search(r'sms: id=(\d+) state=([23]) error=(-?\d+) unread=0 number=1001 text=CopyMe', line)
+        match = re.search(r'sms: id=(\d+) state=([23]) error=(-?\d+) unread=0 number=1001 text=' + text, line)
         if match:
             break
         time.sleep(1)
@@ -58,7 +63,13 @@ def copy_text(phone):
         phone.shot(phone.log.parent, key)
         if key == 'f2':
             command('sim 2', 'get -2')
-    command('sim 2', f'id=0 state={match[2]} error=0 unread=0 number=1001 text=CopyMe')
+            if multipart:
+                command('sim 5', 'get -2')
+    prefix = f'id=0 state={match[2]} error=0 unread=0 number=1001 text='
+    command('sim 2', prefix + first + r'\r?\n')
+    if multipart:
+        command('sim 5', prefix + tail + r'\r?\n')
+        command('sim-view 0', 'slot=2 unread=0 text=' + text + r'\r?\n')
     command('get 0', re.escape(match[0][5:]))
 
 
@@ -69,6 +80,8 @@ def exercise(args, storage):
     records[19] = record(1, 'Last')
     if args.copy:
         records[0], records[1] = records[1], records[0]
+        if args.multipart:
+            records[2] = record(1, 'Keep')
     chv = dict(pin='0000', attempts=3, puk='12345678', unblock_attempts=10)
     storage.write_text(json.dumps(dict(chv1=dict(chv, enabled=False), chv2=chv,
                                       files={SMS: dict(invalidated=False, records=records)})))
@@ -81,7 +94,7 @@ def exercise(args, storage):
         phone.wake()
         phone.await_line('telephony: summary 5 ', timeout=120)
         if args.copy:
-            copy_text(phone)
+            copy_text(phone, args.multipart)
         else:
             for cmd, expected in [('sim 1', 'get -2'), ('sim 2', r'id=0 state=0 error=0 unread=1 number=\+1000 text=вет'),
                                   ('sim 20', r'id=0 state=0 error=0 unread=0 number=\+1000 text=Last'),
@@ -114,9 +127,10 @@ def exercise(args, storage):
     files = json.loads(storage.read_text())['files']
     actual = [s.lower() for s in files[SMS]['records']]
     if args.copy:
-        if actual[1] == records[1] or actual[1][:2] not in ('05', '07'):
-            raise Failure('no saved SUBMIT in slot 2')
-        records[1] = actual[1]
+        for slot in ([2, 5] if args.multipart else [2]):
+            if actual[slot - 1][:2] not in ('05', '07'):
+                raise Failure(f'no saved SUBMIT in slot {slot}')
+            records[slot - 1] = actual[slot - 1]
     if actual != records:
         raise Failure('EF-SMS changed')
 
@@ -126,10 +140,13 @@ def main():
     parser.add_argument('--board', required=True, choices=['el71', 's75'])
     parser.add_argument('--name', default='sim-sms')
     parser.add_argument('--copy', action='store_true')
+    parser.add_argument('--multipart', action='store_true', help='copy two segments across occupied slots')
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--flash', type=Path)
     source.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
+    if args.multipart:
+        args.copy = True
     try:
         with tempfile.TemporaryDirectory() as folder:
             exercise(args, Path(folder) / 'card.json')

@@ -86,18 +86,23 @@ comes from [TS 23.040 §§9.2.2.3 and 9.2.3.15](https://www.etsi.org/deliver/ets
 ## Copy to SIM
 
 EL71v45 Ghidra contains Copy to SIM at A15C028E, Save to SIM at
-A15DA3CE and Move to SIM at A15E79AA. These strings alone do not
-establish the stock SMS write sequence. FW89 offers an explicit copy
-of a single saved SMS.dat DELIVER or SUBMIT. It preserves the original
-176 bytes including service centre, status and padding. The file hash
-for that slot must still match. Pending sends, multipart segments,
-legacy files and delivery reports are excluded.
+A15DA3CE, Move to SIM at A15E79AA and a full-card warning at A15C1A65.
+These labels do not establish stock write order or failure handling.
 
-The Layer 23 job reads absolute records until it sees status 00.
-It issues one UPDATE RECORD, then reads the same slot back. The
-browser and phone mailbox remain separate. No failed update or
-verification triggers another write. If the result is uncertain,
-check the SIM before trying again.
+FW89 snapshots a complete SMS.dat DELIVER or SUBMIT under the mailbox
+lock. It follows the links in segment order and checks the file hash,
+part number and total for each record. The copy preserves all 176 bytes
+after each two-byte file marker. Pending sends, incomplete or ambiguous
+groups, legacy files and delivery reports are excluded.
+
+Layer 23 scans absolute records for status 00 until it has enough free
+slots. If space runs out, no UPDATE RECORD has been issued. A multipart
+copy rechecks each selected slot before writing. Each update must pass
+a byte-for-byte readback before the next part starts. Each SIM operation
+has a five-second timeout. Success returns the first one-based slot.
+A card change, timeout or readback failure can leave a partial copy.
+The original remains on the phone. FW89 never erases or retries a
+segment automatically. Check the SIM before trying again.
 
 ## SIM messages
 

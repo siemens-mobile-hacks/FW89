@@ -238,12 +238,12 @@ int sms_book_init(uint32_t *ids, uint32_t *newest) {
 	return rc;
 }
 
-static int get_record(unsigned slot, struct telephony_sms *msg, uint8_t *copy) {
+static int get_record(unsigned slot, struct telephony_sms *msg, uint8_t *copy, unsigned count) {
 	int fd = open(SMS_DAT_PATH, O_RDONLY);
 	if (fd < 0)
 		return -errno;
 	int rc = 0;
-	for (unsigned i = slot;; i = entries[i].next - 1) {
+	for (unsigned i = slot, n = 0;; i = entries[i].next - 1, n++) {
 		uint8_t record[SMS_DAT_RECORD];
 		off_t offset = 2 + i * SMS_DAT_RECORD;
 		if (lseek(fd, offset, SEEK_SET) != offset) {
@@ -261,11 +261,16 @@ static int get_record(unsigned slot, struct telephony_sms *msg, uint8_t *copy) {
 		if ((rc = sms_dat_decode(record, &part, &parts)))
 			break;
 		if (copy) {
-			if (entries[i].next || parts.total > 1 || part.state >= TELEPHONY_SMS_DELIVERED)
+			if (part.state >= TELEPHONY_SMS_DELIVERED ||
+			        (parts.total ? parts.total : 1u) != count ||
+			        (parts.total && parts.part != n + 1)) {
 				rc = -ENOTSUP;
-			else
-				memcpy(copy, record + 2, SMS_DAT_RECORD - 2);
-			break;
+				break;
+			}
+			memcpy(copy + n * (SMS_DAT_RECORD - 2), record + 2, SMS_DAT_RECORD - 2);
+			if (!entries[i].next)
+				break;
+			continue;
 		}
 		if (i == slot) {
 			*msg = part;
@@ -290,11 +295,27 @@ static int get_record(unsigned slot, struct telephony_sms *msg, uint8_t *copy) {
 }
 
 int sms_book_get(unsigned slot, struct telephony_sms *msg) {
-	return get_record(slot, msg, NULL);
+	return get_record(slot, msg, NULL, 0);
 }
 
-int sms_book_export(unsigned slot, uint8_t *copy) {
-	return get_record(slot, NULL, copy);
+int sms_book_export(unsigned slot, uint8_t **copy) {
+	unsigned count = 0;
+	for (unsigned i = slot;; i = entries[i].next - 1) {
+		if (i >= SMS_DAT_SLOTS || ++count > SMS_DAT_SLOTS)
+			return -EINVAL;
+		if (!entries[i].next)
+			break;
+	}
+	uint8_t *data = malloc(count * (SMS_DAT_RECORD - 2));
+	if (!data)
+		return -ENOMEM;
+	int rc = get_record(slot, NULL, data, count);
+	if (rc) {
+		free(data);
+		return rc;
+	}
+	*copy = data;
+	return (int)count;
 }
 
 static int commit(struct sms_dat *dat) {

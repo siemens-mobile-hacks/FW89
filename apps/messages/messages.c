@@ -256,7 +256,7 @@ static void copy_confirmed(fw89_screen *s, bool yes) {
 	if (rc) {
 		fw89_timer_stop(m->copy_timer);
 		m->copy_timer = NULL;
-		fw89_toast(rc == -ENOTSUP ? fw89_tr("messages.sim_single") : failure(rc),
+		fw89_toast(rc == -ENOTSUP ? fw89_tr("messages.sim_unsupported") : failure(rc),
 		        FW89_ICON_WARNING);
 	}
 }

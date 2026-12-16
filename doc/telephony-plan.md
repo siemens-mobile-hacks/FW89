@@ -169,7 +169,9 @@ EF-SMS with `fw89_sms_sim_next` and releases the grouped snapshot with
 `fw89_sms_sim_close`. The debug command `fw89 sms sim N` reads one-based
 raw records. `fw89 sms sim-view N` reads zero-based grouped entries.
 After confirmation, `fw89_sms_sim_copy` and `fw89_sms_sim_result` copy
-one complete saved text to a free SIM record and verify it by readback. Incoming alphanumeric addresses are display names and cannot be used for replies.
+one complete saved text into free SIM records and verify each by readback.
+See [Copy to SIM](sms-dat.md#copy-to-sim) for interruption handling.
+Incoming alphanumeric addresses are display names and cannot be used for replies.
 The debug-only `fw89 sms send2 NUMBER TEXT` permits up to two segments.
 Use `gsmnet_sms.py --multipart` for both directions and reboot checks.
 See the [network results](gsm.md#network-results) for live limitations.

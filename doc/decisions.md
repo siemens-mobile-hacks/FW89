@@ -572,9 +572,11 @@ as far as the DSP command wrappers.
 **SIM messages, 2026-12-16.** Browse EF-SMS on demand through the existing
 Layer 23 queue. Opening the SIM view cannot copy messages or change
 unread flags. A separate confirmed Copy to SIM action duplicates a
-single saved text into a free record. Keep the original and require
-a full readback match. Multi-record writes could leave a partial set
-on interruption, so this operation accepts only standalone messages.
+complete saved text. Snapshot the ordered records before starting any
+SIM work. For multipart messages, find enough free slots first, recheck
+each slot and require each readback to match. Keep the phone original.
+SIM writes are independent. On interruption warn the user to check the
+card. Never retry or erase earlier segments automatically.
 Build a temporary index after the last record so a late duplicate prevents
 an ambiguous join. Release it on leaving the SIM screen.
 

@@ -165,6 +165,16 @@ phone message, including error 21, stayed unchanged. This checks storage
 independently of network delivery. Host tests cover a full SIM, canceled
 updates and mismatched readback. See [Copy to SIM](sms-dat.md#copy-to-sim).
 
+With SieGSM `9f89c8f`, run `test/emu/sim_sms_test.py --multipart` with
+`--board el71 --no-build` and repeat with `--board s75`. Both phones
+copied a 161-character GSM-7 text into free slots 2 and 5. The 16-bit
+concatenation reference leaves 152 characters in the first part.
+Cancel left both slots empty. After confirmation the test read both
+parts, the joined SIM text and the unchanged phone original. All
+other card records matched the fixture. Host cases cover insufficient
+space, a slot becoming occupied before either update, a second readback
+mismatch and reverse arrival order in the phone mailbox.
+
 ### Multipart SIM messages with siegsm fd525e4
 
 EL71 and S75 read a disposable virtual SIM with the second part in
