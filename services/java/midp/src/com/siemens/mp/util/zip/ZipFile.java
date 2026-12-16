@@ -14,8 +14,10 @@ import fw89.midp.Jar;
    named as on the stock phones ("0:/x.zip", or "file:///0:/x.zip"); the whole file is read. */
 public class ZipFile {
 	private Jar jar;
+	private final String name;
 
 	public ZipFile(String name) throws IOException {
+		this.name = name;
 		String p = name.startsWith("/") ? name : FileConn.hostPath(name);
 		if (p == null)
 			throw new ZipException("no such root: " + name);
@@ -62,6 +64,10 @@ public class ZipFile {
 
 	public InputStream getInputStream(ZipEntry entry) throws IOException {
 		return new ByteArrayInputStream(jar().read(entry.name));
+	}
+
+	public String getName() {
+		return name;
 	}
 
 	public int size() throws IOException {

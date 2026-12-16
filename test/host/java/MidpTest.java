@@ -987,6 +987,7 @@ public final class MidpTest {
 		byte[] raw = com.siemens.mp.ui.Image.GetByteArrayFromStream(zip.getInputStream(entry));
 		check("Siemens stream bytes", raw.length == entry.getSize() && raw[0] == (byte)0xca);
 		zip.close();
+		check("closed ZIP name", hello.equals(zip.getName()));
 		reference.close();
 		Jar jar = new Jar(hello, "hello");
 		check("jar entries", jar.has("META-INF/MANIFEST.MF") && jar.has("HelloMIDlet.class") &&
@@ -1487,6 +1488,18 @@ public final class MidpTest {
 		Image bw = Bitmaps.bw(new byte[] {(byte)0x80, 0}, 8, 2, false);
 		check("siemens bitmap", pixel(bw, 0, 0) == 0xff000000 && pixel(bw, 1, 0) == 0xffffffff);
 		new com.siemens.mp.ui.Image(new byte[] {(byte)0x80, 0}, 8, 2);
+		int[] pixels32 = {0x00223344, 0x80445566, -1, -2, -3, -4};
+		com.siemens.mp.ui.Image wrapper = new com.siemens.mp.ui.Image(pixels32, 3, 2, true);
+		com.siemens.mp.ui.Image crop = new com.siemens.mp.ui.Image(wrapper, 1, 0, 2, 1, Sprite.TRANS_ROT90);
+		check("Siemens crop", crop.getWidth() == 1 && crop.getHeight() == 2);
+		int[] target32 = new int[5];
+		com.siemens.mp.ui.Image.getRGB32(Image.createRGBImage(pixels32, 3, 2, true), target32,
+		        1, 2, 0, 0, 2, 2);
+		check("Siemens getRGB32", target32[1] == pixels32[0] && target32[2] == pixels32[1] &&
+		        target32[3] == -2 && target32[4] == -3);
+		check("Siemens resources", com.siemens.mp.ui.Image.IsJarFileRessource("/fw89/midp/font16.bin") &&
+		        !com.siemens.mp.ui.Image.IsJarFileRessource("absent.png") &&
+		        com.siemens.mp.ui.Image.createAnimationFromInternalData("absent.png") == null);
 		check("resource colour", com.siemens.mp.resource.Resource.getColor(1) == 0);
 	}
 

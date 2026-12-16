@@ -29,6 +29,16 @@ public class Resource {
 		}
 	}
 
+	/* A static suite image supplies one frame. No firmware theme art is bundled. */
+	public static javax.microedition.lcdui.Image[] getAnimation(String name) {
+		javax.microedition.lcdui.Image image = getBitmap(name);
+		return image == null ? null : new javax.microedition.lcdui.Image[] {image};
+	}
+
+	public static javax.microedition.lcdui.Image getBackgroundImage(int id) {
+		return null;
+	}
+
 	public static char getCenterKeyIcon(int id) {
 		return 0;
 	}

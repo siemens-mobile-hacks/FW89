@@ -23,7 +23,7 @@ public class Image {
 		return fw89.midp.Jar.readFile(com.siemens.mp.io.File.buildPath(name));
 	}
 
-	protected Image() {
+	public Image() {
 	}
 
 	public Image(int imageWidth, int imageHeight) {
@@ -32,6 +32,44 @@ public class Image {
 
 	public Image(Image image) {
 		img = javax.microedition.lcdui.Image.createImage(image.img);
+	}
+
+	public Image(Image src, int x, int y, int width, int height, int transform) {
+		img = javax.microedition.lcdui.Image.createImage(src.img, x, y, width, height, transform);
+	}
+
+	public Image(int[] rgb, int width, int height, boolean alpha) {
+		img = javax.microedition.lcdui.Image.createRGBImage(rgb, width, height, alpha);
+	}
+
+	public static void getRGB32(javax.microedition.lcdui.Image source, int[] out, int offset,
+	        int scan, int x, int y, int width, int height) {
+		source.getRGB(out, offset, scan, x, y, width, height);
+	}
+
+	public static boolean IsJarFileRessource(String name) {
+		if (name == null || name.length() == 0)
+			return false;
+		try {
+			String path = name.startsWith("/") ? name : "/" + name;
+			java.io.InputStream in = Class.forName("fw89.midp.Midp").getResourceAsStream(path);
+			if (in == null)
+				return false;
+			in.close();
+			return true;
+		} catch (ClassNotFoundException e) {
+			return false;
+		} catch (IOException e) {
+			return false;
+		}
+	}
+
+	public static javax.microedition.lcdui.Image createImageFromInternalData(String name) {
+		return com.siemens.mp.resource.Resource.getBitmap(name);
+	}
+
+	public static javax.microedition.lcdui.Image[] createAnimationFromInternalData(String name) {
+		return com.siemens.mp.resource.Resource.getAnimation(name);
 	}
 
 	public Image(byte[] bytes, int imageWidth, int imageHeight) {
