@@ -230,20 +230,20 @@ from doc/research/emulator-gsm.md §"What the stock phones do".
 | TCH/F FR: TCH_26 with CHT 1, FACCH, SACCH, release (IDLE) | yes | yes | `gsmnet_call.py`, `gsmnet_pair.py` | |
 | EFR, AMR (CHT 2, 3, 10; the AMR words 0x241, 0x196) | yes | FR and EFR | gsmnet-cipher, AMR blocked | 2 |
 | Half rate | yes | no | – | new 28 |
-| Timing advance from the SACCH header, power level, 2 dB steps | yes | written; the emulator gives TA 0 and a fixed level | hardware only | 12, 13 |
+| Timing advance and power orders | yes | programmed | EL71 SDCCH PCL changes, host timing coverage. Live TA was zero. | 12, 13 |
 | TX power: level by band class, ramps from EELITE 1–7 and 15, AM loop EELITE 27, the channel correction | yes | yes (one timeslot, GMSK) | `tx-power` (stock against FW89) | |
 | Modulator set-up from EELITE 65, per band | yes | yes since this pass | host test, `gsm-l1` | 20 fixed |
-| Frequency hopping, an assignment on another carrier than the BCCH's | yes | no (refused / the BCCH carrier) | – | 3 (most networks put TCHs elsewhere: service-breaking) |
+| Frequency hopping and assignments away from BCCH | yes | implemented | host vectors, air verification pending | 3 |
 | Neighbour measurements: BSIC decode, SCH of neighbours, RXQUAL | yes | level only | – | 7 |
 | Cell selection and reselection (C1/C2, HCS), PLMN selection, forbidden lists | yes | Osmocom layer23's (not read against the stock) | two cells (`gsmnet_pair.py` camps each) | not audited against the stock; 34 fixed |
-| Location update, TMSI, IMSI detach at power-off | yes | LU and TMSI yes (ciphered too); IMSI detach not checked in this pass | `gsmnet_*` | new 29 (unchecked) |
+| Location update, TMSI and IMSI detach | yes | implemented | gsmnet_detach on EL71 and S75 | 29 |
 | Authentication (RUN GSM ALGORITHM, XOR and COMP128), ciphering key request | yes | yes (virtual SIM) | `gsmnet_cipher.py` | |
 | Classmark (classmark change on the SACCH, band support) | yes | layer23 capabilities restricted by EELITE 299 (see gap 30) | – | new 30 (unchecked) |
 | MO and MT calls, DTMF, in-call SMS, hold, multiparty | yes | MO/MT yes; DTMF not audited; in-call SMS and hold not done | `gsmnet_pair.py` | new 31 |
 | Emergency calls | yes | the dialler's (not in this pass) | – | not audited |
 | Handover | yes | not in layer 1 | – | 17 |
 | Supplementary services (CLIP: the stock shows the caller's number) | yes | CLIP via the network's SETUP (seen in `gsmnet_pair.py`); call waiting, hold no | – | new 31 |
-| SMS: MO/MT single-part, GSM-7 and UCS-2; CB/SMSCB (cell broadcast) | yes; the stock's CB reception not read in this pass | MO/MT yes; no multipart, delivery reports, EF-SMS; no cell broadcast | `gsmnet_sms.py` | 18, new 32 (cell broadcast) |
+| GSM-7, UCS-2 and cell broadcast | yes | point-to-point SMS including concatenation | host tests and network observations above | 18, 32 |
 | SIM: ATR, PPS, T=0, CHV, the EFs layer23 reads | yes | yes (software T=0, the virtual SIM) | `sim_menu_test`, telephony | 17 of gsm-l1-calibration (SIMDET) |
 | GPRS: attach, PDP, CS-1 one timeslot | yes | yes | `telephony`, HTTP over GPRS | |
 | GPRS: CS-2–4, multislot, EDGE | yes | no | – | 14 |
@@ -258,7 +258,7 @@ New rows above that are not in the tables before:
 | 29 | IMSI detach | GSM off and user shutdown request detach before stopping L1. gsmnet_detach.py verified MSC detach and re-registration on both phones. The physical power button path needs hardware. |
 | 30 | The L1CTL bridge now accepts E-GSM 975–1023 as the RF, power-ramp and gain code do. Mobile support no longer offers R-GSM, ER-GSM or half-rate speech, all absent in L1. | siegsm a27d493 applies EELITE 299 before operation and rebuilds the layer 23 scan map. EL71 defaults to 0x1B. Other boards retain previous capabilities when absent pending verification of their stock fallback. |
 | 31 | In-call controls | DTMF, hold and resume reach MNCC, with host and UI tests. Both callers recovered from repeated START rejection on the local MSC. Successful tone playback, live hold, in-call SMS, waiting and multiparty remain unverified or unsupported. |
-| 32 | Cell broadcast (SMSCB, SI4/SI15 schedules) | open (the stock's reception not read either) |
+| 32 | Cell broadcast | [Stock dispatch](../hw/gsm-l1.md#cell-broadcast-on-el71) and SI4 parser identified. Scheduled reception, page assembly and subscriptions remain open. |
 
 ## What the documents claim that the code or the tests did not back up
 
