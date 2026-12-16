@@ -90,7 +90,7 @@ extern "C"
     int32          numChannels,
     e_equalization equalizerType,
     int16          *outPcm,
-    int (*window)(const int32 *, const int32 *, int16 *, int, unsigned *)); /* FW89 */
+    int (*window)(const int32 *, const int32 *, const int32 *, int16 *, int, unsigned *)); /* FW89 */
 
 #ifdef __cplusplus
 }

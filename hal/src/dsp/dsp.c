@@ -265,6 +265,27 @@ void hal_dsp_shared_write(unsigned int word, const uint16_t *src, size_t n) {
 		SHARED[word + i] = src[i];
 }
 
+static inline void store_pair(volatile uint16_t *dst, uint32_t value) {
+	dst[0] = value;
+	dst[1] = value >> 16;
+}
+
+/* Transpose six slots directly into the shared window, newest first.
+ * Keep the halfword stores in column pairs within ARMv5's immediate range. */
+void hal_dsp_shared_transpose6(unsigned word, const int32_t *src, unsigned stride) {
+	volatile uint16_t *dst = SHARED + word;
+	for (unsigned i = 0; i < 32; i++) {
+		const int32_t *p = src + i * stride;
+		store_pair(dst + 0 * 64, p[0]);
+		store_pair(dst + 1 * 64, p[-1]);
+		store_pair(dst + 2 * 64, p[-2]);
+		store_pair(dst + 3 * 64, p[-3]);
+		store_pair(dst + 4 * 64, p[-4]);
+		store_pair(dst + 5 * 64, p[-5]);
+		dst += 2;
+	}
+}
+
 void hal_dsp_shared_write_s32(unsigned int word, const int32_t *src, size_t n) {
 	for (size_t i = 0; i < n; i++) {
 		uint32_t v = (uint32_t)src[i];

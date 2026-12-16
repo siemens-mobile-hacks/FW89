@@ -232,15 +232,17 @@ void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);
 /* Reads the loaded code back: the number of words that differ from it, or a negative errno. */
 long dsp_flac_check_code(void);
 
-/* MP3 synthesis on FW89's DSP code. One channel of 18 DCT blocks plus the
- * previous 15 as history. pcm points at the first sample of this channel. */
+/* MP3 synthesis from 32 subbands of 18 slots each. A nonzero cookie
+ * identifies DSP-resident DCT history. Otherwise history contains the
+ * previous 15 DCT rows, newest first. pcm starts at this channel. */
 struct dsp_mp3_stats {
 	uint32_t granules, fallback, errors, slices;
 	uint64_t busy_us, wait_us;
 	uint32_t max_slice_us;
 };
 bool dsp_mp3_available(void);
-int dsp_mp3_window(const int32_t *blocks, const int32_t *window, int16_t *pcm, int channels, unsigned *cookie);
+int dsp_mp3_window(const int32_t *blocks, const int32_t *history, const int32_t *window,
+        int16_t *pcm, int channels, unsigned *cookie);
 void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset);
 
 /* AAC IMDCT rotation. Each of 64 or 512 pairs has two inputs and one packed Q15 twiddle. */

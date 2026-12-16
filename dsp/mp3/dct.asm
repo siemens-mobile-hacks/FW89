@@ -380,6 +380,8 @@ stage3:
 
 // Replace x,y by x+y and high32(((x-y)<<sv)*scale). The low half
 // of each scale is signed with its carry added into the high half.
+// x,y reload as signed 32-bit. sv <= 3, so even (2^32-1)*8 fits the
+// 36-bit accumulator before the low 32 bits are stored for multiplication.
 butterfly:
 	mov [r0++] a0h
 	or [r0--] a0
@@ -467,6 +469,8 @@ in_end:
 	call 0x0000${butterfly27} always
 	ret always
 
+// For Q27 the high half of the coefficient is at most 0x5186.
+// 0x5186 * 32768 * 32 plus the shifted cross terms fits in 36 bits.
 butterfly27:
 	mov [r0++] a0h
 	or [r0--] a0

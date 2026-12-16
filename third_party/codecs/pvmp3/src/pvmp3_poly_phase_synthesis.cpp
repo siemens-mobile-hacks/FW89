@@ -129,12 +129,40 @@ void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
                                 int32          numChannels,
                                 e_equalization equalizerType,
                                 int16          *outPcm,
-                                int (*window)(const int32 *, const int32 *, int16 *, int, unsigned *))
+                                int (*window)(const int32 *, const int32 *, const int32 *, int16 *, int, unsigned *))
 {
-    /* FW89: the flat equalizer just transposes the subband samples.
-     * Gather each pair of slots while doing the first DCT butterfly. */
+    /* FW89: send subband-major input straight to the DSP. The callback
+     * retains transformed history there. Keep the raw granule in case a
+     * bank is stolen or a later command has to fall back to the ARM. */
+    int32 *history = pChVars->circ_buffer + (pChVars->fw89_history ? 0 : 576);
+    if (window && equalizerType == flat &&
+            !window(pChVars->work_buf_int32, history, pqmfSynthWin, outPcm,
+                    numChannels, &pChVars->fw89_history))
+    {
+        pv_memmove(pChVars->circ_buffer, pChVars->work_buf_int32,
+                   576*sizeof(*pChVars->circ_buffer));
+        return;
+    }
+
+    /* After DSP playback only, transpose the previous 15 raw slots and
+     * restore the transformed history expected by the ARM window. */
+    if (pChVars->fw89_history)
+    {
+        for (int32 slot = 0; slot < 15; ++slot)
+        {
+            int32 *row = &pChVars->circ_buffer[576 + (slot << 5)];
+            for (int32 i = 0; i < SUBBANDS_NUMBER; ++i)
+                row[i] = history[(i + 1) * FILTERBANK_BANDS - 1 - slot];
+            pvmp3_split(&row[16]);
+            pvmp3_dct_16(&row[16], 0);
+            pvmp3_dct_16(row, 1);
+            pvmp3_merge_in_place_N32(row);
+        }
+        pChVars->fw89_history = 0;
+    }
+
 #ifdef PV_ARM_GCC_V5
-    if (!window && equalizerType == flat)
+    if (equalizerType == flat)
     {
         for (int32 band = 0; band < FILTERBANK_BANDS; band += 2)
             pvmp3_split_flat(&pChVars->work_buf_int32[band],
@@ -147,29 +175,20 @@ void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
                         pChVars->work_buf_int32);
 
 
-    /* FW89: keep the most recent 15 raw rows on ARM while the DSP owns
-     * their DCTs. A stolen bank, a partial command or a low-water switch
-     * to ARM must rebuild those rows as well as the current granule. */
-    if (!window || window(pChVars->circ_buffer, pqmfSynthWin, outPcm, numChannels,
-                          &pChVars->fw89_history))
+    for (int32 i = 0; i < FILTERBANK_BANDS; ++i)
     {
-        int32 rows = FILTERBANK_BANDS + (pChVars->fw89_history ? 15 : 0);
-        pChVars->fw89_history = 0;
-        for (int32 i = 0; i < rows; ++i)
-        {
-            int32 *inData = &pChVars->circ_buffer[i << 5];
+        int32 *inData = &pChVars->circ_buffer[i << 5];
 #ifdef PV_ARM_GCC_V5
-            if (window || equalizerType != flat || i >= FILTERBANK_BANDS)
+        if (equalizerType != flat)
 #endif
-                pvmp3_split(&inData[16]);
-            pvmp3_dct_16(&inData[16], 0);
-            pvmp3_dct_16(inData, 1);
-            pvmp3_merge_in_place_N32(inData);
-        }
-        for (int32 band = 0; band < FILTERBANK_BANDS; ++band)
-            pvmp3_polyphase_filter_window(&pChVars->circ_buffer[544 - (band << 5)],
-                                          outPcm + (band << 5) * numChannels, numChannels);
+            pvmp3_split(&inData[16]);
+        pvmp3_dct_16(&inData[16], 0);
+        pvmp3_dct_16(inData, 1);
+        pvmp3_merge_in_place_N32(inData);
     }
+    for (int32 band = 0; band < FILTERBANK_BANDS; ++band)
+        pvmp3_polyphase_filter_window(&pChVars->circ_buffer[544 - (band << 5)],
+                                      outPcm + (band << 5) * numChannels, numChannels);
 
     pv_memmove(&pChVars->circ_buffer[576],
                pChVars->circ_buffer,
