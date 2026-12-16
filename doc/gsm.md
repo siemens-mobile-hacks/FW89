@@ -216,6 +216,20 @@ and drains the poll before retiming the TPU. The host test
 confirmation on TN7, checks TN2 activation, then cancels a pending
 change on release.
 
+With the slot fix, both PCUs received the TN7 control acknowledgement
+(EL71 frame 2600, S75 frame 3193). The test now requires a matching
+poll and reply on the original allocation before accepting the grant.
+EL71 activated its PDP context. S75 missed the subsequent uplink
+grants and received a second assignment at 6381 for frame 6391. Its
+first late scheduling indication at 6400 could never use that block.
+No request had gone out, so T3168 had never started.
+
+The scheduler now releases an expired single-block allocation on a
+later indication for the same slot. The queued LLC data triggers fresh
+access once Layer 1 confirms CCCH readiness. The host tests
+`osmocom.rlcmac_sba_late` and `osmocom.rlcmac_sba_exact` replay that
+assignment. Only the missed block should trigger another RACH.
+
 #### One-phase assignment
 
 With SieGSM 9f89c8f and PCU debug logging, S75 RACH frame 3482 matched
@@ -301,6 +315,9 @@ The paired TN1 test passed after registration on 2026-12-16. EL71
 decoded serial 16401 at frames 4904/4955/5006/5057 and S75 decoded
 16402 at 5720/5771/5822/5873. All eight blocks passed CRC and both
 messages matched their cell's text.
+
+On TN2, EL71 received serial 16402 and S75 received 16401 after
+registration. Both matched the text of the serving cell.
 
 On TN3 the phones attached in reverse order. EL71 received 16402 at
 4904/4955/5006/5057. S75 discarded the failed final block at 5465,
