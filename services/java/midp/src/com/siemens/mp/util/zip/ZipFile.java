@@ -32,11 +32,22 @@ public class ZipFile {
 		return jar;
 	}
 
+	private static ZipEntry entry(Jar jar, int i) {
+		ZipEntry entry = new ZipEntry(jar.name(i));
+		entry.setSize(jar.entrySize(i) & 0xffffffffL);
+		entry.setCompressedSize(jar.compressedSize(i) & 0xffffffffL);
+		entry.setCrc(jar.entryCrc(i));
+		int method = jar.entryMethod(i);
+		if (method == ZipEntry.STORED || method == ZipEntry.DEFLATED)
+			entry.setMethod(method);
+		return entry;
+	}
+
 	public Enumeration entries() throws IOException {
 		Jar j = jar();
 		Vector v = new Vector();
 		for (int i = 0; i < j.size(); i++)
-			v.addElement(new ZipEntry(j.name(i), j.entrySize(i)));
+			v.addElement(entry(j, i));
 		return v.elements();
 	}
 
@@ -44,7 +55,7 @@ public class ZipFile {
 		Jar j = jar();
 		for (int i = 0; i < j.size(); i++) {
 			if (j.name(i).equals(name))
-				return new ZipEntry(name, j.entrySize(i));
+				return entry(j, i);
 		}
 		return null;
 	}

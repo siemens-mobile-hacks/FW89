@@ -9,7 +9,24 @@ package com.siemens.mp.resource;
 public class Resource {
 	private static final int[] COLORS = {0xffffff, 0x000000, 0x3050c0};
 
-	private Resource() {
+	public Resource() {
+	}
+
+	/* With no firmware language catalogue, keep the application's label. */
+	public static String getLocalizedText(String label) {
+		return label;
+	}
+
+	public static String getMenuText(String label) {
+		return getLocalizedText(label);
+	}
+
+	public static javax.microedition.lcdui.Image getBitmap(String name) {
+		try {
+			return javax.microedition.lcdui.Image.createImage(name);
+		} catch (java.io.IOException missing) {
+			return null;
+		}
 	}
 
 	public static char getCenterKeyIcon(int id) {

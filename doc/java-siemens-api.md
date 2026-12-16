@@ -186,3 +186,14 @@ zero-time events on the first track. Each text field is capped at 1024 bytes.
 The PitchControl, RateControl, TempoControl, FramePositioningControl and
 MIDIControl interfaces allow optional queries. No player advertises those
 controls. CommConnection is a type for serial clients, without a serial backend.
+
+Siemens ZipFile entries report stored/deflated method, unsigned CRC and both
+sizes from the central directory. Entry time, comment and extra fields can be
+set in memory and are not imported from the archive. Image byte helpers read
+streams and Siemens file paths. Resource.getBitmap looks for suite images.
+Menu and localized text fall back to the caller's label. FW89 does not
+supply the stock language catalogue, theme art or application internals.
+
+This is a partial compatibility audit. Remaining references include PIM
+editing, location, push registration, Siemens widgets and XML RPC. Static
+references alone cannot establish support for a complete application.

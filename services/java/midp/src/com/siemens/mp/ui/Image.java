@@ -15,6 +15,14 @@ public class Image {
 
 	protected javax.microedition.lcdui.Image img;
 
+	public static byte[] GetByteArrayFromStream(java.io.InputStream stream) throws IOException {
+		return fw89.midp.MidiSound.readAll(stream);
+	}
+
+	public static byte[] GetByteArrayFromFile(String name) throws IOException {
+		return fw89.midp.Jar.readFile(com.siemens.mp.io.File.buildPath(name));
+	}
+
 	protected Image() {
 	}
 

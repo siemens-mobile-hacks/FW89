@@ -16,7 +16,7 @@ public final class Jar {
 	String name;
 	private byte[] data;
 	private Vector names = new Vector(), offsets = new Vector(), sizes = new Vector(),
-	        csizes = new Vector(), methods = new Vector();
+	        csizes = new Vector(), headers = new Vector();
 
 	public Jar(String path, String name) throws IOException {
 		this.name = name;
@@ -24,7 +24,7 @@ public final class Jar {
 		parse();
 	}
 
-	static byte[] readFile(String path) throws IOException {
+	public static byte[] readFile(String path) throws IOException {
 		int fd = Native.open(path, Native.READ);
 		if (fd < 0)
 			throw new IOException("open " + path + ": " + -fd);
@@ -73,11 +73,11 @@ public final class Jar {
 			   the compressed size at 20, the uncompressed size at 24, the lengths of the
 			   name, the extra field and the comment at 28, 30 and 32, the local header's
 			   offset at 42. */
-			int method = u16(off + 10), csize = u32(off + 20), size = u32(off + 24),
+			int csize = u32(off + 20), size = u32(off + 24),
 			        nameLen = u16(off + 28), extraLen = u16(off + 30),
 			        commentLen = u16(off + 32), local = u32(off + 42);
 			names.addElement(Utf8.decode(data, off + 46, nameLen));
-			methods.addElement(new Integer(method));
+			headers.addElement(new Integer(off));
 			sizes.addElement(new Integer(size));
 			csizes.addElement(new Integer(csize));
 			offsets.addElement(new Integer(local + 30 + u16(local + 26) + u16(local + 28)));
@@ -105,6 +105,19 @@ public final class Jar {
 		return find(entry) >= 0;
 	}
 
+	/* Keep the directory position instead of caching only its method. */
+	public int entryMethod(int i) {
+		return u16(((Integer)headers.elementAt(i)).intValue() + 10);
+	}
+
+	public long entryCrc(int i) {
+		return u32(((Integer)headers.elementAt(i)).intValue() + 16) & 0xffffffffL;
+	}
+
+	public int compressedSize(int i) {
+		return ((Integer)csizes.elementAt(i)).intValue();
+	}
+
 	/* The uncompressed size of entry i (com.siemens.mp.util.zip). */
 	public int entrySize(int i) {
 		return ((Integer)sizes.elementAt(i)).intValue();
@@ -114,7 +127,7 @@ public final class Jar {
 		int i = find(entry);
 		if (i < 0)
 			throw new IOException("no " + entry);
-		int method = ((Integer)methods.elementAt(i)).intValue();
+		int method = entryMethod(i);
 		int size = ((Integer)sizes.elementAt(i)).intValue();
 		int off = ((Integer)offsets.elementAt(i)).intValue();
 		byte[] out = new byte[size];

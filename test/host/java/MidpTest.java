@@ -813,6 +813,17 @@ public final class MidpTest {
 	}
 
 	private static void jar(String hello) throws IOException {
+		com.siemens.mp.util.zip.ZipFile zip = new com.siemens.mp.util.zip.ZipFile(hello);
+		com.siemens.mp.util.zip.ZipEntry entry = zip.getEntry("HelloMIDlet.class");
+		java.util.zip.ZipFile reference = new java.util.zip.ZipFile(hello);
+		java.util.zip.ZipEntry expected = reference.getEntry(entry.getName());
+		check("Siemens ZIP fields", entry.getCrc() == expected.getCrc() &&
+		        entry.getSize() == expected.getSize() && entry.getMethod() == expected.getMethod() &&
+		        entry.getCompressedSize() == expected.getCompressedSize());
+		byte[] raw = com.siemens.mp.ui.Image.GetByteArrayFromStream(zip.getInputStream(entry));
+		check("Siemens stream bytes", raw.length == entry.getSize() && raw[0] == (byte)0xca);
+		zip.close();
+		reference.close();
 		Jar jar = new Jar(hello, "hello");
 		check("jar entries", jar.has("META-INF/MANIFEST.MF") && jar.has("HelloMIDlet.class") &&
 		        jar.has("HelloMIDlet$HelloCanvas.class"));
