@@ -62,6 +62,7 @@ void dec_reader_mem(struct dec_mem_reader *mr, const void *data, size_t size);
 /* What dec_probe() found: the format and lib/tags' stream info. */
 struct dec_probe {
 	uint8_t format; /* enum tags_format */
+	bool feed; /* length is an upper bound, EOF comes from the reader */
 	uint8_t channels;
 	uint32_t sample_rate;
 	uint32_t duration_ms;

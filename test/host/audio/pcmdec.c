@@ -2,9 +2,10 @@
 /*
  * pcmdec: decodes a file through the decoder registry, for the host tests and the ARM bench.
  *
- *   pcmdec [-m] [-o OUT] [-c CHUNK] [-p FRAMES | -s MS]... FILE
+ *   pcmdec [-m] [-f] [-o OUT] [-c CHUNK] [-p FRAMES | -s MS]... FILE
  *
  *   -m        read the file into memory first (the memory reader; the ARM bench uses it)
+ *   -f        open the probed stream as an unknown-length feed
  *   -o OUT    write the PCM (interleaved s16, native order) to OUT
  *   -c CHUNK  PCM frames per decode call (default 1152)
  *   -p N      play N frames;  -s MS  seek to MS. Applied in order; then the rest is played.
@@ -131,7 +132,7 @@ int main(int argc, char **argv) {
 	int nops = 0;
 	const char *outpath = NULL, *path = NULL, *backend = NULL;
 	size_t chunk = 1152;
-	bool mem = false, rest = true;
+	bool mem = false, rest = true, feed = false;
 #ifdef PCMDEC_AAC_MODEL
 	bool aac_model = false;
 	unsigned aac_refuse = 0;
@@ -172,6 +173,8 @@ int main(int argc, char **argv) {
 				chunk = (size_t)strtoul(v, NULL, 0);
 			else if (nops < MAX_OPS)
 				ops[nops++] = (struct op){a[1], strtol(v, NULL, 0)};
+		} else if (strcmp(a, "-f") == 0) {
+			feed = true;
 		} else if (strcmp(a, "-m") == 0) {
 			mem = true;
 		} else if (strcmp(a, "-q") == 0) {
@@ -181,7 +184,7 @@ int main(int argc, char **argv) {
 		}
 	}
 	if (!path || chunk == 0 || chunk > MAX_CHUNK) {
-		fprintf(stderr, "usage: pcmdec [-m] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] [-b NAME] "
+		fprintf(stderr, "usage: pcmdec [-m] [-f] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] [-b NAME] "
 		                "[-D N] [-M N] [-A N] FILE\n");
 		return 2;
 	}
@@ -252,7 +255,15 @@ int main(int argc, char **argv) {
 	clock_t t0 = clock();
 	struct dec *d = NULL;
 	int r;
-	if (backend)
+	if (feed) {
+		struct dec_probe p;
+		r = dec_probe(rd, path, &p);
+		if (r == DEC_OK) {
+			p.feed = true;
+			p.size = p.audio_end = (uint64_t)1 << 40;
+			r = dec_open_known(&d, rd, &p);
+		}
+	} else if (backend)
 		r = dec_backend_named(backend) ? dec_open_with(&d, rd, path, dec_backend_named(backend))
 		                               : DEC_ERR_ARG;
 	else

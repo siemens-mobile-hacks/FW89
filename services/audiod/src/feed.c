@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "audiod/feed.h"
+#include <tags/tags.h>
 
 /* Bounds the stream for the decoders (a feed has no size); large enough never to be reached,
    small enough that their duration arithmetic doesn't overflow. */
@@ -25,7 +26,11 @@ struct audiod_feed {
 };
 
 struct audiod_feed *audiod_feed_create(size_t cap, const struct audiod_feed_info *info) {
-	if (!info || cap <= AUDIOD_FEED_BACK + AUDIOD_FEED_LOOKAHEAD)
+	if (!info)
+		return NULL;
+	size_t ahead = info->format == TAGS_FMT_FLAC ? AUDIOD_FEED_FLAC_LOOKAHEAD :
+	                                              AUDIOD_FEED_LOOKAHEAD;
+	if (cap <= AUDIOD_FEED_BACK + ahead)
 		return NULL;
 	struct audiod_feed *f = calloc(1, sizeof(*f));
 	if (!f)
@@ -206,6 +211,7 @@ void audiod_feed_reader(struct audiod_feed *f, struct dec_reader *out) {
 void audiod_feed_probe(const struct audiod_feed *f, struct dec_probe *out) {
 	memset(out, 0, sizeof(*out));
 	out->format = f->info.format;
+	out->feed = true;
 	out->channels = f->info.channels;
 	out->sample_rate = f->info.sample_rate;
 	out->bitrate = f->info.bitrate;
