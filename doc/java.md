@@ -238,6 +238,16 @@ goes through:
   (level and mute), `setMediaTime`, `getMediaTime` and `getDuration` work; listeners hear
   `STARTED`, `END_OF_MEDIA` (at the end of each loop, as MMAPI says) and `STOPPED`, on the event
   loop's thread. Other types stay silent players.
+- The standard MMAPI `Manager.createPlayer(DataSource)` connects the source
+  and takes its first `SourceStream`. An empty source type falls back to the
+  stream's `ContentDescriptor`. The existing stream reader buffers MIDI or
+  tone data while the source is started. The manager stops the source and
+  disconnects before returning the player, including cleanup on read errors.
+  There is no live streaming or track selection.
+- Standard players share `Manager.getSystemTimeBase()`, in microseconds at
+  millisecond resolution. Once realized and stopped, players accept this clock
+  or `null` to restore the default. A custom clock raises `MediaException`
+  because the synth cannot follow an external time base.
 - **Siemens** `Melody` (from `MelodyComposer`) is converted to a tone sequence, its repeats
   unrolled (up to 2000 notes; one that repeats for ever from its start loops).
 - **Samsung** `AudioClip` and **Nokia** `Sound(byte[], type)` play data that is an SMF, whatever

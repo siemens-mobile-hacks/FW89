@@ -30,6 +30,14 @@ import javax.microedition.lcdui.game.GameCanvas;
 import javax.microedition.lcdui.game.LayerManager;
 import javax.microedition.lcdui.game.Sprite;
 import javax.microedition.lcdui.game.TiledLayer;
+import javax.microedition.media.Control;
+import javax.microedition.media.Manager;
+import javax.microedition.media.MediaException;
+import javax.microedition.media.Player;
+import javax.microedition.media.TimeBase;
+import javax.microedition.media.protocol.ContentDescriptor;
+import javax.microedition.media.protocol.DataSource;
+import javax.microedition.media.protocol.SourceStream;
 import javax.microedition.rms.InvalidRecordIDException;
 import javax.microedition.rms.RecordComparator;
 import javax.microedition.rms.RecordEnumeration;
@@ -61,6 +69,7 @@ public final class MidpTest {
 	public static void main(String[] args) throws Exception {
 		tmp = args[0];
 		System.setProperty("fw89.rms", tmp + "/rms");
+		mediaSources();
 		fonts();
 		graphics();
 		png(args[2], args[3]);
@@ -1639,5 +1648,105 @@ public final class MidpTest {
 			out.write(rgb[i] & 255);
 		}
 		out.close();
+	}
+
+	private static final class AudioSource extends DataSource implements SourceStream {
+		byte[] data = {'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0, 96};
+		String type = "audio/midi";
+		private int pos;
+		String events = "";
+		boolean empty;
+		boolean fail;
+
+		AudioSource() { super("test:sequence"); }
+		public String getContentType() { return null; }
+		public void connect() { events += "C"; }
+		public void start() { events += "S"; }
+		public void stop() { events += "T"; }
+		public void disconnect() { events += "D"; }
+		public SourceStream[] getStreams() {
+			return empty ? new SourceStream[0] : new SourceStream[] {this};
+		}
+		public Control[] getControls() { return new Control[0]; }
+		public Control getControl(String name) { return null; }
+		public ContentDescriptor getContentDescriptor() { return new ContentDescriptor(type); }
+		public long getContentLength() { return -1; }
+		public int getTransferSize() { return 1; }
+		public long seek(long where) throws IOException { throw new IOException(); }
+		public int getSeekType() { return NOT_SEEKABLE; }
+		public long tell() { return pos; }
+
+		public int read(byte[] b, int off, int len) throws IOException {
+			if (!"CS".equals(events) || fail)
+				throw new IOException();
+			if (pos == data.length)
+				return -1;
+			b[off] = data[pos++];
+			return 1;
+		}
+	}
+
+	private static void mediaSources() throws Exception {
+		AudioSource src = new AudioSource();
+		Player p = Manager.createPlayer(src);
+		check("MMAPI source stream", "test:sequence".equals(src.getLocator()) &&
+		        "CSTD".equals(src.events) && src.tell() == 14 && p instanceof MidiPlayer &&
+		        "audio/midi".equals(p.getContentType()));
+		p.close();
+		src = new AudioSource();
+		src.type = "audio/x-tone-seq";
+		src.data = new byte[] {-2, 1, 60, 1};
+		p = Manager.createPlayer(src);
+		check("MMAPI stream descriptor", p instanceof MidiPlayer && src.type.equals(p.getContentType()));
+		p.close();
+		src = new AudioSource();
+		src.empty = true;
+		try {
+			Manager.createPlayer(src);
+			check("MMAPI missing stream rejected", false);
+		} catch (MediaException expected) {
+			check("MMAPI missing stream disconnected", "CD".equals(src.events));
+		}
+		src = new AudioSource();
+		src.fail = true;
+		try {
+			Manager.createPlayer(src);
+			check("MMAPI read error propagated", false);
+		} catch (IOException expected) {
+			check("MMAPI failed read cleaned up", "CSTD".equals(src.events));
+		}
+
+		TimeBase base = Manager.getSystemTimeBase();
+		long before = base.getTime();
+		sleep(20);
+		check("MMAPI system clock microseconds", base.getTime() - before >= 1000);
+		p = Manager.createPlayer(Manager.MIDI_DEVICE_LOCATOR);
+		try {
+			p.getTimeBase();
+			check("MMAPI unrealized time base", false);
+		} catch (IllegalStateException expected) {
+		}
+		p.realize();
+		p.setTimeBase(base);
+		p.setTimeBase(null);
+		check("MMAPI shared time base", base == p.getTimeBase());
+		try {
+			p.setTimeBase(new TimeBase() { public long getTime() { return 0; } });
+			check("MMAPI unsupported clock", false);
+		} catch (MediaException expected) {
+		}
+		p.setLoopCount(-1);
+		p.start();
+		try {
+			p.setTimeBase(null);
+			check("MMAPI running player clock", false);
+		} catch (IllegalStateException expected) {
+		}
+		p.close();
+		try {
+			p.getTimeBase();
+			check("MMAPI closed player clock", false);
+		} catch (IllegalStateException expected) {
+		}
 	}
 }

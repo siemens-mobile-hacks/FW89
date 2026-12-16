@@ -14,6 +14,8 @@ public interface Player extends Controllable {
 	void stop() throws MediaException;
 	void deallocate();
 	void close();
+	void setTimeBase(TimeBase master) throws MediaException;
+	TimeBase getTimeBase();
 	long setMediaTime(long now) throws MediaException;
 	long getMediaTime();
 	int getState();
