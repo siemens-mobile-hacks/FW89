@@ -255,9 +255,22 @@ void hal_dsp_shared_read(unsigned int word, uint16_t *dst, size_t n) {
 		dst[i] = SHARED[word + i];
 }
 
+void hal_dsp_shared_read_stride(unsigned int word, uint16_t *dst, size_t n, unsigned int stride) {
+	for (size_t i = 0; i < n; i++)
+		dst[i * stride] = SHARED[word + i];
+}
+
 void hal_dsp_shared_write(unsigned int word, const uint16_t *src, size_t n) {
 	for (size_t i = 0; i < n; i++)
 		SHARED[word + i] = src[i];
+}
+
+void hal_dsp_shared_write_s32(unsigned int word, const int32_t *src, size_t n) {
+	for (size_t i = 0; i < n; i++) {
+		uint32_t v = (uint32_t)src[i];
+		SHARED[word++] = (uint16_t)v;
+		SHARED[word++] = (uint16_t)(v >> 16);
+	}
 }
 
 void hal_dsp_shared_fill(unsigned int word, uint16_t value, size_t n) {

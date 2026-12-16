@@ -1349,8 +1349,9 @@ it must read GPIO3's pin function back again.
 runs on the DSP starting with EL71 emulator validation. Hardware timing is still pending.
 The ARM retains DCT history so a failed or interrupted command can fall back without
 replaying compressed data. The two codecs serialize their use of XRAM and the completion IRQ.
-MP3 chains nine short commands through that IRQ to reduce decoder thread wakeups while
-still returning to the stock dispatcher after each slot ([measurements](spikes/mp3-window.md)).
+MP3 chains short commands through that IRQ to reduce decoder thread wakeups. The
+paired-load kernel returns to the stock dispatcher after every two slots, keeping the
+stock PCM graph responsive ([measurements](spikes/mp3-window.md)).
 
 *Amended 2026-12-12 (accepted by the owner the same day):* the packet channel writes FLAC's
 shared staging words, so layer 1 claims them (`dsp_staging_claim()`) from before it writes them
