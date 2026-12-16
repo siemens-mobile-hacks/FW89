@@ -572,6 +572,8 @@ as far as the DSP command wrappers.
 **SIM messages, 2026-12-16.** Browse EF-SMS on demand through the existing
 Layer 23 queue. The view is read-only and separate from the phone store
 so opening it cannot copy messages between cards or change unread flags.
+Build a temporary index after the last record so a late duplicate prevents
+an ambiguous join. Release it on leaving the SIM screen.
 
 **SMS reports, 2026-12-16.** Delivery reports are optional per draft and
 requested for each segment. Store each report separately because an

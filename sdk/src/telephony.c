@@ -110,13 +110,7 @@ int fw89_telephony_radio(bool on) {
 /* The service serializes access to the store. Keep its structure private. */
 #ifdef FW89_SDK_MESSAGING
 
-static int get_sms(unsigned index, struct fw89_sms *out, bool sim) {
-	if (!out)
-		return -EINVAL;
-	struct telephony_sms msg;
-	int err = sim ? telephony_sms_sim_poll(index, &msg) : telephony_sms_get(index, &msg);
-	if (err)
-		return err;
+static void copy_sms(struct fw89_sms *out, const struct telephony_sms *src) {
 	static const uint8_t states[] = {[TELEPHONY_SMS_INBOX] = FW89_SMS_INBOX,
 	        [TELEPHONY_SMS_SENDING] = FW89_SMS_SENDING, [TELEPHONY_SMS_SENT] = FW89_SMS_SENT,
 	        [TELEPHONY_SMS_FAILED] = FW89_SMS_FAILED,
@@ -124,14 +118,40 @@ static int get_sms(unsigned index, struct fw89_sms *out, bool sim) {
 	        [TELEPHONY_SMS_REPORT_PENDING] = FW89_SMS_REPORT_PENDING,
 	        [TELEPHONY_SMS_REPORT_FAILED] = FW89_SMS_REPORT_FAILED,
 	        [TELEPHONY_SMS_REPORT_OTHER] = FW89_SMS_REPORT_OTHER};
-	out->id = msg.id;
-	out->time = msg.time;
-	out->error = msg.error;
-	out->state = states[msg.state];
-	out->unread = msg.unread;
-	memcpy(out->number, msg.number, sizeof(out->number));
-	memcpy(out->text, msg.text, sizeof(out->text));
+	out->id = src->id;
+	out->time = src->time;
+	out->error = src->error;
+	out->state = states[src->state];
+	out->unread = src->unread;
+	memcpy(out->number, src->number, sizeof(out->number));
+	memcpy(out->text, src->text, sizeof(out->text));
+}
+
+static int get_sms(unsigned index, struct fw89_sms *out, bool sim) {
+	if (!out)
+		return -EINVAL;
+	struct telephony_sms msg;
+	int err = sim ? telephony_sms_sim_poll(index, &msg) : telephony_sms_get(index, &msg);
+	if (err)
+		return err;
+	copy_sms(out, &msg);
 	return 0;
+}
+
+int fw89_sms_sim_next(struct fw89_sms_reader **reader, struct fw89_sms *out) {
+	if (!reader || !out)
+		return -EINVAL;
+	struct telephony_sms_reader *r = (struct telephony_sms_reader *)*reader;
+	struct telephony_sms msg;
+	int rc = telephony_sms_sim_next(&r, &msg);
+	*reader = (struct fw89_sms_reader *)r;
+	if (rc > 0)
+		copy_sms(out, &msg);
+	return rc;
+}
+
+void fw89_sms_sim_close(struct fw89_sms_reader *reader) {
+	telephony_sms_sim_close((struct telephony_sms_reader *)reader);
 }
 
 int fw89_sms_get(unsigned index, struct fw89_sms *out) {
@@ -179,6 +199,16 @@ int fw89_sms_delete(uint32_t id) {
 	return telephony_sms_delete(id);
 }
 #else
+int fw89_sms_sim_next(struct fw89_sms_reader **reader, struct fw89_sms *out) {
+	(void)reader;
+	(void)out;
+	return -ENOSYS;
+}
+
+void fw89_sms_sim_close(struct fw89_sms_reader *reader) {
+	(void)reader;
+}
+
 int fw89_sms_sim_start(unsigned record, uint32_t *ticket) {
 	(void)record;
 	(void)ticket;

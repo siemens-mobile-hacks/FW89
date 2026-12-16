@@ -661,8 +661,8 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
   Only a Delivered report confirms receipt by the destination phone. A failure stops the sequence. Earlier parts may
   already have arrived. An interrupted send is never retried on restart.
 - The last row opens SIM messages. Next or Centre advances past empty slots.
-  Back returns to the phone mailbox. Each part appears separately. Reading
-  leaves the SIM unread flag unchanged. The screen offers no edit or delete.
+  Back returns to the phone mailbox. Complete multipart texts appear together.
+  Missing or duplicate parts stay separate. Reading leaves unread flags unchanged. The screen offers no edit or delete.
 
 ### Browser
 

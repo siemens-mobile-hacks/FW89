@@ -20,3 +20,13 @@ int sms_book_insert(const struct telephony_sms *msg);
 /* ids is the live slot map for a multipart delivery, NULL for a single part. */
 int sms_book_receive(const struct telephony_sms *msg, const uint8_t *record, uint32_t *ids);
 int sms_book_change(unsigned slot, bool remove, bool report, int result);
+
+/* Card callers supply an independent array of zeroed links. */
+struct sms_book_entry {
+	uint32_t hash;
+	uint8_t next; /* one-based slot, zero ends the message */
+	bool free, named;
+};
+
+int sms_book_index_card(uint8_t records[][SMS_DAT_RECORD], unsigned count,
+        struct sms_book_entry *links);

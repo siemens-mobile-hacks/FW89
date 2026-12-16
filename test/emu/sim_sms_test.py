@@ -15,16 +15,20 @@ from gsmnet_pair import Phone, Failure, check, emu, flash_for  # noqa: E402
 SMS = '3F00/7F10/6F3C'
 
 
-def record(status, text):
+def record(status, text, part=0):
     body = text.encode('utf-16-be')
     # SMS-DELIVER from +1000 with a UCS-2 payload.
     prefix = bytes.fromhex('01 81 04 04 91 01 00 00 08 62 21 61 21 30 40 00')
+    if part:
+        prefix = prefix[:2] + bytes([0x44]) + prefix[3:]
+        body = bytes([5, 0, 3, 7, 2, part]) + body
     return (bytes([status]) + prefix + bytes([len(body)]) + body).ljust(176, b'\xff').hex()
 
 
 def exercise(args, storage):
     records = ['00' + 'ff' * 175] * 20
-    records[1] = record(3, 'Привет')
+    records[1] = record(3, 'вет', 2)
+    records[3] = record(1, 'При', 1)
     records[19] = record(1, 'Last')
     chv = dict(pin='0000', attempts=3, puk='12345678', unblock_attempts=10)
     storage.write_text(json.dumps(dict(chv1=dict(chv, enabled=False), chv2=chv,
@@ -37,20 +41,19 @@ def exercise(args, storage):
     try:
         phone.wake()
         phone.await_line('telephony: summary 5 ', timeout=120)
-        for cmd, expected in [('sim 1', 'get -2'), ('sim 2', r'id=0 state=0 error=0 unread=1 number=\+1000 text=Привет'),
+        for cmd, expected in [('sim 1', 'get -2'), ('sim 2', r'id=0 state=0 error=0 unread=1 number=\+1000 text=вет'),
                               ('sim 20', r'id=0 state=0 error=0 unread=0 number=\+1000 text=Last'),
-                              ('sim 2', r'id=0 state=0 error=0 unread=1 number=\+1000 text=Привет'),
+                              ('sim 2', r'id=0 state=0 error=0 unread=1 number=\+1000 text=вет'),
+                              ('sim-view 0', 'slot=4 unread=1 text=Привет'),
+                              ('sim-view 1', 'slot=20 unread=0 text=Last'),
+                              ('sim-view 2', 'view -2'),
                               ('get 0', 'get -2')]:
             check(emu, 'serial', phone.name, '--send', rf'fw89 sms {cmd}\r',
                   '--expect', 'sms: ' + expected, '--timeout', '15')
         phone.pos = phone.log.stat().st_size
         phone.press('kp_enter:180')
         phone.await_line('ui: shown menu keys')
-        for _ in range(4):
-            phone.pos = phone.log.stat().st_size
-            phone.press('up:180')
-            phone.await_line('ui: key release up', timeout=10)
-        phone.press('kp_enter:180')
+        phone.press('5:180')
         phone.await_line('ui: shown messages/messages keys', timeout=12)
         phone.press('down:180')
         phone.await_line('ui: key release down', timeout=10)
@@ -59,7 +62,7 @@ def exercise(args, storage):
         time.sleep(2)
         phone.shot(phone.log.parent, 'first')
         phone.press('kp_enter:180')
-        time.sleep(6)
+        time.sleep(1)
         phone.shot(phone.log.parent, 'last')
         phone.pos = phone.log.stat().st_size
         phone.press('f2:180')

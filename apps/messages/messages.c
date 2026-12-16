@@ -24,8 +24,7 @@ struct messages {
 	bool replyable, report;
 	char report_text[128];
 	fw89_timer *sim_timer;
-	uint32_t ticket;
-	unsigned record, polls;
+	struct fw89_sms_reader *reader;
 	bool more;
 	char card_text[672];
 };
@@ -299,7 +298,7 @@ static void card_finish(fw89_screen *s, const char *text, bool more) {
 	struct messages *m = fw89_screen_ctx(s);
 	fw89_timer_stop(m->sim_timer);
 	m->sim_timer = NULL;
-	m->more = more && m->record < 254;
+	m->more = more;
 	if (text)
 		snprintf(m->card_text, sizeof(m->card_text), "%s", text);
 	fw89_screen_rebuild(s);
@@ -308,32 +307,18 @@ static void card_finish(fw89_screen *s, const char *text, bool more) {
 static void card_poll(void *ctx) {
 	fw89_screen *s = ctx;
 	struct messages *m = fw89_screen_ctx(s);
-	if (!m->ticket) {
-		uint32_t ticket;
-		int rc = fw89_sms_sim_start(++m->record, &ticket);
-		if (rc) {
-			card_finish(s, failure(rc), false);
-			return;
-		}
-		m->ticket = ticket;
-		m->polls = 0;
-		return;
-	}
 	struct fw89_sms msg;
-	int rc = fw89_sms_sim_poll(m->ticket, &msg);
-	if (rc == -EAGAIN && ++m->polls < 100)
+	int rc = fw89_sms_sim_next(&m->reader, &msg);
+	if (rc == -EAGAIN)
 		return;
-	m->ticket = 0;
-	if (rc == -ENOENT && m->record < 254)
-		return;
-	if (!rc) {
-		snprintf(m->card_text, sizeof(m->card_text), "SIM %u  %s\n%s\n%s",
-		        m->record, status(msg.state, msg.unread), msg.number, msg.text);
+	if (rc > 0) {
+		snprintf(m->card_text, sizeof(m->card_text), "SIM %d  %s\n%s\n%s",
+		        rc, status(msg.state, msg.unread), msg.number, msg.text);
 		card_finish(s, NULL, true);
-	} else if (rc == -ENOTSUP || rc == -EINVAL || rc == -EILSEQ) {
+	} else if (rc == -ENOTSUP) {
 		card_finish(s, fw89_tr("messages.sim_unknown"), true);
 	} else {
-		card_finish(s, fw89_tr("messages.sim_stop"), false);
+		card_finish(s, rc == -ENOENT ? fw89_tr("messages.sim_end") : failure(rc), false);
 	}
 }
 
@@ -341,9 +326,8 @@ static void card_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_ctx(s);
 	fw89_title(s, fw89_tr("messages.sim"));
 	if (!m->card_text[0] && !m->sim_timer) {
-		m->ticket = 0;
 		m->more = false;
-		m->sim_timer = fw89_timer_start(fw89_screen_app(s), 50, true, card_poll, s);
+		m->sim_timer = fw89_timer_start(fw89_screen_app(s), 25, true, card_poll, s);
 	}
 	fw89_textview(s, m->card_text[0] ? m->card_text :
 	        (m->sim_timer ? fw89_tr("messages.sim_read") : failure(-ENOMEM)));
@@ -366,7 +350,8 @@ static void card_destroy(fw89_screen *s) {
 	fw89_timer_stop(m->sim_timer);
 	m->sim_timer = NULL;
 	memset(m->card_text, 0, sizeof(m->card_text));
-	m->record = 0;
+	fw89_sms_sim_close(m->reader);
+	m->reader = NULL;
 }
 
 static const struct fw89_screen_def card = {.id = "sim_messages", .build = card_build,

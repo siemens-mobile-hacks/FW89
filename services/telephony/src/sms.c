@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -399,11 +400,95 @@ int telephony_sms_sim_poll(uint32_t ticket, struct telephony_sms *out) {
 		return -EINVAL;
 	_Static_assert(SMS_DAT_RECORD == L23_SIM_SMS_SIZE + 2, "SIM record size");
 	uint8_t slot[SMS_DAT_RECORD] = {0x11, 0x11};
-	int rc = osmo_l23_sim_sms_poll(ticket, slot + 2);
+	int rc = osmo_l23_sim_sms_poll(ticket, slot + 2, NULL);
 	if (rc)
 		return rc;
 	if (!(slot[2] & 1))
 		return -ENOENT;
 	struct sms_parts parts;
 	return sms_dat_decode(slot, out, &parts);
+}
+
+/* The SIM list has its own storage and links. Build the index only
+ * after reading every slot, since the last can duplicate an earlier part. */
+struct telephony_sms_reader {
+	uint32_t ticket;
+	unsigned count, loaded, cursor;
+	int error;
+	uint8_t (*slots)[SMS_DAT_RECORD];
+	struct sms_book_entry *links;
+};
+
+void telephony_sms_sim_close(struct telephony_sms_reader *r) {
+	if (!r)
+		return;
+	free(r->links);
+	free(r->slots);
+	free(r);
+}
+
+static int card_load(struct telephony_sms_reader *r) {
+	uint8_t raw[L23_SIM_SMS_SIZE];
+	unsigned count;
+	if (!r->ticket) {
+		int rc = osmo_l23_sim_sms_start(1, &r->ticket);
+		return rc ? rc : -EAGAIN;
+	}
+	int rc = osmo_l23_sim_sms_poll(r->ticket, raw, &count);
+	if (rc)
+		return rc;
+	if (!count || count > 254 || (r->loaded && count != r->count))
+		return -EIO;
+	if (!r->loaded) {
+		r->count = count;
+		r->slots = calloc(count, sizeof(*r->slots));
+		r->links = calloc(count, sizeof(*r->links));
+		if (!r->slots || !r->links)
+			return -ENOMEM;
+	}
+	uint8_t *slot = r->slots[r->loaded++];
+	slot[0] = slot[1] = 0x11;
+	memcpy(slot + 2, raw, sizeof(raw));
+	if (r->loaded == r->count)
+		return sms_book_index_card(r->slots, r->count, r->links);
+	rc = osmo_l23_sim_sms_start(r->loaded + 1, &r->ticket);
+	return rc ? rc : -EAGAIN;
+}
+
+int telephony_sms_sim_next(struct telephony_sms_reader **reader, struct telephony_sms *out) {
+	if (!reader || !out)
+		return -EINVAL;
+	if (!*reader) {
+		*reader = calloc(1, sizeof(**reader));
+		if (!*reader)
+			return -ENOMEM;
+	}
+	struct telephony_sms_reader *r = *reader;
+	if (r->error)
+		return r->error;
+	if (!r->count || r->loaded < r->count) {
+		int rc = card_load(r);
+		if (rc && rc != -EAGAIN)
+			r->error = rc;
+		if (rc)
+			return rc;
+	}
+	while (r->cursor < r->count && r->links[r->cursor].free)
+		r->cursor++;
+	if (r->cursor == r->count)
+		return -ENOENT;
+	unsigned i = r->cursor++;
+	struct sms_parts parts;
+	if (sms_dat_decode(r->slots[i], out, &parts))
+		return -ENOTSUP;
+	while (r->links[i].next) {
+		struct telephony_sms part;
+		i = r->links[i].next - 1;
+		if (sms_dat_decode(r->slots[i], &part, &parts) ||
+		        strlen(out->text) + strlen(part.text) >= sizeof(out->text))
+			return -EINVAL;
+		strcat(out->text, part.text);
+		out->unread |= part.unread;
+	}
+	return r->cursor;
 }

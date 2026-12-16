@@ -144,6 +144,15 @@ The user confirms the segment count. Each requested delivery report
 has a separate entry. Sent records the service centre acknowledgement.
 See [Messages](ui/README.md#messages) for the controls.
 
+### Multipart SIM messages with siegsm fd525e4
+
+EL71 and S75 read a disposable virtual SIM with the second part in
+slot 2 and the first in slot 4. Both displayed one unread `Привет` at
+slot 4 followed by the separate text in slot 20. The test checked the
+end of the list, the empty phone mailbox and all unchanged card records.
+Host tests also cover duplicates, different service centres, a changed
+record count and an interrupted scan. See [SIM messages](sms-dat.md#sim-messages).
+
 ### SIM messages with siegsm 8d352e9
 
 On EL71 and S75 the virtual card test read an empty slot and showed

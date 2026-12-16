@@ -55,3 +55,10 @@ int telephony_sms_delete(uint32_t id);
  * A successful result has no phone mailbox id and is consumed once. */
 int telephony_sms_sim_start(unsigned record, uint32_t *ticket);
 int telephony_sms_sim_poll(uint32_t ticket, struct telephony_sms *out);
+
+/* Read-only SIM snapshot. Start with a NULL reader and poll until next
+ * returns a one-based record number, -ENOENT at end, or another error.
+ * -EAGAIN means the scan is still in progress. Always close on exit. */
+struct telephony_sms_reader;
+int telephony_sms_sim_next(struct telephony_sms_reader **reader, struct telephony_sms *out);
+void telephony_sms_sim_close(struct telephony_sms_reader *reader);

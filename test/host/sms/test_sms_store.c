@@ -21,13 +21,20 @@ static l23_sms_result_fn result;
 static unsigned submitted;
 static struct siegsm_sms_data last;
 
-static uint8_t sim_slot[SMS_DAT_RECORD];
+static uint8_t sim_slot[SMS_DAT_RECORD], card_slots[5][SMS_DAT_RECORD];
+static unsigned card_count;
 int osmo_l23_sim_sms_start(unsigned record, uint32_t *ticket) {
 	*ticket = record;
 	return 0;
 }
 
-int osmo_l23_sim_sms_poll(uint32_t ticket, uint8_t record[L23_SIM_SMS_SIZE]) {
+int osmo_l23_sim_sms_poll(uint32_t ticket, uint8_t record[L23_SIM_SMS_SIZE], unsigned *count) {
+	if (count) {
+		assert(ticket && ticket <= 5);
+		*count = card_count;
+		memcpy(record, card_slots[ticket - 1] + 2, L23_SIM_SMS_SIZE);
+		return 0;
+	}
 	if (ticket != 20)
 		return -EAGAIN;
 	memcpy(record, sim_slot + 2, L23_SIM_SMS_SIZE);
@@ -47,6 +54,52 @@ static void card(void) {
 	assert(sim_slot[2] == 3);
 	sim_slot[3] = 250;
 	assert(telephony_sms_sim_poll(ticket, &out) == -ENOTSUP);
+}
+
+static int next_card(struct telephony_sms_reader **r, struct telephony_sms *m) {
+	for (unsigned i = 0; i < 8; i++) {
+		int rc = telephony_sms_sim_next(r, m);
+		if (rc != -EAGAIN)
+			return rc;
+	}
+	abort();
+}
+
+static void card_parts(void) {
+	struct telephony_sms msg;
+	struct telephony_sms_reader *r = NULL;
+	struct sms_parts parts;
+	uint8_t sca[] = {0x91, 0x21};
+	uint8_t pdu[] = {0x40, 4, 0x81, 1, 0, 0, 8, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                 8, 5, 0, 3, 7, 2, 2, 0, 'B'};
+	card_count = 5;
+	assert(!sms_dat_deliver(card_slots[0], sca, sizeof(sca), pdu, sizeof(pdu), &msg, &parts));
+	pdu[20] = 1;
+	pdu[22] = 'A';
+	assert(!sms_dat_deliver(card_slots[3], sca, sizeof(sca), pdu, sizeof(pdu), &msg, &parts));
+	card_slots[3][2] = 1;
+	assert(next_card(&r, &msg) == 4 && !strcmp(msg.text, "AB") && msg.unread && !msg.id);
+	assert(next_card(&r, &msg) == -ENOENT && card_slots[3][2] == 1);
+	telephony_sms_sim_close(r);
+	r = NULL;
+	memcpy(card_slots[4], card_slots[0], SMS_DAT_RECORD);
+	assert(next_card(&r, &msg) == 1 && !strcmp(msg.text, "B"));
+	assert(next_card(&r, &msg) == 4 && !strcmp(msg.text, "A") && !msg.unread);
+	assert(next_card(&r, &msg) == 5 && !strcmp(msg.text, "B"));
+	assert(next_card(&r, &msg) == -ENOENT);
+	telephony_sms_sim_close(r);
+	r = NULL;
+	card_slots[4][2] = 0;
+	card_slots[0][5] ^= 1; /* different service centre */
+	assert(next_card(&r, &msg) == 1 && !strcmp(msg.text, "B"));
+	assert(next_card(&r, &msg) == 4 && !strcmp(msg.text, "A"));
+	telephony_sms_sim_close(r);
+	r = NULL;
+	assert(telephony_sms_sim_next(&r, &msg) == -EAGAIN);
+	assert(telephony_sms_sim_next(&r, &msg) == -EAGAIN);
+	card_count--;
+	assert(next_card(&r, &msg) == -EIO && next_card(&r, &msg) == -EIO);
+	telephony_sms_sim_close(r);
 }
 
 static int deliver_text(const char *text, unsigned stamp) {
@@ -286,6 +339,7 @@ int main(void) {
 	char path[] = "store-XXXXXX";
 	assert(mkdtemp(path) && chdir(path) == 0);
 	card();
+	card_parts();
 	legacy();
 	pid_t child = fork();
 	assert(child >= 0);

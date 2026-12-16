@@ -52,3 +52,10 @@ int fw89_sms_delete(uint32_t id);
  * A successful result has no phone mailbox id and is consumed once. */
 int fw89_sms_sim_start(unsigned record, uint32_t *ticket);
 int fw89_sms_sim_poll(uint32_t ticket, struct fw89_sms *out);
+
+/* Read-only SIM snapshot. Start with a NULL reader and poll until next
+ * returns a one-based record number, -ENOENT at end, or another error.
+ * -EAGAIN means the scan is still in progress. Always close on exit. */
+struct fw89_sms_reader;
+int fw89_sms_sim_next(struct fw89_sms_reader **reader, struct fw89_sms *out);
+void fw89_sms_sim_close(struct fw89_sms_reader *reader);

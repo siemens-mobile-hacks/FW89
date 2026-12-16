@@ -94,12 +94,22 @@ It uses the two-byte SMS.dat marker only in a temporary buffer so the
 same decoder can read the returned 176 bytes.
 
 The browser skips free slots. Reading a SIM message never changes the
-status byte or saves the message in the phone mailbox. Multipart texts
-are shown one record at a time. Layer 23 does not expose the record
-count here. The browser stops on a card error or after record 254.
+status byte or saves the message in the phone mailbox. The NuttX port
+passes the SELECT file size and stride to the matching read ticket.
+The browser accepts 1–254 records of 176 bytes. It reads all slots
+before joining parts, since even the last slot can duplicate a part.
+A failed read or changed count stops the scan. A separate snapshot
+holds 178 bytes per slot plus the index until the screen closes.
+
+The phone and SIM indexes share the same matching and size checks.
+Only complete, unique sets of up to 480 UTF-8 bytes appear together.
+The first part supplies the displayed slot number. Any unread part
+makes the group unread. Ambiguous and incomplete sets stay separate.
 The SDK read ticket expires in five seconds. Suspension cancels the
 read. A later callback cannot overwrite the next request.
 
 Run `python test/emu/sim_sms_test.py --board el71 --no-build` and
 repeat for S75. The test uses a disposable virtual SIM with synthetic
-UCS-2 texts in records 2 and 20 and compares all records at shutdown.
+UCS-2 parts in reverse order in slots 2 and 4 and a separate text in
+slot 20. It checks the raw slots, grouped order and end of the list,
+then compares every record with the original after shutdown.
