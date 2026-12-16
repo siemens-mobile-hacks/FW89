@@ -15,7 +15,7 @@
 
 /* A verbatim 4608-sample frame of a 16-bit stereo side channel is 19,008 bytes after a header
  * of at most 16; the next frame's header must be in the buffer as well. */
-#define FD_IN_CAP      (20u * 1024)
+#define FD_IN_CAP      DEC_FLAC_DSP_INPUT
 #define FD_HEADER_MAX  16u
 #define FD_SEEK_LINEAR (64u * 1024)
 
@@ -30,6 +30,7 @@ struct flacdsp {
 	const struct dec_reader *rd;
 	uint64_t first; /* offset of the first frame */
 	uint64_t end;
+	bool feed, packet_end;
 	uint8_t streaminfo[34];
 	uint32_t rate;
 	uint8_t ch, bps;
@@ -151,6 +152,29 @@ static bool parse_header(const struct flacdsp *s, const uint8_t *b, size_t n, st
 	return true;
 }
 
+/* A FLAC feed appends complete frames atomically. Read available packets
+ * once, without waiting for 20 KiB (minutes of compressed silence). Only
+ * a full read can split a packet. Retain its tail for the next refill. */
+static uint32_t feed_frames(struct flacdsp *s) {
+	struct dec_in *in = &s->in;
+	uint32_t keep = in->len - in->pos;
+	if (keep && s->packet_end)
+		return keep;
+	if (keep)
+		memmove(in->buf, din_ptr(in), keep);
+	in->base += in->pos;
+	in->pos = 0;
+	in->len = keep;
+	ssize_t n = in->rd->read(in->rd->ctx, in->buf + keep, in->cap - keep);
+	if (n < 0) {
+		in->error = true;
+		return 0;
+	}
+	in->len += (uint32_t)n;
+	s->packet_end = in->len < in->cap;
+	return in->len;
+}
+
 /*
  * Finds the next frame from the input position, skipping what isn't one. A frame ends where a
  * header follows (or the stream ends) and the CRC-16 of what comes before matches. Returns 1 with
@@ -158,12 +182,12 @@ static bool parse_header(const struct flacdsp *s, const uint8_t *b, size_t n, st
  */
 static int next_frame(struct flacdsp *s, struct fd_header *h, uint32_t *len) {
 	for (;;) {
-		uint32_t avail = din_need(&s->in, FD_IN_CAP);
+		uint32_t avail = s->feed ? feed_frames(s) : din_need(&s->in, FD_IN_CAP);
 		if (s->in.error)
 			return DEC_ERR_IO;
-		if (avail < FD_HEADER_MAX && din_tell(&s->in) + avail < s->end)
+		bool to_end = s->feed ? s->packet_end : din_tell(&s->in) + avail >= s->end;
+		if (avail < FD_HEADER_MAX && !to_end)
 			return DEC_ERR_IO;
-		bool to_end = din_tell(&s->in) + avail >= s->end;
 		const uint8_t *p = din_ptr(&s->in);
 		if (avail < 6)
 			return 0;
@@ -192,7 +216,7 @@ static int next_frame(struct flacdsp *s, struct fd_header *h, uint32_t *len) {
 			}
 			q++;
 		}
-		/* The last frame runs to the end of the stream. */
+		/* Last frame of the stream or the last complete packet in a feed. */
 		if (to_end && avail >= done + 2) {
 			crc = crc16(crc, p + done, avail - 2 - done);
 			if (crc == dec_be16(p + avail - 2)) {
@@ -211,6 +235,7 @@ static int fd_open(void *state, const struct dec_reader *rd, const struct dec_pr
 	if (!ops.frame)
 		return DEC_ERR_UNSUPPORTED;
 	s->rd = rd;
+	s->feed = p->feed;
 	s->end = p->audio_end > p->audio_start ? p->audio_end : p->size;
 	uint64_t off = p->audio_start;
 	if (!dec_pread(rd, h, 4, off) || memcmp(h, "fLaC", 4) != 0)
@@ -248,7 +273,9 @@ static int fd_open(void *state, const struct dec_reader *rd, const struct dec_pr
 		return DEC_ERR_UNSUPPORTED;
 	s->max_block = (uint16_t)max_block;
 	s->first = off;
-	if (s->total)
+	if (s->feed && rd->seek(rd->ctx, off) != 0)
+		return DEC_ERR_IO;
+	if (s->total && !s->feed)
 		s->bitrate = (uint32_t)((p->audio_end - p->audio_start) * 8 * s->rate / s->total);
 	crc16_init();
 	din_init(&s->in, rd, s->in_buf, FD_IN_CAP, s->first, s->end);
@@ -267,7 +294,7 @@ static void fd_info(void *state, struct dec_info *out) {
 	out->frames = s->total;
 	out->duration_ms = (uint32_t)(s->total * 1000 / s->rate);
 	out->bitrate = s->bitrate;
-	out->seekable = s->total != 0;
+	out->seekable = !s->feed && s->total != 0;
 }
 
 /* dr_flac on one frame: STREAMINFO and the frame make a stream of their own. */

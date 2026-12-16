@@ -405,6 +405,16 @@ class Mp3Dsp(unittest.TestCase):
 
 
 class FlacDsp(unittest.TestCase):
+    def test_unknown_length_feed(self):
+        for name in ("flac_16_44k_st.flac", "flac_noseek_22k_mo.flac"):
+            _, ref = HOST.run(FX / name)
+            for refuse in (0, 3):
+                with self.subTest(name=name, refuse=refuse):
+                    info, pcm = HOST.run(FX / name, "-f", "-D", refuse)
+                    self.assertEqual(info["backend"], "flac-dsp")
+                    self.assertEqual(info["error"], 0)
+                    np.testing.assert_array_equal(pcm, ref)
+
     """The "flac-dsp" backend (T5.1d) with the C model of the DSP decoder (pcmdec -D): its
     output is dr_flac's, bit for bit, whether the model decodes every frame or refuses some
     (dr_flac decodes those), and its seeks land where dr_flac's do."""

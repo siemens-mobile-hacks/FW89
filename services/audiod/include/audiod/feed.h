@@ -3,9 +3,11 @@
  * A feed: a sound stream that another service writes and audiod plays as its current track
  * (AUDIOD_REQ_FEED, doc/audiod.md "Feeds"). The video player (services/video) demuxes a file
  * once and writes its sound here, framed as the file formats audiod's decoders read: ADTS for
- * AAC, MPEG audio frames for MP3, "#!AMR\n" or "#!AMR-WB\n" storage frames for AMR, and a WAV
+ * AAC, native FLAC (STREAMINFO + frames), MPEG audio frames for MP3,
+ * "#!AMR\n" or "#!AMR-WB\n" storage frames for AMR, and a WAV
  * header with s16 PCM for the rest. audiod opens the decoder by the feed's format without
- * probing (dec_open_known).
+ * probing (dec_open_known). Each FLAC put must append one or more whole frames
+ * after the stream header. A short read then ends on a frame boundary.
  *
  * The feed is a byte ring in one address space: the writer keeps it filled ahead of the
  * reader, which blocks when it is empty. It is reference-counted: the creator holds one
@@ -20,6 +22,7 @@
 #include <stdint.h>
 
 #include "audiod/decoder.h"
+#include "audiod/flac_dsp.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,10 +34,11 @@ extern "C" {
 /* The bytes a decoder may wait for before it decodes (its input buffer): a writer keeps at
  * least this much queued, or ends the feed. */
 #define AUDIOD_FEED_LOOKAHEAD 8192u
+#define AUDIOD_FEED_FLAC_LOOKAHEAD DEC_FLAC_DSP_INPUT
 
 struct audiod_feed;
 
-/* What the stream is: format is enum tags_format (TAGS_FMT_AAC, MP3, AMR, AMR_WB or WAV). */
+/* What the stream is: format is enum tags_format (TAGS_FMT_AAC, FLAC, MP3, AMR, AMR_WB or WAV). */
 struct audiod_feed_info {
 	uint8_t format;
 	uint8_t channels;
@@ -42,7 +46,7 @@ struct audiod_feed_info {
 	uint32_t bitrate; /* bits per second, 0 when unknown */
 };
 
-/* A feed of cap bytes (more than AUDIOD_FEED_BACK + AUDIOD_FEED_LOOKAHEAD); NULL without
+/* A feed of cap bytes (more than AUDIOD_FEED_BACK + the format's lookahead); NULL without
    memory. The caller holds its one reference. */
 struct audiod_feed *audiod_feed_create(size_t cap, const struct audiod_feed_info *info);
 void audiod_feed_ref(struct audiod_feed *f);
