@@ -435,6 +435,21 @@ void vscale_run_vuy(
 				o[x + 1] = (uint32_t)py[i + 2] << 16 | uv1;
 				o[x + 2] = (uint32_t)py[i + 3] << 16 | uv1;
 			}
+		} else if (!m->turns && m->cx == 1 && !(m->sw & 1) &&
+		           m->sw < m->dw && m->dw < 2 * m->sw) {
+			/* Each source pixel occurs once or twice. Read one chroma
+			 * pair and both lumas, then repeat where the map says to. */
+			for (int i = 0; i < m->sw; i += 2) {
+				uint32_t uv = (uint32_t)pu[i / 2] << 8 | pv[i / 2];
+				uint32_t w0 = (uint32_t)py[i] << 16 | uv;
+				uint32_t w1 = (uint32_t)py[i + 1] << 16 | uv;
+				o[x++] = w0;
+				if (ay[x] == i)
+					o[x++] = w0;
+				o[x++] = w1;
+				if (x < m->dw && ay[x] == i + 1)
+					o[x++] = w1;
+			}
 		} else if (!m->turns && m->dw == m->sw && m->cx == 1) {
 			for (; x + 1 < m->dw; x += 2) {
 				uint32_t uv = (uint32_t)pu[x / 2] << 8 | pv[x / 2];
