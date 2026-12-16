@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* The board's name: "el71", "e71", "s75", "s68". */
 const char *platform_board_name(void);
@@ -24,3 +25,6 @@ void platform_board_device(struct platform_board_device *out);
 /* What the detection read, as one line without a newline ("chip 1b00 rev 13, flash cs0 ...");
  * truncated to size. Returns the length it needed. */
 size_t platform_board_detection(char *buf, size_t size);
+
+/* Two optional two-byte BCD emergency numbers from the read-only device settings. */
+bool platform_board_ecc(uint8_t records[4]);
