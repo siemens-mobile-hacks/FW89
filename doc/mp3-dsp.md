@@ -42,6 +42,13 @@ measurement of ARM busy time including transfers and interrupts is still needed.
    either way. A transport error disables further attempts until DSP restart.
    A temporary GSM claim permits retry with the next granule.
 
+Once output starts, the player asks the decoder for low latency whenever
+the PCM ring is less than half full. The MP3 backend then runs the next
+chunk on the ARM and tries the DSP again when the buffer recovers. Initial
+prefill still uses the DSP. These chunks bypass the driver entirely. Its fallback
+counter covers only granules submitted to the driver. The standalone
+`fw89 decode` command has no playback deadline and attempts every granule.
+
 ## Memory and ownership
 
 | DSP words | Use |
@@ -86,6 +93,11 @@ Regenerate [the image](../platform/dsp/dsp_mp3_code.h) with
   Each decode resets the counters. During normal playback compare two
   `fw89 dsp-info` readings for MP3 granules, fallbacks, errors, slices and
   elapsed microseconds. PCM counters alone only prove delivery.
+
+The [EL71 and E71 measurements](spikes/mp3-window.md) include playback
+captures, shared-memory reuse with FLAC, the three-minute UI test and a
+memory-timed comparison of the interrupt, polling and rolling variants.
+The DSP backend took longer to decode than the ARM in the emulator.
 
 Before drawing conclusions about handset performance, compare busy time at
 the same clock and output route, listen for repeated samples and check
