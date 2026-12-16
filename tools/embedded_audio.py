@@ -5,9 +5,9 @@ import os
 from pathlib import Path
 
 if __package__:
-    from . import flasher_ranges as f
+    from . import stock_resources as f
 else:
-    import flasher_ranges as f
+    import stock_resources as f
 
 
 def generate(phones, gen):

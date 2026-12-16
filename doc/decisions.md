@@ -3037,6 +3037,11 @@ qualification. See [SGOLD startup](hw/sgold-startup.md).
 
 ## D93. Per-phone Flasher kits and built-in audio
 
+2026-12-16 update. SGOLD2 builds retain audio verification and replace
+portable ZIPs, split writes and generated undo buffers with a single
+[compact firmware binary](flasher.md) for each supported donor.
+The S66 kit stays separate. The original decision follows.
+
 2026-12-13. Installed builds produce portable Siemens web-tools Flasher kits.
 The full application targets are EL71, S75, S68 and S66. S75 and S68 share
 one executable. The common 132×176 package also carries the S66 executable

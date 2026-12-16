@@ -1,16 +1,7 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Build private Siemens web-tools Flasher buffers or check a complete readback.
-
-Python 3.9+ and the firmware kit only. No serial connection or direct flashing.
-See tools/fw89img/README.md for the firmware and stock resource formats.
-"""
-import argparse
+"""Validate SGOLD2 firmware, board maps and embedded stock resources."""
 import hashlib
 import json
-import os
-from pathlib import Path
-import shutil
 import struct
 
 BASE = 0xa0000000
@@ -18,10 +9,8 @@ SIZE = 0x4000000
 ENTRY = 0x80000
 STOCK = 0xf80000
 SLOT = 0x40000
-HOOK = 0xfe00
-HOOK_MAGIC = 0x534c0200
 # Pin all safety-relevant boardgen fields, independent of paths and JSON
-# whitespace. Updating the maps requires checking the range tests again.
+# whitespace. Updating the maps requires checking the resource tests again.
 FIELDS = ('board', 'image', 'hardware_id', 'flash', 'bootcore', 'dsp', 'audio', 'stock_ffs')
 MAPS = {
     'e71': '5fcb14f0563434afb6efffd2d3d79f3ad89bd358a48d44bdea62278c97c658a2',
@@ -49,7 +38,7 @@ def check_map(board, m):
     require(isinstance(m, dict) and m.get('format') == 1 and board in MAPS, 'unsupported board or map')
     fields = {k: m.get(k) for k in FIELDS}
     require(sha(json.dumps(fields, sort_keys=True).encode()) == MAPS[board],
-            f'unexpected {board} map or resource hashes, use the matching kit')
+            f'unexpected {board} map or resource hashes')
 
 
 def check_base(board, base, m):
@@ -96,6 +85,12 @@ def check_image(img, m):
     digest = hashlib.sha256(img[:0x64] + bytes(32))
     digest.update(memoryview(img)[0x84:])
     require(img[0x64:0x84] == digest.digest(), 'firmware SHA-256 mismatch')
+
+
+def install_bytes(img, m):
+    """Check the firmware header before rounding up to one whole erase block."""
+    check_image(img, m)
+    return img + b'\xff' * (-len(img) % m['flash']['block'])
 
 
 def candidates(data, signature, hint=None, delta=0):
@@ -234,134 +229,3 @@ def stock_area(base, m, midi=False):
         area[offset:offset + len(data)] = data
         offset = (offset + len(data) + 255) & ~255
     return bytes(area)
-
-
-def install_order(ranges, image):
-    """With the bootcore's service hook in the startup block (platform/power/bootsvc.c), the
-    startup block and the body as one write: flashers write upwards, so the hook comes first and
-    keyless loaders still connect after any interruption. Without the hook, as in a restore."""
-    if image[HOOK:HOOK + 4] != struct.pack('<I', HOOK_MAGIC):
-        return ranges
-    startup = next(data for start, data in ranges if start == ENTRY)
-    body = next(data for start, data in ranges if start == ENTRY + len(startup))
-    rest = [r for r in ranges if r[0] not in (ENTRY, ENTRY + len(startup))]
-    return [(ENTRY, startup + body)] + rest
-
-
-def prepare(board, base, image, flashmap):
-    """Return raw (offset, bytes) writes, with the startup block last."""
-    check_map(board, flashmap)
-    check_base(board, base, flashmap)
-    check_image(image, flashmap)
-    block = flashmap['flash']['block']
-    padded = image.ljust((len(image) + block - 1) // block * block, b'\xff')
-    require(ENTRY + len(padded) <= STOCK, 'firmware overlaps stock area')
-    # A built-in index leaves the legacy stock area entirely untouched.
-    ranges = [] if embedded(image, board, flashmap) else [(STOCK, stock_area(base, flashmap))]
-    return ranges + [(ENTRY + block, padded[block:]), (ENTRY, padded[:block])]
-
-
-def verify_readback(expected, actual, flashmap, after_boot=False):
-    require(len(actual) == SIZE, 'readback must be a complete 64 MiB dump')
-    # Even after boot, compare all bytes except the exact stock filesystem runs.
-    skip = sorted((v['start'] - BASE, v['size']) for v in flashmap['stock_ffs']) if after_boot else []
-    start = 0
-    for stop, size in [*skip, (SIZE, 0)]:
-        if expected[start:stop] != actual[start:stop]:
-            mismatch = next(i for i in range(start, stop) if expected[i] != actual[i])
-            raise ValueError(f'readback differs at raw offset 0x{mismatch:08X}, stop')
-        start = stop + size
-
-
-def write_new(path, data):
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
-        out.write(data)
-    require(path.read_bytes() == data, f'output readback failed for {path.name}')
-
-
-def emit(out, board, base, img, raw_map, ranges, installed):
-    manifest = {
-        'board': board,
-        'firmware_commit': f'{struct.unpack_from("<I", img, 0x4c)[0]:08x}',
-        'base_sha256': sha(base), 'image_sha256': sha(img), 'flashmap_sha256': sha(raw_map),
-        'installed_sha256': sha(installed), 'restored_sha256': sha(base), 'buffers': [],
-    }
-    instructions = [
-        f'FW89 {board.upper()} private Flasher buffers for this handset only',
-        'Keep this folder and your original backup private. Use a charged battery.',
-        'Before installation, compare a fresh complete stock read with Original below.',
-        'Use Siemens web-tools Flasher. Choose install or restore, never mix the two.',
-        'Open one file at a time in numerical order. Verify every field after Open File.',
-        'From Address is the raw flash offset. Use From Offset is zero for every file.',
-        'Read back and compare each range before continuing. Never boot between writes.',
-        'Stop on any mismatch. Verify the complete readback before the first boot.',
-        'Restore replaces only the OS and resource sectors. Filesystem changes remain.',
-        'Use restore only with the original stock filesystem layout still intact.',
-        'Full-image hashes below assume no intervening filesystem writes.',
-        '', f"Original   {manifest['base_sha256']}", f"Installed  {manifest['installed_sha256']}",
-        '', 'File | From Address | Size | Use From Offset',
-    ]
-    out.mkdir(mode=0o700)
-    try:
-        simulated = bytearray(base)
-        for action, source, order in [('install', installed, install_order(ranges, img)),
-                                      ('restore', base, ranges)]:
-            (out / action).mkdir(mode=0o700)
-            for i, (start, payload) in enumerate(order, 1):
-                part = ('stock' if start == STOCK else 'body' if start != ENTRY else
-                        'startup' if len(payload) <= SLOT else 'fw89')
-                stop = start + len(payload)
-                file = f'{action}/{i:02d}-{part}_From_{start >> 16:04X}.bin'
-                data = source[start:stop]
-                write_new(out / file, data)
-                simulated[start:stop] = (out / file).read_bytes()
-                manifest['buffers'].append(dict(file=file, from_address=start, size=len(data),
-                                                use_from_offset=0, sha256=sha(data)))
-                instructions.append(f'{file} | 0x{start:08X} | 0x{len(data):08X} | 0x00000000')
-            require(simulated == source, f'{action} simulation failed')
-        write_new(out / 'README.txt', ('\n'.join(instructions) + '\n').encode())
-        write_new(out / 'manifest.json', (json.dumps(manifest, indent=2) + '\n').encode())
-    except BaseException:
-        shutil.rmtree(out)
-        raise
-
-
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--board', choices=MAPS, required=True)
-    p.add_argument('--base', type=Path, required=True, help='original stock backup of this phone')
-    p.add_argument('--image', type=Path, required=True, help='matching installed FW89 .img')
-    p.add_argument('--flashmap', type=Path, help='board-specific gen/flashmap.json')
-    action = p.add_mutually_exclusive_group(required=True)
-    action.add_argument('--out', type=Path, help='new private directory')
-    action.add_argument('--verify', type=Path, metavar='READBACK', help='check a full 64 MiB read')
-    p.add_argument('--after-boot', action='store_true',
-                   help='with --verify only, permit changes inside stock FFS volumes')
-    a = p.parse_args()
-    if a.after_boot and not a.verify:
-        p.error('--after-boot requires --verify')
-    try:
-        map_path = a.flashmap or a.image.parent / 'gen' / 'flashmap.json'
-        if not a.flashmap and not map_path.exists():
-            map_path = a.image.parent / 'flashmap.json'
-        raw_map = map_path.read_bytes()
-        flashmap = json.loads(raw_map)
-        base = a.base.read_bytes()
-        image = a.image.read_bytes()
-        ranges = prepare(a.board, base, image, flashmap)
-        installed = bytearray(base)
-        for start, payload in ranges:
-            installed[start:start + len(payload)] = payload
-        if a.verify:
-            verify_readback(installed, a.verify.read_bytes(), flashmap, a.after_boot)
-            scope = 'all bytes outside stock filesystems' if a.after_boot else 'all 64 MiB'
-            print(f'PASS {a.board.upper()} readback matches {scope}')
-        else:
-            emit(a.out, a.board, base, image, raw_map, ranges, installed)
-            print(f'Prepared {a.board.upper()} private buffers. Read {a.out / "README.txt"}')
-    except (OSError, ValueError) as exc:
-        p.error(str(exc))
-
-
-if __name__ == '__main__':
-    main()

@@ -1437,29 +1437,19 @@ the real phones, its status and the emulator gaps to watch in
 [hardware-bringup.md](hardware-bringup.md). The emulator test is
 `test/emu/ramboot_test.py --board el71|s75` (in `scripts/check.sh`).
 
-### Flasher kits
+### Flash installs
 
-`python3 tools/fw89.py build` produces release firmware and Flasher ZIPs
-for EL71, S75, S68 and S66. Use `--board sgold-132x176` for the installed
-S66 application. `--board s66` retains the diagnostic shell. Selecting either
-S75 or S68 builds both views of the same SGOLD2 image. Debug builds cover
-the three SGOLD2 models. Diagnostic and RAM targets do not publish kits.
+SGOLD2 builds publish one compact `FW89_<PHONE>_From_0008.bin` under
+each phone's build directory when its audio resources are embedded.
+See [SGOLD2 flash installs](flasher.md) for setup, filenames, offsets
+and readback. The two phones sharing an image can have different
+erase block sizes and different audio donors. Debug builds use the
+same filenames under `build/<phone>-debug/`. RAM and diagnostic builds
+do not publish these files.
 
-Each ZIP is under `build/<target>/flasher/<phone>/FW89-<phone>-Flasher.zip`.
-For S66 the target is sgold-132x176. The S75 and S68 targets are their
-per-phone directories. When both processor generations are built together,
-`build/flasher/FW89-132x176-Flasher.zip` contains both executables and
-`prepare.py` selects one by validating the original backup.
-
-Set `FW89_FULLFLASH_<PHONE>` to a matching stock read for each model.
-The build extracts only hash-verified audio resources and writes a private
-set of Flasher buffers beside the archive. `FW89_AUDIO_<PHONE>` optionally
-selects a different validated audio donor for the same model or supplies
-audio without generating private buffers. With no source, that board uses
-its legacy install path. The generated ZIPs can contain Siemens audio data.
-Keep them private. The original dump and all derived install and restore
-buffers stay outside the ZIP. Never write the firmware .img as one buffer.
-Use the extracted README and generated field table.
+For the S66 application, use `--board sgold-132x176` and the
+[separate S66 kit](s66-flasher.md). The `--board s66` target retains
+its diagnostic shell.
 
 `python3 tools/kit.py --flasher-only` loads the environment and the local
 `../FW89-hw/kit.env` defaults, builds the selected images and refreshes only the flash installs in

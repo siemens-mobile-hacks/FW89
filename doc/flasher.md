@@ -1,51 +1,36 @@
-# Siemens web-tools Flasher for @BOARD@
+# SGOLD2 flash installs
 
-This experimental firmware package requires a matching original **64 MiB stock
-backup from the same phone**. Keep the backup and any generated buffers private.
-Only emulator testing has been performed. A failed or interrupted write may
-prevent startup. Confirm independent cable recovery before installing.
+A release build produces a single install file per phone with verified
+embedded audio. Set `FW89_FULLFLASH_<PHONE>` to that model's original
+64 MiB backup before building. A separate `FW89_AUDIO_<PHONE>` donor
+can supply the same model's audio. Keep backups and firmware with
+embedded resources private.
 
-A build with embedded audio carries the verified DSP, routing and MIDI
-resources inside the firmware. It needs only the two firmware buffers.
-A build without a configured donor also prepares a stock resource buffer
-from the backup. In either case, use exactly the files listed by the tool.
-The stock backup is required for identity, verification and restoration.
+| Model | Release command | Install file |
+| --- | --- | --- |
+| EL71 | `python3 tools/fw89.py build --board el71` | `build/el71/FW89_EL71_From_0008.bin` |
+| E71 | `python3 tools/fw89.py build --board e71` | `build/e71/FW89_E71_From_0008.bin` |
+| S75 | `python3 tools/fw89.py build --board s75` | `build/s75/FW89_S75_From_0008.bin` |
+| S68 | `python3 tools/fw89.py build --board s68` | `build/s68/FW89_S68_From_0008.bin` |
 
-## Prepare the files
+The file starts at raw flash offset `0x00080000` (CPU address
+`0xA0080000`). It contains the startup block and body in address
+order. Only the final erase block is padded with erased bytes. Its
+length depends on the build and the phone's erase geometry. A phone
+without a verified embedded resource index gets no standalone binary.
+The emulator's full flash and the legacy `flash --install-out` range
+serve different purposes and are much larger.
 
-Extract this ZIP on a computer with Python 3.10 or newer. Compare two complete
-reads of your stock phone. Stop if they differ. Keep an untouched copy elsewhere.
-Run the following from the extracted directory, substituting your file paths.
+Before writing, compare two complete reads and keep an untouched
+original backup from that handset. Check independent cable recovery
+and stable power. An interrupted write can prevent boot or recovery.
+S75 and S68 lack the EL71/E71 boot service hook. See
+[UART boot](hw/uart-boot.md) for the limits of recovery testing.
 
-```sh
-sha256sum -c SHA256SUMS
-python3 flasher.py --board @BOARD@ --base original.bin --image fw89-@BOARD@.img --out private
-```
+Use the matching model's entire file with file offset zero. Verify
+the start and length in the flasher before writing. Let it complete.
+Read back the range and compare it to the binary before booting.
+For a full readback, all bytes outside that range should still match
+the pre-install backup. Once booted, the firmware may change files.
 
-## Install
-
-Only open files from the generated **private/install** directory in Flasher.
-**Never write the .img, an emulator fullflash or a backup as one buffer.**
-Follow the numerical order and check every field against private/README.txt
-after opening each file. From Address is the hexadecimal raw flash offset.
-Use From Offset is zero. Size is the entire selected file. Keep power stable.
-Verify each range by reading it back before moving on, and do not boot between
-writes. Stop on any failed comparison or protection error.
-
-Save a complete readback before the first boot and verify it.
-
-```sh
-python3 flasher.py --board @BOARD@ --base original.bin --image fw89-@BOARD@.img --verify before-boot.bin
-```
-
-The install buffers leave the bootcore, EEPROM and data area untouched.
-Running FW89 can change user files. Inspect the mount log before using the
-phone. If a disk cannot mount, retain the backup and investigate.
-
-## Restore
-
-Only use the matching **private/restore** files from this installation. Check
-the generated instructions, read back each range and verify the full result
-before starting stock. Restoring the OS alone does not undo later filesystem
-changes. Recover newer files first. If other regions have changed unexpectedly,
-stop and investigate before booting.
+S66 uses the [separate S66 installer](s66-flasher.md).

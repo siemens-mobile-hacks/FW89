@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Settings > Storage > Erase drives on an installed SGOLD2 phone, in the emulator.
 
-Installs the debug image (for fw89 erase-delay) on a copy of the user's fullflash as the flasher kit does
-(tools/flasher_ranges.py), so the stock FFS stays, boots it with the serial console and checks:
+Installs the debug image (for fw89 erase-delay) on a copy of the user's fullflash at the firmware
+offset, keeping the stock FFS. Boots it with the serial console and checks:
   stock:   /data /cache /config are the phone's FFS;
   cancel:  Erase drives, Next, then OK again (not #) erases nothing; Off-softkey cancels;
   erase:   Next, # erases ("data: erased, one empty volume"), "ui: storage format 0"; with each
@@ -17,6 +17,7 @@ The instance is always stopped.
   test/emu/erase_drives_test.py --board el71|s75|s68 [--name N] [--no-build]
 """
 import argparse
+import json
 import os
 import re
 import sys
@@ -159,19 +160,19 @@ def erase(phone, label, keys):
 
 
 def install(board, base, out):
-    """The kit's install files on a copy of base, as tools/flasher_ranges.py writes them."""
-    images = tomllib.loads((ROOT / 'boards/images.toml').read_text())['image']
-    image = next(n for n, i in images.items() if board in i['boards'])
-    img = ROOT / 'build' / f'{image}-debug' / f'fw89-{image}.img'
-    gen = ROOT / 'build' / f'{image}-debug' / 'gen' / f'flashmap-{board}.json'
-    private = out / 'private'
-    run([sys.executable, str(ROOT / 'tools/flasher_ranges.py'), '--board', board, '--base', str(base),
-         '--image', str(img), '--flashmap', str(gen), '--out', str(private)])
+    """Overlay just the installed firmware and preserve the stock filesystems."""
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import stock_resources as stock
+    folder = ROOT / 'build' / f'{board}-debug'
+    m = json.loads((folder / 'gen/flashmap.json').read_bytes())
     flash = bytearray(Path(base).read_bytes())
-    for f in sorted((private / 'install').iterdir()):
-        at = int(f.stem.split('_From_')[1], 16) << 16
-        data = f.read_bytes()
-        flash[at:at + len(data)] = data
+    img = (folder / f'fw89-{board}.img').read_bytes()
+    stock.check_map(board, m)
+    stock.check_base(board, flash, m)
+    data = stock.install_bytes(img, m)
+    if not stock.embedded(img, board, m):
+        flash[stock.STOCK:stock.STOCK + stock.SLOT] = stock.stock_area(flash, m)
+    flash[stock.ENTRY:stock.ENTRY + len(data)] = data
     path = out / 'flash.bin'
     path.write_bytes(flash)
     return path

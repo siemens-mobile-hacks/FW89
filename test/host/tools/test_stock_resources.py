@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""No phone dumps required. Validate the portable tool against boardgen."""
+"""No phone dumps required. Validate the firmware and resources against boardgen."""
 import hashlib
 import json
 from pathlib import Path
@@ -12,7 +12,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
-import flasher_ranges as f  # noqa: E402
+import stock_resources as f  # noqa: E402
+import embedded_audio  # noqa: E402
+import fw89  # noqa: E402
 
 
 def synthetic(board):
@@ -44,7 +46,7 @@ def image():
     return data
 
 
-class Ranges(unittest.TestCase):
+class Resources(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.maps = {}
@@ -93,50 +95,42 @@ class Ranges(unittest.TestCase):
         with self.assertRaises(ValueError):
             f.check_image(img, m)
 
-    def test_round_trip(self):
-        for board, unit in [('s75', 0x20000), ('s68', 0x40000)]:
-            m = self.maps[board]
-            original, img = synthetic(board), image()
-            with patch.object(f, 'stock_area', return_value=b'S' * f.SLOT):
-                spans = f.prepare(board, original, img, m)
-            self.assertEqual([(start, len(data)) for start, data in spans], [
-                (0xf80000, 0x40000), (0x80000 + unit, 0x80000 - unit), (0x80000, unit)])
-            installed = original.copy()
-            for start, data in spans:
-                installed[start:start + len(data)] = data
-            with tempfile.TemporaryDirectory() as directory:
-                out = Path(directory) / 'private'
-                f.emit(out, board, original, img, json.dumps(m).encode(), spans, installed)
-                with self.assertRaises(FileExistsError):
-                    f.emit(out, board, original, img, json.dumps(m).encode(), spans, installed)
-                doc = json.loads((out / 'manifest.json').read_text())
-                actual = original.copy()
-                for i, entry in enumerate(doc['buffers']):
-                    payload = (out / entry['file']).read_bytes()
-                    self.assertEqual(entry['sha256'], f.sha(payload))
-                    self.assertEqual(entry['use_from_offset'], 0)
-                    at = entry['from_address']
-                    actual[at:at + entry['size']] = payload
-                    if i == 2:
-                        self.assertEqual(installed, actual)
-                self.assertEqual(original, actual)
-            actual = installed.copy()
-            for v in m['stock_ffs']:
-                actual[v['start'] - f.BASE] ^= 1
-            with self.assertRaises(ValueError):
-                f.verify_readback(installed, actual, m)
-            f.verify_readback(installed, actual, m, after_boot=True)
-            actual[0x40000] ^= 1
-            with self.assertRaises(ValueError):
-                f.verify_readback(installed, actual, m, after_boot=True)
+    def test_compact_install(self):
+        for board in ('s75', 's68'):
+            with self.subTest(board=board):
+                self.check_install(board)
 
-    def test_install_order_with_service_hook(self):
-        startup, body = b't' * f.SLOT, b'b' * 0x80000
-        spans = [(f.STOCK, b's'), (f.ENTRY + f.SLOT, body), (f.ENTRY, startup)]
-        img = bytearray(0x10000)
-        self.assertEqual(f.install_order(spans, img), spans)
-        struct.pack_into('<I', img, f.HOOK, f.HOOK_MAGIC)
-        self.assertEqual(f.install_order(spans, img), [(f.ENTRY, startup + body), spans[0]])
+    def check_install(self, board):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            (out / 'gen').mkdir()
+            (out / 'gen/flashmap.json').write_text(json.dumps(self.maps[board]))
+            img = image()
+            (out / f'fw89-{board}.img').write_bytes(img)
+            with patch.object(fw89, 'out_dir', return_value=out):
+                fw89.publish_install(board, False)
+                self.assertFalse(list(out.glob('*.bin')))
+                with patch.object(f, 'embedded', return_value=True):
+                    fw89.publish_install(board, False)
+                path, = out.glob('*.bin')
+                self.assertEqual(path.name, f'FW89_{board.upper()}_From_0008.bin')
+                self.assertEqual(path.read_bytes(), img.ljust(0x80000, b'\xff'))
+                self.assertFalse(list(out.rglob('*.zip')))
+
+    def test_no_donor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            header = root / 'fw89_embedded.h'
+            header.write_bytes(b'stale private bytes')
+            with patch.dict('os.environ', {}, clear=True):
+                embedded_audio.generate(['s75', 's68'], root)
+            self.assertNotIn(b'stale', header.read_bytes())
+            self.assertNotIn(b'resources_', header.read_bytes())
+
+    def test_reject_damaged_index(self):
+        for tail in (b'', b'F89S', bytes(4096), f.marker('s75')):
+            with self.assertRaises(ValueError):
+                f.embedded(f.marker('s75') + tail, 's75', {})
 
     def test_resource_hashes(self):
         stream = struct.pack('<5H', 0, 0, 1, 0xabcd, 2) + bytes(2)

@@ -118,7 +118,7 @@ MuPDF. The applications themselves are small. The weight is in the libraries.
   erases never stall code in it, and programming the apps partition never stalls code in the
   fw region. It is cacheable and within `BL` reach (boardgen and fw89img check that).
 - **Today:** `platform/flashmap` refuses to write it, build-flash erases it, and
-  `tools/flasher_ranges.py` knows region id 21 (`apps`) but writes nothing there.
+  `tools/stock_resources.py` knows region id 21 (`apps`) but writes nothing there.
 
 ## 2. NuttX's options on this port
 
@@ -270,11 +270,11 @@ Notes on each:
   - export table offset;
   - SHA-256, and the signature of the package (made over the unrelocated package, so the
     installer verifies before relocating).
-- **Flasher images** (`tools/flasher_ranges.py`, `fw89img`):
+- **Flasher images** (`tools/stock_resources.py`, `fw89img`):
   - The manifest keeps `apps` as "leave erased", or adds an optional `apps.bin` made by a host
     tool (`fw89img apps-store`) that runs the same installer over a list of packages. The
     first flash then ships with FFmpeg and Java installed.
-  - The map hashes in `flasher_ranges.py` (`MAPS`) don't change, because the map doesn't. Only
+  - The map hashes in `stock_resources.py` (`MAPS`) don't change, because the map doesn't. Only
     the "what is written" list does.
   - The flasher still never touches BCORE, EELITE or EEFULL. `platform/flashmap` gets a write
     permission for `apps`, used only by the installer.

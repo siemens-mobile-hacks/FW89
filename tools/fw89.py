@@ -26,8 +26,8 @@ build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
      and links OUT/fw89-<board>.elf;
   5. the image size is checked against the fw region, and fw89img mkimage writes
      OUT/fw89-<board>.img.
-  6. installed builds publish a portable ZIP for each phone under OUT/flasher/<phone>/.
-     FW89_FULLFLASH_<PHONE> also generates private Flasher buffers beside the ZIP.
+  6. SGOLD2 builds with embedded audio publish one FW89_<PHONE>_From_0008.bin
+     under each matching phone's OUT. Keep these local files private.
      A default release build includes the full S66 (sgold-132x176).
 flash and run populate /data only from --data-dir. Otherwise the phone formats
 the empty data region on first boot.
@@ -83,6 +83,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 
@@ -810,15 +811,38 @@ def publish(image, board, debug):
     (dest / 'image').write_text(f'{image}\n')
 
 
+def install_path(board, debug):
+    return out_dir(board, debug) / f'FW89_{board.upper()}_From_0008.bin'
+
+
+def publish_install(board, debug):
+    """The same contiguous SGOLD2 firmware as kit.py, with erased final block padding."""
+    if __package__:
+        from . import stock_resources as stock
+    else:
+        import stock_resources as stock
+    out = out_dir(board, debug)
+    m = json.loads((out / 'gen/flashmap.json').read_bytes())
+    img = (out / f'fw89-{board}.img').read_bytes()
+    stock.check_map(board, m)
+    data = stock.install_bytes(img, m)
+    if not stock.embedded(img, board, m):
+        log(f'{board}: no embedded audio for this phone, skipping standalone install')
+        return
+    path = install_path(board, debug)
+    with tempfile.TemporaryDirectory(dir=out) as stage:
+        staged = Path(stage) / path.name
+        staged.write_bytes(data)
+        staged.chmod(0o600)
+        staged.replace(path)
+    log(f'install at raw offset 0x80000: {path}')
+
+
 def build_image(name, debug, fresh, jobs):
     """The flash image for NAME (a board or an image's name) and, for a shared image, each
     phone's view of it. check.sh's builds may ask for one image from two phones at once: one
     build at a time."""
     image = image_for(name) if name in BOARDS else name
-    if __package__:
-        from . import flasher_kit
-    else:
-        import flasher_kit
     lock_path = ROOT / 'build' / f'{out_dir(image, debug).name}.lock'
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with open(lock_path, 'w') as lock:
@@ -826,28 +850,19 @@ def build_image(name, debug, fresh, jobs):
         phones = phones_of(image)
         try:
             for board in phones:
-                flasher_kit.clear(out_dir(board, debug), board)
+                install_path(board, debug).unlink(missing_ok=True)
             img = build_fw89(image, debug, fresh, jobs)
             for board in phones:
                 if image in SHARED_IMAGES:
                     publish(image, board, debug)
-                archive = flasher_kit.publish(out_dir(board, debug), board,
-                                               os.environ.get(f'FW89_FULLFLASH_{board.upper()}'))
-                log(f'portable kit: {archive}')
-                if (archive.parent / 'private').exists():
-                    log(f'private buffers: {archive.parent / "private"}')
+                publish_install(board, debug)
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-            raise BuildError(f'{image} Flasher kit: {exc}') from exc
+            raise BuildError(f'{image} install image: {exc}') from exc
         return img
 
 
 def cmd_build(a):
     done = set()
-    bundle = ROOT / 'build/flasher/FW89-132x176-Flasher.zip'
-    targets = {image_for(b) for b in a.board}
-    installed = CONFIG == 'fw89' and not RAM and not a.debug
-    if installed and targets.intersection({'sgold-132x176', 'sgold2-132x176'}):
-        bundle.unlink(missing_ok=True)
     for board in a.board:
         t0 = time.monotonic()
         if board == 'sgold-132x176' and (a.config != 'fw89' or a.debug):
@@ -875,19 +890,6 @@ def cmd_build(a):
             done.add(image)
             build_image(image, a.debug, a.fresh, a.jobs)
         log(f'{board} done in {time.monotonic() - t0:.0f} s')
-
-    if installed and {'sgold-132x176', 'sgold2-132x176'} <= targets:
-        if __package__:
-            from . import flasher_kit
-        else:
-            import flasher_kit
-        kits = {b: out_dir('sgold-132x176' if b == 's66' else b, False) /
-                'flasher' / b / f'FW89-{b}-Flasher.zip' for b in ('s66', 's75', 's68')}
-        try:
-            flasher_kit.bundle_132(kits, bundle)
-        except (OSError, ValueError) as exc:
-            raise BuildError(f'132x176 Flasher kit: {exc}') from exc
-        log(f'combined kit: {bundle}')
 
 
 def base_for(board, given):
