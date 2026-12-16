@@ -478,6 +478,15 @@ Increasing VUY strip width from 16 to 48 produced the same rate. Compiling the
 scaler at `-O3` gave 22.02. A separate RGB565 triplet conversion reduced the
 portrait result to 21.82. Retain the existing RGB565 and rotation paths.
 
+**Audio under severe overload.** The 8 s, 1.5 Mbit/s Mandelbrot stress clip had
+96 missing 20 ms windows of 440 Hz tone in one baseline run and 90 after the
+first three changes. This is still audible. Lowering video priority below audio
+refill reduced gaps in some runs but showed fewer pictures both here and on normal
+AAC clips. A paired ARM fixed-point resampling experiment matched the original dot
+product in 32,768 comparisons including halfword-aligned inputs and reduced the
+resampler from 10.9% to 6.3% of PC samples. It still produced 167 missing windows
+in a stress run. Neither change was adopted.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
