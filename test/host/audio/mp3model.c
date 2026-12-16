@@ -2,6 +2,7 @@
 /* Reference for dsp/mp3/window.asm. Compute the high half of each product
  * directly, independently of TeakLite's four 16-bit multiplies. */
 #include <stdint.h>
+#include <string.h>
 
 #include <audiod/mp3_dsp.h>
 #include "mp3_window.h"
@@ -10,7 +11,20 @@ static unsigned count;
 static unsigned refuse;
 static uint16_t taps[32 * 16 * 3];
 
-static int window(const int32_t *blocks, const int32_t *w, int16_t *out, int channels) {
+void pvmp3_split(int32_t *);
+void pvmp3_dct_16(int32_t *, int32_t);
+void pvmp3_merge_in_place_N32(int32_t *);
+
+static int window(const int32_t *raw, const int32_t *w, int16_t *out, int channels, unsigned *cookie) {
+	int32_t blocks[33 * 32];
+	memcpy(blocks, raw, sizeof(blocks));
+	for (int i = 0; i < (*cookie ? 33 : 18); i++) {
+		int32_t *row = blocks + i * 32;
+		pvmp3_split(row + 16);
+		pvmp3_dct_16(row + 16, 0);
+		pvmp3_dct_16(row, 1);
+		pvmp3_merge_in_place_N32(row);
+	}
 	if (!count)
 		mp3_window_table(taps, w, 0, 32);
 	count++;
@@ -31,6 +45,7 @@ static int window(const int32_t *blocks, const int32_t *w, int16_t *out, int cha
 			                                                           : (int16_t)sum;
 		}
 	}
+	*cookie = 1;
 	return 0;
 }
 

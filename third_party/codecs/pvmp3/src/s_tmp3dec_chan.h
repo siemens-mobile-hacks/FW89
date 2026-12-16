@@ -88,6 +88,7 @@ extern "C"
         int32  overlap[SUBBANDS_NUMBER*FILTERBANK_BANDS];
         int32  work_buf_int32[SUBBANDS_NUMBER*FILTERBANK_BANDS]; /* working buffer */
         int32  circ_buffer[480 + 576];
+        unsigned fw89_history; /* FW89: nonzero while previous rows are untransformed. */
 
     } tmp3dec_chan;
 

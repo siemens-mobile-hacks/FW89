@@ -535,6 +535,7 @@ ERROR_CODE pvmp3_framedecoder(tPVMP3DecoderExternal *pExt,
                       SUBBANDS_NUMBER*FILTERBANK_BANDS*sizeof(pChVars[LEFT]->work_buf_int32[0]));
 
             /*  clear circular buffers, to avoid any glitch */
+            pChVars[ LEFT]->fw89_history = pChVars[RIGHT]->fw89_history = 0; /* FW89: reset DSP history. */
             pv_memset((void*)&pChVars[ LEFT]->circ_buffer[576],
                       0,
                       480*sizeof(pChVars[ LEFT]->circ_buffer[0]));
@@ -967,6 +968,7 @@ void pvmp3_resetDecoder(void  *pMem)
      *  Initialize polysynthesis circular buffer mechanism
      */
 
+    pChVars[ LEFT]->fw89_history = pChVars[RIGHT]->fw89_history = 0; /* FW89: reset DSP history. */
     pv_memset((void*)&pChVars[ LEFT]->circ_buffer[576],
               0,
               480*sizeof(pChVars[ LEFT]->circ_buffer[0]));
