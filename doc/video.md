@@ -910,6 +910,63 @@ above, the 220 kbit/s, Baseline and 45 s offset camera encodes, and the
 12 s H.264 test pattern with two B-frames. This verifies the full sequences
 in every-frame mode. Real-time playback can still discard late pictures.
 
+**Decoder trials after 4082008c.** Repeated EL71 sampling on the camera
+pair with QEMU memory timing enabled. Across 25,451 samples on the AAC
+re-encode, 38.0% landed in the low clock wait and 7.8% in the usual
+clock wait. CABAC macroblock decoding, non-DC residuals and the shared
+CABAC helper accounted for 5.1%, 1.8% and 1.7%. The original FLAC file
+had 39.0% and 26.5% in the two waits across 26,274 samples. This sampling
+window includes idle periods. Separate playback runs measured the following
+trials by pictures shown at end of playback, including the opening picture.
+Neither change was retained.
+
+- An ARM conditional subtract and a flag-setting shift for refill shortened
+  the shared CABAC helper by five instructions and the linked text by 32
+  bytes. The 15 s AAC controls showed 78 → 74 pictures with B-frames and
+  119 → 119 without.
+- During non-reference discard, release the lowest queued picture if the
+  current packet's DTS has reached its PTS. Three host pacing and seek
+  tests passed. The 15 s camera runs showed 39 → 42 (GOP 25), 42 → 41
+  (45 s offset), 22 → 22 (GOP 50), 31 → 30 (220 kbit/s) and 55 → 50
+  (GOP 12). The original ten-second interval remained at three pictures.
+  The synthetic B-frame control showed 69. Those results do not justify
+  depending on container timestamps for a change in decoder output order.
+
+**Decode while waiting to present a restarted H.264 key.** In the original
+FLAC camera clip the second key arrived in the decoder at 9,163 ms. Its
+reordered output was ready at 9,723 ms, but decoding the next reference
+started after the 10,000 ms deadline and took 210 ms. Use this wait if the
+estimated cost fits and the decoder is already skipping non-references and
+deblocking. The next output stays in FFmpeg until the ordinary receive loop
+resumes. Release the old display picture first so the held key takes its
+place in the memory estimate. Retry only after a cheap submission, for
+example a discarded B-picture. Leave other keys, missing PTS and unaccepted
+packets for the usual path.
+
+EL71 debug, QEMU memory timing on, 15 s per clip, same QVGA MVI encodes
+and 440 Hz AAC tone as above. For the new long intervals set GOP 75, 125
+or 250, retaining two B-frames, or GOP 75 with three B-frames at the 45 s
+offset. Counts below use the engine's measured segment, which excludes
+the opening presentation. UI counts are the pictures actually copied by
+the UI. Long and short intervals were tested separately in the order below.
+
+| Camera clip | Shown / decoded before → after | UI before → after |
+| --- | ---: | ---: |
+| GOP 75 | 7/19 → 9/21 | 7 → 9 |
+| GOP 125 | 4/10 → 5/11 | 4 → 5 |
+| GOP 250 | 2/7 → 3/8 | 2 → 3 |
+| GOP 75, 45 s offset | 8/19 → 9/21 | 8 → 9 |
+| GOP 25 | 38/40 → 43/45 | 34 → 43 |
+| GOP 25, 45 s offset | 41/41 → 40/41 | 40 → 40 |
+| GOP 50 | 21/23 → 23/27 | 20 → 22 |
+| GOP 25, 220 kbit/s | 30/47 → 30/48 | 29 → 30 |
+| GOP 12 | 54/54 → 55/55 | 52 → 53 |
+
+All nine 15 s tones were continuous in 20 ms windows. This spends some
+previously idle time on decoding. On GOP 50 the extra four decodes gave
+two more presentations and two more late drops. The longer intervals
+still leave stretches of several seconds with a stationary picture.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,

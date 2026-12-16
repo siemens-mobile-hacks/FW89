@@ -1314,9 +1314,33 @@ static int64_t frame_ms(struct video *v, const AVFrame *f) {
 	return ms - v->cal_off;
 }
 
+/* Use the wait before a restarted H.264 key to decode one more reference.
+ * FFmpeg keeps the next output until receive(). Release the previous
+ * display picture first so the current picture takes its place in the
+ * memory budget. A quickly discarded packet may leave time for another. */
+static bool predecode(struct video *v) {
+	if (!v->vq.n)
+		return false;
+	AVPacket *p = v->vq.p[v->vq.head];
+	if ((p->flags & AV_PKT_FLAG_KEY) || p->pts == AV_NOPTS_VALUE)
+		return false;
+	av_frame_unref(v->last);
+	int64_t begin = now_ms();
+	int r = avcodec_send_packet(v->vc, p);
+	if (r == AVERROR_EOF || r == AVERROR(EAGAIN))
+		return false;
+	p = q_pop(&v->vq);
+	av_packet_free(&p);
+	v->pk_sent++;
+	if (r < 0)
+		v->errors++;
+	return r >= 0 && now_ms() - begin <= v->decode_ms / 2;
+}
+
 /* A decoded frame: shown at its time, or dropped when late. */
 static void present(struct video *v, AVFrame *f) {
 	int64_t ms = frame_ms(v, f);
+	bool restart = v->key_pending;
 
 	v->key_pending = false;
 	pthread_mutex_lock(&v->mu);
@@ -1359,6 +1383,10 @@ static void present(struct video *v, AVFrame *f) {
 		int64_t ahead = ms - clock_now(v);
 		if (ahead <= 0 || commands_pending(v))
 			break;
+		if (restart && v->lag == 2 && slow_h264_reorder(v) && ahead >= v->decode_ms) {
+			restart = predecode(v);
+			continue;
+		}
 		wait_ms(v, ahead < 20 ? ahead : 20);
 	}
 	show(v, f, (uint32_t)ms);
