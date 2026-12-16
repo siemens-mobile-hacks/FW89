@@ -548,6 +548,26 @@ class Engine(unittest.TestCase):
                 got = rgb565(raw.read_bytes(), ref.shape[2], ref.shape[1])
                 np.testing.assert_array_equal(got, ref[indices])
 
+    def test_h263_due_key(self):
+        # Stall before the 960 ms key. Decoding is fast and the normal 300 ms
+        # recovery threshold is never reached, but sound keeps advancing.
+        path = WORK / 'h263-due-aac.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=4',
+                   '-f', 'lavfi', '-i', 'sine=sample_rate=22050:duration=4',
+                   '-c:v', 'h263p', '-g', '12', '-bf', '0', '-q:v', '6',
+                   '-c:a', 'aac', str(path))
+        _, ref = self.frames(path, 132, 176)
+        raw = WORK / 'h263-due-play.raw'
+        kv, _, frames = self.play(path, '--box', '132', '176', '--capture', raw,
+                                  '--stall', '800', '260')
+        self.assertGreater(int(kv['skipped']), 0)
+        self.assertEqual(kv['underruns'], '0')
+        self.assertGreater(len(frames), 85)
+        indices = [round(ms / 40) for _, ms, _, _ in frames]
+        got = rgb565(raw.read_bytes(), ref.shape[2], ref.shape[1])
+        np.testing.assert_array_equal(got, ref[indices])
+
     def test_mpeg4_recovery(self):
         # Just over budget at 25 fps. Waiting for twelve timely references
         # after a stall can suppress another 24 B-frames with this pattern.

@@ -1339,14 +1339,17 @@ static bool catch_up(struct video *v) {
 	bool paced = pace_by_clock(v);
 	if (!v->vq.n || v->key_pending || (paced && !v->lag))
 		return true;
-	/* A fast decoder can still miss deadlines while decoding sound.
-	   Once pictures are already late enough to drop, use an imminent
-	   key. Look only one decode ahead until ordinary recovery kicks in. */
+	/* Sound and display work can keep a fast decoder past the drop threshold.
+	   Before ordinary recovery, look one decode ahead for local PCM. With
+	   a compressed audio feed, restart H.263 only at an already due key. */
 	bool early = !paced && v->late_ms < CATCH_UP_MS;
-	if (early && (v->late_ms < DROP_MS || !pace_pcm(v) || !keys_often(v)))
+	bool due = early && v->lag >= 2 && v->vc->codec_id == AV_CODEC_ID_H263 &&
+	           !v->vc->has_b_frames && !v->cfg.every_frame &&
+	           v->a.kind != A_PCM && v->a.started && !v->a.failed && !v->a.done;
+	if (early && (v->late_ms < DROP_MS || (!due && !pace_pcm(v)) || !keys_often(v)))
 		return true;
 	int64_t now = clock_now(v);
-	int64_t lead = early ? v->decode_ms : CATCH_UP_AHEAD_MS;
+	int64_t lead = due ? 0 : (early ? v->decode_ms : CATCH_UP_AHEAD_MS);
 	if (paced) {
 		/* Account for the reorder buffer and, if already dropping frames, skip the
 		   current packet if decoding it would put the next key past its deadline. */
