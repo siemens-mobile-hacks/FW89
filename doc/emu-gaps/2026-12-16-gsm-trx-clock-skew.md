@@ -102,3 +102,27 @@ confirmed uplink block in the assigned frames. Neither PCU decoded
 a Packet Resource Request. Both phones logged T3310 timeouts.
 A trace of the immediate assignments and handset receive windows
 is needed before attributing the failure to clock skew.
+
+### In-call SMS
+
+Run the two-cell check alone from the FW89 root with both debug images.
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --in-call --trace-meas
+```
+
+The EL71 dials the S75, waits for active speech on both handsets and
+submits a GSM-7 text. Before SieGSM 747b4ba the phone rejected the text
+locally with `-ENETDOWN`. The MM connection had replaced the idle
+substate with zero. With that fix EL71 accepts the text and requests a
+second MM connection for protocol 9, SAPI 3. The log shows repeated
+FACCH CM SERVICE REQUESTs without an acknowledgement. The S75 receives
+a disconnect with cause 47. EL71 records a failed text with error 21.
+
+Both BTS logs report a clock-skew shutdown during registration. Both
+phones recovered and reached active speech. BTS 0 logged a second
+clock-skew shutdown during this run. The supervisor recorded its
+second restart at 12:25:16. The BSC logged 12 valid measurement reports
+with zero neighbours. The run does not isolate why the SMS request
+went unanswered. It never reached the reverse UCS-2 exchange, the
+sustained-call check after texting or the mailbox reboot assertions.

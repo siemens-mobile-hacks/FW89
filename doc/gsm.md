@@ -293,6 +293,18 @@ See [TRX clock skew and redelivery](emu-gaps/2026-12-16-gsm-trx-clock-skew.md).
 A clock restart at startup does not explain all later FACCH errors. Keep
 the zero-error and exact mailbox checks. No physical handset was tested.
 
+### Registration during a call
+
+When mobility management leaves idle for a call, layer23 saves the last
+idle substate. The phone continues to report registration for an active
+connection and while setting up an additional one if the previous service
+was normal, the SIM is updated and its registered location is valid.
+It uses that location's network identity even if cell selection clears
+its current cell. Limited service, PIN and SIM checks still apply.
+This lets the SMS service request a second MM connection during speech.
+The [two-cell test](emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms)
+reached that request. Delivery remains unverified.
+
 ## How the checks are run
 
 Build both debug images and prepare Osmocom with `scripts/setup-gsmnet.sh`.
@@ -304,6 +316,7 @@ python3 third_party/siegsm/test/emu/gsmnet_call.py --board el71 --no-build    # 
 python3 third_party/siegsm/test/emu/gsmnet_access.py --no-build
 python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build               # A5/1, two cells
 python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject   # A5/0, two cells
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --in-call --trace-meas
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --named
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --multipart
