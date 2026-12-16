@@ -51,7 +51,9 @@ revisions tested. No physical handset was tested.
   channel's counters, both downlinks and release in both directions.
 * **Traffic-channel preparation.** A queued FACCH block waits for the
   [stock preparation positions](hw/gsm-l1.md#uplink-facch-timing-on-el71)
-  before the driver writes the DSP request. Half-rate subchannel 1
+  before the driver writes the DSP request. The driver primes and
+  restores the [idle FACCH buffer](hw/gsm-l1.md#idle-facch-buffer-on-el71)
+  without a transmit request. Half-rate subchannel 1
   omits neighbour monitor preparation on frames 11 and 12 modulo 26.
   The frame-start handler confirms completed transmissions before
   submitting queued traffic. At the mid-frame interrupt the driver
