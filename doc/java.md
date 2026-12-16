@@ -73,6 +73,10 @@ keys.
 
 ## What does not run, and why
 
+The [EL71 class inventory](java-missing-classes.md) lists missing names by
+package, explains which services they depend on and distinguishes classes
+supplied by a suite from those it expects the firmware to provide.
+
 - **Stock Siemens jars** (test inputs in `tmp/` only: third-party copyrights, never committed;
   the EL71's six in `/Applications` and 26 from the S75 firmware, EL71 debug image in the
   emulator, 15 s each, after the Siemens API and JSR-75: [java-siemens-api.md](java-siemens-api.md)).

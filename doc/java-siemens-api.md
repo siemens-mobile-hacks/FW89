@@ -151,6 +151,9 @@ too. `com.siemens.MCC` and `MNC` stay null.
 
 ## EL71 signature audit
 
+See the [missing class inventory](java-missing-classes.md) for the complete
+EL71 name comparison, including Java packages outside this member audit.
+
 For an inventory, run [phoneme-class-extractor](https://github.com/siemens-mobile-hacks/phoneme-class-extractor)
 on a local EL71 v45 image with `--all --no-recover-bodies -o tmp/api-el71`.
 Use `javap -public -classpath tmp/api-el71 javax.bluetooth.DataElement` and
