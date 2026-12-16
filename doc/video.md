@@ -788,6 +788,41 @@ increasing timestamps, bounded lateness against played sound and no audio
 underruns. Allowing another packet in HEVC slowed the QVGA AAC example
 to 1.01 fps, so the new behavior applies only to H.264.
 
+**H.264 decoder experiments on 96f74527.** In the 380 kbit/s Baseline
+camera run, PC samples included 9.0% in the CAVLC macroblock decoder,
+5.5% in motion compensation, 4.2% in macroblock reconstruction and
+3.1% in neighbor-cache setup. In the 220 kbit/s CABAC example the
+quarter-pixel vertical filter and 16-wide prediction copy each accounted
+for 1.9%. An independent ARM harness compared all 96 put/average
+quarter-pixel routines with the firmware versions on qemu-arm, CPU arm926.
+Four source alignments, four strides and four input patterns gave 6,144
+matching blocks per variant, padding included. The changes below were
+discarded.
+
+- Direct source-stride vertical filtering eliminated temporary copies and
+  saved 336 stack bytes in a 16-wide diagonal path and 1,632 linked bytes.
+  Summing 32-bit instruction words in QEMU's executed translation blocks
+  for all 96 routines at four source alignments and stride 48 gave
+  1,523,260 vs 1,655,040 instructions, including the harness. However,
+  the 15 s AAC controls slowed from 5.05 and 8.23 fps to 4.50 and 7.04.
+- Word-aligning the scratch stores gave 4.70 and 7.58. Specializing aligned
+  source and destination pairs produced 2.49 fps on the camera Baseline
+  control vs 2.50. Packing two vertical filter lanes raised the harness
+  count to 1,685,616 instructions.
+- Paired chroma interpolation matched all 16,384 cases (put and average,
+  64 offsets, four heights, eight strides, four source alignments). The
+  8 × 8 harness rose from 103,447 to 121,027 instructions. A camera run
+  at 2.49 fps tied its control.
+- Compiling just CAVLC at `-O2` added 4,608 linked bytes. Baseline
+  improved 2.50 to 2.63 fps, but the AAC controls fell to 4.92 and 7.08.
+  Compiling the quarter-pixel and chroma routines at `-O2` added 12,736
+  bytes, moving the Baseline and low-bitrate controls from 2.49 and 1.67
+  to 2.56 and 1.61. Small differences depend on code placement and clip order.
+- Submitting one more non-reordered packet before presentation, with two
+  or three decodes of lead, produced 42 and 41 Baseline pictures vs 40–41
+  and 131 and 124 MPEG-4 pictures vs 133. This would also complicate
+  error recovery and overlap the lifetimes of more frame buffers.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
