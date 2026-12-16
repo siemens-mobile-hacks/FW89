@@ -16,7 +16,7 @@ AAC decoder is required on the DSP.
 |---|---|
 | Standalone `aac-dsp` and `m4a-dsp` | Pre-rotation for long and short inverse transforms |
 | Automatic video | Interpolation at eligible rates, ARM decoding |
-| Debug `audio.dsp_decoders = 2` | Pre-rotation, FFT arithmetic and post-rotation, including video feeds |
+| Debug `audio.dsp_decoders = 2` | Standalone pre-rotation, FFT arithmetic and post-rotation. Video feeds use pre-rotation only |
 | Debug `audio.dsp_decoders = 0` | PCM output with ARM decoding |
 
 Set the debug option in `/data/fw89-test.cfg` before boot. Naming the DSP

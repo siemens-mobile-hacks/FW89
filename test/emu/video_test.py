@@ -383,12 +383,14 @@ class Video:
         print(f'aac: {st}', flush=True)
         if st['state'] != 'ended' or st['err'] or not st['shown'] or not st['sound']:
             return self.fail('aac: incomplete playback')
-        pattern = r'dsp-info: aac rotations=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)'
+        pattern = r'dsp-info: aac rotations=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+) ffts=(\d+)'
         serial = self.run.cmd('dsp-info', pattern + r'[^\n]*\n', 20) or ''
         stats = re.search(pattern, serial)
         if not stats or int(stats[3]):
             return self.fail('aac: missing statistics or command error')
         print(f'aac: {stats[0]}', flush=True)
+        if int(stats[5]):
+            return self.fail('aac: video entered the extended FFT path')
         if self.a.only == 'aac':
             if not int(stats[1]) or not int(stats[4]):
                 return self.fail('aac: missing forced DSP activity')

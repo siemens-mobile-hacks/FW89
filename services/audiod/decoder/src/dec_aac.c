@@ -37,6 +37,7 @@
 
 struct aac {
 	const PV_AAC_Transforms *transforms;
+	bool urgent;
 	bool mp4;
 	bool adif;
 	uint8_t lead; /* ADIF: the first byte of a block, without its last bit */
@@ -190,7 +191,7 @@ static int decode_block(struct aac *s) {
 	s->ext.pOutputBuffer = s->out;
 	s->ext.pOutputBuffer_plus = &s->out[2048];
 	s->ext.repositionFlag = false;
-	s->ext.transforms = s->transforms;
+	s->ext.transforms = s->urgent ? NULL : s->transforms;
 	int e = PVMP4AudioDecodeFrame(&s->ext, s->mem);
 	uint32_t used = (uint32_t)s->ext.inputBufferUsedLength;
 	s->au_used = used > s->au_len - s->au_used ? s->au_len : s->au_used + used;
@@ -607,9 +608,12 @@ const struct dec_backend dec_backend_m4a = {
         .close = aac_close,
 };
 
-static PV_AAC_Transforms dsp;
+static PV_AAC_Transforms dsp, feed;
 
 void dec_aac_dsp_init(dec_aac_rotate rotate, dec_aac_fft fft) {
+	/* The extended FFT round trips can interrupt the video soundtrack.
+	 * Keep forced feeds on the bounded pre-rotation path. */
+	feed.rotate = rotate;
 	dsp.rotate = rotate;
 	/* Extra transfers are expensive. Only enable the extended path on request. */
 	dsp.post = fft ? rotate : NULL;
@@ -621,12 +625,12 @@ static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_p
 		return DEC_ERR_UNSUPPORTED;
 	int ret = p->format == TAGS_FMT_M4A ? m4a_open(state, rd, p) : aac_open(state, rd, p);
 	if (ret == DEC_OK)
-		((struct aac *)state)->transforms = &dsp;
+		((struct aac *)state)->transforms = p->feed ? &feed : &dsp;
 	return ret;
 }
 
 static void aac_urgent(void *state, bool low) {
-	((struct aac *)state)->transforms = low ? NULL : &dsp;
+	((struct aac *)state)->urgent = low;
 }
 
 const struct dec_backend dec_backend_aac_dsp = {

@@ -34,7 +34,7 @@ then `/card/fw89-test.cfg`. Reboot after changing the value.
 | --- | --- |
 | 0 | Disable FW89 DSP codecs and interpolation |
 | 1 or omitted | Automatic filter on feeds, DSP decoders for files |
-| 2 | Also request DSP decoders for feeds, retaining runtime fallback |
+| 2 | Also request DSP decoders for feeds, retaining runtime fallback. AAC feeds use pre-rotation only |
 
 ## Implementation
 
