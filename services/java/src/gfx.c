@@ -184,6 +184,30 @@ static void cross(int ax, int ay, int bx, int by, double yc, double span[2]) {
 		span[1] = x;
 }
 
+/* At a pixel centre y+1/2, the edge crosses x. Compute ceil(x-1/2) for the
+ * left boundary and floor(x-1/2) for the right, including exact half pixels.
+ * With coordinates in [-8192,8192], both products and their sum fit int32. */
+static inline void cross_int(int ax, int ay, int bx, int by, int y, int *lo, int *hi) {
+	if ((y < ay) == (y < by))
+		return;
+	int den = 2 * (by - ay);
+	int num = (2 * ax - 1) * (by - ay) + (2 * (y - ay) + 1) * (bx - ax);
+	if (den < 0) {
+		den = -den;
+		num = -num;
+	}
+	int q = num / den, r = num % den;
+	int left = q + (r > 0), right = q - (r < 0);
+	if (left < *lo)
+		*lo = left;
+	if (right > *hi)
+		*hi = right;
+}
+
+static inline bool small(int n) {
+	return (unsigned)n + 8192u <= 16384u;
+}
+
 void gfx_triangle(int32_t *px, int scan, const struct gfx_clip *clip, int x1, int y1, int x2,
         int y2, int x3, int y3, uint32_t argb) {
 	int ymin = y1 < y2 ? y1 : y2, ymax = y1 > y2 ? y1 : y2;
@@ -192,17 +216,28 @@ void gfx_triangle(int32_t *px, int scan, const struct gfx_clip *clip, int x1, in
 	/* Rows and columns outside the clip draw nothing, so they are not visited. */
 	if (ymin < clip->y0)
 		ymin = clip->y0;
-	if (ymax > clip->y1 - 1)
-		ymax = clip->y1 - 1;
-	for (int y = ymin; y <= ymax; y++) {
-		double yc = y + 0.5;
-		double span[2] = {DBL_MAX, -DBL_MAX};
-		cross(x1, y1, x2, y2, yc, span);
-		cross(x2, y2, x3, y3, yc, span);
-		cross(x3, y3, x1, y1, yc, span);
-		if (span[0] > span[1])
-			continue;
-		double lo = ceil(span[0] - 0.5), hi = floor(span[1] - 0.5);
+	if (ymax > clip->y1)
+		ymax = clip->y1;
+	bool fast = small(x1) && small(y1) && small(x2) && small(y2) && small(x3) && small(y3);
+	for (int y = ymin; y < ymax; y++) {
+		int lo, hi;
+		if (fast) {
+			lo = 8193;
+			hi = -8193;
+			cross_int(x1, y1, x2, y2, y, &lo, &hi);
+			cross_int(x2, y2, x3, y3, y, &lo, &hi);
+			cross_int(x3, y3, x1, y1, y, &lo, &hi);
+		} else {
+			double yc = y + 0.5;
+			double span[2] = {DBL_MAX, -DBL_MAX};
+			cross(x1, y1, x2, y2, yc, span);
+			cross(x2, y2, x3, y3, yc, span);
+			cross(x3, y3, x1, y1, yc, span);
+			if (span[0] > clip->x1 - 0.5 || span[1] < clip->x0 + 0.5)
+				continue;
+			lo = span[0] <= clip->x0 ? clip->x0 : (int)ceil(span[0] - 0.5);
+			hi = span[1] >= clip->x1 ? clip->x1 - 1 : (int)floor(span[1] - 0.5);
+		}
 		if (lo < clip->x0)
 			lo = clip->x0;
 		if (hi > clip->x1 - 1)
@@ -210,7 +245,7 @@ void gfx_triangle(int32_t *px, int scan, const struct gfx_clip *clip, int x1, in
 		if (lo > hi)
 			continue;
 		uint32_t *d = (uint32_t *)px + (size_t)y * scan;
-		for (int x = (int)lo; x <= (int)hi; x++)
+		for (int x = lo; x <= hi; x++)
 			d[x] = argb;
 	}
 }
