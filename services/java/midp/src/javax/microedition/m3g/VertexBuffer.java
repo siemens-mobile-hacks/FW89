@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.m3g;
 
-import java.util.Vector;
-
 public class VertexBuffer extends Object3D {
 	VertexArray positions, normals, colors;
 	float posScale = 1f;
@@ -30,13 +28,14 @@ public class VertexBuffer extends Object3D {
 		return v;
 	}
 
-	void references(Vector out) {
-		super.references(out);
-		ref(out, positions);
-		ref(out, normals);
-		ref(out, colors);
+	int references(Object3D[] out) {
+		int n = super.references(out);
+		n = ref(out, n, positions);
+		n = ref(out, n, normals);
+		n = ref(out, n, colors);
 		for (int i = 0; i < texcoords.length; i++)
-			ref(out, texcoords[i]);
+			n = ref(out, n, texcoords[i]);
+		return n;
 	}
 
 	boolean animatable(int property) {

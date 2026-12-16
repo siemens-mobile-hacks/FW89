@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.m3g;
 
-import java.util.Vector;
-
 public class Appearance extends Object3D {
 	static final int UNITS = 2;
 
@@ -28,14 +26,15 @@ public class Appearance extends Object3D {
 		return a;
 	}
 
-	void references(Vector out) {
-		super.references(out);
-		ref(out, compositing);
-		ref(out, fog);
-		ref(out, polygon);
-		ref(out, material);
+	int references(Object3D[] out) {
+		int n = super.references(out);
+		n = ref(out, n, compositing);
+		n = ref(out, n, fog);
+		n = ref(out, n, polygon);
+		n = ref(out, n, material);
 		for (int i = 0; i < UNITS; i++)
-			ref(out, textures[i]);
+			n = ref(out, n, textures[i]);
+		return n;
 	}
 
 	public void setLayer(int layer) {

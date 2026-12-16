@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.m3g;
 
-import java.util.Vector;
-
 public class Mesh extends Node {
 	VertexBuffer vertices;
 	IndexBuffer[] submeshes;
@@ -35,13 +33,14 @@ public class Mesh extends Node {
 		return m;
 	}
 
-	void references(Vector out) {
-		super.references(out);
-		ref(out, vertices);
+	int references(Object3D[] out) {
+		int n = super.references(out);
+		n = ref(out, n, vertices);
 		for (int i = 0; i < submeshes.length; i++) {
-			ref(out, submeshes[i]);
-			ref(out, appearances[i]);
+			n = ref(out, n, submeshes[i]);
+			n = ref(out, n, appearances[i]);
 		}
+		return n;
 	}
 
 	public Appearance getAppearance(int index) {

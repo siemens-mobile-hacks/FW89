@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.m3g;
 
-import java.util.Vector;
-
 public class Background extends Object3D {
 	public static final int BORDER = 32;
 	public static final int REPEAT = 33;
@@ -32,9 +30,10 @@ public class Background extends Object3D {
 		return b;
 	}
 
-	void references(Vector out) {
-		super.references(out);
-		ref(out, image);
+	int references(Object3D[] out) {
+		int n = super.references(out);
+		n = ref(out, n, image);
+		return n;
 	}
 
 	boolean animatable(int property) {

@@ -22,10 +22,15 @@ public class Group extends Node {
 			g.addChild((Node) ((Node) children.elementAt(i)).dup());
 	}
 
-	void references(Vector out) {
-		super.references(out);
-		for (int i = 0; i < children.size(); i++)
-			out.addElement(children.elementAt(i));
+	int references(Object3D[] out) {
+		int n = super.references(out);
+		int count = children.size();
+		if (out != null) {
+			for (int i = 0; i < count; i++)
+				out[n + i] = (Object3D) children.elementAt(i);
+		}
+		n += count;
+		return n;
 	}
 
 	void alignTree(Node reference) {

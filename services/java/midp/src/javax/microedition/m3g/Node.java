@@ -284,8 +284,4 @@ public abstract class Node extends Transformable {
 	public int getScope() {
 		return scope;
 	}
-
-	void references(Vector out) {
-		super.references(out);
-	}
 }
