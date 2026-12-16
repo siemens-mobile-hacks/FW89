@@ -144,6 +144,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			case AUDIOD_REQ_TONE:
 			case AUDIOD_REQ_MIDI:
 			case AUDIOD_REQ_FEED:
+			case AUDIOD_REQ_SRT:
 				return -EBUSY;
 		}
 	}
@@ -243,6 +244,8 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			return player_beep(s->pl, m->u.value);
 		case AUDIOD_REQ_TONE:
 			return player_tone(s->pl, m->u.value);
+		case AUDIOD_REQ_SRT:
+			return player_srt(s->pl, m->u.value);
 		case AUDIOD_REQ_MIDI: {
 			const struct player_midi opt = {.start_ms = m->u.midi.start_ms,
 			        .play = m->u.midi.play != 0,

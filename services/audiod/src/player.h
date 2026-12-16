@@ -39,6 +39,9 @@ struct player_out_ops {
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
 	int (*key_click)(void *ctx);
+	/* A stock SRT tone (doc/hw/srt.md): value AUDIOD_SRT() with the route's volume step in bits
+	 * 20-27; 0 stops the tone. NULL: -ENOSYS. Called from the output thread, without the lock. */
+	int (*srt)(void *ctx, uint32_t value);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };
@@ -99,6 +102,8 @@ int player_set_output(struct player *p, unsigned int output);
 int player_beep(struct player *p, unsigned int id);
 /* tone: AUDIOD_REQ_TONE's value (AUDIOD_TONE()). */
 int player_tone(struct player *p, uint32_t tone);
+/* A stock SRT tone: AUDIOD_SRT()'s value; 0 stops it. */
+int player_srt(struct player *p, uint32_t value);
 
 /* MIDI data as the current track (Java's players); the player keeps a copy. loops 0 or 1: once,
  * -1: for ever. level 0-100 scales the synth (VolumeControl), under the media volume. */

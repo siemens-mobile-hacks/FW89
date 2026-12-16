@@ -119,12 +119,24 @@ int audio_cmd(int argc, char *argv[]) {
 	} else if (!strcmp(sub, "beep") && argc > 2) {
 		m.u.value = (uint32_t)strtoul(argv[2], NULL, 10);
 		err = audiod_client_call(b, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value), NULL, TIMEOUT_MS);
+	} else if (!strcmp(sub, "srt")) {
+		/* A stock SRT tone (doc/hw/srt.md): `srt N [TARGET]` plays tone N (1..) to the target
+		 * (1 DSP, 2 DSP and ringer, 3 ringer), `srt stop` ends it. */
+		if (argc > 2 && !strcmp(argv[2], "stop"))
+			m.u.value = 0;
+		else if (argc > 2 && atoi(argv[2]) > 0)
+			m.u.value = AUDIOD_SRT((uint32_t)atoi(argv[2]), argc > 3 ? atoi(argv[3]) : 3);
+		else {
+			printf("audio: usage: fw89 audio srt N [1|2|3]|stop\n");
+			return -1;
+		}
+		err = audiod_client_call(b, AUDIOD_REQ_SRT, &m, sizeof(m.u.value), NULL, TIMEOUT_MS);
 	} else if (!strcmp(sub, "unplug-pause") && argc > 2) {
 		m.u.options.pause_on_unplug = (uint8_t)atoi(argv[2]);
 		err = audiod_client_call(b, AUDIOD_REQ_OPTIONS, &m, sizeof(m.u.options), NULL, TIMEOUT_MS);
 	} else {
 		printf("audio: usage: fw89 audio status|stats [reset]|lines|play PATH [MS]|open PATH [MS]|"
-		       "next PATH|resume|pause|stop|seek MS|vol 0-%u|eq NAME [G0..G4]|beep ID|"
+		       "next PATH|resume|pause|stop|seek MS|vol 0-%u|eq NAME [G0..G4]|beep ID|srt N [T]|stop|"
 		       "unplug-pause 0|1\n",
 		        AUDIOD_VOLUME_MAX);
 		return -1;
