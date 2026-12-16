@@ -69,6 +69,39 @@ TRX clock skew shutdowns respectively. This does not establish why
 the MSC missed the acknowledgement. The test still requires receipt,
 the original Sent entry and recovery of both after reboot.
 
+### SAPI 3 timing on the receiving S75
+
+With SieGSM c340a40 and both new debug images, run the paired test
+alone on a disposable two-cell network.
+
+```sh
+third_party/siegsm/test/emu/gsmnet_sms.py --no-build --name incall-ack1 --report --trace-pcu --trace-meas
+```
+
+Watch `build/run/incall-ack1-s75/serial.log` and
+`build/gsmnet/logs/{bts1,msc,supervisor}.log` together. The 2026-12-16
+run sampled appended lines every 200 ms of host time. The table gives
+GSM frame numbers from the S75 and approximate host seconds since
+launch for the matching BTS 1 clock-skew shutdown and MSC failure.
+
+| Last downlink I frame | RR control 61 | Uplink I control 60 | SDCCH confirmations | BTS shutdown / failed attempt |
+|---|---|---|---|---|
+| 9763 | 9766 | 9771 | 9782, 9833 | 67.57 s / 1 |
+| 14353 | 14356 | 14360 | 14372, 14423 | 90.04 s / 3 |
+| 18433 | 18436 | 18440 | 18452, 18503 | 110.11 s / 5 |
+
+The handset issued both uplink requests. Each time it advanced only
+four or five GSM frames between them. The first pair of console lines
+appeared 1.01 host seconds apart and the third pair 0.81 seconds apart.
+The frame, mid and commit late counters stayed at zero. A channel
+confirmation follows the scheduled fourth burst and cannot establish
+reception by the BTS. In all three cases the ACCH loss counter started
+falling at the shutdown, within the polling resolution. The handset
+retried with control 70 and lost SAPI 3. EL71 retained its Sent entry
+without receiving the requested report. This isolates a local network
+clock failure in the acknowledgement window. It does not identify the
+source of the host delay or prove delivery on a stable link.
+
 ### Named sender run
 
 Run `gsmnet_sms.py --no-build --named` on the local two-cell network.
