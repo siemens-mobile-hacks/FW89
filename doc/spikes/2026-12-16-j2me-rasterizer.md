@@ -174,3 +174,122 @@ combination of multiplication. No Float.floatToIntBits differences.
 A combined lane replay displayed 162 frames in 11,276 ms (14.3 fps)
 while Java submitted 241 writes. Displayed rate and application render
 rate diverge once the display consumes fewer frames than submitted.
+
+## Follow-up lane runs and interpolation
+
+Four further control/quarter-arc pairs completed the lane sequence.
+The controls showed 11.5, 11.6, 11.6 and 9.9 displayed fps. The arc
+trial showed 14.2, 14.0, 14.2 and 14.3. None of these eight launches
+reproduced the marking fault. A second combined run displayed 162
+frames and submitted 243 writes in 11,381 ms.
+
+R15 samples in the combined immediate scene put 199 in triangle and
+308 in modulated_span. The world scene put 214 in triangle, 132 in
+m3g_background and 102 in modulated_span. Triangle setup rebuilt
+values for unused and constant channels on each row. Keep a list of
+varying channels per triangle, resetting depth even if constant because
+the depth offset modifies it. A second specialization passes a constant
+texture count through the perspective subdivision code for the
+single-modulate case. The last segment needs no endpoint division
+when only one pixel remains.
+
+| Experiment | Image | Immediate fps | World fps |
+| --- | --- | --- | --- |
+| Combined through matrices | `10e10c4fa044` | 10.3 | 12.7 |
+| Active and constant channels | `29777ce94fa3` | 11.0 | 13.5 |
+| Also specialize single modulated segments | `14cce03e5570` | 12.7 | 13.9 |
+| Reuse scaled rows alone | `f1cc2300769e` | 10.2 | 12.9 |
+| All three, including one-pixel shortcut | `83c0ede27945` | 11.9 | 14.2 |
+
+An equivalent active-list probe got 11.0/13.8. Active-list only
+gave 10.8/13.1, constant channels only 10.9/13.3. A short-segment
+reciprocal table with exact remainder correction gave 11.4/13.9
+with the active list. After specializing segments it gave 12.1/13.9,
+below the simpler version. Keeping the segment specialization in a
+separate function gave 12.4/14.1 and grew the image by 128 bytes.
+These are single emulator trials and small differences may reflect
+code placement. All scene hashes matched. The final image also passed
+java_m3g and displayed 155 bowling frames with 256 Java writes over
+11,327 ms.
+
+For a scaled background, reuse the preceding row only when it samples
+the same source row and the source is distinct. The world scene uses
+an 8 × 8 repeating image with a 16 × 16 crop at 128 × 128. The separate
+background probe fell from 2,330 to 2,000 ms. Scaled rows took 370/370
+ms vs 490/480. Leaving the helper inline gave 2,040 ms and forcing it
+inline gave 2,090 ms. The pixel hash stayed -251849712. The sanitized
+random background comparison and the new destination-alpha test passed.
+
+Besides the 50,000 scanline comparisons, a temporary C differential
+test seeded with 0x5fee3b ran 50,000 randomized projected triangles
+against the combined control. Cases include zero, one and two textures,
+perspective, flat and varying colors, degenerate and clipped triangles,
+fog, depth, alpha and blending. Address and undefined-behavior sanitizers
+passed. Color and depth buffers on 36 × 23 targets retained SHA-256
+`c82df75a0b24807b09c869e14bad97f84d60acb5e54e70b19b927b1f303da120`.
+
+## NuttX rebuild discovery
+
+Real Football 2007 (`bbdfa5013063`) at team selection put 348 of 2,000
+samples in __udivmoddi4 and 182 in JVMScheduler::wake_up_timed_out_sleepers.
+The incremental EL71 export underlying the controls in this note had
+retained a scheduler object built with -Os before the Make.defs change
+in 56ac4e33. Changing the flags refreshed the export but left the old
+object in its build tree. The module's DW_AT_producer and a call to
+__aeabi_ldivmod confirmed this. The above comparisons all reused the
+same object, including the variants labelled as combined.
+
+76481750 hashes Make.defs with NuttX configuration inputs. Building
+the existing tree without forcing a clean rebuild selected a fresh tree
+and the regenerated clock_systime_timespec object recorded -Os -O2.
+Its ARM code uses UMULL at offsets 0x44 and 0x78, with no division call.
+
+The fresh export passed its integrity check and a second call reused
+it. To isolate timing, relink the same EL71 archives, replacing only
+clock_systime_timespec.o in libsched.a. On the [clock probe](2026-12-16-j2me-runtime.md#clock-reads)
+the old object (`9b6222b9ca8c`) took 320/300/300/290/300 ms and the
+rebuilt object (`f349ae58d0b6`) took 190/200/190/200/190 ms. In team
+selection __udivmoddi4 fell from 329 samples out of 2,000 to outside
+the top 14. Both runs showed 8.3 fps on this paced menu.
+
+## Skeletal animation
+
+The game identified as Dragon_3D (`f9dd0ce7c25e`, Dragon & Dracula 3D)
+reached the moving platforms and rings over a winter landscape. After
+1,400 startup samples, wait five seconds and press center five times
+at two-second intervals. All tests below used the same underlying
+scheduler object as the earlier rendering comparisons. Check screenshots
+because loading time and how far the character progresses can vary.
+One compiler trace mapped 392 samples to Mat.fromQuat, 303 to
+Mat.invert, 208 to Mat.mul and 126 to Transformable.composite. This was
+after the Java matrix changes. A separate counter showed 204 bone ranges
+per geometry call with only 22 distinct node/rest pairs. None of the
+182 repeated pairs were adjacent. The deepest hierarchy had 11 nodes.
+
+| Trial | Displayed frames | Window ms | Displayed fps |
+| --- | --- | --- | --- |
+| Through matrices | 15 / 16 | 11,278 / 11,314 | 1.3 / 1.4 |
+| Through specialized perspective segments | 17 / 14 | 11,324 / 11,170 | 1.5 / 1.2 |
+| Also share one inverse per mesh | 23 / 19 | 11,516 / 11,163 | 1.9 / 1.7 |
+| Share inverse and cache ancestors | 36 / 36 | 11,767 / 11,195 | 3.0 / 3.2 |
+| Only reuse repeated bindings | 39 | 11,399 | 3.4 |
+| Reuse bindings and share inverse | 43 | 11,282 | 3.8 |
+| Combine all three | 49 | 11,242 | 4.3 |
+| Also share immutable rest data (`0c9fd55be7d7`) | 50 | 11,314 | 4.4 |
+
+The bounded search happens on addTransform. A match requires the same
+node and the same rest matrix (including zero signs). Ranges and weights
+remain separate. The pose holds one local transform per ancestor depth,
+only until this geometry call returns. Multiplication still goes from
+the bone upwards. Custom subclasses can override getTransformTo, so
+the optimized dispatch only applies to plain Group bones.
+
+The new host check compares geometry to an overriding subclass across
+several poses and a detached bone. It covers deeper-than-initial paths,
+shared and distinct rest poses on the same node, duplicate(), singular
+meshes and custom method dispatch. The four M3G scene hashes matched
+at 11.9 immediate and 14.3 world fps. With the corrected scheduler object
+and a longer lead-in (12 s wait, seven center presses and 5 s wait),
+the unoptimized skinning build (`f349ae58d0b6`) displayed 17 frames
+in 11,248 ms versus 49 in 11,342 ms (`60281ad3d1c2`), 1.5 to 4.3 fps.
+Other games and menus do not necessarily have this bone distribution.

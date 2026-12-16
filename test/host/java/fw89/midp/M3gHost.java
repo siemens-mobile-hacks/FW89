@@ -14,6 +14,7 @@ public class M3gHost {
 	public static void main(String[] args) throws Exception {
 		System.load(args[0]);
 		matrices();
+		javax.microedition.m3g.SkinningChecks.check();
 		final String jar = args[1];
 		Thread vm = new Thread() {
 			public void run() {

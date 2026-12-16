@@ -7,14 +7,25 @@ import fw89.m3g.Render;
 
 public class SkinnedMesh extends Mesh {
 	Group skeleton;
+	/* Custom bone classes can override getTransformTo. */
+	private boolean groupBones = true;
 	/* Per addTransform(): the bone, its weight, its vertices, and the inverse of the bone's
 	   transform to this mesh when it was added (its rest pose). */
 	final Vector bones = new Vector();
 
 	static final class Bone {
-		Node node;
-		int weight, first, count;
-		final float[] restInv = new float[16];
+		final Node node;
+		final int weight, first, count, reuse;
+		final float[] restInv;
+
+		Bone(Node node, int weight, int first, int count, float[] restInv, int reuse) {
+			this.node = node;
+			this.weight = weight;
+			this.first = first;
+			this.count = count;
+			this.restInv = restInv;
+			this.reuse = reuse;
+		}
 	}
 
 	public SkinnedMesh(VertexBuffer vertices, IndexBuffer[] submeshes, Appearance[] appearances,
@@ -42,15 +53,11 @@ public class SkinnedMesh extends Mesh {
 		Group sk = (Group) skeleton.dup();
 		SkinnedMesh m = new SkinnedMesh(vertices, submeshes, appearances, sk);
 		copyTo(m);
+		m.groupBones = groupBones;
 		for (int i = 0; i < bones.size(); i++) {
 			Bone b = (Bone) bones.elementAt(i);
-			Bone c = new Bone();
-			c.node = find(sk, skeleton, b.node);
-			c.weight = b.weight;
-			c.first = b.first;
-			c.count = b.count;
-			System.arraycopy(b.restInv, 0, c.restInv, 0, 16);
-			m.bones.addElement(c);
+			m.bones.addElement(new Bone(find(sk, skeleton, b.node), b.weight, b.first, b.count,
+			        b.restInv, b.reuse));
 		}
 		return m;
 	}
@@ -99,16 +106,34 @@ public class SkinnedMesh extends Mesh {
 			throw new IllegalArgumentException();
 		if (firstVertex < 0 || firstVertex + numVertices > 65535)
 			throw new IndexOutOfBoundsException();
-		Bone b = new Bone();
-		b.node = bone;
-		b.weight = weight;
-		b.first = firstVertex;
-		b.count = numVertices;
 		Transform t = new Transform();
 		bone.getTransformTo(this, t);
-		if (!Mat.invert(b.restInv, t.m))
-			Mat.identity(b.restInv);
-		bones.addElement(b);
+		float[] rest = new float[16];
+		if (!Mat.invert(rest, t.m))
+			Mat.identity(rest);
+		if (!"javax.microedition.m3g.Group".equals(bone.getClass().getName()))
+			groupBones = false;
+		int reuse = groupBones ? matchingBone(bone, rest) : -1;
+		if (reuse >= 0)
+			rest = ((Bone) bones.elementAt(reuse)).restInv;
+		bones.addElement(new Bone(bone, weight, firstVertex, numVertices, rest, reuse));
+	}
+
+	/* Separate vertex ranges can have the same binding. Limit the search
+	 * at load time, and check the rest pose too, including signed zeros. */
+	private int matchingBone(Node node, float[] rest) {
+		int n = bones.size();
+		next: for (int i = n - 1; i >= 0 && i >= n - 64; i--) {
+			Bone b = (Bone) bones.elementAt(i);
+			if (b.node != node)
+				continue;
+			for (int j = 0; j < 16; j++) {
+				if (Float.floatToIntBits(b.restInv[j]) != Float.floatToIntBits(rest[j]))
+					continue next;
+			}
+			return i;
+		}
+		return -1;
 	}
 
 	public void getBoneTransform(Node bone, Transform transform) {
@@ -161,6 +186,65 @@ public class SkinnedMesh extends Mesh {
 		return count;
 	}
 
+	/* A pose lives for one geometry call. Keep one local transform per
+	 * hierarchy depth, so adjacent bones can reuse common ancestors.
+	 * Multiplying from the bone upwards retains Node.toRoot's rounding. */
+	private final class Pose {
+		private final Node root;
+		private float[] inverse;
+		private Node[] path = new Node[16];
+		private float[][] local = new float[16][];
+		private final float[] first = new float[16];
+		private final float[] second = new float[16];
+
+		Pose() {
+			Node n = SkinnedMesh.this;
+			while (n.parent != null)
+				n = n.parent;
+			root = n;
+		}
+
+		void relative(Node bone, float[] out) {
+			int depth = 0;
+			Node top = bone;
+			while (top.parent != null) {
+				top = top.parent;
+				depth++;
+			}
+			if (top != root) {
+				Mat.identity(out);
+				return;
+			}
+			if (inverse == null) {
+				inverse = new float[16];
+				toRoot(inverse);
+				if (!Mat.invert(inverse, inverse))
+					throw new ArithmeticException();
+			}
+			if (depth >= path.length) {
+				path = new Node[depth + 1];
+				local = new float[depth + 1][];
+			}
+			float[] current = null;
+			for (Node n = bone; n != null; n = n.parent, depth--) {
+				if (path[depth] != n) {
+					path[depth] = n;
+					if (local[depth] == null)
+						local[depth] = new float[16];
+					n.composite(local[depth]);
+				}
+				if (current == null) {
+					current = local[depth];
+				} else {
+					float[] next = current == first ? second : first;
+					Mat.mul(next, local[depth], current);
+					current = next;
+				}
+			}
+			Mat.mul(out, inverse, current);
+		}
+	}
+
 	/* Each bone's matrix, applied to the raw positions: (256 / scale) B (scale p + bias),
 	   B = the bone's transform to this mesh now times its inverse at rest. */
 	Geom geometry() {
@@ -168,6 +252,7 @@ public class SkinnedMesh extends Mesh {
 		if (bones.size() == 0 || g.pos == null)
 			return g;
 		int nb = bones.size();
+		Pose pose = groupBones && nb > 1 ? new Pose() : null;
 		float[] mats = new float[(nb + 1) * 12];
 		int[] ranges = new int[nb * 3];
 		Transform t = new Transform();
@@ -181,12 +266,18 @@ public class SkinnedMesh extends Mesh {
 		float k = sc != 0f ? 256f / sc : 0f;
 		for (int i = 0; i < nb; i++) {
 			Bone bone = (Bone) bones.elementAt(i);
-			if (!bone.node.getTransformTo(this, t))
-				Mat.identity(t.m);
-			Mat.mul(b, t.m, bone.restInv);
-			Mat.mul(b, b, s);
-			for (int j = 0; j < 12; j++)
-				mats[i * 12 + j] = b[j] * k;
+			if (groupBones && bone.reuse >= 0) {
+				System.arraycopy(mats, bone.reuse * 12, mats, i * 12, 12);
+			} else {
+				if (pose != null)
+					pose.relative(bone.node, t.m);
+				else if (!bone.node.getTransformTo(this, t))
+					Mat.identity(t.m);
+				Mat.mul(b, t.m, bone.restInv);
+				Mat.mul(b, b, s);
+				for (int j = 0; j < 12; j++)
+					mats[i * 12 + j] = b[j] * k;
+			}
 			ranges[i * 3] = bone.first;
 			ranges[i * 3 + 1] = bone.count;
 			ranges[i * 3 + 2] = bone.weight;
