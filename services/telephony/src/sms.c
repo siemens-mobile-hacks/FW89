@@ -125,7 +125,8 @@ static int init(void) {
 	return 0;
 }
 
-static int insert(struct telephony_sms *msg, unsigned max_parts) {
+static int insert(struct telephony_sms *msg, unsigned max_parts, bool report) {
+	static uint8_t next_ref = 1;
 	int rc = init();
 	if (rc < 0)
 		return rc;
@@ -140,7 +141,13 @@ static int insert(struct telephony_sms *msg, unsigned max_parts) {
 	total_parts = rc;
 	sent_parts = 0;
 	strcpy(destination, msg->number);
+	for (unsigned i = 0; i < total_parts; i++) {
+		outgoing[i].reference = next_ref + i;
+		outgoing[i].request_report = report;
+	}
 	rc = sms_book_submit(msg, outgoing, total_parts);
+	if (rc >= 0)
+		next_ref += total_parts;
 	if (rc >= 0)
 		newest = msg->id;
 	if (rc < 0)
@@ -286,6 +293,11 @@ int telephony_sms_send(const char *number, const char *text, uint32_t *id) {
 }
 
 int telephony_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id) {
+	return telephony_sms_submit_report(number, text, max_parts, false, id);
+}
+
+int telephony_sms_submit_report(const char *number, const char *text, unsigned max_parts,
+        bool report, uint32_t *id) {
 	struct telephony_sms msg = {.state = TELEPHONY_SMS_SENDING};
 	if (!id || !number || !*number || strlen(number) > 20 || !text || !*text)
 		return -EINVAL;
@@ -308,7 +320,7 @@ int telephony_sms_submit(const char *number, const char *text, unsigned max_part
 	time_t now = time(NULL);
 	msg.time = now > 0 ? (uint32_t)now : 0;
 	pthread_mutex_lock(&lock);
-	rc = sending ? -EBUSY : insert(&msg, max_parts);
+	rc = sending ? -EBUSY : insert(&msg, max_parts, report);
 	if (rc == 0) {
 		rc = osmo_l23_sms_send(msg.id, number, outgoing);
 		if (rc < 0) {

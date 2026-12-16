@@ -39,8 +39,8 @@ a complete temporary file and the usual safefile recovery, so they need
 space for another copy of the mailbox. The entire file is held in RAM only
 during initial indexing and updates. Reading one message fetches its slots.
 
-The network callback supplies no SMSC number, so new records carry the
-address type with no SMSC digits. Incoming timestamps use UTC. SUBMIT
+Incoming records preserve the service centre address from the network.
+Locally encoded records carry the address type with no SMSC digits. Incoming timestamps use UTC. SUBMIT
 has no send timestamp. FW89 keeps ordering, time and error information in
 optional checksummed `/data/sms/NN.idx` files matched to the slot contents.
 Losing a hint can lose this extra information. Existing v1 `NN.msg` files
@@ -51,8 +51,16 @@ GSM-7 and UCS-2 text can be read, including alphanumeric originators.
 Complete, unambiguous concatenations up to 480 UTF-8 bytes display as one
 message. Reading or deleting one affects every constituent slot. Missing
 or ambiguous parts and larger groups stay separate. EMS attachments and
-formatting are not rendered. Text handling does not add multipart sending,
-SIM storage or network delivery reports.
+formatting are not rendered. Outgoing multipart messages use one SUBMIT slot per part.
+SIM storage remains separate work.
+
+Each outgoing part carries its own TP-MR and the selected TP-SRR flag.
+A received SMS-STATUS-REPORT occupies a separate unread slot with the
+original TPDU. The display uses the recipient, discharge time, decimal
+reference and hexadecimal TP-ST. Only 00 means confirmed delivery.
+Codes 20–3F indicate ongoing retries and 40–7F indicate failure.
+Other values retain their exact code without claiming delivery.
+Optional user data stays in the slot and is not displayed.
 
 ## Checks
 
@@ -66,3 +74,11 @@ and all 100 on S66. This counted slots without exporting text or numbers.
 The upstream parser independently read synthetic FW89 incoming Cyrillic
 and outgoing GSM-7 extension text and their folder flags. These are host
 checks. They do not verify stock firmware accepting edits or real RF.
+
+## Delivery report evidence
+
+The EL71v45 Ghidra project contains separate per-message request and
+confirmation strings at A109A9A4, A109B3A0 and A109B3D4. A109B174
+identifies a delivery report display. This establishes the stock UI
+option only. Report storage above is an FW89 decision. The wire format
+comes from [TS 23.040 §§9.2.2.3 and 9.2.3.15](https://www.etsi.org/deliver/etsi_ts/123000_123099/123040/05.03.00_60/ts_123040v050300p.pdf#page=61).

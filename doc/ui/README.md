@@ -651,6 +651,9 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
 
 - The first row starts a text SMS or resumes the draft. Centre edits the phone number or text.
   Use `*` for symbols, including a leading `+`. The number allows 20 characters including the sign.
+- Centre on the third row toggles Delivery report for this draft. It starts off.
+  The network may return a separate report for each part. Reports show the recipient,
+  reference and status code. They can be read and deleted. Reply is unavailable.
 - The counter shows GSM 7-bit units out of 160, or UCS-2 characters out of 70 for text such as
   Cyrillic. Some GSM symbols take two units. Longer texts use up to 152 GSM units or 66
   UCS-2 characters per part, within 480 UTF-8 bytes. A two-unit symbol stays in one part.
@@ -662,7 +665,7 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
   read. Centre or Options offers Reply (New SMS for outgoing messages) and Delete.
   A sender name, including one made entirely of digits, has no reply address.
   Deletion requires confirmation. Sent means the SMS centre accepted the message.
-  Delivery to the recipient is unconfirmed. A failure stops the sequence. Earlier parts may
+  Only a Delivered report confirms receipt by the destination phone. A failure stops the sequence. Earlier parts may
   already have arrived. An interrupted send is never retried on restart.
 
 ### Browser

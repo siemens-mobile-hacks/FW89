@@ -2,6 +2,7 @@
 /* SMS.dat holds 176-byte SIM-style SMS records with a two-byte slot marker.
  * Only touch known text messages. Other records may belong to stock applications. */
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -132,6 +133,49 @@ static int body(const uint8_t *p, unsigned available, unsigned udl, uint8_t dcs,
 	return siegsm_sms_decode(dcs, udl, p, bytes, out->text);
 }
 
+/* TS 23.040 9.2.2.3. TP-MR can wrap or be reused after reboot.
+ * Keep the report independent, including the exact status and discharge time. */
+static int status_report(const uint8_t *p, size_t len, bool padded, struct telephony_sms *out) {
+	if (len < 4 || !p[2] || p[2] > 20 || (p[0] & 0x20)) /* SMS-COMMAND report */
+		return -EINVAL;
+	size_t addr_end = 4 + (p[2] + 1u) / 2;
+	size_t end = addr_end + 15; /* TP-SCTS, TP-DT and TP-ST */
+	if (len < end || address(p + 2, out))
+		return -EINVAL;
+	out->time = timestamp(p + addr_end + 7);
+	uint8_t st = p[end - 1];
+	if (len > end && !(padded && p[end] == 0xff)) {
+		uint8_t pi = p[end++], dcs = 0;
+		if (pi & 0xf8)
+			return -ENOTSUP;
+		if (pi & 1)
+			end++;
+		if (pi & 2) {
+			if (end >= len)
+				return -EINVAL;
+			dcs = p[end++];
+		}
+		if (pi & 4) {
+			if (end >= len)
+				return -EINVAL;
+			unsigned udl = p[end++];
+			if (dcs != 0 && dcs != 4 && dcs != 8)
+				return -ENOTSUP;
+			size_t bytes = dcs ? udl : (udl * 7 + 7) / 8;
+			if (bytes > 140)
+				return -EINVAL;
+			end += bytes;
+		}
+	}
+	if (end > len || (!padded && end != len))
+		return -EINVAL;
+	out->state = st == 0 ? TELEPHONY_SMS_DELIVERED :
+	        st >= 0x20 && st < 0x40 ? TELEPHONY_SMS_REPORT_PENDING :
+	        st >= 0x40 && st < 0x80 ? TELEPHONY_SMS_REPORT_FAILED : TELEPHONY_SMS_REPORT_OTHER;
+	snprintf(out->text, sizeof(out->text), "TP-MR %u  TP-ST %02X", p[1], st);
+	return 0;
+}
+
 int sms_dat_decode(const uint8_t *slot, struct telephony_sms *out, struct sms_parts *parts) {
 	*out = (struct telephony_sms){0};
 	*parts = (struct sms_parts){0};
@@ -143,6 +187,10 @@ int sms_dat_decode(const uint8_t *slot, struct telephony_sms *out, struct sms_pa
 	bool submit = flag >= 5;
 	const uint8_t *p = slot + 4 + slot[3];
 	uint8_t first = *p++;
+	if (!submit && (first & 3) == 2) {
+		out->unread = flag == 3;
+		return status_report(p - 1, slot + SMS_DAT_RECORD - (p - 1), true, out);
+	}
 	if ((first & 3) != (unsigned)submit)
 		return -ENOTSUP;
 	if (submit)
@@ -171,7 +219,22 @@ int sms_dat_decode(const uint8_t *slot, struct telephony_sms *out, struct sms_pa
 int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uint8_t *tpdu,
         size_t len, struct telephony_sms *msg, struct sms_parts *parts) {
 	if (!sca || !sca_len || sca_len > 12 || !tpdu || len < 3 ||
-	        len > SMS_DAT_RECORD - 4 - sca_len || !tpdu[1] || tpdu[1] > 20)
+	        len > SMS_DAT_RECORD - 4 - sca_len)
+		return -EINVAL;
+	if ((tpdu[0] & 3) == 2) {
+		*msg = (struct telephony_sms){.unread = true};
+		*parts = (struct sms_parts){0};
+		int rc = status_report(tpdu, len, false, msg);
+		if (rc)
+			return rc;
+		sms_dat_clear(slot);
+		slot[2] = 3;
+		slot[3] = sca_len;
+		memcpy(slot + 4, sca, sca_len);
+		memcpy(slot + 4 + sca_len, tpdu, len);
+		return 0;
+	}
+	if (!tpdu[1] || tpdu[1] > 20)
 		return -EINVAL;
 	size_t pid = 3 + (tpdu[1] + 1) / 2;
 	if (len < pid + 10)
@@ -210,9 +273,9 @@ int sms_dat_part(uint8_t *slot, const struct telephony_sms *msg, const struct si
 	uint8_t *p = slot + 3;
 	*p++ = 1; /* no SMSC supplied for a locally encoded record */
 	*p++ = 0x81;
-	*p++ = (submit ? 0x11 : 4) | (data->udhi ? 0x40 : 0);
+	*p++ = (submit ? (data->request_report ? 0x31 : 0x11) : 4) | (data->udhi ? 0x40 : 0);
 	if (submit)
-		*p++ = 0;
+		*p++ = data->reference;
 	*p++ = (uint8_t)digits;
 	*p++ = international ? 0x91 : 0x81;
 	for (unsigned i = 0; i < digits; i++) {

@@ -9,8 +9,12 @@
 enum fw89_sms_state {
 	FW89_SMS_INBOX,
 	FW89_SMS_SENDING,
-	FW89_SMS_SENT, /* accepted by the SMS centre, no recipient delivery receipt */
+	FW89_SMS_SENT, /* accepted by the SMS centre, recipient status arrives separately */
 	FW89_SMS_FAILED,
+	FW89_SMS_DELIVERED,
+	FW89_SMS_REPORT_PENDING,
+	FW89_SMS_REPORT_FAILED,
+	FW89_SMS_REPORT_OTHER,
 };
 
 struct fw89_sms {
@@ -31,6 +35,10 @@ int fw89_sms_length(const char *text, unsigned *used, unsigned *limit);
  * the user, then pass that count as max_parts. The original send accepts one. */
 int fw89_sms_parts(const char *text);
 int fw89_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id);
+/* Request a separate SMS-STATUS-REPORT for each transmitted part.
+ * Reports are independent mailbox items. The original send stays SENT. */
+int fw89_sms_submit_report(const char *number, const char *text, unsigned max_parts,
+        bool report, uint32_t *id);
 int fw89_sms_send(const char *number, const char *text, uint32_t *id);
 /* 1 for an alphanumeric address (even a name made of digits), 0 for a
  * numeric or legacy address, negative errno for a missing record or error. */

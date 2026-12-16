@@ -119,7 +119,11 @@ int fw89_sms_get(unsigned index, struct fw89_sms *out) {
 		return err;
 	static const uint8_t states[] = {[TELEPHONY_SMS_INBOX] = FW89_SMS_INBOX,
 	        [TELEPHONY_SMS_SENDING] = FW89_SMS_SENDING, [TELEPHONY_SMS_SENT] = FW89_SMS_SENT,
-	        [TELEPHONY_SMS_FAILED] = FW89_SMS_FAILED};
+	        [TELEPHONY_SMS_FAILED] = FW89_SMS_FAILED,
+	        [TELEPHONY_SMS_DELIVERED] = FW89_SMS_DELIVERED,
+	        [TELEPHONY_SMS_REPORT_PENDING] = FW89_SMS_REPORT_PENDING,
+	        [TELEPHONY_SMS_REPORT_FAILED] = FW89_SMS_REPORT_FAILED,
+	        [TELEPHONY_SMS_REPORT_OTHER] = FW89_SMS_REPORT_OTHER};
 	out->id = msg.id;
 	out->time = msg.time;
 	out->error = msg.error;
@@ -144,6 +148,11 @@ int fw89_sms_parts(const char *text) {
 
 int fw89_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id) {
 	return telephony_sms_submit(number, text, max_parts, id);
+}
+
+int fw89_sms_submit_report(const char *number, const char *text, unsigned max_parts,
+        bool report, uint32_t *id) {
+	return telephony_sms_submit_report(number, text, max_parts, report, id);
 }
 
 int fw89_sms_send(const char *number, const char *text, uint32_t *id) {
@@ -184,6 +193,12 @@ int fw89_sms_parts(const char *text) {
 int fw89_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id) {
 	(void)max_parts;
 	return fw89_sms_send(number, text, id);
+}
+
+int fw89_sms_submit_report(const char *number, const char *text, unsigned max_parts,
+        bool report, uint32_t *id) {
+	(void)report;
+	return fw89_sms_submit(number, text, max_parts, id);
 }
 
 int fw89_sms_send(const char *number, const char *text, uint32_t *id) {

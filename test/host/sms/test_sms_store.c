@@ -167,6 +167,13 @@ static void first(void) {
 	assert(last.data[6] == 2); /* reboot before the second ACK */
 	telephony_sms_publish((struct bus *)&id);
 	assert(notifications == 4);
+	const uint8_t sca[] = {0x91, 0x21};
+	const uint8_t report[] = {2, 255, 4, 0x91, 0x01, 0x10,
+	        0x62, 0x21, 0x61, 0x21, 0x30, 0x40, 0,
+	        0x62, 0x21, 0x61, 0x21, 0x30, 0x50, 0, 0,
+	        7, 0, 4, 2, 0xab, 0xcd}; /* TP-PI, PID, DCS, UDL, two bytes */
+	assert(receive(sca, sizeof(sca), report, sizeof(report) - 1) == -EINVAL);
+	assert(!receive(sca, sizeof(sca), report, sizeof(report)));
 	assert(rename(SMS_DAT_PATH, SMS_DAT_PATH ".tmp") == 0);
 }
 
@@ -184,6 +191,7 @@ static void outgoing_parts(void) {
 	assert(!telephony_sms_get(0, &m) && m.id == id && !strcmp(text, m.text));
 	assert(telephony_sms_get(1, &m) == -ENOENT);
 	for (unsigned i = 1; i <= 4; i++) {
+		assert(!last.request_report);
 		assert(last.udhi && last.dcs == 8 && last.data[5] == 4 && last.data[6] == i);
 		assert(!telephony_sms_get(0, &m) && m.state == TELEPHONY_SMS_SENDING);
 		assert(telephony_sms_delete(id) == -EBUSY);
@@ -204,6 +212,47 @@ static void outgoing_parts(void) {
 	assert(!strcmp(text, m.text) && !telephony_sms_delete(id));
 }
 
+static void reports(void) {
+	const uint8_t sca[] = {0x91, 0x21, 0x43};
+	uint8_t pdu[] = {2, 0, 4, 0x91, 0x01, 0x10,
+	        0x62, 0x21, 0x61, 0x21, 0x30, 0x40, 0,
+	        0x62, 0x21, 0x61, 0x21, 0x30, 0x50, 0, 0, 0};
+	struct telephony_sms m;
+	uint32_t id;
+	char text[162];
+	memset(text, 't', 161);
+	text[161] = 0;
+	tx = radio = true;
+	assert(!telephony_sms_submit_report("+1001", text, 2, true, &id));
+	assert(last.request_report);
+	pdu[1] = last.reference;
+	result(id, 0);
+	assert(last.request_report && last.reference == (uint8_t)(pdu[1] + 1));
+	result(id, 0);
+	for (unsigned n = 0; n < sizeof(pdu) - 1; n++)
+		assert(receive(sca, sizeof(sca), pdu, n) < 0);
+	pdu[21] = 4;
+	assert(receive(sca, sizeof(sca), pdu, sizeof(pdu)) == -EINVAL);
+	pdu[21] = 0;
+	const uint8_t statuses[] = {0, 0x21, 0x40, 0x60, 1, 2};
+	const uint8_t states[] = {TELEPHONY_SMS_DELIVERED, TELEPHONY_SMS_REPORT_PENDING,
+	        TELEPHONY_SMS_REPORT_FAILED, TELEPHONY_SMS_REPORT_FAILED,
+	        TELEPHONY_SMS_REPORT_OTHER, TELEPHONY_SMS_REPORT_OTHER};
+	for (unsigned i = 0; i < sizeof(statuses); i++) {
+		pdu[20] = statuses[i];
+		if (i == 1)
+			pdu[1] = last.reference;
+		assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu) - (i % 2)));
+		assert(!telephony_sms_get(0, &m) && m.state == states[i] && m.unread && m.time);
+		assert(!strcmp(m.number, "+1001") && strstr(m.text, "TP-ST"));
+		assert(!telephony_sms_read(m.id));
+		assert(!telephony_sms_get(0, &m) && !m.unread);
+		assert(!telephony_sms_delete(m.id));
+		assert(!telephony_sms_get(0, &m) && m.id == id && m.state == TELEPHONY_SMS_SENT);
+	}
+	assert(!telephony_sms_delete(id));
+}
+
 int main(void) {
 	char path[] = "store-XXXXXX";
 	assert(mkdtemp(path) && chdir(path) == 0);
@@ -217,6 +266,9 @@ int main(void) {
 	int status;
 	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
 	struct telephony_sms m;
+	assert(!telephony_sms_get(0, &m) && m.state == TELEPHONY_SMS_DELIVERED && m.unread);
+	assert(!strcmp(m.number, "+1001") && !strcmp(m.text, "TP-MR 255  TP-ST 00"));
+	assert(!telephony_sms_delete(m.id));
 	assert(telephony_sms_get(0, &m) == 0 && m.state == TELEPHONY_SMS_FAILED && m.error == -EINTR);
 	assert(strlen(m.text) == 161 && strspn(m.text, "z") == 161 && !submitted);
 	assert(telephony_sms_get(1, &m) == 0 && m.state == TELEPHONY_SMS_FAILED && m.error == 22);
@@ -234,6 +286,7 @@ int main(void) {
 	multipart();
 	packed_sender();
 	outgoing_parts();
+	reports();
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("full", &payload) == 0);
 	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)

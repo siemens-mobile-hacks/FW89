@@ -21,7 +21,8 @@ struct messages {
 	struct fw89_sms opened;
 	char number[21], text[481], confirm[64];
 	unsigned parts;
-	bool replyable;
+	bool replyable, report;
+	char report_text[128];
 };
 
 static const char *failure(int err) {
@@ -42,6 +43,10 @@ static const char *status(uint8_t state, bool unread) {
 		case FW89_SMS_INBOX: return fw89_tr(unread ? "messages.unread" : "messages.inbox");
 		case FW89_SMS_SENDING: return fw89_tr("messages.sending");
 		case FW89_SMS_SENT: return fw89_tr("messages.sent");
+		case FW89_SMS_DELIVERED: return fw89_tr("messages.delivered");
+		case FW89_SMS_REPORT_PENDING: return fw89_tr("messages.retrying");
+		case FW89_SMS_REPORT_FAILED: return fw89_tr("messages.undelivered");
+		case FW89_SMS_REPORT_OTHER: return fw89_tr("messages.report");
 		default: return fw89_tr("messages.failed");
 	}
 }
@@ -125,6 +130,11 @@ static bool body_done(fw89_screen *s, const char *text, const char **why) {
 static void compose_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct messages *m = fw89_screen_ctx(s);
 	r->flags = FW89_ROW_KV | FW89_ROW_DATA2;
+	if (i == 2) {
+		r->label = fw89_tr("messages.report");
+		r->sub = fw89_tr(m->report ? "messages.report_on" : "messages.report_off");
+		return;
+	}
 	r->label = fw89_tr(i ? "messages.text" : "messages.to");
 	const char *value = i ? m->text : m->number;
 	r->sub = *value ? value : fw89_tr("messages.enter");
@@ -133,12 +143,18 @@ static void compose_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void compose_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_ctx(s);
 	fw89_title(s, fw89_tr("messages.write"));
-	fw89_list(s, 2, FW89_ROW_DOUBLE, compose_row, *m->number ? 1 : 0);
+	fw89_list(s, 3, FW89_ROW_DOUBLE, compose_row, *m->number ? 1 : 0);
 	fw89_softkeys(s, fw89_tr("messages.send"), FW89_ICON_PENCIL_SIMPLE, fw89_tr("ui.back"));
 }
 
 static void edit(fw89_screen *s, unsigned i) {
 	struct messages *m = fw89_screen_ctx(s);
+	if (i == 2) {
+		m->report = !m->report;
+		fw89_screen_rebuild(s);
+		fw89_list_set_focus(s, i);
+		return;
+	}
 	struct fw89_editor_def e = {.title = fw89_tr(i ? "messages.text" : "messages.to"),
 	        .text = i ? m->text : m->number, .max = i ? 480 : 20, .digits = !i,
 	        .done = i ? body_done : number_done, .count = i ? body_count : NULL};
@@ -150,12 +166,13 @@ static void send_confirmed(fw89_screen *s, bool yes) {
 		return;
 	struct messages *m = fw89_screen_ctx(s);
 	uint32_t id;
-	int err = fw89_sms_submit(m->number, m->text, m->parts, &id);
+	int err = fw89_sms_submit_report(m->number, m->text, m->parts, m->report, &id);
 	if (err) {
 		fw89_toast(failure(err), FW89_ICON_WARNING);
 		return;
 	}
 	m->number[0] = m->text[0] = 0;
+	m->report = false;
 	fw89_screen_pop(s);
 	refresh(m, id);
 }
@@ -206,6 +223,7 @@ static void reply(fw89_screen *s, bool yes) {
 	if (!yes)
 		return;
 	struct messages *m = fw89_screen_ctx(s);
+	m->report = false;
 	strcpy(m->number, m->opened.number);
 	m->text[0] = 0;
 	fw89_screen_pop(s);
@@ -240,7 +258,8 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	const char *items[] = {fw89_tr(m->opened.state == FW89_SMS_INBOX ? "messages.reply"
 	                                                               : "messages.write"),
 	        fw89_tr("messages.delete")};
-	m->replyable = valid_number(m->opened.number) && fw89_sms_named(m->opened.id) == 0;
+	m->replyable = m->opened.state < FW89_SMS_DELIVERED && valid_number(m->opened.number) &&
+	        fw89_sms_named(m->opened.id) == 0;
 	unsigned first = m->replyable ? 0 : 1;
 	fw89_sheet(s, fw89_tr("ui.options"), items + first, 2 - first, 0, choice);
 	return true;
@@ -249,7 +268,13 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 static void view_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_ctx(s);
 	fw89_title_data(s, m->opened.number);
-	fw89_textview(s, m->opened.text);
+	if (m->opened.state >= FW89_SMS_DELIVERED) {
+		snprintf(m->report_text, sizeof(m->report_text), "%s\n%.48s",
+		        status(m->opened.state, false), m->opened.text);
+		fw89_textview(s, m->report_text);
+	} else {
+		fw89_textview(s, m->opened.text);
+	}
 	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 

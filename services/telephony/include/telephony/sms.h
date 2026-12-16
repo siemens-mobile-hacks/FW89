@@ -9,8 +9,12 @@
 enum telephony_sms_state {
 	TELEPHONY_SMS_INBOX,
 	TELEPHONY_SMS_SENDING,
-	TELEPHONY_SMS_SENT, /* network service centre acknowledged, no recipient delivery receipt */
+	TELEPHONY_SMS_SENT, /* network service centre acknowledged, recipient status arrives separately */
 	TELEPHONY_SMS_FAILED,
+	TELEPHONY_SMS_DELIVERED,
+	TELEPHONY_SMS_REPORT_PENDING,
+	TELEPHONY_SMS_REPORT_FAILED,
+	TELEPHONY_SMS_REPORT_OTHER,
 };
 
 struct telephony_sms {
@@ -34,6 +38,10 @@ int telephony_sms_length(const char *text, unsigned *used, unsigned *limit);
  * the user, then pass that count as max_parts. The original send accepts one. */
 int telephony_sms_parts(const char *text);
 int telephony_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id);
+/* Request a separate SMS-STATUS-REPORT for each transmitted part.
+ * Reports are independent mailbox items. The original send stays SENT. */
+int telephony_sms_submit_report(const char *number, const char *text, unsigned max_parts,
+        bool report, uint32_t *id);
 int telephony_sms_send(const char *number, const char *text, uint32_t *id);
 /* 1 for an alphanumeric address (even a name made of digits), 0 for a
  * numeric or legacy address, negative errno for a missing record or error. */

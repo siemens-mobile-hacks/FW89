@@ -56,3 +56,15 @@ The paired A5/0 attempt ended with cause 27 before S75 rang. The earlier
 log shows two Packet Paging Requests ignored by RLC/MAC, with no decoded
 identity in the log. The later PACCH handoff is tracked separately in
 [the GSM gap list](../research/gsm-gap-list.md#35-circuit-paging-while-a-packet-channel-is-active).
+
+### Delivery report run
+
+With both debug images and siegsm 66a103f, run
+`third_party/siegsm/test/emu/gsmnet_sms.py --no-build --report` on the
+isolated two-cell network. EL71 showed Sent and S75 stored the exact text.
+The single MSC database row had status_rep_req=1, msg_ref=1,
+deliver_attempts=5 and sent=NULL. There was no report row. The EL71
+timed out waiting for TP-ST 00. BTS 0 and 1 logged three and four
+TRX clock skew shutdowns respectively. This does not establish why
+the MSC missed the acknowledgement. The test still requires receipt,
+the original Sent entry and recovery of both after reboot.

@@ -11,7 +11,16 @@ States: **fixed** (changed, with a test that fails without it), **partial**, **o
 
 ## Current results on gsm-closure
 
-### Latest checks with siegsm 356ef45
+### Optional SMS delivery reports with siegsm 66a103f
+
+Both debug images built. Four SMS host suites passed, including request
+flags, reference wrap, report decoding and mailbox recovery. The live
+`gsmnet_sms.py --no-build --report` run confirmed TP-SRR and TP-MR 1 at
+the MSC and exact text on S75. No return report was generated before
+timeout. Live receipt and reboot verification remain open. See the
+[network trace](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#delivery-report-run).
+
+### Checks with siegsm 356ef45
 
 Both debug images built. The linked EL71 and S75 binaries contain the
 packet capability, page receiver and RR handoff. All 34 selected host
@@ -99,7 +108,7 @@ Each one starts the network itself and must run alone (the network's ports are f
 | 15 | Speech: the emulator's microphone is silent, so no call carries sound | – | – | blocked in the emulator ([microphone-input-silent](../emu-gaps/2026-12-06-microphone-input-silent.md)); the physical microphone and earpiece need the owner |
 | 16 | AMR calls drop in the emulator on the stock phones too | – | – | blocked in the emulator ([amr-call-radio-link-timeout](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)) |
 | 17 | TCH reassignment used the requested slot when undoing the old offset. L1 now tracks the applied slot through release and cancels pending restarts on shutdown. | `l1_tch.c`, `test_l1_tch` | The host test failed before the fix on a move from TN2 to TN5. It now passes that move, same-slot restart, cancellation and immediate shutdown. | partial, live in-call reassignment untested |
-| 18 | Point-to-point SMS | sms_dat.c, sms_book.c, l23_sms.c | GSM-7 and UCS-2 through both stores | Host tests cover multipart send and receive, named senders, partial failures and reboot. Consent bounds the segment count. Live results below. EF-SMS, status reports and live alphanumeric sender validation remain open. |
+| 18 | Point-to-point SMS | sms_dat.c, sms_book.c, l23_sms.c | GSM-7 and UCS-2 through both stores | Host tests cover multipart send and receive, named senders, partial failures and reboot. Consent bounds the segment count. Live results below. Optional status reports use separate mailbox entries per part. EF-SMS and live alphanumeric sender validation remain open. |
 | 19 | The S75 sends invalid measurement reports on unciphered channels | – | – | blocked in the emulator ([s75-tch-measurements-invalid](../emu-gaps/2026-12-06-s75-tch-measurements-invalid.md)); FW89's reports are its own |
 
 ## New gaps found in the second pass (2026-12-15)

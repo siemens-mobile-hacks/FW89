@@ -161,7 +161,11 @@ RP memory capacity exceeded. An interrupted pending send becomes failed
 at next startup without resubmitting. The telephony status thread publishes
 the changed id. See `services/telephony/include/telephony/sms.h` for the
 UTF-8 API. Existing radio, registration and transmit checks still apply.
-The network path still lacks delivery reports and EF-SMS. Incoming
+Use `fw89_sms_submit_report` for optional per-part delivery reports.
+The debug command `fw89 sms send-report NUMBER TEXT` requests one for a
+single part. Run `gsmnet_sms.py --report` to check the request at the MSC,
+the returning status and persistence across reboot. EF-SMS remains open.
+Incoming
 alphanumeric addresses are display names and cannot be used for replies.
 The debug-only `fw89 sms send2 NUMBER TEXT` permits up to two segments.
 Use `gsmnet_sms.py --multipart` for both directions and reboot checks.

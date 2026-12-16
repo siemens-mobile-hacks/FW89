@@ -569,6 +569,11 @@ stream. Layer 1 runs from ordinary IRQs as in the stock (no FIQ needed for idle)
 feasible from the facts gathered; access is mapped up to the PA ramp, packet and traffic modes only
 as far as the DSP command wrappers.
 
+**SMS reports, 2026-12-16.** Delivery reports are optional per draft and
+requested for each segment. Store each report separately because an
+eight-bit message reference wraps and can repeat after restart. Keep
+Sent tied to the service centre acknowledgement. See [SMS.dat](sms-dat.md).
+
 **Implementation update, 2026-12-16.** User GSM-off and shutdown request
 IMSI detach while L1 still runs. The worker allows up to three seconds
 before stopping the radio. A missing network cannot hold shutdown indefinitely.

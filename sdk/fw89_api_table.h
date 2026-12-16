@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 229
+#define FW89_API_COUNT 230
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -244,6 +244,7 @@ struct fw89_api {
 	int (*fw89_sms_parts)(const char *text);
 	int (*fw89_sms_submit)(const char *number, const char *text, unsigned max_parts, uint32_t *id);
 	int (*fw89_sms_named)(uint32_t id);
+	int (*fw89_sms_submit_report)(const char *number, const char *text, unsigned max_parts, bool report, uint32_t *id);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -480,4 +481,5 @@ struct fw89_api {
 		fw89_sms_parts, \
 		fw89_sms_submit, \
 		fw89_sms_named, \
+		fw89_sms_submit_report, \
 	}
