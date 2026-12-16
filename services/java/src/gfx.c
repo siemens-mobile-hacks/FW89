@@ -347,24 +347,50 @@ static void cross(int ax, int ay, int bx, int by, double yc, double span[2]) {
 		span[1] = x;
 }
 
-/* At a pixel centre y+1/2, the edge crosses x. Compute ceil(x-1/2) for the
- * left boundary and floor(x-1/2) for the right, including exact half pixels.
- * With coordinates in [-8192,8192], both products and their sum fit int32. */
-static inline void cross_int(int ax, int ay, int bx, int by, int y, int *lo, int *hi) {
+/* At pixel centre y+1/2 represent x-1/2 as q + rem/den, with
+ * 0 <= rem < den. Step by dx/dy each row, carrying the fraction.
+ * For coordinates in [-8192,8192] even the first clipped row fits int32. */
+struct crossing {
+	int den, q, rem, step, inc;
+};
+
+static void cross_int(struct crossing *e, int ax, int ay, int bx, int by,
+        int y, int *lo, int *hi) {
 	if ((y < ay) == (y < by))
 		return;
-	int den = 2 * (by - ay);
-	int num = (2 * ax - 1) * (by - ay) + (2 * (y - ay) + 1) * (bx - ax);
-	if (den < 0) {
-		den = -den;
-		num = -num;
+	if (!e->den) {
+		int dy = by - ay, dx = bx - ax;
+		int num = (2 * ax - 1) * dy + (2 * (y - ay) + 1) * dx;
+		if (dy < 0) {
+			dy = -dy;
+			num = -num;
+			dx = -dx;
+		}
+		e->den = 2 * dy;
+		e->q = num / e->den;
+		e->rem = num % e->den;
+		if (e->rem < 0) {
+			e->rem += e->den;
+			e->q--;
+		}
+		e->step = dx / dy;
+		e->inc = 2 * (dx % dy);
+		if (e->inc < 0) {
+			e->inc += e->den;
+			e->step--;
+		}
 	}
-	int q = num / den, r = num % den;
-	int left = q + (r > 0), right = q - (r < 0);
+	int left = e->q + (e->rem != 0);
 	if (left < *lo)
 		*lo = left;
-	if (right > *hi)
-		*hi = right;
+	if (e->q > *hi)
+		*hi = e->q;
+	e->q += e->step;
+	e->rem += e->inc;
+	if (e->rem >= e->den) {
+		e->rem -= e->den;
+		e->q++;
+	}
 }
 
 static inline bool small(int n) {
@@ -381,15 +407,16 @@ void gfx_triangle(int32_t *px, int scan, const struct gfx_clip *clip, int x1, in
 		ymin = clip->y0;
 	if (ymax > clip->y1)
 		ymax = clip->y1;
+	struct crossing edges[3] = {0};
 	bool fast = small(x1) && small(y1) && small(x2) && small(y2) && small(x3) && small(y3);
 	for (int y = ymin; y < ymax; y++) {
 		int lo, hi;
 		if (fast) {
 			lo = 8193;
 			hi = -8193;
-			cross_int(x1, y1, x2, y2, y, &lo, &hi);
-			cross_int(x2, y2, x3, y3, y, &lo, &hi);
-			cross_int(x3, y3, x1, y1, y, &lo, &hi);
+			cross_int(&edges[0], x1, y1, x2, y2, y, &lo, &hi);
+			cross_int(&edges[1], x2, y2, x3, y3, y, &lo, &hi);
+			cross_int(&edges[2], x3, y3, x1, y1, y, &lo, &hi);
 		} else {
 			double yc = y + 0.5;
 			double span[2] = {DBL_MAX, -DBL_MAX};
