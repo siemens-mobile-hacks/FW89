@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "m3g.h"
+#include "m3g_fixed.h"
 
 #define W 96
 #define H 128
@@ -686,9 +687,23 @@ static void test_clip(void) {
 	CHECK(c > 500 && d * 100 <= c * 2, "%d of %d pixels differ", d, c);
 }
 
+static void test_reciprocals(void) {
+	const uint64_t n = (uint64_t)1 << 61;
+	uint32_t seed = 3;
+	for (uint32_t i = 32768; i <= 65535; i++) {
+		CHECK(span_reciprocal(i) == UINT32_MAX / i, "perspective divisor %u", i);
+		uint32_t base = i << 15;
+		seed = 1664525u * seed + 1013904223u;
+		uint32_t d[] = {base, base + 1, base + (seed & 32767), base + 32766, base + 32767};
+		for (int j = 0; j < 5; j++)
+			CHECK(reciprocal61(d[j]) == n / d[j], "normalized divisor %u", d[j]);
+	}
+}
+
 int main(int argc, char **argv) {
 	if (argc > 1)
 		outdir = argv[1];
+	test_reciprocals();
 	test_gouraud();
 	test_clear();
 	test_depth();

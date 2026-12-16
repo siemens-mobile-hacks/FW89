@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "m3g.h"
+#include "m3g_fixed.h"
 
 #define GUARD 4  /* the guard band: x and y up to 4 viewports from the centre need no clipping */
 #define SPAN  16 /* pixels between exact perspective divisions */
@@ -178,9 +179,9 @@ static uint32_t norm14(int64_t x, int64_t y, int64_t z, int32_t out[3], int *sh)
 	z = shr64(z, s);
 	uint64_t ss = (uint64_t)(x * x) + (uint64_t)(y * y) + (uint64_t)(z * z);
 	uint32_t len = isqrt64(ss);
-	if (len == 0)
-		len = 1;
-	uint64_t r = ((uint64_t)1 << 60) / len;
+	/* Scaling the largest component into [2^29, 2^30] keeps the
+	   length between 2^29 and sqrt(3) * 2^30. */
+	uint32_t r = len < (1u << 30) ? reciprocal61(len << 1) : reciprocal61(len) >> 1;
 	out[0] = (int32_t)((x * (int64_t)r) >> 46);
 	out[1] = (int32_t)((y * (int64_t)r) >> 46);
 	out[2] = (int32_t)((z * (int64_t)r) >> 46);
@@ -391,7 +392,7 @@ static void project(const struct ctx *c, struct rv *v) {
 		w = 1;
 	int e = 31 - clz32((uint32_t)w);
 	uint32_t wn = (uint32_t)w << (30 - e);
-	uint32_t inv = (uint32_t)(((uint64_t)1 << 61) / wn);
+	uint32_t inv = reciprocal61(wn);
 	int sh = 15 + e;
 	int32_t xr = (int32_t)(((int64_t)v->c[0] * inv) >> sh);
 	int32_t yr = (int32_t)(((int64_t)v->c[1] * inv) >> sh);
@@ -882,7 +883,7 @@ struct rcp {
 static struct rcp rcp_make(uint64_t a) {
 	int b = bits64(a) - 1;
 	uint32_t an = b >= 30 ? (uint32_t)(a >> (b - 30)) : (uint32_t)(a << (30 - b));
-	struct rcp r = {(int64_t)(((uint64_t)1 << 60) / an), 30 + b};
+	struct rcp r = {reciprocal61(an) >> 1, 30 + b};
 	return r;
 }
 
@@ -1045,7 +1046,7 @@ static inline void put(const struct pix *P, uint32_t *dst, int r, int g, int b, 
 	*dst = o;
 }
 
-/* 1/oow as r * 2^-sh: one 32-bit division (16 bits of precision) for all the coordinates. */
+/* 1/oow as r * 2^-sh: one 16-bit reciprocal for all the coordinates. */
 struct prcp {
 	uint32_t r;
 	int sh;
@@ -1056,7 +1057,7 @@ static inline struct prcp prcp_make(uint32_t oow, int tsh) {
 	if (oow == 0)
 		return p;
 	int n = clz32(oow);
-	p.r = 0xffffffffu / ((oow << n) >> 16);
+	p.r = span_reciprocal((oow << n) >> 16);
 	p.sh = 48 - n - tsh;
 	return p;
 }
