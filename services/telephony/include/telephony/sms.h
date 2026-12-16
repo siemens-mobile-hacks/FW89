@@ -30,7 +30,14 @@ int telephony_sms_length(const char *text, unsigned *used, unsigned *limit);
 /* Queuing a send requires both user permission to transmit and registration.
  * The number is up to 20 digits including an optional leading + in the length.
  * On success *id identifies the pending message. */
+/* Explicit multipart submission. Count first, confirm the number of SMS with
+ * the user, then pass that count as max_parts. The original send accepts one. */
+int telephony_sms_parts(const char *text);
+int telephony_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id);
 int telephony_sms_send(const char *number, const char *text, uint32_t *id);
+/* 1 for an alphanumeric address (even a name made of digits), 0 for a
+ * numeric or legacy address, negative errno for a missing record or error. */
+int telephony_sms_named(uint32_t id);
 int telephony_sms_get(unsigned index, struct telephony_sms *out); /* -ENOENT at end */
 int telephony_sms_read(uint32_t id); /* mark read */
 int telephony_sms_delete(uint32_t id);

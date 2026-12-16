@@ -81,6 +81,14 @@ int fw89_telephony_call_clear(void) {
 	return call_request(TELEPHONY_CALL_CLEAR, NULL);
 }
 
+int fw89_telephony_hold(void) {
+	return call_request(TELEPHONY_CALL_HOLD, NULL);
+}
+
+int fw89_telephony_retrieve(void) {
+	return call_request(TELEPHONY_CALL_RETRIEVE, NULL);
+}
+
 int fw89_telephony_dtmf(const char *digits) {
 	return call_request(TELEPHONY_CALL_DTMF, digits);
 }
@@ -126,6 +134,18 @@ int fw89_sms_length(const char *text, unsigned *used, unsigned *limit) {
 	return telephony_sms_length(text, used, limit);
 }
 
+int fw89_sms_named(uint32_t id) {
+	return telephony_sms_named(id);
+}
+
+int fw89_sms_parts(const char *text) {
+	return telephony_sms_parts(text);
+}
+
+int fw89_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id) {
+	return telephony_sms_submit(number, text, max_parts, id);
+}
+
 int fw89_sms_send(const char *number, const char *text, uint32_t *id) {
 	return telephony_sms_send(number, text, id);
 }
@@ -149,6 +169,21 @@ int fw89_sms_length(const char *text, unsigned *used, unsigned *limit) {
 	(void)used;
 	(void)limit;
 	return -ENOSYS;
+}
+
+int fw89_sms_named(uint32_t id) {
+	(void)id;
+	return -ENOSYS;
+}
+
+int fw89_sms_parts(const char *text) {
+	(void)text;
+	return -ENOSYS;
+}
+
+int fw89_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id) {
+	(void)max_parts;
+	return fw89_sms_send(number, text, id);
 }
 
 int fw89_sms_send(const char *number, const char *text, uint32_t *id) {

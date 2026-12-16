@@ -25,9 +25,20 @@ shot alerting
 status call=active callms=5000
 expect call
 shot active
+key 2
+saw dtmf 2
+key star
+saw dtmf *
+key hash
+saw dtmf #
+key soft_left
+saw hold
 status call=held callms=65000
 expect call
 shot held
+key 3
+key soft_left
+saw retrieve
 status call=active callms=120000
 expect call
 key soft_right                # End

@@ -1319,6 +1319,18 @@ static void test_service(void) {
 	ui = bus_open(BUS_EP_UI, 0);
 	st = status(ui);
 	CHECK(st.volume == 3 && st.eq == AUDIOD_EQ_CUSTOM && st.output == AUDIOD_OUT_SPEAKER);
+	/* Releasing an idle call must not start a zero-rate PCM stream.
+	 * Wait for a second route to bracket the output thread's idle pass. */
+	unsigned idle_starts = fo.starts;
+	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(voice_running());
+	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(!voice_running());
+	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(voice_running());
+	CHECK(fo.starts == idle_starts);
+	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(!voice_running());
 	/* A connected call preempts PCM and keeps media out until release. */
 	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
 	WAIT_UNTIL(fo.running);

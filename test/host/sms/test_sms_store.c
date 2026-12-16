@@ -17,6 +17,80 @@
 
 static l23_sms_receive_fn receive;
 static l23_sms_result_fn result;
+static unsigned submitted;
+static struct siegsm_sms_data last;
+
+static int deliver_text(const char *text, unsigned stamp) {
+	struct telephony_sms msg = {.state = TELEPHONY_SMS_INBOX, .time = stamp, .number = "1000"};
+	uint8_t slot[SMS_DAT_RECORD];
+	strcpy(msg.text, text);
+	assert(!sms_dat_encode(slot, &msg));
+	unsigned bytes = slot[11] ? slot[19] : (slot[19] * 7u + 7) / 8;
+	return receive(slot + 4, 1, slot + 5, 15 + bytes);
+}
+
+static void multipart(void) {
+	struct telephony_sms msg;
+	uint8_t sca[] = {0x91, 0x21};
+	uint8_t pdu[] = {0x40, 4, 0x81, 1, 0, 0, 8, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                 8, 5, 0, 3, 7, 2, 2, 0, 'B'};
+	for (size_t n = 0; n < sizeof(pdu); n++)
+		assert(receive(sca, sizeof(sca), pdu, n) == -EINVAL);
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu)));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "B"));
+	pdu[20] = 1;
+	pdu[22] = 'A';
+	sca[1]++;
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu)));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "A"));
+	uint32_t other = msg.id;
+	sca[1]--;
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu)));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "AB") && msg.unread);
+	assert(!telephony_sms_read(msg.id));
+	assert(!telephony_sms_get(0, &msg) && !msg.unread);
+	assert(!telephony_sms_delete(msg.id));
+	assert(!telephony_sms_get(0, &msg) && msg.id == other);
+	assert(!telephony_sms_delete(other));
+	assert(telephony_sms_get(0, &msg) == -ENOENT);
+}
+static void packed_sender(void) {
+	struct telephony_sms msg;
+	struct siegsm_sms_data sender;
+	assert(!siegsm_sms_encode("BANK", &sender));
+	uint8_t sca[] = {0x91, 0x21};
+	uint8_t pdu[] = {0x40, 7, 0xd0, 0, 0, 0, 0, 0, 0, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                 8, 5, 0, 3, 7, 2, 2, 'B' << 1, 0};
+	memcpy(pdu + 3, sender.data, 4);
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu) - 1));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.number, "BANK") && !strcmp(msg.text, "B"));
+	pdu[22] = 1;
+	pdu[23] = 'A' << 1;
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu) - 1));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "AB"));
+	assert(!telephony_sms_delete(msg.id));
+
+	/* An alphanumeric sender consisting of four digits is still a distinct
+	 * address from those digits sent with a national phone number TON. */
+	assert(!siegsm_sms_encode("1000", &sender));
+	memcpy(pdu + 3, sender.data, 4);
+	memcpy(pdu + 16, (uint8_t[]){9, 6, 8, 4, 0, 7, 2, 1, 'X'}, 9);
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu)));
+	uint8_t numeric[] = {0x40, 4, 0xa1, 1, 0, 0, 0, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                     9, 6, 8, 4, 0, 7, 2, 2, 'Z'};
+	assert(!receive(sca, sizeof(sca), numeric, sizeof(numeric)));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "Z"));
+	uint32_t other = msg.id;
+	assert(telephony_sms_named(other) == 0);
+	pdu[23] = 2;
+	pdu[24] = 'Y';
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu)));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "XY") && !strcmp(msg.number, "1000"));
+	assert(telephony_sms_named(msg.id) == 1);
+	assert(!telephony_sms_delete(msg.id));
+	assert(telephony_sms_named(msg.id) == -ENOENT);
+	assert(!telephony_sms_delete(other));
+}
 static bool tx, radio;
 static unsigned notifications;
 
@@ -34,13 +108,17 @@ int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *
 	return 0;
 }
 
-void osmo_l23_sms_callbacks(l23_sms_receive_fn rx, l23_sms_result_fn done) {
+void osmo_l23_sms_callbacks(l23_sms_receive_fn rx, l23_sms_result_fn done,
+        l23_sms_allowed_fn allowed) {
+	(void)allowed;
 	receive = rx;
 	result = done;
 }
 
 int osmo_l23_sms_send(uint32_t id, const char *number, const struct siegsm_sms_data *data) {
-	assert(id && !strcmp(number, "+1001") && data->dcs == 0);
+	assert(id && !strcmp(number, "+1001"));
+	submitted++;
+	last = *data;
 	return 0;
 }
 
@@ -75,16 +153,55 @@ static void first(void) {
 	result(id, 0);
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("Привет", &payload) == 0);
-	assert(receive("1000", 1234, 8, payload.udl, payload.data, payload.udl) == 0);
+	assert(deliver_text("Привет", 1234) == 0);
 	struct telephony_sms msg;
 	assert(telephony_sms_get(0, &msg) == 0 && msg.unread && msg.state == TELEPHONY_SMS_INBOX);
 	assert(telephony_sms_read(msg.id) == 0);
 	assert(telephony_sms_send("+1001", "test", &id) == 0);
 	result(id, 22);
-	assert(telephony_sms_send("+1001", "test", &id) == 0);
+	char long_text[162];
+	memset(long_text, 'z', 161);
+	long_text[161] = 0;
+	assert(!telephony_sms_submit("+1001", long_text, 2, &id));
+	result(id, 0);
+	assert(last.data[6] == 2); /* reboot before the second ACK */
 	telephony_sms_publish((struct bus *)&id);
 	assert(notifications == 4);
 	assert(rename(SMS_DAT_PATH, SMS_DAT_PATH ".tmp") == 0);
+}
+
+static void outgoing_parts(void) {
+	uint32_t id;
+	struct telephony_sms m;
+	char text[241];
+	memset(text, 'a', 238);
+	strcpy(text + 238, "Ж");
+	tx = radio = true;
+	assert(telephony_sms_parts(text) == 4);
+	assert(telephony_sms_send("+1001", text, &id) == -E2BIG);
+	assert(telephony_sms_submit("+1001", text, 3, &id) == -E2BIG);
+	assert(!telephony_sms_submit("+1001", text, 4, &id));
+	assert(!telephony_sms_get(0, &m) && m.id == id && !strcmp(text, m.text));
+	assert(telephony_sms_get(1, &m) == -ENOENT);
+	for (unsigned i = 1; i <= 4; i++) {
+		assert(last.udhi && last.dcs == 8 && last.data[5] == 4 && last.data[6] == i);
+		assert(!telephony_sms_get(0, &m) && m.state == TELEPHONY_SMS_SENDING);
+		assert(telephony_sms_delete(id) == -EBUSY);
+		result(id, 0);
+	}
+	assert(!telephony_sms_get(0, &m) && m.state == TELEPHONY_SMS_SENT && !strcmp(text, m.text));
+	assert(!telephony_sms_delete(id));
+	memset(text, '^', 240);
+	text[240] = 0;
+	assert(!telephony_sms_submit("+1001", text, 4, &id));
+	assert(last.udhi && !last.dcs && last.data[6] == 1);
+	result(id, 0);
+	assert(last.data[6] == 2);
+	unsigned before = submitted;
+	result(id, 22);
+	assert(submitted == before);
+	assert(!telephony_sms_get(0, &m) && m.state == TELEPHONY_SMS_FAILED && m.error == 22);
+	assert(!strcmp(text, m.text) && !telephony_sms_delete(id));
 }
 
 int main(void) {
@@ -101,6 +218,7 @@ int main(void) {
 	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
 	struct telephony_sms m;
 	assert(telephony_sms_get(0, &m) == 0 && m.state == TELEPHONY_SMS_FAILED && m.error == -EINTR);
+	assert(strlen(m.text) == 161 && strspn(m.text, "z") == 161 && !submitted);
 	assert(telephony_sms_get(1, &m) == 0 && m.state == TELEPHONY_SMS_FAILED && m.error == 22);
 	assert(telephony_sms_get(2, &m) == 0 && !m.unread && !strcmp(m.text, "Привет") && m.time == 1234);
 	assert(telephony_sms_get(3, &m) == 0 && m.state == TELEPHONY_SMS_SENT);
@@ -113,15 +231,23 @@ int main(void) {
 	}
 	assert(telephony_sms_get(0, &m) == -ENOENT);
 	telephony_sms_start();
+	multipart();
+	packed_sender();
+	outgoing_parts();
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("full", &payload) == 0);
 	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
-		assert(receive("1000", i + 1, 0, payload.udl, payload.data, sizeof(payload.data)) == 0);
-	assert(receive("1000", 101, 0, payload.udl, payload.data, sizeof(payload.data)) == -ENOSPC);
+		assert(deliver_text("full", i + 1) == 0);
+	assert(deliver_text("full", 101) == -ENOSPC);
 	assert(telephony_sms_get(0, &m) == 0 && m.time == 100);
 	assert(telephony_sms_get(99, &m) == 0 && m.time == 1);
 	assert(telephony_sms_delete(m.id) == 0);
-	assert(receive("1000", 102, 0, payload.udl, payload.data, sizeof(payload.data)) == 0);
+	uint32_t id;
+	char text[162];
+	memset(text, 'X', 161);
+	text[161] = 0;
+	assert(telephony_sms_submit("+1001", text, 2, &id) == -ENOSPC);
+	assert(deliver_text("full", 102) == 0);
 	assert(telephony_sms_get(0, &m) == 0 && m.time == 102);
 	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++) {
 		assert(telephony_sms_get(0, &m) == 0);

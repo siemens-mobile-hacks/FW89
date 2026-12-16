@@ -749,13 +749,17 @@ static void *output_main(void *arg) {
 		/* The output thread alone owns DSP start/stop, including a call arriving while
 		 * a media operation has dropped the lock. Recheck after each transition. */
 		if (voice != p->voice_wanted) {
-			if (out_stop(p))
+			if (out_stop(p) || srt_stop(p))
 				continue;
 			if (p->midi_on) {
 				midi_out_stop(p);
 				continue;
 			}
 			voice = p->voice_wanted;
+			/* Only this thread may touch the generator while mixing.
+			 * Zeroing it would leave an active fade with rate zero. */
+			if (voice)
+				audiod_beep_init(&p->beep);
 			pthread_mutex_unlock(&p->mu);
 			p->cfg.out->voice(p->cfg.out_ctx, voice);
 			pthread_mutex_lock(&p->mu);
@@ -1487,7 +1491,7 @@ void player_voice(struct player *p, bool active) {
 	pthread_mutex_lock(&p->mu);
 	if (active) {
 		p->beep_req = -1;
-		memset(&p->beep, 0, sizeof(p->beep));
+		p->srt_pending = false;
 	}
 	p->voice_wanted = active && p->cfg.out->voice;
 	pthread_cond_signal(&p->out_cv);

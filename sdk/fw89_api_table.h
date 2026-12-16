@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 225
+#define FW89_API_COUNT 230
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -239,6 +239,11 @@ struct fw89_api {
 	int (*fw89_cell_get)(struct fw89_cell *out);
 	unsigned (*fw89_cell_rows)(const struct fw89_cell *c);
 	bool (*fw89_cell_line)(const struct fw89_cell *c, unsigned i, const char **label, char *value, size_t len);
+	int (*fw89_telephony_hold)(void);
+	int (*fw89_telephony_retrieve)(void);
+	int (*fw89_sms_parts)(const char *text);
+	int (*fw89_sms_submit)(const char *number, const char *text, unsigned max_parts, uint32_t *id);
+	int (*fw89_sms_named)(uint32_t id);
 	int (*fw89_bluetooth_ssh)(const char *password);
 };
 
@@ -471,5 +476,10 @@ struct fw89_api {
 		fw89_cell_get, \
 		fw89_cell_rows, \
 		fw89_cell_line, \
+		fw89_telephony_hold, \
+		fw89_telephony_retrieve, \
+		fw89_sms_parts, \
+		fw89_sms_submit, \
+		fw89_sms_named, \
 		fw89_bluetooth_ssh, \
 	}

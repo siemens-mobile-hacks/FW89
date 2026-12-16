@@ -1,0 +1,58 @@
+# TRX clock skew can stop an active GSM cell
+
+- Boards tested together were EL71 and S75, debug, siegsm e6d5dbd.
+- The emulator was pmb887x-emu/build-fresh/pmb887x-emu with checkout 9c9b5764b5.
+- The failure is intermittent. The source of the clock drift remains open.
+
+## Reproduction
+
+Use the [two-cell network setup](../research/emulator-gsm.md), with the two
+fullflash environment variables set, both debug images built and the network
+stopped. Run one test at a time. Keep the logs before starting another test.
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build --name skew --packet --calls --codecs efr,fr
+grep -ic 'TRX clock skew too high' build/gsmnet/logs/bts*.log
+grep 'bts.*restart' build/gsmnet/logs/supervisor.log
+```
+
+Both phones registered, activated IPv4 and entered TCH mode 33. Neither
+reported a late TPU callback or commit at packet activation. During the
+call BTS 1 restarted repeatedly and the test lost sustained downlink.
+The BTS logs recorded two clock-skew shutdowns on cell 0 and six on cell 1.
+The supervisor also restarts the PCU, so count the explicit BTS reasons.
+
+## Impact on SMS
+
+A separate run of `gsmnet_sms.py --no-build --name skew-sms` recorded
+five and eight clock-skew shutdowns. The MSC retried both messages.
+On EL71 the first incoming delivery was followed by repeated CRC failures,
+loss of SAPI 3 and another delivery. The inbox contained two identical
+texts with service-centre timestamps 15 seconds apart. This displaced the
+outgoing message in the reboot check. Sender and body alone cannot safely
+distinguish these messages from two intentional submissions.
+
+The BTS should keep its frame clock through calls and messaging. A restart
+during startup alone does not account for every failed FACCH decode.
+Keep the zero-error assertion and check both phone and BTS logs.
+
+### Follow-up with siegsm 15cbe5d
+
+The single-part run recorded six clock-skew shutdowns on each BTS.
+S75 stored the first text as ID 1. Its reply appeared as ID 3 in the
+sending state. Two more copies of the first text then appeared as IDs
+4 and 5. This run cannot confirm the final state of ID 3 from the latest
+message alone.
+
+The multipart case can be reproduced with the same setup and
+`gsmnet_sms.py --no-build --multipart`. EL71 received acknowledgement
+for both outbound parts. S75 showed IDs 1, 2 and 3 containing the same
+151-character first segment. The MSC reported five failed attempts for
+SMS 1. The two BTS logs recorded four and three clock-skew shutdowns.
+A complete text at S75 was never observed. Neither run proves which
+failures were due to timing. Retain the strict mailbox and reboot checks.
+
+The paired A5/0 attempt ended with cause 27 before S75 rang. The earlier
+log shows two Packet Paging Requests ignored by RLC/MAC, with no decoded
+identity in the log. The later PACCH handoff is tracked separately in
+[the GSM gap list](../research/gsm-gap-list.md#35-circuit-paging-while-a-packet-channel-is-active).

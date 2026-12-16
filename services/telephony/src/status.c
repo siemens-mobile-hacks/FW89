@@ -182,6 +182,12 @@ static void call_request(const struct bus_msg *req) {
 	case TELEPHONY_CALL_CLEAR:
 		ret = osmo_l23_call_clear();
 		break;
+	case TELEPHONY_CALL_HOLD:
+		ret = osmo_l23_call_hold();
+		break;
+	case TELEPHONY_CALL_RETRIEVE:
+		ret = osmo_l23_call_retrieve();
+		break;
 	case TELEPHONY_CALL_DTMF:
 		ret = osmo_l23_call_dtmf(c->text);
 		break;
