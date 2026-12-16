@@ -36,8 +36,18 @@ EL71:
 - The S75's IrDA transceiver shares USART1's receive line (board-s75.md fact 40); its shutdown
   is `IR_SEL` (T_OUT12, GPIO 55). The stock S75v52's start-up table drives GPIO 55 high (0x700,
   output), as FW89's table does; FW89 never writes it again.
+- **The stock carries the EL71's start code.** S75v47 has the EL71's USART1 Bluetooth driver
+  (EL71 A0533BEC–A0535500; S75v47 A021E160, 3054 of 3210 halfwords; S68v52 A01E66D8, 3054), the
+  function that sends the vendor init (`bt_uart_start`, EL71 A0534810 → S75v47 A021ED84, S68v52
+  A01E73E8; the vendor-command sender 129 of 130), the BT pin set-up (EL71 A04D1884, S75v47
+  A01CD6C0, S68v52 A018DF34: 62 of 62) and the USART1 115200 init (EL71 A04C351C, S75v47
+  A01BE974, S68v52 A017FB74: 240 of 242) (`tools/re/locate.py` against `/es89/EL71`). So the
+  sequence of the table below is in their code, instruction for instruction as far as those
+  functions go; what is not known is what calls it.
 - **The stock's own start is not known.** In the emulator the stock S75v52 (40 s, `--gsm off`)
-  and S68v52 (12 s off, 25 s on the default cell) never start Bluetooth: PMIC 0x58 is written
+  and S68v52 (12 s off, 25 s on the default cell), nor S75v52 on a cell with the emulator's desktop
+charger and keys pressed from 30 s to 80 s (2026-12-15 evening; no CHARGE_CONTROL write beyond
+the boot's 00, 08, 00 either), never start Bluetooth: PMIC 0x58 is written
   02 once, in `pasic_init`'s burst over the shadow (S75 0.188 s, S68 0.267 s), `CLK32K_EN` is
   never set, the BT pins keep the start-up table's values and USART1 is only initialised idle
   ([emu gap](../emu-gaps/2026-12-15-s75-s68-no-brf6150.md)). The table of "Stock EL71 v45 start"

@@ -3060,9 +3060,16 @@ parity takes its place, and the owner's first charges are attended (the checklis
 (whose stock is the EL71's code and tables), the S75 and the S68 charge too
 ([hw/charging.md](hw/charging.md) facts 61-66): their tables and state machine are the EL71's,
 the request-to-code mapping and the register bits are the EL71's; the S75 and S68 write
-CHARGE_CONTROL once, as a value. Not decoded for the S75 and S68 (fact 67): the PMIC event to
-charger-class path beyond the functions that match the EL71's, and the stepped path's layout;
-FW89 uses its EL71 implementation there. No first charge on hardware has been made on the
+CHARGE_CONTROL once, as a value. Their PMIC event to charger-class path and stepped path are the
+EL71's logic too (fact 68, read from the code on 2026-12-15; fact 67's "not decoded" is
+closed), so FW89's EL71 implementation is the stock's there.
+
+*Deviation, by the owner's decision (2026-12-15):* the S75 and S68 were enabled while fact 67's
+two paths were still open, before the "refused until all its inputs are decoded" rule above was
+met. The owner asked for charging on; it stays on. The paths were decoded afterwards (fact 68),
+so what the rule still waits for is a stock trace of the one write on the bus and the attended
+first charge (below). `charging.enabled` in `boards/<b>.toml` is where a phone is switched off
+again should a path turn out to differ. No first charge on hardware has been made on the
 E71, S75 or S68. RAM-boot images never charge (D38).
 
 **What the EL71 does, the stock's** (`services/powerd/src/charge.c`, [powerd.md](powerd.md)
