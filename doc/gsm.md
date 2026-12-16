@@ -49,6 +49,12 @@ revisions tested. No physical handset was tested.
   TRX clock skew and lost the S75 link. The call ended with cause 47.
   `gsmnet_reassign.py` checks the subscriber on both slots, the old
   channel's counters, both downlinks and release in both directions.
+* **Traffic-channel preparation.** A queued FACCH block waits for the
+  [stock preparation positions](hw/gsm-l1.md#uplink-facch-timing-on-el71)
+  before the driver writes the DSP request. Half-rate subchannel 1
+  omits neighbour monitor preparation on frames 11 and 12 modulo 26.
+  Host tests cover all timeslots, both subchannels, requests crossing
+  the hyperframe and cancellation on channel release.
 * **FACCH result timing (1).** The driver acknowledges a speech-only
   opportunity without delivering the buffer. In the paired logs
   `night7-pair`, `night16-efr`, `shift1-tn` and `incall-m2` all clean
