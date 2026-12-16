@@ -242,6 +242,33 @@ static inline void copy_pixels(uint32_t *dst, const int *src, int n) {
 		*dst++ = (uint32_t)*src++;
 }
 
+bool java_frame_game(const int *src, int *screen, int w, int h) {
+	bool ok = false;
+	pthread_mutex_lock(&lock);
+	if (frame && w == width && h == height && !win_w) {
+		wait_unheld();
+		uint32_t t0 = GFX_NOW();
+		/* One aligned ARM block load feeds both stores. A larger block spills to the stack. */
+		typedef uint32_t pixels4 __attribute__((vector_size(16), aligned(4)));
+		int n = w * h;
+		int i = 0;
+		for (; i <= n - 4; i += 4) {
+			pixels4 block;
+			__builtin_memcpy(&block, __builtin_assume_aligned(src + i, 4), sizeof(block));
+			__builtin_memcpy(__builtin_assume_aligned(screen + i, 4), &block, sizeof(block));
+			__builtin_memcpy(__builtin_assume_aligned(frame + i, 4), &block, sizeof(block));
+		}
+		for (; i < n; i++)
+			frame[i] = (uint32_t)(screen[i] = src[i]);
+		GFX_ADD(GFX_JAVA_WRITE, t0, (uint32_t)n);
+		mark(0, 0, w, h);
+		number++;
+		ok = true;
+	}
+	pthread_mutex_unlock(&lock);
+	return ok;
+}
+
 unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int y, int w, int h) {
 	unsigned ret = 0;
 	pthread_mutex_lock(&lock);

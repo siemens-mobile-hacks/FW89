@@ -42,6 +42,12 @@ public final class Native {
 	public static final int[] frame = new int[SCREEN_W * SCREEN_H];
 	public static int[] lastWindow = {0, 0, SCREEN_W, SCREEN_H};
 
+	public static boolean flushGame(int[] src, int[] screen, int w, int h) {
+		System.arraycopy(src, 0, screen, 0, w * h);
+		flush(screen, 0, w, 0, 0, w, h);
+		return true;
+	}
+
 	public static void flush(int[] rgb, int offset, int scanlength, int x, int y, int w, int h) {
 		lastFlush = new int[] {x, y, w, h, offset};
 		int[] win = lastWindow;

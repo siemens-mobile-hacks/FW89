@@ -430,6 +430,14 @@ public class Display {
 		}
 	}
 
+	/* Only a full opaque buffer with a stable, full-screen window can bypass the
+	   intermediate graphics blit. The native copy also updates the display snapshot. */
+	public boolean flushGame(Image image) {
+		return !image.alpha && image.w == sw && image.h == sh && winW == sw && winH == sh &&
+		        windowWidth(true) == sw && windowHeight(true) == sh &&
+		        Native.flushGame(image.px, screen, sw, sh);
+	}
+
 	/* Part of an image onto the screen's buffer (a GameCanvas' buffer, which the event loop
 	   never paints): GameCanvas.flushGraphics follows with flushLocked. */
 	public void blitToScreen(Image img, int sx, int sy, int width, int height, int x, int y) {

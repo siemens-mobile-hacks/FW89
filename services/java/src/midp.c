@@ -37,7 +37,7 @@
 #include "jpeg.h"
 
 #define FW89_NATIVES(X) \
-	X(screenWidth, jint) X(screenHeight, jint) X(flush, void) X(window, void) \
+	X(screenWidth, jint) X(screenHeight, jint) X(flushGame, jboolean) X(flush, void) X(window, void) \
 	X(getEvent, jint) \
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
@@ -286,6 +286,23 @@ jint Java_fw89_midp_Native_screenWidth(void) {
 jint Java_fw89_midp_Native_screenHeight(void) {
 	int w, h;
 	KNI_ReturnInt(screen_size(&w, &h) == 0 ? h : 0);
+}
+
+jboolean Java_fw89_midp_Native_flushGame(void) {
+	jint w = KNI_GetParameterAsInt(3), h = KNI_GetParameterAsInt(4);
+	bool ok = false;
+	KNI_StartHandles(2);
+	KNI_DeclareHandle(src);
+	KNI_DeclareHandle(screen);
+	KNI_GetParameterAsObject(1, src);
+	KNI_GetParameterAsObject(2, screen);
+	if (w > 0 && h > 0 && !KNI_IsNullHandle(src) && !KNI_IsNullHandle(screen) &&
+	        (int64_t)w * h <= KNI_GetArrayLength(src) && (int64_t)w * h <= KNI_GetArrayLength(screen))
+		ok = java_frame_game(SNI_GetRawArrayPointer(src), SNI_GetRawArrayPointer(screen), w, h);
+	KNI_EndHandles();
+	if (ok)
+		bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+	KNI_ReturnBoolean(ok);
 }
 
 void Java_fw89_midp_Native_flush(void) {

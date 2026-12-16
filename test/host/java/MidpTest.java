@@ -1598,6 +1598,13 @@ public final class MidpTest {
 		check("game canvas partial flush", (shot[d.sw] & 0xffffff) == 0xff0000 &&
 		        (shot[7 * d.sw + 7] & 0xffffff) != 0xff0000, Integer.toHexString(shot[d.sw]) + " " +
 		        Integer.toHexString(shot[7 * d.sw + 7]));
+		game.flushGraphics();
+		gg.setColor(0);
+		gg.fillRect(0, 0, 8, 8);
+		check("game canvas snapshot", d.screenPixels()[7 * d.sw + 7] == 0xffff0000);
+		game.flushGraphics(0, 0, 2, 2);
+		check("game canvas partial after full", d.screenPixels()[0] == 0xff000000 &&
+		        d.screenPixels()[7 * d.sw + 7] == 0xffff0000);
 		/* A game canvas that suppresses key events: with the Siemens set it gets every key, as
 		   on the stock phones (Chess Master's "Enable Sounds?" and its board); with another
 		   set it gets the soft keys and the keys of no game action, as MIDP 2.0 says. The game

@@ -95,6 +95,21 @@ int main(void) {
 		int from = x >= 1 && x < 5 && y >= 1 && y < 3 ? (3 - y) * 6 + x : i;
 		CHECK_INT(view[i], page[from]);
 	}
+	int snapshot[24] = {0};
+	CHECK(!java_frame_game(page, snapshot, 5, 4));
+	CHECK(java_frame_game(page, snapshot, 6, 4));
+	take(4, 0, 0, 6, 4);
+	for (int i = 0; i < 24; i++) {
+		CHECK_INT(snapshot[i], page[i]);
+		CHECK_INT(view[i], page[i]);
+	}
+	page[0] = 99;
+	CHECK_INT(view[0], 1);
+	CHECK_INT(snapshot[0], 1);
+	CHECK_INT(java_frame_window(1, 1, 4, 2), 0);
+	CHECK(!java_frame_game(page, snapshot, 6, 4));
+	CHECK_INT(snapshot[0], 1);
+	CHECK_INT(view[0], 0);
 	java_frame_ended();
 	CHECK_INT(java_frame_size(&w, &h), 0);
 	java_frame_close();
