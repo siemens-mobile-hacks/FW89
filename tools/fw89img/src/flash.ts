@@ -156,11 +156,10 @@ export function extractStock(base: Uint8Array, board: Board, warn: (text: string
 			fail('--stock-midi-bank: the base has no stock MIDI bank (doc/hw/dsp-midi.md fact 3)');
 		blobs.push(bank);
 	}
+	// Without the table (another firmware version) there is no entry: FW89 plays no stock ringtone.
 	const tones = findSrtTones(base, board);
 	if (tones)
 		blobs.push(tones);
-	else
-		warn('the base has no stock table of SRT tones (doc/hw/srt.md fact S2): FW89 will play no stock ringtone');
 	if (script)
 		blobs.push(script);
 	return blobs;

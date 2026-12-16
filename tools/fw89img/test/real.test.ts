@@ -124,9 +124,10 @@ for (const name of ['el71', 'e71', 's75'] as const) {
 			assert.equal(index![2].type, 5);
 			assert.equal(index![2].length, 1272);
 			assert.equal(index![2].sha256, '93800d6c9855a41e5e8bdf3c49275319e3ec59a9b5ffa71e6abdcc27201dd670');
-			assert.equal(index![2].source, offsets?.script ?? board.audio!.script);
-			assert.ok(board.audio!.sha256.includes(index![2].sha256));
-			assert.equal(index![2].type, 4);
+			assert.ok(index![2].source! > board.flash.base && index![2].source! < board.flash.base + board.flash.size - 1272);
+			assert.equal(index![3].source, offsets?.script ?? board.audio!.script);
+			assert.ok(board.audio!.sha256.includes(index![3].sha256));
+			assert.equal(index![3].type, 4);
 			assert.equal(index![1].source, offsets?.ntcTable ?? doc.ntcTable);
 			assert.equal(index![1].length, 220);
 			assert.equal(index![1].sha256, '35f5e64a3c8952a882040a7abca08eddd4715461f82bfae17d07b7954aaaa154');
