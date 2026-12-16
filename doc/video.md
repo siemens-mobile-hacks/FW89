@@ -37,9 +37,10 @@ stereo or mono to more channels, then the file's default track.
   current track. Volume, EQ, routing, the headset and calls are audiod's as for music; the file
   is read once. The engine hands ready sound packets straight to the decoder or
   feed. AAC header and payload enter the ring together. If the feed is full, the
-  packet stays queued for retry. The engine stages PCM separately because one
-  packet can produce multiple decoded blocks. It marks the end only after both
-  the queue and any staged PCM drain.
+  packet stays queued for retry. Decoded PCM goes straight to the ring when space
+  permits. Once a block fails to fit, the engine stages it and any subsequent
+  blocks from that packet, then writes them in order in chunks of up to 32 KiB.
+  It marks the end only after both the queue and any staged PCM drain.
 - **DSP audio.** The default video feed uses the [TeakLite interpolation
   filter](video-audio-dsp.md) for supported upsampling ratios. For direct
   decoder comparisons a debug build also accepts `audio.dsp_decoders = 2`
@@ -1191,6 +1192,28 @@ audiod with packets still queued, cutting the audio off at 144,000 samples
 per channel (3.27 s). Waiting to send the remaining 31 packets produced
 178,560 samples (4.05 s with padding). The regression test checks duration,
 sound and underruns.
+
+**Decoded audio.** FFmpeg's aligned packed S16 and mono planar S16 can
+go straight to the mixer or feed within the frame's lifetime. On the host,
+13 WAV captures covering PCM, FLAC, Opus, Vorbis, ADPCM and AC-3 remained
+byte-identical with no underruns. A three-second stereo FLAC fixture with
+32,768 samples per block used to stall before playback. Its first 128 KiB
+block could never fit alongside the WAV header in a 128 KiB ring. Splitting
+the pending writes produced 132,480 output frames at 44.1 kHz, including
+the output buffer's final padding. The host test exercises this case.
+
+**Video DSP resampling.** An EL71 debug run with memory timing on, after
+8fa2cc64 and before the direct PCM writes, played nine-second MPEG-4 clips
+at 160 × 120 and 15 fps. Across AAC at 8, 12 and 22.05 kHz, MP3 at 11.025,
+16 and 24 kHz, PCM at 24 kHz and FLAC at 16 kHz, automatic DSP filtering
+reduced total busy CPU time from 63,712 to 59,940 ms (5.9%) compared with
+software. It showed 1,044 versus 1,056 pictures of 1,072 after previews.
+Forcing decoder offload as well took 62,249 ms for 1,050 pictures. Native
+44.1 kHz AAC and MP3 and 48 kHz FLAC controls used no DSP filtering.
+Across all 33 plays there were no PCM underruns. Every captured 440 Hz tone
+spanned 8.94–9.02 seconds and every stereo 660 Hz tone 9.00–9.02 seconds,
+measured in 20 ms windows. See [video audio on DSP](video-audio-dsp.md)
+for the policy and reproducible checks.
 
 **Native FLAC feed comparison.** The host DSP model played a four-second
 16-bit stereo FLAC track in Matroska with H.264 and produced a byte-identical

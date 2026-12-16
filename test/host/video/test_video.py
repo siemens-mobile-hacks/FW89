@@ -622,6 +622,20 @@ class Engine(unittest.TestCase):
         # In real time: the last frame shown near the end.
         self.assertGreater(frames[-1][0], 3500)
 
+    def test_pcm_block_as_large_as_feed(self):
+        # 32768 samples x two channels x two bytes fill the 128 KiB ring,
+        # even before its WAV header and the decoder's look-back.
+        path = WORK / 'large-block.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'color=black:size=176x144:rate=15:duration=3',
+               '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=3',
+               '-c:v', 'mpeg4', '-c:a', 'flac', '-ac', '2', '-sample_fmt', 's16',
+               '-frame_size', '32768', str(path))
+        kv, _, _ = self.play(path, '--limit', '10000')
+        self.assertEqual(kv['sound_at_end'], '1')
+        self.assertEqual(kv['underruns'], '0')
+        self.assertEqual(kv['out_rate'], '44100')
+        self.assertAlmostEqual(int(kv['out_frames']) / 44100, 3, delta=0.05)
+
     def test_sound_tail_with_full_feed(self):
         # With just one picture, the demuxer reaches EOF before audiod starts.
         # The 160 kB MP3 stream exceeds the 128 KiB feed. Play its queued tail too.

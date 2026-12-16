@@ -210,10 +210,18 @@ static void lavc_frame(struct vpcm *p, const AVFrame *f, vpcm_out out, void *ctx
 		set_channels(p, nch, &f->ch_layout);
 	if (f->sample_rate > 0)
 		p->rate = (uint32_t)f->sample_rate;
+	/* emit and its consumer finish before av_frame_unref. Mono planar
+	   S16 has the same sample order as one-channel packed S16. */
+	bool packed = f->format == AV_SAMPLE_FMT_S16 ||
+	              (nch == 1 && f->format == AV_SAMPLE_FMT_S16P);
+	if (packed && !((uintptr_t)f->data[0] & 1u)) {
+		emit(p, (const int16_t *)(const void *)f->data[0], n, f->best_effort_timestamp, out, ctx);
+		return;
+	}
 	if (!reserve(&p->raw, &p->raw_cap, (size_t)n, nch))
 		return;
 	int16_t *o = p->raw;
-	if (f->format == AV_SAMPLE_FMT_S16) {
+	if (packed) {
 		memcpy(o, f->data[0], (size_t)n * nch * sizeof(int16_t));
 	} else if (f->format == AV_SAMPLE_FMT_S16P) {
 		for (int c = 0; c < nch; c++) {

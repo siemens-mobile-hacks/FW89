@@ -200,7 +200,7 @@ struct video {
 		uint32_t rate;
 		uint8_t ch;
 		uint8_t *pend; /* PCM emitted by the current packet */
-		size_t pend_len, pend_cap;
+		size_t pend_len, pend_cap, pend_at;
 	} a;
 
 	/* The clock, media ms: the sound's (smoothed) or the system's. */
@@ -776,23 +776,6 @@ static size_t audio_preamble(struct video *v, uint8_t h[44]) {
 	return 44;
 }
 
-/* A block the engine decoded, into the pending unit; the first one sets the start and rate. */
-static void pcm_block(void *ctx, const int16_t *pcm, int frames, uint32_t rate, int64_t pts) {
-	struct video *v = ctx;
-	size_t bytes = (size_t)frames * v->a.ch * 2;
-
-	if (!v->a.have_start) {
-		int64_t ms = ts_ms(v, v->as, pts);
-		v->a.start_ms = ms >= 0 ? ms : v->floor_ms;
-		v->a.rate = rate;
-		v->a.have_start = true;
-	}
-	if (rate != v->a.rate || !pend_reserve(v, bytes))
-		return;
-	memcpy(v->a.pend + v->a.pend_len, pcm, bytes);
-	v->a.pend_len += bytes;
-}
-
 static uint8_t feed_format(enum akind k) {
 	switch (k) {
 		case A_AAC:
@@ -832,6 +815,28 @@ static bool feed_open(struct video *v) {
 	v->aclk_ms = v->a.start_ms;
 	v->aclk_valid = false;
 	return true;
+}
+
+/* Write each decoded block while its samples are still available. Stage
+   only what did not fit, keeping later blocks from that packet in order. */
+static void pcm_block(void *ctx, const int16_t *pcm, int frames, uint32_t rate, int64_t pts) {
+	struct video *v = ctx;
+	size_t bytes = (size_t)frames * v->a.ch * 2;
+
+	if (!v->a.have_start) {
+		int64_t ms = ts_ms(v, v->as, pts);
+		v->a.start_ms = ms >= 0 ? ms : v->floor_ms;
+		v->a.rate = rate;
+		v->a.have_start = true;
+	}
+	if (rate != v->a.rate || v->a.failed || (!v->a.feed && !feed_open(v)))
+		return;
+	if (!v->a.pend_len && audiod_feed_put(v->a.feed, NULL, 0, pcm, bytes) != -EAGAIN)
+		return;
+	if (!pend_reserve(v, bytes))
+		return;
+	memcpy(v->a.pend + v->a.pend_len, pcm, bytes);
+	v->a.pend_len += bytes;
 }
 
 /* Accept a packet in place. If the feed is full leave it intact for a retry.
@@ -892,12 +897,17 @@ static void audio_flush(struct video *v) {
 		return;
 	for (;;) {
 		if (v->a.pend_len) {
-			if (!v->a.feed && !feed_open(v))
-				return;
-			int r = audiod_feed_put(v->a.feed, NULL, 0, v->a.pend, v->a.pend_len);
+			/* A single large FLAC block can exceed the whole ring. */
+			size_t n = v->a.pend_len - v->a.pend_at;
+			if (n > FEED_TARGET)
+				n = FEED_TARGET;
+			int r = audiod_feed_put(v->a.feed, NULL, 0, v->a.pend + v->a.pend_at, n);
 			if (r == -EAGAIN)
 				return;
-			v->a.pend_len = 0;
+			v->a.pend_at += n;
+			if (!r && v->a.pend_at < v->a.pend_len)
+				continue;
+			v->a.pend_len = v->a.pend_at = 0;
 			if (r < 0)
 				return;
 		}
@@ -948,7 +958,7 @@ static void audio_stop(struct video *v) {
 	v->a.feed = NULL;
 	v->a.started = v->a.done = v->a.have_start = false;
 	v->a.flac_packets = 0;
-	v->a.pend_len = 0;
+	v->a.pend_len = v->a.pend_at = 0;
 	v->aclk_valid = false;
 	if (v->a.dec)
 		vpcm_flush(v->a.dec);
