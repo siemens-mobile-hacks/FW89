@@ -8,8 +8,8 @@ enum { WIDTH = 37, HEIGHT = 29 };
 
 static int check(const int x[3], const int y[3]) {
 	struct gfx_clip c = {2, 1, WIDTH - 3, HEIGHT - 1};
-	int32_t pixels[HEIGHT][WIDTH] = {0};
-	gfx_triangle(&pixels[0][0], WIDTH, &c, x[0], y[0], x[1], y[1], x[2], y[2], 1);
+	int32_t pixels[HEIGHT * WIDTH] = {0};
+	gfx_triangle(pixels, WIDTH, &c, x[0], y[0], x[1], y[1], x[2], y[2], 1);
 	for (int row = 0; row < HEIGHT; row++) {
 		double yc = row + 0.5, lo = INFINITY, hi = -INFINITY;
 		for (int i = 0; i < 3; i++) {
@@ -25,7 +25,7 @@ static int check(const int x[3], const int y[3]) {
 		for (int col = 0; col < WIDTH; col++) {
 			int want = col >= c.x0 && col < c.x1 && row >= c.y0 && row < c.y1 &&
 			           col + 0.5 >= lo && col + 0.5 <= hi;
-			if (pixels[row][col] != want) {
+			if (pixels[row * WIDTH + col] != want) {
 				fprintf(stderr, "(%d,%d) (%d,%d) (%d,%d) mismatch at %d,%d\n",
 				        x[0], y[0], x[1], y[1], x[2], y[2], col, row);
 				return 1;
