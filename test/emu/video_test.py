@@ -15,6 +15,7 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - drops: heavy.mp4 (H.264 480 x 360 at 30 frames/s, detail everywhere: too much for the
     emulated phone) drops frames (dropped > 0) while its 440 Hz tone plays without a gap in the
     capture.
+  - --only aac: stereo AAC in MPEG-4 video uses DSP rotations. Both tones reach the output.
   - large: large.mp4 (H.264 Baseline with one reference, 640 x 480, which the estimate before
     D77's amendment refused with the S75's 7.6 MB free) opens and plays: frames are shown and
     the position advances.
@@ -49,7 +50,7 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   and DIF conversion of VUY words with --yuv. Check the actual display path in the trace.
 
   test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build] [--yuv]
-                         [--only drops|large|codecs|overlay] [--files DIR [--seconds N]]
+                         [--only drops|aac|large|codecs|overlay] [--files DIR [--seconds N]]
                          [--icount]
 """
 import argparse
@@ -338,6 +339,46 @@ class Video:
         if not st or st['state'] != 'ended':
             ok = self.fail(f'seek: not ended ({st and st["state"]})')
         return ok
+
+    def aac(self):
+        # A fresh boot with no music playing, so rotations come from this video alone.
+        st = self.open('/card/Videos/stereo.mp4')
+        if not st:
+            return self.fail('aac: video failed to start')
+        deadline = time.monotonic() + 60
+        while st['state'] == 'playing' and time.monotonic() < deadline:
+            time.sleep(1)
+            st = self.state() or st
+        print(f'aac: {st}', flush=True)
+        if st['state'] != 'ended' or st['err'] or not st['shown'] or not st['sound']:
+            return self.fail('aac: incomplete playback')
+        pattern = r'dsp-info: aac rotations=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)'
+        stats = re.search(pattern, self.run.cmd('dsp-info', pattern + r'[^\n]*\n', 20) or '')
+        if not stats or not int(stats[1]) or int(stats[3]) or not int(stats[4]):
+            return self.fail('aac: missing DSP activity or command error')
+        uidemo.emu_ok('stop', self.name)
+        rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
+        return self.stereo_audio(rate, x)
+
+    def stereo_audio(self, rate, x):
+        # The S75 speaker mixes both channels. On the EL71 headset also check channel order.
+        stereo = self.a.board == 'el71'
+        if len(x) < rate or (stereo and (x.ndim != 2 or x.shape[1] != 2)):
+            return self.fail('aac: incomplete capture')
+        levels = [tone_windows(x[:, i] if stereo else audio.mono(x), rate, hz, 0.02)[0]
+                  for i, hz in enumerate((440, 880))]
+        # One common threshold keeps leakage from the other tone from passing.
+        threshold = max(1e-4, max(level.max() for level in levels) * 0.18)
+        both = (levels[0] > threshold) & (levels[1] > threshold)
+        loud = np.flatnonzero(both)
+        if not loud.size:
+            return self.fail('aac: missing stereo tone')
+        span = both[loud[0]:loud[-1] + 1]
+        holes = int((~span).sum())
+        print(f'aac: both tones {span.size * 20} ms, missing windows {holes}', flush=True)
+        if holes or span.size * 20 < 9500 - (0 if stereo else S75_FADE_MS):
+            return self.fail('aac: short or interrupted stereo tone')
+        return True
 
     def drops(self):
         st = self.open('/card/Videos/heavy.mp4')
@@ -797,7 +838,7 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--only', choices=['drops', 'large', 'codecs', 'overlay', 'summary'],
+    p.add_argument('--only', choices=['drops', 'aac', 'large', 'codecs', 'overlay', 'summary'],
                    help='only that part (large: and wide and huge)')
     p.add_argument('--files', type=Path,
                    help='instead of the test: play each video in this folder (never committed) '
@@ -813,6 +854,8 @@ def main():
         sys.exit(f'video_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     out = ROOT / 'build' / f'{a.board}-debug'
     work = out / ('video-test-yuv' if a.yuv else 'video-test')
+    if a.only == 'aac':
+        work = out / ('video-test-aac-' + Path(name).name)
     if not a.no_build:
         uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
                     '--debug'])
@@ -828,6 +871,11 @@ def main():
             except OSError:
                 shutil.copyfile(f, work / 'clips' / short)
             survey.append((short, f.name))
+    elif a.only == 'aac':
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=240x176:rate=15:duration=10',
+           '-f', 'lavfi', '-i', 'aevalsrc=0.25*sin(2*PI*440*t)|0.25*sin(2*PI*880*t):s=44100:d=10',
+           '-c:v', 'mpeg4', '-g', '15', '-threads', '1', '-b:v', '320k', '-pix_fmt', 'yuv420p',
+           '-c:a', 'aac', '-b:a', '128k', '-shortest', work / 'clips' / 'stereo.mp4')
     elif a.only == 'summary':
         first = work / 'clips' / 'first.mp4'
         ff('-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=25:duration=7', '-c:v', 'libx264',
@@ -853,6 +901,8 @@ def main():
             v.fail(f'yuv: failed to switch to yuv={wanted}')
         elif survey:
             v.survey(survey, a.seconds)
+        elif a.only == 'aac':
+            v.aac()
         elif a.only == 'drops':
             if v.drops():
                 v.audio()

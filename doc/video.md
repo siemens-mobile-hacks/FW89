@@ -1419,6 +1419,24 @@ windows (128 KB) and the views; "Memory" above.
 - **CPU:** `ctest platform.cpu` (`test_cpu.c`): the video client's name; it is an ordinary
   idle-level request.
 
+### Stereo AAC through the video feed
+
+With a debug image and the fullflash variable for the board set, run
+
+```sh
+PMB887X_MEMORY_TIMING=1 python3 test/emu/video_test.py --board el71 --no-build --only aac
+PMB887X_MEMORY_TIMING=1 python3 test/emu/video_test.py --board s75 --no-build --only aac
+```
+
+This separate check plays ten seconds of MPEG-4 with a 44.1 kHz stereo
+AAC track. It requires completed [DSP rotations](aac-dsp.md), no command
+errors, visible pictures and both tones without a missing 20 ms window
+between onset and fade-out. EL71 uses 440 Hz on the left and 880 Hz on
+the right. The S75 speaker mixes them and its startup fade shortens the
+measured tone. This complements the standalone decoder's PCM hashes.
+The separate `--only drops` test also checks the mono tone during H.264
+overload.
+
 ## Not done
 
 - An icon of its own: videos use the Play icon in Files.
