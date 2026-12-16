@@ -1079,9 +1079,31 @@ static bool want_more(struct video *v) {
 	       (!v->a.feed || audiod_feed_queued(v->a.feed) < FEED_TARGET);
 }
 
+/* AVI may mark predictive H.263 pictures as random-access points. An
+   incorrect jump leaves the decoder predicting against a black frame. */
+static bool h263_intra(const AVPacket *pkt) {
+	const uint8_t *b = pkt->data;
+	if (!b || pkt->size < 5 || b[0] || b[1] || (b[2] & 0xfc) != 0x80 || (b[3] & 3) != 2)
+		return false;
+	unsigned format = (b[4] >> 2) & 7;
+	if (format < 6)
+		return format && !(b[4] & 2);
+	if (pkt->size < 8)
+		return false;
+	/* PLUSPTYPE. UFEP=1 adds 18 bits of OPPTYPE before MPPTYPE. */
+	unsigned ufep = ((b[4] & 3) << 1) | (b[5] >> 7);
+	if (ufep > 1)
+		return false;
+	unsigned type = (ufep ? b[7] >> 2 : b[5] >> 4) & 7;
+	return type == 0 || type == 7;
+}
+
 /* A packet read into its queue. */
 static void dispatch(struct video *v, AVPacket *pkt) {
 	if (pkt->stream_index == v->vs) {
+		if ((pkt->flags & AV_PKT_FLAG_KEY) && v->vc->codec_id == AV_CODEC_ID_H263 &&
+		        !h263_intra(pkt))
+			pkt->flags &= ~AV_PKT_FLAG_KEY;
 		if (pkt->flags & AV_PKT_FLAG_KEY) {
 			int64_t ms = ts_ms(v, v->vs, pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts);
 			if (ms >= 0 && v->key_ms >= 0 && ms > v->key_ms)
