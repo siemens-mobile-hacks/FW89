@@ -86,12 +86,16 @@ Labels: **stock-verified** (read from the stock's code, bytes or trace, with add
 8. **Not investigated in this pass:** display controller and panel init, memory card, USB,
    serial, FM, vibra and the S68's second flash die beyond what their pages already say.
 
-## On-disk material (not committed)
+## Tools and other material
 
-In the worktree `/workspace/FW89-wt/drivers/tmp/gh/`: `java/Facts.java` (the read-only query
-script: `funcs`, `decomp`, `disasm`, `bytes`, `xrefs`, `find`), `run.sh` (a separate headless
-Ghidra against a project copy, `-noanalysis -readOnly`), `proj/S75v47` and `proj/S75-w2182diag`
-(copies of the two small projects), `ff_find.py`, `elf_match.py`, `locate.py`, `arm_scan.py`,
-`arm_xref.py`, `thr.py`, `dis.sh` (raw-byte searches and objdump disassembly of the stocks),
-`ref.json`, `ref2.json` (the EL71 reference functions' bytes). Stock traces:
-`build/run/stock-s75-bt`, `stock-s68-bt`, `stock-e71-pmic` (`trace.log` each).
+The tools of this pass are in `tools/re/`: `ghidra_facts.sh` with `ghidra/Facts.java` (read-only
+queries, `funcs`, `decomp`, `disasm`, `bytes`, `xrefs`, `find`, against an existing project under
+`/workspace/ghidra-projects/`, `-noanalysis -readOnly`), and the raw-byte searches over the
+stocks' fullflashes `ff_find.py`, `locate.py`, `arm_scan.py`, `arm_xref.py` and the objdump
+wrapper `dis.sh`. Each prints its usage.
+
+The Ghidra projects are under `/workspace/ghidra-projects/` (`es89/EL71`, `S75v47`,
+`S75-w2182diag`, `drivers-copies/`), not in the repository. The stock traces were not kept: they
+are reproduced with the emulator's `--trace-io ... --trace-time` ([charging.md](charging.md),
+[bluetooth.md](bluetooth.md), [../emu-gaps/2026-12-15-s75-s68-no-brf6150.md](../emu-gaps/2026-12-15-s75-s68-no-brf6150.md)),
+and the facts they gave are in the tables above.
