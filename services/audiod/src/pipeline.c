@@ -62,6 +62,11 @@ int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsi
 	return 0;
 }
 
+void audiod_resampler_set_fir(struct audiod_resampler *r, audiod_fir_fn fn) {
+	if (r->st)
+		speex_resampler_set_fir(r->st, fn);
+}
+
 void audiod_resampler_free(struct audiod_resampler *r) {
 	if (r->st)
 		speex_resampler_destroy(r->st);

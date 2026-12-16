@@ -237,6 +237,9 @@ emu_tests() {
 	# and in full screen
 	emu_test video 'el71 s75' '^(heap|sync|pause|seek|drops|large|wide|huge|overlay|audio|FAIL|PASS)' \
 		test/emu/video_test.py --no-build
+	# Video audio with the default DSP interpolation and forced AAC decoder.
+	emu_test video-fir 'el71 s75' '^(aac|fir|FAIL|PASS)' test/emu/video_test.py --no-build --only fir
+	emu_test video-aac 'el71 s75' '^(aac|FAIL|PASS)' test/emu/video_test.py --no-build --only aac
 	# The same with the display-path prototype "yuv" on (doc/spikes/S-display-path.md): pictures
 	# nothing covers go to the panel as VUY words converted by the DIF; it must have engaged
 	emu_test video-yuv 'el71 s75' \

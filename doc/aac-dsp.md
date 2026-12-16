@@ -1,5 +1,8 @@
 # AAC pre-rotation on the TeakLite DSP
 
+[Video feeds](video-audio-dsp.md) normally use the DSP for interpolation
+and keep AAC transforms on the ARM. Debug builds can force DSP transforms.
+
 ## Scope
 
 FW89's `aac-dsp` backend handles ADTS, ADIF and the AAC feeds supplied by video.

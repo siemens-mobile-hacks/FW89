@@ -291,7 +291,7 @@ static int o_key_click(void *ctx) {
 	return audio_route_key_click();
 }
 
-static const struct player_out_ops dsp_ops = {
+static struct player_out_ops dsp_ops = {
         .voice = o_voice,
         .start = o_start,
         .block = o_block,
@@ -388,6 +388,7 @@ static void register_dsp_decoders(void) {
 			dec_unregister(&dec_backend_aac_dsp);
 	}
 #endif
+	dsp_ops.fir = enabled ? dsp_fir_upsample : NULL;
 	printf("audiod: dsp decoders%s%s%s%s\n", *flac || *mp3 || *aac ? "" : " none", flac, mp3, aac);
 }
 

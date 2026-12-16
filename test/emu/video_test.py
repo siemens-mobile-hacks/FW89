@@ -15,7 +15,9 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - drops: heavy.mp4 (H.264 480 x 360 at 30 frames/s, detail everywhere: too much for the
     emulated phone) drops frames (dropped > 0) while its 440 Hz tone plays without a gap in the
     capture.
-  - --only aac: stereo AAC in MPEG-4 video uses DSP rotations. Both tones reach the output.
+  - --only aac: forced stereo AAC decoding uses DSP rotations.
+  - --only fir: default stereo AAC at 22.05 kHz uses the DSP for interpolation.
+    Both tests check both tones in the output.
   - large: large.mp4 (H.264 Baseline with one reference, 640 x 480, which the estimate before
     D77's amendment refused with the S75's 7.6 MB free) opens and plays: frames are shown and
     the position advances.
@@ -341,7 +343,7 @@ class Video:
         return ok
 
     def aac(self):
-        # A fresh boot with no music playing, so rotations come from this video alone.
+        # A fresh boot with no music playing, so DSP work comes from this video alone.
         st = self.open('/card/Videos/stereo.mp4')
         if not st:
             return self.fail('aac: video failed to start')
@@ -353,9 +355,24 @@ class Video:
         if st['state'] != 'ended' or st['err'] or not st['shown'] or not st['sound']:
             return self.fail('aac: incomplete playback')
         pattern = r'dsp-info: aac rotations=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)'
-        stats = re.search(pattern, self.run.cmd('dsp-info', pattern + r'[^\n]*\n', 20) or '')
-        if not stats or not int(stats[1]) or int(stats[3]) or not int(stats[4]):
-            return self.fail('aac: missing DSP activity or command error')
+        serial = self.run.cmd('dsp-info', pattern + r'[^\n]*\n', 20) or ''
+        stats = re.search(pattern, serial)
+        if not stats or int(stats[3]):
+            return self.fail('aac: missing statistics or command error')
+        print(f'aac: {stats[0]}', flush=True)
+        if self.a.only == 'aac':
+            if not int(stats[1]) or not int(stats[4]):
+                return self.fail('aac: missing forced DSP activity')
+        else:
+            pattern = r'dsp-info: fir samples=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)'
+            fir = re.search(pattern, serial)
+            if not fir or not int(fir[1]) or int(fir[3]) or not int(fir[4]):
+                return self.fail('fir: missing DSP activity or command error')
+            print(f'fir: {fir[0]}', flush=True)
+            if int(stats[1]) or int(stats[4]):
+                return self.fail('fir: unexpected AAC pre-rotations in automatic mode')
+            if not re.search(r'dsp-info: pcm .*underruns=0\b', serial):
+                return self.fail('fir: missing PCM statistics or underrun')
         uidemo.emu_ok('stop', self.name)
         rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
         return self.stereo_audio(rate, x)
@@ -838,7 +855,7 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--only', choices=['drops', 'aac', 'large', 'codecs', 'overlay', 'summary'],
+    p.add_argument('--only', choices=['drops', 'aac', 'fir', 'large', 'codecs', 'overlay', 'summary'],
                    help='only that part (large: and wide and huge)')
     p.add_argument('--files', type=Path,
                    help='instead of the test: play each video in this folder (never committed) '
@@ -854,8 +871,8 @@ def main():
         sys.exit(f'video_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     out = ROOT / 'build' / f'{a.board}-debug'
     work = out / ('video-test-yuv' if a.yuv else 'video-test')
-    if a.only == 'aac':
-        work = out / ('video-test-aac-' + Path(name).name)
+    if a.only in ('aac', 'fir'):
+        work = out / f'video-test-{a.only}-{Path(name).name}'
     if not a.no_build:
         uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
                     '--debug'])
@@ -871,9 +888,10 @@ def main():
             except OSError:
                 shutil.copyfile(f, work / 'clips' / short)
             survey.append((short, f.name))
-    elif a.only == 'aac':
+    elif a.only in ('aac', 'fir'):
+        rate = 44100 if a.only == 'aac' else 22050
         ff('-f', 'lavfi', '-i', 'testsrc2=size=240x176:rate=15:duration=10',
-           '-f', 'lavfi', '-i', 'aevalsrc=0.25*sin(2*PI*440*t)|0.25*sin(2*PI*880*t):s=44100:d=10',
+           '-f', 'lavfi', '-i', f'aevalsrc=0.25*sin(2*PI*440*t)|0.25*sin(2*PI*880*t):s={rate}:d=10',
            '-c:v', 'mpeg4', '-g', '15', '-threads', '1', '-b:v', '320k', '-pix_fmt', 'yuv420p',
            '-c:a', 'aac', '-b:a', '128k', '-shortest', work / 'clips' / 'stereo.mp4')
     elif a.only == 'summary':
@@ -888,6 +906,10 @@ def main():
                 '--base', Path(base).resolve(), '--out', flash])
     card = work / 'card.img'
     make_card(card, work / 'clips')
+    if a.only == 'aac':
+        cfg = work / 'fw89-test.cfg'
+        cfg.write_text('audio.dsp_decoders = 2\n')
+        files_test.mtools(['mcopy', '-i', gen.part_spec(card), str(cfg), '::'])
     v = Video(a, name)
     default = 'on' if a.board == 'el71' else 'off'
     wanted = 'on' if a.yuv else 'off'
@@ -901,7 +923,7 @@ def main():
             v.fail(f'yuv: failed to switch to yuv={wanted}')
         elif survey:
             v.survey(survey, a.seconds)
-        elif a.only == 'aac':
+        elif a.only in ('aac', 'fir'):
             v.aac()
         elif a.only == 'drops':
             if v.drops():

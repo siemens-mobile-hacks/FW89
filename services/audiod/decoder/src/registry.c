@@ -218,6 +218,11 @@ int dec_open_known(struct dec **out, const struct dec_reader *rd, const struct d
 		const struct dec_backend *b = backends[i];
 		if (b->format != p->format || b == first)
 			continue;
+		/* Partial transforms cost more ARM time than they save here.
+		 * Video can still use the DSP for the final resampling filter. */
+		if (p->feed && !force_dsp_feeds && b->rank == DEC_RANK_DSP &&
+		        (p->format == TAGS_FMT_AAC || p->format == TAGS_FMT_MP3))
+			continue;
 		r = try_open(out, rd, p, b);
 		if (r == DEC_OK)
 			return DEC_OK;

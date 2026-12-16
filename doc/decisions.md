@@ -1366,6 +1366,12 @@ same completion interrupt and codec lock. Each slice carries its own twiddles
 to avoid persistent XRAM ownership. The original spectrum stays on the ARM
 until all required commands succeed (at most seven for 512 nonzero pairs).
 
+*Amended 2026-12-16.* For video the default uses the [DSP interpolation
+filter](video-audio-dsp.md) where the output rate is two to six times the input.
+The AAC and MP3 partial transforms still cost ARM time in video, so feeds leave
+them on the ARM unless selected explicitly. Files keep their DSP decoders.
+The debug key `audio.dsp_decoders = 2` also selects the transforms for feeds.
+
 ## D56. Parallel check.sh (T0.5)
 
 *Coordinator, 2026-12-07, from T0.5's report:*

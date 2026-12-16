@@ -488,6 +488,7 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	}
 	*pos_ms = 0;
 	if (feed) {
+		audiod_resampler_set_fir(&t->rs, p->cfg.out->fir);
 		*pos_ms = start_ms;
 		return 0;
 	}
