@@ -1544,19 +1544,45 @@ void m3g_draw(const struct m3g_target *t, const struct m3g_draw *d) {
 	}
 }
 
+/* Whole words for an RGBA target. On an RGB target the caller owns the
+   alpha byte, so keep it even when clearing a full screen. */
+static inline __attribute__((always_inline)) void clear_colors(
+        uint32_t *p, int n, uint32_t color, bool alpha) {
+	typedef uint32_t pixels4 __attribute__((vector_size(16), aligned(4)));
+	int i = 0;
+	if (alpha) {
+		pixels4 block = {color, color, color, color};
+		for (; i <= n - 4; i += 4)
+			__builtin_memcpy(__builtin_assume_aligned(p + i, 4), &block, sizeof(block));
+		for (; i < n; i++)
+			p[i] = color;
+	} else {
+		color &= 0xffffff;
+		for (; i <= n - 4; i += 4) {
+			pixels4 block;
+			__builtin_memcpy(&block, __builtin_assume_aligned(p + i, 4), sizeof(block));
+			block = (block & 0xff000000u) | color;
+			__builtin_memcpy(__builtin_assume_aligned(p + i, 4), &block, sizeof(block));
+		}
+		for (; i < n; i++)
+			p[i] = (p[i] & 0xff000000) | color;
+	}
+}
+
 void m3g_clear(const struct m3g_target *t, int x0, int y0, int x1, int y1, uint32_t argb,
         bool color, bool depth, bool target_alpha) {
+	if (x1 <= x0 || y1 <= y0)
+		return;
+	int n = x1 - x0;
+	if (n == t->scan) {
+		n *= y1 - y0;
+		y1 = y0 + 1;
+	}
 	for (int y = y0; y < y1; y++) {
-		if (color) {
-			uint32_t *row = t->px + y * t->scan;
-			for (int x = x0; x < x1; x++)
-				row[x] = target_alpha ? argb : (row[x] & 0xff000000) | (argb & 0xffffff);
-		}
-		if (depth && t->depth) {
-			uint16_t *z = t->depth + y * t->scan;
-			for (int x = x0; x < x1; x++)
-				z[x] = 0xffff;
-		}
+		if (color)
+			clear_colors(t->px + y * t->scan + x0, n, argb, target_alpha);
+		if (depth && t->depth)
+			memset(t->depth + y * t->scan + x0, 0xff, n * sizeof(*t->depth));
 	}
 }
 

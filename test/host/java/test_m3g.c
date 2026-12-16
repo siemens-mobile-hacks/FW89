@@ -232,6 +232,30 @@ static void test_gouraud(void) {
 	CHECK(d * 100 <= c * 2, "%d of %d pixels differ", d, c);
 }
 
+static void test_clear(void) {
+	uint32_t pixels[13 * 5];
+	uint16_t depth[13 * 5];
+	struct m3g_target t = {pixels, 13, depth};
+	for (int n = 1; n <= 13; n++) {
+		int x0 = n < 13 ? 1 : 0;
+		for (unsigned mode = 1; mode < 8; mode++) {
+			for (int i = 0; i < 65; i++) {
+				pixels[i] = (uint32_t)i << 24 | 0x435261;
+				depth[i] = 37;
+			}
+			m3g_clear(&t, x0, 1, x0 + n, 4, 0x87654321, mode & 1, mode & 2, mode & 4);
+			for (int i = 0; i < 65; i++) {
+				bool in = i >= 13 && i < 52 && i % 13 >= x0 && i % 13 < x0 + n;
+				uint32_t old = (uint32_t)i << 24 | 0x435261;
+				uint32_t want = (mode & 4) ? 0x87654321 : (old & 0xff000000) | 0x654321;
+				CHECK(pixels[i] == ((in && (mode & 1)) ? want : old) &&
+				        depth[i] == ((in && (mode & 2)) ? 0xffff : 37),
+				        "clear width %d mode %u pixel %d", n, mode, i);
+			}
+		}
+	}
+}
+
 /* Two triangles through each other: the depth test decides every pixel. */
 static void test_depth(void) {
 	scene();
@@ -596,6 +620,7 @@ int main(int argc, char **argv) {
 	if (argc > 1)
 		outdir = argv[1];
 	test_gouraud();
+	test_clear();
 	test_depth();
 	test_texture();
 	test_edges();
