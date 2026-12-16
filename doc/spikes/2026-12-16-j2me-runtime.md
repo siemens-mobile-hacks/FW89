@@ -92,3 +92,55 @@ Pixel hashes agreed after every group. GT Racing measured 14.2 versus
 14.3 displayed frames/s and Alonso 12.5 in both. These trials used
 earlier system archives and full-frame sends. There was no repeatable
 reason to keep target-specific assembly.
+
+## Tile maps
+
+The compiler trace in Alonso Racing put 70 of 379 samples outside the
+linked image in TiledLayer.paint. A further 68 of the 2,000 play samples
+were in the blit native entry. 055b5c75 draws the visible map in one KNI
+call. The same gfx_blit handles the clipped tiles, including masked and
+translucent pixels. Sheets drawn into themselves still snapshot each
+tile in order in Java. A bad index stops the native draw without retrying
+the partially drawn map. ASan and UBSan checks in test_blend.c compare
+all three blit modes to individual pixel draws and exercise malformed
+cells, animated references and truncated maps.
+
+The temporary scroll test uses a 32 × 32 ARGB sheet with 8 × 8 tiles.
+Pixel i has RGB `i * 314537 & 0xffffff` and alpha 0 for multiples of 17,
+113 for other multiples of 13 and 255 elsewhere. Set a 64 × 32 map to
+`(7*x + 71*y) % 17`, except for `(x + 2*y) % 13 == 1`, which gets an
+animated tile initially pointing to tile 4. Warm up with four paints to
+a 176 × 208 mutable image clipped to (3, 7, 172, 198). In round j, move
+the map for i = 0..99 to `(7 - (i % 53)*5 - j, i % 46 - 33)`, select
+animation frame `i % 17` and paint. Outside each timed round fold each
+ARGB pixel into the running 32-bit hash with `h = 31*h + pixel`.
+All runs gave -868013922, -839318614 and 806659312 after rounds 0..2.
+
+| Image | 100 paints per round (ms) | Total (ms) | Alonso writes / guest ms | Frames/s |
+| --- | --- | ---: | --- | ---: |
+| Before, `4d303fb5aa70` | 890, 870, 890 | 2650 | 1490 / 11182 | 14.3 |
+| Batch trial, `d1debaf9592f` | 590, 500, 510 | 1600 | 1829 / 11022 | 14.2 |
+| Batch with sheet division only on fallback, `5ce58f46c086` | 560, 510, 500 | 1570 | 1879 / 11377 | 14.3 |
+| Plus compact map trial, `49cb65b7a14c` | 560, 510, 510 | 1580 | 1933 / 11221 | 14.2 |
+
+The same Alonso replay submitted more writes at essentially the same
+display rate. The standard bench.jar took 2020 ms before and 2100 ms
+with the batch path in one run each, with scene hash 3781214b and all
+intermediate hashes identical. The stock benchmark does not use tile
+maps. The gain is specific to the workloads above.
+
+29ebea76 validates fill rectangles once and keeps animation slots only
+for animated tiles. Previously a 1,024-tile sheet allocated 1,024
+unneeded integers per map and replacement constructed an entire second
+grid. In three rounds of 500 pairs of 56 × 26 and 6 × 6 rectangular
+fills on the same 64 × 32 map, the guest measured 420/410/380 ms before
+and 110/110/110 ms after. Another 50 same-size replacements per round
+(64 × 64 sheet, 2 × 2 tiles) took 100/10/10 ms before and less than a
+10 ms timer tick in each round after. The initial test using an animated
+cell exposed a stale index exception in the second round on the old
+build. Static cells were used for the comparable timings. The revised
+code also completes the animated test, preserves associations on equal
+or larger sheets and clears cells when the sheet has fewer static tiles.
+The Java host checks cover sheet mutation, animation, self-drawing and
+invalid references. The final change uses a direct loop to clear the map
+on a shrinking sheet, outside these timed cases.

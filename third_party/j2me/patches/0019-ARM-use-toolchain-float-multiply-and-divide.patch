@@ -1,0 +1,12 @@
+diff --git a/cldc/src/vm/cpu/arm/FloatSupport_arm.cpp b/cldc/src/vm/cpu/arm/FloatSupport_arm.cpp
+--- a/cldc/src/vm/cpu/arm/FloatSupport_arm.cpp
++++ b/cldc/src/vm/cpu/arm/FloatSupport_arm.cpp
+@@ -35,6 +35,6 @@
+ #define USE_SUN_JVM_FADD   1
+ #define USE_SUN_JVM_FSUB   1
+-#define USE_SUN_JVM_FMUL   1
+-#define USE_SUN_JVM_FDIV   1
++#define USE_SUN_JVM_FMUL   0
++#define USE_SUN_JVM_FDIV   0
+ #define USE_SUN_JVM_FREM   1
+ #define USE_SUN_JVM_DCMP   1
