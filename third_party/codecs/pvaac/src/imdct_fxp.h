@@ -109,7 +109,7 @@ extern "C"
         const   Int     n,
         Int     Q_format,
         Int32   max,
-        PV_AAC_Rotate rotate
+        PV_AAC_Rotate rotate, Int folded
     );
 
 

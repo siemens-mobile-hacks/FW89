@@ -271,7 +271,7 @@ Int imdct_fxp(Int32   data_quant[],
               const   Int     n,
               Int     Q_format,
               Int32   max,
-              PV_AAC_Rotate rotate)
+              PV_AAC_Rotate rotate, Int folded)
 {
 
     Int32     exp_jw;
@@ -459,7 +459,7 @@ Int imdct_fxp(Int32   data_quant[],
                                    &max);
 
             shift -= inv_long_complex_rot(data_quant,
-                                          max);
+                                          max, folded);
 
         }
         else        /*  n_4 is 64 */

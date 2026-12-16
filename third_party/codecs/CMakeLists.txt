@@ -74,7 +74,8 @@ target_compile_options(fw89_codec_pvaac PRIVATE "-DOSCL_UNUSED_ARG(x)=(void)(x)"
 target_compile_options(fw89_codec_pvaac PRIVATE
 	$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -fno-threadsafe-statics -Wno-narrowing>)
 # No PV_ARM_GCC_V5 here: upstream's Android.mk never set it, and its inline-assembly header no
-# longer compiles; GCC makes the same smull/smlal from the portable helpers.
+# longer compiles. The portable header has targeted ARM-state word-by-halfword
+# multiplies. Keep the other helpers independent of the upstream assembly port.
 set_target_properties(fw89_codec_pvaac PROPERTIES CXX_STANDARD 17 CXX_EXTENSIONS ON)
 fw89_codec_target(fw89_codec_pvaac)
 # The SBR tools shift by counts of 32 and more (gain limits, envelopes, noise), relying on what

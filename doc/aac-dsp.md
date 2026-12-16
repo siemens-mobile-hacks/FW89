@@ -127,3 +127,23 @@ it. Both tests recorded zero driver errors, PCM underruns or speaker
 gaps on either backend. With GSM off, a mid-playback whole-phone load
 sample was 74% with DSP and 55% on ARM alone. These are individual
 samples, not sustained utilization measurements.
+
+## Native-rate video and ARM fallback
+
+The ARM926 version uses signed word-by-halfword instructions in the
+fixed-point multiply helpers. Each complex product is truncated before
+the two terms are added. The post-rotation of an ordinary long window
+leaves two independent 512-sample halves. The overlap-add stage consumes
+each half once in both directions and applies the original sign change
+and 16-bit conversion. This avoids expanding the mirror images in memory.
+Long-start, long-stop and short blocks still use the expanded layout.
+These changes apply with either pre-rotation backend.
+
+In an EL71 memory-timed emulator comparison, the median of three
+`fw89 decode FILE --backend pvaac --time` runs on a 10 s stereo 44.1 kHz
+tone fell from 2.09 to 1.69 s. An 8 s stereo 48 kHz pink-noise clip fell
+from 1.86 to 1.52 s. A single forced DSP run on each clip took 3.66 and
+4.08 s before and 3.81 and 3.80 s afterwards. Transfers and scheduling
+still limit that path. Under qemu-arm the 12 generated AAC-LC, ADIF and
+M4A fixtures matched the preceding ARM decoder byte for byte, including
+seeks in the three long files. The optional HE-AAC fixtures were unavailable.

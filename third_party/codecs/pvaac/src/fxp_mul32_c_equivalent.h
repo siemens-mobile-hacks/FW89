@@ -147,8 +147,17 @@ extern "C"
 
 
 
+    /* FW89: each signed word by halfword product is truncated separately
+     * before the add, exactly as in the portable high-word calculation. */
     __inline  Int32 cmplx_mul32_by_16(Int32 x, const Int32 y, Int32 exp_jw)
     {
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP) && !defined(__thumb__)
+        Int32 z;
+        __asm__("smulwt %0, %1, %3\n\t"
+                "smlawb %0, %2, %3, %0"
+                : "=&r"(z) : "r"(x), "r"(y), "r"(exp_jw));
+        return z;
+#else
         Int32  rTmp0 = (Int16)(exp_jw >> 16);
         Int32  iTmp0 = exp_jw;
         Int32  z;
@@ -157,15 +166,22 @@ extern "C"
         z += (Int32)(((int64_t)y * (iTmp0 << 16)) >> 32);
 
         return (z);
+#endif
     }
 
 
     __inline  Int32 fxp_mul32_by_16(Int32 L_var1, const Int32 L_var2)
     {
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP) && !defined(__thumb__)
+        Int32 z;
+        __asm__("smulwb %0, %1, %2" : "=r"(z) : "r"(L_var1), "r"(L_var2));
+        return z;
+#else
         Int32  z;
 
         z = (Int32)(((int64_t) L_var1 * (L_var2 << 16)) >> 32);
         return(z);
+#endif
     }
 
 
@@ -174,12 +190,18 @@ extern "C"
 
     __inline  Int32 fxp_mul32_by_16t(Int32 L_var1, const Int32 L_var2)
     {
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP) && !defined(__thumb__)
+        Int32 z;
+        __asm__("smulwt %0, %1, %2" : "=r"(z) : "r"(L_var1), "r"(L_var2));
+        return z;
+#else
         Int32  rTmp0 = (Int16)(L_var2 >> 16);
         Int32  z;
 
         z = (Int32)(((int64_t) L_var1 * (rTmp0 << 16)) >> 32);
 
         return(z);
+#endif
     }
 
 
