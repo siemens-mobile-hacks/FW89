@@ -1,0 +1,12 @@
+diff --git a/cldc/src/vm/cpu/arm/FloatSupport_arm.cpp b/cldc/src/vm/cpu/arm/FloatSupport_arm.cpp
+--- a/cldc/src/vm/cpu/arm/FloatSupport_arm.cpp
++++ b/cldc/src/vm/cpu/arm/FloatSupport_arm.cpp
+@@ -33,6 +33,6 @@
+ #if ENABLE_SOFT_FLOAT
+
+-#define USE_SUN_JVM_FADD   1
+-#define USE_SUN_JVM_FSUB   1
++#define USE_SUN_JVM_FADD   0
++#define USE_SUN_JVM_FSUB   0
+ #define USE_SUN_JVM_FMUL   0
+ #define USE_SUN_JVM_FDIV   0
