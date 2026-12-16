@@ -398,5 +398,9 @@ touch layer 1), `gsmnet_release.py`, a second run of the three.
 
 The same repair now covers limited service (siegsm 2709a7c).
 `osmocom.cs_leave_idle` covers both selection states and both sync outcomes.
-A mobile-terminated request immediately before neighbour search remains
-untested. The original search window is unchanged.
+The same host test now passes a Paging Request 1 through the RR decoder
+after the third of four neighbour measurements, in normal and limited
+service. A matching TMSI moves RR to connection pending. The fourth
+sample leaves the search on the serving cell and sync completes there.
+An unrelated TMSI allows the same fourth sample to trigger the neighbour
+search. This checks the L1 request queue without changing radio timing.
