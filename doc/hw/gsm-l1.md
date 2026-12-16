@@ -181,7 +181,43 @@ A0D44F7E. Failed validation or a zero word at A8F37E28 sends 0x0D and
 resets to state 0. For valid input the handler compares 0x160 bytes
 with the current configuration. An identical configuration leaves
 reception alone. A change sends 0x0D followed by 0x0B with the replacement
-configuration. The mapping to receive windows remains unidentified.
+configuration.
+
+#### Layer 1 receive schedule
+
+In the EL71 Ghidra project, A098466A (`l1_create_state_machine`)
+registers 0x4040 as L1_STATE_MACHINE. A0984552
+(`l1_state_machine_dispatch`) indexes A0C6A904 by state and searches
+the message and handler pairs at A0C6A98C. States 9 and 30 both
+dispatch these requests. The separate A0985106
+(`l1_allocate_controller_clock_client`) allocates the L1CTRL clock
+client.
+
+| Request | Handler | Effect |
+|---|---|---|
+| 0x0B | A0A71F30 `l1_cbch_start_request` | Calls A0B1EFE8 `l1_cbch_start` with the configuration pointer and sends 0x30000037 to RR process 0x4065 with that pointer. |
+| 0x0C | A0A71F4A `l1_cbch_update_request` | A0B1F044 `l1_cbch_update` passes the low 16 bits of the argument to A098366C `l1_cbch_update_schedule`. It sets the active count to one, resets the cursor and replaces A8EA27EA. |
+| 0x0D | A0A71F56 `l1_cbch_stop_request` | A0B1F062 `l1_cbch_stop` calls A098368E `l1_cbch_disable_schedule` to clear A8EA2894. The handler sends 0x30000038 to RR. |
+
+A0B1EFE8 chooses frame 8 for configuration halfword +0x1A equal
+to 8, otherwise frame 32. It subtracts the serving timeslot (byte
++0x1D through A8EF4440) from the configured timeslot at the same
+offset. A negative difference wraps by eight slots and moves the
+frame one earlier. A0983606 (`l1_cbch_set_schedule`) stores the
+relative slot times 1250 at A8EA27C8 and the upper-half selection
+(slots 4–7) at A8EA27EC. A0982436 uses these for decoder selector
+5 with tables A0C6A4EC and A0C6A518 respectively.
+
+The four scheduler entries at A8EA2850 start **one frame before**
+the adjusted frame and are spaced by 51. For zero relative slot the
+first entries are 7 or 31. A098254C compares them against the
+multiframe index at A8EA29E4 times 51 plus A8EA29E6. It computes
+the next distance modulo 408. Initially only the first entry is
+active. On a match with no previously selected decoder, it selects
+5 and expands to four entries when A8EA27EA is zero. A0983A56 also
+advances the cursor and recomputes the distance. These are scheduler
+times. The exact burst alignment and delivery of decoded blocks still
+need a trace.
 
 In the fetched Layer 23 sources, `src/common/sysinfo.c` parses the SI4
 CBCH description and optional allocation. `src/common/l1ctl.c` excludes
