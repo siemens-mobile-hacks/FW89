@@ -1239,6 +1239,44 @@ interrupt and copy costs made this path more expensive in video playback,
 so it remains opt-in. The separate interpolation filter was added after
 this comparison.
 
+**MPEG-4 Part 2 block decoding.** On ARM build just
+`libavcodec/mpeg4videodec.c` at `-O2` in addition to the existing FFmpeg
+exceptions. This adds 9,344 linked text bytes on both EL71 and S75 debug
+images, of which 9,312 are copied into SDRAM. A standalone arm926 trace
+replayed 1,024 inter residual blocks sampled every 53rd block from a
+320 × 240 Simple Profile camera re-encode. QEMU translation-block counts
+inside `mpeg4_decode_block` fell from 305,305 to 268,331 ARM instruction
+slots (12.1%). Status, bit position, last index and all 64 coefficients
+matched for every block. This count excludes memory stalls. `-O3` used
+270,844 slots. Reusing the lookahead across multiple symbols used 300,195
+at `-O2`. Neither alternative was retained.
+
+Memory-timed debug flash runs played a 15 s, 25 fps camera re-encode with
+mono AAC, and the original 640 × 480, 30 fps MOV with µ-law audio. Counts
+exclude the preview. The EL71 comparison used the video and audio changes
+through ff42c4ff and inserted padding after the `-Os` object in the control
+only, to match addresses for shared reconstruction, H.263, the player and
+the end of static RAM. S75 used ordinary links, with both run orders.
+There were no PCM underruns in these comparisons.
+
+| Camera clip | UI pictures, `-Os` → `-O2` | Late drops | Skipped packets | CPU busy |
+| --- | ---: | ---: | ---: | ---: |
+| EL71 320 × 240 | 184 → 245 | 88 → 55 | 102 → 73 | 96 → 95% |
+| EL71 MOV | 30 → 40 | 7 → 9 | 412 → 400 | 88 → 89% |
+| S75 320 × 240 | 125 → 154 | 121 → 124 | 128 → 96 | 98 → 99% |
+| S75 repeat | 136 → 169 | 121 → 117 | 117 → 88 | 97 → 97% |
+| S75 MOV | 34 → 41 | 5 → 5 | 410 → 403 | 88 → 88% |
+| S75 MOV repeat | 27 → 43 | 11 → 6 | 411 → 400 | 88 → 90% |
+
+Results depend on the clip and build. On a synthetic QVGA control, S75
+showed 294 → 298 and 284 → 293 pictures, with CPU busy falling from 83
+to 78% and 88 to 81%. EL71 showed all 300 pictures both ways, but CPU
+busy rose from 71 to 77%. Even the unchanged H.263 control varied from
+61 to 71% on EL71. In an earlier EL71 build, extending `-O2` to H.263,
+motion compensation and shared MPEG video decoding gave only 234 and 239
+pictures on the 320 × 240 camera test, versus 298 and 299 for the narrow
+change. Those extra flags were dropped.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
@@ -1272,8 +1310,9 @@ instruction, less the system's share):
 | Sound: FLAC / `aac_fixed` stereo / 5.1 / AC-3 5.1 to stereo | 13 / 15 / 42 / 26 | | |
 | Sound, not used: FFmpeg's float Opus / Vorbis / AAC | 218 / 105 / 113 | | |
 
-`-O2` for the whole of FFmpeg saves 3 % on H.264 and MPEG-4 for 455 KB; only HEVC, where it
-saves 20 %, is built so.
+The original trial of `-O2` for the whole of FFmpeg saved 3% on H.264
+and MPEG-4 for 455 KB. The firmware uses selected per-file flags in
+`third_party/ffmpeg/CMakeLists.txt`.
 
 **H.264 on ARM926, patch 0008.** The CABAC decoder keeps the arithmetic interval in
 registers and uses ARM conditional instructions and CLZ. The 8-wide quarter-pixel
