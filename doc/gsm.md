@@ -333,6 +333,22 @@ assigned USF in the preceding downlink. Only S75 reached PDP acceptance.
 Both two-phase repeats had base station clock failures and no dynamic
 data candidates. See [the DSP trace](hw/gsm-l1-dsp.md).
 
+The next two-phase run (5dc4daa, `mmfull-packet`) reached TN2 on
+both phones. EL71 acknowledged at 3505 and activated 172.16.32.2/30
+with no late frame, midpoint or commit. S75 acknowledged at 3011.
+The first reported tick was 3033 for a start at 3020. S75 selected
+seven data blocks from 250 candidates before release. A subsequent
+assignment at 6336 failed to establish the channel. GMM logged four
+T3310 timeouts before reporting cause 20 locally. The run had clock
+shutdowns, but their contribution to the initial losses is unknown.
+
+With 5d38792 the paired `gsmnet_access.py --no-build --packet`
+run passed on both phones. EL71 and S75 sent TN7 requests at 6006
+and 7024, acknowledged their TN2 grants at 6049 and 7067, and activated
+172.16.32.3/30 and 172.16.32.2/30 respectively. Both reported zero
+late frames, midpoints and commits. This run did not exercise recovery
+from a T3310 timeout.
+
 #### One-phase assignment
 
 With SieGSM 9f89c8f and PCU debug logging, S75 RACH frame 3482 matched
@@ -455,6 +471,37 @@ the latest complete message. A change in the SI3 cell identity or
 location area, invalid or changed SI4 channel, new subscription list
 or radio shutdown clears the message. With c8846fa the unreserved
 TN3 test passed on both phones, EL71 receiving 16402 and S75 16401.
+
+SieGSM 5d38792 checks for a same-band neighbour carrier on combined
+cells before GSM322 leaves the serving cell. While the request waits,
+RR still owns the serving SI and can accept a page. After receiving the
+CCCH block at T3=16, L1 can begin the check at T3=20–22 if no access,
+channel change or scheduled TN0 CBCH block needs the interval.
+[EL71 idle synchronisation](hw/gsm-l1.md#idle-synchronisation-between-scheduled-jobs-on-el71)
+leaves more than 17 free frames and checks up to 12 FCCH windows.
+
+The queue expires after one 408-frame broadcast cycle. A missed command
+deadline or an interruption reports carrier −1 and leaves the neighbour
+eligible for measurement. Carrier 0 counts as a miss. Two misses put the
+neighbour back on GSM322's 30-second retry timer without resetting the
+serving lock or CBCH assembly. Carrier 1 requests full FCCH, SCH and
+BCCH validation. Cross-band searches and non-combined cells retain the
+regular search path. Receiving all nine CCCH blocks leaves no such gap
+on a non-combined cell.
+
+Host tests `platform.test_l1_scan` and `osmocom.cs_leave_idle` cover
+the command, window limit, queue expiry, retries and serving state.
+[Paired downlink routing](emu-gaps/2026-12-16-gsm-neighbour-downlink.md#idle-search-during-a-one-shot-broadcast)
+allows a missing carrier to be tested. Successful neighbour acquisition
+and restoration of serving timing still need both signals.
+
+With 5d38792 both phones passed the multipage and loaded TN2 tests.
+EL71 reported absent carriers at 4726 and 4777 during the multipage
+run. S75 reported misses at 4573 and 4624, rejected the unwanted
+header at 7784, skipped 8192 and received both pages from 8600.
+These misses preceded the one-shot pages. The earlier overlap remains
+unconfirmed. The [TN3 repeat](emu-gaps/2026-12-16-gsm-neighbour-downlink.md#host-sctp-requirement)
+on this revision stopped before registration.
 
 `gsmnet_cbch.py --no-build --multipage` sends two one-shot pages on
 an unsubscribed topic, then two subscribed pages. The first rejected
