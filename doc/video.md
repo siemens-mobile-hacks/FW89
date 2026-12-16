@@ -173,7 +173,8 @@ A seek clears the measurements and restores the starting policy.
 4. H.264 and HEVC may hold that key in the reorder buffer. When the last key
    interval was at most two seconds and the estimated time to decode the key
    and its reorder depth reaches that interval or the 500 ms lead cap, drain
-   the pending key immediately.
+   the pending key. For H.264 with a reorder depth of at least two, include
+   one queued non-key packet if both decodes fit before the key's deadline.
    Discard the drained decoder's references and wait for the next key before
    retrying. Every-frame mode bypasses this policy.
 
@@ -756,6 +757,36 @@ and 2.09 for HEVC. The earlier 15 s H.264 controls with AAC played at
 5.66 fps with three B-frames and 8.33 with none. The wider lead trial
 gave 5.87 and 8.52 on these less demanding inputs, too little to justify
 changing the lead cap given the camera results.
+
+**Use the remaining time before releasing a delayed H.264 key.** On the
+integrated 96f74527 image, 33% of PC samples on the AAC camera re-encode
+were in clock wait. A key could finish well ahead of its presentation time.
+If the key and one further packet fit, submit both in decoding order and
+let FFmpeg emit them in presentation order before discarding the prediction
+chain. Recheck after the key to account for a slower than expected decode.
+Use half the normal 120 ms late allowance in the estimate. Actual presentation
+still uses the usual deadlines. A seek clears the pending drain.
+
+EL71 debug, memory timing on, 15 s per clip, same source and AAC tone as
+above, libx264 medium, two B-frames unless specified. The entries are engine
+counts before and after. Each clip has 375 input frames.
+
+| Camera clip | Shown / decoded | Late drops | Skipped packets | Shown/s |
+| --- | ---: | ---: | ---: | ---: |
+| 600 kbit/s, GOP 12 | 31/31 → 53/53 | 0 → 0 | 342 → 320 | 2.08 → 3.55 |
+| 600 kbit/s, GOP 25 | 15/15 → 28/28 | 0 → 0 | 358 → 345 | 1.00 → 1.88 |
+| 600 kbit/s, GOP 50 | 8/9 → 15/16 | 1 → 1 | 363 → 356 | 0.54 → 1.00 |
+| 220 kbit/s, GOP 25 | 27/42 → 32/44 | 15 → 12 | 295 → 300 | 1.81 → 2.14 |
+| Baseline, 380 kbit/s, GOP 25, no B-frames | 40/71 → 41/71 | 31 → 30 | 303 → 303 | 2.68 → 2.76 |
+| 600 kbit/s, GOP 25, three B-frames, start at 45 s | 14/16 → 27/29 | 2 → 2 | 353 → 340 | 0.94 → 1.81 |
+
+The picture can still hold for most of a GOP. The extra pictures cluster
+near keys. All six tones were continuous in 20 ms windows, as was the 8 s
+stress tone. The stress run showed eight of ten decoded pictures. The host
+test adds 210 ms per picture and checks for useful intermediate pictures,
+increasing timestamps, bounded lateness against played sound and no audio
+underruns. Allowing another packet in HEVC slowed the QVGA AAC example
+to 1.01 fps, so the new behavior applies only to H.264.
 
 **Remaining opportunities, in order.**
 

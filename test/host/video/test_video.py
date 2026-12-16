@@ -553,9 +553,10 @@ class Engine(unittest.TestCase):
                 self.assertGreaterEqual(len(set(shown).intersection(keys)), max(2, len(keys) - 2),
                                         shown)
                 if delay == 210:
-                    # At this cost the decoder cannot fill the reorder buffer
-                    # within 500 ms. Avoid doing so repeatedly for stale pictures.
-                    self.assertLessEqual(int(kv['decoded']), len(keys) + 2)
+                    # Two decodes fit the 500 ms lead, three do not. Keep useful
+                    # references between keys without filling the reorder buffer.
+                    self.assertGreaterEqual(len(shown), len(keys) + 2, shown)
+                    self.assertLessEqual(int(kv['decoded']), 2 * len(keys) + 2)
                 elif bframes:
                     # Decoding resumes within the new GOP, not just at the next key.
                     self.assertTrue(any(ms > gop * 40 and ms not in keys for ms in shown), shown)

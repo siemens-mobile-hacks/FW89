@@ -171,6 +171,7 @@ struct video {
 	bool cpu_held;
 	int64_t late_ms;           /* the last decoded frame's lateness */
 	int64_t decode_t, decode_ms; /* start and smoothed cost per decoded picture */
+	bool drain_next; /* one reference packet fits before releasing a delayed H.264 key */
 	bool key_pending; /* waiting for the first output after a jump */
 	int64_t key_ms, key_gap; /* the last key frame read, the gap before it (-1 unknown) */
 	/* Streams without presentation times (AVI): the decoder's guess trails by its reorder
@@ -1470,6 +1471,18 @@ static void step(struct video *v) {
 	                 v->vc->has_b_frames && keys_often(v) &&
 	                 (v->vc->codec_id == AV_CODEC_ID_HEVC || v->vc->codec_id == AV_CODEC_ID_H264) &&
 	                 v->decode_ms * (1 + v->vc->has_b_frames) >= budget;
+	/* If the key and the following packet both fit, preserve that packet's
+	   prediction chain and drain both pictures in presentation order. Budget
+	   half the normal lateness tolerance for variation in decode time. */
+	bool finish = v->drain_next;
+	v->drain_next = false;
+	int64_t deadline = -1;
+	if (drain_key && v->vc->codec_id == AV_CODEC_ID_H264 && v->vc->has_b_frames >= 2 &&
+	        v->vq.n && !(v->vq.p[v->vq.head]->flags & AV_PKT_FLAG_KEY)) {
+		int64_t key = ts_ms(v, v->vs, p->pts);
+		if (key >= 0 && key + DROP_MS / 2 - clock_now(v) >= 2 * v->decode_ms)
+			deadline = key + DROP_MS / 2;
+	}
 	int r = avcodec_send_packet(v->vc, p);
 	av_packet_free(&p);
 	v->pk_sent++;
@@ -1479,7 +1492,9 @@ static void step(struct video *v) {
 		return;
 	}
 	receive(v);
-	if (drain_key && v->key_pending && avcodec_send_packet(v->vc, NULL) >= 0) {
+	if (deadline >= 0 && v->key_pending && deadline - clock_now(v) >= v->decode_ms) {
+		v->drain_next = true;
+	} else if ((finish || (drain_key && v->key_pending)) && avcodec_send_packet(v->vc, NULL) >= 0) {
 		receive(v);
 		avcodec_flush_buffers(v->vc);
 		v->drained = false;
@@ -1548,6 +1563,7 @@ static void do_seek(struct video *v, uint32_t ms) {
 	v->key_ms = -1;
 	v->decode_t = v->decode_ms = 0;
 	v->overloaded = false;
+	v->drain_next = false;
 	v->key_pending = false;
 	v->late_ms = 0;
 	set_lag(v, 0);
