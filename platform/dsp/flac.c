@@ -66,7 +66,6 @@ static struct {
 	bool init;
 	bool loaded;
 	bool load_held; /* the staging words were claimed when the code was to be loaded */
-	uint16_t words[IN_WORDS];
 	struct dsp_flac_stats stats;
 } flac;
 
@@ -149,6 +148,9 @@ void dsp_flac_load(void) {
 }
 
 long dsp_flac_check_code(void) {
+	/* Only the debug readback needs a buffer. Keep it off the playback path. */
+	enum { CHUNK = 32 };
+	uint16_t words[CHUNK];
 	long differ = 0;
 
 	if (!flac.init || !dsp_current_personality()->fw89_code)
@@ -159,16 +161,16 @@ long dsp_flac_check_code(void) {
 
 		if (r->kind != 0)
 			continue;
-		for (size_t at = 0; at < r->words && differ >= 0; at += IN_WORDS) {
-			size_t n = r->words - at < IN_WORDS ? r->words - at : IN_WORDS;
-			int ret = dsp_mem_read(true, (uint16_t)(r->address + at), flac.words, n);
+		for (size_t at = 0; at < r->words && differ >= 0; at += CHUNK) {
+			size_t n = r->words - at < CHUNK ? r->words - at : CHUNK;
+			int ret = dsp_mem_read(true, (uint16_t)(r->address + at), words, n);
 
 			if (ret < 0) {
 				differ = ret;
 				break;
 			}
 			for (size_t k = 0; k < n; k++)
-				differ += flac.words[k] != r->data[at + k];
+				differ += words[k] != r->data[at + k];
 		}
 	}
 	hal_mutex_unlock(&dsp_codec_lock);
@@ -185,13 +187,8 @@ bool dsp_flac_available(void) {
 
 /* Frame words [at, at + n) as big-endian words into shared IN. */
 static void stage(const struct dsp_flac_frame *f, uint32_t at, uint32_t n) {
-	for (uint32_t i = 0; i < n; i++) {
-		uint32_t b = 2u * (at + i);
-		uint16_t lo = b + 1u < f->len ? f->data[b + 1u] : 0;
-
-		flac.words[i] = (uint16_t)(f->data[b] << 8 | lo);
-	}
-	hal_dsp_shared_write(IN, flac.words, n);
+	uint32_t bytes = f->len - 2 * at;
+	hal_dsp_shared_write_be(IN, f->data + 2 * at, bytes < 2 * n ? bytes : 2 * n);
 }
 
 /* The frame's first WINDOW words into D:FRAME, and FLAC_FRAME; *sent: the words sent. */

@@ -273,6 +273,16 @@ void hal_dsp_shared_write_s32(unsigned int word, const int32_t *src, size_t n) {
 	}
 }
 
+void hal_dsp_shared_write_be(unsigned int word, const uint8_t *src, size_t bytes) {
+	while (bytes >= 2) {
+		SHARED[word++] = (uint16_t)(src[0] << 8 | src[1]);
+		src += 2;
+		bytes -= 2;
+	}
+	if (bytes)
+		SHARED[word] = (uint16_t)(src[0] << 8);
+}
+
 void hal_dsp_shared_fill(unsigned int word, uint16_t value, size_t n) {
 	for (size_t i = 0; i < n; i++)
 		SHARED[word + i] = value;
