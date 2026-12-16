@@ -766,7 +766,7 @@ static void message(const struct bus_msg *m, int len, uint32_t now) {
 			/* struct telephony_call's first byte: a call being set up or connected stands for the
 			   stock's layer-1 state 0x10 (charging.md fact 49, D98). */
 			uint8_t st = m->data[0];
-			P.call_busy = st >= TELEPHONY_CALL_DIALING && st <= TELEPHONY_CALL_HELD;
+			P.call_busy = st != TELEPHONY_CALL_NONE && st != TELEPHONY_CALL_ENDED;
 		}
 		return;
 	}

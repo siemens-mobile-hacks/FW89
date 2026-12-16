@@ -122,12 +122,14 @@ int telephony_call(struct telephony_call *out) {
 bool telephony_call_active(void) {
 	struct telephony_call call;
 
-	return !user_off && telephony_call(&call) == 0 && call.state == TELEPHONY_CALL_ACTIVE;
+	return !user_off && telephony_call(&call) == 0 &&
+	       (call.state == TELEPHONY_CALL_ACTIVE || call.state == TELEPHONY_CALL_WAITING ||
+	        call.state == TELEPHONY_CALL_TWO);
 }
 
 static void publish_call(const struct telephony_call *now) {
 	static const char *const names[] = {"none", "dialing", "alerting", "incoming", "active",
-	                                    "held", "ended"};
+	                                    "held", "ended", "waiting", "waiting-held", "two"};
 
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_CALL, now, sizeof(*now));
 	if (now->state == TELEPHONY_CALL_ENDED)

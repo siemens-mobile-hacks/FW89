@@ -217,6 +217,18 @@ that S75 decoded this particular downlink assignment. Both phones
 subsequently logged attach failure. The cause of the unknown downlink
 class and the attach failure remain unproven.
 
+## Cell broadcast on SDCCH/8
+
+SI4 may select a fixed serving carrier on subchannel 2, TN1–3.
+The [stock timing](hw/gsm-l1.md#cbch-slot-correction-on-el71)
+shifts the frame for the four bursts, then restores TN0. The
+scheduler yields to paging when SI3 does not reserve the first
+CCCH block. It also yields to an access burst, the five-second
+grant wait, reset, dedicated service and packet access.
+`gsmnet_cbch.py --no-build --sdcch8` uses the default TN1 network.
+The four blocks must start at FN 8, 59, 110 and 161 modulo 408.
+The host checks cover the selector, reservation and conflict cases.
+
 ## Cell broadcast on the combined channel
 
 On the local network, `gsmnet_cbch.py --no-build` moves CBCH to TN0
@@ -357,6 +369,26 @@ for another 728 frames and cleared with cause 16. EL71 reported five
 bad FACCH blocks and S75 reported zero. That run did not establish
 playback because the media gateway sent packets to the peer directly.
 
+### Call waiting
+
+The phone tracks a foreground call and a second call identified by its
+own MNCC reference. An additional offer is accepted for alerting only
+when the first call is active or held and the second slot is free.
+A third offer receives busy. The displayed number is the waiting
+caller's during the offer and the active party's after connection.
+The audio route stays open while an active call has a waiting peer.
+
+Answer requests HOLD and waits for HOLD CONFIRM before answering.
+A rejected hold or a withdrawn offer cancels that pending action.
+Swap holds the current leg before retrieving the second. Disconnect
+or release of either leg keeps the survivor and its caller ID. The
+request queue invalidates stale keys on a change of call identity.
+
+`osmocom.call_control` exercises confirmation, rejection, cancellation,
+the third-call limit, swap and separate releases. `ui.calls` exercises
+the keys on both screen sizes. A live waiting offer still needs a network
+with two simultaneous call legs for the same subscriber.
+
 ### Registration during a call
 
 When mobility management leaves idle for a call, layer23 saves the last
@@ -385,6 +417,10 @@ Run these commands from the repository root with the donor paths set for your ma
 export FW89_FULLFLASH_EL71="/path/to/EL71v45.bin" FW89_FULLFLASH_S75="/path/to/S75v40lg1.bin"
 python3 third_party/siegsm/test/emu/gsmnet_call.py --board el71 --no-build    # A5/0, one cell
 python3 third_party/siegsm/test/emu/gsmnet_cbch.py --no-build
+python3 third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8
+python3 third_party/siegsm/test/emu/gsmnet_reassign.py --no-build
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --codecs hr --trace-meas
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --codecs hr --trace-meas --hr-subslot 1
 python3 third_party/siegsm/test/emu/gsmnet_access.py --no-build
 python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build               # A5/1, two cells
 python3 third_party/siegsm/test/emu/gsmnet_services.py --no-build           # local MNCC v8, GSM FR

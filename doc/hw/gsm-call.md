@@ -57,3 +57,14 @@ frame types.
   A0CE8DC4 advances A8EFA778 modulo eight for this descriptor and
   returns the selector to the default A8EA3F04. The modulo-eight
   counter alone gives no evidence of a queue of eight payloads.
+
+### Waiting and conference notifications
+
+Both supplementary-service notifications carry the call number. EL71
+A09BE6A6 (`ccala_indicate_moc_waiting`) calls A0904EFE with that number
+and 2 and posts 0x600D with notification 3. Trace A0C52538 identifies
+`E_SSN_MOC_IS_WAITING`. This is an outgoing call waiting at its
+destination. A09BE7B8 (`ccala_indicate_call_in_mpty`) uses 8 and
+notification 0x14. Its trace A0C52624 identifies `E_SSN_CALL_IN_MPTY`.
+These indications cannot substitute for a second incoming SETUP or a
+network confirmation of a conference request.

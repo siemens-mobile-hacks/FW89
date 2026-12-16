@@ -87,6 +87,9 @@ enum fw89_call_state {
 	FW89_CALL_ACTIVE,   /* connected */
 	FW89_CALL_HELD,     /* connected, on hold */
 	FW89_CALL_ENDED,    /* over; cause says why (a GSM 04.08 cause value, 0 when none) */
+	FW89_CALL_WAITING,      /* a second caller while the first call is active */
+	FW89_CALL_WAITING_HELD, /* a second caller while the first call is held */
+	FW89_CALL_TWO,          /* active call with another party held */
 };
 
 struct fw89_call {

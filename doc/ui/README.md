@@ -602,6 +602,12 @@ system screens without a header, so the number gets the whole width:
 | `dial` | **Dialler:** the number in the headline type (data: an ellipsis when it does not fit), with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+` |
 | `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ended*), the other party in the headline type (*Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
+- **Call waiting** shows the second caller's number when the network provides it.
+  Reject or End declines that offer and returns to the original call.
+  Answer first holds the active call. If the network confirms hold, the
+  phone answers the waiting caller. When one party is held, Swap requests
+  a hold of the active party followed by retrieval of the other. Ending
+  the active call leaves the other on hold. Use Resume to return to it.
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the
   Send key opens it empty. Hold the first 0 for an international + prefix.
   **Call** (left softkey, centre or Send) dials the number; the softkeys
