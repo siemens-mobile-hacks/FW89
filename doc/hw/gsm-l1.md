@@ -504,3 +504,24 @@ paths. The packet branch at A0E39F1C also dispatches to A0EFB724.
   four and the integer quotient of 25 by the paging period (2 to 9,
   default 3). A0FBC694 divides r1 by r0. FW89 counts fresh measurement
   sets. Their cadence relative to stock still needs a two-signal test.
+
+#### Whole-page skips and schedule messages on EL71
+
+A0D9A914 branches to case 2 when A0D40CB4 rejects a page header by
+subscription or duplicate match. The latter records repeated first
+pages via A0D9A2D6 (`cb_count_rejected_first_page`). For a valid new
+header at block zero, A0D9A884 returns the low nibble of header byte
+5 minus the high nibble, the number of pages after this page. The
+0x48 update reaches A098366C. While the count is nonzero A098254C
+decrements it on each scheduled first block, even in the conflict
+path, and does not start decoder 5. The first opportunity after the
+count runs out restores the four-block schedule.
+
+Sequence 8 has a different path. In this EL71 build the only callers
+of A0D9A1D8 (`cb_schedule_decode_stub`), A0D9A2A8
+(`cb_schedule_context_stub`) and A0D9A1DC (`cb_schedule_append_stub`)
+are in A0D9A914 at A0D9AA92, A0D9AA9A and A0D9AAB6 respectively.
+The first returns 3, the second returns zero and the last does nothing.
+Case 5 therefore reaches A0D9A2BE (`cb_reset_schedule_reception`)
+and requests zero more pages to skip. This build ignores schedule
+payloads and listens again at the next first block.
