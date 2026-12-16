@@ -656,3 +656,27 @@ F60012A4 reads with F6001252 writes. At each of nine power order
 changes, the immediately following transmitted header still reported
 the previous level. At the eight changes with another report in the
 recording, that next report caught up. Timing advance stayed at zero.
+
+#### Circuit paging during packet transfer on EL71
+
+A0DA2C9C passes control blocks to A0E1C4D0. On the ordinary
+control path A0E1BECC excludes type 0x22 (Packet Paging Request)
+from the normal poll response. It sends message 0x60000000 with
+the copied block to GPRS_GRR_PROCESS (0x40C1, created by A0D3A966).
+A0D3A8BC selects the state via A0FF376C. For example, states 10
+through 12 use A0D8C628. A0D90E20 selects forwarding for 0x22,
+so A0D8C628 sends the block to GRR_NB_Process (0x40C2, created
+by A0D8885C). Other states can discard a block, as in A0D8C94A.
+
+A0E0A584 maps 0x22 through A10094AC to decoded type 0x0E.
+A0E0BFE0 and A0E0BFB0 dispatch this type to A0D8ACF4. It walks
+the count at +0x0B in 16-byte records starting at +0x0C.
+For circuit service, A0CE97DE compares four TMSI bytes when the
+location check A0CE981E returns zero. A0CE9718 compares a length
+and the IMSI. Match types are 4 and 1 respectively. A0DADE34 stores
+the channel needed and match type at A8F384D2 and A8F384D3.
+The handler immediately sends 0x4000000D with arguments 4 and
+the match type to 0x4064, the same notification as ordinary paging
+requests 0x11, 0x12 and 0x13 in A0DAAC5A. Packet service instead
+calls A0D8E844 to signal 0x40C5. This establishes when the page is
+reported. It does not time TBF release or subsequent random access.
