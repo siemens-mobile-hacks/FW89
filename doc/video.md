@@ -1421,6 +1421,45 @@ the second run. At 15 fps FLAC showed 134 both ways, then 129 both
 ways, with active CPU time 7,243 → 7,140 ms and 7,675 → 7,527 ms.
 Both 440 and 660 Hz tones were continuous in all 16 captures.
 
+**Keeping PCM ahead without blocking pictures.** Waiting for the video
+worker to supply more PCM could account for most of audiod's 500 ms
+overload window. Demoting an idle decoder below the video worker
+then starved the output even with decoded sound waiting in the feed.
+Audiod now excludes the time blocked on the writer from the load
+estimate. The test still charges the time spent decoding and resampling.
+
+For fast, non-reordered decoders with adaptive pacing, the worker counts
+samples since the last seek, including those already moved to audiod.
+Allow at least 200 ms for startup. After that, leave about 150 ms of
+audio ahead and keep the usual minimum of two video packets. This is
+a read-ahead target, not a hard cap. If pictures are already late
+enough to drop, a key due within one decode can resume the sequence
+before the ordinary 300 ms recovery threshold. When the measured
+picture decode uses 65% or more of the frame budget, keep the deeper
+reserve. Applying the shorter reserve to every MPEG-4 source cut
+320 × 240 mono Opus camera playback from 101 to 56 UI pictures. A
+90 ms target also produced a gap on a stereo pressure test.
+
+Run the optional check on a debug image with memory timing enabled.
+
+```sh
+PMB887X_MEMORY_TIMING=1 python3 test/emu/video_test.py --board el71 --only opus --yuv --no-build
+PMB887X_MEMORY_TIMING=1 python3 test/emu/video_test.py --board s75 --only opus --no-build
+```
+
+The nine-second 160 × 120 MPEG-4 clip (210 kbit/s, no B frames,
+GOP 12) carries 96 kbit/s stereo Opus at 48 kHz. Check both tones,
+the output underrun counter, duration within 500 ms and at least
+30% of the source pictures reaching the screen. The 30 fps EL71 run
+went from 23 PCM underruns and 10,360 ms playback to zero and 9,010 ms.
+This prioritises continuous sound under overload. UI presentations
+fell from 173 to 124, skips rose from 10 to 70 and late drops from 30
+to 72. The new capture contained 9,020 ms of simultaneous 440 and
+660 Hz tones without a missing 20 ms window. On S75 the 15 fps run
+went from 78 to 103 UI pictures, with 7,460 ms of both tones after
+the speaker fade-in. EL71 with DIF disabled also runs the 15 fps
+case. It displayed 55 pictures with continuous sound.
+
 **Further decoder and queue trials.** The following debug EL71
 comparisons with memory timing did not justify shipping the changes.
 

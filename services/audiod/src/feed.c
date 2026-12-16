@@ -8,6 +8,8 @@
 #include "audiod/feed.h"
 #include <tags/tags.h>
 
+#include "thread.h"
+
 /* Bounds the stream for the decoders (a feed has no size); large enough never to be reached,
    small enough that their duration arithmetic doesn't overflow. */
 #define FEED_END ((uint64_t)1 << 40)
@@ -22,6 +24,7 @@ struct audiod_feed {
 	uint64_t wr;  /* bytes written */
 	uint64_t pos; /* the reader's position */
 	uint64_t hi;  /* the furthest the reader has read */
+	uint32_t wait_us; /* only accessed by the reader */
 	bool ended, aborted, read_aborted;
 };
 
@@ -150,13 +153,20 @@ bool audiod_feed_read_aborted(struct audiod_feed *f) {
 	return cancelled;
 }
 
+uint32_t audiod_feed_wait_us(const struct audiod_feed *f) {
+	return f->wait_us;
+}
+
 static ssize_t feed_read(void *ctx, void *buf, size_t n) {
 	struct audiod_feed *f = ctx;
 	ssize_t r;
 
 	pthread_mutex_lock(&f->mu);
-	while (!f->aborted && f->pos >= f->wr && !f->ended)
+	while (!f->aborted && f->pos >= f->wr && !f->ended) {
+		uint32_t before = audiod_now_us();
 		pthread_cond_wait(&f->cv, &f->mu);
+		f->wait_us += audiod_now_us() - before;
+	}
 	if (f->aborted) {
 		f->read_aborted = true;
 		r = -1;
