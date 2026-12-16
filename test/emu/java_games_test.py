@@ -23,6 +23,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from java_corpus import excluded, jar_list
+
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
 OUT = ROOT / 'tmp/java-corpus'
@@ -33,7 +35,7 @@ BROKEN = ('exception', 'stuck', 'out of memory', 'vm fatal', 'phone crash')
 
 def read(path):
     with open(path, newline='') as f:
-        return {r['sha256']: r for r in csv.DictReader(f)}
+        return {r['sha256']: r for r in csv.DictReader(f) if not excluded(r['path'], r['name'])}
 
 
 def main():
@@ -47,10 +49,10 @@ def main():
     a = p.parse_args()
 
     lst = Path(a.list)
-    jars = [l.strip() for l in lst.read_text().splitlines() if l.strip()] if lst.exists() else []
+    jars = jar_list(lst) if lst.exists() else []
     jars = [j for j in jars if Path(j).exists()]
     if not jars:
-        print(f'SKIP java_games: no corpus ({lst} lists no jar that exists)')
+        print(f'SKIP java_games: no corpus ({lst} lists no eligible jar that exists)')
         sys.exit(SKIP)
     out = Path(a.out)
     for old in out.glob('s*/results.csv'):

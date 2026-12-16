@@ -175,7 +175,13 @@ STOPPED_AT_TIME. During playback the existing synth watcher checks position
 every 100 ms. This is not sample-accurate. Silent formats have no advancing
 media clock.
 
-An additional scan of 58 unpacked class trees identified calls to
+The unpacked application corpus excludes `bsReader`. In the remaining 57
+class trees, a comparison against both the MIDP JAR and the built CLDC
+classes found no unresolved EL71 member references in `javax.*` or
+`com.siemens.mp.*`. The check covers direct field and method references.
+It cannot establish runtime behavior or detect calls made by reflection.
+
+The initial audit also identified calls to
 Graphics.copyArea, Choice.getFont and ImageItem.getAppearanceMode.
 Graphics.copyArea copies overlapping regions in a mutable image without a
 temporary image. The Siemens Canvas extension retains its relative offsets.

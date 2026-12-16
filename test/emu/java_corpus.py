@@ -56,6 +56,17 @@ VENDOR_PACKAGES = (('com/siemens/mp/', 'siemens'), ('com/nokia/mid/', 'nokia'),
                    ('mmpp/', 'lg'), ('com/lge/', 'lg'))
 
 
+def excluded(path, name=''):
+    """bsReader is outside the game and application compatibility corpus."""
+    return (Path(path).name.casefold() in ('bsreader.jar', '._bsreader.jar')
+            or name.strip().casefold() == 'bsreader')
+
+
+def jar_list(path):
+    return [p for line in Path(path).read_text().splitlines()
+            if (p := line.strip()) and not excluded(p)]
+
+
 # ---------------------------------------------------------------- class files
 
 def parse_class(data):
@@ -354,7 +365,7 @@ def cmd_index(a):
     for r in a.roots:
         for dp, _, files in os.walk(r):
             for f in files:
-                if f.lower().endswith('.jar'):
+                if f.lower().endswith('.jar') and not excluded(f):
                     paths.append(os.path.join(dp, f))
     print(f'index: {len(paths)} jars', flush=True)
     rows, seen = [], {}
@@ -364,6 +375,8 @@ def cmd_index(a):
         for k, row in enumerate(ex.map(index_one, paths, chunksize=16)):
             if k % 1000 == 0:
                 print(f'index: {k}', flush=True)
+            if excluded(row['path'], row.get('name', '')):
+                continue
             sha = row.get('sha256')
             if sha and sha in seen:
                 seen[sha]['dups'] = seen[sha].get('dups', 0) + 1
@@ -387,7 +400,7 @@ def cmd_index(a):
 def read_index(path):
     with open(path, newline='') as f:
         return [r for r in csv.DictReader(f) if (r['midlet1'] or r['jad'] == '1')
-                and not r['error']]
+                and not r['error'] and not excluded(r['path'], r['name'])]
 
 
 def cmd_sample(a):
@@ -609,7 +622,7 @@ def sheet(rows, out):
 
 
 def cmd_run(a):
-    paths = [ln.strip() for ln in Path(a.list).read_text().splitlines() if ln.strip()]
+    paths = jar_list(a.list)
     if a.shard:
         k, n = map(int, a.shard.split('/'))
         paths = paths[k::n]
@@ -691,6 +704,8 @@ def cmd_reclassify(a):
             rows = list(csv.DictReader(fh))
             fields = list(rows[0].keys()) if rows else []
         for r in rows:
+            if excluded(r['path'], r['name']):
+                continue
             log = shots_dir / f'{r["sha256"]}.log'
             if not log.exists() or r['category'] in ('stuck', 'phone crash'):
                 continue
@@ -708,7 +723,7 @@ def cmd_summary(a):
     rows = []
     for f in a.results:
         with open(f, newline='') as fh:
-            rows += list(csv.DictReader(fh))
+            rows.extend(r for r in csv.DictReader(fh) if not excluded(r['path'], r['name']))
     cnt = Counter(r['category'] for r in rows)
     print(f'{len(rows)} runs')
     for c in CATEGORIES:

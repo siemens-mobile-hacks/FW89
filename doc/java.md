@@ -283,6 +283,11 @@ run end to end in the emulator by `test/emu/java_corpus.py`. The jars are not in
 come from the owner's archives in `/workspace`, deduplicated by SHA-256, and the lists, results
 and screenshots stay in `tmp/java-corpus/` (names and hashes only).
 
+Exclude `bsReader` from the compatibility corpus and API gap reports.
+The indexer skips that MIDlet name and filename. Run lists use the exact
+filename, ignoring case. Existing results stay on disk and summaries skip
+excluded rows.
+
 **Method.** Each jar goes onto a card image, `fw89 j2me open` starts it on a debug image, and
 the harness takes screenshots at 3, 3.7, 10 and 20 s: after the first it presses the left
 soft key, the centre key and 5, after the third the four arrows, 2, 8, 5, the centre key, the
