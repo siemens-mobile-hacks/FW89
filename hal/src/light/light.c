@@ -135,6 +135,7 @@ int hal_light_display(unsigned int pwm) {
 	const uint8_t light_off[][2] = {
 	        {D1094XX_LIGHT_PWM1, 0},
 	        {D1094XX_LIGHT_CONTROL, CONTROL_IDLE},
+	        {D1094XX_LIGHT_PWM2, 0},
 	};
 
 	if (pwm > HAL_LIGHT_PWM_MAX)
@@ -143,6 +144,7 @@ int hal_light_display(unsigned int pwm) {
 		const uint8_t e71_off[][2] = {
 		        {D1094XX_LIGHT_PWM1, 0},
 		        {D1094XX_SUPPLY_ENABLE_2, SUPPLY2_IDLE},
+		        {D1094XX_LIGHT_PWM2, 0},
 		};
 
 		on = false;

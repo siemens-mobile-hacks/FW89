@@ -141,6 +141,7 @@ static void test_on_off_on(void) {
 	CHECK(lit(8));
 	CHECK_INT(hal_light_display(0), 0);
 	CHECK(dark());
+	CHECK_INT(pmic[D1094XX_LIGHT_PWM2], 0);
 	/* The owner's case: off, then on at the level it had before. */
 	writes = 0;
 	CHECK_INT(hal_light_display(8), 0);
@@ -180,11 +181,13 @@ static void test_failed_level(void) {
 }
 
 static void test_failed_off(void) {
-	CHECK_INT(hal_light_display(8), 0);
-	fail(1, false);
-	CHECK_INT(hal_light_display(0), -ETIMEDOUT);
-	CHECK_INT(hal_light_display(8), 0);
-	CHECK(lit(8));
+	for (int at = 0; at < 3; at++) {
+		CHECK_INT(hal_light_display(8), 0);
+		fail(at, false);
+		CHECK_INT(hal_light_display(0), -ETIMEDOUT);
+		CHECK_INT(hal_light_display(8), 0);
+		CHECK(lit(8));
+	}
 }
 
 #if FW89_IMAGE_HAS_S75
