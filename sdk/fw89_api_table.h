@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 240
+#define FW89_API_COUNT 241
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -255,6 +255,7 @@ struct fw89_api {
 	int (*fw89_broadcast_subscribe)(const uint16_t *topics, unsigned count);
 	int (*fw89_broadcast_topics)(uint16_t *topics, unsigned capacity);
 	int (*fw89_broadcast_read)(unsigned page, struct fw89_broadcast *out);
+	int (*fw89_telephony_join)(void);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -502,4 +503,5 @@ struct fw89_api {
 		fw89_broadcast_subscribe, \
 		fw89_broadcast_topics, \
 		fw89_broadcast_read, \
+		fw89_telephony_join, \
 	}

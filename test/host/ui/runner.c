@@ -189,7 +189,7 @@ int __wrap_fw89_ussd_get(uint32_t id, struct fw89_ussd *out) {
 
 static void telephony_serve(void) {
 	static const char *const ops[] = {
-	        "dial", "answer", "hangup", "reject", "clear", "dtmf", "hold", "retrieve"};
+	        "dial", "answer", "hangup", "reject", "clear", "dtmf", "hold", "retrieve", "join"};
 	struct bus_msg m;
 
 	for (;;) {

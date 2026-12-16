@@ -163,3 +163,14 @@ key end
 saw hangup
 status call=none
 expect home
+# Centre asks the network to join both parties. End clears the conference.
+status call=two number=1002
+key center
+saw join
+status call=joining
+expect call
+status call=conference
+key end
+saw hangup
+status call=none
+expect home

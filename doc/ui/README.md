@@ -608,6 +608,11 @@ system screens without a header, so the number gets the whole width:
   phone answers the waiting caller. When one party is held, Swap requests
   a hold of the active party followed by retrieval of the other. Ending
   the active call leaves the other on hold. Use Resume to return to it.
+- **Conference** is available with one active and one held party.
+  Centre asks the network to join the calls. The phone displays
+  *Joining…* while it waits and *Conference* on confirmation. End
+  clears both legs of a confirmed conference. If the request fails,
+  the two calls stay separate.
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the
   Send key opens it empty. Hold the first 0 for an international + prefix.
   **Call** (left softkey, centre or Send) dials the number; the softkeys

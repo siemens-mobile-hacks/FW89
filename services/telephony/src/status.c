@@ -124,12 +124,14 @@ bool telephony_call_active(void) {
 
 	return !user_off && telephony_call(&call) == 0 &&
 	       (call.state == TELEPHONY_CALL_ACTIVE || call.state == TELEPHONY_CALL_WAITING ||
-	        call.state == TELEPHONY_CALL_TWO);
+	        call.state == TELEPHONY_CALL_TWO || call.state == TELEPHONY_CALL_JOINING ||
+	        call.state == TELEPHONY_CALL_CONFERENCE);
 }
 
 static void publish_call(const struct telephony_call *now) {
 	static const char *const names[] = {"none", "dialing", "alerting", "incoming", "active",
-	                                    "held", "ended", "waiting", "waiting-held", "two"};
+	                                    "held", "ended", "waiting", "waiting-held", "two",
+	                                    "joining", "conference"};
 
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_CALL, now, sizeof(*now));
 	if (now->state == TELEPHONY_CALL_ENDED)
@@ -185,6 +187,9 @@ static void call_request(const struct bus_msg *req) {
 		break;
 	case TELEPHONY_CALL_CLEAR:
 		ret = osmo_l23_call_clear();
+		break;
+	case TELEPHONY_CALL_JOIN:
+		ret = osmo_l23_call_join();
 		break;
 	case TELEPHONY_CALL_HOLD:
 		ret = osmo_l23_call_hold();

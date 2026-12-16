@@ -83,3 +83,15 @@ the conditions for limited service unresolved.
 requires both 112 and 911 in the device. The pinned Layer23
 `mnccms.c` selects emergency setup via the internal token `emerg`.
 Only convert at the MNCC boundary so the user still sees the digits.
+
+### Conference request lifecycle
+
+EL71 identifies the multiparty service as CRSS 8. A09BDD10
+(`ccala_send_mpty_started`, trace A09BE00C) posts 0x6011 with service
+8 when the request starts. A09BDD40 (`ccala_send_mpty_error`, trace
+A0C51EA8) sends 0x6198 to 0x406B, then posts 0x600C with service 8
+and result 1. A09BDD88 (`ccala_send_mpty_ok`, trace A0C51F0C) uses
+0x6199 and the same 0x600C with result 0. This supports keeping a
+pending request distinct from a confirmed conference. The service
+number here is internal to CCALA. Layer23 uses the BuildMPTY operation
+defined by its GSM 04.80 header on the network.
