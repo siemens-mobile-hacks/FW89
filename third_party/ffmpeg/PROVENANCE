@@ -70,7 +70,7 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   Factor the 8-wide H.264 quarter-pixel filters and roll six taps down each column.
   See doc/video.md for instruction counts and checks of the decoded frames.
 - 0009-arm-block-clear.patch: on ARMv5TE, clear the aligned six-block coefficient
-  buffer with word stores. Retain the original memset for unaligned buffers.
+  buffer using STMIA. Keep memset for pointers without word alignment.
 - 0010-h264-identity-weight.patch: in slices with weighted prediction, skip scaling
   a block when its own reference has unit weight and no offset. In this case
   (pixel * 2^d + rounding) >> d is exactly the original pixel.

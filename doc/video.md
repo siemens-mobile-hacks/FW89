@@ -473,8 +473,8 @@ and resolving against the linked ELF gave 6,314 MPEG-4 samples before and 6,434 
 The VUY scaler fell from 18.3% to 6.3% of samples. For an unrotated 4:3 width reduction
 each four input luma samples give samples 0, 2 and 3, sharing the second chroma pair.
 The host checks this against the general mapping. Block clearing fell from 7.0%
-(`memset` returning to `mpeg4_decode_mb`) to 3.8% (`clear_blocks_c`). FFmpeg patch 0009
-clears six aligned coefficient blocks with doubleword stores on ARMv5TE. Unaligned
+(`memset` returning to `mpeg4_decode_mb`) to 3.8% (`clear_blocks_c`). The first version of patch 0009
+cleared six aligned coefficient blocks with doubleword stores on ARMv5TE. Unaligned
 buffers still use the original path. The three changes together cost 320 bytes of
 linked text and no static RAM.
 
@@ -1406,6 +1406,24 @@ identical output for 14,592 conversions under host sanitizers and
 18 hardware test clips and the three AVIs. On timed S75, the central
 120 × 103 pixels matched across 18 paused, sought and rotated screen
 pairs for those AVIs and the S25, C25 and W192 controls.
+
+**ARM926 coefficient clearing.** In the first 12 seconds of the S75
+H.263 run, clearing six coefficient blocks accounted for 3.2% of
+6,714 guest PC samples. The revised patch 0009 uses eight STMIA stores
+of four zero words per 8 × 8 block. Halfword-only alignment still
+takes the memset path. Code grew by 32 bytes. Under qemu-arm on ARM926,
+2,000 aligned clears including the harness took 360,372 → 148,372
+instructions. All 256 initial byte values at four halfword offsets
+passed, including guards on both sides of the 768-byte region.
+
+Timed S75 runs with the verified key check, copying the opening
+21 seconds and an 18-second excerpt starting near 80 seconds from
+the same MKV without transcoding. No PCM underruns were reported.
+
+| Order | UI pictures per clip | Decoded total | Skipped | Late drops |
+| --- | ---: | ---: | ---: | ---: |
+| Opening then middle | 369 → 386, 303 → 299 | 755 → 800 | 222 → 177 | 72 → 99 |
+| Middle then opening | 281 → 303, 383 → 406 | 754 → 784 | 223 → 193 | 72 → 63 |
 
 **Opus small divisors.** ARM builds enable libopus's
 `USE_SMALL_DIV_TABLE`. The CELT range decoder and band allocation use
