@@ -416,6 +416,8 @@ static void language_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 }
 
 static void language_build(fw89_screen *s) {
+	/* The SDK rebuilds this screen before st_set returns. */
+	load(FW89_SYS_LANGUAGE);
 	fw89_title(s, fw89_tr("settings.language"));
 	fw89_list(s, L_COUNT, -1, language_row, L_ENGLISH + (unsigned)st_get(FW89_SYS_LANGUAGE));
 	back_softkeys(s, true);
