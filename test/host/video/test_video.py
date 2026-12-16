@@ -530,7 +530,9 @@ class Engine(unittest.TestCase):
         # Six seconds of QVGA at 25 fps. The first case is near 3 decoded frames/s.
         # Reordered pictures cover a short stall, a reorder delay beyond the
         # allowed lead, and a three-second gap with no safe restart point.
-        for gop, bframes, delay in ((10, 0, 280), (25, 3, 130), (25, 3, 210), (75, 3, 130)):
+        # The slowest long-GOP case can drain delayed pictures on overload.
+        for gop, bframes, delay in ((10, 0, 280), (25, 3, 130), (25, 3, 210),
+                                    (75, 3, 130), (75, 3, 210)):
             with self.subTest(gop=gop, delay=delay):
                 path = WORK / f'pace-{gop}.mp4'
                 if not path.exists():
@@ -552,7 +554,7 @@ class Engine(unittest.TestCase):
                 keys = range(0, 6000, gop * 40)
                 self.assertGreaterEqual(len(set(shown).intersection(keys)), max(2, len(keys) - 2),
                                         shown)
-                if delay == 210:
+                if gop == 25 and delay == 210:
                     # Two decodes fit the 500 ms lead, three do not. Keep useful
                     # references between keys without filling the reorder buffer.
                     self.assertGreaterEqual(len(shown), len(keys) + 2, shown)

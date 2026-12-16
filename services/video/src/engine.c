@@ -1533,6 +1533,8 @@ static void step(struct video *v) {
 		        key + DROP_MS / 2 - clock_now(v) >= 2 * v->decode_ms)
 			deadline = key + DROP_MS / 2;
 	}
+	bool recovering = v->lag == 2;
+	int64_t before = v->late_ms;
 	int r = avcodec_send_packet(v->vc, p);
 	av_packet_free(&p);
 	v->pk_sent++;
@@ -1542,13 +1544,20 @@ static void step(struct video *v) {
 		return;
 	}
 	receive(v);
+	/* Even after skipping non-references, decoding can take at least four
+	 * frame periods per reference. If lateness is growing on a long GOP,
+	 * show what is already in the reorder buffer while still timely. */
+	bool stalled = recovering && v->lag == 2 && !v->key_pending && v->key_gap > KEY_GAP_MS &&
+	               slow_h264_reorder(v) && v->decode_ms * v->info.fps_x100 >= 400000 &&
+	               v->late_ms >= DROP_MS && v->late_ms > before;
 	/* Recheck after each packet. If too much of a picture's estimated cost
 	   remains deferred until output, drain now instead of queuing more. */
 	if (deadline && v->key_pending && deadline - clock_now(v) >= v->decode_ms &&
 	        (!finish || now_ms() - v->decode_t + DROP_MS >= v->decode_ms) &&
 	        v->vq.n && !(v->vq.p[v->vq.head]->flags & AV_PKT_FLAG_KEY)) {
 		v->drain_deadline = deadline;
-	} else if ((finish || (drain_key && v->key_pending)) && avcodec_send_packet(v->vc, NULL) >= 0) {
+	} else if ((finish || stalled || (drain_key && v->key_pending)) &&
+	           avcodec_send_packet(v->vc, NULL) >= 0) {
 		receive(v);
 		avcodec_flush_buffers(v->vc);
 		v->drained = false;
