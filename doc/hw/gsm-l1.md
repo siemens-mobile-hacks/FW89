@@ -372,6 +372,14 @@ F600100C, TN 2 to F6001014 and PAR3 0 to F6001018. In `half2`, a VTY
 move to subslot 1 timed out in WAIT_RLL_RTP_ESTABLISH. Neither phone
 issued a second TCH_26 command.
 
+In `half4` both cells used a fixed TCH/H on timeslot 2. The BSC
+activated subslot 0 before dialling, leaving subslot 1 for the call.
+Both subscriber records showed TCH_H, TN2, subslot 1, SPEECH_V1 and
+the EL71 reported an active call. EL71 at 29.690610 s (A0A750D6,
+A0A750EC) and S75 at 30.457069 s (A0A5B26E, A0A5B284) wrote CHT 9
+and PAR3 1. TN remained 2 on both. This confirms the subchannel
+parameter independently of timeslot and mode.
+
 For type 2, read the speech count at each fourth traffic position in
 the 26-frame cycle, accounting for the two SACCH/idle positions. In
 the stock schedule A0BB1832 runs at offsets 4, 12 and 21 modulo 26,

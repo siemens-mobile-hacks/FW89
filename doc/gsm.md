@@ -78,7 +78,12 @@ also occur on A5/0 (1). See [DSP facts 44–45](hw/gsm-l1-dsp.md).
 TCH/F uses TCH_26 with CHT 1 for FR and CHT 2 for EFR (2).
 `gsmnet_cipher.py --packet --calls --codecs efr,fr` negotiated mode 33
 in both directions. Clean runs held 728 frames and cleared normally.
-FW89 advertises neither AMR nor half-rate speech. The [call tests](#network-results)
+TCH/H uses CHT 9 with the assigned subchannel in PAR3. The
+[stock captures](hw/gsm-l1.md#half-rate-schedule-selection) confirm
+both subchannels. The paired tests use `--codecs hr` and optionally
+`--hr-subslot 1` to reserve subslot 0 on fixed TCH/H timeslot 2.
+They match each handset assignment against the BSC subscriber and
+channel records. AMR remains disabled. The [call tests](#network-results)
 measure signalling and frame counts. They cannot establish speech quality.
 
 Incoming SETUP supplies caller ID. DTMF, hold and resume reach MNCC
