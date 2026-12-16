@@ -70,7 +70,7 @@ LEASE_S = 2.0
 FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US
 SHORT_MS = 120
 BOOTED = re.compile(rb'fw89_main: dsp -?\d+\r?\n')
-# Two built-in samples (assets/samples), about 13 s each: still playing when the switch-off comes.
+# Two generated fixtures, about 13 s each: still playing when the switch-off comes.
 SONG, NEXT = '/data/music/samples/03-spring-sea.flac', '/data/music/samples/01-morning-waltz.mp3'
 CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed')
 
@@ -425,12 +425,16 @@ def main():
     out = ROOT / 'build' / f'{a.board}-debug'
     if not a.no_build:
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
-    # The built-in samples (fw89.py flash's default) and UI traces from the start.
+    # The generated fixtures (fw89.py flash's default) and UI traces from the start.
     data = out / 'power-test-data'
     shutil.rmtree(data, ignore_errors=True)
     data.mkdir()
     (data / 'fw89-test.cfg').write_text('trace=1\n')
     flash = out / 'flash-test-power.bin'
+    audio_dir = data
+    tracks = audio_dir / 'music/samples'
+    run([sys.executable, ROOT / 'tools/samples/gen.py', '--out', tracks])
+    (tracks / 'PROVENANCE').unlink()
     run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
          '--base', str(Path(base).resolve()), '--data-dir', data, '--out', flash])
     name = a.name or f'power-test-{a.board}'

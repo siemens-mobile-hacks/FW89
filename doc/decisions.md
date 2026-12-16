@@ -3447,3 +3447,8 @@ access. Use a unique random password. Connect with `ssh -p 2222 fw89@PHONE_IP`
 using the IPv4 address in Bluetooth settings. Turning SSH off or dropping PAN stops
 the server. Enable it again to set a new password. An Android tethering peer may
 need a TCP relay from its Wi-Fi interface to PHONE_IP port 2222 for PC access.
+
+### Empty music library on new installations (supersedes D37)
+
+Flash and run no longer preload audio. Only emulator tests needing tracks generate
+their own fixtures in their test directory. Existing user files are left untouched.
