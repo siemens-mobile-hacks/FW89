@@ -575,8 +575,9 @@ static void *decode_main(void *arg) {
 		size_t out = 0;
 
 		p->dec_busy = true;
-		/* An empty ring during prefill has no deadline yet. */
-		bool low = p->running && p->wr - p->rd < (uint64_t)t->out_rate * PREFILL_MS / 1000;
+		/* The initial prefill has no deadline. Once output starts, restore
+		 * half a ring of PCM before spending time on more DSP round trips. */
+		bool low = p->running && p->wr - p->rd < p->ring_frames / 2;
 		bool fill = dec_fill_start(p, t) || (p->cfg.priorities && p->overload);
 		pthread_mutex_unlock(&p->mu);
 		if (fill)
