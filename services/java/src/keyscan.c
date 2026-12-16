@@ -15,16 +15,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "lodepng.h"
-
+#include "inflate.h"
 #include "keyscan.h"
-
-#ifdef LODEPNG_COMPILE_ALLOCATORS
-#define lodepng_free free
-#else
-/* The image's (services/mediad/src/thumbs.c). */
-void lodepng_free(void *ptr);
-#endif
 
 #define ENTRY_MAX (256u * 1024u) /* a class larger than this is not read */
 #define DIR_MAX (512u * 1024u)
@@ -410,14 +402,10 @@ int java_keyscan(const char *path) {
 		if (method == 0) {
 			scan_class(&sc, raw, csize);
 		} else {
-			unsigned char *out = NULL;
-			size_t olen = 0;
-			LodePNGDecompressSettings set;
-			lodepng_decompress_settings_init(&set);
-			set.max_output_size = ENTRY_MAX;
-			if (lodepng_inflate(&out, &olen, raw, csize, &set) == 0)
-				scan_class(&sc, out, olen);
-			lodepng_free(out);
+			uint8_t *out = java_inflate(raw, csize, usize, JAVA_DEFLATE);
+			if (out)
+				scan_class(&sc, out, usize);
+			free(out);
 		}
 		free(raw);
 	}

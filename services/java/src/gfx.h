@@ -55,9 +55,6 @@ void gfx_triangle(int32_t *px, int scan, const struct gfx_clip *clip, int x1, in
 void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, int w, int h,
         int start, int arc, bool fill, uint32_t argb);
 
-/* Inflate IDAT to exactly need bytes. Caller frees the result. NULL on failure. */
-uint8_t *gfx_png_inflate(const uint8_t *src, size_t len, size_t need);
-
 /* The scanlines of one PNG pass (fw89.midp.Png.scanlines): rows of inflated data (filter
    byte, then the row) from data[*pos], unfiltered in place, placed at (x0 + i * dx,
    y0 + j * dy). palette has npal ARGB entries, trns ntrns alpha bytes; with has_trans, pixels
