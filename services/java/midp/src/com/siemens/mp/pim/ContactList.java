@@ -6,4 +6,6 @@ public interface ContactList extends PIMList {
 	Contact createContact();
 
 	void removeContact(Contact contact) throws PIMException;
+
+	Contact importContact(Contact contact);
 }

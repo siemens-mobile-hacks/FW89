@@ -22,4 +22,6 @@ public interface Contact extends PIMItem {
 	int TITLE = 116;
 	int UID = 117;
 	int URL = 118;
+
+	int getPreferredIndex(int field);
 }

@@ -214,3 +214,17 @@ the MIDP implementation. IsJarFileRessource checks the resource stream.
 The internal-data helpers look for suite images. A static image supplies
 one animation frame. Missing theme backgrounds return null. ZipFile.getName
 retains the supplied path even after close.
+
+The same ROM check covers SecureConnection and PushRegistry. No push
+launcher is running. Queries return no registrations, and requesting a
+connection or alarm raises ConnectionNotFoundException. ServerSocketConnection
+exposes getLocalAddress. The Siemens PIM list, item and contact interfaces
+include category, attribute, field and typed value methods. FW89 has no
+PIM lists or serial formats. Import and export report FEATURE_NOT_SUPPORTED.
+RecordStore.setMode accepts private storage and rejects cross-suite sharing.
+
+StringItem keeps its selected font for layout and drawing. Text wrapping
+accumulates character advances, then draws ranges without building prefix
+strings. A word that only partly fits moves to the next line intact.
+Gauge.isInteractive and Alert.getDefaultTimeout expose the existing state
+and default. Stock-only bitmap IDs and menu backgrounds return null.

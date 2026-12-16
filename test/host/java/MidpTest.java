@@ -1132,6 +1132,22 @@ public final class MidpTest {
 		        vc instanceof com.siemens.mp.media.control.VolumeControl);
 
 		com.siemens.mp.pim.PIM pim = com.siemens.mp.pim.PIM.getInstance();
+		check("no PIM serial formats", pim.supportedSerialFormats(1).length == 0);
+		boolean unsupported = false;
+		try {
+			pim.fromSerialFormat(new java.io.ByteArrayInputStream(new byte[0]), "UTF-8");
+		} catch (com.siemens.mp.pim.PIMException e) {
+			unsupported = e.getReason() == com.siemens.mp.pim.PIMException.FEATURE_NOT_SUPPORTED;
+		}
+		check("PIM import unavailable", unsupported);
+		boolean push = false;
+		try {
+			javax.microedition.io.PushRegistry.registerConnection("socket://:2345", "Hello", "*");
+		} catch (javax.microedition.io.ConnectionNotFoundException unavailable) {
+			push = true;
+		}
+		check("push unavailable", push && javax.microedition.io.PushRegistry.listConnections(false).length == 0 &&
+		        !javax.microedition.io.PushRegistry.unregisterConnection("socket://:2345"));
 		boolean noList = false;
 		try {
 			pim.openPIMList(com.siemens.mp.pim.PIM.CONTACT_LIST, com.siemens.mp.pim.PIM.READ_ONLY);

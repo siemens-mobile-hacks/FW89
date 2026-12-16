@@ -16,7 +16,7 @@ public class PIM {
 
 	private static final PIM instance = new PIM();
 
-	protected PIM() {
+	public PIM() {
 	}
 
 	public static PIM getInstance() {
@@ -39,5 +39,21 @@ public class PIM {
 		if (pimListType < CONTACT_LIST || pimListType > TODO_LIST)
 			throw new IllegalArgumentException("type " + pimListType);
 		return new String[0];
+	}
+
+	public String[] supportedSerialFormats(int type) {
+		if (type < CONTACT_LIST || type > TODO_LIST)
+			throw new IllegalArgumentException();
+		return new String[0];
+	}
+
+	public PIMItem[] fromSerialFormat(java.io.InputStream input, String encoding)
+	        throws PIMException, java.io.UnsupportedEncodingException {
+		throw new PIMException("PIM import unavailable", PIMException.FEATURE_NOT_SUPPORTED);
+	}
+
+	public void toSerialFormat(PIMItem item, java.io.OutputStream output, String encoding, String format)
+	        throws PIMException, java.io.UnsupportedEncodingException {
+		throw new PIMException("PIM export unavailable", PIMException.FEATURE_NOT_SUPPORTED);
 	}
 }

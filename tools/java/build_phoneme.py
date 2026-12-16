@@ -57,6 +57,7 @@ PATCHES = ROOT / 'third_party/j2me/patches'
 MIDP_API = ROOT / 'services/java/midp/src/javax/microedition'
 ROM_INTERFACES = (
     'io/CommConnection.java', 'io/HttpConnection.java', 'io/HttpsConnection.java',
+    'io/PushRegistry.java', 'io/SecureConnection.java',
     'io/SecurityInfo.java', 'io/ServerSocketConnection.java', 'io/SocketConnection.java',
     'io/UDPDatagramConnection.java', 'pki/Certificate.java',
 )

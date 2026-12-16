@@ -22,4 +22,50 @@ public interface PIMItem {
 	int getInt(int field, int index);
 
 	void commit() throws PIMException;
+
+	boolean isModified();
+
+	int getAttributes(int field, int index);
+
+	void removeValue(int field, int index);
+
+	byte[] getBinary(int field, int index);
+
+	void addBinary(int field, int attributes, byte[] value, int offset, int length);
+
+	void setBinary(int field, int index, int attributes, byte[] value, int offset, int length);
+
+	long getDate(int field, int index);
+
+	void addDate(int field, int attributes, long value);
+
+	void setDate(int field, int index, int attributes, long value);
+
+	void addInt(int field, int attributes, int value);
+
+	void setInt(int field, int index, int attributes, int value);
+
+	void addString(int field, int attributes, String value);
+
+	void setString(int field, int index, int attributes, String value);
+
+	boolean getBoolean(int field, int index);
+
+	void addBoolean(int field, int attributes, boolean value);
+
+	void setBoolean(int field, int index, int attributes, boolean value);
+
+	String[] getStringArray(int field, int index);
+
+	void addStringArray(int field, int attributes, String[] value);
+
+	void setStringArray(int field, int index, int attributes, String[] value);
+
+	void addToCategory(String category) throws PIMException;
+
+	void removeFromCategory(String category);
+
+	String[] getCategories();
+
+	int maxCategories();
 }

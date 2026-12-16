@@ -74,6 +74,8 @@ public class HelloCLDC {
 			Class.forName("javax.microedition.io.CommConnection");
 			Class.forName("javax.microedition.io.HttpsConnection");
 			Class.forName("javax.microedition.io.SecurityInfo");
+			Class.forName("javax.microedition.io.PushRegistry");
+			Class.forName("javax.microedition.io.SecureConnection");
 			Class.forName("javax.microedition.pki.Certificate");
 			System.out.println("HelloCLDC: io ok");
 		} catch (ClassNotFoundException missing) {
