@@ -13,17 +13,17 @@ set_source_files_properties(src/frame.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")
 
 if(FW89_JAVA)
 	include("${FW89_ROOT}/third_party/libjpeg-turbo/fw89_jpeg.cmake")
-	add_library(fw89_javad STATIC src/javad.c src/javacall.c src/vm.c src/midp.c src/socket_stubs.c
+	add_library(fw89_javad STATIC src/javad.c src/javacall.c src/vm.c src/midp.c src/socket_stubs.c src/digest.c
 	src/cxx_runtime.c src/keyscan.c src/jpeg.c src/gfx.c src/gfx_kni.c src/inflate.c src/m3g.c src/m3g_kni.c)
 	target_link_libraries(fw89_javad PUBLIC fw89_java_core PRIVATE fw89_phoneme fw89_platform fw89_lodepng
-		fw89_miniz fw89_jpeg fw89_midi fw89_tags)
+		fw89_miniz fw89_jpeg fw89_midi fw89_tags fw89_mbedtls)
 	target_include_directories(fw89_javad PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc"
 	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include")
 	target_compile_definitions(fw89_javad PRIVATE _POSIX_C_SOURCE=200809L)
 	# The VM's interpreter enters a native with a plain "mov pc" (ARMv5 does not switch to
 	# Thumb there), so the natives are ARM code whatever state the image is compiled in; the
 	# rest is reached through normal calls, which interwork.
-	set_source_files_properties(src/midp.c src/socket_stubs.c PROPERTIES COMPILE_OPTIONS "-marm")
+	set_source_files_properties(src/midp.c src/socket_stubs.c src/digest.c PROPERTIES COMPILE_OPTIONS "-marm")
 	# The drawing natives and their loops (doc/java.md "Speed"): ARM at -O2 in every build;
 	# -fwrapv gives C Java's int arithmetic, and no contraction keeps the doubles Java's.
 	set_source_files_properties(src/gfx_kni.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")

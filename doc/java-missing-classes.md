@@ -1,26 +1,30 @@
 # EL71 Java classes absent from FW89
 
-The EL71 v45 comparison found **636 named classes absent from FW89**.
-Only one of these names was an external class reference in the application
-sample after excluding `bsReader`. That distinction matters when choosing
-what to implement next.
+The EL71 v45 comparison found **632 named classes absent from FW89**.
+No eligible suite in the sample referenced one of these classes without
+also supplying it. This is a static class-name check. The sample excludes
+`bsReader`.
 
 ## Impact on the tested applications
 
 | Input | What the class files reference |
 | --- | --- |
-| 96 readable JARs from the 231-entry game list | No external reference to the 636 names below. The unreadable or unavailable entries are untested. |
+| 96 readable JARs from the 231-entry game list | No external reference to the 632 names below. The unreadable or unavailable entries are untested. |
 | 57 unpacked application trees | `ESC.jar`, `ESC (1).jar` and `ESC (2).jar` reference `java.security.MessageDigest`. These are three copies or variants of one title. |
 | `Wolf5.jar` in the unpacked sample | Supplies 38 of the listed names itself. They are absent from FW89 but available to that suite. |
 
-**MessageDigest** is absent from both FW89's CLDC image and its MIDP
-library. ESC references `getInstance(String)`, `update(byte[], int, int)`,
-`digest(byte[], int, int)` and `reset()`. A firmware checksum routine
-alone does not expose a Java algorithm provider or per-instance digest
-state. The signatures do not identify the algorithm requested at runtime.
-A compatibility test needs a known answer for each supported algorithm,
-offset and length checks, repeated updates, reset and an unsupported
-algorithm case.
+**MessageDigest** was the only external gap in the initial scan.
+FW89 now provides the EL71 methods `getInstance(String)`,
+`update(byte[], int, int)`, `digest(byte[], int, int)` and `reset()`,
+along with `GeneralSecurityException`, `NoSuchAlgorithmException` and
+`DigestException`. The CLDC class uses Mbed TLS through a native method.
+Each Java instance holds its own state. Supported names are SHA, SHA-1,
+SHA1, SHA-256 and SHA256, ignoring case. Other names raise
+`NoSuchAlgorithmException`. The class references alone do not tell us
+which algorithm ESC requests or whether the application runs successfully.
+
+The separate Siemens SATSA `MessageDigest` below has a different package
+and remains absent. The Java provider does not change TLS policy.
 
 The [narrower member audit](java-siemens-api.md#el71-signature-audit)
 checked `javax.*` and `com.siemens.mp.*`. It did not cover `java.security`.
@@ -32,7 +36,7 @@ The reference counts are for this sample only. Files excluded from the
 
 ## What was compared
 
-Snapshot of the Java build at `4082008c`, 2026-12-16. Use
+Snapshot after adding the digest API on 2026-12-16. Use
 [phoneme-class-extractor](https://github.com/siemens-mobile-hacks/phoneme-class-extractor)
 revision `179e22e2` in a local checkout with the owner's EL71 v45 image.
 Only declarations and class names are needed. Keep all generated files
@@ -40,8 +44,8 @@ under the worktree's ignored `tmp/` directory.
 
 | EL71 inventory | Count |
 | --- | ---: |
-| Names also supplied by FW89 | 264 |
-| Java, Java ME, XML and related packages missing | 85 |
+| Names also supplied by FW89 | 268 |
+| Java, Java ME, XML and related packages missing | 81 |
 | Siemens packages missing outside `com.siemens.mp.app` | 255 |
 | Sun runtime and provider classes missing | 35 |
 | Siemens application classes missing under `com.siemens.mp.app` | 261 |
@@ -50,8 +54,8 @@ under the worktree's ignored `tmp/` directory.
 
 The 202 `unknown/Class<number>` entries have no reliable binary name.
 They cannot be matched by name or treated as 202 separate API requests.
-The two FW89 archives together contain 381 distinct class names, including
-117 absent under that name from the EL71 extraction. FW89's built-in
+The two FW89 archives together contain 386 distinct class names, including
+118 absent under that name from the EL71 extraction. FW89's built-in
 classes gave the same comparison for the regular and compact debug and
 release builds.
 
@@ -87,10 +91,10 @@ implementation gap or the role of the stock component. Where only the
 package is known, the grouping does not imply that every class was a
 public API or that its behavior was recovered.
 
-### Cryptography and certificate handling (37)
+### Cryptography and certificate handling (33)
 
-FW89 has a Java certificate interface and connection declarations. It lacks the Java digest,
-key, signature and cipher providers and the certificate error type below. The Siemens SATSA
+FW89 has a Java certificate interface and connection declarations. It lacks the Java key,
+signature and cipher providers and the certificate error type below. The Siemens SATSA
 implementation also has no matching Java provider in FW89.
 
 **`com.siemens.mp.satsa.crypto`**
@@ -100,9 +104,8 @@ implementation also has no matching Java provider in FW89.
 
 **`java.security`**
 
-`DigestException`, `GeneralSecurityException`, `InvalidAlgorithmParameterException`,
-`InvalidKeyException`, `Key`, `KeyException`, `KeyFactory`, `MessageDigest`,
-`NoSuchAlgorithmException`, `PublicKey`, `Signature`, `SignatureException`, `SignatureImpl`
+`InvalidAlgorithmParameterException`, `InvalidKeyException`, `Key`, `KeyException`,
+`KeyFactory`, `PublicKey`, `Signature`, `SignatureException`, `SignatureImpl`
 
 **`java.security.spec`**
 

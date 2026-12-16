@@ -4,6 +4,10 @@
  * classes, so it runs wherever the CLDC HotSpot VM does. Prints lines the test matches and
  * what its properties are. Built into test/java/hello-cldc.jar by tools/java/build_midlets.py.
  */
+import java.security.MessageDigest;
+import java.security.DigestException;
+import java.security.NoSuchAlgorithmException;
+
 public class HelloCLDC {
 	public static void main(String[] args) {
 		StringBuffer line = new StringBuffer();
@@ -81,7 +85,58 @@ public class HelloCLDC {
 		} catch (ClassNotFoundException missing) {
 			System.out.println("HelloCLDC: missing interface");
 		}
+		System.out.println(digests() ? "HelloCLDC: digests ok" : "HelloCLDC: digests failed");
 		System.out.println("HelloCLDC: exit 0");
+	}
+
+	private static boolean matches(MessageDigest hash, String expected) throws DigestException {
+		int n = expected.length() / 2;
+		byte[] out = new byte[n + 2];
+		if (hash.digest(out, 1, n) != n || out[0] != 0 || out[n + 1] != 0)
+			return false;
+		String hex = "0123456789abcdef";
+		for (int i = 0; i < n; i++) {
+			int b = out[i + 1] & 255;
+			if (expected.charAt(2 * i) != hex.charAt(b >> 4) ||
+			        expected.charAt(2 * i + 1) != hex.charAt(b & 15))
+				return false;
+		}
+		return true;
+	}
+
+	private static boolean digests() {
+		try {
+			byte[] src = {0, 97, 98, 99, 0};
+			MessageDigest a = MessageDigest.getInstance("sha-1");
+			MessageDigest b = MessageDigest.getInstance("SHA-256");
+			a.update(src, 1, 1);
+			b.update(src, 0, 5);
+			b.reset();
+			b.update(src, 1, 3);
+			a.update(src, 2, 2);
+			try {
+				a.digest(src, 0, 5);
+				return false;
+			} catch (DigestException expected) {
+			}
+			try {
+				b.update(src, 4, 2);
+				return false;
+			} catch (ArrayIndexOutOfBoundsException expected) {
+			}
+			if (!matches(a, "a9993e364706816aba3e25717850c26c9cd0d89d") ||
+			        !matches(b, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") ||
+			        !matches(a, "da39a3ee5e6b4b0d3255bfef95601890afd80709"))
+				return false;
+			try {
+				MessageDigest.getInstance("missing");
+				return false;
+			} catch (NoSuchAlgorithmException expected) {
+				return true;
+			}
+		} catch (Exception failed) {
+			return false;
+		}
 	}
 
 	/* append(String) has an ARM fast path. A writer must still wait when

@@ -1,0 +1,15 @@
+diff --git a/cldc/src/vm/share/natives/Natives.cpp b/cldc/src/vm/share/natives/Natives.cpp
+--- a/cldc/src/vm/share/natives/Natives.cpp
++++ b/cldc/src/vm/share/natives/Natives.cpp
+@@ -27,4 +27,10 @@
+ #include "incls/_precompiled.incl"
+ #include "incls/_Natives.cpp.incl"
+-
++
++#if defined(__i386__)
++// The 32-bit host generators link the native table but never hash.
++// FW89 supplies the real ARM entry in services/java/src/digest.c.
++extern "C" jboolean Java_java_security_MessageDigest_process() { return 0; }
++#endif
++
+ // Special VM natives

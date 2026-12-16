@@ -61,6 +61,7 @@ ROM_INTERFACES = (
     'io/SecurityInfo.java', 'io/ServerSocketConnection.java', 'io/SocketConnection.java',
     'io/UDPDatagramConnection.java', 'pki/Certificate.java',
 )
+CLDC_API = ROOT / 'services/java/cldc'
 PREVERIFY_FLAGS = '-m32 -std=gnu89 -fcommon -Wno-deprecated-non-prototype'
 
 
@@ -149,6 +150,8 @@ def stamp(a, commit, kind):
     return {
         'commit': commit,
         'patches': hashlib.sha256(patches.encode()).hexdigest(),
+        'cldc_api': {str(p.relative_to(CLDC_API)): hashlib.sha256(p.read_bytes()).hexdigest()
+                     for p in sorted(CLDC_API.rglob('*.java'))},
         'midp_api': {name: hashlib.sha256((MIDP_API / name).read_bytes()).hexdigest()
                      for name in ROM_INTERFACES},
         'board': a.board,
@@ -256,6 +259,7 @@ def build(a, out):
     for patch in sorted(PATCHES.glob('*.patch')):
         sh(['git', 'apply', str(patch)], cwd=src,
            env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(out)))
+    shutil.copytree(CLDC_API, src / 'cldc/src/javaapi/cldc1.1', dirs_exist_ok=True)
     for name in ROM_INTERFACES:
         dest = src / 'cldc/src/javaapi/cldc1.1/javax/microedition' / name
         dest.parent.mkdir(parents=True, exist_ok=True)

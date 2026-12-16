@@ -241,8 +241,9 @@ def build(javac, preverify_bin, out, only=None):
     out.mkdir(parents=True, exist_ok=True)
     stub_classes = out / 'stubs'
     stub_classes.mkdir(exist_ok=True)
+    cldc = ROOT / 'services/java/cldc'
     run([javac, '-source', '8', '-target', '8', '-Xlint:-options', '-Xprefer:source', '-d',
-         stub_classes] + sorted(STUBS.rglob('*.java')))
+         stub_classes] + sorted(STUBS.rglob('*.java')) + sorted(cldc.rglob('*.java')))
     retime(stub_classes)
     for name, src, main, props, *options in PROGRAMS:
         if only and name not in only:

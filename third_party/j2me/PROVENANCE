@@ -102,6 +102,9 @@ Local changes (patches/, applied to the copy with git apply):
            0018-ARM-fast-StringBuffer-         short StringBuffer.append(String) calls
                    append-String.patch         use an ARM entry with interpreter fallback
                                                for locking, growth and aliasing
+           0019-host-digest-symbol.patch       32-bit host generator link symbol for
+                                               MessageDigest, implemented on ARM by
+                                               services/java/src/digest.c
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 
