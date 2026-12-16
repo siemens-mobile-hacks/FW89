@@ -1,20 +1,29 @@
 diff --git a/libavcodec/blockdsp.c b/libavcodec/blockdsp.c
-index 793e7664..9cf51968 100644
+index 793e7664..c882685b 100644
 --- a/libavcodec/blockdsp.c
 +++ b/libavcodec/blockdsp.c
-@@ -23,2 +23,3 @@
- #include "libavutil/attributes.h"
-+#include "libavutil/intreadwrite.h"
- #include "blockdsp.h"
-@@ -32,2 +33,12 @@ static void clear_blocks_c(int16_t *blocks)
+@@ -32,2 +32,25 @@ static void clear_blocks_c(int16_t *blocks)
  {
-+#if FW89_LAVC_8BIT && HAVE_ARMV5TE
-+    /* Clear six 8x8 blocks (768 bytes) in 32-byte chunks. */
-+    if (!((uintptr_t)blocks & 7)) {
-+        for (int i = 0; i < 6 * 64; i += 16) {
-+            AV_ZERO128(blocks + i);
-+            AV_ZERO128(blocks + i + 8);
-+        }
++#if FW89_LAVC_8BIT && HAVE_ARMV5TE && !defined(__thumb__)
++    /* Eight stores of four zero words clear one 8x8 coefficient block.
++     * The caller provides six contiguous blocks. Keep the generic path
++     * for pointers that lack the word alignment required by STMIA. */
++    if (!((uintptr_t)blocks & 3)) {
++        unsigned n = 6;
++        __asm__ volatile(
++            "mov r1, #0\n\t"
++            "mov r2, #0\n\t"
++            "mov r3, #0\n\t"
++            "mov ip, #0\n\t"
++            "1:\n\t"
++            ".rept 8\n\t"
++            "stmia %0!, {r1, r2, r3, ip}\n\t"
++            ".endr\n\t"
++            "subs %1, %1, #1\n\t"
++            "bne 1b"
++            : "+r"(blocks), "+r"(n)
++            :
++            : "r1", "r2", "r3", "ip", "cc", "memory");
 +        return;
 +    }
 +#endif
