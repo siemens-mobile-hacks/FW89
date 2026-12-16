@@ -1325,6 +1325,31 @@ count rose from 4 to 42. With one key every six frames, MPEG-4 showed
 The regression test checks the gap during the stall and the number of
 subsequent pictures with increasing timestamps.
 
+**Opus small divisors.** ARM builds enable libopus's
+`USE_SMALL_DIV_TABLE`. The CELT range decoder and band allocation use
+the high half of a reciprocal product plus an exact correction for
+divisors up to 256. Larger divisors still use division. The EL71
+debug image grew by 1,504 bytes, including 992 bytes of SDRAM code.
+The general division helper stays in the boot image's first 64 KiB
+for the image check.
+
+Under qemu-arm on ARM926, the first 20 packets of 48 kHz stereo Opus
+at 96 kbit/s took 11.38 → 10.80 million instructions. Decoded PCM
+matched byte for byte across 55 seconds of inputs including mono,
+stereo, voice and low-delay modes at 12–192 kbit/s with packets from
+2.5 to 60 ms. A 12 kbit/s voice control showed no instruction gain.
+
+Memory-timed EL71, nine-second MKVs with 160 × 120 MPEG-4 testsrc2
+at 210 kbit/s, GOP 12, no B frames and Opus tones. Reversing run
+order gave a second comparison. At 15 fps with 96 kbit/s stereo,
+displayed frames went 81 → 93 and 82 → 90, with active CPU time
+8,857 → 8,728 and 8,836 → 8,655 ms. Skipped packets went 18 → 7
+and 12 → 7, late drops 5 → 15 and 16 → 18. At 20 fps with 32 kbit/s
+stereo the display counts were 111 → 122 and 111 → 112. Both channels
+were continuous in those captures. The 15 fps mono control was within
+one picture. At 30 fps, 96 kbit/s stereo still had audible gaps
+with this change alone (189 → 186 and 175 → 184 displayed frames).
+
 **Further decoder and queue trials.** The following debug EL71
 comparisons with memory timing did not justify shipping the changes.
 
