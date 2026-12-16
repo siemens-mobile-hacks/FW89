@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 package fw89.midp;
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
@@ -1546,7 +1547,7 @@ public final class MidpTest {
 	}
 
 	private static void writePpm(String path, int[] rgb, int w, int h) throws IOException {
-		OutputStream out = new FileOutputStream(path);
+		OutputStream out = new BufferedOutputStream(new FileOutputStream(path));
 		StringBuffer head = new StringBuffer("P6\n").append(w).append(' ').append(h).append("\n255\n");
 		out.write(head.toString().getBytes("ISO-8859-1"));
 		for (int i = 0; i < w * h; i++) {
