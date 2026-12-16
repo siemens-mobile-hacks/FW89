@@ -40,7 +40,7 @@ the transform exponent, FFT inputs or overlap state is needed.
 
 ## Commands and fallback
 
-- The 54 program words occupy P:1E50–1E85, immediately after the MP3 code.
+- The 54 program words occupy P:1E50–1E85, immediately before the video interpolation kernel.
   The driver writes the two-word branch at P:1FEA–1FEB last. It reloads
   lazily after DSP startup or wake. S75 and S68 share the compact personality
   ([memory map](hw/dsp-memory-map.md), facts 29 and 30).

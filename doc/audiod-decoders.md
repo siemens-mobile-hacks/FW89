@@ -308,11 +308,13 @@ Across five warmed runs with grouping enabled, median time changed from 1.86 to
 - So only the one mode exists (proposed in T5.1d's report).
 
 **Boards:**
-- **EL71:** in use.
-- **S75:** keeps dr_flac (`fw89_code = false` in its personality). The checks that FW89's P-RAM
-  and XRAM survive the stock code at run time (doc/hw/dsp-memory-map.md facts 19 and 20) were
-  only run on the EL71, and the S75's DSP audio isn't fully modelled (D11). Enabling it is the
-  personality flag once those checks have run on an S75.
+- **EL71 and E71** enable FLAC on the DSP. With memory timing enabled, both produced
+  identical PCM hashes for the two stereo fixtures above. On E71, the 997 Hz capture
+  measured 997.0014 Hz with purity 0.99642 and no gaps. Both boards read back the
+  expected program words before and after playback.
+- **S75 and S68** keep dr_flac. Their shared DSP personality enables the smaller MP3,
+  AAC and interpolation kernels. The FLAC frame window and predictor history need
+  additional XRAM whose availability during modem activity remains unverified.
 
 **Budget**
 
