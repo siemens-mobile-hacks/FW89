@@ -154,3 +154,35 @@ the IMEI by default. `gsm48_rr.c` still checks the selected cell,
 camp state, SI3 and access barring. This source trace cannot establish
 whether an absent card reaches camp on either board, or whether an
 operator will accept the request. There was no radio test.
+
+## SMS transaction release on EL71
+
+Ghidra on EL71 v45 identifies the four GBS processes by their creation
+strings and callback addresses. The terminating control process
+`SMS_CPT_SM` (4071) dispatches at A0D9ECC4, its relay `SMS_RLT_SM`
+(4072) at A0D9F968. The originating pair `SMS_CPO_SM` (4074) and
+`SMS_RLO_SM` (4075) dispatch at A0D9EC34 and A0D9F8DC.
+
+* A0D43B86 `sms_decode_cp_type` maps CP types 01, 04 and 10 hex to
+  internal indices 0, 1 and 2. A0E3568C `sms_encode_cp` reverses this.
+  A0E2E110 forwards a valid initial CP-DATA to 4072 and calls
+  A0E2DFB8 `sms_cpt_send_cp_ack` with the transaction identifier.
+* A0E30704 `sms_rlt_receive_data` saves the RP reference in A8F4F2D0
+  and forwards the message to 4073. A0E307A6 `sms_rlt_send_report`
+  reuses the reference. A0E355A4 `sms_encode_mobile_rp` emits type 02
+  on success or 04 with a cause on error. After encoding, the relay
+  posts event 103 then one event 100 to 4071. It returns to state 0.
+* Event 103 at A0E2E2A4 sends the response via A0E2E522 and enters state 2.
+  A0E2E2C8 `sms_cpt_receive_while_waiting_ack` stops the timer at
+  A0E2E4F2 and returns to state 1 on a valid CP-ACK with matching TI.
+  State 1 handles release event 100 at A0E2E288. A0E2E4FC
+  `sms_cpt_request_release` calls A0DA36C0 once and enters state 3.
+  On the circuit path A0D9EBC0 `sms_send_mm_release` posts one message
+  20000002 hex to the MM process 4064. The duplicate MM release found
+  in the FW89 Layer 23 adapter has no counterpart on this path.
+
+The `osmocom.sms_rp` host test uses the patched phone handler, CP and RP
+state machines, transaction list and event loop. Its simulated MM peer
+checks CP-ACK, RP reference, error causes, one release and an empty
+transaction list. It covers incoming success, a full store, unsupported
+data, outgoing success and outgoing rejection.
