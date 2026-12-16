@@ -397,6 +397,22 @@ the first channel and 20 and 72 for the second, modulo 104. Exclude
 speech replaced by FACCH from SUB per [TS 45.008 sections 8.3 and
 8.4](https://www.etsi.org/deliver/etsi_ts/145000_145099/145008/09.02.00_60/ts_145008v090200p.pdf#page=50).
 
+### FACCH result acknowledgement
+
+A0C80422 schedules A0BAE070 at positions 4, 8, 12, 17, 21 and 25
+modulo 26 on TCH/F. Both half-rate schedules retain only 8, 17 and 25.
+`l1_take_facch_result` (A0BAE070) tests presence via A0A75C3E. All
+paths converge on A0A75C6E after A0A714A4, including speech with no
+FACCH. The ARM writes status 3 to F6001286 at A0A75C72 even if the
+presence word at F6001282 is zero. It leaves presence unchanged.
+
+On EL71 from the first CHT 9 command through teardown, the `half1`
+trace has 264 writes to F6001286 and only 10 reads there. The first
+four writes occur at 33.374763, 33.411685, 33.453224 and 33.494763 s,
+eight, nine and nine TDMA frames apart. The `half4` trace has 200
+writes and 10 reads. A speech interval therefore requires an
+acknowledgement even when no control block was returned.
+
 ## Open questions
 
 1. Decoder codes 21 and 22 and triggers 48 and 49 in the transmit window (fact 17): probably the
