@@ -133,7 +133,7 @@ def run(board, inst, no_build):
 			failures.append(f"NB 1: {mon.get('NB 1')!r}: the second cell (ARFCN {NEIGH}) is not a neighbour")
 		# The monitor is in front: the UI's own path says so.
 		off = serial.stat().st_size
-		emu("serial", inst, "--send", "fw89 ui-state\r", "--expect", "ui-state", "--timeout", 10)
+		emu("serial", inst, "--send", "fw89 ui-state\r", "--expect", r"ui-state: \S+ keys \d+", "--timeout", 10)
 		path = re.search(r"^ui-state: (\S+)", read(serial, off), re.M)
 		if not path or path.group(1) != "cellmon/cellmon":
 			failures.append(f"the screen in front is {path.group(1) if path else None!r}, not cellmon/cellmon")
