@@ -411,12 +411,33 @@ butterfly:
 // The six inner pairs keep five extra product bits instead.
 split:
 	mov 0x{INPUT} r0
+	// Rows run newest first, starting with time slot 17. Bit 6 of
+	// the shared address is clear on odd time slots. Negate every
+	// odd subband then, folding frequency inversion into the copy.
+	mov r2 a0
+	and 0x0040 a0
+	brr {plain} neq
+	bkrep 0x000fu8 0x0000{invert_end}
+	mov [r2++] a0l
+	mov [r2++] a1l
+	mov a1l [r0++]
+	mov a0l [r0++]
+	mov [r2++] a0l
+	mov [r2++] a1h
+	or a0 a1
+	neg a1 always
+	mov a1h [r0++]
+invert_end:
+	mov a1l [r0++]
+	brr {scale32} always
+plain:
 	bkrep 0x001fu8 0x0000{in_end}
 	mov [r2++] a0l
 	mov [r2++] a1l
 	mov a1l [r0++]
 in_end:
 	mov a0l [r0++]
+scale32:
 	mov 0x{SCALE+40} r4
 	mov 0x0001 sv
 	mov 0x{INPUT+00} r0

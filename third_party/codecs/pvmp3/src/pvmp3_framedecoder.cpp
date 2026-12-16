@@ -679,8 +679,8 @@ ERROR_CODE pvmp3_framedecoder(tPVMP3DecoderExternal *pExt,
                                   pVars->sideInfo.ch[ch].gran[gr].block_type,
                                   mixedBlocksLongBlocks,
                                   pChVars[ ch]->used_freq_lines,
-                                  pVars->Scratch_mem);
-
+                                  pVars->Scratch_mem,
+                                  pExt->window && pExt->equalizerType == flat); /* FW89 */
 
                 /*
                  *   Polyphase synthesis

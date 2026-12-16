@@ -218,7 +218,7 @@ void pvmp3_imdct_synth(int32  in[SUBBANDS_NUMBER*FILTERBANK_BANDS],
                        uint32 blk_type,
                        int16  mx_band,
                        int32  used_freq_lines,
-                       int32  *Scratch_mem)
+                       int32  *Scratch_mem, int defer_inversion) /* FW89 */
 {
 
     int32 band;
@@ -314,7 +314,7 @@ void pvmp3_imdct_synth(int32  in[SUBBANDS_NUMBER*FILTERBANK_BANDS],
          *     processing by the polyphase filter
          */
 
-        if (band & 1)
+        if (!defer_inversion && (band & 1))
         {
             for (int32 slot = 1; slot < FILTERBANK_BANDS; slot += 6)
             {
@@ -335,7 +335,7 @@ void pvmp3_imdct_synth(int32  in[SUBBANDS_NUMBER*FILTERBANK_BANDS],
         int32 * history = overlap + (band * FILTERBANK_BANDS);
         int32 slot;
 
-        if (band & 1)
+        if (!defer_inversion && (band & 1))
         {
             for (slot = 0; slot < FILTERBANK_BANDS; slot += 6)
             {

@@ -135,13 +135,23 @@ void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
      * retains transformed history there. Keep the raw granule in case a
      * bank is stolen or a later command has to fall back to the ARM. */
     int32 *history = pChVars->circ_buffer + (pChVars->fw89_history ? 0 : 576);
-    if (window && equalizerType == flat &&
-            !window(pChVars->work_buf_int32, history, pqmfSynthWin, outPcm,
-                    numChannels, &pChVars->fw89_history))
+    if (window && equalizerType == flat)
     {
-        pv_memmove(pChVars->circ_buffer, pChVars->work_buf_int32,
-                   576*sizeof(*pChVars->circ_buffer));
-        return;
+        if (!window(pChVars->work_buf_int32, history, pqmfSynthWin, outPcm,
+                    numChannels, &pChVars->fw89_history))
+        {
+            pv_memmove(pChVars->circ_buffer, pChVars->work_buf_int32,
+                       576*sizeof(*pChVars->circ_buffer));
+            return;
+        }
+
+        /* A refusal also gives frequency inversion back to the ARM. */
+        for (int32 i = 1; i < SUBBANDS_NUMBER; i += 2)
+        {
+            int32 *band = &pChVars->work_buf_int32[i * FILTERBANK_BANDS];
+            for (int32 slot = 1; slot < FILTERBANK_BANDS; slot += 2)
+                band[slot] = (int32)(0u - (uint32)band[slot]);
+        }
     }
 
     /* After DSP playback only, transpose the previous 15 raw slots and
@@ -152,7 +162,10 @@ void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
         {
             int32 *row = &pChVars->circ_buffer[576 + (slot << 5)];
             for (int32 i = 0; i < SUBBANDS_NUMBER; ++i)
-                row[i] = history[(i + 1) * FILTERBANK_BANDS - 1 - slot];
+            {
+                int32 value = history[(i + 1) * FILTERBANK_BANDS - 1 - slot];
+                row[i] = (i & 1) && !(slot & 1) ? (int32)(0u - (uint32)value) : value;
+            }
             pvmp3_split(&row[16]);
             pvmp3_dct_16(&row[16], 0);
             pvmp3_dct_16(row, 1);

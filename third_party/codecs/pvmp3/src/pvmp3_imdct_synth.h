@@ -86,7 +86,7 @@ extern "C"
     uint32 blk_type,
     int16 mx_band,
     int32 used_freq_lines,
-    int32 *Scratch_mem);
+    int32 *Scratch_mem, int defer_inversion) /* FW89 */;
 
 #ifdef __cplusplus
 }
