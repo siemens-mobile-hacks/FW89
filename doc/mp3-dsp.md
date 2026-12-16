@@ -28,18 +28,21 @@ measurement of ARM busy time including transfers and interrupts is still needed.
    computes 18 blocks of 32 DCT values. The optional stream callback also
    sees 15 previous blocks, newest first in memory. The ARM keeps this history.
 2. [The driver](../platform/dsp/mp3.c) uploads the 2,112 16-bit words in
-   five writes and invokes command 55 eighteen times. Each command returns
-   one slot of 32 samples. Short commands allow the stock PCM handler
-   to run between them ([DSP boot](hw/dsp-boot.md), fact 16). Each interrupt
-   on line 2 can submit the next slot after checking the acknowledgement
-   and modem claims. After nine slots, the decoder thread reads the 288
-   samples together and copies them to the appropriate channel at the PCM stride.
-3. [The kernel](../dsp/mp3/window.asm) sums 16 taps per sample. Each tap
+   five writes. It puts 17 even rows first and then 16 odd rows. Command 55
+   takes two triples, one for each consecutive slot. Each triple specifies
+   two DCT row addresses and an output address. The interrupt on line 2 can
+   submit the next pair after checking the acknowledgement and modem claims.
+   After six commands the decoder thread reads 384 samples into the correct
+   PCM channel. Three commands produce the remaining 192 samples.
+3. [The kernel](../dsp/mp3/window.asm) sums 16 taps per sample. It reads a
+   DCT value from XRAM and a coefficient from YRAM in parallel. The even
+   and odd DCT row pointers advance by one row per pair of taps. Each tap
    uses four 16-bit multiplies to take the signed high half of a 32-bit
    DCT value times a Q30 coefficient. Start the sum at 32, shift right by six
    and saturate to signed 16-bit PCM. [The tap table](../platform/dsp/mp3_window.h)
-   expands pvmp3's symmetries once per load. Folding subtraction into a signed
-   coefficient before truncation can change the last PCM bit.
+   expands pvmp3's symmetries once per load. The DSP reads each coefficient
+   as two signed halves. Add bit 15 of the low half to the high half on upload
+   to preserve the exact value. The DCT low half stays unsigned.
 4. If any slice fails, pvmp3 recomputes **all 576 samples** for that channel
    on the ARM, overwriting partial output. It advances the same history once
    either way. A transport error disables further attempts until DSP restart.
@@ -56,10 +59,11 @@ counter covers only granules submitted to the driver. The standalone
 
 | DSP words | Use |
 | --- | --- |
-| P:1E21–1E4F | 47 program words immediately after FLAC |
+| P:1EB1–1EF0 | 64 program words after the video interpolation kernel |
 | P:1FE8–1FE9 | command 55 branch, installed last |
 | D:0A00–123F | 33 DCT blocks of 32 signed 32-bit values |
-| D:1300–18FF | 512 triples of word offset, coefficient low and high |
+| D:1300–133F | two DCT column offsets per output phase |
+| D:F600–F9FF | 512 Q30 coefficients split into signed 16-bit halves |
 | D:D380–D55F | 480 staging words, reused for output |
 
 The code loads on first use after each DSP boot. FLAC and MP3 share the
@@ -68,7 +72,7 @@ channel claiming XRAM or a DSP restart invalidates the tap cache. The driver
 checks the XRAM epoch at each transfer and on completion and acquires the
 staging words separately for each upload and group. A pending packet channel
 claim stops the group at the next command boundary
-([memory map](hw/dsp-memory-map.md), facts 26–28).
+([memory map](hw/dsp-memory-map.md), facts 26–28 and 32).
 
 Regenerate [the image](../platform/dsp/dsp_mp3_code.h) with
 `python3 dsp/mp3/gen.py`. Use `--check` to verify it against the assembly.
@@ -86,9 +90,11 @@ Regenerate [the image](../platform/dsp/dsp_mp3_code.h) with
   The 44.1 kHz stereo and 16 kHz mono streams require 160 and 30 channel
   granules respectively, with no refusals. GSM is off for this comparison.
   The test then plays the stereo tone through audiod and checks the capture.
-  On EL71, two slots per command gave correct hashes and zero PCM underruns,
+  The original EL71 kernel at two slots per command gave correct hashes and zero PCM underruns,
   yet audible phase jumps reduced the worst 20 ms sine purity to 0.002.
-  One slot restored it to 0.9968, passing the 0.98 threshold.
+  One slot restored it to 0.9968. The shorter paired-load kernel now
+  finishes two slots in about 9,300 DSP instructions and passes the same
+  test with nine commands per granule ([measurements](spikes/mp3-window.md)).
 - On a debug image, run `fw89 decode FILE --backend mp3-dsp --time` and
   `fw89 decode FILE --backend pvmp3 --time`. Omit `--time` for a PCM hash.
   For MP3 the fields `dsp_frames` and `dsp_refused` count channel granules.
@@ -112,11 +118,12 @@ is moving the DCT if the hardware budget supports the extra code.
 
 S75 and S68 share the s75-0801 DSP personality. The MP3 window and
 [AAC pre-rotation](aac-dsp.md) are enabled there. FLAC still runs on ARM. The [memory probes](hw/dsp-memory-map.md)
-in fact 29 cover the smaller MP3 workspace. The codec lock, completion IRQ,
+in facts 29 and 32 cover the MP3 workspace. The codec lock, completion IRQ,
 packet-channel guard, power-cycle reload and automatic fallback apply to both
 screen sizes.
 
-With memory timing enabled and GSM off, the S75 and S68 emulators produced
+With the original single-slot kernel, memory timing enabled and GSM off,
+the S75 and S68 emulators produced
 the reference PCM hashes for stereo 44.1 kHz and mono 16 kHz, with 160 and
 30 channel granules respectively. The speaker test measured 997 Hz and zero
 gaps, with purity 0.9965 on S75 and 0.9967 on S68. S75's stereo timing run

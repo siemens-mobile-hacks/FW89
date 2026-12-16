@@ -10,14 +10,14 @@
 
 #include "dsp_aac_code.h"
 #include "dsp_internal.h"
-#include "dsp_mp3_code.h"
+#include "dsp_flac_code.h"
 
 #define SHARED (FW89_DSP_AAC_SHARED - HAL_DSP_SHARED_DSP)
 #define PAIRS  80u
 #define N      512u
 
-_Static_assert(FW89_DSP_AAC_CODE >= FW89_DSP_MP3_MP3_END && FW89_DSP_AAC_AAC_END <= 0x1eb0,
-        "AAC must fit in the checked program range after MP3");
+_Static_assert(FW89_DSP_AAC_CODE >= FW89_DSP_FLAC_FLAC_END && FW89_DSP_AAC_AAC_END <= 0x1eb0,
+        "AAC must fit in the checked program range after FLAC");
 _Static_assert(SHARED >= 0x380 && SHARED + PAIRS * 6 <= 0x560, "codec staging words");
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "low word first");
 

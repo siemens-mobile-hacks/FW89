@@ -123,3 +123,40 @@ With that change and direct transfers, the same memory-timed test completed
 There were 26,855 completed DSP granules, 441 temporary refusals, zero
 command errors and no PCM or audiod underruns. The minimum reported ring
 reserve was 1,033 ms.
+
+## Paired reads from XRAM and YRAM
+
+After interrupt grouping, a further rolling-history trial retained
+3,872 bytes of history on the ARM to check for intervening seeks and
+fallback. It reduced warm uploads to 1,152 words but the eight-second
+EL71 decode took 5.75 s versus 5.71 s. The driver keeps the simpler
+stateless upload.
+
+Separating DCT rows by parity makes a constant 64-word step between
+successive reads in the same column. A low-half access advances the
+pointer once and the high-half multiply advances it by another 63.
+Reading coefficients from YRAM at the same time reduced the Teakra
+count from about 8,550 to 4,651 instructions per slot. Two slots in one
+command took 9,304 on the first decoded block and 9,367 on the first
+random block. All 20,736 decoded and 36,864 randomized outputs matched
+the independent 64-bit calculation.
+
+With memory timing enabled, the EL71 eight-second DSP decode took
+5.56 s after moving the coefficients, 5.39 s after rearranging the rows,
+then 4.61 s after pairing slots. The last run sampled 69.4% CPU with DSP
+synthesis and 60.3% with ARM synthesis. The extra transfers and interrupts
+still cost more CPU than ARM synthesis for video. Fifteen-second stereo
+997 Hz tones at 32, 44.1 and 48 kHz on speaker and headset all finished
+within 2 ms of their expected duration with no gaps, minimum 20 ms sine
+purity of 0.9955 and no PCM underruns. The radio was on for those captures.
+
+The paired kernel also matched the EL71 and E71 model hashes and produced
+997 Hz with 0.9966 minimum purity and zero gaps on both. In two early
+three-minute EL71 VBR tests with UI navigation and GSM, one configuration
+command was rejected in one run and another timed out in the other.
+Playback continued on ARM with no PCM or audiod underruns. The command
+submission now keeps the timestamp, flag and interrupt pulse together with
+interrupts masked. Two further runs completed 26,888 and 26,912 DSP channel
+granules respectively, with 416 and 392 temporary fallbacks, no DSP errors
+and no underruns. Two instrumented control runs also passed. The original
+command failures were intermittent and their cause remains unconfirmed.

@@ -21,7 +21,7 @@ def main():
     except dspasm.AsmError as error:
         print(error, file=sys.stderr)
         return 77 if args.check and "not found" in str(error) else 1
-    symbols = {key: names[key] for key in ("CODE", "mp3_end", "BLOCKS", "TAPS", "OUT")}
+    symbols = {key: names[key] for key in ("CODE", "mp3_end", "BLOCKS", "TAPS", "COEFF", "OUT")}
     text = dspstream.header("fw89_dsp_mp3", records, symbols)
     target = ROOT / "platform/dsp/dsp_mp3_code.h"
     if not args.check:
