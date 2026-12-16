@@ -116,6 +116,13 @@ feed refills from its busy time. Otherwise preemption alone can force the next u
 chunk below video priority even with the PCM ring empty. The detector still measures
 urgent decoding. See [video.md](video.md#speed) for the stress test.
 
+The decoder writes a contiguous chunk directly into free stereo ring space.
+Only the decoder writes there. The output thread sees the samples once the
+decoder reacquires the lock, verifies the track and generation and advances
+the write cursor. A chunk crossing the wrap point still uses a scratch buffer.
+Native-rate mono expands backwards in place. [Video feeds](video-audio-dsp.md)
+can also resample directly into that space using the DSP after initial prefill.
+
 - **Read-ahead:** 32 blocks of 8 KB (256 KB). A read that continues the previous one is
   sequential. The reader then keeps up to 28 blocks ahead of it, so 224 KB of compressed data is
   buffered: 14 s of 128 kbit/s MP3, 5.6 s at 320 kbit/s, about 2 s of 44.1 kHz FLAC and 1.3 s of

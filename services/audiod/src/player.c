@@ -488,7 +488,6 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	}
 	*pos_ms = 0;
 	if (feed) {
-		audiod_resampler_set_fir(&t->rs, p->cfg.out->fir);
 		*pos_ms = start_ms;
 		return 0;
 	}
@@ -593,11 +592,16 @@ static void *decode_main(void *arg) {
 		/* The initial prefill has no deadline. Once output starts, restore
 		 * half a ring of PCM before spending time on more DSP round trips. */
 		bool low = p->running && p->wr - p->rd < p->ring_frames / 2;
+		/* Give video a quick start and refill an almost empty ring on
+		 * the ARM. The DSP filter frees CPU but can take longer to finish. */
+		bool filter = p->wr - p->rd >= (uint64_t)t->out_rate * PREFILL_MS / 1000;
 		bool background = dec_fill_start(p, t);
 		bool fill = background || (p->cfg.priorities && p->overload);
 		pthread_mutex_unlock(&p->mu);
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
+		if (t->feed && t->rs.st)
+			audiod_resampler_set_fir(&t->rs, filter ? p->cfg.out->fir : NULL);
 		dec_set_urgent(t->dec, low);
 		long n = dec_decode(t->dec, pcm, chunk);
 
