@@ -147,6 +147,8 @@ public class Image {
 		return img;
 	}
 
+	private static Class resourceClass;
+
 	static InputStream resource(String name) throws IOException {
 		String path = name;
 		if (!path.startsWith("/"))
@@ -155,7 +157,9 @@ public class Image {
 		   lacks); the path is absolute, so any class of ours finds it. */
 		InputStream in;
 		try {
-			in = Class.forName("fw89.midp.Midp").getResourceAsStream(path);
+			if (resourceClass == null)
+				resourceClass = Class.forName("fw89.midp.Midp");
+			in = resourceClass.getResourceAsStream(path);
 		} catch (ClassNotFoundException e) {
 			throw new IOException("no class " + e.getMessage());
 		}

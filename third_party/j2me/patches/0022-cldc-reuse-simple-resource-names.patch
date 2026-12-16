@@ -1,0 +1,24 @@
+--- a/cldc/src/javaapi/share/com/sun/cldc/io/ResourceInputStream.java
++++ b/cldc/src/javaapi/share/com/sun/cldc/io/ResourceInputStream.java
+@@ -49,6 +49,21 @@
+      *              extension.
+      */
+     private static String fixResourceName(String name) throws IOException {
++        // FW89: Class has already removed the initial slash. Most
++        // resource paths need neither directory folding nor copying.
++        if (!name.endsWith(".class")) {
++            int start = 0, slash;
++            while ((slash = name.indexOf('/', start)) >= 0) {
++                int part = slash - start;
++                if (part == 0 || (part <= 2 && name.charAt(start) == '.' &&
++                        (part == 1 || name.charAt(start + 1) == '.')))
++                    break;
++                start = slash + 1;
++            }
++            if (slash < 0)
++                return name;
++        }
++
+         Vector dirVector = new Vector();
+         int    startIdx = 0;
+         int    endIdx = 0;

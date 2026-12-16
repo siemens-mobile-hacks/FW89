@@ -85,8 +85,30 @@ public class HelloCLDC {
 		} catch (ClassNotFoundException missing) {
 			System.out.println("HelloCLDC: missing interface");
 		}
+		System.out.println(resources() ? "HelloCLDC: resources ok" : "HelloCLDC: resources failed");
 		System.out.println(digests() ? "HelloCLDC: digests ok" : "HelloCLDC: digests failed");
 		System.out.println("HelloCLDC: exit 0");
+	}
+
+	private static boolean resources() {
+		try {
+			Class owner = Class.forName("HelloCLDC");
+			String[] names = {"/META-INF/MANIFEST.MF", "META-INF/MANIFEST.MF",
+			                  "/META-INF//./a/../MANIFEST.MF"};
+			for (int i = 0; i < names.length; i++) {
+				java.io.InputStream in = owner.getResourceAsStream(names[i]);
+				if (in == null)
+					return false;
+				int first = in.read();
+				in.close();
+				if (first != 'M')
+					return false;
+			}
+			return owner.getResourceAsStream("/../META-INF/MANIFEST.MF") == null &&
+			        owner.getResourceAsStream("/HelloCLDC.class") == null;
+		} catch (Exception failed) {
+			return false;
+		}
 	}
 
 	private static boolean matches(MessageDigest hash, String expected) throws DigestException {
