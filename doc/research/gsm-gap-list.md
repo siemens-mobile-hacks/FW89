@@ -34,7 +34,7 @@ Each one starts the network itself and must run alone (the network's ports are f
 | 5 | Frame timing after the SCH ignores the equaliser position | `l1_sync.c:334-340` | The long frame after the SCH is `0x1ADB + eq_pos − reference` (stock A0A6BC22) | see §Results |
 | 6 | Any FCCH result with status 2 is accepted | `l1_sync.c:271` | \|freq\| > 359 is refused and the search retried (stock A0A6BC22) | see §Results |
 | 7 | Neighbours are measured for level only: no BSIC, no SCH decode, RXQUAL not reported | `l1_camp.c:138-163` | BSIC per neighbour, RXQUAL in the measurement report | open |
-| 8 | RACH only at T3 14..36 on every cell, a workaround for the emulator's built-in cell | `l1_camp.c:78-87` | The mask applies with a combined CCCH only | open (built-in-cell tests still need it) |
+| 8 | RACH masked on non-combined cells and four slots omitted on combined cells | `l1_camp.c`, siegsm 7509344 | [TS 45.002 §7](https://www.etsi.org/deliver/etsi_ts/145000_145099/145002/17.00.00_60/ts_145002v170000p.pdf) RACH, SDCCH/4 and SACCH/C4 uplinks | **fixed**. All 51 frames on non-combined cells. Combined cells use 4–5, 14–36 and 45–46. The host test checks both layouts over 102 frames. EL71 and S75 passed gsm-l1. |
 | 9 | Late frame interrupt and late window commit are not counted | `l1_sched.c` | Counters in `fw89 radio` | open |
 | 10 | PM_RF2_EN is raised at start and never lowered | `hal/src/rf/rf.c:252` | Lowered on L1 stop and in flight mode, after the VRF rails | open |
 | 11 | RXLEV has no calibration | `l1_sched.c:55-70` | Levels from the phone's calibration, or marked uncalibrated | partial: the AGC gain is calibrated (gsm-l1-rf.md fact 22), the level scale is not |
@@ -275,7 +275,7 @@ ciphering's alone; the lost second ciphered block is, it came in every A5/1 run.
 | 5 | open (tried, withdrawn) | The stock's rule was applied in this pass (10000 + 0x1ADB + position − 0x256 from word 103; host-tested) and `gsm-l1` passed on both boards, but with it `gsmnet_pair.py` (A5/0) failed once: seconds into an active call both phones read blocks the DSP flagged as FACCH with good CRCs and garbage in them, and the call dropped. The same image's `gsmnet_call.py` and `gsmnet_sms.py` passed. A BTS restart (TRX clock skew) also fell in that run, so the move is not proven to be the cause; it is withdrawn until the pair test passes with it (FW89's two cuts, L1_SCH_BOUNDARY and 16266, were placed without it). The rule and its addresses are kept (hw/gsm-l1-dsp.md fact 45; `l1_sync.c`) |
 | 6 | **fixed** (code) | `l1_fcch_freq_ok()`: |freq| > 0x167 refuses the result and the search is made again; host test `test_l1_camp_tx`. Not triggerable in the emulator (the built-in cell's results are within ±15) |
 | 7 | open | |
-| 8 | open | |
+| 8 | **fixed** | See the layer 1 table above. |
 | 9 | open | |
 | 10 | open | |
 | 11 | partial, narrower | The scan's levels are calibrated (`l1_agc_measured()`), the camp's are not: the serving cell's and the neighbours' RXLEV in camp come from `l1_rxlev_of()` on a monitor at a fixed gain (new gap 25) |
