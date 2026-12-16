@@ -656,3 +656,13 @@ twelve writes ending at F600123A by A062C6AC, including setup.
 had a following F6001238 request. Both calls had eleven other
 blocks, each with a request, each followed at the next opportunity
 by fill. For full rate see [DSP facts 34 and 36](gsm-l1-dsp.md).
+
+### Broadcast payload lifetime on EL71
+
+On completion A0D9A914 (`rr_cbch_process_block`) calls A0D40D48
+(`cb_deliver_received_page`). A0D9A3B8 (`cb_copy_page_payload`)
+copies 82 bytes from A8F36B10 into the page's own buffer at the
+pointer in offset 12. Delivery to `cb_match_subscriptions` follows
+the copy. The partial receive context and a delivered page have
+separate storage. These functions do not set a lifetime for the
+SieGSM API's latest complete bulletin.

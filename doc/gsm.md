@@ -361,6 +361,19 @@ EL71 received serial 16402 at frames 13064/13115/13166/13217 and S75
 received 16401 at 13880/13931/13982/14033. All eight CRCs were clean.
 Neither handset logged a CBCH block in a protected paging multiframe.
 
+On 051eea6, the same unreserved check passed on TN2. EL71 received
+16402 and S75 received 16401. On TN3 EL71 received 16402. S75 logged
+four clean blocks starting at 15920 and ending at 16073, then a search
+at 16123 before the next mailbox read. The old sync handler cleared
+the latest bulletin even on a failed search.
+
+The [stock delivery path](hw/gsm-l1.md#broadcast-payload-lifetime-on-el71)
+copies the payload out of the receive buffer. For the SieGSM read API,
+a search now discards unfinished blocks and pages while preserving
+the latest complete message. A change in the SI3 cell identity or
+location area, invalid or changed SI4 channel, new subscription list
+or radio shutdown clears the message.
+
 `gsmnet_cbch.py --no-build --multipage` sends two one-shot pages on
 an unsubscribed topic, then two subscribed pages. The first rejected
 header must be followed by a 408-frame page with no receive attempts

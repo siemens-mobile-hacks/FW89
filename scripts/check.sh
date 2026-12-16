@@ -372,6 +372,10 @@ emu_tests() {
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build
 		emu_test --alone gsmnet-cbch-unreserved 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 --unreserved
+		emu_test --alone gsmnet-cbch-unreserved-tn2 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 2 --unreserved
+		emu_test --alone gsmnet-cbch-unreserved-tn3 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 3 --unreserved
 		emu_test --alone gsmnet-cbch-multipage 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --multipage
 		emu_test --alone gsmnet-cbch 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
