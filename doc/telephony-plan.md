@@ -170,7 +170,7 @@ command `fw89 sms sim N` reads a one-based record. Card writes and
 multipart grouping on the card remain open. Incoming alphanumeric addresses are display names and cannot be used for replies.
 The debug-only `fw89 sms send2 NUMBER TEXT` permits up to two segments.
 Use `gsmnet_sms.py --multipart` for both directions and reboot checks.
-See the [current results](research/gsm-gap-list.md) for live limitations.
+See the [network results](gsm.md#network-results) for live limitations.
 
 The isolated debug test `third_party/siegsm/test/emu/gsmnet_sms.py --no-build`
 uses the two-cell setup of the voice pair. The debug console supports
@@ -193,7 +193,7 @@ There was no physical RF testing.
 
 The following table records the original 2026-12-13 checks. For current
 FR/EFR, A5/1, quality, audio and control results see the
-[GSM gap list](research/gsm-gap-list.md).
+[GSM implementation and verification](gsm.md#calls-and-ciphering).
 
 Layer 1 runs a TCH/F (`third_party/siegsm/platform/gsm-l1/l1_tch.c`, [hw/gsm-l1.md](hw/gsm-l1.md) fact 23,
 [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) facts 34-37): the Osmocom network assigns it, the image answers
@@ -206,7 +206,7 @@ the assignment on the FACCH, carries the SACCH both ways and takes the release b
 | SACCH: measurement reports up (layer23's block with its L1 header), SI5/SI6 and the timing advance down | verified in the emulator (1-6 blocks a way in calls of 0.2-3 s) |
 | Timing advance other than 0, transmit power changes | the window moves by the TA (the HAL's rule of eight ticks a bit), the level steps 2 dB every 13 frames from the next reporting period; not seen: the emulator's cell gives TA 0 and a fixed level 5 (emu-gaps/2026-12-11-no-power-control-orders.md) |
 | A channel asked for again (channel mode modify: the command once more) and a reassignment to another timeslot (back to timeslot 0, then the new channel) | written, not exercised: the network's calls end before |
-| Ciphering | the signalling channel: the key reaches the DSP and, since the frame words carry T1 (2026-12-15, second pass; [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 45), both phones register on an A5/1 network and a ciphered call reaches active (`gsmnet_cipher.py`); how that call then ended in the runs is in [research/gsm-gap-list.md](research/gsm-gap-list.md) (gap 1). The traffic channel: the stock's TCH_26 also carries CIPH 0xFFFF (hw/gsm-l1-dsp.md fact 44), so FW89 passes no algorithm there; unverified, no ciphered call gets that far. EFR and AMR channels: not done (other CHT values untraced) |
+| Ciphering | The original check covered signalling only. Later [A5/1 tests](gsm.md#calls-and-ciphering) reached active FR and EFR calls in both directions. [Intermittent FACCH errors](research/gsm-gap-list.md#network-regressions) remain under investigation. |
 | Speech | audiod reserves the DSP output on an active call. EL71 and S75 run the stock handset Call profile on pipes 1 and 2, using the script's PMIC path ([audio-scripts.md](hw/audio-scripts.md) facts 48, 49 and 60). The DSP runs full-rate speech on pipe 0. Raw ARM traffic injection remains unsupported. The [emulator microphone](emu-gaps/2026-12-06-microphone-input-silent.md) supplies silence. The physical microphone and earpiece still need testing. |
 | Sustained calls | `third_party/siegsm/test/emu/gsmnet_pair.py` provisions both virtual subscribers and checks both directions. Both phones reach active, exchange SACCH, and return home after End with cause 16. The SDCCH scheduler now leaves pending SACCH reports to TCH/F. The receiving phone handles MNCC_SETUP_COMPL_IND. |
 

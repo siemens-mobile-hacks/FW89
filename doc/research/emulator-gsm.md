@@ -429,8 +429,8 @@ drifts against the host clock. It didn't break registration, calls or GPRS.
   ciphered call between them reaches active; the stock had done so all along (§3). The emulator's
   cipher unit takes A5's frame count from the words the DSP firmware loads from the shared words
   2–4 (`qemu/hw/arm/pmb887x/dsp/peripheral/cipher.c`, read only): a constant T1 keyed every block
-  for another frame, and no emulator gap showed it. Results and what is open:
-  [gsm-gap-list.md](gsm-gap-list.md).
+  for another frame, and no emulator gap showed it. See the [results](../gsm.md#network-results)
+  and [open gaps](gsm-gap-list.md).
 - **What the built-in cell can't show:** authentication, ciphering, TMSI, paging and anything
   timing- or level-dependent (TA, power control, measurement reports, RXLEV changes). These need
   the Osmocom network (authentication, A5/1, TMSI, paging) or hardware (TA, levels).

@@ -55,7 +55,7 @@ failures were due to timing. Retain the strict mailbox and reboot checks.
 The paired A5/0 attempt ended with cause 27 before S75 rang. The earlier
 log shows two Packet Paging Requests ignored by RLC/MAC, with no decoded
 identity in the log. The later PACCH handoff is tracked separately in
-[the GSM gap list](../research/gsm-gap-list.md#35-circuit-paging-while-a-packet-channel-is-active).
+[the GSM implementation notes](../gsm.md#35-circuit-paging-while-a-packet-channel-is-active).
 
 ### Delivery report run
 
