@@ -122,6 +122,10 @@ int main(void) {
 		return 1;
 	}
 	int32_t pixels[] = {0x00123456, -1, 0x7f345678, -2, -3, -4};
+	int32_t dot[6] = {0, 0x01000000, 0, 0, 0, 0};
+	if (gfx_collide(pixels, 3, -3, 1, dot, 0, 1, 2, 2, 3) ||
+	        !gfx_collide(pixels, 5, -3, -1, dot, 0, 1, 2, 2, 3))
+		return 1;
 	int32_t rotated[6], expected[] = {-2, 0x00123456, -3, -1, -4, 0x7f345678};
 	if (!gfx_blit_inside(0, 0, 2, 3, 3, -3, 1, 6) ||
 	        gfx_blit_inside(0, 0, 2, 3, 2, -3, 1, 6) ||

@@ -5,7 +5,7 @@ import javax.microedition.lcdui.Graphics;
 import javax.microedition.lcdui.Image;
 
 /*
- * FW89's sprite (doc/java.md): frames cut from one image, a frame sequence, a transform that
+ * FW89's sprite (doc/java.md): frames on a shared sheet, a frame sequence, a transform that
  * turns the whole sprite about its reference pixel, collisions on the bounding boxes or on
  * the pixels that are not transparent.
  */
@@ -24,14 +24,20 @@ public class Sprite extends Layer {
 	int[] frameSequence;
 	int sequenceIndex, transform;
 	int refX, refY;
-	Image[] frames;
+	private Image sheet;
+	private int columns, frameCount;
+	private int boxX, boxY, boxW, boxH;
+	private boolean customBox;
 
 	public Sprite(Image image) {
 		super(image.getWidth(), image.getHeight());
 		source = image;
 		frameWidth = image.getWidth();
 		frameHeight = image.getHeight();
-		frames = new Image[] {image};
+		sheet = image;
+		columns = frameCount = 1;
+		boxW = w;
+		boxH = h;
 		frameSequence = new int[] {0};
 	}
 
@@ -43,14 +49,13 @@ public class Sprite extends Layer {
 		source = image;
 		this.frameWidth = frameWidth;
 		this.frameHeight = frameHeight;
-		int rows = image.getHeight() / frameHeight, cols = image.getWidth() / frameWidth;
-		frames = new Image[rows * cols];
-		for (int r = 0; r < rows; r++) {
-			for (int c = 0; c < cols; c++)
-				frames[r * cols + c] = Image.createImage(image, c * frameWidth, r * frameHeight,
-				        frameWidth, frameHeight, TRANS_NONE);
-		}
-		frameSequence = new int[frames.length];
+		/* Preserve the frame snapshot for mutable sources without allocating one image per cell. */
+		sheet = image.isMutable() ? Image.createImage(image) : image;
+		boxW = w;
+		boxH = h;
+		columns = image.w / frameWidth;
+		frameCount = columns * (image.h / frameHeight);
+		frameSequence = new int[frameCount];
 		for (int i = 0; i < frameSequence.length; i++)
 			frameSequence[i] = i;
 	}
@@ -60,7 +65,14 @@ public class Sprite extends Layer {
 		source = s.source;
 		frameWidth = s.frameWidth;
 		frameHeight = s.frameHeight;
-		frames = s.frames;
+		sheet = s.sheet;
+		columns = s.columns;
+		frameCount = s.frameCount;
+		customBox = s.customBox;
+		boxX = s.boxX;
+		boxY = s.boxY;
+		boxW = s.boxW;
+		boxH = s.boxH;
 		frameSequence = s.frameSequence;
 		sequenceIndex = s.sequenceIndex;
 		transform = s.transform;
@@ -98,7 +110,7 @@ public class Sprite extends Layer {
 	}
 
 	public int getRawFrameCount() {
-		return frames.length;
+		return frameCount;
 	}
 
 	public int getFrameSequenceLength() {
@@ -107,12 +119,12 @@ public class Sprite extends Layer {
 
 	public void setFrameSequence(int[] sequence) {
 		if (sequence == null) {
-			frameSequence = new int[frames.length];
+			frameSequence = new int[frameCount];
 			for (int i = 0; i < frameSequence.length; i++)
 				frameSequence[i] = i;
 		} else {
 			for (int i = 0; i < sequence.length; i++) {
-				if (sequence[i] < 0 || sequence[i] >= frames.length)
+				if (sequence[i] < 0 || sequence[i] >= frameCount)
 					throw new ArrayIndexOutOfBoundsException();
 			}
 			frameSequence = sequence;
@@ -143,9 +155,16 @@ public class Sprite extends Layer {
 		source = img;
 		this.frameWidth = frameWidth;
 		this.frameHeight = frameHeight;
-		frames = s.frames;
+		sheet = s.sheet;
+		columns = s.columns;
+		frameCount = s.frameCount;
 		w = frameWidth;
 		h = frameHeight;
+		customBox = s.customBox;
+		boxX = s.boxX;
+		boxY = s.boxY;
+		boxW = s.boxW;
+		boxH = s.boxH;
 		frameSequence = s.frameSequence;
 		sequenceIndex = 0;
 	}
@@ -154,8 +173,9 @@ public class Sprite extends Layer {
 		return source;
 	}
 
-	private Image frame() {
-		return frames[frameSequence[sequenceIndex]];
+	private int offset() {
+		int frame = frameSequence[sequenceIndex];
+		return frame % columns * w + frame / columns * h * sheet.w;
 	}
 
 	/* Where the current frame is drawn, given the transform about the reference pixel. */
@@ -194,51 +214,131 @@ public class Sprite extends Layer {
 	public void paint(Graphics g) {
 		if (!visible)
 			return;
-		Image f = frame();
-		if (transform == TRANS_NONE) {
-			f.blitTo(g, x, y);
-			return;
-		}
-		if (f.fw89TargetOf(g))
-			Image.createImage(f, 0, 0, f.w, f.h, transform).blitTo(g, drawX(), drawY());
+		int index = frameSequence[sequenceIndex];
+		int sx = index % columns * w, sy = index / columns * h;
+		if (transform == TRANS_NONE)
+			sheet.blitRegionTo(g, sx, sy, w, h, x, y);
+		else if (sheet.fw89TargetOf(g))
+			Image.createImage(sheet, sx, sy, w, h, transform).blitTo(g, drawX(), drawY());
 		else
-			g.drawRegion(f, 0, 0, f.w, f.h, transform, drawX(), drawY(), Graphics.TOP | Graphics.LEFT);
+			g.drawRegion(sheet, sx, sy, w, h, transform, drawX(), drawY(), Graphics.TOP | Graphics.LEFT);
+	}
+
+	/* Start of an overlap in the original sheet, after reversing the frame transform. */
+	private int pixelOffset(int u, int v) {
+		int sx = (transform & 4) == 0 ? u : v;
+		int sy = (transform & 4) == 0 ? v : u;
+		if ((transform & 2) != 0)
+			sx = w - 1 - sx;
+		if ((transform & 1) != 0)
+			sy = h - 1 - sy;
+		return offset() + sy * sheet.w + sx;
+	}
+
+	private int step(boolean horizontal) {
+		if (horizontal == ((transform & 4) == 0))
+			return (transform & 2) == 0 ? 1 : -1;
+		return (transform & 1) == 0 ? sheet.w : -sheet.w;
+	}
+
+	private int boxStart(boolean horizontal) {
+		if (horizontal == ((transform & 4) == 0))
+			return (transform & 2) == 0 ? boxX : w - boxX - boxW;
+		return (transform & 1) == 0 ? boxY : h - boxY - boxH;
 	}
 
 	public boolean collidesWith(Sprite s, boolean pixelLevel) {
-		return collidesWith(s.frame(), s.drawX(), s.drawY(), pixelLevel);
+		/* Common case: two untransformed frame rectangles on their respective sheets. */
+		if ((transform | s.transform) == 0 && !customBox && !s.customBox) {
+			int left = Math.max(x, s.x), top = Math.max(y, s.y);
+			int right = Math.min(x + w, s.x + s.w), bottom = Math.min(y + h, s.y + s.h);
+			if (right <= left || bottom <= top)
+				return false;
+			if (!pixelLevel || (!sheet.alpha && !s.sheet.alpha))
+				return true;
+			int a = offset() + (top - y) * sheet.w + left - x;
+			int b = s.offset() + (top - s.y) * s.sheet.w + left - s.x;
+			return fw89.midp.Native.collide(sheet.px, a, 1, sheet.w, s.sheet.px, b, 1, s.sheet.w,
+			        right - left, bottom - top);
+		}
+		return overlaps(s, s.sheet, s.drawX(), s.drawY(), 0, s.w, s.h, pixelLevel);
 	}
 
 	public boolean collidesWith(Image image, int x, int y, boolean pixelLevel) {
+		return overlaps(null, image, x, y, 0, image.w, image.h, pixelLevel);
+	}
+
+	private boolean overlaps(Sprite other, Image image, int x, int y, int base,
+	        int bw, int bh, boolean pixelLevel) {
 		int ax = drawX(), ay = drawY();
-		int aw = transform == TRANS_ROT90 || transform == TRANS_ROT270 ||
-		        transform == TRANS_MIRROR_ROT90 || transform == TRANS_MIRROR_ROT270 ? h : w;
-		int ah = transform == TRANS_ROT90 || transform == TRANS_ROT270 ||
-		        transform == TRANS_MIRROR_ROT90 || transform == TRANS_MIRROR_ROT270 ? w : h;
-		int x0 = Math.max(ax, x), y0 = Math.max(ay, y);
-		int x1 = Math.min(ax + aw, x + image.getWidth());
-		int y1 = Math.min(ay + ah, y + image.getHeight());
+		boolean swap = (transform & 4) != 0;
+		int x0 = ax + boxStart(true), y0 = ay + boxStart(false);
+		int x1 = x0 + (swap ? boxH : boxW), y1 = y0 + (swap ? boxW : boxH);
+		if (other != null) {
+			boolean flip = (other.transform & 4) != 0;
+			int bx = x + other.boxStart(true), by = y + other.boxStart(false);
+			x0 = Math.max(x0, bx);
+			y0 = Math.max(y0, by);
+			x1 = Math.min(x1, bx + (flip ? other.boxH : other.boxW));
+			y1 = Math.min(y1, by + (flip ? other.boxW : other.boxH));
+			if (flip) {
+				bw = other.h;
+				bh = other.w;
+			}
+		}
+		/* A collision rectangle may extend outside its frame. Only pixels within
+		   both frames can contribute to a pixel-level hit. */
+		if (pixelLevel) {
+			x0 = Math.max(x0, ax);
+			y0 = Math.max(y0, ay);
+			x1 = Math.min(x1, ax + (swap ? h : w));
+			y1 = Math.min(y1, ay + (swap ? w : h));
+		}
+		if (pixelLevel || other == null) {
+			x0 = Math.max(x0, x);
+			y0 = Math.max(y0, y);
+			x1 = Math.min(x1, x + bw);
+			y1 = Math.min(y1, y + bh);
+		}
 		if (x0 >= x1 || y0 >= y1)
 			return false;
-		if (!pixelLevel)
+		if (!pixelLevel || (!sheet.alpha && !image.alpha))
 			return true;
-		Image f = transform == TRANS_NONE ? frame() :
-		        Image.createImage(frame(), 0, 0, w, h, transform);
-		for (int yy = y0; yy < y1; yy++) {
-			for (int xx = x0; xx < x1; xx++) {
-				int p = f.px[(yy - ay) * f.w + xx - ax];
-				int q = image.px[(yy - y) * image.w + xx - x];
-				if ((p >>> 24) != 0 && (q >>> 24) != 0)
+		int a = pixelOffset(x0 - ax, y0 - ay);
+		int b = other == null ? base + (y0 - y) * image.w + x0 - x : other.pixelOffset(x0 - x, y0 - y);
+		int au = step(true), av = step(false);
+		int bu = other == null ? 1 : other.step(true);
+		int bv = other == null ? image.w : other.step(false);
+		return fw89.midp.Native.collide(sheet.px, a, au, av, image.px, b, bu, bv, x1 - x0, y1 - y0);
+	}
+
+	public boolean collidesWith(TiledLayer t, boolean pixelLevel) {
+		int left = drawX() + boxStart(true) - t.x, top = drawY() + boxStart(false) - t.y;
+		int right = Math.min(t.w, left + ((transform & 4) == 0 ? boxW : boxH));
+		int bottom = Math.min(t.h, top + ((transform & 4) == 0 ? boxH : boxW));
+		int tw = t.tileWidth, th = t.tileHeight, stride = t.image.w / tw;
+		for (int r = Math.max(0, top) / th; r * th < bottom; r++) {
+			for (int c = Math.max(0, left) / tw; c * tw < right; c++) {
+				int index = t.cells[r * t.cols + c];
+				if (index < 0)
+					index = t.tiles[-index];
+				if (index == 0)
+					continue;
+				int base = (index - 1) / stride * th * t.image.w + (index - 1) % stride * tw;
+				if (overlaps(null, t.image, t.x + c * tw, t.y + r * th, base, tw, th, pixelLevel))
 					return true;
 			}
 		}
 		return false;
 	}
 
-	public boolean collidesWith(TiledLayer t, boolean pixelLevel) {
-		return collidesWith(frame(), t.getX(), t.getY(), pixelLevel);
-	}
-
 	public void defineCollisionRectangle(int x, int y, int width, int height) {
+		if (width < 0 || height < 0)
+			throw new IllegalArgumentException();
+		customBox = x != 0 || y != 0 || width != w || height != h;
+		boxX = x;
+		boxY = y;
+		boxW = width;
+		boxH = height;
 	}
 }

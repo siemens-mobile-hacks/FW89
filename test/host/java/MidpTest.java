@@ -648,6 +648,50 @@ public final class MidpTest {
 		for (int i = 0; i < 4; i++)
 			dotRgb[i] = 0xffffffff;
 		Image dot = Image.createRGBImage(dotRgb, 4, 4, true);
+		Sprite probe = new Sprite(dot);
+		TiledLayer grid = new TiledLayer(2, 2, dot, 4, 4);
+		check("empty tile collision", !probe.collidesWith(grid, false));
+		int anim = grid.createAnimatedTile(1);
+		grid.setCell(1, 1, anim);
+		probe.setPosition(4, 5);
+		check("clear tile collision", probe.collidesWith(grid, false) && !probe.collidesWith(grid, true));
+		probe.setPosition(4, 4);
+		check("animated tile hit", probe.collidesWith(grid, true));
+		grid.setAnimatedTile(anim, 0);
+		check("hidden animated tile", !probe.collidesWith(grid, false));
+		probe.defineCollisionRectangle(0, 1, 4, 3);
+		check("exclude top row", !probe.collidesWith(dot, 4, 4, true));
+		probe.defineCollisionRectangle(0, -4, 4, 4);
+		check("outside frame", probe.collidesWith(dot, 4, 0, false) && !probe.collidesWith(dot, 4, 0, true));
+		probe.defineCollisionRectangle(0, 0, 4, 1);
+		probe.setTransform(Sprite.TRANS_MIRROR_ROT180);
+		Sprite bottom = new Sprite(dot);
+		bottom.setPosition(4, 7);
+		check("mirrored hit", probe.collidesWith(bottom, true) && bottom.collidesWith(probe, true));
+		int[] atlas = new int[12];
+		atlas[9] = -1;
+		Sprite cell = new Sprite(Image.createRGBImage(atlas, 6, 2, true), 3, 2);
+		cell.setFrame(1);
+		cell.setPosition(5, 5);
+		Sprite point = new Sprite(Image.createImage(1, 1));
+		for (int turn = 0; turn < 8; turn++) {
+			Image seen = Image.createImage(12, 12);
+			Graphics canvas = seen.getGraphics();
+			canvas.setColor(0);
+			canvas.fillRect(0, 0, 12, 12);
+			cell.setTransform(turn);
+			cell.paint(canvas);
+			boolean matches = true;
+			int count = 0;
+			for (int i = 0; i < 144; i++) {
+				point.setPosition(i % 12, i / 12);
+				boolean hit = seen.px[i] == -1;
+				if (hit)
+					count++;
+				matches &= cell.collidesWith(point, true) == hit && point.collidesWith(cell, true) == hit;
+			}
+			check("sheet collision " + turn, matches && count == 1);
+		}
 		Sprite a = new Sprite(dot), b = new Sprite(dot);
 		a.setPosition(2, 2);
 		b.setPosition(6, 5);

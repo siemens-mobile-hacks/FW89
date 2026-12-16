@@ -292,6 +292,15 @@ public final class Native {
 		return 0xff000000 | r << 16 | g << 8 | b;
 	}
 
+	public static boolean collide(int[] p, int a, int au, int av, int[] q, int b,
+	        int bu, int bv, int w, int h) {
+		for (int y = 0; y < h; y++, a += av, b += bv)
+			for (int x = 0; x < w; x++)
+				if ((p[a + x * au] >>> 24) != 0 && (q[b + x * bu] >>> 24) != 0)
+					return true;
+		return false;
+	}
+
 	public static int imageCopy(int[] dst, int w, int h, int[] src, int sp, int du, int dv) {
 		int flags = 0;
 		for (int y = 0; y < h; y++, sp += dv)

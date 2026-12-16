@@ -50,6 +50,17 @@ bool gfx_blit_inside(int x0, int y0, int x1, int y1, int sp, int du, int dv, int
 	return lo >= 0 && hi < len;
 }
 
+bool gfx_collide(const int32_t *p, int a, int au, int av, const int32_t *q, int b,
+        int bu, int bv, int w, int h) {
+	for (int y = 0; y < h; y++, a += av, b += bv) {
+		for (int x = 0; x < w; x++) {
+			if (((uint32_t)p[a + x * au] >> 24) && ((uint32_t)q[b + x * bu] >> 24))
+				return true;
+		}
+	}
+	return false;
+}
+
 int gfx_image_copy(int32_t *dst, int w, int h, const int32_t *src,
         int sp, int du, int dv) {
 	int flags = 0;
