@@ -910,6 +910,28 @@ above, the 220 kbit/s, Baseline and 45 s offset camera encodes, and the
 12 s H.264 test pattern with two B-frames. This verifies the full sequences
 in every-frame mode. Real-time playback can still discard late pictures.
 
+**Decoder trials after 4082008c.** Repeated EL71 sampling on the camera
+pair with QEMU memory timing enabled. Across 25,451 samples on the AAC
+re-encode, 38.0% landed in the low clock wait and 7.8% in the usual
+clock wait. CABAC macroblock decoding, non-DC residuals and the shared
+CABAC helper accounted for 5.1%, 1.8% and 1.7%. The original FLAC file
+had 39.0% and 26.5% in the two waits across 26,274 samples. This sampling
+window includes idle periods. Separate playback runs measured the following
+trials by pictures shown at end of playback, including the opening picture.
+Neither change was retained.
+
+- An ARM conditional subtract and a flag-setting shift for refill shortened
+  the shared CABAC helper by five instructions and the linked text by 32
+  bytes. The 15 s AAC controls showed 78 → 74 pictures with B-frames and
+  119 → 119 without.
+- During non-reference discard, release the lowest queued picture if the
+  current packet's DTS has reached its PTS. Three host pacing and seek
+  tests passed. The 15 s camera runs showed 39 → 42 (GOP 25), 42 → 41
+  (45 s offset), 22 → 22 (GOP 50), 31 → 30 (220 kbit/s) and 55 → 50
+  (GOP 12). The original ten-second interval remained at three pictures.
+  The synthetic B-frame control showed 69. Those results do not justify
+  depending on container timestamps for a change in decoder output order.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
