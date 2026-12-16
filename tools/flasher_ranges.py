@@ -161,6 +161,7 @@ def marker(board):
 
 
 def index_size(data):
+    require(len(data) >= 12, 'truncated built-in resource index')
     magic, version, count, index_end = struct.unpack_from('<4sHHI', data)
     require(len(data) >= index_end and (magic, version) == (b'F89S', 1) and count in (4, 5),
             'unexpected built-in resource index')
