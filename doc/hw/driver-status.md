@@ -34,27 +34,40 @@ Labels: **stock-verified** (read from the stock's code, bytes or trace, with add
 | S75 | S75v47: `PASIC_SetChargeCurrent` A01F2E14, transfer A0262060, code mapping A01C9A50, rows A041A60C, records A03F7304, profile A03F74F8; the machine's functions by fact 63 | **not seen** (40 s, `--gsm off`): only `pasic_init`'s 0x58 = 02 | charges with the one-write form (emulator-tested); Bluetooth with the EL71's sequence, untested |
 | S68 | S68v52: `PASIC_SetChargeCurrent` A01B57C8, rows A03E2A0C, records A03BD3AC, profile A03BD5A0; the machine's functions by fact 63 | **not seen** (12 s off, 25 s on the cell) | as the S75 |
 
-## What was run (2026-12-15, worktree `drivers`, branch `drivers-charging-bt`)
+## What was run (2026-12-15 evening, worktree `drivers2`, branch `drivers-2`)
 
-- `python3 tools/fw89.py build --board <el71|e71|s75|s68> --debug`: all four built (`el71 done in
-  282 s`, `e71 168 s`, `s75 170 s`, `s68 118 s`), with `PATH=/workspace/FW89/.venv/bin:$PATH` and
-  the four `FW89_FULLFLASH_*` set to the clean fullflashes.
-- `python3 scripts/lint.py`: `3058 files, no violations`.
-- Host (`cmake -S test/host -B build/host && ctest`): `hal.test_bluetooth_uart_sgold2-240x320`,
-  `hal.test_bluetooth_uart_sgold2-132x176`, `platform.test_charger_{el71,e71,s75,s68}`,
-  `hal.test_pmic_types_{el71,e71,s75,s68}`, `bluetooth.controller`, `tools.test_ramboot` pass.
-  182 of 189 pass; the seven that fail are not from this pass: `fw89img.board` (the EXIT region's
-  kind), `hal.test_board_match_sgold2-240x320` (expects `none` for the E71's 0089:887E that
-  `boards/e71.toml` accepts since 8d273612), `ui.hello.el71`, `ui.pictures.el71`,
-  `ui.hello.s75`, `ui.pictures.s75` (screenshot goldens). All seven fail on unchanged files.
-- Emulator (`PMB887X_EMU=/workspace/pmb887x-emu-bt/build/pmb887x-emu`):
-  `test/emu/charge_test.py --no-build` PASS on el71, e71, s75, s68 (EL71 and E71:
-  CHARGE_CONTROL writes `0x0, 0x0` for code 5 and `0x0, 0x83` for code 4; S75 and S68: `0x0`
-  and `0x83`); `test/emu/power_test.py --no-build` PASS on el71, s75, s68 (the E71 is not one of
-  its boards). Stock traces: S75v52 40 s, S68v52 12 s and 25 s, E71v45 4 s
-  (`--trace-io USART1,PMIC,GPIO,CGU --trace-time`).
-- Not run: `test/emu/bluetooth_test.py` (needs BlueZ `btvirt`), the full `scripts/check.sh`, any
-  hardware.
+Earlier pass (worktree `drivers`, branch `drivers-charging-bt`): the four builds, the charge test
+on el71, e71, s75, s68 and `power_test.py` on el71, s75, s68 passed; the seven host tests named
+below failed on unchanged files.
+
+- `python3 tools/fw89.py build --board <el71|e71|s75|s68> --debug` (the worktree's `.venv` on
+  `PATH`, after `tools/telephony/fetch_osmocom.py`): `s75 done in 552 s`, `el71 503 s`,
+  `e71 347 s`, `s68 580 s`.
+- `python3 scripts/lint.py`: `3077 files, no violations`.
+- Host: the whole `ctest` (186) on the tree before the overlay change: 179 pass; the same seven
+  as the earlier pass fail on files this pass didn't touch (`fw89img.board`,
+  `hal.test_board_match_sgold2-240x320`, `ui.hello.el71`, `ui.pictures.el71`, `ui.hello.s75`,
+  `ui.pictures.s75`), plus `tools.test_ramboot` once, which passed on the rerun. After the
+  overlay change: `boardgen.*`, `platform.test_charger_{el71,s75}`, `hal.test_light_*` (PWM2
+  with the level, dimmed and off with PWM1), `hal.test_pmic_types_*`, `hal.test_bluetooth_uart_*`,
+  `bluetooth.*`, `ui.bluetooth.el71`, `tools.test_ramboot` pass (18 of 18).
+- Emulator (`PMB887X_EMU=/workspace/pmb887x-emu-bt/build/pmb887x-emu`, the default):
+  `test/emu/charge_test.py --no-build` PASS on s75, el71, e71, s68. `power_test.py` on s75: the
+  start-up and charger checks pass, then FAIL in the switch-off part, where the FLAC sample
+  doesn't play (`/data/music/samples/03-spring-sea.flac is not playing`: the audio path, not
+  touched here; not re-run on a clean main). `display_test.py` on s75, el71, s68: the panel,
+  golden, update-time and backlight checks pass (`backlight: on off on off ...`; S75 boost
+  refused as before), then FAIL waiting for `telephony: registered` (the default cell didn't
+  register in these runs); `restart_test.py` flash mode on s75, el71: FAIL `virtual SIM not
+  active`. `sdboot_test.py` takes no `--no-build` (not run). Not run: `bluetooth_test.py`
+  (no btvirt), `scripts/check.sh`, any hardware. Stock trace: S75v52, `--gsm cell
+  --accessory desktop-charger`, 80 s with keys (the emu gap).
+- Ghidra: `/workspace/ghidra-projects/S75v47` (its program auto-analysed, 803 s) and the new
+  `S68v52` (imported from `/workspace/es89/S68v52.bin`, 574 s), functions named and saved;
+  `es89/EL71` named through the server: `charge_regulator_stepped` A01ABA08,
+  `acc_phy_power_client_event` A06F026C, `acc_charger_report` A061D188,
+  `acc_charger_set_state` A061D24C, `acc_charger_on_message` A061D2D4, `bt_uart_start`
+  A0534810.
 
 ## Remaining work
 
