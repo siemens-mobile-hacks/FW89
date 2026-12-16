@@ -986,11 +986,15 @@ static bool pace_by_clock(const struct video *v) {
 	       v->overloaded;
 }
 
+static bool slow_h264_reorder(const struct video *v) {
+	return v->vc->codec_id == AV_CODEC_ID_H264 && v->vc->has_b_frames >= 2 &&
+	       v->decode_ms * (1 + v->vc->has_b_frames) >= KEY_LEAD_MS;
+}
+
 /* After abandoning the previous GOP, use otherwise idle time to decode
    the next key and its references while waiting to restart. */
 static bool early_restart(const struct video *v) {
-	return v->lag == 3 && v->vc->codec_id == AV_CODEC_ID_H264 && v->vc->has_b_frames >= 2 &&
-	       v->decode_ms * (1 + v->vc->has_b_frames) >= KEY_LEAD_MS;
+	return v->lag == 3 && slow_h264_reorder(v);
 }
 
 static bool want_more(struct video *v) {
@@ -1447,6 +1451,13 @@ static void step(struct video *v) {
 			v->pos_ms = (uint32_t)c;
 		pthread_mutex_unlock(&v->mu);
 	}
+	/* An on-time opening IDR can hide a stall while filling the reorder
+	 * buffer. Start ordinary recovery only if the first decode exceeded
+	 * the frame budget and the clock has already run well ahead. */
+	if (v->stats.decoded == 1 && !v->cfg.every_frame && !v->lag && !v->key_pending &&
+	        slow_h264_reorder(v) && v->decode_ms * v->info.fps_x100 > 100000 &&
+	        v->last->pts == 0 && clock_now(v) > CATCH_UP_MS)
+		set_lag(v, 2);
 	if (!catch_up(v))
 		return;
 	AVPacket *p = q_pop(&v->vq);

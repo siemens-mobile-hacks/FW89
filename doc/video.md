@@ -862,6 +862,54 @@ discarded.
   and 131 and 124 MPEG-4 pictures vs 133. This would also complicate
   error recovery and overlap the lifetimes of more frame buffers.
 
+**First H.264 picture, patch 0013.** The engine can start audio after
+sending the first packet. With reordering, it could then spend most of a
+second decoding more packets before showing the opening picture. In FW89
+fast mode, release the first IDR immediately if the stream is progressive,
+the queue contains just that picture, PTS is zero and type-0 picture order
+starts at zero. FFmpeg initially biases the picture order count by 65,536,
+so compare it to the decoder's current high bits and require zero low bits.
+This leaves the picture in the reference buffer with the normal reorder
+depth. Missing timestamps, field-capable streams and later keys keep the
+original output rules.
+
+EL71 debug, memory timing on, logging from submission of the first video
+packet to completion of the audio feed request and to first engine
+presentation. Compare 053488da with the decoder patch and startup recovery.
+
+| First 15 s | Audio feed before → after | First picture before → after |
+| --- | ---: | ---: |
+| QVGA MVI re-encode, H.264 and AAC, GOP 25 | 270 → 270 ms | 980 → 290 ms |
+| Original QVGA MVI, H.264 and FLAC | 200 → 200 ms | 1,340 → 210 ms |
+
+The first picture may now appear during preroll, before the measurement
+segment begins. Use timestamps to measure startup separately. These numbers
+exclude file opening, panel scanout and analog audio latency. They say
+nothing about closing a later gap between widely spaced keys.
+
+An on-time opening picture can hide a stall while the reorder buffer
+fills. Start the existing recovery (skip non-reference pictures and
+deblocking) if the playback clock passes 300 ms with only the picture
+at zero decoded, the decode exceeded the frame budget and filling the
+reorder buffer would cost at least 500 ms at this rate. This applies to
+H.264 with a reorder depth of at least two in real-time mode.
+
+In uninstrumented runs the AAC clip showed 39 pictures before, 33 with
+just the decoder patch and 38–39 with startup recovery. Its 440 Hz tone
+spanned 15 seconds without a gap. The original FLAC clip with 10 seconds
+between keys showed 4, 3 and 3 pictures respectively. Both timestamped
+runs showed three pictures on that clip. This is still too slow for
+smooth playback, even with the faster first picture. The eight-second
+heavy clip showed 12–13 pictures with startup recovery versus 14 before,
+with all eight seconds of tone in each run. Treat this as a startup
+latency improvement with a possible small cost in visible pictures.
+
+For a host pixel comparison, SHA-256 of each complete unscaled RGB565
+`vidtool frames` dump matched before and after. Inputs were the two clips
+above, the 220 kbit/s, Baseline and 45 s offset camera encodes, and the
+12 s H.264 test pattern with two B-frames. This verifies the full sequences
+in every-frame mode. Real-time playback can still discard late pictures.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,

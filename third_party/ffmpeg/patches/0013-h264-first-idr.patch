@@ -1,0 +1,27 @@
+diff --git a/libavcodec/h264_slice.c b/libavcodec/h264_slice.c
+index 8534881a..f69087ee 100644
+--- a/libavcodec/h264_slice.c
++++ b/libavcodec/h264_slice.c
+@@ -1386,10 +1386,20 @@ static int h264_select_output_frame(H264Context *h)
+     out_of_order = out->poc < h->next_outputed_poc;
+
+-    if (out_of_order || pics > h->avctx->has_b_frames) {
++    int ready = pics > h->avctx->has_b_frames;
++#if FW89_LAVC_8BIT
++    /* A progressive stream starting at zero with an IDR at the POC origin
++     * need not wait for later pictures. Keep the normal reference and
++     * reorder depth. FFmpeg biases the initial POC by poc_msb. */
++    if (!h->avctx->frame_num && pics == 1 && h->picture_idr && sps->frame_mbs_only_flag &&
++        !sps->poc_type && !h->poc.poc_lsb && out->poc == h->poc.poc_msb &&
++        !out->f->pts && (h->avctx->flags2 & AV_CODEC_FLAG2_FAST))
++        ready = 1;
++#endif
++    if (out_of_order || ready) {
+         out->reference &= ~DELAYED_PIC_REF;
+         for (i = out_idx; h->delayed_pic[i]; i++)
+             h->delayed_pic[i] = h->delayed_pic[i + 1];
+     }
+-    if (!out_of_order && pics > h->avctx->has_b_frames) {
++    if (!out_of_order && ready) {
+         h->next_output_pic = out;
+         if (out_idx == 0 && h->delayed_pic[0] && ((h->delayed_pic[0]->f->flags & AV_FRAME_FLAG_KEY) || h->delayed_pic[0]->mmco_reset)) {
