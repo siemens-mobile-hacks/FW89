@@ -402,6 +402,30 @@ class Engine(unittest.TestCase):
                     self.assertEqual(int(kv['audio_channels']), ch)
                 self.check_sync(name, path)
 
+    def test_flac_feed(self):
+        # Silence between beeps makes each FLAC packet only a few bytes long.
+        src = make_clip('mkv-h264-flac', seconds=4, size='176x144', flashes=True)
+        path = WORK / 'feed16.mkv'
+        ffmpeg('-i', str(src), '-c:v', 'copy', '-c:a', 'flac', '-sample_fmt', 's16',
+               '-ac', '2', str(path))
+        kv, wav, _, _ = self.check_sync('flac-feed', path, '--flac-model',
+                                         '--force-dsp', flashes=4)
+        self.assertGreater(int(kv['flac_frames']), 30)
+        self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 4, delta=0.05)
+        # The final packet and the stereo samples must match the CPU path exactly.
+        default, reference, _ = self.play(path, '--flac-model', name='flac-reference')
+        self.assertEqual(default['flac_frames'], '0')
+        self.assertEqual(wav.read_bytes(), reference.read_bytes())
+        path24 = WORK / 'feed24.mkv'
+        ffmpeg('-i', str(src), '-c:v', 'copy', '-c:a', 'flac', '-sample_fmt', 's32',
+               '-bits_per_raw_sample:a', '24', str(path24))
+        other, _, _ = self.play(path24, '--flac-model', '--force-dsp', name='flac-24')
+        self.assertEqual(other['flac_frames'], '0')
+        self.assertEqual(other['sound_at_end'], '1')
+        kv, _, _, _ = self.check_sync('flac-seek', path, '--flac-model', '--force-dsp',
+                                      '--seek', '2000', flashes=2)
+        self.assertGreater(int(kv['flac_frames']), 10)
+
     def test_aac_5_1_silent(self):
         # AAC with more than two channels has no decoder (audiod's PacketVideo AAC is stereo, and
         # FFmpeg's aac_fixed is left out): the picture plays without sound.
@@ -597,6 +621,20 @@ class Engine(unittest.TestCase):
         self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 4.0, delta=0.15)
         # In real time: the last frame shown near the end.
         self.assertGreater(frames[-1][0], 3500)
+
+    def test_pcm_block_as_large_as_feed(self):
+        # 32768 samples x two channels x two bytes fill the 128 KiB ring,
+        # even before its WAV header and the decoder's look-back.
+        path = WORK / 'large-block.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'color=black:size=176x144:rate=15:duration=3',
+               '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=3',
+               '-c:v', 'mpeg4', '-c:a', 'flac', '-ac', '2', '-sample_fmt', 's16',
+               '-frame_size', '32768', str(path))
+        kv, _, _ = self.play(path, '--limit', '10000')
+        self.assertEqual(kv['sound_at_end'], '1')
+        self.assertEqual(kv['underruns'], '0')
+        self.assertEqual(kv['out_rate'], '44100')
+        self.assertAlmostEqual(int(kv['out_frames']) / 44100, 3, delta=0.05)
 
     def test_sound_tail_with_full_feed(self):
         # With just one picture, the demuxer reaches EOF before audiod starts.

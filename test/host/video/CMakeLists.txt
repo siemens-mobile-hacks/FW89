@@ -15,7 +15,8 @@ target_compile_options(fw89_ffmpeg PRIVATE -g ${FW89_ASAN})
 add_subdirectory("${FW89_ROOT}/services/video" "${CMAKE_CURRENT_BINARY_DIR}/video")
 target_compile_options(fw89_video PRIVATE -g ${FW89_SANITIZE} ${FW89_VIDEO_WARNINGS})
 
-add_executable(vidtool vidtool.c "${FW89_ROOT}/test/host/audio/fakeout.c")
+add_executable(vidtool vidtool.c "${FW89_ROOT}/test/host/audio/fakeout.c"
+	"${FW89_ROOT}/test/host/audio/flacmodel.c")
 set_target_properties(vidtool PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
 	LINKER_LANGUAGE CXX)
 target_compile_definitions(vidtool PRIVATE _POSIX_C_SOURCE=200809L)

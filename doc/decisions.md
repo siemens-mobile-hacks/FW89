@@ -2392,6 +2392,10 @@ full screen with nothing over the picture.* Details: [video.md](video.md).
   transforms to 8192 points, int32 (1.2 MB of static RAM otherwise); `--enable-hardcoded-tables`
   puts AAC's tables in flash. Cost: **780 KB of flash, 114 KB of static RAM**; the EL71's image
   at 50.4 % of its firmware region (45.4 % before), the S75's at 40.9 % (35.9 %).
+- **2026-12-16.** Native FLAC in a video is available through the existing
+  forced DSP decoder setting for comparisons. The default keeps decoding FLAC
+  in the engine. In three memory-timed EL71 tests, forcing DSP decoding raised
+  ARM busy time by 4 to 22 percentage points. See [video.md](video.md).
 - **Sound in the player** (`services/video/src/pcm.c`): what audiod's decoders don't take is
   decoded by the engine and fed to audiod as PCM, more than two channels mixed to stereo
   (centre and surround at -3 dB, no LFE). AAC in mono and stereo, MP3 and AMR still go to
