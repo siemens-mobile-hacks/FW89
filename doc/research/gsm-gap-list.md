@@ -256,6 +256,24 @@ finish. A long transfer can still outlast the page. `osmocom.packet_page`
 injects encoded control blocks with mixed page types and both identity
 forms. A live test must observe a targeted PACCH page and its RR response.
 
+### 36. GPRS capability during two-phase access
+
+The GMM attachment capability decoded as GPRS class 1 with extended
+allocation and EGPRS disabled. The separate Packet Resource Request
+builder marked its capability present but left it zeroed. The first
+`osmocom.packet_access` run failed on the access technology. FW89 now
+supplies the serving band, configured RF power class, A5/1 setting,
+revision and GPRS class 1. The test decodes the resulting 23-byte
+requests for P-GSM, E-GSM, DCS, PCS and GSM 850, checks the queued byte
+count, and verifies omission without a selected cell. A trial re-encoding
+both attach entries exceeded the packet block. See
+[TS 44.060 §11.2.16](https://www.etsi.org/deliver/etsi_ts/144000_144099/144060/05.06.00_60/ts_144060v050600p.pdf).
+
+S75 received a downlink mask of 0x3C while using TN4 in the failed A5/0
+attempt on d6fc170. That trace does not establish a two-phase request
+preceded the assignment. The driver still operates one slot. Verify
+the PCU allocation separately from the capability round trip.
+
 ## Stock coverage audit (2026-12-15)
 
 What the stock EL71 does, whether FW89 does it, and how it is tested. "Stock" is EL71v45 in Ghidra
