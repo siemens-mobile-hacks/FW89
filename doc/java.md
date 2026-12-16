@@ -1138,3 +1138,12 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
    unless their "Centre on screen" option is on ("Screen size" above).
 6. Full stack traces for the VM's own NullPointerExceptions on the phone (they stop at the
    outermost frames), for the games that still throw one ("Games" above).
+
+### Library fills on SGOLD2
+
+The board enables the NuttX word-at-a-time implementation for lib_memset.o.
+With the EL71 emulator's memory timing enabled, alternating otherwise identical
+debug links gave Java Bench totals of 3040/3000/3210 ms with byte fills and
+2890/2830/2720 ms with word fills. All six runs passed scene 3781214b and
+the PNG check. This is a whole-benchmark result, including Java and display
+work, and does not predict the speed of a single fill on a phone.
