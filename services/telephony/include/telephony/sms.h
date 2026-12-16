@@ -62,3 +62,9 @@ int telephony_sms_sim_poll(uint32_t ticket, struct telephony_sms *out);
 struct telephony_sms_reader;
 int telephony_sms_sim_next(struct telephony_sms_reader **reader, struct telephony_sms *out);
 void telephony_sms_sim_close(struct telephony_sms_reader *reader);
+
+/* Copy one complete SMS.dat message into a free EF-SMS slot after user
+ * confirmation. Poll for -EAGAIN, a positive verified slot or an error.
+ * A failed verification leaves the outcome unknown. Never auto-retry. */
+int telephony_sms_sim_copy(uint32_t id, uint32_t *ticket);
+int telephony_sms_sim_result(uint32_t ticket);

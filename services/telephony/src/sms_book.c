@@ -238,7 +238,7 @@ int sms_book_init(uint32_t *ids, uint32_t *newest) {
 	return rc;
 }
 
-int sms_book_get(unsigned slot, struct telephony_sms *msg) {
+static int get_record(unsigned slot, struct telephony_sms *msg, uint8_t *copy) {
 	int fd = open(SMS_DAT_PATH, O_RDONLY);
 	if (fd < 0)
 		return -errno;
@@ -260,6 +260,13 @@ int sms_book_get(unsigned slot, struct telephony_sms *msg) {
 		struct telephony_sms part;
 		if ((rc = sms_dat_decode(record, &part, &parts)))
 			break;
+		if (copy) {
+			if (entries[i].next || parts.total > 1 || part.state >= TELEPHONY_SMS_DELIVERED)
+				rc = -ENOTSUP;
+			else
+				memcpy(copy, record + 2, SMS_DAT_RECORD - 2);
+			break;
+		}
 		if (i == slot) {
 			*msg = part;
 			struct hint hint;
@@ -280,6 +287,14 @@ int sms_book_get(unsigned slot, struct telephony_sms *msg) {
 	}
 	close(fd);
 	return rc;
+}
+
+int sms_book_get(unsigned slot, struct telephony_sms *msg) {
+	return get_record(slot, msg, NULL);
+}
+
+int sms_book_export(unsigned slot, uint8_t *copy) {
+	return get_record(slot, NULL, copy);
 }
 
 static int commit(struct sms_dat *dat) {

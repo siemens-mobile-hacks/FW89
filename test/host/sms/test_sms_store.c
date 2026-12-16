@@ -23,6 +23,15 @@ static struct siegsm_sms_data last;
 
 static uint8_t sim_slot[SMS_DAT_RECORD], card_slots[5][SMS_DAT_RECORD];
 static unsigned card_count;
+static uint8_t copied[SMS_DAT_RECORD] = {0x11, 0x11};
+int osmo_l23_sim_sms_append(const uint8_t data[L23_SIM_SMS_SIZE], uint32_t *ticket) {
+	memcpy(copied + 2, data, L23_SIM_SMS_SIZE);
+	*ticket = 42;
+	return 0;
+}
+int osmo_l23_sim_sms_result(uint32_t ticket) {
+	return ticket == 42 ? 4 : -ECANCELED;
+}
 int osmo_l23_sim_sms_start(unsigned record, uint32_t *ticket) {
 	*ticket = record;
 	return 0;
@@ -232,7 +241,15 @@ static void first(void) {
 	assert(telephony_sms_send("+1001", "test", &id) == 0);
 	assert(telephony_sms_send("+1001", "test", &id) == -EBUSY);
 	assert(telephony_sms_delete(id) == -EBUSY);
+	uint32_t ticket;
+	assert(telephony_sms_sim_copy(id, &ticket) == -EBUSY);
+	assert(telephony_sms_sim_copy(17, &ticket) == -ENOTSUP);
 	result(id, 0);
+	assert(!telephony_sms_sim_copy(id, &ticket) && telephony_sms_sim_result(ticket) == 4);
+	struct telephony_sms copy;
+	struct sms_parts meta;
+	assert(!sms_dat_decode(copied, &copy, &meta));
+	assert(copy.state == TELEPHONY_SMS_SENT && !strcmp(copy.text, "test"));
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("Привет", &payload) == 0);
 	assert(deliver_text("Привет", 1234) == 0);
@@ -311,6 +328,8 @@ static void reports(void) {
 	result(id, 0);
 	assert(last.request_report && last.reference == (uint8_t)(pdu[1] + 1));
 	result(id, 0);
+	uint32_t ticket;
+	assert(telephony_sms_sim_copy(id, &ticket) == -ENOTSUP);
 	for (unsigned n = 0; n < sizeof(pdu) - 1; n++)
 		assert(receive(sca, sizeof(sca), pdu, n) < 0);
 	pdu[21] = 4;

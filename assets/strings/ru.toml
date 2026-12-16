@@ -758,6 +758,13 @@ jump = "К странице"
 invalid = "Нет такой страницы"
 
 [messages]
+sim_ok = "Да"
+sim_copy = "На SIM"
+sim_confirm = "Скопировать на SIM?"
+sim_copied = "SMS на SIM"
+sim_full = "SIM заполнена"
+sim_unverified = "Проверьте копию на SIM"
+sim_single = "Только одиночные SMS из SMS.dat"
 sim = "SMS на SIM"
 sim_read = "Чтение SIM…"
 sim_next = "Далее"

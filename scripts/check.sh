@@ -335,6 +335,7 @@ emu_tests() {
 	emu_test telephony 'el71 s75 s68' '^(PASS|FAIL|SKIP|(el71|s75|s68): |skipped)' third_party/siegsm/test/emu/telephony.py --no-build
 	emu_test sim-menu 'el71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
 	emu_test sim-sms 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
+	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
 	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN
 	# (apps/browser, third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c). The loopback walk is the row above.
 	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \

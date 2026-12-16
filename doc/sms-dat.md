@@ -83,6 +83,22 @@ identifies a delivery report display. This establishes the stock UI
 option only. Report storage above is an FW89 decision. The wire format
 comes from [TS 23.040 §§9.2.2.3 and 9.2.3.15](https://www.etsi.org/deliver/etsi_ts/123000_123099/123040/05.03.00_60/ts_123040v050300p.pdf#page=61).
 
+## Copy to SIM
+
+EL71v45 Ghidra contains Copy to SIM at A15C028E, Save to SIM at
+A15DA3CE and Move to SIM at A15E79AA. These strings alone do not
+establish the stock SMS write sequence. FW89 offers an explicit copy
+of a single saved SMS.dat DELIVER or SUBMIT. It preserves the original
+176 bytes including service centre, status and padding. The file hash
+for that slot must still match. Pending sends, multipart segments,
+legacy files and delivery reports are excluded.
+
+The Layer 23 job reads absolute records until it sees status 00.
+It issues one UPDATE RECORD, then reads the same slot back. The
+browser and phone mailbox remain separate. No failed update or
+verification triggers another write. If the result is uncertain,
+check the SIM before trying again.
+
 ## SIM messages
 
 The stock EL71v45 string at A15F08EA in Ghidra identifies a count of

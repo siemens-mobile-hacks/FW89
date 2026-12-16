@@ -660,6 +660,9 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
   Deletion requires confirmation. Sent means the SMS centre accepted the message.
   Only a Delivered report confirms receipt by the destination phone. A failure stops the sequence. Earlier parts may
   already have arrived. An interrupted send is never retried on restart.
+- For a saved single text, Options → Copy to SIM asks for confirmation.
+  This keeps the original on the phone. If the copy cannot be confirmed,
+  check SIM messages before trying again.
 - The last row opens SIM messages. Next or Centre advances past empty slots.
   Back returns to the phone mailbox. Complete multipart texts appear together.
   Missing or duplicate parts stay separate. Reading leaves unread flags unchanged. The screen offers no edit or delete.

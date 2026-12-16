@@ -158,6 +158,14 @@ int fw89_sms_get(unsigned index, struct fw89_sms *out) {
 	return get_sms(index, out, false);
 }
 
+int fw89_sms_sim_copy(uint32_t id, uint32_t *ticket) {
+	return telephony_sms_sim_copy(id, ticket);
+}
+
+int fw89_sms_sim_result(uint32_t ticket) {
+	return telephony_sms_sim_result(ticket);
+}
+
 int fw89_sms_sim_start(unsigned record, uint32_t *ticket) {
 	return telephony_sms_sim_start(record, ticket);
 }
@@ -199,6 +207,17 @@ int fw89_sms_delete(uint32_t id) {
 	return telephony_sms_delete(id);
 }
 #else
+int fw89_sms_sim_copy(uint32_t id, uint32_t *ticket) {
+	(void)id;
+	(void)ticket;
+	return -ENOSYS;
+}
+
+int fw89_sms_sim_result(uint32_t ticket) {
+	(void)ticket;
+	return -ENOSYS;
+}
+
 int fw89_sms_sim_next(struct fw89_sms_reader **reader, struct fw89_sms *out) {
 	(void)reader;
 	(void)out;

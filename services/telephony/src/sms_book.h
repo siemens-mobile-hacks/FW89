@@ -14,6 +14,7 @@
 /* Caller holds the SMS service lock. The returned slot numbers are zero-based. */
 int sms_book_init(uint32_t *ids, uint32_t *newest);
 bool sms_book_named(unsigned slot);
+int sms_book_export(unsigned slot, uint8_t *copy);
 int sms_book_get(unsigned slot, struct telephony_sms *msg);
 int sms_book_submit(const struct telephony_sms *msg, const struct siegsm_sms_data *parts, unsigned n);
 int sms_book_insert(const struct telephony_sms *msg);

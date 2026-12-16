@@ -59,3 +59,9 @@ int fw89_sms_sim_poll(uint32_t ticket, struct fw89_sms *out);
 struct fw89_sms_reader;
 int fw89_sms_sim_next(struct fw89_sms_reader **reader, struct fw89_sms *out);
 void fw89_sms_sim_close(struct fw89_sms_reader *reader);
+
+/* Copy one complete SMS.dat message into a free EF-SMS slot after user
+ * confirmation. Poll for -EAGAIN, a positive verified slot or an error.
+ * A failed verification leaves the outcome unknown. Never auto-retry. */
+int fw89_sms_sim_copy(uint32_t id, uint32_t *ticket);
+int fw89_sms_sim_result(uint32_t ticket);

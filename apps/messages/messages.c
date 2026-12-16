@@ -23,7 +23,8 @@ struct messages {
 	unsigned parts;
 	bool replyable, report;
 	char report_text[128];
-	fw89_timer *sim_timer;
+	fw89_timer *sim_timer, *copy_timer;
+	uint32_t copy_ticket;
 	struct fw89_sms_reader *reader;
 	bool more;
 	char card_text[672];
@@ -234,9 +235,45 @@ static void reply(fw89_screen *s, bool yes) {
 	fw89_screen_push(fw89_screen_app(m->list), &composer, m);
 }
 
+static void copy_poll(void *ctx) {
+	struct messages *m = ctx;
+	int rc = fw89_sms_sim_result(m->copy_ticket);
+	if (rc == -EAGAIN)
+		return;
+	fw89_timer_stop(m->copy_timer);
+	m->copy_timer = NULL;
+	const char *key = rc > 0 ? "messages.sim_copied" :
+	        rc == -ENOSPC ? "messages.sim_full" : "messages.sim_unverified";
+	fw89_toast(fw89_tr(key), rc > 0 ? FW89_ICON_CHECK : FW89_ICON_WARNING);
+}
+
+static void copy_confirmed(fw89_screen *s, bool yes) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (!yes || m->copy_timer)
+		return;
+	m->copy_timer = fw89_timer_start(fw89_screen_app(s), 50, true, copy_poll, m);
+	int rc = m->copy_timer ? fw89_sms_sim_copy(m->opened.id, &m->copy_ticket) : -ENOMEM;
+	if (rc) {
+		fw89_timer_stop(m->copy_timer);
+		m->copy_timer = NULL;
+		fw89_toast(rc == -ENOTSUP ? fw89_tr("messages.sim_single") : failure(rc),
+		        FW89_ICON_WARNING);
+	}
+}
+
 static void choice(fw89_screen *s, int index) {
 	struct messages *m = fw89_screen_ctx(s);
-	if (index == 1 || (index == 0 && !m->replyable)) {
+	if (index < 0)
+		return;
+	if (!m->replyable)
+		index++;
+	if (index == 2) {
+		struct fw89_dialog d = {.icon = FW89_ICON_FILE_TEXT,
+		        .title = fw89_tr("messages.sim_confirm"), .name = m->opened.number,
+		        .left = fw89_tr("messages.sim_ok"), .right = fw89_tr("ui.cancel"),
+		        .done = copy_confirmed};
+		fw89_dialog_show(s, &d);
+	} else if (index == 1) {
 		struct fw89_dialog d = {.icon = FW89_ICON_TRASH, .tone = FW89_TONE_DANGER,
 		        .title = fw89_tr("messages.remove"), .name = m->opened.number,
 		        .left = fw89_tr("messages.delete"), .right = fw89_tr("ui.cancel"),
@@ -261,11 +298,13 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	struct messages *m = fw89_screen_ctx(s);
 	const char *items[] = {fw89_tr(m->opened.state == FW89_SMS_INBOX ? "messages.reply"
 	                                                               : "messages.write"),
-	        fw89_tr("messages.delete")};
+	        fw89_tr("messages.delete"), fw89_tr("messages.sim_copy")};
 	m->replyable = m->opened.state < FW89_SMS_DELIVERED && valid_number(m->opened.number) &&
 	        fw89_sms_named(m->opened.id) == 0;
 	unsigned first = m->replyable ? 0 : 1;
-	fw89_sheet(s, fw89_tr("ui.options"), items + first, 2 - first, 0, choice);
+	bool copy = !m->copy_timer && m->opened.state != FW89_SMS_SENDING &&
+	        m->opened.state < FW89_SMS_DELIVERED;
+	fw89_sheet(s, fw89_tr("ui.options"), items + first, 2 + copy - first, 0, choice);
 	return true;
 }
 

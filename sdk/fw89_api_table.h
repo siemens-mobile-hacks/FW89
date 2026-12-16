@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 235
+#define FW89_API_COUNT 237
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -250,6 +250,8 @@ struct fw89_api {
 	int (*fw89_bluetooth_ssh)(const char *password);
 	int (*fw89_sms_sim_next)(struct fw89_sms_reader **reader, struct fw89_sms *out);
 	void (*fw89_sms_sim_close)(struct fw89_sms_reader *reader);
+	int (*fw89_sms_sim_copy)(uint32_t id, uint32_t *ticket);
+	int (*fw89_sms_sim_result)(uint32_t ticket);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -492,4 +494,6 @@ struct fw89_api {
 		fw89_bluetooth_ssh, \
 		fw89_sms_sim_next, \
 		fw89_sms_sim_close, \
+		fw89_sms_sim_copy, \
+		fw89_sms_sim_result, \
 	}

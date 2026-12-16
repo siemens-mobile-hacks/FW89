@@ -762,6 +762,13 @@ jump = "Go to page"
 invalid = "Page out of range"
 
 [messages]
+sim_ok = "Copy"
+sim_copy = "Copy to SIM"
+sim_confirm = "Copy SMS to SIM?"
+sim_copied = "Copied to SIM"
+sim_full = "SIM storage full"
+sim_unverified = "Copy unconfirmed. Check SIM."
+sim_single = "Only single SMS.dat texts can be copied."
 sim = "SIM messages"
 sim_read = "Reading SIM…"
 sim_next = "Next"

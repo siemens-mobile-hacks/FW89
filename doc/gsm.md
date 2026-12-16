@@ -144,6 +144,16 @@ The user confirms the segment count. Each requested delivery report
 has a separate entry. Sent records the service centre acknowledgement.
 See [Messages](ui/README.md#messages) for the controls.
 
+### Copy to SIM
+
+On EL71 and S75, `test/emu/sim_sms_test.py --copy` used a disposable
+virtual SIM and a failed outgoing SMS from the built-in cell. Cancel
+left the destination empty. Confirmation skipped occupied slot 1,
+wrote slot 2 and read it back. All other SIM records and the original
+phone message, including error 21, stayed unchanged. This checks storage
+independently of network delivery. Host tests cover a full SIM, canceled
+updates and mismatched readback. See [Copy to SIM](sms-dat.md#copy-to-sim).
+
 ### Multipart SIM messages with siegsm fd525e4
 
 EL71 and S75 read a disposable virtual SIM with the second part in
