@@ -904,7 +904,6 @@ struct pix {
 	int blend, alpha_ref;
 	bool fog, gouraud, persp;
 	int fog_r, fog_g, fog_b;
-	int ntex;
 	const struct tex *tx;
 	int32_t flat[4];
 	int tsh;   /* the shift of u/w and v/w */
@@ -1097,7 +1096,8 @@ static __attribute__((noinline)) void modulated_span(const struct pix *P, uint32
 }
 
 /* One row of pixels [x0, x1) of row y, the attributes at x0 in a[], their steps in dx[]. */
-static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const int32_t *dx) {
+static inline __attribute__((always_inline)) void draw_span(int ntex, const struct pix *P, int y,
+        int x0, int x1, int32_t *a, const int32_t *dx) {
 	uint32_t *row = P->px + y * P->scan;
 	uint16_t *zrow = P->zb ? P->zb + y * P->scan : NULL;
 	unsigned fl = P->flags;
@@ -1110,27 +1110,27 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 	int32_t duw[2] = {dx[A_U0], dx[A_U1]}, dvw[2] = {dx[A_V0], dx[A_V1]};
 	int32_t oow = a[A_W], doow = dx[A_W];
 	int32_t eu[2] = {0, 0}, ev[2] = {0, 0};
-	if (P->ntex && P->persp) {
+	if (ntex && P->persp) {
 		struct prcp p = prcp_make((uint32_t)oow, P->tsh);
-		for (int k = 0; k < P->ntex; k++) {
+		for (int k = 0; k < ntex; k++) {
 			u[k] = pdiv(uw[k], p);
 			v[k] = pdiv(vw[k], p);
 		}
 	}
-	bool modulated = P->ntex == 1 && P->tx->func == M3G_FUNC_MODULATE && !P->tx->alpha_only &&
+	bool modulated = ntex == 1 && P->tx->func == M3G_FUNC_MODULATE && !P->tx->alpha_only &&
 	        P->gouraud && P->fast && !P->alpha_ref &&
 	        (fl & (F_DEPTH_TEST | F_DEPTH_WRITE)) == (F_DEPTH_TEST | F_DEPTH_WRITE);
 	int x = x0;
 	while (x < x1) {
 		int end = x1;
-		if (P->ntex) {
+		if (ntex) {
 			if (P->persp) {
 				/* exact at both ends of each SPAN pixels, linear between */
 				end = x + SPAN < x1 ? x + SPAN : x1;
 				int len = end - x;
 				oow += doow * len;
 				struct prcp p = prcp_make((uint32_t)oow, P->tsh);
-				for (int k = 0; k < P->ntex; k++) {
+				for (int k = 0; k < ntex; k++) {
 					uw[k] += duw[k] * len;
 					vw[k] += dvw[k] * len;
 					int32_t ue = eu[k] = pdiv(uw[k], p), ve = ev[k] = pdiv(vw[k], p);
@@ -1138,7 +1138,7 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 					dv[k] = len == SPAN ? (ve - v[k]) >> 4 : (ve - v[k]) / len;
 				}
 			} else {
-				for (int k = 0; k < P->ntex; k++) {
+				for (int k = 0; k < ntex; k++) {
 					u[k] = uw[k];
 					v[k] = vw[k];
 					du[k] = duw[k];
@@ -1167,7 +1167,7 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 				cb = P->flat[2];
 				ca = P->flat[3];
 			}
-			for (int k = 0; k < P->ntex; k++) {
+			for (int k = 0; k < ntex; k++) {
 				const struct tex *t = &P->tx[k];
 				uint32_t tx = t->linear ? texel_linear(t, u[k], v[k]) : texel(t, u[k], v[k]);
 				tex_apply(t, tx, &cr, &cg, &cb, &ca);
@@ -1194,24 +1194,31 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 			b += db;
 			al += da;
 			f += df;
-			for (int k = 0; k < P->ntex; k++) {
+			for (int k = 0; k < ntex; k++) {
 				u[k] += du[k];
 				v[k] += dv[k];
 			}
 		}
-		if (P->ntex && !P->persp) {
-			for (int k = 0; k < P->ntex; k++) {
+		if (ntex && !P->persp) {
+			for (int k = 0; k < ntex; k++) {
 				uw[k] = u[k];
 				vw[k] = v[k];
 			}
 		}
-		if (P->ntex && P->persp) {
-			for (int k = 0; k < P->ntex; k++) {
+		if (ntex && P->persp) {
+			for (int k = 0; k < ntex; k++) {
 				u[k] = eu[k];
 				v[k] = ev[k];
 			}
 		}
 	}
+}
+
+/* A constant unit count removes the coordinate arrays and texture loops entirely
+   for untextured triangles. Keep that loop separate from the textured one. */
+static __attribute__((noinline)) void untextured(const struct pix *P, int y, int x0, int x1,
+        int32_t *a, const int32_t *dx) {
+	draw_span(0, P, y, x0, x1, a, dx);
 }
 
 /* An edge from (xa, ya) to (xb, yb) (16ths): x at the centre of row y, and its step per row,
@@ -1276,7 +1283,6 @@ static void triangle(
 	P.fog_r = c->fog_r;
 	P.fog_g = c->fog_g;
 	P.fog_b = c->fog_b_;
-	P.ntex = c->ntex;
 	P.tx = c->tx;
 	P.gouraud = !(c->flags & F_FLAT);
 	P.persp = false;
@@ -1444,7 +1450,10 @@ static void triangle(
 			for (int k = A_R; k <= A_A; k++)
 				a[k] = clampc(a[k]);
 		}
-		span(&P, y, xs, xe, a, gx);
+		if (c->ntex == 0)
+			untextured(&P, y, xs, xe, a, gx);
+		else
+			draw_span(c->ntex, &P, y, xs, xe, a, gx);
 	}
 }
 
