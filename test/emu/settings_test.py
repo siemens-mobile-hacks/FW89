@@ -136,7 +136,9 @@ def wav_size(wav):
 def beep_db(phone, rundir, failures, label):
     """The level of three confirm beeps: the loudest 20 ms of their 1320 Hz part, in dBFS."""
     wav = rundir / 'audio.wav'
-    before = wav_size(wav)
+    # The emulator appends only while playing. The previous sample can be the
+    # loudest part of the last test even if the phone has been quiet for minutes.
+    first = len(audio.read_wav(wav)[1]) if wav_size(wav) > 44 else 0
     for _ in range(3):
         if phone.console(['audio', 'beep', '1']):
             failures.append(f'{label}: "fw89 audio beep 1" failed')
@@ -150,8 +152,6 @@ def beep_db(phone, rundir, failures, label):
         if wav_size(wav) != size:
             size, still = wav_size(wav), time.monotonic()
     rate, x = audio.read_wav(wav)
-    frame = 2 * x.shape[1] if x.ndim == 2 else 2
-    first = max(0, (before - 44) // frame - rate // 10)
     y = audio.mono(x)[first:]
     if len(y) < rate // 10:
         failures.append(f'{label}: no audio in the capture after the beeps')
