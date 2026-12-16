@@ -87,6 +87,11 @@ enum fw89_call_state {
 	FW89_CALL_ACTIVE,   /* connected */
 	FW89_CALL_HELD,     /* connected, on hold */
 	FW89_CALL_ENDED,    /* over; cause says why (a GSM 04.08 cause value, 0 when none) */
+	FW89_CALL_WAITING,      /* a second caller while the first call is active */
+	FW89_CALL_WAITING_HELD, /* a second caller while the first call is held */
+	FW89_CALL_TWO,          /* active call with another party held */
+	FW89_CALL_JOINING,      /* waiting for a BuildMPTY result */
+	FW89_CALL_CONFERENCE,   /* network confirmed both legs joined */
 };
 
 struct fw89_call {
@@ -148,6 +153,8 @@ int fw89_telephony_hangup(void);
 int fw89_telephony_call_clear(void);
 int fw89_telephony_hold(void);
 int fw89_telephony_retrieve(void);
+/* Join the active and held calls after network confirmation. */
+int fw89_telephony_join(void);
 int fw89_telephony_dtmf(const char *digits);
 
 /* Gives the SIM its PIN while fw89_status.registration is FW89_REG_PIN_REQUIRED: 4 to 8 digits.

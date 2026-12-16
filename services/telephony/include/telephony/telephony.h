@@ -104,6 +104,7 @@ enum telephony_call_op {
 	TELEPHONY_CALL_DTMF,
 	TELEPHONY_CALL_HOLD,
 	TELEPHONY_CALL_RETRIEVE,
+	TELEPHONY_CALL_JOIN,
 };
 
 #define TELEPHONY_NUMBER_MAX 32
@@ -122,6 +123,11 @@ enum telephony_call_state {
 	TELEPHONY_CALL_ACTIVE,   /* connected; the UI counts the time from this event */
 	TELEPHONY_CALL_HELD,     /* connected, on hold */
 	TELEPHONY_CALL_ENDED,    /* over; cause says why, the UI clears it when it showed it */
+	TELEPHONY_CALL_WAITING,      /* a second caller while the first call is active */
+	TELEPHONY_CALL_WAITING_HELD, /* a second caller while the first call is held */
+	TELEPHONY_CALL_TWO,          /* active call with another party held */
+	TELEPHONY_CALL_JOINING,      /* waiting for a BuildMPTY result */
+	TELEPHONY_CALL_CONFERENCE,   /* network confirmed both legs joined */
 };
 
 struct telephony_call {

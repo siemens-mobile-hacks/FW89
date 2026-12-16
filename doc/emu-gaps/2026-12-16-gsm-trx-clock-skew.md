@@ -68,3 +68,116 @@ timed out waiting for TP-ST 00. BTS 0 and 1 logged three and four
 TRX clock skew shutdowns respectively. This does not establish why
 the MSC missed the acknowledgement. The test still requires receipt,
 the original Sent entry and recovery of both after reboot.
+
+### SAPI 3 timing on the receiving S75
+
+With SieGSM c340a40 and both new debug images, run the paired test
+alone on a disposable two-cell network.
+
+```sh
+third_party/siegsm/test/emu/gsmnet_sms.py --no-build --name incall-ack1 --report --trace-pcu --trace-meas
+```
+
+Watch `build/run/incall-ack1-s75/serial.log` and
+`build/gsmnet/logs/{bts1,msc,supervisor}.log` together. The 2026-12-16
+run sampled appended lines every 200 ms of host time. The table gives
+GSM frame numbers from the S75 and approximate host seconds since
+launch for the matching BTS 1 clock-skew shutdown and MSC failure.
+
+| Last downlink I frame | RR control 61 | Uplink I control 60 | SDCCH confirmations | BTS shutdown / failed attempt |
+|---|---|---|---|---|
+| 9763 | 9766 | 9771 | 9782, 9833 | 67.57 s / 1 |
+| 14353 | 14356 | 14360 | 14372, 14423 | 90.04 s / 3 |
+| 18433 | 18436 | 18440 | 18452, 18503 | 110.11 s / 5 |
+
+The handset issued both uplink requests. Each time it advanced only
+four or five GSM frames between them. The first pair of console lines
+appeared 1.01 host seconds apart and the third pair 0.81 seconds apart.
+The frame, mid and commit late counters stayed at zero. A channel
+confirmation follows the scheduled fourth burst and cannot establish
+reception by the BTS. In all three cases the ACCH loss counter started
+falling at the shutdown, within the polling resolution. The handset
+retried with control 70 and lost SAPI 3. EL71 retained its Sent entry
+without receiving the requested report. This isolates a local network
+clock failure in the acknowledgement window. It does not identify the
+source of the host delay or prove delivery on a stable link.
+
+### Named sender run
+
+Run `gsmnet_sms.py --no-build --named` on the local two-cell network.
+With siegsm 1541f1e, both MSC database rows had source TON 5, source
+`FWTEST` and a null `sent` field after the run. The MSC discarded both
+transactions with an SMS still pending and reported one failure each
+before shutdown. Both inboxes retained the expected sender and text
+through reboot. The test stops the phones after reception and a counter
+increase, so it cannot establish delivery acknowledgement or rule out
+early teardown. BTS 0 and 1 logged one and two clock skew shutdowns
+respectively. No causal link was established.
+
+### One-phase packet run
+
+Run `gsmnet_cipher.py --no-build --packet --trace-pcu` alone. With
+SieGSM firmware 9f89c8f and equivalent PCU debug logging, BTS 0 logged
+five clock-skew shutdowns and BTS 1 logged two. Both phones logged
+GMM attach failure. The harness timed out waiting for EL71 registration
+before the PDP assertions. The [allocation trace](../gsm.md#one-phase-assignment)
+shows the PCU received an uplink block and assigned four downlink
+slots. The trace does not isolate the cause of the timeout.
+
+### Two-phase packet run
+
+Run `gsmnet_access.py --no-build` alone. The first successful run had
+one clock-skew shutdown on each BTS and matched class 1 grants on both
+phones. A repeat had two shutdowns per BTS. PCU 0 allocated a single
+block on TN7 at frame 23348. PCU 1 allocated frames 11921 and 11986
+on TN7 and reported timeouts for both. Neither handset logged a
+confirmed uplink block in the assigned frames. Neither PCU decoded
+a Packet Resource Request. Both phones logged T3310 timeouts.
+A trace of the immediate assignments and handset receive windows
+is needed before attributing the failure to clock skew.
+
+Replaying the allocation logs by successful synchronization gives a
+different stopping point for each board. On the failed repeat EL71
+(ARFCN 512) sent RACH at 23270, 23328 and 23393 without establishing
+a packet channel. S75 (517) sent RACH at 11846 and 11909, established
+TN7, then logged no uplink TBF configuration. Its end report has one
+PDCH command, 1482 unusable results, zero ready-to-send indications
+and zero uplink requests. Both GMM rejections followed the timers.
+On the successful run, EL71 FN 5191 and S75 FN 4576 matched their own
+PCU reservations on TN7 and both applied mask 04 on TN2.
+
+The debug trace now prints the RACH value and valid packet assignment
+reference and timeslot. Every Packet Resource Request and its
+confirmation bypass normal console sampling. The paired test correlates
+by serving carrier and reports the recent access events for each failed
+phone. It ends at allocation, before a PDP context is required.
+
+### In-call SMS
+
+Run the two-cell check alone from the FW89 root with both debug images.
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --in-call --trace-meas
+```
+
+The EL71 dials the S75, waits for active speech on both handsets and
+submits a GSM-7 text. Before SieGSM 747b4ba the phone rejected the text
+locally with `-ENETDOWN`. The MM connection had replaced the idle
+substate with zero. With that fix EL71 accepts the text and requests a
+second MM connection for protocol 9, SAPI 3. The log shows repeated
+FACCH CM SERVICE REQUESTs without an acknowledgement. The S75 receives
+a disconnect with cause 47. EL71 records a failed text with error 21.
+
+Both BTS logs report a clock-skew shutdown during registration. Both
+phones recovered and reached active speech. BTS 0 logged a second
+clock-skew shutdown during this run. The supervisor recorded its
+second restart at 12:25:16. The BSC logged 12 valid measurement reports
+with zero neighbours. The run does not isolate why the SMS request
+went unanswered. It never reached the reverse UCS-2 exchange, the
+sustained-call check after texting or the mailbox reboot assertions.
+
+A repeat with FW89 20cfa6a1 and SieGSM bc928cc reached registration
+on both devices and EL71 outgoing dialling. Both BTS logs recorded
+`TRX clock skew too high`. S75 never reported an incoming call and
+EL71 ended with cause 47. This run did not reach SMS submission and
+does not test the SACCH queue fix.

@@ -167,13 +167,284 @@ that state. The three handlers A0E39C30, A0E39C3E and A0E39C4E
 dispatch six, four and nine messages respectively. A0D44ECC sends
 message 0x0B to 0x4040 and enters state 2 when its guard permits.
 A0D44E90 sends 0x0D to the same destination and returns to state 1.
-The guard and the mapping to receive windows remain unidentified.
+
+The start guard calls `GBS_CountQueuedMessagesById` at A00919C2 with
+0x4B. It walks the current process queue under the group lock, counting
+matches returned by A0099D12, which checks the message ID and A0094C06.
+A nonzero count suppresses startup. The dispatch tables at A100C3BC
+and A100C3DC map 0x4B to `rr_cbch_reset_state_1` at A0D4508C and
+`rr_cbch_reset_state_2` at A0D44F70 respectively. Both return to state
+0 after state-specific cleanup.
+
+In state 2, message 0x4A selects `rr_cbch_update_active_config` at
+A0D44F7E. Failed validation or a zero word at A8F37E28 sends 0x0D and
+resets to state 0. For valid input the handler compares 0x160 bytes
+with the current configuration. An identical configuration leaves
+reception alone. A change sends 0x0D followed by 0x0B with the replacement
+configuration.
+
+#### Layer 1 receive schedule
+
+In the EL71 Ghidra project, A098466A (`l1_create_state_machine`)
+registers 0x4040 as L1_STATE_MACHINE. A0984552
+(`l1_state_machine_dispatch`) indexes A0C6A904 by state and searches
+the message and handler pairs at A0C6A98C. States 9 and 30 both
+dispatch these requests. The separate A0985106
+(`l1_allocate_controller_clock_client`) allocates the L1CTRL clock
+client.
+
+| Request | Handler | Effect |
+|---|---|---|
+| 0x0B | A0A71F30 `l1_cbch_start_request` | Calls A0B1EFE8 `l1_cbch_start` with the configuration pointer and sends 0x30000037 to RR process 0x4065 with that pointer. |
+| 0x0C | A0A71F4A `l1_cbch_update_request` | A0B1F044 `l1_cbch_update` passes the low 16 bits of the argument to A098366C `l1_cbch_update_schedule`. It sets the active count to one, resets the cursor and replaces A8EA27EA. |
+| 0x0D | A0A71F56 `l1_cbch_stop_request` | A0B1F062 `l1_cbch_stop` calls A098368E `l1_cbch_disable_schedule` to clear A8EA2894. The handler sends 0x30000038 to RR. |
+
+A0B1EFE8 chooses frame 8 for configuration halfword +0x1A equal
+to 8, otherwise frame 32. It subtracts the serving timeslot (byte
++0x1D through A8EF4440) from the configured timeslot at the same
+offset. A negative difference wraps by eight slots and moves the
+frame one earlier. A0983606 (`l1_cbch_set_schedule`) stores the
+relative slot times 1250 at A8EA27C8 and the upper-half selection
+(slots 4–7) at A8EA27EC. A0982436 uses these for decoder selector
+5 with tables A0C6A4EC and A0C6A518 respectively.
+
+The four scheduler entries at A8EA2850 start **one frame before**
+the adjusted frame and are spaced by 51. For zero relative slot the
+first entries are 7 or 31. A098254C compares them against the
+multiframe index at A8EA29E4 times 51 plus A8EA29E6. It computes
+the next distance modulo 408. Initially only the first entry is
+active. On a match with no previously selected decoder, it selects
+5 and expands to four entries when A8EA27EA is zero. A0983A56 also
+advances the cursor and recomputes the distance. These are scheduler
+times. The combined TN0 receive test below confirms the following
+frame as the first burst on both emulated boards.
 
 In the fetched Layer 23 sources, `src/common/sysinfo.c` parses the SI4
 CBCH description and optional allocation. `src/common/l1ctl.c` excludes
-both CBCH channel types from LAPDm. FW89 still needs a scheduled receiver
-and a consumer for broadcast blocks. A channel description alone does
-not demonstrate reception.
+both CBCH channel types from LAPDm. FW89 routes combined TN0 CBCH
+blocks directly to its broadcast assembler. EL71 decoded frames 4928,
+4979, 5030 and 5081, and S75 decoded 5336, 5387, 5438 and 5489.
+Each sequence starts at frame 32 modulo 408. Both had good CRCs and
+headers 20, 21, 22, 33 in hexadecimal. See the
+[paired test](../gsm.md#cell-broadcast-on-the-combined-channel).
+
+A098254C gives already selected jobs 0–4 priority over job 5. It
+checks the closest upcoming job at A8EA27DA before dispatch. If job
+2 or 4 is less than eight frames away, or any of A8EA281C, A8EA2820,
+A8EA2818 or A8EA27F2 indicates a conflict, it reports the missed
+opportunity through A0A71480 instead of starting selector 5.
+On an SDCCH/8 cell the CBCH block at frames 8–11 overlaps the end
+of the CCCH block starting at frame 6. A receiver that listens to all
+CCCH blocks needs an explicit paging and access policy there.
+
+#### CBCH slot correction on EL71
+
+A0982436 passes the relative timeslot expressed in TPU ticks to
+A0A719F0. The first halfword of the queued job at A8EF44EC holds this
+offset. The two receive tables start the block through A0A6F1BA or
+A0A6F232. Both call A0A6F386 (`l1_apply_receive_slot_offset`), which
+sets the pending correction to 9999 plus the offset. Count values in
+this register are one below the frame length.
+
+After the four receive windows the lower-slot table calls A0A6F1F6.
+A0A6F39E (`l1_restore_receive_slot_offset`) requests 9999 minus the
+offset and schedules INT1 for 9000 minus the offset. The upper-slot
+table calls A0A6F242 instead. A0A6F3C8
+(`l1_restore_receive_slot_and_skip_frame`) requests 19998 minus the
+offset, steps the frame counters and calls A098254C. A lower-slot
+restore cannot be used for slots 4–7. These are general receive
+tables. [TS 45.002 table 3](https://www.etsi.org/deliver/etsi_ts/145000_145099/145002/18.00.00_60/ts_145002v180000p.pdf#page=85)
+restricts SDCCH/8 CBCH to TN0–3. On the serving carrier TN0 already
+carries CCCH, leaving TN1–3. OsmoBSC 1.15.0 `gsm_bts_get_cbch`
+in `bts.c` searches only TN0–3. Configuring TN4 produced SI4 without
+a CBCH description and the BSC rejected the broadcast command.
+
+In the local two-cell `hrone-a` EL71 DSP trace, the SI3 control
+description at F60011C0 (7.093121 s) has CCCH_CONF 1 and
+BS_AG_BLKS_RES 1. The first CCCH block is reserved for grants
+([TS 45.002 section 6.5](https://www.etsi.org/deliver/etsi_TS/145000_145099/145002/08.00.00_60/ts_145002v080000p.pdf#page=56)).
+SI4 at F60011C2–F60011C6 (7.328506 s) describes fixed SDCCH/8
+subchannel 2 on TN1 with the serving ARFCN. Layer 23 starts T3126 for
+five seconds after access (`gsm48_rr.c`, both calls to
+`start_rr_t3126`). An access request or grant wait therefore precludes
+using this block for CBCH. A zero grant reservation leaves possible
+paging at frame 6.
+
+#### CBCH decoder and delivery on EL71
+
+The following addresses and function names are from the stock EL71
+Ghidra project. This is a static trace. Live CBCH timing on a handset
+remains unverified.
+
+* A098254C decrements A8EA27EA and skips decoder 5 when that counter
+  is positive. Otherwise A0982436 snapshots A8EF3F78 via A0A6FBEE
+  before starting the job. Initially A0A6FB80 clears this word.
+  A0A6F20E calls A0A6FBF4 after a completed block to set it to 7.
+* For the lower relative slots, A0C6A4EC selects A0A6F1BA, which calls
+  A0A6F2D4 (`l1_start_scheduled_cch_rx`) with the job in A8EF44EC.
+  It uses the saved word at job offset 2. The upper-slot table A0C6A518
+  selects A0A6F232 and A0A6F31A (`l1_start_cch_rx_zero_offset`),
+  which forces zero. Both paths pass the selector at offset 6 to
+  A0B19DDA (`l1_cch_rx_burst_parameters`). Selector 5 gives 0x0404.
+  A0A74EAC splits this into two bytes. Thus the ongoing camp command
+  on TN0 after a completed block is CCH_RX with 0xFFFF, channel TSC,
+  2, 7, 0, 4, 4. See [DSP fact 6](gsm-l1-dsp.md).
+* A0A6F566 (`l1_finish_cch_rx`) reserves a result via A0CE8D08
+  (`l1_reserve_rx_result`). Success copies twelve words from F60011B6
+  with A0A75D90 (`dsp_read_cch_block`) and sets result 2. CRC failure
+  gives result 3 and increments A8EF45FC for selector 5. A0A714A4
+  posts to 0x400A. The DSP status is acknowledged with 3.
+* A0D43EE8 (`l1_drain_rx_results`) uses A0CE8CDC
+  (`l1_dequeue_rx_result`) for the four-slot ring at A8EA3F2C.
+  A0D43E98 (`l1_dispatch_rx_result`) uses table A0FF41C0.
+  Entry 5, A0DA62E4 (`rr_forward_cbch_result`), sends 0x30000043
+  on success or 0x30000029 on failure to 0x406A.
+* A0DB1600 (`rr_sap0_dispatch`) uses A0DA6340 and table A10008E0
+  to select A0DA6220 (`rr_copy_cbch_block`). It copies 23 bytes
+  from payload offset 4. A0E3D9FE and A0E3D91C route success to
+  0x4066 as event 0x39. A0E3B2BC routes errors as 0x40 in the
+  supported RR states. In CBCH state 2, A0D44E26 (`rr_cbch_data_ind`)
+  passes data to A0D9A914 (`rr_cbch_process_block`) when A8EFA864
+  is zero. A0D44E3A (`rr_cbch_error_ind`) calls A0D9ABC4 instead.
+
+#### Block and subscription checks
+
+* A0E28E88 (`cb_decode_block_header`) requires bits 6–5 to be 01.
+  Bit 4 marks the final block. Sequence numbers 0–3 carry text, 8
+  begins schedule handling and 15 denotes an empty block. A0D9A914
+  checks the 23-byte length and compares the low three sequence bits
+  against the multiframe index modulo eight via A0D8310E, except for
+  15. A0E28EC2 (`cb_decode_page_header`) reads six bytes after the
+  block header and rejects page or count zero and page above count.
+  A0E28F08 (`cb_append_block_payload`) takes 16 bytes from offset 7
+  in block zero and 22 from offset 1 thereafter.
+* A0D40CB4 (`cb_accept_page_header`) checks for an unrestricted
+  subscription through A0D40C8E. Otherwise A0D4091A
+  (`cb_match_subscriptions`) walks 20-byte entries and A0D9A70E
+  (`cb_find_cached_header`) tests all six header bytes for repeats.
+  Bit 1 of the flags at A8EFA1D8 bypasses filtering. A0D40858
+  (`cb_match_identifier`) uses header bytes 2 and 3 in network order.
+  A0D4082E supports a callback or A0D40E68
+  (`cb_match_identifier_range`), which uses inclusive limits and
+  inverts the match for flag bit 2. Bit 11 additionally restricts
+  the ten-bit message code to 0x2AA.
+* A0D40894 (`cb_match_language_mask`) accepts any coding if mask bit
+  15 is set. Coding group 0 selects the bit indexed by the low nibble,
+  group 2 selects that bit plus 16, and group 15 accepts a nonzero
+  mask. Other groups fail without the wildcard.
+
+## Dedicated monitor timing on EL71
+
+In the SE89 image, `l1_select_dedicated_schedules` (A0BADC94) selects by
+channel type at +1A, subchannel at +1C and timeslot at +1D.
+`l1_run_active_frame_schedules` (A0B1A998) and `l1_run_frame_schedule`
+(A0B1AA48) index halfword schedules using the period at +8, phase at
++12 and counter referenced at +16. The sequence list at A0C7F4E0 indexes
+handlers at A0C7E2B4. The following positions are relative to the shifted
+schedule counter. They are **not** raw air frame numbers.
+
+| Channel | Prepare / collect schedules | Period | Phase source | Positions without prepare | Positions without collect |
+|---|---|---|---|---|---|
+| SDCCH/4 | A0C7FCF0 / A0C7FC24 | 102 | A0CB9868 by subchannel, 4 apart within each half | 1–15 | 3–17 |
+| SDCCH/8 | A0C7FE88 / A0C7FDBC | 102 | A0CB9870 by subchannel, 4 apart within each half | 86–100 | 88–101 and 0 |
+| TCH/F | A0C804F2 / A0C80422 | 104 | A0CB9860, 13 times TN | 23–24 modulo 26 | 25 and 0 modulo 26 |
+
+Handler AC, `l1_prepare_dedicated_monitor` (A0B1DD1E), calls
+`l1_tag_monitor_two_frames_ahead` (A0B1DDD4). The due frame is the
+counter at A8F1CABA plus two modulo 52. Its low two bits select one of
+four 18-byte records at A8F1CA10. Offset +16 holds the due frame.
+A0B1D476 selects a measurement through A0B1CEA4. A0B1DDC0 publishes
+channel and gain with result slot zero at +12.
+
+Handler A9, `l1_collect_dedicated_monitor` (A0B1DD4C), selects by the
+current counter's low two bits. `l1_consume_tagged_monitor` (A0B1D99A)
+reads the slot via A0B2074A only on a matching tag, checks freshness via
+A0B20726, converts a fresh sample via A0BB4CD8 and invalidates the tag
+with FFFF. Slot zero shares word 192 with the frame handshake. An
+unconditional acknowledgement before collection would discard the fresh
+sample. Neither schedule handler establishes that it is safe to enable
+DSP monitor writes throughout an uplink block (see
+[DSP facts 14, 22 and 29](gsm-l1-dsp.md)).
+
+A0983DC4 (`l1_reset_schedule_counters`) clears the schedule counters
+at A8EA29D0 onwards. A0983F52 (`l1_step_schedule_counters`) advances
+the 104-frame traffic counter at A8EA29D0 and the 102-frame control
+counter at A8EA29D1, wrapping with the 26 and 51 frame counters.
+
+### Half-rate schedule selection
+
+A0BADC94 selects channel type 2 using the active channel's +1C byte.
+Zero selects the first schedule pair and nonzero the second. The phase
+lookup at A0CB9860 rounds the timeslot down to an even number. The same
++1C byte is written to TCH_26 PAR3 (DSP_1018 low halfword) by
+`dsp_start_tch26` at A0A74FDC. A0BAEEBC sets A8F43640 to 3 for type 2
+and 1 otherwise before starting the traffic channel. This identifies
+the role of PAR3 independently of the mode byte at +1F.
+
+Both schedule pairs span 104 frames. In each 26-frame period the
+AMR-only handler A0BAD4D0 is scheduled twelve times. It exits early for mode 8. The first schedule
+(A0C805C2) runs it on odd positions 1–11 and even positions 14–24.
+The second (A0C80762) is one frame later. The four associated
+A0BAE2C8 calls occur at position 13 or 0 respectively. In the paired
+prepare schedules (A0C80692 and A0C80832), the A0B1DD1E monitor
+exclusions are 23–24 for the first and 11–12 for the second. Collection
+skips the corresponding positions two frames later. For non-AMR HR, A0BB1832
+(`l1_accumulate_half_rate_speech_errors`) reads speech error word 188
+and retains its contribution for possible replacement by A0BB189A.
+A0BAE070 processes the intervening FACCH or speech blocks. These two
+handlers alternate with twelve calls each per 104 frames. A0BAE506
+(`l1_submit_sacch_with_power_and_ta`) prepares SACCH at relative
+position 10 or 23 respectively. A0BAE4AC takes the result at 91 or 0.
+
+The 2026-12-16 two-cell stock run `half1` used `--codecs hr` and
+`stock_check.py --skip sms,gprs --call-seconds 5` with DSP I/O tracing
+on each emulator. Both BSC channels were TCH_H, TN2, subslot 0,
+SPEECH_V1. The call stayed active through the check. EL71 at 33.336769 s
+(PC A0A750D6) and S75 at 35.432445 s (PC A0A5B26E) wrote CHT 9 to
+F600100C, TN 2 to F6001014 and PAR3 0 to F6001018. In `half2`, a VTY
+move to subslot 1 timed out in WAIT_RLL_RTP_ESTABLISH. Neither phone
+issued a second TCH_26 command.
+
+In `half4` both cells used a fixed TCH/H on timeslot 2. The BSC
+activated subslot 0 before dialling, leaving subslot 1 for the call.
+Both subscriber records showed TCH_H, TN2, subslot 1, SPEECH_V1 and
+the EL71 reported an active call. EL71 at 29.690610 s (A0A750D6,
+A0A750EC) and S75 at 30.457069 s (A0A5B26E, A0A5B284) wrote CHT 9
+and PAR3 1. TN remained 2 on both. This confirms the subchannel
+parameter independently of timeslot and mode.
+
+For type 2, read the speech count at each fourth traffic position in
+the 26-frame cycle, accounting for the two SACCH/idle positions. In
+the stock schedule A0BB1832 runs at offsets 4, 12 and 21 modulo 26,
+and A0BAE070 at 8, 17 and 25. The latter uses A0BB189A on a FACCH
+instead of A0BB1856. For mode 8 that removes the preceding speech
+count saved in A8F4390C and adds the FACCH errors without full-rate
+scaling. The A0BB148C reporting boundary is shifted by 13 frames
+for the second subchannel. The prepare handler at A0A73B2E occurs on
+the frame preceding the selected traffic or SACCH burst, alternating
+between the two channels. In one 26-frame cycle subchannel 0 has the
+even traffic frames before position 12 and the odd traffic frames
+after it, plus position 12. Subchannel 1 has the other positions,
+including 25. The speech subsets end at air positions 6 and 58 for
+the first channel and 20 and 72 for the second, modulo 104. Exclude
+speech replaced by FACCH from SUB per [TS 45.008 sections 8.3 and
+8.4](https://www.etsi.org/deliver/etsi_ts/145000_145099/145008/09.02.00_60/ts_145008v090200p.pdf#page=50).
+
+### FACCH result acknowledgement
+
+A0C80422 schedules A0BAE070 at positions 4, 8, 12, 17, 21 and 25
+modulo 26 on TCH/F. Both half-rate schedules retain only 8, 17 and 25.
+`l1_take_facch_result` (A0BAE070) tests presence via A0A75C3E. All
+paths converge on A0A75C6E after A0A714A4, including speech with no
+FACCH. The ARM writes status 3 to F6001286 at A0A75C72 even if the
+presence word at F6001282 is zero. It leaves presence unchanged.
+
+On EL71 from the first CHT 9 command through teardown, the `half1`
+trace has 264 writes to F6001286 and only 10 reads there. The first
+four writes occur at 33.374763, 33.411685, 33.453224 and 33.494763 s,
+eight, nine and nine TDMA frames apart. The `half4` trace has 200
+writes and 10 reads. A speech interval therefore requires an
+acknowledgement even when no control block was returned.
 
 ## Open questions
 
@@ -186,3 +457,104 @@ not demonstrate reception.
    design suggests the budget: the window is published within about 400 µs of frame start, and
    the second handler runs at tick 9000.
 4. Group 14 is enabled in most windows (TGER bit 14), but no event uses it.
+
+#### Paging overlap with CBCH on EL71
+
+EL71 v45 `l1_start_idle_paging` at A0B1F288 uses the nine block
+start frames at A0C82D9C (6, 12, 16, 22, 26, 32, 36, 42, 46).
+Offset 0x16 selects nine blocks when zero and three otherwise.
+Offset 0x19 is the primary block index. For the extended page the
+routine adds two to that index. Each wrap increments the multiframe
+and resumes after the reserved blocks at offset 0x15.
+
+A098313C `l1_set_paging_frames` takes the period at 0x14 (2 through
+9 multiframes) and the primary multiframe at 0x18. A8EA27E0 receives
+51 times the period. A8EA27DC and A8EA27DE hold the normal and extended
+start frames minus one, each relative to its multiframe. A8EA286C
+enables normal paging. A09831BE sets A8EA2874 to arm the extended
+position separately. A098254C runs the due page before selector 5,
+calls A0982436 with 4 or 3 respectively and clears A8EA2874 after
+the extended position. Reserving both possible positions conservatively
+also protects an extended page when its trigger has not been decoded.
+
+#### CBCH early completion on EL71
+
+A0D9A914 handles a null block (sequence 15), the final block and
+rejected page headers. A0D9ABC4 (`rr_cbch_process_error`) handles
+reception errors. A0D9A884 (`cb_remaining_pages`) derives the page
+count remaining from octet 6 of the page header and the block index.
+A0D9A2B2 calls A0D9A1DE (`cb_request_schedule_update`) and A0D9A8FC
+(`cb_clear_partial_page`). The former sends 0x30000048 to 0x4066
+unless the count is zero and block 3 has already arrived.
+
+The state 2 entry at A100C40C dispatches message 0x48 to A0D44EAE
+(`rr_cbch_forward_schedule_update`). It forwards the count to 0x4040
+as request 0x0C. A098366C reduces the schedule to one position, resets
+the cursor and stores the count. For zero, A098254C restores the
+four-position schedule at the next first position. This permits
+dropping the unused tail of a page without losing the next first
+block. Nonzero counts can suppress entire later pages and require
+additional handling.
+
+## Idle neighbour ranking on EL71
+
+Ghidra, EL71 v45, 2026-12-16. These are the ordinary idle selection
+paths. The packet branch at A0E39F1C also dispatches to A0EFB724.
+
+* A0DAD2C6 stores the signed reselection offset in dB at cell offset
+  0x15, ten times the temporary offset at 0x17 and penalty time at
+  0x1B. A0DAD38E `rr_cell_normalize_penalty` maps 70 to 255.
+  Penalty 31 clears the temporary term and negates the signed offset.
+* A0DAC56A `rr_cell_calculate_c1` subtracts the positive part of
+  allowed transmit power minus handset power from the reception margin.
+  A0DAC5F0 `rr_cell_calculate_c2` preserves C1 in r0 and stores C2
+  through r1's original destination. C2 adds the signed offset and
+  subtracts the temporary term only while age at 0x20 is strictly
+  below 20 times (penalty time + 1).
+* A0DAFCAE clears age on insertion into the monitored set. A0DAFD0E
+  clears it on removal. A0DB0528 sets the serving age to 620.
+  A0DAF416 `rr_update_cell_ages` accounts for each elapsed 216-frame interval. A0DAF4CC
+  `rr_cell_age_tick` saturates the age at 620 and decrements a separate
+  positive holdoff at 0x1E.
+* A0DB0342 `rr_cell_compare_candidate` requires C1 above zero. It checks the holdoff and compares
+  C2 against the best score with an adjustment when the LAC at 0x22
+  changes. A0E39E34 `rr_idle_rank_neighbours` clears byte 0x18 when the candidate fails and
+  increments it on successive wins. A0E39F48 passes the larger of
+  four and the integer quotient of 25 by the paging period (2 to 9,
+  default 3). A0FBC694 divides r1 by r0. FW89 counts fresh measurement
+  sets. Their cadence relative to stock still needs a two-signal test.
+
+#### Whole-page skips and schedule messages on EL71
+
+A0D9A914 branches to case 2 when A0D40CB4 rejects a page header by
+subscription or duplicate match. The latter records repeated first
+pages via A0D9A2D6 (`cb_count_rejected_first_page`). For a valid new
+header at block zero, A0D9A884 returns the low nibble of header byte
+5 minus the high nibble, the number of pages after this page. The
+0x48 update reaches A098366C. While the count is nonzero A098254C
+decrements it on each scheduled first block, even in the conflict
+path, and does not start decoder 5. The first opportunity after the
+count runs out restores the four-block schedule.
+
+Sequence 8 has a different path. In this EL71 build the only callers
+of A0D9A1D8 (`cb_schedule_decode_stub`), A0D9A2A8
+(`cb_schedule_context_stub`) and A0D9A1DC (`cb_schedule_append_stub`)
+are in A0D9A914 at A0D9AA92, A0D9AA9A and A0D9AAB6 respectively.
+The first returns 3, the second returns zero and the last does nothing.
+Case 5 therefore reaches A0D9A2BE (`cb_reset_schedule_reception`)
+and requests zero more pages to skip. This build ignores schedule
+payloads and listens again at the next first block.
+
+### Packet frame numbers at hyperframe rollover
+
+EL71 A0D8D13E uses the 52-frame packet multiframe and groups of
+13 frames, writes the adjusted frame modulo 0x297000 through its
+argument and returns an index modulo 12. A0D8FF8C
+(`gsm_forward_frame_distance`) subtracts the second frame from the
+first and adds 0x297000 if the result is negative. A0D902D4 also
+reduces a stored frame plus a displacement modulo 0x297000.
+
+SieGSM keeps a running frame counter for the TPU. At the packet
+interface, frame zero follows 2715647. A near-future request across
+that boundary must still reach the DSP before its block, and a late
+one from the previous hyperframe must remain late.

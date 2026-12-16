@@ -23,10 +23,15 @@ struct messages {
 	unsigned parts;
 	bool replyable, report;
 	char report_text[128];
-	fw89_timer *sim_timer;
+	fw89_timer *sim_timer, *copy_timer;
+	uint32_t copy_ticket;
 	struct fw89_sms_reader *reader;
 	bool more;
 	char card_text[672];
+	fw89_timer *cb_timer;
+	unsigned topic_count, selected_topic, cb_page;
+	uint16_t topics[FW89_BROADCAST_TOPICS], cb_id, cb_serial;
+	char labels[FW89_BROADCAST_TOPICS][6];
 };
 
 static const char *failure(int err) {
@@ -234,9 +239,45 @@ static void reply(fw89_screen *s, bool yes) {
 	fw89_screen_push(fw89_screen_app(m->list), &composer, m);
 }
 
+static void copy_poll(void *ctx) {
+	struct messages *m = ctx;
+	int rc = fw89_sms_sim_result(m->copy_ticket);
+	if (rc == -EAGAIN)
+		return;
+	fw89_timer_stop(m->copy_timer);
+	m->copy_timer = NULL;
+	const char *key = rc > 0 ? "messages.sim_copied" :
+	        rc == -ENOSPC ? "messages.sim_full" : "messages.sim_unverified";
+	fw89_toast(fw89_tr(key), rc > 0 ? FW89_ICON_CHECK : FW89_ICON_WARNING);
+}
+
+static void copy_confirmed(fw89_screen *s, bool yes) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (!yes || m->copy_timer)
+		return;
+	m->copy_timer = fw89_timer_start(fw89_screen_app(s), 50, true, copy_poll, m);
+	int rc = m->copy_timer ? fw89_sms_sim_copy(m->opened.id, &m->copy_ticket) : -ENOMEM;
+	if (rc) {
+		fw89_timer_stop(m->copy_timer);
+		m->copy_timer = NULL;
+		fw89_toast(rc == -ENOTSUP ? fw89_tr("messages.sim_unsupported") : failure(rc),
+		        FW89_ICON_WARNING);
+	}
+}
+
 static void choice(fw89_screen *s, int index) {
 	struct messages *m = fw89_screen_ctx(s);
-	if (index == 1 || (index == 0 && !m->replyable)) {
+	if (index < 0)
+		return;
+	if (!m->replyable)
+		index++;
+	if (index == 2) {
+		struct fw89_dialog d = {.icon = FW89_ICON_FILE_TEXT,
+		        .title = fw89_tr("messages.sim_confirm"), .name = m->opened.number,
+		        .left = fw89_tr("messages.sim_ok"), .right = fw89_tr("ui.cancel"),
+		        .done = copy_confirmed};
+		fw89_dialog_show(s, &d);
+	} else if (index == 1) {
 		struct fw89_dialog d = {.icon = FW89_ICON_TRASH, .tone = FW89_TONE_DANGER,
 		        .title = fw89_tr("messages.remove"), .name = m->opened.number,
 		        .left = fw89_tr("messages.delete"), .right = fw89_tr("ui.cancel"),
@@ -261,11 +302,13 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	struct messages *m = fw89_screen_ctx(s);
 	const char *items[] = {fw89_tr(m->opened.state == FW89_SMS_INBOX ? "messages.reply"
 	                                                               : "messages.write"),
-	        fw89_tr("messages.delete")};
+	        fw89_tr("messages.delete"), fw89_tr("messages.sim_copy")};
 	m->replyable = m->opened.state < FW89_SMS_DELIVERED && valid_number(m->opened.number) &&
 	        fw89_sms_named(m->opened.id) == 0;
 	unsigned first = m->replyable ? 0 : 1;
-	fw89_sheet(s, fw89_tr("ui.options"), items + first, 2 - first, 0, choice);
+	bool copy = !m->copy_timer && m->opened.state != FW89_SMS_SENDING &&
+	        m->opened.state < FW89_SMS_DELIVERED;
+	fw89_sheet(s, fw89_tr("ui.options"), items + first, 2 + copy - first, 0, choice);
 	return true;
 }
 
@@ -357,6 +400,150 @@ static void card_destroy(fw89_screen *s) {
 static const struct fw89_screen_def card = {.id = "sim_messages", .build = card_build,
         .key = card_key, .destroy = card_destroy};
 
+/* --- Cell broadcast ------------------------------------------------------------------------ */
+
+static void broadcast_poll(void *ctx) {
+	fw89_screen *s = ctx;
+	struct messages *m = fw89_screen_ctx(s);
+	struct fw89_broadcast msg;
+	int rc = fw89_broadcast_read(1, &msg);
+	if (rc == -ENOENT)
+		return;
+	fw89_timer_stop(m->cb_timer);
+	m->cb_timer = NULL;
+	fw89_screen_rebuild(s);
+}
+
+static void broadcast_build(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	struct fw89_broadcast msg;
+	int rc = fw89_broadcast_read(m->cb_page, &msg);
+	if (m->cb_page > 1 && (rc || msg.id != m->cb_id || msg.serial != m->cb_serial)) {
+		m->cb_page = 1;
+		rc = fw89_broadcast_read(1, &msg);
+	}
+	fw89_title(s, fw89_tr("messages.cb"));
+	m->more = false;
+	if (!rc) {
+		m->cb_id = msg.id;
+		m->cb_serial = msg.serial;
+		m->more = msg.page < msg.pages;
+		snprintf(m->card_text, sizeof(m->card_text), "%u   %u/%u\n%s",
+		        msg.id, msg.page, msg.pages, msg.text);
+		fw89_textview(s, m->card_text);
+	} else if (rc == -ENOENT) {
+		if (!m->cb_timer)
+			m->cb_timer = fw89_timer_start(fw89_screen_app(s), 1000, true, broadcast_poll, s);
+		fw89_textview(s, m->cb_timer ? fw89_tr("messages.cb_wait") : failure(-ENOMEM));
+	} else {
+		fw89_textview(s, failure(rc));
+	}
+	fw89_softkeys(s, m->more ? fw89_tr("messages.sim_next") : NULL, FW89_ICON_NONE,
+	        fw89_tr("ui.back"));
+}
+
+static bool broadcast_key(fw89_screen *s, const struct fw89_key *k) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (!m->more || k->type != FW89_KEY_PRESS ||
+	        (k->role != FW89_ROLE_SOFT_LEFT && k->role != FW89_ROLE_CENTER))
+		return false;
+	m->cb_page++;
+	fw89_screen_rebuild(s);
+	return true;
+}
+
+static void broadcast_destroy(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (m->cb_timer)
+		fw89_timer_stop(m->cb_timer);
+	m->cb_timer = NULL;
+	m->card_text[0] = 0;
+}
+
+static const struct fw89_screen_def broadcast = {.id = "broadcast", .build = broadcast_build,
+        .key = broadcast_key, .destroy = broadcast_destroy};
+
+static bool topic_done(fw89_screen *s, const char *text, const char **why) {
+	struct messages *m = fw89_screen_ctx(s);
+	unsigned long id = strtoul(text, NULL, 10);
+	if (!*text || text[strspn(text, "0123456789")] || id > UINT16_MAX) {
+		*why = fw89_tr("messages.cb_invalid");
+		return false;
+	}
+	for (unsigned i = 0; i < m->topic_count; i++)
+		if (id == m->topics[i]) {
+			*why = fw89_tr("messages.cb_duplicate");
+			return false;
+		}
+	if (m->topic_count == FW89_BROADCAST_TOPICS) {
+		*why = fw89_tr("messages.cb_full");
+		return false;
+	}
+	m->topics[m->topic_count] = id;
+	int rc = fw89_broadcast_subscribe(m->topics, m->topic_count + 1);
+	if (rc)
+		*why = failure(rc);
+	return !rc;
+}
+
+static void remove_topic(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	struct messages *m = fw89_screen_ctx(s);
+	unsigned index = m->selected_topic;
+	memmove(m->topics + index, m->topics + index + 1,
+	        (m->topic_count - index - 1) * sizeof(*m->topics));
+	int rc = fw89_broadcast_subscribe(m->topics, m->topic_count - 1);
+	if (rc)
+		fw89_toast(failure(rc), FW89_ICON_WARNING);
+	fw89_screen_rebuild(s);
+}
+
+static void topics_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct messages *m = fw89_screen_ctx(s);
+	r->kind = FW89_ROW_SINGLE;
+	r->icon = i ? FW89_ICON_FILE_TEXT : FW89_ICON_PENCIL_SIMPLE;
+	r->label = i >= 2 ? m->labels[i - 2] : fw89_tr(i ? "messages.cb_read" : "messages.cb_add");
+}
+
+static void topics_build(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	int n = fw89_broadcast_topics(m->topics, FW89_BROADCAST_TOPICS);
+	m->topic_count = n > 0 ? (unsigned)n : 0;
+	for (unsigned i = 0; i < m->topic_count; i++)
+		snprintf(m->labels[i], sizeof(m->labels[i]), "%u", m->topics[i]);
+	fw89_title(s, fw89_tr("messages.cb"));
+	fw89_list(s, m->topic_count ? m->topic_count + 2 : 1, FW89_ROW_SINGLE, topics_row,
+	        m->topic_count ? 1 : 0);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void topic_select(fw89_screen *s, unsigned i) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (!i) {
+		if (m->topic_count == FW89_BROADCAST_TOPICS) {
+			fw89_toast(fw89_tr("messages.cb_full"), FW89_ICON_WARNING);
+			return;
+		}
+		struct fw89_editor_def e = {.title = fw89_tr("messages.cb_topic"),
+		        .text = "", .max = 5, .digits = true, .done = topic_done};
+		fw89_editor_push(fw89_screen_app(s), &e, m);
+	} else if (i == 1) {
+		m->cb_page = 1;
+		fw89_screen_push(fw89_screen_app(s), &broadcast, m);
+	} else {
+		m->selected_topic = i - 2;
+		struct fw89_dialog d = {.icon = FW89_ICON_TRASH, .tone = FW89_TONE_DANGER,
+		        .title = fw89_tr("messages.cb_remove"), .name = m->labels[i - 2],
+		        .left = fw89_tr("messages.delete"), .right = fw89_tr("ui.cancel"),
+		        .done = remove_topic};
+		fw89_dialog_show(s, &d);
+	}
+}
+
+static const struct fw89_screen_def topics = {.id = "topics", .build = topics_build,
+        .activate = topic_select};
+
 static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct messages *m = fw89_screen_ctx(s);
 	if (!i) {
@@ -365,10 +552,10 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr(m->number[0] || m->text[0] ? "messages.draft" : "messages.write");
 		return;
 	}
-	if (i == m->n + 1) {
+	if (i > m->n) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_TEXT;
-		r->label = fw89_tr("messages.sim");
+		r->label = fw89_tr(i == m->n + 1 ? "messages.sim" : "messages.cb");
 		return;
 	}
 	struct summary *row = &m->rows[i - 1];
@@ -382,7 +569,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void list_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_ctx(s);
 	fw89_title(s, fw89_tr("messages.name"));
-	fw89_list(s, m->n + 2, -1, list_row, 0);
+	fw89_list(s, m->n + 3, -1, list_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -392,8 +579,8 @@ static void select_row(fw89_screen *s, unsigned i) {
 		fw89_screen_push(fw89_screen_app(s), &composer, m);
 		return;
 	}
-	if (i == m->n + 1) {
-		fw89_screen_push(fw89_screen_app(s), &card, m);
+	if (i > m->n) {
+		fw89_screen_push(fw89_screen_app(s), i == m->n + 1 ? &card : &topics, m);
 		return;
 	}
 	uint32_t id = m->rows[i - 1].id;

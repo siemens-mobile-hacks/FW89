@@ -83,6 +83,27 @@ identifies a delivery report display. This establishes the stock UI
 option only. Report storage above is an FW89 decision. The wire format
 comes from [TS 23.040 §§9.2.2.3 and 9.2.3.15](https://www.etsi.org/deliver/etsi_ts/123000_123099/123040/05.03.00_60/ts_123040v050300p.pdf#page=61).
 
+## Copy to SIM
+
+EL71v45 Ghidra contains Copy to SIM at A15C028E, Save to SIM at
+A15DA3CE, Move to SIM at A15E79AA and a full-card warning at A15C1A65.
+These labels do not establish stock write order or failure handling.
+
+FW89 snapshots a complete SMS.dat DELIVER or SUBMIT under the mailbox
+lock. It follows the links in segment order and checks the file hash,
+part number and total for each record. The copy preserves all 176 bytes
+after each two-byte file marker. Pending sends, incomplete or ambiguous
+groups, legacy files and delivery reports are excluded.
+
+Layer 23 scans absolute records for status 00 until it has enough free
+slots. If space runs out, no UPDATE RECORD has been issued. A multipart
+copy rechecks each selected slot before writing. Each update must pass
+a byte-for-byte readback before the next part starts. Each SIM operation
+has a five-second timeout. Success returns the first one-based slot.
+A card change, timeout or readback failure can leave a partial copy.
+The original remains on the phone. FW89 never erases or retries a
+segment automatically. Check the SIM before trying again.
+
 ## SIM messages
 
 The stock EL71v45 string at A15F08EA in Ghidra identifies a count of

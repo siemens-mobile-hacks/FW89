@@ -602,6 +602,17 @@ system screens without a header, so the number gets the whole width:
 | `dial` | **Dialler:** the number in the headline type (data: an ellipsis when it does not fit), with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+` |
 | `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ended*), the other party in the headline type (*Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
+- **Call waiting** shows the second caller's number when the network provides it.
+  Reject or End declines that offer and returns to the original call.
+  Answer first holds the active call. If the network confirms hold, the
+  phone answers the waiting caller. When one party is held, Swap requests
+  a hold of the active party followed by retrieval of the other. Ending
+  the active call leaves the other on hold. Use Resume to return to it.
+- **Conference** is available with one active and one held party.
+  Centre asks the network to join the calls. The phone displays
+  *Joining…* while it waits and *Conference* on confirmation. End
+  clears both legs of a confirmed conference. If the request fails,
+  the two calls stay separate.
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the
   Send key opens it empty. Hold the first 0 for an international + prefix.
   **Call** (left softkey, centre or Send) dials the number; the softkeys
@@ -660,9 +671,18 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
   Deletion requires confirmation. Sent means the SMS centre accepted the message.
   Only a Delivered report confirms receipt by the destination phone. A failure stops the sequence. Earlier parts may
   already have arrived. An interrupted send is never retried on restart.
-- The last row opens SIM messages. Next or Centre advances past empty slots.
+- For a complete saved text, Options → Copy to SIM asks for confirmation.
+  The original stays on the phone. A multipart text needs a free record
+  for each part. An interrupted copy can leave some parts on the SIM.
+  Check SIM messages before trying again.
+- SIM messages opens the card mailbox. Next or Centre advances past empty slots.
   Back returns to the phone mailbox. Complete multipart texts appear together.
   Missing or duplicate parts stay separate. Reading leaves unread flags unchanged. The screen offers no edit or delete.
+- Cell broadcast opens the topic list. Add topic accepts a decimal topic ID.
+  Select a saved ID to remove it after confirmation. The phone keeps up to
+  eight topics for the current session. Latest message waits for a complete
+  broadcast. Next or Centre advances through its pages. Broadcasts stay
+  separate from the phone and SIM mailboxes.
 
 ### Browser
 

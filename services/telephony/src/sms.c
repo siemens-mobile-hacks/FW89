@@ -391,6 +391,40 @@ int telephony_sms_delete(uint32_t id) {
 	return rc;
 }
 
+int telephony_sms_sim_copy(uint32_t id, uint32_t *ticket) {
+	if (!id || !ticket)
+		return -EINVAL;
+	_Static_assert(SMS_DAT_RECORD == L23_SIM_SMS_SIZE + 2, "EF-SMS size");
+	uint8_t *raw = NULL;
+	pthread_mutex_lock(&lock);
+	int rc = init();
+	if (!rc) {
+		rc = -ENOENT;
+		for (unsigned i = 0; i < SLOTS; i++) {
+			if (ids[i] != id)
+				continue;
+			if (sending == id)
+				rc = -EBUSY;
+			else if (i < LEGACY)
+				rc = -ENOTSUP;
+			else
+				rc = sms_book_export(i - LEGACY, &raw);
+			break;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	if (rc < 0)
+		return rc;
+	rc = osmo_l23_sim_sms_append(raw, rc, ticket);
+	if (rc)
+		free(raw);
+	return rc;
+}
+
+int telephony_sms_sim_result(uint32_t ticket) {
+	return osmo_l23_sim_sms_result(ticket);
+}
+
 int telephony_sms_sim_start(unsigned record, uint32_t *ticket) {
 	return osmo_l23_sim_sms_start(record, ticket);
 }

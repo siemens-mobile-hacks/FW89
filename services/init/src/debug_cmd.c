@@ -26,6 +26,7 @@
 #endif
 #include <telephony/telephony.h>
 #include <telephony/sms.h>
+#include <telephony/broadcast.h>
 #endif
 #include <obexd/obexd.h>
 #include <platform/paging.h>
@@ -287,6 +288,37 @@ static int sim_pin_cmd(int argc, char *argv[]) {
 #endif
 
 #ifdef FW89_TELEPHONY
+static int cbch_cmd(int argc, char *argv[]) {
+	if (argc == 2 && !strcmp(argv[1], "off")) {
+		int rc = telephony_broadcast_subscribe(NULL, 0);
+		printf("cbch: off %d\n", rc);
+		return rc;
+	}
+	if (argc != 3)
+		return -EINVAL;
+	char *end;
+	unsigned long n = strtoul(argv[2], &end, 10);
+	if (!*argv[2] || *end || n > UINT16_MAX)
+		return -EINVAL;
+	if (!strcmp(argv[1], "subscribe")) {
+		uint16_t topic = n;
+		int rc = telephony_broadcast_subscribe(&topic, 1);
+		printf("cbch: subscribe %d\n", rc);
+		return rc;
+	}
+	if (!strcmp(argv[1], "read")) {
+		struct telephony_broadcast out;
+		int rc = telephony_broadcast_read(n, &out);
+		if (rc)
+			printf("cbch: read %d\n", rc);
+		else
+			printf("cbch: id=%u serial=%u page=%u/%u text=%s\n", out.id, out.serial,
+			        out.page, out.pages, out.text);
+		return rc;
+	}
+	return -EINVAL;
+}
+
 /* Debug-only explicit SMS operations for the isolated two-phone test. */
 static int sms_cmd(int argc, char *argv[]) {
 	bool report = argc == 4 && !strcmp(argv[1], "send-report");
@@ -740,6 +772,7 @@ static const struct {
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},
         {"sms", sms_cmd, false},
+        {"cbch", cbch_cmd, false},
         {"radio", radio_cmd, false},
         {"sim", sim_cmd, false},
         {"telephony", telephony_cmd, false},

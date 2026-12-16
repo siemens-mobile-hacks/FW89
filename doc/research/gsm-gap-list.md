@@ -16,22 +16,22 @@ complicate diagnosis. The logs do not establish a common cause.
 | 18 | Single and multipart SMS redelivery | Confirm the complete GSM-7 and UCS-2 messages in both directions, correct mailbox ordering and persistence after reboot. Reproduce the missing acknowledgement and repeated first segment. |
 | 18 | [Delivery report return path](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#delivery-report-run) | Observe the MSC mark the original sent and generate the report. Match TP-MR and TP-ST on the sender and retain both entries across reboot. |
 | 35 | [Circuit paging during packet transfer](../gsm.md#35-circuit-paging-while-a-packet-channel-is-active) | Capture a live PACCH page addressed to the phone and its RR response. Check whether a long TBF can outlast the page. |
-| 36 | [Two-phase access](../gsm.md#36-gprs-capability-during-two-phase-access) | Correlate the Packet Resource Request with the PCU allocation. Establish why the S75 saw mask 0x3C while using TN4. |
+| 36 | [Packet access reliability](../gsm.md#36-gprs-capability-during-two-phase-access) | Trace the missing transmissions in the [two-phase repeat](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#two-phase-packet-run). Distinguish missed grants from late assignments. See the separate [one-phase PCU limitation](../emu-gaps/2026-12-16-pcu-one-phase-reservation.md). |
 
 ## Implementation and protocol coverage
 
 | ID | Remaining work | Evidence needed |
 |---|---|---|
-| 7 | Dedicated neighbour measurements | Schedule fresh SI5 measurements without overlapping SDCCH transmit bursts. Verify BSIC and quality reports during a call. See [DSP fact 29](../hw/gsm-l1-dsp.md). |
-| 17 | Handover and live reassignment | Exercise an in-call timeslot change, release and return to camp. Verify inter-cell handover separately. |
-| 18 | SMS coverage | Verify a live alphanumeric sender. Add write support for [SIM records](../sms-dat.md#sim-messages). |
-| 28 | Half-rate speech | Confirm the CHT 9 candidate with a stock trace showing both subchannels, then exercise TCH/H. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
-| 31 | In-call services | Verify successful DTMF playback and live hold/resume. Cover in-call SMS, call waiting and multiparty calls. |
-| 32 | Cell broadcast | Schedule CBCH reception, assemble pages and apply subscriptions. See [stock dispatch](../hw/gsm-l1.md#cell-broadcast-on-el71). |
+| 17 | Live reassignment | Sustain both links through an in-call timeslot change on each phone, release and return to camp. |
+| 28 | Half-rate speech | Sustain FW89 calls on each subchannel and verify release on both boards. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
+| 31 | In-call services | Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms), [call waiting on S75](../gsm.md#call-waiting) and [conference on S75, mixed audio and guest release](../gsm.md#joining-calls). |
+| 32 | Other cell broadcast layouts | Verify SDCCH/8 TN1–3 under paging and access load. Cover unreserved paging blocks and hopping. Verify [whole-page skips](../hw/gsm-l1.md#whole-page-skips-and-schedule-messages-on-el71) on a live multipage broadcast. |
 
-The [stock audit](../gsm.md#stock-coverage-audit-2026-12-15) also left
-cell reselection, PLMN and forbidden-list handling, and emergency dialler
-behaviour unreviewed against stock. A5/3, packet encryption and sustained
+[Idle cell reselection](../gsm.md#idle-cell-reselection) needs live timing
+with simultaneous signals. [SIM network lists](../gsm.md#sim-network-lists)
+need a physical persistence check. [Emergency dialling](../gsm.md#emergency-dialling) still needs
+proof of camp without a SIM, PIN-locked behaviour and isolated
+signalling verification. A5/3, packet encryption and sustained
 IP throughput lack end-to-end verification.
 
 ## Emulator and hardware limits
@@ -40,6 +40,7 @@ IP throughput lack end-to-end verification.
 |---|---|---|
 | 3 | Verify hopping, off-BCCH assignment and timed frequency changes over the air | Each local cell has one TRX. |
 | 4, 26 | Implement the per-frame AFC loop and measure residual offset and correction | [AFC has no effect in the emulator](../emu-gaps/2026-12-06-afc-no-effect.md). |
+| 7, 17 | Decode fresh neighbour BSIC and quality during a call, verify inter-cell handover | [One downlink per receiver](../emu-gaps/2026-12-16-gsm-neighbour-downlink.md). Confirm the [SI5 schedule](../hw/gsm-l1.md#dedicated-monitor-timing-on-el71) with two signals at one receiver and check for lost SDCCH uplink bursts. |
 | 10 | Verify shutdown of the separate VRF rail | [EL71 RF shutdown](../hw/gsm-l1-rf.md#rf-shutdown-on-el71) needs physical measurement. |
 | 11, 25 | Calibrate serving and neighbour RXLEV in camp | Fixed-gain measurements require a known RF input. |
 | 12, 13 | Measure actual RF output during power orders and verify nonzero timing advance | The emulator provides no propagation delay. |

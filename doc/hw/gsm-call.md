@@ -1,0 +1,167 @@
+# Stock call control on EL71
+
+EL71 v45, Ghidra /es89/EL71. Function names below describe the observed
+actions. The CCALA traces at the end of each function identify the events.
+
+| Address | Descriptive name | Evidence |
+|---|---|---|
+| A09BE28C | `ccala_send_dtmf_started` | A0930C4E posts 0x6006. The trace at A09BE4F8 names `M_MSMDTMF_SEND_START_ICNF` and `E_CCAL_ICNF_STARTED`. |
+| A09BE2B4 | `ccala_send_dtmf_ok` | Sends 0x61A8 to 0x406B, then 0x6005 with result 0 through A0930C4E. Trace A0C52208 names success. |
+| A09BE2F6 | `ccala_send_dtmf_error` | Sends 0x61A9 to 0x406B, then 0x6005 with result 1 through A0930C4E. Trace A0C52258 names error. Both final results carry the unknown cause. |
+| A09BE700 | `ccala_indicate_call_on_hold` | A0904EFE receives the call number and 5. A0930D66 sends 0x600D with the call number and notification 0x12. Trace A0C52588 identifies `E_SSN_CALL_ON_HOLD`. |
+
+A keypad request alone cannot establish that the network accepted a tone.
+Check start and completion separately and keep a rejection distinct from
+both. The hold notification identifies one call. These traces do not
+establish how the peer hears a tone or whether the MSC supports hold.
+
+## Dedicated signalling blocks
+
+The EL71 traffic-channel trace in [DSP fact 36](gsm-l1-dsp.md)
+shows one uplink SACCH buffer per 104 frames. A0A75E16
+(`dsp_write_sacch_block`) copies 12 words
+to F6001252 plus 24 times the buffer index through the copy thunk to
+A058C07C. Index zero corresponds to DSP word 0x129. A0A75E06
+(`dsp_write_facch_block`) copies
+12 words to F600123A, the FACCH buffer at DSP word 0x11D. A0BAE0C2
+calls that FACCH writer and conditionally triggers the DSP via A0A74F5E
+(`dsp_trigger_facch`, word 0x11C set to one).
+
+This establishes the DSP buffer boundary. It does not identify the stock
+software queue depth. In FW89, layer23 can submit a new LAPDm block
+before the next SACCH opportunity, including signalling while a
+measurement report is pending.
+
+### Traffic-channel SACCH header and SAPI 3
+
+The EL71 task entry at A0C7E334 points to A0BAE506
+(`l1_submit_sacch_with_power_and_ta`). This Thumb
+routine obtains the selected block via A0C1C910 (thunk to A0CE8DC4).
+It fills byte 0 from A0B1EBDA and byte 1 from the current dedicated
+context at [A8EF4440] + 0x13E. At A0BAE532 it calls A0A75E16 for
+buffer index zero. The routine applies the same header to all LAPDm
+frame types.
+
+* A0B1EBDA (`l1_applied_power_level`) reads A8F1D5C1. A0B1EC72 sets this to the power level
+  obtained from the band table A0C82D06, after masking the requested
+  level to five bits. It propagates that level via A0DAD7DC.
+* A0B1ED44 applies timing advance up to 63 and calls A0DAD7C8
+  (`l1_set_context_timing_advance`),
+  which sets +0x13E in the linked dedicated contexts. The value
+  0x7F skips the update.
+* A0D43F06 (`gsm_layer2_init`) starts GSM_LAYER2 and calls A0DA56E2 for SAPI 0
+  (A8EFA6B8) and 3 (A8EFA74C). A0D440AA routes the latter's
+  descriptor A8EA3F1C to the A8EA3F00 SACCH selector when A8EFA6AC
+  is 1. A0DA5ECC then reserves two bytes ahead of its LAPDm header.
+  A0E35BA4 (`lapdm_encode_header`) encodes the SAPI in bits 2 through 4 of the address byte.
+  A0CE8DC4 advances A8EFA778 modulo eight for this descriptor and
+  returns the selector to the default A8EA3F04. The modulo-eight
+  counter alone gives no evidence of a queue of eight payloads.
+
+### Waiting and conference notifications
+
+Both supplementary-service notifications carry the call number. EL71
+A09BE6A6 (`ccala_indicate_moc_waiting`) calls A0904EFE with that number
+and 2 and posts 0x600D with notification 3. Trace A0C52538 identifies
+`E_SSN_MOC_IS_WAITING`. This is an outgoing call waiting at its
+destination. A09BE7B8 (`ccala_indicate_call_in_mpty`) uses 8 and
+notification 0x14. Its trace A0C52624 identifies `E_SSN_CALL_IN_MPTY`.
+These indications cannot substitute for a second incoming SETUP or a
+network confirmation of a conference request.
+
+### Emergency number recognition
+
+EL71 `ccala_check_exact_112_and_notify` at A09C1E0A gets the dialled
+number through A0CE605A and A09375D4, unpacks the number and compares
+the whole result at A09C1E32 with the digits 112 at A09C20D0. A match
+sets bit 3 at A8EB7A0A and bit 16 at A8EB829C, clears A8EB7A14 and
+calls A0CE58D0 with zero. Both paths notify 0x4211 with 0x6023.
+This is the special case for 112.
+
+The general EL71 v45 path is `ccala_classify_emergency_setup` at
+A09C1E8A. It unpacks the dialled number and at A09C1EB4 calls
+`ccala_match_emergency_number` (A09C19E2) with the exact-match flag
+set. A09C1978 `ccala_match_default_emergency` compares the entire
+decoded number and copies the fourth byte as the service category.
+It has a separate prefix mode for other callers.
+
+* A0CCB09E `sim_get_card_state` reads A8E00A0B. For 0, 1, 2, 14 and 15 the eight
+  entries at A0C52945 decode to 000, 08, 110, 112, 118, 119, 911 and
+  999. This branch bypasses the SIM list. A0CCB0C6
+  `sim_init_card_state` starts in state 0. A0CC9F00
+  `sim_enter_card_state` saves the old state and dispatches through
+  A0FEB9C8. A0CCA138 resets the file buffers and enters state 1.
+  A0CCA1D0 enters state 2 on event 8 or 3 on 0x2B. State 14
+  (A0CCAD2E `sim_power_off_error_14`) and 15 (A0CCAD5C
+  `sim_power_off_error_16`) signal errors 14 and 16 respectively
+  and call SIMDD_PowerOffCar. The PIN and unblock paths are separate.
+  State 8 at A0CCAA64 takes command 0x20 and enters state 9 on
+  exhaustion of the low retry nibble at A8EA4970. A0CCAC16 handles
+  state 9 with command 0x2C and enters 14 when the high nibble is
+  also exhausted. Neither PIN entry nor unblock selects the eight
+  defaults. This selection alone does not establish when the UI or
+  mobility manager allows a call.
+* Other states use the two records at A0C52934 (112 and 911), then
+  check bit 10 of A8EA496C. When set, A0CEA1A6 and A0CEA794 supply
+  the buffer and length for SIM file index 30. The table at A0FED3CC
+  identifies EF-ECC (6FB7), maximum 15 bytes at A8EA4464. A0CE9C58
+  fills the buffer with FF. State 6 in A0CEAE50 requests the file
+  via A0CEAE08. A0CEA83E sets the availability bit.
+* A09C1914 `ccala_match_bcd_emergency_list` takes the number of complete
+  three-byte SIM records. The decoder at A09C8FA8 consumes the low
+  nibble first. If no entry matches, both branches check EELITE block
+  0x4A at A09C1A84 as two records of two bytes each. Read-only
+  inspection of the EL71 v45 and S75 v40 donor images found a four-byte
+  version-zero block on both, including the inline NSG layout.
+* A match at setup sets bit 3 at A8EB7A0A, sets A8EB829C to 0x10000
+  and passes the category to A0CE58D0. No emergency call was placed
+  during this static analysis.
+
+[ETSI TS 122 101, page 31](https://www.etsi.org/deliver/etsi_TS/122100_122199/122101/19.03.00_60/ts_122101v190300p.pdf#page=31)
+requires both 112 and 911 in the device. The pinned Layer23
+`mnccms.c` selects emergency setup via the internal token `emerg`.
+Only convert at the MNCC boundary so the user still sees the digits.
+
+### Conference request lifecycle
+
+EL71 identifies the multiparty service as CRSS 8. A09BDD10
+(`ccala_send_mpty_started`, trace A09BE00C) posts 0x6011 with service
+8 when the request starts. A09BDD40 (`ccala_send_mpty_error`, trace
+A0C51EA8) sends 0x6198 to 0x406B, then posts 0x600C with service 8
+and result 1. A09BDD88 (`ccala_send_mpty_ok`, trace A0C51F0C) uses
+0x6199 and the same 0x600C with result 0. This supports keeping a
+pending request distinct from a confirmed conference. The service
+number here is internal to CCALA. Layer23 uses the BuildMPTY operation
+defined by its GSM 04.80 header on the network.
+
+### Multipart SMS table
+
+EL71 A09CBD48 (`NewConcatTableEntryObject`) initializes the entry,
+including a zero count at offset 0x12 and a null pointer at 0x14.
+A09CBDFE (`DestroyConcatTableEntryObject`) traces destruction of a
+non-null entry. Both identify the EMS concatenation table in their
+trace strings at A09CBF6C and A09CBF90. A09D28BE iterates the count
+and reads two-byte record identifiers through that pointer, skipping
+0xFFF4. These facts do not determine whether a repeated segment with
+a new service-centre timestamp belongs to the same message.
+
+### Emergency setup without a subscriber
+
+EL71 A09300FA calls A09C1AC0, an exact-match wrapper around A09C19E2.
+On a match with flag 0x10 set and bit 0 clear, it forwards the category
+to A09300EA `ccala_request_emergency_category`. A09303B0
+`ccala_request_emergency` is the category-zero entry used at A0958B52.
+Both supply the caller CEPID to A09C0BA0 `ccala_start_emergency`.
+That function requires A8EB7A18 clear, stores the category through
+A0CE58D0 `cc_set_emergency_category`, allocates a call via A0CE58E8,
+sets flag 8 and sends 0x6014 to 0x4211 without a called-party number.
+No separate network list is consulted by this exact-match path.
+
+The pinned Layer23 sources implement this distinction in
+`mnccms.c` and `gsm48_cc.c`. An emergency request has no called-party
+IE. The MM table in `gsm48_mm.c` accepts MMCC EST in MM idle, NO IMSI
+and rejects ordinary setup there. Without a valid SIM the request uses
+the IMEI by default. `gsm48_rr.c` still checks the selected cell,
+camp state, SI3 and access barring. This source trace cannot establish
+whether an absent card reaches camp on either board, or whether an
+operator will accept the request. There was no radio test.

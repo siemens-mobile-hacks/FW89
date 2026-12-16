@@ -338,6 +338,8 @@ emu_tests() {
 	emu_test telephony 'el71 s75 s68' '^(PASS|FAIL|SKIP|(el71|s75|s68): |skipped)' third_party/siegsm/test/emu/telephony.py --no-build
 	emu_test sim-menu 'el71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
 	emu_test sim-sms 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
+	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
+	emu_test sim-sms-multipart 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --multipart
 	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN
 	# (apps/browser, third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c). The loopback walk is the row above.
 	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
@@ -359,14 +361,48 @@ emu_tests() {
 	if [[ " $EMU_BOARDS " == *" s75 "* ]]; then
 		emu_test --alone gsmnet-pair 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject
+		emu_test --alone gsmnet-services 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_services.py --no-build
+		emu_test --alone gsmnet-waiting 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_services.py --no-build --waiting
+		emu_test --alone gsmnet-conference 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_services.py --no-build --conference
 		emu_test --alone gsmnet-release 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_release.py --no-build
 		emu_test --alone gsmnet-detach 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_detach.py --no-build
 		emu_test --alone gsmnet-sms 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build
+		emu_test --alone gsmnet-cbch-unreserved 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 --unreserved
+		emu_test --alone gsmnet-cbch-multipage 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --multipage
+		emu_test --alone gsmnet-cbch 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build
+		emu_test --alone gsmnet-cbch8 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8
+		emu_test --alone gsmnet-cbch8-tn3 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 3
+		emu_test --alone gsmnet-reassign 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_reassign.py --no-build
+		emu_test --alone gsmnet-hr 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --codecs hr --trace-meas
+		emu_test --alone gsmnet-hr1 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --codecs hr --trace-meas --hr-subslot 1
+		emu_test --alone gsmnet-sms-incall 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --in-call --trace-meas
+		emu_test --alone gsmnet-access 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_access.py --no-build
+		emu_test --alone gsmnet-pacch-el71 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_access.py --no-build --page el71
+		emu_test --alone gsmnet-pacch-s75 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_access.py --no-build --page s75
+		emu_test --alone gsmnet-one-phase 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_access.py --no-build --one-phase
 		emu_test --alone gsmnet-sms-report 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --report
+		emu_test --alone gsmnet-sms-named 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --named
 		emu_test --alone gsmnet-sms-multipart 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --multipart
 		# Authentication and ciphering (third_party/siegsm/src/l1.c L1CTL_CRYPTO_REQ, the CIPH_KEY

@@ -569,9 +569,23 @@ stream. Layer 1 runs from ordinary IRQs as in the stock (no FIQ needed for idle)
 feasible from the facts gathered; access is mapped up to the PA ramp, packet and traffic modes only
 as far as the DSP command wrappers.
 
+**Cell broadcast, 2026-12-16.** Receive subscribed topics on the serving
+carrier while idle on combined CCCH and SDCCH/4. Keep subscriptions
+and reassembled text in memory for this session, separate from SMS.dat.
+Disabling subscriptions or changing cells clears the receiver. Deliver
+only complete messages, with a page reader for longer texts. Give
+dedicated, packet and random access traffic priority. SDCCH/8 on a
+second timeslot needs paging group selection before it can share the
+camp windows safely. See [stock scheduling](hw/gsm-l1.md#layer-1-receive-schedule).
+
 **SIM messages, 2026-12-16.** Browse EF-SMS on demand through the existing
-Layer 23 queue. The view is read-only and separate from the phone store
-so opening it cannot copy messages between cards or change unread flags.
+Layer 23 queue. Opening the SIM view cannot copy messages or change
+unread flags. A separate confirmed Copy to SIM action duplicates a
+complete saved text. Snapshot the ordered records before starting any
+SIM work. For multipart messages, find enough free slots first, recheck
+each slot and require each readback to match. Keep the phone original.
+SIM writes are independent. On interruption warn the user to check the
+card. Never retry or erase earlier segments automatically.
 Build a temporary index after the last record so a late duplicate prevents
 an ambiguous join. Release it on leaving the SIM screen.
 

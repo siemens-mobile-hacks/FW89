@@ -22,6 +22,9 @@
 
 static uint8_t part[BLOCK * 4];
 
+#define DEVICE_ECC_PTR(addr) part
+#include "../../../platform/board/device_ecc.c"
+
 static void put16(uint8_t *p, uint32_t v) {
 	p[0] = (uint8_t)v;
 	p[1] = (uint8_t)(v >> 8);
@@ -115,6 +118,40 @@ static void test_nsg(void) {
 	CHECK_INT(eelite_find(part, sizeof(part), 7, &b), 0);
 }
 
+static void test_device_ecc(void) {
+	uint8_t records[4] = {0};
+	const char bytes[] = "\x54\xf6\x87\xf9";
+
+	memset(part, 0xff, sizeof(part));
+	CHECK(!platform_board_ecc(records));
+	for (size_t i = 0; i < fw89_board()->region_count; i++) {
+		const struct fw89_board_region *r = &fw89_board()->regions[i];
+		if (strcmp(r->name, "EELITE"))
+			continue;
+		if (r->size == BLOCK * 2) {
+			header(part);
+			sg_entry(1, VALID, 0x4a, 0x100, bytes, 1);
+			CHECK(!platform_board_ecc(records));
+			sg_entry(1, VALID, 0x4a, 0x100, bytes + 1, 0);
+			CHECK(!platform_board_ecc(records));
+			sg_entry(1, VALID, 0x4a, 0x100, bytes, 0);
+		} else {
+			CHECK_INT(r->size, BLOCK * 4);
+			header(part + BLOCK * 4 - 32);
+			nsg_entry(1, VALID, 0x4a, 1, 4);
+			CHECK(!platform_board_ecc(records));
+			nsg_entry(1, VALID, 0x4a, 0, 3);
+			CHECK(!platform_board_ecc(records));
+			uint8_t *e = nsg_entry(1, VALID, 0x4a, 0, 4);
+			memcpy(e - 20, bytes, 4);
+		}
+		CHECK(platform_board_ecc(records));
+		CHECK(!memcmp(records, bytes, 4));
+		return;
+	}
+	CHECK(false);
+}
+
 static void test_calibration(void) {
 	uint8_t blk[0x60];
 	struct power_calibration cal;
@@ -202,6 +239,7 @@ static void test_fullflash(const char *var) {
 int main(void) {
 	test_sg();
 	test_nsg();
+	test_device_ecc();
 	test_calibration();
 	test_battery();
 	test_fullflash(FULLFLASH_VAR);

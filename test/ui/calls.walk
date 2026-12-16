@@ -135,3 +135,42 @@ expect call
 key end
 saw hangup
 expect home
+# A waiting offer owns the answer/reject keys. The active call remains
+# connected on rejection. With a second party held, left requests a swap.
+status call=active number=1000
+status call=waiting number=1001
+expect call
+key soft_right
+saw reject
+status call=active number=1000
+expect call
+status call=waiting number=1001
+key soft_left
+saw answer
+status call=waiting-held number=1001
+expect call
+status call=two number=1001
+key soft_left
+saw hold
+status call=two number=1000
+key end
+saw hangup
+status call=held number=1001
+key soft_left
+saw retrieve
+status call=active number=1001
+key end
+saw hangup
+status call=none
+expect home
+# Centre asks the network to join both parties. End clears the conference.
+status call=two number=1002
+key center
+saw join
+status call=joining
+expect call
+status call=conference
+key end
+saw hangup
+status call=none
+expect home

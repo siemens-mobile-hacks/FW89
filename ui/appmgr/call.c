@@ -36,19 +36,28 @@ static struct {
 } call_w;
 
 /* The call's time: running while connected, frozen at its end. */
+static bool active_call(uint8_t state) {
+	return state == FW89_CALL_ACTIVE || state == FW89_CALL_TWO ||
+	       state == FW89_CALL_JOINING || state == FW89_CALL_CONFERENCE;
+}
+
+static bool waiting_call(uint8_t state) {
+	return state == FW89_CALL_WAITING || state == FW89_CALL_WAITING_HELD;
+}
+
 static uint32_t call_ms(void) {
 	if (!ui_call.connected)
 		return 0;
 	if (ui_call.frozen) /* "ui-status callms=": a fixed time, for screenshots */
 		return ui_call.frozen_ms;
-	if (ui_call.st.state == FW89_CALL_ACTIVE || ui_call.st.state == FW89_CALL_HELD)
+	if (active_call(ui_call.st.state) || ui_call.st.state == FW89_CALL_HELD)
 		return ui_ms() - ui_call.active_ms;
 	return ui_call.duration_ms;
 }
 
 /* "0:05" once the call connected, nothing before. */
 static void time_text(char *buf, size_t len) {
-	if (!ui_call.connected) {
+	if (!ui_call.connected || waiting_call(ui_call.st.state)) {
 		buf[0] = '\0';
 		return;
 	}
@@ -67,6 +76,15 @@ static const char *state_text(void) {
 		return ui_tr("ui.call_incoming");
 	case FW89_CALL_HELD:
 		return ui_tr("ui.call_held");
+	case FW89_CALL_WAITING:
+	case FW89_CALL_WAITING_HELD:
+		return ui_tr("ui.call_waiting");
+	case FW89_CALL_TWO:
+		return ui_tr("ui.call_other_held");
+	case FW89_CALL_JOINING:
+		return ui_tr("ui.call_joining");
+	case FW89_CALL_CONFERENCE:
+		return ui_tr("ui.call_conference");
 	case FW89_CALL_ENDED:
 		return ui_tr("ui.call_ended");
 	default:
@@ -105,7 +123,7 @@ static const char *number_text(void) {
 /* --- The call screen ------------------------------------------------------------------------ */
 
 static bool call_incoming(void) {
-	return ui_call.st.state == FW89_CALL_INCOMING;
+	return ui_call.st.state == FW89_CALL_INCOMING || waiting_call(ui_call.st.state);
 }
 
 static bool call_over(void) {
@@ -154,6 +172,10 @@ static void call_build(fw89_screen *s) {
 		        ui_tr("ui.call_reject"));
 	else if (call_over())
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.done"));
+	else if (ui_call.st.state == FW89_CALL_JOINING)
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.call_end"));
+	else if (ui_call.st.state == FW89_CALL_TWO)
+		fw89_softkeys(s, ui_tr("ui.call_swap"), FW89_ICON_CHECK, ui_tr("ui.call_end"));
 	else if (ui_call.st.state == FW89_CALL_ACTIVE || ui_call.st.state == FW89_CALL_HELD)
 		fw89_softkeys(s, ui_tr(ui_call.st.state == FW89_CALL_ACTIVE ? "ui.call_hold" :
 		        "ui.call_resume"), FW89_ICON_X, ui_tr("ui.call_end"));
@@ -217,14 +239,22 @@ static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 			call_done();
 		return true;
 	}
-	if (ui_call.st.state == FW89_CALL_ACTIVE) {
+	if (active_call(ui_call.st.state)) {
 		int d = fw89_key_digit(k);
 		if (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) {
 			char tone[] = {d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '#', 0};
 			fw89_telephony_dtmf(tone);
 			return true;
 		}
-		if (k->role == FW89_ROLE_SOFT_LEFT) {
+		if (ui_call.st.state == FW89_CALL_TWO && k->role == FW89_ROLE_CENTER) {
+			if (fw89_telephony_join() < 0)
+				ui_toast_show(ui_tr("ui.call_join_failed"), FW89_ICON_WARNING);
+			return true;
+		}
+		if (ui_call.st.state == FW89_CALL_JOINING && k->role == FW89_ROLE_CENTER)
+			return true;
+		if ((ui_call.st.state == FW89_CALL_ACTIVE || ui_call.st.state == FW89_CALL_TWO) &&
+		    k->role == FW89_ROLE_SOFT_LEFT) {
 			fw89_telephony_hold();
 			return true;
 		}
@@ -465,11 +495,14 @@ void ui_call_state(const struct fw89_call *c) {
 		}
 		return;
 	}
-	if (c->state == FW89_CALL_INCOMING && before != FW89_CALL_INCOMING)
+	if ((c->state == FW89_CALL_INCOMING || waiting_call(c->state)) && c->state != before)
 		ui_power_lit();
+	if (before == FW89_CALL_JOINING && c->state == FW89_CALL_TWO)
+		ui_toast_show(ui_tr("ui.call_join_failed"), FW89_ICON_WARNING);
 	ui_call.st = *c;
 	ui_call.waiting = false;
-	if (c->state == FW89_CALL_ACTIVE && before != FW89_CALL_ACTIVE && before != FW89_CALL_HELD) {
+	if ((c->state == FW89_CALL_ACTIVE && !active_call(before) && before != FW89_CALL_HELD &&
+	     !waiting_call(before)) || (c->state == FW89_CALL_TWO && waiting_call(before))) {
 		ui_call.connected = true;
 		ui_call.active_ms = ui_ms();
 		ui_call.duration_ms = 0;
@@ -515,7 +548,7 @@ void ui_call_tick(void) {
  * callms=N": what services/telephony would publish; callms freezes the call's time. */
 int ui_call_status_set(const char *k, const char *v) {
 	static const char *const names[] = {"none", "dialing", "alerting", "incoming", "active",
-	                                    "held", "ended"};
+	                                    "held", "ended", "waiting", "waiting-held", "two", "joining", "conference"};
 
 	if (!strcmp(k, "callms")) {
 		char *end;

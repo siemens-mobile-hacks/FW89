@@ -59,3 +59,23 @@ int fw89_sms_sim_poll(uint32_t ticket, struct fw89_sms *out);
 struct fw89_sms_reader;
 int fw89_sms_sim_next(struct fw89_sms_reader **reader, struct fw89_sms *out);
 void fw89_sms_sim_close(struct fw89_sms_reader *reader);
+
+/* Copy a complete SMS.dat message into free EF-SMS slots after confirmation.
+ * Poll for -EAGAIN, the first positive slot after all parts verify, or an
+ * error. Some parts may remain on failure. Never auto-retry. */
+int fw89_sms_sim_copy(uint32_t id, uint32_t *ticket);
+int fw89_sms_sim_result(uint32_t ticket);
+
+#define FW89_BROADCAST_TOPICS 8
+struct fw89_broadcast {
+	uint16_t id, serial;
+	uint8_t dcs, page, pages;
+	char text[281]; /* At most 93 three-byte UTF-8 characters per page. */
+};
+
+/* Replace the session topic list. Zero topics disables reception. */
+int fw89_broadcast_subscribe(const uint16_t *topics, unsigned count);
+/* Return the topic count or -ENOSPC when the caller's array is too small. */
+int fw89_broadcast_topics(uint16_t *topics, unsigned capacity);
+/* Page numbers start at 1. -ENOENT until a complete message is available. */
+int fw89_broadcast_read(unsigned page, struct fw89_broadcast *out);
