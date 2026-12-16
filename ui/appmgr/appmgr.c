@@ -581,9 +581,8 @@ static void home_widget(lv_obj_t *c) {
 	} else {
 		lv_obj_set_style_pad_row(wg, 0, 0);
 		ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr("ui.nothing_playing"));
-		ui_label(wg, UI_T_CAPTION, UI_C_TEXT2,
-		        ui_tr(fw89_media_count(FW89_MV_SONGS, FW89_MEDIA_NONE) ? "ui.up_plays_all"
-		                                                               : "ui.no_music"));
+		if (!fw89_media_count(FW89_MV_SONGS, FW89_MEDIA_NONE))
+			ui_label(wg, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.no_music"));
 	}
 	lv_free(song);
 }
@@ -778,9 +777,6 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 			                      (S66_RAM_UI ? "j2me" : "music") : "files");
 			if (a)
 				user_open(a);
-			return true;
-		case FW89_ROLE_UP:
-			media_toggle(false);
 			return true;
 		case FW89_ROLE_LEFT:
 			fw89_media_prev();
