@@ -48,7 +48,7 @@
 /* Drawing (gfx_kni.c, doc/java.md "Speed"). */
 #define FW89_GFX_NATIVES(X) \
 	X(imageCopy, jint) X(fill, void) X(blit, jboolean) X(line, void) X(glyph, void) \
-	X(triangle, void) X(arc, void) X(text, jboolean) X(pngDecode, jint)
+	X(triangle, void) X(arc, void) X(textWidth, jint) X(text, jboolean) X(pngDecode, jint)
 
 /* MIDI (doc/java.md "Sound"), kept apart from the rest. */
 #define FW89_MIDI_NATIVES(X) \

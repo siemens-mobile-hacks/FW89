@@ -214,6 +214,10 @@ int gfx_text(int32_t *px, int scan, const struct gfx_clip *clip, const uint8_t *
 		if (index < 0 || index >= glyphs)
 			index = '?' - first;
 		const uint8_t *g = table + (size_t)index * 8;
+		if (!px) {
+			x += g[0] + bold;
+			continue;
+		}
 		int w = g[1], h = g[2], off = g[6] * 256 + g[7];
 		int left = x + (int8_t)g[3], top = baseline - (int8_t)g[4] - h;
 		if (left < clip->x1 && left + w + bold + 2 > clip->x0 &&

@@ -393,8 +393,14 @@ public final class Native {
 		}
 	}
 
+	public static int textWidth(byte[] table, int first, int style, String str,
+	        char[] data, int offset, int length) {
+		return -1;
+	}
+
 	public static boolean text(int[] px, int scan, int cx0, int cy0, int cx1, int cy1,
-	        byte[] table, byte[] pool, int first, String str, int x, int baseline, int style, int argb) {
+	        byte[] table, byte[] pool, int first, String str, int x, int baseline, int style, int argb,
+	        char[] data, int offset, int length) {
 		/* Use Font's per-glyph reference renderer. */
 		return false;
 	}

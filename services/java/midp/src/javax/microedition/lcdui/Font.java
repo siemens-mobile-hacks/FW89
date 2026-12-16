@@ -112,6 +112,11 @@ public final class Font {
 	}
 
 	public int charsWidth(char[] ch, int offset, int length) {
+		if (length >= 4) {
+			int width = fw89.midp.Native.textWidth(bf.table, bf.first, style, null, ch, offset, length);
+			if (width >= 0)
+				return width;
+		}
 		int w = 0;
 		for (int i = 0; i < length; i++)
 			w += charWidth(ch[offset + i]);
@@ -123,6 +128,11 @@ public final class Font {
 	}
 
 	public int substringWidth(String str, int offset, int len) {
+		if (len >= 4) {
+			int width = fw89.midp.Native.textWidth(bf.table, bf.first, style, str, null, offset, len);
+			if (width >= 0)
+				return width;
+		}
 		int w = 0;
 		for (int i = 0; i < len; i++)
 			w += charWidth(str.charAt(offset + i));
@@ -145,11 +155,12 @@ public final class Font {
 	}
 
 	/* drawString/drawSubstring of Graphics: the anchor's horizontal and vertical senses. */
-	void drawString(Graphics g, String str, int x, int y, int anchor) {
-		if ((anchor & Graphics.HCENTER) != 0)
-			x -= stringWidth(str) / 2;
-		else if ((anchor & Graphics.RIGHT) != 0)
-			x -= stringWidth(str);
+	void drawString(Graphics g, String str, char[] data, int offset, int length,
+	        int x, int y, int anchor) {
+		if ((anchor & (Graphics.HCENTER | Graphics.RIGHT)) != 0) {
+			int width = str != null ? substringWidth(str, offset, length) : charsWidth(data, offset, length);
+			x -= (anchor & Graphics.HCENTER) != 0 ? width / 2 : width;
+		}
 		int baseline;
 		if ((anchor & Graphics.BOTTOM) != 0)
 			baseline = y - (getHeight() - getBaselinePosition());
@@ -161,11 +172,11 @@ public final class Font {
 			return;
 		if (!isUnderlined() && fw89.midp.Native.text(g.px, g.scan, g.clipX, g.clipY,
 		        g.clipX + g.clipW, g.clipY + g.clipH, bf.table, bf.pool, bf.first, str,
-		        x + g.transX, baseline + g.transY, style, g.argb))
+		        x + g.transX, baseline + g.transY, style, g.argb, data, offset, length))
 			return;
 		int cx = x;
-		for (int i = 0; i < str.length(); i++) {
-			char c = str.charAt(i);
+		for (int i = 0; i < length; i++) {
+			char c = str != null ? str.charAt(offset + i) : data[offset + i];
 			draw(g, c, cx, baseline);
 			cx += charWidth(c);
 		}

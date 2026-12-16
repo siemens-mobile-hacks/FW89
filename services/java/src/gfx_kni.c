@@ -117,8 +117,54 @@ void Java_fw89_midp_Native_line(void) {
 	KNI_ReturnVoid();
 }
 
-/* The font table is BitmapFont's eight-byte record per character. Only
- * one KNI transition is needed, regardless of the number of glyphs. */
+/* BitmapFont uses eight bytes per glyph. Read String regions through a bounded buffer
+ * and use contiguous char[] data directly, with one KNI transition per run. */
+static bool text_run(jobject str, jobject data, int at, int n, int first,
+        const uint8_t *metrics, int tlen, int style, int *x, int32_t *px, int scan,
+        const struct gfx_clip *clip, const uint8_t *rows, int plen, int baseline, uint32_t argb) {
+	if (!metrics || first < 0 || first > '?' || '?' - first >= tlen / 8 || at < 0 || n < 0)
+		return false;
+	if (!KNI_IsNullHandle(data)) {
+		jint len;
+		const jchar *c = array(data, &len);
+		if (!c || at > len - n)
+			return false;
+		*x = gfx_text(px, scan, clip, metrics, tlen / 8, rows, plen, first, c + at,
+		        n, *x, baseline, style, argb);
+		return true;
+	}
+	if (KNI_IsNullHandle(str) || at > KNI_GetStringLength(str) - n)
+		return false;
+	while (n > 0) {
+		jchar chars[32];
+		int count = n < 32 ? n : 32;
+		KNI_GetStringRegion(str, at, count, chars);
+		*x = gfx_text(px, scan, clip, metrics, tlen / 8, rows, plen, first, chars,
+		        count, *x, baseline, style, argb);
+		at += count;
+		n -= count;
+	}
+	return true;
+}
+
+jint Java_fw89_midp_Native_textWidth(void) {
+	jint tlen, width = 0;
+	KNI_StartHandles(3);
+	KNI_DeclareHandle(table);
+	KNI_DeclareHandle(str);
+	KNI_DeclareHandle(data);
+	KNI_GetParameterAsObject(1, table);
+	KNI_GetParameterAsObject(4, str);
+	KNI_GetParameterAsObject(5, data);
+	const uint8_t *metrics = array(table, &tlen);
+	if (!text_run(str, data, KNI_GetParameterAsInt(6), KNI_GetParameterAsInt(7),
+	        KNI_GetParameterAsInt(2), metrics, tlen, KNI_GetParameterAsInt(3), &width,
+	        NULL, 0, NULL, NULL, 0, 0, 0))
+		width = -1;
+	KNI_EndHandles();
+	KNI_ReturnInt(width);
+}
+
 jboolean Java_fw89_midp_Native_text(void) {
 	jint scan = KNI_GetParameterAsInt(2), first = KNI_GetParameterAsInt(9);
 	int x = KNI_GetParameterAsInt(11), baseline = KNI_GetParameterAsInt(12);
@@ -126,14 +172,15 @@ jboolean Java_fw89_midp_Native_text(void) {
 	uint32_t argb = (uint32_t)KNI_GetParameterAsInt(14);
 	struct gfx_clip clip;
 	jint len, tlen, plen;
-	jchar chars[32];
 	bool ok = false;
 
-	KNI_StartHandles(4);
+	KNI_StartHandles(5);
 	KNI_DeclareHandle(px);
 	KNI_DeclareHandle(table);
 	KNI_DeclareHandle(pool);
 	KNI_DeclareHandle(str);
+	KNI_DeclareHandle(data);
+	KNI_GetParameterAsObject(15, data);
 	KNI_GetParameterAsObject(1, px);
 	KNI_GetParameterAsObject(7, table);
 	KNI_GetParameterAsObject(8, pool);
@@ -141,18 +188,9 @@ jboolean Java_fw89_midp_Native_text(void) {
 	int32_t *p = array(px, &len);
 	const uint8_t *metrics = array(table, &tlen);
 	const uint8_t *rows = array(pool, &plen);
-	if (p && metrics && rows && !KNI_IsNullHandle(str) && clip_param(3, scan, len, &clip) &&
-	        first >= 0 && first <= '?' && '?' - first < tlen / 8) {
-		int n = KNI_GetStringLength(str);
-		for (int at = 0; at < n;) {
-			int count = n - at < 32 ? n - at : 32;
-			KNI_GetStringRegion(str, at, count, chars);
-			x = gfx_text(p, scan, &clip, metrics, tlen / 8, rows, plen, first, chars,
-			        count, x, baseline, style, argb);
-			at += count;
-		}
-		ok = true;
-	}
+	if (p && rows && clip_param(3, scan, len, &clip))
+		ok = text_run(str, data, KNI_GetParameterAsInt(16), KNI_GetParameterAsInt(17),
+		        first, metrics, tlen, style, &x, p, scan, &clip, rows, plen, baseline, argb);
 	KNI_EndHandles();
 	KNI_ReturnBoolean(ok);
 }

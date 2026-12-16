@@ -46,7 +46,7 @@ void gfx_glyph(int32_t *px, int scan, const struct gfx_clip *clip, const uint8_t
         int h, int left, int top, bool italic, bool bold, uint32_t argb);
 
 /* One run of FNV1 text. The table contains '?' and has glyphs records.
-   Return the next pen position for longer strings. */
+   Return the next pen position. A null destination measures only. */
 int gfx_text(int32_t *px, int scan, const struct gfx_clip *clip, const uint8_t *table,
         int glyphs, const uint8_t *pool, int bytes, int first, const uint16_t *text,
         int count, int x, int baseline, int style, uint32_t argb);

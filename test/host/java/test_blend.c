@@ -75,7 +75,9 @@ static int check_text(void) {
 		        -3, 5, style, 123);
 		pen = gfx_text(got, 192, &clip, table, 2, pool, sizeof(pool), '?', text + 32, 7,
 		        pen, 5, style, 123);
-		if (x != pen || memcmp(got, want, sizeof(got)))
+		int width = gfx_text(NULL, 0, NULL, table, 2, NULL, 0, '?', text, 39,
+		        0, 0, style, 0);
+		if (width != x + 3 || x != pen || memcmp(got, want, sizeof(got)))
 			return 1;
 	}
 	return 0;

@@ -171,6 +171,20 @@ public final class MidpTest {
 		check("font substring", medium.substringWidth("Hello", 1, 3) == medium.stringWidth("ell"));
 		for (int style = 0; style < 8; style++) {
 			Font styled = Font.getFont(Font.FACE_SYSTEM, style, Font.SIZE_MEDIUM);
+			String sample = "xxHello\uffffyy";
+			char[] chars = sample.toCharArray();
+			check("width slice " + style, styled.charsWidth(chars, 2, 6) == styled.stringWidth("Hello?"));
+			Image ref = Image.createImage(96, 24), slice = Image.createImage(96, 24);
+			Graphics g = ref.getGraphics(), h = slice.getGraphics();
+			g.setFont(styled);
+			h.setFont(styled);
+			int anchor = Graphics.HCENTER | Graphics.TOP;
+			g.drawString("Hello?", 48, 1, anchor);
+			h.drawChars(chars, 2, 6, 48, 1, anchor);
+			check("drawChars slice " + style, java.util.Arrays.equals(ref.px, slice.px));
+			java.util.Arrays.fill(slice.px, -1);
+			h.drawSubstring(sample, 2, 6, 48, 1, anchor);
+			check("drawSubstring slice " + style, java.util.Arrays.equals(ref.px, slice.px));
 			check("font style " + style, styled.getStyle() == style &&
 			        styled.stringWidth("Hello") == w + 5 * (style & 1));
 		}

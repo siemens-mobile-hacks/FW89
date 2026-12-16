@@ -300,23 +300,26 @@ public class Graphics {
 	}
 
 	public void drawChars(char[] data, int offset, int length, int x, int y, int anchor) {
-		drawString(new String(data, offset, length), x, y, anchor);
+		if (offset < 0 || length < 0 || offset > data.length - length)
+			throw new StringIndexOutOfBoundsException();
+		checkAnchor(anchor, TEXT_V);
+		font.drawString(this, null, data, offset, length, x, y, anchor);
 	}
 
 	public void drawString(String str, int x, int y, int anchor) {
 		if (str == null)
 			throw new NullPointerException();
 		checkAnchor(anchor, TEXT_V);
-		font.drawString(this, str, x, y, anchor);
+		font.drawString(this, str, null, 0, str.length(), x, y, anchor);
 	}
 
 	public void drawSubstring(String str, int offset, int len, int x, int y, int anchor) {
 		if (str == null)
 			throw new NullPointerException();
-		if (offset < 0 || len < 0 || offset + len > str.length())
+		if (offset < 0 || len < 0 || offset > str.length() - len)
 			throw new StringIndexOutOfBoundsException();
 		checkAnchor(anchor, TEXT_V);
-		drawString(str.substring(offset, offset + len), x, y, anchor);
+		font.drawString(this, str, null, offset, len, x, y, anchor);
 	}
 
 	/* --- Images ----------------------------------------------------------------------------- */
