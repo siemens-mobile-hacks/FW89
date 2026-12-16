@@ -4,6 +4,10 @@ package javax.microedition.media;
 import java.io.IOException;
 import java.io.InputStream;
 
+import javax.microedition.media.protocol.ContentDescriptor;
+import javax.microedition.media.protocol.DataSource;
+import javax.microedition.media.protocol.SourceStream;
+
 import fw89.midp.MidiPlayer;
 import fw89.midp.MidiSound;
 import fw89.midp.Native;
@@ -19,7 +23,22 @@ public final class Manager {
 	private static final String[] TYPES = {"audio/x-tone-seq", "audio/midi", "audio/x-wav",
 	        "audio/amr", "audio/mpeg"};
 
-	private Manager() {
+	private static final TimeBase CLOCK = new TimeBase() {
+		private long last;
+
+		public synchronized long getTime() {
+			long now = System.currentTimeMillis() * 1000;
+			if (now > last)
+				last = now;
+			return last;
+		}
+	};
+
+	public Manager() {
+	}
+
+	public static TimeBase getSystemTimeBase() {
+		return CLOCK;
 	}
 
 	public static String[] getSupportedContentTypes(String protocol) {
@@ -60,6 +79,56 @@ public final class Manager {
 		/* Games give MIDI as audio/x-midi, audio/mid, sp-midi ... or no type at all. */
 		boolean maybe = t.length() == 0 || t.indexOf("mid") >= 0 || t.indexOf("tone") >= 0;
 		return player(type == null ? "audio/x-wav" : type, maybe ? MidiSound.readAll(stream) : null);
+	}
+
+	/* The synth takes buffered sequences. Read one track while the source is
+	   started, then release it even if opening or reading the track fails. */
+	public static Player createPlayer(DataSource source) throws IOException, MediaException {
+		if (source == null)
+			throw new IllegalArgumentException();
+		source.connect();
+		try {
+			SourceStream[] streams = source.getStreams();
+			if (streams == null || streams.length == 0 || streams[0] == null)
+				throw new MediaException("no source stream");
+			SourceStream stream = streams[0];
+			String type = source.getContentType();
+			if (type == null || type.length() == 0) {
+				ContentDescriptor descriptor = stream.getContentDescriptor();
+				if (descriptor != null)
+					type = descriptor.getContentType();
+			}
+			source.start();
+			try {
+				return createPlayer(new SourceInput(stream), type);
+			} finally {
+				source.stop();
+			}
+		} finally {
+			source.disconnect();
+		}
+	}
+
+	private static final class SourceInput extends InputStream {
+		private final SourceStream stream;
+
+		SourceInput(SourceStream stream) {
+			this.stream = stream;
+		}
+
+		public int read(byte[] b, int off, int len) throws IOException {
+			if (len == 0)
+				return 0;
+			int n = stream.read(b, off, len);
+			if (n < -1 || n == 0 || n > len)
+				throw new IOException("invalid source read");
+			return n;
+		}
+
+		public int read() throws IOException {
+			byte[] b = new byte[1];
+			return read(b, 0, 1) < 0 ? -1 : b[0] & 255;
+		}
 	}
 
 	public static void playTone(int note, int duration, int volume) throws MediaException {

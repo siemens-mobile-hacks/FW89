@@ -166,6 +166,21 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 		return state;
 	}
 
+	public void setTimeBase(javax.microedition.media.TimeBase master) throws MediaException {
+		javax.microedition.media.TimeBase clock = getTimeBase();
+		if (state == STARTED)
+			throw new IllegalStateException();
+		if (master != null && master != clock)
+			throw new MediaException("unsupported time base");
+	}
+
+	public javax.microedition.media.TimeBase getTimeBase() {
+		check();
+		if (state == UNREALIZED)
+			throw new IllegalStateException();
+		return javax.microedition.media.Manager.getSystemTimeBase();
+	}
+
 	public long setMediaTime(long now) throws MediaException {
 		check();
 		if (state == UNREALIZED)

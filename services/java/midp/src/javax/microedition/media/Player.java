@@ -25,6 +25,10 @@ public interface Player extends Controllable {
 
 	int getState();
 
+	void setTimeBase(TimeBase master) throws MediaException;
+
+	TimeBase getTimeBase();
+
 	long setMediaTime(long now) throws MediaException;
 
 	long getMediaTime();
