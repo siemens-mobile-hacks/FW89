@@ -26,11 +26,16 @@ void gfx_fill(int32_t *px, int scan, int x0, int y0, int x1, int y1, uint32_t ar
 		const pixels4 block = {argb, argb, argb, argb};
 		for (int y = y0; y < y1; y++) {
 			uint32_t *d = (uint32_t *)px + (size_t)y * scan + x0;
-			int i = n;
-			for (; i >= 4; i -= 4, d += 4)
-				__builtin_memcpy(__builtin_assume_aligned(d, 4), &block, sizeof(block));
-			while (i-- > 0)
-				*d++ = argb;
+			/* End exactly at the right edge. Overlap is harmless for a solid
+			   opaque colour and avoids a separate tail loop on every row. */
+			if (n >= 4) {
+				for (int i = 0; i < n - 4; i += 4)
+					__builtin_memcpy(__builtin_assume_aligned(d + i, 4), &block, sizeof(block));
+				__builtin_memcpy(__builtin_assume_aligned(d + n - 4, 4), &block, sizeof(block));
+			} else {
+				for (int i = 0; i < n; i++)
+					d[i] = argb;
+			}
 		}
 		return;
 	}
