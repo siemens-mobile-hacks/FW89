@@ -53,6 +53,10 @@ revisions tested. No physical handset was tested.
   [stock preparation positions](hw/gsm-l1.md#uplink-facch-timing-on-el71)
   before the driver writes the DSP request. Half-rate subchannel 1
   omits neighbour monitor preparation on frames 11 and 12 modulo 26.
+  The frame-start handler confirms completed transmissions before
+  submitting queued traffic. At the mid-frame interrupt the driver
+  [acknowledges a partial SACCH period](hw/gsm-l1.md#first-sacch-result-on-a-traffic-channel)
+  without delivering a stale header.
   Host tests cover all timeslots, both subchannels, requests crossing
   the hyperframe and cancellation on channel release.
 * **FACCH result timing (1).** The driver acknowledges a speech-only

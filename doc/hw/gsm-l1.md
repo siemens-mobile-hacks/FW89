@@ -580,3 +580,22 @@ F600123A and all 11 requests per call to F6001238 land on 5, 14 or
 The full-rate trace in [DSP facts 34 and 36](gsm-l1-dsp.md) has
 word 2 equal to 54 and the first request four frames later, position 5.
 These are preparation times, distinct from result availability.
+
+#### First SACCH result on a traffic channel
+
+EL71 A0BADABA clears A8F43594 when activating dedicated schedules.
+A0BAE506 sets it to FFFF at SACCH preparation, position 10 or
+23 relative to the channel's timeslot pair. A0BAE4AC writes 3 to
+the result status even if the flag is clear. In that case it skips
+the status read, payload, quality and indication.
+
+In `half1-a`, TCH_26 at 33.336769 s precedes the FACCH request at
+33.402458 s by 13.983 frames after subtracting the TN2 extension.
+The first F60012A2 acknowledgement at 33.476304 s has no preceding
+status read. From 33.956304 s the reads repeat at 480 ms intervals.
+In `half4-a`, the initial acknowledgement at 29.788613 s also has
+no read. The first F6001252 preparation at 29.894781 s precedes the
+first read at 30.268612 s. Across both runs 39 acknowledgements have
+37 reads. Their schedule positions are 13 and 26 respectively on TN2,
+one after the fourth burst. On FW89 the mid-frame result interrupt
+runs before that following frame starts, as for FACCH.
