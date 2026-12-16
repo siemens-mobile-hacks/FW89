@@ -104,7 +104,7 @@ void video_set_vuy(struct video *v, bool on);
 /* The picture's size in the current view (0 before video_set_view). */
 void video_view_size(struct video *v, int *w, int *h);
 /*
- * If a new VUY or native RGB frame is available, call send(ctx, px, w, h, vuy), during
+ * If a new VUY or eligible RGB565 frame is available, call send(ctx, px, w, h, vuy), during
  * which the engine leaves them alone; 1 and *seq updated when send returned 0, send's negative
  * errno otherwise. 0: nothing new. -EAGAIN: use video_frame to composite the picture.
  */

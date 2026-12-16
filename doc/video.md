@@ -1022,6 +1022,26 @@ guarded version and added presentation delay. Even after these gains most
 pictures are lost on difficult footage. Useful frames still cluster close
 to the keys, and overload recovery can leave visible block edges.
 
+**Direct full-range Motion JPEG.** When the picture is unobscured and the
+panel permits direct video, lend it the existing RGB565 result of the
+software conversion. The same checks as Microsoft Video 1 apply, including
+falling back to a UI copy for the controls. This keeps JPEG levels out of
+the hardware video-range matrix. It leaves the normal S75 gate off.
+
+EL71 debug with memory timing on. In order, play 10 s of testsrc2 at
+25 fps, MJPEG quality 5, full-range 4:2:0, one thread, AVI. The first
+has 44.1 kHz mono PCM with a 440 Hz tone. The others are silent.
+
+| Source | UI fps before → after | Direct RGB / UI frames after |
+| --- | ---: | ---: |
+| 160 × 120 with PCM | 14.50 → 19.61 | 161 / 193 |
+| 240 × 180 | 17.23 → 22.57 | 176 / 225 |
+| 320 × 240 | 13.99 → 19.66 | 157 / 196 |
+
+On a separate 160 × 120 SMPTE bars clip, the entire 240 × 320 screenshot
+after hiding the controls was identical with and without direct RGB.
+Pausing to restore the controls left the center of the bars unchanged.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
