@@ -1571,9 +1571,10 @@ estimate. The test still charges the time spent decoding and resampling.
 
 For fast, non-reordered decoders with adaptive pacing, the worker counts
 samples since the last seek, including those already moved to audiod.
-Allow at least 200 ms for startup. After that, leave about 150 ms of
-audio ahead and keep the usual minimum of two video packets. This is
-a read-ahead target, not a hard cap. If pictures are already late
+Allow at least 200 ms for startup and keep at least two video packets.
+The PCM lead target is 300 ms through 22.05 kHz and 150 ms at higher rates.
+The longer lead lets audiod keep its [DSP filter reserve](video-audio-dsp.md#low-rate-pcm-lead)
+while decoding the next pictures. If pictures are already late
 enough to drop, a key due within one decode can resume the sequence
 before the ordinary 300 ms recovery threshold. When the measured
 picture decode uses 65% or more of the frame budget, keep the deeper
