@@ -15,6 +15,7 @@
 #include <fw89/ussd.h>
 #ifdef FW89_SDK_MESSAGING
 #include <telephony/sms.h>
+#include <telephony/broadcast.h>
 #include <telephony/menu.h>
 #include <telephony/ussd.h>
 #endif
@@ -138,6 +139,30 @@ static int get_sms(unsigned index, struct fw89_sms *out, bool sim) {
 	return 0;
 }
 
+int fw89_broadcast_topics(uint16_t *topics, unsigned capacity) {
+	return telephony_broadcast_topics(topics, capacity);
+}
+
+int fw89_broadcast_subscribe(const uint16_t *topics, unsigned count) {
+	return telephony_broadcast_subscribe(topics, count);
+}
+
+int fw89_broadcast_read(unsigned page, struct fw89_broadcast *out) {
+	if (!out)
+		return -EINVAL;
+	struct telephony_broadcast msg;
+	int rc = telephony_broadcast_read(page, &msg);
+	if (!rc) {
+		out->id = msg.id;
+		out->serial = msg.serial;
+		out->page = msg.page;
+		out->pages = msg.pages;
+		out->dcs = msg.dcs;
+		strcpy(out->text, msg.text);
+	}
+	return rc;
+}
+
 int fw89_sms_sim_next(struct fw89_sms_reader **reader, struct fw89_sms *out) {
 	if (!reader || !out)
 		return -EINVAL;
@@ -207,6 +232,24 @@ int fw89_sms_delete(uint32_t id) {
 	return telephony_sms_delete(id);
 }
 #else
+int fw89_broadcast_topics(uint16_t *topics, unsigned capacity) {
+	(void)topics;
+	(void)capacity;
+	return -ENOSYS;
+}
+
+int fw89_broadcast_subscribe(const uint16_t *topics, unsigned count) {
+	(void)topics;
+	(void)count;
+	return -ENOSYS;
+}
+
+int fw89_broadcast_read(unsigned page, struct fw89_broadcast *out) {
+	(void)page;
+	(void)out;
+	return -ENOSYS;
+}
+
 int fw89_sms_sim_copy(uint32_t id, uint32_t *ticket) {
 	(void)id;
 	(void)ticket;

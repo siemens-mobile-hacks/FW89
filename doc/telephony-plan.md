@@ -177,7 +177,11 @@ Use `gsmnet_sms.py --multipart` for both directions and reboot checks.
 See the [network results](gsm.md#network-results) for live limitations.
 
 The isolated debug test `third_party/siegsm/test/emu/gsmnet_sms.py --no-build`
-uses the two-cell setup of the voice pair. The debug console supports
+uses the two-cell setup of the voice pair. `telephony_broadcast_topics` reads the current session list. Messages
+uses the SDK calls `fw89_broadcast_topics`, `fw89_broadcast_subscribe`
+and `fw89_broadcast_read` to manage subscriptions and view pages.
+
+The debug console supports
 `fw89 sms send NUMBER WORD` (one UTF-8 token) and `fw89 sms get INDEX`
 (newest first, index zero). Readback explicitly prints the number and
 message, so keep serial captures private. The single-cell built-in network
@@ -269,6 +273,10 @@ empty receiver returns `-ENOENT`. The receiver accepts GSM-7 and UCS-2
 text and checks the first-block topic before collecting further blocks.
 It keeps one in-progress message and one complete message. Interleaved
 messages may supersede an incomplete one.
+
+`telephony_broadcast_topics` reads the current session list. Messages
+uses the SDK calls `fw89_broadcast_topics`, `fw89_broadcast_subscribe`
+and `fw89_broadcast_read` to manage subscriptions and view pages.
 
 The debug console supports `fw89 cbch subscribe 50`, `fw89 cbch read 1`
 and `fw89 cbch off`. Use the serving cell's fixed SDCCH/4 subchannel 2,

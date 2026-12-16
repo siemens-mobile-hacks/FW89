@@ -664,9 +664,14 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
   The original stays on the phone. A multipart text needs a free record
   for each part. An interrupted copy can leave some parts on the SIM.
   Check SIM messages before trying again.
-- The last row opens SIM messages. Next or Centre advances past empty slots.
+- SIM messages opens the card mailbox. Next or Centre advances past empty slots.
   Back returns to the phone mailbox. Complete multipart texts appear together.
   Missing or duplicate parts stay separate. Reading leaves unread flags unchanged. The screen offers no edit or delete.
+- Cell broadcast opens the topic list. Add topic accepts a decimal topic ID.
+  Select a saved ID to remove it after confirmation. The phone keeps up to
+  eight topics for the current session. Latest message waits for a complete
+  broadcast. Next or Centre advances through its pages. Broadcasts stay
+  separate from the phone and SIM mailboxes.
 
 ### Browser
 
