@@ -31,7 +31,6 @@ static struct {
 	uint32_t epoch;
 	unsigned phases;
 	int16_t table[TAPS * PHASES];
-	uint16_t buf[GROUP];
 	struct dsp_fir_stats stats;
 } fir;
 
@@ -98,15 +97,12 @@ static int slice(const int16_t *in, unsigned n, int16_t *out, unsigned stride) {
 	hal_dsp_shared_write(SHARED + offset, (const uint16_t *)in, n + TAPS - 1);
 	int ret = dsp_codec_group(DSP_CMD_FIR, params, 4, count);
 	if (!ret)
-		hal_dsp_shared_read(OUT, stride == 1 ? (uint16_t *)out : fir.buf, samples);
+		hal_dsp_shared_read_stride(OUT, (uint16_t *)out, samples, stride);
 	dsp_staging_leave();
 	if (ret < 0)
 		return ret;
 	if (!available(fir.epoch))
 		return -ENOTSUP;
-	if (stride != 1)
-		for (unsigned i = 0; i < samples; i++)
-			out[i * stride] = (int16_t)fir.buf[i];
 	fir.stats.slices += count;
 	fir.stats.samples += samples;
 	return 0;

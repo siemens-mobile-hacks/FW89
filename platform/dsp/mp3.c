@@ -56,10 +56,13 @@ static bool available(uint32_t epoch) {
 	return dsp_xram_epoch(&claimed) == epoch && !claimed;
 }
 
-static int upload(uint16_t base, size_t n) {
+static int upload(uint16_t base, const int32_t *blocks, size_t n) {
 	if (!available(mp3.epoch) || !dsp_staging_enter())
 		return -ENOTSUP;
-	hal_dsp_shared_write(SHARED, mp3.words, n);
+	if (blocks)
+		hal_dsp_shared_write_s32(SHARED, blocks, n / 2);
+	else
+		hal_dsp_shared_write(SHARED, mp3.words, n);
 	const uint16_t params[] = {SHARED, base, (uint16_t)n};
 	int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
 	dsp_staging_leave();
@@ -85,7 +88,7 @@ static int prepare(const int32_t *blocks, const int32_t *window, uint32_t epoch)
 		for (unsigned i = 0; i < 32; i += PHASES) {
 			unsigned n = 32 - i < PHASES ? 32 - i : PHASES;
 			mp3_window_table(mp3.words, window, i, n);
-			int ret = upload(FW89_DSP_MP3_TAPS + i * TAP_WORDS, n * TAP_WORDS);
+			int ret = upload(FW89_DSP_MP3_TAPS + i * TAP_WORDS, NULL, n * TAP_WORDS);
 			if (ret < 0)
 				return ret;
 		}
@@ -95,8 +98,7 @@ static int prepare(const int32_t *blocks, const int32_t *window, uint32_t epoch)
 		unsigned n = 33 * BLOCK_WORDS - i;
 		if (n > STAGE_WORDS)
 			n = STAGE_WORDS;
-		memcpy(mp3.words, blocks + i / 2, n * sizeof(uint16_t));
-		int ret = upload(FW89_DSP_MP3_BLOCKS + i, n);
+		int ret = upload(FW89_DSP_MP3_BLOCKS + i, blocks + i / 2, n);
 		if (ret < 0)
 			return ret;
 	}
@@ -122,13 +124,12 @@ static int run(int16_t *pcm, int channels) {
 		if (us > mp3.stats.max_slice_us)
 			mp3.stats.max_slice_us = us;
 		if (!ret)
-			hal_dsp_shared_read(SHARED, mp3.words, GROUP * SAMPLES);
+			hal_dsp_shared_read_stride(SHARED, (uint16_t *)(pcm + first * SAMPLES * channels),
+			        GROUP * SAMPLES, channels);
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
 		mp3.stats.slices += GROUP;
-		for (unsigned i = 0; i < GROUP * SAMPLES; i++)
-			pcm[(first * SAMPLES + i) * channels] = (int16_t)mp3.words[i];
 	}
 	return available(mp3.epoch) ? 0 : -ENOTSUP;
 }

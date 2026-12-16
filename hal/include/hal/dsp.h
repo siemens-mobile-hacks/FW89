@@ -80,7 +80,11 @@ int hal_dsp_boot_fast(void);
 uint16_t hal_dsp_shared_get(unsigned int word);
 void hal_dsp_shared_set(unsigned int word, uint16_t value);
 void hal_dsp_shared_read(unsigned int word, uint16_t *dst, size_t n);
+/* Copy one channel directly into interleaved output, stride in words. */
+void hal_dsp_shared_read_stride(unsigned int word, uint16_t *dst, size_t n, unsigned int stride);
 void hal_dsp_shared_write(unsigned int word, const uint16_t *src, size_t n);
+/* Split n signed 32-bit samples into low then high words. */
+void hal_dsp_shared_write_s32(unsigned int word, const int32_t *src, size_t n);
 void hal_dsp_shared_fill(unsigned int word, uint16_t value, size_t n);
 
 /* Communication flags 0-15: set, clear, and their current state. */

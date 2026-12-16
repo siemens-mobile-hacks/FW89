@@ -96,3 +96,14 @@ Playback sampled 72.2% CPU with DSP synthesis versus 59.0% on the ARM.
 Both captures were within 2 ms of eight seconds at 997.002 Hz with no
 gaps and minimum purity above 0.9964. The short stereo and mono model hashes
 still matched. The emulator still favors ARM synthesis for video.
+
+## Interleaved output and direct DCT upload
+
+A further EL71 comparison on the same eight-second tone reduced decode
+time from 5.91 to 5.59 s by splitting each 32-bit DCT input directly into
+two 16-bit writes and reading each group into the appropriate interleaved
+channel. Both runs had 1,232 successful granules and no refusals. Playback
+still sampled 72.9% CPU in both runs. The new capture measured 997.002 Hz
+with no gaps and minimum purity 0.9964. FIR interpolation also reads into
+the interleaved destination and no longer requires its 768-byte ARM scratch
+buffer. The interface to DSP shared RAM stays 16 bits wide.
