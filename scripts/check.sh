@@ -197,7 +197,7 @@ emu_tests() {
 	emu_test audiod 'el71 s75 s68' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
 		test/emu/audiod_test.py --no-build
 	# DSP synthesis hashes against the ARM paths and captured speaker tones.
-	emu_test aac-dsp el71 '^(aac|FAIL|PASS)' test/emu/aac_dsp_test.py --no-build
+	emu_test aac-dsp 'el71 s75 s68' '^(aac|FAIL|PASS)' test/emu/aac_dsp_test.py --no-build
 	emu_test mp3-dsp 'el71 s75 s68' '^(mp3|FAIL|PASS)' test/emu/mp3_dsp_test.py --no-build
 	# T5.1d DSP FLAC decoder (EL71): every FLAC fixture's PCM hash with flac-dsp and dr_flac against
 	# the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the ARM decoder
