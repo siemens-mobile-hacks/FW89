@@ -172,6 +172,13 @@ before another packet channel opens. The MSC accepted paging response
 counter must advance by exactly one. An ordinary CCCH page or a dropped
 access by itself cannot pass this test.
 
+In the first EL71 run the PCU scheduled a page for the assigned TMSI
+at frame 3245 on TN2. The packet channel ended at 4357, a RACH was
+confirmed at 4710 and the MSC accepted one response. No handset trace
+identified this as the pending PACCH page. The same PCU block decodes
+and matches in `osmocom.packet_page`. A repeated CCCH page remains
+a possible explanation for the live response.
+
 ### 36. GPRS capability during two-phase access
 
 The GMM attachment capability decoded as GPRS class 1 with extended
@@ -236,6 +243,11 @@ later indication for the same slot. The queued LLC data triggers fresh
 access once Layer 1 confirms CCCH readiness. The host tests
 `osmocom.rlcmac_sba_late` and `osmocom.rlcmac_sba_exact` replay that
 assignment. Only the missed block should trigger another RACH.
+
+With SieGSM 4910ccd, both phones completed two-phase packet activation.
+EL71 sent the request at 2561 and acknowledged at 2604. S75 sent at
+2556 and acknowledged at 2600. Both PCUs granted TN2 and both tunnels
+came up. The strict timing test failed on one S75 mid-frame deadline.
 
 #### One-phase assignment
 
@@ -307,6 +319,11 @@ No emergency call was placed.
 blocks and a nine-multiframe paging period on both cells. It checks
 the active BSC configuration and the recorded CBCH frame numbers,
 including failed decodes, for overlap with either possible page.
+
+With SieGSM 4910ccd, both phones passed this TN1 test on 2026-12-16.
+EL71 received serial 16402 at frames 13064/13115/13166/13217 and S75
+received 16401 at 13880/13931/13982/14033. All eight CRCs were clean.
+Neither handset logged a CBCH block in a protected paging multiframe.
 
 `gsmnet_cbch.py --no-build --multipage` sends two one-shot pages on
 an unsubscribed topic, then two subscribed pages. The first rejected
