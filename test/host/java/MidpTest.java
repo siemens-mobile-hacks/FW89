@@ -202,6 +202,38 @@ public final class MidpTest {
 		check("font cache", Font.getDefaultFont() == medium && Font.getFont(0, 0, 8) == small);
 	}
 
+	private static void screenCopies(Display d) {
+		Canvas canvas = new Canvas() {
+			public void paint(Graphics g) {
+				for (int y = 0; y < 16; y++)
+					for (int x = 0; x < 16; x++) {
+						g.setColor(0x101010 + y * 256 + x);
+						g.fillRect(x, y, 1, 1);
+					}
+			}
+		};
+		d.setCurrent(canvas);
+		d.runWork();
+		int[][] cases = {{0, 0, 2, 1}, {2, 2, -3, -3}, {1, 0, 2, 0},
+		                 {-2, -1, 4, 3}, {-12, 0, 14, 1}};
+		for (int i = 0; i < cases.length; i++) {
+			int[] c = cases[i];
+			int[] before = d.screenPixels();
+			canvas.copyArea(c[0], c[1], 10, 10, c[2] + 5, c[3] + 5, Graphics.HCENTER | Graphics.VCENTER);
+			int[] after = d.screenPixels();
+			boolean same = true;
+			for (int y = 0; y < 16; y++)
+				for (int x = 0; x < 16; x++) {
+					int sx = x - c[2], sy = y - c[3];
+					int want = before[y * d.sw + x];
+					if (sx >= c[0] && sx < c[0] + 10 && sy >= c[1] && sy < c[1] + 10)
+						want = sx < 0 || sy < 0 ? 0xff000000 : before[sy * d.sw + sx];
+					same &= after[y * d.sw + x] == want;
+				}
+			check("screen copy " + c[2] + "," + c[3], same);
+		}
+	}
+
 	private static void areaAndChoices() {
 		Image sprite = Image.createRGBImage(new int[] {0, 0x80000000}, 2, 1, true);
 		Image target = Image.createImage(2, 1);
@@ -1623,6 +1655,7 @@ public final class MidpTest {
 		check("form delete all", form.size() == 0);
 		/* GameCanvas key states: the display's. */
 		check("key states idle", d.getKeyStates() == 0);
+		screenCopies(d);
 		/* A game canvas: what the game draws into its buffer reaches the screen by
 		   flushGraphics alone. */
 		GameCanvas game = new GameCanvas(false) {

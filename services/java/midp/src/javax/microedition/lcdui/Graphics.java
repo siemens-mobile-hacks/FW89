@@ -508,6 +508,8 @@ public class Graphics {
 		if (left >= right || top >= bottom)
 			return;
 		touched(right, bottom);
+		/* Keep unread rows intact. The row buffer also handles horizontal overlap
+		   and leaves zero padding for the opaque blit. */
 		int step = dy > sy ? -1 : 1;
 		int row = step < 0 ? bottom - 1 : top;
 		for (int n = bottom - top; n > 0; n--, row += step)
@@ -518,17 +520,32 @@ public class Graphics {
 	/* Copies a region of this Graphics' own pixels (the screen) within the bounds. */
 	void copyScreenArea(int sx, int sy, int w, int h, int ax, int ay, int anchor) {
 		int dx = anchorX(ax, w, anchor) + sx, dy = anchorY(ay, h, anchor) + sy;
-		int[] tmp = new int[w * h];
-		for (int y = 0; y < h; y++) {
-			int yy = sy + y + transY;
-			if (yy < 0 || yy >= bh)
+		if (w <= 0 || h <= 0)
+			return;
+		sx += transX;
+		sy += transY;
+		dx += transX;
+		dy += transY;
+		int left = Math.max(dx, clipX), top = Math.max(dy, clipY);
+		int right = Math.min(dx + w, clipX + clipW), bottom = Math.min(dy + h, clipY + clipH);
+		if (left >= right || top >= bottom)
+			return;
+		/* Keep unread rows intact. The row buffer also handles horizontal overlap
+		   and leaves zero padding for the opaque blit. */
+		int step = dy > sy ? -1 : 1;
+		int row = step < 0 ? bottom - 1 : top;
+		int[] tmp = new int[right - left];
+		int from = sx + left - dx;
+		int pad = from < 0 && from > -tmp.length ? -from : 0;
+		int count = from >= bw || from <= -tmp.length ? 0 : Math.min(tmp.length - pad, bw - from - pad);
+		for (int n = bottom - top; n > 0; n--, row += step) {
+			int yy = sy + row - dy;
+			if (yy < 0 || yy >= bh || count == 0) {
+				fw89.midp.Native.fill(px, scan, left, row, right, row + 1, 0xff000000);
 				continue;
-			for (int x = 0; x < w; x++) {
-				int xx = sx + x + transX;
-				if (xx >= 0 && xx < bw)
-					tmp[y * w + x] = px[yy * scan + xx];
 			}
+			System.arraycopy(px, yy * scan + from + pad, tmp, pad, count);
+			fw89.midp.Native.blit(px, scan, left, row, right, row + 1, tmp, 0, 1, tmp.length, 0);
 		}
-		blit(tmp, 0, w, dx, dy, w, h, 0);
 	}
 }
