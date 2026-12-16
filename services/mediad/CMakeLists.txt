@@ -9,7 +9,9 @@ target_include_directories(fw89_lodepng PUBLIC "${FW89_ROOT}/third_party/lodepng
 target_compile_definitions(fw89_lodepng PUBLIC
 	LODEPNG_NO_COMPILE_ENCODER LODEPNG_NO_COMPILE_DISK LODEPNG_NO_COMPILE_ANCILLARY_CHUNKS
 	LODEPNG_NO_COMPILE_CPP LODEPNG_NO_COMPILE_ALLOCATORS)
-target_compile_options(fw89_lodepng PRIVATE -w)
+# J2ME also inflates PNG resources here. Keep Thumb and optimize the Huffman loop
+# in both debug and release builds (doc/spikes/2026-12-16-j2me-memory.md).
+target_compile_options(fw89_lodepng PRIVATE -w ${FW89_CODEC_FLAGS})
 
 # miniz for its streaming inflate (tinfl) only: the PNG decoder of the pictures.
 add_library(fw89_miniz STATIC "${FW89_ROOT}/third_party/miniz/miniz.c")
