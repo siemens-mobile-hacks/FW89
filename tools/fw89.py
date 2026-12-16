@@ -219,6 +219,8 @@ def config_inputs(cfg):
     """Files whose change needs a freshly configured NuttX tree."""
     files = [NUTTX_CONFIGS / cfg / 'defconfig', *sorted(NUTTX_CONFIGS.glob('common/*.defconfig'))]
     files += sorted((ROOT / 'os/nuttx').rglob('Kconfig'))
+    # NuttX does not track changes to per-object compiler flags in Make.defs.
+    files += sorted((ROOT / 'os/nuttx').rglob('Make.defs'))
     files += nuttx_patches()
     return files
 
