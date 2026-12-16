@@ -91,6 +91,12 @@ void dsp_flac_load(void);
 extern hal_mutex_t dsp_codec_lock;
 extern hal_sem_t dsp_codec_done;
 int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n);
+/* P:1A5E..1E4F holds one program at a time. Hold the codec lock and power,
+ * publish NONE before the first write and the owner only after all writes
+ * succeed. During boot/reset the power lock excludes codec users. */
+enum dsp_overlay { DSP_OVERLAY_NONE, DSP_OVERLAY_FLAC, DSP_OVERLAY_MP3, DSP_OVERLAY_AAC };
+bool dsp_overlay_resident(enum dsp_overlay id);
+void dsp_overlay_replace(enum dsp_overlay id);
 void dsp_mp3_invalidate(bool reset);
 void dsp_aac_reset(void);
 void dsp_fir_reset(void);
