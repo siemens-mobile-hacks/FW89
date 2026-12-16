@@ -76,9 +76,9 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   (pixel * 2^d + rounding) >> d is exactly the original pixel.
 - 0011-vp8-arm-row-copy.patch: on ARMv5TE inline the 4-, 8- and 16-byte
   copies of aligned integer-pixel VP8 rows. Keep memcpy for unaligned rows.
-- 0012-arm-dc-put.patch: fill aligned DC-only 8x8 blocks with the exact
-  constant output of the ARMv5TE simple IDCT. The fallback remains the
-  original assembly for blocks with AC coefficients or unaligned rows.
+- 0012-arm-dc-put.patch: use the exact constant output of the ARMv5TE
+  simple IDCT for DC-only 8x8 blocks, both for aligned fills and for
+  clipped residual addition. Retain the assembly for other blocks.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.

@@ -630,8 +630,8 @@ offsets 4–7 and strides 24–27, including untouched padding.
 still spent 13.2% of sampled PCs in `ff_simple_idct_put_armv5te`, plus 2.6%
 and 2.0% in its row and column helpers. Check a few low frequencies first,
 then verify all 63 AC coefficients before filling an aligned 8 × 8 block.
-This wraps just the ARMv5TE simple IDCT put operation. Residual addition and
-reduced-resolution decoding are unchanged. With the same QVGA generator and
+The first trial wrapped the ARMv5TE simple IDCT put operation.
+Reduced-resolution decoding is unchanged. With the same QVGA generator and
 timing, the first trial rose from 7.27 to 13.88 fps silent and from 5.26 to
 10.45 with PCM. The benefit depends on how many blocks are uniform. MPEG-2,
 MPEG-4 and H.263 stayed within 0.5 fps of a JPEG-only trial.
@@ -692,6 +692,22 @@ at both input alignments and lengths 8 to 1024 in steps of eight. All
 audio matched after aligning captures. For AAC the capture start phase
 varied even between controls. With the same phase the first 700,000
 samples of the tone matched exactly.
+
+**Constant residual addition, follow-up to patch 0012.** In a motion-heavy
+QVGA MPEG-4 re-encode of MVI (below), the simple IDCT add operation and its
+column helper accounted for 4.5% and 3.6% of PC samples. The same DC check
+as for a constant fill works for these inter-frame residuals. Add the signed
+constant to each predicted pixel and clip to 0–255. A zero residual leaves
+the prediction untouched. Repeated the standalone ARM comparison above
+for both operations, initializing the destination to a varying byte pattern
+for addition. All 131,072 cases per operation matched the original assembly,
+including row padding. This optimization preserves the decoded pixels.
+
+On the 600 kbit/s camera re-encode with AAC, adding only the residual shortcut
+gave 8.68 vs 7.44 shown/s. A second pair playing MPEG-4 first gave 8.01 vs
+7.05. In contrast, adding an early return just for zero rows in the assembly
+gave 7.49. Kept only the block shortcut. The original 640 × 480 MOV uses a
+reduced-size IDCT and therefore benefits from the resampler change instead.
 
 ### Standalone decoder counts
 
