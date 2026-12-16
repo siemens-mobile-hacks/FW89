@@ -22,6 +22,7 @@
 #define PREFILL_MS    200  /* PCM in the ring before the output starts */
 #define BEEP_REQ_TONE 0x40000000u /* beep_req holds a tone (beeps' ids are below 0x10000) */
 #define FILL_MS       300  /* below this much PCM in the ring the decoder stays above the UI */
+#define FEED_FILL_MS  600  /* the video thread can be decoding a picture before it feeds us */
 #define SLOT_NONE     0xFFu
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
 
@@ -318,15 +319,19 @@ static void pass_marks(struct player *p) {
 	}
 }
 
+static unsigned int fill_ms(const struct track *t) {
+	return t && t->feed ? FEED_FILL_MS : FILL_MS;
+}
+
 /*
- * Above FILL_MS of PCM in the ring the decoder decodes below the UI (doc/audiod.md, "Threads"): a
+ * Above fill_ms() of PCM in the ring the decoder decodes below the UI (doc/audiod.md, "Threads"): a
  * new track's 2 s fill would otherwise hold back the frame that shows it. Only the decoding drops:
  * the lock is taken and held at AUDIOD_PRIO_DECODE, as without priority inheritance the output
  * thread would wait on it behind the UI. The output thread raises a chunk that is still being
  * decoded when the ring runs low. Called with the lock held.
  */
 static bool dec_fill_start(struct player *p, const struct track *t) {
-	p->dec_fill = p->cfg.priorities && p->wr - p->rd >= (uint64_t)t->out_rate * FILL_MS / 1000;
+	p->dec_fill = p->cfg.priorities && p->wr - p->rd >= (uint64_t)t->out_rate * fill_ms(t) / 1000;
 	return p->dec_fill;
 }
 
@@ -357,7 +362,7 @@ static void dec_overload(struct player *p, uint32_t now, uint32_t busy, unsigned
 }
 
 static void dec_fill_check(struct player *p, unsigned int rate) {
-	if (p->dec_fill && p->wr - p->rd < (uint64_t)rate * FILL_MS / 1000) {
+	if (p->dec_fill && p->wr - p->rd < (uint64_t)rate * fill_ms(p->cur) / 1000) {
 		p->dec_fill = false;
 		pthread_setschedprio(p->dec_th, AUDIOD_PRIO_DECODE);
 	}
@@ -578,7 +583,8 @@ static void *decode_main(void *arg) {
 		/* The initial prefill has no deadline. Once output starts, restore
 		 * half a ring of PCM before spending time on more DSP round trips. */
 		bool low = p->running && p->wr - p->rd < p->ring_frames / 2;
-		bool fill = dec_fill_start(p, t) || (p->cfg.priorities && p->overload);
+		bool background = dec_fill_start(p, t);
+		bool fill = background || (p->cfg.priorities && p->overload);
 		pthread_mutex_unlock(&p->mu);
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
@@ -600,7 +606,10 @@ static void *decode_main(void *arg) {
 		pthread_cond_broadcast(&p->busy_cv);
 		uint32_t t1 = now_us();
 		p->st.decode_us += t1 - t0;
-		dec_overload(p, t1, t1 - t0, t->out_rate);
+		/* A background feed refill can spend most of a window preempted by
+		   video. Charging that wait as decoder load keeps even the next
+		   urgent chunk below video priority when the ring is empty. */
+		dec_overload(p, t1, background && t->feed ? 0 : t1 - t0, t->out_rate);
 		if (gen != p->gen || t != p->cur)
 			continue;
 		if (n > 0) {

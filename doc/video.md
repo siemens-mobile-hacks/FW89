@@ -546,6 +546,21 @@ the MPEG-4 decoder does not call the changed H.264 code. Use the same order, ima
 and clips when comparing player settings. The measurements are for these builds
 and inputs, not a fixed speedup for other firmware layouts.
 
+**Video feed refill, follow-up on 9237f312.** The overload detector included wall
+time from a background decode preempted by video. In one trace, a refill that started
+with 1.83 s of audio in the ring took 1.27 s. Treating the whole interval as decoder
+work could leave the next urgent refill below video priority. The player now excludes
+background feed chunks from overload busy time. A feed gets priority back below
+600 ms of PCM, leaving more time for the video thread to finish a picture and demux
+the next sound packets. File playback, startup prefill and ring size are unchanged.
+
+On the EL71 480 × 360 Mandelbrot stress run above, the new baseline missed 74 tone
+windows. Correcting just the accounting left two. With the 600 ms threshold, three
+runs had all 8.02 s of the tone. A separate build combining this change with a
+decoder experiment missed two windows. The test counts 20 ms windows below the
+440 Hz threshold between the first and last audible windows of the recorded WAV.
+It does not guarantee uninterrupted sound for every clip.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
