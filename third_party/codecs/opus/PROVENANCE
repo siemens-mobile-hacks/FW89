@@ -22,4 +22,6 @@ Left out:  the encoders, the floating-point and neural (dnn/, DRED, OSCE) code, 
 Build:     third_party/codecs/CMakeLists.txt (fw89_codec_opus): FIXED_POINT,
            DISABLE_FLOAT_API, VAR_ARRAYS; on ARM OPUS_ARM_INLINE_ASM and OPUS_ARM_INLINE_EDSP.
 
-Local changes: none.
+Local changes: on little-endian ARMv5E, silk/resampler_private_IIR_FIR.c uses
+the FW89 helper silk/arm/resampler_armv5e.h for the aligned 16 to 48 kHz case.
+The helper is MIT licensed. Other ratios and hosts keep the upstream loop.

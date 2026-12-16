@@ -32,6 +32,9 @@ POSSIBILITY OF SUCH DAMAGE.
 #include "SigProc_FIX.h"
 #include "resampler_private.h"
 #include "stack_alloc.h"
+#if defined(OPUS_ARM_INLINE_EDSP) && defined(__ARMEL__)
+#include "arm/resampler_armv5e.h"
+#endif
 
 static OPUS_INLINE opus_int16 *silk_resampler_private_IIR_FIR_INTERPOL(
     opus_int16  *out,
@@ -43,6 +46,22 @@ static OPUS_INLINE opus_int16 *silk_resampler_private_IIR_FIR_INTERPOL(
     opus_int32 index_Q16, res_Q15;
     opus_int16 *buf_ptr;
     opus_int32 table_index;
+
+#if defined(OPUS_ARM_INLINE_EDSP) && defined(__ARMEL__)
+    /* FW89: the 16 to 48 kHz path always consumes two intermediate samples
+       per triplet. The rounded Q16 step advances 3 * 43691 = 131073 per
+       triplet. Over 160 triplets that drift is below one 1/12 phase. */
+    if (index_increment_Q16 == 43691 && max_index_Q16 <= (320 << 16) &&
+        !(((uintptr_t)buf | (uintptr_t)silk_resampler_frac_FIR_12) & 3)) {
+        for (index_Q16 = 0; index_Q16 < max_index_Q16; index_Q16 += 2 << 16) {
+            *out++ = silk_phase_armv5e(buf, 0);
+            *out++ = silk_phase_armv5e(buf, 8);
+            *out++ = silk_phase_armv5e(buf, 4);
+            buf += 2;
+        }
+        return out;
+    }
+#endif
 
     /* Interpolate upsampled signal and store in output array */
     for( index_Q16 = 0; index_Q16 < max_index_Q16; index_Q16 += index_increment_Q16 ) {

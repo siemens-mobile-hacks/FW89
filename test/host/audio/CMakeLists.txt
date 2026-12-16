@@ -87,6 +87,8 @@ if(FW89_ARM_GCC AND FW89_QEMU_ARM)
 		BUILD_ALWAYS ON
 		INSTALL_COMMAND "")
 	list(APPEND FW89_AUDIO_ENV "PCMDEC_ARM=${CMAKE_BINARY_DIR}/audio-arm/pcmdec.elf")
+	add_test(NAME video.opus_silk COMMAND "${FW89_QEMU_ARM}" -cpu arm926
+		"${CMAKE_BINARY_DIR}/audio-arm/test_silk.elf")
 endif()
 
 list(APPEND FW89_AUDIO_ENV "AUDIOD_RENDER=$<TARGET_FILE:audiod_render>")
