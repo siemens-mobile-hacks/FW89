@@ -246,7 +246,8 @@ A0CE9C58 fills both buffers with FF before reading the card.
 
 * A0CE8856 `plmn_build_candidates` checks the SIM accessors at
   A0CE943C and A0CE945C for five-byte access-technology records.
-  A0CE8526 accepts the GSM bit (bit 7 of byte 4) or two zero
+  A0FED3EC and A0FED3F4 identify the user and operator lists as
+  6F60 and 6F61. A0CE8526 accepts the GSM bit (bit 7 of byte 4) or two zero
   technology bytes. If neither list is present, A0CE9480 can supply
   EF-PLMNsel. The loop scans up to 85 three-byte records, skips
   entries starting in FF and continues after empty slots.
