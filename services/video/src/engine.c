@@ -1230,7 +1230,11 @@ static void adjust_lag(struct video *v, int64_t late) {
 		enum AVCodecID codec = v->vc->codec_id;
 		bool reordered = v->vc->has_b_frames && (codec == AV_CODEC_ID_MPEG4 ||
 		                 codec == AV_CODEC_ID_MPEG2VIDEO || codec == AV_CODEC_ID_MPEG1VIDEO);
-		if (++v->on_time >= (reordered ? 1 : ON_TIME_N))
+		/* A slow feed can push a normally fast decoder into keys-only
+		   mode without arming clock recovery. The first timely key is
+		   already a clean reference. Twelve keys can take many seconds. */
+		bool restart = v->lag == 3 && !pace_by_clock(v) && adaptive_pacing(v);
+		if (restart || reordered || ++v->on_time >= ON_TIME_N)
 			set_lag(v, v->lag - 1);
 	} else {
 		v->on_time = 0;

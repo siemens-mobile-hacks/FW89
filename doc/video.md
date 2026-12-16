@@ -73,8 +73,11 @@ stereo or mono to more channels, then the file's default track.
   [H.264 pacing](#h264-pacing) below. Other codecs skip non-reference pictures past 40 ms
   late, the loop filter past 150 ms, and everything but key frames past a second when keys come
   at least every 2 s. At 300 ms behind, the decoder jumps to the newest due key frame in the
-  read-ahead. After 12 on-time frames it relaxes one step. The player shows pictures up to
-  120 ms late. After 500 ms without a picture it allows 250 ms of lag, and for sparse keys
+  read-ahead. After 12 on-time frames it normally relaxes one step.
+  On non-reordered MPEG-4, H.263, FLV1 and Theora streams a temporary stall can
+  trigger keys-only mode without arming clock recovery. In this case the first
+  timely key provides a clean reference and the player resumes decoding
+  interframes immediately. The player shows pictures up to 120 ms late. After 500 ms without a picture it allows 250 ms of lag, and for sparse keys
   it still shows a picture after 100 ms at any lag.
 - **The CPU:** while a video plays the engine holds `CPU_CLIENT_VIDEO` at 208 MHz (D70): the
   idle thread waits at the running clock, so a frame's decode starts without a switch up. It
@@ -1311,6 +1314,16 @@ busy rose from 71 to 77%. Even the unchanged H.263 control varied from
 motion compensation and shared MPEG video decoding gave only 234 and 239
 pictures on the 320 × 240 camera test, versus 298 and 299 for the narrow
 change. Those extra flags were dropped.
+
+**Recovery from a temporary stall.** The host player’s
+`--stall 1600 1350` pauses the presentation callback for 1,350 ms at
+1,600 ms, outside the measured decode time. A six-second silent 176 × 144
+testsrc2 AVI at 15 fps with one key every 12 frames showed 29 → 67 of
+90 pictures in both MPEG-4 and H.263. In the last three seconds the
+count rose from 4 to 42. With one key every six frames, MPEG-4 showed
+32 → 67. The previous wait for twelve timely keys outlasted these clips.
+The regression test checks the gap during the stall and the number of
+subsequent pictures with increasing timestamps.
 
 **Further decoder and queue trials.** The following debug EL71
 comparisons with memory timing did not justify shipping the changes.

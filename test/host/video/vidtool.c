@@ -6,8 +6,9 @@
  *   vidtool frames FILE OUT.raw [W H [TURNS]]
  *       every frame in turn, no clock and no drops, as RGB565 at the view W x H (default: the
  *       decoded size) into OUT.raw
- *   vidtool play FILE OUT.wav LOG [--box W H] [--delay MS] [--seek MS] [--pause AT_MS FOR_MS]
- *                [--limit MS] [--steal AT_MS FILE] [--flac-model] [--force-dsp]
+ *   vidtool play FILE OUT.wav LOG [--box W H] [--delay MS] [--stall AT_MS FOR_MS]
+ *                [--seek MS] [--pause AT_MS FOR_MS] [--limit MS] [--steal AT_MS FILE]
+ *                [--flac-model] [--force-dsp]
  *       plays in real time with audiod's service (a real-time fake output, test/host/audio)
  *       as the sound and the clock; OUT.wav gets what the output played, LOG one line per shown
  *       frame: "<host ms> <frame ms> <output frames played> <mean luma>"; --steal opens FILE
@@ -102,11 +103,20 @@ static void raw_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) 
 	frames++;
 }
 
+/* Stall presentation once, outside the decoder timing sample. */
+struct frame_stall {
+	unsigned int at, duration;
+};
+
 static void log_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) {
 	uint64_t sum = 0;
 	size_t played;
 
-	(void)ctx;
+	struct frame_stall *s = ctx;
+	if (s && s->duration && ms >= s->at) {
+		sleep_ms(s->duration);
+		s->duration = 0;
+	}
 	for (int i = 0; i < w * h; i++) {
 		unsigned int p = px[i];
 		/* Luma from RGB565, scaled to 0-255. */
@@ -185,6 +195,7 @@ static int cmd_play(int argc, char **argv) {
 	struct video_config cfg = {0};
 	struct audiod_config ac = {0};
 	struct flacmodel flac = {0};
+	struct frame_stall stall = {0};
 	struct video *v;
 	struct bus *ui;
 	int w = 240, h = 320, err;
@@ -196,6 +207,9 @@ static int cmd_play(int argc, char **argv) {
 		if (!strcmp(argv[i], "--box") && i + 2 < argc) {
 			w = atoi(argv[++i]);
 			h = atoi(argv[++i]);
+		} else if (!strcmp(argv[i], "--stall") && i + 2 < argc) {
+			stall.at = (unsigned int)atoi(argv[++i]);
+			stall.duration = (unsigned int)atoi(argv[++i]);
 		} else if (!strcmp(argv[i], "--delay") && i + 1 < argc)
 			cfg.decode_delay_ms = (unsigned int)atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--seek") && i + 1 < argc)
@@ -248,6 +262,7 @@ static int cmd_play(int argc, char **argv) {
 	cfg.screen_w = w;
 	cfg.screen_h = h;
 	cfg.on_frame = log_frame;
+	cfg.on_frame_ctx = &stall;
 	if ((err = open_video(argv[2], &cfg, &v))) {
 		bus_close(ui);
 		audiod_stop();
