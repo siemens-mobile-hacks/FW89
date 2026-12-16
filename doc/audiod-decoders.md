@@ -47,8 +47,8 @@ firmware build. The API is `include/audiod/decoder.h`.
 FFmpeg: with a LAME/Lavf/Lavc tag the encoder delay plus pvmp3's 529 samples and the padding
 are cut, and the header frame itself is never played. A damaged frame decodes as silence of its
 length. pvmp3 is fed exactly one frame at a time. The optional [mp3-dsp backend](mp3-dsp.md)
-runs the polyphase synthesis window on the DSP. The ARM handles the preceding stages and
-keeps the filter history so it can redo a refused window immediately.
+runs frequency inversion, the 32-point DCT and the polyphase window on the DSP. The ARM
+handles the preceding stages and retains raw subband samples for recovery on a refusal.
 
 **MP4.** `mp4.c` walks at most 4096 atoms, 8 deep, and takes the first `soun` track that has its
 sample tables: `stsd` (`mp4a` with `esds` object type 0x40 or 0x66-0x68; QuickTime v1/v2 sample
