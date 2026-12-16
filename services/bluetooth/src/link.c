@@ -15,7 +15,7 @@ enum {
 	MTU = 1691, CID = 0x40, BNEP = 15, SIGNAL = 1,
 	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff,
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, REJECT = 0x40a,
-	KEY_NEG = 0x40c, PIN = 0x40d, AUTH = 0x411, ENCRYPT = 0x413,
+	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, AUTH = 0x411, ENCRYPT = 0x413,
 };
 enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE };
 struct link {
@@ -303,12 +303,25 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			}
 		}
 		break;
+	case 24: /* Link Key Notification */
+		if (n != 23 || memcmp(p, req->remote, 6))
+			return -EACCES;
+		memcpy(req->key, p + 6, 16);
+		req->bonded = true;
+		break;
 	case 22: /* PIN Code Request */
 	case 23: /* Link Key Request */
 		if (n != 6 || memcmp(p, req->remote, 6) || l->phase != AUTHENTICATE)
 			return -EACCES;
-		if (code == 23)
-			return send_cmd(KEY_NEG, p, 6);
+		if (code == 23) {
+			if (!req->bonded)
+				return send_cmd(KEY_NEG, p, 6);
+			memcpy(r, p, 6);
+			memcpy(r + 6, req->key, 16);
+			int result = send_cmd(KEY_REPLY, r, 22);
+			erase_pin(r, sizeof(r));
+			return result;
+		}
 		memcpy(r, p, 6);
 		r[6] = strlen(req->pin);
 		if (!r[6])

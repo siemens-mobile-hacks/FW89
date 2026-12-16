@@ -1,6 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /* One worker owns H4 from reset through power-down. UI calls only touch the snapshot. */
 #include "link.h"
+#include <safefile/safefile.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#ifndef PAN_FILE
+#define PAN_FILE "/data/settings/pan"
+#endif
 #include <platform/bluetooth.h>
 #include <platform/board.h>
 #include <errno.h>
@@ -21,6 +29,36 @@ enum {
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct bluetooth_status snapshot;
 static struct bt_request request;
+struct bond {
+	uint8_t version, local[6], remote[6], key[16];
+};
+
+static struct bond saved;
+static bool restore;
+
+static void forget(void) {
+	restore = false;
+	memset(&saved, 0, sizeof(saved));
+	if (unlink(PAN_FILE) && errno != ENOENT)
+		puts("bluetooth: cannot remove PAN settings");
+}
+
+static void remember(void) {
+	if (!request.bonded)
+		return;
+	struct bond b = {.version = 1};
+	memcpy(b.local, request.local, 6);
+	memcpy(b.remote, request.remote, 6);
+	memcpy(b.key, request.key, 16);
+	if (!memcmp(&b, &saved, sizeof(b)))
+		return;
+	mkdir("/data/settings", 0700);
+	if (safefile_replace(PAN_FILE, &b, sizeof(b)))
+		puts("bluetooth: cannot save PAN settings");
+	else
+		saved = b;
+}
+
 static uint8_t detected[8][6];
 
 bool bt_link_cancelled(void) {
@@ -33,6 +71,8 @@ bool bt_link_cancelled(void) {
 void bt_link_update(enum bt_link link, const char *ip) {
 	pthread_mutex_lock(&lock);
 	if (snapshot.link != BT_DISCONNECTING && snapshot.state != BT_STOPPING) {
+		if (link == BT_CONNECTED)
+			remember();
 		snapshot.link = link;
 		if (ip)
 			snprintf(snapshot.ip, sizeof(snapshot.ip), "%s", ip);
@@ -337,13 +377,24 @@ static void *worker(void *arg) {
 		rc = setup();
 	while (!rc) {
 		pthread_mutex_lock(&lock);
-		if (snapshot.state != BT_STOPPING)
+		if (snapshot.state != BT_STOPPING) {
+			if (restore && !memcmp(saved.local, request.local, 6)) {
+				memcpy(request.remote, saved.remote, 6);
+				memcpy(request.key, saved.key, 16);
+				request.bonded = true;
+				address(snapshot.peer, request.remote);
+				snapshot.link = BT_CONNECTING;
+			}
+			restore = false;
 			snapshot.state = BT_READY;
+		}
 		pthread_mutex_unlock(&lock);
 		while (state() == BT_READY) {
 			if (pending()) {
 				int result = bt_link_run(&request);
 				pthread_mutex_lock(&lock);
+				request.bonded = false;
+				memset(request.key, 0, sizeof(request.key));
 				memset(request.pin, 0, sizeof(request.pin));
 				if (snapshot.link == BT_DISCONNECTING)
 					result = 0;
@@ -390,11 +441,13 @@ static void *worker(void *arg) {
 	return NULL;
 }
 
-int bluetooth_enable(bool on) {
+static int enable(bool on, bool shutdown) {
 	if (!bluetooth_supported())
 		return -ENOTSUP;
 	pthread_mutex_lock(&lock);
 	int err = 0;
+	if (!on && !shutdown)
+		forget();
 	if (snapshot.state == BT_OFF || snapshot.state == BT_ERROR) {
 		snapshot = (struct bluetooth_status){0};
 		if (on) {
@@ -419,6 +472,28 @@ int bluetooth_enable(bool on) {
 	}
 	pthread_mutex_unlock(&lock);
 	return -err;
+}
+
+void bluetooth_restore(void) {
+	if (!bluetooth_supported())
+		return;
+	int fd = open(PAN_FILE, O_RDONLY);
+	if (fd < 0)
+		return;
+	struct bond b;
+	bool valid = read(fd, &b, sizeof(b)) == sizeof(b) && b.version == 1;
+	close(fd);
+	if (valid) {
+		pthread_mutex_lock(&lock);
+		saved = b;
+		restore = snapshot.state == BT_OFF;
+		pthread_mutex_unlock(&lock);
+		enable(true, false);
+	}
+}
+
+int bluetooth_enable(bool on) {
+	return enable(on, false);
 }
 
 int bluetooth_discover(void) {
@@ -471,6 +546,7 @@ int bluetooth_disconnect(void) {
 	if (!bluetooth_supported())
 		return -ENOTSUP;
 	pthread_mutex_lock(&lock);
+	forget();
 	if (snapshot.link == BT_LINK_ERROR) {
 		snapshot.link = BT_DISCONNECTED;
 		snapshot.link_error = 0;
@@ -482,7 +558,7 @@ int bluetooth_disconnect(void) {
 }
 
 void bluetooth_shutdown(void) {
-	if (bluetooth_enable(false) == 0) {
+	if (enable(false, true) == 0) {
 		for (unsigned i = 0; i < 100 && state() == BT_STOPPING; i++)
 			pause_ms(10);
 	}

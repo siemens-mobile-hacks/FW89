@@ -5,6 +5,8 @@
 #include <platform/board.h>
 #include <bluetooth/pan.h>
 #include <assert.h>
+#include <bluetooth/service.h>
+#include <unistd.h>
 #include <errno.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -107,7 +109,12 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x040c:
 		event(22, data + 4, 6);
 		break;
+	case 0x040b:
+		assert(data[3] == 22 && data[10] == 42);
+		event(6, (uint8_t[]){0,1,0}, 3);
+		break;
 	case 0x040d:
+		event(24, (uint8_t[23]){10,20,30,40,50,60,42}, 23);
 		assert(data[10] == 4 && !memcmp(data + 11, "0123", 4));
 		event(6, (uint8_t[]){mode == 3 ? 5 : 0,1,0}, 3);
 		break;
@@ -231,7 +238,12 @@ int main(void) {
 	assert(!online);
 	assert(!fw89_bluetooth_connect(peer, "0123"));
 	wait_link(FW89_BT_CONNECTED);
+	bluetooth_shutdown();
+	wait_for(FW89_BT_OFF);
+	bluetooth_restore();
+	assert(!strcmp(wait_link(FW89_BT_CONNECTED).peer, peer));
 	assert(!fw89_bluetooth_disconnect());
+	assert(access("test-pan.bin", F_OK) != 0);
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(!online);
 	mode = 1;
@@ -241,6 +253,6 @@ int main(void) {
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	assert(!fw89_bluetooth_enable(false));
 	assert(!wait_for(FW89_BT_OFF).address[0]);
-	assert(closed == 2);
+	assert(closed == 3);
 	return 0;
 }

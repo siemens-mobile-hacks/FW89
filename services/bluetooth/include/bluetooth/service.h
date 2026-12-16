@@ -45,4 +45,5 @@ int bluetooth_enable(bool on);
 int bluetooth_discover(void);
 int bluetooth_connect(const char *address, const char *pin);
 int bluetooth_disconnect(void);
+void bluetooth_restore(void);
 void bluetooth_shutdown(void);
