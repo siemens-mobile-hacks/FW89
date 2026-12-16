@@ -595,6 +595,57 @@ static bool same_signal(const int16_t *out, size_t from, size_t n, unsigned int 
 	return true;
 }
 
+/* A video PCM feed can end mid-frame. Check the complete frames across
+   odd and full chunk sizes and after a seek into the retained tail. */
+static void test_pcm_feed(unsigned int ch) {
+	uint8_t wav[20000];
+	int16_t samples[2048 * 2];
+	make_wav("feed.wav", 0.1, 48000, ch);
+	FILE *fp = fopen(wpath("feed.wav"), "rb");
+	CHECK(fp);
+	if (!fp)
+		return;
+	size_t len = fread(wav, 1, sizeof(wav), fp);
+	CHECK(feof(fp) && !ferror(fp));
+	fclose(fp);
+	if (!len)
+		return;
+	struct audiod_feed_info info = {.format = TAGS_FMT_WAV, .channels = ch, .sample_rate = 48000};
+	struct audiod_feed *f = audiod_feed_create(AUDIOD_FEED_BACK + sizeof(wav), &info);
+	CHECK(f);
+	if (!f)
+		return;
+	CHECK_INT(audiod_feed_put(f, NULL, 0, wav, len - 1), 0);
+	audiod_feed_end(f);
+	struct dec_reader rd;
+	struct dec_probe probe;
+	struct dec *d = NULL;
+	audiod_feed_reader(f, &rd);
+	audiod_feed_probe(f, &probe);
+	CHECK_INT(dec_open_known(&d, &rd, &probe), 0);
+	if (d) {
+		CHECK_INT(dec_decode(d, NULL, 0), 0);
+		size_t pos = 0;
+		while (pos < 4799) {
+			long n = dec_decode(d, samples, pos ? 2048 : 3);
+			CHECK(n > 0 && n <= 2048);
+			if (n <= 0 || n > 2048)
+				break;
+			for (long i = 0; i < n; i++)
+				for (unsigned int c = 0; c < ch; c++)
+					CHECK_INT(samples[i * ch + c], sig(pos + i, c, 48000));
+			pos += (size_t)n;
+		}
+		CHECK_INT(pos, 4799);
+		CHECK_INT(dec_decode(d, samples, 1), 0);
+		CHECK_INT(dec_seek(d, 75), 75);
+		CHECK_INT(dec_decode(d, samples, 2048), 1199);
+		CHECK_INT(samples[0], sig(3600, 0, 48000));
+		dec_close(d);
+	}
+	audiod_feed_unref(f);
+}
+
 static void test_player_basic(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -1438,6 +1489,9 @@ int main(int argc, char **argv) {
 	test_volume();
 	test_beep();
 	test_cache();
+	dec_register_arm();
+	test_pcm_feed(1);
+	test_pcm_feed(2);
 	test_player_basic();
 	test_player_gapless();
 	test_player_midi();

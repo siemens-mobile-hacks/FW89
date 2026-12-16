@@ -1380,6 +1380,25 @@ and 20,544 enlargement comparisons against the previous scaler matched
 byte for byte under ASan and UBSan. `video.vuy` covers both paths with
 padded, bottom-up input and halfword-offset output on host and ARM926.
 
+**Native PCM feeds.** On little-endian systems the video engine's
+16-bit interleaved PCM is already in the format audiod needs. The WAV
+backend reads it directly into the destination, at most 2,048 frames
+per request to stay within the 8 KiB feed lookahead. It still calls
+the reader's seek and read functions, so cancellation and short reads
+work as before. A trailing partial frame is ignored. Ordinary files
+and other encodings retain the buffered decoder. The audio unit test
+checks samples in both channels, mono, an odd first request, EOF one
+byte short of a frame and a seek back into retained data.
+
+The EL71 comparison kept the same feed scheduling on both sides,
+memory timing enabled. The nine-second, 160 × 120 MPEG-4 fixtures
+had 48 kHz stereo audio. At 30 fps, Opus gave 129 → 142 UI pictures,
+then 168 → 180 in reverse order. PCM gave 229 → 252 and 247 → 247.
+Vorbis gave 263 → 262 and 264 → 255, with 0 → 9 packets skipped in
+the second run. At 15 fps FLAC showed 134 both ways, then 129 both
+ways, with active CPU time 7,243 → 7,140 ms and 7,675 → 7,527 ms.
+Both 440 and 660 Hz tones were continuous in all 16 captures.
+
 **Further decoder and queue trials.** The following debug EL71
 comparisons with memory timing did not justify shipping the changes.
 

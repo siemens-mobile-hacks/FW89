@@ -31,6 +31,7 @@ struct wav {
 	uint16_t tag;
 	uint8_t ch;
 	uint8_t bits;
+	bool native_feed; /* 16-bit PCM in host byte order */
 	uint32_t rate;
 	uint32_t block_align;
 	uint32_t block_frames; /* IMA: frames per block */
@@ -186,6 +187,9 @@ static int wav_open(void *state, const struct dec_reader *rd, const struct dec_p
 			if (w->bits != 8 && w->bits != 16 && w->bits != 24 && w->bits != 32)
 				return DEC_ERR_UNSUPPORTED;
 			w->block_align = (uint32_t)w->ch * (w->bits / 8);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+			w->native_feed = p->feed && w->bits == 16;
+#endif
 			break;
 		case WAV_ALAW:
 		case WAV_MULAW:
@@ -299,10 +303,30 @@ static long fill(struct wav *w) {
 	return n;
 }
 
+/* Interleaved signed 16-bit PCM already has the output representation.
+   Keep reads within the 8 KiB feed lookahead even on larger requests. */
+static long read_native_feed(struct wav *w, int16_t *pcm, size_t max) {
+	if (max > 2048)
+		max = 2048;
+	if (max > w->frames - w->pos)
+		max = (size_t)(w->frames - w->pos);
+	if (!max)
+		return 0;
+	uint64_t off = w->data_start + w->pos * w->block_align;
+	ssize_t got = dec_pread_some(w->in.rd, pcm, max * w->block_align, off);
+	if (got < 0)
+		return DEC_ERR_IO;
+	uint32_t n = (uint32_t)got / w->block_align;
+	w->pos += n;
+	return n;
+}
+
 static long wav_decode(void *state, int16_t *pcm, size_t max) {
 	struct wav *w = state;
 	size_t done = 0;
 
+	if (w->native_feed)
+		return read_native_feed(w, pcm, max);
 	while (done < max) {
 		size_t k = dec_pcm_take(&w->pcm, pcm + done * w->ch, max - done);
 		done += k;
