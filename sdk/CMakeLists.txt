@@ -33,6 +33,7 @@ add_library(fw89_sdk_impl STATIC
 	src/api_table.c
 	src/archive.c
 	src/audio.c
+	src/cell.c
 	src/bluetooth.c
 	src/fs.c
 	src/inflate.c
