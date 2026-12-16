@@ -216,14 +216,17 @@ the next distance modulo 408. Initially only the first entry is
 active. On a match with no previously selected decoder, it selects
 5 and expands to four entries when A8EA27EA is zero. A0983A56 also
 advances the cursor and recomputes the distance. These are scheduler
-times. The exact burst alignment and delivery of decoded blocks still
-need a trace.
+times. The combined TN0 receive test below confirms the following
+frame as the first burst on both emulated boards.
 
 In the fetched Layer 23 sources, `src/common/sysinfo.c` parses the SI4
 CBCH description and optional allocation. `src/common/l1ctl.c` excludes
-both CBCH channel types from LAPDm. FW89 still needs a scheduled receiver
-and a consumer for broadcast blocks. A channel description alone does
-not demonstrate reception.
+both CBCH channel types from LAPDm. FW89 routes combined TN0 CBCH
+blocks directly to its broadcast assembler. EL71 decoded frames 4928,
+4979, 5030 and 5081, and S75 decoded 5336, 5387, 5438 and 5489.
+Each sequence starts at frame 32 modulo 408. Both had good CRCs and
+headers 20, 21, 22, 33 in hexadecimal. See the
+[paired test](../gsm.md#cell-broadcast-on-the-combined-channel).
 
 A098254C gives already selected jobs 0–4 priority over job 5. It
 checks the closest upcoming job at A8EA27DA before dispatch. If job

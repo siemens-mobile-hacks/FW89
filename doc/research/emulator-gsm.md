@@ -96,7 +96,7 @@ libaio1t64 libpulse0` there (`ldd` shows what is missing).
 
 ```sh
 python3 tools/gsmnet/gsmnet.py start [--cells 2] [--a5 0|1|3] [--codecs efr,fr] [--egprs] \
-    [--two-phase] [--trace-pcu] [--no-gprs-ciphering] [--auth-required] [--sgsn PATCHED_SGSN]
+    [--cbch-combined] [--two-phase] [--trace-pcu] [--no-gprs-ciphering] [--auth-required] [--sgsn PATCHED_SGSN]
 python3 tools/gsmnet/gsmnet.py subscriber 001010000001000    # needed first when authenticating
 $E start gsm-a --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" --gsm trxmux \
     --sim-imsi 001010000001000          # number 1000
@@ -114,6 +114,8 @@ python3 tools/gsmnet/gsmnet.py stop
   licence file, so its files can't be redistributed. Its location is `$PMB887X_BTS` (default
   `/workspace/pmb887x-emu/bts`). The options change only the rendered copies (§5). Paths that
   pointed to `/tmp` (PCU sockets, GGSN state) are moved to `build/gsmnet/`.
+- With `--cbch-combined` the BSC places CBCH on the combined control
+  channel at TN0 and leaves SDCCH/8 on TN1. The default places CBCH on TN1.
 - With `--two-phase`, each PCU grants a single block for a Packet Resource
   Request even when the phone requests one-phase access. Use `--trace-pcu`
   to capture the request, allocation masks and received frames in

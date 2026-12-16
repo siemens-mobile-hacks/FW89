@@ -181,6 +181,18 @@ that S75 decoded this particular downlink assignment. Both phones
 subsequently logged attach failure. The cause of the unknown downlink
 class and the attach failure remain unproven.
 
+## Cell broadcast on the combined channel
+
+On the local network, `gsmnet_cbch.py --no-build` moves CBCH to TN0
+on each combined CCCH/SDCCH4 cell and subscribes both phones to topic
+50. It sends synthetic GSM-7 pages via the local BSC and checks each
+serial number, page index, complete text and four clean CRCs separated
+by 51 frames. EL71 received serial 16401 and S75 received 16402. The
+first radio run verified the timing from the saved logs. Both phones
+acknowledged unsubscribe. See [EL71 decoder and delivery](hw/gsm-l1.md#cbch-decoder-and-delivery-on-el71).
+This covers the fixed serving carrier on TN0. The ordinary local cell
+uses SDCCH/8 on TN1, which overlaps an existing receive window.
+
 ## Messages
 
 The [SMS store](sms-dat.md) supports GSM-7 and UCS-2, multipart send
@@ -301,6 +313,7 @@ Run these commands from the repository root with the donor paths set for your ma
 ```sh
 export FW89_FULLFLASH_EL71="/path/to/EL71v45.bin" FW89_FULLFLASH_S75="/path/to/S75v40lg1.bin"
 python3 third_party/siegsm/test/emu/gsmnet_call.py --board el71 --no-build    # A5/0, one cell
+python3 third_party/siegsm/test/emu/gsmnet_cbch.py --no-build
 python3 third_party/siegsm/test/emu/gsmnet_access.py --no-build
 python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build               # A5/1, two cells
 python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject   # A5/0, two cells
