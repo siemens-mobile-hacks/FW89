@@ -2465,13 +2465,18 @@ No change to the presentation deadlines or to which pictures may be discarded.
 without frame reordering if consecutive pictures miss the 120 ms limit and decoding
 alone takes longer than one frame period. Preserve normal MPEG-4 playback through
 short stalls and retry the normal policy after a seek. For streams with reordered
-pictures keep the original discard threshold but ease it after one timely picture
+pictures in MPEG-4 and MPEG-2 keep the original discard threshold but ease it after one timely picture
 instead of twelve, so that skipping B-frames does not prolong a short stall.
 See [video.md](video.md#speed).
 
 *VP8 and MJPEG recovery, 2026-12-16.* Use clock-based key selection for both.
 MJPEG can start at any picture, so budget one decode and keep the decoder open
 across jumps. The every-frame mode still decodes all pictures.
+
+*HEVC and delayed random access pictures, 2026-12-16.* Use clock recovery
+for HEVC. For HEVC and H.264, drain a newly selected key if the measured
+cost of filling the reorder buffer would consume a whole short GOP.
+Resume only at the next key after draining. See [video.md](video.md#speed).
 
 *Amended 2026-12-13 (owner).* **EL71 video uses the DIF colour matrix by default**
 in debug and release builds. The owner confirmed correct colours on the phone and

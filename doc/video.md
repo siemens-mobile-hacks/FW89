@@ -145,7 +145,7 @@ stereo or mono to more channels, then the file's default track.
 On the RAM-booted EL71 the owner saw several seconds of slow motion followed by a jump
 at about 3 displayed frames/s. With long or unknown intervals between key frames, the old
 player showed a decoded picture every 100 ms even if it was seconds behind the audio.
-H.264, VP8 and MJPEG use these rules (D77). MPEG-4 Part 2 can also switch to
+H.264, HEVC, VP8 and MJPEG use these rules (D77). MPEG-4 Part 2 can also switch to
 them when it needs to recover. It must have no reordered pictures, two consecutive
 pictures more than 120 ms late, and a measured average decode time longer than the
 frame interval. This keeps a brief stall in the UI from immediately changing how
@@ -169,6 +169,11 @@ A seek clears the measurements and restores the starting policy.
    current prediction chain. Discard packets at playback speed, keep the sound fed and advance
    the playhead. A jump flushes the decoder's old reordered output and resumes reference
    decoding at the chosen key. No second jump is allowed before its first output.
+4. H.264 and HEVC may hold that key in the reorder buffer. When the last key
+   interval was at most two seconds and the estimated time to decode the key
+   and its reorder depth covers that interval, drain the pending key immediately.
+   Discard the drained decoder's references and wait for the next key before
+   retrying. Every-frame mode bypasses this policy.
 
 **Limit.** If decoding just the references takes longer than playback, the last timely
 picture can remain visible until the next key frame. For clips with keys 5–10 s apart this
@@ -583,6 +588,32 @@ both files at `-O2` yielded 16.93 and 6.57 fps, respectively. Keep the change
 for VP8 alone. The last build above added 1,296 bytes of text vs clock pacing
 alone. Moving both files into SDRAM required 74,208 resident bytes, with no
 clear advantage over compiling VP8 for speed.
+
+For silent MPEG-2 in an MPEG program stream with two B-frames per reference,
+easing discard after one timely reference as for MPEG-4 took playback from
+9.33 to 17.50 fps (17.08 at the UI). Clock-based jumps instead gave 8.83 fps.
+A host test with a 43 ms delay per picture and AAC in MP4 checks both MPEG
+codecs for timely recovery, synchronization and complete sound.
+
+In HEVC the first output after a jump can take several packets even for
+a short GOP. Clock-based jumps alone made the silent QVGA clip worse at
+0.10 fps. Draining a pending key under sustained overload let all 26 decoded
+pictures reach the UI. Same timing and generator as above with libx265
+veryfast. Reordered clips used three B-frames, others a closed GOP.
+
+| HEVC clip | Original fps | With recovery |
+| --- | ---: | ---: |
+| 320 × 240 reordered | 0.50 | 2.10 |
+| 320 × 240 reordered with AAC 80 kbit/s | 0.23 | 1.60 |
+| 320 × 240 with AAC 64 kbit/s | 0.00 | 1.90 |
+| 176 × 144 at 160 kbit/s with AAC 64 kbit/s | 1.25 | 4.13 |
+
+Reusing the H.264 ARM CABAC optimization gave 1.60, 1.98 and 4.17 fps
+on the three clips with sound, too small a difference to justify a change.
+H.264 with two B-frames gave 6.17 fps vs 6.09. The 480 × 360 H.264 stress
+clip showed seven pictures vs four with just the audio correction and had
+no missing 20 ms tone windows across 8.02 s. These clips remain far below
+their source frame rates.
 
 ### Standalone decoder counts
 
