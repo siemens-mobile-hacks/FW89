@@ -245,6 +245,23 @@ def check_charge_mode(phone, failures):
         failures.append('charge-only: the right softkey did not go back to the charging screen')
 
 
+def check_shutdown_charging(phone, failures):
+    start = len(phone.log())
+    phone.key('end', 120)
+    if not phone.wait(rb'ui: shown home\+sheet', start, 20):
+        failures.append('offline: power menu did not open')
+        return
+    phone.key('center', 120)
+    if not phone.wait(rb'powerd: shutdown request', start, 20):
+        failures.append('offline: switch-off request missing')
+    if not phone.wait(rb'powerd: start mode=charge reason=charger', start, 120):
+        failures.append('offline: no charge-only restart')
+    elif not phone.wait(rb'ui: shown \S*\+charging', start, 30):
+        failures.append('offline: no charging screen after switch-off')
+    else:
+        phone.shot('offline-after-shutdown')
+
+
 def boot(phone, flash, failures):
     run(EMU + ['start', phone.name, '--device', f'siemens-{phone.board}', '--flash', flash,
                '--serial', '--trace-io', 'PMIC,GPIO', '--trace-time'])
@@ -285,6 +302,12 @@ def main():
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
              '--base', Path(base).resolve(), '--data-dir', data, '--out', charge])
         runs.append(('charge', charge, check_charge_mode))
+        # Keep the simulated charger attached across reset without forcing a boot mode.
+        (data / 'powerd-test.cfg').write_text('charger=charger\nmv=3900\n')
+        offline = work / 'flash-offline.bin'
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+             '--base', Path(base).resolve(), '--data-dir', data, '--out', offline])
+        runs.append(('offline', offline, check_shutdown_charging))
 
     failures = []
     shots = Path(a.shots)
