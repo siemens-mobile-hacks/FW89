@@ -1,4 +1,4 @@
-# AAC pre-rotation on the TeakLite DSP
+# AAC transforms on the TeakLite DSP
 
 [Video feeds](video-audio-dsp.md) normally use the DSP for interpolation
 and keep AAC transforms on the ARM. Debug builds can force DSP transforms.
@@ -8,15 +8,23 @@ and keep AAC transforms on the ARM. Debug builds can force DSP transforms.
 FW89's `aac-dsp` backend handles ADTS, ADIF and the AAC feeds supplied by video.
 `m4a-dsp` handles the same codec in an MP4/M4A container. Both use
 [PacketVideo](../services/audiod/decoder/src/dec_aac.c) on the ARM and
-[FW89 command 56](../dsp/aac/rotate.asm) on the DSP. This is a **partial**
-AAC decoder on the DSP. Stock firmware uses an ARM AAC decoder too
-([stock investigation](hw/dsp-aac-el71.md)).
+FW89's own TeakLite commands. The [stock EL71 trace](hw/dsp-aac-el71.md)
+shows ARM PacketVideo decoding and DSP playback of decoded PCM. No stock
+AAC decoder is required on the DSP.
 
-The DSP performs up to 512 complex pre-rotations for a long inverse
-modified discrete cosine transform (IMDCT) or 64 for a short one. The ARM still parses the stream,
-decodes Huffman data, applies inverse quantization, stereo tools and TNS,
-normalizes coefficients, computes the FFT, performs post-rotation, windowing
-and overlap-add, and handles SBR and parametric stereo. All-zero spectra need no DSP command. The stock DSP plays the final PCM.
+| Selection | AAC work on the DSP |
+|---|---|
+| Standalone `aac-dsp` and `m4a-dsp` | Pre-rotation for long and short inverse transforms |
+| Automatic video | Interpolation at eligible rates, ARM decoding |
+| Debug `audio.dsp_decoders = 2` | Pre-rotation, FFT arithmetic and post-rotation, including video feeds |
+| Debug `audio.dsp_decoders = 0` | PCM output with ARM decoding |
+
+Set the debug option in `/data/fw89-test.cfg` before boot. Naming the DSP
+backend alone does not force the extra transfers. The ARM always parses
+the stream, decodes Huffman data, applies inverse quantization, stereo
+tools and TNS, normalizes coefficients, and handles windowing, overlap-add,
+SBR and parametric stereo. All-zero spectra need no DSP commands. During
+playback audiod can bypass the transforms to replenish the PCM buffer.
 
 ## Exact fixed-point arithmetic
 
@@ -37,9 +45,42 @@ term's rounding. The ARM reconstructs the same peak mask while copying
 the completed result from the existing FFT scratch buffer. No change to
 the transform exponent, FFT inputs or overlap state is needed.
 
+[Command 56](../dsp/aac/rotate.asm) serves both rotations. For post-rotation
+the ARM gathers FFT pairs in the order required by PacketVideo, interleaving
+the two long halves or reversing the three radix-four digits for short blocks.
+It reverses the sign of the second result **before** shifting and narrowing
+to 16 bits. A long block has 512 pairs and a short block has 64.
+
+## FFT command 58
+
+[The radix-four kernel](../dsp/aac/fft.asm) at P:1A5E and
+[the radix-two kernel](../dsp/aac/split.asm) at P:1D20 share a route at
+P:1FEE. Both programs load before the branch. They share program memory
+with MP3 DCT and FLAC, so switching back to an evicted program requires
+a reload under the codec lock. See [memory probes](hw/dsp-memory-map.md),
+facts 21, 22, 33 and 34. The phone has 36-bit accumulators. Twiddles
+in shared memory require explicit loads into y0 because dual-memory
+multiplies read their second bank from YRAM.
+
+| Selector | Work in one command | Calls |
+|---|---|---|
+| 0 | Three radix-four stages of a 64-point FFT | One per short block or four per 256-point half |
+| 1 | First 16 butterflies of a 256-point FFT, including one with unit coefficients | One per half |
+| 2 | Next 16 weighted butterflies | Three per half |
+| 3 | Up to 40 weighted butterflies of the initial 512-point split | Four per branch |
+
+In a long block, the ARM computes the two unweighted split pairs, packs
+the four legs of each first-stage group, restores digit order, and computes
+peak masks. The DSP splits the other 254 pairs and runs two 256-point FFTs.
+This takes 24 commands, plus up to seven per rotation. A short block
+needs at most three commands. Short FFT exponents outside 2 through 8
+use the original ARM loop. The short FFT doubles each weighted result after
+multiplication. The long FFT doubles the operands before multiplication
+and must preserve 32-bit wraparound.
+
 ## Commands and fallback
 
-- The 54 program words occupy P:1E50–1E85, immediately before the video interpolation kernel.
+- Command 56’s 54 program words occupy P:1E50–1E85, immediately before the video interpolation kernel.
   The driver writes the two-word branch at P:1FEA–1FEB last. It reloads
   lazily after DSP startup or wake. S75 and S68 share the compact personality
   ([memory map](hw/dsp-memory-map.md), facts 29 and 30).
@@ -47,7 +88,7 @@ the transform exponent, FFT inputs or overlap state is needed.
   configuration pipe and completion interrupt 2 shared with FLAC and MP3.
   Each command borrows D:D380–D55F from the staging allocator and returns it
   before the next command. It uses no persistent XRAM.
-- The two parameters are the number of pairs and the address of the first
+- Command 56’s two parameters are the number of pairs and the address of the first
   twiddle. Up to 80 pairs of 32-bit inputs precede the packed twiddles.
   Both results are zero when both inputs are zero. The ARM writes those
   results straight to scratch and packs the other pairs with their own
@@ -56,10 +97,11 @@ the transform exponent, FFT inputs or overlap state is needed.
   A channel with 512 nonzero pairs needs six full slices and one of 32
   pairs. Each nonzero short block fits in a single command. Its 128
   coefficient words are separate from the scratch output, so even a
-  partial write can be discarded on an error. That worst long-block case at 44.1 kHz stereo moves about 441,000 16-bit
+  partial write can be discarded on an error. Pre-rotation alone in that worst long-block case
+  at 44.1 kHz stereo moves about 441,000 16-bit
   words and issues 603 commands per second.
-- If a command fails, the original coefficients are untouched. PacketVideo
-  computes the whole pre-rotation on ARM. A staging conflict or a busy
+- A failed rotation, split or FFT leaves its input untouched. PacketVideo
+  repeats that operation on ARM, discarding partial scratch output. A staging conflict or a busy
   traffic channel permits retry on the next transform. A transport error
   disables offload until DSP restart. Once playback starts, audiod can
   bypass offload while it restores half a ring of PCM. Those blocks never
@@ -74,26 +116,29 @@ Run `python3 dsp/aac/gen.py --check` to verify the committed image against
 the assembly. The [host test](../test/host/audio/test_decoders.py) compares
 every PCM sample against PacketVideo through an independent
 [64-bit model](../test/host/audio/aacmodel.c), including seeks and forced
-failure after the first slice. The Teakra interpreter matched 25,920
+failure after a rotation slice, halfway through the split or after the first FFT stage. The Teakra interpreter matched 25,920
 randomized 32-bit results against direct products. A full slice ran 3,368
 interpreter instructions.
 
 With the board's fullflash environment variable set, run
 `python3 test/emu/aac_dsp_test.py --board el71`. The test compares stereo
 ADTS and mono M4A hashes with the ARM decoder, checks silence and bursts,
-compares completed slices against the independent count of nonzero pairs,
+checks rotation, FFT and command counts, switches between AAC, MP3 and
+FLAC (AAC and MP3 on compact phones),
 checks the speaker capture, and times the ARM and DSP backends. GSM is off
 for the hash comparison.
 
 For manual profiling use `fw89 decode FILE --backend aac-dsp --time` or
 `--backend m4a-dsp`. Omit `--time` for a PCM SHA-256. Each decode resets
-the synthesis counters. `dsp_frames` counts successful channel transforms.
+the synthesis counters. `dsp_frames` counts successful channel rotations.
+`ffts` on the `fw89 dsp-info` line counts a split or a complete 64- or
+256-point FFT as one operation. `slices` counts individual commands.
 `dsp_us` includes preparation and completion waits. `dsp_run_us` measures
 the command round trips. During playback take differences between two
 `fw89 dsp-info` readings of the `aac` line. The general PCM counters only
 measure output delivery.
 
-## Emulator measurements, 2026-12-16
+## Earlier pre-rotation measurements, 2026-12-16
 
 The EL71 and E71 debug builds passed the emulator test with memory timing
 enabled. Both matched ARM PCM for 44.1 kHz stereo ADTS (170 transforms,

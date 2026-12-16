@@ -500,8 +500,9 @@ search replace dr_flac's work.
 
 ## AAC on the DSP
 
-[FW89 command 56](aac-dsp.md) computes the complex pre-rotation of long
-IMDCT blocks. The remaining stages run on ARM. This is new TeakLite code.
+[FW89 command 56](aac-dsp.md) computes pre-rotation for short and long
+IMDCT blocks. Extended debug mode also uses it for post-rotation and
+runs the FFT arithmetic on TeakLite with command 58.
 [The stock investigation](hw/dsp-aac-el71.md) found an ARM PacketVideo
 decoder and no stock AAC decoder entry point on the DSP.
 
@@ -517,11 +518,10 @@ second of audio):
 | Copies | `memcpy`, `memset`, `memmove` | about 7 % |
 
 These shares describe the original ARM decoder. The 65% filterbank share
-includes several stages still on ARM. A full filterbank offload would
-require a 512-point FFT, post-rotation, short blocks, sine and KBD windows,
-and persistent per-channel overlap state. The free program space after
-FLAC, MP3 and AAC pre-rotation is P:1E86–1FBF (314 words). Code overlays
-and transfer costs would need measurement before adding another stage.
+includes several stages still on ARM. The next filterbank steps are sine and KBD
+windowing and persistent per-channel overlap state. A performance gain
+also requires keeping intermediate values on the DSP. Moving scratch
+buffers between the processors after each operation is expensive.
 
 ## Vendored code
 
