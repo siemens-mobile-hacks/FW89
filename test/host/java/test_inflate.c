@@ -32,7 +32,29 @@ static void mixed_blocks(void) {
 		CHECK(!java_inflate(src, n, 12004, JAVA_DEFLATE));
 }
 
+/* A final fixed block covering the entire literal alphabet, including
+ * both sides of the transition from eight to nine bits. Huffman codes
+ * start with their most significant bit in the low bit of the stream. */
+static void fixed_literals(void) {
+	uint8_t src[272] = {3};
+	unsigned bit = 3;
+	for (unsigned c = 0; c < 256; c++) {
+		unsigned code = c < 144 ? 48 + c : 400 + c - 144;
+		for (int shift = c < 144 ? 7 : 8; shift >= 0; shift--, bit++)
+			src[bit / 8] |= ((code >> shift) & 1) << (bit % 8);
+	}
+	bit += 7; /* End of block is seven zero bits. */
+	uint8_t *raw = java_inflate(src, (bit + 7) / 8, 256, JAVA_DEFLATE);
+	CHECK(raw != NULL);
+	if (raw) {
+		for (int i = 0; i < 256; i++)
+			CHECK(raw[i] == i);
+		free(raw);
+	}
+}
+
 int main(void) {
+	fixed_literals();
 	mixed_blocks();
 	/* A filter byte and one RGBA pixel in a zlib stream. */
 	const uint8_t row[] = {0, 1, 2, 3, 4};

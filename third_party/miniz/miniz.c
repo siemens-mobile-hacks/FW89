@@ -2423,6 +2423,37 @@ extern "C"
     }                                                                                                                               \
     MZ_MACRO_END
 
+    /* FW89: All fixed codes fit in the lookup table. A byte prefix
+       resolves the 7 and 8 bit literals. Only 200..255 needs bit 9. */
+    static void tinfl_fixed_tables(tinfl_decompressor *r)
+    {
+        _Static_assert(TINFL_FAST_LOOKUP_BITS >= 9, "fixed codes must fit the lookup table");
+        static const mz_uint8 rev4[] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
+        mz_int16 *lit = r->m_look_up[0], *dist = r->m_look_up[1];
+        mz_uint i;
+        for (i = 0; i < 256; ++i)
+        {
+            mz_uint prefix = (rev4[i & 15] << 4) | rev4[i >> 4];
+            mz_uint code;
+            if (prefix < 48)
+                code = (7 << 9) + 256 + (prefix >> 1);
+            else if (prefix < 192)
+                code = (8 << 9) + prefix - 48;
+            else if (prefix < 200)
+                code = (8 << 9) + prefix + 88;
+            else
+                code = (9 << 9) + (prefix << 1) - 256;
+            lit[i] = (mz_int16)code;
+            lit[i + 256] = (mz_int16)(code + (prefix >= 200));
+        }
+        for (i = 0; i < 32; ++i)
+            dist[i] = (mz_int16)((5 << 9) + (rev4[i & 15] << 1) + (i >> 4));
+        for (i = 32; i < TINFL_FAST_LOOKUP_SIZE; i <<= 1)
+            TINFL_MEMCPY(dist + i, dist, i * sizeof(*dist));
+        for (i = 512; i < TINFL_FAST_LOOKUP_SIZE; i <<= 1)
+            TINFL_MEMCPY(lit + i, lit, i * sizeof(*lit));
+    }
+
     static void tinfl_clear_tree(tinfl_decompressor *r)
     {
         if (r->m_type == 0)
@@ -2544,28 +2575,14 @@ extern "C"
             }
             else
             {
-                if ((r->m_type == 1) && (r->m_table_sizes[2] == 1))
+                if (r->m_type == 1)
                 {
-                    /* FW89: skip the table construction loop. Stored blocks
-                       leave both tables intact, dynamic blocks reset size 2. */
-                    r->m_type = (mz_uint32)-1;
-                }
-                else if (r->m_type == 1)
-                {
-                    mz_uint8 *p = r->m_code_size_0;
-                    mz_uint i;
+                    /* FW89: Stored blocks leave both tables intact, dynamic
+                       blocks reset size 2. Skip the general construction loop. */
+                    if (r->m_table_sizes[2] != 1)
+                        tinfl_fixed_tables(r);
                     r->m_table_sizes[2] = 1;
-                    r->m_table_sizes[0] = 288;
-                    r->m_table_sizes[1] = 32;
-                    TINFL_MEMSET(r->m_code_size_1, 5, 32);
-                    for (i = 0; i <= 143; ++i)
-                        *p++ = 8;
-                    for (; i <= 255; ++i)
-                        *p++ = 9;
-                    for (; i <= 279; ++i)
-                        *p++ = 7;
-                    for (; i <= 287; ++i)
-                        *p++ = 8;
+                    r->m_type = (mz_uint32)-1;
                 }
                 else
                 {
