@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Acceptance run of the DSP FLAC decoder (T5.1d, doc/audiod-decoders.md "FLAC on the DSP").
 
-EL71 only: the S75 keeps the ARM decoder (doc/audiod-decoders.md says why). The fixtures are
+EL71 and E71 enable DSP FLAC. S75 and S68 keep the ARM decoder. The fixtures are
 test/fixtures/audio/gen.sh's FLAC streams and a 1 kHz sine at 44.1 kHz stereo, in /data/flac.
 The reference is dr_flac on the host (test/fixtures/audio/flac_pcm.py).
 
@@ -24,9 +24,9 @@ First instance, DSP decoders on:
 Second instance, /data/fw89-test.cfg with `audio.dsp_decoders = 0`:
   - "audiod: dsp decoders none", and the registry's choice is dr_flac with the host's hashes.
 
-  test/emu/flac_dsp_test.py [--base FULLFLASH] [--name N] [--no-build]
+  test/emu/flac_dsp_test.py [--board el71|e71] [--base FULLFLASH] [--name N] [--no-build]
 
-Exits 77 (skipped) without a fullflash. Report: build/el71-debug/flac-dsp-test/report.json.
+Exits 77 (skipped) without a fullflash. Report: build/<board>-debug/flac-dsp-test/report.json.
 """
 import argparse
 import hashlib
@@ -127,7 +127,7 @@ def flac_bps(path):
 def flash(a, data):
     """The image with DATA in /data, next to DATA; emu.py copies it when an instance starts."""
     out = data.with_name(f'{data.name}-flash.bin')
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', 'el71', '--debug',
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
          '--base', Path(a.base).resolve(), '--data-dir', data, '--no-samples', '--out', out])
     return out
 
@@ -135,12 +135,13 @@ def flash(a, data):
 # --- The phone --------------------------------------------------------------------------------
 
 class Phone:
-    def __init__(self, name):
+    def __init__(self, name, board='el71'):
         self.name = name
+        self.board = board
         self.log = ROOT / 'build/run' / name / 'serial.log'
 
     def start(self, image):
-        run(EMU + ['start', self.name, '--device', 'siemens-el71', '--flash', image, '--serial',
+        run(EMU + ['start', self.name, '--device', f'siemens-{self.board}', '--flash', image, '--serial',
                    '--wav'])
         return emu('wait', self.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180)
 
@@ -254,7 +255,7 @@ def check_hashes(ph, ref, backends, failures, label):
 
 
 def main_instance(a, image, ref, failures, report):
-    ph = Phone(f'{a.name}-on')
+    ph = Phone(f'{a.name}-on', a.board)
     try:
         if not ph.start(image):
             failures.append('on: no boot')
@@ -339,7 +340,7 @@ def analyse(wav, failures):
 
 
 def off_instance(a, image, ref, failures):
-    ph = Phone(f'{a.name}-off')
+    ph = Phone(f'{a.name}-off', a.board)
     try:
         if not ph.start(image):
             failures.append('off: no boot')
@@ -353,24 +354,25 @@ def off_instance(a, image, ref, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', default='el71', choices=['el71'], help='the EL71 only')
-    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_EL71)')
+    p.add_argument('--board', default='el71', choices=['el71', 'e71'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', default='dsp-flac-test', help='emulator instance prefix')
     p.add_argument('--no-build', action='store_true',
                    help='use the existing image and host tools (build/host)')
     a = p.parse_args()
-    a.base = a.base or os.environ.get('FW89_FULLFLASH_EL71')
+    key = f'FW89_FULLFLASH_{a.board.upper()}'
+    a.base = a.base or os.environ.get(key)
     if not a.base:
-        print('flac_dsp_test: skipped: set FW89_FULLFLASH_EL71 or --base')
+        print(f'flac_dsp_test: skipped: set {key} or --base')
         sys.exit(77)
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'el71', '--debug'])
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
         if not (HOST / 'CMakeCache.txt').exists():
             run(['cmake', '-S', ROOT / 'test/host', '-B', HOST], stdout=subprocess.DEVNULL)
         run(['cmake', '--build', HOST, '--target', 'pcmdec'], stdout=subprocess.DEVNULL)
     elif not PCMDEC.exists():
         sys.exit(f'flac_dsp_test: {PCMDEC.relative_to(ROOT)} is missing (--no-build)')
-    work = ROOT / 'build/el71-debug/flac-dsp-test'
+    work = ROOT / f'build/{a.board}-debug/flac-dsp-test'
     ref = fixtures(work)
     off = work / 'data-off'
     shutil.rmtree(off, ignore_errors=True)
@@ -384,8 +386,8 @@ def main():
         shutil.rmtree(off, ignore_errors=True)
     (work / 'report.json').write_text(json.dumps(report, indent=1))
     for f in failures:
-        print(f'FAIL el71: {f}')
-    print(f'{"PASS" if not failures else "FAIL"} el71: flac-dsp-test')
+        print(f'FAIL {a.board}: {f}')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: flac-dsp-test')
     sys.exit(1 if failures else 0)
 
 

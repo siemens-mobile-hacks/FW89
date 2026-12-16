@@ -131,3 +131,27 @@ DSP outputs in all three runs.
 All captures were continuous. Keeping 63 samples in DSP RAM between groups
 and transferring input from strided decoder buffers were separate trials.
 Neither consistently beat the 768-input calls with the original DSP kernel.
+
+## PCM feed reserve
+
+A separate development run paired the FLAC upload change with video playback
+from `0854a896`. FFmpeg decoded the FLAC track into the PCM feed. Its target
+lead of 150 ms on fast video gives the FIR fewer opportunities to run with
+the 200 ms reserve. Lower thresholds increased coverage but could cost frames.
+
+The table gives whole-phone busy milliseconds and frames presented by the UI.
+Each EL71 emulator clip contained nine seconds of 160×120 MPEG-4 at 30 fps
+and stereo 440 and 660 Hz tones. Memory timing and radio were on.
+
+| PCM rate | 200 ms | 125 ms | 75 ms |
+| --- | ---: | ---: | ---: |
+| 16 kHz | 9,109 / 214 | 8,862 / 208 | 8,954 / 212 |
+| 22.05 kHz | 9,089 / 220 | 8,798 / 219 | 8,651 / 201 |
+| 24 kHz | 9,251 / 216 | 8,958 / 200 | 8,899 / 211 |
+
+At 22.05 kHz the DSP processed 138,992, 622,104 and 785,624 output samples
+respectively. The 200 ms setting stays in use. The DSP PCM block counter
+reported zero underruns throughout. Checking the WAV still matters. On the
+first 16 kHz playback during network registration, one 20 ms window went
+silent at the default reserve. Both other default-reserve stereo clips had
+continuous tones.
