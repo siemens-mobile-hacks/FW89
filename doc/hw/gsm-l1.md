@@ -333,6 +333,27 @@ sample. Neither schedule handler establishes that it is safe to enable
 DSP monitor writes throughout an uplink block (see
 [DSP facts 14, 22 and 29](gsm-l1-dsp.md)).
 
+### Half-rate schedule selection
+
+A0BADC94 selects channel type 2 using the active channel's +1C byte.
+Zero selects the first schedule pair and nonzero the second. The phase
+lookup at A0CB9860 rounds the timeslot down to an even number. The same
++1C byte is written to TCH_26 PAR3 (DSP_1018 low halfword) by
+`dsp_start_tch26` at A0A74FDC. A0BAEEBC sets A8F43640 to 3 for type 2
+and 1 otherwise before starting the traffic channel. This identifies
+the role of PAR3 independently of the mode byte at +1F.
+
+Both schedule pairs span 104 frames. In each 26-frame period the
+per-burst handler A0BAD4D0 runs twelve times. The first schedule
+(A0C805C2) runs it on odd positions 1–11 and even positions 14–24.
+The second (A0C80762) is one frame later. The four associated
+A0BAE2C8 calls occur at position 13 or 0 respectively. In the paired
+prepare schedules (A0C80692 and A0C80832), the A0B1DD1E monitor
+exclusions are 23–24 for the first and 11–12 for the second. Collection
+skips the corresponding positions two frames later. A stock capture
+of the DSP command for an actual HR call on both subchannels is still
+needed to confirm [the mode mapping](gsm-l1-dsp.md).
+
 ## Open questions
 
 1. Decoder codes 21 and 22 and triggers 48 and 49 in the transmit window (fact 17): probably the
