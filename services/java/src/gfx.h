@@ -37,6 +37,12 @@ enum { GFX_OPAQUE = 0, GFX_BLEND = 1, GFX_MASKED = 2 };
 void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int32_t *src,
         int sp, int du, int dv, int alpha);
 
+/* A checked destination clip, starting at offset (ox,oy) in cells[first].
+   The sheet, cells and animated tile references are checked here. */
+bool gfx_tiles(int32_t *dst, int scan, const struct gfx_clip *c, const int32_t *src, int slen,
+        int sw, int mode, int tw, int th, const int32_t *cells, int count, int cols, int first,
+        const int32_t *tiles, int entries, int ox, int oy);
+
 /* As gfx_blit with a Nokia TYPE_USHORT format. False for unknown formats. */
 bool gfx_blit16(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const uint16_t *src,
         int sp, int du, int dv, int format);

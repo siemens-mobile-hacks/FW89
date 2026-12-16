@@ -102,6 +102,11 @@ public final class Native {
 	   0 opaque, 1 blended, 2 binary mask. False, with nothing drawn, when an index is outside src. */
 	public static native boolean blit(int[] dst, int scan, int x0, int y0, int x1, int y1,
 	        int[] src, int sp, int du, int dv, int alpha);
+	/* One visible rectangle of a tile map. Positive on success, zero to use the
+	   Java loop, negative for an invalid map that may already be partly drawn. */
+	public static native int tiles(int[] dst, int scan, int x0, int y0, int x1, int y1,
+	        int[] src, int sw, int mode, int tw, int th, int[] cells, int cols, int first,
+	        int[] tiles, int ox, int oy);
 	public static native boolean blit16(int[] dst, int scan, int x0, int y0, int x1, int y1,
 	        short[] src, int sp, int du, int dv, int format);
 	public static native void line(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x0,
