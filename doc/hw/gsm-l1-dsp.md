@@ -190,3 +190,54 @@ first grant was 3293 and first decoded uplink was 3302. Both had a first
 TN2 scheduling indication at 3215. These traces do not establish why
 the earlier run lost more initial grants. Count the nonempty DATA.ind
 records on the serving PCU when comparing new firmware.
+
+### Preparing and committing dynamic uplink data
+
+EL71 A0A6D01A `l1_build_pdch_slot_schedule` prepares 0x26 bytes at
+A8EF3BC8. For an uplink assignment at +0x15C with mode zero at +0x162
+it sets bits 0 and 2 at A8EF3BCE. For each selected slot in +0x161 it
+writes the assigned USF from +0x166+TN at A8EF3BE2 + 2 × (TN − base).
+A0A6D4CE `l1_install_pdch_slot_schedule` copies this to the active
+schedule at A8EF3A00 + 0x26 × index. The USF words then start at
+A8EF3A1A + 0x26 × index, as consumed by A0BAF468.
+
+A0B16A9A `l1_classify_pdch_uplink_slots` returns bit 2 of the schedule's
+word at +6 in its output at +0x10. For common data slots,
+A0BAF792 `l1_stage_pdch_uplink_records` gets candidates from A0DA2EE6
+`rlc_prepare_pdch_candidates`. With the flag clear it immediately
+commits the requested count through A0DA2F14 `rlc_commit_pdch_candidates`
+and selects the channels with A0B1FF72 `dsp_set_pdch_uplink_slot`.
+With bit 2 set it saves the candidate count at A8F43694 and omits
+both immediate steps. The data record itself still goes to A0B1FFF2.
+
+For this deferred path A0BAFACC `l1_filter_pdch_uplink_slots` tests
+each channel through A0B1FF84 `dsp_pdch_uplink_slot_enabled` (word
+0x56A + channel differs from FFFF). It intersects the result with the
+scheduled mask, excludes dedicated and special slots and saves the
+data mask at A8F43696. A0BAFDF2 `l1_commit_pdch_uplink_count` counts
+the set bits when candidates are pending, calls A0DA2F14 with that
+count and clears A8F43694. The selection words observed in fact 42
+do not by themselves establish which processor wrote each value.
+
+In the two-phase `usf2-packet` run the EL71 on ARFCN 512 acknowledged
+the assignment on TN7 at FN 3237. The first USF zero on TN2 at 3267
+reserved uplink 3271. PCU 0 missed 3271 and 3276, then decoded 3280.
+The S75 on ARFCN 517 acknowledged at 3280. PCU 1 also counted two
+misses before receiving 3323. Both first uplinks were 43 frames
+after acknowledgement. The first TN2 ticks were 13 frames late
+(3258 for 3245 and 3302 for 3289), yet both preceded the first USF
+grant. SieGSM requests a block for B + 13 using the USF decoded at B,
+explaining the initial two unused grants. A prefilled candidate would
+need the deferred commit semantics above to retain an ungranted block.
+
+The 104-frame pair at A0C82A4C links A0C813E8 and A0C814B8.
+The latter's entries 216 at positions 3 and 7 of each thirteen
+frames run handler 116 (A0BAF792) and 123 (A0BAFCC0). For dynamic
+uplink A0BAFCC0 schedules the TPU callback at tick 8000. A0BAFC02
+calls A0BAFACC. At position 12 entry 219 instead follows 116 with
+124 (A0BAFD58), calling the filter directly. In the first table
+entries 187, 191 and 193 at positions 0, 4 and 8 all contain 107
+(A0BAFDF2). Thus the selection is sampled during the staging frame,
+before the first transmit window for the candidate. In SieGSM the
+normal mid-frame handler follows tick 8000. The first block after
+the idle frame can check the mask directly at staging.

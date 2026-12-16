@@ -313,6 +313,18 @@ a new RACH at 2921, released block 2985 received at 3015 and obtained
 a usable reservation at 3150 after a RACH at 3074. The phone then
 activated its PDP context without a restart.
 
+#### Dynamic allocation checks
+
+The assignment now carries the allocated USF into the DSP before the
+first uplink data record. See [EL71 packet channel timing](hw/gsm-l1-dsp.md#pdch-assignment-and-usf-changes-on-el71).
+The 6341458 two-phase run matched each RACH reference to its immediate
+assignment. Both phones transmitted a TN7 request at 3150 and accepted
+TN2. EL71 acknowledged at 3237 and S75 at 3280. Each PCU missed the
+first two data opportunities and decoded the next one at 3280 and
+3323 respectively. S75 activated its PDP context. EL71 logged two
+channel establishment failures and an attach rejection with cause 20.
+The allocation check alone cannot establish PDP connectivity.
+
 #### One-phase assignment
 
 With SieGSM 9f89c8f and PCU debug logging, S75 RACH frame 3482 matched
@@ -394,6 +406,15 @@ update issued before the driver had returned to the serving cell on
 and retains the last cell for revocation. 7a62b8b also withholds the
 mask while synchronization is pending. The idle selection test covers
 the failed search and return with combined and noncombined CCCH.
+
+With 6341458 both phones passed the loaded TN2 and TN3 tests. S75
+received the new serial 16418 after grants at 21630 and 20253
+respectively. Its failed neighbour searches preceded these pages.
+In a separate TN3 repeat the test withheld the new bulletin until
+after RR release and a failed search on 512 at FN 30301. S75 read
+clean blocks at 31016, 31067, 31118 and 31169 and returned the new
+serial and text. The equivalent TN2 repeat stopped before paging.
+EL71 saw only empty headers and both BTSs restarted with clock errors.
 
 `gsmnet_cbch.py --no-build --sdcch8 --unreserved` sets zero reserved
 blocks and a nine-multiframe paging period on both cells. It checks
