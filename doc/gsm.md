@@ -6,10 +6,10 @@ This page records the implementation and its test evidence through
 still needed. Numbers in parentheses refer to the original gap IDs.
 Radio stack paths are relative to `third_party/siegsm`.
 
-Both EL71 and S75 debug images built with SieGSM `8d352e9`. All 36
-selected host checks passed. Both virtual phones passed the SIM message
-test. Call and network SMS results below identify the revisions tested.
-No physical handset was tested.
+Both EL71 and S75 debug images built with SieGSM `1541f1e`. Both virtual
+phones passed the SIM read and copy tests. The named sender test also
+passed on both boards. Call and network SMS results below identify the
+revisions tested. No physical handset was tested.
 
 ## Radio and calibration
 
@@ -82,6 +82,17 @@ generator with its initializer to avoid a zero-rate fade on release.
 `audiod.unit` reproduces the original idle release error.
 
 ### Receive path
+
+* SieGSM `7bcabc1` marks idle serving and neighbour samples consumed by
+  setting bit 15 and preserving the other bits. The signed scan reader
+  remains separate. The host DSP test checks all eight slots, repeated
+  reads and the no-signal value. All 41 selected host checks passed.
+  Both debug builds passed `cellmon_test.py --no-build` on the two-cell
+  network. EL71 and S75 reported serving ARFCN 512 and neighbour 517.
+  These tests verify the reported cells. Absolute levels still need RF
+  calibration.
+  [DSP fact 14](hw/gsm-l1-dsp.md) covers the EL71 reader. Dedicated
+  neighbour scheduling remains open under gap 7.
 
 * The bridge maps failed CCH decodes to the layer 23 loss value 2 and excludes
   them from cached system information. Packet blocks with invalid CRC no longer
