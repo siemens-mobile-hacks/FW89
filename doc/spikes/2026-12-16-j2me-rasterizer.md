@@ -368,3 +368,52 @@ scanlines, the four stock frame hashes and the separate lit scene.
 Narrower edge division, avoiding a modulo in winding calculation and
 early rejection of narrow triangles did not yield consistent gains
 across scenes. Those trials were dropped.
+
+## Vector searches and scene traversal
+
+Another working game, 3D Golden Warrior (`6d73c0fac775`), spent much of
+its dungeon time in the interpreter. In a private profiling build, 42
+sampled interpreted methods were the synchronized Vector.indexOf loop.
+A separate counter showed repeated Object3D.find calls that visited 95,
+118 and sometimes over 150 nodes each. The counters were removed for
+timing.
+
+8a54af51 keeps the synchronized public entry in the interpreter and
+moves the unchanged loop to a private Java helper eligible for JIT
+compilation. The caller holds the same monitor across every equals call.
+The helper still reads the current element count and array after callbacks.
+A custom MIDlet searched a vector of 128 distinct objects 2,400 times
+per cell, first pass and warm pass, with memory timing on.
+
+| EL71 image | Last element ms | Absent null ms | First element ms | Total ms |
+| --- | --- | --- | --- | ---: |
+| `60281ad3d1c2` | 450 / 400 | 270 / 270 | 10 / 10 | 1410 |
+| `3d4df9363372` | 160 / 100 | 60 / 60 | 10 / 10 | 400 |
+
+The same probe required a worker adding an element to block during
+equals and finish after the search. Other callbacks threw an exception,
+cleared the vector and waited on its monitor, or forced GC and performed
+nested lookups. Negative starting indexes still threw. Both runs passed.
+The two images were the same size.
+
+A second MIDlet searched for the last of 128 groups with two cameras
+each, three searches per pass. It also animated this tree ten times.
+bd4f744f removes the temporary Vector from counting and filling direct
+references. It still checks array capacity before writing, and keeps
+public getReferences overrides in the path for both animate and find.
+A JNI host check exercises a cyclic subclass reference and a short
+destination. Values below are warm passes in phone milliseconds.
+
+| Variant | Search ms | Animate ms |
+| --- | ---: | ---: |
+| Control | 350 | 50 |
+| VM helper | 80 | 50 |
+| Direct references and a Hashtable in find, without VM helper | 180 | 10 |
+| Direct references and a private visited array, without VM helper | 70 | 10 |
+| Direct references with VM helper and ordinary Vector | 80 | 10 |
+
+The extra visited structures provided little over the VM fix. Keeping
+the original Vector also preserves its comparison order and equals
+dispatch for custom subclasses. The trials with direct references
+included a binary loader experiment. The measured tree was constructed
+in Java without the loader. All runs produced the same checksum.
