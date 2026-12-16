@@ -85,6 +85,9 @@ HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c bt_uart.c
 CHIP_CSRCS += platform_bt.c
 ifeq ($(CONFIG_NET_TUN),y)
 CHIP_CSRCS += pan_net.c
+ifeq ($(CONFIG_NETUTILS_DROPBEAR),y)
+CHIP_CSRCS += ssh.c
+endif
 endif
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_chip.c w2182_seq.c
 HAL_CSRCS += tpu.c rf.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c

@@ -7,6 +7,7 @@
 #include <assert.h>
 #include <bluetooth/service.h>
 #include <unistd.h>
+#include <platform/ssh.h>
 #include <errno.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -16,6 +17,16 @@ static const char *model = "s66";
 static atomic_int mode, closed;
 static uint8_t buf[4096];
 static atomic_int online;
+static bool ssh;
+
+bool platform_ssh_running(void) { return ssh; }
+void platform_ssh_stop(void) { ssh = false; }
+int platform_ssh_start(const char *ip, const char *password) {
+	assert(!strcmp(ip, "192.168.44.2") && strlen(password) == 12);
+	ssh = true;
+	return 0;
+}
+
 int bt_pan_start(const uint8_t local[6], const uint8_t remote[6], uint16_t mtu) {
 	assert(local[0] == 1 && remote[0] == 10 && mtu == 1691);
 	online = 1;
@@ -238,7 +249,11 @@ int main(void) {
 	assert(!online);
 	assert(!fw89_bluetooth_connect(peer, "0123"));
 	wait_link(FW89_BT_CONNECTED);
+	assert(fw89_bluetooth_ssh("123") == -EINVAL);
+	assert(!fw89_bluetooth_ssh("123456789012"));
+	assert(wait_link(FW89_BT_CONNECTED).ssh);
 	bluetooth_shutdown();
+	assert(!ssh);
 	wait_for(FW89_BT_OFF);
 	bluetooth_restore();
 	assert(!strcmp(wait_link(FW89_BT_CONNECTED).peer, peer));

@@ -8,6 +8,7 @@ target_include_directories(test_bluetooth PRIVATE "${FW89_ROOT}/sdk/include"
 target_compile_definitions(test_bluetooth PRIVATE _POSIX_C_SOURCE=200809L FW89_SDK_BLUETOOTH PAN_FILE="test-pan.bin")
 target_compile_options(test_bluetooth PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 target_link_libraries(test_bluetooth PRIVATE pthread fw89_safefile)
+target_link_options(test_bluetooth PRIVATE -fsanitize=address,undefined)
 add_test(NAME bluetooth.controller COMMAND test_bluetooth)
 
 add_executable(test_bluetooth_pan test_pan.c "${FW89_ROOT}/services/bluetooth/src/pan.c")

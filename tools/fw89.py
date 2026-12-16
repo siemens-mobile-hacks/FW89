@@ -376,6 +376,17 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
         check_export_symlinks(tree)
         configure = False
 
+    if cfg.startswith('fw89'):
+        rev = '54ef47adf8c99b422be6a8f694f2866e62f88b9e'
+        package = tree / 'apps/netutils/dropbear' / (rev + '.zip')
+        if not package.exists():
+            run(['curl', '-fsSL', f'https://codeload.github.com/mkj/dropbear/zip/{rev}',
+                 '-o', str(package)])
+        if hashlib.sha256(package.read_bytes()).hexdigest() != \
+                'baa6bf5a15d5002aae9fa2b084f5c9cd9801b8d8e3c59d09f87daba4a9f4279a':
+            package.unlink()
+            raise BuildError('Dropbear archive checksum mismatch')
+
     fw89 = tree / 'fw89'
     for dest, src in nuttx_sources(gen).items():
         manifest = {'os/nuttx': 'os', 'bsp/lib/gen': 'bsp'}.get(dest, dest)

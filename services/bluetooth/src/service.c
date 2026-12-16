@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* One worker owns H4 from reset through power-down. UI calls only touch the snapshot. */
 #include "link.h"
+#include <platform/ssh.h>
 #include <safefile/safefile.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -108,6 +109,7 @@ bool bluetooth_supported(void) {
 
 void bluetooth_status(struct bluetooth_status *out) {
 	pthread_mutex_lock(&lock);
+	snapshot.ssh = platform_ssh_running();
 	*out = snapshot;
 	pthread_mutex_unlock(&lock);
 }
@@ -393,6 +395,7 @@ static void *worker(void *arg) {
 			if (pending()) {
 				int result = bt_link_run(&request);
 				pthread_mutex_lock(&lock);
+				platform_ssh_stop();
 				request.bonded = false;
 				memset(request.key, 0, sizeof(request.key));
 				memset(request.pin, 0, sizeof(request.pin));
@@ -538,6 +541,22 @@ int bluetooth_connect(const char *addr, const char *pin) {
 			break;
 		}
 	}
+	pthread_mutex_unlock(&lock);
+	return rc;
+}
+
+int bluetooth_ssh(const char *password) {
+	if (password && (strlen(password) < 12 || strlen(password) > 16 ||
+	        strspn(password, "0123456789") != strlen(password)))
+		return -EINVAL;
+	pthread_mutex_lock(&lock);
+	int rc = 0;
+	if (!password)
+		platform_ssh_stop();
+	else if (snapshot.state != BT_READY || snapshot.link != BT_CONNECTED || !snapshot.ip[0])
+		rc = -ENOTCONN;
+	else
+		rc = platform_ssh_start(snapshot.ip, password);
 	pthread_mutex_unlock(&lock);
 	return rc;
 }

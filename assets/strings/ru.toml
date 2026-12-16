@@ -370,6 +370,10 @@ events = "События"
 events_sub = "Батарея и карта"
 
 [settings]
+ssh = "Сервер SSH"
+ssh_info = "Доступ к консоли до отключения."
+ssh_code = "Пароль (12–16 цифр)"
+ssh_running = "Логин fw89, порт 2222"
 bt_pin = "PIN Bluetooth"
 bt_android = "Включите Bluetooth-модем на Android."
 bt_code = "Придумайте PIN и введите его на обоих телефонах."
