@@ -3,7 +3,7 @@
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
 key center
-key center
+key 6
 expect terminal/console
 type 22231                  # cd and a space
 key star

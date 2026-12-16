@@ -18,7 +18,7 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
   2. After a system reset: CLOCK_REALTIME is the RTC's counter again and FW89 never wrote the
      counter at start (it keeps the time; the emulator itself reseeds the counter at reset,
      doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off during playback
-     (a built-in sample playing, D37): END on the idle screen opens its menu and the centre key
+     (a generated test track playing): END on the idle screen opens its menu and the centre key
      chooses Switch off (doc/ui/README.md, "power-menu"), the shutdown screen's steps "Stopping audio" (the UI stops audiod) and "Saving files", the UI's request
      to powerd, "powerd: sync" and "power: off" on the console, no assertion, on the EL71 the
      JBT6K71's stock off ramp (DISPLAY_CONTROL F7EE..0010 with its waits) and its reset held low
@@ -70,7 +70,7 @@ LEASE_S = 2.0
 FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US
 SHORT_MS = 120
 BOOTED = re.compile(rb'fw89_main: dsp -?\d+\r?\n')
-# Two built-in samples (assets/samples), about 13 s each: still playing when the switch-off comes.
+# Two generated fixtures, about 13 s each: still playing when the switch-off comes.
 SONG, NEXT = '/data/music/samples/03-spring-sea.flac', '/data/music/samples/01-morning-waltz.mp3'
 CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed')
 
@@ -425,12 +425,16 @@ def main():
     out = ROOT / 'build' / f'{a.board}-debug'
     if not a.no_build:
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
-    # The built-in samples (fw89.py flash's default) and UI traces from the start.
+    # The generated fixtures (fw89.py flash's default) and UI traces from the start.
     data = out / 'power-test-data'
     shutil.rmtree(data, ignore_errors=True)
     data.mkdir()
     (data / 'fw89-test.cfg').write_text('trace=1\n')
     flash = out / 'flash-test-power.bin'
+    audio_dir = data
+    tracks = audio_dir / 'music/samples'
+    run([sys.executable, ROOT / 'tools/samples/gen.py', '--out', tracks])
+    (tracks / 'PROVENANCE').unlink()
     run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
          '--base', str(Path(base).resolve()), '--data-dir', data, '--out', flash])
     name = a.name or f'power-test-{a.board}'

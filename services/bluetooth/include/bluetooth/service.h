@@ -37,6 +37,7 @@ struct bluetooth_status {
 	char peer[18];
 	int link_error;
 	char ip[16];
+	bool ssh;
 };
 
 bool bluetooth_supported(void);
@@ -45,4 +46,8 @@ int bluetooth_enable(bool on);
 int bluetooth_discover(void);
 int bluetooth_connect(const char *address, const char *pin);
 int bluetooth_disconnect(void);
+void bluetooth_restore(void);
 void bluetooth_shutdown(void);
+
+/* NULL stops the server. */
+int bluetooth_ssh(const char *password);

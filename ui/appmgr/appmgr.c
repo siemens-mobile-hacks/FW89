@@ -13,6 +13,7 @@
 #include <fw89/bus.h>
 #include <fw89/device.h>
 #include <fw89/media.h>
+#include <fw89/sim_menu.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
@@ -32,6 +33,7 @@ static struct fw89_app apps[APP_MAX];
 static unsigned napps;
 /* The apps the main menu lists (indexes into apps), without the menu_hidden ones. */
 static unsigned menu_apps[APP_MAX], nmenu;
+static bool other_open;
 static fw89_screen *home_s, *menu_s, *sw_s;
 static struct fw89_app *fg; /* the app in front, or NULL for the system screens */
 static bool menu_open, sw_open;
@@ -581,9 +583,8 @@ static void home_widget(lv_obj_t *c) {
 	} else {
 		lv_obj_set_style_pad_row(wg, 0, 0);
 		ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr("ui.nothing_playing"));
-		ui_label(wg, UI_T_CAPTION, UI_C_TEXT2,
-		        ui_tr(fw89_media_count(FW89_MV_SONGS, FW89_MEDIA_NONE) ? "ui.up_plays_all"
-		                                                               : "ui.no_music"));
+		if (!fw89_media_count(FW89_MV_SONGS, FW89_MEDIA_NONE))
+			ui_label(wg, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.no_music"));
 	}
 	lv_free(song);
 }
@@ -769,6 +770,7 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	switch (k->role) {
 		case FW89_ROLE_CENTER:
+			other_open = false;
 			menu_open = true;
 			show_front();
 			return true;
@@ -778,9 +780,6 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 			                      (S66_RAM_UI ? "j2me" : "music") : "files");
 			if (a)
 				user_open(a);
-			return true;
-		case FW89_ROLE_UP:
-			media_toggle(false);
 			return true;
 		case FW89_ROLE_LEFT:
 			fw89_media_prev();
@@ -860,8 +859,131 @@ bool ui_static_launcher(const fw89_screen *s) {
 	return (S66_RAM_UI || UI_SHELL_ONLY) && s == menu_s;
 }
 
+static const char *const grid[12] = {
+        NULL, "developer", "browser",
+        NULL, "messages", "terminal",
+        "j2me", "music", NULL,
+        NULL, "files", "settings",
+};
+enum { OTHER = 9 };
+static unsigned selected = 4;
+
+static struct fw89_app *slot(unsigned i) {
+	return grid[i] ? app_by_id(grid[i]) : NULL;
+}
+
+static void grid_body(fw89_screen *s, lv_obj_t *body) {
+	int w = UI_SCREEN_W / 3, h = ui_body_height(s) / 4;
+	for (unsigned i = 0; i < 12; i++) {
+		struct fw89_app *a = slot(i);
+		bool focus = selected == i;
+		lv_obj_t *tile = ui_box(body);
+		lv_obj_set_size(tile, w - 4, h - 4);
+		lv_obj_set_pos(tile, (i % 3) * w + 2, (i / 3) * h + 2);
+		lv_obj_set_style_radius(tile, 5, 0);
+		ui_set_bg(tile, focus ? UI_C_ACCENT : UI_C_ACCENT_SOFT, LV_OPA_COVER);
+		if (a || i == OTHER) {
+			lv_obj_t *icon = ui_icon(tile,
+			        (a ? a->def->icon : FW89_ICON_SQUARES_FOUR) | FW89_ICON_FILL,
+			        UI_IS_MENU, focus ? UI_C_ON_ACCENT : UI_C_ACCENT);
+			lv_obj_center(icon);
+		}
+	}
+}
+
+static bool in_grid(const char *id) {
+	for (unsigned i = 0; i < 12; i++)
+		if (grid[i] && !strcmp(id, grid[i]))
+			return true;
+	return false;
+}
+
+static void collect_other(void) {
+	nmenu = 0;
+	for (unsigned i = 0; i < napps; i++) {
+		const char *id = apps[i].def->id;
+		if ((apps[i].def->menu_hidden && strcmp(id, "about")) || in_grid(id) ||
+		        !strcmp(id, "hello") || !strcmp(id, "uidemo"))
+			continue;
+		if (!strcmp(id, "simmenu")) {
+			struct fw89_sim_menu *m = NULL;
+			int count = fw89_sim_menu_open(&m);
+			if (m)
+				fw89_sim_menu_close(m);
+			if (count <= 0)
+				continue;
+		}
+		menu_apps[nmenu++] = i;
+	}
+}
+
+static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
+	bool press = k->type == FW89_KEY_PRESS;
+	if (!press && k->type != FW89_KEY_REPEAT)
+		return false;
+	if (other_open) {
+		if (!press || k->role != FW89_ROLE_SOFT_RIGHT)
+			return false;
+		other_open = false;
+		fw89_screen_rebuild(s);
+		return true;
+	}
+	int d = fw89_key_digit(k);
+	unsigned i = selected;
+	if (d >= 0)
+		i = d ? (unsigned)d - 1 : 10;
+	else if (k->code == FW89_KC_STAR)
+		i = OTHER;
+	else if (k->code == FW89_KC_HASH)
+		i = 11;
+	else if (k->role != FW89_ROLE_CENTER) {
+		int step;
+		switch (k->role) {
+			case FW89_ROLE_UP: step = 9; break;
+			case FW89_ROLE_DOWN: step = 3; break;
+			case FW89_ROLE_LEFT: step = 11; break;
+			case FW89_ROLE_RIGHT: step = 1; break;
+			default: return false;
+		}
+		for (unsigned tries = 0; tries < 12; tries++) {
+			i = (i + step) % 12;
+			if (slot(i) || i == OTHER)
+				break;
+		}
+		selected = i;
+		fw89_screen_rebuild(s);
+		return true;
+	}
+	if (press && i == OTHER) {
+		selected = i;
+		other_open = true;
+		collect_other();
+		s->list.focus = s->list.scroll = 0;
+		fw89_screen_rebuild(s);
+	} else if (press && slot(i)) {
+		selected = i;
+		user_open(slot(i));
+	}
+	return true;
+}
+
 static void menu_build(fw89_screen *s) {
-	fw89_title(s, ui_tr("ui.menu"));
+	if (!other_open) {
+		if (!slot(selected) && selected != OTHER) {
+			selected = 0;
+			while (selected < OTHER && !slot(selected))
+				selected++;
+		}
+		struct fw89_app *a = slot(selected);
+		const char *name = selected == OTHER ? "ui.menu_other" : !a ? "ui.menu" :
+		        selected == 7 ? "ui.mediaplayer" : selected == 10 ? "ui.explorer" : a->def->name;
+		fw89_title(s, ui_tr(name));
+		s->body = UI_BODY_CUSTOM;
+		s->custom = grid_body;
+		fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
+		return;
+	}
+	fw89_title(s, ui_tr("ui.menu_other"));
 	if (!nmenu && !pin_row()) {
 		fw89_empty(s, FW89_ICON_SQUARES_FOUR, ui_tr("ui.no_apps_installed"), NULL);
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
@@ -886,7 +1008,7 @@ static void menu_activate(fw89_screen *s, unsigned row) {
 }
 
 static const struct fw89_screen_def menu_def = {
-        .id = "menu", .build = menu_build, .activate = menu_activate};
+        .id = "menu", .build = menu_build, .key = menu_key, .activate = menu_activate};
 
 /* --- App switcher --------------------------------------------------------------------------- */
 

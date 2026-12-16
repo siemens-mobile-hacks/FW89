@@ -293,6 +293,10 @@ void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t
 		const uint8_t *pu = s->u + m->row_c[y], *pv = s->v + m->row_c[y];
 		const int32_t *ay = m->along_y, *ac = m->along_c;
 		uint16_t *o = dst + (size_t)y * stride;
+		if (y && m->row_y[y] == m->row_y[y - 1] && m->row_c[y] == m->row_c[y - 1]) {
+			memcpy(o, o - stride, (size_t)m->dw * sizeof(*o));
+			continue;
+		}
 		int x = 0, n = m->dw;
 
 		if (((uintptr_t)o & 2) && n > 0) {
@@ -342,8 +346,21 @@ void vscale_run_vuy(
 		const uint8_t *pu = s->u + m->row_c[y], *pv = s->v + m->row_c[y];
 		const int32_t *ay = m->along_y, *ac = m->along_c;
 		uint32_t *o = dst + (size_t)y * stride;
+		if (y && m->row_y[y] == m->row_y[y - 1] && m->row_c[y] == m->row_c[y - 1]) {
+			memcpy(o, o - stride, (size_t)m->dw * sizeof(*o));
+			continue;
+		}
 
-		for (int x = 0; x < m->dw; x++) {
+		/* Native-width 4:2:0 and 4:2:2 share chroma across each pair. */
+		int x = 0;
+		if (!m->turns && m->dw == m->sw && m->cx == 1) {
+			for (; x + 1 < m->dw; x += 2) {
+				uint32_t uv = (uint32_t)pu[x / 2] << 8 | pv[x / 2];
+				o[x] = (uint32_t)py[x] << 16 | uv;
+				o[x + 1] = (uint32_t)py[x + 1] << 16 | uv;
+			}
+		}
+		for (; x < m->dw; x++) {
 			int c = ac[x];
 			o[x] = (uint32_t)py[ay[x]] << 16 | (uint32_t)pu[c] << 8 | pv[c];
 		}

@@ -92,6 +92,9 @@ the packet mode).
 | 48 | `dsp_take_pdch_dl_status` marks the record read with status bit 15. It accepts status zero for all schemes and also normalizes status 1 at coding word 0 and status 2 at coding word 3 to success. | el71 | Ghidra A0B2023A called at A0BB01E6 and A0B17BA4 | verified |
 
 | 49 | The stock frame callback checks TPU_COUNTER after preprocessing and callbacks against 2166 ticks. INT1 samples the counter on entry and flags a wrap below the programmed INT1 or a delay over 900 ticks. Schedule commit checks that COUNTER + 100 does not exceed OVERFLOW. The comparisons are strict. FW89 counts violations at the corresponding callbacks and before publishing a window. | el71 | Ghidra tpu_frame_irq_callback A0984EAE, tpu_int1_irq_handler A0984E2E, tpu_frame_schedule_commit A0984836 | verified |
+| 50 | `dsp_start_tch26` reads the mode at offset 0x1F of the active channel (pointer A8EF443C). At A0C6B4B6 the entries at indices 1 and 2 select CHT 1 and 2. Both follow the same non-AMR command layout with the AMR parameter words zero. Only CHT 3 or 10 uses active-channel offsets 0x27 and 0x28. The working FR trace identifies CHT 1 (fact 34). The EFR choice CHT 2 from the [audit](../research/gsm-gap-list.md#stock-coverage-audit-2026-12-15) ran in both directions with mode 33 and normal releases on gsmnet (2026-12-16). | el71 | Ghidra A0A74FDC, A0C6B4B6 and A0BAEF42 | layout verified |
+| 51 | Word 0xDA at F60011B4. `dsp_cch_crc_ok` (A0A75A2A) checks bit 1 clear. On failure the receive path at A0A6F566 calls `dsp_cch_crc_failed` (A0A75A36), which checks bits 1:0 for 2. A failed block is distinct from the consumed state 3 set by `dsp_cch_mark_taken` (A0A75A52). `dsp_cch_set_status` (A0A75A60) and `dsp_cch_replace_status` (A0A75ACA) preserve bits 7:4. `dsp_cch_status4_ready` (A0A75A6E) and `dsp_cch_status8_ready` (A0A75A8A) check the low nibble and COM_STATUS bit 5 clear. Also `dsp_cch_status_high_nibble` A0A75AA6, `dsp_cch_status_zero_or_one` A0A75AB6 and `dsp_cch_get_status` A0A760C8 read this word. | el71 | Ghidra, addresses in row | verified |
+| 52 | `dsp_facch_block_ready` (A0A75C3E) checks word 0x141 nonzero and word 0x143 equal to 0 or 1. `dsp_sacch_block_ready` (A0A75C9E) checks 0 or 1 at 0x151 plus 14 words per index. `dsp_facch_mark_taken` (A0A75C6E) and `dsp_sacch_mark_taken` (A0A75CBC) write 3 to those status words. At A0BAE070 `l1_take_facch_result` also tests `dsp_facch_block_failed` (A0A75C58, presence set and status 2), increments A8EF4608 on failure and acknowledges without copying the payload. | el71 | Ghidra and fact 36 | verified |
 
 ## Sequence
 
@@ -121,18 +124,17 @@ the packet mode).
 
 9. A traffic channel (`platform/gsm-l1/l1_tch.c`): DM_EST_REQ with chan_nr 0x08 | tn, BB_OFF, then
    TCH_26 (fact 34) in a frame interrupt, with the frame moved onto the timeslot
-   ([gsm-l1.md](gsm-l1.md) fact 23). Every frame: the window, the downlink FACCH status word 0x141
-   at the mid-frame interrupt (fact 36), the SACCH's 0x151 in the frames after its block. Uplink: a
+   ([gsm-l1.md](gsm-l1.md) fact 23). Every frame: the window, the FACCH presence flag 0x141 and status 0x143
+   at the mid-frame interrupt (facts 36, 52), the SACCH's 0x151 in the frames after its block. Uplink: a
    FACCH block into 0x11D-0x128 and 0x11C = 1, confirmed eight frames later; the SACCH block (its
    L1 header from layer23) into 0x129-0x134 in the frame before its first. IDLE and the frame back
-   on a release. Ciphering on the traffic channel (fact 44: the stock's TCH_26 wrapper also sends CIPH 0xFFFF; FW89 no longer
-passes the algorithm there) is not verified: ciphered calls fail before the traffic channel (gap 1). EFR and
-AMR channels (other CHT values) are not done.
+   on a release. A5/1 calls with FR and EFR have reached normal release in both
+   directions (facts 44 and 50). AMR remains unimplemented.
 
 ## Open questions
 
 1. The packet mode (facts 38–43, 47–48) handles CS-1 through CS-4 on one timeslot.
-   CS-1 and CS-2 have run on gsmnet. CS-3 and CS-4 have host coverage. Open: EGPRS (the
+   CS-1, CS-2 and CS-4 uplinks have run on gsmnet. CS-3 has host coverage. Open: EGPRS (the
    coding word's other values, the records at 0x432), several timeslots (channels 1–3), the
    access burst records (types 4 and 5) on the PACCH, what words 0x42A–0x431 and 0x247 are,
    and what +0 of the downlink record holds.

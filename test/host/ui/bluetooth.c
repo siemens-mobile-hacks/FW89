@@ -97,3 +97,11 @@ int __wrap_fw89_bluetooth_disconnect(void) {
 	started = fw89_ms();
 	return 0;
 }
+
+int __wrap_fw89_bluetooth_ssh(const char *password) {
+	if (radio.link != FW89_BT_CONNECTED ||
+	        (password && strcmp(password, "123456789012")))
+		abort();
+	radio.ssh = password != NULL;
+	return 0;
+}

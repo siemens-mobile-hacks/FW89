@@ -64,3 +64,12 @@ int fw89_bluetooth_disconnect(void) {
 	return -ENOTSUP;
 #endif
 }
+
+int fw89_bluetooth_ssh(const char *password) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_ssh(password);
+#else
+	(void)password;
+	return -ENOTSUP;
+#endif
+}

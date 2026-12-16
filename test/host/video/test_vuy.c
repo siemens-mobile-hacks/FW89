@@ -66,6 +66,13 @@ static void test_packing(int sw, int sh, int cy, int dw, int dh, int turns) {
 	CHECK(vscale_map(&m, &s, dw, dh, turns), "map");
 	vscale_run(&m, &s, rgb, dw);
 	vscale_run_vuy(&m, &s, vuy, dw);
+	for (int row = 0; row < dh; row++) {
+		for (int x = 0; x < dw; x++) {
+			int l = m.row_y[row] + m.along_y[x], c = m.row_c[row] + m.along_c[x];
+			uint32_t want = (uint32_t)y[l] << 16 | (uint32_t)u[c] << 8 | v[c];
+			CHECK(vuy[row * dw + x] == want, "VUY at %d,%d", x, row);
+		}
+	}
 	vscale_vuy_to_rgb565(vuy, dw * dh, back);
 	CHECK(!memcmp(rgb, back, (size_t)dw * dh * 2), "%dx%d -> %dx%d turns %d: CPU from VUY differs",
 	        sw, sh, dw, dh, turns);
@@ -201,6 +208,7 @@ int main(void) {
 	}
 	test_packing(176, 144, 1, 240, 196, 0); /* the stock's case, up */
 	test_packing(240, 180, 1, 240, 180, 0);
+	test_packing(175, 143, 0, 175, 201, 0);
 	test_packing(640, 480, 1, 240, 180, 0); /* down */
 	test_packing(240, 180, 1, 240, 320, 1); /* full screen, turned */
 	test_packing(176, 144, 0, 132, 108, 1); /* 4:2:2 */

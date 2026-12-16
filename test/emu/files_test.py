@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Acceptance run of the Files app (doc/tasks/T6.2-file-manager.md) on the phone as built: the
-debug image (tools/fw89.py flash, with the built-in samples in /data/music/samples) and a 128 MiB
+debug image and a 128 MiB
 FAT32 card image made here (make_card: Latin, Cyrillic, CJK and Hangul names, WAV songs, fixed
 dates).
 
@@ -55,7 +55,6 @@ CARD_MIB = 128
 DATE = calendar.timegm((2026, 12, 6, 12, 0, 0))
 SLOT = '/machine/peripheral/SD_SLOT'
 PAUSE = '/data/apps/files.pause'
-SAMPLES = 6
 
 # (path, kind, size or seconds): wav songs are tones of that many seconds at 16 kHz mono (32 KB a
 # second); 'dat' files are that many pseudo-random bytes.
@@ -364,7 +363,7 @@ def main():
                 '--base', Path(base).resolve(), '--out', flash])
     card = work / 'card.img'
     manifest = make_card(card)
-    songs = SAMPLES + sum(1 for r in manifest if r.endswith('.wav'))
+    songs = sum(1 for r in manifest if r.endswith('.wav'))
     run = Run(a, name, manifest)
     try:
         if not start(name, a.board, flash, card):

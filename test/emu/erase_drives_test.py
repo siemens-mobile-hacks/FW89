@@ -72,7 +72,7 @@ def booted(phone, start, label):
 def full_path(board):
     """Phone memory, Memory card (a phone with a slot), Rescan music, Erase drives."""
     card = tomllib.loads((ROOT / f'boards/{board}.toml').read_text()).get('card', {}).get('slot', True)
-    return ['center', 'up', 'center', '6'] + ['down'] * (3 if card else 2) + ['center']
+    return ['center', 'hash', '6'] + ['down'] * (3 if card else 2) + ['center']
 
 
 def open_erase(phone, keys):

@@ -28,7 +28,7 @@ Each one starts the network itself and must run alone (the network's ports are f
 | # | Gap | Where | Done means | State |
 |---|---|---|---|---|
 | 1 | The traffic channel is always started unciphered: `TCH_26` is sent with CIPH 0 whatever the channel's algorithm. On a network that ciphers (nearly all), the FACCH after the assignment is discarded and every call fails at the assignment. | `platform/gsm-l1/l1_tch.c:122,126` (`l1_dsp_tch26(l1.dm_tsc, 0, …)`) | An A5/1 call between two FW89 phones on the Osmocom network (`--a5 1`) connects, carries FACCH and SACCH and clears | see §Results |
-| 2 | The channel mode is dropped: `L1CTL_TCH_MODE_REQ` is answered without being passed on, so EFR and AMR channels run as FR (CHT 1) | `src/l1.c:1106-1112` | A call on `--codecs efr,fr` and on `--codecs amr,fr` connects with the BSC's channel mode | open |
+| 2 | FR and EFR reach TCH_26 on assignment and mode changes. The mobile does not advertise AMR. | siegsm d9f0371 | `gsmnet_cipher.py --no-build --packet --calls --codecs efr,fr` negotiated mode 33 on both phones in both directions. Each call sustained 728 frames, ended with cause 16 and had zero reported bad blocks. Audio content remains unverified. | EFR fixed, AMR blocked by gap 16 |
 | 3 | Fixed SDCCH, TCH/F and packet assignments select the assigned carrier for RX, TX, gain, ramp and monitor. RACH and common channels keep the BCCH. | siegsm a985931 | test_l1_pdch covers the BCCH fallback, explicit ARFCN 0 and cross-band selection. The local cells use one carrier each. | partial, hopping and DM_FREQ_REQ remain open |
 | 4 | AFC is set once per search and never tracked | `l1_sched.c:87-91`; `l1_sync.c:271,352` | A bounded correction of AFCVAL from the FCCH error, logged | hardware only for the effect ([afc-no-effect](../emu-gaps/2026-12-06-afc-no-effect.md)); open |
 | 5 | Frame timing after the SCH ignores the equaliser position | `l1_sync.c:334-340` | The long frame after the SCH is `0x1ADB + eq_pos − reference` (stock A0A6BC22) | see §Results |
@@ -48,8 +48,8 @@ Each one starts the network itself and must run alone (the network's ports are f
 |---|---|---|---|---|
 | 15 | Speech: the emulator's microphone is silent, so no call carries sound | – | – | blocked in the emulator ([microphone-input-silent](../emu-gaps/2026-12-06-microphone-input-silent.md)); the physical microphone and earpiece need the owner |
 | 16 | AMR calls drop in the emulator on the stock phones too | – | – | blocked in the emulator ([amr-call-radio-link-timeout](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)) |
-| 17 | Channel mode modify and reassignment to another timeslot are written, not exercised | `l1_sched.c:205-219`, `l1_tch.c:117-143` | A test in which the network does both | open (the local network's calls don't) |
-| 18 | SMS: no EF-SMS, multipart, delivery reports, alphanumeric senders | telephony-plan.md §G3 | – | open (by design for now) |
+| 17 | TCH reassignment used the requested slot when undoing the old offset. L1 now tracks the applied slot through release and cancels pending restarts on shutdown. | `l1_tch.c`, `test_l1_tch` | The host test failed before the fix on a move from TN2 to TN5. It now passes that move, same-slot restart, cancellation and immediate shutdown. | partial, live in-call reassignment untested |
+| 18 | SMS: single-part send, plus reassembly of complete, unambiguous sets of incoming parts in sms_book.c. sms_dat.c handles alphanumeric TP address lengths. | telephony-plan.md §G3 | gsmnet_sms.py passed GSM-7 and UCS-2 both ways including persistence on 2026-12-16. | partial, outgoing multipart, EF-SMS, delivery reports and live alphanumeric sender verification remain |
 | 19 | The S75 sends invalid measurement reports on unciphered channels | – | – | blocked in the emulator ([s75-tch-measurements-invalid](../emu-gaps/2026-12-06-s75-tch-measurements-invalid.md)); FW89's reports are its own |
 
 ## New gaps found in the second pass (2026-12-15)
@@ -65,6 +65,37 @@ Each one starts the network itself and must run alone (the network's ports are f
 | 26 | **The AFC's closed loop is not ported.** The stock runs an algorithm every frame and a tune (`afc_process_frame` A0B2318A) that writes the DSP's AFC word 0x57A from the DSP's measurement and per-channel tables; FW89 writes the start value per search only. In the emulator the carrier is exact, so only hardware shows it: without it the phone transmits at the temperature curve's error | `l1_sched.c:87-91`, `l1_afc.c` | open; addresses in hw/gsm-l1-calibration.md facts 44–46 |
 | 33 | **GPRS attachment on A5/1.** Retuning for neighbour search interrupted packet access, L1 truncated CS-2 uplinks and a slot change could leave TPU timing on the old slot. Also fixed GMM SIM response ownership and dynamic IPv4 allocation (a zeroed sockaddr had requested static 0.0.0.0). | `gsmnet_cipher.py` requires both attachments. With `--packet` on 2026-12-16 both received PDP Accept and active TUN addresses, 172.16.32.2 and .3. This checks A5/1 on the circuit side, not GEA encryption. A subsequent reverse call had a BTS radio link timeout (gap 1). | fixed for this network |
 | 27 | `l1_dsp_mon_level()` returns the raw value for negative readings and `>> 2` otherwise; the stock's `l1mon_convert_result_batch` A0A74546 maps 0xFF80 to 0 and shifts non-negative values by 2, and leaves negatives as they are (so the two agree); noted because the comment in `l1_dsp.c` says "quarter dB" for both | `l1_dsp.c` (`l1_dsp_mon_level()`) | no change (agrees) |
+
+## Verification on 2026-12-16 with siegsm e8aa4d7
+
+Both debug image profiles built. All 22 selected host tests passed (GSM network,
+RF, L1, telephony and Osmocom). The bare L1 tests passed 32/32 per board during
+the carrier work. Final emulator runs used separate EL71 and S75 instances.
+
+| Check | Result |
+|---|---|
+| `gsmnet_cipher.py --no-build --packet --calls` | A5/1 registration, GPRS attach and two active IPv4 interfaces. FR calls in both directions held 728 frames and released normally. |
+| Same with `--codecs efr,fr` | Mode 33 on both phones in both directions. One reverse call released normally but failed the check with 16 failed FACCH decodes on EL71. The last valid FACCH was UA at frame 14788. An independent repeat passed with zero failed FACCH decodes. Keep gap 1 open for intermittency. |
+| `gsmnet_sms.py --no-build` | GSM-7 and UCS-2 delivered and retained after reboot. |
+| `power_menu_test.py --no-build --board el71` | GSM off stopped L1, persisted across restart and allowed GSM on again. |
+| `fw89 radio` on the FR pair | No late frame or INT1 callbacks. Late window commits numbered 363 on EL71 and 364 on S75. Gap 9 adds observability. The cause of these counts is open. |
+
+Packet checks verify dynamic allocation and interface state. They do not
+establish end-to-end IP throughput, GEA encryption or multislot operation.
+The phones used one carrier per cell. Hardware RF levels, timing advance,
+AFC tracking and speech quality remain unverified.
+
+## Additional receive path corrections (2026-12-16)
+
+* The bridge maps failed CCH decodes to the layer 23 loss value 2 and excludes
+  them from cached system information. Packet blocks with invalid CRC no longer
+  supply payloads or uplink grants.
+* FACCH availability is at word 0x141. The result and acknowledgement belong at
+  0x143. The old driver wrote 3 over the availability flag and could forward
+  invalid data. See DSP facts 51–52 and the recording memory test in test_l1_pdch.
+* One concurrent build and FR run lost BTS1 to TRX clock skew during the second
+  call. Run the network checks alone. The independent A5/1 FR and EFR runs
+  both sustained and released calls in each direction.
 
 ## A gap found on merged main: the second SMS of gsmnet_sms.py (2026-12-16)
 
@@ -158,7 +189,7 @@ from doc/research/emulator-gsm.md §"What the stock phones do".
 | A5/3 (eight key words) | the DSP supports it (CKEY4–7); the stock phones offer A5/1 only (hw/radio-capabilities.md, emulator-gsm.md §3) | the words are sent (`gsmnet_cipher.py --a5 3` exists) | not run in this pass | untested |
 | A5/2 | DSP supports it | not asked for by layer23 | – | untested |
 | TCH/F FR: TCH_26 with CHT 1, FACCH, SACCH, release (IDLE) | yes | yes | `gsmnet_call.py`, `gsmnet_pair.py` | |
-| EFR, AMR (CHT 2, 3, 10; the AMR words 0x241, 0x196) | yes | no (channel mode dropped) | – | 2 |
+| EFR, AMR (CHT 2, 3, 10; the AMR words 0x241, 0x196) | yes | FR and EFR | gsmnet-cipher, AMR blocked | 2 |
 | Half rate | yes | no | – | new 28 |
 | Timing advance from the SACCH header, power level, 2 dB steps | yes | written; the emulator gives TA 0 and a fixed level | hardware only | 12, 13 |
 | TX power: level by band class, ramps from EELITE 1–7 and 15, AM loop EELITE 27, the channel correction | yes | yes (one timeslot, GMSK) | `tx-power` (stock against FW89) | |
@@ -185,9 +216,9 @@ New rows above that are not in the tables before:
 | # | Gap | State |
 |---|---|---|
 | 28 | Half-rate channels (TCH/HS, the DSP's CHT for them) | open (not traced) |
-| 29 | IMSI detach at power-off and at the GSM-off menu: not checked whether layer23 sends it | open (unchecked) |
-| 30 | Classmark: what layer23 sends and whether the band support follows the phone's (EELITE 299 absent on the EL71: the stock's mask 0x1B) | open (unchecked) |
-| 31 | In-call SMS, call hold, call waiting, multiparty, DTMF | open (DTMF and the others not done or not audited) |
+| 29 | GSM off calls telephony_radio_user → l1_radio_set → radio_off, bypassing app_mobile.c’s GSM48_MM_EVENT_IMSI_DETACH. The SIM_DETACHED handler in l23_gprs.c is a packet detach. | open, including power-off |
+| 30 | The L1CTL bridge now accepts E-GSM 975–1023 as the RF, power-ramp and gain code do. Mobile support no longer offers R-GSM, ER-GSM or half-rate speech, all absent in L1. | partial, per-phone EELITE 299 mask still open |
+| 31 | DTMF reaches mncc_dtmf via status.c and l23_call.c with digit validation. | Live DTMF, in-call SMS, call hold, call waiting and multiparty still need verification or implementation. |
 | 32 | Cell broadcast (SMSCB, SI4/SI15 schedules) | open (the stock's reception not read either) |
 
 ## What the documents claim that the code or the tests did not back up
@@ -269,7 +300,7 @@ ciphering's alone; the lost second ciphered block is, it came in every A5/1 run.
 | # | State | Note |
 |---|---|---|
 | 1 | **partial** | Second pass: the frame words carried T1 = 1 instead of the frame's T1 (new gap 21, fixed): the second ciphered block is no longer lost. On A5/1 both phones register and a ciphered call reaches active, and one of two calls ran its full length with every ciphered block good (two `--calls` runs, §Results); a GPRS attach failure on that network ended the other (gap 33). The check.sh row (registration) passes in both runs |
-| 2 | open | |
+| 2 | partial | EFR passes, see above. |
 | 3 | partial | Fixed assignments supported, see above. |
 | 4 | open | hardware only for the effect; the stock's per-frame loop traced to its addresses (hw/gsm-l1-calibration.md facts 44–46), not ported |
 | 5 | open (tried, withdrawn) | The stock's rule was applied in this pass (10000 + 0x1ADB + position − 0x256 from word 103; host-tested) and `gsm-l1` passed on both boards, but with it `gsmnet_pair.py` (A5/0) failed once: seconds into an active call both phones read blocks the DSP flagged as FACCH with good CRCs and garbage in them, and the call dropped. The same image's `gsmnet_call.py` and `gsmnet_sms.py` passed. A BTS restart (TRX clock skew) also fell in that run, so the move is not proven to be the cause; it is withdrawn until the pair test passes with it (FW89's two cuts, L1_SCH_BOUNDARY and 16266, were placed without it). The rule and its addresses are kept (hw/gsm-l1-dsp.md fact 45; `l1_sync.c`) |
@@ -284,7 +315,7 @@ ciphering's alone; the lost second ciphered block is, it came in every A5/1 run.
 | 14 | blocked | emulator gap |
 | 15 | blocked | emulator gap; hardware with the owner |
 | 16 | blocked | emulator gap |
-| 17 | open | |
+| 17 | partial | Host regression, see above. |
 | 18 | open | |
 | 19 | blocked | emulator gap (stock phones); FW89's own reports untested on hardware |
 | 34 | **fixed** | Patch of layer23's cell selection and a host test; `gsmnet_sms.py` 6 of 6 under the load that failed before (§A gap found on merged main) |

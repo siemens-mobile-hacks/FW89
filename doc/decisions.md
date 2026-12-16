@@ -3427,3 +3427,22 @@ the backlight off as now.*
   `FW89_FULLFLASH_EL71`, on the 42 stock tones; an emulator test of the PMIC writes and the note
   lengths (check.sh tier 4).
 
+
+### Bluetooth PAN and remote shell
+
+Normal boot tries the last PAN peer that supplied a link key and an IPv4 lease.
+Explicit disconnect or radio off clears that preference. The pairing PIN is never saved.
+The bond and SSH host key live under /data/settings and must be treated as private.
+
+SSH is off at startup. With PAN connected, Settings → Bluetooth → SSH server
+accepts 12–16 random digits and enables an interactive NSH shell with full device
+access. The password starts with `Fw!` followed by those digits to meet the NuttX
+character requirements on a numeric keypad. Connect with `ssh -p 2222 fw89@PHONE_IP`
+using the IPv4 address in Bluetooth settings. Turning SSH off or dropping PAN stops
+the server. Enable it again to set a new password. An Android tethering peer may
+need a TCP relay from its Wi-Fi interface to PHONE_IP port 2222 for PC access.
+
+### Empty music library on new installations (supersedes D37)
+
+Flash and run no longer preload audio. Only emulator tests needing tracks generate
+their own fixtures in their test directory. Existing user files are left untouched.

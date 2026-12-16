@@ -361,9 +361,9 @@ emu_tests() {
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build
 		# Authentication and ciphering (third_party/siegsm/src/l1.c L1CTL_CRYPTO_REQ, the CIPH_KEY
 		# command): on an A5/1 network both phones authenticate, register and attach to GPRS.
-		# Add --packet to check IP allocation on a host with TUN, --calls for both directions.
+		# Exercise both EFR call directions. Add --packet to check IP allocation on a host with TUN.
 		emu_test --alone gsmnet-cipher 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
-			third_party/siegsm/test/emu/gsmnet_cipher.py --no-build
+			third_party/siegsm/test/emu/gsmnet_cipher.py --no-build --calls --codecs efr,fr
 	fi
 }
 

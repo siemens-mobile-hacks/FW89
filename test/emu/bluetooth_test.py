@@ -9,6 +9,7 @@ See tools/emu/bt_peer.py for btvirt. No physical Bluetooth interface is used.
 import argparse
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -56,6 +57,22 @@ def network(phone, connected):
             raise RuntimeError(f'unexpected IP configuration for connected={connected}: {value}')
 
 
+def check_ssh(phone, start):
+    if not phone.wait(re.compile(rb'dropbear: listening on port 192\.168\.44\.2:2222\r?\n'), start, 45):
+        raise RuntimeError('SSH listener did not start on PAN')
+    print('bluetooth: SSH listening on PAN')
+
+
+def check_ssh_stopped(phone):
+    start = phone.size()
+    if not emu_ok('serial', phone.name, '--send', r'nsh ps\rfw89 net status\r',
+                  '--expect', 'net: OK', '--timeout', 15):
+        raise RuntimeError('task list failed')
+    lines = phone.log.read_bytes()[start:]
+    if b'PID' not in lines or b'dropbear' in lines:
+        raise RuntimeError('expected SSH server to stop')
+
+
 def browse(phone):
     start = phone.size()
     if not emu_ok('serial', phone.name, '--send', r'fw89 browser fetch http://fw89.test/\r',
@@ -87,7 +104,7 @@ def walk(phone, path, addr):
             raise RuntimeError(f'expected {expected}, saw {phone.path}')
 
     # Settings is last in the debug menu, Bluetooth is last in Settings.
-    keys('center', 'up', 'center', 'up', 'center')
+    keys('center', 'hash', 'up', 'center')
     check_screen(phone, 'off')
     only_peer = {(addr, 'FW89-peer')}
     both = only_peer | {('00:aa:01:01:00:42', 'FW89 EL71')}
@@ -113,6 +130,13 @@ def walk(phone, path, addr):
     keys(*'1234', 'center')
     check_screen(phone, 'connected')
     network(phone, True)
+    keys('up', 'up', 'center', expected='settings/bt-pin')
+    start = phone.size()
+    keys(*[secrets.choice('0123456789') for _ in range(12)], 'center')
+    check_ssh(phone, start)
+    keys('center')
+    check_ssh_stopped(phone)
+    keys('down', 'down')
     browse(phone)
     keys('end', expected='home')
     # The menu remembers Settings. Returning to it keeps Disconnect selected.

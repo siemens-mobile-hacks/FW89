@@ -187,33 +187,26 @@ conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with "FW89 0.1.0-dev" below it, on the theme background; see [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up: play/pause. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
-| `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing / Up plays all songs", the card line "No memory card" | as idle |
+| `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
 ### Main menu
 
-| Id | Screen | Keys |
+The title identifies the selected tile. Use the arrows and Centre or press the
+corresponding keypad key. Empty positions do nothing.
+
+| Left | Middle | Right |
 |---|---|---|
-| `menu` | **List (approved):** Music, Files, Browser (D57), Java (D61), Terminal, Settings, each with a 28/40 px icon tile and a live status line (playing song, free space) | Up/Down, centre opens (a running app resumes), 1–3 open directly |
-| `menu-grid` | Grid, for comparison only (not used) | joystick in two columns |
+| 1 — | 2 Developer | 3 Browser |
+| 4 — | 5 Messages | 6 Terminal |
+| 7 Java | 8 Mediaplayer | 9 — |
+| * Other | 0 File Explorer | # Settings |
 
-The menu's order is `FW89_APP_ORDER` in the top-level `CMakeLists.txt`; debug builds put their
-demo and sample apps (UI demo, Hello) before Music, so 1–3 are those two and Music there. The
-status line is live for Music (the queued song) and Files (the card's free space, "{size} free");
-the other apps show their own status string. About (`apps/about`) is an app too, but the menu
-doesn't list it (its definition sets `menu_hidden`, SDK 0.5): it opens only from Settings' last
-row or from the dialler's `*#06#`, and shows in the switcher while it runs (owner's decision,
-2026-12-07). Its rows: the FW89 version, Device (model and chip), IMEI (the phone's, read from
-its flash's OTP at boot, [hw/imei.md](../hw/imei.md); "Unknown" when the OTP is blank or its
-digits are not a valid IMEI; SDK 0.28), Hardware ID, Built (date and commit), Phone number (the SIM's own number as the telephony service reports it,
-"Unknown" when the SIM has none or no stack runs, SDK 0.8), Phone memory, Card, Battery and
-Licences.
-
-Why a list at 132×176: a three-column grid cell is 41 px wide, too narrow for "Настройки" at the
-10 px label size; even the two-column grid on the page clips it by 1 px (the fit check reports
-it), and it shows only four items per screen. A list row gives each label about 90 px, carries a
-status line, and scrolls when loadable apps arrive after v1.
+Developer contains Cell monitor and the debug apps Hello and Toolkit demo when installed.
+Other lists remaining launchable apps, including About and the SIM menu when available.
+File viewers open from Files. The signal bars or airplane icon sit at the far left of
+the status bar. The Bluetooth symbol uses the accent colour when PAN is connected.
 
 ### Terminal
 

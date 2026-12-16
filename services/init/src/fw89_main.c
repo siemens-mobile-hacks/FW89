@@ -52,6 +52,9 @@
 
 #include "audiod/service.h"
 #include "mediad/daemon.h"
+#ifndef FW89_SGOLD_FULL
+#include <bluetooth/service.h>
+#endif
 
 #include "debug_cmd.h"
 
@@ -165,6 +168,9 @@ static void start_rest(void) {
 		start_audiod();
 #endif
 	start_mediad();
+#ifndef FW89_SGOLD_FULL
+	bluetooth_restore();
+#endif
 }
 
 #ifndef FW89_SGOLD_FULL
