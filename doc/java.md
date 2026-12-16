@@ -580,6 +580,15 @@ ended). The MIDlet heap's probe no longer asks for the reserve next to the heap
 (`java_midp_heap_bytes()`): a block another service allocated during a run could split the
 free memory, and the next MIDlet got 4 MiB.
 
+The ARM interpreter has a short entry for `StringBuffer.append(String)`
+(patch 0018), available to compiled callers too. As in the existing
+character append entry, the VM can copy without switching Java threads.
+A locked buffer, null or long string, shared backing array or capacity
+growth goes through Java. This preserves the compiler's monitor restriction.
+On EL71 with memory timing, 51 repetitions of the strings test fell from
+4,450 to 1,180 ms with the JIT, 46,740 to 18,030 ms without it.
+See [string measurements and stress tests](spikes/2026-12-16-j2me-startup.md#stringbuffer-and-the-vm).
+
 Debug images, emulator, by the phone's clock. "Memory" is `--timing memory`.
 
 | Test | S75 before | S75 now | S75 memory before | S75 memory now | EL71 before | EL71 now | EL71 memory now |
