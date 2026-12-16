@@ -353,6 +353,33 @@ class Behaviour(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr[-3000:])
 
 
+class Mp3Dsp(unittest.TestCase):
+    def test_windows(self):
+        for name in fixtures("mp3_"):
+            if "_long_" in name:
+                continue
+            with self.subTest(name):
+                info, pcm = HOST.run(FX / name, "-M", 0)
+                self.assertEqual(info["backend"], "mp3-dsp")
+                self.assertGreater(info["mp3_windows"], 0)
+                _, ref = ffmpeg_ref(FX / name)
+                self.assertEqual(pcm.shape, ref.shape)
+                self.assertGreaterEqual(snr_db(ref, pcm), SNR_MIN["mp3"])
+
+    def test_fallback_and_seeks(self):
+        for name in ("mp3_vbr_48k_st.mp3", "mp3_mpeg25_8k_mo.mp3"):
+            ops = ["-p", 4000, "-s", 1500, "-p", 4097, "-s", 0]
+            ref, arm = HOST.run(FX / name, *ops)
+            for refuse in (1, 3):
+                with self.subTest(name, refuse=refuse):
+                    info, pcm = HOST.run(FX / name, "-M", refuse, *ops)
+                    self.assertEqual(info["seeks"], ref["seeks"])
+                    self.assertGreater(info["mp3_windows"], refuse)
+                    # Moving the sign into a window coefficient changes rounding by
+                    # at most one PCM unit. Refusing every slice must be bit exact.
+                    self.assertLessEqual(np.max(np.abs(arm.astype(int) - pcm)), int(refuse != 1))
+
+
 class FlacDsp(unittest.TestCase):
     """The "flac-dsp" backend (T5.1d) with the C model of the DSP decoder (pcmdec -D): its
     output is dr_flac's, bit for bit, whether the model decodes every frame or refuses some

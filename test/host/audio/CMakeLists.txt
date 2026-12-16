@@ -40,8 +40,9 @@ function(fw89_audio_tool name)
 	target_link_libraries(${name} PRIVATE fw89_audiod_decoder)
 endfunction()
 
-fw89_audio_tool(pcmdec pcmdec.c flacmodel.c)
-target_compile_definitions(pcmdec PRIVATE PCMDEC_FLAC_MODEL=1)
+fw89_audio_tool(pcmdec pcmdec.c flacmodel.c mp3model.c)
+target_include_directories(pcmdec PRIVATE "${FW89_ROOT}/platform/dsp")
+target_compile_definitions(pcmdec PRIVATE PCMDEC_FLAC_MODEL=1 PCMDEC_MP3_MODEL=1)
 fw89_audio_tool(decfuzz decfuzz.c)
 fw89_audio_tool(regtest regtest.c)
 
