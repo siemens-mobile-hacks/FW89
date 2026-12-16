@@ -37,6 +37,20 @@ class Incremental(unittest.TestCase):
         added.unlink()
         self.assertEqual(original, fw89.fingerprint([source.parent]))
 
+    def test_nuttx_make_flags(self):
+        config = self.file('os/nuttx/boards/pmb887x/configs/test/defconfig')
+        rules = self.file('os/nuttx/boards/pmb887x/scripts/Make.defs', 'CFLAGS += -Os')
+        fragment = self.file('gen/defconfig.fragment')
+        with patch.object(fw89, 'ROOT', self.root), \
+                patch.object(fw89, 'NUTTX_CONFIGS', config.parents[1]), \
+                patch.object(fw89, 'NUTTX_PATCHES', self.root / 'os/nuttx/patches'), \
+                patch.object(fw89, 'git', return_value='same'):
+            original = fw89.tree_stamp('test', fragment)
+            rules.write_text('CFLAGS += -O2')
+            self.assertNotEqual(original, fw89.tree_stamp('test', fragment))
+            rules.write_text('CFLAGS += -Os')
+            self.assertEqual(original, fw89.tree_stamp('test', fragment))
+
     def test_export(self):
         tree = self.root / 'nuttx-test'
         for name in ('tree.json', 'nuttx/.config', 'head.o', 'ld.script', 'export/libs/libboard.a'):
