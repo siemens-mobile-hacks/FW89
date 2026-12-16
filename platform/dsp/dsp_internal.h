@@ -37,6 +37,7 @@ enum {
 	DSP_CMD_MP3_WINDOW = 55,
 	DSP_CMD_AAC_ROTATE = 56,
 	DSP_CMD_FIR = 57,
+	DSP_CMD_MP3_DCT = 59,
 };
 
 /* Shared word of the PCM buffer, D:D6DB, and the flag that hands a block over. */

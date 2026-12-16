@@ -129,12 +129,12 @@ void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
                                 int32          numChannels,
                                 e_equalization equalizerType,
                                 int16          *outPcm,
-                                int (*window)(const int32 *, const int32 *, int16 *, int))
+                                int (*window)(const int32 *, const int32 *, int16 *, int, unsigned *))
 {
     /* FW89: the flat equalizer just transposes the subband samples.
      * Gather each pair of slots while doing the first DCT butterfly. */
 #ifdef PV_ARM_GCC_V5
-    if (equalizerType == flat)
+    if (!window && equalizerType == flat)
     {
         for (int32 band = 0; band < FILTERBANK_BANDS; band += 2)
             pvmp3_split_flat(&pChVars->work_buf_int32[band],
@@ -147,23 +147,25 @@ void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
                         pChVars->work_buf_int32);
 
 
-    /* FW89: transform the entire granule before running the window. Each
-     * window only reads the current block and the preceding 15 blocks,
-     * so the original DCT history remains valid even on DSP failure. */
-    for (int32 band = 0; band < FILTERBANK_BANDS; ++band)
+    /* FW89: keep the most recent 15 raw rows on ARM while the DSP owns
+     * their DCTs. A stolen bank, a partial command or a low-water switch
+     * to ARM must rebuild those rows as well as the current granule. */
+    if (!window || window(pChVars->circ_buffer, pqmfSynthWin, outPcm, numChannels,
+                          &pChVars->fw89_history))
     {
-        int32 *inData = &pChVars->circ_buffer[544 - (band << 5)];
+        int32 rows = FILTERBANK_BANDS + (pChVars->fw89_history ? 15 : 0);
+        pChVars->fw89_history = 0;
+        for (int32 i = 0; i < rows; ++i)
+        {
+            int32 *inData = &pChVars->circ_buffer[i << 5];
 #ifdef PV_ARM_GCC_V5
-        if (equalizerType != flat)
+            if (window || equalizerType != flat || i >= FILTERBANK_BANDS)
 #endif
-            pvmp3_split(&inData[16]);
-        pvmp3_dct_16(&inData[16], 0);
-        pvmp3_dct_16(inData, 1);
-        pvmp3_merge_in_place_N32(inData);
-    }
-
-    if (!window || window(pChVars->circ_buffer, pqmfSynthWin, outPcm, numChannels))
-    {
+                pvmp3_split(&inData[16]);
+            pvmp3_dct_16(&inData[16], 0);
+            pvmp3_dct_16(inData, 1);
+            pvmp3_merge_in_place_N32(inData);
+        }
         for (int32 band = 0; band < FILTERBANK_BANDS; ++band)
             pvmp3_polyphase_filter_window(&pChVars->circ_buffer[544 - (band << 5)],
                                           outPcm + (band << 5) * numChannels, numChannels);

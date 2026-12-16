@@ -240,7 +240,7 @@ struct dsp_mp3_stats {
 	uint32_t max_slice_us;
 };
 bool dsp_mp3_available(void);
-int dsp_mp3_window(const int32_t *blocks, const int32_t *window, int16_t *pcm, int channels);
+int dsp_mp3_window(const int32_t *blocks, const int32_t *window, int16_t *pcm, int channels, unsigned *cookie);
 void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset);
 
 /* Long AAC IMDCT pre-rotation. 1024 input and output words, 512 packed Q15 twiddles. */

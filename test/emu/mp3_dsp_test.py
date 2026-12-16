@@ -61,7 +61,7 @@ def check(a, base):
             stats = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 ')
             print(f'mp3 {path} PCM {pcm} {result} {stats}', flush=True)
             m = INFO.search(stats or '')
-            slices = 9 * windows  # two 32-sample slots per dispatcher call
+            slices = 15 * windows  # six DCT commands and nine two-slot windows
             if not m or tuple(map(int, m.groups())) != (windows, 0, 0, slices) or not windows:
                 return f'{path} expected {windows} channel granules and {slices} clean commands'
             if not isinstance(result, dict) or result['slices'] != slices:
