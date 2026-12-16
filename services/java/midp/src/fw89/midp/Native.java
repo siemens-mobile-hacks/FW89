@@ -99,6 +99,9 @@ public final class Native {
 	        int[] src, int sp, int du, int dv, int alpha);
 	public static native void line(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x0,
 	        int y0, int x1, int y1, int argb, boolean dotted);
+	public static native boolean text(int[] px, int scan, int cx0, int cy0, int cx1, int cy1,
+	        byte[] table, byte[] pool, int first, String str, int x, int baseline, int style, int argb);
+
 	/* A glyph of h rows of (w + 7) / 8 bytes from rows[off], its top left at (left, top). */
 	public static native void glyph(int[] px, int scan, int cx0, int cy0, int cx1, int cy1,
 	        byte[] rows, int off, int w, int h, int left, int top, boolean italic, boolean bold,

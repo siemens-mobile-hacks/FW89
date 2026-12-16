@@ -190,6 +190,25 @@ void gfx_glyph(int32_t *px, int scan, const struct gfx_clip *clip, const uint8_t
 	}
 }
 
+int gfx_text(int32_t *px, int scan, const struct gfx_clip *clip, const uint8_t *table,
+        int glyphs, const uint8_t *pool, int bytes, int first, const uint16_t *text,
+        int count, int x, int baseline, int style, uint32_t argb) {
+	bool bold = (style & 1) != 0, italic = (style & 2) != 0;
+	for (int i = 0; i < count; i++) {
+		int index = text[i] - first;
+		if (index < 0 || index >= glyphs)
+			index = '?' - first;
+		const uint8_t *g = table + (size_t)index * 8;
+		int w = g[1], h = g[2], off = g[6] * 256 + g[7];
+		int left = x + (int8_t)g[3], top = baseline - (int8_t)g[4] - h;
+		if (left < clip->x1 && left + w + bold + 2 > clip->x0 &&
+		        top < clip->y1 && top + h > clip->y0 && off + ((w + 7) / 8) * h <= bytes)
+			gfx_glyph(px, scan, clip, pool + off, w, h, left, top, italic, bold, argb);
+		x += g[0] + bold;
+	}
+	return x;
+}
+
 /* Widens the span where the row yc crosses the edge (a-b), if it does. */
 static void cross(int ax, int ay, int bx, int by, double yc, double span[2]) {
 	double lo = ay < by ? ay : by, hi = ay > by ? ay : by;

@@ -97,6 +97,46 @@ void Java_fw89_midp_Native_line(void) {
 	KNI_ReturnVoid();
 }
 
+/* The font table is BitmapFont's eight-byte record per character. Only
+ * one KNI transition is needed, regardless of the number of glyphs. */
+jboolean Java_fw89_midp_Native_text(void) {
+	jint scan = KNI_GetParameterAsInt(2), first = KNI_GetParameterAsInt(9);
+	int x = KNI_GetParameterAsInt(11), baseline = KNI_GetParameterAsInt(12);
+	int style = KNI_GetParameterAsInt(13);
+	uint32_t argb = (uint32_t)KNI_GetParameterAsInt(14);
+	struct gfx_clip clip;
+	jint len, tlen, plen;
+	jchar chars[32];
+	bool ok = false;
+
+	KNI_StartHandles(4);
+	KNI_DeclareHandle(px);
+	KNI_DeclareHandle(table);
+	KNI_DeclareHandle(pool);
+	KNI_DeclareHandle(str);
+	KNI_GetParameterAsObject(1, px);
+	KNI_GetParameterAsObject(7, table);
+	KNI_GetParameterAsObject(8, pool);
+	KNI_GetParameterAsObject(10, str);
+	int32_t *p = array(px, &len);
+	const uint8_t *metrics = array(table, &tlen);
+	const uint8_t *rows = array(pool, &plen);
+	if (p && metrics && rows && !KNI_IsNullHandle(str) && clip_param(3, scan, len, &clip) &&
+	        first >= 0 && first <= '?' && '?' - first < tlen / 8) {
+		int n = KNI_GetStringLength(str);
+		for (int at = 0; at < n;) {
+			int count = n - at < 32 ? n - at : 32;
+			KNI_GetStringRegion(str, at, count, chars);
+			x = gfx_text(p, scan, &clip, metrics, tlen / 8, rows, plen, first, chars,
+			        count, x, baseline, style, argb);
+			at += count;
+		}
+		ok = true;
+	}
+	KNI_EndHandles();
+	KNI_ReturnBoolean(ok);
+}
+
 /* glyph(px, scan, cx0, cy0, cx1, cy1, rows, off, w, h, left, top, italic, bold, argb) */
 void Java_fw89_midp_Native_glyph(void) {
 	jint scan = KNI_GetParameterAsInt(2), off = KNI_GetParameterAsInt(8);

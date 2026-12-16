@@ -381,6 +381,12 @@ public final class Native {
 		}
 	}
 
+	public static boolean text(int[] px, int scan, int cx0, int cy0, int cx1, int cy1,
+	        byte[] table, byte[] pool, int first, String str, int x, int baseline, int style, int argb) {
+		/* Use Font's per-glyph reference renderer. */
+		return false;
+	}
+
 	public static void glyph(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, byte[] rows,
 	        int off, int w, int h, int left, int top, boolean italic, boolean bold, int argb) {
 		int rb = (w + 7) >> 3;

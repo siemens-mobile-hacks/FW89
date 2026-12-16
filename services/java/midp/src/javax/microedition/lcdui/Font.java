@@ -151,6 +151,12 @@ public final class Font {
 			baseline = y;
 		else
 			baseline = y + getBaselinePosition();
+		if (g.clipW == 0 || g.clipH == 0)
+			return;
+		if (!isUnderlined() && fw89.midp.Native.text(g.px, g.scan, g.clipX, g.clipY,
+		        g.clipX + g.clipW, g.clipY + g.clipH, bf.table, bf.pool, bf.first, str,
+		        x + g.transX, baseline + g.transY, style, g.argb))
+			return;
 		int cx = x;
 		for (int i = 0; i < str.length(); i++) {
 			char c = str.charAt(i);

@@ -16,7 +16,7 @@ import java.io.InputStream;
  */
 public final class BitmapFont {
 	public final int size, ascent, first, count;
-	private byte[] table;
+	public final byte[] table;
 	/* The glyphs' rows (offset() gives where each starts), for the native drawing. */
 	public byte[] pool;
 

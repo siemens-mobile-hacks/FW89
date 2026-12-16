@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "gfx.h"
 #include <stdio.h>
+#include <string.h>
 
 static int check_fill(void) {
 	for (int n = 1; n <= 16; n++) {
@@ -53,7 +54,38 @@ static int check_mask(void) {
 	return dst[0] != 1 || (uint32_t)dst[1] != 0xff040506u || dst[2] != 3 || dst[3] != 4;
 }
 
+static int check_text(void) {
+	/* Two glyphs at '?' and '@', including a negative left bearing. */
+	const uint8_t table[] = {4, 3, 3, 255, 0, 0, 0, 0, 6, 5, 3, 1, 255, 0, 0, 3};
+	const uint8_t pool[] = {0xe0, 0x40, 0x20, 0xf8, 0x88, 0x98};
+	uint16_t text[39];
+	const struct gfx_clip clip = {3, 1, 188, 7};
+	for (int i = 0; i < 39; i++)
+		text[i] = i % 3 == 0 ? '@' : i % 3 == 1 ? 0x401 : 0;
+	for (int style = 0; style <= 3; style++) {
+		int32_t got[192 * 8] = {0}, want[192 * 8] = {0};
+		int x = -3;
+		for (int i = 0; i < 39; i++) {
+			bool at = text[i] == '@';
+			gfx_glyph(want, 192, &clip, pool + (at ? 3 : 0), at ? 5 : 3, 3,
+			        x + (at ? 1 : -1), at ? 3 : 2, style & 2, style & 1, 123);
+			x += (at ? 6 : 4) + (style & 1);
+		}
+		int pen = gfx_text(got, 192, &clip, table, 2, pool, sizeof(pool), '?', text, 32,
+		        -3, 5, style, 123);
+		pen = gfx_text(got, 192, &clip, table, 2, pool, sizeof(pool), '?', text + 32, 7,
+		        pen, 5, style, 123);
+		if (x != pen || memcmp(got, want, sizeof(got)))
+			return 1;
+	}
+	return 0;
+}
+
 int main(void) {
+	if (check_text()) {
+		fprintf(stderr, "batched glyph mismatch\n");
+		return 1;
+	}
 	if (check_mask()) {
 		fprintf(stderr, "PNG mask mismatch\n");
 		return 1;

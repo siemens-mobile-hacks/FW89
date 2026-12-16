@@ -41,6 +41,12 @@ void gfx_line(int32_t *px, int scan, const struct gfx_clip *clip, int x0, int y0
 void gfx_glyph(int32_t *px, int scan, const struct gfx_clip *clip, const uint8_t *rows, int w,
         int h, int left, int top, bool italic, bool bold, uint32_t argb);
 
+/* One run of FNV1 text. The table contains '?' and has glyphs records.
+   Return the next pen position for longer strings. */
+int gfx_text(int32_t *px, int scan, const struct gfx_clip *clip, const uint8_t *table,
+        int glyphs, const uint8_t *pool, int bytes, int first, const uint16_t *text,
+        int count, int x, int baseline, int style, uint32_t argb);
+
 /* Graphics.fillTriangle: the pixels whose centres lie in the triangle's span on each row. */
 void gfx_triangle(int32_t *px, int scan, const struct gfx_clip *clip, int x1, int y1, int x2,
         int y2, int x3, int y3, uint32_t argb);
