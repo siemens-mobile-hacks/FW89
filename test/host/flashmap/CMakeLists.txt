@@ -30,20 +30,23 @@ endforeach()
 
 # The NOR driver's AMD command set (hal/src/cfi, cfi_bus.c's hal_cfi_put included) with flashmap
 # against a bus-level model of the owner's S75 flash, two Spansion S29WS256N dies, under the S75's
-# RAM-boot rules (amd/test_cfi_amd.c). amd/pmb887x.h stands in for the EBU registers.
+# RAM and installed rules (amd/test_cfi_amd.c). amd/pmb887x.h stands in for the EBU registers.
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-s75")
-add_executable(test_cfi_amd amd/test_cfi_amd.c amd/amd_chip.c
-	"${FW89_ROOT}/hal/src/cfi/cfi.c" "${FW89_ROOT}/hal/src/cfi/cfi_amd.c"
-	"${FW89_ROOT}/hal/src/cfi/cfi_bus.c" "${FW89_ROOT}/platform/flashmap/flashmap.c"
-	"${gen}/board.c")
-set_target_properties(test_cfi_amd PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_cfi_amd PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amd" "${gen}"
-	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include")
-target_compile_definitions(test_cfi_amd PRIVATE FW89_RAMBOOT "FW89_BOARD_NAME_STR=\"s75\"")
-target_compile_options(test_cfi_amd PRIVATE -g -O1 -Wall -Wextra -Werror
-	-include "${CMAKE_CURRENT_SOURCE_DIR}/amd/amd_flashmap.h" ${FW89_FLASHMAP_SANITIZE})
-target_link_options(test_cfi_amd PRIVATE ${FW89_FLASHMAP_SANITIZE})
-add_test(NAME flashmap.cfi_amd COMMAND test_cfi_amd)
+foreach(name cfi_amd cfi_amd_installed)
+	add_executable(test_${name} amd/test_cfi_amd.c amd/amd_chip.c
+		"${FW89_ROOT}/hal/src/cfi/cfi.c" "${FW89_ROOT}/hal/src/cfi/cfi_amd.c"
+		"${FW89_ROOT}/hal/src/cfi/cfi_bus.c" "${FW89_ROOT}/platform/flashmap/flashmap.c"
+		"${gen}/board.c")
+	set_target_properties(test_${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amd" "${gen}"
+		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include")
+	target_compile_definitions(test_${name} PRIVATE "FW89_BOARD_NAME_STR=\"s75\"")
+	target_compile_options(test_${name} PRIVATE -g -O1 -Wall -Wextra -Werror
+		-include "${CMAKE_CURRENT_SOURCE_DIR}/amd/amd_flashmap.h" ${FW89_FLASHMAP_SANITIZE})
+	target_link_options(test_${name} PRIVATE ${FW89_FLASHMAP_SANITIZE})
+	add_test(NAME flashmap.${name} COMMAND test_${name})
+endforeach()
+target_compile_definitions(test_cfi_amd PRIVATE FW89_RAMBOOT)
 
 # S66 uses fixed Intel NOR bounds rather than board-generated data regions.
 add_executable(test_cfi_s66 test_cfi_s66.c "${gen}/board.h"

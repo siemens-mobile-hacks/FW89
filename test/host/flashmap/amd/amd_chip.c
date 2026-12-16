@@ -20,9 +20,35 @@ char amd_bad_what[160];
 unsigned amd_word_programs, amd_buffer_programs, amd_erases;
 enum amd_inject amd_inject_next;
 
-enum mode { READ, CFI, AUTOSELECT };
-enum seq { IDLE, U1, U2, PGM, BUF_COUNT, BUF_LOAD, BUF_CONFIRM, E1, E2, E3, AB1, AB2 };
-enum op { NONE, PROGRAM, ERASE, ABORTED };
+enum mode {
+	READ,
+	CFI,
+	AUTOSELECT
+};
+enum seq {
+	IDLE,
+	U1,
+	U2,
+	PGM,
+	BUF_COUNT,
+	BUF_LOAD,
+	BUF_CONFIRM,
+	E1,
+	E2,
+	E3,
+	AB1,
+	AB2,
+	DYB_PROGRAM,
+	DYB_CLEAR,
+	DYB_EXIT,
+	DYB_END
+};
+enum op {
+	NONE,
+	PROGRAM,
+	ERASE,
+	ABORTED
+};
 
 struct die {
 	uint8_t *mem;
@@ -30,6 +56,8 @@ struct die {
 	uint32_t mode_bank; /* autoselect: the bank it reads in */
 	enum seq seq;
 	bool dyb[AMD_SECTORS];
+	bool ppb[AMD_SECTORS];
+	uint32_t dyb_target;
 	/* the busy operation */
 	enum op op;
 	uint32_t op_bank, op_addr, op_sector;
@@ -134,7 +162,14 @@ void amd_log_clear(void) {
 
 void amd_set_dyb(uint32_t addr, bool protected) {
 	uint32_t off;
-	die_of(addr, &off)->dyb[sector_index(off)] = protected;
+	struct die *d = die_of(addr, &off);
+	d->dyb[sector_index(off)] = protected;
+}
+
+void amd_set_ppb(uint32_t addr) {
+	uint32_t off;
+	struct die *d = die_of(addr, &off);
+	d->ppb[sector_index(off)] = true;
 }
 
 bool amd_busy(uint32_t addr) {
@@ -216,13 +251,20 @@ uint16_t amd_chip_read(uint32_t addr) {
 	}
 	if (d->mode == AUTOSELECT && bank == d->mode_bank) {
 		switch ((off / 2) & 0xFF) {
-			case 0x00: return 0x0001;
-			case 0x01: return 0x227E;
-			case 0x02: return d->dyb[sector_index(off)];
-			case 0x03: return 0xFF0A; /* indicator: DYB unprotected at power-up (DQ1) */
-			case 0x0E: return 0x2230;
-			case 0x0F: return 0x2200;
-			default: return 0;
+			case 0x00:
+				return 0x0001;
+			case 0x01:
+				return 0x227E;
+			case 0x02:
+				return d->dyb[sector_index(off)] || d->ppb[sector_index(off)];
+			case 0x03:
+				return 0xFF0A; /* indicator: DYB unprotected at power-up (DQ1) */
+			case 0x0E:
+				return 0x2230;
+			case 0x0F:
+				return 0x2200;
+			default:
+				return 0;
 		}
 	}
 	return word_at(d, off);
@@ -267,6 +309,21 @@ void amd_chip_write(uint32_t addr, uint16_t value) {
 		return;
 	}
 	switch (d->seq) {
+		case DYB_PROGRAM:
+		case DYB_CLEAR:
+		case DYB_EXIT:
+		case DYB_END: {
+			static const uint16_t expect[] = {0xA0, 1, 0x90, 0};
+			if (off != d->dyb_target || value != expect[d->seq - DYB_PROGRAM])
+				bad("DYB cycle %04x at %08x", value, addr);
+			else if (d->seq == DYB_CLEAR)
+				d->dyb[sector_index(off)] = false;
+			if (d->seq == DYB_END)
+				reset(d);
+			else
+				d->seq++;
+			return;
+		}
 		case PGM:
 			d->seq = IDLE;
 			d->buf_n = 1;
@@ -333,6 +390,11 @@ void amd_chip_write(uint32_t addr, uint16_t value) {
 			break;
 		case U2:
 			d->seq = IDLE;
+			if (value == 0xE0 && off == sector_off(off) + UNLOCK1) {
+				d->dyb_target = sector_off(off);
+				d->seq = DYB_PROGRAM;
+				return;
+			}
 			if (value == 0x90 && low == UNLOCK1) {
 				d->mode = AUTOSELECT;
 				d->mode_bank = off / AMD_BANK_SIZE;

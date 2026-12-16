@@ -1,5 +1,32 @@
 # S75 cold boot on the two flash populations
 
+## Volatile sector protection
+
+The S75 HWID 400 boot log from a6dabccb reports 228, 16 and 46 protected
+physical sectors in FFS_0, FFS_1 and FFS_2 on two Spansion dies. Autoselect
+reports DYB and PPB together. The log alone cannot distinguish them.
+
+Ghidra S75v47, rSIEMENS_S75_v47_clean.bin (hex byte offsets, halfword writes):
+
+* FLASH_AMD_UnlockCycles at A13B6DE0 masks the target to the command base
+  and sends AA at +AAA and 55 at +554. FLASH_AMD_ReadIndicator at A13B71C4
+  uses that helper, enters autoselect and reads the indicator at +6.
+* FLASH_AMD_WriteSectorDYB at A13B7354 selects 00 or 01 from the request
+  flag at A13B7364–A13B7378. A13B7384–A13B73B4 uses the unlock helper
+  on the requested sector, writes E0 at +AAA, then A0, the selected bit,
+  90 and 00 at the sector base. A13B7380 and A13B73BC bracket these cycles
+  with the flash window helpers. There is no persistent protection operation.
+* FLASH_AMD_SaveRestoreDYBsAcrossLockUpdate at A13B7F04 walks sectors.
+  A13B7FC0–A13B7FFC reads each DYB into a bitmap. A13B8108–A13B8148
+  sends the unlock pair, E0 at +AAA, A0 at the base, the saved bit at
+  the sector address, then 90 and 00 at the base. A13B7EE8 extracts
+  one bit. A13B815C advances the iterator. The lock operation in between
+  is outside FW89's scope.
+* See [NOR facts 32–35](nor-flash.md) for the stock boot trace and sector
+  ranges. FW89 uses only the clear value (01) on protected stock filesystem
+  sectors and checks combined protection again before mounting. It leaves
+  persistent protection, lock registers, EEPROM and boot sectors alone.
+
 ## Stock identification
 
 Ghidra S75v47, rSIEMENS_S75_v47_clean.bin, ARM little endian. A13A70C0 checks QRY

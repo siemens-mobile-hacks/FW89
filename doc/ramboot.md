@@ -224,9 +224,8 @@ A RAM boot writes the FFS on the three kinds of flash FW89's driver drives: Inte
 0020:8819), and AMD's 0002 (the Spansion S29WS256N, 0001:227E:2230, two dies in the owner's S75,
 D38 amended 2026-12-11; [hw/nor-flash.md](hw/nor-flash.md) facts 27–36). On any other chip the
 volumes mount **read-only** (`data: probe no CFI flash: the FFS mounts READ-ONLY`) instead of not
-at all: no command reaches the chip. On the AMD part a volume with a sector the chip protects
-(its DYB or PPB set) mounts read-only too (`data: FFS_<n> has <n> sectors the flash protects:
-read-only`): FW89 never changes a sector's protection (below).
+at all: no command reaches the chip. On the S75 a volume that still has protected
+sectors after the volatile DYB check mounts read-only (below).
 
 The owner, 2026-12-11: "let's switch the RAM boots to support writes, I'm confident enough in
 sieffs now" (D38 amended). The RAM-boot image mounts the phone's FFS volumes read-write and
@@ -305,14 +304,11 @@ so the watchdog's lease holders (the UI, 20 s; powerd, 10 s) keep running.
 **On the Spansion part** (the owner's S75) every sector also has a protection bit the stock
 firmware manages itself: at its start it protects every sector (DYB) and unprotects the FFS volumes
 and EELITE again ([hw/nor-flash.md](hw/nor-flash.md) fact 34), and those bits are lost at power-off.
-FW89 sends no protection command: before each program or erase it reads the sector's protection
-(autoselect) and gives up with `HAL_CFI_ERR_LOCKED` if it is set, and it mounts a volume with a
-protected sector read-only. Whether the dies come up with every sector protected after a battery
-pull is the part's ordering option (fact 35, not established for the owner's phone); if they do,
-the first RAM boot prints `data: FFS_0 has 228 sectors the flash protects: read-only` (and the same
-for FFS_1 and FFS_2). The owner approved (2026-12-11) that FW89 then clears the DYBs of the
-volumes' sectors as the stock does, and nothing else of the protection, enforced by the write
-guard; it is built when a log shows that line.
+At stock mount FW89 uses the [S75 sector handler](hw/s75-flash-boot.md) to clear only
+the volatile DYBs of protected stock FFS sectors on the verified Spansion part.
+It reports verified clears per volume. The combined autoselect check includes persistent
+protection. If any sector stays protected the whole volume remains read-only. The ordinary
+program and erase paths still refuse a protected sector. See D38 and NOR facts 34–36.
 
 ### The ID probe
 

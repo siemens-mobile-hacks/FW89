@@ -7,8 +7,8 @@
  * (D43) is reserved for installed apps: v1 leaves it erased and never writes it.
  *
  * Offsets are relative to the start of the data region. A data block is the board's erase block
- * (fw89_board()->flash_block); where the chip has smaller parameter blocks inside one data block (S75),
- * an erase erases all of them.
+ * (fw89_board()->flash_block); where the chip has smaller parameter blocks inside one data block
+ * (S75), an erase erases all of them.
  */
 #pragma once
 
@@ -86,11 +86,12 @@ void flashmap_check(uint32_t addr, uint32_t len);
 const char *flashmap_shares_partition(uint32_t addr, uint32_t len);
 /*
  * The erase blocks of [addr, addr + len) that the chip itself protects, which no program or erase
- * changes: AMD sectors protected by their DYB or PPB (hal_cfi_lock_state; FW89 sends no command
- * that changes them). Intel/ST blocks count as unprotected: the driver unlocks each for its
- * operation. After flashmap_init().
+ * changes: AMD sectors protected by their DYB or PPB (read-only check). Intel/ST blocks count as
+ * unprotected: the driver unlocks each for its operation. After flashmap_init().
  */
 unsigned flashmap_protected(uint32_t addr, uint32_t len);
+/* At stock mount only. Return sectors still protected after verified S75 DYB clears. */
+unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared);
 
 /*
  * The write-refusal test (fw89 flash-refuse): asks the NOR driver to program 0xFFFF words, which

@@ -119,6 +119,8 @@ CFI_OBJS += cfi_crash$(OBJEXT)
 endif
 endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
+# Keep the command guard's switch tables out of flash during DYB mode.
+cfi_amd$(OBJEXT): CFLAGS += -fno-jump-tables
 CHIP_CSRCS += hal_os.c lagtrace.c gfxstats.c
 # The debug console's shell (platform/shell.h).
 CHIP_CSRCS += shell.c
