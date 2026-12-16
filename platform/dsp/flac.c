@@ -6,8 +6,8 @@
  *   WRITE_DSP  the frame's first words as big-endian words, through shared IN, into the window
  *              at D:FRAME (layer 1's DSP code leaves too little XRAM for a whole frame)
  *   53 FLAC_FRAME
- *   54 FLAC_RUN until the frame is done, each with the frame's next words in IN, which the DSP
- *              appends to the window's unread words; each one's PCM is in shared OUT.
+ *   54 FLAC_RUN until the frame is done, refilling the window from shared IN as needed.
+ *              Each group of commands leaves its PCM in shared OUT.
  * FLAC_RUN raises the DSP-to-ARM line 2 at its end, so the caller sleeps while the DSP decodes.
  * One frame at a time (dsp_codec_lock), with a power hold.
  *
@@ -32,26 +32,28 @@
 #include "dsp_internal.h"
 
 /* Shared RAM between the boot records and the PCM buffer (doc/hw/dsp-memory-map.md facts 13-17):
- * OUT (one slice's PCM) and IN (staging for WRITE_DSP and WRITE_PROG) share it, as a slice's PCM
- * is read before the next frame is staged. Both end below layer 1's PDCH timeslot words
+ * OUT (a group's PCM) and IN (staging for WRITE_DSP and WRITE_PROG) share it. Read the PCM
+ * before staging any new input. Both end below layer 1's PDCH timeslot words
  * (doc/hw/gsm-l1-dsp.md facts 18, 23), but the packet channel's records lie inside (facts 38, 41;
  * doc/hw/dsp-memory-map.md fact 28): each command that uses them runs between
  * dsp_staging_enter() and dsp_staging_leave(). */
 #define OUT         (FW89_DSP_FLAC_OUT - HAL_DSP_SHARED_DSP)
-#define OUT_WORDS   (2u * (FW89_DSP_FLAC_BUDGET_MAX + 32u))
+#define OUT_WORDS   IN_WORDS
 #define IN          OUT
 #define IN_WORDS    0x1E0u
 #define L1_WORDS    0x56Au
 /* The window's words; the reader may look two words past the last. */
 #define WINDOW      (FW89_DSP_FLAC_FRAME_END - FW89_DSP_FLAC_FRAME - 4u)
 #define IRQ_LINE    2u
-#define RUN_WAIT_MS 20u
 /* Samples per FLAC_RUN, below the code's BUDGET_MAX: with 128 the stock player on the headset's
  * 32 kHz graph replayed stale halves of its ring (doc/hw/dsp-boot.md fact 16). */
 #define SLICE 64u
 _Static_assert(SLICE <= FW89_DSP_FLAC_BUDGET_MAX, "the DSP clamps the budget to BUDGET_MAX");
 
-_Static_assert(OUT + OUT_WORDS <= DSP_PCM_BUFFER, "a slice's PCM ends before the PCM buffer");
+_Static_assert(SLICE <= FW89_DSP_FLAC_APPEND_BUDGET, "continuation budget");
+_Static_assert(FW89_DSP_FLAC_APPEND_LIMIT + 2u * (FW89_DSP_FLAC_APPEND_BUDGET + 32u) <= OUT_WORDS,
+        "leave room for a stereo slice including warm-up samples");
+_Static_assert(OUT + OUT_WORDS <= DSP_PCM_BUFFER, "a group's PCM ends before the PCM buffer");
 _Static_assert(IN + IN_WORDS <= L1_WORDS, "IN ends before layer 1's words");
 _Static_assert(OUT + OUT_WORDS <= L1_WORDS, "OUT ends before layer 1's words");
 _Static_assert(WINDOW >= 4u * IN_WORDS, "a slice reads far less than the window holds");
@@ -216,6 +218,17 @@ static int send_frame(const struct dsp_flac_frame *f, uint32_t *sent) {
 	return ret == -EIO ? -ENOTSUP : ret; /* rejected: a channel assignment it doesn't take */
 }
 
+/* Interrupt 2, after acknowledgement. Leave refills and draining OUT to the
+ * thread. Only allow a continuation with room for a full stereo slice. */
+bool dsp_flac_continue(unsigned base, unsigned channels, bool last) {
+	if (hal_dsp_shared_get(base + 1) != RUN_MORE)
+		return false;
+	if (hal_dsp_shared_get(base + 2) * channels > FW89_DSP_FLAC_APPEND_LIMIT)
+		return false;
+	int unread = (int16_t)hal_dsp_shared_get(base + 3);
+	return unread <= (int)WINDOW && (last || unread >= (int)IN_WORDS);
+}
+
 /* A FLAC_RUN tops the window up with the next words (up to IN_WORDS) once fewer than IN_WORDS,
  * more than a slice reads, are unread: the DSP moves the unread words down before it appends, and
  * a short move keeps the command short (doc/hw/dsp-boot.md fact 16). */
@@ -237,17 +250,18 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
 		const uint16_t params[] = {SLICE, (uint16_t)n, sent == total};
 		while (hal_sem_timedwait(&dsp_codec_done, 0))
 			; /* posts of earlier commands that timed out */
-		int ret = dsp_pipe_command(
-		        DSP_PIPE_CONFIG, DSP_CMD_FLAC_RUN, params, 3, reply, 3, &dsp_codec_done);
+		unsigned issued;
+		int ret = dsp_flac_group(params, reply, f->channels, &issued);
 		uint32_t us = (uint32_t)(hal_time_us() - t0);
 
-		flac.stats.slices++;
+		flac.stats.slices += issued;
 		flac.stats.wait_us += us;
 		if (us > flac.stats.max_slice_us)
 			flac.stats.max_slice_us = us;
 		if (ret == 0 && reply[0] == RUN_ERROR)
 			ret = -EBADMSG;
-		else if (ret == 0 && (reply[0] > RUN_ERROR || got + reply[1] > f->blocksize))
+		else if (ret == 0 && (reply[0] > RUN_ERROR || got + reply[1] > f->blocksize ||
+		                              reply[1] * f->channels > OUT_WORDS))
 			ret = -EIO;
 		if (ret == 0)
 			hal_dsp_shared_read(OUT, (uint16_t *)(void *)(pcm + got * f->channels),

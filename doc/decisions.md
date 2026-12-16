@@ -1362,6 +1362,11 @@ back-to-back 128-sample commands at a track's start made the stock player replay
 time for the same audio; 32 kHz stereo still decodes about 8x faster than real time
 ([audiod-decoders.md](audiod-decoders.md), [hw/dsp-boot.md](hw/dsp-boot.md) fact 16).
 
+*Amended 2026-12-16.* FLAC sends up to eight 64-sample commands per decoder thread wakeup.
+The completion interrupt chains them only while the input window and shared PCM buffer
+have room. This preserves the headset timing limit on each command and roughly halves
+[elapsed decode time](audiod-decoders.md#flac-on-the-dsp) on two EL71 emulator clips.
+
 *Amended 2026-12-16.* [AAC long IMDCT pre-rotation](aac-dsp.md) uses the
 same completion interrupt and codec lock. Each slice carries its own twiddles
 to avoid persistent XRAM ownership. The original spectrum stays on the ARM

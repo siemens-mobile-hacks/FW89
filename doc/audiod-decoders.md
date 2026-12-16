@@ -250,8 +250,31 @@ The commands go on pipe 1 (`DSP_PIPE_CONFIG`), apart from the GSM layer 1's (bel
 The DSP code is `dsp/flac/flac.asm`. `dsp/flac/gen.py` assembles it into
 `platform/dsp/dsp_flac_code.h`, and `platform/dsp` loads it with WRITE_PROG after every DSP boot,
 routes last (D23). Each FLAC_RUN raises the DSP-to-ARM line 2 at its end (TOMCU2, bit 2 of
-D:DE10). The calling thread sleeps on a semaphore until then, so the ARM is free while the DSP
-decodes.
+D:DE10). The thread sleeps on a semaphore. The interrupt handler can send another command
+without waking it, up to eight commands per group. Each command still returns through the
+stock dispatcher. The handler stops on a frame boundary, error, missing acknowledgement,
+modem claim, input refill or output drain.
+
+Bit 0 of the third parameter marks the frame end in the input window. Bit 1 requests a
+continuation with no new input, preserving the output pointer. The reply counts all PCM
+frames since the first command of the group. Both processors limit the continuation
+offset to 288 words in the 480-word buffer, leaving space for a full stereo slice including
+32 warm-up samples per channel. The ARM checks the count against both the buffer and
+the remaining frames in the block before copying. The debug counter `slices` still counts
+individual commands. `max_slice_us` now covers one wait for a whole group.
+
+**Command grouping measurements, 2026-12-16.** EL71 debug, emulator memory timing
+enabled, GSM off. A separate `fw89 decode --time` run followed each PCM hash comparison.
+
+| Stereo input | Commands | DSP before | DSP grouped | dr_flac |
+|---|---:|---:|---:|---:|
+| 997 Hz tone, 44.1 kHz, 8 s | 11,102 | 3.71 s | 1.84 s | 0.55 s |
+| Pink noise, 48 kHz, 3 s | 4,532 | 1.58 s | 0.83 s | 0.24 s |
+
+Both PCM hashes matched the old DSP path. The DSP completed all 77 and 32 frames,
+respectively. During tone playback the sampled load fell from 77.8% to 51.1%.
+The grouped capture measured 997.002 Hz with purity 0.9963 and no gaps. These emulator
+measurements cover decoder time and total playback load. Hardware timing remains untested.
 
 **Scope and fallbacks:**
 - Supported: up to 2 channels, 4–16 bits, blocks up to 4608 samples, frames up to 19,192 bytes;
@@ -283,10 +306,10 @@ decodes.
 
 | Resource | Used | Of |
 |---|---|---|
-| P-RAM | P:1A5E–1E20, 963 words | 1378 from P:1A5E (415 left) |
+| P-RAM | P:1A5E–1E2D, 976 words | next FW89 codec at P:1E50 |
 | Routes | IDs 53 and 54 (P:1FE4–1FE7) | 53–66 |
 | XRAM | first channel D:0A00–1BFF, frame window 1C00–2A5F, variables and tables 3800–38FF, LPC coefficients and history 3840–3A7F | free with layer 1 camped (doc/hw/dsp-memory-map.md facts 24, 25); not during a call (fact 26) |
-| Shared RAM | 0x380–0x55F: one slice's PCM (2 × 160 words), or the WRITE_DSP/WRITE_PROG staging (0x1E0 words) between slices | below layer 1's words from 0x56A; the packet channel's records lie inside and it claims them (doc/hw/dsp-memory-map.md fact 28) |
+| Shared RAM | 0x380–0x55F, 480 words for a group of PCM slices or input staging | below layer 1's words from 0x56A; the packet channel's records lie inside and it claims them (doc/hw/dsp-memory-map.md fact 28) |
 | DSP interrupt line | 2 (TOMCU2) | |
 
 **DSP instructions per sample** (per channel). These come from Teakra's interpreter, run one

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Layout of FW89's DSP FLAC decoder (dsp/flac/flac.asm; doc/audiod-decoders.md "FLAC on the DSP").
 // Code from P:1A5E (D22); data in XRAM D:0A00-2A5F and D:3800-3A7F, which boot, PCM playback and
-// the GSM layer 1 leave alone (doc/hw/dsp-memory-map.md facts 24 and 25); one slice's PCM in shared
+// the GSM layer 1 leave alone (doc/hw/dsp-memory-map.md facts 24 and 25); a command group's PCM in shared
 // RAM.
 
 .equ FW89_CODE 1A5E			// loaded with WRITE_PROG after the BRANCH
@@ -20,9 +20,11 @@
 .equ WLO 3900				// predictor history, low halves (192 words)
 .equ WH 39C0				// and high parts (192 words, to D:3A7F)
 .equ HIST 0020				// history words kept in front of a slice
-.equ OUT D380				// shared 0x380: one slice's PCM (320 words)
+.equ OUT D380				// shared 0x380: input or interleaved PCM (480 words)
 .equ BUDGET_MAX 0080			// samples a slice decodes, warm-up samples aside: a slice
 					// adds to the stock code's interrupt latency (dsp-boot.md fact 16)
+.equ APPEND_BUDGET 0040			// continuation decodes at most 64 samples plus warm-up
+.equ APPEND_LIMIT 0120			// room left for 2 * (64 + 32) words
 .equ TOMCU DE10				// bit 2 raises the DSP-to-ARM line 2 (INT_TOMCU2)
 
 // Phases (V_PHASE)
@@ -90,4 +92,4 @@
 .equ V_EM1 0083
 .equ V_FILL 0084			// end of the words in the window
 .equ V_LIM 0085				// last word the reader may reach: V_END once the frame's end is in
-.equ V_LAST 0086			// 1: the window holds the frame's end
+.equ V_LAST 0086			// bit 0: end in window, bit 1: append PCM

@@ -221,7 +221,7 @@ struct dsp_flac_stats {
 	uint64_t samples; /* PCM samples delivered, channels counted */
 	uint64_t busy_us; /* time in dsp_flac_decode() */
 	uint64_t wait_us; /* of which in FLAC_RUN commands, asleep until the DSP is done */
-	uint32_t max_slice_us;
+	uint32_t max_slice_us; /* longest wait for one group of FLAC_RUN commands */
 };
 
 bool dsp_flac_available(void);
