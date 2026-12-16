@@ -127,3 +127,20 @@ the existing per-word path for noncontiguous or odd-sized updates.
 Bound the wait and handle errors. Compare a known pattern with CPU output
 and measure CPU occupancy separately from elapsed time. The serial wire
 time still applies to DMA. These observations cover S66 only.
+
+## RAM UI transfer timing
+
+Emulator S66 at 26 MHz, fixed nine-item diagnostic launcher, no animation.
+Compare `88986c32` to the serial DIF polling change, a single 46,464-byte
+screen-sized partial-render buffer, stable scrollbar layer, four-pixel
+RGB565 thumbnail averaging and launcher tile reuse. The app build uses
+the same buffer and launcher code with a different menu. Measure its
+timings separately.
+
+Retained tiles belong to the current launcher only. The app table bounds
+their number. A list rebuild or screen teardown releases them. First wrap
+still creates the previously unseen rows. Leaving Home still takes a
+switcher preview. The compact preview uses the same rounded box filter
+without integer division. A six-cycle RAM shell run with all 24 keys
+passed pixel comparisons and heap recovery, with at least 7,341,368 bytes
+free and peak UI stack 6,268 of 16,336 bytes.
