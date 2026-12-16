@@ -78,16 +78,18 @@ HALTEST_SUITE(light) {
 		tap_eq_u32("LIGHT_PWM1", 0x40, rd(D1094XX_LIGHT_PWM1));
 		tap_eq_u32("LIGHT_CONTROL: LED2 = EXTBOOST_EN on", 0x3E, rd(D1094XX_LIGHT_CONTROL));
 		tap_eq_u32("LIGHT_ENABLE", 0x05, rd(D1094XX_LIGHT_ENABLE));
-		tap_eq_u32("keypad light (PWM2) left off", 0, rd(D1094XX_LIGHT_PWM2));
+		tap_eq_u32("keypad light (PWM2) at the display's value", 0x40, rd(D1094XX_LIGHT_PWM2));
 
 		tap_eq_u32("dim to 8", 0, (uint32_t)hal_light_display(8));
 		tap_eq_u32("LIGHT_PWM1", 8, rd(D1094XX_LIGHT_PWM1));
+		tap_eq_u32("keypad light (PWM2) dimmed too", 8, rd(D1094XX_LIGHT_PWM2));
 		tap_eq_u32("boost still on", 0x3E, rd(D1094XX_LIGHT_CONTROL));
 	}
 
 	tap_eq_u32("off", 0, (uint32_t)hal_light_display(0));
 	tap_eq_u32("LIGHT_PWM1", 0, rd(D1094XX_LIGHT_PWM1));
 	tap_eq_u32("LIGHT_CONTROL: boost off", 0x3A, rd(D1094XX_LIGHT_CONTROL));
+	tap_eq_u32("keypad light off", 0, rd(D1094XX_LIGHT_PWM2));
 	tap_ok(hal_light_display(HAL_LIGHT_PWM_MAX + 1) < 0, "level above the PWM range refused");
 
 	for (unsigned int i = 0; i < sizeof(regs); i++)

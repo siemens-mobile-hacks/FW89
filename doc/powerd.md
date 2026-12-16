@@ -221,7 +221,8 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/settings/power`), throu
   ([hw/display.md](hw/display.md) facts 34, 49).
 
 Not done: the stock's fade (one PWM step per 27.7 ms, [hw/display.md](hw/display.md) fact 35) and
-its ~20 s timeout (fact 34); the keypad light (PWM2: hal_light has no control for it yet); the
+its ~20 s timeout (fact 34); the keypad light's fade (LIGHT_PWM2 follows LIGHT_PWM1: same
+value, no fade); the
 panel's sleep for "display off" (FW89's panel sleep sequence isn't the stock's and is unvalidated,
 so only the backlight goes off).
 

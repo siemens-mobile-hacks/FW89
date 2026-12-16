@@ -3,7 +3,8 @@
  * Display backlight through the D1094's light block. The register writes are the stock
  * firmware's on both phones (doc/hw/display.md, "Backlight"): LIGHT_CONTROL's LED2 output is
  * EXTBOOST_EN, which enables the boost converter for the LED anodes, and LIGHT_PWM1 sinks the
- * display backlight. The keypad light (LIGHT_PWM2) is left off.
+ * display backlight, and LIGHT_PWM2 the keypad light with the same value (doc/hw/display.md fact 34;
+ * pmic-stock-writes.md: 0x13 as 0x12 on the EL71, E71, S75 and S68).
  *
  * The boost converter also needs not both VSIM1CTRL and LED_FL_OFF high; FW89 drives LED_FL_OFF
  * low as a GPIO, where the stock firmware hands the pin to the TPU (T_OUT0) at level low.
@@ -173,6 +174,9 @@ int hal_light_display(unsigned int pwm) {
 	if (on) {
 		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
 
+		if (ret == 0)
+			ret = hal_pmic_write(D1094XX_LIGHT_PWM2, (uint8_t)pwm);
+
 		on = ret == 0;
 		return ret;
 	}
@@ -183,12 +187,14 @@ int hal_light_display(unsigned int pwm) {
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},
 	        {D1094XX_LIGHT_CONTROL, CONTROL_BOOST},
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ON},
+	        {D1094XX_LIGHT_PWM2, (uint8_t)pwm},
 	};
 	const uint8_t e71_on[][2] = {
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},
 	        {D1094XX_SUPPLY_ENABLE_2, SUPPLY2_BOOST},
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ON},
 	        {D1094XX_LIGHT_PWM1, (uint8_t)pwm},
+	        {D1094XX_LIGHT_PWM2, (uint8_t)pwm},
 	};
 	if (internal_boost()) {
 		int ret = hal_pmic_write_seq(e71_on, sizeof(e71_on) / sizeof(e71_on[0]));

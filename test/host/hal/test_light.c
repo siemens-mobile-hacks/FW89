@@ -3,7 +3,7 @@
  * hal/light (hal/src/light/light.c) on a fake PMIC whose writes can fail: every "on" after an
  * "off" or after a failed write must leave the light block lit as the stock's on sequence does
  * (doc/hw/display.md facts 33-35: PWM1 = level, LIGHT_ENABLE 07, LIGHT_CONTROL 3E, LIGHT_ENABLE
- * 05), also at the level it had before. On the S75 only while the W2182 holds the flash LED off
+ * 05, PWM2 = level), also at the level it had before. On the S75 only while the W2182 holds the flash LED off
  * (D46). Built once per board.
  */
 #include <errno.h>
@@ -112,8 +112,10 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 
 static bool lit(uint8_t pwm) {
 	if (e71())
-		return pmic[PWM1] == pwm && pmic[SUPPLY2] == 0x0D && pmic[ENABLE] == 0x05;
-	return pmic[PWM1] == pwm && pmic[CONTROL] == 0x3E && pmic[ENABLE] == 0x05;
+		return pmic[PWM1] == pwm && pmic[SUPPLY2] == 0x0D && pmic[ENABLE] == 0x05 &&
+		       pmic[D1094XX_LIGHT_PWM2] == pwm;
+	return pmic[PWM1] == pwm && pmic[CONTROL] == 0x3E && pmic[ENABLE] == 0x05 &&
+	       pmic[D1094XX_LIGHT_PWM2] == pwm;
 }
 
 static bool dark(void) {
@@ -132,23 +134,23 @@ static void test_on_off_on(void) {
 	CHECK(dark() && pmic[ENABLE] == 0x07);
 	CHECK_INT(hal_light_display(8), 0);
 	CHECK(lit(8));
-	/* Dim to the same level: only the level. */
+	/* Dim to the same level: only the two levels (PWM1 and the keypad's PWM2). */
 	writes = 0;
 	CHECK_INT(hal_light_display(8), 0);
-	CHECK_INT(writes, 1);
+	CHECK_INT(writes, 2);
 	CHECK(lit(8));
 	CHECK_INT(hal_light_display(0), 0);
 	CHECK(dark());
 	/* The owner's case: off, then on at the level it had before. */
 	writes = 0;
 	CHECK_INT(hal_light_display(8), 0);
-	CHECK_INT(writes, 4);
+	CHECK_INT(writes, 5);
 	CHECK(lit(8));
 }
 
 /* A write of the on sequence fails, applied or not: the next "on" runs the whole sequence. */
 static void test_failed_on(void) {
-	for (int at = 0; at < 4; at++) {
+	for (int at = 0; at < 5; at++) {
 		for (int applied = 0; applied < 2; applied++) {
 			CHECK_INT(hal_light_display(0), 0);
 			fail(at, applied);
@@ -159,7 +161,7 @@ static void test_failed_on(void) {
 				fprintf(stderr, "write %d failed (applied %d): not lit after the next on\n", at,
 				        applied);
 			CHECK(lit(8));
-			CHECK_INT(writes, 4);
+			CHECK_INT(writes, 5);
 		}
 	}
 }
@@ -173,7 +175,7 @@ static void test_failed_level(void) {
 	pmic[SUPPLY2] = 0x09;
 	writes = 0;
 	CHECK_INT(hal_light_display(16), 0);
-	CHECK_INT(writes, 4);
+	CHECK_INT(writes, 5);
 	CHECK(lit(16));
 }
 
