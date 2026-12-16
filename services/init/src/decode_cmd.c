@@ -7,7 +7,8 @@
  *   PCM <frames> <sha256>
  *   decode: backend=<name> us=<wall time> dsp_frames=<n> dsp_refused=<n> dsp_us=<n>
  *           dsp_run_us=<n> slices=<n> max_slice_us=<n>        (one line; the DSP manager's
- *                                                               FLAC counters for this decode)
+ *                                                               counters for this decode)
+ * For mp3-dsp, dsp_frames and dsp_refused count single-channel granules.
  *   decode: error <DEC_ERR_* or -errno>
  * test/emu/flac_dsp_test.py reads them.
  */
@@ -126,6 +127,7 @@ int decode_cmd(int argc, char *argv[]) {
 	struct dec *d = NULL;
 	struct dec_info info;
 	struct dsp_flac_stats st;
+	struct dsp_mp3_stats mp3;
 	struct sha256 sha;
 	struct stat sb;
 	uint64_t frames = 0;
@@ -158,6 +160,7 @@ int decode_cmd(int argc, char *argv[]) {
 	}
 	dec_reader_fd(&fr, fd, (uint64_t)sb.st_size);
 	dsp_flac_get_stats(&st, true);
+	dsp_mp3_get_stats(&mp3, true);
 	uint64_t t0 = now_us();
 	err = b ? dec_open_with(&d, &fr.r, path, b) : dec_open(&d, &fr.r, path);
 	if (err == DEC_OK) {
@@ -172,6 +175,15 @@ int decode_cmd(int argc, char *argv[]) {
 	uint64_t us = now_us() - t0;
 	dsp_flac_get_stats(&st, false);
 	if (err == DEC_OK && n == 0) {
+		if (!strcmp(dec_backend_name(d), "mp3-dsp")) {
+			dsp_mp3_get_stats(&mp3, false);
+			st.frames = mp3.granules;
+			st.refused = mp3.fallback;
+			st.slices = mp3.slices;
+			st.busy_us = mp3.busy_us;
+			st.wait_us = mp3.wait_us;
+			st.max_slice_us = mp3.max_slice_us;
+		}
 		if (!timing) {
 			sha256_hex(&sha, hex);
 			printf("PCM %llu %s\n", (unsigned long long)frames, hex);

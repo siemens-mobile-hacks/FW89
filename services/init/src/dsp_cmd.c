@@ -307,7 +307,7 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	        (unsigned long)info.pcm.blocks, (unsigned long)info.pcm.requests,
 	        (unsigned long)info.pcm.underruns, (unsigned long)info.pcm.silence, dsp_pcm_step());
 	struct dsp_mp3_stats ms;
-	dsp_mp3_get_stats(&ms);
+	dsp_mp3_get_stats(&ms, false);
 	printf("dsp-info: mp3 granules=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu\n",
 	        (unsigned long)ms.granules, (unsigned long)ms.fallback, (unsigned long)ms.errors,
 	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us);

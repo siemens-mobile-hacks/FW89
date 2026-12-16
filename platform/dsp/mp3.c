@@ -109,8 +109,13 @@ static int run(int16_t *pcm, int channels) {
 		const uint16_t params[] = {FW89_DSP_MP3_BLOCKS + slot * BLOCK_WORDS};
 		while (hal_sem_timedwait(&dsp_codec_done, 0))
 			; /* Drain any late completion after a timeout. */
+		uint64_t start = hal_time_us();
 		int ret = dsp_pipe_command(
 		        DSP_PIPE_CONFIG, DSP_CMD_MP3_WINDOW, params, 1, NULL, 0, &dsp_codec_done);
+		uint32_t us = (uint32_t)(hal_time_us() - start);
+		mp3.stats.wait_us += us;
+		if (us > mp3.stats.max_slice_us)
+			mp3.stats.max_slice_us = us;
 		if (ret == 0)
 			hal_dsp_shared_read(SHARED, mp3.words, SAMPLES);
 		dsp_staging_leave();
@@ -152,12 +157,14 @@ int dsp_mp3_window(const int32_t *blocks, const int32_t *window, int16_t *pcm, i
 	return ret;
 }
 
-void dsp_mp3_get_stats(struct dsp_mp3_stats *out) {
+void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset) {
 	if (!dsp_mp3_available()) {
 		memset(out, 0, sizeof(*out));
 		return;
 	}
 	hal_mutex_lock(&dsp_codec_lock);
 	*out = mp3.stats;
+	if (reset)
+		memset(&mp3.stats, 0, sizeof(mp3.stats));
 	hal_mutex_unlock(&dsp_codec_lock);
 }
