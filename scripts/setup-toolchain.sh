@@ -22,6 +22,9 @@ readonly APT_PACKAGES=(
 	"zlib1g-dev:file /usr/include/zlib.h" # JNI bridge for the M3G host test
 	"ninja-build:command ninja"
 	"genromfs:command genromfs"
+	# NuttX apps unpacks and patches the pinned Dropbear archive.
+	"unzip:command unzip"
+	"patch:command patch"
 	"kconfig-frontends-nox:command kconfig-tweak"
 	"python3-venv:python import ensurepip, venv"
 	"perl:command perl"
