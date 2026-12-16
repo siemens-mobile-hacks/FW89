@@ -367,6 +367,11 @@ In the first paired run EL71 rejected the first header at 5744, skipped
 9569. Its following page at 9824 was complete. This does not establish
 why the first three blocks were missing.
 
+The paired repeat on 051eea6 passed on both boards. EL71 rejected
+5336, skipped 5744 and decoded full pages starting at 6152 and 6560.
+S75 rejected 7784, skipped 8192 and decoded full pages at 8600 and
+9008. Each handset returned both subscribed texts in order.
+
 ## Cell broadcast on SDCCH/8
 
 SI4 may select a fixed serving carrier on subchannel 2, TN1–3.
