@@ -69,6 +69,14 @@ after building `test_sms_store` and `test_sms_dat`. Synthetic fixtures
 cover interrupted send and file recovery, a full mailbox, unknown slots,
 out-of-order concatenations, stale writes and malformed records.
 
+The store test also exercises both mailbox orders from
+`gsmnet_sms.py --multipart`. Its GSM-7 message ends the first part one
+septet before capacity, keeping the escape and its extension together.
+The UCS-2 reply splits after 66 characters. A fresh process opens each
+mailbox and checks text, peer, state, unread flags and order without
+resubmitting. This uses synthetic DELIVER TPDUs and a simulated submission
+result. The paired network test still has to verify delivery and RP-ACK.
+
 On disposable copies the codec decoded all four occupied slots on S75
 and all 100 on S66. This counted slots without exporting text or numbers.
 The upstream parser independently read synthetic FW89 incoming Cyrillic
