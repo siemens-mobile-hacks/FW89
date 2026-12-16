@@ -122,9 +122,45 @@ static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int
 	return 0;
 }
 
-int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
+/* Unlike command 56, the FFT shares program memory with FLAC and MP3.
+ * Only publish the route after the entire overlay has loaded. */
+static int fft64(const int32_t *data, const int32_t *twiddle, int32_t *out, int exponent) {
+	_Static_assert(FW89_DSP_AAC_FFT_CODE >= 0x1a5e && FW89_DSP_AAC_FFT_FFT_END <= FW89_DSP_AAC_CODE,
+	        "AAC FFT program overlay");
+	_Static_assert(FW89_DSP_AAC_FFT_SHARED == FW89_DSP_AAC_SHARED &&
+	                       FW89_DSP_AAC_FFT_TWIDDLE == FW89_DSP_AAC_SHARED + 256 &&
+	                       FW89_DSP_AAC_FFT_SCRATCH == FW89_DSP_AAC_SHARED + 364,
+	        "AAC FFT staging");
+	if (!dsp_overlay_resident(DSP_OVERLAY_AAC)) {
+		dsp_overlay_replace(DSP_OVERLAY_NONE);
+		for (unsigned i = 0; i < FW89_DSP_AAC_FFT_RECORDS; i++) {
+			const struct fw89_dsp_record *r = &fw89_dsp_aac_fft_records[i];
+			int ret = dsp_write_prog(r->address, r->data, r->words);
+			if (ret < 0)
+				return ret;
+		}
+		dsp_overlay_replace(DSP_OVERLAY_AAC);
+	}
+	if (!dsp_staging_enter())
+		return -ENOTSUP;
+	hal_dsp_shared_write_s32(SHARED, data, 128);
+	hal_dsp_shared_write_s32(SHARED + 256, twiddle, 54);
+	const uint16_t params[] = {exponent, 0};
+	uint64_t start = hal_time_us();
+	int ret = dsp_codec_group(DSP_CMD_AAC_FFT, params, 2, 1);
+	uint32_t us = (uint32_t)(hal_time_us() - start);
+	aac.stats.wait_us += us;
+	if (us > aac.stats.max_slice_us)
+		aac.stats.max_slice_us = us;
+	if (!ret)
+		hal_dsp_shared_read(SHARED, (uint16_t *)(void *)out, 256);
+	dsp_staging_leave();
+	return ret;
+}
+
+static int transform(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
         unsigned pairs, int post) {
-	if ((pairs != 64 && pairs != 512) || !dsp_aac_available() || shift < -1 || shift > 30)
+	if (!dsp_aac_available())
 		return -ENOTSUP;
 	hal_mutex_lock(&dsp_codec_lock);
 	uint64_t start = hal_time_us();
@@ -134,21 +170,37 @@ int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, in
 	if (ret == 0) {
 		ret = load();
 		if (!ret)
-			ret = rotate(data, twiddle, out, shift, pairs, post);
+			ret = pairs ? rotate(data, twiddle, out, shift, pairs, post)
+			            : fft64(data, twiddle, out, shift);
 		if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY && ret != -ENODEV) {
 			aac.failed = true;
 			aac.stats.errors++;
-			hal_log(HAL_LOG_WARN, "dsp: AAC rotation off after error %d", ret);
+			hal_log(HAL_LOG_WARN, "dsp: AAC transform off after error %d", ret);
 		}
 		dsp_power_release();
 	}
 	if (ret < 0)
 		aac.stats.fallback++;
+	else if (!pairs)
+		aac.stats.ffts++;
 	else
 		aac.stats.rotations++;
 	aac.stats.busy_us += hal_time_us() - start;
 	hal_mutex_unlock(&dsp_codec_lock);
 	return ret;
+}
+
+int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
+        unsigned pairs, int post) {
+	if ((pairs != 64 && pairs != 512) || shift < -1 || shift > 30)
+		return -ENOTSUP;
+	return transform(data, twiddle, out, shift, pairs, post);
+}
+
+int dsp_aac_fft64(const int32_t *data, const int32_t *twiddle, int32_t *out, int exponent) {
+	if (exponent != 0 && (exponent < 2 || exponent > 8))
+		return -ENOTSUP;
+	return transform(data, twiddle, out, exponent, 0, 0);
 }
 
 void dsp_aac_get_stats(struct dsp_aac_stats *out, bool reset) {

@@ -17,7 +17,7 @@ from pathlib import Path
 from flac_dsp_test import EMU, PCMDEC, ROOT, Phone, audio, emu, run, sine_purity
 
 FW = [sys.executable, ROOT / 'tools/fw89.py']
-INFO = re.compile(r'dsp-info: aac rotations=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)')
+INFO = re.compile(r'dsp-info: aac rotations=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+) ffts=(\d+)')
 
 
 def fixture(data, name, rate, channels, duration):
@@ -36,21 +36,51 @@ def fixture(data, name, rate, channels, duration):
     expected = (json.loads(ref.stdout)['decoded'], hashlib.sha256(pcm.read_bytes()).hexdigest())
     ref = run([PCMDEC, '-A', 0, path], stdout=subprocess.PIPE)
     result = json.loads(ref.stdout)
-    if name == 'bursts.aac' and not result['aac_short']:
+    if name == 'bursts.aac' and not (result['aac_short'] and result['aac_ffts']):
         raise AssertionError('burst fixture did not exercise short IMDCT blocks')
-    return '/data/' + name, expected, result['backend'], result['aac_rotations'], result['aac_slices']
+    return '/data/' + name, expected, result['backend'], result['aac_rotations'], result['aac_slices'], result['aac_ffts']
+
+
+def overlay_fixtures(data, compact):
+    codecs = ['mp3'] if compact else ['mp3', 'flac']
+    for codec in codecs:
+        run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+             'sine=frequency=703:sample_rate=44100:duration=0.35', '-ac', 2,
+             data / f'switch.{codec}'])
+    return codecs
+
+
+def check_overlays(ph, codecs, burst):
+    # Force another program into the same range, then demand identical
+    # output and real DSP completions when each decoder returns.
+    previous = {}
+    for codec in [*codecs, 'aac', *codecs, 'aac']:
+        path = burst[0] if codec == 'aac' else f'/data/switch.{codec}'
+        backend = f'{codec}-dsp'
+        pcm, result = ph.decode(path, backend)
+        print(f'aac switch {codec} {pcm} {result}', flush=True)
+        if not pcm or not isinstance(result, dict) or result['backend'] != backend:
+            return f'cannot decode {path} after overlay switch'
+        if not result['dsp_frames'] or result['dsp_refused'] or previous.setdefault(codec, pcm) != pcm:
+            return f'inconsistent DSP decode of {path} after overlay switch'
+        if codec == 'aac':
+            stats = INFO.search(ph.cmd('fw89 dsp-info', r'dsp-info: aac ') or '')
+            if pcm != burst[1] or not stats or int(stats[5]) != burst[5]:
+                return 'AAC FFT missing or wrong PCM after overlay switch'
 
 
 def check(a, base):
     work = ROOT / 'build' / (a.board + '-debug') / 'aac-dsp-test'
     data = work / 'data'
     data.mkdir(parents=True, exist_ok=True)
+    (data / 'fw89-test.cfg').write_text('audio.dsp_decoders = 2\n')
     compact = a.board in ('s75', 's68')
     duration = 5 if compact else 2
     streams = [fixture(data, 'tone.aac', 44100, 2, duration),
                fixture(data, 'mono.m4a', 16000, 1, 1),
                fixture(data, 'silence.aac', 44100, 2, 1),
                fixture(data, 'bursts.aac', 44100, 2, 2)]
+    codecs = overlay_fixtures(data, compact)
     flash = work / 'test.bin'
     run(FW + ['flash', '--board', a.board, '--debug', '--base', Path(base).resolve(),
               '--data-dir', data, '--out', flash])
@@ -60,7 +90,7 @@ def check(a, base):
                    '--serial', '--gsm', 'off', '--wav'])
         if not emu('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
             return 'boot'
-        for path, expected, backend, count, slices in streams:
+        for path, expected, backend, count, slices, ffts in streams:
             pcm, result = ph.decode(path)
             stats = ph.cmd('fw89 dsp-info', r'dsp-info: aac ')
             print(f'aac {path} PCM {pcm} {result} {stats}', flush=True)
@@ -72,9 +102,12 @@ def check(a, base):
                     return f'{path} expected no transforms'
             elif not count or not slices:
                 return f'{path} expected DSP work'
-            if not m or tuple(map(int, m.groups())) != (count, 0, 0, slices):
-                return f'{path} expected {count} rotations and {slices} slices without refusals'
-        path, expected, _, count, _ = streams[0]
+            if not m or tuple(map(int, m.groups())) != (count, 0, 0, slices, ffts):
+                return f'{path} expected {count} rotations and {slices} slices and {ffts} FFTs without refusals'
+        error = check_overlays(ph, codecs, streams[-1])
+        if error:
+            return error
+        path, expected, _, count, _, _ = streams[0]
         pcm, result = ph.decode(path, 'pvaac')
         if pcm != expected:
             return f'ARM PCM {pcm} {result}, expected {expected}'
