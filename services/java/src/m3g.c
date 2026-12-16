@@ -1067,6 +1067,35 @@ static inline int32_t pdiv(int32_t uw, struct prcp p) {
 	return sat32(shr64((int64_t)uw * p.r, p.sh));
 }
 
+/* A single modulated texture with depth test and colour writes independent of
+   alpha. Keeping this loop separate avoids spilling the general span's state
+   into the inner loop on ARM. Perspective has been resolved at both ends.
+   Gradients start at x0 even when x begins a later perspective segment. */
+static __attribute__((noinline)) void modulated_span(const struct pix *P, uint32_t *row,
+        uint16_t *zrow, int x0, int x, int end, const int32_t *a, const int32_t *dx,
+        int32_t u, int32_t v, int32_t du, int32_t dv) {
+	const struct tex *t = P->tx;
+	for (; x < end; x++, u += du, v += dv) {
+		int i = x - x0;
+		uint32_t z = (uint32_t)((a[A_Z] + dx[A_Z] * i) >> 12);
+		if (z > zrow[x])
+			continue;
+		uint32_t tx = t->linear ? texel_linear(t, u, v) : texel(t, u, v);
+		int cr = mul255((a[A_R] + dx[A_R] * i) >> 16, tx >> 16 & 255);
+		int cg = mul255((a[A_G] + dx[A_G] * i) >> 16, tx >> 8 & 255);
+		int cb = mul255((a[A_B] + dx[A_B] * i) >> 16, tx & 255);
+		if (P->fog) {
+			int ff = (a[A_F] + dx[A_F] * i) >> 16;
+			cr = P->fog_r + (((cr - P->fog_r) * ff) >> 8);
+			cg = P->fog_g + (((cg - P->fog_g) * ff) >> 8);
+			cb = P->fog_b + (((cb - P->fog_b) * ff) >> 8);
+		}
+		row[x] = (row[x] & 0xff000000) | (uint32_t)cr << 16 | (uint32_t)cg << 8 |
+		         (uint32_t)cb;
+		zrow[x] = (uint16_t)z;
+	}
+}
+
 /* One row of pixels [x0, x1) of row y, the attributes at x0 in a[], their steps in dx[]. */
 static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const int32_t *dx) {
 	uint32_t *row = P->px + y * P->scan;
@@ -1088,6 +1117,9 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 			v[k] = pdiv(vw[k], p);
 		}
 	}
+	bool modulated = P->ntex == 1 && P->tx->func == M3G_FUNC_MODULATE && !P->tx->alpha_only &&
+	        P->gouraud && P->fast && !P->alpha_ref &&
+	        (fl & (F_DEPTH_TEST | F_DEPTH_WRITE)) == (F_DEPTH_TEST | F_DEPTH_WRITE);
 	int x = x0;
 	while (x < x1) {
 		int end = x1;
@@ -1113,6 +1145,10 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 					dv[k] = dvw[k];
 				}
 			}
+		}
+		if (modulated) {
+			modulated_span(P, row, zrow, x0, x, end, a, dx, u[0], v[0], du[0], dv[0]);
+			x = end;
 		}
 		for (; x < end; x++) {
 			if (fl & F_DEPTH_TEST) {
