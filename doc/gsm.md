@@ -302,6 +302,13 @@ was normal, the SIM is updated and its registered location is valid.
 It uses that location's network identity even if cell selection clears
 its current cell. Limited service, PIN and SIM checks still apply.
 This lets the SMS service request a second MM connection during speech.
+
+SACCH keeps a second block when layer23 supplies SAPI 3 signalling
+behind a queued measurement report. Before a TCH/F block enters the
+DSP, the driver writes the applied power level and timing advance to
+its [two-byte header](hw/gsm-call.md#traffic-channel-sacch-header-and-sapi-3).
+The host test exercises both writes 104 frames apart with different
+levels and timing values.
 The [two-cell test](emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms)
 reached that request. Delivery remains unverified.
 
