@@ -87,7 +87,7 @@ channel records. AMR remains disabled. The [call tests](#network-results)
 measure signalling and frame counts. They cannot establish speech quality.
 
 Incoming SETUP supplies caller ID. DTMF, hold and resume reach MNCC
-and have host and UI coverage (31). The local MSC rejected START twice
+and have host and UI coverage (31). The built-in MSC handler rejected START twice
 and both callers recovered. The audio output thread resets the tone
 generator with its initializer to avoid a zero-rate fade on release.
 `audiod.unit` reproduces the original idle release error.
@@ -326,6 +326,22 @@ See [TRX clock skew and redelivery](emu-gaps/2026-12-16-gsm-trx-clock-skew.md).
 A clock restart at startup does not explain all later FACCH errors. Keep
 the zero-error and exact mailbox checks. No physical handset was tested.
 
+### In-call signalling and playback
+
+The isolated `gsmnet_services.py` test uses OsmoMSC's external MNCC v8
+socket. EL71 and S75 run the regular debug images. The controller can
+route one full-rate call between the two test subscribers, mute held
+speech and encode the test tones into the far leg with host libgsm.
+The [stock events](hw/gsm-call.md) distinguish start from completion.
+The playback assertion requires both dual-frequency pairs in the
+receiving phone's WAV capture, in order.
+
+In a prototype run, EL71 held and resumed the call and received START
+and STOP acknowledgements for both tones. Both phones stayed connected
+for another 728 frames and cleared with cause 16. EL71 reported five
+bad FACCH blocks and S75 reported zero. That run did not establish
+playback because the media gateway sent packets to the peer directly.
+
 ### Registration during a call
 
 When mobility management leaves idle for a call, layer23 saves the last
@@ -356,6 +372,7 @@ python3 third_party/siegsm/test/emu/gsmnet_call.py --board el71 --no-build    # 
 python3 third_party/siegsm/test/emu/gsmnet_cbch.py --no-build
 python3 third_party/siegsm/test/emu/gsmnet_access.py --no-build
 python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build               # A5/1, two cells
+python3 third_party/siegsm/test/emu/gsmnet_services.py --no-build           # local MNCC v8, GSM FR
 python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject   # A5/0, two cells
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --in-call --trace-meas
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build

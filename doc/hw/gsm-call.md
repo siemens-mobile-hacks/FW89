@@ -18,12 +18,14 @@ establish how the peer hears a tone or whether the MSC supports hold.
 ## Dedicated signalling blocks
 
 The EL71 traffic-channel trace in [DSP fact 36](gsm-l1-dsp.md)
-shows one uplink SACCH buffer per 104 frames. A0A75E16 copies 12 words
+shows one uplink SACCH buffer per 104 frames. A0A75E16
+(`dsp_write_sacch_block`) copies 12 words
 to F6001252 plus 24 times the buffer index through the copy thunk to
-A058C07C. Index zero corresponds to DSP word 0x129. A0A75E06 copies
+A058C07C. Index zero corresponds to DSP word 0x129. A0A75E06
+(`dsp_write_facch_block`) copies
 12 words to F600123A, the FACCH buffer at DSP word 0x11D. A0BAE0C2
 calls that FACCH writer and conditionally triggers the DSP via A0A74F5E
-(word 0x11C set to one).
+(`dsp_trigger_facch`, word 0x11C set to one).
 
 This establishes the DSP buffer boundary. It does not identify the stock
 software queue depth. In FW89, layer23 can submit a new LAPDm block
@@ -32,24 +34,26 @@ measurement report is pending.
 
 ### Traffic-channel SACCH header and SAPI 3
 
-The EL71 task entry at A0C7E334 points to A0BAE506. This Thumb
+The EL71 task entry at A0C7E334 points to A0BAE506
+(`l1_submit_sacch_with_power_and_ta`). This Thumb
 routine obtains the selected block via A0C1C910 (thunk to A0CE8DC4).
 It fills byte 0 from A0B1EBDA and byte 1 from the current dedicated
 context at [A8EF4440] + 0x13E. At A0BAE532 it calls A0A75E16 for
 buffer index zero. The routine applies the same header to all LAPDm
 frame types.
 
-* A0B1EBDA reads A8F1D5C1. A0B1EC72 sets this to the power level
+* A0B1EBDA (`l1_applied_power_level`) reads A8F1D5C1. A0B1EC72 sets this to the power level
   obtained from the band table A0C82D06, after masking the requested
   level to five bits. It propagates that level via A0DAD7DC.
-* A0B1ED44 applies timing advance up to 63 and calls A0DAD7C8,
+* A0B1ED44 applies timing advance up to 63 and calls A0DAD7C8
+  (`l1_set_context_timing_advance`),
   which sets +0x13E in the linked dedicated contexts. The value
   0x7F skips the update.
-* A0D43F06 starts GSM_LAYER2 and calls A0DA56E2 for SAPI 0
+* A0D43F06 (`gsm_layer2_init`) starts GSM_LAYER2 and calls A0DA56E2 for SAPI 0
   (A8EFA6B8) and 3 (A8EFA74C). A0D440AA routes the latter's
   descriptor A8EA3F1C to the A8EA3F00 SACCH selector when A8EFA6AC
   is 1. A0DA5ECC then reserves two bytes ahead of its LAPDm header.
-  A0E35BA4 encodes the SAPI in bits 2 through 4 of the address byte.
+  A0E35BA4 (`lapdm_encode_header`) encodes the SAPI in bits 2 through 4 of the address byte.
   A0CE8DC4 advances A8EFA778 modulo eight for this descriptor and
   returns the selector to the default A8EA3F04. The modulo-eight
   counter alone gives no evidence of a queue of eight payloads.
