@@ -12,4 +12,7 @@ struct telephony_broadcast {
 
 /* Replace the session topic list. Zero topics disables reception. */
 int telephony_broadcast_subscribe(const uint16_t *topics, unsigned count);
+/* Return the topic count or -ENOSPC when the caller's array is too small. */
+int telephony_broadcast_topics(uint16_t *topics, unsigned capacity);
+/* Page numbers start at 1. -ENOENT until a complete message is available. */
 int telephony_broadcast_read(unsigned page, struct telephony_broadcast *out);

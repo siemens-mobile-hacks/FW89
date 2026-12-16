@@ -15,6 +15,20 @@ int telephony_broadcast_subscribe(const uint16_t *topics, unsigned count) {
 	return siegsm_cbch_subscribe(count ? filters : NULL, count);
 }
 
+int telephony_broadcast_topics(uint16_t *topics, unsigned capacity) {
+	if (!topics)
+		return -EINVAL;
+	struct siegsm_cbch_filter filters[TELEPHONY_BROADCAST_TOPICS];
+	int n = siegsm_cbch_filters(filters, TELEPHONY_BROADCAST_TOPICS);
+	if (n < 0)
+		return n;
+	if ((unsigned)n > capacity)
+		return -ENOSPC;
+	for (int i = 0; i < n; i++)
+		topics[i] = filters[i].first;
+	return n;
+}
+
 int telephony_broadcast_read(unsigned page, struct telephony_broadcast *out) {
 	if (!out)
 		return -EINVAL;

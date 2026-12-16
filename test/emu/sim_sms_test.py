@@ -73,6 +73,28 @@ def copy_text(phone, multipart):
     command('get 0', re.escape(match[0][5:]))
 
 
+def topics(phone):
+    def expect(screen, *keys):
+        phone.pos = phone.log.stat().st_size
+        phone.press(*(k + ':180' for k in keys))
+        phone.await_line(r'ui: shown messages/' + screen + ' keys', timeout=12)
+
+    expect('topics', 'down', 'kp_enter')
+    expect('editor', 'kp_enter')
+    expect('topics', '5', '0', 'kp_enter')
+    phone.shot(phone.log.parent, 'topics')
+    expect('broadcast', 'down', 'kp_enter')
+    phone.shot(phone.log.parent, 'broadcast')
+    expect('topics', 'f2')
+    expect(r'topics\+dialog', 'down', 'kp_enter')
+    phone.shot(phone.log.parent, 'remove-topic')
+    expect('topics', 'f1')
+    # With no subscribed topics the add editor is the only available row.
+    expect('editor', 'down', 'kp_enter')
+    expect('topics', 'f2')
+    expect('messages', 'f2')
+
+
 def exercise(args, storage):
     records = ['00' + 'ff' * 175] * 20
     records[1] = record(3, 'вет', 2)
@@ -122,6 +144,7 @@ def exercise(args, storage):
             phone.pos = phone.log.stat().st_size
             phone.press('f2:180')
             phone.await_line('ui: shown messages/messages keys', timeout=12)
+            topics(phone)
     finally:
         emu('stop', phone.name)
     files = json.loads(storage.read_text())['files']
