@@ -250,6 +250,12 @@ decoded serial 16401 at frames 4904/4955/5006/5057 and S75 decoded
 16402 at 5720/5771/5822/5873. All eight blocks passed CRC and both
 messages matched their cell's text.
 
+On TN3 the phones attached in reverse order. EL71 received 16402 at
+4904/4955/5006/5057. S75 discarded the failed final block at 5465,
+then decoded all four blocks for 16401 at 5720/5771/5822/5873.
+EL71 also received null blocks at 1640 and 2048 with no intervening
+tail blocks.
+
 ## Cell broadcast on the combined channel
 
 On the local network, `gsmnet_cbch.py --no-build` moves CBCH to TN0
@@ -442,8 +448,15 @@ party active.
 
 Host tests cover the encoded request, unrelated and stale results,
 rejection, timeout, success and both disconnect requests. The UI tests
-cover Centre to join and End to release. Live conference setup and
-remote media mixing still need a supporting network.
+cover Centre to join and End to release. The paired `gsmnet_services.py --conference` controller
+answers the specific BuildMPTY invocation with its invoke ID and mixes
+a third local participant's two tones into both FR paths. The test
+checks both handset recordings, removes the guest and requires the
+original call to continue. On 2026-12-16 EL71 accepted 1002 while
+1001 was held and reached conference after the matching result.
+Both BTS processes restarted and the original leg dropped. Neither
+recording confirmed both tones. Host tests validate the mixed payloads
+independently. Live audio and guest release remain open.
 
 ### Registration during a call
 
