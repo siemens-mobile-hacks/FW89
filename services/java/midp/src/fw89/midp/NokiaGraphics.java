@@ -245,9 +245,8 @@ public final class NokiaGraphics implements DirectGraphics {
 			throw new IllegalArgumentException();
 		if (width == 0 || height == 0)
 			return;
-		int first = offset, last = offset + (height - 1) * scanlength + width - 1;
-		if (Math.min(first, offset + (height - 1) * scanlength) < 0 || Math.max(last,
-		        offset + width - 1) >= length)
+		long last = offset + (long)(height - 1) * scanlength;
+		if (offset < 0 || last < 0 || offset > length - width || last > length - width)
 			throw new ArrayIndexOutOfBoundsException();
 	}
 
@@ -261,6 +260,12 @@ public final class NokiaGraphics implements DirectGraphics {
 		if (width == 0 || height == 0)
 			return;
 		boolean alpha = transparency && format == TYPE_INT_8888_ARGB;
+		if (pixels != g.fw89Pixels()) {
+			g.fw89DrawPixels(pixels, null, offset, scanlength, width, height,
+			        checkedTransform(manipulation), x, y, alpha ? 1 : 0);
+			return;
+		}
+		/* An overlapping draw must take a snapshot before writing. */
 		int[] argb = new int[width * height];
 		for (int r = 0; r < height; r++) {
 			int s = offset + r * scanlength, d = r * width;
@@ -279,17 +284,14 @@ public final class NokiaGraphics implements DirectGraphics {
 		checkArea(pixels.length, offset, scanlength, width, height);
 		if (width == 0 || height == 0)
 			return;
-		boolean alpha = transparency &&
-		        (format == TYPE_USHORT_4444_ARGB || format == TYPE_USHORT_1555_ARGB);
-		int[] argb = new int[width * height];
-		for (int r = 0; r < height; r++) {
-			int s = offset + r * scanlength, d = r * width;
-			for (int c = 0; c < width; c++) {
-				int v = toArgb(pixels[s + c] & 0xffff, format);
-				argb[d + c] = alpha ? v : 0xff000000 | v;
-			}
+		if (!transparency) {
+			if (format == TYPE_USHORT_4444_ARGB)
+				format = TYPE_USHORT_444_RGB;
+			else if (format == TYPE_USHORT_1555_ARGB)
+				format = TYPE_USHORT_555_RGB;
 		}
-		put(argb, alpha, x, y, width, height, manipulation);
+		g.fw89DrawPixels(null, pixels, offset, scanlength, width, height,
+		        checkedTransform(manipulation), x, y, format);
 	}
 
 	/* 1-bit grey: a set bit is black; the mask's set bit is opaque. 8-bit grey and 332 RGB have

@@ -327,6 +327,18 @@ public final class Native {
 		return true;
 	}
 
+	public static boolean blit16(int[] dst, int scan, int x0, int y0, int x1, int y1,
+	        short[] src, int sp, int du, int dv, int format) {
+		for (int y = y0; y < y1; y++)
+			for (int x = x0; x < x1; x++) {
+				int i = sp + (x - x0) * du + (y - y0) * dv;
+				int p = NokiaGraphics.toArgb(src[i] & 0xffff, format);
+				if (p >>> 24 != 0)
+					dst[y * scan + x] = blend(p, dst[y * scan + x]);
+			}
+		return true;
+	}
+
 	private static void plot(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x, int y,
 	        int argb) {
 		if (x >= cx0 && y >= cy0 && x < cx1 && y < cy1)

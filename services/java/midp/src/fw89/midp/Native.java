@@ -99,6 +99,8 @@ public final class Native {
 	   0 opaque, 1 blended, 2 binary mask. False, with nothing drawn, when an index is outside src. */
 	public static native boolean blit(int[] dst, int scan, int x0, int y0, int x1, int y1,
 	        int[] src, int sp, int du, int dv, int alpha);
+	public static native boolean blit16(int[] dst, int scan, int x0, int y0, int x1, int y1,
+	        short[] src, int sp, int du, int dv, int format);
 	public static native void line(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x0,
 	        int y0, int x1, int y1, int argb, boolean dotted);
 	public static native int textWidth(byte[] table, int first, int style, String str,

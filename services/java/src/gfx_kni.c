@@ -71,14 +71,15 @@ jint Java_fw89_midp_Native_imageCopy(void) {
 	KNI_ReturnInt(flags);
 }
 
-/* blit(dst, scan, x0, y0, x1, y1, src, sp, du, dv, alpha) */
-jboolean Java_fw89_midp_Native_blit(void) {
+/* blit and blit16 share the same rectangle and strides. The final
+ * parameter is the alpha mode for ints or the Nokia format for shorts. */
+static jboolean blit(bool packed) {
 	jint scan = KNI_GetParameterAsInt(2);
 	jint x0 = KNI_GetParameterAsInt(3), y0 = KNI_GetParameterAsInt(4);
 	jint x1 = KNI_GetParameterAsInt(5), y1 = KNI_GetParameterAsInt(6);
 	jint sp = KNI_GetParameterAsInt(8), du = KNI_GetParameterAsInt(9);
 	jint dv = KNI_GetParameterAsInt(10);
-	jint alpha = KNI_GetParameterAsInt(11);
+	jint mode = KNI_GetParameterAsInt(11);
 	jint dlen, slen;
 	bool ok = false;
 
@@ -88,16 +89,28 @@ jboolean Java_fw89_midp_Native_blit(void) {
 	KNI_GetParameterAsObject(1, dst);
 	KNI_GetParameterAsObject(7, src);
 	int32_t *d = array(dst, &dlen);
-	const int32_t *s = array(src, &slen);
+	const void *s = array(src, &slen);
 	if (x1 <= x0 || y1 <= y0) {
 		ok = true;
 	} else if (d && s && rect_inside(x0, y0, x1, y1, scan, dlen) &&
 	           gfx_blit_inside(x0, y0, x1, y1, sp, du, dv, slen)) {
-		gfx_blit(d, scan, x0, y0, x1, y1, s, sp, du, dv, alpha);
-		ok = true;
+		if (packed)
+			ok = gfx_blit16(d, scan, x0, y0, x1, y1, s, sp, du, dv, mode);
+		else {
+			gfx_blit(d, scan, x0, y0, x1, y1, s, sp, du, dv, mode);
+			ok = true;
+		}
 	}
 	KNI_EndHandles();
 	KNI_ReturnBoolean(ok);
+}
+
+jboolean Java_fw89_midp_Native_blit(void) {
+	return blit(false);
+}
+
+jboolean Java_fw89_midp_Native_blit16(void) {
+	return blit(true);
 }
 
 /* line(px, scan, cx0, cy0, cx1, cy1, x0, y0, x1, y1, argb, dotted) */

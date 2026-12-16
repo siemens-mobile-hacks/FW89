@@ -386,6 +386,16 @@ public class Graphics {
 			blit(src.px, y_src * src.w + x_src, src.w, x, y, width, height, src.blitMode());
 			return;
 		}
+		fw89DrawPixels(src.px, null, y_src * src.w + x_src, src.w, width, height, transform,
+		        x, y, src.blitMode());
+	}
+
+	/* Source is either ARGB (mode is a blit mode) or Nokia shorts (mode is
+	   the packed format). Clip before converting, including rotated draws. */
+	public void fw89DrawPixels(int[] src, short[] packed, int offset, int sw, int width,
+	        int height, int transform, int x, int y, int mode) {
+		boolean swap = (transform & 4) != 0;
+		int dw = swap ? height : width, dh = swap ? width : height;
 		int xa = Math.max(x + transX, clipX), ya = Math.max(y + transY, clipY);
 		int xb = Math.min(x + dw + transX, clipX + clipW), yb = Math.min(y + dh + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
@@ -393,8 +403,10 @@ public class Graphics {
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
 		/* The source pixel of destination (u, v) in the region: s = base + u * du + v * dv. */
-		int base, du, dv, sw = src.w;
+		int base, du, dv;
 		switch (transform) {
+			case Image.TRANS_NONE:
+				base = 0; du = 1; dv = sw; break;
 			case Image.TRANS_MIRROR_ROT180:
 				base = (height - 1) * sw; du = 1; dv = -sw; break;
 			case Image.TRANS_MIRROR:
@@ -410,9 +422,12 @@ public class Graphics {
 			default: /* TRANS_MIRROR_ROT90 */
 				base = (height - 1) * sw + width - 1; du = -sw; dv = -1; break;
 		}
-		base += y_src * sw + x_src;
+		base += offset;
 		int sp = base + (xa - x - transX) * du + (ya - y - transY) * dv;
-		if (!fw89.midp.Native.blit(px, scan, xa, ya, xb, yb, src.px, sp, du, dv, src.blitMode()))
+		boolean ok = packed == null ?
+		        fw89.midp.Native.blit(px, scan, xa, ya, xb, yb, src, sp, du, dv, mode) :
+		        fw89.midp.Native.blit16(px, scan, xa, ya, xb, yb, packed, sp, du, dv, mode);
+		if (!ok)
 			throw new ArrayIndexOutOfBoundsException();
 	}
 

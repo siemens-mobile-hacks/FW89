@@ -17,6 +17,39 @@ static int check_fill(void) {
 	return 0;
 }
 
+/* Compare every packed value with the channel expansion in NokiaGraphics. */
+static int check_packed(void) {
+	const int formats[] = {444, 4444, 555, 1555, 565};
+	for (unsigned f = 0; f < sizeof(formats) / sizeof(*formats); f++) {
+		int fmt = formats[f];
+		for (unsigned x = 0; x < 65536; x++) {
+			uint16_t v = (uint16_t)x;
+			int32_t dst = 0x70405060;
+			if (!gfx_blit16(&dst, 1, 0, 0, 1, 1, &v, 0, 1, 1, fmt))
+				return 1;
+			unsigned a = fmt == 4444 ? (x >> 12) * 17 : fmt == 1555 ? (x >> 15) * 255 : 255;
+			unsigned want = a ? 0xff000000u : 0x70405060u;
+			for (int i = 0; i < 3 && a; i++) {
+				unsigned q;
+				if (fmt == 444 || fmt == 4444) {
+					q = (x >> (i * 4) & 15) * 17;
+				} else if (fmt == 565 && i == 1) {
+					q = x >> 5 & 63;
+					q = (q << 2) | (q >> 4);
+				} else {
+					q = x >> (i * 5 + (fmt == 565 && i == 2)) & 31;
+					q = (q << 3) | (q >> 2);
+				}
+				unsigned bg = 0x60 - 0x10 * i;
+				want |= ((q * a + bg * (255 - a)) / 255) << (8 * i);
+			}
+			if ((uint32_t)dst != want)
+				return 1;
+		}
+	}
+	return 0;
+}
+
 static int check_lines(void) {
 	const struct gfx_clip clip = {1, 2, 10, 9};
 	for (int k = 0; k < 16; k++)
@@ -139,7 +172,7 @@ int main(void) {
 		fprintf(stderr, "batched glyph mismatch\n");
 		return 1;
 	}
-	if (check_indexed() || check_lines())
+	if (check_indexed() || check_lines() || check_packed())
 		return 1;
 	if (check_mask()) {
 		fprintf(stderr, "PNG mask mismatch\n");
