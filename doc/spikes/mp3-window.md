@@ -85,3 +85,14 @@ the command, receiving its completion interrupt and resuming the decoder
 thread. Shortening that interval may be more valuable than reducing the
 number of words transferred. A larger command needs its own captured-audio
 test, since two slots per command already caused repeated output on EL71.
+
+## Grouped interrupt completion
+
+Keeping one slot per DSP command while signalling the decoder thread
+every nine slots took 5.95 s on the same eight-second stereo fixture
+(EL71, memory timing enabled, 1,232 granules, 22,176 commands, no refusals).
+The earlier per-slot wakeup took 9.41 s. In the new run the ARM took 2.27 s.
+Playback sampled 72.2% CPU with DSP synthesis versus 59.0% on the ARM.
+Both captures were within 2 ms of eight seconds at 997.002 Hz with no
+gaps and minimum purity above 0.9964. The short stereo and mono model hashes
+still matched. The emulator still favors ARM synthesis for video.

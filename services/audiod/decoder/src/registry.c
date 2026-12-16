@@ -14,6 +14,15 @@ struct dec {
 static const struct dec_backend *backends[DEC_MAX_BACKENDS];
 static unsigned n_backends;
 static const struct dec_backend *preferred;
+static bool force_dsp_feeds;
+
+void dec_set_force_dsp_feeds(bool enable) {
+	force_dsp_feeds = enable;
+}
+
+bool dec_force_dsp_feeds(void) {
+	return force_dsp_feeds;
+}
 
 int dec_register(const struct dec_backend *b) {
 	unsigned i;

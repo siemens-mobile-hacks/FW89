@@ -114,6 +114,10 @@ int dec_register(const struct dec_backend *b);
 void dec_unregister(const struct dec_backend *b);
 /* Registers the built-in ARM decoders. */
 void dec_register_arm(void);
+/* Startup policy for video feeds. Force the registered DSP decoders in
+ * debug comparisons even where command overhead costs more ARM time. */
+void dec_set_force_dsp_feeds(bool enable);
+bool dec_force_dsp_feeds(void);
 /* The best backend for a format, or NULL. */
 const struct dec_backend *dec_backend_for(uint8_t format);
 /* The registered backend of that name ("dr_flac", "flac-dsp", ...), or NULL. */
