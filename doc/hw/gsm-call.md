@@ -186,3 +186,28 @@ state machines, transaction list and event loop. Its simulated MM peer
 checks CP-ACK, RP reference, error causes, one release and an empty
 transaction list. It covers incoming success, a full store, unsupported
 data, outgoing success and outgoing rejection.
+
+### Matching the RP reference
+
+EL71 A0D43C68 `sms_decode_network_rp_header` maps network types 1, 3
+and 5 (RP-DATA, RP-ACK and RP-ERROR) to indices 0, 2 and 3 and reads
+the next byte as RP-MR. A0E30304 `sms_rlo_receive_state1_report` and
+A0E30314 `sms_rlo_receive_state2_report` compare it with A8F4F158.
+On mismatch the relay ignores RP-ERROR. For RP-DATA or RP-ACK it
+calls A0E2FE84 `sms_rlo_send_rp_error` with the **received** reference
+and cause 51 hex. That posts event 103 to the originating CP process.
+Neither mismatch takes the completion branch, which cancels the timer
+at A0E30576 and posts event 105 to 4076.
+
+The phone adapter must check the reference after CP-ACK and before
+passing an originating transaction's report to the upstream relay.
+The latter goes idle on receipt of RP-ACK or RP-ERROR. A reply about
+another reference must leave the pending submission and timer intact.
+
+`osmocom.sms_rp` reproduces this with RP-MR 23 in flight. Before the
+guard an RP-ERROR for 22 invoked completion for 23. The test injects
+RP-ERROR, RP-ACK and RP-DATA for 22, verifies the CP acknowledgements
+and exact RP-ERROR frames, and checks the unchanged relay expiry.
+It finishes with the correct RP-ACK, a matching rejection, an MM error
+or an MM release. Each leaves the transaction list empty and permits
+the next submission.
