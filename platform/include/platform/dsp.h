@@ -252,3 +252,14 @@ struct dsp_aac_stats {
 bool dsp_aac_available(void);
 int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift);
 void dsp_aac_get_stats(struct dsp_aac_stats *out, bool reset);
+
+/* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
+ * of history before count new samples. Return the input count completed,
+ * so the caller can resume on the ARM at the next whole phase group. */
+struct dsp_fir_stats {
+	uint32_t samples, fallback, errors, slices;
+	uint64_t busy_us;
+};
+unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *in,
+        unsigned count, int16_t *out, unsigned stride);
+void dsp_fir_get_stats(struct dsp_fir_stats *out);

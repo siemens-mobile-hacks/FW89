@@ -352,3 +352,5 @@ add_test(NAME dsp.mp3_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/mp3/
 set_tests_properties(dsp.mp3_code_check PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME dsp.aac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/aac/gen.py" --check)
 set_tests_properties(dsp.aac_code_check PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME dsp.fir_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/fir/gen.py" --check)
+set_tests_properties(dsp.fir_code_check PROPERTIES SKIP_RETURN_CODE 77)

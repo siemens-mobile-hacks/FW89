@@ -5,7 +5,8 @@
 FW89's `mp3-dsp` backend runs the polyphase synthesis **window** on the DSP.
 This stage produces PCM from 32-point cosine transforms and the filter's
 history. It runs on EL71, E71, S75 and S68 when `audio.dsp_decoders` is on.
-The stock DSP still plays the audio. The [DSP investigation](research/dsp.md)
+[Video feeds](video-audio-dsp.md) normally use the DSP for interpolation
+and keep synthesis on the ARM. The stock DSP still plays the audio. The [DSP investigation](research/dsp.md)
 found no verified stock MP3 decoder entry point.
 
 [dec_mp3.c](../services/audiod/decoder/src/dec_mp3.c) and PacketVideo's pvmp3

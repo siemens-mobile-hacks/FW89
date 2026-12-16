@@ -124,11 +124,12 @@ static void test_out_rate(void) {
 
 /* Resamples a whole signal in uneven chunks, as the decode thread does. */
 static size_t resample_all(unsigned int in_rate, unsigned int ch, unsigned int out_rate,
-        const int16_t *in, size_t n, int16_t **out) {
+        const int16_t *in, size_t n, int16_t **out, audiod_fir_fn fir) {
 	struct audiod_resampler r;
 	size_t cap, done = 0, pos = 0;
 
 	CHECK_INT(audiod_resampler_init(&r, in_rate, ch, out_rate), 0);
+	audiod_resampler_set_fir(&r, fir);
 	cap = (size_t)((uint64_t)n * out_rate / in_rate) + 64;
 	*out = calloc(cap * 2, sizeof(int16_t));
 	while (pos < n) {
@@ -146,6 +147,53 @@ static size_t resample_all(unsigned int in_rate, unsigned int ch, unsigned int o
 	}
 	audiod_resampler_free(&r);
 	return done;
+}
+
+static unsigned fir_calls;
+
+/* Alternate a full result with a refusal and a partial result. The ARM
+ * must resume at the next input, with the same history and phase. */
+static unsigned fir_model(const int16_t *taps, unsigned phases, const int16_t *in,
+        unsigned count, int16_t *out, unsigned stride) {
+	unsigned mode = fir_calls++ % 3;
+	unsigned n = mode == 0 ? count : mode == 1 ? 0 : count / 2;
+
+	for (unsigned i = 0; i < n * phases; i++) {
+		uint32_t sum = 0;
+		for (unsigned j = 0; j < 64; j++)
+			sum += taps[i % phases * 64 + j] * in[i / phases + j];
+		int y = ((int64_t)(int32_t)sum + 16384) >> 15;
+		out[i * stride] = y > 32767 ? 32767 : y < -32767 ? -32767 : y;
+	}
+	return n;
+}
+
+static void test_fir(void) {
+	const size_t n = 3200;
+	int16_t *in = malloc(n * 2 * sizeof(*in));
+	uint32_t seed = 23;
+	for (size_t i = 0; i < n * 2; i++) {
+		seed = seed * 1664525u + 1013904223u;
+		in[i] = (int16_t)(seed >> 16);
+	}
+
+	for (unsigned phases = 1; phases <= 7; phases++) {
+		for (unsigned ch = 1; ch <= 2; ch++) {
+			int16_t *ref, *out;
+			unsigned rate = 8000 * phases;
+			size_t want = resample_all(8000, ch, rate, in, n, &ref, NULL);
+
+			fir_calls = 0;
+			size_t got = resample_all(8000, ch, rate, in, n, &out, fir_model);
+			CHECK_INT(got, want);
+			if (got == want)
+				CHECK(!memcmp(ref, out, got * 2 * sizeof(*out)));
+			CHECK(phases == 1 || phases > 6 ? fir_calls == 0 : fir_calls >= 3);
+			free(ref);
+			free(out);
+		}
+	}
+	free(in);
 }
 
 static void test_resampler(void) {
@@ -170,7 +218,7 @@ static void test_resampler(void) {
 			for (unsigned int k = 0; k < ch; k++)
 				s[i * ch + k] = (int16_t)lrint(
 				        10000.0 * sin(2 * PI * (k ? cases[c].f1 : cases[c].f0) * i / in));
-		size_t got = resample_all(in, ch, out, s, n, &o);
+		size_t got = resample_all(in, ch, out, s, n, &o, NULL);
 		double expect = (double)n * out / in;
 
 		/* Lengths: everything but the filter's tail comes out. */
@@ -1385,6 +1433,7 @@ int main(int argc, char **argv) {
 
 	test_out_rate();
 	test_resampler();
+	test_fir();
 	test_eq();
 	test_volume();
 	test_beep();

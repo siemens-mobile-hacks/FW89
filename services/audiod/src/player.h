@@ -21,6 +21,7 @@
 #include "cache.h"
 
 struct player_out_ops {
+	audiod_fir_fn fir;
 	/* Starts stereo output at rate on output at PMIC step. */
 	int (*start)(void *ctx, unsigned int rate, unsigned int output, unsigned int step);
 	/* Samples (both channels) per write; the output thread writes exactly this many. */
