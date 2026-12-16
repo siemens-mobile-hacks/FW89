@@ -42,9 +42,10 @@ public class World extends Group {
 		return n;
 	}
 
-	void references(Vector out) {
-		super.references(out);
-		ref(out, background);
+	int references(Object3D[] out) {
+		int n = super.references(out);
+		n = ref(out, n, background);
+		return n;
 	}
 
 	public void setActiveCamera(Camera camera) {

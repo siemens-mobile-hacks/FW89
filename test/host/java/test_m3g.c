@@ -233,6 +233,24 @@ static void test_gouraud(void) {
 	CHECK(d * 100 <= c * 2, "%d of %d pixels differ", d, c);
 }
 
+/* The last vertex supplies the colour even when the near plane clips
+   that vertex away and the remaining polygon is split into triangles. */
+static void test_flat(void) {
+	scene();
+	int16_t pos[] = {-3, -4, -10, 4, -2, -12, 0, 1, 0};
+	uint8_t col[] = {255, 0, 0, 0, 255, 0, 31, 73, 129};
+	int32_t idx[] = {0, 1, 2}, len[] = {3};
+	st[S_FLAGS] |= F_FLAT;
+	draw(pos, 3, (int8_t *)col, 3, idx, len, 1);
+	static uint32_t flat[W * H];
+	memcpy(flat, px, sizeof(px));
+	scene();
+	memcpy(col, col + 6, 3);
+	memcpy(col + 3, col + 6, 3);
+	draw(pos, 3, (int8_t *)col, 3, idx, len, 1);
+	CHECK(covered(px) > 1000 && !memcmp(flat, px, sizeof(px)), "clipped flat colour");
+}
+
 static void test_clear(void) {
 	uint32_t pixels[13 * 5];
 	uint16_t depth[13 * 5];
@@ -353,7 +371,10 @@ static void test_texture(void) {
 	fl[L_FOG_NEAR] = 3;
 	fl[L_FOG_FAR] = 60;
 	static uint16_t saved[W * H];
-	for (int linear = 0; linear <= 1; linear++) {
+	for (int mode = 0; mode < 4; mode++) {
+		if (mode & 2)
+			st[S_FLAGS] |= F_FLAT;
+		int linear = mode & 1;
 		st[S_TEX + TX_FILTER] = linear;
 		st[S_FOG_MODE] = linear;
 		for (int alpha = 0; alpha <= 1; alpha++) {
@@ -368,7 +389,7 @@ static void test_texture(void) {
 				memcpy(saved, zb, sizeof(zb));
 			} else {
 				CHECK(!memcmp(ref, px, sizeof(px)) && !memcmp(saved, zb, sizeof(zb)),
-				        "modulated spans differ with filter %d", linear);
+				        "modulated spans differ with mode %d", mode);
 			}
 		}
 	}
@@ -687,6 +708,26 @@ static void test_clip(void) {
 	CHECK(c > 500 && d * 100 <= c * 2, "%d of %d pixels differ", d, c);
 }
 
+static void check_length(uint64_t v) {
+	uint64_t r = normal_length(v);
+	CHECK(r * r <= v && v - r * r < 2 * r + 1, "normal length at %llx", (unsigned long long)v);
+}
+
+static void test_normal_length(void) {
+	check_length((uint64_t)1 << 58);
+	check_length(((uint64_t)1 << 60) - 1);
+	check_length((uint64_t)1 << 60);
+	check_length((uint64_t)3 << 60);
+	uint32_t seed = 71;
+	for (int i = 0; i < 65536; i++) {
+		seed = 1664525u * seed + 1013904223u;
+		uint64_t r = (1u << 29) + 1 + (seed >> 2);
+		check_length(r * r - 1);
+		check_length(r * r);
+		check_length(r * r + 1);
+	}
+}
+
 static void test_reciprocals(void) {
 	const uint64_t n = (uint64_t)1 << 61;
 	uint32_t seed = 3;
@@ -704,7 +745,9 @@ int main(int argc, char **argv) {
 	if (argc > 1)
 		outdir = argv[1];
 	test_reciprocals();
+	test_normal_length();
 	test_gouraud();
+	test_flat();
 	test_clear();
 	test_depth();
 	test_texture();

@@ -330,3 +330,90 @@ with the control and 57 in 11,343 ms and 56 in 11,309 ms with the selected
 variant. The stock M3G MIDlet gave 11.9/14.1 versus 11.8/14.3 immediate
 and world fps with the same four hashes. The win depends on how many
 meshes and submeshes are submitted per frame.
+
+## Exact integer reciprocals and normal lengths
+
+Independent C trials kept the pre-f1597361 MIDP library so that draw-state
+changes would not mask the differences. The control had 83 samples in
+`__udivmoddi4` and 44 in `norm14` among 2,000 samples in the winter scene.
+The three-step reciprocal reduced division samples to 35. The square root
+then reduced normalization from 52 to 16 samples in those two builds.
+
+| EL71 image SHA-256 prefix | Variant | Immediate/world fps | Lit scene ms | Winter frames/ms |
+| --- | --- | --- | ---: | --- |
+| `60281ad3d1c2` | Control | 11.9 / 14.1 | 2390 | 47/11337 |
+| `581652a57c3a` | Four reciprocal iterations | 12.9 / 14.4 | 2340 | 57/11515 |
+| `9fb0cb10e164` | Separate 16-bit reciprocal in spans | 12.7 / 14.4 | 2400 | 47/11321 |
+| `5db8d72f7bbf` | Three iterations, shared helper | 12.6 / 14.3 | 2420 | 48/11471 |
+| `48890d94e94f` | Also correct an estimated normal length | 12.7 / 14.4 | 2330 | 53/11275 |
+
+7b34e4a1 uses one helper with a scaled linear estimate. The different
+reciprocal variants clustered around the same stock scene rates. The
+moving winter view has larger variation. The implementation compares
+the final product with the full numerator. A standalone host run checked
+the defining quotient inequalities for every normalized divisor, all
+1,073,741,824 values. The checked-in test covers all possible 16-bit
+span divisors and probes both boundaries and the interior of each
+normalized bin.
+
+eac18198 uses the restricted range of squared normal lengths. The
+initial estimate and four refinements depend only on the high bits
+and the normalization shift. A standalone test covered every normalized
+input bin for both shifts, checking the two endpoints against the exact
+floor inequalities, including intermediate product bounds. The estimate
+needed at most two unit corrections in either direction. The committed
+tests also check exact squares and their neighbors. ASan and UBSan
+passed, with identical hashes for 50,000 randomized triangles and 50,000
+scanlines, the four stock frame hashes and the separate lit scene.
+Narrower edge division, avoiding a modulo in winding calculation and
+early rejection of narrow triangles did not yield consistent gains
+across scenes. Those trials were dropped.
+
+## Vector searches and scene traversal
+
+Another working game, 3D Golden Warrior (`6d73c0fac775`), spent much of
+its dungeon time in the interpreter. In a private profiling build, 42
+sampled interpreted methods were the synchronized Vector.indexOf loop.
+A separate counter showed repeated Object3D.find calls that visited 95,
+118 and sometimes over 150 nodes each. The counters were removed for
+timing.
+
+8a54af51 keeps the synchronized public entry in the interpreter and
+moves the unchanged loop to a private Java helper eligible for JIT
+compilation. The caller holds the same monitor across every equals call.
+The helper still reads the current element count and array after callbacks.
+A custom MIDlet searched a vector of 128 distinct objects 2,400 times
+per cell, first pass and warm pass, with memory timing on.
+
+| EL71 image | Last element ms | Absent null ms | First element ms | Total ms |
+| --- | --- | --- | --- | ---: |
+| `60281ad3d1c2` | 450 / 400 | 270 / 270 | 10 / 10 | 1410 |
+| `3d4df9363372` | 160 / 100 | 60 / 60 | 10 / 10 | 400 |
+
+The same probe required a worker adding an element to block during
+equals and finish after the search. Other callbacks threw an exception,
+cleared the vector and waited on its monitor, or forced GC and performed
+nested lookups. Negative starting indexes still threw. Both runs passed.
+The two images were the same size.
+
+A second MIDlet searched for the last of 128 groups with two cameras
+each, three searches per pass. It also animated this tree ten times.
+bd4f744f removes the temporary Vector from counting and filling direct
+references. It still checks array capacity before writing, and keeps
+public getReferences overrides in the path for both animate and find.
+A JNI host check exercises a cyclic subclass reference and a short
+destination. Values below are warm passes in phone milliseconds.
+
+| Variant | Search ms | Animate ms |
+| --- | ---: | ---: |
+| Control | 350 | 50 |
+| VM helper | 80 | 50 |
+| Direct references and a Hashtable in find, without VM helper | 180 | 10 |
+| Direct references and a private visited array, without VM helper | 70 | 10 |
+| Direct references with VM helper and ordinary Vector | 80 | 10 |
+
+The extra visited structures provided little over the VM fix. Keeping
+the original Vector also preserves its comparison order and equals
+dispatch for custom subclasses. The trials with direct references
+included a binary loader experiment. The measured tree was constructed
+in Java without the loader. All runs produced the same checksum.

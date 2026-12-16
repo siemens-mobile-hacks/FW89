@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.m3g;
 
-import java.util.Vector;
-
 public class AnimationTrack extends Object3D {
 	public static final int ALPHA = 256;
 	public static final int AMBIENT_COLOR = 257;
@@ -48,10 +46,11 @@ public class AnimationTrack extends Object3D {
 		return t;
 	}
 
-	void references(Vector out) {
-		super.references(out);
-		ref(out, sequence);
-		ref(out, controller);
+	int references(Object3D[] out) {
+		int n = super.references(out);
+		n = ref(out, n, sequence);
+		n = ref(out, n, controller);
+		return n;
 	}
 
 	public void setController(AnimationController controller) {

@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Hashtable;
-import java.util.Vector;
 
 import javax.microedition.lcdui.Image;
 
@@ -21,8 +20,11 @@ public class Loader {
 	private static final byte[] M3G_ID = {(byte) 0xab, 0x4a, 0x53, 0x52, 0x31, 0x38, 0x34,
 		(byte) 0xbb, 0x0d, 0x0a, 0x1a, 0x0a};
 
-	private final Vector objects = new Vector();
-	private final Vector referenced = new Vector();
+	/* Object indexes in the file identify references directly. Every record
+	   creates a fresh object, including external records (a new Loader). */
+	private Object3D[] objects;
+	private boolean[] referenced;
+	private int objectCount;
 	private String base;
 	private int depthLimit;
 
@@ -97,7 +99,9 @@ public class Loader {
 	}
 
 	private Object3D[] loadM3G(byte[] data, int pos) throws IOException {
-		objects.addElement(null); /* index 0: null */
+		objects = new Object3D[16];
+		referenced = new boolean[objects.length];
+		objectCount = 2; /* zero is null and one is the header */
 		int fileSize = Integer.MAX_VALUE;
 		boolean header = true;
 		while (pos < data.length && pos < fileSize) {
@@ -149,7 +153,6 @@ public class Loader {
 					fileSize = u32();
 					u32();
 					string();
-					objects.addElement(null);
 					header = false;
 					p = objEnd;
 					end = saveEnd;
@@ -161,18 +164,25 @@ public class Loader {
 				if (p != objEnd)
 					throw new IOException("object " + type + " has " + (objEnd - p) + " bytes left");
 				end = saveEnd;
-				objects.addElement(o);
+				if (objectCount == objects.length) {
+					Object3D[] next = new Object3D[objectCount * 2];
+					boolean[] used = new boolean[next.length];
+					System.arraycopy(objects, 0, next, 0, objectCount);
+					System.arraycopy(referenced, 0, used, 0, objectCount);
+					objects = next;
+					referenced = used;
+				}
+				objects[objectCount++] = o;
 			}
 			pos += total;
 		}
-		Vector roots = new Vector();
-		for (int i = 2; i < objects.size(); i++) {
-			Object3D o = (Object3D) objects.elementAt(i);
-			if (o != null && !referenced.contains(o) && !roots.contains(o))
-				roots.addElement(o);
-		}
-		Object3D[] r = new Object3D[roots.size()];
-		roots.copyInto(r);
+		/* Compact in file order once every reference has been resolved. */
+		int roots = 0;
+		for (int i = 2; i < objectCount; i++)
+			if (!referenced[i])
+				objects[roots++] = objects[i];
+		Object3D[] r = new Object3D[roots];
+		System.arraycopy(objects, 0, r, 0, roots);
 		return r;
 	}
 
@@ -263,11 +273,10 @@ public class Loader {
 		int i = u32();
 		if (i == 0)
 			return null;
-		if (i < 0 || i >= objects.size() || objects.elementAt(i) == null)
+		if (i < 2 || i >= objectCount)
 			throw new IOException("bad reference " + i);
-		Object3D o = (Object3D) objects.elementAt(i);
-		referenced.addElement(o);
-		return o;
+		referenced[i] = true;
+		return objects[i];
 	}
 
 	/* --- objects ----------------------------------------------------------------------- */
@@ -338,7 +347,7 @@ public class Loader {
 	/* Object3D's fields, applied to o once it exists. */
 	private static final class Base {
 		int userID;
-		Vector tracks = new Vector();
+		AnimationTrack[] tracks;
 		Hashtable params;
 	}
 
@@ -346,8 +355,13 @@ public class Loader {
 		Base b = new Base();
 		b.userID = u32();
 		int n = count();
-		for (int i = 0; i < n; i++)
-			b.tracks.addElement(ref());
+		if (n > 0) {
+			if (n > (end - p) / 4)
+				throw new IOException("truncated animation tracks");
+			b.tracks = new AnimationTrack[n];
+			for (int i = 0; i < n; i++)
+				b.tracks[i] = (AnimationTrack) ref();
+		}
 		int np = count();
 		for (int i = 0; i < np; i++) {
 			int id = u32();
@@ -370,8 +384,10 @@ public class Loader {
 		o.userID = b.userID;
 		if (b.params != null)
 			o.userObject = b.params;
-		for (int i = 0; i < b.tracks.size(); i++)
-			o.addAnimationTrack((AnimationTrack) b.tracks.elementAt(i));
+		if (b.tracks != null) {
+			for (int i = 0; i < b.tracks.length; i++)
+				o.addAnimationTrack(b.tracks[i]);
+		}
 	}
 
 	private void transformable(Transformable t) throws IOException {

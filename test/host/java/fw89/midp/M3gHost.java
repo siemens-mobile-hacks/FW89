@@ -16,6 +16,7 @@ public class M3gHost {
 		matrices();
 		javax.microedition.m3g.SkinningChecks.check();
 		javax.microedition.m3g.DrawChecks.check();
+		javax.microedition.m3g.GraphChecks.check();
 		final String jar = args[1];
 		Thread vm = new Thread() {
 			public void run() {

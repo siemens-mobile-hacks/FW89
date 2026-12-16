@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.m3g;
 
-import java.util.Vector;
-
 public class Sprite3D extends Node {
 	final boolean scaled;
 	Image2D image;
@@ -25,10 +23,11 @@ public class Sprite3D extends Node {
 		return s;
 	}
 
-	void references(Vector out) {
-		super.references(out);
-		ref(out, image);
-		ref(out, appearance);
+	int references(Object3D[] out) {
+		int n = super.references(out);
+		n = ref(out, n, image);
+		n = ref(out, n, appearance);
+		return n;
 	}
 
 	boolean animatable(int property) {

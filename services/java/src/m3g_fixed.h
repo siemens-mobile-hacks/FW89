@@ -30,4 +30,31 @@ static inline uint32_t span_reciprocal(uint32_t d) {
 	return (reciprocal61(d << 15) >> 14) - (d == 32768);
 }
 
+/* norm14 passes a squared length in [2^58, 3 * 2^60]. Scale by
+ * four if needed so d in Q31 lies in [1/4, 1). Approximate 1/sqrt(d)
+ * in Q30 by 2.125 - 1.25*d (relative error at most 1/8), then apply
+ * four iterations of x = x * (3 - d*x*x) / 2. Use the full input
+ * to round the square root down exactly. */
+static inline uint32_t normal_length(uint64_t v) {
+	unsigned shift = v < ((uint64_t)1 << 60);
+	uint32_t d = (uint32_t)(v >> (31 - 2 * shift));
+	uint32_t x = (17u << 27) - (d >> 1) - (d >> 3);
+	for (int i = 0; i < 4; i++) {
+		uint32_t x2 = (uint32_t)(((uint64_t)x * x) >> 30);
+		uint32_t t = (uint32_t)(((uint64_t)d * x2) >> 31);
+		x = (uint32_t)(((uint64_t)x * ((3u << 30) - t)) >> 31);
+	}
+	uint32_t r = (uint32_t)(((uint64_t)d * x) >> (30 + shift));
+	uint64_t p = (uint64_t)r * r;
+	while (p > v) {
+		p -= 2 * r - 1;
+		r--;
+	}
+	while (v - p >= 2 * r + 1) {
+		p += 2 * r + 1;
+		r++;
+	}
+	return r;
+}
+
 #endif

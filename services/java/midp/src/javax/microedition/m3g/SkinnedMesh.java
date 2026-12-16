@@ -77,9 +77,10 @@ public class SkinnedMesh extends Mesh {
 		return null;
 	}
 
-	void references(Vector out) {
-		super.references(out);
-		ref(out, skeleton);
+	int references(Object3D[] out) {
+		int n = super.references(out);
+		n = ref(out, n, skeleton);
+		return n;
 	}
 
 	void alignTree(Node reference) {

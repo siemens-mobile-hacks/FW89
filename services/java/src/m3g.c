@@ -142,22 +142,6 @@ static inline int32_t fxs_mul(int32_t x, struct fxs f) {
 	return sat32(shr64((int64_t)x * f.m, f.s));
 }
 
-static uint32_t isqrt64(uint64_t v) {
-	uint64_t r = 0, b = (uint64_t)1 << 62;
-	while (b > v)
-		b >>= 2;
-	while (b) {
-		if (v >= r + b) {
-			v -= r + b;
-			r = (r >> 1) + b;
-		} else {
-			r >>= 1;
-		}
-		b >>= 2;
-	}
-	return (uint32_t)r;
-}
-
 /* (x, y, z) as a unit vector in Q14; (0, 0, 1) for the zero vector. Returns the length in the
    units of the input shifted right by *sh (sh may be negative). */
 static uint32_t norm14(int64_t x, int64_t y, int64_t z, int32_t out[3], int *sh) {
@@ -178,7 +162,7 @@ static uint32_t norm14(int64_t x, int64_t y, int64_t z, int32_t out[3], int *sh)
 	y = shr64(y, s);
 	z = shr64(z, s);
 	uint64_t ss = (uint64_t)(x * x) + (uint64_t)(y * y) + (uint64_t)(z * z);
-	uint32_t len = isqrt64(ss);
+	uint32_t len = normal_length(ss);
 	/* Scaling the largest component into [2^29, 2^30] keeps the
 	   length between 2^29 and sqrt(3) * 2^30. */
 	uint32_t r = len < (1u << 30) ? reciprocal61(len << 1) : reciprocal61(len) >> 1;
@@ -903,10 +887,9 @@ struct pix {
 	int scan;
 	unsigned flags;
 	int blend, alpha_ref;
-	bool fog, gouraud, persp;
+	bool fog, persp;
 	int fog_r, fog_g, fog_b;
 	const struct tex *tx;
-	int32_t flat[4];
 	int tsh;   /* the shift of u/w and v/w */
 	bool fast; /* REPLACE into the colour only: no put() */
 };
@@ -1157,18 +1140,7 @@ static inline __attribute__((always_inline)) void draw_span_body(int ntex, bool 
 				if ((uint32_t)(z >> 12) > zrow[x])
 					goto next;
 			}
-			int cr, cg, cb, ca;
-			if (P->gouraud) {
-				cr = r >> 16;
-				cg = g >> 16;
-				cb = b >> 16;
-				ca = al >> 16;
-			} else {
-				cr = P->flat[0];
-				cg = P->flat[1];
-				cb = P->flat[2];
-				ca = P->flat[3];
-			}
+			int cr = r >> 16, cg = g >> 16, cb = b >> 16, ca = al >> 16;
 			for (int k = 0; k < ntex; k++) {
 				const struct tex *t = &P->tx[k];
 				uint32_t tx = t->linear ? texel_linear(t, u[k], v[k]) : texel(t, u[k], v[k]);
@@ -1221,7 +1193,7 @@ static inline __attribute__((always_inline)) void draw_span_body(int ntex, bool 
 static inline __attribute__((always_inline)) void draw_span(int ntex, const struct pix *P, int y,
         int x0, int x1, int32_t *a, const int32_t *dx) {
 	if (ntex == 1 && P->tx->func == M3G_FUNC_MODULATE && !P->tx->alpha_only &&
-	        P->gouraud && P->fast && !P->alpha_ref &&
+	        P->fast && !P->alpha_ref &&
 	        (P->flags & (F_DEPTH_TEST | F_DEPTH_WRITE)) == (F_DEPTH_TEST | F_DEPTH_WRITE))
 		draw_span_body(1, true, P, y, x0, x1, a, dx);
 	else
@@ -1298,7 +1270,7 @@ static void triangle(
 	P.fog_g = c->fog_g;
 	P.fog_b = c->fog_b_;
 	P.tx = c->tx;
-	P.gouraud = !(c->flags & F_FLAT);
+	bool gouraud = !(c->flags & F_FLAT);
 	P.persp = false;
 	P.tsh = 0;
 	P.fast = c->blend == B_REPLACE && (c->flags & F_COLOR_WRITE) &&
@@ -1307,11 +1279,13 @@ static void triangle(
 	/* the attributes per vertex */
 	int64_t at[3][A_N];
 	uint32_t use = 1u << A_Z | (P.fog ? 1u << A_F : 0);
-	int32_t fc[4];
+	int32_t a[A_N] = {0};
 	for (int i = 0; i < 3; i++) {
 		const struct rv *x = v[i];
 		at[i][A_Z] = x->sz;
 		at[i][A_F] = (int64_t)x->fog << 8;
+		if (!gouraud)
+			continue;
 		if (back) {
 			at[i][A_R] = (int64_t)(x->back >> 16 & 255) << 16;
 			at[i][A_G] = (int64_t)(x->back >> 8 & 255) << 16;
@@ -1322,19 +1296,20 @@ static void triangle(
 				at[i][A_R + k] = x->col[k];
 		}
 	}
-	if (P.gouraud) {
+	if (gouraud) {
 		use |= 1u << A_R | 1u << A_G | 1u << A_B | 1u << A_A;
 	} else {
+		/* Flat colours use the provoking vertex, even after clipping and
+		   sorting. Their gradients stay zero, so all spans can share the
+		   same interpolator and texture paths. */
 		if (back) {
-			fc[0] = flat->back >> 16 & 255;
-			fc[1] = flat->back >> 8 & 255;
-			fc[2] = flat->back & 255;
-			fc[3] = flat->back >> 24;
+			a[A_R] = flat->back & 0xff0000;
+			a[A_G] = (flat->back & 0xff00) << 8;
+			a[A_B] = (flat->back & 255) << 16;
+			a[A_A] = (flat->back >> 24) << 16;
 		} else {
-			for (int k = 0; k < 4; k++)
-				fc[k] = flat->col[k] >> 16;
+			memcpy(&a[A_R], flat->col, 4 * sizeof(a[0]));
 		}
-		memcpy(P.flat, fc, sizeof(fc));
 	}
 	if (c->ntex) {
 		/* Repeated textures: move the coordinates by whole textures near 0. */
@@ -1397,7 +1372,6 @@ static void triangle(
 	/* A constant attribute has the same starting value on every
 	   scanline. Depth is reset even when constant because zoff is
 	   added to it in place below. */
-	int32_t a[A_N] = {0};
 	int active[A_N], count = 0;
 	/* gradients per pixel */
 	struct rcp ra = rcp_make(abs64(area));
@@ -1467,7 +1441,7 @@ static void triangle(
 		a[A_Z] += zoff;
 		if (a[A_Z] < 0)
 			a[A_Z] = 0;
-		if (P.gouraud) {
+		if (gouraud) {
 			for (int k = A_R; k <= A_A; k++)
 				a[k] = clampc(a[k]);
 		}

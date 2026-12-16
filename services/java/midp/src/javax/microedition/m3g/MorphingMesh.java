@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.m3g;
 
-import java.util.Vector;
-
 import fw89.m3g.Render;
 
 public class MorphingMesh extends Mesh {
@@ -40,10 +38,11 @@ public class MorphingMesh extends Mesh {
 		return m;
 	}
 
-	void references(Vector out) {
-		super.references(out);
+	int references(Object3D[] out) {
+		int n = super.references(out);
 		for (int i = 0; i < targets.length; i++)
-			ref(out, targets[i]);
+			n = ref(out, n, targets[i]);
+		return n;
 	}
 
 	boolean animatable(int property) {

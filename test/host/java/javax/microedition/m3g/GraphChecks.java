@@ -1,0 +1,134 @@
+/* SPDX-License-Identifier: MIT */
+package javax.microedition.m3g;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.zip.Adler32;
+
+public class GraphChecks {
+	private static void put(ByteArrayOutputStream out, int value) {
+		for (int i = 0; i < 4; i++)
+			out.write(value >>> (i * 8));
+	}
+
+	private static void section(ByteArrayOutputStream file, ByteArrayOutputStream body) {
+		ByteArrayOutputStream s = new ByteArrayOutputStream();
+		s.write(0);
+		put(s, body.size() + 13);
+		put(s, body.size());
+		s.write(body.toByteArray(), 0, body.size());
+		Adler32 crc = new Adler32();
+		crc.update(s.toByteArray());
+		file.write(s.toByteArray(), 0, s.size());
+		put(file, (int) crc.getValue());
+		body.reset();
+	}
+
+	/* One material in its own section. Forty appearances share it and
+	   force the object index to grow twice. */
+	private static byte[] model(int index, int trackCount) {
+		ByteArrayOutputStream file = new ByteArrayOutputStream();
+		byte[] magic = {(byte) 0xab, 74, 83, 82, 49, 56, 52, (byte) 0xbb, 13, 10, 26, 10};
+		file.write(magic, 0, magic.length);
+		ByteArrayOutputStream b = new ByteArrayOutputStream();
+		int size = magic.length + 3 * 13 + 17 + 35 + 40 * 38;
+		b.write(0);
+		put(b, 12);
+		b.write(1);
+		b.write(0);
+		b.write(0);
+		put(b, size);
+		put(b, size);
+		b.write(0);
+		section(file, b);
+		b.write(13);
+		put(b, 30);
+		b.write(new byte[30], 0, 30);
+		section(file, b);
+		for (int i = 0; i < 40; i++) {
+			b.write(3);
+			put(b, 33);
+			put(b, 10 + i);
+			put(b, i == 0 ? trackCount : 0);
+			b.write(new byte[17], 0, 17);
+			put(b, i == 39 ? index : 2);
+			put(b, 0);
+		}
+		section(file, b);
+		return file.toByteArray();
+	}
+
+	private static void load() throws IOException {
+		Object3D[] roots = Loader.load(model(2, 0), 0);
+		if (roots.length != 40)
+			throw new AssertionError("wrong roots");
+		Material material = ((Appearance) roots[0]).getMaterial();
+		for (int i = 0; i < roots.length; i++) {
+			if (roots[i].getUserID() != i + 10 || material == null ||
+					((Appearance) roots[i]).getMaterial() != material)
+				throw new AssertionError("reference order or identity");
+		}
+		if (((Appearance) Loader.load(model(0, 0), 0)[39]).getMaterial() != null)
+			throw new AssertionError("null reference");
+		try {
+			Loader.load(model(2, 64), 0);
+			throw new AssertionError("truncated animation tracks accepted");
+		} catch (IOException expected) {
+			// The number of animation references exceeds the record length.
+		}
+		int[] bad = {-1, 1, 3, 42, 43};
+		for (int j = 0; j < bad.length; j++) {
+			int i = bad[j];
+			try {
+				Loader.load(model(i, 0), 0);
+				throw new AssertionError("bad reference accepted " + i);
+			} catch (IOException expected) {
+				// Negative, header, wrong type, self and forward references.
+			}
+		}
+	}
+
+	private static class Link extends Group {
+		Group target;
+		int visits;
+
+		public int getReferences(Object3D[] out) {
+			if (out != null) {
+				visits++;
+				out[0] = target;
+			}
+			return 1;
+		}
+	}
+
+	public static void check() throws IOException {
+		load();
+		Group root = new Group();
+		Link cycle = new Link();
+		cycle.target = root;
+		root.addChild(cycle);
+		for (int i = 0; i < 40; i++)
+			root.addChild(new Camera());
+		Camera last = new Camera();
+		last.setUserID(8);
+		root.addChild(last);
+		if (root.find(8) != last || root.find(9) != null || cycle.visits != 2)
+			throw new AssertionError("search");
+		root.animate(0);
+		if (cycle.visits != 3)
+			throw new AssertionError("animation");
+		Object3D[] refs = new Object3D[43];
+		refs[42] = root;
+		if (root.getReferences(null) != 42 || root.getReferences(refs) != 42 ||
+				refs[0] != cycle || refs[41] != last || refs[42] != root)
+			throw new AssertionError("reference order");
+		Object3D[] small = {root};
+		try {
+			root.getReferences(small);
+			throw new AssertionError("short array accepted");
+		} catch (IllegalArgumentException expected) {
+			if (small[0] != root)
+				throw new AssertionError("partial write");
+		}
+	}
+}

@@ -163,30 +163,34 @@ public abstract class Object3D {
 		return null;
 	}
 
-	public int getReferences(Object3D[] references) {
-		Vector v = new Vector();
-		references(v);
-		int n = v.size();
-		if (references != null) {
-			if (references.length < n)
+	public int getReferences(Object3D[] out) {
+		int n = references(null);
+		if (out != null) {
+			if (out.length < n)
 				throw new IllegalArgumentException();
-			for (int i = 0; i < n; i++)
-				references[i] = (Object3D) v.elementAt(i);
+			if (n != 0)
+				references(out);
 		}
 		return n;
 	}
 
-	/* The objects this one refers to directly, in the order of the file format. */
-	void references(Vector out) {
-		if (tracks != null) {
-			for (int i = 0; i < tracks.size(); i++)
-				out.addElement(tracks.elementAt(i));
+	/* Count or write direct references in file order. Preflight the size
+	   before writing into a caller's array. */
+	int references(Object3D[] out) {
+		int n = tracks == null ? 0 : tracks.size();
+		if (out != null) {
+			for (int i = 0; i < n; i++)
+				out[i] = (Object3D) tracks.elementAt(i);
 		}
+		return n;
 	}
 
-	static void ref(Vector out, Object3D o) {
-		if (o != null)
-			out.addElement(o);
+	static int ref(Object3D[] out, int n, Object3D o) {
+		if (o == null)
+			return n;
+		if (out != null)
+			out[n] = o;
+		return n + 1;
 	}
 
 	public int getUserID() {
