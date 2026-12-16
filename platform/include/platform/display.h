@@ -85,6 +85,7 @@ int display_off(void);
 
 /* Backlight brightness: 0 is off, DISPLAY_BACKLIGHT_LEVELS the brightest. */
 #define DISPLAY_BACKLIGHT_LEVELS 5
+#define DISPLAY_DIM_PWM 8u
 #ifdef FW89_RAMBOOT
 /* RAM-boot images start at the lowest level (D38). */
 #define DISPLAY_BACKLIGHT_DEFAULT 1
@@ -92,6 +93,8 @@ int display_off(void);
 #define DISPLAY_BACKLIGHT_DEFAULT 5
 #endif
 int display_backlight_set(unsigned int level);
+/* Fade within level 1. The logical level stays at 1 until screen off. */
+int display_backlight_dim(unsigned int pwm);
 unsigned int display_backlight_get(void);
 
 /* Final step before reset. EL71 rejects further light-on requests and checks that

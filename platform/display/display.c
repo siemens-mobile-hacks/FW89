@@ -25,7 +25,7 @@ static const struct panel *const panels[] = {
 #define PANEL (st.panel ? st.panel : panels[fw89_board()->panel])
 
 /* PWM per level, 0 = off; the top level is the stock firmware's 0x40. */
-static const uint8_t backlight_pwm[DISPLAY_BACKLIGHT_LEVELS + 1] = {0, 8, 16, 28, 40, 64};
+static const uint8_t backlight_pwm[DISPLAY_BACKLIGHT_LEVELS + 1] = {0, DISPLAY_DIM_PWM, 16, 28, 40, 64};
 
 static struct {
 	const struct panel *panel;
@@ -304,19 +304,25 @@ int display_off(void) {
 	return PANEL->off ? PANEL->off() : PANEL->sleep(true);
 }
 
-int display_backlight_set(unsigned int level) {
-	if (level > DISPLAY_BACKLIGHT_LEVELS)
-		return -EINVAL;
+static int set_light(unsigned int level, unsigned int pwm) {
 	if (!st.ready)
 		return -ENODEV;
 	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
 		hal_mutex_lock(&st.light_lock);
-	int ret = st.restarting && level ? -EBUSY : hal_light_display(backlight_pwm[level]);
+	int ret = st.restarting && level ? -EBUSY : hal_light_display(pwm);
 	if (ret == 0)
 		st.backlight = level;
 	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
 		hal_mutex_unlock(&st.light_lock);
 	return ret;
+}
+
+int display_backlight_set(unsigned int level) {
+	return level > DISPLAY_BACKLIGHT_LEVELS ? -EINVAL : set_light(level, backlight_pwm[level]);
+}
+
+int display_backlight_dim(unsigned int pwm) {
+	return !pwm || pwm > backlight_pwm[1] ? -EINVAL : set_light(1, pwm);
 }
 
 int display_backlight_prepare_reset(void) {

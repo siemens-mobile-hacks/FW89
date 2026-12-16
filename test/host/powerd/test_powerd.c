@@ -652,7 +652,15 @@ static void test_timers(uint32_t t0) {
 	CHECK_INT(policy_tick(&p, now + 30000), POLICY_ACT_SCREEN);
 	CHECK_INT(p.screen, POWERD_SCREEN_DIM);
 	CHECK_INT(policy_level(&p), POLICY_DIM_LEVEL);
-	CHECK_INT(policy_wait_ms(&p, now + 30000), POLICY_DIM_MS);
+	CHECK_INT(policy_wait_ms(&p, now + 30000), POLICY_DIM_MS - 7 * 28);
+	for (unsigned int pwm = 7; pwm; pwm--) {
+		uint32_t step = now + 35000 - pwm * 28;
+		CHECK_INT(policy_tick(&p, step - 1), 0);
+		CHECK_INT(policy_tick(&p, step), POLICY_ACT_BACKLIGHT);
+		CHECK_INT(p.dim_pwm, pwm);
+		CHECK_INT(policy_wait_ms(&p, step), 28);
+		CHECK_INT(policy_tick(&p, step), 0);
+	}
 	CHECK_INT(policy_tick(&p, now + 35000), POLICY_ACT_SCREEN);
 	CHECK_INT(p.screen, POWERD_SCREEN_OFF);
 	CHECK_INT(policy_level(&p), 0);
@@ -669,6 +677,11 @@ static void test_timers(uint32_t t0) {
 	CHECK_INT(policy_activity(&p, now + 20000), 0);
 	CHECK_INT(policy_tick(&p, now + 49999), 0);
 	CHECK_INT(policy_tick(&p, now + 50000), POLICY_ACT_SCREEN);
+	CHECK_INT(policy_tick(&p, now + 54950), POLICY_ACT_BACKLIGHT);
+	CHECK_INT(p.dim_pwm, 2);
+	CHECK_INT(policy_activity(&p, now + 54951), POLICY_ACT_SCREEN);
+	CHECK_INT(policy_level(&p), 5);
+	CHECK_INT(policy_tick(&p, now + 55000), 0);
 
 	/* Inhibit: nothing times out; ending it lights the screen and restarts the timers. */
 	now += 200000;
@@ -686,6 +699,9 @@ static void test_timers(uint32_t t0) {
 	CHECK_INT(policy_level(&p), 2);
 	CHECK_INT(policy_tick(&p, now + 10000), POLICY_ACT_SCREEN);
 	CHECK_INT(policy_level(&p), 1);
+	CHECK(!policy_backlight_result(&p, -EPERM, true, now + 10000));
+	CHECK_INT(policy_wait_ms(&p, now + 10000), POLICY_DIM_MS);
+	CHECK_INT(policy_tick(&p, now + 14990), 0);
 	CHECK_INT(policy_tick(&p, now + 15000), POLICY_ACT_SCREEN);
 	CHECK_INT(policy_tick(&p, now + 1000000), 0);
 
@@ -843,6 +859,7 @@ int main(void) {
 	test_s68_readings();
 	test_timers(1000);
 	test_timers(UINT32_MAX - 40000); /* the millisecond clock wraps */
+	test_timers(UINT32_MAX - 34900); /* wrap during the fade */
 	test_low_repeat(1000);
 	test_low_repeat(UINT32_MAX - POLICY_LOW_REPEAT_MS / 2);
 	test_backlight_retry(1000);

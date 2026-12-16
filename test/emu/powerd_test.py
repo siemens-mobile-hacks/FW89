@@ -65,6 +65,7 @@ FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 TRACE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\]\s+(READ|WRITE)\[\d\]\s+([0-9A-Fa-f]+):\s+'
                    r'([0-9A-Fa-f]+)')
 LIGHT_PWM1 = 0x12  # doc/hw/display.md
+LIGHT_PWM2 = 0x13
 LIGHT_REGS = {'LIGHT_ENABLE': 0x0C, 'LIGHT_PWM1': LIGHT_PWM1, 'LIGHT_CONTROL': 0x14}
 PWM = [0, 8, 16, 28, 40, 64]  # backlight levels 0-5 (platform/display)
 PMIC_POWER, POWEROFF = 0x0E, 0x04
@@ -258,7 +259,8 @@ def check_sleep(phone, failures):
                           (rb'ui: autolock', 'the UI did not lock the keypad')):
         if not expect(phone, pattern, start, failures, f'sleep: {what}', 40):
             return
-    pwm = [(t, v) for t, reg, v in phone.pmic_writes() if reg == LIGHT_PWM1 and t >= t_set]
+    writes = phone.pmic_writes()
+    pwm = [(t, v) for t, reg, v in writes if reg == LIGHT_PWM1 and t >= t_set]
     on = [t for t, v in pwm if v == PWM[5]]
     dim = [t for t, v in pwm if v == PWM[1]]
     off = [t for t, v in pwm if v == PWM[0]]
@@ -266,6 +268,17 @@ def check_sleep(phone, failures):
         failures.append(f'sleep: LIGHT_PWM1 writes {pwm}, expected 64, 8, 0')
     else:
         t_on = max(t for t in on if t < dim[0])
+        # A late tick can skip a step. Both outputs must see the same descending levels.
+        fade = [[v for t, reg, v in writes if t >= dim[0] and reg == channel]
+                for channel in (LIGHT_PWM1, LIGHT_PWM2)]
+        for levels in fade:
+            if 0 in levels:
+                del levels[levels.index(0) + 1:]
+        display, keypad = fade
+        if (display != keypad or len(display) < 3 or display[-1] != 0
+                or any(a <= b for a, b in zip(display, display[1:]))):
+            failures.append(f'sleep: expected matching fades, got {display=} {keypad=}')
+        print(f'sleep: PWM fade {display=} {keypad=}', flush=True)
         print(f'sleep: LIGHT_PWM1 64 at {t_on:.3f}, 8 at {dim[0]:.3f} (+{dim[0] - t_on:.2f} s), '
               f'0 at {off[0]:.3f} (+{off[0] - dim[0]:.2f} s) (trace time)', flush=True)
         if abs(dim[0] - t_on - 5) > 0.6 or abs(off[0] - dim[0] - 5) > 0.6:

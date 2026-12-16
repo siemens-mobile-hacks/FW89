@@ -496,7 +496,8 @@ static void dsp_idle(uint32_t now) {
 
 static void backlight(bool fresh, uint32_t now) {
 	unsigned int level = policy_level(&P.pol);
-	int ret = display_backlight_set(level);
+	int ret = P.pol.screen == POWERD_SCREEN_DIM ? display_backlight_dim(P.pol.dim_pwm)
+	                                          : display_backlight_set(level);
 
 	if (policy_backlight_result(&P.pol, ret, fresh, now))
 		say("backlight level=%u error %d%s", level, ret, P.pol.bl_retry ? ", again" : "");

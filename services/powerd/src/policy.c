@@ -2,6 +2,7 @@
 /* powerd's timers, alerts and start mode (core.h). Pure. */
 #include <errno.h>
 #include <stdint.h>
+#include <platform/display.h>
 
 #include "core.h"
 
@@ -62,11 +63,24 @@ uint32_t policy_tick(struct policy *p, uint32_t now) {
 	uint32_t dim_at = p->last_key + p->cfg.backlight_ms;
 	if (p->screen == POWERD_SCREEN_ON && reached(now, dim_at)) {
 		p->screen = POWERD_SCREEN_DIM;
+		p->dim_pwm = DISPLAY_DIM_PWM;
+		p->fade_blocked = false;
 		act |= POLICY_ACT_SCREEN;
 	}
-	if (p->screen == POWERD_SCREEN_DIM && reached(now, dim_at + POLICY_DIM_MS)) {
-		p->screen = POWERD_SCREEN_OFF;
-		act |= POLICY_ACT_SCREEN;
+	if (p->screen == POWERD_SCREEN_DIM) {
+		uint32_t off_at = dim_at + POLICY_DIM_MS;
+		if (reached(now, off_at)) {
+			p->screen = POWERD_SCREEN_OFF;
+			act |= POLICY_ACT_SCREEN;
+		} else if (!p->fade_blocked) {
+			/* Skip missed steps without moving the off deadline. */
+			uint32_t pwm = 1u + (off_at - now - 1u) / POLICY_FADE_MS;
+			if (pwm < p->dim_pwm) {
+				p->dim_pwm = (uint8_t)pwm;
+				if (!(act & POLICY_ACT_SCREEN) && !p->bl_retry)
+					act |= POLICY_ACT_BACKLIGHT;
+			}
+		}
 	}
 	if (p->cfg.autolock_ms && !p->lock_sent && !p->charge_mode &&
 	        reached(now, p->last_key + p->cfg.autolock_ms)) {
@@ -148,8 +162,13 @@ uint32_t policy_wait_ms(const struct policy *p, uint32_t now) {
 	uint32_t dim_at = p->last_key + p->cfg.backlight_ms;
 	if (p->screen == POWERD_SCREEN_ON && (t = until(now, dim_at)) < wait)
 		wait = t;
-	if (p->screen == POWERD_SCREEN_DIM && (t = until(now, dim_at + POLICY_DIM_MS)) < wait)
-		wait = t;
+	if (p->screen == POWERD_SCREEN_DIM) {
+		uint32_t next = dim_at + POLICY_DIM_MS;
+		if (!p->fade_blocked)
+			next -= (p->dim_pwm - 1u) * POLICY_FADE_MS;
+		if ((t = until(now, next)) < wait)
+			wait = t;
+	}
 	if (p->cfg.autolock_ms && !p->lock_sent && !p->charge_mode &&
 	        (t = until(now, p->last_key + p->cfg.autolock_ms)) < wait)
 		wait = t;
@@ -171,14 +190,16 @@ bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now
 	if (fresh)
 		p->bl_tries = 0;
 	p->bl_retry = false;
-	if (ret >= 0 || ret == -EPERM || ret == -ENODEV || ret == -EINVAL)
+	if (ret >= 0)
 		return false;
-	if (p->bl_tries < POLICY_BACKLIGHT_TRIES) {
+	bool refused = ret == -EPERM || ret == -ENODEV || ret == -EINVAL;
+	if (!refused && p->bl_tries < POLICY_BACKLIGHT_TRIES) {
 		p->bl_tries++;
 		p->bl_retry = true;
 		p->bl_retry_at = now + POLICY_BACKLIGHT_RETRY_MS;
 	}
-	return true;
+	p->fade_blocked = !p->bl_retry;
+	return !refused;
 }
 
 int policy_start_mode(enum power_start reason, bool charger, int mv, int start_min_mv) {

@@ -22,7 +22,7 @@ Labels: **stock-verified** (read from the stock's code, bytes or trace, with add
 | PMIC start-up image by type | stock-verified (pmic.md facts 25–35) | unknown identification: traced (board-e71.md fact 11, fixed); **types 0–5: the E71v45's own, stock-verified** (board-e71.md fact 12): the EL71's image except RF_ENABLE 0x20 for types 0 and 1, which FW89 doesn't reproduce | stock-verified (pmic.md fact 36) | stock-verified (fact 36) |
 | Display controller, panel | stock-verified (display.md; strap's type 3, D102) | the EL71's panel and driver; first hardware run lit the screen (board-e71.md fact 3) | W2182, stock-verified (w2182.md) | L2F50333T; stock-verified (board-s68.md) — **not re-investigated in this pass** |
 | Display backlight | stock sequence (display.md fact 34) | SUPPLY_ENABLE_2 VBOOST sequence, traced (board-e71.md fact 2) | stock sequence with the flash-LED guard (D46) | the EL71's boost gate (board-s68.md facts 52–54) |
-| Keypad backlight (LIGHT_PWM2) | follows the display's value on every phone (2026-12-15, `hal/src/light/light.c`): written with LIGHT_PWM1 in the stock's on sequence (display.md fact 34), at every level change and at off; no fade. Host-tested (`hal.test_light_*`, `test/hal/suites/light.c`); the emulator keeps the registers but not the light, so untested as light. | same | same | same (board-s68.md fact 51, fact 14's stock values) |
+| Keypad backlight (LIGHT_PWM2) | follows the display's value on every phone (2026-12-15, `hal/src/light/light.c`): written with LIGHT_PWM1 in the stock's on sequence (display.md fact 34), at every level change and at off. Both fade together at timeout (display.md fact 35, doc/powerd.md). Host-tested (`hal.test_light_*`, `test/hal/suites/light.c`); the emulator keeps the registers but not the light, so untested as light. | same | same | same (board-s68.md fact 51, fact 14's stock values) |
 | Other peripherals | not re-investigated | FM radio not implemented (board-e71.md); serial port needs `SERIAL_EN` (EL71 fact 58, not re-checked) | not re-investigated | second flash die on the owner's phone: emulator gap (2026-12-10-s68-flash-second-die.md) |
 
 ## Charging and Bluetooth per phone, in one table
@@ -90,7 +90,7 @@ below failed on unchanged files.
    against the E71v45 stock (its `pasic_init` A04F4D5C, `pasic_init_registers` A057B9F0, the
    identification decode in the completion A057C26C). The emulator's E71 answers an unknown
    identification only.
-5. ~~Keypad backlight~~ done 2026-12-15 (`drivers-2`): LIGHT_PWM2 follows LIGHT_PWM1 on all four phones; the fade (fact 35) is still not done, and the light itself is seen only on hardware.
+5. ~~Keypad backlight~~ done 2026-12-15 (`drivers-2`): LIGHT_PWM2 follows LIGHT_PWM1 on all four phones; powerd fades both from PWM 8 to zero at timeout (fact 35). Actual brightness needs hardware.
    `hal_light_display()` would write 0x13 with 0x12, and the on/off sequences and the light tests
    (host `hal.test_light_*`, the emulator's brightness checks) with it.
 6. ~~Per-phone charging parameters in the board overlays~~: done (`[charging]` in the four overlays, `charge_enabled` / `charge_single_write` in the board descriptor); the state machine's thresholds are still shared in `services/powerd/src/charge.c`, as the stocks' tables are byte-identical.

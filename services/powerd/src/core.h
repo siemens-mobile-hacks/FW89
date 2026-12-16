@@ -103,6 +103,7 @@ bool gauge_empty(const struct gauge *g);
 /* A reading below this is taken as a broken measurement, not as an empty battery. */
 #define POLICY_PLAUSIBLE_MV 2500
 #define POLICY_DIM_LEVEL    1
+#define POLICY_FADE_MS      28u /* one PWM count, display.md fact 35 */
 
 struct policy_cfg {
 	uint8_t brightness;    /* 1 .. 5 */
@@ -114,6 +115,8 @@ struct policy {
 	struct policy_cfg cfg;
 	uint32_t last_key;
 	uint8_t screen; /* enum powerd_screen_state */
+	uint8_t dim_pwm; /* remaining PWM counts while dim */
+	bool fade_blocked; /* dim write refused or retries exhausted */
 	bool lock_sent;
 	bool inhibit;
 	bool charge_mode; /* no keypad lock on the charging screen */
@@ -144,7 +147,7 @@ enum {
 	POLICY_ACT_ALERT_EMPTY = 1u << 3, /* show the battery-empty countdown */
 	POLICY_ACT_LEVEL = 1u << 4,       /* the alert level changed: publish the battery */
 	POLICY_ACT_SHUTDOWN = 1u << 5,    /* switch off now (battery empty) */
-	POLICY_ACT_BACKLIGHT = 1u << 6,   /* set the backlight again: a write failed (no event) */
+	POLICY_ACT_BACKLIGHT = 1u << 6,   /* fade step or retry (no screen event) */
 };
 
 void policy_init(struct policy *p, const struct policy_cfg *cfg, uint32_t now);

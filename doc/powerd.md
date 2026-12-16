@@ -220,11 +220,11 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/settings/power`), throu
   After any failed write `hal_light_display()` writes the stock's whole on sequence again
   ([hw/display.md](hw/display.md) facts 34, 49).
 
-Not done: the stock's fade (one PWM step per 27.7 ms, [hw/display.md](hw/display.md) fact 35) and
-its ~20 s timeout (fact 34); the keypad light's fade (LIGHT_PWM2 follows LIGHT_PWM1: same
-value, no fade); the
-panel's sleep for "display off" (FW89's panel sleep sequence isn't the stock's and is unvalidated,
-so only the backlight goes off).
+On SGOLD2 the display and keypad fade together from dim level 1 (PWM 8) to zero
+at the end of the five seconds. Each step takes 28 ms ([hw/display.md](hw/display.md)
+fact 35). Late ticks skip steps. A key restores the configured level immediately.
+Explicit screen-off requests bypass the fade. The timeout remains configurable
+and the panel stays awake because its sleep sequence is unvalidated.
 
 ## Start, boot screen and charge-only mode
 
