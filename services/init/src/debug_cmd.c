@@ -289,9 +289,10 @@ static int sim_pin_cmd(int argc, char *argv[]) {
 #ifdef FW89_TELEPHONY
 /* Debug-only explicit SMS operations for the isolated two-phone test. */
 static int sms_cmd(int argc, char *argv[]) {
-	if (argc == 4 && strcmp(argv[1], "send") == 0) {
+	if (argc == 4 && (!strcmp(argv[1], "send") || !strcmp(argv[1], "send2"))) {
 		uint32_t id = 0;
-		int rc = telephony_sms_send(argv[2], argv[3], &id);
+		unsigned limit = !strcmp(argv[1], "send2") ? 2 : 1;
+		int rc = telephony_sms_submit(argv[2], argv[3], limit, &id);
 		printf("sms: send %d id=%lu\n", rc, (unsigned long)id);
 		return rc;
 	}

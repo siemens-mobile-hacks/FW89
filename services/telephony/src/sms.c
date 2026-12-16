@@ -237,8 +237,12 @@ static void result(uint32_t id, int error) {
 	pthread_mutex_unlock(&lock);
 }
 
+static bool can_submit(void) {
+	return telephony_transmit_on() && telephony_radio_on();
+}
+
 void telephony_sms_start(void) {
-	osmo_l23_sms_callbacks(receive, result);
+	osmo_l23_sms_callbacks(receive, result, can_submit);
 }
 
 void telephony_sms_publish(struct bus *bus) {

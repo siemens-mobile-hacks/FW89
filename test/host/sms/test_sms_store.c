@@ -108,7 +108,9 @@ int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *
 	return 0;
 }
 
-void osmo_l23_sms_callbacks(l23_sms_receive_fn rx, l23_sms_result_fn done) {
+void osmo_l23_sms_callbacks(l23_sms_receive_fn rx, l23_sms_result_fn done,
+        l23_sms_allowed_fn allowed) {
+	(void)allowed;
 	receive = rx;
 	result = done;
 }
