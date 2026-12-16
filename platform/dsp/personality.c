@@ -8,7 +8,7 @@
 static const struct dsp_personality personalities[] = {
         {.name = "e71-0801", .volume = 10, .fw89_code = true, .midi_channels = 2},
         {.name = "el71-0801", .volume = 10, .fw89_code = true, .midi_channels = 2},
-        {.name = "s75-0801", .volume = 12, .mp3_only = true, .midi_channels = 1},
+        {.name = "s75-0801", .volume = 12, .synthesis_only = true, .midi_channels = 1},
 };
 
 const struct dsp_personality *dsp_personality(const char *name) {

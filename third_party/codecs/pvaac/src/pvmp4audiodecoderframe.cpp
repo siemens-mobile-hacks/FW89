@@ -1050,7 +1050,7 @@ OSCL_EXPORT_REF Int PVMP4AudioDecodeFrame(
                     qFormatNorm,
                     pChVars[ch]->abs_max_per_window,
                     pVars->scratch.fft,
-                    &pExt->pOutputBuffer[ch]);
+                    &pExt->pOutputBuffer[ch], pExt->rotate);
                 /*
                  *  Update LTP buffers if needed
                  */
@@ -1082,7 +1082,7 @@ OSCL_EXPORT_REF Int PVMP4AudioDecodeFrame(
                     pChVars[ch]->wnd_shape_this_bk,
                     qFormatNorm,
                     pChVars[ch]->abs_max_per_window,
-                    pVars->scratch.fft);
+                    pVars->scratch.fft, pExt->rotate);
 
             }
 #else
@@ -1096,7 +1096,7 @@ OSCL_EXPORT_REF Int PVMP4AudioDecodeFrame(
                 qFormatNorm,
                 pChVars[ch]->abs_max_per_window,
                 pVars->scratch.fft,
-                &pExt->pOutputBuffer[ch]);
+                &pExt->pOutputBuffer[ch], pExt->rotate);
             /*
              *  Update LTP buffers only if needed
              */

@@ -35,6 +35,7 @@ enum {
 	DSP_CMD_FLAC_FRAME = 53,
 	DSP_CMD_FLAC_RUN = 54,
 	DSP_CMD_MP3_WINDOW = 55,
+	DSP_CMD_AAC_ROTATE = 56,
 };
 
 /* Shared word of the PCM buffer, D:D6DB, and the flag that hands a block over. */
@@ -90,4 +91,5 @@ extern hal_mutex_t dsp_codec_lock;
 extern hal_sem_t dsp_codec_done;
 int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n);
 void dsp_mp3_invalidate(bool reset);
+void dsp_aac_reset(void);
 bool dsp_codecs_ready(void);

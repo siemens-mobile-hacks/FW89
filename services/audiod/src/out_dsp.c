@@ -18,6 +18,7 @@
 #include <platform/dsp.h>
 #include <srt/srt.h>
 
+#include "audiod/aac_dsp.h"
 #include "audiod/decoder.h"
 #include "audiod/flac_dsp.h"
 #include "audiod/mp3_dsp.h"
@@ -352,7 +353,7 @@ static void read_test_cfg(const char *path, bool *dsp_decoders) {
 
 static void register_dsp_decoders(void) {
 	bool enabled = true;
-	const char *names = "none";
+	const char *flac = "", *mp3 = "", *aac = "";
 
 #ifdef FW89_DEBUG
 	read_test_cfg("/data/fw89-test.cfg", &enabled);
@@ -364,17 +365,27 @@ static void register_dsp_decoders(void) {
 	if (enabled && dsp_flac_available()) {
 		dec_flac_dsp_init(&flac_ops);
 		if (dec_register(&dec_backend_flac_dsp) == DEC_OK)
-			names = dec_backend_flac_dsp.name;
+			flac = " flac-dsp";
 	}
 #endif
 #ifdef DEC_HAVE_MP3
 	if (enabled && dsp_mp3_available()) {
 		dec_mp3_dsp_init(dsp_mp3_window);
 		if (dec_register(&dec_backend_mp3_dsp) == DEC_OK)
-			names = !strcmp(names, "none") ? "mp3-dsp" : "flac-dsp mp3-dsp";
+			mp3 = " mp3-dsp";
 	}
 #endif
-	printf("audiod: dsp decoders %s\n", names);
+#ifdef DEC_HAVE_AAC
+	if (enabled && dsp_aac_available()) {
+		dec_aac_dsp_init(dsp_aac_rotate);
+		if (dec_register(&dec_backend_aac_dsp) == DEC_OK &&
+		        dec_register(&dec_backend_m4a_dsp) == DEC_OK)
+			aac = " aac-dsp m4a-dsp";
+		else
+			dec_unregister(&dec_backend_aac_dsp);
+	}
+#endif
+	printf("audiod: dsp decoders%s%s%s%s\n", *flac || *mp3 || *aac ? "" : " none", flac, mp3, aac);
 }
 
 int audiod_platform_config(struct audiod_config *cfg) {

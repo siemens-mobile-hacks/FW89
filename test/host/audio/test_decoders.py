@@ -353,6 +353,30 @@ class Behaviour(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr[-3000:])
 
 
+class AacDsp(unittest.TestCase):
+    def test_rotations(self):
+        for name in fixtures("aac_"):
+            if "_long_" in name:
+                continue
+            with self.subTest(name):
+                _, arm = HOST.run(FX / name)
+                info, pcm = HOST.run(FX / name, "-A", 0)
+                self.assertEqual(info["backend"], "m4a-dsp" if name.endswith(".m4a") else "aac-dsp")
+                self.assertGreater(info["aac_rotations"], 0)
+                np.testing.assert_array_equal(pcm, arm)
+
+    def test_partial_fallback_and_seek(self):
+        for name in ("aac_lc_44k_st.m4a", "aac_lc_48k_st.aac", "aac_adif_8k_mo.aac"):
+            ops = ("-p", 9000, "-s", 1800, "-p", 5000, "-s", 150)
+            ref, arm = HOST.run(FX / name, *ops)
+            for refuse in (1, 3):
+                with self.subTest(name, refuse=refuse):
+                    info, pcm = HOST.run(FX / name, "-A", refuse, *ops)
+                    self.assertEqual(info["seeks"], ref["seeks"])
+                    self.assertGreater(info["aac_rotations"], refuse)
+                    np.testing.assert_array_equal(pcm, arm)
+
+
 class Mp3Dsp(unittest.TestCase):
     def test_windows(self):
         for name in fixtures("mp3_"):

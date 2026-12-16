@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audiod/aac_dsp.h"
 #include "internal.h"
 #include "mp4.h"
 #include "pvmp4audiodecoder_api.h"
@@ -35,6 +36,7 @@
 #define AOT_PS           29
 
 struct aac {
+	dec_aac_rotate rotate;
 	bool mp4;
 	bool adif;
 	uint8_t lead; /* ADIF: the first byte of a block, without its last bit */
@@ -188,6 +190,7 @@ static int decode_block(struct aac *s) {
 	s->ext.pOutputBuffer = s->out;
 	s->ext.pOutputBuffer_plus = &s->out[2048];
 	s->ext.repositionFlag = false;
+	s->ext.rotate = s->rotate;
 	int e = PVMP4AudioDecodeFrame(&s->ext, s->mem);
 	uint32_t used = (uint32_t)s->ext.inputBufferUsedLength;
 	s->au_used = used > s->au_len - s->au_used ? s->au_len : s->au_used + used;
@@ -602,4 +605,49 @@ const struct dec_backend dec_backend_m4a = {
         .decode = aac_decode,
         .seek = aac_seek,
         .close = aac_close,
+};
+
+static dec_aac_rotate dsp_rotate;
+
+void dec_aac_dsp_init(dec_aac_rotate rotate) {
+	dsp_rotate = rotate;
+}
+
+static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
+	if (!dsp_rotate)
+		return DEC_ERR_UNSUPPORTED;
+	int ret = p->format == TAGS_FMT_M4A ? m4a_open(state, rd, p) : aac_open(state, rd, p);
+	if (ret == DEC_OK)
+		((struct aac *)state)->rotate = dsp_rotate;
+	return ret;
+}
+
+static void aac_urgent(void *state, bool low) {
+	((struct aac *)state)->rotate = low ? NULL : dsp_rotate;
+}
+
+const struct dec_backend dec_backend_aac_dsp = {
+        .name = "aac-dsp",
+        .format = TAGS_FMT_AAC,
+        .rank = DEC_RANK_DSP,
+        .state_size = sizeof(struct aac),
+        .open = dsp_open,
+        .info = aac_info,
+        .decode = aac_decode,
+        .seek = aac_seek,
+        .close = aac_close,
+        .urgent = aac_urgent,
+};
+
+const struct dec_backend dec_backend_m4a_dsp = {
+        .name = "m4a-dsp",
+        .format = TAGS_FMT_M4A,
+        .rank = DEC_RANK_DSP,
+        .state_size = sizeof(struct aac),
+        .open = dsp_open,
+        .info = aac_info,
+        .decode = aac_decode,
+        .seek = aac_seek,
+        .close = aac_close,
+        .urgent = aac_urgent,
 };

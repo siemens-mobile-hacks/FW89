@@ -77,7 +77,7 @@ static void run_done(int irq, void *arg) {
 int dsp_flac_init(void) {
 	const struct dsp_personality *p = dsp_current_personality();
 
-	if (!p || (!p->fw89_code && !p->mp3_only))
+	if (!p || (!p->fw89_code && !p->synthesis_only))
 		return -ENOTSUP;
 	hal_mutex_init(&dsp_codec_lock);
 	hal_sem_init(&dsp_codec_done, 0);
@@ -115,6 +115,7 @@ void dsp_flac_load(void) {
 	if (!flac.init)
 		return;
 	dsp_mp3_invalidate(true);
+	dsp_aac_reset();
 	if (!dsp_current_personality()->fw89_code)
 		return;
 	flac.loaded = false;

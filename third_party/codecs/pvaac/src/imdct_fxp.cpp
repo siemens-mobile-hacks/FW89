@@ -270,7 +270,8 @@ Int imdct_fxp(Int32   data_quant[],
               Int32   freq_2_time_buffer[],
               const   Int     n,
               Int     Q_format,
-              Int32   max)
+              Int32   max,
+              PV_AAC_Rotate rotate)
 {
 
     Int32     exp_jw;
@@ -338,7 +339,18 @@ Int imdct_fxp(Int32   data_quant[],
         max = 0;
 
 
-        if (shift1 >= 0)
+        /* FW89: keep the original spectrum intact until the last slice.
+         * The FFT needs the same peak mask on either path. */
+        if (rotate && rotate(data_quant, p_rotate, freq_2_time_buffer, shift1) == 0)
+        {
+            for (k = 0; k < n_2; k++)
+            {
+                temp1 = freq_2_time_buffer[k];
+                data_quant[k] = temp1;
+                max |= (temp1 >> 31) ^ temp1;
+            }
+        }
+        else if (shift1 >= 0)
         {
             temp_re32 =   *(p_data_1++) << shift1;
             temp_im32 =   *(p_data_2--) << shift1;

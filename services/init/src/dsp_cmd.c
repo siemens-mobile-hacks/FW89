@@ -311,6 +311,11 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	printf("dsp-info: mp3 granules=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu\n",
 	        (unsigned long)ms.granules, (unsigned long)ms.fallback, (unsigned long)ms.errors,
 	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us);
+	struct dsp_aac_stats as;
+	dsp_aac_get_stats(&as, false);
+	printf("dsp-info: aac rotations=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu\n",
+	        (unsigned long)as.rotations, (unsigned long)as.fallback, (unsigned long)as.errors,
+	        (unsigned long)as.slices, (unsigned long long)as.busy_us);
 	struct dsp_flac_stats fs;
 	dsp_flac_get_stats(&fs, argc > 1 && !strcmp(argv[1], "flac-reset"));
 	printf("dsp-info: flac available=%d frames=%lu refused=%lu slices=%lu samples=%llu "
