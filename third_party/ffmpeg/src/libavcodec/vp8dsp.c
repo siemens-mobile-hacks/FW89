@@ -466,12 +466,20 @@ static const uint8_t subpel_filters[7][6] = {
     { 0,  1,  12, 123,  6, 0 },
 };
 
+/* Avoid a libc call per row on ARM926 when all rows are word aligned. */
 #define PUT_PIXELS(WIDTH)                                                     \
 static void put_vp8_pixels ## WIDTH ## _c(uint8_t *dst, ptrdiff_t dststride,  \
                                           const uint8_t *src, ptrdiff_t srcstride, \
                                           int h, int x, int y)                \
 {                                                                             \
     int i;                                                                    \
+    if (HAVE_ARMV5TE &&                                                       \
+        !(((uintptr_t)dst | (uintptr_t)src | dststride | srcstride) & 3)) {   \
+        for (i = 0; i < h; i++, dst += dststride, src += srcstride)           \
+            __builtin_memcpy(__builtin_assume_aligned(dst, 4),                \
+                             __builtin_assume_aligned(src, 4), WIDTH);        \
+        return;                                                               \
+    }                                                                         \
     for (i = 0; i < h; i++, dst += dststride, src += srcstride)               \
         memcpy(dst, src, WIDTH);                                              \
 }

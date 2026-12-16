@@ -615,6 +615,16 @@ clip showed seven pictures vs four with just the audio correction and had
 no missing 20 ms tone windows across 8.02 s. These clips remain far below
 their source frame rates.
 
+**VP8 integer-pixel copies, patch 0011.** The ARM build calls libc for tiny
+row copies. Testing alignment once per block lets GCC inline word copies for
+the common case (LDM and STM for 16 bytes). With the VP8 speed setting and
+the same generator, two silent runs rose from 17.28–17.36 to 19.97–21.12
+shown/s. With Opus the repeat went from 7.20 to 10.74. CPU samples in
+memcpy with an unrecognizable return address fell from 17.4% to 3.2%.
+On qemu-arm with `-cpu arm926`, a standalone comparison against byte copies
+checked all three widths and heights (4, 8 and 16), source and destination
+offsets 4–7 and strides 24–27, including untouched padding.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
