@@ -64,9 +64,9 @@
 #define CATCH_UP_AHEAD_MS 150
 #define KEYS_ONLY_MS  1000 /* this late: key frames only, if they come often enough */
 #define KEY_GAP_MS    2000
-#define H264_LOOKAHEAD 16 /* packets to search for a key frame when falling behind */
-#define H264_LEAD_MS  500 /* limit on how early to start decoding the next key frame */
-#define H264_SKIP_MS   20 /* enable FFmpeg's non-reference discard */
+#define KEY_LOOKAHEAD  16 /* packets to search for a key frame when falling behind */
+#define KEY_LEAD_MS   500 /* limit on how early to start decoding the next key frame */
+#define NONREF_MS      20 /* enable FFmpeg's non-reference discard */
 #define ON_TIME_N     12 /* frames on time before the decoder skips less */
 #define RESERVE       (1536 * 1024) /* memory left free after the estimate ("Video too large") */
 #define MAX_PIXELS    (2048 * 2048)
@@ -167,9 +167,10 @@ struct video {
 	bool info_decoded; /* the info has what the first decoded frame tells */
 	/* 0 on time, 1 no non-reference frames, 2 and no loop filter, 3 key frames only */
 	int lag, on_time;
+	bool mpeg4_pacing;
 	bool cpu_held;
 	int64_t late_ms;           /* the last decoded frame's lateness */
-	int64_t decode_t, decode_ms; /* start and smoothed cost per decoded H.264 picture */
+	int64_t decode_t, decode_ms; /* start and smoothed cost per decoded picture */
 	bool key_pending; /* waiting for the first output after a jump */
 	int64_t key_ms, key_gap; /* the last key frame read, the gap before it (-1 unknown) */
 	/* Streams without presentation times (AVI): the decoder's guess trails by its reorder
@@ -958,8 +959,13 @@ static void audio_poll(struct video *v) {
 
 /* --- Demuxing ------------------------------------------------------------------------------- */
 
-static bool pace_h264(const struct video *v) {
-	return !v->cfg.every_frame && v->vc->codec_id == AV_CODEC_ID_H264;
+/* Reordered MPEG-4 is sensitive to premature non-reference discard. */
+static bool simple_mpeg4(const struct video *v) {
+	return v->vc->codec_id == AV_CODEC_ID_MPEG4 && !v->vc->has_b_frames;
+}
+
+static bool pace_by_clock(const struct video *v) {
+	return !v->cfg.every_frame && (v->vc->codec_id == AV_CODEC_ID_H264 || v->mpeg4_pacing);
 }
 
 static bool want_more(struct video *v) {
@@ -972,7 +978,7 @@ static bool want_more(struct video *v) {
 		return true;
 	/* With no sound to feed, two packets can hide a key frame already due.
 	   Look farther ahead only while skipping the loop filter. */
-	if (v->lag >= 2 && v->vq.n < H264_LOOKAHEAD && pace_h264(v))
+	if (v->lag >= 2 && v->vq.n < KEY_LOOKAHEAD && pace_by_clock(v))
 		return true;
 	if (v->a.kind == A_NONE || v->a.failed)
 		return false;
@@ -1116,7 +1122,7 @@ static void set_lag(struct video *v, int lag) {
 	v->vc->skip_loop_filter = lag >= 2 ? AVDISCARD_ALL : AVDISCARD_DEFAULT;
 }
 
-/* For codecs without H.264's clock-based restart, avoid keys-only with long GOPs. */
+/* Without clock-based restart, avoid keys-only with long GOPs. */
 static bool keys_often(const struct video *v) {
 	return v->key_gap > 0 && v->key_gap <= KEY_GAP_MS;
 }
@@ -1126,15 +1132,20 @@ static bool keys_often(const struct video *v) {
 static void adjust_lag(struct video *v, int64_t late) {
 	int want;
 
-	if (pace_h264(v)) {
+	/* Switch only if consecutive pictures arrive late and decoding alone
+	   exceeds the frame interval. fps_x100 is in hundredths of a frame/s. */
+	if (simple_mpeg4(v) && late > DROP_MS && v->late_ms > DROP_MS &&
+	        v->decode_ms * v->info.fps_x100 > 100000)
+		v->mpeg4_pacing = true;
+	if (pace_by_clock(v)) {
 		/* AVI without PTS pairs the first decoded pictures with consecutive DTS.
 		   Freeze that offset before FFmpeg can skip any pictures in the sequence. */
-		if (late > H264_SKIP_MS && v->cal_out)
+		if (late > NONREF_MS && v->cal_out)
 			v->cal_done = true;
 		/* Even a B-frame can be a reference. Abandon the chain only for a growing
 		   backlog that dropping non-references and skipping deblocking couldn't fix. */
 		bool behind = v->late_ms > CATCH_UP_MS && late > v->late_ms;
-		want = behind ? 3 : late > DROP_MS ? 2 : late > H264_SKIP_MS ? 1 : 0;
+		want = behind ? 3 : late > DROP_MS ? 2 : late > NONREF_MS ? 1 : 0;
 	} else {
 		want = late > KEYS_ONLY_MS && keys_often(v) ? 3 : late > 150 ? 2 : late > 40 ? 1 : 0;
 	}
@@ -1172,17 +1183,17 @@ static void wait_ms(struct video *v, int64_t ms) {
 /* Jump to the newest key frame due by the time it is decoded. False means wait for more
    clock time before dropping more packets, so even a long run without a key stays paced. */
 static bool catch_up(struct video *v) {
-	bool h264 = pace_h264(v);
-	if (!v->vq.n || v->key_pending || (h264 ? !v->lag : v->late_ms < CATCH_UP_MS))
+	bool paced = pace_by_clock(v);
+	if (!v->vq.n || v->key_pending || (paced ? !v->lag : v->late_ms < CATCH_UP_MS))
 		return true;
 	int64_t now = clock_now(v);
 	int64_t lead = CATCH_UP_AHEAD_MS;
-	if (h264) {
+	if (paced) {
 		/* Account for the reorder buffer and, if already dropping frames, skip the
 		   current packet if decoding it would put the next key past its deadline. */
 		lead = v->decode_ms * (1 + v->vc->has_b_frames + (v->lag == 2));
-		if (lead > H264_LEAD_MS)
-			lead = H264_LEAD_MS;
+		if (lead > KEY_LEAD_MS)
+			lead = KEY_LEAD_MS;
 	}
 	unsigned int k = 0;
 
@@ -1196,7 +1207,7 @@ static bool catch_up(struct video *v) {
 		k = i;
 	}
 	if (!k) {
-		if (!h264 || v->lag != 3)
+		if (!paced || v->lag != 3)
 			return true;
 		const AVPacket *head = v->vq.p[v->vq.head];
 		int64_t ms = ts_ms(v, v->vs, head->pts != AV_NOPTS_VALUE ? head->pts : head->dts);
@@ -1215,7 +1226,7 @@ static bool catch_up(struct video *v) {
 	pthread_mutex_lock(&v->mu);
 	v->stats.skipped += k;
 	pthread_mutex_unlock(&v->mu);
-	if (h264) {
+	if (paced) {
 		/* Discard the old GOP's reordered output. Resume references at this key,
 		   without waiting for twelve on-time key frames to leave keys-only mode. */
 		avcodec_flush_buffers(v->vc);
@@ -1281,8 +1292,8 @@ static void present(struct video *v, AVFrame *f) {
 	int64_t t = now_ms();
 	if (v->decode_t) {
 		int64_t elapsed = t - v->decode_t;
-		if (elapsed > H264_LEAD_MS)
-			elapsed = H264_LEAD_MS;
+		if (elapsed > KEY_LEAD_MS)
+			elapsed = KEY_LEAD_MS;
 		v->decode_ms = v->decode_ms ? (3 * v->decode_ms + elapsed) / 4 : elapsed;
 		v->decode_t = 0;
 	}
@@ -1291,7 +1302,7 @@ static void present(struct video *v, AVFrame *f) {
 	int64_t late = clock_now(v) - ms;
 	adjust_lag(v, late);
 	int64_t gap = t - v->last_show_t;
-	bool drop = pace_h264(v) ? late > SHOW_LATE_MS || gap < SHOW_STALL_MS
+	bool drop = pace_by_clock(v) ? late > SHOW_LATE_MS || gap < SHOW_STALL_MS
 	                         : (gap < SHOW_EVERY_MS || late > SHOW_LATE_MS) &&
 	                                   (gap < SHOW_STALL_MS || keys_often(v));
 	if (late > DROP_MS && v->last_show_t && drop) {
@@ -1317,7 +1328,7 @@ static void present(struct video *v, AVFrame *f) {
 	pthread_mutex_lock(&v->mu);
 	v->stats.shown++;
 	v->stats.av_ms = (int32_t)(clock_now(v) - ms);
-	if (!pace_h264(v) || ms > v->pos_ms || v->preroll)
+	if (!pace_by_clock(v) || ms > v->pos_ms || v->preroll)
 		v->pos_ms = (uint32_t)ms;
 	pthread_mutex_unlock(&v->mu);
 }
@@ -1391,7 +1402,7 @@ static void step(struct video *v) {
 		return;
 	}
 	/* Progress must keep moving even when no safe picture can be shown. */
-	if (pace_h264(v) && v->lag) {
+	if (pace_by_clock(v) && v->lag) {
 		int64_t c = clock_now(v);
 		pthread_mutex_lock(&v->mu);
 		if (v->info.duration_ms && c > v->info.duration_ms)
@@ -1406,7 +1417,7 @@ static void step(struct video *v) {
 	if (!p) {
 		if (!v->eof)
 			return;
-		if (pace_h264(v) && v->lag == 3) {
+		if (pace_by_clock(v) && v->lag == 3) {
 			/* No key remains. Draining the abandoned GOP would replay stale pictures. */
 			v->video_done = true;
 			return;
@@ -1426,7 +1437,7 @@ static void step(struct video *v) {
 		return;
 	}
 	cal_packet(v, p);
-	if (pace_h264(v))
+	if (pace_by_clock(v) || simple_mpeg4(v))
 		v->decode_t = now_ms();
 	int r = avcodec_send_packet(v->vc, p);
 	av_packet_free(&p);
@@ -1497,6 +1508,7 @@ static void do_seek(struct video *v, uint32_t ms) {
 	v->errors = 0;
 	v->key_ms = -1;
 	v->decode_t = v->decode_ms = 0;
+	v->mpeg4_pacing = false;
 	v->key_pending = false;
 	v->late_ms = 0;
 	set_lag(v, 0);

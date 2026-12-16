@@ -2451,6 +2451,11 @@ packets queued so the existing deadline check can see approaching key frames eve
 clips. Keep the packet and byte limits and the original two-packet minimum at other times.
 No change to the presentation deadlines or to which pictures may be discarded.
 
+*MPEG-4 recovery, 2026-12-16.* Use the same clock-based restarts for MPEG-4 Part 2
+without frame reordering if consecutive pictures miss the 120 ms limit and decoding
+alone takes longer than one frame period. Preserve normal MPEG-4 playback through
+short stalls and retry the normal policy after a seek. See [video.md](video.md#speed).
+
 *Amended 2026-12-13 (owner).* **EL71 video uses the DIF colour matrix by default**
 in debug and release builds. The owner confirmed correct colours on the phone and
 approved the default. In the [EL71 hardware run](spikes/S-display-path.md#el71-hardware-2026-12-13),

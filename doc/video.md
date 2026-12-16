@@ -145,7 +145,12 @@ stereo or mono to more channels, then the file's default track.
 On the RAM-booted EL71 the owner saw several seconds of slow motion followed by a jump
 at about 3 displayed frames/s. With long or unknown intervals between key frames, the old
 player showed a decoded picture every 100 ms even if it was seconds behind the audio.
-From 2026-12-13, H.264 uses these rules (D77).
+From 2026-12-13, H.264 uses these rules (D77). MPEG-4 Part 2 can also switch to
+them when it needs to recover. It must have no reordered pictures, two consecutive
+pictures more than 120 ms late, and a measured average decode time longer than the
+frame interval. This keeps a brief stall in the UI from immediately changing how
+the decoder handles a clip. With no frame rate, the original policy stays active.
+A seek clears the measurements and restores the starting policy.
 
 1. Past 20 ms late, ask FFmpeg to skip pictures that no later picture needs. A B-frame can
    itself be a reference, so dropping every B-frame or every nth packet is unsafe. Past 120 ms,
@@ -416,8 +421,10 @@ ffmpeg -f lavfi -i testsrc2=size=320x240:rate=25:duration=25 \
 ```
 
 Use `fw89 cpu-info reset`, `fw89 video open /card/Videos/<file>` and `fw89 cpu-info`
-at the end. Read `shown_fps` and frame counts from `video summary: end`. Two alternating
-runs per build, with no profiler attached, gave these ranges.
+at the end. In `video summary: end`, `shown_fps` counts pictures the engine made ready.
+The UI can coalesce them. Use `ui_fps` for actual presentations (copied plus direct).
+Play H.264 first, then MPEG-4. Two alternating runs per build, with no profiler
+attached, gave these ranges.
 
 | Clip | Shown/s before | Shown/s after | Decoded then dropped before → after | CPU busy before → after |
 |---|---:|---:|---:|---:|
@@ -486,6 +493,25 @@ AAC clips. A paired ARM fixed-point resampling experiment matched the original d
 product in 32,768 comparisons including halfword-aligned inputs and reduced the
 resampler from 10.9% to 6.3% of PC samples. It still produced 167 missing windows
 in a stress run. Neither change was adopted.
+
+**MPEG-4 Part 2 under sustained overload.** To reproduce the large clip use the
+same test source at 640 × 480, 15 s and 1,500 kbit/s with `-g 12 -bf 0`.
+For the sound test add the 440 Hz AAC track described above. The ordinary player
+could fall back to showing little more than key frames. After two consecutive
+late pictures, if the smoothed decode cost exceeds the frame interval, the
+player now uses the measured lead and discards stale output on a key-frame
+restart. This policy applies to MPEG-4 without reordering. Applying it immediately
+to all MPEG-4 sacrificed pictures on smaller clips.
+
+| Clip | Engine shown/s before → after | UI presentations/s before → after |
+|---|---:|---:|
+| Silent | 1.88 → 5.63 | 1.88 → 5.63 |
+| AAC | 1.27 → 4.43 | 1.27 → 4.43 |
+
+The silent control used the first three changes and the AAC control also included
+patch 0010. The 15 s tone was continuous in 20 ms windows both times. In the host
+test, a 70 ms delay per picture on six seconds of 320 × 240 MPEG-4 changed 13
+shown out of 45 decoded to 60 out of 75.
 
 ### Standalone decoder counts
 
