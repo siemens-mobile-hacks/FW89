@@ -167,7 +167,7 @@ struct video {
 	bool info_decoded; /* the info has what the first decoded frame tells */
 	/* 0 on time, 1 no non-reference frames, 2 and no loop filter, 3 key frames only */
 	int lag, on_time;
-	bool mpeg4_pacing;
+	bool overloaded; /* sustained overload enables clock-based recovery until a seek */
 	bool cpu_held;
 	int64_t late_ms;           /* the last decoded frame's lateness */
 	int64_t decode_t, decode_ms; /* start and smoothed cost per decoded picture */
@@ -959,9 +959,20 @@ static void audio_poll(struct video *v) {
 
 /* --- Demuxing ------------------------------------------------------------------------------- */
 
-/* Reordered MPEG-4 is sensitive to premature non-reference discard. */
-static bool simple_mpeg4(const struct video *v) {
-	return v->vc->codec_id == AV_CODEC_ID_MPEG4 && !v->vc->has_b_frames;
+/* Arm clock recovery only on sustained overload for these decoders.
+   Reordered streams are sensitive to premature non-reference discard. */
+static bool adaptive_pacing(const struct video *v) {
+	switch (v->vc->codec_id) {
+		case AV_CODEC_ID_MPEG4:
+		case AV_CODEC_ID_MSMPEG4V3:
+		case AV_CODEC_ID_MSMPEG4V2:
+		case AV_CODEC_ID_H263:
+		case AV_CODEC_ID_FLV1:
+		case AV_CODEC_ID_THEORA:
+			return !v->vc->has_b_frames;
+		default:
+			return false;
+	}
 }
 
 static bool pace_by_clock(const struct video *v) {
@@ -969,7 +980,7 @@ static bool pace_by_clock(const struct video *v) {
 		return false;
 	return v->vc->codec_id == AV_CODEC_ID_H264 || v->vc->codec_id == AV_CODEC_ID_VP8 ||
 	       v->vc->codec_id == AV_CODEC_ID_MJPEG || v->vc->codec_id == AV_CODEC_ID_HEVC ||
-	       v->mpeg4_pacing;
+	       v->overloaded;
 }
 
 static bool want_more(struct video *v) {
@@ -1138,9 +1149,9 @@ static void adjust_lag(struct video *v, int64_t late) {
 
 	/* Switch only if consecutive pictures arrive late and decoding alone
 	   exceeds the frame interval. fps_x100 is in hundredths of a frame/s. */
-	if (simple_mpeg4(v) && late > DROP_MS && v->late_ms > DROP_MS &&
+	if (adaptive_pacing(v) && late > DROP_MS && v->late_ms > DROP_MS &&
 	        v->decode_ms * v->info.fps_x100 > 100000)
-		v->mpeg4_pacing = true;
+		v->overloaded = true;
 	if (pace_by_clock(v)) {
 		/* AVI without PTS pairs the first decoded pictures with consecutive DTS.
 		   Freeze that offset before FFmpeg can skip any pictures in the sequence. */
@@ -1159,8 +1170,9 @@ static void adjust_lag(struct video *v, int64_t late) {
 	} else if (late < 10 && v->lag > 0) {
 		/* With two B-frames between references, twelve on-time references
 		   would discard up to 24 more pictures after the stall has passed. */
-		bool reordered = v->vc->has_b_frames && (v->vc->codec_id == AV_CODEC_ID_MPEG4 ||
-		                                         v->vc->codec_id == AV_CODEC_ID_MPEG2VIDEO);
+		enum AVCodecID codec = v->vc->codec_id;
+		bool reordered = v->vc->has_b_frames && (codec == AV_CODEC_ID_MPEG4 ||
+		                 codec == AV_CODEC_ID_MPEG2VIDEO || codec == AV_CODEC_ID_MPEG1VIDEO);
 		if (++v->on_time >= (reordered ? 1 : ON_TIME_N))
 			set_lag(v, v->lag - 1);
 	} else {
@@ -1448,7 +1460,7 @@ static void step(struct video *v) {
 		return;
 	}
 	cal_packet(v, p);
-	if (pace_by_clock(v) || simple_mpeg4(v))
+	if (pace_by_clock(v) || adaptive_pacing(v))
 		v->decode_t = now_ms();
 	/* When the reorder delay alone would cost an entire short GOP, release
 	   the new key immediately. No older picture remains after catch_up. */
@@ -1533,7 +1545,7 @@ static void do_seek(struct video *v, uint32_t ms) {
 	v->errors = 0;
 	v->key_ms = -1;
 	v->decode_t = v->decode_ms = 0;
-	v->mpeg4_pacing = false;
+	v->overloaded = false;
 	v->key_pending = false;
 	v->late_ms = 0;
 	set_lag(v, 0);

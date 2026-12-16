@@ -145,8 +145,9 @@ stereo or mono to more channels, then the file's default track.
 On the RAM-booted EL71 the owner saw several seconds of slow motion followed by a jump
 at about 3 displayed frames/s. With long or unknown intervals between key frames, the old
 player showed a decoded picture every 100 ms even if it was seconds behind the audio.
-H.264, HEVC, VP8 and MJPEG use these rules (D77). MPEG-4 Part 2 can also switch to
-them when it needs to recover. It must have no reordered pictures, two consecutive
+H.264, HEVC, VP8 and MJPEG use these rules (D77). MPEG-4 Part 2,
+DivX 3, MS MPEG-4 v2, H.263, Sorenson and Theora switch to them when recovery
+requires it. The switch needs no reordered pictures, two consecutive
 pictures more than 120 ms late, and a measured average decode time longer than the
 frame interval. This keeps a brief stall in the UI from immediately changing how
 the decoder handles a clip. With no frame rate, the original policy stays active.
@@ -650,6 +651,25 @@ gave 11.26 and 8.40. Neither variation gave a consistent improvement. Also
 rejected a CLZ replacement for the VP8 range normalization table (21.24
 silent, 9.91 with Opus) and removing patch 0009 after the SGOLD2 memset
 change (20.75 fps MPEG-4 with PC sampling vs 21.77 retaining it).
+
+**Other formats under sustained overload.** Same 12 s 25 fps source, EL71
+debug flash with memory timing. For the larger clips use 850 kbit/s and
+480 × 360. Theora uses `-q:v 6` instead of a bitrate target. No audio.
+The QVGA controls use 380 kbit/s. Small differences can reflect the build
+layout or opening order.
+
+| Encoder | 480 × 360 before → after | QVGA before → after |
+| --- | ---: | ---: |
+| msmpeg4 (DivX 3) | 1.75 → 8.85 | 21.32 → 22.16 |
+| msmpeg4v2 | 1.72 → 15.47 | 22.07 → 22.49 |
+| h263p (decoded as H.263) | 4.30 → 14.95 | 22.07 → 22.24 |
+| flv (Sorenson) | 4.80 → 17.41 | 22.32 → 22.32 |
+| libtheora | 3.72 → 15.92 | 22.24 → 22.49 |
+
+For MPEG-1 with two B-frames, the MPEG-2 recovery rule improved QVGA
+from 8.69 to 16.20 fps at 380 kbit/s, 13.51 to 21.52 at 850 kbit/s.
+The host checks MPEG-1 with AAC and the other formats under silent
+overload, including strictly increasing presentation timestamps.
 
 ### Standalone decoder counts
 
