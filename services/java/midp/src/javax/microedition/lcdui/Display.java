@@ -481,7 +481,7 @@ public class Display {
 	void copyArea(int sx, int sy, int width, int height, int ax, int ay, int anchor) {
 		synchronized (lock) {
 			Graphics g = new Graphics(screen, sw, cw, ch);
-			g.copyArea(sx, sy, width, height, ax, ay, anchor);
+			g.copyScreenArea(sx, sy, width, height, ax, ay, anchor);
 			flushLocked(0, 0, cw, ch);
 		}
 	}

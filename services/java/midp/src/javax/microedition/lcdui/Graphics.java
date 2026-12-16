@@ -424,8 +424,31 @@ public class Graphics {
 		blit(rgbData, offset, scanlength, x, y, width, height, processAlpha);
 	}
 
+	/* Only the destination is clipped. Copy bottom-up when a lower destination
+	   overlaps the source. arraycopy handles overlap within each scanline. */
+	public void copyArea(int sx, int sy, int w, int h, int x, int y, int anchor) {
+		if (owner == null)
+			throw new IllegalStateException();
+		checkAnchor(anchor, IMAGE_V);
+		sx += transX;
+		sy += transY;
+		if (w < 0 || h < 0 || sx < 0 || sy < 0 || sx > bw - w || sy > bh - h)
+			throw new IllegalArgumentException();
+		int dx = anchorX(x, w, anchor) + transX;
+		int dy = anchorY(y, h, anchor) + transY;
+		int left = Math.max(dx, clipX), top = Math.max(dy, clipY);
+		int right = Math.min(dx + w, clipX + clipW), bottom = Math.min(dy + h, clipY + clipH);
+		if (left >= right || top >= bottom)
+			return;
+		int step = dy > sy ? -1 : 1;
+		int row = step < 0 ? bottom - 1 : top;
+		for (int n = bottom - top; n > 0; n--, row += step)
+			System.arraycopy(px, (sy + row - dy) * scan + sx + left - dx,
+			        px, row * scan + left, right - left);
+	}
+
 	/* Copies a region of this Graphics' own pixels (the screen) within the bounds. */
-	void copyArea(int sx, int sy, int w, int h, int ax, int ay, int anchor) {
+	void copyScreenArea(int sx, int sy, int w, int h, int ax, int ay, int anchor) {
 		int dx = anchorX(ax, w, anchor) + sx, dy = anchorY(ay, h, anchor) + sy;
 		int[] tmp = new int[w * h];
 		for (int y = 0; y < h; y++) {

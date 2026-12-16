@@ -158,7 +158,7 @@ similar queries to compare API declarations. Keep the output local. The 1,102
 class files include built-in applications and unnamed implementation details.
 They are not all MIDlet APIs.
 
-A class-name scan of the 231 entries in the local games reference list found
+A class-name scan of the 96 readable JARs from the 231-entry games list found
 eight missing javax.bluetooth names and the media StopTimeControl interface.
 The scan checks references, not whether a particular branch executes.
 FW89 implements JSR-82 UUID normalization, DeviceClass fields, SDP DataElement
@@ -174,3 +174,9 @@ target returns the player to PREFETCHED, resets the control and sends
 STOPPED_AT_TIME. During playback the existing synth watcher checks position
 every 100 ms. This is not sample-accurate. Silent formats have no advancing
 media clock.
+
+An additional scan of 58 unpacked class trees identified calls to
+Graphics.copyArea, Choice.getFont and ImageItem.getAppearanceMode.
+Graphics.copyArea copies overlapping regions in a mutable image without a
+temporary image. The Siemens Canvas extension retains its relative offsets.
+List and ChoiceGroup preserve per-item fonts across insertion and deletion.

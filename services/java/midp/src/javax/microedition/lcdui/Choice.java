@@ -31,7 +31,7 @@ public interface Choice {
 
 	void set(int elementNum, String stringPart, Image imagePart);
 
-	int getFont(int elementNum);
+	Font getFont(int elementNum);
 
 	void setFont(int elementNum, Font font);
 

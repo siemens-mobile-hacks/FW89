@@ -48,4 +48,5 @@ public class Graphics {
 	public int getRedComponent() { return 0; }
 	public int getGreenComponent() { return 0; }
 	public int getBlueComponent() { return 0; }
+	public void copyArea(int sx, int sy, int w, int h, int x, int y, int anchor) {}
 }

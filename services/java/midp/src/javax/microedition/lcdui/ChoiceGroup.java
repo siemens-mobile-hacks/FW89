@@ -7,6 +7,7 @@ import fw89.midp.Keys;
 /* FW89's choice group (doc/java.md): the choices one below the other, each with a radio
    button (EXCLUSIVE, POPUP) or a check box (MULTIPLE); Fire toggles the focused one. */
 public class ChoiceGroup extends Item implements Choice {
+	private final Vector fonts = new Vector();
 	Vector strings = new Vector(), images = new Vector(), selected = new Vector();
 	int type;
 
@@ -30,6 +31,7 @@ public class ChoiceGroup extends Item implements Choice {
 	public int append(String stringPart, Image imagePart) {
 		strings.addElement(stringPart);
 		images.addElement(imagePart);
+		fonts.addElement(null);
 		selected.addElement(Boolean.FALSE);
 		return strings.size() - 1;
 	}
@@ -37,6 +39,7 @@ public class ChoiceGroup extends Item implements Choice {
 	public void insert(int elementNum, String stringPart, Image imagePart) {
 		strings.insertElementAt(stringPart, elementNum);
 		images.insertElementAt(imagePart, elementNum);
+		fonts.insertElementAt(null, elementNum);
 		selected.insertElementAt(Boolean.FALSE, elementNum);
 		repaint();
 	}
@@ -44,6 +47,7 @@ public class ChoiceGroup extends Item implements Choice {
 	public void delete(int elementNum) {
 		strings.removeElementAt(elementNum);
 		images.removeElementAt(elementNum);
+		fonts.removeElementAt(elementNum);
 		selected.removeElementAt(elementNum);
 		repaint();
 	}
@@ -51,6 +55,7 @@ public class ChoiceGroup extends Item implements Choice {
 	public void deleteAll() {
 		strings.removeAllElements();
 		images.removeAllElements();
+		fonts.removeAllElements();
 		selected.removeAllElements();
 		repaint();
 	}
@@ -120,11 +125,14 @@ public class ChoiceGroup extends Item implements Choice {
 		repaint();
 	}
 
-	public int getFont(int elementNum) {
-		return -1;
+	public Font getFont(int elementNum) {
+		Font font = (Font)fonts.elementAt(elementNum);
+		return font == null ? Font.getDefaultFont() : font;
 	}
 
 	public void setFont(int elementNum, Font font) {
+		fonts.setElementAt(font, elementNum);
+		repaint();
 	}
 
 	public void setFitPolicy(int fitPolicy) {
@@ -141,11 +149,19 @@ public class ChoiceGroup extends Item implements Choice {
 		return strings.size() > 0;
 	}
 
+	private int textHeight(int i, int w) {
+		Graphics measure = Item.dummyGraphics();
+		Font saved = measure.getFont();
+		measure.setFont(getFont(i));
+		int h = Screen.drawWrapped(measure, getString(i), 0, 0, w - 16, Integer.MAX_VALUE);
+		measure.setFont(saved);
+		return h;
+	}
+
 	int rowHeight(int w) {
 		int h = 0;
 		for (int i = 0; i < strings.size(); i++) {
-			int rh = Screen.drawWrapped(Item.dummyGraphics(), (String)strings.elementAt(i), 0, 0,
-			        w - 16, Integer.MAX_VALUE);
+			int rh = textHeight(i, w);
 			Image img = (Image)images.elementAt(i);
 			if (img != null)
 				rh = Math.max(rh, img.getHeight());
@@ -164,10 +180,8 @@ public class ChoiceGroup extends Item implements Choice {
 		if (label != null)
 			y = Screen.drawWrapped(g, label, x, y, w, Integer.MAX_VALUE);
 		Font f = g.getFont();
-		int row = 0;
 		for (int i = 0; i < strings.size(); i++) {
-			int rh = Screen.drawWrapped(Item.dummyGraphics(), (String)strings.elementAt(i), 0, 0,
-			        w - 16, Integer.MAX_VALUE);
+			int rh = textHeight(i, w);
 			Image img = (Image)images.elementAt(i);
 			if (img != null)
 				rh = Math.max(rh, img.getHeight());
@@ -190,10 +204,11 @@ public class ChoiceGroup extends Item implements Choice {
 				g.drawImage(img, tx, y, Graphics.TOP | Graphics.LEFT);
 				tx += img.getWidth() + 2;
 			}
+			g.setFont(getFont(i));
 			Screen.drawWrapped(g, (String)strings.elementAt(i), tx, y, x + w - tx, rh);
 			y += rh;
-			row++;
 		}
+		g.setFont(f);
 	}
 
 	boolean key(Form form, int type, int keyCode, int game) {

@@ -35,6 +35,10 @@ public class ImageItem extends Item {
 		altText = text;
 	}
 
+	public int getAppearanceMode() {
+		return appearance;
+	}
+
 	public int getAppearance() {
 		return appearance;
 	}

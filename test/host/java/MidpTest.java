@@ -163,7 +163,36 @@ public final class MidpTest {
 		check("font cache", Font.getDefaultFont() == medium && Font.getFont(0, 0, 8) == small);
 	}
 
+	private static void areaAndChoices() {
+		Image area = Image.createImage(4, 4);
+		Graphics ag = area.getGraphics();
+		int[] a = ag.fw89Pixels();
+		for (int i = 0; i < 16; i++)
+			a[i] = i;
+		ag.translate(1, 1);
+		ag.setClip(1, 0, 2, 3);
+		ag.copyArea(-1, -1, 3, 3, 3, 3, Graphics.RIGHT | Graphics.BOTTOM);
+		check("copyArea clipped overlap", a[5] == 5 && a[6] == 1 && a[10] == 5 && a[15] == 10);
+		ag.setClip(-1, -1, 4, 4);
+		ag.copyArea(0, 0, 3, 3, -1, -1, 0);
+		check("copyArea upwards", a[0] == 5 && a[5] == 5 && a[10] == 10);
+		javax.microedition.lcdui.Choice[] widgets = {
+		        new javax.microedition.lcdui.List("", 1), new javax.microedition.lcdui.ChoiceGroup("", 1)};
+		for (int i = 0; i < widgets.length; i++) {
+			javax.microedition.lcdui.Choice c = widgets[i];
+			Font chosen = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_LARGE);
+			c.append("a", null);
+			c.setFont(0, chosen);
+			c.insert(0, "b", null);
+			check("choice font insert", c.getFont(1) == chosen && c.getFont(0) == Font.getDefaultFont());
+			c.delete(0);
+			c.setFont(0, null);
+			check("choice font reset", c.getFont(0) == Font.getDefaultFont());
+		}
+	}
+
 	private static void graphics() {
+		areaAndChoices();
 		Image img = Image.createImage(32, 24);
 		Graphics g = img.getGraphics();
 		g.setColor(0x112233);

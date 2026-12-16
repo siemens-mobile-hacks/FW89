@@ -11,6 +11,7 @@ import fw89.midp.Keys;
  */
 public class List extends Screen implements Choice {
 	public static final Command SELECT_COMMAND = new Command("Select", Command.SCREEN, 0);
+	private final Vector fonts = new Vector();
 	Vector strings = new Vector(), images = new Vector(), selected = new Vector();
 	int type, fitPolicy, focus;
 	Command selectCommand = SELECT_COMMAND;
@@ -35,6 +36,7 @@ public class List extends Screen implements Choice {
 	public int append(String stringPart, Image imagePart) {
 		strings.addElement(stringPart);
 		images.addElement(imagePart);
+		fonts.addElement(null);
 		selected.addElement(Boolean.FALSE);
 		repaintChrome();
 		return strings.size() - 1;
@@ -43,6 +45,7 @@ public class List extends Screen implements Choice {
 	public void insert(int elementNum, String stringPart, Image imagePart) {
 		strings.insertElementAt(stringPart, elementNum);
 		images.insertElementAt(imagePart, elementNum);
+		fonts.insertElementAt(null, elementNum);
 		selected.insertElementAt(Boolean.FALSE, elementNum);
 		repaintChrome();
 	}
@@ -50,6 +53,7 @@ public class List extends Screen implements Choice {
 	public void delete(int elementNum) {
 		strings.removeElementAt(elementNum);
 		images.removeElementAt(elementNum);
+		fonts.removeElementAt(elementNum);
 		selected.removeElementAt(elementNum);
 		if (focus >= strings.size())
 			focus = strings.size() - 1;
@@ -59,6 +63,7 @@ public class List extends Screen implements Choice {
 	public void deleteAll() {
 		strings.removeAllElements();
 		images.removeAllElements();
+		fonts.removeAllElements();
 		selected.removeAllElements();
 		focus = 0;
 		repaintChrome();
@@ -132,11 +137,14 @@ public class List extends Screen implements Choice {
 		repaintChrome();
 	}
 
-	public int getFont(int elementNum) {
-		return -1;
+	public Font getFont(int elementNum) {
+		Font font = (Font)fonts.elementAt(elementNum);
+		return font == null ? Font.getDefaultFont() : font;
 	}
 
 	public void setFont(int elementNum, Font font) {
+		fonts.setElementAt(font, elementNum);
+		repaintChrome();
 	}
 
 	public void setFitPolicy(int fitPolicy) {
@@ -185,6 +193,8 @@ public class List extends Screen implements Choice {
 		int w = getWidth();
 		int top = 0;
 		int row = f.getHeight() + 2;
+		for (int i = 0; i < fonts.size(); i++)
+			row = Math.max(row, getFont(i).getHeight() + 2);
 		if (focus * row + row > h)
 			top = focus * row + row - h;
 		if (strings.size() * row < h)
@@ -192,6 +202,11 @@ public class List extends Screen implements Choice {
 		g.setClip(0, y, w, h);
 		for (int i = 0; i < strings.size(); i++) {
 			int iy = y + i * row - top;
+			if (iy + row <= y)
+				continue;
+			if (iy >= y + h)
+				break;
+			g.setFont(getFont(i));
 			if (i == focus) {
 				g.setColor(0xd0e0ff);
 				g.fillRect(0, iy, w, row);
@@ -212,10 +227,11 @@ public class List extends Screen implements Choice {
 				g.drawImage(img, x, iy + 1, Graphics.TOP | Graphics.LEFT);
 				x += img.getWidth() + 2;
 			}
-			g.drawString(Screen.clip((String)strings.elementAt(i), f, w - x - 2), x, iy + 1,
+			g.drawString(Screen.clip((String)strings.elementAt(i), g.getFont(), w - x - 2), x, iy + 1,
 			        Graphics.TOP | Graphics.LEFT);
 		}
 		g.setClip(0, y, w, h);
+		g.setFont(f);
 		if (strings.size() * row > h) {
 			int bar = Math.max(8, h * h / (strings.size() * row));
 			int by = y + (h - bar) * top / (strings.size() * row - h);
