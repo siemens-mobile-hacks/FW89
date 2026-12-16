@@ -187,6 +187,28 @@ static void test_squares(void) {
 				CHECK(out[row * stride + x] == want, "%dx%d at %d,%d", size, size, x, row);
 			}
 	}
+
+	/* Full-range RGB, both reducing and enlarging the width. A 6 to 7
+	   row map contains paired, single and repeated source rows. */
+	s.full_range = true;
+	s.w = 8;
+	CHECK(vscale_map(&m, &s, 8, 6, 0), "plain full-range map");
+	vscale_run(&m, &s, plain, 8);
+	const int widths[] = {6, 13};
+	for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++) {
+		int w = widths[i];
+		CHECK(vscale_map(&m, &s, w, 7, 0), "full-range map");
+		memset(scaled, 0xA5, sizeof(scaled));
+		vscale_run(&m, &s, scaled + 1, 17);
+		CHECK(scaled[0] == 0xA5A5, "leading RGB padding");
+		for (int row = 0; row < 7; row++)
+			for (int x = 0; x < 17; x++) {
+				int sy = (2 * row + 1) * 3 / 7;
+				int sx = (2 * x + 1) * 4 / w;
+				uint16_t want = x < w ? plain[sy * 8 + sx] : 0xA5A5;
+				CHECK(scaled[1 + row * 17 + x] == want, "width %d at %d,%d", w, x, row);
+			}
+	}
 	vscale_free(&m);
 }
 

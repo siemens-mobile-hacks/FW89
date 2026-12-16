@@ -330,6 +330,15 @@ static inline void square_420(const struct vscale_src *restrict s,
 	}
 }
 
+static bool reduce_four_to_three(const struct vscale_map *m) {
+	return !m->turns && m->cx == 1 && m->sw * 3 == m->dw * 4;
+}
+
+/* Each source pixel occurs once or twice and the last pair is complete. */
+static bool expand_pairs(const struct vscale_map *m) {
+	return !m->turns && m->cx == 1 && !(m->sw & 1) && m->sw < m->dw && m->dw < 2 * m->sw;
+}
+
 void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
 	if (three_halves(m)) {
 		square_420(s, dst, stride, false, 3);
@@ -359,6 +368,55 @@ void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t
 		uint16_t *o = dst + (size_t)y * stride;
 		if (y && m->row_y[y] == m->row_y[y - 1] && m->row_c[y] == m->row_c[y - 1]) {
 			memcpy(o, o - stride, (size_t)m->dw * sizeof(*o));
+			continue;
+		}
+		/* A 4:3 reduction picks lumas 0, 2 and 3 of each four. Reuse the
+		   chroma terms across the last two pixels and, when possible,
+		   across two rows. The row map also covers 4:2:2 and padding. */
+		if (reduce_four_to_three(m)) {
+			bool both = y + 1 < m->dh && m->row_c[y] == m->row_c[y + 1];
+			const uint8_t *bottom = both ? s->y + m->row_y[y + 1] : NULL;
+			for (int i = 0; i < m->sw; i += 4) {
+				unsigned u = pu[i / 2], v = pv[i / 2];
+				const uint16_t *r = cr + c->vr[v];
+				const uint16_t *g = cg - c->ug[u] - c->vg[v];
+				const uint16_t *b = cb + c->ub[u];
+				o[0] = rgb565(c->y[py[i]], r, g, b);
+				if (both)
+					o[stride] = rgb565(c->y[bottom[i]], r, g, b);
+				u = pu[i / 2 + 1];
+				v = pv[i / 2 + 1];
+				r = cr + c->vr[v];
+				g = cg - c->ug[u] - c->vg[v];
+				b = cb + c->ub[u];
+				o[1] = rgb565(c->y[py[i + 2]], r, g, b);
+				o[2] = rgb565(c->y[py[i + 3]], r, g, b);
+				if (both) {
+					o[stride + 1] = rgb565(c->y[bottom[i + 2]], r, g, b);
+					o[stride + 2] = rgb565(c->y[bottom[i + 3]], r, g, b);
+				}
+				o += 3;
+			}
+			y += both;
+			continue;
+		}
+		if (expand_pairs(m)) {
+			/* Convert both lumas sharing each chroma pair only once. */
+			int x = 0;
+			for (int i = 0; i < m->sw; i += 2) {
+				unsigned u = pu[i / 2], v = pv[i / 2];
+				const uint16_t *r = cr + c->vr[v];
+				const uint16_t *g = cg - c->ug[u] - c->vg[v];
+				const uint16_t *b = cb + c->ub[u];
+				uint16_t first = rgb565(c->y[py[i]], r, g, b);
+				uint16_t second = rgb565(c->y[py[i + 1]], r, g, b);
+				o[x++] = first;
+				if (ay[x] == i)
+					o[x++] = first;
+				o[x++] = second;
+				if (x < m->dw && ay[x] == i + 1)
+					o[x++] = second;
+			}
 			continue;
 		}
 		int x = 0, n = m->dw;
@@ -425,7 +483,7 @@ void vscale_run_vuy(
 
 		/* Native-width 4:2:0 and 4:2:2 share chroma across each pair. */
 		int x = 0;
-		if (!m->turns && m->sw * 3 == m->dw * 4 && m->cx == 1) {
+		if (reduce_four_to_three(m)) {
 			/* 320 -> 240 (and any 4:3 reduction). Centred sampling picks luma
 			   0, 2, 3 and chroma 0, 1, 1 from every four source pixels. */
 			for (int i = 0; x < m->dw; x += 3, i += 4) {
@@ -435,8 +493,7 @@ void vscale_run_vuy(
 				o[x + 1] = (uint32_t)py[i + 2] << 16 | uv1;
 				o[x + 2] = (uint32_t)py[i + 3] << 16 | uv1;
 			}
-		} else if (!m->turns && m->cx == 1 && !(m->sw & 1) &&
-		           m->sw < m->dw && m->dw < 2 * m->sw) {
+		} else if (expand_pairs(m)) {
 			/* Each source pixel occurs once or twice. Read one chroma
 			 * pair and both lumas, then repeat where the map says to. */
 			for (int i = 0; i < m->sw; i += 2) {

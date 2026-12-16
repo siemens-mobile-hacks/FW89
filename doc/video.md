@@ -1350,6 +1350,36 @@ were continuous in those captures. The 15 fps mono control was within
 one picture. At 30 fps, 96 kbit/s stereo still had audible gaps
 with this change alone (189 → 186 and 175 → 184 displayed frames).
 
+**RGB565 reduction and enlargement.** Full-range video uses CPU colour
+conversion. During 4:3 horizontal reduction the centred map picks lumas
+0, 2 and 3 from each group of four. Reuse chroma corrections for the last
+two and for the next row when the chroma row matches. When widening an
+even-width input by less than a factor of two, convert each pair once
+and repeat RGB565 words according to the existing map. Neither path
+allocates extra memory. The EL71 debug image grew by 1,152 bytes.
+
+On the memory-timed EL71, the scaler took 9–11% of PC samples on
+full-range MJPEG. The table gives ten-second `testsrc2` AVIs at 25 fps
+with `yuvj420p`, FFmpeg MJPEG, mono 44.1 kHz PCM and the normal UI.
+Each run dropped one late picture per file. Skips are separate.
+The 440 Hz captures lasted the full ten seconds without gaps.
+
+| Input, quantizer | UI pictures | Skipped packets | Active CPU ms |
+|---|---:|---:|---:|
+| 320 × 240, 5 | 153 → 166 | 95 → 81 | 10,089 → 9,950 |
+| 320 × 180, 7 | 206 → 216 | 42 → 29 | 9,757 → 9,474 |
+| 320 × 240, 10 | 185 → 198 | 63 → 49 | 10,053 → 9,815 |
+| 176 × 144, 7 | 200 → 196 | 41 → 38 | 9,500 → 9,233 |
+
+In the last case the decoder published three more pictures, but more
+coalesced before display. Two comparisons at identical code addresses
+gave 186 → 190 and 196 → 198 UI pictures with 87 → 83% CPU both times.
+Full-range H.264 camera controls (GOP 12, lower bitrate, Baseline)
+gave 51 → 52, 26 → 30 and 40 → 42 UI pictures. All 768 reduction
+and 20,544 enlargement comparisons against the previous scaler matched
+byte for byte under ASan and UBSan. `video.vuy` covers both paths with
+padded, bottom-up input and halfword-offset output on host and ARM926.
+
 **Further decoder and queue trials.** The following debug EL71
 comparisons with memory timing did not justify shipping the changes.
 
