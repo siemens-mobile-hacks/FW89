@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Build or check the committed AAC pre-rotation program using the pinned Teakra assembler."""
+"""Build or check the committed AAC transform programs using the pinned Teakra assembler."""
 
 import argparse
 import sys
@@ -18,11 +18,15 @@ def main():
     args = parser.parse_args()
     try:
         records, names, _ = dspasm.assemble(Path(__file__).with_name("rotate.asm"))
+        fft, fft_names, _ = dspasm.assemble(Path(__file__).with_name("fft.asm"))
     except dspasm.AsmError as error:
         print(error, file=sys.stderr)
         return 77 if args.check and "not found" in str(error) else 1
     symbols = {key: names[key] for key in ("CODE", "aac_end", "SHARED")}
     text = dspstream.header("fw89_dsp_aac", records, symbols)
+    fft_symbols = {key: fft_names[key] for key in
+                   ("CODE", "fft_end", "fft_return", "SHARED", "TWIDDLE", "SCRATCH")}
+    text += "\n" + dspstream.header("fw89_dsp_aac_fft", fft, fft_symbols)
     target = ROOT / "platform/dsp/dsp_aac_code.h"
     if not args.check:
         target.write_text(text)
