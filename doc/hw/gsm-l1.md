@@ -333,6 +333,11 @@ sample. Neither schedule handler establishes that it is safe to enable
 DSP monitor writes throughout an uplink block (see
 [DSP facts 14, 22 and 29](gsm-l1-dsp.md)).
 
+A0983DC4 (`l1_reset_schedule_counters`) clears the schedule counters
+at A8EA29D0 onwards. A0983F52 (`l1_step_schedule_counters`) advances
+the 104-frame traffic counter at A8EA29D0 and the 102-frame control
+counter at A8EA29D1, wrapping with the 26 and 51 frame counters.
+
 ### Half-rate schedule selection
 
 A0BADC94 selects channel type 2 using the active channel's +1C byte.
@@ -366,6 +371,23 @@ SPEECH_V1. The call stayed active through the check. EL71 at 33.336769 s
 F600100C, TN 2 to F6001014 and PAR3 0 to F6001018. In `half2`, a VTY
 move to subslot 1 timed out in WAIT_RLL_RTP_ESTABLISH. Neither phone
 issued a second TCH_26 command.
+
+For type 2, read the speech count at each fourth traffic position in
+the 26-frame cycle, accounting for the two SACCH/idle positions. In
+the stock schedule A0BB1832 runs at offsets 4, 12 and 21 modulo 26,
+and A0BAE070 at 8, 17 and 25. The latter uses A0BB189A on a FACCH
+instead of A0BB1856. For mode 8 that removes the preceding speech
+count saved in A8F4390C and adds the FACCH errors without full-rate
+scaling. The A0BB148C reporting boundary is shifted by 13 frames
+for the second subchannel. The prepare handler at A0A73B2E occurs on
+the frame preceding the selected traffic or SACCH burst, alternating
+between the two channels. In one 26-frame cycle subchannel 0 has the
+even traffic frames before position 12 and the odd traffic frames
+after it, plus position 12. Subchannel 1 has the other positions,
+including 25. The speech subsets end at air positions 6 and 58 for
+the first channel and 20 and 72 for the second, modulo 104. Exclude
+speech replaced by FACCH from SUB per [TS 45.008 sections 8.3 and
+8.4](https://www.etsi.org/deliver/etsi_ts/145000_145099/145008/09.02.00_60/ts_145008v090200p.pdf#page=50).
 
 ## Open questions
 
