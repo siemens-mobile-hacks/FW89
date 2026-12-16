@@ -81,6 +81,22 @@ int gfx_image_copy(int32_t *dst, int w, int h, const int32_t *src,
 	return flags;
 }
 
+/* Keeping the row loop separate lets ARM GCC store four corrected pixels
+   together. Only distinct arrays take this path, preserving Java's
+   left-to-right order for overlapping self copies. */
+static __attribute__((noinline)) void copy_opaque(uint32_t *d, const uint32_t *s, int n) {
+	typedef uint32_t pixels4 __attribute__((vector_size(16), aligned(4)));
+	int i = 0;
+	for (; i <= n - 4; i += 4) {
+		pixels4 v;
+		__builtin_memcpy(&v, __builtin_assume_aligned(s + i, 4), sizeof(v));
+		v |= (uint32_t)0xff000000u;
+		__builtin_memcpy(__builtin_assume_aligned(d + i, 4), &v, sizeof(v));
+	}
+	for (; i < n; i++)
+		d[i] = 0xff000000u | s[i];
+}
+
 void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int32_t *src,
         int sp, int du, int dv, int alpha) {
 	int n = x1 - x0;
@@ -99,19 +115,11 @@ void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int3
 		}
 		if (!alpha) {
 			if (du == 1) {
-				int i = 0;
-				/* Keep the Java left-to-right order for overlapping self copies. */
-				if (src != dst) {
-					for (; i <= n - 4; i += 4) {
-						uint32_t p0 = s[i], p1 = s[i + 1], p2 = s[i + 2], p3 = s[i + 3];
-						d[i] = p0 | 0xff000000u;
-						d[i + 1] = p1 | 0xff000000u;
-						d[i + 2] = p2 | 0xff000000u;
-						d[i + 3] = p3 | 0xff000000u;
-					}
-				}
-				for (; i < n; i++)
-					d[i] = 0xff000000u | s[i];
+				if (src != dst)
+					copy_opaque(d, s, n);
+				else
+					for (int i = 0; i < n; i++)
+						d[i] = 0xff000000u | s[i];
 			} else {
 				for (int i = 0; i < n; i++, s += du)
 					d[i] = 0xff000000u | *s;
