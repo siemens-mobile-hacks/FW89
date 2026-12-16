@@ -103,6 +103,22 @@ a Packet Resource Request. Both phones logged T3310 timeouts.
 A trace of the immediate assignments and handset receive windows
 is needed before attributing the failure to clock skew.
 
+Replaying the allocation logs by successful synchronization gives a
+different stopping point for each board. On the failed repeat EL71
+(ARFCN 512) sent RACH at 23270, 23328 and 23393 without establishing
+a packet channel. S75 (517) sent RACH at 11846 and 11909, established
+TN7, then logged no uplink TBF configuration. Its end report has one
+PDCH command, 1482 unusable results, zero ready-to-send indications
+and zero uplink requests. Both GMM rejections followed the timers.
+On the successful run, EL71 FN 5191 and S75 FN 4576 matched their own
+PCU reservations on TN7 and both applied mask 04 on TN2.
+
+The debug trace now prints the RACH value and valid packet assignment
+reference and timeslot. Every Packet Resource Request and its
+confirmation bypass normal console sampling. The paired test correlates
+by serving carrier and reports the recent access events for each failed
+phone. It ends at allocation, before a PDP context is required.
+
 ### In-call SMS
 
 Run the two-cell check alone from the FW89 root with both debug images.
@@ -127,18 +143,8 @@ with zero neighbours. The run does not isolate why the SMS request
 went unanswered. It never reached the reverse UCS-2 exchange, the
 sustained-call check after texting or the mailbox reboot assertions.
 
-Replaying the allocation logs by successful synchronization gives a
-different stopping point for each board. On the failed repeat EL71
-(ARFCN 512) sent RACH at 23270, 23328 and 23393 without establishing
-a packet channel. S75 (517) sent RACH at 11846 and 11909, established
-TN7, then logged no uplink TBF configuration. Its end report has one
-PDCH command, 1482 unusable results, zero ready-to-send indications
-and zero uplink requests. Both GMM rejections followed the timers.
-On the successful run, EL71 FN 5191 and S75 FN 4576 matched their own
-PCU reservations on TN7 and both applied mask 04 on TN2.
-
-The debug trace now prints the RACH value and valid packet assignment
-reference and timeslot. Every Packet Resource Request and its
-confirmation bypass normal console sampling. The paired test correlates
-by serving carrier and reports the recent access events for each failed
-phone. It ends at allocation, before a PDP context is required.
+A repeat with FW89 20cfa6a1 and SieGSM bc928cc reached registration
+on both devices and EL71 outgoing dialling. Both BTS logs recorded
+`TRX clock skew too high`. S75 never reported an incoming call and
+EL71 ended with cause 47. This run did not reach SMS submission and
+does not test the SACCH queue fix.

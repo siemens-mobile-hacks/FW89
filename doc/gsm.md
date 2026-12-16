@@ -386,11 +386,22 @@ The [stock events](hw/gsm-call.md) distinguish start from completion.
 The playback assertion requires both dual-frequency pairs in the
 receiving phone's WAV capture, in order.
 
-In a prototype run, EL71 held and resumed the call and received START
-and STOP acknowledgements for both tones. Both phones stayed connected
-for another 728 frames and cleared with cause 16. EL71 reported five
-bad FACCH blocks and S75 reported zero. That run did not establish
-playback because the media gateway sent packets to the peer directly.
+On 2026-12-16 each caller held and resumed the call, received START
+and STOP acknowledgements for both digits and stayed connected for
+another 728 GSM frames. Both handsets cleared with cause 16. Each
+direction ran separately with `--no-build --trace-meas`.
+
+| Caller | Additional flags | Relay frames / muted / tones | Receiver WAV | Bad FACCH on EL71 / S75 |
+|---|---|---|---|---|
+| EL71 | none | 929 / 97 / 32 | S75 received 1 then 2 | 3 / 6 |
+| S75 | `--first s75 --a5 1` | 956 / 100 / 32 | EL71 received 1 then 2 | 0 / 3 |
+
+The first row uses an offline recheck of the saved WAV. The original
+amplitude threshold missed both quiet tones. The detector now checks
+both frequencies against competing rows and columns over consecutive
+windows. Neither caller recording nor the earlier direct-media control
+recordings matched. Both runs still failed the clean FACCH requirement
+of the [paired call check](research/gsm-gap-list.md#network-regressions).
 
 ### Call waiting
 
@@ -409,8 +420,15 @@ request queue invalidates stale keys on a change of call identity.
 
 `osmocom.call_control` exercises confirmation, rejection, cancellation,
 the third-call limit, swap and separate releases. `ui.calls` exercises
-the keys on both screen sizes. A live waiting offer still needs a network
-with two simultaneous call legs for the same subscriber.
+the keys on both screen sizes. The local controller offers a second
+signalling-only call from 1002 to the connected receiver with
+`gsmnet_services.py --no-build --waiting`.
+
+On 2026-12-16 with `--first s75 --a5 1 --trace-meas`, EL71 declined
+1002 and returned to 1001. On the next offer it held 1001, answered
+1002, ended that leg and retrieved 1001. Both phones stayed connected
+for another 728 GSM frames and cleared with cause 16. S75 reported
+13 bad FACCH blocks, stopping the test before the reverse direction.
 
 ### Joining calls
 

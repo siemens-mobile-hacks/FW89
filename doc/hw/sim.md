@@ -235,3 +235,39 @@ The revised emulator trace at 29.740990–29.741182 s showed SIM_CON
 242C → 042C → 040C → 000C → 0008, PMIC 06 = 0D, SIM_CON = 0, SIM_CLC =
 0401 and PMIC 06 read back 0D. Both the active and absent SIM runs booted
 FW89 a second time. Physical restart with a SIM remains unverified.
+
+## Preferred and forbidden networks
+
+EL71 v45 in Ghidra, 2026-12-16. A0CEA7B8 looks up the two file
+identifier bytes in the eight-byte table at A0FED2DC. Entry 6 at
+A0FED30C describes EF-PLMNsel (6F30), up to 255 bytes at A8EA40F5.
+Entry 20 at A0FED37C describes EF-FPLMN (6F7B), 12 bytes at A8EA40D2.
+A0CE9C58 fills both buffers with FF before reading the card.
+
+* A0CE8856 `plmn_build_candidates` checks the SIM accessors at
+  A0CE943C and A0CE945C for five-byte access-technology records.
+  A0CE8526 accepts the GSM bit (bit 7 of byte 4) or two zero
+  technology bytes. If neither list is present, A0CE9480 can supply
+  EF-PLMNsel. The loop scans up to 85 three-byte records, skips
+  entries starting in FF and continues after empty slots.
+* A0CE9274 passes SIM cache offset 46 hex to A0CE82AA
+  `plmn_load_forbidden_from_sim`. It fills 36 bytes at A8EA3CB4
+  with FF and copies the twelve card bytes to A8EA3CCC. A0CE82E2
+  `plmn_is_forbidden` tests all twelve three-byte slots with
+  `PLMN_Compare`. A0CE9286 also removes the home PLMN on load.
+* A0DA7356 routes reject cause 11 to A0CE830E `plmn_forbid`.
+  A0CE93E4 `plmn_is_home` excludes the home network. Adding a
+  network removes its previous slot or discards the oldest slot and
+  appends at A8EA3CD5. A0CE8360 `plmn_remove_forbidden` shifts
+  earlier records towards the tail and clears the first slot to FF.
+* Both changes call A0CE83C2 with all 36 bytes and A0CE83B6
+  `plmn_save_forbidden_tail` with the last four records. A0CE960E
+  `sim_cache_write_fplmn` copies these twelve bytes to the SIM cache
+  and calls A0CECAFA for file index 20. The trace establishes the
+  requested update, without measuring a physical SIM write.
+
+`PLMN_Compare` at A0CE4F38 checks MCC and the first two MNC digits.
+A missing third MNC digit matches any digit except for MCC 310–316,
+where stock substitutes zero for the missing digit. A0CE9238 prefers
+a provisioned home PLMN at SIM cache offset 28A hex, falling back to
+A8EA3FDD, which A0CE9266 fills from the IMSI via A0CE4FDA.
