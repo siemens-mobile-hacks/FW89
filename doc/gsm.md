@@ -379,6 +379,22 @@ No emergency call was placed.
 
 ## Broadcast overlap and skip checks
 
+The loaded test (`gsmnet_cbch.py --no-build --sdcch8 1 --loaded`)
+requires a protected paging read, a matched page and grant, MSC
+acceptance, RR release and a new serial and body after release. With
+a0c6d75, EL71 protected FN 5055 on TN1, answered the page at 13776
+and read serial 16418. S75 protected 6942, answered the page at 18372
+and read 16417. On TN2 and TN3 EL71 passed. S75 answered both pages,
+then searched for a neighbour on 512 and monitored every overlapping
+paging opportunity without resuming full broadcast reception.
+
+The search cleared the driver's schedule. Layer 23 could cache an
+update issued before the driver had returned to the serving cell on
+517. SieGSM 7437bec refreshes the mask on synchronization confirmation
+and retains the last cell for revocation. 7a62b8b also withholds the
+mask while synchronization is pending. The idle selection test covers
+the failed search and return with combined and noncombined CCCH.
+
 `gsmnet_cbch.py --no-build --sdcch8 --unreserved` sets zero reserved
 blocks and a nine-multiframe paging period on both cells. It checks
 the active BSC configuration and the recorded CBCH frame numbers,
