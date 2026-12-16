@@ -28,11 +28,20 @@ are 32-bit. That needs
 The preverifier (host tool of tools/java/build_midp.py and build_midlets.py) is built here
 too, into DIR/bin and build/tools/preverify.
 
+DIR/BUILD.json (STAMP) says what DIR was built from: the phoneME commit, the patches, the board,
+the build kind and flags, this script, and the NuttX export headers and FW89's Java port the VM
+was compiled against. tools/fw89.py build takes a finished DIR of another tree with
+FW89_PHONEME_PREBUILT=DIR instead of building the VM, when its stamp is what this build would
+produce (--check-prebuilt below). An existing DIR is kept until the new build is done: when the
+build fails, the old DIR is back in place and the failed one is DIR.failed.
+
 For speed experiments (doc/java.md "Speed"), never for committed builds: FW89_PHONEME_BUILD=product
 builds the VM's product variant instead of release, and FW89_PHONEME_FLAGS adds phoneME make
 options (ENABLE_...=true|false).
 """
 import argparse
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -41,6 +50,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONEME = ROOT / 'third_party/phoneme'
+STAMP = 'BUILD.json'
 PATCHES = ROOT / 'third_party/j2me/patches'
 PREVERIFY_FLAGS = '-m32 -std=gnu89 -fcommon -Wno-deprecated-non-prototype'
 
@@ -110,15 +120,111 @@ def wrappers(out, nuttx_include):
     return tools
 
 
+def digest(paths):
+    """One SHA-256 over the files of every directory (path and content) and file in paths."""
+    h = hashlib.sha256()
+    for path in paths:
+        for f in sorted(Path(path).rglob('*')):
+            if f.is_symlink():
+                h.update(f.relative_to(path).as_posix().encode() + b'\0link\0'
+                         + os.readlink(f).encode() + b'\0')
+            elif f.is_file():
+                h.update(f.relative_to(path).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
+    return h.hexdigest()
+
+
+def stamp(a, commit, kind):
+    """What DIR/BUILD.json says about a build with these arguments (the files in the digest
+    order of dict insertion)."""
+    patches = ''.join(p.read_text() for p in sorted(PATCHES.glob('*.patch')))
+    return {
+        'commit': commit,
+        'patches': hashlib.sha256(patches.encode()).hexdigest(),
+        'board': a.board,
+        'build': kind,
+        'flags': os.environ.get('FW89_PHONEME_FLAGS', '').split(),
+        'script': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        # The VM, PCSL and the javacall port are compiled against these.
+        'nuttx_include': digest([a.nuttx_include.resolve()]),
+        'java_port': digest([ROOT / 'services/java/src', ROOT / 'services/java/include']),
+    }
+
+
+def check_prebuilt(a):
+    """--check-prebuilt: exits 0 when DIR is what a build with these arguments would produce."""
+    have = a.check_prebuilt / STAMP
+    if not have.exists():
+        sys.exit(f'build_phoneme: {a.check_prebuilt} has no {STAMP}: it is not the output of '
+                 'build_phoneme.py (or of a version that wrote none); build the VM once')
+    try:
+        got = json.loads(have.read_text())
+    except ValueError as e:
+        sys.exit(f'build_phoneme: {have} is not JSON: {e}')
+    commit = subprocess.check_output(['git', '-C', str(PHONEME), 'rev-parse', 'HEAD'], text=True).strip()
+    want = stamp(a, commit, os.environ.get('FW89_PHONEME_BUILD', 'release'))
+    differs = [k for k in want if got.get(k) != want[k]]
+    if differs:
+        sys.exit(f'build_phoneme: {a.check_prebuilt} was not built as this build would build the '
+                 'VM; it differs in: ' + ', '.join(f'{k} (built: {got.get(k)!r}, now: '
+                 f'{want[k]!r})' for k in differs))
+    for name in ('lib/libjvm.a', 'bin/preverify', 'src/cldc/build/classes.zip', 'include/jvm.h'):
+        if not (a.check_prebuilt / name).exists():
+            sys.exit(f'build_phoneme: {a.check_prebuilt} has no {name}: it is incomplete')
+    print(f'build_phoneme: using the prebuilt VM {a.check_prebuilt}')
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', choices=('el71', 'e71', 's75', 's68', 's66'), required=True)
-    p.add_argument('--nuttx-include', type=Path, required=True, help="the NuttX export's include/")
-    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--board', choices=('el71', 'e71', 's75', 's68', 's66'))
+    p.add_argument('--nuttx-include', type=Path, help="the NuttX export's include/")
+    p.add_argument('--out', type=Path)
     p.add_argument('--jdk', default=os.environ.get('JDK_DIR', '/usr/lib/jvm/java-8-openjdk-amd64'),
                    type=Path, help='JDK 8 (default $JDK_DIR or java-8-openjdk-amd64)')
+    p.add_argument('--check-prebuilt', type=Path, metavar='DIR',
+                   help="with --board and --nuttx-include: exit 0 when DIR is what a build would produce")
     p.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 4)
     a = p.parse_args(argv)
+    if a.check_prebuilt:
+        if not a.board or not a.nuttx_include:
+            p.error('--check-prebuilt needs --board and --nuttx-include')
+        return check_prebuilt(a)
+    if not a.board or not a.nuttx_include or not a.out:
+        p.error('--board, --nuttx-include and --out are required')
+
+    out = a.out.resolve()
+    old = out.with_name(out.name + '.old')
+    if old.exists():
+        shutil.rmtree(old)
+    if out.exists():
+        # Kept under another name until the new build is done; back in place when it fails.
+        out.rename(old)
+    try:
+        result = build(a, out)
+    except BaseException:
+        keep_failed(out, old)
+        raise
+    if result:
+        keep_failed(out, old)
+        return result
+    if old.exists():
+        shutil.rmtree(old)
+    return 0
+
+
+def keep_failed(out, old):
+    """After a failed build: the failed output goes to OUT.failed (for looking at), the previous
+    one, if any, is back under its name."""
+    if out.exists():
+        failed = out.with_name(out.name + '.failed')
+        if failed.exists():
+            shutil.rmtree(failed)
+        out.rename(failed)
+    if old.exists():
+        old.rename(out)
+
+
+def build(a, out):
     for tool in ('gcc', 'g++', 'make', 'setarch', 'arm-none-eabi-g++'):
         if not shutil.which(tool):
             sys.exit(f'build_phoneme: {tool} is missing')
@@ -126,8 +232,6 @@ def main(argv=None):
         sys.exit(f'build_phoneme: {a.jdk} is not a JDK 8 (no jre/lib/rt.jar)')
 
     out = a.out.resolve()
-    if out.exists():
-        shutil.rmtree(out)
     src = out / 'src'
     src.mkdir(parents=True)
     commit = subprocess.check_output(['git', '-C', str(PHONEME), 'rev-parse', 'HEAD'], text=True).strip()
@@ -147,6 +251,14 @@ def main(argv=None):
         'LDFLAGS=-m32 -static', f'-j{a.jobs}'])
     (out / 'bin').mkdir()
     shutil.copy(src / 'preverifier/build/linux/preverify', out / 'bin/preverify')
+    # The generators and the preverifier are 32-bit programs: the first one is run here, to
+    # say why the build cannot go on when the host does not run them.
+    preverify = subprocess.run([str(out / 'bin/preverify')], capture_output=True, text=True)
+    if preverify.returncode != 1 or 'Usage' not in preverify.stderr + preverify.stdout:
+        sys.exit(f'build_phoneme: the 32-bit {out / "bin/preverify"} does not run (exit '
+                 f'{preverify.returncode}: {preverify.stderr.strip() or preverify.stdout.strip()}): '
+                 'the host needs to run 32-bit x86 programs (scripts/setup-toolchain.sh; '
+                 'doc/java.md)')
     # ... and where the host tools of the Java builds take it from (build_midp.py,
     # build_midlets.py): build/tools/ with FW89's other host tools.
     # Several images are built at once (scripts/check.sh), each through this script: the copy
@@ -287,6 +399,7 @@ def main(argv=None):
     shutil.copytree(inc, out / 'javacall-inc')
     shutil.copytree(out / 'pcsl/linux_arm/inc', out / 'pcsl-inc')
     (out / 'pcsl').rename(out / 'pcsl-build')
+    (out / STAMP).write_text(json.dumps(stamp(a, commit, kind), indent=1) + '\n')
     print(f'build_phoneme: {commit[:7]} -> {out}')
     return 0
 

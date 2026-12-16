@@ -64,7 +64,8 @@ new output path (doc/spikes/sgold-full.md). With --ram it makes the S66 applicat
 build/sgold-132x176-ram/fw89-s66.bin.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
-gcc and the arm-none-eabi toolchain). It has the Osmocom upper stack with the layer23 app that
+gcc and the arm-none-eabi toolchain); FW89_PHONEME_PREBUILT=DIR takes a finished VM output of
+another tree instead when its BUILD.json matches (doc/java.md). It has the Osmocom upper stack with the layer23 app that
 does GSM service and GPRS (services/telephony, D30, D64): NuttX gets
 configs/telephony.defconfig, and the sources come from tools/telephony/fetch_osmocom.py. With
 both, the image is AGPL-3.0 as a whole. So do the RAM payloads (--ram); only the bring-up
@@ -266,6 +267,39 @@ def tree_stamp(cfg, fragment):
             for name in names} | {'config': h.hexdigest()}
 
 
+def export_symlinks(include):
+    """The symbolic links "make export" copies when it copies the NuttX tree's include/ with
+    cp -LR -p (dereferenced), with those of the directories they lead to."""
+    found = set()
+    pending = [include]
+    while pending:
+        for path in sorted(pending.pop().rglob('*')):
+            if not path.is_symlink():
+                continue
+            found.add(path)
+            if path.is_dir() and path.resolve() not in [p.resolve() for p in pending]:
+                pending.append(path)
+    return sorted(found)
+
+
+def check_export_symlinks(tree):
+    """cp -p keeps the extended attributes of what it copies, so it lists those of every link it
+    dereferences. On a file system that answers ELOOP to that for a link (seen on the container's
+    virtiofs /workspace with links made before its update: every link made after is fine), "make
+    export" fails with "preserving permissions for ...: Too many levels of symbolic links", as if
+    the tree had a link loop. Nothing in the sources is wrong: the tree is made afresh."""
+    bad = []
+    for path in export_symlinks(tree / 'nuttx' / 'include'):
+        try:
+            os.listxattr(path, follow_symlinks=False)
+        except OSError as e:
+            bad.append(f'{path.relative_to(tree)}: {e.strerror}')
+    if bad:
+        raise BuildError(f'{len(bad)} symbolic link(s) under {tree}/nuttx/include the file '
+                         f'system cannot list the attributes of, so "make export" would fail '
+                         f'copying them: {bad[0]}. Build with --fresh to make the tree afresh')
+
+
 def prepare_tree(tree, cfg, gen, fresh, logfile):
     """Makes or refreshes the NuttX build tree; returns True if it was configured afresh."""
     stamp_file = tree / 'tree.json'
@@ -291,6 +325,7 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
             f'CONFIG_VERSION_BUILD="{rev}"\n')
         configure = True
     else:
+        check_export_symlinks(tree)
         configure = False
 
     fw89 = tree / 'fw89'
@@ -509,9 +544,26 @@ def build_fw89(board, debug, fresh, jobs):
         log(f'phoneME CLDC VM ({board})')
         phoneme = out / 'phoneme'
         # The VM depends on the CPU only, the same for every phone of an image.
-        run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', 's66' if full else phones_of(board)[0],
-             '--nuttx-include', export / 'include', '--out', phoneme, f'-j{jobs}'], cwd=ROOT,
-            logfile=logfile, env=nuttx_env())
+        vm_args = [sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board',
+                   's66' if full else phones_of(board)[0], '--nuttx-include', export / 'include']
+        prebuilt = os.environ.get('FW89_PHONEME_PREBUILT')
+        if prebuilt:
+            # A finished output of another build of this VM (its BUILD.json must be what this
+            # build would make), used in place: tools/java/build_phoneme.py.
+            log(f'phoneME CLDC VM: prebuilt ({prebuilt})')
+            run(vm_args + ['--check-prebuilt', prebuilt], cwd=ROOT, logfile=logfile, env=nuttx_env())
+            phoneme = Path(prebuilt).resolve()
+            # The preverifier is the same program for every VM build: build/midp20 needs it.
+            host_preverify = ROOT / 'build/tools/preverify'
+            if not host_preverify.exists():
+                host_preverify.parent.mkdir(parents=True, exist_ok=True)
+                partial = host_preverify.with_name(f'preverify.{os.getpid()}.tmp')
+                shutil.copyfile(phoneme / 'bin/preverify', partial)
+                partial.chmod(0o755)
+                os.replace(partial, host_preverify)
+        else:
+            run(vm_args + ['--out', phoneme, f'-j{jobs}'], cwd=ROOT, logfile=logfile,
+                env=nuttx_env())
         java_args = ['-DFW89_JAVA=ON', f'-DFW89_PHONEME={phoneme}']
         log('MIDP 2.0 classes')
         # build/midp20 is shared by every image, and check.sh builds several at once: one
@@ -938,8 +990,25 @@ def cmd_clean(a):
                 shutil.rmtree(out)
 
 
+def use_venv_python():
+    """The tools this script runs with its own Python need tools/requirements.txt, which is in
+    the tree's venv (.venv, made by scripts/setup-toolchain.sh). Started with a Python that lacks
+    fontTools while the venv has it, the script starts itself again with the venv's."""
+    # Not resolved: the venv's python is a link to the system's.
+    venv = ROOT / '.venv/bin/python'
+    current = Path(os.path.abspath(sys.executable))
+    if not venv.exists() or current == venv:
+        return
+    has = [subprocess.run([str(p), '-c', 'import fontTools.ttLib'], capture_output=True).returncode == 0
+           for p in (current, venv)]
+    if not has[0] and has[1]:
+        print(f'fw89: {current} has no fontTools; running again with {venv}', flush=True)
+        os.execv(str(venv), [str(venv), *sys.argv])
+
+
 def main():
     global VERBOSE, TELEPHONY, JAVA, CONFIG, RAM
+    use_venv_python()
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
