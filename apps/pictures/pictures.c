@@ -1601,6 +1601,9 @@ static int pictures_command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (argc == 1 && !strcmp(argv[0], "idle"))
 		return v->job || v->sharp || v->prefetch || v->lister ? 1 : 0;
+	/* An animation keeps its decoder alive after the first frame is on screen. */
+	if (argc == 1 && !strcmp(argv[0], "visible"))
+		return v->has_img && v->fit.px ? 0 : 1;
 	if (argc == 1 && !strcmp(argv[0], "state")) {
 		unsigned kept = 0;
 		for (unsigned i = 0; i < CACHE_N; i++)

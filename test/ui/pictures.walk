@@ -47,7 +47,7 @@ key 1                                              # previous: wraps to the last
 until pictures idle
 shot broken
 key 1                                              # the animation's first frame (2 s each)
-wait 600
+until pictures visible
 shot spinner
 key soft_right                                     # Back: the app closes
 expect home
