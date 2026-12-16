@@ -317,9 +317,11 @@ foreach(test IN ITEMS test_l1_pdch test_l1_pdch_switch)
 endforeach()
 
 add_executable(test_l1_tch "${SIEGSM}/test/host/platform/test_l1_tch.c"
-	"${SIEGSM}/platform/gsm-l1/l1_tch.c" "${SIEGSM}/platform/gsm-l1/l1_sched.c")
+	"${SIEGSM}/platform/gsm-l1/l1_tch.c" "${SIEGSM}/platform/gsm-l1/l1_sched.c"
+	"${SIEGSM}/platform/gsm-l1/l1_txpower.c" "${SIEGSM}/platform/gsm-l1/l1_txpwr.c")
 target_compile_features(test_l1_tch PRIVATE c_std_17)
-target_include_directories(test_l1_tch PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+target_include_directories(test_l1_tch PRIVATE "${FW89_ROOT}/platform/power"
+	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
 	"${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
 target_compile_options(test_l1_tch PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG

@@ -68,6 +68,13 @@ revisions tested. No physical handset was tested.
   `incall-hr0` used only 7, 16 and 24. These are the frames immediately
   preceding the corresponding [stock schedule positions](hw/gsm-l1.md#facch-result-acknowledgement).
   The DSP host test covers the empty, accepted and failed cases.
+* **SACCH orders.** Valid downlink headers update the pending power
+  and timing orders, including during SAPI 3 signalling. At the
+  [stock preparation times](hw/gsm-l1.md#sacch-power-and-timing-orders-on-el71)
+  the driver applies the advance and saves the power level for the next
+  report. It then steps toward the new level. Host tests replay the
+  first power change on each half-rate subchannel. Physical transmit
+  power and nonzero propagation delay still require measurement.
 * **Measurement reports (7).** FR and EFR use speech, FACCH and SACCH
   errors for FULL and SUB quality. RR ranks six permitted neighbours
   with recent system information and known BSIC. All 64 requested

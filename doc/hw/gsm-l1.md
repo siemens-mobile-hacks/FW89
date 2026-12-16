@@ -578,7 +578,7 @@ and restore the previous control channel in the same scheduler turn
 SDCCH takes over. Host checks exercise that order. Physical burst
 placement with propagation delay remains unmeasured.
 
-#### Half-rate subset quality on EL71
+### Half-rate subset quality on EL71
 
 A0BADC94 selects the extra 104-frame schedules through A0C829A4
 (subchannel 0) and A0C829B0 (subchannel 1). A0B1A998 looks up
@@ -599,7 +599,7 @@ thresholds. Any nonzero count selects A0CAF9DC, the 456-bit thresholds
 for SACCH alone, for the entire period. FULL still counts the actual
 traffic blocks, replacing the preceding speech count on FACCH/H.
 
-#### Uplink FACCH timing on EL71
+### Uplink FACCH timing on EL71
 
 At A0C7E330, handler 31 is A0BAE0C2 `l1_submit_facch_block`.
 It writes through A0A75E06 and requests transmission through A0A74F5E.
@@ -621,7 +621,7 @@ The full-rate trace in [DSP facts 34 and 36](gsm-l1-dsp.md) has
 word 2 equal to 54 and the first request four frames later, position 5.
 These are preparation times, distinct from result availability.
 
-#### First SACCH result on a traffic channel
+### First SACCH result on a traffic channel
 
 EL71 A0BADABA `l1_activate_dedicated_schedules` clears A8F43594 when activating dedicated schedules.
 A0BAE506 sets it to FFFF at SACCH preparation, position 10 or
@@ -640,7 +640,7 @@ first read at 30.268612 s. Across both runs 39 acknowledgements have
 one after the fourth burst. On FW89 the mid-frame result interrupt
 runs before that following frame starts, as for FACCH.
 
-#### Idle FACCH buffer on EL71
+### Idle FACCH buffer on EL71
 
 A0BAEE3E calls A0BAF0FA during channel configuration. Its A0BAE10A
 `l1_prime_facch_buffer` writes the block through A0A75E06 without
@@ -666,3 +666,118 @@ pointer in offset 12. Delivery to `cb_match_subscriptions` follows
 the copy. The partial receive context and a delivered page have
 separate storage. These functions do not set a lifetime for the
 SieGSM API's latest complete bulletin.
+
+### SACCH power and timing orders on EL71
+
+On successful decoding A0BAE4AC and A0BAE546
+`l1_take_sdcch_sacch_result` call A0B1EBD0 `l1_record_sacch_power`
+and A0B1ED0E `l1_record_sacch_advance` before passing the LAPDm frame
+up. They store the low five and seven bits at A8F1D5C0 and A8F1D5C3.
+This applies to SAPI 3 as well as broadcast system information on the
+dedicated channel. LAPDm's `send_rslms_rll_l3_ui` supplies RR with
+these fields only for format B4.
+
+In the schedules selected by A0BADC94, handlers 201 and 209 prepare
+the target and apply the advance. Handler 202 moves the applied power
+one level toward the target. Positions are relative to the schedule
+phase. Half-rate uses 13 times the even timeslot in the pair. The
+two control schedules have phase zero regardless of subchannel.
+
+| Channel | Schedule | Period | Prepare and apply | Power steps |
+|---|---|---|---|---|
+| TCH/F | A0C804F2 | 104 | 103 | Every 13 from 0 |
+| TCH/H 0 | A0C80692 | 104 | 103 | 0 and positions 13 and 25 modulo 26 |
+| TCH/H 1 | A0C80832 | 104 | 12 | 13 and 25 modulo 26 |
+| SDCCH/4 | A0C80020 | 102 | 35 | 13, 26, 36, 50, 64, 77, 91, 101 |
+| SDCCH/8 | A0C801B8 | 102 | 10 | 11, 26, 38, 50, 65, 77, 89, 101 |
+
+Handler 209 enters A0B1ED18, the shared tail of A0B1ED44. It skips
+0x7F and clips values above 63 before updating the TPU and context.
+A0B1EBE0 `l1_prepare_power_target` saves the pre-step level in
+A8F1D5C1 and maps the order through A0C82D06. A0B1EC00
+`l1_step_toward_power_target` changes the context level without
+overwriting that snapshot. At HR0 position 103 the order of handlers
+is 201, 209, 207, 202. A0BAE592
+`l1_submit_sdcch_sacch_with_power_and_ta` and A0BAE506 use the
+snapshot from A0B1EBDA and the applied advance at context +0x13E.
+
+The 2026-12-16 EL71 `half1-a` and `half4-a` DSP traces pair
+F60012A4 reads with F6001252 writes. At each of nine power order
+changes, the immediately following transmitted header still reported
+the previous level. At the eight changes with another report in the
+recording, that next report caught up. Timing advance stayed at zero.
+
+### Circuit paging during packet transfer on EL71
+
+A0DA2C9C passes control blocks to A0E1C4D0. On the ordinary
+control path A0E1BECC excludes type 0x22 (Packet Paging Request)
+from the normal poll response. It sends message 0x60000000 with
+the copied block to GPRS_GRR_PROCESS (0x40C1, created by A0D3A966).
+A0D3A8BC selects the state via A0FF376C. For example, states 10
+through 12 use A0D8C628. A0D90E20 selects forwarding for 0x22,
+so A0D8C628 sends the block to GRR_NB_Process (0x40C2, created
+by A0D8885C). Other states can discard a block, as in A0D8C94A.
+
+A0E0A584 maps 0x22 through A10094AC to decoded type 0x0E.
+A0E0BFE0 and A0E0BFB0 dispatch this type to A0D8ACF4. It walks
+the count at +0x0B in 16-byte records starting at +0x0C.
+For circuit service, A0CE97DE compares four TMSI bytes when the
+location check A0CE981E returns zero. A0CE9718 compares a length
+and the IMSI. Match types are 4 and 1 respectively. A0DADE34 stores
+the channel needed and match type at A8F384D2 and A8F384D3.
+The handler immediately sends 0x4000000D with arguments 4 and
+the match type to 0x4064, the same notification as ordinary paging
+requests 0x11, 0x12 and 0x13 in A0DAAC5A. Packet service instead
+calls A0D8E844 to signal 0x40C5. This establishes when the page is
+reported. It does not time TBF release or subsequent random access.
+
+### Deferring RR establishment for pending packet responses
+
+The EL71 path from `gprs_grr_match_packet_page` at A0D8ACF4 and
+`rr_match_ccch_page` at A0DAAC5A shares `rr_save_page_match` at
+A0DADE34. A0D446DC registers 0x4064 as MM_Sublayer. For example,
+A0D44C04 in state 0x13 dispatches through A0D44618 and A0FF420C.
+Substates 1 and 2 handle event 0x0D through A0E38044. With argument
+4, A0E3613C `mm_send_rr_establish` sends 0x30000002 with arguments
+2 and 0 to RR (0x4065). A0D42F4E then sends 0x3000000D to GMM
+(0x40C5, registered by A0D85F94). In substate 3 A0E38078 excludes
+the TMSI match. This is a specific accepted-page path.
+
+* A0D46B08 selects RR states 19 and 20 through A0FF4358. Their
+  event tables A0FFDDD4 and A0FFDE3C route 2 to A0D8F6D6
+  `rr_defer_establish_for_packet_release`. A0E3C86E checks access
+  and saves the arguments. A0D8E7DA returns zero, so A0D8F2E0 sends
+  0x60000024 with reason 8 to GRR_NB_Process. RR puts the original
+  0x30000002 back with GBS_PendMessage.
+* A0E0B26C and A0E0B2CE retain the higher priority and send
+  0x6000000B to GPRS_GRR_PROCESS. For reason 8 in states 6 and
+  9 through 12, A0D8BEEA `gprs_grr_handle_release_request` sets
+  both A8F256E8 and A8F256EC, with A8F256DC and A8F256DD both 2.
+  If responses have drained it calls A0E0EA90(2, 2) immediately.
+  Otherwise A0D93194 starts a 100-tick watchdog.
+* A0D8D890 `gprs_grr_responses_drained` requires the counter at
+  A8F25828 to be zero and A0D8E566 to find no active timer in the
+  ten scheduled-response slots at A8F2592C. A0D8D23A and A0D8D326
+  increment via A0D8D22C after A0E1CE10 accepts a record. A0D8CB18
+  decrements via A0D8D880 and, when its argument is 1 and the guard
+  clears, stops the watchdog via A0D931AA. A0E0F87E then rechecks
+  the flags and guard. With both flags set and A8F25720 zero, it
+  posts 0xC0000028 to GRR with direction 2 and reason 2.
+* In states 10 through 12 watchdog event 0x4D calls A0D8B6A6.
+  When A8F25720 is zero this diagnoses the timeout, resets the
+  outstanding count via A0D8CD2E and calls A0E0F87E again. The
+  scheduled-response timers still participate in the check.
+* A009258A GBS_StartTimer passes 100 to A0097AA2 unchanged. That
+  routine passes nonzero counts directly to NU_Reset_Timer at
+  A009E8FC. IRQ branch 0000025C goes to 000006C8, which increments
+  A8E2A574 (GetSessionAge), decrements the timer counters and runs
+  the TPU INT0 handler once per frame. At nominal timing the guard
+  spans 100 × 60/13 ms, about 462 ms. It applies to in-flight work.
+  The page itself has already been delivered to MM.
+
+The corresponding queues in FW89 are the scheduled poll nodes in
+libosmo-gprs `sched.ulc` and the control blocks already handed to
+the driver. On both boards `l1_pdch.c` drains pending control and
+active blocks in PHASE_RELEASE, matching confirmations by the requested
+frame. This describes queue ownership. It does not establish that a
+specific transmitted response reached the BTS.
