@@ -58,8 +58,9 @@ below failed on unchanged files.
   touched here; not re-run on a clean main). `display_test.py` on s75, el71, s68: the panel,
   golden, update-time and backlight checks pass (`backlight: on off on off ...`; S75 boost
   refused as before), then FAIL waiting for `telephony: registered` (the default cell didn't
-  register in these runs); `restart_test.py` flash mode on s75, el71: FAIL `virtual SIM not
-  active`. `sdboot_test.py` takes no `--no-build` (not run). Not run: `bluetooth_test.py`
+  register in these runs); `power_test.py` on el71 fails as on s75 (the sample
+  not playing, then PM_WADOG). `restart_test.py` flash mode on s75, el71, s68: FAIL `virtual
+  SIM not active`; its s68 RAM mode needs a RAM-boot image that isn't built. `sdboot_test.py` takes no `--no-build` (not run). Not run: `bluetooth_test.py`
   (no btvirt), `scripts/check.sh`, any hardware. Stock trace: S75v52, `--gsm cell
   --accessory desktop-charger`, 80 s with keys (the emu gap).
 - Ghidra: `/workspace/ghidra-projects/S75v47` (its program auto-analysed, 803 s) and the new
