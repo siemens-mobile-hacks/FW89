@@ -82,6 +82,10 @@ int fw89_telephony_call_clear(void) {
 	return call_request(TELEPHONY_CALL_CLEAR, NULL);
 }
 
+int fw89_telephony_join(void) {
+	return call_request(TELEPHONY_CALL_JOIN, NULL);
+}
+
 int fw89_telephony_hold(void) {
 	return call_request(TELEPHONY_CALL_HOLD, NULL);
 }

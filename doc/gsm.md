@@ -329,6 +329,23 @@ the third-call limit, swap and separate releases. `ui.calls` exercises
 the keys on both screen sizes. A live waiting offer still needs a network
 with two simultaneous call legs for the same subscriber.
 
+### Joining calls
+
+For one active and one held participant, `fw89_telephony_join` invokes
+GSM 04.80 BuildMPTY over the active call's FACILITY. The [EL71 call
+trace](hw/gsm-call.md#conference-request-lifecycle) distinguishes
+request start from completion. FW89 checks the call reference and
+invoke ID. A matching success brings the held participant into the
+conference. A return error, reject or local 30-second timeout leaves
+the calls separate. The timeout is a FW89 choice. End requests normal
+clearing on both conference legs. A peer disconnect leaves the other
+party active.
+
+Host tests cover the encoded request, unrelated and stale results,
+rejection, timeout, success and both disconnect requests. The UI tests
+cover Centre to join and End to release. Live conference setup and
+remote media mixing still need a supporting network.
+
 ### Registration during a call
 
 When mobility management leaves idle for a call, layer23 saves the last
