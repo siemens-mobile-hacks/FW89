@@ -447,6 +447,37 @@ windows within either clip, before or after. The much heavier 480 × 360 30 fps
 Mandelbrot clip from `test/emu/video_test.py` still overloaded the decoder on both
 builds. These emulator results do not establish physical handset frame rates.
 
+**H.264 weighted prediction, patch 0010.** The parser enables prediction weights
+per slice. Individual references can still have zero offset and a weight of
+`1 << log2_denom`. In that case the multiply, rounding, shift and clipping return
+the original byte for every pixel. Skip the entire operation for that block.
+On the same silent sample three of four references normally use the default weight.
+The 16-wide function fell from 3.3% of 6,372 samples to below the top 30 functions
+(6,423 samples, 0.5% cutoff). This adds 96 bytes of linked text.
+
+- Repeating the silent run with patch 0010 gave **10.62–10.69 shown/s** and 326–327
+  decoded frames. The control rerun without it gave 9.78 shown/s and 294 decoded.
+- With AAC, two runs gave **7.91–8.10 shown/s** with no B-frames and **4.59–4.79**
+  with B-frames. The first capture again had continuous 440 Hz sound on both clips.
+- Checked the four ARM weight functions in qemu-arm against the scalar equation on
+  16 rows with stride 32, including unchanged row padding. Widths 2/4/8/16, exponents
+  0–7, offsets −128/−1/0/1/127 and six weights (default, 127, −128, 0, 1, −1)
+  gave 960 cases. The ARM block clear also preserved the guard bytes at all four
+  halfword alignments modulo 8.
+
+**Other experiments.** Keep the inlined CABAC helper. Forcing a shared routine
+gave 8.80 shown/s, and moving its 1,343-byte probability table to SDRAM gave 9.78
+before patch 0010. Compiling just the CABAC decoder at `-O2` with patch 0010 cost
+3,296 extra bytes and gave 10.57 shown/s. AAC results overlapped the normal build.
+The macroblock CABAC function still accounted for 17.3% of samples, with time spread
+among motion vectors, neighbouring blocks and syntax decoding. These measurements
+give no basis for weakening prediction or skipping reference pictures.
+
+In full screen the 320 × 240 MPEG-4 clip rotated into 240 × 320 at 22.77 shown/s.
+Increasing VUY strip width from 16 to 48 produced the same rate. Compiling the
+scaler at `-O3` gave 22.02. A separate RGB565 triplet conversion reduced the
+portrait result to 21.82. Retain the existing RGB565 and rotation paths.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
