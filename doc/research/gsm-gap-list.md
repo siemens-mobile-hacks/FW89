@@ -28,7 +28,7 @@ Each one starts the network itself and must run alone (the network's ports are f
 | # | Gap | Where | Done means | State |
 |---|---|---|---|---|
 | 1 | The traffic channel is always started unciphered: `TCH_26` is sent with CIPH 0 whatever the channel's algorithm. On a network that ciphers (nearly all), the FACCH after the assignment is discarded and every call fails at the assignment. | `platform/gsm-l1/l1_tch.c:122,126` (`l1_dsp_tch26(l1.dm_tsc, 0, …)`) | An A5/1 call between two FW89 phones on the Osmocom network (`--a5 1`) connects, carries FACCH and SACCH and clears | see §Results |
-| 2 | The channel mode is dropped: `L1CTL_TCH_MODE_REQ` is answered without being passed on, so EFR and AMR channels run as FR (CHT 1) | `src/l1.c:1106-1112` | A call on `--codecs efr,fr` and on `--codecs amr,fr` connects with the BSC's channel mode | open |
+| 2 | FR and EFR reach TCH_26 on assignment and mode changes. The mobile does not advertise AMR. | siegsm d9f0371 | `gsmnet_cipher.py --no-build --packet --calls --codecs efr,fr` negotiated mode 33 on both phones in both directions. Each call sustained 728 frames, ended with cause 16 and had zero reported bad blocks. Audio content remains unverified. | EFR fixed, AMR blocked by gap 16 |
 | 3 | Fixed SDCCH, TCH/F and packet assignments select the assigned carrier for RX, TX, gain, ramp and monitor. RACH and common channels keep the BCCH. | siegsm a985931 | test_l1_pdch covers the BCCH fallback, explicit ARFCN 0 and cross-band selection. The local cells use one carrier each. | partial, hopping and DM_FREQ_REQ remain open |
 | 4 | AFC is set once per search and never tracked | `l1_sched.c:87-91`; `l1_sync.c:271,352` | A bounded correction of AFCVAL from the FCCH error, logged | hardware only for the effect ([afc-no-effect](../emu-gaps/2026-12-06-afc-no-effect.md)); open |
 | 5 | Frame timing after the SCH ignores the equaliser position | `l1_sync.c:334-340` | The long frame after the SCH is `0x1ADB + eq_pos − reference` (stock A0A6BC22) | see §Results |
@@ -158,7 +158,7 @@ from doc/research/emulator-gsm.md §"What the stock phones do".
 | A5/3 (eight key words) | the DSP supports it (CKEY4–7); the stock phones offer A5/1 only (hw/radio-capabilities.md, emulator-gsm.md §3) | the words are sent (`gsmnet_cipher.py --a5 3` exists) | not run in this pass | untested |
 | A5/2 | DSP supports it | not asked for by layer23 | – | untested |
 | TCH/F FR: TCH_26 with CHT 1, FACCH, SACCH, release (IDLE) | yes | yes | `gsmnet_call.py`, `gsmnet_pair.py` | |
-| EFR, AMR (CHT 2, 3, 10; the AMR words 0x241, 0x196) | yes | no (channel mode dropped) | – | 2 |
+| EFR, AMR (CHT 2, 3, 10; the AMR words 0x241, 0x196) | yes | FR and EFR | gsmnet-cipher, AMR blocked | 2 |
 | Half rate | yes | no | – | new 28 |
 | Timing advance from the SACCH header, power level, 2 dB steps | yes | written; the emulator gives TA 0 and a fixed level | hardware only | 12, 13 |
 | TX power: level by band class, ramps from EELITE 1–7 and 15, AM loop EELITE 27, the channel correction | yes | yes (one timeslot, GMSK) | `tx-power` (stock against FW89) | |
@@ -269,7 +269,7 @@ ciphering's alone; the lost second ciphered block is, it came in every A5/1 run.
 | # | State | Note |
 |---|---|---|
 | 1 | **partial** | Second pass: the frame words carried T1 = 1 instead of the frame's T1 (new gap 21, fixed): the second ciphered block is no longer lost. On A5/1 both phones register and a ciphered call reaches active, and one of two calls ran its full length with every ciphered block good (two `--calls` runs, §Results); a GPRS attach failure on that network ended the other (gap 33). The check.sh row (registration) passes in both runs |
-| 2 | open | |
+| 2 | partial | EFR passes, see above. |
 | 3 | partial | Fixed assignments supported, see above. |
 | 4 | open | hardware only for the effect; the stock's per-frame loop traced to its addresses (hw/gsm-l1-calibration.md facts 44–46), not ported |
 | 5 | open (tried, withdrawn) | The stock's rule was applied in this pass (10000 + 0x1ADB + position − 0x256 from word 103; host-tested) and `gsm-l1` passed on both boards, but with it `gsmnet_pair.py` (A5/0) failed once: seconds into an active call both phones read blocks the DSP flagged as FACCH with good CRCs and garbage in them, and the call dropped. The same image's `gsmnet_call.py` and `gsmnet_sms.py` passed. A BTS restart (TRX clock skew) also fell in that run, so the move is not proven to be the cause; it is withdrawn until the pair test passes with it (FW89's two cuts, L1_SCH_BOUNDARY and 16266, were placed without it). The rule and its addresses are kept (hw/gsm-l1-dsp.md fact 45; `l1_sync.c`) |
