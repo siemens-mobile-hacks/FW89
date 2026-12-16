@@ -1606,6 +1606,26 @@ static int bg_coord(int i, int n, int c, int cw, int size, bool repeat) {
 	return v < 0 || v >= size ? -1 : v;
 }
 
+/* Shared by 1:1 crops and repeated rows. Keep the block stores out
+ * of both coordinate loops on ARM. */
+static __attribute__((noinline)) void background_row(
+        uint32_t *d, const uint32_t *s, int w, bool ta) {
+	if (ta) {
+		memcpy(d, s, (size_t)w * sizeof(*d));
+	} else {
+		int x = 0;
+		for (; x <= w - 4; x += 4) {
+			uint32_t a = s[x], b = s[x + 1], c = s[x + 2], f = s[x + 3];
+			d[x] = (d[x] & 0xff000000u) | (a & 0xffffffu);
+			d[x + 1] = (d[x + 1] & 0xff000000u) | (b & 0xffffffu);
+			d[x + 2] = (d[x + 2] & 0xff000000u) | (c & 0xffffffu);
+			d[x + 3] = (d[x + 3] & 0xff000000u) | (f & 0xffffffu);
+		}
+		for (; x < w; x++)
+			d[x] = (d[x] & 0xff000000u) | (s[x] & 0xffffffu);
+	}
+}
+
 void m3g_background(const struct m3g_target *t, const int32_t *st, const uint32_t *img) {
 	int iw = st[BG_IW], ih = st[BG_IH];
 	uint32_t color = (uint32_t)st[BG_COLOR];
@@ -1625,20 +1645,7 @@ void m3g_background(const struct m3g_target *t, const int32_t *st, const uint32_
 			for (int y = 0; y < h; y++) {
 				uint32_t *d = dst + y * t->scan;
 				const uint32_t *s = src + y * iw;
-				if (ta) {
-					memcpy(d, s, (size_t)w * sizeof(*d));
-				} else {
-					int x = 0;
-					for (; x <= w - 4; x += 4) {
-						uint32_t a = s[x], b = s[x + 1], c = s[x + 2], f = s[x + 3];
-						d[x] = (d[x] & 0xff000000u) | (a & 0xffffffu);
-						d[x + 1] = (d[x + 1] & 0xff000000u) | (b & 0xffffffu);
-						d[x + 2] = (d[x + 2] & 0xff000000u) | (c & 0xffffffu);
-						d[x + 3] = (d[x + 3] & 0xff000000u) | (f & 0xffffffu);
-					}
-					for (; x < w; x++)
-						d[x] = (d[x] & 0xff000000u) | (s[x] & 0xffffffu);
-				}
+				background_row(d, s, w, ta);
 			}
 			return;
 		}
@@ -1649,10 +1656,18 @@ void m3g_background(const struct m3g_target *t, const int32_t *st, const uint32_
 		for (int x = x0; x < x1; x++)
 			cols[x - x0] = (int16_t)bg_coord(
 			        x - st[BG_VX], st[BG_VW], st[BG_CROP_X], st[BG_CROP_W], iw, st[BG_REPEAT_X]);
+		int previous = -2;
 		for (int y = st[BG_CY0]; y < st[BG_CY1]; y++) {
 			uint32_t *row = t->px + y * t->scan;
 			int iy = bg_coord(
 			        y - st[BG_VY], st[BG_VH], st[BG_CROP_Y], st[BG_CROP_H], ih, st[BG_REPEAT_Y]);
+			/* On vertical enlargement consecutive rows often sample
+			   the same texels. Keep the new row's own alpha bytes. */
+			if (iy == previous && img != t->px) {
+				background_row(row + x0, row - t->scan + x0, x1 - x0, ta);
+				continue;
+			}
+			previous = iy;
 			const uint32_t *src = iy < 0 ? NULL : img + iy * iw;
 			for (int x = x0; x < x1; x++) {
 				int ix = cols[x - x0];
