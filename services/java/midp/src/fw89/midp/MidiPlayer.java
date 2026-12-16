@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 package fw89.midp;
 
+import javax.microedition.media.Control;
 import javax.microedition.media.MediaException;
 import javax.microedition.media.PlayerListener;
 
@@ -12,12 +13,38 @@ import javax.microedition.media.PlayerListener;
 public class MidiPlayer extends SilentPlayer implements MidiSound.PositionListener {
 	private final MidiSound sound;
 	private long mediaMs;
+	private final byte[] smf;
+	private MidiMetadata metadata;
 
 	/* DATA is an SMF, or (TONES) a tone sequence; a tone player's may come later
 	   (ToneControl.setSequence). */
 	public MidiPlayer(String type, byte[] data, int kind) {
 		super(type);
+		smf = kind == MidiSound.SMF ? data : null;
 		sound = new MidiSound(data, kind, this);
+	}
+
+	private MidiMetadata metadata() {
+		if (metadata == null)
+			metadata = new MidiMetadata(smf);
+		return metadata;
+	}
+
+	public Control getControl(String name) {
+		Control control = super.getControl(name);
+		if (smf != null && name.endsWith("MetaDataControl"))
+			return metadata();
+		return control;
+	}
+
+	public Control[] getControls() {
+		Control[] controls = super.getControls();
+		if (smf == null)
+			return controls;
+		Control[] result = new Control[controls.length + 1];
+		System.arraycopy(controls, 0, result, 0, controls.length);
+		result[controls.length] = metadata();
+		return result;
 	}
 
 	public void setSequence(byte[] sequence) {

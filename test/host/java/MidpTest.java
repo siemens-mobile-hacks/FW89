@@ -1073,6 +1073,16 @@ public final class MidpTest {
 		        midi.getStopTime() == Long.MAX_VALUE);
 		midi.close();
 
+		byte[] smf = {'M','T','h','d',0,0,0,6,0,0,0,1,0,96,'M','T','r','k',0,0,0,15,
+		        0,-1,3,3,'A','B','C',0,-1,2,4,'2','0','2','6'};
+		p = javax.microedition.media.Manager.createPlayer(new java.io.ByteArrayInputStream(smf), "audio/midi");
+		p.realize();
+		javax.microedition.media.control.MetaDataControl meta =
+		        (javax.microedition.media.control.MetaDataControl)p.getControl("MetaDataControl");
+		check("MIDI metadata", meta.getKeys().length == 2 && "ABC".equals(meta.getKeyValue("title")) &&
+		        "2026".equals(meta.getKeyValue("copyright")) && meta.getKeyValue("author") == null);
+		p.close();
+
 		final int[] traversed = new int[1];
 		javax.microedition.lcdui.CustomItem ci = new javax.microedition.lcdui.CustomItem("ci") {
 			protected int getMinContentWidth() { return 10; }

@@ -180,3 +180,9 @@ Graphics.copyArea, Choice.getFont and ImageItem.getAppearanceMode.
 Graphics.copyArea copies overlapping regions in a mutable image without a
 temporary image. The Siemens Canvas extension retains its relative offsets.
 List and ChoiceGroup preserve per-item fonts across insertion and deletion.
+
+For MIDI, MetaDataControl reads the sequence name and copyright from leading
+zero-time events on the first track. Each text field is capped at 1024 bytes.
+The PitchControl, RateControl, TempoControl, FramePositioningControl and
+MIDIControl interfaces allow optional queries. No player advertises those
+controls. CommConnection is a type for serial clients, without a serial backend.
