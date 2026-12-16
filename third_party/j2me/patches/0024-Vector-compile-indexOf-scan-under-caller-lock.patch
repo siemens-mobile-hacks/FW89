@@ -1,0 +1,13 @@
+diff --git a/cldc/src/javaapi/cldc1.1/java/util/Vector.java b/cldc/src/javaapi/cldc1.1/java/util/Vector.java
+--- a/cldc/src/javaapi/cldc1.1/java/util/Vector.java
++++ b/cldc/src/javaapi/cldc1.1/java/util/Vector.java
+@@ -285,4 +285,9 @@
+      */
+     public synchronized int indexOf(Object elem, int index) {
++        return indexOfLocked(elem, index);
++    }
++
++    /* Keep the lock in the public method and let the JIT compile the scan. */
++    private int indexOfLocked(Object elem, int index) {
+         if (elem == null) {
+             for (int i = index ; i < elementCount ; i++)
