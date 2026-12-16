@@ -64,6 +64,7 @@
 #define CATCH_UP_AHEAD_MS 150
 #define KEYS_ONLY_MS  1000 /* this late: key frames only, if they come often enough */
 #define KEY_GAP_MS    2000
+#define H264_LOOKAHEAD 16 /* packets to search for a key frame when falling behind */
 #define H264_LEAD_MS  500 /* limit on how early to start decoding the next key frame */
 #define H264_SKIP_MS   20 /* enable FFmpeg's non-reference discard */
 #define ON_TIME_N     12 /* frames on time before the decoder skips less */
@@ -957,6 +958,10 @@ static void audio_poll(struct video *v) {
 
 /* --- Demuxing ------------------------------------------------------------------------------- */
 
+static bool pace_h264(const struct video *v) {
+	return !v->cfg.every_frame && v->vc->codec_id == AV_CODEC_ID_H264;
+}
+
 static bool want_more(struct video *v) {
 	if (v->eof)
 		return false;
@@ -964,6 +969,10 @@ static bool want_more(struct video *v) {
 	        v->aq.n >= Q_MAX_PKTS - 1)
 		return false;
 	if (v->vq.n < 2)
+		return true;
+	/* With no sound to feed, two packets can hide a key frame already due.
+	   Look farther ahead only while skipping the loop filter. */
+	if (v->lag >= 2 && v->vq.n < H264_LOOKAHEAD && pace_h264(v))
 		return true;
 	if (v->a.kind == A_NONE || v->a.failed)
 		return false;
@@ -1094,10 +1103,6 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 		v->seq++;
 	}
 	pthread_mutex_unlock(&v->mu);
-}
-
-static bool pace_h264(const struct video *v) {
-	return !v->cfg.every_frame && v->vc->codec_id == AV_CODEC_ID_H264;
 }
 
 static void set_lag(struct video *v, int lag) {

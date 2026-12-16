@@ -460,6 +460,21 @@ class Engine(unittest.TestCase):
         self.assertLess(max(b - a for a, b in zip(shown, shown[1:])), 1100)
         self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 6.0, delta=0.2)
 
+    def test_silent_h264_pacing(self):
+        # With no audio feed to drive read-ahead, a two-packet queue misses keys
+        # that are already due. Most frames we spend time decoding should be shown.
+        path = WORK / 'pace-silent.mp4'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=6',
+                   '-c:v', 'libx264', '-g', '12', '-bf', '0', '-sc_threshold', '0', str(path))
+        kv, _, frames = self.play(path, '--delay', '70', '--limit', '9000')
+        self.assertEqual(kv['sound'], '0')
+        self.assertGreater(int(kv['position_ms']), 5500)
+        self.assertGreater(int(kv['skipped']), 40)
+        self.assertGreater(len(frames), int(kv['decoded']) * 2 // 3)
+        shown = [ms for _, ms, _, _ in frames]
+        self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
+
     def test_h264_pacing(self):
         # Six seconds of QVGA at 25 fps. The first case is near 3 decoded frames/s.
         # The other two have reference B-frames and reordering, including a three-second

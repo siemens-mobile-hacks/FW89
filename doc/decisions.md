@@ -2446,6 +2446,11 @@ playback clock. If lag keeps growing past 300 ms, abandon the remaining predicti
 keep the sound and playhead advancing and restart at a key frame. On very slow material the
 last timely picture can stay visible until then. See [video.md](video.md#h264-pacing).
 
+*H.264 read-ahead, 2026-12-16.* While skipping the loop filter, try to keep 16 video
+packets queued so the existing deadline check can see approaching key frames even on silent
+clips. Keep the packet and byte limits and the original two-packet minimum at other times.
+No change to the presentation deadlines or to which pictures may be discarded.
+
 *Amended 2026-12-13 (owner).* **EL71 video uses the DIF colour matrix by default**
 in debug and release builds. The owner confirmed correct colours on the phone and
 approved the default. In the [EL71 hardware run](spikes/S-display-path.md#el71-hardware-2026-12-13),

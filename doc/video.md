@@ -156,6 +156,9 @@ From 2026-12-13, H.264 uses these rules (D77).
    for the decoder's reorder depth. When already skipping the loop filter, it budgets another
    decode to avoid missing a key by starting the current packet. The lead is capped at 500 ms.
    The engine waits for presentation time before displaying an early picture.
+   While skipping the loop filter it tries to keep 16 video packets queued within the
+   existing byte and packet caps. A silent clip would otherwise have just two packets
+   queued, often hiding a key frame already due. Audio can still drive longer read-ahead.
 3. If a picture more than 300 ms late is followed by an even later one, stop decoding the
    current prediction chain. Discard packets at playback speed, keep the sound fed and advance
    the playhead. A jump flushes the decoder's old reordered output and resumes reference
