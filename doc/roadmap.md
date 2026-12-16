@@ -141,6 +141,11 @@ Each has a task that checks it.
 | NuttX: custom ARM926 chip, `make export`, atomics without LDREX/STREX | S0.1 |
 | TeakLite vs TeakLite II instruction differences for the candidate toolchains | S0.3 |
 
+## SGOLD (D2, D92)
+
+The S66 runs FW89 in the emulator; its open items and the plan for the other x65/x75 phones are in
+[sgold-port.md](sgold-port.md).
+
 ## After v1: telephony (D30)
 
 Plan: [telephony-plan.md](telephony-plan.md). GSM and GPRS on Osmocom's upper stack with
