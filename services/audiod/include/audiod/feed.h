@@ -73,6 +73,9 @@ bool audiod_feed_read_aborted(struct audiod_feed *f);
 /* Reader, audiod: a dec_reader over the feed (blocking read; seek within the kept bytes or
    ahead; size: unbounded). */
 void audiod_feed_reader(struct audiod_feed *f, struct dec_reader *out);
+/* For the sole reader only. Cumulative microseconds spent blocked in read,
+   modulo 2^32, so the decoder can exclude this wait from its load. */
+uint32_t audiod_feed_wait_us(const struct audiod_feed *f);
 /* A dec_probe for dec_open_known(). */
 void audiod_feed_probe(const struct audiod_feed *f, struct dec_probe *out);
 

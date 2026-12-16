@@ -113,8 +113,12 @@ overflowed into the thread's TLS (found in the emulator).
 The output still starts at 200 ms. A feed refill can wait behind the video decoder for
 hundreds of milliseconds. The overload detector excludes chunks that began as background
 feed refills from its busy time. Otherwise preemption alone can force the next urgent
-chunk below video priority even with the PCM ring empty. The detector still measures
-urgent decoding. See [video.md](video.md#speed) for the stress test.
+chunk below video priority even with the PCM ring empty. An urgent feed read can also
+block on the producer. The reader counts microseconds spent waiting for the next
+packet and the detector subtracts that interval. It still charges urgent decoding
+and resampling. The reported decode time remains elapsed time, including waits.
+The 500 ms load window, 75% threshold and file playback policy are unchanged.
+See [video.md](video.md#speed) for the stress test.
 
 The decoder writes a contiguous chunk directly into free stereo ring space.
 Only the decoder writes there. The output thread sees the samples once the

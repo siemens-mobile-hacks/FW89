@@ -18,6 +18,9 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - --only aac: forced stereo AAC decoding uses DSP rotations.
   - --only fir: default stereo AAC at 22.05 kHz uses the DSP for interpolation.
     Both tests check both tones in the output.
+  - --only opus: stereo Opus at 48 kHz with MPEG-4 video. Checks the PCM
+    output, the duration and the number of pictures reaching the screen.
+    Pass --yuv on EL71 for the 30 fps stress clip. RGB uses 15 fps.
   - large: large.mp4 (H.264 Baseline with one reference, 640 x 480, which the estimate before
     D77's amendment refused with the S75's 7.6 MB free) opens and plays: frames are shown and
     the position advances.
@@ -160,6 +163,10 @@ CODEC_CLIPS = (
 )
 
 
+def opus_fps(args):
+    return 30 if args.yuv and args.board == 'el71' else 15
+
+
 def make_card(out, clips):
     used = sum(f.stat().st_size for f in clips.iterdir())
     mib = CARD_MIB
@@ -192,17 +199,20 @@ def tone_windows(x, rate, freq, win):
     return level, max(level.max() * 0.25, 1e-4)
 
 
-def stereo_span(levels, fade):
+def stereo_span(levels, fade, *, opus=False):
     """Windows from first to last simultaneous tone, including any gaps."""
     # One common threshold keeps leakage from the other tone from passing.
     threshold = max(1e-4, max(level.max() for level in levels) * 0.18)
     weaker = np.minimum(*levels)
     both = weaker > threshold
-    loud = np.flatnonzero(both)
+    # The mixed 440/660 Hz Opus tones cross the ordinary threshold
+    # several times during the S75 speaker ramp. Require a clear onset,
+    # then apply the ordinary threshold throughout the interval.
+    loud = np.flatnonzero(weaker > threshold * 1.5 if fade and opus else both)
     if not loud.size:
         return both[:0]
     start, stop = loud[0], loud[-1] + 1
-    if fade:
+    if fade and not opus:
         # The S75 speaker ramps up. A 20 ms bin contains 8.8 cycles of
         # 440 Hz, so the estimate can recross the threshold on the way up.
         # Hold within 5% for the next two bins only, never across silence.
@@ -396,20 +406,48 @@ class Video:
         rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
         return self.stereo_audio(rate, x)
 
-    def stereo_audio(self, rate, x):
+    def opus(self):
+        # A slow video thread can starve the PCM writer even with no DSP underrun.
+        if not self.open('/card/Videos/stereo.mkv'):
+            return self.fail('opus: video failed to start')
+        if not uidemo.emu_ok('wait', self.name, '--serial', 'video summary: end ', '--timeout', 60):
+            return self.fail('opus: no EOF report')
+        st = self.state()
+        if not st or st['state'] != 'ended' or st['err'] or not st['sound']:
+            return self.fail(f'opus: incomplete playback ({st})')
+        serial = self.run.cmd('dsp-info', r'dsp-info: pcm [^\n]*\n', 20) or ''
+        if not re.search(r'dsp-info: pcm .*underruns=0\b', serial):
+            return self.fail('opus: missing PCM statistics or underrun')
+        uidemo.emu_ok('stop', self.name)
+        run = ROOT / 'build/run' / self.name
+        log = (run / 'serial.log').read_text(errors='replace')
+        line = re.search(r'video summary: end [^\n]*', log)
+        if not line:
+            return self.fail('opus: no playback summary')
+        print(line[0], flush=True)
+        counts = dict(re.findall(r'\b(ms|ui)=(\d+)', line[0]))
+        # Require 30% of the source pictures to reach the display. A
+        # stalled playback clock can otherwise inflate frame counts.
+        frames = 9 * opus_fps(self.a)
+        if int(counts.get('ui', 0)) * 10 < frames * 3 or abs(int(counts.get('ms', 0)) - 9000) > 500:
+            return self.fail('opus: too few pictures or incorrect playback duration')
+        rate, x = audio.read_wav(run / 'audio.wav')
+        return self.stereo_audio(rate, x, name='opus', tones=(440, 660), duration_ms=9000)
+
+    def stereo_audio(self, rate, x, *, name='aac', tones=(440, 880), duration_ms=10000):
         # The S75 speaker mixes both channels. On the EL71 headset also check channel order.
         stereo = self.a.board == 'el71'
         if len(x) < rate or (stereo and (x.ndim != 2 or x.shape[1] != 2)):
-            return self.fail('aac: incomplete capture')
+            return self.fail(f'{name}: incomplete capture')
         levels = [tone_windows(x[:, i] if stereo else audio.mono(x), rate, hz, 0.02)[0]
-                  for i, hz in enumerate((440, 880))]
-        span = stereo_span(levels, not stereo)
+                  for i, hz in enumerate(tones)]
+        span = stereo_span(levels, not stereo, opus=name == 'opus')
         if not span.size:
-            return self.fail('aac: missing stereo tone')
+            return self.fail(f'{name}: missing stereo tone')
         holes = int((~span).sum())
-        print(f'aac: both tones {span.size * 20} ms, missing windows {holes}', flush=True)
-        if holes or span.size * 20 < 9500 - (0 if stereo else S75_FADE_MS):
-            return self.fail('aac: short or interrupted stereo tone')
+        print(f'{name}: both tones {span.size * 20} ms, missing windows {holes}', flush=True)
+        if holes or span.size * 20 < duration_ms - 500 - (0 if stereo else S75_FADE_MS):
+            return self.fail(f'{name}: short or interrupted stereo tone')
         return True
 
     def drops(self):
@@ -870,7 +908,7 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--only', choices=['drops', 'aac', 'fir', 'large', 'codecs', 'overlay', 'summary'],
+    p.add_argument('--only', choices=['drops', 'aac', 'fir', 'opus', 'large', 'codecs', 'overlay', 'summary'],
                    help='only that part (large: and wide and huge)')
     p.add_argument('--files', type=Path,
                    help='instead of the test: play each video in this folder (never committed) '
@@ -886,7 +924,7 @@ def main():
         sys.exit(f'video_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     out = ROOT / 'build' / f'{a.board}-debug'
     work = out / ('video-test-yuv' if a.yuv else 'video-test')
-    if a.only in ('aac', 'fir'):
+    if a.only in ('aac', 'fir', 'opus'):
         work = out / f'video-test-{a.only}-{Path(name).name}'
     if not a.no_build:
         uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
@@ -909,6 +947,13 @@ def main():
            '-f', 'lavfi', '-i', f'aevalsrc=0.25*sin(2*PI*440*t)|0.25*sin(2*PI*880*t):s={rate}:d=10',
            '-c:v', 'mpeg4', '-g', '15', '-threads', '1', '-b:v', '320k', '-pix_fmt', 'yuv420p',
            '-c:a', 'aac', '-b:a', '128k', '-shortest', work / 'clips' / 'stereo.mp4')
+    elif a.only == 'opus':
+        fps = opus_fps(a)
+        ff('-f', 'lavfi', '-i', f'testsrc2=size=160x120:rate={fps}:duration=9',
+           '-f', 'lavfi', '-i', 'aevalsrc=0.125*sin(2*PI*440*t)|0.125*sin(2*PI*660*t):s=48000:d=9',
+           '-c:v', 'mpeg4', '-g', '12', '-bf', '0', '-threads:v', '1', '-b:v', '210k',
+           '-c:a', 'libopus', '-threads:a', '1', '-b:a', '96k', '-ac', '2',
+           work / 'clips' / 'stereo.mkv')
     elif a.only == 'summary':
         first = work / 'clips' / 'first.mp4'
         ff('-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=25:duration=7', '-c:v', 'libx264',
@@ -940,6 +985,8 @@ def main():
             v.survey(survey, a.seconds)
         elif a.only in ('aac', 'fir'):
             v.aac()
+        elif a.only == 'opus':
+            v.opus()
         elif a.only == 'drops':
             if v.drops():
                 v.audio()

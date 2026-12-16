@@ -57,6 +57,7 @@
 #define FEED_CAP      (128 * 1024)
 #define FEED_TARGET   (32 * 1024) /* bytes kept queued in the feed (decoders read 8 KB ahead) */
 #define STATUS_MS     200
+#define PCM_AHEAD_MS  150 /* locally decoded audio kept ahead on fast video */
 #define DROP_MS       120 /* a frame this late is not shown ... */
 #define SHOW_EVERY_MS 500 /* ... unless none was shown for this long */
 #define SHOW_LATE_MS  250 /* and it is no later than this, */
@@ -189,6 +190,7 @@ struct video {
 	struct {
 		enum akind kind;
 		struct vpcm *dec; /* A_PCM */
+		uint64_t pcm_frames; /* frames generated since the last start or seek */
 		bool have_start;  /* start_ms is the first sound's time */
 		int64_t start_ms;
 		uint8_t adts[7];
@@ -831,6 +833,7 @@ static void pcm_block(void *ctx, const int16_t *pcm, int frames, uint32_t rate, 
 	}
 	if (rate != v->a.rate || v->a.failed || (!v->a.feed && !feed_open(v)))
 		return;
+	v->a.pcm_frames += frames;
 	if (!v->a.pend_len && audiod_feed_put(v->a.feed, NULL, 0, pcm, bytes) != -EAGAIN)
 		return;
 	if (!pend_reserve(v, bytes))
@@ -958,6 +961,7 @@ static void audio_stop(struct video *v) {
 	v->a.feed = NULL;
 	v->a.started = v->a.done = v->a.have_start = false;
 	v->a.flac_packets = 0;
+	v->a.pcm_frames = 0;
 	v->a.pend_len = v->a.pend_at = 0;
 	v->aclk_valid = false;
 	if (v->a.dec)
@@ -1037,6 +1041,16 @@ static bool early_restart(const struct video *v) {
 	return v->lag == 3 && slow_h264_reorder(v);
 }
 
+/* Video and local sound decoding share one thread. If video alone uses
+   65% of the frame period or more, keep the ordinary deeper audio reserve
+   and clock recovery. fps_x100 is in hundredths of a frame per second. */
+static bool pace_pcm(const struct video *v) {
+	return v->a.kind == A_PCM && v->a.started && v->a.rate && !v->a.failed &&
+	       !v->a.done && v->playing && !v->preroll && !v->cfg.every_frame &&
+	       !v->video_done && !v->overloaded && adaptive_pacing(v) && v->info.fps_x100 &&
+	       v->decode_ms * v->info.fps_x100 < 65000;
+}
+
 static bool want_more(struct video *v) {
 	if (v->eof)
 		return false;
@@ -1052,6 +1066,15 @@ static bool want_more(struct video *v) {
 		return true;
 	if (v->a.kind == A_NONE || v->a.failed)
 		return false;
+	if (pace_pcm(v)) {
+		/* An empty feed can mean audiod already moved the sound into
+		   its ring. Count all generated PCM and allow its 200 ms prefill. */
+		int64_t target = clock_now(v) - v->a.start_ms + PCM_AHEAD_MS;
+		if (target < 200)
+			target = 200;
+		if (v->a.pcm_frames * 1000 >= (uint64_t)target * v->a.rate)
+			return false;
+	}
 	return v->aq.n == 0 && !v->a.pend_len &&
 	       (!v->a.feed || audiod_feed_queued(v->a.feed) < FEED_TARGET);
 }
@@ -1266,10 +1289,16 @@ static void wait_ms(struct video *v, int64_t ms) {
    clock time before dropping more packets, so even a long run without a key stays paced. */
 static bool catch_up(struct video *v) {
 	bool paced = pace_by_clock(v);
-	if (!v->vq.n || v->key_pending || (paced ? !v->lag : v->late_ms < CATCH_UP_MS))
+	if (!v->vq.n || v->key_pending || (paced && !v->lag))
+		return true;
+	/* A fast decoder can still miss deadlines while decoding sound.
+	   Once pictures are already late enough to drop, use an imminent
+	   key. Look only one decode ahead until ordinary recovery kicks in. */
+	bool early = !paced && v->late_ms < CATCH_UP_MS;
+	if (early && (v->late_ms < DROP_MS || !pace_pcm(v) || !keys_often(v)))
 		return true;
 	int64_t now = clock_now(v);
-	int64_t lead = CATCH_UP_AHEAD_MS;
+	int64_t lead = early ? v->decode_ms : CATCH_UP_AHEAD_MS;
 	if (paced) {
 		/* Account for the reorder buffer and, if already dropping frames, skip the
 		   current packet if decoding it would put the next key past its deadline. */

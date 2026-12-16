@@ -150,13 +150,6 @@ struct player {
 /* A track was opened: lagtrace's LAG_RING waits for its first full ring. */
 static bool lag_fill;
 
-static uint32_t now_us(void) {
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint32_t)((uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u);
-}
-
 static void timed_wait(pthread_cond_t *cv, pthread_mutex_t *mu, unsigned int ms) {
 	struct timespec ts;
 
@@ -577,7 +570,8 @@ static void *decode_main(void *arg) {
 			pthread_cond_wait(&p->dec_cv, &p->mu);
 			continue;
 		}
-		uint32_t gen = p->gen, t0 = now_us();
+		uint32_t gen = p->gen, t0 = audiod_now_us();
+		uint32_t wait = t->feed ? audiod_feed_wait_us(t->feed) : 0;
 		size_t out = 0;
 
 		/* Reserve below the write cursor's wrap point while holding the
@@ -618,12 +612,17 @@ static void *decode_main(void *arg) {
 		p->dec_fill = false;
 		p->dec_busy = false;
 		pthread_cond_broadcast(&p->busy_cv);
-		uint32_t t1 = now_us();
+		uint32_t t1 = audiod_now_us();
 		p->st.decode_us += t1 - t0;
-		/* A background feed refill can spend most of a window preempted by
-		   video. Charging that wait as decoder load keeps even the next
-		   urgent chunk below video priority when the ring is empty. */
-		dec_overload(p, t1, background && t->feed ? 0 : t1 - t0, t->out_rate);
+		/* Exclude time blocked on the writer. A background feed refill
+		   can also spend most of the window preempted by video. Charging
+		   either wait as work can demote the next urgent refill. */
+		uint32_t busy = t1 - t0;
+		if (t->feed) {
+			wait = audiod_feed_wait_us(t->feed) - wait;
+			busy = background || wait >= busy ? 0 : busy - wait;
+		}
+		dec_overload(p, t1, busy, t->out_rate);
 		if (gen != p->gen || t != p->cur)
 			continue;
 		if (n > 0) {
@@ -953,13 +952,13 @@ static void *output_main(void *arg) {
 		uint16_t gain = p->vol.gain;
 
 		pthread_mutex_unlock(&p->mu);
-		uint32_t t0 = now_us();
+		uint32_t t0 = audiod_now_us();
 
 		audiod_eq_process(&p->eq, p->blk, got);
 		if (audiod_beep_active(&p->beep))
 			audiod_beep_mix(&p->beep, p->blk, frames);
 		audiod_gain(p->blk, frames * 2, gain);
-		uint32_t t1 = now_us();
+		uint32_t t1 = audiod_now_us();
 		int err = p->cfg.out->write(p->cfg.out_ctx, p->blk, frames * 2);
 
 		pthread_mutex_lock(&p->mu);

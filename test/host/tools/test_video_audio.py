@@ -20,6 +20,14 @@ class StereoSpan(unittest.TestCase):
         left[3] = 0
         self.assertFalse(stereo_span([left, right], True).all())
 
+    def test_mixed_opus_onset(self):
+        left = np.array([0.19, 0.16, 0.20, 0.30, 0.25, 0.40])
+        right = np.ones_like(left)
+        self.assertEqual(stereo_span([left, right], True, opus=True).tolist(), [True] * 3)
+        left[4] = 0.179
+        self.assertFalse(stereo_span([left, right], True, opus=True).all())
+        self.assertFalse(stereo_span([left, right], False, opus=True).all())
+
     def test_gaps(self):
         for index in (1, 2, 3, 44, 450):
             left = np.ones(500)

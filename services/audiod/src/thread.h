@@ -5,6 +5,16 @@
 
 #include <pthread.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <time.h>
+
+/* Elapsed thread and feed times use unsigned differences across wrap. */
+static inline uint32_t audiod_now_us(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)((uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u);
+}
 
 /* NuttX priorities (1..255, the UI and the other services run at the default, 100). Output
  * above the reader above the decoder above the service, all above the UI. While the PCM ring
