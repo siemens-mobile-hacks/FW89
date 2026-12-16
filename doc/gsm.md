@@ -85,7 +85,10 @@ also occur on A5/0 (1). See [DSP facts 44–45](hw/gsm-l1-dsp.md).
 TCH/F uses TCH_26 with CHT 1 for FR and CHT 2 for EFR (2).
 `gsmnet_cipher.py --packet --calls --codecs efr,fr` negotiated mode 33
 in both directions. Clean runs held 728 frames and cleared normally.
-TCH/H uses CHT 9 with the assigned subchannel in PAR3. The
+TCH/H uses CHT 9 with the assigned subchannel in PAR3. When FACCH
+occupies either [subset window](hw/gsm-l1.md#half-rate-subset-quality-on-el71),
+RXQUAL SUB uses SACCH alone for the entire period. Host tests cover
+both subchannels on every timeslot. The
 [stock captures](hw/gsm-l1.md#half-rate-schedule-selection) confirm
 both subchannels. The paired tests use `--codecs hr` and optionally
 `--hr-subslot 1` to reserve subslot 0 on fixed TCH/H timeslot 2.

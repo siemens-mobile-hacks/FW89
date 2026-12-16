@@ -577,3 +577,24 @@ and restore the previous control channel in the same scheduler turn
 (`gsm48_rr_rel_cnf`). The previous shifted frame must be undone before
 SDCCH takes over. Host checks exercise that order. Physical burst
 placement with propagation delay remains unmeasured.
+
+#### Half-rate subset quality on EL71
+
+A0BADC94 selects the extra 104-frame schedules through A0C829A4
+(subchannel 0) and A0C829B0 (subchannel 1). A0B1A998 looks up
+the entries at A0C7F4E0 and dispatches through A0C7E2B4. At
+positions 8 and 60 of A0C80902 or 18, 26, 70 and 78 of A0C80AA2,
+A0BB1954 `l1_count_subset_facch` calls A0A75C76 `dsp_facch_present`
+to read word 0x141, independent of block status. A nonzero result
+increments A8F438CC. A0BB1948 `l1_accumulate_subset_errors` adds
+the most recent error count at 9 and 61 or 22 and 74 respectively.
+The primary schedule delivers those speech counts at 8 and 60 or
+21 and 73. FW89's result frame numbers are one less than these
+schedule positions, as for FACCH (8, 17 and 25 in each 26 frames).
+
+A0BB1706 selects A0BB1C10 `l1_hr_subset_stolen` for mode 8.
+A0BB148C starts SUB with the SACCH count. When A8F438CC is zero
+it includes both speech counts and uses A0CAF918, the 878-bit
+thresholds. Any nonzero count selects A0CAF9DC, the 456-bit thresholds
+for SACCH alone, for the entire period. FULL still counts the actual
+traffic blocks, replacing the preceding speech count on FACCH/H.
