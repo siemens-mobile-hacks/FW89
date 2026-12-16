@@ -235,7 +235,7 @@ extern "C"
         int16       *pOutputBuffer;
 
         /* FW89: optional DCT and synthesis window for one channel, zero on success. */
-        int (*window)(const int32 *, const int32 *, int16 *, int, unsigned *);
+        int (*window)(const int32 *, const int32 *, const int32 *, int16 *, int, unsigned *);
 
     } tPVMP3DecoderExternal;
 

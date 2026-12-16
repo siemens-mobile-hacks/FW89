@@ -93,7 +93,9 @@ static uint16_t row(uint16_t base, unsigned slot) {
 /* Only needed after an ARM granule or reset. The ARM maintains these 15
  * transformed rows while decoding locally. */
 static int upload_history(uint16_t base, const int32_t *blocks) {
-	enum { ROWS = STAGE_WORDS / BLOCK_WORDS };
+	enum {
+		ROWS = STAGE_WORDS / BLOCK_WORDS
+	};
 	for (unsigned parity = 0; parity < 2; parity++) {
 		for (unsigned slot = 18 + parity; slot < 33; slot += ROWS * 2) {
 			unsigned n = (34 - slot) / 2;
@@ -102,8 +104,8 @@ static int upload_history(uint16_t base, const int32_t *blocks) {
 			if (!available(mp3.epoch) || !dsp_staging_enter())
 				return -ENOTSUP;
 			for (unsigned i = 0; i < n; i++)
-				hal_dsp_shared_write_s32(SHARED + i * BLOCK_WORDS,
-				        blocks + (slot + 2 * i) * SAMPLES, SAMPLES);
+				hal_dsp_shared_write_s32(
+				        SHARED + i * BLOCK_WORDS, blocks + (slot + 2 * i - 18) * SAMPLES, SAMPLES);
 			int ret = send_words(row(base, slot), n * BLOCK_WORDS);
 			if (ret < 0)
 				return ret;
@@ -128,7 +130,10 @@ static int group(uint16_t id, const uint16_t *params, unsigned width, unsigned c
  * and chain the second command from IRQ2. Before overwriting an old row,
  * command 59 moves it into the history area of this channel's bank. */
 static int transform(uint16_t base, const int32_t *blocks, bool warm) {
-	enum { ROWS = 6, WIDTH = 10 };
+	enum {
+		ROWS = 6,
+		WIDTH = 10
+	};
 	_Static_assert(ROWS * BLOCK_WORDS <= STAGE_WORDS, "MP3 input group");
 	for (unsigned first = 0; first < 18; first += ROWS) {
 		uint16_t params[2 * WIDTH] = {0};
@@ -142,7 +147,7 @@ static int transform(uint16_t base, const int32_t *blocks, bool warm) {
 		}
 		if (!available(mp3.epoch) || !dsp_staging_enter())
 			return -ENOTSUP;
-		hal_dsp_shared_write_s32(SHARED, blocks + first * SAMPLES, ROWS * SAMPLES);
+		hal_dsp_shared_transpose6(SHARED, blocks + 17 - first, 18);
 		int ret = group(DSP_CMD_MP3_DCT, params, WIDTH, 2);
 		dsp_staging_leave();
 		if (ret < 0)
@@ -214,7 +219,9 @@ static int prepare(const int32_t *window, uint32_t epoch) {
 static int run(uint16_t base, int16_t *pcm, int channels) {
 	/* Six two-slot commands, then three. Each pair must return to the
 	 * stock dispatcher before its PCM interrupt deadline. */
-	enum { GROUP = 12 };
+	enum {
+		GROUP = 12
+	};
 	_Static_assert(GROUP * SAMPLES <= STAGE_WORDS, "MP3 output group");
 	for (unsigned first = 0; first < 18; first += GROUP) {
 		uint16_t params[3 * GROUP];
@@ -240,7 +247,8 @@ static int run(uint16_t base, int16_t *pcm, int channels) {
 	return available(mp3.epoch) ? 0 : -ENOTSUP;
 }
 
-int dsp_mp3_window(const int32_t *blocks, const int32_t *window, int16_t *pcm, int channels, unsigned *cookie) {
+int dsp_mp3_window(const int32_t *blocks, const int32_t *history, const int32_t *window,
+        int16_t *pcm, int channels, unsigned *cookie) {
 	if (!dsp_mp3_available() || (channels != 1 && channels != 2))
 		return -ENOTSUP;
 	hal_mutex_lock(&dsp_codec_lock);
@@ -259,7 +267,7 @@ int dsp_mp3_window(const int32_t *blocks, const int32_t *window, int16_t *pcm, i
 			uint16_t base = bank ? BANK1 : FW89_DSP_MP3_BLOCKS;
 			mp3.ticket[bank] = 0;
 			if (!*cookie)
-				ret = upload_history(base, blocks);
+				ret = upload_history(base, history);
 			if (!ret)
 				ret = transform(base, blocks, *cookie != 0);
 			if (!ret)

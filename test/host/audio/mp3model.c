@@ -15,9 +15,14 @@ void pvmp3_split(int32_t *);
 void pvmp3_dct_16(int32_t *, int32_t);
 void pvmp3_merge_in_place_N32(int32_t *);
 
-static int window(const int32_t *raw, const int32_t *w, int16_t *out, int channels, unsigned *cookie) {
+static int window(const int32_t *raw, const int32_t *history, const int32_t *w, int16_t *out,
+        int channels, unsigned *cookie) {
 	int32_t blocks[33 * 32];
-	memcpy(blocks, raw, sizeof(blocks));
+	if (!*cookie)
+		memcpy(blocks + 18 * 32, history, 15 * 32 * sizeof(*blocks));
+	for (int i = 0; i < (*cookie ? 33 : 18); i++)
+		for (int ch = 0; ch < 32; ch++)
+			blocks[32 * i + ch] = (i < 18 ? raw : history)[ch * 18 + 17 - i % 18];
 	for (int i = 0; i < (*cookie ? 33 : 18); i++) {
 		int32_t *row = blocks + i * 32;
 		pvmp3_split(row + 16);

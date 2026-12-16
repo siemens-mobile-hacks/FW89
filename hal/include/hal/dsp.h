@@ -83,6 +83,9 @@ void hal_dsp_shared_read(unsigned int word, uint16_t *dst, size_t n);
 /* Copy one channel directly into interleaved output, stride in words. */
 void hal_dsp_shared_read_stride(unsigned int word, uint16_t *dst, size_t n, unsigned int stride);
 void hal_dsp_shared_write(unsigned int word, const uint16_t *src, size_t n);
+/* Write six most-recent-first rows of 32 signed 32-bit values. src points
+ * at the newest in column zero. stride is the source column pitch. */
+void hal_dsp_shared_transpose6(unsigned word, const int32_t *src, unsigned stride);
 /* Split n signed 32-bit samples into low then high words. */
 void hal_dsp_shared_write_s32(unsigned int word, const int32_t *src, size_t n);
 /* Pack unaligned bytes into big-endian words, padding a final odd byte with zero. */
