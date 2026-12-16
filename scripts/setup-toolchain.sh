@@ -23,6 +23,7 @@ readonly APT_PACKAGES=(
 	"ninja-build:command ninja"
 	"genromfs:command genromfs"
 	# NuttX apps unpacks and patches the pinned Dropbear archive.
+	"curl:command curl"
 	"unzip:command unzip"
 	"patch:command patch"
 	"kconfig-frontends-nox:command kconfig-tweak"
