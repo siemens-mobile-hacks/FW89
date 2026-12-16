@@ -35,7 +35,11 @@ stereo or mono to more channels, then the file's default track.
   writes the sound packets into a ring, framed as the files audiod already plays (ADTS, MP3
   frames, AMR storage frames, or WAV for the PCM the engine decodes), and audiod plays it as its
   current track. Volume, EQ, routing, the headset and calls are audiod's as for music; the file
-  is read once.
+  is read once. The engine hands ready sound packets straight to the decoder or
+  feed. AAC header and payload enter the ring together. If the feed is full, the
+  packet stays queued for retry. The engine stages PCM separately because one
+  packet can produce multiple decoded blocks. It marks the end only after both
+  the queue and any staged PCM drain.
 - **The engine's own sound decoders** (`services/video/src/pcm.c`) are integer ones, as the
   ARM926 has no FPU: Opus through libopus's fixed-point decoder (`third_party/codecs/opus`),
   Vorbis through Tremor (audiod's), FLAC and AC-3 (`ac3_fixed`) through FFmpeg. AAC is always
@@ -1158,6 +1162,24 @@ UI frames for 160 × 120 MPEG-4 from 250 to 259 but late drops rose from
 6 to 22. Waiting up to 10 or 20 ms to let the UI take an unclaimed frame
 gave 240 and 248 UI frames. Scaling before waiting for presentation gave
 242. None of these scheduling changes was retained.
+
+**Direct sound packets.** Counts from the host player with an allocation
+counter at the sound queue. With 12 s of MPEG-4 at 160 × 120, 15 fps, the
+44.1 kHz AAC streams at 64 kbit/s mono and 128 kbit/s stereo each avoided
+517 of 518 AVPacket allocations. The stereo stream passed 193,699 bytes
+straight to the feed. The 128 kbit/s stereo MP3 AVI avoided 460 of 461
+allocations and passed 192,262 bytes directly. The staging buffers for
+AAC (4,103 bytes) and MP3 (4,513 bytes) disappeared. The three-second
+AMR and PCM sync tests avoided all 150 and 130 queue allocations respectively.
+PCM kept its 6,144-byte staging buffer. The five captured WAVs matched
+byte for byte with zero underruns.
+
+A single-frame MKV with four seconds of 320 kbit/s MP3 fills the 128 KiB
+ring before playback. Previously the player signalled end of input to
+audiod with packets still queued, cutting the audio off at 144,000 samples
+per channel (3.27 s). Waiting to send the remaining 31 packets produced
+178,560 samples (4.05 s with padding). The regression test checks duration,
+sound and underruns.
 
 **Remaining opportunities, in order.**
 
