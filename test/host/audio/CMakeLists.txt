@@ -66,7 +66,7 @@ set(FW89_AUDIO_ENV
 	"FW89_ROOT=${FW89_ROOT}"
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99"
 	"UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
-if(FW89_AMR_REF_FOUND)
+if(TARGET PkgConfig::FW89_AMR_REF)
 	add_executable(amrtool amrtool.c)
 	target_link_libraries(amrtool PRIVATE PkgConfig::FW89_AMR_REF)
 	list(APPEND FW89_AUDIO_ENV "AMRTOOL=$<TARGET_FILE:amrtool>")
