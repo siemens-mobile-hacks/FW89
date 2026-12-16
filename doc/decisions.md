@@ -2477,9 +2477,11 @@ across jumps. The every-frame mode still decodes all pictures.
 for HEVC. For HEVC and H.264, drain a newly selected key if the measured
 cost of filling the reorder buffer would consume a whole short GOP or the
 500 ms lead budget. Keep the two-second key-interval limit for draining.
-For H.264 with at least two reordered pictures, allow one additional
-packet when both decodes fit the key deadline, and recheck after decoding
-the key. Resume only at the next key after draining. See [video.md](video.md#speed).
+For H.264 with at least two reordered pictures, allow additional packets
+while the estimated work fits the key deadline. Recheck after every packet.
+After abandoning a prediction chain with at least one second between keys,
+allow up to 850 ms of lead to restart if reordering alone needs 500 ms.
+Resume only at the next key after draining. See [video.md](video.md#speed).
 
 *Other codecs, 2026-12-16.* Apply the sustained overload rule for MPEG-4
 to DivX 3, MS MPEG-4 v2, H.263, Sorenson and Theora. MPEG-1 with B-frames

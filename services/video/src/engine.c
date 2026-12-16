@@ -65,7 +65,9 @@
 #define KEYS_ONLY_MS  1000 /* this late: key frames only, if they come often enough */
 #define KEY_GAP_MS    2000
 #define KEY_LOOKAHEAD  16 /* packets to search for a key frame when falling behind */
-#define KEY_LEAD_MS   500 /* limit on how early to start decoding the next key frame */
+#define KEY_LEAD_MS   500 /* usual limit on how early to start decoding a key */
+#define RESTART_MS    850 /* after abandoning an expensive H.264 prediction chain */
+#define RESTART_PKTS   28 /* enough for the longer lead at 30 fps */
 #define NONREF_MS      20 /* enable FFmpeg's non-reference discard */
 #define ON_TIME_N     12 /* frames on time before the decoder skips less */
 #define RESERVE       (1536 * 1024) /* memory left free after the estimate ("Video too large") */
@@ -171,7 +173,7 @@ struct video {
 	bool cpu_held;
 	int64_t late_ms;           /* the last decoded frame's lateness */
 	int64_t decode_t, decode_ms; /* start and smoothed cost per decoded picture */
-	bool drain_next; /* one reference packet fits before releasing a delayed H.264 key */
+	int64_t drain_deadline; /* latest time to release a delayed H.264 key, or zero */
 	bool key_pending; /* waiting for the first output after a jump */
 	int64_t key_ms, key_gap; /* the last key frame read, the gap before it (-1 unknown) */
 	/* Streams without presentation times (AVI): the decoder's guess trails by its reorder
@@ -984,6 +986,13 @@ static bool pace_by_clock(const struct video *v) {
 	       v->overloaded;
 }
 
+/* After abandoning the previous GOP, use otherwise idle time to decode
+   the next key and its references while waiting to restart. */
+static bool early_restart(const struct video *v) {
+	return v->lag == 3 && v->vc->codec_id == AV_CODEC_ID_H264 && v->vc->has_b_frames >= 2 &&
+	       v->decode_ms * (1 + v->vc->has_b_frames) >= KEY_LEAD_MS;
+}
+
 static bool want_more(struct video *v) {
 	if (v->eof)
 		return false;
@@ -994,7 +1003,8 @@ static bool want_more(struct video *v) {
 		return true;
 	/* With no sound to feed, two packets can hide a key frame already due.
 	   Look farther ahead only while skipping the loop filter. */
-	if (v->lag >= 2 && v->vq.n < KEY_LOOKAHEAD && pace_by_clock(v))
+	unsigned lookahead = early_restart(v) ? RESTART_PKTS : KEY_LOOKAHEAD;
+	if (v->lag >= 2 && v->vq.n < lookahead && pace_by_clock(v))
 		return true;
 	if (v->a.kind == A_NONE || v->a.failed)
 		return false;
@@ -1216,7 +1226,9 @@ static bool catch_up(struct video *v) {
 		   so we do not wait an extra frame for every jump. */
 		bool extra = v->lag == 2 && v->vc->codec_id != AV_CODEC_ID_MJPEG;
 		lead = v->decode_ms * (1 + v->vc->has_b_frames + extra);
-		if (lead > KEY_LEAD_MS)
+		if (early_restart(v) && v->key_gap >= 2 * KEY_LEAD_MS)
+			lead = RESTART_MS;
+		else if (lead > KEY_LEAD_MS)
 			lead = KEY_LEAD_MS;
 	}
 	unsigned int k = 0;
@@ -1471,16 +1483,15 @@ static void step(struct video *v) {
 	                 v->vc->has_b_frames && keys_often(v) &&
 	                 (v->vc->codec_id == AV_CODEC_ID_HEVC || v->vc->codec_id == AV_CODEC_ID_H264) &&
 	                 v->decode_ms * (1 + v->vc->has_b_frames) >= budget;
-	/* If the key and the following packet both fit, preserve that packet's
-	   prediction chain and drain both pictures in presentation order. Budget
-	   half the normal lateness tolerance for variation in decode time. */
-	bool finish = v->drain_next;
-	v->drain_next = false;
-	int64_t deadline = -1;
-	if (drain_key && v->vc->codec_id == AV_CODEC_ID_H264 && v->vc->has_b_frames >= 2 &&
-	        v->vq.n && !(v->vq.p[v->vq.head]->flags & AV_PKT_FLAG_KEY)) {
+	/* Reserve enough time for the key and a following reference. FFmpeg
+	   outputs the short sequence in presentation order when drained. */
+	int64_t deadline = v->drain_deadline;
+	bool finish = deadline > 0;
+	v->drain_deadline = 0;
+	if (drain_key && v->vc->codec_id == AV_CODEC_ID_H264 && v->vc->has_b_frames >= 2) {
 		int64_t key = ts_ms(v, v->vs, p->pts);
-		if (key >= 0 && key + DROP_MS / 2 - clock_now(v) >= 2 * v->decode_ms)
+		if (key >= 0 && key < INT64_MAX - DROP_MS &&
+		        key + DROP_MS / 2 - clock_now(v) >= 2 * v->decode_ms)
 			deadline = key + DROP_MS / 2;
 	}
 	int r = avcodec_send_packet(v->vc, p);
@@ -1492,8 +1503,12 @@ static void step(struct video *v) {
 		return;
 	}
 	receive(v);
-	if (deadline >= 0 && v->key_pending && deadline - clock_now(v) >= v->decode_ms) {
-		v->drain_next = true;
+	/* Recheck after each packet. If too much of a picture's estimated cost
+	   remains deferred until output, drain now instead of queuing more. */
+	if (deadline && v->key_pending && deadline - clock_now(v) >= v->decode_ms &&
+	        (!finish || now_ms() - v->decode_t + DROP_MS >= v->decode_ms) &&
+	        v->vq.n && !(v->vq.p[v->vq.head]->flags & AV_PKT_FLAG_KEY)) {
+		v->drain_deadline = deadline;
 	} else if ((finish || (drain_key && v->key_pending)) && avcodec_send_packet(v->vc, NULL) >= 0) {
 		receive(v);
 		avcodec_flush_buffers(v->vc);
@@ -1560,10 +1575,10 @@ static void do_seek(struct video *v, uint32_t ms) {
 	v->sclk_valid = v->aclk_valid = false;
 	v->last_show_t = 0;
 	v->errors = 0;
-	v->key_ms = -1;
+	v->key_ms = v->key_gap = -1;
 	v->decode_t = v->decode_ms = 0;
 	v->overloaded = false;
-	v->drain_next = false;
+	v->drain_deadline = 0;
 	v->key_pending = false;
 	v->late_ms = 0;
 	set_lag(v, 0);

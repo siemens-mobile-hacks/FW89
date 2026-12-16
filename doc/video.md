@@ -161,7 +161,9 @@ A seek clears the measurements and restores the starting policy.
    The engine smooths packet decode times with a quarter of each new measurement and allows
    for the decoder's reorder depth. When already skipping the loop filter, it budgets another
    decode to avoid missing a key by starting the current packet. MJPEG needs just
-   one decode per picture and can switch packets without flushing the decoder. The lead is capped at 500 ms.
+   one decode per picture and can switch packets without flushing the decoder. The usual
+   lead cap is 500 ms. While waiting for a restart, heavily overloaded H.264
+   can start up to 850 ms early with keys at least one second apart.
    The engine waits for presentation time before displaying an early picture.
    While skipping the loop filter it tries to keep 16 video packets queued within the
    existing byte and packet caps. A silent clip would otherwise have just two packets
@@ -174,7 +176,7 @@ A seek clears the measurements and restores the starting policy.
    interval was at most two seconds and the estimated time to decode the key
    and its reorder depth reaches that interval or the 500 ms lead cap, drain
    the pending key. For H.264 with a reorder depth of at least two, include
-   one queued non-key packet if both decodes fit before the key's deadline.
+   queued non-key packets while the estimated work fits the key's deadline.
    Discard the drained decoder's references and wait for the next key before
    retrying. Every-frame mode bypasses this policy.
 
@@ -787,6 +789,43 @@ test adds 210 ms per picture and checks for useful intermediate pictures,
 increasing timestamps, bounded lateness against played sound and no audio
 underruns. Allowing another packet in HEVC slowed the QVGA AAC example
 to 1.01 fps, so the new behavior applies only to H.264.
+
+**Longer lead while waiting for a restart.** In keys-only mode the previous
+prediction chain is already abandoned. For H.264 with at least two reordered
+pictures and an estimated reorder cost of 500 ms or more, look ahead up to
+28 packets within the existing byte and packet limits. When the last key
+interval was at least one second, start up to 850 ms early. Keep the
+two-second limit for intentionally draining a short sequence. The decoder
+may now have time for a third picture. Recheck the deadline after each
+packet and stop extending the sequence when a submission takes more than
+120 ms less than the estimated picture cost. This allows for deferred work
+at output. Without that check the host's 210 ms test decoded 18 pictures
+while showing only 11. The guarded version passes the original upper bound
+of 14 decodes. A seek clears the deadline and previous key interval.
+
+Same clips, order and EL71 timing as the preceding table. Counts on the
+build with the longer lead follow. The 220 kbit/s clip showed one fewer
+picture in this run, and its late drops increased from 12 to 18. A separate
+trial of the guard gave 34 shown pictures on that clip.
+
+| Camera clip | Shown / decoded | Late drops | Skipped packets | Shown/s |
+| --- | ---: | ---: | ---: | ---: |
+| GOP 12 | 53/53 | 0 | 320 | 3.55 |
+| GOP 25 | 36/41 | 5 | 324 | 2.41 |
+| GOP 50 | 22/23 | 1 | 349 | 1.47 |
+| 220 kbit/s | 31/49 | 18 | 282 | 2.07 |
+| Baseline | 41/72 | 31 | 302 | 2.76 |
+| Start at 45 s | 36/40 | 4 | 325 | 2.41 |
+
+All six 15 s tones were continuous in 20 ms windows. In separate runs logging
+the player's presentation clock after each picture, the GOP 25 and 45 s
+offset clips showed strictly increasing timestamps. The first pictures
+arrived 702 and 642 ms late. Subsequent median lateness was 15 and 16 ms,
+with maxima of 245 and 208 ms. The longest gaps between presentations were
+0.99 and 1.47 s. Logging changes the timing. A 1,000 ms lead gave similar
+results to 850 ms and would start work earlier still. On the original
+10 s key-interval MVI, the longer lookahead gave four pictures instead
+of three. The stress run showed 14 of 16 with the whole 8 s tone.
 
 **H.264 decoder experiments on 96f74527.** In the 380 kbit/s Baseline
 camera run, PC samples included 9.0% in the CAVLC macroblock decoder,
