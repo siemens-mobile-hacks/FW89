@@ -300,6 +300,39 @@ remains unverified.
   group 2 selects that bit plus 16, and group 15 accepts a nonzero
   mask. Other groups fail without the wildcard.
 
+## Dedicated monitor timing on EL71
+
+In the SE89 image, `l1_select_dedicated_schedules` (A0BADC94) selects by
+channel type at +1A, subchannel at +1C and timeslot at +1D.
+`l1_run_active_frame_schedules` (A0B1A998) and `l1_run_frame_schedule`
+(A0B1AA48) index halfword schedules using the period at +8, phase at
++12 and counter referenced at +16. The sequence list at A0C7F4E0 indexes
+handlers at A0C7E2B4. The following positions are relative to the shifted
+schedule counter. They are **not** raw air frame numbers.
+
+| Channel | Prepare / collect schedules | Period | Phase source | Positions without prepare | Positions without collect |
+|---|---|---|---|---|---|
+| SDCCH/4 | A0C7FCF0 / A0C7FC24 | 102 | A0CB9868 by subchannel, 4 apart within each half | 1–15 | 3–17 |
+| SDCCH/8 | A0C7FE88 / A0C7FDBC | 102 | A0CB9870 by subchannel, 4 apart within each half | 86–100 | 88–101 and 0 |
+| TCH/F | A0C804F2 / A0C80422 | 104 | A0CB9860, 13 times TN | 23–24 modulo 26 | 25 and 0 modulo 26 |
+
+Handler AC, `l1_prepare_dedicated_monitor` (A0B1DD1E), calls
+`l1_tag_monitor_two_frames_ahead` (A0B1DDD4). The due frame is the
+counter at A8F1CABA plus two modulo 52. Its low two bits select one of
+four 18-byte records at A8F1CA10. Offset +16 holds the due frame.
+A0B1D476 selects a measurement through A0B1CEA4. A0B1DDC0 publishes
+channel and gain with result slot zero at +12.
+
+Handler A9, `l1_collect_dedicated_monitor` (A0B1DD4C), selects by the
+current counter's low two bits. `l1_consume_tagged_monitor` (A0B1D99A)
+reads the slot via A0B2074A only on a matching tag, checks freshness via
+A0B20726, converts a fresh sample via A0BB4CD8 and invalidates the tag
+with FFFF. Slot zero shares word 192 with the frame handshake. An
+unconditional acknowledgement before collection would discard the fresh
+sample. Neither schedule handler establishes that it is safe to enable
+DSP monitor writes throughout an uplink block (see
+[DSP facts 14, 22 and 29](gsm-l1-dsp.md)).
+
 ## Open questions
 
 1. Decoder codes 21 and 22 and triggers 48 and 49 in the transmit window (fact 17): probably the
