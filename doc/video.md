@@ -1042,6 +1042,39 @@ On a separate 160 × 120 SMPTE bars clip, the entire 240 × 320 screenshot
 after hiding the controls was identical with and without direct RGB.
 Pausing to restore the controls left the center of the bars unchanged.
 
+**3:2 enlargement.** At 160 × 120 to 240 × 180, centered nearest-neighbor
+sampling selects 0, 1, 1 then 2, 3, 3 on each axis. For unrotated 4:2:0
+read one 2 × 2 square and a chroma pair, convert four pixels and write
+the resulting 3 × 3 square. No extra frame or table is required. The
+EL71 debug text grew by 1,216 bytes. No static RAM was added.
+
+A standalone ARM926 run on qemu-arm traced executed instructions for
+a tightly packed zero-filled frame with a simple word copy for repeated
+rows. Subtract mapping alone to obtain 1,196,800 → 449,175 instructions
+for RGB565 and 383,438 → 126,790 for VUY. This excludes memory wait states
+and panel transfer. A sanitizer comparison of both paths against the
+previous scaler matched in 240 cases including negative strides, RGB
+offsets and padding. The host video.vuy test also covers the 160 × 90 and
+88 × 72 inputs and an odd-width full-range result with reversed rows.
+
+Same EL71 timing as the Motion JPEG tests. Use 10 s of testsrc2 at
+160 × 120. For MPEG-4 and H.264 use 210 kbit/s, one thread, no B-frames,
+GOP 12 and mono AAC at 80 kbit/s. Frame rates are the engine and UI
+summaries. The comparison includes direct Motion JPEG presentation.
+
+| Clip | Engine fps before → after | UI fps before → after |
+| --- | ---: | ---: |
+| MJPEG 25 fps and PCM | 16.21 → 22.10 | 14.30 → 20.18 |
+| MPEG-4 30 fps and AAC | 26.90 → 28.77 | 23.05 → 25.05 |
+| H.264 25 fps and AAC | 17.40 → 19.54 | 17.40 → 19.44 |
+
+All three 10 s tones were continuous in 20 ms windows. The SMPTE bars
+image matched the original at every video pixel, including when the
+controls came back. Only a digit in the status bar differed across the
+full screenshots. In a separate eight-clip run the two MPEG-4 controls
+at 176 × 144 and 240 × 180 varied from 24.87 to 24.37 and 25.08 to 24.87
+UI fps respectively. Neither uses the 3:2 conversion.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
