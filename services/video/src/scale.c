@@ -281,8 +281,15 @@ static bool three_halves(const struct vscale_map *m) {
 	       2 * m->dh == 3 * m->sh;
 }
 
-static inline void expand_420(const struct vscale_src *restrict s,
-        void *restrict dst, int stride, bool vuy) {
+static bool native_420(const struct vscale_map *m) {
+	return !m->turns && m->cx == 1 && m->cy == 1 && m->dw == m->sw &&
+	       m->dh == m->sh && !((m->sw | m->sh) & 1);
+}
+
+/* One chroma pair per 2 x 2 source square. At native size write its
+ * four pixels directly. For 3:2 repeat the right column and bottom row. */
+static inline void square_420(const struct vscale_src *restrict s,
+        void *restrict dst, int stride, bool vuy, int step) {
 	const struct ctab *c = &tabs[s->full_range ? 1 : 0];
 	for (int y = 0; y < s->h / 2; y++) {
 		const uint8_t *a = s->y + 2 * y * s->y_stride;
@@ -290,26 +297,34 @@ static inline void expand_420(const struct vscale_src *restrict s,
 		const uint8_t *pu = s->u + y * s->c_stride;
 		const uint8_t *pv = s->v + y * s->c_stride;
 		for (int i = 0; i < s->w / 2; i++) {
-			size_t j = 3 * ((size_t)y * stride + i);
+			size_t j = step * ((size_t)y * stride + i);
 			unsigned u = pu[i], v = pv[i];
 			if (vuy) {
 				uint32_t uv = u << 8 | v;
 				uint32_t *o = (uint32_t *)dst + j;
 				o[0] = a[2 * i] << 16 | uv;
-				o[1] = o[2] = a[2 * i + 1] << 16 | uv;
-				o[stride] = o[2 * stride] = b[2 * i] << 16 | uv;
-				o[stride + 1] = o[stride + 2] = o[2 * stride + 1] = o[2 * stride + 2] =
-				        b[2 * i + 1] << 16 | uv;
+				o[1] = a[2 * i + 1] << 16 | uv;
+				o[stride] = b[2 * i] << 16 | uv;
+				o[stride + 1] = b[2 * i + 1] << 16 | uv;
+				if (step == 3) {
+					o[2] = o[1];
+					o[2 * stride] = o[stride];
+					o[stride + 2] = o[2 * stride + 1] = o[2 * stride + 2] = o[stride + 1];
+				}
 			} else {
 				const uint16_t *red = clamp_r + CLAMP_OFF + c->vr[v];
 				const uint16_t *green = clamp_g + CLAMP_OFF - c->ug[u] - c->vg[v];
 				const uint16_t *blue = clamp_b + CLAMP_OFF + c->ub[u];
 				uint16_t *o = (uint16_t *)dst + j;
 				o[0] = rgb565(c->y[a[2 * i]], red, green, blue);
-				o[1] = o[2] = rgb565(c->y[a[2 * i + 1]], red, green, blue);
-				o[stride] = o[2 * stride] = rgb565(c->y[b[2 * i]], red, green, blue);
-				o[stride + 1] = o[stride + 2] = o[2 * stride + 1] = o[2 * stride + 2] =
-				        rgb565(c->y[b[2 * i + 1]], red, green, blue);
+				o[1] = rgb565(c->y[a[2 * i + 1]], red, green, blue);
+				o[stride] = rgb565(c->y[b[2 * i]], red, green, blue);
+				o[stride + 1] = rgb565(c->y[b[2 * i + 1]], red, green, blue);
+				if (step == 3) {
+					o[2] = o[1];
+					o[2 * stride] = o[stride];
+					o[stride + 2] = o[2 * stride + 1] = o[2 * stride + 2] = o[stride + 1];
+				}
 			}
 		}
 	}
@@ -317,7 +332,11 @@ static inline void expand_420(const struct vscale_src *restrict s,
 
 void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
 	if (three_halves(m)) {
-		expand_420(s, dst, stride, false);
+		square_420(s, dst, stride, false, 3);
+		return;
+	}
+	if (native_420(m)) {
+		square_420(s, dst, stride, false, 2);
 		return;
 	}
 	if (!(stride & 1) && !((uintptr_t)dst & 3)) {
@@ -379,7 +398,11 @@ void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t
 void vscale_run_vuy(
         const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride) {
 	if (three_halves(m)) {
-		expand_420(s, dst, stride, true);
+		square_420(s, dst, stride, true, 3);
+		return;
+	}
+	if (native_420(m)) {
+		square_420(s, dst, stride, true, 2);
 		return;
 	}
 	if (turn_420(m)) {

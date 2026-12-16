@@ -1075,6 +1075,26 @@ full screenshots. In a separate eight-clip run the two MPEG-4 controls
 at 176 × 144 and 240 × 180 varied from 24.87 to 24.37 and 25.08 to 24.87
 UI fps respectively. Neither uses the 3:2 conversion.
 
+**Native 4:2:0.** At even source dimensions and without scaling or
+rotation, process the same 2 × 2 source squares without duplicating the
+bottom row and right column. On full-range 240 × 180 Motion JPEG the
+RGB scaler accounted for 13.5% of 8,014 PC samples before this change.
+On the ARM926 harness above, RGB565 at this size took 1,611,064 →
+953,906 instructions and VUY took 269,521 → 250,550. Both the native and
+3:2 conversions matched the previous scaler in the 240 sanitizer cases.
+
+Same EL71 timing and 10 s clips as above at 240 × 180, increasing Motion
+JPEG to 30 fps. All three tones remained continuous in 20 ms windows.
+
+| Clip | Engine fps before → after | UI fps before → after |
+| --- | ---: | ---: |
+| MJPEG and PCM | 18.35 → 20.89 | 16.94 → 19.37 |
+| MPEG-4 and AAC | 24.92 → 26.59 | 23.60 → 24.37 |
+| H.264 and AAC | 12.90 → 14.01 | 12.90 → 14.01 |
+
+The silent 25 fps Motion JPEG control gave 22.67 → 22.49 UI fps. A
+cheaper conversion does not always produce more panel updates.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
