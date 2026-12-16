@@ -458,6 +458,68 @@ emulator's default mode is faster than the phone's memory.
 **Cost:** about 9.8 KiB of ARM code (gfx.c, gfx_kni.c; lodepng was linked already), no RAM
 besides the inflated IDAT of the PNG being decoded (freed after).
 
+### EL71 with memory timing, December 2026
+
+The largest gains came from copying the MIDlet's ARGB frame and rasterizing shapes.
+In the first baseline run, 455 PC samples put 9.7% in `memcpy`, 9.5% in `gfx_blit`
+and 5.3% in `gfx_triangle`. In Caveman, 272 of 2,000 PC samples (13.6%) landed
+in `memcpy`. The changes are shared by the other boards.
+
+- `java_frame_write` copies contiguous full rows together. A fixed eight-pixel copy
+  from word-aligned buffers lets GCC use ARM multiple-register transfers. Clipped
+  windows and padded rows still use their own strides and a scalar tail. The UI
+  hold, dirty rectangle and panel transfer are unchanged.
+- Triangles with coordinates in [-8192, 8192] find both ends of each scan line
+  with integer arithmetic, including exact half-pixel crossings. Full ellipses up
+  to 1024 by 1024 use squared distances at doubled pixel centres for the outer
+  edge and the one-pixel outline. Larger shapes and partial arcs keep their
+  floating-point paths.
+- Contiguous opaque RGB blits load four pixels at a time. Self-copies keep
+  left-to-right order. Alpha blending and transformed strides are unchanged.
+
+Run `python test/emu/java_bench.py --board el71 --timing memory --profile 1500`.
+The emulator passed `PMB887X_MEMORY_TIMING=1` to QEMU (verified in its environment).
+The table gives median guest milliseconds from three alternating pairs of debug
+runs on the merged build at `acdc5f5f` and the same firmware relinked with the two
+Java C files changed. The timer ticks every 10 ms. All six runs passed the scene
+hash (`3781214b`) and PNG checks.
+
+| bench.jar | Before (ms) | After (ms) |
+|---|---:|---:|
+| strings | 250 | 410 |
+| png | 110 | 180 |
+| image-opaque | 200 | 210 |
+| rgb | 90 | 60 |
+| triangles | 1140 | 70 |
+| arcs | 140 | 10 |
+| frames | 1370 | 960 |
+| total | 4840 | 3460 |
+
+Total time fell 28.5%. Runs ranged from 4690 to 4900 ms before and 3440 to 3620 ms after.
+
+Strings and PNG were slower in this comparison. Neither routine changed and
+these runs alone cannot explain the regression. In the first optimized run
+(429 samples), `memcpy` fell to 1.9% and `gfx_blit` led at 10.5%.
+
+For a game, append `--jar game.jar --profile-after 8 --shot-after 30` to skip
+the first eight wall-clock seconds of loading. Screenshots and PC sampling
+share the monitor. For the game measurements below, launch each local JAR
+with `fw89 j2me run`, wait eight seconds and press centre three times two
+seconds apart. Run `fw89 gfx-stats reset`, sample 2,000 PCs at 5 ms intervals
+through the monitor and read `fw89 gfx-stats`. The game files are external.
+The first twelve SHA-256 digits identify each build.
+
+| Game | SHA-256 prefix | java_write before → after (ms) | Frames/s before → after |
+|---|---|---:|---:|
+| Caveman 1.0.3 | `78d0a16c5bbf` | 13.850 → 3.569 | 9.5 → 10.9 |
+| Underworld Vampires Night 1.8.4 (menu) | `4847c4c4503c` | 14.615 → 3.626 | 12.6 → 13.6 |
+| shooter 1.0 | `775a3a910490` | 14.258 → 3.550 | 4.8 → 4.7 |
+
+`java_write` is the mean time per published rectangle. The UI can combine several
+writes into one displayed frame. Window frame rates include the game's own pacing
+and the panel transfer. These are single short runs, so small frame-rate differences
+are inconclusive. No hardware measurements were taken.
+
 ### The dynamic compiler (D80)
 
 phoneME's compiler turns often-run methods into ARM code inside the Java heap (its compiler
