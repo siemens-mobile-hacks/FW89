@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: MIT */
+/* Compute each signed product directly instead of combining 16-bit halves. */
+#include <stdint.h>
+
+#include "audiod/aac_dsp.h"
+
+static unsigned count, refuse;
+
+static int32_t normalize(int32_t v, int shift) {
+	return shift < 0 ? v >> 1 : (int32_t)((uint32_t)v << shift);
+}
+
+static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift) {
+	count++;
+	for (int i = 0; i < 512; i++) {
+		if (i == 80 && refuse && count % refuse == 0)
+			return -1;
+		int64_t x = normalize(data[2 * i], shift);
+		int64_t y = normalize(data[1023 - 2 * i], shift);
+		int16_t c = (int16_t)(twiddle[i] >> 16);
+		int16_t s = (int16_t)twiddle[i];
+		out[2 * i] = (int32_t)((y * c >> 16) + (-x * s >> 16));
+		out[2 * i + 1] = (int32_t)(-((x * c >> 16) + (y * s >> 16)));
+	}
+	return 0;
+}
+
+void aacmodel_init(unsigned refuse_every) {
+	refuse = refuse_every;
+	dec_aac_dsp_init(rotate);
+	dec_register(&dec_backend_aac_dsp);
+	dec_register(&dec_backend_m4a_dsp);
+}
+
+unsigned aacmodel_count(void) {
+	return count;
+}

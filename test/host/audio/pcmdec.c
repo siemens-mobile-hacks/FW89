@@ -10,6 +10,7 @@
  *   -p N      play N frames;  -s MS  seek to MS. Applied in order; then the rest is played.
  *   -q        don't play the rest after the last -p/-s
  *   -b NAME   open with that backend only ("dr_flac", "flac-dsp", ...)
+ *   -A N      (host) AAC pre-rotation model, refusing every Nth transform (0: never)
  *   -M N      (host) use the MP3 window model, falling back every Nth granule (0: never)
  *   -D N      (host build) register "flac-dsp" with the C model of the DSP decoder
  *             (flacmodel.c), refusing every Nth frame (0: none) so that dr_flac takes those
@@ -26,6 +27,10 @@
 
 #include "audiod/decoder.h"
 #include "memcount.h"
+#ifdef PCMDEC_AAC_MODEL
+void aacmodel_init(unsigned refuse_every);
+unsigned aacmodel_count(void);
+#endif
 #ifdef PCMDEC_MP3_MODEL
 void mp3model_init(unsigned refuse_every);
 unsigned mp3model_count(void);
@@ -126,6 +131,10 @@ int main(int argc, char **argv) {
 	const char *outpath = NULL, *path = NULL, *backend = NULL;
 	size_t chunk = 1152;
 	bool mem = false, rest = true;
+#ifdef PCMDEC_AAC_MODEL
+	bool aac_model = false;
+	unsigned aac_refuse = 0;
+#endif
 #ifdef PCMDEC_MP3_MODEL
 	bool mp3_model = false;
 	unsigned refuse = 0;
@@ -137,13 +146,18 @@ int main(int argc, char **argv) {
 
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i];
-		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbDM", a[1]) && i + 1 < argc) {
+		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbDMA", a[1]) && i + 1 < argc) {
 			const char *v = argv[++i];
 			if (a[1] == 'o')
 				outpath = v;
 			else if (a[1] == 'b')
 				backend = v;
-			else if (a[1] == 'M') {
+			else if (a[1] == 'A') {
+#ifdef PCMDEC_AAC_MODEL
+				aac_model = true;
+				aac_refuse = (unsigned)strtoul(v, NULL, 0);
+#endif
+			} else if (a[1] == 'M') {
 #ifdef PCMDEC_MP3_MODEL
 				mp3_model = true;
 				refuse = (unsigned)strtoul(v, NULL, 0);
@@ -167,7 +181,7 @@ int main(int argc, char **argv) {
 	}
 	if (!path || chunk == 0 || chunk > MAX_CHUNK) {
 		fprintf(stderr, "usage: pcmdec [-m] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] [-b NAME] "
-		                "[-D N] [-M N] FILE\n");
+		                "[-D N] [-M N] [-A N] FILE\n");
 		return 2;
 	}
 #ifdef PCMDEC_MEM_ONLY
@@ -214,6 +228,10 @@ int main(int argc, char **argv) {
 	}
 
 	dec_register_arm();
+#ifdef PCMDEC_AAC_MODEL
+	if (aac_model)
+		aacmodel_init(aac_refuse);
+#endif
 #ifdef PCMDEC_MP3_MODEL
 	if (mp3_model)
 		mp3model_init(refuse);
@@ -270,6 +288,10 @@ int main(int argc, char **argv) {
 #ifdef PCMDEC_MP3_MODEL
 	if (mp3_model)
 		printf(", \"mp3_windows\": %u", mp3model_count());
+#endif
+#ifdef PCMDEC_AAC_MODEL
+	if (aac_model)
+		printf(", \"aac_rotations\": %u", aacmodel_count());
 #endif
 #ifdef PCMDEC_STACK_PAINT
 	printf(", \"stack\": %lu", (unsigned long)stack);
