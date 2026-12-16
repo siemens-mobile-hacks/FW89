@@ -128,14 +128,13 @@ Bound the wait and handle errors. Compare a known pattern with CPU output
 and measure CPU occupancy separately from elapsed time. The serial wire
 time still applies to DMA. These observations cover S66 only.
 
-## RAM UI transfer timing
+## RAM UI
 
 Emulator S66 at 26 MHz, fixed nine-item diagnostic launcher, no animation.
-Compare `88986c32` to the serial DIF polling change, a single 46,464-byte
-screen-sized partial-render buffer, stable scrollbar layer, four-pixel
-RGB565 thumbnail averaging and launcher tile reuse. The app build uses
-the same buffer and launcher code with a different menu. Measure its
-timings separately.
+The RAM UI sends the screen by serial DIF polling into a single 46,464-byte
+screen-sized partial-render buffer, keeps the scrollbar layer stable,
+averages four-pixel RGB565 thumbnails and reuses launcher tiles. The app
+build uses the same buffer and launcher code with a different menu.
 
 Retained tiles belong to the current launcher only. The app table bounds
 their number. A list rebuild or screen teardown releases them. First wrap
