@@ -129,3 +129,10 @@ the reference PCM hashes for stereo 44.1 kHz and mono 16 kHz, with 160 and
 gaps, with purity 0.9965 on S75 and 0.9967 on S68. S75's stereo timing run
 took 1210 ms with the DSP and 280 ms on ARM. These figures include transfers
 and command waits. They are emulator results, not hardware speedups.
+
+With the paired kernel, both compact emulators again matched the two
+reference hashes. Each stereo decode ran 1,440 commands for 160 granules.
+S75 took 520 ms with DSP synthesis and 230 ms on ARM. S68 took 540 ms
+and 240 ms respectively. The captures measured 997 Hz with no gaps and
+minimum 20 ms purity of 0.9964 on S75 and 0.9965 on S68. As above, this
+used memory timing and GSM off.
