@@ -18,6 +18,8 @@ readonly APT_PACKAGES=(
 	"libnewlib-arm-none-eabi:file /usr/lib/arm-none-eabi/newlib/libc.a"
 	"g++:command g++"
 	"cmake:command cmake"
+	"pkg-config:command pkg-config"
+	"zlib1g-dev:file /usr/include/zlib.h" # JNI bridge for the M3G host test
 	"ninja-build:command ninja"
 	"genromfs:command genromfs"
 	"kconfig-frontends-nox:command kconfig-tweak"
