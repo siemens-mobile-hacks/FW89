@@ -68,3 +68,18 @@ destination. A09BE7B8 (`ccala_indicate_call_in_mpty`) uses 8 and
 notification 0x14. Its trace A0C52624 identifies `E_SSN_CALL_IN_MPTY`.
 These indications cannot substitute for a second incoming SETUP or a
 network confirmation of a conference request.
+
+### Emergency number recognition
+
+EL71 `ccala_check_exact_112_and_notify` at A09C1E0A gets the dialled
+number through A0CE605A and A09375D4, unpacks the number and compares
+the whole result at A09C1E32 with the digits 112 at A09C20D0. A match
+sets bit 3 at A8EB7A0A and bit 16 at A8EB829C, clears A8EB7A14 and
+calls A0CE58D0 with zero. Both paths notify 0x4211 with 0x6023.
+This establishes a special case for 112. It leaves the full list and
+the conditions for limited service unresolved.
+
+[ETSI TS 122 101, page 31](https://www.etsi.org/deliver/etsi_TS/122100_122199/122101/19.03.00_60/ts_122101v190300p.pdf#page=31)
+requires both 112 and 911 in the device. The pinned Layer23
+`mnccms.c` selects emergency setup via the internal token `emerg`.
+Only convert at the MNCC boundary so the user still sees the digits.
