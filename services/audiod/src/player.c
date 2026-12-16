@@ -116,6 +116,9 @@ struct player {
 	struct audiod_eq eq;
 	struct audiod_beep_gen beep;
 	int beep_req; /* a beep's id and level, a tone's value | BEEP_REQ_TONE, -1 for none */
+	bool srt_pending; /* an SRT request waits for the output thread */
+	uint32_t srt_req;  /* AUDIOD_SRT()'s value; 0 stops the tone */
+	bool srt_on;       /* a tone plays: the next playback stops it first */
 	int16_t *blk;
 	size_t blk_cap;
 
@@ -627,10 +630,21 @@ static bool out_stop(struct player *p) {
 	return true;
 }
 
+static bool srt_stop(struct player *p) {
+	if (!p->srt_on)
+		return false;
+	pthread_mutex_unlock(&p->mu);
+	p->cfg.out->srt(p->cfg.out_ctx, 0);
+	pthread_mutex_lock(&p->mu);
+	p->srt_on = false;
+	return true;
+}
+
 static int out_start(struct player *p, unsigned int rate) {
 	int err;
 
 	out_stop(p);
+	srt_stop(p);
 	unsigned int output = p->output, step = p->vol.step;
 
 	p->vol_dirty = false;
@@ -767,6 +781,26 @@ static void *output_main(void *arg) {
 				pthread_cond_wait(&p->out_cv, &p->mu);
 			continue;
 		}
+		/* A stock SRT tone (doc/hw/srt.md): alone; nothing else plays meanwhile. */
+		if (p->srt_pending && p->cfg.out->srt) {
+			uint32_t value = p->srt_req;
+
+			p->srt_pending = false;
+			if (value && (p->state == AUDIOD_PLAYING || p->midi_on || p->beep_req >= 0 ||
+			              audiod_beep_active(&p->beep)))
+				continue; /* -EBUSY: player_srt() answers when nothing plays */
+			pthread_mutex_unlock(&p->mu);
+			int err = value ?
+			          p->cfg.out->srt(p->cfg.out_ctx, value | p->vol.step << 20) :
+			          p->cfg.out->srt(p->cfg.out_ctx, 0);
+			pthread_mutex_lock(&p->mu);
+			p->srt_on = value && err == 0;
+			if (err)
+				printf("audiod: srt %d\n", err);
+			continue;
+		}
+		if (p->beep_req >= 0)
+			srt_stop(p);
 		/* The phone's key click is the stock's: over anything that plays. */
 		if (p->beep_req >= 0 && !(p->beep_req & BEEP_REQ_TONE) &&
 		    (unsigned int)p->beep_req % 256u == AUDIOD_BEEP_KEY && p->cfg.out->key_click) {
@@ -1598,6 +1632,19 @@ int player_tone(struct player *p, uint32_t tone) {
 		return -EINVAL;
 	pthread_mutex_lock(&p->mu);
 	p->beep_req = (int)(tone | BEEP_REQ_TONE);
+	pthread_cond_broadcast(&p->out_cv);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int player_srt(struct player *p, uint32_t value) {
+	if (!p->cfg.out->srt)
+		return -ENOSYS;
+	if (value & ~(0xFFFFu | 0x3u << 16))
+		return -EINVAL;
+	pthread_mutex_lock(&p->mu);
+	p->srt_req = value;
+	p->srt_pending = true;
 	pthread_cond_broadcast(&p->out_cv);
 	pthread_mutex_unlock(&p->mu);
 	return 0;

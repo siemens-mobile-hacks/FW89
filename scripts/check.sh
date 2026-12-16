@@ -286,6 +286,9 @@ emu_tests() {
 	# D103: with key clicks on, every key press writes the stock's click to the PMIC's key-click
 	# generator (44 = 62, 46 = 67, 42 with bit 3), in the PMIC trace
 	emu_test key-click el71 '^(clicks|FAIL|PASS)' test/emu/key_click_test.py --no-build
+	# D105: the stock's SRT tones through audiod: the PMIC writes in the stock's order and at the
+	# stock's note lengths (doc/hw/srt.md), from the tone table the image takes from the base
+	emu_test srt el71 '^(srt|FAIL|PASS)' test/emu/srt_test.py --no-build
 	# Settings > Storage > Erase drives on the release image installed as the flasher kit does: the
 	# stock FFS, then one FW89 volume, each erased and mounted after a restart (key pauses: alone)
 	emu_test --alone erase-drives 'el71 s75 s68' '^(stock|cancel|erase|again|FAIL|PASS)' \

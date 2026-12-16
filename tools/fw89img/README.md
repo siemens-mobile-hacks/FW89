@@ -201,8 +201,8 @@ An entry:
 | Offset | Size | Contents |
 |---|---|---|
 | 0x00 | 16 | name, ASCII, NUL-padded (`dsp-stream`) |
-| 0x10 | 2 | type: 1 = DSP startup stream, 2 = MIDI bank, 3 = NTC table, 4 = audio script |
-| 0x12 | 2 | type-specific: the mask ROM revision (0x0801) for the DSP stream; the instrument table's length in 16-bit words for a MIDI bank; the number of points (110) for the NTC table; the script's version (its header word 0) for the audio script |
+| 0x10 | 2 | type: 1 = DSP startup stream, 2 = MIDI bank, 3 = NTC table, 4 = audio script, 5 = SRT tones (doc/hw/srt.md fact S2) |
+| 0x12 | 2 | type-specific: the mask ROM revision (0x0801) for the DSP stream; the instrument table's length in 16-bit words for a MIDI bank; the number of points (110) for the NTC table; the script's version (its header word 0) for the audio script; the number of tones (42) for the SRT tones |
 | 0x14 | 4 | offset of the blob from the region start, a multiple of 0x100 |
 | 0x18 | 4 | length in bytes |
 | 0x1C | 4 | address in the stock firmware it was copied from |

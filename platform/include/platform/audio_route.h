@@ -66,6 +66,21 @@ int audio_route_call(bool active);
  */
 int audio_route_key_click(void);
 
+/*
+ * A stock SRT tone (doc/hw/srt.md): the table the image carries in the stock region (0, *data and
+ * *size; else -ENOENT; the records are read with lib/srt's srt_record_at()), and the outputs the
+ * stock's player has, for audiod to give its srt_out: the PMIC's 0x40 and 0x42 through the
+ * script's write, the ringer on CAPCOM1 CC5 (hal/ringin.h; the MONO_CONTROL write with bit 2
+ * holds it, as the stock's PASIC does). The synthesizer and the motor have no binding.
+ */
+int audio_route_srt_table(const uint8_t **data, size_t *size);
+int audio_route_srt_gain_get(uint8_t *gain);
+int audio_route_srt_mono_get(uint8_t *mono);
+int audio_route_srt_gain_set(uint8_t gain);
+int audio_route_srt_mono_set(uint8_t mono);
+/* A ringer note's period (note x 1.024 ms) or silence for 0. */
+int audio_route_srt_ringer(unsigned int note);
+
 /* The PMIC gain code (low 6 bits of the gain register) the script gives a PCM user at a step on
  * an output, from a request run without side effects; HAL_PMIC_GAIN_MUTE when unknown. */
 uint8_t audio_route_gain(enum audio_output output, unsigned int step);

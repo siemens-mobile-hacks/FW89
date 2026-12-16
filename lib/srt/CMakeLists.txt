@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
-# lib/srt (doc/hw/srt.md): the tokenizer of the stock's SRT tone streams. POSIX only, no I/O; for
-# the host tests until FW89 has a player.
+# lib/srt (doc/hw/srt.md): the stock's SRT tone streams read and played as the stock does; no
+# I/O: a driven clock and output callbacks, so it runs on the host.
 add_library(fw89_srt STATIC
 	src/srt.c
 )

@@ -3385,10 +3385,35 @@ the backlight off as now.*
   [hw/srt.md](hw/srt.md)) changes the period per ringer note while it does. FW89's scripts only
   reach bit 2 in the call scenarios, so the line is silent today; the primitive is there for
   the SRT player.
-- **Not bit-exact:** the stock computes the prescaler and reload in capcom_pwm_compute_period
-  (A054D2AC) with the 8:1 input divider and bits 16 and 17 of CLC; their exact register result was
-  not reproduced. FW89 sets RMC = 1 and T0I = 10 (the stock's prescaler count), which gives the
-  same period in the emulator's timer model. `hal_ringin_note()` uses compare mode 3 with the match
-  in the middle of the period; the stock starts compare mode 0. Stock-unverified: whether mode 0
-  with that match gives the note's frequency or half of it.
-- **Testing:** compiled into the EL71 debug image; no test drives bit 2 in the emulator yet.
+- **Bit-exact since D105:** `hal_ringin_hold()` and `hal_ringin_note()` follow capcom_pwm_compute_period
+  (A054D2AC), capcom_pwm_set_duty (A054D9A0) and capcom_pwm_start_timer (A054D5C0) register for
+  register ([hw/srt.md](hw/srt.md) fact 22); the fixed prescaler 10 and compare mode 3 that this
+  decision first allowed are gone.
+- **Testing:** D105's emulator test plays SRT tones through it (the PMIC writes and the note
+  lengths); the PWM on CAPCOM1 CC5 itself is not traced by the emulator.
+
+## D105. The stock's SRT tones are played by a player written from the stock's
+
+*Agent, 2026-12-15: the user chose the full stock-faithful player over a reduced scope.*
+
+- **What:** `lib/srt` reads the stock's SRT tone streams and plays them as the stock's player
+  does ([hw/srt.md](hw/srt.md)): the parser's commands followed in one call, one to three voices,
+  the note lengths in the stock's ticks, the loops and the repeats, the three targets, the PMIC
+  writes in the stock's order, and a crescendo when a table is given. The outputs are callbacks,
+  so the player runs on the host. audiod plays one of the stock's own tones by number
+  (`AUDIOD_REQ_SRT`, D105's row in [audiod.md](audiod.md)), alone, on the ringer through
+  `hal/ringin.h`, with the PMIC's registers 0x40 and 0x42 through the route script's write. The
+  image carries the stock's table of 42 tones in the stock region (the entry `srt-tones`, type 5),
+  copied from the user's fullflash by shape and hash as the DSP stream and the audio script are.
+- **Why:** the stock's tones are the phone's own sounds, and its player's timing and register
+  sequence are the reference for "matching the stock firmware". A tokenizer that only reported the
+  commands could not play a tone.
+- **Not stock-faithful yet, and said so in the code and the doc:** the crescendo table (RAM in
+  the stock, not recovered: FW89 sets the gain at once), the DSP's command 7 (FW89 has no model
+  of the synthesizer's tone format: a tone for the DSP alone is silent), the vibration motor (no
+  driver), and the loader (the request names the tone by number). The ringer's pitch is as the
+  stock's arithmetic gives it and is only verifiable on a phone.
+- **Testing:** host tests of the parser and the player on synthetic streams and, with
+  `FW89_FULLFLASH_EL71`, on the 42 stock tones; an emulator test of the PMIC writes and the note
+  lengths (check.sh tier 4).
+

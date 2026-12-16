@@ -42,7 +42,8 @@ extern "C" {
  *   calls are reserved and answered -ENOTSUP in v1), OPTIONS (options), MIDI (midi: MIDI data
  *   as the current track, doc/audiod.md "MIDI"), MIDI_LEVEL (value: 0-100, the current MIDI
  *   track's level), FEED (feed: a stream another service writes as the current track,
- *   audiod/feed.h; the reply carries the state, whose track is the feed's).
+ *   audiod/feed.h; the reply carries the state, whose track is the feed's), SRT (value:
+ *   AUDIOD_SRT(), one of the stock's SRT tones on the ringer, doc/hw/srt.md; 0 stops it).
  * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
  * or started gaplessly), ERROR (error), END (end: a track played to its end).
  */
@@ -90,6 +91,14 @@ enum audiod_beep {
 #define AUDIOD_TONE_FREQ(v)  ((v) & 0x3FFFu)
 #define AUDIOD_TONE_MS(v)    ((v) >> 14 & 0xFFFu)
 #define AUDIOD_TONE_LEVEL(v) ((v) >> 26 & 0xFu)
+
+/* AUDIOD_REQ_SRT's value: one of the stock's SRT tones (doc/hw/srt.md), numbered from 1 in the
+   stock's table, to the target (1 DSP, 2 DSP and ringer, 3 ringer; 0 is 3). It plays while
+   nothing else does (-EBUSY over the player, the synth or a beep) and ends by itself: a tone
+   closed by a loop plays until a request with 0 stops it or another playback starts. The
+   synthesizer has no binding yet: a DSP target is silent. */
+#define AUDIOD_SRT(tone, target) \
+	(((uint32_t)(tone) & 0xFFFFu) | ((uint32_t)(target) & 0x3u) << 16)
 
 #define AUDIOD_PAUSE_ON_UNPLUG_DEFAULT 1
 
