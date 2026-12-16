@@ -33,13 +33,24 @@ stereo or mono to more channels, then the file's default track.
   copies the newest picture straight into its image element (`fw89_video_frame`).
 - **The sound goes through audiod as a feed** ([audiod.md](audiod.md), "Feeds"): the engine
   writes the sound packets into a ring, framed as the files audiod already plays (ADTS, MP3
-  frames, AMR storage frames, or WAV for the PCM the engine decodes), and audiod plays it as its
+  frames, AMR storage frames, native FLAC in forced mode, or WAV for the PCM the engine decodes), and audiod plays it as its
   current track. Volume, EQ, routing, the headset and calls are audiod's as for music; the file
   is read once. The engine hands ready sound packets straight to the decoder or
   feed. AAC header and payload enter the ring together. If the feed is full, the
   packet stays queued for retry. The engine stages PCM separately because one
   packet can produce multiple decoded blocks. It marks the end only after both
   the queue and any staged PCM drain.
+- **DSP audio.** The default video feed uses the [TeakLite interpolation
+  filter](video-audio-dsp.md) for supported upsampling ratios. For direct
+  decoder comparisons a debug build also accepts `audio.dsp_decoders = 2`
+  in `/card/fw89-test.cfg` at startup. This permits DSP partial transforms
+  for AAC and MP3. For a FLAC track with raw STREAMINFO and a registered
+  FLAC DSP decoder, the player can also feed whole FLAC frames to audiod.
+  The supported range is one or two channels, 4 to 16 bits per sample,
+  a maximum block size of 4,608 samples and a maximum compressed frame
+  size of 20,464 bytes. Other FLAC tracks retain FFmpeg. A seek starts a
+  new native FLAC stream with unspecified duration and checksum. Three
+  complete packets suffice for startup even during compressed silence.
 - **The engine's own sound decoders** (`services/video/src/pcm.c`) are integer ones, as the
   ARM926 has no FPU: Opus through libopus's fixed-point decoder (`third_party/codecs/opus`),
   Vorbis through Tremor (audiod's), FLAC and AC-3 (`ac3_fixed`) through FFmpeg. AAC is always
@@ -1180,6 +1191,30 @@ audiod with packets still queued, cutting the audio off at 144,000 samples
 per channel (3.27 s). Waiting to send the remaining 31 packets produced
 178,560 samples (4.05 s with padding). The regression test checks duration,
 sound and underruns.
+
+**Native FLAC feed comparison.** The host DSP model played a four-second
+16-bit stereo FLAC track in Matroska with H.264 and produced a byte-identical
+WAV to FFmpeg. The flash-and-beep test also covered seeking, default
+selection with the DSP registered, and 24-bit fallback.
+
+The EL71 debug flash with memory timing and stereo headset confirmed the
+native route. These 12 s MPEG-4 clips used 160 × 120 testsrc2 at 15 fps
+and 210 kbit/s with a 440 Hz tone and 660 Hz in the right channel for
+stereo. CPU busy counts all active ARM time from the open command through
+the end of playback. No run had a PCM underrun.
+
+| FLAC | CPU busy, default → forced | UI frames | FLAC frames decoded on DSP |
+| --- | ---: | ---: | ---: |
+| 44.1 kHz mono | 62 → 73% | 176 → 177 | 115 |
+| 48 kHz stereo | 70 → 92% | 171 → 176 | 125 |
+| 16 kHz mono | 64 → 68% | 176 → 173 | 167 |
+
+The 48 kHz stereo stream transferred 1,152,000 decoded samples through
+the DSP. The 64-sample command limit protects the stock audio stream
+([FLAC on the DSP](audiod-decoders.md#flac-on-the-dsp-t51d)). Command,
+interrupt and copy costs made this path more expensive in video playback,
+so it remains opt-in. The separate interpolation filter was added after
+this comparison.
 
 **Remaining opportunities, in order.**
 

@@ -23,6 +23,7 @@ extern "C" {
 #define DEC_FLAC_DSP_MAX_BLOCK 4608 /* the subset's limit at 48 kHz and below */
 #define DEC_FLAC_DSP_MAX_BPS   16
 #define DEC_FLAC_DSP_INPUT     (20u * 1024) /* one frame and the next header */
+#define DEC_FLAC_DSP_MAX_FRAME (DEC_FLAC_DSP_INPUT - 16u) /* reserve the next header */
 
 /* One frame, CRC-checked. */
 struct dec_flac_frame {

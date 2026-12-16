@@ -7,7 +7,7 @@
  *       every frame in turn, no clock and no drops, as RGB565 at the view W x H (default: the
  *       decoded size) into OUT.raw
  *   vidtool play FILE OUT.wav LOG [--box W H] [--delay MS] [--seek MS] [--pause AT_MS FOR_MS]
- *                [--limit MS] [--steal AT_MS FILE]
+ *                [--limit MS] [--steal AT_MS FILE] [--flac-model] [--force-dsp]
  *       plays in real time with audiod's service (a real-time fake output, test/host/audio)
  *       as the sound and the clock; OUT.wav gets what the output played, LOG one line per shown
  *       frame: "<host ms> <frame ms> <output frames played> <mean luma>"; --steal opens FILE
@@ -41,6 +41,7 @@
 
 #include "audiod/audiod.h"
 #include "audiod/service.h"
+#include "flacmodel.h"
 #include "bus/bus.h"
 #include "fakeout.h"
 #include "memest.h"
@@ -183,6 +184,7 @@ static int16_t step_db10(unsigned int s) {
 static int cmd_play(int argc, char **argv) {
 	struct video_config cfg = {0};
 	struct audiod_config ac = {0};
+	struct flacmodel flac = {0};
 	struct video *v;
 	struct bus *ui;
 	int w = 240, h = 320, err;
@@ -201,7 +203,14 @@ static int cmd_play(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--pause") && i + 2 < argc) {
 			pause_at = (unsigned int)atoi(argv[++i]);
 			pause_for = (unsigned int)atoi(argv[++i]);
-		} else if (!strcmp(argv[i], "--limit") && i + 1 < argc)
+		} else if (!strcmp(argv[i], "--flac-model")) {
+			const struct dec_flac_dsp_ops ops = {flacmodel_frame, &flac};
+			dec_flac_dsp_init(&ops);
+			if (dec_register(&dec_backend_flac_dsp) != DEC_OK)
+				return 1;
+		} else if (!strcmp(argv[i], "--force-dsp"))
+			dec_set_force_dsp_feeds(true);
+		else if (!strcmp(argv[i], "--limit") && i + 1 < argc)
 			limit = (unsigned int)atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--steal") && i + 2 < argc) {
 			steal_at = (unsigned int)atoi(argv[++i]);
@@ -278,6 +287,7 @@ static int cmd_play(int argc, char **argv) {
 	fclose(out_log);
 	bus_close(ui);
 	audiod_stop();
+	printf("flac_frames=%u\n", flac.frames);
 	int16_t *pcm;
 	size_t n = fakeout_take(&fo, &pcm);
 	printf("out_rate=%u\nout_frames=%zu\n", fo.rate, n / 2);

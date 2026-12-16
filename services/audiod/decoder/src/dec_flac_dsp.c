@@ -16,7 +16,7 @@
 /* A verbatim 4608-sample frame of a 16-bit stereo side channel is 19,008 bytes after a header
  * of at most 16; the next frame's header must be in the buffer as well. */
 #define FD_IN_CAP      DEC_FLAC_DSP_INPUT
-#define FD_HEADER_MAX  16u
+#define FD_HEADER_MAX  (FD_IN_CAP - DEC_FLAC_DSP_MAX_FRAME)
 #define FD_SEEK_LINEAR (64u * 1024)
 
 struct fd_header {
@@ -269,7 +269,7 @@ static int fd_open(void *state, const struct dec_reader *rd, const struct dec_pr
 		return DEC_ERR_CORRUPT;
 	/* A frame and the next one's header must fit the input buffer. */
 	if (max_block > DEC_FLAC_DSP_MAX_BLOCK || s->ch > 2 || s->bps > DEC_FLAC_DSP_MAX_BPS ||
-	        s->bps < 4 || max_frame > FD_IN_CAP - FD_HEADER_MAX)
+	        s->bps < 4 || max_frame > DEC_FLAC_DSP_MAX_FRAME)
 		return DEC_ERR_UNSUPPORTED;
 	s->max_block = (uint16_t)max_block;
 	s->first = off;

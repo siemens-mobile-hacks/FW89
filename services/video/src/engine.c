@@ -24,6 +24,7 @@
 
 #include "audiod/audiod.h"
 #include "audiod/feed.h"
+#include "audiod/flac_dsp.h"
 #include "bus/bus.h"
 #include "tags/tags.h"
 #include "video/video.h"
@@ -80,6 +81,7 @@
 enum akind {
 	A_NONE,
 	A_AAC,
+	A_FLAC,
 	A_MP3,
 	A_AMR,
 	A_AMR_WB,
@@ -190,6 +192,7 @@ struct video {
 		bool have_start;  /* start_ms is the first sound's time */
 		int64_t start_ms;
 		uint8_t adts[7];
+		uint8_t flac_packets; /* up to three for startup, even during silence */
 		struct audiod_feed *feed;
 		bool started, failed, done;
 		uint32_t track;
@@ -567,7 +570,28 @@ static bool adts_from_asc(struct video *v, const uint8_t *asc, int len) {
 	return true;
 }
 
-/* What audiod decodes from a feed itself: AAC in mono or stereo, MP3, AMR. */
+/* Native FLAC frames with raw STREAMINFO. The DSP currently costs more ARM
+   time than FFmpeg during video playback. Allow explicit comparisons only
+   within the registered backend's limits. */
+static bool flac_feed(const AVCodecParameters *par) {
+	const uint8_t *si = par->extradata;
+	if (!dec_force_dsp_feeds() || !si || par->extradata_size != 34)
+		return false;
+	const struct dec_backend *backend = dec_backend_for(TAGS_FMT_FLAC);
+	if (!backend || backend != dec_backend_named("flac-dsp"))
+		return false;
+	unsigned min = (unsigned)si[0] << 8 | si[1], max = (unsigned)si[2] << 8 | si[3];
+	unsigned frame = (unsigned)si[7] << 16 | (unsigned)si[8] << 8 | si[9];
+	int rate = si[10] << 12 | si[11] << 4 | si[12] >> 4;
+	int channels = ((si[12] >> 1) & 7) + 1;
+	unsigned bps = (((si[12] & 1) << 4) | si[13] >> 4) + 1;
+	return min >= 16 && max >= min && max <= DEC_FLAC_DSP_MAX_BLOCK &&
+	       frame <= DEC_FLAC_DSP_MAX_FRAME && rate > 0 && rate == par->sample_rate &&
+	       channels <= 2 && channels == par->ch_layout.nb_channels &&
+	       bps >= 4 && bps <= DEC_FLAC_DSP_MAX_BPS;
+}
+
+/* Formats audiod decodes directly from the feed. */
 static enum akind feed_kind(const AVCodecParameters *par) {
 	unsigned aot, sfi, ch;
 
@@ -581,6 +605,8 @@ static enum akind feed_kind(const AVCodecParameters *par) {
 			return par->ch_layout.nb_channels <= 2 ? A_AAC : A_NONE;
 		case AV_CODEC_ID_MP3:
 			return A_MP3;
+		case AV_CODEC_ID_FLAC:
+			return flac_feed(par) ? A_FLAC : A_NONE;
 		case AV_CODEC_ID_AMR_NB:
 			return A_AMR;
 		case AV_CODEC_ID_AMR_WB:
@@ -708,7 +734,7 @@ static void put_le32(uint8_t *p, uint32_t x) {
 	p[3] = (uint8_t)(x >> 24);
 }
 
-/* What the stream starts with: AMR's magic, or a WAV header; its length. */
+/* Headers for feeds that need them. */
 static size_t audio_preamble(struct video *v, uint8_t h[44]) {
 	if (v->a.kind == A_AMR) {
 		memcpy(h, "#!AMR\n", 6);
@@ -717,6 +743,14 @@ static size_t audio_preamble(struct video *v, uint8_t h[44]) {
 	if (v->a.kind == A_AMR_WB) {
 		memcpy(h, "#!AMR-WB\n", 9);
 		return 9;
+	}
+	if (v->a.kind == A_FLAC) {
+		/* Only STREAMINFO, with unknown sample count and MD5 after a seek or trim. */
+		memcpy(h, "fLaC\x80\x00\x00\x22", 8);
+		memcpy(h + 8, v->ic->streams[v->as]->codecpar->extradata, 34);
+		h[8 + 13] &= 0xf0;
+		memset(h + 8 + 14, 0, 20);
+		return 42;
 	}
 	if (v->a.kind != A_PCM)
 		return 0;
@@ -765,6 +799,8 @@ static uint8_t feed_format(enum akind k) {
 			return TAGS_FMT_AAC;
 		case A_MP3:
 			return TAGS_FMT_MP3;
+		case A_FLAC:
+			return TAGS_FMT_FLAC;
 		case A_AMR:
 			return TAGS_FMT_AMR;
 		case A_AMR_WB:
@@ -828,6 +864,8 @@ static bool audio_accept(struct video *v, const AVPacket *p) {
 	size_t hl = 0;
 	if (p->size <= 0 || (unsigned)p->size > FEED_CAP - AUDIOD_FEED_BACK)
 		return true;
+	if (v->a.kind == A_FLAC && (unsigned)p->size > DEC_FLAC_DSP_MAX_FRAME)
+		return true;
 	if (v->a.kind == A_AAC &&
 	        !(p->size >= 2 && p->data[0] == 0xFF && (p->data[1] & 0xF6) == 0xF0)) {
 		unsigned len = (unsigned)p->size + 7;
@@ -843,6 +881,8 @@ static bool audio_accept(struct video *v, const AVPacket *p) {
 	if (!v->a.feed && !feed_open(v))
 		return false;
 	int r = audiod_feed_put(v->a.feed, h, hl, p->data, (size_t)p->size);
+	if (!r && v->a.kind == A_FLAC && v->a.flac_packets < 3)
+		v->a.flac_packets++;
 	return r != -EAGAIN;
 }
 
@@ -872,7 +912,7 @@ static void audio_flush(struct video *v) {
 static void audio_start(struct video *v) {
 	if (!v->a.feed || v->a.started || v->a.failed)
 		return;
-	if (audiod_feed_queued(v->a.feed) < FEED_TARGET / 2 && !v->eof)
+	if (!v->eof && v->a.flac_packets < 3 && audiod_feed_queued(v->a.feed) < FEED_TARGET / 2)
 		return;
 	if (v->eof && !v->aq.n && !v->a.pend_len)
 		audiod_feed_end(v->a.feed);
@@ -907,6 +947,7 @@ static void audio_stop(struct video *v) {
 	audiod_feed_unref(v->a.feed);
 	v->a.feed = NULL;
 	v->a.started = v->a.done = v->a.have_start = false;
+	v->a.flac_packets = 0;
 	v->a.pend_len = 0;
 	v->aclk_valid = false;
 	if (v->a.dec)
