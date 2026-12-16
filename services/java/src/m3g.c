@@ -908,12 +908,19 @@ static inline uint32_t texel(const struct tex *t, int32_t u, int32_t v) {
 }
 
 static inline uint32_t lerp_px(uint32_t a, uint32_t b, int f) {
-	uint32_t rb = ((a & 0xff00ff) * (256 - f) + (b & 0xff00ff) * f) >> 8 & 0xff00ff;
-	uint32_t ag = ((a >> 8 & 0xff00ff) * (256 - f) + (b >> 8 & 0xff00ff) * f) & 0xff00ff00;
-	return rb | ag;
+	/* a * (256 - f) + b * f = (a << 8) + (b - a) * f. Keep
+	   the packed arithmetic unsigned. Each weighted sum fits 16 bits. */
+	const uint32_t mask = 0xff00ff;
+	uint32_t rb = a & mask, ag = a >> 8 & mask;
+	rb = (rb << 8) + ((b & mask) - rb) * f;
+	ag = (ag << 8) + ((b >> 8 & mask) - ag) * f;
+	return (rb >> 8 & mask) | (ag & ~mask);
 }
 
-static uint32_t texel_linear(const struct tex *t, int32_t u, int32_t v) {
+/* Inline only in the frequently used modulated loop. The general
+   texture loops and sprites share the out-of-line wrapper below. */
+static inline __attribute__((always_inline)) uint32_t sample_linear(const struct tex *t,
+        int32_t u, int32_t v) {
 	u -= 128;
 	v -= 128;
 	int fu = u & 255, fv = v & 255;
@@ -934,6 +941,10 @@ static uint32_t texel_linear(const struct tex *t, int32_t u, int32_t v) {
 	}
 	const uint32_t *r0 = t->px + (v0 << t->wshift), *r1 = t->px + (v1 << t->wshift);
 	return lerp_px(lerp_px(r0[u0], r0[u1], fu), lerp_px(r1[u0], r1[u1], fu), fv);
+}
+
+static uint32_t texel_linear(const struct tex *t, int32_t u, int32_t v) {
+	return sample_linear(t, u, v);
 }
 
 /* The texture function of unit t on the fragment colour (JSR-184, Texture2D). */
@@ -988,6 +999,11 @@ static inline void put(const struct pix *P, uint32_t *dst, int r, int g, int b, 
 	int dr = d >> 16 & 255, dg = d >> 8 & 255, db = d & 255, da = d >> 24;
 	switch (P->blend) {
 		case B_ALPHA:
+			/* This skips colour work only. The caller still writes depth. */
+			if (a == 0)
+				return;
+			if (a == 255 && (unsigned)(r | g | b) <= 255)
+				break;
 			r = dr + mul255(r - dr, a);
 			g = dg + mul255(g - dg, a);
 			b = db + mul255(b - db, a);
@@ -1050,20 +1066,53 @@ static inline int32_t pdiv(int32_t uw, struct prcp p) {
 	return sat32(shr64((int64_t)uw * p.r, p.sh));
 }
 
-/* A single modulated texture with depth test and colour writes independent of
-   alpha. Keeping this loop separate avoids spilling the general span's state
+static inline bool nearest_repeat_no_fog(const struct pix *P) {
+	const struct tex *t = P->tx;
+	return !P->fog && !t->linear && t->rs && t->rt;
+}
+
+/* A constant tint can be loaded once per segment. REPLACE and white
+   (all three eight-bit channels set) can copy the texel RGB directly. */
+static __attribute__((noinline)) void tinted_span(const struct tex *t, uint32_t *row,
+        uint16_t *zrow, int x, int end, const int32_t *a, int32_t z, int32_t dz,
+        int32_t u, int32_t v, int32_t du, int32_t dv) {
+	unsigned r = a[A_R] >> 16, g = a[A_G] >> 16, b = a[A_B] >> 16;
+	for (; x < end; x++, u += du, v += dv, z += dz) {
+		if ((uint32_t)(z >> 12) > zrow[x])
+			continue;
+		int iu = (u >> 8) & t->wmask, iv = (v >> 8) & t->hmask;
+		uint32_t tx = t->px[(iv << t->wshift) + iu];
+		uint32_t rgb = tx & 0xffffff;
+		if (t->func != M3G_FUNC_REPLACE && (r & g & b) != 255) {
+			rgb = (uint32_t)mul255(r, tx >> 16 & 255) << 16 |
+			      (uint32_t)mul255(g, tx >> 8 & 255) << 8 |
+			      (uint32_t)mul255(b, tx & 255);
+		}
+		row[x] = (row[x] & 0xff000000) | rgb;
+		zrow[x] = (uint16_t)(z >> 12);
+	}
+}
+
+/* A single texture with depth test and colour writes independent of
+   alpha. REPLACE always takes the nearest repeat path here.
+   Keeping this loop separate avoids spilling the general span's state
    into the inner loop on ARM. Perspective has been resolved at both ends.
    Gradients start at x0 even when x begins a later perspective segment. */
 static __attribute__((noinline)) void modulated_span(const struct pix *P, uint32_t *row,
         uint16_t *zrow, int x0, int x, int end, const int32_t *a, const int32_t *dx,
         int32_t u, int32_t v, int32_t du, int32_t dv) {
 	const struct tex *t = P->tx;
+	if (nearest_repeat_no_fog(P) &&
+	        (t->func == M3G_FUNC_REPLACE || !(dx[A_R] | dx[A_G] | dx[A_B]))) {
+		tinted_span(t, row, zrow, x, end, a, a[A_Z] + dx[A_Z] * (x - x0), dx[A_Z], u, v, du, dv);
+		return;
+	}
 	for (; x < end; x++, u += du, v += dv) {
 		int i = x - x0;
 		uint32_t z = (uint32_t)((a[A_Z] + dx[A_Z] * i) >> 12);
 		if (z > zrow[x])
 			continue;
-		uint32_t tx = t->linear ? texel_linear(t, u, v) : texel(t, u, v);
+		uint32_t tx = t->linear ? sample_linear(t, u, v) : texel(t, u, v);
 		int cr = mul255((a[A_R] + dx[A_R] * i) >> 16, tx >> 16 & 255);
 		int cg = mul255((a[A_G] + dx[A_G] * i) >> 16, tx >> 8 & 255);
 		int cb = mul255((a[A_B] + dx[A_B] * i) >> 16, tx & 255);
@@ -1188,23 +1237,39 @@ static inline __attribute__((always_inline)) void draw_span_body(int ntex, bool 
 	}
 }
 
-/* A single modulated texture uses only one coordinate pair. Specializing
-   the segment loop as well as the pixels removes the indexed arrays. */
+/* Two active units are uncommon. Keep them out of the single-unit loop. */
+static __attribute__((noinline)) void paired_textures(const struct pix *P, int y, int x0, int x1,
+        int32_t *a, const int32_t *dx) {
+	draw_span_body(2, false, P, y, x0, x1, a, dx);
+}
+
+static __attribute__((noinline)) void single_texture(const struct pix *P, int y, int x0, int x1,
+        int32_t *a, const int32_t *dx) {
+	draw_span_body(1, false, P, y, x0, x1, a, dx);
+}
+
+/* Textured triangles reach here with one or two active units. Keep
+   the unit count constant inside each loop so the compiler can remove
+   indexed coordinate arrays from the common single-unit path. */
 static inline __attribute__((always_inline)) void draw_span(int ntex, const struct pix *P, int y,
         int x0, int x1, int32_t *a, const int32_t *dx) {
-	if (ntex == 1 && P->tx->func == M3G_FUNC_MODULATE && !P->tx->alpha_only &&
-	        P->fast && !P->alpha_ref &&
-	        (P->flags & (F_DEPTH_TEST | F_DEPTH_WRITE)) == (F_DEPTH_TEST | F_DEPTH_WRITE))
+	const struct tex *t = P->tx;
+	if (ntex == 1 && !t->alpha_only && P->fast && !P->alpha_ref &&
+	        (P->flags & (F_DEPTH_TEST | F_DEPTH_WRITE)) == (F_DEPTH_TEST | F_DEPTH_WRITE) &&
+	        (t->func == M3G_FUNC_MODULATE ||
+	         (t->func == M3G_FUNC_REPLACE && nearest_repeat_no_fog(P))))
 		draw_span_body(1, true, P, y, x0, x1, a, dx);
+	else if (ntex == 1)
+		single_texture(P, y, x0, x1, a, dx);
 	else
-		draw_span_body(ntex, false, P, y, x0, x1, a, dx);
+		paired_textures(P, y, x0, x1, a, dx);
 }
 
 /* A constant unit count removes the coordinate arrays and texture loops entirely
    for untextured triangles. Keep that loop separate from the textured one. */
 static __attribute__((noinline)) void untextured(const struct pix *P, int y, int x0, int x1,
         int32_t *a, const int32_t *dx) {
-	draw_span(0, P, y, x0, x1, a, dx);
+	draw_span_body(0, false, P, y, x0, x1, a, dx);
 }
 
 /* An edge from (xa, ya) to (xb, yb) (16ths): x at the centre of row y, and its step per row,

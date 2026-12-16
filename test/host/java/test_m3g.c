@@ -371,9 +371,12 @@ static void test_texture(void) {
 	fl[L_FOG_NEAR] = 3;
 	fl[L_FOG_FAR] = 60;
 	static uint16_t saved[W * H];
-	for (int mode = 0; mode < 4; mode++) {
+	for (int mode = 0; mode < 8; mode++) {
+		st[S_TEX + TX_FUNC] = mode & 4 ? M3G_FUNC_REPLACE : M3G_FUNC_MODULATE;
 		if (mode & 2)
 			st[S_FLAGS] |= F_FLAT;
+		else
+			st[S_FLAGS] &= ~F_FLAT;
 		int linear = mode & 1;
 		st[S_TEX + TX_FILTER] = linear;
 		st[S_FOG_MODE] = linear;
@@ -389,7 +392,7 @@ static void test_texture(void) {
 				memcpy(saved, zb, sizeof(zb));
 			} else {
 				CHECK(!memcmp(ref, px, sizeof(px)) && !memcmp(saved, zb, sizeof(zb)),
-				        "modulated spans differ with mode %d", mode);
+				        "textured spans differ with mode %d", mode);
 			}
 		}
 	}
@@ -510,6 +513,8 @@ static void test_blend(void) {
 	} cases[] = {
 	        {B_REPLACE, 0xff102030, 0x80ff8040, 0xffff8040},
 	        {B_ALPHA, 0xff000000, 0x80ff8040, 0xff804020},
+	        {B_ALPHA, 0xff4080ff, 0x00ff8040, 0xff4080ff},
+	        {B_ALPHA, 0xff4080ff, 0xffff8040, 0xffff8040},
 	        {B_ALPHA_ADD, 0xff404040, 0x80ff8040, 0xffc08060},
 	        {B_MODULATE, 0xff808080, 0xffff8040, 0xff804020},
 	        {B_MODULATE_X2, 0xff808080, 0xffff8040, 0xffff8040},
@@ -523,6 +528,8 @@ static void test_blend(void) {
 		st[S_BLEND] = cases[i].mode;
 		st[S_DEFAULT_COLOR] = (int32_t)cases[i].src;
 		draw(pos, 4, NULL, 0, idx, len, 1);
+		CHECK(zb[H / 2 * W + W / 2] != 0xffff, "missing depth write for blend case %u",
+		        (unsigned)i);
 		uint32_t got = px[(H / 2) * W + W / 2];
 		bool ok = true;
 		for (int s = 0; s < 24; s += 8)
