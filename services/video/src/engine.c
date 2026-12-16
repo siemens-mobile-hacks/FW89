@@ -2288,7 +2288,9 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 		pthread_mutex_unlock(&v->mu);
 		return 0;
 	}
-	if (!v->ready.vuy && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1) {
+	/* Full-range Motion JPEG already has a converted RGB565 buffer. */
+	if (!v->ready.vuy && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 &&
+	        v->vc->codec_id != AV_CODEC_ID_MJPEG) {
 		pthread_mutex_unlock(&v->mu);
 		return -EAGAIN;
 	}
