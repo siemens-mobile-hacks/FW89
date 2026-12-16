@@ -66,6 +66,18 @@ Each one starts the network itself and must run alone (the network's ports are f
 | 33 | **GPRS attachment on A5/1.** Retuning for neighbour search interrupted packet access, L1 truncated CS-2 uplinks and a slot change could leave TPU timing on the old slot. Also fixed GMM SIM response ownership and dynamic IPv4 allocation (a zeroed sockaddr had requested static 0.0.0.0). | `gsmnet_cipher.py` requires both attachments. With `--packet` on 2026-12-16 both received PDP Accept and active TUN addresses, 172.16.32.2 and .3. This checks A5/1 on the circuit side, not GEA encryption. A subsequent reverse call had a BTS radio link timeout (gap 1). | fixed for this network |
 | 27 | `l1_dsp_mon_level()` returns the raw value for negative readings and `>> 2` otherwise; the stock's `l1mon_convert_result_batch` A0A74546 maps 0xFF80 to 0 and shifts non-negative values by 2, and leaves negatives as they are (so the two agree); noted because the comment in `l1_dsp.c` says "quarter dB" for both | `l1_dsp.c` (`l1_dsp_mon_level()`) | no change (agrees) |
 
+## Additional receive path corrections (2026-12-16)
+
+* The bridge maps failed CCH decodes to the layer 23 loss value 2 and excludes
+  them from cached system information. Packet blocks with invalid CRC no longer
+  supply payloads or uplink grants.
+* FACCH availability is at word 0x141. The result and acknowledgement belong at
+  0x143. The old driver wrote 3 over the availability flag and could forward
+  invalid data. See DSP facts 51–52 and the recording memory test in test_l1_pdch.
+* One concurrent build and FR run lost BTS1 to TRX clock skew during the second
+  call. Run the network checks alone. The independent A5/1 FR and EFR runs
+  both sustained and released calls in each direction.
+
 ## A gap found on merged main: the second SMS of gsmnet_sms.py (2026-12-16)
 
 Worktree `FW89-wt/sms`, branch `gsm-sms-fix`, main 4283f3d6. On merged main `gsmnet_sms.py`
@@ -186,7 +198,7 @@ New rows above that are not in the tables before:
 |---|---|---|
 | 28 | Half-rate channels (TCH/HS, the DSP's CHT for them) | open (not traced) |
 | 29 | GSM off calls telephony_radio_user → l1_radio_set → radio_off, bypassing app_mobile.c’s GSM48_MM_EVENT_IMSI_DETACH. The SIM_DETACHED handler in l23_gprs.c is a packet detach. | open, including power-off |
-| 30 | Classmark: what layer23 sends and whether the band support follows the phone's (EELITE 299 absent on the EL71: the stock's mask 0x1B) | open (unchecked) |
+| 30 | The L1CTL bridge now accepts E-GSM 975–1023 as the RF, power-ramp and gain code do. Mobile support no longer offers R-GSM, ER-GSM or half-rate speech, all absent in L1. | partial, per-phone EELITE 299 mask still open |
 | 31 | DTMF reaches mncc_dtmf via status.c and l23_call.c with digit validation. | Live DTMF, in-call SMS, call hold, call waiting and multiparty still need verification or implementation. |
 | 32 | Cell broadcast (SMSCB, SI4/SI15 schedules) | open (the stock's reception not read either) |
 
