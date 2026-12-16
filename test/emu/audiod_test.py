@@ -521,6 +521,9 @@ def el71_underruns(a, flash, failures):
         if len(screens) < 2:
             failures.append('underruns: the key script did not change the screen')
         print(f'underruns: {dsp}')
+        pcm = re.search(r'pcm blocks=(\d+) requests=(\d+)', dsp)
+        if not pcm or min(map(int, pcm.groups())) == 0:
+            failures.append('underruns: no DSP PCM activity for MP3 playback')
         if not st or st['state'] != 'stopped':
             failures.append('underruns: the 3-minute MP3 did not play to its end')
         m = re.search(r'underruns=(\d+) underrun_ms=(\d+)', stats)
