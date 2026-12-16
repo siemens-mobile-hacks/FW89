@@ -169,6 +169,19 @@ per-frame DSP state in facts 44–46.
   `afc_apply_frequency_correction` at A0B212C6. A raw frequency word alone
   does not establish the DAC correction.
 
+## Enabled monitor bands (EL71, Ghidra)
+
+`rf_load_band_mask` (A0982340) uses the first little-endian halfword of
+EELITE 299 at A8EA27BE, or 0x1B if absent. `rf_get_band_mask` (A0982378)
+returns that value. `l1mon_finalize_enabled_bands` (A0B23C60) walks it
+low bit first using `rf_band_first_index` (A09823DA) and
+`rf_band_last_index` (A09823E2). With the index mapping in fact 34,
+bits 0, 1, 3, 4 and 5 select P-GSM, E-GSM (including ARFCN 0), DCS,
+PCS and GSM 850 respectively. Index 0 is also the range of bit 2.
+`rf_band_mask_bit0` (A098237E) and `rf_band_mask_bit1` (A0982388)
+are called by the AGC loader. The monitor mask alone does not establish
+transmit calibration or whether the stock sends the same classmark.
+
 ## Sequence
 
 Receive calibration, as the bsp applies it:
