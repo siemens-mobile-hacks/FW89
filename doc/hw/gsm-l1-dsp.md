@@ -158,3 +158,35 @@ the packet mode).
 4. The meanings of CCH_RX's UNK3–UNK6 and MODU_INIT's UNK7/UNK8 (bsp 0801.md lists them as open too).
 5. Measurement reports: where the serving cell's RXLEV/RXQUAL for the SACCH come from (word 0x8A and
    the 0x87–0xBE block are candidates).
+
+## PDCH assignment and USF changes on EL71
+
+Ghidra A0BAF468 `l1_apply_pdch_channel_parameters` compares the current
+schedule's four USF words at A8EF3A1A–A8EF3A20 (stride 0x26 selected by
+A8F1A0EE) against A8F4362C–A8F43632. On a change it caches the words
+and passes them to `dsp_start_pdch`. With identical channel parameters
+it continues the active schedule without repeating the DSP command.
+Together with fact 39 this places USF selection at assignment. An
+unassigned single-block access uses 8, and allocated USF zero is valid.
+
+The Osmocom uplink configuration includes per-slot USFs. Its public
+L1CTL request carries only a reference, mask and starting time. The
+in-process path must retain the assigned USF through retiming to the
+new slot and keep the old parameters for the pending control reply.
+
+SieGSM now sends the eight slot values in a private extension of the
+in-process request. A single-block reservation carries FF to distinguish
+it from USF zero. The driver programs 8 for that case. Host checks cover
+the unassigned TN7 reply at FN 3193, the retune to TN2 with USF zero, an
+unchanged assignment, a change to USF five and a canceled switch.
+
+Before this change the `swp1-timed` S75 run had ARFCN 512, assignment
+acknowledged at FN 3193 and starting time 3202. PCU 0 reserved ten TN2
+uplink blocks from 3228 before the first nonempty DATA.ind at 3271.
+It decoded 3271, 3276, 3284 and 3319 with BER10k zero. Only the last two
+appeared in the sampled handset uplink log. The clock restart at FN 676
+preceded this exchange. In the successful `retry3-packet` run the S75
+first grant was 3293 and first decoded uplink was 3302. Both had a first
+TN2 scheduling indication at 3215. These traces do not establish why
+the earlier run lost more initial grants. Count the nonempty DATA.ind
+records on the serving PCU when comparing new firmware.

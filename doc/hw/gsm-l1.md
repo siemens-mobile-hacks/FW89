@@ -477,6 +477,13 @@ calls A0982436 with 4 or 3 respectively and clears A8EA2874 after
 the extended position. Reserving both possible positions conservatively
 also protects an extended page when its trigger has not been decoded.
 
+A0B1F288 installs both positions from the idle cell parameters in
+one call to A098313C. In FW89 the serving SI3 can be selected again
+before L1 finishes returning from a neighbour search. The scheduler
+discards paging updates outside camp. Wait for serving synchronisation
+before advertising these positions to L1, even when the ARFCN and
+paging group have stayed the same.
+
 #### CBCH early completion on EL71
 
 A0D9A914 handles a null block (sequence 15), the final block and
@@ -781,3 +788,36 @@ the driver. On both boards `l1_pdch.c` drains pending control and
 active blocks in PHASE_RELEASE, matching confirmations by the requested
 frame. This describes queue ownership. It does not establish that a
 specific transmitted response reached the BTS.
+
+## Packet starting times on EL71
+
+Ghidra on EL71 v45 identifies A0E118E0 `grr_set_tbf_starting_time`.
+An absent starting time uses the receive time with a clear presence
+flag. A present starting time sets that flag and takes one of two paths.
+
+* Relative values use A0E3D40E `rr_expand_relative_tbf_time`. It adds
+  four frames per block and one extra per group of three, then chooses
+  a four- or five-frame offset from the current phase modulo 13.
+* An absolute time goes through A0E3D3F6 `rr_expand_absolute_tbf_time`
+  and A0E3D3C8 `rr_expand_starting_time`. A0D830B4 splits a frame
+  number into groups of 1,326 and a remainder, A0D830CA combines
+  them, and A0D83058 adds the resulting time with normalization.
+  A0E105FC also calls A0E3D3C8 on the assignment path from A0E10688.
+
+A0E3D348 `rr_starting_time_delay` reduces the current FN modulo 0xA5C0
+(42,432). A numerically later target contributes its forward difference
+only below 0x7C50 (31,824). A smaller target is in the next period when
+the backwards difference exceeds 0x2970 (10,608). Equal times and older
+targets give zero delay. The two branches are equivalent to accepting
+a forward distance modulo 42,432 strictly below 31,824. This is specific
+to a starting time. A request reference instead identifies an earlier
+access burst.
+
+The host tests `osmocom.rlcmac_sba_cycle` and
+`osmocom.rlcmac_sba_wrap` reuse the S75 TN7 Immediate Assignment
+with its 16-bit starting time set to zero. Sent 35 frames before the
+reduced period or the hyperframe ends, the grant is for FN 42432 or
+FN 0 respectively. The original RACH expansion produced 2673216 and
+2630784. Neither sent the Packet Resource Request. The stock calculation
+uses the requested block in both cases. `osmocom.rlcmac_sba_boundary`
+also checks both sides of the cutoff and elapsed grants.
