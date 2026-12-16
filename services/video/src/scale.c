@@ -353,7 +353,17 @@ void vscale_run_vuy(
 
 		/* Native-width 4:2:0 and 4:2:2 share chroma across each pair. */
 		int x = 0;
-		if (!m->turns && m->dw == m->sw && m->cx == 1) {
+		if (!m->turns && m->sw * 3 == m->dw * 4 && m->cx == 1) {
+			/* 320 -> 240 (and any 4:3 reduction). Centred sampling picks luma
+			   0, 2, 3 and chroma 0, 1, 1 from every four source pixels. */
+			for (int i = 0; x < m->dw; x += 3, i += 4) {
+				uint32_t uv0 = (uint32_t)pu[i / 2] << 8 | pv[i / 2];
+				uint32_t uv1 = (uint32_t)pu[i / 2 + 1] << 8 | pv[i / 2 + 1];
+				o[x] = (uint32_t)py[i] << 16 | uv0;
+				o[x + 1] = (uint32_t)py[i + 2] << 16 | uv1;
+				o[x + 2] = (uint32_t)py[i + 3] << 16 | uv1;
+			}
+		} else if (!m->turns && m->dw == m->sw && m->cx == 1) {
 			for (; x + 1 < m->dw; x += 2) {
 				uint32_t uv = (uint32_t)pu[x / 2] << 8 | pv[x / 2];
 				o[x] = (uint32_t)py[x] << 16 | uv;

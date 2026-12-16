@@ -21,6 +21,7 @@
 
 #include "config.h"
 #include "libavutil/attributes.h"
+#include "libavutil/intreadwrite.h"
 #include "blockdsp.h"
 
 static void clear_block_c(int16_t *block)
@@ -30,6 +31,16 @@ static void clear_block_c(int16_t *block)
 
 static void clear_blocks_c(int16_t *blocks)
 {
+#if FW89_LAVC_8BIT && HAVE_ARMV5TE
+    /* NuttX memset stores individual bytes. Six 8x8 blocks are 768 bytes. */
+    if (!((uintptr_t)blocks & 7)) {
+        for (int i = 0; i < 6 * 64; i += 16) {
+            AV_ZERO128(blocks + i);
+            AV_ZERO128(blocks + i + 8);
+        }
+        return;
+    }
+#endif
     memset(blocks, 0, sizeof(int16_t) * 6 * 64);
 }
 

@@ -156,6 +156,9 @@ From 2026-12-13, H.264 uses these rules (D77).
    for the decoder's reorder depth. When already skipping the loop filter, it budgets another
    decode to avoid missing a key by starting the current packet. The lead is capped at 500 ms.
    The engine waits for presentation time before displaying an early picture.
+   While skipping the loop filter it tries to keep 16 video packets queued within the
+   existing byte and packet caps. A silent clip would otherwise have just two packets
+   queued, often hiding a key frame already due. Audio can still drive longer read-ahead.
 3. If a picture more than 300 ms late is followed by an even later one, stop decoding the
    current prediction chain. Discard packets at playback speed, keep the sound fed and advance
    the playhead. A jump flushes the decoder's old reordered output and resumes reference
@@ -395,6 +398,56 @@ MOV and 131,392 for the FLV. FFmpeg's video and audio indexes alone took 161,592
 memory during open. Host allocator totals do not give exact ARM heap usage.
 
 ## Speed
+
+### EL71 with memory timing, 2026-12-16
+
+These measurements use the debug image, flash boot and an emulated EL71 at 208 MHz.
+Both images use the same merged build inputs (acdc5f5), relinked with just the video
+objects changed. Set `PMB887X_MEMORY_TIMING=1` before starting pmb887x-emu, equivalent to
+`--memory-timing`, and check the variable in the running QEMU process. Use the headset,
+a FAT32 card, the normal portrait player and default YUV output. The view is 240 × 180.
+The startup overlay uses the UI path before direct VUY takes over.
+
+For each of `h264` (libx264) and `mpeg4`, generate the silent clip with
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=320x240:rate=25:duration=25 \
+  -an -threads 1 -g 12 -bf 0 -c:v "$codec" -b:v 380k -pix_fmt yuv420p "$codec.mp4"
+```
+
+Use `fw89 cpu-info reset`, `fw89 video open /card/Videos/<file>` and `fw89 cpu-info`
+at the end. Read `shown_fps` and frame counts from `video summary: end`. Two alternating
+runs per build, with no profiler attached, gave these ranges.
+
+| Clip | Shown/s before | Shown/s after | Decoded then dropped before → after | CPU busy before → after |
+|---|---:|---:|---:|---:|
+| H.264 | 4.06–4.25 | 9.82–9.90 | 213–220 → 50–52 | 96% → 94% |
+| MPEG-4 | 19.73–19.81 | 23.22–23.26 | 127–129 → 43–44 | 96–97% → 86–87% |
+
+The main H.264 gain is timing. Seeing an approaching key frame avoids decoding
+pictures that would already be too late to show. With the new read-ahead the player
+decoded 297 pictures and displayed 245–247. Previously it decoded 320–322 and displayed
+102–107. A six-second host regression with 70 ms of artificial delay per picture
+checks that most decoded frames are displayed and that timestamps increase.
+
+In separate runs, sampling the guest PC with the emulator monitor every 2 ms for 16 s
+and resolving against the linked ELF gave 6,314 MPEG-4 samples before and 6,434 after.
+The VUY scaler fell from 18.3% to 6.3% of samples. For an unrotated 4:3 width reduction
+each four input luma samples give samples 0, 2 and 3, sharing the second chroma pair.
+The host checks this against the general mapping. Block clearing fell from 7.0%
+(`memset` returning to `mpeg4_decode_mb`) to 3.8% (`clear_blocks_c`). FFmpeg patch 0009
+clears six aligned coefficient blocks with doubleword stores on ARMv5TE. Unaligned
+buffers still use the original path. The three changes together cost 320 bytes of
+linked text and no static RAM.
+
+Audio already drives read-ahead. With the same picture and a 15 s 440 Hz mono AAC
+track at 44.1 kHz, 80 kbit/s, one run gave 7.26 → 7.63 shown/s. A separate encode
+with `-g 25 -bf 3` gave 4.23 → 4.57. The captured sound had no missing 20 ms tone
+windows within either clip, before or after. The much heavier 480 × 360 30 fps
+Mandelbrot clip from `test/emu/video_test.py` still overloaded the decoder on both
+builds. These emulator results do not establish physical handset frame rates.
+
+### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
 second of media; the phone has about 140 M a second: 208 MHz at about 1.5 cycles an

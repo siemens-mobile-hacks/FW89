@@ -209,6 +209,8 @@ int main(void) {
 	test_packing(176, 144, 1, 240, 196, 0); /* the stock's case, up */
 	test_packing(240, 180, 1, 240, 180, 0);
 	test_packing(175, 143, 0, 175, 201, 0);
+	test_packing(320, 240, 1, 240, 180, 0); /* 4:3 reduction on EL71 */
+	test_packing(176, 144, 0, 132, 183, 0); /* 4:3 reduction with repeated rows */
 	test_packing(640, 480, 1, 240, 180, 0); /* down */
 	test_packing(240, 180, 1, 240, 320, 1); /* full screen, turned */
 	test_packing(176, 144, 0, 132, 108, 1); /* 4:2:2 */
