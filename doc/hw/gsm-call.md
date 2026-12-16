@@ -85,10 +85,22 @@ set. A09C1978 `ccala_match_default_emergency` compares the entire
 decoded number and copies the fourth byte as the service category.
 It has a separate prefix mode for other callers.
 
-* A0CCB09E reads state A8E00A0B. For 0, 1, 2, 14 and 15 the eight
+* A0CCB09E `sim_get_card_state` reads A8E00A0B. For 0, 1, 2, 14 and 15 the eight
   entries at A0C52945 decode to 000, 08, 110, 112, 118, 119, 911 and
-  999. This branch bypasses the SIM list. Mapping these states to
-  FW89 registration and PIN states remains unverified.
+  999. This branch bypasses the SIM list. A0CCB0C6
+  `sim_init_card_state` starts in state 0. A0CC9F00
+  `sim_enter_card_state` saves the old state and dispatches through
+  A0FEB9C8. A0CCA138 resets the file buffers and enters state 1.
+  A0CCA1D0 enters state 2 on event 8 or 3 on 0x2B. State 14
+  (A0CCAD2E `sim_power_off_error_14`) and 15 (A0CCAD5C
+  `sim_power_off_error_16`) signal errors 14 and 16 respectively
+  and call SIMDD_PowerOffCar. The PIN and unblock paths are separate.
+  State 8 at A0CCAA64 takes command 0x20 and enters state 9 on
+  exhaustion of the low retry nibble at A8EA4970. A0CCAC16 handles
+  state 9 with command 0x2C and enters 14 when the high nibble is
+  also exhausted. Neither PIN entry nor unblock selects the eight
+  defaults. This selection alone does not establish when the UI or
+  mobility manager allows a call.
 * Other states use the two records at A0C52934 (112 and 911), then
   check bit 10 of A8EA496C. When set, A0CEA1A6 and A0CEA794 supply
   the buffer and length for SIM file index 30. The table at A0FED3CC
@@ -98,7 +110,9 @@ It has a separate prefix mode for other callers.
 * A09C1914 `ccala_match_bcd_emergency_list` takes the number of complete
   three-byte SIM records. The decoder at A09C8FA8 consumes the low
   nibble first. If no entry matches, both branches check EELITE block
-  0x4A at A09C1A84 as two records of two bytes each.
+  0x4A at A09C1A84 as two records of two bytes each. Read-only
+  inspection of the EL71 v45 and S75 v40 donor images found a four-byte
+  version-zero block on both, including the inline NSG layout.
 * A match at setup sets bit 3 at A8EB7A0A, sets A8EB829C to 0x10000
   and passes the category to A0CE58D0. No emergency call was placed
   during this static analysis.

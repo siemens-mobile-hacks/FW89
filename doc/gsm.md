@@ -219,10 +219,16 @@ class and the attach failure remain unproven.
 
 ## Emergency dialling
 
-The dialler selects Layer23 emergency setup for exact 112 and 911 and
-keeps the original digits in call status. A camped but unregistered
-phone may submit these requests. Radio off, searching, PIN required and
-no usable SIM remain blocked. See the [EL71 comparison and standards
+The dialler selects Layer23 emergency setup for exact 112 and 911,
+up to five three-byte EF-ECC records (DF GSM, 6FB7) and the two
+two-byte records in device block 0x4A. Each BCD number must match in
+full. Empty entries, partial records, nondecimal digits and digits after
+padding are ignored. The device records come from a read-only version-zero
+block and survive SIM removal. Layer23 clears the SIM list on removal,
+failure or subscriber teardown, and drops a queued request if its
+classification changed before dispatch. Call status keeps the original
+digits. A camped but unregistered phone may submit these requests.
+Radio off, searching, PIN required and no usable SIM remain blocked. See the [EL71 comparison and standards
 basis](hw/gsm-call.md#emergency-number-recognition). The host test
 uses a mock MNCC handler. No emergency call was placed.
 

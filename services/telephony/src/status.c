@@ -24,6 +24,7 @@
 #include <osmo_l23_call.h>
 #include <osmo_l23_sim.h>
 #include <osmo_l23_status.h>
+#include <platform/board.h>
 #include <platform/sim.h>
 #include <telephony/telephony.h>
 
@@ -323,6 +324,9 @@ static void *status_thread(void *arg) {
 int telephony_status_start(bool off) {
 	pthread_t tid;
 	pthread_attr_t attr;
+	uint8_t records[4];
+
+	osmo_l23_call_set_device_ecc(platform_board_ecc(records) ? records : NULL);
 
 	radio_off = off;
 	pthread_attr_init(&attr);
