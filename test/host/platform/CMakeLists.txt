@@ -281,6 +281,17 @@ target_compile_options(test_l1_camp_tx PRIVATE -g -O1 -Wall -Wextra -Wpedantic -
 target_link_options(test_l1_camp_tx PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_l1_camp_tx COMMAND test_l1_camp_tx)
 
+add_executable(test_l1_scan "${SIEGSM}/test/host/platform/test_l1_scan.c"
+	"${SIEGSM}/platform/gsm-l1/l1_sync.c")
+target_compile_features(test_l1_scan PRIVATE c_std_17)
+target_include_directories(test_l1_scan PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
+	"${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
+target_compile_options(test_l1_scan PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
+	-ffunction-sections -fdata-sections ${FW89_PLATFORM_SANITIZE})
+target_link_options(test_l1_scan PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_l1_scan COMMAND test_l1_scan)
+
 add_executable(test_l1_pdch "${SIEGSM}/test/host/platform/test_l1_pdch.c"
 	"${SIEGSM}/platform/gsm-l1/l1_dsp.c")
 target_compile_features(test_l1_pdch PRIVATE c_std_17)
