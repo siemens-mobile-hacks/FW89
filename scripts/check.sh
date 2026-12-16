@@ -368,6 +368,8 @@ emu_tests() {
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build
 		emu_test --alone gsmnet-cbch 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build
+		emu_test --alone gsmnet-cbch8 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8
 		emu_test --alone gsmnet-reassign 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_reassign.py --no-build
 		emu_test --alone gsmnet-hr 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
