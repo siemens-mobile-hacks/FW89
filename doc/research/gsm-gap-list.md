@@ -210,6 +210,23 @@ The same repair now covers limited service (siegsm 2709a7c).
 A mobile-terminated request immediately before neighbour search remains
 untested. The original search window is unchanged.
 
+### 35. Circuit paging while a packet channel is active
+
+In the EL71 to S75 attempt that ended with cause 27 before ringing, S75
+ignored Packet Paging Requests on TS4 at frames 3965 and 4181. The earlier
+log did not include their destination, so it cannot establish either was
+for S75. [TS 44.060 §7](https://www.etsi.org/deliver/etsi_ts/144000_144099/144060/05.06.00_60/ts_144060v050600p.pdf#page=45)
+allows circuit pages on PACCH during packet transfer.
+
+The decoder now passes these messages to the mobile. Only a matching
+circuit page is retained, for up to five seconds locally. On the first
+serving block after packet release, an ordinary RR setup takes priority.
+Otherwise the subscriber, location and serving cell are checked again
+before RR starts the requested access. An ongoing TBF is allowed to
+finish. A long transfer can still outlast the page. `osmocom.packet_page`
+injects encoded control blocks with mixed page types and both identity
+forms. A live test must observe a targeted PACCH page and its RR response.
+
 ## Stock coverage audit (2026-12-15)
 
 What the stock EL71 does, whether FW89 does it, and how it is tested. "Stock" is EL71v45 in Ghidra
