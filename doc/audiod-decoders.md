@@ -46,9 +46,9 @@ firmware build. The API is `include/audiod/decoder.h`.
 **MP3.** Frames are synced by requiring the next header to match (64 KiB search). Gapless like
 FFmpeg: with a LAME/Lavf/Lavc tag the encoder delay plus pvmp3's 529 samples and the padding
 are cut, and the header frame itself is never played. A damaged frame decodes as silence of its
-length. pvmp3 is fed exactly one frame at a time. The ARM decodes MP3 and the DSP plays
-the PCM. [MP3 decoding on the EL71 DSP](mp3-dsp.md) describes the proposed synthesis
-offload, the hardware measurements it needs and how to verify it.
+length. pvmp3 is fed exactly one frame at a time. The optional [mp3-dsp backend](mp3-dsp.md)
+runs the polyphase synthesis window on the DSP. The ARM handles the preceding stages and
+keeps the filter history so it can redo a refused window immediately.
 
 **MP4.** `mp4.c` walks at most 4096 atoms, 8 deep, and takes the first `soun` track that has its
 sample tables: `stsd` (`mp4a` with `esds` object type 0x40 or 0x66-0x68; QuickTime v1/v2 sample

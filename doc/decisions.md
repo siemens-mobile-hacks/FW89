@@ -1331,6 +1331,11 @@ it must read GPIO3's pin function back again.
   measurement comes before the next DSP decoder (MP3 synthesis, proposed as T5.1e).
 - dspasm refuses r6/r7 as address registers; decoded PCM returns to the ARM.
 
+*Amended 2026-12-16.* At the owner's request the [MP3 window](mp3-dsp.md)
+runs on the DSP starting with EL71 emulator validation. Hardware timing is still pending.
+The ARM retains DCT history so a failed or interrupted command can fall back without
+replaying compressed data. The two codecs serialize their use of XRAM and the completion IRQ.
+
 *Amended 2026-12-12 (accepted by the owner the same day):* the packet channel writes FLAC's
 shared staging words, so layer 1 claims them (`dsp_staging_claim()`) from before it writes them
 until the DSP has taken them, and FLAC leaves those frames to dr_flac
