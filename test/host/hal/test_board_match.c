@@ -125,9 +125,19 @@ static void test_common(void) {
 static void test_sgold2_132x176(void) {
 	CHECK(FW89_IMAGE_BOARDS == 2, "two boards");
 
-	/* The S75: the owner's Intel pair, and the Spansion pair of the emulator's other S75. */
+	/* The S75: the Intel pair and the owner's Spansion pair. */
 	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 0, "BC75", 0x0202), "s75");
-	EXPECT(facts(die(0x0001, 0x227E, 25), die(0x0001, 0x227E, 25), 0, "BC75", 0x0202), "s75");
+	struct hal_boot_flash_id ws = die(0x0001, 0x227E, 25);
+	ws.cmdset = 2;
+	ws.device2 = 0x2230;
+	EXPECT(facts(ws, ws, 0, "BC75", 0x0202), "s75");
+	struct hal_boot_flash_id other = ws;
+	other.device2 = 0x2218;
+	EXPECT(facts(other, ws, 0, "BC75", 0x0202), "none");
+	EXPECT(facts(ws, other, 0, "BC75", 0x0202), "none");
+	other = ws;
+	other.cmdset = 1;
+	EXPECT(facts(ws, other, 0, "BC75", 0x0202), "none");
 	/* The S68: the ST die, and any two 32 MiB dies (the owner's S68 isn't read yet). */
 	EXPECT(facts(st64, none, 4, "BC85", 0x0300), "s68");
 	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 4, "BC85", 0x0300), "s68");

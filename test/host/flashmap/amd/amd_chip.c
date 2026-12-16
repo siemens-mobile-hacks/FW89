@@ -236,7 +236,8 @@ static void reset(struct die *d) {
 void amd_chip_write(uint32_t addr, uint16_t value) {
 	uint32_t off;
 	struct die *d = die_of(addr, &off);
-	unsigned window = addr >= AMD_BASE + AMD_DIE_SIZE ? 2 : 4;
+	unsigned second = (amd_ebu_addrsel[6] & 1) ? 6 : 2;
+	unsigned window = addr >= AMD_BASE + AMD_DIE_SIZE ? second : 4;
 	uint32_t low = off & 0xFFF;
 
 	if (amd_nlog < AMD_LOG_MAX)

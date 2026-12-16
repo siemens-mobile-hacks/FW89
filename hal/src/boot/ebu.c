@@ -326,6 +326,41 @@ static HAL_ALWAYS_INLINE void flash_set_rcr(uint32_t rcr) {
 	*cmd = 0x03;
 }
 
+/* The paired chip select stays asynchronous for the NOR driver's commands. */
+static HAL_ALWAYS_INLINE void flash_burst(const struct hal_boot_ebu *e, unsigned cs,
+                                         uint32_t window) {
+	EBU_BUSCON(cs + 4) = e->async_buscon;
+	EBU_BUSAP(cs + 4) = e->async_busap;
+	EBU_ADDRSEL(cs + 4) = window | ENABLE;
+	EBU_ADDRSEL(cs) = window;
+	EBU_BUSCON(cs) = e->async_buscon | WP;
+	EBU_BUSCON(cs) = e->burst_step1;
+	EBU_BUSCON(cs) = e->burst_step2;
+	if (!cs)
+		EBU_BFCON = FLASH_BFCON_INIT;
+	EBU_BUSCON(cs) = FLASH_BURST_BUSCON;
+	EBU_BUSAP(cs) = e->burst_busap;
+	EBU_BUSCON(cs + 4) = e->async_buscon;
+	EBU_BUSAP(cs + 4) = e->async_busap;
+	if (!cs)
+		EBU_BFCON = e->bfcon_step;
+	EBU_BFCON = e->bfcon;
+	if (e->spansion) {
+		/* Type 12, volatile configuration through CS4 or CS6 (s75-flash-boot.md). */
+		volatile uint16_t *die = (volatile uint16_t *)(window & 0xFFFFF000u);
+
+		die[0x555] = 0xAA;
+		die[0x2AA] = 0x55;
+		die[0x555] = 0xD0;
+		die[0] = (uint16_t)e->rcr;
+		die[0] = 0xF0;
+	} else {
+		flash_set_rcr(e->rcr);
+	}
+	EBU_ADDRSEL(cs) = window | ENABLE;
+	EBU_BUSCON(cs + 4) = e->async_buscon | WP;
+}
+
 HAL_RAMFUNC void hal_boot_ebu(const struct hal_boot_ebu *e) {
 	/* 1. Clear CS1-CS6 and CSEMU. */
 	for (unsigned n = 1; n <= 6; n++) {
@@ -361,24 +396,8 @@ HAL_RAMFUNC void hal_boot_ebu(const struct hal_boot_ebu *e) {
 	EBU_ADDRSEL(0) = e->flash_window | ENABLE;
 	EBU_ADDRSEL(4) = e->flash_window;
 
-	/* 6. CS4 takes over again while CS0 becomes a burst flash window. */
-	EBU_BUSCON(4) = e->async_buscon;
-	EBU_BUSAP(4) = e->async_busap;
-	EBU_ADDRSEL(4) = e->flash_window | ENABLE;
-	EBU_ADDRSEL(0) = e->flash_window;
-	EBU_BUSCON(0) = e->async_buscon | WP;
-	EBU_BUSCON(0) = e->burst_step1;
-	EBU_BUSCON(0) = e->burst_step2;
-	EBU_BFCON = FLASH_BFCON_INIT;
-	EBU_BUSCON(0) = FLASH_BURST_BUSCON;
-	EBU_BUSAP(0) = e->burst_busap;
-	EBU_BUSCON(4) = e->async_buscon;
-	EBU_BUSAP(4) = e->async_busap;
-	EBU_BFCON = e->bfcon_step;
-	EBU_BFCON = e->bfcon;
-	flash_set_rcr(e->rcr);
-	EBU_ADDRSEL(0) = e->flash_window | ENABLE;
-	EBU_BUSCON(4) = e->async_buscon | WP;
+	/* 6. Switch CS0 to burst reads through its asynchronous alias. */
+	flash_burst(e, 0, e->flash_window);
 
 	/* 8. The SDRAM block again, with CS1 still enabled (write list lines 118-139). */
 	EBU_BUSCON(1) = SDRAM_BUSCON;
@@ -398,6 +417,8 @@ HAL_RAMFUNC void hal_boot_ebu(const struct hal_boot_ebu *e) {
 		EBU_BUSAP(2) = e->flash2_busap;
 		EBU_ADDRSEL(6) = e->flash2_window;
 		EBU_ADDRSEL(2) = e->flash2_window | ENABLE;
+		if (e->spansion)
+			flash_burst(e, 2, e->flash2_window);
 	}
 
 	/* 9. CS3 at 0xC0000000, with CSEMU as its slow alias while it is set up. */

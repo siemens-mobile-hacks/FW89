@@ -21,6 +21,7 @@ struct hal_boot_ebu {
 	uint32_t burst_step1, burst_step2, burst_busap;
 	uint32_t bfcon_step, bfcon;
 	uint32_t rcr; /* the flash's read configuration register */
+	bool spansion; /* both S29WS256N dies use burst reads */
 	/* A second chip on CS2 the board always has (the S75), else 0: found at run time. */
 	uint32_t flash2_window, flash2_buscon, flash2_busap;
 	uint32_t reset_busap; /* hal_boot_ebu_restart() */

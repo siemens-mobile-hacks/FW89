@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <stdint.h>
 
+#include <hal/board.h>
 #include <hal/boot.h>
 #include <hal/wdt.h>
 #include <hal/usart.h>
@@ -130,6 +131,17 @@ uint32_t hal_boot_early(void) {
 #endif
 #if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
 	struct hal_boot_ebu ebu = *hal_boot_ebu_for(board);
+#ifndef FW89_RAMBOOT
+	/* Board matching verified both extended IDs. See doc/hw/s75-flash-boot.md. */
+	if (board->phone == FW89_PHONE_S75 && hal_board_facts()->die[0].cmdset == 2) {
+		ebu.spansion = true;
+		ebu.async_busap = 0x85B15222u;
+		ebu.burst_busap = 0x875A1222u;
+		ebu.rcr = 0x1FCBu;
+		ebu.flash2_buscon = ebu.async_buscon;
+		ebu.flash2_busap = ebu.async_busap;
+	}
+#endif
 	clocks_and_memory(&ebu);
 	dma_stop();
 #endif

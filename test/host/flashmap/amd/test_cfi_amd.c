@@ -404,6 +404,14 @@ int main(void) {
 	test_read_while_write();
 	test_guard();
 	test_all_protected();
+
+	/* Cold boot maps CS2 for burst reads and CS6 for asynchronous commands. */
+	amd_init(false);
+	amd_ebu_addrsel[6] = amd_ebu_addrsel[2];
+	CHECK(flashmap_init() == 0, "burst flashmap_init");
+	test_probe();
+	test_erase_program();
+	CHECK(amd_bad == 0 && (amd_ebu_buscon[6] & (1u << 31)), "CS6 protected after commands");
 	if (failures) {
 		printf("%d failures\n", failures);
 		return 1;

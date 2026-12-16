@@ -12,7 +12,8 @@ The stock firmware does it in this order, after the EBU clock is at 104 MHz
 2. It initialises SDRAM on CS1: 16 MiB at 0xA8000000, 16 bit, CAS 3, burst 8.
 3. It retimes CS0, then switches CS0 to synchronous burst mode, after programming the flash
    chip's read configuration register.
-4. On the S75 it also maps the second flash chip on CS2.
+4. On the S75 it also maps the second flash chip on CS2. The timings below describe
+   the Intel pair. For two Spansion dies see [S75 cold boot](s75-flash-boot.md).
 
 Every EBU write that affects a chip select code may be fetched through runs from internal SRAM.
 FW89 keeps that rule and runs all of it from SRAM (architecture §5).

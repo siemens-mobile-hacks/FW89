@@ -61,9 +61,36 @@ def wait(name, pattern, timeout):
     return None
 
 
+def check_flash_boot(device, path, failures):
+    """The emulator can fetch code even when the die ignored its read configuration."""
+    with path.open('rb') as stream:
+        boot = stream.read(512 * 1024).decode(errors='replace')
+    if device == 's75+spansion':
+        if 'at 00004186 ignored' in boot:
+            failures.append(f'{device}: Intel command on Spansion flash')
+        expected = []
+        for die, cs in enumerate((0, 2)):
+            expected.extend([f'85B15222 (EBU_BUSAP{cs + 4})',
+                             f'A2520E00 (EBU_BUSCON{cs})',
+                             f'875A1222 (EBU_BUSAP{cs})',
+                             f'[FLASH{die}]: <0> configuration register: 1FCB',
+                             f'A{cs}000021 (EBU_ADDRSEL{cs})',
+                             f'80520600 (EBU_BUSCON{cs + 4})'])
+    else:
+        expected = ['89221222 (EBU_BUSAP0)', 'program read configuration register: 20C3',
+                    '48D05211 (EBU_BUSAP2)']
+    for marker in expected:
+        _, found, boot = boot.partition(marker)
+        if not found:
+            failures.append(f'{device}: missing or out of order: {marker}')
+            break
+
+
 def good(name, flash, device, board, failures):
     label = device
-    run(EMU + ['start', name, '--device', f'siemens-{device}', '--flash', flash, '--serial'])
+    trace = ['--trace', 'FLASH*,EBU'] if board == 's75' else []
+    run(EMU + ['start', name, '--device', f'siemens-{device}', '--flash', flash, '--serial',
+               *trace])
     try:
         banner = wait(name, re.compile(rb'FW89 \S+ board=(\S+) hwid=(\d+)'), 30)
         got = banner and (banner.group(1).decode(), int(banner.group(2)))
@@ -82,6 +109,8 @@ def good(name, flash, device, board, failures):
                 not re.fullmatch(FACTS[device], m.group(3).decode()):
             failures.append(f'{label}: "{text}", expected board {board}, image {IMAGE}, '
                             f'{FACTS[device]}')
+        if board == 's75':
+            check_flash_boot(device, log_of(name).with_name('trace.log'), failures)
         if device == 's75+spansion':
             return
         if not wait(name, re.compile(rb'fw89_main: start board=%s ' % board.encode()), 90):

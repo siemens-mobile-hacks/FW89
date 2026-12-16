@@ -927,9 +927,10 @@ with the same limits:
   the abort reset (0xAA, 0x55, 0xF0); it reads the data back after a program and checks an erased
   sector is blank. No suspend: the S75's volumes share no bank with what FW89 reads (fact 31).
 - **No protection command, ever.** FW89 sends nothing that changes a sector's DYB or PPB, the PPB
-  lock bit, the lock register, the password, the Secured Silicon sector or the configuration
-  register, and no unlock bypass, chip erase or suspend. On an AMD chip `hal_cfi_unlock()` and
-  `hal_cfi_lock()` send no command: unlock reads the sector's protection in autoselect and
+  lock bit, the lock register, the password or the Secured Silicon sector. The NOR driver sends
+  no configuration command, unlock bypass, chip erase or suspend. Installed S75 startup sets
+  the volatile read configuration before the driver runs (D84 amendment, 2026-12-16).
+  On an AMD chip `hal_cfi_unlock()` and `hal_cfi_lock()` send no command: unlock reads the sector's protection in autoselect and
   returns `HAL_CFI_ERR_LOCKED` if the sector is protected. A volume with any protected sector is
   mounted read-only (`data: FFS_<n> has <n> sectors the flash protects: read-only`). The stock
   itself sets every DYB at boot and clears the FFS's again (fact 34), so on the phone the FFS is
@@ -2727,6 +2728,14 @@ With a configured donor the build embeds verified audio resources for that phone
 the installed image. These may travel in the generated kits and stay outside version
 control. Without a donor the installer supplies that phone's resources from its backup.
 The bootcore and EEPROM always come from the destination phone.
+
+### D84 amendment, 2026-12-16, S75 flash boot
+
+Select the S75 flash timings using both probed dies before switching clocks.
+Require CFI 0002 and extended ID 2230 on both 0001:227E parts. The installed
+image sets volatile burst mode on each S29WS256N from SRAM and uses CS6 for
+commands to the second die. RAM boot keeps asynchronous access. The write
+policy for FFS remains unchanged. See [stock evidence](hw/s75-flash-boot.md).
 
 ## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
 
