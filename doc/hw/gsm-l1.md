@@ -503,7 +503,14 @@ logs `aufsync` and enters A0A6C8B8.
 For unknown timing (record +0x10 equals 0xFFFF), A0A6C710 clears
 the unsuccessful-window counter and selects A0A6C61A
 `l1_idle_sync_init_fc`. This sets up the band and channel and calls
-`dsp_fc_init(0, 0x21, 0x73)`. A0A6C57E schedules INT1 at 5000.
+A0A74E5E `dsp_fc_prepare` (signals 0x80) before A0A74E70
+`dsp_fc_init(0, 0x21, 0x73)`. The latter writes command 1 and
+serialises the parameters as (first argument == 0), third argument,
+second argument. The idle neighbour words are 1, 0x73, 0x21.
+The initial acquisition trace uses 0, 0x73, 0x23.
+A0A6C57E schedules INT1 at 5000. A0A754E6 masks the low two
+status bits from A0A754C6, which consults COM_STATUS bits 3 and
+4 before reading the result.
 A0A6C4DE `l1_idle_sync_check_fc` repeats the window until detection
 or the twelfth failure. A0A6C3C4 reports failure and calls
 `SwitchToIdle`. A0A6C33E schedules the inverse correction after
