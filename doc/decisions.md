@@ -569,6 +569,10 @@ stream. Layer 1 runs from ordinary IRQs as in the stock (no FIQ needed for idle)
 feasible from the facts gathered; access is mapped up to the PA ramp, packet and traffic modes only
 as far as the DSP command wrappers.
 
+**SIM messages, 2026-12-16.** Browse EF-SMS on demand through the existing
+Layer 23 queue. The view is read-only and separate from the phone store
+so opening it cannot copy messages between cards or change unread flags.
+
 **SMS reports, 2026-12-16.** Delivery reports are optional per draft and
 requested for each segment. Store each report separately because an
 eight-bit message reference wraps and can repeat after restart. Keep

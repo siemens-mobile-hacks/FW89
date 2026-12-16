@@ -164,9 +164,10 @@ UTF-8 API. Existing radio, registration and transmit checks still apply.
 Use `fw89_sms_submit_report` for optional per-part delivery reports.
 The debug command `fw89 sms send-report NUMBER TEXT` requests one for a
 single part. Run `gsmnet_sms.py --report` to check the request at the MSC,
-the returning status and persistence across reboot. EF-SMS remains open.
-Incoming
-alphanumeric addresses are display names and cannot be used for replies.
+the returning status and persistence across reboot. The SIM browser reads
+EF-SMS through `fw89_sms_sim_start` and `fw89_sms_sim_poll`. The debug
+command `fw89 sms sim N` reads a one-based record. Card writes and
+multipart grouping on the card remain open. Incoming alphanumeric addresses are display names and cannot be used for replies.
 The debug-only `fw89 sms send2 NUMBER TEXT` permits up to two segments.
 Use `gsmnet_sms.py --multipart` for both directions and reboot checks.
 See the [current results](research/gsm-gap-list.md) for live limitations.

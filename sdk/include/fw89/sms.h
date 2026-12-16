@@ -46,3 +46,9 @@ int fw89_sms_named(uint32_t id);
 int fw89_sms_get(unsigned index, struct fw89_sms *out); /* -ENOENT after last */
 int fw89_sms_read(uint32_t id); /* mark read */
 int fw89_sms_delete(uint32_t id);
+
+/* Read one absolute EF-SMS record (1..254) without changing the card.
+ * Poll until the result differs from -EAGAIN. Empty slots return -ENOENT.
+ * A successful result has no phone mailbox id and is consumed once. */
+int fw89_sms_sim_start(unsigned record, uint32_t *ticket);
+int fw89_sms_sim_poll(uint32_t ticket, struct fw89_sms *out);

@@ -110,11 +110,11 @@ int fw89_telephony_radio(bool on) {
 /* The service serializes access to the store. Keep its structure private. */
 #ifdef FW89_SDK_MESSAGING
 
-int fw89_sms_get(unsigned index, struct fw89_sms *out) {
+static int get_sms(unsigned index, struct fw89_sms *out, bool sim) {
 	if (!out)
 		return -EINVAL;
 	struct telephony_sms msg;
-	int err = telephony_sms_get(index, &msg);
+	int err = sim ? telephony_sms_sim_poll(index, &msg) : telephony_sms_get(index, &msg);
 	if (err)
 		return err;
 	static const uint8_t states[] = {[TELEPHONY_SMS_INBOX] = FW89_SMS_INBOX,
@@ -132,6 +132,18 @@ int fw89_sms_get(unsigned index, struct fw89_sms *out) {
 	memcpy(out->number, msg.number, sizeof(out->number));
 	memcpy(out->text, msg.text, sizeof(out->text));
 	return 0;
+}
+
+int fw89_sms_get(unsigned index, struct fw89_sms *out) {
+	return get_sms(index, out, false);
+}
+
+int fw89_sms_sim_start(unsigned record, uint32_t *ticket) {
+	return telephony_sms_sim_start(record, ticket);
+}
+
+int fw89_sms_sim_poll(uint32_t ticket, struct fw89_sms *out) {
+	return get_sms(ticket, out, true);
 }
 
 int fw89_sms_length(const char *text, unsigned *used, unsigned *limit) {
@@ -167,6 +179,18 @@ int fw89_sms_delete(uint32_t id) {
 	return telephony_sms_delete(id);
 }
 #else
+int fw89_sms_sim_start(unsigned record, uint32_t *ticket) {
+	(void)record;
+	(void)ticket;
+	return -ENOSYS;
+}
+
+int fw89_sms_sim_poll(uint32_t ticket, struct fw89_sms *out) {
+	(void)ticket;
+	(void)out;
+	return -ENOSYS;
+}
+
 int fw89_sms_get(unsigned index, struct fw89_sms *out) {
 	(void)index;
 	(void)out;

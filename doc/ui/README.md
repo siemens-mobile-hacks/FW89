@@ -661,12 +661,15 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
   and, for multipart texts, the number of SMS. Each part can incur a charge. Cancel keeps
   the draft. If transmission is disabled, the warning leaves the composer open. Back keeps
   the draft in memory until Messages closes. Reply asks before replacing a draft.
-- The remaining rows show saved messages, newest first. Opening a received message marks it
+- Phone messages appear newest first. Opening a received message marks it
   read. Centre or Options offers Reply (New SMS for outgoing messages) and Delete.
   A sender name, including one made entirely of digits, has no reply address.
   Deletion requires confirmation. Sent means the SMS centre accepted the message.
   Only a Delivered report confirms receipt by the destination phone. A failure stops the sequence. Earlier parts may
   already have arrived. An interrupted send is never retried on restart.
+- The last row opens SIM messages. Next or Centre advances past empty slots.
+  Back returns to the phone mailbox. Each part appears separately. Reading
+  leaves the SIM unread flag unchanged. The screen offers no edit or delete.
 
 ### Browser
 

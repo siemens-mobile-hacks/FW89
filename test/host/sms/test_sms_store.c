@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <osmo_l23_sms.h>
+#include <osmo_l23_sim.h>
 #include <siegsm/sms.h>
 #include <telephony/sms.h>
 #include "sms_internal.h"
@@ -19,6 +20,34 @@ static l23_sms_receive_fn receive;
 static l23_sms_result_fn result;
 static unsigned submitted;
 static struct siegsm_sms_data last;
+
+static uint8_t sim_slot[SMS_DAT_RECORD];
+int osmo_l23_sim_sms_start(unsigned record, uint32_t *ticket) {
+	*ticket = record;
+	return 0;
+}
+
+int osmo_l23_sim_sms_poll(uint32_t ticket, uint8_t record[L23_SIM_SMS_SIZE]) {
+	if (ticket != 20)
+		return -EAGAIN;
+	memcpy(record, sim_slot + 2, L23_SIM_SMS_SIZE);
+	return 0;
+}
+
+static void card(void) {
+	uint32_t ticket;
+	struct telephony_sms out, msg = {.state = TELEPHONY_SMS_INBOX, .unread = true,
+	        .number = "+1000", .text = "Привет", .time = 1234};
+	assert(!telephony_sms_sim_start(20, &ticket));
+	assert(telephony_sms_sim_poll(1, &out) == -EAGAIN);
+	assert(telephony_sms_sim_poll(ticket, &out) == -ENOENT);
+	assert(!sms_dat_encode(sim_slot, &msg));
+	assert(!telephony_sms_sim_poll(ticket, &out) && out.unread && !out.id);
+	assert(!strcmp(out.number, msg.number) && !strcmp(out.text, msg.text));
+	assert(sim_slot[2] == 3);
+	sim_slot[3] = 250;
+	assert(telephony_sms_sim_poll(ticket, &out) == -ENOTSUP);
+}
 
 static int deliver_text(const char *text, unsigned stamp) {
 	struct telephony_sms msg = {.state = TELEPHONY_SMS_INBOX, .time = stamp, .number = "1000"};
@@ -256,6 +285,7 @@ static void reports(void) {
 int main(void) {
 	char path[] = "store-XXXXXX";
 	assert(mkdtemp(path) && chdir(path) == 0);
+	card();
 	legacy();
 	pid_t child = fork();
 	assert(child >= 0);

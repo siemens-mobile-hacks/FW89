@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <osmo_l23_sms.h>
+#include <osmo_l23_sim.h>
 #include <safefile/safefile.h>
 #include <siegsm/sms.h>
 #include <telephony/sms.h>
@@ -387,4 +388,22 @@ int telephony_sms_delete(uint32_t id) {
 	int rc = change(id, true, false, 0);
 	pthread_mutex_unlock(&lock);
 	return rc;
+}
+
+int telephony_sms_sim_start(unsigned record, uint32_t *ticket) {
+	return osmo_l23_sim_sms_start(record, ticket);
+}
+
+int telephony_sms_sim_poll(uint32_t ticket, struct telephony_sms *out) {
+	if (!out)
+		return -EINVAL;
+	_Static_assert(SMS_DAT_RECORD == L23_SIM_SMS_SIZE + 2, "SIM record size");
+	uint8_t slot[SMS_DAT_RECORD] = {0x11, 0x11};
+	int rc = osmo_l23_sim_sms_poll(ticket, slot + 2);
+	if (rc)
+		return rc;
+	if (!(slot[2] & 1))
+		return -ENOENT;
+	struct sms_parts parts;
+	return sms_dat_decode(slot, out, &parts);
 }

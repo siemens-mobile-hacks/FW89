@@ -756,6 +756,11 @@ jump = "Go to page"
 invalid = "Page out of range"
 
 [messages]
+sim = "SIM messages"
+sim_read = "Reading SIM…"
+sim_next = "Next"
+sim_unknown = "Unsupported message"
+sim_stop = "No further SIM records could be read."
 name = "Messages"
 caption = "Text messages"
 write = "New SMS"

@@ -23,6 +23,11 @@ struct messages {
 	unsigned parts;
 	bool replyable, report;
 	char report_text[128];
+	fw89_timer *sim_timer;
+	uint32_t ticket;
+	unsigned record, polls;
+	bool more;
+	char card_text[672];
 };
 
 static const char *failure(int err) {
@@ -288,12 +293,97 @@ static const struct fw89_screen_def view = {.id = "message", .build = view_build
 
 /* --- Newest first --------------------------------------------------------------------------- */
 
+/* SIM records are independent of phone ids. Never mark them read or
+ * resubmit an unsent record. Empty slots advance without blocking UI. */
+static void card_finish(fw89_screen *s, const char *text, bool more) {
+	struct messages *m = fw89_screen_ctx(s);
+	fw89_timer_stop(m->sim_timer);
+	m->sim_timer = NULL;
+	m->more = more && m->record < 254;
+	if (text)
+		snprintf(m->card_text, sizeof(m->card_text), "%s", text);
+	fw89_screen_rebuild(s);
+}
+
+static void card_poll(void *ctx) {
+	fw89_screen *s = ctx;
+	struct messages *m = fw89_screen_ctx(s);
+	if (!m->ticket) {
+		uint32_t ticket;
+		int rc = fw89_sms_sim_start(++m->record, &ticket);
+		if (rc) {
+			card_finish(s, failure(rc), false);
+			return;
+		}
+		m->ticket = ticket;
+		m->polls = 0;
+		return;
+	}
+	struct fw89_sms msg;
+	int rc = fw89_sms_sim_poll(m->ticket, &msg);
+	if (rc == -EAGAIN && ++m->polls < 100)
+		return;
+	m->ticket = 0;
+	if (rc == -ENOENT && m->record < 254)
+		return;
+	if (!rc) {
+		snprintf(m->card_text, sizeof(m->card_text), "SIM %u  %s\n%s\n%s",
+		        m->record, status(msg.state, msg.unread), msg.number, msg.text);
+		card_finish(s, NULL, true);
+	} else if (rc == -ENOTSUP || rc == -EINVAL || rc == -EILSEQ) {
+		card_finish(s, fw89_tr("messages.sim_unknown"), true);
+	} else {
+		card_finish(s, fw89_tr("messages.sim_stop"), false);
+	}
+}
+
+static void card_build(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	fw89_title(s, fw89_tr("messages.sim"));
+	if (!m->card_text[0] && !m->sim_timer) {
+		m->ticket = 0;
+		m->more = false;
+		m->sim_timer = fw89_timer_start(fw89_screen_app(s), 50, true, card_poll, s);
+	}
+	fw89_textview(s, m->card_text[0] ? m->card_text :
+	        (m->sim_timer ? fw89_tr("messages.sim_read") : failure(-ENOMEM)));
+	fw89_softkeys(s, m->more ? fw89_tr("messages.sim_next") : NULL,
+	        FW89_ICON_NONE, fw89_tr("ui.back"));
+}
+
+static bool card_key(fw89_screen *s, const struct fw89_key *k) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (!m->more || k->type != FW89_KEY_PRESS ||
+	        (k->role != FW89_ROLE_SOFT_LEFT && k->role != FW89_ROLE_CENTER))
+		return false;
+	m->card_text[0] = 0;
+	fw89_screen_rebuild(s);
+	return true;
+}
+
+static void card_destroy(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	fw89_timer_stop(m->sim_timer);
+	m->sim_timer = NULL;
+	memset(m->card_text, 0, sizeof(m->card_text));
+	m->record = 0;
+}
+
+static const struct fw89_screen_def card = {.id = "sim_messages", .build = card_build,
+        .key = card_key, .destroy = card_destroy};
+
 static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct messages *m = fw89_screen_ctx(s);
 	if (!i) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_PENCIL_SIMPLE;
 		r->label = fw89_tr(m->number[0] || m->text[0] ? "messages.draft" : "messages.write");
+		return;
+	}
+	if (i == m->n + 1) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_FILE_TEXT;
+		r->label = fw89_tr("messages.sim");
 		return;
 	}
 	struct summary *row = &m->rows[i - 1];
@@ -307,7 +397,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void list_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_ctx(s);
 	fw89_title(s, fw89_tr("messages.name"));
-	fw89_list(s, m->n + 1, -1, list_row, 0);
+	fw89_list(s, m->n + 2, -1, list_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -315,6 +405,10 @@ static void select_row(fw89_screen *s, unsigned i) {
 	struct messages *m = fw89_screen_ctx(s);
 	if (!i) {
 		fw89_screen_push(fw89_screen_app(s), &composer, m);
+		return;
+	}
+	if (i == m->n + 1) {
+		fw89_screen_push(fw89_screen_app(s), &card, m);
 		return;
 	}
 	uint32_t id = m->rows[i - 1].id;

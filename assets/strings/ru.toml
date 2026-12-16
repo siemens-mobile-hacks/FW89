@@ -752,6 +752,11 @@ jump = "К странице"
 invalid = "Нет такой страницы"
 
 [messages]
+sim = "SMS на SIM"
+sim_read = "Чтение SIM…"
+sim_next = "Далее"
+sim_unknown = "Неизвестный формат SMS"
+sim_stop = "Больше записей SIM прочитать не удалось."
 name = "Сообщения"
 caption = "SMS"
 write = "Новое SMS"

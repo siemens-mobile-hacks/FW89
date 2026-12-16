@@ -11,6 +11,15 @@ States: **fixed** (changed, with a test that fails without it), **partial**, **o
 
 ## Current results on gsm-closure
 
+### SIM messages with siegsm 8d352e9
+
+On EL71 and S75 the virtual card test read an empty slot and showed
+unread Cyrillic text in slot 2 and a read message in slot 20. Reopening
+slot 2 preserved its unread flag. The handset mailbox stayed empty and
+all card records matched the initial fixture. The keypad walk opened
+Messages, advanced to the last text and returned to the mailbox. See
+[SIM messages](../sms-dat.md#sim-messages) for reproduction and limits.
+
 ### Optional SMS delivery reports with siegsm 66a103f
 
 Both debug images built. Four SMS host suites passed, including request
@@ -108,7 +117,7 @@ Each one starts the network itself and must run alone (the network's ports are f
 | 15 | Speech: the emulator's microphone is silent, so no call carries sound | – | – | blocked in the emulator ([microphone-input-silent](../emu-gaps/2026-12-06-microphone-input-silent.md)); the physical microphone and earpiece need the owner |
 | 16 | AMR calls drop in the emulator on the stock phones too | – | – | blocked in the emulator ([amr-call-radio-link-timeout](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)) |
 | 17 | TCH reassignment used the requested slot when undoing the old offset. L1 now tracks the applied slot through release and cancels pending restarts on shutdown. | `l1_tch.c`, `test_l1_tch` | The host test failed before the fix on a move from TN2 to TN5. It now passes that move, same-slot restart, cancellation and immediate shutdown. | partial, live in-call reassignment untested |
-| 18 | Point-to-point SMS | sms_dat.c, sms_book.c, l23_sms.c | GSM-7 and UCS-2 through both stores | Host tests cover multipart send and receive, named senders, partial failures and reboot. Consent bounds the segment count. Live results below. Optional status reports use separate mailbox entries per part. EF-SMS and live alphanumeric sender validation remain open. |
+| 18 | Point-to-point SMS | sms_dat.c, sms_book.c, l23_sms.c | GSM-7 and UCS-2 through both stores | Host tests cover multipart send and receive, named senders, partial failures and reboot. Consent bounds the segment count. Live results below. Optional status reports use separate mailbox entries per part. EF-SMS browsing is read-only. Card writes, SIM multipart grouping and live alphanumeric sender validation remain open. |
 | 19 | The S75 sends invalid measurement reports on unciphered channels | – | – | blocked in the emulator ([s75-tch-measurements-invalid](../emu-gaps/2026-12-06-s75-tch-measurements-invalid.md)); FW89's reports are its own |
 
 ## New gaps found in the second pass (2026-12-15)

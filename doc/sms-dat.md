@@ -52,7 +52,7 @@ Complete, unambiguous concatenations up to 480 UTF-8 bytes display as one
 message. Reading or deleting one affects every constituent slot. Missing
 or ambiguous parts and larger groups stay separate. EMS attachments and
 formatting are not rendered. Outgoing multipart messages use one SUBMIT slot per part.
-SIM storage remains separate work.
+The SIM browser reads individual card records separately.
 
 Each outgoing part carries its own TP-MR and the selected TP-SRR flag.
 A received SMS-STATUS-REPORT occupies a separate unread slot with the
@@ -82,3 +82,24 @@ confirmation strings at A109A9A4, A109B3A0 and A109B3D4. A109B174
 identifies a delivery report display. This establishes the stock UI
 option only. Report storage above is an FW89 decision. The wire format
 comes from [TS 23.040 §§9.2.2.3 and 9.2.3.15](https://www.etsi.org/deliver/etsi_ts/123000_123099/123040/05.03.00_60/ts_123040v050300p.pdf#page=61).
+
+## SIM messages
+
+The stock EL71v45 string at A15F08EA in Ghidra identifies a count of
+SMS on the SIM. It does not establish the stock browser behaviour.
+The virtual card model in `qemu/hw/smartcard/gsm-sim.c` defines 20
+linear fixed records of 176 bytes at DF TELECOM / EF-SMS (7F10/6F3C).
+FW89 requests absolute records through the existing Layer 23 SIM queue.
+It uses the two-byte SMS.dat marker only in a temporary buffer so the
+same decoder can read the returned 176 bytes.
+
+The browser skips free slots. Reading a SIM message never changes the
+status byte or saves the message in the phone mailbox. Multipart texts
+are shown one record at a time. Layer 23 does not expose the record
+count here. The browser stops on a card error or after record 254.
+The SDK read ticket expires in five seconds. Suspension cancels the
+read. A later callback cannot overwrite the next request.
+
+Run `python test/emu/sim_sms_test.py --board el71 --no-build` and
+repeat for S75. The test uses a disposable virtual SIM with synthetic
+UCS-2 texts in records 2 and 20 and compares all records at shutdown.

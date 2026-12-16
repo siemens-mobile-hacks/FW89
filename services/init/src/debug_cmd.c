@@ -297,9 +297,24 @@ static int sms_cmd(int argc, char *argv[]) {
 		printf("sms: send %d id=%lu\n", rc, (unsigned long)id);
 		return rc;
 	}
-	if (argc == 3 && !strcmp(argv[1], "get")) {
+	if (argc == 3 && (!strcmp(argv[1], "get") || !strcmp(argv[1], "sim"))) {
 		struct telephony_sms m;
-		int rc = telephony_sms_get((unsigned)strtoul(argv[2], NULL, 10), &m);
+		unsigned index = (unsigned)strtoul(argv[2], NULL, 10);
+		int rc;
+		if (!strcmp(argv[1], "sim")) {
+			uint32_t ticket;
+			rc = telephony_sms_sim_start(index, &ticket);
+			if (!rc) {
+				for (unsigned i = 0; i < 100; i++) {
+					rc = telephony_sms_sim_poll(ticket, &m);
+					if (rc != -EAGAIN)
+						break;
+					usleep(50000);
+				}
+			}
+		} else {
+			rc = telephony_sms_get(index, &m);
+		}
 		if (rc == 0)
 			printf("sms: id=%lu state=%u error=%ld unread=%u number=%s text=%s\n",
 			        (unsigned long)m.id, m.state, (long)m.error, m.unread, m.number, m.text);
