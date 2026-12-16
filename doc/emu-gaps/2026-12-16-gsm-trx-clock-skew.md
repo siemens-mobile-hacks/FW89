@@ -126,3 +126,19 @@ second restart at 12:25:16. The BSC logged 12 valid measurement reports
 with zero neighbours. The run does not isolate why the SMS request
 went unanswered. It never reached the reverse UCS-2 exchange, the
 sustained-call check after texting or the mailbox reboot assertions.
+
+Replaying the allocation logs by successful synchronization gives a
+different stopping point for each board. On the failed repeat EL71
+(ARFCN 512) sent RACH at 23270, 23328 and 23393 without establishing
+a packet channel. S75 (517) sent RACH at 11846 and 11909, established
+TN7, then logged no uplink TBF configuration. Its end report has one
+PDCH command, 1482 unusable results, zero ready-to-send indications
+and zero uplink requests. Both GMM rejections followed the timers.
+On the successful run, EL71 FN 5191 and S75 FN 4576 matched their own
+PCU reservations on TN7 and both applied mask 04 on TN2.
+
+The debug trace now prints the RACH value and valid packet assignment
+reference and timeslot. Every Packet Resource Request and its
+confirmation bypass normal console sampling. The paired test correlates
+by serving carrier and reports the recent access events for each failed
+phone. It ends at allocation, before a PDP context is required.
