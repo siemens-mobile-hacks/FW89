@@ -95,7 +95,7 @@ endfunction()
 set(FW89_ROOT_THIRD_PARTY "${FW89_ROOT}/third_party")
 
 function(fw89_add_layer_dirs pattern layer)
-	file(GLOB lists RELATIVE "${FW89_ROOT}" "${FW89_ROOT}/${pattern}/CMakeLists.txt")
+	file(GLOB lists CONFIGURE_DEPENDS RELATIVE "${FW89_ROOT}" "${FW89_ROOT}/${pattern}/CMakeLists.txt")
 	list(SORT lists)
 	foreach(l IN LISTS lists)
 		cmake_path(GET l PARENT_PATH dir)
@@ -244,7 +244,7 @@ endforeach()
 
 # The image: the chip's head object first, then FW89's objects, then one group with FW89's and
 # NuttX's libraries (they refer to each other: NuttX calls fw89_main, FW89 calls libc).
-file(GLOB nuttx_libs "${NUTTX_EXPORT}/libs/*.a")
+file(GLOB nuttx_libs CONFIGURE_DEPENDS "${NUTTX_EXPORT}/libs/*.a")
 list(SORT nuttx_libs)
 list(JOIN nuttx_libs "\" \"" nuttx_libs_quoted)
 set(CMAKE_C_LINK_EXECUTABLE

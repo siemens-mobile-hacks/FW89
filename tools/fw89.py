@@ -300,6 +300,54 @@ def check_export_symlinks(tree):
                          f'copying them: {bad[0]}. Build with --fresh to make the tree afresh')
 
 
+def nuttx_sources(gen):
+    return {
+        'hal': ROOT / 'hal', 'platform': ROOT / 'platform',
+        'siegsm/hal': ROOT / 'third_party/siegsm/hal',
+        'siegsm/platform': ROOT / 'third_party/siegsm/platform',
+        'siesexit/src': ROOT / 'third_party/siesexit/src',
+        'siesexit/include': ROOT / 'third_party/siesexit/include',
+        'os/nuttx': ROOT / 'os/nuttx', 'gen': gen,
+        'bsp/lib/gen': ROOT / 'third_party/bsp/lib/gen',
+    }
+
+
+def fingerprint(paths):
+    """Hash names and contents, including file additions and removals."""
+    h = hashlib.sha256()
+    for path in paths:
+        h.update(os.fsencode(path) + b'\0')
+        files = sorted(path.rglob('*')) if path.is_dir() else [path]
+        for f in files:
+            if not f.is_dir():
+                h.update(os.fsencode(f.relative_to(path)) + b'\0')
+                h.update(hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def export_key(cfg, gen):
+    compiler = shutil.which(CROSS + 'gcc')
+    flags = ('CFLAGS', 'CPPFLAGS', 'CXXFLAGS', 'LDFLAGS', 'EXTRAFLAGS', 'CROSSDEV',
+             'MAKEFLAGS', 'SOURCE_DATE_EPOCH', 'CPATH', 'C_INCLUDE_PATH', 'LIBRARY_PATH')
+    return {'tree': tree_stamp(cfg, gen / 'defconfig.fragment'),
+            'sources': fingerprint([Path(__file__), *nuttx_sources(gen).values()]),
+            'compiler': fingerprint([Path(compiler)]) if compiler else None,
+            'environment': {k: os.getenv(k) for k in flags}}
+
+
+def export_files(tree):
+    return fingerprint([tree / name for name in
+                        ('tree.json', 'nuttx/.config', 'export', 'head.o', 'ld.script')])
+
+
+def valid_export(tree, key):
+    try:
+        cached = json.loads((tree / 'export.json').read_text())
+        return cached == {'inputs': key, 'outputs': export_files(tree)}
+    except (OSError, ValueError):
+        return False
+
+
 def prepare_tree(tree, cfg, gen, fresh, logfile):
     """Makes or refreshes the NuttX build tree; returns True if it was configured afresh."""
     stamp_file = tree / 'tree.json'
@@ -329,18 +377,9 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
         configure = False
 
     fw89 = tree / 'fw89'
-    sync_tree(ROOT / 'hal', fw89 / 'hal', tree / 'sync/hal')
-    sync_tree(ROOT / 'platform', fw89 / 'platform', tree / 'sync/platform')
-    for layer in ('hal', 'platform'):
-        sync_tree(ROOT / 'third_party/siegsm' / layer, fw89 / 'siegsm' / layer,
-                  tree / 'sync/siegsm' / layer)
-    # The EXIT log library (D101): its source and header, compiled by the chip's Make.defs.
-    for part in ('src', 'include'):
-        sync_tree(ROOT / 'third_party/siesexit' / part, fw89 / 'siesexit' / part,
-                  tree / 'sync/siesexit' / part)
-    sync_tree(ROOT / 'os/nuttx', fw89 / 'os/nuttx', tree / 'sync/os')
-    sync_tree(gen, fw89 / 'gen', tree / 'sync/gen')
-    sync_tree(ROOT / 'third_party/bsp/lib/gen', fw89 / 'bsp/lib/gen', tree / 'sync/bsp')
+    for dest, src in nuttx_sources(gen).items():
+        manifest = {'os/nuttx': 'os', 'bsp/lib/gen': 'bsp'}.get(dest, dest)
+        sync_tree(src, fw89 / dest, tree / 'sync' / manifest)
     frag = fw89 / 'os/nuttx/boards/pmb887x/configs/common/boardgen.defconfig'
     content = (gen / 'defconfig.fragment').read_bytes() + config_extra(cfg)
     if not frag.exists() or frag.read_bytes() != content:
@@ -463,6 +502,37 @@ def preprocess_ldscript(export, dest):
     return dest
 
 
+def build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental):
+    tree = out / f'nuttx-{cfg}'
+    stamp = tree / 'export.json'
+    key = export_key(cfg, gen) if incremental else None
+    if incremental and valid_export(tree, key):
+        log(f'NuttX: reusing export ({board} {cfg})')
+        return tree / 'export', tree / 'head.o', tree / 'ld.script'
+    # Never accept a partially refreshed export, even if inputs later revert.
+    stamp.unlink(missing_ok=True)
+    prepare_tree(tree, cfg, gen, fresh, logfile)
+
+    # The export leaves out the chip's head object and, unless the final link step ran,
+    # libboard.a (doc/spikes/S0.1-nuttx.md, "make export rather than an external apps
+    # directory", caveats 1 and 2), so both are built first.
+    log(f'NuttX make export ({board} {cfg})')
+    nuttx = tree / 'nuttx'
+    run(['make', f'-j{jobs}', 'context'], cwd=nuttx, logfile=logfile, env=nuttx_env())
+    run(['make', f'-j{jobs}', '-C', 'arch/arm/src', f'TOPDIR={nuttx}', 'head.o',
+         'board/libboard.a'], cwd=nuttx, logfile=logfile, env=nuttx_env())
+    run(['make', f'-j{jobs}', 'export'], cwd=nuttx, logfile=logfile, env=nuttx_env())
+    export = unpack_export(tree, logfile)
+    head = tree / 'head.o'
+    if not head.exists() or not filecmp.cmp(nuttx / 'arch/arm/src/head.o', head, shallow=False):
+        shutil.copyfile(nuttx / 'arch/arm/src/head.o', head)
+    ldscript = preprocess_ldscript(export, tree / 'ld.script')
+
+    if incremental:
+        stamp.write_text(json.dumps({'inputs': key, 'outputs': export_files(tree)}) + '\n')
+    return export, head, ldscript
+
+
 def build_fw89(board, debug, fresh, jobs):
     shell = board == 's66'
     full = board == 'sgold-132x176'
@@ -519,23 +589,8 @@ def build_fw89(board, debug, fresh, jobs):
             dsp_bundle.generate(phones_of(board), gen, log)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} DSP stream: {exc}') from exc
-    tree = out / f'nuttx-{cfg}'
-    prepare_tree(tree, cfg, gen, fresh, logfile)
-
-    # The export leaves out the chip's head object and, unless the final link step ran,
-    # libboard.a (doc/spikes/S0.1-nuttx.md, "make export rather than an external apps
-    # directory", caveats 1 and 2), so both are built first.
-    log(f'NuttX make export ({board} {cfg})')
-    nuttx = tree / 'nuttx'
-    run(['make', f'-j{jobs}', 'context'], cwd=nuttx, logfile=logfile, env=nuttx_env())
-    run(['make', f'-j{jobs}', '-C', 'arch/arm/src', f'TOPDIR={nuttx}', 'head.o',
-         'board/libboard.a'], cwd=nuttx, logfile=logfile, env=nuttx_env())
-    run(['make', f'-j{jobs}', 'export'], cwd=nuttx, logfile=logfile, env=nuttx_env())
-    export = unpack_export(tree, logfile)
-    head = tree / 'head.o'
-    if not head.exists() or not filecmp.cmp(nuttx / 'arch/arm/src/head.o', head, shallow=False):
-        shutil.copyfile(nuttx / 'arch/arm/src/head.o', head)
-    ldscript = preprocess_ldscript(export, tree / 'ld.script')
+    incremental = os.environ.get('FW89_INCREMENTAL') == '1' and not fresh
+    export, head, ldscript = build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental)
 
     java_args = []
     if JAVA and not shell:
@@ -553,6 +608,15 @@ def build_fw89(board, debug, fresh, jobs):
             log(f'phoneME CLDC VM: prebuilt ({prebuilt})')
             run(vm_args + ['--check-prebuilt', prebuilt], cwd=ROOT, logfile=logfile, env=nuttx_env())
             phoneme = Path(prebuilt).resolve()
+        elif incremental and phoneme.is_dir():
+            # A stale local VM is a cache miss. An explicit prebuilt above must still match.
+            with logfile.open('a') as output:
+                check = subprocess.run(vm_args + ['--check-prebuilt', phoneme], cwd=ROOT,
+                                       env=nuttx_env(), stdout=output, stderr=subprocess.STDOUT)
+            if check.returncode == 0:
+                log(f'phoneME CLDC VM: reusing {phoneme}')
+                prebuilt = phoneme
+        if prebuilt:
             # The preverifier is the same program for every VM build: build/midp20 needs it.
             host_preverify = ROOT / 'build/tools/preverify'
             if not host_preverify.exists():
@@ -571,20 +635,34 @@ def build_fw89(board, debug, fresh, jobs):
         (ROOT / 'build').mkdir(exist_ok=True)
         with open(ROOT / 'build/midp20.lock', 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            run([sys.executable, ROOT / 'tools/java/build_midp.py', '--cldc',
-                 str(phoneme / 'src/cldc/build/classes.zip')], cwd=ROOT, logfile=logfile)
+            midp = [sys.executable, ROOT / 'tools/java/build_midp.py', '--cldc',
+                    phoneme / 'src/cldc/build/classes.zip']
+            if incremental:
+                midp.append('--incremental')
+            run(midp, cwd=ROOT, logfile=logfile)
 
     log(f'CMake userland ({board} {"debug" if debug else "release"})')
     cmake_dir = out / 'cmake'
     if fresh and cmake_dir.exists():
         shutil.rmtree(cmake_dir)
-    run(['cmake', '-S', ROOT, '-B', cmake_dir, '-G', 'Ninja', '--log-level=WARNING',
-         f'-DCMAKE_TOOLCHAIN_FILE={ROOT / "cmake/arm-none-eabi.cmake"}',
-         f'-DCMAKE_BUILD_TYPE={"Debug" if debug else "Release"}',
-         f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
-         f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
-         f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY and not (shell or full) else "OFF"}',
-         f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}'] + java_args)
+    configure = ['cmake', '-S', ROOT, '-B', cmake_dir, '-G', 'Ninja', '--log-level=WARNING',
+                 f'-DCMAKE_TOOLCHAIN_FILE={ROOT / "cmake/arm-none-eabi.cmake"}',
+                 f'-DCMAKE_BUILD_TYPE={"Debug" if debug else "Release"}',
+                 f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
+                 f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
+                 f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY and not (shell or full) else "OFF"}',
+                 f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}'] + java_args
+    # Ninja tracks CMake files and CONFIGURE_DEPENDS globs. The command line is ours.
+    stamp = cmake_dir / 'fw89-config.json'
+    cache = cmake_dir / 'CMakeCache.txt'
+    key = json.dumps([str(arg) for arg in configure])
+    if (not incremental or not (cmake_dir / 'build.ninja').is_file() or not cache.is_file()
+            or not stamp.is_file() or stamp.read_text() != key):
+        stamp.unlink(missing_ok=True)
+        run(configure)
+        stamp.write_text(key)
+    else:
+        log('CMake: using existing configuration')
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
     if full and not RAM:

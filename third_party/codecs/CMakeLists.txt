@@ -60,7 +60,7 @@ set_target_properties(fw89_codec_pvmp3 PROPERTIES CXX_STANDARD 17 CXX_EXTENSIONS
 fw89_codec_target(fw89_codec_pvmp3)
 
 # --- PV AAC (C++98 code, built as upstream) ---------------------------------------------------
-file(GLOB _pvaac_src "${FW89_CODECS_DIR}/pvaac/src/*.cpp")
+file(GLOB _pvaac_src CONFIGURE_DEPENDS "${FW89_CODECS_DIR}/pvaac/src/*.cpp")
 add_library(fw89_codec_pvaac STATIC ${_pvaac_src})
 target_include_directories(fw89_codec_pvaac PUBLIC "${FW89_CODECS_DIR}/pvaac/src")
 target_compile_definitions(fw89_codec_pvaac PUBLIC AAC_PLUS HQ_SBR OSCL_IMPORT_REF= OSCL_EXPORT_REF=)
@@ -87,7 +87,7 @@ endif()
 # --- opencore-amr (as C: upstream's --enable-compile-c) ---------------------------------------
 set(_amr "${FW89_CODECS_DIR}/opencore-amr")
 set(_gsm "${_amr}/opencore/codecs_v2/audio/gsm_amr")
-file(GLOB _amrnb_src "${_gsm}/amr_nb/dec/src/*.cpp" "${_gsm}/amr_nb/common/src/*.cpp")
+file(GLOB _amrnb_src CONFIGURE_DEPENDS "${_gsm}/amr_nb/dec/src/*.cpp" "${_gsm}/amr_nb/common/src/*.cpp")
 # Left out as upstream's amrnb/Makefile.am does (unused or encoder-side).
 foreach(f decoder_gsm_amr pvgsmamrdecoder bits2prm copy div_32 l_abs r_fft vad1 vad2)
 	list(FILTER _amrnb_src EXCLUDE REGEX "/${f}\\.cpp$")
@@ -100,7 +100,7 @@ target_include_directories(fw89_codec_amrnb PUBLIC "${_amr}/amrnb" PRIVATE "${_a
 	"${_gsm}/common/dec/include")
 target_compile_definitions(fw89_codec_amrnb PRIVATE DISABLE_AMRNB_ENCODER)
 
-file(GLOB _amrwb_src "${_gsm}/amr_wb/dec/src/*.cpp")
+file(GLOB _amrwb_src CONFIGURE_DEPENDS "${_gsm}/amr_wb/dec/src/*.cpp")
 list(FILTER _amrwb_src EXCLUDE REGEX "/decoder_amr_wb\\.cpp$")
 list(APPEND _amrwb_src "${_amr}/amrwb/wrapper.cpp")
 set_source_files_properties(${_amrwb_src} PROPERTIES LANGUAGE C)
@@ -148,6 +148,7 @@ fw89_codec_target(fw89_codec_speexdsp)
 # --- libopus, decoder only, fixed point (the video player's Opus: services/video/src/pcm.c) ------
 # opus/sources.txt lists the decoder's files; ARM builds use upstream's ARMv5E inline helpers
 # (celt/arm/*_armv5e.h, silk/arm/*_armv5e.h). VAR_ARRAYS: scratch on the caller's stack.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FW89_CODECS_DIR}/opus/sources.txt")
 file(STRINGS "${FW89_CODECS_DIR}/opus/sources.txt" _opus_rel)
 list(TRANSFORM _opus_rel PREPEND "${FW89_CODECS_DIR}/opus/")
 add_library(fw89_codec_opus STATIC ${_opus_rel})

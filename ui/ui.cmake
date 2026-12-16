@@ -86,12 +86,14 @@ function(fw89_ui_generate dir board)
 	else()
 		set(density regular)
 	endif()
-	file(GLOB strings "${root}/assets/strings/*.toml")
+	file(GLOB strings CONFIGURE_DEPENDS "${root}/assets/strings/*.toml")
 	add_custom_command(OUTPUT "${dir}/ui_tokens.h"
 		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --density ${density} --out "${dir}"
 		DEPENDS "${root}/tools/ui/gen_theme.py" "${root}/doc/ui/tokens.json"
 		COMMENT "UI theme (${board})" VERBATIM)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+		"${root}/tools/fonts/build_fonts.py" "${root}/tools/fonts/build_pixel_fonts.py"
+		"${root}/tools/fonts/fontcfg.py"
 		"${root}/tools/fonts/fonts.toml" "${root}/tools/fonts/pixel.toml" "${root}/doc/ui/tokens.json")
 	execute_process(COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density} --source
 		OUTPUT_VARIABLE font_source OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
@@ -103,8 +105,8 @@ function(fw89_ui_generate dir board)
 		list(FILTER font_files EXCLUDE REGEX "^ui_font_icon_")
 		list(TRANSFORM icon_files PREPEND "${dir}/")
 		list(TRANSFORM font_files PREPEND "${dir}/")
-		file(GLOB bdfs "${root}/assets/fonts/pixel/*.bdf")
-		file(GLOB grids "${root}/assets/icons/pixel/*.txt")
+		file(GLOB bdfs CONFIGURE_DEPENDS "${root}/assets/fonts/pixel/*.bdf")
+		file(GLOB grids CONFIGURE_DEPENDS "${root}/assets/icons/pixel/*.txt")
 		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h"
 			COMMAND "${py}" "${root}/tools/fonts/build_pixel_fonts.py" --out "${dir}" ${ram_boot}
 			DEPENDS ${bdfs} "${root}/tools/fonts/build_pixel_fonts.py" "${root}/tools/fonts/bdf.py"
@@ -120,8 +122,8 @@ function(fw89_ui_generate dir board)
 			COMMENT "UI pixel icons (${density})" VERBATIM)
 		list(APPEND font_files ${icon_files})
 	else()
-		file(GLOB svgs "${root}/assets/icons/phosphor/*/*.svg")
-		file(GLOB ttfs "${root}/assets/fonts/*.ttf")
+		file(GLOB svgs CONFIGURE_DEPENDS "${root}/assets/icons/phosphor/*/*.svg")
+		file(GLOB ttfs CONFIGURE_DEPENDS "${root}/assets/fonts/*.ttf")
 		add_custom_command(OUTPUT "${dir}/icons.ttf"
 			COMMAND "${py}" "${root}/tools/ui/gen_icons.py" --out "${dir}"
 			DEPENDS "${root}/tools/ui/gen_icons.py" "${root}/assets/icons/phosphor/ICONS" ${svgs}
@@ -154,7 +156,7 @@ function(fw89_ui_generate dir board)
 endfunction()
 
 function(fw89_ui_lvgl target)
-	file(GLOB_RECURSE srcs "${FW89_UI_ROOT}/third_party/lvgl/src/*.c")
+	file(GLOB_RECURSE srcs CONFIGURE_DEPENDS "${FW89_UI_ROOT}/third_party/lvgl/src/*.c")
 	list(SORT srcs)
 	add_library(${target} STATIC ${srcs})
 	target_include_directories(${target} PUBLIC "${FW89_UI_ROOT}/third_party/lvgl"

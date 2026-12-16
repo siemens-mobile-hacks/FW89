@@ -10,7 +10,6 @@ if(FW89_BOARD MATCHES "^(s75|s68|sgold-132x176|sgold2-132x176)$")
 else()
 	set(density regular)
 endif()
-file(GLOB nuttx_libs "${NUTTX_EXPORT}/libs/*.a")
 set(args --density ${density} --out "${gen}" --nuttx-libs "${NUTTX_EXPORT}/libs")
 if(FW89_TELEPHONY)
 	list(APPEND args --telephony --osmocom "${FW89_OSMOCOM_SRC}")
@@ -18,15 +17,12 @@ endif()
 if(FW89_JAVA)
 	list(APPEND args --java)
 endif()
-file(GLOB_RECURSE licence_files CONFIGURE_DEPENDS
-	"${FW89_ROOT}/third_party/*/LICEN*" "${FW89_ROOT}/third_party/codecs/*/LICEN*"
-	"${FW89_ROOT}/third_party/phoneme/legal/*" "${FW89_ROOT}/third_party/phoneme/www/license_mr4.txt"
-	"${FW89_ROOT}/assets/fonts/*.txt" "${FW89_ROOT}/assets/icons/phosphor/LICENSE")
-add_custom_command(OUTPUT "${gen}/fw89_licenses.c" "${gen}/fw89_licenses.h"
+# Check the manifest and vendored directories directly. The generator preserves
+# unchanged files, so Ninja can drop their downstream compile and link steps.
+add_custom_target(fw89_licenses
+	BYPRODUCTS "${gen}/fw89_licenses.c" "${gen}/fw89_licenses.h"
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/licenses/gen_licenses.py" ${args}
-	DEPENDS "${FW89_ROOT}/tools/licenses/gen_licenses.py"
-		"${FW89_ROOT}/tools/licenses/licenses.toml" "${FW89_ROOT}/THIRD_PARTY.md"
-		${nuttx_libs} ${licence_files}
 	COMMENT "Licences (${density})" VERBATIM)
 fw89_app(about about.c "${gen}/fw89_licenses.c")
+add_dependencies(fw89_app_about fw89_licenses)
 target_include_directories(fw89_app_about PRIVATE "${gen}")

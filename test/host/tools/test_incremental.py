@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: MIT
+"""Incremental kit builds must notice input and output changes."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+import fw89  # noqa: E402
+from java import build_midp  # noqa: E402
+
+
+class Incremental(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def file(self, name, data='data'):
+        f = self.root / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(data)
+        return f
+
+    def test_source_set(self):
+        source = self.file('hal/driver.c')
+        original = fw89.fingerprint([source.parent])
+        source.write_text('edit')
+        self.assertNotEqual(original, fw89.fingerprint([source.parent]))
+        source.write_text('data')
+        added = self.file('hal/extra.c')
+        self.assertNotEqual(original, fw89.fingerprint([source.parent]))
+        added.unlink()
+        self.assertEqual(original, fw89.fingerprint([source.parent]))
+
+    def test_export(self):
+        tree = self.root / 'nuttx-test'
+        for name in ('tree.json', 'nuttx/.config', 'head.o', 'ld.script', 'export/libs/libboard.a'):
+            self.file('nuttx-test/' + name)
+        stamp = tree / 'export.json'
+        stamp.write_text(json.dumps({'inputs': 'first', 'outputs': fw89.export_files(tree)}))
+        self.assertTrue(fw89.valid_export(tree, 'first'))
+        self.assertFalse(fw89.valid_export(tree, 'changed'))
+        lib = tree / 'export/libs/libboard.a'
+        lib.unlink()
+        self.assertFalse(fw89.valid_export(tree, 'first'))
+        lib.write_text('data')
+        with patch.object(fw89, 'export_key', return_value='changed'), \
+                patch.object(fw89, 'prepare_tree', side_effect=fw89.BuildError('interrupted')):
+            with self.assertRaises(fw89.BuildError):
+                fw89.build_export(self.root, 'test', 'test', None, False, 1, None, True)
+        self.assertFalse(fw89.valid_export(tree, 'first'))
+
+    def test_midp(self):
+        a = SimpleNamespace(out=self.root, jdk=self.root, preverify=self.file('preverify'),
+                            cldc=self.root / 'cldc.zip')
+        for name in ('bin/javac', 'lib/tools.jar', 'jre/lib/rt.jar', 'pixel.bdf'):
+            self.file(name)
+        source = self.file('src/Main.java')
+
+        def cldc(year, contents):
+            with zipfile.ZipFile(a.cldc, 'w') as z:
+                z.writestr(zipfile.ZipInfo('Test.class', (year, 1, 1, 0, 0, 0)), contents)
+
+        with patch.multiple(build_midp, SRC=source.parent, FONTS=self.root, FONT_FILES={10: 'pixel.bdf'}), \
+                patch.object(build_midp, 'build', side_effect=lambda *_: self.file(build_midp.JAR)) as build:
+            cldc(2021, 'same')
+            build_midp.incremental_build(a)
+            cldc(2022, 'same')
+            build_midp.incremental_build(a)
+            self.assertEqual(build.call_count, 1)
+            cldc(2022, 'new')
+            build_midp.incremental_build(a)
+            source.write_text('edit')
+            build_midp.incremental_build(a)
+            self.file(build_midp.JAR, 'corrupt')
+            build_midp.incremental_build(a)
+            self.assertEqual(build.call_count, 4)

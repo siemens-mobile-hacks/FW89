@@ -23,6 +23,7 @@ test/host/java in place of the phone's) for the host tests; --check rebuilds int
 temporary directory and fails when the jar would differ.
 """
 import argparse
+import hashlib
 import os
 import shutil
 import struct
@@ -265,6 +266,36 @@ def build_host(a, out):
     return host
 
 
+def midp_key(a):
+    h = hashlib.sha256()
+    files = [Path(__file__), Path(bdf.__file__), a.preverify, a.jdk / 'bin/javac',
+             a.jdk / 'lib/tools.jar', a.jdk / 'jre/lib/rt.jar']
+    files.extend(FONTS / name for name in FONT_FILES.values())
+    for path in files + sources(False):
+        h.update(os.fsencode(path) + b'\0')
+        with path.open('rb') as f:
+            h.update(hashlib.file_digest(f, 'sha256').digest())
+    # Each VM build gives classes.zip different timestamps, even for identical classes.
+    with zipfile.ZipFile(a.cldc) as z:
+        for name in sorted(z.namelist()):
+            h.update(name.encode() + b'\0' + hashlib.sha256(z.read(name)).digest())
+    return h.hexdigest()
+
+
+def incremental_build(a):
+    """Called under fw89.py's shared MIDP lock."""
+    stamp = a.out / 'midp.sha256'
+    jar = a.out / JAR
+    key = midp_key(a)
+    if stamp.is_file() and jar.is_file():
+        if stamp.read_text().strip() == key + ' ' + hashlib.sha256(jar.read_bytes()).hexdigest():
+            print(f'build_midp: reusing {jar}')
+            return
+    stamp.unlink(missing_ok=True)
+    build(a, a.out)
+    stamp.write_text(key + ' ' + hashlib.sha256(jar.read_bytes()).hexdigest() + '\n')
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--out', type=Path, default=ROOT / 'build/midp20',
@@ -277,6 +308,7 @@ def main(argv=None):
                    'under build/*/phoneme/src/cldc/build/classes.zip)')
     p.add_argument('--host-classes', action='store_true',
                    help='also compile the sources for the host JDK (with test/host/java)')
+    p.add_argument('--incremental', action='store_true', help='reuse a verified jar with matching inputs')
     p.add_argument('--check', action='store_true',
                    help='rebuild in a temporary directory and compare with OUT/midp20.jar')
     a = p.parse_args(argv)
@@ -301,7 +333,10 @@ def main(argv=None):
                 sys.exit(f'build_midp: {a.out / JAR} is not what the sources build')
             print('build_midp: up to date')
             return 0
-    build(a, a.out)
+    if a.incremental:
+        incremental_build(a)
+    else:
+        build(a, a.out)
     if a.host_classes:
         print(f'build_midp: host classes -> {build_host(a, a.out)}')
     return 0

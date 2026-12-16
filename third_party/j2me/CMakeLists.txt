@@ -8,7 +8,7 @@
 # is third-party: it gets neither the layer check nor -Werror. An image with it is GPL-2.0 as a
 # whole, which is why it is built only on request (tools/fw89.py build --java).
 set(P "${FW89_PHONEME}")
-file(GLOB rom_objects "${P}/lib/ROMImage*.o")
+file(GLOB rom_objects CONFIGURE_DEPENDS "${P}/lib/ROMImage*.o")
 add_library(fw89_phoneme INTERFACE)
 target_include_directories(
 	fw89_phoneme INTERFACE "${P}/include" "${P}/javacall-inc" "${P}/pcsl-inc")
