@@ -422,7 +422,7 @@ Both images use the same merged build inputs (acdc5f5), relinked with just the v
 objects changed. Set `PMB887X_MEMORY_TIMING=1` before starting pmb887x-emu, equivalent to
 `--memory-timing`, and check the variable in the running QEMU process. Use the headset,
 a FAT32 card, the normal portrait player and default YUV output. The view is 240 × 180.
-The startup overlay uses the UI path before direct VUY takes over.
+In these earlier runs, the startup overlay used the UI path before direct VUY took over.
 
 For each of `h264` (libx264) and `mpeg4`, generate the silent clip with
 
@@ -1127,6 +1127,37 @@ in this map. Those two trials gave 24.39 and 24.90 UI fps for MPEG-4,
 18.34 and 18.36 for H.264. Using the existing map alone before combining
 with the native path gave 24.29 and 18.35. Keep one mapping calculation
 and avoid extra map storage.
+
+**Playback clock in the border.** When the time and progress bar fit entirely
+outside the picture, the EL71 can send the picture straight to the display
+even during the initial three seconds with the clock visible. Use the lower
+margin in picture coordinates, including its extra pixel when centring leaves
+an odd number of rows. In a quarter turn this is the right margin. The bar
+now redraws with the clock once a second during direct playback. Scrubbing,
+the technical overlay and a clock overlapping video keep the ordinary path.
+The existing checks for layers, clipping and panel support still apply.
+
+For this trial both debug images used the same 96f74527 platform archives
+and 240f558d video code with only the app changed. QEMU memory timing was
+on. Test patterns were ten seconds of testsrc2 with a 440 Hz 44.1 kHz mono
+track at 64 kbit/s. Use MPEG-4 at 30 fps, 210 kbit/s, GOP 12 without
+B-frames, or x264 Baseline at 25 fps, veryfast, GOP 25, both with AAC.
+For MJPEG use 25 fps, Q8, yuvj420p and MP3. All runs had zero PCM underruns.
+
+| Portrait view, coded size | UI frames before → after | Direct frames | Late drops | Skipped packets | CPU busy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MPEG-4 160 × 90 | 260 → 284 | 217 → 283 | 6 → 1 | 0 → 0 | 86 → 84% |
+| MPEG-4 160 × 120 | 253 → 274 | 212 → 273 | 6 → 0 | 0 → 0 | 84 → 82% |
+| MPEG-4 120 × 160, clock overlaps | 249 → 248 | 217 → 218 | 34 → 37 | 0 → 0 | 88 → 88% |
+| MJPEG 160 × 90 | 235 → 244 | 198 → 244 | 0 → 0 | 4 → 3 | 92 → 92% |
+| MJPEG 160 × 120 | 232 → 246 | 197 → 246 | 0 → 0 | 9 → 1 | 92 → 92% |
+| H.264 160 × 90 | 217 → 240 | 182 → 240 | 19 → 2 | 7 → 1 | 92 → 93% |
+
+Separate trials left the UI timer at 20 ms. Cutting it to 10 ms increased
+UI frames for 160 × 120 MPEG-4 from 250 to 259 but late drops rose from
+6 to 22. Waiting up to 10 or 20 ms to let the UI take an unclaimed frame
+gave 240 and 248 UI frames. Scaling before waiting for presentation gave
+242. None of these scheduling changes was retained.
 
 **Remaining opportunities, in order.**
 

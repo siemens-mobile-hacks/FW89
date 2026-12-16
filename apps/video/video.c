@@ -600,9 +600,16 @@ static void set_state(struct player *p, enum fw89_video_state st) {
 
 /* The newest picture: straight to the panel while nothing is drawn over it (2), else copied
    into the box (1); 0 when there is none. */
-static bool pic_alone(const struct player *p) {
-	return p->has_img && p->s && p->osd_drawn == VIEW_NONE && !p->ov.dw && !p->ov.on &&
-	       !osd_visible(p);
+static bool pic_alone(struct player *p) {
+	if (!p->has_img || !p->s || p->ov.dw || p->ov.on)
+		return false;
+	if (p->osd_drawn == VIEW_NONE && !osd_visible(p))
+		return true;
+	/* The time in the letterbox doesn't cover any video pixels. */
+	struct osd o = osd_of(p);
+	int spare = o.lh - (p->turns ? p->pw : p->ph);
+	return p->state == FW89_VIDEO_PLAYING && !p->scrubbing &&
+	       spare - spare / 2 >= band_h(&o);
 }
 
 static int pull(struct player *p) {

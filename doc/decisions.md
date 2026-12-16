@@ -2514,6 +2514,9 @@ average at 208 MHz. The YUV sample mixed modes, so the speedup remains unmeasure
 
 - Uncovered video can go straight to the display as four-byte VUY pixels. Overlays
   and full-range pictures use RGB565. The S75 and S68 retain their RGB565 default.
+  As of 2026-12-16 the playback clock counts as covering the picture only if its band
+  reaches the picture. A clock entirely in the black border allows direct output
+  during playback. Scrubbing and the technical overlay still use the UI.
 - If the VUY memory estimate fails, the player retries the estimate for RGB565 with
   the same safety margin. If a VUY frame allocation fails during playback, it retries
   with two-byte RGB565 pixels. Either fallback keeps VUY disabled for that open.
