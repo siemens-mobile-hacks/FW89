@@ -2469,6 +2469,10 @@ pictures keep the original discard threshold but ease it after one timely pictur
 instead of twelve, so that skipping B-frames does not prolong a short stall.
 See [video.md](video.md#speed).
 
+*VP8 and MJPEG recovery, 2026-12-16.* Use clock-based key selection for both.
+MJPEG can start at any picture, so budget one decode and keep the decoder open
+across jumps. The every-frame mode still decodes all pictures.
+
 *Amended 2026-12-13 (owner).* **EL71 video uses the DIF colour matrix by default**
 in debug and release builds. The owner confirmed correct colours on the phone and
 approved the default. In the [EL71 hardware run](spikes/S-display-path.md#el71-hardware-2026-12-13),

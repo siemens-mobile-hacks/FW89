@@ -30,7 +30,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
 	# HEVC at -O2: 20% fewer instructions per frame for about 60 KB (doc/video.md, Sizes).
 	set(_ff_o2 ${_ff_sources})
 	list(FILTER _ff_o2 INCLUDE REGEX "libavcodec/hevc/")
-	set_source_files_properties(${_ff_o2} PROPERTIES COMPILE_OPTIONS -O2)
+	# VP8 macroblock decoding dominates QVGA WebM (doc/video.md, Speed).
+	set_source_files_properties(${_ff_o2} src/libavcodec/vp8.c PROPERTIES COMPILE_OPTIONS -O2)
 	set_source_files_properties(src/libavcodec/msvideo1.c PROPERTIES COMPILE_OPTIONS -O3)
 	target_compile_options(fw89_ffmpeg PRIVATE -marm -mcpu=arm926ej-s
 		$<$<COMPILE_LANGUAGE:ASM>:-DHAVE_AV_CONFIG_H>)
