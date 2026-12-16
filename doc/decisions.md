@@ -2451,6 +2451,11 @@ playback clock. If lag keeps growing past 300 ms, abandon the remaining predicti
 keep the sound and playhead advancing and restart at a key frame. On very slow material the
 last timely picture can stay visible until then. See [video.md](video.md#h264-pacing).
 
+*Video feed scheduling, 2026-12-16.* Keep 600 ms of PCM ahead of video decoding
+before lowering the audio decoder priority. Exclude background feed fills from overload
+busy time because a video frame can preempt one for an entire measurement window.
+File playback retains 300 ms and both still start at 200 ms. See [audiod.md](audiod.md).
+
 *H.264 read-ahead, 2026-12-16.* While skipping the loop filter, try to keep 16 video
 packets queued so the existing deadline check can see approaching key frames even on silent
 clips. Keep the packet and byte limits and the original two-packet minimum at other times.
