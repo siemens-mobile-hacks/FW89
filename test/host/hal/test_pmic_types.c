@@ -106,7 +106,11 @@ static const struct expect *expected(uint8_t type) {
 	static const struct expect t23 = {-1, 0x3A, 0x3E, 0x12, 0x1A, 0x0D, 0x1D, 0xFF};    /* 25, 28 */
 	static const struct expect t45 = {-1, 0xBA, 0xBE, 0x12, 0x1A, 0x0D, 0x1D, 0xFF};    /* 25, 28 */
 	static const struct expect tf = {-1, 0x00, 0x04, 0x00, 0x08, 0x00, 0x10, 0xFF};     /* 27, 35 */
+	/* The E71's own image for an unknown identification (board-e71.md fact 11). */
+	static const struct expect tf_e71 = {-1, 0xBA, 0xBE, 0x12, 0x1A, 0x05, 0x15, 0xFF};
 
+	if (type == 0x0F && fw89_board_is(FW89_PHONE_E71))
+		return &tf_e71;
 	return type <= 1 ? &t01 : type <= 3 ? &t23 : type <= 5 ? &t45 : &tf;
 #else
 	static const struct expect every = {0xFF, 0x3A, 0x3E, 0x12, 0x1A, 0x0D, 0x1D, 0xFF}; /* 36 */
