@@ -18,6 +18,19 @@ These rules bind everyone who works on FW89, people and agents. Task agents also
   hardware facts is allowed: init sequences, register values, timing, command formats. Every fact
   is written up in `doc/hw/` with the addresses it came from. Code is written from those
   write-ups. Decompiler output is never transcribed into FW89.
+- The Ghidra projects live in `/workspace/ghidra-projects/`, one directory per project:
+  `es89` (/EL71, the SE89 dump, served by GhidraMCP through `/workspace/ghidra-load/start-mcp.sh`),
+  `fid-EL71` (/EL71), `EL71` (EL71 v45 and other programs), `S75v47`, `S75-w2182diag` and `S66`.
+  No fullflash is imported into Ghidra: a device without a project is studied from the raw bytes
+  with `tools/re/`.
+- A function that is definitely identified gets a name in the Ghidra project, so later sessions
+  find it by name instead of by address. "Definitely" means the evidence is in hand: callers,
+  callees, the registers or data it touches. The name says what the function does, in the stock's
+  own style where it is known (`PASIC_ClickControl`, `l1_apply_cipher_mode`, `dsp_start_tch26`),
+  and the address and evidence go to `doc/hw/` next to the name. A guess stays `FUN_…`. An
+  existing name is reused, not renamed. The project is saved after naming, so the names persist.
+  On `es89` this goes through the server's rename and save tools; on another project, through a
+  headless run that saves. Nothing else in a project is changed: no analysis, no imports.
 - When a hardware sequence isn't understood, follow the stock firmware's sequence exactly. Running
   a stock routine (copied from the user's fullflash at build time) is a temporary last resort,
   listed in `doc/stock-code.md` with the task that replaces it (D19).
