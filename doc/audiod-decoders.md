@@ -46,7 +46,9 @@ firmware build. The API is `include/audiod/decoder.h`.
 **MP3.** Frames are synced by requiring the next header to match (64 KiB search). Gapless like
 FFmpeg: with a LAME/Lavf/Lavc tag the encoder delay plus pvmp3's 529 samples and the padding
 are cut, and the header frame itself is never played. A damaged frame decodes as silence of its
-length. pvmp3 is fed exactly one frame at a time.
+length. pvmp3 is fed exactly one frame at a time. The ARM decodes MP3 and the DSP plays
+the PCM. [MP3 decoding on the EL71 DSP](mp3-dsp.md) describes the proposed synthesis
+offload, the hardware measurements it needs and how to verify it.
 
 **MP4.** `mp4.c` walks at most 4096 atoms, 8 deep, and takes the first `soun` track that has its
 sample tables: `stsd` (`mp4a` with `esds` object type 0x40 or 0x66-0x68; QuickTime v1/v2 sample
@@ -281,7 +283,7 @@ decodes.
 
 | Resource | Used | Of |
 |---|---|---|
-| P-RAM | P:1A5E–1E21, 964 words | 1378 from P:1A5E (414 left) |
+| P-RAM | P:1A5E–1E20, 963 words | 1378 from P:1A5E (415 left) |
 | Routes | IDs 53 and 54 (P:1FE4–1FE7) | 53–66 |
 | XRAM | first channel D:0A00–1BFF, frame window 1C00–2A5F, variables and tables 3800–38FF, LPC coefficients and history 3840–3A7F | free with layer 1 camped (doc/hw/dsp-memory-map.md facts 24, 25); not during a call (fact 26) |
 | Shared RAM | 0x380–0x55F: one slice's PCM (2 × 160 words), or the WRITE_DSP/WRITE_PROG staging (0x1E0 words) between slices | below layer 1's words from 0x56A; the packet channel's records lie inside and it claims them (doc/hw/dsp-memory-map.md fact 28) |
