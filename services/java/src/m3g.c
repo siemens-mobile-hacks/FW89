@@ -1380,6 +1380,11 @@ static void triangle(
 			use |= 1u << (A_U0 + k);
 	}
 
+	/* A constant attribute has the same starting value on every
+	   scanline. Depth is reset even when constant because zoff is
+	   added to it in place below. */
+	int32_t a[A_N] = {0};
+	int active[A_N], count = 0;
 	/* gradients per pixel */
 	struct rcp ra = rcp_make(abs64(area));
 	int32_t gx[A_N], gy[A_N];
@@ -1390,6 +1395,11 @@ static void triangle(
 		if (!(use & (1u << k)))
 			continue;
 		int64_t d1 = at[1][k] - at[0][k], d2 = at[2][k] - at[0][k];
+		if (k != A_Z && !d1 && !d2) {
+			a[k] = sat32(at[0][k]);
+			continue;
+		}
+		active[count++] = k;
 		int64_t nx = (d1 * dy2 - d2 * dy1) * 16, ny = (d2 * dx1 - d1 * dx2) * 16;
 		if (area < 0) {
 			nx = -nx;
@@ -1435,13 +1445,10 @@ static void triangle(
 			xe = c->vx1;
 		if (xs >= xe)
 			continue;
-		int32_t a[A_N];
 		int64_t ox = (int64_t)xs * 16 + 8 - x0, oy = (int64_t)yc - y0;
-		for (int k = 0; k < A_N; k++) {
-			if (use & (1u << k))
-				a[k] = sat32(at[0][k] + (((int64_t)gx[k] * ox + (int64_t)gy[k] * oy) >> 4));
-			else
-				a[k] = 0;
+		for (int j = 0; j < count; j++) {
+			int k = active[j];
+			a[k] = sat32(at[0][k] + (((int64_t)gx[k] * ox + (int64_t)gy[k] * oy) >> 4));
 		}
 		a[A_Z] += zoff;
 		if (a[A_Z] < 0)
