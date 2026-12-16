@@ -461,13 +461,12 @@ woke about 18 ms later, and a 1 ms `usleep` loop at priority 170 on an idle phon
 The backend's source is built at -O2 on the ARM, like the codecs (D24). Its CRC-16 and frame
 search replace dr_flac's work.
 
-## AAC on the DSP (not done)
+## AAC on the DSP
 
-The owner asked for AAC decoded on the DSP as the stock firmware does it. The stock firmware
-doesn't: it decodes AAC on the ARM with PacketVideo and gives the DSP PCM, as for WAV and MP3
-([hw/dsp-aac-el71.md](hw/dsp-aac-el71.md)). There is no stock DSP AAC code to load from the
-phone's flash, so a DSP path would be FW89's own TeakLite code, written from scratch. That was
-not started; what it would take:
+[FW89 command 56](aac-dsp.md) computes the complex pre-rotation of long
+IMDCT blocks. The remaining stages run on ARM. This is new TeakLite code.
+[The stock investigation](hw/dsp-aac-el71.md) found an ARM PacketVideo
+decoder and no stock AAC decoder entry point on the DSP.
 
 **Where PV aacdec spends the ARM's time** (ARM926 build under qemu-arm, instructions per
 function, 5 s of AAC-LC at 128 kbit/s, 44.1 kHz stereo, ADIF; 72.3 M instructions, 14.3 M per
@@ -480,32 +479,12 @@ second of audio):
 | Stereo and PNS | `ms_synt`, `intensity_right`, `pns_*` | about 3 % |
 | Copies | `memcpy`, `memset`, `memmove` | about 7 % |
 
-**A whole AAC-LC decoder on the DSP** needs the bitstream parser, the eleven Huffman codebooks,
-the inverse quantiser's table, M/S, intensity, PNS, TNS, window switching and the IMDCT with its
-sine and KBD windows: by a rough count several thousand words of code and tables. The P-RAM free
-beside the stock stream is 1378 words, of which the FLAC decoder takes 897. It would not fit
-without overlays swapped in per stage, and it is a decoder written from scratch in TeakLite
-assembly, many times the FLAC path.
-
-**A split decoder** is the smaller step: the ARM keeps parsing, Huffman decoding, inverse
-quantisation, stereo, PNS and TNS (about a third of today's work), and the DSP does the
-filterbank (about two thirds):
-- P-RAM: an FFT-based IMDCT with windowing and overlap-add, estimated 300–500 words, against
-  the 481 the FLAC code leaves; otherwise the two decoders are swapped per stream with
-  WRITE_PROG.
-- XRAM: twiddles, sine and KBD windows and two channels of overlap, about 6k words, inside the
-  free ranges of [hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 20.
-- Traffic: 2048 coefficients in and 2048 samples out per stereo frame, at least twice FLAC's
-  (and the coefficients are 32-bit in PV; in 16 bits they would need a block exponent).
-- Precision: PV runs the filterbank on 32-bit data with 32 × 16 and 32 × 32 multiplies, and
-  keeps 75 dB SNR against FFmpeg; the TeakLite multiplies 16 × 16, so each such product takes
-  several: a quality and cycle question to settle with Teakra first.
-- The same open problem as FLAC: commands beside the camped layer 1 on the same DSP (the FLAC
-  section above).
-
-Saving at most about 9 M ARM instructions per second of 44.1 kHz stereo (of 14.3), less the
-transfers and commands (for FLAC, 69 ms of the 232 ms per 5 s the ARM still spent, table
-above).
+These shares describe the original ARM decoder. The 65% filterbank share
+includes several stages still on ARM. A full filterbank offload would
+require a 512-point FFT, post-rotation, short blocks, sine and KBD windows,
+and persistent per-channel overlap state. The free program space after
+FLAC, MP3 and AAC pre-rotation is P:1E86–1FBF (314 words). Code overlays
+and transfer costs would need measurement before adding another stage.
 
 ## Vendored code
 

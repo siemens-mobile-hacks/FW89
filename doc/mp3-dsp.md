@@ -106,8 +106,8 @@ is moving the DCT if the hardware budget supports the extra code.
 
 ## Compact boards
 
-S75 and S68 share the s75-0801 DSP personality. Only the MP3 window is
-enabled there. FLAC still runs on ARM. The [memory probes](hw/dsp-memory-map.md)
+S75 and S68 share the s75-0801 DSP personality. The MP3 window and
+[AAC pre-rotation](aac-dsp.md) are enabled there. FLAC still runs on ARM. The [memory probes](hw/dsp-memory-map.md)
 in fact 29 cover the smaller MP3 workspace. The codec lock, completion IRQ,
 packet-channel guard, power-cycle reload and automatic fallback apply to both
 screen sizes.
