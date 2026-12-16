@@ -74,6 +74,7 @@
 ----------------------------------------------------------------------------*/
 
 #include "pvmp3_poly_phase_synthesis.h"
+#include "pvmp3_tables.h"
 #include "pvmp3_polyphase_filter_window.h"
 #include "pv_mp3dec_fxd_op.h"
 #include "pvmp3_dec_defs.h"
@@ -122,7 +123,8 @@
 void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
                                 int32          numChannels,
                                 e_equalization equalizerType,
-                                int16          *outPcm)
+                                int16          *outPcm,
+                                int (*window)(const int32 *, const int32 *, int16 *, int))
 {
     /*
      *  Equalizer
@@ -132,50 +134,24 @@ void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
                     pChVars->work_buf_int32);
 
 
-    int16 * ptr_out = outPcm;
-
-
-    for (int32  band = 0; band < FILTERBANK_BANDS; band += 2)
+    /* FW89: transform the entire granule before running the window. Each
+     * window only reads the current block and the preceding 15 blocks,
+     * so the original DCT history remains valid even on DSP failure. */
+    for (int32 band = 0; band < FILTERBANK_BANDS; ++band)
     {
-        int32 *inData  = &pChVars->circ_buffer[544 - (band<<5)];
-
-        /*
-         *   DCT 32
-         */
-
+        int32 *inData = &pChVars->circ_buffer[544 - (band << 5)];
         pvmp3_split(&inData[16]);
-
         pvmp3_dct_16(&inData[16], 0);
-        pvmp3_dct_16(inData, 1);     // Even terms
-
+        pvmp3_dct_16(inData, 1);
         pvmp3_merge_in_place_N32(inData);
+    }
 
-        pvmp3_polyphase_filter_window(inData,
-                                      ptr_out,
-                                      numChannels);
-
-        inData  -= SUBBANDS_NUMBER;
-
-        /*
-         *   DCT 32
-         */
-
-        pvmp3_split(&inData[16]);
-
-        pvmp3_dct_16(&inData[16], 0);
-        pvmp3_dct_16(inData, 1);     // Even terms
-
-        pvmp3_merge_in_place_N32(inData);
-
-        pvmp3_polyphase_filter_window(inData,
-                                      ptr_out + (numChannels << 5),
-                                      numChannels);
-
-        ptr_out += (numChannels << 6);
-
-        inData  -= SUBBANDS_NUMBER;
-
-    }/* end band loop */
+    if (!window || window(pChVars->circ_buffer, pqmfSynthWin, outPcm, numChannels))
+    {
+        for (int32 band = 0; band < FILTERBANK_BANDS; ++band)
+            pvmp3_polyphase_filter_window(&pChVars->circ_buffer[544 - (band << 5)],
+                                          outPcm + (band << 5) * numChannels, numChannels);
+    }
 
     pv_memmove(&pChVars->circ_buffer[576],
                pChVars->circ_buffer,
