@@ -243,3 +243,53 @@ same object, including the variants labelled as combined.
 the existing tree without forcing a clean rebuild selected a fresh tree
 and the regenerated clock_systime_timespec object recorded -Os -O2.
 Its ARM code uses UMULL at offsets 0x44 and 0x78, with no division call.
+
+The fresh export passed its integrity check and a second call reused
+it. To isolate timing, relink the same EL71 archives, replacing only
+clock_systime_timespec.o in libsched.a. On the [clock probe](2026-12-16-j2me-runtime.md#clock-reads)
+the old object (`9b6222b9ca8c`) took 320/300/300/290/300 ms and the
+rebuilt object (`f349ae58d0b6`) took 190/200/190/200/190 ms. In team
+selection __udivmoddi4 fell from 329 samples out of 2,000 to outside
+the top 14. Both runs showed 8.3 fps on this paced menu.
+
+## Skeletal animation
+
+The game identified as Dragon_3D (`f9dd0ce7c25e`, Dragon & Dracula 3D)
+reached the moving platforms and rings over a winter landscape. After
+1,400 startup samples, wait five seconds and press center five times
+at two-second intervals. All tests below used the same underlying
+scheduler object as the earlier rendering comparisons. Check screenshots
+because loading time and how far the character progresses can vary.
+One compiler trace mapped 392 samples to Mat.fromQuat, 303 to
+Mat.invert, 208 to Mat.mul and 126 to Transformable.composite. This was
+after the Java matrix changes. A separate counter showed 204 bone ranges
+per geometry call with only 22 distinct node/rest pairs. None of the
+182 repeated pairs were adjacent. The deepest hierarchy had 11 nodes.
+
+| Trial | Displayed frames | Window ms | Displayed fps |
+| --- | --- | --- | --- |
+| Through matrices | 15 / 16 | 11,278 / 11,314 | 1.3 / 1.4 |
+| Through specialized perspective segments | 17 / 14 | 11,324 / 11,170 | 1.5 / 1.2 |
+| Also share one inverse per mesh | 23 / 19 | 11,516 / 11,163 | 1.9 / 1.7 |
+| Share inverse and cache ancestors | 36 / 36 | 11,767 / 11,195 | 3.0 / 3.2 |
+| Only reuse repeated bindings | 39 | 11,399 | 3.4 |
+| Reuse bindings and share inverse | 43 | 11,282 | 3.8 |
+| Combine all three | 49 | 11,242 | 4.3 |
+| Also share immutable rest data (`0c9fd55be7d7`) | 50 | 11,314 | 4.4 |
+
+The bounded search happens on addTransform. A match requires the same
+node and the same rest matrix (including zero signs). Ranges and weights
+remain separate. The pose holds one local transform per ancestor depth,
+only until this geometry call returns. Multiplication still goes from
+the bone upwards. Custom subclasses can override getTransformTo, so
+the optimized dispatch only applies to plain Group bones.
+
+The new host check compares geometry to an overriding subclass across
+several poses and a detached bone. It covers deeper-than-initial paths,
+shared and distinct rest poses on the same node, duplicate(), singular
+meshes and custom method dispatch. The four M3G scene hashes matched
+at 11.9 immediate and 14.3 world fps. With the corrected scheduler object
+and a longer lead-in (12 s wait, seven center presses and 5 s wait),
+the unoptimized skinning build (`f349ae58d0b6`) displayed 17 frames
+in 11,248 ms versus 49 in 11,342 ms (`60281ad3d1c2`), 1.5 to 4.3 fps.
+Other games and menus do not necessarily have this bone distribution.
