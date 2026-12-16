@@ -148,3 +148,22 @@ too. `com.siemens.MCC` and `MNC` stay null.
   scale, `Light` and `EffectManager` reaching the backlight native, `ExtendedImage`,
   `MelodyComposer`, `XList`'s highlight listener, the game and `color_game` sprites, Siemens
   bitmaps and `Resource`.
+
+## EL71 signature audit
+
+For an inventory, run [phoneme-class-extractor](https://github.com/siemens-mobile-hacks/phoneme-class-extractor)
+on a local EL71 v45 image with `--all --no-recover-bodies -o tmp/api-el71`.
+Use `javap -public -classpath tmp/api-el71 javax.bluetooth.DataElement` and
+similar queries to compare API declarations. Keep the output local. The 1,102
+class files include built-in applications and unnamed implementation details.
+They are not all MIDlet APIs.
+
+A class-name scan of the 231 entries in the local games reference list found
+eight missing javax.bluetooth names and the media StopTimeControl interface.
+The scan checks references, not whether a particular branch executes.
+FW89 implements JSR-82 UUID normalization, DeviceClass fields, SDP DataElement
+values and sequences, and the listener, service record, exception and L2CAP
+types. The Java radio backend is unavailable. LocalDevice.getLocalDevice()
+throws BluetoothStateException so a game can handle this without a linkage
+failure. There is no Java discovery, pairing, service registration or multiplayer
+transport through the phone's PAN service.

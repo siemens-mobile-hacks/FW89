@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 package fw89.midp;
 
+import javax.bluetooth.DataElement;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -71,6 +72,7 @@ public final class MidpTest {
 		jar(args[1]);
 		keys();
 		vendors();
+		bluetooth();
 		midp2();
 		files();
 		midlet(args[1]);
@@ -79,6 +81,39 @@ public final class MidpTest {
 		if (failures != 0)
 			System.exit(1);
 		out.println("MidpTest: all passed");
+	}
+
+	private static void bluetooth() throws Exception {
+		javax.bluetooth.UUID id = new javax.bluetooth.UUID(0x1101);
+		javax.bluetooth.UUID full = new javax.bluetooth.UUID("0000110100001000800000805f9b34fb", false);
+		check("Bluetooth UUID", id.equals(full) && id.hashCode() == full.hashCode() &&
+		        new javax.bluetooth.UUID(id.toString(), false).equals(id));
+		javax.bluetooth.DeviceClass d = new javax.bluetooth.DeviceClass(0x20020d);
+		check("Bluetooth class", d.getMajorDeviceClass() == 512 && d.getMinorDeviceClass() == 12 &&
+		        d.getServiceClasses() == 0x200000);
+		DataElement list = new DataElement(DataElement.DATSEQ);
+		DataElement n = new DataElement(DataElement.U_INT_4, 0xffffffffL);
+		list.addElement(new DataElement(DataElement.UUID, id));
+		list.insertElementAt(n, 0);
+		check("SDP sequence", list.getSize() == 2 &&
+		        ((java.util.Enumeration)list.getValue()).nextElement() == n &&
+		        n.getLong() == 0xffffffffL && list.removeElement(n));
+		byte[] bytes = new byte[8];
+		DataElement wide = new DataElement(DataElement.U_INT_8, bytes);
+		bytes[0] = 3;
+		((byte[])wide.getValue())[1] = 4;
+		byte[] copy = (byte[])wide.getValue();
+		check("SDP copies", copy[0] == 0 && copy[1] == 0);
+		try {
+			new DataElement(DataElement.INT_1, 128);
+			check("SDP overflow", false);
+		} catch (IllegalArgumentException expected) {
+		}
+		try {
+			javax.bluetooth.LocalDevice.getLocalDevice();
+			check("no Java Bluetooth radio", false);
+		} catch (javax.bluetooth.BluetoothStateException expected) {
+		}
 	}
 
 	private static void check(String name, boolean ok) {
