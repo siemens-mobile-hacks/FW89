@@ -357,6 +357,22 @@ all card records matched the initial fixture. The keypad walk opened
 Messages, advanced to the last text and returned to the mailbox. See
 [SIM messages](sms-dat.md#sim-messages) for reproduction and limits.
 
+### Paired SMS acknowledgement checks
+
+The disposable network retains delivered messages with
+`database delete-delivered 0` in the MSC's `smsc` section. The paired
+SMS test records the latest database ID before each submission. It
+requires one new original row per part for the exact sender and recipient,
+each with a `sent` timestamp. Earlier rows and report rows cannot satisfy
+this check. For delivery reports it uses the same acknowledged row's
+TP-MR and checks TP-SRR. The handset contents, reboot and MSC counter
+checks still apply. The test reads only the local `build/gsmnet/sms.db`.
+
+Synthetic host fixtures cover stale rows, wrong peers, a missing second
+acknowledgement, report rows and duplicate submissions. Earlier live
+results below predate this check. The counter alone can advance during
+a failed delivery.
+
 ### Alphanumeric SMS sender on EL71 and S75
 
 With siegsm 1541f1e the local MSC accepted SMPP submissions with source
