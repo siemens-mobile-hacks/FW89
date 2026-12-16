@@ -74,9 +74,12 @@ Local changes (patches/, applied by the script; the files they touch are marked 
 - 0010-h264-identity-weight.patch: in slices with weighted prediction, skip scaling
   a block when its own reference has unit weight and no offset. In this case
   (pixel * 2^d + rounding) >> d is exactly the original pixel.
+- 0011-vp8-arm-row-copy.patch: on ARMv5TE inline the 4-, 8- and 16-byte
+  copies of aligned integer-pixel VP8 rows. Keep memcpy for unaligned rows.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.
 
 The build (CMakeLists.txt) compiles the phone's set as ARM code at -Os with FFmpeg's ARMv5TE
-assembly (libavcodec/hevc/ at -O2: 20% fewer instructions for about 65 KB), and the host's in plain C for the tests (test/host/video).
+assembly (libavcodec/hevc/ at -O2: 20% fewer instructions for about 65 KB,
+vp8.c at -O2, msvideo1.c at -O3), and the host's in plain C for the tests (test/host/video).
