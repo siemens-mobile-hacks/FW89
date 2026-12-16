@@ -199,6 +199,9 @@ New rows above that are not in the tables before:
 
 ## Results (2026-12-15, worktree `FW89-wt/gsm-coverage`)
 
+The following observations predate the frame-counter fix (gap 21) and the SDCCH
+release fix (gap 24). For the later A5/1 results see the second pass below.
+
 All runs were made on the Osmocom network of `scripts/setup-gsmnet.sh` (VM guest, Osmocom's
 Ubuntu 26.04 packages, the patched osmo-sgsn), with the emulator binary the checkout
 `/workspace/pmb887x-emu` resolved to at the time, EL71v45 and S75v40lg1 fullflashes, debug images.
