@@ -488,7 +488,6 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	}
 	*pos_ms = 0;
 	if (feed) {
-		audiod_resampler_set_fir(&t->rs, p->cfg.out->fir);
 		*pos_ms = start_ms;
 		return 0;
 	}
@@ -568,8 +567,9 @@ static void *decode_main(void *arg) {
 			pthread_cond_broadcast(&p->busy_cv);
 			continue;
 		}
-		if (!t || p->dec_done || p->dec_busy ||
-		        ring_free(p) < audiod_resampler_max_out(&t->rs, chunk_frames(t))) {
+		size_t chunk = t && !p->dec_done && !p->dec_busy ? chunk_frames(t) : 0;
+		size_t room = chunk ? audiod_resampler_max_out(&t->rs, chunk) : 0;
+		if (!chunk || ring_free(p) < room) {
 			if (lag_fill && t && !p->dec_busy) {
 				lag_fill = false;
 				LAG_MARK(LAG_RING);
@@ -580,24 +580,37 @@ static void *decode_main(void *arg) {
 		uint32_t gen = p->gen, t0 = now_us();
 		size_t out = 0;
 
+		/* Reserve below the write cursor's wrap point while holding the
+		 * lock. The decoder is the only producer. Readers cannot see
+		 * these samples until wr advances after the generation check. */
+		size_t at = (size_t)(p->wr % p->ring_frames);
+		bool direct = room <= p->ring_frames - at;
+		int16_t *dst = direct ? p->ring + 2 * at : p->rsout;
+		/* Native mono upmixes backwards in place. */
+		int16_t *pcm = t->rs.st ? p->pcm : dst;
 		p->dec_busy = true;
 		/* The initial prefill has no deadline. Once output starts, restore
 		 * half a ring of PCM before spending time on more DSP round trips. */
 		bool low = p->running && p->wr - p->rd < p->ring_frames / 2;
+		/* Give video a quick start and refill an almost empty ring on
+		 * the ARM. The DSP filter frees CPU but can take longer to finish. */
+		bool filter = p->wr - p->rd >= (uint64_t)t->out_rate * PREFILL_MS / 1000;
 		bool background = dec_fill_start(p, t);
 		bool fill = background || (p->cfg.priorities && p->overload);
 		pthread_mutex_unlock(&p->mu);
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
+		if (t->feed && t->rs.st)
+			audiod_resampler_set_fir(&t->rs, filter ? p->cfg.out->fir : NULL);
 		dec_set_urgent(t->dec, low);
-		long n = dec_decode(t->dec, p->pcm, chunk_frames(t));
+		long n = dec_decode(t->dec, pcm, chunk);
 
 		if (n > 0) {
 			if (t->rs.channels == 1 && t->info.channels == 2) {
 				for (long i = 0; i < n; ++i)
-					p->pcm[i] = (p->pcm[2 * i] + p->pcm[2 * i + 1]) / 2;
+					pcm[i] = (pcm[2 * i] + pcm[2 * i + 1]) / 2;
 			}
-			out = audiod_resample(&t->rs, p->pcm, (size_t)n, p->rsout, DEC_CHUNK_OUT);
+			out = audiod_resample(&t->rs, pcm, (size_t)n, dst, room);
 		}
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_DECODE);
@@ -615,7 +628,10 @@ static void *decode_main(void *arg) {
 			continue;
 		if (n > 0) {
 			p->st.decoded_frames += (uint64_t)n;
-			ring_put(p, p->rsout, out);
+			if (direct)
+				p->wr += out;
+			else
+				ring_put(p, dst, out);
 			pthread_cond_broadcast(&p->out_cv);
 			continue;
 		}
