@@ -324,7 +324,7 @@ public class Graphics {
 	/* Copies width x height pixels of src (ARGB, scanlength per line) to (x, y) of the
 	   destination; with alpha, transparent pixels are skipped and translucent ones blended. */
 	void blit(int[] src, int soffset, int scanlength, int dx, int dy, int width, int height,
-	        boolean alpha) {
+	        int alpha) {
 		int xa = Math.max(dx + transX, clipX), ya = Math.max(dy + transY, clipY);
 		int xb = Math.min(dx + width + transX, clipX + clipW);
 		int yb = Math.min(dy + height + transY, clipY + clipH);
@@ -380,7 +380,7 @@ public class Graphics {
 		int dw = swap ? height : width, dh = swap ? width : height;
 		int x = anchorX(x_dest, dw, anchor), y = anchorY(y_dest, dh, anchor);
 		if (transform == Image.TRANS_NONE) {
-			blit(src.px, y_src * src.w + x_src, src.w, x, y, width, height, src.alpha);
+			blit(src.px, y_src * src.w + x_src, src.w, x, y, width, height, src.blitMode());
 			return;
 		}
 		int xa = Math.max(x + transX, clipX), ya = Math.max(y + transY, clipY);
@@ -409,7 +409,7 @@ public class Graphics {
 		}
 		base += y_src * sw + x_src;
 		int sp = base + (xa - x - transX) * du + (ya - y - transY) * dv;
-		if (!fw89.midp.Native.blit(px, scan, xa, ya, xb, yb, src.px, sp, du, dv, src.alpha))
+		if (!fw89.midp.Native.blit(px, scan, xa, ya, xb, yb, src.px, sp, du, dv, src.blitMode()))
 			throw new ArrayIndexOutOfBoundsException();
 	}
 
@@ -419,7 +419,7 @@ public class Graphics {
 			throw new NullPointerException();
 		if (width < 0 || height < 0 || offset < 0 || offset + width > rgbData.length)
 			throw new IllegalArgumentException();
-		blit(rgbData, offset, scanlength, x, y, width, height, processAlpha);
+		blit(rgbData, offset, scanlength, x, y, width, height, processAlpha ? 1 : 0);
 	}
 
 	/* Only the destination is clipped. Copy bottom-up when a lower destination
@@ -459,6 +459,6 @@ public class Graphics {
 					tmp[y * w + x] = px[yy * scan + xx];
 			}
 		}
-		blit(tmp, 0, w, dx, dy, w, h, false);
+		blit(tmp, 0, w, dx, dy, w, h, 0);
 	}
 }

@@ -24,6 +24,30 @@ public class Image {
 	public int w, h;
 	boolean mutable;
 	public boolean alpha; /* some pixel is not opaque */
+	private boolean masked;
+
+	/* On an immutable PNG, remember the native decoder's per-pass alpha flags.
+	   Mutable copies keep the general blend path because their pixels can change. */
+	public void fw89PngAlpha(int flags, boolean channel) {
+		/* ExtendedImage also uses the presence of a channel to select two-bit mode. */
+		alpha = flags != 0 || channel;
+		masked = alpha && (flags & 2) == 0 && !mutable;
+	}
+
+	public void fw89SetPixel(int x, int y, int color) {
+		px[y * w + x] = color;
+		int a = color >>> 24;
+		if (a != 255) {
+			alpha = true;
+			if (a != 0)
+				masked = false;
+		}
+	}
+
+	int blitMode() {
+		return !alpha ? 0 : masked ? 2 : 1;
+	}
+
 	private Graphics graphics;
 	private String name = "image";
 
@@ -246,12 +270,12 @@ public class Image {
 
 	/* Copies the whole image to (x, y) of g, as opaque pixels when it has no transparency. */
 	public void blitTo(Graphics g, int x, int y) {
-		g.blit(px, 0, w, x, y, w, h, alpha);
+		g.blit(px, 0, w, x, y, w, h, blitMode());
 	}
 
 	/* Copies a region of this image to (x, y) of g, as opaque pixels when it has no
 	   transparency. */
 	public void blitRegionTo(Graphics g, int sx, int sy, int width, int height, int x, int y) {
-		g.blit(px, sy * w + sx, w, x, y, width, height, alpha);
+		g.blit(px, sy * w + sx, w, x, y, width, height, blitMode());
 	}
 }

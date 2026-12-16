@@ -38,7 +38,26 @@ static int check_opaque(void) {
 	return 0;
 }
 
+static int check_mask(void) {
+	/* Two passes, the first masked, the second translucent. */
+	uint8_t raw[] = {0, 1, 2, 3, 0, 4, 5, 6, 255, 0, 7, 8, 9, 128, 10, 11, 12, 255};
+	int32_t pixels[4] = {0}, dst[] = {1, 2, 3, 4};
+	size_t pos = 0;
+	int first = gfx_png_pass(raw, sizeof(raw), &pos, pixels, 4, 1, 2, 0, 0, 2, 1, 8, 6,
+	        NULL, 0, NULL, 0, false, 0);
+	int second = gfx_png_pass(raw, sizeof(raw), &pos, pixels, 4, 1, 2, 1, 0, 2, 1, 8, 6,
+	        NULL, 0, NULL, 0, false, 0);
+	if (first != 1 || (first | second) != 3 || pos != sizeof(raw))
+		return 1;
+	gfx_blit(dst, 4, 1, 0, 3, 1, pixels, 2, -2, 4, GFX_MASKED);
+	return dst[0] != 1 || (uint32_t)dst[1] != 0xff040506u || dst[2] != 3 || dst[3] != 4;
+}
+
 int main(void) {
+	if (check_mask()) {
+		fprintf(stderr, "PNG mask mismatch\n");
+		return 1;
+	}
 	if (check_fill()) {
 		fprintf(stderr, "opaque fill mismatch\n");
 		return 1;

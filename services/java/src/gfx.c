@@ -51,13 +51,21 @@ bool gfx_blit_inside(int x0, int y0, int x1, int y1, int sp, int du, int dv, int
 }
 
 void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int32_t *src,
-        int sp, int du, int dv, bool alpha) {
+        int sp, int du, int dv, int alpha) {
 	int n = x1 - x0;
 	if (n <= 0)
 		return;
 	for (int y = y0; y < y1; y++, sp += dv) {
 		uint32_t *d = (uint32_t *)dst + (size_t)y * scan + x0;
 		const uint32_t *s = (const uint32_t *)src + sp;
+		if (alpha == GFX_MASKED) {
+			for (int i = 0; i < n; i++) {
+				int32_t p = (int32_t)s[i * du];
+				if (p < 0)
+					d[i] = (uint32_t)p;
+			}
+			continue;
+		}
 		if (!alpha) {
 			if (du == 1) {
 				int i = 0;
@@ -397,7 +405,7 @@ int gfx_png_pass(uint8_t *data, size_t len, size_t *pos, int32_t *px, int w, int
 				p = palette && idx < npal ? (uint32_t)palette[idx] : 0xff000000u;
 				p = a << 24 | (p & 0xffffff);
 				if (a != 255)
-					alpha = 1;
+					alpha |= a ? 2 : 1;
 			} else if (color == 0) {
 				uint32_t g = level(sample(cur, s, depth), depth);
 				p = 0xff000000u | g << 16 | g << 8 | g;
@@ -416,12 +424,12 @@ int gfx_png_pass(uint8_t *data, size_t len, size_t *pos, int32_t *px, int w, int
 				uint32_t g = sample(cur, s, depth), a = sample(cur, s + 1, depth);
 				p = a << 24 | g << 16 | g << 8 | g;
 				if (a != 255)
-					alpha = 1;
+					alpha |= a ? 2 : 1;
 			} else {
 				p = (uint32_t)sample(cur, s, depth) << 16 | sample(cur, s + 1, depth) << 8 |
 				    sample(cur, s + 2, depth) | (uint32_t)sample(cur, s + 3, depth) << 24;
 				if (p >> 24 != 255)
-					alpha = 1;
+					alpha |= p >> 24 ? 2 : 1;
 			}
 			out[x] = (int32_t)p;
 		}
