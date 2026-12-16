@@ -20,6 +20,10 @@ public final class MidiSound {
 		void midiEvent(MidiSound sound, int event);
 	}
 
+	interface PositionListener extends Listener {
+		void positionChanged(long ms);
+	}
+
 	private static final Vector active = new Vector();
 	private static Thread watcher;
 
@@ -205,6 +209,8 @@ public final class MidiSound {
 				}
 				if (event >= 0 && s.listener != null)
 					s.listener.midiEvent(s, event);
+				else if (event < 0 && s.listener instanceof PositionListener)
+					((PositionListener)s.listener).positionChanged(st[1]);
 			}
 		}
 	}

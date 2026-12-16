@@ -1012,9 +1012,28 @@ public final class MidpTest {
 		check("player volume control",
 		        p.getControl("VolumeControl") instanceof javax.microedition.media.control.VolumeControl &&
 		        p.getControl("VideoControl") == null);
+		javax.microedition.media.control.StopTimeControl stop =
+		        (javax.microedition.media.control.StopTimeControl)p.getControl("StopTimeControl");
+		stop.setStopTime(0);
+		p.start();
+		sleep(50);
+		check("stop time", p.getState() == javax.microedition.media.Player.PREFETCHED &&
+		        events.contains(javax.microedition.media.PlayerListener.STOPPED_AT_TIME) &&
+		        stop.getStopTime() == Long.MAX_VALUE);
 		p.deallocate();
 		p.close();
 		check("player closed", p.getState() == javax.microedition.media.Player.CLOSED);
+
+		fw89.midp.MidiPlayer midi = new fw89.midp.MidiPlayer("audio/midi", null, fw89.midp.MidiSound.SMF);
+		midi.setLoopCount(-1);
+		midi.setStopTime(100000);
+		midi.start();
+		midi.positionChanged(99);
+		check("stop pending", midi.getState() == javax.microedition.media.Player.STARTED);
+		midi.setMediaTime(110000);
+		check("seek past stop", midi.getState() == javax.microedition.media.Player.PREFETCHED &&
+		        midi.getStopTime() == Long.MAX_VALUE);
+		midi.close();
 
 		final int[] traversed = new int[1];
 		javax.microedition.lcdui.CustomItem ci = new javax.microedition.lcdui.CustomItem("ci") {

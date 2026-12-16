@@ -8,6 +8,7 @@ import javax.microedition.media.Control;
 import javax.microedition.media.MediaException;
 import javax.microedition.media.Player;
 import javax.microedition.media.PlayerListener;
+import javax.microedition.media.control.StopTimeControl;
 import javax.microedition.media.control.ToneControl;
 import javax.microedition.media.control.VolumeControl;
 
@@ -17,7 +18,8 @@ import javax.microedition.media.control.VolumeControl;
  * it loops for ever) and tells its listeners on the event loop's thread. MidiPlayer plays through
  * the hooks below.
  */
-public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnable {
+public class SilentPlayer implements Player, VolumeControl, ToneControl, StopTimeControl, Runnable {
+	private long stopTime = RESET;
 	private final String type;
 	private int state = UNREALIZED;
 	protected int loops = 1;
@@ -121,10 +123,35 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 			return;
 		state = STARTED;
 		post(PlayerListener.STARTED, new Long(soundTime() * 1000));
+		if (state != STARTED || stopAt(soundTime()))
+			return;
 		if (!startSound() && loops != -1) {
 			state = PREFETCHED;
 			post(PlayerListener.END_OF_MEDIA, new Long(soundTime() * 1000));
 		}
+	}
+
+	public synchronized long getStopTime() {
+		return stopTime;
+	}
+
+	public synchronized void setStopTime(long us) {
+		check();
+		if (state == STARTED && stopTime != RESET && us != RESET)
+			throw new IllegalStateException();
+		stopTime = us;
+		if (state == STARTED && us != RESET)
+			stopAt(soundTime());
+	}
+
+	protected synchronized boolean stopAt(long ms) {
+		if (state != STARTED || stopTime == RESET || ms * 1000 < stopTime)
+			return false;
+		stopTime = RESET;
+		state = PREFETCHED;
+		stopSound();
+		post(PlayerListener.STOPPED_AT_TIME, new Long(ms * 1000));
+		return true;
 	}
 
 	public void stop() throws MediaException {
@@ -170,7 +197,9 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 		check();
 		if (state == UNREALIZED)
 			throw new IllegalStateException();
-		return soundSeek(now < 0 ? 0 : now / 1000) * 1000;
+		long ms = soundSeek(now < 0 ? 0 : now / 1000);
+		stopAt(ms);
+		return ms * 1000;
 	}
 
 	public long getMediaTime() {
@@ -202,14 +231,14 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 
 	public Control[] getControls() {
 		check();
-		return new Control[] {this, this};
+		return new Control[] {this, this, this};
 	}
 
 	public Control getControl(String controlType) {
 		check();
 		if (controlType == null)
 			throw new IllegalArgumentException();
-		if (controlType.endsWith("VolumeControl") || controlType.endsWith("ToneControl"))
+		if (controlType.endsWith("StopTimeControl") || controlType.endsWith("VolumeControl") || controlType.endsWith("ToneControl"))
 			return this;
 		return null;
 	}

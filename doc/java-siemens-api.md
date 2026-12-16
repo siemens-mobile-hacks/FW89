@@ -167,3 +167,10 @@ types. The Java radio backend is unavailable. LocalDevice.getLocalDevice()
 throws BluetoothStateException so a game can handle this without a linkage
 failure. There is no Java discovery, pairing, service registration or multiplayer
 transport through the phone's PAN service.
+
+MMAPI players expose StopTimeControl in microseconds. A stop at the current
+position, a seek past the target or the running MIDI/tone track reaching the
+target returns the player to PREFETCHED, resets the control and sends
+STOPPED_AT_TIME. During playback the existing synth watcher checks position
+every 100 ms. This is not sample-accurate. Silent formats have no advancing
+media clock.

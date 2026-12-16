@@ -9,7 +9,7 @@ import javax.microedition.media.PlayerListener;
  * through audiod's synth track (MidiSound). Data that doesn't play makes a silent player, as
  * SilentPlayer's.
  */
-public class MidiPlayer extends SilentPlayer implements MidiSound.Listener {
+public class MidiPlayer extends SilentPlayer implements MidiSound.PositionListener {
 	private final MidiSound sound;
 	private long mediaMs;
 
@@ -61,6 +61,10 @@ public class MidiPlayer extends SilentPlayer implements MidiSound.Listener {
 		return d < 0 ? TIME_UNKNOWN : d;
 	}
 
+	public void positionChanged(long ms) {
+		stopAt(ms);
+	}
+
 	public void midiEvent(MidiSound s, int event) {
 		int d = sound.duration();
 		if (event == MidiSound.TAKEN) {
@@ -68,6 +72,8 @@ public class MidiPlayer extends SilentPlayer implements MidiSound.Listener {
 			soundEnded(PlayerListener.STOPPED, mediaMs, false);
 		} else {
 			mediaMs = event == MidiSound.END && d > 0 ? d : mediaMs;
+			if (d >= 0 && stopAt(d))
+				return;
 			soundEnded(PlayerListener.END_OF_MEDIA, d < 0 ? 0 : d, event == MidiSound.LOOP);
 		}
 	}
