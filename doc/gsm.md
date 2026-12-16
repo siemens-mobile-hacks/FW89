@@ -456,6 +456,29 @@ location area, invalid or changed SI4 channel, new subscription list
 or radio shutdown clears the message. With c8846fa the unreserved
 TN3 test passed on both phones, EL71 receiving 16402 and S75 16401.
 
+SieGSM 5d38792 checks for a same-band neighbour carrier on combined
+cells before GSM322 leaves the serving cell. While the request waits,
+RR still owns the serving SI and can accept a page. After receiving the
+CCCH block at T3=16, L1 can begin the check at T3=20–22 if no access,
+channel change or scheduled TN0 CBCH block needs the interval.
+[EL71 idle synchronisation](hw/gsm-l1.md#idle-synchronisation-between-scheduled-jobs-on-el71)
+leaves more than 17 free frames and checks up to 12 FCCH windows.
+
+The queue expires after one 408-frame broadcast cycle. A missed command
+deadline or an interruption reports carrier −1 and leaves the neighbour
+eligible for measurement. Carrier 0 counts as a miss. Two misses put the
+neighbour back on GSM322's 30-second retry timer without resetting the
+serving lock or CBCH assembly. Carrier 1 requests full FCCH, SCH and
+BCCH validation. Cross-band searches and non-combined cells retain the
+regular search path. Receiving all nine CCCH blocks leaves no such gap
+on a non-combined cell.
+
+Host tests `platform.test_l1_scan` and `osmocom.cs_leave_idle` cover
+the command, window limit, queue expiry, retries and serving state.
+[Paired downlink routing](emu-gaps/2026-12-16-gsm-neighbour-downlink.md#idle-search-during-a-one-shot-broadcast)
+allows a missing carrier to be tested. Successful neighbour acquisition
+and restoration of serving timing still need both signals.
+
 `gsmnet_cbch.py --no-build --multipage` sends two one-shot pages on
 an unsubscribed topic, then two subscribed pages. The first rejected
 header must be followed by a 408-frame page with no receive attempts
