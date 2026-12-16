@@ -35,6 +35,9 @@ int telephony_sms_length(const char *text, unsigned *used, unsigned *limit);
 int telephony_sms_parts(const char *text);
 int telephony_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id);
 int telephony_sms_send(const char *number, const char *text, uint32_t *id);
+/* 1 for an alphanumeric address (even a name made of digits), 0 for a
+ * numeric or legacy address, negative errno for a missing record or error. */
+int telephony_sms_named(uint32_t id);
 int telephony_sms_get(unsigned index, struct telephony_sms *out); /* -ENOENT at end */
 int telephony_sms_read(uint32_t id); /* mark read */
 int telephony_sms_delete(uint32_t id);

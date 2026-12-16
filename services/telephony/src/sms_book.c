@@ -16,7 +16,7 @@
 struct entry {
 	uint32_t hash;
 	uint8_t next; /* one-based slot, zero ends the message */
-	bool free;
+	bool free, named;
 };
 
 struct hint {
@@ -123,12 +123,22 @@ static int snapshot(struct sms_dat *dat, bool initial) {
 	return 0;
 }
 
+/* A numeric-looking alphanumeric address and a telephone number can display
+ * identically. Include the TP address type and numbering plan in the key. */
+static uint8_t address_type(const uint8_t *slot) {
+	return slot[4u + slot[3] + 2u + (slot[2] >= 5)];
+}
+
+bool sms_book_named(unsigned slot) {
+	return slot < SMS_DAT_SLOTS && entries[slot].named;
+}
+
 static bool same_set(const struct sms_dat *dat, const struct item *items, unsigned a, unsigned b) {
 	const struct item *x = &items[a], *y = &items[b];
 	return x->len && y->len && x->parts.total == y->parts.total &&
 	        x->parts.ref == y->parts.ref && x->parts.wide == y->parts.wide &&
 	        x->parts.dcs == y->parts.dcs && x->state == y->state &&
-	        !strcmp(x->number, y->number) &&
+	        !strcmp(x->number, y->number) && address_type(dat->slots[a]) == address_type(dat->slots[b]) &&
 	        !memcmp(dat->slots[a] + 3, dat->slots[b] + 3, 1u + dat->slots[a][3]);
 }
 
@@ -185,6 +195,7 @@ static void index_book(const struct sms_dat *dat, struct item *items, uint32_t *
 		if (!describe(slot, p))
 			continue;
 		entries[i].hash = hash(slot, SMS_DAT_RECORD);
+		entries[i].named = (address_type(slot) & 0x70) == 0x50;
 		struct hint hint;
 		if (load_hint(i, &hint))
 			p->order = hint.order;
@@ -332,7 +343,8 @@ static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_
 	if (!rc)
 		rc = commit(dat);
 	if (!rc) {
-		entries[i] = (struct entry){.hash = hash(dat->slots[i], SMS_DAT_RECORD)};
+		entries[i] = (struct entry){.hash = hash(dat->slots[i], SMS_DAT_RECORD),
+		        .named = (address_type(dat->slots[i]) & 0x70) == 0x50};
 		for (unsigned k = 1; k < count; k++) {
 			entries[slots[k - 1]].next = slots[k] + 1;
 			entries[slots[k]] = (struct entry){.hash = hash(dat->slots[slots[k]], SMS_DAT_RECORD)};

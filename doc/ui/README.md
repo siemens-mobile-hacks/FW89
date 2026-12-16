@@ -660,6 +660,7 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
   the draft in memory until Messages closes. Reply asks before replacing a draft.
 - The remaining rows show saved messages, newest first. Opening a received message marks it
   read. Centre or Options offers Reply (New SMS for outgoing messages) and Delete.
+  A sender name, including one made entirely of digits, has no reply address.
   Deletion requires confirmation. Sent means the SMS centre accepted the message.
   Delivery to the recipient is unconfirmed. A failure stops the sequence. Earlier parts may
   already have arrived. An interrupted send is never retried on restart.

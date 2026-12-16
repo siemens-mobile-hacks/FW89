@@ -54,6 +54,43 @@ static void multipart(void) {
 	assert(!telephony_sms_delete(other));
 	assert(telephony_sms_get(0, &msg) == -ENOENT);
 }
+static void packed_sender(void) {
+	struct telephony_sms msg;
+	struct siegsm_sms_data sender;
+	assert(!siegsm_sms_encode("BANK", &sender));
+	uint8_t sca[] = {0x91, 0x21};
+	uint8_t pdu[] = {0x40, 7, 0xd0, 0, 0, 0, 0, 0, 0, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                 8, 5, 0, 3, 7, 2, 2, 'B' << 1, 0};
+	memcpy(pdu + 3, sender.data, 4);
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu) - 1));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.number, "BANK") && !strcmp(msg.text, "B"));
+	pdu[22] = 1;
+	pdu[23] = 'A' << 1;
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu) - 1));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "AB"));
+	assert(!telephony_sms_delete(msg.id));
+
+	/* An alphanumeric sender consisting of four digits is still a distinct
+	 * address from those digits sent with a national phone number TON. */
+	assert(!siegsm_sms_encode("1000", &sender));
+	memcpy(pdu + 3, sender.data, 4);
+	memcpy(pdu + 16, (uint8_t[]){9, 6, 8, 4, 0, 7, 2, 1, 'X'}, 9);
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu)));
+	uint8_t numeric[] = {0x40, 4, 0xa1, 1, 0, 0, 0, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                     9, 6, 8, 4, 0, 7, 2, 2, 'Z'};
+	assert(!receive(sca, sizeof(sca), numeric, sizeof(numeric)));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "Z"));
+	uint32_t other = msg.id;
+	assert(telephony_sms_named(other) == 0);
+	pdu[23] = 2;
+	pdu[24] = 'Y';
+	assert(!receive(sca, sizeof(sca), pdu, sizeof(pdu)));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "XY") && !strcmp(msg.number, "1000"));
+	assert(telephony_sms_named(msg.id) == 1);
+	assert(!telephony_sms_delete(msg.id));
+	assert(telephony_sms_named(msg.id) == -ENOENT);
+	assert(!telephony_sms_delete(other));
+}
 static bool tx, radio;
 static unsigned notifications;
 
@@ -193,6 +230,7 @@ int main(void) {
 	assert(telephony_sms_get(0, &m) == -ENOENT);
 	telephony_sms_start();
 	multipart();
+	packed_sender();
 	outgoing_parts();
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("full", &payload) == 0);

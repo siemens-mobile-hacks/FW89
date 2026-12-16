@@ -257,6 +257,22 @@ int telephony_sms_length(const char *text, unsigned *used, unsigned *limit) {
 	return siegsm_sms_length(text, used, limit);
 }
 
+int telephony_sms_named(uint32_t id) {
+	pthread_mutex_lock(&lock);
+	int rc = init();
+	if (!rc) {
+		rc = -ENOENT;
+		for (unsigned i = 0; id && i < SLOTS; i++) {
+			if (ids[i] != id)
+				continue;
+			rc = i >= LEGACY && sms_book_named(i - LEGACY);
+			break;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	return rc;
+}
+
 int telephony_sms_parts(const char *text) {
 	return siegsm_sms_split(text, 0, NULL);
 }

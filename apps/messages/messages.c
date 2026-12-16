@@ -21,6 +21,7 @@ struct messages {
 	struct fw89_sms opened;
 	char number[21], text[481], confirm[64];
 	unsigned parts;
+	bool replyable;
 };
 
 static const char *failure(int err) {
@@ -213,17 +214,13 @@ static void reply(fw89_screen *s, bool yes) {
 
 static void choice(fw89_screen *s, int index) {
 	struct messages *m = fw89_screen_ctx(s);
-	if (index == 1) {
+	if (index == 1 || (index == 0 && !m->replyable)) {
 		struct fw89_dialog d = {.icon = FW89_ICON_TRASH, .tone = FW89_TONE_DANGER,
 		        .title = fw89_tr("messages.remove"), .name = m->opened.number,
 		        .left = fw89_tr("messages.delete"), .right = fw89_tr("ui.cancel"),
 		        .done = delete_confirmed};
 		fw89_dialog_show(s, &d);
 	} else if (index == 0) {
-		if (!valid_number(m->opened.number)) {
-			fw89_toast(fw89_tr("messages.invalid"), FW89_ICON_WARNING);
-			return;
-		}
 		if (!m->number[0] && !m->text[0]) {
 			reply(s, true);
 			return;
@@ -243,7 +240,9 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	const char *items[] = {fw89_tr(m->opened.state == FW89_SMS_INBOX ? "messages.reply"
 	                                                               : "messages.write"),
 	        fw89_tr("messages.delete")};
-	fw89_sheet(s, fw89_tr("ui.options"), items, 2, 0, choice);
+	m->replyable = valid_number(m->opened.number) && fw89_sms_named(m->opened.id) == 0;
+	unsigned first = m->replyable ? 0 : 1;
+	fw89_sheet(s, fw89_tr("ui.options"), items + first, 2 - first, 0, choice);
 	return true;
 }
 

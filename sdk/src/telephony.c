@@ -134,6 +134,10 @@ int fw89_sms_length(const char *text, unsigned *used, unsigned *limit) {
 	return telephony_sms_length(text, used, limit);
 }
 
+int fw89_sms_named(uint32_t id) {
+	return telephony_sms_named(id);
+}
+
 int fw89_sms_parts(const char *text) {
 	return telephony_sms_parts(text);
 }
@@ -164,6 +168,11 @@ int fw89_sms_length(const char *text, unsigned *used, unsigned *limit) {
 	(void)text;
 	(void)used;
 	(void)limit;
+	return -ENOSYS;
+}
+
+int fw89_sms_named(uint32_t id) {
+	(void)id;
 	return -ENOSYS;
 }
 

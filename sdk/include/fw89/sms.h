@@ -32,6 +32,9 @@ int fw89_sms_length(const char *text, unsigned *used, unsigned *limit);
 int fw89_sms_parts(const char *text);
 int fw89_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id);
 int fw89_sms_send(const char *number, const char *text, uint32_t *id);
+/* 1 for an alphanumeric address (even a name made of digits), 0 for a
+ * numeric or legacy address, negative errno for a missing record or error. */
+int fw89_sms_named(uint32_t id);
 int fw89_sms_get(unsigned index, struct fw89_sms *out); /* -ENOENT after last */
 int fw89_sms_read(uint32_t id); /* mark read */
 int fw89_sms_delete(uint32_t id);
