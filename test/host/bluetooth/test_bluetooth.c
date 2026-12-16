@@ -122,7 +122,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		break;
 	case 0x040b:
 		assert(data[3] == 22 && data[10] == 42);
-		event(6, (uint8_t[]){0,1,0}, 3);
+		event(6, (uint8_t[]){mode == 6 ? 5 : 0,1,0}, 3);
 		break;
 	case 0x040d:
 		event(24, (uint8_t[23]){10,20,30,40,50,60,42}, 23);
@@ -257,6 +257,13 @@ int main(void) {
 	wait_for(FW89_BT_OFF);
 	bluetooth_restore();
 	assert(!strcmp(wait_link(FW89_BT_CONNECTED).peer, peer));
+	bluetooth_shutdown();
+	mode = 6;
+	bluetooth_restore();
+	wait_link(FW89_BT_LINK_ERROR);
+	mode = 0;
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	wait_link(FW89_BT_CONNECTED);
 	assert(!fw89_bluetooth_disconnect());
 	assert(access("test-pan.bin", F_OK) != 0);
 	wait_link(FW89_BT_DISCONNECTED);
@@ -268,6 +275,6 @@ int main(void) {
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	assert(!fw89_bluetooth_enable(false));
 	assert(!wait_for(FW89_BT_OFF).address[0]);
-	assert(closed == 3);
+	assert(closed == 4);
 	return 0;
 }

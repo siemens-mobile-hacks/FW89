@@ -385,6 +385,10 @@ static void *worker(void *arg) {
 				memcpy(request.key, saved.key, 16);
 				request.bonded = true;
 				address(snapshot.peer, request.remote);
+				/* Retry in Settings works even before the first discovery. */
+				memcpy(detected[0], request.remote, 6);
+				memcpy(snapshot.devices[0].address, snapshot.peer, sizeof(snapshot.peer));
+				snapshot.count = 1;
 				snapshot.link = BT_CONNECTING;
 			}
 			restore = false;
