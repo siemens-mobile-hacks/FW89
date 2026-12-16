@@ -202,7 +202,8 @@ extern "C"
         Int     wnd_shape_this_bk,
         Int     Q_format,
         Int32   abs_max_per_window[],
-        Int32   freq_2_time_buffer[]
+        Int32   freq_2_time_buffer[],
+        PV_AAC_Rotate rotate
     );
 
 
@@ -215,7 +216,8 @@ extern "C"
         Int     Q_format,
         Int32   abs_max_per_window[],
         Int32   freq_2_time_buffer[] ,
-        Int16   *Interleave_output
+        Int16   *Interleave_output,
+        PV_AAC_Rotate rotate
     );
 
     void trans4m_time_2_freq_fxp(

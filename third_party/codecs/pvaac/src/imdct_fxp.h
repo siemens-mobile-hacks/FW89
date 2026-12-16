@@ -108,7 +108,8 @@ extern "C"
         Int32   freq_2_time_buffer[],
         const   Int     n,
         Int     Q_format,
-        Int32   max
+        Int32   max,
+        PV_AAC_Rotate rotate
     );
 
 

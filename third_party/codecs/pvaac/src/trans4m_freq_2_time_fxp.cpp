@@ -570,7 +570,8 @@ void trans4m_freq_2_time_fxp_1(
     Int                 wnd_shape_this_bk,
     Int                 Q_format,
     Int32               abs_max_per_window[],
-    Int32               freq_2_time_buffer[])
+    Int32               freq_2_time_buffer[],
+    PV_AAC_Rotate rotate)
 
 {
     Int exp;
@@ -620,7 +621,7 @@ void trans4m_freq_2_time_fxp_1(
                   freq_2_time_buffer,
                   LONG_BLOCK1,
                   Q_format,
-                  abs_max_per_window[0]);
+                  abs_max_per_window[0], rotate);
 
 
 
@@ -1063,7 +1064,7 @@ void trans4m_freq_2_time_fxp_1(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd]);
+                      abs_max_per_window[wnd], 0);
 
             pOverlap_and_Add_Buffer_1 =
                 &pFrequency_data[ W_L_STOP_1 + SHORT_WINDOW*wnd];
@@ -1168,7 +1169,7 @@ void trans4m_freq_2_time_fxp_1(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd]);
+                  abs_max_per_window[wnd], 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -1279,7 +1280,7 @@ void trans4m_freq_2_time_fxp_1(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd]);
+                  abs_max_per_window[wnd], 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -1407,7 +1408,7 @@ void trans4m_freq_2_time_fxp_1(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd]);
+                      abs_max_per_window[wnd], 0);
 
             /*
              *  If all element are zero or if the exponent is bigger than
@@ -1573,7 +1574,8 @@ void trans4m_freq_2_time_fxp_2(
     Int                 Q_format,
     Int32               abs_max_per_window[],
     Int32               freq_2_time_buffer[],
-    Int16               *Interleaved_output)
+    Int16               *Interleaved_output,
+    PV_AAC_Rotate rotate)
 
 {
 
@@ -1623,7 +1625,7 @@ void trans4m_freq_2_time_fxp_2(
                   freq_2_time_buffer,
                   LONG_BLOCK1,
                   Q_format,
-                  abs_max_per_window[0]);
+                  abs_max_per_window[0], rotate);
 
 
         /*
@@ -2092,7 +2094,7 @@ void trans4m_freq_2_time_fxp_2(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd]);
+                      abs_max_per_window[wnd], 0);
 
             /*  W_L_STOP_1 == (LONG_WINDOW - SHORT_WINDOW)>>1 */
             pOverlap_and_Add_Buffer_1 =
@@ -2198,7 +2200,7 @@ void trans4m_freq_2_time_fxp_2(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd]);
+                  abs_max_per_window[wnd], 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -2312,7 +2314,7 @@ void trans4m_freq_2_time_fxp_2(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd]);
+                  abs_max_per_window[wnd], 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -2443,7 +2445,7 @@ void trans4m_freq_2_time_fxp_2(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd]);
+                      abs_max_per_window[wnd], 0);
 
             /*
              *  If all element are zero or if the exponent is bigger than
