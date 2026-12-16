@@ -249,6 +249,14 @@ EL71 sent the request at 2561 and acknowledged at 2604. S75 sent at
 2556 and acknowledged at 2600. Both PCUs granted TN2 and both tunnels
 came up. The strict timing test failed on one S75 mid-frame deadline.
 
+Another repeat delivered the CCCH assignment at frame 2556 for
+EL71's single block at 2556 and at 3372 for S75's block at 3371.
+Neither transfer requested uplink scheduling. No transmit indication
+could release that wait. The assignment handler now releases the
+expired reservation immediately. `osmocom.rlcmac_sba_same` and
+`osmocom.rlcmac_sba_past` verify that no scheduling indication is
+needed and that a fresh RACH waits for CCCH readiness.
+
 #### One-phase assignment
 
 With SieGSM 9f89c8f and PCU debug logging, S75 RACH frame 3482 matched
@@ -330,6 +338,12 @@ an unsubscribed topic, then two subscribed pages. The first rejected
 header must be followed by a 408-frame page with no receive attempts
 and two complete four-block sequences beginning 816 and 1224 frames
 after that header. Both subscribed texts must match.
+
+In the first paired run EL71 rejected the first header at 5744, skipped
+6152 and read complete pages at 6560 and 6968. S75 saw the header at
+8600, skipped 9008 and logged only the last block of the 9416 page at
+9569. Its following page at 9824 was complete. This does not establish
+why the first three blocks were missing.
 
 ## Cell broadcast on SDCCH/8
 
