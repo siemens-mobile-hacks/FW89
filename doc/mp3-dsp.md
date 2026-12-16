@@ -2,39 +2,47 @@
 
 ## What runs where
 
-FW89's `mp3-dsp` backend runs the polyphase synthesis **window** on the DSP.
-This stage produces PCM from 32-point cosine transforms and the filter's
-history. It runs on EL71, E71, S75 and S68 when `audio.dsp_decoders` is on.
-[Video feeds](video-audio-dsp.md) normally use the DSP for interpolation
-and keep synthesis on the ARM. The stock DSP still plays the audio. The [DSP investigation](research/dsp.md)
-found no verified stock MP3 decoder entry point.
+On EL71, E71, S75 and S68 the `mp3-dsp` backend sends the output of hybrid
+synthesis to FW89's TeakLite code. **Frequency inversion, the 32-point DCT
+and the polyphase synthesis window** run there. File playback enables this
+backend by default. [Video feeds](video-audio-dsp.md) normally use ARM
+synthesis and can use DSP interpolation. Set `audio.dsp_decoders=2` to try
+DSP synthesis on video as well, or `0` for ARM decoding. The stock DSP still
+plays the audio. The [DSP investigation](research/dsp.md) found no verified
+stock MP3 decoder entry point.
 
 [dec_mp3.c](../services/audiod/decoder/src/dec_mp3.c) and PacketVideo's pvmp3
-run on the ARM. They handle frame sync, gapless trimming, seeks, the bit
-reservoir, Huffman decoding, requantization, stereo, reordering, alias
-reduction, IMDCT and the 32-point cosine transform (DCT). The ARM receives
-interleaved PCM for audiod's resampling, EQ and volume control. Select
-`pvmp3` to run the window on the ARM too. That is also the default on
-boards without the required DSP memory and when DSP decoders are disabled.
-
-The [earlier ARM profile](spikes/T5.1d-next.md) attributed 6.5 million of
-14.2 million instructions per second of 44.1 kHz stereo playback to the DCT
-**and** window together. The fraction moved so far is smaller. A handset
-measurement of ARM busy time including transfers and interrupts is still needed.
+handle frame sync, gapless trimming, seeks, the bit reservoir, Huffman
+decoding, requantization, stereo, reordering, alias reduction, IMDCT and
+overlap-add on ARM. ARM receives interleaved PCM for audiod's resampling,
+EQ and volume control. Select `pvmp3` for all-ARM decoding. The [earlier ARM
+profile](spikes/T5.1d-next.md) attributed 6.5 million of 14.2 million
+instructions per second of 44.1 kHz stereo playback to DCT and window
+together. Transfers, interrupts and wakeups still cost ARM time.
 
 ## One channel granule
 
-1. [pvmp3's synthesis loop](../third_party/codecs/pvmp3/src/pvmp3_poly_phase_synthesis.cpp)
-   computes 18 blocks of 32 DCT values. The optional stream callback also
-   sees 15 previous blocks, newest first in memory. The ARM keeps this history.
-2. [The driver](../platform/dsp/mp3.c) uploads the 2,112 16-bit words in
-   five writes. It puts 17 even rows first and then 16 odd rows. Command 55
-   takes two triples, one for each consecutive slot. Each triple specifies
-   two DCT row addresses and an output address. The interrupt on line 2 can
-   submit the next pair after checking the acknowledgement and modem claims.
-   After six commands the decoder thread reads 384 samples into the correct
-   PCM channel. Three commands produce the remaining 192 samples.
-3. [The kernel](../dsp/mp3/window.asm) sums 16 taps per sample. It reads a
+1. [pvmp3](../third_party/codecs/pvmp3/src/pvmp3_poly_phase_synthesis.cpp)
+   supplies 32 subbands of 18 samples. With the normal flat equalizer the
+   [driver](../platform/dsp/mp3.c) transposes directly into shared RAM,
+   six slots at a time, newest first. Steady state transfers 1,152 input
+   words per channel granule. The old window-only implementation uploaded
+   2,112 words, including 15 slots of transformed history.
+2. [Command 59](../dsp/mp3/dct.asm) handles three slots per call. It saves
+   the old DCT row before replacing it, negates odd subbands at odd times,
+   splits the 32 values into two 16-point transforms and merges them. The
+   input address identifies the time parity. Each term reloads as a signed
+   32-bit word. Even the largest shifted difference, (2³² − 1) × 8,
+   fits a 36-bit accumulator. The six inner split factors use Q27.
+   [gen.py](../dsp/mp3/gen.py) reproduces the ARM decoder's float-rounded
+   scales and packs signed halves with a carry on a negative low word.
+3. Command 55 takes the two DCT row addresses and one output address per
+   slot. The 17 even and 16 odd rows are contiguous within their groups.
+   IRQ2 can submit the next command after checking acknowledgement and
+   modem claims. Six two-slot commands produce 384 PCM samples, then three
+   more produce 192. The full granule therefore takes 15 DSP commands in
+   five groups, excluding program and coefficient loads.
+4. [The kernel](../dsp/mp3/window.asm) sums 16 taps per sample. It reads a
    DCT value from XRAM and a coefficient from YRAM in parallel. The even
    and odd DCT row pointers advance by one row per pair of taps. Each tap
    uses four 16-bit multiplies to take the signed high half of a 32-bit
@@ -43,10 +51,15 @@ measurement of ARM busy time including transfers and interrupts is still needed.
    expands pvmp3's symmetries once per load. The DSP reads each coefficient
    as two signed halves. Add bit 15 of the low half to the high half on upload
    to preserve the exact value. The DCT low half stays unsigned.
-4. If any slice fails, pvmp3 recomputes **all 576 samples** for that channel
-   on the ARM, overwriting partial output. It advances the same history once
-   either way. A transport error disables further attempts until DSP restart.
-   A temporary GSM claim permits retry with the next granule.
+   Folding signs into the coefficients can change the result by one PCM
+   unit compared with the original ARM window.
+5. A successful granule publishes a ticket for one of two DSP history
+   banks. ARM retains the raw granule. If a ticket was evicted or a command
+   fails, ARM reconstructs the previous 15 DCT rows, corrects the current
+   granule's signs and overwrites **all 576 samples**. After ARM playback,
+   the next DSP granule uploads 15 transformed rows once. Seeking clears
+   the ticket and history. Temporary modem claims allow a retry. Transport
+   errors disable the DSP path until restart.
 
 Once output starts, the player asks the decoder for low latency whenever
 the PCM ring is less than half full. The MP3 backend then runs the next
@@ -59,22 +72,30 @@ counter covers only granules submitted to the driver. The standalone
 
 | DSP words | Use |
 | --- | --- |
+| P:1A5E–1CF0 | 659 words for command 59 in the codec overlay |
 | P:1EB1–1EF0 | 64 program words after the video interpolation kernel |
 | P:1FE8–1FE9 | command 55 branch, installed last |
-| D:0A00–123F | 33 DCT blocks of 32 signed 32-bit values |
+| P:1FF0–1FF1 | command 59 branch |
+| D:0A00–123F | first bank of 33 DCT rows |
+| D:1240–12FF | DCT butterfly, merge and input scratch |
 | D:1300–133F | two DCT column offsets per output phase |
+| D:1340–1B7F | second bank of 33 DCT rows |
+| D:F580–F5DF | 48 DCT scales |
 | D:F600–F9FF | 512 Q30 coefficients split into signed 16-bit halves |
 | D:D380–D55F | 480 staging words, reused for output |
 
-The code loads on first use after each DSP boot. FLAC and MP3 share the
-codec lock, completion semaphore, staging area and XRAM. Using FLAC, a voice
-channel claiming XRAM or a DSP restart invalidates the tap cache. The driver
+The DCT program reloads on first use and after another codec replaces the
+overlay. The window stays resident until DSP restart. Codecs share the
+codec lock, completion semaphore, staging area and XRAM. Loading FLAC, a
+voice channel claiming XRAM or a DSP restart invalidates MP3 history and
+coefficients. The driver
 checks the XRAM epoch at each transfer and on completion and acquires the
 staging words separately for each upload and group. A pending packet channel
 claim stops the group at the next command boundary
-([memory map](hw/dsp-memory-map.md), facts 26–28 and 32).
+([memory map](hw/dsp-memory-map.md), facts 21, 26–29 and 32–34).
 
-Regenerate [the image](../platform/dsp/dsp_mp3_code.h) with
+Regenerate the [window](../platform/dsp/dsp_mp3_code.h) and
+[DCT](../platform/dsp/dsp_mp3_dct.h) images with
 `python3 dsp/mp3/gen.py`. Use `--check` to verify it against the assembly.
 
 ## Reproducing the checks
@@ -94,45 +115,76 @@ Regenerate [the image](../platform/dsp/dsp_mp3_code.h) with
   yet audible phase jumps reduced the worst 20 ms sine purity to 0.002.
   One slot restored it to 0.9968. The shorter paired-load kernel now
   finishes two slots in about 9,300 DSP instructions and passes the same
-  test with nine commands per granule ([measurements](spikes/mp3-window.md)).
+  test with nine window commands per granule ([measurements](spikes/mp3-window.md)).
 - On a debug image, run `fw89 decode FILE --backend mp3-dsp --time` and
   `fw89 decode FILE --backend pvmp3 --time`. Omit `--time` for a PCM hash.
   For MP3 the fields `dsp_frames` and `dsp_refused` count channel granules.
-  `dsp_us` includes staging and waiting, `dsp_run_us` covers the window
+  `dsp_us` includes staging and waiting, `dsp_run_us` covers the DCT and window
   commands and `max_slice_us` is the longest group including wakeup.
   Each decode resets the counters. During normal playback compare two
   `fw89 dsp-info` readings for MP3 granules, fallbacks, errors, slices and
   elapsed microseconds. PCM counters alone only prove delivery.
 
-The [EL71 and E71 measurements](spikes/mp3-window.md) include playback
-captures, shared-memory reuse with FLAC, the three-minute UI test and a
-memory-timed comparison of the interrupt, polling and rolling variants.
-The DSP backend took longer to decode than the ARM in the emulator.
+## Measurements and remaining work
 
-Before drawing conclusions about handset performance, compare busy time at
-the same clock and output route, listen for repeated samples and check
-underruns during long playback, calls and packet traffic. The next candidate
-is moving the DCT if the hardware budget supports the extra code.
+The [earlier window-only tests](spikes/mp3-window.md) cover the original
+EL71 and E71 kernels. On the combined kernel, each one-second 44.1 kHz
+stereo test requires 2,400 commands and the 16 kHz mono test requires 450.
+The following debug emulator runs used memory timing, GSM off and a warm
+timing pass. Each board matched both reference PCM hashes and played the
+997 Hz speaker test without gaps. Times include command waits.
 
-## Compact boards
+| Board | ARM stereo ms | DSP stereo ms | Minimum 20 ms purity |
+| --- | ---: | ---: | ---: |
+| EL71 | 230 | 640 | 0.9966 |
+| E71 | 220 | 640 | 0.9964 |
+| S75 | 230 | 640 | 0.9964 |
+| S68 | 240 | 650 | 0.9965 |
 
-S75 and S68 share the s75-0801 DSP personality. The MP3 window and
-[AAC pre-rotation](aac-dsp.md) are enabled there. FLAC still runs on ARM. The [memory probes](hw/dsp-memory-map.md)
-in facts 29 and 32 cover the MP3 workspace. The codec lock, completion IRQ,
-packet-channel guard, power-cycle reload and automatic fallback apply to both
-screen sizes.
+An EL71 run alternating the host fixtures `mp3_vbr_48k_st.mp3`,
+`flac_16_44k_st.flac`, `mp3_mpeg25_8k_mo.mp3`, the same FLAC and the first
+MP3 again produced identical hashes on repeats and zero refusals. Both
+MP3 files matched the reference. The compact boards keep FLAC on ARM.
 
-With the original single-slot kernel, memory timing enabled and GSM off,
-the S75 and S68 emulators produced
-the reference PCM hashes for stereo 44.1 kHz and mono 16 kHz, with 160 and
-30 channel granules respectively. The speaker test measured 997 Hz and zero
-gaps, with purity 0.9965 on S75 and 0.9967 on S68. S75's stereo timing run
-took 1210 ms with the DSP and 280 ms on ARM. These figures include transfers
-and command waits. They are emulator results, not hardware speedups.
+On EL71, transposing straight into the input window brought the stereo
+time down from 730 to 640 ms. A separate randomized comparison with
+`pvmp3_dct_16_gcc.s` under qemu-arm matched all 262,144 outputs over
+8,192 rows, including both inversion parities. Teakra counted up to
+3,032 instructions for one row with history. The firmware emulator
+checks the narrower 36-bit accumulator implementation.
 
-With the paired kernel, both compact emulators again matched the two
-reference hashes. Each stereo decode ran 1,440 commands for 160 granules.
-S75 took 520 ms with DSP synthesis and 230 ms on ARM. S68 took 540 ms
-and 240 ms respectively. The captures measured 997 Hz with no gaps and
-minimum 20 ms purity of 0.9964 on S75 and 0.9965 on S68. As above, this
-used memory timing and GSM off.
+A separate EL71 headset test used 12-second 160×120 MPEG-4 clips at
+15 fps with memory timing enabled. The figures are total ARM running
+milliseconds from `fw89 cpu-info` around playback. The automatic path can
+use DSP interpolation on the 16 kHz feed. The forced paths still switch
+to ARM on low reserve or a modem claim, so the number of completed DSP
+granules varies. Both final clips had continuous tones and zero PCM
+underruns.
+
+| Audio | Automatic | Forced window only | Forced DCT and window before direct transpose | Final forced | Final DSP granules |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 16 kHz mono | 9,434 | 9,842 | 10,323 | 9,867 | 219 |
+| 44.1 kHz stereo | 10,733 | 11,842 | 11,753 | 11,552 | 912 |
+
+This is why automatic video retains ARM synthesis. Validate CPU time,
+repeated samples and long playback on hardware, including calls and packet
+traffic, before changing that policy.
+
+### What it would take to move hybrid synthesis
+
+[Layer III hybrid synthesis](../third_party/codecs/pvmp3/src/pvmp3_imdct_synth.cpp)
+uses long, start, stop, short and mixed blocks. A DSP implementation needs
+both the 18- and 6-point transforms with PacketVideo's fixed-point
+rounding, window tables, overlap-add and draining of unused subbands.
+The overlap alone costs 32 × 18 × 2 words per channel, or 2,304 stereo
+words. The two DCT banks and scratch already occupy D:0A00–1B7F. Only
+351 program words remain between the DCT and P:1E50 in the shared
+overlay. Extending into another range would require confirming its
+availability during PCM and modem activity on all four boards.
+
+A useful next design needs a way to keep overlap resident while retaining
+enough ARM state to recover from a mid-granule refusal. Copying the overlap
+back and forth, or replacing a program on every granule, risks losing
+more time than the transform saves. Benchmark with short-block transients,
+seeks, mixed blocks and forced mid-stream recovery, alongside the steady
+tones above. The bitstream parser and spectral stages would still remain.
