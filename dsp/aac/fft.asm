@@ -3,8 +3,13 @@
 // Each component is a signed 32-bit word stored low half first. The
 // packed twiddles follow the samples, sine low and cosine high.
 // r0 points to the PacketVideo short exponent (2..8), or zero
-// for the 64-point tail of a long FFT. The ARM computes the peak
-// as it reads back the result. Keep the dispatcher's b1 intact.
+// for a long FFT. The next word selects the operation:
+//   0: all three stages, including the 64-point tail of a long FFT
+//   1: first 16 butterflies of a long FFT, 45 packed twiddles
+//   2: another 16 butterflies of a long FFT, 48 packed twiddles
+// For selectors 1 and 2 each leg holds 16 consecutive complex
+// samples, with the four legs packed back to back. The ARM computes
+// the peak on readback. Keep the dispatcher's b1 intact.
 .equ CODE 1A5E
 .equ ROUTE_FFT 1FEE
 .equ SHARED D380
@@ -19,6 +24,7 @@
 .equ POST F5
 .equ WEIGHT F6
 .equ PRODUCT F7
+.equ MODE F8
 .equ TOMCU DE10
 
 segment p {CODE}
@@ -27,7 +33,9 @@ fft:
 	load 0x00d4u8 page
 	push cfgi
 	mov 0x0002 cfgi
-	mov [r0] a0
+	mov [r0++] a0
+	mov [r0] a1
+	mov a1l [page:0x{MODE}u8]
 	cmp 0x0000 a0
 	brr {long_tail} eq
 
@@ -53,17 +61,27 @@ long_tail:
 	mov a0l [page:0x{WEIGHT}u8]
 
 first:
-	// One 64-point group with an initial unit butterfly.
+	// Only the group containing index zero starts with a unit butterfly.
 	mov 0x{SHARED} r0
 	mov 0x{SHARED+40} r1
 	mov 0x{SHARED+80} r2
 	mov 0x{SHARED+C0} r3
 	mov 0x{TWIDDLE} r4
+	mov [page:0x{MODE}u8] a0
+	cmp 0x0002 a0
+	brr {all_weighted} eq
 	call 0x0000${unit} always
+	brr {remaining} always
+all_weighted:
+	call 0x0000${weighted} always
+remaining:
 	bkrep 0x000eu8 0x0000{first_end}
 	call 0x0000${weighted} always
 first_end:
 	nop
+	mov [page:0x{MODE}u8] a0
+	cmp 0x0000 a0
+	br 0x0000${finish} neq
 
 	// Four groups of sixteen, sharing the last nine twiddles.
 	clr a0 always
@@ -106,6 +124,7 @@ second_end:
 	modr [r0++s]
 third_end:
 	modr [r0++s]
+finish:
 	pop cfgi
 	pop st1
 	mov 0x0004 a0l
