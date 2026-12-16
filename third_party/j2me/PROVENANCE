@@ -111,6 +111,8 @@ Local changes (patches/, applied to the copy with git apply):
                    add-and-subtract.patch       subtraction from the toolchain
            0022-cldc-reuse-simple-resource-    return already normalized resource
                    names.patch                  names without directory allocations
+           0023-CLDC-buffered-resource-       read one buffered byte without reacquiring
+                   byte.patch                   the parser or copying through a temporary
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

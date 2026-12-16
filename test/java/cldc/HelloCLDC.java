@@ -99,10 +99,22 @@ public class HelloCLDC {
 				java.io.InputStream in = owner.getResourceAsStream(names[i]);
 				if (in == null)
 					return false;
-				int first = in.read();
-				in.close();
-				if (first != 'M')
+				/* The compressed manifest is buffered after the first read. */
+				int length = in.available();
+				if (in.read() != 'M' || in.available() != length - 1)
 					return false;
+				in.mark(length);
+				byte[] rest = new byte[length - 1];
+				if (in.read(rest) != rest.length || in.read() != -1)
+					return false;
+				System.gc();
+				in.reset();
+				for (int j = 0; j < rest.length; j++)
+					if (in.read() != (rest[j] & 255))
+						return false;
+				if (in.available() != 0 || in.read() != -1 || in.read() != -1)
+					return false;
+				in.close();
 			}
 			return owner.getResourceAsStream("/../META-INF/MANIFEST.MF") == null &&
 			        owner.getResourceAsStream("/HelloCLDC.class") == null;

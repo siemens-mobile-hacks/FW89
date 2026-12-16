@@ -1,0 +1,19 @@
+--- a/cldc/src/vm/share/natives/Natives.cpp
++++ b/cldc/src/vm/share/natives/Natives.cpp
+@@ -1385,4 +1385,16 @@
+     return -1;
+   }
++  // FW89: a read from the inflater's current window needs no
++  // filesystem access, even if the parser has since been collected.
++  if (fd().is_inflater()) {
++    Inflater::Raw z = fd.obj();
++    const juint at = z().out_dumped();
++    if (at < z().out_offset()) {
++      Buffer::Raw bytes = z().out_buffer();
++      z().set_out_dumped(at + 1);
++      z().set_bytes_remain(z().bytes_remain() - 1);
++      return bytes().base_address()[at];
++    }
++  }
+   fd().get_bytes(&destination, 1 JVM_CHECK_0);
+   return result;
