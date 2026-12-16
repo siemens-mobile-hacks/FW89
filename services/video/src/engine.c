@@ -196,7 +196,7 @@ struct video {
 		int64_t offset_ms; /* media ms = audiod's position + this (a start before 0) */
 		uint32_t rate;
 		uint8_t ch;
-		uint8_t *pend;
+		uint8_t *pend; /* PCM emitted by the current packet */
 		size_t pend_len, pend_cap;
 	} a;
 
@@ -701,14 +701,6 @@ static bool pend_reserve(struct video *v, size_t more) {
 	return true;
 }
 
-static bool pend_add(struct video *v, const void *d, size_t n) {
-	if (!pend_reserve(v, n))
-		return false;
-	memcpy(v->a.pend + v->a.pend_len, d, n);
-	v->a.pend_len += n;
-	return true;
-}
-
 static void put_le32(uint8_t *p, uint32_t x) {
 	p[0] = (uint8_t)x;
 	p[1] = (uint8_t)(x >> 8);
@@ -767,36 +759,6 @@ static void pcm_block(void *ctx, const int16_t *pcm, int frames, uint32_t rate, 
 	v->a.pend_len += bytes;
 }
 
-/* One packet into the pending unit; false to drop it. */
-static bool audio_unit(struct video *v, const AVPacket *p) {
-	switch (v->a.kind) {
-		case A_AAC:
-			if (p->size >= 2 && p->data[0] == 0xFF && (p->data[1] & 0xF6) == 0xF0)
-				return pend_add(v, p->data, (size_t)p->size); /* ADTS already */
-			if (v->a.adts[0] != 0xFF || p->size + 7 > 8191)
-				return false;
-			{
-				uint8_t h[7];
-				unsigned len = (unsigned)p->size + 7;
-
-				memcpy(h, v->a.adts, 7);
-				h[3] |= (uint8_t)(len >> 11);
-				h[4] = (uint8_t)(len >> 3);
-				h[5] = (uint8_t)((len & 7) << 5 | 0x1F);
-				return pend_add(v, h, 7) && pend_add(v, p->data, (size_t)p->size);
-			}
-		case A_MP3:
-		case A_AMR:
-		case A_AMR_WB:
-			return pend_add(v, p->data, (size_t)p->size);
-		case A_PCM:
-			vpcm_decode(v->a.dec, p, pcm_block, v);
-			return true;
-		default:
-			return false;
-	}
-}
-
 static uint8_t feed_format(enum akind k) {
 	switch (k) {
 		case A_AAC:
@@ -836,6 +798,54 @@ static bool feed_open(struct video *v) {
 	return true;
 }
 
+/* Accept a packet in place. If the feed is full leave it intact for a retry.
+   Only PCM needs staging since its decoder can emit several blocks per packet. */
+static bool audio_accept(struct video *v, const AVPacket *p) {
+	if (!v->a.have_start) {
+		int64_t ms = ts_ms(v, v->as, p->pts);
+		if (ms >= 0 && ms < v->floor_ms)
+			return true;
+		if (v->a.kind != A_PCM) {
+			v->a.start_ms = ms >= 0 ? ms : v->floor_ms;
+			/* The encoder's delay the container says to skip: audiod's decoders play it, so
+			   the sound starts that much earlier than its first packet's time. */
+			size_t sl = 0;
+			const uint8_t *skip = av_packet_get_side_data(p, AV_PKT_DATA_SKIP_SAMPLES, &sl);
+			if (skip && sl >= 4 && v->a.rate) {
+				uint32_t n = (uint32_t)skip[0] | (uint32_t)skip[1] << 8 |
+				             (uint32_t)skip[2] << 16 | (uint32_t)skip[3] << 24;
+				v->a.start_ms -= (int64_t)n * 1000 / v->a.rate;
+			}
+			v->a.have_start = true;
+		}
+	}
+	if (v->a.kind == A_PCM) {
+		vpcm_decode(v->a.dec, p, pcm_block, v);
+		return true;
+	}
+
+	uint8_t h[7];
+	size_t hl = 0;
+	if (p->size <= 0 || (unsigned)p->size > FEED_CAP - AUDIOD_FEED_BACK)
+		return true;
+	if (v->a.kind == A_AAC &&
+	        !(p->size >= 2 && p->data[0] == 0xFF && (p->data[1] & 0xF6) == 0xF0)) {
+		unsigned len = (unsigned)p->size + 7;
+		if (v->a.adts[0] != 0xFF || len > 8191)
+			return true;
+		hl = sizeof(h);
+		memcpy(h, v->a.adts, hl);
+		h[3] |= (uint8_t)(len >> 11);
+		h[4] = (uint8_t)(len >> 3);
+		h[5] = (uint8_t)((len & 7) << 5 | 0x1F);
+	}
+
+	if (!v->a.feed && !feed_open(v))
+		return false;
+	int r = audiod_feed_put(v->a.feed, h, hl, p->data, (size_t)p->size);
+	return r != -EAGAIN;
+}
+
 /* Moves queued sound packets into the feed while it has room. */
 static void audio_flush(struct video *v) {
 	if (v->a.kind == A_NONE || v->a.failed || v->floor_ms < 0)
@@ -851,30 +861,9 @@ static void audio_flush(struct video *v) {
 			if (r < 0)
 				return;
 		}
-		AVPacket *p = q_pop(&v->aq);
-		if (!p)
+		if (!v->aq.n || !audio_accept(v, v->aq.p[v->aq.head]))
 			return;
-		int64_t ms = ts_ms(v, v->as, p->pts);
-		if (!v->a.have_start && ms >= 0 && ms < v->floor_ms) {
-			av_packet_free(&p);
-			continue;
-		}
-		if (!v->a.have_start && v->a.kind != A_PCM) {
-			v->a.start_ms = ms >= 0 ? ms : v->floor_ms;
-			/* The encoder's delay the container says to skip: audiod's decoders play it, so
-			   the sound starts that much earlier than its first packet's time. */
-			size_t sl = 0;
-			const uint8_t *skip = av_packet_get_side_data(p, AV_PKT_DATA_SKIP_SAMPLES, &sl);
-			if (skip && sl >= 4 && v->a.rate) {
-				uint32_t n = (uint32_t)skip[0] | (uint32_t)skip[1] << 8 |
-				             (uint32_t)skip[2] << 16 | (uint32_t)skip[3] << 24;
-				v->a.start_ms -= (int64_t)n * 1000 / v->a.rate;
-			}
-			v->a.have_start = true;
-		}
-		size_t before = v->a.pend_len;
-		if (!audio_unit(v, p))
-			v->a.pend_len = before; /* a packet the format can't carry */
+		AVPacket *p = q_pop(&v->aq);
 		av_packet_free(&p);
 	}
 }
@@ -885,7 +874,7 @@ static void audio_start(struct video *v) {
 		return;
 	if (audiod_feed_queued(v->a.feed) < FEED_TARGET / 2 && !v->eof)
 		return;
-	if (v->eof)
+	if (v->eof && !v->aq.n && !v->a.pend_len)
 		audiod_feed_end(v->a.feed);
 	struct audiod_msg m;
 	struct audiod_status st;
@@ -1033,7 +1022,9 @@ static void dispatch(struct video *v, AVPacket *pkt) {
 		if (!q_push(&v->vq, pkt))
 			av_packet_unref(pkt);
 	} else if (pkt->stream_index == v->as && v->a.kind != A_NONE && !v->a.failed) {
-		if (!q_push(&v->aq, pkt))
+		/* Most sound packets can go straight into the feed before av_read_frame reuses pkt. */
+		bool ready = v->floor_ms >= 0 && !v->aq.n && !v->a.pend_len;
+		if ((ready && audio_accept(v, pkt)) || !q_push(&v->aq, pkt))
 			av_packet_unref(pkt);
 	} else
 		av_packet_unref(pkt);

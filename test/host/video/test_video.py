@@ -598,6 +598,18 @@ class Engine(unittest.TestCase):
         # In real time: the last frame shown near the end.
         self.assertGreater(frames[-1][0], 3500)
 
+    def test_sound_tail_with_full_feed(self):
+        # With just one picture, the demuxer reaches EOF before audiod starts.
+        # The 160 kB MP3 stream exceeds the 128 KiB feed. Play its queued tail too.
+        path = WORK / 'sound-tail.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'color=black:size=176x144:rate=1:duration=1',
+               '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=4',
+               '-c:v', 'mpeg4', '-c:a', 'libmp3lame', '-ac', '2', '-b:a', '320k', str(path))
+        kv, _, _ = self.play(path)
+        self.assertEqual(kv['sound_at_end'], '1')
+        self.assertEqual(kv['underruns'], '0')
+        self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 4, delta=0.12)
+
     def test_seek(self):
         path = make_clip('mp4-h264-baseline-aac', seconds=4, size='176x144', flashes=True)
         kv, wav, frames, errs = self.check_sync('seek', path, '--seek', '2000', flashes=2)
