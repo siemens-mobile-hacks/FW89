@@ -547,6 +547,14 @@ Solid opaque horizontal and vertical lines use the clipped fill path.
 See [measurements and rejected experiments](spikes/2026-12-16-j2me-startup.md)
 for the controls, game identifiers, image hashes and limitations.
 
+### Clock reads
+
+Java and the scheduler both read the clock frequently. On EL71, compiling
+the Java clock port in ARM mode at -O2 and NuttX's tick conversion at -O2
+cut the median time for 500,000 Java clock reads from 2170 to 1070 ms.
+See [runtime profiles](spikes/2026-12-16-j2me-runtime.md) for the controls
+and Rayman 3 results.
+
 ### The dynamic compiler (D80)
 
 phoneME's compiler turns often-run methods into ARM code inside the Java heap (its compiler
