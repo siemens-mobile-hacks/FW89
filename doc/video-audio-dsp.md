@@ -1,6 +1,8 @@
 # Video audio on TeakLite
 
-Video sends compressed AAC or MP3 packets, or decoded PCM, to an audiod feed.
+Video sends compressed AAC or MP3 packets, AMR frames or decoded PCM to an
+audiod feed. In forced mode, compatible FLAC packets also go to audiod on
+EL71 and E71. Automatic mode decodes FLAC with FFmpeg before the PCM feed.
 On EL71, E71, S75 and S68, audiod now offers the 64-tap interpolation filter
 to the DSP on these feeds. At 22.05 kHz and stereo this moves 5.64 million
 multiply-accumulates per second off the ARM. This is separate from the stock
@@ -155,3 +157,30 @@ reported zero underruns throughout. Checking the WAV still matters. On the
 first 16 kHz playback during network registration, one 20 ms window went
 silent at the default reserve. Both other default-reserve stereo clips had
 continuous tones.
+
+## Low-rate PCM lead
+
+Keeping audiod's 200 ms reserve and changing how far ahead video prepares
+PCM addressed the 16 kHz gaps above. Fast, adaptively paced video now aims
+for 300 ms of decoded PCM at rates up to 22.05 kHz. This includes samples
+already in audiod's ring. The setting leaves packet feeds, seek handling
+and the recovery policy for overloaded decoders unchanged.
+
+On the EL71 emulator with memory timing, headset and radio enabled, the
+same 160×120 MPEG-4 stereo clips were replayed with a 300 ms target.
+At 16 kHz and 30 fps the second nine-second run increased FIR output from
+106,288 to 559,648 samples, and presented frames from 229 to 259. Busy time
+went from 8,462 to 8,514 ms. Both tones were continuous. At 22.05 kHz and
+30 fps the UI presented 236 frames versus 227 while busy time fell from
+8,815 to 8,694 ms. A separate 8 kHz run also eliminated the gaps but
+used 146 ms more CPU time. At 24 kHz the original setting
+already gave continuous audio. A longer lead sometimes cost 11–12 frames,
+so this rate keeps the original target. These measurements used the
+`079f7850` video and audio code with relinked debug firmware.
+
+For compressed video feeds a separate 12-second comparison on the same
+emulator confirmed the automatic policy. At 44.1 kHz stereo the AAC clip
+used 10,203 busy ms on automatic and 12,014 with 950 DSP rotations. MP3 used
+10,733 versus 11,842 with 1,088 DSP channel granules. At 16 kHz mono,
+automatic filtering processed 297,136 AAC and 378,896 MP3 output samples
+with no DSP transforms. All four clips had continuous tones in both modes.

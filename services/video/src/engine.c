@@ -58,6 +58,7 @@
 #define FEED_TARGET   (32 * 1024) /* bytes kept queued in the feed (decoders read 8 KB ahead) */
 #define STATUS_MS     200
 #define PCM_AHEAD_MS  150 /* locally decoded audio kept ahead on fast video */
+#define PCM_UPSAMPLE_MS 300 /* retain the DSP filter's 200 ms reserve between packets */
 #define DROP_MS       120 /* a frame this late is not shown ... */
 #define SHOW_EVERY_MS 500 /* ... unless none was shown for this long */
 #define SHOW_LATE_MS  250 /* and it is no later than this, */
@@ -1093,8 +1094,11 @@ static bool want_more(struct video *v) {
 		return false;
 	if (pace_pcm(v)) {
 		/* An empty feed can mean audiod already moved the sound into
-		   its ring. Count all generated PCM and allow its 200 ms prefill. */
-		int64_t target = clock_now(v) - v->a.start_ms + PCM_AHEAD_MS;
+		   its ring. Count all generated PCM and allow its 200 ms prefill.
+		   At low rates leave time to upsample between picture decodes.
+		   See doc/video-audio-dsp.md for the 24 kHz comparison. */
+		int ahead = v->a.rate <= 22050 ? PCM_UPSAMPLE_MS : PCM_AHEAD_MS;
+		int64_t target = clock_now(v) - v->a.start_ms + ahead;
 		if (target < 200)
 			target = 200;
 		if (v->a.pcm_frames * 1000 >= (uint64_t)target * v->a.rate)
