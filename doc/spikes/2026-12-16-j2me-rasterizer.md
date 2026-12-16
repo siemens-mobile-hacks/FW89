@@ -562,7 +562,16 @@ The camera moves, so the exact view differed between captures.
 
 At the Golden Warrior door the control displayed 26 frames in 12,304 ms
 (2.11 fps) and the initial trial displayed 25 in 11,225 ms (2.23 fps).
-The final image stopped on the loading bar in the completed run, with
+The final image stopped on the loading bar in the first run, with
 1,903 of 2,000 samples in hal_clock_wait and no logged fault. The cause
-remains unknown. There is no comparable dungeon rate for the final
-image. Incomplete retries were excluded.
+remains unknown. Two further paired runs with the same inputs on
+these unchanged binaries each reached the dungeon door. Intermediate
+screenshots showed the title menu and level transition on both builds.
+
+| Image prefix | Frames / window ms | Frames/s |
+| --- | --- | --- |
+| `25cb13d1cea9` control | 24 / 11317 and 24 / 11483 | 2.12 and 2.09 |
+| `c16c4971e4df` final | 25 / 11327 and 26 / 11509 | 2.21 and 2.26 |
+
+The two extra pairs show a small difference in this view. They do
+not establish that the loading issue is fixed.

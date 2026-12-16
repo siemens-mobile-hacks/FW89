@@ -1073,7 +1073,8 @@ static inline bool nearest_repeat_no_fog(const struct pix *P) {
 
 /* A constant tint can be loaded once per segment. REPLACE and white
    (all three eight-bit channels set) can copy the texel RGB directly. */
-static __attribute__((noinline)) void tinted_span(const struct tex *t, uint32_t *row,
+static inline __attribute__((always_inline)) void tint_pixels(bool tint,
+        const struct tex *t, uint32_t *row,
         uint16_t *zrow, int x, int end, const int32_t *a, int32_t z, int32_t dz,
         int32_t u, int32_t v, int32_t du, int32_t dv) {
 	unsigned r = a[A_R] >> 16, g = a[A_G] >> 16, b = a[A_B] >> 16;
@@ -1083,7 +1084,7 @@ static __attribute__((noinline)) void tinted_span(const struct tex *t, uint32_t 
 		int iu = (u >> 8) & t->wmask, iv = (v >> 8) & t->hmask;
 		uint32_t tx = t->px[(iv << t->wshift) + iu];
 		uint32_t rgb = tx & 0xffffff;
-		if (t->func != M3G_FUNC_REPLACE && (r & g & b) != 255) {
+		if (tint) {
 			rgb = (uint32_t)mul255(r, tx >> 16 & 255) << 16 |
 			      (uint32_t)mul255(g, tx >> 8 & 255) << 8 |
 			      (uint32_t)mul255(b, tx & 255);
@@ -1091,6 +1092,18 @@ static __attribute__((noinline)) void tinted_span(const struct tex *t, uint32_t 
 		row[x] = (row[x] & 0xff000000) | rgb;
 		zrow[x] = (uint16_t)(z >> 12);
 	}
+}
+
+static __attribute__((noinline)) void tinted_span(const struct tex *t, uint32_t *row,
+        uint16_t *zrow, int x, int end, const int32_t *a, int32_t z, int32_t dz,
+        int32_t u, int32_t v, int32_t du, int32_t dv) {
+	unsigned r = a[A_R] >> 16, g = a[A_G] >> 16, b = a[A_B] >> 16;
+	/* Decide once per segment. Otherwise ARM GCC can perform all
+	   three multiplies even when the texel is copied unchanged. */
+	if (t->func == M3G_FUNC_REPLACE || (r & g & b) == 255)
+		tint_pixels(false, t, row, zrow, x, end, a, z, dz, u, v, du, dv);
+	else
+		tint_pixels(true, t, row, zrow, x, end, a, z, dz, u, v, du, dv);
 }
 
 /* A single texture with depth test and colour writes independent of
