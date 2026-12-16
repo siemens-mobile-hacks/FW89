@@ -9,6 +9,9 @@
 name = "English"
 
 [ui]
+other = "Other"
+mediaplayer = "Mediaplayer"
+explorer = "File Explorer"
 unavailable = "Unavailable"
 switcher_stop_hint = "to stop"
 idle = "Idle"
