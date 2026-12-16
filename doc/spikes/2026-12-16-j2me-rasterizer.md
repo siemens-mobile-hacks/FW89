@@ -417,3 +417,28 @@ the original Vector also preserves its comparison order and equals
 dispatch for custom subclasses. The trials with direct references
 included a binary loader experiment. The measured tree was constructed
 in Java without the loader. All runs produced the same checksum.
+
+## Large M3G binary graphs
+
+The small loader benchmark had 128 interleaved material and appearance
+pairs. With the faster Vector it gave similar load times either way, so
+a second run used 768 pairs, three whole loads per pass. Each appearance
+referred to its material and was itself an output root. Both EL71 images
+had the synchronized search helper. The second also included the C math,
+draw-state and direct-reference changes. This workload did no rendering.
+
+| Image | Cold load ms | Warm load ms | Warm 80 animations ms |
+| --- | ---: | ---: | ---: |
+| `3d4df9363372` | 2330 | 1700 | 160 |
+| `692172bf7e06` | 960 | 420 | 100 |
+
+36f2341a marks references by file index as records are read. One final
+pass collects unmarked objects in file order. Every parsed record
+creates a fresh object, including external resources loaded through
+their own Loader. The previous vectors searched a growing list of
+references and then a growing list of roots for each record. Tracks
+are allocated only if present, after checking the remaining record
+length. The host fixture shares one material across 40 appearances
+in another section. It checks identity, order, null, bad indexes,
+wrong types and a truncated track list. The benchmark checksum stayed
+526932.
