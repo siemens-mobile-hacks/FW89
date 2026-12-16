@@ -107,3 +107,19 @@ still sampled 72.9% CPU in both runs. The new capture measured 997.002 Hz
 with no gaps and minimum purity 0.9964. FIR interpolation also reads into
 the interleaved destination and no longer requires its 768-byte ARM scratch
 buffer. The interface to DSP shared RAM stays 16 bits wide.
+
+## Group timeout under UI activity
+
+An EL71 three-minute variable-bitrate run with the radio and scripted UI
+activity finished without an audio underrun but reported a configuration
+pipe timeout at 6,964 successful granules. One possible false timeout is
+a decoder thread preempted for longer than 20 ms while the interrupt is
+still submitting new commands. The manager now measures the outstanding
+command from its own submission. The 20 ms limit stays unchanged and pipe
+statistics still cover the full group.
+
+With that change and direct transfers, the same memory-timed test completed
+7,938,000 stereo frames across 189 key presses and five different screens.
+There were 26,855 completed DSP granules, 441 temporary refusals, zero
+command errors and no PCM or audiod underruns. The minimum reported ring
+reserve was 1,033 ms.

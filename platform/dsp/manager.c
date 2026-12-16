@@ -17,6 +17,7 @@
 #include <board.h>
 #include <hal/dsp.h>
 #include <hal/os.h>
+#include <hal/stm.h>
 #include <platform/audio_route.h>
 #include <platform/dsp.h>
 
@@ -121,6 +122,7 @@ struct codec_group {
 	unsigned left;
 	unsigned width;
 	uint16_t id;
+	uint32_t sent_us;
 };
 
 static struct codec_group *volatile active_group;
@@ -147,6 +149,7 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	hal_irqstate_t irq = 0;
 	if (group) {
 		irq = hal_irq_save();
+		group->sent_us = (uint32_t)start;
 		active_group = group;
 	}
 	hal_dsp_flags_set(flag);
@@ -161,8 +164,12 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 		active_group = NULL;
 		hal_irq_restore(irq);
 	}
+	/* A preempted decoder may wake more than one timeout after the
+	 * first submission while the IRQ has just sent another command.
+	 * Only time out the outstanding command. Keep whole-group stats. */
+	uint32_t sent = group ? group->sent_us : (uint32_t)start;
 	while (hal_dsp_flags() & flag) {
-		if (hal_time_us() - start > PIPE_TIMEOUT_US && (hal_dsp_flags() & flag)) {
+		if (hal_stm_us() - sent > PIPE_TIMEOUT_US && (hal_dsp_flags() & flag)) {
 			hal_dsp_flags_clear(flag);
 			st->timeouts++;
 			ret = -ETIMEDOUT;
@@ -330,6 +337,7 @@ bool dsp_codec_next(void) {
 	g->next += g->width;
 	g->left--;
 	dsp.stats[pipe].sent++;
+	g->sent_us = hal_stm_us();
 	hal_dsp_flags_set(flag);
 	hal_dsp_signal(flag);
 	return true;
@@ -343,7 +351,7 @@ int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigne
 	while (count) {
 		if (staging.claims || xram.claims)
 			return -ENOTSUP;
-		struct codec_group g = {params + width, count - 1, width, id};
+		struct codec_group g = {params + width, count - 1, width, id, 0};
 		int ret = pipe_send_ex(DSP_PIPE_CONFIG, id, params, width, NULL, 0, &dsp_codec_done, &g);
 		if (ret < 0)
 			return ret;
