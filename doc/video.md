@@ -1463,6 +1463,55 @@ check throughout. The following alternatives were discarded.
   327. Combining that policy with both block changes fell to 380
   and 252. Keep the stricter timing rule pending hardware validation.
 
+**Overdue H.263 keys with compressed sound.** In the same S75 MKV,
+decoding a picture can take 31 ms of a 40 ms frame interval while
+audio and display work push delivery more than 150 ms behind. Waiting
+for the 300 ms recovery threshold can mean decoding and discarding
+most frames in a sequence. During this interval, when lag is at least
+level two and keys are frequent, the player can restart at a queued
+key whose timestamp has already arrived. The H.263 header check still
+applies. This requires an active compressed audio feed, no B-frames
+and normal playback. The 120 ms display deadline stays unchanged.
+
+A first trial without the audio guard used the full 177 s MKV with
+22.05 kHz mono AAC twice against 079f7850 on S75 with
+`PMB887X_MEMORY_TIMING=1`. CPU usage stayed at 98%. Peak lateness
+includes frames discarded before display.
+
+| Run | UI pictures | Skipped | Late drops | Peak lateness (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 3,574 → 3,659 | 636 → 578 | 102 → 60 | 202 → 249 |
+| 2 | 3,573 → 3,664 | 642 → 581 | 94 → 64 | 209 → 183 |
+
+The unguarded trial lost one picture on a silent synthetic clip
+after a 230 ms stall. The final version leaves silent and local PCM
+playback unchanged. Timed S75 results below use this version and
+two 12 s stream copies from the opening and near 80 s. Each row
+reports both clips together except for the two UI counts. Order
+affected the results, including a loss on the first opening play.
+Neither trial reported PCM underruns. These are emulator results.
+
+| Order | UI pictures per clip | Skipped | Late drops | CPU time (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Opening then middle | 236 → 216, 127 → 219 | 35 → 77 | 189 → 73 | 26,220 → 25,803 |
+| Middle then opening | 214 → 223, 243 → 252 | 101 → 91 | 25 → 26 | 25,918 → 25,747 |
+
+The host test `Engine.test_h263_due_key` stalls a 25 fps H.263/AAC
+clip at 800 ms for 260 ms before the 960 ms key. It checks recovery,
+audio underruns and the RGB565 pixels at every displayed timestamp.
+With 33 ms of artificial decode delay and a 220 ms stall at 900 ms
+on the original MKV, all 545 frames captured over 22 s matched
+sequential decoding, including after three skipped packets.
+
+Other timed S75 trials failed to improve both excerpts consistently.
+Bypassing uncoded H.263 inter blocks gave 203 and 183 UI pictures
+in opening-first order and 195 and 252 in reverse. Compiling
+`mpegvideo_dec.c` at `-O2` gave 166 and 147, then 142 and 169.
+Reusing chroma across mapped output rows reduced UI pictures on
+the card's H.264 L192 clip from 246 to 183. A two-row variant gave
+252 but lost three pictures on W256 and nine in reverse order.
+None of those changes were retained.
+
 **Opus small divisors.** ARM builds enable libopus's
 `USE_SMALL_DIV_TABLE`. The CELT range decoder and band allocation use
 the high half of a reciprocal product plus an exact correction for
