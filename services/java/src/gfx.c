@@ -425,6 +425,31 @@ static bool in_sweep(double vx, double vy, double ax, double ay, double bx, doub
 	return span <= 180 ? from >= 0 && to >= 0 : from >= 0 || to >= 0;
 }
 
+/* First covered column on the left half. The horizontal span is
+ * [edge, w-edge). Reuse the previous row's edge as the starting point. */
+static int ellipse_edge(int edge, int w, int hh, int64_t limit) {
+	int half = (w + 1) / 2;
+	int dx = w - 1 - 2 * edge;
+	while (edge < half && (int64_t)hh * (dx * dx) > limit) {
+		edge++;
+		dx -= 2;
+	}
+	while (edge > 0 && (int64_t)hh * ((dx + 2) * (dx + 2)) <= limit) {
+		edge--;
+		dx += 2;
+	}
+	return edge;
+}
+
+static inline void arc_span(uint32_t *row, int x, int lo, int hi, int x0, int x1, uint32_t argb) {
+	if (lo < x0)
+		lo = x0;
+	if (hi > x1)
+		hi = x1;
+	for (int i = lo; i < hi; i++)
+		row[x + i] = argb;
+}
+
 void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, int w, int h,
         int start, int arc, bool fill, uint32_t argb) {
 	bool all = arc >= 360 || arc <= -360;
@@ -482,11 +507,26 @@ void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, i
 		int ww = w * w, hh = h * h;
 		int iw = (w - 2) * (w - 2), ih = (h - 2) * (h - 2);
 		bool hole = !fill && w > 2 && h > 2;
+		/* Walking from the centre may cost more than testing a thin clipped strip. */
+		bool spans = all && xx1 - xx0 >= 8 && (xx1 - xx0) * (yy1 - yy0) >= w;
+		int edge = w / 2, cut = w / 2;
 		for (int yy = yy0; yy < yy1; yy++) {
 			int dy = 2 * yy + 1 - h;
 			int64_t outer = (int64_t)ww * (hh - dy * dy);
 			int64_t inner = (int64_t)iw * (ih - dy * dy);
 			uint32_t *row = (uint32_t *)px + (size_t)(y + yy) * scan;
+			if (spans) {
+				edge = ellipse_edge(edge, w, hh, outer);
+				if (hole)
+					cut = ellipse_edge(cut, w, ih, inner);
+				if (!hole || cut >= w - cut) {
+					arc_span(row, x, edge, w - edge, xx0, xx1, argb);
+				} else {
+					arc_span(row, x, edge, cut, xx0, xx1, argb);
+					arc_span(row, x, w - cut, w - edge, xx0, xx1, argb);
+				}
+				continue;
+			}
 			for (int xx = xx0; xx < xx1; xx++) {
 				int dx = 2 * xx + 1 - w;
 				int sq = dx * dx;

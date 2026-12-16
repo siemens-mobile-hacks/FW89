@@ -68,6 +68,11 @@ int main(void) {
 		for (int h = 1; h <= 64; h++)
 			if (check(-4, -1, w, h, true) || check(1, 2, w, h, false))
 				return 1;
+	/* Clipped outlined spans with an empty centre on the first and last rows,
+	 * and a thin strip through the middle of a much larger ring. */
+	if (check(-91, 5, 101, 17, false) || check(1, 2, 52, 49, false) ||
+	        check(-1015, 25, 1024, 3, false) || check(-990, 48, 1024, 1, true))
+		return 1;
 	return check(-501, 1, 1024, 1023, false) || check(-170, -90, 1023, 987, true) ||
 	       check(-495, 4, 1025, 1007, false) || check(INT_MIN, INT_MIN, 80, 15, true);
 }
