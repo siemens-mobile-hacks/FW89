@@ -86,6 +86,8 @@ the packet mode).
 
 | 45 | **Words 2–4 are the frame's counters, and the third is T1** (found 2026-12-15). The stock keeps three bytes, FN mod 104 (A8EA29DE), T3 (A8EA29E6) and T1 = FN div 1326 (A8EA29E2, 0…0x7FF), stepping them every frame (`l1_frame_counters_step` A0983DEC, from a frame's counters by `l1_frame_counters_set` A0984012). `dsp_start_cch_tx` A0A74F04 and `dsp_start_tch26` A0A74FDC copy them as words 2–4; `dsp_write_next_frame_words` A0A74F98 writes the next frame's (+1, 104 → 0, T3 50 → 0 with T1 + 1 at 0x7FF → 0). So the traced 0x13 and 0x27 of facts 34 and 44 are T1, not flags. **Why they matter**: the DSP's cipher unit takes A5's frame count from them (the emulator's model of the unit, `qemu/hw/arm/pmb887x/dsp/peripheral/cipher.c`: T1 from CIPH_SFNUM, T2 from CIPH_TMOD26 and T3 from CIPH_TMOD51, which the DSP firmware loads from these words), and FN mod 104 with T3 gives T2. FW89 wrote the constant 1 as word 4: every ciphered block was keyed for T1 = 1. | el71 | Ghidra A0983DEC, A0984012, A0A74F04, A0A74FDC, A0A74F98; emulator source (read only) | verified (the stock's writers); the DSP firmware's use inferred from the emulator's unit |
 
+| 46 | On the transition to idle, SwitchToIdle calls dsp_bb_off at A0A6F89A after checking the idle state and the result of A0A709CA. The wrapper writes command 13, signals flag 1 and waits on runtime pipe 0. Fact 44 places the single command between the SDCCH and resumed common-channel reads. The TCH release has its own IDLE sequence. | el71 | Ghidra SwitchToIdle A0A6F874, dsp_bb_off A0A74E1C and trace in fact 44 | verified |
+
 ## Sequence
 
 1. Boot the stock stream (dsp-boot.md). Send the set-up of fact 3 (FW89 test: fact 4). Set word 191
