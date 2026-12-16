@@ -9,6 +9,33 @@ relative to `third_party/siegsm`.
 States: **fixed** (changed, with a test that fails without it), **partial**, **open**, **blocked**
 (with what), **hardware only** (cannot be observed in the emulator: the model has no such effect).
 
+## Current results on gsm-closure
+
+EL71 and S75 debug images with siegsm d6fc170 built and linked both
+`osmo_l23_packet_page` and `osmo_l23_rr_packet_page`. All 30 selected
+host checks passed, including the real RLC/MAC packet decoder and the
+patched MNCC timer sequence. Both `ui.calls` profiles passed. The separate
+`audiod.unit` case failed before the idle call correction and passed after
+it. Zeroing the tone generator had armed a fade with sample rate zero.
+The output thread now resets it using the normal initializer. Both phones
+closed the handset route without the previous output error in the FR check.
+
+### Live checks before the packet-page handoff (siegsm 15cbe5d)
+
+| Scenario | Result |
+|---|---|
+| GSM off/on | MSC confirmed detach and both phones registered again. |
+| A5/1 packet service | Both phones received IPv4 addresses in the FR and EFR runs. All four reports showed zero late frame, INT1 and commit counters. An earlier EFR attempt recorded one late INT1. The timing report now includes the first delayed counter and target if this happens again. |
+| A5/1 FR | Both directions sustained 728 frames. The first passed, the reverse call cleared with cause 16 and S75 reported two bad FACCH blocks. |
+| A5/1 EFR | Mode 33 and 728 frames, normal clear, three bad FACCH blocks on S75. The strict test stopped before the reverse call. |
+| A5/0 pair | EL71 received cause 27 before S75 rang. See gap 35. |
+| Single SMS | Incoming GSM-7 arrived, then additional deliveries displaced the Cyrillic reply during the sender check. |
+| Multipart SMS | Previously the second segment reached MM during release and was rejected. After the wait, EL71 received both acknowledgements. S75 received repeated copies of segment one. The reverse and reboot steps did not run. |
+
+See [TRX clock skew and redelivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md).
+A clock restart at startup does not explain all later FACCH errors. Keep
+the zero-error and exact mailbox checks. No physical handset was tested.
+
 ## How the checks are run
 
 From the repository root of the worktree, with the Osmocom network of `scripts/setup-gsmnet.sh`:
@@ -17,8 +44,10 @@ From the repository root of the worktree, with the Osmocom network of `scripts/s
 export FW89_FULLFLASH_EL71=<EL71v45 fullflash> FW89_FULLFLASH_S75=<S75v40lg1 fullflash>
 python3 third_party/siegsm/test/emu/gsmnet_call.py --board el71 --no-build    # A5/0, one cell
 python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build               # A5/1, two cells
-python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build                 # A5/0, two cells
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject   # A5/0, two cells
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --multipart
+python3 third_party/siegsm/test/emu/gsmnet_detach.py --no-build
 ```
 
 Each one starts the network itself and must run alone (the network's ports are fixed).
