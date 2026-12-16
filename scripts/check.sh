@@ -353,7 +353,7 @@ emu_tests() {
 	# Both roles on both devices, once. EL71 is the label of the paired run.
 	if [[ " $EMU_BOARDS " == *" s75 "* ]]; then
 		emu_test --alone gsmnet-pair 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
-			third_party/siegsm/test/emu/gsmnet_pair.py --no-build
+			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf
 		emu_test --alone gsmnet-release 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_release.py --no-build
 		emu_test --alone gsmnet-detach 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \

@@ -188,7 +188,8 @@ int __wrap_fw89_ussd_get(uint32_t id, struct fw89_ussd *out) {
 }
 
 static void telephony_serve(void) {
-	static const char *const ops[] = {"dial", "answer", "hangup", "reject", "clear", "dtmf"};
+	static const char *const ops[] = {
+	        "dial", "answer", "hangup", "reject", "clear", "dtmf", "hold", "retrieve"};
 	struct bus_msg m;
 
 	for (;;) {
@@ -206,8 +207,9 @@ static void telephony_serve(void) {
 			pthread_mutex_lock(&tel_lock);
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "%s%s%s",
-				         c.op < 6 ? ops[c.op] : "?", c.text[0] ? " " : "",
-				         c.op < 6 ? c.text : "");
+				         c.op < sizeof(ops) / sizeof(ops[0]) ? ops[c.op] : "?",
+				         c.text[0] ? " " : "",
+				         c.op < sizeof(ops) / sizeof(ops[0]) ? c.text : "");
 			int reply = tel_reply;
 			pthread_mutex_unlock(&tel_lock);
 			bus_reply(tel_bus, &m, reply, NULL, 0);
@@ -537,7 +539,8 @@ int main(int argc, char *argv[]) {
 		char *hash = strstr(line, " #");
 		if (line[0] == '#')
 			continue;
-		if (hash)
+		/* The final # in "saw dtmf #" is the keypad tone. */
+		if (hash && strncmp(line, "saw dtmf #", 10))
 			*hash = '\0';
 		for (char *at; root && (at = strstr(line, "{root}"));) {
 			char tail[256];

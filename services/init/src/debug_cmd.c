@@ -308,7 +308,7 @@ static int sms_cmd(int argc, char *argv[]) {
 	return -1;
 }
 
-/* call dial NUMBER | answer | hangup | reject | clear | dtmf DIGITS: as an app does
+/* call dial NUMBER | answer | hangup | reject | clear | hold | retrieve | dtmf DIGITS: as an app does
    (TELEPHONY_REQ_CALL on the bus, what fw89_telephony_dial and friends send); the call's
    progress is on the console ("telephony: call ..."). */
 static int call_cmd(int argc, char *argv[]) {
@@ -318,7 +318,8 @@ static int call_cmd(int argc, char *argv[]) {
 		bool text;
 	} ops[] = {{"dial", TELEPHONY_CALL_DIAL, true}, {"answer", TELEPHONY_CALL_ANSWER, false},
 	        {"hangup", TELEPHONY_CALL_HANGUP, false}, {"reject", TELEPHONY_CALL_REJECT, false},
-	        {"clear", TELEPHONY_CALL_CLEAR, false}, {"dtmf", TELEPHONY_CALL_DTMF, true}};
+	        {"clear", TELEPHONY_CALL_CLEAR, false}, {"dtmf", TELEPHONY_CALL_DTMF, true},
+	        {"hold", TELEPHONY_CALL_HOLD, false}, {"retrieve", TELEPHONY_CALL_RETRIEVE, false}};
 	struct bus *b = bus_open(BUS_EP_TEST0, 0);
 	struct telephony_call_req c = {0};
 	struct bus_msg reply;

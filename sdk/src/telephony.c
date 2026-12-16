@@ -81,6 +81,14 @@ int fw89_telephony_call_clear(void) {
 	return call_request(TELEPHONY_CALL_CLEAR, NULL);
 }
 
+int fw89_telephony_hold(void) {
+	return call_request(TELEPHONY_CALL_HOLD, NULL);
+}
+
+int fw89_telephony_retrieve(void) {
+	return call_request(TELEPHONY_CALL_RETRIEVE, NULL);
+}
+
 int fw89_telephony_dtmf(const char *digits) {
 	return call_request(TELEPHONY_CALL_DTMF, digits);
 }

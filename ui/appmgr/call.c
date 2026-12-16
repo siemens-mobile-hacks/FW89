@@ -154,6 +154,9 @@ static void call_build(fw89_screen *s) {
 		        ui_tr("ui.call_reject"));
 	else if (call_over())
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.done"));
+	else if (ui_call.st.state == FW89_CALL_ACTIVE || ui_call.st.state == FW89_CALL_HELD)
+		fw89_softkeys(s, ui_tr(ui_call.st.state == FW89_CALL_ACTIVE ? "ui.call_hold" :
+		        "ui.call_resume"), FW89_ICON_X, ui_tr("ui.call_end"));
 	else
 		fw89_softkeys(s, NULL, FW89_ICON_X, ui_tr("ui.call_end"));
 }
@@ -212,6 +215,22 @@ static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 		if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
 		    k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SEND)
 			call_done();
+		return true;
+	}
+	if (ui_call.st.state == FW89_CALL_ACTIVE) {
+		int d = fw89_key_digit(k);
+		if (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) {
+			char tone[] = {d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '#', 0};
+			fw89_telephony_dtmf(tone);
+			return true;
+		}
+		if (k->role == FW89_ROLE_SOFT_LEFT) {
+			fw89_telephony_hold();
+			return true;
+		}
+	}
+	if (ui_call.st.state == FW89_CALL_HELD && k->role == FW89_ROLE_SOFT_LEFT) {
+		fw89_telephony_retrieve();
 		return true;
 	}
 	if (call_incoming() && (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT ||

@@ -632,6 +632,8 @@ system screens without a header, so the number gets the whole width:
   - Outgoing, alerting or active: the centre icon is `x` and the right softkey *End call*; either
     ends the call. END (short) does the same here, not "back". The time (*0:05*) shows once the
     call connected and counts while it runs.
+  - During an active call, press a digit, * or # to send a tone. The left softkey requests
+    *Hold*, then *Resume* when the network confirms the hold. End works while held too.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).
     The incoming call lights the screen without unlocking it.
     The call screen takes its keys with the keypad locked too, and under a system dialog it
