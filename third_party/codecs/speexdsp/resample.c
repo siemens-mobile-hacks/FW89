@@ -140,6 +140,7 @@ struct SpeexResamplerState_ {
    spx_word16_t *sinc_table;
    spx_uint32_t sinc_table_length;
    resampler_basic_func resampler_ptr;
+   speex_fir_cb fir;
 
    int    in_stride;
    int    out_stride;
@@ -362,6 +363,11 @@ static inline spx_word32_t inner_product_single(const spx_word16_t *c, const spx
 }
 #endif
 
+void speex_resampler_set_fir(SpeexResamplerState *st, speex_fir_cb fir)
+{
+   st->fir = fir;
+}
+
 static int resampler_basic_direct_single(SpeexResamplerState *st, spx_uint32_t channel_index, const spx_word16_t *in, spx_uint32_t *in_len, spx_word16_t *out, spx_uint32_t *out_len)
 {
    const int N = st->filt_len;
@@ -375,6 +381,19 @@ static int resampler_basic_direct_single(SpeexResamplerState *st, spx_uint32_t c
    const spx_uint32_t den_rate = st->den_rate;
    spx_word32_t sum;
 
+#ifdef FIXED_POINT
+   /* Whole phase groups leave the fractional position unchanged. Continue
+      on the CPU after the last successful group, including a short tail. */
+   if (st->fir && N == 64 && !samp_frac_num && !int_advance && frac_advance == 1 &&
+       den_rate <= 6 && last_sample < (int)*in_len) {
+      unsigned frames = *in_len - last_sample;
+      if (frames * den_rate > *out_len)
+         frames = *out_len / den_rate;
+      unsigned used = st->fir(sinc_table, den_rate, in + last_sample, frames, out, out_stride);
+      last_sample += used;
+      out_sample = used * den_rate;
+   }
+#endif
    while (!(last_sample >= (spx_int32_t)*in_len || out_sample >= (spx_int32_t)*out_len))
    {
       const spx_word16_t *sinct = & sinc_table[samp_frac_num*N];
@@ -869,7 +888,11 @@ EXPORT SpeexResamplerState *speex_resampler_init_frac(spx_uint32_t nb_channels, 
    st->in_stride = 1;
    st->out_stride = 1;
 
+   /* Two-phase FIR processes up to 384 output samples at a time. */
    st->buffer_size = 160;
+   if (quality == 4 && ratio_den % ratio_num == 0 &&
+       ratio_den / ratio_num >= 2 && ratio_den / ratio_num <= 6)
+      st->buffer_size = 192;
 
    /* Per channel data */
    if (!(st->last_sample = (spx_int32_t*)speex_alloc(nb_channels*sizeof(spx_int32_t))))

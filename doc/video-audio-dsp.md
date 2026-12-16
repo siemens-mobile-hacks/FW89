@@ -1,0 +1,89 @@
+# Video audio on TeakLite
+
+Video sends compressed AAC or MP3 packets, or decoded PCM, to an audiod feed.
+On EL71, E71, S75 and S68, audiod now offers the 64-tap interpolation filter
+to the DSP on these feeds. At 22.05 kHz and stereo this moves 5.64 million
+multiply-accumulates per second off the ARM. This is separate from the stock
+PCM graph that drives the speaker and headset.
+
+## When it runs
+
+The resampler keeps its existing quality, output rate, coefficients, channel
+order and history. SpeexDSP calls the filter for complete groups of two to
+six phases when the phase starts at zero. For example, 8 and 16 kHz go to
+32 kHz, 11.025 and 22.05 kHz to 44.1 kHz, and 12 and 24 kHz to 48 kHz.
+A fractional conversion uses the original filter. A 44.1 or 48 kHz source
+at its native rate already bypasses resampling.
+
+For compressed feeds audiod chooses the ARM AAC and MP3 decoders because
+their partial transforms add more ARM work for transfers and interrupts
+than they save in arithmetic. Normal files still use their registered
+[DSP MP3](mp3-dsp.md) and [DSP AAC](aac-dsp.md) decoders.
+A debug image reads `audio.dsp_decoders` in `/data/fw89-test.cfg` and
+then `/card/fw89-test.cfg`. Reboot after changing the value.
+
+| Value | Decoders and filter |
+| --- | --- |
+| 0 | Disable FW89 DSP codecs and interpolation |
+| 1 or omitted | Automatic filter on feeds, DSP decoders for files |
+| 2 | Also request DSP decoders for feeds, retaining runtime fallback |
+
+## Implementation
+
+[The kernel](../dsp/fir/upsample.asm) occupies P:1E86–1EAD. Command 57
+branches to it via P:1FEC. The [driver](../platform/dsp/fir.c) uploads the
+coefficients once to D:F400–F57F, then checks the table and the modem ownership
+epoch before reuse ([DSP memory map](hw/dsp-memory-map.md), facts 22 and 31).
+Dual-operand MAC instructions read coefficients from YRAM and PCM from shared
+RAM. The kernel keeps the low signed 32 bits of the sum, adds 16384, shifts
+right 15 and clips to the SpeexDSP range of −32767 to 32767.
+
+A group produces at most 384 samples in D:D380–D55F. For N input samples
+and P phases, input begins at offset (P−1)N, including 63 samples of history.
+Output starts at zero. Each input is read for the last time before its word
+can be overwritten. Each command handles at most 48 output samples, then
+returns to the stock dispatcher. The line 2 interrupt can submit the next
+command without waking the decoder thread. A 64-sample prototype distorted
+a 440 Hz capture on EL71 despite apparently successful commands.
+
+If the packet channel needs the staging area or a voice call claims XRAM,
+the callback returns the number of complete inputs processed. SpeexDSP
+resumes on the ARM at that input. The history and phase stay on the ARM
+throughout. A transport error disables further DSP attempts until DSP restart.
+The DSP command makes no change to the decoder or resampler state.
+
+## Reproduction and limits
+
+Use `python3 dsp/fir/gen.py --check` to compare the checked-in DSP words with
+the pinned assembler. The Teakra interpreter matched 76,959 randomized
+outputs in a development comparison. The host `audiod.unit` test compares
+both channels sample by sample for full, partial and refused results.
+On a debug build run `test/emu/video_test.py --board el71 --only fir`
+with `PMB887X_MEMORY_TIMING=1`. Use `--only aac` to test forced AAC rotations
+at 44.1 kHz. Both check the recorded tones. In `fw89 dsp-info`, FIR samples
+count individual channel outputs and slices count successful commands in
+completed groups. The fallback count includes temporary refusals.
+
+In a development comparison on the EL71 emulator, each clip was a 12 s
+160×120 MPEG-4 video at 15 fps with a 440 Hz mono signal or 440 and 660 Hz
+stereo. The headset was connected, the radio enabled and memory timing on.
+The table gives whole-phone busy milliseconds from resetting `fw89 cpu-info`
+before open to sampling it after playback. The old default tried DSP
+transforms on feeds. The filter prototype kept 16-bit transfers, with
+automatic DSP filtering and ARM transforms. Runs vary with scheduling.
+
+| Clip | Old default | ARM only | Automatic filter | DSP outputs |
+| --- | ---: | ---: | ---: | ---: |
+| AAC 16 kHz mono | 11,203 | 11,058 | 10,673 | 309,336 |
+| AAC 22.05 kHz mono | 11,473 | 11,051 | 10,435 | 532,416 |
+| AAC 22.05 kHz stereo | 12,838 | 12,176 | 11,389 | 1,064,832 |
+| MP3 16 kHz mono | 11,767 | 10,499 | 10,080 | 387,008 |
+
+The filter run had no gaps or PCM underruns. Every captured channel
+measured within 0.002 Hz of its intended frequency and the worst 20 ms
+sine purity was 0.9826. The stereo clip displayed 170 frames versus
+176 with ARM filtering, so CPU savings do not guarantee more displayed
+frames. In the automated 240×176 stereo test the EL71 interpolated 888,704
+channel samples with zero errors and both tones present for 10.02 seconds.
+These are emulator results. Physical phone timing and audio quality remain
+unverified.

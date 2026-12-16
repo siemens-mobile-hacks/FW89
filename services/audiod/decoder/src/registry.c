@@ -14,6 +14,15 @@ struct dec {
 static const struct dec_backend *backends[DEC_MAX_BACKENDS];
 static unsigned n_backends;
 static const struct dec_backend *preferred;
+static bool force_dsp_feeds;
+
+void dec_set_force_dsp_feeds(bool enable) {
+	force_dsp_feeds = enable;
+}
+
+bool dec_force_dsp_feeds(void) {
+	return force_dsp_feeds;
+}
 
 int dec_register(const struct dec_backend *b) {
 	unsigned i;
@@ -208,6 +217,11 @@ int dec_open_known(struct dec **out, const struct dec_reader *rd, const struct d
 	for (unsigned i = 0; i < n_backends; i++) {
 		const struct dec_backend *b = backends[i];
 		if (b->format != p->format || b == first)
+			continue;
+		/* Partial transforms cost more ARM time than they save here.
+		 * Video can still use the DSP for the final resampling filter. */
+		if (p->feed && !force_dsp_feeds && b->rank == DEC_RANK_DSP &&
+		        (p->format == TAGS_FMT_AAC || p->format == TAGS_FMT_MP3))
 			continue;
 		r = try_open(out, rd, p, b);
 		if (r == DEC_OK)

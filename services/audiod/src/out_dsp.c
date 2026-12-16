@@ -5,6 +5,7 @@
  * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
+ * Set it to 2 to force DSP decoding for video comparisons.
  * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
 #include <stdio.h>
@@ -290,7 +291,7 @@ static int o_key_click(void *ctx) {
 	return audio_route_key_click();
 }
 
-static const struct player_out_ops dsp_ops = {
+static struct player_out_ops dsp_ops = {
         .voice = o_voice,
         .start = o_start,
         .block = o_block,
@@ -330,7 +331,7 @@ static long flac_frame(void *ctx, const struct dec_flac_frame *f, int16_t *pcm) 
 
 #ifdef FW89_DEBUG
 /* No sscanf scansets: NuttX is built without CONFIG_LIBC_SCANSET. */
-static void read_test_cfg(const char *path, bool *dsp_decoders) {
+static void read_test_cfg(const char *path, long *dsp_decoders) {
 	static const char key[] = "audio.dsp_decoders";
 	FILE *f = fopen(path, "r");
 	char line[96];
@@ -345,20 +346,22 @@ static void read_test_cfg(const char *path, bool *dsp_decoders) {
 		p += sizeof(key) - 1;
 		p += strspn(p, " \t");
 		if (*p == '=')
-			*dsp_decoders = strtol(p + 1, NULL, 10) != 0;
+			*dsp_decoders = strtol(p + 1, NULL, 10);
 	}
 	fclose(f);
 }
 #endif
 
 static void register_dsp_decoders(void) {
-	bool enabled = true;
+	long mode = 1;
 	const char *flac = "", *mp3 = "", *aac = "";
 
 #ifdef FW89_DEBUG
-	read_test_cfg("/data/fw89-test.cfg", &enabled);
-	read_test_cfg("/card/fw89-test.cfg", &enabled);
+	read_test_cfg("/data/fw89-test.cfg", &mode);
+	read_test_cfg("/card/fw89-test.cfg", &mode);
 #endif
+	bool enabled = mode != 0;
+	dec_set_force_dsp_feeds(mode == 2);
 #ifdef DEC_HAVE_FLAC
 	static const struct dec_flac_dsp_ops flac_ops = {.frame = flac_frame};
 
@@ -385,6 +388,7 @@ static void register_dsp_decoders(void) {
 			dec_unregister(&dec_backend_aac_dsp);
 	}
 #endif
+	dsp_ops.fir = enabled ? dsp_fir_upsample : NULL;
 	printf("audiod: dsp decoders%s%s%s%s\n", *flac || *mp3 || *aac ? "" : " none", flac, mp3, aac);
 }
 

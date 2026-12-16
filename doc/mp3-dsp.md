@@ -5,7 +5,8 @@
 FW89's `mp3-dsp` backend runs the polyphase synthesis **window** on the DSP.
 This stage produces PCM from 32-point cosine transforms and the filter's
 history. It runs on EL71, E71, S75 and S68 when `audio.dsp_decoders` is on.
-The stock DSP still plays the audio. The [DSP investigation](research/dsp.md)
+[Video feeds](video-audio-dsp.md) normally use the DSP for interpolation
+and keep synthesis on the ARM. The stock DSP still plays the audio. The [DSP investigation](research/dsp.md)
 found no verified stock MP3 decoder entry point.
 
 [dec_mp3.c](../services/audiod/decoder/src/dec_mp3.c) and PacketVideo's pvmp3
@@ -29,8 +30,10 @@ measurement of ARM busy time including transfers and interrupts is still needed.
 2. [The driver](../platform/dsp/mp3.c) uploads the 2,112 16-bit words in
    five writes and invokes command 55 eighteen times. Each command returns
    one slot of 32 samples. Short commands allow the stock PCM handler
-   to run between them ([DSP boot](hw/dsp-boot.md), fact 16). Line 2 wakes the
-   ARM. It copies each result to the appropriate channel at the PCM stride.
+   to run between them ([DSP boot](hw/dsp-boot.md), fact 16). Each interrupt
+   on line 2 can submit the next slot after checking the acknowledgement
+   and modem claims. After nine slots, the decoder thread reads the 288
+   samples together and copies them to the appropriate channel at the PCM stride.
 3. [The kernel](../dsp/mp3/window.asm) sums 16 taps per sample. Each tap
    uses four 16-bit multiplies to take the signed high half of a 32-bit
    DCT value times a Q30 coefficient. Start the sum at 32, shift right by six
@@ -63,7 +66,8 @@ The code loads on first use after each DSP boot. FLAC and MP3 share the
 codec lock, completion semaphore, staging area and XRAM. Using FLAC, a voice
 channel claiming XRAM or a DSP restart invalidates the tap cache. The driver
 checks the XRAM epoch at each transfer and on completion and acquires the
-staging words separately for each command so the packet channel can claim them
+staging words separately for each upload and group. A pending packet channel
+claim stops the group at the next command boundary
 ([memory map](hw/dsp-memory-map.md), facts 26–28).
 
 Regenerate [the image](../platform/dsp/dsp_mp3_code.h) with
@@ -89,7 +93,7 @@ Regenerate [the image](../platform/dsp/dsp_mp3_code.h) with
   `fw89 decode FILE --backend pvmp3 --time`. Omit `--time` for a PCM hash.
   For MP3 the fields `dsp_frames` and `dsp_refused` count channel granules.
   `dsp_us` includes staging and waiting, `dsp_run_us` covers the window
-  commands and `max_slice_us` is the longest such command including wakeup.
+  commands and `max_slice_us` is the longest group including wakeup.
   Each decode resets the counters. During normal playback compare two
   `fw89 dsp-info` readings for MP3 granules, fallbacks, errors, slices and
   elapsed microseconds. PCM counters alone only prove delivery.

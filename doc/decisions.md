@@ -1349,6 +1349,8 @@ it must read GPIO3's pin function back again.
 runs on the DSP starting with EL71 emulator validation. Hardware timing is still pending.
 The ARM retains DCT history so a failed or interrupted command can fall back without
 replaying compressed data. The two codecs serialize their use of XRAM and the completion IRQ.
+MP3 chains nine short commands through that IRQ to reduce decoder thread wakeups while
+still returning to the stock dispatcher after each slot ([measurements](spikes/mp3-window.md)).
 
 *Amended 2026-12-12 (accepted by the owner the same day):* the packet channel writes FLAC's
 shared staging words, so layer 1 claims them (`dsp_staging_claim()`) from before it writes them
@@ -1363,6 +1365,12 @@ time for the same audio; 32 kHz stereo still decodes about 8x faster than real t
 same completion interrupt and codec lock. Each slice carries its own twiddles
 to avoid persistent XRAM ownership. The original spectrum stays on the ARM
 until all required commands succeed (at most seven for 512 nonzero pairs).
+
+*Amended 2026-12-16.* For video the default uses the [DSP interpolation
+filter](video-audio-dsp.md) where the output rate is two to six times the input.
+The AAC and MP3 partial transforms still cost ARM time in video, so feeds leave
+them on the ARM unless selected explicitly. Files keep their DSP decoders.
+The debug key `audio.dsp_decoders = 2` also selects the transforms for feeds.
 
 ## D56. Parallel check.sh (T0.5)
 

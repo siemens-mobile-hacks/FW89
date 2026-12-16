@@ -113,10 +113,22 @@ static int slot_wait(enum dsp_pipe pipe) {
 	}
 }
 
+/* The thread retains ownership of the configuration pipe and the staging
+ * area until the whole group completes. Interrupt 2 may submit the next
+ * command while active is published. */
+struct codec_group {
+	const uint16_t *next;
+	unsigned left;
+	unsigned width;
+	uint16_t id;
+};
+
+static struct codec_group *volatile active_group;
+
 /* done: a semaphore the command's handler posts at its end (FW89's long commands); the caller
  * sleeps on it before it polls the flag. */
 static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
-        uint16_t *out, size_t n_out, hal_sem_t *done) {
+        uint16_t *out, size_t n_out, hal_sem_t *done, struct codec_group *group) {
 	struct dsp_pipe_stats *st = &dsp.stats[pipe];
 	unsigned int base = pipe_base[pipe];
 	uint16_t flag = (uint16_t)(1u << pipe), reply;
@@ -132,10 +144,23 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	hal_dsp_shared_set(base, id);
 	hal_dsp_shared_write(base + 1, params, n);
 	start = hal_time_us();
+	hal_irqstate_t irq = 0;
+	if (group) {
+		irq = hal_irq_save();
+		active_group = group;
+	}
 	hal_dsp_flags_set(flag);
 	hal_dsp_signal(flag);
+	if (group)
+		hal_irq_restore(irq);
 	if (done)
 		hal_sem_timedwait(done, PIPE_TIMEOUT_US / 1000u);
+	if (group) {
+		/* Also withdraw on timeout, before the caller releases its stack. */
+		irq = hal_irq_save();
+		active_group = NULL;
+		hal_irq_restore(irq);
+	}
 	while (hal_dsp_flags() & flag) {
 		if (hal_time_us() - start > PIPE_TIMEOUT_US && (hal_dsp_flags() & flag)) {
 			hal_dsp_flags_clear(flag);
@@ -165,12 +190,12 @@ out:
 
 static int pipe_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
         uint16_t *out, size_t n_out) {
-	return pipe_send_ex(pipe, id, params, n, out, n_out, NULL);
+	return pipe_send_ex(pipe, id, params, n, out, n_out, NULL, NULL);
 }
 
 int dsp_pipe_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
         uint16_t *out, size_t n_out, hal_sem_t *done) {
-	return pipe_send_ex(pipe, id, params, n, out, n_out, done);
+	return pipe_send_ex(pipe, id, params, n, out, n_out, done, NULL);
 }
 
 int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
@@ -287,6 +312,46 @@ static struct {
 	volatile unsigned int claims;
 	volatile bool inside; /* a command of FW89's DSP code that uses the area is in flight */
 } staging;
+
+/* Interrupt 2. No locks or waits in the handler. If the stock dispatcher
+ * has yet to acknowledge, wake the thread for its usual flag/reply check. */
+bool dsp_codec_next(void) {
+	struct codec_group *g = active_group;
+	const unsigned pipe = DSP_PIPE_CONFIG;
+	const uint16_t flag = 1u << pipe;
+	const unsigned base = pipe_base[pipe];
+
+	if (!g || !g->left || staging.claims || xram.claims || (hal_dsp_flags() & flag))
+		return false;
+	if (hal_dsp_shared_get(base) != (uint16_t)-g->id)
+		return false;
+	hal_dsp_shared_set(base, g->id);
+	hal_dsp_shared_write(base + 1, g->next, g->width);
+	g->next += g->width;
+	g->left--;
+	dsp.stats[pipe].sent++;
+	hal_dsp_flags_set(flag);
+	hal_dsp_signal(flag);
+	return true;
+}
+
+int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigned count) {
+	if (!count || !width || width > DSP_PIPE_PARAMS)
+		return -EINVAL;
+	while (hal_sem_timedwait(&dsp_codec_done, 0))
+		; /* Drain any late completion after a timeout. */
+	while (count) {
+		if (staging.claims || xram.claims)
+			return -ENOTSUP;
+		struct codec_group g = {params + width, count - 1, width, id};
+		int ret = pipe_send_ex(DSP_PIPE_CONFIG, id, params, width, NULL, 0, &dsp_codec_done, &g);
+		if (ret < 0)
+			return ret;
+		params = g.next;
+		count = g.left;
+	}
+	return 0;
+}
 
 void dsp_staging_claim(void) {
 	hal_irqstate_t s = hal_irq_save();

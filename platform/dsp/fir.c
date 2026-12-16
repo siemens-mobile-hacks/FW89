@@ -1,0 +1,157 @@
+/* SPDX-License-Identifier: MIT */
+/* Speex quality-4 interpolation for 2..6 integral phases. */
+#include <errno.h>
+#include <string.h>
+
+#include <hal/dsp.h>
+#include <hal/os.h>
+#include <platform/dsp.h>
+
+#include "dsp_aac_code.h"
+#include "dsp_fir_code.h"
+#include "dsp_internal.h"
+
+#define SHARED (FW89_DSP_FIR_SHARED - HAL_DSP_SHARED_DSP)
+#define OUT (FW89_DSP_FIR_OUT - HAL_DSP_SHARED_DSP)
+#define PHASES 6u
+#define TAPS 64u
+#define SAMPLES 48u
+#define GROUP 384u
+/* Round the slice size down to a whole number of phase groups. */
+#define MIN_OUTPUT (SAMPLES - PHASES + 1)
+#define MAX_SLICES ((GROUP + MIN_OUTPUT - 1) / MIN_OUTPUT)
+
+_Static_assert(FW89_DSP_FIR_CODE >= FW89_DSP_AAC_AAC_END && FW89_DSP_FIR_FIR_END <= 0x1eb1,
+        "FIR must fit in checked program space");
+_Static_assert(SHARED >= 0x380 && SHARED + TAPS * PHASES <= 0x560, "load table");
+_Static_assert(OUT == SHARED && SHARED + TAPS + GROUP <= 0x560, "codec staging");
+
+static struct {
+	bool loaded, failed;
+	uint32_t epoch;
+	unsigned phases;
+	int16_t table[TAPS * PHASES];
+	uint16_t buf[GROUP];
+	struct dsp_fir_stats stats;
+} fir;
+
+void dsp_fir_reset(void) {
+	fir.loaded = fir.failed = false;
+	fir.phases = 0;
+}
+
+static bool available(uint32_t epoch) {
+	bool claimed;
+	return dsp_xram_epoch(&claimed) == epoch && !claimed;
+}
+
+static int prepare(const int16_t *taps, unsigned phases, uint32_t epoch) {
+	if (!fir.loaded) {
+		for (unsigned i = 0; i < FW89_DSP_FIR_RECORDS; i++) {
+			const struct fw89_dsp_record *r = &fw89_dsp_fir_records[i];
+			int ret = dsp_write_prog(r->address, r->data, r->words);
+			if (ret < 0)
+				return ret;
+		}
+		fir.loaded = true;
+	}
+	size_t words = TAPS * phases;
+	if (epoch == fir.epoch && phases == fir.phases &&
+	        !memcmp(taps, fir.table, words * sizeof(*taps)))
+		return 0;
+	if (!available(epoch) || !dsp_staging_enter())
+		return -ENOTSUP;
+	const uint16_t params[] = {SHARED, FW89_DSP_FIR_COEFF, words};
+	fir.phases = 0;
+	hal_dsp_shared_write(SHARED, (const uint16_t *)taps, words);
+	int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
+	dsp_staging_leave();
+	if (ret == 0) {
+		memcpy(fir.table, taps, words * sizeof(*taps));
+		fir.epoch = epoch;
+		fir.phases = phases;
+	}
+	return ret;
+}
+
+static int slice(const int16_t *in, unsigned n, int16_t *out, unsigned stride) {
+	unsigned samples = n * fir.phases;
+	/* The DSP writes complete phase groups moving forward. At group i,
+	 * its last output is phases*(i+1)-1 <= offset+i. That input has
+	 * just been consumed, so no future input or history is overwritten. */
+	unsigned offset = samples - n;
+	uint16_t params[MAX_SLICES * 4];
+	unsigned count = 0;
+	for (unsigned i = 0; i < n;) {
+		unsigned take = n - i;
+		if (take > SAMPLES / fir.phases)
+			take = SAMPLES / fir.phases;
+		params[4 * count + 0] = FW89_DSP_FIR_COEFF + TAPS * fir.phases;
+		params[4 * count + 1] = FW89_DSP_FIR_OUT + (i + take) * fir.phases;
+		params[4 * count + 2] = FW89_DSP_FIR_OUT + i * fir.phases;
+		params[4 * count + 3] = FW89_DSP_FIR_SHARED + offset + i;
+		count++;
+		i += take;
+	}
+	if (!available(fir.epoch) || !dsp_staging_enter())
+		return -ENOTSUP;
+	hal_dsp_shared_write(SHARED + offset, (const uint16_t *)in, n + TAPS - 1);
+	int ret = dsp_codec_group(DSP_CMD_FIR, params, 4, count);
+	if (!ret)
+		hal_dsp_shared_read(OUT, stride == 1 ? (uint16_t *)out : fir.buf, samples);
+	dsp_staging_leave();
+	if (ret < 0)
+		return ret;
+	if (!available(fir.epoch))
+		return -ENOTSUP;
+	if (stride != 1)
+		for (unsigned i = 0; i < samples; i++)
+			out[i * stride] = (int16_t)fir.buf[i];
+	fir.stats.slices += count;
+	fir.stats.samples += samples;
+	return 0;
+}
+
+unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *in,
+        unsigned count, int16_t *out, unsigned stride) {
+	if (!dsp_codecs_ready() || phases < 2 || phases > PHASES || !count)
+		return 0;
+	hal_mutex_lock(&dsp_codec_lock);
+	uint64_t start = hal_time_us();
+	unsigned done = 0;
+	bool claimed;
+	uint32_t epoch = dsp_xram_epoch(&claimed);
+	int ret = claimed || fir.failed ? -ENOTSUP : dsp_power_hold();
+	if (!ret) {
+		ret = prepare(taps, phases, epoch);
+		while (!ret && done < count) {
+			unsigned n = count - done;
+			if (n > GROUP / phases)
+				n = GROUP / phases;
+			ret = slice(in + done, n, out + done * phases * stride, stride);
+			if (!ret)
+				done += n;
+		}
+		if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY) {
+			fir.failed = true;
+			fir.stats.errors++;
+			hal_log(HAL_LOG_WARN, "dsp: FIR disabled after error %d", ret);
+		}
+		dsp_power_release();
+	}
+	if (ret < 0)
+		fir.stats.fallback++;
+	fir.stats.busy_us += hal_time_us() - start;
+	hal_mutex_unlock(&dsp_codec_lock);
+	return done;
+}
+
+void dsp_fir_get_stats(struct dsp_fir_stats *out) {
+	if (!dsp_codecs_ready()) {
+		memset(out, 0, sizeof(*out));
+		return;
+	}
+	hal_mutex_lock(&dsp_codec_lock);
+	*out = fir.stats;
+	hal_mutex_unlock(&dsp_codec_lock);
+}

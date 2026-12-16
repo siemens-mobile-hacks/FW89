@@ -36,6 +36,7 @@ enum {
 	DSP_CMD_FLAC_RUN = 54,
 	DSP_CMD_MP3_WINDOW = 55,
 	DSP_CMD_AAC_ROTATE = 56,
+	DSP_CMD_FIR = 57,
 };
 
 /* Shared word of the PCM buffer, D:D6DB, and the flag that hands a block over. */
@@ -92,4 +93,11 @@ extern hal_sem_t dsp_codec_done;
 int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n);
 void dsp_mp3_invalidate(bool reset);
 void dsp_aac_reset(void);
+void dsp_fir_reset(void);
+/* The IRQ handler tries another command, posting the completion semaphore
+ * when the group ends. Submit with the codec lock, power and staging held.
+ * All count commands share an ID and take width consecutive parameter words.
+ * Each command writes its results to a separate part of the staging area. */
+bool dsp_codec_next(void);
+int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigned count);
 bool dsp_codecs_ready(void);

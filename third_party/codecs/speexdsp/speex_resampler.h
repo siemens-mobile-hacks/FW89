@@ -69,6 +69,7 @@
 #define speex_resampler_get_quality CAT_PREFIX(RANDOM_PREFIX,_resampler_get_quality)
 #define speex_resampler_set_input_stride CAT_PREFIX(RANDOM_PREFIX,_resampler_set_input_stride)
 #define speex_resampler_get_input_stride CAT_PREFIX(RANDOM_PREFIX,_resampler_get_input_stride)
+#define speex_resampler_set_fir CAT_PREFIX(RANDOM_PREFIX,_resampler_set_fir)
 #define speex_resampler_set_output_stride CAT_PREFIX(RANDOM_PREFIX,_resampler_set_output_stride)
 #define speex_resampler_get_output_stride CAT_PREFIX(RANDOM_PREFIX,_resampler_get_output_stride)
 #define speex_resampler_get_input_latency CAT_PREFIX(RANDOM_PREFIX,_resampler_get_input_latency)
@@ -113,6 +114,11 @@ enum {
 
 struct SpeexResamplerState_;
 typedef struct SpeexResamplerState_ SpeexResamplerState;
+
+/* FW89: returns the number of complete phase groups processed for this channel. */
+typedef unsigned (*speex_fir_cb)(const spx_int16_t *taps, unsigned phases,
+        const spx_int16_t *in, unsigned count, spx_int16_t *out, unsigned stride);
+void speex_resampler_set_fir(SpeexResamplerState *st, speex_fir_cb fir);
 
 /** Create a new resampler with integer input and output rates.
  * @param nb_channels Number of channels to be processed

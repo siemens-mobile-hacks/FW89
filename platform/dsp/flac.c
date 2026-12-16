@@ -71,7 +71,8 @@ static struct {
 static void run_done(int irq, void *arg) {
 	(void)irq;
 	(void)arg;
-	hal_sem_post(&dsp_codec_done);
+	if (!dsp_codec_next())
+		hal_sem_post(&dsp_codec_done);
 }
 
 int dsp_flac_init(void) {
@@ -116,6 +117,7 @@ void dsp_flac_load(void) {
 		return;
 	dsp_mp3_invalidate(true);
 	dsp_aac_reset();
+	dsp_fir_reset();
 	if (!dsp_current_personality()->fw89_code)
 		return;
 	flac.loaded = false;

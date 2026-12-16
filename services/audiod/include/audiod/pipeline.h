@@ -41,6 +41,12 @@ struct audiod_resampler {
 
 int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsigned int channels,
         unsigned int out_rate);
+/* Each channel has 63 history samples before count new inputs. Process
+ * whole groups of phases outputs with 64 taps per phase and return the
+ * number of input samples consumed. The ARM handles any remainder. */
+typedef unsigned (*audiod_fir_fn)(const int16_t *taps, unsigned phases, const int16_t *in,
+        unsigned count, int16_t *out, unsigned stride);
+void audiod_resampler_set_fir(struct audiod_resampler *r, audiod_fir_fn fn);
 void audiod_resampler_free(struct audiod_resampler *r);
 void audiod_resampler_reset(struct audiod_resampler *r);
 /* The most output frames n input frames can give. */
