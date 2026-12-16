@@ -2475,7 +2475,8 @@ across jumps. The every-frame mode still decodes all pictures.
 
 *HEVC and delayed random access pictures, 2026-12-16.* Use clock recovery
 for HEVC. For HEVC and H.264, drain a newly selected key if the measured
-cost of filling the reorder buffer would consume a whole short GOP.
+cost of filling the reorder buffer would consume a whole short GOP or the
+500 ms lead budget. Keep the two-second key-interval limit for draining.
 Resume only at the next key after draining. See [video.md](video.md#speed).
 
 *Other codecs, 2026-12-16.* Apply the sustained overload rule for MPEG-4
