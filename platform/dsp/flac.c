@@ -65,7 +65,7 @@ hal_sem_t dsp_codec_done;
 static struct {
 	bool init;
 	bool loaded;
-	bool load_held; /* the staging words were claimed when the code was to be loaded */
+	bool load_held; /* staging claimed, or another program now occupies the overlay */
 	struct dsp_flac_stats stats;
 } flac;
 
@@ -110,17 +110,27 @@ int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n) {
 	return 0;
 }
 
-void dsp_flac_load(void) {
+static enum dsp_overlay overlay;
+
+bool dsp_overlay_resident(enum dsp_overlay id) {
+	return overlay == id;
+}
+
+void dsp_overlay_replace(enum dsp_overlay id) {
+	if (overlay == DSP_OVERLAY_FLAC && id != overlay && flac.loaded) {
+		flac.loaded = false;
+		flac.load_held = true;
+	}
+	overlay = id;
+}
+
+/* Loading FLAC after a different codec must not reset unrelated drivers or
+ * clear their transport errors. Only a real DSP boot invalidates all code. */
+static void load_program(void) {
 	unsigned int words = 0;
 	int ret = 0;
 
-	if (!flac.init)
-		return;
-	dsp_mp3_invalidate(true);
-	dsp_aac_reset();
-	dsp_fir_reset();
-	if (!dsp_current_personality()->fw89_code)
-		return;
+	dsp_overlay_replace(DSP_OVERLAY_NONE);
 	flac.loaded = false;
 	flac.load_held = false;
 	/* Code first, routes last: no route points at code that isn't there yet. */
@@ -142,9 +152,21 @@ void dsp_flac_load(void) {
 		hal_log(HAL_LOG_WARN, "dsp: flac code not loaded (%d)", ret);
 		return;
 	}
+	dsp_overlay_replace(DSP_OVERLAY_FLAC);
 	flac.loaded = true;
 	hal_log(HAL_LOG_INFO, "dsp: flac code loaded, %u words at P:%04X", words,
 	        (unsigned int)FW89_DSP_FLAC_FW89_CODE);
+}
+
+void dsp_flac_load(void) {
+	if (!flac.init)
+		return;
+	dsp_overlay_replace(DSP_OVERLAY_NONE);
+	dsp_mp3_invalidate(true);
+	dsp_aac_reset();
+	dsp_fir_reset();
+	if (dsp_current_personality()->fw89_code)
+		load_program();
 }
 
 long dsp_flac_check_code(void) {
@@ -156,6 +178,8 @@ long dsp_flac_check_code(void) {
 	if (!flac.init || !dsp_current_personality()->fw89_code)
 		return -ENOTSUP;
 	hal_mutex_lock(&dsp_codec_lock);
+	if (!dsp_overlay_resident(DSP_OVERLAY_FLAC))
+		differ = -EBUSY;
 	for (size_t i = 0; i < FW89_DSP_FLAC_RECORDS && differ >= 0; i++) {
 		const struct fw89_dsp_record *r = &fw89_dsp_flac_records[i];
 
@@ -296,7 +320,7 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 	if (ret == 0) {
 		dsp_mp3_invalidate(false);
 		if (!flac.loaded && flac.load_held)
-			dsp_flac_load();
+			load_program();
 		if (!flac.loaded)
 			ret = flac.load_held ? -ENOTSUP : -ENODEV;
 		else if ((ret = send_frame(f, &sent)) == 0)
