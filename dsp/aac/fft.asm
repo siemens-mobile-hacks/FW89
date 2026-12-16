@@ -164,15 +164,15 @@ weighted:
 // On return r0 has advanced one complex sample and r1..r3
 // still point to B, C, D for the twiddle products. r4 is preserved.
 // r7 holds the signed output shift for legs B, C and D.
+// ADDH sign-extends the high half. A four-term sum is bounded
+// by 2^33, or 2^34 after doubling, inside the 36-bit accumulator.
 butterfly:
 	mov [page:0x{PRE}u8] sv
-	mov [r0++] y0
-	mov [r0] a0h
-	or y0 a0
+	mov [r0++] a0l
+	addh [r0] a0
 	shfc a0 a0 always
-	mov [r2++] y0
-	mov [r2] a1h
-	or y0 a1
+	mov [r2++] a1l
+	addh [r2] a1
 	shfc a1 a1 always
 	sub a1 a0
 	shfi a1 a1 +0x0001
@@ -182,13 +182,11 @@ butterfly:
 	mov a0h [page:0x{AR+1}u8]
 
 	// b0 = Ar+Cr. Save Br-Dr next to Ar-Cr.
-	mov [r1++] y0
-	mov [r1++] a0h
-	or y0 a0
+	mov [r1++] a0l
+	addh [r1++] a0
 	shfc a0 a0 always
-	mov [r3++] y0
-	mov [r3++] a1h
-	or y0 a1
+	mov [r3++] a1l
+	addh [r3++] a1
 	shfc a1 a1 always
 	sub a1 a0
 	shfi a1 a1 +0x0001
@@ -210,13 +208,11 @@ butterfly:
 
 	// Repeat for the imaginary components. Save Ai-Ci.
 	mov [page:0x{PRE}u8] sv
-	mov [r0++] y0
-	mov [r0] a0h
-	or y0 a0
+	mov [r0++] a0l
+	addh [r0] a0
 	shfc a0 a0 always
-	mov [r2++] y0
-	mov [r2] a1h
-	or y0 a1
+	mov [r2++] a1l
+	addh [r2] a1
 	shfc a1 a1 always
 	sub a1 a0
 	shfi a1 a1 +0x0001
@@ -224,13 +220,11 @@ butterfly:
 	mov a1 b0
 	mov a0l [page:0x{AI}u8]
 	mov a0h [page:0x{AI+1}u8]
-	mov [r1++] y0
-	mov [r1] a0h
-	or y0 a0
+	mov [r1++] a0l
+	addh [r1] a0
 	shfc a0 a0 always
-	mov [r3++] y0
-	mov [r3] a1h
-	or y0 a1
+	mov [r3++] a1l
+	addh [r3] a1
 	shfc a1 a1 always
 	sub a1 a0
 	shfi a1 a1 +0x0001
@@ -284,40 +278,44 @@ butterfly:
 
 // (x + iy) * (c - is). Truncate each 32-by-16 product before
 // adding and applying the short transform's final doubling.
-// r0 and r4 advance by a sample and a twiddle.
+// r0 and r4 advance by a sample and a twiddle. Load coefficients
+// through y0 because shared D480 is outside the dual-read YRAM port.
 twist:
 	// Negation wraps in 32 bits for INT_MIN. Only that input
-	// extends beyond 32 bits on negation in the 40-bit accumulator.
-	mov [r0++] y0
-	mov [r0--] a0h
-	or y0 a0
+	// extends beyond 32 bits on negation in the 36-bit accumulator.
+	mov [r0++] a0l
+	addh [r0--] a0
 	neg a0 always
 	brr {minimum} e
-	mpysu [r4] [r0++] a0
+	mov [r4++] y0
+	mpysu y0 [r0++] a0
 	clr a0 always
-	mac [r4++] [r0++] a0
+	mac y0 [r0++] a0
 	neg a0 always
 	shfi a0 a0 -0x0010
 	sub p* a0
 product_y:
 	// MAA adds the signed upper half of the low product while
 	// starting the high product. The negated term above must shift later.
-	mpysu [r4] [r0++] a1
+	mov [r4--] y0
+	mpysu y0 [r0++] a1
 	clr a1 always
-	maa [r4--] [r0--] a1
+	maa y0 [r0--] a1
 	add p* a1
 	add a1 a0
 	shfc a0 b0 always
 
-	mpysu [r4] [r0++] a0
+	mov [r4++] y0
+	mpysu y0 [r0++] a0
 	clr a0 always
-	maa [r4++] [r0--] a0
+	maa y0 [r0--] a0
 	add p* a0
 	modr [r0--]
 	modr [r0--]
-	mpysu [r4] [r0++] a1
+	mov [r4++] y0
+	mpysu y0 [r0++] a1
 	clr a1 always
-	maa [r4++] [r0--] a1
+	maa y0 [r0--] a1
 	add p* a1
 	add a1 a0
 	shfc a0 a0 always
