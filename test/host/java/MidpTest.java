@@ -541,6 +541,44 @@ public final class MidpTest {
 		return img;
 	}
 
+	private static void siemensMap() {
+		byte[] bits = {1, 2, 4, 8, 16, 32, 64, -128};
+		byte[] mask = {-1, 63, -1, -4, 0, -1, 127, -1};
+		byte[] map = {0, 1, 2, 3, 0, 2};
+		com.siemens.mp.game.TiledBackground bg =
+		        new com.siemens.mp.game.TiledBackground(bits, mask, map, 3, 2);
+		com.siemens.mp.game.GraphicObjectManager gm = new com.siemens.mp.game.GraphicObjectManager();
+		gm.addObject(bg);
+		for (int k = -8; k <= 8; k++) {
+			Image target = Image.createImage(37, 21);
+			java.util.Arrays.fill(target.px, 0xff123456);
+			bg.setPositionInMap(k * 7, -k * 5);
+			gm.paint(target, k, -k);
+			boolean matches = true;
+			for (int y = 0; y < 21; y++) {
+				for (int x = 0; x < 37; x++) {
+					int mx = (x + 6 * k + 72) % 24, my = (y - 4 * k + 48) % 16;
+					int tile = x < k || y < -k ? 0 : map[my / 8 * 3 + mx / 8];
+					int expected = tile == 1 ? -1 : tile == 2 ? 0xff000000 : 0xff123456;
+					int bit = 128 >> (mx & 7);
+					if (tile == 3 && (mask[my & 7] & bit) != 0)
+						expected = (bits[my & 7] & bit) != 0 ? 0xff000000 : -1;
+					matches &= target.px[y * 37 + x] == expected;
+				}
+			}
+			check("Siemens scrolling map " + k, matches);
+		}
+		com.siemens.mp.game.Sprite sp = new com.siemens.mp.game.Sprite(bits, 0, 8, 8, mask, 0, 1);
+		bg.setVisible(false);
+		gm.addObject(sp);
+		Image im = Image.createImage(6, 4);
+		java.util.Arrays.fill(im.px, 0xff123456);
+		sp.setPosition(-2, -3);
+		gm.paint(im, 0, 0);
+		check("Siemens clipped sprite", im.px[2] == 0xff000000 && im.px[1] == -1 &&
+		        im.px[5] == 0xff123456 && im.px[8] == 0xff123456);
+	}
+
 	private static void transforms() {
 		int[] argb = {0x00123456, -1, 0x7f345678, -2, -3, -4};
 		Image mixed = Image.createRGBImage(argb, 3, 2, true);
@@ -1434,6 +1472,7 @@ public final class MidpTest {
 		check("options menu", got[0] == javax.microedition.lcdui.List.SELECT_COMMAND && chosen[0] == 1,
 		        got[0] + " " + chosen[0]);
 
+		siemensMap();
 		com.siemens.mp.game.Sprite sp = new com.siemens.mp.game.Sprite(Image.createImage(8, 16), null, 2);
 		sp.setFrame(1);
 		sp.setPosition(3, 4);

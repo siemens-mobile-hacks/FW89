@@ -102,14 +102,9 @@ public class Sprite extends GraphicObject {
 		int sx = ox + x, sy = oy + y;
 		int xa = Math.max(sx, x0), ya = Math.max(sy, y0);
 		int xb = Math.min(sx + w, x1), yb = Math.min(sy + h, y1);
-		int base = frame * w * h;
-		for (int yy = ya; yy < yb; yy++) {
-			int sp = base + (yy - sy) * w + (xa - sx);
-			for (int xx = xa; xx < xb; xx++, sp++) {
-				int p = argb[sp];
-				if (p != 0)
-					px[yy * scan + xx] = p;
-			}
-		}
+		if (xa >= xb || ya >= yb)
+			return;
+		int base = (frame * h + ya - sy) * w + xa - sx;
+		fw89.midp.Native.blit(px, scan, xa, ya, xb, yb, argb, base, 1, w, 2);
 	}
 }

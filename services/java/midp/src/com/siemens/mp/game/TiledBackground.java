@@ -86,21 +86,31 @@ public class TiledBackground extends GraphicObject {
 
 	void draw(int[] dst, int scan, int x0, int y0, int x1, int y1, int ox, int oy) {
 		int fw = mw * 8, fh = mh * 8;
-		for (int yy = y0; yy < y1; yy++) {
-			int my = (py + yy - oy) % fh;
-			if (my < 0)
-				my += fh;
+		int start = (px + x0 - ox) % fw, my = (py + y0 - oy) % fh;
+		if (start < 0)
+			start += fw;
+		if (my < 0)
+			my += fh;
+		/* One masked copy per visible tile. Split the first and last tile at the clip. */
+		for (int y = y0; y < y1;) {
+			int h = Math.min(8 - (my & 7), y1 - y);
 			int row = (my >> 3) * mw, ty = (my & 7) << 3;
-			int mx = (px + x0 - ox) % fw;
-			if (mx < 0)
-				mx += fw;
-			for (int xx = x0; xx < x1; xx++) {
-				int p = tiles[map[row + (mx >> 3)] & 255][ty + (mx & 7)];
-				if (p != 0)
-					dst[yy * scan + xx] = p;
-				if (++mx == fw)
+			int mx = start;
+			for (int x = x0; x < x1;) {
+				int w = Math.min(8 - (mx & 7), x1 - x);
+				int tile = map[row + (mx >> 3)] & 255;
+				if (tile != 0)
+					fw89.midp.Native.blit(dst, scan, x, y, x + w, y + h, tiles[tile],
+					        ty + (mx & 7), 1, 8, 2);
+				x += w;
+				mx += w;
+				if (mx == fw)
 					mx = 0;
 			}
+			y += h;
+			my += h;
+			if (my == fh)
+				my = 0;
 		}
 	}
 }
