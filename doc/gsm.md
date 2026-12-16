@@ -372,6 +372,26 @@ See [TRX clock skew and redelivery](emu-gaps/2026-12-16-gsm-trx-clock-skew.md).
 A clock restart at startup does not explain all later FACCH errors. Keep
 the zero-error and exact mailbox checks. No physical handset was tested.
 
+### SIM network lists
+
+The [EL71 SIM trace](hw/sim.md#preferred-and-forbidden-networks)
+establishes the order of the user and operator access-technology lists
+before the legacy selector. FW89 decodes the SIM's BCD records, skips
+empty slots and accepts GSM or unspecified technology. The previous
+layer23 readers encoded their empty destination into the SIM reply
+buffer. A present list with no eligible entries suppresses the legacy
+fallback. Network ranking and forbidden checks match two-digit MNCs
+against the first two digits, with an implied third zero for MCC 310–316.
+The home network is derived from the IMSI.
+
+The forbidden list excludes the home network, moves a repeated entry
+to the end and keeps twelve entries in memory. SIM updates right-align
+the four most recent records in EF-FPLMN. `osmocom.sim_plmn` drives the
+patched SIM callbacks and captures the bytes queued to the transport.
+It covers sparse records, eligibility, fallback, home removal, eviction,
+deletion and reloading. `osmocom.registration` checks the roaming
+indicator. The host checks do not measure physical SIM persistence.
+
 ### In-call signalling and playback
 
 The isolated `gsmnet_services.py` test uses OsmoMSC's external MNCC v8
