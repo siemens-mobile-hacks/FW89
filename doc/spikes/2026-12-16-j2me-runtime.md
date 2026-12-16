@@ -144,3 +144,61 @@ or larger sheets and clears cells when the sheet has fewer static tiles.
 The Java host checks cover sheet mutation, animation, self-drawing and
 invalid references. The final change uses a direct loop to clear the map
 on a shrinking sheet, outside these timed cases.
+
+## Single-precision arithmetic
+
+AMF Xtreme Bowling (`0f406e3c15c5`) put 161 of 2,000 play samples in
+jvm_fmul during one window. Another run landed far fewer there as game
+state changed. The following tests separate the arithmetic cost from
+game pacing. Both EL71 images use the same application archives and
+MIDP library from the canvas comparison. Only the VM library changes.
+
+Patch 0019 in 233046c9 switches phoneME's ARM generator to its existing
+C++ alternatives for float multiplication and division. These use the
+compiler's software helpers, already linked in the image. The two
+generated routines share an underflow label emitted by the multiplier.
+Disabling just the multiplier leaves the generated divider with an
+undefined symbol. The exploratory multiplication-only link retained
+the whole old interpreter under a renamed multiplier symbol and linked
+the C++ multiplier for compiled callers. The final build uses both
+supported switches and removes the unused generated code.
+
+For each operator, a temporary BenchMIDlet starts at 1.2f and applies
+that operator with operands 0.99999f, 1.00001f, 1.00001f and 0.99999f
+in order on every iteration. Warm up for 10,000 iterations. Each timed
+round resets to 1.2f and runs 200,000 iterations. All rounds ended at
+Float.floatToIntBits value 1067030938, also the host JDK result.
+
+| Image | Multiply (guest ms) | Divide (guest ms) | Bytes |
+| --- | --- | --- | ---: |
+| Generated, `4d303fb5aa70` | 330, 320, 330 | 810, 810, 800 | 8526228 |
+| Toolchain, `40d4c59455d5` | 240, 230, 240 | 660, 650, 660 | 8524276 |
+
+Total time for 2.4 million operations fell 28% for multiplication and
+19% for division. To check more than the timed loop, fold the results
+of Float.floatToIntBits into a 32-bit hash starting at 1, multiplying by
+31 and adding the next result. First try all pairs from these input bit
+patterns, then 25,000 pairs from successive 32-bit values of
+`r = 1664525*r + 1013904223`, starting with r = 1993.
+
+```
+00000000 80000000 00000001 80000001 007fffff
+00800000 80800000 3f800000 bf800000 7f7fffff
+ff7fffff 7f800000 ff800000 7fc00000 ffffffff
+```
+
+Both images and the host agreed on 920329748 for products and 1068300150
+for quotients. With memory timing enabled, java_math.py passed in both
+compiled and interpreted modes (1,235 values and 83 strings with zero
+differences in each mode). java_m3g.py passed all checks, including frame
+hashes ccb7a4c1, 4ea6e31a, ebe8a792 and 6a1e617b.
+
+For the game replay, follow the same sampling protocol as Alonso but
+send centre three times after startup. The two control windows saw
+319 and 334 writes in 11.30 and 11.29 seconds at 7.2 and 6.4 displayed
+frames/s. The preliminary multiplier-only image (`e617e53e18e9`) saw
+414 writes in 11.24 seconds at 8.0 frames/s. The final image saw 389
+writes in 11.34 seconds at 7.1 frames/s. The arithmetic improvement is
+clear in the isolated tests. These game samples do not establish a
+displayed frame rate gain. In the final run 528 samples still landed
+in game_pixels copying the two independently mutable screen snapshots.
