@@ -35,6 +35,8 @@ static void FUNCC(weight_h264_pixels ## W)(uint8_t *_block, ptrdiff_t stride, in
 { \
     int y; \
     pixel *block = (pixel*)_block; \
+    if (!offset && weight == (1 << log2_denom)) \
+        return; \
     stride >>= sizeof(pixel)-1; \
     offset = (unsigned)offset << (log2_denom + (BIT_DEPTH-8)); \
     if(log2_denom) offset += 1<<(log2_denom-1); \
