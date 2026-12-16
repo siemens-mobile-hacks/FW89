@@ -453,7 +453,7 @@ code (sieve 560 against 680), not explained; the drawing figures don't depend on
    buffer. They are the Java loops they replace, kept as the host twin
    (test/host/java/fw89/midp/Native.java), so the scene's hash is the same on the JDK and the
    phone. The KNI wrappers check every array and rectangle and throw as Java did.
-3. **PNG** (`Native.pngDecode`): the IDAT is inflated by lodepng's zlib (already linked) and
+3. **PNG** (`Native.pngDecode`): the IDAT is inflated by miniz and
    unfiltered and converted in C; Java's inflater stays the fallback. This fixed three decoder
    bugs, covered by test_midp.py and bench.jar: opaque white in a PNG without tRNS became
    transparent, an RGB tRNS colour was read from the wrong bytes, 16-bit samples were indexed
@@ -465,8 +465,8 @@ code (sieve 560 against 680), not explained; the drawing figures don't depend on
 2D Shapes 1047, 3D Shapes 1756, Fill 741, Animation 3640). On the phone, expect less: the
 emulator's default mode is faster than the phone's memory.
 
-**Cost:** about 9.8 KiB of ARM code (gfx.c, gfx_kni.c; lodepng was linked already), no RAM
-besides the inflated IDAT of the PNG being decoded (freed after).
+The PNG decoder allocates the exact filtered image size and a temporary tinfl
+state on the native heap. Both are freed after each decode.
 
 ### EL71 with memory timing, December 2026
 
@@ -481,8 +481,8 @@ in `gfx_fill`. The code changes are shared by the other boards.
 - Triangles with coordinates in [-8192, 8192] find both ends of each scan line
   with integer arithmetic, including exact half-pixel crossings. Full ellipses up
   to 1024 by 1024 use squared distances at doubled pixel centres for the outer
-  edge and the one-pixel outline. Larger shapes and partial arcs keep their
-  floating-point paths.
+  edge and the one-pixel outline. Partial arcs use integer sweep tests with a
+  floating-point fallback near the boundary. Large shapes keep the original path.
 - Opaque fills store four pixels with one ARM block transfer. Contiguous opaque
   RGB blits load four pixels at a time. Self-copies keep left-to-right order.
 
@@ -521,10 +521,22 @@ writes into one displayed frame. Window frame rates include the game's own pacin
 and the panel transfer. These are single short runs, so small frame-rate differences
 are inconclusive. No hardware measurements were taken.
 
-A separate optimization builds the shared PNG decoder with the project's codec
-flags in debug and release. An in-memory test of 120 decodes took 1660–1670 ms
-against 1770–1790 ms with debug flags. The table above predates this change.
-Three further bench.jar runs with those flags took 2540, 2540 and 2550 ms.
+### Game startup and Nokia drawing
+
+The launcher reads the suite manifest through phoneME when available and
+falls back to direct JAR access. Key detection inflates class files with
+the same bounded miniz helper that handles PNG streams. Single IDAT chunks
+are read in place. Indexed images combine palette and transparency once per
+pass. The shared ARM inflater reuses fixed Huffman tables within a stream.
+
+On EL71 with memory timing, native PNG decode time during launch fell from
+5.69 to 0.30 seconds in Tetris and from 3.07 to 0.13 seconds in Worms Forts.
+Nokia pixel draws clip before converting, including flipped and rotated
+short arrays. Integer arrays that alias the destination still take a copy.
+Solid opaque horizontal and vertical lines use the clipped fill path.
+2Fast2Furious showed more idle CPU time at about the same displayed frame rate.
+See [measurements and rejected experiments](spikes/2026-12-16-j2me-startup.md)
+for the controls, game identifiers, image hashes and limitations.
 
 ### The dynamic compiler (D80)
 
