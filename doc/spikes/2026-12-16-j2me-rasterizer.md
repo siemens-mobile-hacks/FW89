@@ -86,3 +86,91 @@ and compiled runs passed, as did java_math (1,235 values and 83 strings).
 The VM-only scene reached 6.0 immediate and 6.3 world fps. Combined with
 the span and clear changes (`7d3446f10d48`) it reached 9.6 and 11.3 fps
 with all scene hashes unchanged. Frame rates vary with code layout.
+
+## AMF Xtreme Bowling and small MIDP arcs
+
+In an instrumented lane replay of AMF Xtreme Bowling (`0f406e3c15c5`),
+241 of 2,000 samples hit m3g_background, 188 gfx_arc and 100 sin.
+The game drew thousands of 4 × 4 and 6 × 6 quarter circles and used
+a full 240 × 320 image at exactly viewport size. On an even-sized
+ellipse no pixel center is on either axis. For axis-aligned quarters
+and halves, clipping against these axes removes the trigonometry.
+The unchanged ellipse test still decides shape and outline.
+
+Starting at `7d3446f10d48`, three rounds of 1,800 clipped quarter-circle
+pairs fell from 1,290/1,260/1,250 ms to 180/40/30 ms (`2f4f9add56d9`).
+The pixel hashes after each round matched (-1480099199, 857878933 and
+1317676348). The sanitized ellipse test includes positive and negative
+sweeps and clipped outlines against the original pixel-center reference.
+All 435 MIDP checks passed.
+
+To reach the lane, after 1,400 startup samples wait 10 s, press center
+five times for 150 ms each, leaving 2 s after each key, then wait 8 s.
+Inspect the lane and sample for 2,000 more polls. Three control windows
+showed 11.6/11.6/11.5 displayed fps. With the arc change alone three
+completed windows showed 14.2/14.1/14.2 fps. In the first arc trial,
+before a timed lane window, the VM had a data abort during GC marking
+(JVMOopDesc::klass, address 0x77f). The same firmware subsequently
+completed repeated launches. The cause remains unresolved. Results
+above count only completed lane runs.
+
+## Unscaled backgrounds
+
+For an exact-size in-bounds crop, copy the clipped rows while preserving
+the destination alpha byte when required. In-place, scaled, wrapped and
+out-of-bounds cases retain the general sampler. Sanitized host tests check
+the two alpha modes, padding, clipping, fallback and source feedback.
+An additional differential run compared 50,000 randomized backgrounds
+with the original using both alpha modes and mixed crop, clip and repeat.
+
+Each pass cleared a 240 × 320 target from an RGB image 60 times at
+native size, 60 times with a 176 × 178 crop at (20,32) and viewport at
+(5,17), then 60 times with a partly outside 58 × 52 crop scaled to
+212 × 240. Two passes took 3,050 ms in the control and 2,330 ms in
+`675fcec3c11c`, preserving final hash -251849712. Native size fell
+from 730/720 to 480/470 ms. Clipped fell from 310/320 to 200/210 ms.
+Scaled stayed at 480/490 and 490/480 ms. A simple scalar loop took
+2,410 ms. Unrolling four pixels took 2,320 ms. Vector operations via
+memcpy took 16,100 ms with calls to memcpy inside the loop and 3,030
+with explicit word alignment. Both vector variants were discarded.
+
+Tracking dirty GameCanvas bounds had little promise in the observed
+cases. Marble Madness and AMF Xtreme Bowling submitted whole images
+and the latter exposed the raw screen array. Retained aliases can write
+outside any tracked clip. Likewise Image.px is public, so an opaque
+blit cannot safely assume the top byte is already 255.
+
+## Matrix operations
+
+In a separate compiler trace during a bowling transition, the hottest
+generated methods were Mat.fromQuat (489 samples), Mat.invert (469)
+and Mat.mul (219). The inverse now walks signed minors while keeping
+the original floating-point evaluation order. A saved input row suffices
+when multiplying into the left operand, except when the right operand
+is also the same array. A separate column loop to optimize right aliasing
+took 2,880 ms and was discarded. Splitting quaternion rotation into
+another method took 3,160 ms.
+
+The probe had three rounds, each with 1,200 translated identity
+orientations, 1,600 translated nontrivial orientations, 1,000 matrix
+post-multiplies, 400 inversions and 240 object-to-camera transforms
+through a four-node hierarchy. The totals sum guest timer deltas.
+All rounds retained their Float.floatToIntBits hashes 1087349479,
+446556049 and -1586710372.
+
+| Variant | Image | Probe ms | Immediate fps | World fps |
+| --- | --- | --- | --- | --- |
+| Before matrices, arcs and background | `7d3446f10d48` | 5,290 / 5,500 | 9.6 / 9.6 | 11.3 / 11.5 |
+| Matrices alone | `554f5150df51` | 2,470 / 2,320 | 9.8 / 9.7 | 12.9 / 13.2 |
+| All three | `10e10c4fa044` | 2,130 | 10.3 | 12.7 |
+
+The four scene hashes matched. Host tests cover an exact non-symmetric
+inverse, aliased squaring and retaining singular inputs. A separate
+JDK differential compared 100,000 sets of original and optimized
+matrices, with signed zero, subnormal and non-finite values, random
+bit patterns, singular inputs, quaternion conversion and every alias
+combination of multiplication. No Float.floatToIntBits differences.
+
+A combined lane replay displayed 162 frames in 11,276 ms (14.3 fps)
+while Java submitted 241 writes. Displayed rate and application render
+rate diverge once the display consumes fewer frames than submitted.
