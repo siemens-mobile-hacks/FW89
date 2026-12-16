@@ -34,6 +34,20 @@ target_link_options(test_javad PRIVATE -fsanitize=address,undefined
 target_link_libraries(test_javad PRIVATE fw89_bus Threads::Threads)
 add_test(NAME java.test_javad COMMAND test_javad)
 
+# The MIDP PNG reader and the keypad scan inflate bounded zlib and raw streams.
+add_library(java_test_inflate STATIC "${FW89_ROOT}/services/java/src/inflate.c"
+	"${FW89_ROOT}/third_party/miniz/miniz.c")
+target_include_directories(java_test_inflate PUBLIC "${FW89_ROOT}/services/java/src"
+	PRIVATE "${FW89_ROOT}/third_party/miniz")
+target_compile_definitions(java_test_inflate PRIVATE MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_APIS
+	MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC NDEBUG)
+target_compile_options(java_test_inflate PUBLIC -g -O1 -fsanitize=address,undefined
+	-fno-sanitize-recover=all)
+target_link_options(java_test_inflate PUBLIC -fsanitize=address,undefined)
+add_executable(test_java_inflate test_inflate.c)
+target_link_libraries(test_java_inflate PRIVATE java_test_inflate)
+add_test(NAME java.inflate COMMAND test_java_inflate)
+
 # Which phones a suite was written for (test_keyscan.c): services/java/src/keyscan.c on jars
 # the test makes.
 add_executable(test_keyscan test_keyscan.c "${FW89_ROOT}/services/java/src/keyscan.c"
@@ -44,9 +58,7 @@ target_include_directories(test_keyscan PRIVATE "${FW89_ROOT}/services/java/src"
 	"${FW89_ROOT}/third_party/lodepng")
 set_source_files_properties(test_keyscan.c "${FW89_ROOT}/services/java/src/keyscan.c"
 	PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
-target_compile_options(test_keyscan PRIVATE -g -O1 -fsanitize=address,undefined
-	-fno-sanitize-recover=all)
-target_link_options(test_keyscan PRIVATE -fsanitize=address,undefined)
+target_link_libraries(test_keyscan PRIVATE java_test_inflate)
 add_test(NAME java.test_keyscan COMMAND test_keyscan)
 
 # JPEG for Image.createImage (test_jpeg.c): services/java/src/jpeg.c on libjpeg-turbo, on
@@ -106,14 +118,3 @@ foreach(test blend triangle ellipse)
 	target_link_libraries(test_${test} PRIVATE m)
 	add_test(NAME java.${test} COMMAND test_${test})
 endforeach()
-
-add_executable(test_java_png_inflate test_png_inflate.c
-	"${FW89_ROOT}/services/java/src/png_inflate.c" "${FW89_ROOT}/third_party/miniz/miniz.c")
-target_include_directories(test_java_png_inflate PRIVATE
-	"${FW89_ROOT}/services/java/src" "${FW89_ROOT}/third_party/miniz")
-target_compile_definitions(test_java_png_inflate PRIVATE MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_APIS
-	MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC NDEBUG)
-target_compile_options(test_java_png_inflate PRIVATE -O1 -g -fsanitize=address,undefined
-	-fno-sanitize-recover=all)
-target_link_options(test_java_png_inflate PRIVATE -fsanitize=address,undefined)
-add_test(NAME java.png_inflate COMMAND test_java_png_inflate)

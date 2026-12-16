@@ -11,6 +11,7 @@
 #include <sni.h>
 
 #include "gfx.h"
+#include "inflate.h"
 
 static void *array(jobject arr, jint *len) {
 	*len = KNI_IsNullHandle(arr) ? 0 : KNI_GetArrayLength(arr);
@@ -202,7 +203,7 @@ jint Java_fw89_midp_Native_pngDecode(void) {
 	int32_t *out = array(px, &xlen);
 	uint8_t *raw = NULL;
 	if (z && out && zlen > 0 && zlen <= dlen && (int64_t)w * h <= xlen)
-		raw = gfx_png_inflate(z, (size_t)zlen, need);
+		raw = java_inflate(z, (size_t)zlen, need, JAVA_IDAT);
 	if (raw) {
 		size_t pos = 0;
 		ret = 0;
