@@ -85,6 +85,8 @@ void hal_dsp_shared_read_stride(unsigned int word, uint16_t *dst, size_t n, unsi
 void hal_dsp_shared_write(unsigned int word, const uint16_t *src, size_t n);
 /* Split n signed 32-bit samples into low then high words. */
 void hal_dsp_shared_write_s32(unsigned int word, const int32_t *src, size_t n);
+/* Pack unaligned bytes into big-endian words, padding a final odd byte with zero. */
+void hal_dsp_shared_write_be(unsigned int word, const uint8_t *src, size_t bytes);
 void hal_dsp_shared_fill(unsigned int word, uint16_t value, size_t n);
 
 /* Communication flags 0-15: set, clear, and their current state. */

@@ -276,6 +276,18 @@ respectively. During tone playback the sampled load fell from 77.8% to 51.1%.
 The grouped capture measured 997.002 Hz with purity 0.9963 and no gaps. These emulator
 measurements cover decoder time and total playback load. Hardware timing remains untested.
 
+On the EL71 headset's 32 kHz stereo graph, 12 starts of the four-second
+`audiod_test.py` FLAC noise fixture had no underruns or repeated half-buffers.
+The lowest channel correlation against `audiod_render` was 0.99941. Of 384 frames,
+the DSP decoded 369. The ARM decoded 15 while the GPRS packet channel held the
+staging area. All subsequent frames returned to the DSP.
+
+The ARM now packs unaligned compressed bytes directly into 16-bit shared words,
+zero-padding an odd tail. This removes 960 bytes of static scratch storage. The
+`fw89 dsp-mem flac-code` diagnostic uses a local 32-word readback buffer.
+Across five warmed runs with grouping enabled, median time changed from 1.86 to
+1.82 s for the tone and 0.82 to 0.80 s for the noise.
+
 **Scope and fallbacks:**
 - Supported: up to 2 channels, 4–16 bits, blocks up to 4608 samples, frames up to 19,192 bytes;
   every channel assignment, fixed predictors, LPC up to order 32, Rice and escaped partitions,

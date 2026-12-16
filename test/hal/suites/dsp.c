@@ -76,6 +76,17 @@ static void test_shared_and_flags(void) {
 	hal_dsp_shared_set(SCRATCH, 0x0042);
 	tap_eq_u32("set/get", 0x0042, hal_dsp_shared_get(SCRATCH));
 
+	_Alignas(2) const uint8_t bytes[] = {0xFF, 0x12, 0x34, 0x56, 0x78, 0x9A};
+	hal_dsp_shared_write_be(SCRATCH, bytes + 1, 5);
+	hal_dsp_shared_read(SCRATCH, r, 4);
+	tap_ok(r[0] == 0x1234 && r[1] == 0x5678 && r[2] == 0x9A00 && r[3] == w[3],
+	        "unaligned big-endian bytes, odd tail padded");
+	hal_dsp_shared_write_be(SCRATCH, bytes, 4);
+	hal_dsp_shared_write_be(SCRATCH, bytes, 0);
+	hal_dsp_shared_read(SCRATCH, r, 4);
+	tap_ok(r[0] == 0xFF12 && r[1] == 0x3456 && r[2] == 0x9A00 && r[3] == w[3],
+	        "even and empty byte writes stop at the boundary");
+
 	hal_dsp_flags_set(1u << 12);
 	tap_eq_u32("flag 12 set", 1u << 12, hal_dsp_flags() & (1u << 12));
 	hal_dsp_flags_clear(1u << 12);
