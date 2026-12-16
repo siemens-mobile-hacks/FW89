@@ -252,6 +252,7 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_label(bar, UI_T_CAPTION, UI_C_TEXT2, buf);
 		return;
 	}
+	signal_bars(bar);
 	if (clock) {
 		ui_clock_text(buf, sizeof(buf));
 		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, buf);
@@ -267,7 +268,6 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	lv_obj_t *label = (ui_status.cpu || ui_status.ram)
 	                          ? ui_label(bar, UI_T_CAPTION, UI_C_TEXT2, "")
 	                          : NULL;
-	signal_bars(bar);
 	if (ui_status.registration != FW89_REG_OFF)
 		used += 4 * ((px - 3) / 4) + 3;
 	if (bt_icon) {
