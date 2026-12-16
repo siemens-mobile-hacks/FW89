@@ -478,6 +478,23 @@ class Engine(unittest.TestCase):
                 shown = [ms for _, ms, _, _ in frames]
                 self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
 
+    def test_mpeg4_recovery(self):
+        # Just over budget at 25 fps. Waiting for twelve timely references
+        # after a stall can suppress another 24 B-frames with this pattern.
+        path = WORK / 'pace-mpeg4-b.mp4'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=6',
+                   '-f', 'lavfi', '-i', 'sine=sample_rate=44100:duration=6', '-c:v', 'mpeg4',
+                   '-g', '12', '-bf', '2', '-b:v', '380k', '-c:a', 'aac', '-b:a', '80k', str(path))
+        kv, _, frames = self.play(path, '--delay', '43', '--limit', '9000')
+        self.assertEqual(kv['underruns'], '0')
+        self.assertGreater(len(frames), 85)
+        rate = int(kv['out_rate'])
+        self.assertAlmostEqual(int(kv['out_frames']) / rate, 6.0, delta=0.2)
+        late = [played * 1000 / rate - ms for _, ms, played, _ in frames]
+        self.assertLess(max(late), 200)
+        self.assertLess(float(np.median(np.abs(late))), 80)
+
     def test_h264_pacing(self):
         # Six seconds of QVGA at 25 fps. The first case is near 3 decoded frames/s.
         # The other two have reference B-frames and reordering, including a three-second

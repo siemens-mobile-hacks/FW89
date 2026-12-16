@@ -513,6 +513,29 @@ patch 0010. The 15 s tone was continuous in 20 ms windows both times. In the hos
 test, a 70 ms delay per picture on six seconds of 320 × 240 MPEG-4 changed 13
 shown out of 45 decoded to 60 out of 75.
 
+**MPEG-4 with B-frames.** Keep the original 40 ms threshold for skipping non-reference
+pictures. Ease the discard level after one timely picture. With two B-frames between
+references, waiting for twelve timely references could skip another 24 pictures.
+For the 15 s AAC clip at 320 × 240, 380 kbit/s and `-g 12 -bf 2`, changing only the
+recovery count gave the following results.
+
+| Timely pictures needed | UI presentations | UI frames/s | Host pictures shown | Host 95th percentile late |
+|---|---:|---:|---:|---:|
+| 12 | 171 | 11.24 | 75 | 75.1 ms |
+| 3 | 189 | 12.43 | 108 | 76.1 ms |
+| 1 | 267 | 17.55 | 130 | 75.0 ms |
+
+The host check is six seconds of the same content with an artificial 43 ms delay.
+There were no host underruns or gaps in the emulated 440 Hz tone. Also tried a
+120 ms skip threshold with a three-picture recovery. It delivered more pictures
+in the emulator but raised the host 95th percentile to 139 ms.
+
+Frame rates vary with build and playback order. For example, opening MPEG-4 first
+gave 14.92 shown/s after patch 0010, compared with 21.26 just before it, although
+the MPEG-4 decoder does not call the changed H.264 code. Use the same order, image
+and clips when comparing player settings. The measurements are for these builds
+and inputs, not a fixed speedup for other firmware layouts.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per

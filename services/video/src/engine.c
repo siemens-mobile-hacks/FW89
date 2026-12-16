@@ -1153,7 +1153,10 @@ static void adjust_lag(struct video *v, int64_t late) {
 	if (want > v->lag) {
 		set_lag(v, want);
 	} else if (late < 10 && v->lag > 0) {
-		if (++v->on_time >= ON_TIME_N)
+		/* With two B-frames between references, twelve on-time references
+		   would discard up to 24 more pictures after the stall has passed. */
+		bool reordered = v->vc->codec_id == AV_CODEC_ID_MPEG4 && v->vc->has_b_frames;
+		if (++v->on_time >= (reordered ? 1 : ON_TIME_N))
 			set_lag(v, v->lag - 1);
 	} else {
 		v->on_time = 0;
