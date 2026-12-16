@@ -519,6 +519,28 @@ all card records matched the initial fixture. The keypad walk opened
 Messages, advanced to the last text and returned to the mailbox. See
 [SIM messages](sms-dat.md#sim-messages) for reproduction and limits.
 
+### Paging and access while subscribed to CBCH
+
+Run `third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 1 --loaded`
+on the isolated two-cell test network. Repeat with 2 and 3. The
+`gsmnet-cbch-loaded-tn1`, `gsmnet-cbch-loaded-tn2` and
+`gsmnet-cbch-loaded-tn3` cases in `scripts/check.sh` run separately.
+
+Each phone reads an initial broadcast with no reserved AGCH blocks and
+a nine-multiframe paging period. While the subscription remains active,
+the MSC pages that subscriber. The check requires a CCCH page in its
+normal or extended position, a paging RACH and an Immediate Assignment
+matching the access value and reduced request frame number. SAPI 0 must
+establish and release and the MSC must count one accepted paging response.
+After release the BSC changes the serial and text. Four clean blocks
+and the new mailbox contents must follow.
+
+The debug trace also has to show a successful CCCH block-zero read in
+a protected multiframe that overlaps a possible CBCH receive window.
+Any CBCH attempt in a protected multiframe fails the test, including
+failed decodes. Synthetic tests cover these checks. The loaded runs
+require fresh debug images and a separate live result.
+
 ### Paired SMS acknowledgement checks
 
 The disposable network retains delivered messages with
@@ -690,6 +712,12 @@ On 2026-12-16 with `--first s75 --a5 1 --trace-meas`, EL71 declined
 for another 728 GSM frames and cleared with cause 16. S75 reported
 13 bad FACCH blocks, stopping the test before the reverse direction.
 
+In the b02ddf1 run with `--first el71`, S75 rejected 1002 and
+returned to the original call, then showed the second offer.
+BTS 0 reported a stale clock at 6917 and S75 failed the next SACCH
+at 6980. The test did not observe the second answer. A separate
+conference run verified S75 could answer and hold the first call.
+
 ### Joining calls
 
 For one active and one held participant, `fw89_telephony_join` invokes
@@ -712,7 +740,14 @@ original call to continue. On 2026-12-16 EL71 accepted 1002 while
 1001 was held and reached conference after the matching result.
 Both BTS processes restarted and the original leg dropped. Neither
 recording confirmed both tones. Host tests validate the mixed payloads
-independently. Live audio and guest release remain open.
+independently.
+
+With b02ddf1 and `--first el71 --conference --trace-meas`, S75
+answered 1002 while talking to 1000 and entered conference. Both
+recordings contained both tones during 728 frames of active speech.
+After the guest left, S75 returned to 1000 for another 728 frames.
+Both handsets cleared with cause 16. The strict call check still
+failed with nine bad FACCH results on EL71 and four on S75.
 
 ### Registration during a call
 

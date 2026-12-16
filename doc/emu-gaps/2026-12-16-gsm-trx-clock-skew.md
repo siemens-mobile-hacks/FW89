@@ -204,6 +204,12 @@ had zero. The S75 mailbox returned the same 151-character prefix
 under three record IDs. Segment two was never attempted, so the run
 cannot test reassembly of two received segments.
 
+With b02ddf1, after correcting the single MM release and RP reference
+checks, the same single-text run still delivered the full text to S75
+but left the MSC sent timestamp null. Both cells again restarted for
+clock skew. The isolated relay tests and this network result measure
+different stages.
+
 ### Half-rate and reassignment under clock loss
 
 ```sh
