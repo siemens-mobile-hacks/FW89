@@ -652,14 +652,17 @@ Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialle
 - The first row starts a text SMS or resumes the draft. Centre edits the phone number or text.
   Use `*` for symbols, including a leading `+`. The number allows 20 characters including the sign.
 - The counter shows GSM 7-bit units out of 160, or UCS-2 characters out of 70 for text such as
-  Cyrillic. Some GSM symbols take two units. The editor accepts one message at a time.
-- The left softkey or green Send opens a confirmation showing the destination. Cancel keeps
+  Cyrillic. Some GSM symbols take two units. Longer texts use up to 152 GSM units or 66
+  UCS-2 characters per part, within 480 UTF-8 bytes. A two-unit symbol stays in one part.
+- The left softkey or green Send opens a confirmation showing the destination
+  and, for multipart texts, the number of SMS. Each part can incur a charge. Cancel keeps
   the draft. If transmission is disabled, the warning leaves the composer open. Back keeps
   the draft in memory until Messages closes. Reply asks before replacing a draft.
 - The remaining rows show saved messages, newest first. Opening a received message marks it
   read. Centre or Options offers Reply (New SMS for outgoing messages) and Delete.
   Deletion requires confirmation. Sent means the SMS centre accepted the message.
-  Delivery to the recipient is unconfirmed.
+  Delivery to the recipient is unconfirmed. A failure stops the sequence. Earlier parts may
+  already have arrived. An interrupted send is never retried on restart.
 
 ### Browser
 

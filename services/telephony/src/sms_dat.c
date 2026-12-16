@@ -195,8 +195,10 @@ int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uin
 int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg) {
 	struct siegsm_sms_data data;
 	int rc = siegsm_sms_encode(msg->text, &data);
-	if (rc)
-		return rc;
+	return rc ? rc : sms_dat_part(slot, msg, &data);
+}
+
+int sms_dat_part(uint8_t *slot, const struct telephony_sms *msg, const struct siegsm_sms_data *data) {
 	bool submit = msg->state != TELEPHONY_SMS_INBOX;
 	bool international = msg->number[0] == '+';
 	const char *number = msg->number + international;
@@ -208,7 +210,7 @@ int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg) {
 	uint8_t *p = slot + 3;
 	*p++ = 1; /* no SMSC supplied for a locally encoded record */
 	*p++ = 0x81;
-	*p++ = submit ? 0x11 : 4;
+	*p++ = (submit ? 0x11 : 4) | (data->udhi ? 0x40 : 0);
 	if (submit)
 		*p++ = 0;
 	*p++ = (uint8_t)digits;
@@ -224,7 +226,7 @@ int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg) {
 			p++;
 	}
 	*p++ = 0;
-	*p++ = data.dcs;
+	*p++ = data->dcs;
 	if (submit) {
 		*p++ = 0xa7;
 	} else {
@@ -240,7 +242,7 @@ int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg) {
 		*p++ = swapped(tm.tm_sec);
 		*p++ = 0;
 	}
-	*p++ = data.udl;
-	memcpy(p, data.data, data.dcs ? data.udl : (7 * data.udl + 7) / 8);
+	*p++ = data->udl;
+	memcpy(p, data->data, data->dcs ? data->udl : (7 * data->udl + 7) / 8);
 	return 0;
 }

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* One SMS per submission. List positions can change between keys, so keep the selected id. */
+/* List positions can change between keys, so keep the selected id. */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +19,8 @@ struct messages {
 	struct summary rows[100 + 64]; /* Stock SMS.dat and existing FW89 records. */
 	unsigned n;
 	struct fw89_sms opened;
-	char number[21], text[481];
+	char number[21], text[481], confirm[64];
+	unsigned parts;
 };
 
 static const char *failure(int err) {
@@ -97,10 +98,21 @@ static bool number_done(fw89_screen *s, const char *text, const char **why) {
 	return true;
 }
 
+static int body_count(const char *text, unsigned *used, unsigned *limit) {
+	int rc = fw89_sms_length(text, used, limit);
+	if (rc != -E2BIG)
+		return rc;
+	int n = fw89_sms_parts(text);
+	if (n < 0)
+		return n;
+	*limit = (*limit == 70 ? 66u : 152u) * (unsigned)n;
+	return 0;
+}
+
 static bool body_done(fw89_screen *s, const char *text, const char **why) {
 	struct messages *m = fw89_screen_ctx(s);
 	unsigned used, limit;
-	int err = fw89_sms_length(text, &used, &limit);
+	int err = body_count(text, &used, &limit);
 	if (err) {
 		*why = failure(err);
 		return false;
@@ -127,8 +139,8 @@ static void compose_build(fw89_screen *s) {
 static void edit(fw89_screen *s, unsigned i) {
 	struct messages *m = fw89_screen_ctx(s);
 	struct fw89_editor_def e = {.title = fw89_tr(i ? "messages.text" : "messages.to"),
-	        .text = i ? m->text : m->number, .max = i ? 160 : 20, .digits = !i,
-	        .done = i ? body_done : number_done, .count = i ? fw89_sms_length : NULL};
+	        .text = i ? m->text : m->number, .max = i ? 480 : 20, .digits = !i,
+	        .done = i ? body_done : number_done, .count = i ? body_count : NULL};
 	fw89_editor_push(fw89_screen_app(s), &e, m);
 }
 
@@ -137,7 +149,7 @@ static void send_confirmed(fw89_screen *s, bool yes) {
 		return;
 	struct messages *m = fw89_screen_ctx(s);
 	uint32_t id;
-	int err = fw89_sms_send(m->number, m->text, &id);
+	int err = fw89_sms_submit(m->number, m->text, m->parts, &id);
 	if (err) {
 		fw89_toast(failure(err), FW89_ICON_WARNING);
 		return;
@@ -156,8 +168,16 @@ static bool compose_key(fw89_screen *s, const struct fw89_key *k) {
 		edit(s, !!m->number[0]);
 		return true;
 	}
+	int n = fw89_sms_parts(m->text);
+	if (n < 1) {
+		fw89_toast(failure(n), FW89_ICON_WARNING);
+		return true;
+	}
+	m->parts = (unsigned)n;
+	if (n > 1)
+		snprintf(m->confirm, sizeof(m->confirm), fw89_tr("messages.multipart"), m->parts);
 	struct fw89_dialog d = {.icon = FW89_ICON_ARROW_RIGHT, .tone = FW89_TONE_ACCENT,
-	        .title = fw89_tr("messages.confirm"), .name = m->number,
+	        .title = n > 1 ? m->confirm : fw89_tr("messages.confirm"), .name = m->number,
 	        .left = fw89_tr("messages.send"), .right = fw89_tr("ui.cancel"), .done = send_confirmed};
 	fw89_dialog_show(s, &d);
 	return true;

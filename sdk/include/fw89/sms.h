@@ -27,6 +27,10 @@ struct fw89_sms {
 int fw89_sms_length(const char *text, unsigned *used, unsigned *limit);
 /* Up to 20 digits including an optional leading +. Returns the queued id on success.
    -EPERM if transmit is off, -ENETDOWN without service. */
+/* Explicit multipart submission. Count first, confirm the number of SMS with
+ * the user, then pass that count as max_parts. The original send accepts one. */
+int fw89_sms_parts(const char *text);
+int fw89_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id);
 int fw89_sms_send(const char *number, const char *text, uint32_t *id);
 int fw89_sms_get(unsigned index, struct fw89_sms *out); /* -ENOENT after last */
 int fw89_sms_read(uint32_t id); /* mark read */

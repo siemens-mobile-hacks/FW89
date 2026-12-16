@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 226
+#define FW89_API_COUNT 228
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -241,6 +241,8 @@ struct fw89_api {
 	bool (*fw89_cell_line)(const struct fw89_cell *c, unsigned i, const char **label, char *value, size_t len);
 	int (*fw89_telephony_hold)(void);
 	int (*fw89_telephony_retrieve)(void);
+	int (*fw89_sms_parts)(const char *text);
+	int (*fw89_sms_submit)(const char *number, const char *text, unsigned max_parts, uint32_t *id);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -474,4 +476,6 @@ struct fw89_api {
 		fw89_cell_line, \
 		fw89_telephony_hold, \
 		fw89_telephony_retrieve, \
+		fw89_sms_parts, \
+		fw89_sms_submit, \
 	}

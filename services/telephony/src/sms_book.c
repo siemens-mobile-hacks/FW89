@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include <safefile/safefile.h>
+#include <siegsm/sms.h>
 #include "sms_book.h"
 
 struct entry {
@@ -282,7 +283,9 @@ static int commit(struct sms_dat *dat) {
 	return rc;
 }
 
-static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_t *ids) {
+static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_t *ids,
+        const struct siegsm_sms_data *parts, unsigned count) {
+	unsigned slots[SIEGSM_SMS_PARTS];
 	unsigned i = 0;
 	while (i < SMS_DAT_SLOTS && !entries[i].free)
 		i++;
@@ -310,6 +313,19 @@ static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_
 			if (!items)
 				rc = -ENOMEM;
 		}
+	} else if (!rc && parts) {
+		/* Write the complete sequence in one SMS.dat replacement. */
+		unsigned at = i;
+		for (unsigned k = 0; k < count && !rc; k++) {
+			while (at < SMS_DAT_SLOTS && !entries[at].free)
+				at++;
+			if (at == SMS_DAT_SLOTS) {
+				rc = -ENOSPC;
+				break;
+			}
+			slots[k] = at;
+			rc = sms_dat_part(dat->slots[at++], msg, parts + k);
+		}
 	} else if (!rc) {
 		rc = sms_dat_encode(dat->slots[i], msg);
 	}
@@ -317,6 +333,10 @@ static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_
 		rc = commit(dat);
 	if (!rc) {
 		entries[i] = (struct entry){.hash = hash(dat->slots[i], SMS_DAT_RECORD)};
+		for (unsigned k = 1; k < count; k++) {
+			entries[slots[k - 1]].next = slots[k] + 1;
+			entries[slots[k]] = (struct entry){.hash = hash(dat->slots[slots[k]], SMS_DAT_RECORD)};
+		}
 		if (items) {
 			/* Reconsider only this incoming set. Published ids of unrelated
 			 * messages, including pending submissions, must stay stable. */
@@ -345,11 +365,17 @@ static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_
 }
 
 int sms_book_insert(const struct telephony_sms *msg) {
-	return store(msg, NULL, NULL);
+	return store(msg, NULL, NULL, NULL, 0);
+}
+
+int sms_book_submit(const struct telephony_sms *msg, const struct siegsm_sms_data *parts, unsigned n) {
+	if (!parts || !n || n > SIEGSM_SMS_PARTS)
+		return -EINVAL;
+	return store(msg, NULL, NULL, parts, n);
 }
 
 int sms_book_receive(const struct telephony_sms *msg, const uint8_t *record, uint32_t *ids) {
-	return store(msg, record, ids);
+	return store(msg, record, ids, NULL, 0);
 }
 
 int sms_book_change(unsigned slot, bool remove, bool report, int result) {

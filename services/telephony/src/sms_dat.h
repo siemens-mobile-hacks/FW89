@@ -22,6 +22,8 @@ struct sms_parts {
 int sms_dat_decode(const uint8_t *slot, struct telephony_sms *out, struct sms_parts *parts);
 int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uint8_t *tpdu,
         size_t len, struct telephony_sms *msg, struct sms_parts *parts);
+struct siegsm_sms_data;
+int sms_dat_part(uint8_t *slot, const struct telephony_sms *msg, const struct siegsm_sms_data *data);
 int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg);
 bool sms_dat_empty(const uint8_t *slot);
 void sms_dat_clear(uint8_t *slot);
