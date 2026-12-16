@@ -360,6 +360,8 @@ emu_tests() {
 			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject
 		emu_test --alone gsmnet-services 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_services.py --no-build
+		emu_test --alone gsmnet-waiting 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_services.py --no-build --waiting
 		emu_test --alone gsmnet-release 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_release.py --no-build
 		emu_test --alone gsmnet-detach 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \

@@ -416,8 +416,15 @@ request queue invalidates stale keys on a change of call identity.
 
 `osmocom.call_control` exercises confirmation, rejection, cancellation,
 the third-call limit, swap and separate releases. `ui.calls` exercises
-the keys on both screen sizes. A live waiting offer still needs a network
-with two simultaneous call legs for the same subscriber.
+the keys on both screen sizes. The local controller offers a second
+signalling-only call from 1002 to the connected receiver with
+`gsmnet_services.py --no-build --waiting`.
+
+On 2026-12-16 with `--first s75 --a5 1 --trace-meas`, EL71 declined
+1002 and returned to 1001. On the next offer it held 1001, answered
+1002, ended that leg and retrieved 1001. Both phones stayed connected
+for another 728 GSM frames and cleared with cause 16. S75 reported
+13 bad FACCH blocks, stopping the test before the reverse direction.
 
 ### Joining calls
 

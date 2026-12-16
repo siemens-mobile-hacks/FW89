@@ -126,3 +126,9 @@ second restart at 12:25:16. The BSC logged 12 valid measurement reports
 with zero neighbours. The run does not isolate why the SMS request
 went unanswered. It never reached the reverse UCS-2 exchange, the
 sustained-call check after texting or the mailbox reboot assertions.
+
+A repeat with FW89 20cfa6a1 and SieGSM bc928cc reached registration
+on both devices and EL71 outgoing dialling. Both BTS logs recorded
+`TRX clock skew too high`. S75 never reported an incoming call and
+EL71 ended with cause 47. This run did not reach SMS submission and
+does not test the SACCH queue fix.
