@@ -152,8 +152,12 @@ CHIP_CSRCS += logring.c
 # GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change.
 ifeq ($(CONFIG_FW89_GSM_L1),y)
 VPATH += $(FW89_SRC)/siegsm/platform/gsm-l1
-CHIP_CSRCS += gsm_l1.c l1_dsp.c l1_sched.c l1_sync.c l1_camp.c l1_pdch.c l1_tch.c l1_windows.c
-CHIP_CSRCS += l1_agc.c l1_agc_cal.c l1_afc.c l1_afc_cal.c l1_modu_cal.c l1_txpwr.c l1_txpower.c
+# Match siegsm/test/emu/gsm-l1/run.py, including newly added drivers.
+FW89_L1_SRCS := $(notdir $(wildcard $(FW89_SRC)/siegsm/platform/gsm-l1/*.c))
+ifeq ($(filter gsm_l1.c,$(FW89_L1_SRCS)),)
+$(error Missing staged GSM Layer 1 sources)
+endif
+CHIP_CSRCS += $(FW89_L1_SRCS)
 endif
 
 endif
