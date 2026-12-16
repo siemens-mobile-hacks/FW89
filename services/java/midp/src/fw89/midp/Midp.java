@@ -29,12 +29,9 @@ public final class Midp {
 		if (args.length < 2)
 			return;
 		Display.install(new Display());
-		Jar jar;
 		try {
 			jarPath = args[1];
-			jar = new Jar(args[1], args[0]);
-			manifest = Manifest.read(jar);
-			manifest.addJad(args[1]);
+			manifest = Manifest.suite(args[1], args[0]);
 			int scan = Native.keyScan(args[1]);
 			Keys.use(Keys.choose(scan, manifest.get("FW89-Keys")));
 			System.out.println("MIDP: keys " + Keys.setName());
