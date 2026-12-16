@@ -8,6 +8,12 @@ PCM graph that drives the speaker and headset.
 
 ## When it runs
 
+The decoder fills the first 200 ms of PCM on the ARM. When the buffered
+audio reaches that threshold it enables DSP filtering for the next decode
+chunk. If the buffer dips below the threshold it temporarily resumes ARM
+filtering. This gives the player a quicker start and keeps short refills
+from waiting on several DSP commands.
+
 The resampler keeps its existing quality, output rate, coefficients, channel
 order and history. SpeexDSP calls the filter for complete groups of two to
 six phases when the phase starts at zero. For example, 8 and 16 kHz go to
@@ -87,3 +93,17 @@ frames. In the automated 240×176 stereo test the EL71 interpolated 888,704
 channel samples with zero errors and both tones present for 10.02 seconds.
 These are emulator results. Physical phone timing and audio quality remain
 unverified.
+
+
+## Follow-up comparisons
+
+At 240×176 the 200 ms reserve increased frames displayed on the 22.05 kHz
+stereo clip from 169 to 172 and on a 12 kHz stereo clip from 172 to 175.
+Whole-phone busy time changed by less than 32 ms in either 12 s run.
+At 22.05 kHz the filter still ran on 1,040,432 of 1,064,832 channel
+samples. Both clips had continuous tones and no PCM underruns.
+
+A prototype also used 128 to 256 taps for twofold to fourfold downsampling.
+Despite lower percentage CPU use, a 12 s mono 96 kHz AAC clip required
+16,893 busy ms versus 12,996 with the ARM filter. Stereo stretched even
+further. The committed driver only handles interpolation.

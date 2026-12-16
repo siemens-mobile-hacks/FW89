@@ -106,10 +106,10 @@ size_t audiod_resample(
 	if (!r->st) {
 		if (n > out_cap)
 			n = out_cap;
-		if (r->channels == 2)
-			memmove(out, in, n * 2 * sizeof(*out));
-		else
+		if (r->channels == 1)
 			upmix(in, n, out);
+		else if (out != in)
+			memmove(out, in, n * 2 * sizeof(*out));
 		return n;
 	}
 	if (r->channels == 2) {
