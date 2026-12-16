@@ -159,6 +159,19 @@ foreach(board el71 s75)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
+	set(name test_l1_modu_${board})
+	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_modu.c"
+		"${SIEGSM}/platform/gsm-l1/l1_modu_cal.c" "${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
+	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${name} COMMAND ${name})
+
 	set(name test_l1_agc_${board})
 	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_agc.c" "${SIEGSM}/platform/gsm-l1/l1_agc_cal.c"
 		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c"

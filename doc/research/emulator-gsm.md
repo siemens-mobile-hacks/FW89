@@ -424,6 +424,13 @@ drifts against the host clock. It didn't break registration, calls or GPRS.
   sync, BCCH, the RACH, SDCCH/4 and the location update can all be compared frame by frame with
   the stock firmware's capture (§2.5). The SIM model covers everything a G1 SIM driver needs
   (GSM 11.11 file system, CHV, RUN GSM ALGORITHM).
+- **FW89 on A5/1 (2026-12-15, second pass):** with T1 in the DSP's frame words
+  ([hw/gsm-l1-dsp.md](../hw/gsm-l1-dsp.md) fact 45) both FW89 phones register on `--a5 1` and a
+  ciphered call between them reaches active; the stock had done so all along (§3). The emulator's
+  cipher unit takes A5's frame count from the words the DSP firmware loads from the shared words
+  2–4 (`qemu/hw/arm/pmb887x/dsp/peripheral/cipher.c`, read only): a constant T1 keyed every block
+  for another frame, and no emulator gap showed it. Results and what is open:
+  [gsm-gap-list.md](gsm-gap-list.md).
 - **What the built-in cell can't show:** authentication, ciphering, TMSI, paging and anything
   timing- or level-dependent (TA, power control, measurement reports, RXLEV changes). These need
   the Osmocom network (authentication, A5/1, TMSI, paging) or hardware (TA, levels).

@@ -31,7 +31,38 @@ Trace names are defined in [gsm-l1.md](gsm-l1.md#summary).
 | 4 | **EELITE 56** (channel corrections), 648 bytes: 4 bands × 156 bytes. Each band: 24 bytes, then 3 range records. A record is u16 point count (2–12), u16, 12 × u16 ARFCN, 12 × s16 correction. The points run from the band's first channel to its last, in channel order (GSM900 starts at 975). Between points the correction is interpolated linearly, rounded down. | el71, s75 | bsp `siemens-x85.c:63-73,279-415` | from stock code |
 | 5 | **EELITE 285** (thresholds): u16 format, 8 bytes, u16 monitor offset (≥ 800; offset − 800 is the monitor reference), u16 range count, u16, then for each band ranges 0 and 2 as (s16, s16) enter/leave pairs, then 40 bytes. | el71, s75 | bsp `siemens-x85.c:82-96,435-464` | from stock code |
 | 6 | **EELITE 306** (AFC, version 1): u16 format (1), 16 bytes, u16 point count (6), 2 bytes, s16 first frequency / 64 (its PNM value is 0), then 5 × (u16 PNM value, s16 frequency / 64), then 176 bytes. Both columns increase strictly. The stock's per-phone AFC start value (gsm-l1-rf.md fact 4) is consistent with a value from this curve or from the learned value in EEFULL 5437 (the bsp names 5437 "learned AFC state"). | el71, s75 | bsp `siemens-x85.c:98-106,466-502,516` | from stock code (layout); inference (5437) |
-| 7 | The per-phone DSP and RF set-up values (MODU_INIT IOFFS/QOFFS/UNK8, [gsm-l1-dsp.md](gsm-l1-dsp.md) fact 3; R6 slots 5–7, [gsm-l1-rf.md](gsm-l1-rf.md) fact 8) differ between the EL71 and S75 images. They must come from these blocks; which block and offset is not found yet. | el71, s75 | T-EL71-IDLE, T-S75-IDLE | inference |
+| 7 | The per-phone DSP set-up values (MODU_INIT's I/Q offsets, amplitudes and UNK8) come from **EELITE 65** (the modulator, facts 40–43; found 2026-12-15). R6 slots 5–7 come from EELITE 27 (gsm-l1-rf.md fact 25). | el71, s75, s68 | Ghidra `dsp_modu_init` A0A74CAC, `dsp_load_start_parameters_and_boot` A09852CA | verified |
+### The modulator (EELITE 65), 2026-12-15
+
+Read in Ghidra /EL71 of the es89 project (read only apart from the names, which are the
+project's now).
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 40 | **The block.** `dsp_load_start_parameters_and_boot` A09852CA asks for EELITE block 0x41 (65) with `GetEELiteBlockInfo`: version 6 and size 0x18, else outside service mode the stock stops (pickoff 0xB, 0xC or 0xD; in service mode it keeps the default table). Found: `DAT_a8ea30bc` points at the block, or at the default table A0C499D8 (ten zero words, then 250, 250: the amplitudes). Then it boots the DSP. | el71 | Ghidra A09852CA; bytes A0C499D8 | from stock code |
+| 41 | **The words.** `dsp_modu_init(band)` A0A74CAC (command 2, pipe 0) writes, as MODU_INIT's nine parameters: IOFFS, QOFFS = the block's words 2·band + 2 and 2·band + 3 for band 0–2 (GSM 900, DCS 1800, PCS 1900), and for any other band (GSM 850) the words 0 and 1; IAMP, QAMP = words 8, 9; GMSK_FREQ = word 10; DUMMY = 0x15; IQ_SETUP = `dsp_get_iq_setup` A09847F0 (A8EA2F78; 0 at the first MODU_INIT, 1 after the I/Q swaps, as T-EL71-IDLE shows); UNK8 = word 11; and the constant 8. | el71 | Ghidra A0A74CAC, A09847F0 | from stock code; the trace's values match the block |
+| 42 | **When.** Band 0 with the set-up (`dsp_initialize_runtime_0801` A0985180 calls it with 0 after the thirteen DEC_INITs, then RF_ADAPT), and again after the I/Q swaps (`dsp_apply_iq_swaps_and_modu_init` A0984738, with IQ_SETUP 1). On a change of band the hook `rf_apply_band_modulator_settings` A0BADF62 (reached through the pointer at A0BADD94 in the callback A0BADABA) sends the I/Q swap for the band and `dsp_modu_init_for_band` A09847F6: MODU_INIT again when the byte at A8EF444C + 3 (the band, the same order as fact 18) differs from the one sent last (A8EA2F34). The band's I/Q swap 1 and 2 are A8EA2F70 + band and + 2 + band (`dsp_iq_swap_1_for_band` A09847B8, `dsp_iq_swap_2_for_band` A0984786). | el71 | Ghidra A098519E, A0984738, A0BADF62, A09847F6, A09847B8 | from stock code |
+| 43 | **The blocks in three flashes** (`tools/re/eelite_dump.py`, a port of `eelite.c`; values read, not kept): EL71v45, S75v40lg1 and S68v52 all have EELITE 65 version 6, 24 bytes. EL71v45's three band pairs are equal and are the I/Q offsets of T-EL71-IDLE and of FW89's old fixed table; the S75's are another, and its UNK8 differs too. So FW89's one table for every phone sent the EL71's modulation on the S75. | el71, s75, s68 | the three flashes | from flash data |
+
+FW89 (2026-12-15): `third_party/siegsm/platform/gsm-l1/l1_modu_cal.[ch]` holds the block's check
+and the word selection (pure, for `test_l1_modu.c`); `l1_dsp.c` reads the block with
+`l1_find_blocks()` at the layer's start and refuses to start layer 1 without it (−ENOENT,
+−EINVAL; the log says `gsm-l1: EELITE 65 unusable`), as the stock stops. The first two
+MODU_INITs carry band 0's pair; after a search `l1_dsp_rearm_modulator(band)` sends the one of
+the cell's band. Host test `test_l1_modu_<board>`: the word selection on a built block, and with
+`FW89_FULLFLASH_<BOARD>` the phone's own block (version 6, 24 bytes, found by `eelite_find`).
+`gsm-l1` passes on EL71v45 and S75v40lg1 in the emulator with it.
+
+### The AFC's per-frame loop (traced 2026-12-15, open)
+
+What the stock does with the DSP's measurement once a channel runs. Addresses only: the
+algorithm's arithmetic is not transcribed, and FW89 does not run it (gsm-gap-list gap 4).
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 44 | **The step.** `afc_process_frame` A0B2318A(arfcn, band, record) calls the algorithm through the pointer table A8F1E788…A8F1E86C (the last is the step's value), and writes the result to the DSP's word 0x57A (DSP 0x1AF4) with `dsp_afc_state_set` A0A75F66 (a signed 14-bit word; 0x4000 outside −8192…8191) when A8F1E5BC is 1 (A0B22FF0 sets it from FUN_A0787870: 1 and the word is written; otherwise the other form, FUN_A0A75FCA). It is called from a channel's set-up (A0B22E6C, callers A0B1BDF4 and A0A6FFC0) and from every tune to a channel (A0B22C7E, callers A0A6F408, A0A6EC14, A0A6F0C8…: the tune callbacks), and from A0BEC320, A0BB523C, A0BB528A, A0BB530C, A0BB4BB0, A0BB4EE2. | el71 | Ghidra A0B2318A and its callers | from stock code |
+| 45 | **The value** (`afc_algorithm2_compute_value` A0B23480): the sum of a 64-entry table A8F1E7A8 at the measurement's low six bits, a signed byte per channel A8F1DA50 + 972·band + arfcn (three such tables, A0B22FF0), two per-band terms (A8F1E87A and A8F1E874, the latter by the measurement's bit 7) and 2 × A8F1E794 (= FUN_A0984BF8() >> 2). | el71 | Ghidra A0B23480, A0B22FF0 | from stock code |
+| 46 | **The table's installation** (`afc_algorithm2_install_callbacks` A0B23678): the callbacks above, the defaults A8F1E780 = 5, A8F1E782 = 3, A8F1E784 = 4, A8F1E792 = FUN_A0984BFE() − 1 (fatal above 0x3F), A8F1E796 and A8F1E77E derived from it, A8F1E794 = FUN_A0984BF8() >> 2; with A8F1E870 = 2 and A8F1E89C = 2 the ranges A8F1E798/A8F1E7A0 are 0x200/0x300 or, with a block through A8F1E908 (version 1, 0x28 bytes, its word 6 = 2: EEFULL 5437's algorithm sub-record), (word − A8F1E874) × 8. Not traced: which DSP word the measurement is (the per-frame block of gsm-l1-dsp.md fact 15 is the candidate), who fills A8F1DA50 (a per-channel correction: the blocks of fact 1 are candidates), and the other callbacks. | el71 | Ghidra A0B23678 | from stock code; the rest inference |
 
 ### IMEI
 
@@ -129,6 +160,6 @@ Receive calibration, as the bsp applies it:
 1. Transmit power: answered for one timeslot (facts 30–38, G6). Open: the stock's rule for an
    order on a dedicated channel (when it applies, in steps or at once); the multislot transition
    run (blocks 12–14) and 8-PSK; the board temperature's state on hardware against the stock's (the emulator can't show the stock's, [battery.md](battery.md) fact 36).
-2. The block and offset of MODU_INIT's I/Q offsets (fact 7). (R6 slots 5–7: EELITE 27, gsm-l1-rf.md fact 25.)
+2. MODU_INIT's I/Q offsets: answered (facts 40–43: EELITE 65). Open in them: what UNK8 and IQ_SETUP do in the DSP, and which callback A0BADABA is (no static caller: it is reached through a table).
 3. Whether the stock compares the OTP's IMEI with the bootcore and EEPROM copies (fact 9).
 4. The SIM supply voltage (1.8/3 V class selection) and its PMIC register.

@@ -139,3 +139,26 @@ def generate(phones, gen, log=print):
     if not target.exists() or target.read_bytes() != data:
         target.write_bytes(data)
     return missing
+
+
+def main():
+    """Bundles the stream for one board's bare build (os/bare/build.sh): the same header tools/
+    fw89.py build writes. A board whose map has no DSP stream gets none, quietly."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--board', required=True)
+    parser.add_argument('--out', required=True, help='the boardgen directory (gen/)')
+    args = parser.parse_args()
+    gen = Path(args.out)
+    try:
+        dsp = flashmap(gen, args.board, [args.board])['dsp']
+    except (OSError, KeyError, ValueError):
+        return 0
+    if dsp.get('stream_sha256'):
+        generate([args.board], gen)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
