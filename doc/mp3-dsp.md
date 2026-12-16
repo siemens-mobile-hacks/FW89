@@ -27,8 +27,8 @@ measurement of ARM busy time including transfers and interrupts is still needed.
    computes 18 blocks of 32 DCT values. The optional stream callback also
    sees 15 previous blocks, newest first in memory. The ARM keeps this history.
 2. [The driver](../platform/dsp/mp3.c) uploads the 2,112 16-bit words in
-   five writes and invokes command 55 nine times. Each command returns two
-   successive slots of 32 samples. Short commands allow the stock PCM handler
+   five writes and invokes command 55 eighteen times. Each command returns
+   one slot of 32 samples. Short commands allow the stock PCM handler
    to run between them ([DSP boot](hw/dsp-boot.md), fact 16). Line 2 wakes the
    ARM. It copies each result to the appropriate channel at the PCM stride.
 3. [The kernel](../dsp/mp3/window.asm) sums 16 taps per sample. Each tap
@@ -46,7 +46,7 @@ measurement of ARM busy time including transfers and interrupts is still needed.
 
 | DSP words | Use |
 | --- | --- |
-| P:1E21–1E5A | 58 program words immediately after FLAC |
+| P:1E21–1E4F | 47 program words immediately after FLAC |
 | P:1FE8–1FE9 | command 55 branch, installed last |
 | D:0A00–123F | 33 DCT blocks of 32 signed 32-bit values |
 | D:1300–18FF | 512 triples of word offset, coefficient low and high |
@@ -74,6 +74,10 @@ Regenerate [the image](../platform/dsp/dsp_mp3_code.h) with
   qemu-arm because the ARM assembly DCT rounds differently from host C++.
   The 44.1 kHz stereo and 16 kHz mono streams require 160 and 30 channel
   granules respectively, with no refusals. GSM is off for this comparison.
+  The test then plays the stereo tone through audiod and checks the capture.
+  On EL71, two slots per command gave correct hashes and zero PCM underruns,
+  yet audible phase jumps reduced the worst 20 ms sine purity to 0.002.
+  One slot restored it to 0.9968, passing the 0.98 threshold.
 - On a debug image, run `fw89 decode FILE --backend mp3-dsp --time` and
   `fw89 decode FILE --backend pvmp3 --time`. Omit `--time` for a PCM hash.
   For MP3 the fields `dsp_frames` and `dsp_refused` count channel granules.

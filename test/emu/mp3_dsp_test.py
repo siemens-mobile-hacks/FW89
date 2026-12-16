@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from flac_dsp_test import EMU, ROOT, Phone, emu, run
+from flac_dsp_test import EMU, ROOT, Phone, audio, emu, run, sine_purity
 
 MODEL = ROOT / 'build/mp3-model'
 FW = [sys.executable, ROOT / 'tools/fw89.py']
@@ -53,7 +53,7 @@ def check(a, base):
     ph = Phone(a.name)
     try:
         run(EMU + ['start', a.name, '--device', 'siemens-' + a.board, '--flash', flash,
-                   '--serial', '--gsm', 'off'])
+                   '--serial', '--gsm', 'off', '--wav'])
         if not emu('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
             return 'boot'
         for path, expected, windows in streams:
@@ -61,7 +61,7 @@ def check(a, base):
             stats = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 ')
             print(f'mp3 {path} PCM {pcm} {result} {stats}', flush=True)
             m = INFO.search(stats or '')
-            if not m or tuple(map(int, m.groups())) != (windows, 0, 0, 9 * windows) or not windows:
+            if not m or tuple(map(int, m.groups())) != (windows, 0, 0, 18 * windows) or not windows:
                 return f'{path} expected {windows} channel granules, no errors or refusals'
             if pcm != expected or result['backend'] != 'mp3-dsp':
                 return f'{path} expected mp3-dsp PCM {expected}'
@@ -70,8 +70,31 @@ def check(a, base):
             print(f'mp3 time {result}', flush=True)
             if not isinstance(result, dict) or result['backend'] != backend:
                 return f'timing {backend}'
+            if backend == 'mp3-dsp' and (result['dsp_frames'] != streams[0][2] or
+                                         result['dsp_refused']):
+                return 'MP3 DSP refused during timing'
+        err, _ = ph.play(streams[0][0], 'mp3-dsp')
+        if err:
+            return err
+        stats = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 ')
+        print(f'mp3 after play {stats}', flush=True)
+        m = INFO.search(stats or '')
+        if not m or tuple(map(int, m.groups()[:3])) != (2 * streams[0][2], 0, 0):
+            return 'DSP granules during playback'
     finally:
         emu('stop', a.name)
+    rate, x = audio.read_wav(ROOT / 'build/run' / a.name / 'audio.wav')
+    spans = [s for s in audio.tone_spans(x, rate, 997) if s.end - s.start > 0.9]
+    if len(spans) != 1:
+        return 'missing one-second tone'
+    span = spans[0]
+    segment = x[int(span.start * rate):int(span.end * rate)]
+    freq = audio.dominant_frequency(segment, rate)
+    purity = sine_purity(segment[:, 0] if segment.ndim > 1 else segment, rate, freq)
+    gap_ms = max((gap[1] for gap in span.gaps), default=0)
+    print(f'mp3 playback {freq:.1f} Hz, purity {purity:.4f}, longest gap {gap_ms:.1f} ms')
+    if abs(freq - 997) > 10 or purity < 0.98 or gap_ms > 5:
+        return 'tone distorted, repeated or dropped samples'
 
 
 def main():

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // MP3 synthesis window, command 55. The first parameter points to the DCT
-// block, followed by 15 older blocks. Produce two successive 32-sample slots
+// block, followed by 15 older blocks. Produce one 32-sample slot
 // for this channel. DCT blocks are in reverse chronological order.
 .equ CODE 1E21
 .equ ROUTE_MP3 1FE8
@@ -13,8 +13,6 @@ segment p {CODE}
 mp3_window:
 	mov [r0] r5
 	mov 0x{OUT} r3
-	mov 0x0002 r2
-block:
 	mov 0x{TAPS} r4
 // A Q30 coefficient and DCT value are both signed 32-bit. MAASU adds
 // the upper half of low*low, then MACs add the two cross products.
@@ -52,13 +50,6 @@ lower_ok:
 	mov r4 a0
 	cmp 0x{TAPS+600} a0
 	brr {phase} neq
-	mov r5 a0
-	sub 0x0040 a0
-	mov a0l r5
-	mov r2 a0
-	sub 0x0001 a0
-	mov a0l r2
-	brr {block} neq
 	mov 0x0004 a0l
 	mov a0l [0x{TOMCU}]
 	ret always

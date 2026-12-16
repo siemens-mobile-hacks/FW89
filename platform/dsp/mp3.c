@@ -18,7 +18,8 @@
 #define BLOCK_WORDS 64u
 #define TAP_WORDS   (16u * 3u)
 #define PHASES      (STAGE_WORDS / TAP_WORDS)
-#define SAMPLES     64u
+/* Two slots delayed the stock player enough to repeat samples (doc/mp3-dsp.md). */
+#define SAMPLES     32u
 
 _Static_assert(FW89_DSP_MP3_CODE >= FW89_DSP_FLAC_FLAC_END && FW89_DSP_MP3_MP3_END <= 0x1fc0,
         "MP3 must fit between FLAC and the command table");
@@ -103,7 +104,7 @@ static int prepare(const int32_t *blocks, const int32_t *window, uint32_t epoch)
 }
 
 static int run(int16_t *pcm, int channels) {
-	for (int slot = 17; slot >= 1; slot -= 2) {
+	for (int slot = 17; slot >= 0; slot--) {
 		if (!available(mp3.epoch) || !dsp_staging_enter())
 			return -ENOTSUP;
 		const uint16_t params[] = {FW89_DSP_MP3_BLOCKS + slot * BLOCK_WORDS};
