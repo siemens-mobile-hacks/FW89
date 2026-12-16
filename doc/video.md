@@ -1061,6 +1061,28 @@ On a separate 160 × 120 SMPTE bars clip, the entire 240 × 320 screenshot
 after hiding the controls was identical with and without direct RGB.
 Pausing to restore the controls left the center of the bars unchanged.
 
+**Direct RGB for full-range video.** The player now keeps the colour
+range with each published frame. The same panel and overlay checks
+can lend an already converted full-range RGB565 picture to the display
+for other codecs too. It still uses CPU conversion with full-range
+coefficients. The normal S75 display gate remains off.
+
+In matched EL71 images differing only in this switch, with memory
+timing on, 10 s of camera video in H.264 Baseline at 160 × 120 and
+20 fps with 64 kbit/s stereo Opus went from 49 to 72 UI pictures.
+Skipped packets fell from 121 to 99 and late drops from 29 to 28.
+With Vorbis the display count rose from 87 to 152, skips fell from
+82 to 41 and drops from 30 to 6. The full-range 320 × 240 High
+profile at 25 fps remains slow. With 24 kbit/s mono Opus it gave
+24 → 28 pictures, with 96 kbit/s stereo 11 → 9 (239 → 237 skips,
+1 → 5 drops). The test tones lasted all ten seconds without gaps.
+
+A separate Baseline 320 × 240 SMPTE bars clip at 10 fps went from
+all UI copies to 90 of 92 presentations direct. Screenshots matched
+pixel for pixel across the entire rotated screen, the 240 × 170
+central picture in normal view and the 140 × 195 centre after pause
+restored the controls.
+
 **3:2 enlargement.** At 160 × 120 to 240 × 180, centered nearest-neighbor
 sampling selects 0, 1, 1 then 2, 3, 3 on each axis. For unrotated 4:2:0
 read one 2 × 2 square and a chroma pair, convert four pixels and write

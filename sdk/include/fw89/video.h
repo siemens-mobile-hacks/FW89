@@ -87,7 +87,7 @@ bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq);
 /*
  * Since 0.35. Shows the newest picture, if it isn't picture *seq, straight on the panel at x, y of
  * the image element el, when nothing is drawn over that part of it. EL71 enables this by
- * default for VUY and Microsoft Video 1 RGB565 frames. 1: shown, *seq updated, the
+ * default for VUY, full-range RGB565, Motion JPEG and Microsoft Video 1. 1: shown, *seq updated, the
  * element's own pixels left as they were; 0: nothing new; -1: not possible now (always so
  * without the switch), take the picture with fw89_video_frame and redraw the element as usual.
  * Call it instead of fw89_video_frame only while the app draws nothing over the picture.
