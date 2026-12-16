@@ -77,7 +77,7 @@ static const struct hal_boot_ebu ebu_s68 = {
 
 /* Facts 13, 14, 16; the window shrinks to the first 32 MiB chip. Fact 18: the second flash chip
  * on CS2, with CS6 as its slow alias. */
-static const struct hal_boot_ebu ebu_s75 = {
+static const struct hal_boot_ebu ebu_intel_pair = {
         .flash_window = 0xA0000020u,
         .async_buscon = 0x00520600u,
         .async_busap = 0x45F15222u,
@@ -93,6 +93,10 @@ static const struct hal_boot_ebu ebu_s75 = {
         .reset_busap = 0x88F21000u,
 };
 
+const struct hal_boot_ebu *hal_boot_intel_pair(void) {
+	return &ebu_intel_pair;
+}
+
 const struct hal_boot_ebu *hal_boot_ebu_for(const struct fw89_board *board) {
 	switch (board->phone) {
 	case FW89_PHONE_EL71:
@@ -101,7 +105,7 @@ const struct hal_boot_ebu *hal_boot_ebu_for(const struct fw89_board *board) {
 	case FW89_PHONE_S68:
 		return &ebu_s68;
 	case FW89_PHONE_S75:
-		return &ebu_s75;
+		return &ebu_intel_pair;
 	default:
 		return NULL;
 	}

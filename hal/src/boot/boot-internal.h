@@ -26,6 +26,7 @@ struct hal_boot_ebu {
 	uint32_t flash2_window, flash2_buscon, flash2_busap;
 	uint32_t reset_busap; /* hal_boot_ebu_restart() */
 };
+const struct hal_boot_ebu *hal_boot_intel_pair(void);
 /* NULL for a board without a known EBU sequence. */
 const struct hal_boot_ebu *hal_boot_ebu_for(const struct fw89_board *board);
 

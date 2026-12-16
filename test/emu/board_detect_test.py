@@ -5,7 +5,7 @@
 The debug image of sgold2-132x176, the same file in build/s75-debug and build/s68-debug, with
 the phone's own stock data put in by fw89img build-flash (FW89_FULLFLASH_<BOARD>):
   1. --board s75 on siemens-s75 and siemens-s75+spansion (the S75's AMD dies), --board s68 on
-     siemens-s68: the banner's "board=<b> hwid=<n>", the start's "board: <b>
+     siemens-s68 and siemens-s68+intel-pair: the banner's "board=<b> hwid=<n>", the start's "board: <b>
      image=sgold2-132x176, <facts>" with the chip, the dies on CS0/CS2/CS3, the hardware ID and
      the bootcore the emulated phone has, and "fw89 board" saying the same (not on the AMD dies,
      whose first start formats the data region for minutes);
@@ -34,6 +34,8 @@ FACTS = {
            'hwid 400, bootcore BC75 0202',
     's75+spansion': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0001:227e 32M cs2 0001:227e 32M '
                     'cs3 none, hwid 400, bootcore BC75 0202',
+    's68+intel-pair': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0089:880d 32M cs2 0089:881c 32M '
+                      'cs3 none, hwid 404, bootcore BC85 0300',
     's68': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0020:8819 64M cs2 none cs3 none, hwid 404, '
            'bootcore BC85 0300',
     'el71': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0020:8819 64M cs2 none cs3 none, hwid 408, '
@@ -43,7 +45,7 @@ HWID = {'s75': 400, 's68': 404}
 PHONES = ('s75', 's68')
 # The emulated phones each phone's flash is started on: the S75's with its Intel and its AMD dies,
 # the S68's as an S68 and on the EL71 (hardware ID 408), which no board of the image is.
-DEVICES = {'s75': ('s75', 's75+spansion'), 's68': ('s68', 'el71')}
+DEVICES = {'s75': ('s75', 's75+spansion'), 's68': ('s68', 's68+intel-pair', 'el71')}
 
 
 def log_of(name):
@@ -76,9 +78,11 @@ def check_flash_boot(device, path, failures):
                              f'[FLASH{die}]: <0> configuration register: 1FCB',
                              f'A{cs}000021 (EBU_ADDRSEL{cs})',
                              f'80520600 (EBU_BUSCON{cs + 4})'])
+    elif device == 's68':
+        expected = ['8D221222 (EBU_BUSAP0)', 'program read configuration register: 2803']
     else:
         expected = ['89221222 (EBU_BUSAP0)', 'program read configuration register: 20C3',
-                    '48D05211 (EBU_BUSAP2)']
+                    '48D05211 (EBU_BUSAP2)', 'A2000021 (EBU_ADDRSEL2)']
     for marker in expected:
         _, found, boot = boot.partition(marker)
         if not found:
@@ -88,7 +92,7 @@ def check_flash_boot(device, path, failures):
 
 def good(name, flash, device, board, failures):
     label = device
-    trace = ['--trace', 'FLASH*,EBU'] if board == 's75' else []
+    trace = ['--trace', 'FLASH*,EBU']
     run(EMU + ['start', name, '--device', f'siemens-{device}', '--flash', flash, '--serial',
                *trace])
     try:
@@ -109,13 +113,14 @@ def good(name, flash, device, board, failures):
                 not re.fullmatch(FACTS[device], m.group(3).decode()):
             failures.append(f'{label}: "{text}", expected board {board}, image {IMAGE}, '
                             f'{FACTS[device]}')
-        if board == 's75':
-            check_flash_boot(device, log_of(name).with_name('trace.log'), failures)
+        check_flash_boot(device, log_of(name).with_name('trace.log'), failures)
         if device == 's75+spansion':
             return
         if not wait(name, re.compile(rb'fw89_main: start board=%s ' % board.encode()), 90):
             failures.append(f'{label}: no "fw89_main: start board={board}"')
             return
+        if device == 's68+intel-pair' and b'data: /data /cache /config' not in log_of(name).read_bytes():
+            failures.append(f'{label}: flash filesystems not mounted')
         start = log_of(name).stat().st_size
         if not emu_ok('serial', name, '--send', r'fw89 board\r', '--expect',
                       r'board: \S+ image=[^\r\n]*\r?\n', '--timeout', 30):

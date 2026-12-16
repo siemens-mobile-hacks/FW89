@@ -2737,6 +2737,10 @@ image sets volatile burst mode on each S29WS256N from SRAM and uses CS6 for
 commands to the second die. RAM boot keeps asynchronous access. The write
 policy for FFS remains unchanged. See [stock evidence](hw/s75-flash-boot.md).
 
+On S68, select the same Intel pair timings as S75 for the probed
+0089:880D and 0089:881C pair on installed boot. The single ST die and
+the RAM boot retain their existing profiles ([S68 evidence](hw/board-s68.md)).
+
 ## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
 
 *Owner, 2026-12-12, on [S-audio-scripts](spikes/S-audio-scripts.md): "Let's do it with a plan to
