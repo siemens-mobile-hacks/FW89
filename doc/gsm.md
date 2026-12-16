@@ -163,7 +163,14 @@ Otherwise the subscriber, location and serving cell are checked again
 before RR starts the requested access. An ongoing TBF is allowed to
 finish. A long transfer can still outlast the page. `osmocom.packet_page`
 injects encoded control blocks with mixed page types and both identity
-forms. A live test must observe a targeted PACCH page and its RR response.
+forms.
+
+`gsmnet_access.py --no-build --page el71` (or `--page s75`) uses the
+isolated MSC to page the selected test subscriber during a downlink
+TBF. The handset must take the saved PACCH page and confirm a RACH
+before another packet channel opens. The MSC accepted paging response
+counter must advance by exactly one. An ordinary CCCH page or a dropped
+access by itself cannot pass this test.
 
 ### 36. GPRS capability during two-phase access
 
