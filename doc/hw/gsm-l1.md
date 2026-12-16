@@ -252,7 +252,12 @@ offset and schedules INT1 for 9000 minus the offset. The upper-slot
 table calls A0A6F242 instead. A0A6F3C8
 (`l1_restore_receive_slot_and_skip_frame`) requests 19998 minus the
 offset, steps the frame counters and calls A098254C. A lower-slot
-restore cannot be used for slots 4–7.
+restore cannot be used for slots 4–7. These are general receive
+tables. [TS 45.002 table 3](https://www.etsi.org/deliver/etsi_ts/145000_145099/145002/18.00.00_60/ts_145002v180000p.pdf#page=85)
+restricts SDCCH/8 CBCH to TN0–3. On the serving carrier TN0 already
+carries CCCH, leaving TN1–3. OsmoBSC 1.15.0 `gsm_bts_get_cbch`
+in `bts.c` searches only TN0–3. Configuring TN4 produced SI4 without
+a CBCH description and the BSC rejected the broadcast command.
 
 In the local two-cell `hrone-a` EL71 DSP trace, the SI3 control
 description at F60011C0 (7.093121 s) has CCCH_CONF 1 and
