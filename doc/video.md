@@ -967,6 +967,61 @@ previously idle time on decoding. On GOP 50 the extra four decodes gave
 two more presentations and two more late drops. The longer intervals
 still leave stretches of several seconds with a stationary picture.
 
+**Show delayed pictures before abandoning an overloaded long GOP.** On the
+three-second camera sequence, continuing to decode as the delay grew left
+two more pictures in the reorder buffer. By the time the player gave up,
+these were too late. Use the existing ordered drain when all of the following
+hold.
+
+- H.264 was already discarding non-reference pictures and skipping the
+  loop filter, and is still doing so after this packet.
+- The last measured key interval exceeds two seconds and the restart
+  picture has already emerged.
+- The reorder depth is at least two, the predicted cost is at least
+  500 ms and decoding a reference averages at least four frame periods.
+- Lateness has reached 120 ms and increased since the previous output.
+
+The same presentation deadlines apply. Flushing releases the prediction
+chain, so subsequent packets are skipped until the next key. This can lose
+motion if the rate suddenly improves. Unknown key intervals and every-frame
+decoding keep their old behavior. The host pacing test now also simulates
+210 ms per picture at a three-second key interval, checking audio underruns,
+sound duration, picture order and deadlines against played sound.
+
+EL71 debug with QEMU memory timing on. Same long-interval camera runs and
+counts as above. Compare predecode alone with predecode and the guarded
+drain. The last three controls use 220 kbit/s at two B-frames or 380 kbit/s
+with up to seven B-frames. All clips are 15 seconds.
+
+| Camera clip | Shown / decoded | Late drops | Skipped packets | UI |
+| --- | ---: | ---: | ---: | ---: |
+| GOP 75 | 9/21 → 15/22 | 12 → 7 | 333 → 346 | 9 → 14 |
+| GOP 125 | 5/11 → 8/11 | 6 → 3 | 352 → 358 | 5 → 7 |
+| GOP 250 | 3/8 → 4/8 | 5 → 4 | 358 → 361 | 3 → 4 |
+| GOP 75, 45 s offset | 9/21 → 16/20 | 12 → 4 | 327 → 345 | 9 → 15 |
+| GOP 75, 220 kbit/s | 9/20 → 14/20 | 11 → 6 | 337 → 345 | 9 → 12 |
+| GOP 250, 220 kbit/s | 3/7 → 2/7 | 4 → 5 | 361 → 361 | 3 → 2 |
+| GOP 75, seven B-frames | 14/27 → 22/24 | 13 → 2 | 304 → 330 | 14 → 19 |
+
+All seven 15 s AAC tones were continuous in 20 ms windows. The low-bitrate
+ten-second interval lost one picture. A separate timestamped run of the
+earlier candidate on that clip showed three after the opening picture
+and recorded no early drain. Timing and code placement can affect these
+small counts. Repeating the original AAC and FLAC pair in that order
+gave 40 and 4 UI copies versus 37 and 2 before either change. Including
+the opening picture, the original FLAC file showed five versus three.
+
+Earlier trials allowed the first late picture to initiate recovery.
+With timestamp logging on GOP 75 and its 45 s offset, both showed 16
+pictures including the opening picture. Timestamps increased throughout.
+Median lateness was 54 and 28.5 ms, with maxima of 237 and 209 ms. Waiting
+up to 25 ms between closely spaced pictures to let the UI catch up gave
+14, 8, 4 and 15 UI copies on the four 600 kbit/s cases, and 41 and 43 on
+the two GOP 25 controls. This gave little benefit on the long intervals over the
+guarded version and added presentation delay. Even after these gains most
+pictures are lost on difficult footage. Useful frames still cluster close
+to the keys, and overload recovery can leave visible block edges.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
