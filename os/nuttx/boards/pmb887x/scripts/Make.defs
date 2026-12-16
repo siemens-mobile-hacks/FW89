@@ -37,6 +37,10 @@ CXXFLAGS := $(ARCHCXXFLAGS) $(ARCHOPTIMIZATION) $(ARCHCPUFLAGS) $(ARCHXXINCLUDES
 CPPFLAGS := $(ARCHINCLUDES) $(ARCHDEFINES) $(EXTRAFLAGS)
 AFLAGS := $(CFLAGS) -D__ASSEMBLY__
 
+# Every clock_gettime converts signed 64-bit scheduler ticks. At -O2 GCC
+# uses a multiply by a reciprocal instead of calling __aeabi_ldivmod.
+clock_systime_timespec$(OBJEXT): CFLAGS += -O2
+
 # NEWLIB_OPTSPEED hides the separate memset speed switch in Kconfig.
 # Select NuttX's aligned word fills for SGOLD2 without changing other libc files.
 ifneq ($(CONFIG_PMB887X_SGOLD_DIAG),y)

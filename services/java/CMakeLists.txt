@@ -20,6 +20,9 @@ if(FW89_JAVA)
 	target_include_directories(fw89_javad PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc"
 	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include")
 	target_compile_definitions(fw89_javad PRIVATE _POSIX_C_SOURCE=200809L)
+	# currentTimeMillis and the VM scheduler both use this time conversion.
+	# ARM has a long multiply for constant division that Thumb-1 lacks.
+	set_source_files_properties(src/javacall.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")
 	# The VM's interpreter enters a native with a plain "mov pc" (ARMv5 does not switch to
 	# Thumb there), so the natives are ARM code whatever state the image is compiled in; the
 	# rest is reached through normal calls, which interwork.
