@@ -65,10 +65,13 @@ public abstract class Screen extends Displayable {
 	}
 
 	static String clip(String s, Font f, int w) {
-		if (f.stringWidth(s) <= w)
-			return s;
-		while (s.length() > 1 && f.stringWidth(s) > w)
-			s = s.substring(0, s.length() - 1);
+		int end = 0, width = 0;
+		while (end < s.length()) {
+			width += f.charWidth(s.charAt(end));
+			if (width > w)
+				return s.substring(0, Math.max(1, end));
+			end++;
+		}
 		return s;
 	}
 
@@ -76,32 +79,36 @@ public abstract class Screen extends Displayable {
 	   the y after the last line. */
 	static int drawWrapped(Graphics g, String s, int x, int y, int w, int h) {
 		Font f = g.getFont();
-		int start = 0, n = s.length(), bottom = y + h;
-		while (start < n && y + f.getHeight() <= bottom) {
-			int end = start;
-			while (end < n && s.charAt(end) != '\n' &&
-			        f.substringWidth(s, start, end + 1 - start) <= w)
+		int start = 0, n = s.length(), lineHeight = f.getHeight();
+		while (start < n && h >= lineHeight) {
+			int end = start, width = 0, space = -1;
+			while (end < n) {
+				char c = s.charAt(end);
+				if (c == '\n')
+					break;
+				width += f.charWidth(c);
+				if (width > w)
+					break;
+				if (c == ' ')
+					space = end;
 				end++;
+			}
 			int lineEnd = end, next = end;
 			if (end < n && s.charAt(end) == '\n') {
 				next = end + 1;
 			} else if (end < n) {
 				if (end == start) {
-					lineEnd = next = ++end;
-				} else {
-					int brk = end;
-					while (brk > start && s.charAt(brk - 1) != ' ')
-						brk--;
-					if (brk > start) {
-						lineEnd = brk - 1;
-						next = end;
-					}
+					lineEnd = next = end + 1;
+				} else if (space >= start && s.charAt(end) != ' ') {
+					lineEnd = space;
+					next = space + 1;
 				}
 				while (next < n && s.charAt(next) == ' ')
 					next++;
 			}
-			g.drawString(s.substring(start, lineEnd), x, y, Graphics.TOP | Graphics.LEFT);
-			y += f.getHeight();
+			g.drawSubstring(s, start, lineEnd - start, x, y, Graphics.TOP | Graphics.LEFT);
+			y += lineHeight;
+			h -= lineHeight;
 			start = next;
 		}
 		return y;

@@ -22,6 +22,10 @@ public class Gauge extends Item {
 		setValue(initialValue);
 	}
 
+	public boolean isInteractive() {
+		return interactive;
+	}
+
 	public int getMaxValue() {
 		return max == INDEFINITE ? 0 : max;
 	}

@@ -64,6 +64,15 @@ public class Image {
 		}
 	}
 
+	/* Firmware-only artwork is unavailable. */
+	public static javax.microedition.lcdui.Image createImageFromBitmapID(int id) {
+		return null;
+	}
+
+	public static javax.microedition.lcdui.Image getMenuBackgroundImage() {
+		return null;
+	}
+
 	public static javax.microedition.lcdui.Image createImageFromInternalData(String name) {
 		return com.siemens.mp.resource.Resource.getBitmap(name);
 	}

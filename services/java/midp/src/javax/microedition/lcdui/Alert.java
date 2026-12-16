@@ -38,6 +38,10 @@ public class Alert extends Screen {
 		timeout = time < 0 ? FOREVER : time;
 	}
 
+	public int getDefaultTimeout() {
+		return FOREVER;
+	}
+
 	public int getTimeout() {
 		return timeout;
 	}

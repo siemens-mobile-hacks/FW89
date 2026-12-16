@@ -182,6 +182,16 @@ public class RecordStore {
 		}
 	}
 
+	/* FW89 keeps each suite's RMS private, including stores opened for writing. */
+	public void setMode(int authmode, boolean writable) throws RecordStoreException {
+		if (fd < 0)
+			throw new RecordStoreNotOpenException("closed");
+		if (authmode != AUTHMODE_PRIVATE && authmode != AUTHMODE_ANY)
+			throw new IllegalArgumentException();
+		if (authmode == AUTHMODE_ANY)
+			throw new SecurityException("shared RMS unavailable");
+	}
+
 	public void closeRecordStore() throws RecordStoreException {
 		synchronized (OPEN) {
 			OPEN.removeElement(this);

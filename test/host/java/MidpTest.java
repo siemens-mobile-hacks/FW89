@@ -188,6 +188,17 @@ public final class MidpTest {
 			check("font style " + style, styled.getStyle() == style &&
 			        styled.stringWidth("Hello") == w + 5 * (style & 1));
 		}
+		check("wrapped lines", javax.microedition.lcdui.WrapTest.check());
+		StringItem text = new StringItem("label", "hello", StringItem.BUTTON);
+		text.setFont(large);
+		check("string appearance", text.getFont() == large && text.getAppearanceMode() == StringItem.BUTTON);
+		text.setFont(null);
+		check("string font reset", text.getFont() == medium);
+		javax.microedition.lcdui.Alert alert = new javax.microedition.lcdui.Alert("title");
+		int initial = alert.getTimeout();
+		alert.setTimeout(100);
+		check("alert default", alert.getDefaultTimeout() == initial && alert.getTimeout() == 100);
+		check("interactive gauge", new javax.microedition.lcdui.Gauge("label", true, 10, 1).isInteractive());
 		check("font cache", Font.getDefaultFont() == medium && Font.getFont(0, 0, 8) == small);
 	}
 
@@ -783,6 +794,14 @@ public final class MidpTest {
 		}
 		check("missing store throws", threw);
 		RecordStore rs = RecordStore.openRecordStore("test", true);
+		rs.setMode(RecordStore.AUTHMODE_PRIVATE, true);
+		boolean denied = false;
+		try {
+			rs.setMode(RecordStore.AUTHMODE_ANY, false);
+		} catch (SecurityException e) {
+			denied = true;
+		}
+		check("RMS remains private", denied);
 		check("new store", rs.getNumRecords() == 0 && rs.getName().equals("test") &&
 		        rs.getVersion() == 1);
 		check("same store twice", RecordStore.openRecordStore("test", true) == rs);

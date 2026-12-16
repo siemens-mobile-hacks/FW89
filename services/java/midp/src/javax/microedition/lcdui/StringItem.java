@@ -4,6 +4,7 @@ package javax.microedition.lcdui;
 public class StringItem extends Item {
 	String text;
 	int appearance;
+	private Font font;
 
 	public StringItem(String label, String text) {
 		this(label, text, PLAIN);
@@ -28,18 +29,28 @@ public class StringItem extends Item {
 		return appearance;
 	}
 
+	public int getAppearanceMode() {
+		return appearance;
+	}
+
 	public void setFont(Font font) {
+		this.font = font;
+		repaint();
 	}
 
 	public Font getFont() {
-		return Font.getDefaultFont();
+		return font == null ? Font.getDefaultFont() : font;
 	}
 
 	int height(Form form, int w) {
 		Graphics g = Item.dummyGraphics();
 		int h = labelHeight(form, w);
-		if (text != null)
+		if (text != null) {
+			Font old = g.getFont();
+			g.setFont(getFont());
 			h += Screen.drawWrapped(g, text, 0, 0, w - 4, Integer.MAX_VALUE);
+			g.setFont(old);
+		}
 		return h + 2;
 	}
 
@@ -48,7 +59,10 @@ public class StringItem extends Item {
 			y = Screen.drawWrapped(g, label, x, y, w, Integer.MAX_VALUE);
 		if (text != null) {
 			g.setColor(appearance == HYPERLINK ? 0x0000ff : 0);
+			Font old = g.getFont();
+			g.setFont(getFont());
 			Screen.drawWrapped(g, text, x + 4, y, w - 4, Integer.MAX_VALUE);
+			g.setFont(old);
 		}
 	}
 }

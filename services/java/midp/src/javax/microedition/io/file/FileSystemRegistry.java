@@ -12,7 +12,7 @@ import fw89.midp.FileConn;
 public class FileSystemRegistry {
 	private static final Vector listeners = new Vector();
 
-	private FileSystemRegistry() {
+	public FileSystemRegistry() {
 	}
 
 	public static boolean addFileSystemListener(FileSystemListener listener) {
