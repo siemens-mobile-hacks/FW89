@@ -1,0 +1,97 @@
+# Driver status per phone against the stock (2026-12-15)
+
+Per supported phone (EL71, E71, S75, S68) and area: what the stock does, what FW89 does, the
+gap, and how each statement is known. Written at the end of the charging/Bluetooth driver pass;
+the facts are in the pages named in each row, with their addresses. Nothing here was run on
+hardware: every "verified" below means verified from stock code, stock bytes or a stock trace in
+the emulator, and "tested" means an emulator or host test of FW89.
+
+Labels: **stock-verified** (read from the stock's code, bytes or trace, with addresses),
+**inferred** (a conclusion from matching code or a schematic, not read in that phone's stock),
+**open** (not investigated).
+
+## Status
+
+| Area | EL71 | E71 | S75 | S68 |
+|---|---|---|---|---|
+| Charging: state machine, tables | enabled; stock-verified, emulator-tested | enabled; the stock is the EL71's code and tables (charging.md fact 61) | enabled; tables byte-identical, machine the EL71's logic (facts 62, 63); emulator-tested | as the S75 |
+| Charging: request → code → CHARGE_CONTROL | clear, then set (facts 16, 48) | as the EL71 (fact 61) | one write of the value (facts 64–66); emulator-tested | as the S75 (S68v52 A01B57C8) |
+| Charging: PMIC event → charger class, stepped path | stock-verified (facts 7, 8, 45) | as the EL71 | **open** (fact 67): FW89 uses its EL71 implementation | open, as the S75 |
+| Bluetooth: chip, pins, transport | BRF6150 on USART1, H4 115200; hardware-verified (bluetooth.md) | the EL71's sequence; start traced in the stock (board-e71.md fact 8); no emulator model | **the EL71's sequence, inferred**: the stock's own start was never seen (board-s75.md fact 116) | **inferred**, as the S75 (board-s68.md fact 133) |
+| Bluetooth: service, name | `FW89 EL71` | `FW89 E71` | `FW89 S75`; host-tested only | `FW89 S68`; host-tested only |
+| PMIC start-up image by type | stock-verified (pmic.md facts 25–35) | unknown identification: traced (board-e71.md fact 11, fixed); types 0–5: the EL71's, **not checked against the E71 stock** | stock-verified (pmic.md fact 36) | stock-verified (fact 36) |
+| Display controller, panel | stock-verified (display.md; strap's type 3, D102) | the EL71's panel and driver; first hardware run lit the screen (board-e71.md fact 3) | W2182, stock-verified (w2182.md) | L2F50333T; stock-verified (board-s68.md) — **not re-investigated in this pass** |
+| Display backlight | stock sequence (display.md fact 34) | SUPPLY_ENABLE_2 VBOOST sequence, traced (board-e71.md fact 2) | stock sequence with the flash-LED guard (D46) | the EL71's boost gate (board-s68.md facts 52–54) |
+| Keypad backlight (LIGHT_PWM2) | **gap, all four phones**: every stock writes 0x13 with the display's value (pmic-stock-writes.md: 40 at boot on the EL71, S75 and S68; the S75 on at 28 then faded with 0x12; E71v45 0x13 = 40 then 50 at 2.227 and 2.832 s, stock trace); FW89 leaves LIGHT_PWM2 at 0 by design (`hal/src/light/light.c`, its first comment). Not changed. | same | same | same |
+| Other peripherals | not re-investigated | FM radio not implemented (board-e71.md); serial port needs `SERIAL_EN` (EL71 fact 58, not re-checked) | not re-investigated | second flash die on the owner's phone: emulator gap (2026-12-10-s68-flash-second-die.md) |
+
+## Charging and Bluetooth per phone, in one table
+
+| Phone | Stock charging (addresses) | Stock Bluetooth start | FW89 now |
+|---|---|---|---|
+| EL71 | facts 15–51: `PASIC_SetChargeCurrent` A04FB884, the machine A01A694C, rows A01DD108, records A01D938C, profile A01D9580 | traced (bluetooth.md): GPIO 61 ALT1, `CLK32K_EN`, PMIC 0x58 = 02/06, USART1 115200 | charges; Bluetooth works on hardware |
+| E71 | the EL71's code: `PASIC_SetChargeCurrent` A04F60DC, the machine A01A6B08, rows A01E7FE0, records A01E2D54, profile A01E2F48 | traced at 2.41 s (board-e71.md fact 8) | charges (emulator-tested); Bluetooth starts, no controller in the emulator, untried on hardware |
+| S75 | S75v47: `PASIC_SetChargeCurrent` A01F2E14, transfer A0262060, code mapping A01C9A50, rows A041A60C, records A03F7304, profile A03F74F8; the machine's functions by fact 63 | **not seen** (40 s, `--gsm off`): only `pasic_init`'s 0x58 = 02 | charges with the one-write form (emulator-tested); Bluetooth with the EL71's sequence, untested |
+| S68 | S68v52: `PASIC_SetChargeCurrent` A01B57C8, rows A03E2A0C, records A03BD3AC, profile A03BD5A0; the machine's functions by fact 63 | **not seen** (12 s off, 25 s on the cell) | as the S75 |
+
+## What was run (2026-12-15, worktree `drivers`, branch `drivers-charging-bt`)
+
+- `python3 tools/fw89.py build --board <el71|e71|s75|s68> --debug`: all four built (`el71 done in
+  282 s`, `e71 168 s`, `s75 170 s`, `s68 118 s`), with `PATH=/workspace/FW89/.venv/bin:$PATH` and
+  the four `FW89_FULLFLASH_*` set to the clean fullflashes.
+- `python3 scripts/lint.py`: `3058 files, no violations`.
+- Host (`cmake -S test/host -B build/host && ctest`): `hal.test_bluetooth_uart_sgold2-240x320`,
+  `hal.test_bluetooth_uart_sgold2-132x176`, `platform.test_charger_{el71,e71,s75,s68}`,
+  `hal.test_pmic_types_{el71,e71,s75,s68}`, `bluetooth.controller`, `tools.test_ramboot` pass.
+  182 of 189 pass; the seven that fail are not from this pass: `fw89img.board` (the EXIT region's
+  kind), `hal.test_board_match_sgold2-240x320` (expects `none` for the E71's 0089:887E that
+  `boards/e71.toml` accepts since 8d273612), `ui.hello.el71`, `ui.pictures.el71`,
+  `ui.hello.s75`, `ui.pictures.s75` (screenshot goldens). All seven fail on unchanged files.
+- Emulator (`PMB887X_EMU=/workspace/pmb887x-emu-bt/build/pmb887x-emu`):
+  `test/emu/charge_test.py --no-build` PASS on el71, e71, s75, s68 (EL71 and E71:
+  CHARGE_CONTROL writes `0x0, 0x0` for code 5 and `0x0, 0x83` for code 4; S75 and S68: `0x0`
+  and `0x83`); `test/emu/power_test.py --no-build` PASS on el71, s75, s68 (the E71 is not one of
+  its boards). Stock traces: S75v52 40 s, S68v52 12 s and 25 s, E71v45 4 s
+  (`--trace-io USART1,PMIC,GPIO,CGU --trace-time`).
+- Not run: `test/emu/bluetooth_test.py` (needs BlueZ `btvirt`), the full `scripts/check.sh`, any
+  hardware.
+
+## Remaining work
+
+1. **S75 and S68, the two undecoded paths (charging.md fact 67):** decode
+   `acc_phy_power_pmic_event` (S75v47 A01C95F8) and the message layout of
+   `acc_phy_power_on_message` (A01C9718) for the PMIC event → accessory state → charger class
+   path (facts 7, 8, 45 on the EL71), and the stepped path (S75v47 A01FF48C, S68v52 A01C45C4).
+   A Ghidra program with these functions analysed is needed (the S75v47 project has none there;
+   this pass read them as objdump disassembly of the raw bytes). If a difference turns up,
+   `services/powerd/src/charge.c` or `platform/power/charger.c` changes for those phones.
+2. **A stock trace with a charger** for the S75 and S68, to see the one write of fact 66 on the
+   bus (needs the emulator's charger model, emu-gaps/2026-12-14-charging-supervision.md).
+3. **The S75's and S68's Bluetooth start in the stock:** find what makes their stock start the
+   controller (a setting in its FFS, a menu, an accessory), trace it (`--trace-io
+   USART1,PMIC,GPIO,CGU`), and compare with the EL71's sequence FW89 uses; in particular the
+   IrDA transceiver's `IR_SEL` (GPIO 55) on the S75. Needs the emulator's BRF6150 for these
+   boards too ([emu gap](../emu-gaps/2026-12-15-s75-s68-no-brf6150.md)).
+4. **The E71's PMIC image for types 0–5:** `boards/e71.toml` holds the EL71's values, unchecked
+   against the E71v45 stock (its `pasic_init` A04F4D5C, `pasic_init_registers` A057B9F0, the
+   identification decode in the completion A057C26C). The emulator's E71 answers an unknown
+   identification only.
+5. **Keypad backlight on every phone:** the stock drives LIGHT_PWM2 with the display's value;
+   `hal_light_display()` would write 0x13 with 0x12, and the on/off sequences and the light tests
+   (host `hal.test_light_*`, the emulator's brightness checks) with it.
+6. **Per-phone charging parameters in the board overlays** (T3.5c, deliverable 3): the table
+   `charge_stock[]` in `platform/power/charger.c` belongs in `boards/<b>.toml`.
+7. **On hardware, with the owner (D98, "First charge on hardware"):** a first attended charge on
+   the E71, S75 and S68; Bluetooth on the E71, S75 and S68.
+8. **Not investigated in this pass:** display controller and panel init, memory card, USB,
+   serial, FM, vibra and the S68's second flash die beyond what their pages already say.
+
+## On-disk material (not committed)
+
+In the worktree `/workspace/FW89-wt/drivers/tmp/gh/`: `java/Facts.java` (the read-only query
+script: `funcs`, `decomp`, `disasm`, `bytes`, `xrefs`, `find`), `run.sh` (a separate headless
+Ghidra against a project copy, `-noanalysis -readOnly`), `proj/S75v47` and `proj/S75-w2182diag`
+(copies of the two small projects), `ff_find.py`, `elf_match.py`, `locate.py`, `arm_scan.py`,
+`arm_xref.py`, `thr.py`, `dis.sh` (raw-byte searches and objdump disassembly of the stocks),
+`ref.json`, `ref2.json` (the EL71 reference functions' bytes). Stock traces:
+`build/run/stock-s75-bt`, `stock-s68-bt`, `stock-e71-pmic` (`trace.log` each).
