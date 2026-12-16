@@ -246,6 +246,9 @@ def check_charge_mode(phone, failures):
 
 
 def check_shutdown_charging(phone, failures):
+    if not phone.wait(rb'ui: shown home keys ', 0, 30):
+        failures.append('offline: home screen did not appear')
+        return
     start = len(phone.log())
     phone.key('end', 120)
     if not phone.wait(rb'ui: shown home\+sheet', start, 20):
