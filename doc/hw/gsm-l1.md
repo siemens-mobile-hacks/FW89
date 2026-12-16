@@ -476,3 +476,31 @@ four-position schedule at the next first position. This permits
 dropping the unused tail of a page without losing the next first
 block. Nonzero counts can suppress entire later pages and require
 additional handling.
+
+## Idle neighbour ranking on EL71
+
+Ghidra, EL71 v45, 2026-12-16. These are the ordinary idle selection
+paths. The packet branch at A0E39F1C also dispatches to A0EFB724.
+
+* A0DAD2C6 stores the signed reselection offset in dB at cell offset
+  0x15, ten times the temporary offset at 0x17 and penalty time at
+  0x1B. A0DAD38E `rr_cell_normalize_penalty` maps 70 to 255.
+  Penalty 31 clears the temporary term and negates the signed offset.
+* A0DAC56A `rr_cell_calculate_c1` subtracts the positive part of
+  allowed transmit power minus handset power from the reception margin.
+  A0DAC5F0 `rr_cell_calculate_c2` preserves C1 in r0 and stores C2
+  through r1's original destination. C2 adds the signed offset and
+  subtracts the temporary term only while age at 0x20 is strictly
+  below 20 times (penalty time + 1).
+* A0DAFCAE clears age on insertion into the monitored set. A0DAFD0E
+  clears it on removal. A0DB0528 sets the serving age to 620.
+  A0DAF416 `rr_update_cell_ages` accounts for each elapsed 216-frame interval. A0DAF4CC
+  `rr_cell_age_tick` saturates the age at 620 and decrements a separate
+  positive holdoff at 0x1E.
+* A0DB0342 `rr_cell_compare_candidate` requires C1 above zero. It checks the holdoff and compares
+  C2 against the best score with an adjustment when the LAC at 0x22
+  changes. A0E39E34 `rr_idle_rank_neighbours` clears byte 0x18 when the candidate fails and
+  increments it on successive wins. A0E39F48 passes the larger of
+  four and the integer quotient of 25 by the paging period (2 to 9,
+  default 3). A0FBC694 divides r1 by r0. FW89 counts fresh measurement
+  sets. Their cadence relative to stock still needs a two-signal test.
