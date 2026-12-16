@@ -445,7 +445,7 @@ public class Display {
 		}
 	}
 
-	/* Write an opaque rectangle to both snapshots in one pass. A window
+	/* Write an opaque rectangle to both snapshots in one call. A window
 	   change still needs flushLocked to repaint the entire new window. */
 	public boolean flushGame(Image image, int x, int y, int w, int h) {
 		return !image.alpha && image.w == cw && image.h == ch &&

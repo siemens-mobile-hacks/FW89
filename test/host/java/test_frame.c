@@ -143,6 +143,18 @@ int main(void) {
 	CHECK_INT(snapshot[7], 100);
 	CHECK_INT(view[16], 8);
 	CHECK_INT(snapshot[9], 8);
+
+	/* The last three rows form two eight-pixel blocks plus a tail.
+	   The two snapshots have different contents in the untouched row. */
+	CHECK_INT(java_frame_window(0, 0, 6, 4), 0);
+	CHECK(java_frame_game(page, snapshot, 24, 24, 6, 0, 1, 6, 3));
+	take(11, 0, 0, 6, 4);
+	for (int i = 6; i < 24; i++) {
+		CHECK_INT(snapshot[i], page[i]);
+		CHECK_INT(view[i], page[i]);
+	}
+	CHECK_INT(snapshot[0], 99);
+	CHECK_INT(view[0], 0);
 	java_frame_ended();
 	CHECK_INT(java_frame_size(&w, &h), 0);
 	java_frame_close();

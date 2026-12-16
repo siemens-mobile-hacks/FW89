@@ -242,19 +242,12 @@ static inline void copy_pixels(uint32_t *dst, const int *src, int n) {
 		*dst++ = (uint32_t)*src++;
 }
 
-/* Inlining this loop into the rectangle checks split the ARM block transfers. */
+/* Keep each destination sequential. Two short block-copy loops beat
+ * interleaved stores to the Java screen and UI frame on the EL71.
+ * Both copies finish inside the same synchronous native flush. */
 static __attribute__((noinline)) void game_pixels(const int *src, int *screen, uint32_t *dst, int n) {
-	/* One aligned ARM block load feeds both stores. A larger block spills to the stack. */
-	typedef uint32_t pixels4 __attribute__((vector_size(16), aligned(4)));
-	int i = 0;
-	for (; i <= n - 4; i += 4) {
-		pixels4 block;
-		__builtin_memcpy(&block, __builtin_assume_aligned(src + i, 4), sizeof(block));
-		__builtin_memcpy(__builtin_assume_aligned(screen + i, 4), &block, sizeof(block));
-		__builtin_memcpy(__builtin_assume_aligned(dst + i, 4), &block, sizeof(block));
-	}
-	for (; i < n; i++)
-		dst[i] = (uint32_t)(screen[i] = src[i]);
+	copy_pixels((uint32_t *)screen, src, n);
+	copy_pixels(dst, src, n);
 }
 
 bool java_frame_game(const int *src, int *screen, int count, int capacity, int stride,
