@@ -86,6 +86,7 @@ foreach(board el71 s75)
 
 	set(name test_display_${board})
 	add_executable(${name} test_display.c "${FW89_ROOT}/platform/display/display.c"
+		"${FW89_ROOT}/platform/display/s75_panels.c"
 		"${FW89_ROOT}/platform/display/panel_detect.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -94,6 +95,10 @@ foreach(board el71 s75)
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
+	if(board STREQUAL "s75")
+		add_test(NAME platform.${name}_pcf8882 COMMAND ${name} pcf8882)
+		add_test(NAME platform.${name}_lr38826a COMMAND ${name} lr38826a)
+	endif()
 	if(board STREQUAL "el71")
 		add_test(NAME platform.${name}_pd161971a COMMAND ${name} pd161971a)
 		set(name test_pd161971a)

@@ -46,6 +46,8 @@ int hal_dif_vd_loopback(void);
 
 /* The panel's reset line (DIF_RESET1): true holds the panel in reset. */
 void hal_dif_panel_reset(bool active);
+/* LR38826A uses CD high for pixels. Set only at panel initialization with the bus idle. */
+void hal_dif_pixel_cd_high(bool high);
 
 /*
  * A panel's own write timing (LCDTIM1, LCDTIM2) instead of the board's, from now on and after

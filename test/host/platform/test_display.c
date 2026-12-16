@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Exercise the display's blocking flushes using a DMA completion we can delay. */
 #include <errno.h>
+#include <string.h>
 
 #include <board.h>
 
@@ -19,6 +20,32 @@ static void *callback_arg;
 static unsigned posts;
 static enum { STUCK, LATE, NORMAL } behavior;
 static uint32_t pixel;
+static bool cd_high, fail_io;
+static unsigned light, prefill, cleared, events;
+static uint16_t trace[256];
+
+void hal_dif_pixel_cd_high(bool high) { cd_high = high; }
+
+static int record(bool cd, const uint8_t *data, size_t n) {
+	if (fail_io)
+		return -EIO;
+	if (n == 132 * 3) {
+		CHECK(cd == cd_high);
+		for (size_t i = 0; i < n; i++)
+			CHECK_INT(data[i], cd_high ? 0 : 255);
+		prefill++;
+		return 0;
+	}
+	for (size_t i = 0; i < n; i++) {
+		if (events >= 256)
+			return -ENOSPC;
+		trace[events++] = (cd ? 0x100 : 0) | data[i];
+	}
+	return 0;
+}
+
+int hal_dif_write_cmd(const uint8_t *data, size_t n) { return record(true, data, n); }
+int hal_dif_write_data(const uint8_t *data, size_t n) { return record(false, data, n); }
 
 static void complete(int status) {
 	hal_dif_done_fn done = callback;
@@ -104,14 +131,14 @@ const struct panel panel_pd161971a = {.name = "pd161971a", .width = 2, .height =
         .init = hal_dif_init, .set_mode = mode, .set_window = window, .write = panel_write_pixels};
 
 void *hal_dma_alloc(size_t size) {
-	static uint32_t buf[16];
+	static uint32_t buf[132 * 8];
 	CHECK(size <= sizeof(buf));
 	return size <= sizeof(buf) ? buf : NULL;
 }
 
 int hal_dif_write_pixels(const uint16_t *px, size_t n) {
 	(void)px;
-	(void)n;
+	cleared += n;
 	return 0;
 }
 
@@ -120,7 +147,7 @@ static int strap = 7;
 int hal_dif_panel_strap(void) { return strap; }
 int hal_dif_vd_loopback(void) { return 0; }
 void hal_dif_panel_reset(bool active) { (void)active; }
-int hal_light_display(unsigned int pwm) { (void)pwm; return 0; }
+int hal_light_display(unsigned int pwm) { light = pwm; return 0; }
 int hal_light_init(void) { return 0; }
 int hal_light_boost_off(void) { return 0; }
 int blit_init(void) { return 0; }
@@ -158,16 +185,56 @@ static int pd161971a(void) {
 	return check_result("display pd161971a");
 }
 
+static int s75_panel(const char *name) {
+	struct display_info info;
+	bool sharp = !strcmp(name, "lr38826a");
+	strap = sharp ? 2 : 4;
+	fail_io = true;
+	CHECK_INT(display_init(), -EIO);
+	CHECK_INT(display_backlight_set(5), -ENODEV);
+	CHECK_INT(light, 0);
+	fail_io = false;
+	CHECK_INT(display_init(), 0);
+	display_get_info(&info);
+	CHECK_STR(info.panel, name);
+	CHECK_STR(info.detected, name);
+	CHECK_INT(cd_high, sharp);
+	CHECK_INT(prefill, 176);
+	CHECK_INT(cleared, 132 * 176);
+	static const uint16_t start_pcf[] = {0x12c, 0x126, 4, 0x111, 0x129, 0x13a, 5};
+	static const uint16_t start_lr[] = {0xfd, 0xfd, 0xfd, 0xfd, 0xef, 0, 1, 0x10, 1, 0};
+	CHECK_INT(memcmp(trace, sharp ? start_lr : start_pcf,
+	                  sharp ? sizeof(start_lr) : sizeof(start_pcf)), 0);
+	CHECK_INT(display_backlight_set(5), 0);
+	CHECK_INT(light, 64);
+	events = 0;
+	CHECK_INT(display_sleep(true), 0);
+	CHECK_INT(trace[0], sharp ? 0xef : 0x128);
+	CHECK_INT(trace[events - 1], sharp ? 0 : 0x110);
+	events = 0;
+	CHECK_INT(display_sleep(false), 0);
+	CHECK_INT(trace[0], sharp ? 0xef : 0x111);
+	static const uint16_t pcf[] = {0x13a, 5, 0x12a, 3, 4, 0x12b, 7, 7, 0x12c};
+	static const uint16_t lr[] = {0xef, 0, 0x10, 0x0c, 0x7e, 0x8d, 0xef, 0, 0x12, 3,
+	                              0x15, 4, 0x13, 7, 0x16, 7, 0x14, 3, 0x17, 7};
+	events = 0;
+	behavior = NORMAL;
+	CHECK_INT(display_flush(3, 7, 4, 7, (const uint16_t *)&pixel), 0);
+	CHECK_INT(events * sizeof(trace[0]), sharp ? sizeof(lr) : sizeof(pcf));
+	CHECK_INT(memcmp(trace, sharp ? lr : pcf, sharp ? sizeof(lr) : sizeof(pcf)), 0);
+	return check_result(name);
+}
+
 int main(int argc, char **argv) {
 	struct display_info info;
 
-	(void)argv;
 	if (argc > 1)
-		return pd161971a();
+		return fw89_board_is(FW89_PHONE_S75) ? s75_panel(argv[1]) : pd161971a();
 
-	/* EL71: CS1 follows CD (an L5F30007T); S75: a = 0, b = 1 (the LR38826A). No driver. */
-	strap = 0x02;
-	CHECK_INT(display_init(), -ENODEV);
+	if (fw89_board_is(FW89_PHONE_EL71)) {
+		strap = 0x02;
+		CHECK_INT(display_init(), -ENODEV);
+	}
 	strap = 7;
 	CHECK_INT(display_init(), 0);
 	display_get_info(&info);
