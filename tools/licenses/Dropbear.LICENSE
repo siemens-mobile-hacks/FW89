@@ -1,5 +1,5 @@
 Dropbear contains a number of components from different sources, hence there
-are a few licenses and authors involved. All licenses are fairly 
+are a few licenses and authors involved. All licenses are fairly
 non-restrictive.
 
 
@@ -37,7 +37,7 @@ libtomcrypt/LICENSE and libtommath/LICENSE.
 
 =====
 
-sshpty.c is taken from OpenSSH 3.5p1, 
+sshpty.c is taken from OpenSSH 3.5p1,
   Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
                      All rights reserved
  "As far as I am concerned, the code I have written for this software
@@ -138,7 +138,7 @@ Tom St Denis
             DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
    TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
 
-  0. You just DO WHAT THE FUCK YOU WANT TO. 
+  0. You just DO WHAT THE FUCK YOU WANT TO.
 
 [/LICENSE #2]
                           The LibTom license

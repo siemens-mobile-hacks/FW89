@@ -70,6 +70,7 @@ shot network
 wait 1200
 shot connected
 key up
+key up
 key center
 expect settings/bt-pin
 type 123456789012
@@ -79,6 +80,7 @@ expect settings/bluetooth
 shot ssh-on
 key center
 shot ssh-off
+key down
 key down
 key center
 shot disconnecting
