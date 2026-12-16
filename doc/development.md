@@ -1462,31 +1462,45 @@ buffers stay outside the ZIP. Never write the firmware .img as one buffer.
 Use the extracted README and generated field table.
 
 `python3 tools/kit.py --flasher-only` loads the environment and the local
-`../FW89-hw/kit.env` defaults, builds the release images and refreshes only the flash installs in
+`../FW89-hw/kit.env` defaults, builds the selected images and refreshes only the flash installs in
 `../FW89-hw/flasher/` (see "The hardware kit" below). Verify each from its folder with
 `sha256sum -c SHA256SUMS`.
 
 ### The hardware kit
 
 `tools/kit.py` rebuilds every image the owner uses in one go, from a committed tree, into the kit
-folder (default `../FW89-hw`). Every phone (EL71, E71, S75, S68, S66) gets three variations:
+folder (default `../FW89-hw`). The default run updates RAM, flash and emulator files for all supported phones.
 - **RAM boot:** `<board>/fw89-<board>-debug.bin` (S68: also `fw89-s68-cs2.bin`; S66: the release
   application payload `s66/fw89-s66-app.bin`).
-- **Memory card:** `sdcard/<board>/fw89.img`, the same payload, keeping the image it replaces as
+- **Optional memory card** (`--sdcard`) writes `sdcard/<board>/fw89.img`, the same payload, keeping the image it replaces as
   `fw89-previous.img`. Only the EL71 and S75 have the stock patch that boots it (`vkp/`).
-- **Flash,** per image and release, unzipped, in `flasher/<image>/`. A shared image's install is
+- **Flash** files go in `flasher/<image>/`. EL71/E71 and S75/S68 use the same debug images as the emulator. Pass `--release` for release flash installs. S66 always uses release. A shared image's install is
   the image itself, `FW89_<PHONES>_From_0008.bin`, written at 0x80000 and nothing else: built
   with `kit.env`'s bases, it embeds every phone's stock resources (`tools/embedded_audio.py`;
   the DSP startup stream goes into every variation, RAM payloads too, `tools/dsp_bundle.py`). The
   S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`).
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
-The boards build three at a time; the release flash builds run beside the tests. The tests are
-the RAM-boot test on the EL71, S75 and S68, the card-boot test on the EL71 and S75 and the S66
-full image, all in parallel, retrying a failure once alone. Only the boards that passed are
-installed, and the flash installs only when all did. It also recomputes the kit's `SHA256SUMS`
-and writes `BUILD.txt`.
-- **Options** include `--board B` to limit the run and `--quick` to skip the tests.
+Up to three builds run at once. The kit builds each shared debug image once. The emulator
+tests cover RAM boot on EL71, S75 and S68, card boot on EL71 and S75 with `--sdcard`, and
+the S66 full image. A failure is retried once alone. The kit installs passing boards and
+publishes flash files only if all selected boards passed. It updates checksums and writes
+`BUILD.txt`.
+
+- `--quick` skips emulator tests. It checks the NuttX export against the source and
+  configuration inputs, submodule revisions, compiler and saved output hashes. It reuses
+  phoneME VMs that pass `--check-prebuilt` and shares the MIDP JAR when the Java sources,
+  fonts, tools and CLDC class contents match. It still runs Ninja, which tracks changes
+  to sources, CMake files and file lists. Firmware checks and packaging still run.
+- To force one export to rebuild, remove its generated `build/<target>/nuttx-*/export.json`.
+  A regular full kit run without `--quick` runs the export, Java and CMake configuration
+  steps unconditionally. For a clean build of a specific target, use `tools/fw89.py build`
+  with `--fresh` and the corresponding board and build options.
+- `--board el71` limits a run to one phone and its shared flash image. Repeat for more phones.
+- `--ram-only` and `--emu-only` are quick updates for one kind of output. The former includes
+  the loader and accepts `--sdcard`. S66 has no kit emulator image.
+- `--flasher-only` updates just the install files. Use `--flasher-only --release` for the
+  previous release-only behaviour.
 - **Serial loader.** The kit tests full RAM images through the staged ram89 uploader using
   `FW89_RAM_LOADER`. To update only the uploader and board launchers in an existing kit, run
   `python3 tools/kit.py --kit ../FW89-hw --loader-only`. This skips image builds and testing.
