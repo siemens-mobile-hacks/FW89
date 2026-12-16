@@ -1299,6 +1299,27 @@ interrupt and copy costs made this path more expensive in video playback,
 so it remains opt-in. The separate interpolation filter was added after
 this comparison.
 
+**Grouped FLAC commands.** After 02c1d7ce the DSP handles multiple
+slices per wakeup. EL71 debug with memory timing and stereo headset,
+same video encoder settings as above, GOP 12 and no B frames. Six
+nine-second MKVs covered 16 kHz mono and 44.1 kHz stereo at 15 and
+30 fps, 48 kHz stereo at 15 fps and 44.1 kHz stereo with additional
+frequency-modulated tones at 25 fps. Both paths allowed automatic
+DSP resampling. One pass started with the forced decoder, the other
+reversed both the player order and the file order.
+
+| Six clips | Active ARM ms, default → forced | UI pictures | Skipped packets | Decoded but dropped | FLAC frames on DSP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First pass | 40,912 → 45,861 | 1,084 → 1,097 | 0 → 30 | 20 → 14 | 598 of 605 |
+| Reverse | 41,045 → 46,162 | 1,096 → 1,101 | 0 → 30 | 15 → 15 | 588 of 605 |
+
+Forced FLAC took more active ARM time on every clip, even though a
+few more pictures reached the display in total. Each 440 Hz tone and
+each stereo 660 Hz tone spanned 9.00–9.04 seconds of continuous
+20 ms windows, and no PCM underruns were counted in 24 plays. Keep
+FFmpeg FLAC as the video default. The DSP continues to serve the
+interpolation filter where applicable.
+
 **MPEG-4 Part 2 block decoding.** On ARM build just
 `libavcodec/mpeg4videodec.c` at `-O2` in addition to the existing FFmpeg
 exceptions. This adds 9,344 linked text bytes on both EL71 and S75 debug
