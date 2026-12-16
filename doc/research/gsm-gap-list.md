@@ -66,6 +66,80 @@ Each one starts the network itself and must run alone (the network's ports are f
 | 33 | **GPRS does not attach on an A5/1 network.** With `--a5 1` the SGSN's and the phone's GPRS ciphering (GEA) meet and every attach attempt times out (T3310, four attempts), the stack reports `Attach rejected, cause=20 (MAC failure)`, and the failure's recovery aborted a ciphered call that was 11 s old (MM cause 47). On the A5/0 networks attach works. The stock phones' GPRS on that network: emulator-gsm.md §3 says attach works with the patched SGSN. Not traced: whether the network ciphers the PDCH, what FW89's GMM answers, or whether the A5 key state of the DSP leaks into the packet channel | `third_party/siegsm/third_party/osmocom` GMM, `platform/gsm-l1/l1_pdch.c` | open |
 | 27 | `l1_dsp_mon_level()` returns the raw value for negative readings and `>> 2` otherwise; the stock's `l1mon_convert_result_batch` A0A74546 maps 0xFF80 to 0 and shifts non-negative values by 2, and leaves negatives as they are (so the two agree); noted because the comment in `l1_dsp.c` says "quarter dB" for both | `l1_dsp.c` (`l1_dsp_mon_level()`) | no change (agrees) |
 
+## A gap found on merged main: the second SMS of gsmnet_sms.py (2026-12-16)
+
+Worktree `FW89-wt/sms`, branch `gsm-sms-fix`, main 4283f3d6. On merged main `gsmnet_sms.py`
+(A5/0) failed in a verification run twice, although it had passed on `gsm-coverage`.
+
+| # | Gap | Where | Done means | State |
+|---|---|---|---|---|
+| 34 | **Leaving idle while a neighbour cell is searched.** The cell selection process searches a neighbour cell a moment after it has selected a cell. If RR's request for a connection (`EVENT_LEAVE_IDLE`: a mobile-originated SMS, a call) comes while that search is in flight, `gsm322_c_conn_mode_1()` puts `cs->arfcn` back on the serving cell but cannot sync (`gsm322_sync_to_cell()` returns: a sync is pending), and the neighbour's result is then handled as the serving cell's: a failed search is retried on the serving cell with `cs->neighbour` still set, a found one goes back to it the same way. Nothing clears `cs->neighbour` in connected mode, so `gsm48_rr_rx_imm_ass()` ("IMMEDIATE ASSIGNMENT ignored, we are have not proper selected the serving cell") throws away the network's answer to the RACH the layer 1 sent once back on the cell; T3126 fires and MM aborts with cause 47 (the SMS: state 3, error 21) | `third_party/siegsm/third_party/osmocom/patches/mobile-leave-idle-neighbour.patch` against `osmocom-bb/src/host/layer23/src/mobile/gsm322.c` 3604-3631 (`gsm322_c_conn_mode_1`), 2946-2955 (the retry), 3407-3412 of `gsm48_rr.c`; the lines are the fetched tree's | The neighbour is given up when idle is left during its search (marked not synced, `cs->neighbour` cleared), both results return the layer 1 to the serving cell, and the assignment is taken | **fixed**: host test `osmocom.cs_leave_idle` (`test/host/osmocom/test_cs_leave_idle.c`, fails on the first check without the patch); `gsmnet_sms.py` 6 of 6 under the load that failed before (table below) |
+
+**Verified.** The failure on main's images, same signature each time: the first text arrives; the
+second (s75 → el71) is sent, `telephony: rach fn 9398` (9400, 9454 in other runs), no
+`RR_EST_CNF`, five seconds later `RR_REL_IND ... Aborting connection with cause 47` and
+`sms: id=2 state=3 error=21`. The network did answer: the BSC's log ends with
+`lchan(0-0-0-CCCH_SDCCH4-0){WAIT_RLL_RTP_ESTABLISH}: (type=SDCCH) lchan allocation failed ...
+Timeout (rll_ready=no)` (present in each failing run's `bsc.log`, in none of the passing ones).
+A run with RR and the cell selection at info (a temporary change of the telephony app's `-d`
+mask and a temporary trace in `src/l1.c`, both removed again) shows the mechanism, with the
+S75 camped on ARFCN 517:
+
+```
+DCS INFO Sync to ARFCN=512(DCS) rxlev=<=-110 (No sysinfo yet, ccch mode NONE)   fn 9207: neighbour
+fw89 sms send 1000
+DRR INFO (ms 1) Message 'RR_EST_REQ' received in state idle (sapi 0)
+DCS INFO Event 'EVENT_LEAVE_IDLE' for Cell selection in state 'C3 camped normally'
+DCS INFO new state 'C3 camped normally' -> 'connected mode 1'
+DCS INFO Going to camping (normal) ARFCN 517(DCS).
+DCS INFO Sync to ARFCN=517(DCS), but there is a sync already pending
+DRR INFO new state idle -> connection pending
+DCS INFO Channel sync error, try again                                  fn 9238: the neighbour's result
+DCS INFO Sync to ARFCN=517(DCS) rxlev=-67 (Sysinfo, ccch mode COMB)     ... retried on the serving cell
+DCS INFO Channel synched. (ARFCN=517(DCS), snr=0, BSIC=0)
+telephony: rach fn 9454
+telephony: cell fn 9492 i crc 0 2d 06 3f 03 20 02 05 f8                  IMMEDIATE ASSIGNMENT, our RA
+DRR INFO IMMEDIATE ASSIGNMENT ignored, we are have not proper selected the serving cell.
+DRR INFO timer T3126 has fired
+```
+
+So the RACH is on the right frame and the burst is good (the BTS decoded RA 0xf8 and assigned a
+channel); A5/0 is not involved; the failure is that the assignment is discarded. The layer 1
+keeps the RACH request queued while it searches the neighbour and sends it when back on the
+serving cell (`l1_sched.c` `GSM_L1_RACH_REQ`, camp mode only), which is why the RACH appears
+hundreds of frames after `sms send` in the failing runs and at once in the passing ones.
+
+| Images | Conditions | `gsmnet_sms.py` |
+|---|---|---|
+| main's (`17e0f4d2`, debug) | alone on the host | PASS 9 of 9 (one more with 24 busy processes: PASS) |
+| main's | emulators and network pinned to six CPUs (`taskset -c 0-5`) | PASS 2, FAIL 1 |
+| main with the trace | pinned, six busy processes | FAIL 2 of 2 |
+| the fix | pinned, six busy processes | PASS 6 of 6 |
+
+Command of the last row: `LOAD=6 EL71=<fixed el71 flash> S75=<fixed s75 flash> taskset -c 0-5`
+over `gsmnet_sms.py --el71 ... --s75 ...` (a loop script outside the tree). The verification run
+that failed 2 of 2 was `scripts/check.sh`'s `--alone` row on a host with other builds.
+
+With the fixed images, once each, in the worktree: `gsmnet_call.py` PASS, `gsmnet_pair.py` PASS,
+`gsmnet_cipher.py` PASS (A5/1); the host tests `osmocom.*` pass (7), among them the new one.
+Not run: `gsm-l1/run.py` (the worktree has no bare build; the patch is layer23's and does not
+touch layer 1), `gsmnet_release.py`, a second run of the three.
+
+**Not established.** Which commit made it likelier: the GSM pass (`311ca45`, `0287286`) and the
+cell monitor (`dffea99`) were not compared by running, because siegsm `dffea99` does not build on
+main (`os/nuttx/arch/pmb887x/Make.defs` lists `l1_modu_cal.c`, which `311ca45` added), and the
+SRT, drivers and build-fix merges do not touch this code. The code that fails is layer23's,
+unpatched by any of them; what a merge may have changed is only the timing (in the traced run the
+search of the empty neighbour ARFCN ends 31 frames after it began). 1 of 3 against 9 of 9 says
+the window is host-timing dependent; it does not say a merge opened it. The earlier "a phone that
+accesses in that window gets no Immediate Assignment" of the network-flakiness paragraph above
+may be this gap as well as a BTS restart; not re-examined.
+
+**Still open around it.** The same race in `gsm322_c_conn_mode_2()` (any cell, limited service) is
+left as upstream has it. A mobile-terminated request that arrives just before a neighbour search
+begins was not traced. The window itself (a neighbour search right after the cell selection) is
+upstream's behaviour and stays; with the patch its cost is the search's duration on the neighbour.
+
 ## Stock coverage audit (2026-12-15)
 
 What the stock EL71 does, whether FW89 does it, and how it is tested. "Stock" is EL71v45 in Ghidra
@@ -91,7 +165,7 @@ from doc/research/emulator-gsm.md §"What the stock phones do".
 | Modulator set-up from EELITE 65, per band | yes | yes since this pass | host test, `gsm-l1` | 20 fixed |
 | Frequency hopping, an assignment on another carrier than the BCCH's | yes | no (refused / the BCCH carrier) | – | 3 (most networks put TCHs elsewhere: service-breaking) |
 | Neighbour measurements: BSIC decode, SCH of neighbours, RXQUAL | yes | level only | – | 7 |
-| Cell selection and reselection (C1/C2, HCS), PLMN selection, forbidden lists | yes | Osmocom layer23's (not read against the stock) | two cells (`gsmnet_pair.py` camps each) | not audited against the stock |
+| Cell selection and reselection (C1/C2, HCS), PLMN selection, forbidden lists | yes | Osmocom layer23's (not read against the stock) | two cells (`gsmnet_pair.py` camps each) | not audited against the stock; 34 fixed |
 | Location update, TMSI, IMSI detach at power-off | yes | LU and TMSI yes (ciphered too); IMSI detach not checked in this pass | `gsmnet_*` | new 29 (unchecked) |
 | Authentication (RUN GSM ALGORITHM, XOR and COMP128), ciphering key request | yes | yes (virtual SIM) | `gsmnet_cipher.py` | |
 | Classmark (classmark change on the SACCH, band support) | yes | layer23's defaults; EELITE 299's band mask not read (absent on EL71) | – | new 30 (unchecked) |
@@ -210,6 +284,7 @@ ciphering's alone; the lost second ciphered block is, it came in every A5/1 run.
 | 17 | open | |
 | 18 | open | |
 | 19 | blocked | emulator gap (stock phones); FW89's own reports untested on hardware |
+| 34 | **fixed** | Patch of layer23's cell selection and a host test; `gsmnet_sms.py` 6 of 6 under the load that failed before (§A gap found on merged main) |
 
 ## Results of the second pass (2026-12-15, worktree `FW89-wt/gsm-coverage`, main 1fb8c038 plus the changes above)
 
