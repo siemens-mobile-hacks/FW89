@@ -76,8 +76,32 @@ number through A0CE605A and A09375D4, unpacks the number and compares
 the whole result at A09C1E32 with the digits 112 at A09C20D0. A match
 sets bit 3 at A8EB7A0A and bit 16 at A8EB829C, clears A8EB7A14 and
 calls A0CE58D0 with zero. Both paths notify 0x4211 with 0x6023.
-This establishes a special case for 112. It leaves the full list and
-the conditions for limited service unresolved.
+This is the special case for 112.
+
+The general EL71 v45 path is `ccala_classify_emergency_setup` at
+A09C1E8A. It unpacks the dialled number and at A09C1EB4 calls
+`ccala_match_emergency_number` (A09C19E2) with the exact-match flag
+set. A09C1978 `ccala_match_default_emergency` compares the entire
+decoded number and copies the fourth byte as the service category.
+It has a separate prefix mode for other callers.
+
+* A0CCB09E reads state A8E00A0B. For 0, 1, 2, 14 and 15 the eight
+  entries at A0C52945 decode to 000, 08, 110, 112, 118, 119, 911 and
+  999. This branch bypasses the SIM list. Mapping these states to
+  FW89 registration and PIN states remains unverified.
+* Other states use the two records at A0C52934 (112 and 911), then
+  check bit 10 of A8EA496C. When set, A0CEA1A6 and A0CEA794 supply
+  the buffer and length for SIM file index 30. The table at A0FED3CC
+  identifies EF-ECC (6FB7), maximum 15 bytes at A8EA4464. A0CE9C58
+  fills the buffer with FF. State 6 in A0CEAE50 requests the file
+  via A0CEAE08. A0CEA83E sets the availability bit.
+* A09C1914 `ccala_match_bcd_emergency_list` takes the number of complete
+  three-byte SIM records. The decoder at A09C8FA8 consumes the low
+  nibble first. If no entry matches, both branches check EELITE block
+  0x4A at A09C1A84 as two records of two bytes each.
+* A match at setup sets bit 3 at A8EB7A0A, sets A8EB829C to 0x10000
+  and passes the category to A0CE58D0. No emergency call was placed
+  during this static analysis.
 
 [ETSI TS 122 101, page 31](https://www.etsi.org/deliver/etsi_TS/122100_122199/122101/19.03.00_60/ts_122101v190300p.pdf#page=31)
 requires both 112 and 911 in the device. The pinned Layer23
