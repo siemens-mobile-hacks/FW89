@@ -359,8 +359,8 @@ emu_tests() {
 		emu_test --alone gsmnet-sms 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build
 		# Authentication and ciphering (third_party/siegsm/src/l1.c L1CTL_CRYPTO_REQ, the CIPH_KEY
-		# command): on an A5/1 network both phones authenticate, take the key and register. Calls
-		# on that network are not in it yet (doc/research/gsm-gap-list.md, gap 1).
+		# command): on an A5/1 network both phones authenticate, register and attach to GPRS.
+		# Add --packet to check IP allocation on a host with TUN, --calls for both directions.
 		emu_test --alone gsmnet-cipher 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cipher.py --no-build
 	fi

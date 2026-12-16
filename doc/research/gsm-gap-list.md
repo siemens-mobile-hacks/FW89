@@ -63,7 +63,7 @@ Each one starts the network itself and must run alone (the network's ports are f
 | 24 | SDCCH release now sends BB_OFF once before common-channel reads (gsm-l1-dsp.md facts 44, 46). An inactive release sends nothing and TCH retains its IDLE sequence. | `l1_sched.c` (`GSM_L1_DM_REL_REQ`), siegsm 386b084 | **fixed**. EL71 and S75 passed all 32 gsm-l1 checks including fresh SI3, SI4 and paging after release. A5/1 GPRS attach remains a separate question (33). |
 | 25 | **The camp's RXLEV is not calibrated**: the serving cell's level and the neighbours' come from `l1_rxlev_of()` on a monitor at a fixed gain (`l1_camp.c:143-156`), while the power scan reports `l1_agc_measured()`. On hardware the measurement reports (RXLEV Full, the neighbours) would be on the uncalibrated scale; the stock's conversion of a fixed-gain monitor reading is not traced | `l1_camp.c:146,155` | open (part of gap 11) |
 | 26 | **The AFC's closed loop is not ported.** The stock runs an algorithm every frame and a tune (`afc_process_frame` A0B2318A) that writes the DSP's AFC word 0x57A from the DSP's measurement and per-channel tables; FW89 writes the start value per search only. In the emulator the carrier is exact, so only hardware shows it: without it the phone transmits at the temperature curve's error | `l1_sched.c:87-91`, `l1_afc.c` | open; addresses in hw/gsm-l1-calibration.md facts 44–46 |
-| 33 | **GPRS does not attach on an A5/1 network.** With `--a5 1` the SGSN's and the phone's GPRS ciphering (GEA) meet and every attach attempt times out (T3310, four attempts), the stack reports `Attach rejected, cause=20 (MAC failure)`, and the failure's recovery aborted a ciphered call that was 11 s old (MM cause 47). On the A5/0 networks attach works. The stock phones' GPRS on that network: emulator-gsm.md §3 says attach works with the patched SGSN. Not traced: whether the network ciphers the PDCH, what FW89's GMM answers, or whether the A5 key state of the DSP leaks into the packet channel | `third_party/siegsm/third_party/osmocom` GMM, `platform/gsm-l1/l1_pdch.c` | open |
+| 33 | **GPRS attachment on A5/1.** Retuning for neighbour search interrupted packet access, L1 truncated CS-2 uplinks and a slot change could leave TPU timing on the old slot. Also fixed GMM SIM response ownership and dynamic IPv4 allocation (a zeroed sockaddr had requested static 0.0.0.0). | `gsmnet_cipher.py` requires both attachments. With `--packet` on 2026-12-16 both received PDP Accept and active TUN addresses, 172.16.32.2 and .3. This checks A5/1 on the circuit side, not GEA encryption. A subsequent reverse call had a BTS radio link timeout (gap 1). | fixed for this network |
 | 27 | `l1_dsp_mon_level()` returns the raw value for negative readings and `>> 2` otherwise; the stock's `l1mon_convert_result_batch` A0A74546 maps 0xFF80 to 0 and shifts non-negative values by 2, and leaves negatives as they are (so the two agree); noted because the comment in `l1_dsp.c` says "quarter dB" for both | `l1_dsp.c` (`l1_dsp_mon_level()`) | no change (agrees) |
 
 ## A gap found on merged main: the second SMS of gsmnet_sms.py (2026-12-16)
@@ -276,8 +276,8 @@ ciphering's alone; the lost second ciphered block is, it came in every A5/1 run.
 | 6 | **fixed** (code) | `l1_fcch_freq_ok()`: |freq| > 0x167 refuses the result and the search is made again; host test `test_l1_camp_tx`. Not triggerable in the emulator (the built-in cell's results are within ±15) |
 | 7 | open | |
 | 8 | **fixed** | See the layer 1 table above. |
-| 9 | open | |
-| 10 | open | |
+| 9 | fixed | See the layer 1 table above. |
+| 10 | pin fixed | See the layer 1 table above. |
 | 11 | partial, narrower | The scan's levels are calibrated (`l1_agc_measured()`), the camp's are not: the serving cell's and the neighbours' RXLEV in camp come from `l1_rxlev_of()` on a monitor at a fixed gain (new gap 25) |
 | 12 | blocked | emulator gap |
 | 13 | hardware only | |
