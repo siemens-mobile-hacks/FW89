@@ -158,7 +158,8 @@ static void test_sgold2_240x320(void) {
 	CHECK(FW89_IMAGE_BOARDS == 2, "two boards");
 	EXPECT(facts(st64, none, 13, "BC85", 0x0300), "e71");
 	EXPECT(facts(st64, none, 13, "BC85", 0x0200), "none");
-	EXPECT(facts(die(0x0089, 0x887E, 26), none, 13, "BC85", 0x0300), "none");
+	EXPECT(facts(die(0x0089, 0x887E, 26), none, 13, "BC85", 0x0300), "e71");
+	EXPECT(facts(die(0x0089, 0x880D, 25), none, 13, "BC85", 0x0300), "none");
 	CHECK(board("e71")->slider_gpios == 0, "E71 has no slider");
 	CHECK(board("el71")->slider_gpios == 2, "EL71 has a slider");
 	EXPECT(facts(st64, none, 8, "BC85", 0x0300), "el71");

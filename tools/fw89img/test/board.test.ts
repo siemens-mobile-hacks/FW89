@@ -20,7 +20,7 @@ test('the EL71 and S75 boards load and follow architecture section 4', () => {
 		['apps', 'apps', 0xA1000000, 8 * MiB],
 		['data', 'data', 0xA1800000, 0xA3F40000 - 0xA1800000],
 		['EEFULL', 'kept', 0xA3F40000, 0x80000],
-		['spare', 'spare', 0xA3FC0000, 0x40000],
+		['EXIT', 'spare', 0xA3FC0000, 0x40000],
 	]);
 	assert.equal(el71.flash.block, 0x40000);
 	assert.deepEqual(el71.bootcore, { name: 'BC85', version: 0x0300 });
@@ -38,7 +38,7 @@ test('the EL71 and S75 boards load and follow architecture section 4', () => {
 		['apps', 'apps', 0xA1000000, 8 * MiB],
 		['data', 'data', 0xA1800000, 0xA3FA0000 - 0xA1800000],
 		['EEFULL', 'kept', 0xA3FA0000, 0x40000],
-		['spare', 'spare', 0xA3FE0000, 0x20000],
+		['EXIT', 'spare', 0xA3FE0000, 0x20000],
 	]);
 	assert.equal(s75.flash.block, 0x20000);
 	assert.deepEqual(s75.bootcore, { name: 'BC75', version: 0x0202 });
