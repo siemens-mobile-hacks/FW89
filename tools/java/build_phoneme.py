@@ -52,6 +52,14 @@ ROOT = Path(__file__).resolve().parents[2]
 PHONEME = ROOT / 'third_party/phoneme'
 STAMP = 'BUILD.json'
 PATCHES = ROOT / 'third_party/j2me/patches'
+# FW89 supplies these MIDP interfaces in phoneME's ROM. Keep a single copy
+# of their declarations for the VM, the MIDP compiler and the host tests.
+MIDP_API = ROOT / 'services/java/midp/src/javax/microedition'
+ROM_INTERFACES = (
+    'io/CommConnection.java', 'io/HttpConnection.java', 'io/HttpsConnection.java',
+    'io/SecurityInfo.java', 'io/ServerSocketConnection.java', 'io/SocketConnection.java',
+    'io/UDPDatagramConnection.java', 'pki/Certificate.java',
+)
 PREVERIFY_FLAGS = '-m32 -std=gnu89 -fcommon -Wno-deprecated-non-prototype'
 
 
@@ -140,6 +148,8 @@ def stamp(a, commit, kind):
     return {
         'commit': commit,
         'patches': hashlib.sha256(patches.encode()).hexdigest(),
+        'midp_api': {name: hashlib.sha256((MIDP_API / name).read_bytes()).hexdigest()
+                     for name in ROM_INTERFACES},
         'board': a.board,
         'build': kind,
         'flags': os.environ.get('FW89_PHONEME_FLAGS', '').split(),
@@ -245,6 +255,10 @@ def build(a, out):
     for patch in sorted(PATCHES.glob('*.patch')):
         sh(['git', 'apply', str(patch)], cwd=src,
            env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(out)))
+    for name in ROM_INTERFACES:
+        dest = src / 'cldc/src/javaapi/cldc1.1/javax/microedition' / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(MIDP_API / name, dest)
     tools = wrappers(out, a.nuttx_include.resolve())
 
     sh(['make', f'-C{src}/preverifier/build/linux', 'ARCH=x86', f'EXTRACFLAGS={PREVERIFY_FLAGS}',

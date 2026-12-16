@@ -65,10 +65,10 @@ Local changes (patches/, applied to the copy with git apply):
            0008-ROM-com.sun.cldc.io-is-        com.sun.cldc.io is restricted, not hidden:
                    restricted-not-hidden.patch  FW89's protocols in midp20.jar implement its
                                                ConnectionBaseInterface (JSR-75's file:)
-           0009-cldc1.1-MIDP-2.0-network-      MIDP 2.0's HttpConnection, SocketConnection,
-                   interfaces-from-FW89.patch   ServerSocketConnection, UDPDatagramConnection
-                                               (FW89's own MIT sources) in the ROM: jars name
-                                               them, and javax.microedition.io is the ROM's
+           0009 retired                        build_phoneme.py now copies FW89's MIT
+                                               network and certificate interfaces from
+                                               the shared MIDP sources into the ROM.
+                                               See ROM_INTERFACES in that script.
            0010-Method-switch-padding-that-   a switch's padding that is not zero (old
                    is-not-zero-...patch         compilers and obfuscators wrote it) is
                                                cleared instead of refused
@@ -99,6 +99,9 @@ Local changes (patches/, applied to the copy with git apply):
                                                it overwrote the frame's stack bottom
                                                pointer, and a collection in _newarray
                                                crashed in JavaFrame::gc_prologue
+           0018-ARM-fast-StringBuffer-         short StringBuffer.append(String) calls
+                   append-String.patch         use an ARM entry with interpreter fallback
+                                               for locking, growth and aliasing
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

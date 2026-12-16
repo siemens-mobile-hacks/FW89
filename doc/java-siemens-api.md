@@ -197,3 +197,20 @@ supply the stock language catalogue, theme art or application internals.
 This is a partial compatibility audit. Remaining references include PIM
 editing, location, push registration, Siemens widgets and XML RPC. Static
 references alone cannot establish support for a complete application.
+
+### Checking the shipped classes
+
+Compare a suite against both the VM's `cldc/build/classes.zip` and
+`build/midp20/midp20.jar`. Host javac alone cannot detect a missing ROM
+interface. FW89 copies its network and certificate interfaces into the
+VM build from the same sources used by the host tests. The MIDP packaging
+check rejects a class excluded from the JAR but missing from the VM.
+HelloCLDC checks that CommConnection, HttpsConnection, SecurityInfo and
+Certificate can be loaded. These are API declarations only. They do not
+provide a serial driver, HTTPS client or access to device certificates.
+
+The Siemens image wrappers can crop, transform and read ARGB pixels with
+the MIDP implementation. IsJarFileRessource checks the resource stream.
+The internal-data helpers look for suite images. A static image supplies
+one animation frame. Missing theme backgrounds return null. ZipFile.getName
+retains the supplied path even after close.

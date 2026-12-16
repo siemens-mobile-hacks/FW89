@@ -21,6 +21,20 @@ public interface HttpConnection extends ContentConnection {
 	int HTTP_NOT_IMPLEMENTED = 501;
 	int HTTP_UNAVAILABLE = 503;
 
+	String getURL();
+
+	String getProtocol();
+
+	String getHost();
+
+	String getFile();
+
+	String getRef();
+
+	String getQuery();
+
+	int getPort();
+
 	void setRequestMethod(String method) throws IOException;
 
 	String getRequestMethod();
@@ -40,6 +54,10 @@ public interface HttpConnection extends ContentConnection {
 	long getLastModified() throws IOException;
 
 	String getHeaderField(String name) throws IOException;
+
+	int getHeaderFieldInt(String name, int fallback) throws IOException;
+
+	long getHeaderFieldDate(String name, long fallback) throws IOException;
 
 	String getHeaderField(int n) throws IOException;
 

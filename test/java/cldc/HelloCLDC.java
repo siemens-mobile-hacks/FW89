@@ -70,6 +70,15 @@ public class HelloCLDC {
 		}
 		System.out.println(sb.toString());
 		System.out.println(appendTest() ? "HelloCLDC: append ok" : "HelloCLDC: append failed");
+		try {
+			Class.forName("javax.microedition.io.CommConnection");
+			Class.forName("javax.microedition.io.HttpsConnection");
+			Class.forName("javax.microedition.io.SecurityInfo");
+			Class.forName("javax.microedition.pki.Certificate");
+			System.out.println("HelloCLDC: io ok");
+		} catch (ClassNotFoundException missing) {
+			System.out.println("HelloCLDC: missing interface");
+		}
 		System.out.println("HelloCLDC: exit 0");
 	}
 

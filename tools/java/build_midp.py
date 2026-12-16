@@ -48,7 +48,7 @@ sys.path.insert(0, str(ROOT / 'tools/fonts'))
 import bdf  # noqa: E402
 
 
-ROM_ONLY = ('javax/microedition/io', 'com/sun/cldc/io')
+ROM_ONLY = ('javax/microedition/io', 'javax/microedition/pki', 'com/sun/cldc/io')
 
 
 def run(cmd, cwd=None, **kw):
@@ -167,7 +167,9 @@ def check_api(classes, cldc):
                 supers[this] = sup
     missing = []
     for path in classes.rglob('*.class'):
-        _, _, refs, _ = parse_class(path.read_bytes())
+        this, _, refs, _ = parse_class(path.read_bytes())
+        if path.parent.relative_to(classes).as_posix() in ROM_ONLY and this not in api:
+            missing.append(f'{this} is excluded from {JAR} but absent from the VM ROM')
         for owner, members in refs.items():
             if owner not in api:
                 continue  # a MIDP class of ours

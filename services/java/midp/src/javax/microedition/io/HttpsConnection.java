@@ -2,5 +2,7 @@
 package javax.microedition.io;
 
 public interface HttpsConnection extends HttpConnection {
-	SecurityInfo getSecurityInfo();
+	SecurityInfo getSecurityInfo() throws java.io.IOException;
+
+	int getPort();
 }

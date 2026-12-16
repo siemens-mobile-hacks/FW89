@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.io;
 
+import javax.microedition.pki.Certificate;
+
 public interface SecurityInfo {
-	String getSuiteName();
+	Certificate getServerCertificate();
 
-	String getSuiteVersion();
+	String getProtocolVersion();
 
-	String getSubject();
+	String getProtocolName();
 
-	String getIssuer();
-
-	boolean isSigned();
+	String getCipherSuite();
 }
