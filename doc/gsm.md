@@ -309,6 +309,26 @@ for another 728 frames and cleared with cause 16. EL71 reported five
 bad FACCH blocks and S75 reported zero. That run did not establish
 playback because the media gateway sent packets to the peer directly.
 
+### Call waiting
+
+The phone tracks a foreground call and a second call identified by its
+own MNCC reference. An additional offer is accepted for alerting only
+when the first call is active or held and the second slot is free.
+A third offer receives busy. The displayed number is the waiting
+caller's during the offer and the active party's after connection.
+The audio route stays open while an active call has a waiting peer.
+
+Answer requests HOLD and waits for HOLD CONFIRM before answering.
+A rejected hold or a withdrawn offer cancels that pending action.
+Swap holds the current leg before retrieving the second. Disconnect
+or release of either leg keeps the survivor and its caller ID. The
+request queue invalidates stale keys on a change of call identity.
+
+`osmocom.call_control` exercises confirmation, rejection, cancellation,
+the third-call limit, swap and separate releases. `ui.calls` exercises
+the keys on both screen sizes. A live waiting offer still needs a network
+with two simultaneous call legs for the same subscriber.
+
 ### Registration during a call
 
 When mobility management leaves idle for a call, layer23 saves the last

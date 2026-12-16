@@ -25,7 +25,7 @@ complicate diagnosis. The logs do not establish a common cause.
 | 7 | Dedicated neighbour measurements | Schedule fresh SI5 measurements without overlapping SDCCH transmit bursts. Verify BSIC and quality reports during a call. See [DSP fact 29](../hw/gsm-l1-dsp.md). |
 | 17 | Handover and live reassignment | Exercise an in-call timeslot change, release and return to camp. Verify inter-cell handover separately. |
 | 28 | Half-rate speech | Confirm the CHT 9 candidate with a stock trace showing both subchannels, then exercise TCH/H. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
-| 31 | In-call services | Verify successful DTMF playback and live hold/resume. Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms), call waiting and multiparty calls. |
+| 31 | In-call services | Verify successful DTMF playback and live hold/resume. Verify [in-call SMS delivery](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#in-call-sms), [live call waiting](../gsm.md#call-waiting) and multiparty calls. |
 | 32 | Other cell broadcast layouts | Add SDCCH/8 timeslot offsets and hopping without losing paging or immediate assignments. Verify skip handling and scheduled broadcasts against the [stock schedule](../hw/gsm-l1.md#layer-1-receive-schedule). |
 
 The [stock audit](../gsm.md#stock-coverage-audit-2026-12-15) also left
