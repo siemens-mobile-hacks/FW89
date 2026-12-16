@@ -1603,6 +1603,39 @@ void m3g_background(const struct m3g_target *t, const int32_t *st, const uint32_
 	int iw = st[BG_IW], ih = st[BG_IH];
 	uint32_t color = (uint32_t)st[BG_COLOR];
 	bool ta = st[BG_TARGET_ALPHA];
+	/* Pixel centres map one to one when crop and viewport have equal
+	   dimensions. Check the clipped source rectangle before skipping
+	   repeat/border handling. Leave in-place feedback to the general path. */
+	int left = st[BG_CX0], top = st[BG_CY0];
+	int w = st[BG_CX1] - left, h = st[BG_CY1] - top;
+	if (img != t->px && w > 0 && h > 0 && st[BG_VW] == st[BG_CROP_W] &&
+	        st[BG_VH] == st[BG_CROP_H] && left >= st[BG_VX] && top >= st[BG_VY]) {
+		int64_t sx = (int64_t)left - st[BG_VX] + st[BG_CROP_X];
+		int64_t sy = (int64_t)top - st[BG_VY] + st[BG_CROP_Y];
+		if (sx >= 0 && sx <= iw - w && sy >= 0 && sy <= ih - h) {
+			uint32_t *dst = t->px + top * t->scan + left;
+			const uint32_t *src = img + (int)sy * iw + (int)sx;
+			for (int y = 0; y < h; y++) {
+				uint32_t *d = dst + y * t->scan;
+				const uint32_t *s = src + y * iw;
+				if (ta) {
+					memcpy(d, s, (size_t)w * sizeof(*d));
+				} else {
+					int x = 0;
+					for (; x <= w - 4; x += 4) {
+						uint32_t a = s[x], b = s[x + 1], c = s[x + 2], f = s[x + 3];
+						d[x] = (d[x] & 0xff000000u) | (a & 0xffffffu);
+						d[x + 1] = (d[x + 1] & 0xff000000u) | (b & 0xffffffu);
+						d[x + 2] = (d[x + 2] & 0xff000000u) | (c & 0xffffffu);
+						d[x + 3] = (d[x + 3] & 0xff000000u) | (f & 0xffffffu);
+					}
+					for (; x < w; x++)
+						d[x] = (d[x] & 0xff000000u) | (s[x] & 0xffffffu);
+				}
+			}
+			return;
+		}
+	}
 	int16_t cols[256]; /* the image's column of each pixel of a run of the row, -1 outside */
 	for (int x0 = st[BG_CX0]; x0 < st[BG_CX1]; x0 += 256) {
 		int x1 = x0 + 256 < st[BG_CX1] ? x0 + 256 : st[BG_CX1];
