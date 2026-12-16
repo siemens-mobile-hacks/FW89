@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 package fw89.midp;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,14 +18,23 @@ public final class BitmapFont {
 	/* The glyphs' rows (offset() gives where each starts), for the native drawing. */
 	public byte[] pool;
 
-	private BitmapFont(byte[] data) throws IOException {
-		DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
-		if (in.readInt() != 0x464e5631)
+	private static int word(byte[] h, int off) {
+		return (h[off] & 255) << 24 | (h[off + 1] & 255) << 16 | (h[off + 2] & 255) << 8 |
+		        (h[off + 3] & 255);
+	}
+
+	private BitmapFont(DataInputStream in) throws IOException {
+		/* The bundled fonts are stored JAR entries. Read their five words
+		   together, then read directly into the two retained arrays. The
+		   resource stream reports exactly how many pool bytes remain. */
+		byte[] header = new byte[20];
+		in.readFully(header);
+		if (word(header, 0) != 0x464e5631)
 			throw new IOException("not a font");
-		size = in.readInt();
-		ascent = in.readInt();
-		first = in.readInt();
-		count = in.readInt();
+		size = word(header, 4);
+		ascent = word(header, 8);
+		first = word(header, 12);
+		count = word(header, 16);
 		table = new byte[count * 8];
 		in.readFully(table);
 		pool = new byte[in.available()];
@@ -41,13 +48,11 @@ public final class BitmapFont {
 			InputStream in = Class.forName("fw89.midp.Midp").getResourceAsStream(resource);
 			if (in == null)
 				return null;
-			ByteArrayOutputStream out = new ByteArrayOutputStream();
-			byte[] buf = new byte[4096];
-			int n;
-			while ((n = in.read(buf)) > 0)
-				out.write(buf, 0, n);
-			in.close();
-			return new BitmapFont(out.toByteArray());
+			try {
+				return new BitmapFont(new DataInputStream(in));
+			} finally {
+				in.close();
+			}
 		} catch (IOException e) {
 			return null;
 		} catch (ClassNotFoundException e) {
