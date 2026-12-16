@@ -171,14 +171,23 @@ log did not include their destination, so it cannot establish either was
 for S75. [TS 44.060 §7](https://www.etsi.org/deliver/etsi_ts/144000_144099/144060/05.06.00_60/ts_144060v050600p.pdf#page=45)
 allows circuit pages on PACCH during packet transfer.
 
-The decoder now passes these messages to the mobile. Only a matching
-circuit page is retained, for up to five seconds locally. On the first
-serving block after packet release, an ordinary RR setup takes priority.
+In a later S75 call the phone matched PACCH pages at 3943 and 4160.
+The transfer lasted until 5233. The first serving block at 5255 was
+already 1095 frames (about 5.05 seconds) after the last page.
+
+EL71 reports a circuit match immediately to Mobility Management.
+[TS 44.060 §6.1.4](https://www.etsi.org/deliver/etsi_ts/144000_144099/144060/10.13.00_60/ts_144060v101300p.pdf#page=70)
+allows a Class B station to abort packet transfers for a circuit
+response. SieGSM uses the packet stack's normal deferred channel
+release to return to the common control channel.
+Queued LLC data waits while the circuit connection is pending or
+active. On the first serving block an ordinary RR setup takes priority.
 Otherwise the subscriber, location and serving cell are checked again
-before RR starts the requested access. An ongoing TBF is allowed to
-finish. A long transfer can still outlast the page. `osmocom.packet_page`
-injects encoded control blocks with mixed page types and both identity
-forms.
+before RR starts the requested access. A five-second local limit
+discards stale pages. The first idle BCCH lets the packet stack resume.
+`osmocom.packet_page` exercises mixed page types and both identities.
+`osmocom.rlcmac_circuit_page` keeps an unrelated transfer active,
+then checks release, deferral and resumption for a matched page.
 
 `gsmnet_access.py --no-build --page el71` (or `--page s75`) uses the
 isolated MSC to page the selected test subscriber during a downlink
@@ -372,7 +381,8 @@ copies the payload out of the receive buffer. For the SieGSM read API,
 a search now discards unfinished blocks and pages while preserving
 the latest complete message. A change in the SI3 cell identity or
 location area, invalid or changed SI4 channel, new subscription list
-or radio shutdown clears the message.
+or radio shutdown clears the message. With c8846fa the unreserved
+TN3 test passed on both phones, EL71 receiving 16402 and S75 16401.
 
 `gsmnet_cbch.py --no-build --multipage` sends two one-shot pages on
 an unsubscribed topic, then two subscribed pages. The first rejected
