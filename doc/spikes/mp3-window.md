@@ -160,3 +160,24 @@ interrupts masked. Two further runs completed 26,888 and 26,912 DSP channel
 granules respectively, with 416 and 392 temporary fallbacks, no DSP errors
 and no underruns. Two instrumented control runs also passed. The original
 command failures were intermittent and their cause remains unconfirmed.
+
+## ARM input preparation
+
+With the flat pvmp3 equalizer, the ARM can transpose two time slots and
+perform their initial DCT split in one pass. This applies to both synthesis
+backends. QEMU ARM926 reproduced every sample from the earlier ARM binary,
+for each backend separately, on 18 mono and stereo pink-noise fixtures
+with silent intervals from 8 to 48 kHz. The backends need separate
+references. For example, on the 8 kHz mono input 856 of 6,000 samples
+already differed by one unit between the ARM window and the DSP model.
+
+On the eight-second EL71 stereo tone, memory timing enabled, ARM decode
+fell from 2.23 to 1.97 seconds and DSP decode from 4.61 to 4.31 seconds.
+Using a single-column split took 2.16 and 4.53 seconds. Changing just the
+history copy to memcpy took 2.23 and 4.59 seconds. The two-column version
+again passed the EL71 and E71 playback and model tests with no gaps.
+
+Twelve-second stereo MP3 in a 160×120 MPEG-4 video displayed 178 frames
+in both runs. At 320×240 with H.264 Main at 25 fps and 320 kbps stereo
+MP3, both decodes had continuous audio but frame counts varied even on
+the PCM control. These comparisons show no consistent video speedup.

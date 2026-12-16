@@ -17,3 +17,5 @@ Local changes (each marked "FW89:" in the source):
     the 23 band edges (out-of-bounds table read found by fuzzing).
   include/pvmp3decoder_api.h, src/pvmp3_framedecoder.cpp, src/pvmp3_poly_phase_synthesis.{h,cpp}:
     optional per-stream polyphase window callback after the granule's DCT, with ARM fallback.
+  src/pvmp3_poly_phase_synthesis.cpp, src/asm/pvmp3_dct_16_gcc.s: combine the flat
+    equalizer transpose and the first DCT split for two time slots at once on ARM.
