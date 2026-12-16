@@ -2,6 +2,20 @@
 #include "gfx.h"
 #include <stdio.h>
 
+static int check_fill(void) {
+	for (int n = 1; n <= 16; n++) {
+		int32_t dst[18 * 4] = {0};
+		gfx_fill(dst, 18, 1, 1, n + 1, 3, 0xffaa55c0u);
+		for (int i = 0; i < 18 * 4; i++) {
+			int x = i % 18, y = i / 18;
+			uint32_t want = x >= 1 && x <= n && y >= 1 && y < 3 ? 0xffaa55c0u : 0;
+			if ((uint32_t)dst[i] != want)
+				return 1;
+		}
+	}
+	return 0;
+}
+
 static int check_opaque(void) {
 	int32_t src[16], dst[16];
 	for (unsigned i = 0; i < 16; i++)
@@ -25,6 +39,10 @@ static int check_opaque(void) {
 }
 
 int main(void) {
+	if (check_fill()) {
+		fprintf(stderr, "opaque fill mismatch\n");
+		return 1;
+	}
 	if (check_opaque()) {
 		fprintf(stderr, "opaque blit mismatch\n");
 		return 1;

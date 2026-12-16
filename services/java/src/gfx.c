@@ -21,15 +21,14 @@ void gfx_fill(int32_t *px, int scan, int x0, int y0, int x1, int y1, uint32_t ar
 	if (n <= 0 || y1 <= y0)
 		return;
 	if (argb >> 24 == 255) {
+		/* A four-word block lets ARM GCC issue one STM per group of pixels. */
+		typedef uint32_t pixels4 __attribute__((vector_size(16), aligned(4)));
+		const pixels4 block = {argb, argb, argb, argb};
 		for (int y = y0; y < y1; y++) {
 			uint32_t *d = (uint32_t *)px + (size_t)y * scan + x0;
 			int i = n;
-			for (; i >= 4; i -= 4, d += 4) {
-				d[0] = argb;
-				d[1] = argb;
-				d[2] = argb;
-				d[3] = argb;
-			}
+			for (; i >= 4; i -= 4, d += 4)
+				__builtin_memcpy(__builtin_assume_aligned(d, 4), &block, sizeof(block));
 			while (i-- > 0)
 				*d++ = argb;
 		}
