@@ -15,4 +15,7 @@ Build:     third_party/codecs/CMakeLists.txt, target fw89_codec_speexdsp: OUTSID
            include speex_resampler.h with the same definitions (the target exports them).
            The filter tables are computed at init in floating point (libm).
 
-Local changes: none.
+Local changes: resample.c uses the inner_product_single override for the
+direct fixed-point filter on little-endian ARM in ARM state with DSP
+instructions. It loads pairs of 16-bit taps and retains scalar saturation
+and rounding. The interpolated filter remains upstream. See doc/video.md.

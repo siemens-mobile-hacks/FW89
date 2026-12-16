@@ -328,6 +328,40 @@ static void cubic_coef(spx_word16_t frac, spx_word16_t interp[4])
 }
 #endif
 
+#if defined(FIXED_POINT) && defined(__ARM_FEATURE_DSP) && defined(__ARMEL__) && !defined(__thumb__)
+#include <stdint.h>
+#include <arm_acle.h>
+#define OVERRIDE_INNER_PRODUCT_SINGLE
+/* Direct filters have a multiple of eight taps and each sinc table row
+ * starts on a word boundary. The input may start on either halfword.
+ * Pair the loads and keep the scalar accumulation order and saturation. */
+typedef uint32_t fw89_pair __attribute__((may_alias));
+static inline spx_word32_t inner_product_single(const spx_word16_t *c, const spx_word16_t *x, int n)
+{
+    int32_t sum = 0;
+    const fw89_pair *cp = (const fw89_pair *)c;
+    if ((uintptr_t)x & 2) {
+        for (int i = 0; i < n; i += 4) {
+            uint32_t a = cp[i/2], b = cp[i/2+1];
+            sum = __smlabb(a, x[i], sum);
+            sum = __smlatb(a, x[i+1], sum);
+            sum = __smlabb(b, x[i+2], sum);
+            sum = __smlatb(b, x[i+3], sum);
+        }
+    } else {
+        const fw89_pair *xp = (const fw89_pair *)x;
+        for (int i = 0; i < n/2; i += 2) {
+            uint32_t a = cp[i], b = cp[i+1], r = xp[i], s = xp[i+1];
+            sum = __smlabb(a, r, sum);
+            sum = __smlatt(a, r, sum);
+            sum = __smlabb(b, s, sum);
+            sum = __smlatt(b, s, sum);
+        }
+    }
+    return SATURATE32PSHR(sum, 15, 32767);
+}
+#endif
+
 static int resampler_basic_direct_single(SpeexResamplerState *st, spx_uint32_t channel_index, const spx_word16_t *in, spx_uint32_t *in_len, spx_word16_t *out, spx_uint32_t *out_len)
 {
    const int N = st->filt_len;
