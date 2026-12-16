@@ -4,16 +4,14 @@
 # run by test/emu/idle_test.py after test/ui/idle.walk, with the built-in samples in
 # /data/music/samples and a card holding two pictures (idle_test.py makes them). Emulator-only
 # ("fw89", "ui" and "sleep" steps); playback is paused at 0:00 before every shot of a song.
-# The debug build's menu: 1 UI demo, 2 Hello, 3 Music, 4 Files.
+# Key 2 opens Developer.
 cfg noanim=1 hold=1 clock=09:05 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0 card=1  # the card is in (idle.walk said it wasn't)
 expect home
-shot home-card                 # the card's free space; "Up plays all songs"
+shot home-card                 # the card's free space
 key center
 expect menu
 shot menu                      # Music's line is its own while nothing is queued
-# Up wraps to Settings. Developer is just above it.
-key up
 key up
 shot developer-row
 key center
@@ -29,24 +27,25 @@ key center
 expect menu
 # Every app from the menu, by digit or with the centre key, and back to the idle screen with END;
 # each keeps running.
-key 1
+key 2
+key 3
 expect uidemo/index
 key end
 expect home
 key center
 expect menu
-key down
-key center
+key 2
+key 2
 expect hello/main
 key end
 expect home
 key center
-key 3
+key 8
 expect music/library
 key end
 expect home
 key center
-key 4
+key 0
 expect files/drives
 key end
 expect home
@@ -58,10 +57,11 @@ expect home
 # The menu resumes a running app where it was; backing out of its first screen closes it and
 # returns to the menu, then to the idle screen.
 key center
-key 1
+key 2
+key 3
 expect uidemo/index
 key soft_right
-expect menu
+expect developer/developer
 key soft_right
 expect home
 # Music from the idle softkey. A song started there shows on the idle widget and in the menu.

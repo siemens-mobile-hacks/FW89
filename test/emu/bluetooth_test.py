@@ -87,7 +87,7 @@ def walk(phone, path, addr):
             raise RuntimeError(f'expected {expected}, saw {phone.path}')
 
     # Settings is last in the debug menu, Bluetooth is last in Settings.
-    keys('center', 'up', 'center', 'up', 'center')
+    keys('center', 'hash', 'up', 'center')
     check_screen(phone, 'off')
     only_peer = {(addr, 'FW89-peer')}
     both = only_peer | {('00:aa:01:01:00:42', 'FW89 EL71')}

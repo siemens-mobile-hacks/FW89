@@ -132,14 +132,7 @@ if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
 	list(APPEND FW89_ARM_CODE ${codec_targets})
 endif()
 
-# Apps: apps/<name>/CMakeLists.txt calls fw89_app(<name> <sources>); the app's definition is
-# fw89_app_<name> (sdk/include/fw89/app.h). ui/ lists them in its app table, which is the main
-# menu's order: the apps named in FW89_APP_ORDER first, in that order, then the others by name.
-# The v1 apps are in the approved menu's order (doc/ui/README.md, "Main menu"), then About, which
-# Settings opens (menu_hidden: the menu doesn't list it); the debug builds' demo and sample apps
-# come first, where the walks (test/ui/*.walk) expect them.
-# The browser is a user app like Music and Files; Settings stays the last row (the walks wrap
-# up to it, test/ui/settings.walk).
+# Registry order for the SDK and Other. Keypad positions live in ui/appmgr/appmgr.c.
 set(FW89_APP_ORDER uidemo hello music files browser j2me terminal messages simmenu developer settings about pictures video viewer)
 set_property(GLOBAL PROPERTY FW89_APPS)
 function(fw89_app name)

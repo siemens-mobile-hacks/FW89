@@ -52,7 +52,8 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	# The CPU widget's load from platform/cpu's counters (the runner stands in for the counters).
 	"${FW89_ROOT}/platform/cpu/cpu_policy.c")
 
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello developer
+	browser messages terminal j2me music files settings about simmenu cellmon)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures)
@@ -75,7 +76,7 @@ foreach(board el71 s75)
 	target_compile_options(ui_host_assets_${board} PRIVATE -w)
 
 	set(name ui_host_${board})
-	add_executable(${name} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
+	add_executable(${name} runner.c launcher.c "${FW89_ROOT}/apps/developer/developer.c" ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/uidemo/uidemo.c" "${FW89_ROOT}/apps/hello/hello.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -146,7 +147,7 @@ foreach(board el71 s75)
 		target_link_options(${sname} PRIVATE
 			-Wl,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status
 			-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_discover
-			-Wl,--wrap=fw89_bluetooth_connect,--wrap=fw89_bluetooth_disconnect)
+			-Wl,--wrap=fw89_bluetooth_connect,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh)
 		add_test(NAME ui.bluetooth.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/bluetooth.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix bluetooth-
 			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -164,6 +165,8 @@ foreach(board el71 s75)
 	add_test(NAME ui.cpu.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/cpu.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix cpu-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.launcher.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/launcher.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.walk.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/uidemo.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}"
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")

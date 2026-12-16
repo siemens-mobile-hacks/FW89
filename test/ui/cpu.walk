@@ -9,8 +9,7 @@ status batt=76 card=0 play=none charging=0 locked=0 h24=1
 cpu 3 6.5
 key center
 expect menu
-key up                       # wraps to Settings
-key center
+key hash
 expect settings/settings
 key down
 key center

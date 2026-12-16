@@ -11,8 +11,7 @@ status batt=76 card=1 play=none charging=0 locked=0
 expect home
 key center
 expect menu
-key up                       # wraps to Settings, the last app (About isn't listed)
-key center
+key hash
 expect settings/settings
 shot list
 key up                       # wraps to the last row

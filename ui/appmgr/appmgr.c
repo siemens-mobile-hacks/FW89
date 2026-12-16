@@ -902,7 +902,7 @@ static void collect_other(void) {
 	nmenu = 0;
 	for (unsigned i = 0; i < napps; i++) {
 		const char *id = apps[i].def->id;
-		if (apps[i].def->menu_hidden || in_grid(id) ||
+		if ((apps[i].def->menu_hidden && strcmp(id, "about")) || in_grid(id) ||
 		        !strcmp(id, "hello") || !strcmp(id, "uidemo"))
 			continue;
 		if (!strcmp(id, "simmenu")) {
@@ -969,6 +969,11 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 
 static void menu_build(fw89_screen *s) {
 	if (!other_open) {
+		if (!slot(selected) && selected != OTHER) {
+			selected = 0;
+			while (selected < OTHER && !slot(selected))
+				selected++;
+		}
 		struct fw89_app *a = slot(selected);
 		const char *name = selected == OTHER ? "ui.menu_other" : !a ? "ui.menu" :
 		        selected == 7 ? "ui.mediaplayer" : selected == 10 ? "ui.explorer" : a->def->name;

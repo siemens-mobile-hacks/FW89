@@ -11,7 +11,9 @@ shot home
 key center
 expect menu
 shot menu
-key center
+key 2
+expect developer/developer
+key 3
 expect uidemo/index
 shot index
 key center

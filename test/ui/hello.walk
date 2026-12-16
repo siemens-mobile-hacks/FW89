@@ -9,8 +9,8 @@ status batt=76 card=1 play=none charging=0 locked=0
 expect home
 key center
 expect menu
-key down
-key center
+key 2
+key 2
 expect hello/main
 shot main
 key right
@@ -34,7 +34,7 @@ cfg lang=ru
 shot main-ru
 cfg lang=en
 key soft_right
-expect menu                  # backing out of the first screen closes the app
+expect developer/developer
 shot menu
 key soft_right
 expect home
@@ -44,15 +44,18 @@ expect home
 # was; a held one goes back.
 key center
 key 2
+key 2
 expect hello/main
 key end
 expect home
 key center
-key 1
+key 2
+key 3
 expect uidemo/index
 key end
 expect home
 key center
+key 2
 key 2
 expect hello/main             # resumed
 key app_switcher
