@@ -7,8 +7,9 @@ value, the line says `--`.
 
 ## Opening it
 
-The monitor is not in the main menu (the menu's order is the approved design, and the screenshot
-walks depend on it). It opens in one of these ways:
+Open **Menu → Developer → Cell monitor**. Press Back to return to Developer.
+
+The console command is also available:
 
 - the debug console (an emulator or cable run with `--serial`): `fw89 cellmon` starts the app,
   brings it to the front and prints every line as `cellmon: <label>: <value>` for the log and

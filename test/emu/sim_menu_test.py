@@ -22,7 +22,7 @@ def walk(args, flash, sim):
         p.await_line('telephony: summary 5 ', timeout=90)
         p.press('kp_enter:180')
         p.await_line('ui: shown menu keys')
-        for _ in range(2):
+        for _ in range(3):  # Settings, Developer, SIM menu
             p.pos = p.log.stat().st_size
             p.press('up:180')
             p.await_line('ui: key release up', timeout=10)

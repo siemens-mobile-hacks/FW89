@@ -12,6 +12,21 @@ shot home-card                 # the card's free space; "Up plays all songs"
 key center
 expect menu
 shot menu                      # Music's line is its own while nothing is queued
+# Up wraps to Settings. Developer is just above it.
+key up
+key up
+shot developer-row
+key center
+expect developer/developer
+shot developer
+key center
+expect cellmon/cellmon
+key soft_right
+expect developer/developer
+key soft_right
+expect home
+key center
+expect menu
 # Every app from the menu, by digit or with the centre key, and back to the idle screen with END;
 # each keeps running.
 key 1

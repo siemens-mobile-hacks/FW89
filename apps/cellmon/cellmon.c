@@ -2,8 +2,8 @@
 /*
  * Cell monitor (doc/gsm-cell-monitor.md): the GSM cell and layer 1 live, a line per value,
  * read through the SDK every SACCH multiframe (fw89_cell_get) and shown as the same lines the
- * console's "fw89 cellmon" prints (fw89_cell_line). Not in the main menu: the console command
- * opens it, from a debug build's serial console or the Terminal app.
+ * console's "fw89 cellmon" prints (fw89_cell_line). Open it from Menu → Developer
+ * or with the console command.
  */
 #include <stdio.h>
 #include <string.h>

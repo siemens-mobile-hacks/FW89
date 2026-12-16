@@ -1240,6 +1240,9 @@ it must read GPIO3's pin function back again.
 - Owner, 2026-12-07: About is not in the main menu; it is reached only from Settings' last row (a
   "hidden from menu" flag in the app definition, T6.2). The boot image (`assets/images/boot`, the
   Viktor89 snowflake) is CC0-1.0 ("the freest licence possible") and About lists it.
+- Owner, 2026-12-16. On phones with telephony, Developer sits immediately before Settings in the main
+  menu and opens a submenu containing Cell monitor. Up from the first row still selects
+  Settings. The console command stays available.
 
 ## D51. Files app (T6.2)
 

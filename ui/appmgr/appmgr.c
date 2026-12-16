@@ -20,7 +20,7 @@
 #include "fw89_build.h"
 #include <platform/board.h>
 
-#define APP_MAX 16
+#define APP_MAX 20
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define S66_RAM_UI 1
