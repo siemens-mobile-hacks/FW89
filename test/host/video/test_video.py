@@ -158,6 +158,8 @@ def run(*args, timeout=300):
     for line in r.stdout.splitlines():
         if line.startswith('video summary: '):
             kv.setdefault('summaries', []).append(line)
+        elif line.startswith('video timing: '):
+            kv.setdefault('timings', []).append(line)
         elif '=' in line:
             k, v = line.split('=', 1)
             kv[k] = v
@@ -527,6 +529,25 @@ class Engine(unittest.TestCase):
                 self.assertGreater(max(b - a for a, b in zip(shown, shown[1:])), 1000)
                 self.assertGreater(sum(ms >= 3500 for ms in shown), 24)
 
+    def test_h263_recovery_pixels(self):
+        # A stale reference after skipping packets can leave corrupted blocks
+        # even when the presentation times and recovery rate look correct.
+        for size, ext, delay in [('132x176', 'avi', ('--stall', '1100', '1350')),
+                                 ('320x240', 'mkv', ('--delay', '70'))]:
+            with self.subTest(size=size):
+                path = WORK / f'h263-recovery-{size}.{ext}'
+                if not path.exists():
+                    ffmpeg('-f', 'lavfi', '-i', f'testsrc2=size={size}:rate=25:duration=4',
+                           '-c:v', 'h263p', '-g', '12', '-bf', '0', '-q:v', '6', str(path))
+                _, ref = self.frames(path, 132, 176)
+                raw = WORK / f'h263-play-{size}.raw'
+                kv, _, frames = self.play(path, '--box', '132', '176', '--capture', raw, *delay)
+                self.assertGreater(int(kv['skipped']), 0)
+                self.assertGreater(len(frames), 5)
+                indices = [round(ms / 40) for _, ms, _, _ in frames]
+                got = rgb565(raw.read_bytes(), ref.shape[2], ref.shape[1])
+                np.testing.assert_array_equal(got, ref[indices])
+
     def test_mpeg4_recovery(self):
         # Just over budget at 25 fps. Waiting for twelve timely references
         # after a stall can suppress another 24 B-frames with this pattern.
@@ -683,6 +704,14 @@ class Engine(unittest.TestCase):
         self.assertTrue(line.startswith('video summary: end '), line)
         self.assertNotIn(path.name, line)
         fields = dict(x.split('=') for x in line.split() if '=' in x)
+        timing, = kv['timings']
+        self.assertNotIn(path.name, timing)
+        timing = dict(x.split('=') for x in timing.split() if '=' in x)
+        self.assertEqual(timing['audio'], 'AAC')
+        self.assertGreater(int(timing['hz']), 0)
+        self.assertGreater(int(timing['channels']), 0)
+        self.assertLessEqual(int(timing['very_late']), int(timing['late']))
+        self.assertLessEqual(int(timing['late']), int(fields['decoded']))
         self.assertEqual(fields['segments'], '2')
         self.assertEqual(fields['ui'], '0')  # this client takes no UI frames
         ms = int(fields['ms'])

@@ -74,6 +74,10 @@ stereo or mono to more channels, then the file's default track.
   late, the loop filter past 150 ms, and everything but key frames past a second when keys come
   at least every 2 s. At 300 ms behind, the decoder jumps to the newest due key frame in the
   read-ahead. After 12 on-time frames it normally relaxes one step.
+  Some AVI and Matroska files mark every H.263 packet as a key frame.
+  The engine checks PTYPE or PLUSPTYPE before trusting that flag. Restarting
+  on a predicted frame would leave the decoder without its reference and
+  can turn most of the picture black until the next intra frame.
   On non-reordered MPEG-4, H.263, FLV1 and Theora streams a temporary stall can
   trigger keys-only mode without arming clock recovery. In this case the first
   timely key provides a clean reference and the player resumes decoding

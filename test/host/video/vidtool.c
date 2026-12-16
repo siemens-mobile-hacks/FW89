@@ -6,7 +6,7 @@
  *   vidtool frames FILE OUT.raw [W H [TURNS]]
  *       every frame in turn, no clock and no drops, as RGB565 at the view W x H (default: the
  *       decoded size) into OUT.raw
- *   vidtool play FILE OUT.wav LOG [--box W H] [--delay MS] [--stall AT_MS FOR_MS]
+ *   vidtool play FILE OUT.wav LOG [--box W H] [--delay MS] [--stall AT_MS FOR_MS] [--capture FILE]
  *                [--seek MS] [--pause AT_MS FOR_MS] [--limit MS] [--steal AT_MS FILE]
  *                [--flac-model] [--force-dsp]
  *       plays in real time with audiod's service (a real-time fake output, test/host/audio)
@@ -125,6 +125,8 @@ static void log_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) 
 	pthread_mutex_lock(&fo.mu);
 	played = fo.n / 2;
 	pthread_mutex_unlock(&fo.mu);
+	if (out_raw)
+		fwrite(px, 2, (size_t)w * h, out_raw);
 	fprintf(out_log, "%lld %u %zu %u\n", (long long)(now_ms() - t0), ms, played,
 	        (unsigned int)(sum / ((uint64_t)w * h)));
 	frames++;
@@ -200,13 +202,15 @@ static int cmd_play(int argc, char **argv) {
 	struct bus *ui;
 	int w = 240, h = 320, err;
 	unsigned int seek = 0, pause_at = 0, pause_for = 0, limit = 120000, steal_at = 0;
-	const char *steal = NULL;
+	const char *steal = NULL, *capture = NULL;
 	char prefix[32], dir[600];
 
 	for (int i = 5; i < argc; i++) {
 		if (!strcmp(argv[i], "--box") && i + 2 < argc) {
 			w = atoi(argv[++i]);
 			h = atoi(argv[++i]);
+		} else if (!strcmp(argv[i], "--capture") && i + 1 < argc) {
+			capture = argv[++i];
 		} else if (!strcmp(argv[i], "--stall") && i + 2 < argc) {
 			stall.at = (unsigned int)atoi(argv[++i]);
 			stall.duration = (unsigned int)atoi(argv[++i]);
@@ -257,6 +261,11 @@ static int cmd_play(int argc, char **argv) {
 	m.u.volume.level = AUDIOD_VOLUME_MAX;
 	audiod_client_call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL, 5000);
 
+	if (capture && !(out_raw = fopen(capture, "wb"))) {
+		bus_close(ui);
+		audiod_stop();
+		return 1;
+	}
 	out_log = fopen(argv[4], "w");
 	cfg.bus = ui;
 	cfg.screen_w = w;
@@ -300,6 +309,8 @@ static int cmd_play(int argc, char **argv) {
 	printf("underruns=%u\nunderrun_ms=%u\n", dbg.underruns, dbg.underrun_ms);
 	video_close(v);
 	fclose(out_log);
+	if (out_raw)
+		fclose(out_raw);
 	bus_close(ui);
 	audiod_stop();
 	printf("flac_frames=%u\n", flac.frames);

@@ -1104,7 +1104,7 @@ static bool want_more(struct video *v) {
 	       (!v->a.feed || audiod_feed_queued(v->a.feed) < FEED_TARGET);
 }
 
-/* AVI may mark predictive H.263 pictures as random-access points. An
+/* AVI and Matroska may mark predictive H.263 pictures as random-access points. An
    incorrect jump leaves the decoder predicting against a black frame. */
 static bool h263_intra(const AVPacket *pkt) {
 	const uint8_t *b = pkt->data;
@@ -1126,7 +1126,8 @@ static bool h263_intra(const AVPacket *pkt) {
 /* A packet read into its queue. */
 static void dispatch(struct video *v, AVPacket *pkt) {
 	if (pkt->stream_index == v->vs) {
-		if ((pkt->flags & AV_PKT_FLAG_KEY) && v->vc->codec_id == AV_CODEC_ID_H263 &&
+		if ((pkt->flags & AV_PKT_FLAG_KEY) &&
+		        (v->vc->codec_id == AV_CODEC_ID_H263 || v->vc->codec_id == AV_CODEC_ID_H263P) &&
 		        !h263_intra(pkt))
 			pkt->flags &= ~AV_PKT_FLAG_KEY;
 		if (pkt->flags & AV_PKT_FLAG_KEY) {
