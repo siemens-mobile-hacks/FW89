@@ -1425,6 +1425,29 @@ the same MKV without transcoding. No PCM underruns were reported.
 | Opening then middle | 369 → 386, 303 → 299 | 755 → 800 | 222 → 177 | 72 → 99 |
 | Middle then opening | 281 → 303, 383 → 406 | 754 → 784 | 223 → 193 | 72 → 63 |
 
+With arm-none-eabi-gcc and qemu-arm installed, building the host
+target `video_arm_blocks` and running `ctest --test-dir build/host -R
+video.arm_blocks` repeats the guard and byte tests. A separate ARM926
+decode compared all 4,424 frames of the original MKV with the old
+and new clear functions. The complete 320 × 240 YUV420P output was
+byte-identical, SHA-256
+`45bcb696cf5edf8e437a349c5dbfd2a454b9cc32616af373a3945c5780f9fe8f`.
+
+Additional S75 trials on the same clips kept the verified restart
+check throughout. The following alternatives were discarded.
+
+- Building only `ituh263dec.c` with `-O2` displayed 364 and 280
+  pictures, or 279 and 384 in reverse order. Skipping coefficient
+  work for inter blocks with no residual gave 391 and 314 with
+  `-Os`, but combining it with STMIA gave 399 and 295. The second
+  excerpt lost four pictures relative to STMIA alone. Avoiding a
+  clear on a malformed block also needs separate error-path tests.
+- Increasing restart lead to three frame decodes gave 371 and 299
+  pictures. On its own, allowing an already-late H.263 picture
+  through after a 50 ms display gap up to 150 ms late gave 391 and
+  327. Combining that policy with both block changes fell to 380
+  and 252. Keep the stricter timing rule pending hardware validation.
+
 **Opus small divisors.** ARM builds enable libopus's
 `USE_SMALL_DIV_TABLE`. The CELT range decoder and band allocation use
 the high half of a reciprocal product plus an exact correction for

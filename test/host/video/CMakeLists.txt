@@ -57,3 +57,21 @@ add_test(NAME video.memory
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_memory
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(video.memory PROPERTIES ENVIRONMENT "${FW89_VIDEO_ENV}" TIMEOUT 1200)
+
+# Compile the production ARM routine and its dispatch, independent of gen-host.
+find_program(FW89_ARM_GCC arm-none-eabi-gcc)
+find_program(FW89_QEMU_ARM qemu-arm)
+if(FW89_ARM_GCC AND FW89_QEMU_ARM)
+	set(_ff "${FW89_ROOT}/third_party/ffmpeg")
+	set(_blocks "${CMAKE_CURRENT_BINARY_DIR}/test_blocks.elf")
+	set(_sources "${FW89_ROOT}/test/arm/video/test_blocks.c"
+		"${_ff}/src/libavcodec/blockdsp.c" "${_ff}/src/libavcodec/arm/blockdsp_init_arm.c")
+	add_custom_command(OUTPUT "${_blocks}"
+		COMMAND "${FW89_ARM_GCC}" -mcpu=arm926ej-s -marm -Os -std=gnu17 --specs=rdimon.specs
+			-Wl,-Ttext-segment=0x100000 "-I${_ff}/src" "-I${_ff}/gen-arm"
+			-DHAVE_AV_CONFIG_H -DFW89_LAVC_8BIT=1 ${_sources} -o "${_blocks}"
+		DEPENDS ${_sources} "${_ff}/gen-arm/config.h" "${_ff}/src/libavcodec/blockdsp.h"
+		VERBATIM)
+	add_custom_target(video_arm_blocks ALL DEPENDS "${_blocks}")
+	add_test(NAME video.arm_blocks COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_blocks}")
+endif()
