@@ -227,7 +227,7 @@ The host was busy (two other builds in other worktrees ran at the same time).
 | `gsmnet_call.py` (A5/0, one cell), `gsmnet_sms.py` (A5/0) | PASS, PASS (GSM-7 and UCS-2 both ways) |
 | `gsmnet_pair.py` (A5/0) | **FAIL**: el71 → s75 active on both for 1144 frames, then the same garbage-FACCH blocks on both phones (the caller at fn 6598, the callee at 6771; SACCH good up to then) and the call dropped (MM cause 47). The supervisor's log has bts0 and bts1 exiting at 21:33:59 and bts0 again at 21:34:14 ("TRX clock skew too high") inside this run (21:34:00–21:34:27). Because the same symptom came in the ciphered call, the after-SCH move of gap 5 was withdrawn and the tests run again (below) |
 
-Not run in this pass: `afc`, `tx-power`, `telephony`, `gsm-sync`, `gsmnet_cipher.py --a5 3`.
+Not run in this pass: `tx-power`, `telephony`, `gsmnet_cipher.py --a5 3`.
 
 ### After the withdrawal (the images built again)
 
@@ -240,6 +240,9 @@ The same images as above less the after-SCH move (gap 5). The host still had oth
 | `gsmnet_sms.py` (A5/0) | PASS |
 | `gsmnet_cipher.py --no-build --calls` (A5/1) | both phones registered; call 1, el71 → s75: active 728 frames on both, ciphered FACCH 10/10 and SACCH 8/18 on the caller, none bad, cleared (cause 16) on both; call 2, s75 → el71: active on both, SACCH good for 2400 frames (11 s), then on the callee `GMM_MS: GPRS attach procedure failure (T3310 timeout attempts=4)` and `GMMREG-ATTACH.confirm: Attach rejected, cause=20 (MAC failure)`, and the call ended (MM cause 47) before End: **FAIL**. New gap 33 |
 | `gsmnet_cipher.py` without `--calls` (the check.sh row) | not rerun on these images; its checks (authentication, LU accepted, TMSI, a key request) all passed inside the run above, twice |
+
+| `gsm-sync/run.py` el71, s75 | PASS on both (15 tests each): the bare build's DSP stream again |
+| `afc_test.py --no-build` el71, s75 | PASS on both: the AFC start value from the phone's EEFULL 5439/5437 and EELITE 306 at three VCXO temperatures equals the stock's (the emulator proof that layer 1 uses the EEPROM's calibration, not a constant) |
 
 Gap 1 is therefore: **SDCCH and TCH ciphering work** (two runs: registration both times, a ciphered call to active both times, one of two calls its full length); what fails is the GPRS attach on that network and what follows it (gap 33); the garbage-FACCH blocks of the first run did not come back (they came in the A5/0 pair run of the same image too, with a BTS restart in the window).
 
