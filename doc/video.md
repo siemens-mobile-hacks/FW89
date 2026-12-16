@@ -1079,8 +1079,9 @@ UI fps respectively. Neither uses the 3:2 conversion.
 rotation, process the same 2 × 2 source squares without duplicating the
 bottom row and right column. On full-range 240 × 180 Motion JPEG the
 RGB scaler accounted for 13.5% of 8,014 PC samples before this change.
-On the ARM926 harness above, RGB565 at this size took 1,611,064 →
-953,906 instructions and VUY took 269,521 → 250,550. Both the native and
+The initial ARM926 trial at this size took 1,611,064 → 953,906
+instructions for RGB565 and 269,521 → 250,550 for VUY. The combined
+build below took 910,531 and 207,442 respectively. Both the native and
 3:2 conversions matched the previous scaler in the 240 sanitizer cases.
 
 Same EL71 timing and 10 s clips as above at 240 × 180, increasing Motion
@@ -1094,6 +1095,38 @@ JPEG to 30 fps. All three tones remained continuous in 20 ms windows.
 
 The silent 25 fps Motion JPEG control gave 22.67 → 22.49 UI fps. A
 cheaper conversion does not always produce more panel updates.
+
+**Other VUY enlargements.** At 176 × 144 to 240 × 196 with MPEG-4
+and AAC, 13.1% of 7,092 PC samples were in the VUY scaler. For even
+source widths with horizontally subsampled chroma and an unrotated
+enlargement between 1× and 2×, walk the source in order and read each
+chroma pair once. Each luma occurs once or twice. Only consult the
+existing column map to decide when to repeat a pixel. A sanitizer
+comparison with the original scaler matched all 14,208 cases across
+4:2:0 and 4:2:2, including negative strides, padding and every intermediate
+width at six input sizes. The host test includes widths 17 and 31 from 16.
+
+Use the same EL71 runs as above, in the following order. Compare 10abae7a
+with both the native and general enlargement changes. The first two have
+the same AAC tone and encoding settings as their 160 × 120 counterparts.
+The remaining two are silent. Both tones were continuous over 10 s.
+
+| Clip | Engine fps before → after | UI fps before → after |
+| --- | ---: | ---: |
+| 176 × 144 MPEG-4 at 30 fps | 25.91 → 26.52 | 24.19 → 24.90 |
+| 176 × 144 H.264 at 25 fps | 14.77 → 17.61 | 14.77 → 17.61 |
+| 240 × 180 MJPEG at 25 fps | 22.77 → 23.80 | 22.67 → 22.79 |
+| 240 × 180 MPEG-4 at 30 fps | 26.88 → 28.39 | 24.67 → 25.58 |
+
+For the 176-wide input the standalone VUY instruction count went up
+from 439,981 to 455,024 even though timed playback improved. This path
+uses fewer source reads. The instruction trace alone does not model
+memory timing. A running integer remainder took 431,193 instructions.
+Precomputing repeat flags took 326,326 and required 88 additional bytes
+in this map. Those two trials gave 24.39 and 24.90 UI fps for MPEG-4,
+18.34 and 18.36 for H.264. Using the existing map alone before combining
+with the native path gave 24.29 and 18.35. Keep one mapping calculation
+and avoid extra map storage.
 
 **Remaining opportunities, in order.**
 

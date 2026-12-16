@@ -234,6 +234,8 @@ int main(void) {
 		test_rgb555(turns, 0, 2);
 	}
 	test_packing(176, 144, 1, 240, 196, 0); /* the stock's case, up */
+	test_packing(16, 12, 1, 17, 15, 0); /* each column at least once */
+	test_packing(16, 12, 0, 31, 18, 0); /* each column at most twice, 4:2:2 */
 	test_packing(160, 120, 1, 240, 180, 0);
 	test_packing(160, 90, 1, 240, 135, 0);
 	test_packing(88, 72, 1, 132, 108, 0);
