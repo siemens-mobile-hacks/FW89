@@ -172,6 +172,15 @@ all card records matched the initial fixture. The keypad walk opened
 Messages, advanced to the last text and returned to the mailbox. See
 [SIM messages](sms-dat.md#sim-messages) for reproduction and limits.
 
+### Alphanumeric SMS sender on EL71 and S75
+
+With siegsm 1541f1e the local MSC accepted SMPP submissions with source
+TON 5. Both phones stored the unread message from `FWTEST` with UCS-2
+text `Привет`. Booting each saved flash without a SIM returned the same
+sender and text. The test checks reception and persistence. The MSC
+delivery counter advanced for both submissions, but the [queue still
+reported failures](emu-gaps/2026-12-16-gsm-trx-clock-skew.md#named-sender-run).
+
 ### Optional SMS delivery reports with siegsm 66a103f
 
 Both debug images built. Four SMS host suites passed, including request
@@ -240,6 +249,7 @@ python3 third_party/siegsm/test/emu/gsmnet_call.py --board el71 --no-build    # 
 python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build               # A5/1, two cells
 python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject   # A5/0, two cells
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --named
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --multipart
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --report
 python3 third_party/siegsm/test/emu/gsmnet_cipher.py --no-build --packet --calls --codecs efr,fr

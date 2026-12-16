@@ -68,3 +68,15 @@ timed out waiting for TP-ST 00. BTS 0 and 1 logged three and four
 TRX clock skew shutdowns respectively. This does not establish why
 the MSC missed the acknowledgement. The test still requires receipt,
 the original Sent entry and recovery of both after reboot.
+
+### Named sender run
+
+Run `gsmnet_sms.py --no-build --named` on the local two-cell network.
+With siegsm 1541f1e, both MSC database rows had source TON 5, source
+`FWTEST` and a null `sent` field after the run. The MSC discarded both
+transactions with an SMS still pending and reported one failure each
+before shutdown. Both inboxes retained the expected sender and text
+through reboot. The test stops the phones after reception and a counter
+increase, so it cannot establish delivery acknowledgement or rule out
+early teardown. BTS 0 and 1 logged one and two clock skew shutdowns
+respectively. No causal link was established.

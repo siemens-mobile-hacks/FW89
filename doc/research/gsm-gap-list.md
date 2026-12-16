@@ -24,7 +24,7 @@ complicate diagnosis. The logs do not establish a common cause.
 |---|---|---|
 | 7 | Dedicated neighbour measurements | Schedule fresh SI5 measurements without overlapping SDCCH transmit bursts. Verify BSIC and quality reports during a call. See [DSP fact 29](../hw/gsm-l1-dsp.md). |
 | 17 | Handover and live reassignment | Exercise an in-call timeslot change, release and return to camp. Verify inter-cell handover separately. |
-| 18 | SMS coverage | Verify a live alphanumeric sender. [Copy to SIM](../sms-dat.md#copy-to-sim) supports single texts. Multipart writes remain open. |
+| 18 | SMS coverage | [Copy to SIM](../sms-dat.md#copy-to-sim) supports single texts. Multipart writes remain open. |
 | 28 | Half-rate speech | Confirm the CHT 9 candidate with a stock trace showing both subchannels, then exercise TCH/H. See [DSP fact 59](../hw/gsm-l1-dsp.md). |
 | 31 | In-call services | Verify successful DTMF playback and live hold/resume. Cover in-call SMS, call waiting and multiparty calls. |
 | 32 | Cell broadcast | Schedule CBCH reception, assemble pages and apply subscriptions. See [stock dispatch](../hw/gsm-l1.md#cell-broadcast-on-el71). |
