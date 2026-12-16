@@ -616,3 +616,43 @@ twelve writes ending at F600123A by A062C6AC, including setup.
 had a following F6001238 request. Both calls had eleven other
 blocks, each with a request, each followed at the next opportunity
 by fill. For full rate see [DSP facts 34 and 36](gsm-l1-dsp.md).
+
+#### SACCH power and timing orders on EL71
+
+On successful decoding A0BAE4AC and A0BAE546
+`l1_take_sdcch_sacch_result` call A0B1EBD0 `l1_record_sacch_power`
+and A0B1ED0E `l1_record_sacch_advance` before passing the LAPDm frame
+up. They store the low five and seven bits at A8F1D5C0 and A8F1D5C3.
+This applies to SAPI 3 as well as broadcast system information on the
+dedicated channel. LAPDm's `send_rslms_rll_l3_ui` supplies RR with
+these fields only for format B4.
+
+In the schedules selected by A0BADC94, handlers 201 and 209 prepare
+the target and apply the advance. Handler 202 moves the applied power
+one level toward the target. Positions are relative to the schedule
+phase. Half-rate uses 13 times the even timeslot in the pair. The
+two control schedules have phase zero regardless of subchannel.
+
+| Channel | Schedule | Period | Prepare and apply | Power steps |
+|---|---|---|---|---|
+| TCH/F | A0C804F2 | 104 | 103 | Every 13 from 0 |
+| TCH/H 0 | A0C80692 | 104 | 103 | 0 and positions 13 and 25 modulo 26 |
+| TCH/H 1 | A0C80832 | 104 | 12 | 13 and 25 modulo 26 |
+| SDCCH/4 | A0C80020 | 102 | 35 | 13, 26, 36, 50, 64, 77, 91, 101 |
+| SDCCH/8 | A0C801B8 | 102 | 10 | 11, 26, 38, 50, 65, 77, 89, 101 |
+
+Handler 209 enters A0B1ED18, the shared tail of A0B1ED44. It skips
+0x7F and clips values above 63 before updating the TPU and context.
+A0B1EBE0 `l1_prepare_power_target` saves the pre-step level in
+A8F1D5C1 and maps the order through A0C82D06. A0B1EC00
+`l1_step_toward_power_target` changes the context level without
+overwriting that snapshot. At HR0 position 103 the order of handlers
+is 201, 209, 207, 202. A0BAE592
+`l1_submit_sdcch_sacch_with_power_and_ta` and A0BAE506 use the
+snapshot from A0B1EBDA and the applied advance at context +0x13E.
+
+The 2026-12-16 EL71 `half1-a` and `half4-a` DSP traces pair
+F60012A4 reads with F6001252 writes. At each of nine power order
+changes, the immediately following transmitted header still reported
+the previous level. At the eight changes with another report in the
+recording, that next report caught up. Timing advance stayed at zero.
