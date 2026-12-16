@@ -98,26 +98,35 @@ public class TiledLayer extends Layer {
 		tiles = t.tiles;
 	}
 
-	private Image tile(int index) {
-		int colsPerRow = image.getWidth() / tileWidth;
-		return Image.createImage(image, (index - 1) % colsPerRow * tileWidth,
-		        (index - 1) / colsPerRow * tileHeight, tileWidth, tileHeight, Image.TRANS_NONE);
-	}
-
 	public final void paint(Graphics g) {
-		if (!visible)
+		if (!visible || g.getClipWidth() == 0 || g.getClipHeight() == 0)
 			return;
-		for (int r = 0; r < rows; r++) {
-			for (int c = 0; c < cols; c++) {
+		/* Intersect in layer coordinates before dividing, including partial edge tiles. */
+		long left = (long)g.getClipX() - x, top = (long)g.getClipY() - y;
+		long right = left + g.getClipWidth(), bottom = top + g.getClipHeight();
+		if (right <= 0 || bottom <= 0 || left >= w || top >= h)
+			return;
+		int c0 = left <= 0 ? 0 : (int)left / tileWidth;
+		int r0 = top <= 0 ? 0 : (int)top / tileHeight;
+		int c1 = right >= w ? cols : ((int)right - 1) / tileWidth + 1;
+		int r1 = bottom >= h ? rows : ((int)bottom - 1) / tileHeight + 1;
+		int stride = image.getWidth() / tileWidth;
+		boolean self = image.fw89TargetOf(g);
+		for (int r = r0; r < r1; r++) {
+			int dy = y + r * tileHeight;
+			for (int c = c0; c < c1; c++) {
 				int index = cells[r * cols + c];
-				if (index == 0)
-					continue;
 				if (index < 0)
 					index = tiles[-index];
 				if (index == 0)
 					continue;
-				Image t = tile(index);
-				t.blitTo(g, x + c * tileWidth, y + r * tileHeight);
+				int sx = (index - 1) % stride * tileWidth;
+				int sy = (index - 1) / stride * tileHeight;
+				int dx = x + c * tileWidth;
+				if (self)
+					Image.createImage(image, sx, sy, tileWidth, tileHeight, Image.TRANS_NONE).blitTo(g, dx, dy);
+				else
+					image.blitRegionTo(g, sx, sy, tileWidth, tileHeight, dx, dy);
 			}
 		}
 	}

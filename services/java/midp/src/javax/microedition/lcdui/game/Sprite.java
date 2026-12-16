@@ -199,8 +199,10 @@ public class Sprite extends Layer {
 			f.blitTo(g, x, y);
 			return;
 		}
-		Image t = Image.createImage(f, 0, 0, f.getWidth(), f.getHeight(), transform);
-		t.blitTo(g, drawX(), drawY());
+		if (f.fw89TargetOf(g))
+			Image.createImage(f, 0, 0, f.w, f.h, transform).blitTo(g, drawX(), drawY());
+		else
+			g.drawRegion(f, 0, 0, f.w, f.h, transform, drawX(), drawY(), Graphics.TOP | Graphics.LEFT);
 	}
 
 	public boolean collidesWith(Sprite s, boolean pixelLevel) {

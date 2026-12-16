@@ -599,6 +599,16 @@ public final class MidpTest {
 		tl.setCell(0, 1, animated);
 		check("tiled layer size", tl.getWidth() == 12 && tl.getHeight() == 8 && tl.getCell(0, 1) ==
 		        animated && tl.getAnimatedTile(animated) == 2);
+		Image view = Image.createImage(10, 8);
+		Graphics clipped = view.getGraphics();
+		clipped.translate(2, 1);
+		clipped.setClip(0, 2, 5, 3);
+		tl.setPosition(-2, -1);
+		tl.paint(clipped);
+		check("partial animated tile", view.px[42] == 0xff00ff00 && view.px[43] == 0xff00ff00 &&
+		        view.px[44] == 0xffff0000 && view.px[36] == 0xffff0000);
+		check("tile clip edges", view.px[41] == -1 && view.px[47] == -1 && view.px[62] == -1);
+		tl.setPosition(0, 0);
 		Sprite sprite = new Sprite(tiles, 4, 4);
 		check("sprite frames", sprite.getRawFrameCount() == 2 && sprite.getWidth() == 4 &&
 		        sprite.getFrameSequenceLength() == 2);

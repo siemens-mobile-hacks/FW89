@@ -253,6 +253,11 @@ public class Image {
 			System.arraycopy(px, (y + yy) * w + x, rgbData, offset + yy * scanlength, width);
 	}
 
+	/* A game layer drawing into its own sheet needs a snapshot. */
+	public boolean fw89TargetOf(Graphics g) {
+		return g.owner == this;
+	}
+
 	/* Copies the whole image to (x, y) of g, as opaque pixels when it has no transparency. */
 	public void blitTo(Graphics g, int x, int y) {
 		g.blit(px, 0, w, x, y, w, h, blitMode());
