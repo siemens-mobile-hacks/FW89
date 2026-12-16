@@ -119,8 +119,9 @@ def good(name, flash, device, board, failures):
         if not wait(name, re.compile(rb'fw89_main: start board=%s ' % board.encode()), 90):
             failures.append(f'{label}: no "fw89_main: start board={board}"')
             return
-        if device == 's68+intel-pair' and b'data: /data /cache /config' not in log_of(name).read_bytes():
-            failures.append(f'{label}: flash filesystems not mounted')
+        # build-flash erases the data region. The first boot mounts one fresh volume.
+        if device == 's68+intel-pair' and b'data: /data sieffs,' not in log_of(name).read_bytes():
+            failures.append(f'{label}: fresh data volume not mounted')
         start = log_of(name).stat().st_size
         if not emu_ok('serial', name, '--send', r'fw89 board\r', '--expect',
                       r'board: \S+ image=[^\r\n]*\r?\n', '--timeout', 30):
