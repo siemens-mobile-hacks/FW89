@@ -120,18 +120,31 @@
 ; FUNCTION CODE
 ----------------------------------------------------------------------------*/
 
+/* FW89: process two adjacent time slots per column load. */
+#ifdef PV_ARM_GCC_V5
+extern "C" void pvmp3_split_flat(const int32 *work, int32 *out);
+#endif
+
 void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
                                 int32          numChannels,
                                 e_equalization equalizerType,
                                 int16          *outPcm,
                                 int (*window)(const int32 *, const int32 *, int16 *, int))
 {
-    /*
-     *  Equalizer
-     */
-    pvmp3_equalizer(pChVars->circ_buffer,
-                    equalizerType,
-                    pChVars->work_buf_int32);
+    /* FW89: the flat equalizer just transposes the subband samples.
+     * Gather each pair of slots while doing the first DCT butterfly. */
+#ifdef PV_ARM_GCC_V5
+    if (equalizerType == flat)
+    {
+        for (int32 band = 0; band < FILTERBANK_BANDS; band += 2)
+            pvmp3_split_flat(&pChVars->work_buf_int32[band],
+                             &pChVars->circ_buffer[544 - (band << 5)]);
+    }
+    else
+#endif
+        pvmp3_equalizer(pChVars->circ_buffer,
+                        equalizerType,
+                        pChVars->work_buf_int32);
 
 
     /* FW89: transform the entire granule before running the window. Each
@@ -140,7 +153,10 @@ void pvmp3_poly_phase_synthesis(tmp3dec_chan   *pChVars,
     for (int32 band = 0; band < FILTERBANK_BANDS; ++band)
     {
         int32 *inData = &pChVars->circ_buffer[544 - (band << 5)];
-        pvmp3_split(&inData[16]);
+#ifdef PV_ARM_GCC_V5
+        if (equalizerType != flat)
+#endif
+            pvmp3_split(&inData[16]);
         pvmp3_dct_16(&inData[16], 0);
         pvmp3_dct_16(inData, 1);
         pvmp3_merge_in_place_N32(inData);

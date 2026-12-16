@@ -17,6 +17,7 @@
 #include <board.h>
 #include <hal/dsp.h>
 #include <hal/os.h>
+#include <hal/stm.h>
 #include <platform/audio_route.h>
 #include <platform/dsp.h>
 
@@ -121,6 +122,8 @@ struct codec_group {
 	unsigned left;
 	unsigned width;
 	uint16_t id;
+	uint32_t sent_us;
+	unsigned channels; /* FLAC_RUN only */
 };
 
 static struct codec_group *volatile active_group;
@@ -143,16 +146,18 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	}
 	hal_dsp_shared_set(base, id);
 	hal_dsp_shared_write(base + 1, params, n);
+	/* The flag and SCU interrupt pulse form one submission. Do not let a
+	 * frame IRQ interrupt the pulse, or a context switch consume the
+	 * command's timeout between reading the clock and signalling the DSP. */
+	hal_irqstate_t irq = hal_irq_save();
 	start = hal_time_us();
-	hal_irqstate_t irq = 0;
 	if (group) {
-		irq = hal_irq_save();
+		group->sent_us = (uint32_t)start;
 		active_group = group;
 	}
 	hal_dsp_flags_set(flag);
 	hal_dsp_signal(flag);
-	if (group)
-		hal_irq_restore(irq);
+	hal_irq_restore(irq);
 	if (done)
 		hal_sem_timedwait(done, PIPE_TIMEOUT_US / 1000u);
 	if (group) {
@@ -161,8 +166,12 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 		active_group = NULL;
 		hal_irq_restore(irq);
 	}
+	/* A preempted decoder may wake more than one timeout after the
+	 * first submission while the IRQ has just sent another command.
+	 * Only time out the outstanding command. Keep whole-group stats. */
+	uint32_t sent = group ? group->sent_us : (uint32_t)start;
 	while (hal_dsp_flags() & flag) {
-		if (hal_time_us() - start > PIPE_TIMEOUT_US && (hal_dsp_flags() & flag)) {
+		if (hal_stm_us() - sent > PIPE_TIMEOUT_US && (hal_dsp_flags() & flag)) {
 			hal_dsp_flags_clear(flag);
 			st->timeouts++;
 			ret = -ETIMEDOUT;
@@ -325,11 +334,16 @@ bool dsp_codec_next(void) {
 		return false;
 	if (hal_dsp_shared_get(base) != (uint16_t)-g->id)
 		return false;
+	if (g->id == DSP_CMD_FLAC_RUN &&
+	        !dsp_flac_continue(base, g->channels, g->next[2] & 1))
+		return false;
 	hal_dsp_shared_set(base, g->id);
 	hal_dsp_shared_write(base + 1, g->next, g->width);
-	g->next += g->width;
+	if (g->id != DSP_CMD_FLAC_RUN)
+		g->next += g->width;
 	g->left--;
 	dsp.stats[pipe].sent++;
+	g->sent_us = hal_stm_us();
 	hal_dsp_flags_set(flag);
 	hal_dsp_signal(flag);
 	return true;
@@ -343,7 +357,8 @@ int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigne
 	while (count) {
 		if (staging.claims || xram.claims)
 			return -ENOTSUP;
-		struct codec_group g = {params + width, count - 1, width, id};
+		struct codec_group g = {
+		        .next = params + width, .left = count - 1, .width = width, .id = id};
 		int ret = pipe_send_ex(DSP_PIPE_CONFIG, id, params, width, NULL, 0, &dsp_codec_done, &g);
 		if (ret < 0)
 			return ret;
@@ -351,6 +366,18 @@ int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigne
 		count = g.left;
 	}
 	return 0;
+}
+
+int dsp_flac_group(const uint16_t *params, uint16_t *reply, unsigned channels, unsigned *issued) {
+	/* Repeat the same budget without a refill, preserving the end marker and
+	 * setting the append bit. Bound the time for which the pipe stays held. */
+	enum { GROUP = 8, APPEND = 2 };
+	const uint16_t more[] = {params[0], 0, params[2] | APPEND};
+	struct codec_group g = {.next = more, .left = GROUP - 1, .width = 3,
+	        .id = DSP_CMD_FLAC_RUN, .channels = channels};
+	int ret = pipe_send_ex(DSP_PIPE_CONFIG, g.id, params, 3, reply, 3, &dsp_codec_done, &g);
+	*issued = GROUP - g.left;
+	return ret;
 }
 
 void dsp_staging_claim(void) {

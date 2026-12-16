@@ -43,3 +43,10 @@ FW89 adds a per-stream callback for long IMDCT pre-rotation. It is passed
 from pvmp4audiodecoderframe.cpp through both synthesis paths to imdct_fxp.
 A missing or unsuccessful callback leaves the original ARM loop in use.
 Short blocks never request it. See doc/aac-dsp.md.
+
+The 2026-12-16 FW89 changes to imdct_fxp, inv_long_complex_rot and
+trans4m_freq_2_time_fxp keep the two independent halves of ordinary long
+blocks until windowing. Short blocks and transitions retain their full
+layout. The ARM-state DSP extension in fxp_mul32_c_equivalent.h uses
+signed word-by-halfword multiplies with the same truncation order. This
+does not enable the upstream PV_ARM_GCC_V5 port.

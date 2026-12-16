@@ -474,3 +474,67 @@ CosTable_dct32:
         .word      0x51852300
 
 
+
+        @ FW89: fuse flat-band transpose with the first DCT butterfly.
+        @ r0 points at two consecutive time slots of work_buf_int32[32][18].
+        @ Gather from rows 0 and 31 inwards, with 72 bytes between rows.
+        @ r1 and r3 start at the ends of the first slot's 32-word DCT row.
+        @ The next time slot is stored one row earlier (offset -128).
+        @ As in pvmp3_split, use Q31 on the outer ten pairs and Q27
+        @ on the inner six. The two LDMs need only word alignment.
+.global pvmp3_split_flat
+pvmp3_split_flat:
+        stmfd    sp!,{r4-r10,lr}
+        add      r2,r0,#(30*72)
+        add      r2,r2,#72
+        add      r3,r1,#124
+        adr      r4,CosTable_dct32
+        mov      lr,#10
+1:
+        ldmia    r0,{r6,r7}
+        ldmia    r2,{r8,r9}
+        ldr      r5,[r4],#4
+        add      r10,r6,r8
+        sub      r6,r6,r8
+        mov      r6,r6,lsl #1
+        smull    r8,r6,r5,r6
+        str      r10,[r1]
+        add      r10,r7,r9
+        sub      r7,r7,r9
+        mov      r7,r7,lsl #1
+        smull    r9,r7,r5,r7
+        str      r6,[r3]
+        str      r10,[r1,#-128]
+        str      r7,[r3,#-128]
+        add      r1,r1,#4
+        sub      r3,r3,#4
+        add      r0,r0,#72
+        sub      r2,r2,#72
+        subs     lr,lr,#1
+        bne      1b
+        mov      lr,#6
+2:
+        ldmia    r0,{r6,r7}
+        ldmia    r2,{r8,r9}
+        ldr      r5,[r4],#4
+        add      r10,r6,r8
+        sub      r6,r6,r8
+        smull    r8,r6,r5,r6
+        str      r10,[r1]
+        add      r10,r7,r9
+        sub      r7,r7,r9
+        smull    r9,r7,r5,r7
+        mov      r8,r8,lsr #27
+        add      r6,r8,r6,lsl #5
+        str      r6,[r3]
+        str      r10,[r1,#-128]
+        mov      r9,r9,lsr #27
+        add      r7,r9,r7,lsl #5
+        str      r7,[r3,#-128]
+        add      r1,r1,#4
+        sub      r3,r3,#4
+        add      r0,r0,#72
+        sub      r2,r2,#72
+        subs     lr,lr,#1
+        bne      2b
+        ldmfd    sp!,{r4-r10,pc}

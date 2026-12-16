@@ -164,7 +164,7 @@
 
 Int inv_long_complex_rot(
     Int32 *Data,
-    Int32  max)
+    Int32  max, Int folded)
 {
     Int     i;
     Int16     I;
@@ -344,6 +344,11 @@ Int inv_long_complex_rot(
      *                    n/4           n/2          3n/4
      */
 
+
+    /* FW89: an ordinary long window consumes the two independent
+     * half-windows directly. Transitions need the expanded layout. */
+    if (folded)
+        return (exp + 1);
 
     px_1 = p_Data_Int_precision + n_2 - 1;
     px_2 = p_Data_Int_precision;

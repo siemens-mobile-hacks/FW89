@@ -558,6 +558,30 @@ __inline Int16 sat(Int32 y)
 ; FUNCTION CODE
 ----------------------------------------------------------------------------*/
 
+/* FW89: the long post-rotation leaves the independent halves at
+ * offsets 1024 and 1536. Mirror them while applying the previous and
+ * current windows, before replacing the old overlap at each end. */
+template<int stride>
+static inline void long_window(const Int16 *data, Int32 *overlap, Int16 *out,
+                               const Int16 *prev, const Int16 *curr, Int shift)
+{
+#if !(defined(PV_ARM_GCC_V5)||(PV_ARM_V5))
+    Int32 z;
+#endif
+    for (Int i = 0; i < HALF_LONG_WINDOW; ++i)
+    {
+        Int j = LONG_WINDOW_m_1 - i;
+        Int16 x = data[LONG_WINDOW + HALF_LONG_WINDOW - 1 - i];
+        Int16 y = data[LONG_WINDOW + HALF_LONG_WINDOW + i];
+        Int32 left = overlap[i] + (((Int16)-x * prev[i]) >> shift);
+        Int32 right = overlap[j] + ((x * prev[j]) >> shift);
+        limiter(out[i * stride], left);
+        limiter(out[j * stride], right);
+        overlap[i] = (y * curr[j]) >> shift;
+        overlap[j] = (y * curr[i]) >> shift;
+    }
+}
+
 #ifdef AAC_PLUS
 
 
@@ -621,7 +645,8 @@ void trans4m_freq_2_time_fxp_1(
                   freq_2_time_buffer,
                   LONG_BLOCK1,
                   Q_format,
-                  abs_max_per_window[0], rotate);
+                  abs_max_per_window[0], rotate,
+                  wnd_seq != LONG_START_SEQUENCE && wnd_seq != LONG_STOP_SEQUENCE);
 
 
 
@@ -644,51 +669,9 @@ void trans4m_freq_2_time_fxp_1(
 
                 case ONLY_LONG_SEQUENCE:
                 default:
-
-                    pOutput_buffer = Output_buffer;
-
-                    pOverlap_and_Add_Buffer_1 = Time_data;
-
-                    {
-                        const Int16 *pLong_Window_2 = &Long_Window_fxp[wnd_shape_this_bk][LONG_WINDOW_m_1];
-
-                        Int32 * pFreq2T = (Int32 *)pFreqInfo;
-                        Int32 * win = (Int32 *) & Long_Window_fxp[wnd_shape_prev_bk][0];
-                        Int shift = exp + 15 - SCALING;
-
-
-                        Int32 * pFreq2T_2 = &pFreq2T[HALF_LONG_WINDOW];
-
-
-                        for (i = HALF_LONG_WINDOW; i != 0; i--)
-                        {
-                            Int16 win1, win2;
-                            Int32  temp2, test2;
-
-                            Int32  winx;
-
-                            temp2 = *(pFreq2T++);
-                            winx = *(win++);
-
-                            test  = *(pOverlap_and_Add_Buffer_1++);
-                            test2 = *(pOverlap_and_Add_Buffer_1--);
-                            temp  =   fxp_mul_16_by_16bb(temp2, winx) >> shift;
-                            temp2 =   fxp_mul_16_by_16tt(temp2, winx) >> shift;
-                            limiter(*(pOutput_buffer++), (temp + test));
-                            limiter(*(pOutput_buffer++), (temp2 + test2));
-
-                            temp2 = *(pFreq2T_2++);
-
-                            win1  = *(pLong_Window_2--);
-                            win2  = *(pLong_Window_2--);
-                            temp  = fxp_mul_16_by_16bb(temp2, win1) >> shift;
-                            test2 = fxp_mul_16_by_16tb(temp2, win2) >> shift;
-                            *(pOverlap_and_Add_Buffer_1++) = temp;
-                            *(pOverlap_and_Add_Buffer_1++) = test2;
-
-                        }
-                    }
-
+                    long_window<1>(pFreqInfo, Time_data, Output_buffer,
+                                   Long_Window_fxp[wnd_shape_prev_bk],
+                                   Long_Window_fxp[wnd_shape_this_bk], exp + 15 - SCALING);
                     break;
 
                 case LONG_START_SEQUENCE:
@@ -1064,7 +1047,7 @@ void trans4m_freq_2_time_fxp_1(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd], 0);
+                      abs_max_per_window[wnd], 0, 0);
 
             pOverlap_and_Add_Buffer_1 =
                 &pFrequency_data[ W_L_STOP_1 + SHORT_WINDOW*wnd];
@@ -1169,7 +1152,7 @@ void trans4m_freq_2_time_fxp_1(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd], 0);
+                  abs_max_per_window[wnd], 0, 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -1280,7 +1263,7 @@ void trans4m_freq_2_time_fxp_1(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd], 0);
+                  abs_max_per_window[wnd], 0, 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -1408,7 +1391,7 @@ void trans4m_freq_2_time_fxp_1(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd], 0);
+                      abs_max_per_window[wnd], 0, 0);
 
             /*
              *  If all element are zero or if the exponent is bigger than
@@ -1625,7 +1608,8 @@ void trans4m_freq_2_time_fxp_2(
                   freq_2_time_buffer,
                   LONG_BLOCK1,
                   Q_format,
-                  abs_max_per_window[0], rotate);
+                  abs_max_per_window[0], rotate,
+                  wnd_seq != LONG_START_SEQUENCE && wnd_seq != LONG_STOP_SEQUENCE);
 
 
         /*
@@ -1648,58 +1632,10 @@ void trans4m_freq_2_time_fxp_2(
 
                 case ONLY_LONG_SEQUENCE:
                 default:
-
-                {
-                    pOverlap_and_Add_Buffer_1 = Time_data;
-
-                    pInterleaved_output = Interleaved_output;
-
-                    {
-
-                        const Int16 *pLong_Window_2 = &Long_Window_fxp[wnd_shape_this_bk][LONG_WINDOW_m_1];
-
-                        Int32 * pFreq2T   = (Int32 *)pFreqInfo;
-                        Int32 * pFreq2T_2 = &pFreq2T[HALF_LONG_WINDOW];
-                        Int32 * win = (Int32 *) & Long_Window_fxp[wnd_shape_prev_bk][0];
-
-                        Int shift = exp + 15 - SCALING;
-
-                        for (i = HALF_LONG_WINDOW; i != 0; i--)
-                        {
-                            Int16 win1, win2;
-                            Int32  temp2, test2;
-
-                            Int32  winx;
-
-                            temp2 = *(pFreq2T++);
-                            winx = *(win++);
-
-                            test  = *(pOverlap_and_Add_Buffer_1++);
-                            test2 = *(pOverlap_and_Add_Buffer_1--);
-                            temp  =   fxp_mul_16_by_16bb(temp2, winx) >> shift;
-                            temp2 =   fxp_mul_16_by_16tt(temp2, winx) >> shift;
-
-                            limiter(*(pInterleaved_output), (temp + test));
-
-                            limiter(*(pInterleaved_output + 2), (temp2 + test2));
-                            pInterleaved_output += 4;
-
-                            temp2 = *(pFreq2T_2++);
-
-                            win1  = *(pLong_Window_2--);
-                            win2  = *(pLong_Window_2--);
-                            temp  = fxp_mul_16_by_16bb(temp2, win1) >> shift;
-                            test2 = fxp_mul_16_by_16tb(temp2, win2) >> shift;
-
-                            *(pOverlap_and_Add_Buffer_1++) = temp;
-                            *(pOverlap_and_Add_Buffer_1++) = test2;
-                        }
-
-                    }
-
-                }
-
-                break;
+                    long_window<2>(pFreqInfo, Time_data, Interleaved_output,
+                                   Long_Window_fxp[wnd_shape_prev_bk],
+                                   Long_Window_fxp[wnd_shape_this_bk], exp + 15 - SCALING);
+                    break;
 
                 case LONG_START_SEQUENCE:
 
@@ -2094,7 +2030,7 @@ void trans4m_freq_2_time_fxp_2(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd], 0);
+                      abs_max_per_window[wnd], 0, 0);
 
             /*  W_L_STOP_1 == (LONG_WINDOW - SHORT_WINDOW)>>1 */
             pOverlap_and_Add_Buffer_1 =
@@ -2200,7 +2136,7 @@ void trans4m_freq_2_time_fxp_2(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd], 0);
+                  abs_max_per_window[wnd], 0, 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -2314,7 +2250,7 @@ void trans4m_freq_2_time_fxp_2(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd], 0);
+                  abs_max_per_window[wnd], 0, 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -2445,7 +2381,7 @@ void trans4m_freq_2_time_fxp_2(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd], 0);
+                      abs_max_per_window[wnd], 0, 0);
 
             /*
              *  If all element are zero or if the exponent is bigger than

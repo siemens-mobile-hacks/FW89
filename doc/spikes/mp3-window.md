@@ -96,3 +96,88 @@ Playback sampled 72.2% CPU with DSP synthesis versus 59.0% on the ARM.
 Both captures were within 2 ms of eight seconds at 997.002 Hz with no
 gaps and minimum purity above 0.9964. The short stereo and mono model hashes
 still matched. The emulator still favors ARM synthesis for video.
+
+## Interleaved output and direct DCT upload
+
+A further EL71 comparison on the same eight-second tone reduced decode
+time from 5.91 to 5.59 s by splitting each 32-bit DCT input directly into
+two 16-bit writes and reading each group into the appropriate interleaved
+channel. Both runs had 1,232 successful granules and no refusals. Playback
+still sampled 72.9% CPU in both runs. The new capture measured 997.002 Hz
+with no gaps and minimum purity 0.9964. FIR interpolation also reads into
+the interleaved destination and no longer requires its 768-byte ARM scratch
+buffer. The interface to DSP shared RAM stays 16 bits wide.
+
+## Group timeout under UI activity
+
+An EL71 three-minute variable-bitrate run with the radio and scripted UI
+activity finished without an audio underrun but reported a configuration
+pipe timeout at 6,964 successful granules. One possible false timeout is
+a decoder thread preempted for longer than 20 ms while the interrupt is
+still submitting new commands. The manager now measures the outstanding
+command from its own submission. The 20 ms limit stays unchanged and pipe
+statistics still cover the full group.
+
+With that change and direct transfers, the same memory-timed test completed
+7,938,000 stereo frames across 189 key presses and five different screens.
+There were 26,855 completed DSP granules, 441 temporary refusals, zero
+command errors and no PCM or audiod underruns. The minimum reported ring
+reserve was 1,033 ms.
+
+## Paired reads from XRAM and YRAM
+
+After interrupt grouping, a further rolling-history trial retained
+3,872 bytes of history on the ARM to check for intervening seeks and
+fallback. It reduced warm uploads to 1,152 words but the eight-second
+EL71 decode took 5.75 s versus 5.71 s. The driver keeps the simpler
+stateless upload.
+
+Separating DCT rows by parity makes a constant 64-word step between
+successive reads in the same column. A low-half access advances the
+pointer once and the high-half multiply advances it by another 63.
+Reading coefficients from YRAM at the same time reduced the Teakra
+count from about 8,550 to 4,651 instructions per slot. Two slots in one
+command took 9,304 on the first decoded block and 9,367 on the first
+random block. All 20,736 decoded and 36,864 randomized outputs matched
+the independent 64-bit calculation.
+
+With memory timing enabled, the EL71 eight-second DSP decode took
+5.56 s after moving the coefficients, 5.39 s after rearranging the rows,
+then 4.61 s after pairing slots. The last run sampled 69.4% CPU with DSP
+synthesis and 60.3% with ARM synthesis. The extra transfers and interrupts
+still cost more CPU than ARM synthesis for video. Fifteen-second stereo
+997 Hz tones at 32, 44.1 and 48 kHz on speaker and headset all finished
+within 2 ms of their expected duration with no gaps, minimum 20 ms sine
+purity of 0.9955 and no PCM underruns. The radio was on for those captures.
+
+The paired kernel also matched the EL71 and E71 model hashes and produced
+997 Hz with 0.9966 minimum purity and zero gaps on both. In two early
+three-minute EL71 VBR tests with UI navigation and GSM, one configuration
+command was rejected in one run and another timed out in the other.
+Playback continued on ARM with no PCM or audiod underruns. The command
+submission now keeps the timestamp, flag and interrupt pulse together with
+interrupts masked. Two further runs completed 26,888 and 26,912 DSP channel
+granules respectively, with 416 and 392 temporary fallbacks, no DSP errors
+and no underruns. Two instrumented control runs also passed. The original
+command failures were intermittent and their cause remains unconfirmed.
+
+## ARM input preparation
+
+With the flat pvmp3 equalizer, the ARM can transpose two time slots and
+perform their initial DCT split in one pass. This applies to both synthesis
+backends. QEMU ARM926 reproduced every sample from the earlier ARM binary,
+for each backend separately, on 18 mono and stereo pink-noise fixtures
+with silent intervals from 8 to 48 kHz. The backends need separate
+references. For example, on the 8 kHz mono input 856 of 6,000 samples
+already differed by one unit between the ARM window and the DSP model.
+
+On the eight-second EL71 stereo tone, memory timing enabled, ARM decode
+fell from 2.23 to 1.97 seconds and DSP decode from 4.61 to 4.31 seconds.
+Using a single-column split took 2.16 and 4.53 seconds. Changing just the
+history copy to memcpy took 2.23 and 4.59 seconds. The two-column version
+again passed the EL71 and E71 playback and model tests with no gaps.
+
+Twelve-second stereo MP3 in a 160×120 MPEG-4 video displayed 178 frames
+in both runs. At 320×240 with H.264 Main at 25 fps and 320 kbps stereo
+MP3, both decodes had continuous audio but frame counts varied even on
+the PCM control. These comparisons show no consistent video speedup.

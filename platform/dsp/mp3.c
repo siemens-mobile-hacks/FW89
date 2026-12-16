@@ -8,7 +8,7 @@
 #include <hal/os.h>
 #include <platform/dsp.h>
 
-#include "dsp_flac_code.h"
+#include "dsp_fir_code.h"
 #include "dsp_internal.h"
 #include "dsp_mp3_code.h"
 #include "mp3_window.h"
@@ -17,16 +17,17 @@
 #define STAGE_WORDS 0x1e0u
 #define BLOCK_WORDS 64u
 #define TAP_WORDS   (16u * 3u)
-#define PHASES      (STAGE_WORDS / TAP_WORDS)
-/* Two slots delayed the stock player enough to repeat samples (doc/mp3-dsp.md). */
+#define PHASES      (STAGE_WORDS / (2u + 32u)) /* two offsets and 16 signed 32-bit taps */
 #define SAMPLES     32u
 
-_Static_assert(FW89_DSP_MP3_CODE >= FW89_DSP_FLAC_FLAC_END && FW89_DSP_MP3_MP3_END <= 0x1fc0,
-        "MP3 must fit between FLAC and the command table");
+_Static_assert(FW89_DSP_MP3_CODE >= FW89_DSP_FIR_FIR_END && FW89_DSP_MP3_MP3_END <= 0x1fc0,
+        "MP3 must fit between FIR and the command table");
 _Static_assert(FW89_DSP_MP3_BLOCKS >= 0x0a00 &&
                        FW89_DSP_MP3_BLOCKS + 33 * BLOCK_WORDS <= FW89_DSP_MP3_TAPS &&
-                       FW89_DSP_MP3_TAPS + 32 * TAP_WORDS <= 0x1c00,
+                       FW89_DSP_MP3_TAPS + 32 * 2 <= 0x1c00,
         "MP3 uses FLAC channel 0 XRAM");
+_Static_assert(FW89_DSP_MP3_COEFF >= 0xf600 && FW89_DSP_MP3_COEFF + 32 * 32 <= 0xfa00,
+        "MP3 uses checked YRAM");
 _Static_assert(SHARED >= 0x380 && SHARED + STAGE_WORDS <= 0x560, "FLAC staging area");
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "pvmp3 DCT blocks, low half first");
 
@@ -56,14 +57,40 @@ static bool available(uint32_t epoch) {
 	return dsp_xram_epoch(&claimed) == epoch && !claimed;
 }
 
-static int upload(uint16_t base, size_t n) {
-	if (!available(mp3.epoch) || !dsp_staging_enter())
-		return -ENOTSUP;
-	hal_dsp_shared_write(SHARED, mp3.words, n);
-	const uint16_t params[] = {SHARED, base, (uint16_t)n};
+/* Submit the staged words and release them even on an error. */
+static int send_words(uint16_t base, uint16_t n) {
+	const uint16_t params[] = {SHARED, base, n};
 	int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
 	dsp_staging_leave();
 	return ret;
+}
+
+static int upload_table(uint16_t base, const uint16_t *src, unsigned words) {
+	if (!available(mp3.epoch) || !dsp_staging_enter())
+		return -ENOTSUP;
+	hal_dsp_shared_write(SHARED, src, words);
+	return send_words(base, words);
+}
+
+/* The 16 products alternate between two columns. Put the 17 even rows first
+ * and the 16 odd rows after them. Each DSP pointer can then advance one row
+ * per pair of taps, with no address calculation in the multiply loop. */
+static int upload_blocks(const int32_t *blocks) {
+	enum { ROWS = STAGE_WORDS / BLOCK_WORDS };
+	for (unsigned first = 0; first < 33; first += ROWS) {
+		unsigned n = 33 - first < ROWS ? 33 - first : ROWS;
+		if (!available(mp3.epoch) || !dsp_staging_enter())
+			return -ENOTSUP;
+		for (unsigned i = 0; i < n; i++) {
+			unsigned row = first + i;
+			unsigned slot = row < 17 ? 2 * row : 2 * (row - 17) + 1;
+			hal_dsp_shared_write_s32(SHARED + i * BLOCK_WORDS, blocks + slot * 32, 32);
+		}
+		int ret = send_words(FW89_DSP_MP3_BLOCKS + first * BLOCK_WORDS, n * BLOCK_WORDS);
+		if (ret < 0)
+			return ret;
+	}
+	return 0;
 }
 
 static int prepare(const int32_t *blocks, const int32_t *window, uint32_t epoch) {
@@ -84,51 +111,65 @@ static int prepare(const int32_t *blocks, const int32_t *window, uint32_t epoch)
 		mp3.epoch = epoch;
 		for (unsigned i = 0; i < 32; i += PHASES) {
 			unsigned n = 32 - i < PHASES ? 32 - i : PHASES;
-			mp3_window_table(mp3.words, window, i, n);
-			int ret = upload(FW89_DSP_MP3_TAPS + i * TAP_WORDS, n * TAP_WORDS);
+			uint16_t *coeff = mp3.words + n * 2;
+			for (unsigned j = 0; j < n; j++) {
+				uint16_t taps[TAP_WORDS];
+				mp3_window_table(taps, window, i + j, 1);
+				for (unsigned k = 0; k < 16; k++) {
+					unsigned at = 16 * j + k;
+					uint16_t lo = taps[3 * k + 1];
+
+					/* Signed low half. Carry its sign into the high
+					 * half so hi*65536 + (int16_t)lo stays exact. */
+					if (k < 2)
+						mp3.words[2 * j + k] = taps[3 * k] % BLOCK_WORDS;
+					coeff[2 * at] = lo;
+					coeff[2 * at + 1] = taps[3 * k + 2] + (lo >> 15);
+				}
+			}
+			int ret = upload_table(FW89_DSP_MP3_TAPS + i * 2, mp3.words, n * 2);
+			if (!ret)
+				ret = upload_table(FW89_DSP_MP3_COEFF + i * 32, coeff, n * 32);
 			if (ret < 0)
 				return ret;
 		}
 		mp3.taps = true;
 	}
-	for (unsigned i = 0; i < 33 * BLOCK_WORDS; i += STAGE_WORDS) {
-		unsigned n = 33 * BLOCK_WORDS - i;
-		if (n > STAGE_WORDS)
-			n = STAGE_WORDS;
-		memcpy(mp3.words, blocks + i / 2, n * sizeof(uint16_t));
-		int ret = upload(FW89_DSP_MP3_BLOCKS + i, n);
-		if (ret < 0)
-			return ret;
-	}
-	return 0;
+	return upload_blocks(blocks);
 }
 
 static int run(int16_t *pcm, int channels) {
-	enum { GROUP = 9 };
+	/* Six two-slot commands, then three. Each pair must return to the
+	 * stock dispatcher before its PCM interrupt deadline. */
+	enum { GROUP = 12 };
 	_Static_assert(GROUP * SAMPLES <= STAGE_WORDS, "MP3 output group");
 	for (unsigned first = 0; first < 18; first += GROUP) {
-		uint16_t params[2 * GROUP];
+		uint16_t params[3 * GROUP];
 
-		for (unsigned i = 0; i < GROUP; i++) {
-			params[2 * i] = FW89_DSP_MP3_BLOCKS + (17 - first - i) * BLOCK_WORDS;
-			params[2 * i + 1] = FW89_DSP_MP3_OUT + i * SAMPLES;
+		unsigned slots = 18 - first < GROUP ? 18 - first : GROUP;
+		for (unsigned i = 0; i < slots; i++) {
+			for (unsigned k = 0; k < 2; k++) {
+				unsigned slot = 17 - first - i + k;
+				unsigned row = (slot & 1) * 17 + slot / 2;
+				params[3 * i + k] = FW89_DSP_MP3_BLOCKS + row * BLOCK_WORDS;
+			}
+			params[3 * i + 2] = FW89_DSP_MP3_OUT + i * SAMPLES;
 		}
 		if (!available(mp3.epoch) || !dsp_staging_enter())
 			return -ENOTSUP;
 		uint64_t start = hal_time_us();
-		int ret = dsp_codec_group(DSP_CMD_MP3_WINDOW, params, 2, GROUP);
+		int ret = dsp_codec_group(DSP_CMD_MP3_WINDOW, params, 6, slots / 2);
 		uint32_t us = (uint32_t)(hal_time_us() - start);
 		mp3.stats.wait_us += us;
 		if (us > mp3.stats.max_slice_us)
 			mp3.stats.max_slice_us = us;
 		if (!ret)
-			hal_dsp_shared_read(SHARED, mp3.words, GROUP * SAMPLES);
+			hal_dsp_shared_read_stride(SHARED, (uint16_t *)(pcm + first * SAMPLES * channels),
+			        slots * SAMPLES, channels);
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
-		mp3.stats.slices += GROUP;
-		for (unsigned i = 0; i < GROUP * SAMPLES; i++)
-			pcm[(first * SAMPLES + i) * channels] = (int16_t)mp3.words[i];
+		mp3.stats.slices += slots / 2;
 	}
 	return available(mp3.epoch) ? 0 : -ENOTSUP;
 }

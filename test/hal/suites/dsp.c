@@ -63,6 +63,13 @@ static void test_shared_and_flags(void) {
 	tap_ok(r[0] == w[0] && r[3] == w[3], "shared write/read");
 	tap_eq_u32("shared word at ARM 0xF6001000 + 2n", 0x5678,
 	        *(volatile uint16_t *)(DSP_RAM_BASE + 2 * (SCRATCH + 1)));
+	const int32_t samples[] = {0x56781234, (int32_t)0xDEF09ABC};
+	uint16_t stereo[8] = {0};
+	hal_dsp_shared_write_s32(SCRATCH, samples, 2);
+	hal_dsp_shared_read_stride(SCRATCH, stereo + 1, 4, 2);
+	tap_ok(stereo[0] == 0 && stereo[1] == w[0] && stereo[3] == w[1] && stereo[5] == w[2] &&
+	                stereo[6] == 0 && stereo[7] == w[3],
+	        "split 32-bit words and read one interleaved channel");
 	hal_dsp_shared_fill(SCRATCH, 0xBEEF, 3);
 	tap_ok(hal_dsp_shared_get(SCRATCH + 2) == 0xBEEF && hal_dsp_shared_get(SCRATCH + 3) == w[3],
 	        "fill stops after n words");

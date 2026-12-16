@@ -1349,8 +1349,9 @@ it must read GPIO3's pin function back again.
 runs on the DSP starting with EL71 emulator validation. Hardware timing is still pending.
 The ARM retains DCT history so a failed or interrupted command can fall back without
 replaying compressed data. The two codecs serialize their use of XRAM and the completion IRQ.
-MP3 chains nine short commands through that IRQ to reduce decoder thread wakeups while
-still returning to the stock dispatcher after each slot ([measurements](spikes/mp3-window.md)).
+MP3 chains short commands through that IRQ to reduce decoder thread wakeups. The
+paired-load kernel returns to the stock dispatcher after every two slots, keeping the
+stock PCM graph responsive ([measurements](spikes/mp3-window.md)).
 
 *Amended 2026-12-12 (accepted by the owner the same day):* the packet channel writes FLAC's
 shared staging words, so layer 1 claims them (`dsp_staging_claim()`) from before it writes them
@@ -1360,6 +1361,11 @@ back-to-back 128-sample commands at a track's start made the stock player replay
 1 ms output ring (23 replays in 24 plays; 0 in 96 with 64). The DSP path takes about 40 % more
 time for the same audio; 32 kHz stereo still decodes about 8x faster than real time
 ([audiod-decoders.md](audiod-decoders.md), [hw/dsp-boot.md](hw/dsp-boot.md) fact 16).
+
+*Amended 2026-12-16.* FLAC sends up to eight 64-sample commands per decoder thread wakeup.
+The completion interrupt chains them only while the input window and shared PCM buffer
+have room. This preserves the headset timing limit on each command and roughly halves
+[elapsed decode time](audiod-decoders.md#flac-on-the-dsp) on two EL71 emulator clips.
 
 *Amended 2026-12-16.* [AAC long IMDCT pre-rotation](aac-dsp.md) uses the
 same completion interrupt and codec lock. Each slice carries its own twiddles
