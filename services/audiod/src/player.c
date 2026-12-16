@@ -1640,7 +1640,7 @@ int player_tone(struct player *p, uint32_t tone) {
 int player_srt(struct player *p, uint32_t value) {
 	if (!p->cfg.out->srt)
 		return -ENOSYS;
-	if (AUDIOD_SRT(value, 0) != value)
+	if (value & ~(0xFFFFu | 0x3u << 16))
 		return -EINVAL;
 	pthread_mutex_lock(&p->mu);
 	p->srt_req = value;
