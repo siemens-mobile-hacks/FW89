@@ -273,9 +273,15 @@ static inline bool in_ellipse(int ex, int ey, double a, double b, double ra, dou
 	return dx * dx + dy * dy <= 1.0;
 }
 
+/* The same angular test as the Java implementation, at pixel centres. */
+static bool in_sweep(double vx, double vy, double ax, double ay, double bx, double by,
+        int span) {
+	double from = ax * vy - ay * vx, to = vx * by - vy * bx;
+	return span <= 180 ? from >= 0 && to >= 0 : from >= 0 || to >= 0;
+}
+
 void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, int w, int h,
         int start, int arc, bool fill, uint32_t argb) {
-	double a = w / 2.0, b = h / 2.0;
 	bool all = arc >= 360 || arc <= -360;
 	int64_t xa = clip->x0 - (int64_t)x, xb = clip->x1 - (int64_t)x;
 	int64_t ya = clip->y0 - (int64_t)y, yb = clip->y1 - (int64_t)y;
@@ -283,9 +289,28 @@ void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, i
 		return;
 	int xx0 = xa > 0 ? (int)xa : 0, xx1 = xb < w ? (int)xb : w;
 	int yy0 = ya > 0 ? (int)ya : 0, yy1 = yb < h ? (int)yb : h;
-	/* A full ellipse needs no angles. Test the pixel centre in doubled
-	 * coordinates, clearing the two denominators. At most 1024^4 per term. */
-	if (all && w <= 1024 && h <= 1024) {
+	int span = 0;
+	double ax = 0, ay = 0, bx = 0, by = 0;
+	if (!all) {
+		span = arc < 0 ? -arc : arc;
+		int first = arc < 0 ? start + arc : start;
+		double s0 = first * M_PI / 180.0, s1 = (first + span) * M_PI / 180.0;
+		ax = cos(s0);
+		ay = sin(s0);
+		bx = cos(s1);
+		by = sin(s1);
+	}
+	/* In doubled coordinates the squared ellipse test needs at most
+	 * 1024^4 per term. Clear the angle tests' denominators as well. */
+	if (w <= 1024 && h <= 1024) {
+		int axw = 0, ayh = 0, bxw = 0, byh = 0;
+		if (!all) {
+			const int scale = 1 << 20;
+			axw = (int)(ax * w * scale);
+			ayh = (int)(ay * h * scale);
+			bxw = (int)(bx * w * scale);
+			byh = (int)(by * h * scale);
+		}
 		int ww = w * w, hh = h * h;
 		int iw = (w - 2) * (w - 2), ih = (h - 2) * (h - 2);
 		bool hole = !fill && w > 2 && h > 2;
@@ -297,16 +322,27 @@ void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, i
 			for (int xx = xx0; xx < xx1; xx++) {
 				int dx = 2 * xx + 1 - w;
 				int sq = dx * dx;
-				if ((int64_t)hh * sq <= outer && (!hole || (int64_t)ih * sq > inner))
-					row[x + xx] = argb;
+				if ((int64_t)hh * sq > outer || (hole && (int64_t)ih * sq <= inner))
+					continue;
+				if (!all) {
+					int64_t from = (int64_t)axw * dy - (int64_t)ayh * dx;
+					int64_t to = (int64_t)byh * dx - (int64_t)bxw * dy;
+					/* Each coefficient loses less than one unit. When the
+					 * sign is uncertain use the original double test. */
+					int margin = w + h;
+					if ((from >= -margin && from <= margin) || (to >= -margin && to <= margin)) {
+						if (!in_sweep((double)dx / w, (double)dy / h, ax, ay, bx, by, span))
+							continue;
+					} else if (span <= 180 ? from < 0 || to < 0 : from < 0 && to < 0) {
+						continue;
+					}
+				}
+				row[x + xx] = argb;
 			}
 		}
 		return;
 	}
-	int span = arc < 0 ? -arc : arc;
-	int first = arc < 0 ? start + arc : start;
-	double s0 = first * M_PI / 180.0, s1 = (first + span) * M_PI / 180.0;
-	double ax = cos(s0), ay = sin(s0), bx = cos(s1), by = sin(s1);
+	double a = w / 2.0, b = h / 2.0;
 	for (int yy = yy0; yy < yy1; yy++) {
 		uint32_t *d = (uint32_t *)px + (size_t)(y + yy) * scan;
 		for (int xx = xx0; xx < xx1; xx++) {
@@ -314,17 +350,8 @@ void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, i
 				continue;
 			if (!fill && a > 1 && b > 1 && in_ellipse(xx, yy, a, b, a - 1, b - 1))
 				continue;
-			if (!all) {
-				double vx = (xx + 0.5 - a) / a, vy = (yy + 0.5 - b) / b;
-				double cab = ax * vy - ay * vx;
-				bool in;
-				if (span <= 180)
-					in = cab >= 0 && vx * by - vy * bx >= 0;
-				else
-					in = !(bx * vy - by * vx > 0 && -cab > 0);
-				if (!in)
-					continue;
-			}
+			if (!all && !in_sweep((xx + 0.5 - a) / a, (yy + 0.5 - b) / b, ax, ay, bx, by, span))
+				continue;
 			d[x + xx] = argb;
 		}
 	}

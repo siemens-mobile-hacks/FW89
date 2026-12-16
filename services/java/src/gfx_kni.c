@@ -10,15 +10,7 @@
 #include <kni.h>
 #include <sni.h>
 
-#include "lodepng.h"
-
 #include "gfx.h"
-
-#ifdef LODEPNG_COMPILE_ALLOCATORS
-#define lodepng_free free
-#else
-void lodepng_free(void *ptr);
-#endif
 
 static void *array(jobject arr, jint *len) {
 	*len = KNI_IsNullHandle(arr) ? 0 : KNI_GetArrayLength(arr);
@@ -208,14 +200,10 @@ jint Java_fw89_midp_Native_pngDecode(void) {
 	const int32_t *pal = array(palette, &plen);
 	const uint8_t *t = array(trns, &tlen);
 	int32_t *out = array(px, &xlen);
-	unsigned char *raw = NULL;
-	size_t rawlen = 0;
-	LodePNGDecompressSettings set;
-	lodepng_decompress_settings_init(&set);
-	set.ignore_adler32 = 1;
-	set.max_output_size = need;
-	if (z && out && zlen > 0 && zlen <= dlen && (int64_t)w * h <= xlen &&
-	    lodepng_zlib_decompress(&raw, &rawlen, z, (size_t)zlen, &set) == 0 && rawlen >= need) {
+	uint8_t *raw = NULL;
+	if (z && out && zlen > 0 && zlen <= dlen && (int64_t)w * h <= xlen)
+		raw = gfx_png_inflate(z, (size_t)zlen, need);
+	if (raw) {
 		size_t pos = 0;
 		ret = 0;
 		for (int pass = interlace ? 0 : 6; pass < 7 && ret >= 0; pass++) {
@@ -224,12 +212,12 @@ jint Java_fw89_midp_Native_pngDecode(void) {
 			int pw = w > x0 ? (w - x0 + dx - 1) / dx : 0;
 			if (pw <= 0 || h <= y0)
 				continue;
-			int r = gfx_png_pass(raw, rawlen, &pos, out, w, h, pw, x0, y0, dx, dy, depth, color,
+			int r = gfx_png_pass(raw, need, &pos, out, w, h, pw, x0, y0, dx, dy, depth, color,
 			        pal, pal ? plen : 0, t, t ? tlen : 0, has_trans, trans_color);
 			ret = r < 0 ? -1 : ret | r;
 		}
 	}
-	lodepng_free(raw);
+	free(raw);
 	KNI_EndHandles();
 	KNI_ReturnInt(ret);
 }

@@ -106,3 +106,14 @@ foreach(test blend triangle ellipse)
 	target_link_libraries(test_${test} PRIVATE m)
 	add_test(NAME java.${test} COMMAND test_${test})
 endforeach()
+
+add_executable(test_java_png_inflate test_png_inflate.c
+	"${FW89_ROOT}/services/java/src/png_inflate.c" "${FW89_ROOT}/third_party/miniz/miniz.c")
+target_include_directories(test_java_png_inflate PRIVATE
+	"${FW89_ROOT}/services/java/src" "${FW89_ROOT}/third_party/miniz")
+target_compile_definitions(test_java_png_inflate PRIVATE MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_APIS
+	MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC NDEBUG)
+target_compile_options(test_java_png_inflate PRIVATE -O1 -g -fsanitize=address,undefined
+	-fno-sanitize-recover=all)
+target_link_options(test_java_png_inflate PRIVATE -fsanitize=address,undefined)
+add_test(NAME java.png_inflate COMMAND test_java_png_inflate)

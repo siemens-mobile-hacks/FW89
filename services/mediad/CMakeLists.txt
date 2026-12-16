@@ -9,16 +9,15 @@ target_include_directories(fw89_lodepng PUBLIC "${FW89_ROOT}/third_party/lodepng
 target_compile_definitions(fw89_lodepng PUBLIC
 	LODEPNG_NO_COMPILE_ENCODER LODEPNG_NO_COMPILE_DISK LODEPNG_NO_COMPILE_ANCILLARY_CHUNKS
 	LODEPNG_NO_COMPILE_CPP LODEPNG_NO_COMPILE_ALLOCATORS)
-# J2ME also inflates PNG resources here. Keep Thumb and optimize the Huffman loop
-# in both debug and release builds (doc/spikes/2026-12-16-j2me-memory.md).
-target_compile_options(fw89_lodepng PRIVATE -w ${FW89_CODEC_FLAGS})
+target_compile_options(fw89_lodepng PRIVATE -w)
 
-# miniz for its streaming inflate (tinfl) only: the PNG decoder of the pictures.
+# tinfl decodes PNGs in Pictures and J2ME. Large sprite sheets benefit from
+# optimizing its Huffman loop even in debug builds.
 add_library(fw89_miniz STATIC "${FW89_ROOT}/third_party/miniz/miniz.c")
 target_include_directories(fw89_miniz PUBLIC "${FW89_ROOT}/third_party/miniz")
 target_compile_definitions(fw89_miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_APIS
 	MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC PRIVATE NDEBUG)
-target_compile_options(fw89_miniz PRIVATE -w)
+target_compile_options(fw89_miniz PRIVATE -w ${FW89_CODEC_FLAGS})
 
 # Pictures (mediad/picture.h): libjpeg-turbo, stb_image, simplewebp and tinfl behind one call. The
 # third-party headers are compiled into src/picture/stb.c and webp.c.
