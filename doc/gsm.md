@@ -49,6 +49,12 @@ revisions tested. No physical handset was tested.
   TRX clock skew and lost the S75 link. The call ended with cause 47.
   `gsmnet_reassign.py` checks the subscriber on both slots, the old
   channel's counters, both downlinks and release in both directions.
+* **Traffic-channel preparation.** A queued FACCH block waits for the
+  [stock preparation positions](hw/gsm-l1.md#uplink-facch-timing-on-el71)
+  before the driver writes the DSP request. Half-rate subchannel 1
+  omits neighbour monitor preparation on frames 11 and 12 modulo 26.
+  Host tests cover all timeslots, both subchannels, requests crossing
+  the hyperframe and cancellation on channel release.
 * **FACCH result timing (1).** The driver acknowledges a speech-only
   opportunity without delivering the buffer. In the paired logs
   `night7-pair`, `night16-efr`, `shift1-tn` and `incall-m2` all clean
@@ -259,6 +265,19 @@ could release that wait. The assignment handler now releases the
 expired reservation immediately. `osmocom.rlcmac_sba_same` and
 `osmocom.rlcmac_sba_past` verify that no scheduling indication is
 needed and that a fresh RACH waits for CCCH readiness.
+
+The 051eea6 paired run passed the strict test. EL71 requested at 2556
+and acknowledged at 2600. S75 requested at 3150 and acknowledged at
+3193. The PCUs granted TN2, both PDP contexts activated and both
+interfaces were running with zero late-frame, mid-frame or commit
+counts. The first TN2 scheduling indications came 13 frames after
+the dynamic starting times. Those grants remained usable.
+
+A separate EL71 paging run on the same images exercised both late
+CCCH cases. The phone released block 2556 received at 2556, sent
+a new RACH at 2921, released block 2985 received at 3015 and obtained
+a usable reservation at 3150 after a RACH at 3074. The phone then
+activated its PDP context without a restart.
 
 #### One-phase assignment
 

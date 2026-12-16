@@ -598,3 +598,25 @@ it includes both speech counts and uses A0CAF918, the 878-bit
 thresholds. Any nonzero count selects A0CAF9DC, the 456-bit thresholds
 for SACCH alone, for the entire period. FULL still counts the actual
 traffic blocks, replacing the preceding speech count on FACCH/H.
+
+#### Uplink FACCH timing on EL71
+
+At A0C7E330, handler 31 is A0BAE0C2 `l1_submit_facch_block`.
+It writes through A0A75E06 and requests transmission through A0A74F5E.
+A0BAE10A only primes the buffer during channel setup. In the preparation
+schedules selected by A0BADC94 and run by A0B1A998, A0C804F2 calls
+handler 31 at 1, 5, 10, 14, 18 and 23 modulo 26. The full-rate
+timeslot phase is a multiple of 13, which preserves that set.
+A0C80692 and A0C80832 both call it at 5, 14 and 23. The half-rate
+phase rounds the timeslot down to even before multiplying by 13.
+
+The 2026-12-16 stock EL71 `half1-a` and `half4-a` DSP traces start
+TCH_26 on TN2 with word 2 equal to 88 and 6 respectively. For each
+subsequent write, subtract the initial 2/8-frame extension before
+rounding elapsed time to frames. Add this count to word 2 minus one
+(the FW89 frame that issues TCH_26). All 265 and 199 writes to
+F600123A and all 11 requests per call to F6001238 land on 5, 14 or
+23 modulo 26. Writes to F6001252 land on 10 and 23 respectively.
+The full-rate trace in [DSP facts 34 and 36](gsm-l1-dsp.md) has
+word 2 equal to 54 and the first request four frames later, position 5.
+These are preparation times, distinct from result availability.
