@@ -169,6 +169,11 @@ public final class MidpTest {
 		check("font bold wider", large.charWidth('W') == Font.getFont(Font.FACE_SYSTEM,
 		        Font.STYLE_PLAIN, Font.SIZE_LARGE).charWidth('W') + 1);
 		check("font substring", medium.substringWidth("Hello", 1, 3) == medium.stringWidth("ell"));
+		for (int style = 0; style < 8; style++) {
+			Font styled = Font.getFont(Font.FACE_SYSTEM, style, Font.SIZE_MEDIUM);
+			check("font style " + style, styled.getStyle() == style &&
+			        styled.stringWidth("Hello") == w + 5 * (style & 1));
+		}
 		check("font cache", Font.getDefaultFont() == medium && Font.getFont(0, 0, 8) == small);
 	}
 

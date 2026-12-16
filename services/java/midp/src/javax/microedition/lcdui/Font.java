@@ -18,19 +18,25 @@ public final class Font {
 	public static final int FACE_PROPORTIONAL = 64;
 
 	private static final Font[] CACHE = new Font[3 * 8];
+	/* Styles change how glyphs are drawn, but share one bitmap per size.
+	   The constructor is only called while holding CACHE's monitor. */
+	private static final fw89.midp.BitmapFont[] BITMAPS = new fw89.midp.BitmapFont[3];
 	private static final Font DEFAULT = getFont(FACE_SYSTEM, STYLE_PLAIN, SIZE_MEDIUM);
 
 	fw89.midp.BitmapFont bf;
 	private int face, style, size;
 
-	private Font(int face, int style, int size) {
+	private Font(int face, int style, int size, int si) {
 		this.face = face;
 		this.style = style;
 		this.size = size;
-		int px = size == SIZE_SMALL ? 10 : size == SIZE_MEDIUM ? 12 : 16;
-		bf = fw89.midp.BitmapFont.load("/fw89/midp/font" + px + ".bin");
-		if (bf == null)
-			throw new IllegalStateException("no font " + px);
+		if (BITMAPS[si] == null) {
+			int px = size == SIZE_SMALL ? 10 : size == SIZE_MEDIUM ? 12 : 16;
+			BITMAPS[si] = fw89.midp.BitmapFont.load("/fw89/midp/font" + px + ".bin");
+			if (BITMAPS[si] == null)
+				throw new IllegalStateException("no font " + px);
+		}
+		bf = BITMAPS[si];
 	}
 
 	public static Font getFont(int face, int style, int size) {
@@ -41,7 +47,7 @@ public final class Font {
 		int i = si * 8 + style;
 		synchronized (CACHE) {
 			if (CACHE[i] == null)
-				CACHE[i] = new Font(face, style, size);
+				CACHE[i] = new Font(face, style, size, si);
 			return CACHE[i];
 		}
 	}
