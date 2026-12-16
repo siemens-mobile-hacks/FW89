@@ -321,7 +321,14 @@ filed 2026-12-06. Three risks remain:
   its header (algorithm = channel number, key empty) and A5/1 went to the DSP as 2 where the
   stock sends 1 (hw/gsm-l1-dsp.md fact 44, from a stock trace on an A5/1 network and Ghidra
   A0A74EAC, A0A75264). With them both FW89 phones register on A5/1 (`gsmnet_cipher.py`); on a
-  ciphered channel the second block each way is still lost and the cell is lost afterwards.
+  ciphered channel the second block each way was still lost and the cell was lost afterwards.
+  Found in the second pass of that day: the third frame word before each channel command was the
+  constant 1 where the stock writes T1, and the DSP's cipher unit keys A5 with it
+  (hw/gsm-l1-dsp.md fact 45, gsm-gap-list gap 21, fixed): registration is complete and a ciphered
+  call reaches active; how the call then ends is in the gap list's results. Also found: the
+  modulator's set-up was one fixed table where the stock reads EELITE 65 (hw/gsm-l1-calibration.md
+  facts 40–43, gap 20, fixed), and the stock's per-frame AFC loop, traced to its addresses and not
+  ported (facts 44–46, gap 26).
 - **Display, storage and BT:** DIF and DMA; the JBT6K71 init and mirroring; MMCI clocks and DMA;
   SDHC; CD polarity flags; forced FAT unmount; EELITE and EEFULL left alone; Intel and ST NOR
   command sets; BT pins and CLK32.

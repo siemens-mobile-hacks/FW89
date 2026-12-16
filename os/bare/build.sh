@@ -95,6 +95,9 @@ if [ "$board" = 132x176-bare ] || [ "$board" = s66 ]; then
 else
 	python3 tools/boardgen/boardgen.py --board "$board" --out "$gen" >/dev/null
 fi
+# Every image boots the DSP from its own copy of the startup stream (D12): gen/fw89_dsp_stream.h,
+# as tools/fw89.py build writes it for the phone's images.
+python3 tools/dsp_bundle.py --board "$board" --out "$gen"
 
 cc=arm-none-eabi-gcc
 cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -O2 -g -ffreestanding -fno-common
