@@ -904,7 +904,6 @@ struct pix {
 	int blend, alpha_ref;
 	bool fog, gouraud, persp;
 	int fog_r, fog_g, fog_b;
-	int ntex;
 	const struct tex *tx;
 	int32_t flat[4];
 	int tsh;   /* the shift of u/w and v/w */
@@ -1067,8 +1066,38 @@ static inline int32_t pdiv(int32_t uw, struct prcp p) {
 	return sat32(shr64((int64_t)uw * p.r, p.sh));
 }
 
+/* A single modulated texture with depth test and colour writes independent of
+   alpha. Keeping this loop separate avoids spilling the general span's state
+   into the inner loop on ARM. Perspective has been resolved at both ends.
+   Gradients start at x0 even when x begins a later perspective segment. */
+static __attribute__((noinline)) void modulated_span(const struct pix *P, uint32_t *row,
+        uint16_t *zrow, int x0, int x, int end, const int32_t *a, const int32_t *dx,
+        int32_t u, int32_t v, int32_t du, int32_t dv) {
+	const struct tex *t = P->tx;
+	for (; x < end; x++, u += du, v += dv) {
+		int i = x - x0;
+		uint32_t z = (uint32_t)((a[A_Z] + dx[A_Z] * i) >> 12);
+		if (z > zrow[x])
+			continue;
+		uint32_t tx = t->linear ? texel_linear(t, u, v) : texel(t, u, v);
+		int cr = mul255((a[A_R] + dx[A_R] * i) >> 16, tx >> 16 & 255);
+		int cg = mul255((a[A_G] + dx[A_G] * i) >> 16, tx >> 8 & 255);
+		int cb = mul255((a[A_B] + dx[A_B] * i) >> 16, tx & 255);
+		if (P->fog) {
+			int ff = (a[A_F] + dx[A_F] * i) >> 16;
+			cr = P->fog_r + (((cr - P->fog_r) * ff) >> 8);
+			cg = P->fog_g + (((cg - P->fog_g) * ff) >> 8);
+			cb = P->fog_b + (((cb - P->fog_b) * ff) >> 8);
+		}
+		row[x] = (row[x] & 0xff000000) | (uint32_t)cr << 16 | (uint32_t)cg << 8 |
+		         (uint32_t)cb;
+		zrow[x] = (uint16_t)z;
+	}
+}
+
 /* One row of pixels [x0, x1) of row y, the attributes at x0 in a[], their steps in dx[]. */
-static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const int32_t *dx) {
+static inline __attribute__((always_inline)) void draw_span(int ntex, const struct pix *P, int y,
+        int x0, int x1, int32_t *a, const int32_t *dx) {
 	uint32_t *row = P->px + y * P->scan;
 	uint16_t *zrow = P->zb ? P->zb + y * P->scan : NULL;
 	unsigned fl = P->flags;
@@ -1081,24 +1110,27 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 	int32_t duw[2] = {dx[A_U0], dx[A_U1]}, dvw[2] = {dx[A_V0], dx[A_V1]};
 	int32_t oow = a[A_W], doow = dx[A_W];
 	int32_t eu[2] = {0, 0}, ev[2] = {0, 0};
-	if (P->ntex && P->persp) {
+	if (ntex && P->persp) {
 		struct prcp p = prcp_make((uint32_t)oow, P->tsh);
-		for (int k = 0; k < P->ntex; k++) {
+		for (int k = 0; k < ntex; k++) {
 			u[k] = pdiv(uw[k], p);
 			v[k] = pdiv(vw[k], p);
 		}
 	}
+	bool modulated = ntex == 1 && P->tx->func == M3G_FUNC_MODULATE && !P->tx->alpha_only &&
+	        P->gouraud && P->fast && !P->alpha_ref &&
+	        (fl & (F_DEPTH_TEST | F_DEPTH_WRITE)) == (F_DEPTH_TEST | F_DEPTH_WRITE);
 	int x = x0;
 	while (x < x1) {
 		int end = x1;
-		if (P->ntex) {
+		if (ntex) {
 			if (P->persp) {
 				/* exact at both ends of each SPAN pixels, linear between */
 				end = x + SPAN < x1 ? x + SPAN : x1;
 				int len = end - x;
 				oow += doow * len;
 				struct prcp p = prcp_make((uint32_t)oow, P->tsh);
-				for (int k = 0; k < P->ntex; k++) {
+				for (int k = 0; k < ntex; k++) {
 					uw[k] += duw[k] * len;
 					vw[k] += dvw[k] * len;
 					int32_t ue = eu[k] = pdiv(uw[k], p), ve = ev[k] = pdiv(vw[k], p);
@@ -1106,13 +1138,17 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 					dv[k] = len == SPAN ? (ve - v[k]) >> 4 : (ve - v[k]) / len;
 				}
 			} else {
-				for (int k = 0; k < P->ntex; k++) {
+				for (int k = 0; k < ntex; k++) {
 					u[k] = uw[k];
 					v[k] = vw[k];
 					du[k] = duw[k];
 					dv[k] = dvw[k];
 				}
 			}
+		}
+		if (modulated) {
+			modulated_span(P, row, zrow, x0, x, end, a, dx, u[0], v[0], du[0], dv[0]);
+			x = end;
 		}
 		for (; x < end; x++) {
 			if (fl & F_DEPTH_TEST) {
@@ -1131,7 +1167,7 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 				cb = P->flat[2];
 				ca = P->flat[3];
 			}
-			for (int k = 0; k < P->ntex; k++) {
+			for (int k = 0; k < ntex; k++) {
 				const struct tex *t = &P->tx[k];
 				uint32_t tx = t->linear ? texel_linear(t, u[k], v[k]) : texel(t, u[k], v[k]);
 				tex_apply(t, tx, &cr, &cg, &cb, &ca);
@@ -1158,24 +1194,31 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 			b += db;
 			al += da;
 			f += df;
-			for (int k = 0; k < P->ntex; k++) {
+			for (int k = 0; k < ntex; k++) {
 				u[k] += du[k];
 				v[k] += dv[k];
 			}
 		}
-		if (P->ntex && !P->persp) {
-			for (int k = 0; k < P->ntex; k++) {
+		if (ntex && !P->persp) {
+			for (int k = 0; k < ntex; k++) {
 				uw[k] = u[k];
 				vw[k] = v[k];
 			}
 		}
-		if (P->ntex && P->persp) {
-			for (int k = 0; k < P->ntex; k++) {
+		if (ntex && P->persp) {
+			for (int k = 0; k < ntex; k++) {
 				u[k] = eu[k];
 				v[k] = ev[k];
 			}
 		}
 	}
+}
+
+/* A constant unit count removes the coordinate arrays and texture loops entirely
+   for untextured triangles. Keep that loop separate from the textured one. */
+static __attribute__((noinline)) void untextured(const struct pix *P, int y, int x0, int x1,
+        int32_t *a, const int32_t *dx) {
+	draw_span(0, P, y, x0, x1, a, dx);
 }
 
 /* An edge from (xa, ya) to (xb, yb) (16ths): x at the centre of row y, and its step per row,
@@ -1240,7 +1283,6 @@ static void triangle(
 	P.fog_r = c->fog_r;
 	P.fog_g = c->fog_g;
 	P.fog_b = c->fog_b_;
-	P.ntex = c->ntex;
 	P.tx = c->tx;
 	P.gouraud = !(c->flags & F_FLAT);
 	P.persp = false;
@@ -1408,7 +1450,10 @@ static void triangle(
 			for (int k = A_R; k <= A_A; k++)
 				a[k] = clampc(a[k]);
 		}
-		span(&P, y, xs, xe, a, gx);
+		if (c->ntex == 0)
+			untextured(&P, y, xs, xe, a, gx);
+		else
+			draw_span(c->ntex, &P, y, xs, xe, a, gx);
 	}
 }
 
@@ -1499,19 +1544,45 @@ void m3g_draw(const struct m3g_target *t, const struct m3g_draw *d) {
 	}
 }
 
+/* Whole words for an RGBA target. On an RGB target the caller owns the
+   alpha byte, so keep it even when clearing a full screen. */
+static inline __attribute__((always_inline)) void clear_colors(
+        uint32_t *p, int n, uint32_t color, bool alpha) {
+	typedef uint32_t pixels4 __attribute__((vector_size(16), aligned(4)));
+	int i = 0;
+	if (alpha) {
+		pixels4 block = {color, color, color, color};
+		for (; i <= n - 4; i += 4)
+			__builtin_memcpy(__builtin_assume_aligned(p + i, 4), &block, sizeof(block));
+		for (; i < n; i++)
+			p[i] = color;
+	} else {
+		color &= 0xffffff;
+		for (; i <= n - 4; i += 4) {
+			pixels4 block;
+			__builtin_memcpy(&block, __builtin_assume_aligned(p + i, 4), sizeof(block));
+			block = (block & 0xff000000u) | color;
+			__builtin_memcpy(__builtin_assume_aligned(p + i, 4), &block, sizeof(block));
+		}
+		for (; i < n; i++)
+			p[i] = (p[i] & 0xff000000) | color;
+	}
+}
+
 void m3g_clear(const struct m3g_target *t, int x0, int y0, int x1, int y1, uint32_t argb,
         bool color, bool depth, bool target_alpha) {
+	if (x1 <= x0 || y1 <= y0)
+		return;
+	int n = x1 - x0;
+	if (n == t->scan) {
+		n *= y1 - y0;
+		y1 = y0 + 1;
+	}
 	for (int y = y0; y < y1; y++) {
-		if (color) {
-			uint32_t *row = t->px + y * t->scan;
-			for (int x = x0; x < x1; x++)
-				row[x] = target_alpha ? argb : (row[x] & 0xff000000) | (argb & 0xffffff);
-		}
-		if (depth && t->depth) {
-			uint16_t *z = t->depth + y * t->scan;
-			for (int x = x0; x < x1; x++)
-				z[x] = 0xffff;
-		}
+		if (color)
+			clear_colors(t->px + y * t->scan + x0, n, argb, target_alpha);
+		if (depth && t->depth)
+			memset(t->depth + y * t->scan + x0, 0xff, n * sizeof(*t->depth));
 	}
 }
 

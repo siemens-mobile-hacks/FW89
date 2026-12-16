@@ -232,6 +232,30 @@ static void test_gouraud(void) {
 	CHECK(d * 100 <= c * 2, "%d of %d pixels differ", d, c);
 }
 
+static void test_clear(void) {
+	uint32_t pixels[13 * 5];
+	uint16_t depth[13 * 5];
+	struct m3g_target t = {pixels, 13, depth};
+	for (int n = 1; n <= 13; n++) {
+		int x0 = n < 13 ? 1 : 0;
+		for (unsigned mode = 1; mode < 8; mode++) {
+			for (int i = 0; i < 65; i++) {
+				pixels[i] = (uint32_t)i << 24 | 0x435261;
+				depth[i] = 37;
+			}
+			m3g_clear(&t, x0, 1, x0 + n, 4, 0x87654321, mode & 1, mode & 2, mode & 4);
+			for (int i = 0; i < 65; i++) {
+				bool in = i >= 13 && i < 52 && i % 13 >= x0 && i % 13 < x0 + n;
+				uint32_t old = (uint32_t)i << 24 | 0x435261;
+				uint32_t want = (mode & 4) ? 0x87654321 : (old & 0xff000000) | 0x654321;
+				CHECK(pixels[i] == ((in && (mode & 1)) ? want : old) &&
+				        depth[i] == ((in && (mode & 2)) ? 0xffff : 37),
+				        "clear width %d mode %u pixel %d", n, mode, i);
+			}
+		}
+	}
+}
+
 /* Two triangles through each other: the depth test decides every pixel. */
 static void test_depth(void) {
 	scene();
@@ -315,6 +339,38 @@ static void test_texture(void) {
 	printf("texture: %d pixels, %d differ\n", c, dd);
 	CHECK(c > 2000, "floor too small (%d)", c);
 	CHECK(dd * 100 <= c * 4, "%d of %d pixels differ", dd, c);
+
+	/* An alpha test at one passes every opaque fragment, but takes the general path.
+	   Compare all channels and depth, including rejected fragments and the clip. */
+	uint8_t col[] = {233, 31, 72, 52, 190, 87, 163, 23, 190, 115, 79, 13};
+	st[S_COL_TYPE] = 1;
+	st[S_COL_COMPS] = 3;
+	d.col = (struct m3g_array){col, 17, 3};
+	st[S_CLIP_X0] = 7;
+	st[S_CLIP_X1] = W - 3;
+	st[S_FOG_COLOR] = 0x317ba2;
+	fl[L_FOG_NEAR] = 3;
+	fl[L_FOG_FAR] = 60;
+	static uint16_t saved[W * H];
+	for (int linear = 0; linear <= 1; linear++) {
+		st[S_TEX + TX_FILTER] = linear;
+		st[S_FOG_MODE] = linear;
+		for (int alpha = 0; alpha <= 1; alpha++) {
+			st[S_ALPHA_REF] = alpha;
+			for (int i = 0; i < W * H; i++) {
+				px[i] = (uint32_t)i * 0x814f2907u;
+				zb[i] = i % 11 == 0 ? 0 : 0xffff;
+			}
+			m3g_draw(&t, &d);
+			if (!alpha) {
+				memcpy(ref, px, sizeof(px));
+				memcpy(saved, zb, sizeof(zb));
+			} else {
+				CHECK(!memcmp(ref, px, sizeof(px)) && !memcmp(saved, zb, sizeof(zb)),
+				        "modulated spans differ with filter %d", linear);
+			}
+		}
+	}
 }
 
 /* Each pixel of a quad split in two drawn exactly once (top-left rule): ALPHA_ADD of half
@@ -564,6 +620,7 @@ int main(int argc, char **argv) {
 	if (argc > 1)
 		outdir = argv[1];
 	test_gouraud();
+	test_clear();
 	test_depth();
 	test_texture();
 	test_edges();
