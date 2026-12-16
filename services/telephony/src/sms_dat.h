@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stddef.h>
 #include <telephony/sms.h>
 
 #define SMS_DAT_SLOTS 100u
@@ -14,10 +15,13 @@ struct sms_dat {
 
 struct sms_parts {
 	uint16_t ref;
-	uint8_t total, part;
+	uint8_t total, part, dcs;
+	bool wide;
 };
 
 int sms_dat_decode(const uint8_t *slot, struct telephony_sms *out, struct sms_parts *parts);
+int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uint8_t *tpdu,
+        size_t len, struct telephony_sms *msg, struct sms_parts *parts);
 int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg);
 bool sms_dat_empty(const uint8_t *slot);
 void sms_dat_clear(uint8_t *slot);

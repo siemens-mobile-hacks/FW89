@@ -102,6 +102,8 @@ static int body(const uint8_t *p, unsigned available, unsigned udl, uint8_t dcs,
 			if (type == 0 || type == 8) {
 				if (parts->total || len != (type ? 4u : 3u))
 					return -EINVAL;
+				parts->wide = type == 8;
+				parts->dcs = dcs;
 				parts->ref = type ? (p[j] << 8) | p[j + 1] : p[j];
 				parts->total = p[j + len - 2];
 				parts->part = p[j + len - 1];
@@ -164,6 +166,32 @@ int sms_dat_decode(const uint8_t *slot, struct telephony_sms *out, struct sms_pa
 	return body(p, (unsigned)(slot + SMS_DAT_RECORD - p), udl, dcs, first & 64, out, parts);
 }
 
+/* SMS-DELIVER on the wire has no slot padding. Validate the actual TPDU
+ * extent before decoding, including the header septets counted in TP-UDL. */
+int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uint8_t *tpdu,
+        size_t len, struct telephony_sms *msg, struct sms_parts *parts) {
+	if (!sca || !sca_len || sca_len > 12 || !tpdu || len < 3 ||
+	        len > SMS_DAT_RECORD - 4 - sca_len || !tpdu[1] || tpdu[1] > 20)
+		return -EINVAL;
+	size_t pid = 3 + (tpdu[1] + 1) / 2;
+	if (len < pid + 10)
+		return -EINVAL;
+	if ((tpdu[0] & 3) != 0 || tpdu[pid] != 0)
+		return -ENOTSUP;
+	uint8_t dcs = tpdu[pid + 1], udl = tpdu[pid + 9];
+	bool ucs = (dcs & 0xfc) == 8 || (dcs & 0xfc) == 0x18 || (dcs & 0xf0) == 0xe0;
+	size_t bytes = ucs ? udl : (udl * 7 + 7) / 8;
+	if (bytes > 140 || bytes != len - pid - 10)
+		return -EINVAL;
+	sms_dat_clear(slot);
+	slot[2] = 3;
+	slot[3] = sca_len;
+	memcpy(slot + 4, sca, sca_len);
+	memcpy(slot + 4 + sca_len, tpdu, len);
+	int rc = sms_dat_decode(slot, msg, parts);
+	return !rc && !msg->text[0] ? -EINVAL : rc;
+}
+
 int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg) {
 	struct siegsm_sms_data data;
 	int rc = siegsm_sms_encode(msg->text, &data);
@@ -178,7 +206,7 @@ int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg) {
 	sms_dat_clear(slot);
 	slot[2] = submit ? (msg->state == TELEPHONY_SMS_SENT ? 5 : 7) : (msg->unread ? 3 : 1);
 	uint8_t *p = slot + 3;
-	*p++ = 1; /* no SMSC digits in the layer23 callback */
+	*p++ = 1; /* no SMSC supplied for a locally encoded record */
 	*p++ = 0x81;
 	*p++ = submit ? 0x11 : 4;
 	if (submit)

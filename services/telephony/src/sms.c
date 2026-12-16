@@ -182,17 +182,25 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 	return -ENOENT;
 }
 
-static int receive(const char *number, uint32_t stamp, uint8_t dcs, uint8_t udl,
-        const uint8_t *data, size_t bytes) {
-	struct telephony_sms msg = {.state = TELEPHONY_SMS_INBOX, .time = stamp, .unread = true};
-	if (strlen(number) >= sizeof(msg.number))
-		return -EINVAL;
-	strcpy(msg.number, number);
-	int rc = siegsm_sms_decode(dcs, udl, data, bytes, msg.text);
-	if (rc < 0)
+static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size_t bytes) {
+	struct telephony_sms msg;
+	struct sms_parts parts;
+	uint8_t record[SMS_DAT_RECORD];
+	int rc = sms_dat_deliver(record, sca, sca_len, tpdu, bytes, &msg, &parts);
+	if (rc)
 		return rc;
 	pthread_mutex_lock(&lock);
-	rc = insert(&msg);
+	rc = init();
+	if (!rc && newest == UINT32_MAX)
+		rc = -EOVERFLOW;
+	if (!rc) {
+		msg.id = newest + 1;
+		rc = sms_book_receive(&msg, record, parts.total > 1 ? ids + LEGACY : NULL);
+		if (rc >= 0) {
+			ids[LEGACY + rc] = changed[LEGACY + rc] = ++newest;
+			rc = 0;
+		}
+	}
 	pthread_mutex_unlock(&lock);
 	return rc;
 }
