@@ -167,7 +167,21 @@ that state. The three handlers A0E39C30, A0E39C3E and A0E39C4E
 dispatch six, four and nine messages respectively. A0D44ECC sends
 message 0x0B to 0x4040 and enters state 2 when its guard permits.
 A0D44E90 sends 0x0D to the same destination and returns to state 1.
-The guard and the mapping to receive windows remain unidentified.
+
+The start guard calls `GBS_CountQueuedMessagesById` at A00919C2 with
+0x4B. It walks the current process queue under the group lock, counting
+matches returned by A0099D12, which checks the message ID and A0094C06.
+A nonzero count suppresses startup. The dispatch tables at A100C3BC
+and A100C3DC map 0x4B to `rr_cbch_reset_state_1` at A0D4508C and
+`rr_cbch_reset_state_2` at A0D44F70 respectively. Both return to state
+0 after state-specific cleanup.
+
+In state 2, message 0x4A selects `rr_cbch_update_active_config` at
+A0D44F7E. Failed validation or a zero word at A8F37E28 sends 0x0D and
+resets to state 0. For valid input the handler compares 0x160 bytes
+with the current configuration. An identical configuration leaves
+reception alone. A change sends 0x0D followed by 0x0B with the replacement
+configuration. The mapping to receive windows remains unidentified.
 
 In the fetched Layer 23 sources, `src/common/sysinfo.c` parses the SI4
 CBCH description and optional allocation. `src/common/l1ctl.c` excludes
