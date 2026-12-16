@@ -48,3 +48,15 @@ target_compile_options(dspbench PRIVATE -O2 ${_sections} -Wall -Wextra -Werror)
 target_link_options(dspbench PRIVATE --specs=rdimon.specs -Wl,--gc-sections
 	-Wl,-Ttext-segment=0x100000)
 target_link_libraries(dspbench PRIVATE fw89_codec_speexdsp m)
+
+# Link the firmware Opus library alongside the generic interpolation loop.
+set(_silk_reference "${FW89_ROOT}/third_party/codecs/opus/silk/resampler_private_IIR_FIR.c")
+set_source_files_properties("${_silk_reference}" PROPERTIES
+	COMPILE_DEFINITIONS "silk_resampler_private_IIR_FIR=reference_iir")
+add_executable(test_silk test_silk.c "${_silk_reference}")
+set_target_properties(test_silk PROPERTIES C_STANDARD 17 SUFFIX .elf)
+target_include_directories(test_silk PRIVATE $<TARGET_PROPERTY:fw89_codec_opus,INCLUDE_DIRECTORIES>)
+target_compile_definitions(test_silk PRIVATE OPUS_BUILD FIXED_POINT DISABLE_FLOAT_API VAR_ARRAYS)
+target_compile_options(test_silk PRIVATE -O2 -fwrapv ${_sections})
+target_link_options(test_silk PRIVATE --specs=rdimon.specs -Wl,--gc-sections -Wl,-Ttext-segment=0x100000)
+target_link_libraries(test_silk PRIVATE fw89_codec_opus m)

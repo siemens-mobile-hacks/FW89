@@ -1402,6 +1402,31 @@ were continuous in those captures. The 15 fps mono control was within
 one picture. At 30 fps, 96 kbit/s stereo still had audible gaps
 with this change alone (189 → 186 and 175 → 184 displayed frames).
 
+**Opus SILK resampling.** The ARMv5E decoder uses the same eight
+coefficients and Q15 rounding as the generic filter, with packed 16-bit
+multiply-accumulate instructions for 16 to 48 kHz. The Q16 step of
+43,691 repeats phases 0, 8 and 4 across each 160-sample batch. Other
+ratios and unaligned buffers retain the general loop. EL71 code grew
+by 672 bytes. The ARM926 `video.opus_silk` test compares the original
+and optimized output and saved state for 14,400 blocks. Across the
+same 55 seconds of Opus streams as the reciprocal-table test, all PCM
+matched. On 20 packets, ARM instructions fell from 11.36 to 10.51
+million on 32 kbit/s stereo and 5.79 to 5.34 million on 24 kbit/s mono.
+
+Debug emulators with memory timing, 160 × 120 MPEG-4 testsrc2 at
+20 fps with stereo and 15 fps with mono, then 320 × 240 H.264 and
+MPEG-4 camera footage with mono Opus. S75 omitted the H.264 case.
+
+| Run | Active CPU ms | UI pictures | Skipped | Late drops |
+| --- | ---: | ---: | ---: | ---: |
+| EL71 | 35,747 → 34,857 | 420 → 447 | 310 → 298 | 69 → 54 |
+| EL71 reverse | 35,464 → 34,748 | 404 → 408 | 318 → 303 | 82 → 91 |
+| S75 | 27,039 → 26,380 | 354 → 390 | 89 → 89 | 113 → 77 |
+
+All plays reported zero PCM underruns. EL71 captured continuous
+tones throughout. The reverse H.264 run alone lost one UI picture
+(24 → 23), and the first gained three (22 → 25).
+
 **RGB565 reduction and enlargement.** Full-range video uses CPU colour
 conversion. During 4:3 horizontal reduction the centred map picks lumas
 0, 2 and 3 from each group of four. Reuse chroma corrections for the last
