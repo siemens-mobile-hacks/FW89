@@ -633,7 +633,50 @@ public final class MidpTest {
 		check("sub image", t.getWidth() == 2 && t.getHeight() == 2 && !t.isMutable());
 	}
 
+	private static void tileChanges() {
+		Image sheet = Image.createImage(4, 1);
+		Graphics g = sheet.getGraphics();
+		g.setColor(0x2468ac);
+		g.fillRect(2, 0, 2, 1);
+		TiledLayer map = new TiledLayer(2, 1, sheet, 2, 1);
+		int id = map.createAnimatedTile(2);
+		map.setCell(0, 0, id);
+		map.setCell(1, 0, 1);
+		map.paint(g);
+		check("self draw snapshots each tile in order", sheet.px[0] == 0xff2468ac &&
+		        sheet.px[3] == 0xff2468ac);
+		map.setStaticTileSet(sheet, 1, 1);
+		check("larger tile sheet retains animations", map.getAnimatedTile(id) == 2 &&
+		        map.getCell(0, 0) == id && map.getWidth() == 2);
+		g.setColor(0x124578);
+		g.fillRect(1, 0, 1, 1);
+		Image dst = Image.createImage(2, 1);
+		map.paint(dst.getGraphics());
+		check("tiles read the current sheet", dst.px[0] == 0xff124578 && dst.px[1] == 0xff2468ac);
+		map.setStaticTileSet(sheet, 4, 1);
+		check("fewer static tiles clear every cell", map.getCell(0, 0) == 0 && map.getCell(1, 0) == 0);
+		boolean missing = false, invalid = false, outside = false;
+		try {
+			map.getAnimatedTile(id);
+		} catch (IndexOutOfBoundsException expected) {
+			missing = true;
+		}
+		try {
+			map.setCell(0, 0, Integer.MIN_VALUE);
+		} catch (IndexOutOfBoundsException expected) {
+			invalid = true;
+		}
+		try {
+			map.fillCells(0, 0, 3, 1, 1);
+		} catch (IndexOutOfBoundsException expected) {
+			outside = true;
+		}
+		check("invalid tile references and ranges", missing && invalid && outside &&
+		        map.getCell(0, 0) == 0 && map.getCell(1, 0) == 0);
+	}
+
 	private static void layers() {
+		tileChanges();
 		Image tiles = Image.createImage(8, 4);
 		Graphics g = tiles.getGraphics();
 		g.setColor(0xff0000);

@@ -8,24 +8,19 @@ import javax.microedition.lcdui.Image;
 public class TiledLayer extends Layer {
 	Image image;
 	int tileWidth, tileHeight, rows, cols;
-	int[] tiles;
+	/* Negative cell indices refer to animation slots. Static indices need
+	   no table, and slot zero is unused. */
+	int[] tiles = new int[1];
 	int[] cells;
 	int numStatic;
 
 	public TiledLayer(int columns, int rows, Image image, int tileWidth, int tileHeight) {
-		super(columns * tileWidth, rows * tileHeight);
-		if (image == null || columns < 1 || rows < 1 || tileWidth < 1 || tileHeight < 1 ||
-		        image.getWidth() % tileWidth != 0 || image.getHeight() % tileHeight != 0)
+		super(0, 0);
+		if (columns < 1 || rows < 1 || (long)columns * rows > Integer.MAX_VALUE)
 			throw new IllegalArgumentException();
-		this.image = image;
-		this.tileWidth = tileWidth;
-		this.tileHeight = tileHeight;
 		this.rows = rows;
 		this.cols = columns;
-		numStatic = (image.getWidth() / tileWidth) * (image.getHeight() / tileHeight);
-		tiles = new int[numStatic + 1];
-		for (int i = 0; i <= numStatic; i++)
-			tiles[i] = i;
+		setSheet(image, tileWidth, tileHeight);
 		cells = new int[columns * rows];
 	}
 
@@ -34,41 +29,47 @@ public class TiledLayer extends Layer {
 			throw new IndexOutOfBoundsException();
 		int[] n = new int[tiles.length + 1];
 		System.arraycopy(tiles, 0, n, 0, tiles.length);
-		n[tiles.length] = -tiles.length;
+		n[tiles.length] = staticTileIndex;
 		tiles = n;
-		setAnimatedTile(-(tiles.length - 1), staticTileIndex);
 		return -(tiles.length - 1);
 	}
 
 	public void setAnimatedTile(int animatedTileIndex, int staticTileIndex) {
-		if (animatedTileIndex >= 0 || -animatedTileIndex >= tiles.length ||
+		if (animatedTileIndex >= 0 || animatedTileIndex <= -tiles.length ||
 		        staticTileIndex < 0 || staticTileIndex > numStatic)
 			throw new IndexOutOfBoundsException();
 		tiles[-animatedTileIndex] = staticTileIndex;
 	}
 
 	public int getAnimatedTile(int animatedTileIndex) {
-		if (animatedTileIndex >= 0 || -animatedTileIndex >= tiles.length)
+		if (animatedTileIndex >= 0 || animatedTileIndex <= -tiles.length)
 			throw new IndexOutOfBoundsException();
 		return tiles[-animatedTileIndex];
 	}
 
 	public void setCell(int col, int row, int tileIndex) {
 		if (col < 0 || col >= cols || row < 0 || row >= rows || tileIndex > numStatic ||
-		        -tileIndex >= tiles.length)
+		        tileIndex <= -tiles.length)
 			throw new IndexOutOfBoundsException();
 		cells[row * cols + col] = tileIndex;
 	}
 
 	public int getCell(int col, int row) {
+		if (col < 0 || col >= cols || row < 0 || row >= rows)
+			throw new IndexOutOfBoundsException();
 		return cells[row * cols + col];
 	}
 
 	public void fillCells(int col, int row, int numCols, int numRows, int tileIndex) {
-		for (int r = row; r < row + numRows; r++) {
-			for (int c = col; c < col + numCols; c++)
-				setCell(c, r, tileIndex);
-		}
+		if (numCols < 0 || numRows < 0)
+			throw new IllegalArgumentException();
+		if (col < 0 || row < 0 || col >= cols || row >= rows || col > cols - numCols ||
+		        row > rows - numRows || tileIndex > numStatic || tileIndex <= -tiles.length)
+			throw new IndexOutOfBoundsException();
+		int start = row * cols + col;
+		for (int r = 0; r < numRows; r++, start += cols)
+			for (int i = start; i < start + numCols; i++)
+				cells[i] = tileIndex;
 	}
 
 	public int getCellWidth() {
@@ -88,14 +89,27 @@ public class TiledLayer extends Layer {
 	}
 
 	public void setStaticTileSet(Image image, int tileWidth, int tileHeight) {
-		TiledLayer t = new TiledLayer(cols, rows, image, tileWidth, tileHeight);
+		setSheet(image, tileWidth, tileHeight);
+	}
+
+	private void setSheet(Image image, int tileWidth, int tileHeight) {
+		if (image == null || tileWidth < 1 || tileHeight < 1 ||
+		        image.getWidth() % tileWidth != 0 || image.getHeight() % tileHeight != 0 ||
+		        (long)cols * tileWidth > Integer.MAX_VALUE || (long)rows * tileHeight > Integer.MAX_VALUE)
+			throw new IllegalArgumentException();
+		int count = (image.getWidth() / tileWidth) * (image.getHeight() / tileHeight);
+		/* Fewer tiles invalidate the old map, including its animations. */
+		if (count < numStatic) {
+			tiles = new int[1];
+			for (int i = 0; i < cells.length; i++)
+				cells[i] = 0;
+		}
 		this.image = image;
 		this.tileWidth = tileWidth;
 		this.tileHeight = tileHeight;
 		w = cols * tileWidth;
 		h = rows * tileHeight;
-		numStatic = t.numStatic;
-		tiles = t.tiles;
+		numStatic = count;
 	}
 
 	public final void paint(Graphics g) {
