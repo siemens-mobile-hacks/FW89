@@ -234,12 +234,16 @@ static struct mtd_dev_s *data_mtd(void) {
  * stock file system"; boards/<board>.toml [[stock_ffs]]): ids= is what each volume's index holds
  * in the phone's drive table (F14), first= orders the mount's scan as the firmware's (W4), chunk=
  * is its piece size (a volume of larger pieces than chunk= does not mount). */
-static int mount_one(const struct fw89_board_stock_ffs *v) {
+static int mount_one(const struct fw89_board_stock_ffs *v, bool *readonly) {
 	const char *shared = g_readonly ? NULL : flashmap_shares_partition(v->start, v->size);
-	unsigned protected = g_readonly ? 0 : flashmap_protected(v->start, v->size);
+	unsigned cleared = 0;
+	unsigned protected =
+	        g_readonly || shared ? 0 : flashmap_prepare_stock(v->start, v->size, &cleared);
 	char options[160];
 	int n;
 
+	if (cleared)
+		syslog(LOG_INFO, "data: %s cleared and verified %u DYBs\n", v->name, cleared);
 	if (shared)
 		syslog(LOG_ERR, "data: %s shares a flash partition with %s: read-only\n", v->name,
 		        shared);
@@ -257,6 +261,8 @@ static int mount_one(const struct fw89_board_stock_ffs *v) {
 		n += snprintf(options + n, sizeof(options) - n, ",first=%u", v->first);
 	if (shared || protected || g_readonly)
 		snprintf(options + n, sizeof(options) - n, ",ro");
+	if (readonly)
+		*readonly = shared || protected || g_readonly;
 	int ret = nx_mount(DATA_DEV, v->mount, "sieffs", 0, options);
 	if (ret < 0)
 		syslog(LOG_ERR, "data: FAIL mount %s as %s %d\n", v->name, v->mount, ret);
@@ -265,14 +271,24 @@ static int mount_one(const struct fw89_board_stock_ffs *v) {
 
 static int mount_stock(void) {
 	int failed = 0;
+	unsigned ro = 0, rw = 0;
 
 	for (unsigned i = 0; i < fw89_board()->stock_ffs_count; i++) {
 		const struct fw89_board_stock_ffs *v = &fw89_board()->stock_ffs[i];
-		int ret = mount_one(v);
-		if (ret < 0 && !strcmp(v->mount, "/data"))
-			failed = ret;
+		bool readonly;
+		int ret = mount_one(v, &readonly);
+		if (ret < 0) {
+			if (!strcmp(v->mount, "/data"))
+				failed = ret;
+		} else if (readonly)
+			ro++;
+		else
+			rw++;
 	}
-	if (!failed && g_readonly)
+	if (ro + rw != fw89_board()->stock_ffs_count || (ro && rw))
+		syslog(LOG_WARNING, "data: stock FFS: %u read-only, %u writable, %u failed\n", ro, rw,
+		        fw89_board()->stock_ffs_count - ro - rw);
+	else if (ro)
 		syslog(LOG_WARNING, "data: /data /cache /config the phone's FFS, read-only\n");
 	else if (!failed)
 		syslog(LOG_WARNING, "data: /data /cache /config the phone's FFS, READ-WRITE: FW89 writes "
@@ -328,8 +344,8 @@ static int reset(void) {
 			if (ret < 0 && ret != -EINVAL && ret != -ENOENT) {
 				syslog(LOG_ERR, "data: erase: %s busy %d, nothing erased\n", point, ret);
 				while (i--) {
-					if ((g_layout == FLASHMAP_STOCK ? mount_one(&b->stock_ffs[i]) :
-					                                  mount_single("/data", false, false)) < 0)
+					if ((g_layout == FLASHMAP_STOCK ? mount_one(&b->stock_ffs[i], NULL)
+					                                : mount_single("/data", false, false)) < 0)
 						g_mounted = false;
 				}
 				return ret;

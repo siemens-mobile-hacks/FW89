@@ -238,9 +238,13 @@ static void key_in(const struct input_event *ev) {
 		return;
 	if (ev->type == INPUT_PRESS)
 		LAG_KEY_IN();
-	if (ui_test.trace)
-		printf("ui: key %s %s\n", input_type_name(ev->type),
-		        ev->role ? input_role_name(ev->role) : input_key_name(ev->key));
+	if (ui_test.trace) {
+		char path[96];
+		ui_front_path(path, sizeof(path));
+		if (strncmp(path, "settings/bt-pin", sizeof("settings/bt-pin") - 1))
+			printf("ui: key %s %s\n", input_type_name(ev->type),
+			        ev->role ? input_role_name(ev->role) : input_key_name(ev->key));
+	}
 	ui_core_key(&k);
 }
 

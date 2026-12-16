@@ -6,9 +6,9 @@
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--also BOARD=FULLFLASH ...] [--install-out FILE]
-                      [--no-samples] [--no-stock-midi-bank]
+                      [--no-stock-midi-bank]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
-                      [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [--no-stock-midi-bank]
+                      [--sdcard DIR|IMG] [--data-dir DIR] [--no-stock-midi-bank]
                       [-- QEMU args]
   tools/fw89.py mkdata --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
@@ -29,14 +29,8 @@ build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   6. installed builds publish a portable ZIP for each phone under OUT/flasher/<phone>/.
      FW89_FULLFLASH_<PHONE> also generates private Flasher buffers beside the ZIP.
      A default release build includes the full S66 (sgold-132x176).
-flash and run put a sieffs volume in the data region (/data is the phones' own file system,
-D67, D68; the image is made by the driver's tools/sieffsimg, built into build/tools/mksieffs, in
-the board's layout: ELKA on the EL71, SGOLD2 on the S75) holding the sample music of assets/samples/ in /data/music/samples/ (D37) and, with --data-dir,
-the files in DIR (a file of DIR wins over a sample at the same path; both are staged in
-OUT/data-staging/, DIR is not changed). With --no-samples and no --data-dir the region is erased
-and the firmware formats it at boot. flash writes OUT/flash.bin and OUT/data.img, or with
---out FILE that file, FILE's stem + -data.img and the staging directory FILE's stem +
--data-staging (scripts/check.sh's tests, which run in parallel, each have their own).
+flash and run populate /data only from --data-dir. Otherwise the phone formats
+the empty data region on first boot.
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 One flash image serves the phones of an image of boards/images.toml (D84): the S75 and the S68
 share sgold2-132x176, which finds the phone at start. Building it (--board sgold2-132x176, or
@@ -110,9 +104,6 @@ MKSIEFFS_SRC = [ROOT / 'third_party/sieffs/tools/sieffsimg.c'] + \
     sorted((ROOT / 'third_party/sieffs/src').glob('*.c'))
 MKSIEFFS_DEPS = MKSIEFFS_SRC + sorted((ROOT / 'third_party/sieffs').glob('*/*.h'))
 MKSIEFFS = ROOT / 'build/tools/mksieffs'
-SAMPLES = ROOT / 'assets/samples'
-SAMPLES_DEST = 'music/samples'
-SAMPLE_SUFFIXES = ('.mp3', '.m4a', '.wav', '.amr', '.flac', '.ogg')
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
 TELEPHONY_FRAGMENT = NUTTX_CONFIGS / 'telephony.defconfig'
@@ -375,6 +366,17 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
     else:
         check_export_symlinks(tree)
         configure = False
+
+    if cfg.startswith('fw89'):
+        rev = '54ef47adf8c99b422be6a8f694f2866e62f88b9e'
+        package = tree / 'apps/netutils/dropbear' / (rev + '.zip')
+        if not package.exists():
+            run(['curl', '-fsSL', f'https://codeload.github.com/mkj/dropbear/zip/{rev}',
+                 '-o', str(package)])
+        if hashlib.sha256(package.read_bytes()).hexdigest() != \
+                'baa6bf5a15d5002aae9fa2b084f5c9cd9801b8d8e3c59d09f87daba4a9f4279a':
+            package.unlink()
+            raise BuildError('Dropbear archive checksum mismatch')
 
     fw89 = tree / 'fw89'
     for dest, src in nuttx_sources(gen).items():
@@ -931,60 +933,22 @@ def make_data_image(board, debug, src, dest):
     return dest
 
 
-def stage_data(board, debug, data_dir, samples, stage=None):
-    """The directory to image: DATA_DIR itself, or a copy of it in STAGE (default
-    OUT/data-staging) with assets/samples added under /data/music/samples (DATA_DIR's own
-    files win). Only a plain DATA_DIR with nothing to add is imaged as is. The MIDP 2.0
-    classes are not on /data: the image carries them on /rom (tools/romfs.py, D68)."""
-    if not samples:
-        return Path(data_dir) if data_dir else None
-    if data_dir and not Path(data_dir).is_dir():
-        raise BuildError(f'--data-dir {data_dir} is not a directory')
-    stage = stage or out_dir(board, debug) / 'data-staging'
-    if stage.exists():
-        shutil.rmtree(stage)
-    try:
-        if data_dir:
-            shutil.copytree(data_dir, stage)
-        added = 0
-        if samples:
-            dest = stage / SAMPLES_DEST
-            dest.mkdir(parents=True, exist_ok=True)
-            for f in sorted(SAMPLES.iterdir()):
-                if f.suffix in SAMPLE_SUFFIXES and not (dest / f.name).exists():
-                    shutil.copyfile(f, dest / f.name)
-                    added += 1
-    except OSError as e:
-        raise BuildError(f'staging /data: {e} (--no-samples leaves the samples out)')
-    if samples:
-        log(f'/data/{SAMPLES_DEST}: {added} samples from {SAMPLES.relative_to(ROOT)}')
-    return stage
-
-
-def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=None,
+def make_flash(board, debug, config, base, data_dir=None, flash=None,
                midi_bank=False, also=(), install_out=None):
-    """SAMPLES (the CLI's default) adds assets/samples to /data; direct callers opt in. FLASH
-    (default OUT/flash.bin) names the output; the data image and its staging directory are
-    named after it (FLASH's stem + -data.img, -data-staging) unless it is the default."""
     out = out_dir(board, debug)
     img = image_path(board, debug, config)
     if not img.exists():
         raise BuildError(f'{img.relative_to(ROOT)} does not exist; run fw89.py build first')
     if flash is None:
         flash = out / ('flash.bin' if config == 'fw89' else f'flash-{config}.bin')
-        data_img, stage = out / 'data.img', out / 'data-staging'
+        data_img = out / 'data.img'
     else:
         flash = Path(flash).resolve()
         flash.parent.mkdir(parents=True, exist_ok=True)
         data_img = flash.with_name(f'{flash.stem}-data.img')
-        stage = flash.with_name(f'{flash.stem}-data-staging')
     data = []
-    src = stage_data(board, debug, data_dir, samples, stage)
-    if src:
-        try:
-            data = ['--data-image', make_data_image(board, debug, src, data_img)]
-        except BuildError as e:
-            raise BuildError(f'{e}; --no-samples leaves the samples out' if samples else e)
+    if data_dir:
+        data = ['--data-image', make_data_image(board, debug, Path(data_dir), data_img)]
     extra = [x for other in also for x in ('--also', other)]
     if install_out:
         extra += ['--install-out', Path(install_out).resolve()]
@@ -1012,7 +976,7 @@ def cmd_flash(a):
             log(f'{target}')
             continue
         make_flash(board, a.debug, a.config, base_for(board, a.base),
-                   a.data_dir, not a.no_samples, a.out, a.stock_midi_bank,
+                   a.data_dir, a.out, a.stock_midi_bank,
                    a.also or (), a.install_out)
 
 
@@ -1028,7 +992,7 @@ def cmd_run(a):
             build_nsh(board, False, a.jobs)
         else:
             build_image(board, a.debug, False, a.jobs)
-    flash = make_flash(board, a.debug, a.config, base, a.data_dir, not a.no_samples,
+    flash = make_flash(board, a.debug, a.config, base, a.data_dir,
                        midi_bank=a.stock_midi_bank)
     name = a.name or f'{ROOT.name}-run-{board}'
     emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -1120,8 +1084,7 @@ def main():
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
     sp.add_argument('--stock-midi-bank', action=argparse.BooleanOptionalAction, default=True,
                     help='copy the stock MIDI bank from the fullflash into the stock region (D75; default on)')
-    sp.add_argument('--no-samples', action='store_true',
-                    help='leave the sample music (assets/samples) out of /data/music/samples')
+    sp.add_argument('--no-samples', action='store_true', help=argparse.SUPPRESS)
     sp.add_argument('--also', action='append', metavar='BOARD=FULLFLASH',
                     help="another phone of the image: its backup's audio script joins the stock region")
     sp.add_argument('--install-out', metavar='FILE',
@@ -1143,8 +1106,7 @@ def main():
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
     sp.add_argument('--stock-midi-bank', action=argparse.BooleanOptionalAction, default=True,
                     help='copy the stock MIDI bank from the fullflash into the stock region (D75; default on)')
-    sp.add_argument('--no-samples', action='store_true',
-                    help='leave the sample music (assets/samples) out of /data/music/samples')
+    sp.add_argument('--no-samples', action='store_true', help=argparse.SUPPRESS)
     sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')
     sp.set_defaults(func=cmd_run)
 

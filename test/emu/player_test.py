@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the media player (doc/tasks/T5.4-player.md): the built-in samples, the
+"""Acceptance run of the media player (doc/tasks/T5.4-player.md): the generated fixtures, the
 Music app's screens and card playback, on the phone as built (tools/fw89.py flash puts the
 samples in /data/music/samples).
 
 Two instances, one after the other:
-  - play: no card. Up on the idle screen plays All songs; every sample must play to its end in
+  - play: no card. The media command plays All songs; every sample must play to its end in
     turn (fw89 audio status), and each must be found in the WAV capture against test/host's
     audiod_render of the same file. EL71: on a stereo headset, the correlation through a fitted
     linear response (audiod_test.equalised) must be >= PLAY_MIN for each; the plain correlation
@@ -60,7 +60,6 @@ import audiod_test as at  # noqa: E402
 import files_test  # noqa: E402
 import uidemo  # noqa: E402
 
-SAMPLES = ROOT / 'assets/samples'
 HOST = ROOT / 'build/host'
 RENDER = HOST / 'audio/audiod_render'
 WALK = Path(__file__).resolve().parent / 'player.walk'
@@ -298,7 +297,7 @@ def check_capture(name, board, plays, refs, failures, cursor=None):
 
 
 def play_run(a, flash, refs, failures):
-    """Every sample from the idle screen's Up (All songs), no card."""
+    """Every sample from the media command (All songs), no card."""
     name = f'{a.name}-play'
     ph = Phone(name, a.board)
     want = sorted(refs)
@@ -315,7 +314,7 @@ def play_run(a, flash, refs, failures):
             ph.plug('headset-stereo')
             time.sleep(1)
         ph.audio('vol 20')
-        ph.key('up')
+        ph.cmd('fw89 media all 0', r'media: all 0', 15)
         total = sum(ms for _, ms in refs.values()) / 1000
         played = ph.play_queue(total + 60)
     finally:
@@ -646,12 +645,16 @@ def main():
     for f, seconds, hz in FOLDER_FILES:
         tone(folder_card / '.loose' / f, seconds, hz)
     (folder_card / '.loose' / 'notes.txt').write_text('not audio\n')
-    samples = sorted(f for f in SAMPLES.iterdir() if f.name != 'PROVENANCE')
+    audio_dir = work / 'data'
+    tracks = audio_dir / 'music/samples'
+    run([sys.executable, ROOT / 'tools/samples/gen.py', '--out', tracks])
+    (tracks / 'PROVENANCE').unlink()
+    samples = sorted(f for f in tracks.iterdir() if f.name != 'PROVENANCE')
     refs = references(samples, work / 'ref')
     card_refs = references([card / 'Music' / CARD_TONE], work / 'ref')
     flash = work / 'flash.bin'
     run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-         '--base', Path(base).resolve(), '--out', flash])
+         '--base', Path(base).resolve(), '--data-dir', audio_dir, '--out', flash])
     failures = []
     if a.only in (None, 'play'):
         play_run(a, flash, refs, failures)

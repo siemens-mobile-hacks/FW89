@@ -6,10 +6,14 @@
 
 static inline uint32_t blend(uint32_t src, uint32_t dst) {
 	uint32_t a = src >> 24, na = 255 - a;
-	uint32_t r = ((src >> 16 & 255) * a + (dst >> 16 & 255) * na) / 255;
-	uint32_t g = ((src >> 8 & 255) * a + (dst >> 8 & 255) * na) / 255;
-	uint32_t b = ((src & 255) * a + (dst & 255) * na) / 255;
-	return 0xff000000u | r << 16 | g << 8 | b;
+	/* Each weighted sum is <= 65025, so red and blue fit in independent
+	 * 16-bit lanes. For this range floor(x/255) = (x + 1 + (x >> 8)) >> 8. */
+	const uint32_t mask = 0x00ff00ffu;
+	uint32_t rb = (src & mask) * a + (dst & mask) * na;
+	uint32_t g = (src >> 8 & 255) * a + (dst >> 8 & 255) * na;
+	rb = (rb + 0x00010001u + ((rb >> 8) & mask)) >> 8;
+	g = (g + 1 + (g >> 8)) & 0xff00u;
+	return 0xff000000u | (rb & mask) | g;
 }
 
 void gfx_fill(int32_t *px, int scan, int x0, int y0, int x1, int y1, uint32_t argb) {

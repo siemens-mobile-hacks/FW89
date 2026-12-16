@@ -7,6 +7,8 @@
 struct bt_request {
 	uint8_t local[6], remote[6];
 	char pin[17];
+	uint8_t key[16];
+	bool bonded;
 };
 
 /* Synchronous, only on the controller worker. */

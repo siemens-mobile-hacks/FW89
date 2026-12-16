@@ -95,6 +95,12 @@ int hal_cfi_block(const struct hal_cfi_chip *chip, uint32_t addr, uint32_t *star
 }
 
 /* Intel/ST blocks: 1 while locked; flashmap_protected() counts only AMD chips' sectors. */
+int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_t sector) {
+	(void)chip;
+	(void)sector;
+	abort(); /* Intel/ST must never receive a DYB command. */
+}
+
 int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 	if (hal_cfi_block(chip, addr, &start, &size))

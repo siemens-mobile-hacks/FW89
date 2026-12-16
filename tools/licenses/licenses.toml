@@ -271,3 +271,9 @@ when = "java"
 [excluded]
 "printf (eyalroz, the bsp's nested submodule)" = "linked only into bare-metal test programs"
 "SE89 `tools/emu.py`" = "host tool"
+
+[[component]]
+row = "Dropbear"
+name = "Dropbear"
+license = "MIT, BSD, public domain"
+files = ["tools/licenses/Dropbear.LICENSE"]

@@ -37,6 +37,8 @@ struct panel {
 
 extern const struct panel panel_jbt6k71;
 extern const struct panel panel_ssd1286;
+extern const struct panel panel_pcf8882;
+extern const struct panel panel_lr38826a;
 extern const struct panel panel_l2f50333t;
 /* EL71, E71: chosen at run time by the strap (type 3), not by the board. */
 extern const struct panel panel_pd161971a;

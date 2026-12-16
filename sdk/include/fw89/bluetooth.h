@@ -37,6 +37,7 @@ struct fw89_bluetooth_status {
 	char peer[18];
 	int link_error;
 	char ip[16];
+	bool ssh;
 };
 
 /* All requests are asynchronous. A negative errno means the request was rejected. */
@@ -46,3 +47,6 @@ int fw89_bluetooth_enable(bool on);
 int fw89_bluetooth_discover(void);
 int fw89_bluetooth_connect(const char *address, const char *pin);
 int fw89_bluetooth_disconnect(void);
+
+/* Supply 12 to 16 digits. The SSH password is Fw! followed by the digits. NULL stops it. */
+int fw89_bluetooth_ssh(const char *password);

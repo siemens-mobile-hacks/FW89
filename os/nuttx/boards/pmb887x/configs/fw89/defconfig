@@ -13,6 +13,7 @@
 #include "fw89.defconfig"
 #include "net.defconfig"
 #include "pan.defconfig"
+#include "shell.defconfig"
 CONFIG_NDEBUG=y
 CONFIG_STACKCHECK_MARGIN=64
 CONFIG_STACK_COLORATION=y

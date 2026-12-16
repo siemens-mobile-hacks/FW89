@@ -102,7 +102,11 @@ def check(a, base):
     flash = ROOT / 'build' / f'{a.board}-debug' / 'flash-test-cpu.bin'
     if not a.no_build:
         run(FW89 + ['build', '--board', a.board, '--debug'])
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
+    audio_dir = flash.parent / 'cpu-data'
+    tracks = audio_dir / 'music/samples'
+    run([sys.executable, ROOT / 'tools/samples/gen.py', '--out', tracks])
+    (tracks / 'PROVENANCE').unlink()
+    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--data-dir', audio_dir, '--out', flash])
     name = a.name or f'cpu-test-{a.board}'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
     c = Console(name)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Acceptance run of the idle screen, the main menu and the keypad lock
-(doc/tasks/T6.1-idle-menu.md) on the phone as built: the debug image with the built-in samples in
+(doc/tasks/T6.1-idle-menu.md) on the phone as built: the debug image with the generated fixtures in
 /data/music/samples (tools/fw89.py flash) and a directory card holding two pictures made here.
 
 One instance, in this order:
@@ -15,9 +15,8 @@ One instance, in this order:
   3. Keypad lock, an event-log check: after holding #, every key other than the media keys,
      END held and # held reaches the UI ("ui: key press ...") and is blocked ("ui: locked, key N
      blocked") with the lock card in front; volume and play/pause act; holding # unlocks.
-  4. The idle widget controls playback (EL71 on a stereo headset, S75 on its loudspeaker): Up
-     plays (sound in the capture), Up pauses (no sound is captured while paused, and audiod's
-     position stands still), Up resumes (sound again), Right goes to the next song.
+  4. Up leaves the track and playback state unchanged while stopped, playing and paused.
+     Right advances to the next song.
   5. Wallpaper: a JPEG is fitted (colours of the picture's two halves where nothing covers it);
      the PNG of step 2 stays over a reset; "default" brings the theme's back.
 
@@ -134,7 +133,7 @@ def capture(name):
 
 
 def widget_check(walker, ph, board, failures):
-    """Step 4: Up plays, pauses and resumes; Right skips."""
+    """Up must not start, pause or resume playback. Right still skips."""
     def press(name):
         err = walker.key(name)
         if err or walker.path != 'home':
@@ -143,52 +142,24 @@ def widget_check(walker, ph, board, failures):
         return True
 
     def state():
-        st = ph.status()
-        return st or {'state': None, 'pos': -1, 'track': -1}
+        return ph.status() or {'state': None, 'track': -1}
 
-    if board == 'el71':
-        ph.plug('headset-stereo')
-        time.sleep(1)
-    ph.audio('vol 20')
-    if not press('up'):
-        return
-    time.sleep(4)
+    def check_up():
+        old = state()
+        press('up')
+        time.sleep(0.5)
+        new = state()
+        if not old['state'] or (old['state'], old['track']) != (new['state'], new['track']):
+            failures.append(f'widget: Up changed playback {old} -> {new}')
+
+    check_up()
+    ph.cmd('fw89 media all 0', r'media: all 0', 15)
+    time.sleep(1)
+    check_up()
+    ph.audio('pause')
+    check_up()
+    ph.audio('resume')
     st = state()
-    rate, x = capture(ph.name)
-    loud = audio.rms_db(x[-rate:]) if len(x) >= rate else -200
-    print(f'widget: Up: audiod {st["state"]} at {st["pos"]} ms; last second {loud:.1f} dBFS',
-          flush=True)
-    if st['state'] != 'playing' or loud < SOUND_DB:
-        failures.append(f'widget: Up did not play ({st["state"]}, {loud:.1f} dBFS)')
-    if not press('up'):
-        return
-    time.sleep(0.5)
-    paused = state()
-    n_paused = len(capture(ph.name)[1])
-    time.sleep(3)
-    later = state()
-    rate, x = capture(ph.name)
-    gap = x[n_paused:]
-    gap_db = audio.rms_db(gap) if len(gap) else None
-    print(f'widget: Up: audiod {paused["state"]} at {paused["pos"]} ms, 3 s later at '
-          f'{later["pos"]} ms; {len(gap)} frames captured meanwhile'
-          f'{f" at {gap_db:.1f} dBFS" if gap_db is not None else ""}', flush=True)
-    if paused['state'] != 'paused' or later['pos'] != paused['pos']:
-        failures.append(f'widget: Up did not pause ({paused} then {later})')
-    if len(gap) and not audio.is_silent(gap):
-        failures.append(f'widget: sound captured while paused ({gap_db:.1f} dBFS)')
-    n_resumed = len(x)
-    if not press('up'):
-        return
-    time.sleep(4)
-    st = state()
-    rate, x = capture(ph.name)
-    after = x[max(n_resumed, len(x) - rate):]
-    loud = audio.rms_db(after) if len(after) else -200
-    print(f'widget: Up: audiod {st["state"]} at {st["pos"]} ms; {loud:.1f} dBFS after resuming',
-          flush=True)
-    if st['state'] != 'playing' or st['pos'] <= later['pos'] or loud < SOUND_DB:
-        failures.append(f'widget: Up did not resume ({st}, {loud:.1f} dBFS)')
     before = st['track']
     if not press('right'):
         return
@@ -198,7 +169,7 @@ def widget_check(walker, ph, board, failures):
     if st['track'] == before or st['state'] != 'playing':
         failures.append(f'widget: Right did not go to the next song ({before} -> {st})')
     emu_shot(ph.name, ROOT / 'build/run' / ph.name / 'idle-widget-playing.png')
-    press('up')
+    ph.audio('pause')
 
 
 def emu_shot(name, path):
@@ -266,8 +237,12 @@ def check(a, base):
         pt.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
     work.mkdir(parents=True, exist_ok=True)
     flash = work / 'flash.bin'
+    audio_dir = work / 'data'
+    tracks = audio_dir / 'music/samples'
+    pt.run([sys.executable, ROOT / 'tools/samples/gen.py', '--out', tracks])
+    (tracks / 'PROVENANCE').unlink()
     pt.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-            '--base', base, '--out', flash])
+            '--base', base, '--data-dir', audio_dir, '--out', flash])
     card = work / 'card'
     shutil.rmtree(card, ignore_errors=True)
     make_card(card)

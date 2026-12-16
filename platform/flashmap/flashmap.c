@@ -156,7 +156,7 @@ const char *flashmap_shares_partition(uint32_t addr, uint32_t len) {
 	return NULL;
 }
 
-unsigned flashmap_protected(uint32_t addr, uint32_t len) {
+static unsigned protection(uint32_t addr, uint32_t len, unsigned *cleared) {
 	unsigned n = 0;
 
 	for (uint32_t a = addr; a - addr < len;) {
@@ -164,11 +164,26 @@ unsigned flashmap_protected(uint32_t addr, uint32_t len) {
 		uint32_t start, size;
 		if (!c || hal_cfi_block(c, a, &start, &size))
 			return n + 1;
-		if (c->cmdset == HAL_CFI_CMDSET_AMD && hal_cfi_lock_state(c, start) != 0)
-			n++;
+		if (c->cmdset == HAL_CFI_CMDSET_AMD) {
+			int state = hal_cfi_lock_state(c, start);
+			if (state == 1 && cleared && start == a && size <= len - (a - addr) &&
+			        hal_cfi_clear_stock_dyb(c, start) == 0)
+				(*cleared)++;
+			else if (state != 0)
+				n++;
+		}
 		a = start + size;
 	}
 	return n;
+}
+
+unsigned flashmap_protected(uint32_t addr, uint32_t len) {
+	return protection(addr, len, NULL);
+}
+
+unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared) {
+	*cleared = 0;
+	return protection(addr, len, cleared);
 }
 
 _Static_assert(FLASHMAP_ERR_REFUSED == HAL_CFI_ERR_REFUSED, "flashmap.h's copy");

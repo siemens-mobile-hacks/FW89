@@ -53,8 +53,8 @@ CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
            'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1'}
 
-# Settings is last even when a two-digit menu index has no direct keypad shortcut.
-OPEN_SETTINGS = ['center', 'up', 'center']
+# The bottom right tile opens Settings.
+OPEN_SETTINGS = ['center', 'hash']
 # From the home screen to every change of CHANGED, through the screens (rows as in
 # apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
 # on (D20 amended 2026-12-11). The main menu keeps Settings selected.

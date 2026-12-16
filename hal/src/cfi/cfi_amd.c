@@ -5,8 +5,7 @@
  * Facts and sources: doc/hw/nor-flash.md facts 27-36. Every cycle goes through
  * hal_cfi_put(), and every cycle of a program or erase lands in the sector it works on: the unlock
  * cycles at the sector's start + 0xAAA and + 0x554 (the chip decodes only their low address
- * bits). Nothing here changes a sector's protection, the lock register or the configuration
- * register, and cfi_amd_allowed() refuses every such cycle.
+ * bits). The only protection change is the S75 stock FFS DYB clear (doc/hw/s75-flash-boot.md).
  *
  * No function here stores a halfword (tools/ramboot/check_flash_writes.py): a flash cycle is a
  * halfword store, and the only one is hal_cfi_put()'s.
@@ -14,6 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <board.h>
 #include <hal/cfi.h>
 #include <hal/os.h>
 #include <hal/stm.h>
@@ -63,19 +63,48 @@ struct guard {
 
 static struct guard g_guard[2];
 
+/* Only the validated sector may enter this sequence. Keep the target and the step in RAM:
+ * the board descriptor is in flash and cannot be consulted in DYB mode. */
+static volatile uint32_t g_dyb_sector;
+static unsigned g_dyb_step;
+
+HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_dyb_allowed(uint32_t addr, uint16_t value) {
+	uint32_t sector = g_dyb_sector;
+	switch (g_dyb_step++) {
+		case 0:
+			return addr == sector + ADDR_UNLOCK1 && value == CMD_UNLOCK1;
+		case 1:
+			return addr == sector + ADDR_UNLOCK2 && value == CMD_UNLOCK2;
+		case 2:
+			return addr == sector + ADDR_UNLOCK1 && value == 0xE0;
+		case 3:
+			return addr == sector && value == CMD_PROGRAM;
+		case 4:
+			return addr == sector && value == 1;
+		case 5:
+			return addr == sector && value == 0x90;
+		case 6:
+			return addr == sector && value == 0;
+		default:
+			return false;
+	}
+}
+
 /*
  * The cycles a program, an erase or a read-only mode needs, and nothing else. Reset (F0), CFI
  * query (98) and read array (FF) may go anywhere at any time, as may the two unlock cycles; after
  * them only autoselect (90), reset, word program (A0), write-buffer load (25) and erase setup (80).
  * A program's data, a write-buffer load with its count, words and confirm (29), and the sector
- * erase (30) must lie in hal_cfi_writable(). So DYB, PPB, PPB lock, lock register, password,
- * Secured Silicon and configuration-register commands, unlock bypass, chip erase (10) and
- * suspend/resume are refused.
+ * erase (30) must lie in hal_cfi_writable(). Outside the separate DYB sequence, DYB entry is
+ * refused. PPB, PPB lock, lock register, password, Secured Silicon and configuration-register
+ * commands, unlock bypass, chip erase (10) and suspend/resume are refused.
  */
 HAL_RAMFUNC bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value) {
 	struct guard *g = &g_guard[window & 1];
 	bool writable = hal_cfi_writable(addr, 2);
 
+	if (g_dyb_sector)
+		return writable && g->state == IDLE && cfi_amd_dyb_allowed(addr, value);
 	switch (g->state) {
 		case PROGRAM_DATA:
 			g->state = IDLE;
@@ -146,6 +175,42 @@ static HAL_ALWAYS_INLINE void unlock(uint32_t base) {
 	hal_cfi_put(base + ADDR_UNLOCK1, CMD_UNLOCK1);
 	hal_cfi_put(base + ADDR_UNLOCK2, CMD_UNLOCK2);
 }
+
+#ifndef CFI_S66
+HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_stock_sector(
+        const struct hal_cfi_chip *chip, uint32_t sector) {
+	uint32_t start, size;
+	if (!fw89_board_is(FW89_PHONE_S75) || chip->cmdset != HAL_CFI_CMDSET_AMD || chip->vendor != 1 ||
+	        chip->device != 0x227E || chip->device2 != 0x2230 ||
+	        hal_cfi_block(chip, sector, &start, &size) || start != sector || size <= ADDR_UNLOCK1 ||
+	        !hal_cfi_writable(start, size))
+		return false;
+	const struct fw89_board *b = fw89_board();
+	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
+		const struct fw89_board_stock_ffs *v = &b->stock_ffs[i];
+		if (start >= v->start && size <= v->size && start - v->start <= v->size - size)
+			return true;
+	}
+	return false;
+}
+
+HAL_RAMFUNC int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_t sector) {
+	if (!cfi_amd_stock_sector(chip, sector))
+		return HAL_CFI_ERR_REFUSED;
+	uint32_t s = cfi_irq_mask();
+	g_dyb_step = 0;
+	g_dyb_sector = sector;
+	unlock(sector);
+	hal_cfi_put(sector + ADDR_UNLOCK1, 0xE0);
+	hal_cfi_put(sector, CMD_PROGRAM);
+	hal_cfi_put(sector, 1);
+	hal_cfi_put(sector, 0x90);
+	hal_cfi_put(sector, 0);
+	g_dyb_sector = 0;
+	cfi_irq_restore(s);
+	return cfi_amd_protected(sector) ? HAL_CFI_ERR_LOCKED : 0;
+}
+#endif
 
 HAL_RAMFUNC uint64_t cfi_amd_id(uint32_t q) {
 	uint32_t s = cfi_irq_mask();

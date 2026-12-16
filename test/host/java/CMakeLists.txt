@@ -98,3 +98,9 @@ target_compile_options(test_vm_heap PRIVATE -g -O1 -Wall -Wextra -Werror
 target_link_options(test_vm_heap PRIVATE -fsanitize=address,undefined)
 target_link_libraries(test_vm_heap PRIVATE fw89_bus)
 add_test(NAME java.test_vm_heap COMMAND test_vm_heap)
+
+add_executable(test_blend test_blend.c "${FW89_ROOT}/services/java/src/gfx.c")
+target_include_directories(test_blend PRIVATE "${FW89_ROOT}/services/java/src")
+target_compile_options(test_blend PRIVATE -O2 -fwrapv)
+target_link_libraries(test_blend PRIVATE m)
+add_test(NAME java.blend COMMAND test_blend)

@@ -500,6 +500,8 @@ def el71_underruns(a, flash, failures):
             return
         ph.cmd('fw89 audio stats reset', r'audio: stats -?\d+', 15)
         ph.audio('vol 12')
+        pattern = r'dsp-info: pcm blocks=(\d+) requests=(\d+)[^\r\n]*'
+        before = re.search(pattern, ph.cmd('fw89 dsp-info', pattern + NL, 15) or '')
         if ph.audio('play /data/long.mp3') != 0:
             failures.append('underruns: play failed')
             return
@@ -521,6 +523,9 @@ def el71_underruns(a, flash, failures):
         if len(screens) < 2:
             failures.append('underruns: the key script did not change the screen')
         print(f'underruns: {dsp}')
+        pcm = re.search(pattern, dsp)
+        if not before or not pcm or any(int(pcm[i]) <= int(before[i]) for i in (1, 2)):
+            failures.append('underruns: no DSP PCM activity for MP3 playback')
         if not st or st['state'] != 'stopped':
             failures.append('underruns: the 3-minute MP3 did not play to its end')
         m = re.search(r'underruns=(\d+) underrun_ms=(\d+)', stats)
@@ -580,7 +585,6 @@ def main():
     elif not RENDER.exists():
         sys.exit(f'audiod_test: --no-build, but {RENDER.relative_to(ROOT)} does not exist')
     data, ref_dir, fx = fixtures(a.board, out)
-    # Without the built-in samples, so mediad has nothing to index while audiod is measured.
     flash = out / 'audiod-test' / 'flash.bin'
     run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
          '--base', Path(base).resolve(), '--data-dir', data, '--no-samples', '--out', flash])

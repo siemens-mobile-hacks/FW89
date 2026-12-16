@@ -46,6 +46,7 @@ extern char amd_panic_msg[256];
 void amd_init(bool dyb_all);
 void amd_log_clear(void);
 void amd_set_dyb(uint32_t addr, bool protected);
+void amd_set_ppb(uint32_t addr);
 bool amd_busy(uint32_t addr);
 void amd_complete(uint32_t addr); /* the busy operation ends now, as a stuck one never would */
 uint8_t *amd_mem(uint32_t addr);

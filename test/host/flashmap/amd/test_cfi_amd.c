@@ -2,7 +2,7 @@
 /*
  * The NOR driver's AMD command set on the host (hal/src/cfi: cfi.c, cfi_amd.c and the real
  * hal_cfi_put of cfi_bus.c) with platform/flashmap, against amd_chip.c's model of the owner's S75
- * flash, two S29WS256N dies, with the S75's RAM-boot rules (the stock FFS volumes only):
+ * flash, two S29WS256N dies, under both installed and RAM-boot write bounds:
  * probe, ID and banks; write-buffer programs split at the 64-byte buffer, word program, sector
  * erase, each with the datasheet's cycles; a DYB-protected sector read-only and never written;
  * DQ5, write-buffer abort and time-out with their resets; reads of the other banks while one is
@@ -357,7 +357,13 @@ static void test_guard(void) {
 	struct flashmap_refusal r[64];
 	amd_log_clear();
 	unsigned n = flashmap_refusals(r, 64);
+#ifdef FW89_RAMBOOT
 	CHECK(n >= fw89_board()->region_count, "flash-refuse tries %u ranges", n);
+#else
+	/* The data region is writable for ordinary operations, even below FFS_0. */
+	CHECK(n + 1 == fw89_board()->region_count, "flash-refuse tries %u ranges", n);
+	CHECK(hal_cfi_writable(0xA1800000, 2), "installed data region");
+#endif
 	for (unsigned i = 0; i < n; i++)
 		CHECK(r[i].err == HAL_CFI_ERR_REFUSED, "flash-refuse at %08x: %d", r[i].addr, r[i].err);
 	CHECK(amd_nlog == 0, "flash-refuse sent %u cycles", amd_nlog);
@@ -380,7 +386,9 @@ static void test_intel_rule(void) {
 
 static void test_all_protected(void) {
 	amd_init(true);
+	amd_ebu_addrsel[6] = amd_ebu_addrsel[2];
 	CHECK(flashmap_init() == 0, "flashmap_init");
+	unsigned total = 0, cleared;
 	for (unsigned i = 0; i < fw89_board()->stock_ffs_count; i++) {
 		const struct fw89_board_stock_ffs *v = &fw89_board()->stock_ffs[i];
 		unsigned sectors = 0;
@@ -388,8 +396,35 @@ static void test_all_protected(void) {
 			sectors++;
 		CHECK(flashmap_protected(v->start, v->size) == sectors, "%s: %u of %u sectors protected",
 		        v->name, flashmap_protected(v->start, v->size), sectors);
+		CHECK(!flashmap_prepare_stock(v->start, v->size, &cleared) && cleared == sectors,
+		        "%s: clear all %u sectors", v->name, sectors);
+		total += cleared;
+		CHECK(!flashmap_prepare_stock(v->start, v->size, &cleared) && !cleared,
+		        "%s: no second clear", v->name);
 	}
-	CHECK(amd_erases == 0 && amd_buffer_programs == 0 && amd_bad == 0, "nothing written");
+	CHECK(total == 290, "expected 290 physical sectors, got %u", total);
+	const struct fw89_board_stock_ffs *v = volume("FFS_0");
+	amd_set_ppb(v->start);
+	amd_set_dyb(v->start, true);
+	amd_set_dyb(v->start + 0x20000, true);
+	CHECK(flashmap_prepare_stock(v->start, v->size, &cleared) == 1 && cleared == 1,
+	        "PPB stays protected, adjacent DYB clears");
+	CHECK(flashmap_protected(v->start, v->size) == 1, "volume must remain read-only");
+	struct hal_cfi_chip c;
+	CHECK(!hal_cfi_probe(AMD_BASE, &c), "probe for bounds");
+	amd_log_clear();
+	uint32_t excluded[] = {
+	        AMD_BASE, 0xA0040000, 0xA0060000, 0xA1800000, v->start - 0x20000, v->start + 2};
+	for (unsigned i = 0; i < sizeof(excluded) / sizeof(excluded[0]); i++)
+		CHECK(hal_cfi_clear_stock_dyb(&c, excluded[i]) == HAL_CFI_ERR_REFUSED, "excluded %08x",
+		        excluded[i]);
+	c.device2++;
+	CHECK(hal_cfi_clear_stock_dyb(&c, v->start) == HAL_CFI_ERR_REFUSED, "unknown part");
+	CHECK(!amd_nlog, "no cycles outside bounds");
+	CHECK(!hal_cfi_probe(AMD_BASE + AMD_DIE_SIZE, &c), "second die");
+	CHECK(hal_cfi_clear_stock_dyb(&c, 0xA3FA0000) == HAL_CFI_ERR_REFUSED, "EEFULL");
+	CHECK(!amd_erases && !amd_buffer_programs && !amd_word_programs && !amd_bad,
+	        "no program, erase or bad cycles: %s", amd_bad_what);
 }
 
 int main(void) {

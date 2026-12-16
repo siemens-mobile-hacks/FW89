@@ -1,33 +1,48 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <string.h>
 
 #include <fw89/fw89.h>
 
+static const struct fw89_app_def *entries[3];
+static unsigned count;
+
 static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	(void)i;
-	r->icon = FW89_ICON_DEVICE_MOBILE;
-	r->label = fw89_tr("cellmon.name");
-	r->sub = fw89_tr("cellmon.status");
+	const struct fw89_app_def *app = entries[i];
+	r->icon = app->icon;
+	r->label = fw89_tr(app->name);
+	if (app->status)
+		r->sub = fw89_tr(app->status);
 }
 
 static void developer_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("developer.name"));
-	fw89_list(s, 1, FW89_ROW_MENU, developer_row, 0);
+	fw89_list(s, count, FW89_ROW_MENU, developer_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void developer_activate(fw89_screen *s, unsigned row) {
 	(void)s;
-	if (row == 0)
-		fw89_app_start("cellmon", NULL);
+	fw89_app_start(entries[row]->id, NULL);
 }
 
 static const struct fw89_screen_def developer_def = {
         .id = "developer", .build = developer_build, .activate = developer_activate};
 
 static int developer_create(fw89_app *app) {
+	static const char *const ids[] = {"cellmon", "hello", "uidemo"};
+	count = 0;
+	for (unsigned i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+		for (unsigned j = 0; j < fw89_app_count(); j++) {
+			const struct fw89_app_def *def = fw89_app_at(j);
+			if (!strcmp(ids[i], def->id)) {
+				entries[count++] = def;
+				break;
+			}
+		}
+	}
 	return fw89_screen_push(app, &developer_def, NULL) ? 0 : -ENOMEM;
 }
 

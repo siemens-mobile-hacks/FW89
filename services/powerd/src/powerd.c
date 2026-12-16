@@ -5,6 +5,7 @@
  * and shows its alerts.
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <bluetooth/service.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -35,6 +36,8 @@
 #define LOOP_MS        500u   /* the charger queue and the watchdog */
 #define WDT_TIMEOUT_MS 10000u
 #define STOP_TIMEOUT   1000 /* audiod's stop at switch-off */
+/* A charger already attached won't generate a new insertion edge after switch-off. */
+#define OFFLINE_REQUEST "/data/.offline-charge"
 #define SHUTDOWN_UI_MS 1000 /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS   5000u  /* screen off: the next try to idle a DSP that is awake */
 #define TEST_CFG       "/data/powerd-test.cfg"
@@ -879,6 +882,11 @@ int powerd_start(void) {
 	charge_present(&P.chg, P.charger, power_charge_supported());
 	P.next_charge = now + CHARGE_TICK_MS;
 	P.charge_ret = power_charge_request(0, NULL);
+	if (unlink(OFFLINE_REQUEST) == 0) {
+		if (!charging())
+			power_off();
+		charger_start = true;
+	}
 	P.start = charger_start ? POWER_START_CHARGER : power_start_reason();
 	sample(now);
 	charge_log_move();
@@ -977,6 +985,15 @@ static void wind_down(const char *reason, bool restart) {
 
 void powerd_shutdown(const char *reason) {
 	wind_down(reason, false);
+	if (!strcmp(reason, "request") && P.mode == POWERD_MODE_NORMAL && charging()) {
+		int fd = open(OFFLINE_REQUEST, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+		if (fd >= 0) {
+			close(fd);
+			sync();
+			power_restart();
+		}
+		say("charge-only request failed %d", errno);
+	}
 #ifdef FW89_DEBUG
 	if (strcmp(reason, "request") == 0)
 		power_off_with_console_drain();

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Synthesises FW89's built-in sample music (decision D37) and encodes one piece per format.
+"""Synthesises emulator audio fixtures and encodes one piece per format.
 
   .venv/bin/python tools/samples/gen.py [--out DIR] [--amrtool PATH]
   .venv/bin/python tools/samples/gen.py --check [--out DIR] [--tagdump PATH]
@@ -10,7 +10,7 @@ and plucked voices, drums from filtered noise, a noise-convolution reverb; fixed
 encoded with the host's encoders: lame (MP3), FFmpeg's native AAC encoder (M4A), flac, oggenc
 (Vorbis), opencore-amr through test/host/audio/amrtool.c (AMR-NB), and plain 16-bit PCM WAV
 written here. Tags (ID3v2 for MP3 and AMR, RIFF INFO for WAV) and the two cover images
-(Pillow, drawn here) are written by this script too. OUT (default assets/samples) gets the six
+(Pillow, drawn here) are written by this script too. OUT (default build/test-music) gets the six
 files and PROVENANCE, which lists the encoder versions and the files.
 
 --check doesn't encode: it checks that each file exists, fits the 512 KiB blob limit and
@@ -663,8 +663,8 @@ def encode(s, pcm, work, out, amrtool):
 
 
 PROVENANCE_HEAD = """\
-  What:    FW89's built-in sample music (decision D37): six short original pieces, one per
-           supported format, preloaded into /data/music/samples/ by tools/fw89.py flash and run
+  What:    emulator audio fixtures: six short original pieces, one per
+           supported format, generated only for emulator tests
            (--no-samples leaves them out).
   Status:  FW89's own work. The music is synthesised by tools/samples/gen.py from note lists
            written for FW89 (additive, FM and plucked voices, drums from filtered noise; no
@@ -774,8 +774,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
-    p.add_argument('--out', default=str(ROOT / 'assets/samples'),
-                   help='output directory (default: assets/samples)')
+    p.add_argument('--out', default=str(ROOT / 'build/test-music'),
+                   help='output directory (default: build/test-music)')
     p.add_argument('--check', action='store_true', help='check the files in OUT, no encoding')
     p.add_argument('--amrtool', help='amrtool binary (test/host/audio)')
     p.add_argument('--tagdump', help='tagdump binary for --check (test/host/media)')

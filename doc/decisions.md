@@ -944,27 +944,20 @@ with the same limits:
   waits on the DQ6 toggle, fails on DQ5 with Reset (0xF0), and on a write-buffer abort (DQ1) with
   the abort reset (0xAA, 0x55, 0xF0); it reads the data back after a program and checks an erased
   sector is blank. No suspend: the S75's volumes share no bank with what FW89 reads (fact 31).
-- **No protection command, ever.** FW89 sends nothing that changes a sector's DYB or PPB, the PPB
-  lock bit, the lock register, the password or the Secured Silicon sector. The NOR driver sends
-  no configuration command, unlock bypass, chip erase or suspend. Installed S75 startup sets
-  the volatile read configuration before the driver runs (D84 amendment, 2026-12-16).
-  On an AMD chip `hal_cfi_unlock()` and `hal_cfi_lock()` send no command: unlock reads the sector's protection in autoselect and
-  returns `HAL_CFI_ERR_LOCKED` if the sector is protected. A volume with any protected sector is
-  mounted read-only (`data: FFS_<n> has <n> sectors the flash protects: read-only`). The stock
-  itself sets every DYB at boot and clears the FFS's again (fact 34), so on the phone the FFS is
-  unprotected once the stock has run; after a RAM boot from power-off it depends on the part's
-  ordering option (fact 35). If it is protected, the FFS stays read-only.
-- *Owner, 2026-12-11, on clearing the DYBs: approved, with conditions; implement when a log
-  shows protected FFS sectors.* FW89 may clear the volatile DYB of a sector, as the stock does at
-  every start, only for sectors inside the `[[stock_ffs]]` volumes, never touching a PPB, the
-  lock register or the PPB lock bit, and the write guard (`cfi_amd_allowed()`,
-  `check_flash_writes.py`) must enforce exactly that. It is built only once a real phone's log
-  shows `data: FFS_<n> has <n> sectors the flash protects: read-only`; until then the driver
-  sends no DYB command and the guard refuses every one.
+- **S75 stock mounts, 2026-12-16 (D38 approval of 2026-12-11).** The owner's installed
+  a6dabccb reported 228, 16 and 46 protected sectors respectively. Before mounting each
+  eligible stock volume, FW89 checks each physical sector. On S75 0001:227E:2230 it may
+  clear a volatile DYB only on a protected sector wholly within a single stock volume.
+  [Stock sequence and evidence](hw/s75-flash-boot.md). Any remaining protection or
+  failed check keeps the volume read-only. Shared banks and globally read-only mounts
+  skip clearing. Pooled storage and ordinary program/erase paths never request it.
+  PPBs, the PPB lock, lock register, password and Secured Silicon remain untouched.
+  Installed S75 startup sets volatile read timing separately (D84).
 - **Every AMD cycle goes through `hal_cfi_put()`,** which asks `cfi_amd_allowed()` for each cycle
-  on an AMD die's window and stops the phone on anything that isn't part of the ID, program, erase
-  or reset sequences above, and on any program data, write-buffer word or confirm, or sector
-  erase outside `hal_cfi_writable()`. `check_flash_writes.py` checks that `hal_cfi_put` calls it
+  on an AMD die's window and stops the phone on anything that isn't part of the ID, program, erase,
+  reset or single-sector DYB clear sequences above, and on any program data, write-buffer word
+  or confirm, or sector erase outside `hal_cfi_writable()`. `check_flash_writes.py` checks that
+  `hal_cfi_put` calls it
   before its store, that it calls `hal_cfi_writable`, and that no `cfi_amd_*` function stores a
   halfword itself. `test/host/flashmap` runs the driver against a model of the chip.
 
@@ -3452,3 +3445,22 @@ the backlight off as now.*
   `FW89_FULLFLASH_EL71`, on the 42 stock tones; an emulator test of the PMIC writes and the note
   lengths (check.sh tier 4).
 
+
+### Bluetooth PAN and remote shell
+
+Normal boot tries the last PAN peer that supplied a link key and an IPv4 lease.
+Explicit disconnect or radio off clears that preference. The pairing PIN is never saved.
+The bond and SSH host key live under /data/settings and must be treated as private.
+
+SSH is off at startup. With PAN connected, Settings → Bluetooth → SSH server
+accepts 12–16 random digits and enables an interactive NSH shell with full device
+access. The password starts with `Fw!` followed by those digits to meet the NuttX
+character requirements on a numeric keypad. Connect with `ssh -p 2222 fw89@PHONE_IP`
+using the IPv4 address in Bluetooth settings. Turning SSH off or dropping PAN stops
+the server. Enable it again to set a new password. An Android tethering peer may
+need a TCP relay from its Wi-Fi interface to PHONE_IP port 2222 for PC access.
+
+### Empty music library on new installations (supersedes D37)
+
+Flash and run no longer preload audio. Only emulator tests needing tracks generate
+their own fixtures in their test directory. Existing user files are left untouched.
