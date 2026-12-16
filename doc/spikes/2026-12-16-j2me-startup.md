@@ -204,3 +204,54 @@ In 2Fast2Furious samples outside linked code fell from 296 to 163, line
 drawing from 47 to 17. Native packed conversion took 9. Idle samples
 rose from 980 to 1,173. Display rates of 10.1 and 10.0 frames/s are
 effectively unchanged. The useful gain is less CPU time per game frame.
+
+## StringBuffer and the VM
+
+A temporary MIDlet repeated the stock benchmark's `strings(2000)` exactly
+51 times. Each iteration builds a string from a constant, two decimal
+integers and a separator, then reads it character by character. One call
+was timed separately, then ten batches of five calls. All four runs
+reported the same sum, 91741962.
+
+| VM | Original (ms) | ARM append(String) (ms) |
+|---|---:|---:|
+| Default JIT | 4,450 | 1,180 |
+| Interpreter only, /data/java/nojit | 46,740 | 18,030 |
+
+Image SHA-256 prefixes `8885c533076d` and `a42a94219c71`. The JIT's
+first call took 180 and 70 ms respectively. In separate complete bench.jar
+runs the strings section took 200 and 110 ms, total 2,230 and 2,080 ms.
+Both passed the scene hash and PNG checks. These are single paired trials
+with 10 ms guest clock resolution.
+
+The compilation trace showed the JIT compiling the benchmark loop,
+StringBuffer constructors, append(int) and toString. In the measured
+phase, 146 of 261 samples outside linked code mapped to the compiled
+benchmark loop and 39 to String.getChars. The VM already has optimized
+entries for Integer.toString and append(char). The synchronized
+append(String) was falling back to the interpreter. Compiling general
+methods with monitors has known correctness problems in this port.
+The optional compiled-code optimizer is absent from this VM build and
+changing its runtime flag would have no effect. The earlier tick sweep
+did not justify changing the scheduling interval.
+
+Patch 0018 adds a short ARM entry for append(String). It checks the same
+lock bit as append(char) and runs without allocating, blocking or switching
+Java threads. Null input, a held lock, more than 128 UTF-16 units, an
+aliased backing array or insufficient capacity take the original Java
+path. It handles substring offsets and copies UTF-16 units unchanged.
+General JIT monitor handling, heap sizing and CSE settings are unchanged.
+
+A temporary stress MIDlet checked a contended lock, reentrant owner,
+empty and null inputs, substring offsets including a zero code unit and
+a surrogate pair, growth, aliased snapshots, long strings and explicit
+collections in 8,000 iterations. It passed on the original VM and on the
+new VM with and without JIT. HelloCLDC now exercises contention, reentry,
+null, empty input, growth and snapshot preservation across a collection.
+A clean VM build produced byte-identical ARM interpreter, native table
+and ROM objects to the tested candidate.
+
+The string measurements isolate library work. 2Fast2Furious still
+displayed about 10 frames/s after the VM change. No game-specific timing
+loops were altered. Hardware measurements, including on Jazelle-capable
+devices, remain outstanding.
