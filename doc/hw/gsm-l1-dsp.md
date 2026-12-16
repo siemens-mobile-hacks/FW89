@@ -92,6 +92,7 @@ the packet mode).
 | 48 | `dsp_take_pdch_dl_status` marks the record read with status bit 15. It accepts status zero for all schemes and also normalizes status 1 at coding word 0 and status 2 at coding word 3 to success. | el71 | Ghidra A0B2023A called at A0BB01E6 and A0B17BA4 | verified |
 
 | 49 | The stock frame callback checks TPU_COUNTER after preprocessing and callbacks against 2166 ticks. INT1 samples the counter on entry and flags a wrap below the programmed INT1 or a delay over 900 ticks. Schedule commit checks that COUNTER + 100 does not exceed OVERFLOW. The comparisons are strict. FW89 counts violations at the corresponding callbacks and before publishing a window. | el71 | Ghidra tpu_frame_irq_callback A0984EAE, tpu_int1_irq_handler A0984E2E, tpu_frame_schedule_commit A0984836 | verified |
+| 50 | `dsp_start_tch26` reads the mode at offset 0x1F of the active channel (pointer A8EF443C). At A0C6B4B6 the entries at indices 1 and 2 select CHT 1 and 2. Both follow the same non-AMR command layout with the AMR parameter words zero. Only CHT 3 or 10 uses active-channel offsets 0x27 and 0x28. The working FR trace identifies CHT 1 (fact 34). The EFR choice CHT 2 from the [audit](../research/gsm-gap-list.md#stock-coverage-audit-2026-12-15) needs an EFR network test. | el71 | Ghidra A0A74FDC, A0C6B4B6 and A0BAEF42 | layout verified |
 
 ## Sequence
 

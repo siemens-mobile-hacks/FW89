@@ -48,7 +48,7 @@ Each one starts the network itself and must run alone (the network's ports are f
 |---|---|---|---|---|
 | 15 | Speech: the emulator's microphone is silent, so no call carries sound | – | – | blocked in the emulator ([microphone-input-silent](../emu-gaps/2026-12-06-microphone-input-silent.md)); the physical microphone and earpiece need the owner |
 | 16 | AMR calls drop in the emulator on the stock phones too | – | – | blocked in the emulator ([amr-call-radio-link-timeout](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)) |
-| 17 | Channel mode modify and reassignment to another timeslot are written, not exercised | `l1_sched.c:205-219`, `l1_tch.c:117-143` | A test in which the network does both | open (the local network's calls don't) |
+| 17 | TCH reassignment used the requested slot when undoing the old offset. L1 now tracks the applied slot through release and cancels pending restarts on shutdown. | `l1_tch.c`, `test_l1_tch` | The host test failed before the fix on a move from TN2 to TN5. It now passes that move, same-slot restart, cancellation and immediate shutdown. | partial, live in-call reassignment untested |
 | 18 | SMS: no EF-SMS, multipart, delivery reports, alphanumeric senders | telephony-plan.md §G3 | – | open (by design for now) |
 | 19 | The S75 sends invalid measurement reports on unciphered channels | – | – | blocked in the emulator ([s75-tch-measurements-invalid](../emu-gaps/2026-12-06-s75-tch-measurements-invalid.md)); FW89's reports are its own |
 
@@ -284,7 +284,7 @@ ciphering's alone; the lost second ciphered block is, it came in every A5/1 run.
 | 14 | blocked | emulator gap |
 | 15 | blocked | emulator gap; hardware with the owner |
 | 16 | blocked | emulator gap |
-| 17 | open | |
+| 17 | partial | Host regression, see above. |
 | 18 | open | |
 | 19 | blocked | emulator gap (stock phones); FW89's own reports untested on hardware |
 | 34 | **fixed** | Patch of layer23's cell selection and a host test; `gsmnet_sms.py` 6 of 6 under the load that failed before (§A gap found on merged main) |
