@@ -243,7 +243,7 @@ bool dsp_mp3_available(void);
 int dsp_mp3_window(const int32_t *blocks, const int32_t *window, int16_t *pcm, int channels);
 void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset);
 
-/* AAC IMDCT pre-rotation. Each of 64 or 512 pairs has two inputs and one packed Q15 twiddle. */
+/* AAC IMDCT rotation. Each of 64 or 512 pairs has two inputs and one packed Q15 twiddle. */
 struct dsp_aac_stats {
 	uint32_t rotations, fallback, errors, slices;
 	uint64_t busy_us, wait_us;
@@ -251,7 +251,7 @@ struct dsp_aac_stats {
 };
 bool dsp_aac_available(void);
 int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
-        unsigned pairs);
+        unsigned pairs, int post);
 void dsp_aac_get_stats(struct dsp_aac_stats *out, bool reset);
 
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples

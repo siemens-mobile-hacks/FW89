@@ -87,7 +87,7 @@ extern "C"
 
     Int inv_long_complex_rot(
         Int32 *Data,
-        Int32  max, Int folded);
+        Int32  max, Int folded, PV_AAC_Rotate rotate, Int32 *scratch);
 
 #ifdef __cplusplus
 }

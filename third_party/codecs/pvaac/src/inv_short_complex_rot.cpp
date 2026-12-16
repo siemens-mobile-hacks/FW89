@@ -160,7 +160,7 @@
 Int inv_short_complex_rot(
     Int32 *Data_in,
     Int32 *Data_out,
-    Int32  max)
+    Int32  max, PV_AAC_Rotate rotate)
 
 {
     Int     i;
@@ -216,7 +216,17 @@ Int inv_short_complex_rot(
 
     exp -= 1;
 
-    for (i = INV_SHORT_CX_ROT_LENGTH; i != 0; i--)
+    /* FW89: the second kernel result is the negated imaginary part.
+     * The first 128 words of Data_out are free until the unfold below. */
+    if (rotate && rotate(Data_in, p_rotate, Data_out, 0, n_4, 1) == 0)
+    {
+        for (i = 0; i < n_4; i++)
+        {
+            *(pData_re++) = (Int16)(Data_out[2*i] >> exp);
+            *(pData_im++) = (Int16)((-Data_out[2*i+1]) >> exp);
+        }
+    }
+    else for (i = INV_SHORT_CX_ROT_LENGTH; i != 0; i--)
     {
 
         /*

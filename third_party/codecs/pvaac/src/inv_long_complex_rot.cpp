@@ -164,7 +164,7 @@
 
 Int inv_long_complex_rot(
     Int32 *Data,
-    Int32  max, Int folded)
+    Int32  max, Int folded, PV_AAC_Rotate rotate, Int32 *scratch)
 {
     Int     i;
     Int16     I;
@@ -243,7 +243,21 @@ Int inv_long_complex_rot(
     exp -= 1;
 
 
-    for (i = INV_LONG_CX_ROT_LENGTH >> 1; i != 0; i--)
+    /* FW89: commit the folded halves only after the whole rotation
+     * succeeds. On refusal the in-place ARM loop still has its FFT. */
+    if (rotate && rotate(Data, exp_rotation_N_2048, scratch, 0, n_4, 1) == 0)
+    {
+        for (i = 0; i < n_4 / 2; i++)
+        {
+            const Int32 *hi = scratch + n_4 + 2*i;
+            const Int32 *lo = scratch + n_4 - 2 - 2*i;
+            *(px_1--) = (Int16)(hi[0] >> exp);
+            *(px_1--) = (Int16)((-lo[1]) >> exp);
+            *(px_4++) = (Int16)((-hi[1]) >> exp);
+            *(px_4++) = (Int16)(lo[0] >> exp);
+        }
+    }
+    else for (i = INV_LONG_CX_ROT_LENGTH >> 1; i != 0; i--)
     {
 
         pData_in_2 = pData_in_ref1 + J;

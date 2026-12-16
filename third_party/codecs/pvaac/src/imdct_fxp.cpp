@@ -341,7 +341,7 @@ Int imdct_fxp(Int32   data_quant[],
 
         /* FW89: keep the original spectrum intact until the last slice.
          * The FFT needs the same peak mask on either path. */
-        if (rotate && rotate(data_quant, p_rotate, freq_2_time_buffer, shift1, n_4) == 0)
+        if (rotate && rotate(data_quant, p_rotate, freq_2_time_buffer, shift1, n_4, 0) == 0)
         {
             for (k = 0; k < n_2; k++)
             {
@@ -459,7 +459,7 @@ Int imdct_fxp(Int32   data_quant[],
                                    &max);
 
             shift -= inv_long_complex_rot(data_quant,
-                                          max, folded);
+                                          max, folded, rotate, freq_2_time_buffer);
 
         }
         else        /*  n_4 is 64 */
@@ -470,7 +470,7 @@ Int imdct_fxp(Int32   data_quant[],
 
             shift -= inv_short_complex_rot(data_quant,
                                            freq_2_time_buffer,
-                                           max);
+                                           max, rotate);
 
             pv_memcpy(data_quant,
                       freq_2_time_buffer,

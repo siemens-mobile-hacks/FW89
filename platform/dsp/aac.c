@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* AAC IMDCT pre-rotation (doc/aac-dsp.md). The output is PacketVideo scratch.
+/* AAC IMDCT rotation (doc/aac-dsp.md). The output is PacketVideo scratch.
  * On any failure the caller still has the untouched input coefficients. */
 #include <errno.h>
 #include <string.h>
@@ -57,7 +57,7 @@ static uint32_t normalize(int32_t v, int shift) {
 }
 
 static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
-        unsigned pairs) {
+        unsigned pairs, int post) {
 	for (unsigned i = 0; i < pairs;) {
 		/* PacketVideo pairs ascending even and descending odd coefficients.
 		 * Both outputs vanish for (0, 0). Keep those pairs off the bus
@@ -65,8 +65,19 @@ static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int
 		unsigned n = 0;
 		while (i < pairs && n < PAIRS) {
 			unsigned k = 2 * i++;
-			uint32_t x = normalize(data[k], shift);
-			uint32_t y = normalize(data[2 * pairs - 1 - k], shift);
+			uint32_t x, y;
+			if (post) {
+				/* The long FFT interleaves two 256-point halves.
+				 * The short FFT reverses three base-four digits. */
+				unsigned j = k / 2;
+				unsigned pos = pairs == 512 ? (j >> 1) + 256 * (j & 1)
+				                            : (j >> 4) + (j & 12) + ((j & 3) << 4);
+				x = data[2 * pos];
+				y = data[2 * pos + 1];
+			} else {
+				x = normalize(data[k], shift);
+				y = normalize(data[2 * pairs - 1 - k], shift);
+			}
 			if (!(x | y)) {
 				out[k] = out[k + 1] = 0;
 				continue;
@@ -112,7 +123,7 @@ static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int
 }
 
 int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
-        unsigned pairs) {
+        unsigned pairs, int post) {
 	if ((pairs != 64 && pairs != 512) || !dsp_aac_available() || shift < -1 || shift > 30)
 		return -ENOTSUP;
 	hal_mutex_lock(&dsp_codec_lock);
@@ -123,7 +134,7 @@ int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, in
 	if (ret == 0) {
 		ret = load();
 		if (!ret)
-			ret = rotate(data, twiddle, out, shift, pairs);
+			ret = rotate(data, twiddle, out, shift, pairs, post);
 		if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY && ret != -ENODEV) {
 			aac.failed = true;
 			aac.stats.errors++;

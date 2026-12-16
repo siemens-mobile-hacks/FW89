@@ -364,6 +364,7 @@ class AacDsp(unittest.TestCase):
                 info, pcm = HOST.run(FX / name, "-A", 0)
                 self.assertEqual(info["backend"], "m4a-dsp" if name.endswith(".m4a") else "aac-dsp")
                 self.assertGreater(info["aac_rotations"], 0)
+                self.assertEqual(info["aac_rotations"], 2 * info["aac_post"])
                 short += info["aac_short"]
                 np.testing.assert_array_equal(pcm, arm)
         self.assertGreater(short, 0)

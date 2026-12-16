@@ -80,7 +80,7 @@
 Int inv_short_complex_rot(
     Int32 *Data_in,
     Int32 *Data_out,
-    Int32  max);
+    Int32  max, PV_AAC_Rotate rotate);
 
 /*----------------------------------------------------------------------------
 ; END
