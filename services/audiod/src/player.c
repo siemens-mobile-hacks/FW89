@@ -575,10 +575,13 @@ static void *decode_main(void *arg) {
 		size_t out = 0;
 
 		p->dec_busy = true;
+		/* An empty ring during prefill has no deadline yet. */
+		bool low = p->running && p->wr - p->rd < (uint64_t)t->out_rate * PREFILL_MS / 1000;
 		bool fill = dec_fill_start(p, t) || (p->cfg.priorities && p->overload);
 		pthread_mutex_unlock(&p->mu);
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
+		dec_set_urgent(t->dec, low);
 		long n = dec_decode(t->dec, p->pcm, chunk_frames(t));
 
 		if (n > 0) {

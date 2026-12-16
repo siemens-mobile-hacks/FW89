@@ -79,7 +79,8 @@ def check(a, base):
         stats = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 ')
         print(f'mp3 after play {stats}', flush=True)
         m = INFO.search(stats or '')
-        if not m or tuple(map(int, m.groups()[:3])) != (2 * streams[0][2], 0, 0):
+        # While playing, low PCM reserve can send some chunks directly to the ARM.
+        if not m or not streams[0][2] < int(m[1]) <= 2 * streams[0][2] or int(m[2]) or int(m[3]):
             return 'DSP granules during playback'
     finally:
         emu('stop', a.name)

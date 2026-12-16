@@ -379,7 +379,14 @@ static int mp3_dsp_open(void *state, const struct dec_reader *rd, const struct d
 	return ret;
 }
 
+/* The ARM already has all 15 history blocks. Bypass command waits when
+ * the player needs to catch up, and resume with the next chunk. */
+static void mp3_urgent(void *state, bool low) {
+	((struct mp3 *)state)->ext.window = low ? NULL : dsp_window;
+}
+
 const struct dec_backend dec_backend_mp3_dsp = {
+        .urgent = mp3_urgent,
         .name = "mp3-dsp",
         .format = TAGS_FMT_MP3,
         .rank = DEC_RANK_DSP,
