@@ -38,7 +38,8 @@ def fixture(data, name, rate, channels, duration):
     result = json.loads(ref.stdout)
     if name == 'bursts.aac' and not (result['aac_short'] and result['aac_ffts']):
         raise AssertionError('burst fixture did not exercise short IMDCT blocks')
-    return '/data/' + name, expected, result['backend'], result['aac_rotations'], result['aac_slices'], result['aac_ffts']
+    return ('/data/' + name, expected, result['backend'], result['aac_rotations'],
+            result['aac_slices'], result['aac_ffts'])
 
 
 def overlay_fixtures(data, compact):
@@ -98,12 +99,13 @@ def check(a, base):
                 return f'{path} expected {backend} PCM {expected}'
             m = INFO.search(stats or '')
             if path.endswith('silence.aac'):
-                if count or slices:
+                if count or slices or ffts:
                     return f'{path} expected no transforms'
-            elif not count or not slices:
+            elif not count or not slices or not ffts:
                 return f'{path} expected DSP work'
             if not m or tuple(map(int, m.groups())) != (count, 0, 0, slices, ffts):
-                return f'{path} expected {count} rotations and {slices} slices and {ffts} FFTs without refusals'
+                return (f'{path} expected {count} rotations, {slices} slices and '
+                        f'{ffts} FFT operations without refusals')
         error = check_overlays(ph, codecs, streams[-1])
         if error:
             return error

@@ -9,7 +9,7 @@
  *           dsp_run_us=<n> slices=<n> max_slice_us=<n>        (one line; the DSP manager's
  *                                                               counters for this decode)
  * For mp3-dsp, dsp_frames and dsp_refused count single-channel granules.
- * For aac-dsp and m4a-dsp they count single-channel long IMDCT rotations.
+ * For aac-dsp and m4a-dsp they count single-channel IMDCT rotations. Slices include FFT commands.
  *   decode: error <DEC_ERR_* or -errno>
  * test/emu/flac_dsp_test.py reads them.
  */

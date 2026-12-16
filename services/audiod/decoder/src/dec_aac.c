@@ -609,11 +609,11 @@ const struct dec_backend dec_backend_m4a = {
 
 static PV_AAC_Transforms dsp;
 
-void dec_aac_dsp_init(dec_aac_rotate rotate, dec_aac_fft64 fft64) {
+void dec_aac_dsp_init(dec_aac_rotate rotate, dec_aac_fft fft) {
 	dsp.rotate = rotate;
 	/* Extra transfers are expensive. Only enable the extended path on request. */
-	dsp.post = fft64 ? rotate : NULL;
-	dsp.fft64 = fft64;
+	dsp.post = fft ? rotate : NULL;
+	dsp.fft = fft;
 }
 
 static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {

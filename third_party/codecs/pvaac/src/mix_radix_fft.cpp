@@ -221,62 +221,30 @@ Int mix_radix_fft(
     }
 
 
-    temp1      = (*pData_3);
-    pData_4    = pData_3 + FFT_RX4_LENGTH_FOR_LONG;
-    temp2      = (*pData_4++);
-
-
-
-    diff1      = (temp1  - temp2) >> exp;
-    *pData_3++ = (temp1  + temp2) >> exp;
-
-    temp3      = (*pData_3);
-    temp4      = (*pData_4);
-
-    *pData_4-- = -diff1;
-    *pData_3++ = (temp3  + temp4) >> exp;
-    *pData_4   = (temp3  - temp4) >> exp;
-
-    temp1      = (*pData_1);
-    pData_2    = pData_1 + FFT_RX4_LENGTH_FOR_LONG;
-    temp2      = (*pData_2++);
-    temp4      = (*pData_2);
-
-    *pData_1++ = (temp1  + temp2) >> exp;
-
-    temp3      = (*pData_1);
-    diff1      = (temp1  - temp2) >> exp ;
-
-    *pData_1++ = (temp3  + temp4) >> exp;
-    *pData_2-- = (temp3  - temp4) >> exp;
-    *pData_2   =  diff1;
-
-    temp1      = (*pData_3);
-    pData_4    = pData_3 + FFT_RX4_LENGTH_FOR_LONG;
-    temp2      = (*pData_4++);
-
-
-    for (i = ONE_FOURTH_FFT_RX4_LENGTH_FOR_LONG - 1; i != 0; i--)
+    /* FW89: a failed split leaves Data intact for the original loop. */
+    if (transforms && transforms->fft &&
+        transforms->fft(Data, p_w, scratch, exp, 512) == 0)
     {
-        /*
-         * radix 2 Butterfly
-         */
+        for (i = 0; i < 1024; i++)
+            Data[i] = scratch[i];
+    }
+    else
+    {
+        temp1      = (*pData_3);
+        pData_4    = pData_3 + FFT_RX4_LENGTH_FOR_LONG;
+        temp2      = (*pData_4++);
 
-        diff1      = (temp1  - temp2) >> (exp - 4);
+
+
+        diff1      = (temp1  - temp2) >> exp;
         *pData_3++ = (temp1  + temp2) >> exp;
 
         temp3      = (*pData_3);
         temp4      = (*pData_4);
 
-        exp_jw     = *p_w++;
-
-
-        diff2      = (temp3  - temp4) >> (exp - 4);
+        *pData_4-- = -diff1;
         *pData_3++ = (temp3  + temp4) >> exp;
-
-        *pData_4-- = -cmplx_mul32_by_16(diff1,  diff2, exp_jw) >> 3;
-        *pData_4   =  cmplx_mul32_by_16(diff2, -diff1, exp_jw) >> 3;
-
+        *pData_4   = (temp3  - temp4) >> exp;
 
         temp1      = (*pData_1);
         pData_2    = pData_1 + FFT_RX4_LENGTH_FOR_LONG;
@@ -286,20 +254,61 @@ Int mix_radix_fft(
         *pData_1++ = (temp1  + temp2) >> exp;
 
         temp3      = (*pData_1);
-        diff1      = (temp1  - temp2) >> (exp - 4);
+        diff1      = (temp1  - temp2) >> exp ;
 
-        diff2      = (temp3  - temp4) >> (exp - 4);
         *pData_1++ = (temp3  + temp4) >> exp;
-
-        *pData_2-- =  cmplx_mul32_by_16(diff2, -diff1, exp_jw) >> 3;
-        *pData_2   =  cmplx_mul32_by_16(diff1,  diff2, exp_jw) >> 3;
+        *pData_2-- = (temp3  - temp4) >> exp;
+        *pData_2   =  diff1;
 
         temp1      = (*pData_3);
         pData_4    = pData_3 + FFT_RX4_LENGTH_FOR_LONG;
         temp2      = (*pData_4++);
 
-    }/* for i  */
 
+        for (i = ONE_FOURTH_FFT_RX4_LENGTH_FOR_LONG - 1; i != 0; i--)
+        {
+            /*
+             * radix 2 Butterfly
+             */
+
+            diff1      = (temp1  - temp2) >> (exp - 4);
+            *pData_3++ = (temp1  + temp2) >> exp;
+
+            temp3      = (*pData_3);
+            temp4      = (*pData_4);
+
+            exp_jw     = *p_w++;
+
+
+            diff2      = (temp3  - temp4) >> (exp - 4);
+            *pData_3++ = (temp3  + temp4) >> exp;
+
+            *pData_4-- = -cmplx_mul32_by_16(diff1,  diff2, exp_jw) >> 3;
+            *pData_4   =  cmplx_mul32_by_16(diff2, -diff1, exp_jw) >> 3;
+
+
+            temp1      = (*pData_1);
+            pData_2    = pData_1 + FFT_RX4_LENGTH_FOR_LONG;
+            temp2      = (*pData_2++);
+            temp4      = (*pData_2);
+
+            *pData_1++ = (temp1  + temp2) >> exp;
+
+            temp3      = (*pData_1);
+            diff1      = (temp1  - temp2) >> (exp - 4);
+
+            diff2      = (temp3  - temp4) >> (exp - 4);
+            *pData_1++ = (temp3  + temp4) >> exp;
+
+            *pData_2-- =  cmplx_mul32_by_16(diff2, -diff1, exp_jw) >> 3;
+            *pData_2   =  cmplx_mul32_by_16(diff1,  diff2, exp_jw) >> 3;
+
+            temp1      = (*pData_3);
+            pData_4    = pData_3 + FFT_RX4_LENGTH_FOR_LONG;
+            temp2      = (*pData_4++);
+
+        }/* for i  */
+    }
 
     fft_rx4_long(
         Data,

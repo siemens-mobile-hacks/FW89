@@ -228,34 +228,26 @@ void fft_rx4_long(
 
     const Int32  *pw = W_256rx4;
 
+    /* FW89: preserve the whole input if any of the DSP slices fail. */
+    if (transforms && transforms->fft &&
+        transforms->fft(Data, pw, scratch, 0, FFT_RX4_LONG) == 0)
+    {
+        max = 0;
+        for (i = 0; i < 2 * FFT_RX4_LONG; i++)
+        {
+            temp1 = scratch[i];
+            Data[i] = temp1;
+            max |= (temp1 >> 31) ^ temp1;
+        }
+        *peak_value = max;
+        return;
+    }
+
     n2 = FFT_RX4_LONG;
 
     for (k = FFT_RX4_LONG; k > 4; k >>= 2)
     {
 
-        /* FW89: after the first stage each quarter is an independent
-         * 64-point FFT. Do not modify Data until all four have succeeded.
-         * The long transform doubles operands before twiddle multiplication. */
-        if (k == 64 && transforms && transforms->fft64)
-        {
-            for (i = 0; i < 512; i += 128)
-            {
-                if (transforms->fft64(Data + i, pw, scratch + i, 0) != 0)
-                    break;
-            }
-            if (i == 512)
-            {
-                max = 0;
-                for (i = 0; i < 512; i++)
-                {
-                    temp1 = scratch[i];
-                    Data[i] = temp1;
-                    max |= (temp1 >> 31) ^ temp1;
-                }
-                *peak_value = max;
-                return;
-            }
-        }
         n1 = n2;
         n2 >>= 2;
 

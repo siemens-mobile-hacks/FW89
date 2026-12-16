@@ -41,8 +41,8 @@ Local changes (each marked "FW89:" in the source):
 
 FW89 passes per-stream transforms from pvmp4audiodecoderframe.cpp through
 both synthesis paths to imdct_fxp. Callbacks cover pre- and post-rotation
-of 512 or 64 pairs and the 64-point FFT, including the final three radix-4
-stages in each half of a long inverse transform. Missing or unsuccessful
+of 512 or 64 pairs, the 64-point FFT, the long radix-2 split and both
+256-point FFTs in the long inverse transform. Missing or unsuccessful
 callbacks leave the corresponding ARM loops in use. The forward MDCT
 passes null callbacks. See doc/aac-dsp.md.
 

@@ -7,10 +7,12 @@
 //   0: all three stages, including the 64-point tail of a long FFT
 //   1: first 16 butterflies of a long FFT, 45 packed twiddles
 //   2: another 16 butterflies of a long FFT, 48 packed twiddles
+//   3: weighted radix-2 butterflies in split.asm
 // For selectors 1 and 2 each leg holds 16 consecutive complex
 // samples, with the four legs packed back to back. The ARM computes
 // the peak on readback. Keep the dispatcher's b1 intact.
 .equ CODE 1A5E
+.equ SPLIT_CODE 1D20
 .equ ROUTE_FFT 1FEE
 .equ SHARED D380
 .equ TWIDDLE D480
@@ -29,6 +31,10 @@
 
 segment p {CODE}
 fft:
+	modr [r0++]
+	mov [r0--] a0
+	cmp 0x0003 a0
+	br 0x0000${SPLIT_CODE} eq
 	push st1
 	load 0x00d4u8 page
 	push cfgi

@@ -252,7 +252,7 @@ struct dsp_aac_stats {
 bool dsp_aac_available(void);
 int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
         unsigned pairs, int post);
-int dsp_aac_fft64(const int32_t *data, const int32_t *twiddle, int32_t *out, int exponent);
+int dsp_aac_fft(const int32_t *data, const int32_t *twiddle, int32_t *out, int exponent, unsigned points);
 void dsp_aac_get_stats(struct dsp_aac_stats *out, bool reset);
 
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples

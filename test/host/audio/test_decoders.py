@@ -365,6 +365,11 @@ class AacDsp(unittest.TestCase):
                 self.assertEqual(info["backend"], "m4a-dsp" if name.endswith(".m4a") else "aac-dsp")
                 self.assertGreater(info["aac_rotations"], 0)
                 self.assertEqual(info["aac_rotations"], 2 * info["aac_post"])
+                # A long block requests the split and both 256-point FFTs.
+                # Short blocks whose exponent is too small stay on ARM.
+                long_blocks = (info["aac_rotations"] - info["aac_short"]) // 2
+                self.assertGreaterEqual(info["aac_ffts"], 3 * long_blocks)
+                self.assertLessEqual(info["aac_ffts"], 3 * long_blocks + info["aac_short"] // 2)
                 short += info["aac_short"]
                 ffts += info["aac_ffts"]
                 np.testing.assert_array_equal(pcm, arm)

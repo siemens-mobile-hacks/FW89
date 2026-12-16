@@ -469,8 +469,8 @@ Int imdct_fxp(Int32   data_quant[],
             /* Keep the input intact until all three radix-four stages
              * finish. PacketVideo needs the peak before post-rotation. */
             Int exponent = max > 0x008000 ? 8 - pv_normalize(max) : 0;
-            if (transforms && transforms->fft64 && exponent >= 2 && exponent <= 8 &&
-                transforms->fft64(data_quant, W_64rx4, freq_2_time_buffer, exponent) == 0)
+            if (transforms && transforms->fft && exponent >= 2 && exponent <= 8 &&
+                transforms->fft(data_quant, W_64rx4, freq_2_time_buffer, exponent, 64) == 0)
             {
                 shift -= exponent;
                 max = 0;

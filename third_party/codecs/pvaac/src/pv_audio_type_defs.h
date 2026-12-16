@@ -124,7 +124,7 @@ typedef int (*PV_AAC_Rotate)(const Int32 *, const Int32 *, Int32 *, int, unsigne
 typedef struct
 {
     PV_AAC_Rotate rotate, post;
-    int (*fft64)(const Int32 *, const Int32 *, Int32 *, int);
+    int (*fft)(const Int32 *, const Int32 *, Int32 *, int, unsigned);
 } PV_AAC_Transforms;
 
 #ifndef INT32_MIN
