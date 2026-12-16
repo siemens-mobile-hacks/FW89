@@ -37,6 +37,10 @@ enum { GFX_OPAQUE = 0, GFX_BLEND = 1, GFX_MASKED = 2 };
 void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int32_t *src,
         int sp, int du, int dv, int alpha);
 
+/* As gfx_blit with a Nokia TYPE_USHORT format. False for unknown formats. */
+bool gfx_blit16(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const uint16_t *src,
+        int sp, int du, int dv, int format);
+
 /* Whether every source index of gfx_blit's rectangle lies in [0, len). */
 bool gfx_blit_inside(int x0, int y0, int x1, int y1, int sp, int du, int dv, int len);
 

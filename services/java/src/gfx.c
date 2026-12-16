@@ -123,6 +123,38 @@ void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int3
 	}
 }
 
+static inline uint32_t expand5(uint32_t v) {
+	return v << 3 | v >> 2;
+}
+
+bool gfx_blit16(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const uint16_t *src,
+        int sp, int du, int dv, int format) {
+	if (format != 444 && format != 4444 && format != 555 && format != 1555 && format != 565)
+		return false;
+	for (int y = y0; y < y1; y++) {
+		uint32_t *d = (uint32_t *)dst + (size_t)y * scan + x0;
+		int start = sp + (y - y0) * dv;
+		for (int i = 0; i < x1 - x0; i++) {
+			uint32_t v = src[start + i * du];
+			if (format == 4444 || format == 444) {
+				uint32_t a = format == 4444 ? v >> 12 : 15;
+				if (!a)
+					continue;
+				uint32_t p = (a << 24 | (v & 0xf00) << 8 | (v & 0xf0) << 4 | (v & 15)) * 17;
+				d[i] = a == 15 ? p : blend(p, d[i]);
+			} else {
+				if (format == 1555 && !(v & 0x8000))
+					continue;
+				uint32_t r = expand5((v >> (format == 565 ? 11 : 10)) & 31);
+				uint32_t g = format == 565 ? ((v >> 3) & 252) | ((v >> 9) & 3) :
+				        expand5((v >> 5) & 31);
+				d[i] = 0xff000000u | r << 16 | g << 8 | expand5(v & 31);
+			}
+		}
+	}
+	return true;
+}
+
 static inline void plot(int32_t *px, int scan, const struct gfx_clip *c, int x, int y,
         uint32_t argb) {
 	if (x < c->x0 || y < c->y0 || x >= c->x1 || y >= c->y1)
@@ -176,6 +208,15 @@ void gfx_line(int32_t *px, int scan, const struct gfx_clip *clip, int x0, int y0
 	    x1 < -LINE_SANE || x1 > LINE_SANE || y1 < -LINE_SANE || y1 > LINE_SANE) {
 		if (!clip_line(clip, &x0, &y0, &x1, &y1))
 			return;
+	}
+	/* The line includes both endpoints. Only opaque colours can use
+	 * fill, since plot stores a translucent colour without blending. */
+	if (!dotted && (x0 == x1 || y0 == y1) && argb >> 24 == 255) {
+		int left = x0 < x1 ? x0 : x1, right = (x0 > x1 ? x0 : x1) + 1;
+		int top = y0 < y1 ? y0 : y1, bottom = (y0 > y1 ? y0 : y1) + 1;
+		gfx_fill(px, scan, left < clip->x0 ? clip->x0 : left, top < clip->y0 ? clip->y0 : top,
+		        right > clip->x1 ? clip->x1 : right, bottom > clip->y1 ? clip->y1 : bottom, argb);
+		return;
 	}
 	int dx = iabs(x1 - x0), sx = x0 < x1 ? 1 : -1;
 	int dy = -iabs(y1 - y0), sy = y0 < y1 ? 1 : -1;

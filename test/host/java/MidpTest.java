@@ -1008,6 +1008,7 @@ public final class MidpTest {
 		Image img = Image.createImage(4, 4);
 		check("mutable image white", pixel(img, 2, 2) == 0xffffffff);
 		DirectGraphics dg = DirectUtils.getDirectGraphics(img.getGraphics());
+		packedPixels();
 		short[] px4444 = {(short)0xf00f, 0x0f0f, (short)0xff00, 0x00f0};
 		dg.drawPixels(px4444, true, 0, 2, 1, 1, 2, 2, 0, DirectGraphics.TYPE_USHORT_4444_ARGB);
 		check("nokia 4444 pixels", pixel(img, 1, 1) == 0xff0000ff && pixel(img, 2, 1) ==
@@ -1903,4 +1904,41 @@ public final class MidpTest {
 		} catch (IllegalStateException expected) {
 		}
 	}
+
+	private static void packedPixels() {
+		int[] formats = {4444, 444, 555, 1555, 565, DirectGraphics.TYPE_INT_888_RGB,
+		        DirectGraphics.TYPE_INT_8888_ARGB};
+		short[] packed = {0x1345, 0x7fff, (short)0xc123, 0, (short)0xffff, 0x0001, (short)0x89ab};
+		int[] rgb = new int[7], linear = new int[6];
+		for (int i = 0; i < rgb.length; i++)
+			rgb[i] = packed[i] * 38531;
+		for (int f = 0; f < formats.length; f++) {
+			int fmt = formats[f];
+			boolean ok = true;
+			for (int k = 0; k < 16; k++) {
+				int manipulation = (k % 4) * 90 | ((k & 4) == 0 ? 0 : DirectGraphics.FLIP_HORIZONTAL);
+				boolean alpha = k >= 8;
+				Image got = Image.createImage(6, 6), expected = Image.createImage(6, 6);
+				Graphics a = got.getGraphics(), b = expected.getGraphics();
+				a.translate(1, 1);
+				b.translate(1, 1);
+				a.setClip(1, 0, 2, 3);
+				b.setClip(1, 0, 2, 3);
+				DirectGraphics dg = DirectUtils.getDirectGraphics(a);
+				if (f < 5)
+					dg.drawPixels(packed, alpha, 4, -4, 0, 0, 3, 2, manipulation, fmt);
+				else
+					dg.drawPixels(rgb, alpha, 4, -4, 0, 0, 3, 2, manipulation, fmt);
+				for (int i = 0; i < 6; i++) {
+					int j = i < 3 ? i + 4 : i - 3;
+					linear[i] = NokiaGraphics.toArgb(f < 5 ? packed[j] & 65535 : rgb[j], fmt);
+				}
+				b.drawRegion(Image.createRGBImage(linear, 3, 2, alpha), 0, 0, 3, 2,
+				        NokiaGraphics.transform(manipulation), 0, 0, Graphics.TOP | Graphics.LEFT);
+				ok &= java.util.Arrays.equals(got.px, expected.px);
+			}
+			check("Nokia clipped negative-stride draws " + fmt, ok);
+		}
+	}
+
 }
