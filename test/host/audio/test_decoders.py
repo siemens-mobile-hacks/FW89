@@ -355,7 +355,7 @@ class Behaviour(unittest.TestCase):
 
 class AacDsp(unittest.TestCase):
     def test_rotations(self):
-        short = 0
+        short = ffts = 0
         for name in fixtures("aac_"):
             if "_long_" in name:
                 continue
@@ -366,8 +366,10 @@ class AacDsp(unittest.TestCase):
                 self.assertGreater(info["aac_rotations"], 0)
                 self.assertEqual(info["aac_rotations"], 2 * info["aac_post"])
                 short += info["aac_short"]
+                ffts += info["aac_ffts"]
                 np.testing.assert_array_equal(pcm, arm)
         self.assertGreater(short, 0)
+        self.assertGreater(ffts, 0)
 
     def test_partial_fallback_and_seek(self):
         for name in ("aac_lc_44k_st.m4a", "aac_lc_48k_st.aac", "aac_adif_8k_mo.aac"):

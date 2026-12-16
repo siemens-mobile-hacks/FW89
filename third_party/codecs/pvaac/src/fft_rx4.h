@@ -94,7 +94,7 @@ extern "C"
 
     void fft_rx4_long(
         Int32      Data[],
-        Int32      *peak_value);
+        Int32      *peak_value, const PV_AAC_Transforms *transforms, Int32 *scratch);
 
     Int fft_rx4_short(
         Int32      Data[],

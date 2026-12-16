@@ -380,7 +380,7 @@ static void register_dsp_decoders(void) {
 #endif
 #ifdef DEC_HAVE_AAC
 	if (enabled && dsp_aac_available()) {
-		dec_aac_dsp_init(dsp_aac_rotate);
+		dec_aac_dsp_init(dsp_aac_rotate, NULL);
 		if (dec_register(&dec_backend_aac_dsp) == DEC_OK &&
 		        dec_register(&dec_backend_m4a_dsp) == DEC_OK)
 			aac = " aac-dsp m4a-dsp";

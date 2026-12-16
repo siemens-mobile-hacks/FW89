@@ -326,7 +326,7 @@ extern "C"
         Int     extendedAudioObjectType;
 
 
-        PV_AAC_Rotate rotate;
+        const PV_AAC_Transforms *transforms;
 
     } tPVMP4AudioDecoderExternal;
 

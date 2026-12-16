@@ -271,7 +271,7 @@ Int imdct_fxp(Int32   data_quant[],
               const   Int     n,
               Int     Q_format,
               Int32   max,
-              PV_AAC_Rotate rotate, Int folded)
+              const PV_AAC_Transforms *transforms, Int folded)
 {
 
     Int32     exp_jw;
@@ -296,6 +296,7 @@ Int imdct_fxp(Int32   data_quant[],
 
 
 
+    PV_AAC_Rotate post = transforms ? transforms->post : 0;
     if (max != 0)
     {
 
@@ -341,7 +342,7 @@ Int imdct_fxp(Int32   data_quant[],
 
         /* FW89: keep the original spectrum intact until the last slice.
          * The FFT needs the same peak mask on either path. */
-        if (rotate && rotate(data_quant, p_rotate, freq_2_time_buffer, shift1, n_4, 0) == 0)
+        if (transforms && transforms->rotate(data_quant, p_rotate, freq_2_time_buffer, shift1, n_4, 0) == 0)
         {
             for (k = 0; k < n_2; k++)
             {
@@ -456,21 +457,39 @@ Int imdct_fxp(Int32   data_quant[],
         {
 
             shift -= mix_radix_fft(data_quant,
-                                   &max);
+                                   &max, transforms, freq_2_time_buffer);
 
             shift -= inv_long_complex_rot(data_quant,
-                                          max, folded, rotate, freq_2_time_buffer);
+                                          max, folded, post, freq_2_time_buffer);
 
         }
         else        /*  n_4 is 64 */
         {
 
-            shift -= fft_rx4_short(data_quant,   &max);
+            /* Keep the input intact until all three radix-four stages
+             * finish. PacketVideo needs the peak before post-rotation. */
+            Int exponent = max > 0x008000 ? 8 - pv_normalize(max) : 0;
+            if (transforms && transforms->fft64 && exponent >= 2 && exponent <= 8 &&
+                transforms->fft64(data_quant, W_64rx4, freq_2_time_buffer, exponent) == 0)
+            {
+                shift -= exponent;
+                max = 0;
+                for (k = 0; k < n_2; k++)
+                {
+                    temp1 = freq_2_time_buffer[k];
+                    data_quant[k] = temp1;
+                    max |= (temp1 >> 31) ^ temp1;
+                }
+            }
+            else
+            {
+                shift -= fft_rx4_short(data_quant, &max);
+            }
 
 
             shift -= inv_short_complex_rot(data_quant,
                                            freq_2_time_buffer,
-                                           max, rotate);
+                                           max, post);
 
             pv_memcpy(data_quant,
                       freq_2_time_buffer,

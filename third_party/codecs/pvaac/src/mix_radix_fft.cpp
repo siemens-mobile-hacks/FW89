@@ -178,7 +178,7 @@ extern "C"
 
 Int mix_radix_fft(
     Int32   *Data,
-    Int32   *peak_value
+    Int32   *peak_value, const PV_AAC_Transforms *transforms, Int32 *scratch
 )
 
 {
@@ -303,12 +303,12 @@ Int mix_radix_fft(
 
     fft_rx4_long(
         Data,
-        &max1);
+        &max1, transforms, scratch);
 
 
     fft_rx4_long(
         &Data[FFT_RX4_LENGTH_FOR_LONG],
-        &max2);
+        &max2, transforms, scratch);
 
     digit_reversal_swapping(Data, &Data[FFT_RX4_LENGTH_FOR_LONG]);
 

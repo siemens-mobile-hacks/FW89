@@ -121,6 +121,11 @@ typedef int32_t       Int32;
 
 /* FW89: rotate 64 or 512 IMDCT pairs into scratch; zero on success. */
 typedef int (*PV_AAC_Rotate)(const Int32 *, const Int32 *, Int32 *, int, unsigned, int);
+typedef struct
+{
+    PV_AAC_Rotate rotate, post;
+    int (*fft64)(const Int32 *, const Int32 *, Int32 *, int);
+} PV_AAC_Transforms;
 
 #ifndef INT32_MIN
 #define INT32_MIN   (-2147483647 - 1)

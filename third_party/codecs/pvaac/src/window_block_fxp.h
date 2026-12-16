@@ -203,7 +203,7 @@ extern "C"
         Int     Q_format,
         Int32   abs_max_per_window[],
         Int32   freq_2_time_buffer[],
-        PV_AAC_Rotate rotate
+        const PV_AAC_Transforms *transforms
     );
 
 
@@ -217,7 +217,7 @@ extern "C"
         Int32   abs_max_per_window[],
         Int32   freq_2_time_buffer[] ,
         Int16   *Interleave_output,
-        PV_AAC_Rotate rotate
+        const PV_AAC_Transforms *transforms
     );
 
     void trans4m_time_2_freq_fxp(

@@ -412,7 +412,7 @@ Int mdct_fxp(
 
             shift = mix_radix_fft(
                         Q_FFTarray,
-                        &max1);
+                        &max1, 0, 0);
 
             shift += fwd_long_complex_rot(
                          Q_FFTarray,

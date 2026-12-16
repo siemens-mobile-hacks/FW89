@@ -595,7 +595,7 @@ void trans4m_freq_2_time_fxp_1(
     Int                 Q_format,
     Int32               abs_max_per_window[],
     Int32               freq_2_time_buffer[],
-    PV_AAC_Rotate rotate)
+    const PV_AAC_Transforms *transforms)
 
 {
     Int exp;
@@ -645,7 +645,7 @@ void trans4m_freq_2_time_fxp_1(
                   freq_2_time_buffer,
                   LONG_BLOCK1,
                   Q_format,
-                  abs_max_per_window[0], rotate,
+                  abs_max_per_window[0], transforms,
                   wnd_seq != LONG_START_SEQUENCE && wnd_seq != LONG_STOP_SEQUENCE);
 
 
@@ -1047,7 +1047,7 @@ void trans4m_freq_2_time_fxp_1(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd], rotate, 0);
+                      abs_max_per_window[wnd], transforms, 0);
 
             pOverlap_and_Add_Buffer_1 =
                 &pFrequency_data[ W_L_STOP_1 + SHORT_WINDOW*wnd];
@@ -1152,7 +1152,7 @@ void trans4m_freq_2_time_fxp_1(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd], rotate, 0);
+                  abs_max_per_window[wnd], transforms, 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -1263,7 +1263,7 @@ void trans4m_freq_2_time_fxp_1(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd], rotate, 0);
+                  abs_max_per_window[wnd], transforms, 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -1391,7 +1391,7 @@ void trans4m_freq_2_time_fxp_1(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd], rotate, 0);
+                      abs_max_per_window[wnd], transforms, 0);
 
             /*
              *  If all element are zero or if the exponent is bigger than
@@ -1558,7 +1558,7 @@ void trans4m_freq_2_time_fxp_2(
     Int32               abs_max_per_window[],
     Int32               freq_2_time_buffer[],
     Int16               *Interleaved_output,
-    PV_AAC_Rotate rotate)
+    const PV_AAC_Transforms *transforms)
 
 {
 
@@ -1608,7 +1608,7 @@ void trans4m_freq_2_time_fxp_2(
                   freq_2_time_buffer,
                   LONG_BLOCK1,
                   Q_format,
-                  abs_max_per_window[0], rotate,
+                  abs_max_per_window[0], transforms,
                   wnd_seq != LONG_START_SEQUENCE && wnd_seq != LONG_STOP_SEQUENCE);
 
 
@@ -2030,7 +2030,7 @@ void trans4m_freq_2_time_fxp_2(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd], rotate, 0);
+                      abs_max_per_window[wnd], transforms, 0);
 
             /*  W_L_STOP_1 == (LONG_WINDOW - SHORT_WINDOW)>>1 */
             pOverlap_and_Add_Buffer_1 =
@@ -2136,7 +2136,7 @@ void trans4m_freq_2_time_fxp_2(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd], rotate, 0);
+                  abs_max_per_window[wnd], transforms, 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -2250,7 +2250,7 @@ void trans4m_freq_2_time_fxp_2(
                   freq_2_time_buffer,
                   SHORT_BLOCK1,
                   Q_format,
-                  abs_max_per_window[wnd], rotate, 0);
+                  abs_max_per_window[wnd], transforms, 0);
 
         /*
          *  If all element are zero or if the exponent is bigger than
@@ -2381,7 +2381,7 @@ void trans4m_freq_2_time_fxp_2(
                       freq_2_time_buffer,
                       SHORT_BLOCK1,
                       Q_format,
-                      abs_max_per_window[wnd], rotate, 0);
+                      abs_max_per_window[wnd], transforms, 0);
 
             /*
              *  If all element are zero or if the exponent is bigger than

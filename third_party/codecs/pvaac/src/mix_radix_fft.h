@@ -86,7 +86,7 @@ extern "C"
 
     Int mix_radix_fft(
         Int32   *Data,
-        Int32   *peak_value);
+        Int32   *peak_value, const PV_AAC_Transforms *transforms, Int32 *scratch);
 
 #ifdef __cplusplus
 }

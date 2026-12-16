@@ -36,7 +36,7 @@
 #define AOT_PS           29
 
 struct aac {
-	dec_aac_rotate rotate;
+	const PV_AAC_Transforms *transforms;
 	bool mp4;
 	bool adif;
 	uint8_t lead; /* ADIF: the first byte of a block, without its last bit */
@@ -190,7 +190,7 @@ static int decode_block(struct aac *s) {
 	s->ext.pOutputBuffer = s->out;
 	s->ext.pOutputBuffer_plus = &s->out[2048];
 	s->ext.repositionFlag = false;
-	s->ext.rotate = s->rotate;
+	s->ext.transforms = s->transforms;
 	int e = PVMP4AudioDecodeFrame(&s->ext, s->mem);
 	uint32_t used = (uint32_t)s->ext.inputBufferUsedLength;
 	s->au_used = used > s->au_len - s->au_used ? s->au_len : s->au_used + used;
@@ -607,23 +607,26 @@ const struct dec_backend dec_backend_m4a = {
         .close = aac_close,
 };
 
-static dec_aac_rotate dsp_rotate;
+static PV_AAC_Transforms dsp;
 
-void dec_aac_dsp_init(dec_aac_rotate rotate) {
-	dsp_rotate = rotate;
+void dec_aac_dsp_init(dec_aac_rotate rotate, dec_aac_fft64 fft64) {
+	dsp.rotate = rotate;
+	/* Extra transfers are expensive. Only enable the extended path on request. */
+	dsp.post = fft64 ? rotate : NULL;
+	dsp.fft64 = fft64;
 }
 
 static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
-	if (!dsp_rotate)
+	if (!dsp.rotate)
 		return DEC_ERR_UNSUPPORTED;
 	int ret = p->format == TAGS_FMT_M4A ? m4a_open(state, rd, p) : aac_open(state, rd, p);
 	if (ret == DEC_OK)
-		((struct aac *)state)->rotate = dsp_rotate;
+		((struct aac *)state)->transforms = &dsp;
 	return ret;
 }
 
 static void aac_urgent(void *state, bool low) {
-	((struct aac *)state)->rotate = low ? NULL : dsp_rotate;
+	((struct aac *)state)->transforms = low ? NULL : &dsp;
 }
 
 const struct dec_backend dec_backend_aac_dsp = {

@@ -192,7 +192,7 @@
 
 void fft_rx4_long(
     Int32      Data[],
-    Int32      *peak_value)
+    Int32      *peak_value, const PV_AAC_Transforms *transforms, Int32 *scratch)
 
 {
     Int     n1;
@@ -233,6 +233,29 @@ void fft_rx4_long(
     for (k = FFT_RX4_LONG; k > 4; k >>= 2)
     {
 
+        /* FW89: after the first stage each quarter is an independent
+         * 64-point FFT. Do not modify Data until all four have succeeded.
+         * The long transform doubles operands before twiddle multiplication. */
+        if (k == 64 && transforms && transforms->fft64)
+        {
+            for (i = 0; i < 512; i += 128)
+            {
+                if (transforms->fft64(Data + i, pw, scratch + i, 0) != 0)
+                    break;
+            }
+            if (i == 512)
+            {
+                max = 0;
+                for (i = 0; i < 512; i++)
+                {
+                    temp1 = scratch[i];
+                    Data[i] = temp1;
+                    max |= (temp1 >> 31) ^ temp1;
+                }
+                *peak_value = max;
+                return;
+            }
+        }
         n1 = n2;
         n2 >>= 2;
 

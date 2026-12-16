@@ -39,10 +39,12 @@ Local changes (each marked "FW89:" in the source):
   (services/audiod/decoder/src/dec_aac.c also allocates PV's state 4 bytes larger: the SBR bit
     reader fetches two bytes ahead of the payload buffer that ends it.)
 
-FW89 adds a per-stream callback for long and short IMDCT pre-rotation. It is passed
-from pvmp4audiodecoderframe.cpp through both synthesis paths to imdct_fxp.
-A missing or unsuccessful callback leaves the original ARM loop in use.
-The callback takes a count of 512 or 64 complex pairs. See doc/aac-dsp.md.
+FW89 passes per-stream transforms from pvmp4audiodecoderframe.cpp through
+both synthesis paths to imdct_fxp. Callbacks cover pre- and post-rotation
+of 512 or 64 pairs and the 64-point FFT, including the final three radix-4
+stages in each half of a long inverse transform. Missing or unsuccessful
+callbacks leave the corresponding ARM loops in use. The forward MDCT
+passes null callbacks. See doc/aac-dsp.md.
 
 The 2026-12-16 FW89 changes to imdct_fxp, inv_long_complex_rot and
 trans4m_freq_2_time_fxp keep the two independent halves of ordinary long
