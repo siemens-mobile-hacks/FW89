@@ -333,6 +333,15 @@ assigned USF in the preceding downlink. Only S75 reached PDP acceptance.
 Both two-phase repeats had base station clock failures and no dynamic
 data candidates. See [the DSP trace](hw/gsm-l1-dsp.md).
 
+The next two-phase run (5dc4daa, `mmfull-packet`) reached TN2 on
+both phones. EL71 acknowledged at 3505 and activated 172.16.32.2/30
+with no late frame, midpoint or commit. S75 acknowledged at 3011.
+The first reported tick was 3033 for a start at 3020. S75 selected
+seven data blocks from 250 candidates before release. A subsequent
+assignment at 6336 failed to establish the channel. GMM logged four
+T3310 timeouts before reporting cause 20 locally. The run had clock
+shutdowns, but their contribution to the initial losses is unknown.
+
 #### One-phase assignment
 
 With SieGSM 9f89c8f and PCU debug logging, S75 RACH frame 3482 matched
