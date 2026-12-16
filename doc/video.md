@@ -1277,6 +1277,31 @@ motion compensation and shared MPEG video decoding gave only 234 and 239
 pictures on the 320 × 240 camera test, versus 298 and 299 for the narrow
 change. Those extra flags were dropped.
 
+**Further decoder and queue trials.** The following debug EL71
+comparisons with memory timing did not justify shipping the changes.
+
+- Making the H.264 pixel shift constant across the macroblock, slice and
+  deblocking code preserved the complete RGB565 hashes of eight clips.
+  The synthetic 240-pixel control improved from 145 to 163 UI pictures,
+  then 133 to 144 in reverse order. The camera clip with a 25-frame GOP
+  fell from 40 to 36 and from 40 to 35. A CAVLC single-coefficient
+  shortcut gave 136 pictures on the first control. Arbitrary references
+  were never skipped to improve a result.
+- Moving the H.264 and HEVC CABAC objects' read-only tables into SDRAM
+  cost 2,624 bytes. With equal space reserved in the flash-table control,
+  six H.264 streams gave 145 → 143, 36 → 35, 23 → 23, 55 → 54, 70 → 69
+  and 40 → 40 UI pictures. The tables stay in flash.
+- Retaining one empty packet header per queue gave 283 → 283 and
+  274 → 276 pictures on 160 × 90 and 160 × 120 MPEG-4, 242 → 241 on
+  H.264 and 245 → 245 and 247 → 247 on MJPEG. Queues still free headers
+  on use.
+- Bypassing Opus multistream scratch for an identity channel map
+  preserved WAV hashes for seven host tracks including gain, remapped
+  stereo and surround. But the 48 kHz, 96 kbit/s stereo track with
+  160 × 120 MPEG-4 at 15 fps gave 90 → 79 pictures. At 30 fps it showed
+  142 both ways and PCM underruns rose from 3 to 17. This demanding
+  combination can still interrupt sound.
+
 **Remaining opportunities, in order.**
 
 1. H.264 reference throughput limits long GOPs. In the AAC camera re-encode,
