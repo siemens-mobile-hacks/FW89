@@ -330,3 +330,41 @@ with the control and 57 in 11,343 ms and 56 in 11,309 ms with the selected
 variant. The stock M3G MIDlet gave 11.9/14.1 versus 11.8/14.3 immediate
 and world fps with the same four hashes. The win depends on how many
 meshes and submeshes are submitted per frame.
+
+## Exact integer reciprocals and normal lengths
+
+Independent C trials kept the pre-f1597361 MIDP library so that draw-state
+changes would not mask the differences. The control had 83 samples in
+`__udivmoddi4` and 44 in `norm14` among 2,000 samples in the winter scene.
+The three-step reciprocal reduced division samples to 35. The square root
+then reduced normalization from 52 to 16 samples in those two builds.
+
+| EL71 image SHA-256 prefix | Variant | Immediate/world fps | Lit scene ms | Winter frames/ms |
+| --- | --- | --- | ---: | --- |
+| `60281ad3d1c2` | Control | 11.9 / 14.1 | 2390 | 47/11337 |
+| `581652a57c3a` | Four reciprocal iterations | 12.9 / 14.4 | 2340 | 57/11515 |
+| `9fb0cb10e164` | Separate 16-bit reciprocal in spans | 12.7 / 14.4 | 2400 | 47/11321 |
+| `5db8d72f7bbf` | Three iterations, shared helper | 12.6 / 14.3 | 2420 | 48/11471 |
+| `48890d94e94f` | Also correct an estimated normal length | 12.7 / 14.4 | 2330 | 53/11275 |
+
+7b34e4a1 uses one helper with a scaled linear estimate. The different
+reciprocal variants clustered around the same stock scene rates. The
+moving winter view has larger variation. The implementation compares
+the final product with the full numerator. A standalone host run checked
+the defining quotient inequalities for every normalized divisor, all
+1,073,741,824 values. The checked-in test covers all possible 16-bit
+span divisors and probes both boundaries and the interior of each
+normalized bin.
+
+eac18198 uses the restricted range of squared normal lengths. The
+initial estimate and four refinements depend only on the high bits
+and the normalization shift. A standalone test covered every normalized
+input bin for both shifts, checking the two endpoints against the exact
+floor inequalities, including intermediate product bounds. The estimate
+needed at most two unit corrections in either direction. The committed
+tests also check exact squares and their neighbors. ASan and UBSan
+passed, with identical hashes for 50,000 randomized triangles and 50,000
+scanlines, the four stock frame hashes and the separate lit scene.
+Narrower edge division, avoiding a modulo in winding calculation and
+early rejection of narrow triangles did not yield consistent gains
+across scenes. Those trials were dropped.
