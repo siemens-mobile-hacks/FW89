@@ -956,6 +956,10 @@ static void wind_down(const char *reason, bool restart) {
 	charge_log("%s %s", restart ? "restart" : "shutdown", reason);
 	publish(POWERD_EVT_SHUTDOWN, &s, sizeof(s));
 	bluetooth_shutdown();
+#ifdef FW89_TELEPHONY
+	if (!strcmp(reason, "request") && telephony_radio_on())
+		(void)telephony_radio(false);
+#endif
 	if (P.bus && strcmp(reason, "request") != 0)
 		usleep(SHUTDOWN_UI_MS * 1000u);
 	if (P.bus) {
