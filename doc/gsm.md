@@ -695,6 +695,16 @@ the phone reached the 30-second report, remained camped and passed
 the PIN check. The driver still refused a separate packet RACH request
 even though its accepted RACH counter stayed at zero.
 
+SieGSM cc997cb guards automatic packet attachment at the shared
+SIM and radio callback when location updating or transmission is
+disabled. The receive-only test now fails even on a refused RACH.
+With 5dc4daa all three `telephony.py --no-build` board runs passed,
+including PIN unlock and the About screen. S68 stayed camped without
+a packet request and received 1304 downlink bursts with zero uplink.
+On the built-in cell EL71 and S75 registered, activated their PDP
+contexts and fetched the test page over GPRS before and after a
+call attempt. This does not exercise a traffic channel.
+
 ### SIM network lists
 
 The [EL71 SIM trace](hw/sim.md#preferred-and-forbidden-networks)
