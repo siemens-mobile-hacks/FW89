@@ -90,7 +90,15 @@ TCH/H uses CHT 9 with the assigned subchannel in PAR3. The
 both subchannels. The paired tests use `--codecs hr` and optionally
 `--hr-subslot 1` to reserve subslot 0 on fixed TCH/H timeslot 2.
 They match each handset assignment against the BSC subscriber and
-channel records. AMR remains disabled. The [call tests](#network-results)
+channel records. On 2026-12-16 `incall-hr0` and `hrone-a` reached
+active calls on EL71 and S75 on subchannels 0 and 1 respectively.
+The BSC logged established TCH_H legs on both cells. Neither run
+passed the sustained call and release checks. On subchannel 0 the
+last logged SACCH frames were EL71 5732 and S75 5524. On subchannel
+1 both handset DSPs wrote CHT 9 and PAR3 1, then the BSC lost a
+link before the subscriber check. Both BTS logs reported host clock
+errors over 500 ms. Repeat both cases after the FACCH acknowledgement
+change. AMR remains disabled. The [call tests](#network-results)
 measure signalling and frame counts. They cannot establish speech quality.
 
 Incoming SETUP supplies caller ID. DTMF, hold and resume reach MNCC
