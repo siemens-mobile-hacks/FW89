@@ -98,7 +98,7 @@ struct buf {
 	void *px; /* RGB565, or words 0x00YYUUVV when vuy */
 	size_t cap;
 	int w, h;
-	bool vuy;
+	bool vuy, full_range;
 };
 
 struct measurement {
@@ -1158,6 +1158,7 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	v->back.w = w;
 	v->back.h = h;
 	v->back.vuy = vuy;
+	v->back.full_range = s.full_range;
 	if (gen != v->back_gen || !vscale_matches(&v->map, &s) || v->map.dw != w || v->map.dh != h) {
 		if (!vscale_map(&v->map, &s, w, h, turns))
 			return;
@@ -2334,8 +2335,9 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 		pthread_mutex_unlock(&v->mu);
 		return 0;
 	}
-	/* Full-range Motion JPEG already has a converted RGB565 buffer. */
-	if (!v->ready.vuy && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 &&
+	/* Full-range pictures already have a converted RGB565 buffer. Lend
+	   that frame directly, keeping its levels out of the DIF matrix. */
+	if (!v->ready.vuy && !v->ready.full_range && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 &&
 	        v->vc->codec_id != AV_CODEC_ID_MJPEG) {
 		pthread_mutex_unlock(&v->mu);
 		return -EAGAIN;
