@@ -8,6 +8,7 @@
 
 #include <board.h>
 #include <hal/adc.h>
+#include <hal/charge_tick.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/wdt.h>
@@ -154,6 +155,31 @@ int power_battery_read(struct power_battery *bat) {
 	bat->mv = power_battery_mv(bat->normal, bat->inverted, &cal);
 	bat->mv_nominal = power_battery_mv_nominal(bat->normal, bat->inverted);
 	return 0;
+}
+
+unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
+        unsigned int *lost) {
+	struct hal_charge_sample raw[8];
+	unsigned int n = 0;
+	if (lost)
+		*lost = 0;
+	while (n < max) {
+		unsigned int want = max - n < 8 ? max - n : 8, l = 0;
+		unsigned int got = hal_charge_tick_samples(raw, want, &l);
+		if (lost)
+			*lost += l;
+		for (unsigned int i = 0; i < got; i++, n++) {
+			out[n] = (struct power_tick_sample){.tick = raw[i].tick,
+			        .mv = raw[i].err < 0 || !initialized
+			                      ? -1
+			                      : power_battery_mv(raw[i].normal, raw[i].inverted, &cal),
+			        .pulse = raw[i].level,
+			        .since_off = raw[i].since_off};
+		}
+		if (got < want)
+			break;
+	}
+	return n;
 }
 
 static _Noreturn void switch_off(bool drain) {

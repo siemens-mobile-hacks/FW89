@@ -47,6 +47,16 @@ def check(a, base):
     data = work / 'data'
     data.mkdir(parents=True, exist_ok=True)
     streams = [fixture(data, 44100, 2), fixture(data, 16000, 1)]
+    # Check the default ARM choices on the same boot, without a forced DSP override.
+    automatic = [('sine44100.mp3', 'helix-mp3', 44100, 2),
+                 ('sine16000.mp3', 'helix-mp3', 16000, 1),
+                 ('mpeg25.mp3', 'pvmp3', 8000, 1),
+                 ('mono.aac', 'helix-aac', 16000, 1),
+                 ('stereo.m4a', 'helix-m4a', 44100, 2)]
+    for name, _, rate, channels in automatic[2:]:
+        run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+             f'sine=frequency=997:sample_rate={rate}:duration=1', '-ac', channels,
+             '-b:a', '32k' if channels == 1 else '128k', data / name])
     flash = work / 'test.bin'
     run(FW + ['flash', '--board', a.board, '--debug', '--base', Path(base).resolve(),
               '--data-dir', data, '--no-samples', '--out', flash])
@@ -56,10 +66,15 @@ def check(a, base):
                    '--serial', '--gsm', 'off', '--wav'])
         if not emu('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
             return 'boot'
+        for name, backend, rate, channels in automatic:
+            pcm, auto = ph.decode('/data/' + name)
+            if not pcm or auto['backend'] != backend or auto['dsp_frames']:
+                return f'{name} automatic selection {auto}'
+            frames, digest = pcm
+            if not rate <= frames <= rate + 2048 or digest == hashlib.sha256(
+                    bytes(2 * channels * frames)).hexdigest():
+                return f'{name} short, long or silent decode {pcm}'
         for path, expected, windows in streams:
-            _, auto = ph.decode(path, timing=True)
-            if not isinstance(auto, dict) or auto['backend'] != 'pvmp3' or auto['dsp_frames']:
-                return f'{path} automatic selection {auto}'
             pcm, result = ph.decode(path, 'mp3-dsp')
             stats = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 ')
             print(f'mp3 {path} PCM {pcm} {result} {stats}', flush=True)

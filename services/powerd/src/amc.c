@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: MIT */
+/* The AMC cycle (core.h; doc/hw/charging.md facts 54, 69-75; D107). Pure. */
+#include "core.h"
+
+static void clear(struct amc_cycle *c) {
+	*c = (struct amc_cycle){
+	        .low = -1, .high = -1, .rest_min = CHARGE_REST_NONE, .low_rest = CHARGE_REST_NONE};
+}
+
+void amc_init(struct amc *a, uint32_t period_ms, uint32_t now_ms) {
+	*a = (struct amc){.start_ms = now_ms, .period_ms = period_ms};
+	clear(&a->cur);
+	clear(&a->last);
+}
+
+void amc_rate(struct amc *a, uint32_t period_ms) {
+	a->period_ms = period_ms;
+}
+
+bool amc_battery_slot(unsigned slot) {
+	return slot == 0 || (slot >= 4 && slot <= 6) || (slot >= 17 && slot <= 56);
+}
+
+void amc_mask(uint32_t mask[(AMC_LAP + 31) / 32]) {
+	for (unsigned i = 0; i < (AMC_LAP + 31) / 32; i++)
+		mask[i] = 0;
+	for (unsigned k = 0; k < AMC_LAP; k++)
+		if (amc_battery_slot(k))
+			mask[k / 32] |= 1u << (k % 32);
+}
+
+bool amc_sampling(const struct amc *a, uint32_t now_ms) {
+	return a->period_ms <= AMC_FAST_MS || now_ms - a->start_ms + AMC_LAP_MS >= a->period_ms;
+}
+
+void amc_sample(struct amc *a, int mv, bool pulse, uint32_t rest_ms) {
+	struct amc_cycle *c = &a->cur;
+	if (mv <= 0)
+		return;
+	c->n++;
+	if (pulse)
+		c->in_pulse++;
+	else if (rest_ms < c->rest_min)
+		c->rest_min = rest_ms;
+	if (c->low < 0 || mv < c->low) {
+		c->low = mv;
+		c->low_rest = pulse ? 0 : rest_ms;
+	}
+	if (mv > c->high)
+		c->high = mv;
+}
+
+int amc_end(struct amc *a, uint32_t now_ms) {
+	if (now_ms - a->start_ms < a->period_ms)
+		return -1;
+	a->start_ms = now_ms;
+	a->cycles++;
+	bool had = a->cur.n > 0;
+	if (had)
+		a->last = a->cur;
+	clear(&a->cur);
+	return had;
+}

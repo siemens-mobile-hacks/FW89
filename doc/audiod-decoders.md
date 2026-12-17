@@ -14,7 +14,11 @@ firmware build. The API is `include/audiod/decoder.h`.
 - **Ranks:** `DEC_RANK_DSP` (200) beats `DEC_RANK_ARM` (100). `dec_open()` probes the file, then
   tries eligible backends from the highest rank down. MP3, AAC and M4A
   use ARM automatically because intermediate DSP transfers cost ARM time.
-  Named DSP decoders remain available for comparisons. A backend that returns
+  SGOLD2 firmware registers Helix first at ARM rank (`helix-mp3`,
+  `helix-aac` and `helix-m4a`). PacketVideo remains available for
+  MPEG-2.5 MP3, unsupported AAC variants and named comparisons. The SGOLD and host builds
+  continue to use PacketVideo. Named DSP decoders remain available for comparisons.
+  A backend that returns
   `DEC_ERR_FORMAT`, `DEC_ERR_UNSUPPORTED` or `DEC_ERR_CORRUPT` hands the stream to the next one;
   `DEC_ERR_IO` and `DEC_ERR_NOMEM` end the attempt. So the DSP's AMR-NB decoder (mask ROM, D22)
   registers at DSP rank and opencore-amr stays the fallback; AMR-WB has only opencore.
@@ -38,17 +42,17 @@ firmware build. The API is `include/audiod/decoder.h`.
 
 | Format | Backend | Containers and variants |
 |---|---|---|
-| MP3 | pvmp3 (`dec_mp3.c`) | MPEG-1/2/2.5 layer III; ID3v2 (also several, and appended), ID3v1, APEv2 skipped; Xing/Info, LAME, VBRI header frames |
-| AAC | PV aacdec (`dec_aac.c`, `mp4.c`) | ADTS (several raw blocks per frame), ADIF (one SCE or CPE), MP4/M4A (own demuxer); AAC-LC, HE-AAC v1 (SBR), HE-AAC v2 (PS, phone build only) |
+| MP3 | Helix, pvmp3 (`dec_mp3.c`) | MPEG-1/2/2.5 layer III; ID3v2 (also several, and appended), ID3v1, APEv2 skipped; Xing/Info, LAME, VBRI header frames |
+| AAC | Helix LC, PV aacdec (`dec_aac.c`, `mp4.c`) | ADTS (several raw blocks per frame), ADIF (one SCE or CPE), MP4/M4A (own demuxer); AAC-LC, HE-AAC v1 (SBR), HE-AAC v2 (PS, phone build only) |
 | AMR-NB, AMR-WB | opencore-amr (`dec_amr.c`) | `.amr`/`.awb` storage format, all modes, SID/NO_DATA, bad-frame flag |
 | Vorbis | Tremor lowmem (`dec_vorbis.c`) | Ogg, chained files (until a link changes rate or channels) |
 | FLAC | dr_flac (`dec_flac.c`) | native FLAC, 8-24 bit (to 16), with or without SEEKTABLE, leading ID3v2 |
 | WAV | own (`dec_wav.c`) | RIFF PCM 8/16/24/32-bit, WAVE_FORMAT_EXTENSIBLE, IMA ADPCM (Microsoft layout), A-law, µ-law |
 
 **MP3.** Frames are synced by requiring the next header to match (64 KiB search). Gapless like
-FFmpeg: with a LAME/Lavf/Lavc tag the encoder delay plus pvmp3's 529 samples and the padding
+FFmpeg: with a LAME/Lavf/Lavc tag the encoder delay plus the decoder's 529 samples and the padding
 are cut, and the header frame itself is never played. A damaged frame decodes as silence of its
-length. pvmp3 is fed exactly one frame at a time. The optional [mp3-dsp backend](mp3-dsp.md)
+length. Each decoder is fed exactly one frame at a time. The optional [mp3-dsp backend](mp3-dsp.md)
 runs frequency inversion, the 32-point DCT and the polyphase window on the DSP. The ARM
 handles the preceding stages and retains raw subband samples for recovery on a refusal.
 
@@ -72,7 +76,9 @@ by such a byte; without one within 64 KiB the stream ends.
 **AAC and SBR.** PV aacdec assumes implicit SBR for LC streams at 24 kHz and below when SBR is
 enabled. The backend therefore decodes the first AUs once with SBR on, reads what the decoder
 found (output rate doubled, extension object type, PS), and restarts with the right setting.
-Mono streams are delivered as mono unless PS makes them stereo.
+On SGOLD2 the same probe precedes Helix playback. Single-block AAC-LC with
+one or two declared channels uses Helix. ADIF, HE-AAC and other configurations
+stay on PacketVideo. Mono streams are delivered as mono unless PS makes them stereo.
 
 ## Seeking
 

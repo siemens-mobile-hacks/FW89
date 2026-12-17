@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <stdlib.h>
 #include <utils/helix_memory.h>
-#include "audiod/helix_bench.h"
+#include "audiod/helix.h"
 
 void *helix_malloc(int size) {
 	return size > 0 ? malloc((size_t)size) : NULL;

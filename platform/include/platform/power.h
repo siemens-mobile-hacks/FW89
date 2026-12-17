@@ -242,6 +242,34 @@ bool power_charge_supported(void);
  * failed write: PM_CHARGE_UC low and -EPERM or the write's errno. *code gets the code (NULL ok).
  */
 int power_charge_request(unsigned int ma, unsigned int *code);
+/*
+ * The stock's OS tick while charging (D107; hal/charge_tick.h): started while a charger is in.
+ * Its interrupt converts the battery at the end of the ticks whose slot of a lap is set in mask
+ * (power_tick_sampling); power_tick_wait() waits for such a sample (false: a timeout or the tick
+ * stopped) and power_tick_samples() takes them, calibrated.
+ */
+int power_tick_start(void);
+void power_tick_stop(void);
+bool power_tick_wait(uint32_t timeout_ms);
+void power_tick_sampling(const uint32_t *mask, unsigned int lap, bool on);
+
+struct power_tick_sample {
+	uint32_t tick;      /* ticks since the start */
+	int mv;             /* < 0: the conversion failed */
+	bool pulse;         /* PM_CHARGE_UC was high during the tick */
+	uint32_t since_off; /* ticks since the pulse ended; UINT32_MAX none */
+};
+
+/* Up to max samples, oldest first; *lost: those the queue dropped since the last call. */
+unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
+        unsigned int *lost);
+/*
+ * The pulsed path's timing in ticks (charging.md fact 55), after a non-zero power_charge_request():
+ * PM_CHARGE_UC high for on ticks, low for off; off 0 keeps it high; on 0 stops the pulses and
+ * leaves it at the request's level.
+ * A request of 0 or a refused one stops them; another non-zero one leaves them running.
+ */
+void power_charge_pulse(unsigned int on, unsigned int off);
 /* For powerd's fake-charger (debug builds only call it; the emulator has no charger): the
    charger state power_charge_request() uses; 0 the real one. */
 void power_charger_fake(int state);

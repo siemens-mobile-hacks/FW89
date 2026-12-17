@@ -3,8 +3,8 @@
 # audiod's decoder registry and the ARM fallback decoders (T5.1). POSIX only, plus lib/tags
 # and the vendored codecs, so it builds for the host tests and for the phone. Needs the
 # fw89_tags target. FW89_DEC_FLAGS (a list) is added to FW89's own decoder sources.
-option(FW89_DEC_MP3 "MP3 through pvmp3" ON)
-option(FW89_DEC_AAC "AAC and M4A through PV aacdec" ON)
+option(FW89_DEC_MP3 "MP3 decoding" ON)
+option(FW89_DEC_AAC "AAC and M4A decoding" ON)
 option(FW89_DEC_AMR "AMR-NB and AMR-WB through opencore-amr" ON)
 option(FW89_DEC_VORBIS "Ogg Vorbis through Tremor" ON)
 option(FW89_DEC_FLAC "FLAC through dr_flac" ON)
@@ -56,9 +56,8 @@ if(FW89_DEC_AAC)
 	target_link_libraries(fw89_audiod_decoder PRIVATE fw89_codec_pvaac)
 endif()
 
-# Only the SGOLD2 debug benchmark can select these codecs. Keep the upstream
-# assembly and Huffman lookup path, with full precision AAC LC and MP3 tables.
-if(FW89_BOARD AND NOT FW89_SGOLD_FULL AND CMAKE_BUILD_TYPE STREQUAL "Debug"
+# SGOLD2 uses the ARM kernels and Huffman lookup with full precision tables.
+if(FW89_BOARD AND NOT FW89_SGOLD_FULL
 		AND FW89_DEC_AAC AND FW89_DEC_MP3)
 	set(_helix "${_root}/third_party/codec-helix/src")
 	file(GLOB _kernels CONFIGURE_DEPENDS "${_helix}/libhelix-*/*.c" "${_helix}/libhelix-*/*.S")
@@ -68,7 +67,7 @@ if(FW89_BOARD AND NOT FW89_SGOLD_FULL AND CMAKE_BUILD_TYPE STREQUAL "Debug"
 	target_compile_definitions(fw89_helix PRIVATE USE_DEFAULT_STDLIB HELIX_LOGGING_ACTIVE=0
 		ARM HELIX_AAC_ARMV5E HELIX_AAC_ARM_ASM HELIX_AAC_HUFF_LUT HELIX_MP3_ARM_ASM)
 	target_compile_options(fw89_helix PRIVATE -marm -O3 -fwrapv -fno-strict-aliasing)
-	target_compile_definitions(fw89_audiod_decoder PUBLIC FW89_HELIX_BENCH)
-	target_sources(fw89_audiod_decoder PRIVATE src/helix_bench.c)
+	target_compile_definitions(fw89_audiod_decoder PUBLIC FW89_HELIX)
+	target_sources(fw89_audiod_decoder PRIVATE src/helix.c)
 	target_link_libraries(fw89_audiod_decoder PRIVATE fw89_helix)
 endif()

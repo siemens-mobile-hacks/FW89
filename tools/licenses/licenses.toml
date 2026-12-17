@@ -153,7 +153,7 @@ files = ["third_party/miniz/LICENSE"]
 
 [[component]]
 row = "Helix DNA AAC and MP3"
-name = "Helix (debug benchmark)"
+name = "Helix DNA AAC and MP3"
 when = "helix"
 license = "RPSL-1.0 / RCSL"
 files = ["third_party/codec-helix/src/libhelix-mp3/LICENSE.txt", "third_party/codec-helix/src/libhelix-mp3/RPSL.txt", "third_party/codec-helix/License.txt"]

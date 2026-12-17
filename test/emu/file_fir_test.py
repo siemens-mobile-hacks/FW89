@@ -38,7 +38,7 @@ def check(a):
         if not emu('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
             raise RuntimeError('boot')
         _, info = ph.decode(path, timing=True)
-        if not isinstance(info, dict) or info['backend'] != ('pvmp3' if a.codec == 'mp3' else 'pvaac'):
+        if not isinstance(info, dict) or info['backend'] != f'helix-{a.codec}':
             raise RuntimeError(f'automatic decoder {info}')
         time.sleep(1)
         if not ph.cmd('fw89 cpu-info reset', 'cpu-info: reset'):

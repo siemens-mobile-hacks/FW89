@@ -31,6 +31,7 @@
 #include "core.h"
 
 #define STACK_SIZE     16384 /* settings writes and sync reach sieffs, 7.7 KB seen on a phone */
+#define SAMPLER_STACK  4096
 #define SAMPLE_MS      2000u  /* battery readings */
 #define PUBLISH_MS     60000u /* the battery state at least this often */
 #define LOOP_MS        500u   /* the charger queue and the watchdog */
@@ -77,9 +78,6 @@ static struct {
 	uint32_t next_charge;
 	int charge_ret;        /* power_charge_request()'s last result */
 	unsigned charge_code;  /* the code last asked for */
-	unsigned charge_q;     /* the battery sampling's health (charging.md fact 42) */
-	uint32_t pulse_off_at; /* when the last pulse ended (ms), if pulse_ended */
-	bool pulse_ended;
 	bool call_busy;        /* a call: the stock's layer-1 state 0x10 (fact 43, D98) */
 	uint8_t last_fault;    /* the last FAULT's reason, 0 none */
 	uint32_t last_fault_s;
@@ -97,6 +95,19 @@ static struct {
 } P = {.lock = PTHREAD_MUTEX_INITIALIZER, .mode_cv = PTHREAD_COND_INITIALIZER, .wdt = -1};
 
 static pthread_mutex_t shutdown_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The battery sampler (D107): its own thread on the charging tick while a charger is in. */
+static struct {
+	pthread_mutex_t lock;
+	pthread_cond_t cv;
+	bool want;          /* a charger is in */
+	uint32_t period_ms; /* the cycle asked for */
+	struct amc amc;
+	bool have;          /* amc.last holds a cycle with a battery sample since the charger came */
+	unsigned q;         /* the sampling's health (charging.md fact 42) */
+	int start_ret;      /* power_tick_start()'s last result */
+} A = {.lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .q = CHARGE_Q_MAX,
+        .period_ms = AMC_FAST_MS};
 
 __attribute__((format(printf, 1, 2))) static void say(const char *fmt, ...) {
 	char line[128];
@@ -185,28 +196,28 @@ static void publish_battery(bool changed) {
 	P.last_publish = now_ms();
 }
 
-/* The time since the last pulse ended, for a reading now. */
-static uint32_t pulse_rest_ms(uint32_t now) {
-	if (P.chg.path != POWERD_PATH_PULSED || !P.pulse_ended)
-		return CHARGE_REST_NONE;
-	return now - P.pulse_off_at;
+/* With a charger the gauge reads the AMC cycle's L, as the stock's GetAkku(0, 6) (battery.md
+   fact 40); before the first cycle, and without a charger, a reading of its own. */
+static int gauge_reading(int *raw) {
+	if (P.charger != POWER_CHARGER_NONE) {
+		pthread_mutex_lock(&A.lock);
+		bool have = A.have;
+		int low = A.amc.last.low;
+		pthread_mutex_unlock(&A.lock);
+		if (have) {
+			*raw = low;
+			return 0;
+		}
+	}
+	return read_mv(raw);
 }
 
 static void sample(uint32_t now) {
 	int raw = 0;
 
 	P.next_sample = now + SAMPLE_MS;
-	if (read_mv(&raw) < 0)
+	if (gauge_reading(&raw) < 0)
 		raw = -1;
-	P.charge_q = charge_q(P.charge_q, raw >= 0);
-	/* While pulsing, L comes only from the readings at the ends of the off periods
-	   (charge_pulse(), D99); the 2 s readings give H. With no off period (duty 96 and above)
-	   the current stays on, as in the stock, and they give L too. */
-	if (P.chg.state == POWERD_CHARGE_ACTIVE && P.chg.path == POWERD_PATH_PULSED &&
-	        P.chg.current != 0 && !charge_continuous(&P.chg))
-		charge_peak(&P.chg, raw);
-	else
-		charge_reading(&P.chg, raw, pulse_rest_ms(now));
 	struct powerd_battery b = P.bat;
 	bool loaded = P.pol.screen != POWERD_SCREEN_OFF || P.playing;
 	b.charge = P.chg.state;
@@ -302,7 +313,7 @@ static void charge_say(void) {
 	        charge_path_name(P.chg.path), P.charge_code, P.chg.current, P.chg.duty,
 	        P.chg.last_high, P.chg.last_low, board, battery);
 	say("charge timer ticks=%lu deadline=%lu q=%u busy=%d request=%u ret=%d",
-	        (unsigned long)P.chg.ticks, (unsigned long)P.chg.deadline, P.charge_q, P.call_busy,
+	        (unsigned long)P.chg.ticks, (unsigned long)P.chg.deadline, P.chg.step.q, P.call_busy,
 	        P.chg.request, P.charge_ret);
 	say("charge step q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u rest=%ld low-rest=%ld",
 	        s->q, s->target, s->e, s->duty_before, s->duty_after, s->samples, s->in_pulse,
@@ -319,30 +330,47 @@ static void charge_step_log(void) {
 	        rest_text(s->low_rest), P.chg.last_high, P.chg.last_low);
 }
 
-/* The request now to platform/power; a refused or failed current is a fault (D98). */
-static bool charge_output_apply(uint32_t now) {
-	unsigned int req = charge_output(&P.chg, now), code = 0;
+/* The request now to platform/power, then the pulses' timing in ticks; a refused or failed
+   current is a fault (D98). */
+static bool charge_output_apply(void) {
+	unsigned int req = charge_output(&P.chg), code = 0, on, off;
 	int ret = power_charge_request(req, &code);
 	bool changed = ret != P.charge_ret;
 	P.charge_ret = ret;
-	if (req != 0)
-		P.charge_code = code; /* the pulsed path's off phases keep the code shown */
-	else if (P.chg.state != POWERD_CHARGE_ACTIVE)
-		P.charge_code = 0;
+	P.charge_code = req != 0 ? code : 0;
 	if (ret < 0 && req != 0) {
 		charge_fault(&P.chg, POWERD_CHARGE_REFUSED);
 		P.charge_ret = power_charge_request(0, NULL);
 		P.charge_code = 0;
 		changed = true;
+	} else if (req != 0) {
+		charge_pulse_ticks(&P.chg, &on, &off);
+		power_charge_pulse(on, off);
 	}
 	return changed;
 }
 
+/* The gauge's capacity after a change outside a reading (the charging status). */
+static void gauge_refresh(void) {
+	if (P.gauge.capacity < 0)
+		return;
+	pthread_mutex_lock(&P.lock);
+	uint8_t percent = (uint8_t)gauge_percent(&P.gauge);
+	bool changed = percent != P.bat.percent;
+	P.bat.percent = percent;
+	P.bat.capacity = (uint8_t)P.gauge.capacity;
+	pthread_mutex_unlock(&P.lock);
+	if (changed)
+		publish_battery(true);
+}
+
 /* Applies the state machine's request; logs a change, and every check (say). */
 static void charge_apply(bool changed, bool check) {
-	uint32_t now = now_ms();
-	if (charge_output_apply(now))
+	if (charge_output_apply())
 		changed = true;
+	pthread_mutex_lock(&A.lock);
+	A.period_ms = charge_amc_period(&P.chg);
+	pthread_mutex_unlock(&A.lock);
 	charge_history();
 	if (changed || check)
 		charge_say();
@@ -366,37 +394,102 @@ static void charge_check(uint32_t now) {
 	if (!P.chg.present || (int32_t)(now - P.next_charge) < 0)
 		return;
 	P.next_charge = now + CHARGE_TICK_MS;
-	struct charge_in in = {.dk = -1, .busy = P.call_busy, .q = P.charge_q};
+	struct charge_in in = {.dk = -1, .busy = P.call_busy};
+	pthread_mutex_lock(&A.lock);
+	in.q = A.q;
+	in.cycle = A.amc.last;
+	if (!A.have)
+		in.cycle.low = in.cycle.high = -1;
+	pthread_mutex_unlock(&A.lock);
 	in.temp_ok = read_temperature(&in.dk);
 	charge_apply(charge_tick(&P.chg, &in, now), true);
 	charge_step_log();
-}
-
-/* The pulsed path's edges between checks: PM_CHARGE_UC follows, nothing is logged. */
-static void charge_pulse(uint32_t now) {
-	if (P.chg.state != POWERD_CHARGE_ACTIVE || P.chg.path != POWERD_PATH_PULSED)
-		return;
-	unsigned int was = P.chg.request, next = charge_output(&P.chg, now);
-	if (next == was)
-		return;
-	if (was == 0) {
-		/* The end of an off period, the longest rest: one reading before the pulse (D99). */
-		int raw;
-		P.chg.request = 0;
-		if (read_mv(&raw) == 0)
-			charge_reading(&P.chg, raw, pulse_rest_ms(now));
-		P.chg.request = next;
-	} else if (next == 0) {
-		P.pulse_off_at = now;
-		P.pulse_ended = true;
+	if (P.charger != POWER_CHARGER_NONE) {
+		gauge_charge_tick(&P.gauge, charge_status(&P.chg), CHARGE_TICK_MS);
+		gauge_refresh();
 	}
-	if (charge_output_apply(now))
-		charge_apply(true, false);
 }
 
+/* The PMIC's charging events change nothing, as in the stock (charging.md facts 7, 40; D107):
+   the charger thread has cleared CHARGE_CONTROL bit 3 already. */
 static void charge_events_in(uint32_t events) {
-	if (charge_events(&P.chg, events))
-		charge_apply(true, false);
+	uint32_t bad = events & (POWER_CHARGER_EVT_OVERVOLTAGE | POWER_CHARGER_EVT_SHORT |
+	                                POWER_CHARGER_EVT_UNEXPECTED);
+	if (!bad || !P.chg.present)
+		return;
+	say("charge pmic events 0x%lx, charging goes on", (unsigned long)bad);
+	charge_log("pmic events=0x%lx%s%s%s high=%d low=%d", (unsigned long)bad,
+	        bad & POWER_CHARGER_EVT_OVERVOLTAGE ? " battery-overvoltage" : "",
+	        bad & POWER_CHARGER_EVT_SHORT ? " short" : "",
+	        bad & POWER_CHARGER_EVT_UNEXPECTED ? " unexpected" : "", P.chg.last_high,
+	        P.chg.last_low);
+}
+
+/* The sampler thread (D107; core.h, "The AMC cycle"): the tick's interrupt converts, this thread
+   sorts the samples into cycles. */
+static void *sampler(void *arg) {
+	(void)arg;
+	uint32_t mask[(AMC_LAP + 31) / 32];
+	bool said = false;
+	amc_mask(mask);
+	for (;;) {
+		pthread_mutex_lock(&A.lock);
+		while (!A.want)
+			pthread_cond_wait(&A.cv, &A.lock);
+		amc_init(&A.amc, A.period_ms, now_ms());
+		A.have = false;
+		pthread_mutex_unlock(&A.lock);
+		int ret = power_tick_start();
+		A.start_ret = ret;
+		if (ret < 0) {
+			if (!said)
+				say("charge tick failed %d", ret);
+			said = true;
+			usleep(CHARGE_TICK_MS * 1000u);
+			continue;
+		}
+		bool on = false;
+		power_tick_sampling(mask, AMC_LAP, false);
+		for (;;) {
+			power_tick_wait(on ? 50 : 20);
+			uint32_t now = now_ms();
+			struct power_tick_sample smp[16];
+			unsigned lost = 0, n = power_tick_samples(smp, 16, &lost);
+			pthread_mutex_lock(&A.lock);
+			bool want = A.want;
+			amc_rate(&A.amc, A.period_ms);
+			for (unsigned k = 0; k < n; k++)
+				amc_sample(&A.amc, smp[k].mv, smp[k].pulse,
+				        smp[k].since_off == UINT32_MAX ? CHARGE_REST_NONE
+				                                       : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
+			int end = amc_end(&A.amc, now);
+			if (end >= 0) {
+				A.q = charge_q(A.q, end > 0);
+				if (end > 0)
+					A.have = true;
+			}
+			bool sampling = want && amc_sampling(&A.amc, now);
+			pthread_mutex_unlock(&A.lock);
+			if (sampling != on) {
+				on = sampling;
+				power_tick_sampling(mask, AMC_LAP, on);
+			}
+			if (!want)
+				break;
+		}
+		power_tick_sampling(mask, AMC_LAP, false);
+		power_tick_stop();
+	}
+	return NULL;
+}
+
+static void sampler_want(bool want) {
+	pthread_mutex_lock(&A.lock);
+	A.want = want;
+	if (want)
+		A.q = CHARGE_Q_MAX;
+	pthread_cond_broadcast(&A.cv);
+	pthread_mutex_unlock(&A.lock);
 }
 
 /* --- The charging log (doc/powerd.md, "Charging log") ---------------------------------------- */
@@ -555,6 +648,7 @@ static void charger_changed(uint32_t now) {
 	if (c == P.charger)
 		return;
 	P.charger = c;
+	sampler_want(c != POWER_CHARGER_NONE);
 	if (charge_present(&P.chg, c, power_charge_supported())) {
 		P.next_charge = now + CHARGE_TICK_MS;
 		P.last_fault = 0;
@@ -658,7 +752,7 @@ static void charge_diag(struct powerd_charge_diag *d) {
 	        .path = P.chg.path,
 	        .code = (uint8_t)P.charge_code,
 	        .duty = (uint8_t)(P.chg.duty < 0 ? 0 : P.chg.duty),
-	        .q = (uint8_t)P.charge_q,
+	        .q = (uint8_t)A.q,
 	        .busy = P.call_busy,
 	        .fault = P.last_fault,
 	        .high = clamp16(P.chg.last_high),
@@ -789,9 +883,6 @@ static void *thread(void *arg) {
 		t = (int32_t)(P.next_sample - now) > 0 ? P.next_sample - now : 0;
 		if (t < wait)
 			wait = t;
-		t = charge_next_ms(&P.chg, now);
-		if (t < wait)
-			wait = t;
 
 		struct bus_msg m;
 		int len = P.bus ? bus_recv(P.bus, &m, (int)wait) : -EAGAIN;
@@ -811,7 +902,6 @@ static void *thread(void *arg) {
 		if ((int32_t)(now - P.next_sample) >= 0)
 			sample(now);
 		charge_check(now);
-		charge_pulse(now_ms());
 		apply(policy_tick(&P.pol, now), now);
 		charge_log_tick(now);
 		dsp_idle(now);
@@ -881,10 +971,10 @@ int powerd_start(void) {
 	power_battery_profile(&prof);
 	gauge_init(&P.gauge, &prof);
 	charge_init(&P.chg);
-	P.charge_q = CHARGE_Q_MAX;
 	read_cfg(&cfg);
 	policy_init(&P.pol, &cfg, now);
 	P.charger = charger_now();
+	sampler_want(P.charger != POWER_CHARGER_NONE);
 	charge_present(&P.chg, P.charger, power_charge_supported());
 	P.next_charge = now + CHARGE_TICK_MS;
 	P.charge_ret = power_charge_request(0, NULL);
@@ -926,6 +1016,14 @@ int powerd_start(void) {
 	pthread_attr_t attr;
 	pthread_t th;
 	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, SAMPLER_STACK);
+	ret = pthread_create(&th, &attr, sampler, NULL);
+	if (ret == 0) {
+		pthread_setname_np(th, "battery");
+		pthread_detach(th);
+	} else {
+		say("sampler thread failed %d", -ret);
+	}
 	pthread_attr_setstacksize(&attr, STACK_SIZE);
 	ret = pthread_create(&th, &attr, thread, NULL);
 	pthread_attr_destroy(&attr);

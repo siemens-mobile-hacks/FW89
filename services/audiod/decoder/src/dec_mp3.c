@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * MPEG-1/2/2.5 layer III through PacketVideo's pvmp3. FW89 does the framing: frame sync,
+ * MPEG-1/2/2.5 layer III through Helix or pvmp3. FW89 does the framing: frame sync,
  * skipping ID3v2 (from lib/tags' audio_start), the Xing/Info and VBRI header frames for
  * duration and seeking, and the LAME tag's encoder delay and padding for gapless output
  * (trimmed the way FFmpeg trims them).
@@ -22,13 +22,13 @@
 #define MP3_SYNC_SEARCH   (64u * 1024)
 #define MP3_DECODER_DELAY 529 /* samples; what FFmpeg skips on top of the LAME tag's delay */
 
-#ifdef FW89_HELIX_BENCH
-#include "audiod/helix_bench.h"
+#ifdef FW89_HELIX
+#include "audiod/helix.h"
 #include <libhelix-mp3/mp3dec.h>
 #endif
 
 struct mp3 {
-#ifdef FW89_HELIX_BENCH
+#ifdef FW89_HELIX
 	bool helix;
 #endif
 	void *mem;
@@ -151,6 +151,11 @@ static int mp3_open(void *state, const struct dec_reader *rd, const struct dec_p
 		return s->in.error ? DEC_ERR_IO : DEC_ERR_FORMAT;
 	if (f.layer != 3)
 		return DEC_ERR_UNSUPPORTED;
+#ifdef FW89_HELIX
+	/* The pinned Helix build requires a 12-bit sync word (MPEG-1 and MPEG-2). */
+	if (s->helix && f.version == 25)
+		return DEC_ERR_UNSUPPORTED;
+#endif
 	s->version = f.version;
 	s->rate = f.sample_rate;
 	s->ch = f.channels;
@@ -178,7 +183,7 @@ static int mp3_open(void *state, const struct dec_reader *rd, const struct dec_p
 	else
 		s->avg_bitrate = s->bitrate * 1000;
 
-#ifdef FW89_HELIX_BENCH
+#ifdef FW89_HELIX
 	if (s->helix) {
 		s->mem = MP3InitDecoder();
 		if (!s->mem)
@@ -235,35 +240,37 @@ static long next_frame(struct mp3 *s) {
 	din_skip(&s->in, f.frame_len);
 	s->frame++;
 
-#ifdef FW89_HELIX_BENCH
+	uint32_t n = f.samples;
+	int channels;
+	bool ok;
+#ifdef FW89_HELIX
 	if (s->helix) {
 		unsigned char *data = s->frame_buf;
 		int left = (int)f.frame_len;
 		int rc = MP3Decode(s->mem, &data, &left, s->pcm_buf, 0);
 		MP3FrameInfo info;
 		MP3GetLastFrameInfo(s->mem, &info);
-		bool ok = rc == ERR_MP3_NONE && info.nChans == s->ch &&
-		        info.samprate == (int)s->rate && info.outputSamps == (int)(f.samples * s->ch);
+		channels = info.nChans;
+		ok = rc == ERR_MP3_NONE && (channels == 1 || channels == 2) &&
+		        info.samprate == (int)s->rate && info.outputSamps == (int)n * channels;
 		helix_frame(ok);
-		if (!ok)
-			return DEC_ERR_CORRUPT;
-		s->pcm.len = f.samples;
-		s->pcm.pos = 0;
-		return 1;
-	}
+	} else
 #endif
-	s->ext.pInputBuffer = s->frame_buf;
-	s->ext.inputBufferCurrentLength = (int32)f.frame_len;
-	s->ext.inputBufferMaxLength = 0;
-	s->ext.inputBufferUsedLength = 0;
-	s->ext.pOutputBuffer = s->pcm_buf;
-	s->ext.outputFrameSize = (int32)(sizeof(s->pcm_buf) / sizeof(s->pcm_buf[0]));
-	ERROR_CODE e = pvmp3_framedecoder(&s->ext, s->mem);
-	uint32_t n = f.samples;
-	if (e != NO_DECODING_ERROR || s->ext.outputFrameSize <= 0) {
+	{
+		s->ext.pInputBuffer = s->frame_buf;
+		s->ext.inputBufferCurrentLength = (int32)f.frame_len;
+		s->ext.inputBufferMaxLength = 0;
+		s->ext.inputBufferUsedLength = 0;
+		s->ext.pOutputBuffer = s->pcm_buf;
+		s->ext.outputFrameSize = (int32)(sizeof(s->pcm_buf) / sizeof(s->pcm_buf[0]));
+		ERROR_CODE e = pvmp3_framedecoder(&s->ext, s->mem);
+		channels = s->ext.num_channels;
+		ok = e == NO_DECODING_ERROR && s->ext.outputFrameSize > 0;
+	}
+	if (!ok) {
 		/* A damaged frame becomes silence, so the timing stays right. */
 		memset(s->pcm_buf, 0, (size_t)n * s->ch * sizeof(int16_t));
-	} else if (s->ext.num_channels != s->ch) {
+	} else if (channels != s->ch) {
 		/* A frame with the other channel mode: convert in place. */
 		if (s->ch == 2) {
 			for (uint32_t i = n; i-- > 0;)
@@ -373,7 +380,7 @@ static long mp3_seek(void *state, uint32_t ms) {
 			din_seek(&s->in, s->end);
 		s->frame = from;
 	}
-#ifdef FW89_HELIX_BENCH
+#ifdef FW89_HELIX
 	if (s->helix) {
 		void *reset = MP3InitDecoder();
 		if (!reset)
@@ -392,7 +399,7 @@ static long mp3_seek(void *state, uint32_t ms) {
 }
 
 static void mp3_close(void *state) {
-#ifdef FW89_HELIX_BENCH
+#ifdef FW89_HELIX
 	if (((struct mp3 *)state)->helix) {
 		MP3FreeDecoder(((struct mp3 *)state)->mem);
 		return;
@@ -401,7 +408,7 @@ static void mp3_close(void *state) {
 	free(((struct mp3 *)state)->mem);
 }
 
-#ifdef FW89_HELIX_BENCH
+#ifdef FW89_HELIX
 static int helix_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
 	((struct mp3 *)state)->helix = true;
 	return mp3_open(state, rd, p);
@@ -409,6 +416,7 @@ static int helix_open(void *state, const struct dec_reader *rd, const struct dec
 
 const struct dec_backend dec_helix_mp3 = {
         .name = "helix-mp3",
+        .rank = DEC_RANK_ARM,
         .format = TAGS_FMT_MP3,
         .state_size = sizeof(struct mp3),
         .open = helix_open,

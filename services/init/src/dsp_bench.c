@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 #include <audiod/decoder.h>
-#include <audiod/helix_bench.h>
+#include <audiod/helix.h>
 #include <audiod/service.h>
 #include <fw89/device.h>
 #include <fw89/picture.h>
@@ -182,7 +182,13 @@ static int run(FILE *out, struct job *job, int clip, bool video, enum mode mode,
 	struct video_bench v = {0};
 	pthread_t thread;
 	audiod_bench_mode(mode == ARM, mode == DSP);
-	dec_prefer(mode == HELIX ? (clip % 2 ? &dec_helix_mp3 : &dec_helix_aac) : NULL);
+	/* Keep the historical arm/auto controls on PacketVideo. */
+	const struct dec_backend *backend = NULL;
+	if (mode == HELIX)
+		backend = clip % 2 ? &dec_helix_mp3 : &dec_helix_aac;
+	else if (mode != DSP && !baseline)
+		backend = dec_backend_named(clip % 2 ? "pvmp3" : "pvaac");
+	dec_prefer(backend);
 	audiod_debug_stats(&stats, true);
 	if (load == TRACE)
 		dsp_profile_start();

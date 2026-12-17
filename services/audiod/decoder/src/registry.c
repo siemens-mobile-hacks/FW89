@@ -4,6 +4,9 @@
 #include <strings.h>
 
 #include "internal.h"
+#ifdef FW89_HELIX
+#include "audiod/helix.h"
+#endif
 
 struct dec {
 	const struct dec_backend *b;
@@ -68,6 +71,12 @@ void dec_register_arm(void) {
 #ifdef DEC_HAVE_AMR
 	        &dec_backend_amr_nb,
 	        &dec_backend_amr_wb,
+#endif
+#ifdef FW89_HELIX
+	        /* Equal ARM ranks preserve this order. PacketVideo handles other AAC profiles. */
+	        &dec_helix_mp3,
+	        &dec_helix_aac,
+	        &dec_helix_m4a,
 #endif
 #ifdef DEC_HAVE_MP3
 	        &dec_backend_mp3,

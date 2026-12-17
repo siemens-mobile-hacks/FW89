@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/charge_tick.h>
 #include <hal/keypad.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
@@ -168,6 +169,33 @@ void power_charger_fake(int s) {
 	shadow = 0;
 }
 
+int power_tick_start(void) {
+	return hal_charge_tick_start();
+}
+
+void power_tick_stop(void) {
+	hal_charge_tick_stop();
+}
+
+bool power_tick_wait(uint32_t timeout_ms) {
+	return hal_charge_tick_wait(NULL, timeout_ms);
+}
+
+void power_tick_sampling(const uint32_t *mask, unsigned int lap, bool on) {
+	hal_charge_tick_sampling(mask, lap, on);
+}
+
+void power_charge_pulse(unsigned int on, unsigned int off) {
+	if (on != 0) {
+		hal_charge_pulse(on, off);
+		return;
+	}
+	struct hal_charge_pulse_state st;
+	hal_charge_pulse_state(&st);
+	if (st.running)
+		hal_charge_pulse_stop(written != 0); /* the request's level: high after a current */
+}
+
 int power_charge_request(unsigned int ma, unsigned int *code_out) {
 	unsigned int code = power_charge_code(ma);
 	uint8_t clear, set;
@@ -175,6 +203,7 @@ int power_charge_request(unsigned int ma, unsigned int *code_out) {
 	if (code_out)
 		*code_out = code;
 	if (code == 0) {
+		hal_charge_pulse(0, 0);
 		hal_pmic_charge_uc_low();
 		return 0;
 	}
@@ -182,6 +211,7 @@ int power_charge_request(unsigned int ma, unsigned int *code_out) {
 	/* USB needs the USB stack's negotiation, which FW89 doesn't have (D98). */
 	if (!power_charge_supported() || now != POWER_CHARGER_CHARGER ||
 	        !power_charge_bits(code, now, &clear, &set)) {
+		hal_charge_pulse(0, 0);
 		hal_pmic_charge_uc_low();
 		return -EPERM;
 	}
@@ -199,6 +229,7 @@ int power_charge_request(unsigned int ma, unsigned int *code_out) {
 		if (ret < 0) {
 			written = 0;
 			shadow = 0;
+			hal_charge_pulse(0, 0);
 			hal_pmic_charge_uc_low();
 			hal_log(HAL_LOG_ERR, "charger: code %u failed (%d)", code, ret);
 			return ret;
@@ -206,6 +237,9 @@ int power_charge_request(unsigned int ma, unsigned int *code_out) {
 		written = code;
 		hal_log(HAL_LOG_INFO, "charger: code %u CHARGE_CONTROL 0x%02x", code, v);
 	}
-	hal_pmic_charge_uc_high();
+	struct hal_charge_pulse_state st;
+	hal_charge_pulse_state(&st);
+	if (!st.running)
+		hal_pmic_charge_uc_high(); /* else the pulses own PM_CHARGE_UC */
 	return 0;
 }

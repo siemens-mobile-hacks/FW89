@@ -96,11 +96,14 @@ missing Helix activity, unexpected DSP codec activity and decode errors.
 The [Siemens Helix fork](https://github.com/siemens-mobile-hacks/codec-helix/tree/1147bfa2fb7ec83609a947b1c42f180212f9517a)
 is pinned as a submodule. Initialize it with
 `git submodule update --init third_party/codec-helix` before building.
-SGOLD2 debug images link its ARMv5TE kernels and AAC Huffman lookup
+SGOLD2 debug and release images link its ARMv5TE kernels and AAC Huffman lookup
 table. The optional lower-precision AAC and MP3 coefficients are off.
-Helix is available only through this test. It uses FW89's MP3 framing,
-gapless trimming and AAC-LC access units, including the ordinary video
-player's ADTS feed. No other AAC profiles are evaluated here.
+Ordinary SGOLD2 playback now prefers Helix for MP3 and single-block
+AAC-LC, including M4A and the video player's ADTS feed. PacketVideo
+still probes AAC for implicit SBR and handles HE-AAC, ADIF and MPEG-2.5 MP3.
+Within `dsp-bench`, `auto` and `arm` explicitly select PacketVideo to
+preserve the original controls and PCM references. The Helix suites
+exercise MP3 and ADTS AAC-LC only.
 
 The audio order is auto, Helix, Helix, auto for each load. Video uses
 one auto and one Helix play per load, in that order. No DSP trace or
