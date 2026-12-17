@@ -104,8 +104,8 @@ switch_mux_5_mask = 0xFF
 [detect]
 flash = [
 	["0020:8819 64M", "none"], # the bsp's ST M58PR512LE (doc/hw/board-s68.md fact 1)
-	# The owner's S68: two 32 MiB dies, CS0 and CS2 (board-s68.md facts 69, 82); their IDs are
-	# not known yet (fact 83), so any of that size.
+	# Owner's CS0 0089:880D and CS2 0089:881C (board-s68.md, Installed boot on the Intel pair).
+	# Allow other pairs of this size here. Boot timing separately checks exact IDs.
 	["* 32M", "* 32M"],
 ]
 

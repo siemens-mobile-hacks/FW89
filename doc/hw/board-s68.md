@@ -342,8 +342,6 @@ them (the telegram is value << 3 | address, [gsm-l1-rf.md](gsm-l1-rf.md) fact 5)
 - Whether the real panel needs DISPON before the first frame (fact 10): the stock sends it late;
   FW89 follows the stock order but sends it once its first frame is out.
 - Whether the stock firmware reads the panel's tearing-effect line on DIF_VD (fact 43).
-- The two flash dies' IDs (fact 82 shows two 32 MiB dies, CS0 and CS2): the next RAM boot
-  prints them (`flash id:`, fact 83).
 - The `SERIAL_EN` level that enables Z1501 (as on the EL71 and S75).
 - What drives VSIM1CTRL (fact 85): no load besides the boost gate and a test pad; not the SIM's
   supply. A meter on SW_TP1343 would show whether it ever changes.
@@ -355,6 +353,18 @@ The owner's flasher reports device 880D and, in order, 255 × 128 KiB,
 4 × 32 KiB, 4 × 32 KiB, 255 × 128 KiB. Together with fact 82 this
 matches the Intel 880D top-boot and 881C bottom-boot pair. The flasher
 line does not give the vendor or second ID. Select by probing both dies.
+
+The owner's S68 serial log from the 2d421490 kit confirms both IDs.
+The 240×320 image printed the following probe before rejecting the board.
+
+```text
+chip 1b00 rev 10, flash cs0 0089:880d 32M cs2 0089:881c 32M cs3 none, hwid 404, bootcore BC85 0300
+```
+
+This confirms the pair inferred from the geometry. The S68 uses the
+132×176 image, which includes the Intel pair startup path from 05095e97.
+The rejected boot only verifies identification. Cold boot with that
+image still needs a separate result.
 
 Ghidra S68v52 A01F8260 (FLASH_DetectChipLayout) probes CS0 at A01F830C,
 assigns 32 MiB for type 07 at A01F8368 and probes CS2 at A01F83AC.
