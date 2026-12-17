@@ -238,6 +238,7 @@ emu_tests() {
 	emu_test video 'el71 s75' '^(heap|sync|pause|seek|drops|large|wide|huge|overlay|audio|FAIL|PASS)' \
 		test/emu/video_test.py --no-build
 	# Video audio with the default DSP interpolation and forced AAC decoder.
+	emu_test dsp-bench 'el71 s75' '^(FAIL|PASS)' test/emu/dsp_bench_test.py --no-build
 	emu_test video-fir 'el71 s75' '^(aac|fir|FAIL|PASS)' test/emu/video_test.py --no-build --only fir
 	emu_test video-aac 'el71 s75' '^(aac|FAIL|PASS)' test/emu/video_test.py --no-build --only aac
 	# The same with the display-path prototype "yuv" on (doc/spikes/S-display-path.md): pictures

@@ -10,6 +10,21 @@ from pathlib import Path
 from statistics import median
 
 
+# ARM926 pvmp3 and the independent integer synthesis model differ by at
+# most one PCM unit on these exact fixtures. See doc/dsp-phone-bench.md.
+# A mismatch requires both full reference hashes, never just the filename.
+MP3_REFERENCE = {
+    'm16': (
+        '3402af683d1cc532d85ee9e476f77b1048a0cedb16f2e3171817a0f655037435',
+        'b5863b468d55cc25c03f9eb4b069526076d1f264998f1ca345b723931aa71ce8',
+    ),
+    'm44': (
+        'b21425550d75d78c6f7d64c58fea4276203e8044e29ec733ccbe6c45abf6129e',
+        '2150735ee49bc2a29c52a00df41dc4b24bb99b402e872dfdbf0820c5d397c407',
+    ),
+}
+
+
 def fields(tokens):
     result = {}
     for token in tokens:
@@ -46,6 +61,8 @@ def parse(text):
             data = {k: int(v) for k, v in fields(tokens).items()}
             if tag == 'dsp-prof:':
                 case.setdefault('trace', []).append(data)
+            else:
+                case.setdefault(tag, {})[data['id']] = data
         else:
             raise ValueError(f'unexpected record at line {number}: {tag}')
     if not header:
@@ -84,6 +101,11 @@ def measure(case):
     for row, key in [(codec, 'errors'), (pcm, 'underruns'), (pcm, 'starved'), (pcm, 'starved_ms')]:
         if row[key]:
             bad.append(f'{key}={row[key]}')
+    if load == 'trace':
+        if not case.get('trace'):
+            bad.append('missing-trace')
+        if kind == 'audio' and 'hash' not in case:
+            bad.append('missing-pcm-comparison')
     for trace in case.get('trace', []):
         for key in ('errors', 'timeouts', 'sem_timeouts'):
             if trace[key]:
@@ -121,7 +143,12 @@ def measure(case):
 
     if 'hash' in case:
         h = case['hash']
-        if h['arm'] != h['dsp'] or len(h['arm']) != 64 or h['equal'] != '1' or int(h['work']) <= 0:
+        pair = h['arm'], h['dsp']
+        exact = pair[0] == pair[1] and h['equal'] == '1' and len(pair[0]) == 64
+        model = MP3_REFERENCE.get(clip) == pair and h['equal'] == '0'
+        if model:
+            details += ' verified-mp3-rounding'
+        if not (exact or model) or int(h['work']) <= 0:
             bad.append('pcm-compare')
         details += f" pcm-equal={h['equal']} hash-work={h['work']} hash-fallback={h['fallback']}"
     work = {k: codec[k] for k in ('fir', 'mp3', 'aac', 'fft') if codec[k]}
@@ -153,6 +180,8 @@ def summarize(text):
             idle[mhz].append(metrics['pictures/s'])
     groups = defaultdict(lambda: defaultdict(list))
     failed = bool(done)
+    failed_pcm = {row[0][:2] for row in rows if 'pcm-compare' in row[-1] or
+                  'missing-pcm-comparison' in row[-1]}
     for case, (key, mhz, metrics, details, bad) in zip(cases, rows):
         kind, clip, load, mode = key
         if load == 'pictures':
@@ -164,6 +193,15 @@ def summarize(text):
         failed |= bool(bad)
         numbers = ' '.join(f'{k}={v:.2f}' for k, v in metrics.items())
         output.append(f'{kind} {clip} {load} {mode} {mhz}MHz {numbers}{details} {status}')
+        for trace in case.get('trace', []):
+            cmd = trace['id']
+            times = case.get('dsp-time:', {}).get(cmd, {})
+            maxima = case.get('dsp-max:', {}).get(cmd, {})
+            counts = ' '.join(f'{k}={trace[k]}' for k in
+                              ('threads', 'irq', 'chain', 'miss', 'retries', 'spins', 'loops') if k in trace)
+            intervals = ' '.join(f'{k}_us={times[k]}' for k in
+                                 ('prep', 'sem', 'resume', 'spin', 'tx', 'rx') if k in times)
+            output.append(f"  command {cmd} {counts} {intervals} max_sem_us={maxima.get('sem', '-')}")
         if load != 'trace' and kind != 'idle':
             a = case.get('audio', {})
             setting = (mhz, a.get('out_hz'), a.get('route'), a.get('volume'))
@@ -177,7 +215,7 @@ def summarize(text):
         if not a or len(a) != len(b) or len({r[0] for r in a + b}) != 1:
             output.append(title + ' UNPAIRED (counts, clock or output settings)')
             failed = True
-        elif done or any(r[2] for r in a + b):
+        elif done or (kind, clip) in failed_pcm or any(r[2] for r in a + b):
             output.append(title + ' EXCLUDED')
         else:
             if any(r[3] for r in a + b):
@@ -207,7 +245,9 @@ def self_test():
 
     text = ('dsp-bench board=s75 suite=quick\n' + case('idle', 'auto', 'pictures', 0)
             + case('video', 'arm', 'pictures', 0) + case('video', 'auto', 'pictures', 1)
-            + case('video', 'auto', 'trace', 1) + 'done rc=0\n')
+            + case('video', 'auto', 'trace', 1).replace(
+                'result rc=', 'dsp-prof: id=57 errors=0 timeouts=0 sem_timeouts=0\nresult rc=')
+            + 'done rc=0\n')
     lines, failed = summarize(text)
     assert not failed and 'mixed' in lines[3] and 'ui-fps=20.00' in lines[3]
     assert '%idle=25.00' in lines[3] and not any('trace' in l and 'gain=' in l for l in lines)
@@ -216,6 +256,21 @@ def self_test():
                  'aac_fallback=0', 'aac_fallback=3') + 'done rc=0\n')
     lines, failed = summarize(audio)
     assert not failed and 'mixed' in lines[2] and 'busy-ms/s=' in lines[-1]
+    probe = case('audio', 'dsp', 'trace', 0).replace('aac=0', 'aac=47').replace(
+        'result rc=', 'dsp-prof: id=56 errors=0 timeouts=0 sem_timeouts=0\n'
+        + 'hash arm=' + 'a' * 64 + ' dsp=' + 'a' * 64 + ' equal=1 work=47 fallback=0\nresult rc=')
+    checked = audio.replace('done rc=0', probe + 'done rc=0')
+    assert not summarize(checked)[1]
+    lines, failed = summarize(checked.replace('dsp=aaa', 'dsp=bbb'))
+    assert failed and 'EXCLUDED' in lines[-1]
+    a, b = MP3_REFERENCE['m16']
+    verified = checked.replace('a16', 'm16').replace('id=56', 'id=55')
+    verified = verified.replace('mp3', 'other').replace('aac', 'mp3').replace('other', 'aac')
+    verified = verified.replace(
+        'arm=' + 'a' * 64 + ' dsp=' + 'a' * 64 + ' equal=1', f'arm={a} dsp={b} equal=0')
+    assert not summarize(verified)[1]
+    assert summarize(verified.replace(b, '0' * 64))[1]
+    assert summarize(verified.replace(a, '0' * 64))[1]
     assert summarize(audio.replace('aac=47', 'aac=0'))[1]
     assert summarize(audio.replace('route=1', 'route=2', 1))[1]
     assert summarize(audio.replace('duration_ms=3072', 'duration_ms=100'))[1]
