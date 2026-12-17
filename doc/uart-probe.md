@@ -258,6 +258,32 @@ The 512-byte variant waits 23 ms after each write even at zero added gap.
 This changes both write boundaries and timing. It tests a possible
 mitigation in the RAM probe, without establishing flash-loader reliability.
 
+### S66 FT232 pacing results, 2026-12-17
+
+At 230400 baud with FIFO, both variants passed rounds 1 and 5 only.
+The receive marker shifted by the excess count in every failed trial.
+All 12 CRC32 values matched the observed FF prefix and intact marker.
+No framing error, overrun or capacity limit was reported.
+
+| Host writes | Extra bytes by round | Total extra | Mean host TX |
+| --- | --- | ---: | ---: |
+| Continuous | 0, 64, 192, 128, 0, 128 | 512 | 5574 ms |
+| 512 bytes, 23 ms wait | 0, 128, 192, 128, 0, 128 | 576 | 5739 ms |
+
+The 512-byte schedule added about 3% to host TX time with no observed
+improvement. The paired outcomes could reflect changing conditions
+over time. They do not establish duplication at any particular layer.
+
+Compare 63 and 64 bytes per host write using the same 3 ms wait after
+each full write. Both keep the same long FF prefix. The adapter can
+buffer or combine host writes, so this tests a workaround only.
+
+```sh
+node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
+  --speed 230400 --mode fifo --patterns ff-window --size 126976 \
+  --bursts 63,64 --gap 0 --repeat 6 2>&1 | tee s66-ft232-63-64.log
+```
+
 ## Comparisons
 
 1. Run the first command on S75 with the same cable, host port, speed
