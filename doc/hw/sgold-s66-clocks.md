@@ -86,7 +86,10 @@ cannot establish the speed of foreground work.
 - By 0.120219611 s, PCs 00087148 and 00087020 have set NOR CS0
   F0000080 = A0000021, BUSCON0 F00000C0 = A2520E00 (burst flash,
   synchronous wait), BUSAP0 F0000100 = 89321220. This is distinct
-  from a conservative asynchronous NOR mapping.
+  from a conservative asynchronous NOR mapping. The whole sequence, its
+  stock functions and FW89's flash boot, which before 2026-12-17 kept NOR
+  on the slowest asynchronous alias: [sgold-startup.md](sgold-startup.md)
+  fact 9.
 - The same PCs complete the second SDRAM pass at 0.120233101 s.
   CS1 F0000088 = A8000031, BUSCON1 F00000C8 = 40720200 (SDRAM
   controller 1, 16-bit port), BUSAP1 F0000108 = 0. Both controllers

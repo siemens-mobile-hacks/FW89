@@ -43,7 +43,8 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts);
 HAL_RAMFUNC void hal_sgold_clocks(void);
 bool hal_s66_ram_ready(const struct fw89_board *board, uint32_t *expected);
 HAL_RAMFUNC void hal_s66_ram_clocks(uint32_t expected);
-HAL_RAMFUNC void hal_sgold_start(void);
+/* Clocks, SDRAM and the SGOLD stocks' NOR set-up for the dies found (sgold_flash.h). */
+void hal_sgold_start(const struct hal_board_facts *facts);
 HAL_RAMFUNC void hal_sgold_expand_ram(void);
 #endif
 

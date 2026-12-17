@@ -124,7 +124,7 @@ uint32_t hal_boot_early(void) {
 #endif
 		hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
 #else
-		hal_sgold_start();
+		hal_sgold_start(hal_board_facts());
 #endif
 		return flags;
 	}

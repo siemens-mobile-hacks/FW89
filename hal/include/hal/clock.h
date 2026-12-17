@@ -51,3 +51,17 @@ void hal_clock_run(enum hal_clock_level level);
 
 /* The CPU clock of a level in Hz, nominal (from the PLL and CGU_CON0). */
 uint32_t hal_clock_level_hz(enum hal_clock_level level);
+
+struct hal_clock_measured {
+	uint32_t cpu_khz;       /* a loop of known cycles in the I-cache, timed by the STM */
+	uint32_t flash_line_ns; /* the average cold D-cache line fill from `flash` */
+	uint32_t sdram_line_ns; /* the same from `sdram` */
+};
+
+/*
+ * Measures what hal_clock_cpu_hz() only decodes, and the memory behind it: `bytes` each of the
+ * cached, read-only `flash` and of unused, cached `sdram` are read one word per cache line, more
+ * than the D-cache holds. With IRQ masked, the MMU and caches on.
+ */
+void hal_clock_measure(uintptr_t flash, uintptr_t sdram, uint32_t bytes,
+                       struct hal_clock_measured *out);

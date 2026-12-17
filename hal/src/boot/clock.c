@@ -359,6 +359,45 @@ void hal_clock_run(enum hal_clock_level level) {
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
 }
 
+/* subs, 14 single-cycle movs and a taken branch (3 cycles on the ARM9EJ-S): 18 cycles. */
+#define LOOP_CYCLES 18u
+#define LOOP_COUNT  20000u
+#define LINE_BYTES  32u
+
+static uint32_t loop_us(uint32_t count) {
+	uint32_t t0 = STM_TIM0;
+
+	__asm__ volatile(".balign 32\n"
+	                 "1:\tsubs %0, %0, #1\n\t"
+	                 ".rept 14\n\t"
+	                 "mov r0, r0\n\t"
+	                 ".endr\n\t"
+	                 "bne 1b"
+	                 : "+r"(count)
+	                 :
+	                 : "cc");
+	return STM_TIM0 - t0;
+}
+
+static uint32_t line_ns(uintptr_t at, uint32_t bytes) {
+	uint32_t t0 = STM_TIM0;
+
+	for (uint32_t off = 0; off < bytes; off += LINE_BYTES)
+		(void)*(const volatile uint32_t *)(at + off);
+	uint32_t us = STM_TIM0 - t0;
+	return (uint32_t)((uint64_t)us * 1000 * LINE_BYTES / bytes);
+}
+
+void hal_clock_measure(uintptr_t flash, uintptr_t sdram, uint32_t bytes,
+                       struct hal_clock_measured *out) {
+	loop_us(LOOP_COUNT / 16);
+	uint32_t us = loop_us(LOOP_COUNT);
+
+	out->cpu_khz = us ? (uint32_t)((uint64_t)LOOP_CYCLES * LOOP_COUNT * 1000 / us) : 0;
+	out->flash_line_ns = line_ns(flash, bytes);
+	out->sdram_line_ns = line_ns(sdram, bytes);
+}
+
 uint32_t hal_clock_level_hz(enum hal_clock_level level) {
 	switch (level) {
 		case HAL_CLOCK_6M5:
