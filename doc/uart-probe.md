@@ -83,8 +83,45 @@ cannot establish precisely what the password loader received.
 
 At 921600 the probe returned its chip report but the host did not get
 the eight-byte ready reply to the first 20-byte command. No test pattern
-was sent. Compare FIFO reception at 230400 first, changing only the
-receiver mode. Keep the same adapter and cable.
+was sent. The 230400 FIFO run used the same probe, chip report,
+patterns and settings except for receiver mode.
+
+| At 230400 baud | Single | FIFO |
+| --- | ---: | ---: |
+| Clean trials | 3/12 | 10/12 |
+| Overrun observations | 18 | 0 |
+| Framing errors | 0 | 0 |
+| Short reads | 5 | 0 |
+| FF in the checksum slot instead of the expected byte | 3 | 2 |
+
+FIFO occupancy peaked at two bytes. In FIFO trials 1 (FF) and 6
+(startup), the only difference in each returned dump was at offset
+131072. Both retries passed. The receiver stops at length + 1, so an
+extra FF within a long FF run could occupy the checksum slot before
+the real trailer arrives. A changed trailer also fits these results.
+
+### Test for extra bytes
+
+Keep the same cable and adapter. Run from the directory containing FW89-hw.
+
+```sh
+node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
+  --speed 230400 --mode fifo --patterns ff-no-xor,ff-marked,ff --repeat 4 \
+  2>&1 | tee s66-uart-extra.log
+```
+
+- `ff-no-xor` sends only 131072 FF bytes. A clean run waits one second
+  for receive idle, reports a null trailer and has `extraBytes: 0`.
+  A positive value proves the probe counted more bytes than the host
+  submitted for this trial. The receiver stops at the first extra byte.
+  A negative value indicates a short read.
+- `ff-marked` replaces the last 16 data bytes with hex 30 through 3F.
+  A one-byte delay in that sequence and 3F in the checksum slot support
+  insertion before the marker. An intact marker with an incorrect trailer
+  narrows the discrepancy to the end of the transfer.
+- `ff` repeats the original unmarked control with the XOR trailer.
+  These tests alone cannot localize an extra byte to the adapter,
+  electrical link, UART or receiver software.
 
 ## Comparisons
 

@@ -38,6 +38,13 @@ function pattern(name, size, file) {
         assert.equal(data.length, limit, 'Expected exactly one 128 KiB startup sector');
         return data.subarray(0, size);
     }
+    if (name === 'ff-no-xor') return Buffer.alloc(size, 0xff);
+    if (name === 'ff-marked') {
+        assert(size >= 16, 'ff-marked needs at least 16 bytes');
+        const data = Buffer.alloc(size, 0xff);
+        for (let i = 0; i < 16; i++) data[size - 16 + i] = 0x30 + i;
+        return data;
+    }
     if (name === 'random') {
         let seed = 0x887589;
         return Buffer.alloc(size).map(() => {
@@ -70,7 +77,9 @@ function differences(tx, rx) {
 }
 async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
     const tx = Buffer.concat([data, Buffer.from([xor(data)])]);
-    const expected = crc(tx);
+    const omit = name === 'ff-no-xor';
+    const reference = omit ? data : tx;
+    const expected = crc(reference);
     await port.write(command(mode === 'single' ? 2 : 1, data.length, seq));
     assert.deepEqual(unpack(await read(port, 8)), [MAGIC, seq]);
     // Emulator regression checks exercise corruption and a lost trailer.
@@ -89,7 +98,7 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
             await sleep(Math.ceil(10000 * block.length / speed) + gap);
         }
     }
-    if (fault !== 'short') await port.write(wire.subarray(-1));
+    if (!omit && fault !== 'short') await port.write(wire.subarray(-1));
     await port.drain();
     const elapsed = Math.round(performance.now() - start);
     const report = await read(port, 48, 15000);
@@ -97,9 +106,9 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
     assert.equal(check, crc(report.subarray(0, 44)), 'Corrupt report on return path');
     assert.equal(id, seq);
     assert(count <= tx.length);
-    const match = count === tx.length && expected === actual;
+    const match = count === reference.length && expected === actual;
     const result = { seq, name, mode, burst, gapMs: burst ? gap : 0, length: data.length,
-        txMs: elapsed, rxUs: us, receivedIncludingXor: count, expectedXor: tx.at(-1),
+        txMs: elapsed, rxUs: us, receivedIncludingXor: count, expectedXor: omit ? null : tx.at(-1),
         rxXor: sum, trailer: tail === 0xffffffff ? null : tail, framing: fe, overrun: oe,
         firstFlagAt: first === 0xffffffff ? null : first, fifoPeak: peak,
         expectedCRC32: expected, receivedCRC32: actual, match };
@@ -108,8 +117,9 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
         await port.write(command(3, count, seq));
         const rx = await read(port, count, 5000 + Math.ceil(15000 * count / speed));
         assert.equal(crc(rx), actual, 'Dump corrupted on return path or RAM changed');
-        Object.assign(result, differences(tx, rx));
+        Object.assign(result, differences(reference, rx));
     }
+    if (omit) result.extraBytes = count - data.length;
     if (fault === 'twoBits') {
         assert.equal(match, false);
         assert.equal(sum, tail);
@@ -121,7 +131,7 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
         assert.equal(result.trailer, null);
     }
     log(result);
-    return match && !fe && !oe && sum === tail;
+    return match && !fe && !oe && (omit ? tail === 0xffffffff : sum === tail);
 }
 async function main() {
     const { values: v } = parseArgs({ options: {
