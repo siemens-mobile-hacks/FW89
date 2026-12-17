@@ -567,6 +567,8 @@ def check_charge_mode(phone, failures):
             ('charge', 'charger'):
         failures.append('charge: no "powerd: start mode=charge reason=charger"')
         return
+    # The timer IRQ can print in the middle of fw89_main's UART write.
+    log = re.sub(r'tick: 100 ticks in \d+ GPTU0 interrupts\r?\n', '', log)
     if 'fw89_main: powerd 1' not in log:
         failures.append('charge: fw89_main did not get the charge mode')
     phone.release_end(0)
