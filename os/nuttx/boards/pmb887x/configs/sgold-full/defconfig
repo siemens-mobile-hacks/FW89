@@ -9,7 +9,6 @@ CONFIG_PMB887X_SGOLD_DIAG=y
 CONFIG_PMB887X_SGOLD_FULL=y
 CONFIG_PMB887X_FIQ_SELFTEST=y
 #include "data.defconfig"
-# No PMB8875 RTC or ADC seed source qualified yet.
-# CONFIG_RTC is not set
+# No PMB8875 ADC seed source qualified yet.
 # CONFIG_BOARD_INITRNGSEED is not set
 CONFIG_NDEBUG=y

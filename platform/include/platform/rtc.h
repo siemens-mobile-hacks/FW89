@@ -20,6 +20,8 @@ enum rtc_state {
  * off (busy, serving the PMIC watchdog: interrupts may be off). Returns 0 or a negative errno.
  */
 int rtc_start(void);
+/* Whether rtc_start() found the 32 kHz oscillator off (the RTC lost power, or never ran). */
+bool rtc_clock_started(void);
 enum rtc_state rtc_state(void);
 /* Seconds since 1970-01-01 UTC; the default time with a negative errno if it can't be read. */
 int rtc_read(uint32_t *seconds);

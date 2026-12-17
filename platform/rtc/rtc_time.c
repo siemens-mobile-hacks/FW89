@@ -9,6 +9,7 @@
 #include <platform/rtc.h>
 
 static enum rtc_state state = RTC_STATE_NONE;
+static bool clock_started;
 
 static enum rtc_state from_hal(int ret) {
 	switch (ret) {
@@ -24,7 +25,8 @@ static enum rtc_state from_hal(int ret) {
 }
 
 int rtc_start(void) {
-	if (hal_rtc_start()) {
+	clock_started = hal_rtc_start();
+	if (clock_started) {
 		uint32_t start = hal_stm_us();
 
 		while (hal_stm_us() - start < HAL_RTC_OSC_STARTUP_US)
@@ -36,6 +38,10 @@ int rtc_start(void) {
 	int ret = hal_rtc_read(&seconds);
 	state = from_hal(ret);
 	return ret < 0 ? ret : 0;
+}
+
+bool rtc_clock_started(void) {
+	return clock_started;
 }
 
 enum rtc_state rtc_state(void) {
