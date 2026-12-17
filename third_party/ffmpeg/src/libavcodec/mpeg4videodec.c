@@ -1792,7 +1792,6 @@ static int mpeg4_decode_mb(H263DecContext *const h)
         h->c.mb_intra = ((cbpc & 4) != 0);
         if (h->c.mb_intra)
             goto intra;
-        h->c.bdsp.clear_blocks(h->block[0]);
 
         if (h->c.pict_type == AV_PICTURE_TYPE_S &&
             ctx->vol_sprite_usage == GMC_SPRITE && (cbpc & 16) == 0)
@@ -1936,7 +1935,6 @@ static int mpeg4_decode_mb(H263DecContext *const h)
             if (modb2) {
                 cbp = 0;
             } else {
-                h->c.bdsp.clear_blocks(h->block[0]);
                 cbp = get_bits(&h->gb, 6);
             }
 
@@ -2084,9 +2082,14 @@ intra:
         goto end;
     }
 
-    /* decode each block */
+    /* FW89: An uncoded inter block only sets its last index to -1. With no
+     * residual, reconstruction ignores all six coefficient arrays. */
+    if (cbp)
+        h->c.bdsp.clear_blocks(h->block[0]);
     for (i = 0; i < 6; i++) {
-        if (mpeg4_decode_block(ctx, h->block[i], i, cbp & 32, 0, 0, 0) < 0)
+        if (!(cbp & 32))
+            h->c.block_last_index[i] = -1;
+        else if (mpeg4_decode_block(ctx, h->block[i], i, 1, 0, 0, 0) < 0)
             return AVERROR_INVALIDDATA;
         cbp += cbp;
     }

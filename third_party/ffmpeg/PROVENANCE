@@ -82,6 +82,9 @@ Local changes (patches/, applied by the script; the files they touch are marked 
 - 0013-h264-first-idr.patch: release the opening progressive IDR without
   filling the reorder queue when its timestamp and type-0 picture order
   both start at zero. Keep its reference state and usual reorder depth.
+- 0014-mpeg4-inter-blocks.patch: skip empty inter blocks in the MPEG-4
+  Part 2 decoder and clear coefficient storage only for macroblocks with
+  coded residuals. Intra and partitioned decoding keep their own logic.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.

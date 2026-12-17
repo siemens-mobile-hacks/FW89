@@ -747,6 +747,30 @@ gave 8.68 vs 7.44 shown/s. A second pair playing MPEG-4 first gave 8.01 vs
 gave 7.49. Kept only the block shortcut. The original 640 × 480 MOV uses a
 reduced-size IDCT and therefore benefits from the resampler change instead.
 
+**MPEG-4 Part 2 empty inter blocks (patch 0014).** The inter decoder
+used to call the coefficient decoder for all six blocks even if the coded
+block pattern was zero. Mark absent blocks directly with last index −1.
+When all six are absent, motion compensation supplies the entire prediction
+and there is no need to clear 768 bytes of coefficients. Intra blocks and
+data partitioning retain their own decoding paths.
+
+On EL71 debug firmware based on `af06b1a9`, memory timing enabled,
+the 15 s MPEG-4 camera re-encode described below presented 255, 282 and
+291 frames on the UI before the change and 306, 335 and 332 afterwards.
+The first two runs were consecutive plays from a fresh boot. The third
+followed the two silent tests below. The captured 440 Hz AAC tone had
+no gaps in any of the six plays. The phone was near saturation in both
+cases. These are emulator results and frame counts vary with scheduling.
+
+For a lighter load, encode 12 s of FFmpeg `testsrc2` at 320 × 240,
+25 fps, MPEG-4 Part 2, 380 kbit/s, GOP 12, first with two B-frames and
+then without. ARM busy time over each play fell from 10,893 to 10,439 ms
+and from 10,314 to 10,056 ms respectively. Neither run reported dropped
+or skipped frames. Host `vidtool frames` RGB565 output matched byte for
+byte on the three clips (975 frames) and on five damaged copies of each.
+For copy i = 1…5 overwrite 18 bytes starting at floor(i × file size / 7)
+with byte value 43 × i.
+
 **Detailed camera motion.** EL71 debug flash, QEMU memory timing verified in
 the running process. Compare cba2a006 with the paired resampler, residual
 shortcut and 500 ms reorder budget. Use the first 15 s of the 1080p
