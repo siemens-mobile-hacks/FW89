@@ -228,6 +228,36 @@ emulator fixture with unchanged flash. A separate FW89 image with
 synthetic identity timed out at the preloader. Neither fixture validates
 this handset's credentials. Stop if installed FW89 starts again.
 
+### Physical S68 result, 2026-12-17
+
+The keyed preloader replied 8 ms after the EBL acknowledgement. The
+speed change succeeded and the RAM probe reported chip 1b10. The
+two hardware runs used identical pattern hashes, sizes, sequence,
+FIFO mode and 230400 baud. Each row covers one six-round paired run.
+
+| Handset and cable | Numbered blocks clean | Continuous FF clean |
+| --- | ---: | ---: |
+| S66 with FT232 | 6/6 | 2/6 |
+| S68 with PL2303 | 6/6 | 6/6 |
+
+All 12 S68 trials received 126976 bytes with the marker at 126960,
+matching CRC32 and zero framing or overrun flags. Both the phone and
+cable changed. This comparison cannot identify the source of the
+extra bytes on S66.
+
+To test a host-side workaround on the original S66 and FT232, alternate
+continuous writes and paced 512-byte writes with the same FF pattern.
+
+```sh
+node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
+  --speed 230400 --mode fifo --patterns ff-window --size 126976 \
+  --bursts 0,512 --gap 0 --repeat 6 2>&1 | tee s66-ft232-pacing.log
+```
+
+The 512-byte variant waits 23 ms after each write even at zero added gap.
+This changes both write boundaries and timing. It tests a possible
+mitigation in the RAM probe, without establishing flash-loader reliability.
+
 ## Comparisons
 
 1. Run the first command on S75 with the same cable, host port, speed
