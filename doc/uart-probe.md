@@ -290,9 +290,11 @@ From FW89 with the project's ARM toolchain and BSP dependencies installed,
 run `sh tools/uart_probe/build.sh`. The runner can also be used from
 `tools/uart_probe/probe.mjs` with the binaries in `build/uart-probe`.
 For a hardware kit copy the runner and the four .bin files into
-`uart-probe/` beside the kit's `bsp/`. Keyed kits also need the private
-`bsp-keyed/` (S66) or `bsp-keyed-s68/` (S68) with dependencies installed
-alongside `bsp/`. In `uart-probe/` run
+`uart-probe/` beside the kit's `bsp/`. All probe runs use the Node
+dependencies installed in `bsp/`. The only additional file for keyed
+runs is the private `bsp-keyed/boot/preloader-siemens-pmb8875.bin`
+(S66) or `bsp-keyed-s68/boot/preloader-siemens-pmb8876.bin` (S68).
+In `uart-probe/` run
 `sha256sum *.bin probe.mjs > SHA256SUMS`. The runner checks the selected
 payload against the manifest before opening the device.
 

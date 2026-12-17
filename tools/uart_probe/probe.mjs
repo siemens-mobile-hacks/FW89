@@ -195,16 +195,16 @@ async function main() {
     assert(['fifo', 'single'].includes(v.mode));
     const names = v.patterns?.split(',') ?? ['ff', '00', '55', 'aa', 'random', ...(v.startup ? ['startup'] : [])];
     assert(!v.keyed || (kit && ['s66', 's68'].includes(v.board)), '--keyed requires an S66 or S68 hardware kit');
-    const keyedDir = v.board === 's68' ? 'bsp-keyed-s68' : 'bsp-keyed';
-    const host = join(dir, v.keyed ? '../' + keyedDir + '/host' : kit ? '../bsp/host' : '../../third_party/bsp/host');
+    const host = join(dir, kit ? '../bsp/host' : '../../third_party/bsp/host');
+    const cpu = v.board === 's66' ? 'pmb8875' : 'pmb8876';
+    let keyedCode;
     if (v.keyed) {
-        const cpu = v.board === 's68' ? 'pmb8876' : 'pmb8875';
-        const file = '../boot/preloader-siemens-' + cpu + '.bin';
-        assert(existsSync(join(host, file)), 'Missing keyed preloader in ' + keyedDir);
-        assert(!readFileSync(join(host, file)).equals(readFileSync(join(dir, '../bsp/host', file))),
-            'Keyed preloader is identical to the standard one');
-        assert(existsSync(join(host, 'node_modules/tsx/dist/esm/api/index.mjs')),
-            'Install dependencies in ' + keyedDir + ' with pnpm install --frozen-lockfile');
+        const keyedDir = v.board === 's68' ? 'bsp-keyed-s68' : 'bsp-keyed';
+        const file = 'preloader-siemens-' + cpu + '.bin';
+        keyedCode = readFileSync(join(dir, '..', keyedDir, 'boot', file));
+        const standard = readFileSync(join(host, '../boot', file));
+        assert(keyedCode.length === standard.length && !keyedCode.equals(standard),
+            'Expected a device-specific preloader in ' + keyedDir);
     }
     const tests = names.map(name => [name, pattern(name, size, v.startup)]);
     const payloadPath = join(images, v.board + '.bin');
@@ -227,7 +227,33 @@ async function main() {
     const { loadPayload } = await source('boot.ts');
     const port = await openPort(v.device, 115200, DEFAULT_FORMAT);
     try {
-        await loadPayload(port, { payloadPath, speed });
+        if (keyedCode) {
+            // The private kit only supplies the handset's preloader binary.
+            const { Preloader89 } = await import(pathToFileURL(join(host,
+                'node_modules/@sie-js/serial/dist/src/index.node.js')));
+            const loader = new Preloader89(port);
+            await port.flush();
+            console.error('Waiting for BootROM...');
+            await loader.connect({ platform: 'siemens', preloaderCode: info => {
+                assert(info.cpu === cpu && info.platform === 'siemens' && info.bootLoader === 'bsl',
+                    'Unexpected boot target for ' + v.board);
+                return keyedCode;
+            } });
+            await loader.setSpeed(speed);
+            console.error('Preloader ready, loading UART probe');
+            const address = binary.readUInt32LE(12);
+            port.watching = true;
+            try {
+                await loader.writeMemory(address, binary);
+                port.resetReply();
+                await loader.execute(address, address, binary);
+            } finally {
+                port.watching = false;
+                port.resetReply();
+            }
+        } else {
+            await loadPayload(port, { payloadPath, speed });
+        }
         const [, chip, con, bg, fdv, fpi, fifo] = unpack(await read(port, 28));
         assert.equal(chip & 0xff00, v.board === 's66' ? 0x1a00 : 0x1b00, 'Unexpected chip');
         log({ chip: chip.toString(16), con, bg, fdv, fpi, fifo });
