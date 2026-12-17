@@ -10,6 +10,8 @@ extern unsigned fake_erases, fake_programs, fake_unlocked_now;
 extern jmp_buf fake_panic_jmp;
 extern char fake_panic_msg[256];
 
+/* Non-zero (the default): CS0's die has its read-while-write partitions; 0: none. */
+extern unsigned fake_cs0_parts;
 void fake_init(void);
 
 /* platform/flashmap reads the CPU's flash window through this. */

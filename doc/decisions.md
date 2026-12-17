@@ -2835,6 +2835,45 @@ On S68, select the same Intel pair timings as S75 for the probed
 0089:880D and 0089:881C pair on installed boot. The single ST die and
 the RAM boot retain their existing profiles ([S68 evidence](hw/board-s68.md)).
 
+### D84 amendment, 2026-12-16, accept every board the stock accepts
+
+*Owner, 2026-12-16: "I want to support every board supported by stock on every supported
+phone."* What a board accepts comes from the phone's stock, read by a tool over the owner's
+dumps ([stock-analysis.md](stock-analysis.md)), not from one emulator profile or one handset.
+
+- **SGOLD:** the straps are read after the stock's pin setup on every build, flash and RAM boot.
+  A board matches on chip, flash, bootcore, the model at A0000210 and the mobile type
+  (`straps & 0x1F`) its stock requires; bits 5-7 (RF, band, step-up) vary between revisions and
+  are not compared. CX70's stock has no check, so any type is accepted with its model
+  ([hw/sgold-hwid.md](hw/sgold-hwid.md)). Replaces the exact strap byte per phone.
+- **Checked against the stocks:** `tools/re/stock_hwid.py --check` fails when boardgen's table
+  and a stock disagree; it runs as a host test when `FW89_STOCK_DUMPS` is set.
+- **Flash chips** (owner, 2026-12-16: "FW89 should work with all supported chips from all the
+  phones, it should be friendly to hardware modifications as long as it can support hardware"):
+  a board names die layouts, not chips: `* 64M` or `* 32M` + `* 32M` on the SGOLD2, `* 32M`
+  (`* 32M` + `* 32M` on the SK65) on the SGOLD. Any die whose CFI command set FW89's driver
+  programs (0001, 0200, 0002) fits, so every chip of every supported stock's table in a layout
+  the phone maps, and mods from another phone's list. The EBU timings follow the dies, from the
+  stocks' facts ([hw/flash-chips.md](hw/flash-chips.md) facts 5-8, `hal_board_flash_timing()`),
+  not the phone; the S68's own burst values stay with the S68. Replaces the exact pairs
+  (S75 0001:227E with 2230, the S68 Intel pair case, the EL71/E71 IDs, the SGOLD 880D).
+  `tools/re/stock_flash.py --check` fails when a board refuses a chip of its stock's table.
+  - *Owner, 2026-12-17: "yes" (both points below).* A die outside the stocks' timing facts (another ID, or a known
+    one in another position) is accepted when its command set and size fit and runs on the
+    slowest asynchronous timing, CS0/CS2 BUSCON 80520637, BUSAP FFFFFFFF, no burst: slower
+    code fetch, but no read configuration a chip might not have. A die larger than the phone's
+    map, a die on CS3 and command set 0003 (the W18 parts of the SGOLD layout A table) are
+    refused, as before.
+  - `/data` is kept only on dies FW89 can write while running from the flash: a data block
+    may not share a read-while-write partition with the fw and apps regions. A die without
+    partitions under the code starts without `/data` (doc/hw/flash-chips.md fact 11).
+- **Backlight:** the switch that starts VBOOST (the PMIC's LED2 to an external step-up, or the
+  PMIC's own VBOOST_EN), the interlock and the pins on VBOOST are board data (`[light]`, R65
+  boards); hal/light and the SGOLD light driver have both paths and pick by the detected board,
+  never by the phone's name. Every SGOLD board uses the stock's sequence with VBOOST_EN in every
+  build ([hw/backlight.md](hw/backlight.md)). `tools/re/stock_light.py --check` compares with
+  each stock's own run.
+
 ## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
 
 *Owner, 2026-12-12, on [S-audio-scripts](spikes/S-audio-scripts.md): "Let's do it with a plan to
@@ -3096,6 +3135,13 @@ after every step, so an interrupted write never needs the phone's key.
 The bootcore still checks the key against its own HASH, so the hook can open
 nothing that the phone's own key would not. Drivers carrying a phone's key are
 private and are not distributed. The S75 and S68 bootcores remain unchecked.
+
+*Amendment, 2026-12-17: every flash image.* The SGOLD and S75 bootcores read the header at
+0xA0080100, the EL71, E71 and S68 ones at 0xA008FE00 ([uart-boot](hw/uart-boot.md) facts 29-31,
+`tools/re/stock_bootsvc.py --check` over every stock). Every flash image now carries the header
+at offset 0x100 and the SGOLD2 images also at 0xFE00; FW89's entry moves to 0xA0080110 behind it.
+The hook looks for the key in each EELITE location of its image's phones. The owner's S66 had
+locked out every keyless loader after its FW89 install.
 
 ## D96. Erase drives on every installed image
 

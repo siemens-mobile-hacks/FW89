@@ -10,10 +10,10 @@ import struct
 
 if __package__:
     from .layout_plan import BODY_LIMIT, MAX_RANGES, PARTS, plan
-    from .package import START
+    from .package import START, entry_ok
 else:
     from layout_plan import BODY_LIMIT, MAX_RANGES, PARTS, plan
-    from package import START
+    from package import START, entry_ok
 
 # Flash offsets in doc/hw/sgold-flash.md. The middle gap belongs to stock.
 BOOT_END = 0xA0000
@@ -33,7 +33,7 @@ def validate(board: str, base: bytes, image: bytes) -> None:
 def validate_image(image: bytes) -> None:
     if not BODY - START < len(image) <= LIMIT - START:
         raise ValueError('missing body or image exceeds the S66 firmware slot')
-    if (struct.unpack_from('<II', image) != (0xE51FF004, 0xA0080100)
+    if (not entry_ok(image)
             or image[0x38:0x45] != struct.pack('<I', 0xA0080000) + b'CJKTFW89\x01'
             or struct.unpack_from('<H8sII', image, 0x52) != (333, b's66full\0', len(image), 0)):
         raise ValueError('unexpected S66 full image header')

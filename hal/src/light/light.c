@@ -19,6 +19,10 @@
  * V1376), switched by SUPPLY_ENABLE_2's VBOOST_EN, and LED2 is unconnected. The stock E71v45
  * writes 07 = 0D before the PWM and 07 = 09 after the fade, never LIGHT_CONTROL
  * (doc/hw/board-e71.md facts 1-3).
+ *
+ * Which of the two, the interlock and the pins on VBOOST are board data (doc/hw/backlight.md,
+ * boards/<board>.toml [light]): the EL71 and E71 stocks share one handler that picks the path by
+ * a per-build constant (fact 2), so the path follows the detected board.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -48,11 +52,7 @@ static bool on, initialized;
 #define SUPPLY2_BOOST (SUPPLY2_IDLE | D1094XX_SUPPLY_ENABLE_2_VBOOST_EN)
 
 static bool internal_boost(void) {
-#if FW89_IMAGE_HAS_E71
-	return fw89_board_is(FW89_PHONE_E71);
-#else
-	return false;
-#endif
+	return fw89_board()->light_boost == FW89_LIGHT_BOOST_VBOOST;
 }
 
 /* FW89's own: lets a lit backlight drain VBOOST's capacitor before the sinks are switched off. */
@@ -110,20 +110,9 @@ int hal_light_init(void) {
 	        {D1094XX_LIGHT_PWM2, 0},
 	        {D1094XX_LIGHT_CONTROL, CONTROL_IDLE},
 	};
-#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_E71
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71)) {
-		GPIO_PIN(FW89_GPIO_LED_FL_EN) = OUT_LOW;
-		GPIO_PIN(FW89_GPIO_LED_FL_TRIG) = OUT_LOW;
-		GPIO_PIN(FW89_GPIO_LIGHT_PWM3) = OUT_LOW;
-	}
-#endif
-#if FW89_IMAGE_HAS_S68
-	if (fw89_board_is(FW89_PHONE_S68)) {
-		/* doc/hw/board-s68.md fact 13: the stock leaves GPIO 63 alone. */
-		GPIO_PIN(FW89_GPIO_LED_FL_TRIG) = OUT_LOW;
-		GPIO_PIN(FW89_GPIO_LIGHT_PWM3) = OUT_LOW;
-	}
-#endif
+	const struct fw89_board *board = fw89_board();
+	for (unsigned int i = 0; i < board->light_rest_lows; i++)
+		GPIO_PIN(board->light_rest_low[i]) = OUT_LOW;
 	GPIO_PIN(FW89_GPIO_LED_FL_OFF) = OUT_LOW;
 	on = false;
 	ret = hal_pmic_write_seq(regs, sizeof(regs) / sizeof(regs[0]));
@@ -154,7 +143,8 @@ int hal_light_display(unsigned int pwm) {
 		on = false;
 		return hal_pmic_write_seq(light_off, sizeof(light_off) / sizeof(light_off[0]));
 	}
-	if (fw89_board_is(FW89_PHONE_S75) && !hal_w2182_flash_held_off()) {
+	if (fw89_board()->light_interlock == FW89_LIGHT_INTERLOCK_W2182_FLASH &&
+	    !hal_w2182_flash_held_off()) {
 		static bool logged;
 
 		if (on) {

@@ -21,8 +21,12 @@ static int failures;
 		}                                                                                  \
 	} while (0)
 
+/* With the command set the part reports (doc/hw/flash-chips.md). */
 static struct hal_boot_flash_id die(uint16_t vendor, uint16_t device, uint8_t size_log2) {
-	return (struct hal_boot_flash_id){.vendor = vendor, .device = device, .size_log2 = size_log2};
+	uint16_t cmdset = vendor == 0x0001 ? 2 : size_log2 == 26 ? 0x200 : 1;
+
+	return (struct hal_boot_flash_id){
+	        .vendor = vendor, .device = device, .size_log2 = size_log2, .cmdset = cmdset};
 }
 
 static struct hal_board_facts facts(struct hal_boot_flash_id cs0, struct hal_boot_flash_id cs2,
@@ -64,7 +68,8 @@ static inline const struct fw89_board *board(const char *name) {
 	} while (0)
 
 /* The S68 and EL71 share flash and bootcore (BC85 0300, one ST 64 MiB die): only the straps. */
-static const struct hal_boot_flash_id st64 = {.vendor = 0x0020, .device = 0x8819, .size_log2 = 26};
+static const struct hal_boot_flash_id st64 = {
+        .vendor = 0x0020, .device = 0x8819, .size_log2 = 26, .cmdset = 0x200};
 static const struct hal_boot_flash_id none;
 
 static void test_text(void) {
@@ -108,7 +113,7 @@ static void test_common(void) {
 	/* Two copies of one board: several match, which stops as none does. */
 	struct fw89_board twice[2] = {*first, *first};
 	unsigned int n;
-	f = facts(first->dies[0].cs[0].any_id ? die(1, 2, first->dies[0].cs[0].size_log2)
+	f = facts(first->dies[0].cs[0].any_id ? die(0x89, 2, first->dies[0].cs[0].size_log2)
 	                                      : die(first->dies[0].cs[0].vendor,
 	                                            first->dies[0].cs[0].device,
 	                                            first->dies[0].cs[0].size_log2),
@@ -121,59 +126,90 @@ static void test_common(void) {
 	CHECK(hal_board_match(&f, twice, 2, &n) == NULL && n == 2, "two copies: %u", n);
 }
 
+/* Matching by layout and command set, then the timings (D84 amendment 2026-12-16). */
+static void test_flash(const char *name, uint8_t straps, const char *bc, uint16_t version) {
+	struct hal_boot_flash_id ws = die(0x0001, 0x227E, 25);
+	ws.device2 = 0x2230;
+	struct hal_boot_flash_id other = ws;
+	other.device2 = 0x2218;
+	struct hal_boot_flash_id i880d = die(0x0089, 0x880D, 25), i881c = die(0x0089, 0x881C, 25);
+	struct hal_board_facts f;
+
+	/* Every layout the stocks map, with any die FW89 drives. */
+	EXPECT(facts(st64, none, straps, bc, version), name);
+	EXPECT(facts(die(0x0089, 0x887E, 26), none, straps, bc, version), name);
+	EXPECT(facts(die(0x1234, 0x5678, 26), none, straps, bc, version), name);
+	EXPECT(facts(i880d, i881c, straps, bc, version), name);
+	EXPECT(facts(ws, ws, straps, bc, version), name);
+	EXPECT(facts(other, ws, straps, bc, version), name);
+	EXPECT(facts(i881c, i880d, straps, bc, version), name);
+	/* Not: a command set the driver doesn't program, a size no layout has, a die on CS3. */
+	struct hal_boot_flash_id w18 = die(0x0089, 0x8862, 22);
+	w18.cmdset = 3;
+	struct hal_boot_flash_id st3 = st64;
+	st3.cmdset = 3;
+	EXPECT(facts(st3, none, straps, bc, version), "none");
+	EXPECT(facts(i880d, w18, straps, bc, version), "none");
+	EXPECT(facts(die(0x0089, 0x880D, 25), none, straps, bc, version), "none");
+	EXPECT(facts(die(0x0089, 0x88B0, 27), none, straps, bc, version), "none");
+	EXPECT(facts(st64, die(0x0020, 0x8819, 26), straps, bc, version), "none");
+	f = facts(st64, none, straps, bc, version);
+	f.die[2] = die(0x0020, 0x8819, 26);
+	EXPECT(f, "none");
+	f = facts(st64, none, straps, bc, version);
+	f.die[0].size_log2 = 0;
+	EXPECT(f, "none");
+
+	/* The timings follow the dies (flash-chips.md facts 5-8). */
+#define TIMING(cs0, cs2, want)                                                                     \
+	do {                                                                                       \
+		f = facts(cs0, cs2, straps, bc, version);                                          \
+		CHECK(hal_board_flash_timing(&f) == (want), "timing %d", (int)hal_board_flash_timing(&f)); \
+	} while (0)
+	TIMING(st64, none, HAL_FLASH_SINGLE_BURST);
+	TIMING(die(0x0089, 0x887E, 26), none, HAL_FLASH_SINGLE_BURST);
+	TIMING(die(0x1234, 0x5678, 26), none, HAL_FLASH_ASYNC);
+	TIMING(st3, none, HAL_FLASH_ASYNC);
+	TIMING(i880d, i881c, HAL_FLASH_INTEL_PAIR);
+	TIMING(i880d, die(0x0089, 0x8819, 25), HAL_FLASH_INTEL_PAIR);
+	TIMING(i880d, i880d, HAL_FLASH_INTEL_PAIR_BURST);
+	TIMING(die(0x0020, 0x880D, 25), i880d, HAL_FLASH_ASYNC);
+	TIMING(i881c, i880d, HAL_FLASH_ASYNC);
+	TIMING(ws, ws, HAL_FLASH_SPANSION_PAIR);
+	TIMING(other, ws, HAL_FLASH_ASYNC);
+	TIMING(ws, other, HAL_FLASH_ASYNC);
+	TIMING(i880d, ws, HAL_FLASH_ASYNC);
+#undef TIMING
+}
+
 #ifdef FW89_TEST_IMAGE_SGOLD2
 static void test_sgold2_132x176(void) {
 	CHECK(FW89_IMAGE_BOARDS == 2, "two boards");
+	test_flash("s75", 0, "BC75", 0x0202);
+	test_flash("s68", 4, "BC85", 0x0300);
 
-	/* The S75: the Intel pair and the owner's Spansion pair. */
-	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 0, "BC75", 0x0202), "s75");
-	struct hal_boot_flash_id ws = die(0x0001, 0x227E, 25);
-	ws.cmdset = 2;
-	ws.device2 = 0x2230;
-	EXPECT(facts(ws, ws, 0, "BC75", 0x0202), "s75");
-	struct hal_boot_flash_id other = ws;
-	other.device2 = 0x2218;
-	EXPECT(facts(other, ws, 0, "BC75", 0x0202), "none");
-	EXPECT(facts(ws, other, 0, "BC75", 0x0202), "none");
-	other = ws;
-	other.cmdset = 1;
-	EXPECT(facts(ws, other, 0, "BC75", 0x0202), "none");
-	/* The S68: the ST die, and any two 32 MiB dies (the owner's S68 isn't read yet). */
-	EXPECT(facts(st64, none, 4, "BC85", 0x0300), "s68");
-	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 4, "BC85", 0x0300), "s68");
-
-	/* The S75's straps with a single ST die: no board. The S75 for the flash, the S68 for the
-	 * hardware ID and the bootcore. */
-	struct hal_board_facts f = facts(st64, none, 0, "BC75", 0x0202);
+	/* The S75's straps with the S68's bootcore: the S68 for the bootcore, neither for both. */
+	struct hal_board_facts f = facts(st64, none, 0, "BC85", 0x0300);
 	EXPECT(f, "none");
-	CHECK(hal_board_check(&f, board("s75")) == HAL_BOARD_WRONG_FLASH, "s75: the flash only");
-	CHECK(hal_board_check(&f, board("s68")) == (HAL_BOARD_WRONG_HWID | HAL_BOARD_WRONG_BOOTCORE),
-	      "s68: hwid and bootcore");
+	CHECK(hal_board_check(&f, board("s75")) == HAL_BOARD_WRONG_BOOTCORE, "s75: the bootcore only");
+	CHECK(hal_board_check(&f, board("s68")) == HAL_BOARD_WRONG_HWID, "s68: the hwid only");
 
 	/* One fact off each time. */
-	EXPECT(facts(die(0x0089, 0x880D, 25), none, 0, "BC75", 0x0202), "none");      /* CS2 empty */
 	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 4, "BC75", 0x0202), "none");
 	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 0, "BC85", 0x0202), "none");
 	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 0, "BC75", 0x0203), "none");
 	EXPECT(facts(st64, none, 4, "BC85", 0x0301), "none");
-	EXPECT(facts(st64, die(0x0020, 0x8819, 26), 4, "BC85", 0x0300), "none");  /* a 2nd die */
-	f = facts(st64, none, 4, "BC85", 0x0300);
-	f.die[2] = die(0x0020, 0x8819, 26);
-	EXPECT(f, "none");                                                            /* on CS3 */
 	/* The EL71 isn't in this image. */
 	EXPECT(facts(st64, none, 8, "BC85", 0x0300), "none");
 }
 #else
 static void test_sgold2_240x320(void) {
 	CHECK(FW89_IMAGE_BOARDS == 2, "two boards");
-	EXPECT(facts(st64, none, 13, "BC85", 0x0300), "e71");
+	test_flash("e71", 13, "BC85", 0x0300);
+	test_flash("el71", 8, "BC85", 0x0300);
 	EXPECT(facts(st64, none, 13, "BC85", 0x0200), "none");
-	EXPECT(facts(die(0x0089, 0x887E, 26), none, 13, "BC85", 0x0300), "e71");
-	EXPECT(facts(die(0x0089, 0x880D, 25), none, 13, "BC85", 0x0300), "none");
 	CHECK(board("e71")->slider_gpios == 0, "E71 has no slider");
 	CHECK(board("el71")->slider_gpios == 2, "EL71 has a slider");
-	EXPECT(facts(st64, none, 8, "BC85", 0x0300), "el71");
-	EXPECT(facts(die(0x0089, 0x887E, 26), none, 8, "BC85", 0x0300), "el71");
 	/* The S68 has the EL71's flash and bootcore: its straps alone keep it out. */
 	EXPECT(facts(st64, none, 4, "BC85", 0x0300), "none");
 	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 0, "BC75", 0x0202), "none");

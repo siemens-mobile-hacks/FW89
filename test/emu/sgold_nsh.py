@@ -139,9 +139,9 @@ def run(name, flash):
         require(not failures, '; '.join(failures))
         log = con.text()
         if PULSE:
-            require('S66 pulse active=1 restored=1' in log, 'pulse or cleanup failed')
+            require('light: pulse active=1 restored=1' in log, 'pulse or cleanup failed')
         else:
-            require('S66 backlight on 07=0d 12=40 13=40' in log, 'missing verified light enable')
+            require('light: on 07=0d 12=40 13=40 14=20' in log, 'missing verified light enable')
         for expected in ('imgcheck: a ok,', 'imgcheck: b ok,',
                          'board=s66 hwid=333 cpu=26 os=nuttx ram-boot (diagnostic, no flash writer)',
                          'chip 1a00 rev 05, flash cs0 0089:880d 32M cs2 none cs3 none',

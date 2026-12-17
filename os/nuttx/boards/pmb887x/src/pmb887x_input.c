@@ -212,7 +212,7 @@ static int input_thread(int argc, char *argv[]) {
 	UNUSED(argv);
 	for (;;) {
 #ifdef FW89_S66_RAM_LIGHT
-		if (fw89_board_is(FW89_PHONE_S66) && timeout > 250 && !asleep)
+		if (hal_s66_light_armed() && timeout > 250 && !asleep)
 			timeout = 250;
 #endif
 		bool ready = input_wait(&ev, timeout);

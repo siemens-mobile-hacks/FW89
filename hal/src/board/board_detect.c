@@ -91,6 +91,8 @@ const struct fw89_board *hal_board_detect(uint32_t console_baud) {
 	facts.chip_rev = (uint8_t)(chipid & SCU_CHIPID_CHREV);
 	facts.probed = false;
 	facts.straps = 0;
+	facts.straps_raw = 0;
+	facts.model[0] = 0;
 	facts.bootcore[0] = 0;
 	facts.bootcore_version_found = false;
 	for (unsigned int cs = 0; cs < FW89_BOARD_FLASH_CS; cs++)

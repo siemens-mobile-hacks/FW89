@@ -9,6 +9,10 @@ the phone's own stock data put in by fw89img build-flash (FW89_FULLFLASH_<BOARD>
      image=sgold2-132x176, <facts>" with the chip, the dies on CS0/CS2/CS3, the hardware ID and
      the bootcore the emulated phone has, and "fw89 board" saying the same (not on the AMD dies,
      whose first start formats the data region for minutes);
+     The other dies of the stocks' tables FW89 drives (doc/hw/flash-chips.md), fitted to the phone
+     with tools/emu/emu.py's +flash-VVVV.DDDD[-VVVV.DDDD] variant: the board found the same, with the
+     timings the stocks write for those dies (two 880D in burst, one 887E on the S68) or the
+     slowest asynchronous timing (8819 and 881C, which no stock pairs that way);
   2. --board s68 also: the S68's flash on siemens-el71 (the S68's flash and bootcore, but
      hardware ID 408): no board of the image matches, so the start prints "Invalid HW: no board
      matches: <facts>" and the phone goes off before any board-specific write, without reaching
@@ -41,11 +45,26 @@ FACTS = {
     'el71': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0020:8819 64M cs2 none cs3 none, hwid 408, '
             'bootcore BC85 0300',
 }
+SWAPS = {
+    's75+flash-0089.880d-0089.880d': ('880d', '880d'),
+    's75+flash-0089.8819-0089.881c': ('8819', '881c'),
+    's68+flash-0089.880d-0089.880d': ('880d', '880d'),
+    's68+flash-0089.887e': ('887e', None),
+}
+for device, (cs0, cs2) in SWAPS.items():
+    phone = device.split('+')[0]
+    dies = (f'cs0 0089:{cs0} 64M cs2 none' if cs2 is None
+            else f'cs0 0089:{cs0} 32M cs2 0089:{cs2} 32M')
+    FACTS[device] = (f'chip 1b00 rev [0-9a-f]{{2}}, flash {dies} cs3 none, hwid {400 if phone == "s75" else 404}, '
+                     f'bootcore {"BC75 0202" if phone == "s75" else "BC85 0300"}')
 HWID = {'s75': 400, 's68': 404}
 PHONES = ('s75', 's68')
 # The emulated phones each phone's flash is started on: the S75's with its Intel and its AMD dies,
 # the S68's as an S68 and on the EL71 (hardware ID 408), which no board of the image is.
-DEVICES = {'s75': ('s75', 's75+spansion'), 's68': ('s68', 's68+intel-pair', 'el71')}
+DEVICES = {'s75': ('s75', 's75+spansion', 's75+flash-0089.880d-0089.880d',
+                   's75+flash-0089.8819-0089.881c'),
+           's68': ('s68', 's68+intel-pair', 's68+flash-0089.880d-0089.880d', 's68+flash-0089.887e',
+                   'el71')}
 
 
 def log_of(name):
@@ -78,7 +97,16 @@ def check_flash_boot(device, path, failures):
                              f'[FLASH{die}]: <0> configuration register: 1FCB',
                              f'A{cs}000021 (EBU_ADDRSEL{cs})',
                              f'80520600 (EBU_BUSCON{cs + 4})'])
-    elif device == 's68':
+    elif device.endswith('-0089.880d-0089.880d'):
+        expected = ['89221222 (EBU_BUSAP0)', 'program read configuration register: 20C3',
+                    '89221222 (EBU_BUSAP2)', 'program read configuration register: 20C3',
+                    'A2000021 (EBU_ADDRSEL2)']
+    elif device.endswith('-0089.8819-0089.881c'):
+        if 'read configuration register' in boot:
+            failures.append(f'{device}: a read configuration on the asynchronous timing')
+        expected = ['FFFFFFFF (EBU_BUSAP0)', 'A0000021 (EBU_ADDRSEL0)', '80520637 (EBU_BUSCON0)',
+                    'FFFFFFFF (EBU_BUSAP2)', 'A2000021 (EBU_ADDRSEL2)']
+    elif device in ('s68', 's68+flash-0089.887e'):
         expected = ['8D221222 (EBU_BUSAP0)', 'program read configuration register: 2803']
     else:
         expected = ['89221222 (EBU_BUSAP0)', 'program read configuration register: 20C3',
@@ -178,11 +206,13 @@ def main():
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
          str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img', '--out', flash])
     name = a.name or f'detect-{a.board}'
-    for device in DEVICES[a.board]:
+    # Short instance names: the emulator's socket paths under build/run/<name> must stay within
+    # AF_UNIX's 108 bytes in a worktree with a long path.
+    for i, device in enumerate(DEVICES[a.board]):
         if device == 'el71':
-            invalid(f'{name}-{device}', flash, device, failures)
+            invalid(f'{name}-d{i}', flash, device, failures)
         else:
-            good(f'{name}-{device.replace("+", "-")}', flash, device, a.board, failures)
+            good(f'{name}-d{i}', flash, device, a.board, failures)
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: board detection')

@@ -110,9 +110,14 @@ supplies_card = [0x0D, 0x1D]
 switch_mux_5_mask = 0xFF
 
 [detect]
+# Any die FW89's NOR driver programs (CFI command set 0001, 0200 or 0002) in either layout the
+# stocks map, one 64 MiB die or two of 32 MiB (D84 amendment 2026-12-16): every chip of every
+# supported stock and other compatible ones. The timings follow the dies found
+# (doc/hw/flash-chips.md, "Timings"); a data region that the dies' erase blocks don't fit stays
+# read only (platform/flashmap).
 flash = [
-	["0089:880D 32M", "0089:881C 32M"], # the bsp's two Intel chips (the emulator)
-	["0001:227E 32M", "0001:227E 32M"], # the owner's two S29WS256N dies (nor-flash.md fact 27)
+	["* 64M"],
+	["* 32M", "* 32M"],
 ]
 
 # The DSP startup stream for mask ROM 0801 (doc/decisions.md D12, D22; doc/hw/dsp-boot.md),
@@ -138,6 +143,10 @@ script_sha256 = [
 	"d59399eab2e9efa321827072bdd2cc0789575520182b8139c81eeb3cc52d7fbb", # S75v31, v32 (at A03F8522, A03F8DA2)
 ]
 script_words = [0x3B27, 0x3B90, 0x3B57, 0x3B0F]
+
+[light]                    # doc/hw/backlight.md facts 1, 6; board-s75.md facts 45-47, D46
+boost = "led2"
+interlock = "w2182_flash"  # VBOOST also feeds the flash LED, switched by the W2182's GPIO3
 
 [panel]
 driver = "ssd1286"         # the bsp's LCD0

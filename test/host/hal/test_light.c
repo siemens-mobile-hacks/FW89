@@ -27,13 +27,10 @@
 #define SUPPLY2 D1094XX_SUPPLY_ENABLE_2
 #define VBOOST  D1094XX_SUPPLY_ENABLE_2_VBOOST_EN
 
-/* The E71's step-up is the PMIC's own (doc/hw/board-e71.md facts 1, 2). */
+/* VBOOST from the PMIC's own step-up (the E71: doc/hw/board-e71.md facts 1, 2), as the
+ * current descriptor says (doc/hw/backlight.md). */
 static bool e71(void) {
-#if FW89_IMAGE_HAS_E71
-	return fw89_board_is(FW89_PHONE_E71);
-#else
-	return false;
-#endif
+	return fw89_board()->light_boost == FW89_LIGHT_BOOST_VBOOST;
 }
 
 static uint8_t pmic[256];
@@ -222,6 +219,43 @@ static void test_boost_off(void) {
 	CHECK((drained || e71()) && dark() && pmic[D1094XX_LIGHT_PWM2] == 0);
 }
 
+/* The pins on VBOOST are output low once the light block is set up (the board's [light]). */
+static void test_rest_low(void) {
+	const struct fw89_board *board = fw89_board();
+
+	for (unsigned int i = 0; i < 256; i++)
+		gpio[i] = 0xFFFFFFFFu;
+	CHECK(hal_light_init() == 0);
+	for (unsigned int i = 0; i < board->light_rest_lows; i++)
+		CHECK(gpio[board->light_rest_low[i]] == (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW));
+	CHECK(gpio[FW89_GPIO_LED_FL_OFF] == (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW));
+}
+
+/* A board wired with the other step-up (a hardware change, or a revision of the phone) gets the
+ * other path from its descriptor alone, and never the first one's enable. */
+static void test_other_path(void) {
+	struct fw89_board other = *fw89_board();
+	const struct fw89_board *saved = fw89_board();
+
+	other.light_boost = e71() ? FW89_LIGHT_BOOST_LED2 : FW89_LIGHT_BOOST_VBOOST;
+	other.light_interlock = FW89_LIGHT_INTERLOCK_NONE;
+	fw89_board_set(&other);
+	for (unsigned int i = 0; i < 256; i++)
+		pmic[i] = 0;
+	pmic[SUPPLY2] = 0x09;
+	CHECK(hal_light_init() == 0);
+	CHECK(hal_light_display(0x40) == 0);
+	CHECK(lit(0x40));
+	if (e71())
+		CHECK(!(pmic[CONTROL] & D1094XX_LIGHT_CONTROL_LED2_EN));
+	else
+		CHECK(!(pmic[SUPPLY2] & VBOOST));
+	CHECK(hal_light_display(0) == 0);
+	CHECK(dark());
+	fw89_board_set(saved);
+	CHECK(hal_light_init() == 0);
+}
+
 int main(void) {
 	test_on_off_on();
 	test_failed_on();
@@ -231,5 +265,7 @@ int main(void) {
 #if FW89_IMAGE_HAS_S75
 	test_s75_refused();
 #endif
+	test_rest_low();
+	test_other_path();
 	return check_result("test_light");
 }

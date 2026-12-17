@@ -20,7 +20,9 @@ struct hal_board_facts {
 	uint8_t chip_rev;  /* its CHREV field */
 	bool probed;       /* false: no board of the image has this chip, nothing else was read */
 	struct hal_boot_flash_id die[FW89_BOARD_FLASH_CS]; /* the ID probe on CS0, CS2, CS3 */
-	uint8_t straps;    /* HW_DET_MOB_TYPE4..1, MOB_TYPE1 as bit 0 */
+	uint8_t straps;    /* HW_DET_MOB_TYPE4..1, MOB_TYPE1 as bit 0; SGOLD: all eight */
+	uint8_t straps_raw; /* SGOLD: the pins before the stock's setup, for the report only */
+	char model[9];     /* SGOLD: the bootcore's model at A0000210, "" if none */
 	char bootcore[9];  /* the bootcore's name, "" if none was found */
 	uint16_t bootcore_version;
 	bool bootcore_version_found;
@@ -48,6 +50,16 @@ const struct fw89_board *hal_board_match(const struct hal_board_facts *f,
  * cs2 0089:881c 32M cs3 none, hwid 400, bootcore BC75 0202"; truncated to size. Returns the
  * length it needed. */
 size_t hal_board_facts_text(const struct hal_board_facts *f, char *buf, size_t size);
+
+/* The flash timings for the dies found (doc/hw/flash-chips.md, "Timings"). */
+enum hal_flash_timing {
+	HAL_FLASH_ASYNC,             /* the slowest asynchronous timing, no burst: any die FW89 drives */
+	HAL_FLASH_SINGLE_BURST,      /* one 64 MiB Intel/ST die: the phone's stock's burst timing */
+	HAL_FLASH_INTEL_PAIR,        /* 880D, then 881C or 8819 on CS2 (asynchronous) */
+	HAL_FLASH_INTEL_PAIR_BURST,  /* 880D on CS0 and CS2, both burst */
+	HAL_FLASH_SPANSION_PAIR,     /* two S29WS256N, both burst */
+};
+enum hal_flash_timing hal_board_flash_timing(const struct hal_board_facts *f);
 
 /* What hal_boot_early() found on this phone. */
 const struct hal_board_facts *hal_board_facts(void);

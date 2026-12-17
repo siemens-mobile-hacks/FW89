@@ -149,12 +149,13 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 
 | Offset | Contents |
 |---|---|
-| 0x00 | `ldr pc, [pc, #-4]`, then the word 0xA0080100 (FW89's entry) |
+| 0x00 | `ldr pc, [pc, #-4]`, then the word 0xA0080110 (FW89's entry; 0xA0080100 in RAM-boot images) |
 | 0x08–0x37 | 0xFF |
 | 0x38 | 0xA0080000 (the bootcore jumps through this; it leads to the trampoline at 0x00) |
 | 0x3C | `"CJKT"` (the bootcore's only check) |
 | 0x40 | FW89 header: magic, header version, firmware version and git id, board id (the image's id for a shared image), expected hardware ID (0 for a shared image), image size, SHA-256 of the image, the flash map (region id, start, size, flags, map version), DSP slot address. Byte layout: [../tools/fw89img/README.md](../tools/fw89img/README.md#image-layout-0x000xff) |
-| 0x100 | `head.S` entry, ARM state |
+| 0x100 | the bootcore's service header: 0x534C0200, the boot-key hook, 0xFFFFFFFF ([D95](decisions.md#d95-flash-images-answer-the-bootcores-service-hook)); a second copy at 0xFE00 in SGOLD2 images |
+| 0x110 | `head.S` entry, ARM state (RAM-boot images: 0x100) |
 
 ### EL71 flash map
 

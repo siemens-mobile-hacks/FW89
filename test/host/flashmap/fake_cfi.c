@@ -27,6 +27,10 @@ static unsigned nlocks;
 static struct hal_cfi_chip chips[2];
 static unsigned nchips;
 
+/* Read-while-write partitions of the chip being added (nor-flash.md, Summary); 0: none. */
+static uint32_t next_part_size;
+unsigned fake_cs0_parts = 1;
+
 static void add_chip(
         uint32_t base, uint32_t size, const struct hal_cfi_region *r, unsigned n, uint16_t buffer) {
 	struct hal_cfi_chip *c = &chips[nchips++];
@@ -37,7 +41,8 @@ static void add_chip(
 	c->nregions = (uint8_t)n;
 	memcpy(c->region, r, n * sizeof(*r));
 	c->nparts = 1;
-	c->part[0] = (struct hal_cfi_region){0, 1, size};
+	c->part[0] = next_part_size ? (struct hal_cfi_region){0, size / next_part_size, next_part_size}
+	                            : (struct hal_cfi_region){0, 1, size};
 }
 
 void fake_init(void) {
@@ -49,11 +54,14 @@ void fake_init(void) {
 	nchips = 0;
 #if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
 	static const struct hal_cfi_region r[] = {{0, 256, 0x40000}};
+	next_part_size = fake_cs0_parts ? 0x800000u : 0;
 	add_chip(0xA0000000u, 0x4000000u, r, 1, 1024);
 #else
 	static const struct hal_cfi_region top[] = {{0, 255, 0x20000}, {0x1FE0000, 4, 0x8000}};
 	static const struct hal_cfi_region bottom[] = {{0, 4, 0x8000}, {0x20000, 255, 0x20000}};
+	next_part_size = fake_cs0_parts ? 0x200000u : 0;
 	add_chip(0xA0000000u, 0x2000000u, top, 2, 64);
+	next_part_size = 0;
 	add_chip(0xA2000000u, 0x2000000u, bottom, 2, 64);
 #endif
 }
@@ -139,9 +147,12 @@ bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 
 int hal_cfi_partition(
         const struct hal_cfi_chip *chip, uint32_t addr, uint32_t *start, uint32_t *size) {
-	(void)addr;
-	*start = chip->base;
-	*size = chip->size;
+	uint32_t part = chip->part[0].size;
+
+	if (addr < chip->base || addr - chip->base >= chip->size)
+		return HAL_CFI_ERR_PARAM;
+	*start = chip->base + (addr - chip->base) / part * part;
+	*size = part;
 	return 0;
 }
 

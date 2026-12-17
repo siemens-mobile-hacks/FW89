@@ -8,38 +8,96 @@
 
 #include <board.h>
 #include <hal/board.h>
+#include <hal/cfi.h>
 
+#define CHIP_SGOLD    0x1A00u
 #define CHIP_SGOLD2  0x1B00u
 #define SGOLD2_HWID0 400u
+#define SGOLD_TYPE   0x1Fu
+
+/* An SGOLD board is the bootcore's model and the mobile type its stock requires
+ * (doc/hw/sgold-hwid.md facts 4-6): the RF, band and step-up straps don't take part. */
+static bool sgold_matches(const struct hal_board_facts *f, const struct fw89_board *board) {
+	if (!f->model[0] || strcmp(f->model, board->model) != 0)
+		return false;
+#ifdef FW89_SGOLD_ONLY
+	if (board < fw89_boards || board >= fw89_boards + FW89_IMAGE_BOARDS)
+		return false;
+	uint8_t type = fw89_sgold_types[board - fw89_boards];
+	return type == FW89_SGOLD_ANY_TYPE || (f->straps & SGOLD_TYPE) == type;
+#else
+	/* Only the S66 diagnostic of the shared 132x176 image (hal/src/boot/sgold.c). */
+	return (f->straps & SGOLD_TYPE) == 6;
+#endif
+}
 
 uint16_t hal_board_hwid(const struct hal_board_facts *f) {
 #ifdef FW89_SGOLD_ONLY
-	if (f->chip == 0x1A00) {
+	if (f->chip == CHIP_SGOLD) {
 		for (size_t i = 0; i < FW89_IMAGE_BOARDS; i++)
-			if (fw89_sgold_straps[i] == f->straps)
+			if (sgold_matches(f, &fw89_boards[i]))
 				return fw89_boards[i].hardware_id;
 		return 0;
 	}
 #elif defined(FW89_DIAG_132)
-	if (f->chip == 0x1A00 && f->straps == 0x46)
-		return 333;
+	if (f->chip == CHIP_SGOLD)
+		return f->model[0] && strcmp(f->model, "S66") == 0 && (f->straps & SGOLD_TYPE) == 6 ? 333
+		                                                                                   : 0;
 #endif
 	return f->chip == CHIP_SGOLD2 ? (uint16_t)(SGOLD2_HWID0 + f->straps) : 0;
 }
 
+/* The command sets FW89's NOR driver programs and erases (doc/hw/flash-chips.md fact 9). */
+static bool drivable(const struct hal_boot_flash_id *found) {
+	return found->cmdset == HAL_CFI_CMDSET_INTEL_EXT || found->cmdset == HAL_CFI_CMDSET_INTEL_PERF ||
+	       found->cmdset == HAL_CFI_CMDSET_AMD;
+}
+
+/* A board names its dies by size: any die FW89 drives fits (D84 amendment 2026-12-16); an exact
+ * ID narrows it. The timings follow the dies found (hal_board_flash_timing()). */
 static bool die_matches(const struct hal_boot_flash_id *found, const struct fw89_board_die *want) {
 	if (!want->size_log2)
 		return found->size_log2 == 0;
-	if (found->size_log2 != want->size_log2)
+	if (found->size_log2 != want->size_log2 || !drivable(found))
 		return false;
-	if (want->any_id)
-		return true;
-	if (found->vendor != want->vendor || found->device != want->device)
-		return false;
-	/* 227E alone also identifies parts with different burst commands (s75-flash-boot.md). */
-	if (found->vendor == 0x0001 && found->device == 0x227E)
-		return found->cmdset == 2 && found->device2 == 0x2230;
-	return true;
+	return want->any_id || (found->vendor == want->vendor && found->device == want->device);
+}
+
+static bool is_id(const struct hal_boot_flash_id *d, uint16_t vendor, uint16_t device,
+                  uint8_t size_log2) {
+	return d->vendor == vendor && d->device == device && d->size_log2 == size_log2;
+}
+
+static bool is_880d(const struct hal_boot_flash_id *d) {
+	return d->cmdset == HAL_CFI_CMDSET_INTEL_EXT && is_id(d, 0x0089, 0x880D, 25);
+}
+
+static bool is_ws256n(const struct hal_boot_flash_id *d) {
+	return d->cmdset == HAL_CFI_CMDSET_AMD && is_id(d, 0x0001, 0x227E, 25) && d->device2 == 0x2230;
+}
+
+/* Only the die combinations whose timings every SGOLD2 stock was seen to write
+ * (doc/hw/flash-chips.md facts 5-8); every other one runs on the slowest asynchronous timing. */
+enum hal_flash_timing hal_board_flash_timing(const struct hal_board_facts *f) {
+	const struct hal_boot_flash_id *a = &f->die[0], *b = &f->die[1], *c = &f->die[2];
+
+	if (c->size_log2)
+		return HAL_FLASH_ASYNC;
+	if (!b->size_log2) {
+		bool st = a->cmdset == HAL_CFI_CMDSET_INTEL_PERF &&
+		          (is_id(a, 0x0020, 0x8819, 26) || is_id(a, 0x0089, 0x887E, 26));
+		return st ? HAL_FLASH_SINGLE_BURST : HAL_FLASH_ASYNC;
+	}
+	if (is_ws256n(a) && is_ws256n(b))
+		return HAL_FLASH_SPANSION_PAIR;
+	if (!is_880d(a))
+		return HAL_FLASH_ASYNC;
+	if (is_880d(b))
+		return HAL_FLASH_INTEL_PAIR_BURST;
+	if (b->cmdset == HAL_CFI_CMDSET_INTEL_EXT &&
+	    (is_id(b, 0x0089, 0x881C, 25) || is_id(b, 0x0089, 0x8819, 25)))
+		return HAL_FLASH_INTEL_PAIR;
+	return HAL_FLASH_ASYNC;
 }
 
 static bool dies_match(const struct hal_board_facts *f, const struct fw89_board *board) {
@@ -62,7 +120,7 @@ unsigned int hal_board_check(const struct hal_board_facts *f, const struct fw89_
 		       HAL_BOARD_WRONG_BOOTCORE;
 	if (!dies_match(f, board))
 		why |= HAL_BOARD_WRONG_FLASH;
-	if (hal_board_hwid(f) != board->hardware_id)
+	if (f->chip == CHIP_SGOLD ? !sgold_matches(f, board) : hal_board_hwid(f) != board->hardware_id)
 		why |= HAL_BOARD_WRONG_HWID;
 	if (strcmp(f->bootcore, board->bootcore) != 0 || !f->bootcore_version_found ||
 	    f->bootcore_version != board->bootcore_version)
@@ -147,13 +205,22 @@ size_t hal_board_facts_text(const struct hal_board_facts *f, char *buf, size_t s
 			put(&o, cs_names[cs]);
 			put_die(&o, &f->die[cs]);
 		}
+		if (f->model[0]) {
+			put(&o, ", model ");
+			put(&o, f->model);
+		}
 		put(&o, ", hwid ");
 		uint16_t hwid = hal_board_hwid(f);
 		if (hwid)
 			put_num(&o, hwid, 10, 1);
 		else {
 			put(&o, "straps ");
-			put_num(&o, f->straps, 16, 1);
+			put_num(&o, f->straps, 16, 2);
+			if (f->chip == CHIP_SGOLD) {
+				put(&o, " (raw ");
+				put_num(&o, f->straps_raw, 16, 2);
+				put(&o, ")");
+			}
 		}
 		put(&o, ", bootcore ");
 		put(&o, f->bootcore[0] ? f->bootcore : "?");

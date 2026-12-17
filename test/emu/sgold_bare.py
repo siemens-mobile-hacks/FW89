@@ -30,7 +30,7 @@ def run(*cmd, **kw):
 
 
 def cable_straps(path, log, expected):
-    line = f'S66 straps raw={expected} input={expected}/{expected} expected=46'
+    line = f'SGOLD straps raw={expected} input={expected}/{expected} model=S66'
     if line not in log.splitlines():
         raise ValueError(f'missing or truncated strap diagnostic: {line}')
     trace = (path / 'trace.log').read_text(errors='replace')
@@ -46,7 +46,8 @@ def cable_straps(path, log, expected):
 
 def exercise(board, name, flash, payload=None, reject=None):
     path = ROOT / 'build/run' / name
-    device = {'straps': 's65', 'raw07': 'c65'}.get(reject, board)
+    # The S66 stock accepts S65 boards (mobile type 6, doc/hw/sgold-hwid.md); C65's is 7.
+    device = {'straps': 'c65', 'raw07': 'c65'}.get(reject, board)
     pattern = {'straps': 'Invalid HW: no board matches', 'crc': 'imgcheck: a stopped:',
                'raw07': 'Invalid HW: no board matches',
                None: r'HB 60\r?\n'}[reject]

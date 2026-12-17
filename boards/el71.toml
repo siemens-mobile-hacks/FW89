@@ -113,11 +113,14 @@ supplies_card = [0x00, 0x10]
 switch_mux_5_mask = 0xFF
 
 [detect]
+# Any die FW89's NOR driver programs (CFI command set 0001, 0200 or 0002) in either layout the
+# stocks map, one 64 MiB die or two of 32 MiB (D84 amendment 2026-12-16): every chip of every
+# supported stock and other compatible ones. The timings follow the dies found
+# (doc/hw/flash-chips.md, "Timings"); a data region that the dies' erase blocks don't fit stays
+# read only (platform/flashmap).
 flash = [
-	["0020:8819 64M", "none"], # the bsp's ST M58PR512LE (the emulator)
-	# The owner's EL71 (doc/emu-gaps/2026-12-11-el71-card-boot-hang.md, its RAM boot's probe);
-	# the stock's table has 0089:887E as a 64 MiB chip (doc/hw/nor-flash.md fact 24).
-	["0089:887E 64M", "none"],
+	["* 64M"],
+	["* 32M", "* 32M"],
 ]
 
 # The DSP startup stream (doc/decisions.md D12, doc/research/dsp.md), copied into the stock region.
@@ -140,6 +143,10 @@ script_sha256 = [
 	"32112aaddb083ad0b5d60ad8604bbbe0e48e6eb9025d73ed79e64db80abaef4f", # EL71v12 (at A080135A)
 ]
 script_words = [0x3836, 0x37F1, 0x37F1, 0x37DA]
+
+[light]                    # doc/hw/backlight.md facts 1, 2, 6; board-el71.md facts 49, 63
+boost = "led2"             # LED2 = EXTBOOST_EN of the LM2733 (stock selector byte 1)
+rest_low = ["LED_FL_EN", "LED_FL_TRIG", "LIGHT_PWM3"]
 
 [panel]
 driver = "jbt6k71"         # the bsp's LCD0; 240x320, mounted rotated by 180 degrees

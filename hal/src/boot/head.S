@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * FW89's first instructions, at 0xA0080100 (doc/architecture.md section 4). The bootcore enters
+ * FW89's first instructions, at 0xA0080110 in flash images, after the bootcore's service header,
+ * and at 0xA0080100 in RAM-boot ones (doc/architecture.md section 4). The bootcore enters
  * through the trampoline fw89img writes at 0xA0080000, in SVC mode with IRQ and FIQ masked, the
  * MMU and D-cache off and the I-cache on (doc/hw/boot-handover.md facts 4-6).
  *

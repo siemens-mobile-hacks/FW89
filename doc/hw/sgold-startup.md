@@ -90,7 +90,8 @@ externally supplied DATA bits did not change, so it cannot predict how
 the physical pins settle. The cable diagnostic uses at least 4 us before
 the first sample and between paired reads. Disagreement fails closed.
 The original bootcore model, hardware ID, chip, NOR and bootcore checks
-remain mandatory. No alternate strap pattern was added.
+remain mandatory. Superseded 2026-12-16: every SGOLD build sets the pins up this way, and a
+board matches on the stock's mobile type, not the exact pattern ([sgold-hwid.md](sgold-hwid.md)).
 
 The S66 stock caller at A140C068 checks an override at A0080210 (FFFF
 in this control). A140C0C0 configures the pins and A140C0CC–A140C108

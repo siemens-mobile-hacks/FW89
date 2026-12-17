@@ -98,20 +98,26 @@ def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, bsp_data=DEFAULT_
     return image
 
 
-# Audited references only. See doc/hw/sgold-stock.md and sgold-r65-peripherals.md.
-# Name -> hardware ID, straps in GPIO 68,67,66,69..73 order, bootcore version.
+# Name -> hardware ID, the mobile type (straps & 0x1F) the phone's stock requires before it starts
+# (None: its stock has no such check), bootcore version. The types are the stock's own check,
+# found by tools/re/stock_hwid.py in each stock (doc/hw/sgold-hwid.md, facts 4-7); the RF, band
+# and step-up straps (bits 5-7) differ between revisions of one phone and are not part of it.
 R65 = {
-    's66': (333, 0x46, 0x0200),
-    's65': (323, 0x06, 0x0200),
-    'cx65': (341, 0x00, 0x0200),
-    'cx70': (322, 0x20, 0x0200),
-    'm65': (321, 0x04, 0x0200),
-    'c75': (341, 0x09, 0x0202),
-    'me75': (5004, 0x0D, 0x0202),
-    'cx75': (5000, 0x01, 0x0200),
-    'm75': (0, 0x02, 0x0200),  # unknown numeric ID, require exact straps
-    'sk65': (0, 0x0F, 0x0200),
+    's66': (333, 6, 0x0200),
+    's65': (323, 6, 0x0200),
+    'cx65': (341, 0, 0x0200),
+    'cx70': (322, None, 0x0200),
+    'm65': (321, 4, 0x0200),
+    'c75': (341, 9, 0x0202),
+    'me75': (5004, 13, 0x0202),
+    'cx75': (5000, 1, 0x0200),
+    'm75': (0, 2, 0x0200),  # unknown numeric ID
+    'sk65': (0, 15, 0x0200),
 }
+SGOLD_ANY_TYPE = 0xFF
+# Every SGOLD stock switches VBOOST with the PMIC's own step-up (doc/hw/backlight.md fact 3);
+# the start-up PWM level FW89 uses, at or below each stock's (fact 5).
+R65_LIGHT_LEVEL = {'m75': 0x20}
 
 
 def sk65_keys(periph, ru):
@@ -148,7 +154,8 @@ def r65_board(name):
     b = SimpleNamespace(name=name, overlay=files[-1], bsp_files=files[:-1], cpu=cpu,
                         ram_size=ram, flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
                         panel=dict(periph['LCD0'], backlight='pmic'), pmic=periph['PMIC'])
-    b.hwid, b.straps, b.version = R65[name]
+    b.hwid, b.mobile_type, b.version = R65[name]
+    b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
     if sk65:
         flash1 = periph['FLASH1']['flash']
         if (flash1['vid'], flash1['pid'], periph['FLASH1']['ebu']['cs'],
@@ -180,8 +187,8 @@ def r65_board(name):
 def r65_files(out, *, shell, full=False):
     """Generate the read-only R65 diagnostic. Only S66 uses the NSH pilot."""
     boards = [r65_board(n) for n in (R65 if shell and not full else ['s66'])]
-    if len({b.straps for b in boards}) != len(boards):
-        raise BoardError('ambiguous R65 straps')
+    if any(b.mobile_type is not None and b.mobile_type not in range(32) for b in boards):
+        raise BoardError('R65 mobile type out of range')
     image = emit.Image(boards, images()[0], 'r65' if shell and not full else 's66', diagnostic=True)
     tables = ['/* SPDX-License-Identifier: MIT */', '#include "board.h"', '']
     extra_header = ''
@@ -203,16 +210,18 @@ def r65_files(out, *, shell, full=False):
             *(f'    "{k}",' for k in codes), '    0', '};',
             'static const uint8_t sk65_slider[] = {3, 5};',
             'static const struct fw89_board_dies sk65_dies[] = {',
-            '    {.cs = {{.vendor = 0x89, .device = 0x880d, .size_log2 = 25},',
-            '            {.vendor = 0x89, .device = 0x881c, .size_log2 = 25}}}};']
+            '    {.cs = {{.size_log2 = 25, .any_id = 1}, {.size_log2 = 25, .any_id = 1}}}};']
         for name, keys in [('sk65', b.keys), ('sk65ru', b.ru.keys)]:
             tables += [f'const struct fw89_board_key {name}_keys[] = {{',
                        *(f'    {{FW89_KEY_{k}, {r}, {c}}},' for k, r, c in keys), '};']
 
     tables += [
+        # Any 32 MiB die FW89 drives on CS0 (doc/hw/flash-chips.md; the flash runs on the slowest
+        # asynchronous alias on every SGOLD, hal_sgold_start()).
         'static const struct fw89_board_dies r65_dies[] = {',
-        '        {.cs = {{.vendor = 0x89, .device = 0x880d, .size_log2 = 25}}}};',
-        'const uint8_t fw89_sgold_straps[] = {' + ', '.join(hex(b.straps) for b in boards) + '};',
+        '        {.cs = {{.size_log2 = 25, .any_id = 1}}}};',
+        'const uint8_t fw89_sgold_types[] = {' + ', '.join(
+            hex(SGOLD_ANY_TYPE if b.mobile_type is None else b.mobile_type) for b in boards) + '};',
         'const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {',
     ]
     for b in boards:
@@ -220,7 +229,8 @@ def r65_files(out, *, shell, full=False):
     tables += ['};', '', emit.accessors()]
     output = {
         'board.h': emit.board_h(image, ROOT, diagnostic=True) +
-                   'extern const uint8_t fw89_sgold_straps[FW89_IMAGE_BOARDS];\n' + extra_header,
+                   f'#define FW89_SGOLD_ANY_TYPE {SGOLD_ANY_TYPE:#x}\n'
+                   'extern const uint8_t fw89_sgold_types[FW89_IMAGE_BOARDS];\n' + extra_header,
         'board.c': '\n'.join(tables),
         'defconfig.fragment': f'CONFIG_RAM_SIZE={boards[0].ram_size}\nCONFIG_FW89_BOARD="s66"\n'
     }

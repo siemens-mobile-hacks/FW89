@@ -102,10 +102,13 @@ supplies_card = [0x0D, 0x1D]
 switch_mux_5_mask = 0xFF
 
 [detect]
+# Any die FW89's NOR driver programs (CFI command set 0001, 0200 or 0002) in either layout the
+# stocks map, one 64 MiB die or two of 32 MiB (D84 amendment 2026-12-16): every chip of every
+# supported stock and other compatible ones. The timings follow the dies found
+# (doc/hw/flash-chips.md, "Timings"); a data region that the dies' erase blocks don't fit stays
+# read only (platform/flashmap).
 flash = [
-	["0020:8819 64M", "none"], # the bsp's ST M58PR512LE (doc/hw/board-s68.md fact 1)
-	# Owner's CS0 0089:880D and CS2 0089:881C (board-s68.md, Installed boot on the Intel pair).
-	# Allow other pairs of this size here. Boot timing separately checks exact IDs.
+	["* 64M"],
 	["* 32M", "* 32M"],
 ]
 
@@ -131,6 +134,10 @@ script_sha256 = [
 	"e4e273bbb15e95d1e90cb6675cf5901472e191eb220d0c75a317372b94ca9c5c", # S68v38 (at A03BE772)
 ]
 script_words = [0x3A13, 0x3899, 0x38CB]
+
+[light]                    # doc/hw/backlight.md facts 1, 6; board-s68.md fact 13
+boost = "led2"
+rest_low = ["LED_FL_TRIG", "LIGHT_PWM3"]   # the stock leaves GPIO 63 alone
 
 [panel]
 driver = "l2f50333t"       # the bsp's LCD0, 132x176, mounted rotated by 180 degrees

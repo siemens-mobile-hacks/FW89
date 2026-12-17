@@ -21,9 +21,10 @@ def seal(image):
     return bytes(image)
 
 
-def diagnostic(size=0x104):
+def diagnostic(size=0x114):
     image = bytearray(size)
-    struct.pack_into('<II', image, 0, 0xE51FF004, 0xA0080100)
+    struct.pack_into('<II', image, 0, 0xE51FF004, 0xA0080110)
+    struct.pack_into('<III', image, 0x100, 0x534C0200, 0xA0080110, 0xFFFFFFFF)
     struct.pack_into('<I4s4sB', image, 0x38, 0xA0080000, b'CJKT', b'FW89', 1)
     struct.pack_into('<8sI', image, 0x54, b'132x176', size)
     return seal(image)
@@ -48,7 +49,8 @@ class Diagnostic(unittest.TestCase):
             with self.assertRaises(ValueError):
                 package.check_image(invalid, 's66', b'')
         # A correctly recomputed digest cannot rescue a wrong entry form, model or length.
-        for at in (0, 4, 0x38, 0x3C, 0x40, 0x44, 0x52, 0x54, 0x5C):
+        # The bootcore's service header too (magic, hook, reserved word): keyless loaders need it.
+        for at in (0, 4, 0x38, 0x3C, 0x40, 0x44, 0x52, 0x54, 0x5C, 0x100, 0x103, 0x107, 0x108):
             with self.subTest(at=at), self.assertRaises(ValueError):
                 image = bytearray(diagnostic())
                 image[at] ^= 1
@@ -125,7 +127,7 @@ class Diagnostic(unittest.TestCase):
 
 def full_image(end=0x840010):
     image = bytearray(b'\xff' * (end - 0x80000))
-    image[:0x104] = diagnostic()
+    image[:0x114] = diagnostic()
     struct.pack_into('<H8sII', image, 0x52, 333, b's66full', len(image), 0)
     image[0x7C0000:] = b'x' * (end - 0x840000)
     return seal(image)

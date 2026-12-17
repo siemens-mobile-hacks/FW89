@@ -30,6 +30,13 @@ These rules bind everyone who works on FW89, people and agents. Task agents also
   existing name is reused, not renamed. The project is saved after naming, so the names persist.
   On `es89` this goes through the server's rename and save tools; on another project, through a
   headless run that saves.
+- **Every board and chip the stocks support, and hardware mods.** FW89 starts and works on every
+  board revision a supported phone's stock accepts, and with every chip (flash, panel, backlight
+  path, PMIC…) that any supported phone's stock supports, also fitted to another phone, as long
+  as FW89 can drive it. What is accepted is matched on capability and comes from the stocks
+  through an extractor in `tools/re/` whose `--check` compares it with the board data
+  ([doc/stock-analysis.md](doc/stock-analysis.md)), never from one emulator profile or one
+  handset.
 - When a hardware sequence isn't understood, follow the stock firmware's sequence exactly. Running
   a stock routine (copied from the user's fullflash at build time) is a temporary last resort,
   listed in `doc/stock-code.md` with the task that replaces it (D19).

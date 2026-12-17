@@ -13,6 +13,10 @@ LAYOUT_A = ('s66', 's65', 'cx65', 'cx70', 'm65')
 BOARDS = LAYOUT_A + ('c75', 'cf75', 'me75', 'cx75', 'm75', 'sk65', 'sk65ru', 's75', 's68')
 START = 0x80000
 LIMIT = 0x20000
+# The bootcore's service header and FW89's entry after it (doc/hw/uart-boot.md facts 29-31).
+BOOTSVC = 0x100
+BOOTSVC_MAGIC = 0x534C0200
+ENTRY = 0xA0080110
 
 # BCORE, EELITE, first EEFULL descriptor (doc/hw/sgold-flash.md).
 R65 = {
@@ -65,6 +69,16 @@ def check_base(board: str, base: bytes) -> None:
     field(START + 0x38, struct.pack('<I', 0xA0090000 if board == 's68' else 0xA0080000))
 
 
+def entry_ok(image: bytes) -> bool:
+    """The trampoline to ENTRY and the service header: magic, a hook in the first erase block."""
+    if len(image) < ENTRY - 0xA0000000 - START + 4:
+        return False
+    magic, hook, reserved = struct.unpack_from('<III', image, BOOTSVC)
+    first = 0xA0000000 + START
+    return (struct.unpack_from('<II', image) == (0xE51FF004, ENTRY) and magic == BOOTSVC_MAGIC
+            and ENTRY <= hook < first + min(len(image), LIMIT) and reserved == 0xFFFFFFFF)
+
+
 def check_image(image: bytes, board: str, base: bytes) -> None:
     identity = bytes(2) + b'132x176\0'
     limit = LIMIT
@@ -85,9 +99,9 @@ def check_image(image: bytes, board: str, base: bytes) -> None:
         limit = (0x200000 if shared else 0x220000) - START
         identity = (bytes(2) + b'r65diag\0' if shared else
                     struct.pack('<H', 333) + b's66diag\0')
-    if not 0x104 <= len(image) <= limit:
+    if not 0x114 <= len(image) <= limit:
         raise ValueError('diagnostic outside the permitted firmware slot')
-    if (struct.unpack_from('<II', image) != (0xE51FF004, 0xA0080100)
+    if (not entry_ok(image)
             or image[0x38:0x45] != struct.pack('<I', 0xA0080000) + b'CJKTFW89\x01'
             or image[0x52:0x5C] != identity
             or struct.unpack_from('<I', image, 0x5C)[0] != len(image)):

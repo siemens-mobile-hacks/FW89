@@ -173,13 +173,14 @@ def exercise(name, flash, ram=None):
                         'fw89_main: bus OK', f'fw89_main: midp {midp_kib} KiB in /rom',
                         'fw89_main: javad 0', 'fw89_main: mediad 0',
                         'fw89_main: dsp deferred', 'fw89_main: audiod 0',
-                        'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, SieFFS) ram=8M',
+                        'light: on 07=0d 12=40 13=40 14=20') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, SieFFS) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', f'fw89_main: midp {midp_kib} KiB in /rom',
                        'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
             require(marker in log, f'missing {marker}')
+        require(re.search(r'rtc: 32 kHz clock (started|running)', log), 'RTC 32 kHz clock not started')
         mounts = re.findall(r'(\d+) records, 0 repaired\s+'
                             r'sieffs: (\S+) object check, 0 mended\s+'
                             r'sgold: (/\S+) mounted', log)
@@ -234,7 +235,7 @@ def exercise(name, flash, ram=None):
         press('f4')
         if ram:
             screen('home')
-            wait(con, 'S66 backlight off 07=09', len(con.text()), timeout=60)
+            wait(con, 'light: off 07=09', len(con.text()), timeout=60)
             press('down')
             screen('home')
             press('f4', ms=1050)

@@ -23,6 +23,9 @@ from key_log import board_keys, QEMU_KEYS
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 from emu import monitor  # noqa: E402
 
+sys.path.insert(0, str(ROOT / 'tools/re'))
+import stock_light  # noqa: E402
+
 PROFILES = {
     's66': (333, 'lr38826', 24),
     's65': (323, 'lr38826', 24),
@@ -155,14 +158,22 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         require(f'ram={ram}M' in log, 'unexpected SDRAM')
         require('FIQ selftest OK' in log and 'diagnostic, no flash writer' in log, 'wrong build')
         require(f'sgold: display {panel} 132x176' in log, 'incorrect panel')
-        if profile == 's66' and payload:
-            wait(con, 'S66 backlight on 07=0d 12=40 13=40')
-            wait(con, 'S66 backlight off 07=09 12=00 13=00', timeout=80)
-        elif profile == 's66':
-            require('S66 light PMIC ID=fc expected=fc' in log, 'missing light identification')
-            require(log.count('S66 light supply 07=09') == 1, 'missing independent supply reading')
-            require('S66 light read 07=09 12=40 13=40 14=20' in log, 'wrong light readback')
-            require('shell: backlight failed' not in log, 'S66 backlight failed')
+        require(re.search(r'rtc: 32 kHz clock (started|running)', log), 'RTC 32 kHz clock not started')
+        # The stock's path on every model (doc/hw/backlight.md facts 3-5): ID, master, VBOOST_EN.
+        pmic_id, master = (0x94, 0x38) if sirius else (0xFC, 0x20)
+        level = 0x20 if profile == 'm75' else 0x40
+        on = f'07=0d 12={level:02x} 13={level:02x} 14={master:02x}'
+        require(f'light: PMIC ID={pmic_id:02x} master={master:02x}' in log, 'wrong light identification')
+        if payload:
+            wait(con, f'light: on {on}')
+            wait(con, 'light: off 07=09 12=00 13=00', timeout=80)
+        else:
+            require(f'light: read {on}' in log, 'wrong light readback')
+            require('shell: backlight failed' not in log, 'backlight failed')
+        light = stock_light.classify(stock_light.parse((path / 'trace.log').read_text(errors='replace')))
+        require(light and (light['boost'], light['level'], light['control_before'],
+                           light['keypad_follows']) == ('vboost', level, master, True),
+                f'light path differs from the stock: {light}')
         if payload:
             require('imgcheck: a ok' in log and 'imgcheck: b ok' in log, 'missing CRC checks')
         if 'input: END held' in log:
@@ -185,8 +196,8 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         for step in range(cycles):
             press('kp_enter', 'menu')
             if step == 0:
-                if profile == 's66' and payload:
-                    wait(con, 'S66 backlight on', con.text().index('S66 backlight off'))
+                if payload:
+                    wait(con, 'light: on', con.text().index('light: off'))
                 compare(name, path, 'menu', profile)
             press('up', 'menu')
             if step == 0:

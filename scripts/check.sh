@@ -92,6 +92,9 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-package "* ]]; then
 			emu_test sgold-package s66 '^(flash:|cable:|PASS|FAIL)' test/emu/sgold_package.py
 		fi
+		if [[ " $TESTS " == *" sgold-bootsvc "* ]]; then
+			emu_test sgold-bootsvc s66 '^(cable|flash|control|FAIL|PASS)' test/emu/bootsvc_test.py --no-build
+		fi
 		emu_test sgold-shell s66 '^(navigation|PASS|FAIL)' test/emu/sgold_shell.py --no-build
 		emu_test sgold-nsh s66 '^(tick|heap|stack|pattern|keys|ostest|PASS|FAIL)' test/emu/sgold_nsh.py --no-build
 		emu_test sgold-bare 's66 s75 s68' '^(image:|PASS|FAIL)' test/emu/sgold_bare.py --no-build
@@ -311,6 +314,10 @@ emu_tests() {
 	emu_test s75-dyb 's75' '^(FAIL|PASS)' test/emu/s75_dyb_test.py --no-build
 	emu_test board-detect 's75 s68' '^(image|s75|s68|el71|FAIL|PASS)' \
 		test/emu/board_detect_test.py --no-build
+	# A keyless cable loader reaches a phone with FW89 installed: the service hook's header
+	# (platform/power/bootsvc.c); without it the loader is locked out (doc/hw/uart-boot.md)
+	emu_test bootsvc 'el71 e71 s75 s68' '^(cable|flash|control|FAIL|PASS)' \
+		test/emu/bootsvc_test.py --no-build
 	# S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
 	# suite that builds its own image, named after the instance
 	emu_test gsm-sync 'el71 s75 s68' '^(PASS|FAIL|[a-z0-9]+: BSIC)' third_party/siegsm/test/emu/gsm-sync/run.py
@@ -465,10 +472,10 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full sgold-audio sgold-storage sgold-format' [sgold-full-ram]='sgold-audio-ram sgold-full-ram'
+	[sgold-full]='sgold-full sgold-audio sgold-storage sgold-format sgold-bootsvc' [sgold-full-ram]='sgold-audio-ram sgold-full-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! uart-probe sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
+	[debug]='! uart-probe sgold-bootsvc sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp aac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp'
 )

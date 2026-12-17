@@ -31,6 +31,9 @@ Trace names: "stock trace" is the stock EL71 firmware in the emulator with
 | 10 | At start the stock replaces an invalid or never-set time with a default date (2006) before reading the counter. FW89 uses 2026-12-06 00:00 UTC (`HAL_RTC_DEFAULT_TIME`, NuttX's `CONFIG_START_*`). | el71 | Ghidra /es89/EL71 rtc_service_initialize A04F9FEC | from stock code |
 | 11 | `T14` = 0xF000 reload with `PRE` gives one `CNT` step per second: the HAL test reads 2 steps in 2.1 s of STM time on both phones. | el71, s75 | `test/hal/suites/rtc.c` in the emulator | verified (emulated) |
 | 12 | The emulator seeds `CNT` with the host's time (Unix seconds, UTC), `CON` = RUN \| PRE, `T14` reload 0xF000, `ALARM` = 0xFFFFFFFF and `CTRL` = 0 at every start and every system reset, so a time set by the firmware doesn't survive a reset there, and FW89's start always runs the 700 ms oscillator wait. | el71, s75 | `qemu/hw/arm/pmb887x/rtc.c`; `test/emu/power_test.py` | verified (emulated); emulator gap [../emu-gaps/2026-12-06-rtc-reseeded-at-reset.md](../emu-gaps/2026-12-06-rtc-reseeded-at-reset.md) |
+| 13 | **The S66 stock's first step is fact 2's:** `rtc_start_32k_osc` (A0B20114) writes `RTC_CLC` = 0x100 and `SCU_RTCIF` (SCU + 0x64) = 0xAA, reads `CTRL`, and when `RTCBAD` (0x200) is set or `PU32K` and `CLK32KEN` are not both set writes `CTRL` = 0x08 twice and stores the time (A175C010) at A847C06C; then `SCU_RTCIF` = 0. `rtc_32k_osc_elapsed` (A0B20184) returns 0 when no start was stored, else the time since it: the stock's wait before the second step, which wasn't located in the S66. | s66 | S66 Ghidra (named 2026-12-17) A0B20114-A0B20180, A0B20184-A0B201B8, literals A0B201BC-A0B201D4 | from stock code |
+| 14 | **The SGOLD keypad scanner needs the 32 kHz clock.** Owner's S66 after battery pulls (2026-12-17): `RTC_CTRL` read 0 (`CLC` 3); pressing keys changed the KP_IN levels on GPIO 0-4, but `KEYPAD_ISR` stayed 0, no keypad interrupt came and `KEYPAD_PORT` stayed all ones, with `KEYPAD_CON` 0101 and the interrupt sources set as in runs where keys worked. With `PU32K`, 700 ms, `CLK32KEN` (`CTRL` 0x0C) before the keypad's setup, every key was reported, press, release and long. That the scanner's timing comes from this clock is an inference from the result and the 10 ms units of `KEYPAD_CON`. | s66 | owner's logs `s66-keyed-old.log` (no clock), `s66-rtc.log` (DIAG a6383ea) | verified (hardware) |
+| 15 | The clock bits are on the RTC's supply: they survive while the battery is in and the stock (or FW89) once set them. Until 2026-12-17 no SGOLD build touched the RTC, so FW89's keys worked on the S66 only after a stock run. The emulator's keypad scans without the clock ([../emu-gaps/2026-12-17-keypad-without-32k.md](../emu-gaps/2026-12-17-keypad-without-32k.md)). | s66 | facts 13-14; `os/nuttx/arch/pmb887x/Make.defs` before 2026-12-17 | verified (hardware) |
 
 ## Sequence (FW89)
 
@@ -41,6 +44,10 @@ Trace names: "stock trace" is the stock EL71 firmware in the emulator with
 2. Read the time (fact 8): `CLOCK_REALTIME` starts there. A reset (facts 7 and 10) shows as state
    "reset" in `fw89 power-info`; never set since as "not-set".
 3. `clock_settime(CLOCK_REALTIME)` → `up_rtc_settime()` → fact 9.
+
+On the SGOLD (S66 and the other R65 boards) there is no `CONFIG_RTC` yet: `board_late_initialize()`
+runs steps 1's two writes with the same wait just before the keypad (facts 13-15) and prints
+`rtc: 32 kHz clock started` or `running`; the time isn't read.
 
 Every access runs with IRQs masked (about 70 µs). Nothing else in FW89 touches the RTC.
 

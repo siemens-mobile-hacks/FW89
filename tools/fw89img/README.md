@@ -158,7 +158,7 @@ All values little-endian.
 | Offset | Size | Contents |
 |---|---|---|
 | 0x00 | 4 | 0xE51FF004, `ldr pc, [pc, #-4]` |
-| 0x04 | 4 | entry address (ELF `e_entry`, normally 0xA0080100) |
+| 0x04 | 4 | entry address (ELF `e_entry`: 0xA0080110 in flash images, after the service header at 0x100; 0xA0080100 in RAM-boot images) |
 | 0x08 | 0x30 | 0xFF |
 | 0x38 | 4 | fw region start, 0xA0080000: the bootcore jumps through it to the trampoline at 0x00 |
 | 0x3C | 4 | `CJKT` |

@@ -34,7 +34,7 @@ def synthetic(board):
 
 def image():
     data = bytearray(b'\xff') * 0x70401
-    struct.pack_into('<II', data, 0, 0xe51ff004, 0xa0080100)
+    struct.pack_into('<II', data, 0, 0xe51ff004, 0xa0080110)
     struct.pack_into('<I8sBBH', data, 56, 0xa0080000, b'CJKTFW89', 1, 4, 2)
     struct.pack_into('<H8sII', data, 0x52, 0, b'132x176', len(data), 0xa0f80000)
     for i, (kind, start, size) in enumerate([
