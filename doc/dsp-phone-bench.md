@@ -51,6 +51,70 @@ There is no automatic startup or persistent setting change. A missing
 fixture or playback failure stops the suite. Earlier cases are flushed
 between plays. A partial file can still be inspected manually.
 
+## Helix comparison
+
+Run `dsp-bench helix` in Terminal with the same card to compare PacketVideo
+(auto) and Helix at the same output rate and with the same automatic FIR
+policy. The separate `helix-audio` and `helix-video` commands cover the same
+plays. The existing `all` and `quick` commands keep the DSP comparisons.
+Use the analyzer shipped with the Helix build. The raw `codec` record
+includes successful Helix frame decodes and errors. The analyzer rejects
+missing Helix activity, unexpected DSP codec activity and decode errors.
+
+| Command | Cases including idle controls | Approximate duration |
+|---|---:|---:|
+| `dsp-bench helix-audio` | 34 | 2 minutes |
+| `dsp-bench helix-video` | 18 | 3½ minutes |
+| `dsp-bench helix` | 50 | 5½ minutes |
+
+The [Siemens Helix fork](https://github.com/siemens-mobile-hacks/codec-helix/tree/1147bfa2fb7ec83609a947b1c42f180212f9517a)
+is pinned as a submodule. Initialize it with
+`git submodule update --init third_party/codec-helix` before building.
+SGOLD2 debug images link its ARMv5TE kernels and AAC Huffman lookup
+table. The optional lower-precision AAC and MP3 coefficients are off.
+Helix is available only through this test. It uses FW89's MP3 framing,
+gapless trimming and AAC-LC access units, including the ordinary video
+player's ADTS feed. No other AAC profiles are evaluated here.
+
+The audio order is auto, Helix, Helix, auto for each load. Video uses
+one auto and one Helix play per load, in that order. No DSP trace or
+offline PCM equality check runs in these suites. The two independent
+decoders can round differently. The emulator check tests duration, gaps,
+dominant frequency and minimum 20 ms tone purity on the output capture.
+A tone alone cannot establish fidelity on music. To repeat on the
+emulator, use `--suite helix-audio` and `--suite helix-video` with
+`test/emu/dsp_bench_test.py`.
+
+### Memory-timed emulator measurements
+
+Both EL71 and S75 ran the two separate suites on debug firmware from
+the working tree based on `6ebfa55` with the Helix changes committed as
+`1539037a` and `28025f30`. Each cell gives auto → Helix. Busy time is
+milliseconds per second of playback without the worker. JPEG/s is
+measured during the separate concurrent Pictures workload.
+
+| File | EL71 busy | EL71 JPEG/s | S75 busy | S75 JPEG/s |
+|---|---:|---:|---:|---:|
+| AAC 16 kHz | 304 → 292 | 19.82 → 20.66 | 313 → 279 | 20.35 → 20.34 |
+| MP3 16 kHz | 317 → 300 | 20.23 → 19.90 | 297 → 280 | 19.96 → 19.50 |
+| AAC 44.1 kHz | 377 → 351 | 18.63 → 18.80 | 358 → 334 | 18.56 → 19.24 |
+| MP3 44.1 kHz | 423 → 353 | 17.11 → 19.37 | 404 → 335 | 17.27 → 18.37 |
+
+| Video sound | EL71 UI fps | EL71 UI fps with worker | S75 UI fps | S75 UI fps with worker |
+|---|---:|---:|---:|---:|
+| AAC 16 kHz | 24.54 → 24.44 | 24.73 → 24.02 | 21.46 → 22.12 | 21.23 → 21.73 |
+| MP3 16 kHz | 24.44 → 23.85 | 23.91 → 24.10 | 19.64 → 20.48 | 18.75 → 20.21 |
+| AAC 44.1 kHz | 22.92 → 23.13 | 22.99 → 23.30 | 13.99 → 16.89 | 14.42 → 17.05 |
+| MP3 44.1 kHz | 18.12 → 23.32 | 17.87 → 23.24 | 9.72 → 15.99 | 9.39 → 16.23 |
+
+All 96 plays completed without reported underruns or tone gaps. Minimum
+purity was 0.99649. The 16 kHz AAC normal audio comparisons on both
+boards and the corresponding S75 video comparison include FIR fallback.
+Under heavy video load extra decoded frames can use the freed CPU. For
+example, S75 MP3 44.1 kHz video with the worker gained 6.84 UI fps while
+JPEG throughput fell from 0.75 to 0.60/s. Treat small changes cautiously,
+especially the single video pairs. These measurements are emulator data.
+
 ## What is being compared?
 
 All four videos share one MPEG-4 Part 2 stream at 320 × 240, 25 fps.
