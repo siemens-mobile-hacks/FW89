@@ -33,6 +33,20 @@ tests passed with the stock snapshot. Both a post-recovery snapshot
 and the assembled FW89 snapshot instead reached firmware startup or
 timed out before the probe could run. This limitation is unresolved.
 
+## S66 password loader compatibility
+
+The S66 hardware log showed an EBL acknowledgement, then `RX 1500`
+and unanswered Preloader89 HELLO requests. The probe never ran.
+The older sieflasher password boot still worked at 230400 baud in
+the emulator with the recovered FW89 snapshot and the handset's VKD.
+That loader supports flash reads but lacks the RAM upload and execute
+commands needed to launch this probe. Other VKDs may use different loaders.
+
+Do not send a flash write as a diagnostic. Even a deliberately incorrect
+checksum can match if the data changes in transit. Wait for working S66
+RAM boot. A run on another supported board with the same cable, adapter
+and startup file can serve as a control.
+
 ## Comparisons
 
 1. Run the first command on S75 with the same cable, host port, speed

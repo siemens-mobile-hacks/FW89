@@ -107,3 +107,31 @@ matched as HWID 333, CS2 and CS3 absent, with the same chip, CS0 and BC65
 in 14,795 and 14,798 us, respectively. The cable memory test reported
 7 whole MiB available to test from the 8 MiB board. See the
 [physical log summary](../spikes/sgold-bare.md#revised-kit-and-physical-s66-observations).
+
+## S66 password loader and transfer errors, 2026-12-17
+
+These observations apply to the specific S66 Test.bin traced in the
+emulator. Password boot reached the command loop on the recovered FW89
+snapshot at 230400 baud. The dispatcher at 0x20d0–0x2118 recognizes
+`A H I Q T R F C .` and ignored `W`. There is no `G` command either.
+This prevents using that loader to launch the [UART probe](../uart-probe.md).
+
+The receive loop for `F` at 0x21f4–0x2238 stores bytes starting at
+0xa8000000 and accumulates their XOR in a register as they arrive.
+The UART routine at 0x2564–0x2588 polls the receive flag, clears it
+and reads USART0_RXB. It reports no framing or overrun details. If the
+received trailer differs from the XOR, the loader sends `BB BB` and
+returns to dispatch before erase or programming. Sieflasher displays
+“Sent data CRC error” for this response. It is a one-byte XOR check
+on the incoming transfer, independent of a later flash readback.
+
+In an emulator-only fault injection on a disposable 32 MiB copy, one
+bit at byte offset 404 of the 128 KiB startup payload was changed after
+computing the trailer (0x9a). The loader rejected the transfer and
+remained responsive. The startup sector and full flash both matched
+their initial bytes. Reading 128 KiB at 0xa8000000 through the loader
+after rejection returned all zeros. The reason is unresolved, so that
+read cannot identify a damaged byte. This test establishes the rejection
+path. It cannot tell whether the physical failures involved payload
+bytes, the trailer, or a timing problem. Never repeat the fault injection
+on hardware.
