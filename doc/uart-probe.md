@@ -28,8 +28,8 @@ DEBUG=bsl,preloader89 node FW89-hw/uart-probe/probe.mjs \
 
 Use the FT232 (0403:6001). Close other serial clients. Linux needs
 Python 3, sudo and the usbmon kernel module. The runner checks the
-tty in sysfs, requests sudo authentication before boot and loads
-usbmon if necessary. Start the phone once at the BootROM prompt.
+tty in sysfs and loads usbmon if necessary. Both privileged commands
+use `sudo -n` and fail immediately if a password is required. Start the phone once at the BootROM prompt.
 Allow about 2–3 minutes. Leave the serial client running as your user.
 Keep raw serial tracing disabled. The S75 command logs boot status only.
 

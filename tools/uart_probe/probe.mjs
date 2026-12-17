@@ -295,7 +295,6 @@ async function main() {
             v.mode === 'single' && /^\/dev\/ttyUSB[0-9]+$/.test(v.device),
             'Use --board s66 --keyed or --board s75 [--keyed] with -d /dev/ttyUSBn --usbmon');
         execFileSync('python3', ['-I', '-S', join(dir, 'usbmon.py'), v.device, '--check'], { stdio: 'inherit' });
-        execFileSync('sudo', ['-v'], { stdio: 'inherit' });
         if (!existsSync('/sys/module/usbmon')) execFileSync('sudo', ['-n', 'modprobe', 'usbmon'], { stdio: 'inherit' });
     }
     const plan = v.usbmon ? usbPlan() : v.suite ? suitePlan(v.startup) : null;
