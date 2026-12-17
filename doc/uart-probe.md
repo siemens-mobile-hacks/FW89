@@ -123,6 +123,36 @@ node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
   These tests alone cannot localize an extra byte to the adapter,
   electrical link, UART or receiver software.
 
+### FT232 results and longer capture
+
+On the S66 with an FT232 cable at 230400 in FIFO mode, 9/12 trials
+passed with no framing or overrun flags in any trial. In trial 1 the
+host submitted 131072 FF bytes without a trailer. The receiver counted
+131073. This is a lower bound because the receiver stopped at capacity.
+In marked trials 2 and 11, none of the 16 marker bytes appeared in the
+capture. All three failing captures matched the CRC32 of 131073 FF
+bytes (1841809048). If insertion alone explains the marked trials,
+at least 17 extra FF bytes preceded the marker. The actual count and
+source remain unknown. All four ordinary FF controls passed.
+
+Run the following on the same FT232 cable first. For an adapter comparison
+repeat with the PL2303 at the same speed, changing the port and log name
+as needed.
+
+```sh
+node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
+  --speed 230400 --mode fifo --patterns ff-window --size 126976 --repeat 8 \
+  2>&1 | tee s66-uart-window-ft232.log
+```
+
+The host sends 126960 FF bytes and the 16-byte marker without XOR.
+The receiver accepts up to 131073 bytes and stops after one second
+of idle. A clean trial reports `extraBytes: 0` and `markerOffset: 126960`.
+Compare the shift in marker offset with the signed net byte count.
+A null offset means the complete marker was absent. If `capacityReached`
+is true the capture may be truncated. The smaller transfer also changes
+the host write length, so a clean run cannot exclude a size-specific issue.
+
 ## Comparisons
 
 1. Run the first command on S75 with the same cable, host port, speed

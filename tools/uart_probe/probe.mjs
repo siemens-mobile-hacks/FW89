@@ -39,6 +39,10 @@ function pattern(name, size, file) {
         return data.subarray(0, size);
     }
     if (name === 'ff-no-xor') return Buffer.alloc(size, 0xff);
+    if (name === 'ff-window') {
+        assert(size >= 16 && size < limit, 'ff-window requires --size between 16 and 131071');
+        return pattern('ff-marked', size, file);
+    }
     if (name === 'ff-marked') {
         assert(size >= 16, 'ff-marked needs at least 16 bytes');
         const data = Buffer.alloc(size, 0xff);
@@ -77,10 +81,12 @@ function differences(tx, rx) {
 }
 async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
     const tx = Buffer.concat([data, Buffer.from([xor(data)])]);
-    const omit = name === 'ff-no-xor';
+    const windowed = name === 'ff-window';
+    const omit = windowed || name === 'ff-no-xor';
+    const capacity = windowed ? limit : data.length;
     const reference = omit ? data : tx;
     const expected = crc(reference);
-    await port.write(command(mode === 'single' ? 2 : 1, data.length, seq));
+    await port.write(command(mode === 'single' ? 2 : 1, capacity, seq));
     assert.deepEqual(unpack(await read(port, 8)), [MAGIC, seq]);
     // Emulator regression checks exercise corruption and a lost trailer.
     const wire = Buffer.from(tx);
@@ -105,21 +111,32 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
     const [, id, count, sum, tail, fe, oe, first, peak, us, actual, check] = unpack(report);
     assert.equal(check, crc(report.subarray(0, 44)), 'Corrupt report on return path');
     assert.equal(id, seq);
-    assert(count <= tx.length);
+    assert(count <= capacity + 1);
     const match = count === reference.length && expected === actual;
     const result = { seq, name, mode, burst, gapMs: burst ? gap : 0, length: data.length,
         txMs: elapsed, rxUs: us, receivedIncludingXor: count, expectedXor: omit ? null : tx.at(-1),
         rxXor: sum, trailer: tail === 0xffffffff ? null : tail, framing: fe, overrun: oe,
         firstFlagAt: first === 0xffffffff ? null : first, fifoPeak: peak,
         expectedCRC32: expected, receivedCRC32: actual, match };
+    if (windowed) {
+        result.extraBytes = count - data.length;
+        result.capacityReached = count === capacity + 1;
+        result.markerOffset = match ? data.length - 16 : null;
+    }
     if (!match && count) {
         log({ ...result, retrieving: true });
         await port.write(command(3, count, seq));
         const rx = await read(port, count, 5000 + Math.ceil(15000 * count / speed));
         assert.equal(crc(rx), actual, 'Dump corrupted on return path or RAM changed');
         Object.assign(result, differences(reference, rx));
+        if (windowed) {
+            const at = rx.indexOf(data.subarray(-16));
+            result.markerOffset = at < 0 ? null : at;
+            result.firstNonFF = rx.findIndex(b => b !== 0xff);
+            result.last32 = rx.subarray(-32).toString('hex');
+        }
     }
-    if (omit) result.extraBytes = count - data.length;
+    if (omit && !windowed) result.extraBytes = count - data.length;
     if (fault === 'twoBits') {
         assert.equal(match, false);
         assert.equal(sum, tail);
