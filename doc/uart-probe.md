@@ -49,6 +49,33 @@ in each trial. Exit 2 means one or more checks failed. Keep the log.
   observes host requests and completions. It cannot establish physical
   USB packet boundaries, retransmissions or the FT232 UART waveform.
 
+### Physical S66 and FT232 USB capture, 2026-12-17
+
+All 12 measurement windows in `s66-usbmon.log` had exactly 126976
+bytes submitted and completed. The submission SHA-256 and CRC32 matched
+the generated pattern every time. There were no dropped events, pending
+requests, truncations, USB errors, UART overruns or framing errors.
+
+| Host write | Bulk OUT requests per trial | Clean phone trials | Extra bytes in trial order |
+| --- | --- | ---: | --- |
+| Continuous | 496 × 256 | 1/4 | 192, 0, 192, 192 |
+| 63 bytes | 2015 × 63 plus 1 × 31 | 4/4 | 0, 0, 0, 0 |
+| 64 bytes | 1984 × 64 | 2/4 | 0, 0, 64, 64 |
+
+The phone CRC32 matched the FF prefix extended by each reported excess
+and the intact end marker. The five discrepancies arose downstream of
+the host submissions observed by usbmon. A physical UART trace would
+be needed to tell whether the FT232 emitted the extra bytes or the
+receiver counted them locally. The capture does not establish a faulty
+adapter or a repeated USB packet.
+
+Together with the earlier paired 63/64-byte trial, 63-byte writes passed
+10/10 and 64-byte writes passed 6/10. These are FIFO RAM tests. The
+optional sieflasher `write --safe-write` mode (fd8d9bc) starts at 63,
+falls back to 32 and 16 on explicit transfer CRC rejection and verifies
+programmed blocks by reading back. The S66 password loader receives
+one byte at a time. Its reliability with this mode is still unmeasured.
+
 ## One-command session
 
 For a fresh S66 investigation the following command runs 22 cases on
