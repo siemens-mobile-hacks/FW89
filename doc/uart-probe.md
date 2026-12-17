@@ -16,13 +16,14 @@ node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
 ```
 
 For the S75 comparison keep the FT232 on the same USB port. With
-the S75 off, run the following instead. The standard S75 preloader
-is selected. If installed firmware starts or the preloader times out,
-stop and keep the log. The S66 and S68 keyed kits are handset-specific.
+the S75 off, use its own keyed kit. On 2026-12-17 the physical S75
+acknowledged the standard EBL upload but timed out before the probe
+started. No USB comparison was obtained. Stop if the preloader times
+out. The S66 and S68 keyed kits are handset-specific.
 
 ```sh
 DEBUG=bsl,preloader89 node FW89-hw/uart-probe/probe.mjs \
-  --board s75 -d /dev/ttyUSB2 --usbmon 2>&1 | tee s75-usbmon.log
+  --board s75 --keyed -d /dev/ttyUSB2 --usbmon 2>&1 | tee s75-usbmon-keyed.log
 ```
 
 Use the FT232 (0403:6001). Close other serial clients. Linux needs
@@ -472,7 +473,8 @@ For a hardware kit copy the runner, `usbmon.py` and the four .bin files into
 `uart-probe/` beside the kit's `bsp/`. All probe runs use the Node
 dependencies installed in `bsp/`. The only additional file for keyed
 runs is the private `bsp-keyed/boot/preloader-siemens-pmb8875.bin`
-(S66) or `bsp-keyed-s68/boot/preloader-siemens-pmb8876.bin` (S68).
+(S66), `bsp-keyed-s68/boot/preloader-siemens-pmb8876.bin` (S68) or
+`bsp-keyed-s75/boot/preloader-siemens-pmb8876.bin` (S75).
 In `uart-probe/` run
 `sha256sum *.bin probe.mjs usbmon.py > SHA256SUMS`. The runner checks the selected
 payload against the manifest before opening the device.

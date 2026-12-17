@@ -271,12 +271,12 @@ async function main() {
     assert(bursts.every(n => Number.isInteger(n) && (n === 0 || (n >= 16 && n <= limit))));
     assert(['fifo', 'single'].includes(v.mode));
     const names = v.patterns?.split(',') ?? ['ff', '00', '55', 'aa', 'random', ...(v.startup ? ['startup'] : [])];
-    assert(!v.keyed || (kit && ['s66', 's68'].includes(v.board)), '--keyed requires an S66 or S68 hardware kit');
+    const keyedDir = { s66: 'bsp-keyed', s68: 'bsp-keyed-s68', s75: 'bsp-keyed-s75' }[v.board];
+    assert(!v.keyed || (kit && keyedDir), '--keyed requires an S66, S68 or S75 hardware kit');
     const host = join(dir, kit ? '../bsp/host' : '../../third_party/bsp/host');
     const cpu = v.board === 's66' ? 'pmb8875' : 'pmb8876';
     let keyedCode;
     if (v.keyed) {
-        const keyedDir = v.board === 's68' ? 'bsp-keyed-s68' : 'bsp-keyed';
         const file = 'preloader-siemens-' + cpu + '.bin';
         keyedCode = readFileSync(join(dir, '..', keyedDir, 'boot', file));
         const standard = readFileSync(join(host, '../boot', file));
@@ -293,7 +293,7 @@ async function main() {
         assert(supported && !v.suite && !v.startup && !v.patterns && !v.selftest &&
             speed === 230400 && size === limit && repeat === 1 && v.bursts === '0' && gap === 4 &&
             v.mode === 'single' && /^\/dev\/ttyUSB[0-9]+$/.test(v.device),
-            'Use --board s66 --keyed or --board s75 with -d /dev/ttyUSBn --usbmon');
+            'Use --board s66 --keyed or --board s75 [--keyed] with -d /dev/ttyUSBn --usbmon');
         execFileSync('python3', ['-I', '-S', join(dir, 'usbmon.py'), v.device, '--check'], { stdio: 'inherit' });
         execFileSync('sudo', ['-v'], { stdio: 'inherit' });
         if (!existsSync('/sys/module/usbmon')) execFileSync('sudo', ['-n', 'modprobe', 'usbmon'], { stdio: 'inherit' });
