@@ -115,6 +115,9 @@ R65 = {
     'sk65': (0, 15, 0x0200),
 }
 SGOLD_ANY_TYPE = 0xFF
+# The R65 boards whose stock drives an RS-MMC slot through the S1D13716's card controller, the
+# full image's boards (doc/hw/sgold-s66-card.md: the S66 stock, and the same routines in the S65's).
+R65_CARD = ('s66', 's65')
 # Every SGOLD stock switches VBOOST with the PMIC's own step-up (doc/hw/backlight.md fact 3);
 # the start-up PWM level FW89 uses, at or below each stock's (fact 5).
 R65_LIGHT_LEVEL = {'m75': 0x20}
@@ -186,7 +189,8 @@ def r65_board(name):
 
 def r65_files(out, *, shell, full=False):
     """Generate the read-only R65 diagnostic. Only S66 uses the NSH pilot."""
-    boards = [r65_board(n) for n in (R65 if shell and not full else ['s66'])]
+    names = R65 if shell and not full else R65_CARD if full else ['s66']
+    boards = [r65_board(n) for n in names]
     if any(b.mobile_type is not None and b.mobile_type not in range(32) for b in boards):
         raise BoardError('R65 mobile type out of range')
     image = emit.Image(boards, images()[0], 'r65' if shell and not full else 's66', diagnostic=True)
@@ -225,7 +229,7 @@ def r65_files(out, *, shell, full=False):
         'const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {',
     ]
     for b in boards:
-        tables += emit.r65_descriptor(b, card=full and b.name == 's66')
+        tables += emit.r65_descriptor(b, card=full and b.name in R65_CARD)
     tables += ['};', '', emit.accessors()]
     output = {
         'board.h': emit.board_h(image, ROOT, diagnostic=True) +

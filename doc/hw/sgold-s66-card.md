@@ -227,6 +227,22 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     references, and no pointer to them was found. The S66 stock drives MMC
     only.
 
+### S65
+
+35. The S65 runs the same card driver. `tools/re/locate.py` finds each
+    routine above in an S65 stock dump at another address, most halfwords
+    equal (the rest are branch offsets and pool addresses): the register
+    read and write (fact 1, 2), `mmc_card_present`, `mmc_start_code` (all
+    halfwords equal), `mmc_bridge_init`, `mmc_cmd`, `mmc_read`,
+    `mmc_bridge_irq` and `mmc_init_sm` (432 of 466). Its strings "MMC Init
+    CMD1 try counter over" and "Cmd %x Status" are there too.
+36. A trace of that S65 stock in the emulator (`--device siemens-s65`, no
+    card) shows what fact 32 and the no-card trace below show for the S66:
+    CMD0 with start code 40 at 3.75 s, then CMD13 with 00010000 and start
+    code 60 at 4.78 s.
+37. The BSP's S66 board file extends the S65's and changes only the band
+    strap (HWID 333 against 323); both stocks need mobile type 6.
+
 ## Owner hardware log
 
 The first owner build (RAM boot, `fw89-s66-card-ro-906d85ca`) logged:
@@ -242,7 +258,8 @@ after every command to tell these apart.
 ## FW89 driver
 
 `hal/src/mmci/s1d13716_mmc.c` implements [hal/mmci.h](../../hal/include/hal/mmci.h)
-for the S66 full build. It's built with platform/sd and the vfat card
+for the SGOLD full build, whose boards are the S66 and the S65 (boardgen's
+`R65_CARD`, facts 35–37); the bootcore's model string tells them apart. It's built with platform/sd and the vfat card
 (`configs/common/card.defconfig`). The board gets `.has_card` from boardgen
 and storaged mounts /card. Differences from the stock:
 
@@ -300,7 +317,8 @@ and the mount.
   do, and what the wake's unidentified calls (fact 6) do.
 * Which 6106 bit means timeout and which means CRC error.
 * Which PMB8875 pin the bridge interrupt reaches.
-* Whether the S66 slot is wired as on the S65 schematic.
+* Whether the S66 slot is wired as on the S65 schematic (the owner says
+  the two phones' hardware is the same).
 * Whether DIF_RB returns the bridge's data with FW89's DIF set-up. The
   first owner log answers this one: it prints register 0000.
 

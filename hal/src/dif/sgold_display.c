@@ -224,7 +224,7 @@ bool hal_sgold_display_init(void) {
 	if (wide) {
 		if (!bridge_word(false, 0) || !bridge_word(true, 0x14) || !bridge_word(true, 0x1600))
 			return false;
-		bridge_up = fw89_board_is(FW89_PHONE_S66);
+		bridge_up = fw89_board()->has_card;
 	} else if (!bridge_word(false, 0x40) || !bridge_word(true, 0x4c) ||
 	           !bridge_word(true, 0) || !bridge_word(false, 0x80) || !bridge_word(true, 3)) {
 		return false;
