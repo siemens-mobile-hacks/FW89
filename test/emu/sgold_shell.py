@@ -158,6 +158,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         require(f'ram={ram}M' in log, 'unexpected SDRAM')
         require('FIQ selftest OK' in log and 'diagnostic, no flash writer' in log, 'wrong build')
         require(f'sgold: display {panel} 132x176' in log, 'incorrect panel')
+        require(re.search(r'rtc: 32 kHz clock (started|running)', log), 'RTC 32 kHz clock not started')
         # The stock's path on every model (doc/hw/backlight.md facts 3-5): ID, master, VBOOST_EN.
         pmic_id, master = (0x94, 0x38) if sirius else (0xFC, 0x20)
         level = 0x20 if profile == 'm75' else 0x40
