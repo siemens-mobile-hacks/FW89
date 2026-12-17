@@ -12,7 +12,7 @@ afterwards, one handset at a time. This page is the procedure that avoids it.
 | Clean stock dumps, every supported phone | `/workspace/fullflashes/clean-fullflashes` (`FW89_STOCK_DUMPS`) |
 | The owner's own dumps | `/workspace/fullflashes-untracked` |
 | Ghidra projects, one per phone | `/workspace/ghidra-projects/<PHONE>` (prepared as in `/workspace/ghidra-load/README.md`, steps 1-10, then auto-analysis) |
-| Raw-byte tools | `tools/re/` (`dis.sh`, `arm_xref.py`, `stock_hwid.py`) |
+| Raw-byte tools | `tools/re/` (`dis.sh`, `arm_xref.py`, `stock_hwid.py`, `stock_bootsvc.py`) |
 | Headless Ghidra | `tools/re/ghidra_facts.sh` (read only), `tools/re/ghidra_rename.sh` (names and saves) |
 
 ## Per topic: find, extract, check
@@ -37,6 +37,7 @@ board data before anything is flashed.
 | Hardware check (straps, mobile type, stock ID) | `tools/re/stock_hwid.py` | boardgen `R65` | SGOLD checked; SGOLD2 reported ([hw/sgold-hwid.md](hw/sgold-hwid.md)) |
 | Flash chips the stock supports | `tools/re/stock_flash.py` | overlay `[detect] flash`, boardgen dies | every dump checked; boards by layout and command set ([hw/flash-chips.md](hw/flash-chips.md)) |
 | Backlight path (which switch starts VBOOST, master, PWM order) | `tools/re/stock_light.py` (trace-based: the EL71/E71 choice is initialised data, [hw/backlight.md](hw/backlight.md) fact 2) | overlay `[light]`, boardgen R65 boards | checked on every stock that reaches light-on in the emulator |
+| Bootcore service hook (header address, boot key in EELITE) | `tools/re/stock_bootsvc.py` | `FW89_HOOK` in the tool, kept in step with `platform/power/bootsvc.c` and its placement | SGOLD checked (header 0xA0080100, EELITE 0xA0FE0000 or 0xA0020000); EL71/E71 checked (0xA008FE00); S75 (0xA0080100) and S68 (0xA008FE00) reported: FW89's 132x176 SGOLD2 image has no hook ([hw/uart-boot.md](hw/uart-boot.md) facts 20-28) |
 
 ## Running it
 

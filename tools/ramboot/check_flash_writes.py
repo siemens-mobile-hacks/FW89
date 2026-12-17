@@ -425,7 +425,7 @@ def check(elf, *, sgold_flash=False, s66_full=False, s66_ram=False):
             if not all(g in names for g in GUARD):
                 errors.append('expected guarded S66 filesystem writer')
             entry = addresses_of(elf, ('__start', 'fw89_sgold_storage'))
-            if entry.get('__start') != 0xA0080100 or 'fw89_sgold_storage' not in entry:
+            if entry.get('__start') != 0xA0080110 or 'fw89_sgold_storage' not in entry:
                 errors.append('expected S66 stock-boot application')
         else:
             errors += [f'{name}: storage access forbidden in SGOLD diagnostic' for name in names

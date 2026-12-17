@@ -3136,6 +3136,13 @@ The bootcore still checks the key against its own HASH, so the hook can open
 nothing that the phone's own key would not. Drivers carrying a phone's key are
 private and are not distributed. The S75 and S68 bootcores remain unchecked.
 
+*Amendment, 2026-12-17: every flash image.* The SGOLD and S75 bootcores read the header at
+0xA0080100, the EL71, E71 and S68 ones at 0xA008FE00 ([uart-boot](hw/uart-boot.md) facts 29-31,
+`tools/re/stock_bootsvc.py --check` over every stock). Every flash image now carries the header
+at offset 0x100 and the SGOLD2 images also at 0xFE00; FW89's entry moves to 0xA0080110 behind it.
+The hook looks for the key in each EELITE location of its image's phones. The owner's S66 had
+locked out every keyless loader after its FW89 install.
+
 ## D96. Erase drives on every installed image
 
 Settings → Storage → Erase drives, until now only on the installed S66, is on

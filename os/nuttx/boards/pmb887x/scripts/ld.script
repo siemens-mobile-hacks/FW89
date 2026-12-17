@@ -5,7 +5,8 @@
  *
  * - .text runs in place from the fw region at 0xA0080000, the same on every phone. Its first
  *   0x100 bytes are only reserved: fw89img mkimage writes the trampoline, the 0x38 pointer,
- *   "CJKT" and the FW89 header there. hal/src/boot/head.S's __start is at 0xA0080100.
+ *   "CJKT" and the FW89 header there. hal/src/boot/head.S's __start is at 0xA0080110 in flash
+ *   images, after the bootcore's service header at 0x100, and at 0x100 in RAM-boot images.
  * - SRAM: the L1 page table (16 KiB aligned), the vector page, the coarse tables, .ramfunc
  *   (copied by hal_boot_early()), .sram_noinit, and the boot stack at the top.
  * - .data, .bss, the idle stack (CONFIG_IDLETHREAD_STACKSIZE after .bss) and the heap in SDRAM.
@@ -98,9 +99,22 @@ MEMORY
 	sdram (rwx) : ORIGIN = CONFIG_RAM_START, LENGTH = CONFIG_RAM_SIZE
 }
 
+/*
+ * Flash images: the SGOLD and S75 bootcores read the service hook's header at 0xA0080100
+ * (doc/hw/uart-boot.md facts 29-31), so __start follows it at 0xA0080110. The hook and the EELITE
+ * parser it calls stay in the image's first erase block with it (platform/power/bootsvc.c).
+ */
+#define SGOLD_BOOTSVC \
+		. = 0x100; \
+		KEEP(*(.fw89.bootsvc)) \
+		. = 0x110; \
+		KEEP(*(.head)) \
+		*libarch.a:bootsvc.o(.text .text.* .rodata .rodata.*) \
+		*libarch.a:eelite.o(.text .text.* .rodata .rodata.*)
+
 OUTPUT_ARCH(arm)
 ENTRY(__start)
-#if !defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_FULL)
+#ifndef CONFIG_FW89_RAMBOOT
 EXTERN(fw89_bootsvc)
 #endif
 
@@ -110,11 +124,14 @@ SECTIONS
 {
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 	.entry : {
-		. = 0x100;
-		KEEP(*(.head))
+		SGOLD_BOOTSVC
 	} > boot
 	.text : {
 		_stext = ABSOLUTE(.);
+#elif !defined(CONFIG_FW89_RAMBOOT)
+	.text : {
+		_stext = ABSOLUTE(.);
+		SGOLD_BOOTSVC
 #else
 	.text : {
 		_stext = ABSOLUTE(.);
@@ -143,17 +160,14 @@ SECTIONS
 		*libgcc.a:_aeabi_uldivmod.o(.text .text.*)
 		*libgcc.a:_udivmoddi4.o(.text .text.*)
 		*libgcc.a:_clzdi2.o(.text .text.*)
-#if !defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_FULL)
+#if !defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 		/*
-		 * The bootcore's service hook and all it calls stay in the first erase block, which the
-		 * flasher kit writes first (platform/power/bootsvc.c). Its header must be at 0xA008FE00
-		 * (doc/hw/uart-boot.md fact 22): the code above has to end before it, or the link fails.
-		 * Images without the hook leave zeros there, which the bootcore ignores.
+		 * The second copy of the service header, for the EL71, E71 and S68 bootcores, which read
+		 * it at 0xA008FE00 (doc/hw/uart-boot.md facts 22, 29): the code above has to end before
+		 * it, or the link fails. The hook itself is placed with the first copy (SGOLD_BOOTSVC).
 		 */
-		*libarch.a:bootsvc.o(.text .text.* .rodata .rodata.*)
-		*libarch.a:eelite.o(.text .text.* .rodata .rodata.*)
 		. = 0xFE00;
-		KEEP(*(.fw89.bootsvc))
+		KEEP(*(.fw89.bootsvc_fe00))
 #endif
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 		/* fw89_rom_mount registers the paged MIDP data from the start-up thread. */

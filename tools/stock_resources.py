@@ -65,7 +65,7 @@ def check_base(board, base, m):
 
 def check_image(img, m):
     require(SLOT < len(img) <= STOCK - ENTRY, 'invalid firmware image size')
-    require(img[:8] == struct.pack('<II', 0xe51ff004, BASE + ENTRY + 256) and
+    require(img[:8] == struct.pack('<II', 0xe51ff004, BASE + ENTRY + 0x110) and
             img[56:69] == struct.pack('<I', BASE + ENTRY) + b'CJKT' + b'FW89\x01',
             'expected an installed FW89 image with the flash entry point')
     shared = m.get('image')
