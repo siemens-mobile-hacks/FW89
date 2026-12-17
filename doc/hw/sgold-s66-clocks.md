@@ -92,7 +92,10 @@ cannot establish the speed of foreground work.
   controller 1, 16-bit port), BUSAP1 F0000108 = 0. Both controllers
   retain SDRMCON = 20D52070, SDRMOD = 23 (burst 8, CAS 2) and
   SDRMREF = 0A19. Run B confirmed both sets at F0000050/58,
-  F0000060/68 and F0000040/48. No later SDRAM timing writes accompanied
+  F0000060/68 and F0000040/48. This is the emulator's branch of the
+  stock's size probe: on the phone the second pass gets SDRMCON1 =
+  208D1070 and CS1 = A8000041 ([sgold-startup.md](sgold-startup.md)
+  fact 5). No later SDRAM timing writes accompanied
   the CPU clock changes. Only 8 MiB are physically present.
 - The BSP cable preloader instead uses controller 0, CAS 3, a refresh
   count of 6 and conservative timings (`loaders/preloader/src/sdram.c`).
@@ -146,7 +149,7 @@ The S66 flash code's cold SDRAM setup would reinitialize live storage.
 
 | Field | Cable, retained | Stock cold setup |
 | --- | --- | --- |
-| SDRMCON | 0087CFFF in the emulator | 20D52070 |
+| SDRMCON | 0087CFFF in the emulator | 20D52070 in the emulator, 208D1070 on the phone |
 | CRAS / CRP / CRCD | 15 / 3 / 3 | 0 / 0 / 0 |
 | CRFSH / CRSC / CRC during initialization | 15 / 3 / 7 | 7 / 0 / 5 |
 | Burst length / CAS | 8 / 3 | 8 / 2 |

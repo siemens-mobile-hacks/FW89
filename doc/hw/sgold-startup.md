@@ -34,16 +34,83 @@ models the bus and timers but cannot qualify physical SDRAM timing.
    further peripherals. AHB is on the 104 MHz PLL, FPI1 on PLL/2, FPI2 on
    the oscillator. The stock DMA controller is still idle here. A1130954
    first enables DMAC_CONFIG at F3000030 around 0.65 s.
-5. The first SDRAM pass programs EBU_CON F0000010 to 05000000, CS1 and its
-   disabled CS5 view at A8000030 (F0000088/A8), BUSCON1/5 at F00000C8/E8
-   first 30000000 then 30420200, BUSCON1 finally 30720200. BUSAP1 is zero.
-   Enabling CS1 gives A8000031. SDRMOD0 F0000060 gets 23 and SDRMCON0
-   F0000050 gets 20D52070. Stock repeats the final bus settings, controller
-   and mode before writing 05000000 and SDRMREF0 F0000040 = 0A19. A second
-   pass uses controller 1 (registers +8), BUSCON1 = 40720200 and refresh
-   0A19 at F0000048. Stock PCs A082D3CC, A082D664, A082D688, 00087020,
-   00087148 with callers A0832334–A08323E0. The 16 MiB window covers only
-   8 MiB of physical memory. Limit all accesses to A8000000–A87FFFFF.
+5. SDRAM: the stock sets CS1 up twice, with a size probe in between, and
+   picks the second setup by the probe's result. Corrected 2026-12-17 from
+   the Ghidra project S66 (`s66.bin`; the names below are saved there). The
+   emulator trace above showed only the probe's "16 MiB" branch; the first
+   FW89 flash build copied that trace and failed on the owner's S66.
+   1. The startup routine at A0837DE4 copies flash A00948E4–A0095347 to SRAM
+      00087000–00087A63 (A0837DF4–A0837E0C), then calls
+      `ebu_init_probe_sdram` (A082C37C) from A0837E34 and
+      `ebu_init_final_call` (A082C53C) from A0837E40, which calls
+      `ebu_init_final` (A0831DB0). The SRAM helpers below are named at
+      their flash source (SRAM address − 00087000 + A00948E4).
+   2. Both passes go through `ebu_configure_chip_selects` (A082C740), which
+      looks up the CS descriptor's type byte in a 12-entry driver table at
+      A0838F14 (`ebu_find_device_driver`, A082C56C). SDRAM types 80, 81 and
+      82 use kind 3, `ebu_configure_sdram` (A08322E4), with operation tables
+      at A0839B24, A0839B34 and A0839B2C: a geometry function and a
+      timing-set function each.
+   3. The provisional pass (A082C37C, mode 2) takes CS1's descriptor from
+      A0838F94: type 82, base A8000000, 24 address bits (16 MiB).
+   4. The geometry functions store a fixed answer, no measurement:
+      `sdram_type80_geometry` (A083205C) and `sdram_type82_geometry`
+      (A0832120) give SDRMCON geometry 00D02000 (AWIDTH 2, PAGEM 2, BANKM 3,
+      literals A083208C and A083214C); `sdram_type81_geometry` (A0832208)
+      gives 00881000 (AWIDTH 1, PAGEM 1, BANKM 2, literal A0832238). All give
+      SDRMOD burst 3 (8 words); type 80 also sets SDRMOD bit 31.
+   5. The timing sets of types 81 and 82 for mode 2 are the same
+      (`sdram_type81_timing_mode2` A0832178, `sdram_type82_timing_mode2`
+      A0832090): SDRMCON timing 20050070 (CRAS 0, CRFSH 7, CRSC 0, CRP 0,
+      CRCD 0, CRC 5, bit 29), SDRMOD CAS 2 (20), BUSCON bits 00300000,
+      SDRMREF 19, EBU_CON bits 24–26 = 5. The type 80 sets differ
+      (A0831FB4). Both passes use mode 2: the final pass's mode is the low
+      byte of the word at A083A9E8.
+   6. `ebu_set_sdrmod_sdrmcon` (A082D6E8) writes SDRMOD = (geometry burst
+      & 801F0007) | (timing & 70), waits for SDRSTAT bit 1 to clear, then
+      SDRMCON = (timing & F007CFFF) | (geometry & 01F83000), under the
+      write mask F1FFFFFF (literals A082D78C–A082D7A0). Type 82 thus gives
+      20D52070 and type 81 208D1070.
+   7. `ebu_set_addrsel` (A082D61C) writes CS1 and CS5 = base | ((1B − address
+      bits) << 4), keeping each one's enable bit: 24 bits give A8000030,
+      23 bits A8000040 (CS1 enabled: A8000041).
+   8. `ebu_set_sdrmref_sram_src` (A0095280, SRAM 0008799C) writes only
+      SDRMREF bits 0–8 (mask 1FF at A0094A00), hence 0A19 in the emulator,
+      whose SDRMREF reads back the self-refresh status bits 9 and 11.
+      `ebu_set_con_sdram_sram_src` (A0094A08, SRAM 00087124) writes EBU_CON
+      bits 24–26. `ebu_sdram_timing_set_sram_src` (A00950C8, SRAM 000877E4)
+      selects the timing set by mode.
+   9. The probe, `ebu_sdram_size_probe` (A082C344, called from A082C3EC
+      after the provisional pass): halfword 5555 to the CS1 base A8000000,
+      halfword CAFE to base + 200, then one read of the base. The flag byte
+      at SRAM 00081490 is set to 1 when it reads 5555 and to 0 otherwise.
+      It writes only these two halfwords, with no retry and no wider scan.
+   10. `ebu_sdram_type_from_probe` (A082C608, called from A0831DB0) turns the
+       flag into CS1's final descriptor: 1 gives type 82 with 24 address bits
+       (16 MiB), 0 gives type 81 with 23 address bits (8 MiB).
+   11. On the owner's S66 the part has fewer column bits than AWIDTH 2: with
+       20D52070 the word read at A8000000 is the one written at A8000200
+       (diagnostic of 2026-12-17). The probe therefore reads CAFE, and the
+       stock ends with type 81: SDRMCON 208D1070, SDRMOD 23, SDRMREF 19 (low
+       bits), ADDRSEL1 A8000041. A FW89 build with SDRMCON 208D1070 on both
+       controllers copied .sdram_text with 0 words different and booted fully
+       on that phone (2026-12-17). In pmb887x-emu, whose SDRAM never folds an
+       address, the probe reads 5555 and the stock keeps type 82, which is
+       what the 2026-12-13 trace recorded
+       ([emu gap](../emu-gaps/2026-12-17-sdram-geometry-never-aliases.md)).
+   12. As traced: the provisional pass uses controller 0 (BUSCON1 30720200,
+       AGEN 3) and the final one controller 1 (BUSCON1 40720200, AGEN 4);
+       controller 0 keeps the provisional values. Each pass writes EBU_CON
+       05000000, CS1/CS5 disabled, BUSCON1/5 30000000 then 30420200 (CS5)
+       and 30720200 (CS1), BUSAP1 0, CS1 enabled, SDRMOD, SDRMCON, the bus
+       settings and SDRMCON again, SDRMOD again, EBU_CON 05000000 and
+       SDRMREF. Stock PCs A082D3CC, A082D664, A082D688, 00087020, 00087148.
+   13. FW89's flash boot (`hal_sgold_start`, hal/src/boot/ebu.c) does the
+       same: the type 82 pass on controller 0, the probe's two writes and
+       read, then the probe's type on controller 1. Its timing fields
+       (20050070, SDRMOD 23, SDRMREF 19) are the stock's mode-2 values, so a
+       slow start does not come from them. The cable (RAM) boot keeps the bsp
+       preloader's own setup (fact 6), which uses the slowest timing fields.
    The shared diagnostic leaves NOR asynchronous and write protected.
    The stock alias sequence F00000E0/F0000120/F00000A0 = 80520637/FFFFFFFF/
    A0000011 then F0000080 = A0000010 at 00087148 and 00087020 matches the

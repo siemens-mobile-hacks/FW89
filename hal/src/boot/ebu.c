@@ -37,6 +37,7 @@
 #include <pmb887x.h>
 
 #include "boot-internal.h"
+#include "s66_sdram.h"
 
 /* CS0 as the bootcore leaves it: 0xA0000000, 64 MiB (boot-handover.md fact 18), disabled. */
 #define BOOT_WINDOW 0xA0000010u
@@ -715,36 +716,42 @@ static HAL_ALWAYS_INLINE void set_mode(unsigned bank) {
 		;
 }
 
-/* Stock's two controller passes. The address decoder spans 16 MiB but only 8 MiB exist. */
-static HAL_ALWAYS_INLINE void sdram(unsigned bank) {
+/* One of the stock's controller passes. */
+static HAL_ALWAYS_INLINE void sdram(unsigned bank, struct s66_sdram type) {
 	uint32_t bus = bank ? 0x40000000 : 0x30000000;
 	EBU_BUSCON(1) = bus;
 	EBU_BUSCON(5) = bus;
 	EBU_CON = 0x05000000;
-	EBU_ADDRSEL(1) = 0xA8000030;
-	EBU_ADDRSEL(5) = 0xA8000030;
+	EBU_ADDRSEL(1) = type.addrsel;
+	EBU_ADDRSEL(5) = type.addrsel;
 	EBU_BUSCON(5) = bus | 0x420200;
 	EBU_BUSCON(1) = bus | 0x720200;
 	EBU_BUSAP(1) = 0;
-	EBU_ADDRSEL(1) = 0xA8000031;
+	EBU_ADDRSEL(1) = type.addrsel | ENABLE;
 	set_mode(bank);
-	EBU_SDRMCON(bank) = 0x20D52070;
+	EBU_SDRMCON(bank) = type.sdrmcon;
 	EBU_BUSCON(1) = bus | 0x720200;
 	EBU_BUSAP(1) = 0;
-	EBU_SDRMCON(bank) = 0x20D52070;
+	EBU_SDRMCON(bank) = type.sdrmcon;
 	set_mode(bank);
 	EBU_CON = 0x05000000;
 	EBU_SDRMREF(bank) = 0x19;
 }
 
+/* Controller 0 with the 16 MiB type for the stock's probe, then controller 1 with the type the
+ * probe found. Nothing in SDRAM is live yet. */
 HAL_RAMFUNC void hal_sgold_start(void) {
+	volatile uint16_t *sdram_base = (volatile uint16_t *)HAL_SDRAM_BASE;
+
 	/* Keep flash on the slow, write-protected alias while changing the bus clock. */
 	EBU_BUSCON(4) = 0x80520637;
 	EBU_BUSAP(4) = 0xFFFFFFFF;
 	EBU_ADDRSEL(4) = 0xA0000011;
 	EBU_ADDRSEL(0) = 0xA0000010;
 	hal_sgold_clocks();
-	sdram(0);
-	sdram(1);
+	sdram(0, s66_sdram_type(S66_PROBE_NEAR));
+	sdram_base[0] = S66_PROBE_NEAR;
+	sdram_base[S66_PROBE_FAR_AT / 2] = S66_PROBE_FAR;
+	sdram(1, s66_sdram_type(sdram_base[0]));
 }
 #endif
