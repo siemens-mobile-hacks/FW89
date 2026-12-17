@@ -204,16 +204,29 @@ multiples of 64, but no numbered block repeated. The control contains
 no unique block identifiers. These results cannot establish USB packet
 duplication or assign the extra bytes to a particular component.
 
-Repeat on the PL2303 using its actual device path. Keep the same S66,
-host USB port, speed, receiver mode, size and pattern order. Record any
-cable or wiring differences. A boot or handshake failure gives no
-payload comparison.
+### S68 with PL2303
+
+The FT232 cable used on the S66 does not fit this S68. This comparison
+changes both the adapter and handset. On 2026-12-17 the standard S68
+preloader upload received an ACK on PMB8876 followed by `RX 1500` and
+five unanswered HELLO requests. Installed FW89 started. No speed change
+or pattern transfer occurred. The trace alone does not establish why.
+
+Use the handset-specific S68 kit with the service cable and no charger.
+Observe the [charging hold](hw/charging-overvoltage.md). Keep the private
+kit out of source control and do not reuse it on another handset.
 
 ```sh
-node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
-  --speed 230400 --mode fifo --patterns ff-blocks,ff-window \
-  --size 126976 --repeat 6 2>&1 | tee s66-uart-blocks-pl2303.log
+DEBUG='bsl*,preloader89*' node FW89-hw/uart-probe/probe.mjs \
+  --board s68 --keyed -d /dev/ttyUSB3 --speed 230400 --mode fifo \
+  --patterns ff-blocks,ff-window --size 126976 --repeat 6 \
+  2>&1 | tee s68-uart-blocks-pl2303-keyed.log
 ```
+
+The keyed runner passed one round of both patterns on the standard S68
+emulator fixture with unchanged flash. A separate FW89 image with
+synthetic identity timed out at the preloader. Neither fixture validates
+this handset's credentials. Stop if installed FW89 starts again.
 
 ## Comparisons
 
@@ -277,9 +290,9 @@ From FW89 with the project's ARM toolchain and BSP dependencies installed,
 run `sh tools/uart_probe/build.sh`. The runner can also be used from
 `tools/uart_probe/probe.mjs` with the binaries in `build/uart-probe`.
 For a hardware kit copy the runner and the four .bin files into
-`uart-probe/` beside the kit's `bsp/`. The S66 option also needs
-the user's existing `bsp-keyed/` with dependencies installed alongside
-`bsp/`. In `uart-probe/` run
+`uart-probe/` beside the kit's `bsp/`. Keyed kits also need the private
+`bsp-keyed/` (S66) or `bsp-keyed-s68/` (S68) with dependencies installed
+alongside `bsp/`. In `uart-probe/` run
 `sha256sum *.bin probe.mjs > SHA256SUMS`. The runner checks the selected
 payload against the manifest before opening the device.
 

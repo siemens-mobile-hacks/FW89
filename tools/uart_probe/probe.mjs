@@ -194,12 +194,17 @@ async function main() {
     assert(bursts.every(n => Number.isInteger(n) && (n === 0 || (n >= 16 && n <= limit))));
     assert(['fifo', 'single'].includes(v.mode));
     const names = v.patterns?.split(',') ?? ['ff', '00', '55', 'aa', 'random', ...(v.startup ? ['startup'] : [])];
-    assert(!v.keyed || (kit && v.board === 's66'), '--keyed requires the S66 hardware kit');
-    const host = join(dir, v.keyed ? '../bsp-keyed/host' : kit ? '../bsp/host' : '../../third_party/bsp/host');
+    assert(!v.keyed || (kit && ['s66', 's68'].includes(v.board)), '--keyed requires an S66 or S68 hardware kit');
+    const keyedDir = v.board === 's68' ? 'bsp-keyed-s68' : 'bsp-keyed';
+    const host = join(dir, v.keyed ? '../' + keyedDir + '/host' : kit ? '../bsp/host' : '../../third_party/bsp/host');
     if (v.keyed) {
-        assert(existsSync(join(host, '../boot/preloader-siemens-pmb8875.bin')), 'Missing S66 keyed preloader');
+        const cpu = v.board === 's68' ? 'pmb8876' : 'pmb8875';
+        const file = '../boot/preloader-siemens-' + cpu + '.bin';
+        assert(existsSync(join(host, file)), 'Missing keyed preloader in ' + keyedDir);
+        assert(!readFileSync(join(host, file)).equals(readFileSync(join(dir, '../bsp/host', file))),
+            'Keyed preloader is identical to the standard one');
         assert(existsSync(join(host, 'node_modules/tsx/dist/esm/api/index.mjs')),
-            'Install dependencies in bsp-keyed with pnpm install --frozen-lockfile');
+            'Install dependencies in ' + keyedDir + ' with pnpm install --frozen-lockfile');
     }
     const tests = names.map(name => [name, pattern(name, size, v.startup)]);
     const payloadPath = join(images, v.board + '.bin');
