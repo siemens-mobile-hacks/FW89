@@ -72,18 +72,20 @@ def parse(text):
     return header, cases, done
 
 
-def modes(kind, clip):
+def modes(kind, clip, helix=False):
+    if helix:
+        return 'auto', 'helix'
     return ('arm', 'auto') if kind == 'video' and clip.endswith('16') else ('auto', 'dsp')
 
 
-def measure(case):
+def measure(case, helix=False):
     meta, cpu, codec, pcm = (case[k] for k in ('case', 'cpu', 'codec', 'pcm'))
     kind, clip, mode, load = (meta[k] for k in ('kind', 'clip', 'mode', 'load'))
     if kind not in ('idle', 'audio', 'video') or load not in ('normal', 'pictures', 'trace'):
         raise ValueError(f'unknown case {meta}')
     if clip not in (('none',) if kind == 'idle' else ('a16', 'm16', 'a44', 'm44')):
         raise ValueError(f'unknown clip {clip}')
-    if mode not in ('arm', 'auto', 'dsp'):
+    if mode not in (('auto', 'helix') if helix else ('arm', 'auto', 'dsp')):
         raise ValueError(f'unknown mode {mode}')
     bad = []
     wall, mhz = cpu['wall_us'], cpu['start_mhz']
@@ -155,7 +157,14 @@ def measure(case):
     fallback = {k: codec[k + '_fallback'] for k in ('fir', 'mp3', 'aac') if codec[k + '_fallback']}
     if mode == 'arm' and work:
         bad.append('unexpected-offload')
-    if kind != 'idle' and mode == modes(kind, clip)[1]:
+    if helix:
+        count = codec.get('helix', 0)
+        if codec.get('helix_errors', 0):
+            bad.append('helix-errors')
+        if (mode == 'helix') != bool(count) or any(k in work for k in ('aac', 'mp3', 'fft')):
+            bad.append('decoder-selection')
+        details += f' helix-frames={count}'
+    elif kind != 'idle' and mode == modes(kind, clip)[1]:
         target = ('fir',) if mode == 'auto' else ('aac', 'fft') if clip.startswith('a') else ('mp3',)
         if not any(k in work for k in target):
             bad.append('no-target-work')
@@ -172,7 +181,8 @@ def measure(case):
 
 def summarize(text):
     header, cases, done = parse(text)
-    rows = [measure(c) for c in cases]
+    helix = header.get('suite') in ('helix', 'helix-audio', 'helix-video')
+    rows = [measure(c, helix) for c in cases]
     output = [' '.join(f'{k}={v}' for k, v in header.items()) + f' done={done}']
     idle = defaultdict(list)
     for (kind, _, load, _), mhz, metrics, _, bad in rows:
@@ -209,7 +219,7 @@ def summarize(text):
             groups[kind, clip, load][mode].append((setting, metrics, bad, fallback))
 
     for (kind, clip, load), group in groups.items():
-        left, right = modes(kind, clip)
+        left, right = modes(kind, clip, helix)
         title = f'{kind} {clip} {load} {left} -> {right}'
         a, b = group[left], group[right]
         if not a or len(a) != len(b) or len({r[0] for r in a + b}) != 1:
@@ -271,6 +281,12 @@ def self_test():
     assert not summarize(verified)[1]
     assert summarize(verified.replace(b, '0' * 64))[1]
     assert summarize(verified.replace(a, '0' * 64))[1]
+    hx = audio.replace('suite=audio', 'suite=helix-audio').replace('mode=dsp', 'mode=helix')
+    hx = hx.replace('aac=47', 'aac=0 helix=48 helix_errors=0')
+    lines, failed = summarize(hx)
+    assert not failed and 'auto -> helix' in lines[-1]
+    assert summarize(hx.replace('helix=48', 'helix=0'))[1]
+    assert summarize(hx.replace('helix_errors=0', 'helix_errors=1'))[1]
     assert summarize(audio.replace('aac=47', 'aac=0'))[1]
     assert summarize(audio.replace('route=1', 'route=2', 1))[1]
     assert summarize(audio.replace('duration_ms=3072', 'duration_ms=100'))[1]

@@ -7,11 +7,15 @@ import sys
 from pathlib import Path
 
 import video_test as v
-from flac_dsp_test import ROOT, audio, run
+from flac_dsp_test import ROOT, audio, run, sine_purity
 
 sys.path.insert(0, str(ROOT / 'tools'))
 import dsp_profile_media as media
 import dsp_profile_report as report
+
+
+CASES = {'quick': 12, 'audio': 38, 'video': 38, 'all': 74,
+         'helix-audio': 34, 'helix-video': 18, 'helix': 50}
 
 
 def check_report(path, wav, suite):
@@ -21,7 +25,7 @@ def check_report(path, wav, suite):
     for line in lines:
         if 'FAIL' in line or 'gain=' in line:
             print(line)
-    count = {'quick': 12, 'audio': 38, 'video': 38, 'all': 74}[suite]
+    count = CASES[suite]
     if done or failed or len(cases) != count:
         raise ValueError(f'check {path} ({len(cases)}/{count} cases)')
     durations = []
@@ -42,9 +46,20 @@ def check_report(path, wav, suite):
     spans = [s for s in audio.tone_spans(samples, rate, 997) if s.end - s.start > 0.25]
     if len(spans) != len(durations):
         raise ValueError(f'{len(spans)} tones for {len(durations)} plays')
+    worst = 1.0
     for i, (span, seconds) in enumerate(zip(spans, durations)):
         if span.gaps or abs(span.end - span.start - seconds) > 0.25:
             raise ValueError(f'play {i + 1}, expected {seconds} s of tone, got {span}')
+        if suite.startswith('helix'):
+            segment = samples[int(span.start * rate):int(span.end * rate)]
+            freq = audio.dominant_frequency(segment, rate)
+            channels = segment.T if segment.ndim == 2 else [segment]
+            purity = min(sine_purity(channel, rate, freq) for channel in channels)
+            if abs(freq - 997) > 10 or purity < 0.98:
+                raise ValueError(f'play {i + 1}, distorted tone {freq:.2f} Hz, purity {purity:.5f}')
+            worst = min(worst, purity)
+    if suite.startswith('helix'):
+        print(f'capture: minimum tone purity {worst:.5f}')
     print(f'PASS {len(cases)} cases, {len(spans)} continuous tones, {path}')
 
 
@@ -53,7 +68,7 @@ def main():
     p.add_argument('--board', choices=('el71', 's75'), required=True)
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--name')
-    p.add_argument('--suite', choices=('quick', 'audio', 'video', 'all'), default='quick')
+    p.add_argument('--suite', choices=CASES, default='quick')
     a = p.parse_args()
     os.environ['PMB887X_MEMORY_TIMING'] = '1'
     name = a.name or 'dsp-bench-' + a.board

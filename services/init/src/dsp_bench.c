@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <audiod/decoder.h>
+#include <audiod/helix_bench.h>
 #include <audiod/service.h>
 #include <fw89/device.h>
 #include <fw89/picture.h>
@@ -26,14 +27,15 @@
 enum mode {
 	ARM,
 	AUTO,
-	DSP
+	DSP,
+	HELIX
 };
 enum load {
 	NORMAL,
 	TRACE,
 	PICTURES
 };
-static const char *const modes[] = {"arm", "auto", "dsp"};
+static const char *const modes[] = {"arm", "auto", "dsp", "helix"};
 static const char *const loads[] = {"normal", "trace", "pictures"};
 static const char *const names[] = {"a16", "m16", "a44", "m44"};
 
@@ -123,6 +125,7 @@ static int play_video(char *path, struct video_bench *v) {
 }
 
 struct counters {
+	struct helix_stats helix;
 	struct dsp_info dsp;
 	struct dsp_fir_stats fir;
 	struct dsp_mp3_stats mp3;
@@ -131,6 +134,7 @@ struct counters {
 };
 
 static void sample(struct counters *s) {
+	s->helix = helix_stats_read();
 	dsp_get_info(&s->dsp);
 	dsp_fir_get_stats(&s->fir);
 	dsp_mp3_get_stats(&s->mp3, false);
@@ -178,6 +182,7 @@ static int run(FILE *out, struct job *job, int clip, bool video, enum mode mode,
 	struct video_bench v = {0};
 	pthread_t thread;
 	audiod_bench_mode(mode == ARM, mode == DSP);
+	dec_prefer(mode == HELIX ? (clip % 2 ? &dec_helix_mp3 : &dec_helix_aac) : NULL);
 	audiod_debug_stats(&stats, true);
 	if (load == TRACE)
 		dsp_profile_start();
@@ -215,10 +220,11 @@ static int run(FILE *out, struct job *job, int clip, bool video, enum mode mode,
 #define DELTA(field) ((unsigned)(b.field - a.field))
 	fprintf(out,
 	        "codec fir=%u fir_fallback=%u mp3=%u mp3_fallback=%u aac=%u fft=%u aac_fallback=%u "
-	        "errors=%u\n",
+	        "errors=%u helix=%u helix_errors=%u\n",
 	        DELTA(fir.samples), DELTA(fir.fallback), DELTA(mp3.granules), DELTA(mp3.fallback),
 	        DELTA(aac.rotations), DELTA(aac.ffts), DELTA(aac.fallback),
-	        DELTA(fir.errors) + DELTA(aac.errors) + DELTA(mp3.errors));
+	        DELTA(fir.errors) + DELTA(aac.errors) + DELTA(mp3.errors), DELTA(helix.frames),
+	        DELTA(helix.errors));
 	fprintf(out,
 	        "pcm blocks=%u underruns=%u silence=%u starved=%u starved_ms=%u ring_min_ms=%u "
 	        "decode_us=%u output_us=%u frames=%llu cache_ms=%u\n",
@@ -250,6 +256,9 @@ static int run(FILE *out, struct job *job, int clip, bool video, enum mode mode,
 
 static int suite(FILE *out, struct job *job, const char *which) {
 	bool quick = !strcmp(which, "quick");
+	bool helix = !strncmp(which, "helix", 5);
+	if (helix)
+		which = which[5] ? which + 6 : "all";
 	int rc = run(out, job, -1, false, AUTO, NORMAL);
 	if (!rc)
 		rc = run(out, job, -1, false, AUTO, PICTURES);
@@ -258,14 +267,15 @@ static int suite(FILE *out, struct job *job, const char *which) {
 			continue;
 		for (int i = 0; !rc && i < (quick ? 1 : 4); i++) {
 			/* Native-rate playback has no resampling step. */
-			enum mode control = i < 2 && video ? ARM : AUTO;
-			enum mode candidate = i < 2 && video ? AUTO : DSP;
+			enum mode control = !helix && i < 2 && video ? ARM : AUTO;
+			enum mode candidate = helix ? HELIX : i < 2 && video ? AUTO : DSP;
 			enum mode order[] = {control, candidate, candidate, control};
-			for (unsigned k = 0; !rc && k < (quick ? 2 : 4); k++)
+			unsigned plays = quick || (helix && video) ? 2 : 4;
+			for (unsigned k = 0; !rc && k < plays; k++)
 				rc = run(out, job, i, video, order[k], NORMAL);
-			for (unsigned k = 0; !rc && k < (quick ? 2 : 4); k++)
+			for (unsigned k = 0; !rc && k < plays; k++)
 				rc = run(out, job, i, video, order[k], PICTURES);
-			if (!rc)
+			if (!rc && !helix)
 				rc = run(out, job, i, video, candidate, TRACE);
 		}
 	}
@@ -275,8 +285,10 @@ static int suite(FILE *out, struct job *job, const char *which) {
 int dsp_bench_cmd(int argc, char *argv[]) {
 	const char *which = argc == 2 ? argv[1] : "quick";
 	if (argc > 2 || (strcmp(which, "quick") && strcmp(which, "all") && strcmp(which, "audio") &&
-	                        strcmp(which, "video"))) {
-		printf("dsp-bench: usage dsp-bench [quick|audio|video|all]\n");
+	                        strcmp(which, "video") && strcmp(which, "helix") &&
+	                        strcmp(which, "helix-audio") && strcmp(which, "helix-video"))) {
+		printf("dsp-bench: usage dsp-bench "
+		       "[quick|audio|video|all|helix|helix-audio|helix-video]\n");
 		return -1;
 	}
 	struct audiod_status st;
