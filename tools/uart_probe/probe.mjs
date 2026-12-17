@@ -11,7 +11,6 @@ const MAGIC = 0x39545255;
 const limit = 131072;
 const dir = import.meta.dirname;
 const kit = existsSync(join(dir, '../bsp/host'));
-const host = join(dir, kit ? '../bsp/host' : '../../third_party/bsp/host');
 const images = kit ? dir : join(dir, '../../build/uart-probe');
 const sha = b => createHash('sha256').update(b).digest('hex');
 const xor = b => b.reduce((v, x) => v ^ x, 0);
@@ -130,6 +129,7 @@ async function main() {
         speed: { type: 'string', default: '230400' }, startup: { type: 'string' },
         size: { type: 'string', default: String(limit) }, repeat: { type: 'string', default: '1' },
         bursts: { type: 'string', default: '0' }, gap: { type: 'string', default: '4' },
+        keyed: { type: 'boolean' },
         selftest: { type: 'boolean' }, patterns: { type: 'string' }, mode: { type: 'string', default: 'single' },
     } });
     const speed = Number(v.speed), size = Number(v.size), repeat = Number(v.repeat), gap = Number(v.gap);
@@ -142,6 +142,13 @@ async function main() {
     assert(bursts.every(n => Number.isInteger(n) && (n === 0 || (n >= 16 && n <= limit))));
     assert(['fifo', 'single'].includes(v.mode));
     const names = v.patterns?.split(',') ?? ['ff', '00', '55', 'aa', 'random', ...(v.startup ? ['startup'] : [])];
+    assert(!v.keyed || (kit && v.board === 's66'), '--keyed requires the S66 hardware kit');
+    const host = join(dir, v.keyed ? '../bsp-keyed/host' : kit ? '../bsp/host' : '../../third_party/bsp/host');
+    if (v.keyed) {
+        assert(existsSync(join(host, '../boot/preloader-siemens-pmb8875.bin')), 'Missing S66 keyed preloader');
+        assert(existsSync(join(host, 'node_modules/tsx/dist/esm/api/index.mjs')),
+            'Install dependencies in bsp-keyed with pnpm install --frozen-lockfile');
+    }
     const tests = names.map(name => [name, pattern(name, size, v.startup)]);
     const payloadPath = join(images, v.board + '.bin');
     const binary = readFileSync(payloadPath);
@@ -153,7 +160,7 @@ async function main() {
         const hashes = readFileSync(join(dir, 'SHA256SUMS'), 'utf8').split('\n');
         assert(hashes.includes(sha(binary) + '  ' + v.board + '.bin'), 'Probe checksum mismatch');
     }
-    const metadata = { board: v.board, speed, size, repeat, bursts, gap, mode: v.mode,
+    const metadata = { board: v.board, keyed: !!v.keyed, speed, size, repeat, bursts, gap, mode: v.mode,
         payload: sha(binary), patterns: tests.map(([name, b]) => [name, sha(b)]) };
     log(metadata);
     const { register } = await import(pathToFileURL(join(host, 'node_modules/tsx/dist/esm/api/index.mjs')));

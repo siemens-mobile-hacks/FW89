@@ -11,10 +11,13 @@ The same data can be sent to a different supported phone for comparison.
 Use a charged battery and a service cable. Close other serial clients.
 Run from the directory containing FW89-hw. Keep the phone off until the
 runner says `Waiting for BootROM`, then start it as for BSP cable boot.
-No VKD or flasher command is involved.
+No VKD or flasher command is involved. For the S66 that boots through
+`FW89-hw/bsp-keyed/boot.sh`, use the following command. The runner
+loads the probe directly through the same BSP. Do not start boot.sh
+separately. Omit `--keyed` for the standard BSP.
 
 ```sh
-node FW89-hw/uart-probe/probe.mjs --board s66 -d /dev/ttyUSB2 \
+node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
   --speed 230400 --repeat 2 \
   --startup FW89-wt/hw-from-stock/tmp/private/install/2-startup_From_0008.bin \
   2>&1 | tee s66-uart.log
@@ -28,10 +31,14 @@ A fresh invocation requires a fresh cold start.
 **If the preloader times out or normal firmware starts, stop.** Save the
 log. No pattern is sent before the receiver handshake. Normal firmware
 can mount storage independently of this diagnostic. Do not change or
-restore any flash sector to make the diagnostic start. S66 emulator
-tests passed with the stock snapshot. Both a post-recovery snapshot
-and the assembled FW89 snapshot instead reached firmware startup or
-timed out before the probe could run. This limitation is unresolved.
+restore any flash sector to make the diagnostic start. The standard
+preloader timed out on the recovered S66. On that physical handset
+the matching keyed BSP successfully booted FW89 8fd673d5 at 921600
+baud. Start the probe at 230400 to reproduce the earlier transfer
+conditions. Test 921600 separately.
+The keyed kit passed all 12 transfers above on the recovered S66
+emulator snapshot. The entire 32 MiB flash copy remained byte-identical.
+Physical UART results are still needed.
 
 ## S66 password loader compatibility
 
@@ -43,8 +50,7 @@ That loader supports flash reads but lacks the RAM upload and execute
 commands needed to launch this probe. Other VKDs may use different loaders.
 
 Do not send a flash write as a diagnostic. Even a deliberately incorrect
-checksum can match if the data changes in transit. Wait for working S66
-RAM boot. A run on another supported board with the same cable, adapter
+checksum can match if the data changes in transit. Use the keyed RAM boot path above. A run on another supported board with the same cable, adapter
 and startup file can serve as a control.
 
 ## Comparisons
@@ -109,7 +115,9 @@ From FW89 with the project's ARM toolchain and BSP dependencies installed,
 run `sh tools/uart_probe/build.sh`. The runner can also be used from
 `tools/uart_probe/probe.mjs` with the binaries in `build/uart-probe`.
 For a hardware kit copy the runner and the four .bin files into
-`uart-probe/` beside the kit's `bsp/`. In that folder run
+`uart-probe/` beside the kit's `bsp/`. The S66 option also needs
+the user's existing `bsp-keyed/` with dependencies installed alongside
+`bsp/`. In `uart-probe/` run
 `sha256sum *.bin probe.mjs > SHA256SUMS`. The runner checks the selected
 payload against the manifest before opening the device.
 
