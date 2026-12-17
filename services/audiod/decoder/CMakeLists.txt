@@ -55,3 +55,20 @@ endif()
 if(FW89_DEC_AAC)
 	target_link_libraries(fw89_audiod_decoder PRIVATE fw89_codec_pvaac)
 endif()
+
+# Only the SGOLD2 debug benchmark can select these codecs. Keep the upstream
+# assembly and Huffman lookup path, with full precision AAC LC and MP3 tables.
+if(FW89_BOARD AND NOT FW89_SGOLD_FULL AND CMAKE_BUILD_TYPE STREQUAL "Debug"
+		AND FW89_DEC_AAC AND FW89_DEC_MP3)
+	set(_helix "${_root}/third_party/codec-helix/src")
+	file(GLOB _kernels CONFIGURE_DEPENDS "${_helix}/libhelix-*/*.c" "${_helix}/libhelix-*/*.S")
+	add_library(fw89_helix STATIC ${_kernels})
+	set_target_properties(fw89_helix PROPERTIES C_EXTENSIONS ON)
+	target_include_directories(fw89_helix PUBLIC "${_helix}")
+	target_compile_definitions(fw89_helix PRIVATE USE_DEFAULT_STDLIB HELIX_LOGGING_ACTIVE=0
+		ARM HELIX_AAC_ARMV5E HELIX_AAC_ARM_ASM HELIX_AAC_HUFF_LUT HELIX_MP3_ARM_ASM)
+	target_compile_options(fw89_helix PRIVATE -marm -O3 -fwrapv -fno-strict-aliasing)
+	target_compile_definitions(fw89_audiod_decoder PUBLIC FW89_HELIX_BENCH)
+	target_sources(fw89_audiod_decoder PRIVATE src/helix_bench.c)
+	target_link_libraries(fw89_audiod_decoder PRIVATE fw89_helix)
+endif()

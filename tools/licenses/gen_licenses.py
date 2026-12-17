@@ -3,7 +3,7 @@
 """About's licence data (tools/licenses/README.md): fw89_licenses.[ch] from licenses.toml,
 THIRD_PARTY.md and the licence files.
 
-  gen_licenses.py --density regular --out DIR [--nuttx-libs DIR] [--telephony] [--java]
+  gen_licenses.py --density regular --out DIR [--nuttx-libs DIR] [--telephony] [--java] [--helix]
                 [--osmocom DIR] [--plain]
   gen_licenses.py --check
 
@@ -70,7 +70,7 @@ def check(manifest):
             raise Error(f"licenses.toml: {c['row']!r} is not a row of THIRD_PARTY.md")
         if c.get('notice', True) is False and not c.get('why'):
             raise Error(f"licenses.toml: {c['row']!r}: notice = false needs a why")
-        if c.get('when', 'always') not in ('always', 'regular', 'compact', 'telephony', 'java'):
+        if c.get('when', 'always') not in ('always', 'regular', 'compact', 'telephony', 'java', 'helix'):
             raise Error(f"licenses.toml: {c['row']!r}: unknown when {c['when']!r}")
         for f in c['files']:
             if not f.startswith('{') and not (ROOT / f).is_file():
@@ -188,7 +188,7 @@ IMAGE_LICENSE = ("FW89's own code is under the MIT License below. This image als
 IMAGE_LICENSE_SHORT = 'MIT; this image: GPL-2.0'
 
 
-def components(manifest, density, telephony, osmocom, members, java=False):
+def components(manifest, density, telephony, osmocom, members, java=False, helix=False):
     for c in manifest['component']:
         if c.get('notice', True) is False:
             continue
@@ -196,6 +196,8 @@ def components(manifest, density, telephony, osmocom, members, java=False):
         if when in ('regular', 'compact') and when != density:
             continue
         if when == 'telephony' and not telephony:
+            continue
+        if when == 'helix' and not helix:
             continue
         if when == 'java' and not java:
             continue
@@ -399,6 +401,7 @@ def main(argv=None):
     p.add_argument('--nuttx-libs', type=Path, help="the NuttX export's libs/ (else no filter)")
     p.add_argument('--telephony', action='store_true')
     p.add_argument('--java', action='store_true')
+    p.add_argument('--helix', action='store_true')
     p.add_argument('--osmocom', type=Path, default=ROOT / 'build/osmocom-src')
     p.add_argument('--plain', action='store_true',
                    help='also fw89_licenses_plain.c, the texts unpacked (for the host test)')
@@ -412,7 +415,7 @@ def main(argv=None):
             p.error('--density and --out are needed unless --check')
         members = lib_members(a.nuttx_libs)
         write(a.out, list(components(
-            manifest, a.density, a.telephony, a.osmocom, members, a.java)), a.plain)
+            manifest, a.density, a.telephony, a.osmocom, members, a.java, a.helix)), a.plain)
     except Error as e:
         print(f'gen_licenses: {e}', file=sys.stderr)
         return 1

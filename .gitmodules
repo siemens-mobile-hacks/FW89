@@ -25,3 +25,6 @@
 [submodule "third_party/siesexit"]
 	path = third_party/siesexit
 	url = ../siesexit
+[submodule "third_party/codec-helix"]
+	path = third_party/codec-helix
+	url = https://github.com/siemens-mobile-hacks/codec-helix

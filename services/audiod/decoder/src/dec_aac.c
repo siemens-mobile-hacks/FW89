@@ -35,7 +35,15 @@
 #define AOT_LTP          4
 #define AOT_PS           29
 
+#ifdef FW89_HELIX_BENCH
+#include "audiod/helix_bench.h"
+#include <libhelix-aac/aacdec.h>
+#endif
+
 struct aac {
+#ifdef FW89_HELIX_BENCH
+	bool helix;
+#endif
 	const PV_AAC_Transforms *transforms;
 	bool urgent;
 	bool mp4;
@@ -251,6 +259,26 @@ static long next_frame(struct aac *s) {
 			return r;
 		s->au++;
 	}
+#ifdef FW89_HELIX_BENCH
+	if (s->helix) {
+		/* The benchmark uses one AAC-LC block per ADTS frame, including
+		 * the packetized video feed. Helix emits native mono directly. */
+		unsigned char *data = s->au_buf;
+		int left = (int)s->au_len;
+		int rc = AACDecode(s->mem, &data, &left, s->out);
+		AACFrameInfo info;
+		AACGetLastFrameInfo(s->mem, &info);
+		bool ok = rc == ERR_AAC_NONE && s->blocks_left == 1 && info.nChans == s->ch &&
+		        info.sampRateOut == (int)s->rate && info.outputSamps == (int)(s->spf * s->ch);
+		helix_frame(ok);
+		if (!ok)
+			return DEC_ERR_CORRUPT;
+		s->blocks_left = 0;
+		s->pcm.len = s->spf;
+		s->pcm.pos = 0;
+		return 1;
+	}
+#endif
 	int e = decode_block(s);
 	uint32_t n = s->spf;
 	if (e != MP4AUDEC_SUCCESS) {
@@ -351,9 +379,31 @@ static int adts_open(void *state, const struct dec_reader *rd, const struct dec_
 	s->asc[1] = (uint8_t)((f.rate_index & 1) << 7 | (f.channels & 7) << 3);
 	s->asc_len = 2;
 	dec_seekidx_init(&s->idx, 43);
-	int r = open_common(s);
-	if (r != DEC_OK)
-		return r;
+#ifdef FW89_HELIX_BENCH
+	if (s->helix) {
+		if (f.object_type != 2 || !f.channels || f.channels > 2 || f.raw_blocks != 1)
+			return DEC_ERR_UNSUPPORTED;
+		s->mem = AACInitDecoder();
+		if (!s->mem)
+			return DEC_ERR_NOMEM;
+		AACFrameInfo info = {.nChans = f.channels, .sampRateCore = (int)f.sample_rate,
+		        .profile = AAC_PROFILE_LC};
+		if (AACSetRawBlockParams(s->mem, 0, &info) != ERR_AAC_NONE) {
+			AACFreeDecoder(s->mem);
+			return DEC_ERR_UNSUPPORTED;
+		}
+		s->rate = f.sample_rate;
+		s->spf = 1024;
+		s->ch = f.channels;
+		s->pcm.buf = s->out;
+		s->pcm.ch = s->ch;
+	} else
+#endif
+	{
+		int r = open_common(s);
+		if (r != DEC_OK)
+			return r;
+	}
 	s->duration_ms = p->duration_ms;
 	s->bitrate = p->bitrate;
 	s->aus = (uint64_t)s->duration_ms * s->rate / 1000 / s->spf;
@@ -568,9 +618,17 @@ static long aac_seek(void *state, uint32_t ms) {
 	s->adif_end = false;
 	/* A fresh decoder rather than PVMP4AudioDecoderResetBuffer, which leaves SBR state behind:
 	 * the output after a seek then does not depend on what was played before. */
-	int r = init_decoder(s, s->aac_plus);
-	if (r != DEC_OK)
-		return r;
+#ifdef FW89_HELIX_BENCH
+	if (s->helix) {
+		if (AACFlushCodec(s->mem) != ERR_AAC_NONE)
+			return DEC_ERR_CORRUPT;
+	} else
+#endif
+	{
+		int r = init_decoder(s, s->aac_plus);
+		if (r != DEC_OK)
+			return r;
+	}
 	s->blocks_left = 0;
 	s->pcm.len = s->pcm.pos = 0;
 	s->pcm.skip = (uint32_t)((target - s->au) * s->spf + sample % s->spf);
@@ -581,8 +639,32 @@ static long aac_seek(void *state, uint32_t ms) {
 }
 
 static void aac_close(void *state) {
+#ifdef FW89_HELIX_BENCH
+	if (((struct aac *)state)->helix) {
+		AACFreeDecoder(((struct aac *)state)->mem);
+		return;
+	}
+#endif
 	free(((struct aac *)state)->mem);
 }
+
+#ifdef FW89_HELIX_BENCH
+static int helix_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
+	((struct aac *)state)->helix = true;
+	return adts_open(state, rd, p);
+}
+
+const struct dec_backend dec_helix_aac = {
+        .name = "helix-aac",
+        .format = TAGS_FMT_AAC,
+        .state_size = sizeof(struct aac),
+        .open = helix_open,
+        .info = aac_info,
+        .decode = aac_decode,
+        .seek = aac_seek,
+        .close = aac_close,
+};
+#endif
 
 const struct dec_backend dec_backend_aac = {
         .name = "pvaac",
