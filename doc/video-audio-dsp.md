@@ -220,3 +220,83 @@ python3 test/emu/file_fir_test.py --board el71 --rate 22050 --codec mp3
 The test checks the decoder, DSP activity, underruns and the speaker
 recording. Compare the two `cpu-info: running ms` lines. See also the
 [MP3 synthesis](mp3-dsp.md) and [AAC FFT](aac-dsp.md) comparisons.
+
+## Does the ARM spin while a codec command runs?
+
+For commands 55–59, the EL71 traces below found zero iterations in both
+the slot retry loop and the final acknowledgement loop. There is still
+work on the ARM to stage data, submit a group, handle its interrupts and
+resume the caller. A blocked audio thread lets the scheduler run video.
+The duration of that block cannot be charged to the audio thread as CPU
+time.
+
+In [manager.c](../platform/dsp/manager.c), `pipe_send_ex` claims the pipe
+and signals the DSP. For these commands it calls `hal_sem_timedwait`,
+which blocks on a NuttX semaphore. On IRQ2, `dsp_codec_next` can submit
+another command using the same staging area. The last interrupt posts
+the semaphore. The caller checks the flag and reads the reply before
+releasing the pipe. Slot contention can still trigger a 50 µs delay and
+an early wake can still trigger polling. Short setup commands without a
+semaphore do poll. For example, six command-32 transfers during one MP3
+decode spent 59 µs in the final poll in total.
+
+### Automatic video playback
+
+EL71 debug, `af06b1a9`, memory timing enabled, radio emulation on.
+Each MPEG-4 Part 2 clip ran for 12 s at 160 × 120, 15 fps with mono
+16 kHz sound. These counts cover FIR interpolation (command 57).
+The compressed audio decoder ran on ARM.
+
+| Measurement | AAC | MP3 |
+|---|---:|---:|
+| Commands submitted by a thread | 800 | 1,020 |
+| Additional commands submitted by IRQ2 | 5,451 | 6,951 |
+| Total completions | 6,251 | 7,971 |
+| Missed chains / slot retries / acknowledgement spins | 0 / 0 / 0 | 0 / 0 / 0 |
+| Semaphore elapsed (ms) | 1,349 | 1,860 |
+| ARM idle during waits (ms) | 385 | 514 |
+| Final IRQ2 entry to thread return (ms) | 511 | 831 |
+| Staging reads and writes (elapsed ms) | 173 | 255 |
+| Frames presented / PCM underruns | 177 / 0 | 178 / 0 |
+
+Times are sums over a play. The IRQ-to-return interval includes interrupt
+handling and scheduling delay. It overlaps the semaphore interval. Idle
+and callback timings can also overlap. Do not add these intervals
+or infer which thread used the remaining busy time. The AAC run had 60
+filter fallbacks, the MP3 run none.
+
+### Forced offline decode
+
+For a one-second 997 Hz stereo source at 44.1 kHz, disable GSM and set
+`audio.dsp_decoders = 2` in the debug configuration. Run `fw89 decode FILE
+--backend NAME --time` once to warm each DSP backend, then three more
+times. Bracket the DSP runs with the corresponding ARM backend. Take CPU
+snapshots immediately before opening the decoder and after the decode loop,
+excluding console output. Subtract the change in summed idle wait across
+clock levels from elapsed time. The table gives whole-phone busy time,
+averaged over three warm DSP runs and two ARM controls, in a build with
+only these snapshots. Extended AAC FFTs are specific to offline mode.
+
+| ARM / DSP backend | ARM busy (ms) | Forced busy (ms) | Forced elapsed (ms) | Thread submissions / IRQ chains |
+|---|---:|---:|---:|---:|
+| pvaac / aac-dsp | 191 | 1,466 | 1,538 | 3,229 / 0 |
+| pvmp3 / mp3-dsp | 229 | 492 | 650 | 800 / 1,600 |
+
+For a separate diagnostic run, count retries in `slot_wait`, entries to
+the flag loop in `pipe_send_ex`, and IRQ2 submissions in `dsp_codec_next`.
+Sample STM around the semaphore and shared-memory copies. Read CPU idle
+counters around the semaphore and log totals after decoding. These probes
+perturb timing. The warm AAC decode completed 1,185 rotation and 2,044 FFT
+commands, and MP3 completed 960 DCT and 1,440 window commands. Neither
+codec spun in the two loops. In one AAC run, staging the FFT data alone
+took 44 ms of writes and 98 ms of reads.
+
+For comparison, the detailed probes increased mean elapsed time by
+15% for AAC and 4% for MP3 relative to the snapshot build.
+
+The next target is fewer transfers and thread round trips per decoded
+frame. Keep intermediate data and coefficients on the DSP across stages
+where space permits, and preserve opportunities to service PCM. Check
+the change against whole-phone busy time, displayed frames and captured
+audio on the same workload. Emulator timings do not establish handset
+costs.
