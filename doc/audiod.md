@@ -315,6 +315,17 @@ path.
   output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and
   `test/java/midi.jar`, captures checked).
 
+**SGOLD (S65/S66): the ARM synth.** The 0602 DSP has a synth too, but with data the stock builds
+at run time and records of its own ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "Stock MIDI"),
+so FW89 doesn't drive it. The S66 output (`out_sgold.c`) has no `midi_bank`, and the player then
+opens a MIDI file as an ordinary track: the `midi-arm` decoder (`dec_midi.c`) renders it with
+`lib/midi`'s ARM synth (`pcm.c`: 24 voices, two-operator FM with one patch per General MIDI
+family, swept-sine and noise drums, volume, expression, sustain, pitch bend and its range) as
+16 kHz mono PCM into the ring, the IMA encoder and the DSP's speaker path, like a WAV. Such a
+track has gapless neighbours, the EQ and the resampler. MIDI data from Java (`AUDIOD_REQ_MIDI`)
+is still refused there (-ENOTSUP). `test/emu/sgold_audio.py` plays a generated MIDI file after
+the WAV and MP3 tracks and checks its tone in the capture.
+
 ## Size
 
 EL71 release image, from the link map: audiod 18.7 KB, SpeexDSP 7.8 KB, DSP output and

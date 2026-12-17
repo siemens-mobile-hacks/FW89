@@ -433,7 +433,53 @@ static void test_tones(void) {
 	free(smf);
 }
 
+/* --- ARM synth ------------------------------------------------------------------------------ */
+
+static void test_pcm(void) {
+	static struct midi_pcm p;
+	static int16_t pcm[16000];
+	struct smf s;
+
+	/* An organ (program 16, a sustaining patch) A4 for one second, then a kick drum. */
+	begin(&s, 0, 1, 480);
+	track(&s);
+	EV(&s, 0, 0xC0, 16);
+	EV(&s, 0, 0x90, 69, 100);
+	EV(&s, 960, 0x80, 69, 0); /* 1 s at 120 bpm */
+	EV(&s, 0, 0x99, 36, 100);
+	EV(&s, 480, 0xFF, 0x2F, 0);
+	end_track(&s);
+
+	CHECK_INT(midi_pcm_open(&p, s.b, s.n, 4000), -EINVAL);
+	CHECK_INT(midi_pcm_open(&p, s.b, s.n, 16000), 0);
+	CHECK_INT(midi_pcm_render(&p, pcm, 16000), 16000);
+	/* Rising zero crossings over the sustained half second: about 220 for 440 Hz. */
+	int crossings = 0, peak = 0;
+	for (int i = 8000; i < 16000; i++) {
+		if (pcm[i - 1] < 0 && pcm[i] >= 0)
+			crossings++;
+		if (abs(pcm[i]) > peak)
+			peak = abs(pcm[i]);
+	}
+	CHECK(crossings >= 215 && crossings <= 225);
+	CHECK(peak > 1000);
+	CHECK_INT(midi_pcm_position_ms(&p), 1000);
+	/* The file ends at 1.5 s; the tails stop within two seconds after that. */
+	size_t more = 0, n;
+	while ((n = midi_pcm_render(&p, pcm, 1000)) > 0)
+		more += n;
+	CHECK(more >= 8000 && more <= 8000 + 32000);
+
+	midi_pcm_seek(&p, 500);
+	CHECK_INT(midi_pcm_position_ms(&p), 500);
+	CHECK_INT(p.channels[0].program, 16);
+	CHECK_INT(midi_pcm_render(&p, pcm, 100), 100);
+	for (int i = 0; i < 100; i++)
+		CHECK(pcm[i] == 0); /* notes held over the seek point don't sound */
+}
+
 int main(void) {
+	test_pcm();
 	test_smf();
 	test_synth();
 	test_player();

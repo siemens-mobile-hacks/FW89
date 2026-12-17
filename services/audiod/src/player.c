@@ -1112,6 +1112,12 @@ static bool midi_path(const char *path) {
 	                  strcasecmp(dot, ".kar") == 0);
 }
 
+/* A MIDI file for the DSP synth. Without one (the SGOLD speaker) the ARM synth decodes it as
+ * any other track. */
+static bool synth_path(const struct player *p, const char *path) {
+	return p->cfg.out->midi_bank && midi_path(path);
+}
+
 /* Drops the MIDI track; the output thread stops the synth. Lock held. */
 static void midi_close_locked(struct player *p) {
 	free(p->midi);
@@ -1281,7 +1287,7 @@ static int open_current(struct player *p, const char *path, struct audiod_feed *
 	uint32_t pos = 0;
 	int err;
 
-	if (!feed && midi_path(path)) {
+	if (!feed && synth_path(p, path)) {
 		const struct player_midi opt = {.start_ms = start_ms, .play = play, .loops = 1,
 		        .level = 100};
 		uint8_t *data = NULL;
@@ -1414,7 +1420,7 @@ static int open_next(struct player *p, const char *path, uint32_t after) {
 		return open_current(p, path, NULL, 0, true);
 	}
 	/* No gapless start into or out of the synth: the client opens it at the end (mediad does). */
-	if (p->midi || midi_path(path)) {
+	if (p->midi || synth_path(p, path)) {
 		pthread_mutex_unlock(&p->mu);
 		return -ENOTSUP;
 	}

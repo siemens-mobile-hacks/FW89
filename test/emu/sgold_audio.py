@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""S66 Files → Music playback on a private control with generated WAV and MP3 audio."""
+"""S66 Files → Music playback on a private control with generated WAV, MP3 and MIDI audio."""
 import argparse
 import os
 from pathlib import Path
@@ -34,6 +34,7 @@ def tones(tmp, base, low_rate=False):
             if channels == 2:
                 pcm[:, 0 if filename == 'A.wav' else 1] = 0
             out.writeframes(pcm.astype('<i2').tobytes())
+    midi(directory / 'E.mid')
     run('ffmpeg', '-v', 'error', '-i', directory / 'C.wav', '-b:a',
         '32k' if low_rate else '128k', directory / 'C.mp3')
     (directory / 'C.wav').unlink()
@@ -51,6 +52,23 @@ def tones(tmp, base, low_rate=False):
     return copy
 
 
+def midi(path):
+    """C5 (523.25 Hz) on a flute, 2.9 s at 120 bpm; the release ends the track at about 3 s."""
+    def var(n):
+        out = [n & 0x7F]
+        while n > 0x7F:
+            n >>= 7
+            out.insert(0, 0x80 | (n & 0x7F))
+        return bytes(out)
+    events = (var(0) + bytes([0xC0, 73]) + var(0) + bytes([0x90, 72, 127]) +
+              var(2784) + bytes([0x80, 72, 0]) + var(0) + bytes([0xFF, 0x2F, 0]))
+    path.write_bytes(b'MThd' + (6).to_bytes(4, 'big') + bytes([0, 0, 0, 1, 1, 0xE0]) +
+                     b'MTrk' + len(events).to_bytes(4, 'big') + events)
+
+
+TONES = ((440, .99), (660, .99), (520, .99), (780, .99), (524, .9))
+
+
 def spectrum(wav):
     raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', wav, '-ar', '8000',
                                    '-ac', '1', '-f', 's16le', '-'])
@@ -65,8 +83,9 @@ def spectrum(wav):
         fraction = power[max(0, peak - 2):peak + 3].sum() / power.sum()
         bins.append((peak * 2, fraction))
     print('audio windows (Hz, tone power %)', [(f, round(100 * float(v), 2)) for f, v in bins])
-    for tone in (440, 660, 520, 780):
-        require(sum(hz == tone and share > .99 for hz, share in bins) >= 4,
+    # The MIDI synth's FM flute has weak harmonics: 90% of its power at the fundamental.
+    for tone, clean in TONES:
+        require(sum(hz == tone and share > clean for hz, share in bins) >= 4,
                 f'insufficient clean audio at {tone} Hz')
 
 
@@ -82,13 +101,13 @@ def intervals(changes):
 def verify_audio(path):
     changes = amplifier(path / 'trace.log')
     durations = intervals(changes)
-    require(1 <= len(durations) <= 4 and
+    require(1 <= len(durations) <= len(TONES) and
             [v for _, v in changes] == ['83', 'B9'] * len(durations),
             f'unexpected amplifier switches {changes}')
     print('audio speaker intervals', [round(d, 3) for d in durations])
     # Library queues can keep the speaker enabled across gapless transitions.
     tracks = [round(d / 3) for d in durations]
-    require(sum(tracks) == 4 and abs(sum(durations) - 12) < .15 and
+    require(sum(tracks) == len(TONES) and abs(sum(durations) - 3 * len(TONES)) < .2 and
             all(n > 0 and abs(d - 3 * n) < .15 for d, n in zip(durations, tracks)),
             'three-second track duration mismatch')
     spectrum(path / 'audio.wav')
@@ -127,8 +146,9 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
             # Settings → Processor → 208 MHz → confirm, Home, back to Music.
             keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 3
             keys += ['kp_enter', 'up', 'kp_enter', 'f1', 'f4', 'kp_enter'] + ['up'] * 3
-        # Files → Phone → Sounds → A.wav. The player advances automatically.
-        keys += ['down', 'kp_enter'] + (['down'] if ram else []) + ['kp_enter'] * 3
+        # Files (digit 0 in the launcher's grid) → Phone → Sounds → A.wav. The player advances
+        # automatically.
+        keys += ['0'] + (['down'] if ram else []) + ['kp_enter'] * 3
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
                 require(dsp_ready not in con.text(), 'DSP started before playback')
@@ -139,7 +159,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
             require(not re.search(FAULT, con.text()), 'firmware fault during playback')
-            if sum(intervals(amplifier(trace))) >= 11.85:
+            if sum(intervals(amplifier(trace))) >= 3 * len(TONES) - .15:
                 break
             time.sleep(.6)
         if ram:
@@ -187,7 +207,7 @@ def main():
         exercise(args.name, tmp, tones(tmp, control, args.low_rate), image, ram, args.boost)
     rates = '8/16 kHz' if args.low_rate else '8/16/44.1/48 kHz'
     kept = 'non-FFS regions'
-    print(f'PASS S66 speaker, playlist, MP3, WAV, {rates} and unchanged {kept}')
+    print(f'PASS S66 speaker, playlist, MP3, WAV, MIDI, {rates} and unchanged {kept}')
 
 
 if __name__ == '__main__':
