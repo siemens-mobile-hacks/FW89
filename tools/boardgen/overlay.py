@@ -47,6 +47,12 @@ ROLES = {
 # Panel drivers FW89 has (or will have), with their ids in the generated tables.
 PANELS = {'jbt6k71': 1, 'ssd1286': 2, 'l2f50333t': 3, 'lr38826': 4, 'pcf8882': 5}
 BACKLIGHTS = ('pmic',)
+# How the backlight LEDs' anode supply (VBOOST) is switched (doc/hw/backlight.md facts 1-4): the
+# PMIC's LED2 output enabling an external step-up (LIGHT_CONTROL bit 2), or the PMIC's own step-up
+# (SUPPLY_ENABLE_2 VBOOST_EN). Ids as in the generated enum fw89_light_boost.
+LIGHT_BOOSTS = {'led2': 1, 'vboost': 2}
+# What else must hold before VBOOST may start (doc/hw/backlight.md fact 6).
+LIGHT_INTERLOCKS = {'none': 0, 'w2182_flash': 1}
 ADC_TYPES = {'resistor': 1, 'resistor_divider': 2, 'voltage': 3}
 # The END key reaches the CPU through this PMIC output (architecture section 6, "Input").
 PMIC_END_PORT = 'PMIC:ON_OFF'
@@ -54,7 +60,7 @@ PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
 TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'audio', 'panel', 'adc',
-            'keys', 'slider', 'card', 'battery', 'charging', 'stock_ffs', 'pmic', 'exit'}
+            'keys', 'slider', 'card', 'battery', 'charging', 'stock_ffs', 'pmic', 'exit', 'light'}
 # The stock firmware's PMIC types (doc/hw/pmic.md fact 16): 0-5; the overlay says which this
 # board's stock knows and the values it writes for each.
 PMIC_TYPES = range(6)
@@ -128,6 +134,8 @@ class Board:
     dies: list = field(default_factory=list)
     # The EXIT region (siesexit): {'start', 'size', 'layout'}, or empty: none.
     exit: dict = field(default_factory=dict)
+    # The backlight path: {'boost', 'interlock', 'rest_low': [(board name, CPU pin)]}.
+    light: dict = field(default_factory=dict)
 
 
 def _hex(value):
@@ -426,6 +434,21 @@ def _pmic_stock(c, overlay):
     return out + [(0, unknown)]
 
 
+def _light(c, overlay, resolve):
+    table = c.table(overlay, 'light', '')
+    c.only(table, {'boost', 'interlock', 'rest_low'}, 'light.')
+    boost = c.str(table, 'boost', 'light.')
+    if boost not in LIGHT_BOOSTS:
+        c.fail(f'"light.boost" = "{boost}" must be one of {", ".join(LIGHT_BOOSTS)}')
+    interlock = table.get('interlock', 'none')
+    if interlock not in LIGHT_INTERLOCKS:
+        c.fail(f'"light.interlock" = "{interlock}" must be one of {", ".join(LIGHT_INTERLOCKS)}')
+    names = table.get('rest_low', [])
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        c.fail('"light.rest_low" must be a list of GPIO names')
+    return {'boost': boost, 'interlock': interlock, 'rest_low': [(n, resolve(n)) for n in names]}
+
+
 def _exit(c, overlay, regions):
     """[exit]: the stock's crash and turn-off log, which FW89 writes as the stock (siesexit). It is
     the spare region named EXIT."""
@@ -719,10 +742,11 @@ def load(name, boards_dir, data_dir):
     dies = _detect(c, overlay)
     pmic_stock = _pmic_stock(c, overlay)
     exit_region = _exit(c, overlay, regions)
+    light = _light(c, overlay, resolve)
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, audio=audio, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
         adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile, charging=charging,
-        stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock, exit=exit_region)
+        stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock, exit=exit_region, light=light)

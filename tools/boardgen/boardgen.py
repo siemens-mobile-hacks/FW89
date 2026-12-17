@@ -115,6 +115,9 @@ R65 = {
     'sk65': (0, 15, 0x0200),
 }
 SGOLD_ANY_TYPE = 0xFF
+# Every SGOLD stock switches VBOOST with the PMIC's own step-up (doc/hw/backlight.md fact 3);
+# the start-up PWM level FW89 uses, at or below each stock's (fact 5).
+R65_LIGHT_LEVEL = {'m75': 0x20}
 
 
 def sk65_keys(periph, ru):
@@ -152,6 +155,7 @@ def r65_board(name):
                         ram_size=ram, flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
                         panel=dict(periph['LCD0'], backlight='pmic'), pmic=periph['PMIC'])
     b.hwid, b.mobile_type, b.version = R65[name]
+    b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
     if sk65:
         flash1 = periph['FLASH1']['flash']
         if (flash1['vid'], flash1['pid'], periph['FLASH1']['ebu']['cs'],

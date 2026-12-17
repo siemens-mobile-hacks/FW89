@@ -173,7 +173,7 @@ def exercise(name, flash, ram=None):
                         'fw89_main: bus OK', f'fw89_main: midp {midp_kib} KiB in /rom',
                         'fw89_main: javad 0', 'fw89_main: mediad 0',
                         'fw89_main: dsp deferred', 'fw89_main: audiod 0',
-                        'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, SieFFS) ram=8M',
+                        'light: on 07=0d 12=40 13=40 14=20') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, SieFFS) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', f'fw89_main: midp {midp_kib} KiB in /rom',
@@ -234,7 +234,7 @@ def exercise(name, flash, ram=None):
         press('f4')
         if ram:
             screen('home')
-            wait(con, 'S66 backlight off 07=09', len(con.text()), timeout=60)
+            wait(con, 'light: off 07=09', len(con.text()), timeout=60)
             press('down')
             screen('home')
             press('f4', ms=1050)

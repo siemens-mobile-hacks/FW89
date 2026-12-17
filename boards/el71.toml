@@ -144,6 +144,10 @@ script_sha256 = [
 ]
 script_words = [0x3836, 0x37F1, 0x37F1, 0x37DA]
 
+[light]                    # doc/hw/backlight.md facts 1, 2, 6; board-el71.md facts 49, 63
+boost = "led2"             # LED2 = EXTBOOST_EN of the LM2733 (stock selector byte 1)
+rest_low = ["LED_FL_EN", "LED_FL_TRIG", "LIGHT_PWM3"]
+
 [panel]
 driver = "jbt6k71"         # the bsp's LCD0; 240x320, mounted rotated by 180 degrees
 backlight = "pmic"

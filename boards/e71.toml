@@ -141,6 +141,10 @@ script = 0xA080A686
 script_sha256 = ["7ef962f1e59666297315cb561f25a5330ee445782dd7ab81241ae7894850624e"]
 script_words = [0x3343]
 
+[light]                    # doc/hw/backlight.md facts 1, 2, 6; board-e71.md facts 1-3
+boost = "vboost"           # the D1094's own step-up (stock selector byte 0)
+rest_low = ["LED_FL_EN", "LED_FL_TRIG", "LIGHT_PWM3"]
+
 [panel]
 driver = "jbt6k71"         # the bsp's LCD0; 240x320, mounted rotated by 180 degrees
 backlight = "pmic"

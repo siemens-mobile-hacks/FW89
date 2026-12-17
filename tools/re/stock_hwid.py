@@ -21,7 +21,7 @@ from pathlib import Path
 
 BASE = 0xA0000000
 STRAP_PINS = [0x44, 0x43, 0x42, 0x45, 0x46, 0x47, 0x48, 0x49]
-LDRH_R0_R0 = 0xE1D000B0  # ldrh r0, [r0, #imm8] with the offset in bits 11:8 and 3:0
+LDRH_R0 = 0xE1D000B0  # ldrh r0, [rN, #imm8] with the offset in bits 11:8 and 3:0
 CMP_R0_IMM = 0xE3500000
 CMP_R0_R4 = 0xE1500004
 MOV_R4_IMM = 0xE3A04000
@@ -52,7 +52,7 @@ def pc_refs(w, target):
 
 
 def ldrh_offset(insn):
-    if insn & 0xFFFFF0F0 != LDRH_R0_R0:
+    if insn & 0xFFF0F0F0 != LDRH_R0:
         return None
     return (insn >> 4) & 0xF0 | insn & 0xF
 

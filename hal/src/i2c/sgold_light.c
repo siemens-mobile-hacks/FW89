@@ -113,22 +113,37 @@ static bool read_bytes(uint8_t address, uint8_t reg, uint8_t *dst, unsigned n) {
 	return finish(true);
 }
 
-static bool light_write(uint8_t reg, uint8_t value) {
-	bool m75 = fw89_board_is(FW89_PHONE_M75);
-	bool sirius = m75 || fw89_board_is(FW89_PHONE_CX75);
-	if (!((reg == 0x0c && value == 6) ||
-	            (reg == 0x12 && (value == 0 || value == (m75 ? 0x20 : 0x40))) ||
-	            (reg == 0x13 && sirius && value == 0) ||
-	            (reg == 0x13 && fw89_board_is(FW89_PHONE_S66) && (value == 0 || value == 0x40)) ||
-	            (reg == 0x14 && (value == 0 || value == (sirius ? 0x38 : 0x20)))))
+/* The light block as every SGOLD stock drives it (doc/hw/backlight.md facts 3-5): the PMIC's own
+ * step-up (SUPPLY_ENABLE_2 VBOOST_EN) for the LED anodes, LIGHT_CONTROL's master value by the
+ * identification's revision (doc/hw/pmic.md fact 32), both PWM sinks at the same level. */
+#define SUPPLY2       0x07
+#define SUPPLY2_IDLE  0x09
+#define SUPPLY2_BOOST 0x0D
+#define ENABLE        0x0c
+#define ENABLE_SGOLD  0x06
+#define PWM1          0x12
+#define PWM2          0x13
+#define CONTROL       0x14
+
+static uint8_t master;
+
+/* A D1094 of type 0 (doc/hw/pmic.md fact 16), the only one any SGOLD stock was seen with. */
+static bool identify(uint8_t id) {
+	if ((id & 0x87) != 0x84)
 		return false;
-	if (fw89_board_is(FW89_PHONE_S66))
-		return s66_transfer(reg, &value, false);
-	if (!begin(ADDRESS, reg))
-		return finish(false);
-	I2C_SYSCON &= ~I2C_SYSCON_CI;
-	I2C_RTB = value;
-	return finish(wait_for(I2C_SYSCON_IRQD));
+	unsigned revision = (id >> 3) & 0xF;
+	master = revision == 9 || revision == 15 ? 0x20 : 0x38;
+	return true;
+}
+
+static bool light_write(uint8_t reg, uint8_t value) {
+	uint8_t level = fw89_board()->light_level;
+	if (!((reg == ENABLE && value == ENABLE_SGOLD) ||
+	            ((reg == PWM1 || reg == PWM2) && (value == 0 || value == level)) ||
+	            (reg == CONTROL && (value == 0 || (master && value == master))) ||
+	            (reg == SUPPLY2 && (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST))))
+		return false;
+	return s66_transfer(reg, &value, false);
 }
 
 static hal_mutex_t bus_lock;
@@ -155,60 +170,81 @@ static void release(void) {
 	hal_mutex_unlock(&bus_lock);
 }
 
+static bool read_id(void) {
+	uint8_t id = 0;
+	bool ok = s66_transfer(0, &id, true) && identify(id);
+	hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN, "light: PMIC ID=%02x master=%02x", id, master);
+	return ok;
+}
+
+/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, so writing either changes nothing else. */
+static bool supply_known(void) {
+	uint8_t value;
+	return s66_transfer(SUPPLY2, &value, true) &&
+	       (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST);
+}
+
+static bool boost(bool on) {
+	if (fw89_board()->light_boost != FW89_LIGHT_BOOST_VBOOST || !supply_known())
+		return false;
+	uint8_t value = on ? SUPPLY2_BOOST : SUPPLY2_IDLE;
+	return light_write(SUPPLY2, value);
+}
+
 #if defined(FW89_S66_PULSE) || defined(FW89_S66_RAM_LIGHT)
-/* S66 RAM diagnostic only. See doc/hw/pmic-stock-writes.md. */
+/* RAM diagnostic only. See doc/hw/pmic-stock-writes.md. */
 static bool matches(uint8_t reg, uint8_t expected) {
 	uint8_t value;
 	if (!s66_transfer(reg, &value, true))
 		return false;
 	if (value == expected)
 		return true;
-	hal_log(HAL_LOG_WARN, "S66 light %02x=%02x expected=%02x", reg, value, expected);
+	hal_log(HAL_LOG_WARN, "light: %02x=%02x expected=%02x", reg, value, expected);
 	return false;
 }
 
 static bool s66_restore(void) {
 	/* Even an unacknowledged transfer may have reached the PMIC. Execute
 	 * every cleanup step once, regardless of any earlier failure. */
-	uint8_t restore = 9;
-	bool first = light_write(0x12, 0);
-	bool second = light_write(0x13, 0);
-	bool off = s66_transfer(7, &restore, false);
-	bool verified = matches(7, 9) && matches(0x12, 0) && matches(0x13, 0);
+	bool first = light_write(PWM1, 0);
+	bool second = light_write(PWM2, 0);
+	bool off = light_write(SUPPLY2, SUPPLY2_IDLE);
+	bool verified = matches(SUPPLY2, SUPPLY2_IDLE) && matches(PWM1, 0) && matches(PWM2, 0);
 	return first && second && off && verified;
 }
 
 static bool s66_enable(void) {
-	bool verified = matches(0, 0xfc) && matches(7, 9) &&
-	             light_write(0x0c, 6) && light_write(0x12, 0) && light_write(0x13, 0) &&
-	             light_write(0x14, 0) && matches(0x0c, 6) && matches(0x12, 0) &&
-	             matches(0x13, 0) && matches(0x14, 0) && light_write(0x14, 0x20);
+	uint8_t level = fw89_board()->light_level;
+	bool verified = read_id() && matches(SUPPLY2, SUPPLY2_IDLE) &&
+	             light_write(ENABLE, ENABLE_SGOLD) && light_write(PWM1, 0) &&
+	             light_write(PWM2, 0) && light_write(CONTROL, 0) &&
+	             matches(ENABLE, ENABLE_SGOLD) && matches(PWM1, 0) && matches(PWM2, 0) &&
+	             matches(CONTROL, 0) && light_write(CONTROL, master);
 	if (verified) {
 		hal_msleep(300);
-		verified = matches(0, 0xfc) && matches(7, 9) && matches(0x14, 0x20);
+		verified = read_id() && matches(SUPPLY2, SUPPLY2_IDLE) && matches(CONTROL, master);
 	}
 	if (!verified) {
-		hal_log(HAL_LOG_WARN, "S66 light skipped, no supply write");
+		hal_log(HAL_LOG_WARN, "light: skipped, no supply write");
 		return false;
 	}
 #ifdef FW89_S66_PULSE
-	hal_log(HAL_LOG_INFO, "S66 pulse ID=fc 07=09 0c=06 12=00 13=00 14=20, 3 seconds");
+	hal_log(HAL_LOG_INFO, "light: pulse 07=09 0c=06 12=00 13=00 14=%02x, 3 seconds", master);
 #endif
-	uint8_t enable = 0x0d;
-	bool lit = s66_transfer(7, &enable, false) && matches(7, 0x0d) &&
-	           light_write(0x12, 0x40) && light_write(0x13, 0x40) &&
-	           matches(0x12, 0x40) && matches(0x13, 0x40) && matches(0x14, 0x20);
+	/* SUPPLY_ENABLE_2 was just read back as 09: no second read before the write. */
+	bool lit = fw89_board()->light_boost == FW89_LIGHT_BOOST_VBOOST &&
+	           light_write(SUPPLY2, SUPPLY2_BOOST) && matches(SUPPLY2, SUPPLY2_BOOST) &&
+	           light_write(PWM1, level) && light_write(PWM2, level) &&
+	           matches(PWM1, level) && matches(PWM2, level) && matches(CONTROL, master);
 	if (!lit) {
 		bool restored = s66_restore();
-		hal_log(HAL_LOG_WARN, "S66 enable failed restored=%d", restored);
+		hal_log(HAL_LOG_WARN, "light: enable failed restored=%d", restored);
 	}
 	return lit;
 }
 
 #ifdef FW89_S66_PULSE
 bool hal_s66_light_pulse(void) {
-	if (!fw89_board_is(FW89_PHONE_S66))
-		return false;
 	acquire();
 	bool lit = s66_enable();
 	if (lit)
@@ -216,7 +252,7 @@ bool hal_s66_light_pulse(void) {
 	bool clean = lit && s66_restore();
 	release();
 	hal_log(lit && clean ? HAL_LOG_INFO : HAL_LOG_WARN,
-	        "S66 pulse active=%d restored=%d", lit, clean);
+	        "light: pulse active=%d restored=%d", lit, clean);
 	return lit && clean;
 }
 #else
@@ -238,12 +274,16 @@ static bool s66_set(bool on) {
 	if (!ok) {
 		failed = true;
 		armed = false;
-		hal_log(HAL_LOG_WARN, "S66 backlight %s failed", on ? "enable" : "restore");
+		hal_log(HAL_LOG_WARN, "light: %s failed", on ? "enable" : "restore");
 		return false;
 	}
 	active = on;
 	armed = true;
-	hal_log(HAL_LOG_INFO, "S66 backlight %s", on ? "on 07=0d 12=40 13=40" : "off 07=09 12=00 13=00");
+	if (on)
+		hal_log(HAL_LOG_INFO, "light: on 07=0d 12=%02x 13=%02x 14=%02x", fw89_board()->light_level,
+		        fw89_board()->light_level, master);
+	else
+		hal_log(HAL_LOG_INFO, "light: off 07=09 12=00 13=00");
 	return true;
 }
 #endif
@@ -252,51 +292,31 @@ static bool s66_set(bool on) {
 bool hal_sgold_light(bool on) {
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
-	if (fw89_board_is(FW89_PHONE_S66)) {
-		bool ok = s66_set(on);
-		release();
-		return ok;
-	}
-#endif
-	uint8_t id;
-	bool m75 = fw89_board_is(FW89_PHONE_M75);
-	bool sirius = m75 || fw89_board_is(FW89_PHONE_CX75);
-	bool ok;
-	if (fw89_board_is(FW89_PHONE_S66)) {
-		ok = s66_transfer(0, &id, true);
-		if (ok) {
-			ok = id == 0xfc;
-			hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN, "S66 light PMIC ID=%02x expected=fc", id);
-		}
-	} else {
-		ok = read_bytes(ADDRESS, 0, &id, 1) && id == (sirius ? 0x94 : 0xfc);
-	}
-	if (ok)
-		ok = light_write(0x0c, 6);
-	if (ok && fw89_board_is(FW89_PHONE_S66)) {
-		/* S66 stock starts dark, then enables the master before both PWM channels. */
-		ok = light_write(0x12, 0) && light_write(0x13, 0) && light_write(0x14, 0);
-		if (ok && on)
-			ok = light_write(0x14, 0x20) && light_write(0x12, 0x40) && light_write(0x13, 0x40);
-		if (ok && on) {
-			uint8_t supply, pwm1, pwm2, control;
-			if (s66_transfer(7, &supply, true)) {
-				hal_log(HAL_LOG_INFO, "S66 light supply 07=%02x", supply);
-				if (s66_transfer(0x12, &pwm1, true) && s66_transfer(0x13, &pwm2, true) &&
-				        s66_transfer(0x14, &control, true))
-					hal_log(HAL_LOG_INFO, "S66 light read 07=%02x 12=%02x 13=%02x 14=%02x",
-					        supply, pwm1, pwm2, control);
-			}
-		}
-	} else if (ok && sirius) {
-		ok = light_write(0x12, 0) && light_write(0x13, 0) && light_write(0x14, 0);
-		if (ok && on)
-			ok = light_write(0x14, 0x38) && light_write(0x12, m75 ? 0x20 : 0x40);
+	bool ok = s66_set(on);
+	release();
+	return ok;
+#else
+	uint8_t level = fw89_board()->light_level;
+	bool ok = read_id() && light_write(ENABLE, ENABLE_SGOLD);
+	if (ok && on) {
+		/* The stock's order: the master once, the step-up, then both sinks. */
+		ok = light_write(CONTROL, master) && boost(true) && light_write(PWM1, level) &&
+		     light_write(PWM2, level);
 	} else if (ok) {
-		ok = light_write(0x12, on ? 0x40 : 0) && light_write(0x14, on ? 0x20 : 0);
+		/* Off as the stock's fade ends: the sinks, then the step-up. */
+		ok = light_write(PWM1, 0) && light_write(PWM2, 0);
+		ok = boost(false) && ok;
+	}
+	if (ok && on) {
+		uint8_t supply, pwm1, pwm2, control;
+		if (s66_transfer(SUPPLY2, &supply, true) && s66_transfer(PWM1, &pwm1, true) &&
+		        s66_transfer(PWM2, &pwm2, true) && s66_transfer(CONTROL, &control, true))
+			hal_log(HAL_LOG_INFO, "light: read 07=%02x 12=%02x 13=%02x 14=%02x", supply, pwm1,
+			        pwm2, control);
 	}
 	release();
 	return ok;
+#endif
 }
 
 /* Stock S66 polling transfer, doc/hw/pmic-stock-writes.md. */
@@ -309,7 +329,7 @@ bool hal_s66_power_off(void) {
 	/* Serialize the final light restore and POWER write with idle/wake.
 	 * A key already waiting on the bus lock must not relight the panel. */
 	if (!s66_set(false))
-		hal_log(HAL_LOG_WARN, "S66: backlight off unconfirmed");
+		hal_log(HAL_LOG_WARN, "light: off unconfirmed");
 	shutting_down = true;
 	armed = false;
 	bool ok = matches(0, 0xfc);
