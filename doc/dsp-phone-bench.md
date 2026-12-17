@@ -21,21 +21,25 @@ another app can do more work.
    low volume before starting. The 997 Hz test tone repeats. Keep the
    output device, volume, CPU cap, power source and radio conditions
    fixed for a comparison. Avoid calls and key presses during a run.
-3. In Terminal enter `dsp-bench quick`. On the serial console use
+3. Close video and any game using audio. In Terminal enter `audio status`.
+   If it shows `state=paused` or `state=playing`, enter `audio stop` and
+   check `audio status` again. Wait for `state=stopped`. A paused track can
+   block the benchmark even when the speaker is silent.
+4. In Terminal enter `dsp-bench quick`. On the serial console use
    `fw89 dsp-bench quick`. No PC is needed during playback. The first
    seconds are quiet. The video opens in the ordinary player. Wait for
    all five video plays to finish. Return to Terminal and look for
    `dsp-bench: done /card/dsp001.txt rc=0`. Every run uses a new number.
    The last line in the file must be `done rc=0`. This confirms that
    the suite finished. Check the individual measurements separately.
-4. Run `dsp-bench all` for the full comparison. The shorter commands
+5. Run `dsp-bench all` for the full comparison. The shorter commands
    below can be run separately. Let the phone finish writing, then
    copy the numbered text files from the root of the card. Keep the
    raw files, including failures. Note the model, speaker or headset,
    power source, network conditions and any audible glitches or picture
    defects, with the approximate time. A second full run after reboot
    is useful if results are close.
-5. On the PC run `python3 tools/dsp_profile_report.py dsp001.txt dsp002.txt`.
+6. On the PC run `python3 tools/dsp_profile_report.py dsp001.txt dsp002.txt`.
    The analyzer accepts multiple reports and keeps different phones
    and sessions separate. A positive gain favors the right-hand mode.
    A nonzero exit status flags an invalid, incomplete or failed comparison.
@@ -50,6 +54,28 @@ another app can do more work.
 There is no automatic startup or persistent setting change. A missing
 fixture or playback failure stops the suite. Earlier cases are flushed
 between plays. A partial file can still be inspected manually.
+
+## If the benchmark refuses to start
+
+On build 2d421490 the message `stop playback and check DSP registration`
+covers audio bus errors, a failed status request, a playing or paused
+track, and a missing AAC or MP3 DSP backend. It appears before the command
+checks the card. Use the following in Terminal, one line at a time. Prefix
+each line with `fw89 ` on the serial console.
+
+```text
+audio status
+audio stop
+audio status
+dsp-bench quick
+```
+
+Expect `audio: stop 0`, then `state=stopped` and `dsp-bench: start quick`.
+If blocked again, capture the command replies, `dsp-info` and the boot log
+lines for `fw89_main: dsp` and `audiod: dsp decoders`. The decoder line
+should list both `aac-dsp` and `mp3-dsp`. A later idle `PW_DOWN refused`
+followed by clock gating does not itself trigger this check. Shell replies
+may be missing from dmesg, so save them separately.
 
 ## Helix comparison
 

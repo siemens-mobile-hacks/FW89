@@ -292,9 +292,25 @@ int dsp_bench_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	struct audiod_status st;
-	if (!debug_audio_client() || status(&st) || st.state != AUDIOD_STOPPED ||
-	        !dec_backend_named("aac-dsp") || !dec_backend_named("mp3-dsp")) {
-		printf("dsp-bench: stop playback and check DSP registration\n");
+	if (!debug_audio_client()) {
+		printf("dsp-bench: audio bus open failed (%d)\n", -errno);
+		return -1;
+	}
+	int err = status(&st);
+	if (err) {
+		printf("dsp-bench: audio status failed (%d)\n", err);
+		return -1;
+	}
+	if (st.state != AUDIOD_STOPPED) {
+		printf("dsp-bench: audio %s, run audio stop first\n",
+		        st.state == AUDIOD_PAUSED ? "paused" : "playing");
+		return -1;
+	}
+	const char *missing = !dec_backend_named("aac-dsp")   ? "aac-dsp"
+	                      : !dec_backend_named("mp3-dsp") ? "mp3-dsp"
+	                                                      : NULL;
+	if (missing) {
+		printf("dsp-bench: %s not registered, check dsp-info\n", missing);
 		return -1;
 	}
 	struct job *job = calloc(1, sizeof(*job));

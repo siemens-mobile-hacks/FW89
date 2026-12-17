@@ -90,6 +90,19 @@ def main():
     try:
         if not v.start(name, a.board, flash, card):
             raise ValueError('boot or card mount failed')
+        if a.suite == 'quick':
+            # Pausing or leaving Music doesn't release its track. Check the
+            # refusal preserves playback state, then use the handset workaround.
+            for cmd, expected in [
+                ('audio open /card/Audio/dsp/a16.aac', 'audio: open 0'),
+                ('dsp-bench quick', 'dsp-bench: audio paused, run audio stop first'),
+                ('audio status', 'audio: status state=paused'),
+                ('audio stop', 'audio: stop 0'),
+                ('audio status', 'audio: status state=stopped'),
+            ]:
+                if not v.uidemo.emu_ok('serial', name, '--send', 'fw89 ' + cmd + r'\r',
+                                       '--expect', expected, '--timeout', 15):
+                    raise ValueError(f'failed benchmark setup command {cmd}')
         if not v.uidemo.emu_ok('serial', name, '--send', 'fw89 dsp-bench ' + a.suite + r'\r',
                                '--expect', r'dsp-bench: start ', '--timeout', 30):
             raise ValueError('command failed')
