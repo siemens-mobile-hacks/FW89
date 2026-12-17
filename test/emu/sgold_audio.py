@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""S66 Files → Music playback on a private control with generated WAV, MP3 and MIDI audio."""
+"""S66 Files → Music playback on a private control with generated WAV, MP3 and MIDI audio.
+
+On the flash image it also checks the CPU governor: the stock's 26 MHz idle divider, 52 MHz waits
+while it plays and a log line for each change; --cap-52 plays at the 52 MHz cap from Settings."""
 import argparse
 import os
 from pathlib import Path
@@ -113,7 +116,7 @@ def verify_audio(path):
     spectrum(path / 'audio.wav')
 
 
-def exercise(name, tmp, base, image, ram=None, boost=False):
+def exercise(name, tmp, base, image, ram=None, boost=False, cap_52=False, device='siemens-s66'):
     flash = tmp / 'guest.bin'
     if ram:
         flash.write_bytes(base)
@@ -122,7 +125,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
     con = Console(name)
     path = con.log.parent
     trace = path / 'trace.log'
-    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+    run(*EMU, 'start', name, '--device', device, '--flash', flash, '--rw', '--serial',
         '--sim', 'none', '--trace-io', 'GPIO,PMIC,CGU', '--wav', '--trace-time',
         *(['--wait-serial'] if ram else []))
     try:
@@ -146,6 +149,10 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
             # Settings → Processor → 208 MHz → confirm, Home, back to Music.
             keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 3
             keys += ['kp_enter', 'up', 'kp_enter', 'f1', 'f4', 'kp_enter'] + ['up'] * 3
+        if cap_52:
+            # Settings (below Terminal) → Processor (row 7) → 52 MHz, Home, the launcher again.
+            keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', 'down', 'kp_enter']
+            keys += ['f4', 'kp_enter']
         # Files (digit 0 in the launcher's grid) → Phone → Sounds → A.wav. The player advances
         # automatically.
         keys += ['0'] + (['down'] if ram else []) + ['kp_enter'] * 3
@@ -176,7 +183,25 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
     if boost:
         require('F45000A8: 00420002 (CGU_CON1)' in trace.read_text(errors='replace'),
                 '208 MHz phase not selected')
+    if not ram:
+        verify_governor(con.text(), trace, cap_52)
     verify_audio(path)
+
+
+def verify_governor(log, trace, cap_52):
+    """The stock S66's clock switching (doc/hw/sgold-s66-clocks.md), each change logged."""
+    require('cpu: run=104 idle=26 cap=104 by=cap cpu_mhz=104' in log, 'no 104 MHz start line')
+    run = 52 if cap_52 else 104
+    if cap_52:
+        require('cpu: run=52 idle=26 cap=52 by=cap cpu_mhz=52' in log, 'no 52 MHz cap line')
+    require(f'cpu: run={run} idle=52 cap={run} by=audio cpu_mhz={run}' in log,
+            'no 52 MHz idle line for playback')
+    require(f'cpu: run={run} idle=26 cap={run} by=audio cpu_mhz={run}' in log,
+            'no 26 MHz idle line after playback')
+    dividers = {int(v, 16) & 0x1300 for v in
+                re.findall(r'WRITE\[4\] F45000AC: ([0-9A-F]{8})', trace.read_text(errors='replace'))}
+    want = {0x1300} | ({0x1100} if cap_52 else {0x1100, 0x0100})
+    require(want <= dividers, f'CGU_CON2 CPU dividers {sorted(map(hex, dividers))}')
 
 
 def main():
@@ -185,12 +210,17 @@ def main():
     parser.add_argument('--board', choices=['s66'], required=True)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true')
+    # The emulator's S65 is the S66's hardware (pmb887x-emu siemens-s66.toml extends it).
+    parser.add_argument('--device', choices=['siemens-s66', 'siemens-s65'], default='siemens-s66')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--boost', action='store_true', help='select 208 MHz on the S66 RAM UI')
     mode.add_argument('--low-rate', action='store_true', help='use 8/16 kHz tracks on a 26 MHz CPU')
+    mode.add_argument('--cap-52', action='store_true', help='select the 52 MHz cap in Settings')
     args = parser.parse_args()
     if args.boost and not args.ram:
         parser.error('--boost requires --ram')
+    if args.cap_52 and args.ram:
+        parser.error('--cap-52 is for the flash image')
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
             *(['--ram'] if args.ram else []))
@@ -204,10 +234,14 @@ def main():
         print('audio embedded resources, both legacy ranges erased')
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
-        exercise(args.name, tmp, tones(tmp, control, args.low_rate), image, ram, args.boost)
-    rates = '8/16 kHz' if args.low_rate else '8/16/44.1/48 kHz'
+        # 44.1 kHz MP3 decoding overloads at 52 MHz, as at the RAM image's 26.
+        low_rate = args.low_rate or args.cap_52
+        exercise(args.name, tmp, tones(tmp, control, low_rate), image, ram, args.boost,
+                 args.cap_52, args.device)
+    rates = '8/16 kHz' if args.low_rate or args.cap_52 else '8/16/44.1/48 kHz'
     kept = 'non-FFS regions'
-    print(f'PASS S66 speaker, playlist, MP3, WAV, MIDI, {rates} and unchanged {kept}')
+    clock = '' if ram else f', CPU governor at {52 if args.cap_52 else 104} MHz'
+    print(f'PASS S66 speaker, playlist, MP3, WAV, MIDI, {rates}{clock} and unchanged {kept}')
 
 
 if __name__ == '__main__':

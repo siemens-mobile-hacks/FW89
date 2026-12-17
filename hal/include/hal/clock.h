@@ -10,6 +10,11 @@
 bool hal_s66_set_cpu_mhz(unsigned mhz);
 #endif
 
+/*
+ * On SGOLD flash images (FW89_SGOLD_FULL) only the CPU divider on the PLL's 104 MHz moves, as on
+ * the stock S65/S66 (doc/hw/sgold-s66-clocks.md "Clock switching"): HAL_CLOCK_6M5 is 26 MHz,
+ * HAL_CLOCK_52M 52, HAL_CLOCK_104M and HAL_CLOCK_208M 104. The AHB, the EBU and SDRAM stay.
+ */
 enum hal_clock_level {
 	/* AHB on the oscillator, CPU / 4, the EBU on the AHB, SDRAM in self-refresh (the stock's). */
 	HAL_CLOCK_6M5,

@@ -20,34 +20,66 @@ static bool g_ready;
 static void ready(void) {
 	if (!g_ready) {
 		cpu_policy_init(&g_policy, hal_time_us());
+#ifdef CPU_SGOLD_DIVIDER
+		cpu_policy_set_max(&g_policy, CPU_LEVEL_104M);
+#endif
 		g_ready = true;
 	}
 }
 
+/* The running clock and the waits' level, to log what a change moved. */
+struct clocks {
+	uint8_t run, level;
+};
+
+static struct clocks clocks_now(void) {
+	return (struct clocks){cpu_policy_run(&g_policy), cpu_policy_level(&g_policy)};
+}
+
 /* With IRQ masked: switches the running clock when a change of the policy moved it. */
-static void apply(enum cpu_level was) {
+static void apply(struct clocks was) {
 	enum cpu_level run = cpu_policy_run(&g_policy);
 
-	if (run != was)
+	if (run != was.run)
 		hal_clock_run((enum hal_clock_level)run);
+}
+
+/* With IRQ enabled: one line for the first call and each change of the running clock or the
+   waits' level. */
+static void log_change(struct clocks was, const char *by) {
+	static bool logged;
+	struct clocks now = clocks_now();
+
+	if (logged && now.run == was.run && now.level == was.level)
+		return;
+	logged = true;
+	struct cpu_clocks c;
+	cpu_clocks(&c);
+	hal_log(HAL_LOG_INFO, "cpu: run=%s idle=%s cap=%s by=%s cpu_mhz=%lu",
+	        cpu_level_name((enum cpu_level)now.run), cpu_level_name((enum cpu_level)now.level),
+	        cpu_level_name((enum cpu_level)g_policy.max), by,
+	        (unsigned long)((c.cpu_hz + 500000) / 1000000));
 }
 
 void cpu_request(enum cpu_client client, enum cpu_level min) {
 	hal_irqstate_t state = hal_irq_save();
 
 	ready();
-	enum cpu_level was = cpu_policy_run(&g_policy);
+	struct clocks was = clocks_now();
 	cpu_policy_request(&g_policy, client, min);
 	apply(was);
 	hal_irq_restore(state);
+	log_change(was, cpu_client_name(client));
 }
 
 void cpu_governor_set(bool on) {
 	hal_irqstate_t state = hal_irq_save();
 
 	ready();
+	struct clocks was = clocks_now();
 	cpu_policy_set_on(&g_policy, on);
 	hal_irq_restore(state);
+	log_change(was, on ? "governor-on" : "governor-off");
 }
 
 bool cpu_governor_on(void) {
@@ -58,16 +90,26 @@ int cpu_max_set(enum cpu_level max) {
 	hal_irqstate_t state = hal_irq_save();
 
 	ready();
-	enum cpu_level was = cpu_policy_run(&g_policy);
+	struct clocks was = clocks_now();
+#ifdef CPU_SGOLD_DIVIDER
+	bool ok = max != CPU_LEVEL_208M && cpu_policy_set_max(&g_policy, max);
+#else
 	bool ok = cpu_policy_set_max(&g_policy, max);
+#endif
 	if (ok)
 		apply(was);
 	hal_irq_restore(state);
+	if (ok)
+		log_change(was, "cap");
 	return ok ? 0 : -EINVAL;
 }
 
 enum cpu_level cpu_max(void) {
+#ifdef CPU_SGOLD_DIVIDER
+	return g_ready ? (enum cpu_level)g_policy.max : CPU_LEVEL_104M;
+#else
 	return g_ready ? (enum cpu_level)g_policy.max : CPU_LEVEL_208M;
+#endif
 }
 
 void cpu_stats(struct cpu_stats *out) {

@@ -230,6 +230,100 @@ HAL_RAMFUNC void hal_sgold_clocks(void) {
 }
 #endif
 
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+/*
+ * The stock S65/S66's CPU clock domain (doc/hw/sgold-s66-clocks.md "Clock switching"): the CPU on
+ * the PLL's 104 MHz through CGU_CON2's divider alone, 0100 for / 1, 1100 for / 2 and 1300 for / 4.
+ * The AHB, the EBU (and with it SDRAM refresh and the NOR burst timings), the DSP and every
+ * peripheral clock stay where hal_sgold_clocks() put them. HAL_CLOCK_6M5 is the 26 MHz level here
+ * and HAL_CLOCK_208M the 104 MHz one: this part has no faster source.
+ */
+#define PSR_IF       (BIT(7) | BIT(6))
+#define CON2_CPU     (CGU_CON2_CPU_DIV_EN | CGU_CON2_CPU_DIV)
+#define PLL_HZ       104000000u
+
+static uint32_t level_div(enum hal_clock_level level) {
+	return level == HAL_CLOCK_6M5 ? 4 : level == HAL_CLOCK_52M ? 2 : 1;
+}
+
+static uint32_t con2_div(uint32_t con2) {
+	return (con2 & CGU_CON2_CPU_DIV_EN) ? ((con2 & CGU_CON2_CPU_DIV) >> CGU_CON2_CPU_DIV_SHIFT) + 1 : 1;
+}
+
+static uint32_t con2_with(uint32_t con2, uint32_t div) {
+	return (con2 & ~CON2_CPU) | (div == 4 ? 0x1300u : div == 2 ? 0x1100u : 0x0100u);
+}
+
+static enum hal_clock_level div_level(uint32_t div) {
+	return div >= 4 ? HAL_CLOCK_6M5 : div == 2 ? HAL_CLOCK_52M : HAL_CLOCK_104M;
+}
+
+static bool ahb_on_pll(void) {
+	return (CGU_CON1 & CGU_CON1_AHB_CLKSEL) == CGU_CON1_AHB_CLKSEL_PLL;
+}
+
+static uint32_t irq_mask(void) {
+	uint32_t psr;
+
+	__asm__ volatile("mrs %0, cpsr" : "=r"(psr));
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr | PSR_IF) : "memory");
+	return psr;
+}
+
+static void irq_restore(uint32_t psr) {
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
+}
+
+/* The stock's idle routine (A14B78B0): the divider for the wait, the write buffer drained, wait
+ * for interrupt, the saved CGU_CON2 back. */
+void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
+	uint32_t psr = irq_mask();
+	uint32_t con2 = CGU_CON2, div = level_div(level), run = con2_div(con2), t1, t2, tmp;
+
+	if (div < run || !ahb_on_pll())
+		div = run;
+	uint32_t low = div == run ? con2 : con2_with(con2, div);
+	uint32_t t0 = STM_TIM0;
+	__asm__ volatile("str %[low], [%[reg]]\n\t"
+	                 "ldr %[t1], [%[stm]]\n\t"
+	                 "mov %[tmp], #0\n\t"
+	                 "mcr p15, 0, %[tmp], c7, c10, 4\n\t"
+	                 "mcr p15, 0, %[tmp], c7, c0, 4\n\t"
+	                 "ldr %[t2], [%[stm]]\n\t"
+	                 "str %[con2], [%[reg]]"
+	        : [t1] "=&r"(t1), [t2] "=&r"(t2), [tmp] "=&r"(tmp)
+	        : [reg] "r"(&CGU_CON2), [stm] "r"(&STM_TIM0), [con2] "r"(con2), [low] "r"(low)
+	        : "memory");
+	uint32_t t3 = STM_TIM0;
+	irq_restore(psr);
+	if (out) {
+		out->level = div == run ? div_level(run) : div_level(div);
+		out->down_us = t1 - t0;
+		out->wait_us = t2 - t1;
+		out->up_us = t3 - t2;
+	}
+}
+
+/* The stock's domain 1 configurations (A0839768): CON1 keeps the AHB on the PLL, CON2's divider
+ * picks the CPU clock. Read back; the old clock stays when the readback differs. */
+void hal_clock_run(enum hal_clock_level level) {
+	uint32_t psr = irq_mask();
+	uint32_t old = CGU_CON2, next = con2_with(old, level_div(level));
+
+	if (ahb_on_pll() && next != old) {
+		__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
+		CGU_CON2 = next;
+		if (CGU_CON2 != next || hal_clock_cpu_hz() != PLL_HZ / level_div(level))
+			CGU_CON2 = old;
+	}
+	irq_restore(psr);
+}
+
+uint32_t hal_clock_level_hz(enum hal_clock_level level) {
+	return PLL_HZ / level_div(level);
+}
+#endif
+
 #ifdef FW89_S66_RAM_104
 /* The S66 cable preloader uses controller 0 at CAS3. The cold-start pass
  * (hal_sgold_start) changes controllers and mode and would destroy the payload.

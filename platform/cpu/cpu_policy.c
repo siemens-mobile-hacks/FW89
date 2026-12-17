@@ -82,7 +82,9 @@ void cpu_policy_reset(struct cpu_policy *p, uint64_t now_us) {
 }
 
 /* The levels' nominal clocks (hal_clock_level_hz() with FW89's PLL), without reading the CGU. */
-#ifdef FW89_S66_RAM_104
+#ifdef CPU_SGOLD_DIVIDER
+static const uint32_t level_khz[CPU_LEVELS] = {26000, 52000, 104000, 104000};
+#elif defined(FW89_S66_RAM_104)
 static const uint32_t level_khz[CPU_LEVELS] = {26000, 52000, 104000, 208000};
 #else
 static const uint32_t level_khz[CPU_LEVELS] = {6500, 52000, 104000, 208000};
@@ -116,7 +118,7 @@ bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct
 }
 
 const char *cpu_level_name(enum cpu_level level) {
-#ifdef FW89_S66_RAM_104
+#ifdef CPU_LEVEL_26M
 	if (level == CPU_LEVEL_26M)
 		return "26";
 #endif

@@ -283,3 +283,12 @@ at a peak of about 16 (8 kHz mono), while 780 Hz at 12,000 captured at 940
 and 660 Hz at 12,000 at 1,330. Whether the stock route tables really cut
 above about 800 Hz, or the emulator's model does, was not checked; the
 MIDI acceptance tone is therefore C5 (523 Hz).
+
+### S65
+
+The S65 stocks carry the same ARM side: the MIDI lane writer's code at A11A9AFC (sw58; A11A9924
+on the earlier versions) and the mailbox command code at A13422C6 (A13405F6). The stock S65
+(sw58) under `--device siemens-s65`, virtual SIM, started its key tones with the PCM command 2D
+`0140 507D … 4035 3E80` (A13423E0–A13423F0) and the speaker route 5B/5C = 72, 5A = 03,
+59 = 30, 52 = 72, 4F = 03, 42 = 02, 50 = 87, and 50 = B9 to switch it off: the S66's sequence,
+with a different gain in register 50 (S66 media playback: 83).

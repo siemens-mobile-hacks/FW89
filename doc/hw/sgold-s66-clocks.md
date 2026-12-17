@@ -219,3 +219,46 @@ the PLL selector, FPI1 and FPI2 keep their existing sources, and no
 SDRAM mode or supply change accompanies the selection. Leaving this
 mode selects PLL for AHB before disabling phase 2. This mode exceeds
 the published rating. See [C75 evidence and limits](sgold-208-evidence.md).
+
+## Clock switching
+
+Ghidra on the Cingular control (above), 2026-12-17; addresses and values hexadecimal.
+
+- **Domain table.** FUN_a082df78 indexes seven 28-byte clock domains at A083964C (literal at
+  A082DFB4). FUN_a082df4c maps a domain's setting (0–5) to one of its 14-byte configurations
+  through a halfword table, clamped to the domain's count. FUN_a082de2c(domain, setting) looks
+  both up and calls FUN_a082da28, which writes the configuration's CGU fields under the domain's
+  masks (domain 0 through the DSP clock select FUN_a082d9c0; domain 1 CGU_CON1 and CGU_CON2).
+  FUN_a082d974 and FUN_a082d93c enable and release the PLL for a user mask and wait for
+  CGU_STAT bit 13.
+- **The CPU domain** is domain 1 at A0839674: four configurations at A0839768, CON1 mask
+  FF8FFFFF (the AHB selector), CON2 mask FFFFECFF (the CPU divider). Settings 0–2 select
+  CON1 00200000 / CON2 1300 (PLL / 4, 26 MHz), 3 selects CON2 1100 (52 MHz), 4 and 5 select
+  CON2 0100 (104 MHz). Every configuration keeps the AHB on the PLL, so the AHB, the EBU, SDRAM
+  refresh (SDRMREF) and the NOR burst timings (BUSCON0/BUSAP0) see 104 MHz at every CPU clock
+  and are never rewritten with it.
+- **Votes.** A125795C(client, setting) records a client's setting (clients are handles
+  A55A0000 + n, n < 36 hex; at least 40 call sites, among them the UART at A100BAD4 and the
+  display at A0B31244).
+  FUN_a1257554 picks the highest setting with a nonzero request count per domain and calls
+  FUN_a082de2c when it changed. Which clients vote on domain 1, and when, was not traced; in
+  every emulator run the running CPU clock stayed at 104 MHz.
+- **Idle.** A14B78B0 (callers A14A0FC0, A14A1024, A14A10CC) saves CGU_CON2, sets the CPU
+  divider to 1300 (26 MHz), or to 1100 (52 MHz) when the word at 00088000 is nonzero
+  (FUN_a1131a80), waits through A14FA964 → 00001404 and restores the saved word. FUN_a1131620
+  increments that word each time it starts a transfer and the stock clears it at A1130784.
+  While MIDI played the waits used 1100; the PMIC and PLL settings did not change.
+- **S65.** The S65 stocks have the same domain configurations byte for byte (at A0839854 in all
+  fifteen S65 dumps checked, versions with SHA-256 prefixes 2ada32f6, 9f2d677a and 098380ec
+  among them), the same domain setter and DSP clock select (A082DDD0, A082D964) and the same
+  idle divider sequence (at A12AE0B4 on the later firmware, A12AE7DC on the earlier). The
+  stock S65 (sw58) under `--device siemens-s65` wrote CON2 1300 and 1100 for its waits at
+  A12AE0C4 and restored 0100 at A12AE0CC, with CON1 00220002 throughout.
+
+### FW89 on the flash image
+
+`hal_clock_run()` and `hal_clock_wait()` on SGOLD flash images (hal/src/boot/sgold.c) are the
+stock's domain 1 and idle routine: the running clock is CON2 0100 (104 MHz, the default cap) or
+1100 (52 MHz, Settings → Processor), and each wait divides to 26 MHz, or 52 MHz while a client
+(audio, Java) asks for it. Every change of either is logged as
+`cpu: run=<MHz> idle=<MHz> cap=<MHz> by=<cap|client> cpu_mhz=<read back>`.

@@ -796,6 +796,8 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_CPU_WIDGET, "cpu_widget", 0),
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 104, 26, 104),
+#elif defined(CPU_SGOLD_DIVIDER)
+        SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 104, 52, 104),
 #else
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 208, 52, 208),
 #endif
@@ -864,6 +866,9 @@ static enum cpu_level cpu_cap(int32_t mhz) {
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 		case 26:
 			return CPU_LEVEL_26M;
+#elif defined(CPU_SGOLD_DIVIDER)
+		case 208: /* a file from before the S66 governor: its fastest, 104 MHz */
+			return CPU_LEVEL_104M;
 #else
 		case 208:
 			return CPU_LEVEL_208M;
@@ -880,6 +885,8 @@ static enum cpu_level cpu_cap(int32_t mhz) {
 static int32_t cpu_cap_mhz(enum cpu_level level) {
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 	return level == CPU_LEVEL_26M ? 26 : level == CPU_LEVEL_52M ? 52 : level == CPU_LEVEL_208M ? 208 : 104;
+#elif defined(CPU_SGOLD_DIVIDER)
+	return level == CPU_LEVEL_52M ? 52 : 104;
 #else
 	return level == CPU_LEVEL_104M ? 104 : level == CPU_LEVEL_52M ? 52 : 208;
 #endif
@@ -1200,6 +1207,9 @@ void ui_sdk_start(struct bus *bus) {
 		enum cpu_level cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));
 		if (cap != CPU_LEVELS)
 			cpu_max_set(cap);
+	} else {
+		/* The default cap, so that the log has the clock from the start ("cpu: run=..."). */
+		cpu_max_set(cpu_cap(sys_keys[SYS_CPU_MAX - 1].def));
 	}
 	sdk_audio_set_tones((unsigned)sys_int(SYS_KEY_TONES));
 	key_clicks = sys_int(SYS_KEY_CLICKS);

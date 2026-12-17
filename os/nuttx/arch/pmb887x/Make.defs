@@ -64,6 +64,10 @@ endif
 endif
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
 CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c
+# The governor (platform/cpu.h) on the stock S65/S66's CPU divider; RAM images keep their own.
+ifneq ($(CONFIG_FW89_RAMBOOT),y)
+CHIP_CSRCS += cpu.c
+endif
 CHIP_CSRCS += shell.c
 CHIP_CSRCS += imei.c imei_decode.c
 # The shared phoneME interpreter references the ARM handlers even in software mode.
