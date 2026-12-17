@@ -389,30 +389,47 @@ class AacDsp(unittest.TestCase):
 
 
 class Mp3Dsp(unittest.TestCase):
-    def test_windows(self):
+    """mp3-dsp: Helix with the synthesis model of the DSP (mp3model.c, doc/mp3-dsp.md)."""
+
+    def test_synthesis(self):
+        dequant = 0
         for name in fixtures("mp3_"):
             if "_long_" in name:
                 continue
             with self.subTest(name):
                 info, pcm = HOST.run(FX / name, "-M", 0)
+                if "_mpeg25_" in name:  # Helix doesn't take MPEG-2.5
+                    self.assertEqual(info["backend"], "pvmp3")
+                    continue
                 self.assertEqual(info["backend"], "mp3-dsp")
-                self.assertGreater(info["mp3_windows"], 0)
+                self.assertGreater(info["mp3_granules"], 0)
+                dequant += info["mp3_dequant"]
                 _, ref = ffmpeg_ref(FX / name)
                 self.assertEqual(pcm.shape, ref.shape)
                 self.assertGreaterEqual(snr_db(ref, pcm), SNR_MIN["mp3"])
+        self.assertGreater(dequant, 0)
 
     def test_fallback_and_seeks(self):
-        for name in ("mp3_vbr_48k_st.mp3", "mp3_mpeg25_8k_mo.mp3"):
+        for name in ("mp3_vbr_48k_st.mp3", "mp3_mpeg2_22k_mo.mp3"):
             ops = ["-p", 4000, "-s", 1500, "-p", 4097, "-s", 0]
-            ref, arm = HOST.run(FX / name, *ops)
-            for refuse in (1, 3):
+            ref, dsp = HOST.run(FX / name, "-M", 0, *ops)
+            for refuse in (1, 40):
                 with self.subTest(name, refuse=refuse):
                     info, pcm = HOST.run(FX / name, "-M", refuse, *ops)
+                    self.assertEqual(info["backend"], "mp3-dsp")
                     self.assertEqual(info["seeks"], ref["seeks"])
-                    self.assertGreater(info["mp3_windows"], refuse)
-                    # Moving the sign into a window coefficient changes rounding by
-                    # at most one PCM unit. Refusing every slice must be bit exact.
-                    self.assertLessEqual(np.max(np.abs(arm.astype(int) - pcm)), int(refuse != 1))
+                    self.assertGreater(info["mp3_granules"], refuse)
+                    if refuse == 1:
+                        # The ARM runs the same synthesis.
+                        np.testing.assert_array_equal(pcm, dsp)
+                        continue
+                    # Each switch restarts the synthesis: the overlap and the window's history
+                    # (two granules) differ after it, the rest is the same.
+                    self.assertEqual(pcm.shape, dsp.shape)
+                    differ = np.any(pcm.reshape(len(pcm), -1) != dsp.reshape(len(dsp), -1), axis=1)
+                    switches = 2 * (info["mp3_granules"] // refuse)
+                    self.assertGreater(np.count_nonzero(differ), 0)
+                    self.assertLessEqual(np.count_nonzero(differ), switches * 2 * 576)
 
 
 class FlacDsp(unittest.TestCase):

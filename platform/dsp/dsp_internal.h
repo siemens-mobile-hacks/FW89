@@ -34,11 +34,9 @@ enum {
 	/* FW89's own (dsp/flac/flac.asm) */
 	DSP_CMD_FLAC_FRAME = 53,
 	DSP_CMD_FLAC_RUN = 54,
-	DSP_CMD_MP3_WINDOW = 55,
 	DSP_CMD_AAC_ROTATE = 56,
 	DSP_CMD_FIR = 57,
 	DSP_CMD_AAC_FFT = 58,
-	DSP_CMD_MP3_DCT = 59,
 };
 
 /* Shared word of the PCM buffer, D:D6DB, and the flag that hands a block over. */
@@ -88,8 +86,8 @@ void dsp_staging_leave(void);
 int dsp_flac_init(void);
 void dsp_flac_load(void);
 
-/* Shared by the FLAC decoder and MP3 window. Both use INT_TOMCU2 and the
- * same XRAM. Boot and wake invalidate MP3's cached code and coefficients. */
+/* Shared by FW89's DSP codecs: all use INT_TOMCU2 and the same XRAM. Boot and wake invalidate
+ * MP3's worker, tables and state. */
 extern hal_mutex_t dsp_codec_lock;
 extern hal_sem_t dsp_codec_done;
 int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n);

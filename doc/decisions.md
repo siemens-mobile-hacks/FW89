@@ -3664,3 +3664,35 @@ every mode. The fault reasons `pmic-overvoltage`, `short` and `unexpected` stay 
 no longer set.
 
 Charging tests on hardware stay paused until a bench check with a battery simulator.
+
+## D108. MP3 synthesis as DSP jobs from the idle loop, automatic
+
+*2026-12-17, requested by the owner; emulator-tested, not yet measured on hardware.*
+
+The owner asked to switch MP3 playback to the approach of
+[cx75_helix_decoder](https://github.com/siemens-mobile-hacks/patches-src/tree/main/cx75_helix_decoder),
+which is proven on hardware: on the CX75 it cut the ARM load of 128 kbit/s MP3 from 25.8 % to
+8.0 % and of 320 kbit/s from 28.2 % to 10.7 % (its README). It keeps only the bitstream and
+Huffman decoding on the ARM (Helix) and runs everything after it on the DSP as long jobs from the
+stream's idle loop, with interrupts enabled, instead of short commands inside the command
+interrupt. FW89's previous mp3-dsp (DCT and window as 2,400 commands a second) cost more ARM time
+than pvmp3 and was never automatic.
+
+**Decision:**
+- `mp3-dsp` is Helix (codec-helix dcc932e, `MP3SetDsp()`) with one DSP job per granule:
+  dequantization (values up to 255) or Helix's coefficients, mid/side, alias reduction, IMDCT,
+  overlap, frequency inversion, DCT and window; it is the automatic MP3 backend wherever the DSP
+  takes FW89 code (EL71, E71, S75, S68), for files and video feeds. MPEG-2.5 stays on pvmp3 (D106).
+- The worker is called from the 0801 stream's idle loop through a hook written over P:00C4–00C6,
+  only over the stock words ([hw/dsp-boot.md](hw/dsp-boot.md) fact 26); memory in
+  [hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 35.
+- Unlike cx75_helix_decoder the PCM comes back to the ARM, so audiod's resampling, EQ, volume and
+  the stock PCM path stay as they are; the transfers cost ARM time that cx75's design doesn't.
+- When a job can't run (traffic channel, error), a bit-exact C model synthesizes the granule on the
+  ARM; each switch restarts the synthesis state (a short transient). No low-reserve bypass.
+- cx75_helix_decoder has no licence, so nothing of it is copied: FW89's program, tables and
+  driver are FW89's own, written from an understanding of the approach ([mp3-dsp.md](mp3-dsp.md)).
+
+**Consequences:** commands 55 and 59 and the pvmp3 window hook are no longer used. AAC keeps
+D106. Before release, measure ARM load and playback on hardware (`dsp-bench`, `fw89 decode
+--time`, `cpu-info`), including calls, and revisit if the transfers eat the gain.

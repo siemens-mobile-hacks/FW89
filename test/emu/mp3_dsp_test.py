@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare MP3 synthesis on the phone DSP with the integer model under qemu-arm.
+"""mp3-dsp on the phone (doc/mp3-dsp.md): Helix with the synthesis jobs on the DSP.
 
-The ARM pvmp3 DCT uses assembly and rounds differently from the host C++ DCT.
-Run the model with that DCT and require identical PCM plus actual DSP completions.
-Boot without a cell to keep layer 1 from taking over the decoder workspace.
+The same Helix build (ARM kernels) with the C model of the DSP program runs under qemu-arm; the
+phone's PCM must match it exactly with every granule done by the DSP. mp3-dsp must be the
+automatic choice for MPEG-1/2 and play a clean tone. Boot without a cell to keep layer 1 from
+taking over the decoder workspace.
 """
 import argparse
 import hashlib
@@ -25,7 +26,7 @@ INFO = re.compile(r'dsp-info: mp3 granules=(\d+) fallback=(\d+) errors=(\d+) sli
 def prepare():
     run(['cmake', '-S', 'test/arm/audio', '-B', MODEL, '-G', 'Ninja',
          f'-DCMAKE_TOOLCHAIN_FILE={ROOT}/test/arm/audio/arm926.cmake', '-DFW89_MP3_MODEL=ON',
-         *[f'-DFW89_DEC_{c}=OFF' for c in ('WAV', 'AAC', 'AMR', 'VORBIS', 'FLAC')]])
+         *[f'-DFW89_DEC_{c}=OFF' for c in ('WAV', 'AMR', 'VORBIS', 'FLAC')]])
     run(['cmake', '--build', MODEL, '--target', 'pcmdec'])
 
 
@@ -38,8 +39,10 @@ def fixture(data, rate, channels):
     result = run(['qemu-arm', '-cpu', 'arm926', MODEL / 'pcmdec.elf', '-M', '0',
                   '-b', 'mp3-dsp', '-o', pcm, mp3], stdout=subprocess.PIPE)
     ref = json.loads(result.stdout)
+    if ref['backend'] != 'mp3-dsp' or ref['mp3_granules'] <= 0:
+        raise RuntimeError(f'model decode {ref}')
     return '/data/' + mp3.name, (ref['decoded'], hashlib.sha256(pcm.read_bytes()).hexdigest()), \
-        ref['mp3_windows']
+        ref['mp3_granules']
 
 
 def check(a, base):
@@ -47,9 +50,9 @@ def check(a, base):
     data = work / 'data'
     data.mkdir(parents=True, exist_ok=True)
     streams = [fixture(data, 44100, 2), fixture(data, 16000, 1)]
-    # Check the default ARM choices on the same boot, without a forced DSP override.
-    automatic = [('sine44100.mp3', 'helix-mp3', 44100, 2),
-                 ('sine16000.mp3', 'helix-mp3', 16000, 1),
+    # The automatic choices on the same boot, without a forced DSP override.
+    automatic = [('sine44100.mp3', 'mp3-dsp', 44100, 2),
+                 ('sine16000.mp3', 'mp3-dsp', 16000, 1),
                  ('mpeg25.mp3', 'pvmp3', 8000, 1),
                  ('mono.aac', 'helix-aac', 16000, 1),
                  ('stereo.m4a', 'helix-m4a', 44100, 2)]
@@ -68,25 +71,25 @@ def check(a, base):
             return 'boot'
         for name, backend, rate, channels in automatic:
             pcm, auto = ph.decode('/data/' + name)
-            if not pcm or auto['backend'] != backend or auto['dsp_frames']:
+            if not pcm or auto['backend'] != backend or \
+                    bool(auto['dsp_frames']) != (backend == 'mp3-dsp') or auto['dsp_refused']:
                 return f'{name} automatic selection {auto}'
             frames, digest = pcm
             if not rate <= frames <= rate + 2048 or digest == hashlib.sha256(
                     bytes(2 * channels * frames)).hexdigest():
                 return f'{name} short, long or silent decode {pcm}'
-        for path, expected, windows in streams:
+        for path, expected, granules in streams:
             pcm, result = ph.decode(path, 'mp3-dsp')
             stats = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 ')
             print(f'mp3 {path} PCM {pcm} {result} {stats}', flush=True)
             m = INFO.search(stats or '')
-            slices = 15 * windows  # six DCT commands and nine two-slot windows
-            if not m or tuple(map(int, m.groups())) != (windows, 0, 0, slices) or not windows:
-                return f'{path} expected {windows} channel granules and {slices} clean commands'
-            if not isinstance(result, dict) or result['slices'] != slices:
-                return f'{path} command counters disagree'
+            if not m or tuple(map(int, m.groups()))[:3] != (granules, 0, 0):
+                return f'{path} expected {granules} clean DSP granules'
+            if not isinstance(result, dict) or result['slices'] != int(m[4]) or not result['slices']:
+                return f'{path} transfer counters disagree'
             if pcm != expected or result['backend'] != 'mp3-dsp':
                 return f'{path} expected mp3-dsp PCM {expected}'
-        for backend in ('pvmp3', 'mp3-dsp'):
+        for backend in ('pvmp3', 'helix-mp3', 'mp3-dsp'):
             _, result = ph.decode(streams[0][0], backend, timing=True)
             print(f'mp3 time {result}', flush=True)
             if not isinstance(result, dict) or result['backend'] != backend:
@@ -100,7 +103,6 @@ def check(a, base):
         stats = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 ')
         print(f'mp3 after play {stats}', flush=True)
         m = INFO.search(stats or '')
-        # While playing, low PCM reserve can send some chunks directly to the ARM.
         if not m or not streams[0][2] < int(m[1]) <= 2 * streams[0][2] or int(m[2]) or int(m[3]):
             return 'DSP granules during playback'
     finally:

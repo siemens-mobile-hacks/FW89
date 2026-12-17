@@ -25,6 +25,8 @@ if(NOT TARGET fw89_tags)
 endif()
 # audiod itself (T5.2) without the phone's output; needs lib/bus and lib/settings (test/host/lib).
 set(FW89_AUDIOD_HOST ON)
+# Helix for mp3-dsp, which pcmdec -M registers; not chosen automatically.
+set(FW89_DEC_HELIX ON)
 set(FW89_AUDIOD_FLAGS -g -O1 ${FW89_SANITIZE} ${FW89_AUDIO_WARNINGS})
 add_subdirectory("${FW89_ROOT}/services/audiod" "${CMAKE_CURRENT_BINARY_DIR}/audiod")
 
@@ -41,7 +43,6 @@ function(fw89_audio_tool name)
 endfunction()
 
 fw89_audio_tool(pcmdec pcmdec.c flacmodel.c mp3model.c aacmodel.c)
-target_include_directories(pcmdec PRIVATE "${FW89_ROOT}/platform/dsp")
 target_compile_definitions(pcmdec PRIVATE PCMDEC_FLAC_MODEL=1 PCMDEC_MP3_MODEL=1 PCMDEC_AAC_MODEL=1)
 fw89_audio_tool(decfuzz decfuzz.c)
 fw89_audio_tool(regtest regtest.c)

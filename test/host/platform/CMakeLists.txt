@@ -352,6 +352,28 @@ add_test(NAME platform.test_exitlog COMMAND test_exitlog)
 
 add_test(NAME dsp.mp3_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/mp3/gen.py" --check)
 set_tests_properties(dsp.mp3_code_check PROPERTIES SKIP_RETURN_CODE 77)
+# The MP3 synthesis program in Teakra against its C model, with the Teakra library that
+# dsp/tools/build-teakra.sh builds; left out without it.
+set(_teakra "${FW89_ROOT}/build/teakra")
+if(EXISTS "${_teakra}/cmake/src/libteakra.a" AND EXISTS "${_teakra}/src/src/teakra_c.cpp")
+	enable_language(CXX)
+	add_executable(test_mp3_teakra test_mp3_teakra.c
+		"${FW89_ROOT}/services/audiod/decoder/src/mp3_synth.c" "${_teakra}/src/src/teakra_c.cpp")
+	set_target_properties(test_mp3_teakra PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
+		CXX_STANDARD 17 LINKER_LANGUAGE CXX)
+	set_source_files_properties(test_mp3_teakra.c
+		"${FW89_ROOT}/services/audiod/decoder/src/mp3_synth.c" PROPERTIES
+		COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic;-Wshadow;-Werror")
+	target_include_directories(test_mp3_teakra PRIVATE "${_teakra}/src/include"
+		"${FW89_ROOT}/services/audiod/decoder/include" "${FW89_ROOT}/platform/dsp")
+	target_compile_options(test_mp3_teakra PRIVATE -O2)
+	target_link_libraries(test_mp3_teakra PRIVATE "${_teakra}/cmake/src/libteakra.a")
+	add_test(NAME dsp.mp3_teakra COMMAND sh -c
+		"\"$1\" \"$2\" --check --container \"$3\" && \"$4\" \"$3\" 400" sh "${FW89_PYTHON}"
+		"${FW89_ROOT}/dsp/mp3/gen.py" "${CMAKE_CURRENT_BINARY_DIR}/mp3-dsp.bin"
+		$<TARGET_FILE:test_mp3_teakra>)
+	set_tests_properties(dsp.mp3_teakra PROPERTIES TIMEOUT 600)
+endif()
 add_test(NAME dsp.aac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/aac/gen.py" --check)
 set_tests_properties(dsp.aac_code_check PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME dsp.fir_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/fir/gen.py" --check)

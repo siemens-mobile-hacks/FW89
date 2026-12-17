@@ -13,6 +13,7 @@
 
 #include <audiod/decoder.h>
 #include <audiod/helix.h>
+#include <audiod/mp3_dsp.h>
 #include <audiod/service.h>
 #include <fw89/device.h>
 #include <fw89/picture.h>
@@ -142,10 +143,20 @@ static void sample(struct counters *s) {
 	cpu_stats_snapshot(&s->cpu);
 }
 
-/* Run after the timed trace so hashing never affects the throughput numbers. */
+static int refuse(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie) {
+	(void)job, (void)words, (void)pcm, (void)samples, (void)cookie;
+	return -1;
+}
+
+/* Run after the timed trace so hashing never affects the throughput numbers. mp3-dsp's reference
+ * is its own synthesis on the ARM (every granule refused), which the DSP matches exactly. */
 static void check_pcm(FILE *out, char *path, bool mp3) {
 	char arm[65] = "-", dsp[65] = "-";
-	int a = debug_decode_hash(path, mp3 ? "pvmp3" : "pvaac", arm);
+	if (mp3)
+		dec_mp3_dsp_init(refuse);
+	int a = debug_decode_hash(path, mp3 ? "mp3-dsp" : "pvaac", arm);
+	if (mp3)
+		dec_mp3_dsp_init(dsp_mp3_granule);
 	int b = debug_decode_hash(path, mp3 ? "mp3-dsp" : "aac-dsp", dsp);
 	struct dsp_mp3_stats m;
 	struct dsp_aac_stats c;

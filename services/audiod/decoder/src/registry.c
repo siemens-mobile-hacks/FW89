@@ -72,7 +72,7 @@ void dec_register_arm(void) {
 	        &dec_backend_amr_nb,
 	        &dec_backend_amr_wb,
 #endif
-#ifdef FW89_HELIX
+#if defined(FW89_HELIX) && !defined(DEC_HELIX_EXPLICIT)
 	        /* Equal ARM ranks preserve this order. PacketVideo handles other AAC profiles. */
 	        &dec_helix_mp3,
 	        &dec_helix_aac,
@@ -91,12 +91,12 @@ void dec_register_arm(void) {
 		dec_register(arm[i]);
 }
 
-/* The partial AAC/MP3 transforms cost more ARM busy time than they save,
- * including time spent handing off intermediate buffers. Keep them available
- * for explicit comparisons. This does not affect DSP output or filtering. */
+/* The partial AAC transforms cost more ARM busy time than they save, including time spent
+ * handing off intermediate buffers. Keep them available for explicit comparisons. mp3-dsp is
+ * automatic (D108). This does not affect DSP output or filtering. */
 static bool automatic(const struct dec_backend *b) {
 	return force_dsp_codecs || b->rank != DEC_RANK_DSP ||
-	       (b->format != TAGS_FMT_MP3 && b->format != TAGS_FMT_AAC && b->format != TAGS_FMT_M4A);
+	       (b->format != TAGS_FMT_AAC && b->format != TAGS_FMT_M4A);
 }
 
 const struct dec_backend *dec_backend_for(uint8_t format) {

@@ -12,7 +12,8 @@
  *   -q        don't play the rest after the last -p/-s
  *   -b NAME   open with that backend only ("dr_flac", "flac-dsp", ...)
  *   -A N      (host) AAC pre-rotation model, refusing every Nth transform (0: never)
- *   -M N      (host) use the MP3 window model, falling back every Nth granule (0: never)
+ *   -M N      register "mp3-dsp" with the C model of the DSP synthesis (mp3model.c), refusing
+ *             every Nth granule (0: none) so that the ARM synthesizes those
  *   -D N      (host build) register "flac-dsp" with the C model of the DSP decoder
  *             (flacmodel.c), refusing every Nth frame (0: none) so that dr_flac takes those
  *
@@ -39,6 +40,7 @@ unsigned aacmodel_slices(void);
 #ifdef PCMDEC_MP3_MODEL
 void mp3model_init(unsigned refuse_every);
 unsigned mp3model_count(void);
+unsigned mp3model_dequant(void);
 #endif
 #ifdef PCMDEC_FLAC_MODEL
 #include "flacmodel.h"
@@ -303,7 +305,8 @@ int main(int argc, char **argv) {
 	        info.seekable ? "true" : "false", decoded, err, (unsigned long)heap, cpu);
 #ifdef PCMDEC_MP3_MODEL
 	if (mp3_model)
-		printf(", \"mp3_windows\": %u", mp3model_count());
+		printf(", \"mp3_granules\": %u, \"mp3_dequant\": %u", mp3model_count(),
+		        mp3model_dequant());
 #endif
 #ifdef PCMDEC_AAC_MODEL
 	if (aac_model)

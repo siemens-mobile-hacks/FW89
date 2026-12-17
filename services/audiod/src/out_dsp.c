@@ -371,9 +371,9 @@ static void register_dsp_decoders(void) {
 			flac = " flac-dsp";
 	}
 #endif
-#ifdef DEC_HAVE_MP3
+#if defined(DEC_HAVE_MP3) && defined(FW89_HELIX)
 	if (enabled && dsp_mp3_available()) {
-		dec_mp3_dsp_init(dsp_mp3_window);
+		dec_mp3_dsp_init(dsp_mp3_granule);
 		if (dec_register(&dec_backend_mp3_dsp) == DEC_OK)
 			mp3 = " mp3-dsp";
 	}

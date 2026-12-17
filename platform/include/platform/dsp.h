@@ -242,17 +242,21 @@ void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);
 /* Reads the loaded code back: the number of words that differ from it, or a negative errno. */
 long dsp_flac_check_code(void);
 
-/* MP3 synthesis from 32 subbands of 18 slots each. A nonzero cookie
- * identifies DSP-resident DCT history. Otherwise history contains the
- * previous 15 DCT rows, newest first. pcm starts at this channel. */
+/*
+ * MP3 synthesis on the DSP (doc/mp3-dsp.md): runs one granule's job (the decoder's
+ * audiod/mp3_synth.h) and reads back its samples words of PCM. The driver sets bit 0 of job[0]
+ * when the DSP's synthesis state starts afresh. *cookie ties that state to one stream: 0 starts
+ * a new one, and the call stores the value to pass next. Negative errno: the job didn't run
+ * (-ENOTSUP while a traffic channel or the packet mode holds the DSP's memory).
+ * slices counts the transfers; wait_us and max_slice_us time the jobs on the DSP.
+ */
 struct dsp_mp3_stats {
 	uint32_t granules, fallback, errors, slices;
 	uint64_t busy_us, wait_us;
 	uint32_t max_slice_us;
 };
 bool dsp_mp3_available(void);
-int dsp_mp3_window(const int32_t *blocks, const int32_t *history, const int32_t *window,
-        int16_t *pcm, int channels, unsigned *cookie);
+int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
 void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset);
 
 /* AAC IMDCT rotation. Each of 64 or 512 pairs has two inputs and one packed Q15 twiddle. */

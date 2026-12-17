@@ -22,14 +22,14 @@ struct counters {
 /* Only the memory commands and codec IDs. Avoid a full dispatch table of
  * counters in the small boards' debug images. */
 #define MEMORY_IDS (DSP_CMD_READ_PROG - DSP_CMD_WRITE_DSP + 1)
-#define CODEC_IDS  (DSP_CMD_MP3_DCT - DSP_CMD_FLAC_FRAME + 1)
+#define CODEC_IDS  (DSP_CMD_AAC_FFT - DSP_CMD_FLAC_FRAME + 1)
 static struct counters counters[MEMORY_IDS + CODEC_IDS];
 volatile unsigned dsp_profile_epoch;
 
 static struct counters *row(uint16_t id) {
 	if (id >= DSP_CMD_WRITE_DSP && id <= DSP_CMD_READ_PROG)
 		return &counters[id - DSP_CMD_WRITE_DSP];
-	if (id >= DSP_CMD_FLAC_FRAME && id <= DSP_CMD_MP3_DCT)
+	if (id >= DSP_CMD_FLAC_FRAME && id <= DSP_CMD_AAC_FFT)
 		return &counters[MEMORY_IDS + id - DSP_CMD_FLAC_FRAME];
 	return NULL;
 }
@@ -111,7 +111,7 @@ void dsp_profile_command(uint16_t id, const struct dsp_probe *p, bool semaphore,
 void dsp_profile_print(FILE *out) {
 	if (!out || (dsp_profile_epoch & 1))
 		return;
-	for (unsigned id = DSP_CMD_WRITE_DSP; id <= DSP_CMD_MP3_DCT; id++) {
+	for (unsigned id = DSP_CMD_WRITE_DSP; id <= DSP_CMD_AAC_FFT; id++) {
 		const struct counters *c = row(id);
 		if (!c || !(c->threads || c->reads || c->writes))
 			continue;
