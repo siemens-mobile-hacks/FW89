@@ -96,6 +96,9 @@ emu_tests() {
 		emu_test sgold-nsh s66 '^(tick|heap|stack|pattern|keys|ostest|PASS|FAIL)' test/emu/sgold_nsh.py --no-build
 		emu_test sgold-bare 's66 s75 s68' '^(image:|PASS|FAIL)' test/emu/sgold_bare.py --no-build
 	fi
+	if [[ " $TESTS " == *" uart-probe "* ]]; then
+		emu_test uart-probe 's66 el71 s75 s68' '^(PASS|FAIL)' test/emu/uart_probe.py --no-build
+	fi
 	# T1.3 bare-metal first light; T2.1 NuttX NSH with the uptime check; T2.2 FW89's image,
 	# release and debug, up to fw89_main's banner and bus check
 	emu_test bare-hello 'el71 e71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
@@ -432,6 +435,9 @@ emu_tests() {
 # the build tier are skipped when that tier passed in this run.
 emu_prepare() {
 	local board
+	if [[ " $TESTS " == *" uart-probe "* ]]; then
+		prepare uart-probe sh tools/uart_probe/build.sh
+	fi
 	if [[ " $BOARDS " == *" s66 "* ]] && needed sgold-bare; then
 		prepare sgold-cable env FW89_BARE_HEARTBEATS=0 os/bare/build.sh --ram s66
 	fi
@@ -461,8 +467,8 @@ emu_prepare() {
 declare -A NEEDED_BY=(
 	[sgold-full]='sgold-full sgold-audio sgold-storage sgold-format' [sgold-full-ram]='sgold-audio-ram sgold-full-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
+	[debug]='! uart-probe sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp aac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp'
 )

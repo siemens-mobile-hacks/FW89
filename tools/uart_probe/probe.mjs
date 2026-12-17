@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const MAGIC = 0x39545255;
+const limit = 131072;
+const dir = import.meta.dirname;
+const kit = existsSync(join(dir, '../bsp/host'));
+const host = join(dir, kit ? '../bsp/host' : '../../third_party/bsp/host');
+const images = kit ? dir : join(dir, '../../build/uart-probe');
+const sha = b => createHash('sha256').update(b).digest('hex');
+const xor = b => b.reduce((v, x) => v ^ x, 0);
+const log = data => console.log(JSON.stringify(data));
+const words = (...v) => {
+    const b = Buffer.alloc(v.length * 4);
+    v.forEach((x, i) => b.writeUInt32LE(x, 4 * i));
+    return b;
+};
+function crc(b) {
+    let x = -1;
+    for (const byte of b) {
+        x ^= byte;
+        for (let i = 0; i < 8; i++) x = (x >>> 1) ^ ((x & 1) ? 0xedb88320 : 0);
+    }
+    return ~x >>> 0;
+}
+function command(op, size, seq) {
+    const head = words(MAGIC, op, size, seq);
+    return Buffer.concat([head, words(crc(head))]);
+}
+function pattern(name, size, file) {
+    if (name === 'startup') {
+        const data = readFileSync(file);
+        assert.equal(data.length, limit, 'Expected exactly one 128 KiB startup sector');
+        return data.subarray(0, size);
+    }
+    if (name === 'random') {
+        let seed = 0x887589;
+        return Buffer.alloc(size).map(() => {
+            seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+            return seed & 255;
+        });
+    }
+    assert(['ff', '00', '55', 'aa'].includes(name), 'Unknown pattern ' + name);
+    return Buffer.alloc(size, parseInt(name, 16));
+}
+async function read(port, size, timeout = 5000) {
+    const b = await port.read(size, timeout);
+    assert.equal(b?.length, size, 'Incomplete receiver reply, expected ' + size + ' bytes');
+    return b;
+}
+function unpack(b) {
+    assert.equal(b.readUInt32LE(0), MAGIC, 'Invalid receiver signature');
+    return Array.from({ length: b.length / 4 }, (_, i) => b.readUInt32LE(i * 4));
+}
+function differences(tx, rx) {
+    let mismatches = 0;
+    const examples = [];
+    for (let i = 0; i < Math.max(tx.length, rx.length); i++) {
+        if (tx[i] === rx[i]) continue;
+        mismatches++;
+        if (examples.length < 8)
+            examples.push({ offset: i, expected: tx[i] ?? null, actual: rx[i] ?? null });
+    }
+    return { mismatches, examples };
+}
+async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
+    const tx = Buffer.concat([data, Buffer.from([xor(data)])]);
+    const expected = crc(tx);
+    await port.write(command(mode === 'single' ? 2 : 1, data.length, seq));
+    assert.deepEqual(unpack(await read(port, 8)), [MAGIC, seq]);
+    // Emulator regression checks exercise corruption and a lost trailer.
+    const wire = Buffer.from(tx);
+    if (fault === 'twoBits') {
+        wire[9] ^= 1;
+        wire[17] ^= 1;
+    }
+    const start = performance.now();
+    if (!burst) {
+        await port.write(wire.subarray(0, -1));
+    } else {
+        for (let i = 0; i < data.length; i += burst) {
+            const block = data.subarray(i, i + burst);
+            await port.write(block);
+            await sleep(Math.ceil(10000 * block.length / speed) + gap);
+        }
+    }
+    if (fault !== 'short') await port.write(wire.subarray(-1));
+    await port.drain();
+    const elapsed = Math.round(performance.now() - start);
+    const report = await read(port, 48, 15000);
+    const [, id, count, sum, tail, fe, oe, first, peak, us, actual, check] = unpack(report);
+    assert.equal(check, crc(report.subarray(0, 44)), 'Corrupt report on return path');
+    assert.equal(id, seq);
+    assert(count <= tx.length);
+    const match = count === tx.length && expected === actual;
+    const result = { seq, name, mode, burst, gapMs: burst ? gap : 0, length: data.length,
+        txMs: elapsed, rxUs: us, receivedIncludingXor: count, expectedXor: tx.at(-1),
+        rxXor: sum, trailer: tail === 0xffffffff ? null : tail, framing: fe, overrun: oe,
+        firstFlagAt: first === 0xffffffff ? null : first, fifoPeak: peak,
+        expectedCRC32: expected, receivedCRC32: actual, match };
+    if (!match && count) {
+        log({ ...result, retrieving: true });
+        await port.write(command(3, count, seq));
+        const rx = await read(port, count, 5000 + Math.ceil(15000 * count / speed));
+        assert.equal(crc(rx), actual, 'Dump corrupted on return path or RAM changed');
+        Object.assign(result, differences(tx, rx));
+    }
+    if (fault === 'twoBits') {
+        assert.equal(match, false);
+        assert.equal(sum, tail);
+        assert.equal(result.mismatches, 2);
+        assert.equal(result.examples[0].offset, 9);
+    } else if (fault === 'short') {
+        assert.equal(count, data.length);
+        assert.equal(result.mismatches, 1);
+        assert.equal(result.trailer, null);
+    }
+    log(result);
+    return match && !fe && !oe && sum === tail;
+}
+async function main() {
+    const { values: v } = parseArgs({ options: {
+        device: { type: 'string', short: 'd' }, board: { type: 'string' },
+        speed: { type: 'string', default: '230400' }, startup: { type: 'string' },
+        size: { type: 'string', default: String(limit) }, repeat: { type: 'string', default: '1' },
+        bursts: { type: 'string', default: '0' }, gap: { type: 'string', default: '4' },
+        selftest: { type: 'boolean' }, patterns: { type: 'string' }, mode: { type: 'string', default: 'single' },
+    } });
+    const speed = Number(v.speed), size = Number(v.size), repeat = Number(v.repeat), gap = Number(v.gap);
+    const bursts = v.bursts.split(',').map(Number);
+    assert(v.device && ['s66', 's75', 's68', 'el71'].includes(v.board), 'Specify -d DEVICE --board s66|s75|s68|el71');
+    assert([57600, 115200, 230400, 460800, 614400, 921600].includes(speed));
+    assert(Number.isInteger(size) && size > 0 && size <= limit);
+    assert(Number.isInteger(repeat) && repeat > 0 && repeat <= 100);
+    assert(Number.isInteger(gap) && gap >= 0 && gap <= 100);
+    assert(bursts.every(n => Number.isInteger(n) && (n === 0 || (n >= 16 && n <= limit))));
+    assert(['fifo', 'single'].includes(v.mode));
+    const names = v.patterns?.split(',') ?? ['ff', '00', '55', 'aa', 'random', ...(v.startup ? ['startup'] : [])];
+    const tests = names.map(name => [name, pattern(name, size, v.startup)]);
+    const payloadPath = join(images, v.board + '.bin');
+    const binary = readFileSync(payloadPath);
+    assert.equal(binary.toString('ascii', 4, 11), v.board === 's66' ? 'PMB8875' : 'PMB8876');
+    assert.equal(binary[11], 0, 'Expected a Siemens payload');
+    assert.equal(binary.readUInt32LE(12), 0xb0000000, 'Expected an external RAM payload');
+    assert.equal(binary.toString('ascii', 16, 36).split('\0')[0], 'siemens-' + v.board);
+    if (kit) {
+        const hashes = readFileSync(join(dir, 'SHA256SUMS'), 'utf8').split('\n');
+        assert(hashes.includes(sha(binary) + '  ' + v.board + '.bin'), 'Probe checksum mismatch');
+    }
+    const metadata = { board: v.board, speed, size, repeat, bursts, gap, mode: v.mode,
+        payload: sha(binary), patterns: tests.map(([name, b]) => [name, sha(b)]) };
+    log(metadata);
+    const { register } = await import(pathToFileURL(join(host, 'node_modules/tsx/dist/esm/api/index.mjs')));
+    register();
+    const source = file => import(pathToFileURL(join(host, 'src', file)));
+    const { openPort, DEFAULT_FORMAT } = await source('serial.ts');
+    const { loadPayload } = await source('boot.ts');
+    const port = await openPort(v.device, 115200, DEFAULT_FORMAT);
+    try {
+        await loadPayload(port, { payloadPath, speed });
+        const [, chip, con, bg, fdv, fpi, fifo] = unpack(await read(port, 28));
+        assert.equal(chip & 0xff00, v.board === 's66' ? 0x1a00 : 0x1b00, 'Unexpected chip');
+        log({ chip: chip.toString(16), con, bg, fdv, fpi, fifo });
+        let seq = 0, failures = 0;
+        if (v.selftest) {
+            for (const fault of ['twoBits', 'short'])
+                await trial(port, ++seq, fault, pattern('random', 96), 0, 0, v.mode, speed, fault);
+            log({ selftest: 'passed' });
+        }
+        for (let round = 0; round < repeat; round++)
+            for (const [name, data] of tests)
+                for (const burst of bursts)
+                    if (!await trial(port, ++seq, name, data, burst, gap, v.mode, speed)) failures++;
+        log({ completed: seq - (v.selftest ? 2 : 0), failures });
+        if (failures) process.exitCode = 2;
+    } finally {
+        await port.close();
+    }
+}
+main().catch(e => { console.error(e); process.exitCode = 1; });

@@ -1,0 +1,108 @@
+# S66 and NewSGOLD UART transfer diagnostic
+
+This is a standalone RAM program. It uses the Siemens BSP preloader and
+a fixed SDRAM receive buffer. It has no NOR driver, filesystem, arbitrary
+address command or flash write command. The optional startup file is
+**test data only**. The host uploads only the board's probe as code.
+The same data can be sent to a different supported phone for comparison.
+
+## First test
+
+Use a charged battery and a service cable. Close other serial clients.
+Run from the directory containing FW89-hw. Keep the phone off until the
+runner says `Waiting for BootROM`, then start it as for BSP cable boot.
+No VKD or flasher command is involved.
+
+```sh
+node FW89-hw/uart-probe/probe.mjs --board s66 -d /dev/ttyUSB2 \
+  --speed 230400 --repeat 2 \
+  --startup FW89-wt/hw-from-stock/tmp/private/install/2-startup_From_0008.bin \
+  2>&1 | tee s66-uart.log
+```
+
+Expect a chip report, 12 case results and a completion line. The screen
+can stay dark. The receiver keeps serving the watchdog. After completion
+or interruption, disconnect and remove the battery to end the session.
+A fresh invocation requires a fresh cold start.
+
+**If the preloader times out or normal firmware starts, stop.** Save the
+log. No pattern is sent before the receiver handshake. Normal firmware
+can mount storage independently of this diagnostic. Do not change or
+restore any flash sector to make the diagnostic start. S66 emulator
+tests passed with the stock snapshot. Both a post-recovery snapshot
+and the assembled FW89 snapshot instead reached firmware startup or
+timed out before the probe could run. This limitation is unresolved.
+
+## Comparisons
+
+1. Run the first command on S75 with the same cable, host port, speed
+   and test data. Change `--board s66` to `--board s75` and use a new
+   log name. Supported boards are s66, s75, s68 and el71. Observe the
+   [charging hold](hw/charging-overvoltage.md) on S68 and EL71.
+2. On a failing combination repeat the run with `--mode fifo`. Default
+   `single` disables RX FIFO, polls RX status, acknowledges it and reads
+   one byte, similar to the reference ChaosBoot receiver. FIFO mode
+   drains available bytes together. Both modes enable error checks.
+   Neither runs the handset's actual VKD code.
+3. Compare identical payloads with and without pacing by adding
+   `--patterns startup,random --bursts 0,32 --gap 4`. Zero sends the
+   entire data buffer in one call. A positive burst sends that many bytes
+   at a time and waits the ceiling of 8N1 wire time plus the gap in ms,
+   including before the final XOR byte. At 230400, 32 bytes gives a
+   nominal 6 ms interval. To vary the gap independently, repeat with
+   `--bursts 32 --gap 0`. Keep the baud rate fixed.
+4. Change just the adapter, then just the baud rate. Record adapter
+   model, cable and handset with each log. A single pass cannot establish
+   a reliable threshold. Do not use flash writes as diagnostic trials.
+
+Default patterns are ff, 00, 55, aa, deterministic random and, if supplied,
+startup. Each is 131072 bytes followed by an 8-bit XOR. Use `--size 4096`
+for a shorter trial. The startup file must always be exactly 131072 bytes.
+The December S66 startup has 130712 consecutive FF bytes after offset
+360 and XOR 0x9A. The longest FF run in the corresponding body is 1025
+bytes. The previous failures included entirely FF sectors, but some
+identical sectors also succeeded. Burst size, timing and trial order all
+changed in the successful 32-byte retry.
+
+## Reading the JSON lines
+
+- `receivedIncludingXor` should be length + 1. A one-second receive idle
+  timeout ends a short trial. A missing byte can shift the trailer into
+  the data. The first mismatch is an offset in the received stream.
+- `rxXor` and `trailer` reproduce the loader's comparison. `match` also
+  requires count and CRC32 agreement over the whole stream. The CRC32
+  can catch errors that cancel in XOR. On mismatch the host requests
+  a RAM dump, verifies its CRC32 against the receiver report and prints
+  up to eight differing byte positions. It does not save the full dump.
+  Use only non-sensitive test inputs. A corrupt return path stops the run.
+- `framing` and `overrun` count observed status flags. Sticky flags can
+  coalesce. `firstFlagAt` counts bytes consumed when a flag was observed.
+  Overruns point toward servicing the receiver too slowly. Framing
+  errors suggest checking baud accuracy and the waveform at the RX pin.
+  Zero flags alone cannot prove correct reception.
+- `fifoPeak` is the maximum observed RX occupancy, at most one in single
+  mode. `txMs` measures host write and drain, `rxUs` includes the ready
+  reply and host turnaround. Host write boundaries need not survive USB
+  buffering. `bg`, `fdv` and `fpi` record the probe's UART clock setup.
+- A clean probe with continued VKD failures leaves loader timing, clock
+  setup and host serial stack differences open. Capture both UART
+  directions independently to distinguish transmitted and received bytes.
+  The emulator checks the protocol and cannot validate the cable.
+
+## Build and regression checks
+
+From FW89 with the project's ARM toolchain and BSP dependencies installed,
+run `sh tools/uart_probe/build.sh`. The runner can also be used from
+`tools/uart_probe/probe.mjs` with the binaries in `build/uart-probe`.
+For a hardware kit copy the runner and the four .bin files into
+`uart-probe/` beside the kit's `bsp/`. In that folder run
+`sha256sum *.bin probe.mjs > SHA256SUMS`. The runner checks the selected
+payload against the manifest before opening the device.
+
+The opt-in test is `CHECK_TESTS=uart-probe scripts/check.sh emu`.
+Alternatively run `python3 test/emu/uart_probe.py --board s66 --name uart-s66 --no-build`
+with FW89_FULLFLASH_S66 pointing at the stock snapshot. The test runs
+both modes on disposable copies and compares each flash after emulator
+shutdown. Its `--selftest` deliberately flips two bits at offsets 9 and
+17 that preserve XOR, then omits one trailer. Expected mismatches are
+excluded from the final failure count.
