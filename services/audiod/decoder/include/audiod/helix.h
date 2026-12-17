@@ -3,7 +3,7 @@
 
 #include "audiod/decoder.h"
 
-/* Explicit benchmark choices only. Never registered for ordinary playback. */
+extern const struct dec_backend dec_helix_m4a;
 extern const struct dec_backend dec_helix_mp3;
 extern const struct dec_backend dec_helix_aac;
 

@@ -2541,7 +2541,7 @@ average at 208 MHz. The YUV sample mixed modes, so the speedup remains unmeasure
 
 - **Amended 2026-12-14 (owner: "Solve the AAC duplication"; of the two decoders, drop FFmpeg's):**
   `aac_fixed` is left out of FFmpeg (`tools/video/vendor_ffmpeg.py`), about 188 KB. All AAC is
-  audiod's PacketVideo decoder; a video track of more than two channels plays silent (a stereo
+  audiod's decoder (D106); a video track of more than two channels plays silent (a stereo
   track beside it still plays), and Info names no AAC profile for ADTS without a config (TS).
 
 ## D78. Java drawing and PNG decoding are native, the Java loops their reference
@@ -3552,3 +3552,18 @@ need a TCP relay from its Wi-Fi interface to PHONE_IP port 2222 for PC access.
 
 Flash and run no longer preload audio. Only emulator tests needing tracks generate
 their own fixtures in their test directory. Existing user files are left untouched.
+
+## D106. Helix for SGOLD2 MP3 and AAC-LC playback
+
+Use the pinned Helix ARM kernels for ordinary MP3 and framed AAC-LC
+playback in SGOLD2 debug and release images, including video. FW89 keeps
+the framing, trimming and seeking logic. PacketVideo detects implicit SBR
+at open and remains the fallback for HE-AAC, ADIF and other AAC variants.
+MPEG-2.5 MP3 stays on PacketVideo because Helix requires a 12-bit sync word.
+Keep the PacketVideo controls in `dsp-bench` so existing reports remain
+comparable. DSP output, interpolation and explicit codec overrides are unchanged.
+
+The [EL71 measurements](dsp-phone-bench.md#which-decoder-leaves-more-arm-time)
+showed the clearest benefit for stereo AAC. MP3 results were mixed, especially
+for video. Check longer music on hardware before drawing conclusions about
+MP3 speed or fidelity. See [THIRD_PARTY.md](../THIRD_PARTY.md) for Helix terms.
