@@ -168,14 +168,15 @@ def exercise(name, flash, ram=None):
             wait(con, 'input: END released')
             wait(con, 'fw89_main: ui 0')
         log = con.text()
+        midp_kib = (ROOT / 'build/midp20/midp20.jar').stat().st_size >> 10
         for marker in (('board=s66 hwid=333 cpu=104 os=nuttx ram-boot (full, SieFFS) ram=8M',
-                        'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
+                        'fw89_main: bus OK', f'fw89_main: midp {midp_kib} KiB in /rom',
                         'fw89_main: javad 0', 'fw89_main: mediad 0',
                         'fw89_main: dsp deferred', 'fw89_main: audiod 0',
                         'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, SieFFS) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
-                       'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
+                       'fw89_main: bus OK', f'fw89_main: midp {midp_kib} KiB in /rom',
                        'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
             require(marker in log, f'missing {marker}')
