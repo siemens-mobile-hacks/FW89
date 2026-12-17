@@ -165,8 +165,10 @@ def check_charge(phone, failures):
         if not lv or lv[-1] != 'LOW' or 'HIGH' in lv:
             failures.append(f'overvoltage: GPIO 44 {lv[-3:]}, expected low')
         line = status(phone, failures, 'fault status')
-        if field(line, 'charge') != 'fault':
+        if field(line, 'charge') != 'fault' or field(line, 'charger') != 'charger':
             failures.append(f'fault status: {line}')
+        if not phone.wait(rb'ui: battery \d+' + NL, start, 5):
+            failures.append('fault: UI still indicates charging')
 
     # 5. USB: refused
     send(phone, 'powerd fake-charger none', failures)
@@ -191,6 +193,14 @@ def check_charge(phone, failures):
     press(phone, 'f2')
     if not phone.wait(rb'ui: sysmodal 7 closed' + NL, start, 10):
         failures.append('diag: the right softkey did not close it')
+    if phone.board == 'el71':
+        # The handset reached 3339 mV with the cable still in after a PMIC fault.
+        send(phone, 'powerd fake-events 0x40', failures)
+        start = len(phone.log())
+        send(phone, 'powerd fake-mv 3339', failures)
+        if not phone.wait(rb'powerd: alert low percent=0', start, 10):
+            failures.append('fault: missing low alert while plugged in')
+        send(phone, 'powerd fake-mv 0', failures)
     send(phone, 'powerd fake-charger off', failures)
 
 
@@ -313,7 +323,7 @@ def main():
         runs.append(('offline', offline, check_shutdown_charging))
 
     failures = []
-    shots = Path(a.shots)
+    shots = Path(a.shots).resolve()
     for suffix, image, steps in runs:
         phone = Phone(f'{name}-{suffix}', a.board, shots)
         try:

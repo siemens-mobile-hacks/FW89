@@ -373,7 +373,7 @@ static void battery_in(const struct powerd_battery *b, bool notify) {
 		return;
 	if (ui_test.trace)
 		printf("ui: battery %u%s\n", ui_status.battery, ui_status.charging ? " charging" : "");
-	if (ui_status.charging != was)
+	if (ui_status.charging != was && b->charge != POWERD_CHARGE_FAULT)
 		ui_charger_changed();
 	ui_status_changed();
 	ui_sdk_status_events();

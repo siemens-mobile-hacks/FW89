@@ -38,6 +38,8 @@ int gauge_capacity(const struct power_battery_profile *p, int mv);
 /* The stock's shown level (fact 18): 0-50 -> 0-60 %, 50-80 -> 60-90 %, 80-100 -> 90-100 %. */
 int gauge_shown(int capacity);
 
+enum gauge_supply { GAUGE_BATTERY, GAUGE_SUPPLIED, GAUGE_FAULT };
+
 struct gauge {
 	struct power_battery_profile prof;
 	uint16_t win[GAUGE_WINDOW];
@@ -45,7 +47,7 @@ struct gauge {
 	int32_t avg;        /* the estimated unloaded voltage, smoothed, mV * GAUGE_SCALE */
 	int capacity;       /* held: only falls without a charger; -1 before the first reading */
 	int32_t capm;       /* the capacity * 1000, for the rate limit */
-	bool charging;      /* the state of the last reading */
+	enum gauge_supply supply;
 	bool loaded;        /* the load of the last reading */
 	uint16_t last;      /* the last reading */
 	uint16_t median;    /* the median of the window */
@@ -75,9 +77,10 @@ void gauge_reset(struct gauge *g);
  * Shorter loads reuse the offsets already learned. Readings that fall after the learning are a
  * discharge. The estimate is smoothed with GAUGE_TAU_MS. Without a charger the capacity only
  * falls (fact 17), by at most GAUGE_FALL_PER_MIN, and is 0 once empty (fact 20); with a charger
- * it follows the voltage, without offsets. Plugging in or out restarts the gauge.
+ * it follows the voltage, without offsets. A fault uses the filtered voltage without
+ * load compensation or the fall limit, retaining the discharge cut-offs. Plugging in or out restarts the gauge.
  */
-void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now_ms);
+void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, uint32_t now_ms);
 /* The estimated unloaded voltage. */
 int gauge_mv(const struct gauge *g);
 int gauge_percent(const struct gauge *g);
@@ -164,7 +167,7 @@ uint32_t policy_tick(struct policy *p, uint32_t now);
 /* A new battery state; empty_mv: at or below the cut-off, the only "empty" whatever the level
  * (doc/hw/battery.md facts 19-21). */
 uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charging, uint32_t now);
-/* Update the previous published battery state. Negative raw means the ADC read failed. */
+/* Pass the current charge state in b->charge. Negative raw means the ADC read failed. */
 uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery *b, int raw,
         enum power_charger charger, bool loaded, uint32_t now);
 /* Milliseconds until policy_tick() has something to do; UINT32_MAX for nothing. */

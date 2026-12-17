@@ -136,7 +136,7 @@ struct powerd_battery {
 	uint8_t percent;   /* the level shown */
 	uint8_t capacity;
 	uint8_t charger;       /* enum power_charger */
-	uint8_t charging;      /* a charger or USB supply is in */
+	uint8_t charging;      /* supply present without a latched fault, see charge for current state */
 	uint8_t alert;         /* enum powerd_alert_id: the level's state, not a request to show it */
 	uint8_t fake;          /* faked values (debug) */
 	uint8_t loaded;        /* the reading was taken under load: the screen lit, playback */

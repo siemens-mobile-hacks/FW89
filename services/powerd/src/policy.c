@@ -124,9 +124,13 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery *b, int raw,
         enum power_charger charger, bool loaded, uint32_t now) {
 	b->charger = (uint8_t)charger;
-	b->charging = charger != POWER_CHARGER_NONE;
+	/* A latched fault cuts the current even with the cable still present. */
+	enum gauge_supply supply = GAUGE_BATTERY;
+	if (charger != POWER_CHARGER_NONE)
+		supply = b->charge == POWERD_CHARGE_FAULT ? GAUGE_FAULT : GAUGE_SUPPLIED;
+	b->charging = supply == GAUGE_SUPPLIED;
 	if (raw >= 0) {
-		gauge_add(g, raw, b->charging, loaded, now);
+		gauge_add(g, raw, supply, loaded, now);
 		b->mv = (uint16_t)gauge_mv(g);
 		b->raw_mv = (uint16_t)raw;
 		b->offset_mv = (int16_t)g->offset[loaded];

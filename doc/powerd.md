@@ -77,6 +77,11 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
    near the cut-off cannot repeatedly open and close the countdown.
 7. Plugging in or out restarts the gauge, since the voltage jumps; with a charger the level
    follows the voltage, without offsets. A faked value restarts it too.
+8. A latched charge fault restarts the gauge in discharge mode even if the cable stays in.
+   The filtered voltage can lower the capacity immediately. The gauge skips load offset
+   learning for the estimate and the normal one-point-per-minute limit because a recent
+   charging voltage can inflate the starting estimate. Capacity cannot rise in this mode.
+   The usual empty thresholds and hold times still apply.
 
 **Why** (2026-12-11, the owner's EL71, a battery that may be old): in RAM boot with the radio on
 receive-only and the screen on at level 1, the readings fell from 3861 to 3777 mV in the first
@@ -144,7 +149,8 @@ while the UI's boot screen is up, or before the UI started (it reads the level f
 When the empty level clears (a charger, a faked value above the cut-off), powerd cancels its own
 switch-off and its next `POWERD_EVT_BATTERY` says so (`alert` no longer EMPTY): the UI closes the
 countdown dialog, as the stock sends "empty off" when charging starts (facts 25–26).
-A charger or USB supply clears the countdown even when the voltage read fails. The
+A charger or USB supply without a latched fault clears the countdown even when the
+voltage read fails. The
 last reading stays visible. A failed read by itself does not cancel the countdown. If nothing
 has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
 ("battery-empty").
@@ -347,6 +353,28 @@ reading, or none at all, is never replaced by the last good one: charging pauses
 - **Diagnostics:** `POWERD_REQ_CHARGE_DIAG` and `POWERD_REQ_CHARGE_HISTORY` feed the view below.
 - **UI:** a fault shows as a toast ("Charging fault: unplug") and on the charging screen; a pause
   shows "Charging paused" there, and full shows "Charged".
+
+### EL71 overvoltage event with the cable attached
+
+In the EL71 logs supplied on 16 December 2026, the phone clock shows a charger
+connection at 04:43:09. At 04:45:45 the high and low readings were 4576 and
+4099 mV. The regulator used the low reading (101 mV below target) and kept
+95% duty. The software overvoltage counter also uses the low reading. At
+04:45:47 a PMIC overvoltage event stopped the output. Firmware kept requesting
+zero current until disconnect at 04:54:50. There is no direct current measurement
+or independent measurement of cell voltage in this capture.
+
+At 04:46:09 the estimate still showed 98% at 4111 mV with a raw reading of
+3890 mV. At 04:54:10 it showed 0% at 3472 mV with a raw reading of 3339 mV
+during playback at 97% CPU use. The old firmware still signalled charging and
+only raised LOW when the cable was removed. These percentages cannot establish
+how much energy the battery held. The cause of the high readings remains open.
+
+On a latched fault, `charger` retains the physical source, `charge` reports
+`fault`, and `charging` clears immediately. This removes the lightning icon
+and enables LOW and EMPTY while keeping the fault toast. A switch-off request
+in this state skips the restart into offline charging, which would clear the
+latch. This change leaves the charge regulator and PMIC settings unchanged.
 
 ## Charging diagnostics
 

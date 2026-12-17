@@ -66,7 +66,7 @@ static uint32_t clock_ms;
 
 static void add(struct gauge *g, int mv, bool charging, bool loaded) {
 	clock_ms += 2000;
-	gauge_add(g, mv, charging, loaded, clock_ms);
+	gauge_add(g, mv, charging ? GAUGE_SUPPLIED : GAUGE_BATTERY, loaded, clock_ms);
 }
 
 /* Readings at mv for ms, the first included. */
@@ -370,16 +370,16 @@ static void test_floor_hold(void) {
 	uint32_t t = UINT32_MAX - GAUGE_FLOOR_HOLD_MS / 2;
 
 	gauge_init(&g, &prof);
-	gauge_add(&g, floor, false, true, t - 10000);
-	gauge_add(&g, floor + 1, false, true, t - 8000);
-	gauge_add(&g, floor + 1, false, true, t - 6000);
+	gauge_add(&g, floor, GAUGE_BATTERY, true, t - 10000);
+	gauge_add(&g, floor + 1, GAUGE_BATTERY, true, t - 8000);
+	gauge_add(&g, floor + 1, GAUGE_BATTERY, true, t - 6000);
 	CHECK(g.median > floor);
-	gauge_add(&g, floor, false, true, t - 2000);
-	gauge_add(&g, floor, false, true, t);
+	gauge_add(&g, floor, GAUGE_BATTERY, true, t - 2000);
+	gauge_add(&g, floor, GAUGE_BATTERY, true, t);
 	CHECK_INT(g.median, floor);
-	gauge_add(&g, floor, false, true, t + GAUGE_FLOOR_HOLD_MS - 1);
+	gauge_add(&g, floor, GAUGE_BATTERY, true, t + GAUGE_FLOOR_HOLD_MS - 1);
 	CHECK(!gauge_empty(&g));
-	gauge_add(&g, floor, false, true, t + GAUGE_FLOOR_HOLD_MS);
+	gauge_add(&g, floor, GAUGE_BATTERY, true, t + GAUGE_FLOOR_HOLD_MS);
 	CHECK(gauge_empty(&g));
 
 	/* The charger cancels a pending floor condition, even at a sustained low voltage. */
@@ -503,6 +503,36 @@ static void test_discharge(void) {
 	CHECK(off_at - empty_at >= POLICY_EMPTY_GRACE_MS &&
 	        off_at - empty_at < POLICY_EMPTY_GRACE_MS + 200);
 	CHECK_INT(policy_tick(&p, now + 100000), 0);
+}
+
+static void test_fault_discharge(void) {
+	struct gauge g;
+	struct policy p;
+	struct powerd_battery b = {.charge = POWERD_CHARGE_ACTIVE};
+	enum power_charger source = POWER_CHARGER_CHARGER;
+	policy_init(&p, &cfg, 0);
+	gauge_init(&g, &prof);
+	policy_sample(&p, &g, &b, 4393, source, true, 0);
+	CHECK(b.charging && g.supply == GAUGE_SUPPLIED);
+
+	/* EL71: the cable remained connected for nine minutes after a PMIC fault. */
+	b.charge = POWERD_CHARGE_FAULT;
+	policy_sample(&p, &g, &b, 3890, source, true, 2000);
+	CHECK_INT(b.charger, source);
+	CHECK(!b.charging && g.supply == GAUGE_FAULT);
+	CHECK_INT(b.mv, 3890);
+	bool low = false;
+	for (int i = 1; i <= 240; ++i) {
+		policy_sample(&p, &g, &b, 3890 - i * 551 / 240, source, true, 2000 + i * 2000);
+		low |= b.alert == POWERD_ALERT_LOW;
+	}
+	CHECK(low);
+	for (int i = 1; i <= 30; ++i)
+		policy_sample(&p, &g, &b, prof.cutoff_floor_mv, source, true, 482000 + i * 2000);
+	CHECK(p.empty_due && b.alert == POWERD_ALERT_EMPTY);
+	policy_sample(&p, &g, &b, -EIO, source, true, 544000);
+	CHECK(!b.charging && p.empty_due);
+	CHECK(policy_tick(&p, 544000 + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN);
 }
 
 static void test_charger_adc_failure(void) {
@@ -859,6 +889,7 @@ int main(void) {
 	test_empty_estimate();
 	test_discharge();
 	test_alerts();
+	test_fault_discharge();
 	test_charger_adc_failure();
 	test_s68_readings();
 	test_timers(1000);

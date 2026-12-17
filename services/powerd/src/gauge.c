@@ -108,12 +108,12 @@ static void check_empty(struct gauge *g, bool loaded, uint32_t now_ms) {
 	}
 }
 
-void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now_ms) {
+void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, uint32_t now_ms) {
 	if (mv < 0)
 		mv = 0;
 	if (mv > 0xFFFF)
 		mv = 0xFFFF;
-	if (g->n > 0 && charging != g->charging)
+	if (g->n > 0 && supply != g->supply)
 		gauge_reset(g);
 	g->last = (uint16_t)mv;
 	g->win[g->at] = (uint16_t)mv;
@@ -125,7 +125,7 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 	g->median = (uint16_t)m;
 
 	if (first) {
-		g->charging = charging;
+		g->supply = supply;
 		g->loaded = loaded;
 		g->avg = m * GAUGE_SCALE;
 		g->ref = m;
@@ -133,7 +133,7 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 		g->learning = g->start = true;
 		g->learn_ms = g->change_ms = g->last_ms = now_ms;
 		set_capacity(g, gauge_capacity(&g->prof, m));
-		if (!charging)
+		if (supply != GAUGE_SUPPLIED)
 			check_empty(g, loaded, now_ms);
 		return;
 	}
@@ -159,7 +159,7 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 	}
 
 	int est = m;
-	if (!charging) {
+	if (supply == GAUGE_BATTERY) {
 		int *off = &g->offset[loaded];
 
 		if (g->learning) {
@@ -174,7 +174,7 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 	g->avg += (int32_t)(((int64_t)est * GAUGE_SCALE - g->avg) * dt / (GAUGE_TAU_MS + dt));
 
 	int cap = gauge_capacity(&g->prof, gauge_mv(g));
-	if (charging) {
+	if (supply == GAUGE_SUPPLIED) {
 		set_capacity(g, cap);
 		return;
 	}
@@ -182,7 +182,11 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 		set_capacity(g, 0);
 		return;
 	}
-	if (cap < g->capacity) {
+	/* During a fault the previous charging voltage can greatly overstate
+	   capacity. Follow a falling filtered estimate even under sustained load. */
+	if (supply == GAUGE_FAULT && cap < g->capacity) {
+		set_capacity(g, cap);
+	} else if (cap < g->capacity) {
 		int32_t floor = cap * 1000;
 		int32_t step = (int32_t)(dt * GAUGE_FALL_PER_MIN * 1000u / 60000u);
 		g->capm = g->capm - step > floor ? g->capm - step : floor;

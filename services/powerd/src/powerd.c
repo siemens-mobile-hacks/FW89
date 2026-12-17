@@ -209,10 +209,10 @@ static void sample(uint32_t now) {
 		charge_reading(&P.chg, raw, pulse_rest_ms(now));
 	struct powerd_battery b = P.bat;
 	bool loaded = P.pol.screen != POWERD_SCREEN_OFF || P.playing;
-	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
-	b.fake = P.fake_mv || P.fake_charger || P.fake_temp;
 	b.charge = P.chg.state;
 	b.charge_reason = P.chg.reason;
+	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
+	b.fake = P.fake_mv || P.fake_charger || P.fake_temp;
 
 	pthread_mutex_lock(&P.lock);
 	bool changed = b.percent != P.bat.percent || b.charging != P.bat.charging ||
@@ -237,6 +237,8 @@ static void charge_publish(void) {
 	pthread_mutex_lock(&P.lock);
 	bool changed = P.bat.charge != P.chg.state || P.bat.charge_reason != P.chg.reason;
 	P.bat.charge = P.chg.state;
+	if (P.chg.state == POWERD_CHARGE_FAULT)
+		P.bat.charging = false; /* publish the fault before the next ADC sample */
 	P.bat.charge_reason = P.chg.reason;
 	pthread_mutex_unlock(&P.lock);
 	if (changed)
@@ -992,7 +994,8 @@ static void wind_down(const char *reason, bool restart) {
 
 void powerd_shutdown(const char *reason) {
 	wind_down(reason, false);
-	if (!strcmp(reason, "request") && P.mode == POWERD_MODE_NORMAL && charging()) {
+	if (!strcmp(reason, "request") && P.mode == POWERD_MODE_NORMAL &&
+	        P.chg.state != POWERD_CHARGE_FAULT && charging()) {
 		int fd = open(OFFLINE_REQUEST, O_CREAT | O_WRONLY | O_TRUNC, 0600);
 		if (fd >= 0) {
 			close(fd);
