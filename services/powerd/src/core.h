@@ -275,9 +275,9 @@ struct amc_cycle {
 /*
  * One conversion slot per tick of 4.615 ms, through the stock's ring (fact 71): battery in slots 0,
  * 4-6 and 17-56, each converted at the end of its tick. A fast cycle samples throughout (the
- * stock's ADC mode 2 converts back to back, fact 74; its rate isn't traced, one per tick is FW89's
- * choice); a slow one only its last lap. The cycle's values replace the last cycle's only when it
- * had a battery sample (fact 73).
+ * stock's ADC mode 2 converts every 5.188 ms, free of the pulses, fact 74; one per tick is FW89's
+ * choice, its L up to a millisecond more rested); a slow one only its last lap. The cycle's values
+ * replace the last cycle's only when it had a battery sample (fact 73).
  */
 struct amc {
 	struct amc_cycle cur, last;

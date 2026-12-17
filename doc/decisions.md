@@ -3608,9 +3608,12 @@ followed the in-pulse voltage to 98 %.
 **As implemented** ([powerd.md](powerd.md), "Charging supervision" and "Battery gauge" steps
 7–8): GPTU1 (free in FW89; GPTU0 T2A is NuttX's tick) runs the 60/13 ms tick, its clock measured
 against the STM; the tick's interrupt converts the battery at the end of each battery slot of the
-ring, before it switches PM_CHARGE_UC, so a sample in a 1-tick off period has 4.6 ms of rest, as
-the minimum of the stock's back-to-back mode-2 samples. One slot a tick is FW89's choice for the
-untraced mode-2 rate. The camped paging-block sampling is not done yet: FW89 samples densely in
+ring, before it switches PM_CHARGE_UC, so a sample in a 1-tick off period has 4.6 ms of rest.
+The stock's mode-2 rate, traced on 2026-12-17 with pmb887x-emu f9718681db: one conversion every
+5.188 ms, free of the pulses (fact 74). FW89 converts one slot a tick, at the tick's end, so at
+duty 95 its L has the off tick's full 4.6 ms of rest where the stock's best off-period sample has
+0–4.6 ms (median 3.8 ms, simulated over 700 ms cycles); both catch one in every cycle. The camped
+paging-block sampling is not done yet: FW89 samples densely in
 every mode. The fault reasons `pmic-overvoltage`, `short` and `unexpected` stay in the ABI and are
 no longer set.
 

@@ -98,10 +98,10 @@ none at all (facts 7, 40).
   charger-only boot.
 - Neither change modifies the regulator, charge thresholds or PMIC
   settings. Host and emulator tests verify software responses only.
-- Not traced: the stock's sample rate in mode 2 (the emulator never completes a self-started
-  conversion, [../emu-gaps/2026-12-17-adc-self-run-no-interrupt.md](../emu-gaps/2026-12-17-adc-self-run-no-interrupt.md)),
-  and where in a frame a triggered conversion falls against the pulse timer. Neither changes which
-  L the regulator sees; they change how rested an off-tick sample is by a few ms.
+- The stock's mode-2 rate is traced since pmb887x-emu f9718681db: one conversion every 5.188 ms
+  (fact 74). Not traced: where in a frame a triggered (mode 1) conversion falls against the pulse
+  timer. At duty 95 the stock's best off-period sample has 0–4.6 ms of rest (median 3.8 ms),
+  FW89's 4.6 ms.
 
 ## The change (D107, implemented 2026-12-17)
 

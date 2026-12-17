@@ -4,7 +4,8 @@
 - Emulator: /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e, bsp 7a6bccb), the
   binary `tools/emu/emu.py` starts
 - Found by: the charging investigation of 2026-12-17 ([../hw/charging.md](../hw/charging.md) facts 72, 74)
-- Status: open
+- Status: fixed in pmb887x-emu f9718681db (qemu df8146fe8b, "adc: model conversion time"): the
+  conversions complete every 5.188 ms ([../hw/charging.md](../hw/charging.md) fact 74)
 
 ## What happens
 

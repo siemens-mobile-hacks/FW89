@@ -288,7 +288,10 @@ switches PM_CHARGE_UC (`hal_adc_measure_irq()`; skipped while a thread converts)
 highest H; a cycle without a battery sample keeps the last values (fact 73). This is the stock's
 charge-only sampling (ADC mode 2, fact 74) in every mode: the stock's normal-mode sampling at the
 paging blocks is a later step, and until then FW89 also samples during transmit bursts, which the
-stock leaves out of L. The stock's mode-2 rate isn't traced; one slot per tick is FW89's choice.
+stock leaves out of L. Since pmb887x-emu f9718681db the stock's mode 2 converts every 5.188 ms,
+free of the pulses (fact 74); FW89 converts one slot a tick, at the tick's end, so at duty 95 its
+L has the off tick's full 4.6 ms of rest where the stock's best off-period sample has 0–4.6 ms
+(median 3.8 ms, simulated over 700 ms cycles); both catch one in every cycle.
 
 **Inputs.** Every 5 s with a supply in (`CHARGE_TICK_MS`, the stock's 1083 ticks), powerd reads
 the board temperature (`power_temperature_read()`) and runs one check on the last cycle's H and
