@@ -6,6 +6,8 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
 
 const MAGIC = 0x39545255;
 const limit = 131072;
@@ -103,7 +105,30 @@ function inspectBlocks(data, rx) {
     }
     return { repeats, unknown, completeInOrder: next * 64 === data.length, exceptions };
 }
-async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
+async function startMonitor(device) {
+    const child = spawn('sudo', ['-n', 'python3', '-I', '-S', join(dir, 'usbmon.py'), device],
+        { stdio: ['pipe', 'pipe', 'inherit'] });
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const close = () => child.stdin.end();
+    child.stdin.on('error', () => child.stdout.destroy());
+    async function request(code) {
+        if (code) child.stdin.write(code);
+        const line = await lines.next();
+        assert(!line.done, 'USB monitor stopped before sending a result');
+        return JSON.parse(line.value);
+    }
+    try {
+        const hello = await request();
+        assert(hello.ready);
+        log({ usbmon: hello });
+        return { request, close };
+    } catch (e) {
+        close();
+        throw e;
+    }
+}
+
+async function trial(port, seq, name, data, burst, gap, mode, speed, fault, monitor) {
     const tx = Buffer.concat([data, Buffer.from([xor(data)])]);
     const windowed = name === 'ff-window' || name === 'ff-blocks';
     const omit = windowed || name === 'ff-no-xor';
@@ -118,6 +143,7 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
         wire[9] ^= 1;
         wire[17] ^= 1;
     }
+    if (monitor) assert((await monitor.request('B')).started);
     const start = performance.now();
     if (!burst) {
         await port.write(wire.subarray(0, -1));
@@ -132,6 +158,7 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
     await port.drain();
     const elapsed = Math.round(performance.now() - start);
     const report = await read(port, 48, 15000);
+    const usb = monitor ? await monitor.request('E') : undefined;
     const [, id, count, sum, tail, fe, oe, first, peak, us, actual, check] = unpack(report);
     assert.equal(check, crc(report.subarray(0, 44)), 'Corrupt report on return path');
     assert.equal(id, seq);
@@ -142,6 +169,13 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
         rxXor: sum, trailer: tail === 0xffffffff ? null : tail, framing: fe, overrun: oe,
         firstFlagAt: first === 0xffffffff ? null : first, fifoPeak: peak,
         expectedCRC32: expected, receivedCRC32: actual, match };
+    if (usb) {
+        usb.hostMatch = usb.valid && usb.submitted === reference.length && usb.sha256 === sha(reference);
+        usb.phoneMatchesSubmission = usb.valid && count === usb.submitted && actual === usb.crc32;
+        result.usb = usb;
+        monitor.rows.push({ seq, burst, extra: count - reference.length, valid: usb.valid,
+            hostMatch: usb.hostMatch, phoneMatch: match });
+    }
     if (windowed) {
         result.extraBytes = count - data.length;
         result.capacityReached = count === capacity + 1;
@@ -173,7 +207,7 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
         assert.equal(result.trailer, null);
     }
     log(result);
-    return match && !fe && !oe && (omit ? tail === 0xffffffff : sum === tail);
+    return match && (!usb || usb.hostMatch) && !fe && !oe && (omit ? tail === 0xffffffff : sum === tail);
 }
 // One boot, fixed baud. Alternate modes within the same receiver session.
 function suitePlan(startup) {
@@ -189,7 +223,13 @@ function suitePlan(startup) {
     return plan;
 }
 
-async function runSuite(port, plan, speed) {
+function usbPlan() {
+    const data = pattern('ff-window', 126976);
+    return [0, 63, 64, 0, 64, 63, 0, 63, 64, 0, 64, 63].map(burst =>
+        ({ name: 'ff-window', mode: 'fifo', data, burst, gap: 0 }));
+}
+
+async function runSuite(port, plan, speed, monitor) {
     const summary = [];
     const start = performance.now();
     try {
@@ -197,10 +237,14 @@ async function runSuite(port, plan, speed) {
             const seq = summary.length + 1;
             const label = [t.mode, t.name, t.burst, t.gap].join('/');
             console.error(`[${seq}/${plan.length}] ${label}`);
-            const ok = await trial(port, seq, t.name, t.data, t.burst, t.gap, t.mode, speed);
+            const ok = await trial(port, seq, t.name, t.data, t.burst, t.gap, t.mode, speed, undefined, monitor);
             summary.push({ label, ok });
         }
     } finally {
+        if (monitor) {
+            monitor.close();
+            log({ usbSummary: monitor.rows });
+        }
         const failed = summary.filter(t => !t.ok).map(t => t.label);
         log({ completed: summary.length, planned: plan.length, failures: failed.length,
             failed, seconds: Math.round((performance.now() - start) / 1000) });
@@ -214,7 +258,7 @@ async function main() {
         speed: { type: 'string', default: '230400' }, startup: { type: 'string' },
         size: { type: 'string', default: String(limit) }, repeat: { type: 'string', default: '1' },
         bursts: { type: 'string', default: '0' }, gap: { type: 'string', default: '4' },
-        keyed: { type: 'boolean' }, suite: { type: 'boolean' },
+        keyed: { type: 'boolean' }, suite: { type: 'boolean' }, usbmon: { type: 'boolean' },
         selftest: { type: 'boolean' }, patterns: { type: 'string' }, mode: { type: 'string', default: 'single' },
     } });
     const speed = Number(v.speed), size = Number(v.size), repeat = Number(v.repeat), gap = Number(v.gap);
@@ -244,7 +288,16 @@ async function main() {
             v.bursts === '0' && gap === 4 && v.mode === 'single',
             '--suite needs --startup FILE and controls its own patterns, mode, repeats, size and pacing');
     }
-    const plan = v.suite ? suitePlan(v.startup) : null;
+    if (v.usbmon) {
+        assert(v.board === 's66' && v.keyed && !v.suite && !v.startup && !v.patterns && !v.selftest &&
+            speed === 230400 && size === limit && repeat === 1 && v.bursts === '0' && gap === 4 &&
+            v.mode === 'single' && /^\/dev\/ttyUSB[0-9]+$/.test(v.device),
+            'Use --board s66 --keyed -d /dev/ttyUSBn --usbmon without other options');
+        execFileSync('python3', ['-I', '-S', join(dir, 'usbmon.py'), v.device, '--check'], { stdio: 'inherit' });
+        execFileSync('sudo', ['-v'], { stdio: 'inherit' });
+        if (!existsSync('/sys/module/usbmon')) execFileSync('sudo', ['-n', 'modprobe', 'usbmon'], { stdio: 'inherit' });
+    }
+    const plan = v.usbmon ? usbPlan() : v.suite ? suitePlan(v.startup) : null;
     const tests = plan ? [...new Map(plan.map(t => [t.name, t.data]))] :
         names.map(name => [name, pattern(name, size, v.startup)]);
     const payloadPath = join(images, v.board + '.bin');
@@ -260,9 +313,10 @@ async function main() {
     const metadata = { board: v.board, keyed: !!v.keyed, speed, size, repeat, bursts, gap, mode: v.mode,
         payload: sha(binary), patterns: tests.map(([name, b]) => [name, sha(b)]) };
     if (plan) {
-        log({ board: v.board, keyed: !!v.keyed, speed, suite: true, planned: plan.length,
+        log({ board: v.board, keyed: !!v.keyed, speed, suite: v.usbmon ? 'usbmon' : true, planned: plan.length,
             payload: metadata.payload, patterns: metadata.patterns });
-        if (speed === 230400) console.error('Allow about 3–6 minutes including error readbacks.');
+        if (v.usbmon) console.error('Allow about 2–3 minutes.');
+        else if (speed === 230400) console.error('Allow about 3–6 minutes including error readbacks.');
     } else log(metadata);
     const { register } = await import(pathToFileURL(join(host, 'node_modules/tsx/dist/esm/api/index.mjs')));
     register();
@@ -302,7 +356,9 @@ async function main() {
         assert.equal(chip & 0xff00, v.board === 's66' ? 0x1a00 : 0x1b00, 'Unexpected chip');
         log({ chip: chip.toString(16), con, bg, fdv, fpi, fifo });
         if (plan) {
-            await runSuite(port, plan, speed);
+            const monitor = v.usbmon ? await startMonitor(v.device) : undefined;
+            if (monitor) monitor.rows = [];
+            await runSuite(port, plan, speed, monitor);
             return;
         }
         let seq = 0, failures = 0;

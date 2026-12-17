@@ -6,6 +6,49 @@ address command or flash write command. The optional startup file is
 **test data only**. The host uploads only the board's probe as code.
 The same data can be sent to a different supported phone for comparison.
 
+## Linux USB capture for the S66 and FT232
+
+From the folder containing FW89-hw, with the S66 off, run once.
+
+```sh
+node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
+  --usbmon 2>&1 | tee s66-usbmon.log
+```
+
+Use the FT232 (0403:6001). Close other serial clients. Linux needs
+Python 3, sudo and the usbmon kernel module. The runner checks the
+tty in sysfs, requests sudo authentication before boot and loads
+usbmon if necessary. Start the phone once at the BootROM prompt.
+Allow about 2–3 minutes. Leave the serial client running as your user.
+Do not enable serial debug logging for this test.
+
+After the chip report the runner starts a Python helper through sudo
+to open the bus monitor and then drop privileges. Linux usbmon supplies
+events for the selected bus. The helper discards other devices, input
+and non-bulk events, and processes the selected FT232 bulk OUT transfers
+only between each ready acknowledgement and the corresponding report.
+It emits counts, timing, length histograms and hashes. No raw payloads
+or USB traces are saved. Boot, control commands and diagnostic readbacks
+are outside the measurement windows.
+
+The 12 FIFO trials alternate continuous, 63-byte and 64-byte host writes
+at 230400 baud, four trials each. Each sends the same synthetic 126976
+bytes with a trailing marker. Read the final usbSummary and the usb object
+in each trial. Exit 2 means one or more checks failed. Keep the log.
+
+- Check `valid` first. Drops, truncation, missing submissions or
+  completions, short completions and USB errors invalidate a comparison.
+- `submitted` and `completed` are byte totals. `sizes` counts host
+  USB request sizes. `hostMatch` requires the expected size and SHA-256.
+- If `hostMatch` is true but the phone reports extra bytes, those bytes
+  were absent from the host submissions seen by usbmon. If it is false
+  on a valid capture, check the host path first. A true
+  `phoneMatchesSubmission` means the phone reported the submitted length
+  and CRC32.
+- The [Linux usbmon interface](https://docs.kernel.org/usb/usbmon.html)
+  observes host requests and completions. It cannot establish physical
+  USB packet boundaries, retransmissions or the FT232 UART waveform.
+
 ## One-command session
 
 For a fresh S66 investigation the following command runs 22 cases on
@@ -388,13 +431,13 @@ changed in the successful 32-byte retry.
 From FW89 with the project's ARM toolchain and BSP dependencies installed,
 run `sh tools/uart_probe/build.sh`. The runner can also be used from
 `tools/uart_probe/probe.mjs` with the binaries in `build/uart-probe`.
-For a hardware kit copy the runner and the four .bin files into
+For a hardware kit copy the runner, `usbmon.py` and the four .bin files into
 `uart-probe/` beside the kit's `bsp/`. All probe runs use the Node
 dependencies installed in `bsp/`. The only additional file for keyed
 runs is the private `bsp-keyed/boot/preloader-siemens-pmb8875.bin`
 (S66) or `bsp-keyed-s68/boot/preloader-siemens-pmb8876.bin` (S68).
 In `uart-probe/` run
-`sha256sum *.bin probe.mjs > SHA256SUMS`. The runner checks the selected
+`sha256sum *.bin probe.mjs usbmon.py > SHA256SUMS`. The runner checks the selected
 payload against the manifest before opening the device.
 
 The opt-in test is `CHECK_TESTS=uart-probe scripts/check.sh emu`.
