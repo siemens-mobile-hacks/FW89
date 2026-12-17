@@ -175,13 +175,46 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
     log(result);
     return match && !fe && !oe && (omit ? tail === 0xffffffff : sum === tail);
 }
+// One boot, fixed baud. Alternate modes within the same receiver session.
+function suitePlan(startup) {
+    const plan = [];
+    const add = (mode, name, size = limit, burst = 0, gap = 0) =>
+        plan.push({ mode, name, data: pattern(name, size, startup), burst, gap });
+    for (const mode of ['single', 'fifo'])
+        for (const name of ['ff', '00', '55', 'aa', 'random', 'startup']) add(mode, name);
+    for (const name of ['ff-no-xor', 'ff-marked']) add('fifo', name);
+    add('fifo', 'ff-blocks', 126976);
+    for (const burst of [0, 512, 63, 64]) add('fifo', 'ff-window', 126976, burst);
+    for (const burst of [63, 64, 32]) add('single', 'startup', limit, burst, burst === 32 ? 4 : 0);
+    return plan;
+}
+
+async function runSuite(port, plan, speed) {
+    const summary = [];
+    const start = performance.now();
+    try {
+        for (const t of plan) {
+            const seq = summary.length + 1;
+            const label = [t.mode, t.name, t.burst, t.gap].join('/');
+            console.error(`[${seq}/${plan.length}] ${label}`);
+            const ok = await trial(port, seq, t.name, t.data, t.burst, t.gap, t.mode, speed);
+            summary.push({ label, ok });
+        }
+    } finally {
+        const failed = summary.filter(t => !t.ok).map(t => t.label);
+        log({ completed: summary.length, planned: plan.length, failures: failed.length,
+            failed, seconds: Math.round((performance.now() - start) / 1000) });
+        if (failed.length) process.exitCode = 2;
+    }
+}
+
 async function main() {
     const { values: v } = parseArgs({ options: {
         device: { type: 'string', short: 'd' }, board: { type: 'string' },
         speed: { type: 'string', default: '230400' }, startup: { type: 'string' },
         size: { type: 'string', default: String(limit) }, repeat: { type: 'string', default: '1' },
         bursts: { type: 'string', default: '0' }, gap: { type: 'string', default: '4' },
-        keyed: { type: 'boolean' },
+        keyed: { type: 'boolean' }, suite: { type: 'boolean' },
         selftest: { type: 'boolean' }, patterns: { type: 'string' }, mode: { type: 'string', default: 'single' },
     } });
     const speed = Number(v.speed), size = Number(v.size), repeat = Number(v.repeat), gap = Number(v.gap);
@@ -206,7 +239,14 @@ async function main() {
         assert(keyedCode.length === standard.length && !keyedCode.equals(standard),
             'Expected a device-specific preloader in ' + keyedDir);
     }
-    const tests = names.map(name => [name, pattern(name, size, v.startup)]);
+    if (v.suite) {
+        assert(v.startup && !v.selftest && !v.patterns && repeat === 1 && size === limit &&
+            v.bursts === '0' && gap === 4 && v.mode === 'single',
+            '--suite needs --startup FILE and controls its own patterns, mode, repeats, size and pacing');
+    }
+    const plan = v.suite ? suitePlan(v.startup) : null;
+    const tests = plan ? [...new Map(plan.map(t => [t.name, t.data]))] :
+        names.map(name => [name, pattern(name, size, v.startup)]);
     const payloadPath = join(images, v.board + '.bin');
     const binary = readFileSync(payloadPath);
     assert.equal(binary.toString('ascii', 4, 11), v.board === 's66' ? 'PMB8875' : 'PMB8876');
@@ -219,7 +259,11 @@ async function main() {
     }
     const metadata = { board: v.board, keyed: !!v.keyed, speed, size, repeat, bursts, gap, mode: v.mode,
         payload: sha(binary), patterns: tests.map(([name, b]) => [name, sha(b)]) };
-    log(metadata);
+    if (plan) {
+        log({ board: v.board, keyed: !!v.keyed, speed, suite: true, planned: plan.length,
+            payload: metadata.payload, patterns: metadata.patterns });
+        if (speed === 230400) console.error('Allow about 3–6 minutes including error readbacks.');
+    } else log(metadata);
     const { register } = await import(pathToFileURL(join(host, 'node_modules/tsx/dist/esm/api/index.mjs')));
     register();
     const source = file => import(pathToFileURL(join(host, 'src', file)));
@@ -257,6 +301,10 @@ async function main() {
         const [, chip, con, bg, fdv, fpi, fifo] = unpack(await read(port, 28));
         assert.equal(chip & 0xff00, v.board === 's66' ? 0x1a00 : 0x1b00, 'Unexpected chip');
         log({ chip: chip.toString(16), con, bg, fdv, fpi, fifo });
+        if (plan) {
+            await runSuite(port, plan, speed);
+            return;
+        }
         let seq = 0, failures = 0;
         if (v.selftest) {
             for (const fault of ['twoBits', 'short'])

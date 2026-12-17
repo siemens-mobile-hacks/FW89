@@ -6,6 +6,33 @@ address command or flash write command. The optional startup file is
 **test data only**. The host uploads only the board's probe as code.
 The same data can be sent to a different supported phone for comparison.
 
+## One-command session
+
+For a fresh S66 investigation the following command runs 22 cases on
+one RAM boot and records one log. Existing individual runs remain valid.
+Use the S66 service cable with the matching private kit. Start the phone
+once at the BootROM prompt. Allow about 3–6 minutes at 230400 baud.
+
+```sh
+node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
+  --suite --startup FW89-wt/hw-from-stock/tmp/private/install/2-startup_From_0008.bin \
+  2>&1 | tee s66-uart-suite.log
+```
+
+The runner reads the startup sector as data. It runs all six standard
+patterns in single-byte and FIFO modes, the omitted-trailer, marked and
+numbered FIFO checks, then continuous, 512-, 63- and 64-byte window
+trials. It finishes with single-byte reception of startup data in
+63-, 64- and 32-byte bursts. Each case runs once, so this is a diagnostic
+screen. Use the repeated measurements below for reliability comparisons.
+Speed and adapter remain fixed throughout.
+
+The final JSON lists failed cases as mode/pattern/burst bytes/added gap
+in ms. Data failures continue to the next case and give exit code 2.
+A protocol error stops the session with exit code 1. Once the receiver
+has connected, a partial summary shows how many cases finished.
+No contact with the phone is needed between cases.
+
 ## First test
 
 Use a charged battery and a service cable. Close other serial clients.
@@ -283,6 +310,22 @@ node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
   --speed 230400 --mode fifo --patterns ff-window --size 126976 \
   --bursts 63,64 --gap 0 --repeat 6 2>&1 | tee s66-ft232-63-64.log
 ```
+
+### S66 FT232 63/64-byte results, 2026-12-17
+
+| Burst bytes | Clean | Extra bytes by round | Mean host TX |
+| --- | ---: | --- | ---: |
+| 63 | 6/6 | 0, 0, 0, 0, 0, 0 | 6229 ms |
+| 64 | 4/6 | 0, 0, 128, 64, 0, 0 | 6128 ms |
+
+All 12 CRC32 values matched the observed FF prefix and intact marker.
+No framing or overrun flags were reported. The 63-byte schedule took
+101 ms longer per 126976-byte transfer on average. It is the best
+candidate among the tested FIFO window schedules. Six clean transfers
+do not establish reliability for the password loader. Host writes can
+be buffered together and this comparison did not capture USB traffic.
+The actual startup write previously succeeded at 32 bytes with pacing
+and byte-for-byte verification. Keep that separate from the FIFO data.
 
 ## Comparisons
 
