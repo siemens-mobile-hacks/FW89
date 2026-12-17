@@ -135,6 +135,18 @@ foreach(board el71 s75)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
+	# platform/sd on the S66 host (hal/src/mmci/s1d13716_mmc.c) and a fake S1D13716 with a card.
+	set(name test_sd_s66_${board})
+	add_executable(${name} test_sd_s66.c "${FW89_ROOT}/platform/sd/sd.c"
+		"${FW89_ROOT}/platform/sd/sd_regs.c" "${FW89_ROOT}/hal/src/mmci/s1d13716_mmc.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/src/mmci")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${name} COMMAND ${name})
+
 	set(name test_power_${board})
 	string(TOUPPER ${board} BOARD)
 	add_executable(${name} test_power.c "${FW89_ROOT}/platform/power/eelite.c"

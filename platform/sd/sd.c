@@ -28,6 +28,7 @@
 #define BUSY_MS      1000u
 #define DEBOUNCE_MS  100u
 #define DEBOUNCE_MAX 20u
+#define CD_POLL_MS   500u
 #define ATTEMPTS     3u
 #define OFF_MS       10u
 
@@ -48,6 +49,9 @@ static uint8_t *bounce;
 static struct sd_info info;
 static struct sd_stats stats;
 static volatile uint32_t cd_edges;
+/* A host without a detect interrupt (hal_mmci_cd_attach: -ENOSYS) is polled. */
+static bool cd_polled;
+static bool cd_last;
 
 static void cd_isr(void *arg) {
 	(void)arg;
@@ -69,8 +73,10 @@ int sd_init(void) {
 	hal_mutex_init(&lock);
 	hal_sem_init(&cd_sem, 0);
 	ret = hal_mmci_cd_attach(cd_isr, NULL);
-	if (ret < 0)
+	cd_polled = ret == -ENOSYS;
+	if (ret < 0 && !cd_polled)
 		return ret;
+	cd_last = hal_mmci_cd_level();
 	hal_mmci_cd_enable(true);
 	initialized = true;
 	return 0;
@@ -250,6 +256,9 @@ int sd_probe(void) {
 		info.generation = generation;
 		hal_mmci_power_off(KEEP_VCC);
 	}
+	/* A polled level may be readable only once the host is up: this probe answered it. */
+	if (cd_polled)
+		cd_last = hal_mmci_cd_level();
 	hal_mmci_cd_enable(true);
 	hal_mutex_unlock(&lock);
 	return ret;
@@ -454,8 +463,28 @@ bool sd_cd_level(void) {
 	return fw89_board()->has_card && hal_mmci_cd_level();
 }
 
+/* A change of level that holds for DEBOUNCE_MS counts as an edge. */
+static bool poll_event(int timeout_ms) {
+	uint64_t start = hal_time_us();
+
+	for (;;) {
+		hal_msleep(CD_POLL_MS);
+		bool level = hal_mmci_cd_level();
+		if (level != cd_last) {
+			hal_msleep(DEBOUNCE_MS);
+			if (hal_mmci_cd_level() == level) {
+				cd_last = level;
+				cd_edges++;
+				return true;
+			}
+		}
+		if (timeout_ms >= 0 && hal_time_us() - start >= (uint64_t)timeout_ms * 1000u)
+			return false;
+	}
+}
+
 bool sd_wait_event(int timeout_ms) {
-	if (!fw89_board()->has_card) {
+	if (!fw89_board()->has_card || !initialized) {
 		if (timeout_ms >= 0) {
 			hal_msleep((uint32_t)timeout_ms);
 			return false;
@@ -463,6 +492,8 @@ bool sd_wait_event(int timeout_ms) {
 		for (;;)
 			hal_msleep(3600000u);
 	}
+	if (cd_polled)
+		return poll_event(timeout_ms);
 	if (timeout_ms < 0)
 		hal_sem_wait(&cd_sem);
 	else if (!hal_sem_timedwait(&cd_sem, (uint32_t)timeout_ms))

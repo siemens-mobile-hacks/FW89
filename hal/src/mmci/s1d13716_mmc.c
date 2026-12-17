@@ -1,0 +1,496 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * hal/mmci.h on the S66's card controller in the S1D13716 bridge (doc/hw/sgold-s66-card.md).
+ * Registers are reached by bridge accesses on the serial DIF (hal/sgold.h). The stock's
+ * command, read and write sequences are polled here; its bridge interrupt isn't used. FIFO bytes
+ * move one register access each, with no DMA. Every wait is bounded. Between polls of a long
+ * wait the bridge goes back to the display.
+ */
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <hal/mmci.h>
+#include <hal/os.h>
+#include <hal/sgold.h>
+
+#include "s1d13716_mmc.h"
+
+#define TICK_US     4615u /* the stock's OS tick */
+#define ID_KHZ      390u  /* the stock's identification clock (fact 28) */
+#define CMD_MS      1000u
+#define RESET_MS    (500u * TICK_US / 1000u) /* the stock's 500 one-tick polls (fact 18) */
+#define DATA_MS     1000u
+#define HOLD_US     1000u /* keep the bridge this long before giving the display a turn */
+#define BRIDGE_ID   0x68u /* register 0000 & FC (fact 7) */
+#define STATUS_IDLE 0x20u
+
+static bool initialized;
+static bool powered;
+static bool verbose;
+static struct hal_mmci_stats stats;
+
+uint16_t s1d_start_code(unsigned int index) {
+	switch (index) {
+		case 0:
+			return S1D_START_COMMAND;
+		case 7:
+		case 12:
+		case 38:
+			return S1D_START_COMMAND | S1D_START_RESPONSE | S1D_START_BUSY;
+		case 17:
+		case 18:
+			return S1D_START_COMMAND | S1D_START_RESPONSE | S1D_START_READ;
+		default:
+			return S1D_START_COMMAND | S1D_START_RESPONSE;
+	}
+}
+
+uint16_t s1d_mode_bits(unsigned int index) {
+	if (index == 2 || index == 9 || index == 10)
+		return 4;
+	return index == 18 || index == 25 ? 2 : 0;
+}
+
+uint16_t s1d_clock_field(uint32_t khz) {
+	uint32_t q = khz ? 52000u / khz : 0xFFFFu;
+
+	if (q < 5)
+		return 0x30;
+	if (q < 63)
+		return 0x50;
+	if (q < 131)
+		return 0x90;
+	if (q < 132)
+		return 0xA0;
+	return q < 256 ? 0xE0 : 0xF0;
+}
+
+void s1d_unpack(const uint8_t *bytes, bool long_response, uint32_t resp[4]) {
+	if (!long_response) {
+		resp[0] = (uint32_t)bytes[1] << 24 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 8 |
+		          bytes[4];
+		return;
+	}
+	for (unsigned int i = 0; i < 4; i++)
+		resp[i] = (uint32_t)bytes[4 * i] << 24 | (uint32_t)bytes[4 * i + 1] << 16 |
+		          (uint32_t)bytes[4 * i + 2] << 8 | bytes[4 * i + 3];
+}
+
+/* Register accesses inside a session; a failure is a stuck DIF. */
+static bool rd(uint16_t reg, uint16_t *value) {
+	return hal_s66_bridge_read(reg, value);
+}
+
+static bool wr(uint16_t reg, uint16_t value) {
+	return hal_s66_bridge_write(reg, value);
+}
+
+static bool set_bits(uint16_t reg, uint16_t set, uint16_t clear) {
+	uint16_t v;
+	return rd(reg, &v) && wr(reg, (uint16_t)((v & ~clear) | set));
+}
+
+/* Polls reg until (value & mask) == want, inside a session. */
+static int wait_reg(uint16_t reg, uint16_t mask, uint16_t want, uint32_t timeout_ms) {
+	uint64_t start = hal_time_us();
+	uint64_t held = start;
+
+	for (;;) {
+		uint16_t v;
+		if (!rd(reg, &v))
+			return -EIO;
+		if ((v & mask) == want)
+			return 0;
+		uint64_t now = hal_time_us();
+		if (now - start > (uint64_t)timeout_ms * 1000u)
+			return -ETIMEDOUT;
+		if (now - held > HOLD_US) {
+			hal_s66_bridge_end();
+			hal_msleep(1);
+			hal_s66_bridge_begin();
+			held = hal_time_us();
+		}
+	}
+}
+
+/* A1395320: a card is in while 6004 bit 0 is clear (fact 16). */
+static bool card_in(void) {
+	uint16_t pins;
+	return rd(S1D_CARD_PINS, &pins) && !(pins & 1);
+}
+
+/* The controller back to idle unless it is (fact 18). */
+static int idle(void) {
+	uint16_t status;
+
+	if (!rd(S1D_STATUS, &status))
+		return -EIO;
+	if ((status & 0x3F) == STATUS_IDLE)
+		return 0;
+	if (!wr(S1D_START, S1D_START_RESET))
+		return -EIO;
+	return wait_reg(S1D_START, S1D_START_RESET, 0, RESET_MS);
+}
+
+/* Mode, length, argument, index and start code in the stock's order (fact 19). */
+static int launch(unsigned int index, uint32_t arg, uint16_t start, bool data) {
+	int ret = idle();
+	if (ret < 0)
+		return ret;
+	if (!set_bits(S1D_MODE, s1d_mode_bits(index), 6))
+		return -EIO;
+	if (data && (!wr(S1D_LEN_LO, HAL_MMCI_BLOCK & 0xFF) || !wr(S1D_LEN_HI, HAL_MMCI_BLOCK >> 8)))
+		return -EIO;
+	for (unsigned int i = 0; i < 4; i++)
+		if (!wr((uint16_t)(S1D_ARG + 2 * i), (uint8_t)(arg >> (24 - 8 * i))))
+			return -EIO;
+	if (!wr(S1D_INDEX, (uint16_t)index) || !wr(S1D_START, start))
+		return -EIO;
+	return 0;
+}
+
+static int response(bool long_response, uint8_t bytes[16]) {
+	unsigned int n = long_response ? 16 : 6;
+	uint16_t first = (uint16_t)(S1D_RESP + 2 * (16 - n));
+
+	for (unsigned int i = 0; i < n; i++) {
+		uint16_t v;
+		if (!rd((uint16_t)(first + 2 * i), &v))
+			return -EIO;
+		bytes[i] = (uint8_t)v;
+	}
+	return 0;
+}
+
+static void log_cmd(unsigned int index, uint32_t arg, int ret, uint16_t status, uint32_t r0) {
+	if (verbose || (ret < 0 && ret != -ETIMEDOUT))
+		hal_log(ret < 0 ? HAL_LOG_WARN : HAL_LOG_INFO,
+		        "s66 card: CMD%u %08lx -> %d status %02x resp %08lx", index, (unsigned long)arg,
+		        ret, status, (unsigned long)r0);
+}
+
+/*
+ * The stock's bridge wake (A12E522C, fact 6) from the identity check on, then its controller
+ * init (A1395AE4, fact 11) up to its card power-on, which hal_mmci_power_on does. The bridge
+ * memory test is left out (fact 4), and so is the PMB-facing interrupt enable (fact 14).
+ */
+static int controller_init(void) {
+	uint16_t id;
+
+	if (!rd(S1D_ID, &id))
+		return -EIO;
+	hal_log(HAL_LOG_INFO, "s66 card: bridge register 0000 = %04x", id);
+	if ((id & 0xFC) != BRIDGE_ID)
+		return -ENODEV;
+	static const struct {
+		uint16_t reg, value;
+	} wake[] = {{0x0014, 0x0600}, {0x000C, 0x1027}, {0x000E, 0x2840}, {0x0010, 0x0103},
+	        {0x0018, 0x0000}, {0x0014, 0x0601}, {0x0012, 0x0000}};
+	if (!set_bits(0x0180, 0x0800, 0))
+		return -EIO;
+	for (unsigned int i = 0; i < sizeof(wake) / sizeof(wake[0]); i++)
+		if (!wr(wake[i].reg, wake[i].value))
+			return -EIO;
+	hal_s66_bridge_end();
+	hal_msleep(11u * TICK_US / 1000u + 1u);
+	hal_s66_bridge_begin();
+	if (!wr(0x0014, 0x0600) || !set_bits(0x030C, 0, 1) || !set_bits(0x030C, 2, 0) ||
+	        !wr(0x0300, 0x0003) || !set_bits(0x0110, 0, 1) || !wr(0x0114, 0x0001) ||
+	        !wr(0x0100, 0x0001) || !wr(0x0110, 0x0409))
+		return -EIO;
+	if (!wr(S1D_CARD_CTRL, 0x0001) || !wr(S1D_CARD_CTRL, 0x0009) ||
+	        !set_bits(S1D_START, S1D_START_RESET, 0))
+		return -EIO;
+	return wait_reg(S1D_START, S1D_START_RESET, 0, RESET_MS);
+}
+
+/* sd_init runs at boot, before the display has brought the bridge up: nothing to do yet. */
+int hal_mmci_init(void) {
+	return 0;
+}
+
+/* Once, at the first power-on; again at the next one if it failed. */
+static bool controller_up(void) {
+	static unsigned int tries;
+
+	if (initialized)
+		return true;
+	if (!hal_s66_bridge_begin()) {
+		if (!tries++)
+			hal_log(HAL_LOG_WARN, "s66 card: display bridge not up");
+		return false;
+	}
+	tries++;
+	int ret = controller_init();
+	if (ret == 0 && (!wr(S1D_CARD_IRQ_ACK, 0xFFFF) || !wr(S1D_CARD_IRQ_ENABLE, 0x0100) ||
+	                        !set_bits(S1D_CLOCK, 0, 1)))
+		ret = -EIO;
+	uint16_t pins = 0xFFFF;
+	if (ret == 0 && !rd(S1D_CARD_PINS, &pins))
+		ret = -EIO;
+	hal_s66_bridge_end();
+	if (ret < 0) {
+		hal_log(HAL_LOG_WARN, "s66 card: controller init %d%s", ret,
+		        ret == -ENODEV ? ": not the S1D13716's identity" : "");
+		return false;
+	}
+	hal_log(HAL_LOG_INFO, "s66 card: controller up, pins %04x (detect %s)", pins,
+	        pins & 1 ? "high, no card" : "low, card in");
+	initialized = true;
+	return true;
+}
+
+uint32_t hal_mmci_set_clock(uint32_t hz) {
+	uint32_t khz = hz <= 400000u ? ID_KHZ : hz / 1000u;
+	uint16_t field = s1d_clock_field(khz);
+
+	if (!initialized || !hal_s66_bridge_begin())
+		return 0;
+	if (set_bits(S1D_CLOCK, field, 0xF0) && wr(S1D_START, S1D_START_CLOCK))
+		wait_reg(S1D_START, S1D_START_CLOCK, 0, CMD_MS);
+	hal_s66_bridge_end();
+	if (verbose)
+		hal_log(HAL_LOG_INFO, "s66 card: clock %lu kHz, field %x", (unsigned long)khz,
+		        field >> 4);
+	return khz * 1000u;
+}
+
+/* A1395A90 then the controller's init clocks (A13956FC, facts 12 and 28). */
+void hal_mmci_power_on(void) {
+	if (!controller_up() || !hal_s66_bridge_begin())
+		return;
+	bool ok = wr(S1D_CARD_POWER, 0x00E2) && set_bits(S1D_MODE, 0, 0x40);
+	hal_s66_bridge_end();
+	hal_msleep(30u * TICK_US / 1000u + 1u);
+	hal_s66_bridge_begin();
+	ok = ok && wr(S1D_START, S1D_START_RESET) &&
+	     wait_reg(S1D_START, S1D_START_RESET, 0, RESET_MS) == 0 &&
+	     wr(S1D_START, S1D_START_INIT) && wait_reg(S1D_START, S1D_START_INIT, 0, CMD_MS) == 0;
+	hal_s66_bridge_end();
+	hal_mmci_set_clock(ID_KHZ * 1000u);
+	if (hal_s66_bridge_begin()) {
+		ok = ok && set_bits(S1D_MODE, 1, 0);
+		hal_s66_bridge_end();
+	}
+	powered = true;
+	verbose = true;
+	hal_log(HAL_LOG_INFO, "s66 card: power on %s", ok ? "done" : "FAILED");
+}
+
+void hal_mmci_power_off(bool keep_vcc) {
+	(void)keep_vcc;
+	if (!initialized || !hal_s66_bridge_begin())
+		return;
+	set_bits(S1D_MODE, 0x40, 0);
+	wr(S1D_CARD_POWER, 0x00FE);
+	hal_s66_bridge_end();
+	powered = false;
+	hal_log(HAL_LOG_INFO, "s66 card: power off");
+}
+
+bool hal_mmci_powered(void) {
+	return powered;
+}
+
+static int fail_count(int ret, bool command) {
+	if (ret == -ETIMEDOUT && command)
+		stats.cmd_timeouts++;
+	else if (ret == -ETIMEDOUT)
+		stats.data_timeouts++;
+	else if (!command)
+		stats.data_errors++;
+	return ret;
+}
+
+int hal_mmci_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, uint32_t resp[4]) {
+	uint8_t bytes[16] = {0};
+	uint16_t status = 0;
+	bool long_response = type == HAL_MMCI_RESP_LONG;
+
+	if (!powered || !hal_s66_bridge_begin())
+		return fail_count(-ETIMEDOUT, true);
+	int ret = card_in() ? 0 : -ETIMEDOUT;
+	uint16_t start = s1d_start_code(index);
+	if (ret == 0)
+		ret = launch(index, arg, start, false);
+	if (ret == 0)
+		ret = wait_reg(S1D_START, 0xFFFF, 0, CMD_MS);
+	if (ret == 0 && !rd(S1D_STATUS, &status))
+		ret = -EIO;
+	/* The live path's check (A1395B98): any of bits 3-0 fails the command. Which bit is a
+	   timeout and which a CRC error isn't known, so all are reported as no response. */
+	if (ret == 0 && (status & 0x0F))
+		ret = -ETIMEDOUT;
+	if (ret == 0 && type != HAL_MMCI_RESP_NONE && response(long_response, bytes) < 0)
+		ret = -EIO;
+	hal_s66_bridge_end();
+	uint32_t r[4] = {0};
+	if (ret == 0 && type != HAL_MMCI_RESP_NONE) {
+		s1d_unpack(bytes, long_response, r);
+		/* An R3 starts with 3F (A11C2F24); otherwise there was no response. */
+		if (type == HAL_MMCI_RESP_SHORT_NOCRC && bytes[0] != 0x3F)
+			ret = -ETIMEDOUT;
+		else if (type == HAL_MMCI_RESP_SHORT && (bytes[0] & 0x3F) != index && verbose)
+			hal_log(HAL_LOG_WARN, "s66 card: CMD%u response starts %02x", index, bytes[0]);
+	}
+	if (resp)
+		memcpy(resp, r, long_response ? sizeof(r) : sizeof(r[0]));
+	log_cmd(index, arg, ret, status, r[0]);
+	return ret < 0 ? fail_count(ret, true) : 0;
+}
+
+/* After the command or the previous block: START clear, then (A1394E18) status 10 of 1F. */
+static int read_block(uint8_t *dst) {
+	uint16_t status;
+	int ret = wait_reg(S1D_START, 0xFFFF, 0, DATA_MS);
+
+	if (ret < 0)
+		return ret;
+	if (!rd(S1D_STATUS, &status))
+		return -EIO;
+	if ((status & 0x1F) != 0x10) {
+		hal_log(HAL_LOG_WARN, "s66 card: read status %02x", status);
+		return status & 6 ? -ETIMEDOUT : -EIO;
+	}
+	for (unsigned int i = 0; i < HAL_MMCI_BLOCK; i++) {
+		uint16_t v;
+		if (!rd(S1D_FIFO, &v))
+			return -EIO;
+		dst[i] = (uint8_t)v;
+	}
+	return 0;
+}
+
+int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int blocks, uint32_t *r1) {
+	uint8_t bytes[16] = {0};
+
+	if (r1)
+		*r1 = 0;
+	if (!buf || blocks < 1 || blocks > HAL_MMCI_MAX_BLOCKS)
+		return -EINVAL;
+	if (!powered || !hal_s66_bridge_begin())
+		return fail_count(-ETIMEDOUT, true);
+	int ret = card_in() ? 0 : -ETIMEDOUT;
+	if (ret == 0)
+		ret = launch(index, arg, S1D_START_COMMAND | S1D_START_RESPONSE | S1D_START_READ, true);
+	for (unsigned int b = 0; ret == 0 && b < blocks; b++) {
+		if (b && !wr(S1D_START, S1D_START_READ))
+			ret = -EIO;
+		if (ret == 0)
+			ret = read_block((uint8_t *)buf + b * HAL_MMCI_BLOCK);
+		if (ret == 0 && b == 0 && response(false, bytes) < 0)
+			ret = -EIO;
+		/* Each block in a session of its own, so the display gets the bridge between them. */
+		hal_s66_bridge_end();
+		hal_s66_bridge_begin();
+	}
+	hal_s66_bridge_end();
+	uint32_t r[4] = {0};
+	s1d_unpack(bytes, false, r);
+	if (r1)
+		*r1 = r[0];
+	if (ret < 0 || verbose)
+		hal_log(ret < 0 ? HAL_LOG_WARN : HAL_LOG_INFO,
+		        "s66 card: CMD%u %08lx x%u -> %d resp %08lx", index, (unsigned long)arg, blocks,
+		        ret, (unsigned long)r[0]);
+	if (ret == 0)
+		verbose = false;
+	return ret < 0 ? fail_count(ret, false) : 0;
+}
+
+/* A1395084 per block, with the live path's check before the FIFO (A1396034, fact 27). */
+static int write_block(const uint8_t *src) {
+	uint16_t status;
+
+	if (!rd(S1D_STATUS, &status))
+		return -EIO;
+	if ((status & 0x29) != 0x20) {
+		hal_log(HAL_LOG_WARN, "s66 card: write next status %02x", status);
+		return -EIO;
+	}
+	for (unsigned int i = 0; i < HAL_MMCI_BLOCK; i++)
+		if (!wr(S1D_FIFO, src[i]))
+			return -EIO;
+	int ret = wait_reg(S1D_START, S1D_START_BUSY, 0, DATA_MS);
+	if (ret == 0 && !wr(S1D_START, S1D_START_BUSY | S1D_START_WRITE))
+		ret = -EIO;
+	if (ret == 0)
+		ret = wait_reg(S1D_START, S1D_START_WRITE, 0, DATA_MS);
+	if (ret == 0 && !rd(S1D_STATUS, &status))
+		ret = -EIO;
+	if (ret == 0 && (status & 9)) {
+		hal_log(HAL_LOG_WARN, "s66 card: write status %02x", status);
+		ret = -EIO;
+	}
+	return ret;
+}
+
+int hal_mmci_write(
+        unsigned int index, uint32_t arg, const void *buf, unsigned int blocks, uint32_t *r1) {
+	uint8_t bytes[16] = {0};
+	uint16_t status = 0;
+
+	if (r1)
+		*r1 = 0;
+	if (!buf || blocks < 1 || blocks > HAL_MMCI_MAX_BLOCKS)
+		return -EINVAL;
+	if (!powered || !hal_s66_bridge_begin())
+		return fail_count(-ETIMEDOUT, true);
+	int ret = card_in() ? 0 : -ETIMEDOUT;
+	if (ret == 0)
+		ret = launch(index, arg, s1d_start_code(index), true);
+	if (ret == 0)
+		ret = wait_reg(S1D_START, 0xFFFF, 0, CMD_MS);
+	if (ret == 0 && !rd(S1D_STATUS, &status))
+		ret = -EIO;
+	if (ret == 0 && (status & 6))
+		ret = -ETIMEDOUT;
+	if (ret == 0 && response(false, bytes) < 0)
+		ret = -EIO;
+	for (unsigned int b = 0; ret == 0 && b < blocks; b++) {
+		ret = write_block((const uint8_t *)buf + b * HAL_MMCI_BLOCK);
+		hal_s66_bridge_end();
+		hal_s66_bridge_begin();
+	}
+	/* The last block's programming. */
+	if (ret == 0)
+		ret = wait_reg(S1D_START, 0xFFFF, 0, DATA_MS);
+	hal_s66_bridge_end();
+	uint32_t r[4] = {0};
+	s1d_unpack(bytes, false, r);
+	if (r1)
+		*r1 = r[0];
+	if (ret < 0)
+		hal_log(HAL_LOG_WARN, "s66 card: CMD%u %08lx x%u -> %d status %02x", index,
+		        (unsigned long)arg, blocks, ret, status);
+	return ret < 0 ? fail_count(ret, false) : 0;
+}
+
+/* 6004 bit 0, high without a card. Thread-safe: one bridge session. */
+bool hal_mmci_cd_level(void) {
+	uint16_t pins = 1;
+
+	if (!initialized || !hal_s66_bridge_begin())
+		return true;
+	if (!rd(S1D_CARD_PINS, &pins))
+		pins = 1;
+	hal_s66_bridge_end();
+	return pins & 1;
+}
+
+/* No interrupt from the bridge reaches FW89: platform/sd polls hal_mmci_cd_level instead. */
+int hal_mmci_cd_attach(hal_mmci_cd_handler_t handler, void *arg) {
+	(void)handler;
+	(void)arg;
+	return -ENOSYS;
+}
+
+void hal_mmci_cd_enable(bool on) {
+	(void)on;
+}
+
+void hal_mmci_get_stats(struct hal_mmci_stats *out) {
+	*out = stats;
+}

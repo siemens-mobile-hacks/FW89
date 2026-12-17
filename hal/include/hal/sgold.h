@@ -9,6 +9,21 @@ bool hal_sgold_display_init(void);
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
 bool hal_sgold_light(bool on);
+
+/*
+ * The S66's S1D13716 bridge, shared by the panel and the card controller
+ * (doc/hw/sgold-s66-card.md facts 1-10). The display takes the lock around each whole panel
+ * update. The card driver works in sessions: begin takes the lock and puts the bridge in the
+ * state the stock has between frames, end restores the display's state and releases it.
+ * Register accesses are only valid inside a session. begin returns false, holding nothing,
+ * until hal_sgold_display_init has brought the bridge up.
+ */
+void hal_s66_bridge_lock(void);
+void hal_s66_bridge_unlock(void);
+bool hal_s66_bridge_begin(void);
+void hal_s66_bridge_end(void);
+bool hal_s66_bridge_read(uint16_t addr, uint16_t *value);
+bool hal_s66_bridge_write(uint16_t addr, uint16_t value);
 #ifdef FW89_S66_RAM_LIGHT
 bool hal_s66_light_armed(void);
 #endif

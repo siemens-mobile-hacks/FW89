@@ -181,6 +181,9 @@ def exercise(name, flash, ram=None):
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
             require(marker in log, f'missing {marker}')
         require(re.search(r'rtc: 32 kHz clock (started|running)', log), 'RTC 32 kHz clock not started')
+        # The emulated S1D13716 has no card controller: its identity reads 0, so no card.
+        require('s66 card: bridge register 0000 = 0000' in log and 'storaged: no card' in log,
+                'expected the S66 card driver to stop at the bridge identity')
         mounts = re.findall(r'(\d+) records, 0 repaired\s+'
                             r'sieffs: (\S+) object check, 0 mended\s+'
                             r'sgold: (/\S+) mounted', log)

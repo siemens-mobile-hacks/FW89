@@ -225,7 +225,7 @@ def r65_files(out, *, shell, full=False):
         'const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {',
     ]
     for b in boards:
-        tables += emit.r65_descriptor(b)
+        tables += emit.r65_descriptor(b, card=full and b.name == 's66')
     tables += ['};', '', emit.accessors()]
     output = {
         'board.h': emit.board_h(image, ROOT, diagnostic=True) +
@@ -233,6 +233,7 @@ def r65_files(out, *, shell, full=False):
                    'extern const uint8_t fw89_sgold_types[FW89_IMAGE_BOARDS];\n' + extra_header,
         'board.c': '\n'.join(tables),
         'defconfig.fragment': f'CONFIG_RAM_SIZE={boards[0].ram_size}\nCONFIG_FW89_BOARD="s66"\n'
+                              + ('CONFIG_FW89_HAVE_CARD=y\n' if full else '')
     }
     out.mkdir(exist_ok=True, parents=True)
     for name, data in output.items():

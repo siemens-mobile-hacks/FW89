@@ -399,8 +399,9 @@ def board_h(image, root, *, diagnostic=False):
     return '\n'.join(parts)
 
 
-def r65_descriptor(board):
-    """The R65 diagnostic has no persistent storage regions."""
+def r65_descriptor(board, card=False):
+    """The R65 diagnostic has no persistent storage regions. card: the S66's slot behind the
+    S1D13716 (doc/hw/sgold-s66-card.md), detect low with a card."""
     n = board.name
     panel = board.panel['type']
     sk65 = n == 'sk65'
@@ -421,6 +422,7 @@ def r65_descriptor(board):
         *(['     .slider_gpio = sk65_slider, .slider_gpios = 2,'] if sk65 else [
             f'     .kp_out = {n}_kp_out, .kp_outs = sizeof({n}_kp_out),',
             f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),']),
+        *(['     .has_card = true, .card_cd_active_high = false,'] if card else []),
         '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
         *(f'        [FW89_ROLE_{role}] = FW89_KEY_{key},'
           for role, key in roles.items() if key in present),
