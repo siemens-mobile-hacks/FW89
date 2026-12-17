@@ -139,6 +139,10 @@ script_sha256 = [
 ]
 script_words = [0x3B27, 0x3B90, 0x3B57, 0x3B0F]
 
+[light]                    # doc/hw/backlight.md facts 1, 6; board-s75.md facts 45-47, D46
+boost = "led2"
+interlock = "w2182_flash"  # VBOOST also feeds the flash LED, switched by the W2182's GPIO3
+
 [panel]
 driver = "ssd1286"         # the bsp's LCD0
 backlight = "pmic"

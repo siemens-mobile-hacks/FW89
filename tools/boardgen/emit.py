@@ -6,7 +6,8 @@ start)."""
 import json
 
 from bsp import BoardError
-from overlay import ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, PANELS, ROLES
+from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, PANELS,
+                     ROLES)
 
 FLASHMAP_FORMAT = 1
 KP_PIN_NONE = 0xFF
@@ -156,6 +157,12 @@ def board_h(image, root, *, diagnostic=False):
         '/* Panel drivers */',
         _enum('fw89_panel', [(f'FW89_PANEL_{n.upper()}', v) for n, v in PANELS.items()]),
         '',
+        '/* The backlight\'s VBOOST switch and interlock (doc/hw/backlight.md) */',
+        _enum('fw89_light_boost', [(f'FW89_LIGHT_BOOST_{n.upper()}', v)
+                                   for n, v in LIGHT_BOOSTS.items()]),
+        _enum('fw89_light_interlock', [(f'FW89_LIGHT_INTERLOCK_{n.upper()}', v)
+                                       for n, v in LIGHT_INTERLOCKS.items()]),
+        '',
         '/* GPIOs: CPU pin numbers by the bsp boards\' names (the same pin on every board that',
         ' * names it; fw89_board_has_gpio() says whether the current board does) */',
         _defines([(f'FW89_GPIO_{n}', str(pin)) for n, pin in image.gpios.items()]),
@@ -293,6 +300,14 @@ def board_h(image, root, *, diagnostic=False):
         '',
         '\tuint8_t pmic_revision;',
         '',
+        '\t/* Backlight (doc/hw/backlight.md): how VBOOST is switched, what must hold first, the',
+        '\t * pins on VBOOST put in output low before it starts */',
+        '\tuint8_t light_boost;     /* enum fw89_light_boost */',
+        '\tuint8_t light_interlock; /* enum fw89_light_interlock */',
+        '\tuint8_t light_rest_lows;',
+        '\tconst uint8_t *light_rest_low;',
+        *(['\tuint8_t light_level;     /* the stock\'s start-up PWM level */'] if diagnostic else []),
+        '',
         '\t/* DSP: mask ROM, personality, the stock stream\'s address (read in place by RAM boot;',
         '\t * 0: none) and its accepted SHA-256 values */',
         '\tuint16_t dsp_rom;',
@@ -399,6 +414,8 @@ def r65_descriptor(board):
         f'    {{.name = "{n}", .model = "{n.upper()}", .phone = FW89_PHONE_{n.upper()},',
         f'     .ram_size = {board.ram_size}u, .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
         f'     .bootcore_version = {board.version:#06x}, .dies = {dies}, .die_sets = 1,',
+        f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
+        f'.light_level = {board.light_level:#04x},',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
         f'     .keys = {n}_keys, .key_count = sizeof({n}_keys) / sizeof({n}_keys[0]),',
         *(['     .slider_gpio = sk65_slider, .slider_gpios = 2,'] if sk65 else [
@@ -431,6 +448,10 @@ def _board_tables(board, p):
     if board.slider:
         names = [f'FW89_GPIO_{n}' if n in board.gpios else str(pin) for n, pin in board.slider]
         lines += [_array(f'static const uint8_t {p}_slider[]', names), '']
+    if board.light['rest_low']:
+        names = [f'FW89_GPIO_{n}' if n in board.gpios else str(pin)
+                 for n, pin in board.light['rest_low']]
+        lines += [_array(f'static const uint8_t {p}_light_rest_low[]', names), '']
     lines.append(f'static const struct fw89_board_adc {p}_adc[] = {{')
     lines += [f'\t{{{ch}, {ADC_ENUM[kind]}, {r1}, {r2}, {value}}},'
               for ch, kind, r1, r2, value in board.adc]
@@ -497,6 +518,10 @@ def _descriptor(image, board, p):
         ('panel_name', f'"{board.panel["driver"]}"'),
         ('panel_rotation', str(board.panel['rotation'])),
         ('pmic_revision', f'0x{board.pmic["revision"]:02X}'),
+        ('light_boost', f'FW89_LIGHT_BOOST_{board.light["boost"].upper()}'),
+        ('light_interlock', f'FW89_LIGHT_INTERLOCK_{board.light["interlock"].upper()}'),
+        ('light_rest_lows', str(len(board.light['rest_low']))),
+        ('light_rest_low', f'{p}_light_rest_low' if board.light['rest_low'] else 'NULL'),
         ('dsp_rom', f'0x{dsp["mask"]:04X}'),
         ('dsp_personality', f'"{dsp["personality"]}"'),
         ('dsp_stream_addr', f'0x{dsp["stream"] or 0:08X}u'),

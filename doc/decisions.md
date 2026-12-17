@@ -2848,6 +2848,12 @@ dumps ([stock-analysis.md](stock-analysis.md)), not from one emulator profile or
   ([hw/sgold-hwid.md](hw/sgold-hwid.md)). Replaces the exact strap byte per phone.
 - **Checked against the stocks:** `tools/re/stock_hwid.py --check` fails when boardgen's table
   and a stock disagree; it runs as a host test when `FW89_STOCK_DUMPS` is set.
+- **Backlight:** the switch that starts VBOOST (the PMIC's LED2 to an external step-up, or the
+  PMIC's own VBOOST_EN), the interlock and the pins on VBOOST are board data (`[light]`, R65
+  boards); hal/light and the SGOLD light driver have both paths and pick by the detected board,
+  never by the phone's name. Every SGOLD board uses the stock's sequence with VBOOST_EN in every
+  build ([hw/backlight.md](hw/backlight.md)). `tools/re/stock_light.py --check` compares with
+  each stock's own run.
 
 ## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
 

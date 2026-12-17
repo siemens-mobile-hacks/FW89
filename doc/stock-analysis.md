@@ -36,7 +36,7 @@ board data before anything is flashed.
 |---|---|---|---|
 | Hardware check (straps, mobile type, stock ID) | `tools/re/stock_hwid.py` | boardgen `R65` | SGOLD checked; SGOLD2 reported ([hw/sgold-hwid.md](hw/sgold-hwid.md)) |
 | Flash chips the stock supports | (to write) | overlay `[detect] flash`, boardgen dies | open |
-| Backlight path and values (PMIC light writes per identification, PWM order) | (to write) | overlay `[[pmic.stock]] light`, `[panel] backlight` | open |
+| Backlight path (which switch starts VBOOST, master, PWM order) | `tools/re/stock_light.py` (trace-based: the EL71/E71 choice is initialised data, [hw/backlight.md](hw/backlight.md) fact 2) | overlay `[light]`, boardgen R65 boards | checked on every stock that reaches light-on in the emulator |
 
 ## Running it
 
