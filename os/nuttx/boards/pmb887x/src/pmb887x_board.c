@@ -22,6 +22,9 @@
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 #include <platform/sgold_resources.h>
 #endif
+#ifdef CONFIG_RTC
+#include <platform/rtc.h>
+#endif
 
 #include "chip.h"
 #include "board_init.h"
@@ -148,7 +151,17 @@ static void s66_pattern(void) {
 }
 #endif
 
-#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#ifdef CONFIG_RTC
+/* up_rtc_initialize() started the clock and read the time before the syslog was up. */
+static void rtc_report(void) {
+	uint32_t seconds;
+
+	rtc_read(&seconds);
+	syslog(LOG_INFO, "rtc: 32 kHz clock %s, time %s %lu\n",
+	        rtc_clock_started() ? "started" : "running", rtc_state_name(rtc_state()),
+	        (unsigned long)seconds);
+}
+#elif defined(CONFIG_PMB887X_SGOLD_DIAG)
 /* The keypad scanner runs on the RTC's 32 kHz clock, which is off after the RTC loses power
  * (doc/hw/rtc.md facts 13-15). The stock's two steps with its 700 ms between them. */
 static void sgold_rtc_32k(void) {
@@ -177,7 +190,9 @@ void board_late_initialize(void) {
 	if (ret < 0)
 		syslog(LOG_ERR, "procfs mount failed: %d\n", ret);
 #endif
-#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#ifdef CONFIG_RTC
+	rtc_report();
+#elif defined(CONFIG_PMB887X_SGOLD_DIAG)
 	sgold_rtc_32k();
 #endif
 	pmb887x_input_initialize();
