@@ -137,9 +137,8 @@ static bool identify(uint8_t id) {
 }
 
 static bool light_write(uint8_t reg, uint8_t value) {
-	uint8_t level = fw89_board()->light_level;
 	if (!((reg == ENABLE && value == ENABLE_SGOLD) ||
-	            ((reg == PWM1 || reg == PWM2) && (value == 0 || value == level)) ||
+	            ((reg == PWM1 || reg == PWM2) && value <= HAL_SGOLD_LIGHT_PWM_MAX) ||
 	            (reg == CONTROL && (value == 0 || (master && value == master))) ||
 	            (reg == SUPPLY2 && (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST))))
 		return false;
@@ -289,39 +288,58 @@ static bool s66_set(bool on) {
 #endif
 #endif
 
-bool hal_sgold_light(bool on) {
+#ifndef FW89_S66_RAM_LIGHT
+static bool lit;
+
+static void log_readback(void) {
+	uint8_t supply, pwm1, pwm2, control;
+	if (s66_transfer(SUPPLY2, &supply, true) && s66_transfer(PWM1, &pwm1, true) &&
+	        s66_transfer(PWM2, &pwm2, true) && s66_transfer(CONTROL, &control, true))
+		hal_log(HAL_LOG_INFO, "light: read 07=%02x 12=%02x 13=%02x 14=%02x", supply, pwm1, pwm2,
+		        control);
+}
+#endif
+
+bool hal_sgold_light_pwm(unsigned pwm) {
+	if (pwm > HAL_SGOLD_LIGHT_PWM_MAX)
+		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
-	bool ok = s66_set(on);
-	release();
-	return ok;
+	bool ok = s66_set(pwm != 0);
 #else
-	uint8_t level = fw89_board()->light_level;
-	bool ok = read_id() && light_write(ENABLE, ENABLE_SGOLD);
-	if (ok && on) {
-		/* The stock's order: the master once, the step-up, then both sinks. */
-		ok = light_write(CONTROL, master) && boost(true) && light_write(PWM1, level) &&
-		     light_write(PWM2, level);
-	} else if (ok) {
-		/* Off as the stock's fade ends: the sinks, then the step-up. */
-		ok = light_write(PWM1, 0) && light_write(PWM2, 0);
-		ok = boost(false) && ok;
+	bool ok;
+	if (pwm && lit) {
+		ok = light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+	} else {
+		ok = read_id() && light_write(ENABLE, ENABLE_SGOLD);
+		if (ok && pwm) {
+			/* The stock's order: the master once, the step-up, then both sinks. */
+			ok = light_write(CONTROL, master) && boost(true) &&
+			     light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+		} else if (ok) {
+			/* Off as the stock's fade ends: the sinks, then the step-up. */
+			ok = light_write(PWM1, 0) && light_write(PWM2, 0);
+			ok = boost(false) && ok;
+		}
+		if (ok && pwm)
+			log_readback();
 	}
-	if (ok && on) {
-		uint8_t supply, pwm1, pwm2, control;
-		if (s66_transfer(SUPPLY2, &supply, true) && s66_transfer(PWM1, &pwm1, true) &&
-		        s66_transfer(PWM2, &pwm2, true) && s66_transfer(CONTROL, &control, true))
-			hal_log(HAL_LOG_INFO, "light: read 07=%02x 12=%02x 13=%02x 14=%02x", supply, pwm1,
-			        pwm2, control);
-	}
+	/* After a failure the light's state is unknown: the next level runs the whole sequence. */
+	lit = ok && pwm;
+#endif
 	release();
 	return ok;
-#endif
 }
 
-/* Stock S66 polling transfer, doc/hw/pmic-stock-writes.md. */
+bool hal_sgold_light(bool on) {
+	return hal_sgold_light_pwm(on ? fw89_board()->light_level : 0);
+}
+
+/* The stocks' switch-off (doc/hw/pmic-stock-writes.md, "S66 and S65 user-requested
+ * switch-off"): POWER = 14 in one three-byte transfer, finished as the stock's polled write
+ * does. The ID is read with the S66 receive handshake; the generic read fails there. */
 bool hal_s66_power_off(void) {
-	if (!fw89_board_is(FW89_PHONE_S66))
+	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
 		return false;
 
 	acquire();
@@ -334,20 +352,29 @@ bool hal_s66_power_off(void) {
 	armed = false;
 	bool ok = matches(0, 0xfc);
 #else
-	uint8_t id;
-	bool ok = read_bytes(ADDRESS, 0, &id, 1) && id == 0xfc;
+	uint8_t id = 0;
+	bool ok = s66_transfer(0, &id, true) && id == 0xfc;
 #endif
+	const char *phase = ok ? "transfer" : "identification";
 	if (ok) {
 		I2C_SYSCON = TX;
 		I2C_RTB = ADDRESS | (0x0eu << 8) | (0x14u << 16);
 		I2C_SYSCON = TX | I2C_SYSCON_CI_3;
 		I2C_WHBSYSCON = I2C_WHBSYSCON_SETBUM;
-		ok = wait_for(I2C_SYSCON_IRQD) &&
-		     ((I2C_SYSCON & I2C_SYSCON_CO) >> I2C_SYSCON_CO_SHIFT) == 3;
-		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRBUM;
-		ok = ok && wait_for(I2C_SYSCON_IRQE);
-		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+		uint32_t status = wait_for(I2C_SYSCON_IRQD) ? I2C_SYSCON : 0;
+		ok = (status & (I2C_SYSCON_CO | I2C_SYSCON_LRB)) == (3u << I2C_SYSCON_CO_SHIFT);
+		if (ok) {
+			phase = "stop";
+			ok = s66_stop();
+		}
 		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+	}
+	if (!ok) {
+		uint32_t status = I2C_SYSCON;
+		finish(false);
+		hal_log(HAL_LOG_WARN, "power: PMIC POWER write failed in %s, SYSCON=%08x", phase,
+		        (unsigned)status);
 	}
 	release();
 	return ok;

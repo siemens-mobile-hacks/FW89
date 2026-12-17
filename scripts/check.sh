@@ -80,6 +80,9 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-full "* ]]; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
 		fi
+		if [[ " $TESTS " == *" sgold-light "* ]]; then
+			emu_test sgold-light s66 '^(PASS|FAIL)' test/emu/sgold_light.py --no-build
+		fi
 		if [[ " $TESTS " == *" sgold-r65 "* ]]; then
 			emu_test sgold-r65 s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile r65 --all-keys
 		fi
@@ -472,9 +475,9 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full sgold-audio sgold-storage sgold-format sgold-bootsvc' [sgold-full-ram]='sgold-audio-ram sgold-full-ram'
+	[sgold-full]='sgold-full sgold-light sgold-audio sgold-storage sgold-format sgold-bootsvc' [sgold-full-ram]='sgold-audio-ram sgold-full-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! uart-probe sgold-bootsvc sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[debug]='! uart-probe sgold-bootsvc sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp aac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp'

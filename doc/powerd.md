@@ -243,9 +243,9 @@ Explicit screen-off requests bypass the fade. The timeout remains configurable
 and the panel stays awake because its sleep sequence is unvalidated.
 
 The SGOLD flash image's powerd (`src/sgold_powerd.c`, battery monitor only otherwise) runs the
-same policy for the screen: activity, screen-off, inhibit and the three settings. Its light has
-one qualified level, so dim stays lit, fade steps write nothing and the light goes off at the end
-of the five seconds ([hw/backlight.md](hw/backlight.md), "What FW89 does"). The SGOLD RAM image
+same policy for the screen: activity, screen-off, inhibit and the three settings. The brightness
+levels, the dim level and the fade write the same PWM values as on SGOLD2, on the stock's 0x50
+scale ([hw/backlight.md](hw/backlight.md) fact 10, "What FW89 does"). The SGOLD RAM image
 has no powerd; its input thread turns the light off after 15 s.
 
 ## Start, boot screen and charge-only mode

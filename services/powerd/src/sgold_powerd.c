@@ -2,8 +2,8 @@
 /*
  * SGOLD powerd: the battery monitor and the backlight's timeout (core.h's policy). No charger
  * control, alerts or automatic shutdown. The UI's first activity, after its first frame, lights
- * the screen; keys keep it lit; the timeout turns it off. The SGOLD light has one level, so the
- * policy's dim phase keeps it lit and its fade steps write nothing (doc/hw/backlight.md).
+ * the screen; keys keep it lit; the timeout dims and fades it, then turns it off, at the
+ * brightness setting's PWM (doc/hw/backlight.md facts 9, 10).
  */
 #include <errno.h>
 #include <pthread.h>
@@ -28,7 +28,6 @@ static struct powerd_status status = {
 static struct bus *bus;
 static struct settings *set;
 static struct policy pol;
-static bool lit;
 
 static uint32_t now_ms(void) {
 	struct timespec ts;
@@ -66,16 +65,11 @@ static void read_cfg(struct policy_cfg *cfg) {
 	cfg->autolock_ms = (uint32_t)setting(POWERD_SET_AUTOLOCK_S) * 1000u;
 }
 
-/* Only a change between lit and dark, or a retry after a failure, reaches the PMIC. */
 static void backlight(bool fresh, uint32_t now) {
 	unsigned int level = policy_level(&pol);
-	bool on = level != 0;
-	int ret = 0;
+	int ret = pol.screen == POWERD_SCREEN_DIM ? display_backlight_dim(pol.dim_pwm)
+	                                        : display_backlight_set(level);
 
-	if (on != lit || pol.bl_tries) {
-		ret = display_backlight_set(on ? level : 0);
-		lit = ret == 0 ? on : lit;
-	}
 	if (policy_backlight_result(&pol, ret, fresh, now))
 		printf("powerd: backlight level=%u error %d%s\n", level, ret,
 		        pol.bl_retry ? ", again" : "");

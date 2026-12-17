@@ -14,6 +14,10 @@ signature can't decide it: the EL71 and E71 stocks share one handler and pick th
 constant in initialised data (backlight.md fact 2). The phone is the dump's own: the SGOLD model
 at 0x210 or the SGOLD2 stock's hardware check (tools/re/stock_hwid.py). --check fails when the
 board data (boards/<board>.toml [light], boardgen's R65 boards) names another switch.
+
+The PWM full scale is read statically: the level = percent x scale / 100 of PASIC_SetLightPWM
+(`cmp r1, #100`; `bgt`; `mov r2, #scale`; `mul r1, r2, r1`, backlight.md fact 10). --check also
+fails when it isn't FW89's HAL_SGOLD_LIGHT_PWM_MAX (hal/include/hal/sgold.h).
 """
 import argparse
 import importlib.util
@@ -32,6 +36,8 @@ SUPPLY2, ENABLE, PWM1, PWM2, CONTROL = 0x07, 0x0C, 0x12, 0x13, 0x14
 BOOST_BIT = 0x04  # LIGHT_CONTROL LED2_EN and SUPPLY_ENABLE_2 VBOOST_EN
 # The SGOLD2 stocks' own hardware check value (stock_hwid.py, field 0x28) -> board.
 SGOLD2_CHECK = {0x20: 's75', 0x24: 's68', 0x28: 'el71', 0x2D: 'e71'}
+SCALE = re.compile(rb'\x64\x00\x51\xE3...\xCA(.)\x20\xA0\xE3\x92\x01\x01\xE0', re.S)
+FLASH_BASE = 0xA0000000
 WRITE = re.compile(r'\[\s*([\d.]+)\] \[PMIC\] WRITE\[\d+\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 
 
@@ -95,6 +101,17 @@ def run(path, phone, seconds):
         return text
 
 
+def full_scale(path):
+    """[address of the clamp, scale] of each match of the light level's multiply."""
+    data = Path(path).read_bytes()
+    return [[f'{FLASH_BASE + m.start():08X}', m.group(1)[0]] for m in SCALE.finditer(data)]
+
+
+def fw89_scale():
+    text = (ROOT / 'hal/include/hal/sgold.h').read_text()
+    return int(re.search(r'#define HAL_SGOLD_LIGHT_PWM_MAX (0x[0-9a-fA-F]+)u', text).group(1), 16)
+
+
 def board_boost(phone):
     """The switch FW89's board data names for the phone, None if FW89 has no such board."""
     overlay = ROOT / 'boards' / f'{phone}.toml'
@@ -106,6 +123,9 @@ def board_boost(phone):
 
 
 def check(result):
+    scales = {scale for _, scale in result['scale']}
+    if scales != {fw89_scale()}:
+        return [f'{result["file"]}: full scale {scales or "not found"}, FW89 {fw89_scale():#x}']
     want = board_boost(result['phone'] or '')
     got = (result['light'] or {}).get('boost')
     if want is None:
@@ -125,7 +145,7 @@ def main():
     for path in args.fullflash:
         phone = phone_of(path)
         light = classify(parse(run(path, phone, args.seconds))) if phone else None
-        result = {'file': str(path), 'phone': phone, 'light': light}
+        result = {'file': str(path), 'phone': phone, 'light': light, 'scale': full_scale(path)}
         print(json.dumps(result), flush=True)
         if args.check:
             problems += check(result) if phone else [f'{path}: phone not recognised']

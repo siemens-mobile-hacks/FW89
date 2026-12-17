@@ -96,6 +96,19 @@ def check_ram_clock(log, trace):
             f'unexpected S66 clock path: {bus}')
 
 
+def switched_off(name, timeout=20):
+    """The emulated D1094 cuts the power at POWER.POWEROFF, before FW89 can log it."""
+    pid = int((ROOT / 'build/run' / name / 'pid').read_text())
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(.1)
+    raise ValueError('the emulator kept running after the switch-off request')
+
+
 def exercise(name, flash, ram=None):
     con = Console(name)
     path = con.log.parent
@@ -257,11 +270,11 @@ def exercise(name, flash, ram=None):
             press('f4', ms=1050)
             screen('power')
             press('kp_enter')
-            wait(con, 'power: S66 power-off requested')
+            switched_off(name)
             require('ui: sync' in con.text(), 'missing RAM shutdown sync')
         else:
             press('kp_enter')
-            wait(con, 'power: S66 power-off requested')
+            switched_off(name)
             require('powerd: sync' in con.text(), 'missing sync')
     finally:
         run(*EMU, 'stop', name)
