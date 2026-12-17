@@ -29,6 +29,8 @@ Traces: `emu.py start --device siemens-<phone> --flash <copy> --sim none --trace
 | 5 | The stock's start-up level is 40 (then the user's 50) on every phone but the M75, which ramps PWM1 and PWM2 together to 24. The keypad sink follows the display's level on every stock; the SK65 starts it later (13 = 50 after 12 = 50). | all | traces | from stock code (trace) |
 | 6 | **Interlocks and rest states** (unchanged facts, now board data): on the S75 VBOOST also feeds the flash LED, switched by the W2182's GPIO3, so the boost starts only while the chip holds it off (D46, [board-s75.md](board-s75.md) facts 45-47); on the EL71 and E71 LED_FL_EN, LED_FL_TRIG and LIGHT_PWM3 are output low before the boost ([board-el71.md](board-el71.md) fact 63), on the S68 LED_FL_TRIG and LIGHT_PWM3 ([board-s68.md](board-s68.md) fact 13). LED_FL_OFF (GPIO 43) is output low on every SGOLD2 board (the LED2 gate, [display.md](display.md) fact 37). | el71, e71, s75, s68 | as cited | from stock code (trace) |
 | 7 | The clean M65v58 doesn't reach its light-on in the emulator (12 = 10, 13 = 08 and a black screen, [sgold-stock.md](sgold-stock.md)); the alternate M65 that boots isn't in the local folders. The M65 is taken as fact 3 like its R65 siblings. | m65 | trace | inference |
+| 8 | **The S66 stock's code path.** The light service has four units; `illu_unit_config` gives unit 0 (display) and unit 1 (keypad) path 1 with one channel each and units 2, 3 type 4 (unused), from constants in the code, not from EEPROM; `illu_unit_channel` maps unit 0 to PMIC channel 1 and unit 1 to channel 2. `illu_init` opens each unit's channels through `illu_open_channel`, which for path 1 sets LIGHT_CONTROL's master (`PASIC_SetLightMaster`: bits 3-5 cleared, then 20 for a type 0 revision 9 or 15 or a type 1 below 8, else 38; off clears them). `illu_set_channel` path 1 calls `PASIC_SetLightPWM`: channel 1 writes 12, channel 2 writes 13, with level = percent x 0x50 / 100 (percent at most 100). Path 0 of both is a baseband timer channel (a duty of 0-100 on a registered channel, A10A2A34 / A10A3CA0), which the S66 build never selects: no GPIO, baseband PWM or Epson bridge register takes part. VBOOST is `PASIC_SetVoltage` case 0xE, the EL71/E71 handler (fact 2): selector byte A847B09C (literal A1007790) 1 → register 14, else 07, bit 2; the S66 writes 07, so its selector is 0. Every write goes through `pasic_write_reg` (device 31, "Power ASIC buffer full") and `i2c_post` to the "i2c_queue" served by `i2c_task`. | s66 | Ghidra S66 s66.bin (owner's Cingular S66): `illu_init` A137AE70, `illu_unit_config` A0B309C0, `illu_unit_channel` A0B30A1C, `illu_open_channel` A0C5C5B4, `illu_set_channel` A0C5C760 (callers A096BF54, A096C0B0, A096C2B8), `PASIC_SetLightPWM` A1007B1C, `PASIC_SetLightMaster` A1007BE0, `PASIC_SetVoltage` A1006D40 (case 0xE), `pasic_write_reg` A10BEB70, `i2c_post` A1547588, `i2c_task` A1547100, `i2c_queue_init` A154745C; callers confirmed with gdb on a stock copy (return addresses A1007524 for 07, A1007BC8 for 12/13, A1007C9C for 14, all posting through A10BEC98) | from stock code; path selection verified (emulated) |
+| 9 | **The S66 stock's timeout and fade.** In the emulator with no keys: 14 = 20 at 0.767 s, 07 = 0D, 12 = 13 = 40 at 1.066 s, 50 at 1.787 s; 15.0 s later (16.809 s) both sinks fall one count every 27.7 ms (12 then 13 each step) to 00 at 19.689 s, then 07 = 09 at 19.717 s. | s66 | trace `--trace-io PMIC --trace-time`, owner's S66 copy, 2026-12-17 | from stock code (trace) |
 
 ## What FW89 does
 
@@ -36,7 +38,7 @@ Traces: `emu.py start --device siemens-<phone> --flash <copy> --sim none --trace
 |---|---|---|---|
 | el71, s75, s68 | led2 | fact 1 by `fw89_board_is()` | fact 1 from `[light] boost = "led2"` |
 | e71 | vboost | fact 3 by `fw89_board_is(E71)` | fact 3 from `[light] boost = "vboost"` |
-| s66 | vboost | fact 3 in the RAM build only; flash builds without 07 = 0D (dark) | fact 3 in every build |
+| s66 | vboost | fact 3 in the RAM build only; flash builds without 07 = 0D (dark) | fact 3 in every build; until 2026-12-17 the flash build never called it (below) |
 | s65, cx65, cx70, m65, c75, me75, sk65 | vboost | 12 = 40, 14 = 20 only: no 07 = 0D, no keypad (dark on hardware, as the S66 without 07 = 0D) | fact 3 |
 | cx75, m75 | vboost | 14 = 38, 12 only: no 07 = 0D | fact 3, master by fact 4 |
 
@@ -44,6 +46,16 @@ On the SGOLD, 07 is written only while it reads back the stock's 09 or 0D, the i
 must be a type 0 D1094 (FC or 94), and every transfer goes through the polling transfer proven on
 the S66 handset. The RAM build's idle light-off and wake follow on every SGOLD board whose light
 came on, not only the S66.
+
+The SGOLD flash image was dark until 2026-12-17 although the driver was right: its UI asks powerd
+to light the screen after the first frame (`POWERD_REQ_ACTIVITY`, which suppresses the UI's own
+fallback), and the SGOLD powerd answered only the status and switch-off requests, so nothing
+called the driver and the light stayed as the bootcore left it (off). The SGOLD powerd now runs
+the same screen policy as the SGOLD2 one (`services/powerd/src/policy.c`): lit at the first
+activity, off after the backlight setting's timeout (default 30 s; the stock's is 15 s, fact 9),
+the next key lights it and is swallowed. The SGOLD light has one qualified level, so the policy's
+dim phase stays lit and the off is 12 = 00, 13 = 00, 07 = 09 (fact 9's end) without the stock's fade. The RAM
+build keeps its own 15 s idle in the input thread; that is the "on, then off" seen on hardware.
 
 Tests: `test/host/hal/test_light.c` (each SGOLD2 board, plus the other path from a swapped
 descriptor); `test/emu/sgold_shell.py` checks every model's log and its PMIC trace with
