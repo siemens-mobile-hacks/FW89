@@ -185,6 +185,36 @@ exceptions show received byte offset, next expected index and observed
 index. An unaligned insertion can prevent subsequent block matches.
 The unnumbered control tests whether interrupting FF runs changes the result.
 
+### FT232 numbered comparison, 2026-12-17
+
+All six numbered transfers passed. The six alternating unnumbered
+controls gained 128, 0, 0, 64, 64 and 128 bytes respectively. Together
+with the earlier eight window trials, the S66 results at 230400 baud
+with FIFO enabled were as follows.
+
+| Pattern | Clean | +64 bytes | +128 bytes |
+| --- | ---: | ---: | ---: |
+| Numbered every 64 bytes | 6 | 0 | 0 |
+| Continuous FF until the end marker | 6 | 5 | 3 |
+
+The marker stayed intact. Reconstructing each stream with the observed
+prefix length reproduced all 20 CRC32 values. No capture filled the
+buffer or reported framing errors or overruns. The excess lengths are
+multiples of 64, but no numbered block repeated. The control contains
+no unique block identifiers. These results cannot establish USB packet
+duplication or assign the extra bytes to a particular component.
+
+Repeat on the PL2303 using its actual device path. Keep the same S66,
+host USB port, speed, receiver mode, size and pattern order. Record any
+cable or wiring differences. A boot or handshake failure gives no
+payload comparison.
+
+```sh
+node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
+  --speed 230400 --mode fifo --patterns ff-blocks,ff-window \
+  --size 126976 --repeat 6 2>&1 | tee s66-uart-blocks-pl2303.log
+```
+
 ## Comparisons
 
 1. Run the first command on S75 with the same cable, host port, speed
