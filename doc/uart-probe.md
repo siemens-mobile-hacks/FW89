@@ -87,6 +87,34 @@ falls back to 32 and 16 on explicit transfer CRC rejection and verifies
 programmed blocks by reading back. The S66 password loader receives
 one byte at a time. Its reliability with this mode is still unmeasured.
 
+### Physical S75 comparison with the same FT232, 2026-12-17
+
+The handset-specific S75 preloader replied 8 ms after acknowledgement.
+The PMB8876 probe reported chip 1b10 and completed all 12 FIFO trials
+at 230400 baud in 116 seconds. The S75 and S66 USB captures had identical
+trial order, host request size counts and submitted data hashes. Each
+of the 24 windows submitted and completed 126976 bytes with no capture
+errors, UART framing errors or overruns.
+
+| Write schedule | S66 clean | S75 clean | S75 extra bytes in trial order |
+| --- | ---: | ---: | --- |
+| Continuous | 1/4 | 1/4 | 0, 128, 192, 256 |
+| 63 bytes | 4/4 | 4/4 | 0, 0, 0, 0 |
+| 64 bytes | 2/4 | 2/4 | 64, 0, 0, 128 |
+
+The S75 counted 768 extra bytes in total and the S66 counted 704.
+Each reported CRC32 matched the extended FF prefix with the intact
+marker shifted by the excess count. The symptom therefore reproduces on
+both PMB8875 and PMB8876 using the same FT232. It is independent of the
+password loader in these trials because the RAM probe handled reception.
+The shared FT232 path merits investigation, but both phones also use
+the same receiver implementation. These logs cannot isolate the adapter.
+
+Including the earlier six S66 trials per burst size, 63-byte writes
+passed 14/14 and 64-byte writes passed 8/14. This supports retaining
+63 bytes as the initial safe-write burst size. These measurements cover
+the FIFO probe only and do not verify a physical flash write.
+
 ## One-command session
 
 For a fresh S66 investigation the following command runs 22 cases on
