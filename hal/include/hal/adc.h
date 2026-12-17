@@ -23,6 +23,12 @@ int hal_adc_init(void);
 int hal_adc_measure(unsigned int input, uint16_t *normal, uint16_t *inverted);
 
 /*
+ * The same from an interrupt handler (the charging tick, hal/charge_tick.h): -EBUSY while a
+ * thread's conversion runs, instead of waiting for it.
+ */
+int hal_adc_measure_irq(unsigned int input, uint16_t *normal, uint16_t *inverted);
+
+/*
  * Converts the board's temperature sensor as the stock reads its AMC channel 3 (doc/hw/battery.md
  * facts 28-30): +M_0 (the NTC beside the VCXO) against -M_9 (the 15 k reference) with the 120 uA
  * current source, once normally and once inverted. Returns 0, -EINVAL before hal_adc_init(), or

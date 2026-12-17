@@ -6,7 +6,7 @@
 if(FW89_SGOLD_FULL)
 	add_library(fw89_powerd STATIC src/sgold_powerd.c)
 else()
-	add_library(fw89_powerd STATIC src/powerd.c src/gauge.c src/policy.c src/charge.c)
+	add_library(fw89_powerd STATIC src/powerd.c src/gauge.c src/policy.c src/charge.c src/amc.c)
 	target_link_libraries(fw89_powerd PRIVATE fw89_bluetooth)
 	if(FW89_TELEPHONY)
 		target_compile_definitions(fw89_powerd PRIVATE FW89_TELEPHONY)

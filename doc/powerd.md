@@ -75,13 +75,23 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
    a high percentage. The margin for flash writes on an aged cell remains unverified.
    Once the gauge reports empty it stays empty until charging starts (fact 26), so a rebound
    near the cut-off cannot repeatedly open and close the countdown.
-7. Plugging in or out restarts the gauge, since the voltage jumps; with a charger the level
-   follows the voltage, without offsets. A faked value restarts it too.
-8. A latched charge fault restarts the gauge in discharge mode even if the cable stays in.
-   The filtered voltage can lower the capacity immediately. The gauge skips load offset
-   learning for the estimate and the normal one-point-per-minute limit because a recent
-   charging voltage can inflate the starting estimate. Capacity cannot rise in this mode.
-   The usual empty thresholds and hold times still apply.
+7. **With a charger, the stock's rules** (D107; [hw/battery.md](hw/battery.md) facts 40–44).
+   The readings restart at a plug and an unplug (the voltage jumps), but the capacity is kept.
+   With a charger the gauge reads the AMC cycle's L (see "Charging supervision"), as the stock's
+   GetAkku(0, 6); its estimate follows L without offsets and never raises the level.
+   - **Charger in:** a capacity below 7 becomes 7; then a measurement at the gauge voltage before
+     the plug + 30 mV, which only lowers it; the result is the plug-in capacity.
+   - **Every 5 s check** (`gauge_charge_tick()`, the charging status of fact 41: 1 waiting,
+     2 charging, 3 full, 4 fault, 5 paused): full after a lower status → 100; charging after
+     full → 100; charging after a fault or a pause restarts the estimate; charging with a capacity
+     below 80 → the plug-in capacity. Then, except while full, a measurement every 60 s (5 s at
+     10 or below) that only lowers it.
+   - **Charger out:** the capacity is kept (100 after a full charge) and falls from there as
+     without a charger.
+   A faked value restarts the gauge and its capacity.
+8. **A fault with the cable in** (status 4) keeps the capacity, only lowered by the
+   measurements, as the stock's. FW89 adds the empty test of step 6 there, so the alerts and the
+   switch-off still come (`aadc2c16`).
 
 **Why** (2026-12-11, the owner's EL71, a battery that may be old): in RAM boot with the radio on
 receive-only and the screen on at level 1, the readings fell from 3861 to 3777 mV in the first
@@ -260,29 +270,35 @@ Taking the charger out in charge-only mode switches off ("charger-removed", fact
 ## Charging supervision
 
 The stock EL71v45's charging state machine ([hw/charging.md](hw/charging.md) facts 28–51), in
-`src/charge.c`, with FW89's stricter fault handling (D98). powerd asks `power_charge_request()`
+`src/charge.c`, on the stock's AMC cycle (D107, `src/amc.c`), with FW89's stricter handling of
+stale readings and the guard (D98). powerd asks `power_charge_request()`
 (platform/power) for the current in mA. platform/power turns it into the stock's code and
 register writes, and refuses anything other than a wall charger (`power_charge_supported()`
 holds on the EL71, E71, S75 and S68 since 2026-12-15, [hw/charging.md](hw/charging.md) facts
 61-66; never in a RAM boot). The EL71 and E71's stock clears, then sets CHARGE_CONTROL's bits;
 the S75's and S68's writes its value once.
 
-**Inputs.** Every battery reading (every 2 s) goes in. While the pulsed path has a current,
-those give H only, and L comes from one reading at the end of every off period, just before the
-next pulse is switched on (D99); from duty 96 there is no off period, the current stays on and
-the 2 s readings give L too (fact 55): the stock's L is the lowest of the AMC's many samples
-([hw/charging.md](hw/charging.md) fact 54), and a pulse lifts the battery for a while after it
-ends. With L from two or three 2 s readings, two hardware charges on 2026-12-14 ended as full at
-about 4070 and 4030 mV (facts 52–54). Every 5 s with a supply in
-(`CHARGE_TICK_MS`, the stock's 1083 ticks), powerd reads the board temperature
-(`power_temperature_read()`) and runs one check on the interval's highest (H) and lowest (L)
-reading. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
+**The charging tick and the AMC cycle** (D107; facts 54, 55, 69–75). While a charger is in,
+GPTU1 interrupts every 60/13 ms, the stock's OS tick (`hal/charge_tick.h`; its clock measured
+against the STM as the system tick's). The interrupt walks the stock's 89-slot channel ring
+(fact 71) and, on the 44 battery slots, converts the battery at the end of the tick, before it
+switches PM_CHARGE_UC (`hal_adc_measure_irq()`; skipped while a thread converts). powerd's
+`battery` thread sorts the samples into cycles: 700 ms while waiting or charging, 30 s otherwise
+(fact 69), a slow cycle converting only its last lap. A cycle's lowest sample is L and its
+highest H; a cycle without a battery sample keeps the last values (fact 73). This is the stock's
+charge-only sampling (ADC mode 2, fact 74) in every mode: the stock's normal-mode sampling at the
+paging blocks is a later step, and until then FW89 also samples during transmit bursts, which the
+stock leaves out of L. The stock's mode-2 rate isn't traced; one slot per tick is FW89's choice.
+
+**Inputs.** Every 5 s with a supply in (`CHARGE_TICK_MS`, the stock's 1083 ticks), powerd reads
+the board temperature (`power_temperature_read()`) and runs one check on the last cycle's H and
+L. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
 2·(2930 − T)/10 mV below 20 °C, 5·(T − 3130)/10 mV above 40 °C. Two more inputs stand in for
 the stock's own:
 - **busy:** a call from dialling to held, from `TELEPHONY_EVT_CALL`, for the stock's layer-1
   state 0x10 (fact 49);
-- **the sampling health Q:** +1 per good battery reading and −1 per failed one, 0–100, for the
-  AMC's count (fact 42).
+- **the sampling health Q:** +1 per cycle with a battery sample and −1 per cycle without, 0–100,
+  for the AMC's count (fact 42).
 
 **States** (`enum powerd_charge_state`, numbered as the stock's status values, fact 41):
 
@@ -292,8 +308,8 @@ the stock's own:
 | wait | a charger; full and H < 4000 mV | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
 | active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20 | the regulator's | complete → full; the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited |
 | full | above | 0 | H < 4000 → wait |
-| inhibited | not OK (the window, the board above 60 °C, Q below 80), no fresh temperature or voltage, or an unsupported supply | 0 | the next check that is OK → the state before, with no current until the check after |
-| fault | PMIC overvoltage, short or unexpected-charging event; L > 4250 for more than 10 checks; the timeout; a refused or failed write | 0 | only the supply taken out |
+| inhibited | not OK (the window, the board above 60 °C, Q below 80), no fresh temperature, no battery sample since the supply came, or an unsupported supply | 0 | the next check that is OK → the state before, with no current until the check after |
+| fault | L > 4250 for more than 10 checks; the timeout; a refused or failed write | 0 | only the supply taken out |
 
 **The regulator** (facts 37, 38, 44), chosen again at every check:
 
@@ -306,10 +322,10 @@ the stock's own:
 As the stock's (fact 52), "complete" is tested after the check's step, and the start duty 20
 is the full threshold: a step that doesn't raise it ends the charge.
 
-On the pulsed path the current is on for 97 ms (the stock's 21 ticks), then off for
-(10000/duty − 100) ms in whole 4.615 ms ticks (`charge_off_ms()`: 147 ms at 40, 4 ms at 91–95),
-counted from the start; from duty 96 there is no off period and the current stays on
-(`charge_continuous()`, fact 55). powerd's loop wakes at each edge (`charge_next_ms()`).
+On the pulsed path the tick's interrupt switches PM_CHARGE_UC: high for 21 ticks (96.9 ms),
+then low for (10000/duty − 100) ms in whole ticks (`charge_off_ticks()`: 32 at 40, 1 at
+91–95); from duty 96 there is no off period and the current stays on (fact 55). A new duty takes
+effect at the next edge. powerd only sets the timing (`power_charge_pulse()`) at each check.
 
 **The writes** (platform/power, facts 15–17, 48): code = the request in mA through the stock's
 steps (75/150/300/400/500 → 1–5).
@@ -319,7 +335,7 @@ steps (75/150/300/400/500 → 1–5).
 - **Code 5:** bits 7 and 4 cleared, then an empty set.
 
 Each step is a read-modify-write (`hal_pmic_charge_current()`), done only when the code differs
-from the last one written. PM_CHARGE_UC then goes high. A USB supply, an unsupported phone or a
+from the last one written. PM_CHARGE_UC then goes high, unless the pulses run. A USB supply, an unsupported phone or a
 failed write drives PM_CHARGE_UC low and returns an error, which powerd makes a fault
 ("refused").
 
@@ -335,8 +351,13 @@ reading, or none at all, is never replaced by the last good one: charging pauses
 - stale readings pause charging;
 - the overvoltage guard runs in every state (the stock's runs only with the accessory supply on,
   fact 51);
-- the PMIC's overvoltage, short and unexpected-charging events are faults latched until unplug;
 - a refused write is a fault.
+
+**The PMIC's events** (battery overvoltage, short circuit during supply, unexpected charging)
+change nothing, as in the stock (facts 7, 40; D107, owner's decision of 2026-12-17): the charger
+thread clears CHARGE_CONTROL bit 3 as the stock does, and powerd logs `powerd: charge pmic events
+0x..., charging goes on` and a `pmic events=` line in the charging log. The protection left is the
+PMIC's own power-off (TURNOFF_REASON 0x01, "Overvoltage_VBATT" in EXIT at the next start).
 
 **Reports:**
 - **Battery event:** `struct powerd_battery` carries `charge` and `charge_reason`, so
@@ -346,8 +367,9 @@ reading, or none at all, is never replaced by the last good one: charging pauses
   low=<mV> temp=<board 0.1 K> battery=<0.1 K>`, `powerd: charge timer ticks=<n> deadline=<n>
   q=<..> busy=<0|1> request=<mA> ret=<..>` and `powerd: charge step q=<..> target=<mV> e=<mV>
   duty=<before>><after> samples=<n> in-pulse=<n> rest=<ms> low-rest=<ms>` (the last check's
-  step; rest is the shortest time from a pulse's end to a reading, low-rest the one for L, −1
-  with no pulse before). Each new code also
+  step: the cycle's battery samples and those in a pulse; rest is the shortest time from a
+  pulse's end to the end of a sampled tick, low-rest the one for L, 0 in a pulse, −1 with no
+  pulse before). Each new code also
   gives platform's `charger: code N CHARGE_CONTROL 0xNN`.
 - **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`.
 - **Diagnostics:** `POWERD_REQ_CHARGE_DIAG` and `POWERD_REQ_CHARGE_HISTORY` feed the view below.
@@ -374,7 +396,11 @@ On a latched fault, `charger` retains the physical source, `charge` reports
 `fault`, and `charging` clears immediately. This removes the lightning icon
 and enables LOW and EMPTY while keeping the fault toast. A switch-off request
 in this state skips the restart into offline charging, which would clear the
-latch. This change leaves the charge regulator and PMIC settings unchanged.
+latch.
+
+Since D107 the PMIC's event no longer latches a fault (see above), the
+regulator's L is the cycle's lowest sample, and the gauge keeps the plug-in
+capacity: [hw/charging-overvoltage.md](hw/charging-overvoltage.md).
 
 ## Charging diagnostics
 

@@ -3249,6 +3249,8 @@ does there.
 
 ## D99. The pulsed path's L: one reading at the end of each off period
 
+*Superseded by [D107](#d107-charging-measurements-and-the-gauge-follow-the-stocks-amc-per-mode) (2026-12-17): D99 matches only the stock's charge-only sampling.*
+
 *2026-12-14, after two hardware charges on the EL71 ended as full at about 4070 and 4030 mV.*
 
 The stock's L is the lowest no-load battery sample of the AMC's cycle, from many samples a
@@ -3567,3 +3569,49 @@ The [EL71 measurements](dsp-phone-bench.md#which-decoder-leaves-more-arm-time)
 showed the clearest benefit for stereo AAC. MP3 results were mixed, especially
 for video. Check longer music on hardware before drawing conclusions about
 MP3 speed or fidelity. See [THIRD_PARTY.md](../THIRD_PARTY.md) for Helix terms.
+
+## D107. Charging measurements and the gauge follow the stock's AMC, per mode
+
+*2026-12-17, after the EL71 overvoltage event; accepted and implemented the same day (owner),
+emulator-tested on the EL71, S75 and S68. Supersedes D99. Not yet bench-checked on hardware.*
+
+The stock's L and H are the lowest and highest battery samples of a 700 ms AMC cycle, and when
+it samples depends on its mode: once per paging block when camped, every frame while layer 1
+searches, back to back in charge-only mode ([hw/charging.md](hw/charging.md) facts 69–75). D99's
+rested reading at the end of every off period matches only charge-only, and with a 10 ms off
+time instead of one 4.6 ms tick. In normal mode it kept the duty at 95 on the EL71 while H reached
+4576 mV ([hw/charging-overvoltage.md](hw/charging-overvoltage.md)). The stock's gauge never raises
+the level from the voltage while charging ([hw/battery.md](hw/battery.md) facts 40–45); FW89's
+followed the in-pulse voltage to 98 %.
+
+**Decision:**
+- the pulses switch in OS ticks of 4.615 ms from a hardware timer;
+- L and H come from a 700 ms cycle (30 s while stopped or full), a cycle without a battery sample
+  keeping the old values;
+- while SieGSM isn't running (charge-only, or GSM off) sampling is dense, as the stock's mode 2;
+  camped, one conversion per paging block over the stock's 89-entry schedule is a later step, and
+  until then dense sampling, with transmit samples included, is a recorded difference;
+- the gauge follows the stock's charging rules on the same L; doc/powerd.md gauge steps 7 and 8
+  are replaced;
+- **the PMIC's battery-overvoltage event (IRQ_STATUS_2 bit 5) is ignored, as the stock does**
+  (owner, 2026-12-17): charging goes on, the event is only logged. The PMIC's own power-off
+  (TURNOFF_REASON 0x01, logged in EXIT at the next start) remains the protection, as on the stock,
+  which logged dozens of them on a real EL71 ([hw/pmic.md](hw/pmic.md) fact 43). The fault latch
+  of `aadc2c16` then no longer applies to this event;
+- likewise "short circuit during supply" (IRQ_STATUS_2 bit 1) and "unexpected charging" (bit 2)
+  no longer stop charging (owner, 2026-12-17): as the stock, FW89 only clears CHARGE_CONTROL bit 3
+  (which it never sets, so the stock's timed retry of setting it has nothing to do) and logs the
+  event; none of the three reaches the state machine ([hw/charging.md](hw/charging.md) facts 7,
+  40). The fault reasons `pmic-overvoltage`, `short` and `unexpected` go; the stock's own faults
+  (the guard, the deadline) stay.
+
+**As implemented** ([powerd.md](powerd.md), "Charging supervision" and "Battery gauge" steps
+7–8): GPTU1 (free in FW89; GPTU0 T2A is NuttX's tick) runs the 60/13 ms tick, its clock measured
+against the STM; the tick's interrupt converts the battery at the end of each battery slot of the
+ring, before it switches PM_CHARGE_UC, so a sample in a 1-tick off period has 4.6 ms of rest, as
+the minimum of the stock's back-to-back mode-2 samples. One slot a tick is FW89's choice for the
+untraced mode-2 rate. The camped paging-block sampling is not done yet: FW89 samples densely in
+every mode. The fault reasons `pmic-overvoltage`, `short` and `unexpected` stay in the ABI and are
+no longer set.
+
+Charging tests on hardware stay paused until a bench check with a battery simulator.

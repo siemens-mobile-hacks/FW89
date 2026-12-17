@@ -22,6 +22,8 @@
 
 static hal_mutex_t lock;
 static bool initialized;
+/* A thread's conversion is running: an interrupt handler's must not start (hal_adc_measure_irq). */
+static volatile bool busy;
 
 int hal_adc_init(void) {
 	if (initialized)
@@ -79,11 +81,29 @@ static int measure(uint32_t mx, uint16_t *normal, uint16_t *inverted) {
 	if (!initialized)
 		return -EINVAL;
 	hal_mutex_lock(&lock);
+	busy = true;
 	ret = convert(mx, normal);
 	if (ret == 0)
 		ret = convert(mx | ADC_CTRL_INV, inverted);
 	ADC_CTRL = ADC_CTRL_ADCON;
+	busy = false;
 	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+int hal_adc_measure_irq(unsigned int input, uint16_t *normal, uint16_t *inverted) {
+	uint32_t mx;
+	int ret = mx_of(input, &mx);
+	if (ret < 0)
+		return ret;
+	if (!initialized)
+		return -EINVAL;
+	if (busy)
+		return -EBUSY;
+	ret = convert(mx, normal);
+	if (ret == 0)
+		ret = convert(mx | ADC_CTRL_INV, inverted);
+	ADC_CTRL = ADC_CTRL_ADCON;
 	return ret;
 }
 

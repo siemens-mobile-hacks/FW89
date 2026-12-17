@@ -13,12 +13,15 @@ PM_CHARGE_UC (GPIO 44) are the real ones, read from the emulator's PMIC and GPIO
 Every phone (EL71, S75, S68; their stocks' charging is decoded, charging.md facts 28-66):
   1. A wall charger at 25 C on the board (fake-temp 2980): "state=active path=pulsed", then
      code 5: CHARGE_CONTROL bits 7 and 4 cleared, nothing set (two writes, the clear and the
-     empty set), and GPIO 44 pulsing high and low.
+     empty set), and GPIO 44 pulsing in ticks of 60/13 ms (D107): high for 21 ticks (96.9 ms),
+     low for the duty's whole ticks (fact 55); each check's L and H from an AMC cycle with
+     samples outside the pulses.
   2. 42 C on the board (fake-temp 3150, the board correction non-zero): "path=stepped", code 4:
      bits 0-1 and 4 cleared, then bit 7 and current 3 set (CHARGE_CONTROL & 0x93 = 0x83), GPIO 44
      high and staying high.
   3. Too hot (fake-temp 3300): "state=inhibited reason=temperature", GPIO 44 low, no write.
-  4. The PMIC's overvoltage (fake-events 0x40): "state=fault", GPIO 44 low, the toast; latched.
+  4. The PMIC's overvoltage (fake-events 0x40): ignored as the stock does (D107): logged,
+     "state=active" stays and GPIO 44 goes on pulsing.
   5. A USB supply (fake-charger usb): "reason=unsupported", GPIO 44 never high.
   6. The diagnostics: the dialler's *#2427# opens them (screenshot "charge-diag").
   7. Charge-only mode: the charging screen's centre key opens the diagnostics (screenshot
@@ -44,6 +47,7 @@ CHARGE = rb'powerd: charge state=([a-z]+) reason=([a-z-]+) path=([a-z-]+) code=(
 CHARGE_CONTROL = 0x10
 UC = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\]\s+WRITE\[\d\]\s+\S+\s+\S+\s+\(GPIO_PIN44_\w*\):'
                 r'.*DATA\((HIGH|LOW)\)')
+TICK_S = 60 / 13 / 1000  # the stock's OS tick (charging.md fact 55)
 
 
 def trace(phone):
@@ -69,6 +73,33 @@ def control_writes(phone, since):
 
 def uc_levels(phone, since):
     return [m.group(2) for m in (UC.match(line) for line in trace(phone)[since:]) if m]
+
+
+def uc_edges(phone, since):
+    """GPIO 44's level changes from SINCE: (time in s, level)."""
+    out = []
+    for m in (UC.match(line) for line in trace(phone)[since:]):
+        if m and (not out or out[-1][1] != m.group(2)):
+            out.append((float(m.group(1)), m.group(2)))
+    return out
+
+
+def check_pulse_timing(phone, since, failures, what):
+    """High phases of 21 ticks, low phases of whole ticks (the phone's trace times)."""
+    e = uc_edges(phone, since)
+    highs = [b[0] - a[0] for a, b in zip(e, e[1:]) if a[1] == 'HIGH']
+    lows = [b[0] - a[0] for a, b in zip(e, e[1:]) if a[1] == 'LOW']
+    if len(highs) < 3 or len(lows) < 3:
+        failures.append(f'{what}: {len(highs)} pulses traced, expected several')
+        return
+    hi = sorted(highs)[len(highs) // 2]
+    off = [d / TICK_S for d in lows]
+    print(f'{what}: pulse {hi * 1000:.1f} ms ({hi / TICK_S:.2f} ticks), off '
+          f'{sorted(off)[len(off) // 2]:.2f} ticks (median of {len(lows)})', flush=True)
+    if abs(hi / TICK_S - 21) > 0.3:
+        failures.append(f'{what}: pulse {hi * 1000:.1f} ms, expected 21 ticks (96.9 ms)')
+    if any(abs(t - round(t)) > 0.3 or round(t) < 1 for t in off[1:]):
+        failures.append(f'{what}: off periods {[round(t, 2) for t in off]} ticks, expected whole')
 
 
 def charge_line(phone, start, failures, what, state, reason=None, path=None, code=None,
@@ -124,6 +155,7 @@ def check_charge(phone, failures):
         lv = uc_levels(phone, t0)
         if 'HIGH' not in lv or lv.count('LOW') < 2:
             failures.append(f'pulsed: GPIO 44 {lv[-6:]}, expected pulses')
+        check_pulse_timing(phone, t0, failures, 'pulsed')
         check_steps(phone, start, failures, 'pulsed', 3)
 
     # 2. stepped, code 4
@@ -152,23 +184,22 @@ def check_charge(phone, failures):
     send(phone, 'powerd fake-temp 2980', failures)
     charge_line(phone, len(phone.log()), failures, 'cool', 'active')
 
-    # 4. a PMIC fault, latched
+    # 4. the PMIC's battery overvoltage: ignored, as the stock does (D107)
     start, t0 = len(phone.log()), marks(phone)
     send(phone, 'powerd fake-events 0x40', failures)
-    if charge_line(phone, start, failures, 'overvoltage', 'fault', reason='pmic-overvoltage'):
-        if not phone.wait(rb'ui: shown \S*\+toast', start, 20):
-            failures.append('overvoltage: no toast')
-        else:
-            phone.shot('charge-fault')
-        time.sleep(6)
-        lv = uc_levels(phone, t0)
-        if not lv or lv[-1] != 'LOW' or 'HIGH' in lv:
-            failures.append(f'overvoltage: GPIO 44 {lv[-3:]}, expected low')
-        line = status(phone, failures, 'fault status')
-        if field(line, 'charge') != 'fault' or field(line, 'charger') != 'charger':
-            failures.append(f'fault status: {line}')
-        if not phone.wait(rb'ui: battery \d+' + NL, start, 5):
-            failures.append('fault: UI still indicates charging')
+    if not phone.wait(rb'powerd: charge pmic events 0x40, charging goes on' + NL, start, 10):
+        failures.append('overvoltage: no "charge pmic events 0x40, charging goes on"')
+    else:
+        print('overvoltage: logged, charging goes on', flush=True)
+    time.sleep(6)
+    if re.search(rb'powerd: charge state=fault', phone.log()[start:]):
+        failures.append('overvoltage: a fault after the PMIC event')
+    lv = uc_levels(phone, t0)
+    if 'HIGH' not in lv or 'LOW' not in lv:
+        failures.append(f'overvoltage: GPIO 44 {lv[-3:]}, expected pulses on')
+    line = status(phone, failures, 'overvoltage status')
+    if field(line, 'charge') != 'active':
+        failures.append(f'overvoltage status: {line}')
 
     # 5. USB: refused
     send(phone, 'powerd fake-charger none', failures)
@@ -193,14 +224,6 @@ def check_charge(phone, failures):
     press(phone, 'f2')
     if not phone.wait(rb'ui: sysmodal 7 closed' + NL, start, 10):
         failures.append('diag: the right softkey did not close it')
-    if phone.board == 'el71':
-        # The handset reached 3339 mV with the cable still in after a PMIC fault.
-        send(phone, 'powerd fake-events 0x40', failures)
-        start = len(phone.log())
-        send(phone, 'powerd fake-mv 3339', failures)
-        if not phone.wait(rb'powerd: alert low percent=0', start, 10):
-            failures.append('fault: missing low alert while plugged in')
-        send(phone, 'powerd fake-mv 0', failures)
     send(phone, 'powerd fake-charger off', failures)
 
 
@@ -209,8 +232,8 @@ STEP = rb'powerd: charge step q=(\d+) target=(-?\d+) e=(-?\d+) duty=(-?\d+)>(-?\
 
 
 def check_steps(phone, start, failures, what, checks=5):
-    """Checks of the pulsed path: readings in every interval, none during a pulse, and no FULL with
-    the emulator's battery far below the target (the hardware report of 2026-12-14)."""
+    """Checks of the pulsed path: a cycle with samples at every check, some outside the pulses, and
+    no FULL with the emulator's battery far below the target (the hardware report of 2026-12-14)."""
     at, judged = start, 0
     while judged < checks:
         m = phone.wait(STEP, at, 15)
@@ -223,11 +246,11 @@ def check_steps(phone, start, failures, what, checks=5):
             continue  # a change between checks (the plug), not a check
         judged += 1
         print(f'{what} step: {m.group(0).decode()}', flush=True)
-        # D99: while pulsing, L comes from a reading at the end of an off period; from duty 96
-        # on there is no off period and the current stays on (charging.md fact 55)
+        # D107: the cycle's samples end their ticks; below duty 96 some fall in off ticks and
+        # one of those gives L; from 96 on the current stays on (charging.md fact 55)
         continuous = int(m.group(4)) >= 96
-        if not continuous and (in_pulse != 0 or int(m.group(9)) == 0):
-            failures.append(f'{what}: {m.group(0).decode()}')
+        if not continuous and in_pulse >= samples:
+            failures.append(f'{what}: no sample outside the pulses: {m.group(0).decode()}')
     if re.search(rb'powerd: charge state=full', phone.log()[start:at]):
         failures.append(f'{what}: FULL with the battery far below the target')
 

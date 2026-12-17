@@ -105,13 +105,17 @@ static void test_filter(void) {
 		add(&g, 3700, false, false);
 	CHECK_INT(gauge_mv(&g), 3700);
 	CHECK_INT(gauge_percent(&g), gauge_shown(gauge_capacity(&prof, 3700)));
-	/* Plugging in restarts the filter at the new voltage, and the level follows it up. */
+	/* Plugging in restarts the filter at the new voltage but keeps the level: with a charger the
+	   voltage never raises it (battery.md facts 41-43). */
+	int held = g.capacity;
 	add(&g, 4000, true, false);
 	CHECK_INT(gauge_mv(&g), 4000);
-	CHECK_INT(gauge_percent(&g), gauge_shown(gauge_capacity(&prof, 4000)));
-	/* Unplugging restarts it again. */
+	CHECK_INT(g.capacity, held);
+	CHECK_INT(g.plugin, held);
+	/* Unplugging restarts it again, the level kept (fact 44). */
 	add(&g, 3800, false, false);
 	CHECK_INT(gauge_mv(&g), 3800);
+	CHECK_INT(g.capacity, held);
 	/* At the cut-off without load for GAUGE_EMPTY_HOLD_MS: empty, level 0 (facts 19-20). */
 	gauge_reset(&g);
 	hold(&g, prof.cutoff_mv, false, false, GAUGE_EMPTY_HOLD_MS - 2000);
@@ -505,34 +509,116 @@ static void test_discharge(void) {
 	CHECK_INT(policy_tick(&p, now + 100000), 0);
 }
 
+/* With a charger, the stock's 5 s tick (charging.md fact 41's statuses; battery.md facts 40-44). */
+static void charge_tick_for(struct gauge *g, unsigned status, uint32_t ms) {
+	for (uint32_t t = 0; t < ms; t += CHARGE_TICK_MS)
+		gauge_charge_tick(g, status, CHARGE_TICK_MS);
+}
+
+static void test_charging_rules(void) {
+	struct gauge g;
+	gauge_init(&g, &prof);
+	clock_ms = 0;
+	int mid = 3500;
+	while (gauge_capacity(&prof, mid) < 30)
+		mid += 10;
+	hold(&g, mid, false, false, 10000);
+	int cap = g.capacity;
+	CHECK(cap > GAUGE_PLUG_MIN_CAP && cap < GAUGE_PLUG_KEEP_CAP);
+	/* Charger in: the plug-in capacity is the capacity, the voltage + 30 mV can't raise it. */
+	add(&g, mid + 50, true, false);
+	CHECK_INT(g.plugin, cap);
+	/* Charging: L rises to 4200 mV, the level stays at the plug-in capacity. */
+	for (int i = 0; i < 300; i++) {
+		add(&g, 4200, true, false);
+		if (i % 5 == 0)
+			gauge_charge_tick(&g, 2, CHARGE_TICK_MS * 2);
+	}
+	CHECK_INT(g.capacity, cap);
+	/* Full after charging: 100, and no measurement while full. */
+	charge_tick_for(&g, 3, 5 * 60000);
+	CHECK_INT(g.capacity, 100);
+	/* Charging again after full (the restart below 4000 mV): 100 again. */
+	gauge_charge_tick(&g, 2, CHARGE_TICK_MS);
+	CHECK_INT(g.capacity, 100);
+	/* A measurement lowers it: L at 3800 mV after the averages caught up. */
+	for (int i = 0; i < 300; i++)
+		add(&g, 3800, true, false);
+	charge_tick_for(&g, 2, GAUGE_MEASURE_MS);
+	CHECK_INT(g.capacity, gauge_capacity(&prof, gauge_mv(&g)));
+	CHECK(g.capacity < 100);
+	/* Charger out: the capacity is kept. */
+	int kept = g.capacity;
+	add(&g, 3790, false, false);
+	CHECK_INT(g.capacity, kept);
+
+	/* A capacity below 7 becomes 7 at plug-in; charging keeps putting it back below 80 (fact 43). */
+	gauge_reset(&g);
+	hold(&g, 3450, false, false, 10000);
+	CHECK(g.capacity < GAUGE_PLUG_MIN_CAP);
+	add(&g, 3450, true, false);
+	CHECK_INT(g.capacity, gauge_capacity(&prof, 3450 + GAUGE_PLUG_MV) < GAUGE_PLUG_MIN_CAP
+	                              ? gauge_capacity(&prof, 3450 + GAUGE_PLUG_MV)
+	                              : GAUGE_PLUG_MIN_CAP);
+	int plug = g.plugin;
+	hold(&g, 3300, true, false, 60000);
+	charge_tick_for(&g, 2, GAUGE_MEASURE_FAST_MS);
+	/* At 10 or below a measurement runs every tick, after the put-back, so it lowers it. */
+	int meas = gauge_capacity(&prof, gauge_mv(&g));
+	CHECK_INT(g.capacity, meas < plug ? meas : plug);
+	/* Paused (status 5): the measurement lowers it and nothing puts it back. */
+	charge_tick_for(&g, 5, GAUGE_MEASURE_FAST_MS);
+	CHECK(g.capacity <= plug);
+}
+
+/* The EL71 of 2026-11-17: a nearly empty battery plugged in, the readings in pulses at
+   4210-4393 mV showed 98 %. With the cycle's L and the stock's rules the level stays at the
+   plug-in capacity; after a fault (status 4) the falling readings lower it, and the alerts
+   come as without a charger (aadc2c16). */
 static void test_fault_discharge(void) {
 	struct gauge g;
 	struct policy p;
-	struct powerd_battery b = {.charge = POWERD_CHARGE_ACTIVE};
+	struct powerd_battery b = {.charge = POWERD_CHARGE_NONE};
 	enum power_charger source = POWER_CHARGER_CHARGER;
 	policy_init(&p, &cfg, 0);
 	gauge_init(&g, &prof);
-	policy_sample(&p, &g, &b, 4393, source, true, 0);
+	policy_sample(&p, &g, &b, 3620, POWER_CHARGER_NONE, false, 0);
+	int plugged = b.percent;
+	b.charge = POWERD_CHARGE_ACTIVE;
+	uint32_t t = 2000;
+	for (int i = 0; i < 70; i++, t += 2000) {
+		policy_sample(&p, &g, &b, 4210 + i * 183 / 70, source, true, t);
+		if (i % 5 == 4)
+			gauge_charge_tick(&g, 2, CHARGE_TICK_MS * 2);
+	}
 	CHECK(b.charging && g.supply == GAUGE_SUPPLIED);
+	/* The plug-in capacity (fact 42: 7, then the measurement at + 30 mV lowers it), never the
+	   in-pulse voltage's 98 %. */
+	CHECK_INT(g.capacity, g.plugin);
+	CHECK(g.plugin <= GAUGE_PLUG_MIN_CAP && gauge_percent(&g) <= plugged + 5);
 
-	/* EL71: the cable remained connected for nine minutes after a PMIC fault. */
 	b.charge = POWERD_CHARGE_FAULT;
-	policy_sample(&p, &g, &b, 3890, source, true, 2000);
+	policy_sample(&p, &g, &b, 3890, source, true, t);
 	CHECK_INT(b.charger, source);
 	CHECK(!b.charging && g.supply == GAUGE_FAULT);
-	CHECK_INT(b.mv, 3890);
 	bool low = false;
 	for (int i = 1; i <= 240; ++i) {
-		policy_sample(&p, &g, &b, 3890 - i * 551 / 240, source, true, 2000 + i * 2000);
-		low |= b.alert == POWERD_ALERT_LOW;
+		t += 2000;
+		policy_sample(&p, &g, &b, 3890 - i * 551 / 240, source, true, t);
+		if (i % 5 == 0)
+			gauge_charge_tick(&g, 4, CHARGE_TICK_MS * 2);
+		b.percent = (uint8_t)gauge_percent(&g);
+		low |= policy_battery(&p, b.percent, gauge_empty(&g), false, t) & POLICY_ACT_ALERT_LOW ||
+		       b.alert == POWERD_ALERT_LOW;
 	}
 	CHECK(low);
 	for (int i = 1; i <= 30; ++i)
-		policy_sample(&p, &g, &b, prof.cutoff_floor_mv, source, true, 482000 + i * 2000);
+		policy_sample(&p, &g, &b, prof.cutoff_floor_mv, source, true, t + i * 2000);
+	t += 60000;
 	CHECK(p.empty_due && b.alert == POWERD_ALERT_EMPTY);
-	policy_sample(&p, &g, &b, -EIO, source, true, 544000);
+	policy_sample(&p, &g, &b, -EIO, source, true, t);
 	CHECK(!b.charging && p.empty_due);
-	CHECK(policy_tick(&p, 544000 + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN);
+	CHECK(policy_tick(&p, t + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN);
 }
 
 static void test_charger_adc_failure(void) {
@@ -889,6 +975,7 @@ int main(void) {
 	test_empty_estimate();
 	test_discharge();
 	test_alerts();
+	test_charging_rules();
 	test_fault_discharge();
 	test_charger_adc_failure();
 	test_s68_readings();

@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * powerd's charging state machine (services/powerd/src/charge.c; doc/hw/charging.md facts
- * 28-48, D98) on simulated readings: the three regulator paths and their full conditions, the
- * pulse timing, the start, the restart, the temperature window and its hysteresis, system OK,
- * FW89's stricter faults (stale readings, the guard in every state, latched PMIC events), the
- * timeout and its stretch, USB and phones that may not charge; and platform's current codes and
- * CHARGE_CONTROL bits (facts 15, 16, 48).
+ * 28-48, D98) on simulated AMC cycles (src/amc.c, facts 54, 69-75, D107): the three regulator
+ * paths and their full conditions, the pulse timing in ticks, the start, the restart, the
+ * temperature window and its hysteresis, system OK, FW89's stricter handling of stale readings and
+ * the guard in every state, the timeout and its stretch, USB and phones that may not charge; the
+ * cycle's slots, hold and periods; and platform's current codes and CHARGE_CONTROL bits (facts 15,
+ * 16, 48).
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -23,9 +24,21 @@ static struct charge_in in(int dk, bool busy) {
 	return (struct charge_in){.temp_ok = true, .dk = dk, .busy = busy, .q = CHARGE_Q_MAX};
 }
 
+static struct amc_cycle cycle(int low, int high) {
+	return (struct amc_cycle){.low = low, .high = high, .n = 1, .rest_min = CHARGE_REST_NONE,
+	        .low_rest = CHARGE_REST_NONE};
+}
+
 static bool tick_in(struct charge *c, int mv, struct charge_in i) {
 	now += CHARGE_TICK_MS;
-	charge_reading(c, mv, CHARGE_REST_NONE);
+	i.cycle = cycle(mv, mv);
+	return charge_tick(c, &i, now);
+}
+
+static bool tick_lh(struct charge *c, int low, int high) {
+	struct charge_in i = in(ROOM_DK, false);
+	now += CHARGE_TICK_MS;
+	i.cycle = cycle(low, high);
 	return charge_tick(c, &i, now);
 }
 
@@ -37,7 +50,7 @@ static void plugged(struct charge *c) {
 	charge_init(c);
 	CHECK(charge_present(c, POWER_CHARGER_CHARGER, true));
 	CHECK_INT(c->state, POWERD_CHARGE_WAIT);
-	CHECK_INT(charge_output(c, now), 0);
+	CHECK_INT(charge_output(c), 0);
 }
 
 static void test_pulsed(void) {
@@ -49,26 +62,27 @@ static void test_pulsed(void) {
 	CHECK_INT(c.ceiling, CHARGE_NO_LIMIT);
 	CHECK_INT(c.duty, CHARGE_DUTY_START); /* 3700 >= 3600 */
 	CHECK_INT(c.current, 0);              /* no current until the first step */
-	CHECK_INT(charge_output(&c, now), 0);
+	CHECK_INT(charge_output(&c), 0);
+	unsigned on, off;
+	charge_pulse_ticks(&c, &on, &off);
+	CHECK_INT(on, 0);
 	/* e = 3700 - 4200 = -500: not below -500, so +20. */
 	CHECK(tick(&c, 3700, ROOM_DK));
 	CHECK_INT(c.duty, 40);
 	CHECK_INT(c.current, CHARGE_NO_LIMIT);
 	CHECK_INT(power_charge_code(c.current), 5);
-	/* 97 ms on, then off for (10000 / 40 - 100) ms in whole ticks: 32 ticks = 147 ms. */
-	uint32_t t0 = c.pulse_t0;
+	/* 21 ticks on, then off for (10000 / 40 - 100) ms in whole ticks: 32 ticks = 147 ms. */
+	CHECK_INT(charge_output(&c), CHARGE_NO_LIMIT);
+	charge_pulse_ticks(&c, &on, &off);
+	CHECK_INT(on, 21);
+	CHECK_INT(off, 32);
 	CHECK_INT(charge_off_ms(40), 147);
-	CHECK_INT(charge_output(&c, t0 + 2 * 244), CHARGE_NO_LIMIT);
-	CHECK_INT(charge_next_ms(&c, t0 + 2 * 244), 97);
-	CHECK_INT(charge_output(&c, t0 + 2 * 244 + 96), CHARGE_NO_LIMIT);
-	CHECK_INT(charge_output(&c, t0 + 2 * 244 + 97), 0);
-	CHECK_INT(charge_next_ms(&c, t0 + 2 * 244 + 97), 147);
 	CHECK(!tick(&c, 3699, ROOM_DK)); /* e = -501: duty 100, the current unchanged */
 	CHECK_INT(c.duty, 100);
 	/* Duty 100: no off period (fact 55), the current stays on. */
-	CHECK(charge_continuous(&c));
-	CHECK_INT(charge_output(&c, c.pulse_t0 + 1000 + 97), CHARGE_NO_LIMIT);
-	CHECK_INT(charge_next_ms(&c, c.pulse_t0 + 1000 + 97), UINT32_MAX);
+	charge_pulse_ticks(&c, &on, &off);
+	CHECK_INT(on, 21);
+	CHECK_INT(off, 0);
 	/* e in -60..9: lowered by e / 3; at or above 10 by e. */
 	tick(&c, 4170, ROOM_DK); /* e = -30: +10, capped at 95 with the peak at 4100 or more */
 	CHECK_INT(c.duty, 95);
@@ -82,7 +96,11 @@ static void test_pulsed(void) {
 	CHECK_INT(c.duty, 14);
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 	CHECK_INT(c.path, POWERD_PATH_NONE);
-	CHECK_INT(charge_output(&c, now), 0);
+	CHECK_INT(charge_output(&c), 0);
+	charge_pulse_ticks(&c, &on, &off);
+	CHECK_INT(on, 0);
+	CHECK_INT(charge_amc_period(&c), AMC_SLOW_MS);
+	CHECK_INT(charge_status(&c), 3);
 	/* Restart below 4000: WAIT, then a new start. */
 	CHECK(!tick(&c, 4000, ROOM_DK));
 	CHECK(tick(&c, 3999, ROOM_DK));
@@ -94,113 +112,115 @@ static void test_pulsed(void) {
 	CHECK(!tick(&c, 3700, ROOM_DK));
 }
 
-/* The hardware report of 2026-12-14: charge-only mode, a battery at 4070 mV, FULL at the third
-   check. Its two or three readings a check all fell in pulses, where the charge current lifts the
-   battery by about 130 mV: the minimum was a pulse's voltage, e near 0, and the start duty of 20 is
-   already the full threshold. Between pulses the same battery charges on. */
-static void check_readings(struct charge *c, const int *mv, int n, bool pulse) {
-	now += CHARGE_TICK_MS;
-	for (int i = 0; i < n; i++) {
-		c->request = pulse ? c->current : 0;
-		charge_reading(c, mv[i], pulse ? 0 : 150);
-	}
-	struct charge_in i = in(ROOM_DK, false);
-	charge_tick(c, &i, now);
+/* The off periods in whole ticks (fact 55). */
+static void test_off_ticks(void) {
+	for (int d = 91; d <= 95; d++)
+		CHECK_INT(charge_off_ticks(d), 1);
+	CHECK_INT(charge_off_ticks(90), 2);
+	CHECK_INT(charge_off_ticks(40), 32);
+	CHECK_INT(charge_off_ticks(20), 86);
+	for (int d = 96; d <= 100; d++)
+		CHECK_INT(charge_off_ticks(d), 0);
+	CHECK_INT(charge_off_ticks(0), 0);
+	CHECK_INT(charge_off_ms(95), 4);
+	CHECK_INT(charge_off_ms(20), 396);
 }
 
+/* The cycle (facts 54, 69-75): the ring's battery slots, a cycle's lowest and highest sample, the
+   hold over an empty cycle, a slow cycle's last lap. */
+static void test_amc(void) {
+	unsigned n = 0;
+	for (unsigned k = 0; k < AMC_LAP; k++)
+		n += amc_battery_slot(k);
+	CHECK_INT(n, 44);
+	uint32_t mask[(AMC_LAP + 31) / 32];
+	amc_mask(mask);
+	CHECK_INT(mask[0], 0xFFFE0071u); /* slots 0, 4-6, 17-31 */
+	CHECK_INT(mask[1], 0x01FFFFFFu); /* 32-56 */
+	CHECK_INT(mask[2], 0);
+
+	struct amc a;
+	amc_init(&a, AMC_FAST_MS, 1000);
+	CHECK(amc_sampling(&a, 1000));
+	amc_sample(&a, 4300, true, CHARGE_REST_NONE);
+	amc_sample(&a, 4150, false, 4);
+	amc_sample(&a, 4310, true, CHARGE_REST_NONE);
+	amc_sample(&a, -1, false, 4); /* a failed conversion */
+	CHECK_INT(amc_end(&a, 1000 + AMC_FAST_MS - 1), -1);
+	CHECK_INT(amc_end(&a, 1000 + AMC_FAST_MS), 1);
+	CHECK_INT(a.last.low, 4150);
+	CHECK_INT(a.last.high, 4310);
+	CHECK_INT(a.last.n, 3);
+	CHECK_INT(a.last.in_pulse, 2);
+	CHECK_INT(a.last.low_rest, 4);
+	/* No battery sample: the last values hold, and Q falls. */
+	CHECK_INT(amc_end(&a, 1000 + 2 * AMC_FAST_MS), 0);
+	CHECK_INT(a.last.low, 4150);
+	CHECK_INT(a.cycles, 2);
+	/* Slow: only the last lap converts. */
+	amc_rate(&a, AMC_SLOW_MS);
+	uint32_t t0 = a.start_ms;
+	CHECK(!amc_sampling(&a, t0 + 1000));
+	CHECK(!amc_sampling(&a, t0 + AMC_SLOW_MS - AMC_LAP_MS - 1));
+	CHECK(amc_sampling(&a, t0 + AMC_SLOW_MS - AMC_LAP_MS));
+	CHECK_INT(AMC_LAP_MS, 410);
+	CHECK_INT(charge_q(100, true), 100);
+	CHECK_INT(charge_q(100, false), 99);
+	CHECK_INT(charge_q(0, false), 0);
+}
+
+/* Ticks of the pulsed path as the tick's interrupt sees them: on 21 ticks, off charge_off_ticks;
+   a slot converts at the end of its tick. The battery reads on in a pulse, rest after an off tick
+   of 4.6 ms. Returns the cycle of 700 ms that starts at tick t0. */
+static struct amc_cycle pulse_cycle(int duty, int on, int rest, uint32_t t0) {
+	struct amc a;
+	amc_init(&a, AMC_FAST_MS, 0);
+	unsigned off = charge_off_ticks(duty), period = CHARGE_PULSE_ON_TICKS + off;
+	for (uint32_t t = t0; t < t0 + 152; t++) {
+		if (!amc_battery_slot(t % AMC_LAP))
+			continue;
+		bool pulse = t % period < CHARGE_PULSE_ON_TICKS;
+		uint32_t since = (t % period) - CHARGE_PULSE_ON_TICKS + 1;
+		amc_sample(&a, pulse ? on : rest, pulse,
+		        pulse ? CHARGE_REST_NONE : since * CHARGE_OS_TICK_US / 1000u);
+	}
+	amc_end(&a, AMC_FAST_MS);
+	return a.last;
+}
+
+/* The EL71 event (charging-overvoltage.md): duty at the cap of 95, one tick off in 22. As the
+   stock's mode 2 (fact 75) the cycle's lowest sample is the one at the end of an off tick, when a
+   battery slot falls there: 4.6 ms of rest, not D99's 10 ms. At duty 100 every sample is in the
+   current (fact 55). */
+static void test_cycle_duty(void) {
+	struct amc_cycle c = pulse_cycle(95, 4300, 4150, 0);
+	CHECK_INT(c.low, 4150);
+	CHECK_INT(c.high, 4300);
+	CHECK_INT(c.low_rest, 4);
+	CHECK(c.in_pulse > 0 && c.in_pulse < c.n);
+	c = pulse_cycle(100, 4300, 4150, 0);
+	CHECK_INT(c.low, 4300);
+	CHECK_INT(c.in_pulse, c.n);
+	/* In every phase of the lap a 700 ms cycle at duty 95 has such a sample. */
+	for (uint32_t t0 = 0; t0 < AMC_LAP; t0++)
+		CHECK_INT(pulse_cycle(95, 4300, 4150, t0).low, 4150);
+}
+
+/* The first hardware report of 2026-12-14 (charge-only, a battery at 4070 mV): the false FULL
+   came from L taken in pulses. With the cycle's L at the end of the off ticks the duty climbs. */
 static void test_pulse_readings(void) {
-	static const int in_pulse[] = {4215, 4220}, between[] = {4070, 4072};
 	struct charge c;
 	plugged(&c);
-	check_readings(&c, between, 2, false); /* the start: duty 20, no current yet */
-	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	tick_lh(&c, 4070, 4072); /* the start: duty 20 */
 	CHECK_INT(c.duty, CHARGE_DUTY_START);
-	check_readings(&c, between, 2, false); /* e = -130: 40 */
+	tick_lh(&c, 4070, 4220); /* e = -130: 40 */
 	CHECK_INT(c.duty, 40);
-	check_readings(&c, in_pulse, 2, true); /* e = 15: 25 */
-	CHECK_INT(c.step.samples, 2);
-	CHECK_INT(c.step.in_pulse, 2);
-	CHECK_INT(c.step.q, CHARGE_Q_MAX);
+	tick_lh(&c, 4072, 4220);
+	CHECK_INT(c.duty, 60);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
 	CHECK_INT(c.step.target, 4200);
-	CHECK_INT(c.step.e, 15);
-	CHECK_INT(c.step.duty_before, 40);
-	CHECK_INT(c.step.duty_after, 25);
-	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
-	check_readings(&c, in_pulse, 2, true); /* 10: the false FULL, three checks after the start */
-	CHECK_INT(c.step.duty_after, 10);
-	CHECK_INT(c.state, POWERD_CHARGE_FULL);
-
-	plugged(&c);
-	check_readings(&c, between, 2, false);
-	for (int k = 0; k < 3; k++)
-		check_readings(&c, between, 2, false);
-	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
-	CHECK_INT(c.step.in_pulse, 0);
-	CHECK_INT(c.step.e, -130);
-	CHECK_INT(c.step.duty_before, 60);
-	CHECK_INT(c.duty, 80);
-}
-
-/* The second hardware report of 2026-12-14 (phone on, 94 s): readings between pulses, but soon
-   after one, still read 4216-4250 mV, while the battery rests at 4010-4040 mV. The photos' checks:
-   with only those two or three readings L was often a lifted one, e went positive and the duty
-   fell to 19: FULL after 50 s. With one more reading at the end of every off period (D99) L is
-   the rested voltage, and the duty climbs to the cap. */
-static void post_pulse_check(struct charge *c, bool pre_pulse_readings) {
-	now += CHARGE_TICK_MS;
-	c->request = 0;
-	if (!pre_pulse_readings) {
-		charge_reading(c, 4221, 150); /* the 2 s readings, 150 ms after a pulse */
-		charge_reading(c, 4218, 120);
-	} else if (c->current == 0) {
-		charge_reading(c, 4030, CHARGE_REST_NONE);
-	} else {
-		charge_peak(c, 4221); /* the 2 s readings give only H while pulsing (D99) */
-		charge_peak(c, 4218);
-		uint32_t off = charge_off_ms(c->duty), period = CHARGE_PULSE_ON_MS + off;
-		for (uint32_t t = 0; t + period <= CHARGE_TICK_MS; t += period)
-			charge_reading(c, 4020 + (int)(t / period % 3) * 5, off);
-	}
-	struct charge_in i = in(ROOM_DK, false);
-	charge_tick(c, &i, now);
-}
-
-static void test_post_pulse(void) {
-	struct charge c;
-	/* The photos' L values, check by check: FULL at duty 64 - 45 = 19. */
-	static const int photo_low[] = {4216, 4012, 4218, 4038, 4027, 4245};
-	plugged(&c);
-	tick(&c, 4030, ROOM_DK);
-	c.duty = 39;
-	for (unsigned k = 0; k < sizeof(photo_low) / sizeof(photo_low[0]); k++) {
-		if (k == 5)
-			c.duty = 64; /* t9 is not in the photos */
-		tick(&c, photo_low[k], ROOM_DK);
-	}
-	CHECK_INT(c.step.e, 45);
-	CHECK_INT(c.step.duty_after, 19);
-	CHECK_INT(c.state, POWERD_CHARGE_FULL);
-
-	/* Only the 2 s readings: FULL. */
-	plugged(&c);
-	tick(&c, 4030, ROOM_DK);
-	for (int k = 0; k < 4 && c.state == POWERD_CHARGE_ACTIVE; k++)
-		post_pulse_check(&c, false);
-	CHECK_INT(c.state, POWERD_CHARGE_FULL);
-
-	/* With the readings at the end of each off period: no FULL, the duty climbs to 95. */
-	plugged(&c);
-	tick(&c, 4030, ROOM_DK);
-	for (int k = 0; k < 12; k++) {
-		post_pulse_check(&c, true);
-		CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
-		/* L came from a reading at the end of an off period */
-		if (k > 0)
-			CHECK_INT(c.step.low_rest, charge_off_ms(c.step.duty_before));
-	}
-	CHECK_INT(c.step.rest_min, 4); /* duty 95: one tick off */
-	CHECK_INT(c.duty, CHARGE_DUTY_CAP);
-	CHECK(c.step.e <= -170);
+	CHECK_INT(c.step.e, -128);
+	CHECK_INT(c.last_high, 4220);
 }
 
 static void test_pulsed_target(void) {
@@ -233,7 +253,7 @@ static void test_stepped(void) {
 	CHECK_INT(c.last_low, 3710);
 	CHECK(tick(&c, 3700, HOT_DK));
 	CHECK_INT(c.current, 450);
-	CHECK_INT(power_charge_code(charge_output(&c, now)), 4);
+	CHECK_INT(power_charge_code(charge_output(&c)), 4);
 	CHECK(!tick(&c, 3800, HOT_DK)); /* at the ceiling */
 	CHECK(!tick(&c, 4100, HOT_DK)); /* 4110: kept */
 	CHECK(tick(&c, 4195, HOT_DK));  /* 4205: 450 <= 2 * 450, so 0: full */
@@ -251,8 +271,10 @@ static void test_onoff(void) {
 	plugged(&c);
 	CHECK(tick_in(&c, 3500, in(ROOM_DK, true)));
 	CHECK_INT(c.path, POWERD_PATH_ONOFF);
-	CHECK_INT(charge_output(&c, now), CHARGE_NO_LIMIT);
-	CHECK_INT(charge_next_ms(&c, now), UINT32_MAX);
+	CHECK_INT(charge_output(&c), CHARGE_NO_LIMIT);
+	unsigned on, off;
+	charge_pulse_ticks(&c, &on, &off);
+	CHECK_INT(on, 0); /* no pulses on the on/off path */
 	CHECK(!tick_in(&c, 4150, in(ROOM_DK, true)));
 	CHECK_INT(c.current, CHARGE_NO_LIMIT);
 	/* The call ends: pulsed, with the duty of the start. */
@@ -270,10 +292,7 @@ static void test_onoff(void) {
 static void test_already_full(void) {
 	struct charge c;
 	plugged(&c);
-	charge_reading(&c, 4100, CHARGE_REST_NONE);
-	charge_reading(&c, 4151, CHARGE_REST_NONE); /* the highest reading of the interval counts */
-	struct charge_in i = in(ROOM_DK, false);
-	CHECK(charge_tick(&c, &i, now));
+	CHECK(tick_lh(&c, 4100, 4151)); /* the cycle's highest sample counts */
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 }
 
@@ -301,7 +320,7 @@ static void test_temperature(void) {
 	CHECK(c.current != 0);
 	CHECK(tick(&c, 3700, tb45));
 	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
-	CHECK_INT(charge_output(&c, now), 0);
+	CHECK_INT(charge_output(&c), 0);
 	CHECK(!tick(&c, 3700, tb45 - 1));
 	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED); /* the hysteresis */
 	CHECK(tick(&c, 3700, ROOM_DK));
@@ -316,9 +335,8 @@ static void test_temperature(void) {
 	i.q = CHARGE_Q_MIN - 1; /* ... and the sampling's health at least 80. */
 	CHECK(tick_in(&c, 3700, i));
 	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
-	CHECK_INT(charge_q(100, true), 100);
-	CHECK_INT(charge_q(100, false), 99);
-	CHECK_INT(charge_q(0, false), 0);
+	CHECK_INT(charge_status(&c), 5);
+	CHECK_INT(charge_amc_period(&c), AMC_SLOW_MS);
 }
 
 static void test_stale(void) {
@@ -331,10 +349,11 @@ static void test_stale(void) {
 	CHECK(tick_in(&c, 3700, i));
 	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
 	CHECK_INT(c.reason, POWERD_CHARGE_NO_TEMPERATURE);
-	CHECK_INT(charge_output(&c, now), 0);
+	CHECK_INT(charge_output(&c), 0);
 	now += CHARGE_TICK_MS;
 	i.temp_ok = true;
-	CHECK(charge_tick(&c, &i, now)); /* no reading in the interval */
+	i.cycle = cycle(-1, -1);
+	CHECK(charge_tick(&c, &i, now)); /* no battery sample since the supply came */
 	CHECK_INT(c.reason, POWERD_CHARGE_NO_VOLTAGE);
 	CHECK(tick(&c, 3700, ROOM_DK));
 	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
@@ -385,27 +404,16 @@ static void test_timeout(void) {
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 }
 
-static void test_events(void) {
+/* FW89's own faults latch until the supply goes; the PMIC's events have none (D107). */
+static void test_faults(void) {
 	struct charge c;
-	charge_init(&c);
-	CHECK(!charge_events(&c, POWER_CHARGER_EVT_OVERVOLTAGE)); /* no supply */
-	plugged(&c);
-	tick(&c, 3500, ROOM_DK);
-	CHECK(!charge_events(&c, POWER_CHARGER_EVT_UNKNOWN4 | POWER_CHARGER_EVT_CHARGER));
-	CHECK(charge_events(&c, POWER_CHARGER_EVT_UNEXPECTED));
-	CHECK_INT(c.reason, POWERD_CHARGE_UNEXPECTED);
-	CHECK_INT(charge_output(&c, now), 0);
-	CHECK(!charge_events(&c, POWER_CHARGER_EVT_SHORT)); /* the first fault stays */
-	plugged(&c);
-	CHECK(charge_events(&c, POWER_CHARGER_EVT_SHORT));
-	CHECK_INT(c.reason, POWERD_CHARGE_SHORT);
-	plugged(&c);
-	CHECK(charge_events(&c, POWER_CHARGER_EVT_OVERVOLTAGE));
-	CHECK_INT(c.reason, POWERD_CHARGE_PMIC_OVERVOLTAGE);
 	plugged(&c);
 	CHECK(charge_fault(&c, POWERD_CHARGE_REFUSED));
 	CHECK(!charge_fault(&c, POWERD_CHARGE_TIMEOUT));
 	CHECK_INT(c.reason, POWERD_CHARGE_REFUSED);
+	CHECK_INT(charge_status(&c), 4);
+	CHECK(!tick(&c, 3700, ROOM_DK));
+	CHECK_INT(charge_output(&c), 0);
 }
 
 static void test_unsupported(void) {
@@ -415,7 +423,7 @@ static void test_unsupported(void) {
 	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
 	CHECK_INT(c.reason, POWERD_CHARGE_UNSUPPORTED);
 	CHECK(!tick(&c, 3500, ROOM_DK));
-	CHECK_INT(charge_output(&c, now), 0);
+	CHECK_INT(charge_output(&c), 0);
 	CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true)); /* USB to a charger */
 	CHECK_INT(c.state, POWERD_CHARGE_WAIT);
 	charge_init(&c);
@@ -447,78 +455,6 @@ static void test_codes(void) {
 	CHECK(!power_charge_bits(4, POWER_CHARGER_NONE, &clr, &set));
 }
 
-/* The third hardware report of 2026-12-14 (wall charger, battery 25 C): from L near 3750 mV the
-   duty climbs by 20 a check to 100, as the stock's (e < -60). At 100 there is no off period, so
-   no reading came at the end of one, and each check paused for "no voltage" before the
-   2 s readings of the pause resumed it. Like the stock (fact 55), the current now stays on and
-   the 2 s readings give L. One interval as powerd feeds it: the readings at the ends of the off
-   periods (rested), and three 2 s readings (in a pulse at 80, the 4230 mV peak). */
-static void trace_interval(struct charge *c, int rested, int loaded) {
-	now += CHARGE_TICK_MS;
-	if (c->state == POWERD_CHARGE_ACTIVE && c->current != 0 && !charge_continuous(c)) {
-		uint32_t off = charge_off_ms(c->duty);
-		for (uint32_t t = 0; t + CHARGE_PULSE_ON_MS + off <= CHARGE_TICK_MS;
-		        t += CHARGE_PULSE_ON_MS + off) {
-			c->request = 0;
-			charge_reading(c, rested, off);
-		}
-		charge_peak(c, loaded);
-	} else {
-		c->request = c->current;
-		for (int k = 0; k < 3; k++)
-			charge_reading(c, c->current != 0 ? loaded : rested, CHARGE_REST_NONE);
-	}
-	struct charge_in i = in(ROOM_DK, false);
-	charge_tick(c, &i, now);
-}
-
-static void test_duty_100(void) {
-	static const int rested[] = {3742, 3754, 3757, 3786, 3832};
-	static const int loaded[] = {3760, 3760, 3803, 4230, 3931};
-	static const int duty[] = {20, 40, 60, 80, 100};
-	struct charge c;
-	plugged(&c);
-	for (int k = 0; k < 5; k++) {
-		trace_interval(&c, rested[k], loaded[k]);
-		CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
-		CHECK_INT(c.duty, duty[k]);
-		if (k > 0)
-			CHECK_INT(c.step.e, rested[k] - 4200); /* never the 4230 mV in-pulse peak */
-	}
-	CHECK(charge_continuous(&c));
-	CHECK_INT(charge_output(&c, now + 98), CHARGE_NO_LIMIT);
-	/* A minute at 100 with the battery under current at 3876-3925 mV: no pause, no restart. */
-	uint32_t ticks = c.ticks;
-	for (int k = 0; k < 12; k++) {
-		trace_interval(&c, 0, 3876 + 4 * k);
-		CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
-		CHECK_INT(c.reason, POWERD_CHARGE_OK);
-		CHECK_INT(c.duty, 100);
-		CHECK_INT(c.step.samples, 3);
-		CHECK_INT(c.step.in_pulse, 3);
-	}
-	CHECK_INT(c.ticks, ticks + 12);
-	/* A peak of 4100 mV or more caps the duty at 95: pulses again, one tick off. */
-	trace_interval(&c, 0, 4105); /* e = -95: +20, capped */
-	CHECK_INT(c.duty, CHARGE_DUTY_CAP);
-	CHECK(!charge_continuous(&c));
-	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
-	CHECK_INT(charge_off_ms(95), 4);
-	CHECK_INT(charge_off_ms(96), 0);
-	CHECK_INT(charge_off_ms(20), 396);
-
-	/* The old feed (only rested readings for L, none at 100): the pause of the report. */
-	plugged(&c);
-	for (int k = 0; k < 5; k++)
-		trace_interval(&c, rested[k], loaded[k]);
-	now += CHARGE_TICK_MS;
-	charge_peak(&c, 3925);
-	struct charge_in i = in(ROOM_DK, false);
-	charge_tick(&c, &i, now);
-	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
-	CHECK_INT(c.reason, POWERD_CHARGE_NO_VOLTAGE);
-}
-
 /* The owner's charge log of 2026-12-14 (late), 02:22:21-02:23:11: duty 95 with in-pulse peaks
    of 4506-4593 mV and rested lows of 4134-4239 mV. The stock's regulator (facts 37, 52, 55,
    56) gives the same duty at every check and FULL at L 4213 (e 13: 22 -> 9), and H above the
@@ -535,12 +471,7 @@ static void test_duty_95_trace(void) {
 	c.duty = 95;
 	c.current = CHARGE_NO_LIMIT;
 	for (unsigned k = 0; k < sizeof(log) / sizeof(log[0]); k++) {
-		now += CHARGE_TICK_MS;
-		c.request = 0;
-		charge_reading(&c, log[k].low, charge_off_ms(c.duty));
-		charge_peak(&c, log[k].high);
-		struct charge_in i = in(ROOM_DK, false);
-		charge_tick(&c, &i, now);
+		tick_lh(&c, log[k].low, log[k].high);
 		CHECK_INT(c.step.duty_after, log[k].duty);
 		CHECK_INT(c.state, k + 1 < sizeof(log) / sizeof(log[0]) ? POWERD_CHARGE_ACTIVE
 		                                                         : POWERD_CHARGE_FULL);
@@ -551,9 +482,10 @@ static void test_duty_95_trace(void) {
 
 int main(void) {
 	test_pulsed();
+	test_off_ticks();
+	test_amc();
+	test_cycle_duty();
 	test_pulse_readings();
-	test_post_pulse();
-	test_duty_100();
 	test_duty_95_trace();
 	test_pulsed_target();
 	test_stepped();
@@ -563,7 +495,7 @@ int main(void) {
 	test_stale();
 	test_guard();
 	test_timeout();
-	test_events();
+	test_faults();
 	test_unsupported();
 	test_codes();
 	return check_result("test_charge");

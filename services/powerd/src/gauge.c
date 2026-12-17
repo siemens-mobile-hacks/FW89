@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The battery gauge (core.h; doc/hw/battery.md facts 15-19). Pure. */
+/* The battery gauge (core.h; doc/hw/battery.md facts 15-19, 40-44). Pure. */
 #include <string.h>
 
 #include "core.h"
@@ -51,15 +51,20 @@ void gauge_init(struct gauge *g, const struct power_battery_profile *p) {
 	gauge_reset(g);
 }
 
-void gauge_reset(struct gauge *g) {
+static void restart(struct gauge *g) {
 	g->n = g->at = 0;
 	g->avg = 0;
-	g->capacity = -1;
-	g->capm = 0;
 	g->offset[0] = g->offset[1] = 0;
 	g->learning = false;
 	g->empty = false;
 	g->low = g->floor = false;
+}
+
+void gauge_reset(struct gauge *g) {
+	restart(g);
+	g->capacity = -1;
+	g->capm = 0;
+	g->plugged = false;
 }
 
 static int median(const struct gauge *g) {
@@ -113,8 +118,13 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 		mv = 0;
 	if (mv > 0xFFFF)
 		mv = 0xFFFF;
-	if (g->n > 0 && supply != g->supply)
-		gauge_reset(g);
+	bool plugged = supply != GAUGE_BATTERY;
+	int before = -1; /* the gauge voltage before a plug, A8D83792 (fact 42) */
+	if (g->n > 0 && plugged != g->plugged) {
+		before = gauge_mv(g);
+		restart(g);
+	}
+	g->supply = supply;
 	g->last = (uint16_t)mv;
 	g->win[g->at] = (uint16_t)mv;
 	g->at = (g->at + 1) % GAUGE_WINDOW;
@@ -125,14 +135,26 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 	g->median = (uint16_t)m;
 
 	if (first) {
-		g->supply = supply;
 		g->loaded = loaded;
 		g->avg = m * GAUGE_SCALE;
 		g->ref = m;
 		g->offset[0] = g->offset[1] = 0;
 		g->learning = g->start = true;
 		g->learn_ms = g->change_ms = g->last_ms = now_ms;
-		set_capacity(g, gauge_capacity(&g->prof, m));
+		if (g->capacity < 0)
+			set_capacity(g, gauge_capacity(&g->prof, m));
+		if (plugged && !g->plugged) {
+			/* Charger in (fact 42): at least 7, a measurement at the voltage + 30 mV. */
+			int cap = g->capacity < GAUGE_PLUG_MIN_CAP ? GAUGE_PLUG_MIN_CAP : g->capacity;
+			int meas = gauge_capacity(&g->prof, (before > 0 ? before : m) + GAUGE_PLUG_MV);
+			set_capacity(g, meas < cap ? meas : cap);
+			g->plugin = g->capacity;
+			g->status = 2;
+			g->measure_ms = 0;
+		} else if (!plugged && g->plugged) {
+			g->status = 2; /* charger out (fact 44): the capacity is kept */
+		}
+		g->plugged = plugged;
 		if (supply != GAUGE_SUPPLIED)
 			check_empty(g, loaded, now_ms);
 		return;
@@ -173,26 +195,44 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 	}
 	g->avg += (int32_t)(((int64_t)est * GAUGE_SCALE - g->avg) * dt / (GAUGE_TAU_MS + dt));
 
-	int cap = gauge_capacity(&g->prof, gauge_mv(g));
-	if (supply == GAUGE_SUPPLIED) {
-		set_capacity(g, cap);
+	if (plugged) {
+		if (supply == GAUGE_FAULT)
+			check_empty(g, loaded, now_ms);
 		return;
 	}
+	int cap = gauge_capacity(&g->prof, gauge_mv(g));
 	if (gauge_empty(g)) {
 		set_capacity(g, 0);
 		return;
 	}
-	/* During a fault the previous charging voltage can greatly overstate
-	   capacity. Follow a falling filtered estimate even under sustained load. */
-	if (supply == GAUGE_FAULT && cap < g->capacity) {
-		set_capacity(g, cap);
-	} else if (cap < g->capacity) {
+	if (cap < g->capacity) {
 		int32_t floor = cap * 1000;
 		int32_t step = (int32_t)(dt * GAUGE_FALL_PER_MIN * 1000u / 60000u);
 		g->capm = g->capm - step > floor ? g->capm - step : floor;
 		g->capacity = (g->capm + 999) / 1000;
 	}
 	check_empty(g, loaded, now_ms);
+}
+
+void gauge_charge_tick(struct gauge *g, unsigned status, uint32_t dt_ms) {
+	if (!g->plugged || g->capacity < 0 || g->n == 0)
+		return;
+	unsigned prev = g->status;
+	if ((status == 3 && prev < 3) || (status == 2 && prev == 3))
+		set_capacity(g, 100);
+	else if (status == 2 && (prev == 4 || prev == 5))
+		g->avg = g->median * GAUGE_SCALE; /* the averages restart */
+	if (status == 2 && g->capacity < GAUGE_PLUG_KEEP_CAP)
+		set_capacity(g, g->plugin);
+	g->status = (uint8_t)status;
+	g->measure_ms += dt_ms;
+	uint32_t period = g->capacity <= GAUGE_FAST_CAP ? GAUGE_MEASURE_FAST_MS : GAUGE_MEASURE_MS;
+	if (status == 3 || g->measure_ms < period)
+		return;
+	g->measure_ms = 0;
+	int cap = gauge_capacity(&g->prof, gauge_mv(g));
+	if (cap < g->capacity)
+		set_capacity(g, cap);
 }
 
 int gauge_mv(const struct gauge *g) {
