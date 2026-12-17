@@ -47,6 +47,10 @@ target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L)
 # Debug builds (CMAKE_C_FLAGS_DEBUG defines FW89_DEBUG) have the TLS test server: Mbed TLS and
 # the SDK's TLS client it shares its random source and the test CA's trust with.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+	if(NOT FW89_SGOLD_FULL)
+		target_sources(fw89_init PRIVATE src/dsp_bench.c)
+		target_link_libraries(fw89_init PRIVATE fw89_video)
+	endif()
 	target_link_libraries(fw89_init PUBLIC fw89_sdk_impl fw89_mbedtls)
 endif()
 if(FW89_TELEPHONY)

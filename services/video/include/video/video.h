@@ -29,6 +29,15 @@ enum video_state {
 	VIDEO_FAILED = 3, /* a read or decode error stopped it */
 };
 
+#ifdef FW89_DEBUG
+/* The latest completed UI playback, collected after the last picture. */
+struct video_bench {
+	unsigned seq, ms, decoded, shown, ui, dropped, skipped, late, max_late_ms;
+	bool ended, sound;
+};
+void video_bench_read(struct video_bench *out);
+#endif
+
 struct video_info {
 	char container[8];    /* "3GP", "MP4", "MOV", "AVI", "FLV", "MKV", "WebM", "TS", "MPEG",
 	                         "VOB", "Ogg" */

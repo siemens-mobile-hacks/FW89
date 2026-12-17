@@ -33,6 +33,8 @@ def parse(text):
             header = fields(tokens)
         elif tag == 'case' and not case:
             case = {'case': fields(tokens)}
+        elif tag == 'hash' and case.get('case', {}).get('load') == 'trace':
+            case['hash'] = fields(tokens)
         elif tag == 'done' and not case:
             done = int(fields(tokens)['rc'])
         elif tag in ('cpu', 'codec', 'pcm', 'video', 'audio', 'result') and case and tag not in case:
@@ -117,6 +119,11 @@ def measure(case):
     elif not 2500000 <= wall <= 4000000:
         bad.append('duration')
 
+    if 'hash' in case:
+        h = case['hash']
+        if h['arm'] != h['dsp'] or len(h['arm']) != 64 or h['equal'] != '1' or int(h['work']) <= 0:
+            bad.append('pcm-compare')
+        details += f" pcm-equal={h['equal']} hash-work={h['work']} hash-fallback={h['fallback']}"
     work = {k: codec[k] for k in ('fir', 'mp3', 'aac', 'fft') if codec[k]}
     fallback = {k: codec[k + '_fallback'] for k in ('fir', 'mp3', 'aac') if codec[k + '_fallback']}
     if mode == 'arm' and work:

@@ -31,6 +31,9 @@ def generate(root, force):
             audio = root / 'Audio' / 'dsp' / f'{name}.{ext}'
             clips.append((video, audio, rate, channels, bitrate, encoder))
 
+    jpeg = root / 'Videos' / 'dsp' / 'work.jpg'
+    if jpeg.is_symlink() or (jpeg.exists() and not (force and jpeg.is_file())):
+        raise FileExistsError(f'refusing to overwrite {jpeg}')
     for video, audio, *_ in clips:
         for path in (video, audio):
             if path.is_symlink() or (path.exists() and not (force and path.is_file())):
@@ -44,6 +47,10 @@ def generate(root, force):
         ffmpeg(picture, '-f', 'lavfi', '-i', pattern, '-c:v', 'mpeg4', '-pix_fmt', 'yuv420p',
                '-threads:v', '1', '-flags:v', '+bitexact', '-bf', '0', '-g', '12', '-q:v', '5')
 
+        jpeg.parent.mkdir(parents=True, exist_ok=True)
+        ffmpeg(jpeg, '-i', str(picture), '-frames:v', '1', '-threads:v', '1',
+               '-flags:v', '+bitexact', '-q:v', '3', force=force)
+        print(jpeg)
         for video, audio, rate, channels, bitrate, encoder in clips:
             video.parent.mkdir(parents=True, exist_ok=True)
             audio.parent.mkdir(parents=True, exist_ok=True)

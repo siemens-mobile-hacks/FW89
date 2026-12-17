@@ -392,6 +392,13 @@ static void register_dsp_decoders(void) {
 	printf("audiod: dsp decoders%s%s%s%s\n", *flac || *mp3 || *aac ? "" : " none", flac, mp3, aac);
 }
 
+#ifdef FW89_DEBUG
+void audiod_bench_mode(bool arm_filter, bool force_codec) {
+	dec_set_force_dsp_codecs(force_codec);
+	dsp_ops.fir = arm_filter ? NULL : dsp_fir_upsample;
+}
+#endif
+
 int audiod_platform_config(struct audiod_config *cfg) {
 	struct dsp_info info;
 

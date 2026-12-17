@@ -104,8 +104,10 @@ const struct dec_backend *dec_backend_named(const char *name) {
 	return NULL;
 }
 
-void dec_prefer(const struct dec_backend *b) {
+const struct dec_backend *dec_prefer(const struct dec_backend *b) {
+	const struct dec_backend *old = preferred;
 	preferred = b;
+	return old;
 }
 
 static ssize_t probe_pread(void *ctx, void *buf, size_t n, uint64_t off) {

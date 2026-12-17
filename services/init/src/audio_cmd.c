@@ -22,7 +22,7 @@
 
 #define TIMEOUT_MS 10000
 
-static struct bus *client(void) {
+struct bus *debug_audio_client(void) {
 	static struct bus *b;
 
 	if (!b)
@@ -69,7 +69,7 @@ static int print_stats(bool reset) {
 }
 
 int audio_cmd(int argc, char *argv[]) {
-	struct bus *b = client();
+	struct bus *b = debug_audio_client();
 	struct audiod_msg m;
 	const char *sub = argc > 1 ? argv[1] : "status";
 	int err;
@@ -147,7 +147,7 @@ int audio_cmd(int argc, char *argv[]) {
 
 int play_cmd(int argc, char *argv[]) {
 	const struct dec_backend *backend = NULL;
-	struct bus *b = client();
+	struct bus *b = debug_audio_client();
 	int err;
 
 	if (argc != 2 && !(argc == 4 && !strcmp(argv[2], "--backend"))) {

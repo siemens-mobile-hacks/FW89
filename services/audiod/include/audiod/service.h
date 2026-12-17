@@ -42,6 +42,10 @@ int audiod_start(const struct audiod_config *cfg);
 void audiod_stop(void);
 
 /* Firmware: the DSP output, PMIC step gains and accessory detection (out_dsp.c). */
+#ifdef FW89_DEBUG
+/* Run between tracks only, on an idle phone. */
+void audiod_bench_mode(bool arm_filter, bool force_codec);
+#endif
 int audiod_platform_config(struct audiod_config *cfg);
 
 /* Counters for `fw89 audio` and the emulator tests. */

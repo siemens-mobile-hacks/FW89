@@ -123,8 +123,8 @@ const struct dec_backend *dec_backend_for(uint8_t format);
 /* The registered backend of that name ("dr_flac", "flac-dsp", ...), or NULL. */
 const struct dec_backend *dec_backend_named(const char *name);
 /* dec_open() tries b first for its format (NULL: rank order only). For the debug commands
- * (`fw89 play --backend`); b must stay registered. */
-void dec_prefer(const struct dec_backend *b);
+ * (`fw89 play --backend`); b must stay registered. Returns the previous preference. */
+const struct dec_backend *dec_prefer(const struct dec_backend *b);
 
 /* Finds the format from the content, and from the extension of name (may be NULL) when the
  * content doesn't settle it. */

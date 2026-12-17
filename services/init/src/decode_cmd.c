@@ -121,7 +121,7 @@ static uint64_t now_us(void) {
 
 static int16_t pcm[CHUNK_FRAMES * 2];
 
-int decode_cmd(int argc, char *argv[]) {
+static int decode_run(int argc, char *argv[], char *digest) {
 	const char *path = argc > 1 ? argv[1] : NULL, *name = NULL;
 	const struct dec_backend *b = NULL;
 	struct dec_fd_reader fr;
@@ -206,14 +206,18 @@ int decode_cmd(int argc, char *argv[]) {
 		}
 		if (!timing) {
 			sha256_hex(&sha, hex);
-			printf("PCM %llu %s\n", (unsigned long long)frames, hex);
+			if (digest)
+				memcpy(digest, hex, sizeof(hex));
+			else
+				printf("PCM %llu %s\n", (unsigned long long)frames, hex);
 		}
-		printf("decode: backend=%s us=%llu dsp_frames=%lu dsp_refused=%lu dsp_us=%llu "
-		       "dsp_run_us=%llu slices=%lu max_slice_us=%lu\n",
-		        dec_backend_name(d), (unsigned long long)us, (unsigned long)st.frames,
-		        (unsigned long)st.refused, (unsigned long long)st.busy_us,
-		        (unsigned long long)st.wait_us, (unsigned long)st.slices,
-		        (unsigned long)st.max_slice_us);
+		if (!digest)
+			printf("decode: backend=%s us=%llu dsp_frames=%lu dsp_refused=%lu dsp_us=%llu "
+			       "dsp_run_us=%llu slices=%lu max_slice_us=%lu\n",
+			        dec_backend_name(d), (unsigned long long)us, (unsigned long)st.frames,
+			        (unsigned long)st.refused, (unsigned long long)st.busy_us,
+			        (unsigned long long)st.wait_us, (unsigned long)st.slices,
+			        (unsigned long)st.max_slice_us);
 	} else {
 		printf("decode: error %ld\n", err != DEC_OK ? (long)err : n);
 	}
@@ -221,4 +225,13 @@ int decode_cmd(int argc, char *argv[]) {
 		dec_close(d);
 	close(fd);
 	return err == DEC_OK && n == 0 ? 0 : -1;
+}
+
+int decode_cmd(int argc, char *argv[]) {
+	return decode_run(argc, argv, NULL);
+}
+
+int debug_decode_hash(char *path, char *backend, char digest[65]) {
+	char *args[] = {"decode", path, "--backend", backend};
+	return decode_run(4, args, digest);
 }
