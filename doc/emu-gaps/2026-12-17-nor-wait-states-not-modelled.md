@@ -1,8 +1,11 @@
 # Flash read cost ignores the chip select's wait states and burst mode
 
 - Phone(s): s66 (every phone that reads code from NOR)
-- Emulator: /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e), binary
-  /workspace/pmb887x-emu-bt/build/pmb887x-emu; the same table in /workspace/pmb887x-emu 94f78e70aa
+- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e (qemu 8f5e126e3e), binary
+  /workspace/pmb887x-emu/build-fresh/pmb887x-emu (rechecked 2026-12-17: the same 89 ns for both
+  images; its EBU changes, SDRAM self-refresh status and BUSCON.WRITE enforcement, don't touch the
+  cost table). Found on /workspace/pmb887x-emu-bt b843c39334 (qemu 650b85d36e) and
+  /workspace/pmb887x-emu 94f78e70aa
 - Found by: S66 CPU speed (branch fw89-s66-speed)
 - Status: open
 
@@ -24,8 +27,10 @@ per 32-byte line; burst flash costs the BFCON latency plus a word per burst cloc
 stock S66 switches CS0 to burst right after the PLL (doc/hw/sgold-startup.md fact 9), which it
 would not bother with if the asynchronous window were as fast; the owner's S66 on the
 asynchronous alias (2026-12-17) felt like 26 MHz while CGU said 104 MHz, and inflated the 38016
-byte boot image in 50 ms against 20 ms in the emulator. The physical figure comes with the
-next boot's `cpu:` line.
+byte boot image in 50 ms against 20 ms in the emulator. With the burst set-up the owner's S66
+printed `cpu: 104.0 MHz measured (104 configured), line fill flash 726 ns, sdram 770 ns`
+(build 90564586) and its UI felt faster: line fills from both take about 8 times the
+emulator's 89 and 87 ns.
 
 ## Minimal reproducer
 
