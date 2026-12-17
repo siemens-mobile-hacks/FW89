@@ -206,12 +206,13 @@ def main():
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
          str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img', '--out', flash])
     name = a.name or f'detect-{a.board}'
-    for device in DEVICES[a.board]:
+    # Short instance names: the emulator's socket paths under build/run/<name> must stay within
+    # AF_UNIX's 108 bytes in a worktree with a long path.
+    for i, device in enumerate(DEVICES[a.board]):
         if device == 'el71':
-            invalid(f'{name}-{device}', flash, device, failures)
+            invalid(f'{name}-d{i}', flash, device, failures)
         else:
-            good(f'{name}-{device.replace("+", "-").replace(".", "")}', flash, device, a.board,
-                 failures)
+            good(f'{name}-d{i}', flash, device, a.board, failures)
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: board detection')
