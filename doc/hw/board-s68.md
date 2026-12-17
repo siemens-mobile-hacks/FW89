@@ -383,3 +383,19 @@ instead sent 2803 to CS0, left a single 64 MiB window and failed the
 flash probe in emulation. The emulator cannot establish the exact
 hardware failure point. The change only selects the Intel pair on an
 exact match. Keep S68 restart timings and RAM boot independent.
+
+### Charger removal during startup
+
+On an S68 running FW89 `2d421490-dirty` (logs supplied 2026-12-16), the last
+`powerd-charge.log` entry at uptime 7176 s recorded active pulsed charging,
+100% duty and two samples spanning 3951–3953 mV against a 4200 mV target.
+There is no orderly shutdown in the captured logs. On the next boot the Dialog
+PMIC reported last turn-off `0x01` (VBATT overvoltage). The logs do not cover
+the instant of power loss and cannot confirm a voltage spike or establish its cause.
+
+On that boot the platform recorded a charger start at 0 ms and removal at
+580 ms. Powerd measured 3789 mV with no charger at 820 ms but selected charge-only
+at 850 ms using the latched start reason. Its first charger sample was already
+“none”, so there was no later change to trigger shutdown. The emulator regression
+in `test/emu/powerd_test.py` injects this state and checks the PMIC power-off write.
+It does not simulate the preceding loss of power or validate the charging circuit.

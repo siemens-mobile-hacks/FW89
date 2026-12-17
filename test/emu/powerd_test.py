@@ -5,7 +5,7 @@
 The emulator has no charger and a fixed battery voltage (doc/emu-gaps/2026-12-06-pmic-d1094xx.md,
 doc/emu-gaps/2026-12-06-battery-adc-fixed.md), so the battery levels and the charger are faked through powerd's debug
 requests ("fw89 powerd fake-mv / fake-charger"); the gauge itself is tested on simulated
-discharges by test/host/powerd. Two instances, one after the other:
+discharges by test/host/powerd. Three instances run in sequence:
 
   normal: FW89 on the user's fullflash, with the PMIC trace.
     1. The start: "powerd: start mode=normal reason=key", the gauge's percentage for the emulated
@@ -40,10 +40,12 @@ discharges by test/host/powerd. Two instances, one after the other:
        mediad have started, then the home screen.
     7. After a reset (charge-only again): the charger taken out ("fake-charger none") switches
        the phone off: "powerd: shutdown charger-removed", "power: off".
+  unplugged: a charger start with removal before the first powerd sample.
+    8. Expect a PMIC switch-off request without starting the UI.
 Screenshots go to tmp/powerd-shots/<board>-*.png (not goldens: the emulator draws the frame
 buffer whatever the backlight). Instances are stopped at the end.
 
-  test/emu/powerd_test.py --board el71|s75 [--name PREFIX] [--no-build] [--shots DIR]
+  test/emu/powerd_test.py --board el71|s75|s68 [--name PREFIX] [--no-build] [--shots DIR]
 """
 import argparse
 import os
@@ -629,6 +631,29 @@ def check_charge_log(phone, failures):
         failures.append('charge log: no minute line')
 
 
+def check_removed_at_boot(phone, flash, failures):
+    """S68: the PMIC latched a charger start but unplugged before powerd ran."""
+    run(EMU + ['start', phone.name, '--device', f'siemens-{phone.board}', '--flash', flash,
+               '--serial', '--trace-io', 'PMIC', '--trace-time'])
+    if not phone.wait(rb'powerd: sync|fw89_main: ui ', 0, 60):
+        failures.append('early removal: no power-off')
+        return
+    # IRQs can be masked before the last UART line drains. Check the PMIC itself.
+    deadline = time.monotonic() + 5
+    while not any(reg == PMIC_POWER and val & POWEROFF for _, reg, val in phone.pmic_writes()):
+        if time.monotonic() >= deadline:
+            failures.append('early removal: missing PMIC power-off request')
+            break
+        time.sleep(0.1)
+    log = phone.log()
+    for expected in (b'powerd: start mode=off reason=charger mv=3789',
+                     b'powerd: shutdown charger-removed', b'powerd: sync'):
+        if expected not in log:
+            failures.append(f'early removal: missing {expected!r}')
+    if b'fw89_main: ui ' in log or b'power: charge-only' in log:
+        failures.append('early removal: started UI or charge-only supplies')
+
+
 def check_charger_removed(phone, failures):
     start = len(phone.log())
     emu_ok('mon', phone.name, 'system_reset')
@@ -679,10 +704,20 @@ def main():
     run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
          '--base', base, '--data-dir', data, '--out', charge])
 
+    (data / 'powerd-test.cfg').write_text('start=charger-removed\nmv=3789\n')
+    unplugged = work / 'flash-unplugged.bin'
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+         '--base', base, '--data-dir', data, '--out', unplugged])
+
     gauge = Gauge(a.board)
     prefix = a.name or f'powerd-test-{a.board}'
     shots = Path(a.shots)
     failures = []
+    phone = Phone(f'{prefix}-unplugged', a.board, shots)
+    try:
+        check_removed_at_boot(phone, unplugged, failures)
+    finally:
+        emu_ok('stop', phone.name)
     phone = Phone(f'{prefix}-normal', a.board, shots)
     try:
         if boot(phone, flash, failures):

@@ -832,6 +832,10 @@ static bool test_cfg(void) {
 		if (!strcmp(line, "start=charger")) {
 			charger_start = true;
 			P.fake_charger = POWER_CHARGER_CHARGER;
+		} else if (!strcmp(line, "start=charger-removed")) {
+			/* Emulate a latched charger start with no charger at service startup. */
+			charger_start = true;
+			P.fake_charger = POWER_CHARGER_NONE;
 		} else if (!strncmp(line, "mv=", 3)) {
 			P.fake_mv = atoi(line + 3);
 		} else if (!strcmp(line, "charger=charger")) {
@@ -891,8 +895,11 @@ int powerd_start(void) {
 	sample(now);
 	charge_log_move();
 
+	/* Use the same snapshot as charger_changed(). If unplugged since that
+	   snapshot, catch it here rather than showing the charge screen first. */
+	bool present = P.charger != POWER_CHARGER_NONE && charging();
 	int mode = policy_start_mode(
-	        (enum power_start)P.start, charging(), P.bat.raw_mv, prof.start_min_mv);
+	        (enum power_start)P.start, present, P.bat.raw_mv, prof.start_min_mv);
 	say("start mode=%s reason=%s mv=%u", mode_name(mode),
 	        power_start_name((enum power_start)P.start), P.bat.raw_mv);
 	if (charging()) {
@@ -910,7 +917,7 @@ int powerd_start(void) {
 		power_charge_only();
 	P.next_log = now;
 	if (mode < 0)
-		powerd_shutdown("battery-low-at-start");
+		powerd_shutdown(P.start == POWER_START_CHARGER ? "charger-removed" : "battery-low-at-start");
 	P.mode = (uint8_t)mode;
 	P.pol.charge_mode = mode == POWERD_MODE_CHARGE;
 

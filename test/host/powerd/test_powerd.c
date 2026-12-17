@@ -719,6 +719,10 @@ static void test_start(void) {
 
 	CHECK_INT(policy_start_mode(POWER_START_KEY, false, 3800, min), POWERD_MODE_NORMAL);
 	CHECK_INT(policy_start_mode(POWER_START_ALARM, false, 3800, min), POWERD_MODE_NORMAL);
+	/* S68: charger boot latched, then removal before the first powerd sample. */
+	CHECK_INT(policy_start_mode(POWER_START_CHARGER, false, 3789, min), -1);
+	CHECK_INT(policy_start_mode(POWER_START_CHARGER, false, 3000, min), -1);
+	CHECK_INT(policy_start_mode(POWER_START_CHARGER, false, 0, min), -1);
 	CHECK_INT(policy_start_mode(POWER_START_CHARGER, true, 3800, min), POWERD_MODE_CHARGE);
 	CHECK_INT(policy_start_mode(POWER_START_CHARGER, true, 3000, min), POWERD_MODE_CHARGE);
 	CHECK_INT(policy_start_mode(POWER_START_KEY, true, 3800, min), POWERD_MODE_NORMAL);

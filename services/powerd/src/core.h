@@ -179,9 +179,10 @@ unsigned int policy_level(const struct policy *p);
 bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now);
 
 /*
- * The start mode (doc/hw/charging.md facts 23, 25): started by the charger alone -> charge-only;
- * otherwise a battery at or below start_min_mv starts charge-only with a charger and switches
- * off without one (-1). An implausible reading never switches off.
+ * Start mode (doc/hw/charging.md facts 23, 25, 26). A charger-only start or a
+ * plausible battery reading at or below start_min_mv requires a connected charger.
+ * In either case, enter charge-only with a charger and switch off (-1) without one.
+ * All other starts enter normal mode.
  */
 int policy_start_mode(enum power_start reason, bool charger, int mv, int start_min_mv);
 

@@ -203,8 +203,10 @@ bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now
 }
 
 int policy_start_mode(enum power_start reason, bool charger, int mv, int start_min_mv) {
+	/* The PMIC's start reason is latched. Removal may have happened before
+	   powerd sampled the charger, leaving no transition for charger_changed(). */
 	if (reason == POWER_START_CHARGER)
-		return POWERD_MODE_CHARGE;
+		return charger ? POWERD_MODE_CHARGE : -1;
 	if (mv >= POLICY_PLAUSIBLE_MV && mv <= start_min_mv)
 		return charger ? POWERD_MODE_CHARGE : -1;
 	return POWERD_MODE_NORMAL;

@@ -234,7 +234,11 @@ DSP, audiod and mediad start under it; `ui_started()` then lets it close (after 
 and only then does `fw89_main` print `fw89_main: ui <ret>`, so tests that wait for that line
 still find every service running.
 
-When the start reason is the charger alone (`POWER_START_CHARGER`, charging.md facts 23, 25),
+The charger start reason (`POWER_START_CHARGER`) is latched early in boot. If the cable
+is already absent when powerd samples it, powerd syncs and switches off with
+`charger-removed` before starting the UI. Waiting for a disconnect event would miss
+[removal during startup on the S68](hw/board-s68.md#charger-removal-during-startup).
+When the charger alone started the phone and is still present (charging.md facts 23, 25),
 `powerd_start()` returns `POWERD_MODE_CHARGE`. The UI shows the charging screen (battery with the
 level pulsing, percentage, "Hold END to switch on"); the DSP, audiod and telephony wait
 on a thread in `powerd_wait_normal()`. Holding END sends `POWERD_REQ_SWITCH_ON`: powerd
@@ -431,7 +435,8 @@ Debug builds only:
   (`POWER_CHARGER_EVT_*`: 0x10 short, 0x20 unexpected, 0x40 overvoltage) once, as if the PMIC
   had sent them; with a faked charger the PMIC's own events are not used for the supervision.
 - `/data/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with a
-  faked charger), `mv=N`, `charger=charger|usb`.
+  faked charger), `start=charger-removed` (charger start with no simulated cable),
+  `mv=N`, `charger=charger|usb`.
 - `load` prints `/proc/cpuload` (`CONFIG_SCHED_CPULOAD_SYSCLK` in the debug configuration).
 - `fw89 power audit` (`services/init/src/power_cmd.c`, `platform/power/audit.c`): one block to
   paste from a phone, all reads, no writes. The PMIC's supply, RF, light, charger, vibra and
@@ -492,7 +497,7 @@ Debug builds only:
 The emulator has no charger, no charger start and a fixed battery voltage
 ([emu-gaps/2026-12-06-pmic-d1094xx.md](emu-gaps/2026-12-06-pmic-d1094xx.md),
 [emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md)): the
-levels and the charger are faked in powerd, after the platform layer. Real charger events,
-real discharge and the start reason "charger" are untested until hardware; so are a real
-charge, the band and full detection on a rising voltage, and a changing temperature
+levels and the charger are faked in powerd, after the platform layer. Hardware tests are still required to verify
+charger events, real discharge, the charger start reason, charge regulation, band and
+full detection on a rising voltage, and a changing temperature
 ([emu-gaps/2026-12-14-charging-supervision.md](emu-gaps/2026-12-14-charging-supervision.md)).
