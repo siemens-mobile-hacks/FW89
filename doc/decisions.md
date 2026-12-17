@@ -2858,7 +2858,7 @@ dumps ([stock-analysis.md](stock-analysis.md)), not from one emulator profile or
   not the phone; the S68's own burst values stay with the S68. Replaces the exact pairs
   (S75 0001:227E with 2230, the S68 Intel pair case, the EL71/E71 IDs, the SGOLD 880D).
   `tools/re/stock_flash.py --check` fails when a board refuses a chip of its stock's table.
-  - *Proposed, for the owner:* a die outside the stocks' timing facts (another ID, or a known
+  - *Owner, 2026-12-17: "yes" (both points below).* A die outside the stocks' timing facts (another ID, or a known
     one in another position) is accepted when its command set and size fit and runs on the
     slowest asynchronous timing, CS0/CS2 BUSCON 80520637, BUSAP FFFFFFFF, no burst: slower
     code fetch, but no read configuration a chip might not have. A die larger than the phone's
