@@ -5,12 +5,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <hal/mmci.h>
+
 /* Card controller registers in the bridge. */
 enum {
 	S1D_ID = 0x0000,
 	S1D_CARD_CTRL = 0x6000,
 	S1D_CARD_POWER = 0x6002,
 	S1D_CARD_PINS = 0x6004,
+	S1D_CARD_IRQ_STATUS = 0x6008,
 	S1D_CARD_IRQ_ENABLE = 0x600A,
 	S1D_CARD_IRQ_ACK = 0x600C,
 	S1D_CLOCK = 0x6100,
@@ -45,3 +48,8 @@ uint16_t s1d_mode_bits(unsigned int index);
 uint16_t s1d_clock_field(uint32_t khz);
 /* Response registers' low bytes to hal/mmci.h words (fact 25). */
 void s1d_unpack(const uint8_t *bytes, bool long_response, uint32_t resp[4]);
+/* Whether a command's response came: the response event (6008 bit 5), its absence once 6008
+   has shown one since power-on, else the bytes: 3F for an R3, the index for a short response,
+   anything but zeros for a long one. */
+bool s1d_response_seen(unsigned int index, enum hal_mmci_resp type, uint16_t events,
+        const uint8_t *bytes, bool events_reported);

@@ -146,9 +146,15 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
 23. **Completion**, polled (`A1394CEC`): wait for 6104 to read 0. It
     succeeds when (6106 & 6) is 0 for a code with both 40 and 20, 6106
     bit 5 is set for a code with 08, and bit 4 for a code with 04. The live
-    path (`A1395B98`) waits for the 6008 events of the code's bits 40, 20
-    and 10, then requires 6106 & 0F to be 0, else it logs "Cmd %x
-    Status:%x".
+    path (`A1395B98`, state 1 then 2) writes 600C=0070 and ORs 0070 into
+    600A before launching, then compares the events collected from 6008
+    (fact 15) with the code's bits 40, 20 and 10. While one is missing it
+    keeps waiting as long as 6104 or 6008 (literals at A1395DB4 and
+    A1395DB8) reads non-zero; once both read 0 it goes on without it. Then
+    it requires 6106 & 0F to be 0, else it logs "Cmd %x Status:%x". So a
+    command the card doesn't answer doesn't fail there by itself once the
+    handler has acknowledged 6008: the state machine's checks of the
+    response (3F for R3, the R1 state, fact 32) catch it.
 24. **6106 status**: bits 1 and 2 fail a command's response; bits 0 and 3
     fail a data block (`A1395084` tests 9); bit 4 is data ready; bit 5 is
     idle; with 3F masked, 20 means idle with no error. Which bit is a
@@ -221,6 +227,18 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     references, and no pointer to them was found. The S66 stock drives MMC
     only.
 
+## Owner hardware log
+
+The first owner build (RAM boot, `fw89-s66-card-ro-906d85ca`) logged:
+register 0000 = 706A (identity check passes); 6004 = 0000 before power-on;
+power-on and the 390 kHz clock (field E) done; CMD0 and an unanswered CMD8
+both completed with 6104 = 0, 6106 = 0000 and a response of zeros. 6106
+reading 0000 rather than 20 (idle, fact 24) after a command isn't
+explained: either the controller reports nothing there, or reads of the
+6xxx block return 0. The next build logs a read-back of 6000, 6002, 6004,
+6100, 6102 and 6106 after power-on and the raw 6104, 6106, 6008 and 6004
+after every command to tell these apart.
+
 ## FW89 driver
 
 `hal/src/mmci/s1d13716_mmc.c` implements [hal/mmci.h](../../hal/include/hal/mmci.h)
@@ -229,7 +247,9 @@ for the S66 full build. It's built with platform/sd and the vfat card
 and storaged mounts /card. Differences from the stock:
 
 * Polled, not interrupt driven. The stock's live checks are applied after
-  6104 reads 0 (facts 23, 26, 27). The bridge interrupt isn't enabled
+  6104 reads 0 (facts 23, 26, 27). Each command acknowledges and enables
+  the events as the live path does (600C=0070, 600A |= 0070) and reads
+  6008 when 6104 is 0; afterwards 600C=01FF. The bridge interrupt isn't enabled
   (0A02 bit 7 stays as it is) because FW89 has no handler for it. Card
   detect is polled every 500 ms through 6004 bit 0, with a 100 ms debounce
   (platform/sd, when `hal_mmci_cd_attach` returns -ENOSYS).
@@ -247,21 +267,30 @@ and storaged mounts /card. Differences from the stock:
   for the session if the panel path left it in 8-bit mode. Waits longer than
   1 ms hand the bridge back to the display between polls. Every wait is
   bounded: 2.3 s for a reset, 1 s otherwise.
-* platform/sd does the identification as on the SGOLD2 phones: CMD0, CMD8,
-  CMD55 (no response from an MMC), then CMD0, the CMD1 inquiry and CMD1
-  with 2.8–3.0 V and sector mode, at most 1 s. The stock sends CMD1 with
-  00FF8000 at most 50 times. Identification runs at the stock's 390 kHz
-  (field E); data runs at platform/sd's 12 MHz MMC limit, which is field 3
-  like the stock's 20 MHz.
+* The board is MMC-only (`card_mmc_only` from boardgen), so platform/sd
+  identifies as the stock does (fact 32): CMD0 twice, CMD1 with 00FF8000
+  until ready, at most 50 tries, CMD2, CMD3 with RCA 1 (state 2), CMD9 and
+  the CSD's clock, CMD13 (state 3), CMD7 (state 3), CMD16 with 200
+  (state 4). It sends no CMD8 or CMD55. FW89 sleeps 10 ms between CMD1
+  tries where the stock goes on at once, so the card gets at least 0.5 s.
+  A card in sector mode is refused, as the stock knows byte addressing
+  only. Identification runs at the stock's 390 kHz (field E); data runs at
+  platform/sd's 12 MHz MMC limit, which is field 3 like the stock's 20 MHz.
 * A response error (6106 bits 0–3) is reported as -ETIMEDOUT (fact 24).
-  An R3 whose byte 0 isn't 3F counts as no response.
+  A response counts as missing when 6008 has no response event (bit 5)
+  once it has shown one since power-on; before that, when an R3 doesn't
+  start with 3F, a short response doesn't start with its index, or a long
+  response is all zeros. The first owner build took the unanswered CMD8
+  as answered with 00000000; platform/sd's SD probe then gave up with
+  -EMEDIUMTYPE (-124).
 * The first owner build has `CONFIG_FW89_CARD_READONLY`: /dev/mmcsd0
   refuses writes, so /card is mounted read-only. The write path follows
   fact 27 and passes the host test, but hasn't run on a phone.
 
 Every step logs a "s66 card:" line: the bridge identity, the controller and
-detect level, power, each identification command with its status and
-response, the clock fields and the first read. storaged then logs the size
+detect level, power with the read-back above, each command with the raw
+6104, 6106, 6008 and 6004 and the response, the clock fields and the first
+read. storaged then logs the size
 and the mount.
 
 ## Not known

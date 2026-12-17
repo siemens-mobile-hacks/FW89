@@ -4,7 +4,12 @@
  * with an RS-MMC behind it. The fake answers in register terms from doc/hw/sgold-s66-card.md
  * (start codes, status, response and FIFO registers). The checks cover the stock's order of
  * the controller init and of a command's registers, the clock fields, bounded waits without a
- * card or a controller, the polled card detect, and reads and writes through the FIFO.
+ * card or a controller, the polled card detect, and reads and writes through the FIFO. The board
+ * is made MMC-only like the S66, so identification is the stock's MMC sequence.
+ *
+ * The owner's S66 showed 6106 reading 00 after CMD0 and after a CMD8 the card didn't answer, so
+ * the fake also runs as that hardware: 6106 stays 00 after commands and a missing response shows
+ * only as a missing 6008 response event, or not at all when 6008 never reports.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -12,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <board.h>
 #include <hal/mmci.h>
 #include <hal/os.h>
 #include <hal/sgold.h>
@@ -109,7 +115,11 @@ static struct {
 	unsigned int fifo_pos, fifo_len;
 	unsigned int busy_polls;
 	bool dead; /* every command fails */
+	bool hw_status; /* 6106 reads 00 after a command, answered or not */
+	bool no_events; /* 6008 reads 0 */
 	unsigned int clock_fields[16];
+	unsigned int sent[64]; /* commands launched, by index */
+	unsigned int armed;    /* command launches preceded by 600C=70 and 600A bits 70 */
 } br;
 
 /* The card: an RS-MMC in byte mode. */
@@ -277,7 +287,7 @@ static void next_block(void) {
 static void start(uint16_t v) {
 	br.reg[S1D_START] = 0;
 	if (v & S1D_START_RESET) {
-		br.reg[S1D_STATUS] = 0x20;
+		br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x20;
 		return;
 	}
 	if (v == S1D_START_CLOCK) {
@@ -302,8 +312,12 @@ static void start(uint16_t v) {
 		br.busy_polls = BUSY_POLLS;
 		return;
 	}
-	unsigned int index = br.reg[S1D_INDEX];
+	unsigned int index = br.reg[S1D_INDEX] & 63;
 	uint32_t arg = 0;
+	br.sent[index]++;
+	if ((br.reg[0x600A] & 0x70) == 0x70 && br.reg[0x600C] == 0x70)
+		br.armed++;
+	br.reg[0x600C] = 0;
 	for (unsigned int i = 0; i < 4; i++)
 		arg = arg << 8 | (br.reg[S1D_ARG + 2 * i] & 0xFF);
 	bool data = index == 17 || index == 18 || index == 24 || index == 25;
@@ -313,11 +327,13 @@ static void start(uint16_t v) {
 		card.bad_frames++;
 	if (data && (br.reg[S1D_LEN_LO] != 0 || br.reg[S1D_LEN_HI] != 2))
 		card.bad_frames++;
+	br.reg[0x6008] |= 0x40;
 	if (!card_command(index, arg)) {
-		br.reg[S1D_STATUS] = 0x22;
+		br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x22;
 		return;
 	}
-	br.reg[S1D_STATUS] = 0x20;
+	br.reg[0x6008] |= v & 0x30;
+	br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x20;
 	if (index == 17 || index == 18)
 		next_block();
 	br.fifo_len = index == 24 || index == 25 ? 0 : br.fifo_len;
@@ -350,6 +366,8 @@ bool hal_s66_bridge_read(uint16_t addr, uint16_t *value) {
 		br.outside++;
 	if (addr == S1D_CARD_PINS) {
 		*value = card.present ? 0 : 1;
+	} else if (addr == 0x6008) {
+		*value = br.no_events ? 0 : br.reg[addr];
 	} else if (addr == S1D_FIFO) {
 		*value = br.fifo_pos < br.fifo_len ? br.fifo[br.fifo_pos++] : 0;
 	} else if (addr == S1D_START && br.busy_polls) {
@@ -372,6 +390,8 @@ bool hal_s66_bridge_write(uint16_t addr, uint16_t value) {
 			br.fifo[br.fifo_len++] = (uint8_t)value;
 		return true;
 	}
+	if (addr == 0x600C)
+		br.reg[0x6008] &= (uint16_t)~value;
 	br.reg[addr] = value;
 	if (addr == S1D_START)
 		start(value);
@@ -569,7 +589,87 @@ static void test_dead_card(void) {
 	CHECK_INT(br.outside, 0);
 }
 
+static void probe_as_owner_phone(bool no_events) {
+	struct sd_info info;
+
+	card.present = true;
+	card.state = IDLE;
+	br.hw_status = true;
+	br.no_events = no_events;
+	memset(br.sent, 0, sizeof(br.sent));
+	br.armed = 0;
+	CHECK_INT(sd_probe(), 0);
+	sd_get_info(&info);
+	CHECK(info.present && info.mmc);
+	CHECK_INT(info.csd.blocks, BLOCKS);
+	/* The stock's sequence: CMD0 twice, CMD1 until ready, CMD2, 3, 9, 13, 7, 16; no SD command. */
+	CHECK_INT(br.sent[0], 2);
+	CHECK(br.sent[1] >= 5);
+	CHECK_INT(br.sent[8], 0);
+	CHECK_INT(br.sent[55], 0);
+	CHECK_INT(br.sent[41], 0);
+	CHECK_INT(br.sent[13], 1);
+	CHECK_INT(br.sent[16], 1);
+	CHECK_INT(br.armed, br.sent[0] + br.sent[1] + 6);
+	CHECK_INT(card.bad_frames, 0);
+	uint8_t buf[512], want[512];
+	CHECK_INT(sd_read(9, buf, 1), 0);
+	pattern(9, want);
+	CHECK(memcmp(buf, want, 512) == 0);
+	br.hw_status = false;
+	br.no_events = false;
+}
+
+/*
+ * The owner's log: 6106 read 00 after CMD0 and after an unanswered CMD8, and the generic probe
+ * took CMD8 as answered with 00000000 (-EMEDIUMTYPE, "card unusable -124"). An unanswered command
+ * is now a timeout, through the missing 6008 response event, or through the response's first
+ * byte when 6008 shows nothing.
+ */
+static void test_owner_log(void) {
+	uint32_t r[4];
+
+	card.present = true;
+	br.hw_status = true;
+	CHECK_INT(sd_probe(), 0);
+	hal_mmci_power_on();
+	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
+	CHECK_INT(hal_mmci_cmd(8, 0x1AA, HAL_MMCI_RESP_SHORT, r), -ETIMEDOUT);
+	CHECK_INT(hal_mmci_cmd(55, 0, HAL_MMCI_RESP_SHORT, r), -ETIMEDOUT);
+	br.no_events = true;
+	hal_mmci_power_on();
+	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
+	CHECK_INT(hal_mmci_cmd(8, 0x1AA, HAL_MMCI_RESP_SHORT, r), -ETIMEDOUT);
+	CHECK_INT(hal_mmci_cmd(1, 0x00FF8000, HAL_MMCI_RESP_SHORT_NOCRC, r), 0);
+	CHECK_INT(r[0] & 0x00FF8000u, 0x00FF8000u);
+	br.hw_status = false;
+	br.no_events = false;
+
+	probe_as_owner_phone(false);
+	probe_as_owner_phone(true);
+
+	/* The generic SD-first probe on the same hardware: CMD8 and CMD55 time out, MMC follows. */
+	static struct fw89_board generic;
+	const struct fw89_board *s66 = fw89_board();
+	generic = *s66;
+	generic.card_mmc_only = false;
+	fw89_board_set(&generic);
+	card.state = IDLE;
+	br.hw_status = true;
+	memset(br.sent, 0, sizeof(br.sent));
+	CHECK_INT(sd_probe(), 0);
+	CHECK(br.sent[8] >= 1);
+	br.hw_status = false;
+	fw89_board_set(s66);
+}
+
 int main(void) {
+	static struct fw89_board s66;
+
+	s66 = *fw89_board();
+	s66.has_card = true;
+	s66.card_mmc_only = true;
+	fw89_board_set(&s66);
 	test_helpers();
 	CHECK_INT(sd_init(), 0);
 	quiet = true;
@@ -580,6 +680,7 @@ int main(void) {
 	test_insert_and_read();
 	quiet = true;
 	test_write();
+	test_owner_log();
 	test_remove();
 	test_dead_card();
 	return check_result("sd_s66");

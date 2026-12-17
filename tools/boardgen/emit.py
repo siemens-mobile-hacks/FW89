@@ -344,6 +344,9 @@ def board_h(image, root, *, diagnostic=False):
         '\tbool has_card;',
         '\tbool card_cd_active_high;',
         '\tbool card_cd_needs_power;',
+        '\t/* A slot that takes MMC only, identified with the stock\'s MMC sequence',
+        '\t * (doc/hw/sgold-s66-card.md fact 32): the S66 */',
+        '\tbool card_mmc_only;',
         '',
         '\tuint8_t adc_count;',
         '\tuint8_t adc_battery; /* the battery\'s channel */',
@@ -422,7 +425,8 @@ def r65_descriptor(board, card=False):
         *(['     .slider_gpio = sk65_slider, .slider_gpios = 2,'] if sk65 else [
             f'     .kp_out = {n}_kp_out, .kp_outs = sizeof({n}_kp_out),',
             f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),']),
-        *(['     .has_card = true, .card_cd_active_high = false,'] if card else []),
+        *(['     .has_card = true, .card_cd_active_high = false, .card_mmc_only = true,']
+          if card else []),
         '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
         *(f'        [FW89_ROLE_{role}] = FW89_KEY_{key},'
           for role, key in roles.items() if key in present),

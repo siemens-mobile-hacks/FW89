@@ -29,6 +29,7 @@
 static bool initialized;
 static bool powered;
 static bool verbose;
+static bool events_work; /* 6008 has shown a response event since power-on */
 static struct hal_mmci_stats stats;
 
 uint16_t s1d_start_code(unsigned int index) {
@@ -76,6 +77,24 @@ void s1d_unpack(const uint8_t *bytes, bool long_response, uint32_t resp[4]) {
 	for (unsigned int i = 0; i < 4; i++)
 		resp[i] = (uint32_t)bytes[4 * i] << 24 | (uint32_t)bytes[4 * i + 1] << 16 |
 		          (uint32_t)bytes[4 * i + 2] << 8 | bytes[4 * i + 3];
+}
+
+bool s1d_response_seen(unsigned int index, enum hal_mmci_resp type, uint16_t events,
+        const uint8_t *bytes, bool events_reported) {
+	if (type == HAL_MMCI_RESP_NONE)
+		return true;
+	if (events & 0x20)
+		return true;
+	if (events_reported)
+		return false;
+	if (type == HAL_MMCI_RESP_SHORT_NOCRC)
+		return bytes[0] == 0x3F;
+	if (type == HAL_MMCI_RESP_SHORT)
+		return (bytes[0] & 0x3F) == index;
+	for (unsigned int i = 0; i < 16; i++)
+		if (bytes[i])
+			return true;
+	return false;
 }
 
 /* Register accesses inside a session; a failure is a stuck DIF. */
@@ -164,11 +183,36 @@ static int response(bool long_response, uint8_t bytes[16]) {
 	return 0;
 }
 
-static void log_cmd(unsigned int index, uint32_t arg, int ret, uint16_t status, uint32_t r0) {
+/* Raw registers after a command, for the owner's log. */
+struct raw {
+	uint16_t start, status, events, pins;
+	uint8_t first;
+};
+
+static void log_cmd(unsigned int index, uint32_t arg, int ret, const struct raw *raw, uint32_t r0) {
 	if (verbose || (ret < 0 && ret != -ETIMEDOUT))
 		hal_log(ret < 0 ? HAL_LOG_WARN : HAL_LOG_INFO,
-		        "s66 card: CMD%u %08lx -> %d status %02x resp %08lx", index, (unsigned long)arg,
-		        ret, status, (unsigned long)r0);
+		        "s66 card: CMD%u %08lx -> %d 6104=%04x 6106=%04x 6008=%04x 6004=%04x "
+		        "resp %02x %08lx",
+		        index, (unsigned long)arg, ret, raw->start, raw->status, raw->events, raw->pins,
+		        raw->first, (unsigned long)r0);
+}
+
+/* The live path acknowledges and enables an operation's events before it (fact 14). */
+static bool arm_events(uint16_t mask) {
+	return wr(S1D_CARD_IRQ_ACK, mask) && set_bits(S1D_CARD_IRQ_ENABLE, mask, 0);
+}
+
+/*
+ * The polled stock (fact 23) waits for 6104 to read 0. The live one also collects the 6008
+ * events (fact 23); *events gets them, for the response check and the log.
+ */
+static int wait_done(uint16_t *events) {
+	int ret = wait_reg(S1D_START, 0xFFFF, 0, CMD_MS);
+
+	if (ret == 0 && !rd(S1D_CARD_IRQ_STATUS, events))
+		ret = -EIO;
+	return ret;
 }
 
 /*
@@ -270,11 +314,21 @@ void hal_mmci_power_on(void) {
 	     wr(S1D_START, S1D_START_INIT) && wait_reg(S1D_START, S1D_START_INIT, 0, CMD_MS) == 0;
 	hal_s66_bridge_end();
 	hal_mmci_set_clock(ID_KHZ * 1000u);
+	uint16_t v[6] = {0};
 	if (hal_s66_bridge_begin()) {
+		static const uint16_t regs[6] = {S1D_CARD_CTRL, S1D_CARD_POWER, S1D_CARD_PINS, S1D_CLOCK,
+		                                 S1D_MODE, S1D_STATUS};
 		ok = ok && set_bits(S1D_MODE, 1, 0);
+		for (unsigned int i = 0; i < 6; i++)
+			rd(regs[i], &v[i]);
 		hal_s66_bridge_end();
 	}
+	/* Written: 6000=9, 6002=E2, 6100 field E, 6102 bit 0. Zeros here mean the block's reads
+	   don't work. */
+	hal_log(HAL_LOG_INFO, "s66 card: 6000=%04x 6002=%04x 6004=%04x 6100=%04x 6102=%04x 6106=%04x",
+	        v[0], v[1], v[2], v[3], v[4], v[5]);
 	powered = true;
+	events_work = false;
 	verbose = true;
 	hal_log(HAL_LOG_INFO, "s66 card: power on %s", ok ? "done" : "FAILED");
 }
@@ -306,38 +360,42 @@ static int fail_count(int ret, bool command) {
 
 int hal_mmci_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, uint32_t resp[4]) {
 	uint8_t bytes[16] = {0};
-	uint16_t status = 0;
+	struct raw raw = {0};
 	bool long_response = type == HAL_MMCI_RESP_LONG;
+	uint16_t start = s1d_start_code(index);
 
 	if (!powered || !hal_s66_bridge_begin())
 		return fail_count(-ETIMEDOUT, true);
 	int ret = card_in() ? 0 : -ETIMEDOUT;
-	uint16_t start = s1d_start_code(index);
+	if (ret == 0 && !arm_events(0x70))
+		ret = -EIO;
 	if (ret == 0)
 		ret = launch(index, arg, start, false);
 	if (ret == 0)
-		ret = wait_reg(S1D_START, 0xFFFF, 0, CMD_MS);
-	if (ret == 0 && !rd(S1D_STATUS, &status))
+		ret = wait_done(&raw.events);
+	if (ret != -EIO && (!rd(S1D_START, &raw.start) || !rd(S1D_STATUS, &raw.status) ||
+	                    !rd(S1D_CARD_PINS, &raw.pins)))
 		ret = -EIO;
-	/* The live path's check (A1395B98): any of bits 3-0 fails the command. Which bit is a
-	   timeout and which a CRC error isn't known, so all are reported as no response. */
-	if (ret == 0 && (status & 0x0F))
+	/* Any of 6106 bits 3-0 fails the command (A1395B98). Which is a timeout and which a CRC
+	   error isn't known: all are reported as no response. */
+	if (ret == 0 && (raw.status & 0x0F))
 		ret = -ETIMEDOUT;
 	if (ret == 0 && type != HAL_MMCI_RESP_NONE && response(long_response, bytes) < 0)
 		ret = -EIO;
+	wr(S1D_CARD_IRQ_ACK, 0x1FF);
 	hal_s66_bridge_end();
+	raw.first = bytes[0];
 	uint32_t r[4] = {0};
 	if (ret == 0 && type != HAL_MMCI_RESP_NONE) {
 		s1d_unpack(bytes, long_response, r);
-		/* An R3 starts with 3F (A11C2F24); otherwise there was no response. */
-		if (type == HAL_MMCI_RESP_SHORT_NOCRC && bytes[0] != 0x3F)
+		if (!s1d_response_seen(index, type, raw.events, bytes, events_work))
 			ret = -ETIMEDOUT;
-		else if (type == HAL_MMCI_RESP_SHORT && (bytes[0] & 0x3F) != index && verbose)
-			hal_log(HAL_LOG_WARN, "s66 card: CMD%u response starts %02x", index, bytes[0]);
 	}
+	if (raw.events & 0x20)
+		events_work = true;
 	if (resp)
 		memcpy(resp, r, long_response ? sizeof(r) : sizeof(r[0]));
-	log_cmd(index, arg, ret, status, r[0]);
+	log_cmd(index, arg, ret, &raw, r[0]);
 	return ret < 0 ? fail_count(ret, true) : 0;
 }
 
@@ -373,6 +431,8 @@ int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int bloc
 	if (!powered || !hal_s66_bridge_begin())
 		return fail_count(-ETIMEDOUT, true);
 	int ret = card_in() ? 0 : -ETIMEDOUT;
+	if (ret == 0 && !arm_events(S1D_START_READ))
+		ret = -EIO;
 	if (ret == 0)
 		ret = launch(index, arg, S1D_START_COMMAND | S1D_START_RESPONSE | S1D_START_READ, true);
 	for (unsigned int b = 0; ret == 0 && b < blocks; b++) {
@@ -439,6 +499,8 @@ int hal_mmci_write(
 	if (!powered || !hal_s66_bridge_begin())
 		return fail_count(-ETIMEDOUT, true);
 	int ret = card_in() ? 0 : -ETIMEDOUT;
+	if (ret == 0 && !arm_events(0x34))
+		ret = -EIO;
 	if (ret == 0)
 		ret = launch(index, arg, s1d_start_code(index), true);
 	if (ret == 0)

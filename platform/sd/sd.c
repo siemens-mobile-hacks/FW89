@@ -24,6 +24,9 @@
 #define OCR_BUSY     (1u << 31)
 #define MMC_RCA      1u     /* the stock's (doc/hw/mmci.md fact 22) */
 #define CMD8_ARG     0x1AAu /* 2.7-3.6 V, check pattern 0xAA */
+#define S66_OCR      0x00FF8000u /* 2.7-3.6 V (doc/hw/sgold-s66-card.md fact 32) */
+#define S66_CMD1_MAX 50u
+#define S66_CMD1_MS  10u
 #define INIT_MS      1000u
 #define BUSY_MS      1000u
 #define DEBOUNCE_MS  100u
@@ -35,6 +38,7 @@
 #define R1_READY    (1u << 8)
 #define R1_STATE(r) (((r) >> 9) & 0xFu)
 #define STATE_IDENT 2u
+#define STATE_STBY  3u
 #define STATE_TRAN  4u
 /* OUT_OF_RANGE, ADDRESS_ERROR, BLOCK_LEN_ERROR, WP_VIOLATION, LOCK_UNLOCK_FAILED, CARD_ECC_FAILED,
  * CC_ERROR, ERROR: errors of the command just answered. */
@@ -162,12 +166,72 @@ static int identify_mmc(void) {
 	return info.csd.blocks ? 0 : -EMEDIUMTYPE;
 }
 
+static int r1_in(unsigned int index, uint32_t arg, unsigned int state) {
+	uint32_t r[4];
+	int ret = hal_mmci_cmd(index, arg, HAL_MMCI_RESP_SHORT, r);
+
+	if (ret < 0)
+		return ret;
+	return (r[0] & R1_ERRORS) || R1_STATE(r[0]) != state ? -EIO : 0;
+}
+
+/*
+ * A slot that takes MMC only, in the stock's order (doc/hw/sgold-s66-card.md fact 32): CMD0
+ * twice, CMD1 with 2.7-3.6 V until ready, CMD2, CMD3 with RCA 1, CMD9 and the CSD's clock, CMD13
+ * in standby, CMD7, CMD16. No CMD8 and no CMD55: an MMC card doesn't answer them. Byte addressing
+ * only, like the stock. FW89 pauses between the CMD1 tries.
+ */
+static int identify_stock_mmc(void) {
+	uint32_t r[4], raw[4];
+	unsigned int tries = 0;
+	int ret;
+
+	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
+	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
+	for (;;) {
+		ret = hal_mmci_cmd(1, S66_OCR, HAL_MMCI_RESP_SHORT_NOCRC, r);
+		if (ret == -ETIMEDOUT && tries == 0)
+			return -ENODEV;
+		if (ret < 0)
+			return ret;
+		if (r[0] & OCR_BUSY)
+			break;
+		if (++tries >= S66_CMD1_MAX)
+			return -ETIMEDOUT;
+		hal_msleep(S66_CMD1_MS);
+	}
+	if ((r[0] & OCR_ACCESS) == OCR_HCS)
+		return -EMEDIUMTYPE;
+	info.mmc = true;
+	info.ocr = r[0];
+
+	if ((ret = hal_mmci_cmd(2, 0, HAL_MMCI_RESP_LONG, raw)) < 0)
+		return ret;
+	mmc_parse_cid(raw, &info.cid);
+	if ((ret = r1_in(3, MMC_RCA << 16, STATE_IDENT)) < 0)
+		return ret;
+	info.rca = MMC_RCA;
+	if ((ret = hal_mmci_cmd(9, MMC_RCA << 16, HAL_MMCI_RESP_LONG, raw)) < 0)
+		return ret;
+	if ((ret = mmc_parse_csd(raw, &info.csd)) < 0)
+		return ret;
+	uint32_t hz = info.csd.tran_speed ? info.csd.tran_speed : ID_HZ;
+	info.clock_hz = hal_mmci_set_clock(hz < DIVIDED_HZ ? hz : DIVIDED_HZ);
+	if ((ret = r1_in(13, MMC_RCA << 16, STATE_STBY)) < 0)
+		return ret;
+	if ((ret = r1_in(7, MMC_RCA << 16, STATE_STBY)) < 0)
+		return ret;
+	return r1_in(16, SD_BLOCK, STATE_TRAN);
+}
+
 static int identify(void) {
 	uint32_t r[4], raw[4];
 	int ret;
 
 	memset(&info, 0, sizeof(info));
 	hal_mmci_set_clock(ID_HZ);
+	if (fw89_board()->card_mmc_only)
+		return identify_stock_mmc();
 	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
 
 	ret = hal_mmci_cmd(8, CMD8_ARG, HAL_MMCI_RESP_SHORT, r);
