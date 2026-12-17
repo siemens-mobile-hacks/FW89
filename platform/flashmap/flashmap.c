@@ -76,6 +76,24 @@ const struct hal_cfi_chip *flashmap_chip(uint32_t addr) {
 	return chip_at(addr);
 }
 
+/* The code FW89 runs from the flash (the fw and apps regions): no data block may share a
+ * read-while-write partition with it, or a program would take the code out of read-array mode
+ * (a die without partitions, doc/hw/flash-chips.md). */
+static bool shares_code(const struct hal_cfi_chip *c, uint32_t addr) {
+#if defined(FW89_FLASH_FW_START) && defined(FW89_FLASH_APPS_START)
+	uint32_t start, size;
+	const uint32_t code = FW89_FLASH_FW_START, code_end = FW89_FLASH_APPS_START + FW89_FLASH_APPS_SIZE;
+
+	if (hal_cfi_partition(c, addr, &start, &size))
+		return true;
+	return start < code_end && start + size > code;
+#else
+	(void)c;
+	(void)addr;
+	return false;
+#endif
+}
+
 int flashmap_init(void) {
 	const struct fw89_board_region *data = region_at(fw89_board()->data_start);
 	uint32_t addr = fw89_board()->data_start, end = fw89_board()->data_start + fw89_board()->data_size;
@@ -108,7 +126,7 @@ int flashmap_init(void) {
 				return HAL_CFI_ERR_PARAM;
 			a += size;
 		}
-		if (a != addr + fw89_board()->flash_block)
+		if (a != addr + fw89_board()->flash_block || shares_code(c, addr))
 			return HAL_CFI_ERR_PARAM;
 	}
 

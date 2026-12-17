@@ -32,6 +32,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/board.h>
 #include <hal/boot.h>
 #include <pmb887x.h>
 
@@ -93,8 +94,85 @@ static const struct hal_boot_ebu ebu_intel_pair = {
         .reset_busap = 0x88F21000u,
 };
 
-const struct hal_boot_ebu *hal_boot_intel_pair(void) {
-	return &ebu_intel_pair;
+/* The other die combinations every SGOLD2 stock times alike (doc/hw/flash-chips.md facts 6-7). */
+static const struct hal_boot_ebu ebu_intel_pair_burst = {
+        .flash_window = 0xA0000020u,
+        .async_buscon = 0x00520600u,
+        .async_busap = 0x45F15222u,
+        .burst_step1 = 0xA0520600u,
+        .burst_step2 = 0xA0520E00u,
+        .burst_busap = 0x89221222u,
+        .bfcon_step = 0x00004603u,
+        .bfcon = 0x00004F43u,
+        .rcr = 0x20C3u,
+        .cs2_burst = true,
+        .flash2_window = 0xA2000020u,
+        .flash2_buscon = 0x00520600u,
+        .flash2_busap = 0x45F15222u,
+        .reset_busap = 0x88F21000u,
+};
+
+static const struct hal_boot_ebu ebu_spansion_pair = {
+        .flash_window = 0xA0000020u,
+        .async_buscon = 0x00520600u,
+        .async_busap = 0x85B15222u,
+        .burst_step1 = 0xA0520600u,
+        .burst_step2 = 0xA0520E00u,
+        .burst_busap = 0x875A1222u,
+        .bfcon_step = 0x00004603u,
+        .bfcon = 0x00004F43u,
+        .rcr = 0x1FCBu,
+        .spansion = true,
+        .cs2_burst = true,
+        .flash2_window = 0xA2000020u,
+        .flash2_buscon = 0x00520600u,
+        .flash2_busap = 0x85B15222u,
+        .reset_busap = 0x88F21000u,
+};
+
+/* Any other die FW89 drives (D84 amendment 2026-12-16): the probe's timing, write protected. */
+static const struct hal_boot_ebu ebu_async_single = {
+        .flash_window = 0xA0000010u,
+        .async_buscon = SLOW_BUSCON,
+        .async_busap = SLOW_BUSAP,
+        .async_only = true,
+        .reset_busap = RESET_BUSAP_SLOWEST,
+};
+
+static const struct hal_boot_ebu ebu_async_pair = {
+        .flash_window = 0xA0000020u,
+        .async_buscon = SLOW_BUSCON,
+        .async_busap = SLOW_BUSAP,
+        .async_only = true,
+        .flash2_window = 0xA2000020u,
+        .flash2_buscon = SLOW_BUSCON,
+        .flash2_busap = SLOW_BUSAP,
+        .reset_busap = RESET_BUSAP_SLOWEST,
+};
+
+const struct hal_boot_ebu *hal_boot_ebu_select(const struct fw89_board *board,
+                                               const struct hal_board_facts *facts) {
+	switch (hal_board_flash_timing(facts)) {
+	case HAL_FLASH_SINGLE_BURST:
+		/* Each stock writes its own (flash-chips.md fact 5); the S75's has none, so the EL71's. */
+		return board->phone == FW89_PHONE_S68 ? &ebu_s68 : &ebu_el71;
+	case HAL_FLASH_INTEL_PAIR:
+		return &ebu_intel_pair;
+	case HAL_FLASH_INTEL_PAIR_BURST:
+		return &ebu_intel_pair_burst;
+	case HAL_FLASH_SPANSION_PAIR:
+		return &ebu_spansion_pair;
+	default:
+		return facts->die[1].size_log2 ? &ebu_async_pair : &ebu_async_single;
+	}
+}
+
+uint32_t hal_boot_ebu_reset_busap(void) {
+#ifdef FW89_RAMBOOT
+	return hal_boot_ebu_for(fw89_board())->reset_busap;
+#else
+	return hal_boot_ebu_select(fw89_board(), hal_board_facts())->reset_busap;
+#endif
 }
 
 const struct hal_boot_ebu *hal_boot_ebu_for(const struct fw89_board *board) {
@@ -323,8 +401,8 @@ static HAL_ALWAYS_INLINE void sdram_program(void) {
  * carries the RCR value on A1-A16 (the stock's routine at SRAM 0x8A938, ebu-sdram.md fact 14).
  * It goes through CS4, the writable asynchronous alias.
  */
-static HAL_ALWAYS_INLINE void flash_set_rcr(uint32_t rcr) {
-	volatile uint16_t *cmd = (volatile uint16_t *)(0xA0000000u | (rcr << 1));
+static HAL_ALWAYS_INLINE void flash_set_rcr(uint32_t base, uint32_t rcr) {
+	volatile uint16_t *cmd = (volatile uint16_t *)(base | (rcr << 1));
 
 	*cmd = 0x60;
 	*cmd = 0x03;
@@ -359,10 +437,18 @@ static HAL_ALWAYS_INLINE void flash_burst(const struct hal_boot_ebu *e, unsigned
 		die[0] = (uint16_t)e->rcr;
 		die[0] = 0xF0;
 	} else {
-		flash_set_rcr(e->rcr);
+		flash_set_rcr(window & 0xFE000000u, e->rcr);
 	}
 	EBU_ADDRSEL(cs) = window | ENABLE;
 	EBU_BUSCON(cs + 4) = e->async_buscon | WP;
+}
+
+/* No burst: CS0 write protected, and CS4 its writable alias for the NOR driver's commands. */
+static HAL_ALWAYS_INLINE void flash_async(uint32_t window, uint32_t buscon, uint32_t busap) {
+	EBU_BUSCON(4) = buscon | WP;
+	EBU_BUSAP(4) = busap;
+	EBU_ADDRSEL(4) = window | ENABLE;
+	EBU_BUSCON(0) = buscon | WP;
 }
 
 HAL_RAMFUNC void hal_boot_ebu(const struct hal_boot_ebu *e) {
@@ -401,7 +487,10 @@ HAL_RAMFUNC void hal_boot_ebu(const struct hal_boot_ebu *e) {
 	EBU_ADDRSEL(4) = e->flash_window;
 
 	/* 6. Switch CS0 to burst reads through its asynchronous alias. */
-	flash_burst(e, 0, e->flash_window);
+	if (e->async_only)
+		flash_async(e->flash_window, e->async_buscon, e->async_busap);
+	else
+		flash_burst(e, 0, e->flash_window);
 
 	/* 8. The SDRAM block again, with CS1 still enabled (write list lines 118-139). */
 	EBU_BUSCON(1) = SDRAM_BUSCON;
@@ -421,7 +510,7 @@ HAL_RAMFUNC void hal_boot_ebu(const struct hal_boot_ebu *e) {
 		EBU_BUSAP(2) = e->flash2_busap;
 		EBU_ADDRSEL(6) = e->flash2_window;
 		EBU_ADDRSEL(2) = e->flash2_window | ENABLE;
-		if (e->spansion)
+		if (e->cs2_burst)
 			flash_burst(e, 2, e->flash2_window);
 	}
 

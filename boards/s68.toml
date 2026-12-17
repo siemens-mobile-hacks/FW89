@@ -102,10 +102,13 @@ supplies_card = [0x0D, 0x1D]
 switch_mux_5_mask = 0xFF
 
 [detect]
+# Any die FW89's NOR driver programs (CFI command set 0001, 0200 or 0002) in either layout the
+# stocks map, one 64 MiB die or two of 32 MiB (D84 amendment 2026-12-16): every chip of every
+# supported stock and other compatible ones. The timings follow the dies found
+# (doc/hw/flash-chips.md, "Timings"); a data region that the dies' erase blocks don't fit stays
+# read only (platform/flashmap).
 flash = [
-	["0020:8819 64M", "none"], # the bsp's ST M58PR512LE (doc/hw/board-s68.md fact 1)
-	# Owner's CS0 0089:880D and CS2 0089:881C (board-s68.md, Installed boot on the Intel pair).
-	# Allow other pairs of this size here. Boot timing separately checks exact IDs.
+	["* 64M"],
 	["* 32M", "* 32M"],
 ]
 

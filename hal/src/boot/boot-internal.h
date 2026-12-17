@@ -15,20 +15,27 @@
  * into SRAM before the clock switch, as nothing may read the flash between that and the final
  * timings.
  */
+struct hal_board_facts;
+
 struct hal_boot_ebu {
 	uint32_t flash_window; /* CS0's ADDRSEL, disabled */
 	uint32_t async_buscon, async_busap;
 	uint32_t burst_step1, burst_step2, burst_busap;
 	uint32_t bfcon_step, bfcon;
 	uint32_t rcr; /* the flash's read configuration register */
-	bool spansion; /* both S29WS256N dies use burst reads */
+	bool spansion; /* rcr is the S29WS256N's configuration register (AMD commands) */
+	bool cs2_burst; /* the second die reads in burst too, with its own rcr */
+	bool async_only; /* no burst: the slowest asynchronous timing on every die */
 	/* A second chip on CS2 the board always has (the S75), else 0: found at run time. */
 	uint32_t flash2_window, flash2_buscon, flash2_busap;
 	uint32_t reset_busap; /* hal_boot_ebu_restart() */
 };
-const struct hal_boot_ebu *hal_boot_intel_pair(void);
-/* NULL for a board without a known EBU sequence. */
+/* RAM boot: the phone's asynchronous windows; NULL for a board without a known EBU sequence. */
 const struct hal_boot_ebu *hal_boot_ebu_for(const struct fw89_board *board);
+/* Flash boot: the timings for the dies found (doc/hw/flash-chips.md, "Timings"). */
+const struct hal_boot_ebu *hal_boot_ebu_select(const struct fw89_board *board,
+                                               const struct hal_board_facts *facts);
+uint32_t hal_boot_ebu_reset_busap(void);
 
 #ifdef FW89_DIAG_132
 struct hal_board_facts;

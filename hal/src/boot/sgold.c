@@ -13,7 +13,7 @@
 
 #ifndef FW89_SGOLD_ONLY
 static const struct fw89_board_dies s66_dies[] = {
-        {.cs = {{.vendor = 0x89, .device = 0x880D, .size_log2 = 25}}}};
+        {.cs = {{.size_log2 = 25, .any_id = 1}}}};
 
 static const struct fw89_board s66 = {.name = "s66",
         .model = "S66",

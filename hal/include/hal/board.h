@@ -51,5 +51,15 @@ const struct fw89_board *hal_board_match(const struct hal_board_facts *f,
  * length it needed. */
 size_t hal_board_facts_text(const struct hal_board_facts *f, char *buf, size_t size);
 
+/* The flash timings for the dies found (doc/hw/flash-chips.md, "Timings"). */
+enum hal_flash_timing {
+	HAL_FLASH_ASYNC,             /* the slowest asynchronous timing, no burst: any die FW89 drives */
+	HAL_FLASH_SINGLE_BURST,      /* one 64 MiB Intel/ST die: the phone's stock's burst timing */
+	HAL_FLASH_INTEL_PAIR,        /* 880D, then 881C or 8819 on CS2 (asynchronous) */
+	HAL_FLASH_INTEL_PAIR_BURST,  /* 880D on CS0 and CS2, both burst */
+	HAL_FLASH_SPANSION_PAIR,     /* two S29WS256N, both burst */
+};
+enum hal_flash_timing hal_board_flash_timing(const struct hal_board_facts *f);
+
 /* What hal_boot_early() found on this phone. */
 const struct hal_board_facts *hal_board_facts(void);

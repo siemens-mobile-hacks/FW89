@@ -97,7 +97,8 @@ class S66Shell(Base):
         self.assertRegex(header, r'FW89_BOARD_RAM_SIZE +0x00800000u')
         self.assertEqual(table.count('.ram_size = 8388608u'), 7)
         self.assertEqual(table.count('.ram_size = 16777216u'), 3)
-        self.assertIn('.device = 0x881c, .size_log2 = 25', table)
+        self.assertIn('{.cs = {{.size_log2 = 25, .any_id = 1}, {.size_log2 = 25, .any_id = 1}}}', table)
+        self.assertNotIn('.device = 0x', table)
 
     def test_r65_mobile_type(self):
         with patch.dict(boardgen.R65, {'s65': (323, 0x46, 0x0200)}):

@@ -130,23 +130,10 @@ uint32_t hal_boot_early(void) {
 	}
 #endif
 #if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
-	struct hal_boot_ebu ebu = *hal_boot_ebu_for(board);
-#ifndef FW89_RAMBOOT
-	/* S68 v31 and v52 use the S75 Intel timings for this exact pair (board-s68.md). */
-	const struct hal_boot_flash_id *die = hal_board_facts()->die;
-	if (board->phone == FW89_PHONE_S68 && die[0].vendor == 0x0089 &&
-	    die[0].device == 0x880D && die[1].vendor == 0x0089 && die[1].device == 0x881C)
-		ebu = *hal_boot_intel_pair();
-
-	/* Board matching verified both extended IDs. See doc/hw/s75-flash-boot.md. */
-	if (board->phone == FW89_PHONE_S75 && die[0].cmdset == 2) {
-		ebu.spansion = true;
-		ebu.async_busap = 0x85B15222u;
-		ebu.burst_busap = 0x875A1222u;
-		ebu.rcr = 0x1FCBu;
-		ebu.flash2_buscon = ebu.async_buscon;
-		ebu.flash2_busap = ebu.async_busap;
-	}
+#ifdef FW89_RAMBOOT
+	const struct hal_boot_ebu ebu = *hal_boot_ebu_for(board);
+#else
+	const struct hal_boot_ebu ebu = *hal_boot_ebu_select(board, hal_board_facts());
 #endif
 	clocks_and_memory(&ebu);
 	dma_stop();
