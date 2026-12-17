@@ -1,0 +1,16 @@
+diff --git a/libavcodec/ituh263dec.c b/libavcodec/ituh263dec.c
+index 53ead30c..6286f73e 100644
+--- a/libavcodec/ituh263dec.c
++++ b/libavcodec/ituh263dec.c
+@@ -1056,7 +1056,10 @@ intra:
+
+     /* decode each block */
+     for (i = 0; i < 6; i++) {
+-        if (h263_decode_block(h, h->block[i], i, cbp&32) < 0)
++        /* FW89: Uncoded inter blocks consume no bits. Intra blocks still need DC. */
++        if (!h->c.mb_intra && !(cbp & 32))
++            h->c.block_last_index[i] = -1;
++        else if (h263_decode_block(h, h->block[i], i, cbp&32) < 0)
+             return -1;
+         cbp+=cbp;
+     }

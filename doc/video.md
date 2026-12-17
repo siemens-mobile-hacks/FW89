@@ -1536,6 +1536,45 @@ the card's H.264 L192 clip from 246 to 183. A two-row variant gave
 252 but lost three pictures on W256 and nine in reverse order.
 None of those changes were retained.
 
+**Uncoded H.263 inter blocks, patch 0015.** A fresh memory-timed
+S75 profile of the two excerpts above found 3.8–4.6% of sampled PCs
+in `ff_h263_decode_mb` and 3.2–3.3% in `h263_decode_block`
+(13,683 samples). For an uncoded inter block the latter consumes no
+bits and only sets the last coefficient index to −1. Set that index
+in the caller. Keep coefficient clearing, error handling and intra
+DC decoding. This revisits a shortcut with mixed results on earlier
+firmware, using the current audio and recovery paths.
+
+On ARM926 under qemu-arm, 120 packets from the start of the recording
+took 163,608,746 → 161,990,094 guest instructions including the decoder
+harness. All 4,424 decoded 320 × 240 YUV420P frames matched byte for
+byte. Host RGB565 comparisons also matched on 11 AVI and FLV clips
+including H.263+, slices, unrestricted vectors and overlapped motion.
+
+S75 debug against af06b1a9, with `PMB887X_MEMORY_TIMING=1` verified
+on QEMU. Each run played both 12 s excerpts. No PCM underruns occurred.
+
+| Order | UI pictures | Skipped | Late drops |
+| --- | ---: | ---: | ---: |
+| Opening then middle | 436 → 434 | 122 → 99 | 31 → 49 |
+| Middle then opening | 423 → 447 | 112 → 97 | 49 → 35 |
+| Opening then middle, repeat | 437 → 425 | 120 → 89 | 29 → 71 |
+| Middle then opening, repeat | 426 → 443 | 116 → 99 | 42 → 37 |
+| Total | 1,722 → 1,749 | 470 → 384 | 151 → 192 |
+
+CPU time was nearly unchanged at 104,399 → 104,312 ms. The decoder
+finished 1,918 → 2,004 pictures, including more discarded after decode.
+The UI gain depended on order. An extra baseline run using the same
+image gave 415 and 420 UI pictures, so the instruction count provides
+the clearer evidence of a small speedup.
+
+Five shortcuts for skipped blocks, direct motion compensation and
+residual handling lowered ARM instruction counts but reduced UI
+pictures on both orders. Four-pixel packed DC addition matched 393,216
+block comparisons. Combined with the guard it took 159,246,457
+instructions but displayed 418 and 420 UI pictures. Neither motion
+nor packed addition changes were retained.
+
 **Opus small divisors.** ARM builds enable libopus's
 `USE_SMALL_DIV_TABLE`. The CELT range decoder and band allocation use
 the high half of a reciprocal product plus an exact correction for

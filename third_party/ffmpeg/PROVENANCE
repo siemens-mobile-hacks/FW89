@@ -85,6 +85,8 @@ Local changes (patches/, applied by the script; the files they touch are marked 
 - 0014-mpeg4-inter-blocks.patch: skip empty inter blocks in the MPEG-4
   Part 2 decoder and clear coefficient storage only for macroblocks with
   coded residuals. Intra and partitioned decoding keep their own logic.
+- 0015-h263-uncoded-inter.patch: set the last coefficient index directly
+  for uncoded inter blocks. Keep intra DC decoding and prediction.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.

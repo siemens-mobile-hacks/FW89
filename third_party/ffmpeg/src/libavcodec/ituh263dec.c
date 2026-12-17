@@ -1056,7 +1056,10 @@ intra:
 
     /* decode each block */
     for (i = 0; i < 6; i++) {
-        if (h263_decode_block(h, h->block[i], i, cbp&32) < 0)
+        /* FW89: Uncoded inter blocks consume no bits. Intra blocks still need DC. */
+        if (!h->c.mb_intra && !(cbp & 32))
+            h->c.block_last_index[i] = -1;
+        else if (h263_decode_block(h, h->block[i], i, cbp&32) < 0)
             return -1;
         cbp+=cbp;
     }
