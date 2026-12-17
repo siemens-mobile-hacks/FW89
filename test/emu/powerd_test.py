@@ -21,7 +21,7 @@ discharges by test/host/powerd. Three instances run in sequence:
        Wake: at brightness 1 (the owner's S75, 2026-12-11) END held on the idle screen turns the
        screen off and a key lights it at level 1: LIGHT_ENABLE, LIGHT_PWM1 and LIGHT_CONTROL in
        the trace are those of the lit screen before (on the S75 without a W2182 the boost stays
-       refused, D46, so only the level). "fw89 backlight-stress 5000": no backlight write fails
+       refused, D46, so only the level, and the dimmed screen goes off without fading). "fw89 backlight-stress 5000": no backlight write fails
        while a thread above powerd spins 30 ms at a time (hal/i2c's waits, 2026-12-11).
     3. The settings are kept over a reset (backlight 60 s, keypad lock never).
     4. A charger (faked): "ui: battery N charging", the charging toast. Screenshot.
@@ -277,7 +277,14 @@ def check_sleep(phone, failures):
             if 0 in levels:
                 del levels[levels.index(0) + 1:]
         display, keypad = fade
-        if (display != keypad or len(display) < 3 or display[-1] != 0
+        # The S75 without a W2182 (doc/emu-gaps/2026-12-06-s75-w2182-missing.md): the boost is
+        # refused (D46), so powerd blocks the fade and goes from the dim level to off.
+        refused = re.search(rb'w2182: [^\r\n]*no backlight', phone.log()) is not None
+        if refused:
+            if not display or display[-1] != 0 or len(display) > 2 or (keypad and keypad[-1] != 0):
+                failures.append(f'sleep: boost refused, expected dim then off, got {display=} '
+                                f'{keypad=}')
+        elif (display != keypad or len(display) < 3 or display[-1] != 0
                 or any(a <= b for a, b in zip(display, display[1:]))):
             failures.append(f'sleep: expected matching fades, got {display=} {keypad=}')
         print(f'sleep: PWM fade {display=} {keypad=}', flush=True)
@@ -671,10 +678,16 @@ def check_charger_removed(phone, failures):
     emu_ok('serial', phone.name, '--send', 'fw89 powerd fake-charger none\\r')
     for pattern, what in ((rb'powerd: shutdown charger-removed', 'no switch-off'),
                           (rb'ui: shown \S*\+shutdown', 'no shutdown screen'),
-                          (rb'powerd: sync', 'no sync'),
-                          (rb'power: off', 'no "power: off"')):
+                          (rb'powerd: sync', 'no sync')):
         if not expect(phone, pattern, start, failures, f'removed: {what}', 20):
             return
+    # switch_off() doesn't drain the console, so "power: off" may be cut: check the PMIC itself.
+    deadline = time.monotonic() + 5
+    while not any(reg == PMIC_POWER and val & POWEROFF for _, reg, val in phone.pmic_writes()):
+        if time.monotonic() >= deadline:
+            failures.append('removed: missing PMIC power-off request')
+            break
+        time.sleep(0.1)
 
 
 def main():
