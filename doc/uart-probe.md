@@ -115,6 +115,39 @@ passed 14/14 and 64-byte writes passed 8/14. This supports retaining
 63 bytes as the initial safe-write burst size. These measurements cover
 the FIFO probe only and do not verify a physical flash write.
 
+## Private Windows x64 comparison
+
+Extract the entire private ZIP on Windows 10 or 11 x64. Use the same
+FT232, PC, physical USB port and S75 as for the Linux capture. Run
+`Run S75.cmd`, select the FT232 COM port, then briefly press red once
+at the BootROM prompt. The log appears beside the launcher. The S66
+launcher runs the same comparison on the other handset. `Check kit.cmd`
+loads the binding and checks the images without opening a port.
+
+The Windows runner uses the Windows virtual COM driver, the same
+serialport-rs 1.2.0 library, keyed upload function, RAM images, pattern,
+FIFO settings and 12-trial schedule. It records COM driver metadata
+when available, transfer timing and phone reports. It does not capture
+USB requests. Inspect host TX times before comparing results. OS timers
+can change burst spacing. An extra-byte failure on native Windows shows
+that Linux is not required for the symptom. A clean Windows run alone
+cannot isolate the driver from other platform differences.
+
+### Building the private ZIP
+
+Keep all private inputs and the resulting ZIP outside Git. Use an
+installed hardware kit with dependencies and both handset-specific
+preloaders. Run the following from FW89. The builder verifies the two
+downloads by digest and copies the remaining dependencies from the BSP.
+The OS driver must already expose the FT232 as a COM port.
+
+```sh
+mkdir -p tmp/win-uart
+curl -fSL https://nodejs.org/dist/v22.22.1/node-v22.22.1-win-x64.zip -o tmp/win-uart/node-v22.22.1-win-x64.zip
+curl -fSL https://registry.npmjs.org/@serialport-rs/win32-x64/-/win32-x64-1.2.0.tgz -o tmp/win-uart/win32.tgz
+python3 tools/uart_probe/package_windows.py ../FW89-hw tmp/win-uart ../FW89-hw/FW89-UART-Windows-x64-private.zip
+```
+
 ## One-command session
 
 For a fresh S66 investigation the following command runs 22 cases on

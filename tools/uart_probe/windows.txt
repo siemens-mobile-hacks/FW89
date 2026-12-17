@@ -1,0 +1,31 @@
+FW89   /   FT232 driver comparison                     Windows 10 or 11 x64
+
+PRIVATE. This kit contains the two handset-specific boot images. Keep the
+archive and extracted folder private. Share only the resulting .log files.
+
+1. Extract the entire ZIP to a writable folder. Use native Windows on the
+   same PC and USB port as Linux if possible. Keep the same FT232 cable.
+   Close terminal and flashing software. Leave the phone switched off.
+2. Double-click Run S75.cmd. Select the cable's COM port. If Windows does
+   not show a COM port, check Device Manager under Ports (COM & LPT).
+   Keep the existing FTDI virtual COM driver. No Node installation, network
+   connection or administrator prompt is needed for the test.
+3. At Waiting for BootROM, briefly press the red button once. Leave the
+   cable connected until the results appear. If installed FW89 starts,
+   stop and keep the log. The RAM probe has no flash write operation.
+4. Keep the timestamped .log beside the launcher. Exit 2 means the test
+   detected differences. Exit 1 indicates an incomplete run. Disconnect
+   and remove the battery to end the RAM session. Run S66.cmd is optional.
+   Check kit.cmd tests dependencies and lists ports without opening them.
+
+The 12 trials run in one boot at 230400 baud with FIFO, sending 126976
+bytes each. Allow several minutes. The same Linux patterns and order are
+used for continuous writes and 63- and 64-byte bursts. Each paced burst
+waits for its nominal wire time rounded up to whole milliseconds. Windows
+timer resolution and driver buffering can change actual transmission time.
+
+The log includes the Windows release, driver version when available, host
+write durations, receiver counts, CRC32, framing and overrun flags, and
+end marker positions. It contains no raw USB capture. This comparison
+uses the Windows COM stack. It cannot independently isolate the USB
+driver from other OS, timing, adapter and handset effects.

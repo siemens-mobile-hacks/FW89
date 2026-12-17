@@ -252,6 +252,37 @@ async function runSuite(port, plan, speed, monitor) {
     }
 }
 
+export async function uploadKeyed(port, Preloader89, board, cpu, keyedCode, binary, speed) {
+    const loader = new Preloader89(port);
+    await port.flush();
+    console.error('Waiting for BootROM...');
+    await loader.connect({ platform: 'siemens', preloaderCode: info => {
+        assert(info.cpu === cpu && info.platform === 'siemens' && info.bootLoader === 'bsl',
+            'Unexpected boot target for ' + board);
+        return keyedCode;
+    } });
+    await loader.setSpeed(speed);
+    console.error('Preloader ready, loading UART probe');
+    const address = binary.readUInt32LE(12);
+    port.watching = true;
+    try {
+        await loader.writeMemory(address, binary);
+        port.resetReply();
+        await loader.execute(address, address, binary);
+    } finally {
+        port.watching = false;
+        port.resetReply();
+    }
+}
+
+export async function readChip(port, board) {
+    const [, chip, con, bg, fdv, fpi, fifo] = unpack(await read(port, 28));
+    assert.equal(chip & 0xff00, board === 's66' ? 0x1a00 : 0x1b00, 'Unexpected chip');
+    log({ chip: chip.toString(16), con, bg, fdv, fpi, fifo });
+}
+
+export { usbPlan, runSuite };
+
 async function main() {
     const { values: v } = parseArgs({ options: {
         device: { type: 'string', short: 'd' }, board: { type: 'string' },
@@ -329,32 +360,11 @@ async function main() {
             // The private kit only supplies the handset's preloader binary.
             const { Preloader89 } = await import(pathToFileURL(join(host,
                 'node_modules/@sie-js/serial/dist/src/index.node.js')));
-            const loader = new Preloader89(port);
-            await port.flush();
-            console.error('Waiting for BootROM...');
-            await loader.connect({ platform: 'siemens', preloaderCode: info => {
-                assert(info.cpu === cpu && info.platform === 'siemens' && info.bootLoader === 'bsl',
-                    'Unexpected boot target for ' + v.board);
-                return keyedCode;
-            } });
-            await loader.setSpeed(speed);
-            console.error('Preloader ready, loading UART probe');
-            const address = binary.readUInt32LE(12);
-            port.watching = true;
-            try {
-                await loader.writeMemory(address, binary);
-                port.resetReply();
-                await loader.execute(address, address, binary);
-            } finally {
-                port.watching = false;
-                port.resetReply();
-            }
+            await uploadKeyed(port, Preloader89, v.board, cpu, keyedCode, binary, speed);
         } else {
             await loadPayload(port, { payloadPath, speed });
         }
-        const [, chip, con, bg, fdv, fpi, fifo] = unpack(await read(port, 28));
-        assert.equal(chip & 0xff00, v.board === 's66' ? 0x1a00 : 0x1b00, 'Unexpected chip');
-        log({ chip: chip.toString(16), con, bg, fdv, fpi, fifo });
+        await readChip(port, v.board);
         if (plan) {
             const monitor = v.usbmon ? await startMonitor(v.device) : undefined;
             if (monitor) monitor.rows = [];
@@ -377,4 +387,5 @@ async function main() {
         await port.close();
     }
 }
-main().catch(e => { console.error(e); process.exitCode = 1; });
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)
+    main().catch(e => { console.error(e); process.exitCode = 1; });
