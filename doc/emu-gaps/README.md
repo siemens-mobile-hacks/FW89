@@ -71,7 +71,7 @@ added three.
 | [2026-12-06-ebu-flash-write-protect-ignored.md](2026-12-06-ebu-flash-write-protect-ignored.md) | el71, s75 | The BUSCON WRITE bit doesn't protect flash windows, only RAM |
 | [2026-12-07-m18-program-regions.md](2026-12-07-m18-program-regions.md) | el71 | The M58PR512LE takes any number of programs into a 1 KiB program region: object and control mode are not modelled (no SR8/SR9) |
 | [2026-12-06-sd-card-programs-instantly.md](2026-12-06-sd-card-programs-instantly.md) | el71, s75 | The memory card programs a written block at once and is never busy |
-| [2026-12-06-rtc-reseeded-at-reset.md](2026-12-06-rtc-reseeded-at-reset.md) | el71, s75 | The RTC is reseeded from the host at every reset: a set time, the oscillator state and ALARM don't survive |
+| [2026-12-06-rtc-reseeded-at-reset.md](2026-12-06-rtc-reseeded-at-reset.md) | el71, s75 | The RTC is reseeded from the host at every reset: a set time, the oscillator state and ALARM don't survive **Fixed** in pmb887x-emu 2f6ddc8e2e (2026-12-17) |
 | [2026-12-06-builtin-cell-large-llc-frames.md](2026-12-06-builtin-cell-large-llc-frames.md) | el71 (any phone) | Built-in cell: uplink LLC frames over 251 bytes are dropped and XID accepts N201-U 1520, so large IP packets never reach the host |
 | [2026-12-06-microphone-input-silent.md](2026-12-06-microphone-input-silent.md) | el71, s75 | The microphone ADC always delivers zeros: recordings and call uplinks are silent |
 | [2026-12-06-s75-tch-measurements-invalid.md](2026-12-06-s75-tch-measurements-invalid.md) | s75 | In an unciphered call the S75 reports invalid measurements and its uplink has RXQUAL 7 (EL71, and the S75 with A5/1, are clean) |
@@ -109,6 +109,7 @@ added three.
 | [2026-12-14-m18-rewrite-of-programmed-a-half.md](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over an A half that already holds data completes at once; on the tester's E71 it timed out and left FFS_0 read only |
 | [2026-12-15-e71-no-brf6150.md](2026-12-15-e71-no-brf6150.md) | e71 | The bsp's `siemens-e71` has no BRF6150, though the E71 schematic has the EL71's wiring; FW89's Bluetooth can't be tested on the E71 |
 | [2026-12-15-s75-s68-no-brf6150.md](2026-12-15-s75-s68-no-brf6150.md) | s75, s68 | The bsp's S75 and S68 have no BRF6150, and their stock firmware never starts Bluetooth in the emulator, so there is no stock start to trace; FW89's Bluetooth can't be tested on them |
+| [2026-12-17-s66-rtc-reseeded-at-reset.md](2026-12-17-s66-rtc-reseeded-at-reset.md) | s66 | The PMB8875's RTC is reset at every start as on the SGOLD2: the oscillator, a set time and ALARM never survive **Fixed** in pmb887x-emu 2f6ddc8e2e (2026-12-17) |
 | [2026-12-17-sgold-s29ws256n-autoselect.md](2026-12-17-sgold-s29ws256n-autoselect.md) | s66 | S66v34 stops at its AMD autoselect with the S29WS256N, where the C75 stock runs (maybe the stock)|
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
