@@ -34,10 +34,12 @@
 #include <board.h>
 #include <hal/board.h>
 #include <hal/boot.h>
+#include <hal/cfi.h>
 #include <pmb887x.h>
 
 #include "boot-internal.h"
 #include "s66_sdram.h"
+#include "sgold_flash.h"
 
 /* CS0 as the bootcore leaves it: 0xA0000000, 64 MiB (boot-handover.md fact 18), disabled. */
 #define BOOT_WINDOW 0xA0000010u
@@ -373,30 +375,7 @@ HAL_RAMFUNC void hal_boot_flash_probe_ids(struct hal_boot_flash_id id[FW89_BOARD
 #endif
 }
 
-#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
 #ifndef FW89_RAMBOOT
-/* Fact 5. */
-static HAL_ALWAYS_INLINE void sdram_set_mode(void) {
-	EBU_SDRMOD(0) = SDRAM_SDRMOD;
-	while (EBU_SDRSTAT(0) & EBU_SDRSTAT_SDRM_BUSY)
-		;
-}
-
-/* The part both SDRAM blocks share (write list lines 46-56 and 129-139). */
-static HAL_ALWAYS_INLINE void sdram_program(void) {
-	EBU_BUSCON(1) = SDRAM_BUSCON;
-	EBU_BUSAP(1) = 0;
-	EBU_ADDRSEL(1) = SDRAM_WINDOW | ENABLE;
-	sdram_set_mode();
-	EBU_SDRMCON(0) = SDRAM_SDRMCON;
-	EBU_BUSCON(1) = SDRAM_BUSCON;
-	EBU_BUSAP(1) = 0;
-	EBU_SDRMCON(0) = SDRAM_SDRMCON;
-	sdram_set_mode();
-	EBU_CON = EBU_CON_SDCMSEL;
-	EBU_SDRMREF(0) = SDRAM_SDRMREF;
-}
-
 /*
  * The flash's read configuration register: command 0x60, then 0x03, both at the address that
  * carries the RCR value on A1-A16 (the stock's routine at SRAM 0x8A938, ebu-sdram.md fact 14).
@@ -442,6 +421,31 @@ static HAL_ALWAYS_INLINE void flash_burst(const struct hal_boot_ebu *e, unsigned
 	}
 	EBU_ADDRSEL(cs) = window | ENABLE;
 	EBU_BUSCON(cs + 4) = e->async_buscon | WP;
+}
+#endif
+
+#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
+#ifndef FW89_RAMBOOT
+/* Fact 5. */
+static HAL_ALWAYS_INLINE void sdram_set_mode(void) {
+	EBU_SDRMOD(0) = SDRAM_SDRMOD;
+	while (EBU_SDRSTAT(0) & EBU_SDRSTAT_SDRM_BUSY)
+		;
+}
+
+/* The part both SDRAM blocks share (write list lines 46-56 and 129-139). */
+static HAL_ALWAYS_INLINE void sdram_program(void) {
+	EBU_BUSCON(1) = SDRAM_BUSCON;
+	EBU_BUSAP(1) = 0;
+	EBU_ADDRSEL(1) = SDRAM_WINDOW | ENABLE;
+	sdram_set_mode();
+	EBU_SDRMCON(0) = SDRAM_SDRMCON;
+	EBU_BUSCON(1) = SDRAM_BUSCON;
+	EBU_BUSAP(1) = 0;
+	EBU_SDRMCON(0) = SDRAM_SDRMCON;
+	sdram_set_mode();
+	EBU_CON = EBU_CON_SDCMSEL;
+	EBU_SDRMREF(0) = SDRAM_SDRMREF;
 }
 
 /* No burst: CS0 write protected, and CS4 its writable alias for the NOR driver's commands. */
@@ -738,20 +742,104 @@ static HAL_ALWAYS_INLINE void sdram(unsigned bank, struct s66_sdram type) {
 	EBU_SDRMREF(bank) = 0x19;
 }
 
-/* Controller 0 with the 16 MiB type for the stock's probe, then controller 1 with the type the
- * probe found. Nothing in SDRAM is live yet. */
-HAL_RAMFUNC void hal_sgold_start(void) {
+/* The stock's configuration write through the writable alias (sgold_flash.h). */
+static HAL_ALWAYS_INLINE void sgold_config(const struct sgold_cs *c) {
+	uint32_t base = c->window & 0xFF000000u;
+	volatile uint16_t *die = (volatile uint16_t *)base;
+
+	if (c->config_cmd == SGOLD_CONFIG_INTEL) {
+		flash_set_rcr(base, c->config);
+		return;
+	}
+	die[0x555] = 0xAA;
+	die[0x2AA] = 0x55;
+	die[0x555] = 0x90;
+	die[0] = 0xF0;
+	die[0x555] = 0xAA;
+	die[0x2AA] = 0x55;
+	if (c->config_cmd == SGOLD_CONFIG_AMD_D0) {
+		die[0x555] = 0xD0;
+		die[0] = (uint16_t)c->config;
+		die[0] = 0xF0;
+	} else {
+		die[c->config | 0x555u] = 0xC0;
+	}
+}
+
+/* ebu_configure_burst_flash's writes for chip select cs and its alias cs + 4, in its order
+ * (doc/hw/sgold-startup.md facts 9 and 10). */
+static HAL_ALWAYS_INLINE void sgold_burst(const struct sgold_cs *c, unsigned cs) {
+	EBU_BUSCON(cs) = c->async_buscon;
+	EBU_BUSAP(cs) = c->async_busap;
+	EBU_ADDRSEL(cs) = c->window | ENABLE;
+	EBU_ADDRSEL(cs + 4) = c->window;
+	EBU_BUSCON(cs + 4) = c->async_buscon;
+	EBU_BUSAP(cs + 4) = c->async_busap;
+	EBU_ADDRSEL(cs + 4) = c->window | ENABLE;
+	EBU_ADDRSEL(cs) = c->window;
+	EBU_BUSCON(cs) = c->async_buscon | WP;
+	EBU_BUSCON(cs) = c->step1;
+	EBU_BUSCON(cs) = c->step2;
+	EBU_BFCON = c->bfcon_init;
+	EBU_BUSCON(cs) = c->burst_buscon;
+	EBU_BUSAP(cs) = c->burst_busap;
+	EBU_BUSCON(cs + 4) = c->async_buscon;
+	EBU_BUSAP(cs + 4) = c->async_busap;
+	EBU_BFCON = c->bfcon_step;
+	EBU_BFCON = c->bfcon;
+	sgold_config(c);
+	EBU_ADDRSEL(cs) = c->window | ENABLE;
+	EBU_BUSCON(cs + 4) = c->async_buscon | WP;
+}
+
+/* The stock's asynchronous driver (S66 A11E8B58): writable, its alias off. */
+static HAL_ALWAYS_INLINE void sgold_async(const struct sgold_cs *c, unsigned cs) {
+	EBU_ADDRSEL(cs) = c->window;
+	EBU_BUSCON(cs) = c->async_buscon;
+	EBU_BUSAP(cs) = c->async_busap;
+	EBU_ADDRSEL(cs + 4) = 0;
+	EBU_ADDRSEL(cs) = c->window | ENABLE;
+}
+
+static HAL_ALWAYS_INLINE void sgold_cs(const struct sgold_cs *c, unsigned cs) {
+	if (c->kind == SGOLD_BURST)
+		sgold_burst(c, cs);
+	else if (c->kind == SGOLD_ASYNC)
+		sgold_async(c, cs);
+}
+
+static struct sgold_found found_of(const struct hal_boot_flash_id *d) {
+	return (struct sgold_found){d->vendor, d->device, d->device2, d->cmdset, d->size_log2};
+}
+
+/* Controller 0 with the 16 MiB type for the stock's probe, then CS0, then controller 1 with the
+ * type the probe found, then CS2, in the stock's order. Nothing in SDRAM is live yet. Without
+ * `flash` (a CS0 die no SGOLD stock bursts) NOR stays on the slowest asynchronous alias. */
+static HAL_RAMFUNC __attribute__((noinline)) void sgold_start(const struct sgold_flash *flash) {
 	volatile uint16_t *sdram_base = (volatile uint16_t *)HAL_SDRAM_BASE;
 
 	/* Keep flash on the slow, write-protected alias while changing the bus clock. */
-	EBU_BUSCON(4) = 0x80520637;
-	EBU_BUSAP(4) = 0xFFFFFFFF;
+	EBU_BUSCON(4) = SLOW_BUSCON;
+	EBU_BUSAP(4) = SLOW_BUSAP;
 	EBU_ADDRSEL(4) = 0xA0000011;
 	EBU_ADDRSEL(0) = 0xA0000010;
 	hal_sgold_clocks();
 	sdram(0, s66_sdram_type(S66_PROBE_NEAR));
 	sdram_base[0] = S66_PROBE_NEAR;
 	sdram_base[S66_PROBE_FAR_AT / 2] = S66_PROBE_FAR;
+	if (flash)
+		sgold_cs(&flash->cs[0], 0);
 	sdram(1, s66_sdram_type(sdram_base[0]));
+	if (flash)
+		sgold_cs(&flash->cs[1], 2);
+}
+
+void hal_sgold_start(const struct hal_board_facts *f) {
+	struct sgold_found cs0 = found_of(&f->die[0]), cs2 = found_of(&f->die[1]);
+	struct sgold_flash flash;
+	bool burst = sgold_flash_of(&cs0, &cs2, sgold_layout(f->model), &flash);
+
+	/* On the stack, in SRAM: nothing may read the flash during the switch. */
+	sgold_start(burst ? &flash : NULL);
 }
 #endif

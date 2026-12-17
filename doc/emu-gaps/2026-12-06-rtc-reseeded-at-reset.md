@@ -4,7 +4,10 @@
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task T3.5
-- Status: open
+- Status: fixed in pmb887x-emu 2f6ddc8e2e (qemu 8016c441f0, "pmb887x: rtc: retain registers
+  across chip resets"). With it, `test/emu/power_test.py --board el71` sets the time 30 days
+  ahead and reads it back after `system_reset` (2026-12-17: set 1800141625, after the reset
+  1800141627, one `CNT` write in two starts).
 
 ## What happens
 

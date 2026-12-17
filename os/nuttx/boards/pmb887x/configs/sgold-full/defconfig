@@ -12,7 +12,6 @@ CONFIG_PMB887X_FIQ_SELFTEST=y
 #include "card.defconfig"
 # The S66 card's write path is unverified on hardware (doc/hw/sgold-s66-card.md).
 CONFIG_FW89_CARD_READONLY=y
-# No PMB8875 RTC or ADC seed source qualified yet.
-# CONFIG_RTC is not set
+# No PMB8875 ADC seed source qualified yet.
 # CONFIG_BOARD_INITRNGSEED is not set
 CONFIG_NDEBUG=y

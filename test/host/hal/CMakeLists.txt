@@ -124,6 +124,25 @@ foreach(variant flash ramboot)
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
 
+# hal/rtc and platform/rtc on a fake RTC that keeps its registers across a restart, as with the
+# battery in (doc/hw/rtc.md): the set time survives, a power loss costs it once. Both chips.
+foreach(chip pmb8875 pmb8876)
+	set(name test_rtc_${chip})
+	add_executable(${name} test_rtc.c fake/fake_rtc.c "${FW89_ROOT}/hal/src/rtc/rtc.c"
+		"${FW89_ROOT}/platform/rtc/rtc_time.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	if(chip STREQUAL "pmb8875")
+		target_compile_definitions(${name} PRIVATE FW89_REGS_PMB8875)
+	endif()
+	target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/third_party/bsp/lib/gen")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_HAL_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
+	add_test(NAME hal.${name} COMMAND ${name})
+endforeach()
+
 add_executable(test_sgold_stop test_sgold_stop.c)
 set_target_properties(test_sgold_stop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_sgold_stop PRIVATE FW89_REGS_PMB8875)
@@ -139,6 +158,14 @@ target_include_directories(test_s66_sdram PRIVATE "${FW89_ROOT}/hal/src/boot")
 target_compile_options(test_s66_sdram PRIVATE -Wall -Wextra -Werror ${FW89_HAL_SANITIZE})
 target_link_options(test_s66_sdram PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_s66_sdram COMMAND test_s66_sdram)
+
+add_executable(test_sgold_flash test_sgold_flash.c)
+set_target_properties(test_sgold_flash PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_flash PRIVATE "${FW89_ROOT}/hal/src/boot")
+target_compile_options(test_sgold_flash PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_sgold_flash PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_sgold_flash COMMAND test_sgold_flash)
 
 # The BRF6150 transport on each image's boards: the EL71 and E71, then the S75 and S68.
 foreach(image sgold2-240x320 sgold2-132x176)

@@ -5,8 +5,8 @@
 # (no analysis, read-only; the project is never saved or modified).
 #   tools/re/ghidra_facts.sh PROJECT_DIR PROJECT_NAME PROGRAM [FACTS_ARGS...]
 # PROJECT_DIR holds NAME.gpr; PROGRAM is the bare program name (-process). FACTS_ARGS are the
-# commands of tools/re/ghidra/Facts.java: funcs REGEX | decomp ADDR... | disasm ADDR N |
-# bytes ADDR N | xrefs ADDR | find HEX [START END] | drefs ADDR. Output: stdout.
+# commands of tools/re/ghidra/Facts.java: funcs REGEX | decomp ADDR... | code ADDR... |
+# disasm ADDR N | bytes ADDR N | xrefs ADDR | find HEX [START END]. Output: stdout.
 # Ghidra's installation: $GHIDRA_DIR (default /workspace/ghidra-load/ghidra_12.1.3_DEV).
 # Its HOME, temp files and the log go to $FW89_RE_STATE (default: a new directory under
 # $TMPDIR), so nothing is written to the project directories or the user's Ghidra settings.
