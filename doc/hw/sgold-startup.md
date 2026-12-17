@@ -111,10 +111,11 @@ models the bus and timers but cannot qualify physical SDRAM timing.
        (20050070, SDRMOD 23, SDRMREF 19) are the stock's mode-2 values, so a
        slow start does not come from them. The cable (RAM) boot keeps the bsp
        preloader's own setup (fact 6), which uses the slowest timing fields.
-   The shared diagnostic leaves NOR asynchronous and write protected.
    The stock alias sequence F00000E0/F0000120/F00000A0 = 80520637/FFFFFFFF/
    A0000011 then F0000080 = A0000010 at 00087148 and 00087020 matches the
-   existing SRAM probe in [nor-flash.md](nor-flash.md).
+   existing SRAM probe in [nor-flash.md](nor-flash.md). It is only the
+   probe's window: the stock then puts CS0 into burst mode (fact 9), which
+   the FW89 flash boot did not do before 2026-12-17.
 6. Cable boot uses the pinned BSP preloader (`loaders/preloader/src/sdram.c`,
    SDRAM_BASE, SDRAM_CS, sdram_get_addrsel and sdram_init). It measures CS1
    at B0000000 and configures controller 0. The window mask is 27 minus
@@ -137,6 +138,71 @@ models the bus and timers but cannot qualify physical SDRAM timing.
    26 MHz. The NSH diagnostic measures GPTU0 against STM after the cable
    preloader, without a PLL change. The ARM926EJ-S CP15 wait-for-interrupt
    instruction (c7,c0,4) leaves the clocks and EBU untouched.
+
+## S66 NOR burst and the CPU speed, 2026-12-17
+
+9. **The stock S66 reads its NOR in synchronous burst mode.** Ghidra project S66
+   (`s66.bin`, names saved there) and an emulator trace of the stock
+   (`tools/emu/emu.py start … --device siemens-s66 --trace-io EBU --trace 'FLASH*'
+   --trace-time`, 2026-12-17, LRs and SRAM PCs below).
+   1. `ebu_init_final` (A0831DB0) builds CS0's descriptor from the probed die:
+      `ebu_flash_type_from_id` (A082C59C) looks the die's index in the stock's
+      ID table up in the pairs at A0838F00 (type, index): 10/2, 11/3, 12/5,
+      14/6, 13/7, 15/8, 30/9, 31/A, 33/B, 32/C. 0089:880D, the owner's die
+      and the emulator's, is index 7, type 13: base A0000000, 25 address bits.
+   2. `ebu_configure_chip_selects` (A082C740) dispatches on the driver table
+      at A0838F14 (type, kind, ops): types 10, 12, 13, 14, 30, 31 are kind 1,
+      `ebu_configure_burst_flash` (A08318CC); 02, 03, 15 kind 2
+      (A11E8B58, asynchronous only); 80–82 the SDRAM of fact 5. Types 12, 13
+      and 14 share the ops at A0839B14: A0831C40 (no function defined in
+      Ghidra) and `flash_intel_timing_set` (A0831BF4), which picks
+      `flash_intel_timing_mode1` (A0831C64) or `flash_intel_timing_mode2`
+      (A0831C8C) by the clock mode, 2 here as for the SDRAM.
+   3. The values are literals at A0831CBC–A0831CCF: 00400E00 (the burst
+      BUSCON bits; A0831C48 derives 00400600 for the asynchronous ones),
+      000020CF (the flash's read configuration register), 42510800 (mode 1
+      BUSAP), 89321220 (mode 2 burst BUSAP), 89725220 (mode 2 asynchronous
+      BUSAP). Mode 2 adds BFCON bits 4200 and 0940 to the fetch length 3.
+   4. Written, in this order (0.120207–0.120220 s, LRs A0831888–A08319F8 in
+      `ebu_configure_burst_flash`, stores at SRAM 00087020, 00087088,
+      00087148): CS0 asynchronous with CS0 serving (BUSCON0 00520600, BUSAP0
+      89725220, ADDRSEL0 A0000021, ADDRSEL4 A0000020); then CS4 the same
+      timing and serving (BUSCON4 00520600, BUSAP4 89725220, ADDRSEL4
+      A0000021, ADDRSEL0 A0000020); BUSCON0 80520600, A0520600, A0520E00;
+      BFCON 00000003; BUSCON0 A2520E00 (burst flash 0, synchronous WAIT,
+      write protected); BUSAP0 89321220; BUSCON4 00520600, BUSAP4 89725220;
+      BFCON 00004203 then 00004B43 (fetch 8, external clock LMB/2, BFCMSEL,
+      EBSE0, FDBKEN, latency 4; unlike the S75's 4F43, address wrapping
+      stays enabled); a CFI query and the read configuration register 20CF
+      (0x60, 0x03) through CS4; ADDRSEL0 A0000021 (enabled); BUSCON4
+      80520600. CS4 stays enabled as the asynchronous, write-protected alias.
+      This happens between the two SDRAM passes, before the final one.
+   5. FW89's flash boot (`hal_sgold_start`) left every NOR read on CS4 with
+      the probe's timing, BUSCON4 80520637 and BUSAP4 FFFFFFFF (each phase
+      field at its maximum: ADDRC 3, AHOLDC 3, CMDDELAY 7, WAITRDC 7,
+      DATAC 3, RDRECOVC 7), CS0 disabled, no BFCON write. Every I- and
+      D-cache line fill from the code at A0840000 took 16 such 16-bit
+      reads. The emulator trace of commit 232fa55d shows this state for the
+      whole run.
+   6. The rest matched the stock: CGU_CON1/CON2 00220002/2000E122 (CPU
+      divider off, CPU = AHB = 104 MHz), SDRAM as fact 5, SCU_EBUCLC1/2
+      untouched (the stock doesn't touch them either), the code cached
+      (.text A0840000–A0CC8546 inside the A0800000 6 MiB cached section).
+      The banner's `cpu=` is `hal_clock_cpu_hz()`, decoded from those
+      registers, not measured.
+   7. Since 2026-12-17 the flash boot does sub-fact 4, without the CFI
+      query (as `hal_boot_ebu` on the SGOLD2), for a single
+      0089:880D 32 MiB die (command set 0001) and nothing on CS2 and CS3;
+      every other die keeps the slow asynchronous alias. After the banner it
+      prints `cpu: <MHz> MHz measured (<MHz> configured), line fill flash
+      <ns> ns, sdram <ns> ns`: an 18-cycle loop (subs, 14 movs, a taken
+      branch) run 20,000 times from the I-cache, and one word per 32-byte
+      line read over 64 KiB of the image and of the unused heap, each timed
+      by the STM. In the emulator with `PMB887X_MEMORY_TIMING=1` both images
+      print 103.9 MHz, flash 89 ns and SDRAM 87 ns: its memory cost doesn't
+      depend on BUSCON, BUSAP or burst mode
+      ([emu gap](../emu-gaps/2026-12-17-nor-wait-states-not-modelled.md)).
+      The phone's line will give the real figures.
 
 ## S66 cable strap sampling, 2026-12-13
 

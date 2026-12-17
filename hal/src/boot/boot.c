@@ -124,7 +124,12 @@ uint32_t hal_boot_early(void) {
 #endif
 		hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
 #else
-		hal_sgold_start();
+		const struct hal_boot_ebu *found = hal_sgold_flash(hal_board_facts());
+		struct hal_boot_ebu flash;
+
+		if (found)
+			flash = *found;
+		hal_sgold_start(found ? &flash : NULL);
 #endif
 		return flags;
 	}

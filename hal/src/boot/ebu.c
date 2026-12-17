@@ -34,6 +34,7 @@
 #include <board.h>
 #include <hal/board.h>
 #include <hal/boot.h>
+#include <hal/cfi.h>
 #include <pmb887x.h>
 
 #include "boot-internal.h"
@@ -373,30 +374,7 @@ HAL_RAMFUNC void hal_boot_flash_probe_ids(struct hal_boot_flash_id id[FW89_BOARD
 #endif
 }
 
-#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
 #ifndef FW89_RAMBOOT
-/* Fact 5. */
-static HAL_ALWAYS_INLINE void sdram_set_mode(void) {
-	EBU_SDRMOD(0) = SDRAM_SDRMOD;
-	while (EBU_SDRSTAT(0) & EBU_SDRSTAT_SDRM_BUSY)
-		;
-}
-
-/* The part both SDRAM blocks share (write list lines 46-56 and 129-139). */
-static HAL_ALWAYS_INLINE void sdram_program(void) {
-	EBU_BUSCON(1) = SDRAM_BUSCON;
-	EBU_BUSAP(1) = 0;
-	EBU_ADDRSEL(1) = SDRAM_WINDOW | ENABLE;
-	sdram_set_mode();
-	EBU_SDRMCON(0) = SDRAM_SDRMCON;
-	EBU_BUSCON(1) = SDRAM_BUSCON;
-	EBU_BUSAP(1) = 0;
-	EBU_SDRMCON(0) = SDRAM_SDRMCON;
-	sdram_set_mode();
-	EBU_CON = EBU_CON_SDCMSEL;
-	EBU_SDRMREF(0) = SDRAM_SDRMREF;
-}
-
 /*
  * The flash's read configuration register: command 0x60, then 0x03, both at the address that
  * carries the RCR value on A1-A16 (the stock's routine at SRAM 0x8A938, ebu-sdram.md fact 14).
@@ -442,6 +420,31 @@ static HAL_ALWAYS_INLINE void flash_burst(const struct hal_boot_ebu *e, unsigned
 	}
 	EBU_ADDRSEL(cs) = window | ENABLE;
 	EBU_BUSCON(cs + 4) = e->async_buscon | WP;
+}
+#endif
+
+#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
+#ifndef FW89_RAMBOOT
+/* Fact 5. */
+static HAL_ALWAYS_INLINE void sdram_set_mode(void) {
+	EBU_SDRMOD(0) = SDRAM_SDRMOD;
+	while (EBU_SDRSTAT(0) & EBU_SDRSTAT_SDRM_BUSY)
+		;
+}
+
+/* The part both SDRAM blocks share (write list lines 46-56 and 129-139). */
+static HAL_ALWAYS_INLINE void sdram_program(void) {
+	EBU_BUSCON(1) = SDRAM_BUSCON;
+	EBU_BUSAP(1) = 0;
+	EBU_ADDRSEL(1) = SDRAM_WINDOW | ENABLE;
+	sdram_set_mode();
+	EBU_SDRMCON(0) = SDRAM_SDRMCON;
+	EBU_BUSCON(1) = SDRAM_BUSCON;
+	EBU_BUSAP(1) = 0;
+	EBU_SDRMCON(0) = SDRAM_SDRMCON;
+	sdram_set_mode();
+	EBU_CON = EBU_CON_SDCMSEL;
+	EBU_SDRMREF(0) = SDRAM_SDRMREF;
 }
 
 /* No burst: CS0 write protected, and CS4 its writable alias for the NOR driver's commands. */
@@ -738,20 +741,51 @@ static HAL_ALWAYS_INLINE void sdram(unsigned bank, struct s66_sdram type) {
 	EBU_SDRMREF(bank) = 0x19;
 }
 
-/* Controller 0 with the 16 MiB type for the stock's probe, then controller 1 with the type the
- * probe found. Nothing in SDRAM is live yet. */
-HAL_RAMFUNC void hal_sgold_start(void) {
+/* The stock S66's CS0 for its 0089:880D die, clock mode 2 (doc/hw/sgold-startup.md fact 9). */
+static const struct hal_boot_ebu ebu_s66_880d = {
+        .flash_window = 0xA0000020u,
+        .async_buscon = 0x00520600u,
+        .async_busap = 0x89725220u,
+        .burst_step1 = 0xA0520600u,
+        .burst_step2 = 0xA0520E00u,
+        .burst_busap = 0x89321220u,
+        .bfcon_step = 0x00004203u,
+        .bfcon = 0x00004B43u,
+        .rcr = 0x20CFu,
+        .reset_busap = RESET_BUSAP_SLOWEST,
+};
+
+const struct hal_boot_ebu *hal_sgold_flash(const struct hal_board_facts *f) {
+	const struct hal_boot_flash_id *d = &f->die[0];
+
+	if (d->cmdset == HAL_CFI_CMDSET_INTEL_EXT && d->vendor == 0x0089 && d->device == 0x880D &&
+	    d->size_log2 == 25 && !f->die[1].size_log2 && !f->die[2].size_log2)
+		return &ebu_s66_880d;
+	return NULL;
+}
+
+/* Controller 0 with the 16 MiB type for the stock's probe, then CS0, then controller 1 with the
+ * type the probe found, in the stock's order. Nothing in SDRAM is live yet. Without `flash` (a
+ * die the stock S66 wasn't seen to burst) NOR stays on the slowest asynchronous alias. */
+HAL_RAMFUNC void hal_sgold_start(const struct hal_boot_ebu *flash) {
 	volatile uint16_t *sdram_base = (volatile uint16_t *)HAL_SDRAM_BASE;
 
 	/* Keep flash on the slow, write-protected alias while changing the bus clock. */
-	EBU_BUSCON(4) = 0x80520637;
-	EBU_BUSAP(4) = 0xFFFFFFFF;
+	EBU_BUSCON(4) = SLOW_BUSCON;
+	EBU_BUSAP(4) = SLOW_BUSAP;
 	EBU_ADDRSEL(4) = 0xA0000011;
 	EBU_ADDRSEL(0) = 0xA0000010;
 	hal_sgold_clocks();
 	sdram(0, s66_sdram_type(S66_PROBE_NEAR));
 	sdram_base[0] = S66_PROBE_NEAR;
 	sdram_base[S66_PROBE_FAR_AT / 2] = S66_PROBE_FAR;
+	if (flash) {
+		EBU_BUSCON(0) = flash->async_buscon;
+		EBU_BUSAP(0) = flash->async_busap;
+		EBU_ADDRSEL(0) = flash->flash_window | ENABLE;
+		EBU_ADDRSEL(4) = flash->flash_window;
+		flash_burst(flash, 0, flash->flash_window);
+	}
 	sdram(1, s66_sdram_type(sdram_base[0]));
 }
 #endif
