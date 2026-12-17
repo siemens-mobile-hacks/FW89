@@ -6,7 +6,7 @@ address command or flash write command. The optional startup file is
 **test data only**. The host uploads only the board's probe as code.
 The same data can be sent to a different supported phone for comparison.
 
-## Linux USB capture for the S66 and FT232
+## Linux USB capture for S66 or S75 with the FT232
 
 From the folder containing FW89-hw, with the S66 off, run once.
 
@@ -15,12 +15,22 @@ node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
   --usbmon 2>&1 | tee s66-usbmon.log
 ```
 
+For the S75 comparison keep the FT232 on the same USB port. With
+the S75 off, run the following instead. The standard S75 preloader
+is selected. If installed firmware starts or the preloader times out,
+stop and keep the log. The S66 and S68 keyed kits are handset-specific.
+
+```sh
+DEBUG=bsl,preloader89 node FW89-hw/uart-probe/probe.mjs \
+  --board s75 -d /dev/ttyUSB2 --usbmon 2>&1 | tee s75-usbmon.log
+```
+
 Use the FT232 (0403:6001). Close other serial clients. Linux needs
 Python 3, sudo and the usbmon kernel module. The runner checks the
 tty in sysfs, requests sudo authentication before boot and loads
 usbmon if necessary. Start the phone once at the BootROM prompt.
 Allow about 2–3 minutes. Leave the serial client running as your user.
-Do not enable serial debug logging for this test.
+Keep raw serial tracing disabled. The S75 command logs boot status only.
 
 After the chip report the runner starts a Python helper through sudo
 to open the bus monitor and then drop privileges. Linux usbmon supplies

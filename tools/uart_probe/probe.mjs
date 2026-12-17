@@ -289,10 +289,11 @@ async function main() {
             '--suite needs --startup FILE and controls its own patterns, mode, repeats, size and pacing');
     }
     if (v.usbmon) {
-        assert(v.board === 's66' && v.keyed && !v.suite && !v.startup && !v.patterns && !v.selftest &&
+        const supported = (v.board === 's66' && v.keyed) || v.board === 's75';
+        assert(supported && !v.suite && !v.startup && !v.patterns && !v.selftest &&
             speed === 230400 && size === limit && repeat === 1 && v.bursts === '0' && gap === 4 &&
             v.mode === 'single' && /^\/dev\/ttyUSB[0-9]+$/.test(v.device),
-            'Use --board s66 --keyed -d /dev/ttyUSBn --usbmon without other options');
+            'Use --board s66 --keyed or --board s75 with -d /dev/ttyUSBn --usbmon');
         execFileSync('python3', ['-I', '-S', join(dir, 'usbmon.py'), v.device, '--check'], { stdio: 'inherit' });
         execFileSync('sudo', ['-v'], { stdio: 'inherit' });
         if (!existsSync('/sys/module/usbmon')) execFileSync('sudo', ['-n', 'modprobe', 'usbmon'], { stdio: 'inherit' });
