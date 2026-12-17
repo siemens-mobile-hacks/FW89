@@ -406,6 +406,10 @@ high= low=`.
 
 ## First charge on hardware
 
+**EL71 and S68 tests are on hold.** The procedure below is retained for
+reference. See the [open overvoltage issue](hw/charging-overvoltage.md)
+for the evidence needed before resuming.
+
 The owner, the EL71, a wall charger. There's no current meter, so the comparison is with the
 stock.
 1. **Stay with the phone for the whole charge.** Unplug at once if the phone or the battery

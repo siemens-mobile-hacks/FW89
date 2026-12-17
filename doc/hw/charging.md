@@ -2,6 +2,9 @@
 
 ## Summary
 
+**Open hardware issue.** See [EL71 and S68 overvoltage evidence](charging-overvoltage.md)
+before planning charging tests. The charging regulator remains unverified on these phones.
+
 The D1094 PMIC ([pmic.md](pmic.md)) contains the charger. **The stock firmware runs a charging
 algorithm** (facts 28–41; until 2026-12-14 this page said it didn't, see "Corrections"). Its
 software touches the charger in five places:
