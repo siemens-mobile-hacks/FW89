@@ -38,7 +38,7 @@ baud. Start the probe at 230400 to reproduce the earlier transfer
 conditions. Test 921600 separately.
 The keyed kit passed all 12 transfers above on the recovered S66
 emulator snapshot. The entire 32 MiB flash copy remained byte-identical.
-Physical UART results are still needed.
+The physical results below differ from the emulator.
 
 ## S66 password loader compatibility
 
@@ -53,10 +53,43 @@ Do not send a flash write as a diagnostic. Even a deliberately incorrect
 checksum can match if the data changes in transit. Use the keyed RAM boot path above. A run on another supported board with the same cable, adapter
 and startup file can serve as a control.
 
+## S66 hardware results, 2026-12-17
+
+The keyed probe ran on PMB8875 1a05 at 230400 baud with single-byte
+reception and continuous host writes. Each trial sent 131072 bytes and
+one XOR byte. The table counts observations of the sticky overrun flag.
+One observation can cover several errors.
+
+| Pattern | First round | Second round |
+| --- | --- | --- |
+| FF | CRC matched, 1 overrun | Trailer FF instead of 00, 4 overruns |
+| 00 | 2 bytes short, 2 overruns | 2 bytes short, 3 overruns |
+| 55 | Clean | 1 byte short, 2 overruns |
+| AA | 1 byte short, 1 overrun | Clean |
+| Random | Clean | 1 byte short, 1 overrun |
+| Startup | Trailer FF instead of 9A, 3 overruns | Trailer FF instead of 9A, 1 overrun |
+
+There were 18 overrun observations and zero framing errors. Three of 12
+trials passed all checks. Trial 11 first differed at zero-based offset
+79483 and first showed overrun at count 79484. Regenerating the random
+payload, appending its XOR and removing byte 9E at offset 79483 gives
+131072 bytes with CRC32 2760468840, exactly matching the receiver.
+The 51408 positional differences are consistent with one deletion.
+
+Both startup trials preserved the payload and its XOR of 9A but recorded
+FF in the trailer slot. That would trigger the password loader's checksum
+rejection. The long FF run hides any internal shifts. The RAM probe
+cannot establish precisely what the password loader received.
+
+At 921600 the probe returned its chip report but the host did not get
+the eight-byte ready reply to the first 20-byte command. No test pattern
+was sent. Compare FIFO reception at 230400 first, changing only the
+receiver mode. Keep the same adapter and cable.
+
 ## Comparisons
 
 1. Run the first command on S75 with the same cable, host port, speed
-   and test data. Change `--board s66` to `--board s75` and use a new
+   and test data. Change `--board s66 --keyed` to `--board s75` and use a new
    log name. Supported boards are s66, s75, s68 and el71. Observe the
    [charging hold](hw/charging-overvoltage.md) on S68 and EL71.
 2. On a failing combination repeat the run with `--mode fifo`. Default
