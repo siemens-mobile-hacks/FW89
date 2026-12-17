@@ -224,6 +224,45 @@ MP3 DSP synthesis and the 44.1 kHz DSP paths. Neither is exercised by
 the two reports above. Repeat `dsp-bench helix-video` to check the
 single-pair video results.
 
+### Full EL71 suite, dsp003.txt
+
+Build `2d42149+`, volume 1, governor enabled, 208 MHz at both endpoints.
+All 74 cases returned success, but only 72 passed the analyzer. There
+were no reported underruns, starvation events, decoder errors or DSP
+fallbacks. The report has no timestamps to align individual cases with
+the [EL71 charging fault](powerd.md#el71-overvoltage-event-with-the-cable-attached).
+
+Both AAC PCM checks matched. Adding the DSP transform used more ARM
+time and slowed the concurrent Pictures worker at both rates. Values
+are medians of two plays per mode and load.
+
+| Audio | ARM busy ms/s, auto → DSP | Pictures JPEG/s, auto → DSP |
+|---|---:|---:|
+| AAC 16 kHz | 205.95 → 227.23 | 16.79 → 16.05 |
+| AAC 44.1 kHz | 355.61 → 468.14 | 13.34 → 10.81 |
+
+For 16 kHz video, moving FIR interpolation to the DSP increased median
+UI throughput from 12.56 to 12.79 fps for AAC and 12.23 to 12.53 fps
+for MP3. ARM busy time fell by 2.57 and 5.17 ms/s respectively.
+Both modes kept audio decoding on ARM. For 44.1 kHz AAC video, enabling
+DSP transforms used 986.70 versus 985.38 ms/s on auto.
+
+**MP3 correctness remains open.** Rebuilding the ARM926 integer model
+with the benchmark clips reproduced both reference pairs. Both phone
+ARM hashes matched, but the phone DSP hashes differed from the model.
+
+| Clip | Model SHA-256 prefix | Handset DSP SHA-256 prefix |
+|---|---|---|
+| m16 | `b5863b468d55cc25` | `c496fa23f39bf287` |
+| m44 | `2150735ee49bc2a2` | `18eda43a0b55a142` |
+
+Keep the MP3 synthesis results excluded. The known rounding differences
+are already in the model. Comparing PCM by granule would locate the first
+difference. In the m44 audio trace commands 55 and 59 spent 320.686 ms
+in semaphore waits and zero time spinning across 3.130 s. Only setup
+command 32 polled in the suite. Wait time measures elapsed time and
+cannot be counted as ARM busy time.
+
 ## What is being compared?
 
 All four videos share one MPEG-4 Part 2 stream at 320 × 240, 25 fps.
