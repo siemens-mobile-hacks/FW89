@@ -33,8 +33,8 @@ then `/card/fw89-test.cfg`. Reboot after changing the value.
 | Value | Decoders and filter |
 | --- | --- |
 | 0 | Disable FW89 DSP codecs and interpolation |
-| 1 or omitted | Automatic filter on feeds, DSP decoders for files |
-| 2 | Also request DSP decoders for feeds, retaining runtime fallback. AAC feeds use pre-rotation only |
+| 1 or omitted | Automatic filter. ARM decoding for MP3, AAC and M4A files and feeds |
+| 2 | Request DSP codecs for files and feeds with runtime fallback. Live AAC uses pre-rotation only |
 
 ## Implementation
 
@@ -184,3 +184,39 @@ used 10,203 busy ms on automatic and 12,014 with 950 DSP rotations. MP3 used
 10,733 versus 11,842 with 1,088 DSP channel granules. At 16 kHz mono,
 automatic filtering processed 297,136 AAC and 378,896 MP3 output samples
 with no DSP transforms. All four clips had continuous tones in both modes.
+
+## File playback with 2× interpolation
+
+Automatic AAC, M4A and MP3 playback decodes on ARM and uses the DSP
+for the interpolation filter when the PCM output rate is exactly twice
+the source rate. The first 200 ms and refills below that reserve use
+the ARM filter. Native-rate files skip interpolation. This leaves
+the stock DSP PCM player in use for every file.
+
+Whole-phone ARM busy milliseconds from `fw89 cpu-info` around a 10 s
+997 Hz tone, speaker output, memory timing enabled and GSM off are below.
+Each cell shows one ARM-filter run followed by the automatic result.
+The decoder was the same in both runs. Timing varies with scheduling.
+
+| File | EL71 (ms) | S75 (ms) |
+|---|---:|---:|
+| AAC 16 kHz mono | 3,085 → 2,785 | 3,122 → 2,831 |
+| AAC 22.05 kHz stereo | 5,217 → 4,369 | 5,228 → 4,419 |
+| M4A 24 kHz stereo | 5,367 → 4,483 | 5,399 → 4,520 |
+| MP3 22.05 kHz stereo | 5,345 → 4,522 | 5,395 → 4,573 |
+
+All 16 captures passed the tone and gap checks with no reported PCM
+underruns. The lowest measured 20 ms sine purity was 0.99441. The compact
+phone check skips the initial speaker fade. These are emulator results.
+
+With the board's debug image built and its fullflash variable set, run
+the [file benchmark](../test/emu/file_fir_test.py) twice. For example,
+
+```sh
+python3 test/emu/file_fir_test.py --board el71 --rate 22050 --codec mp3 --arm
+python3 test/emu/file_fir_test.py --board el71 --rate 22050 --codec mp3
+```
+
+The test checks the decoder, DSP activity, underruns and the speaker
+recording. Compare the two `cpu-info: running ms` lines. See also the
+[MP3 synthesis](mp3-dsp.md) and [AAC FFT](aac-dsp.md) comparisons.

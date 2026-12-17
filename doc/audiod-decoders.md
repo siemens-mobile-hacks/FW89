@@ -12,7 +12,9 @@ firmware build. The API is `include/audiod/decoder.h`.
   `state_size` bytes) in the same block as its own handle; backends allocate more only when the
   codec library insists (PV's decoder memory, Tremor, dr_flac).
 - **Ranks:** `DEC_RANK_DSP` (200) beats `DEC_RANK_ARM` (100). `dec_open()` probes the file, then
-  tries the format's backends from the highest rank down. A backend that returns
+  tries eligible backends from the highest rank down. MP3, AAC and M4A
+  use ARM automatically because intermediate DSP transfers cost ARM time.
+  Named DSP decoders remain available for comparisons. A backend that returns
   `DEC_ERR_FORMAT`, `DEC_ERR_UNSUPPORTED` or `DEC_ERR_CORRUPT` hands the stream to the next one;
   `DEC_ERR_IO` and `DEC_ERR_NOMEM` end the attempt. So the DSP's AMR-NB decoder (mask ROM, D22)
   registers at DSP rank and opencore-amr stays the fallback; AMR-WB has only opencore.
@@ -501,7 +503,7 @@ search replace dr_flac's work.
 ## AAC on the DSP
 
 [FW89 command 56](aac-dsp.md) computes pre-rotation for short and long
-IMDCT blocks. Extended debug mode also uses it for post-rotation and
+IMDCT blocks. Extended offline debug decoding also uses it for post-rotation and
 runs the FFT arithmetic on TeakLite with command 58.
 [The stock investigation](hw/dsp-aac-el71.md) found an ARM PacketVideo
 decoder and no stock AAC decoder entry point on the DSP.

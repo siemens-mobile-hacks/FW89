@@ -14,9 +14,10 @@ AAC decoder is required on the DSP.
 
 | Selection | AAC work on the DSP |
 |---|---|
-| Standalone `aac-dsp` and `m4a-dsp` | Pre-rotation for long and short inverse transforms |
+| Automatic files | ARM decoding, DSP filter for 2× interpolation after prefill |
+| Explicit `aac-dsp` and `m4a-dsp` playback | Pre-rotation for long and short inverse transforms |
 | Automatic video | Interpolation at eligible rates, ARM decoding |
-| Debug `audio.dsp_decoders = 2` | Standalone pre-rotation, FFT arithmetic and post-rotation. Video feeds use pre-rotation only |
+| Debug `audio.dsp_decoders = 2` | Offline decode uses both rotations and FFT arithmetic. Live files and video use pre-rotation only |
 | Debug `audio.dsp_decoders = 0` | PCM output with ARM decoding |
 
 Set the debug option in `/data/fw89-test.cfg` before boot. Naming the DSP
@@ -137,6 +138,30 @@ the synthesis counters. `dsp_frames` counts successful channel rotations.
 the command round trips. During playback take differences between two
 `fw89 dsp-info` readings of the `aac` line. The general PCM counters only
 measure output delivery.
+
+## Choosing the live path
+
+The memory-timed EL71 emulator played 10 s of 997 Hz AAC with GSM off.
+The table gives whole-phone ARM running milliseconds from `fw89 cpu-info`
+around playback. Each DSP variant ran alongside an ARM comparison with
+the backend order reversed between pairs. These are individual runs.
+
+| Source | ARM | DSP pre-rotation | ARM repeat | Experimental live FFT and both rotations |
+|---|---:|---:|---:|---:|
+| 44.1 kHz stereo | 3,892 | 5,244 | 3,590 | 9,584 |
+| 16 kHz mono | 3,059 | 3,243 | 3,019 | 4,702 |
+
+All four boards matched the reference PCM for offline FFTs and rotations.
+The live extended path distorted 44.1 kHz speaker output on EL71, S75 and
+S68 despite zero reported PCM underruns. Returning to the dispatcher after
+each radix-four stage still left discontinuities. The player now limits
+explicit DSP playback to pre-rotation. The emulator test requires no
+increase in the FFT counter while playing. The diagnostic `fw89 decode`
+can exercise the complete FFT path without a live speaker deadline.
+
+Automatic file playback instead uses the [DSP filter](video-audio-dsp.md)
+when output is twice the source rate. The PCM output path stays on the
+stock DSP for every mode.
 
 ## Earlier pre-rotation measurements, 2026-12-16
 

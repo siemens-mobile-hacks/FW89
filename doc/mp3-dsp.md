@@ -4,10 +4,11 @@
 
 On EL71, E71, S75 and S68 the `mp3-dsp` backend sends the output of hybrid
 synthesis to FW89's TeakLite code. **Frequency inversion, the 32-point DCT
-and the polyphase synthesis window** run there. File playback enables this
-backend by default. [Video feeds](video-audio-dsp.md) normally use ARM
-synthesis and can use DSP interpolation. Set `audio.dsp_decoders=2` to try
-DSP synthesis on video as well, or `0` for ARM decoding. The stock DSP still
+and the polyphase synthesis window** run there. Automatic playback uses
+ARM decoding with [DSP interpolation](video-audio-dsp.md) where it saves
+ARM time. Select `mp3-dsp` by name or set `audio.dsp_decoders=2` in a
+debug build to try DSP synthesis on files and video. Setting `0` disables
+FW89 codec and filter commands. The stock DSP still
 plays the audio. The [DSP investigation](research/dsp.md) found no verified
 stock MP3 decoder entry point.
 
@@ -152,6 +153,22 @@ time down from 730 to 640 ms. A separate randomized comparison with
 8,192 rows, including both inversion parities. Teakra counted up to
 3,032 instructions for one row with history. The firmware emulator
 checks the narrower 36-bit accumulator implementation.
+
+Real-time EL71 file playback with the speaker, memory timing on and
+GSM off used a 10 s tone with 250 ms of silence on each side. Two runs
+per backend in ARM, DSP, DSP, ARM order gave the following whole-phone
+busy times from `fw89 cpu-info`. Both paths had zero underruns. The
+lowest 20 ms sine purity across the eight captures was 0.99646.
+
+| MP3 | ARM synthesis and filtering (ms) | DSP synthesis and ARM filtering (ms) |
+|---|---:|---:|
+| 44.1 kHz stereo | 4,226 / 4,144 | 5,823 / 5,836 |
+| 16 kHz mono | 3,286 / 3,102 | 3,437 / 3,481 |
+
+The 16 kHz file needs interpolation to 32 kHz. Moving just the filter to
+the DSP reduced ARM busy time to 2,800 / 2,810 ms. For a 22.05 kHz stereo
+file, ARM filtering took 5,375 / 5,404 ms and DSP filtering took
+4,473 / 4,460 ms. The minimum buffered audio stayed above one second.
 
 A separate EL71 headset test used 12-second 160×120 MPEG-4 clips at
 15 fps with memory timing enabled. The figures are total ARM running
