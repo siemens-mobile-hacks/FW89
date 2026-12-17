@@ -196,6 +196,12 @@ static void test_readonly(void) {
 }
 
 int main(void) {
+	/* A die without read-while-write partitions that holds the code and data: /data refused
+	 * (a program there would stop the code's fetches, doc/hw/flash-chips.md). */
+	fake_cs0_parts = 0;
+	fake_init();
+	CHECK(flashmap_init() == HAL_CFI_ERR_PARAM, "data beside the code on a die without partitions");
+	fake_cs0_parts = 1;
 	fake_init();
 	CHECK(flashmap_init() == 0, "flashmap_init");
 	/* Intel/ST blocks power up locked, but the driver unlocks each for its operation. */

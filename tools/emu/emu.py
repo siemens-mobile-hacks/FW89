@@ -81,6 +81,16 @@ FLASH_VARIANTS = {
 PMIC_REVISIONS = {'ed': '0x85, type 2', 'ec': '0x94, type 0', 'db': '0xFC, type 0',
                   'bb': '0x9C, type 0', 'aa': '0x86, type 4'}
 PMIC_VARIANT_RE = re.compile(r'pmic-([0-9a-f]{2})')
+# D+flash-VVVV.DDDD[-VVVV.DDDD]: the emulator's part VVVV:DDDD on CS0 (FLASH0) and, with a second
+# ID, another on CS2 (FLASH1); without it the board's own FLASH1 is left out. Only parts of the
+# emulator's chip table (parts.c) start (doc/hw/flash-chips.md).
+FLASH_SWAP_RE = re.compile(r'flash-([0-9a-f]{4})\.([0-9a-f]{4})(?:-([0-9a-f]{4})\.([0-9a-f]{4}))?')
+EMU_FLASH_PIDS = {(0x0001, 0x227E): '[0x227E, 0x2230, 0x2200]'}
+
+
+def flash_part(vid, pid):
+    v, p = int(vid, 16), int(pid, 16)
+    return f'vid = 0x{v:04X}, pid = {EMU_FLASH_PIDS.get((v, p), f"0x{p:04X}")}'
 
 
 def emulator_boards():
@@ -89,16 +99,19 @@ def emulator_boards():
 
 
 def flash_peripherals(path):
-    """The FLASHn peripherals of a board file and the files it extends. The emulator's files are
-    not strict TOML (tomllib refuses them), hence the scan for the headers."""
-    names = set()
-    for _ in range(8):
+    """The FLASHn peripherals of a board file and the files it extends (one or a list). The
+    emulator's files are not strict TOML (tomllib refuses them), hence the scan for the headers."""
+    names, todo, seen = set(), [path], set()
+    while todo and len(seen) < 32:
+        path = todo.pop()
+        if path in seen or not path.exists():
+            continue
+        seen.add(path)
         text = path.read_text()
         names |= set(re.findall(r'^\[peripheral\.(FLASH\d)\]', text, re.M))
-        extends = re.search(r'^extends\s*=\s*"([^"]+)"', text, re.M)
-        if not extends:
-            break
-        path = path.parent / extends.group(1)
+        extends = re.search(r'^extends\s*=\s*(\[[^\]]*\]|"[^"]+")', text, re.M)
+        if extends:
+            todo += [path.parent / f for f in re.findall(r'"([^"]+)"', extends.group(1))]
     return sorted(names)
 
 
@@ -109,7 +122,9 @@ def board_file(device, d):
     base, variant = device.split('+', 1)
     intel_pair = device == 'siemens-s68+intel-pair'
     pmic = PMIC_VARIANT_RE.fullmatch(variant)
-    if not intel_pair and variant not in FLASH_VARIANTS and not (pmic and pmic.group(1) in PMIC_REVISIONS):
+    swap = FLASH_SWAP_RE.fullmatch(variant)
+    if (not intel_pair and not swap and variant not in FLASH_VARIANTS and
+            not (pmic and pmic.group(1) in PMIC_REVISIONS)):
         raise EmuError(f'unknown variant {variant!r}: {", ".join(FLASH_VARIANTS)}, '
                        + ', '.join(f'pmic-{r}' for r in PMIC_REVISIONS))
     base_file = emulator_boards() / f'{base}.toml'
@@ -124,7 +139,14 @@ def board_file(device, d):
         lines += ['', '[peripheral.FLASH0]', 'flash = { vid = 0x0089, pid = 0x880D }',
                   '', '[peripheral.FLASH1]', 'type = "cfi-flash"', 'bus = "EBU"', 'ebu.cs = 2',
                   'flash = { vid = 0x0089, pid = 0x881C }']
-    for name in flash_peripherals(base_file) if not pmic and not intel_pair else ():
+    if swap:
+        lines += ['', '[peripheral.FLASH0]', f'flash = {{ {flash_part(*swap.group(1, 2))} }}']
+        if swap.group(3):
+            lines += ['', '[peripheral.FLASH1]', 'type = "cfi-flash"', 'bus = "EBU"', 'ebu.cs = 2',
+                      f'flash = {{ {flash_part(*swap.group(3, 4))} }}']
+        elif 'FLASH1' in flash_peripherals(base_file):
+            raise EmuError(f'{base} has a second flash: give both IDs')
+    for name in flash_peripherals(base_file) if not (pmic or intel_pair or swap) else ():
         lines += ['', f'[peripheral.{name}]', f'flash = {{ {FLASH_VARIANTS[variant]} }}']
     out = d / 'board.toml'
     out.write_text('\n'.join(lines) + '\n')

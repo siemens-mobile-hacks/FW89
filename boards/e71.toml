@@ -115,11 +115,14 @@ supplies_card = [0x05, 0x15]
 switch_mux_5_mask = 0xFF
 
 [detect]
+# Any die FW89's NOR driver programs (CFI command set 0001, 0200 or 0002) in either layout the
+# stocks map, one 64 MiB die or two of 32 MiB (D84 amendment 2026-12-16): every chip of every
+# supported stock and other compatible ones. The timings follow the dies found
+# (doc/hw/flash-chips.md, "Timings"); a data region that the dies' erase blocks don't fit stays
+# read only (platform/flashmap).
 flash = [
-	["0020:8819 64M", "none"], # the bsp's ST M58PR512LE (the emulator)
-	# The owner's prototype E71 (hwid 413, BC85 0300); the stock's table has 0089:887E as a
-	# 64 MiB chip (doc/hw/nor-flash.md fact 24), as on the owner's EL71.
-	["0089:887E 64M", "none"],
+	["* 64M"],
+	["* 32M", "* 32M"],
 ]
 
 # The DSP startup stream (doc/decisions.md D12, doc/research/dsp.md), copied into the stock region.

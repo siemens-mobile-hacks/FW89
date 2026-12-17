@@ -2848,6 +2848,25 @@ dumps ([stock-analysis.md](stock-analysis.md)), not from one emulator profile or
   ([hw/sgold-hwid.md](hw/sgold-hwid.md)). Replaces the exact strap byte per phone.
 - **Checked against the stocks:** `tools/re/stock_hwid.py --check` fails when boardgen's table
   and a stock disagree; it runs as a host test when `FW89_STOCK_DUMPS` is set.
+- **Flash chips** (owner, 2026-12-16: "FW89 should work with all supported chips from all the
+  phones, it should be friendly to hardware modifications as long as it can support hardware"):
+  a board names die layouts, not chips: `* 64M` or `* 32M` + `* 32M` on the SGOLD2, `* 32M`
+  (`* 32M` + `* 32M` on the SK65) on the SGOLD. Any die whose CFI command set FW89's driver
+  programs (0001, 0200, 0002) fits, so every chip of every supported stock's table in a layout
+  the phone maps, and mods from another phone's list. The EBU timings follow the dies, from the
+  stocks' facts ([hw/flash-chips.md](hw/flash-chips.md) facts 5-8, `hal_board_flash_timing()`),
+  not the phone; the S68's own burst values stay with the S68. Replaces the exact pairs
+  (S75 0001:227E with 2230, the S68 Intel pair case, the EL71/E71 IDs, the SGOLD 880D).
+  `tools/re/stock_flash.py --check` fails when a board refuses a chip of its stock's table.
+  - *Proposed, for the owner:* a die outside the stocks' timing facts (another ID, or a known
+    one in another position) is accepted when its command set and size fit and runs on the
+    slowest asynchronous timing, CS0/CS2 BUSCON 80520637, BUSAP FFFFFFFF, no burst: slower
+    code fetch, but no read configuration a chip might not have. A die larger than the phone's
+    map, a die on CS3 and command set 0003 (the W18 parts of the SGOLD layout A table) are
+    refused, as before.
+  - `/data` is kept only on dies FW89 can write while running from the flash: a data block
+    may not share a read-while-write partition with the fw and apps regions. A die without
+    partitions under the code starts without `/data` (doc/hw/flash-chips.md fact 11).
 
 ## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
 

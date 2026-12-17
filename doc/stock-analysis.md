@@ -35,7 +35,7 @@ board data before anything is flashed.
 | Topic | Extractor | Checked against | State |
 |---|---|---|---|
 | Hardware check (straps, mobile type, stock ID) | `tools/re/stock_hwid.py` | boardgen `R65` | SGOLD checked; SGOLD2 reported ([hw/sgold-hwid.md](hw/sgold-hwid.md)) |
-| Flash chips the stock supports | (to write) | overlay `[detect] flash`, boardgen dies | open |
+| Flash chips the stock supports | `tools/re/stock_flash.py` | overlay `[detect] flash`, boardgen dies | every dump checked; boards by layout and command set ([hw/flash-chips.md](hw/flash-chips.md)) |
 | Backlight path and values (PMIC light writes per identification, PWM order) | (to write) | overlay `[[pmic.stock]] light`, `[panel] backlight` | open |
 
 ## Running it

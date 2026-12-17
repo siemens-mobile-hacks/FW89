@@ -206,15 +206,16 @@ def r65_files(out, *, shell, full=False):
             *(f'    "{k}",' for k in codes), '    0', '};',
             'static const uint8_t sk65_slider[] = {3, 5};',
             'static const struct fw89_board_dies sk65_dies[] = {',
-            '    {.cs = {{.vendor = 0x89, .device = 0x880d, .size_log2 = 25},',
-            '            {.vendor = 0x89, .device = 0x881c, .size_log2 = 25}}}};']
+            '    {.cs = {{.size_log2 = 25, .any_id = 1}, {.size_log2 = 25, .any_id = 1}}}};']
         for name, keys in [('sk65', b.keys), ('sk65ru', b.ru.keys)]:
             tables += [f'const struct fw89_board_key {name}_keys[] = {{',
                        *(f'    {{FW89_KEY_{k}, {r}, {c}}},' for k, r, c in keys), '};']
 
     tables += [
+        # Any 32 MiB die FW89 drives on CS0 (doc/hw/flash-chips.md; the flash runs on the slowest
+        # asynchronous alias on every SGOLD, hal_sgold_start()).
         'static const struct fw89_board_dies r65_dies[] = {',
-        '        {.cs = {{.vendor = 0x89, .device = 0x880d, .size_log2 = 25}}}};',
+        '        {.cs = {{.size_log2 = 25, .any_id = 1}}}};',
         'const uint8_t fw89_sgold_types[] = {' + ', '.join(
             hex(SGOLD_ANY_TYPE if b.mobile_type is None else b.mobile_type) for b in boards) + '};',
         'const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {',

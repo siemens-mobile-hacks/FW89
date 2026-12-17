@@ -143,7 +143,7 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap
 }
 
 void hal_scu_reset(void) {
-	uint32_t busap = hal_boot_ebu_for(fw89_board())->reset_busap;
+	uint32_t busap = hal_boot_ebu_reset_busap();
 	uintptr_t last_record = 0;
 #ifdef FW89_RAMBOOT
 	if (fw89_board_is(FW89_PHONE_S68))
