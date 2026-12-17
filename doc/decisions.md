@@ -2835,6 +2835,20 @@ On S68, select the same Intel pair timings as S75 for the probed
 0089:880D and 0089:881C pair on installed boot. The single ST die and
 the RAM boot retain their existing profiles ([S68 evidence](hw/board-s68.md)).
 
+### D84 amendment, 2026-12-16, accept every board the stock accepts
+
+*Owner, 2026-12-16: "I want to support every board supported by stock on every supported
+phone."* What a board accepts comes from the phone's stock, read by a tool over the owner's
+dumps ([stock-analysis.md](stock-analysis.md)), not from one emulator profile or one handset.
+
+- **SGOLD:** the straps are read after the stock's pin setup on every build, flash and RAM boot.
+  A board matches on chip, flash, bootcore, the model at A0000210 and the mobile type
+  (`straps & 0x1F`) its stock requires; bits 5-7 (RF, band, step-up) vary between revisions and
+  are not compared. CX70's stock has no check, so any type is accepted with its model
+  ([hw/sgold-hwid.md](hw/sgold-hwid.md)). Replaces the exact strap byte per phone.
+- **Checked against the stocks:** `tools/re/stock_hwid.py --check` fails when boardgen's table
+  and a stock disagree; it runs as a host test when `FW89_STOCK_DUMPS` is set.
+
 ## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
 
 *Owner, 2026-12-12, on [S-audio-scripts](spikes/S-audio-scripts.md): "Let's do it with a plan to

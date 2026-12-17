@@ -9,20 +9,39 @@
 #include <board.h>
 #include <hal/board.h>
 
+#define CHIP_SGOLD    0x1A00u
 #define CHIP_SGOLD2  0x1B00u
 #define SGOLD2_HWID0 400u
+#define SGOLD_TYPE   0x1Fu
+
+/* An SGOLD board is the bootcore's model and the mobile type its stock requires
+ * (doc/hw/sgold-hwid.md facts 4-6): the RF, band and step-up straps don't take part. */
+static bool sgold_matches(const struct hal_board_facts *f, const struct fw89_board *board) {
+	if (!f->model[0] || strcmp(f->model, board->model) != 0)
+		return false;
+#ifdef FW89_SGOLD_ONLY
+	if (board < fw89_boards || board >= fw89_boards + FW89_IMAGE_BOARDS)
+		return false;
+	uint8_t type = fw89_sgold_types[board - fw89_boards];
+	return type == FW89_SGOLD_ANY_TYPE || (f->straps & SGOLD_TYPE) == type;
+#else
+	/* Only the S66 diagnostic of the shared 132x176 image (hal/src/boot/sgold.c). */
+	return (f->straps & SGOLD_TYPE) == 6;
+#endif
+}
 
 uint16_t hal_board_hwid(const struct hal_board_facts *f) {
 #ifdef FW89_SGOLD_ONLY
-	if (f->chip == 0x1A00) {
+	if (f->chip == CHIP_SGOLD) {
 		for (size_t i = 0; i < FW89_IMAGE_BOARDS; i++)
-			if (fw89_sgold_straps[i] == f->straps)
+			if (sgold_matches(f, &fw89_boards[i]))
 				return fw89_boards[i].hardware_id;
 		return 0;
 	}
 #elif defined(FW89_DIAG_132)
-	if (f->chip == 0x1A00 && f->straps == 0x46)
-		return 333;
+	if (f->chip == CHIP_SGOLD)
+		return f->model[0] && strcmp(f->model, "S66") == 0 && (f->straps & SGOLD_TYPE) == 6 ? 333
+		                                                                                   : 0;
 #endif
 	return f->chip == CHIP_SGOLD2 ? (uint16_t)(SGOLD2_HWID0 + f->straps) : 0;
 }
@@ -62,7 +81,7 @@ unsigned int hal_board_check(const struct hal_board_facts *f, const struct fw89_
 		       HAL_BOARD_WRONG_BOOTCORE;
 	if (!dies_match(f, board))
 		why |= HAL_BOARD_WRONG_FLASH;
-	if (hal_board_hwid(f) != board->hardware_id)
+	if (f->chip == CHIP_SGOLD ? !sgold_matches(f, board) : hal_board_hwid(f) != board->hardware_id)
 		why |= HAL_BOARD_WRONG_HWID;
 	if (strcmp(f->bootcore, board->bootcore) != 0 || !f->bootcore_version_found ||
 	    f->bootcore_version != board->bootcore_version)
@@ -147,13 +166,22 @@ size_t hal_board_facts_text(const struct hal_board_facts *f, char *buf, size_t s
 			put(&o, cs_names[cs]);
 			put_die(&o, &f->die[cs]);
 		}
+		if (f->model[0]) {
+			put(&o, ", model ");
+			put(&o, f->model);
+		}
 		put(&o, ", hwid ");
 		uint16_t hwid = hal_board_hwid(f);
 		if (hwid)
 			put_num(&o, hwid, 10, 1);
 		else {
 			put(&o, "straps ");
-			put_num(&o, f->straps, 16, 1);
+			put_num(&o, f->straps, 16, 2);
+			if (f->chip == CHIP_SGOLD) {
+				put(&o, " (raw ");
+				put_num(&o, f->straps_raw, 16, 2);
+				put(&o, ")");
+			}
 		}
 		put(&o, ", bootcore ");
 		put(&o, f->bootcore[0] ? f->bootcore : "?");

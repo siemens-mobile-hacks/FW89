@@ -38,13 +38,13 @@ bool hal_sk65_ru(void) {
 static const uint8_t straps[] = {GPIO_PIPESTAT0, GPIO_PIPESTAT1, GPIO_PIPESTAT2, GPIO_TRACEPKT0,
         GPIO_TRACEPKT1, GPIO_TRACEPKT2, GPIO_TRACEPKT3, GPIO_TRACEPKT4};
 
-#ifdef FW89_S66_RAM
 static void settle(void) {
 	uint32_t start = hal_stm_us();
 	while (hal_stm_us() - start < 4)
 		;
 }
 
+#ifdef FW89_S66_RAM
 static void put_byte(uint8_t n) {
 	static const char hex[] = "0123456789abcdef";
 	hal_usart0_putc(hex[n >> 4]);
@@ -52,83 +52,68 @@ static void put_byte(uint8_t n) {
 }
 #endif
 
+/* The stock's strap read on every SGOLD (doc/hw/sgold-hwid.md facts 2-3): each pin to input,
+ * manual, no pull, then two samples a few microseconds apart. The value out of reset differs. */
 const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 	const volatile uint8_t *model = (const volatile uint8_t *)0xA0000210;
-#ifdef FW89_S66_RAM
-	bool is_s66 = model[0] == 'S' && model[1] == '6' && model[2] == '6' && !model[3];
-#endif
-	uint8_t raw = 0;
+	uint8_t raw = 0, first = 0, second = 0;
+
 	for (unsigned i = 0; i < sizeof(straps); i++) {
 		uint32_t pin = GPIO_PIN(straps[i]);
 		if (pin & GPIO_DATA)
 			raw |= 1u << i;
-#ifdef FW89_S66_RAM
-		if (is_s66) {
-			GPIO_PIN(straps[i]) = pin | GPIO_ENAQ;
-			GPIO_PIN(straps[i]) = GPIO_PS_MANUAL;
-		}
-#endif
+		GPIO_PIN(straps[i]) = pin | GPIO_ENAQ;
+		GPIO_PIN(straps[i]) = GPIO_PS_MANUAL;
 	}
-	facts->straps = raw;
-#ifdef FW89_S66_RAM
-	if (is_s66) {
-		uint8_t first = 0, second = 0;
+	settle();
+	for (unsigned i = 0; i < sizeof(straps); i++) {
+		if (GPIO_PIN(straps[i]) & GPIO_DATA)
+			first |= 1u << i;
 		settle();
-		for (unsigned i = 0; i < sizeof(straps); i++) {
-			if (GPIO_PIN(straps[i]) & GPIO_DATA)
-				first |= 1u << i;
-			settle();
-			uint32_t pin = GPIO_PIN(straps[i]);
-			if (pin & GPIO_DATA)
-				second |= 1u << i;
-			GPIO_PIN(straps[i]) = pin | GPIO_ENAQ;
-		}
-		facts->straps = first;
-		hal_usart0_puts("S66 straps raw=");
-		put_byte(raw);
-		hal_usart0_puts(" input=");
-		put_byte(first);
-		hal_usart0_putc('/');
-		put_byte(second);
-		hal_usart0_puts(" expected=46\r\n");
-		hal_usart0_flush();
-		if (first != second)
-			return NULL;
+		uint32_t pin = GPIO_PIN(straps[i]);
+		if (pin & GPIO_DATA)
+			second |= 1u << i;
+		GPIO_PIN(straps[i]) = pin | GPIO_ENAQ;
 	}
-#ifndef FW89_SGOLD_ONLY
-	else {
-		hal_usart0_puts("S66 straps raw=");
-		put_byte(raw);
-		hal_usart0_puts(" model bytes=");
-		for (unsigned i = 0; i < 4; ++i)
-			put_byte(model[i]);
-		hal_usart0_puts(" expected=53363600\r\n");
-		hal_usart0_flush();
+	facts->straps = first;
+	facts->straps_raw = raw;
+	unsigned len = 0;
+	while (len < sizeof(facts->model) - 1 && model[len] >= ' ' && model[len] < 0x7F) {
+		facts->model[len] = (char)model[len];
+		len++;
 	}
+	facts->model[len] = 0;
+	if (len >= sizeof(facts->model) - 1 || model[len])
+		facts->model[0] = 0;
+#ifdef FW89_S66_RAM
+	hal_usart0_puts("SGOLD straps raw=");
+	put_byte(raw);
+	hal_usart0_puts(" input=");
+	put_byte(first);
+	hal_usart0_putc('/');
+	put_byte(second);
+	hal_usart0_puts(" model=");
+	hal_usart0_puts(facts->model[0] ? facts->model : "?");
+	hal_usart0_puts("\r\n");
+	hal_usart0_flush();
 #endif
-#endif
+	if (first != second)
+		return NULL;
 #ifdef FW89_SGOLD_ONLY
 	unsigned matches;
 	const struct fw89_board *detected =
 	        hal_board_match(facts, fw89_boards, FW89_IMAGE_BOARDS, &matches);
-	if (!detected || matches != 1 || fw89_sgold_straps[detected - fw89_boards] != facts->straps)
+	if (!detected)
 		return NULL;
 #else
 	const struct fw89_board *detected = &s66;
 	if (hal_board_check(facts, detected))
 		return NULL;
 #endif
-	for (unsigned i = 0; i < 8; i++) {
-		if (model[i] != (uint8_t)detected->model[i])
-			return NULL;
-		if (!model[i]) {
 #ifdef FW89_SK65
-			layout_ru = detected->phone == FW89_PHONE_SK65 && package_ru();
+	layout_ru = detected->phone == FW89_PHONE_SK65 && package_ru();
 #endif
-			return detected;
-		}
-	}
-	return NULL;
+	return detected;
 }
 
 #if !defined(FW89_RAMBOOT) || defined(FW89_S66_RAM_104)

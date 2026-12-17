@@ -99,10 +99,14 @@ class S66Shell(Base):
         self.assertEqual(table.count('.ram_size = 16777216u'), 3)
         self.assertIn('.device = 0x881c, .size_log2 = 25', table)
 
-    def test_ambiguous_r65(self):
+    def test_r65_mobile_type(self):
         with patch.dict(boardgen.R65, {'s65': (323, 0x46, 0x0200)}):
-            with self.assertRaisesRegex(bsp.BoardError, 'ambiguous R65'):
+            with self.assertRaisesRegex(bsp.BoardError, 'mobile type'):
                 boardgen.r65_files(self.dir, shell=True)
+        boardgen.r65_files(self.dir, shell=True)
+        table = (self.dir / 'board.c').read_text()
+        self.assertIn('fw89_sgold_types[] = {0x6, 0x6, 0x0, 0xff, 0x4, 0x9, 0xd, 0x1, 0x2, 0xf}',
+                      table)
 
     def test_wrong_profile(self):
         board, files = bsp.load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-s66')

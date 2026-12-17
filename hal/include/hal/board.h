@@ -20,7 +20,9 @@ struct hal_board_facts {
 	uint8_t chip_rev;  /* its CHREV field */
 	bool probed;       /* false: no board of the image has this chip, nothing else was read */
 	struct hal_boot_flash_id die[FW89_BOARD_FLASH_CS]; /* the ID probe on CS0, CS2, CS3 */
-	uint8_t straps;    /* HW_DET_MOB_TYPE4..1, MOB_TYPE1 as bit 0 */
+	uint8_t straps;    /* HW_DET_MOB_TYPE4..1, MOB_TYPE1 as bit 0; SGOLD: all eight */
+	uint8_t straps_raw; /* SGOLD: the pins before the stock's setup, for the report only */
+	char model[9];     /* SGOLD: the bootcore's model at A0000210, "" if none */
 	char bootcore[9];  /* the bootcore's name, "" if none was found */
 	uint16_t bootcore_version;
 	bool bootcore_version_found;
