@@ -153,6 +153,38 @@ A null offset means the complete marker was absent. If `capacityReached`
 is true the capture may be truncated. The smaller transfer also changes
 the host write length, so a clean run cannot exclude a size-specific issue.
 
+### FT232 receive lengths and numbered blocks
+
+At 230400 baud in FIFO mode the S66 counted the following lengths
+in the eight 126976-byte window trials. All offsets are zero-based.
+
+| Trials | Received bytes | Extra bytes | Marker offset |
+| --- | ---: | ---: | ---: |
+| 1, 6, 7, 8 | 126976 | 0 | 126960 |
+| 2, 3, 5 | 127040 | 64 | 127024 |
+| 4 | 127104 | 128 | 127088 |
+
+All eight CRC32 values matched an FF prefix followed by the intact
+marker at the reported offset. No capture reached capacity or reported
+framing errors or overruns. The 64-byte increments suggest checking for
+repeated blocks. The uniform prefix cannot identify duplicated data
+or distinguish the host, adapter and receiver.
+
+```sh
+node FW89-hw/uart-probe/probe.mjs --board s66 --keyed -d /dev/ttyUSB2 \
+  --speed 230400 --mode fifo --patterns ff-blocks,ff-window \
+  --size 126976 --repeat 6 2>&1 | tee s66-uart-blocks-ft232.log
+```
+
+The numbered variant puts a zero-based little-endian index into the first
+two bytes of each 64-byte block. It retains the end marker. On mismatch
+the host checks each aligned block against the original bytes. A positive
+`blocks.repeats` with `unknown: 0` and `completeInOrder: true` means
+removing the exact repeats restores the original stream. The first 12
+exceptions show received byte offset, next expected index and observed
+index. An unaligned insertion can prevent subsequent block matches.
+The unnumbered control tests whether interrupting FF runs changes the result.
+
 ## Comparisons
 
 1. Run the first command on S75 with the same cable, host port, speed

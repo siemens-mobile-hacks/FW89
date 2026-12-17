@@ -39,6 +39,12 @@ function pattern(name, size, file) {
         return data.subarray(0, size);
     }
     if (name === 'ff-no-xor') return Buffer.alloc(size, 0xff);
+    if (name === 'ff-blocks') {
+        assert(size % 64 === 0 && size < limit, 'ff-blocks requires --size a multiple of 64 below 131072');
+        const data = pattern('ff-marked', size, file);
+        for (let i = 0; i < size; i += 64) data.writeUInt16LE(i / 64, i);
+        return data;
+    }
     if (name === 'ff-window') {
         assert(size >= 16 && size < limit, 'ff-window requires --size between 16 and 131071');
         return pattern('ff-marked', size, file);
@@ -79,9 +85,27 @@ function differences(tx, rx) {
     }
     return { mismatches, examples };
 }
+// Compare all 64 bytes before counting a block as a repeat.
+function inspectBlocks(data, rx) {
+    let next = 0, repeats = 0, unknown = 0;
+    const exceptions = [];
+    for (let i = 0; i < rx.length; i += 64) {
+        const block = rx.subarray(i, i + 64);
+        const id = block.length === 64 ? block.readUInt16LE() : null;
+        const exact = id !== null && block.equals(data.subarray(id * 64, id * 64 + 64));
+        if (exact && id === next) {
+            next++;
+            continue;
+        }
+        if (exact && id < next) repeats++;
+        else unknown++;
+        if (exceptions.length < 12) exceptions.push({ offset: i, next, id, exact });
+    }
+    return { repeats, unknown, completeInOrder: next * 64 === data.length, exceptions };
+}
 async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
     const tx = Buffer.concat([data, Buffer.from([xor(data)])]);
-    const windowed = name === 'ff-window';
+    const windowed = name === 'ff-window' || name === 'ff-blocks';
     const omit = windowed || name === 'ff-no-xor';
     const capacity = windowed ? limit : data.length;
     const reference = omit ? data : tx;
@@ -132,7 +156,8 @@ async function trial(port, seq, name, data, burst, gap, mode, speed, fault) {
         if (windowed) {
             const at = rx.indexOf(data.subarray(-16));
             result.markerOffset = at < 0 ? null : at;
-            result.firstNonFF = rx.findIndex(b => b !== 0xff);
+            if (name === 'ff-blocks') result.blocks = inspectBlocks(data, rx);
+            else result.firstNonFF = rx.findIndex(b => b !== 0xff);
             result.last32 = rx.subarray(-32).toString('hex');
         }
     }
