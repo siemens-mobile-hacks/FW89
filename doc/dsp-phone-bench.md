@@ -141,6 +141,89 @@ example, S75 MP3 44.1 kHz video with the worker gained 6.84 UI fps while
 JPEG throughput fell from 0.75 to 0.60/s. Treat small changes cautiously,
 especially the single video pairs. These measurements are emulator data.
 
+## EL71 handset results, 16 December 2026
+
+The handset reports `dsp001.txt` (quick, 12 cases) and `dsp002.txt`
+(Helix, 50 cases) came from build `2d42149+`, governor enabled, volume 4.
+Every case started and ended at 208 MHz. Both suites finished with rc=0.
+Across 37 audio plays and 21 video plays the counters recorded zero
+underruns, starvation events, decoder errors or DSP fallbacks. The other
+four cases were idle controls. Both standalone Pictures runs delivered
+20.95 JPEG/s. The logs establish completion and timing. They contain
+no analog capture or listener assessment.
+
+### Which decoder leaves more ARM time?
+
+The Helix suite compares two ARM decoders at the same output rate.
+The tables show PacketVideo → Helix. Audio values are medians of two
+runs per mode per load. Busy time measures whole-phone CPU use without
+the worker. JPEG throughput comes from separate concurrent plays.
+
+| Audio | ARM busy ms/s | Concurrent JPEG/s | Change in JPEG/s |
+|---|---:|---:|---:|
+| AAC 16 kHz mono | 203.58 → 181.59 | 15.84 → 16.31 | +3.0% |
+| MP3 16 kHz mono | 208.32 → 200.39 | 16.08 → 15.76 | −2.0% |
+| AAC 44.1 kHz stereo | 350.94 → 314.31 | 13.05 → 13.73 | +5.2% |
+| MP3 44.1 kHz stereo | 347.41 → 345.74 | 13.15 → 13.47 | +2.4% |
+
+AAC stereo is the strongest candidate. Both Helix busy measurements
+(309.62 and 319.01 ms/s) beat both PacketVideo measurements (346.84 and
+355.04). Both Helix worker rates also exceeded both control rates. That
+saves about 3.66 percentage points of total ARM capacity. For MP3 stereo
+the busy measurements overlap and the worker gain is about one additional
+JPEG per play. Confirm with longer music before changing defaults.
+
+### Video remains CPU limited
+
+Each cell in the first two columns of results is UI frames per second
+for the same 320×240 MPEG-4 Part 2 source at 25 fps. Each comparison has
+one play per mode, always PacketVideo first. The final column counts JPEGs
+completed during each whole worker case, so a change of one is small.
+
+| Video soundtrack | Without worker | With worker | JPEG count |
+|---|---:|---:|---:|
+| AAC 16 kHz | 13.27 → 15.51 | 12.92 → 15.38 | 6 → 7 |
+| MP3 16 kHz | 12.51 → 14.85 | 12.44 → 13.00 | 6 → 6 |
+| AAC 44.1 kHz | 9.88 → 11.06 | 9.89 → 9.54 | 2 → 2 |
+| MP3 44.1 kHz | 10.24 → 9.89 | 9.73 → 9.48 | 2 → 3 |
+
+Without the worker the ARM was 96.9–99.0% busy. Helix AAC 16 kHz raised
+UI frames from 160 to 187, reduced late frames from 50 to 32 and reduced
+dropped frames from 43 to 29. Even this fastest run delivered only 62%
+of the source frame rate. For MP3 stereo the emulator predicted a gain
+from 18.12 to 23.32 fps. The phone delivered four fewer UI frames with
+Helix (123 → 119). Use handset measurements for decoder choices. These
+clips do not exercise the separate S75 H.263 artifact report.
+
+### DSP command costs on the phone
+
+The quick run covers just 16 kHz mono AAC. Its audio comparison keeps
+DSP FIR interpolation active on both sides and adds DSP pre-rotation.
+The live DSP path recorded 31 rotations and the offline PCM hashes
+matched. ARM busy time increased from 208.76 to 217.07 ms/s and worker
+throughput fell from 16.79 to 16.37 JPEG/s. With one pair and variation
+between runs, this gives no evidence of a capacity gain.
+
+The quick video comparison instead keeps audio decoding on ARM and
+moves FIR interpolation to the DSP. Busy time fell from 988.49 to
+979.22 ms/s. UI throughput rose from 12.61 to 12.77 fps (152 → 154
+frames) and the worker completed five JPEGs instead of three.
+
+Both traces reported zero acknowledgement spins, slot retries, missed
+chains, timeouts and DSP errors. The audio trace recorded 151 command
+56 interrupts. The video trace recorded 7,971 command 57 interrupts
+including 6,951 chained submissions. The 1,020 video FIR groups spent
+1,365 ms in semaphore waits in aggregate. The longest delay from final
+interrupt to caller resumption was 114.7 ms, compared with 1.2 ms for
+audio-only FIR. This suggests measuring scheduling delays under video
+load. A sleeping caller can leave the ARM available to other threads.
+These elapsed times overlap and cannot be added to CPU busy time.
+
+Run `dsp-bench all` on the same phone with unchanged settings to cover
+MP3 DSP synthesis and the 44.1 kHz DSP paths. Neither is exercised by
+the two reports above. Repeat `dsp-bench helix-video` to check the
+single-pair video results.
+
 ## What is being compared?
 
 All four videos share one MPEG-4 Part 2 stream at 320 × 240, 25 fps.
