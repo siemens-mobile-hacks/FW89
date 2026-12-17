@@ -10,6 +10,7 @@
 #include "dsp_aac_code.h"
 #include "dsp_fir_code.h"
 #include "dsp_internal.h"
+#include "dsp_profile.h"
 
 #define SHARED (FW89_DSP_FIR_SHARED - HAL_DSP_SHARED_DSP)
 #define OUT (FW89_DSP_FIR_OUT - HAL_DSP_SHARED_DSP)
@@ -62,7 +63,8 @@ static int prepare(const int16_t *taps, unsigned phases, uint32_t epoch) {
 		return -ENOTSUP;
 	const uint16_t params[] = {SHARED, FW89_DSP_FIR_COEFF, words};
 	fir.phases = 0;
-	hal_dsp_shared_write(SHARED, (const uint16_t *)taps, words);
+	DSP_TRANSFER(
+	        DSP_CMD_WRITE_DSP, false, hal_dsp_shared_write(SHARED, (const uint16_t *)taps, words));
 	int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
 	dsp_staging_leave();
 	if (ret == 0) {
@@ -94,10 +96,12 @@ static int slice(const int16_t *in, unsigned n, int16_t *out, unsigned stride) {
 	}
 	if (!available(fir.epoch) || !dsp_staging_enter())
 		return -ENOTSUP;
-	hal_dsp_shared_write(SHARED + offset, (const uint16_t *)in, n + TAPS - 1);
+	DSP_TRANSFER(DSP_CMD_FIR, false,
+	        hal_dsp_shared_write(SHARED + offset, (const uint16_t *)in, n + TAPS - 1));
 	int ret = dsp_codec_group(DSP_CMD_FIR, params, 4, count);
 	if (!ret)
-		hal_dsp_shared_read_stride(OUT, (uint16_t *)out, samples, stride);
+		DSP_TRANSFER(DSP_CMD_FIR, true,
+		        hal_dsp_shared_read_stride(OUT, (uint16_t *)out, samples, stride));
 	dsp_staging_leave();
 	if (ret < 0)
 		return ret;

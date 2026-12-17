@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <platform/audio_route.h>
 
@@ -30,6 +31,15 @@ enum dsp_pipe {
 	DSP_PIPE_CONFIG = 1,   /* threads only: configuration and FW89's own DSP clients (FLAC, MIDI) */
 	DSP_PIPE_PCM = 2,      /* PCM configuration (threads) and layer 1's cipher key (interrupt) */
 };
+
+#ifdef CONFIG_DEBUG_FEATURES
+/* Optional STM timing of configuration-pipe commands 32–35 and 53–59.
+ * One controller calls start (also resets), stop, then print. Thread only.
+ * Times include preemption. Run and compare a control without start. */
+void dsp_profile_start(void);
+void dsp_profile_stop(void);
+void dsp_profile_print(FILE *out);
+#endif
 
 struct dsp_pipe_stats {
 	uint32_t sent;

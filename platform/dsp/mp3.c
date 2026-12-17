@@ -10,6 +10,7 @@
 
 #include "dsp_fir_code.h"
 #include "dsp_internal.h"
+#include "dsp_profile.h"
 #include "dsp_mp3_code.h"
 #include "dsp_mp3_dct.h"
 #include "mp3_window.h"
@@ -79,7 +80,7 @@ static int send_words(uint16_t base, uint16_t n) {
 static int upload_table(uint16_t base, const uint16_t *src, unsigned words) {
 	if (!available(mp3.epoch) || !dsp_staging_enter())
 		return -ENOTSUP;
-	hal_dsp_shared_write(SHARED, src, words);
+	DSP_TRANSFER(DSP_CMD_WRITE_DSP, false, hal_dsp_shared_write(SHARED, src, words));
 	return send_words(base, words);
 }
 
@@ -104,8 +105,9 @@ static int upload_history(uint16_t base, const int32_t *blocks) {
 			if (!available(mp3.epoch) || !dsp_staging_enter())
 				return -ENOTSUP;
 			for (unsigned i = 0; i < n; i++)
-				hal_dsp_shared_write_s32(
-				        SHARED + i * BLOCK_WORDS, blocks + (slot + 2 * i - 18) * SAMPLES, SAMPLES);
+				DSP_TRANSFER(DSP_CMD_WRITE_DSP, false,
+				        hal_dsp_shared_write_s32(SHARED + i * BLOCK_WORDS,
+				                blocks + (slot + 2 * i - 18) * SAMPLES, SAMPLES));
 			int ret = send_words(row(base, slot), n * BLOCK_WORDS);
 			if (ret < 0)
 				return ret;
@@ -149,7 +151,8 @@ static int transform(uint16_t base, const int32_t *blocks, bool warm) {
 		}
 		if (!available(mp3.epoch) || !dsp_staging_enter())
 			return -ENOTSUP;
-		hal_dsp_shared_transpose6(SHARED, blocks + 17 - first, 18);
+		DSP_TRANSFER(
+		        DSP_CMD_MP3_DCT, false, hal_dsp_shared_transpose6(SHARED, blocks + 17 - first, 18));
 		int ret = group(DSP_CMD_MP3_DCT, params, WIDTH, 2);
 		dsp_staging_leave();
 		if (ret < 0)
@@ -240,8 +243,10 @@ static int run(uint16_t base, int16_t *pcm, int channels) {
 			return -ENOTSUP;
 		int ret = group(DSP_CMD_MP3_WINDOW, params, 6, slots / 2);
 		if (!ret)
-			hal_dsp_shared_read_stride(SHARED, (uint16_t *)(pcm + first * SAMPLES * channels),
-			        slots * SAMPLES, channels);
+			DSP_TRANSFER(DSP_CMD_MP3_WINDOW, true,
+			        hal_dsp_shared_read_stride(SHARED,
+			                (uint16_t *)(pcm + first * SAMPLES * channels), slots * SAMPLES,
+			                channels));
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;

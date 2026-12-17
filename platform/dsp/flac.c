@@ -30,6 +30,7 @@
 
 #include "dsp_flac_code.h"
 #include "dsp_internal.h"
+#include "dsp_profile.h"
 
 /* Shared RAM between the boot records and the PCM buffer (doc/hw/dsp-memory-map.md facts 13-17):
  * OUT (a group's PCM) and IN (staging for WRITE_DSP and WRITE_PROG) share it. Read the PCM
@@ -99,9 +100,8 @@ int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n) {
 
 		if (!dsp_staging_enter())
 			return -EBUSY;
-		hal_dsp_shared_write(IN, data + done, chunk);
-		int ret = dsp_pipe_command(
-		        DSP_PIPE_CONFIG, DSP_CMD_WRITE_PROG, params, 3, NULL, 0, NULL);
+		DSP_TRANSFER(DSP_CMD_WRITE_PROG, false, hal_dsp_shared_write(IN, data + done, chunk));
+		int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_PROG, params, 3, NULL, 0, NULL);
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
@@ -224,7 +224,7 @@ static int send_frame(const struct dsp_flac_frame *f, uint32_t *sent) {
 
 		if (!dsp_staging_enter())
 			return -ENOTSUP;
-		stage(f, at, n);
+		DSP_TRANSFER(DSP_CMD_WRITE_DSP, false, stage(f, at, n));
 		const uint16_t params[] = {IN, (uint16_t)(FW89_DSP_FLAC_FRAME + at), (uint16_t)n};
 		int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
 		dsp_staging_leave();
@@ -266,7 +266,7 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
 		if (!dsp_staging_enter())
 			return -ENOTSUP;
 		if (n)
-			stage(f, sent, n);
+			DSP_TRANSFER(DSP_CMD_FLAC_RUN, false, stage(f, sent, n));
 		sent += n;
 		const uint16_t params[] = {SLICE, (uint16_t)n, sent == total};
 		while (hal_sem_timedwait(&dsp_codec_done, 0))
@@ -285,8 +285,9 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
 		                              reply[1] * f->channels > OUT_WORDS))
 			ret = -EIO;
 		if (ret == 0)
-			hal_dsp_shared_read(OUT, (uint16_t *)(void *)(pcm + got * f->channels),
-			        (size_t)reply[1] * f->channels);
+			DSP_TRANSFER(DSP_CMD_FLAC_RUN, true,
+			        hal_dsp_shared_read(OUT, (uint16_t *)(void *)(pcm + got * f->channels),
+			                (size_t)reply[1] * f->channels));
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;

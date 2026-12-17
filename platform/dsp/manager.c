@@ -22,6 +22,7 @@
 #include <platform/dsp.h>
 
 #include "dsp_internal.h"
+#include "dsp_profile.h"
 #include "stream.h"
 
 #if __has_include(<fw89_dsp_stream.h>)
@@ -98,7 +99,7 @@ static bool slot_claim(enum dsp_pipe pipe, uint8_t owner) {
 }
 
 /* Waits for the slot as a thread, pipe_lock held. */
-static int slot_wait(enum dsp_pipe pipe) {
+static int slot_wait(enum dsp_pipe pipe, uint32_t *retries) {
 	uint64_t start = hal_time_us();
 
 	for (;;) {
@@ -110,6 +111,8 @@ static int slot_wait(enum dsp_pipe pipe) {
 			return 0;
 		if (hal_time_us() - start > PIPE_TIMEOUT_US)
 			return -ETIMEDOUT;
+		if (retries)
+			(*retries)++;
 		hal_udelay(50);
 	}
 }
@@ -127,6 +130,11 @@ struct codec_group {
 };
 
 static struct codec_group *volatile active_group;
+#ifdef CONFIG_DEBUG_FEATURES
+/* Like active_group, valid only from publishing the request until the
+ * thread withdraws it with IRQs masked, even if the semaphore timed out. */
+static struct dsp_probe *volatile active_probe;
+#endif
 
 /* done: a semaphore the command's handler posts at its end (FW89's long commands); the caller
  * sleeps on it before it polls the flag. */
@@ -138,9 +146,34 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	uint64_t start;
 	int ret = 0;
 
+	uint32_t *retries = NULL;
+#ifdef CONFIG_DEBUG_FEATURES
+	struct dsp_probe sample, *probe = NULL;
+	unsigned epoch = dsp_profile_epoch;
+	if ((epoch & 1) && pipe == DSP_PIPE_CONFIG) {
+		probe = &sample;
+		sample = (struct dsp_probe){.epoch = epoch, .begin = hal_stm_us()};
+		retries = &sample.retries;
+	}
+#endif
 	hal_mutex_lock(&dsp.pipe_lock[pipe]);
-	if ((ret = slot_wait(pipe)) < 0) {
+#ifdef CONFIG_DEBUG_FEATURES
+	if (probe)
+		probe->locked = hal_stm_us();
+#endif
+	ret = slot_wait(pipe, retries);
+#ifdef CONFIG_DEBUG_FEATURES
+	if (probe)
+		probe->claimed = hal_stm_us();
+#endif
+	if (ret < 0) {
 		st->timeouts++;
+#ifdef CONFIG_DEBUG_FEATURES
+		if (probe) {
+			probe->submitted = probe->claimed;
+			dsp_profile_command(id, probe, false, ret);
+		}
+#endif
 		hal_mutex_unlock(&dsp.pipe_lock[pipe]);
 		return ret;
 	}
@@ -155,15 +188,35 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 		group->sent_us = (uint32_t)start;
 		active_group = group;
 	}
+#ifdef CONFIG_DEBUG_FEATURES
+	if (probe && done)
+		active_probe = probe;
+#endif
 	hal_dsp_flags_set(flag);
 	hal_dsp_signal(flag);
 	hal_irq_restore(irq);
-	if (done)
-		hal_sem_timedwait(done, PIPE_TIMEOUT_US / 1000u);
-	if (group) {
+#ifdef CONFIG_DEBUG_FEATURES
+	if (probe)
+		probe->submitted = hal_stm_us();
+#endif
+	bool arrived = !done || hal_sem_timedwait(done, PIPE_TIMEOUT_US / 1000u);
+	bool withdraw = group != NULL;
+#ifdef CONFIG_DEBUG_FEATURES
+	if (probe) {
+		probe->awake = hal_stm_us();
+		probe->sem_timeout = !arrived;
+		withdraw |= done != NULL;
+	}
+#else
+	(void)arrived;
+#endif
+	if (withdraw) {
 		/* Also withdraw on timeout, before the caller releases its stack. */
 		irq = hal_irq_save();
 		active_group = NULL;
+#ifdef CONFIG_DEBUG_FEATURES
+		active_probe = NULL;
+#endif
 		hal_irq_restore(irq);
 	}
 	/* A preempted decoder may wake more than one timeout after the
@@ -171,13 +224,23 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	 * Only time out the outstanding command. Keep whole-group stats. */
 	uint32_t sent = group ? group->sent_us : (uint32_t)start;
 	while (hal_dsp_flags() & flag) {
+#ifdef CONFIG_DEBUG_FEATURES
+		if (probe)
+			probe->loops++;
+#endif
 		if (hal_stm_us() - sent > PIPE_TIMEOUT_US && (hal_dsp_flags() & flag)) {
 			hal_dsp_flags_clear(flag);
 			st->timeouts++;
 			ret = -ETIMEDOUT;
-			goto out;
+			break;
 		}
 	}
+#ifdef CONFIG_DEBUG_FEATURES
+	if (probe)
+		probe->ack = hal_stm_us();
+#endif
+	if (ret < 0)
+		goto out;
 	uint32_t us = (uint32_t)(hal_time_us() - start);
 	if (us > st->max_us)
 		st->max_us = us;
@@ -192,6 +255,10 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	if (out)
 		hal_dsp_shared_read(base + 1, out, n_out);
 out:
+#ifdef CONFIG_DEBUG_FEATURES
+	if (probe)
+		dsp_profile_command(id, probe, done != NULL, ret);
+#endif
 	dsp.slot[pipe] = SLOT_FREE;
 	hal_mutex_unlock(&dsp.pipe_lock[pipe]);
 	return ret;
@@ -330,18 +397,34 @@ bool dsp_codec_next(void) {
 	const uint16_t flag = 1u << pipe;
 	const unsigned base = pipe_base[pipe];
 
-	if (!g || !g->left || staging.claims || xram.claims || (hal_dsp_flags() & flag))
+#ifdef CONFIG_DEBUG_FEATURES
+	struct dsp_probe *probe = active_probe;
+	if (probe) {
+		probe->last_irq = hal_stm_us();
+		probe->irqs++;
+	}
+#endif
+	if (!g || !g->left)
 		return false;
-	if (hal_dsp_shared_get(base) != (uint16_t)-g->id)
+	if (staging.claims || xram.claims || (hal_dsp_flags() & flag) ||
+	        hal_dsp_shared_get(base) != (uint16_t)-g->id) {
+#ifdef CONFIG_DEBUG_FEATURES
+		if (probe)
+			probe->miss++;
+#endif
 		return false;
-	if (g->id == DSP_CMD_FLAC_RUN &&
-	        !dsp_flac_continue(base, g->channels, g->next[2] & 1))
+	}
+	if (g->id == DSP_CMD_FLAC_RUN && !dsp_flac_continue(base, g->channels, g->next[2] & 1))
 		return false;
 	hal_dsp_shared_set(base, g->id);
 	hal_dsp_shared_write(base + 1, g->next, g->width);
 	if (g->id != DSP_CMD_FLAC_RUN)
 		g->next += g->width;
 	g->left--;
+#ifdef CONFIG_DEBUG_FEATURES
+	if (probe)
+		probe->chain++;
+#endif
 	dsp.stats[pipe].sent++;
 	g->sent_us = hal_stm_us();
 	hal_dsp_flags_set(flag);
@@ -429,10 +512,10 @@ static int mem_transfer(uint16_t id, uint16_t address, uint16_t *words, size_t n
 		const uint16_t params[] = {write ? STAGING : at, write ? at : STAGING, chunk};
 
 		if (write)
-			hal_dsp_shared_write(STAGING, words + done, chunk);
+			DSP_TRANSFER(id, false, hal_dsp_shared_write(STAGING, words + done, chunk));
 		ret = dsp_command(DSP_PIPE_CONFIG, id, params, 3);
 		if (ret == 0 && !write)
-			hal_dsp_shared_read(STAGING, words + done, chunk);
+			DSP_TRANSFER(id, true, hal_dsp_shared_read(STAGING, words + done, chunk));
 		done += chunk;
 	}
 	hal_mutex_unlock(&mem_lock);

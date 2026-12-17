@@ -10,6 +10,7 @@
 
 #include "dsp_aac_code.h"
 #include "dsp_internal.h"
+#include "dsp_profile.h"
 #include "dsp_flac_code.h"
 
 #define SHARED (FW89_DSP_AAC_SHARED - HAL_DSP_SHARED_DSP)
@@ -97,7 +98,8 @@ static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int
 			memmove(aac.words + 2 * n, aac.words + 2 * PAIRS, n * sizeof(*twiddle));
 		if (!dsp_staging_enter())
 			return -ENOTSUP;
-		hal_dsp_shared_write(SHARED, (const uint16_t *)(const void *)aac.words, 6 * n);
+		DSP_TRANSFER(DSP_CMD_AAC_ROTATE, false,
+		        hal_dsp_shared_write(SHARED, (const uint16_t *)(const void *)aac.words, 6 * n));
 		while (hal_sem_timedwait(&dsp_codec_done, 0))
 			; /* Drain a late completion after a timeout. */
 		uint64_t start = hal_time_us();
@@ -108,7 +110,8 @@ static int rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int
 		if (us > aac.stats.max_slice_us)
 			aac.stats.max_slice_us = us;
 		if (!ret)
-			hal_dsp_shared_read(SHARED, (uint16_t *)(void *)aac.words, 4 * n);
+			DSP_TRANSFER(DSP_CMD_AAC_ROTATE, true,
+			        hal_dsp_shared_read(SHARED, (uint16_t *)(void *)aac.words, 4 * n));
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
@@ -143,19 +146,24 @@ static int fft_slice(const int32_t *data, const int32_t *twiddle, int32_t *out, 
 	 * coefficients. The other stages use contiguous 64-point blocks. */
 	if (selector) {
 		for (unsigned leg = 0; leg < 4; leg++)
-			hal_dsp_shared_write_s32(SHARED + 64 * leg, data + 128 * leg, 32);
-		hal_dsp_shared_write_s32(SHARED + 256, twiddle, selector == 1 ? 45 : 48);
+			DSP_TRANSFER(DSP_CMD_AAC_FFT, false,
+			        hal_dsp_shared_write_s32(SHARED + 64 * leg, data + 128 * leg, 32));
+		DSP_TRANSFER(DSP_CMD_AAC_FFT, false,
+		        hal_dsp_shared_write_s32(SHARED + 256, twiddle, selector == 1 ? 45 : 48));
 	} else {
-		hal_dsp_shared_write_s32(SHARED, data, 128);
-		hal_dsp_shared_write_s32(SHARED + 256, twiddle, 54);
+		DSP_TRANSFER(DSP_CMD_AAC_FFT, false, hal_dsp_shared_write_s32(SHARED, data, 128));
+		DSP_TRANSFER(DSP_CMD_AAC_FFT, false, hal_dsp_shared_write_s32(SHARED + 256, twiddle, 54));
 	}
 	const uint16_t params[] = {exponent, selector};
 	int ret = fft_command(params, 2);
 	if (!ret && selector) {
 		for (unsigned leg = 0; leg < 4; leg++)
-			hal_dsp_shared_read(SHARED + 64 * leg, (uint16_t *)(void *)(out + 128 * leg), 64);
+			DSP_TRANSFER(DSP_CMD_AAC_FFT, true,
+			        hal_dsp_shared_read(
+			                SHARED + 64 * leg, (uint16_t *)(void *)(out + 128 * leg), 64));
 	} else if (!ret) {
-		hal_dsp_shared_read(SHARED, (uint16_t *)(void *)out, 256);
+		DSP_TRANSFER(
+		        DSP_CMD_AAC_FFT, true, hal_dsp_shared_read(SHARED, (uint16_t *)(void *)out, 256));
 	}
 	dsp_staging_leave();
 	return ret;
@@ -183,12 +191,15 @@ static int split(const int32_t *data, const int32_t *twiddle, int32_t *out, int 
 			}
 			if (!dsp_staging_enter())
 				return -ENOTSUP;
-			hal_dsp_shared_write(SHARED, (const uint16_t *)(const void *)aac.words, 8 * n);
-			hal_dsp_shared_write_s32(SHARED + 320, twiddle + j - 1, n);
+			DSP_TRANSFER(DSP_CMD_AAC_FFT, false,
+			        hal_dsp_shared_write(SHARED, (const uint16_t *)(const void *)aac.words, 8 * n));
+			DSP_TRANSFER(DSP_CMD_AAC_FFT, false,
+			        hal_dsp_shared_write_s32(SHARED + 320, twiddle + j - 1, n));
 			const uint16_t params[] = {exponent, 3, branch, n};
 			int ret = fft_command(params, 4);
 			if (!ret)
-				hal_dsp_shared_read(SHARED, (uint16_t *)(void *)aac.words, 8 * n);
+				DSP_TRANSFER(DSP_CMD_AAC_FFT, true,
+				        hal_dsp_shared_read(SHARED, (uint16_t *)(void *)aac.words, 8 * n));
 			dsp_staging_leave();
 			if (ret)
 				return ret;
