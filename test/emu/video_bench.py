@@ -289,6 +289,11 @@ def main():
         if not video_test.start(name, a.board, flash, card):
             print(f'FAIL {a.board}: video-bench: no boot or no card')
             return 1
+        boot = (ROOT / 'build/run' / name / 'serial.log').read_text(errors='replace')
+        if 'dsp: booted' not in boot:
+            print(f'FAIL {a.board}: video-bench: the DSP did not start (built without '
+                  f'FW89_FULLFLASH_{a.board.upper()}?), so nothing would play sound')
+            return 1
         if yuv:
             v.run.cmd(f'gfx-proto yuv {yuv}', r'gfx-proto: [^\n]*\n', 10)
         for n in names:
