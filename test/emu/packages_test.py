@@ -19,7 +19,8 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
 Second, a new core: the flash is made again with counter.elf, shout.pkg89 and hot.elf put in by
 the kit's tool linked against another core (every export moved, another core id), as a core
 update leaves them. The phone relinks them on its first start (each runs) and Settings → Apps
-uninstalls counter. No assertion and no unclaimed fault in any boot; each boot's serial log is
+uninstalls counter. Last the kit's packages for this core, in flash the phone writes only with
+the flasher on the EL71: the terminal uninstalls them (tombstones). No assertion and no unclaimed fault in any boot; each boot's serial log is
 kept as build/check/packages-<board>/serial-{first,cut,new-core}.log.
 
   test/emu/packages_test.py --board el71|s75 [--name NAME] [--no-build]
@@ -276,6 +277,24 @@ def main():
             clean(begin, 'new core')
         finally:
             stop('new-core')
+
+        # --- The kit's packages for this core: uninstalled from flash the phone doesn't write ---
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+                '--no-samples', '--out', flash, '--package', pkgs['counter.elf'],
+                '--package', pkgs['shout.pkg89']]).returncode != 0:
+            sys.exit(f'FAIL {board}: packages: the flash with packages failed')
+        begin = 0
+        try:
+            boot(flash, 'kit packages')
+            check(term('uninstall counter', r'terminal\| counter uninstalled'),
+                  'the terminal uninstalls a package the kit put in (a tombstone)')
+            check(term('uninstall shout', r'terminal\| shout uninstalled'),
+                  'and shout, with its bundle')
+            check(not term('packages', r'terminal\| (counter|shout|textutil) ', 5),
+                  'none of them is left')
+            clean(begin, 'kit packages')
+        finally:
+            stop('kit')
     finally:
         shutil.rmtree(data, ignore_errors=True)
 

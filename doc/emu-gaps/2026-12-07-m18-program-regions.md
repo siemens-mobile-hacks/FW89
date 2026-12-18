@@ -3,7 +3,8 @@
 - Phone(s): el71 (any board with an M58PR or Intel M18 part: 0020:8819, 0089:887E, 0089:88B0)
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
-- Found by: spike S-lfs-block-size
+- Found by: spike S-lfs-block-size; again by the apps store (D115) on the owner's EL71,
+  2026-12-18
 - Status: open
 
 ## What happens
@@ -44,6 +45,19 @@ The stock EL71 firmware keeps to these rules on its own flash: see
 (the stock trace replayed against them), and node-sie-ffs's description of the ELKA file system
 (records up to 512 bytes in control-mode file index slots of which 16 of every 32 bytes hold
 data, larger ones in 1 KiB data-area units).
+
+Owner's EL71 (0089:887E), 2026-12-18, FW89 `9c74ef9b` with packages preinstalled by the kit:
+all four packages ran, and uninstalling any of them failed. The phone's log:
+
+```
+apps: program at a1002200: programming region violation
+store: Can't do it for shout: programming at a1002000 failed (-5)
+```
+
+The uninstall wrote a tombstone record: its 256-byte header at a1002000, then its body at
+a1002200 in the same 1 KiB region, a second program into a region already in object mode. The
+emulator completed the same uninstall (`test/emu/packages_test.py`). The store's layout now keeps
+the rules by construction, and its host harness models them (D115).
 
 ## Minimal reproducer
 

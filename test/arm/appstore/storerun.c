@@ -17,9 +17,13 @@
  * Built for the host (STORERUN_HOST) with ASan, imports resolve to made-up addresses and nothing
  * runs. --cut N is a power cut: the store's write after N complete ones is half done, the image
  * is saved as the flash would be, and the program exits 77. Programming that would set a bit is
- * an error (NOR clears bits only).
+ * an error (NOR clears bits only), and so is a program the EL71's chip refuses (program regions,
+ * doc/hw/nor-flash.md fact 16), split as hal_cfi_program splits it: at its 1 KiB write buffer,
+ * a range that already holds data in single words. A region's mode is read from its contents:
+ * B-half data, object mode; A-half data only, control mode.
  */
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,6 +86,42 @@ static const uint8_t *map(void *ctx, uint32_t addr) {
 	return ptr(addr);
 }
 
+#define REGION 1024u
+
+static bool b_half(uint32_t addr) {
+	return addr & 16u;
+}
+
+/* The program region rules for one buffer of hal_cfi_program: [addr, addr + n) in one region. */
+static void m18_check(uint32_t addr, const uint8_t *src, size_t n) {
+	uint32_t region = addr & ~(REGION - 1u);
+	const uint8_t *r = ptr(region);
+	bool object = false, used = false, holds = false;
+	for (uint32_t i = 0; i < REGION; i++) {
+		used |= r[i] != 0xFF;
+		object |= r[i] != 0xFF && b_half(region + i);
+	}
+	for (size_t i = 0; i < n; i++)
+		holds |= ptr(addr)[i] != 0xFF;
+	const char *why = NULL;
+	if (object)
+		why = "a program into an object-mode region";
+	for (size_t i = 0; !why && i < n; i++) {
+		if (src[i] == 0xFF || !b_half(addr + (uint32_t)i))
+			continue;
+		why = holds  ? "B-half data in a single-word program"
+		    : used   ? "B-half data into a region already programmed"
+		    : addr != region ? "an object-mode program not starting on its region"
+		                     : NULL;
+		break;
+	}
+	if (why) {
+		printf("error: %s at %08lx+%lu (EL71 program regions)\n", why, (unsigned long)addr,
+		        (unsigned long)n);
+		exit(3);
+	}
+}
+
 static int program(void *ctx, uint32_t addr, const void *src, size_t len) {
 	(void)ctx;
 	if (addr < FLASH_BASE || addr - FLASH_BASE + len > FLASH_SIZE || (addr | len) & 3) {
@@ -91,6 +131,11 @@ static int program(void *ctx, uint32_t addr, const void *src, size_t len) {
 	if (readonly_span >= 0 && (addr - FLASH_BASE) / 0x40000u == (unsigned)readonly_span) {
 		printf("error: program %08lx in the read-only span\n", (unsigned long)addr);
 		exit(3);
+	}
+	for (size_t o = 0; o < len;) {
+		size_t room = REGION - ((addr + o) & (REGION - 1u)), k = len - o < room ? len - o : room;
+		m18_check(addr + (uint32_t)o, (const uint8_t *)src + o, k);
+		o += k;
 	}
 	uint8_t *d = ptr(addr);
 	const uint8_t *s = src;

@@ -3989,9 +3989,19 @@ maintainable.
 *2026-12-18, fw89-packages (D111 step 4).* `lib/appstore` (POSIX, host-tested under qemu-arm
 and ASan, `test/host/tools/test_appstore.py`).
 
-- A record starts on a 4 KiB page: header `FW89APP1`, a commit word at +256 and a dead word at
-  +260. It is written header, body, read back and checked (CRC), then committed; a later write of
-  the dead word retires it. A record without its commit word is free space after the next erase.
+- A record starts on a 4 KiB page. Its first 1 KiB is a control region holding only the state
+  words, each alone in a 16-byte 'A' half: the commit word at +0 and the dead word at +32. The
+  header (`FW89APP2`) is at +1024 and the body follows it; header and body are programmed once,
+  one call per 4 KiB page from the page's first byte, then read back and checked (CRC), then
+  committed; a later write of the dead word retires it. This keeps the EL71's 1 KiB program
+  regions (doc/hw/nor-flash.md fact 16) by construction: the control region stays in control
+  mode, every other region gets one buffered program from its first byte. The host harness
+  refuses any program the chip would refuse. (Owner, 2026-12-18: the first layout, `FW89APP1`,
+  with the commit and dead words at +256/+260 in the header's region and the body at +512,
+  installed through the flasher but every write on the phone failed with "programming region
+  violation", so no uninstall worked on the EL71. The emulator doesn't model program regions,
+  doc/emu-gaps/2026-12-07-m18-program-regions.md.) The S75, S68 and SGOLD chips (PRI 1.3) have
+  no program regions (fact 19). A record without its commit word is free space after the next erase.
   The newest committed sequence number of a name wins. The host tests cut the power at every
   program and erase of installs, uninstalls, relinks and compactions.
 - Every relocation is stored with its original addend (`struct srel`), so a record can be moved

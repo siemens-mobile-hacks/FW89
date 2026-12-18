@@ -8,10 +8,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAGIC      "FW89APP1"
-#define META_OFF   512u /* the body: names, tables, then code from the next page */
-#define COMMIT_OFF 256u
-#define DEAD_OFF   260u
+/*
+ * A record's first 1 KiB is its control region: only its state words, each in the 'A' half
+ * (bytes 0-15) of a 32-byte segment of its own, programmed once each, later. The header and body
+ * follow from the next 1 KiB, programmed once, in one call per 4 KiB page from a page's (and so a
+ * 1 KiB program region's) first byte. That keeps the EL71's program regions
+ * (doc/hw/nor-flash.md fact 16): the control region stays in control mode, every other region
+ * gets one buffered program from its first byte (hal_cfi_program splits at the 1 KiB buffer).
+ */
+#define MAGIC      "FW89APP2"
+#define COMMIT_OFF 0u
+#define DEAD_OFF   32u
+#define HDR_OFF    1024u
+#define META_OFF   (HDR_OFF + 256u) /* the body: names, tables, then code from the next page */
 #define ERASED     0xFFFFFFFFu
 #define NAME_FIELD (APPSTORE_NAME_MAX + 1)
 #define PROVIDERS  16
@@ -37,7 +46,7 @@ struct hdr {
 	uint32_t reserved[14];
 	uint32_t header_crc; /* over everything above */
 };
-_Static_assert(sizeof(struct hdr) <= COMMIT_OFF, "header fits before the state words");
+_Static_assert(sizeof(struct hdr) <= META_OFF - HDR_OFF, "header fits before the body");
 
 /* A relocation as stored: import >= 0 or a target region (ELFLOAD_ABSOLUTE: target itself). */
 struct srel {
@@ -127,8 +136,12 @@ static int erase(struct appstore *s, uint32_t addr) {
 	return s->f.erase(s->f.ctx, addr);
 }
 
+static const struct hdr *hdr_at(const struct appstore *s, uint32_t addr) {
+	return (const struct hdr *)(const void *)at(s, addr + HDR_OFF);
+}
+
 static const struct hdr *hdr_of(const struct appstore *s, const struct appstore_module *m) {
-	return (const struct hdr *)(const void *)at(s, m->addr);
+	return hdr_at(s, m->addr);
 }
 
 static bool committed(const struct appstore *s, uint32_t addr) {
@@ -156,7 +169,7 @@ const char *appstore_state_name(int state) {
 /* --- Reading records -------------------------------------------------------------------------- */
 
 static bool header_ok(const struct appstore *s, uint32_t addr, uint32_t span_end) {
-	const struct hdr *h = (const struct hdr *)(const void *)at(s, addr);
+	const struct hdr *h = hdr_at(s, addr);
 	if (memcmp(h->magic, MAGIC, 8) != 0)
 		return false;
 	if (crc32(0, h, offsetof(struct hdr, header_crc)) != h->header_crc)
@@ -188,7 +201,7 @@ static bool sane(const struct hdr *h) {
 }
 
 static void fill(struct appstore *s, struct appstore_module *m, uint32_t addr) {
-	const struct hdr *h = (const struct hdr *)(const void *)at(s, addr);
+	const struct hdr *h = hdr_at(s, addr);
 	memset(m, 0, sizeof(*m));
 	m->addr = addr;
 	m->size = h->size;
@@ -224,7 +237,7 @@ static void fill(struct appstore *s, struct appstore_module *m, uint32_t addr) {
 
 /* Strings in a record are NUL-terminated within strings_len: checked when it is read. */
 static bool strings_ok(const struct appstore *s, uint32_t addr) {
-	const struct hdr *h = (const struct hdr *)(const void *)at(s, addr);
+	const struct hdr *h = hdr_at(s, addr);
 	const char *p = (const char *)at(s, addr + h->strings_off);
 	unsigned nul = 0;
 	for (uint32_t i = 0; i < h->strings_len; i++)
@@ -377,7 +390,7 @@ static int scan(struct appstore *s) {
 				a += APPSTORE_PAGE;
 				continue;
 			}
-			const struct hdr *h = (const struct hdr *)(const void *)at(s, a);
+			const struct hdr *h = hdr_at(s, a);
 			if (s->n == APPSTORE_MAX)
 				return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
 			struct appstore_module *m = &s->rec[s->n];
@@ -758,16 +771,16 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 	h->body_crc = crc32(0, buf + META_OFF, h->used - META_OFF);
 	h->header_crc = crc32(0, h, offsetof(struct hdr, header_crc));
 	memset(buf, 0xFF, META_OFF);
-	memcpy(buf, h, sizeof(*h));
-	int ret = program(s, addr, buf, up(sizeof(*h), 4));
-	for (uint32_t o = META_OFF; !ret && o < h->used; o += APPSTORE_PAGE) {
-		uint32_t n = h->used - o < APPSTORE_PAGE ? h->used - o : APPSTORE_PAGE;
-		ret = program(s, addr + o, buf + o, up(n, 4));
+	memcpy(buf + HDR_OFF, h, sizeof(*h));
+	int ret = 0;
+	for (uint32_t o = HDR_OFF; !ret && o < h->used; o = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE) {
+		uint32_t end = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE;
+		ret = program(s, addr + o, buf + o, up((end < h->used ? end : h->used) - o, 4));
 	}
 	if (ret)
 		return fail(s, ret, "programming at %08lx failed", (unsigned long)addr);
 	if (crc32(0, at(s, addr + META_OFF), h->used - META_OFF) != h->body_crc ||
-	        memcmp(at(s, addr), h, sizeof(*h)) != 0)
+	        memcmp(hdr_at(s, addr), h, sizeof(*h)) != 0)
 		return fail(s, -EIO, "the record at %08lx reads back wrong", (unsigned long)addr);
 	static const uint32_t zero = 0;
 	ret = program(s, addr + COMMIT_OFF, &zero, 4);
@@ -979,8 +992,8 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 		memset(buf + h.providers_off, 0, PROVIDERS * sizeof(struct sprovider));
 		memcpy(buf + h.providers_off, b.prov, b.nprov * sizeof(struct sprovider));
 		h.nproviders = b.nprov;
-		/* The new copy and its own commit word, dead word erased. */
-		memset(buf + COMMIT_OFF, 0xFF, 8);
+		/* The new copy and its own state words, erased. */
+		memset(buf, 0xFF, HDR_OFF);
 		ret = write_record(s, addr, buf, &h);
 	}
 	free(buf);
@@ -1397,7 +1410,7 @@ static int remove_record(struct appstore *s, unsigned i) {
 	uint8_t kind = is_resources(&s->rec[i]) ? APPSTORE_RESOURCES : s->rec[i].kind;
 	uint32_t addr = allocate(s, APPSTORE_PAGE, -1);
 	if (!addr)
-		return -ENOSPC;
+		return s->error[0] ? -ENOSPC : fail(s, -ENOSPC, "no writable page for %s's tombstone", name);
 	uint8_t *buf = malloc(APPSTORE_PAGE);
 	if (!buf)
 		return fail(s, -ENOMEM, "out of memory");
@@ -1440,6 +1453,7 @@ static bool used_by_others(struct appstore *s, const struct appstore_module *lib
 }
 
 int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t why_len) {
+	s->error[0] = 0;
 	struct appstore_module *m = live_named(s, name, false);
 	if (!m) {
 		/* A bundle's resources alone. */
