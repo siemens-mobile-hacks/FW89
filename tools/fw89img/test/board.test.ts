@@ -39,12 +39,12 @@ test('the EL71 and S75 boards load and follow architecture section 4', () => {
 		['apps_low', 'apps', 0xA0800000, 7.5 * MiB],
 		['stock', 'stock', 0xA0F80000, 0x40000],
 		['crashlog', 'crashlog', 0xA0FC0000, 0x40000],
-		['apps', 'apps', 0xA1000000, 8 * MiB],
-		['data', 'data', 0xA1800000, 0xA3FA0000 - 0xA1800000],
+		['data', 'data', 0xA1000000, 0xA3FA0000 - 0xA1000000],
 		['EEFULL', 'kept', 0xA3FA0000, 0x40000],
 		['EXIT', 'spare', 0xA3FE0000, 0x20000],
 	]);
 	assert.equal(s75.flash.block, 0x20000);
+	assert.equal(s75.flash.mapVersion, 4);
 	assert.equal(s75.flash.imageIntoApps, false);
 	assert.deepEqual(s75.bootcore, { name: 'BC75', version: 0x0202 });
 	assert.equal(s75.dsp?.stream, 0xA0CBF584);
@@ -56,14 +56,18 @@ test('the apps regions (D43, D111): whole blocks from fw\'s end and below /data,
 		const board = loadBoard(name);
 		const fw = regionOf(board, 'fw');
 		const apps = appsRegions(board);
-		assert.deepEqual(apps.map((r) => [r.start, r.size]), [[0xA0800000, 7.5 * MiB], [0xA1000000, 8 * MiB]], name);
+		// Flash map 4 (D114): the S75 has one apps range; the EL71 keeps two until its image fits.
+		assert.deepEqual(apps.map((r) => [r.start, r.size]), name === 'el71'
+			? [[0xA0800000, 7.5 * MiB], [0xA1000000, 8 * MiB]] : [[0xA0800000, 7.5 * MiB]], name);
 		for (const r of apps) {
 			assert.equal((r.start - board.flash.base) % board.flash.block, 0, `${name}: start on an erase block`);
 			assert.equal(r.size % board.flash.block, 0, `${name}: whole erase blocks`);
 			assert.ok(r.start + r.size - fw.start <= BL_REACH, `${name}: within BL reach`);
 		}
 		assert.equal(apps[0].start, fw.start + fw.size, `${name}: the apps area follows fw`);
-		assert.equal(apps[1].start + apps[1].size, regionOf(board, 'data').start, `${name}: data follows apps`);
+		const last = apps[apps.length - 1];
+		assert.equal(name === 'el71' ? last.start + last.size : 0xA1000000, regionOf(board, 'data').start,
+			`${name}: data follows apps`);
 	}
 	const far = readFileSync(join(REPO_ROOT, 'boards', 'el71.toml'), 'utf8')
 		.replace('start = 0xA1000000\nsize = 0x800000', 'start = 0xA1000000\nsize = 0x1800000')
@@ -76,7 +80,7 @@ test('image_into_apps (D111): the EL71 image may run into apps_low, whose span t
 	assert.equal(imageRoom(el71), 15 * MiB);
 	assert.equal(imageRoom(s75), 7.5 * MiB);
 	const spans = (board: typeof el71, length: number) => appsSpans(board, length).map((r) => [r.start, r.size]);
-	assert.deepEqual(spans(s75, 7 * MiB), [[0xA0800000, 7.5 * MiB], [0xA1000000, 8 * MiB]]);
+	assert.deepEqual(spans(s75, 7 * MiB), [[0xA0800000, 7.5 * MiB]]);
 	assert.deepEqual(spans(el71, 7 * MiB), [[0xA0800000, 7.5 * MiB], [0xA1000000, 8 * MiB]]);
 	assert.deepEqual(spans(el71, 8 * MiB + 1), [[0xA08C0000, 0xA0F80000 - 0xA08C0000], [0xA1000000, 8 * MiB]]);
 	assert.deepEqual(spans(el71, 15 * MiB), [[0xA1000000, 8 * MiB]]);

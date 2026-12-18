@@ -13,6 +13,9 @@
  *   EISDIR / ENOTDIR) and both objects stay; a new case of the same name renames it; unlink then
  *   rename replaces.
  * - position: truncate and a refused flush keep the position (the glue leaves f_pos alone).
+ * - grow: a volume whose region grew at the front with erased blocks (flash map 4, D114: the S75's
+ *   and S68's second apps range went to /data) mounts with its files, and the mount formats the
+ *   new blocks into it.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -29,6 +32,8 @@
 static uint8_t g_flash[BLOCK * NBLOCKS];
 static uint8_t g_touched[NBLOCKS];
 static uint32_t g_limit, g_ntouched;
+static int g_layout = SIEFFS_LAYOUT_SGOLD2;
+static uint32_t g_base; /* the flash's first block: a region that starts later (test_grow) */
 static uint32_t g_keys[SLOTS], g_vals[SLOTS];
 static sieffs_block_t g_blocks[NBLOCKS];
 static uint8_t *g_scratch, *g_piece;
@@ -65,12 +70,13 @@ static void limit_changes(uint32_t limit) {
 
 static int fl_read(sieffs_flash_t *f, uint32_t off, void *buf, uint32_t len) {
 	(void)f;
-	memcpy(buf, g_flash + off, len);
+	memcpy(buf, g_flash + g_base * BLOCK + off, len);
 	return 0;
 }
 
 static int fl_program(sieffs_flash_t *f, uint32_t off, const void *buf, uint32_t len) {
 	(void)f;
+	off += g_base * BLOCK;
 	if (!may_change(off / BLOCK))
 		return SIEFFS_ERR_IO;
 	for (uint32_t i = 0; i < len; i++)
@@ -80,6 +86,7 @@ static int fl_program(sieffs_flash_t *f, uint32_t off, const void *buf, uint32_t
 
 static int fl_erase(sieffs_flash_t *f, uint32_t block) {
 	(void)f;
+	block += g_base;
 	if (!may_change(block))
 		return SIEFFS_ERR_IO;
 	memset(g_flash + block * BLOCK, 0xFF, BLOCK);
@@ -89,7 +96,7 @@ static int fl_erase(sieffs_flash_t *f, uint32_t block) {
 static void mount(void) {
 	memset(&g_vol, 0, sizeof(g_vol));
 	memset(&g_cfg, 0, sizeof(g_cfg));
-	g_cfg.layout = SIEFFS_LAYOUT_SGOLD2;
+	g_cfg.layout = g_layout;
 	g_cfg.name = "FFS_0";
 	g_cfg.chunk_size = PIECE;
 	g_cfg.index.keys = g_keys;
@@ -265,6 +272,39 @@ static void test_position(void) {
 	CHECK(sieffs_close(&f) == 0);
 }
 
+static void test_grow(void) {
+	const uint32_t head = 16;
+	char path[64];
+	memset(g_flash, 0xFF, sizeof(g_flash));
+	limit_changes(NBLOCKS);
+	g_base = head;
+	g_fl.nblocks = NBLOCKS - head;
+	mount();
+	CHECK(sieffs_format(&g_vol) == 0);
+	CHECK(sieffs_mkdir(&g_vol, "/Misc") == 0);
+	for (uint32_t i = 0; i < 40; i++) {
+		snprintf(path, sizeof(path), "/Misc/f%03u.bin", (unsigned)i);
+		CHECK(put(path, 1000 + (i * 7919u) % 60000u, i) == 0);
+	}
+	uint32_t before = free_bytes();
+	CHECK(sieffs_unmount(&g_vol) == 0);
+	g_base = 0;
+	g_fl.nblocks = NBLOCKS;
+	mount();
+	uint32_t after = free_bytes();
+	printf("grow: %u blocks in front, free %u -> %u bytes\n", (unsigned)head, (unsigned)before,
+	       (unsigned)after);
+	CHECK(after >= before + (head - 1) * (BLOCK - 32));
+	for (uint32_t i = 0; i < 40; i++) {
+		snprintf(path, sizeof(path), "/Misc/f%03u.bin", (unsigned)i);
+		CHECK(same(path, 1000 + (i * 7919u) % 60000u, i));
+	}
+	CHECK(put("/big.bin", before + BLOCK, 7) == 0);
+	remount();
+	CHECK(same("/big.bin", before + BLOCK, 7));
+	CHECK(same("/Misc/f039.bin", 1000 + (39 * 7919u) % 60000u, 39));
+}
+
 int main(void) {
 	g_scratch = malloc(sieffs_scratch_size());
 	g_piece = malloc(sieffs_piece_size(PIECE));
@@ -279,6 +319,10 @@ int main(void) {
 	test_room();
 	test_rename();
 	test_position();
+	test_grow();
+	g_layout = SIEFFS_LAYOUT_ELKA;
+	test_grow();
+	g_layout = SIEFFS_LAYOUT_SGOLD2;
 	free(g_scratch);
 	free(g_piece);
 	puts(g_failed ? "FAIL" : "PASS");

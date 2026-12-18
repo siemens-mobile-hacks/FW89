@@ -4110,6 +4110,32 @@ maintainable.
   meanwhile (a stall of every stock-region read for each erase; possible later); an all-erased
   apps file (it would wipe the stock region's audio script).
 
+**Amendment, flash map 4** (*owner, 2026-12-18*): one apps area per phone, the one after the core
+image; the second apps range goes to /data.
+- **S75 and S68, now:** the range A1000000–A17FFFFF is no longer apps area: the data region starts at
+  A1000000 (`boards/s75.toml`, `boards/s68.toml`, `map_version = 4`). With FW89's own disk
+  (FLASHMAP_SINGLE) /data is 8 MiB larger; with the stock layout the 8 MiB stays unused, never
+  written (`fw89_data.c` `writable()` lets the stock layout write only its volumes, which keep
+  their fixed addresses).
+- **An FW89 disk from map 3 grows, no reformat:** at mount, when the whole region identifies as
+  nothing but the region from A1800000 on is FW89's FFS_0 disk and the head carries no volume
+  label (`flashmap_grown_head()`), the head's blocks that aren't erased are erased and the mount
+  formats them into the disk: sieffs formats any block on its way to its label, and since main's
+  `285b3fee` any number of them is FW89's disk (`flashmap_identify`). A cut of power repeats it at
+  the next start. Host tests: `test_flashmap` (`test_grown`) and `test_sieffs` (`test_grow`, both
+  layouts, every file intact, the new space usable).
+- **Pieces:** the stock region and the crash log no longer make a partition flasher only: FW89
+  doesn't read the stock region at run time (D124) and the crash log is written only by the
+  stock or at a crash. A partition is flasher only when it holds code (fw, or the image's tail
+  in the apps region) or EELITE. The S75's apps area is all writable with a release image; the
+  S68's (8 MiB partitions like the EL71) while the image fits partition 0.
+- **EL71 and E71, later (option a):** they keep A1000000–A17FFFFF as apps until the release image
+  of `sgold2-240x320` fits the 7.5 MiB fw region. Until then the image's tail is in partition 1
+  with `apps_low`, so only A1000000–A17FFFFF is writable on the phone. **The switch:** when the
+  release image fits 7.5 MiB (FFmpeg out of it, D111's order), the EL71/E71 maps go to map 4 like
+  the S75, with the same growth of an existing disk.
+- The kit's apps files follow: one per contiguous run, so one per phone on map 4.
+
 ## D115. The store: page records with commit words, every relocation kept
 
 *2026-12-18, fw89-packages (D111 step 4).* `lib/appstore` (POSIX, host-tested under qemu-arm

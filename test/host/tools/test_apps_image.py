@@ -32,9 +32,10 @@ class AppsImage(unittest.TestCase):
         cls.s75 = flashmap('s75', 'sgold2-132x176')
 
     def test_spans(self):
-        both = [(0xA0800000, 7.5 * MiB), (0xA1000000, 8 * MiB)]
-        self.assertEqual(apps_image.apps_spans(self.s75, 7 * MiB), both)
-        self.assertEqual(apps_image.apps_spans(self.el71, 7 * MiB), both)
+        # Flash map 4 on the S75 (D114): one apps range; the EL71 keeps two until its image fits.
+        self.assertEqual(apps_image.apps_spans(self.s75, 7 * MiB), [(0xA0800000, 7.5 * MiB)])
+        self.assertEqual(apps_image.apps_spans(self.el71, 7 * MiB),
+                         [(0xA0800000, 7.5 * MiB), (0xA1000000, 8 * MiB)])
         # The EL71 image may run past fw (image_into_apps): its apps area starts at the next block.
         self.assertEqual(apps_image.apps_spans(self.el71, 8 * MiB + 4),
                          [(0xA08C0000, 0xA0F80000 - 0xA08C0000), (0xA1000000, 8 * MiB)])
@@ -93,6 +94,22 @@ class AppsImage(unittest.TestCase):
                 for a, b in used:
                     with self.subTest(layout=lay, range=f'{s:#x}-{e:#x}'):
                         self.assertFalse(a < e and s < b, f'covers {a:#x}-{b:#x}')
+
+
+
+class Pieces(unittest.TestCase):
+    def test_unread_regions_leave_a_partition_writable(self):
+        """The stock region and the crash log aren't read at run time (D124): a partition holding
+        only them and apps is writable; one with the image's tail is flasher only."""
+        spans = [(0xA0800000, 0x780000)]
+        unread = [(0xA0F80000, 0x40000), (0xA0FC0000, 0x40000)]
+        self.assertEqual(apps_image.apps_pieces(spans, 0x200000),
+                         [(0xA0800000, 0x600000, True), (0xA0E00000, 0x180000, False)])
+        self.assertEqual(apps_image.apps_pieces(spans, 0x200000, unread),
+                         [(0xA0800000, 0x780000, True)])
+        tail = [(0xA08C0000, 0xA0F80000 - 0xA08C0000)]
+        self.assertEqual(apps_image.apps_pieces(tail, 0x800000, unread),
+                         [(0xA08C0000, 0xA0F80000 - 0xA08C0000, False)])
 
 
 if __name__ == '__main__':

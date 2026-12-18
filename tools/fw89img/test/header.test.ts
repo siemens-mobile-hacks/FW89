@@ -48,13 +48,13 @@ test('mkimage fills in both entry forms and the header', () => {
 	assert.deepEqual(forms, { pointer: 0xA0080000, cjkt: true, trampoline: 0xA0080100, entry: 0xA0080100 });
 });
 
-test('a header lists the regions the image places (D111): the S75\'s eleven don\'t fit', () => {
-	assert.equal(s75.regions.length, 11);
+test('a header lists the regions the image places (D111): the S75\'s ten don\'t fit', () => {
+	assert.equal(s75.regions.length, 10);
 	const h = readHeader(dummyImage({ ...s75, image: undefined }))!;
 	assert.deepEqual(h.regions.map((r) => [regionIdName(r.id), r.start]), [
-		['fw', 0xA0080000], ['apps', 0xA0800000], ['stock', 0xA0F80000], ['crashlog', 0xA0FC0000], ['apps', 0xA1000000]]);
+		['fw', 0xA0080000], ['apps', 0xA0800000], ['stock', 0xA0F80000], ['crashlog', 0xA0FC0000]]);
 	assert.equal(h.board, 's75');
-	const many = { ...s75, image: undefined, regions: [...s75.regions, ...Array.from({ length: 6 }, (_, i) => ({ name: `a${i}`, kind: 'apps' as const, start: 0xA4000000 + i * 0x20000, size: 0x20000 }))] };
+	const many = { ...s75, image: undefined, regions: [...s75.regions, ...Array.from({ length: 7 }, (_, i) => ({ name: `a${i}`, kind: 'apps' as const, start: 0xA4000000 + i * 0x20000, size: 0x20000 }))] };
 	assert.throws(() => dummyImage(many), /the image header would list 11 regions; it has room for 10/);
 });
 
@@ -67,7 +67,7 @@ test('an image the S75 and S68 share (D84): its id, no hardware ID, the regions 
 	const h = readHeader(image)!;
 	assert.equal(h.board, '132x176');
 	assert.equal(h.hardwareId, 0);
-	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['fw', 'apps', 'stock', 'crashlog', 'apps']);
+	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['fw', 'apps', 'stock', 'crashlog']);
 	// Made with the S75's map, it is good for the S68's: the regions it places are the same.
 	assert.equal(checkImage(image, s68).board, '132x176');
 	assert.throws(() => checkImage(image, el71), /for board "132x176", not "el71"/);

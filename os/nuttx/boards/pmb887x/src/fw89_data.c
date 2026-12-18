@@ -406,6 +406,37 @@ int fw89_storage_reset(void) {
 }
 #endif
 
+#ifndef CONFIG_FW89_RAMBOOT
+/* The 8 MiB the S75's and S68's second apps range gave /data (D114, flash map 4). */
+#define GROWN_HEAD      0x800000u
+#define MAP4_DATA_START 0xA1000000u
+
+/* FW89's own disk from before flash map 4 starts GROWN_HEAD into the region: the head's blocks
+ * that aren't erased are erased (what was there was the apps area's), and the mount formats them
+ * into the disk. A cut of power leaves the same state, done again at the next start. */
+static bool grow(void) {
+	const struct flashmap_data *map = flashmap_data();
+	if (map->start != MAP4_DATA_START)
+		return false;
+	if (map->size <= GROWN_HEAD || !flashmap_grown_head(GROWN_HEAD))
+		return false;
+	syslog(LOG_WARNING, "data: /data grows by %u KiB at 0x%08lx (flash map 4)\n", GROWN_HEAD >> 10,
+	        (unsigned long)map->start);
+	g_layout = FLASHMAP_SINGLE;
+	for (uint32_t off = 0; off < GROWN_HEAD; off += map->block) {
+		if (flashmap_block_erased(off))
+			continue;
+		int ret = data_erase(&g_data_mtd.mtd, (off_t)(off / map->block), 1);
+		if (ret < 0) {
+			syslog(LOG_ERR, "data: growing: erase at +0x%lx failed %d\n", (unsigned long)off, ret);
+			g_layout = FLASHMAP_UNKNOWN;
+			return false;
+		}
+	}
+	return true;
+}
+#endif
+
 int fw89_data_mount(void) {
 #ifdef CONFIG_FS_TMPFS
 	if (nx_mount(NULL, "/tmp", "tmpfs", 0, NULL) < 0)
@@ -427,6 +458,8 @@ int fw89_data_mount(void) {
 	return mount_stock();
 #else
 	g_registered = true;
+	if (g_layout == FLASHMAP_UNKNOWN && grow())
+		g_layout = flashmap_identify();
 	if (g_layout == FLASHMAP_UNKNOWN) {
 		const struct flashmap_verdict *v = flashmap_identify_verdict();
 		syslog(LOG_ERR, "data: unknown or damaged layout, no writes\n");

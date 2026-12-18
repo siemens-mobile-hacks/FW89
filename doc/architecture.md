@@ -180,8 +180,8 @@ partition 1, apps is partition 2, and the data region starts at partition 3.
 ### S75 flash map
 
 Two 32 MiB Intel chips with 128 KiB blocks. Chip 1 (A0000000) has sixteen read-while-write
-partitions of 2 MiB: fw lies in partitions 0–3, apps_low, stock and crashlog in partitions 4–7, apps
-in partitions 8–11, and the data region starts at partition 12. Chip 2 is at A2000000 (CS2) and declares no partitions: the data
+partitions of 2 MiB: fw lies in partitions 0–3, the apps area, stock and crashlog in partitions 4–7,
+and the data region starts at partition 8 (flash map 4, D114). Chip 2 is at A2000000 (CS2) and declares no partitions: the data
 region's tail and EEFULL share it ([hw/nor-flash.md](hw/nor-flash.md) facts 2, 3, 6, 7; verified in
 the emulator).
 
@@ -190,11 +190,10 @@ the emulator).
 | BCORE, EELITE | A0000000–A005FFFF | kept; EELITE readable for calibration |
 | spare | A0060000–A007FFFF | FW89's (stock UNUSED, empty). It shares the first bank with the code, so it suits only rarely written records; v1 leaves it erased |
 | fw | A0080000–A07FFFFF | FW89 image, partitions 0–3 (held to 7.5 MiB, D111) |
-| apps | A0800000–A0F7FFFF | apps_low: the first span of the apps area (D111) |
-| stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
+| apps | A0800000–A0F7FFFF | apps_low: the apps area (D111, D114); partitions 4–7 are writable at run time (stock and crashlog aren't read, D124) |
+| stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19), not read at run time (D124) |
 | crashlog | A0FC0000–A0FFFFFF | unused (the crash writer moved to EXIT, D101); images leave it as it is |
-| apps | A1000000–A17FFFFF | the apps area's second span, 8 MiB (D43, D111) |
-| data | A1800000–A3F9FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
+| data | A1000000–A3F9FFFF | `/data` (from A1000000 since flash map 4, D114: the second apps range's 8 MiB; an FW89 disk from before grows into it, the stock layout leaves it unused): the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | EXIT | A3FE0000–A3FFFFFF | crash and turn-off log in the stock's format (contiguous), shared with the stock (D101, siesexit) |
 
@@ -208,11 +207,10 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 |---|---|---|
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A07FFFFF | FW89 image, partition 0 (held to 7.5 MiB, D111) |
-| apps | A0800000–A0F7FFFF | apps_low: the first span of the apps area (D111) |
-| stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
+| apps | A0800000–A0F7FFFF | apps_low: the apps area (D111, D114); its partition is writable at run time while the image fits partition 0 (stock and crashlog aren't read, D124) |
+| stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19), not read at run time (D124) |
 | crashlog | A0FC0000–A0FFFFFF | unused (the crash writer moved to EXIT, D101); images leave it as it is |
-| apps | A1000000–A17FFFFF | the apps area's second span, 8 MiB (D43, D111) |
-| data | A1800000–A3F3FFFF | `/data`: sieffs (D67, D68), as on the EL71. The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
+| data | A1000000–A3F3FFFF | `/data`: sieffs (D67, D68), as on the EL71; from A1000000 since flash map 4 (D114), an FW89 disk from before grows into it, the stock layout leaves the first 8 MiB unused. The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
 

@@ -1041,7 +1041,9 @@ def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
     files = apps_image.apps_area_image(
         spans, out, [Path(p).resolve() for p in packages], flash=flash, flash_base=base,
         core=core, partition=apps_image.PARTITION.get(flashmap['board']),
-        block=flashmap['flash']['block'], shift=shift)
+        block=flashmap['flash']['block'], shift=shift,
+        unread=[(r['start'], r['size']) for r in flashmap['flash']['region']
+                if r['kind'] in ('stock', 'crashlog')])
     for start, data, path in files:
         log(f'{path}: {len(data)} bytes to write at {start:#010x} (flash offset {start - base:#x}, '
             f'to {start + len(data) - 1:#010x})')

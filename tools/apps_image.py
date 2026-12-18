@@ -33,17 +33,17 @@ def apps_spans(flashmap, image_size):
 
 
 # Read-while-write partition size of the board's flash where its apps area lies
-# (doc/hw/nor-flash.md facts 1 and 2; the E71 and S68 use the EL71's and S75's chips).
-PARTITION = {'el71': 0x800000, 'e71': 0x800000, 's75': 0x200000, 's68': 0x200000}
+# (doc/hw/nor-flash.md facts 1 and 2; the E71 and S68 have the EL71's chip, doc/architecture.md).
+PARTITION = {'el71': 0x800000, 'e71': 0x800000, 's75': 0x200000, 's68': 0x800000}
 
 
-def apps_pieces(spans, partition):
+def apps_pieces(spans, partition, unread=()):
     """SPANS cut at PARTITION boundaries as the phone cuts them (fw89_apps_flash.c): [(start,
-    size, writable)]. A piece is writable at run time when its whole partition is apps area;
-    else only the flasher fills it (its partition also holds what FW89 reads: the stock region,
-    the crash log or the image's tail)."""
+    size, writable)]. A piece is writable at run time when its partition holds only apps area and
+    UNREAD ranges ([(start, size)]: the stock region and the crash log, which FW89 doesn't read
+    while it runs); else only the flasher fills it (its partition also holds code)."""
     def covered(a, b):
-        return sum(max(0, min(b, s + n) - max(a, s)) for s, n in spans) == b - a
+        return sum(max(0, min(b, s + n) - max(a, s)) for s, n in (*spans, *unread)) == b - a
     out = []
     for start, size in sorted(spans):
         a = start
@@ -79,7 +79,7 @@ def file_name(pattern, n, start, flash_base=0xA0000000):
 
 
 def apps_area_image(spans, out, packages=(), *, flash=None, flash_base=0xA0000000,
-                    core=None, partition=None, block=None, shift=0):
+                    core=None, partition=None, block=None, shift=0, unread=()):
     """Writes the apps-area files of SPANS ([(start, size)], CPU addresses), one per run
     (apps_runs), to OUT(n, start) -> path, and returns [(start, bytes, path)] in address order.
     PACKAGES (.elf or .pkg89 paths) are installed with lib/appstore (tools/appstore/appstore.py)
@@ -98,7 +98,7 @@ def apps_area_image(spans, out, packages=(), *, flash=None, flash_base=0xA000000
     if packages:
         sys.path.insert(0, str(Path(__file__).resolve().parent / 'appstore'))
         import appstore
-        pieces = apps_pieces(runs, partition)
+        pieces = apps_pieces(runs, partition, unread)
         order = [p for p in pieces if not p[2]] + [p for p in pieces if p[2]]
         print(appstore.install(data, start, [(a, n, block, False) for a, n, _ in order], core,
                                packages, shift=shift), end='')

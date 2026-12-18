@@ -74,16 +74,25 @@ static void test_geometry(void) {
 	CHECK(d->start == fw89_board()->data_start, "start %08x", d->start);
 	CHECK(d->block == fw89_board()->flash_block, "block %x", d->block);
 	CHECK(d->blocks == fw89_board()->data_size / fw89_board()->flash_block, "blocks %u", d->blocks);
-#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
-	CHECK(d->blocks == 157 && d->buffer == 1024, "ELKA: 157 blocks, buffer %u", d->buffer);
-#else
-	CHECK(d->blocks == 317 && d->buffer == 64, "s75: 317 blocks, buffer %u", d->buffer);
-#endif
+#if FW89_IMAGE_HAS_EL71
+	CHECK(d->blocks == 157 && d->buffer == 1024, "EL71: 157 blocks, buffer %u", d->buffer);
+	/* Two apps ranges until the image fits 7.5 MiB (D114, option a). */
 	CHECK(FW89_FLASH_APPS_COUNT == 2, "two apps regions, not %d", FW89_FLASH_APPS_COUNT);
+	CHECK(apps[FW89_FLASH_APPS_COUNT - 1][1] == 8u << 20, "apps: 8 MiB");
+	CHECK(apps[FW89_FLASH_APPS_COUNT - 1][0] + apps[FW89_FLASH_APPS_COUNT - 1][1] == d->start,
+	        "apps ends where data starts");
+#else
+#if FW89_IMAGE_HAS_S68
+	CHECK(d->blocks == 189 && d->buffer == 1024, "S68: 189 blocks, buffer %u", d->buffer);
+#else
+	CHECK(d->blocks == 381 && d->buffer == 64, "s75: 381 blocks, buffer %u", d->buffer);
+#endif
+	/* Flash map 4: one apps area; its second range is /data's (D114). */
+	CHECK(FW89_FLASH_APPS_COUNT == 1, "one apps region, not %d", FW89_FLASH_APPS_COUNT);
+	CHECK(d->start == 0xA1000000u, "data from A1000000, not %08x", d->start);
+#endif
 	CHECK(apps[0][0] == FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE && apps[0][1] == 0x780000u,
 	        "apps_low: the 7.5 MiB after fw, not %x at %08x", apps[0][1], apps[0][0]);
-	CHECK(apps[1][1] == 8u << 20, "apps: 8 MiB, not %x", apps[1][1]);
-	CHECK(apps[1][0] + apps[1][1] == d->start, "apps ends where data starts");
 }
 
 static void header(uint8_t *h, const char *name) {
@@ -91,6 +100,43 @@ static void header(uint8_t *h, const char *name) {
 	memcpy(h, name, strlen(name));
 	h[12] = 0xf0;
 }
+
+#if !FW89_IMAGE_HAS_EL71
+/* An FW89 disk from flash map 3 on a map 4 phone: FFS_0 from 8 MiB on, the old apps area before
+ * it. flashmap_grown_head() takes it; anything of a volume in the head, or a tail that isn't
+ * FFS_0, it leaves alone. After the head is erased the disk is FW89's single layout. */
+static void test_grown(void) {
+	const struct flashmap_data *d = flashmap_data();
+	const uint32_t head = 8u << 20;
+	uint8_t *data = fake_flash + (d->start - FW89_FLASH_BASE);
+	uint32_t hdr = FW89_IMAGE_HAS_S75 ? 0 : d->block - 32;
+	memset(data, 0xff, d->size);
+	CHECK(!flashmap_grown_head(head), "erased: nothing to grow");
+	for (uint32_t off = head; off < d->size; off += d->block)
+		header(data + off + hdr, "FFS_0");
+	/* A head block whose header is blank but not its body is on its way: sieffs erases it. */
+	memset(data + 0x4000, 0x12, 0x100);
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "a head block with a blank header");
+	memset(data + head - d->block + hdr, 0x34, 16);
+	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "the old disk with code before it");
+	CHECK(flashmap_grown_head(head), "the old disk grows");
+	CHECK(!flashmap_grown_head(head + d->block), "only from where it started");
+	header(data + d->block + hdr, "FFS_1");
+	CHECK(!flashmap_grown_head(head), "a volume's label in the head");
+	memset(data + d->block + hdr, 0xff, 16);
+	header(data + head + d->block + hdr, "FFS_1");
+	CHECK(!flashmap_grown_head(head), "a tail that isn't all FFS_0");
+	header(data + head + d->block + hdr, "FFS_0");
+	data[head + 2 * d->block + hdr + 12] = 0xfc;
+	CHECK(flashmap_grown_head(head), "a block of the tail on its way");
+	for (uint32_t off = 0; off < head; off += d->block)
+		if (!flashmap_block_erased(off))
+			memset(data + off, 0xff, d->block);
+	CHECK(flashmap_block_erased(head - d->block), "the head erased");
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "then FW89's disk, the head on its way");
+	memset(data, 0xff, d->size);
+}
+#endif
 
 static void test_layout(void) {
 	const struct flashmap_data *d = flashmap_data();
@@ -304,6 +350,9 @@ int main(void) {
 	test_geometry();
 	test_refusals();
 	test_layout();
+#if !FW89_IMAGE_HAS_EL71
+	test_grown();
+#endif
 	test_erase_program();
 	test_readonly();
 	test_freeze();

@@ -12,6 +12,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -45,6 +46,16 @@ enum flashmap_layout {
 	FLASHMAP_ERASED
 };
 enum flashmap_layout flashmap_identify(void);
+/*
+ * Whether the data region is FW89's own disk that a flash map change grew at the front (D114: the
+ * S75's and S68's second apps range, HEAD bytes, went to /data): every block from HEAD on is FFS_0
+ * or on its way to it, one of them outside the stock FFS_0 volume, and no block of the head
+ * carries a volume's label. The head's blocks that aren't erased are then erased, and the next
+ * mount formats them into the disk (sieffs formats blocks on their way).
+ */
+bool flashmap_grown_head(uint32_t head);
+/* Whether the data block at OFF is all erased. */
+bool flashmap_block_erased(uint32_t off);
 /* Why the last flashmap_identify() found no stock volumes: the first block that broke the rule
  * (its address, label and state word; volume NULL with addr 0 if none did), and how many blocks
  * of the region the single and legacy layouts found labelled. */

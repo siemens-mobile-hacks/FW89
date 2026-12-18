@@ -196,7 +196,7 @@ class Overlay(Base):
             ('[exit] needs a "spare" region named "EXIT"', 's75',
              (r'^name = "EXIT"', 'name = "spare"')),
             ('exactly one "stock" region, not 0', 'el71', (r'^kind = "stock"', 'kind = "spare"')),
-            ('at least one "apps" region', 's75',
+            ('at least one "apps" region', 'el71',
              (r'^name = "apps_low"\nkind = "apps"', 'name = "apps_low"\nkind = "spare"'),
              (r'^name = "apps"\nkind = "apps"', 'name = "apps"\nkind = "spare"')),
             ('image_into_apps needs an apps region right after the fw region', 'el71',
