@@ -261,9 +261,11 @@ class Board:
             if not m:
                 raise Failure(f'cut {n}: no "fs: verify settings" line')
             sv, stmp = m.group(1), bool(m.group(2))
+            # The serial log is behind the phone at the cut (lines still on their way out are
+            # lost with the emulator), so a later version than the last one seen is complete too.
             want = {str(last_settings) if last_settings is not None else 'default',
                     str(inflight)}
-            if sv not in want:
+            if sv not in want and not (sv.isdigit() and int(sv) >= inflight):
                 raise Failure(f'cut {n}: settings hold {sv}, expected one of {sorted(want)}')
             snew = sv == str(inflight)
             stats['snew' if snew else 'sold'] += 1
@@ -274,11 +276,17 @@ class Board:
                 want = {str(last[k]) if last[k] is not None else 'missing'}
                 if inflight % STRESS_FILES == k:
                     want.add(str(inflight))
-                if got.get(k) not in want:
+                v = got.get(k, '')
+                if v not in want and not (v.isdigit() and int(v) >= inflight and
+                                          int(v) % STRESS_FILES == k):
                     raise Failure(f'cut {n}: file {k} holds {got.get(k)}, expected one of '
                                   f'{sorted(want)} (in flight: {inflight})')
                 if got[k] != 'missing':
                     last[k] = int(got[k])
+            if sv.isdigit() and not (got[int(sv) % STRESS_FILES].isdigit() and
+                                     int(got[int(sv) % STRESS_FILES]) >= int(sv)):
+                raise Failure(f'cut {n}: settings hold {sv}, but its file holds '
+                              f'{got[int(sv) % STRESS_FILES]}')
             k = inflight % STRESS_FILES
             stats['new' if got[k] == str(inflight) else 'old'] += 1
             print(f'powercut {n}: {len(done)} rewrites, cut during version {inflight}: '
