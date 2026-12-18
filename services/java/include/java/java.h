@@ -48,17 +48,19 @@
 
 #include "bus/bus.h"
 
-#define JAVA_DIR              "/data/java"
+/* Where games go on the phone, a folder per game holding its .jar and .jad (the SDK's
+   FW89_JAVA_DIR, doc/java-games.md): javad makes it when it is missing. A jar run by name
+   (java_req.path without JAVA_REQ_PATH) is under it. */
+#define JAVA_DIR              "/data/Java"
+/* FW89's own Java files, out of the user's sight (Files hides /data/apps): record stores, options
+   and the developer switches below. */
+#define JAVA_OWN_DIR          "/data/apps/java"
 #define JAVA_MIDP_DIR         "/rom" /* the image's own read-only files (D68) */
 #define JAVA_MIDP_JAR         JAVA_MIDP_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
-#define JAVA_RMS_DIR          JAVA_DIR "/rms" /* a directory per suite, a file per store */
-/* The stock firmware's folders for suites on the phone (the SDK's FW89_JAVA_GAMES and
-   FW89_JAVA_APPS under /data): javad makes them, and JAVA_DIR, when they are missing. */
-#define JAVA_GAMES_DIR        "/data/Games"
-#define JAVA_APPS_DIR         "/data/Applications"
+#define JAVA_RMS_DIR          JAVA_OWN_DIR "/rms" /* a directory per suite, a file per store */
 /* A file per suite, named as its record stores' directory: its options (fw89_java_options_set,
    read by fw89.midp.Centre, which has the path too): "centre=auto|on|off", "size=WxH". */
-#define JAVA_OPTIONS_DIR      JAVA_DIR "/options"
+#define JAVA_OPTIONS_DIR      JAVA_OWN_DIR "/options"
 #define JAVA_MIDP_MAIN        "fw89.midp.Midp" /* their entry point */
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */
 #define JAVA_MIDP_HEAP_BYTES  (6u * 1024u * 1024u) /* of a MIDlet suite: images are int[] */
@@ -79,14 +81,14 @@
                                    * never waits must not starve them (NuttX has no time slicing) */
 #define JAVA_TICK_PRIORITY   (JAVA_VM_PRIORITY + 1) /* the VM's tick: above the VM's thread */
 /* Its presence: runs are interpreted only, without the dynamic compiler (doc/java.md "Speed"). */
-#define JAVA_NOJIT_FILE       JAVA_DIR "/nojit"
+#define JAVA_NOJIT_FILE       JAVA_OWN_DIR "/nojit"
 /* Jazelle DBX for the interpreter (doc/java.md "Jazelle"): off unless JAVA_JAZELLE_FILE is
    there, and JAVA_NOJAZELLE_FILE turns it off whatever else says on. */
-#define JAVA_JAZELLE_FILE     JAVA_DIR "/jazelle"
-#define JAVA_NOJAZELLE_FILE   JAVA_DIR "/nojazelle"
-#define JAVA_TRACE_FILE       JAVA_DIR "/trace" /* debug builds: its presence switches on the VM's trace */
-#define JAVA_FATAL_FILE       JAVA_DIR "/fatal" /* debug builds: the next run ends in a fatal error of the VM */
-#define JAVA_HANG_FILE        JAVA_DIR "/hang" /* debug builds: the next run takes its stop too late */
+#define JAVA_JAZELLE_FILE     JAVA_OWN_DIR "/jazelle"
+#define JAVA_NOJAZELLE_FILE   JAVA_OWN_DIR "/nojazelle"
+#define JAVA_TRACE_FILE       JAVA_OWN_DIR "/trace" /* debug builds: its presence switches on the VM's trace */
+#define JAVA_FATAL_FILE       JAVA_OWN_DIR "/fatal" /* debug builds: the next run ends in a fatal error of the VM */
+#define JAVA_HANG_FILE        JAVA_OWN_DIR "/hang" /* debug builds: the next run takes its stop too late */
 #define JAVA_PATH_MAX         255 /* bytes of a jar's absolute path (without NUL) */
 #define JAVA_REQ_PATH         "/" /* java_req.path: the path staged with java_run_path_set() */
 
@@ -195,10 +197,11 @@ bool java_frame_game(const int *src, int *screen, int count, int capacity, int s
 unsigned java_frame_write(const int *rgb, int count, int offset, int scanlength, int x, int y,
         int w, int h);
 /* The window the writes go to (D74): the MIDlet's w x h pixels shown at (x, y) of the screen as
-   dw x dh (dw >= w, dh >= h: scaled up when larger, doc/java.md "Scaling"), the rest black.
+   dw x dh (dw >= w, dh >= h: scaled up when larger, doc/java.md "Scaling": each screen pixel the
+   nearest of the MIDlet's, or with smooth an area filter's blend), the rest black.
    Every run starts with the whole screen. 0, -EINVAL when it does not fit the screen, or
    -ENOMEM (no room for the scaling tables). */
-int java_frame_window(int w, int h, int x, int y, int dw, int dh);
+int java_frame_window(int w, int h, int x, int y, int dw, int dh, bool smooth);
 
 /* Estimated MIDlet heap before starting the VM thread, or zero if the minimum cannot fit. */
 size_t java_midp_heap_bytes(void);

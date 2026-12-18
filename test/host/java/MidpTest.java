@@ -2010,6 +2010,7 @@ public final class MidpTest {
 		check("scale defaults to fit", Centre.parse(null)[3] == Centre.FIT &&
 		        Centre.parse("centre=on\nsize=1x1\n")[3] == Centre.FIT);
 		check("scale options", Centre.parse("scale=integer\n")[3] == Centre.INTEGER &&
+		        Centre.parse("scale=smooth\n")[3] == Centre.SMOOTH &&
 		        Centre.parse("scale=fill\n")[3] == Centre.FILL && Centre.parse("scale=off\n")[3] == Centre.NONE);
 		check("fit: 132x176 fills 240x320", placed(Centre.FIT, 132, 176, 240, 320, 0, 0, 240, 320));
 		check("fit: 176x208 to the screen's width", placed(Centre.FIT, 176, 208, 240, 320, 0, 18, 240, 284));
@@ -2023,6 +2024,8 @@ public final class MidpTest {
 		        placed(Centre.INTEGER, 176, 208, 240, 320, 32, 56, 176, 208));
 		check("fill and off", placed(Centre.FILL, 176, 208, 240, 320, 0, 0, 240, 320) &&
 		        placed(Centre.NONE, 132, 176, 240, 320, 54, 72, 132, 176));
+		check("smooth: fit's size", placed(Centre.SMOOTH, 176, 208, 240, 320, 0, 18, 240, 284) &&
+		        placed(Centre.SMOOTH, 128, 128, 132, 176, 2, 24, 128, 128));
 		check("the screen's size is never scaled", placed(Centre.FILL, 240, 320, 240, 320, 0, 0, 240, 320));
 
 		/* On at 120x160, fit: every canvas pixel becomes 2x2, the size told stays 120x160. */
@@ -2052,10 +2055,19 @@ public final class MidpTest {
 		check("auto fit: black above and below", frame(120, 17) == 0 && frame(120, 302) == 0 &&
 		        frame(120, 18) == 0x2060c0 && frame(120, 301) == 0x2060c0);
 		/* Pixel (1, 1) of the game is red, (2, 2) blue: screen pixel (2, 20) straddles both, it
-		   covers 176/240 of a game pixel from 2 * 176/240 = 1.47 on. */
+		   covers 176/240 of a game pixel from 2 * 176/240 = 1.47 on, and its centre, 1.83, is in
+		   the red one. Fit takes the nearest pixel; smooth blends. */
+		check("auto fit: the nearest pixel", frame(2, 20) == 0xff0000, Integer.toHexString(frame(2, 20)));
+		d.scale(Centre.SMOOTH);
+		p.repaint();
+		d.runWork();
 		int mixed = frame(2, 20);
-		check("auto fit: a straddling pixel is blended", mixed != 0xff0000 && mixed != 0x2060c0 &&
-		        ((mixed >> 16) & 0xff) > 0x20 && ((mixed >> 16) & 0xff) < 0xff, Integer.toHexString(mixed));
+		check("auto smooth: a straddling pixel is blended", win(d).equals("0,18 176x208") &&
+		        mixed != 0xff0000 && mixed != 0x2060c0 && ((mixed >> 16) & 0xff) > 0x20 &&
+		        ((mixed >> 16) & 0xff) < 0xff, Integer.toHexString(mixed));
+		d.scale(Centre.FIT);
+		p.repaint();
+		d.runWork();
 		d.handleEvent(1, Canvas.KEY_NUM5);
 		d.runWork();
 		check("auto fit: a key reaches the scaled game", p.keys == 1 && frame(120, 150) == 0x20a040);

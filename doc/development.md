@@ -1075,12 +1075,12 @@ subexpression elimination (`ENABLE_CSE=false`, [java.md](java.md) "Speed"): the 
 into the Java heap is made executable by `javacall_os_flush_icache()`, which calls
 `cache_code_sync()` (platform/cache.h, hal_code_sync: D-cache clean and I-cache invalidate by
 line). Its C++ is compiled with `-fno-delete-null-pointer-checks`: the VM tests `this` for NULL.
-A file `/data/java/nojit` turns the compiler off for the next runs (`UseCompiler`). The
+A file `/data/apps/java/nojit` turns the compiler off for the next runs (`UseCompiler`). The
 interpreter enters native methods with a plain `mov pc`, so `services/java/src/midp.c` (the
 MIDP natives) is compiled as ARM code while the rest of the image is Thumb-2. In debug builds,
-what the VM prints goes to the console too, and a file `/data/java/trace` (put it into the
+what the VM prints goes to the console too, and a file `/data/apps/java/trace` (put it into the
 data directory before `flash`) switches on its trace of loaded classes and jars, and a file
-`/data/java/fatal` makes the next run end in the VM's own report of an internal error (the
+`/data/apps/java/fatal` makes the next run end in the VM's own report of an internal error (the
 emulator test's case for the guard below; the file is used up).
 
 **The VM on a thread of its own.** `vm_run()` (`services/java/src/vm.c`) starts the VM on a

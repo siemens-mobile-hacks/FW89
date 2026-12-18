@@ -141,7 +141,7 @@ int fw89_java_frame_show(fw89_screen *s, fw89_el el) {
 }
 
 /* The words of enum fw89_java_scale in the options file, as fw89.midp.Centre reads them. */
-static const char *const scale_names[] = {"fit", "integer", "fill", "off"};
+static const char *const scale_names[] = {"fit", "smooth", "integer", "fill", "off"};
 
 /* A scale= value up to its line's end; anything else is FW89_JAVA_SCALE_FIT, as in Centre. */
 static uint8_t scale_parse(const char *v) {
@@ -220,7 +220,8 @@ int fw89_java_options_set(const char *jar, const struct fw89_java_options *o) {
 	char text[64];
 	int n = snprintf(text, sizeof(text), "centre=%s\nscale=%s\nsize=%ux%u\n", names[o->centre],
 	        scale_names[o->scale], (unsigned)o->w, (unsigned)o->h);
-	mkdir(JAVA_DIR, 0755);
+	mkdir("/data/apps", 0755);
+	mkdir(JAVA_OWN_DIR, 0755);
 	mkdir(JAVA_OPTIONS_DIR, 0755);
 	return safefile_replace(path, text, (size_t)n);
 }

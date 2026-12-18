@@ -18,7 +18,8 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     JBenchmark), paints every frame and ends;
   - Files opens a jar on the card (Games/hello-cldc.jar, its .jad beside it): it runs in
     Java, and Back from its output returns to Files; one whose name is too long to run in place
-    is installed into /data/java with its .jad (a shorter name) when asked, and runs from there;
+    is installed with its .jad (a shorter name) into a folder named after its MIDlet-Name in
+    /data/Java when asked, and runs from there;
   - a MIDlet whose thread never waits (busy.jar) leaves the phone answering: the status and
     the UI answer, and powerd keeps its heartbeat; a stop reaches it (its destroyApp() ends
     the thread: "BusyMIDlet: stopped").
@@ -33,14 +34,14 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     EL71's screen and fills the S75's and S68's screen (D74, "Scaling"); a key reaches it; with
     "fw89 j2me scale small off" it is centred at its size, black around it; with "fw89 j2me
     centre small 128x128" it is a 128x128 canvas, scaled to 240x240 on the EL71;
-  - javad makes the phone's missing folders for games at boot; a suite in a folder of the
-    card's java folder is listed, and a .jad opened runs the jar its MIDlet-Jar-URL names;
+  - javad makes no stock folders for games at boot; a suite in a folder of the card's Java
+    folder is listed, and a .jad opened runs the jar its MIDlet-Jar-URL names;
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
     phone's screen is test/emu/<board>/goldens/java-hello.png exactly (--update writes it);
     a digit key reaches it (presses 1 on the screen).
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
---nojit runs it all with /data/java/nojit (the interpreter only, D80).
+--nojit runs it all with /data/apps/java/nojit (the interpreter only, D80).
 
   test/emu/java_test.py --board el71 [--name NAME] [--update] [--no-build] [--nojit]
 """
@@ -88,7 +89,7 @@ def main():
     p.add_argument('--name', help='emulator instance (default: java-<board>)')
     p.add_argument('--update', action='store_true', help='write the golden')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--nojit', action='store_true', help='the interpreter only (/data/java/nojit)')
+    p.add_argument('--nojit', action='store_true', help='the interpreter only (/data/apps/java/nojit)')
     a = p.parse_args()
     board, name = a.board, a.name or f'java-{a.board}'
     # The test's own files (check.sh's parallel tests must not write build/<board>-debug's).
@@ -140,14 +141,15 @@ def main():
         jad = re.sub(r'(?m)^MIDlet-Jar-URL:.*$', 'MIDlet-Jar-URL: http://example.invalid/d/cldc-v2.jar?x=1',
                      jad) if 'MIDlet-Jar-URL' in jad else jad + 'MIDlet-Jar-URL: http://example.invalid/d/cldc-v2.jar?x=1\n'
         (renamed / 'CLDC240.jad').write_text(jad)
-        (data / 'java').mkdir()
+        (data / 'Java').mkdir()
+        (data / 'apps' / 'java').mkdir(parents=True)
         # The first run ends in a fatal error of the VM (doc/java.md).
-        (data / 'java' / 'fatal').touch()
+        (data / 'apps' / 'java' / 'fatal').touch()
         if a.nojit:
-            (data / 'java' / 'nojit').touch()
+            (data / 'apps' / 'java' / 'nojit').touch()
         for f in (ROOT / 'test/java').iterdir():
             if f.suffix in ('.jar', '.jad'):
-                shutil.copyfile(f, data / 'java' / f.name)
+                shutil.copyfile(f, data / 'Java' / f.name)
         # The stock firmware's place for a suite: a folder of its own under /data/Games.
         stock = data / 'Games' / 'StockCLDC'
         stock.mkdir(parents=True)
@@ -258,11 +260,12 @@ def main():
                 check(got, 'java: Files runs a jar on the card, Back returns to Files')
 
                 # The long name, two rows up (its .jad comes first): Install copies both to
-                # /data/java under a shorter name, and it runs from there as a CLDC program.
+                # a folder of /data/Java named after its MIDlet-Name, under a shorter name, and it
+                # runs from there as a CLDC program.
                 for k in ('up', 'up', 'center', 'soft_left'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                     time.sleep(1)
-                got = serial('--expect', rf'javad: /data/java/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
+                got = serial('--expect', rf'javad: /data/Java/FW89 HelloCLDC/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
                              '--timeout', '60')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
                 time.sleep(1)
@@ -287,7 +290,7 @@ def main():
                     time.sleep(1)
                 check(shot(tmp / 'stop-question.png'), 'java: screenshot of the stop question')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_left']])
-                got = got and serial('--expect', r'javad: /data/java/game\.jar MIDlet  exited',
+                got = got and serial('--expect', r'javad: /data/Java/game\.jar MIDlet  exited',
                                      '--timeout', '30')
                 got = got and serial('--expect',
                                      r'javad: /card/Games/hello-cldc\.jar HelloCLDC exited 0 in ',
@@ -311,19 +314,19 @@ def main():
                               ' exited 0 in ' in l for l in out),
                   'java: a suite in /data/Games/<folder>/ is listed and runs')
 
-            # The phone's folders for games are made at boot when missing (doc/java.md "Where to
-            # put games"): /data/Applications here, /data/Games came with the data.
+            # FW89's folder for games is Java, which came with the data here; javad makes no stock
+            # folders (doc/java-games.md).
             boot = lines(ROOT / 'build/run' / name / 'serial.log', 0)
-            check('javad: made /data/Applications 0' in boot and
-                  not any(l.startswith('javad: made /data/Games') for l in boot),
-                  'java: javad makes the missing folders for games')
+            check('javad: /data/Java' in boot and
+                  not any(l.startswith('javad: made') for l in boot),
+                  'java: javad makes no folders for games besides Java')
             if board not in NO_CARD:
                 start = mark()
                 got = serial('--send', r'fw89 j2me list' + r'\n', '--expect', r'j2me: stockcldc ',
                              '--timeout', '10')
                 check(got and any(l.startswith('j2me: cldc-v2 ')
                                   for l in lines(ROOT / 'build/run' / name / 'serial.log', start)),
-                      'java: a suite in a folder of the card\'s java folder is listed')
+                      'java: a suite in a folder of the card\'s Java folder is listed')
                 serial('--send', r'fw89 java stop' + r'\n', '--timeout', '3')
                 got = serial('--send', r'fw89 j2me open /card/jAvA/Renamed/CLDC240.jad' + r'\n',
                              '--expect', r'javad: /card/jAvA/Renamed/cldc-v2\.jar HelloCLDC exited 0 in ',

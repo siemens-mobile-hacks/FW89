@@ -121,7 +121,7 @@ def main():
     p.add_argument('--profile-until', metavar='REGEX',
                    help='stop sampling when the console matches (e.g. "Bench: strings")')
     p.add_argument('--flag-file', action='append', default=[], metavar='NAME',
-                   help='an empty file NAME in /data/java (nojit, jazelle, nojazelle)')
+                   help='an empty file NAME in /data/apps/java (nojit, jazelle, nojazelle)')
     a = p.parse_args()
     board = a.board
     name = a.name or f'java-bench-{board}'
@@ -140,14 +140,15 @@ def main():
     flash_bin.parent.mkdir(parents=True, exist_ok=True)
     data = Path(tempfile.mkdtemp(prefix='java-bench-'))
     try:
-        (data / 'java').mkdir()
+        (data / 'Java').mkdir()
+        (data / 'apps' / 'java').mkdir(parents=True)
         jars = [ROOT / 'test/java/bench.jar', ROOT / 'test/java/bench.jad']
         if a.jar:
             jars = [a.jar] + [j for j in [a.jar.with_suffix('.jad')] if j.exists()]
         for f in jars:
-            shutil.copyfile(f, data / 'java' / f.name)
+            shutil.copyfile(f, data / 'Java' / f.name)
         for flag in a.flag_file:
-            (data / 'java' / flag).write_bytes(b'')
+            (data / 'apps' / 'java' / flag).write_bytes(b'')
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode:
             sys.exit(f'FAIL {board}: java-bench: the flash failed')

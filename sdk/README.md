@@ -267,6 +267,9 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.44** (Java scaling): `scale` at the end of `struct fw89_java_options` (`java.h`), an
   `enum fw89_java_scale`: how a MIDlet's canvas smaller than the screen is scaled up
   ([doc/java.md](../doc/java.md) "Scaling"); kept in the suite's options file as `scale=`.
+  Java's folders: `FW89_JAVA_FOLDER` ("Java", on the phone and the card, a folder per game)
+  and `FW89_JAVA_DIR`, now `/data/Java`, the phone's; FW89's own Java files moved to
+  `/data/apps/java`.
 - **0.43** adds `fw89/cell.h`: the cell monitor's data (`fw89_cell_get`) and lines
   (`fw89_cell_rows`, `fw89_cell_line`), from the GSM stack; `-ENOSYS` without a telephony build
   ([doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)).

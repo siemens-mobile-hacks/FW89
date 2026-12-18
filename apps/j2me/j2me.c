@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Java: the jars in Games and Applications on the phone and the card, and in /data/java, on the
- * phone's Java VM (fw89/java.h, doc/java.md "Where to put games"). A jar with
+ * Java: the games in the Java folders of the phone and the card, and in the stock firmware's
+ * folders, on the phone's Java VM (fw89/java.h, doc/java-games.md). A jar with
  * a .jad naming a main class is a CLDC program: it runs and its output is shown. Anything else
  * is a MIDlet suite: it runs on FW89's MIDP 2.0 classes, draws into the frame buffer that a
  * full-screen surface shows, and takes every key of that screen; the End key leaves it, which
@@ -122,16 +122,16 @@ static void describe(struct jar *j, const char *jad) {
 		snprintf(j->sub, sizeof(j->sub), "%s", kind);
 }
 
-/* Where suites are found besides FW89_JAVA_DIR (doc/java.md "Where to put games"): the stock
-   firmware's folders on the phone's FFS and the same names on the card, and the card's own
-   "java", each a folder of a drive's root whose name matches ignoring case (the card's FAT
-   matches long names exactly). A suite is a jar there, or in a folder of its own there
-   ("Games/Chess/Chess.jar" and its .jad). */
+/* Where suites are found besides FW89_JAVA_DIR (doc/java-games.md): FW89's folder on the card,
+   and the stock firmware's folders, the SGOLD2 phones' Games and Applications and the SGOLD
+   phones' Java/jam ones. Each is a folder whose name matches ignoring
+   case (the card's FAT matches long names exactly). A suite is a folder of its own there
+   ("Java/Chess/Chess.jar" and its .jad), or a jar right in it. */
 static const struct {
 	const char *root, *name;
 } stock_dirs[] = {
-        {FW89_DIR_DATA, FW89_JAVA_GAMES}, {FW89_DIR_DATA, FW89_JAVA_APPS},
-        {FW89_DIR_CARD, FW89_JAVA_GAMES}, {FW89_DIR_CARD, FW89_JAVA_APPS}, {FW89_DIR_CARD, "java"},
+        {FW89_DIR_CARD, FW89_JAVA_FOLDER}, {FW89_DIR_DATA, "Games"}, {FW89_DIR_DATA, "Applications"},
+        {FW89_DIR_CARD, "Games"}, {FW89_DIR_CARD, "Applications"},
 #ifdef FW89_SGOLD_FULL
         {FW89_DIR_DATA "/Java/jam", "Applications"}, {FW89_DIR_DATA "/Java/jam", "Games"},
 #endif
@@ -149,13 +149,13 @@ static bool has_folder(const char *root, const char *name) {
 	return found;
 }
 
-/* The card's Games folder, made when the list opens with a card without it in (the phone's
-   folders are javad's): the one place on the card the empty list names. */
+/* The card's Java folder, made when the list opens with a card without it in (the phone's is
+   javad's), so that the place the empty list names is there on both. */
 static void make_card_folder(void) {
 	struct fw89_status st;
 	fw89_status_get(&st);
-	if (st.card == FW89_CARD_MOUNTED && !has_folder(FW89_DIR_CARD, FW89_JAVA_GAMES))
-		mkdir(FW89_DIR_CARD "/" FW89_JAVA_GAMES, 0755);
+	if (st.card == FW89_CARD_MOUNTED && !has_folder(FW89_DIR_CARD, FW89_JAVA_FOLDER))
+		mkdir(FW89_DIR_CARD "/" FW89_JAVA_FOLDER, 0755);
 }
 
 /* Adds the jar dir/file (a ".jar" name) to the list; path stays empty for FW89_JAVA_DIR's. */
@@ -181,11 +181,6 @@ static void add_jar(struct state *st, const char *dir, const char *file, bool st
 	st->count++;
 }
 
-/* FW89_JAVA_DIR's own folders, which hold no suites. */
-static bool own_folder(const char *dir, const char *name) {
-	return !strcmp(dir, FW89_JAVA_DIR) && (!strcasecmp(name, "rms") || !strcasecmp(name, "options"));
-}
-
 static void load_dir(struct state *st, const char *dir, bool stock, bool subdirs) {
 	DIR *d = opendir(dir);
 	struct dirent *e;
@@ -197,7 +192,7 @@ static void load_dir(struct state *st, const char *dir, bool stock, bool subdirs
 		size_t n = strlen(e->d_name);
 		if (n >= 4 && strcasecmp(e->d_name + n - 4, ".jar") == 0) {
 			add_jar(st, dir, e->d_name, stock);
-		} else if (subdirs && !own_folder(dir, e->d_name) &&
+		} else if (subdirs &&
 		           (n < 4 || strcasecmp(e->d_name + n - 4, ".jad") != 0)) {
 			/* Any other name may be a suite's folder; opendir() refuses a file. A jar in a
 			   folder runs by its path. */
@@ -540,9 +535,9 @@ static const uint16_t sizes[][2] = {{128, 128}, {128, 160}, {132, 176}, {176, 22
 
 static const char *const centre_keys[] = {"j2me.centre_auto", "j2me.centre_on", "j2me.centre_off"};
 /* enum fw89_java_scale's names, and the console's words for them. */
-static const char *const scale_keys[] = {"j2me.scale_fit", "j2me.scale_integer", "j2me.scale_fill",
-        "j2me.scale_off"};
-static const char *const scale_words[] = {"fit", "integer", "fill", "off"};
+static const char *const scale_keys[] = {"j2me.scale_fit", "j2me.scale_smooth", "j2me.scale_integer",
+        "j2me.scale_fill", "j2me.scale_off"};
+static const char *const scale_words[] = {"fit", "smooth", "integer", "fill", "off"};
 #define N_SCALES (sizeof(scale_keys) / sizeof(scale_keys[0]))
 
 enum {
@@ -698,11 +693,7 @@ static void list_build(fw89_screen *s) {
 	fw89_softkeys(s, st->count ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
 	if (st->count == 0) {
-#ifdef FW89_SGOLD_FULL
-		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.no_jars"), fw89_tr("j2me.where_jam"));
-#else
 		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.no_jars"), fw89_tr("j2me.where"));
-#endif
 		return;
 	}
 	fw89_list(s, st->count, FW89_ROW_DOUBLE, jar_row, 0);
@@ -887,7 +878,7 @@ static void j2me_open(fw89_app *app, const char *arg);
 /* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them; fw89 j2me
    open PATH: a jar anywhere, as Files opens it (a run going on asks first); fw89 j2me centre
    NAME auto|off|WxH: its "Centre on screen" option (D74); fw89 j2me scale NAME
-   fit|integer|fill|off: its "Scale to screen" option; fw89 j2me icons: each jar's icon
+   fit|smooth|integer|fill|off: its "Scale to screen" option; fw89 j2me icons: each jar's icon
    decoded again, with the time it took; fw89 j2me wait: the list's icons asked for so far are
    decoded and shown (up to 10 s); fw89 j2me dir PATH: the list shows the jars in PATH
    and its folders instead ("" for the usual ones; the host's UI tests). */
@@ -951,7 +942,7 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		while (i < N_SCALES && strcmp(argv[2], scale_words[i]) != 0)
 			i++;
 		if (i == N_SCALES) {
-			printf("j2me: usage scale JAR fit | integer | fill | off\n");
+			printf("j2me: usage scale JAR fit | smooth | integer | fill | off\n");
 			return -EINVAL;
 		}
 		o.scale = (uint8_t)i;
@@ -985,7 +976,7 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		return -ENOENT;
 	} else {
 		printf("j2me: usage list | run JAR | open PATH | centre JAR auto|off|WxH | "
-		       "scale JAR fit|integer|fill|off | icons | wait | dir PATH\n");
+		       "scale JAR fit|smooth|integer|fill|off | icons | wait | dir PATH\n");
 		return -EINVAL;
 	}
 	return 0;

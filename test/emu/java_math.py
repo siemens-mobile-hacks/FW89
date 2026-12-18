@@ -4,7 +4,7 @@
 
 Runs test/java/math.jar (MathCLDC: CLDC 1.1's Math, Double and Float, the casts and the
 arithmetic bytecodes on edge cases, each pass of it again once the VM's compiler has taken the
-methods) twice on the phone: with the compiler (D80) and with /data/java/nojit (interpreted
+methods) twice on the phone: with the compiler (D80) and with /data/apps/java/nojit (interpreted
 only). Each run must print what the same class prints on the host's JDK 8, bit for bit, except
 sine, cosine and tangent, which may differ from the JDK's by one unit in the last place (the
 JDK's Math may use the processor's instructions; the VM's are fdlibm's, as StrictMath), and no
@@ -115,9 +115,9 @@ def main():
             sys.exit(f'FAIL {board}: java-math: the build failed')
     shutil.rmtree(work, ignore_errors=True)
     data = work / 'data'
-    (data / 'java').mkdir(parents=True)
+    (data / 'Java').mkdir(parents=True)
     for f in ('math.jar', 'math.jad'):
-        shutil.copyfile(ROOT / 'test/java' / f, data / 'java' / f)
+        shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
     flash_bin = work / 'flash.bin'
     if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
             '--no-samples', '--out', flash_bin]).returncode != 0:
@@ -131,8 +131,8 @@ def main():
         time.sleep(3)
         for mode, touch in (('compiler', None), ('interpreter', 'touch')):
             if touch:
-                serial('--send', r'fw89 fs touch /data/java/nojit\n', '--expect',
-                       'fs: touch /data/java/nojit ok', '--timeout', '10')
+                serial('--send', r'fw89 fs touch /data/apps/java/nojit\n', '--expect',
+                       'fs: touch /data/apps/java/nojit ok', '--timeout', '10')
             start = log.stat().st_size
             got = serial('--send', r'fw89 java run math.jar MathCLDC\n',
                          '--expect', r'javad: .* (exited|failed) -?\d+ in \d+ ms|arm_dataabort',

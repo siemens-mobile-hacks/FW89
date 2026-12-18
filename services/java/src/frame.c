@@ -31,11 +31,13 @@ static bool held, ended;
    screen; win_w 0 is the whole screen, unscaled. */
 static int win_w, win_h, dst_x, dst_y, dst_w, dst_h;
 /* A scaled window (dst_w > win_w or dst_h > win_h): per column and row of the destination, the
-   MIDlet's pixel it starts in << 2 | the part of the destination pixel that lies over the next
-   one, in quarters (an area filter: whole factors copy pixels, others blend only where a
-   destination pixel straddles two; quarters need no multiplication). Two rows scaled across,
+   MIDlet's pixel it takes << 2. Smooth (an area filter: whole factors copy pixels, others blend
+   only where a destination pixel straddles two; quarters need no multiplication): the pixel it
+   starts in | the part of the destination pixel that lies over the next one, in quarters;
+   else the nearest pixel, repeated. Two rows scaled across,
    with the source row each holds (-1: none). All of it is one block made with the frame. */
 static uint16_t *map_x, *map_y;
+static bool smooth;
 static uint32_t *rows[2];
 static int row_of[2];
 static void *scale_mem;
@@ -116,6 +118,10 @@ static int scale_allocate(void) {
    quarters, makes it that pixel (4), a blend (1-3) or the first (0). */
 static void scale_axis(uint16_t *map, int s, int d) {
 	for (int i = 0; i < d; i++) {
+		if (!smooth) {
+			map[i] = (uint16_t)(((2u * (uint32_t)i + 1u) * (uint32_t)s / (2u * (uint32_t)d)) << 2);
+			continue;
+		}
 		uint32_t a = (uint32_t)i * (uint32_t)s, b = a + (uint32_t)s;
 		uint32_t k = a / (uint32_t)d, edge = (k + 1) * (uint32_t)d;
 		uint32_t q = b > edge ? ((b - edge) * 8 + (uint32_t)s) / (2 * (uint32_t)s) : 0;
@@ -204,7 +210,22 @@ static void put_scaled(const int *src, int stride, int x0, int y0, int x1, int y
 	c1 = c1 > dst_w ? dst_w : c1;
 	r1 = r1 > dst_h ? dst_h : r1;
 	row_of[0] = row_of[1] = -1;
-	for (int r = r0; r < r1; r++) {
+	for (int r = r0; !smooth && r < r1; r++) {
+		/* Nearest: the row repeats the one above when it takes the same of the MIDlet's. */
+		uint32_t *out = frame + (size_t)(dst_y + r) * (size_t)width + dst_x;
+		if (r > r0 && map_y[r] == map_y[r - 1]) {
+			memcpy(out + c0, out - width + c0, (size_t)(c1 - c0) * sizeof(*out));
+			continue;
+		}
+		const uint32_t *in = (const uint32_t *)src + (size_t)(map_y[r] >> 2) * (size_t)stride;
+		int c = c0;
+		for (; c + 4 <= c1; c += 4)
+			store4(out + c, in[map_x[c] >> 2], in[map_x[c + 1] >> 2], in[map_x[c + 2] >> 2],
+			        in[map_x[c + 3] >> 2]);
+		for (; c < c1; c++)
+			out[c] = in[map_x[c] >> 2];
+	}
+	for (int r = r0; smooth && r < r1; r++) {
 		uint32_t *out = frame + (size_t)(dst_y + r) * (size_t)width + dst_x;
 		int sy = map_y[r] >> 2;
 		unsigned q = map_y[r] & 3;
@@ -338,6 +359,7 @@ void java_frame_reset(void) {
 	ended = false;
 	dirty_x1 = dirty_x0;
 	win_w = win_h = dst_x = dst_y = dst_w = dst_h = 0;
+	smooth = false;
 	pthread_mutex_unlock(&lock);
 }
 
@@ -348,7 +370,7 @@ void java_frame_ended(void) {
 	pthread_mutex_unlock(&lock);
 }
 
-int java_frame_window(int w, int h, int x, int y, int dw, int dh) {
+int java_frame_window(int w, int h, int x, int y, int dw, int dh, bool blend_pixels) {
 	pthread_mutex_lock(&lock);
 	int ret = allocate();
 	if (ret == 0 && (x < 0 || y < 0 || w <= 0 || h <= 0 || dw < w || dh < h || x > width - dw ||
@@ -359,7 +381,8 @@ int java_frame_window(int w, int h, int x, int y, int dw, int dh) {
 	if (ret == 0) {
 		if (x == 0 && y == 0 && w == width && h == height)
 			w = h = dw = dh = 0;
-		if (w != win_w || h != win_h || x != dst_x || y != dst_y || dw != dst_w || dh != dst_h) {
+		if (w != win_w || h != win_h || x != dst_x || y != dst_y || dw != dst_w || dh != dst_h ||
+		        blend_pixels != smooth) {
 			wait_unheld();
 			/* What is outside the new window is black; inside, the next write draws. */
 			for (int yy = 0; w && yy < height; yy++) {
@@ -378,6 +401,7 @@ int java_frame_window(int w, int h, int x, int y, int dw, int dh) {
 			dst_y = w ? y : 0;
 			dst_w = dw;
 			dst_h = dh;
+			smooth = blend_pixels;
 			if (scaled()) {
 				scale_axis(map_x, w, dw);
 				scale_axis(map_y, h, dh);

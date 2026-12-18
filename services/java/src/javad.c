@@ -243,7 +243,8 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 			/* A MIDlet's record stores go under JAVA_RMS_DIR; nothing else makes it (the
 			 * MIDP classes are on /rom, D68), and a RAM boot's /data starts without it. */
 			if (is_midlet) {
-				mkdir(JAVA_DIR, 0755);
+				mkdir("/data/apps", 0755);
+				mkdir(JAVA_OWN_DIR, 0755);
 				mkdir(JAVA_RMS_DIR, 0755);
 				(void)java_frame_prepare();
 			}
@@ -328,35 +329,21 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 	}
 }
 
-/* The folders games go into, made at the first boot (or after the phone's drives were erased)
-   so that the layout shows in Files; a mounted /data is the condition, not a pseudo directory.
-   The SGOLD phones' stock FFS keeps suites in Java/jam/Games and Java/jam/Applications, which the
-   Java app reads: new folders at the top would only clutter it. */
-#ifdef FW89_SGOLD_FULL
-#define JAVA_FOLDERS JAVA_DIR
-static const char *const folders[] = {JAVA_DIR};
-#else
-#define JAVA_FOLDERS JAVA_DIR " " JAVA_GAMES_DIR " " JAVA_APPS_DIR
-static const char *const folders[] = {JAVA_DIR, JAVA_GAMES_DIR, JAVA_APPS_DIR};
-#endif
-
+/* The folder games go into (JAVA_DIR), made at the first boot (or after the phone's drives were
+   erased) so that it shows in Files; a mounted /data is the condition, not a pseudo directory. */
 static void make_folders(void) {
 	struct stat st;
-	if (stat("/data", &st) != 0 || !S_ISDIR(st.st_mode))
+	if (stat("/data", &st) != 0 || !S_ISDIR(st.st_mode) || stat(JAVA_DIR, &st) == 0)
 		return;
-	for (size_t i = 0; i < sizeof(folders) / sizeof(folders[0]); i++) {
-		if (stat(folders[i], &st) == 0)
-			continue;
-		int ret = mkdir(folders[i], 0755) == 0 ? 0 : -errno;
-		printf("javad: made %s %d\n", folders[i], ret);
-	}
+	int ret = mkdir(JAVA_DIR, 0755) == 0 ? 0 : -errno;
+	printf("javad: made " JAVA_DIR " %d\n", ret);
 }
 
 static void *loop(void *arg) {
 	(void)arg;
 	struct bus_msg m;
 	make_folders();
-	printf("javad: " JAVA_FOLDERS "\n");
+	printf("javad: " JAVA_DIR "\n");
 	fflush(stdout);
 	for (;;) {
 		int n = bus_recv(bus, &m, stopping.phase == STOP_NONE ? BUS_FOREVER : STOP_POLL_MS);

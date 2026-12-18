@@ -83,11 +83,11 @@ public class Display {
 		dirtyBottom = sh;
 		cw = winW = viewW = sw;
 		ch = winH = viewH = sh;
-		Native.window(sw, sh, 0, 0, sw, sh);
+		Native.window(sw, sh, 0, 0, sw, sh, false);
 	}
 
 	/* How the suite's smaller canvases are scaled (Midp, from its options): Centre.FIT,
-	   INTEGER, FILL or NONE. The next flush places the window again. */
+	   SMOOTH, INTEGER, FILL or NONE. The next flush places the window again. */
 	public void scale(int mode) {
 		synchronized (lock) {
 			scaling = mode;
@@ -489,12 +489,12 @@ public class Display {
 		int mode = canvas && (ww != refusedW || wh != refusedH) ? scaling : Centre.NONE;
 		if (ww != winW || wh != winH || mode != placed) {
 			int[] v = Centre.place(mode, ww, wh, sw, sh);
-			if (!Native.window(ww, wh, v[0], v[1], v[2], v[3])) {
+			if (!Native.window(ww, wh, v[0], v[1], v[2], v[3], mode == Centre.SMOOTH)) {
 				refusedW = ww;
 				refusedH = wh;
 				mode = Centre.NONE;
 				v = Centre.place(mode, ww, wh, sw, sh);
-				Native.window(ww, wh, v[0], v[1], v[2], v[3]);
+				Native.window(ww, wh, v[0], v[1], v[2], v[3], false);
 			}
 			if ((v[2] != ww || v[3] != wh) && (v[2] != viewW || v[3] != viewH || ww != winW || wh != winH))
 				System.out.println("MIDP: scaled " + ww + "x" + wh + " to " + v[2] + "x" + v[3]);

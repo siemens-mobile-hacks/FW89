@@ -329,12 +329,13 @@ void Java_fw89_midp_Native_flush(void) {
 	bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
 }
 
-/* window(w, h, x, y, dw, dh): where flushes go on the screen and how large (D74, "Scaling" in
-   doc/java.md); the next flush shows it. False when it does not fit or cannot be scaled. */
+/* window(w, h, x, y, dw, dh, smooth): where flushes go on the screen and how large, and whether
+   scaling blends (D74, "Scaling" in doc/java.md); the next flush shows it. False when it does not fit or cannot be scaled. */
 jboolean Java_fw89_midp_Native_window(void) {
 	KNI_ReturnBoolean(java_frame_window(KNI_GetParameterAsInt(1), KNI_GetParameterAsInt(2),
 	                          KNI_GetParameterAsInt(3), KNI_GetParameterAsInt(4),
-	                          KNI_GetParameterAsInt(5), KNI_GetParameterAsInt(6)) == 0);
+	                          KNI_GetParameterAsInt(5), KNI_GetParameterAsInt(6),
+	                          KNI_GetParameterAsBoolean(7)) == 0);
 }
 
 /* Fills the int[] of parameter 1 with an event. */

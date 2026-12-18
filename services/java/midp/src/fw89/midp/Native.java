@@ -26,7 +26,7 @@ public final class Native {
 	   pixels of the canvas shown at (x, y) as dw x dh (larger: scaled up, Centre.place), the
 	   rest of the screen black. A run starts with the whole screen. False when it was refused
 	   (the window stays as it was). */
-	public static native boolean window(int w, int h, int x, int y, int dw, int dh);
+	public static native boolean window(int w, int h, int x, int y, int dw, int dh, boolean smooth);
 
 	/* Event types (ev[0]). */
 	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;

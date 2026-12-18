@@ -71,8 +71,14 @@ public final class Native {
 				        rgb[offset + (yy - y) * scanlength + xx - x] & 0xffffff;
 	}
 
-	/* frame.c's scale_axis: {first source pixel, quarters over the next} of destination pixel i. */
+	/* Whether the window blends (frame.c's smooth). */
+	public static boolean lastSmooth;
+
+	/* frame.c's scale_axis: {first source pixel, quarters over the next} of destination pixel i;
+	   without smooth {the nearest, 0}. */
 	static int[] axis(int i, int s, int d) {
+		if (!lastSmooth)
+			return new int[] {(int)((2L * i + 1) * s / (2L * d)), 0};
 		long a = (long)i * s, b = a + s, k = a / d, edge = (k + 1) * d;
 		long q = b > edge ? ((b - edge) * 8 + s) / (2 * s) : 0;
 		return q == 4 ? new int[] {(int)k + 1, 0} : new int[] {(int)k, (int)q};
@@ -101,14 +107,15 @@ public final class Native {
 		return ax[1] == 0 ? p : mix(p, rgb[start + ax[0] + 1], ax[1]);
 	}
 
-	public static boolean window(int w, int h, int x, int y, int dw, int dh) {
+	public static boolean window(int w, int h, int x, int y, int dw, int dh, boolean smooth) {
 		if (x < 0 || y < 0 || w <= 0 || h <= 0 || dw < w || dh < h || x + dw > SCREEN_W ||
 		        y + dh > SCREEN_H)
 			return false;
 		int[] win = {x, y, w, h, dw, dh};
-		if (java.util.Arrays.equals(win, lastWindow))
+		if (java.util.Arrays.equals(win, lastWindow) && smooth == lastSmooth)
 			return true;
 		lastWindow = win;
+		lastSmooth = smooth;
 		for (int yy = 0; yy < SCREEN_H; yy++)
 			for (int xx = 0; xx < SCREEN_W; xx++)
 				if (xx < x || yy < y || xx >= x + dw || yy >= y + dh)

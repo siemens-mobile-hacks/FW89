@@ -175,9 +175,9 @@ def main():
     data = Path(tempfile.mkdtemp(prefix='midi-data-'))
     try:
         (data / 'midi_test.mid').write_bytes(test_mid())
-        (data / 'java').mkdir()
+        (data / 'Java').mkdir()
         for f in ('midi.jar', 'midi.jad'):
-            shutil.copyfile(ROOT / 'test/java' / f, data / 'java' / f)
+            shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
         flash_bin.parent.mkdir(parents=True, exist_ok=True)
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--stock-midi-bank', '--out', flash_bin]).returncode != 0:

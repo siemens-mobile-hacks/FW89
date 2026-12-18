@@ -12,7 +12,7 @@ destroyApp() compute without end), boots it and checks:
     it is back there, and the next MIDlet would get the heap the first got ("fw89 free"
     midlet-heap: a block another service allocated during a run must not shrink it);
   - then hello.jar runs and the screen is test/emu/<board>/goldens/java-hello.png exactly;
-  - a run that does not take its stop (the debug images' file /data/java/hang: its stop comes
+  - a run that does not take its stop (the debug images' file /data/apps/java/hang: its stop comes
     late) is reported stuck, and Java shows why instead of a MIDlet's screen; once it has
     ended, hello.jar runs and the screen is the golden again.
 No "wdt:" line but the registrations in the whole run: no late lease renewal, no switch-off.
@@ -120,9 +120,9 @@ def main():
     hash_key = QEMU_KEYS['HASH']
     data = Path(tempfile.mkdtemp(prefix='java-kill-data-'))
     try:
-        (data / 'java').mkdir()
+        (data / 'Java').mkdir()
         for f in ('hello.jar', 'hello.jad', 'spin.jar', 'spin.jad'):
-            shutil.copyfile(ROOT / 'test/java' / f, data / 'java' / f)
+            shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
         flash = out / 'flash.bin'
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--out', flash]).returncode != 0:
@@ -154,7 +154,7 @@ def main():
                 lines = since(start)
                 took = [int(m.group(1)) for line in lines
                         if (m := re.fullmatch(r'javad: stopped in (\d+) ms', line))]
-                ended = any(re.match(r'javad: /data/java/spin\.jar MIDlet +failed -4 in', line)
+                ended = any(re.match(r'javad: /data/Java/spin\.jar MIDlet +failed -4 in', line)
                             for line in lines)
                 free, largest = heap()
                 check(ok and ended and took and took[0] <= STOP_MS,
@@ -177,7 +177,7 @@ def main():
             send('fw89 java stop', r'java: stop \d+ ms', 10)
 
             # A stop the VM does not take in time: stuck, and Java says so.
-            send('fw89 fs write /data/java/hang 1 0', r'fs: write .* ok', 10)
+            send('fw89 fs write /data/apps/java/hang 1 0', r'fs: write .* ok', 10)
             stuck = mark()
             ok = send('fw89 j2me run spin', 'SpinMIDlet: spinning', 30)
             time.sleep(1)
@@ -190,12 +190,12 @@ def main():
             ok = ok and send('fw89 java status', 'java: status stuck', 5)
             check(ok, 'java-kill: a run that does not take its stop is reported stuck')
             start = mark()
-            send('fw89 j2me open /data/java/hello.jar', 'j2me: opened', 10)
+            send('fw89 j2me open /data/Java/hello.jar', 'j2me: opened', 10)
             ok = send('fw89 ui-state', r'ui-state: j2me/output', 5)
             check(ok and not any('HelloMIDlet' in line for line in since(start)),
                   'java-kill: Java refuses to start another, and shows why')
-            ok = wait(r'javad: /data/java/spin\.jar MIDlet +failed', stuck, 30)
-            ok = ok and send('fw89 j2me open /data/java/hello.jar', 'HelloMIDlet: canvas', 30)
+            ok = wait(r'javad: /data/Java/spin\.jar MIDlet +failed', stuck, 30)
+            ok = ok and send('fw89 j2me open /data/Java/hello.jar', 'HelloMIDlet: canvas', 30)
             time.sleep(2.5)
             check(ok, 'java-kill: hello starts once the stuck run has ended')
             golden('after-stuck')

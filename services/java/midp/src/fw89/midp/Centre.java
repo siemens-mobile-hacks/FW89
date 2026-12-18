@@ -16,27 +16,29 @@ package fw89.midp;
  * A window smaller than the screen is shown larger (place(), doc/java.md "Scaling"):
  *
  *  - FIT, the default: as large as the screen holds with the game's aspect, by whole factors
- *    when that is the largest size, else by any factor (javad's area filter blends only the
- *    pixels that straddle two of the game's); not when it would grow by less than a quarter
- *    (MIN_GROWTH), where blending would cost sharpness for little room.
+ *    when that is the largest size, else by any factor, each screen pixel the game's nearest
+ *    (javad repeats pixels, as cheap as unscaled); not when it would grow by less than a
+ *    quarter (MIN_GROWTH), where the uneven repeats would show for little room.
+ *  - SMOOTH: FIT's size, javad's area filter blending the screen pixels that straddle two of
+ *    the game's (smoother, dearer: doc/java.md "Scaling").
  *  - INTEGER: by the largest whole factor that fits (none: unscaled).
- *  - FILL: the whole screen, the aspect not kept.
+ *  - FILL: the whole screen, the aspect not kept, nearest pixels.
  *  - NONE: unscaled, centred.
  *
- * The options come from the suite's file in /data/java/options (the SDK's
- * fw89_java_options_set, the Java app's options): "centre=auto|on|off", "scale=fit|integer|
- * fill|off" and "size=WxH" lines.
+ * The options come from the suite's file in /data/apps/java/options (the SDK's
+ * fw89_java_options_set, the Java app's options): "centre=auto|on|off", "scale=fit|smooth|
+ * integer|fill|off" and "size=WxH" lines.
  */
 public final class Centre {
 	private Centre() {}
 
 	public static final int AUTO = 0, ON = 1, OFF = 2;
-	public static final int FIT = 0, INTEGER = 1, FILL = 2, NONE = 3;
+	public static final int FIT = 0, INTEGER = 1, FILL = 2, NONE = 3, SMOOTH = 4;
 	/* FIT scales only to at least 5/4 of the game's size. */
 	static final int MIN_GROWTH_NUM = 5, MIN_GROWTH_DEN = 4;
 	/* The size ON takes when the file names none. */
 	public static final int DEFAULT_W = 132, DEFAULT_H = 176;
-	public static final String OPTIONS_DIR = "/data/java/options/";
+	public static final String OPTIONS_DIR = "/data/apps/java/options/";
 	/* The screens of the phones the games were written for, as width, height pairs. */
 	static final int[] SIZES = {96, 65, 101, 64, 101, 80, 128, 128, 128, 160, 132, 176, 176, 208,
 	        176, 220};
@@ -69,7 +71,7 @@ public final class Centre {
 					o[0] = AUTO;
 			} else if (key.equals("scale")) {
 				o[3] = value.equals("integer") ? INTEGER : value.equals("fill") ? FILL :
-				        value.equals("off") ? NONE : FIT;
+				        value.equals("off") ? NONE : value.equals("smooth") ? SMOOTH : FIT;
 			} else if (key.equals("size")) {
 				int x = value.indexOf('x');
 				try {
@@ -90,6 +92,8 @@ public final class Centre {
 	   height}, centred, never smaller than w x h. */
 	public static int[] place(int mode, int w, int h, int sw, int sh) {
 		int dw = w, dh = h;
+		if (mode == SMOOTH)
+			mode = FIT;
 		if (w > 0 && h > 0 && w <= sw && h <= sh && (w < sw || h < sh)) {
 			int k = Math.min(sw / w, sh / h);
 			if (mode == FILL) {

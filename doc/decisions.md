@@ -1811,9 +1811,18 @@ littlefs:*
 **Owner amendment, 2026-12-13.** For fragmented memory after video, try a 2 MiB MIDlet
 heap only if all capacities from 6 through 3 MiB fail. Keep the 1.5 MiB native reserve.
 This changes the launch minimum only. See [Java heap sizing](java.md#midlet-heap-after-video-playback).
-*2026-12-17 (coordinator: Java must start on the S66, 8 MiB):* on the SGOLD phones the native
-reserve is 1 MiB and 1.5 MiB (the stock S66's 1500 KiB) is tried after 2 MiB; the S66 RAM boot,
-3.1 MiB free, gets 2 MiB ([java.md](java.md#midlet-heap-on-the-s66)).
+*Proposed 2026-12-17, not yet approved by the owner (task: Java must start on the S66, 8 MiB):*
+on the SGOLD phones the native reserve is 1 MiB and 1.5 MiB (the stock S66's 1500 KiB) is tried
+after 2 MiB; the S66 RAM boot, 3.1 MiB free, gets 2 MiB
+([java.md](java.md#midlet-heap-on-the-s66)).
+*Owner, 2026-12-17: Java's folders.* Games go into `Java/<Game name>/` (the `.jar` and `.jad`),
+on the phone (`/data/Java`) and on the card (`/card/Java`); FW89 makes only `Java`, never the
+stock `Games` or `Applications`, and still reads the stock layouts (SGOLD2: `Games/<Name>`,
+`Applications/<Name>`; SGOLD: `Java/jam/Games`, `Java/jam/Applications`), names matched
+ignoring case. FW89's own Java files (record stores, options, developer switches) leave the
+user's folder for `/data/apps/java`, which Files hides; *owner: no migration* from
+`/data/java`, as no image has been released. Files installs a jar into
+`Java/<MIDlet-Name>/`. Details: [java.md](java.md), "Where to put games".
 
 *2026-12-10, settling D67's open question (whether `/data` takes sieffs by default):*
 
@@ -1869,7 +1878,7 @@ firmware's room rule, W6).
   SDRAM in a RAM boot. `JAVA_MIDP_JAR` is `/rom/midp20.jar`. A RAM boot copies nothing
   (`services/init/src/ram_java.c` is gone), and `fw89.py flash` no longer adds the jar to the
   data image, which leaves an erased region erased again (`nor_data.py`'s overhead step).
-  javad makes `/data/java/rms` when a MIDlet starts. Console: `rom: /rom romfs, <k> KiB`,
+  javad makes `/data/apps/java/rms` when a MIDlet starts. Console: `rom: /rom romfs, <k> KiB`,
   `fw89_main: midp <k> KiB in /rom`.
 - **A MIDlet's heap** is probed from 6 MiB down to 3 MiB with 1.5 MiB kept free beside it for
   the VM and the running services (with 512 KiB a 6 MiB heap on the S75 starved the GSM stack,
@@ -2110,7 +2119,7 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   `getHeight()` of a canvas (the jar scan below).
 - **Decision: a canvas is shown in a window of the screen, centred, the rest black.** Each
   suite has a "Centre on screen" option (Java, Options on the list; kept per suite in
-  `/data/java/options`, `fw89_java_options_set`, SDK 0.15):
+  `/data/apps/java/options`, `fw89_java_options_set`, SDK 0.15):
   - **Automatic** (the default). A suite that never asks a canvas for its size is centred at
     the size its drawing shows. javad's jar scan (`keyscan.c`, beside D73's key codes) looks
     for method references to `getWidth()I` or `getHeight()I` on `Displayable`, `Canvas`,
@@ -2155,18 +2164,21 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
 - **Scaling (2026-12-17).** A canvas window smaller than the screen is shown larger, per suite
   ("Scale to screen", `scale=` in the options file, `fw89_java_options.scale`, SDK 0.44):
   **Fit** (the default) as large as the screen holds with the aspect kept, by whole factors
-  when they reach the screen's edge, else by an area filter (a screen pixel that straddles two
-  of the game's is their blend in quarters, the others are copies: sharp, no blur of whole
-  pixels), and not at all for less than a quarter larger (a 128x128 game on 132x176);
+  when they reach the screen's edge, else by any factor, and not at all for less than a quarter
+  larger (a 128x128 game on 132x176); **Smooth**, Fit's size through an area filter (a screen
+  pixel that straddles two of the game's is their blend in quarters, the others are copies);
   **Whole steps only** (sharp, black borders); **Fill the screen** (aspect not kept); **Off**
-  (D74 as before). The canvas keeps its size: `getWidth()`, `getHeight()`, the clip and a
+  (D74 as before). *Owner, 2026-12-17:* Fit stays the default but takes the cheap resize,
+  the nearest pixel repeated with no blending, so that games are not slowed; the blended
+  filter is the separate, non-default Smooth. Fill and Whole steps use nearest pixels too. The canvas keeps its size: `getWidth()`, `getHeight()`, the clip and a
   `GameCanvas`' buffer are the game's, only what the screen shows grows, so no game sees a
   difference. javad scales while it writes a flush into the screen-sized frame
   (`services/java/src/frame.c`), only the destination pixels over the region flushed; the UI
   and the direct DIF send are unchanged. Rejected: scaling in the UI's LVGL path (it would
   give up the direct DIF send, D88); bilinear filtering with full weights (12.1 ms against
   9.5 ms a 240x284 frame in the emulator, and it blurs every edge); the DIF or a DMA scaler
-  (none known on the PMB887x). Cost: [java.md](java.md), "Scaling".
+  (none known on the PMB887x). Cost (V-Rally, 176x208 to 240x284, EL71 emulator, a write):
+  Fit 2.2 ms, Smooth 8.2 ms, Off 0.57 ms ([java.md](java.md), "Scaling").
 
 ## D75. MIDI: the DSP's own synth with the stock bank, the bank never committed
 
@@ -2642,7 +2654,7 @@ anywhere in free memory, and Jazelle kept as a probe until the phone's results a
   a frame whose monitor block the interpreter walked to the end of memory (a phone crash);
   the cause in the compiler was not found. An arraycopy at a constant position is compiled
   with `add_imm()` (patch 0012).
-- **A way back per phone:** `/data/java/nojit` turns the compiler off for the next runs.
+- **A way back per phone:** `/data/apps/java/nojit` turns the compiler off for the next runs.
 - **A MIDlet's heap needs one block; its reserve needs only free memory**
   (`java_midp_heap_bytes()`): a long-lived block allocated during a run must not shrink the
   next MIDlet's heap.
@@ -2710,7 +2722,7 @@ ahead; confirmed by the owner on 2026-12-12.
   The VM's tick clears JE so that its thread leaves Jazelle and sees the tick at the next
   branch; the slice loop sets it again. One Jazelle user, CP14 untouched by NuttX: the
   configuration stays valid across thread switches, + 0x410 answers if not.
-- **Off by default:** `/data/java/jazelle` turns it on for the next runs, `/data/java/nojazelle`
+- **Off by default:** `/data/apps/java/jazelle` turns it on for the next runs, `/data/apps/java/nojazelle`
   off whatever else; `fw89 java jazelle on|off|status` on the debug console. The default
   changes only after the owner's phone results (tmp/NEXT-java-jazelle2.txt in the task's
   worktree): the experiments (`fw89 java jazelle tests|scan|preempt|selftest`) and bench.jar

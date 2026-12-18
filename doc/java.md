@@ -28,7 +28,7 @@ keys.
 | M3G (JSR-184) | `services/java/midp/src/javax/microedition/m3g` (the 30 classes), `services/java/src/m3g.c` and `m3g_kni.c` (the renderer and its natives), D81 | runs on the phone ("M3G") |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
 | The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14, a suite's options 0.15, shown or minimized 0.16): run, stop, status, output, key, frame, shown; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
-| The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
+| The app | `apps/j2me` ("Java"): the games in the `Java` folders of the phone and the card (a folder per game) and in the stock firmware's folders; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
 | Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py`, `test/emu/java_kill_test.py`, `test/emu/java_hidden_test.py`, `test/emu/java_math.py` (math.jar: doubles and floats against the JDK); M3G: `test_m3g`, `test_m3g_java.py`, `test/emu/java_m3g.py` | on the phone and on the host |
 
 ## What runs (EL71 and S75 in the emulator, debug images)
@@ -68,7 +68,7 @@ keys.
   MIDlet would get the heap it got before the runs (`fw89 free`, 6 MiB on all three: the heap
   in one block, the 1.5 MiB reserve free anywhere). `hello.jar` then shows its
   own screen (`goldens/java-hello.png`). A run that does not take its stop (the debug images'
-  file `/data/java/hang`) is reported stuck, Java says so instead of starting another, and
+  file `/data/apps/java/hang`) is reported stuck, Java says so instead of starting another, and
   once it has ended `hello.jar` runs again.
 
 ## What does not run, and why
@@ -186,12 +186,12 @@ supplied by a suite from those it expects the firmware to provide.
   `VM fatal error: breakpoint`, and the heap and the classes are freed afterwards (if that
   fails too, they stay until the phone restarts). No jar is known to reach this report (the
   VM turns a damaged jar or class into a Java error); the emulator test reaches it through a
-  switch of debug images: a file `/data/java/fatal` makes the next run report one.
+  switch of debug images: a file `/data/apps/java/fatal` makes the next run report one.
   **Not covered:** a wrong pointer in the VM or the interpreter (a data abort: NuttX stops
   the phone for every task's, there is no signal for it in this configuration), and what the
   VM's own asserts would catch, which the build has off.
 - **Speed:** the VM's dynamic compiler turns often-run methods into ARM code in the Java heap
-  (`/data/java/nojit` turns it off); drawing and PNG decoding are native ("Speed" below).
+  (`/data/apps/java/nojit` turns it off); drawing and PNG decoding are native ("Speed" below).
   `HelloCLDC`'s 200 000 iterations took about 440 ms interpreted.
 - **Sizes:** the Java heap is 1 MiB for a CLDC program and normally 3–6 MiB for a MIDlet suite,
   with a 2 MiB fallback (1.5 MiB on the 8 MiB SGOLD phones, "MIDlet heap on the S66"). The VM's
@@ -202,7 +202,7 @@ supplied by a suite from those it expects the firmware to provide.
 The S66 has 8 MiB of SDRAM. Its RAM-boot image (3.3 MiB) is loaded into it, so 3.1 MiB was free
 when Java started (`javad: no MIDlet heap: free 3222552 largest 3202792`): less than the 2 MiB
 floor plus the 1.5 MiB native reserve, and every MIDlet failed with "Not enough memory to start
-Java". On the SGOLD phones (`FW89_SGOLD_FULL`) the reserve is 1 MiB and the floor 1.5 MiB, tried
+Java". Proposed (D68, not yet approved by the owner): on the SGOLD phones (`FW89_SGOLD_FULL`) the reserve is 1 MiB and the floor 1.5 MiB, tried
 after 2 MiB; the S66 RAM boot gets a 2 MiB heap. The stock S66's VM, the same phoneME family,
 has a 1500 KiB heap: its `HeapCapacity` variable (0xA8725668 in the S66 firmware, named in the
 VM's option table) holds 0x177000 after boot, read in the emulator. A flash image keeps its code
@@ -613,7 +613,7 @@ area, at most `CompilerAreaPercentage`, 20 %, of the heap). What it took:
   `compute_data_start()` added the offset as an ARM immediate and stopped the VM when it isn't
   one (Backgammon: position 3558, "Cannot represent imm_32 as rotated imm_8"); `add_imm()`
   splits it.
-- **`/data/java/nojit`** turns the compiler off for the runs after it (`UseCompiler`), the way
+- **`/data/apps/java/nojit`** turns the compiler off for the runs after it (`UseCompiler`), the way
   back for a program it doesn't run right.
 
 Two fixes came out of it. A line far outside the screen is clipped before it is drawn
@@ -746,7 +746,7 @@ compiler, which runs as before. Pieces:
    switches (the probe's second run kept CV); should the hardware clear it, + 0x410 answers.
    A run starts with JOSCR = 0 (the configuration is asked for again) and ends with JMCR = 0.
 5. **The switch** (platform/jazelle.h, services/java/src/vm.c): a run uses Jazelle when
-   `/data/java/jazelle` exists, `/data/java/nojazelle` does not, and the CPU has Jazelle (a
+   `/data/apps/java/jazelle` exists, `/data/apps/java/nojazelle` does not, and the CPU has Jazelle (a
    debug image also without, to exercise the switch's code in the emulator). The console's
    `fw89 java jazelle on|off|status` sets the file and shows the last run's counts; the
    run prints "javad: Jazelle on" and at its end "javad: Jazelle off: N preempts, N
@@ -755,12 +755,12 @@ compiler, which runs as before. Pieces:
    with a table of its own and checks where it goes (the configuration needs the hardware:
    skipped here; the spill must fail here, and must succeed on the phone); java_test runs it,
    the scan (every opcode falls back here) and a CLDC run with the switch on.
-   check.sh runs java_test a second time with `/data/java/nojit` (`--nojit`, test
+   check.sh runs java_test a second time with `/data/apps/java/nojit` (`--nojit`, test
    `java-nojit`): the back end's first tests ran with the compiler on only, which hid the bug
    below.
 
 **A bug of the empty stack, found after the back end landed** (patch 0017). Interpreted alone
-(`/data/java/nojit`), HelloCLDC stopped the phone with a data abort in
+(`/data/apps/java/nojit`), HelloCLDC stopped the phone with a data abort in
 `JavaFrame::gc_prologue`, and math.jar did in both modes (also seen in
 `bc_impl_fast_aputfield`). Without `ENABLE_FULL_STACK`, jsp points past the top of the Java
 stack while bytecodes run, and one word lower, at the top (the full stack's convention), at
@@ -868,7 +868,7 @@ window of the screen, centred, the rest black (D74), and a window smaller than t
 scaled up ("Scaling" below). Forms, lists, alerts and text boxes have
 the whole screen. Each suite has a "Centre on screen" option: Options (left softkey) on a
 MIDlet in the Java list, or `fw89 j2me centre NAME auto|off|WxH` on the console. It is kept in
-`/data/java/options/NAME` (`centre=auto|on|off`, `size=WxH`; `fw89_java_options_get`/`set`,
+`/data/apps/java/options/NAME` (`centre=auto|on|off`, `size=WxH`; `fw89_java_options_get`/`set`,
 SDK 0.15). A CLDC program has none.
 
 - **Automatic** (the default). javad's jar scan (`services/java/src/keyscan.c`, the same pass
@@ -907,17 +907,21 @@ screen. A 128x128 or 128x160 game is centred there too.
 ### Scaling
 
 A game's window smaller than the screen is shown larger (D74, amended 2026-12-17). Each suite
-has a "Scale to screen" option beside "Centre on screen" (`scale=fit|integer|fill|off` in its
-options file, `fw89_java_options.scale`, SDK 0.44; `fw89 j2me scale NAME fit|integer|fill|off`
-on the console):
+has a "Scale to screen" option beside "Centre on screen" (`scale=fit|smooth|integer|fill|off` in
+its options file, `fw89_java_options.scale`, SDK 0.44; `fw89 j2me scale NAME
+fit|smooth|integer|fill|off` on the console):
 
 - **Fit, keep aspect** (the default): as large as the screen holds with the game's aspect. A
   whole factor is used when it already reaches the screen's edge (120x160 is 240x320), else
   the window grows to the screen's width or height: 132x176 is 240x320, 176x208 is 240x284,
-  128x160 is 240x300, 128x128 is 240x240, 101x80 is 240x190. Less than a quarter larger is
-  not worth the blur: a 128x128 game on the S75's 132x176 stays at its size, centred.
+  128x160 is 240x300, 128x128 is 240x240, 101x80 is 240x190. Each screen pixel is the game's
+  pixel nearest its centre, so some of the game's pixels are repeated once more than others:
+  as cheap as unscaled (the owner's choice for the default, 2026-12-17). Less than a quarter
+  larger is not worth the uneven repeats: a 128x128 game on the S75's 132x176 stays at its
+  size, centred.
+- **Smooth**: Fit's size, with the area filter below: no uneven repeats, softer, dearer.
 - **Whole steps only**: the largest whole factor (101x80 is 202x160; 176x208 stays 176x208).
-- **Fill the screen**: 240x320 whatever the game's aspect.
+- **Fill the screen**: 240x320 whatever the game's aspect, nearest pixels.
 - **Off**: the game at its size, centred (the D74 window).
 
 The canvas keeps its size: `getWidth()`, `getHeight()`, `paint`'s clip and a `GameCanvas`'
@@ -929,21 +933,27 @@ screen, so there are no pointer positions to map. The console says `MIDP: scaled
 javad scales as it writes a flush into the screen-sized ARGB8888 frame (`java_frame_window`
 with the destination size, `put_scaled` in `services/java/src/frame.c`): only the destination
 pixels over the flushed region are made again, from the canvas pixels the flush already
-passes, so the UI and its direct DIF send (D88) are as before. The filter is an area filter on
-each axis: a screen pixel that lies over one game pixel is a copy of it, one that straddles two
-is their blend in quarters (byte averages, no multiplications). Whole factors are plain
-copies. A row is scaled across once into one of two cached rows, and the screen's rows are
-copies or blends of those.
+passes, so the UI and its direct DIF send (D88) are as before. Per screen column and row a
+table (`map_x`, `map_y`) names the game's pixel. Nearest (Fit, Fill, Whole steps): a screen
+row is the game row's pixels picked by `map_x`, written straight into the frame, and a row that
+takes the same game row as the one above is a copy of it. Smooth: an area filter on each axis,
+a screen pixel that lies over one game pixel is a copy of it, one that straddles two is their
+blend in quarters (byte averages, no multiplications); a row is scaled across once into one of
+two cached rows, and the screen's rows are copies or blends of those.
 
 **Cost (EL71 emulator, V-Rally's menu redrawn whole at 176x208 and scaled to 240x284, 10 s
 windows of `gfx-stats`, `java_write` per write):**
 
 | | default timing | memory timing |
 |---|---:|---:|
-| unscaled ("Off") | 0.58 ms | 1.9 ms |
-| first version (8-bit weights, multiplications) | 12.1 ms | |
-| quarters, single stores | 9.5 ms | 21.4 ms |
-| quarters, four pixels a store-multiple | 8.2 ms | 17.9 ms |
+| unscaled ("Off", 176x208 pixels written) | 0.57 ms | 1.9 ms |
+| Fit, nearest pixels (240x284 written) | 2.2 ms | 4.6 ms |
+| Smooth: first version (8-bit weights, multiplications) | 12.1 ms | |
+| Smooth: quarters, single stores | 9.5 ms | 21.4 ms |
+| Smooth: quarters, four pixels a store-multiple | 8.2 ms | 17.9 ms |
+
+Fit writes 1.86 times the pixels of Off, each picked through `map_x`; it costs about a quarter
+of Smooth.
 
 The screen's rows are written four pixels at a time with one `stm` (`store4`): the ARM926's
 D-cache allocates no line for a store, so single stores to the frame each take a bus cycle of
@@ -952,9 +962,8 @@ against 3.6 a word in a burst. Tried and rejected: blending two of the game's ro
 and then across (24.7 ms: scaling across, the dearer pass, then runs for every screen row
 instead of every game row); eight pixels through a block on the stack and `memcpy` (22.3 ms).
 The DIF send of the whole screen (13.4 ms) is the bus's and is the same for any full screen.
-Hardware is two to three times slower than the emulator, so a scaled full-frame game pays
-about 20 ms a frame there: "Whole steps only" or "Off" is the option for a game that is too
-slow scaled.
+Hardware is two to three times slower than the emulator, so a full-frame game pays about 5-7 ms
+a frame there for Fit and about 20 ms for Smooth, which is why Smooth is not the default.
 
 **Corpus (base sample, EL71, round 3 as the reference):** the scan finds 87 of the 231 jars
 that never ask for the size. 54 of them are centred now (53 working): 23 at 176x208, 14 at
@@ -1182,7 +1191,7 @@ code follow (tools/java/build_phoneme.py). Two more bugs came out with the test:
 **Test:** `test/emu/java_math.py` (`check.sh`, EL71) runs `test/java/math.jar` (MathCLDC:
 CLDC 1.1's `Math`, `Double` and `Float`, the casts, the arithmetic bytecodes, `ldc2_w` and the
 ROM's constants, on edge cases: zeros, subnormals, the limits, NaN, the infinities, large
-arguments of the trigonometric functions) with the compiler and with `/data/java/nojit`. Each
+arguments of the trigonometric functions) with the compiler and with `/data/apps/java/nojit`. Each
 of the 40 passes must give the first pass's results (the later ones run compiled), and every
 value must be the host JDK 8's bit for bit (1235 values, 83 strings), except sine, cosine and
 tangent, which may be one unit in the last place off, as Java allows: phoneME's tangent kernel
@@ -1215,31 +1224,39 @@ output of another tree whose `BUILD.json` matches (the preverifier is taken from
 
 ### Where to put games
 
-The user's side is [java-games.md](java-games.md). The Java app's list holds the jars of
-`/data/java` and, as the stock firmware keeps them, of `Games` and `Applications` (the SDK's
-`FW89_JAVA_GAMES`, `FW89_JAVA_APPS`) on the phone's FFS and on the card, and of the card's
-`java`: a jar there, or in a folder of its own there (`/data/Games/Chess/Chess.jar` with its
-`.jad`), at most 128 in all, in name order. `/data/java`'s own folders `rms` and `options` are
-skipped. A jar in `/data/java` itself runs by its name, every other one by its path, as from
-Files below.
+The user's side is [java-games.md](java-games.md). FW89's folder for games is `Java`
+(`FW89_JAVA_FOLDER`; the phone's is `FW89_JAVA_DIR`, `/data/Java`), on the phone and on the card,
+a folder per game holding its `.jar` and `.jad` (`/data/Java/Chess/Chess.jar`): the owner's
+decision of 2026-12-17 (D68). The Java app's list holds the jars of the phone's and the card's
+`Java`, and of the stock firmware's folders: `Games` and `Applications` on the phone's FFS and on
+the card, and on the SGOLD phones `/data/Java/jam/Games` and `/data/Java/jam/Applications`. A
+suite is a jar in a folder of its own there, or a jar right in it; at most 128 in all, in name
+order. A jar right in `/data/Java` runs by its name (`fw89_java_run`, `fw89 java run`), every
+other one by its path, as from Files below.
 
+- **FW89's own files** (record stores, each suite's options, the developer switches `nojit`,
+  `jazelle`, `nojazelle`, `trace`, `fatal`, `hang`) are in `/data/apps/java`
+  (`JAVA_OWN_DIR`), which Files hides with the rest of `/data/apps`, so that `Java` holds only
+  the user's games. They were in `/data/java` before, which on the phone's FFS is the same
+  folder as `/data/Java`; as no image of FW89 has been released, nothing is moved from there.
 - **The stock layout.** Every EL71 and E71 dump checked (31, read with sieffs's `sieffsimg`) keeps
   its suites in `/Applications/<Name>/<Name>.jar` and `/Games/<Name>/<Name>.jar` at the root of
   FFS_0, beside their `.jad`; `/System/Java/Data/...` holds each suite's own data (its icon,
   its files), not jars, and no dump has a root `Java` folder of suites (one has an empty
-  `/java`). No string of the stock EL71 v45 names a Java folder on the card's drive `4:\`;
-  FW89 takes the FFS's names on the card too.
+  `/java`). No string of the stock EL71 v45 names a Java folder on the card's drive `4:\`.
+  The S66's stock FFS has `Java/jam/Games` and `Java/jam/Applications`; there `/data/Java`
+  is the stock firmware's own `Java` folder, beside whose `jam` FW89's game folders go.
 - **Case.** sieffs folds case as the stock does (`/data/Java` is `/data/java`). NuttX's FAT
   folds only 8.3 names and matches long names exactly (`fat_cmplfnchunk`), so the app finds the
-  folders by listing each drive's root and comparing names without case (`load_named`), and
-  makes the card's `Games` only when no folder of that name in any case is there.
-- **Made at boot.** javad's thread makes `/data/java`, `/data/Games` and
-  `/data/Applications` when `/data` is mounted and they are missing (`javad: made /data/Games
-  0`), so that the layout shows in Files on a phone whose drives were erased; the boot line
-  `javad: /data/java /data/Games /data/Applications` names the folders. The card's `Games` is
-  made when the list is built with a card mounted, the one place on the card the empty list
-  names.
-- **Empty.** With no suite found the list says "No Java games yet" and where to put them.
+  card's folders by listing its root and comparing names without case (`load_named`), and
+  makes the card's `Java` only when no folder of that name in any case is there.
+- **Made at boot.** javad's thread makes `/data/Java` when `/data` is mounted and it is
+  missing (`javad: made /data/Java 0`), so that it shows in Files on a phone whose drives were
+  erased; the boot line `javad: /data/Java` names it. No stock folder (`Games`,
+  `Applications`) is made. The card's `Java` is made when the list is built with a card
+  mounted.
+- **Empty.** With no suite found the list says "No Java games yet" and "Put each game's .jar and
+  .jad into a folder of its own in Java, on the phone or the memory card".
 - **A `.jad` opened** (Files, or `fw89 j2me open PATH.jad`) runs the jar it names: the last
   path element of `MIDlet-Jar-URL` (query and fragment cut), looked for beside the `.jad`, else
   the `.jad`'s own name with `.jar`; "The .jar of this .jad is not beside it" when neither is
@@ -1270,14 +1287,17 @@ jar's time; 29 jars in 240-260 ms on the EL71 and the S75), so writing a cache t
 cost more than it saves. `fw89 j2me wait` waits for the icons asked for and shows them (the
 tests); `test/emu/java_icons_test.py` checks the icons on both boards against goldens.
 
-A jar outside `/data/java` runs from Files: choosing it starts it as the list would, with the
+A jar anywhere runs from Files: choosing it starts it as the list would, with the
 `.jad` of the same name beside it (`.jad` for `.jar`; none: a MIDlet suite). Its record stores
 are named after the file, as a listed jar's are. The SDK's `fw89_java_run` takes the absolute
 path; a bus message is too short for one, so the SDK stages it in `fw89_java_core` and javad
 takes it with the request (`JAVA_REQ_PATH`, `services/java/include/java/java.h`). A jar
 whose name or path is too long for that (over 39 bytes of name, 255 of path, or a `;`, the
-classpath's separator) is offered for installing: Files copies it and its `.jad` into
-`/data/java`, the name cut to fit `FW89_JAVA_NAME_MAX` (39 bytes), and runs it from there.
+classpath's separator) is offered for installing: Files copies it and its `.jad` into a folder of
+its own in `/data/Java`, named after the `.jad`'s `MIDlet-Name` (else the jar's name; cut to 33
+bytes, without the characters a name on the FFS can't hold), the jar's name cut to fit
+`FW89_JAVA_NAME_MAX` (39 bytes), and runs it from there. A folder of that name already there is
+used, with a free name for the jar in it.
 
 One program runs at a time. Starting another jar while one runs (from the list or from Files)
 asks "Stop the program?" with both names; Stop ends the running one and starts the new
@@ -1294,7 +1314,7 @@ Java is back in front. Only the phone's clock changes: Java's pause and resume c
 
 Every image carries `build/midp20/midp20.jar` as `/rom/midp20.jar` (`JAVA_MIDP_JAR`): a ROMFS
 image (`tools/romfs.py`) the board mounts read only (`os/nuttx/boards/pmb887x/src/fw89_rom.c`,
-D68), read in place; nothing is copied to `/data`. javad makes `/data/java/rms` when a MIDlet
+D68), read in place; nothing is copied to `/data`. javad makes `/data/apps/java/rms` when a MIDlet
 starts. What the
 build needs (JDK 8, `gcc-multilib`, `g++-multilib`) is in [development.md](development.md),
 "Java (in every image)"; the host-side facts that
