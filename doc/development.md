@@ -1077,12 +1077,12 @@ subexpression elimination (`ENABLE_CSE=false`, [java.md](java.md) "Speed"): the 
 into the Java heap is made executable by `javacall_os_flush_icache()`, which calls
 `cache_code_sync()` (platform/cache.h, hal_code_sync: D-cache clean and I-cache invalidate by
 line). Its C++ is compiled with `-fno-delete-null-pointer-checks`: the VM tests `this` for NULL.
-A file `/data/java/nojit` turns the compiler off for the next runs (`UseCompiler`). The
+A file `/data/fw89var/java/nojit` turns the compiler off for the next runs (`UseCompiler`). The
 interpreter enters native methods with a plain `mov pc`, so `services/java/src/midp.c` (the
 MIDP natives) is compiled as ARM code while the rest of the image is Thumb-2. In debug builds,
-what the VM prints goes to the console too, and a file `/data/java/trace` (put it into the
+what the VM prints goes to the console too, and a file `/data/fw89var/java/trace` (put it into the
 data directory before `flash`) switches on its trace of loaded classes and jars, and a file
-`/data/java/fatal` makes the next run end in the VM's own report of an internal error (the
+`/data/fw89var/java/fatal` makes the next run end in the VM's own report of an internal error (the
 emulator test's case for the guard below; the file is used up).
 
 **The VM on a thread of its own.** `vm_run()` (`services/java/src/vm.c`) starts the VM on a
@@ -1142,7 +1142,7 @@ host tests are `python3 test/host/java/test_midp.py` and ctest `java.test_javad`
 | `fw89_main: start board=<b> build=<release\|debug>` | `fw89_main`, first thing |
 | `fw89_main: bus OK` | a lib/bus call between two threads over NuttX's message queues worked |
 | `fw89_main: bus FAIL <step> <errno>` | it didn't (`open`, `thread`, `call` or `reply`) |
-| `storaged: no card (cd <high\|low>)`, `storaged: card <blocks> blocks <MiB> MiB <sdsc\|sdhc> clock <Hz> cid <mid> <oid> <pnm> (cd …)`, `storaged: mounted /card` | storaged's probe at start, before `bus OK`, and after each card-detect edge (`storaged: cd edge, level …`); also `card unusable <errno>`, `mount failed <errno>`, `card still there`, `removed /card` (`services/storaged/include/storaged/storaged.h`) |
+| `storaged: no card answered (cd <high\|low>)`, `storaged: card <blocks> blocks <MiB> MiB <sdsc\|sdhc> clock <Hz> cid <mid> <oid> <pnm> (cd …)`, `storaged: mounted /card` | storaged's probe at start, before `bus OK`, and after each card-detect edge (`storaged: cd edge, level …`); also `card unusable <errno>`, `mount failed <errno>`, `card still there`, `card stopped answering (cd …)` (platform/sd's `sd: card stopped answering after …` before it), `probe again after the loss (<n>)`, `removed /card (<reason>)` (`services/storaged/include/storaged/storaged.h`); platform/sd's error lines (`sd: … failed …`, `sd: clock … after an error`) are limited to 8 per 10 s, then `sd: <n> more error lines in 10 s not shown` |
 | `fw89_main: ui <0\|-errno>` | the UI started (`ui_start()`, after the DSP line); `display: <panel> <w>x<h>` comes just before it |
 | `input: END released` | END, held since power-on, was let go; keys on its input line (NAV_UP, SEND) count from here |
 
@@ -1248,12 +1248,14 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 logs flush`, `logs crash` | writes the system log's RAM ring to `/data/logs/dmesg.log` now (`logs: flush <ret>`, 0 when written); `crash` (debug images) stores to an unmapped address: a data abort, the panic, the report to the crashlog flash region, and the phone stops (D101, "Logs on the phone" above) |
 | `fw89 card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
 | `fw89 card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |
+| `fw89 card fault N` | The next N transfer commands and CMD13s time out without reaching the card (`sd_inject_silence`): 1 or 2 is a retried error, 4 or more a card that stopped answering, which storaged unmounts and mounts again: `card: fault <n>` |
 | `fw89 card tree DIR` | Every file under DIR (on `/card` or `/data`, single spaces allowed) with its size and CRC-32, and every folder: `card: tree <size> <crc> <path under DIR>`, `card: tree dir <path>`, then `card: tree done <files>` (T6.2) |
 | `fw89 flash-refuse` | the write-refusal test (flash and RAM-boot images): the NOR driver is asked to program 0xFFFF words (which change nothing) at each board region outside the writable flash and, in a RAM boot, around each stock FFS volume's ends; `flash-refuse: 0x<addr>+<len> <err>` each, then `flash-refuse: OK <n>` when every one was refused (-11) or `flash-refuse: FAIL …` ([ramboot.md](ramboot.md), "Writing the FFS") |
 | `fw89 rww [SECONDS] [HOLD_US]` | the read-while-write proof: `/data` writes for SECONDS (5) with every program and erase holding its partition busy for HOLD_US (15000), while the tick runs from flash; `rww: ops <n> at <lo>-<hi> … ticks <n> expected <n> OK\|FAIL` |
 | `fw89 tone FREQ SECONDS [VOLUME [speaker\|headset]]` | plays a sine of FREQ Hz computed on the ARM at 44.1 kHz mono through platform/dsp, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held (on the EL71 the side key the bsp calls PTT), for runs without a console |
 | `fw89 dsp-info` | `dsp-info: state=<0\|-errno> mask=0x<id> personality=<name> volume=<step> power=<on\|gated\|pw_down>`, the stream line (bytes, records, words, source address, boot time, SHA-256, accepted), a line per pipe (sent, rejected, timeouts, longest µs) and the PCM counters |
 | `fw89 dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
+| `fw89 dsp-hang` | Debug images: the DSP stops answering (interrupts off in a loop over its idle loop's first words); the next DSP command or hold restarts it (D123): `dsp-hang: <0\|-errno>` |
 | `fw89 help` | Lists the firmware, UI and app commands available on this debug console. |
 | `fw89 ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
 | `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit `0000000` and build date 2026-12-06, for goldens) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89-test.cfg`, then `/card/fw89-test.cfg` |
@@ -1547,7 +1549,8 @@ $E stop mytask-el71
 
 `fw89 heap` gives the free heap and its largest block; `fw89 heap leave KIB` holds memory until
 about KIB are free and `fw89 heap release` frees it, for checking how a program copes with
-running out (the telephony stack's reserve: [gsm.md](gsm.md#when-memory-runs-out)). Which blocks split it is
+running out (the telephony stack's reserve: [gsm.md](gsm.md#when-memory-runs-out); Java:
+[java.md](java.md#midlet-heap-on-the-s66)). Which blocks split it is
 `tools/emu/heapmap.py`'s: `save NAME --elf ELF --out FILE` stops the running instance, saves the
 heap through the monitor and goes on; `show FILE --elf ELF [--min BYTES]` lists the blocks of at
 least BYTES in address order, used or free; `diff A B --elf ELF` the used blocks in B that A

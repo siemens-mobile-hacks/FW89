@@ -31,6 +31,7 @@
 #define UNIT 16u
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 #include <hal/cfi.h>
+#include <hal/os.h>
 #include <nuttx/mutex.h>
 #include <platform/sgold_storage.h>
 #include <platform/sgold_resources.h>
@@ -480,11 +481,15 @@ static int mount_volume(struct stock *s) {
 	char options[64];
 	snprintf(options, sizeof(options), "layout=sgold,%schunk=%u,records=256,name=%s",
 	        ro ? "ro," : "", s->vol ? s->vol->chunk : 1024u, s->name);
+	uint64_t t0 = hal_time_us();
 	int ret = nx_mount(s->device, s->mount, "sieffs", ro ? MS_RDONLY : 0, options);
+	unsigned ms = (unsigned)((hal_time_us() - t0) / 1000);
 	if (ret < 0)
 		syslog(LOG_WARNING, "sgold: %s unavailable %d\n", s->mount, ret);
 	else
 		syslog(LOG_INFO, "sgold: %s %s\n", s->mount, ro ? "read-only" : "mounted");
+	syslog(LOG_INFO, "sgold: %s mount took %u ms, at %lu ms\n", s->mount, ms,
+	        (unsigned long)(hal_time_us() / 1000));
 	return ret;
 }
 

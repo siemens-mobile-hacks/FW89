@@ -39,7 +39,10 @@
 #define DIRECT_ACK    (FW89_DSP_MP3_CORE_ACK - HAL_DSP_SHARED_DSP)
 #define DIRECT_GAIN   (FW89_DSP_MP3_CORE_GAIN - HAL_DSP_SHARED_DSP)
 #define FIFO_WORDS    FW89_DSP_MP3_CORE_FIFO_WORDS
+/* The most frames one granule appends: an MP3 granule (an AAC frame plays in halves of 512), and
+ * the frames of the job's output a granule may start in. */
 #define GRANULE       576u
+#define AAC_FRAME     1024u
 
 _Static_assert(DIRECT_TAKE == DIRECT_REQ + 1 && DIRECT_ACK == DIRECT_REQ + 2 &&
                        DIRECT_GAIN == DIRECT_REQ + 3 && DIRECT_REQ >= 0x560u &&
@@ -83,7 +86,13 @@ static struct {
 	 * ho_rem, after the FIFO's last ho_rem words (ho_tail: that block is being asked for). */
 	volatile bool handover, ho_tail;
 	unsigned int ho_rem;
+	uint32_t restarts; /* dsp_restart_count() when the player was set up */
 } pcm;
+
+/* The DSP was restarted (D123) since the player was set up: its player and graph are gone. */
+static bool lost(void) {
+	return pcm.running && pcm.restarts != dsp_restart_count();
+}
 
 static void direct_request(void);
 
@@ -113,7 +122,7 @@ static void block_request(int irq, void *arg) {
 	if (dsp_midi_request())
 		return;
 	pcm.stats.requests++;
-	if (!pcm.started)
+	if (!pcm.started || pcm.restarts != dsp_restart_count())
 		return;
 	/* As the stock player: while the DSP hasn't taken the last block, the request is left. */
 	if (hal_dsp_flags() & DSP_PCM_FLAG) {
@@ -277,6 +286,41 @@ static int stop_sequence(void) {
 	return ret < 0 ? ret : r;
 }
 
+static void ring_reset(void) {
+	pcm.started = false;
+	pcm.primed = false;
+	pcm.draining = false;
+	memset((void *)pcm.full, 0, sizeof(pcm.full));
+	pcm.fill = pcm.play = 0;
+	pcm.fill_pos = 0;
+	pcm.have_slot = false;
+	pcm.tail_blocks = 0;
+	pcm.direct = false;
+	pcm.handover = pcm.ho_tail = false;
+	pcm.level = pcm.asked = 0;
+	pcm.inflight = pcm.deferred = false;
+	pcm.restarts = dsp_restart_count();
+	hal_sem_destroy(&pcm.free);
+	hal_sem_destroy(&pcm.tail);
+	hal_sem_init(&pcm.free, RING);
+	hal_sem_init(&pcm.tail, 0);
+}
+
+/*
+ * After a restart the player starts over as at its start: the route opened again (the DSP's graph
+ * went with it), the ring empty, so the writer's next blocks prime and start it. Direct output's
+ * FIFO went too: -EIO, and audiod goes on through the ring (doc/mp3-dsp.md).
+ */
+static int relaunch_locked(void) {
+	if (pcm.direct)
+		return -EIO;
+	ring_reset();
+	audio_route_close(AUDIO_ROUTE_PCM);
+	int ret = configure();
+	hal_log(HAL_LOG_WARN, "dsp: PCM player set up again after the DSP's restart (%d)", ret);
+	return ret;
+}
+
 static int start_locked(const struct dsp_pcm_config *config) {
 	struct dsp_info info;
 	int ret;
@@ -295,23 +339,8 @@ static int start_locked(const struct dsp_pcm_config *config) {
 
 	pcm.config = *config;
 	pcm.len = BLOCK_MAX;
-	pcm.started = false;
-	pcm.primed = false;
-	pcm.draining = false;
-	memset((void *)pcm.full, 0, sizeof(pcm.full));
-	pcm.fill = pcm.play = 0;
-	pcm.fill_pos = 0;
-	pcm.have_slot = false;
-	pcm.tail_blocks = 0;
 	pcm.tail_target = TAIL_BLOCKS * config->channels;
-	pcm.direct = false;
-	pcm.handover = pcm.ho_tail = false;
-	pcm.level = pcm.asked = 0;
-	pcm.inflight = pcm.deferred = false;
-	hal_sem_destroy(&pcm.free);
-	hal_sem_destroy(&pcm.tail);
-	hal_sem_init(&pcm.free, RING);
-	hal_sem_init(&pcm.tail, 0);
+	ring_reset();
 	pcm.running = true;
 	if ((ret = configure()) < 0) {
 		/* A direct PCM request during a handset call was refused before opening.
@@ -361,17 +390,24 @@ static int commit(void) {
 }
 
 static int write_locked(const int16_t *samples, size_t n) {
+	int ret;
+
 	if (!pcm.running || (pcm.direct && !pcm.handover))
 		return -EINVAL;
+	if (lost() && (ret = relaunch_locked()) < 0)
+		return ret;
 	audio_route_poll();
 	while (n) {
 		if (!pcm.have_slot) {
-			if (!hal_sem_timedwait(&pcm.free, WRITE_TIMEOUT))
-				return -ETIMEDOUT;
+			if (!hal_sem_timedwait(&pcm.free, WRITE_TIMEOUT)) {
+				/* A second without a block request: a hung DSP is restarted (D123). */
+				if (!pcm.started || dsp_check() < 0 || !lost() || relaunch_locked() < 0)
+					return -ETIMEDOUT;
+				continue;
+			}
 			pcm.have_slot = true;
 		}
 		size_t k = pcm.len - pcm.fill_pos;
-		int ret;
 
 		if (k > n)
 			k = n;
@@ -400,7 +436,7 @@ static uint16_t q14(uint16_t gain) {
 
 static int direct_begin(unsigned int channels, uint16_t g) {
 	static const uint16_t zero[3];
-	int ret = dsp_mp3_direct_begin(channels, g);
+	int ret = dsp_synth_direct_begin(channels, g);
 	if (ret < 0)
 		return ret;
 	pcm.stats.direct_gain = g;
@@ -460,7 +496,7 @@ static int direct_prime(void) {
 	direct_issue(take);
 	pcm.stats.direct++;
 	hal_irq_restore(st);
-	int ret = dsp_mp3_direct_poke();
+	int ret = dsp_synth_direct_poke();
 	if (ret < 0)
 		return ret;
 	if ((ret = direct_wait()) < 0)
@@ -469,14 +505,17 @@ static int direct_prime(void) {
 	return 0;
 }
 
-static int direct_granule_locked(uint16_t *job, size_t words, unsigned int head,
-        unsigned int frames, unsigned *cookie) {
-	if (!pcm.running || !pcm.direct || pcm.handover || head + frames > GRANULE)
+static int direct_granule_locked(const struct dsp_direct_granule *g, unsigned *cookie) {
+	unsigned int output = g->codec == DSP_SYNTH_AAC ? AAC_FRAME : GRANULE;
+	if (!pcm.running || !pcm.direct || pcm.handover || g->frames > GRANULE ||
+	        g->head + g->frames > output)
 		return -EINVAL;
-	unsigned int count = frames * pcm.direct_ch;
+	if (lost())
+		return -EIO;
+	unsigned int count = g->frames * pcm.direct_ch;
 	int ret;
 
-	if (!job && !count)
+	if (!g->job && !count)
 		return 0;
 	audio_route_poll();
 	while (FIFO_WORDS - pcm.level < count) {
@@ -491,7 +530,8 @@ static int direct_granule_locked(uint16_t *job, size_t words, unsigned int head,
 	hal_irqstate_t st = hal_irq_save();
 	pcm.inflight = true;
 	hal_irq_restore(st);
-	ret = dsp_mp3_direct_job(job, words, head * pcm.direct_ch, count, cookie);
+	ret = dsp_synth_direct_job(g->codec, g->job, g->words, g->head * pcm.direct_ch, count,
+	        g->again, cookie);
 	st = hal_irq_save();
 	pcm.inflight = false;
 	if (!ret)
@@ -523,6 +563,12 @@ static int stop_locked(void) {
 
 	if (!pcm.running)
 		return 0;
+	if (lost()) {
+		/* Nothing of the old stream is left to play out. */
+		pcm.started = pcm.primed = false;
+		pcm.direct = pcm.handover = false;
+		pcm.fill_pos = 0;
+	}
 	if (pcm.direct && !pcm.primed && pcm.level)
 		direct_prime();
 	if (pcm.fill_pos > 0) {
@@ -580,13 +626,12 @@ int dsp_pcm_direct_start(unsigned int channels, uint16_t gain) {
 	LOCKED(direct_start_locked(channels, gain));
 }
 
-int dsp_pcm_direct_granule(uint16_t *job, size_t words, unsigned int head, unsigned int frames,
-        unsigned *cookie) {
-	LOCKED(direct_granule_locked(job, words, head, frames, cookie));
+int dsp_pcm_direct_granule(const struct dsp_direct_granule *g, unsigned *cookie) {
+	LOCKED(direct_granule_locked(g, cookie));
 }
 
 bool dsp_pcm_direct_ready(void) {
-	return dsp_mp3_direct_ready();
+	return dsp_synth_direct_ready(DSP_SYNTHS);
 }
 
 int dsp_pcm_direct_end(void) {

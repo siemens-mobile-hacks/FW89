@@ -38,6 +38,7 @@
 
 #include <board.h>
 #include <hal/cfi.h>
+#include <hal/os.h>
 #include <platform/flashmap.h>
 
 #include <platform/sgold_storage.h>
@@ -263,9 +264,13 @@ static int mount_one(const struct fw89_board_stock_ffs *v, bool *readonly) {
 		snprintf(options + n, sizeof(options) - n, ",ro");
 	if (readonly)
 		*readonly = shared || protected || g_readonly;
+	uint64_t t0 = hal_time_us();
 	int ret = nx_mount(DATA_DEV, v->mount, "sieffs", 0, options);
 	if (ret < 0)
 		syslog(LOG_ERR, "data: FAIL mount %s as %s %d\n", v->name, v->mount, ret);
+	else
+		syslog(LOG_INFO, "data: %s mount took %lu ms, at %lu ms\n", v->mount,
+		        (unsigned long)((hal_time_us() - t0) / 1000), (unsigned long)(hal_time_us() / 1000));
 	return ret;
 }
 
@@ -423,7 +428,17 @@ int fw89_data_mount(void) {
 #else
 	g_registered = true;
 	if (g_layout == FLASHMAP_UNKNOWN) {
+		const struct flashmap_verdict *v = flashmap_identify_verdict();
 		syslog(LOG_ERR, "data: unknown or damaged layout, no writes\n");
+		if (v->volume)
+			syslog(LOG_ERR, "data: not stock: %s at 0x%08lx (%s): \"%s\" state %08lx\n",
+			        v->check, (unsigned long)v->addr, v->volume, v->name,
+			        (unsigned long)v->state);
+		else if (v->check)
+			syslog(LOG_ERR, "data: not stock: %s\n", v->check);
+		syslog(LOG_ERR, "data: not FW89's: %lu FFS_0 and %lu FFS labels of %lu blocks; not blank "
+		        "at 0x%08lx\n", (unsigned long)v->single, (unsigned long)v->legacy,
+		        (unsigned long)v->blocks, (unsigned long)v->not_blank);
 		return -EINVAL;
 	}
 	if (g_layout == FLASHMAP_STOCK) {

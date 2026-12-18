@@ -69,6 +69,14 @@ static void log_bus(const char *what, const struct hal_clock_bus *b) {
 	        (unsigned long)b->ebuclc2);
 }
 
+/* The EBU profile the switch ended on, the faults of the ones tried before it and the first NOR
+   word that read back different, if one did. */
+static void log_profile(const struct hal_clock_bus *b) {
+	hal_log(HAL_LOG_INFO, "cpu: 208 MHz ebu profile %u tried %08lx nor %08lx want %08lx got %08lx",
+	        b->profile, (unsigned long)b->tried, (unsigned long)b->nor_addr,
+	        (unsigned long)b->nor_want, (unsigned long)b->nor_got);
+}
+
 /* The faults by name, as hal/clock.h lists them. */
 static void log_fault(uint32_t fault) {
 	static const char *const names[] = {
@@ -82,6 +90,7 @@ static void log_fault(uint32_t fault) {
 	hal_clock_run_bus(NULL, &at);
 	hal_log(HAL_LOG_ERR, "cpu: 208 MHz failed (%02lx:%s), cap 104 MHz", (unsigned long)fault, text);
 	log_bus("at the switch", &at);
+	log_profile(&at);
 }
 #endif
 
@@ -168,6 +177,7 @@ int cpu_max_set(enum cpu_level max) {
 		struct hal_clock_bus at;
 		hal_clock_run_bus(NULL, &at);
 		log_bus("208 MHz checked, at switch", &at);
+		log_profile(&at);
 	}
 #endif
 	return !ok ? -EINVAL : ran ? 0 : -EIO;

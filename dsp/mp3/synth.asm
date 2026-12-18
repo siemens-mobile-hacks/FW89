@@ -10,6 +10,9 @@
 
 segment p {SYNTH}
 job:
+	push cfgi
+	push cfgj
+	push sv
 	mov [0x{JOB+1}] a0
 	mov a0l [0x{V_BLK0}]
 	mov [0x{JOB+2}] a0
@@ -21,8 +24,7 @@ job:
 	clr a0 always
 	mov 0x{OV0} r0
 	mov 0x18ff r7
-	bkrep r7 0x0000${clear_end}
-clear_end:
+	rep r7
 	mov a0l [r0++]
 	mov a0l [0x{POS0}]
 	mov a0l [0x{POS1}]
@@ -61,6 +63,9 @@ loaded:
 	mov a0l [0x{V_CH}]
 	call 0x0000${synth} always
 done:
+	pop sv
+	pop cfgj
+	pop cfgi
 	ret always
 
 // Channel V_CH: its spectrum from the job into X0 or X1.
@@ -108,8 +113,7 @@ copy_none:
 	brr {copy_full} lt
 	mov a0l r7
 	clr a0 always
-	bkrep r7 0x0000${zero_end}
-zero_end:
+	rep r7
 	mov a0l [r0++]
 copy_full:
 	ret always
@@ -117,8 +121,7 @@ copy_full:
 dequant:
 	clr a0 always
 	mov 0x047f r7
-	bkrep r7 0x0000${dq_zero}
-dq_zero:
+	rep r7
 	mov a0l [r0++]
 	mov [0x{V_DATA}] a0
 	mov a0l r2
@@ -369,8 +372,7 @@ long_z3:
 imdct_short:
 	clr a0 always
 	mov 0x{Z} r0
-	bkrep 0x0047u8 0x0000${short_clear}
-short_clear:
+	rep 0x0047u8
 	mov a0l [r0++]
 	mov 0x{Z+C} r1
 	mov 0x0002 a0

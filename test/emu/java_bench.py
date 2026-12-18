@@ -4,7 +4,7 @@
 
   test/emu/java_bench.py --board B [--name N] [--no-build] [--timing default|memory|icount]
                          [--jar PATH --shot-after S] [--profile N] [--profile-after S] [--flag-file NAME]
-                         [--profile-from REGEX] [--profile-until REGEX] [--settle S]
+                         [--profile-from REGEX] [--profile-until REGEX] [--settle S] [--pcs FILE]
 
 Without --jar: runs test/java/bench.jar ("fw89 j2me run bench") and prints its "Bench: ..."
 lines, each test's time by the phone's clock. It passes when the run ends with its total and the
@@ -21,7 +21,8 @@ emulator's memory cost model, PMB887X_MEMORY_TIMING=1: the closer to the phone) 
 
 --profile N: while the benchmark runs, samples the CPU's PC N times through the QEMU monitor
 (every 5 ms of wall time, until --profile-until matches the console) and prints the hottest
-symbols of the image's ELF (and the interpreter's bytecode templates). For games, use
+symbols of the image's ELF (and the interpreter's bytecode templates). --pcs FILE keeps
+the sampled PCs with their counts, to set beside a disassembly. For games, use
 --profile-after S to skip the first S wall-clock seconds of loading and initialization.
 To sample a single stage use its preceding and closing reports as console markers,
 for example --profile-from "Bench: arcs" --profile-until "Bench: png ".
@@ -107,6 +108,7 @@ def main():
     p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true')
+    p.add_argument('--pcs', type=Path, help='write every sampled PC and its count to this file')
     p.add_argument('--timing', choices=('default', 'memory', 'icount'), default='default')
     p.add_argument('--jar', type=Path)
     p.add_argument('--shot-after', type=int, default=240)
@@ -119,7 +121,7 @@ def main():
     p.add_argument('--profile-until', metavar='REGEX',
                    help='stop sampling when the console matches (e.g. "Bench: strings")')
     p.add_argument('--flag-file', action='append', default=[], metavar='NAME',
-                   help='an empty file NAME in /data/java (nojit, jazelle, nojazelle)')
+                   help='an empty file NAME in /data/fw89var/java (nojit, jazelle, nojazelle)')
     a = p.parse_args()
     board = a.board
     name = a.name or f'java-bench-{board}'
@@ -138,14 +140,15 @@ def main():
     flash_bin.parent.mkdir(parents=True, exist_ok=True)
     data = Path(tempfile.mkdtemp(prefix='java-bench-'))
     try:
-        (data / 'java').mkdir()
+        (data / 'Java').mkdir()
+        (data / 'fw89var' / 'java').mkdir(parents=True)
         jars = [ROOT / 'test/java/bench.jar', ROOT / 'test/java/bench.jad']
         if a.jar:
             jars = [a.jar] + [j for j in [a.jar.with_suffix('.jad')] if j.exists()]
         for f in jars:
-            shutil.copyfile(f, data / 'java' / f.name)
+            shutil.copyfile(f, data / 'Java' / f.name)
         for flag in a.flag_file:
-            (data / 'java' / flag).write_bytes(b'')
+            (data / 'fw89var' / 'java' / flag).write_bytes(b'')
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode:
             sys.exit(f'FAIL {board}: java-bench: the flash failed')
@@ -214,6 +217,8 @@ def main():
         if mon is not None:
             mon.close()
         run([PY, 'tools/emu/emu.py', 'stop', name])
+    if samples and a.pcs:
+        a.pcs.write_text(''.join(f'{pc:08x} {c}\n' for pc, c in sorted(samples.items())))
     if samples:
         elf = ROOT / f'build/{board}-debug/fw89-{board}.elf'
         addrs, names = symbols(elf)

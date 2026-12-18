@@ -130,6 +130,25 @@ erase blocks (fact 14), unlocks each block for its operation only (fact 11), and
 address outside the data region. `os/nuttx/boards/pmb887x/src/fw89_data.c` is the MTD device
 (`/dev/data`) and mounts `/data`.
 
+Before it mounts, `flashmap_identify()` names what the data region holds. It finds the three stock
+volumes when each of their blocks has the volume's label and says valid (`F0`) or being reclaimed
+(`C0`, a reclaim a cut of power stopped). It finds FW89's own disk when every block of the region
+has `FFS_0` (or the legacy `FFS`) that way. It finds an erased region when every byte is FF.
+Anything else is UNKNOWN: nothing is mounted or written, and the log says which block broke which
+rule (`data: not stock: … at 0x… (FFS_0): "…" state …`) and how far the other layouts got.
+
+Each volume, and FW89's disk, may have one block that is on its way to the label: a blank header,
+or a header a cut format stopped (every bit of the label still set, state neither `F0` nor `C0`).
+The stock keeps such a block. A power cut inside an erase leaves one too: no header and single 0
+bits in the body (a field dump of an S75, 2026-12-18: one FFS_0 block, 1299 such bytes up to
++0x12BFC, valid neighbours). sieffs's mount erases and formats it as the firmware's does
+(`st_scan()`, `st_repair_blocks()`). Two such blocks in one volume mean a format that a cut stopped,
+and the result is UNKNOWN.
+
+At switch-off and restart, `power.c` calls `flashmap_freeze()` before the PMIC: it waits for the
+erase or program under way (at most 5 s) and refuses every later one. The log says
+`power: flash writes stopped (waited N ms)`.
+
 ## littlefs under NuttX
 
 *History: `/data` was littlefs until D68 replaced it with sieffs, the phones' own file system.

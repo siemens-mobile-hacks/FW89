@@ -163,6 +163,10 @@ bool power_charge_supported(void) {
 #endif
 }
 
+unsigned int power_charge_pulse_ms(void) {
+	return fw89_board()->charge_pulse_ms;
+}
+
 void power_charger_fake(int s) {
 	fake = s;
 	written = 0;

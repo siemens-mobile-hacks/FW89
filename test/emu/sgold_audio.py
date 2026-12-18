@@ -77,8 +77,7 @@ def midi(path):
 
 
 # (Hz, the least share of the power at it): the MIDI flute is the bank's on the DSP synth (C5
-# lands in the 522 Hz bin, about 85 %; FW89's records match the stock's, doc/audiod.md "MIDI"), or the
-# ARM synth's FM flute (524 Hz, 90 %) when the image has no bank.
+# lands in the 522 Hz bin, about 85 %; FW89's records match the stock's, doc/audiod.md "MIDI").
 TONES = ((440, .99), (660, .99), (520, .99), (780, .99), ((522, 524), .8))
 
 
@@ -126,7 +125,7 @@ def verify_audio(path):
     spectrum(path / 'audio.wav')
 
 
-def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66', synth=False):
+def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'):
     flash = tmp / 'guest.bin'
     if ram:
         flash.write_bytes(base)
@@ -166,8 +165,8 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
         # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
-        # Sounds → A.wav. The player advances automatically.
-        keys += ['0'] + ['kp_enter'] * 3
+        # Sounds (below Java, which javad makes) → A.wav. The player advances automatically.
+        keys += ['0', 'kp_enter', 'down', 'kp_enter', 'kp_enter']
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
                 require(dsp_ready not in con.text(), 'DSP started before playback')
@@ -183,11 +182,10 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             time.sleep(.6)
         if ram:
             require(con.text().count(dsp_ready) == 1, 'expected a single DSP boot')
-        if synth:
-            # The speaker goes off inside the stop, before its line.
-            wait(con, r'audio: s66 midi stop -?\d+')
-            require('audio: s66 midi start 0' in con.text() and
-                    'audio: s66 midi stop 0' in con.text(), 'MIDI not on the DSP synth')
+        # The speaker goes off inside the stop, before its line.
+        wait(con, r'audio: s66 midi stop -?\d+')
+        require('audio: s66 midi start 0' in con.text() and
+                'audio: s66 midi stop 0' in con.text(), 'MIDI not on the DSP synth')
     finally:
         run(*EMU, 'stop', name)
         if ram:
@@ -260,19 +258,21 @@ def main():
     control = (args.base or Path(os.environ[f'FW89_FULLFLASH_{args.board.upper()}'])).read_bytes()
     ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
     image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
-    # The bank comes with the embedded resources (on a RAM boot, from the S66 v34 control).
-    synth = bool(ram) or bool(image and audio.embedded(image))
-    if image and audio.embedded(image) and args.board == 's66':
+    # The bank, route and stream are the image's or payload's own: erased in the control, they
+    # must not be missed.
+    if not audio.embedded(ram.read_bytes() if ram else image):
+        sys.exit(f'FAIL {args.board}: audio: the {"payload" if ram else "image"} has no S66 resources')
+    if args.board == 's66':
         control = bytearray(control)
         for _, lo, hi, _ in audio.PARTS:
             control[lo:hi] = b'\xff' * (hi - lo)
-        print('audio embedded resources, both legacy ranges erased')
+        print('audio embedded resources, the stock\'s copies erased')
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         # 44.1 kHz MP3 decoding overloads at 52 MHz, as at the RAM image's 26.
         low_rate = args.low_rate or args.cap < 104
         exercise(args.name, tmp, tones(tmp, control, low_rate), image, ram, args.boost,
-                 args.cap, args.board, synth)
+                 args.cap, args.board)
     rates = '8/16 kHz' if low_rate else '8/16/44.1/48 kHz'
     kept = 'non-FFS regions'
     clock = '' if ram else f', CPU governor at {args.cap} MHz'

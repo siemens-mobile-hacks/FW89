@@ -68,11 +68,11 @@ for every second one, `—` for none.
 | 0x14 | LIGHT_CONTROL | 3A, 3E | 3A, 3E | 3A, 3E | 3E light on, 3A off; EL71 also 3A at switch-off |
 | 0x40 | AMPLIFIER_GAIN_0 | 1C, 24, 39 | 1C, 24, 39 | 16, 1C, 1E, 24, 39 | boot (24 and 1C about 9.9 s after start); S75 39 also at playback stop |
 | 0x41 | AMPLIFIER_GAIN_1 | 39 | 39 | 39 | boot; S75 also at playback stop |
-| 0x42 | MONO_CONTROL | 00, 01, 04, 08 | 00, 02, 04, 08, 0A | 00, 02, 04, 08, 0A | playback start S75 01, EL71 02; stop 00; 04 at boot; EL71 08 and 0A key clicks; 08 switch-off |
+| 0x42 | MONO_CONTROL | 00, 01, 04, 08, 09 | 00, 02, 04, 08, 0A | 00, 02, 04, 08, 0A | playback start S75 01, EL71 02; stop 00; 04 at boot; EL71 08 and 0A key clicks (S75 08 and 09 from its code, [pmic.md](pmic.md) fact 44, not traced); 08 switch-off |
 | 0x43 | STEREO_CONTROL | 00 | 00, 01, 22 | 00, 22 | boot, playback stop; EL71 22 headset mono, 01 headset stereo ([dsp-audio-el71.md](dsp-audio-el71.md) facts 35, 49) |
-| 0x44 | AMPLIFIER_GAIN_2 | 24, 79 | 24, 62, 79 | 24, 62, 79 | 79 boot; EL71 62 key click; 24 switch-off |
+| 0x44 | AMPLIFIER_GAIN_2 | 24, 62, 79 | 24, 62, 79 | 24, 62, 79 | 79 boot; EL71 62 key click (S75 from its code, [pmic.md](pmic.md) fact 44); 24 switch-off |
 | 0x45 | AMPLIFIER_GAIN_3 | 39 | 39 | 39 | boot |
-| 0x46 | — | 00, 5F | 5F, 67 | 00, 5F, 67 | S75 00 boot; EL71 67 first key click; 5F switch-off |
+| 0x46 | — | 00, 5F, 67 | 5F, 67 | 00, 5F, 67 | S75 00 boot; EL71 67 first key click (S75 from its code, [pmic.md](pmic.md) fact 44); 5F switch-off |
 | 0x47 | — | 00 | — | 00 | boot |
 | 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x56, 0x57 | PP_AMPLIFIER_1, SWITCH_MUX_1, PP_ROUTE_1, ADC_CONTROL, PP_AMPLIFIER_2, SWITCH_MUX_2, PP_ROUTE_2, MUX_INPUT, SWITCH_MUX_3 | 00 | 00 | 00 | boot, playback stop |
 | 0x4F | SWITCH_MUX_4 | 00, 03 | 00, 03 | 00, 03 | 03 playback start, 00 stop |

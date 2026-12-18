@@ -10,7 +10,18 @@
 
 #define CHARGE_UC_OUT_LOW  (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW)
 #define CHARGE_UC_OUT_HIGH (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH)
-#define PMIC_IRQ          VIC_SCU_PM_INT_IRQ
+#ifdef FW89_BOARD_CPU_PMB8875
+/* The PMB8875 has PM_INT on VIC line 53 with its edge in SCU_EXTI_EDGE bits 10-11, as the S66 and
+ * S65 stocks set it up (S66v34 A1006870-A10068AC); the bsp header FW89 carries gives the
+ * PMB8876's 56 and bits 16-17 for both chips (doc/hw/sgold-s66-charging.md). */
+#define PMIC_IRQ        53
+#define PM_INT_EDGE     0xC00u
+#define PM_INT_RISING   0x400u
+#else
+#define PMIC_IRQ        VIC_SCU_PM_INT_IRQ
+#define PM_INT_EDGE     SCU_EXTI_EDGE_PM_INT
+#define PM_INT_RISING   SCU_EXTI_EDGE_PM_INT_RISING
+#endif
 
 void hal_pmic_charge_uc_low(void) {
 	GPIO_PIN(FW89_GPIO_PM_CHARGE_UC) = CHARGE_UC_OUT_LOW;
@@ -38,7 +49,7 @@ int hal_pmic_irq_attach(hal_pmic_irq_handler_t handler, void *arg) {
 	irq_arg = arg;
 
 	hal_irqstate_t state = hal_irq_save();
-	SCU_EXTI_EDGE = (SCU_EXTI_EDGE & ~SCU_EXTI_EDGE_PM_INT) | SCU_EXTI_EDGE_PM_INT_RISING;
+	SCU_EXTI_EDGE = (SCU_EXTI_EDGE & ~PM_INT_EDGE) | PM_INT_RISING;
 	SCU_PM_INT_SRC |= MOD_SRC_CLRR;
 	hal_irq_restore(state);
 	if (hal_irq_attach(PMIC_IRQ, pmic_irq, NULL) < 0)

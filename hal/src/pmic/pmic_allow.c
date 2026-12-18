@@ -27,6 +27,7 @@ struct allow {
 #define S75_S68    (PHONE(S75) | PHONE(S68))
 #define NOT_S75    (ELKA_240 | PHONE(S68))
 #define EL71_S75   (PHONE(EL71) | PHONE(S75))
+#define CLICK      (ELKA_240 | PHONE(S68) | PHONE(S75))
 
 #define ONE_ON(m, r, v)            {(r), (v), (v), 1, (m)}
 #define RANGE_ON(m, r, lo, hi)     {(r), (lo), (hi), 1, (m)}
@@ -119,11 +120,13 @@ static const struct allow allowed[] = {
         /* S75 loudspeaker steps 2-16. */
         EVERY_ON(PHONE(S75), D1094XX_AMPLIFIER_GAIN_4_5, 0x87, 0xA3, 2),
         ONE_ON(PHONE(EL71), D1094XX_MONO_CONTROL, 0x02),
-        /* The key click on a key press (pmic.md fact 39): EL71 and S68. */
-        ONE_ON(PHONE(EL71) | PHONE(S68), D1094XX_AMPLIFIER_GAIN_2, 0x62),
-        ONE_ON(PHONE(EL71) | PHONE(S68), D1094XX_TONE_CONTROL, 0x67),
-        ONE_ON(PHONE(EL71) | PHONE(S68), D1094XX_MONO_CONTROL, 0x08),
+        /* The key click on a key press (pmic.md facts 39, 42, 44): every SGOLD2 stock's, over
+         * its playback routing (0x0A; the S75's 0x09). */
+        ONE_ON(CLICK, D1094XX_AMPLIFIER_GAIN_2, 0x62),
+        ONE_ON(CLICK, D1094XX_TONE_CONTROL, 0x67),
+        ONE_ON(CLICK, D1094XX_MONO_CONTROL, 0x08),
         ONE_ON(PHONE(EL71) | PHONE(S68), D1094XX_MONO_CONTROL, 0x0A),
+        ONE_ON(PHONE(S75), D1094XX_MONO_CONTROL, 0x09),
         /* EL71 loudspeaker steps 2-16 (dsp-audio-el71.md fact 38). */
         EVERY_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_4_5, 0x88, 0x98, 2),
         RANGE_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_4_5, 0x82, 0x87),

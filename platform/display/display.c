@@ -35,6 +35,7 @@ static struct {
 	unsigned int backlight;
 	hal_mutex_t light_lock;
 	bool restarting;
+	bool shown;
 	uint64_t start_us;
 	uint32_t last_us;
 	uint32_t stat_t0, stat_px;
@@ -227,6 +228,11 @@ static int flush_start(int x1, int y1, int x2, int y2, const void *px, enum fmt 
 	st.done = done;
 	st.arg = arg;
 	st.start_us = hal_time_us();
+	if (!st.shown) {
+		st.shown = true;
+		hal_log(HAL_LOG_INFO, "display: first frame at %lu ms",
+		        (unsigned long)(hal_time_us() / 1000u));
+	}
 	/* Every panel's write is the plain DIF pixel transfer (panel_write_pixels). */
 	if (fmt == FMT_ARGB)
 		return hal_dif_write_argb_async(px, n, flush_done, NULL);

@@ -190,7 +190,7 @@ def check_files(phone, manifest, label):
 def step_nocard(phone, work):
     log = phone.boot()
     main = log.index('fw89_main: bus')
-    if not re.search(r'storaged: no card \(cd (high|low)\)\n', log[:main]):
+    if not re.search(r'storaged: no card answered \(cd (high|low)\)\n', log[:main]):
         raise Failure('nocard: no "storaged: no card" before "fw89_main: bus OK"')
     bad = [ln for ln in log.splitlines() if re.search(r'FAIL|rror|storaged: (card|mount)', ln)]
     if bad:
@@ -238,8 +238,8 @@ def step_dir(phone, work):
     gen0 = info['gen']
     pos = len(phone.serial())
     emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'false')
-    phone.wait(pos, r'storaged: removed /card\n')
-    phone.wait(pos, r'storaged: no card \(cd \w+\)\n')
+    phone.wait(pos, r'storaged: removed /card \(card gone after a cd edge\)\n')
+    phone.wait(pos, r'storaged: no card answered \(cd \w+\)\n')
     out = phone.cmd('fs ls /card', 'fs: ls done')
     if 'fs: FAIL ls 2' not in out:
         raise Failure(f'hotplug: /card still there after removal: {out.strip()[-120:]}')

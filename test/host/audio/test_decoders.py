@@ -338,6 +338,31 @@ class Behaviour(unittest.TestCase):
                     p.write_bytes(data[:cut])
                     HOST.run(p, "-s", "1500", "-p", "4000", "-s", "0", pcm=False)
 
+    def test_adif_resync_bounded(self):
+        """ADIF resync tries a few block starts, not one per byte: seeks into 256 KiB of a
+        block's first byte (a CPE's, 0x20) return at once; damaged blocks are still skipped."""
+        work = WORK / "adif"
+        work.mkdir(parents=True, exist_ok=True)
+        data = (FX / "aac_adif_48k_st.aac").read_bytes()
+        lead = work / "lead.aac"
+        lead.write_bytes(data[:len(data) * 2 // 5] + b"\x20" * (256 * 1024))
+        seeks = [a for ms in (6000, 9000, 12000, 15000, 7000, 10000) for a in ("-s", ms)]
+        info, _ = HOST.run(lead, "-q", *seeks, pcm=False)
+        self.assertEqual(info["result"], 0)
+        self.assertLess(info["cpu_s"], 0.5)  # 1.3 s with a trial at every byte
+
+        clean, _ = HOST.run(FX / "aac_adif_48k_st.aac", pcm=False)
+        bad = bytearray(data)
+        rnd = random.Random(89)
+        for k in (1, 2, 3):
+            at = len(bad) * k // 4
+            bad[at:at + 300] = rnd.randbytes(300)
+        damaged = work / "damaged.aac"
+        damaged.write_bytes(bad)
+        info, _ = HOST.run(damaged, pcm=False)
+        self.assertEqual(info["error"], 0)
+        self.assertGreater(info["decoded"], clean["decoded"] * 0.95)
+
     @unittest.skipUnless(DECFUZZ, "DECFUZZ not set")
     def test_fuzz(self):
         for name in ("wav_ima_44k_st.wav", "wav_pcm24_48k_st.wav", "flac_16_8k_mo.flac",
@@ -351,41 +376,6 @@ class Behaviour(unittest.TestCase):
                 r = subprocess.run([DECFUZZ, str(FX / name), "150", "89"], capture_output=True,
                                    text=True, timeout=900)
                 self.assertEqual(r.returncode, 0, r.stderr[-3000:])
-
-
-class AacDsp(unittest.TestCase):
-    def test_rotations(self):
-        short = ffts = 0
-        for name in fixtures("aac_"):
-            if "_long_" in name:
-                continue
-            with self.subTest(name):
-                _, arm = HOST.run(FX / name)
-                info, pcm = HOST.run(FX / name, "-A", 0)
-                self.assertEqual(info["backend"], "m4a-dsp" if name.endswith(".m4a") else "aac-dsp")
-                self.assertGreater(info["aac_rotations"], 0)
-                self.assertEqual(info["aac_rotations"], 2 * info["aac_post"])
-                # A long block requests the split and both 256-point FFTs.
-                # Short blocks whose exponent is too small stay on ARM.
-                long_blocks = (info["aac_rotations"] - info["aac_short"]) // 2
-                self.assertGreaterEqual(info["aac_ffts"], 3 * long_blocks)
-                self.assertLessEqual(info["aac_ffts"], 3 * long_blocks + info["aac_short"] // 2)
-                short += info["aac_short"]
-                ffts += info["aac_ffts"]
-                np.testing.assert_array_equal(pcm, arm)
-        self.assertGreater(short, 0)
-        self.assertGreater(ffts, 0)
-
-    def test_partial_fallback_and_seek(self):
-        for name in ("aac_lc_44k_st.m4a", "aac_lc_48k_st.aac", "aac_adif_8k_mo.aac"):
-            ops = ("-p", 9000, "-s", 1800, "-p", 5000, "-s", 150)
-            ref, arm = HOST.run(FX / name, *ops)
-            for refuse in (1, 3):
-                with self.subTest(name, refuse=refuse):
-                    info, pcm = HOST.run(FX / name, "-A", refuse, *ops)
-                    self.assertEqual(info["seeks"], ref["seeks"])
-                    self.assertGreater(info["aac_rotations"], refuse)
-                    np.testing.assert_array_equal(pcm, arm)
 
 
 class Mp3Dsp(unittest.TestCase):
@@ -458,6 +448,104 @@ class Mp3Dsp(unittest.TestCase):
                     np.testing.assert_array_equal(pcm, ref)
 
 
+class AacDspAccuracy(Accuracy, unittest.TestCase):
+    """aac-dsp and m4a-dsp: Helix with the synthesis model of the DSP (aacmodel.c,
+    doc/aac-dsp.md), held to the same checks against FFmpeg as every decoder."""
+
+    decoder = Decoder(HOST.cmd + ["-A", "0"]) if PCMDEC else HOST
+
+    def test_fixtures(self):
+        for name in fixtures("aac_"):
+            if name.startswith("bad_") or "_long_" in name:
+                continue
+            with self.subTest(name):
+                if "_adif_" in name or "_he" in name:  # PacketVideo's (D106)
+                    info, _ = self.decoder.run(FX / name, pcm=False)
+                    self.assertNotIn(info["backend"], ("aac-dsp", "m4a-dsp"))
+                    continue
+                info = self.check_file(name)
+                self.assertIn(info["backend"], ("aac-dsp", "m4a-dsp"))
+                self.assertGreater(info["aac_jobs"], 0)
+
+
+class AacDsp(unittest.TestCase):
+    """aac-dsp against Helix's own synthesis (helix-aac, helix-m4a) and in its fallbacks."""
+
+    MAX_ERROR = 8  # 16-bit twiddles and window, a 16-bit overlap at half scale
+
+    def lc_fixtures(self):
+        return [n for n in fixtures("aac_lc_") if "_long_" not in n]
+
+    @staticmethod
+    def helix(name):
+        return "helix-m4a" if name.endswith(".m4a") else "helix-aac"
+
+    def test_bounded_error(self):
+        """Every LC fixture: within MAX_ERROR of Helix, every element on the dequantizing path
+        (PNS has the coefficient path, its noise is Helix's)."""
+        for name in self.lc_fixtures() + fixtures("aac_pns_"):
+            with self.subTest(name):
+                info, pcm = HOST.run(FX / name, "-A", 0)
+                _, helix = HOST.run(FX / name, "-A", 0, "-b", self.helix(name))
+                self.assertEqual(pcm.shape, helix.shape)
+                diff = np.abs(pcm.astype(int) - helix.astype(int)).max()
+                self.assertLessEqual(diff, self.MAX_ERROR)
+                if name.startswith("aac_pns_"):
+                    self.assertLess(info["aac_dequant"], info["aac_jobs"])
+                else:
+                    self.assertEqual(info["aac_dequant"], info["aac_jobs"])
+
+    def test_fallback_and_seeks(self):
+        """aacmodel refuses every n-th call, its readiness probes included. A frame whose probe
+        is refused and the 16 after it go through Helix's own synthesis; a refused job has the
+        model synthesize its frame on the ARM. Each switch restarts the overlap: within a frame
+        of one the PCM is neither path's, elsewhere it is the DSP's or Helix's, word for word."""
+        for name in ("aac_lc_48k_st.aac", "aac_lc_22k_mo.m4a"):
+            ops = ["-p", 4000, "-s", 1500, "-p", 4097, "-s", 0]
+            ref, dsp = HOST.run(FX / name, "-A", 0, *ops)
+            _, helix = HOST.run(FX / name, "-A", 0, "-b", self.helix(name), *ops)
+            for refuse in (1, 7, 40):
+                with self.subTest(name, refuse=refuse):
+                    info, pcm = HOST.run(FX / name, "-A", refuse, *ops)
+                    self.assertIn(info["backend"], ("aac-dsp", "m4a-dsp"))
+                    self.assertEqual(info["seeks"], ref["seeks"])
+                    if refuse == 1:
+                        np.testing.assert_array_equal(pcm, helix)
+                        continue
+                    self.assertEqual(pcm.shape, dsp.shape)
+                    rows = lambda x: x.reshape(len(x), -1)  # noqa: E731
+                    off_dsp = np.any(rows(pcm) != rows(dsp), axis=1)
+                    off_helix = np.any(rows(pcm) != rows(helix), axis=1)
+                    self.assertGreater(np.count_nonzero(off_dsp), 0)
+                    self.assertGreater(np.count_nonzero(off_helix), 0)
+                    refusals = 2 * info["aac_jobs"] // refuse + 1
+                    self.assertLessEqual(np.count_nonzero(off_dsp & off_helix),
+                                         refusals * 2 * 2 * 1024)
+
+    def test_direct(self):
+        """Direct output: the halves each frame plays, as the decoder trims them (gapless,
+        seeks, the end), are the PCM it gives otherwise, word for word."""
+        for name in self.lc_fixtures():
+            for extra in ([], ["-s", 1500], ["-s", 3700], ["-c", 2048]):
+                with self.subTest(name, extra=extra):
+                    ref_info, ref = HOST.run(FX / name, "-A", 0, *extra)
+                    info, pcm = HOST.run(FX / name, "-A", 0, "-X", *extra)
+                    self.assertIn(info["backend"], ("aac-dsp", "m4a-dsp"))
+                    self.assertEqual(info["error"], 0)
+                    self.assertEqual(info.get("seeks"), ref_info.get("seeks"))
+                    self.assertEqual(info["decoded"], ref_info["decoded"])
+                    np.testing.assert_array_equal(pcm, ref)
+
+    def test_unknown_length_feed(self):
+        """A video soundtrack: the probed stream as a feed of unknown length."""
+        name = "aac_lc_48k_st.aac"
+        _, ref = HOST.run(FX / name, "-A", 0)
+        info, pcm = HOST.run(FX / name, "-A", 0, "-f")
+        self.assertEqual(info["backend"], "aac-dsp")
+        np.testing.assert_array_equal(pcm, ref[:len(pcm)])
+        self.assertGreaterEqual(len(pcm), len(ref) - 2048)
+
+
 class FlacDsp(unittest.TestCase):
     def test_unknown_length_feed(self):
         for name in ("flac_16_44k_st.flac", "flac_noseek_22k_mo.flac"):
@@ -521,6 +609,27 @@ class FlacDsp(unittest.TestCase):
                 p.write_bytes(b)
                 with self.subTest(name, i=i):
                     HOST.run(p, "-D", 0, "-s", 1500, "-p", 4000, "-s", 0, pcm=False)
+
+    def test_repeated_headers_bounded(self):
+        """A frame header repeated over 256 KiB: each one's end is looked for within the
+        STREAMINFO's maximum frame size (1024 here), not the whole 20 KiB window."""
+        data = (FX / "flac_16_44k_st.flac").read_bytes()
+        off = 4
+        while True:
+            kind, size = data[off], int.from_bytes(data[off + 1:off + 4], "big")
+            if kind & 0x7F == 0:
+                info_at = off + 4
+            off += 4 + size
+            if kind & 0x80:
+                break
+        b = bytearray(data[:off])
+        b[info_at + 7:info_at + 10] = (1024).to_bytes(3, "big")
+        p = WORK / "flacdsp" / "headers.flac"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(bytes(b) + data[off:off + 16] * (256 * 1024 // 16))
+        info, _ = HOST.run(p, "-D", 0, pcm=False)
+        self.assertEqual(info["backend"], "flac-dsp")
+        self.assertLess(info["cpu_s"], 1.0)  # 3.2 s with the whole window
 
 
 @unittest.skipUnless(REGTEST, "REGTEST not set")

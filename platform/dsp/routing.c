@@ -597,10 +597,9 @@ int audio_route_call(bool active) {
 	return 0;
 }
 
-/* The stock EL71 and S68 click on every key press; the S75's digit keys write nothing. */
+/* Every SGOLD2 stock (E71, EL71, S68, S75) has the same key-click player on this generator
+   (hw/pmic.md fact 44). */
 int audio_route_key_click(void) {
-	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_S68))
-		return -ENOTSUP;
 	/* The click rewrites MONO_CONTROL from a read of it, so no script may write it in between. */
 	if (!rt.lock_ready)
 		return hal_pmic_key_click();

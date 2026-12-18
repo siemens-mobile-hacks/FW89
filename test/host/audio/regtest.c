@@ -6,13 +6,15 @@
  *
  * A DSP backend outranks the ARM one (D22: AMR-NB through the mask ROM); one that refuses a
  * stream hands it to the ARM decoder; IO and memory errors are not retried; unregistering
- * restores the ARM decoder. Exits 0 when every check passes.
+ * restores the ARM decoder. A seek whose new decoder cannot be allocated leaves a working one.
+ * Exits 0 when every check passes.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "audiod/decoder.h"
+#include "memcount.h"
 
 static int failures;
 
@@ -148,7 +150,7 @@ int main(int argc, char **argv) {
 	/* Other formats are untouched. */
 	CHECK(strcmp(open_name(mp3, mp3_size, "b.mp3", &r), "pvmp3") == 0 && r == DEC_OK);
 
-	/* A DSP backend for MP3 comes first (D108); one for AAC only when forced. */
+	/* A DSP backend for MP3 or AAC comes first (D108, D122). */
 	struct dec_backend experimental = dsp_amr;
 	experimental.format = TAGS_FMT_MP3;
 	experimental.name = "test-mp3-dsp";
@@ -161,15 +163,30 @@ int main(int argc, char **argv) {
 	experimental.format = TAGS_FMT_AAC;
 	experimental.name = "test-aac-dsp";
 	CHECK(dec_register(&experimental) == DEC_OK);
-	CHECK(dec_backend_for(TAGS_FMT_AAC) != &experimental);
-	dec_set_force_dsp_codecs(true);
 	CHECK(dec_backend_for(TAGS_FMT_AAC) == &experimental);
-	dec_set_force_dsp_codecs(false);
 	dec_unregister(&experimental);
 
 	dec_unregister(&dsp_amr);
 	CHECK(dec_backend_for(TAGS_FMT_AMR) != &dsp_amr);
 	CHECK(strcmp(open_name(amr, amr_size, "a.amr", &r), "opencore-amrnb") == 0 && r == DEC_OK);
+
+	/* AMR seeks with a fresh decoder; without memory for it the old one stays. */
+	struct dec_mem_reader mr;
+	struct dec *d = NULL;
+	int16_t pcm[320];
+
+	dec_reader_mem(&mr, amr, amr_size);
+	CHECK(dec_open(&d, &mr.r, "a.amr") == DEC_OK);
+	if (d) {
+		CHECK(dec_decode(d, pcm, 320) == 320);
+		memcount_fail_after(0);
+		CHECK(dec_seek(d, 500) == DEC_ERR_NOMEM);
+		memcount_fail_after(-1);
+		CHECK(dec_decode(d, pcm, 320) == 320);
+		CHECK(dec_seek(d, 1000) == 1000);
+		CHECK(dec_decode(d, pcm, 320) == 320);
+		dec_close(d);
+	}
 
 	/* Content wins over a wrong extension; unknown content is refused. */
 	CHECK(strcmp(open_name(mp3, mp3_size, "wrong.ogg", &r), "pvmp3") == 0 && r == DEC_OK);

@@ -252,12 +252,12 @@ class Full(unittest.TestCase):
             with self.assertRaises(ValueError):
                 kit.clear(out)
 
-    def test_legacy_audio(self):
+    def test_audio_needs_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             gen = Path(directory) / 'gen'
-            audio.generate(None, gen)
-            header = (gen / 'fw89_audio.h').read_text()
-            self.assertIn('#define FW89_AUDIO_BUILTIN 0', header)
+            with self.assertRaisesRegex(ValueError, 'FW89_FULLFLASH_S66'):
+                audio.generate(None, gen)
+            self.assertFalse((gen / 'fw89_audio.h').exists())
             self.assertFalse(audio.embedded(self.image))
             with self.assertRaises(ValueError):
                 audio.embedded(self.image + audio.MARKER + bytes(200))
@@ -278,7 +278,7 @@ class Full(unittest.TestCase):
             out = Path(directory)
             audio.generate(original, out)
             header = out / 'fw89_audio.h'
-            self.assertIn('#define FW89_AUDIO_BUILTIN 1', header.read_text())
+            self.assertIn('#define FW89_AUDIO_MIDI_TABLE ', header.read_text())
             self.assertTrue(audio.embedded(image))
             flasher.prepare(control, image, out / 'kit')
             with self.assertRaises(ValueError):
@@ -288,8 +288,9 @@ class Full(unittest.TestCase):
                 damaged[at] ^= 1
                 with self.assertRaises(ValueError):
                     flasher.prepare(control, seal(damaged), out / 'bad')
-            audio.generate(None, out)
-            self.assertNotIn('fw89_s66_audio', header.read_text())
+            with self.assertRaises(ValueError):
+                audio.generate(None, out)
+            self.assertIn('fw89_s66_audio', header.read_text())
 
     @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_S66'), 'no private S66 stock backup')
     def test_private_buffers_stay_out_of_archive(self):

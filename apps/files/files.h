@@ -65,7 +65,7 @@ struct files_op {
 	uint32_t files;
 	fw89_timer *poll;
 	bool cancelled;
-	bool install; /* a jar copied into FW89_JAVA_DIR: its .jad follows and it runs */
+	bool install; /* a jar copied into its folder in FW89_JAVA_DIR: its .jad follows and it runs */
 };
 
 /* The rename or new-folder editor's state (one editor at a time). */
@@ -129,7 +129,8 @@ bool files_is_document(const char *name);
 bool files_is_jar(const char *name);
 /* Whether Java runs the jar at path where it is (fw89_java_run's limits). */
 bool files_jar_runs_here(const char *path);
-/* Asks to copy the jar at path, and the .jad beside it, into FW89_JAVA_DIR, then runs it there. */
+/* Asks to copy the jar at path, and the .jad beside it, into a folder of its own in
+   FW89_JAVA_DIR (named after its MIDlet-Name), then runs it there. */
 void files_ask_install(fw89_screen *s, const char *path);
 uint16_t files_icon(const char *name, bool dir);
 

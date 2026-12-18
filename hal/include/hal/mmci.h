@@ -64,6 +64,18 @@ int hal_mmci_write(
 /* MMC_CD's level, true = high. Only valid while the card is powered on some boards. */
 bool hal_mmci_cd_level(void);
 
+/*
+ * While on, commands go out even when the detect says the slot is empty (S65/S66: forced
+ * probes, doc/hw/sgold-s66-card.md). No effect where the driver doesn't check the detect.
+ */
+void hal_mmci_ignore_cd(bool on);
+
+/*
+ * The controller's raw pin and status registers for the debug log: up to max addresses and
+ * values, the count returned. 0 where there are none to show or the controller isn't up.
+ */
+unsigned int hal_mmci_pins(uint16_t *regs, uint16_t *values, unsigned int max);
+
 typedef void (*hal_mmci_cd_handler_t)(void *arg);
 
 /*

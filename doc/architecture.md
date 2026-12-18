@@ -340,7 +340,12 @@ lists it as "leave erased" (T7.4).
    - I2C and the PMIC ID;
    - a watchdog thread with a liveness check, so a hung service resets the phone;
    - keypad, panel and backlight, RTC;
-   - MTD and sieffs, MMCI and vfat (on phones with a card slot);
+   - MTD and sieffs, MMCI and vfat (on phones with a card slot); in the UI's builds the panel
+     comes up on a thread of its own while the storage mounts (`pmb887x_board.c`): its power-up
+     is mostly waits (about 0.7 s on the S66's LR38826), so the boot image follows the mounts at
+     once. The UI's theme is in `/data/settings`, so the image itself waits for the mount.
+     `sgold: <volume> mount took N ms, at T ms` and `display: first frame at T ms` (from reset)
+     time it;
    - DSP boot;
    - finally `fw89_main` (`services/init`), which starts the services and the UI.
 
@@ -460,12 +465,14 @@ script's.
 
 **audiod:**
 - *Decoder registry:* one backend per format, ranked **FW89 DSP decoder > ARM decoder** (D11). A
-  format gets a DSP backend as soon as one passes its tests.
+  format gets a DSP backend as soon as one passes its tests: FLAC (D55), MP3 (D108) and AAC-LC
+  (D122) have one, automatic wherever the DSP takes FW89 code.
 - *ARM fallback decoders:*
 
   | Format | Decoder |
   |---|---|
-  | MP3, AAC | AOSP/OpenCORE PacketVideo decoders (Apache-2.0, fixed point, ARMv5E assembly) |
+  | MP3, AAC-LC | Helix (D106), with the synthesis as DSP jobs where the DSP takes FW89 code |
+  | MPEG-2.5 MP3, HE-AAC, ADIF | AOSP/OpenCORE PacketVideo decoders (Apache-2.0, fixed point) |
   | AMR | opencore-amr |
   | Vorbis | Tremor (low-memory branch) |
   | FLAC | dr_flac |

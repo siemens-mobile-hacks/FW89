@@ -3,7 +3,8 @@
  * The charging state machine (doc/powerd.md, "Charging supervision"): the stock EL71v45's
  * (doc/hw/charging.md facts 28-48) on the AMC cycle's L and H (D107), with FW89's stricter
  * handling of stale readings and the guard on top (D98). The PMIC's events don't reach it, as in
- * the stock (facts 7, 40). Pure.
+ * the stock (facts 7, 40). The S66's and S65's form (doc/hw/sgold-s66-charging.md) differs in the
+ * regulator's paths, its start and in ending the charge after a pause. Pure.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -35,12 +36,18 @@ static bool set(struct charge *c, uint8_t state, uint8_t reason) {
 	return changed;
 }
 
+void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms) {
+	charge_init(c);
+	c->form = form;
+	c->pulse_ms = (uint16_t)pulse_ms;
+}
+
 bool charge_present(struct charge *c, int charger, bool allowed) {
 	bool present = charger == POWER_CHARGER_CHARGER || charger == POWER_CHARGER_USB;
 	bool supported = allowed && charger == POWER_CHARGER_CHARGER;
 	if (present == c->present && supported == c->supported)
 		return false;
-	charge_init(c);
+	charge_init_form(c, c->form, c->pulse_ms);
 	c->present = present;
 	c->supported = supported;
 	if (present && supported)
@@ -110,14 +117,94 @@ static void enter_path(struct charge *c, uint8_t path) {
 		c->current = c->ceiling;
 }
 
-static void start(struct charge *c, const struct charge_in *in, int low) {
+static bool regulate(struct charge *c, const struct charge_in *in, int high, int low);
+
+static void start(struct charge *c, const struct charge_in *in, int high, int low) {
 	c->ticks = 0;
 	c->deadline = CHARGE_DEADLINE_TICKS;
 	c->current = 0;
 	enter_path(c, choose_path(in));
+	if (c->form == CHARGE_FORM_S66) {
+		/* Full current and half the duty unless H is at the pulsed path's limit already, then
+		   at once the first step (A0AA6BAC). */
+		bool below = high < CHARGE_S66_PULSE_L_MV;
+		c->current = below ? c->ceiling : 0;
+		c->duty = below ? CHARGE_S66_DUTY_HALF : CHARGE_DUTY_START;
+		regulate(c, in, high, low);
+		return;
+	}
 	bool weak = low < CHARGE_LOW_START_MV;
 	c->current = weak ? c->ceiling : 0;
 	c->duty = weak ? CHARGE_DUTY_LOW : CHARGE_DUTY_START;
+}
+
+const char *charge_peak_name(uint8_t peak) {
+	static const char *const names[] = {"none", "hold", "back-off", "hard"};
+	return peak < sizeof(names) / sizeof(names[0]) ? names[peak] : "?";
+}
+
+/* The in-pulse limit (D121, core.h). */
+static void peak_limit(struct charge *c, int high, int before) {
+	int over = high - CHARGE_PEAK_MV, most = before;
+	if (high > CHARGE_PEAK_HARD_MV) {
+		most = before - (over > CHARGE_PEAK_HARD_STEP ? over : CHARGE_PEAK_HARD_STEP);
+		c->step.peak = 3;
+	} else if (high > CHARGE_PEAK_MV) {
+		most = before - CHARGE_PEAK_STEP;
+		c->step.peak = 2;
+	} else if (high > CHARGE_PEAK_HOLD_MV) {
+		if (c->duty > before)
+			c->step.peak = 1;
+	} else {
+		return;
+	}
+	if (most < 0)
+		most = 0;
+	if (c->duty > most)
+		c->duty = most;
+}
+
+/* The S66's paths (A0AA69BC pulsed, A0AA6D14 on-off, A0AA6DC8 stepped). */
+static bool regulate_s66(struct charge *c, const struct charge_in *in, int high, int low) {
+	switch (c->path) {
+		case POWERD_PATH_STEPPED:
+			if (low < CHARGE_S66_ON_MV) {
+				if (c->current < c->ceiling)
+					c->current = c->current + CHARGE_WALL_MA > c->ceiling
+					                     ? c->ceiling
+					                     : c->current + CHARGE_WALL_MA;
+			} else if (low > CHARGE_OFF_MV) {
+				c->current = c->current <= 2 * CHARGE_WALL_MA ? 0 : c->current - CHARGE_WALL_MA;
+			}
+			return c->current == 0;
+		case POWERD_PATH_PULSED: {
+			int before = c->duty;
+			if (low > CHARGE_S66_PULSE_L_MV || high > CHARGE_S66_PULSE_H_MV) {
+				c->duty = c->duty >= CHARGE_S66_DUTY_STEP ? c->duty - CHARGE_S66_DUTY_STEP : 0;
+			} else {
+				c->duty += low < CHARGE_S66_FAST_MV ? CHARGE_S66_DUTY_STEP : 1;
+				if (c->duty > 100)
+					c->duty = 100;
+			}
+			if (low < CHARGE_S66_ON_MV)
+				c->uncapped = true;
+			if (low > CHARGE_OFF_MV)
+				c->uncapped = false;
+			if (c->duty > CHARGE_DUTY_CAP && !c->uncapped)
+				c->duty = CHARGE_DUTY_CAP;
+			peak_limit(c, high, before);
+			c->current = c->ceiling;
+			return c->duty <= CHARGE_DUTY_FULL;
+		}
+		default: {
+			int below = in->dk < CHARGE_S66_ONOFF_DK ? CHARGE_S66_ONOFF_DK - in->dk : 0;
+			if (low < CHARGE_S66_ON_MV - below)
+				c->current = c->ceiling;
+			else if (low > CHARGE_OFF_MV)
+				c->current = 0;
+			return c->current == 0;
+		}
+	}
 }
 
 /* One step of the regulator (facts 37, 38). Returns true when it is complete (full). */
@@ -125,6 +212,8 @@ static bool regulate(struct charge *c, const struct charge_in *in, int high, int
 	uint8_t path = choose_path(in);
 	if (path != c->path)
 		enter_path(c, path);
+	if (c->form == CHARGE_FORM_S66)
+		return regulate_s66(c, in, high, low);
 	switch (c->path) {
 		case POWERD_PATH_STEPPED:
 			if (low < CHARGE_ON_MV)
@@ -134,6 +223,7 @@ static bool regulate(struct charge *c, const struct charge_in *in, int high, int
 				c->current = c->current <= 2 * CHARGE_WALL_MA ? 0 : c->current - CHARGE_WALL_MA;
 			return c->current == 0;
 		case POWERD_PATH_PULSED: {
+			int before = c->duty;
 			int drop = (CHARGE_Q_MAX - (int)in->q) * 10;
 			int target =
 			        CHARGE_PULSE_TARGET - battery_correction(in->dk - CHARGE_TB_OFFSET_DK) - drop;
@@ -156,6 +246,7 @@ static bool regulate(struct charge *c, const struct charge_in *in, int high, int
 				c->duty = 100;
 			if (high >= CHARGE_ON_MV && c->duty > CHARGE_DUTY_CAP)
 				c->duty = CHARGE_DUTY_CAP;
+			peak_limit(c, high, before);
 			c->current = c->ceiling;
 			return c->duty <= CHARGE_DUTY_FULL;
 		}
@@ -168,9 +259,16 @@ static bool regulate(struct charge *c, const struct charge_in *in, int high, int
 	}
 }
 
+/* The S66 ends the charge at a pause: its state 9 goes on to 6 and 1, which starts again only
+   below the restart voltage (A11C1D78). */
 static bool pause(struct charge *c, uint8_t reason) {
-	if (c->state != POWERD_CHARGE_INHIBITED)
+	if (c->form == CHARGE_FORM_S66) {
+		c->resume = POWERD_CHARGE_WAIT;
+		c->hold = true;
+		c->path = POWERD_PATH_NONE;
+	} else if (c->state != POWERD_CHARGE_INHIBITED) {
 		c->resume = c->state;
+	}
 	stop(c);
 	return set(c, POWERD_CHARGE_INHIBITED, reason);
 }
@@ -184,6 +282,11 @@ static bool full(struct charge *c) {
 bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 	(void)now;
 	int high = in->cycle.high, low = in->cycle.low;
+	/* Camped, the stock converts once per paging block, so at a high duty its L is mostly a
+	   sample in a pulse (doc/hw/charging-overvoltage.md); FW89 samples densely and takes the
+	   lowest of the in-pulse ones. */
+	if (in->radio && in->cycle.pulse_low > 0)
+		low = in->cycle.pulse_low;
 	unsigned int was_current = c->current;
 	uint8_t was_path = c->path;
 	c->step = (struct charge_step){.samples = in->cycle.n,
@@ -192,7 +295,8 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 	        .low_rest = in->cycle.low_rest,
 	        .q = in->q,
 	        .duty_before = c->duty,
-	        .duty_after = c->duty};
+	        .duty_after = c->duty,
+	        .pulse_l = low != in->cycle.low};
 	if (!c->present || !c->supported || c->state == POWERD_CHARGE_FAULT)
 		return false;
 	/* FW89's own: no battery sample since the supply came stops charging (D98); afterwards the
@@ -234,13 +338,19 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 	}
 	switch (state) {
 		case POWERD_CHARGE_WAIT:
+			if (c->hold) {
+				if (high >= CHARGE_RESTART_MV)
+					return false;
+				c->hold = false;
+				return true;
+			}
 			if (high > CHARGE_FULL_MV)
 				return full(c);
 			if (!ok)
 				return pause(c, POWERD_CHARGE_TEMPERATURE);
 			if (in->dk - CHARGE_TB_OFFSET_DK + CHARGE_START_DK >= CHARGE_TB_MAX_DK)
 				return false;
-			start(c, in, low);
+			start(c, in, high, low);
 			c->step.duty_after = c->duty;
 			set(c, POWERD_CHARGE_ACTIVE, POWERD_CHARGE_OK);
 			return true;
@@ -268,6 +378,18 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 		default:
 			return set(c, POWERD_CHARGE_WAIT, POWERD_CHARGE_OK);
 	}
+}
+
+unsigned charge_s66_on_ticks(unsigned pulse_ms) {
+	return pulse_ms * 1000u / CHARGE_OS_TICK_US;
+}
+
+unsigned charge_s66_off_ticks(unsigned pulse_ms, int duty) {
+	if (duty <= 0)
+		return 0;
+	uint32_t period = pulse_ms * 100u / (uint32_t)duty * 1000u / CHARGE_OS_TICK_US;
+	unsigned on = charge_s66_on_ticks(pulse_ms);
+	return period > on ? period - on : 0;
 }
 
 unsigned charge_off_ticks(int duty) {
@@ -300,6 +422,11 @@ void charge_pulse_ticks(const struct charge *c, unsigned *on, unsigned *off) {
 	*on = *off = 0;
 	if (!pulsing(c) || c->duty <= 0)
 		return;
+	if (c->form == CHARGE_FORM_S66) {
+		*on = charge_s66_on_ticks(c->pulse_ms);
+		*off = charge_s66_off_ticks(c->pulse_ms, c->duty);
+		return;
+	}
 	*on = CHARGE_PULSE_ON_TICKS;
 	*off = charge_off_ticks(c->duty);
 }
