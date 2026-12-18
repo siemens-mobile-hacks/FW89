@@ -32,6 +32,8 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
   - a game for a 132x176 phone that never asks for the size (small.jar) is centred on the
     EL71, black around it, and fills the S75's and S68's screen (D74); a key reaches it; with
     "fw89 j2me centre small 128x128" it is a centred 128x128 canvas;
+  - javad makes the phone's missing folders for games at boot; a suite in a folder of the
+    card's java folder is listed, and a .jad opened runs the jar its MIDlet-Jar-URL names;
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
     phone's screen is test/emu/<board>/goldens/java-hello.png exactly (--update writes it);
     a digit key reaches it (presses 1 on the screen).
@@ -127,6 +129,16 @@ def main():
             # A name too long to run in place: Files offers to install it.
             shutil.copyfile(ROOT / 'test/java' / f,
                             card / 'Games' / f'{LONG_JAR}{Path(f).suffix}')
+        # A suite in a folder of its own in the card's "java" (spelt so that FAT keeps a long
+        # name, matched exactly by NuttX: the list matches it ignoring case), and a .jad of
+        # another name whose MIDlet-Jar-URL is a download's: opening it runs that jar.
+        renamed = card / 'jAvA' / 'Renamed'
+        renamed.mkdir(parents=True)
+        shutil.copyfile(ROOT / 'test/java/hello-cldc.jar', renamed / 'cldc-v2.jar')
+        jad = (ROOT / 'test/java/hello-cldc.jad').read_text()
+        jad = re.sub(r'(?m)^MIDlet-Jar-URL:.*$', 'MIDlet-Jar-URL: http://example.invalid/d/cldc-v2.jar?x=1',
+                     jad) if 'MIDlet-Jar-URL' in jad else jad + 'MIDlet-Jar-URL: http://example.invalid/d/cldc-v2.jar?x=1\n'
+        (renamed / 'CLDC240.jad').write_text(jad)
         (data / 'java').mkdir()
         # The first run ends in a fatal error of the VM (doc/java.md).
         (data / 'java' / 'fatal').touch()
@@ -297,6 +309,25 @@ def main():
             check(got and any('javad: /data/Games/StockCLDC/stockcldc.jar' in l and
                               ' exited 0 in ' in l for l in out),
                   'java: a suite in /data/Games/<folder>/ is listed and runs')
+
+            # The phone's folders for games are made at boot when missing (doc/java.md "Where to
+            # put games"): /data/Applications here, /data/Games came with the data.
+            boot = lines(ROOT / 'build/run' / name / 'serial.log', 0)
+            check('javad: made /data/Applications 0' in boot and
+                  not any(l.startswith('javad: made /data/Games') for l in boot),
+                  'java: javad makes the missing folders for games')
+            if board not in NO_CARD:
+                start = mark()
+                got = serial('--send', r'fw89 j2me list' + r'\n', '--expect', r'j2me: stockcldc ',
+                             '--timeout', '10')
+                check(got and any(l.startswith('j2me: cldc-v2 ')
+                                  for l in lines(ROOT / 'build/run' / name / 'serial.log', start)),
+                      'java: a suite in a folder of the card\'s java folder is listed')
+                serial('--send', r'fw89 java stop' + r'\n', '--timeout', '3')
+                got = serial('--send', r'fw89 j2me open /card/jAvA/Renamed/CLDC240.jad' + r'\n',
+                             '--expect', r'javad: /card/jAvA/Renamed/cldc-v2\.jar HelloCLDC exited 0 in ',
+                             '--timeout', '60')
+                check(got, 'java: a .jad opened runs the jar its MIDlet-Jar-URL names')
 
             w, h = SIZES[board]
             start = mark()

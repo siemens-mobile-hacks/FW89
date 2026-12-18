@@ -1149,10 +1149,38 @@ cannot start the build says so. `FW89_PHONEME_PREBUILT=DIR` skips building the V
 output of another tree whose `BUILD.json` matches (the preverifier is taken from it when
 `build/tools/preverify` is missing).
 
-The Java app's list holds the jars in `/data/java` and, as the stock firmware keeps them, those
-in `/data/Applications` and `/data/Games` on the phone's FFS: a jar there, or in a folder of its
-own there (`/data/Games/Chess/Chess.jar` with its `.jad`), at most 64 in all, in name order.
-Those run by their path, as from Files below.
+### Where to put games
+
+The user's side is [java-games.md](java-games.md). The Java app's list holds the jars of
+`/data/java` and, as the stock firmware keeps them, of `Games` and `Applications` (the SDK's
+`FW89_JAVA_GAMES`, `FW89_JAVA_APPS`) on the phone's FFS and on the card, and of the card's
+`java`: a jar there, or in a folder of its own there (`/data/Games/Chess/Chess.jar` with its
+`.jad`), at most 128 in all, in name order. `/data/java`'s own folders `rms` and `options` are
+skipped. A jar in `/data/java` itself runs by its name, every other one by its path, as from
+Files below.
+
+- **The stock layout.** Every EL71 and E71 dump checked (31, read with sieffs's `sieffsimg`) keeps
+  its suites in `/Applications/<Name>/<Name>.jar` and `/Games/<Name>/<Name>.jar` at the root of
+  FFS_0, beside their `.jad`; `/System/Java/Data/...` holds each suite's own data (its icon,
+  its files), not jars, and no dump has a root `Java` folder of suites (one has an empty
+  `/java`). No string of the stock EL71 v45 names a Java folder on the card's drive `4:\`;
+  FW89 takes the FFS's names on the card too.
+- **Case.** sieffs folds case as the stock does (`/data/Java` is `/data/java`). NuttX's FAT
+  folds only 8.3 names and matches long names exactly (`fat_cmplfnchunk`), so the app finds the
+  folders by listing each drive's root and comparing names without case (`load_named`), and
+  makes the card's `Games` only when no folder of that name in any case is there.
+- **Made at boot.** javad's thread makes `/data/java`, `/data/Games` and
+  `/data/Applications` when `/data` is mounted and they are missing (`javad: made /data/Games
+  0`), so that the layout shows in Files on a phone whose drives were erased; the boot line
+  `javad: /data/java /data/Games /data/Applications` names the folders. The card's `Games` is
+  made when the list is built with a card mounted, the one place on the card the empty list
+  names.
+- **Empty.** With no suite found the list says "No Java games yet" and where to put them.
+- **A `.jad` opened** (Files, or `fw89 j2me open PATH.jad`) runs the jar it names: the last
+  path element of `MIDlet-Jar-URL` (query and fragment cut), looked for beside the `.jad`, else
+  the `.jad`'s own name with `.jar`; "The .jar of this .jad is not beside it" when neither is
+  there. That `.jad` describes the run (a CLDC `Main-Class`); the VM reads the `.jad` of the
+  jar's own name for the suite's attributes, as before.
 
 ### The list's icons
 

@@ -52,6 +52,10 @@
 #define JAVA_MIDP_DIR         "/rom" /* the image's own read-only files (D68) */
 #define JAVA_MIDP_JAR         JAVA_MIDP_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
 #define JAVA_RMS_DIR          JAVA_DIR "/rms" /* a directory per suite, a file per store */
+/* The stock firmware's folders for suites on the phone (the SDK's FW89_JAVA_GAMES and
+   FW89_JAVA_APPS under /data): javad makes them, and JAVA_DIR, when they are missing. */
+#define JAVA_GAMES_DIR        "/data/Games"
+#define JAVA_APPS_DIR         "/data/Applications"
 /* A file per suite, named as its record stores' directory: its options (fw89_java_options_set,
    read by fw89.midp.Centre, which has the path too): "centre=auto|on|off", "size=WxH". */
 #define JAVA_OPTIONS_DIR      JAVA_DIR "/options"

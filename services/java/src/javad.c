@@ -328,10 +328,26 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 	}
 }
 
+/* The folders games go into, made at the first boot (or after the phone's drives were erased)
+   so that the layout shows in Files; a mounted /data is the condition, not a pseudo directory. */
+static void make_folders(void) {
+	static const char *const dirs[] = {JAVA_DIR, JAVA_GAMES_DIR, JAVA_APPS_DIR};
+	struct stat st;
+	if (stat("/data", &st) != 0 || !S_ISDIR(st.st_mode))
+		return;
+	for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+		if (stat(dirs[i], &st) == 0)
+			continue;
+		int ret = mkdir(dirs[i], 0755) == 0 ? 0 : -errno;
+		printf("javad: made %s %d\n", dirs[i], ret);
+	}
+}
+
 static void *loop(void *arg) {
 	(void)arg;
 	struct bus_msg m;
-	printf("javad: " JAVA_DIR "\n");
+	make_folders();
+	printf("javad: " JAVA_DIR " " JAVA_GAMES_DIR " " JAVA_APPS_DIR "\n");
 	fflush(stdout);
 	for (;;) {
 		int n = bus_recv(bus, &m, stopping.phase == STOP_NONE ? BUS_FOREVER : STOP_POLL_MS);

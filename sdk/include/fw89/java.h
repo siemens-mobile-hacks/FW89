@@ -16,7 +16,12 @@
 
 #include <fw89/ui.h>
 
-#define FW89_JAVA_DIR      "/data/java" /* the jars (with a .jad beside them: doc/java.md) */
+#define FW89_JAVA_DIR      "/data/java" /* FW89's own: record stores, options, jars run by name */
+/* Where games go (doc/java.md "Where to put games"), the stock firmware's folders: on the
+   phone (/data, created at boot when missing) and on the card (FW89_DIR_CARD). A jar there,
+   or in a folder of its own there, with or without its .jad, is in Java's list. */
+#define FW89_JAVA_GAMES    "Games"
+#define FW89_JAVA_APPS     "Applications"
 #define FW89_JAVA_NAME_MAX 39          /* bytes of a jar's name (without NUL) */
 #define FW89_JAVA_MAIN_MAX 15          /* bytes of a main class's name (without NUL) */
 #define FW89_JAVA_PATH_MAX 255         /* bytes of a jar's absolute path (without NUL) */

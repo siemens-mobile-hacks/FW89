@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Java: the jars under /data/java on the phone's Java VM (fw89/java.h, doc/java.md). A jar with
+ * Java: the jars in Games and Applications on the phone and the card, and in /data/java, on the
+ * phone's Java VM (fw89/java.h, doc/java.md "Where to put games"). A jar with
  * a .jad naming a main class is a CLDC program: it runs and its output is shown. Anything else
  * is a MIDlet suite: it runs on FW89's MIDP 2.0 classes, draws into the frame buffer that a
  * full-screen surface shows, and takes every key of that screen; the End key leaves it, which
@@ -12,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include <errno.h>
 #include <fw89/fs.h>
@@ -20,7 +22,7 @@
 
 #include "icon.h"
 
-#define JARS_MAX 64
+#define JARS_MAX 128
 #define TEXT_MAX  2048
 
 enum kind { K_MIDLET, K_CLDC };
@@ -119,16 +121,41 @@ static void describe(struct jar *j, const char *jad) {
 		snprintf(j->sub, sizeof(j->sub), "%s", kind);
 }
 
-/* The stock firmware's folders for Java, under /data (the phone's FFS): a suite is a jar
-   there, or in a folder of its own there ("Games/Chess/Chess.jar" and its .jad). */
-static const char *const stock_dirs[] = {
-        FW89_DIR_DATA "/Applications", FW89_DIR_DATA "/Games",
-#ifdef FW89_DIR_STOCK
-        FW89_DIR_STOCK "/Java/jam/Applications", FW89_DIR_STOCK "/Java/jam/Games",
-#elif defined(FW89_SGOLD_FULL)
-        FW89_DIR_DATA "/Java/jam/Applications", FW89_DIR_DATA "/Java/jam/Games",
+/* Where suites are found besides FW89_JAVA_DIR (doc/java.md "Where to put games"): the stock
+   firmware's folders on the phone's FFS and the same names on the card, and the card's own
+   "java", each a folder of a drive's root whose name matches ignoring case (the card's FAT
+   matches long names exactly). A suite is a jar there, or in a folder of its own there
+   ("Games/Chess/Chess.jar" and its .jad). */
+static const struct {
+	const char *root, *name;
+} stock_dirs[] = {
+        {FW89_DIR_DATA, FW89_JAVA_GAMES}, {FW89_DIR_DATA, FW89_JAVA_APPS},
+        {FW89_DIR_CARD, FW89_JAVA_GAMES}, {FW89_DIR_CARD, FW89_JAVA_APPS}, {FW89_DIR_CARD, "java"},
+#ifdef FW89_SGOLD_FULL
+        {FW89_DIR_DATA "/Java/jam", "Applications"}, {FW89_DIR_DATA "/Java/jam", "Games"},
 #endif
 };
+
+/* root has a folder called name, ignoring case. */
+static bool has_folder(const char *root, const char *name) {
+	DIR *d = opendir(root);
+	struct dirent *e;
+	bool found = false;
+	while (d && !found && (e = readdir(d)) != NULL)
+		found = strcasecmp(e->d_name, name) == 0;
+	if (d)
+		closedir(d);
+	return found;
+}
+
+/* The card's Games folder, made when the list opens with a card without it in (the phone's
+   folders are javad's): the one place on the card the empty list names. */
+static void make_card_folder(void) {
+	struct fw89_status st;
+	fw89_status_get(&st);
+	if (st.card == FW89_CARD_MOUNTED && !has_folder(FW89_DIR_CARD, FW89_JAVA_GAMES))
+		mkdir(FW89_DIR_CARD "/" FW89_JAVA_GAMES, 0755);
+}
 
 /* Adds the jar dir/file (a ".jar" name) to the list; path stays empty for FW89_JAVA_DIR's. */
 static void add_jar(struct state *st, const char *dir, const char *file, bool stock) {
@@ -153,6 +180,11 @@ static void add_jar(struct state *st, const char *dir, const char *file, bool st
 	st->count++;
 }
 
+/* FW89_JAVA_DIR's own folders, which hold no suites. */
+static bool own_folder(const char *dir, const char *name) {
+	return !strcmp(dir, FW89_JAVA_DIR) && (!strcasecmp(name, "rms") || !strcasecmp(name, "options"));
+}
+
 static void load_dir(struct state *st, const char *dir, bool stock, bool subdirs) {
 	DIR *d = opendir(dir);
 	struct dirent *e;
@@ -164,12 +196,29 @@ static void load_dir(struct state *st, const char *dir, bool stock, bool subdirs
 		size_t n = strlen(e->d_name);
 		if (n >= 4 && strcasecmp(e->d_name + n - 4, ".jar") == 0) {
 			add_jar(st, dir, e->d_name, stock);
-		} else if (subdirs) {
-			/* Any other name may be a suite's folder; opendir() refuses a file. */
+		} else if (subdirs && !own_folder(dir, e->d_name) &&
+		           (n < 4 || strcasecmp(e->d_name + n - 4, ".jad") != 0)) {
+			/* Any other name may be a suite's folder; opendir() refuses a file. A jar in a
+			   folder runs by its path. */
 			char sub[FW89_JAVA_PATH_MAX + 1];
 			if ((size_t)snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) < sizeof(sub))
-				load_dir(st, sub, stock, false);
+				load_dir(st, sub, true, false);
 		}
+	}
+	closedir(d);
+}
+
+/* The suites of root's folders called name, ignoring case. */
+static void load_named(struct state *st, const char *root, const char *name) {
+	DIR *d = opendir(root);
+	struct dirent *e;
+	if (!d)
+		return;
+	while (st->count < JARS_MAX && (e = readdir(d)) != NULL) {
+		char dir[FW89_JAVA_PATH_MAX + 1];
+		if (strcasecmp(e->d_name, name) == 0 &&
+		        (size_t)snprintf(dir, sizeof(dir), "%s/%s", root, e->d_name) < sizeof(dir))
+			load_dir(st, dir, true, true);
 	}
 	closedir(d);
 }
@@ -184,9 +233,9 @@ static void load(struct state *st) {
 	if (st->dir[0]) {
 		load_dir(st, st->dir, true, true);
 	} else {
-		load_dir(st, FW89_JAVA_DIR, false, false);
+		load_dir(st, FW89_JAVA_DIR, false, true);
 		for (size_t i = 0; i < sizeof(stock_dirs) / sizeof(stock_dirs[0]); i++)
-			load_dir(st, stock_dirs[i], true, true);
+			load_named(st, stock_dirs[i].root, stock_dirs[i].name);
 	}
 	qsort(st->jars, st->count, sizeof(st->jars[0]), by_name);
 }
@@ -597,6 +646,7 @@ static void list_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
 	fw89_title(s, fw89_tr("j2me.name"));
+	make_card_folder();
 	load(st);
 	/* Icons decoded over another theme's colour are made again. */
 	if (!st->icons || st->icons_bg != icons_bg()) {
@@ -609,7 +659,7 @@ static void list_build(fw89_screen *s) {
 	fw89_softkeys(s, st->count ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
 	if (st->count == 0) {
-		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.no_jars"), FW89_JAVA_DIR);
+		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.no_jars"), fw89_tr("j2me.where"));
 		return;
 	}
 	fw89_list(s, st->count, FW89_ROW_DOUBLE, jar_row, 0);
@@ -670,10 +720,51 @@ static void list_activate(fw89_screen *s, unsigned row) {
 	request(st, j, j->path[0] ? j->path : NULL);
 }
 
+/* The jar a .jad names, beside the .jad: the file name at the end of its MIDlet-Jar-URL (a
+   download's URL or a local name), else the .jad's own name with .jar. False when neither is
+   there. */
+static bool jad_jar(const char *jad, char *jar, size_t len) {
+	char line[160], url[FW89_JAVA_PATH_MAX + 1] = "";
+	FILE *f = fopen(jad, "r");
+	while (f && fgets(line, sizeof(line), f)) {
+		if (strncmp(line, "MIDlet-Jar-URL:", 15) != 0)
+			continue;
+		char *v = line + 15;
+		while (*v == ' ' || *v == '\t')
+			v++;
+		v[strcspn(v, "\r\n?#")] = 0;
+		snprintf(url, sizeof(url), "%s", strrchr(v, '/') ? strrchr(v, '/') + 1 : v);
+		break;
+	}
+	if (f)
+		fclose(f);
+	size_t dir = (size_t)(strrchr(jad, '/') - jad) + 1;
+	struct stat s;
+	if (url[0] && (size_t)snprintf(jar, len, "%.*s%s", (int)dir, jad, url) < len &&
+	        stat(jar, &s) == 0)
+		return true;
+	snprintf(jar, len, "%s", jad);
+	size_t n = strlen(jar);
+	jar[n - 1] = jar[n - 1] == 'D' ? 'R' : 'r';
+	return stat(jar, &s) == 0;
+}
+
 /* A jar anywhere, opened in Files: it runs as one of the list's would, with the .jad beside it
-   (same name, .jad for .jar). Back from its screen returns to Files. */
+   (same name, .jad for .jar). A .jad opened runs the jar it names. Back from its screen returns
+   to Files. */
 static void j2me_open(fw89_app *app, const char *arg) {
 	struct state *st = fw89_app_data(app);
+	char from_jad[FW89_JAVA_PATH_MAX + 1], jad[FW89_JAVA_PATH_MAX + 1] = "";
+	size_t arg_len = strlen(arg);
+	if (arg[0] == '/' && arg_len > 4 && arg_len <= FW89_JAVA_PATH_MAX &&
+	        !strcasecmp(arg + arg_len - 4, ".jad")) {
+		if (!jad_jar(arg, from_jad, sizeof(from_jad))) {
+			fw89_toast(fw89_tr("j2me.no_jar"), FW89_ICON_WARNING | FW89_ICON_FILL);
+			return;
+		}
+		strcpy(jad, arg);
+		arg = from_jad;
+	}
 	const char *base = strrchr(arg, '/') ? strrchr(arg, '/') + 1 : arg;
 	size_t n = strlen(base);
 	struct jar j;
@@ -685,10 +776,11 @@ static void j2me_open(fw89_app *app, const char *arg) {
 		return;
 	}
 	memcpy(j.name, base, n - 4);
-	char jad[FW89_JAVA_PATH_MAX + 1];
-	strcpy(jad, arg);
-	size_t len = strlen(jad);
-	jad[len - 1] = jad[len - 1] == 'R' ? 'D' : 'd';
+	if (!jad[0]) {
+		strcpy(jad, arg);
+		size_t len = strlen(jad);
+		jad[len - 1] = jad[len - 1] == 'R' ? 'D' : 'd';
+	}
 	describe(&j, jad);
 	request(st, &j, arg);
 }

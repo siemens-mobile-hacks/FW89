@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include "files.h"
@@ -279,6 +280,9 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 			fw89_app_start("music", arg);
 		else
 			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);
+	} else if (!strcasecmp(fw89_path_ext(e->name), "jad")) {
+		/* Java runs the jar it names; Back from its screen returns here. */
+		fw89_app_start("j2me", p);
 	} else if (files_is_jar(e->name)) {
 		/* It runs in Java, with the .jad beside it; Back from its screen returns here. */
 		if (files_jar_runs_here(p))
