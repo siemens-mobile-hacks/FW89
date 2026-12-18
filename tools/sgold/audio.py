@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""Validate and optionally embed the S66 route tables and DSP bootstrap."""
+"""Validate and optionally embed the S66 route tables, DSP bootstrap and MIDI bank.
+
+The MIDI bank (instrument table and waves) is the same in every SGOLD stock
+(tools/re/stock_midi_sgold.py --check); on the S66 v34 its table sits in initialised data."""
 import hashlib
 import os
 from pathlib import Path
@@ -10,10 +13,13 @@ if __package__:
 else:
     from layout_plan import plan
 
-MARKER = b'FW89-S66-AUDIO1\0'
+MARKER = b'FW89-S66-AUDIO2\0'
 PARTS = (
     ('route', 0x119d838, 0x11a04de, '7a399ec7c11c4d655f1b3e1d5423ebf3fbb0ce1b0ef11db410b86c9d15f10726'),
     ('stream', 0x11a8886, 0x11aac6e, '63b53f6e21d9670d38a3f469e773bbbefae2bc24cb6849e6f74910ff866a6fce'),
+    ('midi_table', 0x9bcec, 0x9d708, 'f00b6fc506d72cb606aeb1e658b488c6b5b0ae662b66f289a2ceda861fbd91f0'),
+    ('midi_waves', 0x134de38, 0x1350922,
+     '2abf5e2f1b103fa2e8fbd23ef5811f89b8fcb2bb7b70dbc0c27d086584673cb4'),
 )
 
 

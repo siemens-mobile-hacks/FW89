@@ -269,7 +269,7 @@ enum charge_form {
 #define CHARGE_S66_ON_MV      3950 /* row +0x1C: stepped/on-off more current below this */
 #define CHARGE_S66_PULSE_L_MV 4200 /* row +0x24: the pulsed duty falls with L above this ... */
 #define CHARGE_S66_PULSE_H_MV 4280 /* row +0x28: ... or with H above this */
-/* The in-pulse limit on both forms (D118). With H above CHARGE_PEAK_HOLD_MV (the stock's guard
+/* The in-pulse limit on both forms (D120). With H above CHARGE_PEAK_HOLD_MV (the stock's guard
    level) the duty doesn't rise; above CHARGE_PEAK_MV (the S66 stock's H rule; the EL71 row
    carries the same 4280 at +0x2C, unused there) it falls by 5; above CHARGE_PEAK_HARD_MV by
    H - 4280, at least 20. */
@@ -332,7 +332,7 @@ struct charge_in {
 	bool temp_ok; /* a board temperature no older than CHARGE_TEMP_MAX_AGE_MS */
 	int dk;       /* the board temperature, 0.1 K */
 	bool busy;    /* the stock's layer-1 state 0x10 (fact 43): FW89 has a call (D98) */
-	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D118) */
+	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D120) */
 	unsigned q; /* the battery sampling's health, 0-100 (fact 42; charge_q) */
 	struct amc_cycle cycle; /* the last cycle with a battery sample; low < 0: none yet */
 };

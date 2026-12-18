@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Fixed-point tables of FW89's MP3 synthesis (doc/mp3-dsp.md), shared by the DSP program and
+the C model in services/audiod/decoder/src/mp3_synth.c.
+
+The polyphase window comes from pvmp3's pqmfSynthWin (third_party/codecs/pvmp3, Apache-2.0);
+everything else is computed here.
+"""
+
+import math
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PVMP3_TABLES = ROOT / "third_party/codecs/pvmp3/src/pvmp3_tables.cpp"
+HEADER = ROOT / "services/audiod/decoder/src/mp3_synth_tables.h"
+
+# The C model and the DSP program depend on these; doc/mp3-dsp.md derives them.
+P43_BITS = 19
+FRAC_BITS = 14
+PCM_SHIFT = 6
+
+
+def q15(value):
+	return max(-32768, min(32767, round(value * 32768)))
+
+
+def p43():
+	return [round(q ** (4 / 3) * 2**P43_BITS) for q in range(256)]
+
+
+def frac():
+	return [round(2 ** (-r / 4) * 2**FRAC_BITS) for r in range(4)]
+
+
+def alias():
+	c = (-0.6, -0.535, -0.33, -0.185, -0.095, -0.041, -0.0142, -0.0037)
+	cs = [q15(1 / math.sqrt(1 + x * x)) for x in c]
+	ca = [q15(x / math.sqrt(1 + x * x)) for x in c]
+	return cs, ca
+
+
+def imdct_long():
+	"""Rows i = 0..17 give IMDCT36 outputs 9..26 from 18 inputs; the rest follow by symmetry."""
+	return [[q15(math.cos(math.pi / 72 * (2 * (i + 9) + 19) * (2 * k + 1))) for k in range(18)]
+		for i in range(18)]
+
+
+def imdct_short():
+	"""Rows i = 0..5 give IMDCT12 outputs 3..8 from 6 inputs."""
+	return [[q15(math.cos(math.pi / 24 * (2 * (i + 3) + 7) * (2 * k + 1))) for k in range(6)]
+		for i in range(6)]
+
+
+def long_windows():
+	"""Windows of block types 0, 1 and 3 over the 36 IMDCT outputs, with the sign of the
+	symmetric half folded in: output i reads y[source(i)] (see long_source)."""
+	def window(kind, i):
+		if kind == 0:
+			return math.sin(math.pi / 36 * (i + 0.5))
+		if kind == 1:
+			if i < 18:
+				return math.sin(math.pi / 36 * (i + 0.5))
+			if i < 24:
+				return 1.0
+			return math.sin(math.pi / 12 * (i - 18 + 0.5)) if i < 30 else 0.0
+		if i < 6:
+			return 0.0
+		if i < 12:
+			return math.sin(math.pi / 12 * (i - 6 + 0.5))
+		return 1.0 if i < 18 else math.sin(math.pi / 36 * (i + 0.5))
+	return [[q15(-window(kind, i) if i < 9 else window(kind, i)) for i in range(36)]
+		for kind in (0, 1, 3)]
+
+
+def long_source(i):
+	return 8 - i if i < 9 else i - 9 if i < 27 else 44 - i
+
+
+def short_window():
+	"""The 12-point window with the folded sign of outputs 0..2 (see short_source)."""
+	return [q15((-1 if i < 3 else 1) * math.sin(math.pi / 12 * (i + 0.5))) for i in range(12)]
+
+
+def short_source(i):
+	return 2 - i if i < 3 else i - 3 if i < 9 else 14 - i
+
+
+def dct():
+	"""R[j] = 0.5 * sum_k u[k] cos((2k + 1) j pi / 64), folded: even rows take u[k] + u[31-k],
+	odd rows u[k] - u[31-k], k = 0..15. The multiply halves, so the table holds the cosine."""
+	return [[q15(math.cos((2 * k + 1) * j * math.pi / 64)) for k in range(16)] for j in range(32)]
+
+
+def pqmf():
+	text = PVMP3_TABLES.read_text()
+	body = text[text.index("pqmfSynthWin"):]
+	body = body[body.index("{") + 1:body.index("};")]
+	values = [float(v) for v in re.findall(r"Q30_fmt\(\s*(-?[0-9.]+)F?\s*\)", body)]
+	if len(values) != 264:
+		raise ValueError(f"pqmfSynthWin: {len(values)} values, expected 264")
+	return values
+
+
+def window():
+	"""Per output i, the coefficients of the eight even ages (column col_a[i]) then the eight
+	odd ages (column col_b[i]), divided by sqrt(2); and the two columns."""
+	w = pqmf()
+	rows, col_a, col_b = [], [], []
+	for i in range(32):
+		j = 32 - i if i > 16 else i
+		taps = []
+		for k in range(16):
+			column = (16 + (-j if k & 1 else j)) & 31
+			if j == 0:
+				c = w[240 + (k // 2) * 3 + (k & 1)]
+			elif j == 16:
+				c = w[242 + (k // 2) * 3] if k & 1 else 0.0
+			else:
+				n = 2 * k if k < 8 else 2 * (15 - k) + 1
+				c = w[(j - 1) * 16 + (n ^ (i > 16))]
+				if k >= 8 and (k & 1) != (i > 16):
+					c = -c
+			taps.append((column, c))
+		col_a.append(taps[0][0])
+		col_b.append(taps[1][0])
+		if any(col != (col_a[-1] if k % 2 == 0 else col_b[-1]) for k, (col, _) in enumerate(taps)):
+			raise ValueError(f"window output {i}: columns do not alternate")
+		even = [q15(c / math.sqrt(2)) for col, c in taps[0::2]]
+		odd = [q15(c / math.sqrt(2)) for col, c in taps[1::2]]
+		rows.append(even + odd)
+	return rows, col_a, col_b
+
+
+def c_array(name, ctype, values, per_line=12):
+	dims = []
+	v = values
+	while isinstance(v, (list, tuple)):
+		dims.append(len(v))
+		v = v[0]
+
+	def body(v, depth):
+		pad = "\t" * depth
+		if isinstance(v[0], (list, tuple)):
+			return [line for row in v for line in
+				[pad + "{", *body(row, depth + 1), pad + "},"]]
+		return [pad + ", ".join(str(x) for x in v[i:i + per_line]) + ","
+			for i in range(0, len(v), per_line)]
+	lines = [f"static const {ctype} {name}{''.join(f'[{d}]' for d in dims)} = {{"]
+	lines += body(values, 1)
+	lines.append("};")
+	return "\n".join(lines)
+
+
+def header():
+	cs, ca = alias()
+	rows, col_a, col_b = window()
+	parts = [
+		"/* SPDX-License-Identifier: MIT */",
+		"/* Generated by dsp/mp3/tables.py (dsp/mp3/gen.py); do not edit. */",
+		"#pragma once",
+		"#include <stdint.h>",
+		"",
+		f"#define MP3_SYNTH_P43_BITS {P43_BITS}",
+		f"#define MP3_SYNTH_FRAC_BITS {FRAC_BITS}",
+		f"#define MP3_SYNTH_PCM_SHIFT {PCM_SHIFT}",
+		"",
+		c_array("mp3_synth_p43", "int32_t", p43(), 8),
+		c_array("mp3_synth_frac", "int16_t", frac()),
+		c_array("mp3_synth_cs", "int16_t", cs),
+		c_array("mp3_synth_ca", "int16_t", ca),
+		c_array("mp3_synth_imdct_long", "int16_t", imdct_long(), 18),
+		c_array("mp3_synth_imdct_short", "int16_t", imdct_short(), 6),
+		c_array("mp3_synth_long_window", "int16_t", long_windows()),
+		c_array("mp3_synth_short_window", "int16_t", short_window()),
+		c_array("mp3_synth_dct", "int16_t", dct(), 16),
+		c_array("mp3_synth_window", "int16_t", rows, 16),
+		c_array("mp3_synth_col_a", "uint8_t", col_a, 16),
+		c_array("mp3_synth_col_b", "uint8_t", col_b, 16),
+		"",
+	]
+	return "\n".join(parts)
+
+
+if __name__ == "__main__":
+	HEADER.write_text(header())

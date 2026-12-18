@@ -888,6 +888,20 @@ static void test_player_midi(void) {
 	CHECK_INT(player_wait_idle(p, 20000), 0);
 	CHECK(fo.midi_starts == 1 && fo.midi_records == 0); /* the second note started before 300 ms */
 
+	/* A beep over the synth is the synth's: notes on its tone channel, no PCM start. Four loops
+	 * (2 s) in real time; the beep comes during the first. */
+	fo.realtime = true;
+	opt.play = true;
+	opt.loops = 4;
+	fo.midi_records = fo.midi_starts = fo.midi_stops = 0;
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
+	nanosleep(&(struct timespec){0, 100 * 1000 * 1000L}, NULL);
+	CHECK_INT(player_beep(p, AUDIOD_BEEP_CONFIRM), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	CHECK(fo.midi_starts == 1 && fo.midi_records >= 4 * 3 + 2);
+	CHECK_INT(fo.starts, 0);
+	fo.realtime = false;
+
 	/* PCM after MIDI uses the PCM output again. */
 	CHECK_INT(player_open(p, 0, wpath("short.wav"), 0, true), 0);
 	CHECK_INT(player_wait_idle(p, 20000), 0);

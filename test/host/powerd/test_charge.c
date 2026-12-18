@@ -185,7 +185,7 @@ static void test_amc(void) {
 /* The E71 tester's log of 2026-12-18 (dmesg.log 21:36:36-21:36:57, GSM on): the duty climbed
    20 -> 40 -> 60 -> 80 -> 94 while H rose 3957 -> 4273, and the PMIC switched the phone off for
    battery overvoltage within seconds; the charging screen had shown L/H 4147/4417 at duty 69.
-   FW89 regulated on the rested L, which the stock has only in charge-only mode (D118). */
+   FW89 regulated on the rested L, which the stock has only in charge-only mode (D120). */
 static const struct {
 	int low, high;
 } e71_log[] = {{3942, 3957}, {3936, 3948}, {4056, 4180}, {4111, 4231}, {4156, 4273}};
@@ -220,7 +220,7 @@ static void test_radio_low(void) {
 	CHECK_INT(c.last_low, 3900);
 }
 
-/* The in-pulse limit (D118) on the same log without the radio: no rise above 4250 mV, the S66
+/* The in-pulse limit (D120) on the same log without the radio: no rise above 4250 mV, the S66
    stock's 5 down above 4280, at least 20 (H - 4280) above 4350. */
 static void test_peak_limit(void) {
 	struct charge c;
@@ -558,7 +558,7 @@ static void test_codes(void) {
 /* The owner's charge log of 2026-12-14 (late), 02:22:21-02:23:11: duty 95 with in-pulse peaks
    of 4506-4593 mV and rested lows of 4134-4239 mV. The stock's regulator alone (facts 37, 52, 55,
    56) gives 94, 55, 75, 82, 81, 91, 52, 58, 22 and FULL at L 4213, H staying above 4500. With the
-   in-pulse limit (D118) the first peak, 226 mV above 4280, ends the pulses at once.
+   in-pulse limit (D120) the first peak, 226 mV above 4280, ends the pulses at once.
    H above the 4250 mV guard is still not the guard's (fact 36). */
 static void test_duty_95_trace(void) {
 	static const struct {

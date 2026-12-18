@@ -621,7 +621,7 @@ static void test_fault_discharge(void) {
 	CHECK(policy_tick(&p, t + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN);
 }
 
-/* Owner decision S3 (D117): a supply that charges nothing (USB from a PC, a paused charger, a phone
+/* Owner decision S3 (D119): a supply that charges nothing (USB from a PC, a paused charger, a phone
    whose stock charging isn't decoded) keeps the empty alert and the switch-off. */
 static void test_inhibited_supply(void) {
 	static const uint8_t reasons[] = {POWERD_CHARGE_UNSUPPORTED, POWERD_CHARGE_TEMPERATURE,

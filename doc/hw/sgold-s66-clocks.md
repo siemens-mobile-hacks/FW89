@@ -283,9 +283,44 @@ below 208 MHz the AHB returns to the PLL, phase 2 is powered down and SDCMSEL is
 
 The EBU stays on the PLL (CGU_CON2 EBU_CLKSEL 2, hal_sgold_clocks()) at every rate, so the
 external bus clock does not change with the AHB: EBU_CON's BUSCLK (LMB / 2), SDRMREF (25 × 64
-cycles), SDRMCON/SDRMOD and the per-die NOR burst settings of `sgold_flash.h` keep their
-104 MHz meaning. The patches' SDRMOD change (CAS 2, burst 1 on the C75; CAS 3 on the CX75) was
-not taken: the S66 runs CAS 2 already and the burst length belongs to their memory. FPI1, FPI2,
-fSYS and the DSP keep their sources; whatever is clocked by the AHB itself runs twice as fast.
-The emulator models neither SDCMSEL nor the EBU's clock domains, so it cannot test the bus
-side; the 208 MHz rate itself is outside the PMB8875's 125 MHz rating (above).
+cycles), SDRMCON and the per-die NOR burst settings of `sgold_flash.h` keep their 104 MHz
+meaning. FPI1, FPI2, fSYS and the DSP keep their sources; whatever is clocked by the AHB itself
+runs twice as fast. The emulator models neither SDCMSEL nor the EBU's clock domains, so it cannot
+test the bus side; the 208 MHz rate itself is outside the PMB8875's 125 MHz rating (above).
+
+**The first hardware run crashed (2026-12-18).** The owner's S66 with image d45b905a (main
+46d9e58f with fw89-s66-light, NOR in burst mode) stopped when 208 MHz was chosen in Settings. That
+image cleared SDCMSEL but kept SDRMOD 23 (burst length 8). Every PMB8875 patch known to work
+pairs the cleared SDCMSEL with burst length 1 (C75v22 SDRMOD 20, CX75v25 `notlmb` 30, the `lmb`
+variant replacing SDRMCON as well; [sgold-208-evidence.md](sgold-208-evidence.md)); none keeps
+burst 8. SDRMOD's burst length is the EBU's own access pattern as well as the SDRAM's mode, so
+it is not a property of one board's memory. Since then FW89 follows the patches: entering 208 MHz
+it writes SDRMOD0/1 with the burst length 1 and the CAS latency kept (23 → 20 on the S66, the
+C75's value), waits for SDRSTAT.SDRM_BUSY (the controller's mode set) and restores the old
+values, then SDCMSEL, when it leaves. Whether that was the crash's cause is not known without the
+owner's log.
+
+**The switch checks itself (2026-12-18).** `hal_clock_run()` (hal/src/boot/sgold.c) moves to a
+768-byte stack in SRAM, cleans the whole D-cache, reads four NOR lines (code and read-only data
+of the image) and checks a 128-byte SDRAM probe at 104 MHz, switches as above, and checks again
+before anything else runs: the four NOR lines through fresh line fills against the values read
+before; 16 SDRAM words by single writes (the D-cache doesn't allocate on a write miss) read back
+by line fills, then rewritten in the cache and written back as two whole lines, read back again;
+the two guard lines around them unchanged. A failure goes back to the PLL at once (the AHB, phase 2
+off, SDRMOD and SDCMSEL restored), checks again and returns false with the reason
+(`hal_clock_run_fault()`, hal/clock.h). The governor (platform/cpu/cpu.c) then sets the cap to
+104 MHz and logs `cpu: 208 MHz failed (<bits>: <names>), cap 104 MHz` and the registers at the
+switch; Settings shows its failure toast and keeps the previous rate. Before every switch to
+208 MHz it logs the registers (`cpu: to 208 MHz from ebu …`) and waits 50 ms, so that the line
+is on the UART if the phone stops in the switch; after a good one, `cpu: 208 MHz checked, at
+switch ebu …`. The line's fields: EBU_CON, BFCON, BUSCON0, SDRMOD0/1, SDRMCON0/1, CGU_CON0/1/2,
+CGU_OSC, SCU_EBUCLC1/2. In the emulator (pmb887x-emu 2f6ddc8e2e): `to 208 MHz from ebu 5000000
+4b43 a2520e00 mod 23/23 …`, then at the switch `ebu 1000000 … mod 20/20 … cgu 22000812/420002/
+2000e122`, 207.9 MHz measured.
+
+**A stop within 30 s is not repeated (2026-12-18).** A check can't catch a core that fails at
+208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key
+`cpu_208_trial` is set before the switch and cleared 30 s later (`cpu: 208 MHz ran 30 s, kept`).
+A start that finds it set with the cap at 208 starts at 104 MHz, sets the cap back and logs
+`cpu: 208 MHz stopped within 30 s last time, 104 MHz; Settings > Processor to try again`
+(ui/sdk/sdk_ui.c). `*` held at power-on still gives 104 MHz for one boot.

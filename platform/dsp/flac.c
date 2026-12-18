@@ -317,7 +317,8 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 	bool claimed;
 	uint32_t epoch = dsp_xram_epoch(&claimed);
 
-	ret = claimed ? -ENOTSUP : dsp_power_hold();
+	/* Direct output's FIFO is in FLAC's XRAM (doc/mp3-dsp.md). */
+	ret = claimed || dsp_pcm_direct_active() ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
 		dsp_mp3_invalidate(false);
 		if (!flac.loaded && flac.load_held)

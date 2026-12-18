@@ -28,7 +28,7 @@ Open on the S66:
 |---|---|
 | Hardware | Nothing was run on a physical phone; installation, the cable-loader bypass and recovery from an interrupted write are unverified ([s66-installation.md](s66-installation.md), [s66-flasher.md](s66-flasher.md)). |
 | Card | The stock reaches its MMC through the S1D13716; the emulator has no card on PMB8875 ([emu-gaps](emu-gaps/2026-12-13-s66-mmc.md), [hw/sgold-s66-card.md](hw/sgold-s66-card.md)). No card driver, so no card paging (D89). |
-| Charging, power policy, restart | Charging on the S66 and S65 as their stock does, emulator-tested, not yet on hardware ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D117); no low or empty alerts or charge-only mode on SGOLD; power policy and restart otherwise unqualified ([spikes/sgold-full.md](spikes/sgold-full.md), Integration). |
+| Charging, power policy, restart | Charging on the S66 and S65 as their stock does, emulator-tested, not yet on hardware ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D119); no low or empty alerts or charge-only mode on SGOLD; power policy and restart otherwise unqualified ([spikes/sgold-full.md](spikes/sgold-full.md), Integration). |
 | Telephony, radio | Messages and the SIM menu are hidden on the S66; GSM layer 1 is not ported to PMB8875. |
 | Audio | Headset detection and output, MIDI, voice routing and simultaneous streams are unqualified ([hw/sgold-s66-power.md](hw/sgold-s66-power.md), [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md)). |
 | Browser, Video | Left out of the 8 MiB build; whether they fit is unmeasured. |

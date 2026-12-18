@@ -3665,6 +3665,74 @@ no longer set.
 
 Charging tests on hardware stay paused until a bench check with a battery simulator.
 
+## D108. MP3 synthesis as DSP jobs from the idle loop, automatic
+
+*2026-12-17, requested by the owner; emulator-tested, not yet measured on hardware.*
+
+The owner asked to switch MP3 playback to the approach of
+[cx75_helix_decoder](https://github.com/siemens-mobile-hacks/patches-src/tree/main/cx75_helix_decoder),
+which is proven on hardware: on the CX75 it cut the ARM load of 128 kbit/s MP3 from 25.8 % to
+8.0 % and of 320 kbit/s from 28.2 % to 10.7 % (its README). It keeps only the bitstream and
+Huffman decoding on the ARM (Helix) and runs everything after it on the DSP as long jobs from the
+stream's idle loop, with interrupts enabled, instead of short commands inside the command
+interrupt. FW89's previous mp3-dsp (DCT and window as 2,400 commands a second) cost more ARM time
+than pvmp3 and was never automatic.
+
+**Decision:**
+- `mp3-dsp` is Helix (codec-helix dcc932e, `MP3SetDsp()`) with one DSP job per granule:
+  dequantization (values up to 255) or Helix's coefficients, mid/side, alias reduction, IMDCT,
+  overlap, frequency inversion, DCT and window; it is the automatic MP3 backend wherever the DSP
+  takes FW89 code (EL71, E71, S75, S68), for files and video feeds. MPEG-2.5 stays on pvmp3 (D106).
+- The worker is called from the 0801 stream's idle loop through a hook written over P:00C4–00C6,
+  only over the stock words ([hw/dsp-boot.md](hw/dsp-boot.md) fact 26); memory in
+  [hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 35.
+- **Direct output** (added the same day at the owner's request): with the EQ flat, the PCM stays on
+  the DSP as in cx75_helix_decoder. The worker appends each granule's kept frames to a FIFO in
+  free XRAM and answers the stock block requests from it, through a shared request/answer pair and
+  INT_TOMCU3. Seekable MP3s at 16, 22.05, 24, 32, 44.1 and 48 kHz play at their own rate. The
+  stock's profiles convert 16–24 kHz on the DSP ([hw/dsp-audio-el71.md](hw/dsp-audio-el71.md)
+  facts 52–53); cx75 reclocks the I2S itself. 8–12 kHz (MPEG-2.5, pvmp3) stay on the ARM path,
+  not verified in the emulator.
+- **Volume on the DSP:** the stock has no DSP gain for media (DSET_SCAL isn't in the media graph;
+  volume is the PMIC's codes, facts 38–39 and 54), and cx75 leaves volume to the stock. So the
+  worker applies audiod's digital gain (Q14, unity exact), ramped per block, next to the PMIC
+  step.
+- A non-flat EQ, a beep or a DSP error moves the playing track to the ARM path by a seek to the
+  output's position. The EQ stays on the ARM: moving the biquads to the DSP isn't needed for the
+  flat default. Measured in the EL71 emulator (GSM off, ARM time while playing), a 44.1 kHz
+  stereo MP3 takes 7.2 % with direct output, 9.3 % with the DSP's PCM read back (before this),
+  12.8 % with Helix alone, and 14.2 % with a non-flat EQ (readback and the EQ on the ARM); at
+  22.05 kHz 4.6 %, 9.3 %, 24.1 % and 14.1 % ([mp3-dsp.md](mp3-dsp.md) "Measurements"). An EQ
+  on the DSP would keep direct output with any EQ: 7 points of the ARM's time at 44.1 kHz, 9.5
+  at 22.05 kHz, for biquads on the DSP's side (not done).
+- While a packet channel holds the staging words (GPRS) or a traffic channel the XRAM, the
+  playing track moves to the ARM path by the same seek, and the stream goes on with PCM blocks
+  once the FIFO has played out. The C model on the ARM would be seamless but takes 14 ms per
+  stereo granule in the EL71 emulator, more than real time at 44.1 kHz. Staying direct isn't
+  possible: the packet mode writes into the job and the FIFO ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)
+  fact 38), so staging through MIDI's words or through free shared words corrupted the output
+  during a PDCH, and the free XRAM can't hold those ranges elsewhere.
+- A transfer refused with its ID still in word 0 (the flag cleared before the DSP dispatched it)
+  waits for the DSP's real reply; one refused otherwise is sent again (a write only if not done,
+  the job word only if the job isn't armed). A granule refused even then goes to the ARM alone:
+  DSP MP3 stays on (once in about 30,000–48,000 commands in 3-minute plays).
+- When a readback job can't run (traffic channel, packet channel, error), a bit-exact C model
+  synthesizes the rest of that frame on the ARM. A frame that starts while the DSP can't take
+  jobs (the driver is asked first), and the 16 after it, go through Helix's own synthesis; each switch restarts the synthesis state (a short
+  transient). No low-reserve bypass. The C model alone is too slow for 44.1 kHz stereo (above):
+  with it for every refused granule a 3-minute 44.1 kHz MP3 with a PDCH lost 529 ms to underruns
+  in the audiod emulator test, with Helix 0–14 ms (three runs).
+- Block requests follow the stock player: none is answered while flag 8 is still set, and one
+  that came while a direct answer was pending is dropped when that answer sets the flag
+  ([hw/dsp-audio-el71.md](hw/dsp-audio-el71.md) fact 55). Answering it overwrote the block the
+  DSP hadn't taken: a 10 ms skip whenever a layer-1 cell search delayed an answer.
+- cx75_helix_decoder has no licence, so nothing of it is copied: FW89's program, tables and
+  driver are FW89's own, written from an understanding of the approach ([mp3-dsp.md](mp3-dsp.md)).
+
+**Consequences:** commands 55 and 59 and the pvmp3 window hook are no longer used. AAC keeps
+D106. Before release, measure ARM load and playback on hardware (`dsp-bench`, `fw89 decode
+--time`, `cpu-info`), including calls, and revisit if the transfers eat the gain.
+
 ## D109. The S66 and S65 card: the stock's MMC sequence first, then SD; sector mode on both
 
 *2026-12-17, owner, after the first S66 card build stopped at CMD8; implemented the same day,
@@ -3812,10 +3880,57 @@ maintainable.
 - No migration of files at the old places: the firmware is not public yet.
 - Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
 
-## D117. The S66 and S65 charge as their stock does; a supply that charges nothing keeps the alerts
+## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
+
+*2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*
+
+**Decision:**
+- every feature, service, log, diagnostic and safety mechanism of the SGOLD2 images is in the
+  SGOLD images too (the flash exit log/crash writer first), unless the SGOLD hardware or its
+  stock makes it impossible; each such exception is listed with its reason in
+  [sgold-parity.md](sgold-parity.md);
+- new work lands on both families together, or records why one family waits.
+
+## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time
+
+*Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
+not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
+owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
+synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
+
+- **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
+  synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
+  download (command 33, one chunk per request). Its bank, a 0xD0E-word table and 0x1575 words of
+  waves, is stored verbatim and is the same in every SGOLD stock checked (103 dumps).
+- **Decision: drive the DSP synth the stock's way.** `lib/midi` writes the 0602's records
+  (`MIDI_BANK_0602`), `platform/dsp/sgold_midi.c` follows the stock's start, download, frame
+  and stop sequences, and `out_sgold.c` gives the player the `midi_*` ops, so MIDI files and
+  Java's MIDI behave as on SGOLD2 (doc/audiod.md "MIDI"). In the emulator FW89's records for
+  "Siemens mobile.mid" were the stock's, all 756, each within one 5 ms slot; at the stock's gain
+  the capture's level was within 0.1 dB and its long-term spectrum the stock's (correlation
+  1.000, every band within 0.1 dB).
+- **The bank is bundled, never committed**: `tools/sgold/audio.py` adds it to the S66 resources
+  it already embeds from `FW89_AUDIO_S66`/`FW89_FULLFLASH_S66` (SHA-256 checked, erased in the
+  test controls like the other parts). A RAM boot over the S66 v34 stock checks it in the flash
+  by SHA-256. An image built without the resources keeps the ARM FM synth (`midi-arm`).
+- **Beeps and tones over the synth** become notes on a 17th synth channel (`midi_player_tones`),
+  on SGOLD2 too, which dropped them before.
+- **CPU**, ARM busy time from the emulator's CGU trace of the idle waits, "Siemens mobile.mid",
+  10 s while it plays (the idle Files screen before it in brackets):
+
+  | Synth | 104 MHz cap | 26 MHz cap |
+  | --- | ---: | ---: |
+  | DSP synth (this) | 2.0 % (0.3 %) | 6.9 % (9.1 %) |
+  | ARM FM synth (before) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
+
+- **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
+  audiod's digital gain (command 28's first word), the stock's ringtone volume path was not
+  traced; MIDI during a call is not handled specially (the 0602 path has no XRAM claim check).
+
+## D119. The S66 and S65 charge as their stock does; a supply that charges nothing keeps the alerts
 
 *2026-12-18, the fw89-s66-charge branch; owner decision S3 of 2026-12-17. Numbered after
-fw89-packages' D114-D116.*
+main's D117 and D118.*
 
 **Context:** FW89 never charged on the S66, the owner's phone. The S66 stock's charging, traced in
 Ghidra and in the emulator with its charger ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md)),
@@ -3859,10 +3974,10 @@ PC's USB port or a paused charger turned off the low and empty alerts and the sw
 **Not done:** the S66's own AMC ring (FW89 uses the EL71's slots), charge-only mode, the low and
 empty alerts on SGOLD powerd, the S66's USB.
 
-## D119. Charging with the radio on regulates on an in-pulse L; an in-pulse limit on every phone
+## D120. Charging with the radio on regulates on an in-pulse L; an in-pulse limit on every phone
 
 *2026-12-18, the fw89-s66-charge branch, after the E71 tester's log of the same day; not yet
-bench-checked. Numbered after fw89-s66-midi's D118. Amends D107.*
+bench-checked. Amends D107.*
 
 **Context:** On an E71 (hwid 413, build ab50356e) charging with GSM on, the duty rose
 20 → 40 → 60 → 80 → 94 in 20 s while H rose 3957 → 4273 mV, and the PMIC switched the phone off

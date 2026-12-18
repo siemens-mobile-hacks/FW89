@@ -17,6 +17,7 @@
 #include <midi/midi.h>
 
 #include "audiod/audiod.h"
+#include "audiod/decoder.h"
 #include "audiod/pipeline.h"
 #include "cache.h"
 
@@ -36,6 +37,10 @@ struct player_out_ops {
 	int (*midi_start)(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame);
 	int (*midi_write)(void *ctx, const uint16_t *frame);
 	int (*midi_stop)(void *ctx);
+	/* Optional: the synth's level for an output without volume steps (the S66 speaker), the
+	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
+	 * volume change, without the lock. */
+	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
 	void (*voice)(void *ctx, bool active); /* exclusive, connected handset call */
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
@@ -43,6 +48,17 @@ struct player_out_ops {
 	/* A stock SRT tone (doc/hw/srt.md): value AUDIOD_SRT() with the route's volume step in bits
 	 * 20-27; 0 stops the tone. NULL: -ENOSYS. Called from the output thread, without the lock. */
 	int (*srt)(void *ctx, uint32_t value);
+	/* Direct output (doc/mp3-dsp.md "Direct output"); NULL direct_granule: none. Called from
+	 * the output thread without the lock. After start(): the DSP synthesizes and plays the
+	 * granules of a track with channels (1 or 2) itself, at Q15 gain (32768: unity). A granule
+	 * waits while the DSP's queue is full; cookie is the player's (dsp_mp3_granule()). */
+	int (*direct_start)(void *ctx, unsigned int channels, uint16_t gain);
+	int (*direct_granule)(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie);
+	int (*direct_gain)(void *ctx, uint16_t gain);
+	/* Whether granules can go to the DSP now; while not, tracks take the ARM path. direct_end
+	 * moves the running stream to write() without stopping it (dsp_pcm_direct_end()). */
+	bool (*direct_ready)(void *ctx);
+	int (*direct_end)(void *ctx);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };
@@ -73,6 +89,7 @@ struct player_stats {
 	uint32_t output_us;      /* time in EQ, beep mix and gain */
 	uint64_t decoded_frames; /* source frames decoded */
 	uint64_t output_frames;  /* frames sent to the output */
+	uint64_t direct_frames;  /* frames the DSP synthesized and played itself (direct output) */
 	struct acache_stats cache;
 };
 

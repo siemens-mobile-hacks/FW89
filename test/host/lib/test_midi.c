@@ -311,7 +311,173 @@ static void test_synth(void) {
 	CHECK_INT(frame[192], MIDI_LANE_EMPTY);
 }
 
+/* --- The 0602 synth ------------------------------------------------------------------------- */
+
+static uint16_t table_0602[MIDI_BANK_INDEX_0602 + 4 * MIDI_ZONE_WORDS];
+
+/* The same zones as make_bank's behind the 0602's shorter index. */
+static void make_bank_0602(struct midi_bank *bank) {
+	struct midi_bank b;
+
+	make_bank(&b);
+	memset(table_0602, 0, sizeof(table_0602));
+	memcpy(&table_0602[MIDI_BANK_INDEX_0602], &table[MIDI_BANK_INDEX], 4 * MIDI_ZONE_WORDS * 2);
+	table_0602[0] = MIDI_BANK_INDEX_0602;
+	table_0602[1] = MIDI_BANK_INDEX_0602 + MIDI_ZONE_WORDS;
+	table_0602[0x300 + 36 * 6] = MIDI_BANK_INDEX_0602 + 2 * MIDI_ZONE_WORDS;
+	*bank = (struct midi_bank){.table = table_0602,
+	        .words = sizeof(table_0602) / sizeof(table_0602[0]), .kind = MIDI_BANK_0602};
+}
+
+static void test_synth_0602(void) {
+	static struct midi_synth s;
+	struct midi_bank bank;
+	uint16_t lane[MIDI_LANE_WORDS];
+
+	make_bank_0602(&bank);
+	midi_synth_init(&s, &bank);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], MIDI_LANE_EMPTY_0602);
+	CHECK_INT(midi_lane_empty(&bank), MIDI_LANE_EMPTY_0602);
+
+	/* Note 60 velocity 100: zone B, voice 0, level 25 over word 1, the unbent pitch, words 2-6. */
+	chan(&s, 0x90, 60, 100);
+	static const uint16_t on60[] = {0x9401, 0x1907, 345 << 6 | 4 << 2, 0x3456, 0x4444, 0x5555,
+	        0x6666, 0x2007};
+	midi_synth_lane(&s, lane);
+	CHECK(lane_is(lane, on60, 8));
+
+	/* A second voice in the same lane: only the last record's sub-command is marked. */
+	chan(&s, 0x90, 48, 100);
+	chan(&s, 0x90, 62, 100);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], 0x1405);
+	CHECK_INT(lane[8], 0x9409);
+
+	/* Bend up a semitone (range 2) on the three voices: 83/1000 octave (the stock's rounding),
+	 * ratio 1.059, fnum 345 -> 365, octave 4; zone B's word 2 bits, the modulation byte (off:
+	 * 0xFF) and word 6's top bits. The last record is marked. */
+	chan(&s, 0xE0, 0, 0x60);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], 0x3401);
+	CHECK_INT(lane[1] >> 6, 365);
+	CHECK_INT(lane[1] >> 2 & 0xF, 4);
+	CHECK_INT(lane[2], (0x3456 & 0xF0) | 0x3456 >> 12 | (0x001E & 0xF0) << 8); /* word 7: D's first */
+	CHECK_INT(lane[3], 0xFF << 4 | 0x2007 >> 13);
+	CHECK_INT(lane[8] & 0x8000, 0x8000);
+
+	/* Down an octave and a bit (range 12, full bend): the octave folds down. */
+	chan(&s, 0xB0, 101, 0);
+	chan(&s, 0xB0, 100, 0);
+	chan(&s, 0xB0, 6, 12);
+	chan(&s, 0xE0, 0, 0);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], 0x3401);
+	CHECK_INT(lane[1] >> 2 & 0xF, 3);
+	CHECK_INT(lane[1] >> 6, 345);
+
+	/* CC7: volume records 0x2401; CC10: nothing (the synth is mono). */
+	midi_synth_reset(&s);
+	chan(&s, 0x90, 60, 100);
+	midi_synth_lane(&s, lane);
+	chan(&s, 0xB0, 7, 50);
+	chan(&s, 0xB0, 10, 0);
+	midi_synth_lane(&s, lane);
+	static const uint16_t vol[] = {0xA401, 0x1201};
+	CHECK(lane_is(lane, vol, 2));
+
+	/* Key-off 0x0401; sustain damps with 0x4401. */
+	chan(&s, 0x80, 60, 0);
+	midi_synth_lane(&s, lane);
+	static const uint16_t off[] = {0x8401};
+	CHECK(lane_is(lane, off, 1));
+
+	/* Drums: the zone's key (30), no key-off, and the voice stays busy until the note-off. */
+	midi_synth_reset(&s);
+	chan(&s, 0x99, 36, 100);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], 0x9401);
+	CHECK_INT(lane[2], 488 << 6 | 1 << 2);
+	CHECK_INT(lane[8], 0);
+	chan(&s, 0x90, 60, 100);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], 0x9405);
+	chan(&s, 0x89, 36, 0);
+	CHECK(!midi_synth_pending(&s));
+
+	/* 40 voices: the 41st note takes the one keyed on first. */
+	midi_synth_reset(&s);
+	for (unsigned int k = 0; k < 41; k++) {
+		chan(&s, (uint8_t)(0x90 | (k / 40)), (uint8_t)(k % 40 + 60), 100);
+		while (midi_synth_pending(&s))
+			midi_synth_lane(&s, lane);
+	}
+	CHECK_INT(lane[0] & 0x7FFF, 0x1401);
+
+	/* The tone channel: A4 is key 69 unbent (no pitch record), 530 Hz is C5 (key 72) bent up
+	 * 22 cents, with a pitch record; a new tone ends the old one; 0 Hz only ends it. */
+	table_0602[MIDI_TONE_PROGRAM * 6] = MIDI_BANK_INDEX_0602 + MIDI_ZONE_WORDS;
+	midi_synth_reset(&s);
+	midi_synth_tone(&s, 440, 100);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], 0x9401);
+	CHECK_INT(lane[2] >> 2 & 0xF, 4);
+	CHECK_INT(lane[8], 0);
+	midi_synth_tone(&s, 530, 100);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], 0x0401);
+	CHECK_INT(lane[1], 0x1405);
+	CHECK_INT(lane[3], 345 << 6 | 5 << 2);
+	CHECK_INT(lane[9], 0xB405);
+	CHECK(lane[10] >> 6 > 345 && lane[10] >> 6 < 366);
+	midi_synth_tone(&s, 0, 0);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], 0x8405);
+	CHECK(!midi_synth_pending(&s));
+
+	/* All Sound Off: a key-on at level 0 for each sounding voice. */
+	midi_synth_reset(&s);
+	chan(&s, 0x90, 60, 100);
+	midi_synth_lane(&s, lane);
+	chan(&s, 0xB0, 120, 0);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[0], 0x9401);
+	CHECK_INT(lane[1], 0x0007);
+}
+
 /* --- The player ----------------------------------------------------------------------------- */
+
+/* A beep's parts over a song: each from its slot (10 ms: two slots), the last ended after it. */
+static void test_player_tones(void) {
+	static struct midi_player p;
+	struct midi_bank bank;
+	struct smf s;
+	uint16_t frame[MIDI_FRAME_WORDS];
+	static const struct midi_tone parts[] = {{880, 10}, {1320, 10}};
+
+	make_bank_0602(&bank);
+	table_0602[MIDI_TONE_PROGRAM * 6] = MIDI_BANK_INDEX_0602 + MIDI_ZONE_WORDS;
+	begin(&s, 0, 1, 480);
+	track(&s);
+	EV(&s, 0, 0x90, 60, 100);
+	EV(&s, 1920, 0x80, 60, 0);
+	EV(&s, 0, 0xFF, 0x2F, 0);
+	end_track(&s);
+	CHECK_INT(midi_player_open(&p, s.b, s.n, &bank), 0);
+	CHECK(midi_player_frame(&p, frame));
+	CHECK_INT(frame[0], 0x9401);
+	midi_player_tones(&p, parts, 2, 100);
+	CHECK(midi_player_frame(&p, frame));
+	CHECK_INT(frame[0], 0x9405);                       /* 880 Hz: key 81, voice 1 */
+	CHECK_INT(frame[MIDI_LANE_WORDS], MIDI_LANE_EMPTY_0602);
+	CHECK_INT(frame[2 * MIDI_LANE_WORDS], 0x0405);     /* its key-off, then 1320 Hz */
+	CHECK_INT(frame[2 * MIDI_LANE_WORDS + 1] & 0x7FFF, 0x1409);
+	CHECK_INT(frame[3 * MIDI_LANE_WORDS], MIDI_LANE_EMPTY_0602);
+	CHECK(midi_player_frame(&p, frame));
+	CHECK_INT(frame[0], 0x8409);
+	CHECK(midi_player_frame(&p, frame));
+	CHECK_INT(frame[0], MIDI_LANE_EMPTY_0602);
+}
 
 static void test_player(void) {
 	static struct midi_player p;
@@ -482,6 +648,8 @@ int main(void) {
 	test_pcm();
 	test_smf();
 	test_synth();
+	test_synth_0602();
+	test_player_tones();
 	test_player();
 	test_tones();
 	return check_result("test_midi");

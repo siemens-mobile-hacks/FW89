@@ -1,63 +1,115 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Build or check the committed MP3 synthesis program using the pinned Teakra assembler."""
+"""Generates FW89's MP3 synthesis (doc/mp3-dsp.md): platform/dsp/dsp_mp3_code.h (the worker,
+the job program, the idle-loop hook and the tables as records) from dsp/mp3/*.asm, and
+services/audiod/decoder/src/mp3_synth_tables.h (the C model's tables) from tables.py. Both
+headers are committed, so a firmware build needs no Teakra tools.
+
+  dsp/mp3/gen.py                    write the headers
+  dsp/mp3/gen.py --check            exit 1 if a committed header differs, 77 without the tools
+  dsp/mp3/gen.py --container FILE   also write every record as one container (host tests)
+"""
 
 import argparse
-import math
-import struct
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "dsp/tools"))
+sys.path.insert(0, str(ROOT / "dsp/mp3"))
 import dspasm  # noqa: E402
 import dspstream  # noqa: E402
+import tables  # noqa: E402
+
+HEADER = ROOT / "platform/dsp/dsp_mp3_code.h"
+SKIP = 77
+EXPORTED = ("HOOK", "WORKER", "worker_end", "SYNTH", "synth_end", "OVERLAY_END", "OV0", "STATE_END",
+	"X0", "X_END", "Y", "SCRATCH_END", "P43", "CONTROL_END", "FROM", "PENDING", "DONE", "POS0",
+	"WR", "CUR", "JOB", "JOB_END", "FIFO_A", "FIFO_A_WORDS", "FIFO_B", "FIFO_END", "FIFO_WORDS", "REQ",
+	"TAKE", "ACK", "GAIN", "WIN", "YRAM_END", "MAGIC", "SILENCE")
 
 
-def cosines():
-    """Packed signed 16-bit halves of the PV synthesis butterfly constants."""
-    values = []
-    # One DCT16, factored into 8, 4 and 2-point stages, then the DCT32 split.
-    for n in (16, *([8] * 2), *([4] * 4), *([2] * 8), 32):
-        for i in range(n // 2):
-            x = 0.5 / math.cos(math.pi * (2 * i + 1) / (2 * n))
-            if n == 32 and i >= 10:  # Last six split products use Q27.
-                x /= 16
-            else:
-                while x >= 1:
-                    x /= 2
-            values.append(int(struct.unpack("f", struct.pack("f", x))[0] * 2**31))
-    # The last two four-point transforms are interleaved.
-    values[21], values[22] = values[22], values[21]
-    words = []
-    for value in values:
-        lo = value & 0xffff
-        words.extend((lo, (value >> 16) + (lo >> 15)))
-    return words
+def words32(values):
+	out = []
+	for v in values:
+		out += [v & 0xFFFF, (v >> 16) & 0xFFFF]
+	return out
+
+
+def table_records(symbols):
+	cs, ca = tables.alias()
+	rows, col_a, col_b = tables.window()
+	flat = lambda rows: [v & 0xFFFF for row in rows for v in row]  # noqa: E731
+	data = [
+		("P43", words32(tables.p43())),
+		("DCT", flat(tables.dct())),
+		("COLS", [w & 0xFFFF for a, b in zip(col_a, col_b) for w in (64 * a, 64 * b - 2)]),
+		("WIN", flat(rows)),
+		("IL", flat(tables.imdct_long())),
+		("IS", flat(tables.imdct_short())),
+		("LW", flat(tables.long_windows())),
+		("SW", [v & 0xFFFF for v in tables.short_window()]),
+		("AL", [v & 0xFFFF for i in range(8) for v in (cs[i], -ca[i], cs[i], ca[i])]),
+	]
+	return [dspstream.Record(dspstream.DLOAD, symbols[name], words) for name, words in data]
+
+
+def check_layout(symbols, tabs):
+	ends = {"P43": "DCT", "DCT": "COLS", "COLS": "FROM", "WIN": "IL", "IL": "IS", "IS": "LW",
+		"LW": "SW", "SW": "AL", "AL": "YRAM_END"}
+	for record in tabs:
+		name = next(k for k, v in symbols.items() if v == record.address and k in ends)
+		if record.end > symbols[ends[name]]:
+			raise dspasm.AsmError(f"table {name} overlaps {ends[name]}")
+
+
+def generate():
+	core, symbols, _ = dspasm.assemble(ROOT / "dsp/mp3/core.asm")
+	synth, synth_symbols, _ = dspasm.assemble(ROOT / "dsp/mp3/synth.asm")
+	hook, _, _ = dspasm.assemble(ROOT / "dsp/mp3/hook.asm")
+	symbols.update(synth_symbols)
+	if symbols["synth_end"] > symbols["OVERLAY_END"] or symbols["worker_end"] > 0x1FC0:
+		raise dspasm.AsmError("MP3 program outside its P-RAM")
+	tabs = table_records(symbols)
+	check_layout(symbols, tabs)
+	exported = {name: symbols[name] for name in EXPORTED}
+	def body(name, records):
+		return dspstream.header(name, records).split("#endif\n", 1)[1]
+	text = dspstream.header("fw89_dsp_mp3_core", dspstream.coalesce(core), exported)
+	text += body("fw89_dsp_mp3_synth", dspstream.coalesce(synth))
+	text += body("fw89_dsp_mp3_hook", hook)
+	text += body("fw89_dsp_mp3_tables", tabs)
+	return text, core + synth + tabs
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
-    try:
-        records, names, _ = dspasm.assemble(Path(__file__).with_name("window.asm"))
-        dct, labels, _ = dspasm.assemble(Path(__file__).with_name("dct.asm"))
-    except dspasm.AsmError as error:
-        print(error, file=sys.stderr)
-        return 77 if args.check and "not found" in str(error) else 1
-    symbols = {key: names[key] for key in ("CODE", "mp3_end", "BLOCKS", "TAPS", "COEFF", "OUT")}
-    text = dspstream.header("fw89_dsp_mp3", records, symbols)
-    dct.insert(0, dspstream.Record(dspstream.DLOAD, labels["SCALE"], cosines()))
-    symbols = {key: labels[key] for key in ("DCT", "dct_end", "WORK", "INPUT", "SCALE")}
-    transform = dspstream.header("fw89_dsp_dct", dct, symbols)
-    for name, src in (("dsp_mp3_code.h", text), ("dsp_mp3_dct.h", transform)):
-        target = ROOT / "platform/dsp" / name
-        if not args.check:
-            target.write_text(src)
-        elif target.read_text() != src:
-            sys.exit(f"{name} differs, run dsp/mp3/gen.py")
+	parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+	parser.add_argument("--check", action="store_true")
+	parser.add_argument("--container")
+	args = parser.parse_args()
+	model = tables.header()
+	if args.check and tables.HEADER.read_text() != model:
+		print(f"gen.py: {tables.HEADER.relative_to(ROOT)} is stale; run dsp/mp3/gen.py",
+			file=sys.stderr)
+		return 1
+	try:
+		text, records = generate()
+	except dspasm.AsmError as error:
+		print(f"gen.py: {error}", file=sys.stderr)
+		return SKIP if args.check and "not found" in str(error) else 1
+	if args.container:
+		Path(args.container).write_bytes(dspstream.serialize(records))
+	if args.check:
+		if HEADER.read_text() != text:
+			print(f"gen.py: {HEADER.relative_to(ROOT)} is stale; run dsp/mp3/gen.py",
+				file=sys.stderr)
+			return 1
+		print("gen.py: MP3 headers are current")
+		return 0
+	HEADER.write_text(text)
+	tables.HEADER.write_text(model)
+	return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+	sys.exit(main())

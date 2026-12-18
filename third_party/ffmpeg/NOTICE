@@ -22,3 +22,6 @@ libavutil/adler32.c: based on zlib's adler32.c, Copyright (C) 1995 Mark Adler.
 libavutil/avsscanf.c (from musl), libavformat/oggdec.c, oggdec.h, oggparseogm.c,
 oggparsespeex.c, oggparsetheora.c and oggparsevorbis.c: MIT
 licence, as stated in each file's header with its copyright holders.
+
+libavcodec/arm/xvididct_armv5te.S and hpeldsp_armv5te.S: FW89's, MIT licence (SPDX header), as
+the rest of FW89.

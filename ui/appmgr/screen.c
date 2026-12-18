@@ -226,6 +226,11 @@ bool ui_screen_key(fw89_screen *s, const struct fw89_key *k) {
 
 void fw89_title(fw89_screen *s, const char *title) {
 	ui_strset(&s->title, title);
+	/* Outside build, a title on screen changes in place: the header's first child. */
+	if (!s->building && s->header && lv_obj_get_child_count(s->header)) {
+		lv_label_set_text(lv_obj_get_child(s->header, 0), s->title ? s->title : "");
+		ui_changed();
+	}
 }
 
 void fw89_title_data(fw89_screen *s, const char *title) {

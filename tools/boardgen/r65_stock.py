@@ -50,7 +50,7 @@ R65_CHARGE = {board: {'row': _ROW[:15] + [_PULSE_MS.get(board, 102)] + _ROW[16:]
                       'class1': [1, 6500, 450, 450, 1, 0], 'profile': True, 'adc_ch3': 0x4018,
                       'ntc': [_NTC_S66], 'regulator': 's66', 'set_current': 'single'}
               for board in _CHARGE_BOARDS}
-# The boards FW89 charges on (D117): the S66, whose hardware the owner tests, and the S65, the same
+# The boards FW89 charges on (D119): the S66, whose hardware the owner tests, and the S65, the same
 # phone. The others run the same stock code but FW89's PMIC access, PM_CHARGE_UC and temperature
 # path are unverified on them, so their supply stays "unsupported".
 R65_CHARGE_ENABLED = ('s66', 's65')

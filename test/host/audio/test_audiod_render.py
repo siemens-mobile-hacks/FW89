@@ -22,7 +22,8 @@ import audio  # noqa: E402
 
 RENDER = os.environ.get('AUDIOD_RENDER')
 WORK = Path(os.environ.get('FW89_AUDIO_WORK', '/tmp')) / 'audiod-render'
-LINE = re.compile(r'rate=(\d+) src_rate=(\d+) channels=(\d+) frames=(\d+) duration_ms=(\d+)')
+LINE = re.compile(r'rate=(\d+) src_rate=(\d+) channels=(\d+) frames=(\d+) duration_ms=(\d+) '
+                  r'direct_frames=(\d+)')
 
 
 def write_wav(path, rate, x):
@@ -36,13 +37,16 @@ def write_wav(path, rate, x):
 
 
 def render(src, *opts):
-    out = WORK / (Path(src).stem + '-' + '-'.join(o.strip('-') for o in opts) + '.wav')
+    name = '-'.join(o.strip('-').replace(':', '_') for o in opts)
+    out = WORK / (Path(src).stem + '-' + name + '.wav')
     r = subprocess.run([RENDER, str(src), str(out), *opts], capture_output=True, text=True,
                        check=True)
     m = LINE.search(r.stdout)
+    off = re.search(r'direct output off at (\d+) ms: (-?\d+)', r.stdout)
     rate, x = audio.read_wav(out)
-    return {'rate': int(m.group(1)), 'src_rate': int(m.group(2)), 'channels': int(m.group(3))}, \
-        rate, x
+    return {'rate': int(m.group(1)), 'src_rate': int(m.group(2)), 'channels': int(m.group(3)),
+            'direct': int(m.group(6)), 'off_ms': int(off[1]) if off else None,
+            'off_err': int(off[2]) if off else None}, rate, x
 
 
 def noise(rate, seconds, channels, seed=1):
@@ -141,6 +145,77 @@ class Render(unittest.TestCase):
         info, r, x = render(mp3)
         self.assertEqual((info['rate'], info['src_rate'], info['channels']), (44100, 22050, 2))
         self.assertAlmostEqual(len(x) / r, 3.0, delta=0.1)
+
+    @unittest.skipUnless(shutil.which('lame'), 'lame not installed')
+    def test_direct(self):
+        """Direct output (doc/mp3-dsp.md) with the C model of the DSP: at a native rate it plays
+        what the ARM path does, word for word at full volume; seeks too; a non-flat EQ keeps the
+        ARM path, and one set during the play, a beep or a busy DSP moves to it. 22.05 kHz plays
+        at 22.05 kHz."""
+        src = WORK / 'directsrc.wav'
+        write_wav(src, 44100, noise(44100, 3, 2, seed=4))
+        mp3 = WORK / 'd.mp3'
+        subprocess.run(['lame', '--quiet', '-b', '128', str(src), str(mp3)], check=True)
+        model = ('--mp3-model', '0')
+        on = model + ('--direct', '1')
+        for opts in ((), ('--seek', '1500')):
+            with self.subTest(opts=opts):
+                info, r, ref = render(mp3, *model, *opts)
+                dinfo, dr, x = render(mp3, *on, *opts)
+                self.assertEqual(info['direct'], 0)
+                self.assertEqual((r, dr), (44100, 44100))
+                self.assertGreater(dinfo['direct'], r)
+                n = dinfo['direct']
+                self.assertGreaterEqual(len(ref), n)
+                self.assertTrue(np.array_equal(x[:n], ref[:n]))
+        _, _, ref = render(mp3, *model, '--volume', '12')
+        _, _, x = render(mp3, *on, '--volume', '12')
+        n = 2 * r
+        self.assertAlmostEqual(audio.rms_db(x[:n, 0]), audio.rms_db(ref[:n, 0]), delta=0.02)
+        info, _, ref = render(mp3, *model, '--eq', 'bass')
+        dinfo, _, x = render(mp3, *on, '--eq', 'bass')
+        self.assertEqual(dinfo['direct'], 0)
+        self.assertTrue(np.array_equal(x, ref))
+        # Leaving direct output mid-play: the rest plays on the ARM path from where the output
+        # was, as a seek there with that EQ plays it; a beep plays over it.
+        dinfo, _, x = render(mp3, *on, '--eq-at', '44100:bass')
+        self.assertEqual(dinfo['off_err'], 0)
+        n = dinfo['direct']
+        self.assertTrue(44100 <= n < 44100 + 2 * 1152)
+        self.assertAlmostEqual(dinfo['off_ms'], n * 1000 / r, delta=1)
+        _, _, ref = render(mp3, *model, '--eq', 'bass', '--seek', str(dinfo['off_ms']))
+        tail = x[n:]
+        m = min(len(tail), len(ref)) - 1000
+        self.assertGreater(m, r)
+        self.assertTrue(np.array_equal(tail[:m], ref[:m]))
+        dinfo, _, x = render(mp3, *on, '--beep-at', '44100')
+        self.assertEqual(dinfo['off_err'], 0)
+        n = dinfo['direct']
+        _, _, ref = render(mp3, *model, '--seek', str(dinfo['off_ms']))
+        tail, beep = x[n:], int(0.14 * r)
+        m = min(len(tail), len(ref)) - 1000
+        self.assertFalse(np.array_equal(tail[:beep], ref[:beep]))
+        self.assertTrue(np.array_equal(tail[beep + r // 10:m], ref[beep + r // 10:m]))
+        # A packet channel holding the DSP's words: the track moves to the ARM path as for an EQ,
+        # not as an error.
+        dinfo, _, x = render(mp3, *on, '--unready', f'{r // 2}:{r}')
+        self.assertEqual(dinfo['off_err'], 0)
+        n = dinfo['direct']
+        self.assertTrue(r // 2 <= n < r // 2 + 2 * 1152)
+        _, _, ref = render(mp3, *model, '--seek', str(dinfo['off_ms']))
+        tail = x[n:]
+        m = min(len(tail), len(ref)) - 1000
+        self.assertGreater(m, r)
+        self.assertTrue(np.array_equal(tail[:m], ref[:m]))
+        src = WORK / 'directsrc22.wav'
+        write_wav(src, 22050, noise(22050, 2, 1, seed=5))
+        mp3 = WORK / 'd22.mp3'
+        subprocess.run(['lame', '--quiet', '-b', '64', '-m', 'm', str(src), str(mp3)],
+                       check=True)
+        info, r, x = render(mp3, *on)
+        self.assertEqual((info['rate'], r, info['channels']), (22050, 22050, 1))
+        self.assertGreater(info['direct'], r)
+        self.assertTrue(np.array_equal(x[:, 0], x[:, 1]))
 
 
 if __name__ == '__main__':

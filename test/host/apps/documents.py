@@ -54,6 +54,32 @@ def pdf(armored=False, glyphs=False):
     return bytes(data) + b'trailer\n<</Size 8/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n' % xref
 
 
+def large_pdf(pages=2000):
+    """A PDF near the reader's page limit (pdf.c PAGE_LIMIT), one line of text a page."""
+    data = bytearray(b'%PDF-1.4\n')
+    offsets = {}
+
+    def obj(i, body):
+        offsets[i] = len(data)
+        data.extend(f'{i} 0 obj\n'.encode() + body + b'\nendobj\n')
+
+    kids = b' '.join(b'%d 0 R' % (4 + 2 * n) for n in range(pages))
+    obj(1, b'<</Type/Catalog/Pages 2 0 R>>')
+    obj(2, b'<</Type/Pages/Count %d/Kids[%s]/MediaBox[0 0 240 320]'
+           b'/Resources<</Font<</F1 3 0 R>>>>>>' % (pages, kids))
+    obj(3, b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>')
+    for n in range(pages):
+        obj(4 + 2 * n, b'<</Type/Page/Parent 2 0 R/Contents %d 0 R>>' % (5 + 2 * n))
+        stream = b'BT /F1 14 Tf 20 250 Td (Page %d) Tj ET' % (n + 1)
+        obj(5 + 2 * n, b'<</Length %d>>\nstream\n' % len(stream) + stream + b'\nendstream')
+    size = 4 + 2 * pages
+    xref = len(data)
+    data.extend(b'xref\n0 %d\n0000000000 65535 f \n' % size)
+    for i in range(1, size):
+        data.extend(b'%010d 00000 n \n' % offsets[i])
+    return bytes(data) + b'trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n' % (size, xref)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -167,6 +193,9 @@ def main():
             z.writestr('./file', b'changed')
         run('duplicate.zip', 'dup', '-1', ok=False)
         assert (root / 'dup/file').read_bytes() == data
+        # The app's PDF job: dropped while it opens, it neither waits for the open nor reads a page.
+        (root / 'large.pdf').write_bytes(large_pdf())
+        assert run('--drop', 'large.pdf') == b'drop: 2000 pages, the last: Page 2000\ndrop: ok\n'
 
 
 if __name__ == '__main__':

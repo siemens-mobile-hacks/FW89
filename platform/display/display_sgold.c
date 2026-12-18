@@ -74,6 +74,17 @@ static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	return ret;
 }
 
+int display_off(void) {
+	if (!initialized)
+		return -ENODEV;
+	if (fw89_board()->panel != FW89_PANEL_LR38826)
+		return -ENOTSUP;
+	hal_s66_bridge_lock();
+	bool ok = hal_sgold_display_off();
+	hal_s66_bridge_unlock();
+	return ok ? 0 : -EIO;
+}
+
 int display_backlight_set(unsigned level) {
 	if (level > DISPLAY_BACKLIGHT_LEVELS)
 		return -EINVAL;

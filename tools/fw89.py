@@ -585,7 +585,7 @@ def build_fw89(board, debug, fresh, jobs):
                     from sgold.audio import generate
                 source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
                 generate(Path(source) if source else None, gen)
-                # The board temperature's table: without it FW89 doesn't charge (D117).
+                # The board temperature's table: without it FW89 doesn't charge (D119).
                 if __package__:
                     from .sgold.ntc import generate as generate_ntc
                 else:
@@ -909,6 +909,24 @@ def cmd_build(a):
             done.add(image)
             build_image(image, a.debug, a.fresh, a.jobs)
         log(f'{board} done in {time.monotonic() - t0:.0f} s')
+    silent_dsp_banner(a.board)
+
+
+def silent_dsp_banner(boards):
+    """The missing-stream warning scrolls past in a long build: say it again last, for the
+    phones asked for by name (a shared image's other phones only get the first warning)."""
+    dsp_bundle = sys.modules.get('tools.dsp_bundle') or sys.modules.get('dsp_bundle')
+    asked = {p for b in boards for p in (SHARED_IMAGES.get(b) or (b,)) if p in BOARDS}
+    silent = sorted(asked & dsp_bundle.SILENT) if dsp_bundle else []
+    if not silent:
+        return
+    bar = '!' * 78
+    print(bar, file=sys.stderr)
+    for phone in silent:
+        print(f'!!! {phone}: FW89_FULLFLASH_{phone.upper()} is unset. This image has NO DSP stream:'
+              f'\n!!! no sound and no radio on the {phone}; measurements of audio, video and'
+              f'\n!!! telephony on it are invalid.', file=sys.stderr)
+    print(bar, file=sys.stderr, flush=True)
 
 
 def base_for(board, given):

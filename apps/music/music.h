@@ -64,9 +64,14 @@ struct music {
 	uint32_t loose_track;
 	char loose_path[512];
 	struct music_folder folder; /* the loose file's folder */
-	/* The folder's first read, on a thread of its own (folder.c): folder.on waits for it. */
+	/* The folder's read under way, on a thread of its own (folder.c): the first (folder.on waits
+	   for it) or a step's. A step asked for during the first follows it; folder_tries counts the
+	   files a step passed over. */
 	struct music_walk_job *folder_job;
 	fw89_timer *folder_poll;
+	bool folder_queued;
+	uint8_t folder_queued_how; /* enum music_step */
+	uint32_t folder_tries;
 	uint8_t folder_failed; /* the loose track reported an error */
 	/* The song changed: play still describes audiod's track old_track, the one before. */
 	bool switching;
@@ -113,15 +118,20 @@ void music_push_queue(fw89_app *app);
 
 /* The folder queue (folder.c). Start reads path's folder on a thread: folder.on is set, and
    music_folder_ready called, once it found the file among the folder's audio files (false: the
-   path can't be one of them, or no thread). A step waits for that read, then opens the file
-   (0), seeks to 0 (Previous), or fails (-ERANGE: no file that way; -ENOENT: no folder queue).
-   Stop forgets the read (closing: the app's timers are stopped already). */
+   path can't be one of them, or no thread). A step opens the file again (Repeat one) or seeks to
+   0 (Previous) at once (0, or that call's error); otherwise it reads the folder on a thread and
+   returns -EINPROGRESS, and music_folder_shown is called once it opened a file, sought to 0, or
+   failed (no file that way, or none it could open). A step asked for during the first read
+   waits for it (-EINPROGRESS too); during another step's it is dropped (-EBUSY). -ENOENT: no
+   folder queue. Stop forgets the read, and nothing plays from it (closing: the app's timers are
+   stopped already). */
 bool music_is_audio(const char *name);
 bool music_folder_start(struct music *m, const char *path);
 bool music_folder_pending(const struct music *m);
 int music_folder_step(struct music *m, enum music_step how);
 void music_folder_stop(struct music *m, bool closing);
 void music_folder_ready(struct music *m);
+void music_folder_shown(struct music *m);
 
 /* Text helpers. */
 void music_mmss(char *buf, size_t len, uint32_t ms);

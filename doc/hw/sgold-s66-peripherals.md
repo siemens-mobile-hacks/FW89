@@ -128,6 +128,50 @@ Bound the wait and handle errors. Compare a known pattern with CPU output
 and measure CPU occupancy separately from elapsed time. The serial wire
 time still applies to DMA. These observations cover S66 only.
 
+## Switch-off
+
+Both stocks switch the LR38826 off before the PMIC's POWER write (2026-12-18, S66v34 and
+S65v58 in pmb887x-emu 2f6ddc8e2e, End held 7.2 s at the idle screen, `--trace-io
+DIF,GPIO,PMIC,I2C,KEYPAD --trace-time`). Times are before 0E = 14 (pmic-stock-writes.md
+"SGOLD user-requested switch-off") on the S66; the S65's are the same to about 20 µs.
+
+| Before 0E = 14 | What |
+|---|---|
+| 484.4 ms | DIF_CLC = 0100, DIF_CON = 000FC030; RS high for every word that follows |
+| 484.3 ms | EF00, 7E04 |
+| 426.2 ms | EFB0, 5A48, EF00, 7F01 |
+| 366.2 ms | EFB0, 64FF, 6500, EF00, 7F01 |
+| 306.2 ms | E262 |
+| 213.9 ms | E202 |
+| 153.1 ms | EFB0, BC02, EF00, 7F01 |
+| 135.4 ms | E200 |
+| 117.0 ms | 8000, E204 |
+| 98.5 ms | E200 |
+| 80.0 ms | E100 |
+| 61.6 ms | EFB0, BC00, EF00, 7F01 |
+| 1.56 ms | GPIO52 (panel reset) low, GPIO26 and GPIO58 high (A100A308) |
+
+Each word is framed as at start (`command()`): GPIO26 and GPIO58 go high and low before it. The
+bridge (GPIO54, GPIO27), GPIO55 and the backlight (PMIC 0C, 12–14) are not touched: the light
+stays as it was, and on these stocks the switch-off tune runs from 4.07 s to 0.93 s before. The
+power-on words of the same table at start are E181, E202, E276, E183, 8001 (FW89's init). The
+S66v34 code: `lr38826_power_off` A1286C34–A1286E54 (delays through A082AF1C in 4.615 ms ticks,
+the reset through A0B31D64(8, 0)), in a panel-driver table at A16334FC whose entries (stride
+0x38) hold `lr38826_init` A1286E58 at +0 and the power-off at +8; the words at
+A1287418–A1287438. The S65v58's: A12CD9CC (pointer at A13124F4), the words out at PC A12AAD14,
+the GPIO writes at A125D8F0. The Cingular S66 draws nothing new after the key (its last frames,
+the wallpaper without status bar and soft keys, 5.5 s before); the S65 shows its switch-off
+animation (frames about every 0.19 s to 6 s before) and a "www.siemens-mobile.com" screen
+whose last frame is 1.81 s before.
+
+FW89 (`hal_sgold_display_off()`, `display_off()` from `power_off()` on the LR38826 boards, after
+the backlight off): a black frame, the same words with the same waits (58, 60, 60, 92, 60, 18 ms
+…), panel reset low and GPIO26/58 high, then `hal_sgold_power_off()`. The display refuses
+writes afterwards. `test/emu/sgold_click_off.py` checks the black frame, the words and their
+waits, the reset and then 0E = 14. What the panel shows after its reset falls can't be seen in
+the emulator, which stops at POWEROFF; on hardware the screen should go dark before the supply
+drops, instead of the last picture fading out.
+
 ## RAM UI
 
 Emulator S66 at 26 MHz, fixed nine-item diagnostic launcher, no animation.

@@ -7,6 +7,7 @@
 #ifndef FW89_PLATFORM_LOGS_H
 #define FW89_PLATFORM_LOGS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #define PLATFORM_LOG_DIR "/data/logs"
@@ -23,6 +24,11 @@ void platform_log_unlogged(void);
 /* Writes what the ring holds to dmesg.log now (thread context; waits for the writer). 0, or a
    negative errno when /data can't take it (the lines stay in the ring). */
 int platform_log_flush(void);
+
+/* Holds (true) or releases (false) the writer's appends while media plays: they wait until the
+   last hold goes, unless the ring would otherwise drop lines. Counted; platform_log_flush and
+   crash reports still write at once. */
+void platform_log_quiet(bool on);
 
 /* Makes PLATFORM_LOG_DIR if /data is a mounted, writable sieffs. 0, or a negative errno. */
 int platform_log_dir(void);

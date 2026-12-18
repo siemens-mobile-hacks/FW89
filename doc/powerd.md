@@ -162,7 +162,7 @@ countdown dialog, as the stock sends "empty off" when charging starts (facts 25�
 A charger or USB supply that charges (not a latched fault, not inhibited) clears the countdown
 even when the voltage read fails.
 
-**A supply that charges nothing** (owner decision S3 of 2026-12-17, D117): USB from a PC, a
+**A supply that charges nothing** (owner decision S3 of 2026-12-17, D119): USB from a PC, a
 paused charger (`inhibited`: the temperature, no reading, Q) and a phone whose stock charging
 isn't decoded (`inhibited` "unsupported") count as no charger for the alerts: the gauge falls as
 on the battery, the low alert and its repeats come, and the empty alert switches the phone off.
@@ -308,7 +308,7 @@ free of the pulses (fact 74); FW89 converts one slot a tick, at the tick's end, 
 L has the off tick's full 4.6 ms of rest where the stock's best off-period sample has 0–4.6 ms
 (median 3.8 ms, simulated over 700 ms cycles); both catch one in every cycle.
 
-**With the radio on, and the in-pulse limit** (D119). While layer 1 runs the check's L is the
+**With the radio on, and the in-pulse limit** (D120). While layer 1 runs the check's L is the
 cycle's lowest sample taken in a pulse (when it has one), as the stock's camped L mostly is at a
 high duty. After the regulator, on both forms: H above 4250 mV keeps the duty from rising, above
 4280 lowers it 5 a check, above 4350 by H − 4280 (at least 20); a duty of 20 or below ends the
@@ -378,7 +378,7 @@ reading, or none at all, is never replaced by the last good one: charging pauses
   fact 51);
 - a refused write is a fault.
 
-**The S66 and S65** ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D117) run the same
+**The S66 and S65** ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D119) run the same
 machine in the S66 form (`charge_init_form(CHARGE_FORM_S66, pulse_ms)`), from
 `src/sgold_charge.c` in SGOLD powerd's thread with the same sampler:
 - **start:** duty 50 and the ceiling (the stock's start with H below 4200), then a step at once;

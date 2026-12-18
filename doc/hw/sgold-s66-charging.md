@@ -69,7 +69,7 @@ current. A short S65v58 run showed the same set-up and the 0x00 write; its pulse
 - **Supervision** (`services/powerd/src/sgold_charge.c`): charge.c's machine in the S66 form
   (`charge_init_form(CHARGE_FORM_S66, pulse_ms)`, facts 11, 13–16), powerd.c's AMC sampler on the
   charging tick, a check every 5 s. The board's `charge_pulse_ms` (fact 12) comes from
-  `R65_CHARGE`. Enabled on the S66 and S65 only (`R65_CHARGE_ENABLED`, D117).
+  `R65_CHARGE`. Enabled on the S66 and S65 only (`R65_CHARGE_ENABLED`, D119).
 - **Deviations:** the guard runs in every state (D98); a pause waits in WAIT for H < 4000 instead of
   going through states 6, 1 and 2 (the same restart condition); the pulses start in the on phase;
   the AMC cycle uses the EL71's ring slots (the S66's ADC schedule isn't decoded); USB is refused.

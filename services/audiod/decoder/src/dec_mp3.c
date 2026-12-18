@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * MPEG-1/2/2.5 layer III through Helix or pvmp3. FW89 does the framing: frame sync,
+ * MPEG-1/2/2.5 layer III through Helix or pvmp3; mp3-dsp is Helix with the synthesis on the
+ * DSP (mp3_helix_dsp.c, doc/mp3-dsp.md). FW89 does the framing: frame sync,
  * skipping ID3v2 (from lib/tags' audio_start), the Xing/Info and VBRI header frames for
  * duration and seeking, and the LAME tag's encoder delay and padding for gapless output
  * (trimmed the way FFmpeg trims them).
@@ -24,12 +25,15 @@
 
 #ifdef FW89_HELIX
 #include "audiod/helix.h"
+#include "mp3_helix_dsp.h"
 #include <libhelix-mp3/mp3dec.h>
 #endif
 
 struct mp3 {
 #ifdef FW89_HELIX
 	bool helix;
+	struct mp3_dsp *dsp;
+	bool direct;
 #endif
 	void *mem;
 	tPVMP3DecoderExternal ext;
@@ -188,6 +192,8 @@ static int mp3_open(void *state, const struct dec_reader *rd, const struct dec_p
 		s->mem = MP3InitDecoder();
 		if (!s->mem)
 			return DEC_ERR_NOMEM;
+		if (s->dsp)
+			mp3_dsp_attach(s->dsp, s->mem);
 	} else
 #endif
 	{
@@ -247,9 +253,19 @@ static long next_frame(struct mp3 *s) {
 	if (s->helix) {
 		unsigned char *data = s->frame_buf;
 		int left = (int)f.frame_len;
+		if (s->dsp) {
+			uint32_t front = s->pcm.skip < n ? s->pcm.skip : n, keep = n - front;
+			if (s->pcm.total) {
+				uint64_t rest = s->pcm.total > s->pcm.done ? s->pcm.total - s->pcm.done : 0;
+				keep = rest < keep ? (uint32_t)rest : keep;
+			}
+			mp3_dsp_frame(s->dsp, s->pcm_buf, front, keep, s->ch);
+		}
 		int rc = MP3Decode(s->mem, &data, &left, s->pcm_buf, 0);
 		MP3FrameInfo info;
 		MP3GetLastFrameInfo(s->mem, &info);
+		if (s->dsp)
+			mp3_dsp_frame_end(s->dsp, n);
 		channels = info.nChans;
 		ok = rc == ERR_MP3_NONE && (channels == 1 || channels == 2) &&
 		        info.samprate == (int)s->rate && info.outputSamps == (int)n * channels;
@@ -286,14 +302,25 @@ static long next_frame(struct mp3 *s) {
 	return 1;
 }
 
+static bool direct(const struct mp3 *s) {
+#ifdef FW89_HELIX
+	return s->direct;
+#else
+	(void)s;
+	return false;
+#endif
+}
+
 static long mp3_decode(void *state, int16_t *pcm, size_t max) {
 	struct mp3 *s = state;
 	size_t done = 0;
 
 	while (done < max && !dec_pcm_ended(&s->pcm)) {
-		done += dec_pcm_take(&s->pcm, pcm + done * s->ch, max - done);
+		done += dec_pcm_take(&s->pcm, direct(s) ? NULL : pcm + done * s->ch, max - done);
 		if (done == max || dec_pcm_ended(&s->pcm))
 			break;
+		if (direct(s) && max - done < s->spf)
+			break; /* whole frames only: the sink has had their granules */
 		long r = next_frame(s);
 		if (r < 0)
 			return done ? (long)done : r;
@@ -387,6 +414,8 @@ static long mp3_seek(void *state, uint32_t ms) {
 			return DEC_ERR_NOMEM;
 		MP3FreeDecoder(s->mem);
 		s->mem = reset;
+		if (s->dsp)
+			mp3_dsp_attach(s->dsp, s->mem);
 	} else
 #endif
 		pvmp3_resetDecoder(s->mem);
@@ -402,6 +431,7 @@ static void mp3_close(void *state) {
 #ifdef FW89_HELIX
 	if (((struct mp3 *)state)->helix) {
 		MP3FreeDecoder(((struct mp3 *)state)->mem);
+		mp3_dsp_free(((struct mp3 *)state)->dsp);
 		return;
 	}
 #endif
@@ -439,29 +469,36 @@ const struct dec_backend dec_backend_mp3 = {
         .close = mp3_close,
 };
 
-static dec_mp3_window dsp_window;
-
-void dec_mp3_dsp_init(dec_mp3_window window) {
-	dsp_window = window;
-}
-
+#ifdef FW89_HELIX
 static int mp3_dsp_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
-	if (!dsp_window)
+	struct mp3 *s = state;
+
+	if (!dec_mp3_dsp_ready())
 		return DEC_ERR_UNSUPPORTED;
+	s->dsp = mp3_dsp_new();
+	if (!s->dsp)
+		return DEC_ERR_NOMEM;
+	s->helix = true;
 	int ret = mp3_open(state, rd, p);
-	if (ret == DEC_OK)
-		((struct mp3 *)state)->ext.window = dsp_window;
+	if (ret != DEC_OK) {
+		if (s->mem)
+			MP3FreeDecoder(s->mem);
+		s->mem = NULL;
+		mp3_dsp_free(s->dsp);
+		s->dsp = NULL;
+	}
 	return ret;
 }
 
-/* The ARM already has all 15 history blocks. Bypass command waits when
- * the player needs to catch up, and resume with the next chunk. */
-static void mp3_urgent(void *state, bool low) {
-	((struct mp3 *)state)->ext.window = low ? NULL : dsp_window;
+static int mp3_direct(void *state, dec_direct_sink sink, void *ctx) {
+	struct mp3 *s = state;
+
+	mp3_dsp_direct(s->dsp, sink, ctx);
+	s->direct = sink != NULL;
+	return DEC_OK;
 }
 
 const struct dec_backend dec_backend_mp3_dsp = {
-        .urgent = mp3_urgent,
         .name = "mp3-dsp",
         .format = TAGS_FMT_MP3,
         .rank = DEC_RANK_DSP,
@@ -471,4 +508,6 @@ const struct dec_backend dec_backend_mp3_dsp = {
         .decode = mp3_decode,
         .seek = mp3_seek,
         .close = mp3_close,
+        .direct = mp3_direct,
 };
+#endif

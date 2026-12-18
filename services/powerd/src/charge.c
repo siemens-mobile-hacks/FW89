@@ -143,7 +143,7 @@ const char *charge_peak_name(uint8_t peak) {
 	return peak < sizeof(names) / sizeof(names[0]) ? names[peak] : "?";
 }
 
-/* The in-pulse limit (D118, core.h). */
+/* The in-pulse limit (D120, core.h). */
 static void peak_limit(struct charge *c, int high, int before) {
 	int over = high - CHARGE_PEAK_MV, most = before;
 	if (high > CHARGE_PEAK_HARD_MV) {
