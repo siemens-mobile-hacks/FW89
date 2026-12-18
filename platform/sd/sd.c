@@ -354,6 +354,13 @@ int sd_probe(void) {
 	return ret;
 }
 
+int sd_probe_forced(void) {
+	hal_mmci_ignore_cd(true);
+	int ret = sd_probe();
+	hal_mmci_ignore_cd(false);
+	return ret;
+}
+
 static int status(uint32_t *r1) {
 	uint32_t r[4];
 	int ret = hal_mmci_cmd(13, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r);

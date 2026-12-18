@@ -383,6 +383,10 @@ bool hal_mmci_cd_level(void) {
 	return hal_gpio_read(FW89_GPIO_MMC_CD);
 }
 
+void hal_mmci_ignore_cd(bool on) {
+	(void)on;
+}
+
 unsigned int hal_mmci_pins(uint16_t *regs, uint16_t *values, unsigned int max) {
 	(void)regs;
 	(void)values;

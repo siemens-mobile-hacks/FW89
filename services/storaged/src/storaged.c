@@ -51,10 +51,10 @@ static void fail(int err) {
 	publish(STORAGED_EVT_FAILED);
 }
 
-/* Probes and mounts; g_lock held. */
-static void attach(void) {
+/* Probes and mounts; g_lock held. forced: commands even with the detect saying empty. */
+static void attach_probe(bool forced) {
 	struct sd_info info;
-	int ret = sd_probe();
+	int ret = forced ? sd_probe_forced() : sd_probe();
 
 	memset(&g_card, 0, sizeof(g_card));
 	if (ret == -ENODEV) {
@@ -90,6 +90,10 @@ static void attach(void) {
 	g_card.state = STORAGED_MOUNTED;
 	say("mounted " STORAGED_MOUNTPOINT);
 	publish(STORAGED_EVT_MOUNTED);
+}
+
+static void attach(void) {
+	attach_probe(false);
 }
 
 /*
@@ -165,12 +169,12 @@ static void *request_thread(void *arg) {
 #define WATCH_S       60u
 #define WATCH_PROBE_S 20u
 
-/* Unmounts a mounted card and probes again, as after a detect edge. */
+/* Unmounts a mounted card and probes again, the detect ignored. */
 static void reprobe(void) {
 	pthread_mutex_lock(&g_lock);
 	if (g_card.state != STORAGED_NONE)
 		detach();
-	attach();
+	attach_probe(true);
 	pthread_mutex_unlock(&g_lock);
 	tell_paging();
 }
@@ -178,8 +182,9 @@ static void reprobe(void) {
 /*
  * S65/S66 card bring-up (doc/hw/sgold-s66-card.md): these builds have no debug console, so for
  * WATCH_S seconds after the boot probe the controller's raw pin registers go to the log once a
- * second and, while no card is mounted, the card is probed again every WATCH_PROBE_S seconds.
- * A reseat then shows up without a reboot (a detect edge also probes again, D25).
+ * second and, while no card is mounted, the card is probed again every WATCH_PROBE_S seconds
+ * with commands sent whatever the detect says, in case it is wrong. An insertion at any time
+ * is a detect edge, which probes again as usual (D25).
  */
 static void *watch_thread(void *arg) {
 	(void)arg;
@@ -200,7 +205,7 @@ static void *watch_thread(void *arg) {
 		bool none = g_card.state != STORAGED_MOUNTED;
 		pthread_mutex_unlock(&g_lock);
 		if (none) {
-			say("probe again (%u s)", s);
+			say("probe again, detect ignored (%u s)", s);
 			reprobe();
 		}
 	}

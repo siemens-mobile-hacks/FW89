@@ -46,7 +46,7 @@ def main():
         # The bring-up watch (doc/hw/sgold-s66-card.md): the emulator's bridge never brings the
         # controller up, so no registers and the level high; at 20 s the card is probed again.
         deadline = time.monotonic() + 120
-        while 'storaged: probe again (20 s)' not in con.text():
+        while 'storaged: probe again, detect ignored (20 s)' not in con.text():
             require(time.monotonic() < deadline, 'no second probe from the card watch')
             time.sleep(0.5)
         time.sleep(3)

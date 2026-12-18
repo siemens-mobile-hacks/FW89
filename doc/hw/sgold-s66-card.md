@@ -308,7 +308,7 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     So a seated card grounds MMC_CD through its own VSS1–VSS2 link and the
     220 k pull-up (fact 13) reads high with no card. The S1D13719's SDCD#
     and SDWP pins have pull-downs of 30–144 kΩ (60 typical, its table
-    6-3). On the owner's S66 (third log below) 6004 read 0000 with 6002 at
+    6-3). On the owner's S66 (third and fourth logs below, empty slot) 6004 read 0000 with 6002 at
     its reset value 00FF, and 0019 (SDCD#, SDCMD, SDDAT0 high) after the
     stock's 6002=00E2: the 6002 bits that E2 clears (0, 2, 3, 4) are the
     6004 bits of SDCD#, SDCLK, SDCMD and SDDAT0, and SDCLK is driven low.
@@ -366,19 +366,21 @@ fact 42. MMC_CD read low ("card in") only because 6004 read 0. storaged
 printed "no card (cd low)", meaning no card answered; it now says
 "no card answered".
 
-The third owner build (RAM boot, `d73dc087`, with CLK32K) had a card in
-the slot. CGU_CON2 bit 24 set; the PLL registers read back as written and
+The third owner build (RAM boot, `d73dc087`, with CLK32K) was first
+reported with a card in the slot; the owner later said the slot was
+empty in the day's later tests, and its detect reads the same as the
+fourth log's, which ran with no card. CGU_CON2 bit 24 set; the PLL registers read back as written and
 0014 read 06C0 (memory idle); the self-test said "writes stick". Before
 power-on: 6002=00FF, 6004=0000. After 6002=00E2, 6102 bit 6 cleared, the
 init clocks and 6100=00E0: 6000=0001, 6002=00E2, 6004=0019, 6100=00E0,
 6102=0001, 6106=00E0. Every command then failed at once with 6104=0000,
 6008=0000 and a zero response: FW89, like the stock (fact 16), launched
-nothing while 6004 bit 0 was set, so no command reached the card. With
-fact 43 the detect said "no card" with the card in, and the "card in" of
-the earlier logs was 6002's pull-downs (or the dead block).
+nothing while 6004 bit 0 was set, so no command reached the card. By
+fact 43 the detect said "no card", and the "card in" of the earlier logs
+was 6002's pull-downs (or the dead block).
 
-The fourth owner build (RAM boot, `3fb2123d`, card in) sent the
-commands. "controller up" read 6004=0000 a few µs after 6002=00FE, and
+The fourth owner build (RAM boot, `3fb2123d`) ran with the slot empty
+(the owner, afterwards) and sent the commands regardless of the detect. "controller up" read 6004=0000 a few µs after 6002=00FE, and
 the power-on log 6004=0001 with the same 00FE some ms later: fact 43's
 10 nF still charging at the first read. With the card off (00FE) SDCMD
 and SDDAT0 read 0, after 00E2 1. 6008 after each command, by fact 44:
@@ -387,8 +389,10 @@ eight clocks, reset: the set-up's flags not yet cleared), then 0240
 (command sent); CMD1, CMD8 and CMD55 0260 or 0261 (command sent, response
 phase over) with 6106=00E4, bit 2: no start bit within 64 clocks. The
 controller clocked every command out at field E, the stock's own
-identification setting (fact 30), and nothing answered on SDCMD. MMC_CD
-read high throughout, with the card off and on.
+identification setting (fact 30), and nothing answered on SDCMD, as
+expected with no card. MMC_CD read high throughout, with the card supply
+off and on: the detect works as fact 43 reads it. So far no log has had
+a card in the slot with the block clocked.
 
 ## FW89 driver
 
@@ -402,21 +406,22 @@ and storaged mounts /card. Differences from the stock:
   for 60 s after the boot probe: once a second "storaged: pins <s>" with
   6002, 6004, 6008, 6102, 6106 and the detect level (6008 bit 8 is
   acknowledged after each line, so a set bit 8 is a detect change in the
-  last second), and while no card is mounted a new probe at 20, 40 and
-  60 s ("storaged: probe again"). A detect edge probes again as well.
+  last second), and while no card is mounted a forced probe at 20, 40
+  and 60 s ("storaged: probe again, detect ignored"), which sends the
+  commands whatever the detect says. An insertion at any time is a
+  detect edge (6004 bit 0 polled every 500 ms) and probes again as usual.
 * "controller up" reads MMC_CD 10 ms after 6002=00FE (fact 43's
   capacitor). After power-on and before the init clocks, not in the
   stock: 6002=00EA for 10 ms pulls SDCMD down against its 10 k pull-up
   to MMC_VCC and logs whether SDCMD still reads high ("MMC_VCC up"), then
   00E2 again.
-* MMC_CD high doesn't stop a command, unlike the stock (fact 16): the
-  first command after each power-on logs "MMC_CD high (no card by the
-  stock's reading)" with 6004 and everything is sent anyway, so the
-  owner's log shows whether the card answers with the detect high (fact
-  43). The controller writes 6002=00FE (the stock's card-off value) before
-  it reads the detect level for "controller up". Power-on logs 6002, 6004,
-  6008, 6102 and 6106 with the card off, right after 6002=00E2, and 30
-  ticks later.
+* As in the stock (fact 16), no command goes out while MMC_CD is high:
+  the first after each power-on logs "no card (detect high, 6004=…):
+  CMDn and the rest not sent" and the others fail at once without a
+  line. Only the forced probes above send them. The controller writes
+  6002=00FE (the stock's card-off value) before it reads the detect
+  level for "controller up". Power-on logs 6002, 6004, 6008, 6102 and
+  6106 with the card off, right after 6002=00E2, and 30 ticks later.
 * Polled, not interrupt driven. The stock's live checks are applied after
   6104 reads 0 (facts 23, 26, 27). Each command acknowledges and enables
   the events as the live path does (600C=0070, 600A |= 0070) and reads
@@ -493,10 +498,8 @@ and the mount.
 * Whether the bridge's SDCLK reaches the slot: no register shows it.
 * No S66 schematic is in the reference set; the S65's is the only source
   for the slot wiring.
-* Why MMC_CD read high with a card in on the owner's S66 (fact 43): a
-  card not seated, a card whose VSS2 isn't linked to VSS1, or S66 wiring
-  unlike the S65's. Whether the owner's card works with the stock
-  firmware isn't known.
+* Whether a card answers: no owner log has had a card in the slot with
+  the bridge's CLKI running.
 * What the 6002 bits (fact 43 is an inference) and 0180 do (neither is
   in the S1D13719), and how far
   the S1D13716 differs from the S1D13719 elsewhere (0110, 0114 and 0100

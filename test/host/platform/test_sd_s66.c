@@ -89,7 +89,7 @@ bool hal_dma_reachable(const void *addr, size_t len) {
 
 static bool quiet;
 static unsigned int dropped_logs; /* the driver's self-test found the card block dead */
-static unsigned int cd_high_logs; /* commands sent with MMC_CD high */
+static unsigned int cd_high_logs; /* the driver's no-card line */
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	char line[256];
@@ -101,7 +101,7 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	va_end(ap);
 	if (strstr(line, "writes DROPPED"))
 		dropped_logs++;
-	if (strstr(line, "MMC_CD high"))
+	if (strstr(line, "no card (detect high"))
 		cd_high_logs++;
 	if (!quiet)
 		fprintf(stderr, "%s\n", line);
@@ -617,9 +617,13 @@ static void test_no_card(void) {
 		CHECK(j >= i);
 		i = j < 0 ? i : j;
 	}
-	/* MMC_CD high doesn't stop the commands (fact 43); it is reported once per power-on. */
+	/* As in the stock, MMC_CD high stops every command (fact 16), said once per power-on. */
+	CHECK(find(0, S1D_START, 0x40) < 0);
+	CHECK_INT(cd_high_logs, 1);
+	/* A forced probe sends them anyway and finds nothing. */
+	CHECK_INT(sd_probe_forced(), -ENODEV);
 	CHECK(find(0, S1D_START, 0x40) >= 0);
-	CHECK(cd_high_logs >= 1);
+	CHECK_INT(cd_high_logs, 2);
 	/* fw89 card pins: the raw registers, then the detect change acknowledged. */
 	uint16_t regs[8], values[8];
 	CHECK_INT(hal_mmci_pins(regs, values, 8), 5);

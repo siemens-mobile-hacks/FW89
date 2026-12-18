@@ -151,27 +151,30 @@ static int wait_reg(uint16_t reg, uint16_t mask, uint16_t want, uint32_t timeout
 }
 
 static bool cd_reported; /* since the last power-on */
+static bool cd_ignored;  /* hal_mmci_ignore_cd */
+
+void hal_mmci_ignore_cd(bool on) {
+	cd_ignored = on;
+}
 
 /*
  * A1395320: a card is in while 6004 bit 0 is clear, and the stock launches nothing while it is
- * set (fact 16). The owner's third log had it set with a card in the slot and the card powered
- * (fact 43): until that is understood, FW89 logs it once per power-on and sends the command
- * anyway, so a card that answers shows that the detect is wired otherwise. Returns 0, or -EIO
- * for a stuck DIF.
+ * set (fact 16): -ETIMEDOUT at once, logged once per power-on. hal_mmci_ignore_cd sends the
+ * command anyway, for a detect that might be wrong. -EIO for a stuck DIF.
  */
 static int presence(unsigned int index) {
 	uint16_t pins;
 
 	if (!rd(S1D_CARD_PINS, &pins))
 		return -EIO;
-	if ((pins & 1) && !cd_reported) {
+	if (!(pins & 1))
+		return 0;
+	if (!cd_reported) {
 		cd_reported = true;
-		hal_log(HAL_LOG_WARN,
-		        "s66 card: 6004=%04x, MMC_CD high (no card by the stock's reading); CMD%u and "
-		        "the rest are sent anyway",
-		        pins, index);
+		hal_log(HAL_LOG_INFO, "s66 card: no card (detect high, 6004=%04x): CMD%u %s", pins, index,
+		        cd_ignored ? "and the rest sent anyway (forced probe)" : "and the rest not sent");
 	}
-	return 0;
+	return cd_ignored ? 0 : -ETIMEDOUT;
 }
 
 /* The controller back to idle unless it is (fact 18). */
@@ -509,6 +512,11 @@ int hal_mmci_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, uint
 	if (!powered || !hal_s66_bridge_begin())
 		return fail_count(-ETIMEDOUT, true);
 	int ret = presence(index);
+	if (ret == -ETIMEDOUT) {
+		/* Not sent: the line above says so once. */
+		hal_s66_bridge_end();
+		return fail_count(ret, true);
+	}
 	if (ret == 0 && !arm_events(0x70))
 		ret = -EIO;
 	if (ret == 0)
