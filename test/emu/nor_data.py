@@ -88,7 +88,7 @@ class Board:
         self.out = ROOT / 'build' / f'{a.board}-debug'
         self.name = a.name or f'nor-data-{a.board}'
         self.run_dir = ROOT / 'build/run' / self.name
-        self.work = ROOT / 'build' / f'nor-data-{a.board}'
+        self.work = ROOT / 'build/run' / f'{self.name}-work'
         self.serial_pos = 0
         self.running = False
 
@@ -252,6 +252,8 @@ class Board:
             data = self.boot(flash)
             if any('formatting' in ln or 'FAIL' in ln for ln in data):
                 raise Failure(f'cut {n}: /data did not mount after the cut: {data}')
+            if any('READ ONLY' in ln for ln in data):
+                raise Failure(f'cut {n}: /data mounted read only after the cut: {data}')
             out = self.cmd(f'fs verify {STRESS_FILES}', r'fs: verify done .*')
             got, tmp = {}, set()
             for k, v, t in re.findall(r'fs: verify (\d+) (\S+)( tmp)?\n', out):
@@ -371,6 +373,7 @@ def main():
         failure = str(e)
     finally:
         b.stop(keep=False)
+        shutil.rmtree(b.work, ignore_errors=True)
     if failure:
         print(f'FAIL {a.board}: {failure}')
         print(f'FAIL {a.board}: nor-data (seed {a.seed})')
