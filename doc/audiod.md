@@ -321,7 +321,7 @@ wavetable synth of its own, with its own records ([hw/sgold-s66-dsp.md](hw/sgold
 stock) is bundled at build time with the S66's other resources (`tools/sgold/audio.py`, from
 `FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`; `tools/re/stock_midi_sgold.py --check` confirms the
 bytes across the dumps); a RAM boot takes it from the S66 v34 stock in the flash after its
-SHA-256. `out_sgold.c` then has the `midi_*` ops: the player plays MIDI as on SGOLD2,
+SHA-256 (and mediad lists MIDI files on a RAM boot again; FLAC and Ogg stay out). `out_sgold.c` then has the `midi_*` ops: the player plays MIDI as on SGOLD2,
 `lib/midi`'s encoder writing the 0602's records (`MIDI_BANK_0602`: 40 voices, the stock's
 zone search, pitch and bend arithmetic, no pan), `platform/dsp/sgold_midi.c` the stock's
 32 kHz set-up, the wave download, frames on the request interrupt and the five voices-off

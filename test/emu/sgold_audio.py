@@ -165,9 +165,9 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             moves = {208: ['up'], 52: ['down'], 26: ['down', 'down']}[cap]
             keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
-        # Files (digit 0 in the launcher's grid) → Phone → Sounds → A.wav. The player advances
-        # automatically.
-        keys += ['0'] + (['down'] if ram else []) + ['kp_enter'] * 3
+        # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
+        # Sounds → A.wav. The player advances automatically.
+        keys += ['0'] + ['kp_enter'] * 3
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
                 require(dsp_ready not in con.text(), 'DSP started before playback')
