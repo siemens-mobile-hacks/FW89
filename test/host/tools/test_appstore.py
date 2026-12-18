@@ -93,10 +93,12 @@ class AppStore(unittest.TestCase):
         self.mods[out] = elf
         return elf
 
-    def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None):
+    def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None,
+              head=None):
         opts = ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
             ['--relink'] if relink else []) + (
-            ['--readonly', str(readonly)] if readonly is not None else [])
+            ['--readonly', str(readonly)] if readonly is not None else []) + (
+            ['--head', hex(head)] if head is not None else [])
         cmd = ([self.host] if host else ['qemu-arm', '-cpu', 'arm926', self.arm]) + opts + [image]
         script = Path(str(image) + '.cmds')
         script.write_text(' '.join(str(a) for a in args) + '\n')
@@ -346,6 +348,38 @@ class AppStore(unittest.TestCase):
             self.assertEqual(modules(out), [('mylib', '1.5', 'ready')], f'cut {cut}: {out}')
             out = self.ok(work, 'list', host=True, readonly=0)
             self.assertEqual(modules(out), [('mylib', '1.5', 'ready')], f'cut {cut}: {out}')
+
+    def test_image_takes_the_head(self):
+        """A larger image takes the area's first block (EL71, image_into_apps): a record it cuts
+        is gone, the records past it stay and run, and the cut record's pages past the head are
+        reused. The image's bytes over the old head are not the store's."""
+        img = self.image('head')
+        big = self.tmp / 'big.bin'
+        big.write_bytes(bytes(range(256)) * 320)  # 80 KiB: from the area's start past 0x10000
+        out = self.ok(img, 'res', 'big', f'data={big}', ',', 'install', self.relocs(), ',',
+                      'install', self.lib(), ',', 'install', self.user(), ',', 'list')
+        at = {line.split()[1]: int(line.split(' at ')[1].split()[0], 16)
+              for line in out.splitlines() if line.startswith('module ')}
+        head = 0x10000
+        self.assertEqual(at['big'], 0, out)
+        self.assertTrue(all(a >= head for n, a in at.items() if n != 'big'), out)
+        data = bytearray(img.read_bytes())
+        rnd = random.Random(8)
+        data[:head] = bytes(rnd.randrange(256) for _ in range(head))
+        img.write_bytes(bytes(data))
+        out = self.ok(img, 'list', ',', 'run', 'user', ',', 'run', 'relocs', head=head)
+        self.assertEqual(modules(out), [('mylib', '1.5', 'ready'), ('relocs', '1.0', 'ready'),
+                                        ('user', '1.0', 'ready')], out)
+        self.assertIn('lib 42 1', out)
+        self.assertIn('value 42', out)
+        self.assertNotIn('error', out)
+        # The cut record's tail, past the head, is erased and used again.
+        out = self.ok(img, 'res', 'big', f'data={big}', ',', 'list', ',', 'space', head=head)
+        self.assertIn('res 0', out)
+        out = self.ok(img, 'list', head=head)
+        self.assertEqual(len(modules(out)), 4, out)
+        self.assertTrue(all(int(line.split(' at ')[1].split()[0], 16) >= head
+                            for line in out.splitlines() if line.startswith('module ')), out)
 
     def test_damaged_area(self):
         """Random damage: the store mounts without crashing and keeps what is intact."""

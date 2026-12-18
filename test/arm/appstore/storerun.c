@@ -3,7 +3,7 @@
  * lib/appstore's test harness (test/host/tools/test_appstore.py). An apps area in a file, worked
  * on by commands:
  *
- *   storerun [--core-id N] [--core VERSION] [--cut N] [--relink] [--readonly K] IMAGE
+ *   storerun [--core-id N] [--core VERSION] [--cut N] [--relink] [--readonly K] [--head N] IMAGE
  *            COMMAND [, COMMAND]... | @FILE
  *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
  *     | compact | space | run NAME [ARGS...]
@@ -12,7 +12,9 @@
  * the phone's CPU and run under qemu-arm with newlib's semihosting, the area, the data window and
  * the hot window are executable arenas at their own addresses, and "run" opens a module and calls
  * its main(argc, argv): "exit N". The core is a few newlib functions and the test functions of
- * test/arm/elfload; --core-id 2 is a core update that moves core_value and core_add.
+ * test/arm/elfload; --core-id 2 is a core update that moves core_value and core_add. --head N: the
+ * first span starts N bytes later (whole blocks), as when a larger image takes the area's head on
+ * the EL71 (image_into_apps); writes below it are an error.
  *
  * Built for the host (STORERUN_HOST) with ASan, imports resolve to made-up addresses and nothing
  * runs. --cut N is a power cut: the store's write after N complete ones is half done, the image
@@ -57,6 +59,7 @@ extern uint8_t flash_mem[], data_mem[], hot_mem[];
 static const char *image;
 static long cut = -1;
 static int readonly_span = -1; /* --readonly: writes there are an error */
+static uint32_t head;          /* --head */
 static long writes;
 static uint32_t core_id = 1;
 static const char *core_version = "0.44";
@@ -128,6 +131,10 @@ static int program(void *ctx, uint32_t addr, const void *src, size_t len) {
 		printf("error: program %08lx+%lu outside the area\n", (unsigned long)addr, (unsigned long)len);
 		exit(3);
 	}
+	if (addr - FLASH_BASE < head) {
+		printf("error: program %08lx under the area's start\n", (unsigned long)addr);
+		exit(3);
+	}
 	if (readonly_span >= 0 && (addr - FLASH_BASE) / 0x40000u == (unsigned)readonly_span) {
 		printf("error: program %08lx in the read-only span\n", (unsigned long)addr);
 		exit(3);
@@ -158,6 +165,10 @@ static int erase(void *ctx, uint32_t addr) {
 	(void)ctx;
 	if (addr < FLASH_BASE || (addr - FLASH_BASE) % BLOCK || addr - FLASH_BASE >= FLASH_SIZE) {
 		printf("error: erase at %08lx\n", (unsigned long)addr);
+		exit(3);
+	}
+	if (addr - FLASH_BASE < head) {
+		printf("error: erase %08lx under the area's start\n", (unsigned long)addr);
 		exit(3);
 	}
 	if (readonly_span >= 0 && (addr - FLASH_BASE) / 0x40000u == (unsigned)readonly_span) {
@@ -379,6 +390,8 @@ int main(int argc, char **argv) {
 			relink = true;
 		else if (!strcmp(argv[i], "--readonly") && i + 1 < argc)
 			readonly_span = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--head") && i + 1 < argc)
+			head = (uint32_t)strtoul(argv[++i], NULL, 0);
 		else {
 			printf("error: usage\n");
 			return 2;
@@ -417,7 +430,7 @@ int main(int argc, char **argv) {
 		memset(flash_mem, 0xFF, FLASH_SIZE);
 	}
 	struct appstore_flash fl = {.nspans = 2,
-	        .span = {{FLASH_BASE, 0x40000, BLOCK, readonly_span == 0},
+	        .span = {{FLASH_BASE + head, 0x40000 - head, BLOCK, readonly_span == 0},
 	                {FLASH_BASE + 0x40000, 0x20000, BLOCK, readonly_span == 1}},
 	        .map = map,
 	        .program = program,
