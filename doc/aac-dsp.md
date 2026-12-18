@@ -65,12 +65,16 @@ The windows are the sine and KBD windows of the standard, in Q15; they are compu
 [aac_tables.py](../dsp/aac/aac_tables.py). Each window sequence (long, start, eight short, stop)
 is a template of runs: which half of which window, read forwards or backwards, added to a carry
 for the overlapping short windows. One loop goes through them in chunks of 64.
-- The output for frames 0–1023 is PCM = sat16((t + 512·overlap + 128) >> 8).
-- The output for frames 1024–2047 is the next overlap, sat16((t + 256) >> 9): 16 bits at half
+The product t = y·w of a run is PCM with 11 fractional bits. Each run adds its rounding term
+into t, or for the overlapping short windows into the carry that collects them, so the output
+is one shift:
+- The output for frames 0–1023 is PCM = sat16((t + 1024 + 4096·overlap) >> 11).
+- The output for frames 1024–2047 is the next overlap, sat16((t + 2048) >> 12): 16 bits at half
   scale, one bit of headroom.
 
-Against FFmpeg the model measures 78.5–79.0 dB on the LC fixtures (Helix 86.8 dB, PacketVideo
-lower), at most 5 LSB. Against Helix it is within 8 LSB, which `test_bounded_error` checks.
+Against FFmpeg the model measures 78.5–79.0 dB on the LC fixtures (Helix 86.6–90.4 dB,
+PacketVideo lower), at most 5 LSB. Against Helix it is within 6 LSB (PNS included);
+`test_bounded_error` allows 8.
 16-bit twiddles and windows cost most of it; the half-scale overlap costs 1.6 dB.
 
 ## Fallback and ownership
@@ -101,8 +105,8 @@ packet channel starts, which the owner accepted (D108).
 
 | DSP words | Use |
 | --- | --- |
-| P:1A5E–1E5D | the job program, in the codec overlay shared with FLAC and MP3 (FIR's code from 1E86) |
-| P:1EB1–1FBB | MP3's worker, which runs AAC's jobs too |
+| P:1A5E–1E5B | the job program, in the codec overlay shared with FLAC and MP3 (FIR's code from 1E86) |
+| P:1EB1–1FBE | MP3's worker, which runs AAC's jobs too |
 | D:0A00–11FF | overlap, two channels of 1024 16-bit values |
 | D:1200–19FF | channel 0's coefficients, 1024 32-bit values |
 | D:1A00–2381 | sine and KBD short windows, q^(4/3), fractions, window templates, transform parameters |

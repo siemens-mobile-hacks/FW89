@@ -10,9 +10,10 @@ output: no PCM block or readback through the ARM. Then the overlay switches: FLA
 frame on the DSP. Boot without a cell to keep layer 1 from taking over the decoder workspace.
 
 --gprs: with the built-in cell instead, decodes during the packet channel. A decode while it
-runs may refuse jobs (Helix and the C model take them; the PCM differs from the DSP's), and must
-still give every frame; decodes outside it must match the model exactly, and the DSP must take
-jobs again after it. A play through audiod across a packet channel must end normally.
+runs may leave frames to Helix's ARM path (refused jobs, or the whole stream when the DSP is
+busy at open; the PCM differs from the DSP's) and must still give every frame. Decodes outside
+it must match the model exactly, and the DSP must take jobs again after it. A play through
+audiod across a packet channel must end normally.
 """
 import argparse
 import hashlib
@@ -72,6 +73,14 @@ def fixtures(data, long_tone):
     return streams
 
 
+def decode(ph, path, backend=None, timing=False):
+    """Phone.decode, again once when a log line cut into the console's decode line."""
+    pcm, result = ph.decode(path, backend, timing)
+    if not isinstance(result, dict):
+        pcm, result = ph.decode(path, backend, timing)
+    return pcm, result
+
+
 def aac_info(ph):
     m = INFO.search(ph.cmd('fw89 dsp-info', r'dsp-info: aac ') or '')
     return tuple(map(int, m.groups())) if m else None
@@ -79,7 +88,7 @@ def aac_info(ph):
 
 def check_decodes(ph, streams):
     for path, backend, expected, jobs in streams:
-        pcm, result = ph.decode(path, backend)
+        pcm, result = decode(ph, path, backend)
         after = aac_info(ph)
         print(f'aac {path} PCM {pcm} {result} {after}', flush=True)
         if pcm != expected or not isinstance(result, dict) or result['backend'] != backend:
@@ -94,7 +103,7 @@ def check_decodes(ph, streams):
 
 def check_automatic(ph):
     for name, backend in (('tone.aac', 'aac-dsp'), ('mono.m4a', 'm4a-dsp')):
-        pcm, result = ph.decode('/data/' + name)
+        pcm, result = decode(ph, '/data/' + name)
         if not pcm or not isinstance(result, dict) or result['backend'] != backend:
             return f'{name} automatic selection {result}'
     return None
@@ -107,7 +116,7 @@ def check_switches(ph, board, streams):
         sequence.insert(0, ('/data/switch.flac', 'flac-dsp'))
     first = {}
     for path, backend in sequence * 2:
-        pcm, result = ph.decode(path, backend)
+        pcm, result = decode(ph, path, backend)
         print(f'aac switch {backend} {pcm} {result}', flush=True)
         if not pcm or not isinstance(result, dict) or result['backend'] != backend:
             return f'cannot decode {path} with {backend} after an overlay switch'
@@ -169,12 +178,13 @@ def check_gprs(ph, streams):
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline and not (during and after):
         cmd = f'fw89 decode {path} --backend {backend}'
-        pcm, result = ph.decode(path, backend)
+        pcm, result = decode(ph, path, backend)
         busy = packet_channel_during(ph.text(), cmd)
         print(f'aac gprs busy={busy} {pcm} {result}', flush=True)
         if not pcm or not isinstance(result, dict) or pcm[0] != expected[0]:
             return f'decode during GPRS {result}'
-        if busy and result['dsp_refused']:
+        # Frames layer 1's packet channel kept from the DSP go to Helix's ARM path.
+        if busy and result['dsp_frames'] - result['dsp_refused'] < jobs:
             during = True
         elif not busy:
             if pcm != expected or result['dsp_refused'] or result['dsp_frames'] != jobs:
@@ -221,7 +231,7 @@ def check(a, base):
             if error:
                 return error
         for backend in ('pvaac', 'helix-aac', 'aac-dsp'):
-            _, result = ph.decode(streams[0][0], backend, timing=True)
+            _, result = decode(ph, streams[0][0], backend, timing=True)
             print(f'aac time {result}', flush=True)
             if not isinstance(result, dict) or result['backend'] != backend:
                 return f'timing {backend}'

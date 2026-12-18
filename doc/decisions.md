@@ -3918,10 +3918,28 @@ maintainable.
   (D108): a refused job is synthesized on the ARM by the C model, a frame whose readiness probe
   fails and the 16 after it go through Helix's own synthesis.
 - The DSP's PCM is bit-exact with the C model `aac_synth.c` (Teakra, emulator), which keeps
-  within 8 LSB of Helix's PCM and at 78.5–79.0 dB against FFmpeg (Helix 86.8 dB): Q15 twiddles
-  and windows and a 16-bit overlap, where the DSP's 36-bit accumulators and its memory leave no
-  room for wider ones. The owner asked for bit-exact or bounded error; bounded error was chosen.
-- ARM load (EL71 emulator, GSM off, ARM time while playing): see the table below.
+  within 6 LSB of Helix's PCM (the test allows 8) and at 78.5–79.0 dB against FFmpeg (Helix
+  86.6–90.4 dB): Q15 twiddles and windows and a 16-bit overlap, where the DSP's 36-bit
+  accumulators and its memory leave no room for wider ones. The owner asked for bit-exact or
+  bounded error; bounded error was chosen.
+- ARM load, for the record (EL71 emulator, debug image, GSM off; `cpu-info` running time over
+  12 s of a 20 s stereo stream; the emulator's ARM is 2–3 times the phone's, so only the ratios
+  carry over; one run each, about ±1 point). Direct output halves Helix's ARM time and matches
+  PacketVideo's; a non-flat EQ costs more than Helix alone, as the EQ and the readback add to
+  the decode:
+
+  | file | m4a-dsp, flat EQ (direct) | m4a-dsp, EQ (readback) | helix-m4a (ARM) | pvaac (DSP) |
+  |---|---|---|---|---|
+  | 48 kbit/s, 22.05 kHz | 5 % | 14 % | 10 % | 4 % |
+  | 64 kbit/s, 44.1 kHz | 6 % | 13 % | 10 % | 6 % |
+  | 128 kbit/s, 44.1 kHz | 8 % | 15 % | 11 % | 8 % |
+  | 256 kbit/s, 44.1 kHz | 10 % | 17 % | 12 % | 10 % |
+
+  A video soundtrack (`video_bench.py` m4v-qvga-aac.mp4, 96 kbit/s stereo, 10 s): ARM busy
+  8254 ms with aac-dsp's jobs (343 frames on the DSP) and 7753 ms with `audio.dsp_decoders = 0`;
+  an earlier pair gave 8212 and 8130 ms. Within the run-to-run spread the jobs save nothing
+  under video: the readback path and the waits cost what the synthesis saved. Not changed here;
+  to measure on the phone before video's choice is revisited.
 
 ## D115. DSP hang recovery
 
