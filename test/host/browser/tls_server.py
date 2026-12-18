@@ -12,7 +12,8 @@ time until its stdin closes. The pages are the test's: / the HTML page with Cont
 (80 KiB of letters), /record (15000 bytes: one TLS record), /close (HTTP/1.0, to the end of the
 connection, without close_notify).
 --min and --max are TLS versions (TLSv1_1, TLSv1_2, TLSv1_3); --weak allows the old versions'
-ciphers at OpenSSL's security level 0 (the TLS 1.1-only server the client must refuse). --silent
+ciphers and keys at OpenSSL's security level 0 (the TLS 1.1-only server the client must refuse,
+gen.py's RSA-1024 "worst" certificate). --silent
 accepts the connection and never speaks TLS, for Cancel and the timeout. --trickle sends the
 answer's TLS bytes 2000 at a time, SECONDS apart: a record that takes longer to arrive than the
 client's timeout, with bytes all along (GPRS).
@@ -119,12 +120,12 @@ def main():
     a = p.parse_args()
 
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    if a.weak:
+        ctx.set_ciphers('ALL:@SECLEVEL=0')
     ctx.load_cert_chain(a.cert, a.key)
     for name, value in (('minimum_version', a.min), ('maximum_version', a.max)):
         if value:
             setattr(ctx, name, getattr(ssl.TLSVersion, value))
-    if a.weak:
-        ctx.set_ciphers('ALL:@SECLEVEL=0')
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(('127.0.0.1', a.port))

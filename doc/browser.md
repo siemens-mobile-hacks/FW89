@@ -14,7 +14,7 @@ piece is the one nobody can test yet: `https://example.com/` through the emulato
 |---|---|
 | **Address** (`browser/address`, the app's first screen) | the current address; *Go* (left softkey or Centre) opens the multi-tap editor with it; a line under it says what was loaded last ("836 B · 4 links") or why nothing was. Starts at `https://example.com/`. |
 | **Editor** (`browser/editor`, the UI's own) | the address, up to 255 characters; Done validates it: `http://host[:port]/path` or `https://host[:port]/path`, the scheme may be left out (then `http`), fragments are dropped, the host is lower-cased, userinfo is ignored; the port defaults to 80, or 443 for `https`. | Typing it: `:` is the 14th and `/` the 13th character of key 0 (the stock's punctuation key, `.,?!'"0+-()@/:_`), or the first two symbols of the `*` sheet; `?`, `=`, `+`, `&`, `%`, `#`, `@`, `~`, `_`, `-` and `.` are on the sheet's first two rows as well. |
-| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the size, "https" for a page that came over TLS, the HTTP status when it isn't 200 ("HTTP 404") or "2/5" when the text runs over several pages (Left/Right turn them). *Links* (left softkey or Centre) opens a sheet with the numbered links; choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
+| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the size, "https" for a page that came over TLS, the HTTP status when it isn't 200 ("HTTP 404") or "2/5" when the text runs over several pages (Left/Right turn them). *Links* (left softkey or Centre) opens a list of the numbered links (`browser/links`, up to 32: a sheet holds only 12); choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
 
 
 A download runs on a thread behind the progress dialog (*Loading*, with *Resolving…*,
@@ -54,15 +54,19 @@ its text twice in LVGL's heap (the About app's licence texts do the same).
 
 ## The HTTP client (`fetch.c`)
 
-A GET over a thread of its own (`fetch_start`, `fetch_get`, `fetch_cancel`, `fetch_finish`),
+A GET over a thread of its own (`fetch_start`, `fetch_get`, `fetch_cancel`, `fetch_finish`, and
+`fetch_drop`, which cancels without waiting: the thread frees the fetch when it ends, so leaving
+a page, loading another or closing the app never waits on the UI thread for a connect or a name
+being resolved),
 32 KiB of stack (the TLS handshake runs on it), written for POSIX sockets and the SDK's TLS
 client because `apps/` sees only `sdk/include/fw89` and libc (NuttX-Apps' `webclient` is not an
 allowed include there, D57):
 
 - The host is a number or a name (`getaddrinfo`, IPv4; `fw89 net`'s DNS client resolves it);
   nothing found is `-ENOENT`.
-- `connect()` non-blocking with `poll()` and a 60 s limit (NuttX's blocking connect waits for
-  the stack's own 120 s timeout), the result read with `SO_ERROR`.
+- `connect()` non-blocking with `poll()` in 250 ms steps, Cancel heard between them, and a 60 s
+  limit (NuttX's blocking connect waits for the stack's own 120 s timeout), the result read with
+  `SO_ERROR`.
 - For `https`, the session is made before the connect (`fw89_tls_new`: the first one parses the
   root certificates, and a server counts its handshake time from the connect) and the handshake
   follows the connect (`fw89_tls_open` until it no longer says `-EAGAIN`, Cancel and the limit
@@ -228,7 +232,8 @@ net: OK
   - `apps.test_fetch` (`test/host/browser/test_fetch.c`): the client against a server of the
     test's own (Content-Length, chunked, 302, 404, HTTP/1.0 to the end of the connection, 80 KiB
     cut at 64 KiB, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
-    same code), plus connection refused, a name that resolves to nothing, and Cancel. Over
+    same code), plus connection refused, a name that resolves to nothing, Cancel, and Cancel and
+    `fetch_drop` while connecting (a loopback listener with a full backlog). Over
     TLS, against a Python TLS server (`test/host/browser/tls_server.py`) with the test
     certificates `test/fixtures/tls/gen.py` makes at build time with the openssl command: TLS
     1.3 and TLS 1.2, by name and by address, an EC and an RSA certificate, RSA-PSS and an
@@ -237,13 +242,15 @@ net: OK
     unknown CA, a self-signed certificate, an expired one, one not yet valid, one for another
     host, a TLS 1.1-only server, a plain HTTP server on the TLS port; the clock (the link's
     `--wrap=time` at 2 January 1970, and the RTC reporting `reset` and `not-set`); Cancel and
-    the timeout while the handshake waits for a server that never speaks; the SDK's calls
+    the timeout while the handshake waits for a server that never speaks; the longest
+    certificate text (a self-signed, expired, SHA-1, RSA-1024 one for another host: the
+    reasons cut to fit, the bracket closed); the SDK's calls
     alone. `TEST_VERBOSE=1` prints each GET's result.
   - `apps.tls_roots_check`, `apps.tls_fixtures_check`: the generators' `--check`.
   - `ui.browser.<board>`: `test/ui/browser.walk` in the UI runner with `--httpd PORT` (the test
     server in-process, port 18080 for the EL71 and 18081 for the S75: the port is in the
     screenshots), against `test/host/ui/goldens/<board>/browser-*.png`: the page, the links
-    sheet, the address, the editor (with its symbol sheet, `/` inserted and `:` typed on
+    list, the address, the editor (with its symbol sheet, `/` inserted and `:` typed on
     key 0: `browser-editor-symbols`, `browser-editor-slash-colon`), a 404, a redirect, the
     error dialog, the empty page, and `https://` at the plain server (*Secure connection
     failed*).
@@ -264,7 +271,11 @@ net: OK
   with `fw89 time set <the host's time>`, `browser-https.walk` loads the page over TLS
   (`browser: loaded https://127.0.0.1:4443/ status=200 …`). The emulator's RTC always has the
   host's time and reports it as set, so a phone whose RTC was never set is the host tests'
-  case. It ends with `httpd stop`. `--no-build` uses the build tier's image,
+  case. Then `httpd stop`, and, once the built-in cell's GPRS has given the TUN an address
+  (`SKIP` otherwise), servers of the host's behind slirp's `10.0.2.2`: a page that never
+  connects (a host listener with a full backlog) left for another address, and by Cancel and
+  Back, with every key answered and no `wdt:` line; and a page of 20 links whose links list
+  reaches link 13 and loads it. `--no-build` uses the build tier's image,
   `--update-goldens` writes the goldens. `--gprs`, after the loopback part, fetches `https://example.com/` through the built-in cell's GPRS (check.sh's
   `gprs-ip` row; example.com's servers drop a TLS handshake that isn't done 15.2 s after
   the connect, met since 2026-12-11 with 3–4.5 s to spare, Open below; the Osmocom network with a GGSN,
