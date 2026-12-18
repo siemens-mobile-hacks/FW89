@@ -80,6 +80,10 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-full "* ]]; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
 		fi
+		# Files' drives on the S66: Phone, Cache and Config (FFS, FFS_B, FFS_C); Config opens
+		if [[ " $TESTS " == *" sgold-files "* ]]; then
+			emu_test sgold-files s66 '^(PASS|FAIL)' test/emu/sgold_files.py --no-build
+		fi
 		# The time set in Settings survives a reset (doc/hw/rtc.md)
 		if [[ " $TESTS " == *" sgold-rtc "* ]]; then
 			emu_test sgold-rtc s66 '^(first start|after reset|PASS|FAIL)' test/emu/sgold_rtc_test.py --no-build
@@ -234,6 +238,9 @@ emu_tests() {
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
 	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
+	# Files' drives installed over the stock FFS: Cache and Config next to Phone and the card, and
+	# Config read-only on a damaged FFS_2 (test/emu/files-drives*.walk)
+	emu_test files-drives 'el71' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build
 	# D76 pictures: test/emu/pictures.walk against test/emu/<board>/goldens/pictures-*.png, the
 	# viewer opened from Files on a card, by extension and by the first bytes; Camera/'s photos
 	# (a Siemens camera's layout, Exif orientation, 12 MP baseline, progressive, the preview of a
@@ -479,10 +486,10 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram'
+	[sgold-full]='sgold-full sgold-files sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! uart-probe sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
+	[debug]='! uart-probe sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp aac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp'
 )

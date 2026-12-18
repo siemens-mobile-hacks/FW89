@@ -60,9 +60,10 @@ foreach(board el71 s75)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
-	# hal/pmic and the charger on simulated PMIC registers (doc/hw/charging.md).
+	# hal/pmic and the charger on simulated PMIC registers and a hand-stepped charge tick
+	# (doc/hw/charging.md).
 	set(name test_charger_${board})
-	add_executable(${name} test_charger.c "${FW89_ROOT}/hal/src/pmic/pmic.c"
+	add_executable(${name} test_charger.c fake_charge_tick.c "${FW89_ROOT}/hal/src/pmic/pmic.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_type.c"
 		"${FW89_ROOT}/platform/power/charger.c" "${FW89_ROOT}/platform/power/charger_eval.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
