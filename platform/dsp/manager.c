@@ -249,6 +249,8 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	/* DCONF_JTAB doesn't leave the acknowledgement in word 0. */
 	if (id != DSP_CMD_DCONF_JTAB && reply != (uint16_t)-id) {
 		st->rejected++;
+		st->last_id = id;
+		st->last_reply = reply;
 		ret = -EIO;
 		goto out;
 	}

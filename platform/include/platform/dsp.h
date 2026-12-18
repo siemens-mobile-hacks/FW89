@@ -46,6 +46,7 @@ struct dsp_pipe_stats {
 	uint32_t rejected;
 	uint32_t timeouts;
 	uint32_t max_us; /* longest time to completion */
+	uint16_t last_id, last_reply; /* the last rejected command and what word 0 held */
 };
 
 struct dsp_pcm_stats {
@@ -277,6 +278,7 @@ struct dsp_mp3_stats {
 	uint32_t readback, direct; /* jobs whose PCM came back to the ARM, or went to direct output */
 	uint64_t busy_us, wait_us;
 	uint32_t max_slice_us;
+	uint32_t retries; /* rejected commands repeated (doc/mp3-dsp.md "Rejected commands") */
 };
 bool dsp_mp3_available(void);
 int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);

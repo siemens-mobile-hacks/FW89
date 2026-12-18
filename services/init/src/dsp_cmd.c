@@ -24,7 +24,7 @@
  *   tone: FAIL <step> <errno>
  *   dsp-info: state=<0|-errno> mask=0x<id> personality=<name> volume=<start step>
  *   dsp-info: stream bytes=<n> records=<n> words=<n> from=0x<addr> sha256=<hex> accepted=<0|1>
- *   dsp-info: pipe<p> sent=<n> rejected=<n> timeouts=<n> max_us=<n>
+ *   dsp-info: pipe<p> sent=<n> rejected=<n> timeouts=<n> max_us=<n> last=<id>:<word 0>
  *   dsp-info: route state=<0|-errno> script=0x<addr> words=<n> version=0x<v> sha256=<8 hex>
  *             users=0x<bits> requests=<n> errors=<n> last=<-errno> at=0x<word>   (one line)
  *   dsp-info: pcm blocks=<n> requests=<n> underruns=<n> silence=<n> step=<n> direct=<n>
@@ -302,9 +302,10 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	        (unsigned long)route.requests, (unsigned long)route.errors, route.last_error,
 	        route.error_pos);
 	for (unsigned int p = 0; p < DSP_PIPES; p++)
-		printf("dsp-info: pipe%u sent=%lu rejected=%lu timeouts=%lu max_us=%lu\n", p,
-		        (unsigned long)info.pipes[p].sent, (unsigned long)info.pipes[p].rejected,
-		        (unsigned long)info.pipes[p].timeouts, (unsigned long)info.pipes[p].max_us);
+		printf("dsp-info: pipe%u sent=%lu rejected=%lu timeouts=%lu max_us=%lu last=%u:%04x\n",
+		        p, (unsigned long)info.pipes[p].sent, (unsigned long)info.pipes[p].rejected,
+		        (unsigned long)info.pipes[p].timeouts, (unsigned long)info.pipes[p].max_us,
+		        info.pipes[p].last_id, info.pipes[p].last_reply);
 	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu step=%u direct=%lu "
 	       "direct_max_us=%lu direct_gain=%u pending=%lu\n",
 	        (unsigned long)info.pcm.blocks, (unsigned long)info.pcm.requests,
@@ -319,10 +320,10 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	struct dsp_mp3_stats ms;
 	dsp_mp3_get_stats(&ms, false);
 	printf("dsp-info: mp3 granules=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu "
-	       "readback=%lu direct=%lu\n",
+	       "readback=%lu direct=%lu retries=%lu\n",
 	        (unsigned long)ms.granules, (unsigned long)ms.fallback, (unsigned long)ms.errors,
 	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us, (unsigned long)ms.readback,
-	        (unsigned long)ms.direct);
+	        (unsigned long)ms.direct, (unsigned long)ms.retries);
 	struct dsp_aac_stats as;
 	dsp_aac_get_stats(&as, false);
 	printf("dsp-info: aac rotations=%lu fallback=%lu errors=%lu slices=%lu ffts=%lu busy_us=%llu\n",

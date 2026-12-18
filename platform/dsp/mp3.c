@@ -17,8 +17,12 @@
 #include "dsp_mp3_code.h"
 #include "dsp_profile.h"
 
-#define SHARED      0x380u
+/* MP3's own transfer words after the PCM buffer: no stock mode writes them, packet mode
+ * included, so jobs don't wait for its staging claim (doc/hw/dsp-memory-map.md fact 37). */
+#define SHARED      0x95bu
 #define STAGE_WORDS 0x1e0u
+_Static_assert(SHARED >= DSP_PCM_BUFFER + 0x280u && SHARED + STAGE_WORDS <= 0xbdbu,
+        "between the PCM buffer and the words the stock writes");
 #define JOB         FW89_DSP_MP3_CORE_JOB
 #define JOB_RESET   1u
 #define JOB_TIMEOUT_MS 100u
@@ -79,20 +83,44 @@ static bool available(void) {
 	return dsp_xram_epoch(&claimed) == mp3.epoch && !claimed;
 }
 
+static int transfer(uint16_t id, uint16_t address, uint16_t *words, unsigned n);
+
+/* A rejected command (-EIO, doc/mp3-dsp.md "Rejected commands"): a read is repeated; a write is
+ * repeated unless the words already hold what it wrote. */
+static int command(uint16_t id, const uint16_t *params, uint16_t at, const uint16_t *words,
+        uint16_t chunk) {
+	static uint16_t check[STAGE_WORDS];
+	int ret = -EIO;
+
+	for (unsigned tries = 0; tries < 3 && ret == -EIO; tries++) {
+		if (tries) {
+			mp3.stats.retries++;
+			if (words) {
+				if (transfer(DSP_CMD_READ_DSP, at, check, chunk) == 0 &&
+				        !memcmp(check, words, chunk * sizeof(*words)))
+					return 0;
+				hal_dsp_shared_write(SHARED, words, chunk);
+			}
+		}
+		ret = dsp_pipe_command(DSP_PIPE_CONFIG, id, params, 3, NULL, 0, NULL);
+	}
+	return ret;
+}
+
 static int transfer(uint16_t id, uint16_t address, uint16_t *words, unsigned n) {
 	for (unsigned done = 0; done < n;) {
 		uint16_t chunk = (uint16_t)(n - done < STAGE_WORDS ? n - done : STAGE_WORDS);
 		bool write = id != DSP_CMD_READ_DSP && id != DSP_CMD_READ_PROG;
 		uint16_t at = (uint16_t)(address + done);
 		const uint16_t params[] = {write ? SHARED : at, write ? at : SHARED, chunk};
-		if (!available() || !dsp_staging_enter())
+		if (!available())
 			return -ENOTSUP;
 		if (write)
 			DSP_TRANSFER(id, false, hal_dsp_shared_write(SHARED, words + done, chunk));
-		int ret = dsp_pipe_command(DSP_PIPE_CONFIG, id, params, 3, NULL, 0, NULL);
+		int ret = command(id, params, at, write && id == DSP_CMD_WRITE_DSP ? words + done : NULL,
+		        chunk);
 		if (!ret && !write)
 			DSP_TRANSFER(id, true, hal_dsp_shared_read(SHARED, words + done, chunk));
-		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
 		mp3.stats.slices++;
@@ -167,6 +195,34 @@ static int prepare(uint32_t epoch) {
 	return 0;
 }
 
+/* Writes FROM, COUNT and PENDING. A rejected write may still have armed the job, and running it
+ * twice would append its frames twice: armed if the job completes or PENDING holds it. */
+static int arm(const uint16_t *control) {
+	const uint16_t params[] = {SHARED, FW89_DSP_MP3_CORE_FROM, 3};
+	uint16_t pending;
+	int ret = -EIO;
+
+	for (unsigned tries = 0; tries < 2 && ret == -EIO; tries++) {
+		if (!available())
+			return -ENOTSUP;
+		hal_dsp_shared_write(SHARED, control, 3);
+		ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
+		if (ret != -EIO)
+			break;
+		mp3.stats.retries++;
+		if (hal_sem_timedwait(&dsp_codec_done, JOB_TIMEOUT_MS)) {
+			hal_sem_post(&dsp_codec_done);
+			return 0;
+		}
+		if (transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1) == 0 &&
+		        pending == control[2])
+			return 0;
+	}
+	if (!ret)
+		mp3.stats.slices++;
+	return ret;
+}
+
 /* job NULL: count zeros, without a job. pcm NULL: the PCM stays on the DSP. */
 static int run(uint16_t *job, size_t words, uint16_t from, uint16_t count, int16_t *pcm,
         size_t samples) {
@@ -178,7 +234,7 @@ static int run(uint16_t *job, size_t words, uint16_t from, uint16_t count, int16
 	while (hal_sem_timedwait(&dsp_codec_done, 0))
 		; /* a late completion of another codec's command */
 	uint64_t start = hal_time_us();
-	ret = transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_FROM, control, 3);
+	ret = arm(control);
 	if (ret < 0)
 		return ret;
 	bool done = hal_sem_timedwait(&dsp_codec_done, JOB_TIMEOUT_MS);
@@ -234,7 +290,11 @@ static int granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, un
 				mp3.state = false;
 			}
 		}
-		if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY) {
+		if (ret == -EIO) {
+			/* Rejected after the retries: this granule only, the next starts afresh. */
+			mp3.stats.errors++;
+			hal_log(HAL_LOG_WARN, "dsp: MP3 command rejected, granule on the ARM");
+		} else if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY) {
 			mp3.failed = true;
 			mp3.stats.errors++;
 			hal_log(HAL_LOG_WARN, "dsp: MP3 synthesis off after error %d", ret);
@@ -271,7 +331,7 @@ bool dsp_mp3_direct_ready(void) {
 	bool claimed;
 
 	dsp_xram_epoch(&claimed);
-	return dsp_mp3_available() && !claimed && !dsp_staging_claimed();
+	return dsp_mp3_available() && !claimed;
 }
 
 int dsp_mp3_direct_poke(void) {
