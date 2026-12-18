@@ -88,16 +88,27 @@ bool hal_dma_reachable(const void *addr, size_t len) {
 }
 
 static bool quiet;
+static unsigned int dropped_logs; /* the driver's self-test found the card block dead */
+static unsigned int cd_high_logs; /* the driver's no-card line */
+
+void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
+	char line[256];
+
+	(void)level;
+	vsnprintf(line, sizeof(line), fmt, ap);
+	if (strstr(line, "writes DROPPED"))
+		dropped_logs++;
+	if (strstr(line, "no card (detect high"))
+		cd_high_logs++;
+	if (!quiet)
+		fprintf(stderr, "%s\n", line);
+}
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	va_list ap;
 
-	(void)level;
-	if (quiet)
-		return;
 	va_start(ap, fmt);
-	vfprintf(stderr, fmt, ap);
-	fputc('\n', stderr);
+	hal_vlog(level, fmt, ap);
 	va_end(ap);
 }
 
@@ -118,8 +129,11 @@ static struct {
 	bool hw_status; /* 6106 reads 00 after a command, answered or not */
 	bool no_events; /* 6008 reads 0 */
 	unsigned int clock_fields[16];
-	unsigned int sent[64]; /* commands launched, by index */
-	unsigned int armed;    /* command launches preceded by 600C=70 and 600A bits 70 */
+	unsigned int sent[64];     /* commands launched, by index */
+	unsigned int armed;        /* command launches preceded by 600C=70 and 600A bits 70 */
+	unsigned int clk32_at;     /* 1 + writes logged when CLK32K was requested first; 0: never */
+	bool unclocked;            /* the card block without CLKI: its writes dropped, reads 0 */
+	unsigned int pll_released; /* sessions ended in power save (0014 bit 0), the PLL starting */
 } br;
 
 /* The card: an RS-MMC in byte mode unless kind says otherwise. */
@@ -415,12 +429,14 @@ static void start(uint16_t v) {
 	if (data && (br.reg[S1D_LEN_LO] != 0 || br.reg[S1D_LEN_HI] != 2))
 		card.bad_frames++;
 	br.reg[0x6008] |= 0x40;
+	/* As on the owner's S66 (fact 46): no answer is Response Over (bit 2); an R3, whose CRC
+	   field is all ones, always sets the response CRC error (bit 1). */
 	if (!card_command(index, arg)) {
-		br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x22;
+		br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x24;
 		return;
 	}
 	br.reg[0x6008] |= v & 0x30;
-	br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x20;
+	br.reg[S1D_STATUS] = br.hw_status ? 0 : index == 1 || index == 41 ? 0x22 : 0x20;
 	if (card.ext_csd) {
 		card.ext_csd = false;
 		memset(br.fifo, 0, 512);
@@ -456,14 +472,27 @@ bool hal_s66_bridge_begin(void) {
 void hal_s66_bridge_end(void) {
 	if (!br.in_session)
 		br.outside++;
+	if (br.reg[0x0014] & 1)
+		br.pll_released++;
 	br.in_session = false;
+}
+
+void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin) {
+	br.clk32_at = br.clk32_at ? br.clk32_at : br.n_log + 1;
+	if (con2)
+		*con2 = 0x2100E122u;
+	if (pin)
+		*pin = 0x20u;
 }
 
 bool hal_s66_bridge_read(uint16_t addr, uint16_t *value) {
 	if (!br.in_session)
 		br.outside++;
-	if (addr == S1D_CARD_PINS) {
-		*value = card.present ? 0 : 1;
+	if (br.unclocked && addr >= 0x6000) {
+		*value = 0;
+	} else if (addr == S1D_CARD_PINS) {
+		/* 6002 bit 0 set (its reset value FF) read MMC_CD low on the owner's S66 (fact 43). */
+		*value = (br.reg[0x6002] & 1) || card.present ? 0 : 1;
 	} else if (addr == 0x6008) {
 		*value = br.no_events ? 0 : br.reg[addr];
 	} else if (addr == S1D_FIFO) {
@@ -483,6 +512,8 @@ bool hal_s66_bridge_write(uint16_t addr, uint16_t value) {
 		br.outside++;
 	if (br.n_log < LOG_MAX)
 		br.log[br.n_log].addr = addr, br.log[br.n_log++].value = value;
+	if (br.unclocked && addr >= 0x6000)
+		return true;
 	if (addr == S1D_FIFO) {
 		if (br.fifo_len < 512)
 			br.fifo[br.fifo_len++] = (uint8_t)value;
@@ -571,19 +602,21 @@ static void test_wrong_identity(void) {
 static void test_no_card(void) {
 	br.reg[S1D_ID] = 0x006B;
 	br.reg[0x0014] = 0x1600;
+	br.reg[0x6002] = 0x00FF;
 	card.present = false;
 	uint64_t t0 = now_us;
 	CHECK_INT(sd_probe(), -ENODEV);
 	CHECK(now_us - t0 < 2000000u);
-	/* The stock's wake from 0180 on, then its controller init (doc facts 6 and 11). */
+	/* CLKI before the first bridge write (facts 39-40), then the wake from 0180 on. */
+	CHECK_INT(br.clk32_at, 1);
 	int i = find(0, 0x0180, 0x0800);
 	CHECK(i == 0);
 	static const uint16_t order[][2] = {{0x0014, 0x0600}, {0x000C, 0x1027}, {0x000E, 0x2840},
 	        {0x0010, 0x0103}, {0x0018, 0}, {0x0014, 0x0601}, {0x0012, 0}, {0x0014, 0x0600},
 	        {0x030C, 0}, {0x030C, 2}, {0x0300, 3}, {0x0110, 0}, {0x0114, 1}, {0x0100, 1},
 	        {0x0110, 0x0409}, {0x6000, 1}, {0x6000, 9}, {0x6104, 1}, {0x600C, 0xFFFF},
-	        {0x600A, 0x0100}, {0x6100, 0}, {0x6002, 0x00E2}, {0x6104, 1}, {0x6104, 2},
-	        {0x6104, 0x80}, {0x6002, 0x00FE}};
+	        {0x600A, 0x0100}, {0x6100, 0}, {0x6002, 0x00FE}, {0x600A, 0x0070}, {0x600A, 0x0100},
+	        {0x6002, 0x00E2}, {0x6104, 1}, {0x6104, 2}, {0x6104, 0x80}, {0x6002, 0x00FE}};
 	for (unsigned int k = 0; k < sizeof(order) / sizeof(order[0]); k++) {
 		int j = find((unsigned int)i, order[k][0], order[k][1]);
 		if (j < 0)
@@ -591,10 +624,44 @@ static void test_no_card(void) {
 		CHECK(j >= i);
 		i = j < 0 ? i : j;
 	}
-	/* The commands stopped at the detect check: none reached START. */
+	/* As in the stock, MMC_CD high stops every command (fact 16), said once per power-on. */
 	CHECK(find(0, S1D_START, 0x40) < 0);
+	CHECK_INT(cd_high_logs, 1);
+	/* A forced probe sends them anyway and finds nothing. */
+	CHECK_INT(sd_probe_forced(), -ENODEV);
+	CHECK(find(0, S1D_START, 0x40) >= 0);
+	CHECK_INT(cd_high_logs, 2);
+	/* fw89 card pins: the raw registers, then the detect change acknowledged. */
+	uint16_t regs[8], values[8];
+	CHECK_INT(hal_mmci_pins(regs, values, 8), 5);
+	CHECK_INT(regs[1], S1D_CARD_PINS);
+	CHECK_INT(values[1] & 1, 1);
+	CHECK(find(0, 0x600C, 0x0100) >= 0);
+	/* The MMC_VCC probe pulls SDCMD down and restores 00E2 (fact 43). */
+	CHECK(find(0, 0x6002, 0x00EA) >= 0);
 	CHECK(!wrote(0x0A02));
 	CHECK(br.clock_fields[0xE] >= 1);
+	/* The PLL starts with the bridge held in power save (fact 41). */
+	CHECK_INT(br.pll_released, 0);
+	CHECK_INT(dropped_logs, 0);
+}
+
+/* The owner's first logs: a card block without its clock drops writes and reads 0. The self-test
+ * says so at every power-on; nothing hangs. */
+static void test_unclocked(void) {
+	br.unclocked = true;
+	card.present = true;
+	uint64_t t0 = now_us;
+	CHECK_INT(sd_probe(), -ENODEV);
+	CHECK(now_us - t0 < 5000000u);
+	CHECK_INT(dropped_logs, 1);
+	CHECK(!br.in_session);
+	br.unclocked = false;
+	card.present = false;
+	dropped_logs = 0;
+	/* The detect level read as "card in" while the block was dead: resynchronised. */
+	CHECK_INT(sd_probe(), -ENODEV);
+	CHECK_INT(dropped_logs, 0);
 }
 
 static void test_insert_and_read(void) {
@@ -823,6 +890,7 @@ int main(void) {
 	test_no_bridge();
 	test_wrong_identity();
 	test_no_card();
+	test_unclocked();
 	quiet = false;
 	test_insert_and_read();
 	quiet = true;

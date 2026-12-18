@@ -41,6 +41,12 @@ bool hal_s66_bridge_begin(void);
 void hal_s66_bridge_end(void);
 bool hal_s66_bridge_read(uint16_t addr, uint16_t *value);
 bool hal_s66_bridge_write(uint16_t addr, uint16_t value);
+/*
+ * The PMB's 32 kHz output, the bridge's CLKI and the reference of its PLL
+ * (doc/hw/sgold-s66-card.md facts 38-41): GPIO61 as ALT1 and CGU_CON2.CLK32K_EN. Stays on once
+ * set. *con2 and *pin get CGU_CON2 and GPIO61's configuration afterwards.
+ */
+void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin);
 #ifdef FW89_S66_RAM_LIGHT
 bool hal_s66_light_armed(void);
 #endif

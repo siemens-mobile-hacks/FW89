@@ -90,10 +90,13 @@ def check_ram_clock(log, trace):
                 ('F45000AC', '2000C102'), ('F45000AC', '2000C122'),
                 ('F45000AC', '2000E122'), ('F4400044', '000000F1'),
                 ('F0000040', '00000E06'), ('F0000040', '00000A06')]
-    settings = [('F45000AC', value) for value in ('2000F122', '2000F322', '2000F122', '2000E122')]
+    # The bridge's CLKI (CLK32K_EN, bit 24): the display's bridge reset, then the card init
+    # (doc/hw/sgold-s66-card.md facts 39-40). It stays on through the speed settings.
+    clk32 = [('F45000AC', '2100E122')] * 2
+    settings = [('F45000AC', value) for value in ('2100F122', '2100F322', '2100F122', '2100E122')]
     enter = [('F45000A4', '22000812'), ('F45000A0', '00030505'), ('F45000A8', '00420002')]
     leave = [('F45000A8', '00220002'), ('F45000A0', '00030101'), ('F45000A4', '22000012')]
-    require([(a, v) for a, v, _ in bus] == expected + enter + leave + settings and
+    require([(a, v) for a, v, _ in bus] == expected + clk32 + enter + leave + settings and
             all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
             f'unexpected S66 clock path: {bus}')
 

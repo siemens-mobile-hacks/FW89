@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -89,8 +90,14 @@ static bool push_dir(struct scan *s) {
 	int depth = s->depth + 1;
 	int best = (int)(sizeof(cover_names) / sizeof(cover_names[0]));
 
-	if (depth >= MAX_DEPTH || !(d = opendir(s->path)))
+	if (depth >= MAX_DEPTH)
 		return false;
+	if (!(d = opendir(s->path))) {
+		/* A root that doesn't exist is normal; anything else is the card failing. */
+		if (errno != ENOENT)
+			printf("mediad: scan open %s failed %d\n", s->path, -errno);
+		return false;
+	}
 	s->st[depth].d = d;
 	s->st[depth].len = strlen(s->path);
 	s->st[depth].cover = COVER_TODO;
@@ -510,8 +517,11 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 				md->stats.dirs++;
 			continue;
 		}
+		errno = 0;
 		e = readdir(s->st[s->depth].d);
 		if (!e) {
+			if (errno)
+				printf("mediad: scan reading %s failed %d\n", s->path, -errno);
 			pop_dir(s);
 			continue;
 		}
