@@ -159,9 +159,10 @@ class Licenses(unittest.TestCase):
             self.check_in(manifest)
 
     def test_stale_pin(self):
-        gen.check_pins({'third_party/sieffs': 'e9dac52' + '0' * 33})
-        with self.assertRaisesRegex(gen.Error, "'sieffs' names e9dac52, but third_party/sieffs is "
-                                    "at 1234567"):
+        pinned = gen.submodule_pins()['third_party/sieffs']
+        gen.check_pins({'third_party/sieffs': pinned})
+        with self.assertRaisesRegex(gen.Error, f"'sieffs' names {pinned[:7]}, but third_party/sieffs "
+                                    "is at 1234567"):
             gen.check_pins({'third_party/sieffs': '1234567' + '0' * 33})
 
 
