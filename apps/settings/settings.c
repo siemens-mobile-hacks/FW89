@@ -21,9 +21,9 @@
 #define CPU_DEFAULT_MHZ 104
 static const int16_t cpu_caps[] = {208, CPU_DEFAULT_MHZ, 52, 26};
 #elif defined(FW89_SGOLD_FULL)
-/* The S65/S66: the stock's CPU divider on 104 MHz (platform/cpu.h). */
+/* SGOLD: the stock's 104, 52 and 26 MHz and the AHB's 208 (platform/cpu.h). */
 #define CPU_DEFAULT_MHZ 104
-static const int16_t cpu_caps[] = {CPU_DEFAULT_MHZ, 52};
+static const int16_t cpu_caps[] = {208, CPU_DEFAULT_MHZ, 52, 26};
 #else
 #define CPU_DEFAULT_MHZ 208
 static const int16_t cpu_caps[] = {CPU_DEFAULT_MHZ, 104, 52};
@@ -596,7 +596,8 @@ static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
 	const char *key = best && !narrow ? "settings.mhz_best" : "settings.mhz";
 #ifdef FW89_SGOLD_FULL
-	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_fastest", "settings.cpu_slowest"};
+	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_above_rating",
+	        "settings.cpu_default", "settings.cpu_saving", "settings.cpu_slowest"};
 #else
 	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_fastest", "settings.cpu_saving",
 	        "settings.cpu_slowest"};

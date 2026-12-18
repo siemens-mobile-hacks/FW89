@@ -402,6 +402,15 @@ void hal_clock_measure(uintptr_t flash, uintptr_t sdram, uint32_t bytes,
 	out->sdram_line_ns = line_ns(sdram, bytes);
 }
 
+uint32_t hal_clock_measure_cpu_khz(void) {
+	hal_irqstate_t state = hal_irq_save();
+
+	loop_us(LOOP_COUNT / 16);
+	uint32_t us = loop_us(LOOP_COUNT);
+	hal_irq_restore(state);
+	return us ? (uint32_t)((uint64_t)LOOP_CYCLES * LOOP_COUNT * 1000 / us) : 0;
+}
+
 #if !defined(FW89_SGOLD_FULL) || defined(FW89_RAMBOOT)
 uint32_t hal_clock_level_hz(enum hal_clock_level level) {
 	switch (level) {

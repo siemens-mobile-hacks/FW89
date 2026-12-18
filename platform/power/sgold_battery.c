@@ -18,7 +18,8 @@ static int word(const uint8_t *p) {
 }
 
 int power_init(void) {
-	if (!fw89_board_is(FW89_PHONE_S66))
+	/* The S65's stock keeps the same EELITE bank at FE0000 (tools/sgold/full.py's stock map). */
+	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
 		return -ENODEV;
 	if (cal.span)
 		return 0;

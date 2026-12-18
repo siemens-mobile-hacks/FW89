@@ -9,7 +9,7 @@
 #include <hal/stm.h>
 
 int hal_s66_battery_adc(uint16_t *code) {
-	if (!fw89_board_is(FW89_PHONE_S66))
+	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
 		return -ENODEV;
 	ADC_CLC &= ~MOD_CLC_DISR;
 	ADC_CLC |= MOD_CLC_SPEN | MOD_CLC_SBWE | (1u << MOD_CLC_RMC_SHIFT);

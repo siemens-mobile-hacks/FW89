@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The governor on hal/clock (D70). */
 #include <errno.h>
+#include <stdio.h>
 
 #include <hal/boot.h>
 #include <hal/clock.h>
@@ -52,13 +53,21 @@ static void log_change(struct clocks was, const char *by) {
 
 	if (logged && now.run == was.run && now.level == was.level)
 		return;
-	logged = true;
 	struct cpu_clocks c;
 	cpu_clocks(&c);
-	hal_log(HAL_LOG_INFO, "cpu: run=%s idle=%s cap=%s by=%s cpu_mhz=%lu",
+	char measured[24] = "";
+	/* A new running clock is timed as at boot ("cpu: ... MHz measured"): the STM against a loop
+	   of known cycles. */
+	if (!logged || now.run != was.run) {
+		uint32_t khz = hal_clock_measure_cpu_khz();
+		snprintf(measured, sizeof(measured), " measured=%lu.%lu", (unsigned long)(khz / 1000),
+		        (unsigned long)(khz % 1000 / 100));
+	}
+	logged = true;
+	hal_log(HAL_LOG_INFO, "cpu: run=%s idle=%s cap=%s by=%s cpu_mhz=%lu%s",
 	        cpu_level_name((enum cpu_level)now.run), cpu_level_name((enum cpu_level)now.level),
 	        cpu_level_name((enum cpu_level)g_policy.max), by,
-	        (unsigned long)((c.cpu_hz + 500000) / 1000000));
+	        (unsigned long)((c.cpu_hz + 500000) / 1000000), measured);
 }
 
 void cpu_request(enum cpu_client client, enum cpu_level min) {
@@ -91,11 +100,7 @@ int cpu_max_set(enum cpu_level max) {
 
 	ready();
 	struct clocks was = clocks_now();
-#ifdef CPU_SGOLD_DIVIDER
-	bool ok = max != CPU_LEVEL_208M && cpu_policy_set_max(&g_policy, max);
-#else
 	bool ok = cpu_policy_set_max(&g_policy, max);
-#endif
 	if (ok)
 		apply(was);
 	hal_irq_restore(state);
