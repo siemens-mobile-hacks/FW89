@@ -845,6 +845,10 @@ void hal_sgold_start(const struct hal_board_facts *f) {
 
 	/* On the stack, in SRAM: nothing may read the flash during the switch. */
 	uint16_t near = sgold_start(burst ? &flash : NULL);
+#ifdef FW89_SGOLD_ONLY
 	hal_sgold_ram_probed(s66_sdram_type(near).addrsel == S66_ADDRSEL_16M ? 16u << 20 : 8u << 20);
+#else
+	(void)near;
+#endif
 }
 #endif
