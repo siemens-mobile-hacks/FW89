@@ -600,7 +600,6 @@ python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print
 python3 tools/fw89.py run --board s75 --sdcard tmp/card/card  # with a memory card: a directory or FAT image (D25)
 python3 tools/fw89.py run --board el71 --data-dir tmp/data  # /data pre-loaded with the files in tmp/data
 python3 tools/fw89.py flash --board s75 --no-samples  # without the sample music in /data/music/samples
-python3 tools/fw89.py flash --board el71 --stock-midi-bank  # with the fullflash's MIDI bank (D75)
 python3 tools/fw89.py mkdata --board s75 --dir tmp/data --out tmp/data.img  # just the sieffs image of /data
 python3 tools/fw89.py clean [--board el71] [--debug|--release]
 ```
@@ -623,8 +622,9 @@ changed, and its files win over a sample at the same path. `flash --out FILE` wr
 FILE, the data image to FILE's stem + `-data.img` and stages in FILE's stem + `-data-staging/`
 (tests that run in parallel use it). `--no-samples` leaves the samples out;
 with neither, the region is erased and the firmware formats it at its first boot.
-`--stock-midi-bank` (`flash` and `run`) copies the stock MIDI bank from the fullflash into the
-stock region, for MIDI (D75; off by default, a RAM boot finds the stock one itself). `mkdata` images
+The image itself carries the stock data it uses (DSP stream, audio script, MIDI bank, NTC table,
+SRT tones), bundled at `build` from `FW89_FULLFLASH_<BOARD>` (D124); `--stock-midi-bank` only
+adds the bank to the flash's stock region, which FW89 no longer reads. `mkdata` images
 only `--dir`. The emulator keeps
 nothing the phone writes unless the instance is started with `emu.py start --rw`.
 
@@ -638,9 +638,11 @@ image, once, and then gives each of its phones its view of it in `build/<phone>[
 `fw89-<phone>.img` and `.elf` (hard links to the image's), `gen/flashmap.json` (the phone's own
 map, naming the image), the image's `gen/board.h` and `board.c`, and a file `image` with the
 image's name. `flash`, `run` and the emulator tests work on those as before. Two builds of one
-image wait for each other (`build/<image>[-debug].lock`). The image holds no stock data: `flash`
-(fw89img `build-flash`) copies the phone's own DSP stream, NTC table and, if asked, MIDI bank
-from its fullflash into the stock region, and checks the phone's kept regions, per phone. NuttX's
+image wait for each other (`build/<image>[-debug].lock`). The image carries each of its phones'
+stock data (DSP stream, NTC table, audio script, MIDI bank, SRT tones), bundled at build time
+from `FW89_FULLFLASH_<PHONE>`, and reads nothing of it from the phone (D124); `flash` (fw89img
+`build-flash`) still writes the stock region for the install tools and checks the phone's kept
+regions, per phone. NuttX's
 NSH image, the bare-metal image and the RAM-boot payloads are built per phone, as before, each
 with board data of its own (`build/<phone>-nsh/gen/`, `build/<phone>/gen-bare/`,
 `build/<phone>-ram[-debug]/gen/`), so building them never changes a phone's view.
@@ -1345,7 +1347,7 @@ FW89_FULLFLASH_EL71=… python3 test/emu/card_test.py --board el71
 The display API for the UI is `platform/include/platform/display.h`, called directly (no NuttX
 LCD device): LVGL's flush callback passes its area and buffer to `display_flush_async()`.
 
-At start-up every build boots the DSP from the stock region and prints `dsp: booted mask 0x0801
+At start-up every build boots the DSP from the image's own copy of the stream (D12) and prints `dsp: booted mask 0x0801
 stream <bytes> bytes sha256 <8 hex digits> in <us> us` or `dsp: refused: <reason>`, then
 `fw89_main: dsp <0|-errno>`; a refused stream leaves the rest running.
 `test/emu/dsp_test.py --board B [--no-build] [--only tone|headset|corrupted]` (T3.6) checks

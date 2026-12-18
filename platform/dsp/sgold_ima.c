@@ -10,10 +10,8 @@
 #include <hal/sgold.h>
 #include <platform/dsp.h>
 #include <platform/sgold_ima.h>
-#include <platform/sgold_resources.h>
 
 #include "sgold_internal.h"
-#include "sha256.h"
 
 #define ROUTE_BEGIN 0x119d838
 #define ROUTE_END 0x11a04de
@@ -30,20 +28,6 @@ static bool attached;
 
 _Static_assert(FW89_AUDIO_ROUTE_SIZE == ROUTE_END - ROUTE_BEGIN, "S66 embedded route size");
 static const uint8_t *const route = FW89_AUDIO_ROUTE;
-
-bool sgold_audio_route_ok(void) {
-	static const uint8_t expected[SHA256_BYTES] = {
-	        0x7a, 0x39, 0x9e, 0xc7, 0xc1, 0x1c, 0x4d, 0x65, 0x5f, 0x1b, 0x3e,
-	        0x1d, 0x54, 0x23, 0xeb, 0xf3, 0xfb, 0xb0, 0xce, 0x1b, 0x0e, 0xf1,
-	        0x1d, 0xb4, 0x10, 0xb8, 0x6c, 0x9d, 0x15, 0xf1, 0x07, 0x26};
-	uint8_t digest[SHA256_BYTES];
-	fw89_sha256(route, ROUTE_END - ROUTE_BEGIN, digest);
-	return memcmp(digest, expected, sizeof(digest)) == 0;
-}
-
-bool sgold_route_snapshot(void) {
-	return sgold_audio_route_ok();
-}
 
 int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords) {
 	unsigned base = pipe == CONFIG ? 0x21 : 0x3d;
@@ -170,8 +154,6 @@ int sgold_audio_irq(bool on) {
 }
 
 static int start(void) {
-	if (!sgold_audio_route_ok())
-		return -EBADMSG;
 	if (dsp_midi_running())
 		return -EBUSY;
 	CHECK(sgold_audio_irq(false));

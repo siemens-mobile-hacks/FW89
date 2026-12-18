@@ -205,7 +205,9 @@ the phone's flash at run time.*
 - **Build rules:** a fullflash without an accepted stream fails the build with the reason. A
   build with no fullflash for a phone (CI, D18) succeeds and prints a WARNING that the image
   carries no stream; on that phone the DSP then stays off (`dsp: refused: the image carries no
-  DSP stream …`), as builds without stock audio resources already do.
+  DSP stream …`), as builds without stock audio resources already do. *Amended by D124: an fw89
+  image or RAM payload without a fullflash for each of its phones fails to build; only the bare
+  bring-up builds still warn.*
 - *Why:* on the owner's EL71 a RAM boot was refused ("no accepted DSP stream in the stock
   firmware at 0xa0080000-0xa0f80000") although his December 10 dump holds the accepted stream
   at 0xA0C83C18 and the DSP had booted on that phone in hardware run 3: the phone's flash had
@@ -2241,6 +2243,10 @@ flash somewhere when booting from RAM. And for the full image have an option to 
   `fw89.py flash` and `run` now copy the stock bank unless `--no-stock-midi-bank`; fw89img's
   own `--stock-midi-bank` stays explicit.
 
+- **Amended by D124 (2026-12-18):** the bank is bundled into every image and RAM payload from
+  `FW89_FULLFLASH_<PHONE>` at build time; `midi.c` reads only that copy (no stock region, no
+  RAM-boot search, no run-time SHA-256). The look-up still runs at the first MIDI play.
+
 ## D76. Pictures: small decoders behind one streaming scaler, nine formats
 
 *Owner, 2026-12-11: "an image viewer for file explorer. Support as many formats as reasonably
@@ -2870,7 +2876,8 @@ model's bootcore, EEPROM and flash map. Hardware validation for E71 remains open
 
 With a configured donor the build embeds verified audio resources for that phone in
 the installed image. These may travel in the generated kits and stay outside version
-control. Without a donor the installer supplies that phone's resources from its backup.
+control. *D124:* every phone of an image needs its donor; the build fails without one, and the
+image never reads the resources from the phone.
 The bootcore and EEPROM always come from the destination phone.
 
 ### D84 amendment, 2026-12-16, S75 flash boot
@@ -2956,7 +2963,10 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   per phone: fw89img writes the flashed phone's own script into that phone's stock region, and
   the firmware takes the accepted hashes from the detected board's descriptor
   (`fw89_board()->audio_script_*`, D84), so the shared S75+S68 image carries no script and no
-  per-phone choice at compile time.
+  per-phone choice at compile time. *Amended by D124 (2026-12-18): each phone's script is bundled
+  into the image and RAM payload at build time (hashes checked there), one per phone of a shared
+  image; the stock region, the RAM boot's firmware search, the payload placeholder and the
+  run-time hash check are gone.*
 - **Interpreter:** `platform/audio/route_script.c`, cross-tested against the oracle on synthetic
   scripts and about 600 scenario sequences per phone. The ASP rule and the bit 2 vote were read
   from the stock code (audio-scripts.md facts 16 and 51); the external amplifier client is
@@ -3622,6 +3632,7 @@ the backlight off as now.*
   `hal/ringin.h`, with the PMIC's registers 0x40 and 0x42 through the route script's write. The
   image carries the stock's table of 42 tones in the stock region (the entry `srt-tones`, type 5),
   copied from the user's fullflash by shape and hash as the DSP stream and the audio script are.
+  *Amended by D124: the table is bundled into the image itself and read from there.*
 - **Why:** the stock's tones are the phone's own sounds, and its player's timing and register
   sequence are the reference for "matching the stock firmware". A tokenizer that only reported the
   commands could not play a tone.
@@ -3833,6 +3844,8 @@ the owner runs it. A phone flashed with such an image anyway must still boot.
   mounted or written, the NOR guard stays closed and the reason is logged;
 - /data, /cache and /config are then tmpfs, like /tmp, and the UI starts normally
   (`FW89_STORAGE_RAM`): no setup screen, no format offer, nothing persists.
+- *D124:* this layout check is the only gate on writing the S65/S66's flash; the S66's
+  audio/calibration gate and the RAM boot's stream check before mounting are gone.
 
 ## D111. Installed packages run in place from the apps areas; .elf runs from RAM (amends D43)
 
@@ -3985,8 +3998,7 @@ and DSP stream too.* (branch fw89-s66-midi-noflash)
   an image without the bank; the route and DSP stream are always embedded with it. Nothing reads
   audio data from the phone's flash at run time: the flash image's run-time NOR copy for
   bank-less builds and the RAM boot's reads of the stock's route, stream and bank (and the
-  bank's SHA-256 check there) are gone. A RAM boot's storage gate (`sgold_resources_ready`) now
-  checks the payload's own route and stream, as the flash image's does. `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
+  bank's SHA-256 check there) are gone. The storage's firmware-identity gate went too (D124). `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
   `lib/midi`'s ARM FM synth (`pcm.c`), the `midi-arm` decoder and the player's ARM-synth track
   are removed: no other output used them (SGOLD2's `out_dsp.c` has had the `midi_*` ops since
   D75 and never reached them). An output without the `midi_*` ops has no MIDI (open fails with
@@ -4051,7 +4063,7 @@ PC's USB port or a paused charger turned off the low and empty alerts and the sw
   on them; their supply stays "unsupported" (inhibited) until each is checked.
 - **The temperature comes from the stock's table, embedded at build time** (`tools/sgold/ntc.py`,
   from `FW89_FULLFLASH_S66`, SHA-256 checked): FW89's image overwrites the stock's copy. An image
-  built without it never charges.
+  built without it never charges. *D124: such an image no longer builds.*
 - **SGOLD powerd's supervision is its own file** (`src/sgold_charge.c`) with a copy of powerd.c's
   sampler, not a shared module: powerd.c is being changed on fw89-var and other branches, and the
   SGOLD powerd has no gauge, alerts or charge-only mode yet.
@@ -4245,3 +4257,36 @@ until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
   words with WRITE_PROG, so the DSP serves no interrupt again: test/emu/dsp_hang_test.py plays a
   WAV, hangs the DSP, and checks the restart, the rest of the track, layer 1 back on the cell, and
   the lines in dmesg.log.
+
+## D124. No run-time reads of the phone's firmware; stock data is bundled into every image
+
+*Owner, 2026-12-18: "No reads from the phone's FIRMWARE" on SGOLD2 too, reads from the phone's
+EEPROM are fine; S65/S66 RAM boot: "I want any checks in the phone's flash gone", and the
+storage's firmware-identity gate goes (option b). Branch fw89-noflash-reads.* Extends D118 to
+every phone; amends D12, D19, D75, D84, D85, D105 and D110 where they read the stock region or
+the stock firmware at run time.
+
+- **Bundled at build time, never read from the phone:** every fw89 image and RAM payload
+  carries the phone's stock data, from `FW89_FULLFLASH_<PHONE>` (or `FW89_AUDIO_<PHONE>`), checked
+  against the accepted hashes when it is built: on SGOLD2 the DSP stream (`tools/dsp_bundle.py`,
+  D12) and an index of the temperature (NTC) table, the audio routing script, the MIDI bank and the
+  SRT tones (`tools/embedded_audio.py`, read through `dsp_bundled_entry()` in
+  `platform/dsp/stream.c`); on the S65/S66 the route, stream and bank (`tools/sgold/audio.py`,
+  D118) and the NTC table (`tools/sgold/ntc.py`). A build without a fullflash for each phone of
+  the image fails, naming the variable; host builds and tests carry no stock data.
+- **Removed:** the run-time reads of FW89's stock region for the MIDI bank, audio script, SRT
+  tones and NTC table; the RAM-boot scans of the stock firmware for the bank, the script and the
+  NTC table; the run-time SHA-256 checks of the bank, script, NTC tables and the S66 route (the
+  build checks them); `mkram --base` and the RAM payload's audio-script placeholder (D85); the
+  `--stock-midi-bank` need for MIDI (the flag still writes the stock region, which nothing reads
+  at run time any more; the install tools keep writing that region).
+- **S65/S66 storage:** no firmware-identity gate. The audio/calibration check that disabled an
+  S66's storage, and the RAM boot's check of the stream before mounting the stock volumes, are
+  gone; writing is gated by the layout check alone (D110: the stock partition table must list
+  exactly the map's blocks, none in FW89's windows). The battery calibration is still read from
+  EELITE (EEPROM) before the storage mounts.
+- **Still read at run time, by design:** EEPROM (EELITE/EEFULL: battery and temperature
+  calibration, GSM/RF calibration, the boot key for the bootcore's service hook), the stock FFS
+  volumes (the user's data), the SGOLD bootcore's model string at A0000210 (board detection;
+  the bootcore is never replaced), the EBU's flash samples at start (bus timing, contents
+  unused), and on the S65/S66 the stock partition table D110 checks (the layout gate itself).

@@ -214,8 +214,6 @@ static int start_locked(const uint16_t *frame) {
 		return -EBUSY;
 	if (midi.bank_err)
 		return midi.bank_err > 0 ? -ENOENT : midi.bank_err;
-	if (!sgold_audio_route_ok())
-		return -EBADMSG;
 	memset((void *)midi.full, 0, sizeof(midi.full));
 	midi.fill = midi.play = 0;
 	midi.off_left = 0;

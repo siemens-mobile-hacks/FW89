@@ -13,7 +13,6 @@
 #include <hal/os.h>
 #include <platform/dsp.h>
 #include <platform/power.h>
-#include <platform/sgold_resources.h>
 
 #include "stream.h"
 
@@ -43,29 +42,6 @@ static bool valid_stream(struct dsp_stream *stream) {
 	       dsp_stream_check(stream, S66_RECORD_WORDS) == 0 &&
 	       dsp_stream_accepted(stream, accepted, 1);
 }
-
-#ifndef FW89_RAMBOOT
-static bool ready;
-
-bool sgold_resources_load(void) {
-	if (ready)
-		return true;
-	struct dsp_stream stream;
-	bool route = sgold_route_snapshot();
-	ready = power_init() == 0 && route && valid_stream(&stream);
-	return ready;
-}
-
-bool sgold_resources_ready(void) {
-	return ready;
-}
-#else
-/* RAM boot has no battery service (power_init); the audio is the payload's own, as above. */
-bool sgold_resources_ready(void) {
-	struct dsp_stream stream;
-	return sgold_route_snapshot() && valid_stream(&stream);
-}
-#endif
 
 int dsp_init(void) {
 	struct dsp_stream stream;

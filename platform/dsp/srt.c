@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The stock's SRT tones (doc/hw/srt.md): the table the image carries from the stock region and
- * the player's outputs on the stock's paths. The player itself is lib/srt, in audiod, which
- * drives its clock from its output thread through these.
+ * The stock's SRT tones (doc/hw/srt.md): the image's own copy of the table (bundled at build
+ * time, D124) and the player's outputs on the stock's paths. The player itself is lib/srt, in
+ * audiod, which drives its clock from its output thread through these.
  */
 #include <errno.h>
 #include <stddef.h>
@@ -49,8 +49,7 @@ static int out_ringer(void *ctx, unsigned int note) {
 static struct dsp_stock_entry e;
 
 static int table(void) {
-	return dsp_stock_entry((const uint8_t *)FW89_FLASH_STOCK_START, FW89_FLASH_STOCK_SIZE,
-	                       DSP_STOCK_SRT_TONES, &e);
+	return dsp_bundled_entry(DSP_STOCK_SRT_TONES, 0, &e);
 }
 
 int audio_route_srt_table(const uint8_t **data, size_t *size) {

@@ -18,15 +18,15 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
     display-test (both screens equal to the flash build's golden, backlight level 1; on the S75
     the display is refused instead, doc/hw/board-s75.md facts 45-47), key-log
     (two keys pressed and released), power-info (the board temperature read, its NTC table
-    found in the stock firmware), dsp-info (volume step 2) and a 1 s tone at
+    bundled in the payload, D124), dsp-info (volume step 2) and a 1 s tone at
     step 2, found in the WAV capture; the tick's lines (GPTU0 measured at 26 MHz against the
     STM, 100 ticks in about 100 interrupts) and CLOCK_REALTIME advancing with the RTC over
     30 s (`fw89 time` twice, doc/hw/timers.md fact 9); a directory card (emulator vvfat)
     mounted read-write, its file listed, a 64 KiB file written, read back, renamed, read back
     under the new name and deleted, and the directory's original files unchanged afterwards
     (vvfat may keep the deleted one, doc/emu-gaps/2026-12-10-vvfat-delete-needs-next-write.md);
-    a MIDI file from the card plays to its end, with the stock firmware's own MIDI bank found in
-    the flash ("dsp: MIDI bank at ... (stock) ... in N ms", D75), looked for at that first play
+    a MIDI file from the card plays to its end, with the payload's own copy of the stock MIDI
+    bank ("dsp: MIDI bank at ... (stock) ... in N ms", D75, D124), looked for at that first play
     and not at start.
     With --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC
     model, doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz,
@@ -975,8 +975,8 @@ def check_rest(name, board, rundir, serial, failures):
     text = serial.read_text(errors='replace')
     m = re.search(r'power-info: temperature dk=(\d+) [^\r\n]*status=ok ntc=0x([0-9a-f]+)', text)
     if not m or not 2430 <= int(m.group(1)) <= 3530:
-        failures.append('power-info: the board temperature not read with the NTC table found in '
-                        'the stock firmware (doc/hw/battery.md fact 33)')
+        failures.append('power-info: the board temperature not read with the payload\'s NTC table '
+                        '(doc/hw/battery.md fact 33, D124)')
     if not re.search(r'dsp-info: state=0 [^\r\n]*volume=2 ', text):
         failures.append('dsp-info: not booted at volume step 2')
     if not re.search(r'dsp-info: stream [^\r\n]*accepted=1', text):

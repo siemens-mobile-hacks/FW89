@@ -41,10 +41,7 @@ int power_init(void) {
 		return -EINVAL;
 	const uint8_t *p = calibration.data;
 	power_temperature_cal_parse_sgold(p, calibration.size, calibration.version, &temp_cal);
-#if FW89_SGOLD_NTC_BUILTIN
-	if (power_ntc_accepted_sgold(fw89_sgold_ntc))
-		ntc = fw89_sgold_ntc;
-#endif
+	ntc = fw89_sgold_ntc; /* bundled and hash-checked at build time (tools/sgold/ntc.py) */
 	int low = word(p), mv = word(p + 2), high = word(p + 4), span = word(p + 6);
 	if (!low || low >= high || high > 4095 || mv < 3500 || mv > 5000 || !span || span >= mv)
 		return -EINVAL;
