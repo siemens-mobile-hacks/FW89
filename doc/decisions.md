@@ -3713,6 +3713,10 @@ and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet impleme
   partition 0 on every chip) from day one; the core image must fit it. Apps use 0x800000–0xF80000
   and the reserved 0x1000000–0x1800000. The stock region and the crash log stay where they are
   (stock compatibility of the exit area).
+- Until FFmpeg is a package, the EL71/E71 image (8.0 MiB) is allowed past 7.5 MiB: the build
+  prints how far over it is, and on those two phones the apps area starts above the image's end
+  (about 0x880000). The S75/S68 image (7.2 MiB) is held to 7.5 MiB at once. The commit that moves
+  FFmpeg out turns the EL71/E71 warning into an error and starts their apps area at 0x800000.
 - SGOLD: the stock firmware space FW89 does not use, per layout, read from each stock's partition
   table, outside every volume, BCORE, EELITE and EEFULL and outside the flash partitions holding
   FW89's code (layout A: 0x1000000–0x1800000; layouts B: 0xA0000–0x840000 and the span after

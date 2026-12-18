@@ -358,6 +358,200 @@ HAL_RAMFUNC void hal_sgold_clocks(void) {
 }
 #endif
 
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+/*
+ * The CPU clock on SGOLD flash images (doc/hw/sgold-s66-clocks.md "Clock switching" and "208 MHz").
+ * 104, 52 and 26 MHz are the stock S65/S66's CPU domain: the CPU on the PLL's 104 MHz through
+ * CGU_CON2's divider alone, 0100 for / 1, 1100 for / 2 and 1300 for / 4. 208 MHz is the community
+ * PMB8875 patches' (doc/hw/sgold-208-evidence.md): the AHB on phase shifter 2 at 208 MHz with the
+ * CPU undivided. At every level the EBU stays on the PLL's 104 MHz, the source hal_sgold_clocks()
+ * gave it, so the external bus, SDRAM refresh (SDRMREF) and the NOR burst timings (BUSCON/BUSAP)
+ * never change; the DSP, FPI1, FPI2 and fSYS keep their sources too.
+ */
+#define PSR_IF      (BIT(7) | BIT(6))
+#define CON2_CPU    (CGU_CON2_CPU_DIV_EN | CGU_CON2_CPU_DIV)
+#define OSC_PHASE2  (CGU_OSC_PHASE2_POWER_UP | CGU_OSC_PHASE2_BYPASS_N)
+/* K1 = 1, K2 = 0: 104 MHz x 12 / 6, the patches' phase 2 byte 08. */
+#define PHASE2_208  (1u << CGU_CON0_PHASE2_K1_SHIFT)
+#define EBUCLC2_REQ BIT(SCU_EBUCLC2_FLAG1_SHIFT)
+#define EBUCLC2_RDY BIT(SCU_EBUCLC2_READY_SHIFT)
+#define EBUCLC1_REQ BIT(SCU_EBUCLC1_FLAG1_SHIFT)
+#define EBUCLC1_RDY BIT(SCU_EBUCLC1_READY_SHIFT)
+
+static const uint16_t level_mhz[HAL_CLOCK_LEVELS] = {26, 52, 104, 208};
+
+static bool ahb_on_phase2(void) {
+	return (CGU_CON1 & CGU_CON1_AHB_CLKSEL) == CGU_CON1_AHB_CLKSEL_PHASE2;
+}
+
+static uint32_t ahb_mhz(void) {
+	uint32_t sel = CGU_CON1 & CGU_CON1_AHB_CLKSEL;
+
+	return sel == CGU_CON1_AHB_CLKSEL_PHASE2 ? 208 : sel == CGU_CON1_AHB_CLKSEL_PLL ? 104 : 0;
+}
+
+static uint32_t con2_div(uint32_t con2) {
+	return (con2 & CGU_CON2_CPU_DIV_EN) ? ((con2 & CGU_CON2_CPU_DIV) >> CGU_CON2_CPU_DIV_SHIFT) + 1 : 1;
+}
+
+static uint32_t con2_with(uint32_t con2, uint32_t div) {
+	return (con2 & ~CON2_CPU) | (div >= 4 ? 0x1300u : div == 2 ? 0x1100u : 0x0100u);
+}
+
+static enum hal_clock_level level_of(uint32_t mhz) {
+	return mhz >= 208 ? HAL_CLOCK_208M : mhz >= 104 ? HAL_CLOCK_104M : mhz >= 52 ? HAL_CLOCK_52M
+	                                                                           : HAL_CLOCK_6M5;
+}
+
+static uint32_t irq_mask(void) {
+	uint32_t psr;
+
+	__asm__ volatile("mrs %0, cpsr" : "=r"(psr));
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr | PSR_IF) : "memory");
+	return psr;
+}
+
+static void irq_restore(uint32_t psr) {
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
+}
+
+/* The stock's idle routine (A14B78B0): the divider for the wait, the write buffer drained, wait
+ * for interrupt, the saved CGU_CON2 back. At 208 MHz the divider's / 4 gives 52 MHz at most. */
+void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
+	uint32_t psr = irq_mask();
+	uint32_t con2 = CGU_CON2, ahb = ahb_mhz(), run = con2_div(con2), div = run, t1, t2, tmp;
+	uint32_t want = level_mhz[level < HAL_CLOCK_LEVELS ? level : HAL_CLOCK_208M];
+
+	if (ahb && want < ahb / run) {
+		div = ahb / want;
+		if (div > 4)
+			div = 4;
+	}
+	uint32_t low = div == run ? con2 : con2_with(con2, div);
+	uint32_t t0 = STM_TIM0;
+	__asm__ volatile("str %[low], [%[reg]]\n\t"
+	                 "ldr %[t1], [%[stm]]\n\t"
+	                 "mov %[tmp], #0\n\t"
+	                 "mcr p15, 0, %[tmp], c7, c10, 4\n\t"
+	                 "mcr p15, 0, %[tmp], c7, c0, 4\n\t"
+	                 "ldr %[t2], [%[stm]]\n\t"
+	                 "str %[con2], [%[reg]]"
+	        : [t1] "=&r"(t1), [t2] "=&r"(t2), [tmp] "=&r"(tmp)
+	        : [reg] "r"(&CGU_CON2), [stm] "r"(&STM_TIM0), [con2] "r"(con2), [low] "r"(low)
+	        : "memory");
+	uint32_t t3 = STM_TIM0;
+	irq_restore(psr);
+	if (out) {
+		out->level = level_of(ahb / div);
+		out->down_us = t1 - t0;
+		out->wait_us = t2 - t1;
+		out->up_us = t3 - t2;
+	}
+}
+
+/* EBU_CON's SDRAM clock mode under the EBU's own handshake, as the SGOLD2 stock changes it
+ * (hal/src/boot/clock.c run_switch). */
+static HAL_RAMFUNC bool sdram_clock_mode(bool sdcmsel) {
+	SCU_EBUCLC1 |= EBUCLC1_REQ;
+	for (unsigned n = 100000; !(SCU_EBUCLC1 & EBUCLC1_RDY); n--)
+		if (!n) {
+			SCU_EBUCLC1 = 0;
+			return false;
+		}
+	if (sdcmsel)
+		EBU_CON |= EBU_CON_SDCMSEL;
+	else
+		EBU_CON &= ~EBU_CON_SDCMSEL;
+	SCU_EBUCLC1 = 0;
+	return true;
+}
+
+/* EBU_CON had SDCMSEL before 208 MHz: it comes back with the PLL. */
+static bool sdcmsel_saved;
+
+/*
+ * The AHB to phase shifter 2 or back to the PLL, in the patches' order: the EBU's clock handshake
+ * once (SCU_EBUCLC2, as the SGOLD2 stock before its 208 MHz), EBU_CON's SDCMSEL cleared (all three
+ * PMB8875 patches clear it; the SGOLD2 runs without it), phase 2 set to 208 MHz and powered, the
+ * CPU undivided, then the AHB selector. From SRAM, with only registers touched between the first
+ * write and the last readback. Back: the AHB on the PLL, phase 2 off, SDCMSEL as it was.
+ */
+static HAL_RAMFUNC bool ahb_select_phase2(bool on, bool *sdcmsel) {
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
+	if (!on) {
+		CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PLL;
+		if ((CGU_CON1 & CGU_CON1_AHB_CLKSEL) != CGU_CON1_AHB_CLKSEL_PLL)
+			return false;
+		CGU_OSC &= ~OSC_PHASE2;
+		if (*sdcmsel && !(EBU_CON & EBU_CON_SDCMSEL) && !sdram_clock_mode(true))
+			return false;
+		return true;
+	}
+	if (!(CGU_OSC & CGU_OSC_PLL_BYPASS_N) || !(CGU_STAT & CGU_STAT_LOCK) ||
+	        (CGU_CON1 & CGU_CON1_AHB_CLKSEL) != CGU_CON1_AHB_CLKSEL_PLL ||
+	        (CGU_CON2 & CGU_CON2_EBU_CLKSEL) != CGU_CON2_EBU_CLKSEL_PLL)
+		return false;
+	if (!(SCU_EBUCLC2 & EBUCLC2_RDY)) {
+		SCU_EBUCLC2 |= EBUCLC2_REQ;
+		for (unsigned n = 100000; !(SCU_EBUCLC2 & EBUCLC2_RDY); n--)
+			if (!n)
+				return false;
+	}
+	*sdcmsel = (EBU_CON & EBU_CON_SDCMSEL) != 0;
+	if (*sdcmsel && !sdram_clock_mode(false))
+		return false;
+	uint32_t con0 = (CGU_CON0 & ~CGU_CON0_PHASE2_CONFIG) | PHASE2_208;
+	if ((CGU_OSC & OSC_PHASE2) && CGU_CON0 != con0)
+		CGU_OSC &= ~OSC_PHASE2;
+	CGU_CON0 = con0;
+	if ((CGU_OSC & OSC_PHASE2) != OSC_PHASE2) {
+		CGU_OSC |= OSC_PHASE2;
+		/* The SGOLD2 stock's PLL_Enable waits one STM tick for the new output. */
+		uint32_t start = STM_TIM0;
+		for (unsigned n = 100000; STM_TIM0 - start < 2; n--)
+			if (!n)
+				return false;
+	}
+	CGU_CON2 = (CGU_CON2 & ~CON2_CPU) | 0x0100u;
+	CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PHASE2;
+	return (CGU_CON1 & CGU_CON1_AHB_CLKSEL) == CGU_CON1_AHB_CLKSEL_PHASE2 && CGU_CON0 == con0;
+}
+
+/* The stock's domain 1 configurations (A0839768) below 208 MHz: the AHB on the PLL, CGU_CON2's
+ * divider picks the CPU clock. Read back; the old clocks come back when the readback differs. */
+void hal_clock_run(enum hal_clock_level level) {
+	uint32_t psr = irq_mask();
+	uint32_t want = level_mhz[level < HAL_CLOCK_LEVELS ? level : HAL_CLOCK_208M];
+	uint32_t con2 = CGU_CON2;
+	bool fast = ahb_on_phase2(), ok;
+
+	if (want == 208) {
+		ok = fast || ahb_select_phase2(true, &sdcmsel_saved);
+	} else {
+		ok = !fast || ahb_select_phase2(false, &sdcmsel_saved);
+		if (ok) {
+			uint32_t next = con2_with(CGU_CON2, 104 / want);
+			__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
+			CGU_CON2 = next;
+			ok = CGU_CON2 == next;
+		}
+	}
+	if (!ok || hal_clock_cpu_hz() != want * 1000000u) {
+		/* Back to where it was: the AHB first when it was on the PLL, last when on phase 2. */
+		if (!fast && (ahb_on_phase2() || sdcmsel_saved != ((EBU_CON & EBU_CON_SDCMSEL) != 0)))
+			ahb_select_phase2(false, &sdcmsel_saved);
+		CGU_CON2 = con2;
+		if (fast && !ahb_on_phase2())
+			ahb_select_phase2(true, &sdcmsel_saved);
+	}
+	irq_restore(psr);
+}
+
+uint32_t hal_clock_level_hz(enum hal_clock_level level) {
+	return level_mhz[level < HAL_CLOCK_LEVELS ? level : HAL_CLOCK_208M] * 1000000u;
+}
+#endif
+
 #ifdef FW89_S66_RAM_104
 /* The S66 cable preloader uses controller 0 at CAS3. The cold-start pass
  * (hal_sgold_start) changes controllers and mode and would destroy the payload.

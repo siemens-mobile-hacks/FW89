@@ -42,9 +42,9 @@ SCREENS = {
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
 RAM_SCREENS = {
-    'files': 'ffdf8bd33a99bafebd7b036bf6b747ea933e5851f531a6f14a28519bb066e7f0',
+    'files': 'cabe7f7b3c046a5c0c4796abe625d0b3916a489983a2d0e300bf1a212aa9a8c9',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
-    'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
+    'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
     'menu': '43b2ed22a2bfe8d66f034f8cdac2f59801fec86359bbab1f6cfd1e262a25e7d7',
@@ -229,10 +229,7 @@ def exercise(name, flash, ram=None):
             press('down', 4)  # Processor
             press('kp_enter')
             press('up')
-            press('kp_enter')
-            press('f2')  # Cancel first. The trace must show only one activation.
-            press('kp_enter')
-            press('f1')
+            press('kp_enter')  # 208 MHz, no confirmation; saved, so Files shows less free
             screen('fast')
             press('f4')
             screen('home')

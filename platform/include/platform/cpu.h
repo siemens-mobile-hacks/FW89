@@ -21,10 +21,15 @@ enum cpu_level {
 	CPU_LEVELS
 };
 
-/* On the RAM S66 the external bus stays at 104 MHz. No 6.5 MHz level
+/* On the S65/S66 the external bus stays at 104 MHz. No 6.5 MHz level
  * exists, so slot zero represents the CPU-only /4 setting. */
-#if defined(FW89_S66_RAM_104) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
+#if defined(FW89_S66_RAM_104) || defined(FW89_SGOLD_FULL)
 #define CPU_LEVEL_26M CPU_LEVEL_6M5
+#endif
+/* The SGOLD flash images: 26, 52 and 104 MHz from the stock's CPU divider, 208 with the AHB on
+ * phase shifter 2; any of the four can be the cap, 104 the default (hal/clock.h). */
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#define CPU_SGOLD_DIVIDER 1
 #endif
 
 enum cpu_client {
@@ -45,7 +50,8 @@ void cpu_governor_set(bool on);
 bool cpu_governor_on(void);
 
 /* The running clock's cap: CPU_LEVEL_208M (the default), CPU_LEVEL_104M or CPU_LEVEL_52M; -EINVAL
-   for another level. Any thread; applied at once. */
+   for another level (CPU_SGOLD_DIVIDER: also CPU_LEVEL_26M, and 104 is the default). Any thread; applied at once and
+   logged ("cpu: run=..."), as is every change of the waits' level. */
 int cpu_max_set(enum cpu_level max);
 enum cpu_level cpu_max(void);
 

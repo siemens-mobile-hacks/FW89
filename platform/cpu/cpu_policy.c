@@ -42,8 +42,13 @@ void cpu_policy_set_on(struct cpu_policy *p, bool on) {
 }
 
 bool cpu_policy_set_max(struct cpu_policy *p, enum cpu_level max) {
+#ifdef CPU_SGOLD_DIVIDER
+	if ((unsigned)max >= CPU_LEVELS)
+		return false;
+#else
 	if (max != CPU_LEVEL_52M && max != CPU_LEVEL_104M && max != CPU_LEVEL_208M)
 		return false;
+#endif
 	p->max = (uint8_t)max;
 	update(p);
 	return true;
@@ -82,7 +87,7 @@ void cpu_policy_reset(struct cpu_policy *p, uint64_t now_us) {
 }
 
 /* The levels' nominal clocks (hal_clock_level_hz() with FW89's PLL), without reading the CGU. */
-#ifdef FW89_S66_RAM_104
+#if defined(CPU_SGOLD_DIVIDER) || defined(FW89_S66_RAM_104)
 static const uint32_t level_khz[CPU_LEVELS] = {26000, 52000, 104000, 208000};
 #else
 static const uint32_t level_khz[CPU_LEVELS] = {6500, 52000, 104000, 208000};
@@ -116,7 +121,7 @@ bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct
 }
 
 const char *cpu_level_name(enum cpu_level level) {
-#ifdef FW89_S66_RAM_104
+#ifdef CPU_LEVEL_26M
 	if (level == CPU_LEVEL_26M)
 		return "26";
 #endif

@@ -11,7 +11,15 @@
 
 #include <platform/cpu.h>
 
-#ifdef CONFIG_PMB887X_SGOLD_FULL
+/* SGOLD flash images use platform/cpu's governor on the stock's CPU divider (hal/src/boot/sgold.c);
+ * the S66 RAM image keeps its fixed clock and counts its waits here. */
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+#define SGOLD_GOVERNOR
+#elif defined(CONFIG_PMB887X_SGOLD_FULL)
+#define SGOLD_RAM_STATS
+#endif
+
+#ifdef SGOLD_RAM_STATS
 #include <errno.h>
 #include <hal/boot.h>
 #include <hal/clock.h>
@@ -78,13 +86,13 @@ void cpu_request(enum cpu_client client, enum cpu_level min) {
 void up_idle(void) {
 	irqstate_t flags = up_irq_save();
 
-#ifdef CONFIG_PMB887X_SGOLD_DIAG
-	/* Keep the selected CPU clock. No SGOLD2 governor on this part. */
-#ifdef CONFIG_PMB887X_SGOLD_FULL
+#if defined(CONFIG_PMB887X_SGOLD_DIAG) && !defined(SGOLD_GOVERNOR)
+	/* Keep the selected CPU clock. */
+#ifdef SGOLD_RAM_STATS
 	uint64_t start = hal_time_us();
 #endif
 	__asm__ volatile("mcr p15, 0, %0, c7, c0, 4" : : "r"(0) : "memory");
-#ifdef CONFIG_PMB887X_SGOLD_FULL
+#ifdef SGOLD_RAM_STATS
 	idle_us += hal_time_us() - start;
 #endif
 #else

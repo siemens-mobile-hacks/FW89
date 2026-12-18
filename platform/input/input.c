@@ -36,6 +36,17 @@ static int slider_lines[HAL_EXTI_LINES];
 static unsigned int slider_count;
 static bool started;
 
+/* The keys held at power-on (input_held_at_start), read once START_SCAN_US after input_init:
+ * the controller has scanned the matrix by then. The keys with a start function are not
+ * reported until released. */
+#define START_SCAN_US 100000u
+#define START_KEYS HAL_KEYPAD_KEY(FW89_KEY_STAR)
+static uint64_t start_due = NEVER;
+static volatile bool start_read;
+static volatile hal_keypad_keys_t start_held;
+static hal_keypad_keys_t start_ignored;
+static hal_keypad_keys_t start_filter(hal_keypad_keys_t keys);
+
 static void keypad_changed(const struct hal_keypad_scan *scan, void *arg) {
 	(void)arg;
 	unsigned int next = (raw_head + 1) % RAW_SCANS;
@@ -144,6 +155,11 @@ static void expander_poll(uint64_t now) {
 		if (!key || expander_down[key] == down)
 			continue;
 		expander_down[key] = down;
+		if (key < 64 && (start_ignored & HAL_KEYPAD_KEY(key))) {
+			if (!down)
+				start_filter(start_ignored & ~HAL_KEYPAD_KEY(key));
+			continue;
+		}
 		if (key == FW89_KEY_END_CALL && !core.end_armed) {
 			if (!down) {
 				core.end_armed = true;
@@ -179,6 +195,7 @@ int input_init(const struct input_timing *timing) {
 			expander_down[FW89_KEY_END_CALL] = true;
 			hal_log(HAL_LOG_INFO, "input: END held at start, ignored until released");
 		}
+		start_due = hal_time_us() + START_SCAN_US;
 		started = true;
 		return 0;
 	}
@@ -193,6 +210,7 @@ int input_init(const struct input_timing *timing) {
 	slider_lines_enable(true);
 	if (end_held)
 		hal_log(HAL_LOG_INFO, "input: END held at start, ignored until released");
+	start_due = hal_time_us() + START_SCAN_US;
 	started = true;
 	return 0;
 }
@@ -224,7 +242,7 @@ static void s66_sample(uint64_t now) {
 	hal_irq_restore(state);
 	if (empty && s66_valid && scan.port[0] == s66_last.port[0] &&
 	        scan.port[1] == s66_last.port[1] && scan.port[2] == s66_last.port[2]) {
-		hal_keypad_keys_t keys = hal_keypad_decode(&scan);
+		hal_keypad_keys_t keys = start_filter(hal_keypad_decode(&scan));
 		if (keys != core.down || !core.end_armed) {
 			hal_keypad_keys_t before = core.down;
 			input_core_keys(&core, keys, now);
@@ -239,7 +257,53 @@ static void s66_sample(uint64_t now) {
 }
 #endif
 
+static hal_keypad_keys_t keys_now(void) {
+#ifdef FW89_SK65
+	if (expander_keys) {
+		hal_keypad_keys_t keys = 0;
+		for (unsigned int k = 0; k < FW89_KEY_EXPANDER_LIMIT && k < 64; k++)
+			if (expander_down[k])
+				keys |= HAL_KEYPAD_KEY(k);
+		return keys;
+	}
+#endif
+	struct hal_keypad_scan scan;
+	hal_keypad_read(&scan);
+	return hal_keypad_decode(&scan);
+}
+
+/* Before the start read, scans wait in the queue (with their times), so that a start key held
+ * since power-on is never reported. */
+static bool start_scan(uint64_t now) {
+	if (start_read)
+		return true;
+	if (now < start_due)
+		return false;
+#ifdef FW89_SK65
+	if (expander_keys) {
+		/* The COP8 reports a held key as a press: held back until the read below. */
+		start_ignored = START_KEYS;
+		expander_poll(now);
+	}
+#endif
+	start_held = keys_now();
+	start_ignored = start_held & START_KEYS;
+	start_read = true;
+	if (start_ignored)
+		hal_log(HAL_LOG_INFO, "input: * held at start, ignored until released");
+	return true;
+}
+
+static hal_keypad_keys_t start_filter(hal_keypad_keys_t keys) {
+	if (start_ignored & ~keys)
+		hal_log(HAL_LOG_INFO, "input: * released");
+	start_ignored &= keys;
+	return keys & ~start_ignored;
+}
+
 static void drain(uint64_t now) {
+	if (!start_scan(now))
+		return;
 #ifdef FW89_SK65
 	if (expander_keys && now >= next_scan)
 		expander_poll(now);
@@ -256,7 +320,7 @@ static void drain(uint64_t now) {
 		s66_valid = false;
 #endif
 		bool armed = core.end_armed;
-		input_core_keys(&core, scan.keys, scan.time_us);
+		input_core_keys(&core, start_filter(scan.keys), scan.time_us);
 		if (!armed && core.end_armed)
 			hal_log(HAL_LOG_INFO, "input: END released");
 		raw_tail = (raw_tail + 1) % RAW_SCANS;
@@ -288,6 +352,8 @@ bool input_wait(struct input_event *ev, uint32_t timeout_ms) {
 			return false;
 
 		uint64_t due = input_core_deadline(&core);
+		if (!start_read && start_due < due)
+			due = start_due;
 #ifdef FW89_S66_RAM_104
 		if (fw89_board_is(FW89_PHONE_S66) && s66_next < due)
 			due = s66_next;
@@ -316,4 +382,11 @@ unsigned int input_slider_pin(unsigned int n) {
 
 uint8_t input_slider_levels(void) {
 	return slider_read();
+}
+
+bool input_held_at_start(unsigned int key) {
+	if (!started || key >= 64)
+		return false;
+	hal_keypad_keys_t held = start_read ? start_held : keys_now();
+	return (held & HAL_KEYPAD_KEY(key)) != 0;
 }
