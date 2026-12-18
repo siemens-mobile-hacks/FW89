@@ -163,7 +163,9 @@ endif()
 # services/telephony. A firmware with it is AGPL-3.0 as a whole.
 option(FW89_TELEPHONY "Link the Osmocom stack and services/telephony (every fw89.py image)" OFF)
 if(FW89_TELEPHONY)
-	set(OSMO_PORT nuttx)
+	# The in-process stack with FW89's NuttX port of it (doc/siegsm-port.md).
+	set(OSMO_PORT inproc)
+	set(SIEGSM_OSMO_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/os/nuttx/siegsm")
 	add_subdirectory(third_party/siegsm)
 	# Keep Osmocom's definitions distinct from NuttX crypto and Dropbear.
 	target_compile_definitions(osmo_gsm PRIVATE aes_encrypt=osmo_aes_encrypt)
