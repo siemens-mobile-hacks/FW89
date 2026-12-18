@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Audio routing through the stock script (platform/audio_route.h, D85): the image's own copy of
- * the phone's script, bundled at build time (D122); the players as its users; the
+ * the phone's script, bundled at build time (D124); the players as its users; the
  * selectors from what plays; the interpreter's writes to the PMIC (hal_pmic_script_write) and
  * its DSP commands through the manager's pipes.
  *
@@ -485,10 +485,9 @@ int audio_route_call(bool active) {
 	return 0;
 }
 
-/* The stock EL71 and S68 click on every key press; the S75's digit keys write nothing. */
+/* Every SGOLD2 stock (E71, EL71, S68, S75) has the same key-click player on this generator
+   (hw/pmic.md fact 44). */
 int audio_route_key_click(void) {
-	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_S68))
-		return -ENOTSUP;
 	/* The click rewrites MONO_CONTROL from a read of it, so no script may write it in between. */
 	if (!rt.lock_ready)
 		return hal_pmic_key_click();

@@ -61,10 +61,25 @@ struct dsp_pcm_stats {
 	uint16_t direct_gain;   /* the last gain given to the DSP, Q14 (0x4000: unity) */
 };
 
+/* Why the DSP was taken for hung (D123). */
+enum dsp_restart_reason {
+	DSP_RESTART_NONE,
+	DSP_RESTART_TIMEOUTS, /* DSP_HANG_TIMEOUTS commands in a row unanswered */
+	DSP_RESTART_IRQ,      /* a command from the frame interrupt unanswered that many timeouts long */
+	DSP_RESTART_WAKE,     /* no answer after the clock came back on */
+	DSP_RESTART_PW_DOWN,  /* PW_DOWN unanswered */
+};
+
+#define DSP_HANG_TIMEOUTS 3u
+
 struct dsp_info {
 	int state; /* 0 running, else the boot error (negative errno) */
 	bool powered_down;
 	bool gated;           /* powered down by clock gating (PW_DOWN refused) */
+	bool hung;            /* taken for hung, restarted at the next hold or command */
+	uint32_t hangs;
+	uint32_t restarts;    /* hangs recovered by booting the stream again */
+	enum dsp_restart_reason reason; /* of the last hang */
 	uint16_t mask;        /* mask ROM ID read at reset */
 	uint16_t stream_mask; /* the mask the stock index names */
 	uint32_t stream_bytes;
@@ -141,6 +156,32 @@ int dsp_mem_write(uint16_t address, const uint16_t *in, size_t n);
    runs: -EBUSY while PCM plays or a command is in progress. The wake-up (reset, FAST, BRANCH). */
 int dsp_power_down(void);
 int dsp_wake(void);
+
+/*
+ * Hang recovery (D123). A DSP that leaves DSP_HANG_TIMEOUTS commands in a row unanswered, leaves
+ * the frame interrupt's command unanswered as long, doesn't answer after its clock comes back on
+ * or doesn't answer PW_DOWN is taken for hung: two log lines say why and what was running, the
+ * commands fail at once (-EIO; the interrupt's -EBUSY) and the next hold or command boots the
+ * stream again (reset, records, BRANCH) instead. What anybody set up on the DSP before is gone
+ * then; the holds stay counted. FW89's codecs and the PCM player set themselves up again.
+ *
+ * The other DSP user, layer 1, is told through fn:
+ *   DSP_EVENT_HUNG       at the hang, from any context (also the frame interrupt): no waiting,
+ *                        no DSP calls; at most a note for a thread.
+ *   DSP_EVENT_RESTARTED  after the boot, in the thread whose hold or command booted it, no DSP
+ *                        lock held: layer 1 restarts its session (its set-up commands, its
+ *                        claims), and a call it carried is lost.
+ *   DSP_EVENT_DEAD       the boot failed: the DSP stays off (dsp_get_info().state < 0).
+ * One subscriber; NULL removes it.
+ */
+enum dsp_restart_event { DSP_EVENT_HUNG, DSP_EVENT_RESTARTED, DSP_EVENT_DEAD };
+void dsp_on_restart(void (*fn)(void *ctx, enum dsp_restart_event event,
+                            enum dsp_restart_reason why),
+        void *ctx);
+const char *dsp_restart_reason_name(enum dsp_restart_reason why);
+/* Debug images: the DSP stops answering (interrupts off in a loop in its idle loop), for the
+   recovery's test. */
+int dsp_debug_hang(void);
 /*
  * Before dsp_init(): gates the clock of the DSP nobody booted, the stock's idle state
  * (doc/hw/dsp-boot.md fact 13), for charge-only mode. dsp_init() clocks it again. -EBUSY once
@@ -175,15 +216,24 @@ int dsp_pcm_write(const int16_t *samples, size_t n);
 int dsp_pcm_volume(unsigned int step);
 /*
  * Direct output (doc/mp3-dsp.md "Direct output"): after dsp_pcm_start() and before any write,
- * the DSP plays MP3 granules it synthesizes itself, with channels (1 or 2) of its own, at Q15
- * gain (32768: unity; the PMIC step stays dsp_pcm_volume()'s). Each granule plays frames
- * [head, head + frames) of its job's output; a NULL job plays frames of silence. A granule
- * waits while the DSP's FIFO is full. Errors: the DSP can't run the job (-ENOTSUP, or the MP3
- * synthesis stopped); the stream then only stops.
+ * the DSP plays MP3 granules or AAC-LC frames it synthesizes itself, with channels (1 or 2) of
+ * its own, at Q15 gain (32768: unity; the PMIC step stays dsp_pcm_volume()'s). Each granule
+ * plays frames [head, head + frames) of its job's output; a NULL job plays frames of silence, or
+ * with again frames of the last job's output (an AAC frame's second half). A granule waits while
+ * the DSP's FIFO is full. Errors: the DSP can't run the job (-ENOTSUP, or the synthesis
+ * stopped); the stream then only stops.
  */
+/* FW89's synthesis jobs on the DSP (dsp_mp3_granule(), dsp_aac_frame() below). */
+enum dsp_synth { DSP_SYNTH_MP3, DSP_SYNTH_AAC, DSP_SYNTHS };
+struct dsp_direct_granule {
+	enum dsp_synth codec;
+	uint16_t *job;
+	size_t words;
+	unsigned int head, frames;
+	bool again;
+};
 int dsp_pcm_direct_start(unsigned int channels, uint16_t gain);
-int dsp_pcm_direct_granule(uint16_t *job, size_t words, unsigned int head, unsigned int frames,
-        unsigned *cookie);
+int dsp_pcm_direct_granule(const struct dsp_direct_granule *g, unsigned *cookie);
 int dsp_pcm_direct_gain(uint16_t gain);
 /* Switches the running stream from direct output to dsp_pcm_write() without stopping it: what the
  * FIFO holds plays out first. -EBUSY before the player has started. */
@@ -267,35 +317,28 @@ void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);
 long dsp_flac_check_code(void);
 
 /*
- * MP3 synthesis on the DSP (doc/mp3-dsp.md): runs one granule's job (the decoder's
- * audiod/mp3_synth.h) and reads back its samples words of PCM. The driver sets bit 0 of job[0]
- * when the DSP's synthesis state starts afresh. *cookie ties that state to one stream: 0 starts
- * a new one, and the call stores the value to pass next. Negative errno: the job didn't run
- * (-ENOTSUP while a traffic channel or the packet mode holds the DSP's memory). job NULL: only
- * whether a job would run now, 0 or -ENOTSUP. slices counts the transfers; wait_us and max_slice_us time the jobs on the DSP.
+ * MP3 and AAC-LC synthesis on the DSP (doc/mp3-dsp.md, doc/aac-dsp.md): runs one granule's or
+ * frame's job (the decoder's audiod/mp3_synth.h or audiod/aac_synth.h) and reads back its samples
+ * words of PCM. The driver sets bit 0 of job[0] when the DSP's synthesis state starts afresh.
+ * *cookie ties that state to one stream: 0 starts a new one, and the call stores the value to
+ * pass next. Negative errno: the job didn't run (-ENOTSUP while a traffic channel or the packet
+ * mode holds the DSP's memory). job NULL: only whether a job would run now, 0 or -ENOTSUP.
+ * slices counts the transfers; wait_us and max_slice_us time the jobs on the DSP.
  */
-struct dsp_mp3_stats {
-	uint32_t granules, fallback, errors, slices;
+struct dsp_synth_stats {
+	uint32_t granules, fallback, errors, slices; /* granules: jobs (AAC: frames) */
 	uint32_t readback, direct; /* jobs whose PCM came back to the ARM, or went to direct output */
 	uint64_t busy_us, wait_us;
 	uint32_t max_slice_us;
 	uint32_t retries; /* rejected commands repeated (doc/mp3-dsp.md "Rejected commands") */
 };
+bool dsp_synth_available(enum dsp_synth c);
 bool dsp_mp3_available(void);
 int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
-void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset);
-
-/* AAC IMDCT rotation. Each of 64 or 512 pairs has two inputs and one packed Q15 twiddle. */
-struct dsp_aac_stats {
-	uint32_t rotations, ffts, fallback, errors, slices;
-	uint64_t busy_us, wait_us;
-	uint32_t max_slice_us;
-};
+void dsp_mp3_get_stats(struct dsp_synth_stats *out, bool reset);
 bool dsp_aac_available(void);
-int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
-        unsigned pairs, int post);
-int dsp_aac_fft(const int32_t *data, const int32_t *twiddle, int32_t *out, int exponent, unsigned points);
-void dsp_aac_get_stats(struct dsp_aac_stats *out, bool reset);
+int dsp_aac_frame(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
+void dsp_aac_get_stats(struct dsp_synth_stats *out, bool reset);
 
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
  * of history before count new samples. Return the input count completed,

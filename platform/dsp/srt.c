@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The stock's SRT tones (doc/hw/srt.md): the image's own copy of the table (bundled at build
- * time, D122) and the player's outputs on the stock's paths. The player itself is lib/srt, in
+ * time, D124) and the player's outputs on the stock's paths. The player itself is lib/srt, in
  * audiod, which drives its clock from its output thread through these.
  */
 #include <errno.h>

@@ -122,7 +122,7 @@ EL71/E71 (PMB887x) boards and the S75/S68, where the tones of S2 are the stock's
   `fw89 audio srt N [TARGET]` from the console.
 - The image carries the table (entry `srt-tones`, type 5, of its bundled index), which
   `tools/embedded_audio.py` copies from the base at build time when its hash is S4's (D105,
-  D122); the flash's stock region keeps a copy for the install tools, which FW89 doesn't read.
+  D124); the flash's stock region keeps a copy for the install tools, which FW89 doesn't read.
 
 Tests: `test/host/lib/test_srt.c` (the parser on synthetic streams; the player's output sequences
 and times; with `FW89_FULLFLASH_EL71`, all 42 stock tones read and played: every one ends or

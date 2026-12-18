@@ -205,7 +205,7 @@ the phone's flash at run time.*
 - **Build rules:** a fullflash without an accepted stream fails the build with the reason. A
   build with no fullflash for a phone (CI, D18) succeeds and prints a WARNING that the image
   carries no stream; on that phone the DSP then stays off (`dsp: refused: the image carries no
-  DSP stream …`), as builds without stock audio resources already do. *Amended by D122: an fw89
+  DSP stream …`), as builds without stock audio resources already do. *Amended by D124: an fw89
   image or RAM payload without a fullflash for each of its phones fails to build; only the bare
   bring-up builds still warn.*
 - *Why:* on the owner's EL71 a RAM boot was refused ("no accepted DSP stream in the stock
@@ -1369,16 +1369,21 @@ The completion interrupt chains them only while the input window and shared PCM 
 have room. This preserves the headset timing limit on each command and roughly halves
 [elapsed decode time](audiod-decoders.md#flac-on-the-dsp) on two EL71 emulator clips.
 
-*Amended 2026-12-16.* [AAC long IMDCT pre-rotation](aac-dsp.md) uses the
+*Amended 2026-12-16.* AAC long IMDCT pre-rotation uses the
 same completion interrupt and codec lock. Each slice carries its own twiddles
 to avoid persistent XRAM ownership. The original spectrum stays on the ARM
 until all required commands succeed (at most seven for 512 nonzero pairs).
+*Removed 2026-12-18 (owner, 2026-12-17, the review's arch 5):* the AAC transforms (commands 56
+and 58, `aac-dsp`/`m4a-dsp` on PacketVideo, `dsp/aac`) were never automatic after 2634c10b and are
+deleted; AAC-LC moved to DSP jobs as MP3 did (D122).
 
 *Amended 2026-12-16.* For video the default uses the [DSP interpolation
 filter](video-audio-dsp.md) where the output rate is two to six times the input.
 The AAC and MP3 partial transforms still cost ARM time in video, so feeds leave
 them on the ARM unless selected explicitly. Files keep their DSP decoders.
 The debug key `audio.dsp_decoders = 2` also selects the transforms for feeds.
+*(Since D108 and D122 both transforms are gone: MP3 and AAC-LC run as DSP jobs in files and
+feeds alike, and `audio.dsp_decoders = 2` only adds flac-dsp for FLAC video soundtracks.)*
 
 ## D56. Parallel check.sh (T0.5)
 
@@ -2238,7 +2243,7 @@ flash somewhere when booting from RAM. And for the full image have an option to 
   `fw89.py flash` and `run` now copy the stock bank unless `--no-stock-midi-bank`; fw89img's
   own `--stock-midi-bank` stays explicit.
 
-- **Amended by D122 (2026-12-18):** the bank is bundled into every image and RAM payload from
+- **Amended by D124 (2026-12-18):** the bank is bundled into every image and RAM payload from
   `FW89_FULLFLASH_<PHONE>` at build time; `midi.c` reads only that copy (no stock region, no
   RAM-boot search, no run-time SHA-256). The look-up still runs at the first MIDI play.
 
@@ -2871,7 +2876,7 @@ model's bootcore, EEPROM and flash map. Hardware validation for E71 remains open
 
 With a configured donor the build embeds verified audio resources for that phone in
 the installed image. These may travel in the generated kits and stay outside version
-control. *D122:* every phone of an image needs its donor; the build fails without one, and the
+control. *D124:* every phone of an image needs its donor; the build fails without one, and the
 image never reads the resources from the phone.
 The bootcore and EEPROM always come from the destination phone.
 
@@ -2958,7 +2963,7 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   per phone: fw89img writes the flashed phone's own script into that phone's stock region, and
   the firmware takes the accepted hashes from the detected board's descriptor
   (`fw89_board()->audio_script_*`, D84), so the shared S75+S68 image carries no script and no
-  per-phone choice at compile time. *Amended by D122 (2026-12-18): each phone's script is bundled
+  per-phone choice at compile time. *Amended by D124 (2026-12-18): each phone's script is bundled
   into the image and RAM payload at build time (hashes checked there), one per phone of a shared
   image; the stock region, the RAM boot's firmware search, the payload placeholder and the
   run-time hash check are gone.*
@@ -3581,14 +3586,17 @@ the backlight off as now.*
 - **Why:** the stock EL71 and S68 play this click on every key press; FW89's software beep was a
   stand-in that needed the DSP, audiod's pipeline and the media volume. The generator is the
   stock's path, and it works while a call or the synth has the DSP.
-- **Phones:** EL71 and S68, where the stock writes it. Elsewhere (S75; E71: no stock write known)
-  the output has no key click and audiod keeps the software beep.
+- **Phones:** every SGOLD2 phone (E71, EL71, S68, S75): their stocks have the same key-click
+  player with the same values ([hw/pmic.md](hw/pmic.md) fact 44; 2026-12-18, the S75 was silent
+  before: `audiod: key click -138` on every key). The SGOLD's (S66, S65) is its own output's
+  (`out_sgold.c`). An output without a click (`-ENOTSUP`) makes audiod log it once and play the
+  key beeps as the software beep.
 - **Level:** the click has no level setting in the stock; the key tones level still silences it
   (nothing is sent at 0).
 - **RAM boots:** the four values are on the PMIC allow-list for those phones (D38).
 - **Testing:** host tests (`test/host/hal/test_pmic_crash_beep.c`,
   `test/host/audio/test_audiod.c`) and the emulator (`test/emu/key_click_test.py`: the three writes
-  in the PMIC trace per key press, on the EL71). The sound on hardware is for the owner.
+  in the PMIC trace per key press, on the EL71 and S75). The sound on hardware is for the owner.
 
 ## D104. Bit 2's resource is CAPCOM1 CC5 on PM_RINGIN, started as the stock does
 
@@ -3624,7 +3632,7 @@ the backlight off as now.*
   `hal/ringin.h`, with the PMIC's registers 0x40 and 0x42 through the route script's write. The
   image carries the stock's table of 42 tones in the stock region (the entry `srt-tones`, type 5),
   copied from the user's fullflash by shape and hash as the DSP stream and the audio script are.
-  *Amended by D122: the table is bundled into the image itself and read from there.*
+  *Amended by D124: the table is bundled into the image itself and read from there.*
 - **Why:** the stock's tones are the phone's own sounds, and its player's timing and register
   sequence are the reference for "matching the stock firmware". A tokenizer that only reported the
   commands could not play a tone.
@@ -3770,6 +3778,14 @@ than pvmp3 and was never automatic.
   possible: the packet mode writes into the job and the FIFO ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)
   fact 38), so staging through MIDI's words or through free shared words corrupted the output
   during a PDCH, and the free XRAM can't hold those ranges elsewhere.
+- **Owner, 2026-12-18:** the gap of about 31 ms when a packet channel starts during direct
+  output is accepted for now, a known limitation ([mp3-dsp.md](mp3-dsp.md) "While the DSP is
+  busy with GSM"). Two fixes are possible and not done: an early notice from layer 1, so that
+  the ARM decoder starts before the switch, or running the queued jobs through the C model
+  during the handover.
+- **Owner, 2026-12-18:** video soundtracks keep MP3 synthesis on the DSP (the readback path),
+  although it saves no ARM time today: video_bench's Xvid AVI with MP3 took 7,620 ms against
+  7,420–7,610 ms on the ARM. AAC-LC in video follows the same rule (D122).
 - A transfer refused with its ID still in word 0 (the flag cleared before the DSP dispatched it)
   waits for the DSP's real reply; one refused otherwise is sent again (a write only if not done,
   the job word only if the job isn't armed). A granule refused even then goes to the ARM alone:
@@ -3828,7 +3844,7 @@ the owner runs it. A phone flashed with such an image anyway must still boot.
   mounted or written, the NOR guard stays closed and the reason is logged;
 - /data, /cache and /config are then tmpfs, like /tmp, and the UI starts normally
   (`FW89_STORAGE_RAM`): no setup screen, no format offer, nothing persists.
-- *D122:* this layout check is the only gate on writing the S65/S66's flash; the S66's
+- *D124:* this layout check is the only gate on writing the S65/S66's flash; the S66's
   audio/calibration gate and the RAM boot's stream check before mounting are gone.
 
 ## D111. Installed packages run in place from the apps areas; .elf runs from RAM (amends D43)
@@ -3982,7 +3998,7 @@ and DSP stream too.* (branch fw89-s66-midi-noflash)
   an image without the bank; the route and DSP stream are always embedded with it. Nothing reads
   audio data from the phone's flash at run time: the flash image's run-time NOR copy for
   bank-less builds and the RAM boot's reads of the stock's route, stream and bank (and the
-  bank's SHA-256 check there) are gone. The storage's firmware-identity gate went too (D122). `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
+  bank's SHA-256 check there) are gone. The storage's firmware-identity gate went too (D124). `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
   `lib/midi`'s ARM FM synth (`pcm.c`), the `midi-arm` decoder and the player's ARM-synth track
   are removed: no other output used them (SGOLD2's `out_dsp.c` has had the `midi_*` ops since
   D75 and never reached them). An output without the `midi_*` ops has no MIDI (open fails with
@@ -4023,6 +4039,7 @@ below accepted.*
   stays in SieGSM, drivers in the firmware; Q5 `test/emu` stays in SieGSM until the branches
   editing it land, then moves to FW89; Q6 the `telephony:` report lines stay in 1.0; Q7 the DSP
   reset hook is shaped once the DSP hang-recovery work reports (a minor version).
+
 ## D120. The S66 and S65 charge as their stock does; a supply that charges nothing keeps the alerts
 
 *2026-12-18, the fw89-s66-charge branch; owner decision S3 of 2026-12-17. Numbered after
@@ -4046,7 +4063,7 @@ PC's USB port or a paused charger turned off the low and empty alerts and the sw
   on them; their supply stays "unsupported" (inhibited) until each is checked.
 - **The temperature comes from the stock's table, embedded at build time** (`tools/sgold/ntc.py`,
   from `FW89_FULLFLASH_S66`, SHA-256 checked): FW89's image overwrites the stock's copy. An image
-  built without it never charges. *D122: such an image no longer builds.*
+  built without it never charges. *D124: such an image no longer builds.*
 - **SGOLD powerd's supervision is its own file** (`src/sgold_charge.c`) with a copy of powerd.c's
   sampler, not a shared module: powerd.c is being changed on fw89-var and other branches, and the
   SGOLD powerd has no gauge, alerts or charge-only mode yet.
@@ -4134,7 +4151,114 @@ change".
   E71's `capacity=100` at unplug after 25 minutes at 68 %, from the 4150 mV just after charging);
   the gauge keeps its capacity across the plug as the stock does (facts 42, 44).
 
-## D122. No run-time reads of the phone's firmware; stock data is bundled into every image
+## D122. AAC-LC synthesis as DSP jobs, automatic, like MP3 (D108)
+
+*2026-12-18, requested by the owner; emulator-tested, not yet measured on hardware.*
+
+**Decision:**
+- `aac-dsp` (ADTS) and `m4a-dsp` (MP4) are Helix (codec-helix 714eff8, `AACSetDsp()`) with one
+  DSP job per frame and channel element: dequantization (values up to 255, larger ones as
+  patches) or Helix's coefficients, mid/side and intensity stereo, TNS, the IMDCT (DCT-IV as an
+  FFT), windowing (sine and KBD, every window sequence) and the overlap. Only the bitstream and
+  the Huffman decoding stay on the ARM. They are the automatic AAC-LC backends wherever the DSP
+  takes FW89 code (EL71, E71, S75, S68), for files and video soundtracks
+  ([aac-dsp.md](aac-dsp.md)).
+- HE-AAC (SBR, PS) and ADIF stay on PacketVideo (D106). FW89's earlier AAC DSP transforms (the
+  partial IMDCT commands) are deleted.
+- The job program shares the codec overlay with FLAC and MP3 and runs from MP3's worker in the
+  0801 stream's idle loop ([hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 39). One driver
+  ([platform/dsp/synth.c](../platform/dsp/synth.c)) serves both codecs: the worker, the tables'
+  owner, the state's cookie, refusals and retries.
+- Direct output with a flat EQ as for MP3, each frame as two halves of 512 frames; the second
+  half is the worker's APPEND mode, with no second job. Video feeds take the readback path, as
+  for MP3 (owner, 2026-12-18, D108).
+- The GPRS and traffic-channel behaviour, the late-reply retry, and the fallbacks are MP3's
+  (D108): a refused job is synthesized on the ARM by the C model, a frame whose readiness probe
+  fails and the 16 after it go through Helix's own synthesis.
+- The DSP's PCM is bit-exact with the C model `aac_synth.c` (Teakra, emulator), which keeps
+  within 6 LSB of Helix's PCM (the test allows 8) and at 78.5–79.0 dB against FFmpeg (Helix
+  86.6–90.4 dB): Q15 twiddles and windows and a 16-bit overlap, where the DSP's 36-bit
+  accumulators and its memory leave no room for wider ones. The owner asked for bit-exact or
+  bounded error; bounded error was chosen.
+- ARM load, for the record (EL71 emulator, debug image, GSM off; `cpu-info` running time over
+  12 s of a 20 s stereo stream; the emulator's ARM is 2–3 times the phone's, so only the ratios
+  carry over; one run each, about ±1 point). Direct output halves Helix's ARM time and matches
+  PacketVideo's; a non-flat EQ costs more than Helix alone, as the EQ and the readback add to
+  the decode:
+
+  | file | m4a-dsp, flat EQ (direct) | m4a-dsp, EQ (readback) | helix-m4a (ARM) | pvaac (DSP) |
+  |---|---|---|---|---|
+  | 48 kbit/s, 22.05 kHz | 5 % | 14 % | 10 % | 4 % |
+  | 64 kbit/s, 44.1 kHz | 6 % | 13 % | 10 % | 6 % |
+  | 128 kbit/s, 44.1 kHz | 8 % | 15 % | 11 % | 8 % |
+  | 256 kbit/s, 44.1 kHz | 10 % | 17 % | 12 % | 10 % |
+
+  A video soundtrack (`video_bench.py` m4v-qvga-aac.mp4, 96 kbit/s stereo, 10 s): ARM busy
+  8254 ms with aac-dsp's jobs (343 frames on the DSP) and 7753 ms with `audio.dsp_decoders = 0`;
+  an earlier pair gave 8212 and 8130 ms. Within the run-to-run spread the jobs save nothing
+  under video: the readback path and the waits cost what the synthesis saved. Not changed here;
+  to measure on the phone before video's choice is revisited.
+
+## D123. DSP hang recovery
+
+*Owner, 2026-12-17: recover a hung DSP instead of leaving audio and GSM dead until a restart.
+Implemented 2026-12-18; emulator-tested, not yet seen on hardware.*
+
+Before this, a DSP that stopped answering stayed in use: a pipe timeout left `dsp.state` at 0, a
+timed-out PW_DOWN was logged as "refused" and the clock gated, the gated wake-up only retried
+READ_DSP (never a reset), and the codecs' failure latches (FLAC off, MP3 off, FIR off) stayed set
+until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
+
+**Decision:**
+- **When the DSP counts as hung** (`platform/dsp/manager.c`): `DSP_HANG_TIMEOUTS` (3) commands in
+  a row unanswered (a slot that never frees or a flag the DSP never clears; any answer, also a
+  rejection or the frame interrupt's command being taken, resets the count; the READ_DSP checks of
+  the boot and the wake-up don't count, they judge themselves); the frame interrupt's command
+  unanswered for 3 command timeouts (60 ms; layer 1 sends nothing more on the pipe meanwhile, so
+  it is one long wait, not a count); no answer after the gated clock comes back; PW_DOWN not
+  answered at all (no longer taken for a refusal).
+- **What is logged:** two `hal_log` lines at the hang, from any context: `dsp: hung (<why>): <n>
+  unanswered in a row, last command <id> on pipe <p> (<which wait>)` and `dsp: at the hang pcm=
+  direct= midi= codec=<FW89 command in flight> holds= gated= l1 xram=<claims> staging=<claims>`;
+  then `dsp: restarted after hang (<why>) in <us> us, restart <n>` or `dsp: restart after hang
+  (<why>) failed (<err>): the DSP stays off`. They reach `/data/logs/dmesg.log` as every console
+  line does (D101). `fw89 dsp-info` adds `dsp-info: hang hung= hangs= restarts= reason=`.
+- **Meanwhile:** threads' DSP commands fail at once (-EIO), the frame interrupt's are busy
+  (-EBUSY, `dsp_irq_pending()` true), the codec groups and FW89's chaining stop.
+- **Recovery** at the next power hold or command (also the gated wake-up's failure): the pipe
+  locks taken once (commands already sent end), the slots freed, then reset and the whole stream
+  again (`boot(true)`: records, BRANCH, READ_DSP). Not FAST: FAST restores what PW_DOWN saved
+  (bsp `rom/dsp/0801.md`, boot record 5), and a hung DSP saved nothing; the records also restore
+  FW89's words over the stream's idle loop. A boot that fails leaves the DSP refused, as one that
+  fails at start.
+- **What a restart resets** (the stream's start code cleared FW89's P-RAM and the stock players'
+  state): `dsp_restart_count()` goes up and the users compare. FW89's codecs forget their code,
+  tables, overlay and failure latches at their next use, under the codec lock
+  (`dsp_codecs_sync()`; FLAC is loaded again then, not in the recovery, so no codec command runs
+  during it). The PCM player sets itself up again in the writer's thread: ring empty, route
+  closed and opened (the DSP's graph went with the restart), the next blocks prime and start it.
+  A writer that waits a second for a block request pings the DSP (`dsp_check()`), which marks and
+  restarts a hung one, so playback that sends no commands is noticed too. MP3's direct output
+  answers -EIO (its FIFO is gone) and audiod goes on through the ring from the same position;
+  MIDI answers -EIO and audiod's track pauses (its waves would have to be downloaded again).
+- **Layer 1** shares the DSP: `dsp_on_restart(fn, ctx)` (`platform/dsp.h`, one subscriber) calls
+  `fn(ctx, DSP_EVENT_HUNG, why)` at the hang from any context (also the frame interrupt: a note
+  only), `DSP_EVENT_RESTARTED` after the boot in the thread that made it with no DSP lock held, and
+  `DSP_EVENT_DEAD` when it failed. services/telephony subscribes, and its status thread restarts
+  layer 1 as `fw89 radio off` and `on` do (`l1_radio()`), from FW89's side: SieGSM is unchanged.
+  Layer 1's set-up on the DSP (decoders, modulator, scaling) is sent again, it synchronises and
+  camps again; a call it carried drops, and the stop detaches from the network first (up to 3 s,
+  as GSM off). Lines: `telephony: dsp <hung|restarted> (<why>), layer 1 restarts` and `telephony:
+  layer 1 restarted after the DSP's: off <err> on <err>`.
+- **Tests:** test/host/platform/test_dsp.c runs the manager, FLAC, MP3 and FIR drivers over a fake
+  DSP that stops answering (the three detections, the PW_DOWN and wake-up cases, no false hang
+  with answers in between, the restart by reset and records, the latch cleared, a boot that
+  fails). `fw89 dsp-hang` (debug images) writes `dint; brr P:00C6` over the idle loop's first
+  words with WRITE_PROG, so the DSP serves no interrupt again: test/emu/dsp_hang_test.py plays a
+  WAV, hangs the DSP, and checks the restart, the rest of the track, layer 1 back on the cell, and
+  the lines in dmesg.log.
+
+## D124. No run-time reads of the phone's firmware; stock data is bundled into every image
 
 *Owner, 2026-12-18: "No reads from the phone's FIRMWARE" on SGOLD2 too, reads from the phone's
 EEPROM are fine; S65/S66 RAM boot: "I want any checks in the phone's flash gone", and the

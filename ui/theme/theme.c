@@ -103,6 +103,13 @@ lv_obj_t *ui_box(lv_obj_t *parent) {
 	return o;
 }
 
+void ui_obj_move_to_index_quiet(lv_obj_t *o, int32_t index) {
+	lv_display_t *d = lv_obj_get_display(o);
+	lv_display_enable_invalidation(d, false);
+	lv_obj_move_to_index(o, index);
+	lv_display_enable_invalidation(d, true);
+}
+
 void ui_set_text_color(lv_obj_t *obj, enum ui_color c, lv_opa_t opa) {
 	lv_obj_set_style_text_color(obj, ui_color(c), 0);
 	lv_obj_set_style_text_opa(obj, opa, 0);

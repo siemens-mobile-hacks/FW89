@@ -14,7 +14,8 @@ Source syntax is teak-assembler's, one instruction per line, plus:
 
 Teakra assembles for the 3DS's Teak, which the PMB887x's TeakLite doesn't match everywhere. Memory
 operands through r6 or r7 are refused: the TeakLite addresses memory through r0-r5 only
-(doc/hw/dsp-memory-map.md fact 23).
+(doc/hw/dsp-memory-map.md fact 23). So is a bkrep block of one word, which the TeakLite runs one
+time fewer than asked (doc/hw/dsp-boot.md fact 28).
 
 Output: a container of PLOAD/DLOAD records (no BRANCH; see dspstream.py), and a JSON symbol map.
 
@@ -40,6 +41,7 @@ DEFAULT_TEAKRA = TOOLS.parent.parent / "build" / "teakra" / "bin"
 LABEL = re.compile(r"^([A-Za-z_]\w*):$")
 EQU = re.compile(r"^\.equ\s+([A-Za-z_]\w*)\s+(\S+)$")
 SEGMENT = re.compile(r"^segment\s+([pd])\s+(\S+)$")
+BKREP = re.compile(r"^bkrep\s.*\$\{([A-Za-z_]\w*)\}$")
 REF = re.compile(r"\{([A-Za-z_]\w*)(?:\s*([+-])\s*([0-9A-Fa-f]+))?\}")
 BRR = re.compile(r"^brr\s+\{([A-Za-z_]\w*)\}\s+(\w+)$")
 INCLUDE = re.compile(r'^\.include\s+"([^"]+)"$')
@@ -136,6 +138,7 @@ def layout(lines, sizes_of):
 	"""First pass: addresses of every label, given the constants."""
 	symbols = {}
 	space, address = None, None
+	sizes, repeats = {}, []
 	for number, text in lines:
 		equ = EQU.match(text)
 		if equ:
@@ -156,7 +159,15 @@ def layout(lines, sizes_of):
 			continue
 		if address is None:
 			raise AsmError(f"line {number}: instruction outside a segment")
-		address += 1 if text.startswith("data ") else sizes_of(placeholder(text))
+		size = 1 if text.startswith("data ") else sizes_of(placeholder(text))
+		sizes[address] = size
+		end = BKREP.match(text)
+		if end:
+			repeats.append((number, address + size, end.group(1)))
+		address += size
+	for number, start, end in repeats:
+		if end in symbols and symbols[end] - start + sizes.get(symbols[end], 0) < 2:
+			raise AsmError(f"line {number}: bkrep block of one word")
 	return symbols
 
 

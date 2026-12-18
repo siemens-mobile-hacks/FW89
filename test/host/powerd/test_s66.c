@@ -106,7 +106,7 @@ int main(void) {
 	assert(smp[0].mv == 3814 && smp[0].pulse && smp[0].tick == 7);
 	assert(smp[1].mv == -1 && smp[2].mv == -1 && smp[2].since_off == 2);
 
-	/* The image's table is used as built: tools/sgold/ntc.py checked its hash (D122). */
+	/* The image's table is used as built: tools/sgold/ntc.py checked its hash (D124). */
 	struct power_temperature t;
 	struct power_temperature_cal tc;
 	power_temperature_cal_get(&tc);

@@ -62,7 +62,7 @@
 .equ STEP 674A				// gain step per frame in a block
 .equ LEFT 674B				// copy scratch: words still to move
 .equ CHUNK 674C				// words moved in one piece
-.equ V_REQ 674D				// the request being answered
+.equ V_REQ 0x674D			// the request being answered
 .equ CONTROL_END 674E
 
 .equ JOB 6820				// a job's words, then its PCM (D:681F-738B)
@@ -96,6 +96,7 @@
 
 .equ MAGIC 4D33
 .equ SILENCE 5A33
+.equ APPEND 4133			// COUNT words of the last job's PCM, from FROM
 .equ TOMCU DE10
 .equ F_RESET 0001
 .equ F_DEQUANT 0002

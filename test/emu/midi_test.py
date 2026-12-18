@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """MIDI through the DSP's synth in the emulator (doc/audiod.md "MIDI", doc/java.md "Sound").
 
-The image carries the stock MIDI bank (bundled from FW89_FULLFLASH_<BOARD>, D122) and the flash,
+The image carries the stock MIDI bank (bundled from FW89_FULLFLASH_<BOARD>, D124) and the flash,
 in /data, a MIDI file made here and test/java/midi.jar. On the debug image:
   - bank: the image's own bank was found ("dsp: MIDI bank at ... (stock) ... in N ms"),
     once, after the first MIDI play and not at start; no wave download failed;

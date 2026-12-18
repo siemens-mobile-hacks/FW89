@@ -623,7 +623,7 @@ FILE, the data image to FILE's stem + `-data.img` and stages in FILE's stem + `-
 (tests that run in parallel use it). `--no-samples` leaves the samples out;
 with neither, the region is erased and the firmware formats it at its first boot.
 The image itself carries the stock data it uses (DSP stream, audio script, MIDI bank, NTC table,
-SRT tones), bundled at `build` from `FW89_FULLFLASH_<BOARD>` (D122); `--stock-midi-bank` only
+SRT tones), bundled at `build` from `FW89_FULLFLASH_<BOARD>` (D124); `--stock-midi-bank` only
 adds the bank to the flash's stock region, which FW89 no longer reads. `mkdata` images
 only `--dir`. The emulator keeps
 nothing the phone writes unless the instance is started with `emu.py start --rw`.
@@ -640,7 +640,7 @@ map, naming the image), the image's `gen/board.h` and `board.c`, and a file `ima
 image's name. `flash`, `run` and the emulator tests work on those as before. Two builds of one
 image wait for each other (`build/<image>[-debug].lock`). The image carries each of its phones'
 stock data (DSP stream, NTC table, audio script, MIDI bank, SRT tones), bundled at build time
-from `FW89_FULLFLASH_<PHONE>`, and reads nothing of it from the phone (D122); `flash` (fw89img
+from `FW89_FULLFLASH_<PHONE>`, and reads nothing of it from the phone (D124); `flash` (fw89img
 `build-flash`) still writes the stock region for the install tools and checks the phone's kept
 regions, per phone. NuttX's
 NSH image, the bare-metal image and the RAM-boot payloads are built per phone, as before, each
@@ -1257,6 +1257,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 tone FREQ SECONDS [VOLUME [speaker\|headset]]` | plays a sine of FREQ Hz computed on the ARM at 44.1 kHz mono through platform/dsp, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held (on the EL71 the side key the bsp calls PTT), for runs without a console |
 | `fw89 dsp-info` | `dsp-info: state=<0\|-errno> mask=0x<id> personality=<name> volume=<step> power=<on\|gated\|pw_down>`, the stream line (bytes, records, words, source address, boot time, SHA-256, accepted), a line per pipe (sent, rejected, timeouts, longest µs) and the PCM counters |
 | `fw89 dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
+| `fw89 dsp-hang` | Debug images: the DSP stops answering (interrupts off in a loop over its idle loop's first words); the next DSP command or hold restarts it (D123): `dsp-hang: <0\|-errno>` |
 | `fw89 help` | Lists the firmware, UI and app commands available on this debug console. |
 | `fw89 ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
 | `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit `0000000` and build date 2026-12-06, for goldens) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89-test.cfg`, then `/card/fw89-test.cfg` |

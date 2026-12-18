@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Embed the stock's NTC table for the board temperature (doc/hw/sgold-s66-charging.md) from the
 owner's fullflash into OUT/gen/fw89_sgold_ntc.h. FW89's image overwrites the stock's copy, so the
-image carries its own; a build without the fullflash fails (D122). Found by shape and SHA-256;
+image carries its own; a build without the fullflash fails (D124). Found by shape and SHA-256;
 nothing of it is committed."""
 import hashlib
 import os

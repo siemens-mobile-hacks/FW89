@@ -41,7 +41,7 @@ The EL71 and E71 share sgold2-240x320 in the same way. Every fw89 image and RAM 
 the DSP startup stream of FW89_AUDIO_<PHONE> or FW89_FULLFLASH_<PHONE>, checked against the
 board's hashes (tools/dsp_bundle.py, D12), and the phone's other stock data (temperature
 table, audio script, MIDI bank, SRT tones; tools/embedded_audio.py): FW89 never reads them from
-the phone's flash (D122). A fullflash without accepted data, or no fullflash for one of the
+the phone's flash (D124). A fullflash without accepted data, or no fullflash for one of the
 image's phones, fails the build, naming FW89_FULLFLASH_<PHONE>. nsh, bare
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
 build/<board>/gen-bare, build/<board>-ram[-debug]/gen), never in a phone's view.

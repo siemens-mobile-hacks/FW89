@@ -18,7 +18,7 @@ The payload is the ELF's loadable segments from 0xA8000000, gaps filled with zer
 
 Nothing at 0x28 or 0x3C may look like a stock bootcode header ("SIEMENS_BOOTCODE", "CJKT"):
 boot.sh would look for its header elsewhere. The phone's stock data (DSP stream, audio script,
-MIDI bank, ...) is compiled into the ELF at build time (tools/embedded_audio.py, D122).
+MIDI bank, ...) is compiled into the ELF at build time (tools/embedded_audio.py, D124).
 """
 
 import argparse

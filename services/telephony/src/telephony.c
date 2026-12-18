@@ -46,6 +46,11 @@
  * When layer 1 refuses to start, the app is not started: "telephony: start both <-errno>", the
  * status "off", and every call and PIN request answered -ENETDOWN at once (status.c).
  *
+ * A DSP restart (D123, platform/dsp.h dsp_on_restart()): the layer's set-up on the DSP is gone, so
+ * the layer restarts as at "fw89 radio off" and "on", and a call it carried drops:
+ *   telephony: dsp <hung|restarted> (<why>), layer 1 restarts
+ *   telephony: layer 1 restarted after the DSP's: off <0|-errno> on <0|-errno>
+ *
  * GSM off (TELEPHONY_REQ_RADIO, the user's choice in the settings namespace "telephony"): layer 1
  * stops, or never starts when it is off at start ("telephony: l1 start 0, radio off"); the stack
  * runs on with its SIM, its scan waiting, and the status is "gsm off". Turned on, the layer starts
@@ -67,6 +72,7 @@
 #include <siegsm/l23/osmo_l1ctl_inproc.h>
 #include <siegsm/l23/osmo_mem.h>
 #include <siegsm/gsm_l1.h>
+#include <platform/dsp.h>
 #include <platform/imei.h>
 #include <safefile/safefile.h>
 #include <settings/settings.h>
@@ -557,6 +563,39 @@ void telephony_radio_timing(void) {
 	l1_report_timing();
 }
 
+/* Noted from any context (also the frame interrupt at a hang); the status thread acts. */
+static volatile int dsp_event = -1;
+static volatile enum dsp_restart_reason dsp_why;
+
+static void dsp_restarted(void *ctx, enum dsp_restart_event event, enum dsp_restart_reason why) {
+	(void)ctx;
+	if (event == DSP_EVENT_DEAD)
+		return;
+	dsp_why = why;
+	dsp_event = event;
+}
+
+void telephony_dsp_poll(void) {
+	int event = dsp_event;
+
+	if (event < 0)
+		return;
+	if (!l1_radio_on()) {
+		dsp_event = -1;
+		return;
+	}
+	printf("telephony: dsp %s (%s), layer 1 restarts\n",
+	        event == DSP_EVENT_HUNG ? "hung" : "restarted", dsp_restart_reason_name(dsp_why));
+	fflush(stdout);
+	int off = l1_radio(false);
+	int on = l1_radio(true);
+
+	/* The restart that the layer's stop or start made is part of this one. */
+	dsp_event = -1;
+	printf("telephony: layer 1 restarted after the DSP's: off %d on %d\n", off, on);
+	fflush(stdout);
+}
+
 int telephony_start(void) {
 	pthread_attr_t attr;
 	pthread_t stack_tid;
@@ -614,6 +653,7 @@ int telephony_start(void) {
 	if (ret == 0) {
 		pthread_detach(stack_tid);
 		(void)report_start();
+		dsp_on_restart(dsp_restarted, NULL);
 		telephony_status_start(!radio);
 	}
 out:

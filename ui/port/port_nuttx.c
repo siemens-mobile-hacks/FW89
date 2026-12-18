@@ -156,11 +156,11 @@ static struct {
 	unsigned areas;
 } refr;
 
-#ifdef FW89_SGOLD_FULL
-/* SGOLD: one "ui-stats:" line per key press that changed the screen, from the key's arrival on
- * the UI thread to its frame's last area on the panel, timed by the STM (the release image has
- * no console, so the owner's log shows it). Flushes are synchronous there: a flush's time is the
- * bridge transfer, window included. */
+/* One "ui-stats:" line per key press that changed the screen, from the key's arrival on the UI
+ * thread to its frame's last area on the panel, timed by the STM (the release image has no
+ * console on SGOLD, so the owner's log shows it). flush is the time in the flush calls and, with
+ * SGOLD2's DMA, waiting for a transfer before the next area; render is the rest. On SGOLD a
+ * flush is synchronous: the bridge transfer, window included. */
 static struct {
 	uint32_t in, handled, start, flush, px;
 	unsigned areas;
@@ -210,12 +210,9 @@ static void ks_refresh(bool start) {
 	        (unsigned long)ks.px, ks.areas, mhz);
 #undef MS
 }
-#endif
 
 static void refr_event(lv_event_t *e) {
-#ifdef FW89_SGOLD_FULL
 	ks_refresh(lv_event_get_code(e) == LV_EVENT_REFR_START);
-#endif
 	if (lv_event_get_code(e) == LV_EVENT_REFR_START) {
 		refr.t0 = GFX_NOW();
 		refr.wait = refr.px = 0;
@@ -240,18 +237,14 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
 		if (flush_last)
 			LAG_COUNT_FRAME();
 	}
-#ifdef FW89_SGOLD_FULL
 	uint32_t t0 = gfx_now();
-#endif
 	if (display_flush_async(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px, flush_done, disp) < 0)
 		flush_done(-1, disp);
-#ifdef FW89_SGOLD_FULL
 	if (ks.drawing) {
 		ks.flush += gfx_now() - t0;
 		ks.px += (uint32_t)lv_area_get_size(a);
 		ks.areas++;
 	}
-#endif
 }
 
 /* A flush stuck this long is stopped and the whole screen redrawn (display_recover()). */
@@ -273,12 +266,14 @@ static void flush_wait(void) {
 
 static void flush_wait_cb(lv_display_t *disp) {
 	(void)disp;
-	uint32_t t0 = GFX_NOW();
+	uint32_t t0 = gfx_now();
 	bool waited = flushing;
 	flush_wait();
 	if (waited) {
-		uint32_t us = GFX_NOW() - t0;
+		uint32_t us = gfx_now() - t0;
 		refr.wait += us;
+		if (ks.drawing)
+			ks.flush += us;
 		GFX_ADD_US(GFX_FLUSH_WAIT, us, 0);
 	}
 	while (sem_trywait(&flush_sem) == 0)
@@ -308,9 +303,7 @@ static void key_in(const struct input_event *ev) {
 		return;
 	if (ev->type == INPUT_PRESS)
 		LAG_KEY_IN();
-#ifdef FW89_SGOLD_FULL
 	uint32_t in = gfx_now();
-#endif
 	if (ui_test.trace) {
 		char path[96];
 		ui_front_path(path, sizeof(path));
@@ -319,9 +312,7 @@ static void key_in(const struct input_event *ev) {
 			        ev->role ? input_role_name(ev->role) : input_key_name(ev->key));
 	}
 	ui_core_key(&k);
-#ifdef FW89_SGOLD_FULL
 	ks_key(ev, in);
-#endif
 }
 
 static void bus_in(void) {

@@ -93,7 +93,7 @@ S75v40lg1, 13 s.
 the temperature never convert together), fact 30's offset from the pair itself, fact 32's type 3
 entry (the last one) and fact 33's table and search. The table is the image's own copy, bundled
 from the base at build time (found by shape and SHA-256; `ntc-table`, type 3;
-`tools/embedded_audio.py`, D122), in RAM payloads too; the phone's firmware is not read for it. Layer 1 reads it every 30 s
+`tools/embedded_audio.py`, D124), in RAM payloads too; the phone's firmware is not read for it. Layer 1 reads it every 30 s
 (fact 31) and runs fact 34's monitor ([gsm-l1-calibration.md](gsm-l1-calibration.md) fact 28).
 FW89 converts once per reading where the stock averages a cycle's triggered samples. `fw89
 power-info` and `fw89 telephony report` print it.

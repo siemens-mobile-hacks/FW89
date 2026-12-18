@@ -72,7 +72,7 @@ int power_init(void) {
 }
 
 /* The image's own copy of the stock's table (fact 33), bundled and hash-checked at build time
- * (D122): never read from the phone's flash. */
+ * (D124): never read from the phone's flash. */
 static const uint8_t *find_ntc(void) {
 	struct dsp_stock_entry e;
 

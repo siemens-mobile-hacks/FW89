@@ -97,7 +97,7 @@ two separate ordered streams (fact 33).
 FW89 runs the script itself: `platform/audio/route_script.c` is the interpreter and executor, written
 from this page, and `platform/dsp/routing.c` makes the requests (doc/architecture.md, "Audio
 routing"). The script reaches the phone inside the image, bundled from the base at build time (entry type 4
-of the image's index, `tools/embedded_audio.py`, D122), where it is accepted only by SHA-256 over
+of the image's index, `tools/embedded_audio.py`, D124), where it is accepted only by SHA-256 over
 its length (boards' `[audio]`: EL71 v12, v22, v31, v41, v45; S75 v31, v32,
 v35, v40, v42, v47, v52; S68 v31, v38, v47, v52; [firmware-versions.md](firmware-versions.md)),
 the hashes being the detected board's (its descriptor, D84), so one image serves the S75 and S68.

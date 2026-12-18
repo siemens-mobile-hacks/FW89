@@ -3,7 +3,7 @@
  * MIDI through the DSP's wavetable synth (doc/hw/dsp-midi.md): the stock start sequence and wave
  * download (facts 4-6), frames answered on the request interrupt with flag 10 (fact 7), the
  * voices-off frames and the stock stop (fact 17). The bank is the image's own copy of the
- * stock's (fact 3), bundled at build time (D122).
+ * stock's (fact 3), bundled at build time (D124).
  *
  * The synth runs instead of the PCM player, never beside it: they share the request interrupt,
  * the audio path and pipe 2's buffer commands (pcm.c owns that pipe; this file uses it only while
@@ -67,6 +67,7 @@ static struct {
 	bool have_bank;
 	int bank_err;
 	unsigned int slow_chunks; /* chunks the DSP took after more than CHUNK_SPIN_US */
+	uint32_t restarts;        /* dsp_restart_count() at the start */
 	struct dsp_midi_bank bank;
 } midi;
 
@@ -154,8 +155,12 @@ bool dsp_midi_request(void) {
 
 static int queue_frame(const uint16_t *frame) {
 	audio_route_poll();
-	if (!hal_sem_timedwait(&midi.free, WRITE_TIMEOUT))
+	if (midi.restarts != dsp_restart_count())
+		return -EIO; /* the synth went with the DSP's restart (D123): audiod starts it again */
+	if (!hal_sem_timedwait(&midi.free, WRITE_TIMEOUT)) {
+		dsp_check();
 		return -ETIMEDOUT;
+	}
 	memcpy(midi.ring[midi.fill], frame, sizeof(midi.ring[0]));
 	midi.full[midi.fill] = true;
 	midi.fill = (midi.fill + 1) % RING;
@@ -259,6 +264,7 @@ static int start_locked(enum audio_output output, unsigned int volume, const uin
 	if ((ret = dsp_power_hold()) < 0)
 		return ret;
 	midi.output = output;
+	midi.restarts = dsp_restart_count();
 	memset((void *)midi.full, 0, sizeof(midi.full));
 	midi.fill = midi.play = 0;
 	midi.off_left = 0;
@@ -291,7 +297,7 @@ static int stop_locked(void) {
 
 	if (!midi.running)
 		return 0;
-	if (midi.started) {
+	if (midi.started && midi.restarts == dsp_restart_count()) {
 		/* Let what's queued play, then the five voices-off frames (fact 17). */
 		memset(off, 0, sizeof(off));
 		for (unsigned int k = 0; k <= 38; k++)

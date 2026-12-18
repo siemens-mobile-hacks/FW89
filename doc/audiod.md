@@ -293,7 +293,7 @@ path.
   (`dsp_xram_claim()`, a call's traffic channel) MIDI doesn't start and a playing track
   pauses (-EBUSY): the synth's buffer wasn't probed during a call.
 - **The bank**: the image's own copy, bundled at build time from the owner's fullflash and
-  hash-checked there (`tools/embedded_audio.py`, D122), in flash images and RAM payloads alike;
+  hash-checked there (`tools/embedded_audio.py`, D124), in flash images and RAM payloads alike;
   the phone's flash is not read for it. Nothing looks for it at start: the first MIDI track starts the search on a thread of its own (`audiod-bank`, priority
   60: below the UI and audiod's other threads, above Java's VM) and waits for it, silent, as
   the current track; the request is answered at once, and a WAV or FLAC that was playing stops

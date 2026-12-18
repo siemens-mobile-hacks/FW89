@@ -509,10 +509,9 @@ search replace dr_flac's work.
 
 ## AAC on the DSP
 
-[FW89 command 56](aac-dsp.md) computes pre-rotation for short and long
-IMDCT blocks. Extended offline debug decoding also uses it for post-rotation and
-runs the FFT arithmetic on TeakLite with command 58.
-[The stock investigation](hw/dsp-aac-el71.md) found an ARM PacketVideo
+AAC-LC runs as [DSP jobs](aac-dsp.md) after Helix's Huffman decoding (D122). FW89's
+earlier commands 56 and 58 (IMDCT rotations and FFT stages for PacketVideo) were deleted
+(D55, 2026-12-18). [The stock investigation](hw/dsp-aac-el71.md) found an ARM PacketVideo
 decoder and no stock AAC decoder entry point on the DSP.
 
 **Where PV aacdec spends the ARM's time** (ARM926 build under qemu-arm, instructions per

@@ -1,12 +1,20 @@
 /* SPDX-License-Identifier: MIT */
-/* platform/dsp's pure parts: SHA-256, the stock-region stream parser and the personalities. */
+/* platform/dsp's pure parts: SHA-256, the stock-region stream parser and the personalities; the
+ * manager's hang recovery (D123) over a fake DSP. */
 #include <errno.h>
+#include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <board.h>
+#include <hal/dsp.h>
+#include <hal/os.h>
+#include <hal/stm.h>
+#include <platform/dsp.h>
 
 #include "../lib/check.h"
+#include "dsp_internal.h"
 #include "personality.h"
 #include "sha256.h"
 #include "stream.h"
@@ -246,11 +254,398 @@ static void test_entry_nth(void) {
 	CHECK_INT(dsp_stock_entry_nth(r, sizeof(r), DSP_STOCK_STREAM, 1, &e), -ENOENT);
 }
 
+/* --- The manager over a fake DSP that can stop answering (D123) --------------------------------- */
+
+static struct {
+	bool answers; /* commands are acknowledged */
+	bool rejects; /* ... with 0 in word 0 instead of -ID */
+	bool boots;   /* the records and BRANCH make it answer again */
+	bool clock;
+	bool accept_any;
+	unsigned resets, records, branches, fasts, signals;
+	char log[512];
+	hal_irq_handler_t irq[HAL_DSP_IRQ_LINES];
+} fake = {.answers = true, .boots = true};
+static uint16_t shared[0x2000];
+static uint16_t flags;
+static uint64_t now;
+static const uint16_t pipe_word[DSP_PIPES] = {0x005, 0x021, 0x03D};
+
+uint64_t hal_time_us(void) {
+	return ++now;
+}
+uint32_t hal_stm_us(void) {
+	return (uint32_t)++now;
+}
+void hal_udelay(uint32_t us) {
+	now += us;
+}
+void hal_msleep(uint32_t ms) {
+	now += 1000ull * ms;
+}
+hal_irqstate_t hal_irq_save(void) {
+	return 0;
+}
+void hal_irq_restore(hal_irqstate_t s) {
+	(void)s;
+}
+void hal_mutex_init(hal_mutex_t *m) {
+	(void)m;
+}
+void hal_mutex_destroy(hal_mutex_t *m) {
+	(void)m;
+}
+void hal_mutex_lock(hal_mutex_t *m) {
+	(void)m;
+}
+void hal_mutex_unlock(hal_mutex_t *m) {
+	(void)m;
+}
+static unsigned sem_count(hal_sem_t *s) {
+	unsigned v;
+	memcpy(&v, s->opaque, sizeof(v));
+	return v;
+}
+void hal_sem_init(hal_sem_t *s, unsigned int v) {
+	memcpy(s->opaque, &v, sizeof(v));
+}
+void hal_sem_destroy(hal_sem_t *s) {
+	(void)s;
+}
+void hal_sem_post(hal_sem_t *s) {
+	hal_sem_init(s, sem_count(s) + 1);
+}
+bool hal_sem_timedwait(hal_sem_t *s, uint32_t ms) {
+	unsigned v = sem_count(s);
+
+	if (!v) {
+		now += 1000ull * ms;
+		return false;
+	}
+	hal_sem_init(s, v - 1);
+	return true;
+}
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	size_t at = strlen(fake.log);
+	va_list ap;
+
+	(void)level;
+	if (at > sizeof(fake.log) - 200)
+		at = 0;
+	va_start(ap, fmt);
+	vsnprintf(fake.log + at, sizeof(fake.log) - at, fmt, ap);
+	va_end(ap);
+	strncat(fake.log, "\n", sizeof(fake.log) - strlen(fake.log) - 1);
+}
+
+int hal_dsp_start(uint16_t *mask) {
+	fake.clock = true;
+	*mask = fw89_board()->dsp_rom;
+	return 0;
+}
+int hal_dsp_reset(uint16_t *mask) {
+	fake.resets++;
+	fake.clock = true;
+	flags = 0;
+	*mask = fw89_board()->dsp_rom;
+	return 0;
+}
+void hal_dsp_clock(bool on) {
+	fake.clock = on;
+}
+int hal_dsp_boot_write(enum hal_dsp_boot t, uint16_t a, const uint16_t *w, size_t n) {
+	(void)t, (void)a, (void)w, (void)n;
+	fake.records++;
+	return 0;
+}
+int hal_dsp_boot_branch(uint16_t a) {
+	(void)a;
+	fake.branches++;
+	if (fake.boots)
+		fake.answers = true;
+	return 0;
+}
+int hal_dsp_boot_fast(void) {
+	fake.fasts++;
+	return 0;
+}
+uint16_t hal_dsp_shared_get(unsigned int w) {
+	return shared[w];
+}
+void hal_dsp_shared_set(unsigned int w, uint16_t v) {
+	shared[w] = v;
+}
+void hal_dsp_shared_read(unsigned int w, uint16_t *d, size_t n) {
+	memcpy(d, shared + w, 2 * n);
+}
+void hal_dsp_shared_read_stride(unsigned int w, uint16_t *d, size_t n, unsigned int stride) {
+	for (size_t i = 0; i < n; i++)
+		d[i * stride] = shared[w + i];
+}
+void hal_dsp_shared_write(unsigned int w, const uint16_t *s, size_t n) {
+	if (n)
+		memcpy(shared + w, s, 2 * n);
+}
+void hal_dsp_shared_write_be(unsigned int w, const uint8_t *s, size_t bytes) {
+	for (size_t i = 0; i < bytes; i++)
+		((uint8_t *)(shared + w))[i ^ 1] = s[i];
+}
+void hal_dsp_shared_fill(unsigned int w, uint16_t v, size_t n) {
+	while (n--)
+		shared[w + n] = v;
+}
+void hal_dsp_flags_set(uint16_t f) {
+	flags |= f;
+}
+void hal_dsp_flags_clear(uint16_t f) {
+	flags &= (uint16_t)~f;
+}
+uint16_t hal_dsp_flags(void) {
+	return flags;
+}
+int hal_dsp_irq_attach(unsigned int line, hal_irq_handler_t handler, void *arg) {
+	(void)arg;
+	fake.irq[line] = handler;
+	return 0;
+}
+/* The stream's dispatcher at once; FW89's long commands then raise INT_TOMCU2. */
+void hal_dsp_signal(uint16_t lines) {
+	for (unsigned int p = 0; p < DSP_PIPES; p++) {
+		uint16_t id = shared[pipe_word[p]];
+
+		if (!(lines & (1u << p)))
+			continue;
+		fake.signals++;
+		if (!fake.answers || !fake.clock)
+			continue;
+		shared[pipe_word[p]] = fake.rejects ? 0 : (uint16_t)-id;
+		flags &= (uint16_t)~(1u << p);
+		if (p == DSP_PIPE_CONFIG && !fake.rejects && (id == 53 || id == 54 || id == 57) &&
+		        fake.irq[2])
+			fake.irq[2](2, NULL);
+	}
+}
+
+int audio_route_init(void) {
+	return 0;
+}
+int dsp_pcm_init(void) {
+	return 0;
+}
+bool dsp_pcm_running(void) {
+	return false;
+}
+bool dsp_pcm_direct_active(void) {
+	return false;
+}
+void dsp_pcm_stats(struct dsp_pcm_stats *s) {
+	memset(s, 0, sizeof(*s));
+}
+int dsp_midi_init(void) {
+	return 0;
+}
+bool dsp_midi_running(void) {
+	return false;
+}
+
+/* The image's stream (fw89_dsp_stream.h), accepted whatever its hash. */
+static const uint16_t image_stream[] = {0, 0x0000, 2, 0x1234, 0x5678, 2, 0x0020};
+const uint8_t *dsp_bundled_stream(size_t *size, uint16_t *mask, uint32_t *from) {
+	*size = sizeof(image_stream);
+	*mask = fw89_board()->dsp_rom;
+	*from = 0;
+	return (const uint8_t *)image_stream;
+}
+bool __real_dsp_stream_accepted(
+        const struct dsp_stream *s, const uint8_t (*list)[SHA256_BYTES], size_t n);
+bool __wrap_dsp_stream_accepted(
+        const struct dsp_stream *s, const uint8_t (*list)[SHA256_BYTES], size_t n) {
+	return fake.accept_any || __real_dsp_stream_accepted(s, list, n);
+}
+
+static struct {
+	unsigned count[3];
+	enum dsp_restart_event last;
+	enum dsp_restart_reason why;
+} events;
+
+static void on_restart(void *ctx, enum dsp_restart_event event, enum dsp_restart_reason why) {
+	CHECK(ctx == &events);
+	events.count[event]++;
+	events.last = event;
+	events.why = why;
+}
+
+static const uint16_t read_word[] = {HAL_DSP_SHARED_DSP, 0x300, 1};
+
+static struct dsp_info info(void) {
+	struct dsp_info i;
+
+	dsp_get_info(&i);
+	return i;
+}
+
+/* The DSP stops answering: the third unanswered command marks it hung, the next one boots it. */
+static void test_hang_timeouts(void) {
+	unsigned resets = fake.resets, records = fake.records;
+
+	fake.log[0] = 0;
+	fake.answers = false;
+	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), -ETIMEDOUT);
+	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), -ETIMEDOUT);
+	CHECK(!info().hung);
+	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), -ETIMEDOUT);
+	CHECK(info().hung);
+	CHECK_INT(info().state, 0);
+	CHECK_INT(info().reason, DSP_RESTART_TIMEOUTS);
+	CHECK_INT(events.count[DSP_EVENT_HUNG], 1);
+	CHECK(strstr(fake.log, "dsp: hung (timeouts): 3 unanswered in a row, last command 33 on pipe 1"));
+
+	/* Meanwhile nothing reaches the DSP: the codecs' commands fail, the interrupt's are busy. */
+	unsigned signals = fake.signals;
+	CHECK_INT(dsp_pipe_command(DSP_PIPE_CONFIG, 32, read_word, 3, NULL, 0, NULL), -EIO);
+	CHECK_INT(dsp_irq_send(DSP_PIPE_RESERVED, 5, NULL, 0), -EBUSY);
+	CHECK(dsp_irq_pending(DSP_PIPE_RESERVED));
+	CHECK_INT(fake.signals, signals);
+
+	/* The next command restarts it: reset and the whole stream again, not FAST. */
+	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
+	CHECK_INT(fake.resets, resets + 1);
+	CHECK_INT(fake.records, records + 1);
+	CHECK_INT(fake.fasts, 0);
+	CHECK(!info().hung);
+	CHECK_INT(info().hangs, 1);
+	CHECK_INT(info().restarts, 1);
+	CHECK_INT(events.count[DSP_EVENT_RESTARTED], 1);
+	CHECK_INT(events.why, DSP_RESTART_TIMEOUTS);
+	CHECK(strstr(fake.log, "dsp: restarted after hang (timeouts)"));
+	CHECK_INT(dsp_irq_send(DSP_PIPE_RESERVED, 5, NULL, 0), 0);
+	CHECK(!dsp_irq_pending(DSP_PIPE_RESERVED));
+	CHECK_INT(dsp_irq_reply(DSP_PIPE_RESERVED), 0);
+}
+
+/* Answers in between keep a slow DSP from being taken for hung. */
+static void test_hang_not_in_a_row(void) {
+	for (int i = 0; i < 4; i++) {
+		fake.answers = false;
+		CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), -ETIMEDOUT);
+		CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), -ETIMEDOUT);
+		fake.answers = true;
+		CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
+	}
+	CHECK(!info().hung);
+	CHECK_INT(info().hangs, 1);
+}
+
+/* A PW_DOWN nobody answers isn't a refusal: the clock is gated, and the wake-up boots it. */
+static void test_hang_pw_down(void) {
+	unsigned resets = fake.resets;
+
+	fake.log[0] = 0;
+	fake.answers = false;
+	CHECK_INT(dsp_power_down(), 0);
+	CHECK(info().powered_down && info().gated && info().hung);
+	CHECK_INT(info().reason, DSP_RESTART_PW_DOWN);
+	CHECK(!strstr(fake.log, "refused"));
+	CHECK(!fake.clock);
+	CHECK_INT(dsp_power_hold(), 0);
+	dsp_power_release();
+	CHECK_INT(fake.resets, resets + 1);
+	CHECK(!info().powered_down && !info().hung);
+	CHECK_INT(info().restarts, 2);
+	CHECK_INT(events.why, DSP_RESTART_PW_DOWN);
+}
+
+/* PW_DOWN refused, the clock gated; after the clock comes back the stream doesn't answer. */
+static void test_hang_wake(void) {
+	unsigned resets = fake.resets;
+
+	fake.rejects = true;
+	CHECK_INT(dsp_power_down(), 0);
+	fake.rejects = false;
+	CHECK(info().gated && !info().hung);
+	fake.answers = false;
+	CHECK_INT(dsp_power_hold(), 0);
+	dsp_power_release();
+	CHECK_INT(fake.resets, resets + 1);
+	CHECK_INT(info().reason, DSP_RESTART_WAKE);
+	CHECK_INT(info().restarts, 3);
+	CHECK_INT(events.count[DSP_EVENT_RESTARTED], 3);
+}
+
+/* Layer 1's interrupt command left unanswered: it sends nothing more, so it's one long wait. */
+static void test_hang_irq(void) {
+	CHECK_INT(dsp_power_hold(), 0);
+	fake.answers = false;
+	CHECK_INT(dsp_irq_send(DSP_PIPE_RESERVED, 5, NULL, 0), 0);
+	CHECK(dsp_irq_pending(DSP_PIPE_RESERVED));
+	CHECK(!info().hung);
+	hal_udelay(DSP_HANG_TIMEOUTS * 20000u + 1000u);
+	CHECK(dsp_irq_pending(DSP_PIPE_RESERVED));
+	CHECK(info().hung);
+	CHECK_INT(info().reason, DSP_RESTART_IRQ);
+	CHECK_INT(dsp_power_hold(), 0);
+	CHECK_INT(info().restarts, 4);
+	CHECK(!dsp_irq_pending(DSP_PIPE_RESERVED));
+	dsp_power_release();
+	dsp_power_release();
+}
+
+/* The codecs' failure latches go with the restart: the FIR runs on the DSP again. */
+static void test_hang_latches(void) {
+	static int16_t taps[64 * 2], in[64 + 4], out[8];
+
+	if (!dsp_codecs_ready())
+		return;
+	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
+	fake.answers = false;
+	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 0); /* FIR disabled after -110 */
+	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 0);
+	unsigned signals = fake.signals;
+	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 0);
+	CHECK_INT(fake.signals, signals); /* latched: not even tried */
+	bool flac = dsp_current_personality()->fw89_code;
+	CHECK(dsp_flac_available() == flac);
+	while (!info().hung)
+		dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3);
+	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
+	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
+	CHECK(dsp_flac_available() == flac);
+}
+
+/* A DSP the boot can't bring back stays off, as one refused at start. */
+static void test_hang_dead(void) {
+	fake.boots = false;
+	fake.answers = false;
+	while (!info().hung)
+		dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3);
+	CHECK(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3) < 0);
+	CHECK(info().state < 0);
+	CHECK_INT(events.last, DSP_EVENT_DEAD);
+	CHECK(strstr(fake.log, "the DSP stays off"));
+	CHECK_INT(dsp_power_hold(), info().state);
+}
+
+static void test_hang(void) {
+	fake.accept_any = true;
+	CHECK_INT(dsp_init(), 0);
+	fake.accept_any = false;
+	dsp_on_restart(on_restart, &events);
+	test_hang_timeouts();
+	test_hang_not_in_a_row();
+	test_hang_pw_down();
+	test_hang_wake();
+	test_hang_irq();
+	test_hang_latches();
+	test_hang_dead();
+}
+
 int main(void) {
 	test_sha256();
 	test_stream();
 	test_entry_nth();
 	test_bundled();
 	test_personalities();
+	test_hang();
 	return check_result("dsp");
 }
