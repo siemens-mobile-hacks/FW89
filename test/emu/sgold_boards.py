@@ -34,6 +34,9 @@ MODEL_AT = 0x210
 BOOTCORE_AT = 0x870
 # The emulator's devices; the C6V and SP65 are the C65's and S65's hardware (their boards' bsp).
 DEVICES = {'C6V': 'siemens-c65', 'SP65': 'siemens-s65'}
+# Phones whose emulator device is another's: its straps give another mobile type, so the board
+# can't match and the phone starts detected-generic from its own board (same model).
+BORROWED = {'SP65': 'sp65'}
 # The phone no board knows: a CX70 stock renamed (same mobile type as the generic template).
 GENERIC, GENERIC_FROM = 'X65', 'CX70'
 VOLUMES = ('/data', '/cache', '/config')
@@ -46,9 +49,11 @@ def stock_model(data):
 
 
 def dumps(dirs):
-    """{model: path} of the first installable SGOLD fullflash of each board's model, by path order."""
+    """{model: path} of an installable SGOLD fullflash of each board's model: from the first
+    directory that has one, the last by path order there (in a folder of versions, the newest). One clean CX75 stock (v13) has an FFS
+    left mid-write, which sieffs mounts only after repairs it doesn't make on SGOLD volumes."""
     found = {}
-    for path in sorted(p for d in dirs for p in Path(d).rglob('*') if p.is_file()):
+    for path in (p for d in dirs for p in sorted(Path(d).rglob('*'), reverse=True) if p.is_file()):
         if path.stat().st_size not in (32 << 20, 64 << 20):
             continue
         with path.open('rb') as f:
@@ -100,8 +105,9 @@ def boot(name, model, device, base, image, work, expect):
     banner = re.search(r'^board: (\S+) ', log, re.M)
     generic = re.search(r'^board: detected-generic from (\w+)', log, re.M)
     require(banner, f'{model}: no board line')
-    if expect == 'generic':
-        require(generic, f'{model}: expected detected-generic, got {banner[0]}')
+    if expect == 'generic' or model in BORROWED:
+        require(generic and generic[1] == BORROWED.get(model, generic[1]),
+                f'{model}: expected detected-generic, got {banner[0]}')
     else:
         require(banner[1] == expect and not generic, f'{model}: expected board {expect}, got {banner[0]}')
     require('FIQ selftest OK' in log, f'{model}: FIQ selftest')
