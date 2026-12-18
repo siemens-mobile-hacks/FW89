@@ -53,6 +53,9 @@ def emu_ok(*args):
 REGISTERED = re.compile(rb'telephony: registered ')
 # The cell found and camped on without a registration: limited service, with a signal.
 CAMPED = re.compile(rb'telephony: unregistered (?!- )[^\r\n]* signal [1-9]')
+# Every status telephony publishes (services/telephony/src/status.c).
+STATUS = re.compile(rb'telephony: (?:off|searching|unregistered|registered|roaming|pin required|'
+                    rb'gsm off) \S+ signal \d+')
 # What the boot may do on the air, said once at telephony's start (services/telephony): "on", or
 # "off" and "refused (<why>, block <id>, <-errno>)", both receive only (D38).
 TRANSMIT = re.compile(rb'telephony: transmit (on|off|refused \([^)\r\n]*\))\r?\n')
@@ -75,14 +78,19 @@ def wait_registered(name, timeout=90):
     "ui: shown" after it when the UI's trace is on (test-cfg trace=1), else a second for the
     redraw (the status event is drawn at the UI's next frame). A boot that may not transmit
     (transmits()) never registers: for it the cell camped on ("telephony: unregistered <operator>
-    signal <n>", n > 0) is waited for instead. None, or what is missing."""
+    signal <n>", n > 0) is waited for instead. It must be the last status published: the stack
+    can fall back to searching without starting again (after a settings reset), and the meter
+    dims with it. None, or what is missing."""
     log = ROOT / 'build/run' / name / 'serial.log'
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         data = log.read_bytes() if log.exists() else b''
         start = data.rfind(b'telephony: start ')
         want = CAMPED if transmits(data) is False else REGISTERED
-        m = want.search(data, start) if start >= 0 else None
+        last = None
+        for last in STATUS.finditer(data, max(start, 0)):
+            pass
+        m = want.match(data, last.start()) if start >= 0 and last else None
         if m and SHOWN.search(data, m.end()):
             return None
         if m and not SHOWN.search(data):
