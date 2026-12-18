@@ -323,8 +323,15 @@ opens a MIDI file as an ordinary track: the `midi-arm` decoder (`dec_midi.c`) re
 family, swept-sine and noise drums, volume, expression, sustain, pitch bend and its range) as
 16 kHz mono PCM into the ring, the IMA encoder and the DSP's speaker path, like a WAV. Such a
 track has gapless neighbours, the EQ and the resampler. MIDI data from Java (`AUDIOD_REQ_MIDI`)
-is still refused there (-ENOTSUP). `test/emu/sgold_audio.py` plays a generated MIDI file after
-the WAV and MP3 tracks and checks its tone in the capture.
+takes the same synth without a file or a decoder (`open_midi_pcm`): the player keeps a
+`struct midi_pcm` as its current track, as it keeps the DSP synth's `midi_player` elsewhere, and
+the output thread renders it block by block at the output's rate (lock held), both channels the
+same, beeps and tones mixed over it, looping as the request asks (`midi_pcm_seek(0)` at the end)
+and ending with `AUDIOD_EVT_END`. Seeks, `AUDIOD_REQ_MIDI_LEVEL` (the synth's master level), the
+status and the one-sound-at-a-time take-over are the DSP synth's. `test/emu/sgold_audio.py` plays
+a generated MIDI file after the WAV and MP3 tracks and checks its tone in the capture;
+`test/emu/sgold_java_midi.py` runs `test/java/midi.jar` on the S66 (or S65); host:
+`test_audiod`'s `test_player_midi_arm`.
 
 ## Size
 

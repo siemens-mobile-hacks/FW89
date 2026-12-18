@@ -43,12 +43,17 @@ def tones(tmp, base, low_rate=False):
     run('ffmpeg', '-v', 'error', '-i', directory / 'C.wav', '-b:a',
         '32k' if low_rate else '128k', directory / 'C.mp3')
     (directory / 'C.wav').unlink()
+    return with_files(tmp, base, directory.parent)
+
+
+def with_files(tmp, base, root):
+    """A copy of the S66/S65 fullflash BASE whose FFS (/data) holds the files under ROOT only."""
     fs = ROOT / 'third_party/sieffs'
     tool = tmp / 'sgold-pack'
     run('cc', '-std=c17', '-O2', '-I', fs / 'include', '-I', fs / 'src',
         fs / 'tools/sgold_pack.c', *sorted((fs / 'src').glob('*.c')), '-o', tool)
     volume = tmp / 'tones.ffs'
-    run(tool, directory.parent, volume, 'FFS', '89')
+    run(tool, root, volume, 'FFS', '89')
     data = volume.read_bytes()
     require(len(data) == 89 * 131072 and len(base) == 32 << 20, 'unexpected S66 layout')
     copy = bytearray(base)
