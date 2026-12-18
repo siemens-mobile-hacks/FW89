@@ -1665,6 +1665,10 @@ static void step(struct video *v) {
 		return;
 	}
 	cal_packet(v, p);
+	/* Microsoft Video 1 updates its one picture in place. Our reference would make
+	   ff_reget_buffer copy the whole picture first; present() takes it again. */
+	if (v->vc->codec_id == AV_CODEC_ID_MSVIDEO1)
+		av_frame_unref(v->last);
 	if (pace_by_clock(v) || adaptive_pacing(v))
 		v->decode_t = now_ms();
 	/* After catch_up no older picture remains. Release a delayed key if

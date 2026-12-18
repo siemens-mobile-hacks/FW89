@@ -1833,6 +1833,15 @@ DSP output and telephony also use timed waits on conditions others broadcast.
 Displayed pictures did not change by more than a few. The H.264 clips stay
 overloaded and decode for most of the time saved.
 
+**Microsoft Video 1 in place.** FFmpeg's decoder keeps one picture and updates
+only the changed blocks (`ff_reget_buffer`). The engine's reference to the
+shown picture (`v->last`, kept for a redraw while paused) made every packet copy
+the whole picture first: `memcpy` was 10.2% of the samples. The engine now drops
+that reference before sending a Microsoft Video 1 packet and takes it again when
+the picture is presented. In the view, 5,601 → 5,137 busy ms and `memcpy` 1.4%.
+In full screen (`--full`, the codec's intended use) the clip takes 4,394 ms, of
+which `vscale_rgb555`, the RGB555 to RGB565 turn, is 8.5% of the samples.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
