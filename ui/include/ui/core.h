@@ -73,6 +73,9 @@ int32_t ui_icon_px(enum ui_icon_size size);
 
 /* Object helpers: a plain box (no style, not scrollable), a label, an icon. */
 lv_obj_t *ui_box(lv_obj_t *parent);
+/* lv_obj_move_to_index() without redrawing the parent: for an object made in place of another
+   (its own area is redrawn), so that what lies over it stays over it. */
+void ui_obj_move_to_index_quiet(lv_obj_t *o, int32_t index);
 /* A one-line label (ellipsis when too long). */
 lv_obj_t *ui_label(lv_obj_t *parent, enum ui_type t, enum ui_color c, const char *text);
 /* Makes it wrap, to at most max_lines lines (ellipsis), 0 for any number. Set the width first. */
@@ -185,6 +188,9 @@ struct ui_sheet {
 	char *items[UI_SHEET_MAX];
 	unsigned count, focus;
 	void (*chosen)(fw89_screen *s, int index);
+	/* Built: the rows' box and its first item, so a move remakes only what changed. */
+	lv_obj_t *rows;
+	unsigned first;
 };
 
 struct ui_dialog_state {
