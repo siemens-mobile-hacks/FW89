@@ -44,6 +44,13 @@ AFLAGS := $(CFLAGS) -D__ASSEMBLY__
 # uses a multiply by a reciprocal instead of calling __aeabi_ldivmod.
 clock_systime_timespec$(OBJEXT): CFLAGS += -O2
 
+# The S66's XIP region (A0840000-A0E00000) is full. sieffs's mount and object layers run once
+# per call, not per record: Thumb there, a third smaller. The scan, the SGOLD tree check and the
+# VFS glue (every flash read) stay ARM. Their callees all return with bx or pop (no mov pc, lr).
+ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
+sieffs_api$(OBJEXT) sieffs_object$(OBJEXT): CFLAGS += -mthumb
+endif
+
 # NEWLIB_OPTSPEED hides the separate memset speed switch in Kconfig.
 # Select NuttX's aligned word fills for SGOLD2 without changing other libc files.
 ifneq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
