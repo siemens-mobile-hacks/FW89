@@ -1850,9 +1850,13 @@ switched B-frames off, a P picture took a B packet's DTS and the offset froze at
 three frames, not one. With B-frames back, each P picture then fell 80–120 ms
 behind the B pictures before it, which switched B-frames off again: lag went
 0 → 1 → 0 about three times a second for the whole clip. Now, if the first packet after
-a start or seek has no time, every packet's DTS joins the calibration and every
-picture takes the offset, and any lag freezes it, as lag 2 alone did before.
-The clip shows 216 pictures (ARM 92% busy, like the MP4's 86%).
+a start or seek has no time, every packet's DTS joins the calibration and every picture
+takes the offset. Once a packet with a time shows the stream mixes the two (MPEG-4 with
+B-frames), the first pair's offset holds: later pairs grow when B-frames are skipped,
+and shrink after the DTS gap libxvid's packed B-frames leave behind the key (0, 4, 5, …;
+the host test `avi-xvid-mp3` then showed its flashes 120 ms late). Streams with no
+times at all (H.264 in AVI) calibrate as before. The clip shows 229 pictures (ARM 86%
+busy, like the MP4's).
 
 **Xvid IDCT on ARMv5TE (FFmpeg patch 0016).** MPEG-4 from Xvid, or any stream with the
 `XVID` tag (most AVIs), switches FFmpeg to the Xvid IDCT so that the picture does not drift
