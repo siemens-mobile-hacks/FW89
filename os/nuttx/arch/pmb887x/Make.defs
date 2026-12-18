@@ -15,7 +15,7 @@ FW89_DIR := $(TOPDIR)/../fw89
 # (hal/regs/pmb887x.h).
 INCLUDES += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/hal/regs
 INCLUDES += -I$(FW89_DIR)/bsp/lib/gen -I$(FW89_DIR)/platform/include
-INCLUDES += -I$(FW89_DIR)/siegsm/hal/include -I$(FW89_DIR)/siegsm/platform/include
+INCLUDES += -I$(FW89_DIR)/siegsm/include
 INCLUDES += -I$(FW89_DIR)/platform/power -I$(FW89_DIR)/siesexit/include
 # nshlib's internal headers, in the apps tree, for os/nuttx/adapters/shell.c (D100).
 ifeq ($(CONFIG_NSH_LIBRARY),y)
@@ -32,14 +32,14 @@ VPATH += $(FW89_SRC)/hal/src/dma
 VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad $(FW89_SRC)/hal/src/cfi
 VPATH += $(FW89_SRC)/hal/src/dsp $(FW89_SRC)/hal/src/pmic $(FW89_SRC)/hal/src/mmci
 VPATH += $(FW89_SRC)/hal/src/rtc $(FW89_SRC)/hal/src/adc $(FW89_SRC)/hal/src/w2182
-VPATH += $(FW89_SRC)/siegsm/hal/src/tpu $(FW89_SRC)/siegsm/hal/src/rf $(FW89_SRC)/siegsm/hal/src/afc
-VPATH += $(FW89_SRC)/siegsm/hal/src/sim $(FW89_SRC)/hal/src/jazelle $(FW89_SRC)/siegsm/platform/sim
+VPATH += $(FW89_SRC)/hal/src/tpu $(FW89_SRC)/hal/src/rf $(FW89_SRC)/hal/src/afc
+VPATH += $(FW89_SRC)/hal/src/sim $(FW89_SRC)/hal/src/jazelle $(FW89_SRC)/siegsm/platform/sim
 VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/platform/flashmap
 VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic $(FW89_SRC)/platform/sd
 VPATH += $(FW89_SRC)/platform/accessory $(FW89_SRC)/platform/audio
 VPATH += $(FW89_SRC)/platform/power $(FW89_SRC)/platform/rtc $(FW89_SRC)/platform/watchdog
 VPATH += $(FW89_SRC)/platform/cpu $(FW89_SRC)/platform/imei $(FW89_SRC)/platform/board
-VPATH += $(FW89_SRC)/platform/logs
+VPATH += $(FW89_SRC)/platform/logs $(FW89_SRC)/platform/gsm
 VPATH += $(FW89_SRC)/gen
 VPATH += $(FW89_SRC)/os/nuttx/adapters
 
@@ -107,8 +107,10 @@ HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_c
 HAL_CSRCS += tpu.c rf.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
 HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c dma.c
 CHIP_CSRCS += $(HAL_CSRCS)
-# The SIM card's protocol on hal/sim's line (platform/sim).
+# The SIM card's protocol on hal/sim's line (platform/sim), and SieGSM's port for it and for
+# layer 1 (platform/gsm, doc/siegsm-port.md).
 CHIP_CSRCS += card.c pps.c
+CHIP_CSRCS += siegsm_os.c siegsm_cpu.c siegsm_simhw.c siegsm_l1hw.c
 CHIP_CSRCS += display.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
 CHIP_CSRCS += s75_panels.c
 CHIP_CSRCS += sd.c sd_regs.c

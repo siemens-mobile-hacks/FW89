@@ -848,8 +848,9 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
 
   The full hashes are in the script and in `third_party/siegsm/third_party/osmocom/PROVENANCE`.
 - **Build:**
-  - `third_party/siegsm/third_party/osmocom/CMakeLists.txt` builds the stack, with the NuttX port in
-    `third_party/siegsm/third_party/osmocom/port/nuttx/`.
+  - `third_party/siegsm/third_party/osmocom/CMakeLists.txt` builds the stack, with its in-process glue in
+    `third_party/siegsm/third_party/osmocom/port/inproc/` and FW89's NuttX port in `os/nuttx/siegsm/`
+    (doc/siegsm-port.md).
   - `services/telephony` starts the app on `/data/telephony/both.cfg`; when the file is
     missing it writes a default one on the first start (`DEFAULT_CONFIG` in
     `services/telephony/src/telephony.c`: the SIM through layer 1, any network, GSM 900/1800/1900,
@@ -986,7 +987,7 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   one boot, one layer 1, one cell selection, GSM service and GPRS data at the same time. The
   mobile app owns the cell (search, camping, the system information, the reselections) and the
   circuit-switched side; the packet side is the modem app's code as it is (RLC/MAC, LLC, SNDCP,
-  GMM, SM and the GPRS radio resource FSM) with `third_party/siegsm/third_party/osmocom/port/nuttx/l23_gprs.c`
+  GMM, SM and the GPRS radio resource FSM) with `third_party/siegsm/third_party/osmocom/port/inproc/l23_gprs.c`
   between them, and one patch the build applies to its copies of `src/modem`
   (`third_party/siegsm/third_party/osmocom/patches/modem-gprs-in-mobile.patch`: the packet access keeps its own
   request reference and state instead of the mobile RR's, SI13 reaches RLC/MAC although the

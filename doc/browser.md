@@ -194,13 +194,14 @@ packet is 9), the low priority work queue the TUN driver transmits from, and
 BSD-3-Clause; nothing else the switch gates is selected, THIRD_PARTY.md). `NETDEV_LATEINIT`:
 the chip has no Ethernet driver for `arm_netinitialize()`. The DNS client's nameserver is
 `telephony.defconfig`'s until the PDP context is up: the modem app adds the DNS servers of
-the context's PCO when the TUN device comes up (`third_party/siegsm/third_party/osmocom/port/nuttx/l23_pdp.c`,
-which reads the PCO the SM's activate-accept carries; the built-in cell's resolver is
+the context's PCO when the TUN device comes up (`third_party/siegsm/third_party/osmocom/port/inproc/l23_pdp.c`,
+which reads the PCO the SM's activate-accept carries and hands the servers to
+`os/nuttx/siegsm/net.c` through SieGSM's `siegsm_net_dns_server()`; the built-in cell's resolver is
 10.0.2.3, `fw89 net status` lists it as `net: dns ADDRESS`). The same file caps SNDCP's uplink
 N201-U at 240 bytes for the built-in cell, which drops longer uplink LLC frames
 ([emu-gaps](emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md)).
 
-The modem app's TUN (`third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c`, D57) replaces the stubs that
+The modem app's TUN (`os/nuttx/siegsm/osmo_tun.c`, D57) replaces the stubs that
 `osmo_port.c` had: `osmo_tundev` is `/dev/net/tun` (`TUNSETIFF`, non-blocking, registered in
 layer23's select loop as an `osmo_fd` with a write queue, as libosmocore's `tun.c` does on
 Linux), `osmo_netdev` is the interface behind it (`SIOCSIFADDR`, `SIOCSIFNETMASK`,

@@ -26,8 +26,8 @@ The values are read every 480 ms (a SACCH multiframe) through the SDK (`fw89_cel
 `sdk/include/fw89/cell.h`): services/telephony's `telephony_cell()`
 (`services/telephony/src/cell.c`) joins what two layers know:
 
-- **layer23** (OsmocomBB's mobile app, in `third_party/siegsm/third_party/osmocom/port/nuttx`):
-  `osmo_l23_cell()` (`l23_cell.c`, `api/osmo_l23_cell.h`) reads the cell selection
+- **layer23** (OsmocomBB's mobile app, in `third_party/siegsm/third_party/osmocom/port/inproc`):
+  `osmo_l23_cell()` (`l23_cell.c`, `siegsm/l23/osmo_l23_cell.h`) reads the cell selection
   (`gsm322_cellsel`), the radio resource (`gsm48_rrlayer`) and the receive statistics the L1CTL
   callbacks keep (`rx_meas_stat`). Read only: nothing talks to the stack's thread.
 - **layer 1** (`third_party/siegsm/platform/gsm-l1`): the diagnostic getters `gsm_l1_rx_info()`

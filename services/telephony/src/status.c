@@ -21,15 +21,15 @@
 #include <unistd.h>
 
 #include <bus/bus.h>
-#include <osmo_l23_call.h>
-#include <osmo_l23_sim.h>
-#include <osmo_l23_status.h>
+#include <siegsm/l23/osmo_l23_call.h>
+#include <siegsm/l23/osmo_l23_sim.h>
+#include <siegsm/l23/osmo_l23_status.h>
 #include <platform/board.h>
-#include <platform/sim.h>
+#include <siegsm/sim.h>
 #include <telephony/telephony.h>
 
 #include <siegsm/l1.h>
-#include <siegsm/port.h>
+#include <siegsm/siegsm.h>
 #include "status.h"
 #include "sms_internal.h"
 #include "ussd_internal.h"
@@ -50,7 +50,8 @@ static struct bus *bus;
 static volatile bool radio_off;
 static volatile bool user_off;
 
-void siegsm_port_radio(bool on) {
+static void on_radio(void *ctx, bool on) {
+	(void)ctx;
 	radio_off = !on;
 }
 
@@ -78,7 +79,8 @@ int telephony_status(struct telephony_status *out) {
 	return 0;
 }
 
-void siegsm_port_pin_result(enum siegsm_pin_result result, uint8_t tries) {
+static void on_pin_result(void *ctx, enum siegsm_pin_result result, uint8_t tries) {
+	(void)ctx;
 	_Static_assert((int)SIEGSM_PIN_OK == TELEPHONY_PIN_OK &&
 	               (int)SIEGSM_PIN_WRONG == TELEPHONY_PIN_WRONG &&
 	               (int)SIEGSM_PIN_BLOCKED == TELEPHONY_PIN_BLOCKED, "PIN event codes");
@@ -88,6 +90,16 @@ void siegsm_port_pin_result(enum siegsm_pin_result result, uint8_t tries) {
 	if (bus)
 		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PIN, &r, sizeof(r));
 	printf("telephony: pin %s (%u tries)\n", names[result], tries);
+}
+
+int telephony_status_init(void) {
+	static const struct siegsm_config config = {
+		.api_version = SIEGSM_API_VERSION,
+		.radio = on_radio,
+		.pin_result = on_pin_result,
+	};
+
+	return siegsm_init(&config);
 }
 
 static void publish(const struct telephony_status *now) {

@@ -5,7 +5,7 @@
 #include <pthread.h>
 #include <string.h>
 
-#include <osmo_l23_ussd.h>
+#include <siegsm/l23/osmo_l23_ussd.h>
 #include <telephony/ussd.h>
 
 #include "status.h"
