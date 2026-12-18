@@ -138,6 +138,43 @@ static inline uint32_t blend(uint32_t a, uint32_t b, unsigned q) {
 	return q == 2 ? m : q == 1 ? avg(a, m) : avg(m, b);
 }
 
+/* Four pixels to p with one store-multiple on ARM: single stores to the frame each take a bus
+   cycle of their own (the D-cache allocates no line for a store), a burst takes a line's. */
+static inline void store4(uint32_t *p, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+#if defined(__arm__)
+	register uint32_t r4 __asm__("r4") = a;
+	register uint32_t r5 __asm__("r5") = b;
+	register uint32_t r6 __asm__("r6") = c;
+	register uint32_t r7 __asm__("r7") = d;
+	__asm__ volatile("stmia %0, {%1, %2, %3, %4}"
+	                 :
+	                 : "r"(p), "r"(r4), "r"(r5), "r"(r6), "r"(r7)
+	                 : "memory");
+#else
+	p[0] = a;
+	p[1] = b;
+	p[2] = c;
+	p[3] = d;
+#endif
+}
+
+/* One destination pixel across from in, a row of the MIDlet's pixels. */
+static inline uint32_t across(const uint32_t *in, unsigned m) {
+	const uint32_t *p = in + (m >> 2);
+	return m & 3 ? blend(p[0], p[1], m & 3) : p[0];
+}
+
+/* Two rows blended down, (4 - Q) : Q, into out: Q a constant in each loop, n pixels. */
+#define BLEND_DOWN(Q, out, a, b, n)                                                          \
+	do {                                                                                     \
+		int i_ = 0;                                                                          \
+		for (; i_ + 4 <= (n); i_ += 4)                                                       \
+			store4((out) + i_, blend((a)[i_], (b)[i_], Q), blend((a)[i_ + 1], (b)[i_ + 1], Q), \
+			        blend((a)[i_ + 2], (b)[i_ + 2], Q), blend((a)[i_ + 3], (b)[i_ + 3], Q));   \
+		for (; i_ < (n); i_++)                                                               \
+			(out)[i_] = blend((a)[i_], (b)[i_], Q);                                          \
+	} while (0)
+
 /* Source row sy scaled across destination columns c0..c1-1, in one of the two rows. */
 static const uint32_t *scaled_row(const int *src, int stride, int sy, int c0, int c1) {
 	int slot = row_of[0] == sy ? 0 : row_of[1] == sy ? 1 : -1;
@@ -147,11 +184,12 @@ static const uint32_t *scaled_row(const int *src, int stride, int sy, int c0, in
 	row_of[slot] = sy;
 	const uint32_t *in = (const uint32_t *)src + (size_t)sy * (size_t)stride;
 	uint32_t *out = rows[slot];
-	for (int c = c0; c < c1; c++) {
-		unsigned m = map_x[c], q = m & 3;
-		const uint32_t *p = in + (m >> 2);
-		out[c] = q ? blend(p[0], p[1], q) : p[0];
-	}
+	int c = c0;
+	for (; c + 4 <= c1; c += 4)
+		store4(out + c, across(in, map_x[c]), across(in, map_x[c + 1]), across(in, map_x[c + 2]),
+		        across(in, map_x[c + 3]));
+	for (; c < c1; c++)
+		out[c] = across(in, map_x[c]);
 	return out;
 }
 
@@ -176,13 +214,12 @@ static void put_scaled(const int *src, int stride, int x0, int y0, int x1, int y
 			continue;
 		}
 		const uint32_t *b = scaled_row(src, stride, sy + 1, c0, c1);
-		if (q == 2) {
-			for (int c = c0; c < c1; c++)
-				out[c] = avg(a[c], b[c]);
-		} else {
-			for (int c = c0; c < c1; c++)
-				out[c] = blend(a[c], b[c], q);
-		}
+		if (q == 1)
+			BLEND_DOWN(1, out + c0, a + c0, b + c0, c1 - c0);
+		else if (q == 2)
+			BLEND_DOWN(2, out + c0, a + c0, b + c0, c1 - c0);
+		else
+			BLEND_DOWN(3, out + c0, a + c0, b + c0, c1 - c0);
 	}
 	dst[0] = dst_x + c0;
 	dst[1] = dst_y + r0;

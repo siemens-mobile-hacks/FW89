@@ -935,13 +935,26 @@ is their blend in quarters (byte averages, no multiplications). Whole factors ar
 copies. A row is scaled across once into one of two cached rows, and the screen's rows are
 copies or blends of those.
 
-**Cost (EL71 emulator, V-Rally's menu redrawn whole at 176x208, 10 s, `gfx-stats`):** a write
-of the window takes 0.58 ms unscaled and 9.5 ms scaled to 240x284 (12.1 ms with the first
-version's 8-bit weights and multiplications); the game ran at 16.6 against 14.2 frames a
-second. The DIF send of the whole screen (13.4 ms) is the bus's and is the same for any full
-screen. Hardware is two to three times slower than the emulator, so a scaled full-frame
-game pays about 20-30 ms a frame there: "Whole steps only" or "Off" is the option for a game
-that is too slow scaled.
+**Cost (EL71 emulator, V-Rally's menu redrawn whole at 176x208 and scaled to 240x284, 10 s
+windows of `gfx-stats`, `java_write` per write):**
+
+| | default timing | memory timing |
+|---|---:|---:|
+| unscaled ("Off") | 0.58 ms | 1.9 ms |
+| first version (8-bit weights, multiplications) | 12.1 ms | |
+| quarters, single stores | 9.5 ms | 21.4 ms |
+| quarters, four pixels a store-multiple | 8.2 ms | 17.9 ms |
+
+The screen's rows are written four pixels at a time with one `stm` (`store4`): the ARM926's
+D-cache allocates no line for a store, so single stores to the frame each take a bus cycle of
+their own, and in the emulator's memory model, fitted to the phone, about 19 CPU cycles each
+against 3.6 a word in a burst. Tried and rejected: blending two of the game's rows down first
+and then across (24.7 ms: scaling across, the dearer pass, then runs for every screen row
+instead of every game row); eight pixels through a block on the stack and `memcpy` (22.3 ms).
+The DIF send of the whole screen (13.4 ms) is the bus's and is the same for any full screen.
+Hardware is two to three times slower than the emulator, so a scaled full-frame game pays
+about 20 ms a frame there: "Whole steps only" or "Off" is the option for a game that is too
+slow scaled.
 
 **Corpus (base sample, EL71, round 3 as the reference):** the scan finds 87 of the 231 jars
 that never ask for the size. 54 of them are centred now (53 working): 23 at 176x208, 14 at
