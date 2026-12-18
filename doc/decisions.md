@@ -1816,6 +1816,30 @@ littlefs:*
 **Owner amendment, 2026-12-13.** For fragmented memory after video, try a 2 MiB MIDlet
 heap only if all capacities from 6 through 3 MiB fail. Keep the 1.5 MiB native reserve.
 This changes the launch minimum only. See [Java heap sizing](java.md#midlet-heap-after-video-playback).
+*Owner, 2026-12-17 (proposed for Java on the S66, 8 MiB; accepted on condition of a
+measurement):* on the SGOLD phones the native reserve is 1 MiB and 1.5 MiB (the stock S66's
+1500 KiB) is tried after 2 MiB; the S66 RAM boot, 3.1 MiB free, gets 2 MiB, the flash image
+3 MiB. The condition: cap the heap at the stock's 1500 KiB if a heavy MIDlet's peak native use
+came within 25 % of the reserve. Measured: at most 180 KB (Rayman Raving Rabbits; 1.0 MB free
+after the VM starts on the RAM boot, 1.18 MB on the flash image), so the sizing stays
+([java.md](java.md#midlet-heap-on-the-s66)).
+*Owner, 2026-12-17: Java's folders.* Games go into `Java/<Game name>/` (the `.jar` and `.jad`),
+on the phone (`/data/Java`) and on the card (`/card/Java`); FW89 makes only `Java`, never the
+stock `Games` or `Applications`, and still reads the stock layouts (SGOLD2: `Games/<Name>`,
+`Applications/<Name>`; SGOLD: `Java/jam/Games`, `Java/jam/Applications`), names matched
+ignoring case. FW89's own Java files (record stores, options, developer switches) leave the
+user's folder for `/data/fw89var/java` (D113; first `/data/apps/java`); *owner: no migration* from
+`/data/java`, as no image has been released. Files installs a jar into
+`Java/<MIDlet-Name>/`. Details: [java.md](java.md), "Where to put games".
+*Owner, 2026-12-17: Java's system properties*, on a static scan of 5,776 MIDlets.
+`microedition.platform` stays `FW89 (phoneME CLDC HotSpot)` and never changes once shipped
+(Mobipocket Reader binds its books' DRM to it); a suite gets the phone's own
+`SIE-<model>/<version>` by its "Phone name" option or a `FW89-Platform: siemens` property,
+in the manner of `FW89-Keys`. `com.siemens.OSVersion` answers every suite with the phone's
+newest stock version (null stopped MicroReader and Slovarik at start), and Bombus and its mods
+get the Siemens key set, as they switch to their Siemens profile once it has a value.
+`microedition.encoding` is `ISO8859_1` (the stock's, phoneME's fast path); `microedition.locale`
+stays `en-US`. Details and measurements: [java.md](java.md), "System properties".
 
 *2026-12-10, settling D67's open question (whether `/data` takes sieffs by default):*
 
@@ -1871,7 +1895,7 @@ firmware's room rule, W6).
   SDRAM in a RAM boot. `JAVA_MIDP_JAR` is `/rom/midp20.jar`. A RAM boot copies nothing
   (`services/init/src/ram_java.c` is gone), and `fw89.py flash` no longer adds the jar to the
   data image, which leaves an erased region erased again (`nor_data.py`'s overhead step).
-  javad makes `/data/java/rms` when a MIDlet starts. Console: `rom: /rom romfs, <k> KiB`,
+  javad makes `/data/apps/java/rms` when a MIDlet starts. Console: `rom: /rom romfs, <k> KiB`,
   `fw89_main: midp <k> KiB in /rom`.
 - **A MIDlet's heap** is probed from 6 MiB down to 3 MiB with 1.5 MiB kept free beside it for
   the VM and the running services (with 512 KiB a 6 MiB heap on the S75 starved the GSM stack,
@@ -2095,6 +2119,10 @@ facts: [java-siemens-keys.md](java-siemens-keys.md).
 ## D74. Java screen size: a game centred at its own size, the rest black
 
 *Owner, 2026-12-11: a screen-size policy (centred, scaled or full screen), documented.*
+*Amended 2026-12-17 (owner): "For games that require smaller screens, can we stretch them to
+full screen (or close) on 240x320", per game, fit with the aspect kept by default.* The window
+of a canvas smaller than the screen is now scaled up (the "Scaling" item below); "Rejected:
+scaling" is withdrawn.
 *Amended 2026-12-11 (owner): "Yes, center the games."* This replaces the first answer
 (the whole screen, every game drawn from the top left, nothing moved or scaled; centring left
 open because a game's size was not known). Details: [java.md](java.md), "Screen size".
@@ -2108,7 +2136,7 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   `getHeight()` of a canvas (the jar scan below).
 - **Decision: a canvas is shown in a window of the screen, centred, the rest black.** Each
   suite has a "Centre on screen" option (Java, Options on the list; kept per suite in
-  `/data/java/options`, `fw89_java_options_set`, SDK 0.15):
+  `/data/apps/java/options`, `fw89_java_options_set`, SDK 0.15):
   - **Automatic** (the default). A suite that never asks a canvas for its size is centred at
     the size its drawing shows. javad's jar scan (`keyscan.c`, beside D73's key codes) looks
     for method references to `getWidth()I` or `getHeight()I` on `Displayable`, `Canvas`,
@@ -2141,8 +2169,7 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   132x176 game with its menu open spans 150x182); the first frame whatever it shows (a splash
   centred on the game's screen is smaller than the screen); a guessed size for suites that ask
   (they were told 240x320; 38 of them draw small anyway, which is what the option is for);
-  scaling (176x208 to 240x320 is not an integer factor, and every frame would cost a copy in
-  an interpreted VM); the stock normal-mode size (games that ask would get less room). A
+  the stock normal-mode size (games that ask would get less room). A
   per-suite `FW89-Screen` or Nokia's `Nokia-MIDlet-Original-Display-Size` attribute: no jar of
   the corpus has one.
 - **Corpus.** On the EL71 (base sample, against round 3), 54 of the 87 suites that never
@@ -2151,6 +2178,24 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   the S75 (its 50 jars) the 43 that worked still work, and one 101x80 game is centred.
 - **Fixed on the way:** `Display`'s flush passed offset 0 for every region, so a partial
   repaint showed the buffer's top-left pixels at its place.
+- **Scaling (2026-12-17).** A canvas window smaller than the screen is shown larger, per suite
+  ("Scale to screen", `scale=` in the options file, `fw89_java_options.scale`, SDK 0.44):
+  **Fit** (the default) as large as the screen holds with the aspect kept, by whole factors
+  when they reach the screen's edge, else by any factor, and not at all for less than a quarter
+  larger (a 128x128 game on 132x176); **Smooth**, Fit's size through an area filter (a screen
+  pixel that straddles two of the game's is their blend in quarters, the others are copies);
+  **Whole steps only** (sharp, black borders); **Fill the screen** (aspect not kept); **Off**
+  (D74 as before). *Owner, 2026-12-17:* Fit stays the default but takes the cheap resize,
+  the nearest pixel repeated with no blending, so that games are not slowed; the blended
+  filter is the separate, non-default Smooth. Fill and Whole steps use nearest pixels too. The canvas keeps its size: `getWidth()`, `getHeight()`, the clip and a
+  `GameCanvas`' buffer are the game's, only what the screen shows grows, so no game sees a
+  difference. javad scales while it writes a flush into the screen-sized frame
+  (`services/java/src/frame.c`), only the destination pixels over the region flushed; the UI
+  and the direct DIF send are unchanged. Rejected: scaling in the UI's LVGL path (it would
+  give up the direct DIF send, D88); bilinear filtering with full weights (12.1 ms against
+  9.5 ms a 240x284 frame in the emulator, and it blurs every edge); the DIF or a DMA scaler
+  (none known on the PMB887x). Cost (V-Rally, 176x208 to 240x284, EL71 emulator, a write):
+  Fit 2.2 ms, Smooth 8.2 ms, Off 0.57 ms ([java.md](java.md), "Scaling").
 
 ## D75. MIDI: the DSP's own synth with the stock bank, the bank never committed
 
@@ -2626,7 +2671,7 @@ anywhere in free memory, and Jazelle kept as a probe until the phone's results a
   a frame whose monitor block the interpreter walked to the end of memory (a phone crash);
   the cause in the compiler was not found. An arraycopy at a constant position is compiled
   with `add_imm()` (patch 0012).
-- **A way back per phone:** `/data/java/nojit` turns the compiler off for the next runs.
+- **A way back per phone:** `/data/apps/java/nojit` turns the compiler off for the next runs.
 - **A MIDlet's heap needs one block; its reserve needs only free memory**
   (`java_midp_heap_bytes()`): a long-lived block allocated during a run must not shrink the
   next MIDlet's heap.
@@ -2694,7 +2739,7 @@ ahead; confirmed by the owner on 2026-12-12.
   The VM's tick clears JE so that its thread leaves Jazelle and sees the tick at the next
   branch; the slice loop sets it again. One Jazelle user, CP14 untouched by NuttX: the
   configuration stays valid across thread switches, + 0x410 answers if not.
-- **Off by default:** `/data/java/jazelle` turns it on for the next runs, `/data/java/nojazelle`
+- **Off by default:** `/data/apps/java/jazelle` turns it on for the next runs, `/data/apps/java/nojazelle`
   off whatever else; `fw89 java jazelle on|off|status` on the debug console. The default
   changes only after the owner's phone results (tmp/NEXT-java-jazelle2.txt in the task's
   worktree): the experiments (`fw89 java jazelle tests|scan|preempt|selftest`) and bench.jar
@@ -3625,6 +3670,8 @@ MP3 speed or fidelity. See [THIRD_PARTY.md](../THIRD_PARTY.md) for Helix terms.
 
 *2026-12-17, after the EL71 overvoltage event; accepted and implemented the same day (owner),
 emulator-tested on the EL71, S75 and S68. Supersedes D99. Not yet bench-checked on hardware.*
+*Amended 2026-12-18 by D121's amendment: the level shown rises while charging; the gauge is as
+below.*
 
 The stock's L and H are the lowest and highest battery samples of a 700 ms AMC cycle, and when
 it samples depends on its mode: once per paging block when camped, every frame while layer 1
@@ -4010,3 +4057,187 @@ until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
   stock makes it impossible; each such exception is listed with its reason in
   [sgold-parity.md](sgold-parity.md);
 - new work lands on both families together, or records why one family waits.
+
+## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time
+
+*Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
+not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
+owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
+synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
+*Owner, 2026-12-18: remove the FM synth entirely; SGOLD images are always built with the
+Siemens bank.* (branch fw89-s66-midi-nofm) *Owner, 2026-12-18: keep the run-time NOR copy
+removed; "I want any checks in the phone's flash gone": RAM-boot images bundle the bank, route
+and DSP stream too.* (branch fw89-s66-midi-noflash)
+
+- **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
+  synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
+  download (command 33, one chunk per request). Its bank, a 0xD0E-word table and 0x1575 words of
+  waves, is stored verbatim and is the same in every SGOLD stock checked (103 dumps).
+- **Decision: drive the DSP synth the stock's way.** `lib/midi` writes the 0602's records
+  (`MIDI_BANK_0602`), `platform/dsp/sgold_midi.c` follows the stock's start, download, frame
+  and stop sequences, and `out_sgold.c` gives the player the `midi_*` ops, so MIDI files and
+  Java's MIDI behave as on SGOLD2 (doc/audiod.md "MIDI"). In the emulator FW89's records for
+  "Siemens mobile.mid" were the stock's, all 756, each within one 5 ms slot; at the stock's gain
+  the capture's level was within 0.1 dB and its long-term spectrum the stock's (correlation
+  1.000, every band within 0.1 dB).
+- **The bank is bundled, never committed**: `tools/sgold/audio.py` adds it to the S66 resources
+  it already embeds from `FW89_AUDIO_S66`/`FW89_FULLFLASH_S66` (SHA-256 checked, erased in the
+  test controls like the other parts).
+- **The bank is required at build time; the FM synth is gone.** `tools/sgold/audio.py` refuses
+  to write the S66 resources header without a fullflash, so `tools/fw89.py build --board
+  sgold-132x176` (with or without `--ram`) fails, naming `FW89_FULLFLASH_S66`, rather than make
+  an image without the bank; the route and DSP stream are always embedded with it. Nothing reads
+  audio data from the phone's flash at run time: the flash image's run-time NOR copy for
+  bank-less builds and the RAM boot's reads of the stock's route, stream and bank (and the
+  bank's SHA-256 check there) are gone. A RAM boot's storage gate (`sgold_resources_ready`) now
+  checks the payload's own route and stream, as the flash image's does. `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
+  `lib/midi`'s ARM FM synth (`pcm.c`), the `midi-arm` decoder and the player's ARM-synth track
+  are removed: no other output used them (SGOLD2's `out_dsp.c` has had the `midi_*` ops since
+  D75 and never reached them). An output without the `midi_*` ops has no MIDI (open fails with
+  `-ENOTSUP`). Host
+  builds and tests need no bank: `test/host/audio`'s fake output carries a fake table.
+- **Beeps and tones over the synth** become notes on a 17th synth channel (`midi_player_tones`),
+  on SGOLD2 too, which dropped them before.
+- **CPU**, ARM busy time from the emulator's CGU trace of the idle waits, "Siemens mobile.mid",
+  10 s while it plays (the idle Files screen before it in brackets):
+
+  | Synth | 104 MHz cap | 26 MHz cap |
+  | --- | ---: | ---: |
+  | DSP synth (this) | 2.0 % (0.3 %) | 6.9 % (9.1 %) |
+  | ARM FM synth (removed) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
+
+- **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
+  audiod's digital gain (command 28's first word), the stock's ringtone volume path was not
+  traced; MIDI during a call is not handled specially (the 0602 path has no XRAM claim check).
+
+## D119. SieGSM is a portable stack with a link-time port; FW89 implements it in platform/gsm and os/nuttx/siegsm
+
+*Owner, 2026-12-18: SieGSM must be usable by other firmwares, built differently from FW89; a
+clean API, FW89- and NuttX-specific code moved into FW89. Merged with the recommendations
+below accepted.*
+
+- **API 1.0** (`third_party/siegsm/doc/api.md`): `siegsm/siegsm.h` (version, `struct
+  siegsm_config` of callbacks, `siegsm_init()` refusing another major version), public headers
+  for layer 1, SIM, SMS, STK, CBCH, USSD and `siegsm/l23/`; the firmware supplies
+  `siegsm/port/` (`os.h`, `log.h`, `l1hw.h`, `simhw.h`, `net.h`) as plain functions resolved at
+  link time. `OSMO_PORT=inproc`, `SIEGSM_OSMO_PORT_DIR`, `SIEGSM_DEBUG`, `SIEGSM_RECEIVE_ONLY`.
+- **FW89's side:** the TPU, RF, AFC and SIM drivers in `hal/`; the port in
+  `platform/gsm/siegsm_*.c`; the NuttX/Osmocom glue in `os/nuttx/siegsm/` (lint allows NuttX
+  includes only under `os/`). See [siegsm-port.md](siegsm-port.md).
+- **Independence is checked:** SieGSM's `tools/check_independent.sh` builds and runs its tests
+  with every FW89/NuttX header replaced by `#error`.
+- **Accepted recommendations** (api.md §10): Q1 threaded in 1.0, `siegsm_step()` in 1.1;
+  Q2 `osmo_l23_*` names kept until 2.0; Q3 libosmocore's tun API kept until 2.0; Q4 layer 1
+  stays in SieGSM, drivers in the firmware; Q5 `test/emu` stays in SieGSM until the branches
+  editing it land, then moves to FW89; Q6 the `telephony:` report lines stay in 1.0; Q7 the DSP
+  reset hook is shaped once the DSP hang-recovery work reports (a minor version).
+## D120. The S66 and S65 charge as their stock does; a supply that charges nothing keeps the alerts
+
+*2026-12-18, the fw89-s66-charge branch; owner decision S3 of 2026-12-17. Numbered after
+main's D117 and D118.*
+
+**Context:** FW89 never charged on the S66, the owner's phone. The S66 stock's charging, traced in
+Ghidra and in the emulator with its charger ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md)),
+is the EL71's battery process with another regulator, another pulse length and a pause that ends
+the charge; its PMIC writes are the S75's single write; the PMB8875 has PM_INT on its own VIC line.
+Separately, `policy_sample()` treated every supply that wasn't a fault as powering the phone, so a
+PC's USB port or a paused charger turned off the low and empty alerts and the switch-off.
+
+**Decision:**
+- **One machine, two forms.** charge.c keeps the EL71's states, window, deadline, guard and
+  corrections; `CHARGE_FORM_S66` swaps in the S66's start, regulator paths, pulse timing and the
+  pause's end (facts 11, 13–15). The pulse length is board data (`charge_pulse_ms`: S66 100 ms,
+  S65 102 ms) from `R65_CHARGE`, which `tools/re/stock_charging.py --check` holds to every SGOLD
+  dump.
+- **Enabled on the S66 and S65 only** (`R65_CHARGE_ENABLED`). The other twelve SGOLD stocks run the
+  same code with the same numbers, but FW89's PMIC access, GPIO 44 and temperature path haven't run
+  on them; their supply stays "unsupported" (inhibited) until each is checked.
+- **The temperature comes from the stock's table, embedded at build time** (`tools/sgold/ntc.py`,
+  from `FW89_FULLFLASH_S66`, SHA-256 checked): FW89's image overwrites the stock's copy. An image
+  built without it never charges.
+- **SGOLD powerd's supervision is its own file** (`src/sgold_charge.c`) with a copy of powerd.c's
+  sampler, not a shared module: powerd.c is being changed on fw89-var and other branches, and the
+  SGOLD powerd has no gauge, alerts or charge-only mode yet.
+- **S3:** `inhibited` counts as no charger for the gauge, the alerts and the switch-off on every
+  phone (`GAUGE_FAULT`, `charging` false), as a fault already did.
+- **Kept from D98:** the guard in every state (the stock's runs only in state 1), stale readings
+  pause, a refused write is a fault, USB is refused.
+
+**Alternatives:**
+- A separate S66 state machine: rejected; the states and safety checks are the same code, and a
+  second copy would drift.
+- Enabling every SGOLD board from the extractor's data: rejected until each phone's PMIC access
+  runs once in the emulator or on hardware.
+- Reading the NTC table from the stock region as the EL71 does: the S66's image has no stock
+  region that keeps it.
+- The pause through WAIT with the restart condition (`hold`) instead of a new state: same
+  behaviour (H < 4000 to start again), no new state for the UI.
+- Pulses starting in the on phase (FW89's tick) instead of the stock's off phase: kept; the first
+  period differs by one pulse, the timing after it is the stock's.
+
+**Not done:** the S66's own AMC ring (FW89 uses the EL71's slots), charge-only mode, the low and
+empty alerts on SGOLD powerd, the S66's USB.
+
+## D121. Charging with the radio on regulates on an in-pulse L; an in-pulse limit on every phone
+
+*2026-12-18, the fw89-s66-charge branch, after the E71 tester's log of the same day; not yet
+bench-checked. Amends D107.*
+
+**Context:** On an E71 (hwid 413, build ab50356e) charging with GSM on, the duty rose
+20 → 40 → 60 → 80 → 94 in 20 s while H rose 3957 → 4273 mV, and the PMIC switched the phone off
+(`Overvoltage_VBATT` at the next start). D107 samples densely in every mode, so FW89's L is a
+rested sample even with layer 1 running, where the stock converts once per paging block and its L
+at a high duty is mostly a sample in a pulse
+([hw/charging-overvoltage.md](hw/charging-overvoltage.md)). The EL71 stock reads nothing in a pulse
+apart from the cap at 95 with H ≥ 4100 (fact 37); the S66 stock lowers the duty 5 a check with H
+above 4280 (A0AA69BC, [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md)).
+
+**Decision:**
+- with layer 1 running (`telephony_radio_on()`), the check's L is the cycle's lowest sample taken
+  in a pulse, when the cycle has one: the stock's camped L at the duties where it matters, until
+  the paging-block schedule of D107 is done. It ends charges earlier (as the stock does camped);
+- on both forms an in-pulse limit after the regulator: H above 4250 mV (the stock's guard level)
+  stops the duty rising, above 4280 lowers it 5 a check (the S66 stock's rule), above 4350 by
+  H − 4280, at least 20. A duty at 20 or below is "full", as the stock's own end; the charge starts
+  again by the usual restart. Each check it acts on logs `powerd: charge peak limit=hold|back-off|hard
+  high=… duty a>b` on the console and in the charge log;
+- a new AMC rate starts a new cycle, so the first slow cycle after "full" holds no sample from
+  the last pulses (the E71 log showed high=4342 at code 0 for 30 s after full).
+
+**Alternatives:** a duty cap while the radio is on (the stock has none); stopping on the PMIC's
+battery-overvoltage event (D107 keeps the stock's "log only"); the limit on H alone without the
+in-pulse L (it would not have acted before 4273 mV in this log, and the trip came in the next
+5 s).
+
+**Consequences:** with the radio on FW89 charges more slowly near the top and may stop at a lower
+voltage, then restart; in charge-only mode nothing changes below 4250 mV in a pulse. The PMIC's
+VBATT overvoltage threshold is not known (the D1094 documentation FW89 has names the bit only);
+FW89 has seen 4426 mV in a pulse without a trip and trips with in-pulse peaks it may not sample.
+
+**Amendment (owner, 2026-12-18): the level shown rises while charging; reporting only.** Amends
+D107's gauge rules for what the user sees, on SGOLD2 and SGOLD alike (D117). The stock's gauge
+holds the plug-in level until "full" (hw/battery.md facts 40–45); on the E71 that showed 68 % for
+25 minutes of charging. The owner asked for a rising level, "but this should be a reporting-only
+change".
+- **What changes:** only the level shown: `percent` in the battery status and events (status
+  bar, charging screen, `powerd: battery … percent=`). `capacity=`, the gauge's state, the
+  alerts and the switch-off (they read the gauge's level), the regulation, "full", the restart and
+  the charge log are unchanged.
+- **The estimate** (`services/powerd/src/display.c`): with a supply that charges, from the
+  plug-in level it rises toward a target, at most 2 % a minute at duty 100 (scaled by the duty;
+  about 1.2 C on a 1000 mAh pack, above what the chargers deliver, so the evidence, not the rate,
+  decides). The target is the curve's level of L − 200 mV (L, the rested sample, sat 224 mV above
+  the resting voltage at the E71's plug-in), and on the pulsed path below the cap of 95 the duty's
+  taper, 90 at the cap to 99 at duty 20 (the stock's own "full"): the duty falls as the battery
+  takes less current, which is the constant-voltage phase. It never falls while plugged, stays at
+  99 or below until "full", and is 100 at "full". A supply that charges nothing (inhibited, a
+  fault) shows the gauge.
+- **Unplugged:** never rising; the estimate is held while the voltage's own level is at least as
+  high, never below the gauge, so no level above the battery's real one.
+- **Alternatives:** coulomb counting from duty × time (FW89 can't measure the code-5 current,
+  which is the charger's and the pack's), the curve of L alone (98 % within minutes in pulses,
+  the old D99 jump), raising the gauge's capacity (changes the alerts and the stock's state).
+- **With it, fixed:** a charger plugged or unplugged no longer resets the gauge (powerd called
+  `gauge_reset()` on every charger change, so the capacity started again from the voltage: the
+  E71's `capacity=100` at unplug after 25 minutes at 68 %, from the 4150 mV just after charging);
+  the gauge keeps its capacity across the plug as the stock does (facts 42, 44).

@@ -90,10 +90,13 @@ def check_ram_clock(log, trace):
                 ('F45000AC', '2000C102'), ('F45000AC', '2000C122'),
                 ('F45000AC', '2000E122'), ('F4400044', '000000F1'),
                 ('F0000040', '00000E06'), ('F0000040', '00000A06')]
-    settings = [('F45000AC', value) for value in ('2000F122', '2000F322', '2000F122', '2000E122')]
+    # The bridge's CLKI (CLK32K_EN, bit 24): the display's bridge reset, then the card init
+    # (doc/hw/sgold-s66-card.md facts 39-40). It stays on through the speed settings.
+    clk32 = [('F45000AC', '2100E122')] * 2
+    settings = [('F45000AC', value) for value in ('2100F122', '2100F322', '2100F122', '2100E122')]
     enter = [('F45000A4', '22000812'), ('F45000A0', '00030505'), ('F45000A8', '00420002')]
     leave = [('F45000A8', '00220002'), ('F45000A0', '00030101'), ('F45000A4', '22000012')]
-    require([(a, v) for a, v, _ in bus] == expected + enter + leave + settings and
+    require([(a, v) for a, v, _ in bus] == expected + clk32 + enter + leave + settings and
             all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
             f'unexpected S66 clock path: {bus}')
 
@@ -312,7 +315,9 @@ def exercise(name, flash, ram=None):
         check_ram_clock(log, trace)
         require(writes[-1:] == ['0E: 14'] and writes.count('0E: 14') == 1,
                 f'expected one final POWER request: {writes[-4:]}')
-        check_s66_ram_light(trace.replace('[PMIC] WRITE[1] 0E: 14', ''))
+        # The MIDlet's MIDI powers the audio codec (PMIC 0x42-0x5C); only light registers count.
+        light = re.sub(r'.*\[PMIC\] WRITE\[1\] (?!0[7C]|1[234])[0-9A-F]{2}: .*\n?', '', trace)
+        check_s66_ram_light(light)
     else:
         require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
         # The stock's path (doc/hw/backlight.md facts 3, 8): master, VBOOST_EN, both sinks.

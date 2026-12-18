@@ -41,6 +41,12 @@ bool hal_s66_bridge_begin(void);
 void hal_s66_bridge_end(void);
 bool hal_s66_bridge_read(uint16_t addr, uint16_t *value);
 bool hal_s66_bridge_write(uint16_t addr, uint16_t value);
+/*
+ * The PMB's 32 kHz output, the bridge's CLKI and the reference of its PLL
+ * (doc/hw/sgold-s66-card.md facts 38-41): GPIO61 as ALT1 and CGU_CON2.CLK32K_EN. Stays on once
+ * set. *con2 and *pin get CGU_CON2 and GPIO61's configuration afterwards.
+ */
+void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin);
 #ifdef FW89_S66_RAM_LIGHT
 bool hal_s66_light_armed(void);
 #endif
@@ -55,8 +61,16 @@ bool hal_sk65_init(void);
 bool hal_sk65_read(uint8_t events[16]);
 bool hal_sk65_ru(void);
 
-/* S66 D1094xx mono path only, doc/hw/pmic-stock-writes.md. */
+/* The D1094's charger registers through the S66's polled transfer (hal/src/pmic/sgold_pmic.c,
+ * doc/hw/sgold-s66-charging.md): read 0x00-0x04 and 0x10; write IRQ_MASK_1 = 0x0A, IRQ_MASK_2 =
+ * 0x40 and CHARGE_CONTROL with bits 0, 1, 2, 4, 5 and 7 only (never bit 3). False for anything else or a failed
+ * transfer. */
+bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read);
+
+/* S66 D1094xx mono path only, doc/hw/pmic-stock-writes.md. The DAC runs in the 16 kHz family
+ * (PCM), or the 32 kHz one with khz32 (the DSP synth, doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
 bool hal_s66_speaker(bool on);
+bool hal_s66_speaker_rate(bool on, bool khz32);
 /* The stock's key click on the PMIC's click generator (S66, S65); false elsewhere or on a bus
  * error. */
 bool hal_sgold_key_click(void);

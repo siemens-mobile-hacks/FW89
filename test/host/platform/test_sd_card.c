@@ -373,8 +373,45 @@ static void test_paged_buffers(void) {
 	CHECK_INT(sd_read_quiet(1000, buf, 1), 0);
 }
 
+/* The S75 owner's silent card loss: every step now logs, and the event wakes storaged. */
+static void test_lost(void) {
+	struct sd_info info;
+
+	probe_ok(&SDHC, &info);
+	/* One silent read: retried, logged, the data still right. */
+	fc_log_text[0] = 0;
+	sd_inject_silence(1);
+	check_reads(5000, 2);
+	CHECK(strstr(fc_log_text, "sd: read 5000+2 failed") != NULL);
+	CHECK(!sd_take_lost());
+	/* A read, then three CMD13s unanswered: lost, logged, an event. */
+	fc_log_text[0] = 0;
+	sd_inject_silence(4);
+	CHECK_INT(sd_read(6000, buf, 1), -ENODEV);
+	CHECK(strstr(fc_log_text, "sd: card stopped answering after read 6000+1") != NULL);
+	CHECK_INT(sd_read(6000, buf, 1), -ENODEV);
+	CHECK(sd_wait_event(0));
+	CHECK(sd_take_lost());
+	CHECK(!sd_take_lost());
+	/* It answers again: a probe brings it back. */
+	CHECK_INT(sd_probe(), 0);
+	check_reads(6000, 1);
+	/* Error lines are limited: 30 retried reads give at most 8 lines (and a count later). */
+	fc_log_text[0] = 0;
+	for (unsigned int i = 0; i < 30; i++) {
+		sd_inject_silence(1);
+		CHECK_INT(sd_read(7000, buf, 1), 0);
+	}
+	unsigned int lines = 0;
+	for (const char *p = fc_log_text; (p = strstr(p, "sd: ")) != NULL; p++)
+		lines++;
+	CHECK(lines <= 8);
+	sd_inject_silence(0);
+}
+
 int main(void) {
 	CHECK_INT(sd_init(), 0);
+	test_lost();
 	test_sd();
 	test_sd_clock();
 	test_paged_buffers();

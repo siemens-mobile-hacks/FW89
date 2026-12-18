@@ -16,7 +16,12 @@
 
 #include <fw89/ui.h>
 
-#define FW89_JAVA_DIR      "/data/java" /* the jars (with a .jad beside them: doc/java.md) */
+/* Where games go (doc/java-games.md): a folder FW89_JAVA_FOLDER, ignoring case, on the phone
+   (FW89_JAVA_DIR, made at boot when missing) and on the card, holding a folder per game with
+   its .jar and .jad ("Java/Chess/Chess.jar"). Java's list also reads a jar right in it, and the
+   stock firmware's folders. A jar that fw89_java_run() runs by name is in FW89_JAVA_DIR. */
+#define FW89_JAVA_FOLDER   "Java"
+#define FW89_JAVA_DIR      "/data/" FW89_JAVA_FOLDER
 #define FW89_JAVA_NAME_MAX 39          /* bytes of a jar's name (without NUL) */
 #define FW89_JAVA_MAIN_MAX 15          /* bytes of a main class's name (without NUL) */
 #define FW89_JAVA_PATH_MAX 255         /* bytes of a jar's absolute path (without NUL) */
@@ -96,16 +101,38 @@ enum fw89_java_centre {
 	FW89_JAVA_CENTRE_OFF,      /* the whole screen, drawn from the top left */
 };
 
+/* How a canvas smaller than the screen is shown (doc/java.md "Scaling", SDK 0.44). The canvas
+   keeps its size (getWidth, getHeight); only what the screen shows grows. */
+enum fw89_java_scale {
+	FW89_JAVA_SCALE_FIT = 0, /* as large as the screen holds, its aspect kept, each screen pixel
+	                            the game's nearest (as fast as unscaled); not for less than a
+	                            quarter larger */
+	FW89_JAVA_SCALE_SMOOTH,  /* FIT's size, blended where a screen pixel straddles two of the
+	                            game's: smoother, dearer */
+	FW89_JAVA_SCALE_INTEGER, /* by the largest whole factor that fits, pixels kept sharp */
+	FW89_JAVA_SCALE_FILL,    /* the whole screen, its aspect not kept, nearest pixels */
+	FW89_JAVA_SCALE_OFF,     /* its own size, centred */
+};
+
+/* The microedition.platform a suite reads (doc/java.md "System properties", SDK 0.44). */
+enum fw89_java_platform {
+	FW89_JAVA_PLATFORM_AUTO = 0, /* the suite's FW89-Platform property (siemens), else FW89 */
+	FW89_JAVA_PLATFORM_FW89,     /* "FW89 (phoneME CLDC HotSpot)" */
+	FW89_JAVA_PLATFORM_SIEMENS,  /* the phone's own, "SIE-EL71/45" */
+};
+
 struct fw89_java_options {
-	uint8_t centre;  /* enum fw89_java_centre */
-	uint16_t w, h;   /* the canvas of FW89_JAVA_CENTRE_ON: 132 x 176 unless set */
+	uint8_t centre;   /* enum fw89_java_centre */
+	uint16_t w, h;    /* the canvas of FW89_JAVA_CENTRE_ON: 132 x 176 unless set */
+	uint8_t scale;    /* enum fw89_java_scale (SDK 0.44) */
+	uint8_t platform; /* enum fw89_java_platform (SDK 0.44) */
 };
 
 /*
- * A suite's options, kept per suite in /data/java and read when it starts: jar is its name or
- * path, with ".jar" or without (the file name counts, as for its record stores). get gives
- * the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176) when none were set. 0, or -EINVAL (a bad name
- * or value), or the error of the save.
+ * A suite's options, kept per suite in FW89's own Java files (/data/fw89var/java) and read when it
+ * starts: jar is its name or path, with ".jar" or without (the file name counts, as for its
+ * record stores). get gives the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176,
+ * FW89_JAVA_SCALE_FIT, FW89_JAVA_PLATFORM_AUTO) when none were set. 0, or -EINVAL (a bad name or value), or the error of the save.
  */
 int fw89_java_options_get(const char *jar, struct fw89_java_options *out);
 int fw89_java_options_set(const char *jar, const struct fw89_java_options *options);

@@ -5,8 +5,7 @@ add_executable(test_sms_store test_sms_store.c "${FW89_ROOT}/services/telephony/
 	"${FW89_ROOT}/lib/safefile/src/safefile.c" "${SIEGSM}/src/sms.c")
 target_include_directories(test_sms_store PRIVATE "${FW89_ROOT}/services/telephony/include"
 	"${FW89_ROOT}/services/telephony/src" "${FW89_ROOT}/lib/bus/include"
-	"${FW89_ROOT}/lib/safefile/include" "${SIEGSM}/include"
-	"${SIEGSM}/third_party/osmocom/port/nuttx/api")
+	"${FW89_ROOT}/lib/safefile/include" "${SIEGSM}/include")
 target_compile_definitions(test_sms_store PRIVATE SMS_DIR="sms-test" SMS_SYSTEM="system" _POSIX_C_SOURCE=200809L)
 target_compile_options(test_sms_store PRIVATE -g -Wall -Wextra -Wpedantic -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
@@ -17,7 +16,7 @@ add_test(NAME telephony.sms_store COMMAND test_sms_store)
 add_executable(test_fw89_ussd test_ussd.c "${FW89_ROOT}/services/telephony/src/ussd.c")
 target_include_directories(test_fw89_ussd PRIVATE "${FW89_ROOT}/services/telephony/include"
 	"${FW89_ROOT}/services/telephony/src" "${FW89_ROOT}/lib/bus/include"
-	"${SIEGSM}/third_party/osmocom/port/nuttx/api")
+	"${SIEGSM}/include")
 target_compile_definitions(test_fw89_ussd PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(test_fw89_ussd PRIVATE -g -Wall -Wextra -Wpedantic -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)

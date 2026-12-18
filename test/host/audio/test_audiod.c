@@ -984,6 +984,20 @@ static void test_player_midi(void) {
 	CHECK_INT(player_wait_idle(p, 20000), 0);
 	CHECK(fo.midi_starts == 1 && fo.midi_records == 0); /* the second note started before 300 ms */
 
+	/* A beep over the synth is the synth's: notes on its tone channel, no PCM start. Four loops
+	 * (2 s) in real time; the beep comes during the first. */
+	fo.realtime = true;
+	opt.play = true;
+	opt.loops = 4;
+	fo.midi_records = fo.midi_starts = fo.midi_stops = 0;
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
+	nanosleep(&(struct timespec){0, 100 * 1000 * 1000L}, NULL);
+	CHECK_INT(player_beep(p, AUDIOD_BEEP_CONFIRM), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	CHECK(fo.midi_starts == 1 && fo.midi_records >= 4 * 3 + 2);
+	CHECK_INT(fo.starts, 0);
+	fo.realtime = false;
+
 	/* PCM after MIDI uses the PCM output again. */
 	CHECK_INT(player_open(p, 0, wpath("short.wav"), 0, true), 0);
 	CHECK_INT(player_wait_idle(p, 20000), 0);
@@ -1023,9 +1037,8 @@ static void test_player_midi(void) {
 	fakeout_free(&fo);
 }
 
-/* An output without a DSP synth (the SGOLD speaker): MIDI data plays through lib/midi's ARM
- * synth as PCM, looped, seekable and with its level, and the track ends by itself. */
-static void test_player_midi_arm(void) {
+/* An output without a DSP synth has no MIDI: data and files fail to open, nothing starts. */
+static void test_player_no_synth(void) {
 	struct player_out_ops ops = fakeout_ops;
 	struct player_config pc = {0};
 	struct fakeout fo;
@@ -1048,45 +1061,21 @@ static void test_player_midi_arm(void) {
 	memset(&ev, 0, sizeof(ev));
 	pthread_mutex_init(&ev.mu, NULL);
 	CHECK_INT(player_create(&pc, &p), 0);
-	player_set_volume(p, AUDIOD_VOLUME_MAX);
 
-	struct player_midi opt = {.play = true, .loops = 2, .level = 100};
+	struct player_midi opt = {.play = true, .loops = 1, .level = 100};
 
-	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), -ENOTSUP);
+	int e = find_event(&ev, AUDIOD_EVT_ERROR, 0);
+
+	CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_MIDI);
+	unsigned int before = ev.n;
+
+	CHECK(player_open(p, 0, wpath("two.mid"), 0, true) != 0 ||
+	        find_event(&ev, AUDIOD_EVT_ERROR, before) >= 0);
 	CHECK_INT(player_wait_idle(p, 20000), 0);
 	player_status(p, &st);
-	CHECK(st.state == AUDIOD_STOPPED && st.format == TAGS_FMT_MIDI && st.duration_ms == 500);
-	CHECK(fo.starts == 1 && fo.midi_starts == 0 && fo.bank_calls == 0);
-	int t = find_event(&ev, AUDIOD_EVT_TRACK, 0), e = find_event(&ev, AUDIOD_EVT_END, 0);
-
-	CHECK(t >= 0 && e > t && ev.m[t].u.track.format == TAGS_FMT_MIDI);
-	int16_t *out;
-	size_t n = fakeout_take(&fo, &out), loud = 0;
-	unsigned int rate = fo.rate;
-
-	/* Two plays of 500 ms and the release tails, stereo. */
-	CHECK(rate >= 8000 && n >= (size_t)rate * 2 && n <= (size_t)rate * 2 * 3);
-	for (size_t i = 0; i < n; i += 2) {
-		CHECK(out[i] == out[i + 1]);
-		if (out[i] > 1000 || out[i] < -1000)
-			loud++;
-	}
-	CHECK(loud > (size_t)rate / 2);
-	free(out);
-
-	/* Paused, sought, its level changed, played to the end. */
-	opt.play = false;
-	opt.loops = 1;
-	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
-	CHECK_INT(player_seek(p, 300), 0);
-	player_status(p, &st);
-	CHECK(st.state == AUDIOD_PAUSED && st.position_ms == 300);
-	CHECK_INT(player_midi_level(p, 50), 0);
-	CHECK_INT(player_play(p), 0);
-	CHECK_INT(player_wait_idle(p, 20000), 0);
-	player_status(p, &st);
-	CHECK(st.state == AUDIOD_STOPPED && st.position_ms >= 500);
-	CHECK_INT(player_open_midi(p, (const uint8_t *)"MThd", 4, &opt), -EINVAL);
+	CHECK(st.state == AUDIOD_STOPPED);
+	CHECK(fo.starts == 0 && fo.midi_starts == 0 && fo.bank_calls == 0);
 	player_destroy(p);
 	fakeout_free(&fo);
 }
@@ -1672,7 +1661,7 @@ int main(int argc, char **argv) {
 	test_player_gapless();
 	test_player_events();
 	test_player_midi();
-	test_player_midi_arm();
+	test_player_no_synth();
 	test_player_realtime();
 	test_service();
 	return check_result("test_audiod");

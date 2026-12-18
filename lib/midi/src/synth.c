@@ -3,6 +3,10 @@
  * MIDI events to the DSP synth's records (doc/hw/dsp-midi.md facts 7-15): voice allocation,
  * zones, pitch and level. The records are queued in groups (a melodic note-on is a key-on and
  * its pitch, which stay in one lane) and taken out one lane per 5 ms slot.
+ *
+ * The SGOLD 0602 synth (MIDI_BANK_0602, doc/hw/sgold-s66-dsp.md "Stock MIDI") takes the same
+ * bank layout with a 0x600-word index, 40 voices and records of its own: an 8-word key-on that
+ * carries the pitch, no pan, and a different bend computation.
  */
 #include <string.h>
 
@@ -21,6 +25,22 @@
 static const uint16_t fnum_table[13] = {
         345, 365, 387, 410, 435, 460, 488, 517, 547, 580, 615, 651, 690};
 
+static bool is_0602(const struct midi_synth *s) {
+	return s->bank.kind == MIDI_BANK_0602;
+}
+
+static unsigned int n_voices(const struct midi_synth *s) {
+	return is_0602(s) ? MIDI_VOICES_0602 : MIDI_VOICES;
+}
+
+static size_t index_words(const struct midi_synth *s) {
+	return is_0602(s) ? MIDI_BANK_INDEX_0602 : MIDI_BANK_INDEX;
+}
+
+uint16_t midi_lane_empty(const struct midi_bank *bank) {
+	return bank->kind == MIDI_BANK_0602 ? MIDI_LANE_EMPTY_0602 : MIDI_LANE_EMPTY;
+}
+
 /* 0 below 2, else floor(2.71 * sqrt(x) + 1.18): FW89's fit of the level curve (fact 10). */
 static const uint8_t level_curve[128] = {0, 0, 5, 5, 6, 7, 7, 8, 8, 9, 9, 10, 10, 10, 11, 11, 12,
         12, 12, 12, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 16, 16, 16, 16, 16, 17, 17, 17, 17, 18,
@@ -34,22 +54,25 @@ static uint16_t zword(const struct midi_synth *s, uint16_t zone, unsigned int i)
 }
 
 static uint16_t index_word(const struct midi_synth *s, size_t i) {
-	return i < MIDI_BANK_INDEX && i < s->bank.words ? s->bank.table[i] : 0;
+	return i < index_words(s) && i < s->bank.words ? s->bank.table[i] : 0;
 }
 
 static bool zone_ok(const struct midi_synth *s, uint16_t zone) {
-	return zone >= MIDI_BANK_INDEX && zone + MIDI_ZONE_WORDS <= s->bank.words;
+	return zone >= index_words(s) && zone + MIDI_ZONE_WORDS <= s->bank.words;
 }
 
 static unsigned int zone_type(const struct midi_synth *s, uint16_t zone) {
 	return zword(s, zone, 1) >> 13;
 }
 
-/* The melodic zone for program and key (fact 13), 0 if there's none. */
+/* The melodic zone for program and key (fact 13), 0 if there's none. The 0602's stock searches
+ * all six slots (S66 A13B050C). */
 static uint16_t melodic_zone(const struct midi_synth *s, unsigned int program, unsigned int key) {
 	uint16_t zone = 0;
+	const unsigned int slots = is_0602(s) ? 6 : ZONE_SLOTS;
+	const unsigned int threshold = is_0602(s) ? MIDI_ALT_THRESHOLD_0602 : MIDI_ALT_THRESHOLD;
 
-	for (unsigned int i = 0; i < ZONE_SLOTS; i++) {
+	for (unsigned int i = 0; i < slots; i++) {
 		uint16_t z = index_word(s, program * 6 + i);
 
 		if (!zone_ok(s, z))
@@ -64,7 +87,7 @@ static uint16_t melodic_zone(const struct midi_synth *s, unsigned int program, u
 	uint16_t z2 = zword(s, zone, 2), z6 = zword(s, zone, 6);
 
 	if ((type == 2 || type == 3) &&
-	        ((z6 & 7u) | ((z2 >> 1) & 0x78u)) >= MIDI_ALT_THRESHOLD) {
+	        ((z6 & 7u) | ((z2 >> 1) & 0x78u)) >= threshold) {
 		uint16_t alt = index_word(s, program * 6 + ALT_SLOT);
 
 		if (zone_ok(s, alt))
@@ -81,9 +104,12 @@ static uint16_t drum_zone(const struct midi_synth *s, unsigned int key) {
 	return zone_ok(s, z) ? z : 0;
 }
 
-/* Keys that cut each other share a voice (fact 14). */
-static uint8_t drum_group(uint8_t key) {
+/* Keys that cut each other share a voice (fact 14; the 0602's stock adds the whistles 71/72,
+ * S66 A13B09EC). */
+static uint8_t drum_group(const struct midi_synth *s, uint8_t key) {
 	switch (key) {
+		case 72:
+			return is_0602(s) ? 71 : key;
 		case 44:
 		case 46:
 			return 42;
@@ -169,7 +195,7 @@ void midi_synth_lane(struct midi_synth *s, uint16_t lane[MIDI_LANE_WORDS]) {
 	if (pos)
 		lane[last] |= 0x8000u;
 	else
-		lane[0] = MIDI_LANE_EMPTY;
+		lane[0] = midi_lane_empty(&s->bank);
 }
 
 void midi_voices_off_frame(uint16_t frame[MIDI_FRAME_WORDS]) {
@@ -217,8 +243,55 @@ static void pitch(const struct midi_synth *s, const struct midi_voice *v, uint8_
 	*fnum = (uint16_t)(fnum_table[k] + ((fnum_table[k + 1] - fnum_table[k]) * frac + 128) / 256);
 }
 
+/* round(1000 * 2^(m / 1000)) for m in 0-999: e^x by its series in Q30, x = m ln 2 / 1000. */
+static uint32_t pow2_milli(uint32_t m) {
+	const uint64_t one = 1ull << 30, ln2 = 744261118ull; /* ln 2 in Q30 */
+	uint64_t x = ln2 * m / 1000, term = one, sum = one;
+
+	for (unsigned int n = 1; n < 12 && term; n++) {
+		term = term * x / one / n;
+		sum += term;
+	}
+	return (uint32_t)((sum * 1000 + one / 2) >> 30);
+}
+
+/* The 0602 stock's bend (S66 A13B03A8): the ratio in thousandths, then the octave folded until
+ * fnum lies between the table's ends. The key-on itself carries the unbent pitch. */
+static void pitch_0602(const struct midi_synth *s, const struct midi_voice *v, uint8_t key,
+        uint16_t *fnum, uint16_t *oct) {
+	const struct midi_channel *c = &s->channels[v->ch];
+	int32_t bend = v->drum ? 0 : (int32_t)c->bend - 8192;
+	uint32_t f = fnum_table[key % 12], o = key < 12 ? 0 : key / 12u - 1;
+
+	if (bend == 0) {
+		*fnum = (uint16_t)f;
+		*oct = (uint16_t)o;
+		return;
+	}
+	uint32_t x = (uint32_t)(bend < 0 ? -bend : bend) * 1000u;
+	uint32_t cents = (c->range * ((x + 0x1000u) >> 13) + 6) / 12; /* thousandths of an octave */
+	uint32_t ratio = (1u << (cents / 1000 > 20 ? 20 : cents / 1000)) * pow2_milli(cents % 1000);
+	uint64_t u;
+
+	if (bend < 0) {
+		u = (uint64_t)f * 1000000u / ratio;
+		for (; u < fnum_table[0] * 1000u; u <<= 1)
+			if (o)
+				o--;
+	} else {
+		u = (uint64_t)ratio * f;
+		for (; u > fnum_table[12] * 1000u; u = (u + 1) >> 1)
+			if (o < 7)
+				o++;
+	}
+	*fnum = (uint16_t)((u + 500) / 1000);
+	*oct = (uint16_t)o;
+}
+
 static uint16_t mod_word(const struct midi_synth *s, const struct midi_voice *v) {
 	uint16_t m = s->channels[v->ch].mod;
+	/* The 0602's stock keeps the whole byte, 0xFF (off) included (S66 A13B0350). */
+	uint16_t low = is_0602(s) ? m : (m & 7u);
 
 	switch (zone_type(s, v->zone)) {
 		case 1:
@@ -226,14 +299,34 @@ static uint16_t mod_word(const struct midi_synth *s, const struct midi_voice *v)
 		case 3:
 			return m;
 		default:
-			return (uint16_t)((m & 7u) << 4 | zword(s, v->zone, 6) >> 13);
+			return (uint16_t)(low << 4 | zword(s, v->zone, 6) >> 13);
 	}
+}
+
+static unsigned int voice_index(const struct midi_synth *s, const struct midi_voice *v) {
+	return (unsigned int)(v - s->voices);
+}
+
+/* 0602 sub-commands: (voice << 2) | 1 under an operation in bits 15-10 (S66 A13B075C etc.). */
+static uint16_t op_0602(const struct midi_synth *s, const struct midi_voice *v, uint16_t op) {
+	return (uint16_t)(op | (voice_index(s, v) & 0x3Fu) << 2 | 1u);
 }
 
 static void pitch_words(const struct midi_synth *s, const struct midi_voice *v, unsigned int n,
         uint16_t w[4]) {
 	uint16_t fnum, oct, z2 = zword(s, v->zone, 2);
 
+	if (is_0602(s)) {
+		/* Word 7 is the next zone's first: the stock reads it too (S66 A13B05A8). */
+		uint16_t z1 = zword(s, v->zone, 1), z7 = zword(s, v->zone, 7);
+
+		pitch_0602(s, v, v->play, &fnum, &oct);
+		w[0] = op_0602(s, v, 0x3400u);
+		w[1] = (uint16_t)(fnum << 6 | (oct & 0xFu) << 2 | (z1 >> 4 & 3u));
+		w[2] = (uint16_t)((z2 & 0xF0u) | z2 >> 12 | (z7 >> 4 & 0xF00u) | (z7 & 0xF0u) << 8);
+		w[3] = mod_word(s, v);
+		return;
+	}
 	pitch(s, v, v->key, &fnum, &oct);
 	w[0] = (uint16_t)(0x1800u | n);
 	w[1] = (uint16_t)(fnum << 6 | (oct & 0xFu) << 2);
@@ -241,8 +334,25 @@ static void pitch_words(const struct midi_synth *s, const struct midi_voice *v, 
 	w[3] = mod_word(s, v);
 }
 
-static unsigned int voice_index(const struct midi_synth *s, const struct midi_voice *v) {
-	return (unsigned int)(v - s->voices);
+/* The 0602 key-on: the zone's words 1-6, its level and the unbent pitch of the key it plays.
+ * A note started under a bend gets a pitch record as well (the stock leaves it unbent until the
+ * next bend). */
+static void key_on_0602(struct midi_synth *s, struct midi_voice *v) {
+	uint16_t w[12], fnum = fnum_table[v->play % 12], oct = v->play < 12 ? 0 : v->play / 12u - 1;
+
+	w[0] = op_0602(s, v, 0x1400u);
+	w[1] = (uint16_t)(zword(s, v->zone, 1) | (level(s, v) << 8 & 0x1F00u));
+	w[2] = (uint16_t)(fnum << 6 | (oct << 2 & 0x3Cu));
+	for (unsigned int i = 2; i <= 6; i++)
+		w[i + 1] = zword(s, v->zone, i);
+	/* The stock turns the channel's modulation off at each key-on (S66 A13B075C). */
+	s->channels[v->ch].mod = MOD_START;
+	if (v->drum || s->channels[v->ch].bend == 8192) {
+		push(s, w, 8, 0);
+		return;
+	}
+	pitch_words(s, v, voice_index(s, v), &w[8]);
+	push(s, w, 12, 8);
 }
 
 static void key_on(struct midi_synth *s, struct midi_voice *v, uint8_t play_key) {
@@ -250,6 +360,11 @@ static void key_on(struct midi_synth *s, struct midi_voice *v, uint8_t play_key)
 	uint16_t z1 = zword(s, v->zone, 1), z2 = zword(s, v->zone, 2), fnum, oct, w[13];
 	unsigned int type = z1 >> 13;
 
+	v->play = play_key;
+	if (is_0602(s)) {
+		key_on_0602(s, v);
+		return;
+	}
 	pitch(s, v, play_key, &fnum, &oct);
 	w[0] = (uint16_t)(0x0800u | (z1 & 0xFu) << 7 | n);
 	w[1] = (uint16_t)(level(s, v) << 8 | (z1 & 0xE000u) |
@@ -267,24 +382,39 @@ static void key_on(struct midi_synth *s, struct midi_voice *v, uint8_t play_key)
 	push(s, w, 13, 9);
 }
 
-static void key_off(struct midi_synth *s, struct midi_voice *v) {
-	uint16_t w = (uint16_t)voice_index(s, v);
-
-	push(s, &w, 1, 0);
+static void release(struct midi_synth *s, struct midi_voice *v) {
 	v->on = false;
 	v->held = false;
 	v->stamp = ++s->clock;
 }
 
+static void key_off(struct midi_synth *s, struct midi_voice *v) {
+	uint16_t w = is_0602(s) ? op_0602(s, v, 0x0400u) : (uint16_t)voice_index(s, v);
+
+	/* The 0602's drums take no key-off: the voice is only freed (S66 A13B0D60). */
+	if (!(is_0602(s) && v->drum))
+		push(s, &w, 1, 0);
+	release(s, v);
+}
+
+static void damp_record(struct midi_synth *s, struct midi_voice *v) {
+	uint16_t w = is_0602(s) ? op_0602(s, v, 0x4400u) : (uint16_t)(0x2000u | voice_index(s, v));
+
+	push(s, &w, 1, 0);
+}
+
 static void volume_record(struct midi_synth *s, struct midi_voice *v) {
 	uint16_t z1 = zword(s, v->zone, 1);
-	uint16_t w[2] = {(uint16_t)(0x1000u | voice_index(s, v)),
-	        (uint16_t)(level(s, v) << 8 | (z1 & 0xE000u) | 1u)};
+	uint16_t w[2] = {is_0602(s) ? op_0602(s, v, 0x2400u) : (uint16_t)(0x1000u | voice_index(s, v)),
+	        (uint16_t)((level(s, v) & 0x1Fu) << 8 | (z1 & 0xE000u) | 1u)};
 
 	push(s, w, 2, 0);
 }
 
 static void pan_record(struct midi_synth *s, struct midi_voice *v) {
+	/* The 0602 synth is mono: its stock ignores CC10. */
+	if (is_0602(s))
+		return;
 	uint16_t w[2] = {(uint16_t)(0x2800u | voice_index(s, v)),
 	        (uint16_t)((zword(s, v->zone, 1) >> 13) << 8 | voice_pan(s, v))};
 
@@ -298,16 +428,26 @@ static void pitch_record(struct midi_synth *s, struct midi_voice *v) {
 	push(s, w, 4, 0);
 }
 
+/* The 0602's All Sound Off: a key-on at level 0, then the voice is free (S66 A13B1434, CC120). */
+static void silence_0602(struct midi_synth *s, struct midi_voice *v) {
+	uint8_t vel = v->vel;
+
+	v->vel = 0;
+	key_on(s, v, v->play);
+	v->vel = vel;
+	release(s, v);
+}
+
 /* The voice that last played the channel's key, else the one free longest, else the one keyed on
  * first. */
 static struct midi_voice *allocate(struct midi_synth *s, uint8_t ch, uint8_t key, bool drum) {
 	struct midi_voice *free_v = NULL, *busy = NULL;
 
-	for (unsigned int i = 0; i < MIDI_VOICES; i++) {
+	for (unsigned int i = 0; i < n_voices(s); i++) {
 		struct midi_voice *v = &s->voices[i];
 
 		if (v->used && v->ch == ch && v->drum == drum &&
-		        (drum ? drum_group(v->key) == drum_group(key) : v->key == key))
+		        (drum ? drum_group(s, v->key) == drum_group(s, key) : v->key == key))
 			return v;
 		if (!v->on && (!free_v || v->stamp < free_v->stamp))
 			free_v = v;
@@ -318,10 +458,10 @@ static struct midi_voice *allocate(struct midi_synth *s, uint8_t ch, uint8_t key
 }
 
 static void note_off(struct midi_synth *s, uint8_t ch, uint8_t key) {
-	for (unsigned int i = 0; i < MIDI_VOICES; i++) {
+	for (unsigned int i = 0; i < n_voices(s); i++) {
 		struct midi_voice *v = &s->voices[i];
 
-		if (v->on && !v->drum && v->ch == ch && v->key == key) {
+		if (v->on && v->ch == ch && v->key == key) {
 			if (s->channels[ch].sustain)
 				v->held = true;
 			else
@@ -338,7 +478,7 @@ static void note_on(struct midi_synth *s, uint8_t ch, uint8_t key, uint8_t vel) 
 	if (!zone)
 		return;
 	if (c->drum)
-		play_key = zword(s, zone, 0) & 0x7Fu;
+		play_key = zword(s, zone, 0) & (is_0602(s) ? 0xFFu : 0x7Fu);
 	struct midi_voice *v = allocate(s, ch, key, c->drum);
 
 	v->ch = ch;
@@ -349,8 +489,9 @@ static void note_on(struct midi_synth *s, uint8_t ch, uint8_t key, uint8_t vel) 
 	v->used = true;
 	v->held = false;
 	v->stamp = ++s->clock;
-	/* Drums are one-shots: no key-off, so the voice counts as free at once. */
-	v->on = !c->drum;
+	/* Drums are one-shots: no key-off. On the 0801 the voice counts as free at once; the 0602's
+	 * stock frees it at the note-off. */
+	v->on = !c->drum || is_0602(s);
 	key_on(s, v, play_key);
 }
 
@@ -374,7 +515,7 @@ typedef void (*voice_fn)(struct midi_synth *s, struct midi_voice *v);
 static void each_voice(struct midi_synth *s, uint8_t ch, bool melodic_only, voice_fn fn) {
 	if (s->silent)
 		return;
-	for (unsigned int i = 0; i < MIDI_VOICES; i++) {
+	for (unsigned int i = 0; i < n_voices(s); i++) {
 		struct midi_voice *v = &s->voices[i];
 
 		if (v->on && v->ch == ch && !(melodic_only && v->drum))
@@ -382,9 +523,12 @@ static void each_voice(struct midi_synth *s, uint8_t ch, bool melodic_only, voic
 	}
 }
 
-/* Below 26 the modulation is off, as at the start (MOD_START). */
-static uint8_t mod_level(uint8_t value) {
-	return value < 26 ? MOD_START : value < 51 ? 1 : value < 76 ? 2 : value < 101 ? 3 : 4;
+/* Below 26 the modulation is off, as at the start (MOD_START); the 0602's stock sends level 0
+ * instead (S66 A13B11E0). */
+static uint8_t mod_level(const struct midi_synth *s, uint8_t value) {
+	if (value < 26)
+		return is_0602(s) ? 0 : MOD_START;
+	return value < 51 ? 1 : value < 76 ? 2 : value < 101 ? 3 : 4;
 }
 
 static void controller(struct midi_synth *s, uint8_t ch, uint8_t cc, uint8_t value) {
@@ -397,7 +541,7 @@ static void controller(struct midi_synth *s, uint8_t ch, uint8_t cc, uint8_t val
 				c->drum = value == 120;
 			break;
 		case 1: {
-			uint8_t m = mod_level(value);
+			uint8_t m = mod_level(s, value);
 
 			/* The stock sends no update when the modulation goes off. */
 			if (m != c->mod) {
@@ -430,21 +574,18 @@ static void controller(struct midi_synth *s, uint8_t ch, uint8_t cc, uint8_t val
 		case 64:
 			c->sustain = value >= 64;
 			if (!c->sustain) {
-				for (unsigned int i = 0; i < MIDI_VOICES; i++)
+				for (unsigned int i = 0; i < n_voices(s); i++)
 					if (s->voices[i].held && s->voices[i].ch == ch)
 						key_off(s, &s->voices[i]);
 				break;
 			}
 			/* Damp records for the channel's idle voices, piano programs only (fact 15). */
 			if (!c->drum && c->program <= 8 && !s->silent)
-				for (unsigned int i = 0; i < MIDI_VOICES; i++) {
+				for (unsigned int i = 0; i < n_voices(s); i++) {
 					struct midi_voice *v = &s->voices[i];
 
-					if (!v->on && v->ch == ch) {
-						uint16_t w = (uint16_t)(0x2000u | i);
-
-						push(s, &w, 1, 0);
-					}
+					if (!v->on && v->ch == ch)
+						damp_record(s, v);
 				}
 			break;
 		case 98:
@@ -458,6 +599,8 @@ static void controller(struct midi_synth *s, uint8_t ch, uint8_t cc, uint8_t val
 			c->rpn_msb = value;
 			break;
 		case 120:
+			each_voice(s, ch, false, is_0602(s) ? silence_0602 : key_off);
+			break;
 		case 123:
 			each_voice(s, ch, false, key_off);
 			break;
@@ -466,6 +609,9 @@ static void controller(struct midi_synth *s, uint8_t ch, uint8_t cc, uint8_t val
 			c->bend = 8192;
 			c->mod = MOD_START;
 			c->rpn_msb = c->rpn_lsb = RPN_NONE;
+			/* The 0602's stock only resets: its records follow the next events. */
+			if (is_0602(s))
+				break;
 			each_voice(s, ch, false, volume_record);
 			each_voice(s, ch, true, pitch_record);
 			break;
@@ -506,20 +652,69 @@ void midi_synth_event(struct midi_synth *s, const struct midi_event *ev) {
 
 void midi_synth_set_master(struct midi_synth *s, uint8_t master) {
 	s->master = master > 127 ? 127 : master;
-	for (uint8_t ch = 0; ch < 16; ch++)
+	for (uint8_t ch = 0; ch <= MIDI_TONE_CHANNEL; ch++)
 		each_voice(s, ch, false, volume_record);
 }
 
 void midi_synth_notes_off(struct midi_synth *s) {
-	for (unsigned int i = 0; i < MIDI_VOICES; i++)
+	for (unsigned int i = 0; i < n_voices(s); i++)
 		if (s->voices[i].on)
 			key_off(s, &s->voices[i]);
 }
 
+/* The key nearest freq and the bend (range 2) that makes up the rest. Key k sounds at
+ * 440 · 2^((k - 69) / 12) Hz: compared in mHz with the semitone as 1000/12 thousandths of an
+ * octave, then the remainder in cents from the ratio (1731 cents per unit of ln, near 1). */
+static void tone_pitch(unsigned int freq, uint8_t *key, uint16_t *bend) {
+	uint64_t want = (uint64_t)freq * 1000;
+	uint64_t best_hz = 0;
+	unsigned int best = 0;
+
+	for (unsigned int k = 0; k < 128; k++) {
+		int semis = (int)k - 69;
+		int oct = semis >= 0 ? semis / 12 : -((-semis + 11) / 12);
+		unsigned int part = (unsigned int)(semis - oct * 12);
+		uint64_t hz = 440ull * pow2_milli((part * 1000 + 6) / 12);
+
+		hz = oct >= 0 ? hz << oct : hz >> -oct;
+		if (k == 0 || (hz > want ? hz - want : want - hz) < (best_hz > want ? best_hz - want :
+		                                                                  want - best_hz)) {
+			best = k;
+			best_hz = hz;
+		}
+	}
+	int32_t cents = (int32_t)(((int64_t)want - (int64_t)best_hz) * 1731 / (int64_t)best_hz);
+
+	if (cents > 100)
+		cents = 100;
+	if (cents < -100)
+		cents = -100;
+	*key = (uint8_t)best;
+	*bend = (uint16_t)(8192 + cents * 8192 / 200);
+}
+
+void midi_synth_tone(struct midi_synth *s, unsigned int freq, uint8_t velocity) {
+	struct midi_channel *c = &s->channels[MIDI_TONE_CHANNEL];
+
+	if (s->tone_key != 0xFF) {
+		note_off(s, MIDI_TONE_CHANNEL, s->tone_key);
+		s->tone_key = 0xFF;
+	}
+	if (!freq || !velocity)
+		return;
+	uint8_t key;
+
+	tone_pitch(freq, &key, &c->bend);
+	note_on(s, MIDI_TONE_CHANNEL, key, velocity > 127 ? 127 : velocity);
+	s->tone_key = key;
+}
+
 void midi_synth_reset(struct midi_synth *s) {
 	memset(s->voices, 0, sizeof(s->voices));
-	for (unsigned int ch = 0; ch < 16; ch++)
+	for (unsigned int ch = 0; ch <= MIDI_TONE_CHANNEL; ch++)
 		channel_reset(&s->channels[ch], ch);
+	s->channels[MIDI_TONE_CHANNEL].program = MIDI_TONE_PROGRAM;
+	s->tone_key = 0xFF;
 	s->clock = 0;
 	s->silent = false;
 	s->head = s->tail = 0;

@@ -20,7 +20,7 @@
 #include <platform/gfxstats.h>
 #include <platform/logs.h>
 #include <platform/pmic.h>
-#include <platform/sim.h>
+#include <siegsm/sim.h>
 #if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
 #include <platform/sgold_storage.h>
 #endif

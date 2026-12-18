@@ -106,9 +106,9 @@ def main():
     keys = {role: QEMU_KEYS[k] for role, k in roles.items()}
     data = out / 'data'
     shutil.rmtree(data, ignore_errors=True)
-    (data / 'java').mkdir(parents=True)
+    (data / 'Java').mkdir(parents=True)
     for f in ('tick.jar', 'tick.jad'):
-        shutil.copyfile(ROOT / 'test/java' / f, data / 'java' / f)
+        shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
     flash = out / 'flash.bin'
     if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
             '--no-samples', '--out', flash]).returncode != 0:

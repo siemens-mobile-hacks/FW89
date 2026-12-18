@@ -32,17 +32,19 @@
 #include "tags/tags.h"
 
 #include "java/java.h"
+#include "inflate.h"
+#include "span.h"
 #include "java_internal.h"
 #include "keyscan.h"
 #include "jpeg.h"
 
 #define FW89_NATIVES(X) \
-	X(screenWidth, jint) X(screenHeight, jint) X(flushGame, jboolean) X(flush, void) X(window, void) \
+	X(screenWidth, jint) X(screenHeight, jint) X(flushGame, jboolean) X(flush, void) X(window, jboolean) \
 	X(getEvent, jint) \
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
 	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
-	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint) X(jpegDecode, jint) \
+	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint) X(jpegDecode, jint) X(siemensPlatform, void) \
 	FW89_MIDI_NATIVES(X) FW89_GFX_NATIVES(X)
 
 /* Drawing (gfx_kni.c, doc/java.md "Speed"). */
@@ -323,16 +325,19 @@ void Java_fw89_midp_Native_flush(void) {
 	KNI_GetParameterAsObject(1, arr);
 	len = KNI_GetArrayLength(arr);
 	rgb = len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
-	if (rgb && offset >= 0 && offset + (h - 1) * scan + w <= len)
-		java_frame_write(rgb, offset, scan, x, y, w, h);
+	if (rgb && java_rows_ok(offset, h, scan, w, len))
+		java_frame_write(rgb, len, offset, scan, x, y, w, h);
 	KNI_EndHandles();
 	bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
 }
 
-/* window(x, y, w, h): where flushes go on the screen (D74); the next flush shows it. */
-void Java_fw89_midp_Native_window(void) {
-	(void)java_frame_window(KNI_GetParameterAsInt(1), KNI_GetParameterAsInt(2),
-	        KNI_GetParameterAsInt(3), KNI_GetParameterAsInt(4));
+/* window(w, h, x, y, dw, dh, smooth): where flushes go on the screen and how large, and whether
+   scaling blends (D74, "Scaling" in doc/java.md); the next flush shows it. False when it does not fit or cannot be scaled. */
+jboolean Java_fw89_midp_Native_window(void) {
+	KNI_ReturnBoolean(java_frame_window(KNI_GetParameterAsInt(1), KNI_GetParameterAsInt(2),
+	                          KNI_GetParameterAsInt(3), KNI_GetParameterAsInt(4),
+	                          KNI_GetParameterAsInt(5), KNI_GetParameterAsInt(6),
+	                          KNI_GetParameterAsBoolean(7)) == 0);
 }
 
 /* Fills the int[] of parameter 1 with an event. */
@@ -448,7 +453,7 @@ jint Java_fw89_midp_Native_read(void) {
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(2, arr);
 	buf = byte_array(arr, &alen);
-	if (buf && off >= 0 && len >= 0 && off + len <= alen)
+	if (buf && java_span_ok(off, len, alen))
 		n = read(fd, buf + off, len);
 	KNI_EndHandles();
 	KNI_ReturnInt(n >= 0 ? (jint)n : -EINVAL);
@@ -464,7 +469,7 @@ jint Java_fw89_midp_Native_write(void) {
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(2, arr);
 	buf = byte_array(arr, &alen);
-	if (buf && off >= 0 && len >= 0 && off + len <= alen)
+	if (buf && java_span_ok(off, len, alen))
 		n = write(fd, buf + off, len);
 	KNI_EndHandles();
 	KNI_ReturnInt(n >= 0 ? (jint)n : -EINVAL);
@@ -629,6 +634,11 @@ jint Java_fw89_midp_Native_keyScan(void) {
 	KNI_ReturnInt(ret < 0 ? ret : java_keyscan(path));
 }
 
+void Java_fw89_midp_Native_siemensPlatform(void) {
+	java_siemens_platform();
+	KNI_ReturnVoid();
+}
+
 /* jpegDecode(data, off, len, pixels, size): size[0..1] is the width and height; with pixels
    null they are filled in, otherwise pixels gets size[0] * size[1] ARGB pixels. 0 or -1. */
 jint Java_fw89_midp_Native_jpegDecode(void) {
@@ -768,8 +778,10 @@ jint Java_fw89_midp_Native_midiPlay(void) {
 	/* audiod copies the bytes before it replies; a call that times out leaves this copy to it. */
 	if (!err && !owned) {
 		copy = malloc(n);
-		if (copy)
+		if (copy) {
 			memcpy(copy, data, n);
+			java_native_sample();
+		}
 		else
 			err = -ENOMEM;
 		owned = copy;

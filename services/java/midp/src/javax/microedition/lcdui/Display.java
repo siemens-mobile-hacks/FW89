@@ -18,9 +18,11 @@ import fw89.midp.Keys;
  * (callSerially) or change the current screen; the lock keeps paints and flushes whole.
  *
  * A canvas is drawn at the top left of the buffer in its own coordinates and shown in a
- * window of the screen (D74, fw89.midp.Centre): its size centred, or the whole screen. The
- * other screens (forms, lists, alerts) always have the whole screen. Keys carry no position,
- * so they need no offset; FW89's phones have no pointer (Canvas.hasPointerEvents()).
+ * window of the screen (D74, fw89.midp.Centre): its size centred, or the whole screen; a
+ * window smaller than the screen is shown scaled up as the suite's scaling says (javad scales
+ * every flush; the canvas keeps its size). The other screens (forms, lists, alerts) always
+ * have the whole screen, unscaled. Keys carry no position, so they need no offset; FW89's
+ * phones have no pointer (Canvas.hasPointerEvents()), so no position is ever mapped back.
  */
 public class Display {
 	public static final int COLOR_BACKGROUND = 0;
@@ -62,8 +64,16 @@ public class Display {
 	private int centring = Centre.OFF;
 	/* Centre.AUTO: the game's size its full frames showed, 0 before the first. */
 	private int gameW, gameH;
-	/* The window given to Native.window: where the buffer's top left goes, and its size. */
-	private int winX, winY, winW, winH;
+	/* The window given to Native.window: where the buffer's top left goes, the canvas's size
+	   and the size it is shown at. */
+	private int winX, winY, winW, winH, viewW, viewH;
+	/* How a window smaller than the screen is scaled (Centre.FIT ...); NONE until the suite's
+	   options say. */
+	private int scaling = Centre.NONE;
+	/* The scaling the window was placed with (-1: place it again at the next flush). */
+	private int placed = Centre.NONE;
+	/* The window was refused (no memory for scaling): this canvas size is shown unscaled. */
+	private int refusedW, refusedH;
 
 	public Display() {
 		sw = Native.screenWidth();
@@ -71,9 +81,19 @@ public class Display {
 		screen = new int[sw * sh];
 		dirtyRight = sw;
 		dirtyBottom = sh;
-		cw = winW = sw;
-		ch = winH = sh;
-		Native.window(0, 0, sw, sh);
+		cw = winW = viewW = sw;
+		ch = winH = viewH = sh;
+		Native.window(sw, sh, 0, 0, sw, sh, false);
+	}
+
+	/* How the suite's smaller canvases are scaled (Midp, from its options): Centre.FIT,
+	   SMOOTH, INTEGER, FILL or NONE. The next flush places the window again. */
+	public void scale(int mode) {
+		synchronized (lock) {
+			scaling = mode;
+			refusedW = refusedH = 0;
+			placed = -1;
+		}
 	}
 
 	/* How the suite's canvases are placed (Midp, before the MIDlet exists): Centre.AUTO for
@@ -449,7 +469,7 @@ public class Display {
 	   change still needs flushLocked to repaint the entire new window. */
 	public boolean flushGame(Image image, int x, int y, int w, int h) {
 		return !image.alpha && image.w == cw && image.h == ch &&
-		        windowWidth(true) == winW && windowHeight(true) == winH &&
+		        windowWidth(true) == winW && windowHeight(true) == winH && placed >= 0 &&
 		        Native.flushGame(image.px, screen, image.w, x, y, w, h);
 	}
 
@@ -466,13 +486,25 @@ public class Display {
 	public void flushLocked(int x, int y, int w, int h) {
 		boolean canvas = current instanceof Canvas;
 		int ww = windowWidth(canvas), wh = windowHeight(canvas);
-		int wx = (sw - ww) / 2, wy = (sh - wh) / 2;
-		if (wx != winX || wy != winY || ww != winW || wh != winH) {
-			winX = wx;
-			winY = wy;
+		int mode = canvas && (ww != refusedW || wh != refusedH) ? scaling : Centre.NONE;
+		if (ww != winW || wh != winH || mode != placed) {
+			int[] v = Centre.place(mode, ww, wh, sw, sh);
+			if (!Native.window(ww, wh, v[0], v[1], v[2], v[3], mode == Centre.SMOOTH)) {
+				refusedW = ww;
+				refusedH = wh;
+				mode = Centre.NONE;
+				v = Centre.place(mode, ww, wh, sw, sh);
+				Native.window(ww, wh, v[0], v[1], v[2], v[3], false);
+			}
+			if ((v[2] != ww || v[3] != wh) && (v[2] != viewW || v[3] != viewH || ww != winW || wh != winH))
+				System.out.println("MIDP: scaled " + ww + "x" + wh + " to " + v[2] + "x" + v[3]);
+			placed = mode;
+			winX = v[0];
+			winY = v[1];
 			winW = ww;
 			winH = wh;
-			Native.window(wx, wy, ww, wh);
+			viewW = v[2];
+			viewH = v[3];
 			x = y = 0;
 			w = ww;
 			h = wh;
@@ -487,6 +519,13 @@ public class Display {
 	public int[] window() {
 		synchronized (lock) {
 			return new int[] {winX, winY, winW, winH};
+		}
+	}
+
+	/* The size the window is shown at (the host test). */
+	public int[] view() {
+		synchronized (lock) {
+			return new int[] {viewW, viewH};
 		}
 	}
 

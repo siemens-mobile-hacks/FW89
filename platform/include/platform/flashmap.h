@@ -45,12 +45,32 @@ enum flashmap_layout {
 	FLASHMAP_ERASED
 };
 enum flashmap_layout flashmap_identify(void);
+/* Why the last flashmap_identify() found no stock volumes: the first block that broke the rule
+ * (its address, label and state word; volume NULL with addr 0 if none did), and how many blocks
+ * of the region the single and legacy layouts found labelled. */
+struct flashmap_verdict {
+	const char *volume;
+	const char *check;
+	uint32_t addr;
+	char name[9];
+	uint32_t state;
+	uint32_t single, legacy, blocks;
+	uint32_t not_blank;
+};
+const struct flashmap_verdict *flashmap_identify_verdict(void);
 
 int flashmap_read(uint32_t off, void *buf, size_t len);
 /* off and len even; the range lies in one data block. */
 int flashmap_program(uint32_t off, const void *src, size_t len);
 /* Erases the data block that starts at off. */
 int flashmap_erase(uint32_t off);
+/*
+ * Before the power goes: waits for the erase or program under way (up to timeout_ms), then
+ * refuses every later one with FLASHMAP_ERR_REFUSED. A cut between two operations leaves what
+ * sieffs's mount finishes; a cut inside an erase leaves a block half erased. Returns the ms
+ * waited, or -1 if the operation was still running at the timeout.
+ */
+int flashmap_freeze(uint32_t timeout_ms);
 
 /*
  * Program and erase operations so far, the time they took, the lowest and highest CPU address

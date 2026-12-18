@@ -44,11 +44,9 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_rf_power_${board})
-	add_executable(${name} "${FW89_ROOT}/third_party/siegsm/test/host/platform/test_rf_power.c"
-		"${FW89_ROOT}/third_party/siegsm/hal/src/rf/rf.c")
+	add_executable(${name} test_rf_power.c "${FW89_ROOT}/hal/src/rf/rf.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
-		"${FW89_ROOT}/third_party/siegsm/hal/include")
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
@@ -172,7 +170,7 @@ foreach(board el71 s75)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
+		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -180,12 +178,12 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_afc_${board})
-	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_afc.c" "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
+	add_executable(${name} test_l1_afc.c "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
 		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
+		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -193,12 +191,12 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_modu_${board})
-	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_modu.c"
+	add_executable(${name} test_l1_modu.c
 		"${SIEGSM}/platform/gsm-l1/l1_modu_cal.c" "${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
+		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -206,13 +204,13 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_agc_${board})
-	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_agc.c" "${SIEGSM}/platform/gsm-l1/l1_agc_cal.c"
+	add_executable(${name} test_l1_agc.c "${SIEGSM}/platform/gsm-l1/l1_agc_cal.c"
 		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c"
 		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
+		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -259,15 +257,14 @@ target_compile_options(test_imei PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshado
 target_link_options(test_imei PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_imei COMMAND test_imei)
 
-# platform/sim's PPS rules, the stock's (doc/hw/sim.md fact 24): no board dependency, built once.
-add_executable(test_sim_pps "${SIEGSM}/test/host/platform/test_sim_pps.c" "${SIEGSM}/platform/sim/pps.c")
-set_target_properties(test_sim_pps PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_sim_pps PRIVATE "${SIEGSM}/hal/include"
-	"${SIEGSM}/platform/sim")
-target_compile_options(test_sim_pps PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+# hal/tpu's timing limits: header-only, built once.
+add_executable(test_tpu_late test_tpu_late.c)
+set_target_properties(test_tpu_late PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_tpu_late PRIVATE "${FW89_ROOT}/hal/include")
+target_compile_options(test_tpu_late PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${FW89_PLATFORM_SANITIZE})
-target_link_options(test_sim_pps PRIVATE ${FW89_PLATFORM_SANITIZE})
-add_test(NAME platform.test_sim_pps COMMAND test_sim_pps)
+target_link_options(test_tpu_late PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_tpu_late COMMAND test_tpu_late)
 
 # The DSP FLAC decoder's committed header matches dsp/flac/flac.asm (dsp/flac/gen.py); skipped
 # without the Teakra tools (dsp/tools/build-teakra.sh).
@@ -292,59 +289,9 @@ target_compile_options(test_blit PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshado
 target_link_options(test_blit PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.blit COMMAND test_blit)
 
-# Link the production transmit step with a recording DSP. Drop the unrelated receive paths.
-add_executable(test_l1_camp_tx "${SIEGSM}/test/host/platform/test_l1_camp_tx.c"
-	"${SIEGSM}/platform/gsm-l1/l1_camp.c" "${SIEGSM}/platform/gsm-l1/l1_tch.c"
-	"${SIEGSM}/platform/gsm-l1/l1_txpower.c"
-	"${SIEGSM}/platform/gsm-l1/l1_txpwr.c")
-set_target_properties(test_l1_camp_tx PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_l1_camp_tx PRIVATE "${FW89_ROOT}/platform/power"
-	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
-	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
-	"${SIEGSM}/platform/gsm-l1" "${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
-target_compile_options(test_l1_camp_tx PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
-	-ffunction-sections ${FW89_PLATFORM_SANITIZE})
-target_link_options(test_l1_camp_tx PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
-add_test(NAME platform.test_l1_camp_tx COMMAND test_l1_camp_tx)
-
-add_executable(test_l1_scan "${SIEGSM}/test/host/platform/test_l1_scan.c"
-	"${SIEGSM}/platform/gsm-l1/l1_sync.c")
-target_compile_features(test_l1_scan PRIVATE c_std_17)
-target_include_directories(test_l1_scan PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
-	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
-	"${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
-target_compile_options(test_l1_scan PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
-	-ffunction-sections -fdata-sections ${FW89_PLATFORM_SANITIZE})
-target_link_options(test_l1_scan PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
-add_test(NAME platform.test_l1_scan COMMAND test_l1_scan)
-
-add_executable(test_l1_pdch "${SIEGSM}/test/host/platform/test_l1_pdch.c"
-	"${SIEGSM}/platform/gsm-l1/l1_dsp.c")
-add_executable(test_l1_pdch_switch "${SIEGSM}/test/host/platform/test_l1_pdch_switch.c"
-	"${SIEGSM}/platform/gsm-l1/l1_pdch.c")
-foreach(test IN ITEMS test_l1_pdch test_l1_pdch_switch)
-	target_compile_features(${test} PRIVATE c_std_17)
-	target_include_directories(${test} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
-		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
-	target_compile_options(${test} PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
-		-ffunction-sections -fdata-sections ${FW89_PLATFORM_SANITIZE})
-	target_link_options(${test} PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
-	add_test(NAME platform.${test} COMMAND ${test})
-endforeach()
-
-add_executable(test_l1_tch "${SIEGSM}/test/host/platform/test_l1_tch.c"
-	"${SIEGSM}/platform/gsm-l1/l1_tch.c" "${SIEGSM}/platform/gsm-l1/l1_sched.c"
-	"${SIEGSM}/platform/gsm-l1/l1_txpower.c" "${SIEGSM}/platform/gsm-l1/l1_txpwr.c")
-target_compile_features(test_l1_tch PRIVATE c_std_17)
-target_include_directories(test_l1_tch PRIVATE "${FW89_ROOT}/platform/power"
-	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
-	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
-	"${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
-target_compile_options(test_l1_tch PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
-	-ffunction-sections -fdata-sections ${FW89_PLATFORM_SANITIZE})
-target_link_options(test_l1_tch PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
-add_test(NAME platform.test_l1_tch COMMAND test_l1_tch)
+# SieGSM's layer 1 and SIM unit tests (third_party/siegsm/test/host/platform), with FW89's sanitizers.
+set(SIEGSM_TEST_SANITIZE ${FW89_PLATFORM_SANITIZE})
+add_subdirectory("${SIEGSM}/test/host/platform" siegsm-platform)
 
 # platform/logs's ring and its text (D101): stamps, loss after an overrun, resync, the CRC.
 add_executable(test_logring test_logring.c "${FW89_ROOT}/platform/logs/logring.c")
@@ -414,3 +361,16 @@ add_test(NAME dsp.aac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/aac/
 set_tests_properties(dsp.aac_code_check PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME dsp.fir_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/fir/gen.py" --check)
 set_tests_properties(dsp.fir_code_check PROPERTIES SKIP_RETURN_CODE 77)
+
+# The SGOLD board temperature (doc/hw/sgold-s66-charging.md), with the S66's and S65's fullflashes
+# when FW89_FULLFLASH_S66/S65 are set.
+add_executable(test_sgold_temperature test_sgold_temperature.c
+	"${FW89_ROOT}/platform/power/temperature.c" "${FW89_ROOT}/platform/power/eelite.c"
+	"${FW89_ROOT}/platform/dsp/sha256.c")
+set_target_properties(test_sgold_temperature PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_temperature PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/platform/power" "${FW89_ROOT}/test/host/lib")
+target_compile_options(test_sgold_temperature PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow
+	-Werror ${FW89_PLATFORM_SANITIZE})
+target_link_options(test_sgold_temperature PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_sgold_temperature COMMAND test_sgold_temperature)

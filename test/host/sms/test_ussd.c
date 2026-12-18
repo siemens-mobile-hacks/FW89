@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <string.h>
-#include <osmo_l23_ussd.h>
+#include <siegsm/l23/osmo_l23_ussd.h>
 #include <telephony/ussd.h>
 #include "ussd_internal.h"
 #include "status.h"

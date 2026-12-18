@@ -8,7 +8,10 @@ cost of waiting for the display matters alongside CPU time.
 ## Lifetime and drawing
 
 1. javad reserves the screen-sized frame before the VM sizes the Java heap. A flush copies
-   ARGB8888 rows into the game's clipped window and expands a pending dirty rectangle.
+   ARGB8888 rows into the game's clipped window and expands a pending dirty rectangle. A
+   scaled window ([java.md](java.md), "Scaling") is made larger as it is written: the
+   destination pixels over the flushed region, from the whole window the flush passes; its
+   tables and two row caches (about 3 KiB on the EL71) are allocated with the first one.
    The frame costs 307,200 bytes on EL71 or 92,928 bytes on S75 and S68. This replaces two
    half-sized buffers, one in javad and one in the app. The video admission check still
    measures the actual available heap.

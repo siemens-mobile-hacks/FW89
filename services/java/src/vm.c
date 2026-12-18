@@ -36,13 +36,17 @@
 #include <jvm.h>
 #include <jvmspi.h>
 #include <sni.h>
+#include <platform/board.h>
 #include <platform/cpu.h>
 #include <platform/imei.h>
 #include <platform/jazelle.h>
 
 #include "java/java.h"
 #include "java_internal.h"
+#include "inflate.h"
 #include "vm_heap.h"
+#include "vm_report.h"
+#include "stock_version.h"
 
 uint32_t vm_last_ms;
 
@@ -92,6 +96,19 @@ size_t java_midp_heap_bytes(void) {
 	return java_heap_capacity(0, heap_probe);
 }
 
+#define NATIVE_SAMPLE_MS 250
+static size_t native_low; /* the run's least free native memory seen */
+
+void java_native_sample(void) {
+	struct mallinfo mi = mallinfo();
+	if ((size_t)mi.fordblks < native_low)
+		native_low = mi.fordblks;
+}
+
+/* The run's suite asked for the Siemens platform string (Native.siemensPlatform); each run
+   starts without. */
+static bool siemens_platform;
+
 /* Starts the VM and runs it to its end (on the thread of the run). */
 static int run(const jchar *classpath, const char *main, bool midlet, char *argv[]) {
 	int code;
@@ -105,6 +122,7 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 		        (unsigned long)mi.mxordblk);
 		return -ENOMEM;
 	}
+	siemens_platform = false;
 	JVM_Initialize();
 	JVM_SetConfig(JVM_CONFIG_SLAVE_MODE, KNI_TRUE);
 	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, heap);
@@ -117,11 +135,23 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 			code = -EINVAL;
 		return code;
 	}
-#ifdef FW89_DEBUG
+	/* The heap chosen and the native memory left beside it (doc/java.md "MIDlet heap on the
+	   S66"), then its lowest while the run goes on, sampled every NATIVE_SAMPLE_MS. */
+	struct mallinfo mi = mallinfo();
+	native_low = mi.fordblks;
+	struct timespec sampled;
+	clock_gettime(CLOCK_MONOTONIC, &sampled);
 	if (midlet)
-		printf("javad: MIDlet heap %lu bytes\n", (unsigned long)heap);
-#endif
+		printf("javad: MIDlet heap %lu bytes, native free %lu largest %lu\n", (unsigned long)heap,
+		        (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
 	for (;;) {
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		if ((now.tv_sec - sampled.tv_sec) * 1000 + (now.tv_nsec - sampled.tv_nsec) / 1000000 >=
+		        NATIVE_SAMPLE_MS) {
+			sampled = now;
+			java_native_sample();
+		}
 		/* JE again: the tick cleared it (javacall.c) to bring a Java thread out of Jazelle. */
 		if (jvm_fw89_jazelle)
 			jazelle_vm_resume();
@@ -137,6 +167,8 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 		if (running.stopped)
 			break;
 	}
+	if (midlet)
+		printf("javad: native free low %lu\n", (unsigned long)native_low);
 	code = JVM_CleanUp();
 	if (running.stop)
 		code = -EINTR;
@@ -361,13 +393,33 @@ static char *java_imei(void) {
 	return imei;
 }
 
+void java_siemens_platform(void) {
+	siemens_platform = true;
+}
+
+static const char *stock_model(void) {
+	struct platform_board_device dev;
+	platform_board_device(&dev);
+	return dev.model;
+}
+
 char *JVMSPI_GetSystemProperty(const char *name) {
 	if (strcmp(name, "microedition.configuration") == 0)
 		return "CLDC-1.1";
-	if (strcmp(name, "microedition.platform") == 0)
-		return "FW89 (phoneME CLDC HotSpot)";
+	/* FW89's own string stays as shipped: Mobipocket Reader binds its books to it (D68). */
+	if (strcmp(name, "microedition.platform") == 0) {
+		static char text[32];
+		if (!siemens_platform)
+			return "FW89 (phoneME CLDC HotSpot)";
+		const char *model = stock_model();
+		snprintf(text, sizeof(text), "SIE-%s/%s", model, java_stock_version(model));
+		return text;
+	}
+	if (strcmp(name, "com.siemens.OSVersion") == 0)
+		return (char *)java_stock_version(stock_model());
+	/* The stock's spelling, and the only one phoneME's ISO 8859-1 fast path takes. */
 	if (strcmp(name, "microedition.encoding") == 0)
-		return "ISO8859-1";
+		return "ISO8859_1";
 	if (strcmp(name, "microedition.hostname") == 0)
 		return "fw89";
 	if (strcmp(name, "com.siemens.IMEI") == 0)
@@ -456,9 +508,7 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 
 static void report(const char *class_name, int class_len, const char *message) {
 	char line[160];
-	int n = snprintf(line, sizeof(line), "Uncaught exception: %.*s", class_len, class_name);
-	if (message && *message && n > 0)
-		snprintf(line + n, sizeof(line) - (size_t)n, ": %s", message);
+	vm_report_line(line, sizeof(line), class_name, class_len, message);
 	java_output_write(line, strlen(line));
 	java_output_write("\n", 1);
 }
@@ -534,7 +584,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	clock_gettime(CLOCK_MONOTONIC, &start);
 	midp_events_clear();
 #ifdef FW89_DEBUG
-	/* A file named "trace" in JAVA_DIR switches on the VM's trace of the classes and the
+	/* A file named "trace" in JAVA_OWN_DIR switches on the VM's trace of the classes and the
 	   jars it loads; the debug console shows it (JVMSPI_PrintRaw). */
 #if !FW89_VM_PRODUCT
 	if (access(JAVA_TRACE_FILE, F_OK) == 0) {

@@ -105,19 +105,58 @@ static void test_layout(void) {
 	}
 	CHECK(flashmap_identify() == FLASHMAP_STOCK, "three stock volumes");
 	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
-		uint8_t *h = first + (b->stock_ffs[i].start - d->start);
+		const struct fw89_board_stock_ffs *v = &b->stock_ffs[i];
+		uint8_t *h = first + (v->start - d->start), *h2 = h + d->block, saved[16];
+		/* What a cut of power leaves of one block, which sieffs's mount finishes (st_scan). */
+		h[12] = 0xc0;
+		CHECK(flashmap_identify() == FLASHMAP_STOCK, "%s: a reclaim cut", v->name);
 		h[12] = 0xfc;
-		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "interrupted stock format");
+		CHECK(flashmap_identify() == FLASHMAP_STOCK, "%s: a block's format cut", v->name);
+		memcpy(saved, h, 16);
+		memset(h, 0xff, 16);
+		CHECK(flashmap_identify() == FLASHMAP_STOCK, "%s: the spare block blank", v->name);
+		/* An erase the power cut: no header, single 0 bits left in the body (a field dump). */
+		uint8_t *body = data + (v->start - d->start) + 0x1000;
+		body[0] = 0xfe;
+		body[0x11bf0] = 0x7f;
+		CHECK(flashmap_identify() == FLASHMAP_STOCK, "%s: a block half erased", v->name);
+		body[0] = body[0x11bf0] = 0xff;
+		/* Two such blocks: a format of the volume a cut stopped. */
+		h2[12] = 0xfc;
+		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "%s: interrupted stock format", v->name);
+		CHECK(flashmap_identify_verdict()->addr == v->start + d->block &&
+		              !strcmp(flashmap_identify_verdict()->check, "a second unformatted block"),
+		        "%s: verdict %s at %08x", v->name, flashmap_identify_verdict()->check,
+		        flashmap_identify_verdict()->addr);
+		h2[12] = 0xf0;
+		memcpy(h, saved, 16);
 		h[12] = 0xf0;
 		h[0] ^= 1;
-		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "damaged stock label");
+		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "%s: damaged stock label", v->name);
+		CHECK(!strcmp(flashmap_identify_verdict()->check, "another label"), "%s: verdict %s",
+		        v->name, flashmap_identify_verdict()->check);
 		h[0] ^= 1;
+		uint8_t label = h[0];
+		h[0] &= (uint8_t)(label - 1);   /* a bit of the volume's label cleared */
+		h[12] = 0xff;
+		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "%s: unfinished other label", v->name);
+		h[12] = 0xf0;
+		h[0] = label;
 	}
+	CHECK(flashmap_identify() == FLASHMAP_STOCK, "three stock volumes again");
 	for (uint32_t off = 0; off < d->size; off += d->block)
 		header(first + off, "FFS_0");
 	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "FW89 data image");
 	first[12] = 0xc0;
 	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "FW89 interrupted reclaim");
+	first[12] = 0xfc;
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "FW89 block format cut");
+	memset(first, 0xff, 16);
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "FW89 spare block blank");
+	memset(first + d->block, 0xff, 16);
+	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "FW89 format cut, two blocks blank");
+	header(first + d->block, "FFS_0");
+	header(first, "FFS_0");
 	header(first, "FFS");
 	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "mixed labels");
 	for (uint32_t off = 0; off < d->size; off += d->block)
@@ -195,6 +234,17 @@ static void test_readonly(void) {
 	CHECK(fake_erases == erases && fake_programs == programs, "read-only: no command sent");
 }
 
+/* Power-off: once frozen, no erase or program reaches the chip. */
+static void test_freeze(void) {
+	unsigned erases = fake_erases, programs = fake_programs;
+	const uint16_t word = 0x1234;
+
+	CHECK(flashmap_freeze(1000) >= 0, "freeze");
+	CHECK(flashmap_erase(0) == FLASHMAP_ERR_REFUSED, "erase after the freeze");
+	CHECK(flashmap_program(0, &word, 2) == FLASHMAP_ERR_REFUSED, "program after the freeze");
+	CHECK(fake_erases == erases && fake_programs == programs, "the chip untouched");
+}
+
 int main(void) {
 	/* A die without read-while-write partitions that holds the code and data: /data refused
 	 * (a program there would stop the code's fetches, doc/hw/flash-chips.md). */
@@ -212,6 +262,7 @@ int main(void) {
 	test_layout();
 	test_erase_program();
 	test_readonly();
+	test_freeze();
 	printf("%s: %s\n", FW89_BOARD_NAME_STR, failures ? "FAIL" : "PASS");
 	return failures != 0;
 }

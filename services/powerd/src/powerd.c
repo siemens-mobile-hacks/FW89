@@ -40,11 +40,11 @@
 #define STOP_TIMEOUT   1000 /* audiod's stop at switch-off */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST "/data/.offline-charge"
-#define SHUTDOWN_UI_MS 1000 /* the UI's shutdown screen, when powerd switches off by itself */
-#define DSP_RETRY_MS   5000u  /* screen off: the next try to idle a DSP that is awake */
-#define TEST_CFG       "/data/powerd-test.cfg"
-#define CHARGE_LOG_MAX 65536L
-#define CHARGE_LOG_MS  60000u
+#define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
+#define DSP_RETRY_MS    5000u /* screen off: the next try to idle a DSP that is awake */
+#define TEST_CFG        "/data/powerd-test.cfg"
+#define CHARGE_LOG_MAX  65536L
+#define CHARGE_LOG_MS   60000u
 
 static struct {
 	pthread_mutex_t lock; /* the state below, for powerd_wait_normal() and the status */
@@ -52,6 +52,7 @@ static struct {
 	struct bus *bus;
 	struct settings *set;
 	struct gauge gauge;
+	struct charge_display disp;
 	struct policy pol;
 	struct powerd_battery bat;
 	uint8_t mode;
@@ -62,10 +63,10 @@ static struct {
 	int fake_temp;    /* 0: off, -1: a failed reading, else 0.1 K */
 	struct charge chg;
 	uint32_t next_charge;
-	int charge_ret;        /* power_charge_request()'s last result */
-	unsigned charge_code;  /* the code last asked for */
-	bool call_busy;        /* a call: the stock's layer-1 state 0x10 (fact 43, D98) */
-	uint8_t last_fault;    /* the last FAULT's reason, 0 none */
+	int charge_ret;       /* power_charge_request()'s last result */
+	unsigned charge_code; /* the code last asked for */
+	bool call_busy;       /* a call: the stock's layer-1 state 0x10 (fact 43, D98) */
+	uint8_t last_fault;   /* the last FAULT's reason, 0 none */
 	uint32_t last_fault_s;
 	uint8_t hist_state, hist_reason;
 	unsigned hist_n, hist_head;
@@ -89,10 +90,12 @@ static struct {
 	bool want;          /* a charger is in */
 	uint32_t period_ms; /* the cycle asked for */
 	struct amc amc;
-	bool have;          /* amc.last holds a cycle with a battery sample since the charger came */
-	unsigned q;         /* the sampling's health (charging.md fact 42) */
-	int start_ret;      /* power_tick_start()'s last result */
-} A = {.lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .q = CHARGE_Q_MAX,
+	bool have;     /* amc.last holds a cycle with a battery sample since the charger came */
+	unsigned q;    /* the sampling's health (charging.md fact 42) */
+	int start_ret; /* power_tick_start()'s last result */
+} A = {.lock = PTHREAD_MUTEX_INITIALIZER,
+        .cv = PTHREAD_COND_INITIALIZER,
+        .q = CHARGE_Q_MAX,
         .period_ms = AMC_FAST_MS};
 
 __attribute__((format(printf, 1, 2))) static void say(const char *fmt, ...) {
@@ -196,6 +199,22 @@ static int gauge_reading(int *raw) {
 	return read_mv(raw);
 }
 
+static int curve_percent(int mv) {
+	return mv > 0 ? gauge_shown(gauge_capacity(&P.gauge.prof, mv)) : -1;
+}
+
+/* The level shown (D121, amendment): the gauge's, rising while charging. */
+static int shown_percent(const struct powerd_battery *b, uint32_t now) {
+	struct display_in in = {.supplied = b->charging,
+	        .state = P.chg.state,
+	        .path = P.chg.path,
+	        .duty = P.chg.duty,
+	        .gauge_pct = b->percent,
+	        .l_pct = P.chg.last_low > 0 ? curve_percent(P.chg.last_low - DISPLAY_LIFT_MV) : -1,
+	        .volt_pct = curve_percent(b->mv)};
+	return shown_update(&P.disp, &in, now);
+}
+
 static void sample(uint32_t now) {
 	int raw = 0;
 
@@ -208,6 +227,8 @@ static void sample(uint32_t now) {
 	b.charge_reason = P.chg.reason;
 	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
 	b.fake = P.fake_mv || P.fake_charger || P.fake_temp;
+	if (raw >= 0)
+		b.percent = (uint8_t)shown_percent(&b, now);
 
 	pthread_mutex_lock(&P.lock);
 	bool changed = b.percent != P.bat.percent || b.charging != P.bat.charging ||
@@ -220,11 +241,13 @@ static void sample(uint32_t now) {
 	apply(act, now);
 }
 
-/* A faked value or the charger changed: start the gauge again from the next reading. */
+#ifdef FW89_DEBUG
+/* A faked value: start the gauge again from the next reading. */
 static void resample(uint32_t now) {
 	gauge_reset(&P.gauge);
 	sample(now);
 }
+#endif
 
 /* --- Charging supervision (doc/powerd.md, "Charging supervision") --------------------------- */
 
@@ -258,8 +281,10 @@ static void charge_history(void) {
 		P.last_fault_s = uptime_s();
 	}
 	P.hist_head = (P.hist_head + 1) % POWERD_CHARGE_HISTORY;
-	P.hist[P.hist_head] = (struct powerd_charge_change){
-	        .s = uptime_s(), .state = P.chg.state, .reason = P.chg.reason, .path = P.chg.path,
+	P.hist[P.hist_head] = (struct powerd_charge_change){.s = uptime_s(),
+	        .state = P.chg.state,
+	        .reason = P.chg.reason,
+	        .path = P.chg.path,
 	        .code = (uint8_t)P.charge_code};
 	if (P.hist_n < POWERD_CHARGE_HISTORY)
 		P.hist_n++;
@@ -290,12 +315,13 @@ static void charge_say(void) {
 	char board[12], battery[12];
 	const struct charge_step *s = &P.chg.step;
 	dk_text(board, sizeof(board), P.chg.last_dk);
-	dk_text(battery, sizeof(battery), P.chg.last_dk >= 0 ? P.chg.last_dk - CHARGE_TB_OFFSET_DK : -1);
+	dk_text(battery, sizeof(battery),
+	        P.chg.last_dk >= 0 ? P.chg.last_dk - CHARGE_TB_OFFSET_DK : -1);
 	say("charge state=%s reason=%s path=%s code=%u current=%u duty=%d high=%d low=%d temp=%s "
 	    "battery=%s",
 	        charge_state_name(P.chg.state), charge_reason_name(P.chg.reason),
-	        charge_path_name(P.chg.path), P.charge_code, P.chg.current, P.chg.duty,
-	        P.chg.last_high, P.chg.last_low, board, battery);
+	        charge_path_name(P.chg.path), P.charge_code, P.chg.current, P.chg.duty, P.chg.last_high,
+	        P.chg.last_low, board, battery);
 	say("charge timer ticks=%lu deadline=%lu q=%u busy=%d request=%u ret=%d",
 	        (unsigned long)P.chg.ticks, (unsigned long)P.chg.deadline, P.chg.step.q, P.call_busy,
 	        P.chg.request, P.charge_ret);
@@ -308,10 +334,11 @@ static void charge_say(void) {
 static void charge_step_log(void) {
 	const struct charge_step *s = &P.chg.step;
 	charge_log("check state=%s path=%s q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u "
-	           "rest=%ld low-rest=%ld high=%d low=%d",
+	           "rest=%ld low-rest=%ld high=%d low=%d%s",
 	        charge_state_name(P.chg.state), charge_path_name(P.chg.path), s->q, s->target, s->e,
 	        s->duty_before, s->duty_after, s->samples, s->in_pulse, rest_text(s->rest_min),
-	        rest_text(s->low_rest), P.chg.last_high, P.chg.last_low);
+	        rest_text(s->low_rest), P.chg.last_high, P.chg.last_low,
+	        s->pulse_l ? " l=in-pulse" : "");
 }
 
 /* The request now to platform/power, then the pulses' timing in ticks; a refused or failed
@@ -378,7 +405,7 @@ static void charge_check(uint32_t now) {
 	if (!P.chg.present || (int32_t)(now - P.next_charge) < 0)
 		return;
 	P.next_charge = now + CHARGE_TICK_MS;
-	struct charge_in in = {.dk = -1, .busy = P.call_busy};
+	struct charge_in in = {.dk = -1, .busy = P.call_busy, .radio = telephony_radio_on()};
 	pthread_mutex_lock(&A.lock);
 	in.q = A.q;
 	in.cycle = A.amc.last;
@@ -388,6 +415,12 @@ static void charge_check(uint32_t now) {
 	in.temp_ok = read_temperature(&in.dk);
 	charge_apply(charge_tick(&P.chg, &in, now), true);
 	charge_step_log();
+	if (P.chg.step.peak) {
+		say("charge peak limit=%s high=%d duty %d>%d", charge_peak_name(P.chg.step.peak),
+		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
+		charge_log("peak limit=%s high=%d duty %d>%d", charge_peak_name(P.chg.step.peak),
+		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
+	}
 	if (P.charger != POWER_CHARGER_NONE) {
 		gauge_charge_tick(&P.gauge, charge_status(&P.chg), CHARGE_TICK_MS);
 		gauge_refresh();
@@ -444,8 +477,9 @@ static void *sampler(void *arg) {
 			amc_rate(&A.amc, A.period_ms);
 			for (unsigned k = 0; k < n; k++)
 				amc_sample(&A.amc, smp[k].mv, smp[k].pulse,
-				        smp[k].since_off == UINT32_MAX ? CHARGE_REST_NONE
-				                                       : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
+				        smp[k].since_off == UINT32_MAX
+				                ? CHARGE_REST_NONE
+				                : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
 			int end = amc_end(&A.amc, now);
 			if (end >= 0) {
 				A.q = charge_q(A.q, end > 0);
@@ -579,7 +613,7 @@ static void dsp_idle(uint32_t now) {
 static void backlight(bool fresh, uint32_t now) {
 	unsigned int level = policy_level(&P.pol);
 	int ret = P.pol.screen == POWERD_SCREEN_DIM ? display_backlight_dim(P.pol.dim_pwm)
-	                                          : display_backlight_set(level);
+	                                            : display_backlight_set(level);
 
 	if (policy_backlight_result(&P.pol, ret, fresh, now))
 		say("backlight level=%u error %d%s", level, ret, P.pol.bl_retry ? ", again" : "");
@@ -640,7 +674,9 @@ static void charger_changed(uint32_t now) {
 	}
 	charge_log("charger %s", power_charger_name(c));
 	P.next_log = now;
-	resample(now);
+	/* The gauge keeps its capacity across the plug (gauge_add, battery.md facts 42, 44): a
+	   reset here started it again from the voltage just after charging. */
+	sample(now);
 	apply(policy_activity(&P.pol, now), now);
 	if (c == POWER_CHARGER_NONE && P.mode == POWERD_MODE_CHARGE)
 		powerd_shutdown("charger-removed"); /* doc/hw/charging.md fact 26 */
@@ -939,8 +975,7 @@ int powerd_start(void) {
 	P.bus = bus_open(BUS_EP_POWERD, 0);
 	if (!P.bus)
 		say("bus open failed %d", -errno);
-	else
-	{
+	else {
 		bus_subscribe(P.bus, BUS_TOPIC_PLAYBACK);
 		bus_subscribe(P.bus, BUS_TOPIC_TELEPHONY);
 	}
@@ -951,6 +986,7 @@ int powerd_start(void) {
 #endif
 	power_battery_profile(&prof);
 	gauge_init(&P.gauge, &prof);
+	shown_init(&P.disp);
 	charge_init(&P.chg);
 	read_cfg(&cfg);
 	policy_init(&P.pol, &cfg, now);
@@ -971,15 +1007,15 @@ int powerd_start(void) {
 	/* Use the same snapshot as charger_changed(). If unplugged since that
 	   snapshot, catch it here rather than showing the charge screen first. */
 	bool present = P.charger != POWER_CHARGER_NONE && charging();
-	int mode = policy_start_mode(
-	        (enum power_start)P.start, present, P.bat.raw_mv, prof.start_min_mv);
+	int mode =
+	        policy_start_mode((enum power_start)P.start, present, P.bat.raw_mv, prof.start_min_mv);
 	say("start mode=%s reason=%s mv=%u", mode_name(mode),
 	        power_start_name((enum power_start)P.start), P.bat.raw_mv);
 	if (charging()) {
 		/* Why the last session ended, as the PMIC recorded it (doc/hw/pmic.md facts 6, 20). */
 		const struct pmic_boot *pb = pmic_boot_info();
-		const char *off = pb->turnoff_read ? pmic_turnoff_name(pmic_turnoff_decode(pb->turnoff))
-		                                   : NULL;
+		const char *off =
+		        pb->turnoff_read ? pmic_turnoff_name(pmic_turnoff_decode(pb->turnoff)) : NULL;
 		charge_log("boot turnoff=0x%02x %s irq=0x%02x,0x%02x", pb->turnoff,
 		        pb->turnoff_read ? (off ? off : "?") : "unread", pb->irq[0], pb->irq[1]);
 	}
@@ -990,7 +1026,8 @@ int powerd_start(void) {
 		power_charge_only();
 	P.next_log = now;
 	if (mode < 0)
-		powerd_shutdown(P.start == POWER_START_CHARGER ? "charger-removed" : "battery-low-at-start");
+		powerd_shutdown(
+		        P.start == POWER_START_CHARGER ? "charger-removed" : "battery-low-at-start");
 	P.mode = (uint8_t)mode;
 	P.pol.charge_mode = mode == POWERD_MODE_CHARGE;
 
