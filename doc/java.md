@@ -603,6 +603,17 @@ cut the median time for 500,000 Java clock reads from 2170 to 1070 ms.
 See [runtime profiles](spikes/2026-12-16-j2me-runtime.md) for the controls
 and Rayman 3 results.
 
+Most of those reads are a game waiting for its next frame, not work. V-Rally's
+menu (EL71 emulator, memory timing, 2026-12-17) made about 178,000 reads of the
+clock a second while the VM ran 25 time slices a second, every one ending with
+a thread still runnable: the game polls `System.currentTimeMillis()` and yields
+until its frame is due, at 14.3 frames/s whatever the drawing costs. In such a
+profile `nxclock_gettime`, `JVMScheduler::wake_up_timed_out_sleepers` and the
+other scheduler functions (about 18 % of the samples of Splinter Cell and
+V-Rally) are that wait, and making them cheaper would not raise the frame rate.
+Judge a game's real costs by the drawing and scaling functions and the
+compiled code instead.
+
 ### Canvas, tile maps and floating point
 
 A full Canvas repaint now limits the screen copy to the furthest changed
