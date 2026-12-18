@@ -552,7 +552,8 @@ static void test_charging_rules(void) {
 	add(&g, 3790, false, false);
 	CHECK_INT(g.capacity, kept);
 
-	/* A capacity below 7 becomes 7 at plug-in; charging keeps putting it back below 80 (fact 43). */
+	/* A capacity below 7 becomes 7 at plug-in; charging keeps putting it back below 80 (fact 43).
+	 */
 	gauge_reset(&g);
 	hold(&g, 3450, false, false, 10000);
 	CHECK(g.capacity < GAUGE_PLUG_MIN_CAP);
@@ -624,8 +625,8 @@ static void test_fault_discharge(void) {
 /* Owner decision S3 (D119): a supply that charges nothing (USB from a PC, a paused charger, a phone
    whose stock charging isn't decoded) keeps the empty alert and the switch-off. */
 static void test_inhibited_supply(void) {
-	static const uint8_t reasons[] = {POWERD_CHARGE_UNSUPPORTED, POWERD_CHARGE_TEMPERATURE,
-	        POWERD_CHARGE_NO_VOLTAGE};
+	static const uint8_t reasons[] = {
+	        POWERD_CHARGE_UNSUPPORTED, POWERD_CHARGE_TEMPERATURE, POWERD_CHARGE_NO_VOLTAGE};
 	for (unsigned k = 0; k < sizeof(reasons); k++) {
 		struct gauge g;
 		struct policy p;
@@ -990,6 +991,95 @@ static void test_backlight_retry(uint32_t t0) {
 	}
 }
 
+/* The level shown while charging (D121, amendment), on the E71 tester's charge-only session of
+   2026-12-18 (dmesg.old.log 20:56:53-21:22:15, a row every 30 s: uptime s, duty, L mV). The gauge
+   held 68 % for the 25 minutes, as the stock's does; the level shown rises from 68 into the high
+   90s, never falls, stays below 100 until "full", and the gauge itself is unchanged. */
+static int shown_step(struct charge_display *d, struct gauge *g, uint8_t state, int duty, int low) {
+	struct display_in in = {.supplied = true,
+	        .state = state,
+	        .path = POWERD_PATH_PULSED,
+	        .duty = duty,
+	        .gauge_pct = gauge_percent(g),
+	        .l_pct = gauge_shown(gauge_capacity(&prof, low - DISPLAY_LIFT_MV)),
+	        .volt_pct = -1};
+	return shown_update(d, &in, clock_ms);
+}
+
+static int shown_off(struct charge_display *d, struct gauge *g) {
+	struct display_in in = {.gauge_pct = gauge_percent(g),
+	        .l_pct = -1,
+	        .volt_pct = gauge_shown(gauge_capacity(&prof, gauge_mv(g)))};
+	return shown_update(d, &in, clock_ms);
+}
+
+static void test_charge_display(void) {
+	static const struct {
+		int up, duty, low;
+	} log[] = {{5, 20, 3789}, {35, 95, 4078}, {65, 95, 4126}, {95, 95, 4144}, {125, 95, 4126},
+	        {156, 95, 4135}, {186, 95, 4135}, {216, 95, 4141}, {246, 95, 4147}, {276, 95, 4147},
+	        {306, 95, 4177}, {337, 95, 4162}, {367, 95, 4159}, {397, 95, 4165}, {428, 95, 4162},
+	        {458, 95, 4171}, {488, 95, 4174}, {518, 94, 4204}, {548, 89, 4201}, {578, 87, 4201},
+	        {608, 84, 4204}, {638, 83, 4204}, {668, 80, 4201}, {699, 90, 4198}, {729, 72, 4204},
+	        {759, 72, 4201}, {789, 70, 4204}, {819, 68, 4201}, {849, 67, 4204}, {879, 64, 4204},
+	        {910, 76, 4198}, {941, 52, 4213}, {971, 55, 4198}, {1001, 71, 4198}, {1031, 76, 4177},
+	        {1061, 69, 4207}, {1091, 62, 4159}, {1121, 53, 4213}, {1151, 46, 4198},
+	        {1182, 46, 4198}, {1212, 46, 4198}, {1242, 46, 4201}, {1272, 59, 4153},
+	        {1303, 56, 4195}, {1333, 38, 4198}, {1363, 38, 4198}, {1394, 38, 4201},
+	        {1424, 38, 4201}, {1455, 52, 4183}, {1485, 53, 4201}, {1516, 43, 4192}};
+	struct gauge g;
+	struct charge_display d;
+	gauge_init(&g, &prof);
+	shown_init(&d);
+	clock_ms = 0;
+	hold(&g, 3846, false, false, 60000);
+	int before = shown_off(&d, &g);
+	CHECK_INT(before, gauge_percent(&g));
+	add(&g, 3854, true, false);
+	int plugin = gauge_percent(&g);
+	int shown = shown_step(&d, &g, POWERD_CHARGE_ACTIVE, 20, 3789);
+	CHECK_INT(shown, plugin);
+	int at10 = -1;
+	for (unsigned k = 0; k + 1 < sizeof(log) / sizeof(log[0]); k++)
+		for (int t = log[k].up; t < log[k + 1].up; t += 2) {
+			add(&g, log[k].low, true, false);
+			gauge_charge_tick(&g, 2, 2000);
+			int now = shown_step(&d, &g, POWERD_CHARGE_ACTIVE, log[k].duty, log[k].low);
+			CHECK(now >= shown);
+			CHECK(now <= DISPLAY_MAX_PCT);
+			shown = now;
+			if (at10 < 0 && t >= 600)
+				at10 = now;
+		}
+	CHECK_INT(gauge_percent(&g), plugin); /* the stock's gauge: held */
+	CHECK(at10 > plugin + 5 && at10 < 95);
+	CHECK(shown >= 95);
+	printf("charge display: plug-in %d, 10 min %d, 25 min %d (gauge %d)\n", plugin, at10, shown,
+	        gauge_percent(&g));
+	/* Unplugged at 21:22 with the rested battery at 4150 mV: no level above the voltage's, none
+	   above the estimate, none below the gauge. */
+	struct charge_display out = d;
+	struct gauge go = g;
+	for (int i = 0; i < 60; i++) {
+		clock_ms += 2000;
+		gauge_add(&go, 4150, GAUGE_BATTERY, false, clock_ms);
+		int v = shown_off(&out, &go);
+		CHECK(v <= shown);
+		CHECK(v >= gauge_percent(&go));
+		CHECK(v <= gauge_shown(gauge_capacity(&prof, gauge_mv(&go))) || v == gauge_percent(&go));
+	}
+	/* "Full": 100, as the gauge. */
+	gauge_charge_tick(&g, 3, CHARGE_TICK_MS);
+	CHECK_INT(shown_step(&d, &g, POWERD_CHARGE_FULL, 19, 4222), 100);
+	CHECK_INT(gauge_percent(&g), 100);
+	/* An inhibited supply (USB): the gauge, no rise. */
+	shown_init(&d);
+	struct display_in usb = {.gauge_pct = 40, .l_pct = 90, .volt_pct = 45};
+	CHECK_INT(shown_update(&d, &usb, 0), 40);
+	usb.state = POWERD_CHARGE_ACTIVE;
+	CHECK_INT(shown_update(&d, &usb, 600000), 40);
+}
+
 int main(void) {
 	power_battery_profile(&prof);
 	CHECK(prof.points >= 2);
@@ -1010,6 +1100,7 @@ int main(void) {
 	test_fault_discharge();
 	test_charger_adc_failure();
 	test_inhibited_supply();
+	test_charge_display();
 	test_s68_readings();
 	test_timers(1000);
 	test_timers(UINT32_MAX - 40000); /* the millisecond clock wraps */

@@ -16,5 +16,8 @@ bool sgold_charge_poll(uint32_t now, int mv);
 uint32_t sgold_charge_wait_ms(uint32_t now);
 /* With a supply in, the last AMC cycle's L (the stock's GetAkku(0, 6)) for the gauge. */
 bool sgold_charge_low(int *mv);
+/* The charging state, path and duty for the level shown (D121, amendment). */
+struct display_in;
+void sgold_charge_display(struct display_in *in);
 /* The charger, the state, the reason and whether the supply charges. */
 void sgold_charge_status(struct powerd_battery *b);
