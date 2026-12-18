@@ -100,9 +100,13 @@ KEYS_SEEN = re.compile(rb'ui(?:-state)?: (?:shown )?\S+ keys (\d+)\r?\n')
 def close_low_battery(name, board, phone=None):
     """The S75's and S68's emulated battery reads 10 % and 3 % (their calibrations of the
     emulator's fixed 3700 mV, doc/emu-gaps/2026-12-06-battery-adc-fixed.md): "Battery low" comes
-    up after the boot screen and stays over every screen until a key. Waits for the boot screen
-    to go and closes it as a user would (counted in PHONE's releases). False if either stays."""
+    up after the boot screen and stays over every screen until a key, and again every 5 minutes
+    of the phone's time while the level stays low (services/powerd's POLICY_LOW_REPEAT_MS). Waits
+    for the boot screen to go and closes it as a user would (counted in PHONE's releases), then
+    has powerd read a normal 3900 mV for the rest of the run, so it doesn't come back. False if
+    either stays."""
     p = phone or Phone(name, board)
+    closed = False
     state = re.compile(rb'ui-state: (\S+) keys \d+')
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
@@ -112,8 +116,12 @@ def close_low_battery(name, board, phone=None):
         m = state.search(p.log.read_bytes(), start)
         if m and b'+boot' not in m.group(1):
             if b'+lowbattery' not in m.group(1):
+                if closed:
+                    emu_ok('serial', name, '--send', r'fw89 powerd fake-mv 3900\r', '--expect',
+                           r'powerd: fake-mv -?\d+', '--timeout', 10)
                 return True
             emu_ok('key', name, f'{p.keys["soft_right"]}:150')
+            closed = True
             if phone:
                 phone.releases += 1
         time.sleep(0.5)

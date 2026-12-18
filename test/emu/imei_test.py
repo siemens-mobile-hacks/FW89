@@ -21,7 +21,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run, wait_registered  # noqa: E402
+from uidemo import (EMU, FW89IMG, ROOT, Phone, close_low_battery, emu_ok, run,  # noqa: E402
+                    wait_registered)
 
 TEST_IMEI = '001010123456780'
 TEST_ESN = '12345678'  # the emulator's default ESN
@@ -81,6 +82,9 @@ def one_run(a, flash, name, device, label, failures):
         if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
                 re.compile(rb'input: END released\r?\n'), 0, timeout=60):
             failures.append(f'{label}: no "input: END released"')
+            return
+        if not close_low_battery(phone.name, None, phone):
+            failures.append(f'{label}: "Battery low" stayed up')
             return
         for cmd in (CFG, STATUS):
             if err := phone.command(cmd):
