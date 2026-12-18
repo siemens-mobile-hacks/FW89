@@ -80,7 +80,8 @@ def exercise(name, flash, directory, phase, *, pooled=False, ram=None):
         flash.write_bytes(after)
         print(f'PASS S66 pooled storage {phase}', flush=True)
         return
-    for start, end in ((0, 0x260000), (0x800000, 0x1800000)):
+    # Besides the stock volumes: the apps area the store sets up, and the crash log (D114).
+    for start, end in ((0, 0x260000), (0x800000, 0x1000000)):
         require(before[start:end] == after[start:end], 'changed bytes outside stock storage')
     if phase != 'removed':
         changes = [before[start:end] != after[start:end] for start, end in RANGES]

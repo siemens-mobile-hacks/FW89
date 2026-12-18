@@ -410,8 +410,8 @@ def reject_bad_stream(name, base, image, tmp):
         '--sim', 'none', '--trace-io', 'DSP,SCU', '--trace-time')
     try:
         wait(con, 'fw89_main: ui 0', timeout=60)
-        require('sgold: no valid DSP stream in the image, DSP off' in con.text(),
-                'damaged DSP stream accepted')
+        # platform/dsp/manager.c refuses it: dsp_start() answers -EBADMSG.
+        require('fw89_main: dsp -74' in con.text(), 'damaged DSP stream accepted')
         require('sgold: /data mounted' in con.text(), 'storage depends on the DSP stream')
     finally:
         run(*EMU, 'stop', name)
