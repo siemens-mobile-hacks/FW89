@@ -31,6 +31,7 @@ import struct
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +39,8 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools'))
 import dsp_bundle  # noqa: E402
+sys.path.insert(0, str(ROOT / 'test/emu'))
+from key_log import qemu_keys  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -50,7 +53,12 @@ FREQ, SECONDS = 440, 3.0
 EL71_STEP, EL71_SPEAKER_GAIN, EL71_HEADSET_GAIN = 10, 0x08, 0x1D
 VOLUME_STEPS, VOLUME_DB = (8, 10), 6.0
 EDGE_MAX_S = 0.1  # shorter spans are the edge of a stream's stop, not tones (check_tones)
-PLAY_PAUSE_KEY = {'el71': 'f7'}  # the PTT key has the play_pause role (boards/el71.toml)
+
+
+def play_pause_key(board):
+    """The key with boards/BOARD.toml's play_pause role, by the emulator's name for its contact."""
+    roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
+    return qemu_keys(board, {'play_pause': roles['play_pause']})['play_pause']
 
 
 def run(cmd):
@@ -196,7 +204,7 @@ def check_headset(a, out, flash, failures):
             failures.append('headset: no PMIC audio supply write (DSP not started?)')
             return
         time.sleep(2)
-        emu_ok('key', name, PLAY_PAUSE_KEY[a.board] + ':1000')
+        emu_ok('key', name, play_pause_key(a.board) + ':1000')
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             writes = pmic_writes(rundir)

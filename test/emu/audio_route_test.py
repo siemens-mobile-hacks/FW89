@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,10 +37,17 @@ sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'test/emu'))
 import audio_scripts as A  # noqa: E402
 from midi_test import test_mid  # noqa: E402
+from key_log import qemu_keys  # noqa: E402
 
 PY = sys.executable
 EMU = [PY, str(ROOT / 'tools/emu/emu.py')]
-PLAY_PAUSE_KEY = {'el71': 'f7'}
+PLAY_PAUSE_BOARDS = ('el71',)
+
+
+def play_pause_key(board):
+    """The key with boards/BOARD.toml's play_pause role, by the emulator's name for its contact."""
+    roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
+    return qemu_keys(board, {'play_pause': roles['play_pause']})['play_pause']
 SCRIPT_DSP = {25, 36, 37, 40, 41, 42, 43, 44, 45, 49, 50, 52}
 FREQ = 1000  # inside every loudspeaker graph's passband
 # (rate, channels, step, step halfway or 0)
@@ -226,7 +234,7 @@ def headset(board, flash, base_name, oracle, check):
             time.sleep(1)
         time.sleep(15)
         t0 = ses.mark()
-        subprocess.run(EMU + ['key', name, PLAY_PAUSE_KEY[board] + ':1000'], cwd=ROOT)
+        subprocess.run(EMU + ['key', name, play_pause_key(board) + ':1000'], cwd=ROOT)
         time.sleep(8)
         # The debug build's headset tone: 440 Hz, 3 s, 44.1 kHz mono at the start step.
         step = 10
@@ -289,7 +297,7 @@ def main():
                   'route: ' + (m.group(0) if m else 'no dsp-info route line'))
         finally:
             run(EMU + ['stop', name])
-    if a.only in (None, 'headset') and board in PLAY_PAUSE_KEY:
+    if a.only in (None, 'headset') and board in PLAY_PAUSE_BOARDS:
         headset(board, flash, name, oracle, check)
     print('FAIL' if failures else 'PASS', f'{board}: audio-route', '; '.join(failures))
     return 1 if failures else 0
