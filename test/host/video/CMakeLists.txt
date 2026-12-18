@@ -87,6 +87,19 @@ if(FW89_ARM_GCC AND FW89_QEMU_ARM)
 	add_custom_target(video_arm_xvid_idct ALL DEPENDS "${_xvid}")
 	add_test(NAME video.arm_xvid_idct COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_xvid}")
 
+	set(_hpel "${CMAKE_CURRENT_BINARY_DIR}/test_hpel_avg.elf")
+	set(_sources "${FW89_ROOT}/test/arm/video/test_hpel_avg.c"
+		"${_ff}/src/libavcodec/hpeldsp.c" "${_ff}/src/libavcodec/arm/hpeldsp_init_arm.c"
+		"${_ff}/src/libavcodec/arm/hpeldsp_arm.S" "${_ff}/src/libavcodec/arm/hpeldsp_armv5te.S")
+	add_custom_command(OUTPUT "${_hpel}"
+		COMMAND "${FW89_ARM_GCC}" -mcpu=arm926ej-s -marm -Os -std=gnu17 --specs=rdimon.specs
+			-Wl,-Ttext-segment=0x100000 "-I${_ff}/src" "-I${_ff}/gen-arm"
+			-DHAVE_AV_CONFIG_H -DFW89_LAVC_8BIT=1 ${_sources} -o "${_hpel}"
+		DEPENDS ${_sources} "${_ff}/gen-arm/config.h" "${_ff}/src/libavcodec/hpeldsp.h"
+		VERBATIM)
+	add_custom_target(video_arm_hpel_avg ALL DEPENDS "${_hpel}")
+	add_test(NAME video.arm_hpel_avg COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_hpel}")
+
 	set(_vscale "${CMAKE_CURRENT_BINARY_DIR}/test_vscale.elf")
 	set(_video "${FW89_ROOT}/services/video/src")
 	set(_sources "${FW89_ROOT}/test/arm/video/test_vscale.c" "${_video}/scale.c"

@@ -27,6 +27,7 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/arm/h264qpel_init_arm.c
 	src/libavcodec/arm/hevcdsp_init_arm.c
 	src/libavcodec/arm/hpeldsp_arm.S
+	src/libavcodec/arm/hpeldsp_armv5te.S
 	src/libavcodec/arm/hpeldsp_init_arm.c
 	src/libavcodec/arm/idctdsp_arm.S
 	src/libavcodec/arm/idctdsp_init_arm.c

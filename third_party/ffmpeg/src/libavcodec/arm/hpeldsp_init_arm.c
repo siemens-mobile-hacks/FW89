@@ -42,6 +42,16 @@ CALL_2X_PIXELS(ff_put_no_rnd_pixels16_x2_arm,  ff_put_no_rnd_pixels8_x2_arm, 8)
 CALL_2X_PIXELS(ff_put_no_rnd_pixels16_y2_arm,  ff_put_no_rnd_pixels8_y2_arm, 8)
 CALL_2X_PIXELS(ff_put_no_rnd_pixels16_xy2_arm, ff_put_no_rnd_pixels8_xy2_arm,8)
 
+#if HAVE_ARMV5TE_EXTERNAL /* FW89: hpeldsp_armv5te.S */
+void ff_avg_pixels8_armv5te(uint8_t *block, const uint8_t *pixels, ptrdiff_t line_size, int h);
+void ff_avg_pixels8_x2_armv5te(uint8_t *block, const uint8_t *pixels, ptrdiff_t line_size, int h);
+void ff_avg_pixels8_y2_armv5te(uint8_t *block, const uint8_t *pixels, ptrdiff_t line_size, int h);
+
+CALL_2X_PIXELS(ff_avg_pixels16_armv5te,    ff_avg_pixels8_armv5te,    8)
+CALL_2X_PIXELS(ff_avg_pixels16_x2_armv5te, ff_avg_pixels8_x2_armv5te, 8)
+CALL_2X_PIXELS(ff_avg_pixels16_y2_armv5te, ff_avg_pixels8_y2_armv5te, 8)
+#endif
+
 av_cold void ff_hpeldsp_init_arm(HpelDSPContext *c, int flags)
 {
     int cpu_flags = av_get_cpu_flags();
@@ -63,6 +73,17 @@ av_cold void ff_hpeldsp_init_arm(HpelDSPContext *c, int flags)
     c->put_no_rnd_pixels_tab[1][1] = ff_put_no_rnd_pixels8_x2_arm;
     c->put_no_rnd_pixels_tab[1][2] = ff_put_no_rnd_pixels8_y2_arm;
     c->put_no_rnd_pixels_tab[1][3] = ff_put_no_rnd_pixels8_xy2_arm;
+
+#if HAVE_ARMV5TE_EXTERNAL /* FW89 */
+    if (have_armv5te(cpu_flags)) {
+        c->avg_pixels_tab[0][0] = ff_avg_pixels16_armv5te;
+        c->avg_pixels_tab[0][1] = ff_avg_pixels16_x2_armv5te;
+        c->avg_pixels_tab[0][2] = ff_avg_pixels16_y2_armv5te;
+        c->avg_pixels_tab[1][0] = ff_avg_pixels8_armv5te;
+        c->avg_pixels_tab[1][1] = ff_avg_pixels8_x2_armv5te;
+        c->avg_pixels_tab[1][2] = ff_avg_pixels8_y2_armv5te;
+    }
+#endif
 
     if (have_armv6(cpu_flags))
         ff_hpeldsp_init_armv6(c, flags);
