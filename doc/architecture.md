@@ -255,6 +255,12 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 fit the 8 MiB phones. Only the code that the profiles show hot during playback and Java is
 copied (`.sdram_text`, D83).
 
+**S66 code space:** the image runs in place from A0840000 to A0E00000, before the first data
+bank, and had 112 bytes left at 5f45e4c0. On SGOLD images sieffs's mount and object layers
+(`sieffs_api.c`, `sieffs_object.c`) build as Thumb (board `Make.defs`), 9 KiB smaller with no
+change in mount time. The scan, the SGOLD tree check and the VFS glue stay ARM. None of their
+callees returns with `mov pc, lr`, which does not interwork.
+
 ### Building an image
 
 `tools/fw89.py build --board el71 [--debug]` (or `--board sgold2-132x176`, the S75 and S68
