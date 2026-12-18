@@ -105,7 +105,8 @@ def measure(case, helix=False):
             bad.append('idle-worker')
     else:
         metrics['busy-ms/s'] = cpu['busy_us'] * 1000 / max(wall, 1)
-    if kind != 'idle' and (not pcm['blocks'] or not pcm['frames']):
+    # Direct output (a flat EQ) plays from the DSP's own FIFO: no blocks or frames through the ARM.
+    if kind != 'idle' and not pcm.get('direct') and (not pcm['blocks'] or not pcm['frames']):
         bad.append('no-pcm')
     details = ''
     if kind == 'video':
@@ -156,6 +157,8 @@ def measure(case, helix=False):
         if work:
             activity += ' mixed'
     details += f" {activity} silence={pcm['silence']}"
+    if pcm.get('direct'):
+        details += f" direct={pcm['direct']}"
     if 'ring_min_ms' in pcm:
         details += f" ring-min-ms={pcm['ring_min_ms']}"
     return (kind, clip, load, mode), mhz, metrics, details, bad

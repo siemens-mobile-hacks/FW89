@@ -15,7 +15,8 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - drops: heavy.mp4 (H.264 480 x 360 at 30 frames/s, detail everywhere: too much for the
     emulated phone) drops frames (dropped > 0) while its 440 Hz tone plays without a gap in the
     capture.
-  - --only aac: stereo AAC at 44.1 kHz plays to its end with the tones in the capture.
+  - --only aac: stereo AAC at 44.1 kHz plays to its end with the tones in the capture, its
+    frames synthesized by aac-dsp's DSP jobs.
   - --only fir: default stereo AAC at 22.05 kHz uses the DSP for interpolation.
     Both tests check both tones in the output.
   - --only opus: stereo Opus at 48 kHz with MPEG-4 video. Checks the PCM
@@ -421,7 +422,11 @@ class Video:
         print(f'aac: {st}', flush=True)
         if st['state'] != 'ended' or st['err'] or not st['shown'] or not st['sound']:
             return self.fail('aac: incomplete playback')
-        serial = self.run.cmd('dsp-info', r'dsp-info: pcm [^\n]*\n', 20) or ''
+        serial = self.run.cmd('dsp-info', r'dsp-info: aac [^\n]*\n', 20) or ''
+        aac = re.search(r'dsp-info: aac frames=(\d+) fallback=(\d+) errors=(\d+)', serial)
+        if not aac or not int(aac[1]) or int(aac[3]):
+            return self.fail('aac: the soundtrack made no DSP jobs (aac-dsp, D114)')
+        print(f'aac: {aac[0]}', flush=True)
         if self.a.only == 'fir':
             pattern = r'dsp-info: fir samples=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)'
             fir = re.search(pattern, serial)

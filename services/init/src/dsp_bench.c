@@ -281,9 +281,10 @@ static int run(FILE *out, struct job *job, int clip, bool video, enum mode mode,
 	        DELTA(fir.errors) + DELTA(mp3.errors) + DELTA(aac.errors), DELTA(helix.frames),
 	        DELTA(helix.errors));
 	fprintf(out,
-	        "pcm blocks=%u underruns=%u silence=%u starved=%u starved_ms=%u ring_min_ms=%u "
-	        "decode_us=%u output_us=%u frames=%llu cache_ms=%u\n",
-	        DELTA(dsp.pcm.blocks), DELTA(dsp.pcm.underruns), DELTA(dsp.pcm.silence),
+	        "pcm blocks=%u direct=%u underruns=%u silence=%u starved=%u starved_ms=%u "
+	        "ring_min_ms=%u decode_us=%u output_us=%u frames=%llu cache_ms=%u\n",
+	        DELTA(dsp.pcm.blocks), DELTA(dsp.pcm.direct), DELTA(dsp.pcm.underruns),
+	        DELTA(dsp.pcm.silence),
 	        (unsigned)stats.underruns, (unsigned)stats.underrun_ms, (unsigned)stats.ring_min_ms,
 	        (unsigned)stats.decode_us, (unsigned)stats.output_us,
 	        (unsigned long long)stats.output_frames, (unsigned)stats.cache_max_wait_ms);
