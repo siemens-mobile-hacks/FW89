@@ -136,3 +136,21 @@ specifications and confirm fault cutoff under controlled conditions (instrumente
 battery simulator and independent protection). A correct icon or a successful emulator run
 cannot verify either electrical behavior. For the S68, capture the last events before power loss
 independently of filesystem flushes.
+
+## E71 with GSM on (2026-12-18, D121)
+
+The E71 tester's log (hwid 413, build ab50356e): radio on at 21:36:28, the charger in again at
+21:36:31, pulsed path with code 5; the duty went 20 → 40 → 60 → 80 → 94 in 20 s (+20 per check
+while e < −60, on a rested L 3936 → 4156) while H rose 3957 → 4273; the log ends at 21:36:57 and
+the next start reads `turn-off seq 507 Overvoltage_VBATT`. In charge-only mode an hour earlier the
+same phone held H at 4300–4426 mV for 20 minutes without a trip, so the trip came from peaks the
+5 s checks didn't see, with the radio's bursts on top. D121 takes L from the in-pulse samples
+while layer 1 runs, as the stock's camped L is, and adds an in-pulse limit on H on every phone.
+
+The same log answers two other questions. **The level stays at the plug-in value while charging**
+(68 % for 25 minutes): that is the stock's gauge ([battery.md](battery.md) facts 40–45: no rise
+from the voltage while charging, 100 at "full"), already FW89's since D107; nothing changed.
+**high=4342 at code 0 after "full"** (21:27:47–21:28:17) was the last fast cycle's pulse sample
+held into the first 30 s slow cycle; the next cycle read 4135. A new AMC rate now starts a new
+cycle.
+

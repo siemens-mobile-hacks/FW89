@@ -5,6 +5,15 @@
 - Found by: the charging supervision task (doc/powerd.md, "Charging supervision"), 2026-12-14
 - Status: open
 
+**Update 2026-12-18 (S66, S65):** pmb887x-emu 2f6ddc8e models the D1094's charger on the SGOLD
+devices: the `charger` property of `/machine/peripheral/PMIC` raises PM_INT and IRQ_STATUS_1 bit 0,
+`/machine/peripheral/BATTERY voltage` (mV) and `/machine/peripheral/VCXO_TEMP temperature` (°C)
+change while the phone runs, and the stock S66 charges, pauses, reaches full and faults there
+([../hw/sgold-s66-charging.md](../hw/sgold-s66-charging.md); `test/emu/sgold_charge.py` runs FW89
+through the same cases). Still missing there: the battery's response to the current (the voltage
+is set by hand), USB, the PMIC's fault bits and the charge current. The rest of this note stands
+for the el71, s75 and s68.
+
 ## What happens
 
 powerd's charging supervision reacts to five inputs. The emulator gives none of them a way to

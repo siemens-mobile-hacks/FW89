@@ -79,6 +79,8 @@ CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c sgold_midi.c stream.c sha256.c sgold
 CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += sgold_adc.c sgold_battery.c eelite.c
+# Charging on the boards with charge_enabled (doc/hw/sgold-s66-charging.md, D120).
+CHIP_CSRCS += sgold_pmic.c pmic_charger.c pmic_charge_tick.c charger.c charger_eval.c temperature.c
 endif
 # RAM boot writes the three stock FFS volumes too, never the pool (fw89_sgold_storage.c).
 CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c

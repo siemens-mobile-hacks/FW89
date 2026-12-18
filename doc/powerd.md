@@ -159,8 +159,15 @@ while the UI's boot screen is up, or before the UI started (it reads the level f
 When the empty level clears (a charger, a faked value above the cut-off), powerd cancels its own
 switch-off and its next `POWERD_EVT_BATTERY` says so (`alert` no longer EMPTY): the UI closes the
 countdown dialog, as the stock sends "empty off" when charging starts (facts 25–26).
-A charger or USB supply without a latched fault clears the countdown even when the
-voltage read fails. The
+A charger or USB supply that charges (not a latched fault, not inhibited) clears the countdown
+even when the voltage read fails.
+
+**A supply that charges nothing** (owner decision S3 of 2026-12-17, D120): USB from a PC, a
+paused charger (`inhibited`: the temperature, no reading, Q) and a phone whose stock charging
+isn't decoded (`inhibited` "unsupported") count as no charger for the alerts: the gauge falls as
+on the battery, the low alert and its repeats come, and the empty alert switches the phone off.
+`policy_sample()` hands the gauge `GAUGE_FAULT` for them, as for a fault; `charging` is false.
+Only wait, active and full are a supply that powers the phone. The
 last reading stays visible. A failed read by itself does not cancel the countdown. If nothing
 has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
 ("battery-empty").
@@ -301,6 +308,13 @@ free of the pulses (fact 74); FW89 converts one slot a tick, at the tick's end, 
 L has the off tick's full 4.6 ms of rest where the stock's best off-period sample has 0–4.6 ms
 (median 3.8 ms, simulated over 700 ms cycles); both catch one in every cycle.
 
+**With the radio on, and the in-pulse limit** (D121). While layer 1 runs the check's L is the
+cycle's lowest sample taken in a pulse (when it has one), as the stock's camped L mostly is at a
+high duty. After the regulator, on both forms: H above 4250 mV keeps the duty from rising, above
+4280 lowers it 5 a check, above 4350 by H − 4280 (at least 20); a duty of 20 or below ends the
+charge as "full". Each such check logs `powerd: charge peak limit=hold|back-off|hard high=…
+duty a>b`. A new cycle rate starts a new cycle.
+
 **Inputs.** Every 5 s with a supply in (`CHARGE_TICK_MS`, the stock's 1083 ticks), powerd reads
 the board temperature (`power_temperature_read()`) and runs one check on the last cycle's H and
 L. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
@@ -363,6 +377,24 @@ reading, or none at all, is never replaced by the last good one: charging pauses
 - the overvoltage guard runs in every state (the stock's runs only with the accessory supply on,
   fact 51);
 - a refused write is a fault.
+
+**The S66 and S65** ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D120) run the same
+machine in the S66 form (`charge_init_form(CHARGE_FORM_S66, pulse_ms)`), from
+`src/sgold_charge.c` in SGOLD powerd's thread with the same sampler:
+- **start:** duty 50 and the ceiling (the stock's start with H below 4200), then a step at once;
+- **pulsed** (correction 0, not busy): L > 4200 or H > 4280 → duty − 5; else + 5 below L 4000,
+  + 1 above; at most 95 until L falls below 3950, 100 after; full at duty ≤ 20;
+- **on/off** (busy): the ceiling below L 3950 (less 1 mV per 0.1 K the board is below 25 °C), 0
+  above 4200;
+- **stepped** (a cold or warm board): + 450 mA below L 3950, − 450 above 4200, at most 450 (code 4);
+- **pulses:** high for the stock's row length (100 ms on the S66 = 21 ticks, 102 ms on the S65 =
+  22), the period that length · 100 / duty;
+- **a pause ends the charge** as the stock's state 9 → 6 → 1: back in wait, it starts again only
+  once H < 4000 (`hold`).
+Window, deadline, guard, corrections, Q and FW89's stricter handling are the EL71's. Every check
+logs `powerd: charge state=<..> reason=<..> mv=<L> ma=<request> temp=<0.1 K> path=<..> code=<..>
+duty=<..> high=<..> low=<..> ticks=<..> q=<..> ret=<..>` on the console and in the charging log.
+The level while charging comes from L, as on the other phones.
 
 **The PMIC's events** (battery overvoltage, short circuit during supply, unexpected charging)
 change nothing, as in the stock (facts 7, 40; D107, owner's decision of 2026-12-17): the charger

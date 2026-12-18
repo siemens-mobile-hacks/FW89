@@ -338,3 +338,16 @@ add_test(NAME dsp.aac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/aac/
 set_tests_properties(dsp.aac_code_check PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME dsp.fir_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/fir/gen.py" --check)
 set_tests_properties(dsp.fir_code_check PROPERTIES SKIP_RETURN_CODE 77)
+
+# The SGOLD board temperature (doc/hw/sgold-s66-charging.md), with the S66's and S65's fullflashes
+# when FW89_FULLFLASH_S66/S65 are set.
+add_executable(test_sgold_temperature test_sgold_temperature.c
+	"${FW89_ROOT}/platform/power/temperature.c" "${FW89_ROOT}/platform/power/eelite.c"
+	"${FW89_ROOT}/platform/dsp/sha256.c")
+set_target_properties(test_sgold_temperature PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_temperature PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/platform/power" "${FW89_ROOT}/test/host/lib")
+target_compile_options(test_sgold_temperature PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow
+	-Werror ${FW89_PLATFORM_SANITIZE})
+target_link_options(test_sgold_temperature PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_sgold_temperature COMMAND test_sgold_temperature)

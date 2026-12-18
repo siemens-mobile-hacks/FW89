@@ -24,7 +24,7 @@
 #define CHARGER_PRIO  200
 #define CHARGER_STACK 2048
 
-#ifndef CONFIG_PMB887X_SGOLD_FULL
+#if !defined(CONFIG_PMB887X_SGOLD_FULL) || !defined(CONFIG_FW89_RAMBOOT)
 static int charger_thread(int argc, char *argv[]) {
 	UNUSED(argc);
 	UNUSED(argv);
@@ -62,6 +62,13 @@ int pmb887x_power_initialize(void) {
 	}
 	if (power_init() < 0)
 		syslog(LOG_ERR, "power: ADC failed\n");
+#elif !defined(CONFIG_FW89_RAMBOOT)
+	/* SGOLD: the PMIC's charger on the boards that charge (doc/hw/sgold-s66-charging.md). */
+	if (power_charge_supported() && power_charger_init() == 0) {
+		int r = kthread_create("charger", CHARGER_PRIO, CHARGER_STACK, charger_thread, NULL);
+		if (r < 0)
+			syslog(LOG_ERR, "charger: thread failed: %d\n", r);
+	}
 #endif
 	return ret < 0 ? ret : 0;
 }

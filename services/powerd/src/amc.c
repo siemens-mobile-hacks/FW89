@@ -3,8 +3,11 @@
 #include "core.h"
 
 static void clear(struct amc_cycle *c) {
-	*c = (struct amc_cycle){
-	        .low = -1, .high = -1, .rest_min = CHARGE_REST_NONE, .low_rest = CHARGE_REST_NONE};
+	*c = (struct amc_cycle){.low = -1,
+	        .high = -1,
+	        .pulse_low = -1,
+	        .rest_min = CHARGE_REST_NONE,
+	        .low_rest = CHARGE_REST_NONE};
 }
 
 void amc_init(struct amc *a, uint32_t period_ms, uint32_t now_ms) {
@@ -13,7 +16,11 @@ void amc_init(struct amc *a, uint32_t period_ms, uint32_t now_ms) {
 	clear(&a->last);
 }
 
+/* A new rate starts a new cycle: samples from before (in a pulse, when charging stopped) don't
+   reach the first slow cycle's H. */
 void amc_rate(struct amc *a, uint32_t period_ms) {
+	if (period_ms != a->period_ms)
+		clear(&a->cur);
 	a->period_ms = period_ms;
 }
 
@@ -38,9 +45,11 @@ void amc_sample(struct amc *a, int mv, bool pulse, uint32_t rest_ms) {
 	if (mv <= 0)
 		return;
 	c->n++;
-	if (pulse)
+	if (pulse) {
 		c->in_pulse++;
-	else if (rest_ms < c->rest_min)
+		if (c->pulse_low < 0 || mv < c->pulse_low)
+			c->pulse_low = mv;
+	} else if (rest_ms < c->rest_min)
 		c->rest_min = rest_ms;
 	if (c->low < 0 || mv < c->low) {
 		c->low = mv;
