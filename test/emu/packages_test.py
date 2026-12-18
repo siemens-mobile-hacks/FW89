@@ -133,8 +133,8 @@ def main():
         # an id of its own (test/emu/packages/docs.c): the built-in one holds "documents".
         sdk = ROOT / f'build/{GEN[board]}-debug/sdk'
         objs = []
-        for src in ('test/emu/packages/docs.c', 'apps/documents/documents.c',
-                    'apps/documents/pdf.c'):
+        for src in ['test/emu/packages/docs.c',
+                    *sorted(str(f.relative_to(ROOT)) for f in (ROOT / 'apps/documents').glob('*.c'))]:
             objs.append(data / f'{Path(src).stem}.o')
             if run([PY, 'tools/sdk/fw89pkg.py', 'cc', '--sdk', sdk, '-Wall', '-Wextra', '-Werror',
                     '-c', src, '-o', objs[-1]]).returncode:
