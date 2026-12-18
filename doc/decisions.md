@@ -3891,7 +3891,7 @@ maintainable.
   [sgold-parity.md](sgold-parity.md);
 - new work lands on both families together, or records why one family waits.
 
-## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time (proposed)
+## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time
 
 *Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
 not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
