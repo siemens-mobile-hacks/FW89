@@ -436,8 +436,16 @@ class Video:
             if not re.search(r'dsp-info: pcm .*underruns=0\b', serial):
                 return self.fail('fir: missing PCM statistics or underrun')
         uidemo.emu_ok('stop', self.name)
-        rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
-        return self.stereo_audio(rate, x)
+        run = ROOT / 'build/run' / self.name
+        log = (run / 'serial.log').read_text(errors='replace')
+        clip = log[log.rfind('fw89 video open /card/Videos/stereo.mp4'):]
+        # While layer 1's packet channel holds the DSP's words, frames go to Helix's own synthesis;
+        # each switch restarts the overlap, a dip of about a frame (doc/aac-dsp.md, D108).
+        switches = 2 if 'gprs pdch tn' in clip or 'gprs pdch off' in clip else 0
+        if switches:
+            print('aac: a packet channel ran during the clip', flush=True)
+        rate, x = audio.read_wav(run / 'audio.wav')
+        return self.stereo_audio(rate, x, dips=switches)
 
     def opus(self):
         # A slow video thread can starve the PCM writer even with no DSP underrun.
@@ -467,7 +475,7 @@ class Video:
         rate, x = audio.read_wav(run / 'audio.wav')
         return self.stereo_audio(rate, x, name='opus', tones=(440, 660), duration_ms=9000)
 
-    def stereo_audio(self, rate, x, *, name='aac', tones=(440, 880), duration_ms=10000):
+    def stereo_audio(self, rate, x, *, name='aac', tones=(440, 880), duration_ms=10000, dips=0):
         # The S75 speaker mixes both channels. On the EL71 headset also check channel order.
         stereo = self.a.board == 'el71'
         if len(x) < rate or (stereo and (x.ndim != 2 or x.shape[1] != 2)):
@@ -479,7 +487,7 @@ class Video:
             return self.fail(f'{name}: missing stereo tone')
         holes = int((~span).sum())
         print(f'{name}: both tones {span.size * 20} ms, missing windows {holes}', flush=True)
-        if holes or span.size * 20 < duration_ms - 500 - (0 if stereo else S75_FADE_MS):
+        if holes > dips or span.size * 20 < duration_ms - 500 - (0 if stereo else S75_FADE_MS):
             return self.fail(f'{name}: short or interrupted stereo tone')
         return True
 

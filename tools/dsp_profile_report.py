@@ -199,14 +199,21 @@ def summarize(text):
             output.append(f"  command {cmd} {counts} {intervals} max_sem_us={maxima.get('sem', '-')}")
         if load != 'trace' and kind != 'idle':
             a = case.get('audio', {})
-            setting = (mhz, a.get('out_hz'), a.get('route'), a.get('volume'))
+            # Direct output plays at the stream's rate, without the FIR's interpolation: it pairs
+            # with the same clip whatever the other side's output rate.
+            direct = bool(case['pcm'].get('direct'))
+            setting = (mhz, None if direct else a.get('out_hz'), a.get('route'), a.get('volume'))
             fallback = any(v for k, v in case['codec'].items() if k.endswith('_fallback'))
-            groups[kind, clip, load][mode].append((setting, metrics, bad, fallback))
+            groups[kind, clip, load][mode].append((setting, metrics, bad, fallback, direct))
 
     for (kind, clip, load), group in groups.items():
         left, right = modes(kind, clip, helix)
         title = f'{kind} {clip} {load} {left} -> {right}'
         a, b = group[left], group[right]
+        if any(r[4] for r in a + b):
+            a = [((r[0][0], None) + r[0][2:],) + r[1:] for r in a]
+            b = [((r[0][0], None) + r[0][2:],) + r[1:] for r in b]
+            title += ' (direct output)'
         if not a or len(a) != len(b) or len({r[0] for r in a + b}) != 1:
             output.append(title + ' UNPAIRED (counts, clock or output settings)')
             failed = True
