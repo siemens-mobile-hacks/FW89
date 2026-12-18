@@ -314,7 +314,7 @@ def check_card(img, manifest, work):
         missing = sorted(set(want) - set(files))
         changed = sorted(r for r in set(files) & set(want) if files[r] != want[r])
         failures.append(f'card: extra {extra}, missing {missing}, changed {changed}')
-    for d in ('Music/New folder', 'Downloads/Кино'):
+    for d in ('Music/A', 'Downloads/Кино'):
         if d not in dirs:
             failures.append(f'card: no folder {d}')
     if 'Music/Подкасты' in dirs:
