@@ -50,6 +50,9 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -423,7 +426,7 @@ static const char *rest_path(int argc, char *argv[], int from, char *buf, size_t
 	return buf;
 }
 
-int fs_cmd(int argc, char *argv[]) {
+static int fs_run(int argc, char *argv[]) {
 	char joined[320];
 	if (argc >= 5 && !strcmp(argv[1], "write")) {
 		size_t size = strtoul(argv[3], NULL, 0);
@@ -504,6 +507,27 @@ int fs_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	return 0;
+}
+
+/*
+ * At the Files app's copy priority (apps/files/ops.c), below powerd and the UI (100). At the
+ * console's 100 a long write that keeps the CPU (word programs are a few microseconds and
+ * wait_ready() spins through them; the emulator's are instant) starved powerd, under FIFO
+ * without time slices, until the watchdog switched the phone off.
+ */
+#define FS_PRIORITY 80
+
+int fs_cmd(int argc, char *argv[]) {
+	struct sched_param caller, low = {.sched_priority = FS_PRIORITY};
+	int policy;
+	bool lowered = pthread_getschedparam(pthread_self(), &policy, &caller) == 0 &&
+	               caller.sched_priority > FS_PRIORITY &&
+	               pthread_setschedparam(pthread_self(), policy, &low) == 0;
+	int ret = fs_run(argc, argv);
+
+	if (lowered)
+		pthread_setschedparam(pthread_self(), policy, &caller);
+	return ret;
 }
 
 #ifndef FW89_RAMBOOT
