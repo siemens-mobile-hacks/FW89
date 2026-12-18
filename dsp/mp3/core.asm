@@ -2,10 +2,12 @@
 // Resident part of FW89's MP3 synthesis. The stock idle loop calls `worker` (hook.asm) each time
 // it wakes, with interrupts enabled. A job waits when PENDING holds MAGIC; the worker runs it,
 // counts it in DONE and raises INT_TOMCU2. Interrupt handlers save what they use and don't
-// save r6 (doc/hw/dsp-boot.md), so this code never touches r6.
+// save r6 (doc/hw/dsp-boot.md), so this code never touches r6. The job program at SYNTH saves
+// cfgi, cfgj and sv, which the idle loop keeps.
 //
 // Direct output (doc/mp3-dsp.md): after a job the worker appends COUNT words of its PCM, from
-// FROM on, to a FIFO; PENDING = SILENCE appends COUNT zeros without a job. When REQ differs from
+// FROM on, to a FIFO; PENDING = SILENCE appends COUNT zeros without a job, PENDING = APPEND COUNT
+// words of the last job's PCM (an AAC frame's second half, doc/aac-dsp.md). When REQ differs from
 // ACK, the worker answers the stock player's block request: TAKE words from the FIFO into its
 // buffer at gain (stereo, or mono written to both channels), zeros after them, then ACK = REQ and
 // INT_TOMCU3.
@@ -24,15 +26,11 @@ no_request:
 	brr {run} eq
 	cmp 0x{SILENCE} a0
 	brr {silence} eq
+	cmp 0x{APPEND} a0
+	brr {append} eq
 	ret always
 run:
-	push cfgi
-	push cfgj
-	push sv
 	call 0x0000${SYNTH} always
-	pop sv
-	pop cfgj
-	pop cfgi
 	br 0x0000${append} always
 silence:
 	clr a0 always

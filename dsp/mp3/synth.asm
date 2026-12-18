@@ -10,6 +10,9 @@
 
 segment p {SYNTH}
 job:
+	push cfgi
+	push cfgj
+	push sv
 	mov [0x{JOB+1}] a0
 	mov a0l [0x{V_BLK0}]
 	mov [0x{JOB+2}] a0
@@ -61,6 +64,9 @@ loaded:
 	mov a0l [0x{V_CH}]
 	call 0x0000${synth} always
 done:
+	pop sv
+	pop cfgj
+	pop cfgi
 	ret always
 
 // Channel V_CH: its spectrum from the job into X0 or X1.

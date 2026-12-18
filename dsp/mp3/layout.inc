@@ -96,6 +96,7 @@
 
 .equ MAGIC 4D33
 .equ SILENCE 5A33
+.equ APPEND 4133			// COUNT words of the last job's PCM, from FROM
 .equ TOMCU DE10
 .equ F_RESET 0001
 .equ F_DEQUANT 0002
