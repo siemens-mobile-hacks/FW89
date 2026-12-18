@@ -60,13 +60,17 @@ void bare_os_init(void) {
 	hal_irq_restore(hal_irq_save() & ~PSR_I);
 }
 
+static volatile bool in_irq;
+
 void bare_irq_dispatch(void) {
 	int irq = hal_vic_irq_claim();
 
 	if (irq == 0)
 		return;
 	if (irq_valid(irq) && irqs[irq].handler) {
+		in_irq = true;
 		irqs[irq].handler(irq, irqs[irq].arg);
+		in_irq = false;
 	} else {
 		hal_vic_set_prio(irq, 0);
 		if (irq_valid(irq))
@@ -350,9 +354,38 @@ static void bare_vformat(bare_put_t put, void *ctx, const char *fmt, va_list ap)
 	}
 }
 
+/* A line logged by an interrupt's handler while the code it interrupted is in the middle of a
+ * line (a HAL test's TAP line) waits here for that line's end, so that neither is cut. */
+static volatile bool mid_line;
+static char held[512];
+static volatile size_t held_n;
+
+static void flush_held(void) {
+	char buf[sizeof(held)];
+
+	for (;;) {
+		hal_irqstate_t state = hal_irq_save();
+		size_t n = held_n;
+
+		for (size_t i = 0; i < n; i++)
+			buf[i] = held[i];
+		held_n = 0;
+		hal_irq_restore(state);
+		if (!n)
+			return;
+		for (size_t i = 0; i < n; i++)
+			hal_usart0_putc(buf[i]);
+	}
+}
+
 static void put_serial(void *ctx, char c) {
 	(void)ctx;
 	hal_usart0_putc(c);
+	if (!in_irq) {
+		mid_line = c != '\n';
+		if (!mid_line)
+			flush_held();
+	}
 }
 
 void bare_vprintf(const char *fmt, va_list ap) {
@@ -393,8 +426,9 @@ int snprintf(char *buf, size_t size, const char *fmt, ...) {
 }
 
 /* GCC emits memset for zeroed structs (hal/src/boot/sgold_flash.h). Volatile, so that the loop
- * isn't turned back into a call to itself. */
-void *memset(void *dst, int c, size_t n) {
+ * isn't turned back into a call to itself; weak, for the test programs that bring their own
+ * (SieGSM's test/emu/gsm-sync/mem.c). */
+__attribute__((weak)) void *memset(void *dst, int c, size_t n) {
 	volatile unsigned char *p = dst;
 
 	while (n--)
@@ -420,10 +454,23 @@ void bare_printf(const char *fmt, ...) {
 
 void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
 	static const char *const prefix[] = {"E ", "W ", "I ", "D "};
+	const char *p = prefix[level <= HAL_LOG_DEBUG ? level : HAL_LOG_DEBUG];
 
-	hal_usart0_puts(prefix[level <= HAL_LOG_DEBUG ? level : HAL_LOG_DEBUG]);
+	if (in_irq && mid_line) {
+		struct buf_sink s = {held + held_n, sizeof(held) - held_n, 0};
+
+		while (*p)
+			put_buf(&s, *p++);
+		bare_vformat(put_buf, &s, fmt, ap);
+		put_buf(&s, '\n');
+		if (s.n < s.size)
+			held_n += s.n;
+		return;
+	}
+	while (*p)
+		put_serial(NULL, *p++);
 	bare_vprintf(fmt, ap);
-	hal_usart0_putc('\n');
+	put_serial(NULL, '\n');
 }
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
@@ -439,6 +486,9 @@ _Noreturn void hal_panic(const char *fmt, ...) {
 	va_list ap;
 
 	hal_irq_save();
+	if (mid_line)
+		hal_usart0_putc('\n');
+	flush_held();
 	hal_usart0_puts("PANIC ");
 	va_start(ap, fmt);
 	bare_vprintf(fmt, ap);
