@@ -11,6 +11,7 @@
 #include <platform/display.h>
 #include <platform/gfxstats.h>
 
+#include "backlight_pwm.h"
 #include "panel.h"
 
 #define CLEAR_LINES      16
@@ -24,8 +25,6 @@ static const struct panel *const panels[] = {
 /* The strap may replace the board's panel (EL71, E71: the PD161971A). */
 #define PANEL (st.panel ? st.panel : panels[fw89_board()->panel])
 
-/* PWM per level, 0 = off; the top level is the stock firmware's 0x40. */
-static const uint8_t backlight_pwm[DISPLAY_BACKLIGHT_LEVELS + 1] = {0, DISPLAY_DIM_PWM, 16, 28, 40, 64};
 
 static struct {
 	const struct panel *panel;

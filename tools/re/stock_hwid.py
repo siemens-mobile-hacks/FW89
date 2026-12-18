@@ -10,15 +10,22 @@ Finds the "Invalid HW" message, the code that prints it and the value it compare
 the mobile type (straps & 0x1F, record field +0x2A) the phone requires, on the SGOLD2 the stock's
 own hardware ID (+0x28). Also the strap pin table (eight GPIOs 68,67,66,69..73 with their setup
 value) and whether the stock folds mobile types before the check. --check fails when an SGOLD
-board in boardgen requires another mobile type than its stock, so the board tables follow the
-stock instead of one emulator profile.
+board in boardgen requires another mobile type than its stock, or an SGOLD2 board in boards/
+another hardware ID (400 + the stock's value - 32, doc/hw/sgold-hwid.md fact 8), so the board
+tables follow the stock instead of one emulator profile. It prints a CHECKED or UNCHECKED line
+per dump and also fails when a dump of a phone FW89 supports had nothing compared.
 """
 import argparse
 import json
 import struct
 import sys
+import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from stock_identity import Verdict, identity, report  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
 BASE = 0xA0000000
 STRAP_PINS = [0x44, 0x43, 0x42, 0x45, 0x46, 0x47, 0x48, 0x49]
 LDRH_R0 = 0xE1D000B0  # ldrh r0, [rN, #imm8] with the offset in bits 11:8 and 3:0
@@ -105,9 +112,8 @@ def type_folding(w):
 def scan(path):
     data = Path(path).read_bytes()
     w = words(data)
-    model = data[0x210:0x218].split(b'\0')[0]
-    result = {'file': str(path), 'model': model.decode() if model.isascii() and
-              model.isalnum() else None, 'strap_tables': strap_tables(data), 'checks': []}
+    result = {'file': str(path), 'model': identity(data)[1], 'strap_tables': strap_tables(data),
+              'checks': []}
     start = 0
     while (pos := data.find(b'Invalid HW\0', start)) >= 0:
         start = pos + 1
@@ -119,23 +125,69 @@ def scan(path):
     return result
 
 
-def check_r65(result):
-    """Problems of boardgen's R65 entry for this stock, [] if it matches."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+def r65():
+    sys.path.insert(0, str(ROOT / 'tools'))
     from boardgen import boardgen
+    return boardgen.R65
+
+
+def board_hardware_id(name):
+    """The hardware ID of FW89's SGOLD2 board for this model, None if there is no such board."""
+    toml = ROOT / 'boards' / f'{name}.toml'
+    return tomllib.loads(toml.read_text()).get('hardware_id') if toml.exists() else None
+
+
+def one_value(result, name, field):
+    """(the stock's required value of field, problems); (None, []) when the stock has no check."""
+    values = [c['value'] for c in result['checks'] if c['field'] == field]
+    if not values:
+        return None, []
+    if len(set(values)) != 1 or values[0] is None:
+        return None, [f'{name}: unclear stock check {result["checks"]}']
+    return values[0], []
+
+
+def check_r65(result):
+    """An SGOLD stock's mobile type (+0x2A) against boardgen's R65 entry."""
     name = (result['model'] or '').lower()
-    if name not in boardgen.R65:
-        return []
-    _, want = boardgen.R65[name]
-    types = [c['value'] for c in result['checks'] if c['field'] == 0x2A]
-    if not types:
-        return [] if want is None else [f'{name}: boardgen requires type {want}, '
-                                        'the stock has no check']
-    if len(set(types)) != 1 or types[0] is None:
-        return [f'{name}: unclear stock check {result["checks"]}']
-    if want != types[0]:
-        return [f'{name}: boardgen requires type {want}, the stock {types[0]}']
-    return []
+    _, want = r65()[name]
+    have, problems = one_value(result, name, 0x2A)
+    if problems:
+        return Verdict([], [], problems)
+    if have is None:
+        if want is None:
+            return Verdict(['no mobile type check, as in R65'], [], [])
+        return Verdict([], [], [f'{name}: boardgen requires type {want}, the stock has no check'])
+    if want != have:
+        return Verdict([], [], [f'{name}: boardgen requires type {want}, the stock {have}'])
+    return Verdict([f'mobile type {have}'], [], [])
+
+
+def check_sgold2(result, want):
+    """An SGOLD2 stock's hardware ID (+0x28) against its board's hardware_id."""
+    name = result['model'].lower()
+    have, problems = one_value(result, name, 0x28)
+    if problems:
+        return Verdict([], [], problems)
+    if have is None:
+        return Verdict([], ['no hardware ID check found in the stock'], [])
+    if 400 + have - 32 != want:
+        return Verdict([], [], [f'{name}: boards/{name}.toml has hardware_id {want}, the stock '
+                                f'requires {400 + have - 32} (+0x28 = {have})'])
+    return Verdict([f'hardware ID {want}'], [], [])
+
+
+def check(result):
+    """(verdict, whether FW89 supports the phone) for one scanned dump."""
+    name = (result['model'] or '').lower()
+    if not name:
+        return Verdict([], ['no model'], []), False
+    if name in r65():
+        return check_r65(result), True
+    want = board_hardware_id(name)
+    if want is not None:
+        return check_sgold2(result, want), True
+    return Verdict([], [f'{result["model"]}: no FW89 board'], []), False
 
 
 def main():
@@ -143,15 +195,13 @@ def main():
     parser.add_argument('--check', action='store_true')
     parser.add_argument('fullflash', nargs='+')
     args = parser.parse_args()
-    problems = []
+    failed = False
     for path in args.fullflash:
         result = scan(path)
         print(json.dumps(result), flush=True)
         if args.check:
-            problems += check_r65(result)
-    for p in problems:
-        print('MISMATCH', p, file=sys.stderr)
-    return 1 if problems else 0
+            failed |= report(path, *check(result))
+    return 1 if failed else 0
 
 
 if __name__ == '__main__':

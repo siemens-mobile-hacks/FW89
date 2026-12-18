@@ -1,3 +1,7 @@
+SPDX-License-Identifier: MIT
+FW89 patch for an older hardware kit's bsp host (its bsp/host/src), applied by hand with
+patch -p1 (doc/ramboot.md, "Hardware kit serial upload"): paced terminal text on the console.
+
 --- a/bsp/host/src/hostCommands.ts
 +++ b/bsp/host/src/hostCommands.ts
 @@ -131,0 +132,2 @@

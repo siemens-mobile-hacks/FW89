@@ -24,7 +24,7 @@ import emit  # noqa: E402
 import overlay  # noqa: E402
 from bsp import BoardError, load_board, cfi_geometry, cpu_gpios  # noqa: E402
 from r65_display import R65_DISPLAY  # noqa: E402
-from r65_stock import R65_CARD_SLOT  # noqa: E402
+from r65_stock import R65_CARD_SLOT, R65_POWEROFF  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BOARDS = ROOT / 'boards'
@@ -226,6 +226,7 @@ def r65_board(name):
     b.hwid, b.mobile_type = R65[name]
     b.version = SGOLD_BOOTCORE_VERSIONS[0]
     b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
+    b.power_off = name in R65_POWEROFF
     if sk65:
         flash1 = periph['FLASH1']['flash']
         if (flash1['vid'], flash1['pid'], periph['FLASH1']['ebu']['cs'],

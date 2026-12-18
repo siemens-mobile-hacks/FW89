@@ -8,12 +8,31 @@
 #include <board.h>
 #include <hal/bluetooth.h>
 #include <hal/boot.h>
+#include <hal/clk32.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/stm.h>
 #include <pmb887x.h>
 #include <peripheral/pmic/D1094XX.h>
+
+static unsigned clk32_users;
+
+/* CGU_CON2 is shared with the running clock's switches (hal_clock_run()). */
+void hal_clk32_request(void) {
+	hal_gpio_config(GPIO_DSPIN0, HAL_GPIO_OUT_ALT(1));
+	hal_irqstate_t state = hal_irq_save();
+	clk32_users++;
+	CGU_CON2 |= CGU_CON2_CLK32K_EN;
+	hal_irq_restore(state);
+}
+
+void hal_clk32_release(void) {
+	hal_irqstate_t state = hal_irq_save();
+	if (clk32_users > 0 && --clk32_users == 0)
+		CGU_CON2 &= ~CGU_CON2_CLK32K_EN;
+	hal_irq_restore(state);
+}
 
 #if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S75
 #define BT_BAUD       115200u
@@ -25,7 +44,7 @@
 
 static const uint8_t pins[] = {FW89_GPIO_BT_RX, FW89_GPIO_BT_TX, FW89_GPIO_BT_RTS, FW89_GPIO_BT_CTS};
 static uint32_t saved[sizeof(pins)];
-static bool active;
+static bool active, clk32_held;
 static uint8_t rx[RX_SIZE];
 static unsigned head, tail;
 static int fault;
@@ -157,10 +176,10 @@ int hal_bt_open(void) {
 	hal_irq_disable(VIC_USART1_RX_IRQ);
 	/* The BRF6150's slow clock. Stock enables it just before the reset pulse
 	 * and never turns it off (doc/hw/bluetooth.md). */
-	hal_gpio_config(GPIO_DSPIN0, HAL_GPIO_OUT_ALT(1));
-	hal_irqstate_t state = hal_irq_save();
-	CGU_CON2 |= CGU_CON2_CLK32K_EN;
-	hal_irq_restore(state);
+	if (!clk32_held) {
+		hal_clk32_request();
+		clk32_held = true;
+	}
 	ret = hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_LOW);
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "bt: pmic outport 0x%02x write %d", RESET_LOW, ret);

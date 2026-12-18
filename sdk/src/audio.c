@@ -126,10 +126,11 @@ int fw89_audio_set_eq(int eq) {
 int fw89_audio_beep(int beep) {
 	if (beep < FW89_BEEP_KEY || beep > FW89_BEEP_WARNING)
 		return -ERANGE;
-	if (!tones)
-		return 0;
+	struct bus *b = sdk_port_bus();
 	struct audiod_msg m = {.u.value = (uint32_t)beep | tones << 8};
-	return sdk_audio_call(AUDIOD_REQ_BEEP, &m, sizeof(m.u.value), NULL);
+	if (b && tones)
+		bus_send(b, BUS_EP_AUDIOD, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value));
+	return 0;
 }
 
 void sdk_audio_set_tones(unsigned level) {
@@ -137,8 +138,5 @@ void sdk_audio_set_tones(unsigned level) {
 }
 
 void sdk_audio_click(void) {
-	struct bus *b = sdk_port_bus();
-	struct audiod_msg m = {.u.value = (uint32_t)FW89_BEEP_KEY | tones << 8};
-	if (b && tones)
-		bus_send(b, BUS_EP_AUDIOD, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value));
+	fw89_audio_beep(FW89_BEEP_KEY);
 }

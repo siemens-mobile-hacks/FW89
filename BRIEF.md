@@ -41,7 +41,7 @@ with the evidence.
 | Emulator | `PMB887X_EMU=/workspace/pmb887x-emu/build-fresh/pmb887x-emu` (docs: `/workspace/pmb887x-emu/docs/usage.md`) |
 | bsp (board data, registers, validated tests) | `third_party/bsp` after T0.1; before that `/workspace/pmb887x-emu/bsp` |
 | Schematics (reference only, never copied into the repo) | `/workspace/reference/schematic/<MODEL>_schem/` (about 50 models; index and readability in `doc/research/schematics.md`). Facts already extracted: `doc/hw/board-el71.md`, `doc/hw/board-s75.md`. `pdftotext -layout` reads the text-based PDFs; confirm pins on rendered crops. Cite page, sheet and net names. |
-| Stock EL71 firmware in Ghidra | MCP program `/es89/EL71` (EL71v45). **Read-only:** no renaming, comments or saving. There is no S75 program; ask the coordinator if you need one. |
+| Stock firmware in Ghidra | MCP program `/es89/EL71`: the SE89 dump `EL71_2022-01-29_22-45-49.bin` (MD5 45b9ff28…), EL71v45 code with 32 patched 4 KiB code pages, so v45 addresses resolve. Name definitely identified functions and save, as AGENTS.md says; no other changes. The other projects (`EL71`, `S75v47`, `S66`, …) are listed in AGENTS.md; names there go through a headless run that saves. |
 | Toolchain | `scripts/setup-toolchain.sh` (from T0.1) installs `arm-none-eabi-gcc`, newlib, CMake and the Python venv. The container doesn't have them by default and sometimes loses packages: rerun the script. |
 | Emulator driver | `tools/emu/emu.py` (from T0.2). Before T0.2 lands, run the emulator directly on a copy in your `tmp/`. **Don't run** `/workspace/es89/tools/emu.py`: it writes its run state into es89. |
 

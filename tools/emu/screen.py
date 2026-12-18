@@ -34,7 +34,8 @@ def save_png(rgb, path):
 
 def compare(actual, golden, mask=None, tolerance=0):
     """Compares two HxWx3 uint8 arrays. A pixel differs when one channel differs by more than
-    TOLERANCE. MASK (HxW bool) marks pixels that are not compared."""
+    TOLERANCE. MASK (HxW bool) marks pixels that are not compared; it may hide at most half of
+    them, so a wrong mask can't turn a comparison into a pass."""
     if actual.shape != golden.shape:
         return Result(False, f'size {actual.shape[1]}x{actual.shape[0]} differs from golden '
                              f'{golden.shape[1]}x{golden.shape[0]}')
@@ -43,6 +44,9 @@ def compare(actual, golden, mask=None, tolerance=0):
     elif mask.shape != actual.shape[:2]:
         return Result(False, f'mask size {mask.shape[1]}x{mask.shape[0]} differs from image '
                              f'{actual.shape[1]}x{actual.shape[0]}')
+    elif 2 * int(mask.sum()) > mask.size:
+        return Result(False, f'the mask hides {int(mask.sum())} of {mask.size} pixels, more '
+                             'than half')
     delta = np.abs(actual.astype(np.int16) - golden.astype(np.int16)).max(axis=2)
     delta[mask] = 0
     bad = delta > tolerance
