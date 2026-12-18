@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* S66 mono speaker via the stock 0602 DSP transport. */
+/* S66 mono speaker via the stock 0602 DSP transport, and MIDI on the DSP's synth with the
+ * Siemens bank (doc/audiod.md "MIDI"). */
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -47,9 +48,7 @@ static unsigned int nibble(struct encoder *e, int sample) {
 	return code;
 }
 
-static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
-	if (rate != 16000 || output != AUDIOD_OUT_SPEAKER)
-		return -ENOTSUP;
+static int dsp_ready(void) {
 #ifdef FW89_RAMBOOT
 	/* Only the output thread calls start. The DSP stays loaded across
 	 * tracks. Never retry a partial boot on an unknown DSP state. */
@@ -61,9 +60,18 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 		if (result < 0)
 			printf("audio: dsp start %d\n", result);
 	}
-	if (result < 0)
-		return result;
+	return result;
+#else
+	return 0;
 #endif
+}
+
+static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
+	if (rate != 16000 || output != AUDIOD_OUT_SPEAKER)
+		return -ENOTSUP;
+	int ready = dsp_ready();
+	if (ready < 0)
+		return ready;
 	struct encoder *e = ctx;
 	memset(e, 0, sizeof(*e));
 	e->step = step;
@@ -144,6 +152,53 @@ static int stop(void *ctx) {
 	return err;
 }
 
+/* MIDI: the 0602's synth with the bank bundled into the image (platform/dsp/sgold_midi.c). */
+static int midi_bank(void *ctx, struct midi_bank *bank) {
+	(void)ctx;
+	struct dsp_midi_bank b;
+	int err = dsp_midi_bank(&b);
+	if (err)
+		return err;
+	*bank = (struct midi_bank){.table = b.table, .words = b.table_words, .kind = MIDI_BANK_0602};
+	return 0;
+}
+
+/* The speaker has no volume steps: step 2 is the PCM path's 1/256, step 1 silence. */
+static int midi_gain(void *ctx, unsigned int step, uint16_t gain_q15) {
+	(void)ctx;
+	uint32_t g = step <= 1 ? 0 : step == 2 ? gain_q15 / 256u : gain_q15;
+	return sgold_midi_gain((uint16_t)g);
+}
+
+static int midi_start(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame) {
+	(void)ctx;
+	if (output != AUDIOD_OUT_SPEAKER)
+		return -ENOTSUP;
+	int err = dsp_ready();
+	if (err < 0)
+		return err;
+	/* The stock idles at 52 MHz while MIDI plays, as for PCM (doc/hw/sgold-s66-clocks.md). */
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	err = dsp_midi_start(AUDIO_SPEAKER, step, frame);
+	printf("audio: s66 midi start %d\n", err);
+	if (err)
+		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	return err;
+}
+
+static int midi_write(void *ctx, const uint16_t *frame) {
+	(void)ctx;
+	return dsp_midi_write(frame);
+}
+
+static int midi_stop(void *ctx) {
+	(void)ctx;
+	int err = dsp_midi_stop();
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	printf("audio: s66 midi stop %d\n", err);
+	return err;
+}
+
 static const struct player_out_ops ops = {
         .start = start,
         .block = block,
@@ -154,9 +209,29 @@ static const struct player_out_ops ops = {
         .mono = true,
 };
 
+/* With the bank, MIDI goes to the DSP's synth; without it, lib/midi's ARM synth renders it. */
+static const struct player_out_ops synth_ops = {
+        .start = start,
+        .block = block,
+        .write = write_block,
+        .volume = volume,
+        .stop = stop,
+        .midi_bank = midi_bank,
+        .midi_start = midi_start,
+        .midi_write = midi_write,
+        .midi_stop = midi_stop,
+        .midi_gain = midi_gain,
+        .fixed_rate = 16000,
+        .mono = true,
+};
+
 int audiod_platform_config(struct audiod_config *cfg) {
+	struct dsp_midi_bank bank;
+	bool synth = dsp_midi_bank(&bank) == 0;
+	printf("audio: s66 MIDI on the %s\n", synth ? "DSP synth, Siemens bank" : "ARM synth");
 	*cfg = (struct audiod_config){
-	        .out = &ops, .out_ctx = &speaker, .priorities = true, .ring_ms = 500};
+	        .out = synth ? &synth_ops : &ops, .out_ctx = &speaker, .priorities = true,
+	        .ring_ms = 500};
 	/* The fixed analog route has no volume control. At minimum level use
 	 * 1/256 amplitude. All intermediate gains come from audiod_gain(). */
 	cfg->step_db10[AUDIOD_OUT_SPEAKER][2] = -482;

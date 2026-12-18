@@ -36,6 +36,10 @@ struct player_out_ops {
 	int (*midi_start)(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame);
 	int (*midi_write)(void *ctx, const uint16_t *frame);
 	int (*midi_stop)(void *ctx);
+	/* Optional: the synth's level for an output without volume steps (the S66 speaker), the
+	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
+	 * volume change, without the lock. */
+	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
 	void (*voice)(void *ctx, bool active); /* exclusive, connected handset call */
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */

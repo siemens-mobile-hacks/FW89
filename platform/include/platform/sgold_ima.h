@@ -8,3 +8,7 @@
  * Stop drains queued audio, then closes the mono route. */
 int sgold_ima_write(const uint16_t packet[96]);
 int sgold_ima_stop(void);
+
+/* The DSP synth's output gain (Q15, 32768 = the stock's level), audiod's volume on the S66
+ * speaker, which has no steps. */
+int sgold_midi_gain(uint16_t gain_q15);

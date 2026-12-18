@@ -412,7 +412,7 @@ bool hal_sk65_read(uint8_t events[16]) {
 #endif
 
 /* Fixed mono route. The caller cannot request arbitrary register writes. */
-static bool mono_path(bool on, int *failed_reg) {
+static bool mono_path(bool on, bool khz32, int *failed_reg) {
 	static const uint8_t enable[][2] = {{0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},
 	        {0x52, 0x72}, {0x4f, 3}, {0x42, 2}, {0x50, 0x83}};
 	static const uint8_t disable[][2] = {{0x50, 0xb9}, {0x42, 0}, {0x52, 0}, {0x4f, 0}};
@@ -421,6 +421,9 @@ static bool mono_path(bool on, int *failed_reg) {
 	bool ok = true;
 	for (unsigned i = 0; i < n; ++i) {
 		uint8_t value = pairs[i][1];
+		/* 59: DAC rate 3 (16 kHz family) or 6 (32 kHz). */
+		if (on && pairs[i][0] == 0x59 && khz32)
+			value = 0x60;
 		if (!s66_transfer(pairs[i][0], &value, false)) {
 			if (ok)
 				*failed_reg = pairs[i][0];
@@ -441,7 +444,7 @@ static void audio_pins(bool on) {
 	}
 }
 
-bool hal_s66_speaker(bool on) {
+bool hal_s66_speaker_rate(bool on, bool khz32) {
 	/* The S65's stock drives the same PMIC route (doc/hw/sgold-s66-dsp.md "S65"). */
 	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
 		return false;
@@ -459,9 +462,9 @@ bool hal_s66_speaker(bool on) {
 	if (ok) {
 		if (on)
 			audio_pins(true);
-		ok = mono_path(on, &failed_reg);
+		ok = mono_path(on, khz32, &failed_reg);
 		if (on && !ok)
-			mono_path(false, &unused);
+			mono_path(false, false, &unused);
 	}
 	if (!on || !ok)
 		audio_pins(false);
@@ -471,4 +474,8 @@ bool hal_s66_speaker(bool on) {
 	        "S66 speaker %s ok=%d id=%02x/%d failed_reg=%d 50=%02x 42=%02x readback=%d", on ? "on" : "off",
 	        ok, id, id_ok, failed_reg, r50, r42, read_back);
 	return ok;
+}
+
+bool hal_s66_speaker(bool on) {
+	return hal_s66_speaker_rate(on, false);
 }
