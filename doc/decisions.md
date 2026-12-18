@@ -3665,6 +3665,8 @@ MP3 speed or fidelity. See [THIRD_PARTY.md](../THIRD_PARTY.md) for Helix terms.
 
 *2026-12-17, after the EL71 overvoltage event; accepted and implemented the same day (owner),
 emulator-tested on the EL71, S75 and S68. Supersedes D99. Not yet bench-checked on hardware.*
+*Amended 2026-12-18 by D121's amendment: the level shown rises while charging; the gauge is as
+below.*
 
 The stock's L and H are the lowest and highest battery samples of a 700 ms AMC cycle, and when
 it samples depends on its mode: once per paging block when camped, every frame while layer 1
@@ -4087,3 +4089,31 @@ in-pulse L (it would not have acted before 4273 mV in this log, and the trip cam
 voltage, then restart; in charge-only mode nothing changes below 4250 mV in a pulse. The PMIC's
 VBATT overvoltage threshold is not known (the D1094 documentation FW89 has names the bit only);
 FW89 has seen 4426 mV in a pulse without a trip and trips with in-pulse peaks it may not sample.
+
+**Amendment (owner, 2026-12-18): the level shown rises while charging; reporting only.** Amends
+D107's gauge rules for what the user sees, on SGOLD2 and SGOLD alike (D117). The stock's gauge
+holds the plug-in level until "full" (hw/battery.md facts 40–45); on the E71 that showed 68 % for
+25 minutes of charging. The owner asked for a rising level, "but this should be a reporting-only
+change".
+- **What changes:** only the level shown: `percent` in the battery status and events (status
+  bar, charging screen, `powerd: battery … percent=`). `capacity=`, the gauge's state, the
+  alerts and the switch-off (they read the gauge's level), the regulation, "full", the restart and
+  the charge log are unchanged.
+- **The estimate** (`services/powerd/src/display.c`): with a supply that charges, from the
+  plug-in level it rises toward a target, at most 2 % a minute at duty 100 (scaled by the duty;
+  about 1.2 C on a 1000 mAh pack, above what the chargers deliver, so the evidence, not the rate,
+  decides). The target is the curve's level of L − 200 mV (L, the rested sample, sat 224 mV above
+  the resting voltage at the E71's plug-in), and on the pulsed path below the cap of 95 the duty's
+  taper, 90 at the cap to 99 at duty 20 (the stock's own "full"): the duty falls as the battery
+  takes less current, which is the constant-voltage phase. It never falls while plugged, stays at
+  99 or below until "full", and is 100 at "full". A supply that charges nothing (inhibited, a
+  fault) shows the gauge.
+- **Unplugged:** never rising; the estimate is held while the voltage's own level is at least as
+  high, never below the gauge, so no level above the battery's real one.
+- **Alternatives:** coulomb counting from duty × time (FW89 can't measure the code-5 current,
+  which is the charger's and the pack's), the curve of L alone (98 % within minutes in pulses,
+  the old D99 jump), raising the gauge's capacity (changes the alerts and the stock's state).
+- **With it, fixed:** a charger plugged or unplugged no longer resets the gauge (powerd called
+  `gauge_reset()` on every charger change, so the capacity started again from the voltage: the
+  E71's `capacity=100` at unplug after 25 minutes at 68 %, from the 4150 mV just after charging);
+  the gauge keeps its capacity across the plug as the stock does (facts 42, 44).

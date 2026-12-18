@@ -5,10 +5,10 @@
 # provides. The pure parts (src/gauge.c, src/policy.c) are also built by test/host/powerd.
 if(FW89_SGOLD_FULL)
 	add_library(fw89_powerd STATIC src/sgold_powerd.c src/sgold_charge.c src/policy.c src/gauge.c
-		src/charge.c src/amc.c src/power_settings.c)
+		src/charge.c src/amc.c src/display.c src/power_settings.c)
 else()
 	add_library(fw89_powerd STATIC src/powerd.c src/gauge.c src/policy.c src/charge.c src/amc.c
-		src/power_settings.c)
+		src/display.c src/power_settings.c)
 	target_link_libraries(fw89_powerd PRIVATE fw89_bluetooth)
 	if(FW89_TELEPHONY)
 		target_compile_definitions(fw89_powerd PRIVATE FW89_TELEPHONY)
