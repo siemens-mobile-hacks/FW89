@@ -1868,6 +1868,66 @@ put and add; `video.arm_xvid_idct` in the host tests). On qemu-arm, typical code
 Xvid AVI with MP3 the IDCT is 4.9% of the samples and the ARM is busy 7,330 ms instead
 of 8,504.
 
+**With the DSP MP3 branch (fw89-cx75-helix, D108), not merged.** Merged into a scratch tree
+on top of this work, MP3 soundtracks go to `mp3-dsp`. Three plays of each clip, EL71, busy ms
+over 10 s:
+
+| Clip | this work | with fw89-cx75-helix |
+|---|---|---|
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 7,581, 7,603, 7,580 | 7,824, 7,917, 7,833 |
+| MPEG-4 QVGA, two B-frames (AVI) + MP3 | 7,211, 7,952, 8,012 | 7,354, 7,427, 7,369 |
+
+So with a 25 fps QVGA picture the DSP MP3 frees little or no ARM time: +270 ms on one
+clip, −340 ms (noisy) on the other. In the profiles, the MP3 decode on the ARM falls
+from 7.7–9.5% of the samples to 1.3–1.4%, but the DSP traffic (`hal_dsp_shared_write`,
+`hal_dsp_shared_read`, `dsp_irq`) rises from 5% to 10–15%. On the Xvid AVI, `fw89 dsp-info`
+after a play counts 716 granules on the DSP and 52 (7%) back on the ARM
+(`mp3 … fallback=52`). Those go through the bit-exact C model of the DSP's synthesis
+(`mp3_synth.c`: `mac`, `imdct`, `polyphase`), 9.1% of the samples, more than Helix took
+on the ARM for all 766 granules. The B-frame AVI had no such samples. Why
+a granule falls back during video was not traced: that code belongs to the other branch.
+
+**S75.** The ARM stays busy at 94–98% on all MPEG-4 clips, so here the gains show as
+pictures. Main → this work, shown pictures (busy ms):
+
+| Clip, S75 | main | this work |
+|---|---|---|
+| MPEG-4 QVGA + AAC | 169 (10,038) | 168 (10,050) |
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 136 (9,741) | 203 (9,584) |
+| MPEG-4 QVGA, two B-frames (AVI) + MP3 | 106 of 128 decoded (7,784) | 183 of 183 (9,658) |
+| MPEG-4 QVGA, two B-frames (MP4) + AAC | 181 (9,940) | 177 (9,876) |
+| H.263 QCIF 15 fps + AAC | 149 (7,060) | 149 (6,989) |
+| H.264 Baseline / Main QVGA + AAC | 27 / 14 (8,542 / 8,356) | 29 / 14 (8,409 / 8,259) |
+| Motion JPEG 160 × 120 + PCM | 246 (8,172) | 247 (8,217) |
+| Microsoft Video 1 320 × 180 + AAC | 249 (7,682) | 249 (6,864) |
+
+Every S75 picture goes through LVGL: `render` takes 18–22 ms a picture, a third of
+the ARM at 16 pictures a second, against 3.8 ms for the panel transfer. The direct
+transfer (`yuv`) is off on the S75 until hardware step 6
+([S-display-path.md](spikes/S-display-path.md)). Switched on in the emulator, it still
+refused every picture: `gfx-yuv: layer`, a UI layer stays up over the video screen.
+
+**Left for later**, by size in these profiles: the scaler `vscale_run_vuy`, 5–7% on QVGA
+MPEG-4 (4 → 3 reduction into 32-bit words, one byte load per sample); the C averaging for
+MPEG-4 B-frames (`avg_pixels8_8_c`, `avg_pixels8_l2_8`, an out-of-line `rnd_avg32`, byte
+reads of unaligned rows, 5.7%; hpeldsp.c at -O2 changed nothing measurable for 7.5 KB);
+flash writes during play (`hal_cfi_put`, 3–4%, the same in every build, from FFS on the
+fresh flash copy, not traced); the S75's LVGL picture path above.
+
+**The DSP for video: not worth it (analysis only).** Each word the ARM moves through the
+DSP's shared memory is a 16-bit uncached access. Sending 44.1 kHz stereo PCM (88,200 words/s)
+shows as 3% of the samples here, about 0.34 µs of ARM time per word. An 8 × 8 IDCT on the
+DSP needs its 64 coefficients there and 64 results back: 128 words, about 44 µs of ARM
+time, and the decoder waits for the result before motion compensation can use it. The
+ARMv5TE IDCT computes the block in about 824 instructions, roughly 10 µs. Colour
+conversion is worse still: 0.75 words a pixel in and one or two out, against a few
+instructions a pixel on the ARM. Motion compensation reads whole reference pictures that
+are in SDRAM, not in the DSP's 8 K free words. There is also no room: the free P-RAM
+(P:1A5E–1FFF) already holds the FLAC, MP3 and interpolation kernels, and the free XRAM
+(D:0A00–2A5F) is lost to a traffic channel ([dsp-memory-map.md](hw/dsp-memory-map.md)
+facts 18, 26). The DSP pays only where little data goes in for a lot of arithmetic, which
+is audio. It is busy with the soundtrack anyway.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
