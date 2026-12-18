@@ -827,7 +827,8 @@ bool hal_s66_ram_ready(const struct fw89_board *board, uint32_t *expected) {
 	hal_usart0_puts(board->name);
 	bool ok = report_reg(" hwid", board->hardware_id,
 	        (board->phone == FW89_PHONE_S66 && board->hardware_id == 333) ||
-	                (board->phone == FW89_PHONE_S65 && board->hardware_id == 323));
+	                (board->phone == FW89_PHONE_S65 && board->hardware_id == 323) ||
+	                (board->phone == FW89_PHONE_SL65 && board->hardware_id == 324));
 	ok &= report_reg(" ram", board->ram_size, board->ram_size == (8u << 20));
 	ok &= report_reg(" cpu_hz", cpu_hz, cpu_hz == 26000000);
 	ok &= report_reg("\r\nS66 chip", chip, (chip & 0xFFFF) == 0x1A05);

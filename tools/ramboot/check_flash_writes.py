@@ -60,14 +60,18 @@ DENIED = [
     r'up_progmem\w*',          # NuttX's on-chip flash programming interface
     r'\w*mtd_(?:erase|bwrite|write)_flash\w*',
     r'(?:fw89_)?crashlog_(?:write|save|erase)\w*',
-    r'exit(?:log|flash)_\w+',   # the crash writer into EXIT (platform/exitlog.h, D101): flash images only
+    r'stock_code_\w+',         # stock routines copied from the fullflash (doc/stock-code.md)
+]
+# The crash writer (D101, D117): flash images only, the SGOLD application (--s66-full) included.
+CRASH_WRITER = [
+    r'exit(?:log|flash)_\w+',   # the crash writer into EXIT (platform/exitlog.h)
     r'siesexit_\w+',           # its library (third_party/siesexit)
     r'hal_cfi_crash_\w+',      # its SRAM routines (hal/src/cfi/cfi_crash.c)
     r'cfi_exit_\w+',           # and the NOR driver's EXIT allowance
-    r'hal_cfi_exit_\w+',       # and its run-time EXIT erase
-    r'stock_code_\w+',         # stock routines copied from the fullflash (doc/stock-code.md)
+    r'hal_cfi_exit_\w+',       # and its run-time EXIT erase and SGOLD region
 ]
-DENIED_RE = re.compile('|'.join(f'(?:{d})' for d in DENIED))
+DENIED_RE = re.compile('|'.join(f'(?:{d})' for d in DENIED + CRASH_WRITER))
+DENIED_FLASH_RE = re.compile('|'.join(f'(?:{d})' for d in DENIED))
 # The NOR driver and the flash map: allowed only with the guard (GUARD) in the image.
 WRITERS = [
     r'hal_cfi_\w+',            # the NOR driver: probe, program, erase, lock (hal/src/cfi)
@@ -415,8 +419,9 @@ def addresses_of(elf, names):
 
 def check(elf, *, sgold_flash=False, s66_full=False, s66_ram=False):
     names = set(symbols(elf))
+    denied = DENIED_FLASH_RE if s66_full else DENIED_RE
     errors = [f'{name}: flash write or erase code' for name in sorted(names)
-              if DENIED_RE.fullmatch(name)]
+              if denied.fullmatch(name)]
     if sgold_flash or s66_full:
         for name in ('hal_sgold_start', 'hal_sgold_detect', 'hal_pmic_wdt_start'):
             if name not in names:

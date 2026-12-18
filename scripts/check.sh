@@ -126,6 +126,11 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-click-off "* ]]; then
 			emu_test sgold-click-off 's66 s65' '^(clicks|switch-off|PASS|FAIL)' test/emu/sgold_click_off.py --no-build
 		fi
+		# The crash writer on SGOLD (D117): the crash log sector, faults put in through gdb's fixed
+		# port 1234, so one at a time.
+		if [[ " $TESTS " == *" sgold-logs "* ]]; then
+			emu_test --alone sgold-logs 's66 s65' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+		fi
 		# The time set in Settings survives a reset (doc/hw/rtc.md)
 		if [[ " $TESTS " == *" sgold-rtc "* ]]; then
 			emu_test sgold-rtc s66 '^(first start|after reset|PASS|FAIL)' test/emu/sgold_rtc_test.py --no-build

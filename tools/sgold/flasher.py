@@ -1,36 +1,80 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Make S66 Siemens web-tools Flasher buffers offline from the owner's stock backup."""
+"""Make Siemens web-tools Flasher buffers offline from the owner's stock backup of a layout-A
+SGOLD phone (S66, S65, SL65, CX65, CX70, M65): FW89's startup block and body, and the undo."""
 import argparse
 import hashlib
 from pathlib import Path
+import struct
+import sys
 import tempfile
 
 if __package__:
     from .audio import embedded, resources
     from .full import BODY, BOOT_END, START, package, write_new
     from .layout_plan import MAX_RANGES, SECTOR
+    from .package import LAYOUT_A, R65, check_base, check_descriptors
 else:
     from audio import embedded, resources
     from full import BODY, BOOT_END, START, package, write_new
     from layout_plan import MAX_RANGES, SECTOR
+    from package import LAYOUT_A, R65, check_base, check_descriptors
+
+# The boards whose stock layout (A) and descriptor offsets are verified (package.R65).
+BOARDS = tuple(b for b in LAYOUT_A if b in R65)
+# Where every SGOLD bootcore looks for the service hook (doc/hw/uart-boot.md facts 29-31).
+HEADER = 0xA0080100
+LS_MAGIC = 0x534C0200
+# Layout A's crash log sector (doc/hw/sgold-flash.md "Crash log"). FW89 arms it only blank, so
+# stock bytes there (patches of the stock OS) are erased by the install and put back by the undo.
+CRASHLOG = (0x17E0000, 0x1800000)
+CRASHLOG_PARTS = ('install/3-crashlog_From_017E.bin', 'undo-os-only/3-crashlog_From_017E.bin')
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def prepare(base, image, out, readback=None, recover=None):
-    # New images carry the checked route and stream in the firmware bank.
-    # Legacy images still depend on the owner's original NOR contents.
-    if not embedded(image):
+def bootcore_hook(base):
+    """The bootcore's own code passes HEADER to its service-hook check, and the stock keeps a valid
+    header there (tools/re/stock_bootsvc.py): FW89's header in the same place then answers the
+    bootcore after the install. Refused otherwise."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 're'))
+    import stock_bootsvc
+    if stock_bootsvc.bootcore_version(base) not in (0x0200, 0x0202):
+        raise ValueError('not a BC65 0200/0202 bootcore')
+    _, found = stock_bootsvc.header_addresses(base)
+    if not found or {f['header'] for f in found} != {HEADER}:
+        raise ValueError(f'the bootcore does not check the service hook at {HEADER:#x}')
+    stock = stock_bootsvc.stock_header(base, HEADER)
+    if not stock or not stock['valid'] or struct.unpack_from('<I', base, HEADER - 0xA0000000)[0] != LS_MAGIC:
+        raise ValueError(f'no stock service hook {LS_MAGIC:#x} at {HEADER:#x}')
+
+
+def prepare(base, image, out, readback=None, recover=None, board='s66'):
+    if board not in BOARDS:
+        raise ValueError(f'{board}: not a verified layout-A board ({", ".join(BOARDS)})')
+    if recover is not None and board != 's66':
+        raise ValueError('--recover is for the S66 pooled disk only')
+    check_base(board, base)
+    check_descriptors(board, base)
+    bootcore_hook(base)
+    # New images carry the checked route and stream in the firmware bank. Legacy images still
+    # depend on the owner's original S66 NOR contents.
+    if board == 's66' and not embedded(image):
         resources(base)
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / 'emulator.bin'
-        package('s66', base, image, target)
+        package(board, base, image, target)
         installed = target.read_bytes()
     end = (START + len(image) + SECTOR - 1) // SECTOR * SECTOR
     spans = [('body', BODY, end), ('startup', START, BOOT_END)]
+    start, stop = CRASHLOG
+    if recover is None and base[start:stop] != b'\xff' * (stop - start):
+        if installed[start:stop] != base[start:stop]:
+            raise ValueError('the crash log sector changed in the package')
+        installed = installed[:start] + b'\xff' * (stop - start) + installed[stop:]
+        spans.append(('crashlog', start, stop))
     if readback is not None:
         if readback != installed:
             raise ValueError('full readback mismatch, do not boot')
@@ -38,13 +82,14 @@ def prepare(base, image, out, readback=None, recover=None):
         return
     actions = [('install', installed), ('undo-os-only', base)]
     if recover is not None:
-        package('s66', base, image, recover, verify=True, after_run=True, pooled=True)
+        package(board, base, image, recover, verify=True, after_run=True, pooled=True)
         installed = recover.read_bytes()
         spans = [(f'disk{i}', start, stop) for i, (start, stop) in enumerate(MAX_RANGES)] + spans
         actions = [('restore-original', base)]
     out.mkdir(mode=0o700)
     instructions = [
-        'S66 BC65 0200 only. Experimental, emulator tested only. Keep these files private.',
+        f'{board.upper()} BC65 {struct.unpack_from("<H", base, 0x200)[0]:04X} only, this phone\'s '
+        'backup only. Experimental, emulator tested only. Keep these files private.',
         ('RESTORE erases all new data. Check the fresh read against Installed first.'
          if recover else 'Check the SHA-256 of a fresh 32 MiB read against Original before installing.'),
         f'Original  {sha(base)}', f'Installed  {sha(installed)}',
@@ -58,8 +103,10 @@ def prepare(base, image, out, readback=None, recover=None):
     else:
         instructions.extend([
             'Undo restores OS sectors only and requires intact stock volumes.',
-            'After formatting use --recover with the complete original and a fresh read.',
         ])
+        if board == 's66':
+            instructions.append('After formatting use --recover with the complete original and a '
+                                'fresh read.')
     instructions.extend(['', 'File   |   From Address   |   Size   |   Use From Offset'])
     hashes = []
     simulated = bytearray(installed if recover is not None else base)
@@ -80,8 +127,9 @@ def prepare(base, image, out, readback=None, recover=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--base', required=True, type=Path, help='original 32 MiB S66 stock read')
-    parser.add_argument('--image', required=True, type=Path, help='FW89 S66 full .img')
+    parser.add_argument('--board', choices=BOARDS, default='s66')
+    parser.add_argument('--base', required=True, type=Path, help='original 32 MiB stock read')
+    parser.add_argument('--image', required=True, type=Path, help='FW89 sgold-132x176 .img')
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--out', type=Path, help='new directory for private install and undo files')
     group.add_argument('--verify', type=Path, help='complete flash read after install before boot')
@@ -92,7 +140,7 @@ def main():
         parser.error('--recover requires --out')
     try:
         prepare(args.base.read_bytes(), args.image.read_bytes(), args.out,
-                args.verify.read_bytes() if args.verify else None, args.recover)
+                args.verify.read_bytes() if args.verify else None, args.recover, args.board)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 

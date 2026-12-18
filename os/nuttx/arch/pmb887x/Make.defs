@@ -87,6 +87,14 @@ endif
 # RAM boot writes the three stock FFS volumes too, never the pool (fw89_sgold_storage.c).
 CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
+# The crash writer (platform/exitlog.h, D101, D117) into the crash log sector the storage arms
+# (doc/hw/sgold-flash.md): flash images only, never a RAM boot.
+ifneq ($(CONFIG_FW89_RAMBOOT),y)
+VPATH += $(FW89_SRC)/siesexit/src
+CHIP_CSRCS += cfi_crash.c exitlog.c exitflash.c siesexit.c
+CFI_OBJS += cfi_crash$(OBJEXT)
+exitflash$(OBJEXT): CFLAGS += -DEXITFLASH_SGOLD
+endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls -DCFI_S66
 endif
 else

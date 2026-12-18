@@ -98,7 +98,9 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
         for start, stop in MAX_RANGES:
             expected[start:stop] = actual[start:stop]
     elif after_run:
-        for start, stop in ffs:
+        # FW89's crash log sector (D117) holds its header and firmware info after a run.
+        name = stock_volumes.map_name(board, stock_map(base))
+        for start, stop in ffs + ([stock_volumes.crashlog(name)] if name else []):
             expected[start:stop] = actual[start:stop]
     if actual != expected:
         raise ValueError('package differs from the expected overlay or preserved stock data')

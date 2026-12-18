@@ -16,6 +16,7 @@
 #include <platform/logs.h>
 #include <platform/paths.h>
 #include <platform/power.h>
+#include <platform/watchdog.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
 
@@ -25,6 +26,7 @@
 #include "sgold_gauge.h"
 
 #define SAMPLE_MS  2000u
+#define WDT_TIMEOUT_MS 10000u /* as powerd.c: the loop wakes at least every SAMPLE_MS */
 #define PUBLISH_MS 60000u
 #define LOOP_MS    500u /* the charger's events */
 
@@ -190,10 +192,13 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 		bus_reply(bus, msg, ret, NULL, 0);
 }
 
+static int wdt = -1;
+
 static void *monitor(void *arg) {
 	(void)arg;
 	uint32_t last = now_ms(), published = last;
 	for (;;) {
+		watchdog_beat(wdt);
 		uint32_t now = now_ms();
 		bool charge = battery && sgold_charge_poll(now, status.battery.raw_mv);
 		if (battery && (charge || now - last >= SAMPLE_MS)) {
@@ -247,6 +252,7 @@ int powerd_start(void) {
 		printf("powerd: S66 battery mv=%u percent=%u\n", status.battery.mv, status.battery.percent);
 	else
 		printf("powerd: no battery reading on this board, screen policy only\n");
+	wdt = watchdog_register("powerd", WDT_TIMEOUT_MS);
 	pthread_attr_t attr;
 	pthread_t th;
 	pthread_attr_init(&attr);

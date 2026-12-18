@@ -175,8 +175,8 @@ void hal_cfi_last_status(uint8_t *phase, uint16_t *sr, uint32_t *us);
  */
 HAL_CFI_FN void hal_cfi_set_min_busy(uint32_t us);
 /*
- * The crash writer's flash side (doc/decisions.md D101; flash images only, never a RAM boot or
- * the S66): programs or erases inside the board's EXIT region (fw89_board()->exit_start and
+ * The crash writer's flash side (doc/decisions.md D101; flash images only, never a RAM boot):
+ * programs or erases inside the board's EXIT region (fw89_board()->exit_start and
  * exit_size, doc/hw/exit-crashlog.md) and refuses any other address itself, whatever
  * hal_cfi_writable() says. Intel/ST chips only.
  *
@@ -223,6 +223,15 @@ HAL_CFI_FN int hal_cfi_crash_program(const struct hal_cfi_chip *chip, uint32_t a
         const void *src, uint32_t len, bool words, uint32_t busy_us, bool panic,
         struct hal_cfi_crash *out);
 HAL_CFI_FN int hal_cfi_exit_erase(const struct hal_cfi_chip *chip);
+/*
+ * SGOLD flash images (doc/hw/sgold-flash.md "Crash log"): the stock has no EXIT region FW89 may
+ * write, so the storage arms one 128 KiB sector outside every stock volume and FW89's windows once
+ * it has checked the stock's table; the crash writer above works there and nowhere else. A chip
+ * that isn't Intel/ST, or a range outside it, disarms it. hal_cfi_exit_chip() gives the region
+ * (NULL and 0 while disarmed).
+ */
+HAL_CFI_FN void hal_cfi_exit_region(const struct hal_cfi_chip *chip, uint32_t start, uint32_t size);
+HAL_CFI_FN const struct hal_cfi_chip *hal_cfi_exit_chip(uint32_t *start, uint32_t *size);
 
 /* Number of operations so far during which a partition was out of read-array mode. */
 HAL_CFI_FN uint32_t hal_cfi_busy_count(void);
