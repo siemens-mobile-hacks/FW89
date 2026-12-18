@@ -5,7 +5,8 @@
  * less and no intensity stereo is coded, Helix's dequantized coefficients otherwise. The DSP
  * runs it through the function dec_mp3_dsp_init() set; when it can't, mp3_synth_run() gives
  * the same PCM on the ARM. Switching between the two restarts the synthesis state, a short
- * transient (doc/mp3-dsp.md).
+ * transient (doc/mp3-dsp.md). For direct output the jobs go to a sink instead, with the frames
+ * of each granule's output the decoder keeps.
  */
 #include "mp3_helix_dsp.h"
 
@@ -26,6 +27,9 @@ struct mp3_dsp {
 	unsigned granule;
 	unsigned cookie;
 	enum where state;
+	dec_direct_sink sink;
+	void *ctx;
+	unsigned front, keep, channels;
 };
 
 static dec_mp3_granule dsp_granule;
@@ -38,7 +42,37 @@ bool dec_mp3_dsp_ready(void) {
 	return dsp_granule != NULL;
 }
 
+/* Frames [front, front + keep) of the frame's output play: granule g's part of them. */
+static void direct(struct mp3_dsp *d, uint16_t *job) {
+	unsigned start = d->granule++ * MP3_SYNTH_SAMPLES, from = start, to = start;
+	if (d->front > start)
+		from = d->front < start + MP3_SYNTH_SAMPLES ? d->front : start + MP3_SYNTH_SAMPLES;
+	if (d->front + d->keep > start)
+		to = d->front + d->keep < start + MP3_SYNTH_SAMPLES ? d->front + d->keep
+		                                                    : start + MP3_SYNTH_SAMPLES;
+	struct dec_direct_granule g = {.head = (uint16_t)(from - start),
+	        .frames = (uint16_t)(to > from ? to - from : 0)};
+
+	if (job && (job[MP3_JOB_FLAGS] & MP3_JOB_STEREO ? 2u : 1u) != d->channels)
+		job = NULL; /* a frame in the other channel mode plays as silence */
+	if (job) {
+		job[MP3_JOB_FLAGS] &= (uint16_t)~MP3_JOB_RESET;
+		if (d->state != ON_DSP)
+			job[MP3_JOB_FLAGS] |= MP3_JOB_RESET;
+		d->state = ON_DSP;
+		g.job = job;
+		g.words = d->words;
+	} else if (!g.frames) {
+		return;
+	}
+	d->sink(d->ctx, &g);
+}
+
 static void run(struct mp3_dsp *d) {
+	if (d->sink) {
+		direct(d, d->job);
+		return;
+	}
 	size_t samples = (d->job[MP3_JOB_FLAGS] & MP3_JOB_STEREO ? 2 : 1) * MP3_SYNTH_SAMPLES;
 	int16_t *out = d->pcm + d->granule++ * samples;
 
@@ -143,7 +177,22 @@ void mp3_dsp_attach(struct mp3_dsp *d, void *helix) {
 	d->cookie = 0;
 }
 
-void mp3_dsp_frame(struct mp3_dsp *d, int16_t *pcm) {
+void mp3_dsp_direct(struct mp3_dsp *d, dec_direct_sink sink, void *ctx) {
+	d->sink = sink;
+	d->ctx = ctx;
+	d->state = NOWHERE;
+}
+
+void mp3_dsp_frame(struct mp3_dsp *d, int16_t *pcm, unsigned front, unsigned keep,
+        unsigned channels) {
 	d->pcm = pcm;
 	d->granule = 0;
+	d->front = front;
+	d->keep = keep;
+	d->channels = channels;
+}
+
+void mp3_dsp_frame_end(struct mp3_dsp *d, unsigned samples) {
+	while (d->sink && d->granule < samples / MP3_SYNTH_SAMPLES)
+		direct(d, NULL);
 }

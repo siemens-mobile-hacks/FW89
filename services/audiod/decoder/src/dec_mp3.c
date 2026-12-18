@@ -33,6 +33,7 @@ struct mp3 {
 #ifdef FW89_HELIX
 	bool helix;
 	struct mp3_dsp *dsp;
+	bool direct;
 #endif
 	void *mem;
 	tPVMP3DecoderExternal ext;
@@ -252,11 +253,19 @@ static long next_frame(struct mp3 *s) {
 	if (s->helix) {
 		unsigned char *data = s->frame_buf;
 		int left = (int)f.frame_len;
-		if (s->dsp)
-			mp3_dsp_frame(s->dsp, s->pcm_buf);
+		if (s->dsp) {
+			uint32_t front = s->pcm.skip < n ? s->pcm.skip : n, keep = n - front;
+			if (s->pcm.total) {
+				uint64_t rest = s->pcm.total > s->pcm.done ? s->pcm.total - s->pcm.done : 0;
+				keep = rest < keep ? (uint32_t)rest : keep;
+			}
+			mp3_dsp_frame(s->dsp, s->pcm_buf, front, keep, s->ch);
+		}
 		int rc = MP3Decode(s->mem, &data, &left, s->pcm_buf, 0);
 		MP3FrameInfo info;
 		MP3GetLastFrameInfo(s->mem, &info);
+		if (s->dsp)
+			mp3_dsp_frame_end(s->dsp, n);
 		channels = info.nChans;
 		ok = rc == ERR_MP3_NONE && (channels == 1 || channels == 2) &&
 		        info.samprate == (int)s->rate && info.outputSamps == (int)n * channels;
@@ -293,14 +302,25 @@ static long next_frame(struct mp3 *s) {
 	return 1;
 }
 
+static bool direct(const struct mp3 *s) {
+#ifdef FW89_HELIX
+	return s->direct;
+#else
+	(void)s;
+	return false;
+#endif
+}
+
 static long mp3_decode(void *state, int16_t *pcm, size_t max) {
 	struct mp3 *s = state;
 	size_t done = 0;
 
 	while (done < max && !dec_pcm_ended(&s->pcm)) {
-		done += dec_pcm_take(&s->pcm, pcm + done * s->ch, max - done);
+		done += dec_pcm_take(&s->pcm, direct(s) ? NULL : pcm + done * s->ch, max - done);
 		if (done == max || dec_pcm_ended(&s->pcm))
 			break;
+		if (direct(s) && max - done < s->spf)
+			break; /* whole frames only: the sink has had their granules */
 		long r = next_frame(s);
 		if (r < 0)
 			return done ? (long)done : r;
@@ -470,6 +490,14 @@ static int mp3_dsp_open(void *state, const struct dec_reader *rd, const struct d
 	return ret;
 }
 
+static int mp3_direct(void *state, dec_direct_sink sink, void *ctx) {
+	struct mp3 *s = state;
+
+	mp3_dsp_direct(s->dsp, sink, ctx);
+	s->direct = sink != NULL;
+	return DEC_OK;
+}
+
 const struct dec_backend dec_backend_mp3_dsp = {
         .name = "mp3-dsp",
         .format = TAGS_FMT_MP3,
@@ -480,5 +508,6 @@ const struct dec_backend dec_backend_mp3_dsp = {
         .decode = mp3_decode,
         .seek = mp3_seek,
         .close = mp3_close,
+        .direct = mp3_direct,
 };
 #endif

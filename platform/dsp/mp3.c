@@ -2,7 +2,8 @@
 /*
  * MP3 synthesis jobs on the DSP (doc/mp3-dsp.md). The decoder sends a granule after Huffman
  * decoding; a worker the stock idle loop calls (doc/hw/dsp-boot.md fact 26) runs it with
- * interrupts enabled and raises INT_TOMCU2; the thread sleeps meanwhile and reads the PCM back.
+ * interrupts enabled and raises INT_TOMCU2; the thread sleeps meanwhile and reads the PCM back,
+ * or, for direct output (pcm.c), has the worker append part of it to the DSP's FIFO.
  */
 #include <errno.h>
 #include <string.h>
@@ -34,6 +35,16 @@ _Static_assert(FW89_DSP_MP3_CORE_OV0 >= 0x0a00 && FW89_DSP_MP3_CORE_SCRATCH_END 
 _Static_assert(FW89_DSP_MP3_CORE_P43 >= 0x62ed && FW89_DSP_MP3_CORE_CONTROL_END <= 0x6788 &&
                        JOB >= 0x681f && FW89_DSP_MP3_CORE_JOB_END <= 0x738c,
         "tables, control and job in XRAM no other code uses");
+_Static_assert(FW89_DSP_MP3_CORE_FIFO_A >= FW89_DSP_MP3_CORE_SCRATCH_END &&
+                       FW89_DSP_MP3_CORE_FIFO_A + FW89_DSP_MP3_CORE_FIFO_A_WORDS <= 0x2a60 &&
+                       FW89_DSP_MP3_CORE_FIFO_B >= FW89_DSP_MP3_CORE_JOB_END &&
+                       FW89_DSP_MP3_CORE_FIFO_END <= 0x738c &&
+                       FW89_DSP_MP3_CORE_FIFO_END - FW89_DSP_MP3_CORE_FIFO_B +
+                                       FW89_DSP_MP3_CORE_FIFO_A_WORDS ==
+                               FW89_DSP_MP3_CORE_FIFO_WORDS,
+        "the FIFO in free XRAM (doc/hw/dsp-memory-map.md fact 25)");
+_Static_assert(FW89_DSP_MP3_CORE_PENDING == FW89_DSP_MP3_CORE_FROM + 2,
+        "FROM, COUNT and PENDING go in one transfer");
 _Static_assert(FW89_DSP_MP3_CORE_WIN >= 0xf580 && FW89_DSP_MP3_CORE_YRAM_END <= 0xfa00,
         "tables in the checked YRAM");
 
@@ -156,15 +167,18 @@ static int prepare(uint32_t epoch) {
 	return 0;
 }
 
-static int run(uint16_t *job, size_t words, int16_t *pcm, size_t samples) {
-	uint16_t pending = FW89_DSP_MP3_CORE_MAGIC;
-	int ret = transfer(DSP_CMD_WRITE_DSP, JOB, job, (unsigned)words);
+/* job NULL: count zeros, without a job. pcm NULL: the PCM stays on the DSP. */
+static int run(uint16_t *job, size_t words, uint16_t from, uint16_t count, int16_t *pcm,
+        size_t samples) {
+	uint16_t control[3] = {from, count, job ? FW89_DSP_MP3_CORE_MAGIC : FW89_DSP_MP3_CORE_SILENCE};
+	uint16_t pending;
+	int ret = job ? transfer(DSP_CMD_WRITE_DSP, JOB, job, (unsigned)words) : 0;
 	if (ret < 0)
 		return ret;
 	while (hal_sem_timedwait(&dsp_codec_done, 0))
 		; /* a late completion of another codec's command */
 	uint64_t start = hal_time_us();
-	ret = transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);
+	ret = transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_FROM, control, 3);
 	if (ret < 0)
 		return ret;
 	bool done = hal_sem_timedwait(&dsp_codec_done, JOB_TIMEOUT_MS);
@@ -181,12 +195,16 @@ static int run(uint16_t *job, size_t words, int16_t *pcm, size_t samples) {
 		transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);
 		return -ETIMEDOUT;
 	}
+	if (!pcm)
+		return 0;
+	mp3.stats.readback++;
 	return transfer(DSP_CMD_READ_DSP, JOB, (uint16_t *)pcm, (unsigned)samples);
 }
 
-int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie) {
+static int granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned from,
+        unsigned count, unsigned *cookie) {
 	if (!dsp_mp3_available() || words > FW89_DSP_MP3_CORE_JOB_END - JOB ||
-	        samples > FW89_DSP_MP3_CORE_JOB_END - JOB)
+	        samples > FW89_DSP_MP3_CORE_JOB_END - JOB || from + count > FW89_DSP_MP3_CORE_JOB_END - JOB)
 		return -ENOTSUP;
 	hal_mutex_lock(&dsp_codec_lock);
 	uint64_t start = hal_time_us();
@@ -195,13 +213,15 @@ int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, u
 	int ret = claimed ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
 		ret = prepare(epoch);
-		if (!ret) {
+		if (!ret && !job) {
+			ret = run(NULL, 0, 0, (uint16_t)count, NULL, 0);
+		} else if (!ret) {
 			bool fresh = !mp3.state || !*cookie || *cookie != mp3.owner;
 			if (fresh) {
 				job[0] |= JOB_RESET;
 				mp3.state = false;
 			}
-			ret = run(job, words, pcm, samples);
+			ret = run(job, words, (uint16_t)from, (uint16_t)count, pcm, samples);
 			if (!ret) {
 				if (fresh) {
 					if (!++mp3.serial)
@@ -223,9 +243,65 @@ int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, u
 	}
 	if (ret < 0)
 		mp3.stats.fallback++;
-	else
+	else if (job)
 		mp3.stats.granules++;
 	mp3.stats.busy_us += hal_time_us() - start;
+	hal_mutex_unlock(&dsp_codec_lock);
+	return ret;
+}
+
+int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie) {
+	return granule(job, words, pcm, samples, 0, 0, cookie);
+}
+
+int dsp_mp3_direct_job(uint16_t *job, size_t words, unsigned from, unsigned count,
+        unsigned *cookie) {
+	int ret = granule(job, words, NULL, 0, from, count, cookie);
+	if (!ret && job) {
+		hal_mutex_lock(&dsp_codec_lock);
+		mp3.stats.direct++;
+		hal_mutex_unlock(&dsp_codec_lock);
+	}
+	return ret;
+}
+
+bool dsp_mp3_direct_ready(void) {
+	bool claimed;
+
+	dsp_xram_epoch(&claimed);
+	return dsp_mp3_available() && !claimed && !dsp_staging_claimed();
+}
+
+int dsp_mp3_direct_poke(void) {
+	uint16_t pending;
+
+	hal_mutex_lock(&dsp_codec_lock);
+	int ret = dsp_power_hold();
+	if (ret == 0) {
+		ret = transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);
+		dsp_power_release();
+	}
+	hal_mutex_unlock(&dsp_codec_lock);
+	return ret;
+}
+
+/* The FIFO empty, its channels and the gain the first block starts at. */
+int dsp_mp3_direct_begin(unsigned channels, uint16_t gain) {
+	uint16_t control[4] = {0, 0, (uint16_t)channels, gain};
+	_Static_assert(FW89_DSP_MP3_CORE_CUR == FW89_DSP_MP3_CORE_WR + 3, "WR, RD, NCH, CUR");
+
+	if (!dsp_mp3_available())
+		return -ENOTSUP;
+	hal_mutex_lock(&dsp_codec_lock);
+	bool claimed;
+	uint32_t epoch = dsp_xram_epoch(&claimed);
+	int ret = claimed ? -ENOTSUP : dsp_power_hold();
+	if (ret == 0) {
+		ret = prepare(epoch);
+		if (!ret)
+			ret = transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_WR, control, 4);
+		dsp_power_release();
+	}
 	hal_mutex_unlock(&dsp_codec_lock);
 	return ret;
 }

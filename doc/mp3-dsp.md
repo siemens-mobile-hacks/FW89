@@ -17,9 +17,10 @@ its code. MPEG-2.5 stays on PacketVideo's `pvmp3`, because Helix needs a 12-bit 
 
 [dec_mp3.c](../services/audiod/decoder/src/dec_mp3.c) does the framing, gapless trimming and
 seeking as for the other backends. [mp3_helix_dsp.c](../services/audiod/decoder/src/mp3_helix_dsp.c)
-plugs into Helix's `MP3SetDsp()` hooks (codec-helix dcc932e) and builds the jobs. The PCM comes
-back to the ARM, so audiod's resampling, EQ and volume work as for every other format. This
-differs from cx75_helix_decoder, which leaves the PCM on the DSP and plays it from there.
+plugs into Helix's `MP3SetDsp()` hooks (codec-helix dcc932e) and builds the jobs. With the EQ
+flat, the PCM stays on the DSP and plays from there, as in cx75_helix_decoder: see
+[Direct output](#direct-output). Otherwise it comes back to the ARM, so audiod's resampling, EQ
+and beeps work as for every other format.
 
 ## Why jobs and not commands
 
@@ -73,26 +74,99 @@ error), `mp3_synth_run()` synthesizes the granule on the ARM from its own state.
 granule tries the DSP again. **Each switch restarts the synthesis
 state**: the overlap and the window's history start from zero, a transient of about two granules.
 Calls and errors are rare enough for that. Transport errors turn the DSP path off until the DSP
-restarts. Unlike the earlier design there is no low-reserve bypass during playback.
+restarts. Unlike the earlier design there is no low-reserve bypass during playback. A packet
+channel (GPRS) refuses jobs too (its staging claim, below), for seconds at a time, and the C model
+can't keep up at 44.1 kHz: 14 ms per stereo granule in the EL71 emulator against the granule's
+13.1 ms, while Helix decodes a whole second on the ARM in 80 ms (Measurements). In the audiod emulator test a 3 s
+PDCH during a 44.1 kHz MP3 on this path gave 529 ms of underruns.
+
+## Direct output
+
+With the EQ flat and no beep pending, audiod plays a seekable MP3 at 16, 22.05, 24, 32, 44.1 or
+48 kHz without its PCM ever reaching the ARM. **The ARM does no resampling, EQ, volume scaling or
+block copies** (D108).
+
+- **The DSP's side.** The job program is unchanged. After a job, the worker appends the granule's
+  kept frames to a FIFO of 2,176 words, starting where gapless trimming or a seek says (job words
+  FROM and COUNT). A job marked SILENCE appends zeros instead; a frame that failed or changed
+  channel count plays that way. For each block request the ARM writes how many FIFO words to take
+  (shared 0x561) and counts a request (0x560). The worker, in the idle loop, copies them into the
+  PCM buffer D:D6DB: stereo as it is, mono to both channels. It applies the gain, pads to 640
+  words with zeros, writes the request count back (0x562) and raises INT_TOMCU3. The ARM's line-3
+  interrupt sets flag 8, as the PCM path's refill does
+  ([dsp-audio-el71.md](hw/dsp-audio-el71.md) fact 8).
+- **Gain.** Shared 0x563 holds the target, Q14 with 0x4000 as unity, so full volume is exact.
+  For each block the worker takes 1/512 of the distance to the target, truncated, as its step and
+  moves the gain by it each frame. A block of 320 frames covers 5/8 of the way, without
+  overshooting. Once the distance is under 512 (3 %) the gain jumps to the target. Even mute to
+  full settles within five blocks, 36 ms at 44.1 kHz, without a click. audiod sends the same digital gain it would apply on the ARM, and the PMIC step
+  as before. The stock has no DSP gain for media: DSET_SCAL isn't in the media graphs and its
+  volume is the PMIC alone ([dsp-audio-el71.md](hw/dsp-audio-el71.md) facts 38–39, 54).
+- **The ARM's side.** [pcm.c](../platform/dsp/pcm.c) tracks the FIFO's level: jobs add their
+  frames, answers take them away. A request that finds less than a block while a job is in flight
+  waits for that job. Otherwise it takes what there is and the rest of the block is silence,
+  counted as an underrun or, while draining, as the tail. The decoder sends each granule with the
+  frames to keep (`dec_set_direct()`). audiod's player queues the jobs beside its ring, counting
+  frames without copying them, and its output thread hands them to the DSP in order.
+- **Leaving it.** A non-flat EQ, a beep (not the key click, which is the PMIC's), a busy DSP
+  (below) or a DSP error moves the playing track to the ARM path: a seek to the current position
+  in the other mode. Tracks opened later go direct again if the EQ is flat; after an error,
+  only once a track is opened by hand. During the last seconds of a track, when the decoder is
+  already on the next one, the switch waits for that track.
+- **Rates.** At 16 to 24 kHz the stock's own profiles run the I2S at 32 kHz and the DSP converts
+  ([dsp-audio-el71.md](hw/dsp-audio-el71.md) facts 52–53); FW89 sends those blocks at the file's
+  rate. 8, 11.025 and 12 kHz (MPEG-2.5, pvmp3) stay on the ARM path: the emulator's capture of
+  those rates is incomplete, so they aren't verified.
+- **What cx75_helix_decoder does instead.** It plays the PCM from the DSP too, but it reclocks the
+  I2S itself for its nine rates (DCONF_2S's second divider and the PMIC rate code) and leaves the
+  volume to the stock's PMIC steps; its own volume job does nothing. FW89 uses the stock's
+  profiles and adds the DSP gain, because audiod's volume curve needs a digital part between
+  the PMIC's 1.5 dB steps.
+- **While the DSP is busy with GSM.** A packet channel (GPRS) holds the staging words the jobs go
+  through ([dsp-memory-map.md](hw/dsp-memory-map.md) fact 28), for as long as its session lasts;
+  a traffic channel holds the XRAM (fact 26). A job refused then moves the track to the ARM path
+  as an EQ does, not as an error, and tracks opened meanwhile take it too. At the same rate the
+  stream doesn't stop (`dsp_pcm_direct_end()`): the FIFO plays out, the block request that
+  empties it takes its last words and the rest of the block from the ARM's first block, so the
+  gap is only the seek's decoding beyond what the FIFO holds (1088 stereo frames, 25 ms at
+  44.1 kHz). The same applies to an EQ or a beep. Two alternatives were measured
+  and dropped. The C model on the ARM takes 14 ms per stereo granule in the EL71 emulator, more
+  than the 13.1 ms a granule lasts at 44.1 kHz. Staging the jobs in MIDI's words 0x5DB–0x6DA
+  instead gave the left channel bursts of noise around 12 kHz every 180 ms during a PDCH, a
+  cause not found (fact 27 found the packet mode leaving those words alone).
+- **Sharing.** FLAC's DSP decoder uses D:0A00–2A5F, so it refuses frames while direct output
+  runs, and dr_flac decodes them on the ARM. AAC's overlay replaces the job program; the next MP3
+  job reloads it and restarts the synthesis state.
+- **Late answers (open).** The worker answers from the idle loop, so heavy stock DSP work can
+  delay an answer past the next request. The ARM then asks for the next block right after the
+  first answer (flag 8 set), and the audiod emulator test's 32 kHz stereo pipeline MP3 skips
+  exactly one block (320 frames) when a layer-1 FCCH/SCH sweep falls into it, in both runs where
+  it did: the second answer seems to replace the first in the shared buffer before the stock
+  player copied it. Eight plays of the same track without a sweep, GSM off and on, skipped none.
+  Fixing it needs to know when the stock copies the buffer after flag 8
+  ([dsp-audio-el71.md](hw/dsp-audio-el71.md) facts 8 and 41: it holds about four blocks), so it
+  isn't fixed yet; `direct_max_us` shows the longest answer.
 
 ## Memory
 
 | DSP words | Use |
 | --- | --- |
 | P:00C4–00C6 | the hook: a branch to the worker, then `callr` over the idle loop's `nop` |
-| P:1EB1–1ECC | the worker, resident until the DSP restarts |
+| P:1EB1–1FBE | the worker and direct output's copy, resident until the DSP restarts |
 | P:1A5E–1D5C | the job program, in the codec overlay shared with FLAC and AAC |
 | D:0A00–12FF | overlap, two channels of 576 32-bit values |
 | D:1300–22FF | filter rows, two channels of 32 × 32 32-bit values (a doubled ring) |
 | D:2300–23D4 | scratch and job variables |
 | D:3100–39FF | coefficients, two channels of 576 32-bit values |
 | D:6300–673F | |q|^(4/3), DCT and window column tables |
-| D:6740–6743 | job word, job count, ring positions |
+| D:2400–2A3F, D:7140–737F | direct output's FIFO (one ring of 2,176 words) |
+| D:6740–674D | job words (FROM, COUNT, PENDING, done count), ring positions, FIFO and gain state |
 | D:6820–7127 | the job, then its PCM |
 | D:F580–F97F | window, IMDCT, alias and gain tables (YRAM) |
 | D:D380–D55F | 480 staging words (shared), as for FLAC |
+| D:D560–D563 | direct output's request, frame count, answer and gain (shared 0x560–0x563) |
 
-The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) facts 25–35. A traffic channel writes
+The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) facts 25–36. A traffic channel writes
 parts of D:0A00–2A5F and D:30E3–3AC9 (fact 26): the driver stands aside while one is claimed and
 reloads tables and state after the XRAM epoch changes. The packet mode's staging claim is
 honoured as for FLAC (fact 28).
@@ -106,14 +180,32 @@ files; `--container FILE` also writes all records for the Teakra test.
 
 - `dsp.mp3_teakra` (host, with `dsp/tools/build-teakra.sh` run) runs 400 random jobs (all block
   types, mixed blocks, both paths, mid/side, extreme values) through the DSP program in Teakra
-  and compares the PCM with the C model.
+  and compares the PCM with the C model. Then it runs direct output, stereo and mono: random
+  jobs and silence with random trims, full and partial requests, random gains. The blocks must
+  equal the model's synthesis through the FIFO with the gain ramp, word for word.
 - [Host decoder tests](../test/host/audio/test_decoders.py) `Mp3Dsp` decode every MP3 fixture
   with Helix and the model as the DSP ([mp3model.c](../test/host/audio/mp3model.c)): at least
   80 dB against FFmpeg (80.7–82.9 dB measured; pvmp3 83.5–87.5 dB), refusals and seeks.
+  `test_direct` (`pcmdec -X`): the frames each granule plays must be the PCM the decoder gives
+  otherwise, after seeks too. `audiod.render`'s `test_direct` plays MP3s through audiod's player
+  with the model as the DSP: word for word the ARM path's output at full volume and after a seek,
+  the same level at volume 12, the ARM path with a non-flat EQ, 22.05 kHz at 22.05 kHz, and an
+  EQ, a beep or a busy DSP (`--unready`) during the play moving the rest to the ARM path from
+  the output's position.
 - [The emulator test](../test/emu/mp3_dsp_test.py) (`--board el71` with `FW89_FULLFLASH_EL71`)
   decodes 1 s 44.1 kHz stereo and 16 kHz mono tones on the phone and requires the PCM of the same
   Helix build and model under qemu-arm, with every granule done by the DSP; checks the automatic
   choices; times `pvmp3`, `helix-mp3` and `mp3-dsp`; and plays the stereo tone through audiod.
+  That play must be direct output: no PCM block or readback through the ARM. A 22.05 kHz mono MP3
+  must play at 22.05 kHz, clean. A tone at volume 20 then 12 must drop by the same amount with
+  direct output as on the ARM path (the same MP3 with an EQ of +1 dB at 6 kHz only). Level 12's
+  digital part is −1.9 dB, so a gain the DSP ignored would fail it. The emulated graph doesn't
+  give two files the same level: a WAV and an MP3 of the same tone came out 1.1 dB apart, so the
+  test compares one file on both paths.
+- `fw89 dsp-info` shows pcm `direct=` (blocks answered from the FIFO), `direct_max_us=` (the
+  longest answer) and `direct_gain=`, and mp3 `readback=` and `direct=` (jobs). `fw89 audio
+  status` ends with `direct=1` while direct output plays, and `fw89 audio stats` with `direct=`
+  (frames). `audio.dsp_decoders = 3` in a debug build's `fw89-test.cfg` keeps direct output off.
 - On a debug image `fw89 decode FILE --backend mp3-dsp --time` gives `dsp_frames` (jobs),
   `dsp_refused`, `dsp_us` (time in the driver), `dsp_run_us` (time waiting for jobs, the ARM idle)
   and `max_slice_us` (the longest job). `fw89 dsp-info` shows the counters since the last reset.
@@ -134,3 +226,17 @@ EL71 emulator, 1 s 44.1 kHz stereo at 128 kbit/s, GSM off (emulated time, not ha
 The ARM time of `mp3-dsp` is `us` minus the wait, which includes about 24 ms of transfers. How
 fast the emulator runs the DSP isn't how fast the hardware does, so the wall time says nothing
 yet. Measure on hardware with `dsp-bench` and playback CPU load before changing anything else.
+
+ARM time while playing through audiod, EL71 emulator, GSM off, volume 12: `cpu-info`'s running
+time over 12.8 s of a 20 s music-like MP3 (a chord with noise bursts), so it includes the idle
+system's own work:
+
+| Path | 44.1 kHz, 128 kbit/s | 22.05 kHz, 64 kbit/s |
+| --- | ---: | ---: |
+| direct output (flat EQ) | 7.2 % | 4.6 % |
+| DSP synthesis read back (`audio.dsp_decoders = 3`, before direct output) | 9.3 % | 9.3 % |
+| Helix alone (`audio.dsp_decoders = 0`) | 12.8 % | 24.1 % |
+| non-flat EQ: readback, EQ on the ARM | 14.2 % | 14.1 % |
+
+At 22.05 kHz the ARM paths also resample to 44.1 kHz; direct output doesn't. The DSP was busy for
+1.96 s (44.1 kHz) and 0.99 s (22.05 kHz) of each 12.8 s with direct output.

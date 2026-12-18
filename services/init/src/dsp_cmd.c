@@ -27,7 +27,8 @@
  *   dsp-info: pipe<p> sent=<n> rejected=<n> timeouts=<n> max_us=<n>
  *   dsp-info: route state=<0|-errno> script=0x<addr> words=<n> version=0x<v> sha256=<8 hex>
  *             users=0x<bits> requests=<n> errors=<n> last=<-errno> at=0x<word>   (one line)
- *   dsp-info: pcm blocks=<n> requests=<n> underruns=<n> silence=<n> step=<n>
+ *   dsp-info: pcm blocks=<n> requests=<n> underruns=<n> silence=<n> step=<n> direct=<n>
+ *             direct_max_us=<n> direct_gain=<Q14>   (one line; direct: blocks of MP3 direct output)
  *   dsp-info: flac available=<0|1> frames=<n> refused=<n> slices=<n> samples=<n> busy_us=<n>
  *             run_us=<n> max_slice_us=<n>   (one line; the DSP FLAC decoder's counters since the
  *                                            last `fw89 decode` or `dsp-info flac-reset`)
@@ -197,7 +198,7 @@ int tone(int argc, char *argv[]) {
 		goto usage;
 	if (argc > 5) {
 		o.rate = (unsigned int)strtoul(argv[5], &end, 10);
-		if (*end || (o.rate != 32000 && o.rate != 44100 && o.rate != 48000))
+		if (*end || o.rate < 16000 || o.rate > 48000)
 			goto usage;
 	}
 	if (argc > 6) {
@@ -231,7 +232,7 @@ int tone(int argc, char *argv[]) {
 	return tone_locked((unsigned int)freq, seconds, (unsigned int)volume, output, &o);
 usage:
 	printf("tone: usage: fw89 tone FREQ SECONDS [VOLUME 1-%u [speaker|headset "
-	       "[32000|44100|48000 [1|2 [STEP2]]]]]\n",
+	       "[RATE 16000-48000 [1|2 [STEP2]]]]]\n",
 	        AUDIO_VOLUME_STEPS);
 	return -1;
 }
@@ -303,9 +304,12 @@ int dsp_info_cmd(int argc, char *argv[]) {
 		printf("dsp-info: pipe%u sent=%lu rejected=%lu timeouts=%lu max_us=%lu\n", p,
 		        (unsigned long)info.pipes[p].sent, (unsigned long)info.pipes[p].rejected,
 		        (unsigned long)info.pipes[p].timeouts, (unsigned long)info.pipes[p].max_us);
-	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu step=%u\n",
+	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu step=%u direct=%lu "
+	       "direct_max_us=%lu direct_gain=%u\n",
 	        (unsigned long)info.pcm.blocks, (unsigned long)info.pcm.requests,
-	        (unsigned long)info.pcm.underruns, (unsigned long)info.pcm.silence, dsp_pcm_step());
+	        (unsigned long)info.pcm.underruns, (unsigned long)info.pcm.silence, dsp_pcm_step(),
+	        (unsigned long)info.pcm.direct, (unsigned long)info.pcm.direct_max_us,
+	        info.pcm.direct_gain);
 	struct dsp_fir_stats fir;
 	dsp_fir_get_stats(&fir);
 	printf("dsp-info: fir samples=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu\n",
@@ -313,9 +317,11 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	        (unsigned long)fir.slices, (unsigned long long)fir.busy_us);
 	struct dsp_mp3_stats ms;
 	dsp_mp3_get_stats(&ms, false);
-	printf("dsp-info: mp3 granules=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu\n",
+	printf("dsp-info: mp3 granules=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu "
+	       "readback=%lu direct=%lu\n",
 	        (unsigned long)ms.granules, (unsigned long)ms.fallback, (unsigned long)ms.errors,
-	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us);
+	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us, (unsigned long)ms.readback,
+	        (unsigned long)ms.direct);
 	struct dsp_aac_stats as;
 	dsp_aac_get_stats(&as, false);
 	printf("dsp-info: aac rotations=%lu fallback=%lu errors=%lu slices=%lu ffts=%lu busy_us=%llu\n",

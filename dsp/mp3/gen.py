@@ -24,8 +24,9 @@ import tables  # noqa: E402
 HEADER = ROOT / "platform/dsp/dsp_mp3_code.h"
 SKIP = 77
 EXPORTED = ("HOOK", "WORKER", "worker_end", "SYNTH", "synth_end", "OVERLAY_END", "OV0", "STATE_END",
-	"X0", "X_END", "Y", "SCRATCH_END", "P43", "CONTROL_END", "PENDING", "DONE", "POS0", "JOB",
-	"JOB_END", "WIN", "YRAM_END", "MAGIC")
+	"X0", "X_END", "Y", "SCRATCH_END", "P43", "CONTROL_END", "FROM", "PENDING", "DONE", "POS0",
+	"WR", "CUR", "JOB", "JOB_END", "FIFO_A", "FIFO_A_WORDS", "FIFO_B", "FIFO_END", "FIFO_WORDS", "REQ",
+	"TAKE", "ACK", "GAIN", "WIN", "YRAM_END", "MAGIC", "SILENCE")
 
 
 def words32(values):
@@ -54,7 +55,7 @@ def table_records(symbols):
 
 
 def check_layout(symbols, tabs):
-	ends = {"P43": "DCT", "DCT": "COLS", "COLS": "PENDING", "WIN": "IL", "IL": "IS", "IS": "LW",
+	ends = {"P43": "DCT", "DCT": "COLS", "COLS": "FROM", "WIN": "IL", "IL": "IS", "IS": "LW",
 		"LW": "SW", "SW": "AL", "AL": "YRAM_END"}
 	for record in tabs:
 		name = next(k for k, v in symbols.items() if v == record.address and k in ends)

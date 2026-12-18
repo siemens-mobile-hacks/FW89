@@ -3686,10 +3686,34 @@ than pvmp3 and was never automatic.
 - The worker is called from the 0801 stream's idle loop through a hook written over P:00C4–00C6,
   only over the stock words ([hw/dsp-boot.md](hw/dsp-boot.md) fact 26); memory in
   [hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 35.
-- Unlike cx75_helix_decoder the PCM comes back to the ARM, so audiod's resampling, EQ, volume and
-  the stock PCM path stay as they are; the transfers cost ARM time that cx75's design doesn't.
-- When a job can't run (traffic channel, error), a bit-exact C model synthesizes the granule on the
-  ARM; each switch restarts the synthesis state (a short transient). No low-reserve bypass.
+- **Direct output** (added the same day at the owner's request): with the EQ flat, the PCM stays on
+  the DSP as in cx75_helix_decoder. The worker appends each granule's kept frames to a FIFO in
+  free XRAM and answers the stock block requests from it, through a shared request/answer pair and
+  INT_TOMCU3. Seekable MP3s at 16, 22.05, 24, 32, 44.1 and 48 kHz play at their own rate. The
+  stock's profiles convert 16–24 kHz on the DSP ([hw/dsp-audio-el71.md](hw/dsp-audio-el71.md)
+  facts 52–53); cx75 reclocks the I2S itself. 8–12 kHz (MPEG-2.5, pvmp3) stay on the ARM path,
+  not verified in the emulator.
+- **Volume on the DSP:** the stock has no DSP gain for media (DSET_SCAL isn't in the media graph;
+  volume is the PMIC's codes, facts 38–39 and 54), and cx75 leaves volume to the stock. So the
+  worker applies audiod's digital gain (Q14, unity exact), ramped per block, next to the PMIC
+  step.
+- A non-flat EQ, a beep or a DSP error moves the playing track to the ARM path by a seek to the
+  output's position. The EQ stays on the ARM: moving the biquads to the DSP isn't needed for the
+  flat default. Measured in the EL71 emulator (GSM off, ARM time while playing), a 44.1 kHz
+  stereo MP3 takes 7.2 % with direct output, 9.3 % with the DSP's PCM read back (before this),
+  12.8 % with Helix alone, and 14.2 % with a non-flat EQ (readback and the EQ on the ARM); at
+  22.05 kHz 4.6 %, 9.3 %, 24.1 % and 14.1 % ([mp3-dsp.md](mp3-dsp.md) "Measurements"). An EQ
+  on the DSP would keep direct output with any EQ: 7 points of the ARM's time at 44.1 kHz, 9.5
+  at 22.05 kHz, for biquads on the DSP's side (not done).
+- While a packet channel holds the staging words (GPRS) or a traffic channel the XRAM, the
+  playing track moves to the ARM path by the same seek, and the stream goes on with PCM blocks
+  once the FIFO has played out. The C model on the ARM would be seamless but takes 14 ms per
+  stereo granule in the EL71 emulator, more than real time at 44.1 kHz; staging through MIDI's
+  words instead corrupted the output during a PDCH.
+- When a readback job can't run (traffic channel, packet channel, error), a bit-exact C model
+  synthesizes the granule on the ARM; each switch restarts the synthesis state (a short
+  transient). No low-reserve bypass. The C model is too slow for 44.1 kHz stereo (above), so a
+  packet channel during a non-direct 44.1 kHz MP3 underruns: open.
 - cx75_helix_decoder has no licence, so nothing of it is copied: FW89's program, tables and
   driver are FW89's own, written from an understanding of the approach ([mp3-dsp.md](mp3-dsp.md)).
 

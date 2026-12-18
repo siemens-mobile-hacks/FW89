@@ -49,14 +49,41 @@
 .equ P43 6300				// q^(4/3) * 2^19, q = 0..255
 .equ DCT 6500				// 32 rows of 16 cosines
 .equ COLS 6700				// per window output: column offsets of ages 0 and 1
-.equ PENDING 6740			// MAGIC while a job waits or runs
-.equ DONE 6741				// jobs finished
-.equ POS0 6742				// ring positions
-.equ POS1 6743
-.equ CONTROL_END 6744
+.equ FROM 6740				// direct output: the first PCM word of the job to append
+.equ COUNT 6741				// direct output: PCM words to append, 0 for none
+.equ PENDING 6742			// MAGIC while a job waits or runs, SILENCE for COUNT zeros only
+.equ DONE 6743				// jobs finished
+.equ POS0 6744				// ring positions
+.equ POS1 6745
+.equ WR 6746				// direct output: FIFO write and read positions (logical words)
+.equ RD 6747
+.equ NCH 6748				// direct output: the FIFO's channels
+.equ CUR 6749				// direct output: the gain the last block ended at (Q14)
+.equ STEP 674A				// gain step per frame in a block
+.equ LEFT 674B				// copy scratch: words still to move
+.equ CHUNK 674C				// words moved in one piece
+.equ V_REQ 674D				// the request being answered
+.equ CONTROL_END 674E
 
 .equ JOB 6820				// a job's words, then its PCM (D:681F-738B)
 .equ JOB_END 7128
+
+// Direct output's FIFO (doc/mp3-dsp.md "Direct output"): logical words 0-063F at D:2400-2A3F, then
+// 0640-087F at D:7140-737F
+.equ FIFO_A 2400
+.equ FIFO_A_WORDS 0640
+.equ FIFO_B_BIAS 6B00			// FIFO_B - FIFO_A_WORDS
+.equ FIFO_B 7140
+.equ FIFO_WORDS 0880
+.equ FIFO_END 7380
+
+// Shared words of direct output (doc/hw/dsp-memory-map.md fact 29)
+.equ REQ D560				// block requests the ARM made (a count)
+.equ TAKE D561				// FIFO words the request takes; zeros fill the rest of the block
+.equ ACK D562				// the last request answered
+.equ GAIN D563				// target gain, Q14 (0x4000: unity)
+.equ PCMBUF D6DB			// the stock player's buffer (doc/hw/dsp-audio-el71.md fact 8)
+.equ BLOCK 0280				// words per block (stereo)
 
 // YRAM tables, for the dual-operand multiplies (doc/hw/dsp-memory-map.md fact 22)
 .equ WIN F580				// polyphase window: per output, 8 even then 8 odd ages
@@ -68,6 +95,7 @@
 .equ YRAM_END F980
 
 .equ MAGIC 4D33
+.equ SILENCE 5A33
 .equ TOMCU DE10
 .equ F_RESET 0001
 .equ F_DEQUANT 0002

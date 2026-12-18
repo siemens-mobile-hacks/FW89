@@ -2,7 +2,9 @@
 /*
  * dsp/mp3's program in Teakra against mp3_synth_run() (doc/mp3-dsp.md): random jobs of every
  * block type, mixed blocks, both input paths, mid/side and extreme values must give the same PCM,
- * word for word. A loop at P:0000 stands in for the stock idle loop and its hook.
+ * word for word. A loop at P:0000 stands in for the stock idle loop and its hook. Then direct
+ * output, stereo and mono: parts of jobs' PCM and silence go into the FIFO, and block requests
+ * must give the model's FIFO at the ramped gain, zeros after it.
  *
  *   test_mp3_teakra CONTAINER [JOBS]   CONTAINER: dsp/mp3/gen.py --container
  */
@@ -21,6 +23,13 @@
 #define MAGIC        FW89_DSP_MP3_CORE_MAGIC
 #define STEP         1000
 #define TIMEOUT      5000000
+#define BLOCK        640
+#define REQ          FW89_DSP_MP3_CORE_REQ
+#define TAKE         (FW89_DSP_MP3_CORE_REQ + 1)
+#define ACK          (FW89_DSP_MP3_CORE_REQ + 2)
+#define GAIN         FW89_DSP_MP3_CORE_GAIN
+#define PCMBUF       0xd6dbu
+#define FIFO_WORDS   FW89_DSP_MP3_CORE_FIFO_WORDS
 
 static uint32_t seed = 1;
 
@@ -94,8 +103,8 @@ static size_t quantized(uint16_t *p, int count, bool big, uint16_t *values, uint
 	return MP3_SEG_WORDS * (size_t)n + (size_t)vals;
 }
 
-static size_t random_job(uint16_t *job, bool first) {
-	bool stereo = rnd() & 1, dequant = rnd() % 3 != 0, big = rnd() % 4 == 0;
+static size_t random_job(uint16_t *job, bool first, int force) {
+	bool stereo = force ? force == 2 : rnd() & 1, dequant = rnd() % 3 != 0, big = rnd() % 4 == 0;
 	int nch = stereo ? 2 : 1;
 	size_t w = MP3_JOB_HEADER;
 
@@ -115,6 +124,112 @@ static size_t random_job(uint16_t *job, bool first) {
 		}
 	}
 	return w;
+}
+
+static bool wait_word(TeakraContext *t, uint16_t addr, uint16_t value, bool equal) {
+	for (long cycles = 0; cycles < TIMEOUT; cycles += STEP) {
+		if ((Teakra_DataRead(t, addr, true) == value) == equal)
+			return true;
+		Teakra_Run(t, STEP);
+	}
+	return false;
+}
+
+/* Direct output with nch channels: returns the number of bad blocks. */
+static long direct(TeakraContext *t, int nch, long jobs) {
+	static uint16_t job[MP3_JOB_MAX_WORDS];
+	static int16_t pcm[2 * MP3_SYNTH_SAMPLES];
+	static int16_t fifo[FIFO_WORDS];
+	static struct mp3_synth model;
+	unsigned level = 0, rd = 0, wr = 0, cur = 0x4000, target = 0x4000;
+	uint16_t req = 0;
+	long bad = 0, blocks = 0;
+	bool first = true;
+
+	mp3_synth_reset(&model);
+	Teakra_DataWrite(t, FW89_DSP_MP3_CORE_WR, 0, true);
+	Teakra_DataWrite(t, FW89_DSP_MP3_CORE_WR + 1, 0, true);
+	Teakra_DataWrite(t, FW89_DSP_MP3_CORE_WR + 2, (uint16_t)nch, true);
+	Teakra_DataWrite(t, FW89_DSP_MP3_CORE_CUR, (uint16_t)cur, true);
+	Teakra_DataWrite(t, GAIN, (uint16_t)target, true);
+	Teakra_DataWrite(t, REQ, 0, true);
+	Teakra_DataWrite(t, ACK, 0, true);
+	for (long n = 0; n < jobs; n++) {
+		bool silent = rnd() % 8 == 0;
+		size_t words = random_job(job, first && !silent, nch);
+		unsigned head = rnd() % 3 ? 0 : rnd() % MP3_SYNTH_SAMPLES;
+		unsigned frames = rnd() % 3 ? MP3_SYNTH_SAMPLES - head : rnd() % (MP3_SYNTH_SAMPLES - head);
+		unsigned count = frames * (unsigned)nch;
+
+		if (level + count > FIFO_WORDS)
+			count = (FIFO_WORDS - level) / (unsigned)nch * (unsigned)nch;
+		if (silent) {
+			memset(pcm, 0, sizeof(pcm));
+			head = 0;
+		} else {
+			if (mp3_synth_run(&model, job, words, pcm) < 0)
+				return 1;
+			first = false;
+			for (size_t i = 0; i < words; i++)
+				Teakra_DataWrite(t, (uint16_t)(JOB_ADDR + i), job[i], true);
+		}
+		for (unsigned i = 0; i < count; i++) {
+			fifo[wr] = pcm[head * (unsigned)nch + i];
+			wr = (wr + 1) % FIFO_WORDS;
+		}
+		level += count;
+		uint16_t done = Teakra_DataRead(t, DONE_ADDR, true);
+		Teakra_DataWrite(t, FW89_DSP_MP3_CORE_FROM, (uint16_t)(head * (unsigned)nch), true);
+		Teakra_DataWrite(t, FW89_DSP_MP3_CORE_FROM + 1, (uint16_t)count, true);
+		Teakra_DataWrite(t, PENDING_ADDR, silent ? FW89_DSP_MP3_CORE_SILENCE : MAGIC, true);
+		if (!wait_word(t, DONE_ADDR, done, false)) {
+			printf("direct job %ld: no completion\n", n);
+			return 1;
+		}
+		/* Blocks while the FIFO holds one, sometimes a short one at the end. */
+		unsigned need = nch == 2 ? BLOCK : BLOCK / 2;
+		while (level >= need || (level && rnd() % 16 == 0)) {
+			unsigned take = level >= need ? need : level;
+			if (rnd() % 4 == 0)
+				target = rnd() % 0x4001;
+			Teakra_DataWrite(t, GAIN, (uint16_t)target, true);
+			Teakra_DataWrite(t, TAKE, (uint16_t)take, true);
+			Teakra_DataWrite(t, REQ, ++req, true);
+			if (!wait_word(t, ACK, req, true)) {
+				printf("direct block %ld: no answer\n", blocks);
+				return 1;
+			}
+			int step = ((int)target - (int)cur) / 512;
+			if (!step)
+				cur = target;
+			unsigned out = 0;
+			int wrong = -1;
+			for (unsigned i = 0; i < take; i += (unsigned)nch) {
+				for (int c = 0; c < 2; c++) {
+					int16_t x = fifo[(rd + (nch == 2 ? (unsigned)c : 0)) % FIFO_WORDS];
+					int16_t want = (int16_t)(((int32_t)x * (int32_t)cur) >> 14);
+					int16_t got = (int16_t)Teakra_DataRead(t, (uint16_t)(PCMBUF + out), true);
+					if (got != want && wrong < 0)
+						wrong = (int)out;
+					out++;
+				}
+				rd = (rd + (unsigned)nch) % FIFO_WORDS;
+				cur = (unsigned)((int)cur + step);
+			}
+			for (; out < BLOCK; out++)
+				if (Teakra_DataRead(t, (uint16_t)(PCMBUF + out), true) && wrong < 0)
+					wrong = (int)out;
+			if (Teakra_DataRead(t, FW89_DSP_MP3_CORE_CUR, true) != cur && wrong < 0)
+				wrong = BLOCK;
+			if (wrong >= 0 && bad++ < 5)
+				printf("direct %d ch block %ld (take %u, gain %u): word %d\n", nch, blocks, take,
+				        cur, wrong);
+			level -= take;
+			blocks++;
+		}
+	}
+	printf("direct %d ch: %ld jobs, %ld blocks, %ld differ\n", nch, jobs, blocks, bad);
+	return bad;
 }
 
 int main(int argc, char **argv) {
@@ -143,7 +258,7 @@ int main(int argc, char **argv) {
 
 	long bad = 0, total = 0, worst = 0;
 	for (long n = 0; n < jobs; n++) {
-		size_t words = random_job(job, n == 0);
+		size_t words = random_job(job, n == 0, 0);
 		int samples = (job[MP3_JOB_FLAGS] & MP3_JOB_STEREO ? 2 : 1) * MP3_SYNTH_SAMPLES;
 		if (mp3_synth_run(&model, job, words, want) < 0) {
 			printf("job %ld: malformed\n", n);
@@ -177,6 +292,7 @@ int main(int argc, char **argv) {
 	}
 	printf("%ld jobs, %ld differ, about %ld instructions per job (worst %ld)\n", jobs, bad,
 	        total / jobs, worst);
+	long direct_bad = direct(t, 2, jobs / 2) + direct(t, 1, jobs / 2);
 	Teakra_Destroy(t);
-	return bad != 0;
+	return bad != 0 || direct_bad != 0;
 }

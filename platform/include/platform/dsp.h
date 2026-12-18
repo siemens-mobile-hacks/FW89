@@ -53,6 +53,9 @@ struct dsp_pcm_stats {
 	uint32_t silence;   /* silence blocks sent at the start and the end */
 	uint32_t underruns; /* requests answered with silence while playing */
 	uint32_t requests;  /* DSP block requests */
+	uint32_t direct;    /* blocks the DSP filled from its own FIFO (direct output) */
+	uint32_t direct_max_us; /* longest time from a request to the DSP's answer */
+	uint16_t direct_gain;   /* the last gain given to the DSP, Q14 (0x4000: unity) */
 };
 
 struct dsp_info {
@@ -148,7 +151,7 @@ int dsp_park(void);
 int dsp_power_hold(void);
 void dsp_power_release(void);
 
-/* PCM output. Rates 32000, 44100 and 48000 (D22); 1 or 2 channels, stereo interleaved with the
+/* PCM output. Rates 16000, 22050, 24000, 32000, 44100 and 48000 (D22, D108); 1 or 2 channels, stereo interleaved with the
  * left channel first. -ENOTSUP if the personality has no graph for the combination. */
 struct dsp_pcm_config {
 	unsigned int rate;
@@ -167,6 +170,24 @@ size_t dsp_pcm_block_words(void);
  */
 int dsp_pcm_write(const int16_t *samples, size_t n);
 int dsp_pcm_volume(unsigned int step);
+/*
+ * Direct output (doc/mp3-dsp.md "Direct output"): after dsp_pcm_start() and before any write,
+ * the DSP plays MP3 granules it synthesizes itself, with channels (1 or 2) of its own, at Q15
+ * gain (32768: unity; the PMIC step stays dsp_pcm_volume()'s). Each granule plays frames
+ * [head, head + frames) of its job's output; a NULL job plays frames of silence. A granule
+ * waits while the DSP's FIFO is full. Errors: the DSP can't run the job (-ENOTSUP, or the MP3
+ * synthesis stopped); the stream then only stops.
+ */
+int dsp_pcm_direct_start(unsigned int channels, uint16_t gain);
+int dsp_pcm_direct_granule(uint16_t *job, size_t words, unsigned int head, unsigned int frames,
+        unsigned *cookie);
+int dsp_pcm_direct_gain(uint16_t gain);
+/* Switches the running stream from direct output to dsp_pcm_write() without stopping it: what the
+ * FIFO holds plays out first. -EBUSY before the player has started. */
+int dsp_pcm_direct_end(void);
+/* Whether granules can run now: false while a traffic channel holds the XRAM or a packet channel
+ * the staging words they go through (doc/hw/dsp-memory-map.md facts 26 and 28). */
+bool dsp_pcm_direct_ready(void);
 /* Plays out what is queued, then silence, and stops (the stock stop sequence). */
 int dsp_pcm_stop(void);
 /* Stops the stream for good (switch-off): a later dsp_pcm_start() returns -ESHUTDOWN. Safe while
@@ -252,6 +273,7 @@ long dsp_flac_check_code(void);
  */
 struct dsp_mp3_stats {
 	uint32_t granules, fallback, errors, slices;
+	uint32_t readback, direct; /* jobs whose PCM came back to the ARM, or went to direct output */
 	uint64_t busy_us, wait_us;
 	uint32_t max_slice_us;
 };

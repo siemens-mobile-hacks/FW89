@@ -431,6 +431,23 @@ class Mp3Dsp(unittest.TestCase):
                     self.assertGreater(np.count_nonzero(differ), 0)
                     self.assertLessEqual(np.count_nonzero(differ), switches * 2 * 576)
 
+    def test_direct(self):
+        """Direct output: the frames each granule plays, as the decoder trims them (gapless,
+        seeks, the end), are the PCM it gives otherwise, word for word. Direct output decodes
+        whole frames, so the seeks come before playing."""
+        for name in fixtures("mp3_"):
+            if "_long_" in name or "_mpeg25_" in name:
+                continue
+            for extra in ([], ["-s", 1500], ["-s", 3700]):
+                with self.subTest(name, seek=extra[1:]):
+                    ref_info, ref = HOST.run(FX / name, "-M", 0, *extra)
+                    info, pcm = HOST.run(FX / name, "-M", 0, "-X", *extra)
+                    self.assertEqual(info["backend"], "mp3-dsp")
+                    self.assertEqual(info["error"], 0)
+                    self.assertEqual(info.get("seeks"), ref_info.get("seeks"))
+                    self.assertEqual(info["decoded"], ref_info["decoded"])
+                    np.testing.assert_array_equal(pcm, ref)
+
 
 class FlacDsp(unittest.TestCase):
     def test_unknown_length_feed(self):

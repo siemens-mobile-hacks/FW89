@@ -278,6 +278,10 @@ void dec_set_urgent(struct dec *d, bool low) {
 		d->b->urgent(d->state, low);
 }
 
+int dec_set_direct(struct dec *d, dec_direct_sink sink, void *ctx) {
+	return d->b->direct ? d->b->direct(d->state, sink, ctx) : DEC_ERR_UNSUPPORTED;
+}
+
 long dec_decode(struct dec *d, int16_t *pcm, size_t max_frames) {
 	if (!pcm && max_frames)
 		return DEC_ERR_ARG;

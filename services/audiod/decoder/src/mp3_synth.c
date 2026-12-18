@@ -17,9 +17,10 @@ static int32_t wrap(int64_t v) {
 }
 
 /* acc + x * c / 65536 as the DSP's two multiplies form it: the unsigned low half's product
- * shifted down (maa), then the signed high half's (macsu). */
+ * shifted down (maa), then the signed high half's (macsu). Their sum is floor(c * x / 65536)
+ * exactly, as c times the high half is a whole multiple of 65536: one multiply here. */
 static int64_t mac(int64_t acc, int32_t x, int16_t c) {
-	return acc + (((int64_t)c * (uint16_t)x) >> 16) + (int64_t)c * (int16_t)(x >> 16);
+	return acc + (((int64_t)c * x) >> 16);
 }
 
 void mp3_synth_reset(struct mp3_synth *s) {

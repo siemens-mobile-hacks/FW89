@@ -478,6 +478,10 @@ void dsp_staging_release(void) {
 	hal_irq_restore(s);
 }
 
+bool dsp_staging_claimed(void) {
+	return staging.claims > 0;
+}
+
 bool dsp_staging_busy(void) {
 	return staging.inside;
 }

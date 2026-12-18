@@ -14,6 +14,7 @@
  *   -A N      (host) AAC pre-rotation model, refusing every Nth transform (0: never)
  *   -M N      register "mp3-dsp" with the C model of the DSP synthesis (mp3model.c), refusing
  *             every Nth granule (0: none) so that the ARM synthesizes those
+ *   -X        with -M: direct output (dec_set_direct()); the model plays the granules
  *   -D N      (host build) register "flac-dsp" with the C model of the DSP decoder
  *             (flacmodel.c), refusing every Nth frame (0: none) so that dr_flac takes those
  *
@@ -41,6 +42,9 @@ unsigned aacmodel_slices(void);
 void mp3model_init(unsigned refuse_every);
 unsigned mp3model_count(void);
 unsigned mp3model_dequant(void);
+int mp3model_direct(struct dec *d, unsigned channels);
+size_t mp3model_played(const int16_t **pcm);
+static bool direct;
 #endif
 #ifdef PCMDEC_FLAC_MODEL
 #include "flacmodel.h"
@@ -93,9 +97,16 @@ static long play(struct dec *d, uint8_t ch, long frames, size_t chunk, FILE *out
 			*err = n;
 			break;
 		}
+		const int16_t *got = pcm;
+#ifdef PCMDEC_MP3_MODEL
+		if (direct && mp3model_played(&got) != (size_t)n) {
+			*err = -101; /* the granules played other frames than the decoder counted */
+			break;
+		}
+#endif
 		if (n == 0)
 			break;
-		if (out && fwrite(pcm, sizeof(int16_t) * ch, (size_t)n, out) != (size_t)n) {
+		if (out && fwrite(got, sizeof(int16_t) * ch, (size_t)n, out) != (size_t)n) {
 			*err = -100;
 			break;
 		}
@@ -184,6 +195,10 @@ int main(int argc, char **argv) {
 			mem = true;
 		} else if (strcmp(a, "-q") == 0) {
 			rest = false;
+#ifdef PCMDEC_MP3_MODEL
+		} else if (strcmp(a, "-X") == 0) {
+			direct = true;
+#endif
 		} else {
 			path = a;
 		}
@@ -191,7 +206,7 @@ int main(int argc, char **argv) {
 	if (!path || chunk == 0 || chunk > MAX_CHUNK) {
 		fprintf(stderr,
 		        "usage: pcmdec [-m] [-f] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] [-b NAME] "
-		        "[-D N] [-M N] [-A N] FILE\n");
+		        "[-D N] [-M N [-X]] [-A N] FILE\n");
 		return 2;
 	}
 #ifdef PCMDEC_MEM_ONLY
@@ -280,6 +295,10 @@ int main(int argc, char **argv) {
 	memset(&info, 0, sizeof(info));
 	if (r == DEC_OK) {
 		dec_get_info(d, &info);
+#ifdef PCMDEC_MP3_MODEL
+		if (direct && mp3model_direct(d, info.channels) != DEC_OK)
+			err = -102;
+#endif
 		for (int i = 0; i < nops && !err; i++) {
 			if (ops[i].kind == 'p')
 				decoded += play(d, info.channels, ops[i].arg, chunk, out, &err);
