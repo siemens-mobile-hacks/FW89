@@ -2,8 +2,8 @@
 #include <errno.h>
 #include <stdlib.h>
 
-#include <platform/gsm_l1.h>
-#include <platform/sim.h>
+#include <siegsm/gsm_l1.h>
+#include <siegsm/sim.h>
 #include <siegsm/stk.h>
 #include <telephony/menu.h>
 

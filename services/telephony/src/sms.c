@@ -12,8 +12,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#include <osmo_l23_sms.h>
-#include <osmo_l23_sim.h>
+#include <siegsm/l23/osmo_l23_sms.h>
+#include <siegsm/l23/osmo_l23_sim.h>
 #include <safefile/safefile.h>
 #include <siegsm/sms.h>
 #include <telephony/sms.h>

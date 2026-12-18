@@ -63,10 +63,10 @@
 #include <time.h>
 #include <unistd.h>
 
-#include <osmo_exit.h>
-#include <osmo_l1ctl_inproc.h>
-#include <osmo_mem.h>
-#include <platform/gsm_l1.h>
+#include <siegsm/l23/osmo_exit.h>
+#include <siegsm/l23/osmo_l1ctl_inproc.h>
+#include <siegsm/l23/osmo_mem.h>
+#include <siegsm/gsm_l1.h>
 #include <platform/imei.h>
 #include <safefile/safefile.h>
 #include <settings/settings.h>
@@ -567,6 +567,9 @@ int telephony_start(void) {
 	heap_base = (size_t)mallinfo().uordblks;
 	start_ms = now_ms();
 	transmit_decide();
+	ret = telephony_status_init();
+	if (ret != 0)
+		goto out;
 	telephony_status_user_off(!radio);
 	l1_radio_initial(radio);
 	ret = l1_start();

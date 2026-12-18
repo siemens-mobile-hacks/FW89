@@ -8,8 +8,8 @@
 #include <errno.h>
 #include <string.h>
 
-#include <osmo_l23_cell.h>
-#include <platform/gsm_l1.h>
+#include <siegsm/l23/osmo_l23_cell.h>
+#include <siegsm/gsm_l1.h>
 #include <telephony/cell.h>
 #include <telephony/telephony.h>
 
