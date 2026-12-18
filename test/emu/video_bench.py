@@ -297,6 +297,9 @@ def main():
         if yuv:
             v.run.cmd(f'gfx-proto yuv {yuv}', r'gfx-proto: [^\n]*\n', 10)
         for n in names:
+            # The system log holds its flash writes while a video plays and makes them when it
+            # stops (fw89_logs.c): done here, not during the next clip.
+            v.run.cmd('logs flush', r'logs: flush -?\d+', 60)
             results[n] = play(v, a, n, syms)
             v.send('video pause')
     finally:
