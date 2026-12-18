@@ -11,3 +11,5 @@ int telephony_status_start(bool radio_off);
 void telephony_status_user_off(bool off);
 /* TELEPHONY_REQ_RADIO (telephony.c): keeps the choice and switches layer 1. 0 or -errno. */
 int telephony_radio_user(bool on);
+/* The status thread's turn for a DSP restart (telephony.c): layer 1 restarts. */
+void telephony_dsp_poll(void);

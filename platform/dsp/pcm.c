@@ -83,7 +83,13 @@ static struct {
 	 * ho_rem, after the FIFO's last ho_rem words (ho_tail: that block is being asked for). */
 	volatile bool handover, ho_tail;
 	unsigned int ho_rem;
+	uint32_t restarts; /* dsp_restart_count() when the player was set up */
 } pcm;
+
+/* The DSP was restarted (D115) since the player was set up: its player and graph are gone. */
+static bool lost(void) {
+	return pcm.running && pcm.restarts != dsp_restart_count();
+}
 
 static void direct_request(void);
 
@@ -113,7 +119,7 @@ static void block_request(int irq, void *arg) {
 	if (dsp_midi_request())
 		return;
 	pcm.stats.requests++;
-	if (!pcm.started)
+	if (!pcm.started || pcm.restarts != dsp_restart_count())
 		return;
 	/* As the stock player: while the DSP hasn't taken the last block, the request is left. */
 	if (hal_dsp_flags() & DSP_PCM_FLAG) {
@@ -277,6 +283,41 @@ static int stop_sequence(void) {
 	return ret < 0 ? ret : r;
 }
 
+static void ring_reset(void) {
+	pcm.started = false;
+	pcm.primed = false;
+	pcm.draining = false;
+	memset((void *)pcm.full, 0, sizeof(pcm.full));
+	pcm.fill = pcm.play = 0;
+	pcm.fill_pos = 0;
+	pcm.have_slot = false;
+	pcm.tail_blocks = 0;
+	pcm.direct = false;
+	pcm.handover = pcm.ho_tail = false;
+	pcm.level = pcm.asked = 0;
+	pcm.inflight = pcm.deferred = false;
+	pcm.restarts = dsp_restart_count();
+	hal_sem_destroy(&pcm.free);
+	hal_sem_destroy(&pcm.tail);
+	hal_sem_init(&pcm.free, RING);
+	hal_sem_init(&pcm.tail, 0);
+}
+
+/*
+ * After a restart the player starts over as at its start: the route opened again (the DSP's graph
+ * went with it), the ring empty, so the writer's next blocks prime and start it. Direct output's
+ * FIFO went too: -EIO, and audiod goes on through the ring (doc/mp3-dsp.md).
+ */
+static int relaunch_locked(void) {
+	if (pcm.direct)
+		return -EIO;
+	ring_reset();
+	audio_route_close(AUDIO_ROUTE_PCM);
+	int ret = configure();
+	hal_log(HAL_LOG_WARN, "dsp: PCM player set up again after the DSP's restart (%d)", ret);
+	return ret;
+}
+
 static int start_locked(const struct dsp_pcm_config *config) {
 	struct dsp_info info;
 	int ret;
@@ -295,23 +336,8 @@ static int start_locked(const struct dsp_pcm_config *config) {
 
 	pcm.config = *config;
 	pcm.len = BLOCK_MAX;
-	pcm.started = false;
-	pcm.primed = false;
-	pcm.draining = false;
-	memset((void *)pcm.full, 0, sizeof(pcm.full));
-	pcm.fill = pcm.play = 0;
-	pcm.fill_pos = 0;
-	pcm.have_slot = false;
-	pcm.tail_blocks = 0;
 	pcm.tail_target = TAIL_BLOCKS * config->channels;
-	pcm.direct = false;
-	pcm.handover = pcm.ho_tail = false;
-	pcm.level = pcm.asked = 0;
-	pcm.inflight = pcm.deferred = false;
-	hal_sem_destroy(&pcm.free);
-	hal_sem_destroy(&pcm.tail);
-	hal_sem_init(&pcm.free, RING);
-	hal_sem_init(&pcm.tail, 0);
+	ring_reset();
 	pcm.running = true;
 	if ((ret = configure()) < 0) {
 		/* A direct PCM request during a handset call was refused before opening.
@@ -361,17 +387,24 @@ static int commit(void) {
 }
 
 static int write_locked(const int16_t *samples, size_t n) {
+	int ret;
+
 	if (!pcm.running || (pcm.direct && !pcm.handover))
 		return -EINVAL;
+	if (lost() && (ret = relaunch_locked()) < 0)
+		return ret;
 	audio_route_poll();
 	while (n) {
 		if (!pcm.have_slot) {
-			if (!hal_sem_timedwait(&pcm.free, WRITE_TIMEOUT))
-				return -ETIMEDOUT;
+			if (!hal_sem_timedwait(&pcm.free, WRITE_TIMEOUT)) {
+				/* A second without a block request: a hung DSP is restarted (D115). */
+				if (!pcm.started || dsp_check() < 0 || !lost() || relaunch_locked() < 0)
+					return -ETIMEDOUT;
+				continue;
+			}
 			pcm.have_slot = true;
 		}
 		size_t k = pcm.len - pcm.fill_pos;
-		int ret;
 
 		if (k > n)
 			k = n;
@@ -473,6 +506,8 @@ static int direct_granule_locked(uint16_t *job, size_t words, unsigned int head,
         unsigned int frames, unsigned *cookie) {
 	if (!pcm.running || !pcm.direct || pcm.handover || head + frames > GRANULE)
 		return -EINVAL;
+	if (lost())
+		return -EIO;
 	unsigned int count = frames * pcm.direct_ch;
 	int ret;
 
@@ -523,6 +558,12 @@ static int stop_locked(void) {
 
 	if (!pcm.running)
 		return 0;
+	if (lost()) {
+		/* Nothing of the old stream is left to play out. */
+		pcm.started = pcm.primed = false;
+		pcm.direct = pcm.handover = false;
+		pcm.fill_pos = 0;
+	}
 	if (pcm.direct && !pcm.primed && pcm.level)
 		direct_prime();
 	if (pcm.fill_pos > 0) {

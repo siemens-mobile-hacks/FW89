@@ -61,10 +61,25 @@ struct dsp_pcm_stats {
 	uint16_t direct_gain;   /* the last gain given to the DSP, Q14 (0x4000: unity) */
 };
 
+/* Why the DSP was taken for hung (D115). */
+enum dsp_restart_reason {
+	DSP_RESTART_NONE,
+	DSP_RESTART_TIMEOUTS, /* DSP_HANG_TIMEOUTS commands in a row unanswered */
+	DSP_RESTART_IRQ,      /* a command from the frame interrupt unanswered that many timeouts long */
+	DSP_RESTART_WAKE,     /* no answer after the clock came back on */
+	DSP_RESTART_PW_DOWN,  /* PW_DOWN unanswered */
+};
+
+#define DSP_HANG_TIMEOUTS 3u
+
 struct dsp_info {
 	int state; /* 0 running, else the boot error (negative errno) */
 	bool powered_down;
 	bool gated;           /* powered down by clock gating (PW_DOWN refused) */
+	bool hung;            /* taken for hung, restarted at the next hold or command */
+	uint32_t hangs;
+	uint32_t restarts;    /* hangs recovered by booting the stream again */
+	enum dsp_restart_reason reason; /* of the last hang */
 	uint16_t mask;        /* mask ROM ID read at reset */
 	uint16_t stream_mask; /* the mask the stock index names */
 	uint32_t stream_bytes;
@@ -141,6 +156,32 @@ int dsp_mem_write(uint16_t address, const uint16_t *in, size_t n);
    runs: -EBUSY while PCM plays or a command is in progress. The wake-up (reset, FAST, BRANCH). */
 int dsp_power_down(void);
 int dsp_wake(void);
+
+/*
+ * Hang recovery (D115). A DSP that leaves DSP_HANG_TIMEOUTS commands in a row unanswered, leaves
+ * the frame interrupt's command unanswered as long, doesn't answer after its clock comes back on
+ * or doesn't answer PW_DOWN is taken for hung: two log lines say why and what was running, the
+ * commands fail at once (-EIO; the interrupt's -EBUSY) and the next hold or command boots the
+ * stream again (reset, records, BRANCH) instead. What anybody set up on the DSP before is gone
+ * then; the holds stay counted. FW89's codecs and the PCM player set themselves up again.
+ *
+ * The other DSP user, layer 1, is told through fn:
+ *   DSP_EVENT_HUNG       at the hang, from any context (also the frame interrupt): no waiting,
+ *                        no DSP calls; at most a note for a thread.
+ *   DSP_EVENT_RESTARTED  after the boot, in the thread whose hold or command booted it, no DSP
+ *                        lock held: layer 1 restarts its session (its set-up commands, its
+ *                        claims), and a call it carried is lost.
+ *   DSP_EVENT_DEAD       the boot failed: the DSP stays off (dsp_get_info().state < 0).
+ * One subscriber; NULL removes it.
+ */
+enum dsp_restart_event { DSP_EVENT_HUNG, DSP_EVENT_RESTARTED, DSP_EVENT_DEAD };
+void dsp_on_restart(void (*fn)(void *ctx, enum dsp_restart_event event,
+                            enum dsp_restart_reason why),
+        void *ctx);
+const char *dsp_restart_reason_name(enum dsp_restart_reason why);
+/* Debug images: the DSP stops answering (interrupts off in a loop in its idle loop), for the
+   recovery's test. */
+int dsp_debug_hang(void);
 /*
  * Before dsp_init(): gates the clock of the DSP nobody booted, the stock's idle state
  * (doc/hw/dsp-boot.md fact 13), for charge-only mode. dsp_init() clocks it again. -EBUSY once

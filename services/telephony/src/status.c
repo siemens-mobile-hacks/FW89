@@ -298,6 +298,7 @@ static void *status_thread(void *arg) {
 		struct bus_msg msg;
 		struct timespec t0, t;
 
+		telephony_dsp_poll();
 		telephony_sms_publish(bus);
 		telephony_ussd_publish(bus);
 		if (telephony_status(&now) == 0) {

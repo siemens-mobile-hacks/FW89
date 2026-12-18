@@ -66,7 +66,7 @@ static struct {
 } mp3;
 
 bool dsp_mp3_available(void) {
-	return dsp_codecs_ready() && !mp3.failed;
+	return dsp_codecs_ready() && (!mp3.failed || dsp_codecs_stale());
 }
 
 /* Under the codec lock, or with the power lock and no users at a DSP boot. */
@@ -272,6 +272,7 @@ static int granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, un
 	uint32_t epoch = dsp_xram_epoch(&claimed);
 	int ret = claimed ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
+		dsp_codecs_sync();
 		ret = prepare(epoch);
 		if (!ret && !job) {
 			ret = run(NULL, 0, 0, (uint16_t)count, NULL, 0);
@@ -344,6 +345,7 @@ int dsp_mp3_direct_poke(void) {
 	hal_mutex_lock(&dsp_codec_lock);
 	int ret = dsp_power_hold();
 	if (ret == 0) {
+		dsp_codecs_sync();
 		ret = transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);
 		dsp_power_release();
 	}
@@ -363,6 +365,7 @@ int dsp_mp3_direct_begin(unsigned channels, uint16_t gain) {
 	uint32_t epoch = dsp_xram_epoch(&claimed);
 	int ret = claimed ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
+		dsp_codecs_sync();
 		ret = prepare(epoch);
 		if (!ret)
 			ret = transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_WR, control, 4);
