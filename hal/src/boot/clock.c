@@ -342,7 +342,7 @@ HAL_RAMFUNC static void run_switch(bool to_208) {
 	}
 }
 
-void hal_clock_run(enum hal_clock_level level) {
+bool hal_clock_run(enum hal_clock_level level) {
 	uint32_t psr;
 
 	__asm__ volatile("mrs %0, cpsr" : "=r"(psr));
@@ -359,6 +359,18 @@ void hal_clock_run(enum hal_clock_level level) {
 		CGU_CON2 = cpu_divided(CGU_CON2, level == HAL_CLOCK_104M ? 1 : 2);
 	}
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
+	return true;
+}
+
+uint32_t hal_clock_run_fault(void) {
+	return 0;
+}
+
+void hal_clock_run_bus(struct hal_clock_bus *now, struct hal_clock_bus *at_switch) {
+	if (now)
+		*now = (struct hal_clock_bus){0};
+	if (at_switch)
+		*at_switch = (struct hal_clock_bus){0};
 }
 
 #endif

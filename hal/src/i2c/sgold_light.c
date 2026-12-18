@@ -411,6 +411,10 @@ bool hal_sk65_read(uint8_t events[16]) {
 }
 #endif
 
+/* MONO_CONTROL as last written: the stocks keep it in RAM and write it whole (doc/hw/pmic.md
+ * "S66 and S65 key click"), so no read of it comes between. */
+static uint8_t mono_control;
+
 /* Fixed mono route. The caller cannot request arbitrary register writes. */
 static bool mono_path(bool on, int *failed_reg) {
 	static const uint8_t enable[][2] = {{0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},
@@ -421,6 +425,8 @@ static bool mono_path(bool on, int *failed_reg) {
 	bool ok = true;
 	for (unsigned i = 0; i < n; ++i) {
 		uint8_t value = pairs[i][1];
+		if (pairs[i][0] == 0x42)
+			mono_control = value;
 		if (!s66_transfer(pairs[i][0], &value, false)) {
 			if (ok)
 				*failed_reg = pairs[i][0];
@@ -470,5 +476,27 @@ bool hal_s66_speaker(bool on) {
 	hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN,
 	        "S66 speaker %s ok=%d id=%02x/%d failed_reg=%d 50=%02x 42=%02x readback=%d", on ? "on" : "off",
 	        ok, id, id_ok, failed_reg, r50, r42, read_back);
+	return ok;
+}
+
+/* The S66 and S65 stocks' click on a key press: AMPLIFIER_GAIN_2 with the click's level,
+ * TONE_CONTROL, then MONO_CONTROL with KEY_CLICK_EN over its route, left set as the stocks leave
+ * it. */
+bool hal_sgold_key_click(void) {
+	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
+		return false;
+	acquire();
+#ifdef FW89_S66_RAM_LIGHT
+	if (shutting_down) {
+		release();
+		return false;
+	}
+#endif
+	uint8_t gain = 0x62, tone = 0x67, mono = mono_control | 0x08;
+	bool ok = s66_transfer(0x44, &gain, false) && s66_transfer(0x46, &tone, false) &&
+	          s66_transfer(0x42, &mono, false);
+	if (ok)
+		mono_control |= 0x08;
+	release();
 	return ok;
 }

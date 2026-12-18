@@ -144,12 +144,18 @@ static int stop(void *ctx) {
 	return err;
 }
 
+static int key_click(void *ctx) {
+	(void)ctx;
+	return sgold_key_click();
+}
+
 static const struct player_out_ops ops = {
         .start = start,
         .block = block,
         .write = write_block,
         .volume = volume,
         .stop = stop,
+        .key_click = key_click,
         .fixed_rate = 16000,
         .mono = true,
 };
