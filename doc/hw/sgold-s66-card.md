@@ -7,7 +7,11 @@ nothing in common with the PMB8876 MMCI ([mmci.md](mmci.md)).
 
 Sources: Ghidra on the Cingular S66 stock image (project `/S66`, ARM v5T
 little-endian, base A0000000); traces of the same unmodified image in the
-emulator; the S65 schematic in the reference set (R65 board, sheet 35). The
+emulator; the S65 schematic in the reference set (R65 board, sheets 10 and
+35); Epson's public
+[S1D13719 Hardware Functional Specification, Rev. 1.6](https://global-origin.epson.com/products_and_drivers/semicon/pdf/id003185.pdf),
+a sibling chip whose card and clock registers match the stock's use
+(fact 41; no S1D13716 document was found). The
 emulator's S1D13716 returns 0 for every register read, so read-modify-write
 values in a trace are the model's. Masks and constants below come from the
 code. No card insertion or transfer has been observed: the emulator has no
@@ -57,14 +61,19 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
 ### Bridge wake and display state
 
 6. **Wake** `A12E522C` (`bridge_wake`, state A12E5200 going 1 to 2). In the
-   traced branch: `A1257B08`, `A0AAB390`, `A12E5170` (not identified);
+   traced branch: `A1257B08(1)` (`clk32k_request`: the bridge's CLKI on,
+   fact 39); `A0AAB390` (`A0B31D64(1, 1)`: GPIO26 and GPIO58 high, trace
+   0.901229 s); `A12E5170` (the DIF's "SSL" taken by `A0B320C0` and set up
+   by `A0B3176C`, `DifMgr_InitSSL`: DIF_CON=4000, DIF_CLC=0 at 0.901069 s);
    `A12E6BE4` (logical pin 6, GPIO58, high; 0014 &= ~1000); 0180 |= 0800;
    the identity check (fact 7); 0014=0600, 000C=1027, 000E=2840,
    0010=0103, 0018=0000, 0014 |= 0001, 0012=0000; sleep 11 ticks;
-   0014 &= ~0001; the memory test (fact 4); 030C &= ~1, 030C |= 2;
-   0300=0003, 0110 &= ~1, 0114=0001, 0100=0001, 0110=0409; then the card
-   controller init `A1395AE4` (fact 11), `A0B320A4` and `A096E748`. The
-   first-boot branch writes the same registers with 25- and 21-tick sleeps.
+   0014 &= ~0001; the memory test (fact 4); 030C &= ~1 (`A096EAD4`), 030C
+   |= 2 (`A096EAE0`); 0300=0003, 0110 &= ~1, 0114=0001, 0100=0001,
+   0110=0409; then the card controller init `A1395AE4` (fact 11),
+   `A0B320A4` and `A096E748`. The first-boot branch writes the same
+   registers with 25- and 21-tick sleeps. In the trace the wake's first
+   bridge access (a read of 0014) is 16 µs after its CLK32K enable.
 7. The wake requires register 0000 & FC == 68, else it reports an error.
 8. **Sleep** `A12E54FC` (`bridge_sleep`): card power off (`A1395A90(0)`),
    0180 bit 11 set, 0014 bit 0 set, 0012=0101, then `A12E6C04` (pin 6
@@ -243,6 +252,56 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
 37. The BSP's S66 board file extends the S65's and changes only the band
     strap (HWID 333 against 323); both stocks need mobile type 6.
 
+### Bridge clock
+
+38. **Wiring** (S65 schematic, sheet 35 on PDF page 19 and sheet 10 on PDF
+    page 6): the bridge D3501 (drawn as S1D13732B01) has its CLKI on ball
+    M1, fed by net CLK32 through R3521 (0R). CLK32 is the SGOLDlite's DSPIN0,
+    ball AD21, which is GPIO61 (PMB8875 register map). Its card supply is
+    fact 13's LP3985 from BATT+, switched by the bridge's SDPO: no PMIC
+    regulator is involved, and the stock writes none around card power
+    (fact 12). The bridge's GPIO0 and GPIO1 (030C, 0300 in fact 6) are
+    CAM_SENSOR_PD and CAM_SENSOR_RESET on the same sheet.
+39. **CLK32K.** `A1257B08` (`clk32k_request`) counts users of the 32 kHz
+    output in A847B1B0+6E0 and flags 0800 in +6D8. Its first request calls
+    `A082DDD0` (`cgu_clk32k_enable`), which sets CGU_CON2 (F45000AC, base
+    pool A082DF90) bit 24, CLK32K_EN; its last release calls `A082DDE4`
+    (`cgu_clk32k_disable`), which clears it. GPIO61 is configured 00000020
+    (output ALT1) once at boot, at 0.133379 s by A125754C (LR A1257544).
+40. **Order in the stock trace** (emulator, unmodified Cingular image):
+    GPIO27 (the bridge's reset) low at 0.190917 s; CLK32K on at 0.190984 s
+    (CGU_CON2=2100E122, PC A082DDDC, LR A1257B3C); reset pulses until
+    0.191511 s, so CLKI runs about 8 periods with the reset low; CLK32K off
+    again at 0.191512 s (LR A1257B74); the panel in LCD bypass (0014=1600)
+    from 0.191516 s. The wake turns CLK32K on again at 0.901228 s and it
+    stays on (still set at 6.6 s, through the CPU divider switches).
+41. **The S1D13719 specification** (Rev. 1.6) has the same card block as
+    facts 11–28: 6000 bit 0 interface enable and bit 3 software reset,
+    6004 pin states (bit 0 SDCD#, bit 4 SDDAT0), 6008/600A/600C flags,
+    enables and clears (bit 8 card detect), 6100 bits 7–4 the SDCLK divide
+    from the system clock, 6104 function, 6106 status, 6108/610A length,
+    610C index, 6110–6116 argument, 6118 data, 6120–613E response. It has
+    no 6002. Its clock registers: 000E and 0010 the PLL, 0012 bit 0 PLL
+    disable (default 1), 0014 bit 0 power save (default 1), bit 6 memory
+    idle status, bit 12 LCD bypass, 0016 software reset, 0018 system clock
+    divide. The PLL's reference is CLKI, "always 32.768 kHz"; the stock's
+    000E=2840 (N 2, L 210) gives 3 × 529 × 32.768 kHz = 52.0 MHz, the 52000
+    of fact 30. Section 10.3: only 0000–0018 and 0300–030E are always
+    accessible; 6100–613E aren't while 6000 bit 0 is clear. Section 11: a
+    hardware reset needs at least one CLKI period, else a software reset is
+    needed; the PLL takes up to 100 ms to settle, during which the chip
+    should be in power save and not accessed. The S1D13719 also has an SD
+    interface enable in 0004 bit 7 (its card pins are shared GPIOs); the
+    stock S66 trace (60 s) writes neither 0004 nor 0016, and its only write
+    outside the S1D13719's set is 0180 |= 0800, once per wake (0.901290 s,
+    9.295831 s).
+42. **FW89 before this fix** never enabled CLK32K on the S65 or S66: the
+    only user, hal_clk32_request, is built for the SGOLD2 phones. The
+    bridge ran its panel in LCD bypass, which needs no system clock, and
+    0000 read correctly, but with no CLKI the PLL had no reference. This
+    matches the owner's second log: every 6xxx register read 0000, also
+    right after FW89 wrote it.
+
 ## Owner hardware log
 
 The first owner build (RAM boot, `fw89-s66-card-ro-906d85ca`) logged:
@@ -254,6 +313,15 @@ explained: either the controller reports nothing there, or reads of the
 6xxx block return 0. The next build logs a read-back of 6000, 6002, 6004,
 6100, 6102 and 6106 after power-on and the raw 6104, 6106, 6008 and 6004
 after every command to tell these apart.
+
+The second owner build (flash image `d45b905a`, release) answered it: 0000
+read 706A, but 6000, 6002, 6004, 6100, 6102 and 6106 all read 0000 after
+power-on, although FW89 had written 6000=0009, 6002=00E2 and the 6100
+clock field; every command came back with 6104, 6106, 6008, 6004 and the
+response all zero. So the card block took no writes and returned zeros:
+fact 42. MMC_CD read low ("card in") only because 6004 read 0. storaged
+printed "no card (cd low)", meaning no card answered; it now says
+"no card answered".
 
 ## FW89 driver
 
@@ -270,11 +338,24 @@ and storaged mounts /card. Differences from the stock:
   (0A02 bit 7 stays as it is) because FW89 has no handler for it. Card
   detect is polled every 500 ms through 6004 bit 0, with a 100 ms debounce
   (platform/sd, when `hal_mmci_cd_attach` returns -ENOSYS).
+* CLKI: the display turns CLK32K on (GPIO61 ALT1, CGU_CON2 bit 24) while the
+  bridge is in reset on the S65 and S66, as the stock does (fact 40), and
+  the card init turns it on again (no change if it is) before its first
+  bridge access, as the wake does (fact 39). It stays on. The CPU governor's
+  CGU_CON2 check (`hal_s66_set_cpu_mhz`) ignores that bit.
 * The controller comes up at the first card power-on, after the display has
   brought the bridge up. It reads register 0000 before writing anything and
   stops if 0000 & FC isn't 68. It then follows facts 6 and 11 from 0180 on,
   without the memory test and with the card power moved to
-  `hal_mmci_power_on`. The unidentified calls of fact 6 are left out.
+  `hal_mmci_power_on`. The PLL starts with 0014 bit 0 set and the bridge
+  held for 25 ticks, the stock's longer wait (fact 6) and over fact 41's
+  100 ms; before, FW89 handed the bridge to the display during the wait,
+  which cleared power save at once. The other calls of fact 6 are pin and
+  DIF set-up that the display and the session already do.
+* Self-test: at every power-on, before the card's power, 600A is written
+  0070 and then 0100 (the stock's values; no bridge interrupt reaches the
+  PMB) and read back after each. "writes stick" or "writes DROPPED" goes to
+  the log.
 * FIFO bytes use the single-access framing (facts 1, 2). That's the n = 1
   case of `A096FE68` and the stock's own read routine `A096FE34`.
 * Bridge sessions (`hal/sgold.h`): the display takes the same lock around
@@ -309,7 +390,11 @@ and storaged mounts /card. Differences from the stock:
   refuses writes, so /card is mounted read-only. The write path follows
   fact 27 and passes the host test, but hasn't run on a phone.
 
-Every step logs a "s66 card:" line: the bridge identity, the controller and
+Every step logs a "s66 card:" line: CGU_CON2 and GPIO61 after CLK32K, the
+bridge identity, 0002, 0004, 0006, 0180, 0300 and 030C, 0000–0018 before
+and after the PLL start, the card block before it's enabled, every register write of the set-up, power-on and
+power-off with the value read back after it ("REG <- VALUE, reads X"), the
+end of every wait with its time, the self-test, the controller and
 detect level, power with the read-back above, each command with the raw
 6104, 6106, 6008 and 6004 and the response, the clock fields and the first
 read. storaged then logs the size
@@ -317,15 +402,21 @@ and the mount.
 
 ## Not known
 
-* The pin frequency of each 6100 field, and the controller's base clock.
-* What the 6002 bits, 0180, 030C, 0300, 0110, 0114, 0100 and 0A00–0A04
-  do, and what the wake's unidentified calls (fact 6) do.
+* The divide ratio of each 6100 field. The base is the 52 MHz system clock
+  if the S1D13719 holds for the S1D13716 (fact 41).
+* What the 6002 bits and 0180 do (neither is in the S1D13719), and how far
+  the S1D13716 differs from the S1D13719 elsewhere (0110, 0114 and 0100
+  are camera registers there, 0A00–0A04 the interrupt registers).
+* Whether the S1D13716 needs the software reset of fact 41 when its
+  hardware reset ran without CLKI: FW89 now starts CLKI before the reset,
+  as the stock does, so this only matters if the display init is changed.
+* What `A096E72C`, `A096E710` and `A096E748` write (fact 3): a register
+  from RAM tables, set to 0, 1000 or ORed; perhaps the bridge interrupt's
+  control on the PMB side.
 * Which 6106 bit means timeout and which means CRC error.
 * Which PMB8875 pin the bridge interrupt reaches.
 * Whether the S66 slot is wired as on the S65 schematic (the owner says
   the two phones' hardware is the same).
-* Whether DIF_RB returns the bridge's data with FW89's DIF set-up. The
-  first owner log answers this one: it prints register 0000.
 
 ## No-card trace boundary
 

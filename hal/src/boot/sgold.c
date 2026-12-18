@@ -293,11 +293,13 @@ static HAL_RAMFUNC bool phase2_select(bool on, uint32_t base) {
 
 bool hal_s66_set_cpu_mhz(unsigned mhz) {
 	uint32_t mask = CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN;
+	/* The bridge's 32 kHz clock (hal_s66_bridge_clk32) may be on, as in the stock (2100E122). */
+	uint32_t ignore = mask | CGU_CON2_CLK32K_EN;
 	uint32_t old = CGU_CON2;
 	bool fast = CGU_CON1 == 0x00420002;
 
 	if ((mhz != 208 && mhz != 104 && mhz != 52 && mhz != 26) ||
-	        (old & ~mask) != (0x2000E122 & ~mask) ||
+	        (old & ~ignore) != (0x2000E122 & ~ignore) ||
 	        (!fast && CGU_CON1 != 0x00220002))
 		return false;
 	if (fast && mhz != 208 && !phase2_select(false, saved_con0))

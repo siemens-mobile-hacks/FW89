@@ -97,13 +97,24 @@ bool s1d_response_seen(unsigned int index, enum hal_mmci_resp type, uint16_t eve
 	return false;
 }
 
+/* The set-up up to the identification clock: every write is read back and logged. */
+static bool tracing;
+
 /* Register accesses inside a session; a failure is a stuck DIF. */
 static bool rd(uint16_t reg, uint16_t *value) {
 	return hal_s66_bridge_read(reg, value);
 }
 
 static bool wr(uint16_t reg, uint16_t value) {
-	return hal_s66_bridge_write(reg, value);
+	if (!hal_s66_bridge_write(reg, value))
+		return false;
+	if (tracing) {
+		uint16_t back = 0;
+		bool ok = rd(reg, &back);
+		hal_log(HAL_LOG_INFO, "s66 card: %04x <- %04x, reads %04x%s", reg, value, back,
+		        ok ? "" : " (DIF timeout)");
+	}
+	return true;
 }
 
 static bool set_bits(uint16_t reg, uint16_t set, uint16_t clear) {
@@ -120,11 +131,15 @@ static int wait_reg(uint16_t reg, uint16_t mask, uint16_t want, uint32_t timeout
 		uint16_t v;
 		if (!rd(reg, &v))
 			return -EIO;
-		if ((v & mask) == want)
-			return 0;
 		uint64_t now = hal_time_us();
-		if (now - start > (uint64_t)timeout_ms * 1000u)
-			return -ETIMEDOUT;
+		bool done = (v & mask) == want;
+		if (done || now - start > (uint64_t)timeout_ms * 1000u) {
+			if (tracing)
+				hal_log(HAL_LOG_INFO,
+				        "s66 card: wait %04x & %04x == %04x: %s after %lu us, reads %04x", reg,
+				        mask, want, done ? "done" : "TIMEOUT", (unsigned long)(now - start), v);
+			return done ? 0 : -ETIMEDOUT;
+		}
 		if (now - held > HOLD_US) {
 			hal_s66_bridge_end();
 			hal_msleep(1);
@@ -215,35 +230,94 @@ static int wait_done(uint16_t *events) {
 	return ret;
 }
 
+/* Registers whose reads show whether the clocked part of the bridge answers (fact 41). */
+static void log_regs(const char *when, const uint16_t *regs, unsigned int n) {
+	char line[128];
+	size_t len = 0;
+
+	for (unsigned int i = 0; i < n && len + 12 < sizeof(line); i++) {
+		uint16_t v = 0;
+		bool ok = rd(regs[i], &v);
+		static const char hex[] = "0123456789abcdef";
+		line[len++] = ' ';
+		for (int s = 12; s >= 0; s -= 4)
+			line[len++] = hex[(regs[i] >> s) & 15];
+		line[len++] = '=';
+		for (int s = 12; s >= 0; s -= 4)
+			line[len++] = ok ? hex[(v >> s) & 15] : '?';
+	}
+	line[len] = 0;
+	hal_log(HAL_LOG_INFO, "s66 card: %s:%s", when, line);
+}
+
 /*
- * The stock's bridge wake (A12E522C, fact 6) from the identity check on, then its controller
- * init (A1395AE4, fact 11) up to its card power-on, which hal_mmci_power_on does. The bridge
+ * Whether writes to the card block stick (fact 41): 600A, which the stock rewrites before every
+ * operation (fact 14) and which reaches nothing while 0A02 bit 7 is clear, gets two of the
+ * stock's values, each read back.
+ */
+static void write_self_test(void) {
+	static const uint16_t values[2] = {0x0070, 0x0100};
+	uint16_t back[2] = {0, 0};
+	bool stick = true;
+
+	for (unsigned int i = 0; i < 2; i++) {
+		if (!hal_s66_bridge_write(S1D_CARD_IRQ_ENABLE, values[i]) ||
+		        !rd(S1D_CARD_IRQ_ENABLE, &back[i]))
+			back[i] = 0xFFFF;
+		stick = stick && back[i] == values[i];
+	}
+	hal_log(stick ? HAL_LOG_INFO : HAL_LOG_WARN,
+	        "s66 card: self-test 600A <- 0070 reads %04x, <- 0100 reads %04x: writes %s", back[0],
+	        back[1], stick ? "stick" : "DROPPED (card block not clocked?)");
+}
+
+/*
+ * The stock's bridge wake (A12E522C, fact 6), then its controller init (A1395AE4, fact 11) up
+ * to its card power-on, which hal_mmci_power_on does. First the bridge's CLKI, the PMB's 32 kHz
+ * output (A1257B08, fact 39): the bridge's PLL, its system clock and with it everything but
+ * 0000-0018 and 0300-030E need it (fact 41). The PLL starts in power save, with the bridge held
+ * for the stock's longer wait (fact 6), since the S1D13719 may take 100 ms (fact 41). The bridge
  * memory test is left out (fact 4), and so is the PMB-facing interrupt enable (fact 14).
  */
 static int controller_init(void) {
+	static const uint16_t clocks[] = {0x0000, 0x000C, 0x000E, 0x0010, 0x0012, 0x0014, 0x0018};
+	uint32_t con2 = 0, pin = 0;
 	uint16_t id;
 
+	hal_s66_bridge_clk32(&con2, &pin);
+	hal_log(HAL_LOG_INFO, "s66 card: CLK32K on: CGU_CON2 %08lx (bit 24 %s), GPIO61 %08lx",
+	        (unsigned long)con2, con2 & (1u << 24) ? "set" : "CLEAR", (unsigned long)pin);
 	if (!rd(S1D_ID, &id))
 		return -EIO;
 	hal_log(HAL_LOG_INFO, "s66 card: bridge register 0000 = %04x", id);
 	if ((id & 0xFC) != BRIDGE_ID)
 		return -ENODEV;
+	/* 0002 and 0004 are the S1D13719's configuration pins and SD enable; the stock writes
+	   neither (fact 41). */
+	static const uint16_t config[] = {0x0002, 0x0004, 0x0006, 0x0180, 0x0300, 0x030C};
+	log_regs("config", config, sizeof(config) / sizeof(config[0]));
+	log_regs("before", clocks, sizeof(clocks) / sizeof(clocks[0]));
 	static const struct {
 		uint16_t reg, value;
 	} wake[] = {{0x0014, 0x0600}, {0x000C, 0x1027}, {0x000E, 0x2840}, {0x0010, 0x0103},
-	        {0x0018, 0x0000}, {0x0014, 0x0601}, {0x0012, 0x0000}};
+	        {0x0018, 0x0000}};
 	if (!set_bits(0x0180, 0x0800, 0))
 		return -EIO;
 	for (unsigned int i = 0; i < sizeof(wake) / sizeof(wake[0]); i++)
 		if (!wr(wake[i].reg, wake[i].value))
 			return -EIO;
-	hal_s66_bridge_end();
-	hal_msleep(11u * TICK_US / 1000u + 1u);
-	hal_s66_bridge_begin();
-	if (!wr(0x0014, 0x0600) || !set_bits(0x030C, 0, 1) || !set_bits(0x030C, 2, 0) ||
-	        !wr(0x0300, 0x0003) || !set_bits(0x0110, 0, 1) || !wr(0x0114, 0x0001) ||
-	        !wr(0x0100, 0x0001) || !wr(0x0110, 0x0409))
+	if (!set_bits(0x0014, 0x0001, 0) || !wr(0x0012, 0x0000))
 		return -EIO;
+	hal_msleep(25u * TICK_US / 1000u + 1u);
+	if (!set_bits(0x0014, 0, 0x0001))
+		return -EIO;
+	log_regs("PLL", clocks, sizeof(clocks) / sizeof(clocks[0]));
+	if (!set_bits(0x030C, 0, 1) || !set_bits(0x030C, 2, 0) || !wr(0x0300, 0x0003) ||
+	        !set_bits(0x0110, 0, 1) || !wr(0x0114, 0x0001) || !wr(0x0100, 0x0001) ||
+	        !wr(0x0110, 0x0409))
+		return -EIO;
+	static const uint16_t block[] = {0x6000, 0x6002, 0x6004, 0x6008, 0x600A, 0x6100, 0x6106};
+	log_regs("card block", block, sizeof(block) / sizeof(block[0]));
 	if (!wr(S1D_CARD_CTRL, 0x0001) || !wr(S1D_CARD_CTRL, 0x0009) ||
 	        !set_bits(S1D_START, S1D_START_RESET, 0))
 		return -EIO;
@@ -267,6 +341,7 @@ static bool controller_up(void) {
 		return false;
 	}
 	tries++;
+	tracing = true;
 	int ret = controller_init();
 	if (ret == 0 && (!wr(S1D_CARD_IRQ_ACK, 0xFFFF) || !wr(S1D_CARD_IRQ_ENABLE, 0x0100) ||
 	                        !set_bits(S1D_CLOCK, 0, 1)))
@@ -276,12 +351,14 @@ static bool controller_up(void) {
 		ret = -EIO;
 	hal_s66_bridge_end();
 	if (ret < 0) {
+		tracing = false;
 		hal_log(HAL_LOG_WARN, "s66 card: controller init %d%s", ret,
 		        ret == -ENODEV ? ": not the S1D13716's identity" : "");
 		return false;
 	}
-	hal_log(HAL_LOG_INFO, "s66 card: controller up, pins %04x (detect %s)", pins,
-	        pins & 1 ? "high, no card" : "low, card in");
+	/* MMC_CD has a pull-up and the slot pulls it low (facts 13, 16). */
+	hal_log(HAL_LOG_INFO, "s66 card: controller up, pins %04x (MMC_CD %s)", pins,
+	        pins & 1 ? "high: no card" : "low: card in");
 	initialized = true;
 	return true;
 }
@@ -305,6 +382,8 @@ uint32_t hal_mmci_set_clock(uint32_t hz) {
 void hal_mmci_power_on(void) {
 	if (!controller_up() || !hal_s66_bridge_begin())
 		return;
+	write_self_test();
+	tracing = true;
 	bool ok = wr(S1D_CARD_POWER, 0x00E2) && set_bits(S1D_MODE, 0, 0x40);
 	hal_s66_bridge_end();
 	hal_msleep(30u * TICK_US / 1000u + 1u);
@@ -327,6 +406,7 @@ void hal_mmci_power_on(void) {
 	   don't work. */
 	hal_log(HAL_LOG_INFO, "s66 card: 6000=%04x 6002=%04x 6004=%04x 6100=%04x 6102=%04x 6106=%04x",
 	        v[0], v[1], v[2], v[3], v[4], v[5]);
+	tracing = false;
 	powered = true;
 	events_work = false;
 	verbose = true;
@@ -337,8 +417,10 @@ void hal_mmci_power_off(bool keep_vcc) {
 	(void)keep_vcc;
 	if (!initialized || !hal_s66_bridge_begin())
 		return;
+	tracing = true;
 	set_bits(S1D_MODE, 0x40, 0);
 	wr(S1D_CARD_POWER, 0x00FE);
+	tracing = false;
 	hal_s66_bridge_end();
 	powered = false;
 	hal_log(HAL_LOG_INFO, "s66 card: power off");

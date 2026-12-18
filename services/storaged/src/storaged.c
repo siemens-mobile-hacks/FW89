@@ -56,7 +56,9 @@ static void attach(void) {
 
 	memset(&g_card, 0, sizeof(g_card));
 	if (ret == -ENODEV) {
-		say("no card (cd %s)", level());
+		/* -ENODEV: no card answered identification. The level is raw: low is a card on the
+		   S65 and S66 (doc/hw/sgold-s66-card.md fact 16). */
+		say("no card answered (cd %s)", level());
 		return;
 	}
 	if (ret < 0) {
