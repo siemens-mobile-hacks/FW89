@@ -94,6 +94,33 @@ def wait_registered(name, timeout=90):
     return f'no "telephony: registered" within {timeout} s'
 
 
+KEYS_SEEN = re.compile(rb'ui(?:-state)?: (?:shown )?\S+ keys (\d+)\r?\n')
+
+
+def close_low_battery(name, board, phone=None):
+    """The S75's and S68's emulated battery reads 10 % and 3 % (their calibrations of the
+    emulator's fixed 3700 mV, doc/emu-gaps/2026-12-06-battery-adc-fixed.md): "Battery low" comes
+    up after the boot screen and stays over every screen until a key. Waits for the boot screen
+    to go and closes it as a user would (counted in PHONE's releases). False if either stays."""
+    p = phone or Phone(name, board)
+    state = re.compile(rb'ui-state: (\S+) keys \d+')
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        start = p.size()
+        emu_ok('serial', name, '--send', r'fw89 ui-state\r', '--expect',
+               r'ui-state: \S+ keys \d+', '--timeout', 10)
+        m = state.search(p.log.read_bytes(), start)
+        if m and b'+boot' not in m.group(1):
+            if b'+lowbattery' not in m.group(1):
+                return True
+            emu_ok('key', name, f'{p.keys["soft_right"]}:150')
+            if phone:
+                phone.releases += 1
+        time.sleep(0.5)
+    print(f'{name}: the boot screen or "Battery low" stayed up', flush=True)
+    return False
+
+
 class Phone:
     def __init__(self, name, board):
         self.name = name
@@ -173,6 +200,10 @@ class Phone:
 
 def walk(phone, a, rundir, failures, path):
     prefix = path.stem
+    # The UI counts key releases from its start, those before the walk too (a "Battery low"
+    # closed by close_low_battery()): the count goes on from the last one the log shows.
+    counts = KEYS_SEEN.findall(phone.log.read_bytes()) if phone.log.exists() else []
+    phone.releases = int(counts[-1]) if counts else phone.releases
     mark = phone.size()
     for lineno, raw in enumerate(path.read_text().splitlines(), 1):
         line = raw.split(' #')[0].strip()
@@ -256,6 +287,8 @@ def check(a, base):
         if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
                 re.compile(rb'input: END released\r?\n'), 0, timeout=60):
             return ['no "input: END released"']
+        if not close_low_battery(name, a.board, phone):
+            return ['"Battery low" stayed up']
         for path in a.walk:
             walk(phone, a, rundir, failures, path)
         start = phone.size()

@@ -292,9 +292,10 @@ def start(name, board, flash, card):
     if not uidemo.emu_ok('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 240):
         return False
     log = ROOT / 'build/run' / name / 'serial.log'
-    if 'END held at start' in log.read_text(errors='replace'):
-        return uidemo.emu_ok('wait', name, '--serial', 'input: END released', '--timeout', 30)
-    return True
+    if 'END held at start' in log.read_text(errors='replace') and not uidemo.emu_ok(
+            'wait', name, '--serial', 'input: END released', '--timeout', 30):
+        return False
+    return uidemo.close_low_battery(name, board)
 
 
 def check_card(img, manifest, work):
