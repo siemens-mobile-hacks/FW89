@@ -172,6 +172,20 @@ class ElfLoad(unittest.TestCase):
         self.assertIn('error: core_take_app: built with struct fw89_app_def v1, firmware takes '
                       'v2-2', p.stdout)
 
+    def test_manifest_from_options(self):
+        # Sources without fw89/package.h (an app built outside the firmware): the manifest made
+        # from the options carries the structure versions too.
+        src = self.tmp / 'plain.c'
+        src.write_text('int main(void) { return 0; }\n')
+        obj = self.tmp / 'plain.o'
+        run(sys.executable, FW89PKG, 'cc', '--sdk', self.sdk, '-c', src, '-o', obj)
+        elf = self.tmp / 'plain.elf'
+        run(sys.executable, FW89PKG, 'elf', '--sdk', self.sdk, '--name', 'plain', '--version',
+            '1.0', '--kind', 'console', '-o', elf, obj)
+        man = fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]
+        self.assertEqual((man['name'], man['kind'], man['entry']), ('plain', 'console', 'main'))
+        self.assertIn('fw89_app_def:1', man['abi'])
+
     def test_unsupported_relocation(self):
         _, p = self.module('badreloc', 'badreloc.S')
         self.assertNotEqual(p.returncode, 0)

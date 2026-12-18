@@ -153,12 +153,14 @@ def manifest_object(args, tmp, sdk):
     for req in args.requires:
         parse_requires(req)
         recs.append(('requires', req))
-    src = tmp / 'manifest.s'
-    lines = ['\t.section .fw89.manifest,"a"']
-    lines += [f'\t.asciz "{k}={v}"' for k, v in recs]
-    src.write_text('\n'.join(lines) + '\n')
+    # Compiled against the SDK's headers, so the structure versions (abi=) are the ones the
+    # sources were built with, as FW89_PACKAGE records them.
+    src = tmp / 'manifest.c'
+    body = ''.join(f'{k}={v}\\0' for k, v in recs)
+    src.write_text('#include <fw89/package.h>\n'
+                   f'FW89_MANIFEST_RECORD("{body}abi=" FW89_ABI_STRUCTS "\\0");\n')
     obj = tmp / 'manifest.o'
-    run(tool('as'), '-mcpu=arm926ej-s', '-o', obj, src)
+    run(tool('gcc'), *flags(sdk), '-c', '-o', obj, src)
     return obj
 
 
