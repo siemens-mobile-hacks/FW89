@@ -3926,3 +3926,25 @@ synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89
 - **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
   audiod's digital gain (command 28's first word), the stock's ringtone volume path was not
   traced; MIDI during a call is not handled specially (the 0602 path has no XRAM claim check).
+
+## D119. SieGSM is a portable stack with a link-time port; FW89 implements it in platform/gsm and os/nuttx/siegsm
+
+*Owner, 2026-12-18: SieGSM must be usable by other firmwares, built differently from FW89; a
+clean API, FW89- and NuttX-specific code moved into FW89. Merged with the recommendations
+below accepted.*
+
+- **API 1.0** (`third_party/siegsm/doc/api.md`): `siegsm/siegsm.h` (version, `struct
+  siegsm_config` of callbacks, `siegsm_init()` refusing another major version), public headers
+  for layer 1, SIM, SMS, STK, CBCH, USSD and `siegsm/l23/`; the firmware supplies
+  `siegsm/port/` (`os.h`, `log.h`, `l1hw.h`, `simhw.h`, `net.h`) as plain functions resolved at
+  link time. `OSMO_PORT=inproc`, `SIEGSM_OSMO_PORT_DIR`, `SIEGSM_DEBUG`, `SIEGSM_RECEIVE_ONLY`.
+- **FW89's side:** the TPU, RF, AFC and SIM drivers in `hal/`; the port in
+  `platform/gsm/siegsm_*.c`; the NuttX/Osmocom glue in `os/nuttx/siegsm/` (lint allows NuttX
+  includes only under `os/`). See [siegsm-port.md](siegsm-port.md).
+- **Independence is checked:** SieGSM's `tools/check_independent.sh` builds and runs its tests
+  with every FW89/NuttX header replaced by `#error`.
+- **Accepted recommendations** (api.md §10): Q1 threaded in 1.0, `siegsm_step()` in 1.1;
+  Q2 `osmo_l23_*` names kept until 2.0; Q3 libosmocore's tun API kept until 2.0; Q4 layer 1
+  stays in SieGSM, drivers in the firmware; Q5 `test/emu` stays in SieGSM until the branches
+  editing it land, then moves to FW89; Q6 the `telephony:` report lines stay in 1.0; Q7 the DSP
+  reset hook is shaped once the DSP hang-recovery work reports (a minor version).
