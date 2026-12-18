@@ -30,6 +30,7 @@
 #define AAC_ADIF_BLOCK   2048 /* a raw data block of two channels is at most 1536 bytes */
 #define AAC_ADIF_FORWARD 96   /* about 2 s of decoding forward, exact; further on a resync */
 #define AAC_ADIF_TRIAL   3    /* blocks that must decode in a row at a resync point */
+#define AAC_ADIF_TRIALS  16   /* resync points tried per resync, and AAC_ADIF_TRIALS^2 per track */
 #define AOT_LC           2
 #define AOT_LTP          4
 #define AOT_PS           29
@@ -47,6 +48,7 @@ struct aac {
 	bool adif;
 	uint8_t lead; /* ADIF: the first byte of a block, without its last bit */
 	bool adif_end;
+	uint32_t adif_trials; /* resync points tried since the open */
 	void *mem;
 	tPVMP4AudioDecoderExternal ext;
 	uint8_t asc[MP4_ASC_MAX];
@@ -233,13 +235,21 @@ static bool adif_trial(struct aac *s, uint64_t at) {
 	return true;
 }
 
-/* ADIF: moves to the first resync point at or after from (within AAC_SYNC bytes). */
+/* ADIF: moves to the first resync point at or after from (within AAC_SYNC bytes and
+ * AAC_ADIF_TRIALS trials, each a decoder init and up to AAC_ADIF_TRIAL blocks). */
 static bool adif_resync(struct aac *s, uint64_t from) {
+	unsigned int trials = 0;
+
 	for (uint64_t at = from; at < s->end && at - from < AAC_SYNC; at++) {
 		din_seek(&s->in, at);
 		if (din_need(&s->in, 1) < 1)
 			return false;
-		if ((din_ptr(&s->in)[0] & 0xFE) == s->lead && adif_trial(s, at)) {
+		if ((din_ptr(&s->in)[0] & 0xFE) != s->lead)
+			continue;
+		if (trials++ == AAC_ADIF_TRIALS || s->adif_trials == AAC_ADIF_TRIALS * AAC_ADIF_TRIALS)
+			return false;
+		s->adif_trials++;
+		if (adif_trial(s, at)) {
 			din_seek(&s->in, at);
 			s->blocks_left = 0;
 			return true;
