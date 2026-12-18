@@ -277,7 +277,8 @@ shot drives-end
 # The same on the phone's sieffs: notes.txt (moved here above) onto a notesa.txt made behind the
 # app's back.
 key up
-key center                      # Phone: logs, Кино (copied above), notes.txt
+key center                      # Phone: Java (javad's), logs, Кино (copied above), notes.txt
+key down
 key down
 key down                        # notes.txt
 @touch /data/notesa.txt
