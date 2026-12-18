@@ -4347,26 +4347,3 @@ the stock firmware at run time.
   volumes (the user's data), the SGOLD bootcore's model string at A0000210 (board detection;
   the bootcore is never replaced), the EBU's flash samples at start (bus timing, contents
   unused), and on the S65/S66 the stock partition table D110 checks (the layout gate itself).
-
-## D125. The S66 flash image loads .ramfunc and .data from its start-up block
-
-*2026-12-18, branch fw89-main-failures (D114–D116 are reserved for another branch). Proposed by
-the agent; the owner may revert it for a smaller image instead.*
-
-**Context:** the S66 flash image (`sgold-132x176`, D117) executes in place from FW89's body window
-A0840000–A0E00000, which ends at the first bank a stock volume writes ([hw/sgold-ffs.md](hw/sgold-ffs.md),
-`tools/sgold/layout_plan.py` BODY_LIMIT). Main at 5f45e4c0 no longer linked: `.data`'s load image
-ended 12 bytes past A0E00000, after the crash log writer, SieExit and the logs (D101, D113,
-D117) added about 25 KB. FW89's start-up block A0080000–A00A0000, which `tools/sgold/full.py`
-writes whole, held only the 2 KB entry (service header, `__start`, the EELITE parser).
-
-**Decision:**
-- On the SGOLD full flash image only, `.ramfunc` (18 KB) and `.data` (28 KB) load from the start-up
-  block after the entry (`os/nuttx/boards/pmb887x/scripts/ld.script`, `RAMFUNC_LOAD` and
-  `DATA_PLACEMENT`). Both are only copied to SRAM or SDRAM at start (`copy_ramfunc()`,
-  `init_ram()`), never run or read in place. Every other image is unchanged.
-- The body window then has 47 KB free and the start-up block 80 KB.
-
-**Consequences:** the next ~47 KB of code on the S66 fits without a decision; past that the image
-needs either a cut (the body's biggest parts are FFmpeg 1.0 MB, the MIDP ROM 650 KB, the JVM
-540 KB and the UI assets 430 KB) or more of the start-up block (80 KB left).
