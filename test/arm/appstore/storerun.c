@@ -1,0 +1,394 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * lib/appstore's test harness (test/host/tools/test_appstore.py). An apps area in a file, worked
+ * on by commands:
+ *
+ *   storerun [--core-id N] [--core VERSION] [--cut N] [--relink] IMAGE COMMAND [, COMMAND]...
+ *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
+ *     | compact | space | run NAME [ARGS...]
+ *
+ * The area is two spans (256 KiB and 128 KiB, 64 KiB blocks), mounted at each start. Built for
+ * the phone's CPU and run under qemu-arm with newlib's semihosting, the area, the data window and
+ * the hot window are executable arenas at their own addresses, and "run" opens a module and calls
+ * its main(argc, argv): "exit N". The core is a few newlib functions and the test functions of
+ * test/arm/elfload; --core-id 2 is a core update that moves core_value and core_add.
+ *
+ * Built for the host (STORERUN_HOST) with ASan, imports resolve to made-up addresses and nothing
+ * runs. --cut N is a power cut: the store's write after N complete ones is half done, the image
+ * is saved as the flash would be, and the program exits 77. Programming that would set a bit is
+ * an error (NOR clears bits only).
+ */
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "appstore/appstore.h"
+
+#define FLASH_SIZE 0x60000u
+#define DATA_SIZE  0x20000u
+#define HOT_SIZE   0x10000u
+#define BLOCK      0x10000u
+
+#ifdef STORERUN_HOST
+static uint8_t flash_mem[FLASH_SIZE], data_mem[DATA_SIZE], hot_mem[HOT_SIZE];
+#define FLASH_BASE 0x08000000u
+#define DATA_BASE  0x09000000u
+#define HOT_BASE   0x09800000u
+#else
+__asm__(".section .store_arena, \"awx\", %nobits\n"
+        ".align 16\n"
+        "flash_mem: .space 0x60000\n"
+        "data_mem: .space 0x20000\n"
+        "hot_mem: .space 0x10000\n"
+        ".previous");
+extern uint8_t flash_mem[], data_mem[], hot_mem[];
+#define FLASH_BASE ((uint32_t)(uintptr_t)flash_mem)
+#define DATA_BASE  ((uint32_t)(uintptr_t)data_mem)
+#define HOT_BASE   ((uint32_t)(uintptr_t)hot_mem)
+#endif
+
+static const char *image;
+static long cut = -1;
+static long writes;
+static uint32_t core_id = 1;
+static const char *core_version = "0.44";
+static struct elfload_abi abi[] = {{"fw89_app_def", 1, 1}};
+
+static void save(void) {
+	FILE *f = fopen(image, "wb");
+	if (!f || fwrite(flash_mem, 1, FLASH_SIZE, f) != FLASH_SIZE) {
+		printf("error: cannot write %s\n", image);
+		exit(2);
+	}
+	fclose(f);
+}
+
+static void power_cut(void) {
+	save();
+	printf("cut after %ld writes\n", writes);
+	exit(77);
+}
+
+static uint8_t *ptr(uint32_t addr) {
+	return flash_mem + (addr - FLASH_BASE);
+}
+
+static const uint8_t *map(void *ctx, uint32_t addr) {
+	(void)ctx;
+	return ptr(addr);
+}
+
+static int program(void *ctx, uint32_t addr, const void *src, size_t len) {
+	(void)ctx;
+	if (addr < FLASH_BASE || addr - FLASH_BASE + len > FLASH_SIZE || (addr | len) & 3) {
+		printf("error: program %08lx+%lu outside the area\n", (unsigned long)addr, (unsigned long)len);
+		exit(3);
+	}
+	uint8_t *d = ptr(addr);
+	const uint8_t *s = src;
+	size_t n = len;
+	if (writes == cut)
+		n = (len / 2) & ~(size_t)3;
+	for (size_t i = 0; i < n; i++) {
+		if (s[i] & ~d[i]) {
+			printf("error: programming sets bits at %08lx\n", (unsigned long)(addr + i));
+			exit(3);
+		}
+		d[i] &= s[i];
+	}
+	if (writes++ == cut)
+		power_cut();
+	return 0;
+}
+
+static int erase(void *ctx, uint32_t addr) {
+	(void)ctx;
+	if (addr < FLASH_BASE || (addr - FLASH_BASE) % BLOCK || addr - FLASH_BASE >= FLASH_SIZE) {
+		printf("error: erase at %08lx\n", (unsigned long)addr);
+		exit(3);
+	}
+	memset(ptr(addr), 0xFF, writes == cut ? BLOCK / 2 : BLOCK);
+	if (writes++ == cut)
+		power_cut();
+	return 0;
+}
+
+#ifndef STORERUN_HOST
+int core_value = 41, core_value_v2 = 42;
+
+__attribute__((target("thumb"), noinline)) int core_add(int a, int b) {
+	return a + b;
+}
+
+__attribute__((target("thumb"), noinline)) int core_add_v2(int a, int b) {
+	return b + a;
+}
+
+__attribute__((target("arm"), noinline)) int core_mul(int a, int b) {
+	return a * b;
+}
+
+int core_take_app(const void *app) {
+	return app != NULL;
+}
+
+static const struct {
+	const char *name;
+	void *addr, *v2;
+	uint64_t structs;
+} core[] = {
+        {"core_add", (void *)core_add, (void *)core_add_v2, 0},
+        {"core_mul", (void *)core_mul, NULL, 0},
+        {"core_take_app", (void *)core_take_app, NULL, 1},
+        {"core_value", &core_value, &core_value_v2, 0},
+        {"memcpy", (void *)memcpy, NULL, 0},
+        {"printf", (void *)printf, NULL, 0},
+        {"puts", (void *)puts, NULL, 0},
+        {"snprintf", (void *)snprintf, NULL, 0},
+        {"strlen", (void *)strlen, NULL, 0},
+};
+#endif
+
+static int resolve_core(void *ctx, const char *name, int kind, struct elfload_symbol *out) {
+	(void)ctx, (void)kind;
+#ifdef STORERUN_HOST
+	if (!strcmp(name, "gone_in_v2") && core_id == 2)
+		return -ENOENT;
+	out->addr = 0x00100000u + (uint32_t)strlen(name) * 4 + (core_id == 2 ? 0x100 : 0);
+	out->structs = strcmp(name, "core_take_app") == 0;
+	return 0;
+#else
+	for (size_t i = 0; i < sizeof(core) / sizeof(core[0]); i++)
+		if (!strcmp(core[i].name, name)) {
+			void *a = core_id == 2 && core[i].v2 ? core[i].v2 : core[i].addr;
+			out->addr = (uint32_t)(uintptr_t)a;
+			out->structs = core[i].structs;
+			return 0;
+		}
+	return -ENOENT;
+#endif
+}
+
+static uint8_t *window(uint32_t va) {
+	if (va >= DATA_BASE && va - DATA_BASE < DATA_SIZE)
+		return data_mem + (va - DATA_BASE);
+	if (va >= HOT_BASE && va - HOT_BASE < HOT_SIZE)
+		return hot_mem + (va - HOT_BASE);
+	return NULL;
+}
+
+static int map_data(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len) {
+	(void)ctx;
+	uint8_t *p = window(va);
+	if (!p || !window(va + size - 1))
+		return -ENOMEM;
+	memset(p, 0, size);
+	memcpy(p, init, init_len);
+	printf("map data %08lx %lu\n", (unsigned long)(va - DATA_BASE), (unsigned long)size);
+	return 0;
+}
+
+static int map_hot(void *ctx, uint32_t va, uint32_t flash, uint32_t size) {
+	(void)ctx;
+	uint8_t *p = window(va);
+	if (!p || !window(va + size - 1))
+		return -ENOMEM;
+	memcpy(p, ptr(flash), size);
+	return 0;
+}
+
+static void unmap(void *ctx, uint32_t va, uint32_t size) {
+	(void)ctx;
+	uint8_t *p = window(va);
+	if (p)
+		memset(p, 0xAA, size);
+	printf("unmap %08lx %lu\n", (unsigned long)(va - (va >= HOT_BASE ? HOT_BASE : DATA_BASE)),
+	        (unsigned long)size);
+}
+
+static void *read_file(const char *path, size_t *len) {
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return NULL;
+	size_t cap = 4096, n = 0, got;
+	uint8_t *buf = malloc(cap);
+	while (buf && (got = fread(buf + n, 1, cap - n, f)) > 0) {
+		n += got;
+		if (n == cap)
+			buf = realloc(buf, cap *= 2);
+	}
+	fclose(f);
+	*len = n;
+	return buf;
+}
+
+static void list(const struct appstore *s) {
+	for (unsigned i = 0; i < appstore_count(s); i++) {
+		const struct appstore_module *m = appstore_at(s, i);
+		printf("module %s %s kind %u state %s%s%s bundle %s seq %lu at %05lx size %lu\n", m->name,
+		        m->version, m->kind, appstore_state_name(m->state), m->missing[0] ? " " : "",
+		        m->missing, m->bundle, (unsigned long)m->seq, (unsigned long)(m->addr - FLASH_BASE),
+		        (unsigned long)m->size);
+		for (unsigned k = 0; k < m->res_count; k++) {
+			const uint8_t *bytes;
+			uint32_t len;
+			const char *n = appstore_resource_at(s, m, k, &bytes, &len);
+			printf("  file %s %lu %.*s\n", n ? n : "?", (unsigned long)len, (int)(len < 32 ? len : 32),
+			        (const char *)bytes);
+		}
+	}
+}
+
+static int command(struct appstore *s, int argc, char **argv) {
+	char why[160] = "";
+	int ret = 0;
+	const char *cmd = argv[0];
+	if (!strcmp(cmd, "install") && argc >= 2) {
+		size_t len;
+		void *elf = read_file(argv[1], &len);
+		if (!elf) {
+			printf("error: cannot read %s\n", argv[1]);
+			return -1;
+		}
+		ret = appstore_install(s, elf, len, argc >= 3 ? argv[2] : NULL, why, sizeof(why));
+		free(elf);
+		printf("install %d: %s\n", ret, why);
+	} else if (!strcmp(cmd, "res") && argc >= 3) {
+		unsigned n = (unsigned)argc - 2;
+		const char *names[8];
+		const void *data[8];
+		uint32_t lens[8];
+		for (unsigned i = 0; i < n && i < 8; i++) {
+			char *eq = strchr(argv[2 + i], '=');
+			size_t len = 0;
+			if (!eq)
+				return -1;
+			*eq = 0;
+			names[i] = argv[2 + i];
+			data[i] = read_file(eq + 1, &len);
+			lens[i] = (uint32_t)len;
+		}
+		ret = appstore_install_resources(s, argv[1], n, names, data, lens, why, sizeof(why));
+		printf("res %d: %s\n", ret, why);
+	} else if (!strcmp(cmd, "uninstall") && argc == 2) {
+		ret = appstore_uninstall(s, argv[1], why, sizeof(why));
+		printf("uninstall %d: %s\n", ret, why);
+	} else if (!strcmp(cmd, "list")) {
+		list(s);
+	} else if (!strcmp(cmd, "relink")) {
+		ret = appstore_relink(s);
+		printf("relink %d %s\n", ret, ret ? s->error : "");
+	} else if (!strcmp(cmd, "compact")) {
+		ret = appstore_compact(s);
+		printf("compact %d\n", ret);
+	} else if (!strcmp(cmd, "space")) {
+		uint32_t free_bytes, total;
+		appstore_space(s, &free_bytes, &total);
+		printf("space %lu of %lu\n", (unsigned long)free_bytes, (unsigned long)total);
+	} else if (!strcmp(cmd, "run") && argc >= 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		if (!m) {
+			printf("error: %s is not installed\n", argv[1]);
+			return -1;
+		}
+		ret = appstore_open(s, m);
+		if (ret) {
+			printf("open %d: %s\n", ret, s->error);
+			return ret;
+		}
+#ifndef STORERUN_HOST
+		int (*fn)(int, char **) = (int (*)(int, char **))(uintptr_t)m->entry;
+		printf("exit %d\n", fn(argc - 1, argv + 1));
+#endif
+		appstore_close(s, m);
+	} else {
+		printf("error: usage\n");
+		return -1;
+	}
+	return 0;
+}
+
+int main(int argc, char **argv) {
+	int i = 1;
+	bool relink = false;
+	for (; i < argc && argv[i][0] == '-'; i++) {
+		if (!strcmp(argv[i], "--core-id") && i + 1 < argc)
+			core_id = (uint32_t)atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--core") && i + 1 < argc)
+			core_version = argv[++i];
+		else if (!strcmp(argv[i], "--cut") && i + 1 < argc)
+			cut = atol(argv[++i]);
+		else if (!strcmp(argv[i], "--relink"))
+			relink = true;
+		else {
+			printf("error: usage\n");
+			return 2;
+		}
+	}
+	if (i + 1 >= argc) {
+		printf("error: usage\n");
+		return 2;
+	}
+	image = argv[i++];
+	/* "@FILE": the commands from FILE, words separated by blanks (qemu's semihosting cuts long
+	 * command lines). */
+	if (i < argc && argv[i][0] == '@') {
+		size_t len;
+		char *text = read_file(argv[i] + 1, &len);
+		if (!text) {
+			printf("error: cannot read %s\n", argv[i] + 1);
+			return 2;
+		}
+		text = realloc(text, len + 1);
+		text[len] = 0;
+		static char *words[256];
+		int n = 0;
+		for (char *w = strtok(text, " \t\n"); w && n < 255; w = strtok(NULL, " \t\n"))
+			words[n++] = w;
+		argv = words;
+		argc = n;
+		i = 0;
+	}
+	FILE *f = fopen(image, "rb");
+	if (f) {
+		if (fread(flash_mem, 1, FLASH_SIZE, f) != FLASH_SIZE)
+			memset(flash_mem, 0xFF, FLASH_SIZE);
+		fclose(f);
+	} else {
+		memset(flash_mem, 0xFF, FLASH_SIZE);
+	}
+	struct appstore_flash fl = {.nspans = 2,
+	        .span = {{FLASH_BASE, 0x40000, BLOCK}, {FLASH_BASE + 0x40000, 0x20000, BLOCK}},
+	        .map = map,
+	        .program = program,
+	        .erase = erase};
+	struct appstore_env env = {.core_version = core_version,
+	        .core_id = core_id,
+	        .resolve_core = resolve_core,
+	        .abi = abi,
+	        .abi_count = 1,
+	        .data_window = DATA_BASE,
+	        .data_window_size = DATA_SIZE,
+	        .hot_window = HOT_BASE,
+	        .hot_window_size = HOT_SIZE,
+	        .map_data = map_data,
+	        .map_hot = map_hot,
+	        .unmap = unmap};
+	static struct appstore s;
+	int ret = appstore_mount(&s, &fl, &env, relink);
+	printf("mount %d%s%s\n", ret, ret ? " " : "", ret ? s.error : "");
+	int status = ret ? 1 : 0;
+	while (!ret && i < argc) {
+		int start = i;
+		while (i < argc && strcmp(argv[i], ","))
+			i++;
+		if (command(&s, i - start, argv + start) < 0)
+			status = 1;
+		i++;
+	}
+	save();
+	printf("writes %ld\n", writes);
+	return status;
+}

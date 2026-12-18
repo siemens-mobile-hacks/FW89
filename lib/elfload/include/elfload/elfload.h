@@ -54,14 +54,34 @@ struct elfload_abi {
 	uint16_t version, min;
 };
 
+/* One relocation of the module as its ELF has it, with the addend taken from the unrelocated
+ * bytes: what a store keeps to move a module or relink it later without the ELF
+ * (elfload_apply). TARGET_REGION is a region, or ELFLOAD_ABSOLUTE for an absolute symbol. */
+#define ELFLOAD_ABSOLUTE 0xFF
+struct elfload_reloc {
+	uint8_t region;        /* where the word is */
+	uint8_t type;          /* R_ARM_* */
+	uint8_t target_region; /* when import < 0 */
+	uint8_t thumb;         /* the target is a Thumb function */
+	int32_t import;        /* the import it refers to, or -1 */
+	uint32_t offset;       /* of the word in its region */
+	uint32_t target;       /* when import < 0: the symbol's offset in target_region */
+	int32_t addend;
+};
+typedef void (*elfload_reloc_fn)(void *ctx, const struct elfload_reloc *r);
+
 struct elfload_link {
 	uint32_t base[ELFLOAD_REGIONS]; /* run addresses */
 	void *dst[ELFLOAD_REGIONS];     /* where the bytes go, size[] of struct elfload each */
 	elfload_resolve_fn resolve;
 	elfload_patch_fn patch; /* NULL if not wanted */
+	elfload_reloc_fn reloc; /* every relocation, NULL if not wanted */
 	void *ctx;
 	const struct elfload_abi *abi;
 	unsigned abi_count;
+	/* Calls to imports branch straight to them where BL reaches (installed code next to the
+	 * core), through their veneers elsewhere. Otherwise every call takes the veneer (RAM). */
+	int direct;
 };
 
 struct elfload {
@@ -101,6 +121,12 @@ int elfload_import(const struct elfload *m, unsigned index, const char **name,
  * nobody provides, -EPROTO for a structure version the firmware doesn't accept, -ENOEXEC for a
  * relocation it can't apply, -ENOMEM if out of memory; error[] says which. */
 int elfload_link(struct elfload *m, const struct elfload_link *link);
+
+/* Writes relocation R at WHERE (run address P) for the target's run address S (Thumb bit
+ * included for Thumb functions). A call that BL can't reach from P goes to VENEER instead, if not
+ * 0. Returns 0, -ERANGE (out of reach) or -ENOEXEC (a branch the target can't take). */
+int elfload_apply(const struct elfload_reloc *r, void *where, uint32_t P, uint32_t S,
+        uint32_t veneer);
 
 /* The run address of a global symbol the module defines (its Thumb bit set for Thumb code), 0 if
  * there is none. BASE as given to elfload_link. */

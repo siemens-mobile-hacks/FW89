@@ -375,63 +375,74 @@ static bool fits(int32_t v, unsigned bits) {
 	return v >= -(1 << (bits - 1)) && v < (1 << (bits - 1));
 }
 
-static int relocate(struct state *st, unsigned target, uint32_t off, unsigned type, unsigned si) {
-	struct elfload *m = st->m;
-	const struct elfload_link *l = st->l;
-	struct shdr t = section(m, target);
-	if (si >= m->nsym)
-		return fail(m, -ENOEXEC, "relocation with a bad symbol");
-	if (off > t.size || t.size - off < 4 || t.type == SHT_NOBITS)
-		return fail(m, -ENOEXEC, "relocation outside its section");
-	unsigned r = m->region[target];
-	uint8_t *where = (uint8_t *)l->dst[r] + m->offset[target] + off;
-	uint32_t P = l->base[r] + m->offset[target] + off;
-	struct sym s = symbol(m, si);
-	int imp = st->import[si];
-	uint32_t S = imp >= 0 ? st->address[imp] : st->value[si];
-	/* Calls go to the import's veneer, which is ARM code. */
-	uint32_t call = imp >= 0 ? l->base[ELFLOAD_CODE] + m->veneers + 8 * (unsigned)imp : S;
-	bool thumb = imp < 0 && (s.info & 15) == STT_FUNC && (S & 1);
-	const char *name = sym_name(m, &s);
+static bool is_branch(unsigned type) {
+	return type == R_ARM_PC24 || type == R_ARM_CALL || type == R_ARM_JUMP24 ||
+	       type == R_ARM_THM_CALL;
+}
 
+/* The addend in the unrelocated word. */
+static int32_t addend_of(unsigned type, const uint8_t *where) {
 	switch (type) {
-	case R_ARM_NONE:
-	case R_ARM_V4BX:
-		return 0;
 	case R_ARM_ABS32:
-	case R_ARM_TARGET1: {
-		int32_t A = (int32_t)rd32(where);
-		if (imp >= 0 && l->patch)
-			l->patch(l->ctx, (unsigned)imp, r, m->offset[target] + off, ELFLOAD_PATCH_ABS, A);
-		wr32(where, S + (uint32_t)A);
-		return 0;
-	}
-	case R_ARM_REL32: {
-		int32_t A = (int32_t)rd32(where);
-		if (imp >= 0 && l->patch)
-			l->patch(l->ctx, (unsigned)imp, r, m->offset[target] + off, ELFLOAD_PATCH_REL, A);
-		wr32(where, S + (uint32_t)A - P);
-		return 0;
-	}
+	case R_ARM_TARGET1:
+	case R_ARM_REL32:
+		return (int32_t)rd32(where);
 	case R_ARM_PC24:
 	case R_ARM_CALL:
 	case R_ARM_JUMP24: {
 		uint32_t insn = rd32(where);
 		int32_t A = sign_extend(insn & 0xFFFFFF, 24) * 4;
-		bool blx = (insn >> 25) == 0x7D;
-		if (blx)
+		if ((insn >> 25) == 0x7D)
 			A |= (insn >> 23) & 2;
-		int32_t v = (int32_t)((call & ~1u) + (uint32_t)A - P);
+		return A;
+	}
+	case R_ARM_THM_CALL: {
+		uint16_t hi = rd16(where), lo = rd16(where + 2);
+		return sign_extend((uint32_t)(hi & 0x7FF) << 12 | (uint32_t)(lo & 0x7FF) << 1, 23);
+	}
+	default:
+		return 0;
+	}
+}
+
+int elfload_apply(const struct elfload_reloc *r, void *where_, uint32_t P, uint32_t S,
+        uint32_t veneer) {
+	uint8_t *where = where_;
+	int32_t A = r->addend;
+	bool thumb = r->thumb;
+	switch (r->type) {
+	case R_ARM_NONE:
+	case R_ARM_V4BX:
+		return 0;
+	case R_ARM_ABS32:
+	case R_ARM_TARGET1:
+		wr32(where, S + (uint32_t)A);
+		return 0;
+	case R_ARM_REL32:
+		wr32(where, S + (uint32_t)A - P);
+		return 0;
+	case R_ARM_PC24:
+	case R_ARM_CALL:
+	case R_ARM_JUMP24: {
+		uint32_t insn = rd32(where);
+		bool blx = (insn >> 25) == 0x7D;
+		bool bl = (insn & 0xFF000000) == 0xEB000000;
+		/* Only an unconditional BL becomes a BLX to Thumb code; B and BLcc take the veneer. */
+		bool can_blx = r->type != R_ARM_JUMP24 && (bl || blx);
+		int32_t v = (int32_t)((S & ~1u) + (uint32_t)A - P);
+		if (((thumb && !can_blx) || !fits(v, 26)) && veneer) {
+			v = (int32_t)(veneer + (uint32_t)A - P);
+			thumb = false;
+		}
 		if (!fits(v, 26))
-			return fail(m, -ENOEXEC, "branch to %s out of range", name);
+			return -ERANGE;
 		if (thumb) {
-			bool bl = (insn & 0xFF000000) == 0xEB000000;
-			if (type == R_ARM_JUMP24 || !(bl || blx))
-				return fail(m, -ENOEXEC, "%s: B or a conditional BL to Thumb code", name);
+			if (!can_blx)
+				return -ENOEXEC;
 			insn = 0xFA000000 | ((uint32_t)v & 2) << 23 | (((uint32_t)v >> 2) & 0xFFFFFF);
 		} else {
 			if (v & 3)
-				return fail(m, -ENOEXEC, "%s: misaligned ARM branch target", name);
+				return -ENOEXEC;
 			if (blx)
 				insn = 0xEB000000;
 			insn = (insn & 0xFF000000) | (((uint32_t)v >> 2) & 0xFFFFFF);
@@ -440,25 +451,94 @@ static int relocate(struct state *st, unsigned target, uint32_t off, unsigned ty
 		return 0;
 	}
 	case R_ARM_THM_CALL: {
-		uint16_t hi = rd16(where), lo = rd16(where + 2);
-		int32_t A = sign_extend((uint32_t)(hi & 0x7FF) << 12 | (uint32_t)(lo & 0x7FF) << 1, 23);
 		bool to_arm = !thumb;
-		int32_t v = to_arm ? (int32_t)((call & ~1u) + (uint32_t)A - (P & ~3u))
-		                   : (int32_t)((call & ~1u) + (uint32_t)A - P);
+		uint32_t T = S & ~1u;
+		int32_t v = to_arm ? (int32_t)(T + (uint32_t)A - (P & ~3u)) : (int32_t)(T + (uint32_t)A - P);
+		if (!fits(v, 23) && veneer) {
+			to_arm = true;
+			v = (int32_t)(veneer + (uint32_t)A - (P & ~3u));
+		}
 		if (!fits(v, 23))
-			return fail(m, -ENOEXEC, "Thumb call to %s out of range", name);
+			return -ERANGE;
 		if (to_arm && (v & 3))
-			return fail(m, -ENOEXEC, "%s: misaligned BLX target", name);
-		hi = (uint16_t)(0xF000 | (((uint32_t)v >> 12) & 0x7FF));
-		lo = (uint16_t)((to_arm ? 0xE800 : 0xF800) | (((uint32_t)v >> 1) & 0x7FF));
+			return -ENOEXEC;
+		uint16_t hi = (uint16_t)(0xF000 | (((uint32_t)v >> 12) & 0x7FF));
+		uint16_t lo = (uint16_t)((to_arm ? 0xE800 : 0xF800) | (((uint32_t)v >> 1) & 0x7FF));
 		wr16(where, hi);
 		wr16(where + 2, lo);
 		return 0;
 	}
 	default:
+		return -ENOEXEC;
+	}
+}
+
+static int relocate(struct state *st, unsigned target, uint32_t off, unsigned type, unsigned si) {
+	struct elfload *m = st->m;
+	const struct elfload_link *l = st->l;
+	struct shdr t = section(m, target);
+	if (si >= m->nsym)
+		return fail(m, -ENOEXEC, "relocation with a bad symbol");
+	if (off > t.size || t.size - off < 4 || t.type == SHT_NOBITS)
+		return fail(m, -ENOEXEC, "relocation outside its section");
+	struct sym s = symbol(m, si);
+	const char *name = sym_name(m, &s);
+	switch (type) {
+	case R_ARM_NONE:
+	case R_ARM_V4BX:
+	case R_ARM_ABS32:
+	case R_ARM_TARGET1:
+	case R_ARM_REL32:
+	case R_ARM_PC24:
+	case R_ARM_CALL:
+	case R_ARM_JUMP24:
+	case R_ARM_THM_CALL:
+		break;
+	default:
 		return fail(m, -ENOEXEC, "relocation type %u against %s is not supported", type,
 		        *name ? name : "a section");
 	}
+	unsigned r = m->region[target];
+	uint8_t *where = (uint8_t *)l->dst[r] + m->offset[target] + off;
+	uint32_t P = l->base[r] + m->offset[target] + off;
+	int imp = st->import[si];
+	struct elfload_reloc rel = {.region = (uint8_t)r,
+	        .type = (uint8_t)type,
+	        .import = imp,
+	        .offset = m->offset[target] + off,
+	        .addend = addend_of(type, where)};
+	uint32_t S, veneer = 0;
+	if (imp >= 0) {
+		S = st->address[imp];
+		veneer = l->base[ELFLOAD_CODE] + m->veneers + 8 * (unsigned)imp;
+		/* RAM code calls through the veneer, which is ARM code. */
+		if (is_branch(type) && !l->direct)
+			S = veneer;
+		rel.thumb = (S & 1) != 0;
+	} else {
+		S = st->value[si];
+		rel.thumb = (s.info & 15) == STT_FUNC && (S & 1);
+		if (s.shndx == SHN_ABS || s.shndx >= m->shnum || m->region[s.shndx] == NOT_PLACED) {
+			rel.target_region = ELFLOAD_ABSOLUTE;
+			rel.target = S;
+		} else {
+			rel.target_region = m->region[s.shndx];
+			rel.target = S - l->base[rel.target_region];
+		}
+	}
+	if (imp >= 0 && l->patch && !is_branch(type))
+		l->patch(l->ctx, (unsigned)imp, r, rel.offset,
+		        type == R_ARM_REL32 ? ELFLOAD_PATCH_REL : ELFLOAD_PATCH_ABS, rel.addend);
+	if (l->reloc)
+		l->reloc(l->ctx, &rel);
+	int ret = elfload_apply(&rel, where, P, S, imp >= 0 ? veneer : 0);
+	if (ret == -ERANGE)
+		return fail(m, ret, "%sbranch to %s out of range", type == R_ARM_THM_CALL ? "Thumb " : "",
+		        name);
+	if (ret)
+		return fail(m, ret, "%s: B or a conditional BL to Thumb code, or a misaligned target",
+		        name);
+	return 0;
 }
 
 int elfload_link(struct elfload *m, const struct elfload_link *l) {
