@@ -71,24 +71,14 @@ int power_init(void) {
 	return 0;
 }
 
-/* The stock region's copy (fw89img), else in a RAM boot the stock firmware's own (fact 33). */
+/* The image's own copy of the stock's table (fact 33), bundled and hash-checked at build time
+ * (D122): never read from the phone's flash. */
 static const uint8_t *find_ntc(void) {
 	struct dsp_stock_entry e;
 
-	if (dsp_stock_entry((const uint8_t *)FW89_FLASH_STOCK_START, FW89_FLASH_STOCK_SIZE,
-	            DSP_STOCK_NTC_TABLE, &e) == 0)
-		return e.size == POWER_NTC_BYTES && power_ntc_accepted(e.data) ? e.data : NULL;
-#ifdef FW89_RAMBOOT
-	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
-
-	for (size_t at = 0; at + POWER_NTC_BYTES <= FW89_FLASH_FW_SIZE; at += 2) {
-		const int16_t *v = (const int16_t *)(const void *)(area + at);
-
-		if (v[0] <= v[1] || v[1] <= v[2] || v[2] <= v[3] || !power_ntc_accepted(area + at))
-			continue;
-		return area + at;
-	}
-#endif
+	if (dsp_bundled_entry(DSP_STOCK_NTC_TABLE, 0, &e) == 0 && e.size == POWER_NTC_BYTES &&
+	        power_ntc_shape(e.data))
+		return e.data;
 	return NULL;
 }
 

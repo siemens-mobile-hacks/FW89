@@ -2,7 +2,8 @@
 /*
  * MIDI through the DSP's wavetable synth (doc/hw/dsp-midi.md): the stock start sequence and wave
  * download (facts 4-6), frames answered on the request interrupt with flag 10 (fact 7), the
- * voices-off frames and the stock stop (fact 17). The bank comes from the flash (fact 3).
+ * voices-off frames and the stock stop (fact 17). The bank is the image's own copy of the
+ * stock's (fact 3), bundled at build time (D122).
  *
  * The synth runs instead of the PCM player, never beside it: they share the request interrupt,
  * the audio path and pipe 2's buffer commands (pcm.c owns that pipe; this file uses it only while
@@ -20,7 +21,6 @@
 #include <platform/dsp.h>
 
 #include "dsp_internal.h"
-#include "sha256.h"
 #include "stream.h"
 
 #define RING          4u
@@ -46,12 +46,6 @@
 #define STOCK_TABLE_WORDS 0x112Du
 #define STOCK_WAVE_WORDS  0x155Du
 #define TABLE_INDEX_WORDS 0x900u
-
-static const uint8_t stock_sha256[SHA256_BYTES] = {0x97, 0x0e, 0x27, 0x68, 0x9d, 0x1e, 0x70, 0xb6,
-        0x2a, 0x21, 0xd0, 0x01, 0xfc, 0xfc, 0x1f, 0xd3, 0xa4, 0x5f, 0x4d, 0x87, 0x79, 0x6e, 0x0b,
-        0xb7, 0xd4, 0x23, 0x02, 0xa7, 0xed, 0xfc, 0x75, 0x32};
-/* Program 0's first index words: the table's first 8 bytes in every firmware (fact 3). */
-static const uint8_t signature[8] = {0x00, 0x09, 0x07, 0x09, 0x0E, 0x09, 0x15, 0x09};
 
 static const uint16_t buffer_on[] = {0x0500, 0x4B6D, 0x0500, 0x03E9};
 
@@ -90,39 +84,18 @@ static bool bank_set(const uint8_t *data, size_t size, size_t table_words) {
 	return midi.bank.table[0] == TABLE_INDEX_WORDS;
 }
 
-static bool stock_at(const uint8_t *p) {
-	uint8_t digest[SHA256_BYTES];
-
-	fw89_sha256(p, (STOCK_TABLE_WORDS + STOCK_WAVE_WORDS) * 2, digest);
-	return memcmp(digest, stock_sha256, sizeof(digest)) == 0;
-}
-
+/* The image's own copy, bundled from the fullflash and hash-checked at build time. */
 static int find_bank(void) {
 	struct dsp_stock_entry e;
-	const uint8_t *region = (const uint8_t *)FW89_FLASH_STOCK_START;
+	int ret = dsp_bundled_entry(DSP_STOCK_MIDI_BANK, 0, &e);
 
-	if (dsp_stock_entry(region, FW89_FLASH_STOCK_SIZE, DSP_STOCK_MIDI_BANK, &e) == 0) {
-		if (!bank_set(e.data, e.size, e.extra))
-			return -EBADMSG;
-		midi.bank.stock = e.size == (STOCK_TABLE_WORDS + STOCK_WAVE_WORDS) * 2 &&
-		                  e.extra == STOCK_TABLE_WORDS && stock_at(e.data);
-		return 0;
-	}
-#ifdef FW89_RAMBOOT
-	/* RAM boot: the stock firmware's own bank, wherever this version keeps it. */
-	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
-	const size_t need = (STOCK_TABLE_WORDS + STOCK_WAVE_WORDS) * 2;
-
-	for (size_t at = 0; at + need <= FW89_FLASH_FW_SIZE; at += 2) {
-		if (area[at] != signature[0] || area[at + 1] != signature[1] ||
-		        memcmp(area + at, signature, sizeof(signature)) != 0 || !stock_at(area + at))
-			continue;
-		bank_set(area + at, need, STOCK_TABLE_WORDS);
-		midi.bank.stock = true;
-		return 0;
-	}
-#endif
-	return -ENOENT;
+	if (ret)
+		return ret;
+	if (!bank_set(e.data, e.size, e.extra))
+		return -EBADMSG;
+	midi.bank.stock = e.size == (STOCK_TABLE_WORDS + STOCK_WAVE_WORDS) * 2 &&
+	                  e.extra == STOCK_TABLE_WORDS;
+	return 0;
 }
 
 int dsp_midi_bank(struct dsp_midi_bank *bank) {

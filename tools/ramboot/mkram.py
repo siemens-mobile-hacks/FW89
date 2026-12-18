@@ -17,14 +17,8 @@ The payload is the ELF's loadable segments from 0xA8000000, gaps filled with zer
   0x100 head.S.
 
 Nothing at 0x28 or 0x3C may look like a stock bootcode header ("SIEMENS_BOOTCODE", "CJKT"):
-boot.sh would look for its header elsewhere.
-
-With --base FULLFLASH, the board's accepted audio script (boards/<board>.toml [audio], D85) is
-copied from the fullflash into the payload's placeholder (platform/dsp/routing.c, payload_stock)
-as a stock region with one entry (tools/fw89img/README.md, "Stock region layout"). FW89 uses it
-when the phone's own firmware holds no accepted script, for example after a vkp patch changed
-bytes inside it. The payload is an install package (D84): the script is the user's, never
-committed.
+boot.sh would look for its header elsewhere. The phone's stock data (DSP stream, audio script,
+MIDI bank, ...) is compiled into the ELF at build time (tools/embedded_audio.py, D122).
 """
 
 import argparse
@@ -32,7 +26,6 @@ import hashlib
 import struct
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -50,93 +43,8 @@ HEADER_VERSION = 1
 BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's68': 'siemens-s68', 's66': 'siemens-s66'}
 
 
-FLASH_BASE = 0xA0000000
-# routing.c's placeholder: this marker, then its size (u32), then zeros.
-STOCK_MARKER = b'FW89-RAM-STO'
-STOCK_MAGIC = b'F89S'
-STOCK_VERSION = 1
-STOCK_INDEX_HEADER = 0x10
-STOCK_ENTRY = 0x40
-STOCK_ALIGN = 0x100
-TYPE_AUDIO_SCRIPT = 4
-SCRIPT_FORMAT = bytes([0x02, 0x00, 0x16, 0x00, 0x01, 0x00, 0x04, 0x00])
-SCRIPT_FORMAT_AT = 0x15 * 2
-
-
 class MkramError(Exception):
     pass
-
-
-def board_audio(board):
-    """The board file's [audio]: (address or None, [(sha256, words)])."""
-    toml = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())
-    audio = toml.get('audio', {})
-    return audio.get('script'), list(zip(audio.get('script_sha256', []),
-                                         audio.get('script_words', [])))
-
-
-def find_audio_script(base, address, accepted):
-    """(offset, bytes) of an accepted script in BASE: at ADDRESS, else wherever the header's
-    format words are (fw89img's findAudioScript); None if there is none."""
-    def length(at):
-        for sha, words in accepted:
-            if 0 <= at and at + words * 2 <= len(base) and \
-                    hashlib.sha256(base[at:at + words * 2]).hexdigest() == sha:
-                return words * 2
-        return 0
-
-    hint = address - FLASH_BASE if address is not None else -1
-    if (n := length(hint)):
-        return hint, n
-    p = base.find(SCRIPT_FORMAT, SCRIPT_FORMAT_AT)
-    while p >= 0:
-        at = p - SCRIPT_FORMAT_AT
-        if p % 2 == 0 and at != hint and (n := length(at)):
-            return at, n
-        p = base.find(SCRIPT_FORMAT, p + 1)
-    return None
-
-
-def script_region(script, source):
-    """A stock region holding SCRIPT alone (tools/fw89img/src/stock.ts buildStock)."""
-    offset = (STOCK_INDEX_HEADER + STOCK_ENTRY + STOCK_ALIGN - 1) & ~(STOCK_ALIGN - 1)
-    region = bytearray(b'\xff' * (offset + len(script)))
-    struct.pack_into('<4sHHI', region, 0, STOCK_MAGIC, STOCK_VERSION, 1,
-                     STOCK_INDEX_HEADER + STOCK_ENTRY)
-    entry = STOCK_INDEX_HEADER
-    region[entry:entry + 16] = b'audio-script'.ljust(16, b'\0')
-    struct.pack_into('<HHIII', region, entry + 16, TYPE_AUDIO_SCRIPT,
-                     struct.unpack_from('<H', script)[0], offset, len(script), source)
-    region[entry + 32:entry + 64] = hashlib.sha256(script).digest()
-    region[offset:] = script
-    return bytes(region)
-
-
-def base_stock(base, board):
-    """The stock region for the payload from the fullflash BASE, or None when the board accepts
-    no script."""
-    address, accepted = board_audio(board)
-    if not accepted:
-        return None
-    found = find_audio_script(base, address, accepted)
-    if not found:
-        where = f'{address:#010x}' if address is not None else 'its address'
-        raise MkramError(f'the base has no audio script that boards/{board}.toml accepts (not '
-                         f'at {where} nor elsewhere): another firmware version, or patched?')
-    at, n = found
-    return script_region(base[at:at + n], FLASH_BASE + at)
-
-
-def put_stock(image, region):
-    """Writes REGION into the payload's placeholder."""
-    at = image.find(STOCK_MARKER)
-    if at < 0 or image.find(STOCK_MARKER, at + 1) >= 0:
-        raise MkramError('no single audio-script placeholder in the image (platform/dsp/routing.c)')
-    size = struct.unpack_from('<I', image, at + len(STOCK_MARKER))[0]
-    if len(region) > size:
-        raise MkramError(f'the audio script ({len(region)} bytes with its index) does not fit '
-                         f'the placeholder ({size} bytes)')
-    image[at:at + len(region)] = region
 
 
 def load_segments(elf):
@@ -171,7 +79,7 @@ def git_state():
     return int(head[:8], 16), bool(status.strip())
 
 
-def make_payload(elf, board, debug=False, git_id=None, stock=None):
+def make_payload(elf, board, debug=False, git_id=None):
     entry, segments = load_segments(elf)
     if entry != LINK_BASE + ENTRY_OFFSET:
         raise MkramError(f'entry {entry:#010x}, expected {LINK_BASE + ENTRY_OFFSET:#010x}: '
@@ -196,8 +104,6 @@ def make_payload(elf, board, debug=False, git_id=None, stock=None):
         image[addr - LINK_BASE:addr - LINK_BASE + len(data)] = data
     if any(image[:ENTRY_OFFSET]):
         raise MkramError('the first 0x100 bytes are not free for the headers')
-    if stock is not None:
-        put_stock(image, stock)
 
     dirty = False
     if git_id is None:
@@ -225,23 +131,16 @@ def main():
     p.add_argument('--out', required=True, type=Path)
     p.add_argument('--debug', action='store_true')
     p.add_argument('--git-id', type=lambda s: int(s, 16))
-    p.add_argument('--base', type=Path, help="fullflash to copy the board's audio script from")
     a = p.parse_args()
     try:
         if a.out.exists():
-            for source in (a.elf, a.base):
-                if source is not None and a.out.samefile(source):
-                    raise MkramError(f'refusing to overwrite input {source}')
-        stock = base_stock(a.base.read_bytes(), a.board) if a.base else None
-        payload = make_payload(a.elf.read_bytes(), a.board, a.debug, a.git_id, stock)
+            if a.out.samefile(a.elf):
+                raise MkramError(f'refusing to overwrite input {a.elf}')
+        payload = make_payload(a.elf.read_bytes(), a.board, a.debug, a.git_id)
     except MkramError as e:
         sys.exit(f'mkram: {a.elf}: {e}')
     a.out.write_bytes(payload)
-    script = ''
-    if stock:
-        source, length = struct.unpack_from('<II', stock, STOCK_INDEX_HEADER + 24)[::-1]
-        script = f', audio script from {source:#010x} ({length // 2} words)'
-    print(f'mkram: wrote {a.out}: {len(payload)} bytes, load and exec {LOAD_BASE:#010x}{script}')
+    print(f'mkram: wrote {a.out}: {len(payload)} bytes, load and exec {LOAD_BASE:#010x}')
 
 
 if __name__ == '__main__':

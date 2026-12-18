@@ -17,7 +17,6 @@ int sgold_audio_setup(bool midi);
 int sgold_audio_clock(unsigned int pipe, bool on, bool midi);
 /* The stock's idle configuration after a stop. */
 int sgold_audio_idle(void);
-bool sgold_audio_route_ok(void);
 /* Attaches the DSP's request interrupt (once) and enables or disables it. */
 int sgold_audio_irq(bool on);
 

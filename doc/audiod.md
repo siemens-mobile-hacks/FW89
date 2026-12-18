@@ -292,11 +292,9 @@ path.
   player stops one before it starts the other. While layer 1 holds the DSP's XRAM
   (`dsp_xram_claim()`, a call's traffic channel) MIDI doesn't start and a playing track
   pauses (-EBUSY): the synth's buffer wasn't probed during a call.
-- **The bank**: the stock region's `midi-bank` entry, which `tools/fw89.py flash
-  --stock-midi-bank` copies from the owner's fullflash (off by default). On a RAM boot the
-  stock firmware is still in the flash, and the bank is found there by content (the table's
-  first words, then its SHA-256; 256 ms on the EL71 in the emulator). Nothing looks for it at
-  start: the first MIDI track starts the search on a thread of its own (`audiod-bank`, priority
+- **The bank**: the image's own copy, bundled at build time from the owner's fullflash and
+  hash-checked there (`tools/embedded_audio.py`, D122), in flash images and RAM payloads alike;
+  the phone's flash is not read for it. Nothing looks for it at start: the first MIDI track starts the search on a thread of its own (`audiod-bank`, priority
   60: below the UI and audiod's other threads, above Java's VM) and waits for it, silent, as
   the current track; the request is answered at once, and a WAV or FLAC that was playing stops
   as for any new track. `dsp: MIDI bank at ... in N ms` (or `dsp: no MIDI bank (-2), searched

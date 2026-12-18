@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 """MIDI through the DSP's synth in the emulator (doc/audiod.md "MIDI", doc/java.md "Sound").
 
-The flash carries the stock MIDI bank (tools/fw89.py flash --stock-midi-bank) and, in /data, a
-MIDI file made here and test/java/midi.jar. On the debug image:
-  - bank: the bank was found in the stock region ("dsp: MIDI bank at ... (stock) ... in N ms"),
+The image carries the stock MIDI bank (bundled from FW89_FULLFLASH_<BOARD>, D122) and the flash,
+in /data, a MIDI file made here and test/java/midi.jar. On the debug image:
+  - bank: the image's own bank was found ("dsp: MIDI bank at ... (stock) ... in N ms"),
     once, after the first MIDI play and not at start; no wave download failed;
   - player: "fw89 audio play /data/midi_test.mid" (audiod, the Music player's engine): the
     status has the file's duration, the track plays to its end, and the capture has
@@ -180,7 +180,7 @@ def main():
             shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
         flash_bin.parent.mkdir(parents=True, exist_ok=True)
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
-                '--no-samples', '--stock-midi-bank', '--out', flash_bin]).returncode != 0:
+                '--no-samples', '--out', flash_bin]).returncode != 0:
             sys.exit(f'FAIL {board}: midi: the flash failed (is FW89_FULLFLASH_{board.upper()} set?)')
     finally:
         shutil.rmtree(data, ignore_errors=True)

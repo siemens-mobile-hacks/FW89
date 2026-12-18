@@ -436,8 +436,8 @@ processing graph and the PMIC's paths and gains, as on the stock firmware
 - *Interpreter* (`platform/audio/route_script.c`, MIT, written from that page): walks the
   script's decision tree for one request and executes its commands through callbacks. Plain C,
   bounds-checked, so the host tests run it against `tools/audio_scripts.py` (the oracle).
-- *Requests* (`platform/dsp/routing.c`, `platform/audio_route.h`): the script comes from the
-  stock region (type 4) or, in a RAM boot, from the stock firmware, accepted by hash. The PCM
+- *Requests* (`platform/dsp/routing.c`, `platform/audio_route.h`): the script is the image's own
+  copy, bundled from the fullflash and hash-checked at build time (D122). The PCM
   player (`pcm.c`) and the synth (`midi.c`) are its users: open is "on" or "e12", a volume step
   "e14", close "e13" or "off". The players keep only what the stock players send themselves: the
   PCM buffer protocol with its start and stop DCONF_PCMA, the synth's waves and frames.

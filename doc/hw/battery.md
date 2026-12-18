@@ -91,9 +91,9 @@ S75v40lg1, 13 s.
 **FW89's temperature** (`hal/src/adc/adc.c` `hal_adc_measure_temperature`,
 `platform/power/temperature.c`, `power.c`): fact 29's pair under the ADC's lock (so the battery and
 the temperature never convert together), fact 30's offset from the pair itself, fact 32's type 3
-entry (the last one) and fact 33's table and search. The table comes from the stock region, where
-`fw89img build-flash` copies it from the base (found by shape and SHA-256; `ntc-table`, type 3);
-a RAM boot searches the stock firmware for it the same way. Layer 1 reads it every 30 s
+entry (the last one) and fact 33's table and search. The table is the image's own copy, bundled
+from the base at build time (found by shape and SHA-256; `ntc-table`, type 3;
+`tools/embedded_audio.py`, D122), in RAM payloads too; the phone's firmware is not read for it. Layer 1 reads it every 30 s
 (fact 31) and runs fact 34's monitor ([gsm-l1-calibration.md](gsm-l1-calibration.md) fact 28).
 FW89 converts once per reading where the stock averages a cycle's triggered samples. `fw89
 power-info` and `fw89 telephony report` print it.

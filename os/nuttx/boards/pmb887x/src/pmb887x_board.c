@@ -20,9 +20,9 @@
 #include <hal/stm.h>
 #include <hal/wdt.h>
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
-#include <platform/sgold_resources.h>
 #endif
 #ifdef CONFIG_RTC
+#include <platform/power.h>
 #include <platform/rtc.h>
 #endif
 
@@ -201,15 +201,11 @@ void board_late_initialize(void) {
 #endif
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 #ifndef CONFIG_FW89_RAMBOOT
-	/* The audio and battery calibration are the S66 stock's (platform/dsp/sgold_dsp.c): a
-	 * damaged copy stops the S66's storage, which shares their sectors; other phones go on. */
-	if (!sgold_resources_load()) {
-		if (fw89_board_is(FW89_PHONE_S66)) {
-			syslog(LOG_ERR, "sgold: invalid audio or calibration, storage disabled\n");
-			return;
-		}
-		syslog(LOG_INFO, "sgold: no S66 audio or calibration on %s\n", fw89_board()->name);
-	}
+	/* The battery calibration is read from the EEPROM before the storage can keep its bank
+	 * busy. The audio data is the image's own (D118); writes are gated by the layout check
+	 * (flashmap_identify, fw89_sgold_storage.c), not by the firmware (D122). */
+	if (power_init() < 0)
+		syslog(LOG_INFO, "sgold: no S65/S66 battery calibration on %s\n", fw89_board()->name);
 #endif
 	if (fw89_sgold_storage() < 0)
 		syslog(LOG_ERR, "sgold: storage mount failed\n");

@@ -43,9 +43,15 @@ struct dsp_stock_entry {
 	size_t size;
 	uint16_t extra; /* the type-specific word */
 	uint32_t from;  /* the stock firmware address it was copied from */
+	const uint8_t *sha256; /* the index's SHA-256 of the data (32 bytes), written at build time */
 };
 
-/* The first entry of type in the stock region: 0, -ENOENT or -EBADMSG as dsp_stream_find(). */
+/* The nth (from 0) entry of TYPE in the image's own copy of the phone's stock data, bundled at
+ * build time from FW89_FULLFLASH_<PHONE> (tools/embedded_audio.py): 0, -ENOENT (none, or no
+ * bundle in this build) or -EBADMSG. Nothing is read from the phone's flash. */
+int dsp_bundled_entry(uint16_t type, unsigned nth, struct dsp_stock_entry *e);
+
+/* The first entry of type in a stock index: 0, -ENOENT or -EBADMSG as dsp_stream_find(). */
 int dsp_stock_entry(const uint8_t *region, size_t size, uint16_t type, struct dsp_stock_entry *e);
 /* The nth (from 0) entry of TYPE: an install file for several phones holds one audio script per
  * phone. */
