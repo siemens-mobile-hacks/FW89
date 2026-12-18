@@ -1,0 +1,354 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Konstantin Pereiaslov <perk11@perk11.info>
+Date: Fri, 18 Dec 2026 02:08:14 -0600
+Subject: [PATCH] libhelix-aac: offer short blocks, pulses, TNS and stereo to
+ the DSP
+
+dequantize() now takes every channel element without PNS: its bands in
+window groups, its stereo bands (mid/side and intensity) and its TNS
+filters with their LPC coefficients (TNSDspFilters(), the filters
+TNSFilter() would run). Pulse data is already in the quantized values.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Xda8dB9dbbZXMobFNxVWMe
+---
+SPDX-License-Identifier: RPSL-1.0
+FW89 patch for codec-helix, applied by services/audiod/decoder/CMakeLists.txt to a build copy;
+the submodule stays at upstream. Drop it once upstream has it.
+
+ src/libhelix-aac/aaccommon.h |   1 +
+ src/libhelix-aac/aacdsp.h    |  31 ++++++--
+ src/libhelix-aac/dequant.c   | 135 ++++++++++++++++++++++-------------
+ src/libhelix-aac/tns.c       |  70 ++++++++++++++++++
+ 4 files changed, 183 insertions(+), 54 deletions(-)
+
+diff --git a/src/libhelix-aac/aaccommon.h b/src/libhelix-aac/aaccommon.h
+index 1808996..853fb13 100644
+--- a/src/libhelix-aac/aaccommon.h
++++ b/src/libhelix-aac/aaccommon.h
+@@ -212,6 +212,7 @@ int DecodeNoiselessData(AACDecInfo *aacDecInfo, unsigned char **buf, int *bitOff
+ int Dequantize(AACDecInfo *aacDecInfo, int ch);
+ #ifdef HELIX_AAC_DSP
+ int DspDequantElement(AACDecInfo *aacDecInfo, int nChans);
++int TNSDspFilters(AACDecInfo *aacDecInfo, int ch, AACDspTnsFilter *out, int max);
+ #endif
+ int StereoProcess(AACDecInfo *aacDecInfo);
+ int DeinterleaveShortBlocks(AACDecInfo *aacDecInfo, int ch);
+diff --git a/src/libhelix-aac/aacdsp.h b/src/libhelix-aac/aacdsp.h
+index bdfeb51..9609e48 100644
+--- a/src/libhelix-aac/aacdsp.h
++++ b/src/libhelix-aac/aacdsp.h
+@@ -2,8 +2,9 @@
+  * Offload of AAC filter banks, dequantization and SBR to a DSP or another processor (HELIX_AAC_DSP).
+  *
+  * AACSetDsp() hands steps of the following frames to the caller:
+- *   - dequantize(): a long-block channel element without TNS, pulse data or PNS; taken = the caller dequantizes the
+- *     element and applies its stereo processing, and must then take transform() of its channels.
++ *   - dequantize(): a channel element without PNS, its bands, stereo bands and TNS filters; taken = the caller
++ *     dequantizes the element, applies its stereo processing and its TNS filters, and must then take transform() of
++ *     its channels. Pulse data is already in the quantized values.
+  *   - transform(): IMDCT, window and overlap of one channel; taken = the caller writes the 1024 PCM samples of the
+  *     channel at pcm (stride outChans) itself, AACDecode() leaves them untouched.
+  *   - sbr*(): low power SBR of a channel pair (HELIX_AAC_SBR_LP), see below.
+@@ -34,33 +35,53 @@
+ #ifndef _AACDSP_H
+ #define _AACDSP_H
+ 
+-#define AACDSP_MAX_BANDS		64
++#define AACDSP_MAX_BANDS		128		/* 8 window groups of 15 short bands, or the bands of a long block */
++#define AACDSP_MAX_TNS			8		/* filters per channel: 3 of a long block, 1 per short window */
++#define AACDSP_MAX_TNS_ORDER	20
+ #define AACDSP_SBR_MAX_SINES	8		/* per envelope in the sines of sbrGain() */
+ 
+-/* scale factor band of a long block: coefficients [pos, pos + len), dequantizer gain sf - 100 */
++/* scale factor band: coefficients [pos, pos + len) in each of `windows` windows 128 coefficients apart (1 for a long
++ * block; short blocks lie window after window), dequantizer gain sf - 100; the quantized values of a band come window
++ * after window */
+ typedef struct _AACDspBand {
+ 	short pos;
+ 	short len;
+ 	short gain;
++	short windows;
+ } AACDspBand;
+ 
+-/* mid/side (intensity = 0) or intensity stereo with the scale factor and sign of the right channel */
++/* mid/side (intensity = 0) or intensity stereo with the scale factor and sign of the right channel, over the same
++ * coefficients as an AACDspBand */
+ typedef struct _AACDspStereoBand {
+ 	short pos;
+ 	short len;
++	short windows;
+ 	short intensity;
+ 	short sf;
+ 	short negative;
+ } AACDspStereoBand;
+ 
++/* TNS: coefficients [start, start + len) filtered upwards, or from start + len - 1 down (dir = 1), as Helix's
++ * FilterRegion(): y[n] = x[n] + sum(lpc[j] * y[n - 1 - j]) >> 20, the history zero at the start */
++typedef struct _AACDspTnsFilter {
++	short start;
++	short len;
++	short dir;
++	short order;
++	int lpc[AACDSP_MAX_TNS_ORDER];
++} AACDspTnsFilter;
++
+ typedef struct _AACDspElement {
+ 	int nChans;
+ 	int downmix;				/* stereo element into mono output: one transform() for both channels */
++	int winSequence[2];
+ 	const int *coef[2];			/* quantized values */
+ 	int nBands[2];
+ 	AACDspBand bands[2][AACDSP_MAX_BANDS];
+ 	int nStereo;
+ 	AACDspStereoBand stereo[AACDSP_MAX_BANDS];
++	int nTns[2];
++	AACDspTnsFilter tns[2][AACDSP_MAX_TNS];
+ } AACDspElement;
+ 
+ /* time slot for the synthesis QMF, complex subband values {re, im}. With parametric stereo hybrid holds the 10 hybrid
+diff --git a/src/libhelix-aac/dequant.c b/src/libhelix-aac/dequant.c
+index 4a071a8..c524411 100644
+--- a/src/libhelix-aac/dequant.c
++++ b/src/libhelix-aac/dequant.c
+@@ -381,70 +381,107 @@ int DeinterleaveShortBlocks(AACDecInfo *aacDecInfo, int ch)
+ }
+ 
+ #ifdef HELIX_AAC_DSP
+-/* long-block element without TNS, pulse data or PNS: offers its scale factor bands and stereo bands to dequantize() */
+-int DspDequantElement(AACDecInfo *aacDecInfo, int nChans)
++/* bands of one channel in groups of windows; 0 if a band uses PNS or there are too many */
++static int DspBands(AACDecInfo *aacDecInfo, int ch, AACDspElement *el)
+ {
+ 	PSInfoBase *psi = (PSInfoBase *)(aacDecInfo->psInfoBase);
+-	AACDspElement *el = &psi->dqElement;
+-	const int *sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
+-	int ch, sfb, msOffset;
+-	const unsigned char *msPtr;
+-	unsigned char msMask;
+-
+-	if (nChans < 1 || nChans > 2 || (aacDecInfo->downmix && nChans == 2 && psi->commonWin != 1))
+-		return 0;
+-	el->nChans = nChans;
+-	el->downmix = aacDecInfo->downmix && nChans == 2;
+-	for (ch = 0; ch < nChans; ch++) {
+-		ICSInfo *icsInfo = (ch == 1 && psi->commonWin == 1) ? &(psi->icsInfo[0]) : &(psi->icsInfo[ch]);
+-
+-		if (icsInfo->winSequence == 2 || psi->tnsInfo[ch].tnsDataPresent || psi->pulseInfo[ch].pulseDataPresent)
+-			return 0;
+-		el->coef[ch] = psi->coef[ch];
+-		el->nBands[ch] = 0;
++	ICSInfo *icsInfo = (ch == 1 && psi->commonWin == 1) ? &(psi->icsInfo[0]) : &(psi->icsInfo[ch]);
++	int shortBlock = icsInfo->winSequence == 2;
++	const int *sfbTab = shortBlock ? sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx] :
++		sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
++	const unsigned char *cbs = psi->sfbCodeBook[ch];
++	const short *sfs = psi->scaleFactors[ch];
++	int pulse = psi->pulseInfo[ch].pulseDataPresent;
++	int gp, win = 0, sfb;
++
++	el->nBands[ch] = 0;
++	for (gp = 0; gp < icsInfo->numWinGroup; gp++) {
+ 		for (sfb = 0; sfb < icsInfo->maxSFB; sfb++) {
+-			int cb = psi->sfbCodeBook[ch][sfb];
++			int cb = cbs[sfb];
+ 			AACDspBand *band;
+ 
+ 			if (cb == 13)
+ 				return 0;
+-			if (cb < 1 || cb > 11)
++			if (!((cb >= 1 && cb <= 11) || (cb == 0 && pulse)))
+ 				continue;
++			if (el->nBands[ch] == AACDSP_MAX_BANDS)
++				return 0;
+ 			band = &el->bands[ch][el->nBands[ch]++];
+-			band->pos = sfbTab[sfb];
+-			band->len = sfbTab[sfb + 1] - sfbTab[sfb];
+-			band->gain = psi->scaleFactors[ch][sfb] - 100;
++			band->pos = (short)(win * NSAMPS_SHORT + sfbTab[sfb]);
++			band->len = (short)(sfbTab[sfb + 1] - sfbTab[sfb]);
++			band->gain = (short)(sfs[sfb] - SF_OFFSET);
++			band->windows = (short)(shortBlock ? icsInfo->winGroupLen[gp] : 1);
+ 		}
++		win += icsInfo->winGroupLen[gp];
++		cbs += icsInfo->maxSFB;
++		sfs += icsInfo->maxSFB;
+ 	}
++	return 1;
++}
++
++/* the stereo bands of a channel pair with a common window, as StereoProcess() goes through them */
++static int DspStereo(AACDecInfo *aacDecInfo, AACDspElement *el)
++{
++	PSInfoBase *psi = (PSInfoBase *)(aacDecInfo->psInfoBase);
++	ICSInfo *icsInfo = &(psi->icsInfo[0]);
++	int shortBlock = icsInfo->winSequence == 2;
++	const int *sfbTab = shortBlock ? sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx] :
++		sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
++	int gp, win = 0, sfb, bit = 0;
+ 
+ 	el->nStereo = 0;
+-	if (nChans == 2 && psi->commonWin == 1) {
+-		msOffset = 0;
+-		msPtr = psi->msMaskBits;
+-		msMask = *msPtr++;
+-		for (sfb = 0; sfb < psi->icsInfo[0].maxSFB; sfb++) {
+-			int cb = psi->sfbCodeBook[1][sfb];
+-			int msBit = (psi->msMaskPresent == 1 && (msMask & 0x01)) || psi->msMaskPresent == 2;
+-			AACDspStereoBand *band = &el->stereo[el->nStereo];
+-
+-			band->pos = sfbTab[sfb];
+-			band->len = sfbTab[sfb + 1] - sfbTab[sfb];
+-			if (cb == 14 || cb == 15) {
+-				band->intensity = 1;
+-				band->sf = psi->scaleFactors[1][sfb];
+-				band->negative = ((cb & 0x01) == 0) ^ (psi->msMaskPresent == 1 && (msMask & 0x01));
+-				el->nStereo++;
+-			} else if (msBit) {
+-				band->intensity = 0;
+-				el->nStereo++;
+-			}
+-			msMask >>= 1;
+-			if (++msOffset == 8) {
+-				msMask = *msPtr++;
+-				msOffset = 0;
+-			}
++	for (gp = 0; gp < icsInfo->numWinGroup; gp++) {
++		const unsigned char *cbs = psi->sfbCodeBook[1] + gp * icsInfo->maxSFB;
++		const short *sfs = psi->scaleFactors[1] + gp * icsInfo->maxSFB;
++
++		for (sfb = 0; sfb < icsInfo->maxSFB; sfb++, bit++) {
++			int cb = cbs[sfb];
++			int ms = (psi->msMaskPresent == 1 && ((psi->msMaskBits[bit >> 3] >> (bit & 7)) & 1)) ||
++				psi->msMaskPresent == 2;
++			AACDspStereoBand *band;
++
++			if (!(cb == 14 || cb == 15) && !ms)
++				continue;
++			if (el->nStereo == AACDSP_MAX_BANDS)
++				return 0;
++			band = &el->stereo[el->nStereo++];
++			band->pos = (short)(win * NSAMPS_SHORT + sfbTab[sfb]);
++			band->len = (short)(sfbTab[sfb + 1] - sfbTab[sfb]);
++			band->windows = (short)(shortBlock ? icsInfo->winGroupLen[gp] : 1);
++			band->intensity = cb == 14 || cb == 15;
++			band->sf = band->intensity ? sfs[sfb] : 0;
++			band->negative = band->intensity && (((cb & 0x01) == 0) ^ (psi->msMaskPresent == 1 && ms));
+ 		}
++		win += icsInfo->winGroupLen[gp];
++	}
++	return 1;
++}
++
++/* element without PNS: offers its bands, stereo bands and TNS filters to dequantize() */
++int DspDequantElement(AACDecInfo *aacDecInfo, int nChans)
++{
++	PSInfoBase *psi = (PSInfoBase *)(aacDecInfo->psInfoBase);
++	AACDspElement *el = &psi->dqElement;
++	int ch;
++
++	if (nChans < 1 || nChans > 2 || (aacDecInfo->downmix && nChans == 2 && psi->commonWin != 1))
++		return 0;
++	el->nChans = nChans;
++	el->downmix = aacDecInfo->downmix && nChans == 2;
++	for (ch = 0; ch < nChans; ch++) {
++		ICSInfo *icsInfo = (ch == 1 && psi->commonWin == 1) ? &(psi->icsInfo[0]) : &(psi->icsInfo[ch]);
++
++		el->winSequence[ch] = icsInfo->winSequence;
++		el->coef[ch] = psi->coef[ch];
++		if (!DspBands(aacDecInfo, ch, el))
++			return 0;
++		el->nTns[ch] = TNSDspFilters(aacDecInfo, ch, el->tns[ch], AACDSP_MAX_TNS);
++		if (el->nTns[ch] < 0)
++			return 0;
+ 	}
++	el->nStereo = 0;
++	if (nChans == 2 && psi->commonWin == 1 && aacDecInfo->currBlockID == AAC_ID_CPE && !DspStereo(aacDecInfo, el))
++		return 0;
+ 	return aacDecInfo->dspOps->dequantize(aacDecInfo->dspContext, el);
+ }
+ #endif
+diff --git a/src/libhelix-aac/tns.c b/src/libhelix-aac/tns.c
+index 8772606..603d9c0 100644
+--- a/src/libhelix-aac/tns.c
++++ b/src/libhelix-aac/tns.c
+@@ -271,6 +271,76 @@ int TNSFilter(AACDecInfo *aacDecInfo, int ch)
+ 	return 0;
+ }
+ 
++#ifdef HELIX_AAC_DSP
++/* the filters TNSFilter() would run on channel ch, with their LPC coefficients; -1 if more than max */
++int TNSDspFilters(AACDecInfo *aacDecInfo, int ch, AACDspTnsFilter *out, int max)
++{
++	int win, winLen, nWindows, nSFB, filt, bottom, top, order, maxOrder, start, end, tnsMaxBand, n = 0;
++	unsigned char *filtLength, *filtOrder, *filtRes, *filtDir;
++	signed char *filtCoef;
++	const unsigned int *tnsMaxBandTab;
++	const int *sfbTab;
++	ICSInfo *icsInfo;
++	TNSInfo *ti;
++	PSInfoBase *psi = (PSInfoBase *)(aacDecInfo->psInfoBase);
++
++	icsInfo = (ch == 1 && psi->commonWin == 1) ? &(psi->icsInfo[0]) : &(psi->icsInfo[ch]);
++	ti = &psi->tnsInfo[ch];
++	if (!ti->tnsDataPresent)
++		return 0;
++	if (icsInfo->winSequence == 2) {
++		nWindows = NWINDOWS_SHORT;
++		winLen = NSAMPS_SHORT;
++		nSFB = sfBandTotalShort[psi->sampRateIdx];
++		maxOrder = tnsMaxOrderShort[aacDecInfo->profile];
++		sfbTab = sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx];
++		tnsMaxBandTab = tnsMaxBandsShort + tnsMaxBandsShortOffset[aacDecInfo->profile];
++	} else {
++		nWindows = NWINDOWS_LONG;
++		winLen = NSAMPS_LONG;
++		nSFB = sfBandTotalLong[psi->sampRateIdx];
++		maxOrder = tnsMaxOrderLong[aacDecInfo->profile];
++		sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
++		tnsMaxBandTab = tnsMaxBandsLong + tnsMaxBandsLongOffset[aacDecInfo->profile];
++	}
++	tnsMaxBand = tnsMaxBandTab[psi->sampRateIdx];
++	if (tnsMaxBand > icsInfo->maxSFB)
++		tnsMaxBand = icsInfo->maxSFB;
++
++	filtRes = ti->coefRes;
++	filtLength = ti->length;
++	filtOrder = ti->order;
++	filtDir = ti->dir;
++	filtCoef = ti->coef;
++	for (win = 0; win < nWindows; win++) {
++		bottom = nSFB;
++		for (filt = 0; filt < ti->numFilt[win]; filt++) {
++			top = bottom;
++			bottom = top - *filtLength++;
++			bottom = MAX(bottom, 0);
++			order = *filtOrder++;
++			order = MIN(order, maxOrder);
++			if (!order)
++				continue;
++			start = sfbTab[MIN(bottom, tnsMaxBand)];
++			end = sfbTab[MIN(top, tnsMaxBand)];
++			if (end > start) {
++				if (n == max || order > AACDSP_MAX_TNS_ORDER)
++					return -1;
++				out[n].start = (short)(win * winLen + start);
++				out[n].len = (short)(end - start);
++				out[n].dir = *filtDir++ ? 1 : 0;
++				out[n].order = (short)order;
++				DecodeLPCCoefs(order, filtRes[win], filtCoef, out[n].lpc, psi->tnsWorkBuf);
++				n++;
++			}
++			filtCoef += order;
++		}
++	}
++	return n;
++}
++#endif
++
+ /*	Code to generate invQuantXXX[] tables
+  *  {
+  *    int res, i, t;
+-- 
+2.53.0
+
