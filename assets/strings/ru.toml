@@ -390,6 +390,7 @@ events_sub = "Батарея и карта"
 
 [settings]
 apps = "Приложения"
+apps_installed = "установлено"
 ssh = "Сервер SSH"
 ssh_info = "Доступ к консоли\nдо отключения."
 ssh_code = "Fw! + 12–16 цифр"

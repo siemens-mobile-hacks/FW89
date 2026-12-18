@@ -97,6 +97,7 @@ import boardgen as board_images  # noqa: E402
 if __package__:
     from . import apps_image
 else:
+    sys.path.insert(0, str(ROOT / 'tools'))
     import apps_image  # noqa: E402
 
 BOARDS = ('el71', 'e71', 's75', 's68')

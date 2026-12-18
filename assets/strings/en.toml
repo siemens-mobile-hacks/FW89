@@ -392,6 +392,7 @@ events_sub = "Battery and card"
 
 [settings]
 apps = "Apps"
+apps_installed = "installed"
 ssh = "SSH server"
 ssh_info = "Full shell access\nuntil disconnect."
 ssh_code = "Fw! + 12–16 digits"

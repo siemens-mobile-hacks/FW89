@@ -9,6 +9,7 @@
 #include <sys/statvfs.h>
 
 #include <fw89/bluetooth.h>
+#include <fw89/system/store.h>
 
 #include "settings.h"
 
@@ -729,6 +730,17 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		}
 		case R_RESET:
 			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));
+			break;
+		case R_APPS:
+			if (fw89_store_available()) {
+				uint32_t free_bytes, total;
+				fw89_store_space(&free_bytes, &total);
+				fw89_format_size(d, sizeof(d), free_bytes);
+				snprintf(b, n, "%d %s · %s %s", fw89_store_count(),
+				        fw89_tr("settings.apps_installed"), d, fw89_tr("files.apps_free"));
+			} else {
+				snprintf(b, n, "%s", fw89_tr("store.no_area"));
+			}
 			break;
 		default: {
 			struct fw89_device dev;

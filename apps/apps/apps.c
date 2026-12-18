@@ -105,7 +105,7 @@ static void fill(struct detail *d) {
 	char provider[48], min[16];
 	for (unsigned k = 0; fw89_store_requires(i, k, provider, sizeof(provider), min, sizeof(min));
 	        k++) {
-		snprintf(buf, sizeof(buf), "%s %s %s", provider, *min ? "≥" : "", min);
+		snprintf(buf, sizeof(buf), "%s %s %s", provider, *min ? ">=" : "", min);
 		add(d, "apps.requires", buf);
 	}
 	if (it.flasher_only)
