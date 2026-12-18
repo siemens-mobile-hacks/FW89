@@ -101,6 +101,10 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-files "* ]]; then
 			emu_test sgold-files s66 '^(PASS|FAIL)' test/emu/sgold_files.py --no-build
 		fi
+		# Cursor moves in a Files folder of 200 entries: pixels and time per move (ui-stats)
+		if [[ " $TESTS " == *" sgold-files-bench "* ]]; then
+			emu_test sgold-files-bench s66 '^(bench|skipped|PASS|FAIL)' test/emu/files_bench.py --no-build
+		fi
 		# Every SGOLD phone's stock with FW89 installed: its board or detected-generic, FIQ, FFS,
 		# UI (the fullflashes from FW89_SGOLD_DUMPS; two emulators at a time).
 		if [[ " $TESTS " == *" sgold-boards "* ]]; then
@@ -359,6 +363,9 @@ emu_tests() {
 	# stock FFS, then one FW89 volume, each erased and mounted after a restart (key pauses: alone)
 	emu_test --alone erase-drives 'el71 s75 s68' '^(stock|cancel|erase|again|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build
+	# Cursor moves in a Files folder of 200 entries on the card, release image: pixels and time per
+	# move from the image's ui-stats lines (the S66's is sgold-files-bench)
+	emu_test files-bench 'el71 s75' '^(bench|skipped|PASS|FAIL)' test/emu/files_bench.py --no-build
 	# The IMEI from the OTP (doc/hw/imei.md) against the test IMEI the emulator was given, and
 	# *#06# opening About; the S75 also with its Spansion die
 	emu_test imei 'el71 s75 s68' '^(otp|spansion|FAIL|PASS)' test/emu/imei_test.py --no-build
@@ -528,8 +535,8 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
-	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
+	[sgold-full]='sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
+	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
 	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp aac-dsp idle'
