@@ -51,8 +51,33 @@ void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out);
  * HAL_CLOCK_52M (and HAL_CLOCK_6M5, not a running level) that with the CPU divider / 2. The EBU
  * stays at 104 MHz and every peripheral clock (fSYS, FPI1, FPI2, AHB_PER, the DSP's, the MMCI's) as
  * it is. hal_clock_wait() restores it after each wait. Any thread; IRQ and FIQ masked inside.
+ * False when the CPU doesn't run at the level afterwards (hal_clock_run_fault()).
  */
-void hal_clock_run(enum hal_clock_level level);
+bool hal_clock_run(enum hal_clock_level level);
+
+/*
+ * Why the last hal_clock_run() returned false, 0 after a good one. On SGOLD flash images the switch
+ * to or from 208 MHz checks NOR and SDRAM right after it, from SRAM, and a failed switch to 208 MHz
+ * goes back to the clocks it had (doc/hw/sgold-s66-clocks.md "208 MHz"). SGOLD2: always 0.
+ */
+#define HAL_CLOCK_FAULT_CGU        0x01u /* a clock register didn't take its value */
+#define HAL_CLOCK_FAULT_EBU        0x02u /* an EBU handshake or SDRAM mode set timed out */
+#define HAL_CLOCK_FAULT_FLASH      0x04u /* a NOR line read back different */
+#define HAL_CLOCK_FAULT_SDRAM_WORD 0x08u /* SDRAM single writes read back different */
+#define HAL_CLOCK_FAULT_SDRAM_LINE 0x10u /* an SDRAM line written back read back different */
+#define HAL_CLOCK_FAULT_GUARD      0x20u /* SDRAM next to the written lines changed */
+#define HAL_CLOCK_FAULT_BEFORE     0x40u /* the check failed before the switch: nothing changed */
+#define HAL_CLOCK_FAULT_BACK       0x80u /* failed again back at 104 MHz */
+uint32_t hal_clock_run_fault(void);
+
+/* The external bus and clock registers, for the log. */
+struct hal_clock_bus {
+	uint32_t ebu_con, bfcon, buscon0, sdrmod[2], sdrmcon[2];
+	uint32_t con0, con1, con2, osc, ebuclc1, ebuclc2;
+};
+/* now: as they are; at_switch: right after the last switch to or from 208 MHz, before its check
+   (zeros on SGOLD2 and before any). Either may be NULL. */
+void hal_clock_run_bus(struct hal_clock_bus *now, struct hal_clock_bus *at_switch);
 
 /* The CPU clock of a level in Hz, nominal (from the PLL and CGU_CON0). */
 uint32_t hal_clock_level_hz(enum hal_clock_level level);
