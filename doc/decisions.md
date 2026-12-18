@@ -3576,14 +3576,17 @@ the backlight off as now.*
 - **Why:** the stock EL71 and S68 play this click on every key press; FW89's software beep was a
   stand-in that needed the DSP, audiod's pipeline and the media volume. The generator is the
   stock's path, and it works while a call or the synth has the DSP.
-- **Phones:** EL71 and S68, where the stock writes it. Elsewhere (S75; E71: no stock write known)
-  the output has no key click and audiod keeps the software beep.
+- **Phones:** every SGOLD2 phone (E71, EL71, S68, S75): their stocks have the same key-click
+  player with the same values ([hw/pmic.md](hw/pmic.md) fact 44; 2026-12-18, the S75 was silent
+  before: `audiod: key click -138` on every key). The SGOLD's (S66, S65) is its own output's
+  (`out_sgold.c`). An output without a click (`-ENOTSUP`) makes audiod log it once and play the
+  key beeps as the software beep.
 - **Level:** the click has no level setting in the stock; the key tones level still silences it
   (nothing is sent at 0).
 - **RAM boots:** the four values are on the PMIC allow-list for those phones (D38).
 - **Testing:** host tests (`test/host/hal/test_pmic_crash_beep.c`,
   `test/host/audio/test_audiod.c`) and the emulator (`test/emu/key_click_test.py`: the three writes
-  in the PMIC trace per key press, on the EL71). The sound on hardware is for the owner.
+  in the PMIC trace per key press, on the EL71 and S75). The sound on hardware is for the owner.
 
 ## D104. Bit 2's resource is CAPCOM1 CC5 on PM_RINGIN, started as the stock does
 

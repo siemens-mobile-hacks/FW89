@@ -24,6 +24,19 @@ static bool initialized;
 static unsigned brightness;
 static uint32_t elapsed;
 
+static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px);
+
+/* Black over what the panel's memory held at power-on: the board brings the display up while
+   the storage mounts (pmb887x_board.c), so the panel shows it until the boot image. */
+static int clear(void) {
+	enum { LINES = 8 };
+	static const uint16_t black[132 * LINES];
+	int ret = 0;
+	for (int y = 0; y < 176 && ret == 0; y += LINES)
+		ret = write_rect(0, y, 131, y + LINES - 1 < 175 ? y + LINES - 1 : 175, black);
+	return ret;
+}
+
 int display_init(void) {
 	if (initialized)
 		return 0;
@@ -38,6 +51,9 @@ int display_init(void) {
 		if (ret < 0)
 			return ret;
 	}
+	int ret = clear();
+	if (ret < 0)
+		return ret;
 	initialized = true;
 	return 0;
 }
@@ -117,9 +133,15 @@ uint32_t display_last_flush_us(void) {
 }
 
 int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px) {
+	static bool shown;
 	uint32_t start = hal_stm_us();
 	int ret = write_rect(x1, y1, x2, y2, px);
 	elapsed = hal_stm_us() - start;
+	if (!shown && !ret) {
+		shown = true;
+		hal_log(HAL_LOG_INFO, "display: first frame at %lu ms",
+		        (unsigned long)(hal_time_us() / 1000u));
+	}
 	return ret;
 }
 

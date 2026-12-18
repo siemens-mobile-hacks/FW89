@@ -581,6 +581,11 @@ static int c_key_click(void *ctx) {
 	return 0;
 }
 
+static int c_no_click(void *ctx) {
+	((struct click_out *)ctx)->clicks++;
+	return -ENOTSUP;
+}
+
 /* Checks that out (stereo) holds the WAV signal's frames from..from+n at offset. */
 static bool same_signal(const int16_t *out, size_t from, size_t n, unsigned int rate,
         unsigned int ch, const char *what) {
@@ -1301,6 +1306,25 @@ static void test_player_realtime(void) {
 	CHECK_INT(player_wait_idle(p, 5000), 0);
 	CHECK_INT(co.clicks, 1);
 	CHECK(fo.starts == starts + 1);
+	player_destroy(p);
+	fakeout_free(&fo);
+
+	/* An output without a key click (-ENOTSUP): asked once, then every key beep is the
+	 * software's. */
+	memset(&co, 0, sizeof(co));
+	fo = (struct fakeout){0};
+	fakeout_init(&fo, 640, false);
+	co.fo = &fo;
+	cops.key_click = c_no_click;
+	p = NULL;
+	CHECK_INT(player_create(&cc, &p), 0);
+	starts = fo.starts;
+	for (int i = 0; i < 2; i++) {
+		CHECK_INT(player_beep(p, AUDIOD_BEEP_KEY), 0);
+		CHECK_INT(player_wait_idle(p, 5000), 0);
+	}
+	CHECK_INT(co.clicks, 1);
+	CHECK_INT(fo.starts, starts + 2);
 	player_destroy(p);
 	fakeout_free(&fo);
 

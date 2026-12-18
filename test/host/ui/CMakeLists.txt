@@ -341,6 +341,13 @@ target_link_options(test_multitap PRIVATE ${UI_SANITIZE})
 target_link_libraries(test_multitap PRIVATE fw89_text)
 add_test(NAME ui.test_multitap COMMAND test_multitap)
 
+add_executable(test_text_ap test_text_ap.c)
+set_target_properties(test_text_ap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_options(test_text_ap PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+target_link_options(test_text_ap PRIVATE ${UI_SANITIZE})
+target_link_libraries(test_text_ap PRIVATE ui_host_lvgl)
+add_test(NAME ui.test_text_ap COMMAND test_text_ap)
+
 add_executable(test_erase_eta test_erase_eta.c "${FW89_ROOT}/ui/port/erase_eta.c")
 set_target_properties(test_erase_eta PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_erase_eta PRIVATE "${FW89_ROOT}/ui/port")
