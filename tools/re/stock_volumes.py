@@ -206,8 +206,8 @@ def check(result):
     if hits:
         return [f'{result["model"]}: map {name}\'s crash log {a:X}-{b:X} is in {hits}']
     spans = [(None if a is None else int(a, 16), int(b, 16)) for a, b in result['apps'] or []]
-    if spans != boardgen.SGOLD_APPS[name]:
-        return [f'{result["model"]}: map {name}: apps area {boardgen.SGOLD_APPS[name]}, '
+    if spans != _boardgen().SGOLD_APPS[name]:
+        return [f'{result["model"]}: map {name}: apps area {_boardgen().SGOLD_APPS[name]}, '
                 f'the stock leaves {spans}']
     return []
 
