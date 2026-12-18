@@ -121,13 +121,41 @@ static void test_layout(void) {
 		body[0x11bf0] = 0x7f;
 		CHECK(flashmap_identify() == FLASHMAP_STOCK, "%s: a block half erased", v->name);
 		body[0] = body[0x11bf0] = 0xff;
-		/* Two such blocks: a format of the volume a cut stopped. */
+		/* Two such blocks, and then many: sieffs's mount formats every one (owner, 2026-12-18). */
 		h2[12] = 0xfc;
-		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "%s: interrupted stock format", v->name);
-		CHECK(flashmap_identify_verdict()->addr == v->start + d->block &&
-		              !strcmp(flashmap_identify_verdict()->check, "a second unformatted block"),
+		CHECK(flashmap_identify() == FLASHMAP_STOCK, "%s: two cut blocks", v->name);
+		h2[12] = 0xf0;
+		uint32_t blocks = v->size / d->block;
+		uint8_t *vh = first + (v->start - d->start);
+		for (uint32_t k = 0; k + 1 < blocks; k++) {
+			uint8_t *hk = vh + k * d->block;
+			if (k % 3 == 0)
+				memset(hk, 0xff, 16);           /* blank */
+			else if (k % 3 == 1)
+				hk[12] = 0xfc;                  /* a format cut */
+			else
+				memset(hk + 8, 0xff, 8);        /* the label, no state */
+		}
+		CHECK(flashmap_identify() == FLASHMAP_STOCK,
+		        "%s: a format cut across all but the last of %u blocks", v->name, blocks);
+		CHECK(!flashmap_identify_verdict()->volume, "%s: no verdict", v->name);
+		/* The last labelled block blank too: no block of the volume's left. */
+		memset(vh + (blocks - 1) * d->block, 0xff, 16);
+		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "%s: no labelled block", v->name);
+		CHECK(flashmap_identify_verdict()->addr == v->start &&
+		              !strcmp(flashmap_identify_verdict()->check, "no block with its label"),
 		        "%s: verdict %s at %08x", v->name, flashmap_identify_verdict()->check,
 		        flashmap_identify_verdict()->addr);
+		for (uint32_t k = 0; k < blocks; k++)
+			header(vh + k * d->block, v->name);
+		/* A wrong label among cut blocks stays unknown. */
+		h2[12] = 0xfc;
+		header(vh + (blocks - 1) * d->block, "FFS_9");
+		CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "%s: another label among cut blocks",
+		        v->name);
+		CHECK(!strcmp(flashmap_identify_verdict()->check, "another label"), "%s: verdict %s",
+		        v->name, flashmap_identify_verdict()->check);
+		header(vh + (blocks - 1) * d->block, v->name);
 		h2[12] = 0xf0;
 		memcpy(h, saved, 16);
 		h[12] = 0xf0;
@@ -154,9 +182,18 @@ static void test_layout(void) {
 	memset(first, 0xff, 16);
 	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "FW89 spare block blank");
 	memset(first + d->block, 0xff, 16);
-	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "FW89 format cut, two blocks blank");
-	header(first + d->block, "FFS_0");
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "FW89 two blocks blank");
+	for (uint32_t off = 0; off + d->block < d->size; off += d->block)
+		memset(first + off, 0xff, 16);
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "FW89 format cut, the last block labelled");
+	memset(first + d->size - d->block, 0xff, 16);
+	CHECK(flashmap_identify() == FLASHMAP_ERASED, "FW89 no labelled block left: blank");
+	for (uint32_t off = 0; off < d->size; off += d->block)
+		header(first + off, "FFS_0");
+	first[d->block] = 'X';
+	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "FW89 another label among FFS_0");
 	header(first, "FFS_0");
+	header(first + d->block, "FFS_0");
 	header(first, "FFS");
 	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "mixed labels");
 	for (uint32_t off = 0; off < d->size; off += d->block)
