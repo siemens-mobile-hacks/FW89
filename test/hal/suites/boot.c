@@ -54,7 +54,7 @@ static const struct reg ebu_regs[] = {
         REG(EBU_ADDRSEL(0), 0xA0000021),
         REG(EBU_BUSAP(0), 0x89221222),
         REG(EBU_ADDRSEL(2), 0xA2000021),
-        REG(EBU_BUSCON(2), 0x00522601),
+        REG(EBU_BUSCON(2), 0x80522601), /* the stock's, write-protected */
 #endif
 };
 

@@ -24,3 +24,11 @@ _LEVEL = {'m65': None, 'sp65': None, 'm75': 0x01}
 _MASTER = {'m65': None, 'sp65': None, 'cx75': 0x38, 'm75': 0x38}
 R65_LIGHT = {board: {'boost': 'vboost', 'master': _MASTER.get(board, 0x20),
                      'level': _LEVEL.get(board, 0x40)} for board in R65_BATTERY}
+
+# The boards whose stock, End held at its idle screen in the emulator (tools/re/stock_poweroff.py),
+# ends with POWER = 14 as its last PMIC write and the emulated D1094 switching off
+# (doc/hw/pmic-stock-writes.md, "SGOLD user-requested switch-off"). FW89 sends its switch-off
+# request only on these; elsewhere it lets the PMIC's watchdog expire. Not traced: M65 (the clean
+# dump stays in the bootcore), SP65 and C6V (no device of their own), SK65 (End is on the keyboard
+# expander), ME75 (End had no effect).
+R65_POWEROFF = ('s66', 's65', 'cx65', 'cx70', 'c65', 'c72', 'sl65', 'c75', 'cf75', 'cx75', 'm75')

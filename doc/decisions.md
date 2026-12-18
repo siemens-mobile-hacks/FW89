@@ -3779,3 +3779,35 @@ and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet impleme
   EL71 and S66. A package more than 3 % slower than built in stays built in on that phone family
   (the owner may revisit this).
 - The SDK gets a guide and templates (a UI app, a console program, a library, a .pkg89).
+
+## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
+
+*2026-12-17, owner; implemented the same day (branch fw89-gsm-oom), emulator-tested
+(telephony-oom). Details in [gsm.md](gsm.md) "When memory runs out".*
+
+Osmocom asserts on, or doesn't check, about 500 allocation sites; patching each one is not
+maintainable.
+
+**Decision:**
+- every talloc/msgb allocation of the stack goes through `port/osmo_mem.c`: the heap first, then,
+  for requests up to 5 KiB, a 48 KiB reserve taken when telephony starts (14.7 KiB peak measured);
+- larger requests fail at once and their callers are patched to fail cleanly (RLC/MAC control
+  block and TBFs, LLC primitives and frames, SNDCP, the modem's TUN path);
+- while memory is short the stack sheds load (TUN input, the TUN queue, layer 1 data
+  indications) and logs each episode once.
+
+## D113. Every file FW89 writes for itself lives under /data/fw89var
+
+*2026-12-18, owner, after the S66 showed no dmesg.log or powerd log. Not yet implemented.*
+
+**Decision:**
+- FW89's own files on the phone's disks go under `/data/fw89var/` only: logs (`logs/`: dmesg,
+  powerd), settings, Java's record stores, options and switches, the media index and other caches,
+  Bluetooth bonds, telephony and SMS state, browser data, test and debug switches, and marker
+  files such as the offline-charge flag. Nothing of FW89's is written elsewhere on /data, and
+  nothing at all on /cache or /config (the stock's volumes).
+- The user's own folders stay where the user sees them (Java/<Game name>, music, pictures,
+  sounds, documents); FW89 creates only the folders it needs for them, as D68 and the J2ME folder
+  decision say.
+- No migration of files at the old places: the firmware is not public yet.
+- Every board gets the same layout, the SGOLD phones included; the log writer runs there too.

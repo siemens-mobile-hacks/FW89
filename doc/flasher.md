@@ -24,8 +24,10 @@ serve different purposes and are much larger.
 Before writing, compare two complete reads and keep an untouched
 original backup from that handset. Check independent cable recovery
 and stable power. An interrupted write can prevent boot or recovery.
-S75 and S68 lack the EL71/E71 boot service hook. See
-[UART boot](hw/uart-boot.md) for the limits of recovery testing.
+Every flash image carries FW89's boot service hook, so the phone's
+preloader stays reachable over the cable with FW89 installed
+([UART boot](hw/uart-boot.md) fact 31). See that page for the limits
+of recovery testing.
 
 Use the matching model's entire file with file offset zero. Verify
 the start and length in the flasher before writing. Let it complete.

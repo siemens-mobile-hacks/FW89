@@ -35,7 +35,11 @@
  *   telephony: l1 requests reset=<n> pm=<n> fbsb=<n> ... sim=<n> sched_resets=<n> | indications reset=<n> pm=<n> ...
  *   (debug) telephony: cell blocks ..., and the packet channel's lines while it runs (l1.c)
  *   (release) telephony: stack used=<bytes> of <bytes> (<bytes> reserved by the OS)
- *   telephony: l1ctl tx=<n> tx_dropped=<n> rx=<n> rx_dropped=<n> l1_dropped=<n>
+ *   telephony: l1ctl tx=<n> tx_dropped=<n> rx=<n> rx_dropped=<n> l1_dropped=<n> shed=<n>
+ *   telephony: memory reserve=<bytes> used=<bytes> peak=<bytes> served=<n> refused=<n>
+ *              episodes=<n> short=<0|1>
+ *   telephony: reserve <bytes> <0|-errno>   (at start: the stack's own memory for when the heap is
+ *              short, doc/gsm.md "When memory runs out"; its episodes' lines are osmo_mem.c's)
  *   telephony: <off|searching|unregistered|registered|roaming> <operator|-> signal <0-4>
  *   telephony: dial refused <-errno>
  *
@@ -61,6 +65,7 @@
 
 #include <osmo_exit.h>
 #include <osmo_l1ctl_inproc.h>
+#include <osmo_mem.h>
 #include <platform/gsm_l1.h>
 #include <platform/imei.h>
 #include <safefile/safefile.h>
@@ -83,6 +88,10 @@ static const char *config_path = CONFIG;
  * with the browser's handshake running, every uplink block came late and the download stalled). */
 #define STACK_PRIORITY 120
 #define STACK_FILL 0xA5
+/* The stack's reserve (osmo_mem.c): what it needs to go on through a GPRS attach and the cell's
+ * traffic while another program holds the whole heap (measured with fw89 heap leave 0:
+ * doc/gsm.md, "When memory runs out"). */
+#define STACK_RESERVE (48u * 1024u)
 
 /* The Osmocom app's configuration (its vty_interface.c has every command): the SIM through
  * layer 1 (the emulator's virtual card, or the phone's own), any network, every band but GSM 850
@@ -318,10 +327,16 @@ static void report_locked(void) {
 	printf("telephony: stack used=%lu of %u (%lu reserved by the OS)\n", (unsigned long)used,
 	       STACK_SIZE, (unsigned long)reserved);
 #endif
+	struct osmo_mem_stats ms;
+
+	osmo_mem_stats(&ms);
+	printf("telephony: memory reserve=%lu used=%lu peak=%lu served=%lu refused=%lu episodes=%lu "
+	       "short=%d\n", (unsigned long)ms.reserve, (unsigned long)ms.used, (unsigned long)ms.peak,
+	       ms.served, ms.refused, ms.episodes, ms.short_now);
 	osmo_l1ctl_inproc_stats(&st);
-	printf("telephony: l1ctl tx=%lu tx_dropped=%lu rx=%lu rx_dropped=%lu l1_dropped=%lu\n",
+	printf("telephony: l1ctl tx=%lu tx_dropped=%lu rx=%lu rx_dropped=%lu l1_dropped=%lu shed=%lu\n",
 	       (unsigned long)st.tx, (unsigned long)st.tx_dropped, (unsigned long)st.rx,
-	       (unsigned long)st.rx_dropped, (unsigned long)l1_dropped());
+	       (unsigned long)st.rx_dropped, (unsigned long)l1_dropped(), (unsigned long)st.shed);
 	fflush(stdout);
 }
 
@@ -580,6 +595,8 @@ int telephony_start(void) {
 		}
 	}
 	osmo_port_set_exit_hook(app_exited);
+	/* Before the app's first allocation; without it the stack runs on the heap alone. */
+	printf("telephony: reserve %u %d\n", STACK_RESERVE, osmo_mem_reserve(STACK_RESERVE));
 	memset(stack, STACK_FILL, sizeof(stack));
 	pthread_attr_init(&attr);
 	pthread_attr_setstack(&attr, stack, sizeof(stack));

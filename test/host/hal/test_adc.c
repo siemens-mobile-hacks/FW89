@@ -2,7 +2,8 @@
 /*
  * hal/adc (hal/src/adc/adc.c) on a fake register file: a conversion that is ready returns its
  * data, one that never ends times out, and a thread held off past the deadline while the
- * conversion finished still gets the data instead of -ETIMEDOUT.
+ * conversion finished still gets the data instead of -ETIMEDOUT. Nothing outside the ADC's
+ * registers is touched.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -81,5 +82,6 @@ int main(void) {
 	test_ready();
 	test_timeout();
 	test_held_off();
+	CHECK_INT(fake_adc_strays(), 0);
 	return check_result("test_adc");
 }

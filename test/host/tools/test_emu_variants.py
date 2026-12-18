@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """tools/emu/emu.py's +flash-VVVV.DDDD[-VVVV.DDDD] variant (doc/hw/flash-chips.md): the board file
 it writes over fake emulator boards, the S29WS256N's three-word ID, and a phone with a second die
-refused one ID; the named variants over a board whose dies come from a list of includes."""
+refused one ID; the named variants over a board whose dies come from a list of includes. Also an
+instance name whose socket paths would not fit AF_UNIX is refused by name."""
 import importlib.util
 import tempfile
 import unittest
@@ -58,6 +59,16 @@ class FlashVariant(unittest.TestCase):
             self.board('siemens-s75+flash-0089.887e')
         with self.assertRaisesRegex(emu.EmuError, 'unknown variant'):
             self.board('siemens-el71+flash-89.887e')
+
+
+class RunDirectory(unittest.TestCase):
+    def test_socket_path_length(self):
+        with patch.object(emu, 'RUN', Path('/r')):
+            self.assertEqual(emu.rundir('n' * 89), Path('/r') / ('n' * 89))
+            with self.assertRaisesRegex(emu.EmuError, 'too long: .*serial-in.sock'):
+                emu.rundir('n' * 90)
+            with self.assertRaisesRegex(emu.EmuError, 'bad instance name'):
+                emu.rundir('a/b')
 
 
 if __name__ == '__main__':

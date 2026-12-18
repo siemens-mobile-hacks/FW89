@@ -29,6 +29,7 @@
 #include <telephony/telephony.h>
 
 #include "core.h"
+#include "power_settings.h"
 
 #define STACK_SIZE     16384 /* settings writes and sync reach sieffs, 7.7 KB seen on a phone */
 #define SAMPLER_STACK  4096
@@ -44,21 +45,6 @@
 #define TEST_CFG       "/data/powerd-test.cfg"
 #define CHARGE_LOG_MAX 65536L
 #define CHARGE_LOG_MS  60000u
-
-static const struct settings_key keys[] = {
-        SETTINGS_KEY_INT(POWERD_SET_BRIGHTNESS, "brightness", DISPLAY_BACKLIGHT_DEFAULT, 1,
-                DISPLAY_BACKLIGHT_LEVELS),
-        SETTINGS_KEY_INT(POWERD_SET_BACKLIGHT_S, "backlight_s", 30, 5, 600),
-        SETTINGS_KEY_INT(POWERD_SET_AUTOLOCK_S, "autolock_s", 0, 0, 3600),
-};
-
-static const struct settings_ns power_ns = {
-        .name = "power",
-        .id = SETTINGS_NS_POWER,
-        .version = 1,
-        .keys = keys,
-        .n_keys = sizeof(keys) / sizeof(keys[0]),
-};
 
 static struct {
 	pthread_mutex_t lock; /* the state below, for powerd_wait_normal() and the status */
@@ -143,17 +129,15 @@ static void publish(uint16_t type, const void *data, size_t len) {
 
 static struct settings *settings(bool create) {
 	if (!P.set && (create || access(SETTINGS_DIR "/power", F_OK) == 0))
-		P.set = settings_open(&power_ns, NULL, P.bus);
+		P.set = settings_open(&powerd_settings_ns, NULL, P.bus);
 	return P.set;
 }
 
 static int32_t setting(int id) {
 	if (settings(false))
 		return settings_get_int(P.set, (uint16_t)id);
-	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
-		if (keys[i].id == id)
-			return keys[i].def;
-	return 0;
+	const struct settings_key *k = powerd_setting_key(id);
+	return k ? k->def : 0;
 }
 
 static void read_cfg(struct policy_cfg *cfg) {
@@ -680,10 +664,7 @@ static void status(struct powerd_status *s) {
 }
 
 static int set_setting(int id, int32_t value, uint32_t now) {
-	const struct settings_key *k = NULL;
-	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
-		if (keys[i].id == id)
-			k = &keys[i];
+	const struct settings_key *k = powerd_setting_key(id);
 	if (!k)
 		return -ENOENT;
 	if (value == POWERD_VALUE_DEFAULT)

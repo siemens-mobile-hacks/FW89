@@ -52,10 +52,14 @@ Hotspot & tethering. Keep the phone visible while searching from FW89. Choose
 the Android device in Settings → Bluetooth. Enter the same temporary numeric
 PIN on both devices and approve network access if prompted. Verify the
 assigned address, DNS, an external web page, disconnect and reconnection.
-Use a phone with legacy PIN support. This version has no persistent bond
-store. A peer that remembers an earlier bond may need to forget it before
-pairing again. Bluetooth starts off, remains discoverable when on and does
-not accept unsolicited connections.
+Use a phone with legacy PIN support. FW89 keeps one bond: when a paired PAN
+link connects, the peer's address and link key are saved to
+`/data/settings/pan`. At the next start Bluetooth switches itself on and
+reconnects to that peer without a PIN. Disconnect or switching Bluetooth off
+in Settings deletes the bond (switching the phone off keeps it). A peer that
+remembers an earlier, deleted bond may need to forget it before pairing again.
+Without a saved bond Bluetooth starts off. It remains discoverable when on and
+does not accept unsolicited connections.
 
 The controller worker handles discovery and one outgoing link. The link
 requires successful authentication and encryption before opening L2CAP PSM

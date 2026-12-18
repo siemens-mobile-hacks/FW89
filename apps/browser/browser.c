@@ -44,10 +44,9 @@ struct browser {
 	char status[96]; /* the address screen's status line */
 	char url_text[URL_MAX + 8];
 	char link_text[HTML_LINKS_MAX][URL_MAX + 24];
-	const char *link_items[HTML_LINKS_MAX];
 };
 
-static const struct fw89_screen_def address_def, page_def;
+static const struct fw89_screen_def address_def, page_def, links_def;
 
 static struct browser *b_of(fw89_screen *s) {
 	return fw89_app_data(fw89_screen_app(s));
@@ -289,11 +288,7 @@ static int start_fetch(struct browser *b, const struct url *u) {
 
 	if (b->fetch) {
 		/* An older download: stopped, its answer dropped. */
-		fetch_cancel(b->fetch);
-		struct fetch_result old;
-
-		fetch_finish(b->fetch, &old);
-		free(old.body);
+		fetch_drop(b->fetch);
 		b->fetch = NULL;
 		fw89_timer_stop(b->poll);
 		fw89_progress_close(b->page);
@@ -330,11 +325,7 @@ static void page_destroy(fw89_screen *s) {
 
 	b->page = NULL;
 	if (b->fetch) {
-		fetch_cancel(b->fetch);
-		struct fetch_result old;
-
-		fetch_finish(b->fetch, &old);
-		free(old.body);
+		fetch_drop(b->fetch);
 		b->fetch = NULL;
 		fw89_timer_stop(b->poll);
 		b->poll = NULL;
@@ -426,24 +417,38 @@ static const struct fw89_screen_def address_def = {
 
 /* --- Page screen ---------------------------------------------------------------------------- */
 
-static void link_chosen(fw89_screen *s, int index) {
+/* The page's links: a screen of their own, since a sheet holds fewer than HTML_LINKS_MAX. */
+static void links_row(fw89_screen *s, unsigned i, struct fw89_row *row) {
+	row->label = b_of(s)->link_text[i];
+	row->flags = FW89_ROW_DATA;
+}
+
+static void links_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("browser.links"));
+	fw89_list(s, b_of(s)->links.count, FW89_ROW_SINGLE, links_row, 0);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void links_activate(fw89_screen *s, unsigned row) {
 	struct browser *b = b_of(s);
 
-	if (index >= 0 && (unsigned)index < b->links.count)
-		load(b, b->links.link[index].url);
+	fw89_screen_pop(s);
+	if (row < b->links.count)
+		load(b, b->links.link[row].url);
 }
+
+static const struct fw89_screen_def links_def = {
+        .id = "links", .build = links_build, .activate = links_activate};
 
 static void show_links(fw89_screen *s) {
 	struct browser *b = b_of(s);
 
 	if (!b->links.count)
 		return;
-	for (unsigned i = 0; i < b->links.count; i++) {
+	for (unsigned i = 0; i < b->links.count; i++)
 		snprintf(b->link_text[i], sizeof(b->link_text[i]), "[%u] %s", i + 1,
 		         b->links.link[i].url);
-		b->link_items[i] = b->link_text[i];
-	}
-	fw89_sheet(s, fw89_tr("browser.links"), b->link_items, b->links.count, 0, link_chosen);
+	fw89_screen_push(b->app, &links_def, NULL);
 }
 
 static void page_build(fw89_screen *s) {
@@ -539,13 +544,8 @@ static int browser_create(fw89_app *app) {
 static void browser_destroy(fw89_app *app) {
 	struct browser *b = fw89_app_data(app);
 
-	if (b->fetch) {
-		fetch_cancel(b->fetch);
-		struct fetch_result r;
-
-		fetch_finish(b->fetch, &r);
-		free(r.body);
-	}
+	if (b->fetch)
+		fetch_drop(b->fetch);
 	free(b->result.body);
 	free(b->text);
 	free(b);

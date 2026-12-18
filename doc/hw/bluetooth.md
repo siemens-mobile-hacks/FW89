@@ -63,7 +63,11 @@ the reset write; only flash images start Bluetooth on them.
 
 Before the reset pulse the driver routes GPIO 61 (DSPIN0) to the CGU's
 CLK32 output (ALT1) and sets `CGU_CON2.CLK32K_EN`, as stock does. Both stay
-on after close. The driver holds reset low for 10 ms, selects 115200 baud 8N1 with hardware
+on after close. On the S75 the W2182 uses the same clock and the stock turns it off for each
+panel session ([w2182.md](w2182.md) facts 26, 40), so both drivers go through
+`hal_clk32_request()`/`hal_clk32_release()` (`hal/include/hal/clk32.h`), which count users
+like the stock's clock-manager clients (inference): the driver's first open takes a hold it never gives back, and the
+W2182's bypass then no longer clears the bit. The driver holds reset low for 10 ms, selects 115200 baud 8N1 with hardware
 RTS/CTS and releases reset. After 80 ms it waits for active CTS, with a
 250 ms deadline measured from release. The BRF6150 model at QEMU 650b85d36e
 takes 72.5 ms to boot and defaults to plain H4 with sleep disabled. No

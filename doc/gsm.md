@@ -392,6 +392,60 @@ The paired one-phase run passed on both boards with EL71 at
 172.16.32.3/30 and S75 at 172.16.32.2/30. All three late counters
 were zero on both phones.
 
+## When memory runs out
+
+The stack shares the firmware's heap. When an app takes all of it, the stack's allocations fail
+during whatever it is doing, often a GPRS attach. Two failure modes are bad. Osmocom asserts on
+many failed allocations (`OSMO_ASSERT`, then `osmo_panic`); the port ends only the stack's thread
+then ("telephony: the app exited"), and telephony stays down until a restart. Other allocations
+were used unchecked, and a NULL dereference in the stack's thread is a data abort that stops the
+firmware. Both were seen in the emulator: an abort in `gprs_llc_prim_alloc` during an attach, and
+one in a LAPDm resend (`lapd_send_resend`) during a location update's release.
+
+There are about 500 such sites across libosmocore, LAPDm, layer23 and libosmo-gprs, so they are
+not all patched. The stack gets its own allocator instead
+(`third_party/siegsm/third_party/osmocom/port/osmo_mem.c`). Talloc's `malloc`, `realloc` and
+`free` are its functions (`port/talloc/replace.h`), and every msgb and talloc object of the stack
+goes through it:
+
+- The heap is tried first. If it fails, a request of up to 5 KiB (`OSMO_MEM_SMALL`) is served
+  from a reserve that telephony takes at its start (`STACK_RESERVE`, 48 KiB,
+  services/telephony/src/telephony.c). A 4 KiB LLC frame, every msgb, FSM, timer and LAPDm
+  buffer fits under the cap. When the reserve is used up, the request fails.
+- A request above the cap fails at once. These are an RLC/MAC TBF's block store (14 KB) and the
+  decoded downlink control block (124 KB). Their callers are patched to refuse the TBF or drop
+  the block (`rlcmac-alloc-fail.patch`). The LLC and SNDCP primitive and frame allocators return
+  NULL, and a frame that has no memory is dropped (`llc-alloc-fail.patch`,
+  `sndcp-alloc-fail.patch`, `modem-tun-alloc.patch`). A dropped frame is a frame the radio
+  lost: GMM's and SM's timers repeat the procedure.
+- While memory is short, new load is shed so that the reserve goes to the procedures already
+  running. Packets from the TUN are dropped. The queue towards the TUN is capped at 8 packets.
+  Once three quarters of the reserve is used and the heap has no 5 KiB block, layer 1's data
+  indications are dropped before they are copied (`l1ctl_inproc.c`, the report's `shed=`).
+- The stack reports each episode once on the console:
+  - "telephony: memory short, on the reserve (...)";
+  - "telephony: memory short, N refused (...)", for the first refusal;
+  - "telephony: memory back (reserve peak ...)", once the heap has failed nothing for 10 s.
+
+  `fw89 telephony report` prints the counters: "telephony: memory reserve= used= peak=
+  served= refused= episodes= short=".
+
+The decision is the reserve, not a patch at every `OSMO_ASSERT` site. Patching every site would
+touch hundreds of upstream lines in four projects, and none of them could be tested one by one.
+The reserve turns a failure into a delay for everything small. The patches cover the few large
+requests that the reserve cannot serve, and the reported abort site. A reserve can still be used
+up, for example by a long exhaustion with heavy downlink traffic. Then a small request fails as
+it did before. The shedding is meant to keep that from happening.
+
+In the emulator, `fw89 heap leave 0` takes the whole heap during the attach, and the stack
+lives on the reserve. Its peak is about 15 KiB, mostly an LLC frame and the attach's timers and
+FSMs. The attach fails while the heap is empty: the UL TBF is refused, T3310 runs out and GMM
+reports the attach as failed. The modem app then retries it. After `fw89 heap release`, the
+attach succeeds and a page loads over GPRS (`test/emu/telephony_oom.py`, check.sh
+`telephony-oom`).
+The host tests run each patched function without memory (`test/host/osmocom/test_gprs_alloc_fail.c`)
+and the allocator alone (`test_osmo_mem.c`).
+
 ## Emergency dialling
 
 The dialler selects Layer23 emergency setup for exact 112 and 911,

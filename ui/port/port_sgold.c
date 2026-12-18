@@ -83,7 +83,7 @@ int ui_start(void) {
 	ui_core_init();
 	lv_refr_now(disp);
 	if (!error) {
-		int light = display_backlight_set(1);
+		int light = display_backlight_set(DISPLAY_BACKLIGHT_LEVELS);
 		if (light < 0)
 			printf("shell: backlight failed %d, continuing without light\n", light);
 	}

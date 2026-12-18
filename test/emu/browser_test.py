@@ -17,6 +17,12 @@ dialog and the page screen); with the host's time, browser-https.walk loads the 
 time and reports it as set, so a phone whose RTC was never set is the host tests' case (the
 runner's --rtc not-set, apps.test_fetch). Goldens browser-https-*.png and browser-clock-*.png.
 
+Then, once the built-in cell's GPRS has given the TUN an address ("SKIP" otherwise), servers of
+the host's behind slirp's 10.0.2.2: leaving a page that is still connecting (a host listener
+with a full backlog never completes the connection) for another address, and by Cancel and
+Back, with each key answered and no UI watchdog; and a page of 20 links, more than a sheet
+holds, whose links list reaches link 13 and loads it.
+
 With --gprs, after the loopback part, https://example.com/ is fetched over GPRS through the
 emulator's slirp network (DNS 10.0.2.3, telephony.defconfig): the TUN only has an address once
 the GPRS layer 1 (third_party/siegsm/platform/gsm-l1) brings the PDP context up, so until then that step is "SKIP"
@@ -26,11 +32,14 @@ is build/run/<name>/serial.log.
   test/emu/browser_test.py --board el71|s75 [--name N] [--no-build] [--update-goldens] [--gprs]
 """
 import argparse
+import http.server
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -41,6 +50,7 @@ WALK = ROOT / 'test/ui/browser.walk'
 HTTPS_WALK = ROOT / 'test/ui/browser-https.walk'
 CLOCK_WALK = ROOT / 'test/ui/browser-clock.walk'
 TLS_PORT = 4443
+LINKS = 20  # more than a sheet's 12 (UI_SHEET_MAX)
 SKIP = 77
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -138,6 +148,129 @@ def walk(phone, a, rundir, failures, file=WALK, port=80):
                 return
 
 
+def tun_up(phone, tries=12):
+    """Whether the GPRS TUN has an address (the built-in cell attaches on its own)."""
+    for _ in range(tries):
+        start = phone.size()
+        if emu_ok('serial', phone.name, '--send', r'fw89 net status\r', '--expect', r'net: OK',
+                  '--timeout', 10):
+            m = phone.wait(re.compile(rb'net: if fw89tun0 (\S+) (\S+) mtu'), start, timeout=5)
+            if m and m.group(2) == b'RUNNING' and m.group(1) != b'0.0.0.0/0':
+                return True
+        time.sleep(5)
+    return False
+
+
+def connecting(phone, failures):
+    """Leaving a page that is still connecting (U2): a new address, then Cancel and Back. The
+    server is a host listener whose backlog is full, behind slirp's 10.0.2.2, so the phone's
+    connect never completes. The UI thread must not wait for it: no watchdog, each key answered.
+    Returns the summary's word."""
+    hole = socket.socket()
+    queued = socket.socket()
+    hole.bind(('127.0.0.1', 0))
+    hole.listen(0)
+    queued.connect(hole.getsockname())
+    url = f'http://10.0.2.2:{hole.getsockname()[1]}/'
+    start = phone.size()
+    steps = [
+        ('ui', f'browser fetch {url}'), ('await', 'browser/page+progress'),
+        ('ui', 'browser fetch http://127.0.0.1:1/'), ('failed', 'http://127.0.0.1:1/'),
+        ('key', 'soft_right', 'browser/page'), ('key', 'soft_right', 'browser/address'),
+        ('ui', f'browser fetch {url}'), ('await', 'browser/page+progress'),
+        ('key', 'soft_right', 'browser/page'), ('key', 'soft_right', 'browser/address'),
+        ('key', 'soft_right', 'home'),
+    ]
+    err = None
+    try:
+        for op, arg, *want in steps:
+            mark = phone.size()
+            if op == 'ui':
+                err = phone.command(arg)
+            elif op == 'await':
+                err = phone.await_path(arg, mark)
+            elif op == 'failed':
+                if not phone.wait(re.compile(rb'browser: failed ' + re.escape(arg.encode())),
+                                  start, timeout=20):
+                    err = f'no "browser: failed {arg}" within 20 s'
+            else:
+                err = phone.key(arg)
+                if not err and phone.path != want[0]:
+                    err = f'front is {phone.path} after {arg}, expected {want[0]}'
+            if err:
+                err = f'connecting: {op} {arg}: {err}'
+                break
+    finally:
+        queued.close()
+        hole.close()
+    if b'wdt: ' in phone.log.read_bytes()[start:]:
+        err = err or 'connecting: the UI watchdog fired'
+    if err:
+        failures.append(err)
+        return 'connecting FAIL'
+    return 'connecting OK'
+
+
+class LinksPage(http.server.BaseHTTPRequestHandler):
+    """/ has LINKS links, /lN is page N."""
+
+    def do_GET(self):
+        if self.path == '/':
+            body = ''.join(f'<p><a href="/l{n}">link {n}</a></p>\n' for n in range(1, LINKS + 1))
+        else:
+            body = f'<p>page {self.path[2:]}</p>\n'
+        data = f'<html><body>{body}</body></html>\n'.encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def many_links(phone, failures):
+    """A page with more links than a sheet holds (U-L6), from a host server behind slirp's
+    10.0.2.2: the links list reaches link 13, and choosing it loads it. Needs the TUN up."""
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), LinksPage)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f'http://10.0.2.2:{server.server_address[1]}'
+    start = phone.size()
+    err = phone.command(f'browser fetch {base}/')
+    if not err and not phone.wait(re.compile(rb'browser: loaded ' + re.escape(base.encode()) +
+                                             rb'/ status=200 bytes=\d+ links=%d' % LINKS),
+                                  start, timeout=30):
+        err = f'no "browser: loaded {base}/ ... links={LINKS}" within 30 s'
+    if not err:
+        phone.wait(re.compile(rb'ui: shown browser/page keys \d+\r?\n'), start, timeout=10)
+    keys = [('soft_left', 'browser/links')] + [('down', 'browser/links')] * 12 + [('center', None)]
+    for key, want in keys if not err else []:
+        err = phone.key(key)
+        if not err and want and phone.path != want:
+            err = f'front is {phone.path} after {key}, expected {want}'
+        if err:
+            break
+    mark = phone.size()
+    if not err and not phone.wait(re.compile(rb'browser: loaded ' + re.escape(base.encode()) +
+                                             rb'/l13 status=200'), start, timeout=30):
+        err = f'link 13 did not load (no "browser: loaded {base}/l13")'
+    if not err:
+        phone.wait(re.compile(rb'ui: shown browser/page keys \d+\r?\n'), mark, timeout=10)
+        for key, want in (('soft_right', 'browser/address'), ('soft_right', 'home')):
+            err = phone.key(key)
+            if not err and phone.path != want:
+                err = f'front is {phone.path} after {key}, expected {want}'
+            if err:
+                break
+    server.shutdown()
+    server.server_close()
+    if err:
+        failures.append(f'links: {err}')
+        return 'links FAIL'
+    return 'links OK'
+
+
 def check(a, base):
     failures = []
     gprs = a.gprs
@@ -196,6 +329,13 @@ def check(a, base):
                 https_failures.append(err)
         summary.append('https OK' if not https_failures else f'https {len(https_failures)} failure(s)')
         failures += https_failures
+        # Through the built-in cell's GPRS to servers of the host's (slirp's 10.0.2.2).
+        if tun_up(phone):
+            summary.append(connecting(phone, failures))
+            summary.append(many_links(phone, failures))
+        else:
+            print(f'{a.board}: connecting, links: skipped (the TUN has no address: no GPRS layer 1)')
+            summary.append('connecting SKIP, links SKIP')
         # Beyond the loopback: the telephony app's TUN and the slirp network.
         if gprs:
             start = phone.size()
