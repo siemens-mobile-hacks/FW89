@@ -317,6 +317,10 @@ class Video:
             if not st or st['state'] != 'playing':
                 break
             avs.append(st['av'])
+            # The pause step needs 2.5 s of the clip left, by the phone's clock: on a busy host
+            # ten polls can outlast it.
+            if st['pos'] >= st['dur'] - 3000:
+                break
         ok = True
         if not st:
             return self.fail('sync: no state')
@@ -334,8 +338,12 @@ class Video:
 
     def pause(self):
         self.send('video pause')
-        time.sleep(0.5)
+        # Paused by the phone's account, however long the command took to land on a busy host.
+        deadline = time.monotonic() + 10
         a = self.state()
+        while a and a['state'] == 'playing' and time.monotonic() < deadline:
+            time.sleep(0.3)
+            a = self.state()
         self.marks['pause'] = self.wav_seconds()
         time.sleep(2)
         b = self.state()
