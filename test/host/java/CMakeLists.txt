@@ -111,6 +111,17 @@ target_link_options(test_vm_heap PRIVATE -fsanitize=address,undefined)
 target_link_libraries(test_vm_heap PRIVATE fw89_bus)
 add_test(NAME java.test_vm_heap COMMAND test_vm_heap)
 
+add_executable(test_vm_heap_sgold test_vm_heap.c)
+set_target_properties(test_vm_heap_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_vm_heap_sgold PRIVATE "${FW89_ROOT}/services/java/include"
+	"${FW89_ROOT}/services/java/src")
+target_compile_options(test_vm_heap_sgold PRIVATE -g -O1 -Wall -Wextra -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_vm_heap_sgold PRIVATE -fsanitize=address,undefined)
+target_link_libraries(test_vm_heap_sgold PRIVATE fw89_bus)
+target_compile_definitions(test_vm_heap_sgold PRIVATE FW89_SGOLD_FULL=1)
+add_test(NAME java.test_vm_heap_sgold COMMAND test_vm_heap_sgold)
+
 foreach(test blend triangle ellipse)
 	add_executable(test_${test} test_${test}.c "${FW89_ROOT}/services/java/src/gfx.c")
 	target_include_directories(test_${test} PRIVATE "${FW89_ROOT}/services/java/src")

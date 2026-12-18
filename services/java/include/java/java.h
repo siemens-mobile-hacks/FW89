@@ -62,8 +62,16 @@
 #define JAVA_MIDP_MAIN        "fw89.midp.Midp" /* their entry point */
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */
 #define JAVA_MIDP_HEAP_BYTES  (6u * 1024u * 1024u) /* of a MIDlet suite: images are int[] */
+#ifdef FW89_SGOLD_FULL
+/* The SGOLD phones have 8 MiB of SDRAM, and a RAM-boot image takes 3.3 MiB of it: 3.1 MiB is
+   free when Java starts there. The stock S66's VM has a 1500 KiB heap (its HeapCapacity,
+   0x177000), the floor here; the native reserve is what a run on the S66 needs beside it. */
+#define JAVA_MIDP_HEAP_MIN_BYTES (1536u * 1024u) /* the last try, after 6 through 2 MiB */
+#define JAVA_HEAP_RESERVE_BYTES  (1024u * 1024u) /* left free besides the heap: VM, services */
+#else
 #define JAVA_MIDP_HEAP_MIN_BYTES (2u * 1024u * 1024u) /* fallback only after 6 through 3 fail */
 #define JAVA_HEAP_RESERVE_BYTES  (1536u * 1024u) /* left free besides the heap: VM, services */
+#endif
 #define JAVA_OUTPUT_BYTES     4096 /* the output buffer: the newest lines are kept */
 #define JAVA_MIDLET_STOP_MS   1000 /* how long a MIDlet gets to end before the VM stops */
 #define JAVA_VM_STOP_MS       2000 /* how long the stopped VM gets to end before it is stuck */

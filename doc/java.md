@@ -194,8 +194,19 @@ supplied by a suite from those it expects the firmware to provide.
   (`/data/java/nojit` turns it off); drawing and PNG decoding are native ("Speed" below).
   `HelloCLDC`'s 200 000 iterations took about 440 ms interpreted.
 - **Sizes:** the Java heap is 1 MiB for a CLDC program and normally 3–6 MiB for a MIDlet suite,
-  with a 2 MiB fallback. The VM's
+  with a 2 MiB fallback (1.5 MiB on the 8 MiB SGOLD phones, "MIDlet heap on the S66"). The VM's
   thread has a 320 KiB native stack; the VM makes the EL71 debug image about 0.9 MB larger.
+
+### MIDlet heap on the S66
+
+The S66 has 8 MiB of SDRAM. Its RAM-boot image (3.3 MiB) is loaded into it, so 3.1 MiB was free
+when Java started (`javad: no MIDlet heap: free 3222552 largest 3202792`): less than the 2 MiB
+floor plus the 1.5 MiB native reserve, and every MIDlet failed with "Not enough memory to start
+Java". On the SGOLD phones (`FW89_SGOLD_FULL`) the reserve is 1 MiB and the floor 1.5 MiB, tried
+after 2 MiB; the S66 RAM boot gets a 2 MiB heap. The stock S66's VM, the same phoneME family,
+has a 1500 KiB heap: its `HeapCapacity` variable (0xA8725668 in the S66 firmware, named in the
+VM's option table) holds 0x177000 after boot, read in the emulator. A flash image keeps its code
+in NOR and has more free.
 
 ### MIDlet heap after video playback
 

@@ -1811,6 +1811,9 @@ littlefs:*
 **Owner amendment, 2026-12-13.** For fragmented memory after video, try a 2 MiB MIDlet
 heap only if all capacities from 6 through 3 MiB fail. Keep the 1.5 MiB native reserve.
 This changes the launch minimum only. See [Java heap sizing](java.md#midlet-heap-after-video-playback).
+*2026-12-17 (coordinator: Java must start on the S66, 8 MiB):* on the SGOLD phones the native
+reserve is 1 MiB and 1.5 MiB (the stock S66's 1500 KiB) is tried after 2 MiB; the S66 RAM boot,
+3.1 MiB free, gets 2 MiB ([java.md](java.md#midlet-heap-on-the-s66)).
 
 *2026-12-10, settling D67's open question (whether `/data` takes sieffs by default):*
 
