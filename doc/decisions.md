@@ -3811,3 +3811,86 @@ maintainable.
   decision say.
 - No migration of files at the old places: the firmware is not public yet.
 - Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
+
+## D117. The S66 and S65 charge as their stock does; a supply that charges nothing keeps the alerts
+
+*2026-12-18, the fw89-s66-charge branch; owner decision S3 of 2026-12-17. Numbered after
+fw89-packages' D114-D116.*
+
+**Context:** FW89 never charged on the S66, the owner's phone. The S66 stock's charging, traced in
+Ghidra and in the emulator with its charger ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md)),
+is the EL71's battery process with another regulator, another pulse length and a pause that ends
+the charge; its PMIC writes are the S75's single write; the PMB8875 has PM_INT on its own VIC line.
+Separately, `policy_sample()` treated every supply that wasn't a fault as powering the phone, so a
+PC's USB port or a paused charger turned off the low and empty alerts and the switch-off.
+
+**Decision:**
+- **One machine, two forms.** charge.c keeps the EL71's states, window, deadline, guard and
+  corrections; `CHARGE_FORM_S66` swaps in the S66's start, regulator paths, pulse timing and the
+  pause's end (facts 11, 13–15). The pulse length is board data (`charge_pulse_ms`: S66 100 ms,
+  S65 102 ms) from `R65_CHARGE`, which `tools/re/stock_charging.py --check` holds to every SGOLD
+  dump.
+- **Enabled on the S66 and S65 only** (`R65_CHARGE_ENABLED`). The other twelve SGOLD stocks run the
+  same code with the same numbers, but FW89's PMIC access, GPIO 44 and temperature path haven't run
+  on them; their supply stays "unsupported" (inhibited) until each is checked.
+- **The temperature comes from the stock's table, embedded at build time** (`tools/sgold/ntc.py`,
+  from `FW89_FULLFLASH_S66`, SHA-256 checked): FW89's image overwrites the stock's copy. An image
+  built without it never charges.
+- **SGOLD powerd's supervision is its own file** (`src/sgold_charge.c`) with a copy of powerd.c's
+  sampler, not a shared module: powerd.c is being changed on fw89-var and other branches, and the
+  SGOLD powerd has no gauge, alerts or charge-only mode yet.
+- **S3:** `inhibited` counts as no charger for the gauge, the alerts and the switch-off on every
+  phone (`GAUGE_FAULT`, `charging` false), as a fault already did.
+- **Kept from D98:** the guard in every state (the stock's runs only in state 1), stale readings
+  pause, a refused write is a fault, USB is refused.
+
+**Alternatives:**
+- A separate S66 state machine: rejected; the states and safety checks are the same code, and a
+  second copy would drift.
+- Enabling every SGOLD board from the extractor's data: rejected until each phone's PMIC access
+  runs once in the emulator or on hardware.
+- Reading the NTC table from the stock region as the EL71 does: the S66's image has no stock
+  region that keeps it.
+- The pause through WAIT with the restart condition (`hold`) instead of a new state: same
+  behaviour (H < 4000 to start again), no new state for the UI.
+- Pulses starting in the on phase (FW89's tick) instead of the stock's off phase: kept; the first
+  period differs by one pulse, the timing after it is the stock's.
+
+**Not done:** the S66's own AMC ring (FW89 uses the EL71's slots), charge-only mode, the low and
+empty alerts on SGOLD powerd, the S66's USB.
+
+## D119. Charging with the radio on regulates on an in-pulse L; an in-pulse limit on every phone
+
+*2026-12-18, the fw89-s66-charge branch, after the E71 tester's log of the same day; not yet
+bench-checked. Numbered after fw89-s66-midi's D118. Amends D107.*
+
+**Context:** On an E71 (hwid 413, build ab50356e) charging with GSM on, the duty rose
+20 → 40 → 60 → 80 → 94 in 20 s while H rose 3957 → 4273 mV, and the PMIC switched the phone off
+(`Overvoltage_VBATT` at the next start). D107 samples densely in every mode, so FW89's L is a
+rested sample even with layer 1 running, where the stock converts once per paging block and its L
+at a high duty is mostly a sample in a pulse
+([hw/charging-overvoltage.md](hw/charging-overvoltage.md)). The EL71 stock reads nothing in a pulse
+apart from the cap at 95 with H ≥ 4100 (fact 37); the S66 stock lowers the duty 5 a check with H
+above 4280 (A0AA69BC, [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md)).
+
+**Decision:**
+- with layer 1 running (`telephony_radio_on()`), the check's L is the cycle's lowest sample taken
+  in a pulse, when the cycle has one: the stock's camped L at the duties where it matters, until
+  the paging-block schedule of D107 is done. It ends charges earlier (as the stock does camped);
+- on both forms an in-pulse limit after the regulator: H above 4250 mV (the stock's guard level)
+  stops the duty rising, above 4280 lowers it 5 a check (the S66 stock's rule), above 4350 by
+  H − 4280, at least 20. A duty at 20 or below is "full", as the stock's own end; the charge starts
+  again by the usual restart. Each check it acts on logs `powerd: charge peak limit=hold|back-off|hard
+  high=… duty a>b` on the console and in the charge log;
+- a new AMC rate starts a new cycle, so the first slow cycle after "full" holds no sample from
+  the last pulses (the E71 log showed high=4342 at code 0 for 30 s after full).
+
+**Alternatives:** a duty cap while the radio is on (the stock has none); stopping on the PMIC's
+battery-overvoltage event (D107 keeps the stock's "log only"); the limit on H alone without the
+in-pulse L (it would not have acted before 4273 mV in this log, and the trip came in the next
+5 s).
+
+**Consequences:** with the radio on FW89 charges more slowly near the top and may stop at a lower
+voltage, then restart; in charge-only mode nothing changes below 4250 mV in a pulse. The PMIC's
+VBATT overvoltage threshold is not known (the D1094 documentation FW89 has names the bit only);
+FW89 has seen 4426 mV in a pulse without a trip and trips with in-pulse peaks it may not sample.

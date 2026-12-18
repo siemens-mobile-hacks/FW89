@@ -47,15 +47,19 @@ int gauge_capacity(const struct power_battery_profile *p, int mv);
 /* The stock's shown level (fact 18): 0-50 -> 0-60 %, 50-80 -> 60-90 %, 80-100 -> 90-100 %. */
 int gauge_shown(int capacity);
 
-enum gauge_supply { GAUGE_BATTERY, GAUGE_SUPPLIED, GAUGE_FAULT };
+enum gauge_supply {
+	GAUGE_BATTERY,
+	GAUGE_SUPPLIED,
+	GAUGE_FAULT
+};
 
 struct gauge {
 	struct power_battery_profile prof;
 	uint16_t win[GAUGE_WINDOW];
 	unsigned int n, at;
-	int32_t avg;        /* the estimated unloaded voltage, smoothed, mV * GAUGE_SCALE */
-	int capacity;       /* held: only falls but at full (facts 41, 43); -1 before a reading */
-	int32_t capm;       /* the capacity * 1000, for the rate limit */
+	int32_t avg;  /* the estimated unloaded voltage, smoothed, mV * GAUGE_SCALE */
+	int capacity; /* held: only falls but at full (facts 41, 43); -1 before a reading */
+	int32_t capm; /* the capacity * 1000, for the rate limit */
 	enum gauge_supply supply;
 	bool loaded;        /* the load of the last reading */
 	uint16_t last;      /* the last reading */
@@ -70,9 +74,9 @@ struct gauge {
 	bool empty;         /* reached the cut-off without a charger: kept until the gauge restarts */
 	bool low, floor;    /* the cut-off's and the floor's condition, held since low_ms, floor_ms */
 	uint32_t low_ms, floor_ms;
-	bool plugged;       /* the charger rules apply (supply not GAUGE_BATTERY) */
-	int plugin;         /* the capacity at plug-in (fact 42) */
-	uint8_t status;     /* the last charging status (charge_status), 2 after a plug */
+	bool plugged;        /* the charger rules apply (supply not GAUGE_BATTERY) */
+	int plugin;          /* the capacity at plug-in (fact 42) */
+	uint8_t status;      /* the last charging status (charge_status), 2 after a plug */
 	uint32_t measure_ms; /* time since the last charging measurement */
 };
 
@@ -140,8 +144,8 @@ struct policy_cfg {
 struct policy {
 	struct policy_cfg cfg;
 	uint32_t last_key;
-	uint8_t screen; /* enum powerd_screen_state */
-	uint8_t dim_pwm; /* remaining PWM counts while dim */
+	uint8_t screen;    /* enum powerd_screen_state */
+	uint8_t dim_pwm;   /* remaining PWM counts while dim */
 	bool fade_blocked; /* dim write refused or retries exhausted */
 	bool lock_sent;
 	bool inhibit;
@@ -237,39 +241,65 @@ const char *policy_alert_name(unsigned int alert);
 #define CHARGE_BOARD_MAX_DK   3330  /* "system OK": the board at most 60 C ... */
 #define CHARGE_Q_MIN          80    /* ... and the sampling health at least this (fact 42) */
 #define CHARGE_Q_MAX          100
-#define CHARGE_LOW_START_MV   3600  /* a start below this: full current, duty 100 */
-#define CHARGE_CEIL_MA        1000  /* the row's and the profile's limit (facts 29, 37) */
-#define CHARGE_WALL_MA        450   /* class 1's limit and step (fact 30) */
+#define CHARGE_LOW_START_MV   3600    /* a start below this: full current, duty 100 */
+#define CHARGE_CEIL_MA        1000    /* the row's and the profile's limit (facts 29, 37) */
+#define CHARGE_WALL_MA        450     /* class 1's limit and step (fact 30) */
 #define CHARGE_NO_LIMIT       0xFFFFu /* the ceiling outside the stepped path: code 5 */
-#define CHARGE_PULSE_TARGET   4200  /* the pulsed path's target ... */
-#define CHARGE_PULSE_TOP      4240  /* ... at most this */
-#define CHARGE_DUTY_LOW       100   /* the duty at a start below CHARGE_LOW_START_MV ... */
-#define CHARGE_DUTY_START     20    /* ... else */
-#define CHARGE_DUTY_FULL      20    /* full at or below this */
-#define CHARGE_DUTY_CAP       95    /* the most with the peak at CHARGE_ON_MV or above */
-#define CHARGE_PULSE_ON_TICKS 21    /* 100 ms in ticks of 4.615 ms on ... */
-#define CHARGE_PULSE_BASE_MS  10000u /* ... then off for (this / duty - 100) ms in whole ticks */
-#define CHARGE_PULSE_ROW_MS   100   /* the row's pulse length, P+0x40 (fact 55) */
-#define CHARGE_OS_TICK_US     4615  /* the stock's OS tick, 60/13 ms, as the stock rounds it */
+#define CHARGE_PULSE_TARGET   4200    /* the pulsed path's target ... */
+#define CHARGE_PULSE_TOP      4240    /* ... at most this */
+#define CHARGE_DUTY_LOW       100     /* the duty at a start below CHARGE_LOW_START_MV ... */
+#define CHARGE_DUTY_START     20      /* ... else */
+#define CHARGE_DUTY_FULL      20      /* full at or below this */
+#define CHARGE_DUTY_CAP       95      /* the most with the peak at CHARGE_ON_MV or above */
+#define CHARGE_PULSE_ON_TICKS 21      /* 100 ms in ticks of 4.615 ms on ... */
+#define CHARGE_PULSE_BASE_MS  10000u  /* ... then off for (this / duty - 100) ms in whole ticks */
+#define CHARGE_PULSE_ROW_MS   100     /* the row's pulse length, P+0x40 (fact 55) */
+#define CHARGE_OS_TICK_US     4615    /* the stock's OS tick, 60/13 ms, as the stock rounds it */
 /* FW89's own: how old a temperature may be (D98). */
 #define CHARGE_TEMP_MAX_AGE_MS (2u * CHARGE_TICK_MS)
+
+/*
+ * The S66's and S65's form (doc/hw/sgold-s66-charging.md): the same measurement, window, start,
+ * restart, deadline and guard, with its own regulator and pause. Its battery row's words.
+ */
+enum charge_form {
+	CHARGE_FORM_EL71,
+	CHARGE_FORM_S66
+};
+#define CHARGE_S66_ON_MV      3950 /* row +0x1C: stepped/on-off more current below this */
+#define CHARGE_S66_PULSE_L_MV 4200 /* row +0x24: the pulsed duty falls with L above this ... */
+#define CHARGE_S66_PULSE_H_MV 4280 /* row +0x28: ... or with H above this */
+/* The in-pulse limit on both forms (D118). With H above CHARGE_PEAK_HOLD_MV (the stock's guard
+   level) the duty doesn't rise; above CHARGE_PEAK_MV (the S66 stock's H rule; the EL71 row
+   carries the same 4280 at +0x2C, unused there) it falls by 5; above CHARGE_PEAK_HARD_MV by
+   H - 4280, at least 20. */
+#define CHARGE_PEAK_HOLD_MV   4250
+#define CHARGE_PEAK_MV        4280
+#define CHARGE_PEAK_HARD_MV   4350
+#define CHARGE_PEAK_STEP      5
+#define CHARGE_PEAK_HARD_STEP 20
+#define CHARGE_S66_FAST_MV    4000 /* row +0x24 - 200: below this the duty rises by the step */
+#define CHARGE_S66_DUTY_STEP  5    /* row +0x4C */
+#define CHARGE_S66_DUTY_HALF  50   /* row +0x48 / 2: the start's duty with H below +0x24 */
+#define CHARGE_S66_ONOFF_DK   2980 /* on-off: the on threshold falls 1 mV per 0.1 K below this */
 
 #define CHARGE_REST_NONE UINT32_MAX
 
 /* --- The AMC cycle (D107; doc/hw/charging.md facts 54, 69-75) ------------------------------ */
 
-#define AMC_LAP      89     /* conversions a lap of the schedule ring (fact 71) */
-#define AMC_FAST_MS  700u   /* the cycle while charging (fact 69) ... */
-#define AMC_SLOW_MS  30000u /* ... and while stopped or full */
-#define AMC_LAP_MS   (AMC_LAP * CHARGE_OS_TICK_US / 1000u)
+#define AMC_LAP     89     /* conversions a lap of the schedule ring (fact 71) */
+#define AMC_FAST_MS 700u   /* the cycle while charging (fact 69) ... */
+#define AMC_SLOW_MS 30000u /* ... and while stopped or full */
+#define AMC_LAP_MS  (AMC_LAP * CHARGE_OS_TICK_US / 1000u)
 
 /* A cycle's battery samples. */
 struct amc_cycle {
-	int low, high;      /* the lowest and highest sample; -1 none */
-	unsigned n;         /* samples */
-	unsigned in_pulse;  /* of them, taken with PM_CHARGE_UC high */
-	uint32_t rest_min;  /* of the others, the shortest time since a pulse ended, ms */
-	uint32_t low_rest;  /* the lowest sample's (0 in a pulse); CHARGE_REST_NONE: no pulse before */
+	int low, high;     /* the lowest and highest sample; -1 none */
+	int pulse_low;     /* the lowest sample taken in a pulse; -1 none */
+	unsigned n;        /* samples */
+	unsigned in_pulse; /* of them, taken with PM_CHARGE_UC high */
+	uint32_t rest_min; /* of the others, the shortest time since a pulse ended, ms */
+	uint32_t low_rest; /* the lowest sample's (0 in a pulse); CHARGE_REST_NONE: no pulse before */
 };
 
 /*
@@ -281,7 +311,7 @@ struct amc_cycle {
  */
 struct amc {
 	struct amc_cycle cur, last;
-	uint32_t cycles;    /* completed cycles */
+	uint32_t cycles; /* completed cycles */
 	uint32_t start_ms, period_ms;
 };
 
@@ -302,11 +332,16 @@ struct charge_in {
 	bool temp_ok; /* a board temperature no older than CHARGE_TEMP_MAX_AGE_MS */
 	int dk;       /* the board temperature, 0.1 K */
 	bool busy;    /* the stock's layer-1 state 0x10 (fact 43): FW89 has a call (D98) */
-	unsigned q;   /* the battery sampling's health, 0-100 (fact 42; charge_q) */
+	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D118) */
+	unsigned q; /* the battery sampling's health, 0-100 (fact 42; charge_q) */
 	struct amc_cycle cycle; /* the last cycle with a battery sample; low < 0: none yet */
 };
 
 struct charge {
+	uint8_t form;            /* enum charge_form, kept across charge_present() */
+	uint16_t pulse_ms;       /* the S66 form's pulse, the row's +0x3C: 100 ms, 102 on the S65 */
+	bool hold;               /* S66: after a pause, start again only below CHARGE_RESTART_MV */
+	bool uncapped;           /* S66 pulsed: L fell below CHARGE_S66_ON_MV, the duty may pass 95 */
 	uint8_t state;           /* enum powerd_charge_state */
 	uint8_t reason;          /* enum powerd_charge_reason */
 	uint8_t resume;          /* the state INHIBITED returns to */
@@ -327,12 +362,17 @@ struct charge {
 		unsigned int samples, in_pulse, q;
 		uint32_t rest_min; /* CHARGE_REST_NONE: no pulse before any reading */
 		uint32_t low_rest; /* the same for the reading that gave L */
-		int target, e;           /* the pulsed path's; 0 on the others */
+		int target, e;     /* the pulsed path's; 0 on the others */
 		int duty_before, duty_after;
+		bool pulse_l; /* L was the lowest in-pulse sample (radio on) */
+		uint8_t peak; /* the in-pulse limit: 0 none, 1 held the duty, 2 lowered it, 3 hard */
 	} step;
 };
 
 void charge_init(struct charge *c);
+const char *charge_peak_name(uint8_t peak);
+/* charge_init() in the given form (enum charge_form) and, for the S66's, its pulse length. */
+void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms);
 /*
  * The supply came, changed or went (enum power_charger); going clears everything, faults
  * included. A USB supply, or any supply when !allowed (power_charge_supported()), is refused:
@@ -352,6 +392,10 @@ unsigned int charge_output(struct charge *c);
 void charge_pulse_ticks(const struct charge *c, unsigned *on, unsigned *off);
 /* The off period at a duty in whole ticks; 0 from duty 96 (fact 55). */
 unsigned charge_off_ticks(int duty);
+/* The S66's: on for pulse_ms in ticks; off for the period (pulse_ms * 100 / duty ms in ticks) less
+   the on ticks, 0 when the period isn't longer (A0AA68D4, A0AA6CC8). */
+unsigned charge_s66_on_ticks(unsigned pulse_ms);
+unsigned charge_s66_off_ticks(unsigned pulse_ms, int duty);
 /* The same in ms, for the logs. */
 uint32_t charge_off_ms(int duty);
 /* The AMC's period for the state: fast while waiting or charging, else slow (fact 69). */

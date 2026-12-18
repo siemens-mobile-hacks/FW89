@@ -411,6 +411,30 @@ bool hal_sk65_read(uint8_t events[16]) {
 }
 #endif
 
+/* The charger's registers only (doc/hw/sgold-s66-charging.md): reads of the identification, the
+ * interrupt status and masks and CHARGE_CONTROL; writes of the stock's masks and of CHARGE_CONTROL
+ * with the bits the stock's PASIC_SetChargeCurrent writes (0, 1, 2, 4, 5, 7), bit 3 never set. */
+#define IRQ_MASK_1        0x03
+#define IRQ_MASK_2        0x04
+#define CHARGE_CONTROL    0x10
+#define CHARGE_BITS       0xB7u
+
+static bool charger_reg(uint8_t reg, uint8_t value, bool read) {
+	if (read)
+		return reg <= IRQ_MASK_2 || reg == CHARGE_CONTROL;
+	return (reg == IRQ_MASK_1 && value == 0x0a) || (reg == IRQ_MASK_2 && value == 0x40) ||
+	       (reg == CHARGE_CONTROL && !(value & ~CHARGE_BITS));
+}
+
+bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read) {
+	if (!charger_reg(reg, *value, read))
+		return false;
+	acquire();
+	bool ok = s66_transfer(reg, value, read);
+	release();
+	return ok;
+}
+
 /* Fixed mono route. The caller cannot request arbitrary register writes. */
 static bool mono_path(bool on, int *failed_reg) {
 	static const uint8_t enable[][2] = {{0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},

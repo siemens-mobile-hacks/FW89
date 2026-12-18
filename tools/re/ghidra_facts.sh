@@ -6,7 +6,8 @@
 #   tools/re/ghidra_facts.sh PROJECT_DIR PROJECT_NAME PROGRAM [FACTS_ARGS...]
 # PROJECT_DIR holds NAME.gpr; PROGRAM is the bare program name (-process). FACTS_ARGS are the
 # commands of tools/re/ghidra/Facts.java: funcs REGEX | decomp ADDR... | code ADDR... |
-# disasm ADDR N | bytes ADDR N | xrefs ADDR | find HEX [START END]. Output: stdout.
+# disasm ADDR N | bytes ADDR N | xrefs ADDR | find HEX [START END]; several commands in one run
+# are separated by --. Output: stdout, at most $FW89_RE_MAXLINES lines (default 3000).
 # Ghidra's installation: $GHIDRA_DIR (default /workspace/ghidra-load/ghidra_12.1.3_DEV).
 # Its HOME, temp files and the log go to $FW89_RE_STATE (default: a new directory under
 # $TMPDIR), so nothing is written to the project directories or the user's Ghidra settings.
@@ -31,5 +32,5 @@ log=$state/logs/$(basename "$dir")-$(date +%s).log
 awk '/^INFO  Facts.java> / { on = 1 }
 	on && /^ *\(GhidraScript\)[[:space:]]*$/ { next }
 	on { sub(/^INFO  Facts.java> /, ""); sub(/ +\(GhidraScript\)[[:space:]]*$/, ""); sub(/[[:space:]]*$/, "")
-		print; if (++n >= 3000) exit }' "$log"
+		print; if (++n >= max) exit }' max="${FW89_RE_MAXLINES:-3000}" "$log"
 echo "# log: $log" >&2

@@ -585,6 +585,16 @@ def build_fw89(board, debug, fresh, jobs):
                     from sgold.audio import generate
                 source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
                 generate(Path(source) if source else None, gen)
+                # The board temperature's table: without it FW89 doesn't charge (D117).
+                if __package__:
+                    from .sgold.ntc import generate as generate_ntc
+                else:
+                    from sgold.ntc import generate as generate_ntc
+                ntc_source = os.environ.get('FW89_FULLFLASH_S66')
+                if not ntc_source:
+                    log('warning: FW89_FULLFLASH_S66 is unset: the image has no NTC table and '
+                        'never charges')
+                generate_ntc(Path(ntc_source) if ntc_source else None, gen)
             else:
                 if __package__:
                     from . import embedded_audio

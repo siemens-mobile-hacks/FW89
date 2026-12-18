@@ -621,6 +621,37 @@ static void test_fault_discharge(void) {
 	CHECK(policy_tick(&p, t + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN);
 }
 
+/* Owner decision S3 (D117): a supply that charges nothing (USB from a PC, a paused charger, a phone
+   whose stock charging isn't decoded) keeps the empty alert and the switch-off. */
+static void test_inhibited_supply(void) {
+	static const uint8_t reasons[] = {POWERD_CHARGE_UNSUPPORTED, POWERD_CHARGE_TEMPERATURE,
+	        POWERD_CHARGE_NO_VOLTAGE};
+	for (unsigned k = 0; k < sizeof(reasons); k++) {
+		struct gauge g;
+		struct policy p;
+		enum power_charger source = k == 0 ? POWER_CHARGER_USB : POWER_CHARGER_CHARGER;
+		struct powerd_battery b = {.charge = POWERD_CHARGE_INHIBITED, .charge_reason = reasons[k]};
+		policy_init(&p, &cfg, 0);
+		gauge_init(&g, &prof);
+		uint32_t t = 0;
+		for (int i = 0; i <= 30; i++, t += 2000)
+			policy_sample(&p, &g, &b, prof.cutoff_floor_mv, source, true, t);
+		CHECK_INT(b.charger, source);
+		CHECK(!b.charging && g.supply == GAUGE_FAULT);
+		CHECK(gauge_empty(&g) && p.empty_due && b.alert == POWERD_ALERT_EMPTY);
+		CHECK(policy_tick(&p, t + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN);
+	}
+	/* Waiting for a start, charging or full: supplied, no alert. */
+	struct gauge g;
+	struct policy p;
+	struct powerd_battery b = {.charge = POWERD_CHARGE_WAIT};
+	policy_init(&p, &cfg, 0);
+	gauge_init(&g, &prof);
+	for (uint32_t t = 0; t <= 60000; t += 2000)
+		policy_sample(&p, &g, &b, prof.cutoff_floor_mv, POWER_CHARGER_CHARGER, true, t);
+	CHECK(b.charging && !p.empty_due && b.alert == POWERD_ALERT_NONE);
+}
+
 static void test_charger_adc_failure(void) {
 	for (int source = POWER_CHARGER_CHARGER; source <= POWER_CHARGER_USB; source++) {
 		struct gauge g;
@@ -978,6 +1009,7 @@ int main(void) {
 	test_charging_rules();
 	test_fault_discharge();
 	test_charger_adc_failure();
+	test_inhibited_supply();
 	test_s68_readings();
 	test_timers(1000);
 	test_timers(UINT32_MAX - 40000); /* the millisecond clock wraps */
