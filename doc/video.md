@@ -1776,6 +1776,63 @@ comparisons with memory timing did not justify shipping the changes.
    SDRAM-resident code competes with the decoder heap and needs a measured
    advantage on the target.
 
+### Benchmark set, 2026-12-17
+
+The owner's rule for this round: the emulator's ARM runs two to three times
+faster than the phone's, so frame rates measured in it are optimistic by that
+much. A clip that plays at 25 fps with the CPU 60% busy in the emulator is
+already overloaded on the phone. Changes are judged by **ARM busy time** for the
+same work (`fw89 cpu-info`, the phone's clock), PC-sample profiles and ARM926
+instruction counts, and frame rates only where nothing else is possible.
+
+`test/emu/video_bench.py --board el71 [--profile] [--full] [--clips A,B]` makes
+eight ten-second clips with the host's FFmpeg from synthetic sources only (a moving
+crop of `testsrc2` with temporal noise, sine tones), cached in
+`build/video-bench/clips`. They cover what [What to expect](#speed) recommends
+and the common heavier files: MPEG-4 Part 2 QVGA 25 fps with stereo AAC (MP4), with
+stereo MP3 (Xvid-tagged AVI), with two B-frames, H.263 QCIF 15 fps in 3GP, H.264
+Baseline and Main (two B-frames, CABAC) at QVGA 25 fps, Motion JPEG 160 × 120
+with PCM and Microsoft Video 1 320 × 180. `--list` prints each recipe. The tool
+boots the debug image with `PMB887X_MEMORY_TIMING=1`, the EL71 headset and the
+radio on, plays each clip to its end and prints the engine's summary, the busy
+time over the play and the `gfx-stats` stage averages. Build the image with the
+fullflash variable set, otherwise it has no DSP stream and plays no sound, which
+leaves audiod out of the profile.
+
+**Profiles.** `--profile` stops the VM through the QEMU monitor every 3 ms of
+host time, reads R15 and continues. While the VM runs, QEMU stores the PC
+only at TB exits and indirect branches, so a running read charges a leaf reached
+by `bl` to its caller: the earlier sampler (above) never once landed in the AAC
+decoder. A stopped VM is at a TB boundary with the exact PC and the phone's clock
+stopped. `--json` keeps each PC for `addr2line`.
+
+**Spurious wakeups (NuttX patch 0012).** The first profiles put 5–12% of the
+samples in the engine's own loop: `receive` (where `present` and its wait for the
+presentation time are inlined), `demux`, `audio_poll`, `clock_now` and the clock
+and semaphore system calls. A counter in `wait_ms` found 21,359 waits in ten
+seconds of MS Video 1, 21,021 of them shorter than a millisecond: the 20 ms wait
+ran about 85 times a frame. In NuttX 13.1.1, `pthread_cond_clockwait` raises the
+condition's waiter count and a timeout never lowers it. Each later broadcast
+(the UI's return of a lent picture, 25 a second) then posts once for every wait
+that ever timed out, and the surplus posts make the next waits return at once.
+The patch takes a timed-out waiter off the count, or consumes the post a
+signaller already sent it. The same clip then made 579 waits. audiod's player and
+DSP output and telephony also use timed waits on conditions others broadcast.
+
+| Clip, EL71, ARM busy ms over the 10 s play | main | patch 0012 |
+|---|---:|---:|
+| MPEG-4 QVGA + AAC | 9,079 | 7,924 |
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 9,393 | 8,504 |
+| MPEG-4 QVGA, two B-frames + MP3 | 6,840 | 6,224 |
+| H.263 QCIF 15 fps + AAC | 7,288 | 5,609 |
+| H.264 Baseline QVGA + AAC | 8,576 | 8,450 |
+| H.264 Main QVGA + AAC | 8,613 | 8,501 |
+| Motion JPEG 160 × 120 + PCM | 7,444 | 5,441 |
+| Microsoft Video 1 320 × 180 + AAC | 7,403 | 5,601 |
+
+Displayed pictures did not change by more than a few. The H.264 clips stay
+overloaded and decode for most of the time saved.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
