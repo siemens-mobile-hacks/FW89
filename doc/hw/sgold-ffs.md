@@ -130,9 +130,22 @@ hex, end excluded, runs in the stock's block order.
    image window: tools/sgold/full.py refuses to install on them. One SK65 dump
    has no FFS or EEFULL entry and one S66 has a different descriptor: refused
    too.
+9. Every table starts at 83A370–83AAB8 (layout A) or 21CED4–21D8A8 (layout
+   B) and has eight entries, BCORE the seventh (six on the SK65 dump of fact
+   8). Both lie below FW89's body window (840000), so FW89's install keeps the
+   table.
+10. On an extended CX65 with FW89 installed, map a's blocks still carry their
+   names (fact 7): the block headers alone cannot tell that FFS continues in
+   the overwritten window. The table (fact 9) still lists those blocks.
 
-FW89 mounts the map's volumes as /data, /cache and /config and writes only
-their sectors: hal_cfi_writable() takes the S66's fixed layout A ranges once
+FW89 mounts the map's volumes as /data, /cache and /config only if the stock's
+own table, found by its BCORE entry in fact 9's windows and read with every
+pointer bounds-checked against the flash, lists exactly the map's blocks for
+FFS, FFS_B and FFS_C, and none in FW89's windows. Otherwise (an extended FFS, a
+table without a volume, no map) nothing of the flash is mounted, the NOR guard
+stays closed, the reason is logged and /data, /cache and /config are RAM file
+systems: the UI starts as on a RAM boot and nothing persists. FW89 writes only
+the mounted volumes' sectors: hal_cfi_writable() takes the S66's fixed layout A ranges once
 the storage found map a, and a layout B map's runs minus BCORE, both EELITE
 and EEFULL positions and FW89's windows otherwise. On a die FW89's NOR driver
 does not write with the stock's geometry (the CF75's Spansion part, the SK65's

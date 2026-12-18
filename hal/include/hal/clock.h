@@ -10,6 +10,11 @@
 bool hal_s66_set_cpu_mhz(unsigned mhz);
 #endif
 
+/*
+ * On SGOLD flash images (FW89_SGOLD_FULL) HAL_CLOCK_6M5 is 26 MHz: 104, 52 and 26 are the CPU
+ * divider on the PLL, as on the stock S65/S66; 208 is the AHB on phase shifter 2. The EBU, and
+ * with it SDRAM and NOR, stays on the PLL's 104 MHz at every level (doc/hw/sgold-s66-clocks.md).
+ */
 enum hal_clock_level {
 	/* AHB on the oscillator, CPU / 4, the EBU on the AHB, SDRAM in self-refresh (the stock's). */
 	HAL_CLOCK_6M5,
@@ -65,3 +70,5 @@ struct hal_clock_measured {
  */
 void hal_clock_measure(uintptr_t flash, uintptr_t sdram, uint32_t bytes,
                        struct hal_clock_measured *out);
+/* hal_clock_measure()'s CPU loop alone, IRQ masked for it (2 ms at 208 MHz, 14 at 26). */
+uint32_t hal_clock_measure_cpu_khz(void);

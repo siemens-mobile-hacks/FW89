@@ -927,6 +927,74 @@ static void test_player_midi(void) {
 	fakeout_free(&fo);
 }
 
+/* An output without a DSP synth (the SGOLD speaker): MIDI data plays through lib/midi's ARM
+ * synth as PCM, looped, seekable and with its level, and the track ends by itself. */
+static void test_player_midi_arm(void) {
+	struct player_out_ops ops = fakeout_ops;
+	struct player_config pc = {0};
+	struct fakeout fo;
+	struct events ev;
+	struct player *p;
+	struct audiod_status st;
+
+	ops.midi_bank = NULL;
+	ops.midi_start = NULL;
+	ops.midi_write = NULL;
+	ops.midi_stop = NULL;
+	fakeout_init(&fo, 640, false);
+	steps(pc.step_db10[0]);
+	steps(pc.step_db10[1]);
+	pc.out = &ops;
+	pc.out_ctx = &fo;
+	pc.offline = true;
+	pc.event = on_event;
+	pc.event_arg = &ev;
+	memset(&ev, 0, sizeof(ev));
+	pthread_mutex_init(&ev.mu, NULL);
+	CHECK_INT(player_create(&pc, &p), 0);
+	player_set_volume(p, AUDIOD_VOLUME_MAX);
+
+	struct player_midi opt = {.play = true, .loops = 2, .level = 100};
+
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.format == TAGS_FMT_MIDI && st.duration_ms == 500);
+	CHECK(fo.starts == 1 && fo.midi_starts == 0 && fo.bank_calls == 0);
+	int t = find_event(&ev, AUDIOD_EVT_TRACK, 0), e = find_event(&ev, AUDIOD_EVT_END, 0);
+
+	CHECK(t >= 0 && e > t && ev.m[t].u.track.format == TAGS_FMT_MIDI);
+	int16_t *out;
+	size_t n = fakeout_take(&fo, &out), loud = 0;
+	unsigned int rate = fo.rate;
+
+	/* Two plays of 500 ms and the release tails, stereo. */
+	CHECK(rate >= 8000 && n >= (size_t)rate * 2 && n <= (size_t)rate * 2 * 3);
+	for (size_t i = 0; i < n; i += 2) {
+		CHECK(out[i] == out[i + 1]);
+		if (out[i] > 1000 || out[i] < -1000)
+			loud++;
+	}
+	CHECK(loud > (size_t)rate / 2);
+	free(out);
+
+	/* Paused, sought, its level changed, played to the end. */
+	opt.play = false;
+	opt.loops = 1;
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
+	CHECK_INT(player_seek(p, 300), 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_PAUSED && st.position_ms == 300);
+	CHECK_INT(player_midi_level(p, 50), 0);
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.position_ms >= 500);
+	CHECK_INT(player_open_midi(p, (const uint8_t *)"MThd", 4, &opt), -EINVAL);
+	player_destroy(p);
+	fakeout_free(&fo);
+}
+
 static void test_player_gapless(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -1495,6 +1563,7 @@ int main(int argc, char **argv) {
 	test_player_basic();
 	test_player_gapless();
 	test_player_midi();
+	test_player_midi_arm();
 	test_player_realtime();
 	test_service();
 	return check_result("test_audiod");

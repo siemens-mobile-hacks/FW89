@@ -28,7 +28,8 @@ static atomic_int result;
 bool ui_format_setup(void) {
 #ifdef FW89_SGOLD_FULL
 	enum fw89_storage_state state = fw89_storage_state();
-	setup = state != FW89_STORAGE_STOCK && state != FW89_STORAGE_POOLED;
+	setup = state != FW89_STORAGE_STOCK && state != FW89_STORAGE_POOLED &&
+	        state != FW89_STORAGE_RAM;
 #else
 	/* SGOLD2 formats an erased region itself and never asks at start (fw89_data.c). */
 	setup = false;

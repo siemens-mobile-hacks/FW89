@@ -167,6 +167,8 @@ uint32_t hal_clock_fpi1_hz(void) {
 	}
 }
 
+/* SGOLD flash images: hal/src/boot/sgold.c has the PMB8875's waits and running clock. */
+#if !defined(FW89_SGOLD_FULL) || defined(FW89_RAMBOOT)
 #define PSR_IF (BIT(7) | BIT(6))
 
 /*
@@ -359,6 +361,8 @@ void hal_clock_run(enum hal_clock_level level) {
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
 }
 
+#endif
+
 /* subs, 14 single-cycle movs and a taken branch (3 cycles on the ARM9EJ-S): 18 cycles. */
 #define LOOP_CYCLES 18u
 #define LOOP_COUNT  20000u
@@ -398,6 +402,16 @@ void hal_clock_measure(uintptr_t flash, uintptr_t sdram, uint32_t bytes,
 	out->sdram_line_ns = line_ns(sdram, bytes);
 }
 
+uint32_t hal_clock_measure_cpu_khz(void) {
+	hal_irqstate_t state = hal_irq_save();
+
+	loop_us(LOOP_COUNT / 16);
+	uint32_t us = loop_us(LOOP_COUNT);
+	hal_irq_restore(state);
+	return us ? (uint32_t)((uint64_t)LOOP_CYCLES * LOOP_COUNT * 1000 / us) : 0;
+}
+
+#if !defined(FW89_SGOLD_FULL) || defined(FW89_RAMBOOT)
 uint32_t hal_clock_level_hz(enum hal_clock_level level) {
 	switch (level) {
 		case HAL_CLOCK_6M5:
@@ -410,3 +424,4 @@ uint32_t hal_clock_level_hz(enum hal_clock_level level) {
 			return phase_set_hz(2);
 	}
 }
+#endif
