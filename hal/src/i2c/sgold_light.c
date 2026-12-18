@@ -414,7 +414,8 @@ static void audio_pins(bool on) {
 }
 
 bool hal_s66_speaker(bool on) {
-	if (!fw89_board_is(FW89_PHONE_S66))
+	/* The S65's stock drives the same PMIC route (doc/hw/sgold-s66-dsp.md "S65"). */
+	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
 		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT

@@ -233,3 +233,62 @@ not a hang. With a better battery
 acknowledged, 50–52 refill interrupts per second, 50=83 on and 50=B9
 off, no write errors, and normal power-off. Use a well-charged, healthy
 cell for speaker tests.
+
+## Stock MIDI, 2026-12-17
+
+The Cingular control under the emulator (siemens-s66, virtual SIM, GSM off,
+`--trace-io DSP,PMIC,CGU,SCU --trace-time`) played the stock file
+"Siemens mobile.mid" from My Media → Audio → Cosmos at 159.74 s. The
+0602 DSP synthesises MIDI itself, as the 0801 does on SGOLD2
+([dsp-midi.md](dsp-midi.md)), but with its own data and record format.
+Times are seconds of guest time, values hexadecimal.
+
+1. At 160.0259 A082DBB8 selects the DSP clock (CGU_CON2 1000E177 →
+   2000E172, DSP_CLKSEL PLL). The speaker route is the PCM one
+   (PMIC 5B/5C = 72, 5A = 03, 52 = 72, 4F = 03, 42 = 02, 50 = 83) except
+   **59 = 60**: DAC rate 6, the 32 kHz family. The PCM path uses 30.
+2. The mailbox set-up is the PCM sequence above with **command 2D
+   `0280 51BD 0001 0 0 0 403A 7D00`** (640-word blocks, 32,000 Hz) instead
+   of `0140 507D … 4035 3E80`. Second-mailbox command 25 then carries
+   `0003 0001 000C` after the eleven clock words, at 160.0975.
+3. **Synth data download.** FUN_a0ab9d8c and FUN_a0aba4ac write 0xFFFF,
+   then 80FF/00FF (the first chunk with bit 15) to F600151A (shared word
+   0x28D), copy up to 255 words to F600151C and send command 33. 21 full
+   chunks and one of 0x8A words, 5,493 words in all, at 160.0835–160.0862.
+   The words look like waveforms and are **not stored verbatim in the
+   flash**: no 16-byte piece of them occurs in the fullflash. The stock
+   builds them at run time (from an unidentified source).
+4. **Frames.** FUN_a0ab9adc writes four 64-word lanes at F600151A,
+   F600159A, F600161A and F600169A (shared words 0x28D, 0x2CD, 0x30D,
+   0x34D) every 20 ms and sets DSP_COM_SET 0400 at A10C0B54, as on SGOLD2.
+   An empty lane is **C4CC** (SGOLD2: B800). The lanes come from a
+   pre-built stream of (32-bit time, length, record) entries.
+5. **Records** differ from the 0801's: a key-on is an eight-word sub-command
+   `14xx` with seven parameter words (for example `1401 1C35 7314 1C14 9004
+   33FF F4F0 E2F1`), a key-off `04xx`, with bit 15 marking the last
+   sub-command (`8405`). The low byte steps by four per voice (01, 05, 09,
+   0D…). The parameter words were not decoded.
+6. While MIDI plays the idle routine (A14B78B0) waits at 52 MHz
+   (CON2 1000F177, divider bits 1100) instead of 26 MHz: see
+   [sgold-s66-clocks.md](sgold-s66-clocks.md).
+
+FW89 does not drive this synth: items 3 and 5 would need the stock's data
+builder and the 0602 record format. It plays MIDI with its own ARM synth
+through the 16 kHz speaker path ([audiod.md](../audiod.md#midi)).
+
+### Speaker response in the emulator
+
+On the same route a mono 16 kHz WAV at 880 Hz, amplitude 3,500, captured
+at a peak of about 16 (8 kHz mono), while 780 Hz at 12,000 captured at 940
+and 660 Hz at 12,000 at 1,330. Whether the stock route tables really cut
+above about 800 Hz, or the emulator's model does, was not checked; the
+MIDI acceptance tone is therefore C5 (523 Hz).
+
+### S65
+
+The S65 stocks carry the same ARM side: the MIDI lane writer's code at A11A9AFC (sw58; A11A9924
+on the earlier versions) and the mailbox command code at A13422C6 (A13405F6). The stock S65
+(sw58) under `--device siemens-s65`, virtual SIM, started its key tones with the PCM command 2D
+`0140 507D … 4035 3E80` (A13423E0–A13423F0) and the speaker route 5B/5C = 72, 5A = 03,
+59 = 30, 52 = 72, 4F = 03, 42 = 02, 50 = 87, and 50 = B9 to switch it off: the S66's sequence,
+with a different gain in register 50 (S66 media playback: 83).

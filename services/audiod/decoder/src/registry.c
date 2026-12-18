@@ -81,6 +81,9 @@ void dec_register_arm(void) {
 #ifdef DEC_HAVE_MP3
 	        &dec_backend_mp3,
 #endif
+#ifdef DEC_HAVE_MIDI
+	        &dec_backend_midi,
+#endif
 #ifdef DEC_HAVE_AAC
 	        &dec_backend_aac,
 	        &dec_backend_m4a,

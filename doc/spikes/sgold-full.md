@@ -28,10 +28,8 @@ sequence requires the S66 identity and PMIC checks. Temporary files and
 settings are lost on power-off. Matching stock partitions are mounted
 read-only.
 
-Settings → Processor selects 104, 52 or 26 MHz. The additional 208 MHz
-entry is an experimental overclock. It exceeds the PMB8875 rating and
-can crash or damage the phone. A warning requires explicit confirmation
-each time. The [cable transition](../hw/sgold-s66-clocks.md) uses
+Settings → Processor selects 208, 104, 52 or 26 MHz, without a warning
+(208 MHz is above the PMB8875's 125 MHz rating; see the evidence below). The [cable transition](../hw/sgold-s66-clocks.md) uses
 104 MHz on supported layouts. If the original bus setup must remain in
 place the CPU stays at 26 MHz and higher rates are unavailable. The
 [208 MHz evidence](../hw/sgold-208-evidence.md) describes the limits

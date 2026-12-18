@@ -119,7 +119,7 @@ struct dec_backend {
 	int (*direct)(void *state, dec_direct_sink sink, void *ctx);
 };
 
-#define DEC_MAX_BACKENDS 16
+#define DEC_MAX_BACKENDS 20
 
 /* Adds a backend; DEC_ERR_ARG when the table is full or b is incomplete. Registering the same
  * backend twice is a no-op. Not thread-safe: audiod registers at start-up (and the DSP manager

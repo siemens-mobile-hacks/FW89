@@ -119,6 +119,7 @@ extern const struct dec_backend dec_backend_vorbis;
 extern const struct dec_backend dec_backend_amr_nb;
 extern const struct dec_backend dec_backend_amr_wb;
 extern const struct dec_backend dec_backend_mp3;
+extern const struct dec_backend dec_backend_midi;
 extern const struct dec_backend dec_backend_aac;
 extern const struct dec_backend dec_backend_m4a;
 
