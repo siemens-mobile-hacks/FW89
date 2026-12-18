@@ -148,17 +148,22 @@ int main(int argc, char **argv) {
 	/* Other formats are untouched. */
 	CHECK(strcmp(open_name(mp3, mp3_size, "b.mp3", &r), "pvmp3") == 0 && r == DEC_OK);
 
+	/* A DSP backend for MP3 comes first (D108); one for AAC only when forced. */
 	struct dec_backend experimental = dsp_amr;
 	experimental.format = TAGS_FMT_MP3;
 	experimental.name = "test-mp3-dsp";
 	fake_result = DEC_OK;
 	CHECK(dec_register(&experimental) == DEC_OK);
-	CHECK(strcmp(dec_backend_for(TAGS_FMT_MP3)->name, "pvmp3") == 0);
-	CHECK(strcmp(open_name(mp3, mp3_size, "b.mp3", &r), "pvmp3") == 0);
-	CHECK(dec_backend_named(experimental.name) == &experimental);
-	dec_set_force_dsp_codecs(true);
 	CHECK(dec_backend_for(TAGS_FMT_MP3) == &experimental);
 	CHECK(strcmp(open_name(mp3, mp3_size, "b.mp3", &r), experimental.name) == 0);
+	CHECK(dec_backend_named(experimental.name) == &experimental);
+	dec_unregister(&experimental);
+	experimental.format = TAGS_FMT_AAC;
+	experimental.name = "test-aac-dsp";
+	CHECK(dec_register(&experimental) == DEC_OK);
+	CHECK(dec_backend_for(TAGS_FMT_AAC) != &experimental);
+	dec_set_force_dsp_codecs(true);
+	CHECK(dec_backend_for(TAGS_FMT_AAC) == &experimental);
 	dec_set_force_dsp_codecs(false);
 	dec_unregister(&experimental);
 
