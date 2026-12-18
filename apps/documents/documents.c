@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <fw89/fw89.h>
 #include "pdf.h"
+#include "pdfjob.h"
 
 enum action {
 	OPEN_PDF,
@@ -25,7 +26,8 @@ struct member {
 struct documents {
 	fw89_screen *screen;
 	fw89_timer *timer;
-	pthread_t worker;
+	pthread_t worker; /* the archive's: cancelled at once, joined */
+	struct pdf_job *pj; /* a PDF's: dropped, not joined */
 	atomic_bool done, cancel;
 	bool busy;
 	enum action action;
@@ -63,21 +65,7 @@ static bool cancelled(void *ctx) {
 }
 static void *run(void *ctx) {
 	struct documents *d = ctx;
-	if (d->action == OPEN_PDF || d->action == PAGE) {
-		if (d->action == OPEN_PDF)
-			d->pdf = pdf_open(d->path);
-		d->err = d->pdf ? 0 : -errno;
-		free(d->text);
-		d->text = pdf_text(d->pdf, d->page);
-		fw89_picture_close(d->scan);
-		d->scan = NULL;
-		if (!d->text) {
-			size_t len;
-			const void *jpeg = pdf_scan(d->pdf, d->page, &len);
-			if (jpeg)
-				fw89_picture_open_mem(jpeg, len, &d->box, &d->scan);
-		}
-	} else if (d->action == PACK) {
+	if (d->action == PACK) {
 		d->err = fw89_archive_zip(d->path, cancelled, d);
 	} else if (d->action == LIST) {
 		d->err = fw89_archive_read(d->path, NULL, -1, visit, cancelled, d);
@@ -120,9 +108,18 @@ static const char *failure(struct documents *d) {
 }
 static void poll_job(void *ctx) {
 	struct documents *d = ctx;
-	if (!d->busy || !atomic_load(&d->done))
+	if (!d->busy)
 		return;
-	pthread_join(d->worker, NULL);
+	if (d->pj) {
+		if (!pdf_job_done(d->pj))
+			return;
+		d->err = pdf_job_finish(d->pj, &d->pdf, &d->text, &d->scan);
+		d->pj = NULL;
+	} else {
+		if (!atomic_load(&d->done))
+			return;
+		pthread_join(d->worker, NULL);
+	}
 	d->busy = false;
 	if (d->action == PACK && !d->err) {
 		strcat(d->path, ".zip");
@@ -148,6 +145,20 @@ static void poll_job(void *ctx) {
 }
 static void start(struct documents *d, enum action action) {
 	d->action = action;
+	if (action == OPEN_PDF || action == PAGE) {
+		int err;
+		free(d->text);
+		d->text = NULL;
+		fw89_picture_close(d->scan);
+		d->scan = NULL;
+		d->pj = pdf_job_start(d->path, d->pdf, d->page, &d->box, &err);
+		d->busy = d->pj != NULL;
+		if (d->busy)
+			d->pdf = NULL;
+		d->err = err;
+		fw89_screen_rebuild(d->screen);
+		return;
+	}
 	atomic_store(&d->done, false);
 	atomic_store(&d->cancel, false);
 	pthread_attr_t attr;
@@ -162,11 +173,14 @@ static void start(struct documents *d, enum action action) {
 	fw89_screen_rebuild(d->screen);
 }
 static void clear(struct documents *d) {
-	if (d->busy) {
+	if (d->pj) {
+		pdf_job_drop(d->pj);
+		d->pj = NULL;
+	} else if (d->busy) {
 		atomic_store(&d->cancel, true);
 		pthread_join(d->worker, NULL);
-		d->busy = false;
 	}
+	d->busy = false;
 	for (unsigned i = 0; i < d->count; i++)
 		free(d->members[i].name);
 	free(d->members);
