@@ -36,7 +36,7 @@ PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
-from uidemo import wait_registered  # noqa: E402
+from uidemo import close_low_battery, wait_registered  # noqa: E402
 
 CYCLES = 5
 STOP_MS = 1000 + 1000  # JAVA_MIDLET_STOP_MS (java/java.h) and the next time slices
@@ -134,6 +134,7 @@ def main():
             emu('serial', name, '--expect', 'input: END released', '--timeout', '150')
             time.sleep(3)
             emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
+            check(close_low_battery(name, board), 'java-kill: "Battery low" closed after boot')
             # The registration on the emulator's cell allocates too (about 220 KB on the S68).
             err = wait_registered(name)
             check(err is None, f'java-kill: on the network, registered or camped when receive only ({err or "ok"})')
