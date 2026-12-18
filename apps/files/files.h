@@ -127,6 +127,10 @@ void files_error(fw89_screen *s, const char *title_key, int err, int drive);
 bool files_is_audio(const char *name);
 bool files_is_document(const char *name);
 bool files_is_jar(const char *name);
+/* An FW89 program, app or library (D111): a name ending in ".elf". */
+bool files_is_program(const char *name);
+/* Opens the file at P as its type wants: a player, a viewer, Java, a program (S: a Files screen). */
+void files_open_file(fw89_screen *s, const char *p);
 /* Whether Java runs the jar at path where it is (fw89_java_run's limits). */
 bool files_jar_runs_here(const char *path);
 /* Asks to copy the jar at path, and the .jad beside it, into FW89_JAVA_DIR, then runs it there. */

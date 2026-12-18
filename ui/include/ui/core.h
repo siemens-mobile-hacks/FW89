@@ -291,8 +291,12 @@ struct fw89_screen {
 	void *widget; /* the body widget's state (list, text view) */
 };
 
+struct module;
+
 struct fw89_app {
-	const struct fw89_app_def *def;
+	const struct fw89_app_def *def; /* NULL: a free slot (apps from files come and go) */
+	struct module *module;          /* an app from a file (fw89_app_start_file), or NULL */
+	bool unload;                    /* closed: its module goes at the next tick */
 	void *data;
 	bool running, keep;
 	struct fw89_app *ret; /* where backing out of it returns, if still running */
@@ -368,6 +372,9 @@ int ui_call_status_set(const char *k, const char *v);
 void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */
 void ui_sdk_app_closed(fw89_app *app);
+/* Drops the timers and event subscriptions whose callbacks are in [start, end): an app from a
+   file is unloaded (fw89_app_start_file). */
+void ui_sdk_forget_code(uintptr_t start, uintptr_t end);
 /* The running app's handle (for a console command of its own), NULL when it doesn't run. */
 fw89_app *ui_app_running(const char *id);
 

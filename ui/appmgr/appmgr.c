@@ -13,15 +13,18 @@
 #include <fw89/bus.h>
 #include <fw89/device.h>
 #include <fw89/media.h>
+#include <fw89/program.h>
 #include <fw89/sim_menu.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
 #include "ui/core.h"
 #include "fw89_build.h"
+#include "module.h"
 #include <platform/board.h>
 
-#define APP_MAX 20
+/* The built-in apps and the apps from files running at the same time. */
+#define APP_MAX 28
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define S66_RAM_UI 1
@@ -30,7 +33,7 @@
 #endif
 
 static struct fw89_app apps[APP_MAX];
-static unsigned napps;
+static unsigned napps, nbuiltin;
 /* The apps the main menu lists (indexes into apps), without the menu_hidden ones. */
 static unsigned menu_apps[APP_MAX], nmenu;
 static bool other_open;
@@ -185,6 +188,9 @@ static void close_app(struct fw89_app *a) {
 	a->thumb = NULL;
 	if (fg == a)
 		fg = NULL;
+	/* An app from a file may be closing from its own callback: its code goes at the next tick. */
+	if (a->module)
+		a->unload = true;
 	for (unsigned i = 0; i < napps; i++) {
 		if (apps[i].ret == a)
 			apps[i].ret = NULL;
@@ -244,9 +250,67 @@ static int user_open(struct fw89_app *a) {
 
 static struct fw89_app *app_by_id(const char *id) {
 	for (unsigned i = 0; i < napps; i++)
-		if (!strcmp(apps[i].def->id, id))
+		if (apps[i].def && !strcmp(apps[i].def->id, id))
 			return &apps[i];
 	return NULL;
+}
+
+/* --- Apps from files (fw89/program.h) ------------------------------------------------------- */
+
+static void unload_closed(void) {
+	for (unsigned i = nbuiltin; i < napps; i++) {
+		struct fw89_app *a = &apps[i];
+		if (!a->unload || a->running)
+			continue;
+		uintptr_t start, end;
+		module_code(a->module, &start, &end);
+		ui_sdk_forget_code(start, end);
+		module_unload(a->module);
+		memset(a, 0, sizeof(*a));
+	}
+	while (napps > nbuiltin && !apps[napps - 1].def)
+		napps--;
+}
+
+int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len) {
+	int err;
+	unload_closed();
+	struct module *m = module_load(path, FW89_MODULE_UI, why, len, &err);
+	if (!m)
+		return err;
+	const struct fw89_app_def *def = (const struct fw89_app_def *)module_entry(m);
+	struct fw89_app *a = NULL;
+	if (!def->id || !def->create) {
+		snprintf(why, len, "%s: %s", module_name(m), ui_tr("program.not_app"));
+		err = -ENOEXEC;
+	} else if (app_by_id(def->id)) {
+		snprintf(why, len, "%s: %s", def->id, ui_tr("terminal.exists"));
+		err = -EEXIST;
+	} else {
+		for (unsigned i = nbuiltin; i < APP_MAX && !a; i++)
+			if (!apps[i].def)
+				a = &apps[i];
+		err = a ? 0 : -EAGAIN;
+		if (!a)
+			snprintf(why, len, "%s: %s", def->id, ui_tr("terminal.busy"));
+	}
+	if (err) {
+		module_unload(m);
+		return err;
+	}
+	memset(a, 0, sizeof(*a));
+	a->def = def;
+	a->module = m;
+	if ((unsigned)(a - apps) >= napps)
+		napps = (unsigned)(a - apps) + 1;
+	err = fw89_app_start(def->id, arg);
+	if (err < 0) {
+		snprintf(why, len, "%s: %s", def->id, ui_tr("program.cant_start"));
+		if (!a->running)
+			a->unload = true;
+		unload_closed();
+	}
+	return err;
 }
 
 static void go_idle(void) {
@@ -457,11 +521,17 @@ int fw89_app_start(const char *id, const char *arg) {
 }
 
 unsigned fw89_app_count(void) {
-	return napps;
+	unsigned n = 0;
+	for (unsigned i = 0; i < napps; i++)
+		n += apps[i].def != NULL;
+	return n;
 }
 
 const struct fw89_app_def *fw89_app_at(unsigned index) {
-	return index < napps ? apps[index].def : NULL;
+	for (unsigned i = 0; i < napps; i++)
+		if (apps[i].def && index-- == 0)
+			return apps[i].def;
+	return NULL;
 }
 
 bool fw89_app_running(const char *id) {
@@ -900,7 +970,7 @@ static bool in_grid(const char *id) {
 
 static void collect_other(void) {
 	nmenu = 0;
-	for (unsigned i = 0; i < napps; i++) {
+	for (unsigned i = 0; i < nbuiltin; i++) {
 		const char *id = apps[i].def->id;
 		if ((apps[i].def->menu_hidden && strcmp(id, "about")) || in_grid(id) ||
 		        !strcmp(id, "hello") || !strcmp(id, "uidemo"))
@@ -1471,6 +1541,7 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 
 void ui_appmgr_tick(void) {
 	int h, m, wd, md, mo, y;
+	unload_closed();
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	if (h * 60 + m != last_min) {
 		if (last_min >= 0)
@@ -1505,6 +1576,7 @@ void ui_appmgr_init(void) {
 			menu_apps[nmenu++] = napps;
 		apps[napps++].def = fw89_app_table[i];
 	}
+	nbuiltin = napps;
 	home_s = sys_screen(&home_def, home_body);
 	menu_s = sys_screen(&menu_def, NULL);
 	sw_s = sys_screen(&sw_def, sw_body);

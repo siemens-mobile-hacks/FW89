@@ -3,7 +3,8 @@
  * The chip's exception vector table. pmb887x_mmu.c copies it, with its literal pool, to the page
  * mapped at 0xFFFF0000 (high vectors; doc/architecture.md section 5, step 6). Every entry except
  * FIQ is NuttX's own code in arch/arm/src/arm/arm_vectors.S, including the SVC handler (D17);
- * RAM-boot images look at the two aborts first (pmb887x_pgfault.S).
+ * RAM-boot images look at the two aborts first (pmb887x_pgfault.S), and every image hands
+ * aborts and undefined instructions to pmb887x_progfault.S before NuttX (programs, D111).
  */
 #include <nuttx/config.h>
 
@@ -23,15 +24,15 @@ pmb887x_vector_start:
 	ldr	pc, .Lirq
 	ldr	pc, .Lfiq
 .Lreset:	.word	__start
-.Lundef:	.word	arm_vectorundefinsn
+.Lundef:	.word	pmb887x_progundef
 .Lsvc:		.word	arm_vectorsvc
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 /* Faults on paged memory first (pmb887x_pgfault.S, D89); the rest go on to NuttX's. */
 .Lpabort:	.word	pmb887x_vectorprefetch
 .Ldabort:	.word	pmb887x_vectordata
 #else
-.Lpabort:	.word	arm_vectorprefetch
-.Ldabort:	.word	arm_vectordata
+.Lpabort:	.word	pmb887x_progprefetch
+.Ldabort:	.word	pmb887x_progdata
 #endif
 .Lreserved:	.word	arm_vectoraddrexcptn
 .Lirq:		.word	arm_vectorirq

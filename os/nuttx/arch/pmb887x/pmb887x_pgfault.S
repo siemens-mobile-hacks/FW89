@@ -4,7 +4,8 @@
  * outside the paged section goes on to NuttX's handlers (arm_vectors.S) with every register as
  * it came. One inside it saves the interrupted context on the interrupted SYS-mode stack, in
  * NuttX's register frame, and pmb887x_pgabort() decides with IRQs masked: retry at once (the
- * page was mapped), or wait for the page in thread context. Waiting runs pmb887x_pgwait() on the
+ * page was mapped), or wait for the page in thread context. Other faults go on to
+ * pmb887x_progfault.S. Waiting runs pmb887x_pgwait() on the
  * same stack below the frame, with the thread's interrupt state, and then restores the frame
  * exactly: every register, the CPSR (ARM or Thumb, the mode) and the PC of the faulting
  * instruction, which runs again.
@@ -44,7 +45,7 @@ pmb887x_vectordata:
 	mrc	p15, 0, r13, c6, c0, 0		/* FAR; r13_abt is free (arm_vectors.S) */
 	sub	r13, r13, #PMB887X_PAGED_VBASE
 	cmp	r13, #PMB887X_PAGED_VSIZE
-	bhs	arm_vectordata
+	bhs	pmb887x_progdata
 	sub	lr, lr, #8
 	pg_save
 	mrc	p15, 0, r1, c6, c0, 0		/* the address */
@@ -58,7 +59,7 @@ pmb887x_vectorprefetch:
 	sub	r13, lr, #4
 	sub	r13, r13, #PMB887X_PAGED_VBASE
 	cmp	r13, #PMB887X_PAGED_VSIZE
-	bhs	arm_vectorprefetch
+	bhs	pmb887x_progprefetch
 	sub	lr, lr, #4
 	pg_save
 	ldr	r1, [r0, #(4 * REG_PC)]

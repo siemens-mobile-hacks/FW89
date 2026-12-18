@@ -205,6 +205,7 @@ cover_folder = "Image in the folder"
 none = "None"
 
 [files]
+library = "A library: programs that need it load it themselves"
 ram = "RAM"
 temporary = "Temporary"
 read_only = "Read-only"
@@ -744,6 +745,18 @@ set_brightness = "brightness"
 set_backlight = "backlight"
 set_autolock = "keypad lock"
 set_cp1251 = "tags in cp1251"
+
+[program]
+no_memory = "Not enough memory to run {name} ({n} KiB)"
+cant_read = "Can't read {name}"
+not_module = "{name} is not an FW89 program"
+library = "{name} is a library, not a program"
+not_app = "{name} is not an app"
+not_console = "{name} is not a console program"
+cant_link = "{name} can't run here: {detail}"
+cant_start = "Can't start {name}"
+ctrl_c = "Ctrl-C"
+exited = "[{name} ended: {n}]"
 
 [documents]
 encrypted = "Encrypted PDF unsupported"

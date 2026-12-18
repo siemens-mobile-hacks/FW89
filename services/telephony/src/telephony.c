@@ -203,13 +203,17 @@ static int write_default_config(const char *path) {
 static uint8_t stack[STACK_SIZE] __attribute__((aligned(8)));
 
 static pthread_t stack_tid;
+static pid_t stack_pid;
 #ifndef FW89_DEBUG
 static uintptr_t stack_sp; /* the stack thread's sp at its start, for the report */
 #endif
 
-/* exit() and _exit() of the Osmocom code come here (api/osmo_exit.h). The app's own thread, or
- * any other: the firmware goes on. */
-static _Noreturn void app_exited(int status) {
+/* exit() and _exit() come here (api/osmo_exit.h: the wrap covers the whole firmware). The
+ * Osmocom app's own thread, or any other of its task group: the firmware goes on. Other tasks
+ * (a console program, platform/program.h) exit as usual. */
+static void app_exited(int status) {
+	if (getpid() != stack_pid)
+		return;
 	printf("telephony: the app exited %d%s\n", status,
 	       pthread_equal(pthread_self(), stack_tid) ? "" : " (another thread)");
 	fflush(stdout);
@@ -238,6 +242,7 @@ static void *stack_thread(void *arg) {
 #endif
 	argv[argc] = NULL;
 	stack_tid = pthread_self(); /* before the app can exit on its configuration */
+	stack_pid = getpid();
 #ifdef FW89_DEBUG
 	{
 		int policy;
@@ -579,6 +584,7 @@ int telephony_start(void) {
 			goto out;
 		}
 	}
+	stack_pid = getpid();
 	osmo_port_set_exit_hook(app_exited);
 	memset(stack, STACK_FILL, sizeof(stack));
 	pthread_attr_init(&attr);

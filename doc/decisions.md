@@ -3806,3 +3806,27 @@ leaves `build/<image>/sdk` (headers, `exports.txt`, `sdk.json`) and builds the f
 `sdk/templates` with it. Not chosen: per-import struct versions in the import records (the
 manifest's one list is enough); a `.pkg89` with its own format (a zip keeps the inflate in the
 core, D111).
+
+*Step 3, running from RAM:* `sdk/src/program.c` reads a module whole, links it with
+`lib/elfload` against the export table into one page-aligned block for code, veneers and hot
+code, made read-only once linked (`platform/memprot.h`), and a data block. Every image's text,
+`.sdram_text`, vector page and page tables are read-only after `memprot_lock_image()`; the RAM
+boot's pager keeps its own L2 tables writable (it fills them on faults). A console program is a
+task of its own (`platform/program.h`) with a guard page under its stack (16 KiB unless
+`FW89_STACK`), stdin and stdout on pipes to the terminal, and malloc, calloc, realloc, free,
+strdup and strndup tracked per program and freed when it ends. A data abort, prefetch abort or
+undefined instruction of a program's task (in its own context, IRQs on, the scheduler unlocked)
+resumes the task at the top of its stack in an exit path that writes the reason to the terminal
+and exits with 128+signal; any other fault goes to NuttX as before. Ctrl-C sends SIGINT (a
+program's blocking call returns EINTR) and sends the task to the same exit path when it is next
+seen in its own code, or after 2 s wherever it is: that late case can leave a core lock held,
+which is the risk taken instead of a stop that never comes. A UI app from a file takes a free app
+slot, runs like a built-in one and is unloaded at the next UI tick after it closes, with its
+timers and subscriptions. Programs run at SCHED_FIFO 40, below the services, the UI and the Java
+VM (NuttX has no time slicing: a program that never waits must not starve powerd's watchdog
+lease). The stack check at context switches (NuttX patch 0008) stops a program instead of the
+phone. Osmocom's `--wrap=exit` covers the whole firmware, so its hook now acts only in the
+telephony task's own group. The S66 emulator has no card and its images no debug console, so
+its program tests come with the apps area (step 4). Not chosen: running modules in place from
+the file system (no XIP fs here); a process with its own address space (the MMU has one map,
+D16); killing a program by deleting its task (its heap blocks, pipes and locks would stay).

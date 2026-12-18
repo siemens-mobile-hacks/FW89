@@ -224,10 +224,12 @@ SECTIONS
 		__exidx_end = ABSOLUTE(.);
 	} > IMAGE
 
+	/* Page aligned at the end too: memprot_lock_image() makes these pages read-only. */
 	.pgtable (NOLOAD) : ALIGN(16384) {
 		*(.pgtable.l1)
 		*(.vecpage)
 		*(.pgtable.l2)
+		. = ALIGN(4096);
 	} > sram
 
 	.ramfunc : ALIGN(4) {
@@ -247,17 +249,25 @@ SECTIONS
 		"SRAM: no room for the boot stack")
 
 #ifndef CONFIG_FW89_RAMBOOT
-	/* Cache-line aligned at both ends: fw89_os_start() cleans and invalidates it by line. */
-	.sdram_text : ALIGN(32) {
+	/* Page aligned at both ends: memprot_lock_image() makes it read-only once fw89_os_start()
+	 * has copied it (D111); the copy cleans and invalidates it by cache line. */
+	.sdram_text : ALIGN(4096) {
 		_ssdram_text = ABSOLUTE(.);
 		SDRAM_TEXT(SDRAM_TEXT_INPUT)
-		. = ALIGN(32);
+		. = ALIGN(4096);
 		_esdram_text = ABSOLUTE(.);
 	} > sdram AT > flash
 	_lsdram_text = LOADADDR(.sdram_text);
+	_ssdram_ro = _ssdram_text;
+	_esdram_ro = _esdram_text;
 #endif
 
+	/* A RAM boot's code and constants end at the page .data starts on (memprot_lock_image()). */
+#ifdef CONFIG_FW89_RAMBOOT
+	.data : ALIGN(4096) {
+#else
 	.data : ALIGN(4) {
+#endif
 		_sdata = ABSOLUTE(.);
 		*(.data .data.*)
 		*(.gnu.linkonce.d.*)
@@ -266,6 +276,16 @@ SECTIONS
 		_edata = ABSOLUTE(.);
 	} DATA_PLACEMENT
 	_eronly = LOADADDR(.data);
+#ifdef CONFIG_FW89_RAMBOOT
+	_ssdram_ro = _stext;
+	_esdram_ro = ADDR(.data);
+#endif
+
+	/* Coarse page tables for memprot_set() (pmb887x_mmu.c); read-only but for its own writes. */
+	.pgtable_dyn (NOLOAD) : ALIGN(4096) {
+		*(.pgtable.dyn)
+		. = ALIGN(4096);
+	} > sdram
 
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	/* A virtual page is a page of the payload file and of its page CRC table (doc/ramboot.md). */

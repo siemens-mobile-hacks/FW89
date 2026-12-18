@@ -254,6 +254,19 @@ void ui_sdk_app_closed(fw89_app *app) {
 	}
 }
 
+void ui_sdk_forget_code(uintptr_t start, uintptr_t end) {
+	for (unsigned i = 0; i < SUB_MAX; i++)
+		if (subs[i].fn && (uintptr_t)subs[i].fn >= start && (uintptr_t)subs[i].fn < end)
+			memset(&subs[i], 0, sizeof(subs[i]));
+	struct fw89_timer *t = timers;
+	while (t) {
+		struct fw89_timer *next = t->next;
+		if ((uintptr_t)t->fn >= start && (uintptr_t)t->fn < end)
+			fw89_timer_stop(t);
+		t = next;
+	}
+}
+
 void fw89_status_get(struct fw89_status *out) {
 	memset(out, 0, sizeof(*out));
 	out->battery = ui_status.battery;

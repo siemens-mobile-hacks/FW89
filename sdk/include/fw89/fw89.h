@@ -18,6 +18,7 @@
 #include <fw89/java.h>
 #include <fw89/media.h>
 #include <fw89/picture.h>
+#include <fw89/program.h>
 #include <fw89/settings.h>
 #include <fw89/sms.h>
 #include <fw89/sim_menu.h>

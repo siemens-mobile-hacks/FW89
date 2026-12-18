@@ -8,6 +8,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include <fw89/program.h>
+
 #include "files.h"
 
 /* --- Reading a folder ----------------------------------------------------------------------- */
@@ -269,33 +271,53 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 	struct files_entry *e = &d->e[row];
 	if (snprintf(p, sizeof(p), "%s/%s", d->path, e->name) >= (int)sizeof(p))
 		return;
-	if (e->dir) {
+	if (e->dir)
 		files_push_folder(fw89_screen_app(s), p);
-	} else if (files_is_audio(e->name)) {
+	else
+		files_open_file(s, p);
+}
+
+void files_open_file(fw89_screen *s, const char *p) {
+	const char *name = fw89_path_name(p);
+	if (files_is_audio(name)) {
 		/* The folder becomes the queue; Now playing opens in Music and Back returns here. A file
 		 * outside the library plays alone. Music gets the path either way, to show the song before
 		 * mediad and audiod report it. */
-		char arg[sizeof(p) + 16];
+		char arg[FOP_PATH_MAX + 16];
 		int r = fw89_media_play_file(p);
 		snprintf(arg, sizeof(arg), "%s:%s", r == 0 ? "now-song" : "now-playing", p);
 		if (r >= 0)
 			fw89_app_start("music", arg);
 		else
 			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);
-	} else if (files_is_jar(e->name)) {
+	} else if (files_is_program(name) && fw89_module_kind(p) > 0) {
+		/* An FW89 program (D111): a console one runs in the terminal, an app on its own. */
+		char why[160] = "";
+		int kind = fw89_module_kind(p);
+		if (kind == FW89_MODULE_CONSOLE) {
+			char arg[FOP_PATH_MAX + 8];
+			snprintf(arg, sizeof(arg), "run:%s", p);
+			fw89_app_start("terminal", arg);
+		} else if (kind == FW89_MODULE_UI) {
+			if (fw89_app_start_file(p, NULL, why, sizeof(why)) < 0)
+				fw89_toast(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		} else {
+			fw89_toast(fw89_tr("files.library"), FW89_ICON_INFO);
+		}
+	} else if (files_is_jar(name)) {
 		/* It runs in Java, with the .jad beside it; Back from its screen returns here. */
 		if (files_jar_runs_here(p))
 			fw89_app_start("j2me", p);
 		else
 			files_ask_install(s, p);
-	} else if (files_is_document(e->name)) {
+	} else if (files_is_document(name)) {
 		fw89_app_start("documents", p);
 #if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
-	} else if (fw89_video_name(e->name) || fw89_video_probe(p)) {
+	} else if (fw89_video_name(name) || fw89_video_probe(p)) {
 		/* A video, by its extension or its first bytes; Back from the player returns here. */
 		fw89_app_start("video", p);
 #endif
-	} else if (fw89_picture_name(e->name) ||
+	} else if (fw89_picture_name(name) ||
 	           fw89_picture_probe(p, &(struct fw89_picture_info){0}) == 0) {
 		/* A picture, by its extension or its first bytes; Back from the viewer returns here. */
 		fw89_app_start("pictures", p);

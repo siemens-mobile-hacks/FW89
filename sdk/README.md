@@ -266,7 +266,9 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
 - **0.44** (packages, D111): `fw89/package.h` (the manifest macros of loadable modules,
   [guide.md](guide.md)) and `fw89/abi.h`; every public structure carries a version,
-  `FW89_STRUCT_V_<NAME>`, which the phone checks when it links a module.
+  `FW89_STRUCT_V_<NAME>`, which the phone checks when it links a module. `fw89/program.h` runs
+  modules from files: `fw89_program_start`/`_poll`/`_stop` (a console program with its stdin and
+  stdout on pipes), `fw89_app_start_file` (a UI app) and `fw89_module_kind`.
 - **0.43** adds `fw89/cell.h`: the cell monitor's data (`fw89_cell_get`) and lines
   (`fw89_cell_rows`, `fw89_cell_line`), from the GSM stack; `-ENOSYS` without a telephony build
   ([doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)).

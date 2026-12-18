@@ -203,6 +203,7 @@ cover_folder = "Картинка в папке"
 none = "Нет"
 
 [files]
+library = "Библиотека: её загружают программы, которым она нужна"
 ram = "ОЗУ"
 temporary = "Временно"
 read_only = "Только чтение"
@@ -740,6 +741,18 @@ set_brightness = "яркость"
 set_backlight = "подсветка"
 set_autolock = "автоблокировка"
 set_cp1251 = "теги в cp1251"
+
+[program]
+no_memory = "Не хватает памяти для {name} ({n} КиБ)"
+cant_read = "Не удаётся прочитать {name}"
+not_module = "{name} — не программа FW89"
+library = "{name} — библиотека, а не программа"
+not_app = "{name} — не приложение"
+not_console = "{name} — не консольная программа"
+cant_link = "{name} не может работать здесь: {detail}"
+cant_start = "Не удаётся запустить {name}"
+ctrl_c = "Ctrl-C"
+exited = "[{name} завершилась: {n}]"
 
 [documents]
 encrypted = "Зашифрованные PDF не поддерживаются"

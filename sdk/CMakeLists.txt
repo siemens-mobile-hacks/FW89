@@ -66,7 +66,10 @@ set(fw89pkg "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/fw89pkg.py")
 set(templates "${FW89_ROOT}/sdk/templates")
 set(example_outputs)
 function(fw89_sdk_example name src)
-	cmake_parse_arguments(E "" "" "LIBS" ${ARGN})
+	cmake_parse_arguments(E "" "DIR" "LIBS" ${ARGN})
+	if(NOT E_DIR)
+		set(E_DIR "${templates}")
+	endif()
 	set(lib_args)
 	set(lib_deps)
 	foreach(lib IN LISTS E_LIBS)
@@ -75,11 +78,11 @@ function(fw89_sdk_example name src)
 	endforeach()
 	add_custom_command(OUTPUT "${examples}/${name}.elf"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${examples}"
-		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Wextra -Werror -c "${templates}/${src}"
+		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Wextra -Werror -c "${E_DIR}/${src}"
 			-o "${examples}/${name}.o"
 		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${lib_args} -o "${examples}/${name}.elf"
 			"${examples}/${name}.o"
-		DEPENDS "${templates}/${src}" "${sdk_out}/include.stamp" "${sdk_out}/exports.txt"
+		DEPENDS "${E_DIR}/${src}" "${sdk_out}/include.stamp" "${sdk_out}/exports.txt"
 			"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld" ${lib_deps}
 		COMMENT "SDK example ${name}" VERBATIM)
 	set(example_outputs ${example_outputs} "${examples}/${name}.elf" PARENT_SCOPE)
@@ -88,6 +91,10 @@ fw89_sdk_example(hello console/hello.c)
 fw89_sdk_example(counter ui-app/counter.c)
 fw89_sdk_example(textutil library/textutil.c)
 fw89_sdk_example(shout package/shout.c LIBS textutil)
+# Programs of the emulator tests (test/emu/programs_test.py).
+foreach(prog fault spin huge leak)
+	fw89_sdk_example(${prog} ${prog}.c DIR "${FW89_ROOT}/test/emu/programs")
+endforeach()
 add_custom_command(OUTPUT "${examples}/shout.pkg89"
 	COMMAND ${fw89pkg} pkg -o "${examples}/shout.pkg89" --name shout --version 1.0
 		--res "motd.txt=${templates}/package/motd.txt" "${examples}/textutil.elf"
@@ -110,6 +117,7 @@ add_library(fw89_sdk_impl STATIC
 	src/picture.c
 	src/media.c
 	src/port.c
+	src/program.c
 	src/settings.c
 	src/surface.c
 	src/telephony.c
@@ -122,7 +130,7 @@ add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
-	fw89_archive fw89_lodepng fw89_picture fw89_video)
+	fw89_archive fw89_lodepng fw89_picture fw89_video fw89_elfload)
 if(FW89_TELEPHONY)
 	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SDK_MESSAGING)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_telephony_if)

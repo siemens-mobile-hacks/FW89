@@ -206,6 +206,10 @@ bool files_is_jar(const char *name) {
 	return !strcasecmp(fw89_path_ext(name), "jar");
 }
 
+bool files_is_program(const char *name) {
+	return !strcasecmp(fw89_path_ext(name), "elf");
+}
+
 bool files_jar_runs_here(const char *path) {
 	return strlen(path) <= FW89_JAVA_PATH_MAX &&
 	       strlen(fw89_path_name(path)) <= FW89_JAVA_NAME_MAX && !strchr(path, ';');
@@ -222,6 +226,8 @@ uint16_t files_icon(const char *name, bool dir) {
 		return FW89_ICON_PLAYLIST;
 	if (files_is_jar(name))
 		return FW89_ICON_CARDS;
+	if (files_is_program(name))
+		return FW89_ICON_CARET_RIGHT;
 	if (files_is_document(name))
 		return !strcasecmp(fw89_path_ext(name), "pdf") ? FW89_ICON_FILE_PDF : FW89_ICON_FILE_ZIP;
 	if (fw89_picture_name(name))
@@ -302,6 +308,33 @@ static void files_destroy(fw89_app *app) {
 	free(f);
 }
 
+#ifdef FW89_DEBUG
+/* "fw89 files open PATH": opens PATH's folder and the file in it, as Centre on it would. */
+static int files_command(fw89_app *app, int argc, char *argv[]) {
+	struct files *f = fw89_app_data(app);
+	if (argc != 2 || strcmp(argv[0], "open") || !f) {
+		printf("files: FAIL usage: open PATH\n");
+		return -1;
+	}
+	char dir[FOP_PATH_MAX];
+	snprintf(dir, sizeof(dir), "%s", argv[1]);
+	char *slash = strrchr(dir, '/');
+	if (!slash || slash == dir) {
+		printf("files: FAIL not a file path\n");
+		return -1;
+	}
+	*slash = 0;
+	files_push_folder(app, dir);
+	if (!f->front) {
+		printf("files: FAIL no folder screen\n");
+		return -1;
+	}
+	files_open_file(f->front, argv[1]);
+	printf("files: OK opened %s\n", argv[1]);
+	return 0;
+}
+#endif
+
 const struct fw89_app_def fw89_app_files = {
         .id = "files",
         .name = "files.name",
@@ -310,4 +343,7 @@ const struct fw89_app_def fw89_app_files = {
         .create = files_create,
         .resume = files_resume,
         .destroy = files_destroy,
+#ifdef FW89_DEBUG
+        .command = files_command,
+#endif
 };
