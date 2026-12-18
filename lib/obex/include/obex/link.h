@@ -5,6 +5,10 @@
  * frames, and back. Raw OBEX ends with the escape "+++" between two seconds of silence (one each
  * side); BFB with an AT^SBFB=0 frame.
  *
+ * AT+IPR=<baud> and BFB's speed frame switch the port's speed after their answer, as the stock
+ * does. The start speed comes back when the escape or AT^SBFB=0 ends OBEX mode, when AT^SQWE=0
+ * changes the mode, when the cable goes and when nothing valid arrives at a new speed.
+ *
  * In AT mode the link also keeps the console's line: it echoes what is typed (printable ASCII,
  * while ATE1) and hands every line that is not an AT command to its caller, so the debug console
  * and a PC tool share the port. Backspace and DEL erase a character, Ctrl-C drops the line, the up
@@ -36,6 +40,8 @@ struct obex_link_ops {
 	void (*write)(void *ctx, const uint8_t *p, size_t n);
 	/* On entering (1) and leaving (0) OBEX mode: the port carries binary data in between. */
 	void (*data_mode)(void *ctx, int on);
+	/* The port to baud, once what was written before has left it at the old speed. */
+	void (*speed)(void *ctx, uint32_t baud);
 };
 
 /* What AT+CGMI, AT+CGMM, AT+CGMR and AT+CGSN answer; serial NULL answers ERROR. */
@@ -53,7 +59,14 @@ struct obex_link_config {
 	uint32_t guard_ms;  /* the silence around "+++" */
 	uint32_t stall_ms;  /* a packet that stops arriving for this long is dropped */
 	uint32_t ack_ms;    /* BFB: a packet not acknowledged in this time is sent again */
-	uint32_t baud;      /* the port's speed, the only one a BFB speed frame is granted */
+	uint32_t baud;      /* the port's speed at start, which every fallback returns to */
+	/* The fixed speeds AT+IPR and the BFB speed frame grant, ascending (doc/hw/usart-speed.md);
+	   none: only baud. */
+	const uint32_t *speeds;
+	size_t nspeeds;
+	/* After a switch, a valid AT line, OBEX request or BFB frame must come within this time, or
+	   the port falls back to baud. */
+	uint32_t confirm_ms;
 };
 
 struct obex_link {
@@ -69,6 +82,11 @@ struct obex_link {
 	char prev[OBEX_LINE_MAX + 1];
 	int echo, quiet, verbose, sqwe;
 	uint32_t at_count; /* AT command lines answered so far */
+	/* Speed: the port's now, AT+IPR's value (0 at the start speed) and, after a switch, when it
+	   happened while nothing valid came at the new speed yet. */
+	uint32_t speed, ipr, switched_at;
+	int unconfirmed;
+	uint32_t pending; /* the speed the line being answered switches to after its answer, or 0 */
 	/* OBEX */
 	uint8_t *rx, *rsp, *tx;
 	size_t rx_cap, rsp_cap, tx_cap;
@@ -101,8 +119,12 @@ size_t obex_link_input(struct obex_link *l, const uint8_t *p, size_t n, uint32_t
    and the answer go out; else 0. */
 int obex_link_at_coming(const struct obex_link *l, const uint8_t *p, size_t n);
 
-/* Nothing came in until now_ms: completes an escape, drops a stalled packet, resends a BFB packet.
-   Returns the ms until it wants to be called again, or -1 for not before the next input. */
+/* Nothing came in until now_ms: completes an escape, drops a stalled packet, resends a BFB packet,
+   falls back from a speed nothing valid came at. Returns the ms until it wants to be called
+   again, or -1 for not before the next input. */
 int obex_link_poll(struct obex_link *l, uint32_t now_ms);
+
+/* The cable went away: the session ends, the port goes back to AT mode at its start speed. */
+void obex_link_unplugged(struct obex_link *l);
 
 #endif

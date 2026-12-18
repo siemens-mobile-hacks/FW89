@@ -51,6 +51,7 @@ Step-by-step, where order matters.
 | `dsp-aac-el71.md` (where the stock firmware decodes AAC, and its ADIF files) | AAC on the DSP |
 | `audio-scripts.md` (the stock audio routing scripts and their interpreter) | S-audio-scripts |
 | `interrupts.md`, `timers.md`, `usart.md` | T2.1 |
+| `usart-speed.md` (`AT+IPR` and the port's speed on the stock firmware) | fw89-obex-speed (D126) |
 | `nor-flash.md` | T3.1 |
 | `display.md` | T3.2 |
 | `w2182.md` (the S75's W2182: power, host bus, GPIO set-up) | T3.2c |

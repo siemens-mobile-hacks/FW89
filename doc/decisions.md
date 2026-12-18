@@ -2033,7 +2033,8 @@ and write FW89's files; sieobex is the test client against FW89 and the stock.* 
 measured stock behaviour: [obex.md](obex.md).
 
 - **Transport: the data cable's serial port only.** Bluetooth and IrDA are not covered (no
-  drivers).
+  drivers). *Amended by D126:* at 115200 from the start, and faster for a session through
+  `AT+IPR`.
 - **The protocol is the stock's,** measured on EL71v45 and S75v40 in the emulator: AT, then
   `AT^SQWE=3` into raw OBEX with the FlexMem target, the guarded `+++` back; the folder listing,
   capacity query, move/copy and response codes as the stock answers them. `AT^SBFB=1` gives BFB
@@ -4399,3 +4400,45 @@ automatically"; nothing about it changes.
   (golden `cut-format-done`), and after a reset /cache mounted formatted with no question. FW89's
   own /data with its format cut was checked the same way on the EL71 (asked at boot, Format, 28
   records after a reset).
+
+## D126. The cable's port takes the stock's speed change, and always finds its way back to 115200
+
+*Owner, 2026-12-18: OBEX over the cable faster than 115200, negotiated when a connection opens;
+the stock's mechanism with its answers and timing; only speeds the USART makes within tolerance;
+back to 115200 when the session ends, on a cable change and when nothing valid arrives a few
+seconds after a switch; both families (D117). Branch fw89-obex-speed.* Extends D71's transport,
+which ran at 115200 only. Stock facts: [hw/usart-speed.md](hw/usart-speed.md); FW89's behaviour and dividers:
+[obex.md](obex.md#speed).
+
+**Decision:**
+- **`AT+IPR` as on the stock**, with the stock's family list: NewSGold up to 921600, SGOLD up to
+  460800, without any speed whose divider error at FW89's clock is over 1 % (none is: at most
+  0.10 %, at 921600). The answer goes out at the old speed, and the port switches once it has
+  drained (40 ms). `AT+IPR?` reports the speed, 0 for the start speed. `ATZ` and `AT&F` keep it.
+- **The BFB speed frame** (BFB mode exists only on FW89: on the stock `AT^SBFB=1` is BFC) is
+  accepted for the same speeds. node-sie-serial's codes 230000 and 460000 ask for 230400 and
+  460800. The acknowledgement repeats the request, which is the form node-sie-serial checks.
+- **Back to 115200** whenever the stock goes back to autobauding: on the `+++` escape, on
+  `AT^SQWE=0` from mode 2, on a cable change (`^SQWE: 2` as on the stock; the SGOLD2 images poll
+  the accessory lines every 0.5 s while away from 115200), on a restart, on `AT+IPR=0`, and on
+  `at^sbfb=0`. Also, where the stock has no way back: **when input makes no sense within 3 s**.
+  This applies right after the switch and again whenever input comes after a quiet spell. A
+  quiet port keeps its speed, so an idle session isn't cut. "Sense" is an AT line, a printable
+  console line, a BFB frame, or an OBEX request the server neither calls bad (C0) nor leaves
+  unimplemented (D1). So a PC tool that crashed and starts over at 115200, or a terminal opened
+  at the wrong speed, gets the console back without a cable change.
+- **Not stored:** a restart always starts at 115200, as on the stock.
+
+**Why:** with the 3 s rule the debug console is never stranded, even on the SGOLD images, which
+can't see the cable yet ([sgold-parity.md](sgold-parity.md) P12). Matching the stock's answers
+means the PC tools written for the stock phones negotiate with FW89 unchanged. sieobex
+(branch speed-negotiation) uses `AT+IPR` on stock SGOLD and NewSGold phones too, and on FW89 it
+can step down after a failure because FW89 comes back.
+
+**Implementation:** lib/obex's link (the commands, the switch after the answer, the 3 s rule,
+`obex_link_unplugged()`), obexd (the list by chip, termios, the cable poll),
+pmb887x_serial.c (TCGETS/TCSETS with the speed, drained first, refused beyond 2 %),
+`hal_usart0_set_baud()`. Tests: test/host/lib/test_obex.c (`test_link_speed`),
+test/emu/obex_speed_test.py on the EL71 and S66 (`emu_test obex-speed`). The emulator ignores the
+host side's speed, so a wrong speed is tested on the host only
+([emu-gaps/2026-12-18-host-serial-speed-not-modelled.md](emu-gaps/2026-12-18-host-serial-speed-not-modelled.md)).

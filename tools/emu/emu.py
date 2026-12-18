@@ -272,7 +272,9 @@ def ensure_esn(base, device):
 
 # --- serial bridge -------------------------------------------------------------------------------
 # QEMU connects to serial.sock as a client. The bridge logs everything it receives to serial.log
-# and forwards whatever clients of serial-in.sock send to the phone. serial.pty links to a
+# and forwards whatever clients of serial-in.sock send to the phone. Clients of serial-io.sock
+# get the phone's output as well: a socket for tools that set DTR, which a pty refuses (sieobex's
+# unix:// ports). serial.pty links to a
 # pseudo-terminal that works like a USB-serial adapter: what the phone sends can be read from
 # it, and what is written to it goes to the phone. The bsp's boot.sh uses it (-d serial.pty).
 # Nobody has to read it: when its buffer is full, unread output is dropped there (serial.log
@@ -281,7 +283,8 @@ def ensure_esn(base, device):
 def bridge(name):
     d = rundir(name)
     qemu_path, in_path, pty_link = d / 'serial.sock', d / 'serial-in.sock', d / 'serial.pty'
-    for p in (qemu_path, in_path, pty_link):
+    io_path = d / 'serial-io.sock'
+    for p in (qemu_path, in_path, pty_link, io_path):
         p.unlink(missing_ok=True)
     master, slave = pty.openpty()
     tty.setraw(slave)
@@ -293,6 +296,10 @@ def bridge(name):
     inp = socket.socket(socket.AF_UNIX)
     inp.bind(str(in_path))
     inp.listen(4)
+    io = socket.socket(socket.AF_UNIX)
+    io.bind(str(io_path))
+    io.listen(4)
+    io_clients = []
     conn, _ = srv.accept()
     lock = threading.Lock()
 
@@ -304,10 +311,19 @@ def bridge(name):
                 with lock:
                     conn.sendall(chunk)
 
-    def accept_inputs():
+    def accept_inputs(server, listening):
         while True:
-            c, _ = inp.accept()
+            c, _ = server.accept()
+            if listening:
+                io_clients.append(c)
             threading.Thread(target=forward_client, args=(c,), daemon=True).start()
+
+    def to_io(chunk):
+        for c in list(io_clients):
+            try:
+                c.sendall(chunk)
+            except OSError:
+                io_clients.remove(c)
 
     def forward_pty():
         while True:
@@ -336,13 +352,15 @@ def bridge(name):
             fcntl.ioctl(slave, termios.TIOCNXCL)
             time.sleep(0.5)
 
-    threading.Thread(target=accept_inputs, daemon=True).start()
+    threading.Thread(target=accept_inputs, args=(inp, False), daemon=True).start()
+    threading.Thread(target=accept_inputs, args=(io, True), daemon=True).start()
     threading.Thread(target=forward_pty, daemon=True).start()
     threading.Thread(target=clear_exclusive, daemon=True).start()
     with open(d / 'serial.log', 'ab', buffering=0) as log:
         while chunk := conn.recv(65536):
             log.write(chunk)
             to_pty(chunk)
+            to_io(chunk)
 
 
 def start_bridge(name):

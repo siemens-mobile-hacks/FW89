@@ -918,6 +918,22 @@ static void port_mode(void *ctx, int on) {
 	data_mode = on;
 }
 
+/* The speed the link last switched the port to (0: none since reset) and how much had been
+   written to the port by then. */
+static uint32_t port_baud;
+static size_t port_len_at_switch;
+
+static void port_speed(void *ctx, uint32_t baud) {
+	(void)ctx;
+	port_baud = baud;
+	port_len_at_switch = port_len;
+}
+
+/* What the stock NewSGold firmware lists for AT+IPR=?, without the 0 (doc/hw/usart-speed.md). */
+static const uint32_t speeds[] = {1200,   2400,   4800,   9600,   19200,  38400,
+                                  57600,  115200, 200000, 230400, 400000, 460800,
+                                  526600, 614400, 737300, 812500, 921600};
+
 static const char *feed(struct obex_link *l, const void *p, size_t n, uint32_t now) {
 	static char got[OBEX_LINE_MAX + 1];
 	const char *line;
@@ -950,10 +966,13 @@ static void link_init(struct obex_link *l, struct obex_server *s) {
 	struct obex_link_config lc = {
 	        .ident = {"SIEMENS", "EL71", "FW89", NULL},
 	        .server = s,
-	        .ops = {.write = port_write, .data_mode = port_mode},
+	        .ops = {.write = port_write, .data_mode = port_mode, .speed = port_speed},
 	        .baud = 115200,
+	        .speeds = speeds,
+	        .nspeeds = sizeof(speeds) / sizeof(speeds[0]),
 	};
 	obex_server_init(s, &cfg);
+	port_baud = 0;
 	CHECK_INT(obex_link_init(l, &lc), 0);
 	port_len = 0;
 	data_mode = 0;
@@ -1174,10 +1193,14 @@ static void test_link_bfb(void) {
 	/* The hello and the speed frames of siefs and SiMoCo. */
 	feed(&l, "\x02\x01\x03\x14", 4, t);
 	CHECK(port_is("\x02\x02\x00\x14\xAA"));
+	/* The speed it runs at: acknowledged with the request repeated, as node-sie-serial checks. */
 	feed(&l, "\x01\x0A\x0B\xC0" "115200" "\x0D\xD2\x2B", 13, t);
-	CHECK(port_is("\x01\x01\x00\xCC"));
-	feed(&l, "\x01\x09\x08\xC0" "19200" "\xCE\x4D\xCF", 12, t);
+	CHECK(port_is("\x01\x0A\x0B\xCC" "115200" "\x0D\xD2\x2B"));
+	CHECK_INT(port_baud, 0);
+	/* A speed nobody offers: refused. */
+	feed(&l, "\x01\x07\x06\xC0" "300" "\x01\x02\x03", 10, t);
 	CHECK(port_is("\x01\x01\x00\xCF"));
+	CHECK_INT(port_baud, 0);
 	/* CONNECT in a data packet: acknowledged, answered in a packet of its own. */
 	connect_flexmem(0x0806);
 	n = bfb_encode_packet(BFB_PACKET_FIRST, 0, req, req_len, wire, sizeof(wire));
@@ -1221,6 +1244,171 @@ static void test_link_bfb(void) {
 	CHECK_INT(l.mode, OBEX_LINK_AT);
 	feeds(&l, "AT\r", t);
 	CHECK(port_is("AT\r\r\nOK\r\n"));
+	obex_link_free(&l);
+	obex_server_free(&s);
+}
+
+#define IPR_LIST                                                                              \
+	"+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600," \
+	"614400,737300,812500,921600)"
+
+/* AT+IPR and the BFB speed frame as the stock answers them (doc/hw/usart-speed.md), and every way
+   back to the start speed. */
+static void test_link_speed(void) {
+	struct obex_server s;
+	struct obex_link l;
+	uint32_t t = 1000;
+	size_t off = 0, len;
+	uint8_t c;
+
+	link_init(&l, &s);
+	feeds(&l, "AT+IPR=?\r", t);
+	CHECK(port_is("AT+IPR=?\r\r\n" IPR_LIST "\r\n\r\nOK\r\n"));
+	feeds(&l, "AT+IPR?\r", t);
+	CHECK(port_is("AT+IPR?\r\r\n+IPR: 0\r\n\r\nOK\r\n"));
+	/* Refused or empty: nothing changes. */
+	feeds(&l, "AT+IPR=12345\r", t);
+	CHECK(port_is("AT+IPR=12345\r\r\nERROR\r\n"));
+	feeds(&l, "AT+IPR=1000000\r", t);
+	CHECK(port_is("AT+IPR=1000000\r\r\nERROR\r\n"));
+	feeds(&l, "AT+IPR=99999999999\r", t);
+	CHECK(port_is("AT+IPR=99999999999\r\r\nERROR\r\n"));
+	feeds(&l, "AT+IPR=\r", t);
+	CHECK(port_is("AT+IPR=\r\r\nOK\r\n"));
+	feeds(&l, "AT+IPR=460800;+FOO\r", t);
+	CHECK(port_is("AT+IPR=460800;+FOO\r\r\nERROR\r\n"));
+	CHECK_INT(port_baud, 0);
+	feeds(&l, "AT+IPR?\r", t);
+	CHECK(port_is("AT+IPR?\r\r\n+IPR: 0\r\n\r\nOK\r\n"));
+
+	/* The answer leaves at the old speed, then the port switches; a line at the new speed
+	   confirms it. */
+	feeds(&l, "AT+IPR=460800\r", t);
+	CHECK_INT(port_len_at_switch, strlen("AT+IPR=460800\r\r\nOK\r\n"));
+	CHECK(port_is("AT+IPR=460800\r\r\nOK\r\n"));
+	CHECK_INT(port_baud, 460800);
+	CHECK_INT(obex_link_poll(&l, t + 100), 2900);
+	feeds(&l, "AT+IPR?\r", t + 200);
+	CHECK(port_is("AT+IPR?\r\r\n+IPR: 460800\r\n\r\nOK\r\n"));
+	CHECK_INT(obex_link_poll(&l, t + 5000), -1);
+	CHECK_INT(port_baud, 460800);
+	/* ATZ and AT&F keep it, as on the stock. */
+	feeds(&l, "ATZ\r", t);
+	feeds(&l, "AT&F\r", t);
+	port_len = 0;
+	feeds(&l, "AT+IPR?\r", t);
+	CHECK(port_is("AT+IPR?\r\r\n+IPR: 460800\r\n\r\nOK\r\n"));
+	/* AT+IPR=0: the start speed. */
+	feeds(&l, "AT+IPR=0\r", t);
+	CHECK_INT(port_baud, 115200);
+	port_len = 0;
+
+	/* Nothing valid within confirm_ms at the new speed: back, AT+IPR? 0. */
+	t = 10000;
+	feeds(&l, "AT+IPR=921600\r", t);
+	CHECK_INT(port_baud, 921600);
+	feeds(&l, "\x80\xF3\x11\r", t + 10);
+	CHECK_INT(obex_link_poll(&l, t + 2999), 1);
+	CHECK_INT(port_baud, 921600);
+	obex_link_poll(&l, t + 3000);
+	CHECK_INT(port_baud, 115200);
+	port_len = 0;
+	feeds(&l, "AT+IPR?\r", t + 3100);
+	CHECK(port_is("AT+IPR?\r\r\n+IPR: 0\r\n\r\nOK\r\n"));
+
+	/* AT^SQWE=0 resets the speed when it changes the mode (2 after start), not from 0. */
+	feeds(&l, "AT+IPR=230400\r", t);
+	feeds(&l, "AT^SQWE=0\r", t);
+	CHECK_INT(port_baud, 115200);
+	port_len = 0;
+	feeds(&l, "AT+IPR?\r", t);
+	CHECK(port_is("AT+IPR?\r\r\n+IPR: 0\r\n\r\nOK\r\n"));
+	feeds(&l, "AT+IPR=230400\r", t);
+	feeds(&l, "AT^SQWE=0\r", t);
+	CHECK_INT(port_baud, 230400);
+
+	/* An OBEX session at the new speed; the escape ends it at the start speed and AT^SQWE? 0. */
+	feeds(&l, "AT^SQWE=3\r", t);
+	CHECK_INT(l.mode, OBEX_LINK_RAW);
+	CHECK_INT(port_baud, 230400);
+	connect_flexmem(0x4006);
+	feed(&l, req, req_len, t += 10);
+	port_len = 0;
+	feeds(&l, "+++", t += 1500);
+	obex_link_poll(&l, t += 1000);
+	CHECK_INT(l.mode, OBEX_LINK_AT);
+	CHECK_INT(port_baud, 115200);
+	feeds(&l, "AT^SQWE?\r", t);
+	CHECK(port_is("AT^SQWE?\r\r\n^SQWE: 0\r\n\r\nOK\r\n"));
+
+	/* Switched and into OBEX in one line: only a request the server takes confirms the speed. */
+	feeds(&l, "AT+IPR=460800;^SQWE=3\r", t);
+	CHECK_INT(l.mode, OBEX_LINK_RAW);
+	CHECK_INT(port_baud, 460800);
+	port_len = 0;
+	feed(&l, "\x04\x00\x03", 3, t + 10);
+	CHECK(port_packet(&off, &c, &len) && c == OBEX_RSP_NOT_IMPLEMENTED);
+	obex_link_poll(&l, t + 3000);
+	CHECK_INT(port_baud, 115200);
+	feeds(&l, "AT+IPR=460800;^SQWE=3\r", t += 4000);
+	port_len = 0;
+	connect_flexmem(0x4006);
+	feed(&l, req, req_len, t + 10);
+	CHECK_INT(obex_link_poll(&l, t + 3000), -1);
+	CHECK_INT(port_baud, 460800);
+
+	/* The cable goes: AT mode at the start speed, mode 2 as after start. */
+	obex_link_unplugged(&l);
+	CHECK_INT(l.mode, OBEX_LINK_AT);
+	CHECK_INT(port_baud, 115200);
+	port_len = 0;
+	feeds(&l, "AT^SQWE?;+IPR?\r", t);
+	CHECK(port_is("AT^SQWE?;+IPR?\r\r\n^SQWE: 2\r\n\r\n+IPR: 0\r\n\r\nOK\r\n"));
+
+	/* Later in a session: a quiet port and a refused request keep the speed; noise from a client
+	   that starts over at another speed brings the start speed back within confirm_ms. */
+	feeds(&l, "AT^SQWE=0;+IPR=460800;^SQWE=3\r", t);
+	connect_flexmem(0x4006);
+	feed(&l, req, req_len, t + 10);
+	CHECK_INT(obex_link_poll(&l, t + 60000), -1);
+	port_len = 0;
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("nosuch.bin");
+	finish();
+	feed(&l, req, req_len, t += 60000);
+	off = 0;
+	CHECK(port_packet(&off, &c, &len) && c == OBEX_RSP_NOT_FOUND);
+	CHECK_INT(obex_link_poll(&l, t + 5000), -1);
+	CHECK_INT(port_baud, 460800);
+	feed(&l, "\xF8\x00\x80\xF8\x78", 5, t += 10000);
+	CHECK_INT(obex_link_poll(&l, t + 2999), 1);
+	CHECK_INT(port_baud, 460800);
+	obex_link_poll(&l, t + 3000);
+	CHECK_INT(port_baud, 115200);
+	obex_link_unplugged(&l);
+
+	/* BFB: node-sie-serial's codes for 460800 and 230400, acknowledged at the old speed, then
+	   switched; a ping confirms; AT^SBFB=0 goes back. */
+	feeds(&l, "AT^SBFB=1\r", t);
+	port_len = 0;
+	feed(&l, "\x01\x0A\x0B\xC0" "460000" "\x01\x02\x03", 13, t);
+	CHECK_INT(port_len_at_switch, 13);
+	CHECK(port_is("\x01\x0A\x0B\xCC" "460000" "\x01\x02\x03"));
+	CHECK_INT(port_baud, 460800);
+	feed(&l, "\x02\x01\x03\x14", 4, t + 75);
+	CHECK(port_is("\x02\x02\x00\x14\xAA"));
+	CHECK_INT(obex_link_poll(&l, t + 4000), -1);
+	CHECK_INT(port_baud, 460800);
+	feed(&l, "\x01\x0A\x0B\xC0" "230000" "\x01\x02\x03", 13, t);
+	CHECK_INT(port_baud, 230400);
+	obex_link_poll(&l, t + 3000);
+	CHECK_INT(port_baud, 115200);
+	feed(&l, "\x01\x0A\x0B\xC0" "230000" "\x01\x02\x03", 13, t += 4000);
+	port_len = 0;
+	feed(&l, "\x06\x0A\x0C" "at^sbfb=0\r", 13, t);
+	CHECK(port_is("\x06\x06\x00\r\nOK\r\n"));
+	CHECK_INT(l.mode, OBEX_LINK_AT);
+	CHECK_INT(port_baud, 115200);
 	obex_link_free(&l);
 	obex_server_free(&s);
 }
@@ -1296,6 +1484,7 @@ int main(int argc, char **argv) {
 	test_link_at();
 	test_link_raw();
 	test_link_bfb();
+	test_link_speed();
 	test_link_fuzz();
 	return check_result("test_obex");
 }

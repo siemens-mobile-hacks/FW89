@@ -24,21 +24,47 @@ void hal_usart0_autobaud_off(void) {
 	                          USART_WHBABSTAT_CLRDETWAIT;
 }
 
-void hal_usart0_init(uint32_t baud) {
+/* BG and FDV for baud: the whole part of the divider in BG, the rest in FDV's 1/512 steps.
+ * Returns the rate they give. */
+static uint32_t dividers(uint32_t baud, uint32_t *bg, uint32_t *fdv) {
 	uint32_t max_baud = hal_clock_fpi1_hz() / 16;
-	uint32_t divider = max_baud / baud;
-	uint32_t fdv;
+	uint32_t divider = baud ? max_baud / baud : BG_MAX;
+	uint32_t f;
 
 	if (divider > BG_MAX)
 		divider = BG_MAX;
 	if (divider == 0)
 		divider = 1;
-	fdv = (uint32_t)(((uint64_t)baud * divider * FDV_SCALE + max_baud / 2) / max_baud);
+	f = (uint32_t)(((uint64_t)baud * divider * FDV_SCALE + max_baud / 2) / max_baud);
+	if (f >= FDV_SCALE || f == 0)
+		f = FDV_SCALE;
+	*bg = divider - 1;
+	*fdv = f == FDV_SCALE ? 0 : f;
+	return (uint32_t)((uint64_t)max_baud * f / FDV_SCALE / divider);
+}
 
+uint32_t hal_usart0_rate(uint32_t baud) {
+	uint32_t bg, fdv;
+
+	return dividers(baud, &bg, &fdv);
+}
+
+void hal_usart0_set_baud(uint32_t baud) {
+	uint32_t bg, fdv;
+
+	dividers(baud, &bg, &fdv);
+	USART_BG(USART0) = bg;
+	USART_FDV(USART0) = fdv;
+}
+
+void hal_usart0_init(uint32_t baud) {
+	uint32_t bg, fdv;
+
+	dividers(baud, &bg, &fdv);
 	USART_CLC(USART0) = 1 << MOD_CLC_RMC_SHIFT;
 	hal_usart0_autobaud_off();
-	USART_BG(USART0) = divider - 1;
-	USART_FDV(USART0) = fdv >= FDV_SCALE ? 0 : fdv;
+	USART_BG(USART0) = bg;
+	USART_FDV(USART0) = fdv;
 	USART_CON(USART0) = USART_CON_M_ASYNC_8BIT | USART_CON_STP_ONE | USART_CON_REN | USART_CON_FDE |
 	                    USART_CON_CON_R;
 	USART_WHBCON(USART0) = USART_WHBCON_SETREN;

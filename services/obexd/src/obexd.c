@@ -22,6 +22,8 @@
 #include <obex/link.h>
 #include <obex/packet.h>
 #include <obex/server.h>
+#include <platform/accessory.h>
+#include <platform/board.h>
 #include <platform/console.h>
 
 #include <obexd/obexd.h>
@@ -29,8 +31,19 @@
 #define PORT "/dev/ttyS0"
 /* After the last AT command the log stays muted this long: a PC tool's dialogue goes on. */
 #define AT_QUIET_MS 10000
+/* The stock switches about 44 ms after its answer to AT+IPR has left (doc/hw/usart-speed.md). */
+#define SWITCH_DELAY_MS 40
+/* At a speed other than the start one, how often the cable is looked for. */
+#define CABLE_POLL_MS 500
 /* The debug command thread measured 7.8 KiB at its peak serving OBEX (test/emu/obex_test.py). */
 #define THREAD_STACK 16384
+
+/* AT+IPR=?'s lists on the stock firmware, without the 0 (doc/hw/usart-speed.md). */
+static const uint32_t stock_speeds_sgold2[] = {1200,   2400,   4800,   9600,   19200,  38400,
+                                               57600,  115200, 200000, 230400, 400000, 460800,
+                                               526600, 614400, 737300, 812500, 921600};
+static const uint32_t stock_speeds_sgold[] = {1200,  2400,   4800,   9600,   19200,  38400, 57600,
+                                              115200, 200000, 230400, 400000, 460800};
 
 static const struct obex_root roots[] = {
         {"Data", "/data", "W", ""},
@@ -61,6 +74,10 @@ static struct {
 	char line[OBEX_LINE_MAX + 1];
 	uint8_t buf[256]; /* read from the port, from off to len not yet given to the link */
 	size_t off, len;
+	uint32_t speeds[sizeof(stock_speeds_sgold2) / sizeof(stock_speeds_sgold2[0])];
+	size_t nspeeds;
+	uint32_t cable_ms;
+	int cable_gone;
 } g = {.fd = -1};
 
 static uint32_t now_ms(void) {
@@ -195,6 +212,63 @@ static void port_data_mode(void *ctx, int on) {
 	tcsetattr(g.fd, TCSADRAIN, on ? &g.raw : &g.cooked);
 }
 
+/* After the answer: the port to the new speed once it has left, as the stock does. The termios
+   of both modes carry it, so a later mode change keeps it. */
+static void port_speed(void *ctx, uint32_t baud) {
+	(void)ctx;
+	flush_cr();
+	tcdrain(g.fd);
+	usleep(SWITCH_DELAY_MS * 1000);
+	cfsetspeed(&g.cooked, baud);
+	cfsetspeed(&g.raw, baud);
+	tcsetattr(g.fd, TCSANOW, g.link.mode == OBEX_LINK_AT ? &g.cooked : &g.raw);
+}
+
+/* The stock family's speeds that the UART makes within 1 % at this clock. */
+static void pick_speeds(void) {
+	struct platform_board_device dev;
+	const uint32_t *list = stock_speeds_sgold2;
+	size_t n = sizeof(stock_speeds_sgold2) / sizeof(stock_speeds_sgold2[0]);
+
+	platform_board_device(&dev);
+	if (dev.chip && !strcmp(dev.chip, "PMB8875")) {
+		list = stock_speeds_sgold;
+		n = sizeof(stock_speeds_sgold) / sizeof(stock_speeds_sgold[0]);
+	}
+	g.nspeeds = 0;
+	for (size_t i = 0; i < n; i++) {
+		uint32_t rate = platform_console_rate(list[i]);
+		if (rate >= list[i] - list[i] / 100 && rate <= list[i] + list[i] / 100)
+			g.speeds[g.nspeeds++] = list[i];
+	}
+}
+
+/* Away from the start speed: two readings in a row without a cable end the session (D126). The
+   SGOLD images read no accessory lines yet (sgold-parity.md P12); there the link's own rule, input
+   that makes no sense at the speed, is the way back. */
+static int check_cable(uint32_t now) {
+#ifdef FW89_SGOLD_FULL
+	(void)now;
+	return -1;
+#else
+	if (g.link.speed == g.link.cfg.baud) {
+		g.cable_gone = 0;
+		return -1;
+	}
+	if (now - g.cable_ms >= CABLE_POLL_MS) {
+		g.cable_ms = now;
+		if (accessory_detect() != ACCESSORY_NONE)
+			g.cable_gone = 0;
+		else if (++g.cable_gone >= 2) {
+			g.cable_gone = 0;
+			obex_link_unplugged(&g.link);
+			return -1;
+		}
+	}
+	return (int)(CABLE_POLL_MS - (now - g.cable_ms));
+#endif
+}
+
 static void set_mute(int on) {
 	if (on != g.muted) {
 		g.muted = on;
@@ -252,6 +326,7 @@ int obexd_init(const char *board) {
 		g.model[i] = (char)(board[i] >= 'a' && board[i] <= 'z' ? board[i] - 'a' + 'A' : board[i]);
 	g.model[i] = 0;
 
+	pick_speeds();
 	scfg = (struct obex_server_config){
 	        .roots = roots,
 	        .nroots = sizeof(roots) / sizeof(roots[0]),
@@ -264,8 +339,10 @@ int obexd_init(const char *board) {
 	lcfg = (struct obex_link_config){
 	        .ident = {"SIEMENS", g.model, "FW89", NULL},
 	        .server = &g.server,
-	        .ops = {.write = port_write, .data_mode = port_data_mode},
-	        .baud = 115200,
+	        .ops = {.write = port_write, .data_mode = port_data_mode, .speed = port_speed},
+	        .baud = cfgetospeed(&t) ? (uint32_t)cfgetospeed(&t) : 115200,
+	        .speeds = g.speeds,
+	        .nspeeds = g.nspeeds,
 	};
 	if (obex_link_init(&g.link, &lcfg) < 0) {
 		obex_server_free(&g.server);
@@ -308,6 +385,10 @@ static int serve(int timeout_ms) {
 		}
 		now = now_ms();
 		wait = obex_link_poll(&g.link, now);
+		{
+			int cable = check_cable(now);
+			wait = cable >= 0 && (wait < 0 || cable < wait) ? cable : wait;
+		}
 		update_mute(now);
 		if (g.muted && g.link.mode == OBEX_LINK_AT) {
 			int left = (int)(AT_QUIET_MS - (now - g.last_at_ms));
