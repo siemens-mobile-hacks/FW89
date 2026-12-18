@@ -680,6 +680,14 @@ static int stock_mount(void) {
 #ifdef STOCK_WRITE
 	allow_writes(map, true);
 	read_only = !stock_geometry();
+#ifdef CONFIG_FW89_RAMBOOT
+	/* A RAM boot writes the stock volumes only on the S66 and S65 it was qualified on; anywhere
+	   else nothing of the flash (the SL65's RAM kit, D117). */
+	if (!read_only && !fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65)) {
+		read_only = true;
+		syslog(LOG_INFO, "sgold: RAM boot, stock volumes read-only on this phone\n");
+	}
+#endif
 	if (read_only)
 		allow_writes(map, false);
 	if (read_only && s66) {

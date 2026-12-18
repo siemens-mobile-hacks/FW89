@@ -200,8 +200,11 @@ static void ks_refresh(bool start) {
 	uint32_t end = gfx_now(), draw = end - ks.start;
 	uint32_t handle = ks.handled - ks.in, wait = ks.start - ks.handled;
 	uint32_t render = draw > ks.flush ? draw - ks.flush : 0;
-	struct cpu_clocks c;
+	struct cpu_clocks c = {0};
+#ifndef FW89_RAMBOOT
+	/* A RAM image has no governor (platform/cpu/cpu.c) and keeps the cable's clock: cpu 0. */
 	cpu_clocks(&c);
+#endif
 #define MS(us) (unsigned long)((us) / 1000), (unsigned long)((us) / 100 % 10)
 	printf("ui-stats: key %s handle %lu.%lu wait %lu.%lu render %lu.%lu flush %lu.%lu "
 	       "total %lu.%lu ms px %lu areas %u cpu %lu MHz\n",
