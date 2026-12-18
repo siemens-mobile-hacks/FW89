@@ -411,12 +411,36 @@ bool hal_sk65_read(uint8_t events[16]) {
 }
 #endif
 
+/* The charger's registers only (doc/hw/sgold-s66-charging.md): reads of the identification, the
+ * interrupt status and masks and CHARGE_CONTROL; writes of the stock's masks and of CHARGE_CONTROL
+ * with the bits the stock's PASIC_SetChargeCurrent writes (0, 1, 2, 4, 5, 7), bit 3 never set. */
+#define IRQ_MASK_1        0x03
+#define IRQ_MASK_2        0x04
+#define CHARGE_CONTROL    0x10
+#define CHARGE_BITS       0xB7u
+
+static bool charger_reg(uint8_t reg, uint8_t value, bool read) {
+	if (read)
+		return reg <= IRQ_MASK_2 || reg == CHARGE_CONTROL;
+	return (reg == IRQ_MASK_1 && value == 0x0a) || (reg == IRQ_MASK_2 && value == 0x40) ||
+	       (reg == CHARGE_CONTROL && !(value & ~CHARGE_BITS));
+}
+
+bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read) {
+	if (!charger_reg(reg, *value, read))
+		return false;
+	acquire();
+	bool ok = s66_transfer(reg, value, read);
+	release();
+	return ok;
+}
+
 /* MONO_CONTROL as last written: the stocks keep it in RAM and write it whole (doc/hw/pmic.md
  * "S66 and S65 key click"), so no read of it comes between. */
 static uint8_t mono_control;
 
 /* Fixed mono route. The caller cannot request arbitrary register writes. */
-static bool mono_path(bool on, int *failed_reg) {
+static bool mono_path(bool on, bool khz32, int *failed_reg) {
 	static const uint8_t enable[][2] = {{0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},
 	        {0x52, 0x72}, {0x4f, 3}, {0x42, 2}, {0x50, 0x83}};
 	static const uint8_t disable[][2] = {{0x50, 0xb9}, {0x42, 0}, {0x52, 0}, {0x4f, 0}};
@@ -425,6 +449,9 @@ static bool mono_path(bool on, int *failed_reg) {
 	bool ok = true;
 	for (unsigned i = 0; i < n; ++i) {
 		uint8_t value = pairs[i][1];
+		/* 59: DAC rate 3 (16 kHz family) or 6 (32 kHz). */
+		if (on && pairs[i][0] == 0x59 && khz32)
+			value = 0x60;
 		if (pairs[i][0] == 0x42)
 			mono_control = value;
 		if (!s66_transfer(pairs[i][0], &value, false)) {
@@ -447,7 +474,7 @@ static void audio_pins(bool on) {
 	}
 }
 
-bool hal_s66_speaker(bool on) {
+bool hal_s66_speaker_rate(bool on, bool khz32) {
 	/* The S65's stock drives the same PMIC route (doc/hw/sgold-s66-dsp.md "S65"). */
 	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
 		return false;
@@ -465,9 +492,9 @@ bool hal_s66_speaker(bool on) {
 	if (ok) {
 		if (on)
 			audio_pins(true);
-		ok = mono_path(on, &failed_reg);
+		ok = mono_path(on, khz32, &failed_reg);
 		if (on && !ok)
-			mono_path(false, &unused);
+			mono_path(false, false, &unused);
 	}
 	if (!on || !ok)
 		audio_pins(false);
@@ -477,6 +504,10 @@ bool hal_s66_speaker(bool on) {
 	        "S66 speaker %s ok=%d id=%02x/%d failed_reg=%d 50=%02x 42=%02x readback=%d", on ? "on" : "off",
 	        ok, id, id_ok, failed_reg, r50, r42, read_back);
 	return ok;
+}
+
+bool hal_s66_speaker(bool on) {
+	return hal_s66_speaker_rate(on, false);
 }
 
 /* The S66 and S65 stocks' click on a key press: AMPLIFIER_GAIN_2 with the click's level,

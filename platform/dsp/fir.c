@@ -7,7 +7,6 @@
 #include <hal/os.h>
 #include <platform/dsp.h>
 
-#include "dsp_aac_code.h"
 #include "dsp_fir_code.h"
 #include "dsp_internal.h"
 #include "dsp_profile.h"
@@ -22,7 +21,7 @@
 #define MIN_OUTPUT (SAMPLES - PHASES + 1)
 #define MAX_SLICES ((GROUP + MIN_OUTPUT - 1) / MIN_OUTPUT)
 
-_Static_assert(FW89_DSP_FIR_CODE >= FW89_DSP_AAC_AAC_END && FW89_DSP_FIR_FIR_END <= 0x1eb1,
+_Static_assert(FW89_DSP_FIR_FIR_END <= 0x1eb1,
         "FIR must fit in checked program space");
 _Static_assert(SHARED >= 0x380 && SHARED + TAPS * PHASES <= 0x560, "load table");
 _Static_assert(OUT == SHARED && SHARED + TAPS + GROUP <= 0x560, "codec staging");
@@ -121,8 +120,10 @@ unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *i
 	unsigned done = 0;
 	bool claimed;
 	uint32_t epoch = dsp_xram_epoch(&claimed);
+	dsp_codecs_sync();
 	int ret = claimed || fir.failed ? -ENOTSUP : dsp_power_hold();
 	if (!ret) {
+		dsp_codecs_sync();
 		ret = prepare(taps, phases, epoch);
 		while (!ret && done < count) {
 			unsigned n = count - done;

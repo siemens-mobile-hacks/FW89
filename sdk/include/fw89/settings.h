@@ -2,12 +2,13 @@
 /*
  * Settings (doc/architecture.md section 6, "Time and settings"): an app's own settings, and the
  * phone's settings by number. A thin layer over lib/settings: every namespace is one small file
- * under /data/settings, replaced safely on every change (D28), so a power cut keeps the old value
- * or the new one. Keys missing from the file have their defaults.
+ * under /data/fw89var/settings, replaced safely on every change (D28), so a power cut keeps the
+ * old value or the new one. Keys missing from the file have their defaults.
  *
  * An app's namespace is a table of keys, like lib/settings' own; its file is
- * /data/settings/app-<name>. Ids are stored in the file: never give an id another meaning. A file
- * with an older version keeps the values of the keys whose id and type still match.
+ * /data/fw89var/settings/app-<name>. Ids are stored in the file: never give an id another
+ * meaning. A file with an older version keeps the values of the keys whose id and type still
+ * match.
  */
 #pragma once
 

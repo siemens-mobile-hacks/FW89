@@ -88,13 +88,17 @@ enum dec_rank {
 
 /*
  * Direct output (doc/mp3-dsp.md): a granule the output's DSP synthesizes and plays itself. It
- * plays frames [head, head + frames) of the job's output (audiod/mp3_synth.h, channels as in its
- * flags); a NULL job is frames of silence.
+ * plays frames [head, head + frames) of the job's output (audiod/mp3_synth.h or
+ * audiod/aac_synth.h as codec says, channels as in its flags); a NULL job is frames of silence,
+ * or with again, frames of the last job's output (an AAC frame plays in two halves).
  */
+enum { DEC_DIRECT_MP3, DEC_DIRECT_AAC };
 struct dec_direct_granule {
 	uint16_t *job;
 	size_t words;
 	uint16_t head, frames;
+	uint8_t codec;
+	bool again;
 };
 typedef void (*dec_direct_sink)(void *ctx, const struct dec_direct_granule *g);
 
@@ -128,8 +132,8 @@ int dec_register(const struct dec_backend *b);
 void dec_unregister(const struct dec_backend *b);
 /* Registers the built-in ARM decoders. */
 void dec_register_arm(void);
-/* Startup policy for files and video feeds. Force the registered DSP decoders in
- * debug comparisons even where command overhead costs more ARM time. */
+/* Debug comparisons (audio.dsp_decoders = 2): FLAC feeds of video go to flac-dsp, which costs more
+ * ARM time than FFmpeg there. */
 void dec_set_force_dsp_codecs(bool enable);
 bool dec_force_dsp_codecs(void);
 /* The best backend for a format, or NULL. */

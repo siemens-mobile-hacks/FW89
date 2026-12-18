@@ -5,6 +5,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define FW89_STRUCT_V_DEVICE 1
@@ -23,3 +24,8 @@ void fw89_device_info(struct fw89_device *out);
 
 /* True if the phone has a memory card slot, even when no card is inserted. */
 bool fw89_has_card_slot(void);
+
+/* 0.45: the system log's newest lines as text (the RAM ring behind dmesg.log, also while /data is
+   not mounted), whole lines, oldest first, NUL-terminated in buf. Returns their length; 0 when
+   there is none or the image keeps no log. */
+size_t fw89_system_log(char *buf, size_t cap);

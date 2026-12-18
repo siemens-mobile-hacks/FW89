@@ -44,6 +44,11 @@ public class HelloCLDC {
 		line.setLength(0);
 		line.append("HelloCLDC: platform ").append(System.getProperty("microedition.platform"));
 		System.out.println(line.toString());
+		line.setLength(0);
+		line.append("HelloCLDC: encoding ").append(System.getProperty("microedition.encoding"));
+		line.append(" locale ").append(System.getProperty("microedition.locale"));
+		line.append(" OSVersion ").append(System.getProperty("com.siemens.OSVersion"));
+		System.out.println(line.toString());
 		Thread current = Thread.currentThread();
 		line.setLength(0);
 		line.append("HelloCLDC: thread ").append(current.getName()).append(" priority ");

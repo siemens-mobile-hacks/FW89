@@ -93,6 +93,16 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
    measurements, as the stock's. FW89 adds the empty test of step 6 there, so the alerts and the
    switch-off still come (`aadc2c16`).
 
+**The level shown while charging** (D121 amendment, owner 2026-12-18; `src/display.c`). Reporting
+only: `percent` rises while a supply charges, `capacity` and everything the gauge decides stay
+the stock's. From the plug-in level the estimate rises, never falling while plugged, at most 2 %
+a minute at duty 100 (scaled by the duty), toward the curve's level of L − 200 mV and, on the
+pulsed path below the cap, the duty's taper (90 at duty 95 to 99 at duty 20); 100 at "full". A
+supply that charges nothing shows the gauge. Unplugged it never rises: it holds while the
+voltage's level is as high, and never goes below the gauge. SGOLD (no stock gauge yet) holds the
+level at plug-in as its gauge and shows the same estimate. A charger change no longer resets the
+gauge.
+
 **Why** (2026-12-11, the owner's EL71, a battery that may be old): in RAM boot with the radio on
 receive-only and the screen on at level 1, the readings fell from 3861 to 3777 mV in the first
 20 s and to 3704 mV by 150 s; the old gauge (median, then a quarter of the difference per 2 s
@@ -159,8 +169,15 @@ while the UI's boot screen is up, or before the UI started (it reads the level f
 When the empty level clears (a charger, a faked value above the cut-off), powerd cancels its own
 switch-off and its next `POWERD_EVT_BATTERY` says so (`alert` no longer EMPTY): the UI closes the
 countdown dialog, as the stock sends "empty off" when charging starts (facts 25–26).
-A charger or USB supply without a latched fault clears the countdown even when the
-voltage read fails. The
+A charger or USB supply that charges (not a latched fault, not inhibited) clears the countdown
+even when the voltage read fails.
+
+**A supply that charges nothing** (owner decision S3 of 2026-12-17, D120): USB from a PC, a
+paused charger (`inhibited`: the temperature, no reading, Q) and a phone whose stock charging
+isn't decoded (`inhibited` "unsupported") count as no charger for the alerts: the gauge falls as
+on the battery, the low alert and its repeats come, and the empty alert switches the phone off.
+`policy_sample()` hands the gauge `GAUGE_FAULT` for them, as for a fault; `charging` is false.
+Only wait, active and full are a supply that powers the phone. The
 last reading stays visible. A failed read by itself does not cancel the countdown. If nothing
 has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
 ("battery-empty").
@@ -195,7 +212,7 @@ Console: `powerd: restart request`, `powerd: sync`, `power: restart`.
 
 ## Backlight, keypad lock, sleep
 
-Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/settings/power`), through
+Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`), through
 `fw89_sys_get/_set` (`FW89_SYS_BRIGHTNESS`, `_BACKLIGHT_S`, `_AUTOLOCK_S`):
 
 | Key | Default | Range | Source |
@@ -301,6 +318,13 @@ free of the pulses (fact 74); FW89 converts one slot a tick, at the tick's end, 
 L has the off tick's full 4.6 ms of rest where the stock's best off-period sample has 0–4.6 ms
 (median 3.8 ms, simulated over 700 ms cycles); both catch one in every cycle.
 
+**With the radio on, and the in-pulse limit** (D121). While layer 1 runs the check's L is the
+cycle's lowest sample taken in a pulse (when it has one), as the stock's camped L mostly is at a
+high duty. After the regulator, on both forms: H above 4250 mV keeps the duty from rising, above
+4280 lowers it 5 a check, above 4350 by H − 4280 (at least 20); a duty of 20 or below ends the
+charge as "full". Each such check logs `powerd: charge peak limit=hold|back-off|hard high=…
+duty a>b`. A new cycle rate starts a new cycle.
+
 **Inputs.** Every 5 s with a supply in (`CHARGE_TICK_MS`, the stock's 1083 ticks), powerd reads
 the board temperature (`power_temperature_read()`) and runs one check on the last cycle's H and
 L. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
@@ -363,6 +387,24 @@ reading, or none at all, is never replaced by the last good one: charging pauses
 - the overvoltage guard runs in every state (the stock's runs only with the accessory supply on,
   fact 51);
 - a refused write is a fault.
+
+**The S66 and S65** ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D120) run the same
+machine in the S66 form (`charge_init_form(CHARGE_FORM_S66, pulse_ms)`), from
+`src/sgold_charge.c` in SGOLD powerd's thread with the same sampler:
+- **start:** duty 50 and the ceiling (the stock's start with H below 4200), then a step at once;
+- **pulsed** (correction 0, not busy): L > 4200 or H > 4280 → duty − 5; else + 5 below L 4000,
+  + 1 above; at most 95 until L falls below 3950, 100 after; full at duty ≤ 20;
+- **on/off** (busy): the ceiling below L 3950 (less 1 mV per 0.1 K the board is below 25 °C), 0
+  above 4200;
+- **stepped** (a cold or warm board): + 450 mA below L 3950, − 450 above 4200, at most 450 (code 4);
+- **pulses:** high for the stock's row length (100 ms on the S66 = 21 ticks, 102 ms on the S65 =
+  22), the period that length · 100 / duty;
+- **a pause ends the charge** as the stock's state 9 → 6 → 1: back in wait, it starts again only
+  once H < 4000 (`hold`).
+Window, deadline, guard, corrections, Q and FW89's stricter handling are the EL71's. Every check
+logs `powerd: charge state=<..> reason=<..> mv=<L> ma=<request> temp=<0.1 K> path=<..> code=<..>
+duty=<..> high=<..> low=<..> ticks=<..> q=<..> ret=<..>` on the console and in the charging log.
+The level while charging comes from L, as on the other phones.
 
 **The PMIC's events** (battery overvoltage, short circuit during supply, unexpected charging)
 change nothing, as in the stock (facts 7, 40; D107, owner's decision of 2026-12-17): the charger
@@ -467,14 +509,15 @@ stock.
    If it isn't full after 3 h, the timer's fault stops it; unplug.
 5. **Compare the charge time with the stock's,** from the same level: charge once with the
    stock firmware and once with FW89.
-6. Afterwards, read the history from the diagnostics or `/data/logs/powerd-charge.log` and send it
-   with the times.
+6. Afterwards, read the history from the diagnostics or `/data/fw89var/logs/powerd-charge.log`
+   and send it with the times.
 
 ## Charging log
 
 While a charger is in, in either mode and in every build, powerd appends to
-`/data/logs/powerd-charge.log` (D97; in `/data/logs` since D101): a line at start, at each charger change and at "switch on", and
-one a minute:
+`/data/fw89var/logs/powerd-charge.log` (D97; in the logs folder since D101, under
+`/data/fw89var` since D113): a line at start, at each charger change and at "switch on", and one
+a minute:
 
 ```
 2026-12-14 22:13:23 up=61 mode=charge charger=charger mv=3901 raw=3950 percent=55 screen=off playing=0 cpu=3%@6MHz charge=active reason=ok temp=2946
@@ -482,13 +525,12 @@ one a minute:
 
 `mv` is the gauge's estimate, `raw` the reading, `cpu` the share of time not waiting and the
 average clock over the minute (`cpu_load()`, `-` for the first line), `fake` marks faked values.
-At 64 KiB the file becomes `/data/logs/powerd-charge.old.log` (about 10 hours each). Read it with
-`fw89 powerd charge-log` (both files, the old one first), `cat /data/logs/powerd-charge.log` on the
-debug console, or from the phone's data drive (Files, OBEX: `logs` on the data drive). At start
-powerd moves the files an older FW89 left at `/data/powerd-charge.log` and
-`/data/powerd-charge.old.log` into `/data/logs` (`powerd: charge log moved to …`); a name already
-taken there is never replaced, the old file then stays (`powerd: charge log … kept`). The system
-log beside it, `/data/logs/dmesg.log`, is D101's ([development.md](development.md#logs-on-the-phone)).
+At 64 KiB the file becomes `/data/fw89var/logs/powerd-charge.old.log` (about 10 hours each).
+Read it with `fw89 powerd charge-log` (both files, the old one first),
+`cat /data/fw89var/logs/powerd-charge.log` on the debug console, or from the phone's data drive
+(Files, OBEX: `fw89var/logs` on the data drive). Files at older places are not moved (D113). The
+S65 and S66 write the same file since their charging (D120). The system log beside it,
+`/data/fw89var/logs/dmesg.log`, is D101's ([development.md](development.md#logs-on-the-phone)).
 At switch-off and restart powerd writes the system log's RAM ring to it before `sync()`. The
 backlight times out as usual and the level stops pulsing while the screen is dark; the first key
 only lights it again. The keypad doesn't lock.
@@ -503,7 +545,7 @@ Debug builds only:
   charging checks (0.1 K; `fail` a failed reading); `fake-events` hands powerd charger event bits
   (`POWER_CHARGER_EVT_*`: 0x10 short, 0x20 unexpected, 0x40 overvoltage) once, as if the PMIC
   had sent them; with a faked charger the PMIC's own events are not used for the supervision.
-- `/data/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with a
+- `/data/fw89var/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with a
   faked charger), `start=charger-removed` (charger start with no simulated cable),
   `mv=N`, `charger=charger|usb`.
 - `load` prints `/proc/cpuload` (`CONFIG_SCHED_CPULOAD_SYSCLK` in the debug configuration).

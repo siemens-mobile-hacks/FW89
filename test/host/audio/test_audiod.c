@@ -46,8 +46,10 @@ static long now_ms(void) {
 }
 
 /* Threads react within their own periods, later on a loaded host: tests wait for what they
- * expect, up to WAIT_MS, instead of sleeping a fixed time. */
-#define WAIT_MS 10000
+ * expect, up to WAIT_MS, instead of sleeping a fixed time. WAIT_MS and CALL_MS only bound a
+ * failing run: under a load average of 100 and more a settings save (two fsyncs) takes seconds. */
+#define WAIT_MS 60000
+#define CALL_MS 60000
 #define WAIT_UNTIL(cond)                     \
 	do {                                     \
 		long until_ = now_ms() + WAIT_MS;    \
@@ -581,6 +583,11 @@ static int c_key_click(void *ctx) {
 	return 0;
 }
 
+static int c_no_click(void *ctx) {
+	((struct click_out *)ctx)->clicks++;
+	return -ENOTSUP;
+}
+
 /* Checks that out (stereo) holds the WAV signal's frames from..from+n at offset. */
 static bool same_signal(const int16_t *out, size_t from, size_t n, unsigned int rate,
         unsigned int ch, const char *what) {
@@ -832,6 +839,102 @@ static const uint8_t two_notes[] = {'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 
         'T', 'r', 'k', 0, 0, 0, 29, 0, 0xFF, 0x03, 3, 'T', 'w', 'o', 0, 0x90, 60, 100, 0x81, 0x70,
         0x80, 60, 0, 0, 0x90, 62, 100, 0x81, 0x70, 0x80, 62, 0, 0, 0xFF, 0x2F, 0};
 
+/* Events queued while the callback is blocked: when the queue is full the oldest STATE goes,
+ * never an ERROR or END; each drop is counted. */
+struct gate {
+	struct events ev;
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	bool closed, inside;
+};
+
+static void gated_event(void *arg, uint16_t type, const struct audiod_msg *m, size_t len) {
+	struct gate *g = arg;
+
+	pthread_mutex_lock(&g->mu);
+	g->inside = true;
+	pthread_cond_broadcast(&g->cv);
+	while (g->closed)
+		pthread_cond_wait(&g->cv, &g->mu);
+	pthread_mutex_unlock(&g->mu);
+	on_event(&g->ev, type, m, len);
+}
+
+static bool gate_inside(struct gate *g) {
+	pthread_mutex_lock(&g->mu);
+	bool inside = g->inside;
+	pthread_mutex_unlock(&g->mu);
+	return inside;
+}
+
+static struct player *gated_player;
+
+static void *set_volume_thread(void *arg) {
+	player_set_volume(gated_player, (unsigned int)(uintptr_t)arg);
+	return NULL;
+}
+
+static void *open_missing_thread(void *arg) {
+	(void)arg;
+	player_open(gated_player, 0, wpath("missing.wav"), 0, true);
+	return NULL;
+}
+
+static uint32_t events_dropped(void) {
+	struct player_stats ps;
+
+	player_get_stats(gated_player, &ps);
+	return ps.events_dropped;
+}
+
+static void test_player_events(void) {
+	enum { SETTERS = 40 };
+	struct fakeout fo;
+	struct player_config pc = {0};
+	pthread_t th[SETTERS + 2];
+	static struct gate g;
+
+	fakeout_init(&fo, 640, false);
+	steps(pc.step_db10[0]);
+	steps(pc.step_db10[1]);
+	pc.out = &fakeout_ops;
+	pc.out_ctx = &fo;
+	pc.offline = true;
+	pc.event = gated_event;
+	pc.event_arg = &g;
+	memset(&g, 0, sizeof(g));
+	pthread_mutex_init(&g.ev.mu, NULL);
+	pthread_mutex_init(&g.mu, NULL);
+	pthread_cond_init(&g.cv, NULL);
+	g.closed = true;
+	CHECK_INT(player_create(&pc, &gated_player), 0);
+
+	pthread_create(&th[0], NULL, set_volume_thread, (void *)(uintptr_t)1);
+	WAIT_UNTIL(gate_inside(&g));
+	for (unsigned int i = 1; i <= SETTERS; i++)
+		pthread_create(&th[i], NULL, set_volume_thread, (void *)(uintptr_t)(i % 10 + 1));
+	WAIT_UNTIL(events_dropped() >= SETTERS - 16);
+	uint32_t full = events_dropped();
+
+	CHECK(full >= SETTERS - 16);
+	pthread_create(&th[SETTERS + 1], NULL, open_missing_thread, NULL);
+	WAIT_UNTIL(events_dropped() >= full + 2);
+	pthread_mutex_lock(&g.mu);
+	g.closed = false;
+	pthread_cond_broadcast(&g.cv);
+	pthread_mutex_unlock(&g.mu);
+	for (unsigned int i = 0; i < SETTERS + 2; i++)
+		pthread_join(th[i], NULL);
+
+	int e = find_event(&g.ev, AUDIOD_EVT_ERROR, 0);
+
+	CHECK(e >= 0);
+	CHECK(g.ev.n && g.ev.type[g.ev.n - 1] == AUDIOD_EVT_STATE);
+	CHECK(g.ev.n + events_dropped() == SETTERS + 3);
+	player_destroy(gated_player);
+	fakeout_free(&fo);
+}
+
 static void test_player_midi(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -888,6 +991,20 @@ static void test_player_midi(void) {
 	CHECK_INT(player_wait_idle(p, 20000), 0);
 	CHECK(fo.midi_starts == 1 && fo.midi_records == 0); /* the second note started before 300 ms */
 
+	/* A beep over the synth is the synth's: notes on its tone channel, no PCM start. Four loops
+	 * (2 s) in real time; the beep comes during the first. */
+	fo.realtime = true;
+	opt.play = true;
+	opt.loops = 4;
+	fo.midi_records = fo.midi_starts = fo.midi_stops = 0;
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
+	nanosleep(&(struct timespec){0, 100 * 1000 * 1000L}, NULL);
+	CHECK_INT(player_beep(p, AUDIOD_BEEP_CONFIRM), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	CHECK(fo.midi_starts == 1 && fo.midi_records >= 4 * 3 + 2);
+	CHECK_INT(fo.starts, 0);
+	fo.realtime = false;
+
 	/* PCM after MIDI uses the PCM output again. */
 	CHECK_INT(player_open(p, 0, wpath("short.wav"), 0, true), 0);
 	CHECK_INT(player_wait_idle(p, 20000), 0);
@@ -927,9 +1044,8 @@ static void test_player_midi(void) {
 	fakeout_free(&fo);
 }
 
-/* An output without a DSP synth (the SGOLD speaker): MIDI data plays through lib/midi's ARM
- * synth as PCM, looped, seekable and with its level, and the track ends by itself. */
-static void test_player_midi_arm(void) {
+/* An output without a DSP synth has no MIDI: data and files fail to open, nothing starts. */
+static void test_player_no_synth(void) {
 	struct player_out_ops ops = fakeout_ops;
 	struct player_config pc = {0};
 	struct fakeout fo;
@@ -952,45 +1068,21 @@ static void test_player_midi_arm(void) {
 	memset(&ev, 0, sizeof(ev));
 	pthread_mutex_init(&ev.mu, NULL);
 	CHECK_INT(player_create(&pc, &p), 0);
-	player_set_volume(p, AUDIOD_VOLUME_MAX);
 
-	struct player_midi opt = {.play = true, .loops = 2, .level = 100};
+	struct player_midi opt = {.play = true, .loops = 1, .level = 100};
 
-	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), -ENOTSUP);
+	int e = find_event(&ev, AUDIOD_EVT_ERROR, 0);
+
+	CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_MIDI);
+	unsigned int before = ev.n;
+
+	CHECK(player_open(p, 0, wpath("two.mid"), 0, true) != 0 ||
+	        find_event(&ev, AUDIOD_EVT_ERROR, before) >= 0);
 	CHECK_INT(player_wait_idle(p, 20000), 0);
 	player_status(p, &st);
-	CHECK(st.state == AUDIOD_STOPPED && st.format == TAGS_FMT_MIDI && st.duration_ms == 500);
-	CHECK(fo.starts == 1 && fo.midi_starts == 0 && fo.bank_calls == 0);
-	int t = find_event(&ev, AUDIOD_EVT_TRACK, 0), e = find_event(&ev, AUDIOD_EVT_END, 0);
-
-	CHECK(t >= 0 && e > t && ev.m[t].u.track.format == TAGS_FMT_MIDI);
-	int16_t *out;
-	size_t n = fakeout_take(&fo, &out), loud = 0;
-	unsigned int rate = fo.rate;
-
-	/* Two plays of 500 ms and the release tails, stereo. */
-	CHECK(rate >= 8000 && n >= (size_t)rate * 2 && n <= (size_t)rate * 2 * 3);
-	for (size_t i = 0; i < n; i += 2) {
-		CHECK(out[i] == out[i + 1]);
-		if (out[i] > 1000 || out[i] < -1000)
-			loud++;
-	}
-	CHECK(loud > (size_t)rate / 2);
-	free(out);
-
-	/* Paused, sought, its level changed, played to the end. */
-	opt.play = false;
-	opt.loops = 1;
-	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
-	CHECK_INT(player_seek(p, 300), 0);
-	player_status(p, &st);
-	CHECK(st.state == AUDIOD_PAUSED && st.position_ms == 300);
-	CHECK_INT(player_midi_level(p, 50), 0);
-	CHECK_INT(player_play(p), 0);
-	CHECK_INT(player_wait_idle(p, 20000), 0);
-	player_status(p, &st);
-	CHECK(st.state == AUDIOD_STOPPED && st.position_ms >= 500);
-	CHECK_INT(player_open_midi(p, (const uint8_t *)"MThd", 4, &opt), -EINVAL);
+	CHECK(st.state == AUDIOD_STOPPED);
+	CHECK(fo.starts == 0 && fo.midi_starts == 0 && fo.bank_calls == 0);
 	player_destroy(p);
 	fakeout_free(&fo);
 }
@@ -1219,6 +1311,25 @@ static void test_player_realtime(void) {
 	player_destroy(p);
 	fakeout_free(&fo);
 
+	/* An output without a key click (-ENOTSUP): asked once, then every key beep is the
+	 * software's. */
+	memset(&co, 0, sizeof(co));
+	fo = (struct fakeout){0};
+	fakeout_init(&fo, 640, false);
+	co.fo = &fo;
+	cops.key_click = c_no_click;
+	p = NULL;
+	CHECK_INT(player_create(&cc, &p), 0);
+	starts = fo.starts;
+	for (int i = 0; i < 2; i++) {
+		CHECK_INT(player_beep(p, AUDIOD_BEEP_KEY), 0);
+		CHECK_INT(player_wait_idle(p, 5000), 0);
+	}
+	CHECK_INT(co.clicks, 1);
+	CHECK_INT(fo.starts, starts + 2);
+	player_destroy(p);
+	fakeout_free(&fo);
+
 	/* A 1.2 s storage stall 4 s into a 44.1 kHz stereo WAV (176 kB/s), after the buffers have
 	 * filled (about 1.4 s of read-ahead and 2 s of PCM): they ride it out. */
 	make_wav("long.wav", 8.0, 44100, 2);
@@ -1283,7 +1394,7 @@ static void set_accessory(int v) {
 
 static int call(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
         struct audiod_status *st) {
-	return audiod_client_call(b, type, m, len, st, 5000);
+	return audiod_client_call(b, type, m, len, st, CALL_MS);
 }
 
 static struct audiod_status status(struct bus *b) {
@@ -1375,23 +1486,25 @@ static void test_service(void) {
 	CHECK_INT(call(other, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
 	bus_close(other);
 
-	/* A path longer than one message, in parts. */
+	/* A path longer than one message, in parts. The DAC plays its first 200 ms and waits:
+	 * the 2 s track stays the current one, playing, until the seek below. */
 	struct audiod_open open = {.play = 1};
 	struct audiod_status opened = {0};
-	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, &opened, 5000), 0);
+	fakeout_limit(&fo, 9600);
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, &opened, CALL_MS), 0);
 	CHECK_INT(call(ui, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PLAYING && fo.running));
 	CHECK(st.state == AUDIOD_PLAYING && st.sample_rate == 48000 && st.out_rate == 48000);
 	CHECK(fo.running && fo.output == AUDIOD_OUT_HEADSET);
-	CHECK_INT(audiod_client_open(ui, "/nonexistent/x.mp3", 1, 0, 0, 5000), -ENOENT);
+	CHECK_INT(audiod_client_open(ui, "/nonexistent/x.mp3", 1, 0, 0, CALL_MS), -ENOENT);
 
 	/* A delayed cancellation for a previous track cannot drop a new successor. */
 	CHECK(opened.track && opened.track == st.track);
 	open = (struct audiod_open){.slot = 1, .after_track = opened.track + 1};
-	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, 5000), -ECANCELED);
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, CALL_MS), -ECANCELED);
 	CHECK(!status(ui).has_next);
 	open.after_track = opened.track;
-	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, 5000), 0);
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, CALL_MS), 0);
 	CHECK(status(ui).has_next);
 	m = (struct audiod_msg){.u.value = st.track + 1};
 	CHECK_INT(call(ui, AUDIOD_REQ_CANCEL_NEXT, &m, sizeof(m.u.value), NULL), 0);
@@ -1437,6 +1550,18 @@ static void test_service(void) {
 	m.u.value = AUDIOD_TONE(880, 0, 10);
 	CHECK_INT(call(ui, AUDIOD_REQ_TONE, &m, sizeof(m.u.value), NULL), -EINVAL);
 
+	/* A request shorter than its payload is refused, not read from the last message's bytes. */
+	static const uint16_t sized[] = {AUDIOD_REQ_PATH, AUDIOD_REQ_OPEN, AUDIOD_REQ_SEEK,
+	        AUDIOD_REQ_VOLUME, AUDIOD_REQ_EQ, AUDIOD_REQ_BEEP, AUDIOD_REQ_FOCUS,
+	        AUDIOD_REQ_OPTIONS, AUDIOD_REQ_TONE, AUDIOD_REQ_MIDI, AUDIOD_REQ_MIDI_LEVEL,
+	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT};
+	for (size_t i = 0; i < sizeof(sized) / sizeof(sized[0]); i++)
+		CHECK_INT(call(ui, sized[i], NULL, 0, NULL), -EINVAL);
+	memset(&m, 0, sizeof(m));
+	CHECK_INT(call(ui, AUDIOD_REQ_MIDI, &m, sizeof(m.u.midi) - 1, NULL), -EINVAL);
+	CHECK_INT(call(ui, AUDIOD_REQ_FEED, &m, offsetof(struct audiod_msg, u.feed.play), NULL),
+	        -EINVAL);
+
 	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
 	set_accessory(AUDIOD_OUT_SPEAKER);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER));
@@ -1452,6 +1577,10 @@ static void test_service(void) {
 	WAIT_UNTIL((st = status(ui), st.output == AUDIOD_OUT_HEADSET));
 	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_HEADSET);
 	set_accessory(AUDIOD_OUT_SPEAKER);
+	WAIT_UNTIL((st = status(ui), st.output == AUDIOD_OUT_SPEAKER));
+	/* The output thread, waiting for the DAC, restarts the output on the speaker once the DAC
+	 * takes another block. */
+	fakeout_grant(&fo, 1920);
 	WAIT_UNTIL(
 	        (st = status(ui), st.output == AUDIOD_OUT_SPEAKER && fo.output == AUDIOD_OUT_SPEAKER));
 	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_SPEAKER);
@@ -1460,6 +1589,7 @@ static void test_service(void) {
 	/* Seek, then the end of the track: STATE events while playing, END at the end. */
 	m.u.value = 1500;
 	CHECK_INT(call(ui, AUDIOD_REQ_SEEK, &m, sizeof(m.u.value), NULL), 0);
+	fakeout_unlimit(&fo);
 	bool saw_state = false, saw_end = false;
 
 	for (long until = now_ms() + WAIT_MS; !saw_end && now_ms() < until;) {
@@ -1498,19 +1628,27 @@ static void test_service(void) {
 	CHECK(fo.starts == idle_starts);
 	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL(!voice_running());
-	/* A connected call preempts PCM and keeps media out until release. */
-	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	/* A connected call preempts PCM and keeps media out until release. The DAC holds the
+	 * track's first block until the call connects, so the track can't end unseen. */
+	fakeout_limit(&fo, 0);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), 0);
 	WAIT_UNTIL(fo.running);
+	CHECK(fo.running);
+	fakeout_unlimit(&fo);
 	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL(voice_running());
 	CHECK(status(ui).state == AUDIOD_STOPPED);
 	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
-	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), -EBUSY);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), -EBUSY);
+	fakeout_limit(&fo, 0);
 	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
-	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), 0);
 	WAIT_UNTIL(!voice_running() && fo.running);
+	CHECK(!voice_running() && fo.running);
+	fakeout_unlimit(&fo);
 	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL(voice_running());
+	CHECK(voice_running());
 	bus_close(ui);
 	audiod_stop();
 	CHECK(!voice_running());
@@ -1562,8 +1700,9 @@ int main(int argc, char **argv) {
 	test_pcm_feed(2);
 	test_player_basic();
 	test_player_gapless();
+	test_player_events();
 	test_player_midi();
-	test_player_midi_arm();
+	test_player_no_synth();
 	test_player_realtime();
 	test_service();
 	return check_result("test_audiod");

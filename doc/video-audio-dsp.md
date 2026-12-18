@@ -23,18 +23,18 @@ six phases when the phase starts at zero. For example, 8 and 16 kHz go to
 A fractional conversion uses the original filter. A 44.1 or 48 kHz source
 at its native rate already bypasses resampling.
 
-For compressed feeds audiod chooses the ARM AAC decoders because their
-partial transforms add more ARM work for transfers and interrupts than
-they save in arithmetic; [DSP AAC](aac-dsp.md) is chosen only by name.
-MP3 uses [mp3-dsp](mp3-dsp.md), files and feeds alike (D108).
-A debug image reads `audio.dsp_decoders` in `/data/fw89-test.cfg` and
+MP3 uses [mp3-dsp](mp3-dsp.md) and AAC-LC [aac-dsp](aac-dsp.md), files and
+feeds alike (D108, D122). The earlier partial AAC transforms, which this page
+measured, were deleted (D55, 2026-12-18).
+A debug image reads `audio.dsp_decoders` in `/data/fw89var/fw89-test.cfg` and
 then `/card/fw89-test.cfg`. Reboot after changing the value.
 
 | Value | Decoders and filter |
 | --- | --- |
 | 0 | Disable FW89 DSP codecs and interpolation |
-| 1 or omitted | Automatic filter. ARM decoding for MP3, AAC and M4A files and feeds |
-| 2 | Request DSP codecs for files and feeds with runtime fallback. Live AAC uses pre-rotation only |
+| 1 or omitted | Automatic filter; MP3 and AAC-LC files and feeds as DSP jobs, FLAC files on the DSP |
+| 2 | As 1, and FLAC video soundtracks through flac-dsp |
+| 3 | As 1, without direct output |
 
 ## Implementation
 
@@ -67,8 +67,8 @@ the pinned assembler. The Teakra interpreter matched 76,959 randomized
 outputs in a development comparison. The host `audiod.unit` test compares
 both channels sample by sample for full, partial and refused results.
 On a debug build run `test/emu/video_test.py --board el71 --only fir`
-with `PMB887X_MEMORY_TIMING=1`. Use `--only aac` to test forced AAC rotations
-at 44.1 kHz. Both check the recorded tones. In `fw89 dsp-info`, FIR samples
+with `PMB887X_MEMORY_TIMING=1`. Use `--only aac` for a 44.1 kHz stereo
+AAC soundtrack. Both check the recorded tones. In `fw89 dsp-info`, FIR samples
 count individual channel outputs and slices count successful commands in
 completed groups. The fallback count includes temporary refusals.
 
@@ -219,7 +219,7 @@ python3 test/emu/file_fir_test.py --board el71 --rate 22050 --codec mp3
 
 The test checks the decoder, DSP activity, underruns and the speaker
 recording. Compare the two `cpu-info: running ms` lines. See also the
-[MP3 synthesis](mp3-dsp.md) and [AAC FFT](aac-dsp.md) comparisons.
+[MP3 synthesis](mp3-dsp.md) and [AAC synthesis](aac-dsp.md) pages.
 
 ## Does the ARM spin while a codec command runs?
 

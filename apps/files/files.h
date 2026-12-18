@@ -66,7 +66,7 @@ struct files_op {
 	uint32_t files;
 	fw89_timer *poll;
 	bool cancelled;
-	bool install; /* a jar copied into FW89_JAVA_DIR: its .jad follows and it runs */
+	bool install; /* a jar copied into its folder in FW89_JAVA_DIR: its .jad follows and it runs */
 };
 
 /* The rename or new-folder editor's state (one editor at a time). */
@@ -114,8 +114,6 @@ int files_option(fw89_screen *s, const char *key);
 /* The drives the drive list shows now, in order: the phone, the card slot, then /cache and
    /config while mounted. */
 unsigned files_drives(int out[DRIVE_COUNT]);
-/* /data's own folders (apps, cache, settings), which Files doesn't show. */
-bool files_system_dir(const char *dir, const char *name);
 /* "Memory card/Music/Кино" for /card/Music/Кино. */
 void files_display_path(char *buf, size_t len, const char *path);
 /* The longest file name the drive takes, in bytes. */
@@ -143,7 +141,8 @@ bool files_is_program(const char *name);
 void files_open_file(fw89_screen *s, const char *p);
 /* Whether Java runs the jar at path where it is (fw89_java_run's limits). */
 bool files_jar_runs_here(const char *path);
-/* Asks to copy the jar at path, and the .jad beside it, into FW89_JAVA_DIR, then runs it there. */
+/* Asks to copy the jar at path, and the .jad beside it, into a folder of its own in
+   FW89_JAVA_DIR (named after its MIDlet-Name), then runs it there. */
 void files_ask_install(fw89_screen *s, const char *path);
 uint16_t files_icon(const char *name, bool dir);
 

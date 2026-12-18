@@ -185,9 +185,9 @@ through boot.sh; `--card PATCHED` does the good and zeroed cases from the card.
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
 | `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), **read-write on the phone's flash** (D38 amended 2026-12-11, "Writing the FFS" below; until then the changes were kept in RAM, "RAM for changes (until 2026-12-11)"); nothing is formatted; a volume that can't be read mounts read-only, and a setting changed then holds until the next start (`lib/settings`, `-EROFS`) |
 | `/rom` | FW89's MIDP 2.0 classes, read in place from the flash | the same, from SDRAM: nothing is copied to `/data` (D68) |
-| DSP stream | the image's own copy | the same: the payload carries the stream, taken at build time from `FW89_FULLFLASH_<B>` (or `FW89_AUDIO_<B>`) and checked against the board's hashes (`tools/dsp_bundle.py`); the phone's flash is never read for it, so any firmware version, patched or not, boots the DSP (D12 amended 2026-12-14; until then RAM boot searched the stock firmware for it, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23). A build with no accepted stream in the given fullflash fails; a build without a fullflash warns, and its payload runs without the DSP (`dsp: refused: the image carries no DSP stream for <board> …`) |
+| DSP stream | the image's own copy | the same: the payload carries the stream, taken at build time from `FW89_FULLFLASH_<B>` (or `FW89_AUDIO_<B>`) and checked against the board's hashes (`tools/dsp_bundle.py`); the phone's flash is never read for it, so any firmware version, patched or not, boots the DSP (D12 amended 2026-12-14; until then RAM boot searched the stock firmware for it, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23). A build without the fullflash, or with no accepted stream in it, fails (D124) |
 | Demand paging (D89) | disabled | optional libraries use a bounded cache when a matching `fw89.img` is mounted on the card |
-| Audio script (D85) | from FW89's stock region | the stock firmware's own, in place, found at the board address, else by the header's format words, and accepted by hash; if none is accepted (a vkp patch that changes the script's bytes, such as a louder speaker ladder, or a version no board lists), the copy the payload carries: `fw89.py build --ram` has mkram copy the accepted script of `FW89_FULLFLASH_<B>` into a 32 KiB placeholder of the image (`platform/dsp/routing.c`, `tools/ramboot/mkram.py --base`). The console then says `audio: firmware's script not accepted: at <board address> sha256 <first 4 bytes>; <n> format matches, first <address> sha256 …` and `audio: using the payload's script, from 0x… of the build's base`. Without `FW89_FULLFLASH_<B>` at build time the payload carries none, and such a phone plays nothing |
+| Audio script, MIDI bank, NTC table, SRT tones | the image's own copies | the same: bundled into the payload at build time from `FW89_FULLFLASH_<B>` and checked against the accepted hashes (`tools/embedded_audio.py`, D124); the phone's firmware is never searched or read for them, so a patched or unlisted firmware version plays and charges like the base's. Until 2026-12-18 the RAM boot searched the stock firmware for them, with the base's script in a payload placeholder as the fallback (D85) |
 | Memory card | read/write | read/write, the same (D38 amended 2026-12-10; read-only before) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
 | Radio (GSM) | layer 1 and the Osmocom stack, receive and transmit | **on, receive only** (D38 amended 2026-12-10): the stack finds the network, reads its system information and the SIM, and camps without registering; nothing is transmitted (no RACH, no channel, no location update, no GPRS), the SIM is read-only, and calls are refused. `fw89 radio off` stops layer 1 ("SIM and radio", below) |
@@ -288,9 +288,8 @@ How everything else is kept from being written, each layer alone enough:
 
 **Reading while writing.** The volumes' reads go through the same lock as their programs and
 erases (`fw89_data.c`), so nothing reads a partition sieffs has put in status mode. What else FW89
-reads of the flash while it runs (EELITE's battery calibration at start, the audio script, the
-temperature table and the MIDI bank in the firmware; not the DSP stream, which the payload
-carries, D12) lies in other read-while-write partitions: the EL71's 8 MiB partitions
+reads of the flash while it runs (EELITE's battery calibration at start; not the DSP stream,
+audio script, temperature table or MIDI bank, which the payload carries, D12, D124) lies in other read-while-write partitions: the EL71's 8 MiB partitions
 0–2 against the volumes in 4–7; the S75's chip 1 (2 MiB partitions) up to 0xA1000000 against the
 volumes from 0xA1C00000 and on chip 2. The Spansion part's banks are 2 MiB too, sixteen per die
 (EELITE in die 0's bank 0, the firmware and stock regions in banks 0–7, the volumes in bank 14 up
@@ -761,7 +760,7 @@ Osmocom stack start as in a flash image, with the radio's rails at the stock's v
 power follows the network's level with the phone's own calibration the stock's way since G6
 ([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–38), but transmitting stays the
 owner's switch (D38), so a RAM-boot image without it never
-transmits (`GSM_L1_RECEIVE_ONLY`, `platform/include/platform/gsm_l1.h`):
+transmits (`GSM_L1_RECEIVE_ONLY` with `SIEGSM_RECEIVE_ONLY`, `third_party/siegsm/include/siegsm/gsm_l1.h`):
 
 - **Layer 1** refuses RACH, dedicated channel, uplink data and packet channel requests with
   -EPERM, and its scheduler programs no transmit window (two layers, each enough alone). The

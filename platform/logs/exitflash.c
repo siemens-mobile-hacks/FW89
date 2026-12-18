@@ -102,8 +102,17 @@ static int x_erase(siesexit_flash *f) {
 }
 
 int exitflash_open(struct exitflash *x, bool panic) {
+#ifdef EXITFLASH_SGOLD
+	/* The crash log sector the SGOLD storage armed (hal_cfi_exit_region()). */
+	uint32_t start, size;
+	const struct hal_cfi_chip *c = hal_cfi_exit_chip(&start, &size);
+	const bool ahalf = false;
+#else
 	const struct fw89_board *b = fw89_board();
-	const struct hal_cfi_chip *c = b->exit_size ? flashmap_chip(b->exit_start) : NULL;
+	const uint32_t start = b->exit_start, size = b->exit_size;
+	const struct hal_cfi_chip *c = size ? flashmap_chip(start) : NULL;
+	const bool ahalf = b->exit_ahalf;
+#endif
 
 	memset(x, 0, sizeof(*x));
 	x->step = "";
@@ -112,11 +121,11 @@ int exitflash_open(struct exitflash *x, bool panic) {
 		return x->err = HAL_CFI_ERR_NOCHIP;
 	}
 	x->chip = c;
-	x->start = b->exit_start;
+	x->start = start;
 	x->panic = panic;
 	x->f.ctx = x;
-	x->f.size = b->exit_size;
-	x->f.layout = b->exit_ahalf ? SIESEXIT_AHALF : SIESEXIT_CONTIGUOUS;
+	x->f.size = size;
+	x->f.layout = ahalf ? SIESEXIT_AHALF : SIESEXIT_CONTIGUOUS;
 	x->f.read = x_read;
 	x->f.program = x_program;
 	x->f.erase = x_erase;

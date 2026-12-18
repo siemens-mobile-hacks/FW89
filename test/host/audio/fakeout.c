@@ -9,6 +9,15 @@
 
 #define FAKEOUT_QUEUE 4 /* blocks */
 
+/* Linked with -Wl,--wrap=fsync: audiod's service saves its settings from the thread that answers
+ * the player's clients, and on a loaded host one fsync took up to 2.7 s, which the real-time
+ * tests would read as a stalled player. These tools don't test durability (cut.c does). */
+int __wrap_fsync(int fd);
+int __wrap_fsync(int fd) {
+	(void)fd;
+	return 0;
+}
+
 static int64_t now_ns(void) {
 	struct timespec ts;
 
@@ -47,6 +56,14 @@ static int f_write(void *ctx, const int16_t *s, size_t n) {
 	struct fakeout *f = ctx;
 
 	pthread_mutex_lock(&f->mu);
+	if (f->limited) {
+		size_t frames = n / 2;
+
+		while (f->limited && !f->budget)
+			pthread_cond_wait(&f->clock_cv, &f->mu);
+		if (f->limited)
+			f->budget -= frames < f->budget ? frames : f->budget;
+	}
 	if (f->n + n > f->cap) {
 		size_t cap = f->cap ? f->cap * 2 : 1u << 16;
 		int16_t *b;
@@ -192,8 +209,30 @@ void fakeout_init(struct fakeout *f, size_t block, bool realtime) {
 	memset(f, 0, sizeof(*f));
 	pthread_mutex_init(&f->mu, NULL);
 	pthread_cond_init(&f->bank_cv, NULL);
+	pthread_cond_init(&f->clock_cv, NULL);
 	f->block = block;
 	f->realtime = realtime;
+}
+
+void fakeout_limit(struct fakeout *f, size_t frames) {
+	pthread_mutex_lock(&f->mu);
+	f->limited = true;
+	f->budget = frames;
+	pthread_mutex_unlock(&f->mu);
+}
+
+void fakeout_grant(struct fakeout *f, size_t frames) {
+	pthread_mutex_lock(&f->mu);
+	f->budget += frames;
+	pthread_cond_broadcast(&f->clock_cv);
+	pthread_mutex_unlock(&f->mu);
+}
+
+void fakeout_unlimit(struct fakeout *f) {
+	pthread_mutex_lock(&f->mu);
+	f->limited = false;
+	pthread_cond_broadcast(&f->clock_cv);
+	pthread_mutex_unlock(&f->mu);
 }
 
 void fakeout_release_bank(struct fakeout *f) {
@@ -207,6 +246,7 @@ void fakeout_free(struct fakeout *f) {
 	free(f->buf);
 	pthread_mutex_destroy(&f->mu);
 	pthread_cond_destroy(&f->bank_cv);
+	pthread_cond_destroy(&f->clock_cv);
 	memset(f, 0, sizeof(*f));
 }
 

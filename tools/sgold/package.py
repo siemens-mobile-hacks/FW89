@@ -9,7 +9,7 @@ from pathlib import Path
 import struct
 
 # Measured layouts and the deliberately narrow overlay in doc/hw/sgold-flash.md.
-LAYOUT_A = ('s66', 's65', 'cx65', 'cx70', 'm65')
+LAYOUT_A = ('s66', 's65', 'cx65', 'cx70', 'm65', 'sl65')
 BOARDS = LAYOUT_A + ('c75', 'cf75', 'me75', 'cx75', 'm75', 'sk65', 'sk65ru', 's75', 's68')
 START = 0x80000
 LIMIT = 0x20000
@@ -25,6 +25,8 @@ R65 = {
     'cx65': (0x83A6C4, 0x83A6BC, 0x83A344),
     'cx70': (0x83A6C4, 0x83A6BC, 0x83A344),
     'm65': (0x83A6C4, 0x83A6BC, 0x83A344),
+    # SL65 v49-v53 (tools/re/stock_volumes.py over every SL65 dump; v12 keeps them elsewhere).
+    'sl65': (0x83A6C4, 0x83A6BC, 0x83A344),
     'c75': (0x21D6C8, 0x21D6C0, 0x21D350),
     'me75': (0x21D6C8, 0x21D6C0, 0x21D350),
     'cx75': (0x21D848, 0x21D840, 0x21D550),
@@ -69,6 +71,20 @@ def check_base(board: str, base: bytes) -> None:
     field(START + 0x38, struct.pack('<I', 0xA0090000 if board == 's68' else 0xA0080000))
 
 
+def check_descriptors(board: str, base: bytes) -> None:
+    """The stock table's BCORE, EELITE and both EEFULL pairs where R65 says, each one 128 KiB
+    sector at its layout's address (doc/hw/sgold-flash.md)."""
+    if board not in R65:
+        raise ValueError(f'{board}: no verified descriptor offsets')
+    core, lite, full = R65[board]
+    lite_addr, full_addr = ((0xA0FE0000, 0xA0220000) if board in LAYOUT_A else
+                            (0xA0020000, 0xA1FC0000))
+    for at, address in ((core, 0xA0000000), (lite, lite_addr),
+                        (full, full_addr), (full + 8, full_addr + 0x20000)):
+        if struct.unpack_from('<II', base, at) != (address, 0x20000):
+            raise ValueError(f'{board}: descriptor mismatch at {at:#x}')
+
+
 def entry_ok(image: bytes) -> bool:
     """The trampoline to ENTRY and the service header: magic, a hook in the first erase block."""
     if len(image) < ENTRY - 0xA0000000 - START + 4:
@@ -87,13 +103,7 @@ def check_image(image: bytes, board: str, base: bytes) -> None:
     if (shared and board in R65) or pilot:
         if board == 'm65' and not base.startswith(b'CJKT', START + 0x3C):
             raise ValueError('M65 requires the stock control with CJKT')
-        core, lite, full = R65[board]
-        lite_addr, full_addr = ((0xA0FE0000, 0xA0220000) if board in LAYOUT_A else
-                                (0xA0020000, 0xA1FC0000))
-        for at, address in ((core, 0xA0000000), (lite, lite_addr),
-                            (full, full_addr), (full + 8, full_addr + 0x20000)):
-            if struct.unpack_from('<II', base, at) != (address, 0x20000):
-                raise ValueError(f'{board}: descriptor mismatch at {at:#x}')
+        check_descriptors(board, base)
         if image[0x60:0x64] != bytes(4):
             raise ValueError('unexpected diagnostic stock pointer')
         limit = (0x200000 if shared else 0x220000) - START

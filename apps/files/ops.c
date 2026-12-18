@@ -83,7 +83,7 @@ static void op_show(struct files *f) {
 	        of_n(counts, sizeof(counts), i > p.files ? p.files : i, p.files), pct, bytes);
 }
 
-/* The jar is in FW89_JAVA_DIR: the .jad beside the original follows it under its new name (a
+/* The jar is in its folder in FW89_JAVA_DIR: the .jad beside the original follows it under its new name (a
    stale one of that name goes), then it runs. */
 static void install_done(const struct files_op *o) {
 	char jad[FOP_PATH_MAX], dst[FOP_PATH_MAX];
@@ -199,7 +199,7 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, const char *sr
 	op_show(f);
 }
 
-/* --- Installing a jar into FW89_JAVA_DIR ----------------------------------------------------- */
+/* --- Installing a jar into FW89_JAVA_DIR/<MIDlet-Name> -------------------------------------- */
 
 static void space_dialog(fw89_screen *s, uint64_t need, uint64_t avail);
 
@@ -222,24 +222,67 @@ static void install_name(char *out, size_t len, const char *name) {
 			*c = '_';
 }
 
+/* The game's folder in FW89_JAVA_DIR (doc/java-games.md): the MIDlet-Name of the .jad beside jar,
+   else jar's name less ".jar" (base, from install_name), without what a folder's name cannot
+   hold and cut as install_name cuts. */
+static void install_folder(char *out, size_t len, const char *jar, const char *base) {
+	char jad[FOP_PATH_MAX], line[128];
+	size_t n = strlen(jar);
+	out[0] = 0;
+	snprintf(jad, sizeof(jad), "%.*s%s", (int)(n - 3), jar, jar[n - 1] == 'R' ? "JAD" : "jad");
+	FILE *f = fopen(jad, "r");
+	while (f && !out[0] && fgets(line, sizeof(line), f)) {
+		if (strncmp(line, "MIDlet-Name:", 12) != 0)
+			continue;
+		const char *v = line + 12;
+		while (*v == ' ')
+			v++;
+		snprintf(out, len, "%.*s", (int)strcspn(v, "\r\n"), v);
+	}
+	if (f)
+		fclose(f);
+	size_t max = len - 1 < FW89_JAVA_NAME_MAX - 6 ? len - 1 : FW89_JAVA_NAME_MAX - 6;
+	if (strlen(out) > max) {
+		size_t cut = max;
+		while (cut > 0 && ((unsigned char)out[cut] & 0xC0) == 0x80)
+			cut--;
+		out[cut] = 0;
+	}
+	for (char *c = out; *c; c++)
+		if (strchr("/\\:*?\"<>|;", *c) || (unsigned char)*c < ' ')
+			*c = '_';
+	size_t m = strlen(out);
+	while (m > 0 && (out[m - 1] == ' ' || out[m - 1] == '.'))
+		out[--m] = 0;
+	if (!out[0])
+		snprintf(out, len, "%s", base);
+}
+
 static void install_chosen(fw89_screen *s, bool left) {
 	struct files *f = files_of(s);
-	char name[64], dst[FOP_PATH_MAX];
+	char name[64], folder[64], dir[FOP_PATH_MAX], dst[FOP_PATH_MAX];
 	struct fop_scan scan;
 	uint64_t avail, total, bsize;
 	if (!left || files_busy(f))
 		return;
 	int err = fop_scan(f->install, &scan);
-	if (!err)
-		err = mkdir(FW89_JAVA_DIR, 0777) == 0 || errno == EEXIST ? 0 : -errno;
 	if (!err && files_space(DRIVE_PHONE, &avail, &total, &bsize) &&
 	        fop_need(&scan, bsize, 1) > avail) {
 		space_dialog(s, fop_need(&scan, bsize, 1), avail);
 		return;
 	}
 	install_name(name, sizeof(name), fw89_path_name(f->install));
+	name[strlen(name) - 4] = 0;
+	install_folder(folder, sizeof(folder), f->install, name);
+	strcat(name, ".jar");
 	if (!err)
-		err = fop_unique(FW89_JAVA_DIR, name, false, dst, sizeof(dst));
+		err = mkdir(FW89_JAVA_DIR, 0777) == 0 || errno == EEXIST ? 0 : -errno;
+	if (!err && (size_t)snprintf(dir, sizeof(dir), "%s/%s", FW89_JAVA_DIR, folder) >= sizeof(dir))
+		err = -ENAMETOOLONG;
+	if (!err)
+		err = mkdir(dir, 0777) == 0 || errno == EEXIST ? 0 : -errno;
+	if (!err)
+		err = fop_unique(dir, name, false, dst, sizeof(dst));
 	if (!err && strlen(fw89_path_name(dst)) > files_name_max(DRIVE_PHONE))
 		err = -ENAMETOOLONG;
 	if (err) {
@@ -293,8 +336,7 @@ static void load_dirs(struct files_pick *p) {
 	struct dirent *de;
 	while ((de = readdir(d))) {
 		struct stat st;
-		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") ||
-		        files_system_dir(p->at, de->d_name))
+		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
 			continue;
 		if (snprintf(path, sizeof(path), "%s/%s", p->at, de->d_name) >= (int)sizeof(path) ||
 		        stat(path, &st) != 0 || !S_ISDIR(st.st_mode))

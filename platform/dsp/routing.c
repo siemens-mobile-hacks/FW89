@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Audio routing through the stock script (platform/audio_route.h, D85): the script from the stock
- * region or, in a RAM boot, from the stock firmware itself; the players as its users; the
+ * Audio routing through the stock script (platform/audio_route.h, D85): the image's own copy of
+ * the phone's script, bundled at build time (D124); the players as its users; the
  * selectors from what plays; the interpreter's writes to the PMIC (hal_pmic_script_write) and
  * its DSP commands through the manager's pipes.
  *
@@ -43,10 +43,6 @@ static const uint8_t boot_shadow[RS_PMIC_COUNT] = {[0x00] = 0x39,
         [0x14] = 0x39,
         [0x1A] = 0x03};
 
-/* The script's header word 0x15..0x18 (fact 3), where a RAM boot searches for it. */
-static const uint8_t format_words[] = {0x02, 0x00, 0x16, 0x00, 0x01, 0x00, 0x04, 0x00};
-#define FORMAT_AT (0x15u * 2)
-
 #define GAIN_SPEAKER 0x50u /* fact 17: paths 4 and 5 */
 #define GAIN_HEADSET 0x53u /* paths 7 and 8 */
 #define GAIN_MASK    0x3Fu
@@ -79,128 +75,20 @@ static struct {
 
 /* --- The script ----------------------------------------------------------------------------- */
 
-/* One of the phone's accepted scripts (boards/<phone>.toml [audio]) at P. */
-static bool accepted(const uint8_t *p, size_t size) {
-	const struct fw89_board *b = fw89_board();
-	uint8_t digest[SHA256_BYTES];
-
-	for (size_t i = 0; i < b->audio_script_hashes; i++) {
-		if (size < b->audio_script_words[i] * 2u)
-			continue;
-		fw89_sha256(p, b->audio_script_words[i] * 2u, digest);
-		if (memcmp(digest, b->audio_script_sha256[i], SHA256_BYTES) == 0) {
-			rt.words = (const uint16_t *)(const void *)p;
-			rt.n = b->audio_script_words[i];
-			memcpy(rt.sha256, digest, sizeof(rt.sha256));
-			return true;
-		}
-	}
-	return false;
-}
-
-#ifdef FW89_RAMBOOT
-/*
- * The payload's own copy (D85: placed per phone at install time): tools/ramboot/mkram.py replaces
- * this placeholder with a stock region holding the accepted script of the build's base fullflash.
- * Without a base it stays the placeholder, which holds no entry. The marker's last word is the
- * size, so that mkram knows how much it may write.
- */
-#define PAYLOAD_STOCK_SIZE 0x8000u
-static const uint8_t payload_stock[PAYLOAD_STOCK_SIZE] __attribute__((aligned(256))) = {
-        'F', 'W', '8', '9', '-', 'R', 'A', 'M', '-', 'S', 'T', 'O', 0x00, 0x80, 0x00, 0x00};
-
-/* The first 4 bytes of the SHA-256 over the first listed length at P, as the log shows hashes. */
-static uint32_t sha_prefix(const uint8_t *p, size_t size) {
-	const struct fw89_board *b = fw89_board();
-	uint8_t digest[SHA256_BYTES];
-	const size_t n = b->audio_script_words[0] * 2u;
-
-	if (size < n)
-		return 0;
-	fw89_sha256(p, n, digest);
-	return (uint32_t)digest[0] << 24 | (uint32_t)digest[1] << 16 | (uint32_t)digest[2] << 8 |
-	       digest[3];
-}
-
-/* RAM boot: the stock firmware's own script, at the board's address or wherever this version
- * keeps it; else the payload's copy. A firmware the owner patched may change bytes inside the
- * script (a louder speaker ladder): one line then says what was found, for the report. */
-static int find_ramboot_script(void) {
-	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
-	const size_t size = FW89_FLASH_STOCK_FW_SIZE;
-	const uintptr_t hint = fw89_board()->audio_script_addr;
-	const bool hint_in = hint >= (uintptr_t)area && hint - (uintptr_t)area < size;
-	unsigned int matches = 0;
-	uintptr_t first = 0;
-	struct dsp_stock_entry e;
-
-	if (hint_in && accepted((const uint8_t *)hint, size - (hint - (uintptr_t)area)))
-		return 0;
-	for (size_t at = 0; at + FORMAT_AT + sizeof(format_words) <= size; at += 2) {
-		if (area[at + FORMAT_AT] != format_words[0] ||
-		        memcmp(area + at + FORMAT_AT, format_words, sizeof(format_words)) != 0)
-			continue;
-		if (!matches++)
-			first = (uintptr_t)(area + at);
-		if (accepted(area + at, size - at))
-			return 0;
-	}
-	/* Under the console's 160 characters: the searched area is the board's fw region. */
-	hal_log(HAL_LOG_WARN,
-	        "audio: firmware's script not accepted: at 0x%08lx sha256 %08lx; %u format matches, "
-	        "first 0x%08lx sha256 %08lx (0x%x words)",
-	        (unsigned long)hint,
-	        (unsigned long)(hint_in ? sha_prefix((const uint8_t *)hint,
-	                                          size - (hint - (uintptr_t)area))
-	                                : 0),
-	        matches, (unsigned long)first,
-	        (unsigned long)(matches ? sha_prefix((const uint8_t *)first,
-	                                          size - (first - (uintptr_t)area))
-	                                : 0),
-	        (unsigned int)fw89_board()->audio_script_words[0]);
-
-	/* The compiler must read what mkram wrote, not the placeholder it was given. */
-	const uint8_t *own = payload_stock;
-	__asm__("" : "+r"(own));
-	if (dsp_stock_entry(own, PAYLOAD_STOCK_SIZE, DSP_STOCK_AUDIO_SCRIPT, &e) != 0) {
-		hal_log(HAL_LOG_WARN, "audio: the payload carries no script (built without a base "
-		                      "fullflash)");
-		return -ENOENT;
-	}
-	if (((uintptr_t)e.data & 1u) || !accepted(e.data, e.size)) {
-		hal_log(HAL_LOG_WARN, "audio: the payload's script (from 0x%08lx) is not this phone's",
-		        (unsigned long)e.from);
-		return -EACCES;
-	}
-	hal_log(HAL_LOG_INFO, "audio: using the payload's script, from 0x%08lx of the build's base",
-	        (unsigned long)e.from);
-	return 0;
-}
-#endif
-
+/* The image's own copy, bundled from the fullflash and checked against the phone's accepted
+ * hashes (boards/<phone>.toml [audio]) at build time. */
 static int find_script(void) {
 	struct dsp_stock_entry e;
-	int ret;
+	int ret = dsp_bundled_entry(DSP_STOCK_AUDIO_SCRIPT, 0, &e);
 
-	if (fw89_board()->audio_script_hashes == 0)
-		return -ENOENT;
-	/* One script per phone of the install file: the first that this board accepts. */
-	unsigned n = 0;
-	for (;; n++) {
-		ret = dsp_stock_entry_nth((const uint8_t *)FW89_FLASH_STOCK_START, FW89_FLASH_STOCK_SIZE,
-		        DSP_STOCK_AUDIO_SCRIPT, n, &e);
-		if (ret != 0)
-			break;
-		if (((uintptr_t)e.data & 1u) == 0 && accepted(e.data, e.size))
-			return 0;
-	}
-	if (ret == -ENOENT && n > 0)
-		return -EACCES;
-#ifdef FW89_RAMBOOT
-	return find_ramboot_script();
-#else
-	return ret == -ENOENT ? -ENOENT : -EACCES;
-#endif
+	if (ret)
+		return ret;
+	if (((uintptr_t)e.data & 1u) || e.size < 2)
+		return -EBADMSG;
+	rt.words = (const uint16_t *)(const void *)e.data;
+	rt.n = e.size / 2;
+	memcpy(rt.sha256, e.sha256, sizeof(rt.sha256));
+	return 0;
 }
 
 /* --- Callbacks ------------------------------------------------------------------------------ */
@@ -597,10 +485,9 @@ int audio_route_call(bool active) {
 	return 0;
 }
 
-/* The stock EL71 and S68 click on every key press; the S75's digit keys write nothing. */
+/* Every SGOLD2 stock (E71, EL71, S68, S75) has the same key-click player on this generator
+   (hw/pmic.md fact 44). */
 int audio_route_key_click(void) {
-	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_S68))
-		return -ENOTSUP;
 	/* The click rewrites MONO_CONTROL from a read of it, so no script may write it in between. */
 	if (!rt.lock_ready)
 		return hal_pmic_key_click();

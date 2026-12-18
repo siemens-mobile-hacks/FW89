@@ -7,6 +7,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,15 +21,16 @@ import stock_light  # noqa: E402  (on the path through sgold_shell)
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio  # noqa: E402
 from tools.sgold.flasher import prepare  # noqa: E402
-from tools.sgold.layout_plan import MAX_RANGES  # noqa: E402
+from tools.sgold.layout_plan import MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
+from tools.fw89 import build_mksieffs  # noqa: E402
 from tools.sgold.full import package, validate  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
-    'home': 'e2834fd83a95ff5af2608081c28681b70d5c6fc28c465061f02a13f227f16f6d',
-    'menu': 'af241ef57f004de117c5e0b1e7caa174bbafa469b59f3eddf4d8df2005091ec8',
+    'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
+    'menu': '4a0d8c900a73f73ed573f8c4328230680247245ea95424baee1e740ee99f91e5',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': 'd291fa11e086ffb3c4322c6a8acfcc4af2252a8ca1e44aa4469e4602bca5668d',
+    'files': '0809c27c5e8be461329de6e4003b674451bf4aa63e01ad144c4d87c9965a611e',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
@@ -50,9 +52,12 @@ RAM_SCREENS = {
     'menu': '43b2ed22a2bfe8d66f034f8cdac2f59801fec86359bbab1f6cfd1e262a25e7d7',
     'settings': 'e6c5d4ed2cb0ea67a1512db29176fc33a7f4f0bdd0e895bef68710e13955fa53',
 }
-# The RAM image's launcher slots (ui/appmgr/appmgr.c menu_key): 7 Java, 8 Music, 0 Files, # Settings.
-RAM_KEYS = {'music': '8', 'files': '0', 'java': '7', 'settings': 'kp_divide'}
+# The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 3 Browser, 6 Terminal, 7 Java,
+# 8 Music, 0 Files, # Settings.
+KEYS = {'browser': '3', 'terminal': '6', 'java': '7', 'music': '8', 'files': '0',
+        'settings': 'kp_divide'}
 # Skip the clock, date and the blinking terminal cursor.
+RECORD = False
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110)}
 
 
@@ -90,10 +95,13 @@ def check_ram_clock(log, trace):
                 ('F45000AC', '2000C102'), ('F45000AC', '2000C122'),
                 ('F45000AC', '2000E122'), ('F4400044', '000000F1'),
                 ('F0000040', '00000E06'), ('F0000040', '00000A06')]
-    settings = [('F45000AC', value) for value in ('2000F122', '2000F322', '2000F122', '2000E122')]
+    # The bridge's CLKI (CLK32K_EN, bit 24): the display's bridge reset, then the card init
+    # (doc/hw/sgold-s66-card.md facts 39-40). It stays on through the speed settings.
+    clk32 = [('F45000AC', '2100E122')] * 2
+    settings = [('F45000AC', value) for value in ('2100F122', '2100F322', '2100F122', '2100E122')]
     enter = [('F45000A4', '22000812'), ('F45000A0', '00030505'), ('F45000A8', '00420002')]
     leave = [('F45000A8', '00220002'), ('F45000A0', '00030101'), ('F45000A4', '22000012')]
-    require([(a, v) for a, v, _ in bus] == expected + enter + leave + settings and
+    require([(a, v) for a, v, _ in bus] == expected + clk32 + enter + leave + settings and
             all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
             f'unexpected S66 clock path: {bus}')
 
@@ -139,6 +147,12 @@ def exercise(name, flash, ram=None):
                 region = im.convert('RGB').crop(regions.get(label, (0, 16, 132, 176)))
             digest = hashlib.sha256(region.tobytes()).hexdigest()
             if digest == screens[label]:
+                return
+            if RECORD and time.monotonic() >= deadline:
+                # --record: the screen is kept as <label>-<n>.png with its digest, to review.
+                n = len(list(path.glob(f'{label}-*.png')))
+                shutil.copyfile(out, path / f'{label}-{n}.png')
+                print(f'record {label} {digest} {label}-{n}.png', flush=True)
                 return
             require(time.monotonic() < deadline, f'{label}: got {digest}, see {out}')
             time.sleep(.4)
@@ -204,10 +218,15 @@ def exercise(name, flash, ram=None):
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', f'fw89_main: midp {midp_kib} KiB in /rom',
-                       'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
+                       'fw89_main: powerd 0',
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0',
                        'light: read 07=0d 12=40 13=40 14=20')):
             require(marker in log, f'missing {marker}')
+        # The emulator's fixed 3700 mV through this phone's EELITE calibration: 3604 mV before
+        # the emulator's ADC loaded its inputs (pmb887x-emu c8219da7), 3592 mV after.
+        battery = re.search(r'powerd: S66 battery mv=(\d+) percent=\d+', log)
+        require(ram or (battery and 3560 <= int(battery.group(1)) <= 3640),
+                f'S66 battery reading: {battery.group(0) if battery else "none"}')
         # The emulator seeds a running, valid counter at its first start (doc/hw/rtc.md fact 12).
         require(re.search(r'rtc: 32 kHz clock (started|running), time ok', log),
                 'RTC not started or its time not read')
@@ -238,15 +257,10 @@ def exercise(name, flash, ram=None):
         for i, app in enumerate(apps):
             print(f'app {app}', flush=True)
             press('kp_enter')
-            if ram:
-                # The 3x4 grid opens each app on its keypad key; it keeps the last focus.
-                press(RAM_KEYS[app])
-            else:
-                if i:
-                    press('down')
-                else:
-                    screen('menu')
-                press('kp_enter')
+            if not ram and not i:
+                screen('menu')
+            # The 3x4 grid opens each app on its keypad key; it keeps the last focus.
+            press(KEYS[app])
             screen('fast' if ram and app == 'settings' else app)
             if ram and app == 'settings':
                 for direction in ('down', 'down', 'down', 'up', 'up'):
@@ -312,7 +326,9 @@ def exercise(name, flash, ram=None):
         check_ram_clock(log, trace)
         require(writes[-1:] == ['0E: 14'] and writes.count('0E: 14') == 1,
                 f'expected one final POWER request: {writes[-4:]}')
-        check_s66_ram_light(trace.replace('[PMIC] WRITE[1] 0E: 14', ''))
+        # The MIDlet's MIDI powers the audio codec (PMIC 0x42-0x5C); only light registers count.
+        light = re.sub(r'.*\[PMIC\] WRITE\[1\] (?!0[7C]|1[234])[0-9A-F]{2}: .*\n?', '', trace)
+        check_s66_ram_light(light)
     else:
         require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
         # The stock's path (doc/hw/backlight.md facts 3, 8): master, VBOOST_EN, both sinks.
@@ -325,6 +341,55 @@ def exercise(name, flash, ram=None):
         require(writes[off - 2:off] == ['12: 00', '13: 00'] and writes.index('07: 0D', off),
                 f'no idle light-off and wake: {writes[lit:lit + 12]}')
     print(f'app watchdog {sum(gaps):.1f}s, longest gap {max(gaps):.3f}s')
+
+
+STAMP = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d up=\d+\.\d{3} '
+# What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
+OLD_PLACES = re.compile(r'/(logs|settings|apps|cache|media|telephony|sms|rate|stress|rww\.bin|'
+                        r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|'
+                        r'\.offline-charge)(/|$)')
+
+
+def ffs(flash, volume, *command):
+    """sieffsimg (fw89.py's mksieffs) on a stock volume of an S66 flash copy, read-only."""
+    runs = next(part[4] for part in PARTS if part[0] == volume)
+    offsets = list(blocks(*runs))
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
+        table = Path(tmp) / 'map'
+        table.write_text(''.join(f'{b:x}\n' for b in offsets))
+        env = {k: v for k, v in os.environ.items() if not k.startswith('SIEFFSIMG_')}
+        env.update(SIEFFSIMG_RO='1', SIEFFSIMG_MAP=str(table))
+        out = Path(tmp) / 'out'
+        args = [str(a) for a in command] + ([str(out)] if command[0] == 'get' else [])
+        result = subprocess.run([build_mksieffs(), flash, '0', str(SECTOR), str(len(offsets)),
+                                 'SGOLD', volume, '1024', *args], env=env, capture_output=True)
+        if command[0] == 'get':
+            return out.read_text(errors='replace') if result.returncode == 0 else None
+        require(result.returncode == 0, f'sieffsimg {volume} {command}: {result.stderr[-300:]}')
+        return result.stdout.decode(errors='replace')
+
+
+def check_files(base, flash, ram):
+    """D113 on the S66: the system log is in /data/fw89var/logs with the run's lines, FW89 wrote
+    nothing at /data's old places, and /cache and /config hold the stock's files only."""
+    dmesg = ffs(flash, 'FFS', 'get', '/fw89var/logs/dmesg.log')
+    require(dmesg, 'no /data/fw89var/logs/dmesg.log on the S66')
+    lines = [ln for ln in dmesg.split('\n') if re.match(STAMP, ln)]
+    wanted = [r'board=s66 hwid=333', r'fw89_main: mediad 0', r'sgold: /data mounted',
+              r'ui: sync' if ram else r'powerd: sync']
+    if not ram:
+        wanted += [r'powerd: S66 battery mv=', r'fw89_main: powerd 0']
+    for what in wanted:
+        require(any(re.search(STAMP + '.*' + what, ln) for ln in lines),
+                f'dmesg.log has no stamped "{what}" ({len(lines)} lines)')
+    tree = ffs(flash, 'FFS', 'ls')
+    stray = [row.split('\t')[0] for row in tree.splitlines() if OLD_PLACES.match(row.split('\t')[0])]
+    require(not stray, f'FW89 files outside /data/fw89var: {stray}')
+    for volume in ('FFS_B', 'FFS_C'):
+        require(ffs(flash, volume, 'ls') == ffs(base, volume, 'ls'),
+                f'{volume} (/cache or /config) changed')
+    print(f'app logs: dmesg.log {len(lines)} stamped lines, nothing outside /data/fw89var, '
+          '/cache and /config unchanged', flush=True)
 
 
 def reject_bad_stream(name, base, image, tmp):
@@ -432,7 +497,11 @@ def main():
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true')
+    parser.add_argument('--record', action='store_true',
+                        help='keep going past a screen that differs; print its digest')
     args = parser.parse_args()
+    global RECORD
+    RECORD = args.record
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
             *(['--ram'] if args.ram else []))
@@ -441,6 +510,7 @@ def main():
         exercise(args.name, flash, ROOT / 'build/sgold-132x176-ram/fw89-s66.bin')
         before = flash.read_bytes()
         after = (Console(args.name).log.parent / 'flash.bin').read_bytes()
+        check_files(flash, Console(args.name).log.parent / 'flash.bin', True)
         # The three stock FFS volumes take FW89's files; nothing else may change.
         for start, end in ((0, 0x260000), (0x800000, 0x1800000)):
             require(before[start:end] == after[start:end], 'NOR changed outside stock FFS')
@@ -463,6 +533,7 @@ def main():
             # emu.py --rw retains mutations in its own run directory.
             used = Console(args.name).log.parent / 'flash.bin'
             package('s66', base, image, used, verify=True, after_run=True)
+        check_files(flash, used, False)
         check_restored_data(base, image, used, Path(tmp))
     print('PASS S66 applications, storage, MIDlet, PMIC request, restoration and unchanged non-FFS regions')
 

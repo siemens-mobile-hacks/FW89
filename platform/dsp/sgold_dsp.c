@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* S66 0602 boot channel only. No 0801 patching, routing or RF commands.
- * See doc/hw/sgold-s66-dsp.md for the source. The stream is the image's own copy, taken from the
- * donor fullflash at build time (tools/sgold/audio.py, D111): FW89 reads no stock bytes. */
+ * See doc/hw/sgold-s66-dsp.md for the source and the address range. */
 #include <assert.h>
 #include <errno.h>
 #include <stdint.h>
@@ -14,7 +13,6 @@
 #include <hal/os.h>
 #include <platform/dsp.h>
 #include <platform/power.h>
-#include <platform/sgold_resources.h>
 
 #include "stream.h"
 
@@ -36,22 +34,13 @@ static int send_record(const struct dsp_record *r, void *arg) {
 	return hal_dsp_boot_write((enum hal_dsp_boot)r->type, r->address, words, r->count);
 }
 
-#if FW89_AUDIO_BUILTIN
 static_assert(FW89_AUDIO_STREAM_SIZE == S66_STREAM_SIZE, "S66 embedded stream size");
 static const uint8_t *const image = FW89_AUDIO_STREAM;
-#else
-static const uint8_t *const image = NULL;
-#endif
 
 static bool valid_stream(struct dsp_stream *stream) {
-	return image && dsp_stream_at(image, S66_STREAM_SIZE, S66_MASK, stream) == 0 &&
+	return dsp_stream_at(image, S66_STREAM_SIZE, S66_MASK, stream) == 0 &&
 	       dsp_stream_check(stream, S66_RECORD_WORDS) == 0 &&
 	       dsp_stream_accepted(stream, accepted, 1);
-}
-
-bool sgold_audio_ready(void) {
-	struct dsp_stream stream;
-	return valid_stream(&stream) && sgold_route_valid();
 }
 
 int dsp_init(void) {

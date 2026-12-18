@@ -12,12 +12,13 @@
 #include <platform/lagtrace.h>
 #include <tags/tags.h>
 
+#include "audiod/aac_synth.h"
 #include "audiod/mp3_synth.h"
 #include "player.h"
 #include "thread.h"
 
 #define MARKS         8
-#define EVENTS        8
+#define EVENTS        16
 #define DEC_CHUNK_MAX 2048 /* source frames per dec_decode() */
 #define DEC_CHUNK_OUT 4096 /* stereo frames one decode step may give */
 #define PREFILL_MS    200  /* PCM in the ring before the output starts */
@@ -29,11 +30,14 @@
 struct jq_entry {
 	uint16_t words; /* JQ_WRAP: the next entry is at the start */
 	uint16_t head, frames;
-	uint16_t job; /* 0: silence */
+	uint8_t job; /* 0: silence, or with again the last job's output */
+	uint8_t codec : 1, again : 1;
 };
 
-#define JQ_ENTRY_MAX  (sizeof(struct jq_entry) + 2u * MP3_JOB_MAX_WORDS + 3u)
-/* One decode call: two frames of two granules, after a seek's pre-roll of 7 frames. */
+#define JOB_MAX_WORDS (MP3_JOB_MAX_WORDS > AAC_JOB_MAX_WORDS ? MP3_JOB_MAX_WORDS : AAC_JOB_MAX_WORDS)
+#define JQ_ENTRY_MAX  (sizeof(struct jq_entry) + 2u * JOB_MAX_WORDS + 3u)
+/* One decode call: two MP3 frames of two granules after a seek's pre-roll of 7 frames, or two AAC
+ * frames of two halves after one of a frame. */
 #define JQ_RESERVE    (20u * JQ_ENTRY_MAX)
 #define JQ_WRAP       0xFFFFu
 
@@ -133,6 +137,8 @@ struct player {
 	bool srt_pending; /* an SRT request waits for the output thread */
 	uint32_t srt_req;  /* AUDIOD_SRT()'s value; 0 stops the tone */
 	bool srt_on;       /* a tone plays: the next playback stops it first */
+	bool no_click;     /* the output has no key click: key beeps are the software's */
+	int click_err;     /* the last key click's error, logged when it changes */
 	int16_t *blk;
 	size_t blk_cap;
 
@@ -162,10 +168,6 @@ struct player {
 	struct midi_player *midi;
 	uint8_t *midi_data;
 	char midi_path[AUDIOD_PATH_MAX];
-	/* Without a DSP synth (the SGOLD speaker), lib/midi's ARM synth renders the MIDI track
-	 * instead, block by block in the output thread with the lock held. */
-	struct midi_pcm *mpcm;
-	int mpcm_loops; /* plays left, -1 for ever */
 	bool midi_on;      /* the synth runs */
 	bool midi_restart; /* stop the synth; it starts again at the player's position */
 	unsigned int midi_output;
@@ -199,8 +201,25 @@ static void timed_wait(pthread_cond_t *cv, pthread_mutex_t *mu, unsigned int ms)
 /* --- Events ---------------------------------------------------------------------------------- */
 
 static void emit(struct player *p, uint16_t type, const struct audiod_msg *m, size_t len) {
-	if (!p->cfg.event || p->n_ev == EVENTS)
+	if (!p->cfg.event)
 		return;
+	if (p->n_ev == EVENTS) {
+		/* A STATE is a snapshot a later one replaces; END, ERROR and TRACK are each told once.
+		 * Only a queue without any STATE (16 track changes undelivered) loses its oldest. */
+		unsigned int i = 0;
+
+		while (i < p->n_ev && p->ev[i].type != AUDIOD_EVT_STATE)
+			i++;
+		if (i == p->n_ev && type == AUDIOD_EVT_STATE) {
+			p->st.events_dropped++;
+			return;
+		}
+		if (i == p->n_ev)
+			i = 0;
+		memmove(&p->ev[i], &p->ev[i + 1], (p->n_ev - i - 1) * sizeof(p->ev[0]));
+		p->n_ev--;
+		p->st.events_dropped++;
+	}
 	p->ev[p->n_ev].type = type;
 	p->ev[p->n_ev].len = len;
 	p->ev[p->n_ev].m = *m;
@@ -334,6 +353,8 @@ static void jq_sink(void *ctx, const struct dec_direct_granule *g) {
 	e->head = g->head;
 	e->frames = g->frames;
 	e->job = g->job != NULL;
+	e->codec = g->codec == DEC_DIRECT_AAC;
+	e->again = g->again;
 	if (g->job)
 		memcpy(e + 1, g->job, g->words * 2);
 	p->jq_put += (n + 3) & ~(size_t)3;
@@ -477,8 +498,6 @@ static void flush_ring(struct player *p) {
 static uint32_t position_ms(const struct player *p) {
 	if (p->midi)
 		return midi_player_position_ms(p->midi);
-	if (p->mpcm)
-		return midi_pcm_position_ms(p->mpcm);
 	if (!p->pi.out_rate)
 		return 0;
 	return p->pos_ms + (uint32_t)((p->rd - p->pos_frame) * 1000 / p->pi.out_rate);
@@ -903,6 +922,37 @@ static void midi_out_stop(struct player *p) {
 	p->midi_on = false;
 }
 
+/* A beep or tone over the DSP synth: its parts as notes on the synth's tone channel (the PCM
+ * output is the synth's). The level's 2.5 dB steps are about 6 of velocity on the level curve. */
+static void synth_beep(struct player *p) {
+	struct midi_tone parts[MIDI_TONE_PARTS];
+	unsigned int n = 0, level;
+	uint32_t req = (uint32_t)p->beep_req;
+
+	p->beep_req = -1;
+	if (req & BEEP_REQ_TONE) {
+		req &= ~BEEP_REQ_TONE;
+		parts[0] = (struct midi_tone){(uint16_t)AUDIOD_TONE_FREQ(req), (uint16_t)AUDIOD_TONE_MS(req)};
+		n = parts[0].ms ? 1 : 0;
+		level = AUDIOD_TONE_LEVEL(req);
+	} else {
+		const struct audiod_beep_part *b = audiod_beep_parts(req & 0xFFu, &n);
+
+		if (!b)
+			return;
+		if (n > MIDI_TONE_PARTS)
+			n = MIDI_TONE_PARTS;
+		for (unsigned int i = 0; i < n; i++)
+			parts[i] = (struct midi_tone){b[i].freq, b[i].ms};
+		level = req >> 8 & 0xFFu;
+	}
+	if (!n || level > AUDIOD_BEEP_LEVELS)
+		return;
+	unsigned int down = level ? (AUDIOD_BEEP_LEVELS - level) * 6 : 0;
+
+	midi_player_tones(p->midi, parts, n, (uint8_t)(down < 120 ? 127 - down : 7));
+}
+
 /* One frame of the MIDI track to the synth, starting it first. Lock held, dropped around the
  * output's calls; the frame buffer is the output thread's own. */
 static void midi_step(struct player *p) {
@@ -919,10 +969,13 @@ static void midi_step(struct player *p) {
 	}
 	bool start = !p->midi_on, vol = p->vol_dirty;
 	unsigned int output = p->output, step = p->vol.step;
+	uint16_t gain = p->vol.gain;
 	int err;
 
 	p->vol_dirty = false;
 	pthread_mutex_unlock(&p->mu);
+	if ((start || vol) && p->cfg.out->midi_gain)
+		p->cfg.out->midi_gain(p->cfg.out_ctx, step, gain);
 	if (start) {
 		err = p->cfg.out->midi_start(p->cfg.out_ctx, output, step, p->frame);
 	} else {
@@ -960,7 +1013,8 @@ static void direct_step(struct player *p) {
 		return;
 	}
 	struct dec_direct_granule g = {.job = e->job ? (uint16_t *)(e + 1) : NULL,
-	        .words = e->words, .head = e->head, .frames = e->frames};
+	        .words = e->words, .head = e->head, .frames = e->frames,
+	        .codec = e->codec ? DEC_DIRECT_AAC : DEC_DIRECT_MP3, .again = e->again};
 	uint32_t gen = p->gen;
 
 	pthread_mutex_unlock(&p->mu);
@@ -983,77 +1037,6 @@ static void direct_step(struct player *p) {
 		p->filled = true;
 	dec_fill_check(p, p->run_rate);
 	pthread_cond_broadcast(&p->dec_cv);
-	deliver(p);
-}
-
-/* One block of the ARM synth's MIDI track, looped as asked, mono to both channels. Lock held,
- * dropped around the output's calls. */
-static void midi_pcm_step(struct player *p) {
-	unsigned int rate = p->pi.out_rate;
-
-	if (!p->running || p->run_rate != rate || p->run_output != p->output) {
-		int err = out_start(p, rate, false);
-
-		if (err) {
-			emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
-			if (p->state == AUDIOD_PLAYING)
-				p->state = AUDIOD_PAUSED;
-			emit_state(p);
-			deliver(p);
-			return;
-		}
-		if (!p->mpcm || p->state != AUDIOD_PLAYING)
-			return; /* changed while out_start() had the lock dropped */
-	}
-	if (p->vol_dirty) {
-		unsigned int step = p->vol.step;
-
-		p->vol_dirty = false;
-		pthread_mutex_unlock(&p->mu);
-		p->cfg.out->volume(p->cfg.out_ctx, step);
-		pthread_mutex_lock(&p->mu);
-		if (!p->mpcm || p->state != AUDIOD_PLAYING)
-			return;
-	}
-	size_t n = p->cfg.out->block(p->cfg.out_ctx);
-
-	if (n > p->blk_cap)
-		n = p->blk_cap;
-	size_t frames = n / 2, got = 0;
-	bool rewound = false;
-
-	while (got < frames) {
-		size_t r = midi_pcm_render(p->mpcm, p->blk + got, frames - got);
-
-		got += r;
-		if (got == frames || p->mpcm_loops == 1 || (r == 0 && rewound))
-			break;
-		if (p->mpcm_loops > 1)
-			p->mpcm_loops--;
-		midi_pcm_seek(p->mpcm, 0);
-		rewound = true;
-	}
-	for (size_t i = got; i-- > 0;)
-		p->blk[2 * i] = p->blk[2 * i + 1] = p->blk[i];
-	memset(p->blk + 2 * got, 0, (frames - got) * 4);
-	if (audiod_beep_active(&p->beep))
-		audiod_beep_mix(&p->beep, p->blk, frames);
-	audiod_gain(p->blk, frames * 2, p->vol.gain);
-	pthread_mutex_unlock(&p->mu);
-	int err = p->cfg.out->write(p->cfg.out_ctx, p->blk, frames * 2);
-
-	pthread_mutex_lock(&p->mu);
-	p->st.blocks++;
-	p->st.output_frames += frames;
-	if (err) {
-		emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
-		p->running = false;
-		if (p->state == AUDIOD_PLAYING)
-			p->state = AUDIOD_PAUSED;
-		emit_state(p);
-	} else if (got < frames && p->mpcm) {
-		end_of_track(p);
-	}
 	deliver(p);
 }
 
@@ -1124,18 +1107,28 @@ static void *output_main(void *arg) {
 			srt_stop(p);
 		/* The phone's key click is the stock's: over anything that plays. */
 		if (p->beep_req >= 0 && !(p->beep_req & BEEP_REQ_TONE) &&
-		    (unsigned int)p->beep_req % 256u == AUDIOD_BEEP_KEY && p->cfg.out->key_click) {
+		    (unsigned int)p->beep_req % 256u == AUDIOD_BEEP_KEY && p->cfg.out->key_click &&
+		    !p->no_click) {
 			pthread_mutex_unlock(&p->mu);
 			int err = p->cfg.out->key_click(p->cfg.out_ctx);
 
 			pthread_mutex_lock(&p->mu);
+			if (err == -ENOTSUP) {
+				/* This beep and the next ones take the software's path below. */
+				p->no_click = true;
+				printf("audiod: no key click on this output (%d), key beeps are the software's\n",
+				        err);
+				continue;
+			}
 			p->beep_req = -1;
-			if (err)
+			if (err && err != p->click_err)
 				printf("audiod: key click %d\n", err);
+			p->click_err = err;
 			continue;
 		}
 		if (p->midi && p->state == AUDIOD_PLAYING && !p->at_end) {
-			p->beep_req = -1; /* no beeps over the synth */
+			if (p->beep_req >= 0)
+				synth_beep(p);
 			midi_step(p);
 			continue;
 		}
@@ -1145,18 +1138,6 @@ static void *output_main(void *arg) {
 				p->beep_req = -1;
 			else
 				out_stop(p);
-			continue;
-		}
-		if (p->mpcm && p->state == AUDIOD_PLAYING && !p->at_end) {
-			if (p->beep_req >= 0) {
-				if (p->beep_req & BEEP_REQ_TONE)
-					audiod_tone_start(&p->beep, (uint32_t)p->beep_req & ~BEEP_REQ_TONE,
-					        p->pi.out_rate);
-				else
-					audiod_beep_start(&p->beep, (unsigned int)p->beep_req, p->pi.out_rate);
-				p->beep_req = -1;
-			}
-			midi_pcm_step(p);
 			continue;
 		}
 		if (p->beep_req >= 0) {
@@ -1447,8 +1428,7 @@ static bool midi_path(const char *path) {
 	                  strcasecmp(dot, ".kar") == 0);
 }
 
-/* A MIDI file for the DSP synth. Without one (the SGOLD speaker) the ARM synth decodes it as
- * any other track. */
+/* A MIDI file for the DSP synth. An output without one has no MIDI. */
 static bool synth_path(const struct player *p, const char *path) {
 	return p->cfg.out->midi_bank && midi_path(path);
 }
@@ -1456,8 +1436,6 @@ static bool synth_path(const struct player *p, const char *path) {
 /* Drops the MIDI track; the output thread stops the synth. Lock held. */
 static void midi_close_locked(struct player *p) {
 	free(p->midi);
-	free(p->mpcm);
-	p->mpcm = NULL;
 	free(p->midi_data);
 	p->midi = NULL;
 	p->midi_data = NULL;
@@ -1531,59 +1509,9 @@ static int bank_search_start(struct player *p) {
 	return err;
 }
 
-/* Opens MIDI data (taking it over) as the current track for the ARM synth. */
-static int open_midi_pcm(struct player *p, uint8_t *data, size_t len, const char *path,
-        const struct player_midi *opt) {
-	struct midi_pcm *m = calloc(1, sizeof(*m));
-	unsigned int rate = p->cfg.out->fixed_rate ? p->cfg.out->fixed_rate : audiod_out_rate(16000);
-	struct midi_info info;
-	struct track *old[2];
-	int err = m ? midi_pcm_open(m, data, len, rate) : -ENOMEM;
-
-	if (!err)
-		err = midi_info(data, len, &info);
-	pthread_mutex_lock(&p->mu);
-	if (err) {
-		free(m);
-		free(data);
-		emit_error(p, err, AUDIOD_AT_OPEN, ++p->track_ids,
-		        path ? AUDIOD_ERROR_FILE : AUDIOD_ERROR_MIDI);
-		emit_state(p);
-		deliver(p);
-		pthread_mutex_unlock(&p->mu);
-		return err;
-	}
-	m->master = (uint8_t)((opt->level > 100 ? 100 : opt->level) * 127 / 100);
-	if (opt->start_ms)
-		midi_pcm_seek(m, opt->start_ms);
-	detach_all(p, old);
-	midi_close_locked(p);
-	p->mpcm = m;
-	p->mpcm_loops = opt->loops ? opt->loops : 1;
-	p->midi_data = data;
-	snprintf(p->midi_path, sizeof(p->midi_path), "%s", path ? path : "");
-	p->at_end = false;
-	memset(&p->pi, 0, sizeof(p->pi));
-	p->pi.id = ++p->track_ids;
-	p->pi.format = TAGS_FMT_MIDI;
-	p->pi.channels = 1;
-	p->pi.sample_rate = p->pi.out_rate = rate;
-	p->pi.duration_ms = info.duration_ms;
-	p->state = opt->play ? AUDIOD_PLAYING : AUDIOD_PAUSED;
-	emit_track(p, &p->pi, false);
-	emit_state(p);
-	pthread_cond_broadcast(&p->out_cv);
-	deliver(p);
-	pthread_mutex_unlock(&p->mu);
-	close_detached(p, old);
-	return 0;
-}
-
 /* Opens MIDI data (taking it over) as the current track. */
 static int open_midi(struct player *p, uint8_t *data, size_t len, const char *path,
         const struct player_midi *opt) {
-	if (!p->cfg.out->midi_bank)
-		return open_midi_pcm(p, data, len, path, opt);
 	struct midi_player *mp = calloc(1, sizeof(*mp));
 	struct midi_info info;
 	struct track *old[2];
@@ -1662,8 +1590,6 @@ int player_midi_level(struct player *p, unsigned int level) {
 	pthread_mutex_lock(&p->mu);
 	if (p->midi)
 		midi_synth_set_master(&p->midi->synth, (uint8_t)((level > 100 ? 100 : level) * 127 / 100));
-	else if (p->mpcm)
-		p->mpcm->master = (uint8_t)((level > 100 ? 100 : level) * 127 / 100);
 	else
 		err = -ENOENT;
 	pthread_mutex_unlock(&p->mu);
@@ -1805,12 +1731,12 @@ static int open_next(struct player *p, const char *path, uint32_t after) {
 		pthread_mutex_unlock(&p->mu);
 		return -ECANCELED;
 	}
-	if (!p->midi && !p->mpcm && (!p->cur || p->at_end || p->cur->feed)) {
+	if (!p->midi && (!p->cur || p->at_end || p->cur->feed)) {
 		pthread_mutex_unlock(&p->mu);
 		return open_current(p, path, NULL, 0, true);
 	}
 	/* No gapless start into or out of the synth: the client opens it at the end (mediad does). */
-	if (p->midi || p->mpcm || synth_path(p, path)) {
+	if (p->midi || synth_path(p, path)) {
 		pthread_mutex_unlock(&p->mu);
 		return -ENOTSUP;
 	}
@@ -1954,11 +1880,8 @@ static int seek_locked(struct player *p, uint32_t ms) {
 	struct track *t;
 	long r;
 
-	if (p->midi || p->mpcm) {
-		if (p->midi)
-			midi_player_seek(p->midi, ms);
-		else
-			midi_pcm_seek(p->mpcm, ms);
+	if (p->midi) {
+		midi_player_seek(p->midi, ms);
 		p->midi_restart = true;
 		p->at_end = false;
 		if (p->state == AUDIOD_STOPPED)
@@ -2124,7 +2047,7 @@ void player_path(struct player *p, char *buf, size_t cap) {
 	for (unsigned int i = 0; i < 2; i++)
 		if (p->tracks[i].used && p->tracks[i].id == p->pi.id && p->pi.id)
 			t = &p->tracks[i];
-	snprintf(buf, cap, "%s", t ? t->path : p->midi || p->mpcm ? p->midi_path : "");
+	snprintf(buf, cap, "%s", t ? t->path : p->midi ? p->midi_path : "");
 	pthread_mutex_unlock(&p->mu);
 }
 

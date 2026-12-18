@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 246
+#define FW89_API_COUNT 247
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -261,6 +261,7 @@ struct fw89_api {
 	int (*fw89_program_poll)(int pid, int *status);
 	int (*fw89_program_stop)(int pid);
 	int (*fw89_app_start_file)(const char *path, const char *arg, char *why, size_t len);
+	size_t (*fw89_system_log)(char *buf, size_t cap);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -514,4 +515,5 @@ struct fw89_api {
 		fw89_program_poll, \
 		fw89_program_stop, \
 		fw89_app_start_file, \
+		fw89_system_log, \
 	}

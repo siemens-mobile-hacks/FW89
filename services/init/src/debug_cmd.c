@@ -20,7 +20,7 @@
 #include <platform/gfxstats.h>
 #include <platform/logs.h>
 #include <platform/pmic.h>
-#include <platform/sim.h>
+#include <siegsm/sim.h>
 #if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
 #include <platform/sgold_storage.h>
 #endif
@@ -787,6 +787,9 @@ static const struct {
 #endif
         {"dsp-info", dsp_info_cmd, false},
         {"dsp-power", dsp_power, false},
+#ifdef FW89_DEBUG
+        {"dsp-hang", dsp_hang_cmd, false},
+#endif
         {"dsp-mem", dsp_mem_cmd, false},
         {"audio", audio_cmd, false},
         {"play", play_cmd, false},
@@ -804,6 +807,7 @@ static const struct {
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},
         {"logs", logs_cmd, false},
+        {"dmesg", dmesg_cmd, false},
         {"powerd", powerd_cmd, false},
         {"svc-test", svc_test, false},
 #ifdef FW89_JAVA

@@ -735,7 +735,13 @@ class Engine(unittest.TestCase):
         self.assertEqual(fields['segments'], '2')
         self.assertEqual(fields['ui'], '0')  # this client takes no UI frames
         ms = int(fields['ms'])
-        self.assertAlmostEqual(ms, 4000, delta=350)
+        # The playing time on the host's clock without the pause: from vidtool's own timeline
+        # (its play, pause and resume, the last frame shown), not 4 s, which a loaded host
+        # stretches.
+        marks = dict(line.split() for line in (WORK / 'pause.log').read_text().splitlines()
+                     if line[:2] in ('P ', 'R '))
+        played = frames[-1][0] - (int(marks['R']) - int(marks['P']))
+        self.assertAlmostEqual(ms, played, delta=150)
         self.assertGreater(int(fields['shown']), 0)
         self.assertAlmostEqual(float(fields['shown_fps']), 1000 * int(fields['shown']) / ms,
                                delta=0.0051)

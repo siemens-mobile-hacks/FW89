@@ -129,9 +129,8 @@ static lv_obj_t *sheet_frame(lv_obj_t *area, const char *title) {
 	return pop;
 }
 
-static void build_sheet(fw89_screen *s, lv_obj_t *area) {
-	struct ui_sheet *sh = &s->sheet;
-	lv_obj_t *pop = sheet_frame(area, sh->title);
+/* The rows the sheet shows: n of them from *first, the focus near the middle. */
+static unsigned sheet_window(const struct ui_sheet *sh, unsigned *first) {
 	int32_t maxh = UI_SCREEN_H - UI_BAR_STATUS - UI_BAR_SOFTKEY - UI_TYPE_CAPTION_LINE -
 	               2 * UI_SPACE_XS - 4;
 	unsigned n = sh->count, fit = (unsigned)(maxh / UI_ROW_SINGLE);
@@ -142,15 +141,24 @@ static void build_sheet(fw89_screen *s, lv_obj_t *area) {
 		s0 = (int)(sh->count - n);
 	if (s0 < 0)
 		s0 = 0;
-	lv_obj_t *rows = ui_box(pop);
+	*first = (unsigned)s0;
+	return n;
+}
+
+static lv_obj_t *sheet_row(lv_obj_t *rows, const struct ui_sheet *sh, unsigned i) {
+	unsigned idx = sh->first + i;
+	struct fw89_row r = {.kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage = -1,
+	        .label = sh->items[idx]};
+	return ui_row_create_at(rows, &r, idx == sh->focus, true, 0, (int32_t)i * UI_ROW_SINGLE);
+}
+
+/* The rows and the scroll bar, in the rows' box. */
+static void sheet_rows(struct ui_sheet *sh, lv_obj_t *rows) {
+	unsigned n = sheet_window(sh, &sh->first);
+	int s0 = (int)sh->first;
 	lv_obj_set_size(rows, UI_SCREEN_W, (int32_t)n * UI_ROW_SINGLE);
-	for (unsigned i = 0; i < n; i++) {
-		unsigned idx = (unsigned)s0 + i;
-		struct fw89_row r = {.kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage = -1,
-		        .label = sh->items[idx]};
-		lv_obj_t *o = ui_row_create(rows, &r, idx == sh->focus, true);
-		lv_obj_set_pos(o, 0, (int32_t)i * UI_ROW_SINGLE);
-	}
+	for (unsigned i = 0; i < n; i++)
+		sheet_row(rows, sh, i);
 	if (sh->count > n) {
 		int32_t h = (int32_t)n * UI_ROW_SINGLE, c = (int32_t)sh->count, nn = (int32_t)n;
 		lv_obj_t *bar = ui_box(rows);
@@ -167,6 +175,42 @@ static void build_sheet(fw89_screen *s, lv_obj_t *area) {
 		lv_obj_set_style_radius(th, 2, 0);
 		ui_set_bg(th, UI_C_TEXT2, LV_OPA_COVER);
 	}
+}
+
+static void build_sheet(fw89_screen *s, lv_obj_t *area) {
+	struct ui_sheet *sh = &s->sheet;
+	lv_obj_t *pop = sheet_frame(area, sh->title);
+	sh->rows = ui_box(pop);
+	sheet_rows(sh, sh->rows);
+}
+
+/* A move of the focus from `from`: within the same window only the two rows change (each made
+   again in its place, under the scroll bar); a window that scrolls remakes the rows' box. */
+static void sheet_moved(fw89_screen *s, unsigned from) {
+	struct ui_sheet *sh = &s->sheet;
+	unsigned first, n = sheet_window(sh, &first);
+	if (!sh->rows || first != sh->first) {
+		if (!sh->rows) {
+			ui_overlay_build(s);
+			return;
+		}
+		lv_obj_clean(sh->rows);
+		sheet_rows(sh, sh->rows);
+		ui_changed();
+		return;
+	}
+	unsigned idx[2] = {from - first, sh->focus - first};
+	for (unsigned k = 0; k < 2; k++) {
+		if (idx[k] >= n || (k == 1 && idx[1] == idx[0]))
+			continue;
+		lv_obj_t *old = lv_obj_get_child(sh->rows, (int32_t)idx[k]);
+		if (ui_row_refocus(old, idx[k] + first == sh->focus))
+			continue;
+		lv_obj_t *o = sheet_row(sh->rows, sh, idx[k]);
+		ui_obj_move_to_index_quiet(o, (int32_t)idx[k]);
+		lv_obj_delete(old);
+	}
+	ui_changed();
 }
 
 /* The symbols the editor may insert (a FAT name refuses some), as indices into mt_symbols. */
@@ -207,6 +251,7 @@ void ui_overlay_build(fw89_screen *s) {
 	if (s->ovobj)
 		lv_obj_delete(s->ovobj);
 	s->ovobj = NULL;
+	s->sheet.rows = NULL;
 	if (!s->obj || s->ov == UI_OV_NONE)
 		return;
 	bool mid = s->ov == UI_OV_DIALOG || s->ov == UI_OV_PROGRESS;
@@ -278,8 +323,9 @@ static bool sheet_key(fw89_screen *s, const struct fw89_key *k) {
 	struct ui_sheet *sh = &s->sheet;
 	int d = fw89_key_digit(k);
 	if (nav(k) && (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+		unsigned from = sh->focus;
 		sh->focus = (sh->focus + sh->count + (k->role == FW89_ROLE_UP ? -1u : 1u)) % sh->count;
-		ui_overlay_build(s);
+		sheet_moved(s, from);
 		return true;
 	}
 	if (!is_press(k))

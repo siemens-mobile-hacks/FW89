@@ -18,6 +18,12 @@ struct fakeout {
 	size_t block;   /* samples per write */
 	bool realtime;  /* writes take as long as a DAC with a fixed clock would */
 	int64_t due;    /* realtime: CLOCK_MONOTONIC ns when the written samples have played */
+	/* The DAC's clock in the test's hands: with `limited`, a write waits until the test has
+	 * granted frames (fakeout_grant), so a track can't run out while a loaded host delays the
+	 * test's checks. */
+	bool limited;
+	size_t budget; /* frames the DAC may still play */
+	pthread_cond_t clock_cv;
 	int fail_start; /* error start() returns, 0 */
 	bool running;
 	unsigned int rate, output, step;
@@ -41,6 +47,11 @@ void fakeout_free(struct fakeout *f);
 /* Copies the samples collected so far; returns the count. */
 size_t fakeout_take(struct fakeout *f, int16_t **out);
 void fakeout_release_bank(struct fakeout *f);
+/* Stops the DAC's clock after `frames` more frames (0: before the next write). */
+void fakeout_limit(struct fakeout *f, size_t frames);
+void fakeout_grant(struct fakeout *f, size_t frames);
+/* Lets the DAC's clock run freely again. */
+void fakeout_unlimit(struct fakeout *f);
 
 /* Interleaved s16 WAV. */
 int wav_write(const char *path, const int16_t *s, size_t frames, unsigned int channels,

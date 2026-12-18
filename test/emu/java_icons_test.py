@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Java's list shows each MIDlet suite's own icon (apps/j2me/icon.c, doc/java.md "The list"):
-the debug image with test/java's jars in /data/java and ten game-sized jars made here (400
+the debug image with test/java's jars in /data/Java and ten game-sized jars made here (400
 classes of random bytes, then a 64x64 icon named by MIDlet-1; no .jad).
 
 test/emu/java-icons.walk runs against test/emu/<board>/goldens/java-icons-*.png. Its "@open"
@@ -90,7 +90,7 @@ def main():
         uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
                     '--debug'])
     shutil.rmtree(work, ignore_errors=True)
-    data = work / 'data' / 'java'
+    data = work / 'data' / 'Java'
     data.mkdir(parents=True)
     for f in (ROOT / 'test/java').iterdir():
         if f.suffix in ('.jar', '.jad'):
@@ -108,6 +108,8 @@ def main():
                               '--serial') and
                 uidemo.emu_ok('wait', name, '--serial', 'input: END released', '--timeout', 240)):
             run.failures.append('no "input: END released" at boot')
+        elif not uidemo.close_low_battery(name, a.board):
+            run.failures.append('"Battery low" stayed up')
         else:
             run.walk()
     finally:

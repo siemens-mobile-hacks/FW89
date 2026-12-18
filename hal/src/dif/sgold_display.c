@@ -7,6 +7,7 @@
 #include <board.h>
 #include <pmb887x.h>
 #include <hal/dif.h>
+#include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
@@ -30,7 +31,16 @@ enum {
 	HEIGHT = 176
 };
 
+/* The panels' power-up waits are minimums: during hal_sgold_display_init() they sleep from 1 ms
+ * on (at least as long), so that the storage mounting at the same time keeps the CPU. The
+ * switch-off's waits stay busy, as before the PMIC's request. */
+static bool init_sleeps;
+
 static void delay_us(unsigned us) {
+	if (init_sleeps && us >= 1000) {
+		hal_msleep((us + 999) / 1000);
+		return;
+	}
 	uint32_t start = hal_stm_us();
 	while (hal_stm_us() - start < us)
 		;
@@ -422,13 +432,33 @@ static void probe_bridge(bool wide) {
 	        fw89_board()->bridge_wide ? "16-bit" : "8-bit", fw89_board()->panel_name);
 }
 
+void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin) {
+	GPIO_PIN(GPIO_DSPIN0) = HAL_GPIO_OUT_ALT(1);
+	hal_irqstate_t state = hal_irq_save();
+	CGU_CON2 |= CGU_CON2_CLK32K_EN;
+	hal_irq_restore(state);
+	if (con2)
+		*con2 = CGU_CON2;
+	if (pin)
+		*pin = GPIO_PIN(GPIO_DSPIN0);
+}
+
 static hal_mutex_t bridge_mutex;
 static bool bridge_mutex_ready;
 static bool bridge_up;
 static uint32_t session_disp_cs;
 static bool session_narrow;
 
+static bool bring_up(void);
+
 bool hal_sgold_display_init(void) {
+	init_sleeps = true;
+	bool ok = bring_up();
+	init_sleeps = false;
+	return ok;
+}
+
+static bool bring_up(void) {
 	if (!bridge_mutex_ready) {
 		hal_mutex_init(&bridge_mutex);
 		bridge_mutex_ready = true;
@@ -444,6 +474,9 @@ bool hal_sgold_display_init(void) {
 		GPIO_PIN(BRIDGE_RESET) = LOW;
 		GPIO_PIN(BRIDGE_CS) = LOW;
 		GPIO_PIN(INPUT) = 2;
+		/* The stock starts CLKI while the bridge is in reset (card doc fact 40). */
+		if (wide && fw89_board()->has_card)
+			hal_s66_bridge_clk32(NULL, NULL);
 	}
 	GPIO_PIN(CLOCK) = SERIAL;
 	GPIO_PIN(LCD_CS) = HIGH;

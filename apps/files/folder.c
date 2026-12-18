@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include <fw89/program.h>
@@ -40,14 +41,17 @@ static int load(struct files_folder *d) {
 	free_entries(d);
 	d->stale = false;
 	DIR *dir = opendir(d->path);
-	if (!dir)
-		return d->err = -errno;
+	if (!dir) {
+		d->err = -errno;
+		printf("files: open %s failed %d\n", d->path, d->err);
+		return d->err;
+	}
 	d->err = 0;
 	struct dirent *de;
-	while ((de = readdir(dir))) {
+	/* readdir's NULL is the end or, with errno set, a failed read (the card gone). */
+	while ((errno = 0, de = readdir(dir))) {
 		struct stat st = {0};
-		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") ||
-		        files_system_dir(d->path, de->d_name))
+		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
 			continue;
 		if (snprintf(p, sizeof(p), "%s/%s", d->path, de->d_name) >= (int)sizeof(p))
 			continue;
@@ -72,6 +76,8 @@ static int load(struct files_folder *d) {
 		e->items = -1;
 		d->n++;
 	}
+	if (errno)
+		printf("files: reading %s failed %d\n", d->path, -errno);
 	closedir(dir);
 	if (d->n > 1)
 		qsort(d->e, d->n, sizeof(d->e[0]), by_name);
@@ -85,8 +91,7 @@ static int32_t count_items(const char *dir) {
 		return 0;
 	struct dirent *de;
 	while ((de = readdir(d)))
-		if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..") &&
-		        !files_system_dir(dir, de->d_name))
+		if (strcmp(de->d_name, ".") && strcmp(de->d_name, ".."))
 			n++;
 	closedir(d);
 	return n;
@@ -307,6 +312,9 @@ void files_open_file(fw89_screen *s, const char *p) {
 		}
 	} else if (!strcasecmp(fw89_path_ext(name), "pkg89")) {
 		files_ask_install_package(s, p);
+	} else if (!strcasecmp(fw89_path_ext(name), "jad")) {
+		/* Java runs the jar it names; Back from its screen returns here. */
+		fw89_app_start("j2me", p);
 	} else if (files_is_jar(name)) {
 		/* It runs in Java, with the .jad beside it; Back from its screen returns here. */
 		if (files_jar_runs_here(p))

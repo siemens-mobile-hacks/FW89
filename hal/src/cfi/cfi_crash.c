@@ -2,8 +2,10 @@
 /*
  * The crash writer's flash side (hal/cfi.h hal_cfi_crash_*, doc/decisions.md D101): programs and
  * erases in the board's EXIT region (fw89_board()->exit_start, exit_size; doc/hw/exit-crashlog.md)
- * and nowhere else. Flash images only: tools/ramboot/check_flash_writes.py refuses these in a
- * RAM-boot image, and the build leaves this file out of RAM boots and the S66.
+ * and nowhere else; on SGOLD (CFI_S66) in the crash log sector the storage armed at run time
+ * (hal_cfi_exit_region(), doc/hw/sgold-flash.md). Flash images only:
+ * tools/ramboot/check_flash_writes.py refuses these in a RAM-boot image, and the build leaves this
+ * file out of RAM boots.
  *
  * EXIT shares its read-while-write partition with EEFULL and the end of /data, not with code
  * (doc/hw/nor-flash.md fact 7). Each call still runs entirely from SRAM, with no switch tables or
@@ -47,6 +49,36 @@ struct session {
 	uint32_t start, size; /* EXIT */
 	bool panic;
 };
+
+#ifdef CFI_S66
+static const struct hal_cfi_chip *g_region_chip;
+static uint32_t g_region_start, g_region_size;
+
+void hal_cfi_exit_region(const struct hal_cfi_chip *chip, uint32_t start, uint32_t size) {
+	bool ok = chip && size && (chip->cmdset == HAL_CFI_CMDSET_INTEL_EXT ||
+	                           chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF) &&
+	          start >= chip->base && size <= chip->size && start - chip->base <= chip->size - size;
+	g_region_chip = ok ? chip : NULL;
+	g_region_start = ok ? start : 0;
+	g_region_size = ok ? size : 0;
+}
+
+const struct hal_cfi_chip *hal_cfi_exit_chip(uint32_t *start, uint32_t *size) {
+	*start = g_region_start;
+	*size = g_region_size;
+	return g_region_chip;
+}
+#endif
+
+static inline __attribute__((always_inline)) void region(uint32_t *start, uint32_t *size) {
+#ifdef CFI_S66
+	*start = g_region_start;
+	*size = g_region_size;
+#else
+	*start = fw89_board()->exit_start;
+	*size = fw89_board()->exit_size;
+#endif
+}
 
 static inline __attribute__((always_inline)) uint32_t now_us(void) {
 	return STM_TIM0;
@@ -277,8 +309,7 @@ static HAL_RAMFUNC void session_init(struct session *s, const struct hal_cfi_chi
 	s->chip = chip;
 	s->out = out;
 	s->t0 = now_us();
-	s->start = fw89_board()->exit_start;
-	s->size = fw89_board()->exit_size;
+	region(&s->start, &s->size);
 	s->panic = panic;
 	for (uint32_t i = 0; i < sizeof(*out); i++)
 		((volatile uint8_t *)out)[i] = 0;
@@ -343,16 +374,15 @@ HAL_RAMFUNC int hal_cfi_crash_program(const struct hal_cfi_chip *chip, uint32_t 
 
 /* Not an SRAM routine: the ordinary driver's erase, which sleeps with IRQs on (hal/cfi.h). */
 int hal_cfi_exit_erase(const struct hal_cfi_chip *chip) {
-	const struct fw89_board *b = fw89_board();
-	uint32_t block, size;
+	uint32_t start, len, block, size;
 	int err = 0;
 
-	if (!b->exit_size)
+	region(&start, &len);
+	if (!len)
 		return HAL_CFI_ERR_REFUSED;
-	cfi_exit_open(b->exit_start, b->exit_size);
-	for (uint32_t a = b->exit_start; !err && a - b->exit_start < b->exit_size; a = block + size) {
-		if (hal_cfi_block(chip, a, &block, &size) || block < b->exit_start ||
-		        block + size - b->exit_start > b->exit_size) {
+	cfi_exit_open(start, len);
+	for (uint32_t a = start; !err && a - start < len; a = block + size) {
+		if (hal_cfi_block(chip, a, &block, &size) || block < start || block + size - start > len) {
 			err = HAL_CFI_ERR_REFUSED;
 			break;
 		}

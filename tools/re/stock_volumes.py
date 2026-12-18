@@ -13,9 +13,11 @@ it) and reports each volume's blocks in the stock's order, joined into runs. The
 blocks (FFS, FFS_B, FFS_C) and the kept ones (BCORE, EELITE, EEFULL) make the phone's sector map.
 --check fails when a dump's map is neither one of boardgen's SGOLD_MAPS that its board accepts nor
 a map FW89 can't be installed beside (a volume or kept region inside FW89's image windows, a
-user's extended FFS): FW89 must mount wherever the stock does (D84 amendment 2026-12-16). It also
-fails when the apps area (D111) boardgen's SGOLD_APPS gives the map differs from the one
-apps_spans() reads from the dump.
+user's extended FFS): FW89 must mount wherever the stock does (D84 amendment 2026-12-16).
+It also fails when any entry of the stock's table (not only the FFS and kept ones) has a block in
+the crash log sector of the dump's map (CRASHLOG, D117), which FW89 erases, and when the apps
+area (D111) boardgen's SGOLD_APPS gives the map differs from the one apps_spans() reads from the
+dump.
 """
 import argparse
 import json
@@ -44,6 +46,10 @@ APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x840000), (None
 APPS_RESERVED = {'a': ((0x1180000, 0x11C0000), (0x17E0000, 0x1800000)),
                  'b': ((0x7E0000, 0x840000),)}
 BODY = WINDOWS[1][0]
+# FW89's crash log sector per SGOLD map (doc/hw/sgold-flash.md "Crash log",
+# fw89_sgold_storage.c crashlog_arm): layout A below the upper FFS, layouts B below FW89's body.
+CRASHLOG = {'a': (0x17E0000, 0x1800000)}
+CRASHLOG_B = (0x7E0000, 0x800000)
 
 
 def _name(data, ptr):
@@ -184,24 +190,51 @@ def check(result):
     if not result['model'] or len(result['tables']) != 1:
         return [f'{result["file"]}: {len(result["tables"])} partition tables, model '
                 f'{result["model"]}']
-    sys.path.insert(0, str(ROOT / 'tools'))
-    from boardgen import boardgen
-    board = boardgen.sgold_board_of_model(result['model'])
+    board = _boardgen().sgold_board_of_model(result['model'])
     smap = result_map(result)
     if collides(smap):
         return []  # tools/sgold/full.py refuses to install over it (doc/hw/sgold-ffs.md)
     if board is None:
         return [f'{result["model"]}: no SGOLD board, map {smap}']
-    want = {n: [tuple(r) for r in v] for n, v in smap.items() if n in VOLUMES + KEPT}
-    names = [m for m in boardgen.R65_MAPS[board]
-             if {n: [tuple(r) for r in boardgen.SGOLD_MAPS[m][n]] for n in boardgen.SGOLD_MAPS[m]} == want]
-    if not names:
+    name = map_name(board, smap)
+    if name is None:
+        want = {n: [tuple(r) for r in v] for n, v in smap.items() if n in VOLUMES + KEPT}
         return [f'{result["model"]}: board {board} does not accept its stock\'s map {want}']
+    a, b = crashlog(name)
+    hits = [e['name'] for e in result['tables'][0]['entries']
+            for s, t in e['runs'] if int(s, 16) < b and a < int(t, 16)]
+    if hits:
+        return [f'{result["model"]}: map {name}\'s crash log {a:X}-{b:X} is in {hits}']
     spans = [(None if a is None else int(a, 16), int(b, 16)) for a, b in result['apps'] or []]
-    if spans != boardgen.SGOLD_APPS[names[0]]:
-        return [f'{result["model"]}: map {names[0]}: apps area {boardgen.SGOLD_APPS[names[0]]}, '
+    if spans != boardgen.SGOLD_APPS[name]:
+        return [f'{result["model"]}: map {name}: apps area {boardgen.SGOLD_APPS[name]}, '
                 f'the stock leaves {spans}']
     return []
+
+
+def _boardgen():
+    """tools/boardgen/boardgen.py, also when a caller (tools/fw89.py) imported it as 'boardgen'."""
+    module = sys.modules.get('boardgen')
+    if module is not None and hasattr(module, 'R65_MAPS'):
+        return module
+    sys.path.insert(0, str(ROOT / 'tools'))
+    from boardgen import boardgen
+    return boardgen
+
+
+def map_name(board, smap):
+    """The name of the board's map that matches the stock's volumes and kept regions, or None."""
+    boardgen = _boardgen()
+    want = {n: [tuple(r) for r in v] for n, v in smap.items() if n in VOLUMES + KEPT}
+    names = [m for m in boardgen.R65_MAPS[board]
+             if {n: [tuple(r) for r in boardgen.SGOLD_MAPS[m][n]] for n in boardgen.SGOLD_MAPS[m]}
+             == want]
+    return names[0] if names else None
+
+
+def crashlog(name):
+    """The (start, end) of the crash log sector FW89 arms on a map (D117)."""
+    return CRASHLOG.get(name, CRASHLOG_B)
 
 
 def main():

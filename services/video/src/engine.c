@@ -42,6 +42,7 @@
 
 #include <platform/cpu.h>
 #include <platform/gfxstats.h>
+#include <platform/logs.h>
 #define VUY_PROTO() gfx_proto_on(GFX_P_YUV)
 #else
 #define GFX_NOW()                  0u
@@ -154,6 +155,7 @@ struct video {
 		uint8_t *data;
 	} win[IO_WINDOWS];
 	uint32_t io_clock;
+	uint32_t io_errors; /* failed reads, the first and every 64th logged */
 	AVFormatContext *ic;
 	AVIOContext *pb;
 	int vs, as;
@@ -188,6 +190,11 @@ struct video {
 	int64_t cal_ms[CAL_N];
 	int cal_in, cal_out;
 	bool cal_done;
+	/* The first packet had no presentation time. AVI gives MPEG-4 B-frames their DTS as
+	   one (cal_mixed), so time every picture by the offset, or they would interleave with
+	   the others a reorder delay apart. Their first pair is the one that holds: later
+	   ones grow with skipped B-frames or shrink after the gap of packed B-frames. */
+	bool cal_all, cal_seen, cal_mixed;
 	int64_t cal_off;
 
 	struct {
@@ -1023,11 +1030,14 @@ static void audio_poll(struct video *v) {
 		return;
 	v->last_status_t = t;
 	struct audiod_status st;
+	int64_t asked_at = clock_now(v);
 	if (audiod_call(v, AUDIOD_REQ_STATUS, NULL, 0, &st) != 0)
 		return;
 	if (st.track != v->a.track) {
-		/* Someone else's track took audiod: go on without sound. */
-		clock_set_system(v, clock_now(v));
+		/* Someone else's track took audiod: go on without sound, from where the picture was
+		 * when we asked. audiod opening that track can keep the answer for a while, and the
+		 * picture would skip that long. */
+		clock_set_system(v, asked_at);
 		audio_fail(v);
 		return;
 	}
@@ -1430,12 +1440,21 @@ static bool catch_up(struct video *v) {
 
 static void cal_reset(struct video *v) {
 	v->cal_in = v->cal_out = 0;
-	v->cal_done = false;
+	v->cal_done = v->cal_all = v->cal_seen = v->cal_mixed = false;
 	v->cal_off = 0;
 }
 
 static void cal_packet(struct video *v, const AVPacket *p) {
-	if (v->cal_done || v->cal_in >= CAL_N || p->pts != AV_NOPTS_VALUE || p->dts == AV_NOPTS_VALUE)
+	if (!v->cal_seen) {
+		v->cal_seen = true;
+		v->cal_all = p->pts == AV_NOPTS_VALUE;
+	}
+	if (v->cal_all && p->pts != AV_NOPTS_VALUE && !v->cal_mixed) {
+		v->cal_mixed = true;
+		v->cal_done = v->cal_out > 0;
+	}
+	if (v->cal_done || v->cal_in >= CAL_N || (p->pts != AV_NOPTS_VALUE && !v->cal_all) ||
+	        p->dts == AV_NOPTS_VALUE)
 		return;
 	int64_t ms = ts_ms(v, v->vs, p->dts);
 	int i = v->cal_in++;
@@ -1450,14 +1469,14 @@ static void cal_packet(struct video *v, const AVPacket *p) {
 static int64_t frame_ms(struct video *v, const AVFrame *f) {
 	int64_t ms = ts_ms(v, v->vs, f->best_effort_timestamp);
 
-	if (f->pts != AV_NOPTS_VALUE || ms < 0)
+	if ((f->pts != AV_NOPTS_VALUE && !v->cal_all) || ms < 0)
 		return ms;
 	if (v->cal_done)
 		return ms - v->cal_off;
 	if (v->cal_out < v->cal_in) {
 		int64_t want = v->cal_ms[v->cal_out++];
 		v->cal_off = ms - want;
-		if (v->cal_out == CAL_N || v->lag >= 2)
+		if (v->cal_out == CAL_N || v->lag >= 2 || v->cal_mixed)
 			v->cal_done = true;
 		return want;
 	}
@@ -1576,11 +1595,14 @@ static void receive(struct video *v) {
 }
 
 /* While a video plays the idle thread waits at the running clock: a frame's decode starts
-   without a switch up first. Never above the user's cap (D70). */
+   without a switch up first. Never above the user's cap (D70). The system log holds its
+   appends to /data meanwhile: programming the NOR stalls the bus and the decoder. */
 static void cpu_hold(struct video *v, bool on) {
 #if FW89_VIDEO_CPU
-	if (on != v->cpu_held)
+	if (on != v->cpu_held) {
 		cpu_request(CPU_CLIENT_VIDEO, on ? CPU_LEVEL_208M : CPU_LEVEL_6M5);
+		platform_log_quiet(on);
+	}
 #endif
 	v->cpu_held = on;
 }
@@ -1665,6 +1687,10 @@ static void step(struct video *v) {
 		return;
 	}
 	cal_packet(v, p);
+	/* Microsoft Video 1 updates its one picture in place. Our reference would make
+	   ff_reget_buffer copy the whole picture first; present() takes it again. */
+	if (v->vc->codec_id == AV_CODEC_ID_MSVIDEO1)
+		av_frame_unref(v->last);
 	if (pace_by_clock(v) || adaptive_pacing(v))
 		v->decode_t = now_ms();
 	/* After catch_up no older picture remains. Release a delayed key if
@@ -1847,6 +1873,16 @@ static void *engine_main(void *arg) {
 
 /* --- Opening -------------------------------------------------------------------------------- */
 
+/* A failed read of the file (the card gone, an I/O error): one line, then every 64th. */
+static struct iowin *io_failed(struct video *v, int64_t at, const char *what) {
+	int err = -errno;
+
+	if (v->io_errors++ % 64 == 0)
+		printf("video: %s %s at %lld failed %d (%lu so far)\n", what, v->path ? v->path : "?",
+		        (long long)at, err, (unsigned long)v->io_errors);
+	return NULL;
+}
+
 static struct iowin *io_window(struct video *v) {
 	struct iowin *w = NULL;
 
@@ -1864,13 +1900,13 @@ static struct iowin *io_window(struct video *v) {
 		w->at = v->io_pos & ~(int64_t)4095; /* whole clusters */
 		w->len = 0;
 		if (lseek(v->fd, (off_t)w->at, SEEK_SET) < 0)
-			return NULL;
+			return io_failed(v, w->at, "seek");
 		while (w->len < IO_BUF) {
 			ssize_t r = read(v->fd, w->data + w->len, (size_t)(IO_BUF - w->len));
 			if (r < 0 && errno == EINTR)
 				continue;
 			if (r < 0)
-				return NULL;
+				return io_failed(v, w->at + w->len, "read");
 			if (r == 0)
 				break;
 			w->len += (int)r;

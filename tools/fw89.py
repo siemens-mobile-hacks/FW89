@@ -40,12 +40,10 @@ then gets in build/<board>[-debug]/ the image as fw89-<board>.img and .elf (hard
 gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run and the tests.
 The EL71 and E71 share sgold2-240x320 in the same way. Every fw89 image and RAM payload carries
 the DSP startup stream of FW89_AUDIO_<PHONE> or FW89_FULLFLASH_<PHONE>, checked against the
-board's hashes (tools/dsp_bundle.py, D12): a fullflash without an accepted stream fails the
-build; without a fullflash the build warns and that phone's DSP stays off. The SGOLD full image
-(sgold-132x176) and its RAM payload carry the S66 DSP stream and route tables of FW89_AUDIO_S66 or
-FW89_FULLFLASH_S66 the same way: FW89 reads no stock bytes at run time (D111). Installed SGOLD2 images
-embed verified audio from FW89_AUDIO_<BOARD> or FW89_FULLFLASH_<BOARD> when set. Without a donor for a
-phone, flash provides its stock resources at install time (fw89img build-flash). nsh, bare
+board's hashes (tools/dsp_bundle.py, D12), and the phone's other stock data (temperature
+table, audio script, MIDI bank, SRT tones; tools/embedded_audio.py): FW89 never reads them from
+the phone's flash (D124). A fullflash without accepted data, or no fullflash for one of the
+image's phones, fails the build, naming FW89_FULLFLASH_<PHONE>. nsh, bare
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
 build/<board>/gen-bare, build/<board>-ram[-debug]/gen), never in a phone's view.
 --config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
@@ -54,11 +52,13 @@ keypad and serial diagnostic with no NOR driver (D90). S66's default graphical d
 build/s66/fw89-s66.img for tools/sgold/package.py on disposable emulator copies only. With --ram
 the cable image is build/s66-ram/fw89-s66.bin. The separate --board sgold-132x176 builds the
 S66 release application image under build/sgold-132x176 and a portable FW89-s66-Flasher.zip
-in flasher/s66 beneath it. Set FW89_FULLFLASH_S66 for private install and undo files next
-to the archive (doc/s66-flasher.md). Use flash --board s66 to overlay
+in flasher/s66 beneath it. It needs FW89_FULLFLASH_S66 (or FW89_AUDIO_S66): the image bundles
+that fullflash's audio route, DSP stream and MIDI bank and fails to build without it (D118);
+the private install and undo files go next to the archive (doc/s66-flasher.md). Use flash --board s66 to overlay
 it on a stock S66 emulator copy. This preserves the existing filesystems and requires a
 new output path (doc/spikes/sgold-full.md). With --ram it makes the S66 application cable image in
-build/sgold-132x176-ram/fw89-s66.bin.
+build/sgold-132x176-ram/fw89-s66.bin, which bundles the same resources and needs the same
+fullflash: neither reads audio data from the phone's flash.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
 gcc and the arm-none-eabi toolchain); FW89_PHONEME_PREBUILT=DIR takes a finished VM output of
@@ -315,8 +315,8 @@ def check_export_symlinks(tree):
 def nuttx_sources(gen):
     return {
         'hal': ROOT / 'hal', 'platform': ROOT / 'platform',
-        'siegsm/hal': ROOT / 'third_party/siegsm/hal',
         'siegsm/platform': ROOT / 'third_party/siegsm/platform',
+        'siegsm/include': ROOT / 'third_party/siegsm/include',
         'siesexit/src': ROOT / 'third_party/siesexit/src',
         'siesexit/include': ROOT / 'third_party/siesexit/include',
         'os/nuttx': ROOT / 'os/nuttx', 'gen': gen,
@@ -588,27 +588,28 @@ def build_fw89(board, debug, fresh, jobs):
         board_images.r65_files(gen, shell=True, full=full)
     else:
         gen = boardgen(board, out, debug=debug)
-    if full:
-        # Every SGOLD full image and RAM payload carries the S66 DSP stream and route tables
-        # itself: FW89 reads no stock bytes at run time (D111).
-        if __package__:
-            from .sgold.audio import generate
-        else:
-            from sgold.audio import generate
-        source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
-        if not source:
-            log('warning: FW89_FULLFLASH_S66 not set: no S66 DSP stream in the image, its DSP stays off')
+    if not shell:
         try:
-            generate(Path(source) if source else None, gen)
-        except (OSError, ValueError) as exc:
-            raise BuildError(f'{board} embedded resources: {exc}') from exc
-    if not RAM and not shell and not full:
-        try:
-            if __package__:
-                from . import embedded_audio
+            if full:
+                if __package__:
+                    from .sgold.audio import generate
+                else:
+                    from sgold.audio import generate
+                source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
+                generate(Path(source) if source else None, gen)
+                if not RAM:
+                    # The board temperature's table: without it FW89 doesn't charge (D119).
+                    if __package__:
+                        from .sgold.ntc import generate as generate_ntc
+                    else:
+                        from sgold.ntc import generate as generate_ntc
+                    generate_ntc(Path(source) if source else None, gen)
             else:
-                import embedded_audio
-            embedded_audio.generate(phones_of(board), gen)
+                if __package__:
+                    from . import embedded_audio
+                else:
+                    import embedded_audio
+                embedded_audio.generate(phones_of(board), gen)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} embedded resources: {exc}') from exc
     if not shell and not full:
@@ -618,7 +619,7 @@ def build_fw89(board, debug, fresh, jobs):
         else:
             import dsp_bundle
         try:
-            dsp_bundle.generate(phones_of(board), gen, log)
+            dsp_bundle.generate(phones_of(board), gen, log, required=True)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} DSP stream: {exc}') from exc
     incremental = os.environ.get('FW89_INCREMENTAL') == '1' and not fresh
@@ -711,6 +712,16 @@ def build_fw89(board, debug, fresh, jobs):
         log(f'portable kit: {archive}')
         if stock:
             log(f'private install and undo buffers: {archive.parent / "private"}')
+        # The other layout-A phones whose owner's backup is given (FW89_FULLFLASH_<BOARD>).
+        for phone in kit.flasher.BOARDS:
+            backup = os.environ.get(f'FW89_FULLFLASH_{phone.upper()}')
+            if phone == 's66' or not backup:
+                continue
+            try:
+                log(f'{phone} private install and undo buffers: '
+                    f'{kit.publish_private(out, payload.read_bytes(), phone, backup)}')
+            except (OSError, ValueError) as exc:
+                raise BuildError(f'{phone} Flasher buffers: {exc}') from exc
         return payload
     if shell or full:
         elf = out / f'fw89-{board}.elf'
@@ -748,14 +759,8 @@ def finish_ram(board, out, elf, debug):
     payload = out / f'fw89-{board}.bin'
     payload.unlink(missing_ok=True)
     run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', elf])
-    # The phone's own audio script is used when its firmware has an accepted one; the payload
-    # carries the base's for a firmware that doesn't (D85, doc/ramboot.md).
-    base = os.environ.get(f'FW89_FULLFLASH_{board.upper()}')
-    if not base:
-        log(f'warning: FW89_FULLFLASH_{board.upper()} is unset: the payload carries no audio '
-            'script, and a phone whose firmware holds no accepted one plays no sound')
     run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
-         '--out', payload] + (['--debug'] if debug else []) + (['--base', base] if base else []))
+         '--out', payload] + (['--debug'] if debug else []))
     # .paged is linked just beyond the 16 MiB SDRAM. Its load bytes precede .bss.
     end = max(addr + sz for name, sz, addr in sections(elf) if 0xA8000000 <= addr < 0xA9000000)
     subprocess.run([f'{CROSS}size', str(elf)], check=True)

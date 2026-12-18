@@ -2,7 +2,7 @@
 /* audiod's output on the phone: the DSP manager's PCM path (platform/dsp.h), the PMIC's volume
  * steps (platform/audio_route.h) and headset detection (platform/accessory.h). Also the decoders
  * that run on the DSP (doc/audiod-decoders.md "FLAC on the DSP"), registered when the board's
- * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89-test.cfg or
+ * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89var/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
  * Set it to 2 to force DSP decoding for file and video comparisons, 3 to keep MP3's direct output
@@ -18,6 +18,7 @@
 #include <platform/audio_route.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
+#include <platform/paths.h>
 #include <srt/srt.h>
 
 #include "audiod/aac_dsp.h"
@@ -69,8 +70,17 @@ static int o_direct_start(void *ctx, unsigned int channels, uint16_t gain) {
 }
 
 static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie) {
+	const struct dsp_direct_granule dg = {
+	        .codec = g->codec == DEC_DIRECT_AAC ? DSP_SYNTH_AAC : DSP_SYNTH_MP3,
+	        .job = g->job,
+	        .words = g->words,
+	        .head = g->head,
+	        .frames = g->frames,
+	        .again = g->again,
+	};
+
 	(void)ctx;
-	return dsp_pcm_direct_granule(g->job, g->words, g->head, g->frames, cookie);
+	return dsp_pcm_direct_granule(&dg, cookie);
 }
 
 static int o_direct_end(void *ctx) {
@@ -378,12 +388,23 @@ static void read_test_cfg(const char *path, long *dsp_decoders) {
 }
 #endif
 
+static void direct_on(long mode) {
+	/* Direct output (doc/mp3-dsp.md); audio.dsp_decoders = 3 keeps it off. */
+	if (mode == 3)
+		return;
+	dsp_ops.direct_start = o_direct_start;
+	dsp_ops.direct_granule = o_direct_granule;
+	dsp_ops.direct_gain = o_direct_gain;
+	dsp_ops.direct_ready = o_direct_ready;
+	dsp_ops.direct_end = o_direct_end;
+}
+
 static void register_dsp_decoders(void) {
 	long mode = 1;
 	const char *flac = "", *mp3 = "", *aac = "";
 
 #ifdef FW89_DEBUG
-	read_test_cfg("/data/fw89-test.cfg", &mode);
+	read_test_cfg(FW89_VAR "/fw89-test.cfg", &mode);
 	read_test_cfg("/card/fw89-test.cfg", &mode);
 #endif
 	bool enabled = mode != 0;
@@ -402,29 +423,24 @@ static void register_dsp_decoders(void) {
 		dec_mp3_dsp_init(dsp_mp3_granule);
 		if (dec_register(&dec_backend_mp3_dsp) == DEC_OK) {
 			mp3 = " mp3-dsp";
-			/* Direct output (doc/mp3-dsp.md); audio.dsp_decoders = 3 keeps it off. */
-			if (mode != 3) {
-				dsp_ops.direct_start = o_direct_start;
-				dsp_ops.direct_granule = o_direct_granule;
-				dsp_ops.direct_gain = o_direct_gain;
-				dsp_ops.direct_ready = o_direct_ready;
-				dsp_ops.direct_end = o_direct_end;
-			}
+			direct_on(mode);
 		}
 	}
 #endif
-#ifdef DEC_HAVE_AAC
+#if defined(DEC_HAVE_AAC) && defined(FW89_HELIX)
+	/* AAC-LC as MP3 (D122); HE-AAC and ADIF stay on PacketVideo (D106). */
 	if (enabled && dsp_aac_available()) {
-		dec_aac_dsp_init(dsp_aac_rotate, mode == 2 ? dsp_aac_fft : NULL);
+		dec_aac_dsp_init(dsp_aac_frame);
 		if (dec_register(&dec_backend_aac_dsp) == DEC_OK &&
-		        dec_register(&dec_backend_m4a_dsp) == DEC_OK)
+		        dec_register(&dec_backend_m4a_dsp) == DEC_OK) {
 			aac = " aac-dsp m4a-dsp";
-		else
-			dec_unregister(&dec_backend_aac_dsp);
+			direct_on(mode);
+		}
 	}
 #endif
 	dsp_ops.fir = enabled ? dsp_fir_upsample : NULL;
-	printf("audiod: dsp decoders%s%s%s%s\n", *flac || *mp3 || *aac ? "" : " none", flac, mp3, aac);
+	printf("audiod: dsp decoders%s%s%s%s\n", *flac || *mp3 || *aac ? "" : " none", flac, mp3,
+	        aac);
 }
 
 #ifdef FW89_DEBUG

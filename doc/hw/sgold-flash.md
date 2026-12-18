@@ -162,3 +162,30 @@ runs and still checks reserved data, including the two audio sectors at
 [1180000, 11C0000). OS-only restore is disabled in this mode. Use the
 [Flasher recovery procedure](../s66-flasher.md#return-to-stock) for the
 original disk and firmware together.
+
+## Crash log
+
+FW89's crash writer (decisions.md D101, D117; [exit-crashlog.md](exit-crashlog.md)) writes the
+stock EXIT format on SGOLD too, into one 128 KiB sector that is not the stock's own EXIT (layout A
+200000–220000, layouts B 1FA0000–1FC0000: the stock firmware's, which FW89 leaves alone):
+
+| Map | Sector | 2 MiB partition | What the stock has there |
+|-----|--------|-----------------|--------------------------|
+| a (S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65) | 17E0000–1800000 | 1600000–17FFFFF, stock OS | erased in 97 of 104 dumps; 7 patched C72/S65 dumps have bytes |
+| b88, b72, b56, sk65 (C75, CF75, ME75, CX75, M75, SK65) | 7E0000–800000 | 600000–7FFFFF, stock OS | stock code |
+
+Facts from `tools/re/stock_volumes.py` over the 176 distinct SGOLD dumps of every fullflash
+source (`--check` fails a map whose table touches its sector; none does): no entry of any name in
+a stock's partition table has a block in its map's sector; the sector is outside BCORE, EELITE,
+EEFULL, the FFS volumes and FW89's windows [80000, A0000) and [840000, E00000); its partition holds
+no FW89 code, so its erase runs with IRQs on (as on NewSGold). 820000, which fw89-packages first
+kept for layouts B, shares the partition 800000–9FFFFF with FW89's body at 840000: an erase there
+would stop the code FW89 runs, so layouts B use 7E0000.
+
+The storage (`fw89_sgold_storage.c`, `crashlog_arm`) arms the sector once the stock's map and table
+agree and the flash is writable, and only when the sector is blank or already an EXIT log (block
+header 01 00 01 F8): the stock bytes of a patched layout-A dump or a layout-B stock stay until an
+install erases them. `tools/sgold/flasher.py` does that for a non-blank sector (install
+`3-crashlog_From_017E.bin`, all FF) and puts the stock bytes back with the undo. Never armed: a
+pooled S66 (its disk has 17E0000), a RAM boot, a flash FW89 can't write (AMD, unknown geometry).
+The log has no turn-off record on SGOLD yet (no turn-off reason read) and no crash beep.

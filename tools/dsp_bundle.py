@@ -114,9 +114,10 @@ def header(streams):
     return '\n'.join(lines).encode()
 
 
-def generate(phones, gen, log=print):
+def generate(phones, gen, log=print, required=False):
     """Writes gen/fw89_dsp_stream.h for PHONES (one image's). Returns the phones left without a
-    stream; raises ValueError when a given fullflash has no accepted one."""
+    stream; raises ValueError when a given fullflash has no accepted one, or (REQUIRED, every
+    fw89 image and RAM payload) when a phone has no fullflash."""
     streams, missing = [], []
     for phone in phones:
         var, path = source(phone)
@@ -125,6 +126,10 @@ def generate(phones, gen, log=print):
             missing.append(phone)
             continue
         if not path:
+            if required:
+                raise ValueError(f'the {phone} image needs the DSP startup stream of its '
+                                 f'fullflash: set FW89_FULLFLASH_{phone.upper()} (or '
+                                 f'FW89_AUDIO_{phone.upper()}) to it')
             missing.append(phone)
             log(f'WARNING: FW89_FULLFLASH_{phone.upper()} is unset: the {phone} image carries '
                 f'NO DSP startup stream, so on the {phone} the DSP stays off (no sound, no '

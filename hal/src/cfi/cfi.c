@@ -64,7 +64,11 @@ static HAL_ALWAYS_INLINE void irq_restore(uint32_t cpsr) {
 /* The board's data region, out of its descriptor in the flash (hal_cfi_probe()): this check runs
  * while a die is busy. */
 static uint32_t data_start, data_size;
-/* Set only by the crash writer (cfi_crash.c) for the time of one call, IRQ and FIQ masked. */
+#endif
+
+#ifndef FW89_RAMBOOT
+/* Set only by the crash writer (cfi_crash.c) for the time of one call, IRQ and FIQ masked; on
+ * SGOLD its region is the one the storage armed (hal_cfi_exit_region()). */
 static uint32_t g_exit_start, g_exit_size;
 
 HAL_RAMFUNC void cfi_exit_open(uint32_t start, uint32_t size) {
@@ -192,11 +196,14 @@ HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
 }
 
 HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
-#ifdef CFI_S66
-#ifndef FW89_RAMBOOT
+#if defined(CFI_S66) && !defined(FW89_RAMBOOT)
 	if (in_apps(addr, len))
 		return true;
-#endif
+	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
+	        addr - g_exit_start <= g_exit_size - len)
+		return true;
+	return hal_cfi_s66_ffs(addr, len);
+#elif defined(CFI_S66)
 	return hal_cfi_s66_ffs(addr, len);
 #elif defined(FW89_RAMBOOT)
 	const struct fw89_board *b = fw89_board();

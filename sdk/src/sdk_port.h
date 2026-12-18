@@ -47,8 +47,8 @@ int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h)
 void sdk_port_init(struct bus *bus);
 struct bus *sdk_port_bus(void);
 
-/* Host tests: where fw89/settings.h and fw89/fs.h keep their files (default /data/settings and
-   /data/apps). The strings must stay valid. */
+/* Host tests: where fw89/settings.h and fw89/fs.h keep their files (default FW89_VAR_SETTINGS and
+   FW89_DIR_APPS). The strings must stay valid. */
 void sdk_port_set_dirs(const char *settings_dir, const char *apps_dir);
 const char *sdk_port_settings_dir(void);
 const char *sdk_port_apps_dir(void);

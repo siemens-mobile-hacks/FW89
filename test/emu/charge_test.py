@@ -41,7 +41,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from powerd_test import EMU, FW89IMG, NL, ROOT, TRACE, Phone, emu_ok, field, run, status  # noqa: E402
+from powerd_test import (EMU, FW89IMG, NL, ROOT, TRACE, Phone, device, emu_ok, field, run,  # noqa: E402
+                         status)
 
 CHARGE = rb'powerd: charge state=([a-z]+) reason=([a-z-]+) path=([a-z-]+) code=(\d)[^\r\n]*' + NL
 CHARGE_CONTROL = 0x10
@@ -299,7 +300,9 @@ def check_shutdown_charging(phone, failures):
 
 
 def boot(phone, flash, failures):
-    run(EMU + ['start', phone.name, '--device', f'siemens-{phone.board}', '--flash', flash,
+    # powerd_test's battery: at the emulator's own 3700 mV some S75 calibrations read under 3.7 V,
+    # where the regulator charges at full duty and never pulses.
+    run(EMU + ['start', phone.name, '--device', device(phone.board), '--flash', flash,
                '--serial', '--trace-io', 'PMIC,GPIO', '--trace-time'])
     if phone.wait(rb'fw89_main: ui -?\d+' + NL, 0, 120):
         return True
@@ -332,14 +335,15 @@ def main():
         data = work / 'data'
         shutil.rmtree(data, ignore_errors=True)
         data.mkdir()
-        (data / 'powerd-test.cfg').write_text('start=charger\n')
-        (data / 'fw89-test.cfg').write_text('trace=1\n')
+        (data / 'fw89var').mkdir()
+        (data / 'fw89var' / 'powerd-test.cfg').write_text('start=charger\n')
+        (data / 'fw89var' / 'fw89-test.cfg').write_text('trace=1\n')
         charge = work / 'flash-charge.bin'
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
              '--base', Path(base).resolve(), '--data-dir', data, '--out', charge])
         runs.append(('charge', charge, check_charge_mode))
         # Keep the simulated charger attached across reset without forcing a boot mode.
-        (data / 'powerd-test.cfg').write_text('charger=charger\nmv=3900\n')
+        (data / 'fw89var' / 'powerd-test.cfg').write_text('charger=charger\nmv=3900\n')
         offline = work / 'flash-offline.bin'
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
              '--base', Path(base).resolve(), '--data-dir', data, '--out', offline])

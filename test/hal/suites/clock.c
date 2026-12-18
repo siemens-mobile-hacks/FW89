@@ -84,21 +84,46 @@ static void test_level(enum hal_clock_level level, const char *name, uint32_t ru
 		pattern[i] = i * 0x9E3779B9u ^ (uint32_t)level;
 	hal_dcache_clean(pattern, sizeof(pattern));
 
-	if (!tap_ok(tick_edge(), "%s: GPTU0 ticks", name))
+	/* The wait has to start well inside a tick, by the STM: an emulator its host holds up between
+	 * the edge and the wait finds the next tick pending, and that is tried again. The handler's
+	 * count and clock are read as soon as IRQ is unmasked, before the TAP lines take their time on
+	 * the serial port and more ticks come. */
+	bool edge = false, regs = false;
+	uint32_t before = 0, during = 0, after = 0, after_hz = 0, late = 0;
+
+	for (int attempt = 0; attempt < 5; attempt++) {
+		edge = tick_edge();
+		if (!edge)
+			break;
+		uint32_t at_edge = hal_stm_us();
+		hal_irqstate_t state = hal_irq_save();
+		before = ticks;
+		late = hal_stm_us() - at_edge;
+		if (late > TICK_US / 4) {
+			hal_irq_restore(state);
+			continue;
+		}
+		hal_clock_wait(level, &w);
+		regs = CGU_CON1 == con1 && CGU_CON2 == con2 && (EBU_SDRMREF(0) & ~0xE00u) == ref;
+		during = ticks;
+		hal_irq_restore(state);
+		after = ticks;
+		after_hz = handler_hz;
+		break;
+	}
+	if (!tap_ok(edge, "%s: GPTU0 ticks", name))
 		return;
-	hal_irqstate_t state = hal_irq_save();
-	uint32_t before = ticks;
-	hal_clock_wait(level, &w);
-	bool regs = CGU_CON1 == con1 && CGU_CON2 == con2 && (EBU_SDRMREF(0) & ~0xE00u) == ref;
-	uint32_t during = ticks;
-	hal_irq_restore(state);
+	if (!tap_ok(late <= TICK_US / 4, "%s: the wait started within a quarter tick", name))
+		tap_diag("%s: %u us after the edge", name, (unsigned)late);
 
 	tap_eq_u32("level used", level, w.level);
 	tap_ok(regs, "%s: CGU_CON1, CGU_CON2 and EBU_SDRMREF0 as before", name);
 	tap_ok(during == before, "%s: no handler ran before the clock was back", name);
-	tap_ok(ticks == before + 1 && handler_hz == run_hz,
-	        "%s: the interrupt's handler ran afterwards at %u MHz", name,
-	        (unsigned)(run_hz / 1000000u));
+	if (!tap_ok(after == before + 1 && after_hz == run_hz,
+	            "%s: the interrupt's handler ran afterwards at %u MHz", name,
+	            (unsigned)(run_hz / 1000000u)))
+		tap_diag("%s: %u handlers, the last at %u Hz", name, (unsigned)(after - before),
+		        (unsigned)after_hz);
 	tap_in_range("waited about one tick (us)", w.wait_us, TICK_US / 2, TICK_US * 2);
 	tap_diag("%s: down %u us, wait %u us, up %u us", name, (unsigned)w.down_us,
 	        (unsigned)w.wait_us, (unsigned)w.up_us);

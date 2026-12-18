@@ -9,6 +9,7 @@
 //   code <addr> [<addr>...]         disassemble, list and decompile code Ghidra left undefined (a
 //                                   routine copied to SRAM): a function at each address in this
 //                                   read-only session, nothing saved
+// Several commands in one run: separate them with "--" (one program load for all).
 //@category FW89
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
@@ -23,9 +24,22 @@ import java.util.regex.Pattern;
 public class Facts extends GhidraScript {
 	@Override
 	public void run() throws Exception {
-		String[] a = getScriptArgs();
-		if (a.length == 0)
-			return;
+		java.util.List<String> cur = new java.util.ArrayList<>();
+		for (String s : getScriptArgs()) {
+			if (s.equals("--")) {
+				if (!cur.isEmpty())
+					command(cur.toArray(new String[0]));
+				cur.clear();
+			} else {
+				cur.add(s);
+			}
+		}
+		if (!cur.isEmpty())
+			command(cur.toArray(new String[0]));
+	}
+
+	private void command(String[] a) throws Exception {
+		println("### " + String.join(" ", a));
 		Address min = currentProgram.getMinAddress(), max = currentProgram.getMaxAddress();
 		switch (a[0]) {
 		case "funcs": {

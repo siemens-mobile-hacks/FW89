@@ -44,7 +44,9 @@ both synthesis paths to imdct_fxp. Callbacks cover pre- and post-rotation
 of 512 or 64 pairs, the 64-point FFT, the long radix-2 split and both
 256-point FFTs in the long inverse transform. Missing or unsuccessful
 callbacks leave the corresponding ARM loops in use. The forward MDCT
-passes null callbacks. See doc/aac-dsp.md.
+passes null callbacks. Since 2026-12-18 no caller sets them (FW89's DSP
+transforms were deleted, doc/decisions.md D55): the hook stays because the
+folded long-window changes below are built on the same signatures.
 
 The 2026-12-16 FW89 changes to imdct_fxp, inv_long_complex_rot and
 trans4m_freq_2_time_fxp keep the two independent halves of ordinary long

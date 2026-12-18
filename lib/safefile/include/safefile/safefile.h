@@ -79,6 +79,11 @@ int safefile_open(const char *path, safefile_check valid, void *ctx);
 /* <path>.tmp into buf: 0, or -ENAMETOOLONG. */
 int safefile_tmp_path(const char *path, char *buf, size_t cap);
 
+/* Makes the directory dir and any parent it lacks (mode 0755), except an absolute path's first
+   component (/data: a mount point, never made): 0 if dir is there afterwards, or a negative
+   errno (-ENOTDIR when a component is a file). */
+int safefile_mkdirs(const char *dir);
+
 #ifdef __cplusplus
 }
 #endif

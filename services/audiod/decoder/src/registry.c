@@ -81,9 +81,6 @@ void dec_register_arm(void) {
 #ifdef DEC_HAVE_MP3
 	        &dec_backend_mp3,
 #endif
-#ifdef DEC_HAVE_MIDI
-	        &dec_backend_midi,
-#endif
 #ifdef DEC_HAVE_AAC
 	        &dec_backend_aac,
 	        &dec_backend_m4a,
@@ -94,17 +91,9 @@ void dec_register_arm(void) {
 		dec_register(arm[i]);
 }
 
-/* The partial AAC transforms cost more ARM busy time than they save, including time spent
- * handing off intermediate buffers. Keep them available for explicit comparisons. mp3-dsp is
- * automatic (D108). This does not affect DSP output or filtering. */
-static bool automatic(const struct dec_backend *b) {
-	return force_dsp_codecs || b->rank != DEC_RANK_DSP ||
-	       (b->format != TAGS_FMT_AAC && b->format != TAGS_FMT_M4A);
-}
-
 const struct dec_backend *dec_backend_for(uint8_t format) {
 	for (unsigned i = 0; i < n_backends; i++)
-		if (backends[i]->format == format && automatic(backends[i]))
+		if (backends[i]->format == format)
 			return backends[i];
 	return NULL;
 }
@@ -238,7 +227,7 @@ int dec_open_known(struct dec **out, const struct dec_reader *rd, const struct d
 	}
 	for (unsigned i = 0; i < n_backends; i++) {
 		const struct dec_backend *b = backends[i];
-		if (b->format != p->format || b == first || !automatic(b))
+		if (b->format != p->format || b == first)
 			continue;
 		r = try_open(out, rd, p, b);
 		if (r == DEC_OK)

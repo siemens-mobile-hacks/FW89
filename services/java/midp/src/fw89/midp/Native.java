@@ -22,9 +22,11 @@ public final class Native {
 	   of the window, cut to it. */
 	public static native boolean flushGame(int[] src, int[] screen, int stride, int x, int y, int w, int h);
 	public static native void flush(int[] rgb, int offset, int scanlength, int x, int y, int w, int h);
-	/* The window of the screen the flushes go to (D74: a game centred at its size): w x h at
-	   (x, y), the rest of the screen black. A run starts with the whole screen. */
-	public static native void window(int x, int y, int w, int h);
+	/* The window of the screen the flushes go to (D74: a game centred at its size): the w x h
+	   pixels of the canvas shown at (x, y) as dw x dh (larger: scaled up, Centre.place), the
+	   rest of the screen black. A run starts with the whole screen. False when it was refused
+	   (the window stays as it was). */
+	public static native boolean window(int w, int h, int x, int y, int dw, int dh, boolean smooth);
 
 	/* Event types (ev[0]). */
 	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;
@@ -70,6 +72,10 @@ public final class Native {
 	   among them), or -errno. */
 	public static final int SCAN_SCREEN_SIZE = 0x100;
 	public static native int keyScan(String jarPath);
+
+	/* microedition.platform is the phone's "SIE-<model>/<version>" for the rest of the run, as
+	   on the stock phones (doc/java.md "System properties"). */
+	public static native void siemensPlatform();
 
 	/* jpegDecode(): with pixels null, size gets the width and height; otherwise pixels gets the
 	   size[0] * size[1] opaque pixels. 0, or -1 for data javad cannot decode. */

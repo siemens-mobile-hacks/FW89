@@ -15,9 +15,10 @@
 #include <platform/console.h>
 #include <platform/display.h>
 #include <platform/dsp.h>
+#include <platform/flashmap.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
-#include <platform/sim.h>
+#include <siegsm/sim.h>
 
 #include "../dsp/stream.h"
 #include "eelite.h"
@@ -25,6 +26,8 @@
 #define CALIBRATION_BLOCK 67u
 #define RESTART_DRAIN_MS  500u
 #define OFF_DRAIN_MS      30u
+/* Longer than one block erase. */
+#define FREEZE_MS         5000u
 
 static struct power_calibration cal;
 static struct power_temperature_cal temp_cal;
@@ -68,24 +71,14 @@ int power_init(void) {
 	return 0;
 }
 
-/* The stock region's copy (fw89img), else in a RAM boot the stock firmware's own (fact 33). */
+/* The image's own copy of the stock's table (fact 33), bundled and hash-checked at build time
+ * (D124): never read from the phone's flash. */
 static const uint8_t *find_ntc(void) {
 	struct dsp_stock_entry e;
 
-	if (dsp_stock_entry((const uint8_t *)FW89_FLASH_STOCK_START, FW89_FLASH_STOCK_SIZE,
-	            DSP_STOCK_NTC_TABLE, &e) == 0)
-		return e.size == POWER_NTC_BYTES && power_ntc_accepted(e.data) ? e.data : NULL;
-#ifdef FW89_RAMBOOT
-	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
-
-	for (size_t at = 0; at + POWER_NTC_BYTES <= FW89_FLASH_STOCK_FW_SIZE; at += 2) {
-		const int16_t *v = (const int16_t *)(const void *)(area + at);
-
-		if (v[0] <= v[1] || v[1] <= v[2] || v[2] <= v[3] || !power_ntc_accepted(area + at))
-			continue;
-		return area + at;
-	}
-#endif
+	if (dsp_bundled_entry(DSP_STOCK_NTC_TABLE, 0, &e) == 0 && e.size == POWER_NTC_BYTES &&
+	        power_ntc_shape(e.data))
+		return e.data;
 	return NULL;
 }
 
@@ -182,7 +175,17 @@ unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
 	return n;
 }
 
+/* No erase or program of /data is cut by the power going: a cut erase leaves a half-erased block. */
+static void stop_flash_writes(void) {
+	int waited = flashmap_freeze(FREEZE_MS);
+	if (waited < 0)
+		hal_log(HAL_LOG_ERR, "power: a flash operation still running after %u ms", FREEZE_MS);
+	else
+		hal_log(HAL_LOG_INFO, "power: flash writes stopped (waited %d ms)", waited);
+}
+
 static _Noreturn void switch_off(bool drain) {
+	stop_flash_writes();
 	hal_log(HAL_LOG_INFO, "power: off");
 	/* The final watchdog loop masks IRQs. A full 256-byte TX queue needs 23 ms at
 	   115200 baud. Never wait for the console on a low battery or a fault. */
@@ -223,6 +226,7 @@ int power_charge_only(void) {
 
 /* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
 void power_restart(void) {
+	stop_flash_writes();
 	dsp_pcm_shutdown();
 	/* Allow one SIM answer timeout. A reset must not interrupt a live exchange. */
 	int sim = sim_prepare_reset(2000);

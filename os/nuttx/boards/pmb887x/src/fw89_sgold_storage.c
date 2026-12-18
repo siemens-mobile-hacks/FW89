@@ -31,9 +31,11 @@
 #define UNIT 16u
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 #include <hal/cfi.h>
+#include <hal/os.h>
 #include <nuttx/mutex.h>
 #include <platform/sgold_storage.h>
-#include <platform/sgold_resources.h>
+#include <platform/flashmap.h>
+#include <time.h>
 #include <unistd.h>
 
 #define STOCK_WRITE
@@ -268,6 +270,8 @@ static bool chip_probed;
 /* SGOLD never repairs on mount. Enable writes only once every MTD is bound. */
 static bool mounts_ready;
 static mutex_t bus_lock = NXMUTEX_INITIALIZER;
+/* flashmap_freeze(): no erase or program after it (switch-off, restart). */
+static bool frozen;
 
 /* The top logical sector spans four 32 KiB erase blocks. */
 static bool valid_blocks(const struct stock *s) {
@@ -334,6 +338,10 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 	int ret = nxmutex_lock(&bus_lock);
 	if (ret < 0)
 		return ret;
+	if (frozen) {
+		nxmutex_unlock(&bus_lock);
+		return HAL_CFI_ERR_REFUSED;
+	}
 	if ((s == &pool) != pooled || hal_cfi_busy() ||
 	    (!mounts_ready && (!formatting || formatting != gettid()))) {
 		nxmutex_unlock(&bus_lock);
@@ -384,6 +392,20 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 	}
 	nxmutex_unlock(&bus_lock);
 	return ret;
+}
+
+/* platform/flashmap.h's contract on SGOLD, where the stock volumes' writes go through here: waits
+   for the erase or program under bus_lock, then refuses the rest. */
+int flashmap_freeze(uint32_t timeout_ms) {
+	struct timespec a, b;
+
+	clock_gettime(CLOCK_MONOTONIC, &a);
+	if (nxmutex_timedlock(&bus_lock, timeout_ms) < 0)
+		return -1;
+	frozen = true;
+	nxmutex_unlock(&bus_lock);
+	clock_gettime(CLOCK_MONOTONIC, &b);
+	return (int)((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000);
 }
 
 static int stock_erase(struct mtd_dev_s *dev, off_t block, size_t n) {
@@ -484,11 +506,15 @@ static int mount_volume(struct stock *s) {
 	char options[64];
 	snprintf(options, sizeof(options), "layout=sgold,%schunk=%u,records=256,name=%s",
 	        ro ? "ro," : "", s->vol ? s->vol->chunk : 1024u, s->name);
+	uint64_t t0 = hal_time_us();
 	int ret = nx_mount(s->device, s->mount, "sieffs", ro ? MS_RDONLY : 0, options);
+	unsigned ms = (unsigned)((hal_time_us() - t0) / 1000);
 	if (ret < 0)
 		syslog(LOG_WARNING, "sgold: %s unavailable %d\n", s->mount, ret);
 	else
 		syslog(LOG_INFO, "sgold: %s %s\n", s->mount, ro ? "read-only" : "mounted");
+	syslog(LOG_INFO, "sgold: %s mount took %u ms, at %lu ms\n", s->mount, ms,
+	        (unsigned long)(hal_time_us() / 1000));
 	return ret;
 }
 
@@ -532,7 +558,7 @@ static int reset(void) {
 	if (!s66_pool || read_only)
 		return -ENOTSUP;
 	enum fw89_storage_state initial = fw89_storage_state();
-	if (initial == FW89_STORAGE_IO || !sgold_calibration_ready())
+	if (initial == FW89_STORAGE_IO)
 		return -EIO;
 	struct stock *drives = pooled ? &pool : volumes;
 	unsigned count = pooled ? 1 : STOCK_COUNT;
@@ -617,6 +643,66 @@ int fw89_storage_reset(void) {
 }
 #endif
 
+#if defined(STOCK_WRITE) && !defined(CONFIG_FW89_RAMBOOT)
+/*
+ * The crash log (D101, D117; doc/hw/sgold-flash.md "Crash log"): one 128 KiB sector outside every
+ * stock volume, BCORE, EELITE, EEFULL and FW89's windows, in a 2 MiB partition FW89 runs no code
+ * from. Layout A: the last sector below the upper FFS; layouts B: the last below FW89's body.
+ */
+#define CRASHLOG_A 0xa17e0000u
+#define CRASHLOG_B 0xa07e0000u
+#define EXIT_HEADER 0xf8010001u /* siesexit's block header, 01 00 01 F8 */
+
+/* Whether any entry of the stock's table has a block in [addr, addr + len). */
+static bool table_uses(uint32_t addr, uint32_t len) {
+	uint32_t table = find_table(), count, pairs;
+	char name[17];
+	if (!table)
+		return true;
+	for (uint32_t e = table; table_entry(e, name, &count, &pairs); e += TABLE_ENTRY)
+		for (unsigned i = 0; i < count; i++) {
+			uint32_t at = word_at(pairs + 8 * i), n = word_at(pairs + 8 * i + 4);
+			if (at < addr + len && addr < at + n)
+				return true;
+		}
+	return false;
+}
+
+static void crashlog_arm(const struct fw89_sgold_map *map) {
+	uint32_t at = strcmp(map->name, "a") ? CRASHLOG_B : CRASHLOG_A;
+	uint32_t base, len, bank, size;
+	const char *why = NULL;
+
+	hal_cfi_exit_region(NULL, 0, 0);
+	if (pooled)
+		why = "the pooled drive has the sector";
+	else if (table_uses(at, SECTOR))
+		why = "the stock's table has the sector";
+	else if (hal_cfi_block(&chip, at, &base, &len) || base != at || len != SECTOR ||
+	         hal_cfi_partition(&chip, at, &bank, &size) || in_fw89_window(bank, size))
+		why = "the sector is not one block outside FW89's partitions";
+	else if (hal_cfi_lock_state(&chip, at) < 0 || (hal_cfi_lock_state(&chip, at) & 2))
+		why = "the sector is locked down";
+	/* Stock bytes there (code or patches of the stock OS) stay until an install erases them,
+	   so that an undo can put them back (tools/sgold/flasher.py). */
+	else if (word_at(at) != EXIT_HEADER && !blank(at, SECTOR))
+		why = "the sector holds stock data";
+	if (why) {
+		syslog(LOG_WARNING, "sgold: no crash log at %08" PRIx32 ": %s\n", at, why);
+		return;
+	}
+	hal_cfi_exit_region(&chip, at, SECTOR);
+	syslog(LOG_INFO, "sgold: crash log at %08" PRIx32 "\n", at);
+}
+
+void fw89_sgold_storage_hold(bool on) {
+	if (on)
+		nxmutex_lock(&bus_lock);
+	else
+		nxmutex_unlock(&bus_lock);
+}
+#endif
+
 #ifdef STOCK_WRITE
 /* The NOR guard's writable sectors: the map's volumes, nothing else of the stock. */
 static void allow_writes(const struct fw89_sgold_map *map, bool on) {
@@ -660,12 +746,6 @@ static int stock_mount(void) {
 	bool s66 = false;
 #ifdef STOCK_WRITE
 	s66 = s66_pool = s66_pool_layout();
-#ifndef CONFIG_FW89_RAMBOOT
-	if (s66 && !sgold_calibration_ready()) {
-		syslog(LOG_ERR, "sgold: no S66 calibration, no stock mounts\n");
-		return -ENODEV;
-	}
-#endif
 	/* A pooled S66 has no stock volume left; its map is the S66 stock's. */
 	for (unsigned i = 0; !map && s66 && i < FW89_SGOLD_MAPS; i++)
 		if (!strcmp(fw89_sgold_maps[i].name, "a"))
@@ -687,6 +767,14 @@ static int stock_mount(void) {
 #ifdef STOCK_WRITE
 	allow_writes(map, true);
 	read_only = !stock_geometry();
+#ifdef CONFIG_FW89_RAMBOOT
+	/* A RAM boot writes the stock volumes only on the S66 and S65 it was qualified on; anywhere
+	   else nothing of the flash (the SL65's RAM kit, D117). */
+	if (!read_only && !fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65)) {
+		read_only = true;
+		syslog(LOG_INFO, "sgold: RAM boot, stock volumes read-only on this phone\n");
+	}
+#endif
 	if (read_only)
 		allow_writes(map, false);
 	if (read_only && s66) {
@@ -739,6 +827,10 @@ static int stock_mount(void) {
 	mounts_ready = !read_only;
 	if (pooled)
 		syslog(LOG_INFO, "sgold: FW89 pooled %u sectors\n", pool.count);
+#ifndef CONFIG_FW89_RAMBOOT
+	if (!read_only)
+		crashlog_arm(map);
+#endif
 #else
 	(void)s66;
 	for (unsigned i = 0; i < STOCK_COUNT; i++) {

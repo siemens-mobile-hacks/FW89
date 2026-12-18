@@ -20,7 +20,7 @@ struct player_out_ops;
 
 struct audiod_config {
 	bool (*call_active)(void); /* NULL without telephony */
-	const char *settings_dir; /* NULL: SETTINGS_DIR */
+	const char *settings_dir; /* NULL: FW89_VAR_SETTINGS */
 	const struct player_out_ops *out;
 	void *out_ctx;
 	int16_t step_db10[2][AUDIOD_STEPS + 1]; /* per output, as struct player_config */
@@ -57,6 +57,7 @@ struct audiod_debug {
 	uint32_t cache_hits, cache_misses, cache_reads, cache_max_wait_ms, cache_ahead;
 	int32_t cache_error;
 	uint32_t accessory_changes;
+	uint32_t events_dropped; /* player events the full queue dropped */
 };
 int audiod_debug_stats(struct audiod_debug *out, bool reset);
 

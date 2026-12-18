@@ -292,11 +292,9 @@ path.
   player stops one before it starts the other. While layer 1 holds the DSP's XRAM
   (`dsp_xram_claim()`, a call's traffic channel) MIDI doesn't start and a playing track
   pauses (-EBUSY): the synth's buffer wasn't probed during a call.
-- **The bank**: the stock region's `midi-bank` entry, which `tools/fw89.py flash
-  --stock-midi-bank` copies from the owner's fullflash (off by default). On a RAM boot the
-  stock firmware is still in the flash, and the bank is found there by content (the table's
-  first words, then its SHA-256; 256 ms on the EL71 in the emulator). Nothing looks for it at
-  start: the first MIDI track starts the search on a thread of its own (`audiod-bank`, priority
+- **The bank**: the image's own copy, bundled at build time from the owner's fullflash and
+  hash-checked there (`tools/embedded_audio.py`, D124), in flash images and RAM payloads alike;
+  the phone's flash is not read for it. Nothing looks for it at start: the first MIDI track starts the search on a thread of its own (`audiod-bank`, priority
   60: below the UI and audiod's other threads, above Java's VM) and waits for it, silent, as
   the current track; the request is answered at once, and a WAV or FLAC that was playing stops
   as for any new track. `dsp: MIDI bank at ... in N ms` (or `dsp: no MIDI bank (-2), searched
@@ -315,23 +313,39 @@ path.
   output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and
   `test/java/midi.jar`, captures checked).
 
-**SGOLD (S65/S66): the ARM synth.** The 0602 DSP has a synth too, but with data the stock builds
-at run time and records of its own ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "Stock MIDI"),
-so FW89 doesn't drive it. The S66 output (`out_sgold.c`) has no `midi_bank`, and the player then
-opens a MIDI file as an ordinary track: the `midi-arm` decoder (`dec_midi.c`) renders it with
-`lib/midi`'s ARM synth (`pcm.c`: 24 voices, two-operator FM with one patch per General MIDI
-family, swept-sine and noise drums, volume, expression, sustain, pitch bend and its range) as
-16 kHz mono PCM into the ring, the IMA encoder and the DSP's speaker path, like a WAV. Such a
-track has gapless neighbours, the EQ and the resampler. MIDI data from Java (`AUDIOD_REQ_MIDI`)
-takes the same synth without a file or a decoder (`open_midi_pcm`): the player keeps a
-`struct midi_pcm` as its current track, as it keeps the DSP synth's `midi_player` elsewhere, and
-the output thread renders it block by block at the output's rate (lock held), both channels the
-same, beeps and tones mixed over it, looping as the request asks (`midi_pcm_seek(0)` at the end)
-and ending with `AUDIOD_EVT_END`. Seeks, `AUDIOD_REQ_MIDI_LEVEL` (the synth's master level), the
-status and the one-sound-at-a-time take-over are the DSP synth's. `test/emu/sgold_audio.py` plays
-a generated MIDI file after the WAV and MP3 tracks and checks its tone in the capture;
-`test/emu/sgold_java_midi.py` runs `test/java/midi.jar` on the S66 (or S65); host:
-`test_audiod`'s `test_player_midi_arm`.
+**SGOLD (S65/S66): the 0602's synth with the Siemens bank** (D118). The 0602 DSP has a
+wavetable synth of its own, with its own records ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md),
+"Stock MIDI"). The bank (a 0xD0E-word table and 0x1575 words of waves, the same in every SGOLD
+stock) is bundled at build time with the S66's other resources (`tools/sgold/audio.py`, from
+`FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`; `tools/re/stock_midi_sgold.py --check` confirms the
+bytes across the dumps), in the RAM-boot payload too: nothing is read from the phone's flash
+(mediad lists MIDI files on a RAM boot again; FLAC and Ogg stay out). `out_sgold.c` then has the `midi_*` ops: the player plays MIDI as on SGOLD2,
+`lib/midi`'s encoder writing the 0602's records (`MIDI_BANK_0602`: 40 voices, the stock's
+zone search, pitch and bend arithmetic, no pan), `platform/dsp/sgold_midi.c` the stock's
+32 kHz set-up, the wave download, frames on the request interrupt and the five voices-off
+frames. The speaker route has no volume steps, so the level is command 28's gain
+(`midi_gain`). The CPU waits at 52 MHz while it plays, as for PCM. In the emulator FW89's
+records for "Siemens mobile.mid" are the stock's, record for record.
+
+Beeps and tones while the synth plays are notes of the synth's: `midi_player_tones()` plays
+a beep's parts (or a tone) on a 17th channel (`MIDI_TONE_CHANNEL`, the Ocarina), each part
+the nearest key bent to its frequency, from the next 5 ms slot. This holds on SGOLD2 too,
+which dropped them before.
+
+**No FM synth.** An S65/S66 image or RAM payload cannot be built without the bank: `tools/fw89.py`
+fails without `FW89_FULLFLASH_S66` (or `FW89_AUDIO_S66`), and `sgold_midi.c` does not compile without
+it (D118). The ARM FM synth that played MIDI before is removed; a player output without the
+`midi_*` ops has no MIDI (opening MIDI data fails with `-ENOTSUP`, a MIDI file finds no
+decoder).
+
+ARM busy time for "Siemens mobile.mid" in the emulator (S66, from the CGU trace of the idle
+waits; 10 s windows while it plays): see the table in D118.
+
+Tests: `test/emu/sgold_audio.py` plays a generated MIDI file after the WAV and MP3 tracks and
+checks its tone in the capture (on the DSP synth when the image carries the bank);
+`test/emu/sgold_java_midi.py` runs `test/java/midi.jar` on the S66 (or S65); host: `test_midi`'s
+0602 encoder and tone tests, `test_audiod`'s `test_player_midi` (a beep over the synth) and
+`test_player_midi_arm`.
 
 ## Size
 

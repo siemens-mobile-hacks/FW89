@@ -19,7 +19,8 @@ def check(a):
     work = ROOT / 'build' / (a.board + '-debug') / a.name
     data = work / 'data'
     data.mkdir(parents=True, exist_ok=True)
-    cfg = data / 'fw89-test.cfg'
+    (data / 'fw89var').mkdir(exist_ok=True)
+    cfg = data / 'fw89var' / 'fw89-test.cfg'
     cfg.write_text(f'audio.dsp_decoders = {int(not a.arm)}\n')
     filename = 'tone.' + a.codec
     codec = 'libmp3lame' if a.codec == 'mp3' else 'aac'

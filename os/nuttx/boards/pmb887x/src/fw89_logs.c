@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * /data/logs (doc/decisions.md D101): the system log's RAM ring, its writer thread, and the crash
- * report kept in SRAM across the restart that follows a panic.
+ * /data/fw89var/logs (doc/decisions.md D101, D113): the system log's RAM ring, its writer thread,
+ * and the crash report kept in SRAM across the restart that follows a panic. Every flash and RAM
+ * image with /data, the SGOLD ones included.
  *
  * The ring is filled from every console path (platform_log_feed) with interrupts off for the
  * copy only: no lock that can sleep, usable from interrupts, before the OS runs and in a panic.
- * The writer appends to dmesg.log every 30 s when there is something, at once when 4 KiB wait,
+ * The writer appends to dmesg.log every 30 s when there is something, at once when 4 KiB wait
+ * (while media holds it, platform_log_quiet(), only once 12 KiB wait),
  * and on platform_log_flush() (powerd's switch-off and restart). Nothing is written until /data
  * is a mounted sieffs; until then the ring keeps the lines (the oldest are lost past 16 KiB).
  *
@@ -14,10 +16,24 @@
  * stops the phone (D83) and the PMIC switches it off; a flash image first writes an exit record and
  * the report into the stock's EXIT log (platform/exitlog.h, siesexit), and this thread copies it to
  * crash-<n>.log at the next start and marks it checked, as the stock does; it also logs the last
- * turn-off there. A RAM boot has no crash writer. An assertion that only ends its task leaves this
- * kernel thread running, which saves the report within a second.
+ * turn-off there. The SGOLD flash images write the same records into the crash log sector their
+ * storage arms (D117, doc/hw/sgold-flash.md), without the turn-off record (no turn-off reason
+ * read on SGOLD yet) or the crash beep. A RAM boot has no crash writer. An assertion that only
+ * ends its task leaves this kernel thread running, which saves the report within a second.
  */
 #include <nuttx/config.h>
+
+/* The crash writer and the turn-off record in the EXIT log: every flash image. */
+#if !defined(CONFIG_FW89_RAMBOOT)
+#define LOGS_EXIT 1
+#else
+#define LOGS_EXIT 0
+#endif
+#if LOGS_EXIT && defined(CONFIG_PMB887X_SGOLD_FULL)
+#define LOGS_SGOLD 1
+#else
+#define LOGS_SGOLD 0
+#endif
 
 #include <dirent.h>
 #include <errno.h>
@@ -45,19 +61,26 @@
 
 #include <platform/logring.h>
 #include <platform/logs.h>
-#ifndef CONFIG_FW89_RAMBOOT
+#include <platform/paths.h>
+#if LOGS_EXIT
 #include <board.h>
 #include <hal/cfi.h>
-#include <hal/pmic.h>
 #include <platform/exitlog.h>
+#if !LOGS_SGOLD
+#include <hal/pmic.h>
 #include <platform/pmic.h>
+#endif
 #endif
 
 #include "fw89_data.h"
 #include "fw89_logs.h"
+#if LOGS_SGOLD
+#include "fw89_sgold_storage.h"
+#endif
+#include "fw89_syslog.h"
 
-#define DMESG        PLATFORM_LOG_DIR "/dmesg.log"
-#define DMESG_OLD    PLATFORM_LOG_DIR "/dmesg.old.log"
+#define DMESG_NAME   "/dmesg.log"
+#define DMESG_OLD    "/dmesg.old.log"
 #define DMESG_MAX    (128 * 1024L)
 #define RING_SIZE    (16 * 1024u)
 #define BATCH_BYTES  4096u
@@ -97,9 +120,12 @@ static uint8_t g_ring_buf[RING_SIZE];
 static struct logring g_ring = {.buf = g_ring_buf, .size = RING_SIZE};
 static volatile uint32_t g_pos;           /* the writer's position in the ring */
 static volatile uint32_t g_pending_since; /* uptime ms of the oldest line not yet written */
+static volatile int g_quiet;              /* platform_log_quiet() holds */
 static volatile pid_t g_unlogged[UNLOGGED_MAX];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
 static bool g_started, g_dir_ok, g_failed_said;
+/* Where dmesg.log went last: none yet, /data, or the card while /data is not mounted. */
+static enum { TO_NONE, TO_DATA, TO_CARD } g_target;
 static struct logfmt g_fmt;
 static uint8_t g_raw[1024];
 static char g_text[2048];
@@ -161,7 +187,8 @@ int platform_log_dir(void) {
 		return -ENODEV;
 	if (stat(PLATFORM_LOG_DIR, &st) == 0)
 		return S_ISDIR(st.st_mode) ? 0 : -ENOTDIR;
-	if (mkdir(PLATFORM_LOG_DIR, 0777) < 0 && errno != EEXIST)
+	if ((mkdir(FW89_VAR, 0777) < 0 && errno != EEXIST) ||
+	    (mkdir(PLATFORM_LOG_DIR, 0777) < 0 && errno != EEXIST))
 		return -errno;
 	return 0;
 }
@@ -190,25 +217,53 @@ static int write_all(int fd, const void *buf, size_t n) {
 	return 0;
 }
 
-static int open_dmesg(void) {
+/* The card, when it is mounted (not the pseudo file system's /card), with FW89_CARD_LOGS. */
+static int card_log_dir(void) {
+	struct statfs root, card;
 	struct stat st;
 
-	if (!g_dir_ok) {
-		int ret = platform_log_dir();
-		if (ret < 0)
-			return ret;
-		g_dir_ok = true;
-	}
-	if (stat(DMESG, &st) == 0 && st.st_size >= DMESG_MAX) {
-		unlink(DMESG_OLD);
-		rename(DMESG, DMESG_OLD);
-	}
-	int fd = open(DMESG, O_WRONLY | O_CREAT | O_APPEND, 0666);
-	if (fd < 0) {
-		g_dir_ok = false;
+	if (statfs("/", &root) < 0 || statfs("/card", &card) < 0 || card.f_type == root.f_type)
+		return -ENODEV;
+	if (stat(FW89_CARD_LOGS, &st) == 0)
+		return S_ISDIR(st.st_mode) ? 0 : -ENOTDIR;
+	if ((mkdir(FW89_CARD_VAR, 0777) < 0 && errno != EEXIST) ||
+	    (mkdir(FW89_CARD_LOGS, 0777) < 0 && errno != EEXIST))
 		return -errno;
+	return 0;
+}
+
+/* dmesg.log on /data, or on the card while /data is not a mounted sieffs (D113's amendment):
+   asked at every append, so the log goes back to /data as soon as it mounts. */
+static int open_dmesg(void) {
+	char path[48], old[48];
+	struct stat st;
+	const char *dir = PLATFORM_LOG_DIR;
+	int ret = platform_log_dir();
+
+	g_dir_ok = ret == 0;
+	if (ret < 0) {
+		if (card_log_dir() < 0)
+			return ret;
+		dir = FW89_CARD_LOGS;
 	}
-	return fd;
+	int target = ret < 0 ? TO_CARD : TO_DATA;
+	if (target != g_target) {
+		if (target == TO_CARD)
+			syslog(LOG_WARNING, "logs: /data is not mounted: dmesg.log goes to " FW89_CARD_LOGS
+			        " until it is\n");
+		else if (g_target == TO_CARD)
+			syslog(LOG_INFO, "logs: /data mounted: dmesg.log back in " PLATFORM_LOG_DIR
+			        " (the lines before are in " FW89_CARD_LOGS ")\n");
+		g_target = target;
+	}
+	snprintf(path, sizeof(path), "%s" DMESG_NAME, dir);
+	if (stat(path, &st) == 0 && st.st_size >= DMESG_MAX) {
+		snprintf(old, sizeof(old), "%s" DMESG_OLD, dir);
+		unlink(old);
+		rename(path, old);
+	}
+	int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+	return fd < 0 ? -errno : fd;
 }
 
 /* With g_lock held. */
@@ -245,6 +300,38 @@ static int flush_locked(void) {
 	if (close(fd) < 0 && ret == 0)
 		ret = -errno;
 	return ret;
+}
+
+int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void *ctx) {
+	uint8_t *raw = malloc(RING_SIZE);
+	char *text = malloc(sizeof(g_text));
+	struct logfmt fmt;
+	int total = 0;
+
+	if (!raw || !text) {
+		free(raw);
+		free(text);
+		return -ENOMEM;
+	}
+	irqstate_t flags = up_irq_save();
+	uint32_t pos = g_ring.head - (g_ring.head < RING_SIZE ? g_ring.head : RING_SIZE), lost;
+	size_t n = logring_read(&g_ring, &pos, raw, RING_SIZE, &lost);
+	up_irq_restore(flags);
+	logfmt_resync(&fmt);
+	for (size_t off = 0; off < n;) {
+		size_t used;
+		size_t t = logfmt_run(&fmt, raw + off, n - off, text, sizeof(g_text), &used);
+		if (t) {
+			emit(text, t, ctx);
+			total += (int)t;
+		}
+		if (!used)
+			break;
+		off += used;
+	}
+	free(raw);
+	free(text);
+	return total;
 }
 
 int platform_log_flush(void) {
@@ -310,7 +397,7 @@ static void crash_fill(const struct panic_notifier_s *p, bool fatal) {
 	crash_seal();
 }
 
-#ifndef CONFIG_FW89_RAMBOOT
+#if LOGS_EXIT
 /* --- EXIT (platform/exitlog.h) --------------------------------------------------------------- */
 
 /* The image header (tools/fw89img/README.md): version, git id, flags. */
@@ -405,11 +492,13 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 	crash_seal();
 	/* No restart (D101, owner 2026-12-15): the phone stops as D83 says and the PMIC switches it
 	   off. The crash writer keeps the report in EXIT for the next start. */
-#ifdef CONFIG_FW89_RAMBOOT
+#if !LOGS_EXIT
 	syslog(LOG_EMERG, "crash: report kept in SRAM (no crash writer in a RAM boot), stopped\n");
 #else
 	exit_crash();
+#if !LOGS_SGOLD
 	hal_pmic_crash_beep(true);
+#endif
 #endif
 	return 0;
 }
@@ -501,7 +590,7 @@ static int crash_write(const struct crash_record *c, char *path, size_t path_siz
 	return close(fd) < 0 ? -errno : 0;
 }
 
-#ifndef CONFIG_FW89_RAMBOOT
+#if LOGS_EXIT
 /* An exit record without a usable report (one that didn't fit, or the stock's own): crash-<n>.log
  * with what the record holds. */
 static int exit_write(const struct siesexit_exit *e, uint16_t seq, const char *why, char *path,
@@ -557,7 +646,11 @@ static void exit_boot(void) {
 		syslog(LOG_WARNING, "logs: EXIT: no crash log on this flash\n");
 		return;
 	}
+#if LOGS_SGOLD
+	x.hold = fw89_sgold_storage_hold;
+#else
 	x.hold = fw89_data_hold;
+#endif
 	if (siesexit_scan(&x.f, &s) == 0)
 		damaged = s.flags & SIESEXIT_F_UNSAFE & ~SIESEXIT_F_CRASH_LOW;
 	int ret = exitlog_boot_open(&x.f, &s, &formatted);
@@ -606,7 +699,6 @@ static void exit_boot(void) {
 	}
 	free(c);
 
-	const struct pmic_boot *pb = pmic_boot_info();
 	struct siesexit_exit turnoff;
 	uint32_t up_ms, rt_s;
 	const char *info[SIESEXIT_INFO_STRINGS];
@@ -614,10 +706,18 @@ static void exit_boot(void) {
 	uint8_t *buf = malloc(SIESEXIT_COMPACT_BUF);
 
 	stamps(&up_ms, &rt_s);
+#if LOGS_SGOLD
+	/* No turn-off reason read on SGOLD yet (doc/sgold-parity.md): no turn-off record. */
+	const bool turnoff_read = false;
+	memset(&turnoff, 0, sizeof(turnoff));
+#else
+	const struct pmic_boot *pb = pmic_boot_info();
+	const bool turnoff_read = pb->turnoff_read;
 	exitlog_turnoff(&turnoff, pmic_turnoff_decode(pb->turnoff), rt_s);
+#endif
 	turnoff.counter = up_ms;
 	exit_info(info);
-	ret = buf ? exitlog_boot_finish(&x.f, &s, info, pb->turnoff_read ? &turnoff : NULL,
+	ret = buf ? exitlog_boot_finish(&x.f, &s, info, turnoff_read ? &turnoff : NULL,
 	                    sizeof(struct crash_record), buf, SIESEXIT_COMPACT_BUF, &b)
 	          : -ENOMEM;
 	free(buf);
@@ -625,11 +725,11 @@ static void exit_boot(void) {
 		syslog(LOG_ERR, "logs: EXIT: no memory for the turn-off record\n");
 		return;
 	}
-	syslog(ret < 0 ? LOG_ERR : LOG_INFO,
+	fw89_syslog_line(ret < 0 ? LOG_ERR : LOG_INFO,
 	        "logs: EXIT %u crash%s copied, turn-off seq %u %s (%d), firmware info %s (%d), %s, "
 	        "%lu bytes free\n",
 	        (unsigned)copied, copied == 1 ? "" : "es", b.turnoff_seq,
-	        pb->turnoff_read ? turnoff.text : "unknown", b.turnoff,
+	        turnoff_read ? turnoff.text : "unknown", b.turnoff,
 	        b.info == 0 ? "written" : b.info == 1 ? "unchanged" : "failed", b.info,
 	        b.compacted == 1 ? "compacted" : b.compacted == 0 ? "not compacted" : "compaction failed",
 	        (unsigned long)b.free);
@@ -671,7 +771,7 @@ static int writer(int argc, char *argv[]) {
 
 	for (;;) {
 		nxmutex_lock(&g_lock);
-#ifndef CONFIG_FW89_RAMBOOT
+#if LOGS_EXIT
 		if (!flash_done && (g_dir_ok || platform_log_dir() == 0)) {
 			g_dir_ok = true;
 			flash_done = true;
@@ -683,16 +783,24 @@ static int writer(int argc, char *argv[]) {
 		crash_check();
 		uint32_t now = uptime_ms();
 		uint32_t pending = g_ring.head - g_pos;
-		if (pending && (pending >= BATCH_BYTES || now - g_pending_since >= BATCH_MS)) {
+		/* Held: write only before the ring would overwrite unwritten lines. */
+		bool due = g_quiet > 0 ? pending >= RING_SIZE - BATCH_BYTES
+		                       : pending >= BATCH_BYTES || now - g_pending_since >= BATCH_MS;
+		if (pending && due) {
 			int ret = flush_locked();
 			if (ret < 0 && ret != -ENODEV && !g_failed_said)
-				syslog(LOG_ERR, "logs: " DMESG " failed %d\n", ret);
+				syslog(LOG_ERR, "logs: dmesg.log failed %d\n", ret);
 			g_failed_said = ret < 0;
 		}
 		nxmutex_unlock(&g_lock);
 		nxsig_usleep(POLL_MS * 1000u);
 	}
 	return 0;
+}
+
+/* Not under g_lock: the writer holds it while it programs the flash. */
+void platform_log_quiet(bool on) {
+	__atomic_add_fetch(&g_quiet, on ? 1 : -1, __ATOMIC_RELAXED);
 }
 
 void fw89_logs_initialize(void) {

@@ -9,6 +9,11 @@ add_test(NAME java.test_midp
 set_tests_properties(java.test_midp PROPERTIES SKIP_RETURN_CODE 77
 	ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
 
+# Every phone has its com.siemens.OSVersion (services/java/src/stock_version.h).
+add_test(NAME java.test_stock_version
+	COMMAND "${FW89_PYTHON}" -B test_stock_version.py
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
 # M3G on the host's JDK (test_m3g_java.py): the class library and services/java/src/m3g.c
 # behind JNI (m3g_jni.c) run test/java/m3g.jar; its checks pass and its frames are the
 # emulator's (test/emu/java_m3g.py). Needs JDK 8 and zlib; skipped without the JDK.
@@ -26,12 +31,12 @@ add_executable(test_javad test_javad.c "${FW89_ROOT}/services/java/src/javad.c")
 set_target_properties(test_javad PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_javad PRIVATE _POSIX_C_SOURCE=200809L)
 target_include_directories(test_javad PRIVATE "${FW89_ROOT}/services/java/include"
-	"${FW89_ROOT}/services/java/src")
+	"${FW89_ROOT}/services/java/src" "${FW89_ROOT}/platform/include")
 target_compile_options(test_javad PRIVATE -g -O1 -Wall -Wextra -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_javad PRIVATE -fsanitize=address,undefined
 	-Wl,--wrap=access,--wrap=pthread_mutex_unlock)
-target_link_libraries(test_javad PRIVATE fw89_bus Threads::Threads)
+target_link_libraries(test_javad PRIVATE fw89_bus fw89_safefile Threads::Threads)
 add_test(NAME java.test_javad COMMAND test_javad)
 
 # The MIDP PNG reader and the keypad scan inflate bounded zlib and raw streams.
@@ -101,15 +106,35 @@ target_link_libraries(test_java_frame PRIVATE fw89_bus Threads::Threads)
 add_test(NAME java.test_frame COMMAND test_java_frame)
 set_tests_properties(java.test_frame PROPERTIES TIMEOUT 10)
 
+# The natives' bounds checks and the uncaught-exception line, under ASan and UBSan.
+add_executable(test_java_span test_span.c)
+set_target_properties(test_java_span PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_java_span PRIVATE "${FW89_ROOT}/services/java/src")
+target_compile_options(test_java_span PRIVATE -g -O1 -Wall -Wextra -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=undefined)
+target_link_options(test_java_span PRIVATE -fsanitize=address,undefined)
+add_test(NAME java.test_span COMMAND test_java_span)
+
 add_executable(test_vm_heap test_vm_heap.c)
 set_target_properties(test_vm_heap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_vm_heap PRIVATE "${FW89_ROOT}/services/java/include"
-	"${FW89_ROOT}/services/java/src")
+	"${FW89_ROOT}/services/java/src" "${FW89_ROOT}/platform/include")
 target_compile_options(test_vm_heap PRIVATE -g -O1 -Wall -Wextra -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_vm_heap PRIVATE -fsanitize=address,undefined)
 target_link_libraries(test_vm_heap PRIVATE fw89_bus)
 add_test(NAME java.test_vm_heap COMMAND test_vm_heap)
+
+add_executable(test_vm_heap_sgold test_vm_heap.c)
+set_target_properties(test_vm_heap_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_vm_heap_sgold PRIVATE "${FW89_ROOT}/services/java/include"
+	"${FW89_ROOT}/services/java/src" "${FW89_ROOT}/platform/include")
+target_compile_options(test_vm_heap_sgold PRIVATE -g -O1 -Wall -Wextra -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_vm_heap_sgold PRIVATE -fsanitize=address,undefined)
+target_link_libraries(test_vm_heap_sgold PRIVATE fw89_bus)
+target_compile_definitions(test_vm_heap_sgold PRIVATE FW89_SGOLD_FULL=1)
+add_test(NAME java.test_vm_heap_sgold COMMAND test_vm_heap_sgold)
 
 foreach(test blend triangle ellipse)
 	add_executable(test_${test} test_${test}.c "${FW89_ROOT}/services/java/src/gfx.c")

@@ -62,6 +62,7 @@
 #include <platform/cpu.h>
 #include <platform/imei.h>
 #include <platform/input.h>
+#include <platform/logs.h>
 #include <platform/display.h>
 #include <platform/rtc.h>
 
@@ -131,6 +132,16 @@ static char fake_imei[PLATFORM_IMEI_DIGITS + 1] = "490154203237518";
 enum platform_imei_status platform_imei(char out[16]) {
 	strcpy(out, fake_imei);
 	return fake_imei[0] ? PLATFORM_IMEI_OK : PLATFORM_IMEI_BLANK;
+}
+
+/* The system log's ring (platform/logs.h): fixed lines, so the System log page's golden holds. */
+int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void *ctx) {
+	static const char text[] =
+	        "2026-12-06 12:00:00 up=0.000 FW89 0000000 board=host\n"
+	        "2026-12-06 12:00:01 up=1.250 data: /data sieffs\n"
+	        "2026-12-06 12:00:02 up=2.500 fw89_main: ui 0\n";
+	emit(text, sizeof(text) - 1, ctx);
+	return (int)sizeof(text) - 1;
 }
 
 /* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */
@@ -350,11 +361,23 @@ static uint32_t tick(void) {
 	return now_ms;
 }
 
+/* Pixels and areas flushed since the last key's press (the "px" step and --px). */
+static uint32_t key_px, key_changed;
+static unsigned key_areas;
+static char key_list[512];
+
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 	const uint16_t *p = (const uint16_t *)px;
+	key_px += (uint32_t)lv_area_get_size(a);
+	key_areas++;
+	size_t len = strlen(key_list);
+	snprintf(key_list + len, sizeof(key_list) - len, " %ld,%ld-%ld,%ld", (long)a->x1, (long)a->y1,
+	        (long)a->x2, (long)a->y2);
 	for (int32_t y = a->y1; y <= a->y2; y++)
-		for (int32_t x = a->x1; x <= a->x2; x++)
+		for (int32_t x = a->x1; x <= a->x2; x++) {
+			key_changed += fb[y * UI_SCREEN_W + x] != *p;
 			fb[y * UI_SCREEN_W + x] = *p++;
+		}
 	lv_display_flush_ready(d);
 }
 
@@ -409,6 +432,9 @@ static void press(uint8_t role, uint8_t code, uint32_t hold) {
 	uint32_t t = 0;
 	uint8_t count = 0;
 	bool long_sent = false;
+	key_px = key_changed = 0;
+	key_areas = 0;
+	key_list[0] = 0;
 	key_event(FW89_KEY_PRESS, role, code, 0);
 	while (t + 10 <= hold) {
 		advance(10);
@@ -469,7 +495,7 @@ static void fail(const char *walk, int lineno, const char *what) {
 
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "", *root = NULL;
-	bool update = false, tls = false;
+	bool update = false, tls = false, px_log = false;
 	unsigned httpd_port = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
@@ -484,6 +510,8 @@ int main(int argc, char *argv[]) {
 			root = argv[++i];
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
+		else if (!strcmp(argv[i], "--px"))
+			px_log = true;
 		else if ((!strcmp(argv[i], "--httpd") || !strcmp(argv[i], "--httpd-tls")) &&
 		         i + 1 < argc) {
 			if (httpd_port) {
@@ -497,7 +525,7 @@ int main(int argc, char *argv[]) {
 		else {
 			fprintf(stderr,
 			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--update] "
-			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set]\n",
+			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set] [--px]\n",
 			        argv[0]);
 			return 2;
 		}
@@ -590,6 +618,20 @@ int main(int argc, char *argv[]) {
 				continue;
 			}
 			press(role, code, hold);
+			if (px_log) {
+				char path[96];
+				ui_front_path(path, sizeof(path));
+				printf("px: %s:%d %s %s px %lu changed %lu areas %u:%s\n", walk, lineno, av[1],
+				        path, (unsigned long)key_px, (unsigned long)key_changed, key_areas, key_list);
+			}
+		} else if (!strcmp(av[0], "px") && ac == 2) {
+			/* The last key's redraw is at most this many pixels. */
+			unsigned long max = strtoul(av[1], NULL, 10);
+			if (key_px > max) {
+				snprintf(msg, sizeof(msg), "the key redrew %lu pixels in %u areas, more than %lu",
+				        (unsigned long)key_px, key_areas, max);
+				fail(walk, lineno, msg);
+			}
 		} else if (!strcmp(av[0], "type") && ac == 2) {
 			for (const char *p = av[1]; *p; p++) {
 				char k[2] = {*p, 0};

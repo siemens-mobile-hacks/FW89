@@ -447,8 +447,8 @@ class Phone:
         self.log = ROOT / 'build/run' / name / 'serial.log'
         roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from key_log import QEMU_KEYS
-        self.keys = {r: QEMU_KEYS[k] for r, k in roles.items()}
+        from key_log import QEMU_KEYS, qemu_keys
+        self.keys = qemu_keys(board, roles)
         self.keys.update({f'{n}': str(n) for n in range(10)}, star=QEMU_KEYS['STAR'],
                          hash=QEMU_KEYS['HASH'])
 

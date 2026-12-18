@@ -8,6 +8,7 @@
 
 #include "audiod/service.h"
 #include "bus/bus.h"
+#include "platform/paths.h"
 #include "player.h"
 #include "settings/settings.h"
 #include "thread.h"
@@ -129,12 +130,41 @@ static void poll_accessory(struct service *s) {
 	player_set_output(s->pl, (unsigned int)out);
 }
 
+#define END(field) (offsetof(struct audiod_msg, u.field) + sizeof(((struct audiod_msg *)0)->u.field))
+
+/* The payload each request reads, indexed from AUDIOD_REQ_PATH; requests without one read
+ * nothing. The message buffer is reused, so a short request would read the last one's bytes. */
+static const uint8_t min_size[] = {
+        [AUDIOD_REQ_PATH - AUDIOD_REQ_PATH] = offsetof(struct audiod_msg, u.part.data),
+        [AUDIOD_REQ_OPEN - AUDIOD_REQ_PATH] = END(open),
+        [AUDIOD_REQ_SEEK - AUDIOD_REQ_PATH] = END(value),
+        [AUDIOD_REQ_VOLUME - AUDIOD_REQ_PATH] = END(volume),
+        [AUDIOD_REQ_EQ - AUDIOD_REQ_PATH] = END(eq),
+        [AUDIOD_REQ_BEEP - AUDIOD_REQ_PATH] = END(value),
+        [AUDIOD_REQ_FOCUS - AUDIOD_REQ_PATH] = END(focus.focus),
+        [AUDIOD_REQ_OPTIONS - AUDIOD_REQ_PATH] = END(options),
+        [AUDIOD_REQ_TONE - AUDIOD_REQ_PATH] = END(value),
+        [AUDIOD_REQ_MIDI - AUDIOD_REQ_PATH] = END(midi.level),
+        [AUDIOD_REQ_MIDI_LEVEL - AUDIOD_REQ_PATH] = END(value),
+        [AUDIOD_REQ_FEED - AUDIOD_REQ_PATH] = END(feed.play),
+        [AUDIOD_REQ_CANCEL_NEXT - AUDIOD_REQ_PATH] = END(value),
+        [AUDIOD_REQ_SRT - AUDIOD_REQ_PATH] = END(value),
+};
+
+static bool short_request(uint16_t type, size_t size) {
+	unsigned int i = (unsigned int)type - AUDIOD_REQ_PATH;
+
+	return i < sizeof(min_size) && size < min_size[i];
+}
+
 static int handle(struct service *s, const struct bus_msg *req, size_t size,
         struct audiod_status *reply, bool *with_status) {
 	const struct audiod_msg *m = (const struct audiod_msg *)req->data;
 	int err = 0;
 
 	*with_status = false;
+	if (short_request(req->h.type, size))
+		return -EINVAL;
 	if (s->in_call) {
 		switch (req->h.type) {
 			case AUDIOD_REQ_PATH:
@@ -151,8 +181,6 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 	switch (req->h.type) {
 		case AUDIOD_REQ_PATH: {
 			size_t header = offsetof(struct audiod_msg, u.part.data);
-			if (size < header)
-				return -EINVAL;
 			unsigned int slot = m->u.part.slot, off = m->u.part.offset, len = m->u.part.len;
 
 			if (slot > 1 || !len || len > AUDIOD_PART_MAX || size < header + len ||
@@ -173,7 +201,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			return 0;
 		}
 		case AUDIOD_REQ_OPEN: {
-			if (size < sizeof(m->u.open) || m->u.open.slot > 1)
+			if (m->u.open.slot > 1)
 				return -EINVAL;
 			unsigned int slot = m->u.open.slot;
 			struct pending_path *p = &s->pending[slot];
@@ -296,7 +324,8 @@ static void *service_main(void *arg) {
 		err = -errno;
 		goto out;
 	}
-	s->set = settings_open(&audio_ns, s->cfg.settings_dir, s->bus);
+	s->set = settings_open(&audio_ns, s->cfg.settings_dir ? s->cfg.settings_dir : FW89_VAR_SETTINGS,
+	        s->bus);
 	pc.out = s->cfg.out;
 	pc.out_ctx = s->cfg.out_ctx;
 	memcpy(pc.step_db10, s->cfg.step_db10, sizeof(pc.step_db10));
@@ -475,5 +504,6 @@ int audiod_debug_stats(struct audiod_debug *out, bool reset) {
 	out->cache_ahead = st.cache.ahead_bytes;
 	out->cache_error = st.cache.error;
 	out->accessory_changes = svc->acc_changes;
+	out->events_dropped = st.events_dropped;
 	return 0;
 }

@@ -156,7 +156,8 @@ def main():
     data = out / f'{name}-data'
     shutil.rmtree(data, ignore_errors=True)
     data.mkdir()
-    (data / 'fw89-test.cfg').write_text('trace=1\n')
+    (data / 'fw89var').mkdir()
+    (data / 'fw89var' / 'fw89-test.cfg').write_text('trace=1\n')
     flash = out / f'flash-{name}.bin'
     run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
          '--base', str(Path(base).resolve()), '--data-dir', data, '--out', flash])

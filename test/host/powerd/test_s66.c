@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: MIT */
-/* Measured S66 conversion and display cases from doc/hw/sgold-s66-power.md. */
+/* Measured S66 conversion and display cases from doc/hw/sgold-s66-power.md; the board temperature
+ * and the charging tick's samples (doc/hw/sgold-s66-charging.md). */
 #include <assert.h>
 #include <errno.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <board.h>
+#include <hal/charge_tick.h>
 #include <hal/sgold_adc.h>
 #include <platform/power.h>
 
@@ -22,6 +25,28 @@ const struct fw89_board *fw89_board(void) {
 int hal_s66_battery_adc(uint16_t *code) {
 	*code = adc;
 	return failure;
+}
+
+static int temp_calls;
+
+int hal_s66_temperature_adc(uint16_t *normal, uint16_t *inverted) {
+	temp_calls++;
+	*normal = 0x95d;
+	*inverted = 0x6a3;
+	return failure;
+}
+
+static struct hal_charge_sample ticks[3];
+static unsigned tick_n;
+
+unsigned int hal_charge_tick_samples(struct hal_charge_sample *out, unsigned int max,
+        unsigned int *lost) {
+	unsigned int n = tick_n < max ? tick_n : max;
+	for (unsigned int i = 0; i < n; i++)
+		out[i] = ticks[i];
+	tick_n = 0;
+	*lost = 1;
+	return n;
 }
 
 int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *out) {
@@ -48,6 +73,8 @@ int main(void) {
 	put(6, 1005);
 	assert(power_init() == -EINVAL);
 	put(4, 3588);
+	put(12, 1000); /* the board temperature's gain and offset */
+	put(14, 0);
 	assert(power_init() == 0);
 	/* Simulate a busy bank on subsequent powerd startup and samples. */
 	put(4, 0);
@@ -67,6 +94,39 @@ int main(void) {
 	assert(s66_percent(3550) == 1 && s66_percent(3676) == 15 && s66_percent(4096) == 100);
 	for (int mv = 2000; mv < 5000; mv++)
 		assert(s66_percent(mv) <= s66_percent(mv + 1) && s66_percent(mv + 1) <= 100);
+	/* The tick's samples through the same calibration; a failed or absurd conversion is -1. */
+	ticks[0] = (struct hal_charge_sample){.tick = 7, .normal = 3455, .level = true,
+	        .since_off = UINT32_MAX};
+	ticks[1] = (struct hal_charge_sample){.tick = 8, .normal = 3489, .err = -EBUSY};
+	ticks[2] = (struct hal_charge_sample){.tick = 9, .normal = 0, .since_off = 2};
+	tick_n = 3;
+	struct power_tick_sample smp[4];
+	unsigned int lost = 0;
+	assert(power_tick_samples(smp, 4, &lost) == 3 && lost == 1);
+	assert(smp[0].mv == 3814 && smp[0].pulse && smp[0].tick == 7);
+	assert(smp[1].mv == -1 && smp[2].mv == -1 && smp[2].since_off == 2);
+
+	/* The image's table is used as built: tools/sgold/ntc.py checked its hash (D124). */
+	struct power_temperature t;
+	struct power_temperature_cal tc;
+	power_temperature_cal_get(&tc);
+	assert(tc.found && tc.gain == 1000 && tc.offset == 0);
+	assert(power_temperature_status() == POWER_TEMP_OK);
+	assert(power_ntc_address() != 0);
+	assert(power_temperature_read(&t) == 0 && t.normal == 0x95d && t.code == 0x95d && t.dk == 2964);
+	failure = -ETIMEDOUT;
+	assert(power_temperature_read(&t) == -ETIMEDOUT);
+	failure = 0;
+	assert(temp_calls == 2);
+	/* Without its entry: no calibration. */
+	power_temperature_cal_parse_sgold(block, sizeof(block), 1, &tc);
+	assert(!tc.found);
+	put(12, 0xffff);
+	power_temperature_cal_parse_sgold(block, sizeof(block), 0, &tc);
+	assert(!tc.found);
+	power_temperature_cal_parse_sgold(block, 18, 0, &tc);
+	assert(!tc.found);
+
 	adc = 0;
 	assert(power_battery_read(&bat) == -ERANGE);
 	failure = -ETIMEDOUT;

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Publish the S66 portable Flasher kit and optional local private buffers."""
+"""Publish the S66 portable Flasher kit and optional local private buffers, and the private
+buffers of the other layout-A phones (flasher.BOARDS) from their owners' backups."""
 from pathlib import Path
 import tempfile
 import zipfile
@@ -13,8 +14,8 @@ PRIVATE = ('README.txt', 'SHA256SUMS', 'install/1-body_From_0084.bin',
            'undo-os-only/2-startup_From_0008.bin')
 
 
-def destination(out):
-    root = out / 'flasher' / 's66'
+def destination(out, board='s66'):
+    root = out / 'flasher' / board
     if root.parent.is_symlink() or root.is_symlink():
         raise ValueError('refusing redirected Flasher output')
     return root
@@ -22,13 +23,16 @@ def destination(out):
 
 def clear(out):
     """Invalidate generated deliverables before compiling. Never delete arbitrary backups."""
+    for board in flasher.BOARDS:
+        if board != 's66':
+            clear_private(out, board)
     root = destination(out)
     (root / ZIP_NAME).unlink(missing_ok=True)
     private = root / 'private'
     dirs = (private, private / 'install', private / 'undo-os-only')
     if any(path.is_symlink() for path in dirs):
         raise ValueError('refusing redirected private output')
-    for name in PRIVATE:
+    for name in PRIVATE + flasher.CRASHLOG_PARTS:
         (private / name).unlink(missing_ok=True)
     for path in reversed(dirs):
         if path.exists():
@@ -76,3 +80,30 @@ def publish(out, image, stock=None):
             flasher.prepare(Path(stock).read_bytes(), image, stage / 'private')
         stage.rename(root)
     return root / ZIP_NAME
+
+
+def clear_private(out, board):
+    root = destination(out, board)
+    private = root / 'private'
+    dirs = (private, private / 'install', private / 'undo-os-only')
+    if any(path.is_symlink() for path in dirs):
+        raise ValueError('refusing redirected private output')
+    for name in PRIVATE + flasher.CRASHLOG_PARTS:
+        (private / name).unlink(missing_ok=True)
+    for path in reversed((root,) + dirs):
+        if path.exists():
+            path.rmdir()
+
+
+def publish_private(out, image, board, stock):
+    """flasher/<board>/private from that phone's own backup (no portable archive)."""
+    root = destination(out, board)
+    full.validate_image(image)
+    clear_private(out, board)
+    root.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root.parent, prefix=f'.{board}-') as directory:
+        stage = Path(directory) / board
+        stage.mkdir(mode=0o700)
+        flasher.prepare(Path(stock).read_bytes(), image, stage / 'private', board=board)
+        stage.rename(root)
+    return root / 'private'

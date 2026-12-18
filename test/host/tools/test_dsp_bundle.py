@@ -65,7 +65,7 @@ class Bundle(unittest.TestCase):
         self.assertIn('*from = 0xa0003000u;', text)
         self.assertIn('FW89_AUDIO_EL71', logged[0])
 
-    def test_no_fullflash_builds_without_stream(self):
+    def test_no_fullflash_bare_builds_without_stream(self):
         (self.gen / dsp_bundle.HEADER).write_text('stale private bytes')
         missing, text, logged = self.generate({})
         self.assertEqual(missing, ['el71'])
@@ -73,6 +73,12 @@ class Bundle(unittest.TestCase):
         self.assertNotIn('dsp_bundled_el71', text)
         self.assertIn('return NULL;', text)
         self.assertIn('WARNING', logged[0])
+
+    def test_no_fullflash_fails_an_image(self):
+        (self.gen / dsp_bundle.HEADER).write_text('stale private bytes')
+        with patch.dict('os.environ', {}, clear=True):
+            with self.assertRaisesRegex(ValueError, 'FW89_FULLFLASH_EL71'):
+                dsp_bundle.generate(['el71'], self.gen, lambda _: None, required=True)
 
     def test_unaccepted_fails(self):
         changed = bytearray(STREAM)

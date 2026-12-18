@@ -8,6 +8,7 @@ dates).
 One instance runs test/emu/files.walk against test/emu/<board>/goldens/files-*.png. The walk is
 cut at "@ACTION" lines, which this script does between the pieces:
   @pause N      a copy stops once N bytes are copied (fop.c's debug-build hook, a file in /data)
+  @paused       waits until the copy has stopped there ("files: paused at N")
   @resume       it goes on
   @card-out     the card is pulled (SD_SLOT inserted false) and storaged has noticed; @card-in
                 puts it back and waits for the mount
@@ -54,7 +55,7 @@ CARD_MIB = 128
 # Every file and folder on the card is dated 6 Dec 2026, 12:00 (the FAT time is read as UTC).
 DATE = calendar.timegm((2026, 12, 6, 12, 0, 0))
 SLOT = '/machine/peripheral/SD_SLOT'
-PAUSE = '/data/apps/files.pause'
+PAUSE = '/data/fw89var/apps/files.pause'
 
 # (path, kind, size or seconds): wav songs are tones of that many seconds at 16 kHz mono (32 KB a
 # second); 'dat' files are that many pseudo-random bytes.
@@ -200,9 +201,14 @@ class Run:
 
     def action(self, where, op, arg):
         if op == 'pause':
-            self.cmd('fs fill /data/apps 0 0', r'fs: (fill 0 ok[^\n]*|FAIL[^\n]*)\n')
+            self.pause_mark = self.phone.size()
+            self.cmd('fs fill /data/fw89var/apps 0 0', r'fs: (fill 0 ok[^\n]*|FAIL[^\n]*)\n')
             out = self.cmd(f'fs write {PAUSE} {arg} 1', r'fs: (write [^\n]*|FAIL[^\n]*)\n')
             return out and 'FAIL' not in out or self.fail(where, 'no pause file')
+        if op == 'paused':
+            if not self.phone.wait(re.compile(rb'files: paused at \d+'), self.pause_mark, 60):
+                return self.fail(where, 'the copy did not stop at the pause')
+            return True
         if op == 'resume':
             out = self.cmd(f'fs rm {PAUSE}', r'fs: (rm [^\n]*|FAIL[^\n]*)\n')
             return out and 'FAIL' not in out or self.fail(where, 'the pause file stays')
@@ -292,9 +298,10 @@ def start(name, board, flash, card):
     if not uidemo.emu_ok('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 240):
         return False
     log = ROOT / 'build/run' / name / 'serial.log'
-    if 'END held at start' in log.read_text(errors='replace'):
-        return uidemo.emu_ok('wait', name, '--serial', 'input: END released', '--timeout', 30)
-    return True
+    if 'END held at start' in log.read_text(errors='replace') and not uidemo.emu_ok(
+            'wait', name, '--serial', 'input: END released', '--timeout', 30):
+        return False
+    return uidemo.close_low_battery(name, board)
 
 
 def check_card(img, manifest, work):
@@ -314,7 +321,7 @@ def check_card(img, manifest, work):
         missing = sorted(set(want) - set(files))
         changed = sorted(r for r in set(files) & set(want) if files[r] != want[r])
         failures.append(f'card: extra {extra}, missing {missing}, changed {changed}')
-    for d in ('Music/New folder', 'Downloads/Кино'):
+    for d in ('Music/A', 'Downloads/Кино'):
         if d not in dirs:
             failures.append(f'card: no folder {d}')
     if 'Music/Подкасты' in dirs:

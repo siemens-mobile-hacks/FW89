@@ -76,7 +76,9 @@ def midi(path):
                      b'MTrk' + len(events).to_bytes(4, 'big') + events)
 
 
-TONES = ((440, .99), (660, .99), (520, .99), (780, .99), (524, .9))
+# (Hz, the least share of the power at it): the MIDI flute is the bank's on the DSP synth (C5
+# lands in the 522 Hz bin, about 85 %; FW89's records match the stock's, doc/audiod.md "MIDI").
+TONES = ((440, .99), (660, .99), (520, .99), (780, .99), ((522, 524), .8))
 
 
 def spectrum(wav):
@@ -93,9 +95,9 @@ def spectrum(wav):
         fraction = power[max(0, peak - 2):peak + 3].sum() / power.sum()
         bins.append((peak * 2, fraction))
     print('audio windows (Hz, tone power %)', [(f, round(100 * float(v), 2)) for f, v in bins])
-    # The MIDI synth's FM flute has weak harmonics: 90% of its power at the fundamental.
     for tone, clean in TONES:
-        require(sum(hz == tone and share > clean for hz, share in bins) >= 4,
+        near = tone if isinstance(tone, tuple) else (tone,)
+        require(sum(hz in near and share > clean for hz, share in bins) >= 4,
                 f'insufficient clean audio at {tone} Hz')
 
 
@@ -162,9 +164,9 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             moves = {208: ['up'], 52: ['down'], 26: ['down', 'down']}[cap]
             keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
-        # Files (digit 0 in the launcher's grid) → Phone → Sounds → A.wav. The player advances
-        # automatically.
-        keys += ['0'] + (['down'] if ram else []) + ['kp_enter'] * 3
+        # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
+        # Sounds (below Java, which javad makes) → A.wav. The player advances automatically.
+        keys += ['0', 'kp_enter', 'down', 'kp_enter', 'kp_enter']
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
                 require(dsp_ready not in con.text(), 'DSP started before playback')
@@ -180,6 +182,10 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             time.sleep(.6)
         if ram:
             require(con.text().count(dsp_ready) == 1, 'expected a single DSP boot')
+        # The speaker goes off inside the stop, before its line.
+        wait(con, r'audio: s66 midi stop -?\d+')
+        require('audio: s66 midi start 0' in con.text() and
+                'audio: s66 midi stop 0' in con.text(), 'MIDI not on the DSP synth')
     finally:
         run(*EMU, 'stop', name)
         if ram:
@@ -252,14 +258,15 @@ def main():
     control = (args.base or Path(os.environ[f'FW89_FULLFLASH_{args.board.upper()}'])).read_bytes()
     ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
     image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    # The bank, route and stream are the image's or payload's own: erased in the control, they
+    # must not be missed.
+    if not audio.embedded(ram.read_bytes() if ram else image):
+        sys.exit(f'FAIL {args.board}: audio: the {"payload" if ram else "image"} has no S66 resources')
     if args.board == 's66':
-        # Flash images and RAM payloads carry the stream and route tables themselves (D111): the
-        # stock's copies are erased, so a read of them would fail the DSP start.
-        require(audio.embedded(image or ram.read_bytes()), 'no S66 DSP stream in the image')
         control = bytearray(control)
         for _, lo, hi, _ in audio.PARTS:
             control[lo:hi] = b'\xff' * (hi - lo)
-        print('audio embedded resources, both stock ranges erased')
+        print('audio embedded resources, the stock\'s copies erased')
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         # 44.1 kHz MP3 decoding overloads at 52 MHz, as at the RAM image's 26.

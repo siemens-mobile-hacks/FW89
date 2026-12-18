@@ -15,7 +15,9 @@ the stock reads in the emulator, 243.0 K, the stale code of its unmodelled trigg
 (doc/emu-gaps/2026-12-11-stock-temperature-stale.md): the temperature state is then 0 on both.
 FW89 alone is then booted at two other inputs and its `fw89 telephony report` must show the
 temperature read and the ramp's state: 9300 Ohm (the emulator's default, about 22 C, state 1)
-and 3 kOhm (about 63 C, state 2) (doc/hw/battery.md facts 28-36).
+and 3 kOhm (about 63 C, state 2) (doc/hw/battery.md facts 28-36). M_0 is the emulator's
+thermistor with its shunt: a board file sets the temperature that presents each resistance, and
+20 kOhm, above the shunt, becomes its coldest.
 
   test/emu/tx_power_test.py [--board el71|s75 ...] [--arfcn N ...] [--name PREFIX] [--no-build]
 
@@ -25,11 +27,13 @@ are build/run/<name>-<board>-<arfcn>-{stock,fw89}/trace.log, the temperature run
 build/run/<name>-<board>-temp-<ohm>/serial.log; the instances are stopped.
 """
 import argparse
+import math
 import os
 import re
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -92,13 +96,25 @@ class Burst:
 			self.ramp = dict(self.ram)
 
 
+def thermistor_c(ohm):
+	"""The temperature in whole C (what the board file takes) at which the emulator's M_0 circuit
+	(VCXO_TEMP: an NTC with a shunt, include/mixins/siemens-analog.toml) presents ohm; its
+	coldest, -40 C, at or above the shunt."""
+	mixin = emu_driver.emulator_boards() / "include/mixins/siemens-analog.toml"
+	ntc = tomllib.loads(mixin.read_text())["peripheral"]["VCXO_TEMP"]
+	if ohm >= ntc["shunt"]:
+		return -40
+	r = ohm * ntc["shunt"] / (ntc["shunt"] - ohm)
+	return round(1 / (1 / 298.15 + math.log(r / ntc["r25"]) / ntc["beta"]) - 273.15)
+
+
 def board_file(board, ohm, name):
 	"""A board file extending the emulator's with the temperature sensor's input M_0 at ohm."""
 	base = emu_driver.emulator_boards() / f"siemens-{board}.toml"
 	path = ROOT / "tmp" / f"{name}-{board}-m0-{ohm}.toml"
 	path.parent.mkdir(parents=True, exist_ok=True)
 	path.write_text(f'[board]\nextends = "{os.path.relpath(base, path.parent)}"\n\n'
-	                f'[analog]\nM_0 = {{ type = "resistor", value = {ohm} }}\n')
+	                f'[peripheral.VCXO_TEMP]\ntemperature = {thermistor_c(ohm)}\n')
 	return path
 
 

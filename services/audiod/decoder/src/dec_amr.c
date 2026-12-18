@@ -39,6 +39,16 @@ struct amr {
 	uint8_t in_buf[AMR_IN_BUF];
 };
 
+static void amr_free(struct amr *s) {
+	if (!s->dec)
+		return;
+	if (s->wb)
+		D_IF_exit(s->dec);
+	else
+		Decoder_Interface_exit(s->dec);
+	s->dec = NULL;
+}
+
 static int amr_open_common(
         struct amr *s, const struct dec_reader *rd, const struct dec_probe *p, bool wb) {
 	const char *magic = wb ? "#!AMR-WB\n" : "#!AMR\n";
@@ -97,6 +107,8 @@ static long next_frame(struct amr *s) {
 	uint8_t frame[AMR_MAX_FRAME + 1];
 	uint32_t size = frame_size(s);
 
+	if (!s->dec)
+		return DEC_ERR_NOMEM;
 	if (size == 0)
 		return s->in.error ? DEC_ERR_IO : 0;
 	dec_seekidx_add(&s->idx, s->frame, din_tell(&s->in));
@@ -164,28 +176,19 @@ static long amr_seek(void *state, uint32_t ms) {
 	s->frame = frame;
 	s->pcm.len = s->pcm.pos = 0;
 	s->pcm.skip = (uint32_t)(sample - frame * s->frame_len);
-	/* A fresh decoder, so that the output does not depend on what was played before. */
-	if (s->wb) {
-		D_IF_exit(s->dec);
-		s->dec = D_IF_init();
-	} else {
-		Decoder_Interface_exit(s->dec);
-		s->dec = Decoder_Interface_init();
-	}
-	if (!s->dec)
+	/* A fresh decoder, so that the output does not depend on what was played before. Without
+	 * memory for it the old one stays. */
+	void *dec = s->wb ? D_IF_init() : Decoder_Interface_init();
+
+	if (!dec)
 		return DEC_ERR_NOMEM;
+	amr_free(s);
+	s->dec = dec;
 	return (long)(sample * 1000 / s->rate);
 }
 
 static void amr_close(void *state) {
-	struct amr *s = state;
-
-	if (!s->dec)
-		return;
-	if (s->wb)
-		D_IF_exit(s->dec);
-	else
-		Decoder_Interface_exit(s->dec);
+	amr_free(state);
 }
 
 const struct dec_backend dec_backend_amr_nb = {

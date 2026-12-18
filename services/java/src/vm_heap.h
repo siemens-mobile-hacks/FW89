@@ -25,7 +25,10 @@ struct java_heap_room {
 static inline size_t java_heap_capacity(size_t stack_paid,
         struct java_heap_room (*probe)(size_t bytes)) {
 	for (size_t heap = JAVA_MIDP_HEAP_BYTES; heap >= JAVA_MIDP_HEAP_MIN_BYTES;
-	     heap -= 1024u * 1024u) {
+	     heap = heap > JAVA_MIDP_HEAP_MIN_BYTES &&
+	                     heap - JAVA_MIDP_HEAP_MIN_BYTES < 1024u * 1024u
+	             ? JAVA_MIDP_HEAP_MIN_BYTES
+	             : heap - 1024u * 1024u) {
 		struct java_heap_room room = probe(heap + JAVA_HEAP_EXTRA);
 		if (room.free_bytes >= JAVA_HEAP_RESERVE_BYTES - stack_paid - JAVA_HEAP_EXTRA &&
 		        room.largest >= heap / 16u)

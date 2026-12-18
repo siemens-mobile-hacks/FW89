@@ -11,14 +11,13 @@ ENTRY = 0x80000
 STOCK = 0xf80000
 SLOT = 0x40000
 # Pin all safety-relevant boardgen fields, independent of paths and JSON
-# whitespace. Updating the maps requires checking the resource tests again. flash.image_into_apps
-# is left out: debug builds set it on every board (D114), and check_image checks the placement.
+# whitespace. Updating the maps requires checking the resource tests again.
 FIELDS = ('board', 'image', 'hardware_id', 'flash', 'bootcore', 'dsp', 'audio', 'stock_ffs')
 MAPS = {
-    'e71': 'ab6336d1074329ae981bd4606061641c26f724449ad711faece1e38fb57b25b5',
-    'el71': '4dade069b0082a49678356277302ea949dd504a98112dee01b664b8e7efd5a48',
-    's75': '5e76fd904dc701a82350f0d1eef2a11a3270018690b52fe1ee6df7e111a797bb',
-    's68': 'a7e607bb5e1bce555ed0ea64ad8a47b5ce1c794265cf3bdd6b421e596762ac52',
+    'e71': '5fcb14f0563434afb6efffd2d3d79f3ad89bd358a48d44bdea62278c97c658a2',
+    'el71': '77c9be4e0e2630730bb208bc3cf36d646251d81465ac9af1994c665e0a645cd6',
+    's75': 'f32ef41484e36050852447bdfee55aa9d151d921b544f41ba0e643ab88fd626d',
+    's68': '13b8d0bd2d80891a3423275bc5d2eb40c2fcd10df7b721e6be9b223678708678',
 }
 REGION_ID = {'BCORE': 1, 'EELITE': 2, 'EEFULL': 3, 'fw': 16, 'stock': 17,
              'crashlog': 18, 'data': 19, 'spare': 20, 'apps': 21}
@@ -36,11 +35,16 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+# The shared image each phone's installed map names (boards/images.toml); a RAM payload's map,
+# built per phone, names none and is otherwise the same.
+IMAGE = {'e71': '240x320', 'el71': '240x320', 's75': '132x176', 's68': '132x176'}
+
+
 def check_map(board, m):
     require(isinstance(m, dict) and m.get('format') == 1 and board in MAPS, 'unsupported board or map')
     fields = {k: m.get(k) for k in FIELDS}
-    if isinstance(fields['flash'], dict):
-        fields['flash'] = {k: v for k, v in fields['flash'].items() if k != 'image_into_apps'}
+    if fields['image'] is None:
+        fields['image'] = IMAGE[board]
     require(sha(json.dumps(fields, sort_keys=True).encode()) == MAPS[board],
             f'unexpected {board} map or resource hashes')
 
@@ -86,8 +90,8 @@ def check_image(img, m):
     require(img[0x52:0x64] == struct.pack('<H8sII', hwid, name, len(img), BASE + STOCK),
             'image hardware ID, board, length or stock address mismatch')
     regions = bytearray()
-    for r in sorted(m['flash']['region'], key=lambda r: r['start']):
-        if r['kind'] not in ('fw', 'stock', 'crashlog', 'apps'):
+    for r in m['flash']['region']:
+        if shared and r['kind'] not in ('fw', 'stock', 'crashlog', 'apps'):
             continue
         kept = r['kind'] == 'kept'
         key = r['name'] if kept else r['kind']

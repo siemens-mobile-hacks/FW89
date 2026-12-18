@@ -69,6 +69,14 @@ static void log_bus(const char *what, const struct hal_clock_bus *b) {
 	        (unsigned long)b->ebuclc2);
 }
 
+/* The EBU profile the switch ended on, the faults of the ones tried before it and the first NOR
+   word that read back different, if one did. */
+static void log_profile(const struct hal_clock_bus *b) {
+	hal_log(HAL_LOG_INFO, "cpu: 208 MHz ebu profile %u tried %08lx nor %08lx want %08lx got %08lx",
+	        b->profile, (unsigned long)b->tried, (unsigned long)b->nor_addr,
+	        (unsigned long)b->nor_want, (unsigned long)b->nor_got);
+}
+
 /* The faults by name, as hal/clock.h lists them. */
 static void log_fault(uint32_t fault) {
 	static const char *const names[] = {
@@ -82,12 +90,14 @@ static void log_fault(uint32_t fault) {
 	hal_clock_run_bus(NULL, &at);
 	hal_log(HAL_LOG_ERR, "cpu: 208 MHz failed (%02lx:%s), cap 104 MHz", (unsigned long)fault, text);
 	log_bus("at the switch", &at);
+	log_profile(&at);
 }
 #endif
 
-/* With IRQ enabled: one line for the first call and each change of the running clock or the
-   waits' level. */
-static void log_change(struct clocks was, const char *by) {
+/* With IRQ enabled: one line for the first call, each change of the running clock or the
+   waits' level, and each cap set (always: on SGOLD2 the saved 208 MHz is the default cap, which
+   moves nothing). */
+static void log_change(struct clocks was, const char *by, bool always) {
 	static bool logged;
 	struct clocks now = clocks_now();
 
@@ -98,7 +108,7 @@ static void log_change(struct clocks was, const char *by) {
 	}
 #endif
 
-	if (logged && now.run == was.run && now.level == was.level)
+	if (logged && !always && now.run == was.run && now.level == was.level)
 		return;
 	struct cpu_clocks c;
 	cpu_clocks(&c);
@@ -125,7 +135,7 @@ void cpu_request(enum cpu_client client, enum cpu_level min) {
 	cpu_policy_request(&g_policy, client, min);
 	apply(was);
 	hal_irq_restore(state);
-	log_change(was, cpu_client_name(client));
+	log_change(was, cpu_client_name(client), false);
 }
 
 void cpu_governor_set(bool on) {
@@ -135,7 +145,7 @@ void cpu_governor_set(bool on) {
 	struct clocks was = clocks_now();
 	cpu_policy_set_on(&g_policy, on);
 	hal_irq_restore(state);
-	log_change(was, on ? "governor-on" : "governor-off");
+	log_change(was, on ? "governor-on" : "governor-off", false);
 }
 
 bool cpu_governor_on(void) {
@@ -161,12 +171,13 @@ int cpu_max_set(enum cpu_level max) {
 	bool ran = ok && apply(was);
 	hal_irq_restore(state);
 	if (ok)
-		log_change(was, "cap");
+		log_change(was, "cap", true);
 #ifdef CPU_SGOLD_DIVIDER
 	if (ran && max == CPU_LEVEL_208M && was.run != CPU_LEVEL_208M) {
 		struct hal_clock_bus at;
 		hal_clock_run_bus(NULL, &at);
 		log_bus("208 MHz checked, at switch", &at);
+		log_profile(&at);
 	}
 #endif
 	return !ok ? -EINVAL : ran ? 0 : -EIO;

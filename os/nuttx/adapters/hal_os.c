@@ -17,8 +17,10 @@
 #include <nuttx/mutex.h>
 #include <nuttx/semaphore.h>
 #include <nuttx/signal.h>
+#include <nuttx/syslog/syslog.h>
 
 #include <hal/os.h>
+#include <platform/flashmap.h>
 #include <platform/logs.h>
 #include <hal/stm.h>
 
@@ -176,12 +178,23 @@ bool hal_dma_reachable(const void *addr, size_t len) {
 #endif
 }
 
+/* The line and its LF go to the channel in one syslog_write(): syslog() would pass them through
+   its SYSLOG_BUFSIZE stream, a write per 64 bytes, and another thread's line could land between
+   two of them. */
 void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
 	static const int priority[] = {LOG_ERR, LOG_WARNING, LOG_INFO, LOG_DEBUG};
-	char line[LOG_LINE_MAX];
+	char line[LOG_LINE_MAX + 1];
+	int len;
 
-	vsnprintf(line, sizeof(line), fmt, ap);
-	syslog(priority[level <= HAL_LOG_DEBUG ? level : HAL_LOG_DEBUG], "%s\n", line);
+	if (!(setlogmask(0) & LOG_MASK(priority[level <= HAL_LOG_DEBUG ? level : HAL_LOG_DEBUG])))
+		return;
+	len = vsnprintf(line, LOG_LINE_MAX, fmt, ap);
+	if (len < 0)
+		return;
+	if (len > LOG_LINE_MAX - 1)
+		len = LOG_LINE_MAX - 1;
+	line[len++] = '\n';
+	syslog_write(line, (size_t)len);
 }
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
@@ -205,7 +218,7 @@ _Noreturn void hal_panic(const char *fmt, ...) {
 		;
 }
 
-/* Images without /data/logs (fw89_logs.c, D101): S66 and NSH builds. */
+/* Images without the system log (fw89_logs.c, D101, D113): NSH and shell builds. */
 __attribute__((weak)) void platform_log_feed(const char *buf, size_t len) {
 	(void)buf;
 	(void)len;
@@ -223,6 +236,23 @@ __attribute__((weak)) int platform_log_flush(void) {
 	return -ENOSYS;
 }
 
+__attribute__((weak)) void platform_log_quiet(bool on) {
+	(void)on;
+}
+
 __attribute__((weak)) int platform_log_dir(void) {
 	return -ENOSYS;
+}
+
+__attribute__((weak)) int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx),
+        void *ctx) {
+	(void)emit;
+	(void)ctx;
+	return -ENOSYS;
+}
+
+/* SGOLD images without the stock volumes' writer (fw89_sgold_storage.c): nothing to wait for. */
+__attribute__((weak)) int flashmap_freeze(uint32_t timeout_ms) {
+	(void)timeout_ms;
+	return 0;
 }

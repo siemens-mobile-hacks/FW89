@@ -22,6 +22,8 @@ static struct flashmap_data g_data;
 static uint32_t g_ops;
 static uint64_t g_busy_us;
 static uint32_t g_lo, g_hi;
+static hal_mutex_t g_op_lock;
+static bool g_op_lock_ready, g_frozen;
 
 void flashmap_get_stats(struct flashmap_stats *stats) {
 	stats->ops = g_ops;
@@ -103,6 +105,10 @@ int flashmap_init(void) {
 
 	if (!data || data->start != fw89_board()->data_start || data->size != fw89_board()->data_size)
 		return HAL_CFI_ERR_PARAM;
+	if (!g_op_lock_ready) {
+		hal_mutex_init(&g_op_lock);
+		g_op_lock_ready = true;
+	}
 	g_nchips = 0;
 	while (addr < end) {
 		if (g_nchips == MAX_CHIPS)
@@ -249,49 +255,123 @@ int flashmap_read(uint32_t off, void *buf, size_t len) {
 
 /* ELKA puts the 16-byte header in the last 32-byte unit. SGOLD2 puts it
  * first. FFS_0 alone cannot distinguish stock Data from FW89's whole disk.
- * Require all three stock runs, or a single label across the whole region. */
+ * Require all three stock runs, or a single label across the whole region.
+ *
+ * A stock volume's block is the volume's when its header has the volume's label and says valid
+ * (F0) or being reclaimed (C0, a reclaim a cut of power stopped, B4). Any of its other blocks may
+ * be on their way to the volume: blank, half erased, or a format a cut stopped (every bit of the
+ * label set, state neither F0 nor C0). The stock keeps such blocks, and sieffs's mount formats
+ * them all as the firmware does (st_scan, st_repair_blocks). A block of another label, or a volume
+ * with no block of its label left, is not a stock volume. FW89's own disk (FFS_0 or the legacy
+ * FFS across the region) is the same: at least one labelled block, the rest on their way
+ * (owner, 2026-12-18: any number of blocks on their way, not one). */
+static struct flashmap_verdict g_verdict;
+
+/* Every bit of label set in the header's 8 bytes: blank, or a header a cut stopped on its way. */
+static bool on_the_way(const uint8_t *h, const char *label) {
+	uint8_t want[8] = {0};
+	memcpy(want, label, strlen(label));
+	for (unsigned k = 0; k < 8; k++)
+		if ((h[k] & want[k]) != want[k])
+			return false;
+	return true;
+}
+
+static void stock_fail(const char *volume, const char *check, uint32_t addr, const uint8_t *h) {
+	if (g_verdict.volume)
+		return;
+	g_verdict.volume = volume;
+	g_verdict.check = check;
+	g_verdict.addr = addr;
+	for (unsigned i = 0; i < 8; i++)
+		g_verdict.name[i] = h[i] >= 0x20 && h[i] < 0x7f ? (char)h[i] : h[i] ? '?' : 0;
+	g_verdict.name[8] = 0;
+	g_verdict.state = (uint32_t)h[12] << 24 | (uint32_t)h[13] << 16 | (uint32_t)h[14] << 8 | h[15];
+}
+
+const struct flashmap_verdict *flashmap_identify_verdict(void) {
+	return &g_verdict;
+}
+
 enum flashmap_layout flashmap_identify(void) {
 	const struct fw89_board *b = fw89_board();
 	bool stock = b->stock_ffs_count == 3;
-	unsigned single = 0, legacy = 0;
+	unsigned single = 0, legacy = 0, single_way = 0, legacy_way = 0, single_outside = 0;
+	unsigned labelled[3] = {0};
 	uint32_t header = fw89_board_is(FW89_PHONE_S75) ? 0 : g_data.block - 32;
+
+	g_verdict = (struct flashmap_verdict){.blocks = g_data.blocks};
 	if (!g_data.blocks)
 		return FLASHMAP_UNKNOWN;
+	if (!stock)
+		g_verdict.check = "no stock volumes on this board";
 	for (uint32_t i = 0; i < g_data.blocks; i++) {
 		uint32_t addr = g_data.start + i * g_data.block;
 		const uint8_t *h = FLASHMAP_PTR(addr + header);
 		bool valid = !memcmp(h + 12, "\xf0\xff\xff\xff", 4);
 		bool reclaim = !memcmp(h + 12, "\xc0\xff\xff\xff", 4);
 		if (valid || reclaim) {
-			single += !memcmp(h, "FFS_0\0\0", 8);
+			bool ffs0 = !memcmp(h, "FFS_0\0\0", 8);
+			single += ffs0;
+			/* A stock FFS_0 whose other volumes are blank is not FW89's disk cut short. */
+			single_outside += ffs0 && (b->stock_ffs_count != 3 || addr < b->stock_ffs[0].start ||
+			                                  addr - b->stock_ffs[0].start >= b->stock_ffs[0].size);
 			legacy += !memcmp(h, "FFS\0\0\0\0", 8);
+		} else {
+			single_way += on_the_way(h, "FFS_0");
+			legacy_way += on_the_way(h, "FFS");
 		}
-		for (unsigned j = 0; stock && j < b->stock_ffs_count; j++) {
+		for (unsigned j = 0; b->stock_ffs_count == 3 && j < 3; j++) {
 			const struct fw89_board_stock_ffs *v = &b->stock_ffs[j];
 			if (addr < v->start || addr - v->start >= v->size)
 				continue;
-			char name[8] = {0};
+			uint8_t name[8] = {0};
 			memcpy(name, v->name, strlen(v->name));
-			stock = valid && !memcmp(h, name, 8);
+			if (valid || reclaim) {
+				if (memcmp(h, name, 8)) {
+					stock = false;
+					stock_fail(v->name, "another label", addr, h);
+				} else {
+					labelled[j]++;
+				}
+				continue;
+			}
+			if (!on_the_way(h, v->name)) {
+				stock = false;
+				stock_fail(v->name, "unfinished header of another label", addr, h);
+			}
 		}
 	}
+	for (unsigned j = 0; b->stock_ffs_count == 3 && j < 3; j++) {
+		const struct fw89_board_stock_ffs *v = &b->stock_ffs[j];
+		if (labelled[j] || v->start < g_data.start || v->start - g_data.start >= g_data.size)
+			continue;
+		stock = false;
+		stock_fail(v->name, "no block with its label", v->start, FLASHMAP_PTR(v->start + header));
+	}
+	g_verdict.single = single;
+	g_verdict.legacy = legacy;
 	if (stock)
 		return FLASHMAP_STOCK;
-	if (single == g_data.blocks)
+	/* FW89's own disk: the same blocks on their way to the label. */
+	if (single_outside && single + single_way == g_data.blocks)
 		return FLASHMAP_SINGLE;
-	if (legacy == g_data.blocks)
+	if (legacy && legacy + legacy_way == g_data.blocks)
 		return FLASHMAP_LEGACY_FFS;
 	/* The absence of a valid block header does not imply blank NOR. */
 	const uint32_t *words = FLASHMAP_PTR(g_data.start);
 	for (uint32_t i = 0; i < g_data.size / sizeof(*words); i++)
-		if (words[i] != UINT32_MAX)
+		if (words[i] != UINT32_MAX) {
+			g_verdict.not_blank = g_data.start + i * sizeof(*words);
 			return FLASHMAP_UNKNOWN;
+		}
 	return FLASHMAP_ERASED;
 }
 
 /* Runs op on [addr, addr + len) one erase block at a time, unlocking each block for it. */
-static int each_block(uint32_t addr, uint32_t len, const uint8_t *src, bool erase) {
-	flashmap_check(addr, len);
+static int each_block_locked(uint32_t addr, uint32_t len, const uint8_t *src, bool erase) {
+	if (g_frozen)
+		return HAL_CFI_ERR_REFUSED;
 	while (len) {
 		const struct hal_cfi_chip *c = chip_at(addr);
 		uint32_t start, size;
@@ -322,6 +402,31 @@ static int each_block(uint32_t addr, uint32_t len, const uint8_t *src, bool eras
 			src += n;
 	}
 	return 0;
+}
+
+static int each_block(uint32_t addr, uint32_t len, const uint8_t *src, bool erase) {
+	flashmap_check(addr, len);
+	if (!g_op_lock_ready)
+		return each_block_locked(addr, len, src, erase);
+	hal_mutex_lock(&g_op_lock);
+	int err = each_block_locked(addr, len, src, erase);
+	hal_mutex_unlock(&g_op_lock);
+	return err;
+}
+
+int flashmap_freeze(uint32_t timeout_ms) {
+	if (!g_op_lock_ready) {
+		g_frozen = true;
+		return 0;
+	}
+	uint64_t t0 = hal_time_us();
+	if (!hal_mutex_timedlock(&g_op_lock, timeout_ms)) {
+		g_frozen = true;
+		return -1;
+	}
+	g_frozen = true;
+	hal_mutex_unlock(&g_op_lock);
+	return (int)((hal_time_us() - t0) / 1000u);
 }
 
 int flashmap_program(uint32_t off, const void *src, size_t len) {

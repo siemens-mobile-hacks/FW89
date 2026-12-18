@@ -37,7 +37,7 @@ def main():
         if not wait(a.name, re.compile(rb'fw89_main: ui 0'), 100):
             sys.exit('FAIL: S75 did not reach the UI')
         for command, pattern in [('fw89 logs flush', r'logs: flush 0'),
-                                 ('cat /data/logs/dmesg.log', r'FW89 \S+ board=s75')]:
+                                 ('cat /data/fw89var/logs/dmesg.log', r'FW89 \S+ board=s75')]:
             if not emu_ok('serial', a.name, '--send', command + r'\r',
                           '--expect', pattern, '--timeout', 20):
                 sys.exit(f'FAIL: {command}')

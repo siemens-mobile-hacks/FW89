@@ -46,7 +46,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from key_log import QEMU_KEYS  # noqa: E402
+from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -84,13 +84,31 @@ def emu_ok(*args):
     return subprocess.run(EMU + [str(a) for a in args], cwd=ROOT).returncode == 0
 
 
+def emu_running(name, wait_s=0):
+    """Whether the instance's emulator still runs, waiting up to WAIT_S for it to stop."""
+    pid_file = ROOT / 'build/run' / name / 'pid'
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            os.kill(int(pid_file.read_text()), 0)
+        except (FileNotFoundError, ValueError, ProcessLookupError):
+            return False
+        except PermissionError:
+            return True
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.5)
+
+
 class Phone:
     def __init__(self, name, board, shots=None):
         self.name, self.board, self.shots = name, board, shots
         self.dir = ROOT / 'build/run' / name
         roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
-        self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
+        self.keys = qemu_keys(board, roles)
+        self.keys.update({'star': QEMU_KEYS['STAR'], 'hash': QEMU_KEYS['HASH']})
         self.off_start, self.off_at = None, None
+        self.switched_off = False
 
     def log(self):
         p = self.dir / 'serial.log'
@@ -274,10 +292,9 @@ def check_window(phone, failures):
 
 def check_boot(phone, failures):
     """The first start: the boot screen from right after powerd until the start is done."""
-    idle = phone.wait(rb'ui: shown home keys', 0, 30)
+    # The S75's and S68's emulated battery is low: its dialog comes up over the idle screen.
+    idle = phone.wait(rb'ui: shown home(?:\+lowbattery)? keys', 0, 30)
     log = phone.log()
-    # The trace's tail: hal_log's syslog lines reach the UART beside the console driver's buffer
-    # and can split a line of it ("ui: shown<another line>home+boot keys 0").
     at = {k: log.find(k) for k in (b'home+boot keys', b'fw89_main: powerd',
                                    b'fw89_main: dsp', b'fw89_main: mediad')}
     print(f'boot: offsets in the log {dict((k.decode(), v) for k, v in at.items())}, idle at '
@@ -367,6 +384,12 @@ def check_poweroff(phone, since, failures):
         check_display_off(last, at, failures)
     phone.off_start, phone.off_at = len(phone.trace()) - 1, at
     late = [t for t in phone.toggles(last) if t > at]
+    # The emulator's PMIC acts on POWEROFF since pmb887x-emu ef6e5d9226: the phone is off, as on
+    # the hardware. Older ones ignore it, and FW89's fallback toggles PM_WADOG until cut off.
+    if not late and not emu_running(phone.name, 10):
+        print('poweroff: the emulator switched off at the POWEROFF write', flush=True)
+        phone.switched_off = True
+        return
     gaps = [b - a for a, b in zip(late, late[1:])]
     print(f'poweroff: {len(late)} PM_WADOG toggles after the POWEROFF write' +
           (f', {min(gaps) * 1000:.1f}..{max(gaps) * 1000:.1f} ms apart' if gaps else ''),
@@ -429,7 +452,8 @@ def main():
     data = out / 'power-test-data'
     shutil.rmtree(data, ignore_errors=True)
     data.mkdir()
-    (data / 'fw89-test.cfg').write_text('trace=1\n')
+    (data / 'fw89var').mkdir()
+    (data / 'fw89var' / 'fw89-test.cfg').write_text('trace=1\n')
     flash = out / 'flash-test-power.bin'
     audio_dir = data
     tracks = audio_dir / 'music/samples'
@@ -440,8 +464,9 @@ def main():
     name = a.name or f'power-test-{a.board}'
     phone = Phone(name, a.board, Path(a.shots))
     failures = []
-    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
-               '--trace-io', 'PMIC,GPIO,RTC,LCD0', '--trace-time'])
+    start = EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
+                   '--trace-io', 'PMIC,GPIO,RTC,LCD0', '--trace-time']
+    run(start)
     try:
         if phone.wait(rb'ui: shown home\+boot', 0, 120):
             phone.shot('boot')
@@ -475,7 +500,14 @@ def main():
         if len(cnt) != 1:
             failures.append(f'rtc: CNT written {len(cnt)} times, expected once (time set)')
         check_poweroff(phone, since, failures)
-        if reset(phone, failures, 'second reset') is None:
+        if phone.switched_off:
+            # Switched on again: a new start of the same flash.
+            emu_ok('stop', name)
+            run(start)
+            if not phone.wait(BOOTED, 0, 120):
+                failures.append('second start: FW89 did not start again after the switch-off')
+                raise StopIteration
+        elif reset(phone, failures, 'second reset') is None:
             raise StopIteration
         check_hang(phone, failures)
         check_window(phone, failures)

@@ -205,7 +205,9 @@ the phone's flash at run time.*
 - **Build rules:** a fullflash without an accepted stream fails the build with the reason. A
   build with no fullflash for a phone (CI, D18) succeeds and prints a WARNING that the image
   carries no stream; on that phone the DSP then stays off (`dsp: refused: the image carries no
-  DSP stream …`), as builds without stock audio resources already do.
+  DSP stream …`), as builds without stock audio resources already do. *Amended by D124: an fw89
+  image or RAM payload without a fullflash for each of its phones fails to build; only the bare
+  bring-up builds still warn.*
 - *Why:* on the owner's EL71 a RAM boot was refused ("no accepted DSP stream in the stock
   firmware at 0xa0080000-0xa0f80000") although his December 10 dump holds the accepted stream
   at 0xA0C83C18 and the DSP had booted on that phone in hardware run 3: the phone's flash had
@@ -1367,16 +1369,21 @@ The completion interrupt chains them only while the input window and shared PCM 
 have room. This preserves the headset timing limit on each command and roughly halves
 [elapsed decode time](audiod-decoders.md#flac-on-the-dsp) on two EL71 emulator clips.
 
-*Amended 2026-12-16.* [AAC long IMDCT pre-rotation](aac-dsp.md) uses the
+*Amended 2026-12-16.* AAC long IMDCT pre-rotation uses the
 same completion interrupt and codec lock. Each slice carries its own twiddles
 to avoid persistent XRAM ownership. The original spectrum stays on the ARM
 until all required commands succeed (at most seven for 512 nonzero pairs).
+*Removed 2026-12-18 (owner, 2026-12-17, the review's arch 5):* the AAC transforms (commands 56
+and 58, `aac-dsp`/`m4a-dsp` on PacketVideo, `dsp/aac`) were never automatic after 2634c10b and are
+deleted; AAC-LC moved to DSP jobs as MP3 did (D122).
 
 *Amended 2026-12-16.* For video the default uses the [DSP interpolation
 filter](video-audio-dsp.md) where the output rate is two to six times the input.
 The AAC and MP3 partial transforms still cost ARM time in video, so feeds leave
 them on the ARM unless selected explicitly. Files keep their DSP decoders.
 The debug key `audio.dsp_decoders = 2` also selects the transforms for feeds.
+*(Since D108 and D122 both transforms are gone: MP3 and AAC-LC run as DSP jobs in files and
+feeds alike, and `audio.dsp_decoders = 2` only adds flac-dsp for FLAC video soundtracks.)*
 
 ## D56. Parallel check.sh (T0.5)
 
@@ -1811,6 +1818,30 @@ littlefs:*
 **Owner amendment, 2026-12-13.** For fragmented memory after video, try a 2 MiB MIDlet
 heap only if all capacities from 6 through 3 MiB fail. Keep the 1.5 MiB native reserve.
 This changes the launch minimum only. See [Java heap sizing](java.md#midlet-heap-after-video-playback).
+*Owner, 2026-12-17 (proposed for Java on the S66, 8 MiB; accepted on condition of a
+measurement):* on the SGOLD phones the native reserve is 1 MiB and 1.5 MiB (the stock S66's
+1500 KiB) is tried after 2 MiB; the S66 RAM boot, 3.1 MiB free, gets 2 MiB, the flash image
+3 MiB. The condition: cap the heap at the stock's 1500 KiB if a heavy MIDlet's peak native use
+came within 25 % of the reserve. Measured: at most 180 KB (Rayman Raving Rabbits; 1.0 MB free
+after the VM starts on the RAM boot, 1.18 MB on the flash image), so the sizing stays
+([java.md](java.md#midlet-heap-on-the-s66)).
+*Owner, 2026-12-17: Java's folders.* Games go into `Java/<Game name>/` (the `.jar` and `.jad`),
+on the phone (`/data/Java`) and on the card (`/card/Java`); FW89 makes only `Java`, never the
+stock `Games` or `Applications`, and still reads the stock layouts (SGOLD2: `Games/<Name>`,
+`Applications/<Name>`; SGOLD: `Java/jam/Games`, `Java/jam/Applications`), names matched
+ignoring case. FW89's own Java files (record stores, options, developer switches) leave the
+user's folder for `/data/fw89var/java` (D113; first `/data/apps/java`); *owner: no migration* from
+`/data/java`, as no image has been released. Files installs a jar into
+`Java/<MIDlet-Name>/`. Details: [java.md](java.md), "Where to put games".
+*Owner, 2026-12-17: Java's system properties*, on a static scan of 5,776 MIDlets.
+`microedition.platform` stays `FW89 (phoneME CLDC HotSpot)` and never changes once shipped
+(Mobipocket Reader binds its books' DRM to it); a suite gets the phone's own
+`SIE-<model>/<version>` by its "Phone name" option or a `FW89-Platform: siemens` property,
+in the manner of `FW89-Keys`. `com.siemens.OSVersion` answers every suite with the phone's
+newest stock version (null stopped MicroReader and Slovarik at start), and Bombus and its mods
+get the Siemens key set, as they switch to their Siemens profile once it has a value.
+`microedition.encoding` is `ISO8859_1` (the stock's, phoneME's fast path); `microedition.locale`
+stays `en-US`. Details and measurements: [java.md](java.md), "System properties".
 
 *2026-12-10, settling D67's open question (whether `/data` takes sieffs by default):*
 
@@ -1866,7 +1897,7 @@ firmware's room rule, W6).
   SDRAM in a RAM boot. `JAVA_MIDP_JAR` is `/rom/midp20.jar`. A RAM boot copies nothing
   (`services/init/src/ram_java.c` is gone), and `fw89.py flash` no longer adds the jar to the
   data image, which leaves an erased region erased again (`nor_data.py`'s overhead step).
-  javad makes `/data/java/rms` when a MIDlet starts. Console: `rom: /rom romfs, <k> KiB`,
+  javad makes `/data/apps/java/rms` when a MIDlet starts. Console: `rom: /rom romfs, <k> KiB`,
   `fw89_main: midp <k> KiB in /rom`.
 - **A MIDlet's heap** is probed from 6 MiB down to 3 MiB with 1.5 MiB kept free beside it for
   the VM and the running services (with 512 KiB a 6 MiB heap on the S75 starved the GSM stack,
@@ -2090,6 +2121,10 @@ facts: [java-siemens-keys.md](java-siemens-keys.md).
 ## D74. Java screen size: a game centred at its own size, the rest black
 
 *Owner, 2026-12-11: a screen-size policy (centred, scaled or full screen), documented.*
+*Amended 2026-12-17 (owner): "For games that require smaller screens, can we stretch them to
+full screen (or close) on 240x320", per game, fit with the aspect kept by default.* The window
+of a canvas smaller than the screen is now scaled up (the "Scaling" item below); "Rejected:
+scaling" is withdrawn.
 *Amended 2026-12-11 (owner): "Yes, center the games."* This replaces the first answer
 (the whole screen, every game drawn from the top left, nothing moved or scaled; centring left
 open because a game's size was not known). Details: [java.md](java.md), "Screen size".
@@ -2103,7 +2138,7 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   `getHeight()` of a canvas (the jar scan below).
 - **Decision: a canvas is shown in a window of the screen, centred, the rest black.** Each
   suite has a "Centre on screen" option (Java, Options on the list; kept per suite in
-  `/data/java/options`, `fw89_java_options_set`, SDK 0.15):
+  `/data/apps/java/options`, `fw89_java_options_set`, SDK 0.15):
   - **Automatic** (the default). A suite that never asks a canvas for its size is centred at
     the size its drawing shows. javad's jar scan (`keyscan.c`, beside D73's key codes) looks
     for method references to `getWidth()I` or `getHeight()I` on `Displayable`, `Canvas`,
@@ -2136,8 +2171,7 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   132x176 game with its menu open spans 150x182); the first frame whatever it shows (a splash
   centred on the game's screen is smaller than the screen); a guessed size for suites that ask
   (they were told 240x320; 38 of them draw small anyway, which is what the option is for);
-  scaling (176x208 to 240x320 is not an integer factor, and every frame would cost a copy in
-  an interpreted VM); the stock normal-mode size (games that ask would get less room). A
+  the stock normal-mode size (games that ask would get less room). A
   per-suite `FW89-Screen` or Nokia's `Nokia-MIDlet-Original-Display-Size` attribute: no jar of
   the corpus has one.
 - **Corpus.** On the EL71 (base sample, against round 3), 54 of the 87 suites that never
@@ -2146,6 +2180,24 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   the S75 (its 50 jars) the 43 that worked still work, and one 101x80 game is centred.
 - **Fixed on the way:** `Display`'s flush passed offset 0 for every region, so a partial
   repaint showed the buffer's top-left pixels at its place.
+- **Scaling (2026-12-17).** A canvas window smaller than the screen is shown larger, per suite
+  ("Scale to screen", `scale=` in the options file, `fw89_java_options.scale`, SDK 0.44):
+  **Fit** (the default) as large as the screen holds with the aspect kept, by whole factors
+  when they reach the screen's edge, else by any factor, and not at all for less than a quarter
+  larger (a 128x128 game on 132x176); **Smooth**, Fit's size through an area filter (a screen
+  pixel that straddles two of the game's is their blend in quarters, the others are copies);
+  **Whole steps only** (sharp, black borders); **Fill the screen** (aspect not kept); **Off**
+  (D74 as before). *Owner, 2026-12-17:* Fit stays the default but takes the cheap resize,
+  the nearest pixel repeated with no blending, so that games are not slowed; the blended
+  filter is the separate, non-default Smooth. Fill and Whole steps use nearest pixels too. The canvas keeps its size: `getWidth()`, `getHeight()`, the clip and a
+  `GameCanvas`' buffer are the game's, only what the screen shows grows, so no game sees a
+  difference. javad scales while it writes a flush into the screen-sized frame
+  (`services/java/src/frame.c`), only the destination pixels over the region flushed; the UI
+  and the direct DIF send are unchanged. Rejected: scaling in the UI's LVGL path (it would
+  give up the direct DIF send, D88); bilinear filtering with full weights (12.1 ms against
+  9.5 ms a 240x284 frame in the emulator, and it blurs every edge); the DIF or a DMA scaler
+  (none known on the PMB887x). Cost (V-Rally, 176x208 to 240x284, EL71 emulator, a write):
+  Fit 2.2 ms, Smooth 8.2 ms, Off 0.57 ms ([java.md](java.md), "Scaling").
 
 ## D75. MIDI: the DSP's own synth with the stock bank, the bank never committed
 
@@ -2190,6 +2242,10 @@ flash somewhere when booting from RAM. And for the full image have an option to 
 - **Update, owner, 2026-12-14:** "midi should be included by default (from Siemens bank)".
   `fw89.py flash` and `run` now copy the stock bank unless `--no-stock-midi-bank`; fw89img's
   own `--stock-midi-bank` stays explicit.
+
+- **Amended by D124 (2026-12-18):** the bank is bundled into every image and RAM payload from
+  `FW89_FULLFLASH_<PHONE>` at build time; `midi.c` reads only that copy (no stock region, no
+  RAM-boot search, no run-time SHA-256). The look-up still runs at the first MIDI play.
 
 ## D76. Pictures: small decoders behind one streaming scaler, nine formats
 
@@ -2621,7 +2677,7 @@ anywhere in free memory, and Jazelle kept as a probe until the phone's results a
   a frame whose monitor block the interpreter walked to the end of memory (a phone crash);
   the cause in the compiler was not found. An arraycopy at a constant position is compiled
   with `add_imm()` (patch 0012).
-- **A way back per phone:** `/data/java/nojit` turns the compiler off for the next runs.
+- **A way back per phone:** `/data/apps/java/nojit` turns the compiler off for the next runs.
 - **A MIDlet's heap needs one block; its reserve needs only free memory**
   (`java_midp_heap_bytes()`): a long-lived block allocated during a run must not shrink the
   next MIDlet's heap.
@@ -2689,7 +2745,7 @@ ahead; confirmed by the owner on 2026-12-12.
   The VM's tick clears JE so that its thread leaves Jazelle and sees the tick at the next
   branch; the slice loop sets it again. One Jazelle user, CP14 untouched by NuttX: the
   configuration stays valid across thread switches, + 0x410 answers if not.
-- **Off by default:** `/data/java/jazelle` turns it on for the next runs, `/data/java/nojazelle`
+- **Off by default:** `/data/apps/java/jazelle` turns it on for the next runs, `/data/apps/java/nojazelle`
   off whatever else; `fw89 java jazelle on|off|status` on the debug console. The default
   changes only after the owner's phone results (tmp/NEXT-java-jazelle2.txt in the task's
   worktree): the experiments (`fw89 java jazelle tests|scan|preempt|selftest`) and bench.jar
@@ -2820,7 +2876,8 @@ model's bootcore, EEPROM and flash map. Hardware validation for E71 remains open
 
 With a configured donor the build embeds verified audio resources for that phone in
 the installed image. These may travel in the generated kits and stay outside version
-control. Without a donor the installer supplies that phone's resources from its backup.
+control. *D124:* every phone of an image needs its donor; the build fails without one, and the
+image never reads the resources from the phone.
 The bootcore and EEPROM always come from the destination phone.
 
 ### D84 amendment, 2026-12-16, S75 flash boot
@@ -2906,7 +2963,10 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   per phone: fw89img writes the flashed phone's own script into that phone's stock region, and
   the firmware takes the accepted hashes from the detected board's descriptor
   (`fw89_board()->audio_script_*`, D84), so the shared S75+S68 image carries no script and no
-  per-phone choice at compile time.
+  per-phone choice at compile time. *Amended by D124 (2026-12-18): each phone's script is bundled
+  into the image and RAM payload at build time (hashes checked there), one per phone of a shared
+  image; the stock region, the RAM boot's firmware search, the payload placeholder and the
+  run-time hash check are gone.*
 - **Interpreter:** `platform/audio/route_script.c`, cross-tested against the oracle on synthetic
   scripts and about 600 scenario sequences per phone. The ASP rule and the bit 2 vote were read
   from the stock code (audio-scripts.md facts 16 and 51); the external amplifier client is
@@ -3368,7 +3428,7 @@ the `fw89 …` commands unchanged.*
 serial console's system messages also go to `/data/logs/dmesg.log`, safely from any context;
 crashes kept across the restart and written on the next start; both images.*
 
-- **Where:** `/data/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`): `dmesg.log` and
+- **Where:** `/data/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`; `/data/fw89var/logs` since D113): `dmesg.log` and
   `dmesg.old.log`, `crash-<n>.log` (the last 4), `powerd-charge.log` and `powerd-charge.old.log`.
   The `.old.log` names keep D97's form so Files and a PC still see `.log` files. powerd moves the
   charging log of an older FW89 from `/data` at start, never over a file already there.
@@ -3526,14 +3586,17 @@ the backlight off as now.*
 - **Why:** the stock EL71 and S68 play this click on every key press; FW89's software beep was a
   stand-in that needed the DSP, audiod's pipeline and the media volume. The generator is the
   stock's path, and it works while a call or the synth has the DSP.
-- **Phones:** EL71 and S68, where the stock writes it. Elsewhere (S75; E71: no stock write known)
-  the output has no key click and audiod keeps the software beep.
+- **Phones:** every SGOLD2 phone (E71, EL71, S68, S75): their stocks have the same key-click
+  player with the same values ([hw/pmic.md](hw/pmic.md) fact 44; 2026-12-18, the S75 was silent
+  before: `audiod: key click -138` on every key). The SGOLD's (S66, S65) is its own output's
+  (`out_sgold.c`). An output without a click (`-ENOTSUP`) makes audiod log it once and play the
+  key beeps as the software beep.
 - **Level:** the click has no level setting in the stock; the key tones level still silences it
   (nothing is sent at 0).
 - **RAM boots:** the four values are on the PMIC allow-list for those phones (D38).
 - **Testing:** host tests (`test/host/hal/test_pmic_crash_beep.c`,
   `test/host/audio/test_audiod.c`) and the emulator (`test/emu/key_click_test.py`: the three writes
-  in the PMIC trace per key press, on the EL71). The sound on hardware is for the owner.
+  in the PMIC trace per key press, on the EL71 and S75). The sound on hardware is for the owner.
 
 ## D104. Bit 2's resource is CAPCOM1 CC5 on PM_RINGIN, started as the stock does
 
@@ -3569,6 +3632,7 @@ the backlight off as now.*
   `hal/ringin.h`, with the PMIC's registers 0x40 and 0x42 through the route script's write. The
   image carries the stock's table of 42 tones in the stock region (the entry `srt-tones`, type 5),
   copied from the user's fullflash by shape and hash as the DSP stream and the audio script are.
+  *Amended by D124: the table is bundled into the image itself and read from there.*
 - **Why:** the stock's tones are the phone's own sounds, and its player's timing and register
   sequence are the reference for "matching the stock firmware". A tokenizer that only reported the
   commands could not play a tone.
@@ -3620,6 +3684,8 @@ MP3 speed or fidelity. See [THIRD_PARTY.md](../THIRD_PARTY.md) for Helix terms.
 
 *2026-12-17, after the EL71 overvoltage event; accepted and implemented the same day (owner),
 emulator-tested on the EL71, S75 and S68. Supersedes D99. Not yet bench-checked on hardware.*
+*Amended 2026-12-18 by D121's amendment: the level shown rises while charging; the gauge is as
+below.*
 
 The stock's L and H are the lowest and highest battery samples of a 700 ms AMC cycle, and when
 it samples depends on its mode: once per paging block when camped, every frame while layer 1
@@ -3712,6 +3778,14 @@ than pvmp3 and was never automatic.
   possible: the packet mode writes into the job and the FIFO ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)
   fact 38), so staging through MIDI's words or through free shared words corrupted the output
   during a PDCH, and the free XRAM can't hold those ranges elsewhere.
+- **Owner, 2026-12-18:** the gap of about 31 ms when a packet channel starts during direct
+  output is accepted for now, a known limitation ([mp3-dsp.md](mp3-dsp.md) "While the DSP is
+  busy with GSM"). Two fixes are possible and not done: an early notice from layer 1, so that
+  the ARM decoder starts before the switch, or running the queued jobs through the C model
+  during the handover.
+- **Owner, 2026-12-18:** video soundtracks keep MP3 synthesis on the DSP (the readback path),
+  although it saves no ARM time today: video_bench's Xvid AVI with MP3 took 7,620 ms against
+  7,420–7,610 ms on the ARM. AAC-LC in video follows the same rule (D122).
 - A transfer refused with its ID still in word 0 (the flag cleared before the DSP dispatched it)
   waits for the DSP's real reply; one refused otherwise is sent again (a write only if not done,
   the job word only if the job isn't armed). A granule refused even then goes to the ARM alone:
@@ -3770,6 +3844,8 @@ the owner runs it. A phone flashed with such an image anyway must still boot.
   mounted or written, the NOR guard stays closed and the reason is logged;
 - /data, /cache and /config are then tmpfs, like /tmp, and the UI starts normally
   (`FW89_STORAGE_RAM`): no setup screen, no format offer, nothing persists.
+- *D124:* this layout check is the only gate on writing the S65/S66's flash; the S66's
+  audio/calibration gate and the RAM boot's stream check before mounting are gone.
 
 ## D111. Installed packages run in place from the apps areas; .elf runs from RAM (amends D43)
 
@@ -3922,7 +3998,8 @@ maintainable.
 
 ## D113. Every file FW89 writes for itself lives under /data/fw89var
 
-*2026-12-18, owner, after the S66 showed no dmesg.log or powerd log. Not yet implemented.*
+*2026-12-18, owner, after the S66 showed no dmesg.log or powerd log; implemented the same day
+(branch fw89-var), emulator-tested (logs, sgold-full and the suites that write these files).*
 
 **Decision:**
 - FW89's own files on the phone's disks go under `/data/fw89var/` only: logs (`logs/`: dmesg,
@@ -3935,6 +4012,55 @@ maintainable.
   decision say.
 - No migration of files at the old places: the firmware is not public yet.
 - Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
+- Files shows `/data/fw89var` like any other folder, browsable and writable (*owner,
+  2026-12-18*). Its old rule hiding `apps`, `cache`, `settings`, `telephony` and `sms` at /data's
+  top is gone: everything it hid is now inside `/data/fw89var`.
+
+**Implementation:**
+- The root is `FW89_VAR` in `platform/include/platform/paths.h` (with `FW89_VAR_LOGS`,
+  `_SETTINGS`, `_APPS`, `_JAVA`, `_CACHE`, `_TELEPHONY`, `_SMS`, `_TEST`) and, for apps,
+  `FW89_DIR_VAR` in the SDK's `fw89/fs.h` (`FW89_DIR_APPS` under it); test_sdk checks the two
+  agree. Java's `fw89.midp.Centre.OPTIONS_DIR` and the SSH paths in `pan.defconfig` (Kconfig
+  strings) spell it out; lint rule `fw89var-path` keeps every other copy out of the code and
+  checks those match. lib/settings has no default directory any more (lib/ can't see platform/):
+  callers pass `FW89_VAR_SETTINGS`.
+- Directories are made with their parents (`safefile_mkdirs()`, never `/data` itself: D101's
+  pseudo-file-system node); the debug commands `fw89 fs write/touch/fill` make theirs too.
+
+| Before | Now |
+|---|---|
+| `/data/logs/` (dmesg, crash reports, powerd's charging log) | `/data/fw89var/logs/` |
+| `/data/settings/` (namespaces, `app-<name>`, `wallpaper`, `pan`, `ssh.host`, `ssh.passwd`) | `/data/fw89var/settings/` |
+| `/data/apps/` (`<app>.<name>`, `files.pause`) | `/data/fw89var/apps/` |
+| `/data/java/rms/`, `/data/java/options/`, `/data/java/{nojit,jazelle,nojazelle,trace,fatal,hang}` | `/data/fw89var/java/…` (the jars stay in `/data/java`) |
+| `/data/cache/mediad/` (index, thumbnails, play queue) | `/data/fw89var/cache/mediad/` |
+| `/data/telephony/both.cfg` | `/data/fw89var/telephony/both.cfg` |
+| `/data/sms/` (FW89's slot files; `/data/System/SMS/SMS.dat` is the stock's and stays) | `/data/fw89var/sms/` |
+| `/data/fw89-test.cfg`, `/data/powerd-test.cfg`, `/data/.offline-charge` | `/data/fw89var/…` (`/card/fw89-test.cfg` stays) |
+| `/data/rate`, `/data/stress`, `/data/rww.bin` (`fw89 fs` tests) | `/data/fw89var/test/…` |
+
+- Not moved, the user's: `/data/java` (jars), `/data/music` (playlists), `/data/Sounds`,
+  `/data/System`, the stock's folders. powerd no longer moves charging logs of an older FW89.
+- **Why the S66 had no logs:** the log writer (`fw89_logs.c`, with `logring.c`) was built and
+  started only for NewSGold images (the board Makefile's `CONFIG_FS_SIEFFS` branch), and the
+  console, syslog and early-boot output fed its ring only outside `CONFIG_PMB887X_SGOLD_DIAG`
+  (`fw89_syslog.c`, `pmb887x_serial.c`, `pmb887x_start.c`). SGOLD full images got the weak stubs, so
+  nothing reached a file. Now every SGOLD full image feeds the ring and builds and starts the
+  writer, before the stock volumes mount (it waits for /data's sieffs), sgold_powerd flushes it
+  before `sync()` at switch-off, and the EXIT crash writer stays NewSGold-only (`crash: report kept
+  in SRAM (no crash writer on SGOLD)`). The S65/S66 charging log (D120) is in the same folder.
+
+**Amendment** (*owner, 2026-12-18*, after an S75 whose /data didn't mount kept no log at all):
+- While `/data` is not a mounted sieffs but the card is, the system log goes to
+  `/card/fw89var/logs/dmesg.log` (`FW89_CARD_LOGS` in `paths.h`), with the same rotation; it goes
+  back to `/data/fw89var/logs` as soon as `/data` mounts. Each switch is a line in the log
+  (`logs: /data is not mounted: …`, `logs: /data mounted: …`). Nothing else of FW89's goes to the
+  card, and the card's folder is the only FW89 folder outside `/data/fw89var`.
+- `fw89 dmesg` prints the RAM ring (the last 16 KiB of the log), and Developer's System log page
+  shows its newest lines (`fw89_system_log`, SDK 0.45): both work with no disk at all.
+- SGOLD and SGOLD2 alike (D117): the same writer and ring; `flashmap_freeze()` before the switch-off
+  is on the S65/S66 too (`sgold_power.c`, through `fw89_sgold_storage.c`'s bus lock). The SGOLD
+  phones have no restart path, so only the switch-off waits.
 
 ## D114. The apps areas: flash map 3, pieces, and the kit's second file
 
@@ -4055,3 +4181,345 @@ and ASan, `test/host/tools/test_appstore.py`).
   after a core update happens before any package runs.
 - Not chosen: an installer task with progress (later, when packages are large); packages
   allowed to install others (no use yet, and it would need a permission prompt D111 rules out).
+
+## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
+
+*2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*
+
+**Decision:**
+- every feature, service, log, diagnostic and safety mechanism of the SGOLD2 images is in the
+  SGOLD images too (the flash exit log/crash writer first), unless the SGOLD hardware or its
+  stock makes it impossible; each such exception is listed with its reason in
+  [sgold-parity.md](sgold-parity.md);
+- new work lands on both families together, or records why one family waits.
+
+**Crash writer (2026-12-18):** the SGOLD flash images write D101's records into one 128 KiB crash
+log sector of their own, outside every stock volume, BCORE, EELITE, EEFULL and FW89's windows:
+17E0000 on layout A, 7E0000 on layouts B (not 820000, which shares the 2 MiB partition of FW89's
+body; [hw/sgold-flash.md](hw/sgold-flash.md#crash-log)). The apps area (D114) leaves both alone.
+Exceptions: no crash log on a pooled S66 (its disk has the sector) or in a RAM boot (as SGOLD2);
+no turn-off record until SGOLD reads its PMIC's turn-off reason; no crash beep.
+
+## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time
+
+*Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
+not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
+owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
+synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
+*Owner, 2026-12-18: remove the FM synth entirely; SGOLD images are always built with the
+Siemens bank.* (branch fw89-s66-midi-nofm) *Owner, 2026-12-18: keep the run-time NOR copy
+removed; "I want any checks in the phone's flash gone": RAM-boot images bundle the bank, route
+and DSP stream too.* (branch fw89-s66-midi-noflash)
+
+- **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
+  synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
+  download (command 33, one chunk per request). Its bank, a 0xD0E-word table and 0x1575 words of
+  waves, is stored verbatim and is the same in every SGOLD stock checked (103 dumps).
+- **Decision: drive the DSP synth the stock's way.** `lib/midi` writes the 0602's records
+  (`MIDI_BANK_0602`), `platform/dsp/sgold_midi.c` follows the stock's start, download, frame
+  and stop sequences, and `out_sgold.c` gives the player the `midi_*` ops, so MIDI files and
+  Java's MIDI behave as on SGOLD2 (doc/audiod.md "MIDI"). In the emulator FW89's records for
+  "Siemens mobile.mid" were the stock's, all 756, each within one 5 ms slot; at the stock's gain
+  the capture's level was within 0.1 dB and its long-term spectrum the stock's (correlation
+  1.000, every band within 0.1 dB).
+- **The bank is bundled, never committed**: `tools/sgold/audio.py` adds it to the S66 resources
+  it already embeds from `FW89_AUDIO_S66`/`FW89_FULLFLASH_S66` (SHA-256 checked, erased in the
+  test controls like the other parts).
+- **The bank is required at build time; the FM synth is gone.** `tools/sgold/audio.py` refuses
+  to write the S66 resources header without a fullflash, so `tools/fw89.py build --board
+  sgold-132x176` (with or without `--ram`) fails, naming `FW89_FULLFLASH_S66`, rather than make
+  an image without the bank; the route and DSP stream are always embedded with it. Nothing reads
+  audio data from the phone's flash at run time: the flash image's run-time NOR copy for
+  bank-less builds and the RAM boot's reads of the stock's route, stream and bank (and the
+  bank's SHA-256 check there) are gone. The storage's firmware-identity gate went too (D124). `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
+  `lib/midi`'s ARM FM synth (`pcm.c`), the `midi-arm` decoder and the player's ARM-synth track
+  are removed: no other output used them (SGOLD2's `out_dsp.c` has had the `midi_*` ops since
+  D75 and never reached them). An output without the `midi_*` ops has no MIDI (open fails with
+  `-ENOTSUP`). Host
+  builds and tests need no bank: `test/host/audio`'s fake output carries a fake table.
+- **Beeps and tones over the synth** become notes on a 17th synth channel (`midi_player_tones`),
+  on SGOLD2 too, which dropped them before.
+- **CPU**, ARM busy time from the emulator's CGU trace of the idle waits, "Siemens mobile.mid",
+  10 s while it plays (the idle Files screen before it in brackets):
+
+  | Synth | 104 MHz cap | 26 MHz cap |
+  | --- | ---: | ---: |
+  | DSP synth (this) | 2.0 % (0.3 %) | 6.9 % (9.1 %) |
+  | ARM FM synth (removed) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
+
+- **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
+  audiod's digital gain (command 28's first word), the stock's ringtone volume path was not
+  traced; MIDI during a call is not handled specially (the 0602 path has no XRAM claim check).
+
+## D119. SieGSM is a portable stack with a link-time port; FW89 implements it in platform/gsm and os/nuttx/siegsm
+
+*Owner, 2026-12-18: SieGSM must be usable by other firmwares, built differently from FW89; a
+clean API, FW89- and NuttX-specific code moved into FW89. Merged with the recommendations
+below accepted.*
+
+- **API 1.0** (`third_party/siegsm/doc/api.md`): `siegsm/siegsm.h` (version, `struct
+  siegsm_config` of callbacks, `siegsm_init()` refusing another major version), public headers
+  for layer 1, SIM, SMS, STK, CBCH, USSD and `siegsm/l23/`; the firmware supplies
+  `siegsm/port/` (`os.h`, `log.h`, `l1hw.h`, `simhw.h`, `net.h`) as plain functions resolved at
+  link time. `OSMO_PORT=inproc`, `SIEGSM_OSMO_PORT_DIR`, `SIEGSM_DEBUG`, `SIEGSM_RECEIVE_ONLY`.
+- **FW89's side:** the TPU, RF, AFC and SIM drivers in `hal/`; the port in
+  `platform/gsm/siegsm_*.c`; the NuttX/Osmocom glue in `os/nuttx/siegsm/` (lint allows NuttX
+  includes only under `os/`). See [siegsm-port.md](siegsm-port.md).
+- **Independence is checked:** SieGSM's `tools/check_independent.sh` builds and runs its tests
+  with every FW89/NuttX header replaced by `#error`.
+- **Accepted recommendations** (api.md §10): Q1 threaded in 1.0, `siegsm_step()` in 1.1;
+  Q2 `osmo_l23_*` names kept until 2.0; Q3 libosmocore's tun API kept until 2.0; Q4 layer 1
+  stays in SieGSM, drivers in the firmware; Q5 `test/emu` stays in SieGSM until the branches
+  editing it land, then moves to FW89; Q6 the `telephony:` report lines stay in 1.0; Q7 the DSP
+  reset hook is shaped once the DSP hang-recovery work reports (a minor version).
+
+## D120. The S66 and S65 charge as their stock does; a supply that charges nothing keeps the alerts
+
+*2026-12-18, the fw89-s66-charge branch; owner decision S3 of 2026-12-17. Numbered after
+main's D117 and D118.*
+
+**Context:** FW89 never charged on the S66, the owner's phone. The S66 stock's charging, traced in
+Ghidra and in the emulator with its charger ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md)),
+is the EL71's battery process with another regulator, another pulse length and a pause that ends
+the charge; its PMIC writes are the S75's single write; the PMB8875 has PM_INT on its own VIC line.
+Separately, `policy_sample()` treated every supply that wasn't a fault as powering the phone, so a
+PC's USB port or a paused charger turned off the low and empty alerts and the switch-off.
+
+**Decision:**
+- **One machine, two forms.** charge.c keeps the EL71's states, window, deadline, guard and
+  corrections; `CHARGE_FORM_S66` swaps in the S66's start, regulator paths, pulse timing and the
+  pause's end (facts 11, 13–15). The pulse length is board data (`charge_pulse_ms`: S66 100 ms,
+  S65 102 ms) from `R65_CHARGE`, which `tools/re/stock_charging.py --check` holds to every SGOLD
+  dump.
+- **Enabled on the S66 and S65 only** (`R65_CHARGE_ENABLED`). The other twelve SGOLD stocks run the
+  same code with the same numbers, but FW89's PMIC access, GPIO 44 and temperature path haven't run
+  on them; their supply stays "unsupported" (inhibited) until each is checked.
+- **The temperature comes from the stock's table, embedded at build time** (`tools/sgold/ntc.py`,
+  from `FW89_FULLFLASH_S66`, SHA-256 checked): FW89's image overwrites the stock's copy. An image
+  built without it never charges. *D124: such an image no longer builds.*
+- **SGOLD powerd's supervision is its own file** (`src/sgold_charge.c`) with a copy of powerd.c's
+  sampler, not a shared module: powerd.c is being changed on fw89-var and other branches, and the
+  SGOLD powerd has no gauge, alerts or charge-only mode yet.
+- **S3:** `inhibited` counts as no charger for the gauge, the alerts and the switch-off on every
+  phone (`GAUGE_FAULT`, `charging` false), as a fault already did.
+- **Kept from D98:** the guard in every state (the stock's runs only in state 1), stale readings
+  pause, a refused write is a fault, USB is refused.
+
+**Alternatives:**
+- A separate S66 state machine: rejected; the states and safety checks are the same code, and a
+  second copy would drift.
+- Enabling every SGOLD board from the extractor's data: rejected until each phone's PMIC access
+  runs once in the emulator or on hardware.
+- Reading the NTC table from the stock region as the EL71 does: the S66's image has no stock
+  region that keeps it.
+- The pause through WAIT with the restart condition (`hold`) instead of a new state: same
+  behaviour (H < 4000 to start again), no new state for the UI.
+- Pulses starting in the on phase (FW89's tick) instead of the stock's off phase: kept; the first
+  period differs by one pulse, the timing after it is the stock's.
+
+**Not done:** the S66's own AMC ring (FW89 uses the EL71's slots), charge-only mode, the low and
+empty alerts on SGOLD powerd, the S66's USB.
+
+## D121. Charging with the radio on regulates on an in-pulse L; an in-pulse limit on every phone
+
+*2026-12-18, the fw89-s66-charge branch, after the E71 tester's log of the same day; not yet
+bench-checked. Amends D107.*
+
+**Context:** On an E71 (hwid 413, build ab50356e) charging with GSM on, the duty rose
+20 → 40 → 60 → 80 → 94 in 20 s while H rose 3957 → 4273 mV, and the PMIC switched the phone off
+(`Overvoltage_VBATT` at the next start). D107 samples densely in every mode, so FW89's L is a
+rested sample even with layer 1 running, where the stock converts once per paging block and its L
+at a high duty is mostly a sample in a pulse
+([hw/charging-overvoltage.md](hw/charging-overvoltage.md)). The EL71 stock reads nothing in a pulse
+apart from the cap at 95 with H ≥ 4100 (fact 37); the S66 stock lowers the duty 5 a check with H
+above 4280 (A0AA69BC, [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md)).
+
+**Decision:**
+- with layer 1 running (`telephony_radio_on()`), the check's L is the cycle's lowest sample taken
+  in a pulse, when the cycle has one: the stock's camped L at the duties where it matters, until
+  the paging-block schedule of D107 is done. It ends charges earlier (as the stock does camped);
+- on both forms an in-pulse limit after the regulator: H above 4250 mV (the stock's guard level)
+  stops the duty rising, above 4280 lowers it 5 a check (the S66 stock's rule), above 4350 by
+  H − 4280, at least 20. A duty at 20 or below is "full", as the stock's own end; the charge starts
+  again by the usual restart. Each check it acts on logs `powerd: charge peak limit=hold|back-off|hard
+  high=… duty a>b` on the console and in the charge log;
+- a new AMC rate starts a new cycle, so the first slow cycle after "full" holds no sample from
+  the last pulses (the E71 log showed high=4342 at code 0 for 30 s after full).
+
+**Alternatives:** a duty cap while the radio is on (the stock has none); stopping on the PMIC's
+battery-overvoltage event (D107 keeps the stock's "log only"); the limit on H alone without the
+in-pulse L (it would not have acted before 4273 mV in this log, and the trip came in the next
+5 s).
+
+**Consequences:** with the radio on FW89 charges more slowly near the top and may stop at a lower
+voltage, then restart; in charge-only mode nothing changes below 4250 mV in a pulse. The PMIC's
+VBATT overvoltage threshold is not known (the D1094 documentation FW89 has names the bit only);
+FW89 has seen 4426 mV in a pulse without a trip and trips with in-pulse peaks it may not sample.
+
+**Amendment (owner, 2026-12-18): the level shown rises while charging; reporting only.** Amends
+D107's gauge rules for what the user sees, on SGOLD2 and SGOLD alike (D117). The stock's gauge
+holds the plug-in level until "full" (hw/battery.md facts 40–45); on the E71 that showed 68 % for
+25 minutes of charging. The owner asked for a rising level, "but this should be a reporting-only
+change".
+- **What changes:** only the level shown: `percent` in the battery status and events (status
+  bar, charging screen, `powerd: battery … percent=`). `capacity=`, the gauge's state, the
+  alerts and the switch-off (they read the gauge's level), the regulation, "full", the restart and
+  the charge log are unchanged.
+- **The estimate** (`services/powerd/src/display.c`): with a supply that charges, from the
+  plug-in level it rises toward a target, at most 2 % a minute at duty 100 (scaled by the duty;
+  about 1.2 C on a 1000 mAh pack, above what the chargers deliver, so the evidence, not the rate,
+  decides). The target is the curve's level of L − 200 mV (L, the rested sample, sat 224 mV above
+  the resting voltage at the E71's plug-in), and on the pulsed path below the cap of 95 the duty's
+  taper, 90 at the cap to 99 at duty 20 (the stock's own "full"): the duty falls as the battery
+  takes less current, which is the constant-voltage phase. It never falls while plugged, stays at
+  99 or below until "full", and is 100 at "full". A supply that charges nothing (inhibited, a
+  fault) shows the gauge.
+- **Unplugged:** never rising; the estimate is held while the voltage's own level is at least as
+  high, never below the gauge, so no level above the battery's real one.
+- **Alternatives:** coulomb counting from duty × time (FW89 can't measure the code-5 current,
+  which is the charger's and the pack's), the curve of L alone (98 % within minutes in pulses,
+  the old D99 jump), raising the gauge's capacity (changes the alerts and the stock's state).
+- **With it, fixed:** a charger plugged or unplugged no longer resets the gauge (powerd called
+  `gauge_reset()` on every charger change, so the capacity started again from the voltage: the
+  E71's `capacity=100` at unplug after 25 minutes at 68 %, from the 4150 mV just after charging);
+  the gauge keeps its capacity across the plug as the stock does (facts 42, 44).
+
+## D122. AAC-LC synthesis as DSP jobs, automatic, like MP3 (D108)
+
+*2026-12-18, requested by the owner; emulator-tested, not yet measured on hardware.*
+
+**Decision:**
+- `aac-dsp` (ADTS) and `m4a-dsp` (MP4) are Helix (codec-helix 714eff8, `AACSetDsp()`) with one
+  DSP job per frame and channel element: dequantization (values up to 255, larger ones as
+  patches) or Helix's coefficients, mid/side and intensity stereo, TNS, the IMDCT (DCT-IV as an
+  FFT), windowing (sine and KBD, every window sequence) and the overlap. Only the bitstream and
+  the Huffman decoding stay on the ARM. They are the automatic AAC-LC backends wherever the DSP
+  takes FW89 code (EL71, E71, S75, S68), for files and video soundtracks
+  ([aac-dsp.md](aac-dsp.md)).
+- HE-AAC (SBR, PS) and ADIF stay on PacketVideo (D106). FW89's earlier AAC DSP transforms (the
+  partial IMDCT commands) are deleted.
+- The job program shares the codec overlay with FLAC and MP3 and runs from MP3's worker in the
+  0801 stream's idle loop ([hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 39). One driver
+  ([platform/dsp/synth.c](../platform/dsp/synth.c)) serves both codecs: the worker, the tables'
+  owner, the state's cookie, refusals and retries.
+- Direct output with a flat EQ as for MP3, each frame as two halves of 512 frames; the second
+  half is the worker's APPEND mode, with no second job. Video feeds take the readback path, as
+  for MP3 (owner, 2026-12-18, D108).
+- The GPRS and traffic-channel behaviour, the late-reply retry, and the fallbacks are MP3's
+  (D108): a refused job is synthesized on the ARM by the C model, a frame whose readiness probe
+  fails and the 16 after it go through Helix's own synthesis.
+- The DSP's PCM is bit-exact with the C model `aac_synth.c` (Teakra, emulator), which keeps
+  within 6 LSB of Helix's PCM (the test allows 8) and at 78.5–79.0 dB against FFmpeg (Helix
+  86.6–90.4 dB): Q15 twiddles and windows and a 16-bit overlap, where the DSP's 36-bit
+  accumulators and its memory leave no room for wider ones. The owner asked for bit-exact or
+  bounded error; bounded error was chosen.
+- ARM load, for the record (EL71 emulator, debug image, GSM off; `cpu-info` running time over
+  12 s of a 20 s stereo stream; the emulator's ARM is 2–3 times the phone's, so only the ratios
+  carry over; one run each, about ±1 point). Direct output halves Helix's ARM time and matches
+  PacketVideo's; a non-flat EQ costs more than Helix alone, as the EQ and the readback add to
+  the decode:
+
+  | file | m4a-dsp, flat EQ (direct) | m4a-dsp, EQ (readback) | helix-m4a (ARM) | pvaac (DSP) |
+  |---|---|---|---|---|
+  | 48 kbit/s, 22.05 kHz | 5 % | 14 % | 10 % | 4 % |
+  | 64 kbit/s, 44.1 kHz | 6 % | 13 % | 10 % | 6 % |
+  | 128 kbit/s, 44.1 kHz | 8 % | 15 % | 11 % | 8 % |
+  | 256 kbit/s, 44.1 kHz | 10 % | 17 % | 12 % | 10 % |
+
+  A video soundtrack (`video_bench.py` m4v-qvga-aac.mp4, 96 kbit/s stereo, 10 s): ARM busy
+  8254 ms with aac-dsp's jobs (343 frames on the DSP) and 7753 ms with `audio.dsp_decoders = 0`;
+  an earlier pair gave 8212 and 8130 ms. Within the run-to-run spread the jobs save nothing
+  under video: the readback path and the waits cost what the synthesis saved. Not changed here;
+  to measure on the phone before video's choice is revisited.
+
+## D123. DSP hang recovery
+
+*Owner, 2026-12-17: recover a hung DSP instead of leaving audio and GSM dead until a restart.
+Implemented 2026-12-18; emulator-tested, not yet seen on hardware.*
+
+Before this, a DSP that stopped answering stayed in use: a pipe timeout left `dsp.state` at 0, a
+timed-out PW_DOWN was logged as "refused" and the clock gated, the gated wake-up only retried
+READ_DSP (never a reset), and the codecs' failure latches (FLAC off, MP3 off, FIR off) stayed set
+until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
+
+**Decision:**
+- **When the DSP counts as hung** (`platform/dsp/manager.c`): `DSP_HANG_TIMEOUTS` (3) commands in
+  a row unanswered (a slot that never frees or a flag the DSP never clears; any answer, also a
+  rejection or the frame interrupt's command being taken, resets the count; the READ_DSP checks of
+  the boot and the wake-up don't count, they judge themselves); the frame interrupt's command
+  unanswered for 3 command timeouts (60 ms; layer 1 sends nothing more on the pipe meanwhile, so
+  it is one long wait, not a count); no answer after the gated clock comes back; PW_DOWN not
+  answered at all (no longer taken for a refusal).
+- **What is logged:** two `hal_log` lines at the hang, from any context: `dsp: hung (<why>): <n>
+  unanswered in a row, last command <id> on pipe <p> (<which wait>)` and `dsp: at the hang pcm=
+  direct= midi= codec=<FW89 command in flight> holds= gated= l1 xram=<claims> staging=<claims>`;
+  then `dsp: restarted after hang (<why>) in <us> us, restart <n>` or `dsp: restart after hang
+  (<why>) failed (<err>): the DSP stays off`. They reach `/data/fw89var/logs/dmesg.log` as
+  every console line does (D101). `fw89 dsp-info` adds `dsp-info: hang hung= hangs= restarts= reason=`.
+- **Meanwhile:** threads' DSP commands fail at once (-EIO), the frame interrupt's are busy
+  (-EBUSY, `dsp_irq_pending()` true), the codec groups and FW89's chaining stop.
+- **Recovery** at the next power hold or command (also the gated wake-up's failure): the pipe
+  locks taken once (commands already sent end), the slots freed, then reset and the whole stream
+  again (`boot(true)`: records, BRANCH, READ_DSP). Not FAST: FAST restores what PW_DOWN saved
+  (bsp `rom/dsp/0801.md`, boot record 5), and a hung DSP saved nothing; the records also restore
+  FW89's words over the stream's idle loop. A boot that fails leaves the DSP refused, as one that
+  fails at start.
+- **What a restart resets** (the stream's start code cleared FW89's P-RAM and the stock players'
+  state): `dsp_restart_count()` goes up and the users compare. FW89's codecs forget their code,
+  tables, overlay and failure latches at their next use, under the codec lock
+  (`dsp_codecs_sync()`; FLAC is loaded again then, not in the recovery, so no codec command runs
+  during it). The PCM player sets itself up again in the writer's thread: ring empty, route
+  closed and opened (the DSP's graph went with the restart), the next blocks prime and start it.
+  A writer that waits a second for a block request pings the DSP (`dsp_check()`), which marks and
+  restarts a hung one, so playback that sends no commands is noticed too. MP3's direct output
+  answers -EIO (its FIFO is gone) and audiod goes on through the ring from the same position;
+  MIDI answers -EIO and audiod's track pauses (its waves would have to be downloaded again).
+- **Layer 1** shares the DSP: `dsp_on_restart(fn, ctx)` (`platform/dsp.h`, one subscriber) calls
+  `fn(ctx, DSP_EVENT_HUNG, why)` at the hang from any context (also the frame interrupt: a note
+  only), `DSP_EVENT_RESTARTED` after the boot in the thread that made it with no DSP lock held, and
+  `DSP_EVENT_DEAD` when it failed. services/telephony subscribes, and its status thread restarts
+  layer 1 as `fw89 radio off` and `on` do (`l1_radio()`), from FW89's side: SieGSM is unchanged.
+  Layer 1's set-up on the DSP (decoders, modulator, scaling) is sent again, it synchronises and
+  camps again; a call it carried drops, and the stop detaches from the network first (up to 3 s,
+  as GSM off). Lines: `telephony: dsp <hung|restarted> (<why>), layer 1 restarts` and `telephony:
+  layer 1 restarted after the DSP's: off <err> on <err>`.
+- **Tests:** test/host/platform/test_dsp.c runs the manager, FLAC, MP3 and FIR drivers over a fake
+  DSP that stops answering (the three detections, the PW_DOWN and wake-up cases, no false hang
+  with answers in between, the restart by reset and records, the latch cleared, a boot that
+  fails). `fw89 dsp-hang` (debug images) writes `dint; brr P:00C6` over the idle loop's first
+  words with WRITE_PROG, so the DSP serves no interrupt again: test/emu/dsp_hang_test.py plays a
+  WAV, hangs the DSP, and checks the restart, the rest of the track, layer 1 back on the cell, and
+  the lines in dmesg.log.
+
+## D124. No run-time reads of the phone's firmware; stock data is bundled into every image
+
+*Owner, 2026-12-18: "No reads from the phone's FIRMWARE" on SGOLD2 too, reads from the phone's
+EEPROM are fine; S65/S66 RAM boot: "I want any checks in the phone's flash gone", and the
+storage's firmware-identity gate goes (option b). Branch fw89-noflash-reads.* Extends D118 to
+every phone; amends D12, D19, D75, D84, D85, D105 and D110 where they read the stock region or
+the stock firmware at run time.
+
+- **Bundled at build time, never read from the phone:** every fw89 image and RAM payload
+  carries the phone's stock data, from `FW89_FULLFLASH_<PHONE>` (or `FW89_AUDIO_<PHONE>`), checked
+  against the accepted hashes when it is built: on SGOLD2 the DSP stream (`tools/dsp_bundle.py`,
+  D12) and an index of the temperature (NTC) table, the audio routing script, the MIDI bank and the
+  SRT tones (`tools/embedded_audio.py`, read through `dsp_bundled_entry()` in
+  `platform/dsp/stream.c`); on the S65/S66 the route, stream and bank (`tools/sgold/audio.py`,
+  D118) and the NTC table (`tools/sgold/ntc.py`). A build without a fullflash for each phone of
+  the image fails, naming the variable; host builds and tests carry no stock data.
+- **Removed:** the run-time reads of FW89's stock region for the MIDI bank, audio script, SRT
+  tones and NTC table; the RAM-boot scans of the stock firmware for the bank, the script and the
+  NTC table; the run-time SHA-256 checks of the bank, script, NTC tables and the S66 route (the
+  build checks them); `mkram --base` and the RAM payload's audio-script placeholder (D85); the
+  `--stock-midi-bank` need for MIDI (the flag still writes the stock region, which nothing reads
+  at run time any more; the install tools keep writing that region).
+- **S65/S66 storage:** no firmware-identity gate. The audio/calibration check that disabled an
+  S66's storage, and the RAM boot's check of the stream before mounting the stock volumes, are
+  gone; writing is gated by the layout check alone (D110: the stock partition table must list
+  exactly the map's blocks, none in FW89's windows). The battery calibration is still read from
+  EELITE (EEPROM) before the storage mounts.
+- **Still read at run time, by design:** EEPROM (EELITE/EEFULL: battery and temperature
+  calibration, GSM/RF calibration, the boot key for the bootcore's service hook), the stock FFS
+  volumes (the user's data), the SGOLD bootcore's model string at A0000210 (board detection;
+  the bootcore is never replaced), the EBU's flash samples at start (bus timing, contents
+  unused), and on the S65/S66 the stock partition table D110 checks (the layout gate itself).

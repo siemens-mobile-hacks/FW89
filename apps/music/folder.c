@@ -21,6 +21,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/fs.h>
+
 #include "music.h"
 
 #define NONE       UINT32_MAX
@@ -145,7 +147,7 @@ struct music_walk_job {
 #ifdef FW89_DEBUG
 /* Test hook of debug builds (test/emu/player_test.py): while this file exists, a read waits, so a
    test can act while a step is under way; a read that waited says when it is done. */
-#define HOLD_FILE "/data/apps/music.hold"
+#define HOLD_FILE FW89_DIR_APPS "/music.hold"
 
 static bool test_hold(void) {
 	struct stat st;

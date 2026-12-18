@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Video playback benchmark in the emulator (doc/video.md, "Benchmark set").
+
+  test/emu/video_bench.py --board el71|s75 [--name N] [--no-build] [--clips A,B,...]
+                          [--full] [--profile] [--interval S] [--top N] [--json OUT]
+                          [--no-memory-timing] [--dsp-decoders N] [--list]
+
+Makes the benchmark clips with the host's ffmpeg (synthetic sources only, cached in
+build/video-bench/clips), puts them on a FAT32 card, boots the debug image with
+PMB887X_MEMORY_TIMING=1 and plays each clip to its end. For each clip it prints one line:
+
+  bench: CLIP ui=<pictures> decoded=<n> dropped=<n> skipped=<n> ms=<active> ui_fps=<f>
+         busy_ms=<ARM busy> busy_pct=<n> aac_dsp_frames=<n, since boot> conv_us=<avg>
+         direct_us=<avg>
+
+ui, decoded, dropped, skipped and ms are the engine's own "video summary" (doc/video.md,
+"Playback measurement"); busy_ms is "fw89 cpu-info" over the same play. Every time is the phone's
+clock, so host load does not change them, but the emulator's ARM is 2-3 times faster than the
+phone's: compare builds by busy time and profiles, not by frame rate alone.
+
+--profile samples the guest PC through the QEMU monitor every --interval seconds of host time
+while each clip plays and prints the hottest functions of the debug ELF (`prof: CLIP pct name`).
+The PC is the one QEMU last stored, so it is resolved to functions only (doc/video.md).
+--full plays in full screen (# key: the picture turned a quarter on the EL71).
+--dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89var/fw89-test.cfg): 0 keeps the
+soundtrack on the ARM, for the DSP's share of the busy time (D108, D122).
+"""
+import argparse
+import bisect
+import collections
+import hashlib
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import uidemo  # noqa: E402
+import video_test  # noqa: E402
+
+CLIP_DIR = ROOT / 'build/video-bench/clips'
+OUTSIDE = '<outside linked code>'
+
+# A moving crop of the test pattern with light temporal noise: whole-frame motion and coded
+# residuals, like a hand-held camera, from synthetic sources only.
+CAM = ("testsrc2=size=480x360:rate={rate}:duration={dur},"
+       "crop={w}:{h}:'abs(mod(n*5,480-{w})-(480-{w})/2)':'abs(mod(n*3,360-{h})-(360-{h})/2)',"
+       "noise=alls=5:allf=t")
+TONE = "sine=frequency=440:sample_rate={sr}:duration={dur}"
+STEREO = "aevalsrc=0.25*sin(2*PI*440*t)|0.25*sin(2*PI*660*t):s={sr}:d={dur}"
+
+# name: (video source size, rate, video options, sound source, sample rate, sound options)
+CLIPS = {
+    # The formats doc/video.md recommends for these phones, then the heavier common ones.
+    'm4v-qvga-aac.mp4': ((320, 240), 25, ['-c:v', 'mpeg4', '-b:v', '450k', '-g', '25', '-bf', '0'],
+                         STEREO, 44100, ['-c:a', 'aac', '-b:a', '96k']),
+    'm4v-qvga-mp3.avi': ((320, 240), 25, ['-c:v', 'mpeg4', '-vtag', 'XVID', '-b:v', '450k', '-g', '25',
+                                          '-bf', '0'],
+                         STEREO, 44100, ['-c:a', 'libmp3lame', '-b:a', '128k']),
+    'm4v-qvga-bf.avi': ((320, 240), 25, ['-c:v', 'mpeg4', '-vtag', 'XVID', '-b:v', '450k', '-g', '50',
+                                         '-bf', '2'],
+                        STEREO, 44100, ['-c:a', 'libmp3lame', '-b:a', '128k']),
+    'm4v-qvga-bf.mp4': ((320, 240), 25, ['-c:v', 'mpeg4', '-b:v', '450k', '-g', '50', '-bf', '2'],
+                        STEREO, 44100, ['-c:a', 'aac', '-b:a', '96k']),
+    'h263-qcif-aac.3gp': ((176, 144), 15, ['-c:v', 'h263', '-b:v', '128k', '-g', '15'],
+                          TONE, 22050, ['-c:a', 'aac', '-b:a', '32k', '-ac', '1']),
+    'h264-bl-qvga-aac.mp4': ((320, 240), 25, ['-c:v', 'libx264', '-profile:v', 'baseline',
+                                              '-preset', 'fast', '-b:v', '400k', '-g', '25',
+                                              '-sc_threshold', '0'],
+                             STEREO, 44100, ['-c:a', 'aac', '-b:a', '96k']),
+    'h264-main-qvga-aac.mp4': ((320, 240), 25, ['-c:v', 'libx264', '-profile:v', 'main',
+                                                '-preset', 'medium', '-b:v', '400k', '-g', '50',
+                                                '-bf', '2'],
+                               STEREO, 44100, ['-c:a', 'aac', '-b:a', '96k']),
+    'mjpeg-qqvga-pcm.avi': ((160, 120), 25, ['-c:v', 'mjpeg', '-strict:v', 'unofficial', '-q:v', '7'],
+                            TONE, 22050, ['-c:a', 'pcm_s16le', '-ac', '1']),
+    'msv1-320x180-aac.mkv': ((320, 180), 25, ['-c:v', 'msvideo1', '-pix_fmt', 'rgb555le'],
+                             TONE, 32000, ['-c:a', 'aac', '-ac', '1', '-b:a', '48k']),
+}
+DURATION = 10
+
+
+def recipe(name):
+    (w, h), rate, vopts, snd, sr, aopts = CLIPS[name]
+    pix = [] if '-pix_fmt' in vopts else ['-pix_fmt', 'yuv420p']
+    return ['-f', 'lavfi', '-i', CAM.format(rate=rate, dur=DURATION + 1, w=w, h=h),
+            '-f', 'lavfi', '-i', snd.format(sr=sr, dur=DURATION),
+            '-t', str(DURATION), '-threads:v', '1', *vopts, *pix, '-flags:v', '+bitexact',
+            *aopts, '-shortest']
+
+
+def make_clips(names):
+    CLIP_DIR.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        args = recipe(name)
+        stamp = hashlib.sha256(json.dumps(args).encode()).hexdigest()[:16]
+        out, tag = CLIP_DIR / name, CLIP_DIR / f'{name}.recipe'
+        if out.exists() and tag.exists() and tag.read_text() == stamp:
+            continue
+        video_test.ff(*args, out)
+        tag.write_text(stamp)
+
+
+def symbols(elf):
+    sections = subprocess.run(['arm-none-eabi-objdump', '-h', '-w', str(elf)],
+                              capture_output=True, text=True, check=True).stdout
+    code = []
+    for line in sections.splitlines():
+        f = line.split()
+        if len(f) > 7 and 'CODE' in f[7:]:
+            start = int(f[3], 16)
+            code.append((start, start + int(f[2], 16)))
+    out = subprocess.run(['arm-none-eabi-nm', '-n', str(elf)], capture_output=True, text=True,
+                         check=True).stdout
+    addrs, names = [], []
+    for line in out.splitlines():
+        p = line.split(' ', 2)
+        if len(p) == 3 and p[1] in 'tTwW' and not p[2].startswith('$'):
+            addr = int(p[0], 16)
+            if any(s <= addr < e for s, e in code):
+                addrs.append(addr)
+                names.append(p[2])
+    for _, end in code:
+        i = bisect.bisect_left(addrs, end)
+        addrs.insert(i, end)
+        names.insert(i, OUTSIDE)
+    return addrs, names
+
+
+class Monitor:
+    def __init__(self, path):
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.settimeout(10)
+        self.s.connect(str(path))
+        self.read()
+
+    def read(self):
+        buf = b''
+        while not buf.endswith(b'(qemu) '):
+            chunk = self.s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        return buf.decode(errors='replace')
+
+    def pc(self, pause=True):
+        """QEMU stores the PC only at TB exits and indirect branches, so a running read charges
+        leaf code to its caller. Stopping the VM exits at a TB boundary with the exact PC; the
+        phone's clock stops with it."""
+        if pause:
+            self.s.sendall(b'stop\n')
+            self.read()
+        self.s.sendall(b'info registers\n')
+        regs = self.read()
+        if pause:
+            self.s.sendall(b'cont\n')
+            self.read()
+        m = re.search(r'R15=([0-9a-f]{8})', regs)
+        return int(m.group(1), 16) if m else None
+
+    def close(self):
+        self.s.close()
+
+
+def fields(line):
+    return dict(x.split('=', 1) for x in line.split() if '=' in x)
+
+
+def play(v, a, clip, elf_syms):
+    name = v.name
+    log = ROOT / 'build/run' / name / 'serial.log'
+    st = v.open(f'/card/Videos/{clip}', wait=60)
+    if not st:
+        print(f'bench: {clip} did not start ({v.state()})', flush=True)
+        return None
+    if a.full:
+        v.send('video rotate')
+    v.run.cmd('cpu-info reset', r'cpu-info: reset[^\n]*\n', 20)
+    v.run.cmd('gfx-stats reset', r'gfx-stats: reset[^\n]*\n', 20)
+    mark = log.stat().st_size
+    samples = collections.Counter()
+    mon = Monitor(ROOT / 'build/run' / name / 'mon.sock') if a.profile else None
+    deadline = time.monotonic() + a.timeout
+    summary = None
+    try:
+        while time.monotonic() < deadline:
+            text = log.read_bytes()[mark:].decode(errors='replace')
+            m = re.search(r'video summary: (end|stop|fail)[^\n]*\n', text)
+            if m:
+                summary = m.group(0)
+                break
+            if mon:
+                pc = mon.pc()
+                if pc is not None:
+                    samples[pc] += 1
+                time.sleep(a.interval)
+            else:
+                time.sleep(0.5)
+    finally:
+        if mon:
+            mon.close()
+    cpu = v.run.cmd('cpu-info', r'cpu-info: running[^\n]*\n', 20) or ''
+    dsp = v.run.cmd('dsp-info', r'dsp-info: aac[^\n]*\n', 20) or ''
+    v.run.cmd('gfx-stats', r'gfx-stats: window[^\n]*\n', 20)
+    time.sleep(0.5)
+    gfx = log.read_bytes()[mark:].decode(errors='replace').replace('\r', '')
+    if not summary:
+        print(f'bench: {clip} no summary within {a.timeout} s', flush=True)
+        return None
+    f = fields(summary)
+    r = {k: f.get(k) for k in ('ms', 'decoded', 'shown', 'dropped', 'skipped', 'ui', 'direct',
+                               'ui_fps')}
+    m = re.search(r'cpu-info: running ms=(\d+) pct=(\d+)', cpu)
+    r['busy_ms'], r['busy_pct'] = (int(m.group(1)), int(m.group(2))) if m else (None, None)
+    m = re.search(r'dsp-info: aac frames=(\d+)', dsp)
+    r['aac_dsp_frames'] = int(m.group(1)) if m else None
+    for stage in ('video_conv', 'video_copy', 'direct', 'dif', 'render'):
+        sm = None
+        for sm in re.finditer(rf'gfx-stats: {stage} n (\d+) total (\d+) avg (\d+)', gfx):
+            pass
+        if sm:
+            r[f'{stage}_n'], r[f'{stage}_avg_us'] = int(sm.group(1)), int(sm.group(3))
+    line = ' '.join(f'{k}={v}' for k, v in r.items() if v is not None)
+    print(f'bench: {clip} {line}', flush=True)
+    if samples:
+        addrs, names = elf_syms
+        by = collections.Counter()
+        for pc, c in samples.items():
+            i = bisect.bisect_right(addrs, pc) - 1
+            by[names[i] if i >= 0 else OUTSIDE] += c
+        total = sum(samples.values())
+        r['profile'] = {'samples': total, 'functions': dict(by.most_common()),
+                        'pcs': {f'{pc:08x}': c for pc, c in samples.most_common()}}
+        print(f'prof: {clip} {total} samples', flush=True)
+        for sym, c in by.most_common(a.top):
+            print(f'prof: {clip} {100 * c / total:5.1f}% {sym}', flush=True)
+    return r
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance (default: video-bench-<board>)')
+    p.add_argument('--no-build', action='store_true')
+    p.add_argument('--clips', help='comma-separated clip names (default: all)')
+    p.add_argument('--full', action='store_true', help='play in full screen')
+    p.add_argument('--profile', action='store_true', help='sample the guest PC')
+    p.add_argument('--interval', type=float, default=0.003, help='host seconds between samples')
+    p.add_argument('--top', type=int, default=25)
+    p.add_argument('--timeout', type=float, default=180, help='host seconds for each clip')
+    p.add_argument('--json', type=Path, help='write the results here')
+    p.add_argument('--no-memory-timing', action='store_true')
+    p.add_argument('--dsp-decoders', type=int, choices=range(4))
+    p.add_argument('--yuv', choices=['on', 'off'], help='override the board default')
+    p.add_argument('--list', action='store_true', help='print the clips and their recipes')
+    a = p.parse_args()
+    names = a.clips.split(',') if a.clips else list(CLIPS)
+    if a.list:
+        for n in names:
+            print(n, ' '.join(recipe(n)))
+        return 0
+    name = a.name or f'video-bench-{a.board}'
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        print(f'SKIP {a.board}: video-bench: FW89_FULLFLASH_{a.board.upper()} is not set')
+        return 77
+    if not a.no_memory_timing:
+        os.environ['PMB887X_MEMORY_TIMING'] = '1'
+    if not a.no_build:
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+    make_clips(names)
+    work = ROOT / 'build' / f'{a.board}-debug' / f'video-bench-{name}'
+    (work / 'clips').mkdir(parents=True, exist_ok=True)
+    for f in (work / 'clips').iterdir():
+        f.unlink()
+    for n in names:
+        os.link(CLIP_DIR / n, work / 'clips' / n)
+    flash = work / 'flash.bin'
+    data = []
+    if a.dsp_decoders is not None:
+        (work / 'data' / 'fw89var').mkdir(parents=True, exist_ok=True)
+        (work / 'data' / 'fw89var' / 'fw89-test.cfg').write_text(
+            f'audio.dsp_decoders = {a.dsp_decoders}\n')
+        data = ['--data-dir', work / 'data', '--no-samples']
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+                '--base', Path(base).resolve(), *data, '--out', flash])
+    card = work / 'card.img'
+    video_test.make_card(card, work / 'clips')
+    elf = ROOT / f'build/{a.board}-debug/fw89-{a.board}.elf'
+    syms = symbols(elf) if a.profile else None
+    yuv, a.yuv = a.yuv, False
+    v = video_test.Video(a, name)
+    results = {}
+    try:
+        if not video_test.start(name, a.board, flash, card):
+            print(f'FAIL {a.board}: video-bench: no boot or no card')
+            return 1
+        boot = (ROOT / 'build/run' / name / 'serial.log').read_text(errors='replace')
+        if 'dsp: booted' not in boot:
+            print(f'FAIL {a.board}: video-bench: the DSP did not start (built without '
+                  f'FW89_FULLFLASH_{a.board.upper()}?), so nothing would play sound')
+            return 1
+        if yuv:
+            v.run.cmd(f'gfx-proto yuv {yuv}', r'gfx-proto: [^\n]*\n', 10)
+        for n in names:
+            # The system log holds its flash writes while a video plays and makes them when it
+            # stops (fw89_logs.c): done here, not during the next clip.
+            v.run.cmd('logs flush', r'logs: flush -?\d+', 60)
+            results[n] = play(v, a, n, syms)
+            v.send('video pause')
+    finally:
+        uidemo.emu_ok('stop', name)
+        (ROOT / 'build/run' / name / 'sdcard.img').unlink(missing_ok=True)
+    if a.json:
+        a.json.parent.mkdir(parents=True, exist_ok=True)
+        a.json.write_text(json.dumps(results, indent=1))
+    ok = all(results.values())
+    print(f'{"PASS" if ok else "FAIL"} {a.board}: video-bench {len(results)} clips')
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

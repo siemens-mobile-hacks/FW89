@@ -44,7 +44,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from uidemo import wait_registered  # noqa: E402
+from uidemo import close_low_battery, wait_registered  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -262,12 +262,17 @@ def check(a, base):
         # The SIM PIN dialog (doc/ui/README.md, "SIM PIN") over the idle screen: a fixed clock and
         # date for the golden (the S75's date line shows at the dialog's edge), the UI draws again
         # after "ui-resume", then the modal comes up by hand.
-        if all([
-                emu_ok('serial', name, '--send', r'fw89 test-cfg clock=10:08 date=2026-12-07\r',
-                       '--expect', r'test-cfg: OK\r?\n', '--timeout', 20),
-                emu_ok('serial', name, '--send', r'fw89 ui-resume\r', '--expect',
-                       r'ui-resume: OK\r?\n', '--timeout', 20),
-                emu_ok('wait', name, '--seconds', 3),
+        # On the S75 and S68 the emulated battery reads low: its dialog is closed, and the battery
+        # shows a normal level from then on (uidemo.close_low_battery).
+        resumed = all([
+            emu_ok('serial', name, '--send', r'fw89 test-cfg clock=10:08 date=2026-12-07\r',
+                   '--expect', r'test-cfg: OK\r?\n', '--timeout', 20),
+            emu_ok('serial', name, '--send', r'fw89 ui-resume\r', '--expect',
+                   r'ui-resume: OK\r?\n', '--timeout', 20),
+            emu_ok('wait', name, '--seconds', 3)])
+        if resumed and not close_low_battery(name, a.board):
+            failures.append('"Battery low" stayed up')
+        if resumed and all([
                 emu_ok('serial', name, '--send', r'fw89 ui-alert pin\r', '--expect',
                        r'ui-alert: OK\r?\n', '--timeout', 20),
                 emu_ok('wait', name, '--seconds', 2)]):

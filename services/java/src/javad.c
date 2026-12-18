@@ -14,6 +14,7 @@
 
 #include "bus/bus.h"
 #include "java/java.h"
+#include "safefile/safefile.h"
 #include "java_internal.h"
 
 #define VM_STACK_BYTES   LOOP_STACK_BYTES /* the VM has a thread of its own (vm.c): this one waits */
@@ -243,8 +244,7 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 			/* A MIDlet's record stores go under JAVA_RMS_DIR; nothing else makes it (the
 			 * MIDP classes are on /rom, D68), and a RAM boot's /data starts without it. */
 			if (is_midlet) {
-				mkdir(JAVA_DIR, 0755);
-				mkdir(JAVA_RMS_DIR, 0755);
+				safefile_mkdirs(JAVA_RMS_DIR);
 				(void)java_frame_prepare();
 			}
 			strcpy(jar, path);
@@ -328,9 +328,20 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 	}
 }
 
+/* The folder games go into (JAVA_DIR), made at the first boot (or after the phone's drives were
+   erased) so that it shows in Files; a mounted /data is the condition, not a pseudo directory. */
+static void make_folders(void) {
+	struct stat st;
+	if (stat("/data", &st) != 0 || !S_ISDIR(st.st_mode) || stat(JAVA_DIR, &st) == 0)
+		return;
+	int ret = mkdir(JAVA_DIR, 0755) == 0 ? 0 : -errno;
+	printf("javad: made " JAVA_DIR " %d\n", ret);
+}
+
 static void *loop(void *arg) {
 	(void)arg;
 	struct bus_msg m;
+	make_folders();
 	printf("javad: " JAVA_DIR "\n");
 	fflush(stdout);
 	for (;;) {

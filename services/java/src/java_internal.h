@@ -29,6 +29,8 @@ extern uint32_t vm_last_ms;
 
 /* Output buffer (java/java.h): the writer side. */
 void java_output_write(const char *s, size_t n);
+/* The run's microedition.platform is "SIE-<model>/<version>" from now on (vm.c). */
+void java_siemens_platform(void);
 
 /* Whether output arrived since the reader last looked, and the reader's clear. */
 bool java_output_pending(void);

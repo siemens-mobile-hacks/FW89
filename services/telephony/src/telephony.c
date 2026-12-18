@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * services/telephony (S8.3, D30): runs OsmocomBB's layer23 app, "both" (the mobile app with the
- * modem app's GPRS stack, D64), in its own thread on the configuration /data/telephony/both.cfg.
+ * modem app's GPRS stack, D64), in its own thread on the configuration
+ * /data/fw89var/telephony/both.cfg.
  * Every image has it (D66), which makes the image AGPL-3.0 as a whole.
  *
  * Layer 1 is platform/gsm-l1, reached through l1.c on the in-process L1CTL transport.
@@ -21,7 +22,7 @@
  * Serial lines:
  *   telephony: start <app> <0|-errno>
  *   telephony: the app exited <status>
- *   telephony: wrote /data/telephony/<app>.cfg
+ *   telephony: wrote /data/fw89var/telephony/<app>.cfg
  *   telephony: imei unknown (<why>), using the test IMEI 358900000000890
  *   telephony: imei of <path> <updated|not updated> <0|-errno>   (a config with the test IMEI)
  *   telephony: transmit <on|off> | transmit refused (<why>, block <id>, <-errno>)   (at start)
@@ -46,6 +47,11 @@
  * When layer 1 refuses to start, the app is not started: "telephony: start both <-errno>", the
  * status "off", and every call and PIN request answered -ENETDOWN at once (status.c).
  *
+ * A DSP restart (D123, platform/dsp.h dsp_on_restart()): the layer's set-up on the DSP is gone, so
+ * the layer restarts as at "fw89 radio off" and "on", and a call it carried drops:
+ *   telephony: dsp <hung|restarted> (<why>), layer 1 restarts
+ *   telephony: layer 1 restarted after the DSP's: off <0|-errno> on <0|-errno>
+ *
  * GSM off (TELEPHONY_REQ_RADIO, the user's choice in the settings namespace "telephony"): layer 1
  * stops, or never starts when it is off at start ("telephony: l1 start 0, radio off"); the stack
  * runs on with its SIM, its scan waiting, and the status is "gsm off". Turned on, the layer starts
@@ -63,11 +69,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#include <osmo_exit.h>
-#include <osmo_l1ctl_inproc.h>
-#include <osmo_mem.h>
-#include <platform/gsm_l1.h>
+#include <siegsm/l23/osmo_exit.h>
+#include <siegsm/l23/osmo_l1ctl_inproc.h>
+#include <siegsm/l23/osmo_mem.h>
+#include <siegsm/gsm_l1.h>
+#include <platform/dsp.h>
 #include <platform/imei.h>
+#include <platform/paths.h>
 #include <safefile/safefile.h>
 #include <settings/settings.h>
 #include <telephony/telephony.h>
@@ -78,7 +86,7 @@
 #define APP "both"
 int osmo_both_main(int argc, char **argv);
 
-#define CONFIG "/data/telephony/" APP ".cfg"
+#define CONFIG FW89_VAR_TELEPHONY "/" APP ".cfg"
 /* Where the configuration goes when /data is read-only (an S75 whose flash FW89 can't write). */
 #define CONFIG_TMP "/tmp/" APP ".cfg"
 static const char *config_path = CONFIG;
@@ -196,8 +204,8 @@ static int write_default_config(const char *path) {
 	char text[sizeof(DEFAULT_CONFIG) + PLATFORM_IMEI_DIGITS + 4];
 	int fd, ret;
 
-	if (!strcmp(path, CONFIG) && mkdir("/data/telephony", 0755) != 0 && errno != EEXIST)
-		return -errno;
+	if (!strcmp(path, CONFIG) && (ret = safefile_mkdirs(FW89_VAR_TELEPHONY)) < 0)
+		return ret;
 	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
 	if (fd < 0)
 		return -errno;
@@ -467,8 +475,8 @@ static pthread_mutex_t set_lock = PTHREAD_MUTEX_INITIALIZER;
 /* Opened when there is a file to read or a change to keep: a phone that never turned GSM off
  * writes nothing. */
 static struct settings *settings(bool create) {
-	if (!set && (create || access(SETTINGS_DIR "/telephony", F_OK) == 0))
-		set = settings_open(&telephony_ns, NULL, NULL);
+	if (!set && (create || access(FW89_VAR_SETTINGS "/telephony", F_OK) == 0))
+		set = settings_open(&telephony_ns, FW89_VAR_SETTINGS, NULL);
 	return set;
 }
 
@@ -562,6 +570,39 @@ void telephony_radio_timing(void) {
 	l1_report_timing();
 }
 
+/* Noted from any context (also the frame interrupt at a hang); the status thread acts. */
+static volatile int dsp_event = -1;
+static volatile enum dsp_restart_reason dsp_why;
+
+static void dsp_restarted(void *ctx, enum dsp_restart_event event, enum dsp_restart_reason why) {
+	(void)ctx;
+	if (event == DSP_EVENT_DEAD)
+		return;
+	dsp_why = why;
+	dsp_event = event;
+}
+
+void telephony_dsp_poll(void) {
+	int event = dsp_event;
+
+	if (event < 0)
+		return;
+	if (!l1_radio_on()) {
+		dsp_event = -1;
+		return;
+	}
+	printf("telephony: dsp %s (%s), layer 1 restarts\n",
+	        event == DSP_EVENT_HUNG ? "hung" : "restarted", dsp_restart_reason_name(dsp_why));
+	fflush(stdout);
+	int off = l1_radio(false);
+	int on = l1_radio(true);
+
+	/* The restart that the layer's stop or start made is part of this one. */
+	dsp_event = -1;
+	printf("telephony: layer 1 restarted after the DSP's: off %d on %d\n", off, on);
+	fflush(stdout);
+}
+
 int telephony_start(void) {
 	pthread_attr_t attr;
 	pthread_t stack_tid;
@@ -572,6 +613,9 @@ int telephony_start(void) {
 	heap_base = (size_t)mallinfo().uordblks;
 	start_ms = now_ms();
 	transmit_decide();
+	ret = telephony_status_init();
+	if (ret != 0)
+		goto out;
 	telephony_status_user_off(!radio);
 	l1_radio_initial(radio);
 	ret = l1_start();
@@ -617,6 +661,7 @@ int telephony_start(void) {
 	if (ret == 0) {
 		pthread_detach(stack_tid);
 		(void)report_start();
+		dsp_on_restart(dsp_restarted, NULL);
 		telephony_status_start(!radio);
 	}
 out:

@@ -99,9 +99,9 @@ An app may also have a console command of its own for debug builds, `command` in
 | `sim_menu.h` | Read the SIM Toolkit menu, select an item and acknowledge its text. |
 | `ussd.h` | Send a service code, read the network response, answer a prompt or cancel the session. |
 | `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
-| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding) and `fw89_sys_reset` |
+| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding) and `fw89_sys_reset` |
 | `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
-| `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; path helpers (join, name, parent, extension, within) |
+| `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; path helpers (join, name, parent, extension, within) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state; the state as the UI's last event left it, `fw89_audio_state_cached`, which never waits), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `picture.h` | Picture files (JPEG, PNG, GIF, WebP, BMP, WBMP, TGA, PNM, ICO): what a file is (`fw89_picture_probe`, `fw89_picture_name` by extension), and an RGB565 copy that fits a box (`fw89_picture_open`, an animation's next frame `fw89_picture_next`), with progress and cancel; on the app's own thread, not the UI's |
 | `video.h` | Video files (3GP, MP4/M4V/MOV, AVI, FLV, MKV/WebM; H.264, MPEG-4, H.263, MJPEG, VP8 and others, with AAC, MP3, AMR, PCM or ADPCM sound): what a file is (`fw89_video_name`, `fw89_video_probe`), playback with the sound as the clock (`fw89_video_open`, `_play`, `_pause`, `_seek`), the picture as RGB565 fitted to a view, optionally turned (`fw89_video_view`, `fw89_video_frame`), its info and dropped frames |
@@ -264,11 +264,21 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.38** adds `FW89_SYS_RAM_WIDGET` (`settings.h`). Set it to 1 to show free RAM in the
   status bar or 0 to hide it (the default).
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
-- **0.44** (packages, D111): `fw89/package.h` (the manifest macros of loadable modules,
+- **0.46** (packages, D111): `fw89/package.h` (the manifest macros of loadable modules,
   [guide.md](guide.md)) and `fw89/abi.h`; every public structure carries a version,
   `FW89_STRUCT_V_<NAME>`, which the phone checks when it links a module. `fw89/program.h` runs
   modules from files: `fw89_program_start`/`_poll`/`_stop` (a console program with its stdin and
   stdout on pipes), `fw89_app_start_file` (a UI app) and `fw89_module_kind`.
+- **0.45** (system log): `fw89_system_log` in `device.h`, the system log's newest lines from its
+  RAM ring, also while `/data` is not mounted (the Developer app's System log page).
+- **0.44** (Java scaling): `scale` at the end of `struct fw89_java_options` (`java.h`), an
+  `enum fw89_java_scale`: how a MIDlet's canvas smaller than the screen is scaled up
+  ([doc/java.md](../doc/java.md) "Scaling"); kept in the suite's options file as `scale=`.
+  After it `platform`, an `enum fw89_java_platform`: the `microedition.platform` the suite
+  reads, FW89's own or the phone's `SIE-<model>/<version>` ("System properties"; `platform=`).
+  Java's folders: `FW89_JAVA_FOLDER` ("Java", on the phone and the card, a folder per game)
+  and `FW89_JAVA_DIR`, now `/data/Java`, the phone's; FW89's own Java files moved to
+  `/data/fw89var/java`.
 - **0.43** adds `fw89/cell.h`: the cell monitor's data (`fw89_cell_get`) and lines
   (`fw89_cell_rows`, `fw89_cell_line`), from the GSM stack; `-ENOSYS` without a telephony build
   ([doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)).

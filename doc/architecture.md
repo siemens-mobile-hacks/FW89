@@ -358,7 +358,12 @@ lists it as "leave erased" (T7.4).
    - I2C and the PMIC ID;
    - a watchdog thread with a liveness check, so a hung service resets the phone;
    - keypad, panel and backlight, RTC;
-   - MTD and sieffs, MMCI and vfat (on phones with a card slot);
+   - MTD and sieffs, MMCI and vfat (on phones with a card slot); in the UI's builds the panel
+     comes up on a thread of its own while the storage mounts (`pmb887x_board.c`): its power-up
+     is mostly waits (about 0.7 s on the S66's LR38826), so the boot image follows the mounts at
+     once. The UI's theme is in `/data/settings`, so the image itself waits for the mount.
+     `sgold: <volume> mount took N ms, at T ms` and `display: first frame at T ms` (from reset)
+     time it;
    - DSP boot;
    - finally `fw89_main` (`services/init`), which starts the services and the UI.
 
@@ -454,8 +459,8 @@ processing graph and the PMIC's paths and gains, as on the stock firmware
 - *Interpreter* (`platform/audio/route_script.c`, MIT, written from that page): walks the
   script's decision tree for one request and executes its commands through callbacks. Plain C,
   bounds-checked, so the host tests run it against `tools/audio_scripts.py` (the oracle).
-- *Requests* (`platform/dsp/routing.c`, `platform/audio_route.h`): the script comes from the
-  stock region (type 4) or, in a RAM boot, from the stock firmware, accepted by hash. The PCM
+- *Requests* (`platform/dsp/routing.c`, `platform/audio_route.h`): the script is the image's own
+  copy, bundled from the fullflash and hash-checked at build time (D124). The PCM
   player (`pcm.c`) and the synth (`midi.c`) are its users: open is "on" or "e12", a volume step
   "e14", close "e13" or "off". The players keep only what the stock players send themselves: the
   PCM buffer protocol with its start and stop DCONF_PCMA, the synth's waves and frames.
@@ -478,12 +483,14 @@ script's.
 
 **audiod:**
 - *Decoder registry:* one backend per format, ranked **FW89 DSP decoder > ARM decoder** (D11). A
-  format gets a DSP backend as soon as one passes its tests.
+  format gets a DSP backend as soon as one passes its tests: FLAC (D55), MP3 (D108) and AAC-LC
+  (D122) have one, automatic wherever the DSP takes FW89 code.
 - *ARM fallback decoders:*
 
   | Format | Decoder |
   |---|---|
-  | MP3, AAC | AOSP/OpenCORE PacketVideo decoders (Apache-2.0, fixed point, ARMv5E assembly) |
+  | MP3, AAC-LC | Helix (D106), with the synthesis as DSP jobs where the DSP takes FW89 code |
+  | MPEG-2.5 MP3, HE-AAC, ADIF | AOSP/OpenCORE PacketVideo decoders (Apache-2.0, fixed point) |
   | AMR | opencore-amr |
   | Vorbis | Tremor (low-memory branch) |
   | FLAC | dr_flac |
@@ -528,7 +535,7 @@ PMIC traces.
 - **NuttX's IPv4 stack** (TCP, UDP, the loopback device, `/dev/net/tun`, a RAM routing table, the
   DNS client) is selected by `os/nuttx/boards/pmb887x/configs/common/net.defconfig`, which the
   `fw89*` defconfig fragments include; `nsh` and `bare` don't ([D57](decisions.md)).
-- **The modem app's TUN** (`third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c`) is
+- **The modem app's TUN** (`os/nuttx/siegsm/osmo_tun.c`) is
   osmocom-bb's `osmo_tundev`/`osmo_netdev` over that device and the socket ioctls; a PDP context
   is a TUN interface with the default route through it.
 - **The browser** (`apps/browser`, [browser.md](browser.md)) is the first user: URLs, HTML to
@@ -640,7 +647,7 @@ GitHub Actions can run the same script later. Without the fullflash it runs tier
 **Emulator test support:**
 - `tools/emu` drives the emulator. It is based on es89's `emu.py` and adds serial capture,
   `--sdcard`, WAV capture and PNG comparison with masks.
-- Debug builds read `/card/fw89-test.cfg` or `/data/fw89-test.cfg`: fixed clock, no animations.
+- Debug builds read `/card/fw89-test.cfg` or `/data/fw89var/fw89-test.cfg`: fixed clock, no animations.
   They also offer a serial test console that reports the current screen and the player state, so
   screenshots and assertions are repeatable.
 

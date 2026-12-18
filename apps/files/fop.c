@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/fs.h>
+
 #include "fop.h"
 
 #define CHUNK (16 * 1024)
@@ -231,16 +233,22 @@ int fop_remove_tree(const char *path) {
  * once it has copied at least as many bytes as the file is long, so a screenshot of the progress
  * dialog is always the same and the card can be pulled in the middle of a file.
  */
-#define PAUSE_FILE "/data/apps/files.pause"
+#define PAUSE_FILE FW89_DIR_APPS "/files.pause"
 
 static void test_pause(fop *op) {
 	struct stat st;
+	bool told = false;
 	while (!atomic_load(&op->cancel) && stat(PAUSE_FILE, &st) == 0) {
 		pthread_mutex_lock(&op->lock);
-		bool reached = op->p.done >= (uint64_t)st.st_size;
+		uint64_t done = op->p.done;
 		pthread_mutex_unlock(&op->lock);
-		if (!reached)
+		if (done < (uint64_t)st.st_size)
 			return;
+		/* The test shoots the dialog only once the copy stands still. */
+		if (!told) {
+			printf("files: paused at %llu\n", (unsigned long long)done);
+			told = true;
+		}
 		usleep(50 * 1000);
 	}
 }
@@ -257,8 +265,11 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 	pthread_mutex_unlock(&op->lock);
 	test_pause(op);
 	int in = open(from, O_RDONLY);
-	if (in < 0)
-		return -errno;
+	if (in < 0) {
+		int err = -errno;
+		printf("files: open %s failed %d\n", from, err);
+		return err;
+	}
 	int out = open(to, O_WRONLY | O_CREAT | O_EXCL, st->st_mode & 0777 ? st->st_mode & 0777 : 0644);
 	if (out < 0) {
 		int err = -errno;
@@ -276,6 +287,7 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 		ssize_t r = read(in, op->buf, CHUNK);
 		if (r < 0) {
 			err = -errno;
+			printf("files: read %s failed %d at %llu\n", from, err, (unsigned long long)copied);
 			break;
 		}
 		if (r == 0) {

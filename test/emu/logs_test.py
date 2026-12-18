@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""/data/logs (D101) in the emulator, for one board, on the debug flash image.
+"""/data/fw89var/logs (D101, D113) in the emulator, for one board, on the debug flash image.
 
-1. Boot; "fw89 logs flush"; /data/logs/dmesg.log holds the boot's lines (the "FW89 " banner,
-   powerd's "start mode=") with the stamp "YYYY-MM-DD HH:MM:SS up=S.mmm ", and none of the
-   command thread's replies.
-2. A charging log at the old place (/data/powerd-charge.log, written with NSH's echo), then
-   "fw89 restart": it is now /data/logs/powerd-charge.log and gone from /data.
+1. Boot; "fw89 logs flush"; /data/fw89var/logs/dmesg.log holds the boot's lines (the "FW89 "
+   banner, powerd's "start mode=") with the stamp "YYYY-MM-DD HH:MM:SS up=S.mmm ", and none of
+   the command thread's replies.
+2. "fw89 restart": /data's top holds FW89's folder fw89var (with logs/ and settings/) and none
+   of the places FW89 wrote before D113.
 3. The first start wrote the EXIT log's block header, FW89's firmware info and a turn-off record
    (type 1, the PMIC's reason) in the stock's format (doc/hw/exit-crashlog.md, siesexit).
 4. An ordinary switch-off (END, Switch off, "power: off"), a power cycle: one more turn-off
@@ -16,7 +16,8 @@
    holds an unchecked exit record (type 7, Data_Abort!) and the report's kind-0x89 parts, complete
    with their CRC.
 6. A power cycle: crash-1.log has the registers and the stack, dmesg.log the line "logs: crash
-   report /data/logs/crash-1.log from EXIT seq <n>", and the record and its parts are checked.
+   report /data/fw89var/logs/crash-1.log from EXIT seq <n>", and the record and its parts are
+   checked.
 7. A second crash and power cycle: crash-2.log, crash-1.log still there.
 8. EXIT filled close to the stock's boot threshold with unknown-kind records (as another firmware
    might leave it), then a start: FW89 compacts it (an erase through the ordinary NOR driver with
@@ -24,7 +25,14 @@
 After every power cycle the EXIT region passes a model of the stock's checks (nothing that would
 make the stock erase or compact it).
 
-  test/emu/logs_test.py --board el71|e71|s75|s68 [--name N] [--no-build]
+SGOLD (--board s66|s65, D117): the release sgold-132x176 image on the board's stock. It has no
+console, so the faults come in through the emulator's gdb server at a key press (a data abort on
+the UI thread; every watchdog client's timeout cut to 1 ms), and the crash log sector (layout A,
+0x17E0000) is read from the flash file: the first start's header and firmware info, two crashes
+each written at the panic and copied and checked at the next start, a watchdog stop, the
+compaction.
+
+  test/emu/logs_test.py --board el71|e71|s75|s68|s66|s65 [--name N] [--no-build]
 """
 import argparse
 import json
@@ -34,6 +42,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 import tomllib
 import zlib
 from pathlib import Path
@@ -50,8 +59,14 @@ READY = r'fw89_main: ui 0'
 WRITTEN = r'crash: report written to EXIT, seq (\d+), \d+ bytes in \d+ us[^\n]*stopped'
 NOT_WRITTEN = r'crash: (?:report not written to EXIT|exit record written to EXIT)[^\n]*'
 KIND = 0x89
+# SGOLD flash images (D117): the release image, no console; the crash log sector of layout A.
+SGOLD = ('s66', 's65')
+SGOLD_CRASHLOG = 0x17E0000
 OK_STATUS = (0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80, 0x00)
 SHORT_MS = 120
+# What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
+OLD_PLACES = (r'^\s*(logs|settings|apps|cache|media|telephony|sms|rate|stress|rww\.bin|'
+              r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|\.offline-charge)/?\s*$')
 
 
 def run(cmd):
@@ -97,12 +112,22 @@ class Phone:
         return text[:text.rfind('logs: flush')]
 
 
+def region(board):
+    """EXIT's flash offset, size and layout: the board's, or on SGOLD the crash log sector of its
+    map (doc/hw/sgold-flash.md "Crash log"; the S66 and S65 are layout A)."""
+    if board in SGOLD:
+        return SGOLD_CRASHLOG, 0x20000, 'contiguous'
+    fm = json.loads((ROOT / 'build' / f'{board}-debug' / 'gen' / 'flashmap.json').read_text())
+    r = next(r for r in fm['flash']['region'] if r['name'] == 'EXIT')
+    layout = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['exit']['layout']
+    return r['start'] - fm['flash']['base'], r['size'], layout
+
+
 def fill_exit(board, flash, free_left):
     """Appends unknown-kind (0x90) records of 255 bytes to EXIT until about free_left is free."""
-    fm = json.loads((ROOT / 'build' / f'{board}-debug' / 'gen' / 'flashmap.json').read_text())
-    region = next(r for r in fm['flash']['region'] if r['name'] == 'EXIT')
-    ahalf = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['exit']['layout'] == 'a-half'
-    base = region['start'] - fm['flash']['base']
+    start, size, layout = region(board)
+    ahalf = layout == 'a-half'
+    base = start
     e = Exit(board, flash)
     data, pos = bytearray(Path(flash).read_bytes()), e.end
     while len(e.data) - pos - 0x103 >= free_left:
@@ -119,11 +144,8 @@ class Exit:
     doc/stock-exit.md): its records and the conditions the stock's scans act on."""
 
     def __init__(self, board, flash):
-        fm = json.loads((ROOT / 'build' / f'{board}-debug' / 'gen' / 'flashmap.json').read_text())
-        region = next(r for r in fm['flash']['region'] if r['name'] == 'EXIT')
-        layout = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['exit']['layout']
-        off = region['start'] - fm['flash']['base']
-        raw = Path(flash).read_bytes()[off:off + region['size']]
+        off, size, layout = region(board)
+        raw = Path(flash).read_bytes()[off:off + size]
         if layout == 'a-half':
             self.b_halves_blank = all(b == 0xFF for i in range(16, len(raw), 32)
                                       for b in raw[i:i + 16])
@@ -246,8 +268,31 @@ def stock_safe(exit_, what, failures):
 def switch_off(a, phone, failures):
     """The UI's ordinary switch-off: END on the idle screen, Switch off, "power: off"."""
     keys = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
+    # The boot's END, held to switch on: until its release an END press only extends the hold.
+    deadline = time.monotonic() + 60
+    while True:
+        log = phone.text(0)
+        held = log.rfind('input: END held at start')
+        if held < 0 or 'input: END released' in log[held:]:
+            break
+        if time.monotonic() > deadline:
+            failures.append('switch-off: no "input: END released"')
+            return False
+        time.sleep(0.5)
+    start = phone.size()
     if not phone.send('fw89 test-cfg trace=1 noanim=1', r'test-cfg: (?:OK|FAIL)'):
         failures.append('switch-off: no answer to test-cfg')
+    phone.wait_after(start, r'ui: shown (\S+) keys', 10)
+    shown = re.search(r'ui: shown (\S+) keys', phone.text(start))
+    if shown and '+lowbattery' in shown.group(1):
+        # The S75's and S68's emulated battery reads 10 % and 3 % (their calibrations of the
+        # emulator's fixed 3700 mV, doc/emu-gaps/2026-12-06-battery-adc-fixed.md): "Battery low"
+        # is up. Closed as a user would.
+        start = phone.size()
+        emu_ok('key', phone.name, f'{QEMU_KEYS[keys["soft_right"]]}:{SHORT_MS}')
+        if not phone.wait_after(start, r'ui: shown home keys', 20):
+            failures.append('switch-off: "Battery low" did not close')
+            return False
     start = phone.size()
     emu_ok('key', phone.name, f'{QEMU_KEYS[keys["end"]]}:{SHORT_MS}')
     if not phone.wait_after(start, r'ui: shown home\+sheet', 20):
@@ -279,18 +324,18 @@ def after_crash(a, phone, flash, n, seq, failures):
     else:
         print(f'logs: crash {n}: report {len(data)} bytes in {len(statuses)} kind-0x89 parts, '
               'CRC-32 right', flush=True)
-    log = phone.output(f'cat /data/logs/crash-{n}.log') or ''
+    log = phone.output(f'cat /data/fw89var/logs/crash-{n}.log') or ''
     for what in (r'FW89 crash report', r'kind: panic', r'pc [0-9a-f]{8} lr [0-9a-f]{8}',
                  r'r0  [0-9a-f]{8}', r'stack [0-9a-f]{8}-[0-9a-f]{8}, \d+ words from sp',
                  r'\n[0-9a-f]{8}:( [0-9a-f]{8}){1,8}\n', r'last lines:', r'dump:'):
         if not re.search(what, log):
             failures.append(f'crash-{n}.log has no "{what}"')
-    dmesg = phone.output('cat /data/logs/dmesg.log') or ''
-    line = re.search(rf'logs: crash report /data/logs/crash-{n}\.log from EXIT seq {seq}: [^\n]*',
-                     dmesg)
+    dmesg = phone.output('cat /data/fw89var/logs/dmesg.log') or ''
+    line = re.search(
+        rf'logs: crash report /data/fw89var/logs/crash-{n}\.log from EXIT seq {seq}: [^\n]*', dmesg)
     if not line:
-        failures.append(f'dmesg.log has no "logs: crash report /data/logs/crash-{n}.log from EXIT '
-                        f'seq {seq}"')
+        failures.append(f'dmesg.log has no "logs: crash report /data/fw89var/logs/crash-{n}.log '
+                        f'from EXIT seq {seq}"')
     else:
         print(line.group(0), flush=True)
 
@@ -321,32 +366,39 @@ def check(a, base, name):
             return [f'no "{READY}"']
         if not phone.send('fw89 logs flush', r'logs: flush 0'):
             return ['"fw89 logs flush" did not answer 0']
-        dmesg = phone.output('cat /data/logs/dmesg.log')
-        if dmesg is None:
-            return ['no answer to cat /data/logs/dmesg.log']
-        lines = [ln for ln in dmesg.split('\n') if re.match(STAMP, ln)]
-        print(f'logs: dmesg.log {len(lines)} stamped lines', flush=True)
-        for what in (r'FW89 [0-9a-f]{8}', r'powerd: start mode=', r'data: ',
-                     r'logs: EXIT 0 crashes copied, turn-off seq 1 '):
-            if not any(re.match(STAMP + what, ln) for ln in lines):
-                failures.append(f'dmesg.log has no stamped line "{what}"')
+        # Other threads' console lines (the governor's "cpu: ... by=sim" at each SIM exchange)
+        # can land inside a line of the cat: a line missing from one read is read again.
+        wanted = [r'FW89 [0-9a-f]{8}', r'powerd: start mode=', r'data: ',
+                  r'logs: EXIT 0 crashes copied, turn-off seq 1 ']
+        for _ in range(3):
+            dmesg = phone.output('cat /data/fw89var/logs/dmesg.log')
+            if dmesg is None:
+                return ['no answer to cat /data/fw89var/logs/dmesg.log']
+            lines = [ln for ln in dmesg.split('\n') if re.match(STAMP, ln)]
+            print(f'logs: dmesg.log {len(lines)} stamped lines', flush=True)
+            wanted = [w for w in wanted if not any(re.match(STAMP + w, ln) for ln in lines)]
+            if not wanted:
+                break
+        for what in wanted:
+            failures.append(f'dmesg.log has no stamped line "{what}"')
         if any('logs: flush' in ln for ln in lines):
             failures.append("dmesg.log holds the command thread's replies")
 
-        # The charging log's move needs a restart: the old file, then "fw89 restart".
-        if not phone.send('echo old-charge-line > /data/powerd-charge.log', r'.'):
-            failures.append('echo to /data/powerd-charge.log')
+        # D113: after a start and a restart, FW89's own files are in /data/fw89var only.
         start = phone.size()
         phone.send('fw89 restart', r'.')
         if not phone.wait_after(start, r'FW89 [0-9a-f]{8}', 120) or \
                 not phone.wait_after(start, READY, 180):
             return failures + ['the phone did not start again after "fw89 restart"']
-        moved = phone.output('cat /data/logs/powerd-charge.log') or ''
-        if 'old-charge-line' not in moved:
-            failures.append('the old charging log was not moved to /data/logs')
-        old = phone.output('ls /data') or ''
-        if re.search(r'^\s*powerd-charge\.log', old, re.M):
-            failures.append('/data/powerd-charge.log is still there')
+        top = phone.output('ls /data') or ''
+        stray = re.findall(OLD_PLACES, top, re.M)
+        if stray or not re.search(r'^\s*fw89var/', top, re.M):
+            failures.append(f'/data: FW89 files outside /data/fw89var {stray} or no fw89var/: {top}')
+        var = phone.output('ls /data/fw89var') or ''
+        for what in ('logs/', 'settings/'):
+            if what not in var:
+                failures.append(f'/data/fw89var has no {what}: {var}')
+        print(f'logs: /data/fw89var holds {" ".join(var.split()[1:])}', flush=True)
 
         # An ordinary switch-off and a power cycle: one more turn-off record.
         if not switch_off(a, phone, failures):
@@ -385,10 +437,10 @@ def check(a, base, name):
             if not boot(a, name, flash):
                 return failures + [f'crash {n}: no "{READY}" after the power cycle']
             after_crash(a, phone, flash, n, seq, failures)
-            ls = phone.output('ls /data/logs') or ''
+            ls = phone.output('ls /data/fw89var/logs') or ''
             for k in range(1, n + 1):
                 if f'crash-{k}.log' not in ls:
-                    failures.append(f'crash {n}: /data/logs has no crash-{k}.log')
+                    failures.append(f'crash {n}: /data/fw89var/logs has no crash-{k}.log')
             emu_ok('stop', name)
             checked_after(a, name, n, seq, failures)
             if n == 1 and not boot(a, name, power_cycle(a, name, 20 + n)):
@@ -402,14 +454,14 @@ def check(a, base, name):
             return failures + [f'no "{READY}" after filling EXIT']
         if not phone.send('fw89 logs flush', r'logs: flush 0'):
             failures.append('"fw89 logs flush" after the compaction')
-        dmesg = phone.output('cat /data/logs/dmesg.log') or ''
+        dmesg = phone.output('cat /data/fw89var/logs/dmesg.log') or ''
         line = [ln for ln in dmesg.split('\n') if 'logs: EXIT ' in ln]
         if not line or ', compacted,' not in line[-1]:
             failures.append(f'compaction: {line[-1] if line else "no logs: EXIT line"}')
         else:
             print(line[-1], flush=True)
-        if not phone.send('echo after-compaction > /data/logs/compact.txt', r'.') or \
-                'after-compaction' not in (phone.output('cat /data/logs/compact.txt') or ''):
+        if not phone.send('echo after-compaction > /data/fw89var/logs/compact.txt', r'.') or \
+                'after-compaction' not in (phone.output('cat /data/fw89var/logs/compact.txt') or ''):
             failures.append('compaction: /data not written and read back after it')
         emu_ok('stop', name)
         done = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
@@ -424,9 +476,195 @@ def check(a, base, name):
     return failures
 
 
+# --- SGOLD (D117): the release image has no console; faults come in through the emulator's gdb
+# server, and EXIT is read from the flash file. ---------------------------------------------------
+
+SG_OUT = ROOT / 'build/sgold-132x176'
+SG_ELF = SG_OUT / 'fw89-sgold-132x176.elf'
+GDB_PORT = 1234
+# A press of a role key draws through input_role_name() on the UI thread (port_nuttx.c ks_key).
+GDB_BREAK = 'input_role_name'
+UNMAPPED = 0xDEAD0000
+
+
+def sg_symbol(name):
+    out = subprocess.run(['arm-none-eabi-nm', SG_ELF], check=True, capture_output=True,
+                         text=True).stdout
+    m = re.search(rf'^([0-9a-f]{{8}}) \w {re.escape(name)}$', out, re.M)
+    if not m:
+        raise SystemExit(f'{SG_ELF.name}: no symbol {name}')
+    return int(m.group(1), 16)
+
+
+def sg_load_r0():
+    """An instruction in FW89's code that loads through r0 (the data abort's place)."""
+    out = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', SG_ELF], check=True,
+                         capture_output=True, text=True).stdout
+    m = re.search(r'^\s*(a0[89a-d][0-9a-f]{5}):\s+ldr\s+r\d+, \[r0\]$', out, re.M)
+    return int(m.group(1), 16)
+
+
+def sg_boot(a, name, flash, gdb_cmds=None):
+    """Starts the SGOLD phone; with gdb_cmds, gdb continues it and runs them at the key's
+    breakpoint (sg_key), then detaches. Returns (phone, gdb process) once the UI is up."""
+    args = ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial', '--rw',
+            '--sim', 'none']
+    run(EMU + args + (['--gdb'] if gdb_cmds else []))
+    gdb = None
+    if gdb_cmds:
+        script = ROOT / 'build/run' / name / 'inject.gdb'
+        script.write_text('\n'.join(['set pagination off', 'set confirm off',
+                                      'set architecture armv5te',
+                                      f'target remote localhost:{GDB_PORT}',
+                                      f'hbreak *0x{sg_symbol(GDB_BREAK):x}', 'continue',
+                                      *gdb_cmds, 'delete', 'detach', 'quit']) + '\n')
+        gdb = subprocess.Popen(['gdb-multiarch', '-nx', '-batch', '-x', script],
+                               stdout=open(script.with_suffix('.log'), 'w'), stderr=subprocess.STDOUT)
+    phone = Phone(name)
+    if not emu_ok('wait', name, '--serial', READY, '--timeout', 240):
+        return None, gdb
+    emu_ok('wait', name, '--seconds', 4)
+    return phone, gdb
+
+
+def sg_key(a, phone):
+    """The centre key on the idle screen (a role key): the breakpoint's moment."""
+    from sgold_shell import monitor
+    monitor(phone.name, 'sendkey kp_enter 100')
+
+
+def sg_cycle(a, name, n):
+    emu_ok('stop', name)
+    kept = SG_OUT / f'flash-{name}-cycle{n}.bin'
+    shutil.copyfile(ROOT / 'build/run' / name / 'flash.bin', kept)
+    return kept
+
+
+def sg_crash(a, name, flash, failures):
+    """A data abort on the UI thread (r0 unmapped, pc at a load through r0): the panic writes the
+    report into the crash log sector and the phone stops. Returns (seq, flash after)."""
+    phone, gdb = sg_boot(a, name, flash, [f'set $r0 = 0x{UNMAPPED:x}',
+                                          f'set $pc = 0x{sg_load_r0():x}'])
+    if not phone:
+        failures.append('crash: no UI')
+        return None, None
+    start = phone.size()
+    sg_key(a, phone)
+    phone.wait_after(start, rf'(?:{WRITTEN}|{NOT_WRITTEN})', 60)
+    gdb.wait(30)
+    text = phone.text(start)
+    good, bad = re.search(WRITTEN, text), re.search(NOT_WRITTEN, text)
+    if bad or not good:
+        failures.append(f'crash: {bad.group(0) if bad else "no report line"}: {text[-600:]}')
+        return None, None
+    print(f'logs: {good.group(0)}', flush=True)
+    if re.search(r'Data_Abort|data abort|Data abort', text, re.I) is None:
+        failures.append('crash: no data abort in the panic')
+    return int(good.group(1)), sg_cycle(a, name, f'crash{good.group(1)}')
+
+
+def check_sgold(a, base, name):
+    sys.path.insert(0, str(ROOT))
+    from tools.sgold.full import package
+    if not a.no_build:
+        run(FW89 + ['build', '--board', 'sgold-132x176'])
+    flash = SG_OUT / f'flash-{name}.bin'
+    flash.unlink(missing_ok=True)
+    package(a.board, Path(base).read_bytes(), SG_ELF.with_suffix('.img').read_bytes(), flash)
+    failures = []
+    try:
+        # The first start arms the sector and writes the block header and FW89's firmware info
+        # (no turn-off record: no SGOLD turn-off reason yet).
+        phone, _ = sg_boot(a, name, flash)
+        if not phone:
+            return ['no UI on the first start']
+        text = phone.text(0)
+        for what in (r'sgold: crash log at a17e0000',
+                     r'logs: EXIT 0 crashes copied, turn-off seq \d+ unknown \(\S+\), firmware '
+                     r'info written'):
+            if not phone.wait_after(0, what, 30):
+                failures.append(f'first start: no "{what}"')
+        first = Exit(a.board, sg_cycle(a, name, 0))
+        stock_safe(first, 'first start', failures)
+        if [r[2] for r in first.records] != [1, 2]:
+            failures.append(f'first start: EXIT kinds {[r[2] for r in first.records]}, not header, info')
+
+        # D101 on SGOLD: two panics, each copied at the next start and marked checked.
+        flash = SG_OUT / f'flash-{name}-cycle0.bin'
+        for n in (1, 2):
+            seq, flash = sg_crash(a, name, flash, failures)
+            if seq is None:
+                return failures
+            e = Exit(a.board, flash)
+            stock_safe(e, f'crash {n} before the start', failures)
+            rec = [x for x in e.exits() if x[0] == seq]
+            if not rec or rec[0][1] != 0xF8 or rec[0][2] != 7:
+                failures.append(f'crash {n}: no unchecked type-7 exit record seq {seq}: {rec}')
+            data, statuses, why = e.report(seq)
+            if data is None or any(st != 0xF8 for st in statuses):
+                failures.append(f'crash {n}: the report of seq {seq}: {why or statuses}')
+            else:
+                print(f'logs: crash {n}: EXIT seq {seq} type 7 "{rec[0][4]}", report {len(data)} '
+                      f'bytes in {len(statuses)} parts', flush=True)
+            phone, _ = sg_boot(a, name, flash)
+            line = rf'logs: crash report /data/fw89var/logs/crash-{n}\.log from EXIT seq {seq}: '
+            if not phone or not phone.wait_after(0, line, 30):
+                failures.append(f'crash {n}: no "{line}"')
+            else:
+                print(re.search(line + r'[^\n]*', phone.text(0)).group(0), flush=True)
+            if not phone or not phone.wait_after(0, rf'logs: EXIT 1 crash copied', 30):
+                failures.append(f'crash {n}: no "logs: EXIT 1 crash copied"')
+            flash = sg_cycle(a, name, f'after{n}')
+            e = Exit(a.board, flash)
+            stock_safe(e, f'crash {n} after the start', failures)
+            rec = [x for x in e.exits() if x[0] == seq]
+            _, statuses, _ = e.report(seq)
+            if not rec or rec[0][1] != 0xF0 or not statuses or any(st != 0xF0 for st in statuses):
+                failures.append(f'crash {n}: seq {seq} and its parts not checked: {rec} {statuses}')
+
+        # A watchdog stop: every client's timeout cut to 1 ms (platform/watchdog/watchdog.c struct
+        # client: name, timeout_ms, last_us, used), so the next check finds one missed, as a hung
+        # thread's; the PMIC watchdog is no longer served (the emulator doesn't switch off:
+        # doc/emu-gaps). No crash record follows (no SGOLD turn-off reason yet), and the next start
+        # copies nothing.
+        clients = sg_symbol('clients')
+        phone, gdb = sg_boot(a, name, flash, [f'set {{unsigned int}}0x{clients + 24 * i + 4:x} = 1'
+                                              for i in range(8)])
+        if not phone:
+            return failures + ['watchdog: no UI']
+        start = phone.size()
+        sg_key(a, phone)
+        if not phone.wait_after(start, r'wdt: \w+ missed its heartbeat for \d+ ms, switching off', 30):
+            failures.append('watchdog: no "missed its heartbeat ... switching off"')
+        else:
+            print('logs: ' + re.search(r'wdt: \w+ missed[^\n]*', phone.text(start)).group(0), flush=True)
+        gdb.wait(30)
+        flash = sg_cycle(a, name, 'wdt')
+        phone, _ = sg_boot(a, name, flash)
+        if not phone or not phone.wait_after(0, r'logs: EXIT 0 crashes copied', 30):
+            failures.append('watchdog: the next start did not log "logs: EXIT 0 crashes copied"')
+
+        # A nearly full sector: the start compacts it with IRQs on, under the storage's bus lock.
+        flash = sg_cycle(a, name, 'full')
+        fill_exit(a.board, flash, 0x1800)
+        full = Exit(a.board, flash)
+        print(f'logs: EXIT filled, 0x{full.free:x} free', flush=True)
+        phone, _ = sg_boot(a, name, flash)
+        if not phone or not phone.wait_after(0, r'logs: EXIT [^\n]*, compacted,', 60):
+            failures.append('compaction: no "compacted" in the logs: EXIT line')
+        emu_ok('stop', name)
+        done = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
+        stock_safe(done, 'after the compaction', failures)
+        if done.free <= full.free + 0x2000:
+            failures.append(f'compaction: 0x{done.free:x} free after it')
+    finally:
+        emu_ok('stop', name)
+    return failures
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68', *SGOLD])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: logs-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
@@ -435,7 +673,8 @@ def main():
     if not base:
         print(f'SKIP {a.board}: logs: FW89_FULLFLASH_{a.board.upper()} is not set')
         sys.exit(77)
-    failures = check(a, str(Path(base).resolve()), a.name or f'logs-{a.board}')
+    failures = (check_sgold if a.board in SGOLD else check)(a, str(Path(base).resolve()),
+                                                            a.name or f'logs-{a.board}')
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: logs')

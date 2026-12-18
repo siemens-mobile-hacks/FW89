@@ -3,7 +3,7 @@
  * lib/settings: a typed key-value store in namespaces.
  *
  * - A namespace is a compiled table of keys (struct settings_ns) with their types and defaults,
- *   stored as one file, <dir>/<name>, under /data/settings by default.
+ *   stored as one file, <dir>/<name> (the firmware's dir is FW89_VAR_SETTINGS, platform/paths.h).
  * - A key that is not in the file has its default. A file that is missing or damaged gives the
  *   defaults; nothing is written until a value changes.
  * - Every change rewrites the file through lib/safefile: <name>.tmp is written and fsynced, then
@@ -29,7 +29,6 @@
 extern "C" {
 #endif
 
-#define SETTINGS_DIR       "/data/settings"
 #define SETTINGS_VALUE_MAX 256 /* bytes of a blob, or of a string with its NUL */
 #define SETTINGS_KEY_ALL   0xFFFFu
 
@@ -105,9 +104,9 @@ struct settings_info {
 };
 
 /*
- * Opens namespace ns in dir (NULL: SETTINGS_DIR, created if missing). bus may be NULL: changes
- * through this handle are then not published. NULL with errno set on failure (EINVAL for a
- * broken table).
+ * Opens namespace ns in dir, made with its parents if missing. bus may be NULL: changes through
+ * this handle are then not published. NULL with errno set on failure (EINVAL for a broken table
+ * or a NULL dir).
  */
 struct settings *settings_open(const struct settings_ns *ns, const char *dir, struct bus *bus);
 void settings_close(struct settings *s);

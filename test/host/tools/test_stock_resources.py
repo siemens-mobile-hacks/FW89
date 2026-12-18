@@ -136,9 +136,9 @@ class Resources(unittest.TestCase):
             header = root / 'fw89_embedded.h'
             header.write_bytes(b'stale private bytes')
             with patch.dict('os.environ', {}, clear=True):
-                embedded_audio.generate(['s75', 's68'], root)
-            self.assertNotIn(b'stale', header.read_bytes())
-            self.assertNotIn(b'resources_', header.read_bytes())
+                with self.assertRaisesRegex(ValueError, 'FW89_FULLFLASH_S75'):
+                    embedded_audio.generate(['s75', 's68'], root)
+            self.assertEqual(header.read_bytes(), b'stale private bytes')
 
     def test_reject_damaged_index(self):
         for tail in (b'', b'F89S', bytes(4096), f.marker('s75')):
