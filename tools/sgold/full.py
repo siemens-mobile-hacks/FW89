@@ -15,10 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 're'))
 import stock_volumes  # noqa: E402
 
 if __package__:
-    from .layout_plan import BODY_LIMIT, MAX_RANGES, PARTS, plan
+    from .layout_plan import BODY_LIMIT, CHANGED_RANGES, PARTS, plan
     from .package import START, entry_ok
 else:
-    from layout_plan import BODY_LIMIT, MAX_RANGES, PARTS, plan
+    from layout_plan import BODY_LIMIT, CHANGED_RANGES, PARTS, plan
     from package import START, entry_ok
 
 # Flash offsets in doc/hw/sgold-flash.md. The middle gap belongs to stock.
@@ -95,12 +95,14 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
     if len(actual) != len(expected):
         raise ValueError('unexpected fullflash size')
     if pooled:
-        for start, stop in MAX_RANGES:
+        for start, stop in CHANGED_RANGES:
             expected[start:stop] = actual[start:stop]
     elif after_run:
-        # FW89's crash log sector (D117) holds its header and firmware info after a run.
+        # FW89's crash log sector (D117) holds its header and firmware info after a run, the
+        # apps area (D111) what the user installed.
         name = stock_volumes.map_name(board, stock_map(base))
-        for start, stop in ffs + ([stock_volumes.crashlog(name)] if name else []):
+        apps = stock_volumes._boardgen().SGOLD_APPS[name] if name else []
+        for start, stop in ffs + ([stock_volumes.crashlog(name)] if name else []) + apps:
             expected[start:stop] = actual[start:stop]
     if actual != expected:
         raise ValueError('package differs from the expected overlay or preserved stock data')

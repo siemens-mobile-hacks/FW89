@@ -479,6 +479,7 @@ def sgold_header(maps, versions):
         ' * whose every block carries its volume\'s name. */',
         _defines([('FW89_SGOLD_MAPS', str(maps)), ('FW89_SGOLD_MAP_VOLUMES', '3'),
                   ('FW89_SGOLD_MAP_RUNS', '3'), ('FW89_SGOLD_MAP_APPS', '3'),
+                  ('FW89_SGOLD_MAP_DISK', '5'),
                   ('FW89_SGOLD_BOOTCORE_VERSIONS', str(versions))]),
         'struct fw89_sgold_volume {',
         '\tconst char *name;',
@@ -489,7 +490,7 @@ def sgold_header(maps, versions):
         '\t} run[FW89_SGOLD_MAP_RUNS];',
         '};',
         '/* apps: the apps area (D111), in address order; a start of 0 is the erase block after',
-        ' * the image\'s end. */',
+        ' * the image\'s end. disk: FW89\'s own disk (D116), in address order. */',
         'struct fw89_sgold_map {',
         '\tconst char *name;',
         '\tstruct fw89_sgold_volume volume[FW89_SGOLD_MAP_VOLUMES];',
@@ -497,6 +498,10 @@ def sgold_header(maps, versions):
         '\tstruct {',
         '\t\tuint32_t start, end;',
         '\t} apps[FW89_SGOLD_MAP_APPS];',
+        '\tuint8_t disk_runs;',
+        '\tstruct {',
+        '\t\tuint32_t start, end;',
+        '\t} disk[FW89_SGOLD_MAP_DISK];',
         '};',
         'extern const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS];',
         '/* The board a phone that matches none starts from, when no board has its model or type */',
@@ -506,9 +511,9 @@ def sgold_header(maps, versions):
     ])
 
 
-def sgold_maps(maps, base, chunks, apps):
+def sgold_maps(maps, base, chunks, apps, disk):
     """The volume maps' table: FFS, FFS_B, FFS_C of each, with their piece sizes (default 1024),
-    and the map's apps area."""
+    the map's apps area and FW89's own disk."""
     lines = ['const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS] = {']
     for name, m in maps.items():
         lines.append(f'    {{"{name}", {{')
@@ -523,7 +528,11 @@ def sgold_maps(maps, base, chunks, apps):
         if len(spans) > 3:
             raise ValueError(f'map {name}: more than 3 apps runs')
         text = ', '.join(f'{{{0 if a is None else base + a:#010x}u, {base + e:#010x}u}}' for a, e in spans)
-        lines.append(f'    }}, {len(spans)}, {{{text}}}}},')
+        runs = disk[name]
+        if len(runs) > 5:
+            raise ValueError(f'map {name}: more than 5 disk runs')
+        own = ', '.join(f'{{{base + a:#010x}u, {base + e:#010x}u}}' for a, e in runs)
+        lines.append(f'    }}, {len(spans)}, {{{text}}}, {len(runs)}, {{{own}}}}},')
     lines += ['};', '']
     return lines
 

@@ -172,17 +172,32 @@ SGOLD_MAPS = {
     'b56': {'FFS': [(0x1600000, 0x1D00000)], **_B_SMALL, **_KEPT_B},
     'sk65': {'FFS': [(0x1600000, 0x1D00000), (0x2020000, 0x4000000)], **_B_SMALL, **_KEPT_B},
 }
-# The apps area (D111) of each map: flash offsets, end excluded, from tools/re/stock_volumes.py's
-# apps_spans() over every dump (its --check compares). A start of None is the erase block after
-# FW89's image end (layouts B: the span after the body). The SGOLD crash log (D117) is outside:
-# A 17E0000-1800000, B 7E0000-800000 (with 800000-840000, which shares FW89's body's partition).
+# The apps area (D111, one run per D114's amendment of 2026-12-18) of each map: flash offsets, end
+# excluded, from tools/re/stock_volumes.py's apps_spans() over every dump (its --check compares).
+# The SGOLD crash log (D117) is outside: A 17E0000-1800000, B 7E0000-800000 (with 800000-840000,
+# which shares FW89's body's partition). The S66's audio sectors 1180000-11C0000 are apps area: the
+# image carries both resources (D111), nothing reads the flash there.
 _APPS_B = [(0xA0000, 0x200000), (0x220000, 0x7E0000)]
 SGOLD_APPS = {
-    'a': [(0x1000000, 0x1180000), (0x11C0000, 0x17E0000)],
-    'b88': [*_APPS_B, (None, 0x1200000)],
-    'b72': [*_APPS_B, (None, 0x1400000)],
-    'b56': [*_APPS_B, (None, 0x1600000)],
-    'sk65': [*_APPS_B, (None, 0x1600000)],
+    'a': [(0x1000000, 0x17E0000)],
+    'b88': _APPS_B,
+    'b72': _APPS_B,
+    'b56': _APPS_B,
+    'sk65': _APPS_B,
+}
+# FW89's own disk of each map (D116, Erase drives): every sector that is neither kept (BCORE,
+# EELITE, EEFULL, FW89's startup window 80000-A0000 and body 840000-E00000, the partition tables,
+# the crash log) nor apps area, in address order. Layout A: the stock's old OS and its volumes
+# (EXIT included). Layouts B: the old OS before the boot window, and from the body's end to EEFULL:
+# the old OS, the volumes, EXIT; the SK65's second die from its FFS's first block on.
+_DISK_B = [(0x40000, 0x80000), (0xE00000, 0x1FC0000)]
+SGOLD_DISK = {
+    'a': [(0x20000, 0x80000), (0xA0000, 0x220000), (0x260000, 0x800000), (0xE00000, 0xFE0000),
+          (0x1800000, 0x2000000)],
+    'b88': _DISK_B,
+    'b72': _DISK_B,
+    'b56': _DISK_B,
+    'sk65': [*_DISK_B, (0x2020000, 0x4000000)],
 }
 # The volumes whose pieces are not 1024 bytes (each stock FFS's configuration record, over every
 # dump: only the SK65's two-die FFS differs).
@@ -323,7 +338,8 @@ def r65_files(out, *, shell, full=False):
         tables += emit.r65_descriptor(b, card=full and b.name in R65_CARD)
     tables += ['};', '']
     maps = [m for m in SGOLD_MAPS if any(m in b.maps for b in boards)]
-    tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS, SGOLD_APPS)
+    tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS, SGOLD_APPS,
+                              SGOLD_DISK)
     template = next(i for i, b in enumerate(boards)
                     if b.name == (SGOLD_GENERIC_TEMPLATE if len(boards) > 1 else boards[0].name))
     tables += [f'const uint8_t fw89_sgold_generic_template = {template};',

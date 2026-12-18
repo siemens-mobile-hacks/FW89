@@ -29,7 +29,10 @@ def flash(volumes, model=b'C75'):
     data = bytearray(b'\xff' * (32 << 20))
     data[0x870:0x878] = b'BC65'.ljust(8, b'\0')
     data[0x210:0x210 + len(model) + 1] = model + b'\0'
-    names, pairs, table = 0x21C000, 0x21C100, 0x21D000  # where layout B stocks keep theirs
+    # Where layout B and layout A stocks keep theirs (doc/hw/sgold-flash.md fact 8).
+    names, pairs, table = 0x21C000, 0x21C100, 0x21D000
+    if volumes.get('EELITE') == [(0xFE0000, 0x1000000)]:
+        names, pairs, table = 0x839000, 0x839100, 0x83A000
     for i, (name, runs) in enumerate(volumes.items()):
         label = names + 16 * i
         data[label:label + len(name) + 1] = name.encode() + b'\0'
@@ -65,8 +68,9 @@ class StockVolumes(unittest.TestCase):
         self.assertEqual(smap['FFS'], [(0x1600000, 0x1D00000), (0x1400000, 0x1600000),
                                        (0x1200000, 0x1400000)])
         self.assertEqual(stock_volumes.check(result), [])
-        # The apps area (D111) leaves out the table's sector.
-        self.assertEqual(result['apps'], [['A0000', '200000'], ['220000', '7E0000'], [None, '1200000']])
+        # The apps area (D111) leaves out the table's sector; the body's end to the volumes is
+        # FW89's disk (D114 amendment 2026-12-18).
+        self.assertEqual(result['apps'], [['A0000', '200000'], ['220000', '7E0000']])
 
     def test_check_refuses_another_map(self):
         result = self.scan(flash(board_map('a')))
@@ -80,6 +84,32 @@ class StockVolumes(unittest.TestCase):
                 volumes = {**board_map(name), 'EXIT_X': [(sector, sector + BLOCK)]}
                 problems = stock_volumes.check(self.scan(flash(volumes, model)))
                 self.assertTrue(problems and 'crash log' in problems[0], problems)
+
+    def test_disk(self):
+        """FW89's disk (D116) of every map holds the stock's volumes and misses the kept regions,
+        the table's sector, the crash log, FW89's windows and the apps area; its sizes."""
+        sizes = {'a': 139, 'b88': 144, 'b72': 144, 'b56': 144, 'sk65': 399}
+        for name, model in (('a', b'S65'), ('b88', b'C75'), ('b72', b'CX75'), ('b56', b'CF75')):
+            with self.subTest(map=name):
+                self.assertEqual(stock_volumes.check(self.scan(flash(board_map(name), model))), [])
+        for name, runs in boardgen.SGOLD_DISK.items():
+            self.assertEqual(sum(e - s for s, e in runs) // BLOCK, sizes[name], name)
+        entries = stock_volumes.raw_entries(self.scan(flash(board_map('b88'))))
+        saved = boardgen.SGOLD_DISK['b88']
+        try:
+            boardgen.SGOLD_DISK['b88'] = [(0x40000, 0x80000), (0xE00000, 0x1F00000)]
+            self.assertIn('FFS_B 1F00000-1F80000 outside the disk',
+                          stock_volumes.disk_problems(entries, 'b88'))
+            boardgen.SGOLD_DISK['b88'] = [(0x20000, 0x80000), (0xE00000, 0x1FC0000)]
+            self.assertIn('the disk covers EELITE 20000-40000',
+                          stock_volumes.disk_problems(entries, 'b88'))
+            boardgen.SGOLD_DISK['b88'] = [(0x40000, 0x80000), (0x1E0000, 0x240000),
+                                          (0xE00000, 0x1FC0000)]
+            problems = stock_volumes.disk_problems(entries, 'b88')
+            self.assertIn('the disk covers the table 200000-220000', problems)
+            self.assertIn('the disk covers apps A0000-200000', problems)
+        finally:
+            boardgen.SGOLD_DISK['b88'] = saved
 
     def test_unknown_model(self):
         result = self.scan(flash(board_map('a'), model=b'X65'))

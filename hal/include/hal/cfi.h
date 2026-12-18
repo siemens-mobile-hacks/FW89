@@ -140,13 +140,15 @@ HAL_CFI_FN int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr);
 
-/* Installed S66 only. Extend the default stock-only bounds to include
- * reclaimable sectors after validating a pool or confirming a reset. */
-HAL_CFI_FN void hal_cfi_s66_pool(bool enabled);
-/* Whether the storage found the S66's layout A volumes, writable from then on. */
+/* Installed SGOLD images only: FW89's own disk's runs ({start, end} addresses, D116) once the
+ * storage found the disk or confirmed Erase drives; NULL, 0 to close them. Writable except
+ * where the phone's layout keeps its bootcore, EEPROM, partition table or FW89's windows. A RAM
+ * boot ignores it (the disk's sectors hold the running stock firmware). */
+HAL_CFI_FN void hal_cfi_sgold_disk(const uint32_t (*runs)[2], unsigned n);
+/* Whether the storage found layout A's volumes (the S66's map), writable from then on. */
 HAL_CFI_FN void hal_cfi_sgold_layout_a(bool found);
-/* The stock volume runs ({start, end} addresses) of the map another SGOLD stock keeps them in:
- * writable too, except where any SGOLD stock keeps its bootcore or EEPROM. */
+/* The stock volume runs ({start, end} addresses) of the map a layout B stock keeps them in:
+ * writable too, except where a layout B stock keeps its bootcore, EEPROM or table. */
 HAL_CFI_FN void hal_cfi_sgold_volumes(const uint32_t (*runs)[2], unsigned n);
 /* Opens [start, start + size) of the apps area to programs and erases until it is closed (size
  * 0): the installer's one block at a time (D111). Refused (HAL_CFI_ERR_REFUSED) in a RAM boot,

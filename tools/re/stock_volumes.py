@@ -17,7 +17,8 @@ user's extended FFS): FW89 must mount wherever the stock does (D84 amendment 202
 It also fails when any entry of the stock's table (not only the FFS and kept ones) has a block in
 the crash log sector of the dump's map (CRASHLOG, D117), which FW89 erases, and when the apps
 area (D111) boardgen's SGOLD_APPS gives the map differs from the one apps_spans() reads from the
-dump.
+dump, and when FW89's disk (SGOLD_DISK, D116) misses a block of the stock's FFS volumes or covers a
+kept region, the table's sectors, the crash log, FW89's windows or the apps area.
 """
 import argparse
 import json
@@ -34,16 +35,16 @@ KEPT = ('BCORE', 'EELITE', 'EEFULL')
 WINDOWS = ((0x80000, 0xA0000), (0x840000, 0xE00000))
 MODEL_AT = 0x210
 SECTOR = 0x20000
-# The apps area's windows (D111) per layout, flash offsets, end excluded: on layout A (EELITE at
-# FE0000) the space above the flash partitions holding FW89's code, below the FFS; on layouts B the
-# stock code around FW89's boot window and the space from FW89's body's end (None: known only at
-# run time) to the next block the stock's table lists.
-APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x840000), (None, None))}
-# Kept out on layout A: the S66's audio sectors, which the pooled disk leaves out too
-# (doc/s66-installation.md). The SGOLD crash log (D117) is at 0x17E0000 on layout A and 0x7E0000
-# on layouts B; on B the rest of that window, 0x800000-0x840000, shares a partition with FW89's
-# body (flasher only) and is left out with it.
-APPS_RESERVED = {'a': ((0x1180000, 0x11C0000), (0x17E0000, 0x1800000)),
+# The apps area's windows (D111; one run per layout since D114's amendment of 2026-12-18) per
+# layout, flash offsets, end excluded: on layout A (EELITE at FE0000) the space above the flash
+# partitions holding FW89's code, below the FFS; on layouts B the stock code around FW89's boot
+# window, up to the crash log. Layout B's space from FW89's body's end to the stock's volumes is
+# FW89's disk (SGOLD_DISK), not apps area.
+APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x840000),)}
+# Kept out: the SGOLD crash log (D117), 0x17E0000 on layout A and 0x7E0000 on layouts B; on B the
+# rest of that window, 0x800000-0x840000, shares a partition with FW89's body (flasher only) and is
+# left out with it. The S66's audio sectors (1180000-11C0000) are apps area: nothing reads them.
+APPS_RESERVED = {'a': ((0x17E0000, 0x1800000),),
                  'b': ((0x7E0000, 0x840000),)}
 BODY = WINDOWS[1][0]
 # FW89's crash log sector per SGOLD map (doc/hw/sgold-flash.md "Crash log",
@@ -126,7 +127,7 @@ def scan(path):
     found = tables(data)
     spans = apps_spans(found[0]) if len(found) == 1 else None
     result['apps'] = None if spans is None else [
-        [None if a is None else f'{a:X}', f'{b:X}'] for a, b in spans]
+        [f'{a:X}', f'{b:X}'] for a, b in spans]
     for entries in found:
         result['tables'].append({
             'address': f'{BASE + entries[0]["entry"]:08X}',
@@ -145,6 +146,16 @@ def result_map(result):
             if e['name'] in VOLUMES + KEPT}
 
 
+def raw_entries(result):
+    """A scan() result's single table back in tables()' form (offsets, blocks of one sector)."""
+    def off(text):
+        return int(text, 16) - BASE
+    return [{'name': e['name'], 'entry': off(e['entry']), 'pairs': off(e['pairs']),
+             'label': off(e['label']), 'count': e['count'],
+             'blocks': [(a, b - a) for a, b in ((int(s, 16), int(t, 16)) for s, t in e['runs'])]}
+            for e in result['tables'][0]['entries']]
+
+
 def layout(entries):
     """'a' or 'b' (doc/hw/sgold-flash.md fact 2, by where EELITE is), or None."""
     lite = [runs(e['blocks']) for e in entries if e['name'] == 'EELITE']
@@ -152,26 +163,41 @@ def layout(entries):
         tuple(tuple(r) for r in lite[0]) if lite else None)
 
 
+def table_sectors(entries):
+    """The sectors holding the stock's table: entries, block lists, names (FW89 reads them)."""
+    return [(at // SECTOR * SECTOR, -(-(at + n) // SECTOR) * SECTOR) for e in entries
+            for at, n in ((e['entry'], ENTRY), (e['pairs'], 8 * e.get('count', len(e['blocks']))),
+                               (e['label'], 16))]
+
+
+def disk_problems(entries, name):
+    """Why boardgen's SGOLD_DISK for the map is wrong for a stock with this table, [] if it isn't:
+    FW89's disk (D116) holds every block of the stock's FFS volumes and misses the kept regions,
+    the table's sectors, the crash log, FW89's windows and the apps area."""
+    disk = _boardgen().SGOLD_DISK[name]
+    inside = lambda a, b: any(s <= a and b <= e for s, e in disk)
+    hits = lambda a, b: any(a < e and s < b for s, e in disk)
+    problems = [f'{e["name"]} {a:X}-{a + n:X} outside the disk' for e in entries
+                if e['name'] in VOLUMES for a, n in e['blocks'] if not inside(a, a + n)]
+    off = [(f'{e["name"]}', a, a + n) for e in entries if e['name'] in KEPT for a, n in e['blocks']]
+    off += [('the table', a, b) for a, b in table_sectors(entries)]
+    off += [('the crash log', *crashlog(name)), *[('FW89', a, b) for a, b in WINDOWS]]
+    off += [('apps', a, b) for a, b in _boardgen().SGOLD_APPS[name]]
+    problems += [f'the disk covers {what} {a:X}-{b:X}' for what, a, b in off if hits(a, b)]
+    return problems
+
+
 def apps_spans(entries):
     """The apps area (D111) of a stock with this table: [(start, end)], flash offsets, the windows
     of its layout less every block its table lists (EXIT too), the sectors of the table itself
-    (entries, block lists, names: FW89 reads them at mount) and the reserved sectors. A start of
-    None is FW89's body's end."""
+    (entries, block lists, names: FW89 reads them at mount) and the reserved sectors."""
     lay = layout(entries)
     if lay is None:
         return None
-    used = [(a, a + n) for e in entries for a, n in e['blocks']]
-    for e in entries:
-        for at, n in ((e['entry'], ENTRY), (e['pairs'], 8 * len(e['blocks'])), (e['label'], 16)):
-            used.append((at // SECTOR * SECTOR, -(-(at + n) // SECTOR) * SECTOR))
+    used = [(a, a + n) for e in entries for a, n in e['blocks']] + table_sectors(entries)
     used += APPS_RESERVED[lay]
     spans = []
     for start, end in APPS_WINDOWS[lay]:
-        if start is None:
-            if any(a < BODY < b for a, b in used):
-                return None
-            spans.append((None, min(a for a, _ in used if a >= BODY)))
-            continue
         pieces = [(start, end)]
         for a, b in used:
             pieces = [p for x, y in pieces for p in ((x, min(y, a)), (max(x, b), y)) if p[0] < p[1]]
@@ -205,11 +231,11 @@ def check(result):
             for s, t in e['runs'] if int(s, 16) < b and a < int(t, 16)]
     if hits:
         return [f'{result["model"]}: map {name}\'s crash log {a:X}-{b:X} is in {hits}']
-    spans = [(None if a is None else int(a, 16), int(b, 16)) for a, b in result['apps'] or []]
+    spans = [(int(a, 16), int(b, 16)) for a, b in result['apps'] or []]
     if spans != _boardgen().SGOLD_APPS[name]:
         return [f'{result["model"]}: map {name}: apps area {_boardgen().SGOLD_APPS[name]}, '
                 f'the stock leaves {spans}']
-    return []
+    return [f'{result["model"]}: map {name}: {p}' for p in disk_problems(raw_entries(result), name)]
 
 
 def _boardgen():

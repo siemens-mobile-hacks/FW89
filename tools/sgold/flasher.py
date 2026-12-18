@@ -12,12 +12,12 @@ import tempfile
 if __package__:
     from .audio import embedded, resources
     from .full import BODY, BOOT_END, START, package, write_new
-    from .layout_plan import MAX_RANGES, SECTOR
+    from .layout_plan import CHANGED_RANGES, SECTOR
     from .package import LAYOUT_A, R65, check_base, check_descriptors
 else:
     from audio import embedded, resources
     from full import BODY, BOOT_END, START, package, write_new
-    from layout_plan import MAX_RANGES, SECTOR
+    from layout_plan import CHANGED_RANGES, SECTOR
     from package import LAYOUT_A, R65, check_base, check_descriptors
 
 # The boards whose stock layout (A) and descriptor offsets are verified (package.R65).
@@ -84,7 +84,7 @@ def prepare(base, image, out, readback=None, recover=None, board='s66'):
     if recover is not None:
         package(board, base, image, recover, verify=True, after_run=True, pooled=True)
         installed = recover.read_bytes()
-        spans = [(f'disk{i}', start, stop) for i, (start, stop) in enumerate(MAX_RANGES)] + spans
+        spans = [(f'disk{i}', start, stop) for i, (start, stop) in enumerate(CHANGED_RANGES)] + spans
         actions = [('restore-original', base)]
     out.mkdir(mode=0o700)
     instructions = [

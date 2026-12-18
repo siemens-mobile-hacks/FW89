@@ -6,7 +6,7 @@
 /* Storage initialization for full SGOLD boots. Cable boots use volatile drives. */
 int fw89_sgold_storage(void);
 
-/* The stock volume map fw89_sgold_storage() found and mounted (a pooled S66's too), or NULL. */
+/* The stock volume map fw89_sgold_storage() found and mounted (also under FW89's own disk), or NULL. */
 struct fw89_sgold_map;
 const struct fw89_sgold_map *fw89_sgold_stock_map(void);
 

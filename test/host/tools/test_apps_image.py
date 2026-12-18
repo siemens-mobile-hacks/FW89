@@ -90,7 +90,6 @@ class AppsImage(unittest.TestCase):
             used = [r for v in boardgen.SGOLD_MAPS[lay].values() for r in v]
             used += stock_volumes.APPS_RESERVED['a' if lay == 'a' else 'b']
             for s, e in ranges:
-                s = 0x840000 if s is None else s
                 for a, b in used:
                     with self.subTest(layout=lay, range=f'{s:#x}-{e:#x}'):
                         self.assertFalse(a < e and s < b, f'covers {a:#x}-{b:#x}')

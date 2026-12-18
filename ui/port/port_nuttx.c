@@ -390,6 +390,9 @@ static int setup(void) {
 	ui_core_read_cfg(CFG_CARD);
 #endif
 	ui_core_init();
+#ifdef FW89_ERASE_DRIVES
+	ui_format_notice();
+#endif
 	lv_refr_now(disp);
 	ui_port_lit();
 	return 0;

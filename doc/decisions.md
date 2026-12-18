@@ -4136,6 +4136,25 @@ image; the second apps range goes to /data.
   the S75, with the same growth of an existing disk.
 - The kit's apps files follow: one per contiguous run, so one per phone on map 4.
 
+**Amendment, SGOLD** (*owner, 2026-12-18*): the same rule on the SGOLD layouts
+([hw/sgold-flash.md](hw/sgold-flash.md) facts 8 and 9).
+- **Layout A** (S65, S66, SP65, CX65, CX70, M65, C65, C6V, C72, SL65): one apps run,
+  1000000–17E0000 (7.875 MiB), on the stock layout and with FW89's disk alike. The S66's audio
+  sectors 1180000–11C0000 are no longer reserved: every image carries the DSP stream and route
+  (D111, the build fails without them), `sgold_ima.c` and `sgold_dsp.c` read only the embedded
+  copies, and the only other readers were host tools reading a fullflash (checked 2026-12-18:
+  no flash address in 1180000–11C0000 left in the firmware but the NOR guard's and the MMU
+  table's). The MMU maps A1000000–A1FFFFFF and A0220000–A025FFFF uncached and writable (the
+  CFI guard keeps EEFULL), so the apps area reads uncached on SGOLD.
+- **Layouts B** (C75, ME75, CF75, CX75, M75, SK65): apps runs A0000–200000 and 220000–7E0000
+  (7.25 MiB). The third run (FW89's body's end to the first stock FFS block) goes to FW89's
+  disk and stays unused with the stock's volumes.
+- `stock_volumes.py --check` compares the one run per layout and checks the disk
+  (`disk_problems()`); `tools/sgold/full.py --after-run` allows the apps area's changes.
+- Not chosen: keeping the audio sectors out (no reader left, 256 KiB of apps area lost); a B
+  apps run after the body (it would share partitions with the body, flasher only, and the owner
+  gave the range to /data).
+
 ## D115. The store: page records with commit words, every relocation kept
 
 *2026-12-18, fw89-packages (D111 step 4).* `lib/appstore` (POSIX, host-tested under qemu-arm
@@ -4207,6 +4226,30 @@ and ASan, `test/host/tools/test_appstore.py`).
   after a core update happens before any package runs.
 - Not chosen: an installer task with progress (later, when packages are large); packages
   allowed to install others (no use yet, and it would need a permission prompt D111 rules out).
+
+**Amendment, FW89's own disk on every SGOLD phone** (*owner, 2026-12-18*): Erase drives,
+until now the S66's (Cingular table only), makes FW89's disk on every SGOLD layout, from the
+map's `SGOLD_DISK` (boardgen; the NOR guard gets its runs through `hal_cfi_sgold_disk`, only
+once the storage found the layout). Kept on every layout: BCORE, the startup sector, EEFULL,
+EELITE, FW89's body, the partition tables (A 800000–840000; B 200000–220000 and 800000–840000)
+and the crash log (A 17E0000; B 7E0000).
+- **Runs:** layout A, five runs, 139 sectors, 17.375 MiB: 20000–80000, A0000–220000 (EXIT
+  included), 260000–800000, E00000–FE0000, 1800000–2000000. Layouts B (`b88`, `b72`, `b56`):
+  40000–80000 and E00000–1FC0000, 144 sectors, 18 MiB; `sk65` also 2020000–4000000 (399
+  sectors, 49.875 MiB; its two dies aren't writable by FW89's driver yet, so read-only).
+- **Finding it:** the stock's volumes are gone, its table stays (kept): the map is the one
+  whose disk's last run carries the FW89 tag and whose volumes the table lists.
+- **The S66's old disk** (201 sectors, 25.125 MiB, the apps area's range too) is recognised by
+  the tags in 1000000–17FFFFF, mounted read-write as before, without apps area; the crash log
+  isn't armed in it. The user is told at start (toast) and by Erase drives' prompt; it is never
+  converted silently. Erase drives then erases all 201 sectors and formats the new disk; a cut
+  leaves a damaged disk (tags in the apps range with too few elsewhere, or a partial new disk),
+  and Erase drives starts over.
+- Not chosen: converting the old disk in place (sieffs has no shrink; the files would have to
+  move through RAM or the card, and a cut would lose them); the old disk read-only (the owner
+  chose read-write without apps area); 40000–80000 left out on B (stock code like A's
+  20000–80000, which the owner put in A's disk; the SK65's 2000000–2020000, in no table entry,
+  stays out).
 
 ## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
 
