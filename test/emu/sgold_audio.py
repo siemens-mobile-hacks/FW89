@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""S66 Files → Music playback on a private control with generated WAV and MP3 audio."""
+"""S66 Files → Music playback on a private control with generated WAV, MP3 and MIDI audio.
+
+On the flash image it also checks the CPU governor: the stock's 26 MHz idle divider, 52 MHz waits
+while it plays and a log line for each change, each new running clock timed by the STM; --cap
+plays at another cap chosen in Settings (208: the AHB on phase shifter 2). --board s65 installs on a
+copy of an S65 fullflash ($FW89_FULLFLASH_S65 or --base) on the emulator's S65."""
 import argparse
 import os
 from pathlib import Path
@@ -34,21 +39,44 @@ def tones(tmp, base, low_rate=False):
             if channels == 2:
                 pcm[:, 0 if filename == 'A.wav' else 1] = 0
             out.writeframes(pcm.astype('<i2').tobytes())
+    midi(directory / 'E.mid')
     run('ffmpeg', '-v', 'error', '-i', directory / 'C.wav', '-b:a',
         '32k' if low_rate else '128k', directory / 'C.mp3')
     (directory / 'C.wav').unlink()
+    return with_files(tmp, base, directory.parent)
+
+
+def with_files(tmp, base, root):
+    """A copy of the S66/S65 fullflash BASE whose FFS (/data) holds the files under ROOT only."""
     fs = ROOT / 'third_party/sieffs'
     tool = tmp / 'sgold-pack'
     run('cc', '-std=c17', '-O2', '-I', fs / 'include', '-I', fs / 'src',
         fs / 'tools/sgold_pack.c', *sorted((fs / 'src').glob('*.c')), '-o', tool)
     volume = tmp / 'tones.ffs'
-    run(tool, directory.parent, volume, 'FFS', '89')
+    run(tool, root, volume, 'FFS', '89')
     data = volume.read_bytes()
     require(len(data) == 89 * 131072 and len(base) == 32 << 20, 'unexpected S66 layout')
     copy = bytearray(base)
     copy[0x4e0000:0x800000] = data[:0x320000]
     copy[0x1800000:] = data[0x320000:]
     return copy
+
+
+def midi(path):
+    """C5 (523.25 Hz) on a flute, 2.9 s at 120 bpm; the release ends the track at about 3 s."""
+    def var(n):
+        out = [n & 0x7F]
+        while n > 0x7F:
+            n >>= 7
+            out.insert(0, 0x80 | (n & 0x7F))
+        return bytes(out)
+    events = (var(0) + bytes([0xC0, 73]) + var(0) + bytes([0x90, 72, 127]) +
+              var(2784) + bytes([0x80, 72, 0]) + var(0) + bytes([0xFF, 0x2F, 0]))
+    path.write_bytes(b'MThd' + (6).to_bytes(4, 'big') + bytes([0, 0, 0, 1, 1, 0xE0]) +
+                     b'MTrk' + len(events).to_bytes(4, 'big') + events)
+
+
+TONES = ((440, .99), (660, .99), (520, .99), (780, .99), (524, .9))
 
 
 def spectrum(wav):
@@ -65,8 +93,9 @@ def spectrum(wav):
         fraction = power[max(0, peak - 2):peak + 3].sum() / power.sum()
         bins.append((peak * 2, fraction))
     print('audio windows (Hz, tone power %)', [(f, round(100 * float(v), 2)) for f, v in bins])
-    for tone in (440, 660, 520, 780):
-        require(sum(hz == tone and share > .99 for hz, share in bins) >= 4,
+    # The MIDI synth's FM flute has weak harmonics: 90% of its power at the fundamental.
+    for tone, clean in TONES:
+        require(sum(hz == tone and share > clean for hz, share in bins) >= 4,
                 f'insufficient clean audio at {tone} Hz')
 
 
@@ -82,28 +111,28 @@ def intervals(changes):
 def verify_audio(path):
     changes = amplifier(path / 'trace.log')
     durations = intervals(changes)
-    require(1 <= len(durations) <= 4 and
+    require(1 <= len(durations) <= len(TONES) and
             [v for _, v in changes] == ['83', 'B9'] * len(durations),
             f'unexpected amplifier switches {changes}')
     print('audio speaker intervals', [round(d, 3) for d in durations])
     # Library queues can keep the speaker enabled across gapless transitions.
     tracks = [round(d / 3) for d in durations]
-    require(sum(tracks) == 4 and abs(sum(durations) - 12) < .15 and
+    require(sum(tracks) == len(TONES) and abs(sum(durations) - 3 * len(TONES)) < .2 and
             all(n > 0 and abs(d - 3 * n) < .15 for d, n in zip(durations, tracks)),
             'three-second track duration mismatch')
     spectrum(path / 'audio.wav')
 
 
-def exercise(name, tmp, base, image, ram=None, boost=False):
+def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'):
     flash = tmp / 'guest.bin'
     if ram:
         flash.write_bytes(base)
     else:
-        package('s66', base, image, flash)
+        package(board, base, image, flash)
     con = Console(name)
     path = con.log.parent
     trace = path / 'trace.log'
-    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+    run(*EMU, 'start', name, '--device', f'siemens-{board}', '--flash', flash, '--rw', '--serial',
         '--sim', 'none', '--trace-io', 'GPIO,PMIC,CGU', '--wav', '--trace-time',
         *(['--wait-serial'] if ram else []))
     try:
@@ -124,11 +153,18 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
         keys = ['kp_add'] * 8 if ram else []
         keys.append('kp_enter')
         if boost:
-            # Settings → Processor → 208 MHz → confirm, Home, back to Music.
+            # Settings → Processor → 208 MHz, Home, back to Music.
             keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 4
-            keys += ['kp_enter', 'up', 'kp_enter', 'f1', 'f4', 'kp_enter'] + ['up'] * 3
-        # Files → Phone → Sounds → A.wav. The player advances automatically.
-        keys += ['down', 'kp_enter'] + (['down'] if ram else []) + ['kp_enter'] * 3
+            keys += ['kp_enter', 'up', 'kp_enter', 'f4', 'kp_enter'] + ['up'] * 3
+        if cap != 104:
+            # Settings (below Terminal) → Processor (row 7, on 104 MHz: 208 above, 52 and 26
+            # below) → the cap, Home, the launcher again.
+            moves = {208: ['up'], 52: ['down'], 26: ['down', 'down']}[cap]
+            keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
+            keys += ['f4', 'kp_enter']
+        # Files (digit 0 in the launcher's grid) → Phone → Sounds → A.wav. The player advances
+        # automatically.
+        keys += ['0'] + (['down'] if ram else []) + ['kp_enter'] * 3
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
                 require(dsp_ready not in con.text(), 'DSP started before playback')
@@ -139,7 +175,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
             require(not re.search(FAULT, con.text()), 'firmware fault during playback')
-            if sum(intervals(amplifier(trace))) >= 11.85:
+            if sum(intervals(amplifier(trace))) >= 3 * len(TONES) - .15:
                 break
             time.sleep(.6)
         if ram:
@@ -152,44 +188,88 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
             for start, end in ((0, 0x260000), (0x800000, 0x1800000)):
                 require(after[start:end] == base[start:end], 'NOR changed outside stock FFS')
         else:
-            package('s66', base, image, path / 'flash.bin', verify=True, after_run=True)
+            package(board, base, image, path / 'flash.bin', verify=True, after_run=True)
     if boost:
         require('F45000A8: 00420002 (CGU_CON1)' in trace.read_text(errors='replace'),
                 '208 MHz phase not selected')
+    if not ram:
+        verify_governor(con.text(), trace, cap)
     verify_audio(path)
+
+
+def measured_line(log, run, cap, by):
+    """The line of a new running clock, its STM measurement within 3 % of the clock."""
+    m = re.search(rf'cpu: run={run} idle=\d+ cap={cap} by={by} cpu_mhz={run} measured=([\d.]+)', log)
+    require(m, f'no {run} MHz line by {by}')
+    require(abs(float(m[1]) - run) < run * .03, f'{run} MHz measured as {m[1]}')
+
+
+def verify_governor(log, trace, cap):
+    """The stock S66's clock switching and the 208 MHz AHB (doc/hw/sgold-s66-clocks.md), each
+    change logged."""
+    measured_line(log, 104, 104, 'cap')
+    if cap != 104:
+        measured_line(log, cap, cap, 'cap')
+    if cap > 26:
+        # 52 MHz waits while it plays; at 208 the divider's / 4 is the lowest it gets.
+        require(f'cpu: run={cap} idle=52 cap={cap} by=audio cpu_mhz={cap}' in log,
+                'no 52 MHz idle line for playback')
+        require(f'cpu: run={cap} idle=26 cap={cap} by=audio cpu_mhz={cap}' in log,
+                'no 26 MHz idle line after playback')
+    text = trace.read_text(errors='replace')
+    dividers = {int(v, 16) & 0x1300 for v in re.findall(r'WRITE\[4\] F45000AC: ([0-9A-F]{8})', text)}
+    want = {104: {0x1300, 0x1100, 0x0100}, 52: {0x1300, 0x1100}, 26: {0x1300},
+            208: {0x1300, 0x0100}}[cap]
+    require(want <= dividers, f'CGU_CON2 CPU dividers {sorted(map(hex, dividers))}')
+    ahb = {int(v, 16) & 0x700000 for v in re.findall(r'WRITE\[4\] F45000A8: ([0-9A-F]{8})', text)}
+    require((0x400000 in ahb) == (cap == 208), f'CGU_CON1 AHB sources {sorted(map(hex, ahb))}')
+    ebu = {int(v, 16) & 0x70 for v in re.findall(r'WRITE\[4\] F45000AC: ([0-9A-F]{8})', text)}
+    require(ebu <= {0x00, 0x20}, f'the EBU left the PLL: {sorted(map(hex, ebu))}')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', required=True)
-    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--board', choices=['s66', 's65'], required=True)
+    parser.add_argument('--base', type=Path, help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--boost', action='store_true', help='select 208 MHz on the S66 RAM UI')
     mode.add_argument('--low-rate', action='store_true', help='use 8/16 kHz tracks on a 26 MHz CPU')
+    mode.add_argument('--cap', type=int, choices=[208, 52, 26], default=104,
+                      help='select this CPU cap in Settings (flash image)')
     args = parser.parse_args()
     if args.boost and not args.ram:
         parser.error('--boost requires --ram')
+    if args.cap != 104 and args.ram:
+        parser.error('--cap is for the flash image')
+    if args.board != 's66' and args.ram:
+        parser.error('--ram is for the S66')
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
             *(['--ram'] if args.ram else []))
-    control = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
+    control = (args.base or Path(os.environ[f'FW89_FULLFLASH_{args.board.upper()}'])).read_bytes()
     ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
     image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
-    # Flash images and RAM payloads carry the stream and route tables themselves (D111): the
-    # stock's copies are erased, so a read of them would fail the DSP start.
-    require(audio.embedded(image or ram.read_bytes()), 'no S66 DSP stream in the image')
-    control = bytearray(control)
-    for _, lo, hi, _ in audio.PARTS:
-        control[lo:hi] = b'\xff' * (hi - lo)
-    print('audio embedded resources, both stock ranges erased')
+    if args.board == 's66':
+        # Flash images and RAM payloads carry the stream and route tables themselves (D111): the
+        # stock's copies are erased, so a read of them would fail the DSP start.
+        require(audio.embedded(image or ram.read_bytes()), 'no S66 DSP stream in the image')
+        control = bytearray(control)
+        for _, lo, hi, _ in audio.PARTS:
+            control[lo:hi] = b'\xff' * (hi - lo)
+        print('audio embedded resources, both stock ranges erased')
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
-        exercise(args.name, tmp, tones(tmp, control, args.low_rate), image, ram, args.boost)
-    rates = '8/16 kHz' if args.low_rate else '8/16/44.1/48 kHz'
+        # 44.1 kHz MP3 decoding overloads at 52 MHz, as at the RAM image's 26.
+        low_rate = args.low_rate or args.cap < 104
+        exercise(args.name, tmp, tones(tmp, control, low_rate), image, ram, args.boost,
+                 args.cap, args.board)
+    rates = '8/16 kHz' if low_rate else '8/16/44.1/48 kHz'
     kept = 'non-FFS regions'
-    print(f'PASS S66 speaker, playlist, MP3, WAV, {rates} and unchanged {kept}')
+    clock = '' if ram else f', CPU governor at {args.cap} MHz'
+    print(f'PASS {args.board.upper()} speaker, playlist, MP3, WAV, MIDI, {rates}{clock} and unchanged {kept}')
 
 
 if __name__ == '__main__':

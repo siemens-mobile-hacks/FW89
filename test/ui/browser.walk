@@ -14,8 +14,8 @@ await browser/page
 emu-only loaded                                    # the phone says when the page is in
 wait 800                                           # the download, and the dialog's closing
 shot page
-key soft_left                                      # Links: the sheet of the page's links
-expect browser/page+sheet
+key soft_left                                      # Links: the list of the page's links
+expect browser/links
 shot links
 key soft_right
 expect browser/page

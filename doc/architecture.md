@@ -306,7 +306,8 @@ image, which `--board s75` and `s68` also build: [development.md](development.md
    stock routines the board lists (D19) too.
 3. Write the image and erase the apps and data regions, or write a data image there
    (`--data-image`). FW89 formats an empty data region at its first boot; `tools/fw89.py mkdata`
-   (the sieffs driver's `tools/sieffsimg`) makes an image pre-loaded with files.
+   (`third_party/sieffs/tools/sieffsimg.c`, built as `build/tools/mksieffs`) makes an image
+   pre-loaded with files.
 4. Verify that the kept regions (BCORE, EELITE, EEFULL) are byte-identical to the base.
    Refuse to write the output otherwise.
 5. Put the emulator's `.esn` sidecar next to the output: the base's own, or the one cached for
@@ -527,9 +528,9 @@ PMIC traces.
 - **NuttX's IPv4 stack** (TCP, UDP, the loopback device, `/dev/net/tun`, a RAM routing table, the
   DNS client) is selected by `os/nuttx/boards/pmb887x/configs/common/net.defconfig`, which the
   `fw89*` defconfig fragments include; `nsh` and `bare` don't ([D57](decisions.md)).
-- **The modem app's TUN** (`third_party/osmocom/port/nuttx/osmo_tun.c`) is osmocom-bb's
-  `osmo_tundev`/`osmo_netdev` over that device and the socket ioctls; a PDP context is a TUN
-  interface with the default route through it.
+- **The modem app's TUN** (`third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c`) is
+  osmocom-bb's `osmo_tundev`/`osmo_netdev` over that device and the socket ioctls; a PDP context
+  is a TUN interface with the default route through it.
 - **The browser** (`apps/browser`, [browser.md](browser.md)) is the first user: URLs, HTML to
   text, an HTTP/1.1 client of its own on POSIX sockets and the SDK's TLS client, for `http` and
   `https`. `services/init` has the console's `net status` and the loopback test server (`httpd`,

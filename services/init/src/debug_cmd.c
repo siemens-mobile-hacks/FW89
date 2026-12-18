@@ -204,9 +204,55 @@ static int stack_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
+/* heap [leave KIB | release]: the heap's use; leave holds native memory, the largest free block
+   first, then ever smaller pieces down to 64 bytes, until about KIB are free (checking that what
+   runs out fails gracefully: "leave 0" leaves no block a program could use); release frees it.
+   The held blocks are chained through their first word, so holding takes no memory of its own
+   (an array of them could not grow once the heap was cut into small pieces). */
+#define HOLD_BLOCK 4096u
+#define HOLD_MIN 64u
+#define HOLD_OVERHEAD 16u /* about a heap node's header */
+static void *held;
+
+static bool hold(size_t n) {
+	void **p = malloc(n);
+
+	if (!p)
+		return false;
+	*p = held;
+	held = p;
+	return true;
+}
+
+static void heap_leave(size_t want) {
+	for (;;) {
+		struct mallinfo m = mallinfo();
+		size_t largest = (size_t)m.mxordblk;
+
+		if ((size_t)m.fordblks <= want + HOLD_BLOCK || largest <= want + HOLD_BLOCK ||
+		    !hold(largest - want - HOLD_OVERHEAD))
+			break;
+	}
+	for (size_t piece = HOLD_BLOCK; piece >= HOLD_MIN; piece /= 2) {
+		struct mallinfo m = mallinfo();
+		size_t budget = (size_t)m.fordblks > want ? (size_t)m.fordblks - want : 0;
+
+		while (budget >= piece + HOLD_OVERHEAD && hold(piece))
+			budget -= piece + HOLD_OVERHEAD;
+	}
+}
+
 static int heap_cmd(int argc, char *argv[]) {
-	(void)argc;
-	(void)argv;
+	if (argc == 3 && strcmp(argv[1], "leave") == 0) {
+		heap_leave((size_t)strtoul(argv[2], NULL, 10) * 1024u);
+	} else if (argc == 2 && strcmp(argv[1], "release") == 0) {
+		while (held) {
+			void *next = *(void **)held;
+
+			free(held);
+			held = next;
+		}
+	}
 	struct mallinfo mi = mallinfo();
 	printf("fw89: heap used=%lu free=%lu largest=%lu\n", (unsigned long)mi.uordblks,
 	        (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);

@@ -10,21 +10,6 @@ from pathlib import Path
 from statistics import median
 
 
-# ARM926 pvmp3 and the independent integer synthesis model differ by at
-# most one PCM unit on these exact fixtures. See doc/dsp-phone-bench.md.
-# A mismatch requires both full reference hashes, never just the filename.
-MP3_REFERENCE = {
-    'm16': (
-        '3402af683d1cc532d85ee9e476f77b1048a0cedb16f2e3171817a0f655037435',
-        'b5863b468d55cc25c03f9eb4b069526076d1f264998f1ca345b723931aa71ce8',
-    ),
-    'm44': (
-        'b21425550d75d78c6f7d64c58fea4276203e8044e29ec733ccbe6c45abf6129e',
-        '2150735ee49bc2a29c52a00df41dc4b24bb99b402e872dfdbf0820c5d397c407',
-    ),
-}
-
-
 def fields(tokens):
     result = {}
     for token in tokens:
@@ -147,10 +132,7 @@ def measure(case, helix=False):
         h = case['hash']
         pair = h['arm'], h['dsp']
         exact = pair[0] == pair[1] and h['equal'] == '1' and len(pair[0]) == 64
-        model = MP3_REFERENCE.get(clip) == pair and h['equal'] == '0'
-        if model:
-            details += ' verified-mp3-rounding'
-        if not (exact or model) or int(h['work']) <= 0:
+        if not exact or int(h['work']) <= 0:
             bad.append('pcm-compare')
         details += f" pcm-equal={h['equal']} hash-work={h['work']} hash-fallback={h['fallback']}"
     work = {k: codec[k] for k in ('fir', 'mp3', 'aac', 'fft') if codec[k]}
@@ -273,14 +255,6 @@ def self_test():
     assert not summarize(checked)[1]
     lines, failed = summarize(checked.replace('dsp=aaa', 'dsp=bbb'))
     assert failed and 'EXCLUDED' in lines[-1]
-    a, b = MP3_REFERENCE['m16']
-    verified = checked.replace('a16', 'm16').replace('id=56', 'id=55')
-    verified = verified.replace('mp3', 'other').replace('aac', 'mp3').replace('other', 'aac')
-    verified = verified.replace(
-        'arm=' + 'a' * 64 + ' dsp=' + 'a' * 64 + ' equal=1', f'arm={a} dsp={b} equal=0')
-    assert not summarize(verified)[1]
-    assert summarize(verified.replace(b, '0' * 64))[1]
-    assert summarize(verified.replace(a, '0' * 64))[1]
     hx = audio.replace('suite=audio', 'suite=helix-audio').replace('mode=dsp', 'mode=helix')
     hx = hx.replace('aac=47', 'aac=0 helix=48 helix_errors=0')
     lines, failed = summarize(hx)

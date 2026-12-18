@@ -41,11 +41,12 @@ static int print_status(struct bus *b) {
 	if (err)
 		return err;
 	printf("audio: status state=%s pos=%lu dur=%lu track=%lu format=%u rate=%lu channels=%u "
-	       "out_rate=%lu output=%s volume=%u eq=%s next=%u underruns=%lu\n",
+	       "out_rate=%lu output=%s volume=%u eq=%s next=%u underruns=%lu direct=%u\n",
 	        state_name(st.state), (unsigned long)st.position_ms, (unsigned long)st.duration_ms,
 	        (unsigned long)st.track, st.format, (unsigned long)st.sample_rate, st.channels,
 	        (unsigned long)st.out_rate, st.output == AUDIOD_OUT_HEADSET ? "headset" : "speaker",
-	        st.volume, audiod_eq_name(st.eq), st.has_next, (unsigned long)st.underruns);
+	        st.volume, audiod_eq_name(st.eq), st.has_next, (unsigned long)st.underruns,
+	        (st.flags & AUDIOD_FLAG_DIRECT) != 0);
 	return 0;
 }
 
@@ -56,10 +57,11 @@ static int print_stats(bool reset) {
 	if (err)
 		return err;
 	printf("audio: stats underruns=%lu underrun_ms=%lu blocks=%lu ring_min_ms=%lu "
-	       "decode_us=%lu output_us=%lu decoded=%llu output=%llu\n",
+	       "decode_us=%lu output_us=%lu decoded=%llu output=%llu direct=%llu\n",
 	        (unsigned long)d.underruns, (unsigned long)d.underrun_ms, (unsigned long)d.blocks,
 	        (unsigned long)d.ring_min_ms, (unsigned long)d.decode_us, (unsigned long)d.output_us,
-	        (unsigned long long)d.decoded_frames, (unsigned long long)d.output_frames);
+	        (unsigned long long)d.decoded_frames, (unsigned long long)d.output_frames,
+	        (unsigned long long)d.direct_frames);
 	printf("audio: cache hits=%lu misses=%lu reads=%lu max_wait_ms=%lu ahead=%lu error=%ld "
 	       "accessory_changes=%lu\n",
 	        (unsigned long)d.cache_hits, (unsigned long)d.cache_misses,

@@ -72,7 +72,7 @@ void dec_register_arm(void) {
 	        &dec_backend_amr_nb,
 	        &dec_backend_amr_wb,
 #endif
-#ifdef FW89_HELIX
+#if defined(FW89_HELIX) && !defined(DEC_HELIX_EXPLICIT)
 	        /* Equal ARM ranks preserve this order. PacketVideo handles other AAC profiles. */
 	        &dec_helix_mp3,
 	        &dec_helix_aac,
@@ -80,6 +80,9 @@ void dec_register_arm(void) {
 #endif
 #ifdef DEC_HAVE_MP3
 	        &dec_backend_mp3,
+#endif
+#ifdef DEC_HAVE_MIDI
+	        &dec_backend_midi,
 #endif
 #ifdef DEC_HAVE_AAC
 	        &dec_backend_aac,
@@ -91,12 +94,12 @@ void dec_register_arm(void) {
 		dec_register(arm[i]);
 }
 
-/* The partial AAC/MP3 transforms cost more ARM busy time than they save,
- * including time spent handing off intermediate buffers. Keep them available
- * for explicit comparisons. This does not affect DSP output or filtering. */
+/* The partial AAC transforms cost more ARM busy time than they save, including time spent
+ * handing off intermediate buffers. Keep them available for explicit comparisons. mp3-dsp is
+ * automatic (D108). This does not affect DSP output or filtering. */
 static bool automatic(const struct dec_backend *b) {
 	return force_dsp_codecs || b->rank != DEC_RANK_DSP ||
-	       (b->format != TAGS_FMT_MP3 && b->format != TAGS_FMT_AAC && b->format != TAGS_FMT_M4A);
+	       (b->format != TAGS_FMT_AAC && b->format != TAGS_FMT_M4A);
 }
 
 const struct dec_backend *dec_backend_for(uint8_t format) {
@@ -276,6 +279,10 @@ const char *dec_backend_name(const struct dec *d) {
 void dec_set_urgent(struct dec *d, bool low) {
 	if (d->b->urgent)
 		d->b->urgent(d->state, low);
+}
+
+int dec_set_direct(struct dec *d, dec_direct_sink sink, void *ctx) {
+	return d->b->direct ? d->b->direct(d->state, sink, ctx) : DEC_ERR_UNSUPPORTED;
 }
 
 long dec_decode(struct dec *d, int16_t *pcm, size_t max_frames) {

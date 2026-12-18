@@ -315,6 +315,24 @@ path.
   output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and
   `test/java/midi.jar`, captures checked).
 
+**SGOLD (S65/S66): the ARM synth.** The 0602 DSP has a synth too, but with data the stock builds
+at run time and records of its own ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "Stock MIDI"),
+so FW89 doesn't drive it. The S66 output (`out_sgold.c`) has no `midi_bank`, and the player then
+opens a MIDI file as an ordinary track: the `midi-arm` decoder (`dec_midi.c`) renders it with
+`lib/midi`'s ARM synth (`pcm.c`: 24 voices, two-operator FM with one patch per General MIDI
+family, swept-sine and noise drums, volume, expression, sustain, pitch bend and its range) as
+16 kHz mono PCM into the ring, the IMA encoder and the DSP's speaker path, like a WAV. Such a
+track has gapless neighbours, the EQ and the resampler. MIDI data from Java (`AUDIOD_REQ_MIDI`)
+takes the same synth without a file or a decoder (`open_midi_pcm`): the player keeps a
+`struct midi_pcm` as its current track, as it keeps the DSP synth's `midi_player` elsewhere, and
+the output thread renders it block by block at the output's rate (lock held), both channels the
+same, beeps and tones mixed over it, looping as the request asks (`midi_pcm_seek(0)` at the end)
+and ending with `AUDIOD_EVT_END`. Seeks, `AUDIOD_REQ_MIDI_LEVEL` (the synth's master level), the
+status and the one-sound-at-a-time take-over are the DSP synth's. `test/emu/sgold_audio.py` plays
+a generated MIDI file after the WAV and MP3 tracks and checks its tone in the capture;
+`test/emu/sgold_java_midi.py` runs `test/java/midi.jar` on the S66 (or S65); host:
+`test_audiod`'s `test_player_midi_arm`.
+
 ## Size
 
 EL71 release image, from the link map: audiod 18.7 KB, SpeexDSP 7.8 KB, DSP output and

@@ -47,6 +47,20 @@ test('step 1: a base of the wrong size, bootcore or with a blank kept region is 
 	assert.throws(() => checkBase(blank, board), /kept region EEFULL \(A01E0000-A01EFFFF\) of the base is blank/);
 });
 
+// The same pair as tools/stock_resources.py's check_base (test_stock_resources.py, tagless base).
+test('step 1: a base without a bootcore model tag is taken by its stock model record', () => {
+	const e71 = testBoard(boardToml(), 'e71').board;
+	const el71 = testBoard(boardToml(), 'el71').board;
+	const base = testBase();
+	base.fill(0xFF, 0x3E000, 0x3E008);
+	base.set(Buffer.from('E71\0\0\0\0\0', 'latin1'), 0x8FC70);
+	base.set(Buffer.from('BENQ-SIEMENS\0\0\0\0', 'latin1'), 0x8FC80);
+	checkBase(base, e71);
+	assert.throws(() => checkBase(base, el71), /bootcore model \(none\) and firmware model E71: wrong board for "el71"/);
+	base.set(Buffer.from('EL71\0\0\0\0', 'latin1'), 0x3E000);
+	assert.throws(() => checkBase(base, e71), /bootcore model EL71 and firmware model E71: wrong board for "e71"/);
+});
+
 test('step 2: the DSP stream is extracted and checked against the accepted hashes', () => {
 	const [blob] = extractStock(testBase(), board, noWarnings);
 	assert.equal(blob.name, 'dsp-stream');

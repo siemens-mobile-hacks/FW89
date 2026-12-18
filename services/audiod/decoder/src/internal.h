@@ -79,7 +79,8 @@ struct dec_pcm {
 	uint64_t total; /* stop after this many frames; 0 = no limit */
 };
 
-/* Delivers buffered frames to dst; returns the count (0 when buf is drained or at total). */
+/* Delivers buffered frames to dst (NULL: counts them only); returns the count (0 when buf is
+ * drained or at total). */
 size_t dec_pcm_take(struct dec_pcm *p, int16_t *dst, size_t max);
 static inline bool dec_pcm_ended(const struct dec_pcm *p) {
 	return p->total && p->done >= p->total;
@@ -118,6 +119,7 @@ extern const struct dec_backend dec_backend_vorbis;
 extern const struct dec_backend dec_backend_amr_nb;
 extern const struct dec_backend dec_backend_amr_wb;
 extern const struct dec_backend dec_backend_mp3;
+extern const struct dec_backend dec_backend_midi;
 extern const struct dec_backend dec_backend_aac;
 extern const struct dec_backend dec_backend_m4a;
 

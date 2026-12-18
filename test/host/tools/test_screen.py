@@ -56,6 +56,17 @@ class CompareArrays(unittest.TestCase):
         mask[0, 0] = False
         self.assertEqual(screen.compare(b, a, mask).differing, 1)
 
+    def test_mask_hiding_most_pixels_fails(self):
+        a = image()
+        mask = np.ones((16, 24), dtype=bool)
+        r = screen.compare(255 - a, a, mask)
+        self.assertFalse(r.ok)
+        self.assertEqual(r.message, 'the mask hides 384 of 384 pixels, more than half')
+        mask[8:, :] = False
+        self.assertTrue(screen.compare(a, a, mask).ok)
+        mask[8, 0] = True
+        self.assertFalse(screen.compare(a, a, mask).ok)
+
     def test_size_mismatch(self):
         r = screen.compare(image(24, 16), image(16, 24))
         self.assertFalse(r.ok)

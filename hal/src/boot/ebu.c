@@ -512,7 +512,9 @@ HAL_RAMFUNC void hal_boot_ebu(const struct hal_boot_ebu *e) {
 		EBU_BUSAP(6) = SLOW_BUSAP;
 		EBU_ADDRSEL(2) = e->flash2_window;
 		EBU_ADDRSEL(6) = e->flash2_window | ENABLE;
-		EBU_BUSCON(2) = e->flash2_buscon;
+		/* Write-protected, unlike the stock's Intel pair: hal_cfi_put() lifts WRITE per store
+		 * (ebu-sdram.md, "FW89's implementation"). */
+		EBU_BUSCON(2) = e->flash2_buscon | WP;
 		EBU_BUSAP(2) = e->flash2_busap;
 		EBU_ADDRSEL(6) = e->flash2_window;
 		EBU_ADDRSEL(2) = e->flash2_window | ENABLE;

@@ -15,6 +15,7 @@ import time
 from PIL import Image
 
 from sgold_shell import Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
+import stock_light  # noqa: E402  (on the path through sgold_shell)
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio  # noqa: E402
@@ -41,9 +42,9 @@ SCREENS = {
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
 RAM_SCREENS = {
-    'files': 'ffdf8bd33a99bafebd7b036bf6b747ea933e5851f531a6f14a28519bb066e7f0',
+    'files': 'cabe7f7b3c046a5c0c4796abe625d0b3916a489983a2d0e300bf1a212aa9a8c9',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
-    'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
+    'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
     'menu': '43b2ed22a2bfe8d66f034f8cdac2f59801fec86359bbab1f6cfd1e262a25e7d7',
@@ -95,6 +96,19 @@ def check_ram_clock(log, trace):
     require([(a, v) for a, v, _ in bus] == expected + enter + leave + settings and
             all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
             f'unexpected S66 clock path: {bus}')
+
+
+def switched_off(name, timeout=20):
+    """The emulated D1094 cuts the power at POWER.POWEROFF, before FW89 can log it."""
+    pid = int((ROOT / 'build/run' / name / 'pid').read_text())
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(.1)
+    raise ValueError('the emulator kept running after the switch-off request')
 
 
 def exercise(name, flash, ram=None):
@@ -179,6 +193,7 @@ def exercise(name, flash, ram=None):
         else:
             wait(con, 'input: END released')
             wait(con, 'fw89_main: ui 0')
+            wait(con, 'light: read 07=0d 12=40 13=40 14=20')
         log = con.text()
         midp_kib = (ROOT / 'build/midp20/midp20.jar').stat().st_size >> 10
         for marker in (('board=s66 hwid=333 cpu=104 os=nuttx ram-boot (full, SieFFS) ram=8M',
@@ -190,7 +205,8 @@ def exercise(name, flash, ram=None):
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', f'fw89_main: midp {midp_kib} KiB in /rom',
                        'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
-                       'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
+                       'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0',
+                       'light: read 07=0d 12=40 13=40 14=20')):
             require(marker in log, f'missing {marker}')
         # The emulator seeds a running, valid counter at its first start (doc/hw/rtc.md fact 12).
         require(re.search(r'rtc: 32 kHz clock (started|running), time ok', log),
@@ -213,10 +229,7 @@ def exercise(name, flash, ram=None):
             press('down', 4)  # Processor
             press('kp_enter')
             press('up')
-            press('kp_enter')
-            press('f2')  # Cancel first. The trace must show only one activation.
-            press('kp_enter')
-            press('f1')
+            press('kp_enter')  # 208 MHz, no confirmation; saved, so Files shows less free
             screen('fast')
             press('f4')
             screen('home')
@@ -250,6 +263,14 @@ def exercise(name, flash, ram=None):
             press('f4')
             screen('home')
         require('javad: hidden' in con.text(), 'Java surface still visible')
+        if not ram:
+            # powerd's timeout turns the light off; the next key only lights it (doc/powerd.md).
+            require(re.search(r'powerd: screen on level=[1-5]', con.text()), 'backlight never lit')
+            wait(con, r'powerd: screen off level=0', len(con.text()), timeout=90)
+            woke = len(con.text())
+            press('down')
+            wait(con, r'powerd: screen on level=[1-5]', woke)
+            screen('home')
         press('f4')
         if ram:
             screen('home')
@@ -265,10 +286,12 @@ def exercise(name, flash, ram=None):
             screen('power')
             press('kp_enter')
             powered_off()
+            switched_off(name)
             require('ui: sync' in con.text(), 'missing RAM shutdown sync')
         else:
             press('kp_enter')
             powered_off()
+            switched_off(name)
             require('powerd: sync' in con.text(), 'missing sync')
     finally:
         run(*EMU, 'stop', name)
@@ -292,6 +315,15 @@ def exercise(name, flash, ram=None):
         check_s66_ram_light(trace.replace('[PMIC] WRITE[1] 0E: 14', ''))
     else:
         require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
+        # The stock's path (doc/hw/backlight.md facts 3, 8): master, VBOOST_EN, both sinks.
+        light = stock_light.classify(stock_light.parse(trace))
+        require(light and (light['boost'], light['level'], light['control_before'],
+                           light['keypad_follows']) == ('vboost', 0x40, 0x20, True),
+                f'light path differs from the stock: {light}')
+        lit = writes.index('07: 0D')
+        off = writes.index('07: 09', lit)
+        require(writes[off - 2:off] == ['12: 00', '13: 00'] and writes.index('07: 0D', off),
+                f'no idle light-off and wake: {writes[lit:lit + 12]}')
     print(f'app watchdog {sum(gaps):.1f}s, longest gap {max(gaps):.3f}s')
 
 

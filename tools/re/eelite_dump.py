@@ -63,6 +63,9 @@ def find(p, size, nsg, full, bid):
 
 def read(p, size, nsg, full, at):
     stored, off, inline = locate(p, at, nsg, full)
+    end = strided(off, stored - 1) + 1 if inline and stored else off + stored
+    if off < 0 or end > size:
+        return None
     if not nsg:
         return p[off:off + stored - 1], p[off + stored - 1]
     if inline:

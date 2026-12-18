@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include <audiod/service.h>
+#include <platform/cpu.h>
 #include <platform/dsp.h>
 #include <platform/sgold_ima.h>
 
@@ -68,6 +69,8 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 	e->step = step;
 	e->saved = 4;
 	write_errors = 0;
+	/* The stock idles at 52 MHz, not 26, while it plays (doc/hw/sgold-s66-clocks.md). */
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
 	printf("audio: s66 start rate=%u step=%u\n", rate, step);
 	return 0;
 }
@@ -136,8 +139,14 @@ static int write_block(void *ctx, const int16_t *samples, size_t n) {
 static int stop(void *ctx) {
 	(void)ctx;
 	int err = sgold_ima_stop();
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 	printf("audio: s66 stop %d, %u write errors\n", err, write_errors);
 	return err;
+}
+
+static int key_click(void *ctx) {
+	(void)ctx;
+	return sgold_key_click();
 }
 
 static const struct player_out_ops ops = {
@@ -146,6 +155,7 @@ static const struct player_out_ops ops = {
         .write = write_block,
         .volume = volume,
         .stop = stop,
+        .key_click = key_click,
         .fixed_rate = 16000,
         .mono = true,
 };

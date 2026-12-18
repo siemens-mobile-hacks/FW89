@@ -108,9 +108,11 @@ static uint64_t tick_us(const struct midi_file *f, uint32_t tick) {
 /* Decodes the event at t->p into ev; false (and the track ends) when it's damaged. */
 static bool decode(struct midi_track *t, struct midi_event *ev) {
 	const uint8_t *p = t->p, *end = t->end;
-	uint8_t b = *p;
 	uint32_t len;
 
+	if (p >= end)
+		return false;
+	uint8_t b = *p;
 	if (b >= 0xF0) {
 		p++;
 		if (b == 0xFF) {

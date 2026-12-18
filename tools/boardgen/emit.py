@@ -324,6 +324,8 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t light_rest_lows;',
         '\tconst uint8_t *light_rest_low;',
         *(['\tuint8_t light_level;     /* the stock\'s start-up PWM level */'] if diagnostic else []),
+        *(['\tbool power_off;          /* the stock\'s switch-off: POWER = 14 alone (pmic-stock-writes.md) */']
+          if diagnostic else []),
         *(['',
            '\t/* SGOLD display path (tools/boardgen/r65_display.py): the bridge (enum fw89_bridge),',
            '\t * whether the stock starts it in 16-bit mode, and the panel\'s visible size: the UI is',
@@ -446,7 +448,7 @@ def r65_descriptor(board, card=False):
         f'.bridge_wide = {str(board.bridge_wide).lower()}, .panel_width = {board.visible[0]}, '
         f'.panel_height = {board.visible[1]},',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
-        f'.light_level = {board.light_level:#04x},',
+        f'.light_level = {board.light_level:#04x}, .power_off = {str(board.power_off).lower()},',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
         f'     .keys = {n}_keys, .key_count = sizeof({n}_keys) / sizeof({n}_keys[0]),',
         *(['     .slider_gpio = sk65_slider, .slider_gpios = 2,'] if sk65 else [

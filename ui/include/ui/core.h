@@ -320,9 +320,6 @@ fw89_screen *ui_front(void);
 #ifdef FW89_ERASE_DRIVES
 void ui_format_prompt(void);
 #endif
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-bool ui_clock_test_accepted(void);
-#endif
 /* "uidemo/folder+sheet", "home", "menu", "switcher+dialog". */
 void ui_front_path(char *buf, size_t len);
 /* Rebuild everything (language, theme, status). */

@@ -137,9 +137,8 @@ static bool identify(uint8_t id) {
 }
 
 static bool light_write(uint8_t reg, uint8_t value) {
-	uint8_t level = fw89_board()->light_level;
 	if (!((reg == ENABLE && value == ENABLE_SGOLD) ||
-	            ((reg == PWM1 || reg == PWM2) && (value == 0 || value == level)) ||
+	            ((reg == PWM1 || reg == PWM2) && value <= HAL_SGOLD_LIGHT_PWM_MAX) ||
 	            (reg == CONTROL && (value == 0 || (master && value == master))) ||
 	            (reg == SUPPLY2 && (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST))))
 		return false;
@@ -289,39 +288,59 @@ static bool s66_set(bool on) {
 #endif
 #endif
 
-bool hal_sgold_light(bool on) {
+#ifndef FW89_S66_RAM_LIGHT
+static bool lit;
+
+static void log_readback(void) {
+	uint8_t supply, pwm1, pwm2, control;
+	if (s66_transfer(SUPPLY2, &supply, true) && s66_transfer(PWM1, &pwm1, true) &&
+	        s66_transfer(PWM2, &pwm2, true) && s66_transfer(CONTROL, &control, true))
+		hal_log(HAL_LOG_INFO, "light: read 07=%02x 12=%02x 13=%02x 14=%02x", supply, pwm1, pwm2,
+		        control);
+}
+#endif
+
+bool hal_sgold_light_pwm(unsigned pwm) {
+	if (pwm > HAL_SGOLD_LIGHT_PWM_MAX)
+		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
-	bool ok = s66_set(on);
-	release();
-	return ok;
+	bool ok = s66_set(pwm != 0);
 #else
-	uint8_t level = fw89_board()->light_level;
-	bool ok = read_id() && light_write(ENABLE, ENABLE_SGOLD);
-	if (ok && on) {
-		/* The stock's order: the master once, the step-up, then both sinks. */
-		ok = light_write(CONTROL, master) && boost(true) && light_write(PWM1, level) &&
-		     light_write(PWM2, level);
-	} else if (ok) {
-		/* Off as the stock's fade ends: the sinks, then the step-up. */
-		ok = light_write(PWM1, 0) && light_write(PWM2, 0);
-		ok = boost(false) && ok;
+	bool ok;
+	if (pwm && lit) {
+		ok = light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+	} else {
+		ok = read_id() && light_write(ENABLE, ENABLE_SGOLD);
+		if (ok && pwm) {
+			/* The stock's order: the master once, the step-up, then both sinks. */
+			ok = light_write(CONTROL, master) && boost(true) &&
+			     light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+		} else if (ok) {
+			/* Off as the stock's fade ends: the sinks, then the step-up. */
+			ok = light_write(PWM1, 0) && light_write(PWM2, 0);
+			ok = boost(false) && ok;
+		}
+		if (ok && pwm)
+			log_readback();
 	}
-	if (ok && on) {
-		uint8_t supply, pwm1, pwm2, control;
-		if (s66_transfer(SUPPLY2, &supply, true) && s66_transfer(PWM1, &pwm1, true) &&
-		        s66_transfer(PWM2, &pwm2, true) && s66_transfer(CONTROL, &control, true))
-			hal_log(HAL_LOG_INFO, "light: read 07=%02x 12=%02x 13=%02x 14=%02x", supply, pwm1,
-			        pwm2, control);
-	}
+	/* After a failure the light's state is unknown: the next level runs the whole sequence. */
+	lit = ok && pwm;
+#endif
 	release();
 	return ok;
-#endif
 }
 
-/* Stock S66 polling transfer, doc/hw/pmic-stock-writes.md. */
-bool hal_s66_power_off(void) {
-	if (!fw89_board_is(FW89_PHONE_S66))
+bool hal_sgold_light(bool on) {
+	return hal_sgold_light_pwm(on ? fw89_board()->light_level : 0);
+}
+
+/* The stocks' switch-off on the boards whose stock was traced doing it (board power_off,
+ * doc/hw/pmic-stock-writes.md "SGOLD user-requested switch-off"): POWER = 14 in one three-byte
+ * transfer, finished as the S66 stock's polled write does. The ID is read with the S66 receive
+ * handshake; the generic read fails there. */
+bool hal_sgold_power_off(void) {
+	if (!fw89_board()->power_off)
 		return false;
 
 	acquire();
@@ -334,20 +353,29 @@ bool hal_s66_power_off(void) {
 	armed = false;
 	bool ok = matches(0, 0xfc);
 #else
-	uint8_t id;
-	bool ok = read_bytes(ADDRESS, 0, &id, 1) && id == 0xfc;
+	uint8_t id = 0;
+	bool ok = s66_transfer(0, &id, true) && identify(id);
 #endif
+	const char *phase = ok ? "transfer" : "identification";
 	if (ok) {
 		I2C_SYSCON = TX;
 		I2C_RTB = ADDRESS | (0x0eu << 8) | (0x14u << 16);
 		I2C_SYSCON = TX | I2C_SYSCON_CI_3;
 		I2C_WHBSYSCON = I2C_WHBSYSCON_SETBUM;
-		ok = wait_for(I2C_SYSCON_IRQD) &&
-		     ((I2C_SYSCON & I2C_SYSCON_CO) >> I2C_SYSCON_CO_SHIFT) == 3;
-		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRBUM;
-		ok = ok && wait_for(I2C_SYSCON_IRQE);
-		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+		uint32_t status = wait_for(I2C_SYSCON_IRQD) ? I2C_SYSCON : 0;
+		ok = (status & (I2C_SYSCON_CO | I2C_SYSCON_LRB)) == (3u << I2C_SYSCON_CO_SHIFT);
+		if (ok) {
+			phase = "stop";
+			ok = s66_stop();
+		}
 		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+	}
+	if (!ok) {
+		uint32_t status = I2C_SYSCON;
+		finish(false);
+		hal_log(HAL_LOG_WARN, "power: PMIC POWER write failed in %s, SYSCON=%08x", phase,
+		        (unsigned)status);
 	}
 	release();
 	return ok;
@@ -383,6 +411,10 @@ bool hal_sk65_read(uint8_t events[16]) {
 }
 #endif
 
+/* MONO_CONTROL as last written: the stocks keep it in RAM and write it whole (doc/hw/pmic.md
+ * "S66 and S65 key click"), so no read of it comes between. */
+static uint8_t mono_control;
+
 /* Fixed mono route. The caller cannot request arbitrary register writes. */
 static bool mono_path(bool on, int *failed_reg) {
 	static const uint8_t enable[][2] = {{0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},
@@ -393,6 +425,8 @@ static bool mono_path(bool on, int *failed_reg) {
 	bool ok = true;
 	for (unsigned i = 0; i < n; ++i) {
 		uint8_t value = pairs[i][1];
+		if (pairs[i][0] == 0x42)
+			mono_control = value;
 		if (!s66_transfer(pairs[i][0], &value, false)) {
 			if (ok)
 				*failed_reg = pairs[i][0];
@@ -414,7 +448,8 @@ static void audio_pins(bool on) {
 }
 
 bool hal_s66_speaker(bool on) {
-	if (!fw89_board_is(FW89_PHONE_S66))
+	/* The S65's stock drives the same PMIC route (doc/hw/sgold-s66-dsp.md "S65"). */
+	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
 		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
@@ -441,5 +476,27 @@ bool hal_s66_speaker(bool on) {
 	hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN,
 	        "S66 speaker %s ok=%d id=%02x/%d failed_reg=%d 50=%02x 42=%02x readback=%d", on ? "on" : "off",
 	        ok, id, id_ok, failed_reg, r50, r42, read_back);
+	return ok;
+}
+
+/* The S66 and S65 stocks' click on a key press: AMPLIFIER_GAIN_2 with the click's level,
+ * TONE_CONTROL, then MONO_CONTROL with KEY_CLICK_EN over its route, left set as the stocks leave
+ * it. */
+bool hal_sgold_key_click(void) {
+	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
+		return false;
+	acquire();
+#ifdef FW89_S66_RAM_LIGHT
+	if (shutting_down) {
+		release();
+		return false;
+	}
+#endif
+	uint8_t gain = 0x62, tone = 0x67, mono = mono_control | 0x08;
+	bool ok = s66_transfer(0x44, &gain, false) && s66_transfer(0x46, &tone, false) &&
+	          s66_transfer(0x42, &mono, false);
+	if (ok)
+		mono_control |= 0x08;
+	release();
 	return ok;
 }

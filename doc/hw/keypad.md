@@ -45,6 +45,7 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
 | 9 | Stock END level read (pmic_on_off_output_read, A0518370): KP_IN0 is set to 0xA100 (GPIO input, pull-up), its DATA bit (0x200) is read, and 0xA001 is restored. power_key_is_pressed (A04B7AB0) takes a low level as END down. FW89 reads END at start the same way (`hal_keypad_end_held`). | el71, s75 | Ghidra /es89/EL71 A0518370, A04B7AB0; HAL suite `keypad` ("END level read from KP_IN0 agrees with the scan") | from stock code, verified (emulator) |
 | 10 | The stock INT0 handler writes INT0_SRC = SRR (SRE off) and INT3_SRC = 0, snapshots PORT0/1/2 to RAM (A8E0A948/4C/50), and turns SRE back on later from a task (PC A0518444). FW89 instead clears the request (CLRR) and keeps SRE on: the controller only raises INT0 on a change (fact 7). The Ghidra names keypad_read_port1/0/2 (A0518334/48/5C) return PORT0, PORT1 and PORT2 respectively. | el71 | stock trace 0.9731 s, PC A0518054, A0518060, A0518150, A0518444; Ghidra | from stock code |
 
+
 ### GPIO and external interrupts
 
 | # | Fact | Phones | Source | Confidence |
@@ -63,6 +64,7 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
 | 17 | EL71 codes (ID 0x28). Column 0, KP_IN1–4: '1' '4' '7' '*'. Column 1: '2' '5' '8' '0'. Column 2: '3' '6' '9' '#'. Column 3, KP_IN0–4: 0x3B, 0x3E, 0x1A, 0x3D, 0x3C (up, right, centre, left, down). Column 6, KP_IN0–4: 0x0B (SEND), **0x11**, **0x1D**, 0x01 (left soft), 0x04 (right soft). Column 8, KP_IN0–4: 0x0C (END), **0x14**, **0x15**, 0x0D, 0x0E. | el71 | Ghidra data A08089D4 | from stock code |
 | 18 | S75 codes (ID 0x20). Column 6, KP_IN1/2: 0x11 and 0x1D, the same codes as the EL71. Column 8, KP_IN0–4: 0x0C, 0x0E, 0x0D, 0x14, 0x15. In bsp names that is END, VOLUME_DOWN, VOLUME_UP, CAMERA, PLAY_PAUSE, so 0x0D = volume up, 0x0E = volume down, 0x14 = camera, 0x15 = the S75's PLAY_PAUSE. The stock CamUI key observer (FUN_a067fd40) names 0x14 "Camera Key", 0x1D "TASK key" and 0x11 "OPERATOR_KEY". The FAK defaults (records of 0x48 bytes from A082D804) give LEFTJOKER = NAT_MEDIA_PLAYER, RIGHTJOKER = NAT_INT_BROWSER, SIDEKEY1 = NAT_CAM_TAKE_PICT, SIDEKEY2 = NAT_MEDIA_PLAYLAST, SIDEKEY3/4 = volume up/down, and DIRECTCALL = none. | s75, el71 | Ghidra data A08088DC; Ghidra FUN_a067fd40; data A082D804 | from stock code |
 | 19 | **EL71 names, settled.** [1,6] is the key the schematic labels DIRECT LINE (code 0x11, the S75's OPERATOR key, bsp BROWSER on the S75). [2,6] is the key labelled MUSIC (0x1D, the S75's TASK key, bsp MUSIC on the S75). The bsp's EL71 names, MUSIC at [1,6] and PLAY_PAUSE at [2,6], are shifted by one key. [2,10], bsp PTT, is code 0x15, the S75's PLAY_PAUSE; the firmware has no separate PTT code. [1,10] is the camera key (0x14), [3,10] volume up (0x0D), [4,10] volume down (0x0E). In the stock EL71 at idle, [1,6] (QEMU F5) opens the music library and [2,6] (F6) opens the media player and starts playback; [2,10] (F7) and [1,10] (F8) show nothing. FW89's `boards/el71.toml` gives the music role to [2,6] and play_pause to [1,6]. | el71 | facts 16–18; schematic (board-el71.md fact 4); stock runs in the emulator, one boot per key (screenshots in tmp/, not committed) | from stock code, verified (emulator) |
+| 20 | **\* held at power-on.** \* is a matrix key in every board's table (EL71, E71, S75, S68 and the 15 SGOLD boards of the sgold-132x176 image; boardgen `keys`), never on END's input line, so an END still held to switch on hides nothing (fact 6): column 7 on every board, row KP_IN0 on the SGOLD phones (END on KP_IN1) and KP_IN4 on the SGOLD2 phones (END on KP_IN0). Held since power-on, it shows in PORT0–2 once the controller is set up (facts 4, 7: the matrix is rescanned every 100 ms while a key is held), so 100 ms after `input_init` the ports say whether it is down. Neither the stock boot (bootcore, S66/S65/EL71/S75 stock start-up up to FW89) nor FW89 had a power-on function on \*: in the emulator each of those boots to FW89's UI with \* held from the start. The SK65's COP8 (sgold-sk65.md) reports a held key as a press, read at the same time | el71, s75, s66, s65 | `test/emu/cpu_star_test.py`; boardgen tables | verified (emulator) |
 
 ## FW89's driver
 
@@ -79,7 +81,13 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
    then every 150 ms, for every key but END.
 4. A slider edge disables both lines. 97 ms later (fact 15) the levels are read, both lines are
    re-enabled, and a slider event carries the levels if they changed.
-5. `/dev/keys` gives every open file its own queue of `struct input_event` records
+5. 100 ms after `input_init` the input thread reads PORT0–2 once (fact 20) and keeps the keys
+   held then for the whole boot (`input_held_at_start`). Scans queued before that wait, with their
+   times, so a held \* is never reported: it stays out of the key set until released
+   (`input: * held at start, ignored until released`, then `input: * released`). The UI starts
+   that boot at 104 MHz when \* was held (`cpu: * held at power-on, 104 MHz this boot`), without
+   changing the saved Processor choice. Nothing waits for the read.
+6. `/dev/keys` gives every open file its own queue of `struct input_event` records
    (`<platform/input.h>`). On a full queue the oldest event is dropped. `fw89 key-log` on the
    serial console prints them.
 

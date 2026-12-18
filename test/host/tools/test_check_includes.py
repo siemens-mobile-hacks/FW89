@@ -16,6 +16,7 @@ FILES = {
     'export/include/nuttx/config.h': '#define CONFIG_X 1\n',
     'export/include/arch/irq.h': '',
     'sdk/include/fw89/app.h': '#include <stdio.h>\n',
+    'sdk/include/private.h': '',
     'lib/l/include/l/l.h': '#include <stdio.h>\n',
     'hal/include/hal/os.h': '',
     'third_party/v/v.h': '#include <nuttx/config.h>\n',
@@ -60,6 +61,13 @@ class CheckIncludes(unittest.TestCase):
                          'sdk/include')
         self.assertEqual(r.returncode, 1)
         self.assertIn('resolves to lib/l/include/l/l.h', r.stderr)
+
+    def test_app_reaching_sdk_include_outside_fw89_fails(self):
+        r = self.compile('apps', 'apps/a/main.c', '#include <fw89/app.h>\n#include <private.h>\n',
+                         'sdk/include')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('main.c:2: error: layering (apps): #include <private.h> resolves to '
+                      'sdk/include/private.h', r.stderr)
 
     def test_lib_including_hal_fails(self):
         r = self.compile('lib', 'lib/l/src/l.c', '#include <l/l.h>\n#include <hal/os.h>\n',

@@ -2,6 +2,7 @@
 """Validate SGOLD2 firmware, board maps and embedded stock resources."""
 import hashlib
 import json
+import re
 import struct
 
 BASE = 0xa0000000
@@ -44,14 +45,22 @@ def check_map(board, m):
             f'unexpected {board} map or resource hashes')
 
 
+def bootcore_model(base, at):
+    tag = base[at:at + 8].split(b'\0')[0]
+    return tag.decode() if re.fullmatch(rb'[A-Z][A-Z0-9]{1,7}', tag) else None
+
+
 def check_base(board, base, m):
     require(len(base) == SIZE, 'expected a complete 64 MiB original stock backup')
     name, version, model = (0x870, 0x200, 0x210) if board == 's75' else (0xc70, 0x1200, 0x3e000)
     core = m['bootcore']
     tag = board.upper().encode().ljust(8, b'\0')
+    # fw89img's checkBase rule: some E71s have no bootcore model tag (doc/hw/board-e71.md fact 4),
+    # so a missing tag defers to the stock model record, which must name the board below.
     require(base[name:name + 4] == core['name'].encode() and
             base[version:version + 4] == struct.pack('<H2s', core['version'], b'LS') and
-            base[model:model + 8] == tag, 'bootcore, version or phone model mismatch')
+            bootcore_model(base, model) in (None, board.upper()),
+            'bootcore, version or phone model mismatch')
     ptr = BASE + (ENTRY if board == 's75' else 0x90000)
     vendor = b'BENQ-SIEMENS\0' if board == 'e71' else b'SIEMENS\0'
     require(base[ENTRY + 56:ENTRY + 64] == struct.pack('<I4s', ptr, b'CJKT') and

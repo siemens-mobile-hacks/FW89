@@ -111,3 +111,17 @@ FW89 5d43e112 retains the initial guard and reports its register snapshot
 before the transition. The first 08b9a599 rejection alone cannot identify
 which condition failed. An actual mismatch needs its own explanation
 before any check is changed.
+
+## S65 family and FW89's flash image (2026-12-17)
+
+The same topic (`dsc.txt`) has the S65-family attempts: a CX70v56 and an S65v58 patch raise the
+PLL itself (CGU_OSC ratio, "slow" 020880E3 and "high" 010780E3 at CX70 A082DBFC), which also
+speeds up FPI1 and breaks the UARTs (the S65v58 "UART slow-down" companion patch at A1261D38 and
+A1261548); CPUClockTool.elf sets 52–136 MHz that way. None of them selects phase 2, and no S65 or
+S66 user report of 208 MHz was found locally. The phase 2 patches (C75v22 "works well",
+CX75v13 v1.02) are the PMB8875 evidence; FW89's flash image follows them and keeps the PLL and the
+EBU at 104 MHz ([sgold-s66-clocks.md](sgold-s66-clocks.md) "208 MHz"). The owner reports 208 MHz
+as known to work on the S66 and S65. The first FW89 hardware run at 208 MHz (S66, image
+d45b905a, 2026-12-18) crashed; that image had left the patches' SDRAM mode change out. All three
+patches above set burst length 1 beside the cleared SDCMSEL (C75 20, CX75 30), so since then FW89
+does too, keeping the S66's CAS 2, and checks NOR and SDRAM right after the switch.

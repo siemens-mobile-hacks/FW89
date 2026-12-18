@@ -56,3 +56,6 @@ grep -a 'S66 speaker' build/run/s66-generic-i2c/*.log
   S66 PMIC access. That transfer follows the stock sequence and is not a workaround. The
   emulator still cannot catch a regression back to the generic sequence on S66.
 - A hardware-only I²C failure can also break the backlight for the rest of the session.
+- The flash image's switch-off kept the generic ID read until 2026-12-18. It passed in the
+  emulator and failed on the owner's S66 (build 90564586, "power: S66 PMIC switch-off request
+  failed"; the phone kept running). `hal_sgold_power_off()` now uses `s66_transfer()` too.

@@ -68,5 +68,5 @@ int fw89_audio_state_cached(struct fw89_playback *out);
 int fw89_audio_set_volume(unsigned level);
 unsigned fw89_audio_volume(void);
 int fw89_audio_set_eq(int eq);
-/* A system sound; mixed over playback. */
+/* A system sound; mixed over playback. Sent without waiting for audiod: 0, or -ERANGE. */
 int fw89_audio_beep(int beep);

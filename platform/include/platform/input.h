@@ -70,6 +70,9 @@ bool input_wait(struct input_event *ev, uint32_t timeout_ms);
 unsigned int input_slider_count(void);
 unsigned int input_slider_pin(unsigned int n);
 uint8_t input_slider_levels(void);
+/* Whether the key (enum fw89_key) was held at power-on: read once, 100 ms after input_init(),
+ * and kept for the whole boot. * held then is not reported as a key until released. */
+bool input_held_at_start(unsigned int key);
 
 /* "NAV_UP", "soft_left", "press"; "?" for an unknown value. */
 const char *input_key_name(unsigned int key);

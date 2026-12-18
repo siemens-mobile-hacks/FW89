@@ -86,6 +86,18 @@ enum dec_rank {
 	DEC_RANK_DSP = 200,
 };
 
+/*
+ * Direct output (doc/mp3-dsp.md): a granule the output's DSP synthesizes and plays itself. It
+ * plays frames [head, head + frames) of the job's output (audiod/mp3_synth.h, channels as in its
+ * flags); a NULL job is frames of silence.
+ */
+struct dec_direct_granule {
+	uint16_t *job;
+	size_t words;
+	uint16_t head, frames;
+};
+typedef void (*dec_direct_sink)(void *ctx, const struct dec_direct_granule *g);
+
 struct dec_backend {
 	const char *name;
 	uint8_t format; /* enum tags_format */
@@ -103,9 +115,11 @@ struct dec_backend {
 	void (*close)(void *state);
 	/* Optional. Prefer low latency while the output ring runs low. */
 	void (*urgent)(void *state, bool low);
+	/* Optional: direct output (dec_set_direct()). */
+	int (*direct)(void *state, dec_direct_sink sink, void *ctx);
 };
 
-#define DEC_MAX_BACKENDS 16
+#define DEC_MAX_BACKENDS 20
 
 /* Adds a backend; DEC_ERR_ARG when the table is full or b is incomplete. Registering the same
  * backend twice is a no-op. Not thread-safe: audiod registers at start-up (and the DSP manager
@@ -144,6 +158,11 @@ int dec_open_with(struct dec **out, const struct dec_reader *rd, const char *nam
 void dec_get_info(const struct dec *d, struct dec_info *out);
 const char *dec_backend_name(const struct dec *d);
 void dec_set_urgent(struct dec *d, bool low);
+/* Sends d's granules to sink instead of decoding them to PCM (NULL: PCM again). Meanwhile
+ * dec_decode() returns whole frames and leaves pcm alone; the sink gets those frames' granules
+ * during the call. DEC_ERR_UNSUPPORTED if the backend can't. Takes effect from the next frame;
+ * a seek starts the synthesis afresh either way. */
+int dec_set_direct(struct dec *d, dec_direct_sink sink, void *ctx);
 long dec_decode(struct dec *d, int16_t *pcm, size_t max_frames);
 long dec_seek(struct dec *d, uint32_t ms);
 void dec_close(struct dec *d);

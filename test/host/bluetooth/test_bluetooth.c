@@ -255,8 +255,11 @@ int main(void) {
 	bluetooth_shutdown();
 	assert(!ssh);
 	wait_for(FW89_BT_OFF);
+	/* A power cut between safefile's unlink and rename leaves only the .tmp. */
+	assert(!rename("test-pan.bin", "test-pan.bin.tmp"));
 	bluetooth_restore();
 	assert(!strcmp(wait_link(FW89_BT_CONNECTED).peer, peer));
+	assert(!access("test-pan.bin", F_OK) && access("test-pan.bin.tmp", F_OK));
 	bluetooth_shutdown();
 	mode = 6;
 	bluetooth_restore();

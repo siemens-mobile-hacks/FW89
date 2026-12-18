@@ -3665,6 +3665,74 @@ no longer set.
 
 Charging tests on hardware stay paused until a bench check with a battery simulator.
 
+## D108. MP3 synthesis as DSP jobs from the idle loop, automatic
+
+*2026-12-17, requested by the owner; emulator-tested, not yet measured on hardware.*
+
+The owner asked to switch MP3 playback to the approach of
+[cx75_helix_decoder](https://github.com/siemens-mobile-hacks/patches-src/tree/main/cx75_helix_decoder),
+which is proven on hardware: on the CX75 it cut the ARM load of 128 kbit/s MP3 from 25.8 % to
+8.0 % and of 320 kbit/s from 28.2 % to 10.7 % (its README). It keeps only the bitstream and
+Huffman decoding on the ARM (Helix) and runs everything after it on the DSP as long jobs from the
+stream's idle loop, with interrupts enabled, instead of short commands inside the command
+interrupt. FW89's previous mp3-dsp (DCT and window as 2,400 commands a second) cost more ARM time
+than pvmp3 and was never automatic.
+
+**Decision:**
+- `mp3-dsp` is Helix (codec-helix dcc932e, `MP3SetDsp()`) with one DSP job per granule:
+  dequantization (values up to 255) or Helix's coefficients, mid/side, alias reduction, IMDCT,
+  overlap, frequency inversion, DCT and window; it is the automatic MP3 backend wherever the DSP
+  takes FW89 code (EL71, E71, S75, S68), for files and video feeds. MPEG-2.5 stays on pvmp3 (D106).
+- The worker is called from the 0801 stream's idle loop through a hook written over P:00C4–00C6,
+  only over the stock words ([hw/dsp-boot.md](hw/dsp-boot.md) fact 26); memory in
+  [hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 35.
+- **Direct output** (added the same day at the owner's request): with the EQ flat, the PCM stays on
+  the DSP as in cx75_helix_decoder. The worker appends each granule's kept frames to a FIFO in
+  free XRAM and answers the stock block requests from it, through a shared request/answer pair and
+  INT_TOMCU3. Seekable MP3s at 16, 22.05, 24, 32, 44.1 and 48 kHz play at their own rate. The
+  stock's profiles convert 16–24 kHz on the DSP ([hw/dsp-audio-el71.md](hw/dsp-audio-el71.md)
+  facts 52–53); cx75 reclocks the I2S itself. 8–12 kHz (MPEG-2.5, pvmp3) stay on the ARM path,
+  not verified in the emulator.
+- **Volume on the DSP:** the stock has no DSP gain for media (DSET_SCAL isn't in the media graph;
+  volume is the PMIC's codes, facts 38–39 and 54), and cx75 leaves volume to the stock. So the
+  worker applies audiod's digital gain (Q14, unity exact), ramped per block, next to the PMIC
+  step.
+- A non-flat EQ, a beep or a DSP error moves the playing track to the ARM path by a seek to the
+  output's position. The EQ stays on the ARM: moving the biquads to the DSP isn't needed for the
+  flat default. Measured in the EL71 emulator (GSM off, ARM time while playing), a 44.1 kHz
+  stereo MP3 takes 7.2 % with direct output, 9.3 % with the DSP's PCM read back (before this),
+  12.8 % with Helix alone, and 14.2 % with a non-flat EQ (readback and the EQ on the ARM); at
+  22.05 kHz 4.6 %, 9.3 %, 24.1 % and 14.1 % ([mp3-dsp.md](mp3-dsp.md) "Measurements"). An EQ
+  on the DSP would keep direct output with any EQ: 7 points of the ARM's time at 44.1 kHz, 9.5
+  at 22.05 kHz, for biquads on the DSP's side (not done).
+- While a packet channel holds the staging words (GPRS) or a traffic channel the XRAM, the
+  playing track moves to the ARM path by the same seek, and the stream goes on with PCM blocks
+  once the FIFO has played out. The C model on the ARM would be seamless but takes 14 ms per
+  stereo granule in the EL71 emulator, more than real time at 44.1 kHz. Staying direct isn't
+  possible: the packet mode writes into the job and the FIFO ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)
+  fact 38), so staging through MIDI's words or through free shared words corrupted the output
+  during a PDCH, and the free XRAM can't hold those ranges elsewhere.
+- A transfer refused with its ID still in word 0 (the flag cleared before the DSP dispatched it)
+  waits for the DSP's real reply; one refused otherwise is sent again (a write only if not done,
+  the job word only if the job isn't armed). A granule refused even then goes to the ARM alone:
+  DSP MP3 stays on (once in about 30,000–48,000 commands in 3-minute plays).
+- When a readback job can't run (traffic channel, packet channel, error), a bit-exact C model
+  synthesizes the rest of that frame on the ARM. A frame that starts while the DSP can't take
+  jobs (the driver is asked first), and the 16 after it, go through Helix's own synthesis; each switch restarts the synthesis state (a short
+  transient). No low-reserve bypass. The C model alone is too slow for 44.1 kHz stereo (above):
+  with it for every refused granule a 3-minute 44.1 kHz MP3 with a PDCH lost 529 ms to underruns
+  in the audiod emulator test, with Helix 0–14 ms (three runs).
+- Block requests follow the stock player: none is answered while flag 8 is still set, and one
+  that came while a direct answer was pending is dropped when that answer sets the flag
+  ([hw/dsp-audio-el71.md](hw/dsp-audio-el71.md) fact 55). Answering it overwrote the block the
+  DSP hadn't taken: a 10 ms skip whenever a layer-1 cell search delayed an answer.
+- cx75_helix_decoder has no licence, so nothing of it is copied: FW89's program, tables and
+  driver are FW89's own, written from an understanding of the approach ([mp3-dsp.md](mp3-dsp.md)).
+
+**Consequences:** commands 55 and 59 and the pvmp3 window hook are no longer used. AAC keeps
+D106. Before release, measure ARM load and playback on hardware (`dsp-bench`, `fw89 decode
+--time`, `cpu-info`), including calls, and revisit if the transfers eat the gain.
+
 ## D109. The S66 and S65 card: the stock's MMC sequence first, then SD; sector mode on both
 
 *2026-12-17, owner, after the first S66 card build stopped at CMD8; implemented the same day,
@@ -3835,6 +3903,38 @@ D16); killing a program by deleting its task (its heap blocks, pipes and locks w
 D115 (the store) and D116 (the installer and the UI). The S66 program tests of step 3 are still
 open: the S66 emulator image has no debug console, and the S66 apps area is checked by the
 host tests and `stock_volumes.py --check` only.
+
+## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
+
+*2026-12-17, owner; implemented the same day (branch fw89-gsm-oom), emulator-tested
+(telephony-oom). Details in [gsm.md](gsm.md) "When memory runs out".*
+
+Osmocom asserts on, or doesn't check, about 500 allocation sites; patching each one is not
+maintainable.
+
+**Decision:**
+- every talloc/msgb allocation of the stack goes through `port/osmo_mem.c`: the heap first, then,
+  for requests up to 5 KiB, a 48 KiB reserve taken when telephony starts (14.7 KiB peak measured);
+- larger requests fail at once and their callers are patched to fail cleanly (RLC/MAC control
+  block and TBFs, LLC primitives and frames, SNDCP, the modem's TUN path);
+- while memory is short the stack sheds load (TUN input, the TUN queue, layer 1 data
+  indications) and logs each episode once.
+
+## D113. Every file FW89 writes for itself lives under /data/fw89var
+
+*2026-12-18, owner, after the S66 showed no dmesg.log or powerd log. Not yet implemented.*
+
+**Decision:**
+- FW89's own files on the phone's disks go under `/data/fw89var/` only: logs (`logs/`: dmesg,
+  powerd), settings, Java's record stores, options and switches, the media index and other caches,
+  Bluetooth bonds, telephony and SMS state, browser data, test and debug switches, and marker
+  files such as the offline-charge flag. Nothing of FW89's is written elsewhere on /data, and
+  nothing at all on /cache or /config (the stock's volumes).
+- The user's own folders stay where the user sees them (Java/<Game name>, music, pictures,
+  sounds, documents); FW89 creates only the folders it needs for them, as D68 and the J2ME folder
+  decision say.
+- No migration of files at the old places: the firmware is not public yet.
+- Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
 
 ## D114. The apps areas: flash map 3, pieces, and the kit's second file
 

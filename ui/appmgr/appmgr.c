@@ -938,28 +938,48 @@ static const char *const grid[12] = {
 };
 enum { OTHER = 9 };
 static unsigned selected = 4;
+/* The grid's tiles on screen, for a cursor move in place; grid_parent is the body they were made
+   in, so a stale set (the screen unbuilt since) is never touched. */
+static lv_obj_t *tiles[12], *grid_parent;
 
 static struct fw89_app *slot(unsigned i) {
 	return grid[i] ? app_by_id(grid[i]) : NULL;
+}
+
+static void tile_focus(lv_obj_t *tile, bool focus) {
+	ui_set_bg(tile, focus ? UI_C_ACCENT : UI_C_ACCENT_SOFT, LV_OPA_COVER);
+	if (lv_obj_get_child_count(tile))
+		lv_obj_set_style_text_color(
+		        lv_obj_get_child(tile, 0), ui_color(focus ? UI_C_ON_ACCENT : UI_C_ACCENT), 0);
 }
 
 static void grid_body(fw89_screen *s, lv_obj_t *body) {
 	int w = UI_SCREEN_W / 3, h = ui_body_height(s) / 4;
 	for (unsigned i = 0; i < 12; i++) {
 		struct fw89_app *a = slot(i);
-		bool focus = selected == i;
 		lv_obj_t *tile = ui_box(body);
 		lv_obj_set_size(tile, w - 4, h - 4);
 		lv_obj_set_pos(tile, (i % 3) * w + 2, (i / 3) * h + 2);
 		lv_obj_set_style_radius(tile, 5, 0);
-		ui_set_bg(tile, focus ? UI_C_ACCENT : UI_C_ACCENT_SOFT, LV_OPA_COVER);
 		if (a || i == OTHER) {
 			lv_obj_t *icon = ui_icon(tile,
 			        (a ? a->def->icon : FW89_ICON_SQUARES_FOUR) | FW89_ICON_FILL,
-			        UI_IS_MENU, focus ? UI_C_ON_ACCENT : UI_C_ACCENT);
+			        UI_IS_MENU, UI_C_ACCENT);
 			lv_obj_center(icon);
 		}
+		tile_focus(tile, selected == i);
+		tiles[i] = tile;
 	}
+	grid_parent = body;
+}
+
+static const char *grid_title(void) {
+	struct fw89_app *a = slot(selected);
+	return selected == OTHER ? "ui.menu_other"
+	       : !a              ? "ui.menu"
+	       : selected == 7   ? "ui.mediaplayer"
+	       : selected == 10  ? "ui.explorer"
+	                         : a->def->name;
 }
 
 static bool in_grid(const char *id) {
@@ -1021,8 +1041,17 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 			if (slot(i) || i == OTHER)
 				break;
 		}
+		unsigned was = selected;
 		selected = i;
-		fw89_screen_rebuild(s);
+		/* Two tiles and the title change, not the screen: a rebuild redraws every pixel. */
+		if (s->bodyobj && s->bodyobj == grid_parent) {
+			tile_focus(tiles[was], false);
+			tile_focus(tiles[i], true);
+			fw89_title(s, ui_tr(grid_title()));
+			ui_changed();
+		} else {
+			fw89_screen_rebuild(s);
+		}
 		return true;
 	}
 	if (press && i == OTHER) {
@@ -1045,10 +1074,7 @@ static void menu_build(fw89_screen *s) {
 			while (selected < OTHER && !slot(selected))
 				selected++;
 		}
-		struct fw89_app *a = slot(selected);
-		const char *name = selected == OTHER ? "ui.menu_other" : !a ? "ui.menu" :
-		        selected == 7 ? "ui.mediaplayer" : selected == 10 ? "ui.explorer" : a->def->name;
-		fw89_title(s, ui_tr(name));
+		fw89_title(s, ui_tr(grid_title()));
 		s->body = UI_BODY_CUSTOM;
 		s->custom = grid_body;
 		fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));

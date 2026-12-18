@@ -601,7 +601,13 @@ int audio_route_call(bool active) {
 int audio_route_key_click(void) {
 	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_S68))
 		return -ENOTSUP;
-	return hal_pmic_key_click();
+	/* The click rewrites MONO_CONTROL from a read of it, so no script may write it in between. */
+	if (!rt.lock_ready)
+		return hal_pmic_key_click();
+	hal_mutex_lock(&rt.lock);
+	int ret = hal_pmic_key_click();
+	hal_mutex_unlock(&rt.lock);
+	return ret;
 }
 
 void audio_route_poll(void) {
