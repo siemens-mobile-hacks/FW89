@@ -96,6 +96,13 @@ int sd_init(void);
  * detect needs it (fw89_board()->card_cd_needs_power), so that an insertion still gives an edge.
  */
 int sd_probe(void);
+/*
+ * True once after a transfer found the card no longer answering (it then counts as gone until
+ * the next probe); sd_wait_event returns for it as for a detect edge.
+ */
+bool sd_take_lost(void);
+/* Tests: the next n transfer commands and CMD13s time out without reaching the card. */
+void sd_inject_silence(unsigned int n);
 /* sd_probe with commands sent even when the detect says the slot is empty (hal_mmci_ignore_cd). */
 int sd_probe_forced(void);
 

@@ -605,12 +605,23 @@ bool hal_dma_reachable(const void *addr, size_t len) {
 	return !s || p + len <= s || p >= s + fake_paged_len;
 }
 
+char fc_log_text[4096];
+
+void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
+	char line[256];
+	size_t n = strlen(fc_log_text);
+
+	(void)level;
+	vsnprintf(line, sizeof(line), fmt, ap);
+	fprintf(stderr, "%s\n", line);
+	if (n + strlen(line) + 2 < sizeof(fc_log_text))
+		snprintf(fc_log_text + n, sizeof(fc_log_text) - n, "%s\n", line);
+}
+
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	va_list ap;
 
-	(void)level;
 	va_start(ap, fmt);
-	vfprintf(stderr, fmt, ap);
-	fputc('\n', stderr);
+	hal_vlog(level, fmt, ap);
 	va_end(ap);
 }

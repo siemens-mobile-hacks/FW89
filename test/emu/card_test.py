@@ -238,7 +238,7 @@ def step_dir(phone, work):
     gen0 = info['gen']
     pos = len(phone.serial())
     emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'false')
-    phone.wait(pos, r'storaged: removed /card\n')
+    phone.wait(pos, r'storaged: removed /card \(card gone after a cd edge\)\n')
     phone.wait(pos, r'storaged: no card answered \(cd \w+\)\n')
     out = phone.cmd('fs ls /card', 'fs: ls done')
     if 'fs: FAIL ls 2' not in out:

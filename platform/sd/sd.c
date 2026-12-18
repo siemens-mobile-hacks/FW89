@@ -6,6 +6,7 @@
  * per command, three attempts per transfer, and presence by probing (D25).
  */
 #include <errno.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -34,6 +35,8 @@
 #define CD_POLL_MS   500u
 #define ATTEMPTS     3u
 #define OFF_MS       10u
+#define LOG_WINDOW_S 10u /* error lines: at most LOG_BURST per window, then a count */
+#define LOG_BURST    8u
 
 #define R1_READY    (1u << 8)
 #define R1_STATE(r) (((r) >> 9) & 0xFu)
@@ -56,6 +59,34 @@ static volatile uint32_t cd_edges;
 /* A host without a detect interrupt (hal_mmci_cd_attach: -ENOSYS) is polled. */
 static bool cd_polled;
 static bool cd_last;
+/* The card stopped answering during a transfer: an event for sd_wait_event (sd_take_lost). */
+static volatile bool lost;
+/* sd_inject_silence: commands of a transfer or CMD13 that time out without reaching the card. */
+static volatile unsigned int silence;
+static uint64_t log_window_us;
+static unsigned int log_lines, log_dropped;
+
+/* One console line per error, at most LOG_BURST per LOG_WINDOW_S seconds. */
+__attribute__((format(printf, 1, 2))) static void sd_warn(const char *fmt, ...) {
+	uint64_t now = hal_time_us();
+	va_list ap;
+
+	if (now - log_window_us >= LOG_WINDOW_S * 1000000ull) {
+		if (log_dropped)
+			hal_log(HAL_LOG_WARN, "sd: %u more error lines in %u s not shown", log_dropped,
+			        LOG_WINDOW_S);
+		log_window_us = now;
+		log_lines = log_dropped = 0;
+	}
+	if (log_lines >= LOG_BURST) {
+		log_dropped++;
+		return;
+	}
+	log_lines++;
+	va_start(ap, fmt);
+	hal_vlog(HAL_LOG_WARN, fmt, ap);
+	va_end(ap);
+}
 
 static void cd_isr(void *arg) {
 	(void)arg;
@@ -363,6 +394,12 @@ int sd_probe_forced(void) {
 
 static int status(uint32_t *r1) {
 	uint32_t r[4];
+
+	if (silence) {
+		silence--;
+		*r1 = 0;
+		return -ETIMEDOUT;
+	}
 	int ret = hal_mmci_cmd(13, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r);
 
 	if (ret == -EILSEQ)
@@ -423,8 +460,12 @@ void sd_release(void) {
 
 /* Recover and retry at the stock rate, keeping it until the next probe. */
 static void recover_clock(void) {
-	if (info.clock_hz > DIVIDED_HZ)
+	if (info.clock_hz > DIVIDED_HZ) {
+		uint32_t was = info.clock_hz;
 		info.clock_hz = hal_mmci_set_clock(DIVIDED_HZ);
+		sd_warn("sd: clock %lu -> %lu Hz after an error", (unsigned long)was,
+		        (unsigned long)info.clock_hz);
+	}
 }
 
 static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned int n) {
@@ -436,13 +477,17 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 		if (attempt) {
 			stats.retries++;
 			if (!quiet)
-				hal_log(HAL_LOG_WARN, "sd: %s %lu+%u failed (%d), retrying",
-				        write ? "write" : "read", (unsigned long)lba, n, ret);
+				sd_warn("sd: %s %lu+%u failed (%d), retrying", write ? "write" : "read",
+				        (unsigned long)lba, n, ret);
 		}
-		if (write)
+		if (silence) {
+			silence--;
+			ret = -ETIMEDOUT;
+		} else if (write) {
 			ret = hal_mmci_write(n > 1 ? 25 : 24, addr, buf, n, &r1);
-		else
+		} else {
 			ret = hal_mmci_read(n > 1 ? 18 : 17, addr, buf, n, &r1);
+		}
 		if (ret == 0)
 			ret = transfer_status(r1);
 		if (ret < 0)
@@ -455,7 +500,15 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 		if (write || ret < 0) {
 			int ready = wait_ready();
 			if (ready == -ENODEV) {
+				/* Every later access fails at once: storaged hears of it (sd_take_lost). */
 				info.present = false;
+				stats.errors++;
+				hal_log(HAL_LOG_WARN,
+				        "sd: card stopped answering after %s %lu+%u (%d, then 3 CMD13 "
+				        "timeouts): lost",
+				        write ? "write" : "read", (unsigned long)lba, n, ret);
+				lost = true;
+				hal_sem_post(&cd_sem);
 				return -ENODEV;
 			}
 			if (ret == 0)
@@ -467,6 +520,8 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 			return ret;
 	}
 	stats.errors++;
+	sd_warn("sd: %s %lu+%u failed after %u tries (%d)", write ? "write" : "read",
+	        (unsigned long)lba, n, ATTEMPTS, ret);
 	return ret;
 }
 
@@ -564,11 +619,23 @@ unsigned int sd_pins(uint16_t *regs, uint16_t *values, unsigned int max) {
 	return fw89_board()->has_card ? hal_mmci_pins(regs, values, max) : 0;
 }
 
-/* A change of level that holds for DEBOUNCE_MS counts as an edge. */
+void sd_inject_silence(unsigned int commands) {
+	silence = commands;
+}
+
+bool sd_take_lost(void) {
+	bool was = lost;
+	lost = false;
+	return was;
+}
+
+/* A change of level that holds for DEBOUNCE_MS counts as an edge; a lost card is an event. */
 static bool poll_event(int timeout_ms) {
 	uint64_t start = hal_time_us();
 
 	for (;;) {
+		if (lost)
+			return true;
 		hal_msleep(CD_POLL_MS);
 		bool level = hal_mmci_cd_level();
 		if (level != cd_last) {
@@ -593,12 +660,16 @@ bool sd_wait_event(int timeout_ms) {
 		for (;;)
 			hal_msleep(3600000u);
 	}
+	if (lost)
+		return true;
 	if (cd_polled)
 		return poll_event(timeout_ms);
 	if (timeout_ms < 0)
 		hal_sem_wait(&cd_sem);
 	else if (!hal_sem_timedwait(&cd_sem, (uint32_t)timeout_ms))
 		return false;
+	if (lost)
+		return true;
 	for (unsigned int i = 0; i < DEBOUNCE_MAX; i++) {
 		hal_msleep(DEBOUNCE_MS);
 		bool more = false;

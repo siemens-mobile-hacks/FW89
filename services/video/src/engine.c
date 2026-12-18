@@ -154,6 +154,7 @@ struct video {
 		uint8_t *data;
 	} win[IO_WINDOWS];
 	uint32_t io_clock;
+	uint32_t io_errors; /* failed reads, the first and every 64th logged */
 	AVFormatContext *ic;
 	AVIOContext *pb;
 	int vs, as;
@@ -1847,6 +1848,16 @@ static void *engine_main(void *arg) {
 
 /* --- Opening -------------------------------------------------------------------------------- */
 
+/* A failed read of the file (the card gone, an I/O error): one line, then every 64th. */
+static struct iowin *io_failed(struct video *v, int64_t at, const char *what) {
+	int err = -errno;
+
+	if (v->io_errors++ % 64 == 0)
+		printf("video: %s %s at %lld failed %d (%lu so far)\n", what, v->path ? v->path : "?",
+		        (long long)at, err, (unsigned long)v->io_errors);
+	return NULL;
+}
+
 static struct iowin *io_window(struct video *v) {
 	struct iowin *w = NULL;
 
@@ -1864,13 +1875,13 @@ static struct iowin *io_window(struct video *v) {
 		w->at = v->io_pos & ~(int64_t)4095; /* whole clusters */
 		w->len = 0;
 		if (lseek(v->fd, (off_t)w->at, SEEK_SET) < 0)
-			return NULL;
+			return io_failed(v, w->at, "seek");
 		while (w->len < IO_BUF) {
 			ssize_t r = read(v->fd, w->data + w->len, (size_t)(IO_BUF - w->len));
 			if (r < 0 && errno == EINTR)
 				continue;
 			if (r < 0)
-				return NULL;
+				return io_failed(v, w->at + w->len, "read");
 			if (r == 0)
 				break;
 			w->len += (int)r;

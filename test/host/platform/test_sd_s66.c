@@ -91,20 +91,25 @@ static bool quiet;
 static unsigned int dropped_logs; /* the driver's self-test found the card block dead */
 static unsigned int cd_high_logs; /* the driver's no-card line */
 
-void hal_log(enum hal_log_level level, const char *fmt, ...) {
+void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
 	char line[256];
-	va_list ap;
 
 	(void)level;
-	va_start(ap, fmt);
 	vsnprintf(line, sizeof(line), fmt, ap);
-	va_end(ap);
 	if (strstr(line, "writes DROPPED"))
 		dropped_logs++;
 	if (strstr(line, "no card (detect high"))
 		cd_high_logs++;
 	if (!quiet)
 		fprintf(stderr, "%s\n", line);
+}
+
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	va_list ap;
+
+	va_start(ap, fmt);
+	hal_vlog(level, fmt, ap);
+	va_end(ap);
 }
 
 /* The fake bridge. */

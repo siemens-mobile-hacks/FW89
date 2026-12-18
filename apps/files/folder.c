@@ -38,11 +38,15 @@ static int load(struct files_folder *d) {
 	free_entries(d);
 	d->stale = false;
 	DIR *dir = opendir(d->path);
-	if (!dir)
-		return d->err = -errno;
+	if (!dir) {
+		d->err = -errno;
+		printf("files: open %s failed %d\n", d->path, d->err);
+		return d->err;
+	}
 	d->err = 0;
 	struct dirent *de;
-	while ((de = readdir(dir))) {
+	/* readdir's NULL is the end or, with errno set, a failed read (the card gone). */
+	while ((errno = 0, de = readdir(dir))) {
 		struct stat st = {0};
 		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") ||
 		        files_system_dir(d->path, de->d_name))
@@ -70,6 +74,8 @@ static int load(struct files_folder *d) {
 		e->items = -1;
 		d->n++;
 	}
+	if (errno)
+		printf("files: reading %s failed %d\n", d->path, -errno);
 	closedir(dir);
 	if (d->n > 1)
 		qsort(d->e, d->n, sizeof(d->e[0]), by_name);

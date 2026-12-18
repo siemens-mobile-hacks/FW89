@@ -59,6 +59,8 @@ struct fc_state {
 };
 
 extern struct fc_state fc;
+/* Every hal_log line since the test last cleared it (fc_log_text[0] = 0). */
+extern char fc_log_text[4096];
 
 /* Inserts a card with this spec (and forgets what an earlier card stored); NULL removes it. */
 void fc_insert(const struct fc_spec *spec);

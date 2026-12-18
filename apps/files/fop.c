@@ -251,8 +251,11 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 	pthread_mutex_unlock(&op->lock);
 	test_pause(op);
 	int in = open(from, O_RDONLY);
-	if (in < 0)
-		return -errno;
+	if (in < 0) {
+		int err = -errno;
+		printf("files: open %s failed %d\n", from, err);
+		return err;
+	}
 	int out = open(to, O_WRONLY | O_CREAT | O_EXCL, st->st_mode & 0777 ? st->st_mode & 0777 : 0644);
 	if (out < 0) {
 		int err = -errno;
@@ -270,6 +273,7 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 		ssize_t r = read(in, op->buf, CHUNK);
 		if (r < 0) {
 			err = -errno;
+			printf("files: read %s failed %d at %llu\n", from, err, (unsigned long long)copied);
 			break;
 		}
 		if (r == 0) {

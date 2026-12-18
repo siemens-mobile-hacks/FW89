@@ -108,37 +108,61 @@ static void tell_paging(void) {
 	paging_card_attach(card.state == STORAGED_MOUNTED ? STORAGED_MOUNTPOINT "/fw89.img" : NULL);
 }
 
-/* g_lock held. */
-static void detach(void) {
+/* g_lock held. why: the reason, for the log line. */
+static void detach(const char *why) {
 	paging_card_detach();
 	if (g_card.state == STORAGED_MOUNTED) {
 		if (umount2(STORAGED_MOUNTPOINT, MNT_FORCE) < 0)
 			say("umount failed %d", -errno);
-		say("removed " STORAGED_MOUNTPOINT);
+		say("removed " STORAGED_MOUNTPOINT " (%s)", why);
 	}
 	sd_release();
 	memset(&g_card, 0, sizeof(g_card));
 	publish(STORAGED_EVT_REMOVED);
 }
 
-/* D25: any edge, either direction, means "look again". */
+/* After a card stopped answering: probes again at these seconds while none answers. */
+static const unsigned int g_retry_s[] = {1, 3, 10};
+
+/*
+ * D25: any edge, either direction, means "look again". So does a card that stopped answering
+ * during a transfer (sd_take_lost): it is unmounted and mounted again if it answers.
+ */
 static void *detect_thread(void *arg) {
 	(void)arg;
 	tell_paging();
 	for (;;) {
 		sd_wait_event(-1);
+		bool lost = sd_take_lost();
 		pthread_mutex_lock(&g_lock);
-		say("cd edge, level %s", level());
+		if (lost)
+			say("card stopped answering (cd %s)", level());
+		else
+			say("cd edge, level %s", level());
 		bool again = false;
-		if (g_card.state != STORAGED_NONE && sd_alive()) {
+		if (!lost && g_card.state != STORAGED_NONE && sd_alive()) {
 			say("card still there");
 		} else {
 			if (g_card.state != STORAGED_NONE)
-				detach();
+				detach(lost ? "card stopped answering" : "card gone after a cd edge");
 			attach();
 			again = true;
 		}
 		pthread_mutex_unlock(&g_lock);
+		for (unsigned int i = 0; lost && i < sizeof(g_retry_s) / sizeof(g_retry_s[0]); i++) {
+			pthread_mutex_lock(&g_lock);
+			bool none = g_card.state == STORAGED_NONE;
+			pthread_mutex_unlock(&g_lock);
+			if (!none)
+				break;
+			sleep(g_retry_s[i]);
+			pthread_mutex_lock(&g_lock);
+			if (g_card.state == STORAGED_NONE) {
+				say("probe again after the loss (%u)", i + 1);
+				attach();
+			}
+			pthread_mutex_unlock(&g_lock);
+		}
 		if (again)
 			tell_paging();
 	}
@@ -173,7 +197,7 @@ static void *request_thread(void *arg) {
 static void reprobe(void) {
 	pthread_mutex_lock(&g_lock);
 	if (g_card.state != STORAGED_NONE)
-		detach();
+		detach("probe again");
 	attach_probe(true);
 	pthread_mutex_unlock(&g_lock);
 	tell_paging();
