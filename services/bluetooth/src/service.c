@@ -481,16 +481,28 @@ static int enable(bool on, bool shutdown) {
 	return -err;
 }
 
+static bool read_bond(const char *path, struct bond *b) {
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return false;
+	bool valid = read(fd, b, sizeof(*b)) == sizeof(*b) && b->version == 1;
+	close(fd);
+	return valid;
+}
+
+static bool bond_valid(const char *tmp, void *ctx) {
+	(void)ctx;
+	struct bond b;
+	return read_bond(tmp, &b);
+}
+
 void bluetooth_restore(void) {
 	if (!bluetooth_supported())
 		return;
-	int fd = open(PAN_FILE, O_RDONLY);
-	if (fd < 0)
-		return;
 	struct bond b;
-	bool valid = read(fd, &b, sizeof(b)) == sizeof(b) && b.version == 1;
-	close(fd);
-	if (valid) {
+	if (safefile_recover(PAN_FILE, bond_valid, NULL) < 0)
+		return;
+	if (read_bond(PAN_FILE, &b)) {
 		pthread_mutex_lock(&lock);
 		saved = b;
 		restore = snapshot.state == BT_OFF;
