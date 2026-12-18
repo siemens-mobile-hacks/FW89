@@ -3840,3 +3840,19 @@ maintainable.
   block and TBFs, LLC primitives and frames, SNDCP, the modem's TUN path);
 - while memory is short the stack sheds load (TUN input, the TUN queue, layer 1 data
   indications) and logs each episode once.
+
+## D113. Every file FW89 writes for itself lives under /data/fw89var
+
+*2026-12-18, owner, after the S66 showed no dmesg.log or powerd log. Not yet implemented.*
+
+**Decision:**
+- FW89's own files on the phone's disks go under `/data/fw89var/` only: logs (`logs/`: dmesg,
+  powerd), settings, Java's record stores, options and switches, the media index and other caches,
+  Bluetooth bonds, telephony and SMS state, browser data, test and debug switches, and marker
+  files such as the offline-charge flag. Nothing of FW89's is written elsewhere on /data, and
+  nothing at all on /cache or /config (the stock's volumes).
+- The user's own folders stay where the user sees them (Java/<Game name>, music, pictures,
+  sounds, documents); FW89 creates only the folders it needs for them, as D68 and the J2ME folder
+  decision say.
+- No migration of files at the old places: the firmware is not public yet.
+- Every board gets the same layout, the SGOLD phones included; the log writer runs there too.

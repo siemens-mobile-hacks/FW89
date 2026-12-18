@@ -26,7 +26,12 @@ Two instances, one after the other:
     WAV files of 3, 4 and 5 s made here, and notes.txt. test/emu/player-folder.walk opens the
     first from Files: each must play to its end and the next follow, in Files' order, then the
     player stops; opened again, Right, Right and Left (within 3 s) step through the folder, and
-    Now playing shows "2/3" (test/emu/<board>/goldens/player-folder-now.png).
+    Now playing shows "2/3" (test/emu/<board>/goldens/player-folder-now.png). Then, on the same
+    phone, test/emu/player-folder-broken.walk opens /.x-broken/a-start.wav (20 s), where
+    BROKEN_FILES files that can't be opened come before c-end.wav (6 s): with the folder queue's
+    read held (debug images: /data/apps/music.hold), Next returns at once and the UI goes on;
+    Music closed while it reads plays nothing from it; released, Next reaches c-end. The UI's
+    watchdog never fires.
   - open: an MMC card (as the S75's, 12 MHz) made here, with OPEN_SONGS MP3s with ID3 tags and
     cover art in /Music/Open and OPEN_LOOSE more in /.open. test/emu/player-open.walk opens two
     songs of each folder from Files: each press's "lag: file" line (the phone's clock) must show
@@ -66,6 +71,12 @@ WALK = Path(__file__).resolve().parent / 'player.walk'
 FOLDER_WALK = Path(__file__).resolve().parent / 'player-folder.walk'
 # The folder run's files: name, seconds, tone (Hz).
 FOLDER_FILES = (('a-one.wav', 3, 523), ('b-two.wav', 4, 659), ('c-three.wav', 5, 784))
+BROKEN_WALK = Path(__file__).resolve().parent / 'player-folder-broken.walk'
+BROKEN_DIR = '.x-broken'
+BROKEN_PLAYABLE = (('a-start.wav', 20, 440), ('c-end.wav', 6, 880))
+BROKEN_FILES = 50
+HOLD = '/data/apps/music.hold'
+HELD_LINE = re.compile(rb'music: held read (-?\d+) done (-?\d+)')
 PLAY_MIN = 0.99
 S75_FADE_S = 2.5  # the stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
 CARD_TONE = 'card-tone.wav'
@@ -541,7 +552,32 @@ class FolderRun(files_test.Run):
                     return True
                 time.sleep(0.2)
             return self.fail(where, f'no playing track of {want} ms (last {st})')
+        if op == 'paused':
+            st = self.status()
+            print(f'player_test: folder after the held read: {st}')
+            if not st or st[0] == 'playing' or abs(st[2] - int(arg)) >= 100:
+                return self.fail(where, f'want a track of {arg} ms that does not play ({st})')
+            return True
+        if op == 'hold':
+            self.cmd('fs fill /data/apps 0 0', r'fs: (fill 0 ok[^\n]*|FAIL[^\n]*)\n')
+            out = self.cmd(f'fs write {HOLD} 1 1', r'fs: (write [^\n]*|FAIL[^\n]*)\n')
+            return out and 'FAIL' not in out or self.fail(where, 'no hold file')
+        if op == 'release':
+            start = self.phone.size()
+            out = self.cmd(f'fs rm {HOLD}', r'fs: (rm [^\n]*|FAIL[^\n]*)\n')
+            if not out or 'FAIL' in out:
+                return self.fail(where, 'the hold file stays')
+            m = self.phone.wait(HELD_LINE, start, 30)
+            if not m:
+                return self.fail(where, 'no "music: held read" line after the release')
+            print(f'player_test: {m.group(0).decode()}')
+            return True
         return self.fail(where, f'unknown action @{op}')
+
+
+class BrokenRun(FolderRun):
+    """player-folder-broken.walk, on the phone player-folder.walk left."""
+    WALK = BROKEN_WALK
 
 
 def folder_run(a, flash, card, failures):
@@ -555,6 +591,14 @@ def folder_run(a, flash, card, failures):
             return
         print(f'folder: library has {ph.wait_library(1)} songs')
         run.walk()
+        if all('differs from' in f for f in run.failures):
+            broken = BrokenRun(a, name, {})
+            broken.phone = run.phone
+            broken.walk()
+            run.failures += broken.failures
+        log = ROOT / 'build/run' / name / 'serial.log'
+        if b'wdt: ui missed' in log.read_bytes():
+            run.failures.append('the UI thread missed its watchdog heartbeat')
     finally:
         at.emu('stop', name)
     failures += [f'folder: {f}' for f in run.failures]
@@ -645,6 +689,10 @@ def main():
     for f, seconds, hz in FOLDER_FILES:
         tone(folder_card / '.loose' / f, seconds, hz)
     (folder_card / '.loose' / 'notes.txt').write_text('not audio\n')
+    for f, seconds, hz in BROKEN_PLAYABLE:
+        tone(folder_card / BROKEN_DIR / f, seconds, hz)
+    for i in range(BROKEN_FILES):
+        (folder_card / BROKEN_DIR / f'b-{i:02}.wav').write_text('not a WAV file\n' * 8)
     audio_dir = work / 'data'
     tracks = audio_dir / 'music/samples'
     run([sys.executable, ROOT / 'tools/samples/gen.py', '--out', tracks])

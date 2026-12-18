@@ -736,7 +736,10 @@ void fw89_tls_error_text(const fw89_tls *t, char *buf, size_t len) {
 		mbedtls_x509_crt_verify_info(flags, sizeof(flags), "", t->verify);
 		while ((next = strchr(line, '\n')) != NULL) {
 			*next = '\0';
-			o += (size_t)snprintf(text + o, sizeof(text) - o, "%s%s", o ? ", " : "", line);
+			int r = snprintf(text + o, sizeof(text) - o, "%s%s", o ? ", " : "", line);
+			if (r < 0 || (size_t)r >= sizeof(text) - o)
+				break; /* the rest doesn't fit */
+			o += (size_t)r;
 			line = next + 1;
 		}
 		snprintf(buf, len, "%s (%s)", names[t->error], text);

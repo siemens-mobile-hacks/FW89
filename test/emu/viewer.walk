@@ -5,7 +5,7 @@
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0
 key center
-key 4
+key 0
 expect files/drives
 key down
 key center                      # the card: Text

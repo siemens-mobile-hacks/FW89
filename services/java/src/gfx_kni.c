@@ -266,7 +266,7 @@ void Java_fw89_midp_Native_glyph(void) {
 	KNI_GetParameterAsObject(7, rows);
 	int32_t *p = array(px, &len);
 	const uint8_t *r = array(rows, &rlen);
-	if (p && r && w >= 0 && h >= 0 && off >= 0 &&
+	if (p && r && w >= 0 && h >= 0 && w <= 4096 && h <= 4096 && off >= 0 &&
 	    (int64_t)off + (int64_t)h * ((w + 7) >> 3) <= rlen && clip_param(3, scan, len, &c))
 		gfx_glyph(p, scan, &c, r + off, w, h, KNI_GetParameterAsInt(11),
 		        KNI_GetParameterAsInt(12), KNI_GetParameterAsBoolean(13),

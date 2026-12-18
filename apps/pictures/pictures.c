@@ -1130,7 +1130,7 @@ static void open_current(struct viewer *v) {
 	v->first = v->took = v->mem_peak = v->sharp_took = 0;
 	memset(&v->info, 0, sizeof(v->info));
 	v->started = fw89_ms();
-	v->due = 0;
+	v->due = v->started;
 	struct job *p = v->prefetch;
 	if (e.c.px) {
 		v->fit = e.c;
