@@ -5,6 +5,8 @@
  * halfway (for the routing script's volume request, test/emu/audio_route_test.py).
  * fw89 dsp-info [flac-reset]: mask ID, stream hash, pipe, PCM and DSP FLAC decoder statistics.
  * fw89 dsp-power down|wake: PW_DOWN and the wake-up.
+ * fw89 dsp-hang (debug images): the DSP stops answering (dsp_debug_hang()); the next command or
+ * hold restarts it (D123, test/emu/dsp_hang_test.py).
  * fw89 dsp-mem fill|check|nonzero|read|pread ADDR COUNT (hex) | flac-code: probes of the DSP's
  * memories (doc/hw/dsp-memory-map.md facts 24, 25): fill writes a pattern of the address, check
  * and nonzero print the runs that differ from it or from 0 ("dsp-mem: changed D:a-b"), read and
@@ -33,7 +35,9 @@
  *   dsp-info: flac available=<0|1> frames=<n> refused=<n> slices=<n> samples=<n> busy_us=<n>
  *             run_us=<n> max_slice_us=<n>   (one line; the DSP FLAC decoder's counters since the
  *                                            last `fw89 decode` or `dsp-info flac-reset`)
+ *   dsp-info: hang hung=<0|1> hangs=<n> restarts=<n> reason=<why the last hang>
  *   dsp-power: <down|wake> <0|-errno>
+ *   dsp-hang: <0|-errno>
  *   w2182-audio: step <n> <description>: <0|-errno>, flash held off <0|1>
  *   w2182-dump: stock <0|-errno> id=0x<id> now <0|-errno> regs=<n>
  *   w2182-dump: 0x<reg> stock=0x<value> now=0x<value>[ differs]
@@ -308,6 +312,9 @@ int dsp_info_cmd(int argc, char *argv[]) {
 		        (unsigned long)info.pipes[p].timeouts, (unsigned long)info.pipes[p].max_us,
 		        (unsigned long)info.pipes[p].late, info.pipes[p].last_id,
 		        info.pipes[p].last_reply);
+	printf("dsp-info: hang hung=%d hangs=%lu restarts=%lu reason=%s\n", info.hung,
+	        (unsigned long)info.hangs, (unsigned long)info.restarts,
+	        dsp_restart_reason_name(info.reason));
 	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu step=%u direct=%lu "
 	       "direct_max_us=%lu direct_gain=%u pending=%lu\n",
 	        (unsigned long)info.pcm.blocks, (unsigned long)info.pcm.requests,
@@ -319,18 +326,19 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	printf("dsp-info: fir samples=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu\n",
 	        (unsigned long)fir.samples, (unsigned long)fir.fallback, (unsigned long)fir.errors,
 	        (unsigned long)fir.slices, (unsigned long long)fir.busy_us);
-	struct dsp_mp3_stats ms;
+	struct dsp_synth_stats ms;
 	dsp_mp3_get_stats(&ms, false);
 	printf("dsp-info: mp3 granules=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu "
 	       "readback=%lu direct=%lu retries=%lu\n",
 	        (unsigned long)ms.granules, (unsigned long)ms.fallback, (unsigned long)ms.errors,
 	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us, (unsigned long)ms.readback,
 	        (unsigned long)ms.direct, (unsigned long)ms.retries);
-	struct dsp_aac_stats as;
-	dsp_aac_get_stats(&as, false);
-	printf("dsp-info: aac rotations=%lu fallback=%lu errors=%lu slices=%lu ffts=%lu busy_us=%llu\n",
-	        (unsigned long)as.rotations, (unsigned long)as.fallback, (unsigned long)as.errors,
-	        (unsigned long)as.slices, (unsigned long)as.ffts, (unsigned long long)as.busy_us);
+	dsp_aac_get_stats(&ms, false);
+	printf("dsp-info: aac frames=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu "
+	       "readback=%lu direct=%lu retries=%lu max_us=%lu\n",
+	        (unsigned long)ms.granules, (unsigned long)ms.fallback, (unsigned long)ms.errors,
+	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us, (unsigned long)ms.readback,
+	        (unsigned long)ms.direct, (unsigned long)ms.retries, (unsigned long)ms.max_slice_us);
 	struct dsp_flac_stats fs;
 	dsp_flac_get_stats(&fs, argc > 1 && !strcmp(argv[1], "flac-reset"));
 	printf("dsp-info: flac available=%d frames=%lu refused=%lu slices=%lu samples=%llu "
@@ -356,6 +364,20 @@ int dsp_power(int argc, char *argv[]) {
 	printf("dsp-power: %s %d\n", argv[1], ret);
 	return ret < 0 ? -1 : 0;
 }
+
+#ifdef FW89_DEBUG
+int dsp_hang_cmd(int argc, char *argv[]) {
+	(void)argv;
+	if (argc != 1) {
+		printf("dsp-hang: usage: fw89 dsp-hang\n");
+		return -1;
+	}
+	int ret = dsp_debug_hang();
+
+	printf("dsp-hang: %d\n", ret);
+	return ret < 0 ? -1 : 0;
+}
+#endif
 
 static uint16_t mem_pattern(unsigned int address) {
 	return (uint16_t)(address * 0x9E37u ^ 0x5AA5u);

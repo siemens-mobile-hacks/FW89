@@ -4,14 +4,15 @@
 
   test/emu/video_bench.py --board el71|s75 [--name N] [--no-build] [--clips A,B,...]
                           [--full] [--profile] [--interval S] [--top N] [--json OUT]
-                          [--no-memory-timing] [--list]
+                          [--no-memory-timing] [--dsp-decoders N] [--list]
 
 Makes the benchmark clips with the host's ffmpeg (synthetic sources only, cached in
 build/video-bench/clips), puts them on a FAT32 card, boots the debug image with
 PMB887X_MEMORY_TIMING=1 and plays each clip to its end. For each clip it prints one line:
 
   bench: CLIP ui=<pictures> decoded=<n> dropped=<n> skipped=<n> ms=<active> ui_fps=<f>
-         busy_ms=<ARM busy> busy_pct=<n> conv_us=<avg> direct_us=<avg>
+         busy_ms=<ARM busy> busy_pct=<n> aac_dsp_frames=<n, since boot> conv_us=<avg>
+         direct_us=<avg>
 
 ui, decoded, dropped, skipped and ms are the engine's own "video summary" (doc/video.md,
 "Playback measurement"); busy_ms is "fw89 cpu-info" over the same play. Every time is the phone's
@@ -22,6 +23,8 @@ phone's: compare builds by busy time and profiles, not by frame rate alone.
 while each clip plays and prints the hottest functions of the debug ELF (`prof: CLIP pct name`).
 The PC is the one QEMU last stored, so it is resolved to functions only (doc/video.md).
 --full plays in full screen (# key: the picture turned a quarter on the EL71).
+--dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89-test.cfg): 0 keeps the soundtrack
+on the ARM, for the DSP's share of the busy time (D108, D122).
 """
 import argparse
 import bisect
@@ -203,6 +206,7 @@ def play(v, a, clip, elf_syms):
         if mon:
             mon.close()
     cpu = v.run.cmd('cpu-info', r'cpu-info: running[^\n]*\n', 20) or ''
+    dsp = v.run.cmd('dsp-info', r'dsp-info: aac[^\n]*\n', 20) or ''
     v.run.cmd('gfx-stats', r'gfx-stats: window[^\n]*\n', 20)
     time.sleep(0.5)
     gfx = log.read_bytes()[mark:].decode(errors='replace').replace('\r', '')
@@ -214,6 +218,8 @@ def play(v, a, clip, elf_syms):
                                'ui_fps')}
     m = re.search(r'cpu-info: running ms=(\d+) pct=(\d+)', cpu)
     r['busy_ms'], r['busy_pct'] = (int(m.group(1)), int(m.group(2))) if m else (None, None)
+    m = re.search(r'dsp-info: aac frames=(\d+)', dsp)
+    r['aac_dsp_frames'] = int(m.group(1)) if m else None
     for stage in ('video_conv', 'video_copy', 'direct', 'dif', 'render'):
         sm = None
         for sm in re.finditer(rf'gfx-stats: {stage} n (\d+) total (\d+) avg (\d+)', gfx):
@@ -251,6 +257,7 @@ def main():
     p.add_argument('--timeout', type=float, default=180, help='host seconds for each clip')
     p.add_argument('--json', type=Path, help='write the results here')
     p.add_argument('--no-memory-timing', action='store_true')
+    p.add_argument('--dsp-decoders', type=int, choices=range(4))
     p.add_argument('--yuv', choices=['on', 'off'], help='override the board default')
     p.add_argument('--list', action='store_true', help='print the clips and their recipes')
     a = p.parse_args()
@@ -276,8 +283,13 @@ def main():
     for n in names:
         os.link(CLIP_DIR / n, work / 'clips' / n)
     flash = work / 'flash.bin'
+    data = []
+    if a.dsp_decoders is not None:
+        (work / 'data').mkdir(exist_ok=True)
+        (work / 'data' / 'fw89-test.cfg').write_text(f'audio.dsp_decoders = {a.dsp_decoders}\n')
+        data = ['--data-dir', work / 'data', '--no-samples']
     uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-                '--base', Path(base).resolve(), '--out', flash])
+                '--base', Path(base).resolve(), *data, '--out', flash])
     card = work / 'card.img'
     video_test.make_card(card, work / 'clips')
     elf = ROOT / f'build/{a.board}-debug/fw89-{a.board}.elf'

@@ -158,12 +158,28 @@ static void load_program(void) {
 	        (unsigned int)FW89_DSP_FLAC_FW89_CODE);
 }
 
+static uint32_t codec_restarts;
+
+bool dsp_codecs_stale(void) {
+	return codec_restarts != dsp_restart_count();
+}
+
+void dsp_codecs_sync(void) {
+	if (!dsp_codecs_stale())
+		return;
+	codec_restarts = dsp_restart_count();
+	dsp_overlay_replace(DSP_OVERLAY_NONE);
+	dsp_synth_invalidate(true);
+	dsp_fir_reset();
+	flac.loaded = false;
+	flac.load_held = dsp_current_personality()->fw89_code;
+}
+
 void dsp_flac_load(void) {
 	if (!flac.init)
 		return;
 	dsp_overlay_replace(DSP_OVERLAY_NONE);
-	dsp_mp3_invalidate(true);
-	dsp_aac_reset();
+	dsp_synth_invalidate(true);
 	dsp_fir_reset();
 	if (dsp_current_personality()->fw89_code)
 		load_program();
@@ -206,7 +222,7 @@ bool dsp_codecs_ready(void) {
 }
 
 bool dsp_flac_available(void) {
-	return flac.init && (flac.loaded || flac.load_held);
+	return flac.init && (flac.loaded || flac.load_held || dsp_codecs_stale());
 }
 
 /* Frame words [at, at + n) as big-endian words into shared IN. */
@@ -320,7 +336,8 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 	/* Direct output's FIFO is in FLAC's XRAM (doc/mp3-dsp.md). */
 	ret = claimed || dsp_pcm_direct_active() ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
-		dsp_mp3_invalidate(false);
+		dsp_codecs_sync();
+		dsp_synth_invalidate(false);
 		if (!flac.loaded && flac.load_held)
 			load_program();
 		if (!flac.loaded)

@@ -90,6 +90,7 @@ struct player_stats {
 	uint64_t decoded_frames; /* source frames decoded */
 	uint64_t output_frames;  /* frames sent to the output */
 	uint64_t direct_frames;  /* frames the DSP synthesized and played itself (direct output) */
+	uint32_t events_dropped; /* events the full queue dropped (oldest STATE first) */
 	struct acache_stats cache;
 };
 

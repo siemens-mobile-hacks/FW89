@@ -14,11 +14,12 @@
  * on or off. The PCM rate is the output rate (doubled when SBR is used).
  *
  * MP4 edit lists (the encoder's priming and padding) are applied as FFmpeg applies them.
+ *
+ * aac-dsp and m4a-dsp are Helix with the synthesis on the DSP (aac_helix_dsp.c, doc/aac-dsp.md).
  */
 #include <stdlib.h>
 #include <string.h>
 
-#include "audiod/aac_dsp.h"
 #include "internal.h"
 #include "mp4.h"
 #include "pvmp4audiodecoder_api.h"
@@ -31,11 +32,14 @@
 #define AAC_ADIF_BLOCK   2048 /* a raw data block of two channels is at most 1536 bytes */
 #define AAC_ADIF_FORWARD 96   /* about 2 s of decoding forward, exact; further on a resync */
 #define AAC_ADIF_TRIAL   3    /* blocks that must decode in a row at a resync point */
+#define AAC_ADIF_TRIALS  16   /* resync points tried per resync, and AAC_ADIF_TRIALS^2 per track */
 #define AOT_LC           2
 #define AOT_LTP          4
 #define AOT_PS           29
 
 #ifdef FW89_HELIX
+#include "aac_helix_dsp.h"
+#include "audiod/aac_dsp.h"
 #include "audiod/helix.h"
 #include <libhelix-aac/aacdec.h>
 #endif
@@ -43,13 +47,14 @@
 struct aac {
 #ifdef FW89_HELIX
 	bool helix;
+	bool direct;
+	struct aac_dsp *dsp;
 #endif
-	const PV_AAC_Transforms *transforms;
-	bool urgent;
 	bool mp4;
 	bool adif;
 	uint8_t lead; /* ADIF: the first byte of a block, without its last bit */
 	bool adif_end;
+	uint32_t adif_trials; /* resync points tried since the open */
 	void *mem;
 	tPVMP4AudioDecoderExternal ext;
 	uint8_t asc[MP4_ASC_MAX];
@@ -199,7 +204,7 @@ static int decode_block(struct aac *s) {
 	s->ext.pOutputBuffer = s->out;
 	s->ext.pOutputBuffer_plus = &s->out[2048];
 	s->ext.repositionFlag = false;
-	s->ext.transforms = s->urgent ? NULL : s->transforms;
+	s->ext.transforms = NULL;
 	int e = PVMP4AudioDecodeFrame(&s->ext, s->mem);
 	uint32_t used = (uint32_t)s->ext.inputBufferUsedLength;
 	s->au_used = used > s->au_len - s->au_used ? s->au_len : s->au_used + used;
@@ -236,13 +241,21 @@ static bool adif_trial(struct aac *s, uint64_t at) {
 	return true;
 }
 
-/* ADIF: moves to the first resync point at or after from (within AAC_SYNC bytes). */
+/* ADIF: moves to the first resync point at or after from (within AAC_SYNC bytes and
+ * AAC_ADIF_TRIALS trials, each a decoder init and up to AAC_ADIF_TRIAL blocks). */
 static bool adif_resync(struct aac *s, uint64_t from) {
+	unsigned int trials = 0;
+
 	for (uint64_t at = from; at < s->end && at - from < AAC_SYNC; at++) {
 		din_seek(&s->in, at);
 		if (din_need(&s->in, 1) < 1)
 			return false;
-		if ((din_ptr(&s->in)[0] & 0xFE) == s->lead && adif_trial(s, at)) {
+		if ((din_ptr(&s->in)[0] & 0xFE) != s->lead)
+			continue;
+		if (trials++ == AAC_ADIF_TRIALS || s->adif_trials == AAC_ADIF_TRIALS * AAC_ADIF_TRIALS)
+			return false;
+		s->adif_trials++;
+		if (adif_trial(s, at)) {
 			din_seek(&s->in, at);
 			s->blocks_left = 0;
 			return true;
@@ -263,9 +276,19 @@ static long next_frame(struct aac *s) {
 	if (s->helix) {
 		unsigned char *data = s->au_buf;
 		int left = (int)s->au_len;
+		if (s->dsp) {
+			uint32_t front = s->pcm.skip < s->spf ? s->pcm.skip : s->spf, keep = s->spf - front;
+			if (s->pcm.total) {
+				uint64_t rest = s->pcm.total > s->pcm.done ? s->pcm.total - s->pcm.done : 0;
+				keep = rest < keep ? (uint32_t)rest : keep;
+			}
+			aac_dsp_frame(s->dsp, front, keep);
+		}
 		int rc = AACDecode(s->mem, &data, &left, s->out);
 		AACFrameInfo info;
 		AACGetLastFrameInfo(s->mem, &info);
+		if (s->dsp)
+			aac_dsp_frame_end(s->dsp);
 		bool ok = rc == ERR_AAC_NONE && s->blocks_left == 1 && info.nChans == s->ch &&
 		        info.sampRateOut == (int)s->rate && info.outputSamps == (int)(s->spf * s->ch);
 		helix_frame(ok);
@@ -490,14 +513,25 @@ static void aac_info(void *state, struct dec_info *out) {
 	out->seekable = s->duration_ms != 0;
 }
 
+static bool direct(const struct aac *s) {
+#ifdef FW89_HELIX
+	return s->direct;
+#else
+	(void)s;
+	return false;
+#endif
+}
+
 static long aac_decode(void *state, int16_t *pcm, size_t max) {
 	struct aac *s = state;
 	size_t done = 0;
 
 	while (done < max && !dec_pcm_ended(&s->pcm)) {
-		done += dec_pcm_take(&s->pcm, pcm + done * s->ch, max - done);
+		done += dec_pcm_take(&s->pcm, direct(s) ? NULL : pcm + done * s->ch, max - done);
 		if (done == max || dec_pcm_ended(&s->pcm))
 			break;
+		if (direct(s) && max - done < s->spf)
+			break; /* whole frames only: the sink has had their halves */
 		long r = next_frame(s);
 		if (r < 0)
 			return done ? (long)done : r;
@@ -598,6 +632,8 @@ static long aac_seek(void *state, uint32_t ms) {
 	if (s->helix) {
 		if (AACFlushCodec(s->mem) != ERR_AAC_NONE)
 			return DEC_ERR_CORRUPT;
+		if (s->dsp)
+			aac_dsp_attach(s->dsp, s->mem, s->ch);
 	} else
 #endif
 	{
@@ -618,6 +654,7 @@ static void aac_close(void *state) {
 #ifdef FW89_HELIX
 	if (((struct aac *)state)->helix) {
 		AACFreeDecoder(((struct aac *)state)->mem);
+		aac_dsp_free(((struct aac *)state)->dsp);
 		return;
 	}
 #endif
@@ -665,6 +702,58 @@ const struct dec_backend dec_helix_aac = {
         .close = aac_close,
 };
 
+static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
+	struct aac *s = state;
+
+	if (!dec_aac_dsp_ready())
+		return DEC_ERR_UNSUPPORTED;
+	int ret = helix_open(state, rd, p);
+	if (ret != DEC_OK)
+		return ret;
+	s->dsp = aac_dsp_new();
+	if (!s->dsp) {
+		AACFreeDecoder(s->mem);
+		s->mem = NULL;
+		return DEC_ERR_NOMEM;
+	}
+	aac_dsp_attach(s->dsp, s->mem, s->ch);
+	return DEC_OK;
+}
+
+static int aac_direct(void *state, dec_direct_sink sink, void *ctx) {
+	struct aac *s = state;
+
+	aac_dsp_direct(s->dsp, sink, ctx);
+	s->direct = sink != NULL;
+	return DEC_OK;
+}
+
+const struct dec_backend dec_backend_aac_dsp = {
+        .name = "aac-dsp",
+        .rank = DEC_RANK_DSP,
+        .format = TAGS_FMT_AAC,
+        .state_size = sizeof(struct aac),
+        .open = dsp_open,
+        .info = aac_info,
+        .decode = aac_decode,
+        .seek = aac_seek,
+        .close = aac_close,
+        .direct = aac_direct,
+};
+
+const struct dec_backend dec_backend_m4a_dsp = {
+        .name = "m4a-dsp",
+        .rank = DEC_RANK_DSP,
+        .format = TAGS_FMT_M4A,
+        .state_size = sizeof(struct aac),
+        .open = dsp_open,
+        .info = aac_info,
+        .decode = aac_decode,
+        .seek = aac_seek,
+        .close = aac_close,
+        .direct = aac_direct,
+};
+
 const struct dec_backend dec_helix_m4a = {
         .name = "helix-m4a",
         .rank = DEC_RANK_ARM,
@@ -700,58 +789,4 @@ const struct dec_backend dec_backend_m4a = {
         .decode = aac_decode,
         .seek = aac_seek,
         .close = aac_close,
-};
-
-static PV_AAC_Transforms dsp, realtime;
-
-void dec_aac_dsp_init(dec_aac_rotate rotate, dec_aac_fft fft) {
-	/* FFT round trips can interrupt the stock PCM player. */
-	realtime.rotate = rotate;
-	dsp.rotate = rotate;
-	/* Extra transfers are expensive. Only enable the extended path on request. */
-	dsp.post = fft ? rotate : NULL;
-	dsp.fft = fft;
-}
-
-static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
-	if (!dsp.rotate)
-		return DEC_ERR_UNSUPPORTED;
-	int ret = p->format == TAGS_FMT_M4A ? m4a_open(state, rd, p) : aac_open(state, rd, p);
-	if (ret == DEC_OK)
-		((struct aac *)state)->transforms = p->feed ? &realtime : &dsp;
-	return ret;
-}
-
-static void aac_urgent(void *state, bool low) {
-	/* The player reports its reserve before each decode, including
-	 * prefill. Only offline decodes may use the extended transforms. */
-	struct aac *s = state;
-	s->transforms = &realtime;
-	s->urgent = low;
-}
-
-const struct dec_backend dec_backend_aac_dsp = {
-        .name = "aac-dsp",
-        .format = TAGS_FMT_AAC,
-        .rank = DEC_RANK_DSP,
-        .state_size = sizeof(struct aac),
-        .open = dsp_open,
-        .info = aac_info,
-        .decode = aac_decode,
-        .seek = aac_seek,
-        .close = aac_close,
-        .urgent = aac_urgent,
-};
-
-const struct dec_backend dec_backend_m4a_dsp = {
-        .name = "m4a-dsp",
-        .format = TAGS_FMT_M4A,
-        .rank = DEC_RANK_DSP,
-        .state_size = sizeof(struct aac),
-        .open = dsp_open,
-        .info = aac_info,
-        .decode = aac_decode,
-        .seek = aac_seek,
-        .close = aac_close,
-        .urgent = aac_urgent,
 };

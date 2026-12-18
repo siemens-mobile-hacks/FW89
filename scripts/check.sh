@@ -188,6 +188,10 @@ emu_tests() {
 	# from the image's own stream with every other copy zeroed (D12)
 	emu_test dsp 'el71 s75 s68' '^(stripped|dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
 		test/emu/dsp_test.py --no-build
+	# D123: the DSP hung during playback with layer 1 camped (fw89 dsp-hang): restarted, the track
+	# plays to its end, layer 1 restarts and camps again, the hang's lines in dmesg.log
+	emu_test dsp-hang 'el71 s75 s68' '^(camped|playing|hang|audio|gsm|info|logged|FAIL|PASS)' \
+		test/emu/dsp_hang_test.py --no-build
 	# T3.5 power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the UI's
 	# switch-off on the PMIC trace, the watchdog hang test
 	emu_test power 'el71 s75' \
@@ -253,8 +257,11 @@ emu_tests() {
 	emu_test audiod 'el71 s75 s68' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
 		test/emu/audiod_test.py --no-build
 	# DSP synthesis hashes against the ARM paths and captured speaker tones.
-	emu_test aac-dsp 'el71 s75 s68' '^(aac|FAIL|PASS)' test/emu/aac_dsp_test.py --no-build
 	emu_test mp3-dsp 'el71 s75 s68' '^(mp3|FAIL|PASS)' test/emu/mp3_dsp_test.py --no-build
+	# AAC-LC synthesis jobs (D122): the model's PCM, direct output, FLAC/MP3/AAC overlay switches;
+	# then decodes and a play across the built-in cell's packet channel (77 without one).
+	emu_test aac-dsp 'el71 s75 s68' '^(aac|FAIL|PASS)' test/emu/aac_dsp_test.py --no-build
+	emu_test aac-dsp-gprs 'el71' '^(aac gprs|FAIL|PASS|SKIP)' test/emu/aac_dsp_test.py --no-build --gprs
 	# T5.1d DSP FLAC decoder (EL71): every FLAC fixture's PCM hash with flac-dsp and dr_flac against
 	# the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the ARM decoder
 	# alone with audio.dsp_decoders = 0
@@ -532,8 +539,8 @@ declare -A NEEDED_BY=(
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
 	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
-	[mksieffs]='*' [host-tools]='audiod player flac-dsp aac-dsp idle'
-	[card-image]='haltest-card' [mp3-model]='mp3-dsp'
+	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
+	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs'
 )
 
 # needed WHAT: whether a test of CHECK_TESTS needs WHAT (always true without CHECK_TESTS).

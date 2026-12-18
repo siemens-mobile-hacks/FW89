@@ -1367,16 +1367,21 @@ The completion interrupt chains them only while the input window and shared PCM 
 have room. This preserves the headset timing limit on each command and roughly halves
 [elapsed decode time](audiod-decoders.md#flac-on-the-dsp) on two EL71 emulator clips.
 
-*Amended 2026-12-16.* [AAC long IMDCT pre-rotation](aac-dsp.md) uses the
+*Amended 2026-12-16.* AAC long IMDCT pre-rotation uses the
 same completion interrupt and codec lock. Each slice carries its own twiddles
 to avoid persistent XRAM ownership. The original spectrum stays on the ARM
 until all required commands succeed (at most seven for 512 nonzero pairs).
+*Removed 2026-12-18 (owner, 2026-12-17, the review's arch 5):* the AAC transforms (commands 56
+and 58, `aac-dsp`/`m4a-dsp` on PacketVideo, `dsp/aac`) were never automatic after 2634c10b and are
+deleted; AAC-LC moved to DSP jobs as MP3 did (D122).
 
 *Amended 2026-12-16.* For video the default uses the [DSP interpolation
 filter](video-audio-dsp.md) where the output rate is two to six times the input.
 The AAC and MP3 partial transforms still cost ARM time in video, so feeds leave
 them on the ARM unless selected explicitly. Files keep their DSP decoders.
 The debug key `audio.dsp_decoders = 2` also selects the transforms for feeds.
+*(Since D108 and D122 both transforms are gone: MP3 and AAC-LC run as DSP jobs in files and
+feeds alike, and `audio.dsp_decoders = 2` only adds flac-dsp for FLAC video soundtracks.)*
 
 ## D56. Parallel check.sh (T0.5)
 
@@ -3759,6 +3764,14 @@ than pvmp3 and was never automatic.
   possible: the packet mode writes into the job and the FIFO ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)
   fact 38), so staging through MIDI's words or through free shared words corrupted the output
   during a PDCH, and the free XRAM can't hold those ranges elsewhere.
+- **Owner, 2026-12-18:** the gap of about 31 ms when a packet channel starts during direct
+  output is accepted for now, a known limitation ([mp3-dsp.md](mp3-dsp.md) "While the DSP is
+  busy with GSM"). Two fixes are possible and not done: an early notice from layer 1, so that
+  the ARM decoder starts before the switch, or running the queued jobs through the C model
+  during the handover.
+- **Owner, 2026-12-18:** video soundtracks keep MP3 synthesis on the DSP (the readback path),
+  although it saves no ARM time today: video_bench's Xvid AVI with MP3 took 7,620 ms against
+  7,420–7,610 ms on the ARM. AAC-LC in video follows the same rule (D122).
 - A transfer refused with its ID still in word 0 (the flag cleared before the DSP dispatched it)
   waits for the DSP's real reply; one refused otherwise is sent again (a write only if not done,
   the job word only if the job isn't armed). A granule refused even then goes to the ARM alone:
@@ -3927,90 +3940,6 @@ maintainable.
 - No migration of files at the old places: the firmware is not public yet.
 - Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
 
-## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
-
-*2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*
-
-**Decision:**
-- every feature, service, log, diagnostic and safety mechanism of the SGOLD2 images is in the
-  SGOLD images too (the flash exit log/crash writer first), unless the SGOLD hardware or its
-  stock makes it impossible; each such exception is listed with its reason in
-  [sgold-parity.md](sgold-parity.md);
-- new work lands on both families together, or records why one family waits.
-
-## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time
-
-*Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
-not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
-owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
-synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
-*Owner, 2026-12-18: remove the FM synth entirely; SGOLD images are always built with the
-Siemens bank.* (branch fw89-s66-midi-nofm) *Owner, 2026-12-18: keep the run-time NOR copy
-removed; "I want any checks in the phone's flash gone": RAM-boot images bundle the bank, route
-and DSP stream too.* (branch fw89-s66-midi-noflash)
-
-- **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
-  synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
-  download (command 33, one chunk per request). Its bank, a 0xD0E-word table and 0x1575 words of
-  waves, is stored verbatim and is the same in every SGOLD stock checked (103 dumps).
-- **Decision: drive the DSP synth the stock's way.** `lib/midi` writes the 0602's records
-  (`MIDI_BANK_0602`), `platform/dsp/sgold_midi.c` follows the stock's start, download, frame
-  and stop sequences, and `out_sgold.c` gives the player the `midi_*` ops, so MIDI files and
-  Java's MIDI behave as on SGOLD2 (doc/audiod.md "MIDI"). In the emulator FW89's records for
-  "Siemens mobile.mid" were the stock's, all 756, each within one 5 ms slot; at the stock's gain
-  the capture's level was within 0.1 dB and its long-term spectrum the stock's (correlation
-  1.000, every band within 0.1 dB).
-- **The bank is bundled, never committed**: `tools/sgold/audio.py` adds it to the S66 resources
-  it already embeds from `FW89_AUDIO_S66`/`FW89_FULLFLASH_S66` (SHA-256 checked, erased in the
-  test controls like the other parts).
-- **The bank is required at build time; the FM synth is gone.** `tools/sgold/audio.py` refuses
-  to write the S66 resources header without a fullflash, so `tools/fw89.py build --board
-  sgold-132x176` (with or without `--ram`) fails, naming `FW89_FULLFLASH_S66`, rather than make
-  an image without the bank; the route and DSP stream are always embedded with it. Nothing reads
-  audio data from the phone's flash at run time: the flash image's run-time NOR copy for
-  bank-less builds and the RAM boot's reads of the stock's route, stream and bank (and the
-  bank's SHA-256 check there) are gone. A RAM boot's storage gate (`sgold_resources_ready`) now
-  checks the payload's own route and stream, as the flash image's does. `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
-  `lib/midi`'s ARM FM synth (`pcm.c`), the `midi-arm` decoder and the player's ARM-synth track
-  are removed: no other output used them (SGOLD2's `out_dsp.c` has had the `midi_*` ops since
-  D75 and never reached them). An output without the `midi_*` ops has no MIDI (open fails with
-  `-ENOTSUP`). Host
-  builds and tests need no bank: `test/host/audio`'s fake output carries a fake table.
-- **Beeps and tones over the synth** become notes on a 17th synth channel (`midi_player_tones`),
-  on SGOLD2 too, which dropped them before.
-- **CPU**, ARM busy time from the emulator's CGU trace of the idle waits, "Siemens mobile.mid",
-  10 s while it plays (the idle Files screen before it in brackets):
-
-  | Synth | 104 MHz cap | 26 MHz cap |
-  | --- | ---: | ---: |
-  | DSP synth (this) | 2.0 % (0.3 %) | 6.9 % (9.1 %) |
-  | ARM FM synth (removed) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
-
-- **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
-  audiod's digital gain (command 28's first word), the stock's ringtone volume path was not
-  traced; MIDI during a call is not handled specially (the 0602 path has no XRAM claim check).
-
-## D119. SieGSM is a portable stack with a link-time port; FW89 implements it in platform/gsm and os/nuttx/siegsm
-
-*Owner, 2026-12-18: SieGSM must be usable by other firmwares, built differently from FW89; a
-clean API, FW89- and NuttX-specific code moved into FW89. Merged with the recommendations
-below accepted.*
-
-- **API 1.0** (`third_party/siegsm/doc/api.md`): `siegsm/siegsm.h` (version, `struct
-  siegsm_config` of callbacks, `siegsm_init()` refusing another major version), public headers
-  for layer 1, SIM, SMS, STK, CBCH, USSD and `siegsm/l23/`; the firmware supplies
-  `siegsm/port/` (`os.h`, `log.h`, `l1hw.h`, `simhw.h`, `net.h`) as plain functions resolved at
-  link time. `OSMO_PORT=inproc`, `SIEGSM_OSMO_PORT_DIR`, `SIEGSM_DEBUG`, `SIEGSM_RECEIVE_ONLY`.
-- **FW89's side:** the TPU, RF, AFC and SIM drivers in `hal/`; the port in
-  `platform/gsm/siegsm_*.c`; the NuttX/Osmocom glue in `os/nuttx/siegsm/` (lint allows NuttX
-  includes only under `os/`). See [siegsm-port.md](siegsm-port.md).
-- **Independence is checked:** SieGSM's `tools/check_independent.sh` builds and runs its tests
-  with every FW89/NuttX header replaced by `#error`.
-- **Accepted recommendations** (api.md §10): Q1 threaded in 1.0, `siegsm_step()` in 1.1;
-  Q2 `osmo_l23_*` names kept until 2.0; Q3 libosmocore's tun API kept until 2.0; Q4 layer 1
-  stays in SieGSM, drivers in the firmware; Q5 `test/emu` stays in SieGSM until the branches
-  editing it land, then moves to FW89; Q6 the `telephony:` report lines stay in 1.0; Q7 the DSP
-  reset hook is shaped once the DSP hang-recovery work reports (a minor version).
 ## D120. The S66 and S65 charge as their stock does; a supply that charges nothing keeps the alerts
 
 *2026-12-18, the fw89-s66-charge branch; owner decision S3 of 2026-12-17. Numbered after
@@ -4121,3 +4050,195 @@ change".
   `gauge_reset()` on every charger change, so the capacity started again from the voltage: the
   E71's `capacity=100` at unplug after 25 minutes at 68 %, from the 4150 mV just after charging);
   the gauge keeps its capacity across the plug as the stock does (facts 42, 44).
+
+## D122. AAC-LC synthesis as DSP jobs, automatic, like MP3 (D108)
+
+*2026-12-18, requested by the owner; emulator-tested, not yet measured on hardware.*
+
+**Decision:**
+- `aac-dsp` (ADTS) and `m4a-dsp` (MP4) are Helix (codec-helix 714eff8, `AACSetDsp()`) with one
+  DSP job per frame and channel element: dequantization (values up to 255, larger ones as
+  patches) or Helix's coefficients, mid/side and intensity stereo, TNS, the IMDCT (DCT-IV as an
+  FFT), windowing (sine and KBD, every window sequence) and the overlap. Only the bitstream and
+  the Huffman decoding stay on the ARM. They are the automatic AAC-LC backends wherever the DSP
+  takes FW89 code (EL71, E71, S75, S68), for files and video soundtracks
+  ([aac-dsp.md](aac-dsp.md)).
+- HE-AAC (SBR, PS) and ADIF stay on PacketVideo (D106). FW89's earlier AAC DSP transforms (the
+  partial IMDCT commands) are deleted.
+- The job program shares the codec overlay with FLAC and MP3 and runs from MP3's worker in the
+  0801 stream's idle loop ([hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 39). One driver
+  ([platform/dsp/synth.c](../platform/dsp/synth.c)) serves both codecs: the worker, the tables'
+  owner, the state's cookie, refusals and retries.
+- Direct output with a flat EQ as for MP3, each frame as two halves of 512 frames; the second
+  half is the worker's APPEND mode, with no second job. Video feeds take the readback path, as
+  for MP3 (owner, 2026-12-18, D108).
+- The GPRS and traffic-channel behaviour, the late-reply retry, and the fallbacks are MP3's
+  (D108): a refused job is synthesized on the ARM by the C model, a frame whose readiness probe
+  fails and the 16 after it go through Helix's own synthesis.
+- The DSP's PCM is bit-exact with the C model `aac_synth.c` (Teakra, emulator), which keeps
+  within 6 LSB of Helix's PCM (the test allows 8) and at 78.5–79.0 dB against FFmpeg (Helix
+  86.6–90.4 dB): Q15 twiddles and windows and a 16-bit overlap, where the DSP's 36-bit
+  accumulators and its memory leave no room for wider ones. The owner asked for bit-exact or
+  bounded error; bounded error was chosen.
+- ARM load, for the record (EL71 emulator, debug image, GSM off; `cpu-info` running time over
+  12 s of a 20 s stereo stream; the emulator's ARM is 2–3 times the phone's, so only the ratios
+  carry over; one run each, about ±1 point). Direct output halves Helix's ARM time and matches
+  PacketVideo's; a non-flat EQ costs more than Helix alone, as the EQ and the readback add to
+  the decode:
+
+  | file | m4a-dsp, flat EQ (direct) | m4a-dsp, EQ (readback) | helix-m4a (ARM) | pvaac (DSP) |
+  |---|---|---|---|---|
+  | 48 kbit/s, 22.05 kHz | 5 % | 14 % | 10 % | 4 % |
+  | 64 kbit/s, 44.1 kHz | 6 % | 13 % | 10 % | 6 % |
+  | 128 kbit/s, 44.1 kHz | 8 % | 15 % | 11 % | 8 % |
+  | 256 kbit/s, 44.1 kHz | 10 % | 17 % | 12 % | 10 % |
+
+  A video soundtrack (`video_bench.py` m4v-qvga-aac.mp4, 96 kbit/s stereo, 10 s): ARM busy
+  8254 ms with aac-dsp's jobs (343 frames on the DSP) and 7753 ms with `audio.dsp_decoders = 0`;
+  an earlier pair gave 8212 and 8130 ms. Within the run-to-run spread the jobs save nothing
+  under video: the readback path and the waits cost what the synthesis saved. Not changed here;
+  to measure on the phone before video's choice is revisited.
+
+## D123. DSP hang recovery
+
+*Owner, 2026-12-17: recover a hung DSP instead of leaving audio and GSM dead until a restart.
+Implemented 2026-12-18; emulator-tested, not yet seen on hardware.*
+
+Before this, a DSP that stopped answering stayed in use: a pipe timeout left `dsp.state` at 0, a
+timed-out PW_DOWN was logged as "refused" and the clock gated, the gated wake-up only retried
+READ_DSP (never a reset), and the codecs' failure latches (FLAC off, MP3 off, FIR off) stayed set
+until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
+
+**Decision:**
+- **When the DSP counts as hung** (`platform/dsp/manager.c`): `DSP_HANG_TIMEOUTS` (3) commands in
+  a row unanswered (a slot that never frees or a flag the DSP never clears; any answer, also a
+  rejection or the frame interrupt's command being taken, resets the count; the READ_DSP checks of
+  the boot and the wake-up don't count, they judge themselves); the frame interrupt's command
+  unanswered for 3 command timeouts (60 ms; layer 1 sends nothing more on the pipe meanwhile, so
+  it is one long wait, not a count); no answer after the gated clock comes back; PW_DOWN not
+  answered at all (no longer taken for a refusal).
+- **What is logged:** two `hal_log` lines at the hang, from any context: `dsp: hung (<why>): <n>
+  unanswered in a row, last command <id> on pipe <p> (<which wait>)` and `dsp: at the hang pcm=
+  direct= midi= codec=<FW89 command in flight> holds= gated= l1 xram=<claims> staging=<claims>`;
+  then `dsp: restarted after hang (<why>) in <us> us, restart <n>` or `dsp: restart after hang
+  (<why>) failed (<err>): the DSP stays off`. They reach `/data/logs/dmesg.log` as every console
+  line does (D101). `fw89 dsp-info` adds `dsp-info: hang hung= hangs= restarts= reason=`.
+- **Meanwhile:** threads' DSP commands fail at once (-EIO), the frame interrupt's are busy
+  (-EBUSY, `dsp_irq_pending()` true), the codec groups and FW89's chaining stop.
+- **Recovery** at the next power hold or command (also the gated wake-up's failure): the pipe
+  locks taken once (commands already sent end), the slots freed, then reset and the whole stream
+  again (`boot(true)`: records, BRANCH, READ_DSP). Not FAST: FAST restores what PW_DOWN saved
+  (bsp `rom/dsp/0801.md`, boot record 5), and a hung DSP saved nothing; the records also restore
+  FW89's words over the stream's idle loop. A boot that fails leaves the DSP refused, as one that
+  fails at start.
+- **What a restart resets** (the stream's start code cleared FW89's P-RAM and the stock players'
+  state): `dsp_restart_count()` goes up and the users compare. FW89's codecs forget their code,
+  tables, overlay and failure latches at their next use, under the codec lock
+  (`dsp_codecs_sync()`; FLAC is loaded again then, not in the recovery, so no codec command runs
+  during it). The PCM player sets itself up again in the writer's thread: ring empty, route
+  closed and opened (the DSP's graph went with the restart), the next blocks prime and start it.
+  A writer that waits a second for a block request pings the DSP (`dsp_check()`), which marks and
+  restarts a hung one, so playback that sends no commands is noticed too. MP3's direct output
+  answers -EIO (its FIFO is gone) and audiod goes on through the ring from the same position;
+  MIDI answers -EIO and audiod's track pauses (its waves would have to be downloaded again).
+- **Layer 1** shares the DSP: `dsp_on_restart(fn, ctx)` (`platform/dsp.h`, one subscriber) calls
+  `fn(ctx, DSP_EVENT_HUNG, why)` at the hang from any context (also the frame interrupt: a note
+  only), `DSP_EVENT_RESTARTED` after the boot in the thread that made it with no DSP lock held, and
+  `DSP_EVENT_DEAD` when it failed. services/telephony subscribes, and its status thread restarts
+  layer 1 as `fw89 radio off` and `on` do (`l1_radio()`), from FW89's side: SieGSM is unchanged.
+  Layer 1's set-up on the DSP (decoders, modulator, scaling) is sent again, it synchronises and
+  camps again; a call it carried drops, and the stop detaches from the network first (up to 3 s,
+  as GSM off). Lines: `telephony: dsp <hung|restarted> (<why>), layer 1 restarts` and `telephony:
+  layer 1 restarted after the DSP's: off <err> on <err>`.
+- **Tests:** test/host/platform/test_dsp.c runs the manager, FLAC, MP3 and FIR drivers over a fake
+  DSP that stops answering (the three detections, the PW_DOWN and wake-up cases, no false hang
+  with answers in between, the restart by reset and records, the latch cleared, a boot that
+  fails). `fw89 dsp-hang` (debug images) writes `dint; brr P:00C6` over the idle loop's first
+  words with WRITE_PROG, so the DSP serves no interrupt again: test/emu/dsp_hang_test.py plays a
+  WAV, hangs the DSP, and checks the restart, the rest of the track, layer 1 back on the cell, and
+  the lines in dmesg.log.
+
+## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
+
+*2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*
+
+**Decision:**
+- every feature, service, log, diagnostic and safety mechanism of the SGOLD2 images is in the
+  SGOLD images too (the flash exit log/crash writer first), unless the SGOLD hardware or its
+  stock makes it impossible; each such exception is listed with its reason in
+  [sgold-parity.md](sgold-parity.md);
+- new work lands on both families together, or records why one family waits.
+
+## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time
+
+*Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
+not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
+owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
+synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
+*Owner, 2026-12-18: remove the FM synth entirely; SGOLD images are always built with the
+Siemens bank.* (branch fw89-s66-midi-nofm) *Owner, 2026-12-18: keep the run-time NOR copy
+removed; "I want any checks in the phone's flash gone": RAM-boot images bundle the bank, route
+and DSP stream too.* (branch fw89-s66-midi-noflash)
+
+- **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
+  synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
+  download (command 33, one chunk per request). Its bank, a 0xD0E-word table and 0x1575 words of
+  waves, is stored verbatim and is the same in every SGOLD stock checked (103 dumps).
+- **Decision: drive the DSP synth the stock's way.** `lib/midi` writes the 0602's records
+  (`MIDI_BANK_0602`), `platform/dsp/sgold_midi.c` follows the stock's start, download, frame
+  and stop sequences, and `out_sgold.c` gives the player the `midi_*` ops, so MIDI files and
+  Java's MIDI behave as on SGOLD2 (doc/audiod.md "MIDI"). In the emulator FW89's records for
+  "Siemens mobile.mid" were the stock's, all 756, each within one 5 ms slot; at the stock's gain
+  the capture's level was within 0.1 dB and its long-term spectrum the stock's (correlation
+  1.000, every band within 0.1 dB).
+- **The bank is bundled, never committed**: `tools/sgold/audio.py` adds it to the S66 resources
+  it already embeds from `FW89_AUDIO_S66`/`FW89_FULLFLASH_S66` (SHA-256 checked, erased in the
+  test controls like the other parts).
+- **The bank is required at build time; the FM synth is gone.** `tools/sgold/audio.py` refuses
+  to write the S66 resources header without a fullflash, so `tools/fw89.py build --board
+  sgold-132x176` (with or without `--ram`) fails, naming `FW89_FULLFLASH_S66`, rather than make
+  an image without the bank; the route and DSP stream are always embedded with it. Nothing reads
+  audio data from the phone's flash at run time: the flash image's run-time NOR copy for
+  bank-less builds and the RAM boot's reads of the stock's route, stream and bank (and the
+  bank's SHA-256 check there) are gone. A RAM boot's storage gate (`sgold_resources_ready`) now
+  checks the payload's own route and stream, as the flash image's does. `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
+  `lib/midi`'s ARM FM synth (`pcm.c`), the `midi-arm` decoder and the player's ARM-synth track
+  are removed: no other output used them (SGOLD2's `out_dsp.c` has had the `midi_*` ops since
+  D75 and never reached them). An output without the `midi_*` ops has no MIDI (open fails with
+  `-ENOTSUP`). Host
+  builds and tests need no bank: `test/host/audio`'s fake output carries a fake table.
+- **Beeps and tones over the synth** become notes on a 17th synth channel (`midi_player_tones`),
+  on SGOLD2 too, which dropped them before.
+- **CPU**, ARM busy time from the emulator's CGU trace of the idle waits, "Siemens mobile.mid",
+  10 s while it plays (the idle Files screen before it in brackets):
+
+  | Synth | 104 MHz cap | 26 MHz cap |
+  | --- | ---: | ---: |
+  | DSP synth (this) | 2.0 % (0.3 %) | 6.9 % (9.1 %) |
+  | ARM FM synth (removed) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
+
+- **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
+  audiod's digital gain (command 28's first word), the stock's ringtone volume path was not
+  traced; MIDI during a call is not handled specially (the 0602 path has no XRAM claim check).
+
+## D119. SieGSM is a portable stack with a link-time port; FW89 implements it in platform/gsm and os/nuttx/siegsm
+
+*Owner, 2026-12-18: SieGSM must be usable by other firmwares, built differently from FW89; a
+clean API, FW89- and NuttX-specific code moved into FW89. Merged with the recommendations
+below accepted.*
+
+- **API 1.0** (`third_party/siegsm/doc/api.md`): `siegsm/siegsm.h` (version, `struct
+  siegsm_config` of callbacks, `siegsm_init()` refusing another major version), public headers
+  for layer 1, SIM, SMS, STK, CBCH, USSD and `siegsm/l23/`; the firmware supplies
+  `siegsm/port/` (`os.h`, `log.h`, `l1hw.h`, `simhw.h`, `net.h`) as plain functions resolved at
+  link time. `OSMO_PORT=inproc`, `SIEGSM_OSMO_PORT_DIR`, `SIEGSM_DEBUG`, `SIEGSM_RECEIVE_ONLY`.
+- **FW89's side:** the TPU, RF, AFC and SIM drivers in `hal/`; the port in
+  `platform/gsm/siegsm_*.c`; the NuttX/Osmocom glue in `os/nuttx/siegsm/` (lint allows NuttX
+  includes only under `os/`). See [siegsm-port.md](siegsm-port.md).
+- **Independence is checked:** SieGSM's `tools/check_independent.sh` builds and runs its tests
+  with every FW89/NuttX header replaced by `#error`.
+- **Accepted recommendations** (api.md §10): Q1 threaded in 1.0, `siegsm_step()` in 1.1;
+  Q2 `osmo_l23_*` names kept until 2.0; Q3 libosmocore's tun API kept until 2.0; Q4 layer 1
+  stays in SieGSM, drivers in the firmware; Q5 `test/emu` stays in SieGSM until the branches
+  editing it land, then moves to FW89; Q6 the `telephony:` report lines stay in 1.0; Q7 the DSP
+  reset hook is shaped once the DSP hang-recovery work reports (a minor version).

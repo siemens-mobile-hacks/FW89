@@ -57,6 +57,7 @@ struct audiod_debug {
 	uint32_t cache_hits, cache_misses, cache_reads, cache_max_wait_ms, cache_ahead;
 	int32_t cache_error;
 	uint32_t accessory_changes;
+	uint32_t events_dropped; /* player events the full queue dropped */
 };
 int audiod_debug_stats(struct audiod_debug *out, bool reset);
 

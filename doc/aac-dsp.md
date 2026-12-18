@@ -1,220 +1,153 @@
-# AAC transforms on the TeakLite DSP
+# AAC-LC synthesis on the TeakLite DSP
 
-[Video feeds](video-audio-dsp.md) normally use the DSP for interpolation
-and keep AAC transforms on the ARM. Debug builds can force DSP transforms.
+## What runs where
 
-## Scope
+On EL71, E71, S75 and S68 the `aac-dsp` backend (ADTS) and `m4a-dsp` (MP4) are the automatic
+choice for AAC-LC, in files and video soundtracks alike (D122). This follows MP3's approach
+([mp3-dsp.md](mp3-dsp.md), D108), which follows cx75_helix_decoder's.
+[Helix](../third_party/codec-helix) runs on the ARM for the bitstream only: the ICS info, scale
+factors, TNS and stereo side information, and Huffman decoding. Each frame's channel element then
+goes to the DSP as one job. The DSP does **dequantization, mid/side and intensity stereo, TNS,
+the IMDCT, windowing and the overlap**, and returns 16-bit PCM or plays it itself.
 
-FW89's `aac-dsp` backend handles ADTS, ADIF and the AAC feeds supplied by video.
-`m4a-dsp` handles the same codec in an MP4/M4A container. Both use
-[PacketVideo](../services/audiod/decoder/src/dec_aac.c) on the ARM and
-FW89's own TeakLite commands. The [stock EL71 trace](hw/dsp-aac-el71.md)
-shows ARM PacketVideo decoding and DSP playback of decoded PCM. No stock
-AAC decoder is required on the DSP.
+HE-AAC (SBR, parametric stereo) and ADIF stay on PacketVideo's `pvaac` (D106): `helix_open()`
+refuses them, and the registry goes on to the next backend. `helix-aac`, `helix-m4a` (Helix alone,
+on the ARM) and `pvaac` can still be chosen by name. `audio.dsp_decoders=0` in a debug build turns
+FW89's DSP decoders off.
 
-| Selection | AAC work on the DSP |
-|---|---|
-| Automatic files | ARM decoding, DSP filter for 2× interpolation after prefill |
-| Explicit `aac-dsp` and `m4a-dsp` playback | Pre-rotation for long and short inverse transforms |
-| Automatic video | Interpolation at eligible rates, ARM decoding |
-| Debug `audio.dsp_decoders = 2` | Offline decode uses both rotations and FFT arithmetic. Live files and video use pre-rotation only |
-| Debug `audio.dsp_decoders = 0` | PCM output with ARM decoding |
+[dec_aac.c](../services/audiod/decoder/src/dec_aac.c) does the framing, the MP4 edit lists
+(gapless trimming) and seeking, as for `helix-aac`.
+[aac_helix_dsp.c](../services/audiod/decoder/src/aac_helix_dsp.c) plugs into Helix's
+`AACSetDsp()` hooks and builds the jobs. With the EQ flat, the PCM stays on the DSP and plays
+from there ([mp3-dsp.md](mp3-dsp.md) "Direct output"). Otherwise it comes back to the ARM.
+Video soundtracks take the readback path, never direct output, as for MP3 (owner, 2026-12-18).
 
-Set the debug option in `/data/fw89-test.cfg` before boot. Naming the DSP
-backend alone does not force the extra transfers. The ARM always parses
-the stream, decodes Huffman data, applies inverse quantization, stereo
-tools and TNS, normalizes coefficients, and handles windowing, overlap-add,
-SBR and parametric stereo. All-zero spectra need no DSP commands. During
-playback audiod can bypass the transforms to replenish the PCM buffer.
+## One job
 
-## Exact fixed-point arithmetic
+The format is in [aac_synth.h](../services/audiod/decoder/include/audiod/aac_synth.h). A 12-word
+header holds the flags (reset, dequantize, stereo), and for each channel:
+- the window word: sequence, shape, previous shape;
+- the value or coefficient count, the segment count, the patch count and the TNS words;
+- the stereo band count.
 
-[The optional per-stream hook](../third_party/codecs/pvaac/src/imdct_fxp.cpp)
-is available in both output paths. For pair `i` the ARM normalizes the
-coefficients at indices `2*i` and `2*N-1-2*i` for `N` complex pairs into signed 32-bit values
-`x` and `y`. It passes PacketVideo's packed Q15 sine `s` and cosine `c`
-unchanged. The two 32-bit results are
+The data follows the header.
 
-```
-real =  floor(y*c / 65536) + floor(-x*s / 65536)
-imag = -floor(x*c / 65536) - floor( y*s / 65536)
-```
+- **Quantized path.** Helix's `dequantize()` hook offers every channel element without PNS: its
+  scale factor bands in window groups, its stereo bands and its TNS filters with their LPC
+  coefficients. Helix's fork (codec-helix 714eff8) adds TNS, short blocks and pulse data to the
+  hook. Pulses are already in the quantized values. Each band becomes a 3-word segment: its first
+  coefficient and window count, its length, and the gain sf − 100. Each value becomes one word,
+  sign and magnitude.
+  - A magnitude above 255 is sent as a patch with its value, computed on the ARM
+    (`aac_synth_big()`, an integer cube root).
+  - A band whose gain is below −76 gives zeros and is left out; its patches stay.
+  - The DSP dequantizes as 2^(gain/4) × q^(4/3): a 256-entry q^(4/3) table in Q19, a Q14 fraction
+    for gain mod 4 and a shift.
+  - Then come mid/side and intensity stereo, as Helix's `StereoProcess()` orders them: the
+    intensity factor 2^(−sf/4) as Q14 and a shift, with the sign. Then TNS: Helix's
+    `FilterRegion()` with Q15 coefficients and a shift.
+- **Coefficient path.** An element with PNS (codebook 13), a stereo element downmixed to mono, or
+  one whose values could overflow is dequantized, stereo-processed and TNS-filtered by Helix on
+  the ARM. `transform()` then passes the coefficients: an exponent for each 16 and 16-bit
+  mantissas.
 
-Each product uses unsigned low and signed high halves. Negating the
-low-half product before the arithmetic shift preserves the negative
-term's rounding. The ARM reconstructs the same peak mask while copying
-the completed result from the existing FFT scratch buffer. No change to
-the transform exponent, FFT inputs or overlap state is needed.
+[aac_synth.c](../services/audiod/decoder/src/aac_synth.c) is the C model, and its operations and
+their order are the DSP program's ([synth.asm](../dsp/aac/synth.asm)). The DSP's PCM equals it word
+for word (Teakra, random and real jobs; the emulator, real streams).
 
-[Command 56](../dsp/aac/rotate.asm) serves both rotations. For post-rotation
-the ARM gathers FFT pairs in the order required by PacketVideo, interleaving
-the two long halves or reversing the three radix-four digits for short blocks.
-It reverses the sign of the second result **before** shifting and narrowing
-to 16 bits. A long block has 512 pairs and a short block has 64.
+The IMDCT is a DCT-IV of 1024 or 8 × 128 coefficients. It runs as a pre-twiddle by
+exp(−iπ(k + 1/4)/M), a complex radix-2 FFT of M/2 and a post-twiddle by exp(−iπk/M). The
+transform's input is shifted by a fixed exponent per block length (−1 long, +2 short), so full
+scale leaves the FFT at 2^27. That gives 16 times headroom for the overlap's aliasing and coding
+noise, and a peak-based block exponent was dropped: it cost up to 21 LSB against Helix.
 
-## FFT command 58
+The windows are the sine and KBD windows of the standard, in Q15; they are computed by
+[aac_tables.py](../dsp/aac/aac_tables.py). Each window sequence (long, start, eight short, stop)
+is a template of runs: which half of which window, read forwards or backwards, added to a carry
+for the overlapping short windows. One loop goes through them in chunks of 64.
+The product t = y·w of a run is PCM with 11 fractional bits. Each run adds its rounding term
+into t, or for the overlapping short windows into the carry that collects them, so the output
+is one shift:
+- The output for frames 0–1023 is PCM = sat16((t + 1024 + 4096·overlap) >> 11).
+- The output for frames 1024–2047 is the next overlap, sat16((t + 2048) >> 12): 16 bits at half
+  scale, one bit of headroom.
 
-[The radix-four kernel](../dsp/aac/fft.asm) at P:1A5E and
-[the radix-two kernel](../dsp/aac/split.asm) at P:1D20 share a route at
-P:1FEE. Both programs load before the branch. They share program memory
-with MP3 DCT and FLAC, so switching back to an evicted program requires
-a reload under the codec lock. See [memory probes](hw/dsp-memory-map.md),
-facts 21, 22, 33 and 34. The phone has 36-bit accumulators. Twiddles
-in shared memory require explicit loads into y0 because dual-memory
-multiplies read their second bank from YRAM.
+Against FFmpeg the model measures 78.5–79.0 dB on the LC fixtures (Helix 86.6–90.4 dB,
+PacketVideo lower), at most 5 LSB. Against Helix it is within 6 LSB (PNS included);
+`test_bounded_error` allows 8.
+16-bit twiddles and windows cost most of it; the half-scale overlap costs 1.6 dB.
 
-| Selector | Work in one command | Calls |
-|---|---|---|
-| 0 | Three radix-four stages of a 64-point FFT | One per short block or four per 256-point half |
-| 1 | First 16 butterflies of a 256-point FFT, including one with unit coefficients | One per half |
-| 2 | Next 16 weighted butterflies | Three per half |
-| 3 | Up to 40 weighted butterflies of the initial 512-point split | Four per branch |
+## Fallback and ownership
 
-In a long block, the ARM computes the two unweighted split pairs, packs
-the four legs of each first-stage group, restores digit order, and computes
-peak masks. The DSP splits the other 254 pairs and runs two 256-point FFTs.
-This takes 24 commands, plus up to seven per rotation. A short block
-needs at most three commands. Short FFT exponents outside 2 through 8
-use the original ARM loop. The short FFT doubles each weighted result after
-multiplication. The long FFT doubles the operands before multiplication
-and must preserve 32-bit wraparound.
+As for MP3 ([mp3-dsp.md](mp3-dsp.md) "Fallback and ownership"):
+- The DSP keeps each channel's 1024-sample overlap between jobs. A cookie ties it to one stream.
+- A job that can't run (a traffic channel or the packet channel holds the DSP's words, a timeout,
+  an error) is synthesized by `aac_synth_run()` on the ARM from a fresh overlap.
+- A frame whose readiness probe fails, the 16 frames after it, and the 16 after a refused job go
+  through Helix's own synthesis (`AACSetDsp()` without operations, Helix's overlap cleared).
+- Each switch restarts the overlap: a transient of about one frame.
+- A command refused with its ID still in word 0 waits for the real reply and is sent again, as
+  in mp3-dsp.md "Rejected commands".
 
-## Commands and fallback
+## Direct output
 
-- Command 56’s 54 program words occupy P:1E50–1E85, immediately before the video interpolation kernel.
-  The driver writes the two-word branch at P:1FEA–1FEB last. It reloads
-  lazily after DSP startup or wake. S75 and S68 share the compact personality
-  ([memory map](hw/dsp-memory-map.md), facts 29 and 30).
-- [The driver](../platform/dsp/aac.c) uses the codec lock, power hold,
-  configuration pipe and completion interrupt 2 shared with FLAC and MP3.
-  Each command borrows D:D380–D55F from the staging allocator and returns it
-  before the next command. It uses no persistent XRAM.
-- Command 56’s two parameters are the number of pairs and the address of the first
-  twiddle. Up to 80 pairs of 32-bit inputs precede the packed twiddles.
-  Both results are zero when both inputs are zero. The ARM writes those
-  results straight to scratch and packs the other pairs with their own
-  twiddles. The DSP replaces each packed pair in place with its two 32-bit
-  outputs. An 80-entry index (160 bytes) restores the original ordering.
-  A channel with 512 nonzero pairs needs six full slices and one of 32
-  pairs. Each nonzero short block fits in a single command. Its 128
-  coefficient words are separate from the scratch output, so even a
-  partial write can be discarded on an error. Pre-rotation alone in that worst long-block case
-  at 44.1 kHz stereo moves about 441,000 16-bit
-  words and issues 603 commands per second.
-- A failed rotation, split or FFT leaves its input untouched. PacketVideo
-  repeats that operation on ARM, discarding partial scratch output. A staging conflict or a busy
-  traffic channel permits retry on the next transform. A transport error
-  disables offload until DSP restart. Once playback starts, audiod can
-  bypass offload while it restores half a ring of PCM. Those blocks never
-  enter the driver.
-- On debug builds, `audio.dsp_decoders = 0` in `/data/fw89-test.cfg` selects
-  the ARM decoders. `fw89 decode FILE --backend pvaac` explicitly selects
-  ARM for ADTS and ADIF.
+Each frame plays in two halves of at most 512 frames, so that a half fits the FIFO beside a block.
+- The first half is the job: the worker runs it and appends frames [head, 512) of its PCM.
+- The second half is the worker's APPEND mode (PENDING = 0x4133): it appends frames
+  [512, 1024) of the same PCM, without a job.
 
-## Verification
+Gapless trimming and seeks set head and the frame counts, as for MP3 granules. A frame that fails
+plays silence. Everything else, the FIFO, the gain, leaving direct output and a busy DSP, is
+MP3's ([mp3-dsp.md](mp3-dsp.md) "Direct output"). That includes the gap of about 31 ms when a
+packet channel starts, which the owner accepted (D108).
 
-Run `python3 dsp/aac/gen.py --check` to verify the committed image against
-the assembly. The [host test](../test/host/audio/test_decoders.py) compares
-every PCM sample against PacketVideo through an independent
-[64-bit model](../test/host/audio/aacmodel.c), including seeks and forced
-failure after a rotation slice, halfway through the split or after the first FFT stage. The Teakra interpreter matched 25,920
-randomized 32-bit results against direct products. A full slice ran 3,368
-interpreter instructions.
+## Memory
 
-With the board's fullflash environment variable set, run
-`python3 test/emu/aac_dsp_test.py --board el71`. The test compares stereo
-ADTS and mono M4A hashes with the ARM decoder, checks silence and bursts,
-checks rotation, FFT and command counts, switches between AAC, MP3 and
-FLAC (AAC and MP3 on compact phones),
-checks the speaker capture, and times the ARM and DSP backends. GSM is off
-for the hash comparison.
+| DSP words | Use |
+| --- | --- |
+| P:1A5E–1E5B | the job program, in the codec overlay shared with FLAC and MP3 (FIR's code from 1E86) |
+| P:1EB1–1FBE | MP3's worker, which runs AAC's jobs too |
+| D:0A00–11FF | overlap, two channels of 1024 16-bit values |
+| D:1200–19FF | channel 0's coefficients, 1024 32-bit values |
+| D:1A00–2381 | sine and KBD short windows, q^(4/3), fractions, window templates, transform parameters |
+| D:3100–38FF | channel 1's coefficients |
+| D:3900–39FF | the carry of the short windows' overlap |
+| D:6300–66FF | the KBD long window |
+| D:6700–673F | job variables |
+| D:6820–7127 | the job, then its PCM (two channels of 1024, interleaved) |
+| D:7020–711F | the window's products, inside the job's area |
+| D:2400–2A3F, D:7140–737F | direct output's FIFO, as MP3's |
 
-For manual profiling use `fw89 decode FILE --backend aac-dsp --time` or
-`--backend m4a-dsp`. Omit `--time` for a PCM SHA-256. Each decode resets
-the synthesis counters. `dsp_frames` counts successful channel rotations.
-`ffts` on the `fw89 dsp-info` line counts a split or a complete 64- or
-256-point FFT as one operation. `slices` counts individual commands.
-`dsp_us` includes preparation and completion waits. `dsp_run_us` measures
-the command round trips. During playback take differences between two
-`fw89 dsp-info` readings of the `aac` line. The general PCM counters only
-measure output delivery.
+The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) fact 39.
+- The tables at D:1A00–23FF lie in FLAC's XRAM, so a FLAC frame makes the next AAC job reload them.
+- The tables also overlap MP3's state and tables: the driver ([synth.c](../platform/dsp/synth.c))
+  remembers whose tables the DSP holds and reloads them when the codec changes.
+- A traffic channel's writes (fact 26: D:12F4–1963 in parts, 29AB–2A5F, 3A6B–3AC8) fall on
+  channel 0's coefficients only, which each job rewrites; the overlap and the tables are clear of
+  them. After an XRAM epoch change the driver still restarts the state and reloads the tables.
+- The packet mode's writes (fact 38) fall on channel 1's coefficients and the job, and its
+  staging claim keeps jobs off the DSP meanwhile.
 
-## Choosing the live path
+[gen.py](../dsp/aac/gen.py) assembles the job program and writes
+[dsp_aac_code.h](../platform/dsp/dsp_aac_code.h) and the C model's
+[tables](../services/audiod/decoder/src/aac_synth_tables.h).
 
-The memory-timed EL71 emulator played 10 s of 997 Hz AAC with GSM off.
-The table gives whole-phone ARM running milliseconds from `fw89 cpu-info`
-around playback. Each DSP variant ran alongside an ARM comparison with
-the backend order reversed between pairs. These are individual runs.
+## Reproducing the checks
 
-| Source | ARM | DSP pre-rotation | ARM repeat | Experimental live FFT and both rotations |
-|---|---:|---:|---:|---:|
-| 44.1 kHz stereo | 3,892 | 5,244 | 3,590 | 9,584 |
-| 16 kHz mono | 3,059 | 3,243 | 3,019 | 4,702 |
+- `dsp.aac_teakra` (host, after `dsp/tools/build-teakra.sh`) runs random jobs and the jobs of a
+  real stream through the DSP program in Teakra and compares the PCM with the C model. The
+  random jobs cover both paths, all window sequences and shapes, patches, TNS, M/S and intensity
+  stereo, and mono. The worker's append and APPEND modes are checked too.
+- [Host decoder tests](../test/host/audio/test_decoders.py):
+  - `AacDspAccuracy` holds aac-dsp to every decoder's checks against FFmpeg (75 dB).
+  - `AacDsp` checks the bounded error against Helix, refusals and seeks, direct output (`pcmdec
+    -A 0 -X`: the halves play exactly the PCM the decoder gives otherwise), and a feed.
+  - `pcmdec -A N -J FILE` writes the jobs for the Teakra test.
+- [The emulator test](../test/emu/aac_dsp_test.py) decodes AAC-LC files on the phone and requires
+  the PCM of the same Helix build and model under qemu-arm. It also checks the automatic choices,
+  a played tone through direct output, the overlay switches between FLAC, MP3 and AAC, and
+  decoding while the built-in cell's packet channel runs.
 
-All four boards matched the reference PCM for offline FFTs and rotations.
-The live extended path distorted 44.1 kHz speaker output on EL71, S75 and
-S68 despite zero reported PCM underruns. Returning to the dispatcher after
-each radix-four stage still left discontinuities. The player now limits
-explicit DSP playback to pre-rotation. The emulator test requires no
-increase in the FFT counter while playing. The diagnostic `fw89 decode`
-can exercise the complete FFT path without a live speaker deadline.
+## Measurements
 
-Automatic file playback instead uses the [DSP filter](video-audio-dsp.md)
-when output is twice the source rate. The PCM output path stays on the
-stock DSP for every mode.
-
-## Earlier pre-rotation measurements, 2026-12-16
-
-The EL71 and E71 debug builds passed the emulator test with memory timing
-enabled. Both matched ARM PCM for 44.1 kHz stereo ADTS (170 transforms,
-1,026 commands), 16 kHz mono M4A, silence (zero commands) and bursts
-(22 transforms, 148 commands). Both speaker captures measured 997 Hz
-with no gaps. The lowest 20 ms sine purities were 0.9957 and 0.9963.
-The host suite also exercised ADIF, PNS, seeks and long tracks. These
-measurements cover AAC-LC. HE-AAC and physical phones remain unverified.
-
-EL71 standalone decode below used `fw89 decode --time` with memory timing
-enabled and GSM off. Both inputs were 44.1 kHz stereo ADTS, FFmpeg native
-AAC at 128 kbit/s with PNS disabled. The music clip was a 12-second excerpt
-transcoded from the audiod underrun fixture (chords and noise bursts).
-The second pass follows the first without rebooting.
-
-| Input | Long transforms | Commands before / packed | Seconds before / packed | ARM only |
-| --- | ---: | ---: | ---: | ---: |
-| Music, first pass | 910 | 6,370 / 4,259 | 5.55 / 4.70 | 2.76–2.77 |
-| Music, second pass | 910 | 6,370 / 4,259 | 5.35 / 4.47 | — |
-| 997 Hz, 8 s | 690 | 4,830 / 4,150 | 3.90 / 3.66 | 1.79–1.80 |
-
-Packing saved 33% of the music commands and 16% of second-pass decode
-time. **ARM alone was still faster.** On the second pass the packed
-driver took 1.75 s, including 1.11 s in command round trips. Moving
-more work per transfer would be needed for a speedup over ARM.
-
-During actual 8-second tone playback the DSP handled 566 channel
-transforms with GSM off. Audiod routed the other 124 directly to ARM
-to maintain its reserve. With the radio active, 343 transforms reached
-completion on DSP, 223 fell back to ARM in the driver and 124 bypassed
-it. Both tests recorded zero driver errors, PCM underruns or speaker
-gaps on either backend. With GSM off, a mid-playback whole-phone load
-sample was 74% with DSP and 55% on ARM alone. These are individual
-samples, not sustained utilization measurements.
-
-## Native-rate video and ARM fallback
-
-The ARM926 version uses signed word-by-halfword instructions in the
-fixed-point multiply helpers. Each complex product is truncated before
-the two terms are added. The post-rotation of an ordinary long window
-leaves two independent 512-sample halves. The overlap-add stage consumes
-each half once in both directions and applies the original sign change
-and 16-bit conversion. This avoids expanding the mirror images in memory.
-Long-start, long-stop and short blocks still use the expanded layout.
-These changes apply with either pre-rotation backend.
-
-In an EL71 memory-timed emulator comparison, the median of three
-`fw89 decode FILE --backend pvaac --time` runs on a 10 s stereo 44.1 kHz
-tone fell from 2.09 to 1.69 s. An 8 s stereo 48 kHz pink-noise clip fell
-from 1.86 to 1.52 s. A single forced DSP run on each clip took 3.66 and
-4.08 s before and 3.81 and 3.80 s afterwards. Transfers and scheduling
-still limit that path. Under qemu-arm the 12 generated AAC-LC, ADIF and
-M4A fixtures matched the preceding ARM decoder byte for byte, including
-seeks in the three long files. The optional HE-AAC fixtures were unavailable.
+See D122 for the ARM load per bitrate.

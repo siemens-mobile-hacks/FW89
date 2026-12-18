@@ -12,12 +12,13 @@
 #include <platform/lagtrace.h>
 #include <tags/tags.h>
 
+#include "audiod/aac_synth.h"
 #include "audiod/mp3_synth.h"
 #include "player.h"
 #include "thread.h"
 
 #define MARKS         8
-#define EVENTS        8
+#define EVENTS        16
 #define DEC_CHUNK_MAX 2048 /* source frames per dec_decode() */
 #define DEC_CHUNK_OUT 4096 /* stereo frames one decode step may give */
 #define PREFILL_MS    200  /* PCM in the ring before the output starts */
@@ -29,11 +30,14 @@
 struct jq_entry {
 	uint16_t words; /* JQ_WRAP: the next entry is at the start */
 	uint16_t head, frames;
-	uint16_t job; /* 0: silence */
+	uint8_t job; /* 0: silence, or with again the last job's output */
+	uint8_t codec : 1, again : 1;
 };
 
-#define JQ_ENTRY_MAX  (sizeof(struct jq_entry) + 2u * MP3_JOB_MAX_WORDS + 3u)
-/* One decode call: two frames of two granules, after a seek's pre-roll of 7 frames. */
+#define JOB_MAX_WORDS (MP3_JOB_MAX_WORDS > AAC_JOB_MAX_WORDS ? MP3_JOB_MAX_WORDS : AAC_JOB_MAX_WORDS)
+#define JQ_ENTRY_MAX  (sizeof(struct jq_entry) + 2u * JOB_MAX_WORDS + 3u)
+/* One decode call: two MP3 frames of two granules after a seek's pre-roll of 7 frames, or two AAC
+ * frames of two halves after one of a frame. */
 #define JQ_RESERVE    (20u * JQ_ENTRY_MAX)
 #define JQ_WRAP       0xFFFFu
 
@@ -195,8 +199,25 @@ static void timed_wait(pthread_cond_t *cv, pthread_mutex_t *mu, unsigned int ms)
 /* --- Events ---------------------------------------------------------------------------------- */
 
 static void emit(struct player *p, uint16_t type, const struct audiod_msg *m, size_t len) {
-	if (!p->cfg.event || p->n_ev == EVENTS)
+	if (!p->cfg.event)
 		return;
+	if (p->n_ev == EVENTS) {
+		/* A STATE is a snapshot a later one replaces; END, ERROR and TRACK are each told once.
+		 * Only a queue without any STATE (16 track changes undelivered) loses its oldest. */
+		unsigned int i = 0;
+
+		while (i < p->n_ev && p->ev[i].type != AUDIOD_EVT_STATE)
+			i++;
+		if (i == p->n_ev && type == AUDIOD_EVT_STATE) {
+			p->st.events_dropped++;
+			return;
+		}
+		if (i == p->n_ev)
+			i = 0;
+		memmove(&p->ev[i], &p->ev[i + 1], (p->n_ev - i - 1) * sizeof(p->ev[0]));
+		p->n_ev--;
+		p->st.events_dropped++;
+	}
 	p->ev[p->n_ev].type = type;
 	p->ev[p->n_ev].len = len;
 	p->ev[p->n_ev].m = *m;
@@ -330,6 +351,8 @@ static void jq_sink(void *ctx, const struct dec_direct_granule *g) {
 	e->head = g->head;
 	e->frames = g->frames;
 	e->job = g->job != NULL;
+	e->codec = g->codec == DEC_DIRECT_AAC;
+	e->again = g->again;
 	if (g->job)
 		memcpy(e + 1, g->job, g->words * 2);
 	p->jq_put += (n + 3) & ~(size_t)3;
@@ -988,7 +1011,8 @@ static void direct_step(struct player *p) {
 		return;
 	}
 	struct dec_direct_granule g = {.job = e->job ? (uint16_t *)(e + 1) : NULL,
-	        .words = e->words, .head = e->head, .frames = e->frames};
+	        .words = e->words, .head = e->head, .frames = e->frames,
+	        .codec = e->codec ? DEC_DIRECT_AAC : DEC_DIRECT_MP3, .again = e->again};
 	uint32_t gen = p->gen;
 
 	pthread_mutex_unlock(&p->mu);
