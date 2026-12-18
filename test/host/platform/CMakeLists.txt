@@ -297,7 +297,7 @@ set_target_properties(test_l1_camp_tx PROPERTIES C_STANDARD 17 C_STANDARD_REQUIR
 target_include_directories(test_l1_camp_tx PRIVATE "${FW89_ROOT}/platform/power"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
-	"${SIEGSM}/platform/gsm-l1" "${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
+	"${SIEGSM}/platform/gsm-l1" "${SIEGSM}/include" "${SIEGSM}/hal/include")
 target_compile_options(test_l1_camp_tx PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	-ffunction-sections ${FW89_PLATFORM_SANITIZE})
 target_link_options(test_l1_camp_tx PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
@@ -308,7 +308,7 @@ add_executable(test_l1_scan "${SIEGSM}/test/host/platform/test_l1_scan.c"
 target_compile_features(test_l1_scan PRIVATE c_std_17)
 target_include_directories(test_l1_scan PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
-	"${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
+	"${SIEGSM}/include" "${SIEGSM}/hal/include")
 target_compile_options(test_l1_scan PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
 	-ffunction-sections -fdata-sections ${FW89_PLATFORM_SANITIZE})
 target_link_options(test_l1_scan PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
@@ -322,7 +322,7 @@ foreach(test IN ITEMS test_l1_pdch test_l1_pdch_switch)
 	target_compile_features(${test} PRIVATE c_std_17)
 	target_include_directories(${test} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
 		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
+		"${SIEGSM}/include" "${SIEGSM}/hal/include")
 	target_compile_options(${test} PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
 		-ffunction-sections -fdata-sections ${FW89_PLATFORM_SANITIZE})
 	target_link_options(${test} PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})
@@ -336,7 +336,7 @@ target_compile_features(test_l1_tch PRIVATE c_std_17)
 target_include_directories(test_l1_tch PRIVATE "${FW89_ROOT}/platform/power"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${SIEGSM}/platform/gsm-l1"
-	"${SIEGSM}/platform/include" "${SIEGSM}/hal/include")
+	"${SIEGSM}/include" "${SIEGSM}/hal/include")
 target_compile_options(test_l1_tch PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
 	-ffunction-sections -fdata-sections ${FW89_PLATFORM_SANITIZE})
 target_link_options(test_l1_tch PRIVATE -Wl,--gc-sections ${FW89_PLATFORM_SANITIZE})

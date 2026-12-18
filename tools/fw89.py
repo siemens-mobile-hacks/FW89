@@ -308,6 +308,7 @@ def nuttx_sources(gen):
         'hal': ROOT / 'hal', 'platform': ROOT / 'platform',
         'siegsm/hal': ROOT / 'third_party/siegsm/hal',
         'siegsm/platform': ROOT / 'third_party/siegsm/platform',
+        'siegsm/include': ROOT / 'third_party/siegsm/include',
         'siesexit/src': ROOT / 'third_party/siesexit/src',
         'siesexit/include': ROOT / 'third_party/siesexit/include',
         'os/nuttx': ROOT / 'os/nuttx', 'gen': gen,

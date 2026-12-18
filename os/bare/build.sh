@@ -109,7 +109,7 @@ cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -O2 -g -ffreestanding -
 gsm=third_party/siegsm
 hal_inc=(-Ihal/include -I"$gsm/hal/include" -I"$gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
 os_inc=(-Ihal/include -I"$gen")
-test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include -I"$gsm/platform/include"
+test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include -I"$gsm/include"
 	-Iplatform/power -Iplatform/dsp -Itest/hal)
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
@@ -128,7 +128,7 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 # for the clock (platform/cpu): the platform sources of the bare build, compiled with the platform
 # headers instead of the registers.
 platform_src=("$gsm"/platform/sim/{card,pps}.c platform/cpu/cpu.c platform/cpu/cpu_policy.c)
-platform_inc=(-Ihal/include -Iplatform/include -I"$gsm/hal/include" -I"$gsm/platform/include")
+platform_inc=(-Ihal/include -Iplatform/include -I"$gsm/hal/include" -I"$gsm/include")
 # The S75 panel payload draws with FW89's SSD1286 driver; it supplies the driver's helpers itself.
 if [[ " $* " == *" test/hal/suites/w2182_panel.c "* ]]; then
 	platform_src+=(platform/display/ssd1286.c)

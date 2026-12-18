@@ -53,7 +53,7 @@ target_include_directories(fw89_sdk INTERFACE "${FW89_ROOT}/sdk/include")
 # (os/nuttx/arch/pmb887x/Make.defs), which the image links.
 add_library(fw89_platform INTERFACE)
 target_include_directories(fw89_platform INTERFACE "${FW89_ROOT}/platform/include"
-	"${FW89_ROOT}/third_party/siegsm/platform/include")
+	"${FW89_ROOT}/third_party/siegsm/include")
 
 function(fw89_targets_in dir out)
 	get_directory_property(targets DIRECTORY "${dir}" BUILDSYSTEM_TARGETS)

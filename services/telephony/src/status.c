@@ -21,11 +21,11 @@
 #include <unistd.h>
 
 #include <bus/bus.h>
-#include <osmo_l23_call.h>
-#include <osmo_l23_sim.h>
-#include <osmo_l23_status.h>
+#include <siegsm/l23/osmo_l23_call.h>
+#include <siegsm/l23/osmo_l23_sim.h>
+#include <siegsm/l23/osmo_l23_status.h>
 #include <platform/board.h>
-#include <platform/sim.h>
+#include <siegsm/sim.h>
 #include <telephony/telephony.h>
 
 #include <siegsm/l1.h>

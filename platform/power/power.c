@@ -17,7 +17,7 @@
 #include <platform/dsp.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
-#include <platform/sim.h>
+#include <siegsm/sim.h>
 
 #include "../dsp/stream.h"
 #include "eelite.h"

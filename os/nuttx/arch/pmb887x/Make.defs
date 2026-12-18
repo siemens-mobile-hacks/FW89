@@ -15,7 +15,7 @@ FW89_DIR := $(TOPDIR)/../fw89
 # (hal/regs/pmb887x.h).
 INCLUDES += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/hal/regs
 INCLUDES += -I$(FW89_DIR)/bsp/lib/gen -I$(FW89_DIR)/platform/include
-INCLUDES += -I$(FW89_DIR)/siegsm/hal/include -I$(FW89_DIR)/siegsm/platform/include
+INCLUDES += -I$(FW89_DIR)/siegsm/hal/include -I$(FW89_DIR)/siegsm/include
 INCLUDES += -I$(FW89_DIR)/platform/power -I$(FW89_DIR)/siesexit/include
 # nshlib's internal headers, in the apps tree, for os/nuttx/adapters/shell.c (D100).
 ifeq ($(CONFIG_NSH_LIBRARY),y)
