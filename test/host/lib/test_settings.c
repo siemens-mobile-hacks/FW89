@@ -704,16 +704,15 @@ static void test_threads(void) {
 	CHECK_INT(run("checkstr", dir, "3", "name 200"), 0);
 }
 
-static void test_default_dir(void) {
-	/* SETTINGS_DIR is /data/settings: only checked when it can't exist on this host. */
-	if (exists("/data"))
-		return;
-	struct settings *s = settings_open(&ns_v1, NULL, NULL);
+static void test_dirs(void) {
+	/* No default directory, and the missing parents are made. */
+	CHECK(settings_open(&ns_v1, NULL, NULL) == NULL && errno == EINVAL);
+	fresh_dir(wdir("deep"));
+	struct settings *s = settings_open(&ns_v1, wdir("deep/er/settings"), NULL);
 	CHECK(s != NULL);
-	CHECK_INT(settings_get_int(s, K_VOLUME), 5);
-	CHECK(settings_set_int(s, K_VOLUME, 6) < 0);
-	CHECK_INT(settings_get_int(s, K_VOLUME), 5);
+	CHECK_INT(settings_set_int(s, K_VOLUME, 6), 0);
 	settings_close(s);
+	CHECK(exists(wdir("deep/er/settings/test")));
 }
 
 int main(int argc, char **argv) {
@@ -749,6 +748,6 @@ int main(int argc, char **argv) {
 	test_notify();
 	test_sharing();
 	test_threads();
-	test_default_dir();
+	test_dirs();
 	return check_result("test_settings");
 }

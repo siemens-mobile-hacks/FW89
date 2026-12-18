@@ -27,7 +27,7 @@ For compressed feeds audiod chooses the ARM AAC decoders because their
 partial transforms add more ARM work for transfers and interrupts than
 they save in arithmetic; [DSP AAC](aac-dsp.md) is chosen only by name.
 MP3 uses [mp3-dsp](mp3-dsp.md), files and feeds alike (D108).
-A debug image reads `audio.dsp_decoders` in `/data/fw89-test.cfg` and
+A debug image reads `audio.dsp_decoders` in `/data/fw89var/fw89-test.cfg` and
 then `/card/fw89-test.cfg`. Reboot after changing the value.
 
 | Value | Decoders and filter |

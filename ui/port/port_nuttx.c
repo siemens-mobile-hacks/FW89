@@ -22,6 +22,8 @@
 #include <platform/gfxstats.h>
 #include <platform/input.h>
 #include <platform/lagtrace.h>
+#include <platform/logs.h>
+#include <platform/paths.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
 
@@ -39,7 +41,7 @@
 #define MAX_WAIT_MS 50
 /* FW89's policy; the stock firmware waits forever (doc/hw/display.md fact 74). */
 #define FLUSH_TIMEOUT_MS 100
-#define CFG_DATA         "/data/fw89-test.cfg"
+#define CFG_DATA         FW89_VAR "/fw89-test.cfg"
 #define CFG_CARD         "/card/fw89-test.cfg"
 /* A UI thread stuck this long switches the phone off (platform/watchdog.h). */
 #define WDT_TIMEOUT_MS 20000
@@ -107,6 +109,7 @@ void ui_port_switch_off(void) {
 #endif
 	printf("ui: sync\n");
 	fflush(stdout);
+	platform_log_flush();
 	sync();
 	power_off();
 }
@@ -118,6 +121,7 @@ void ui_port_restart(void) {
 		return;
 	printf("ui: sync\n");
 	fflush(stdout);
+	platform_log_flush();
 	sync();
 	power_restart();
 #endif

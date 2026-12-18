@@ -20,7 +20,7 @@ AAC decoder is required on the DSP.
 | Debug `audio.dsp_decoders = 2` | Offline decode uses both rotations and FFT arithmetic. Live files and video use pre-rotation only |
 | Debug `audio.dsp_decoders = 0` | PCM output with ARM decoding |
 
-Set the debug option in `/data/fw89-test.cfg` before boot. Naming the DSP
+Set the debug option in `/data/fw89var/fw89-test.cfg` before boot. Naming the DSP
 backend alone does not force the extra transfers. The ARM always parses
 the stream, decodes Huffman data, applies inverse quantization, stereo
 tools and TNS, normalizes coefficients, and handles windowing, overlap-add,
@@ -107,7 +107,7 @@ and must preserve 32-bit wraparound.
   disables offload until DSP restart. Once playback starts, audiod can
   bypass offload while it restores half a ring of PCM. Those blocks never
   enter the driver.
-- On debug builds, `audio.dsp_decoders = 0` in `/data/fw89-test.cfg` selects
+- On debug builds, `audio.dsp_decoders = 0` in `/data/fw89var/fw89-test.cfg` selects
   the ARM decoders. `fw89 decode FILE --backend pvaac` explicitly selects
   ARM for ADTS and ADIF.
 

@@ -534,7 +534,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	clock_gettime(CLOCK_MONOTONIC, &start);
 	midp_events_clear();
 #ifdef FW89_DEBUG
-	/* A file named "trace" in JAVA_DIR switches on the VM's trace of the classes and the
+	/* A file named "trace" in FW89_VAR_JAVA switches on the VM's trace of the classes and the
 	   jars it loads; the debug console shows it (JVMSPI_PrintRaw). */
 #if !FW89_VM_PRODUCT
 	if (access(JAVA_TRACE_FILE, F_OK) == 0) {

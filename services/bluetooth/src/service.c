@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* One worker owns H4 from reset through power-down. UI calls only touch the snapshot. */
 #include "link.h"
+#include <platform/paths.h>
 #include <platform/ssh.h>
 #include <safefile/safefile.h>
 #include <fcntl.h>
@@ -8,7 +9,7 @@
 #include <unistd.h>
 
 #ifndef PAN_FILE
-#define PAN_FILE "/data/settings/pan"
+#define PAN_FILE FW89_VAR_SETTINGS "/pan"
 #endif
 #include <platform/bluetooth.h>
 #include <platform/board.h>
@@ -53,7 +54,7 @@ static void remember(void) {
 	memcpy(b.key, request.key, 16);
 	if (!memcmp(&b, &saved, sizeof(b)))
 		return;
-	mkdir("/data/settings", 0700);
+	safefile_mkdirs(FW89_VAR_SETTINGS);
 	if (safefile_replace(PAN_FILE, &b, sizeof(b)))
 		puts("bluetooth: cannot save PAN settings");
 	else

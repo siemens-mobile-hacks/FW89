@@ -20,7 +20,8 @@ import stock_light  # noqa: E402  (on the path through sgold_shell)
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio  # noqa: E402
 from tools.sgold.flasher import prepare  # noqa: E402
-from tools.sgold.layout_plan import MAX_RANGES  # noqa: E402
+from tools.sgold.layout_plan import MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
+from tools.fw89 import build_mksieffs  # noqa: E402
 from tools.sgold.full import package, validate  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
@@ -327,6 +328,55 @@ def exercise(name, flash, ram=None):
     print(f'app watchdog {sum(gaps):.1f}s, longest gap {max(gaps):.3f}s')
 
 
+STAMP = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d up=\d+\.\d{3} '
+# What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
+OLD_PLACES = re.compile(r'/(logs|settings|apps|cache|media|telephony|sms|rate|stress|rww\.bin|'
+                        r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|'
+                        r'\.offline-charge)(/|$)')
+
+
+def ffs(flash, volume, *command):
+    """sieffsimg (fw89.py's mksieffs) on a stock volume of an S66 flash copy, read-only."""
+    runs = next(part[4] for part in PARTS if part[0] == volume)
+    offsets = list(blocks(*runs))
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
+        table = Path(tmp) / 'map'
+        table.write_text(''.join(f'{b:x}\n' for b in offsets))
+        env = {k: v for k, v in os.environ.items() if not k.startswith('SIEFFSIMG_')}
+        env.update(SIEFFSIMG_RO='1', SIEFFSIMG_MAP=str(table))
+        out = Path(tmp) / 'out'
+        args = [str(a) for a in command] + ([str(out)] if command[0] == 'get' else [])
+        result = subprocess.run([build_mksieffs(), flash, '0', str(SECTOR), str(len(offsets)),
+                                 'SGOLD', volume, '1024', *args], env=env, capture_output=True)
+        if command[0] == 'get':
+            return out.read_text(errors='replace') if result.returncode == 0 else None
+        require(result.returncode == 0, f'sieffsimg {volume} {command}: {result.stderr[-300:]}')
+        return result.stdout.decode(errors='replace')
+
+
+def check_files(base, flash, ram):
+    """D113 on the S66: the system log is in /data/fw89var/logs with the run's lines, FW89 wrote
+    nothing at /data's old places, and /cache and /config hold the stock's files only."""
+    dmesg = ffs(flash, 'FFS', 'get', '/fw89var/logs/dmesg.log')
+    require(dmesg, 'no /data/fw89var/logs/dmesg.log on the S66')
+    lines = [ln for ln in dmesg.split('\n') if re.match(STAMP, ln)]
+    wanted = [r'board=s66 hwid=333', r'fw89_main: mediad 0', r'sgold: /data mounted',
+              r'ui: sync' if ram else r'powerd: sync']
+    if not ram:
+        wanted += [r'powerd: S66 battery mv=', r'fw89_main: powerd 0']
+    for what in wanted:
+        require(any(re.search(STAMP + '.*' + what, ln) for ln in lines),
+                f'dmesg.log has no stamped "{what}" ({len(lines)} lines)')
+    tree = ffs(flash, 'FFS', 'ls')
+    stray = [row.split('\t')[0] for row in tree.splitlines() if OLD_PLACES.match(row.split('\t')[0])]
+    require(not stray, f'FW89 files outside /data/fw89var: {stray}')
+    for volume in ('FFS_B', 'FFS_C'):
+        require(ffs(flash, volume, 'ls') == ffs(base, volume, 'ls'),
+                f'{volume} (/cache or /config) changed')
+    print(f'app logs: dmesg.log {len(lines)} stamped lines, nothing outside /data/fw89var, '
+          '/cache and /config unchanged', flush=True)
+
+
 def reject_bad_stream(name, base, image, tmp):
     # Flip one payload byte in the disposable input. The S66 data and descriptors stay intact.
     changed = bytearray(base)
@@ -445,6 +495,7 @@ def main():
         exercise(args.name, flash, ROOT / 'build/sgold-132x176-ram/fw89-s66.bin')
         before = flash.read_bytes()
         after = (Console(args.name).log.parent / 'flash.bin').read_bytes()
+        check_files(flash, Console(args.name).log.parent / 'flash.bin', True)
         # The three stock FFS volumes take FW89's files; nothing else may change.
         for start, end in ((0, 0x260000), (0x800000, 0x1800000)):
             require(before[start:end] == after[start:end], 'NOR changed outside stock FFS')
@@ -467,6 +518,7 @@ def main():
             # emu.py --rw retains mutations in its own run directory.
             used = Console(args.name).log.parent / 'flash.bin'
             package('s66', base, image, used, verify=True, after_run=True)
+        check_files(flash, used, False)
         check_restored_data(base, image, used, Path(tmp))
     print('PASS S66 applications, storage, MIDlet, PMIC request, restoration and unchanged non-FFS regions')
 

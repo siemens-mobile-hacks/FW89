@@ -1,15 +1,17 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The system log and crash reports on /data/logs (doc/decisions.md D101, doc/development.md
- * "Logs"): what reaches the serial console (syslog, the banner, and services' stdio) is kept in
- * a RAM ring and appended to /data/logs/dmesg.log by a low-priority thread.
+ * The system log and crash reports in PLATFORM_LOG_DIR (doc/decisions.md D101, D113;
+ * doc/development.md "Logs"): what reaches the serial console (syslog, the banner, and services'
+ * stdio) is kept in a RAM ring and appended to dmesg.log there by a low-priority thread.
  */
 #ifndef FW89_PLATFORM_LOGS_H
 #define FW89_PLATFORM_LOGS_H
 
 #include <stddef.h>
 
-#define PLATFORM_LOG_DIR "/data/logs"
+#include <platform/paths.h>
+
+#define PLATFORM_LOG_DIR FW89_VAR_LOGS
 
 /* os-internal: the console paths copy into the ring. Any context, also before the OS runs. */
 void platform_log_feed(const char *buf, size_t len);

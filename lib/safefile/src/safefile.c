@@ -18,6 +18,31 @@ int safefile_tmp_path(const char *path, char *buf, size_t cap) {
 	return 0;
 }
 
+int safefile_mkdirs(const char *dir) {
+	char buf[SAFEFILE_PATH_MAX];
+	size_t n = strlen(dir);
+	struct stat st;
+
+	if (n == 0 || n >= sizeof(buf))
+		return -ENAMETOOLONG;
+	memcpy(buf, dir, n + 1);
+	/* The first component is a mount point (/data): made on an unmounted /data, it would be a
+	   node of NuttX's pseudo file system in the way of the next mount (D101). */
+	size_t first = buf[0] == '/' ? strcspn(buf + 1, "/") + 1 : 0;
+	for (size_t i = first + 1; i <= n; i++) {
+		if (buf[i] != '/' && buf[i] != '\0')
+			continue;
+		char c = buf[i];
+		buf[i] = '\0';
+		if (mkdir(buf, 0755) < 0 && errno != EEXIST)
+			return -errno;
+		buf[i] = c;
+	}
+	if (stat(dir, &st) < 0)
+		return -errno;
+	return S_ISDIR(st.st_mode) ? 0 : -ENOTDIR;
+}
+
 /*
  * Best effort, for hosts where a rename is durable only once its directory is synced. sieffs
  * writes a rename to the flash by itself, and NuttX can't open a directory as a file. buf holds path and is

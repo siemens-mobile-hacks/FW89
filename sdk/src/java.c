@@ -204,7 +204,6 @@ int fw89_java_options_set(const char *jar, const struct fw89_java_options *o) {
 	char text[48];
 	int n = snprintf(text, sizeof(text), "centre=%s\nsize=%ux%u\n", names[o->centre],
 	        (unsigned)o->w, (unsigned)o->h);
-	mkdir(JAVA_DIR, 0755);
-	mkdir(JAVA_OPTIONS_DIR, 0755);
+	safefile_mkdirs(JAVA_OPTIONS_DIR);
 	return safefile_replace(path, text, (size_t)n);
 }

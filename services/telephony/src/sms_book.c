@@ -335,8 +335,9 @@ static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_
 		i++;
 	if (i == SMS_DAT_SLOTS)
 		return -ENOSPC;
-	if (mkdir(SMS_DIR, 0700) < 0 && errno != EEXIST)
-		return -errno;
+	int made = safefile_mkdirs(SMS_DIR);
+	if (made < 0)
+		return made;
 	if (!exists) {
 		if (mkdir(SMS_SYSTEM, 0700) < 0 && errno != EEXIST)
 			return -errno;

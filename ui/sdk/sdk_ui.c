@@ -23,6 +23,7 @@
 #include <platform/imei.h>
 #include <platform/input.h>
 #include <platform/lagtrace.h>
+#include <platform/paths.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
 #include <storaged/storaged.h>
@@ -818,8 +819,8 @@ static struct settings *sys;
 
 /* The namespace, opened when it is first written or when its file exists. */
 static struct settings *sys_open(bool create) {
-	if (!sys && (create || access(SETTINGS_DIR "/system", F_OK) == 0))
-		sys = settings_open(&sys_ns, NULL, sdk_port_bus());
+	if (!sys && (create || access(FW89_VAR_SETTINGS "/system", F_OK) == 0))
+		sys = settings_open(&sys_ns, FW89_VAR_SETTINGS, sdk_port_bus());
 	return sys;
 }
 

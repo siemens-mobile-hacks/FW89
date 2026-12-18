@@ -155,7 +155,7 @@ every part was acknowledged by the service centre. Delivery to the
 recipient requires separate evidence.
 
 FW89 reads and updates the [stock 100-slot SMS.dat mailbox](sms-dat.md).
-It also reads up to 64 legacy messages in `/data/sms`. The incoming
+It also reads up to 64 legacy messages in `/data/fw89var/sms`. The incoming
 callback saves a message before acknowledging it. A full store returns
 RP memory capacity exceeded. An interrupted pending send becomes failed
 at next startup without resubmitting. The telephony status thread publishes

@@ -2,7 +2,7 @@
 /* audiod's output on the phone: the DSP manager's PCM path (platform/dsp.h), the PMIC's volume
  * steps (platform/audio_route.h) and headset detection (platform/accessory.h). Also the decoders
  * that run on the DSP (doc/audiod-decoders.md "FLAC on the DSP"), registered when the board's
- * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89-test.cfg or
+ * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89var/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
  * Set it to 2 to force DSP decoding for file and video comparisons, 3 to keep MP3's direct output
@@ -18,6 +18,7 @@
 #include <platform/audio_route.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
+#include <platform/paths.h>
 #include <srt/srt.h>
 
 #include "audiod/aac_dsp.h"
@@ -383,7 +384,7 @@ static void register_dsp_decoders(void) {
 	const char *flac = "", *mp3 = "", *aac = "";
 
 #ifdef FW89_DEBUG
-	read_test_cfg("/data/fw89-test.cfg", &mode);
+	read_test_cfg(FW89_VAR "/fw89-test.cfg", &mode);
 	read_test_cfg("/card/fw89-test.cfg", &mode);
 #endif
 	bool enabled = mode != 0;

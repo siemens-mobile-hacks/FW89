@@ -22,6 +22,7 @@
 #include <platform/display.h>
 #include <platform/dsp.h>
 #include <platform/logs.h>
+#include <platform/paths.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
@@ -39,10 +40,10 @@
 #define WDT_TIMEOUT_MS 10000u
 #define STOP_TIMEOUT   1000 /* audiod's stop at switch-off */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
-#define OFFLINE_REQUEST "/data/.offline-charge"
+#define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
 #define SHUTDOWN_UI_MS 1000 /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS   5000u  /* screen off: the next try to idle a DSP that is awake */
-#define TEST_CFG       "/data/powerd-test.cfg"
+#define TEST_CFG       FW89_VAR "/powerd-test.cfg"
 #define CHARGE_LOG_MAX 65536L
 #define CHARGE_LOG_MS  60000u
 
@@ -128,8 +129,8 @@ static void publish(uint16_t type, const void *data, size_t len) {
 /* --- Settings ------------------------------------------------------------------------------- */
 
 static struct settings *settings(bool create) {
-	if (!P.set && (create || access(SETTINGS_DIR "/power", F_OK) == 0))
-		P.set = settings_open(&powerd_settings_ns, NULL, P.bus);
+	if (!P.set && (create || access(FW89_VAR_SETTINGS "/power", F_OK) == 0))
+		P.set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, P.bus);
 	return P.set;
 }
 
@@ -477,24 +478,6 @@ static void sampler_want(bool want) {
 }
 
 /* --- The charging log (doc/powerd.md, "Charging log") ---------------------------------------- */
-
-/* D101: the files of /data move to /data/logs once, nothing replaced. */
-static void charge_log_move(void) {
-	static const char *const from[] = {POWERD_CHARGE_LOG_V1, POWERD_CHARGE_LOG_OLD_V1};
-	static const char *const to[] = {POWERD_CHARGE_LOG, POWERD_CHARGE_LOG_OLD};
-	struct stat st;
-
-	if (platform_log_dir() < 0)
-		return;
-	for (int i = 0; i < 2; i++) {
-		if (stat(from[i], &st) < 0)
-			continue;
-		if (stat(to[i], &st) == 0 || rename(from[i], to[i]) < 0)
-			say("charge log %s kept: %s exists or %d", from[i], to[i], -errno);
-		else
-			say("charge log moved to %s", to[i]);
-	}
-}
 
 __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ...) {
 	struct stat st;
@@ -891,8 +874,8 @@ static void *thread(void *arg) {
 }
 
 #ifdef FW89_DEBUG
-/* Debug builds: /data/powerd-test.cfg, KEY=VALUE lines: start=charger, mv=N, charger=..., for
-   the start-mode tests (the emulator has no charger). */
+/* Debug builds: /data/fw89var/powerd-test.cfg, KEY=VALUE lines: start=charger, mv=N,
+   charger=..., for the start-mode tests (the emulator has no charger). */
 static bool test_cfg(void) {
 	FILE *f = fopen(TEST_CFG, "r");
 	char line[64];
@@ -966,7 +949,7 @@ int powerd_start(void) {
 	}
 	P.start = charger_start ? POWER_START_CHARGER : power_start_reason();
 	sample(now);
-	charge_log_move();
+	platform_log_dir();
 
 	/* Use the same snapshot as charger_changed(). If unplugged since that
 	   snapshot, catch it here rather than showing the charge screen first. */

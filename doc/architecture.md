@@ -622,7 +622,7 @@ GitHub Actions can run the same script later. Without the fullflash it runs tier
 **Emulator test support:**
 - `tools/emu` drives the emulator. It is based on es89's `emu.py` and adds serial capture,
   `--sdcard`, WAV capture and PNG comparison with masks.
-- Debug builds read `/card/fw89-test.cfg` or `/data/fw89-test.cfg`: fixed clock, no animations.
+- Debug builds read `/card/fw89-test.cfg` or `/data/fw89var/fw89-test.cfg`: fixed clock, no animations.
   They also offer a serial test console that reports the current screen and the player state, so
   screenshots and assertions are repeatable.
 

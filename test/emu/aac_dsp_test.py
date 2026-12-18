@@ -74,7 +74,8 @@ def check(a, base):
     work = ROOT / 'build' / (a.board + '-debug') / 'aac-dsp-test'
     data = work / 'data'
     data.mkdir(parents=True, exist_ok=True)
-    (data / 'fw89-test.cfg').write_text('audio.dsp_decoders = 2\n')
+    (data / 'fw89var').mkdir(exist_ok=True)
+    (data / 'fw89var' / 'fw89-test.cfg').write_text('audio.dsp_decoders = 2\n')
     compact = a.board in ('s75', 's68')
     duration = 5 if compact else 2
     streams = [fixture(data, 'tone.aac', 44100, 2, duration),

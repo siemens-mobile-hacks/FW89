@@ -44,8 +44,7 @@ static int load(struct files_folder *d) {
 	struct dirent *de;
 	while ((de = readdir(dir))) {
 		struct stat st = {0};
-		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") ||
-		        files_system_dir(d->path, de->d_name))
+		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
 			continue;
 		if (snprintf(p, sizeof(p), "%s/%s", d->path, de->d_name) >= (int)sizeof(p))
 			continue;
@@ -83,8 +82,7 @@ static int32_t count_items(const char *dir) {
 		return 0;
 	struct dirent *de;
 	while ((de = readdir(d)))
-		if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..") &&
-		        !files_system_dir(dir, de->d_name))
+		if (strcmp(de->d_name, ".") && strcmp(de->d_name, ".."))
 			n++;
 	closedir(d);
 	return n;

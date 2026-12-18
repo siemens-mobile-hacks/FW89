@@ -9,7 +9,7 @@ every check is ok, each frame's hash is the one in HASHES (frames are drawn into
 image, so they are the same on every phone) and the run ends. The frames per second are
 printed, not judged: the emulator's speed is not the phone's (doc/java.md "Speed").
 --shots DIR: screenshots during the two speed runs.
---nojit: with /data/java/nojit (the interpreter only, D80).
+--nojit: with /data/fw89var/java/nojit (the interpreter only, D80).
 Exit 77 when the fullflash is not set.
 """
 
@@ -64,7 +64,8 @@ def main():
         for f in ('m3g.jar', 'm3g.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, data / 'java' / f)
         if a.nojit:
-            (data / 'java' / 'nojit').touch()
+            (data / 'fw89var' / 'java').mkdir(parents=True)
+            (data / 'fw89var' / 'java' / 'nojit').touch()
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode:
             sys.exit(f'FAIL {board}: java-m3g: the flash failed')
