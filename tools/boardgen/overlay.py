@@ -45,7 +45,8 @@ ROLES = {
     'music': False,  # the S68 has no music key (doc/hw/board-s68.md, "Keypad")
 }
 # Panel drivers FW89 has (or will have), with their ids in the generated tables.
-PANELS = {'jbt6k71': 1, 'ssd1286': 2, 'l2f50333t': 3, 'lr38826': 4, 'pcf8882': 5}
+PANELS = {'jbt6k71': 1, 'ssd1286': 2, 'l2f50333t': 3, 'lr38826': 4, 'pcf8882': 5, 'lh15kah2': 6,
+          'l2f50250': 7, 's6b33b2': 8}
 BACKLIGHTS = ('pmic',)
 # How the backlight LEDs' anode supply (VBOOST) is switched (doc/hw/backlight.md facts 1-4): the
 # PMIC's LED2 output enabling an external step-up (LIGHT_CONTROL bit 2), or the PMIC's own step-up

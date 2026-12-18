@@ -19,7 +19,9 @@ enum files_drive {
 	DRIVE_NONE = -1,
 	DRIVE_PHONE,
 	DRIVE_CARD,
-	DRIVE_STOCK,
+	DRIVE_CACHE,
+	DRIVE_CONFIG,
+	DRIVE_COUNT
 };
 
 struct files_entry {
@@ -97,6 +99,11 @@ int files_drive_of(const char *path);
 const char *files_drive_root(int drive);
 const char *files_drive_name(int drive);
 bool files_drive_ready(int drive);
+/* Cache or Config mounted read-only (its root has no write permission): browse and copy only. */
+bool files_drive_readonly(int drive);
+/* The drives the drive list shows now, in order: the phone, the card slot, then /cache and
+   /config while mounted. */
+unsigned files_drives(int out[DRIVE_COUNT]);
 /* /data's own folders (apps, cache, settings), which Files doesn't show. */
 bool files_system_dir(const char *dir, const char *name);
 /* "Memory card/Music/Кино" for /card/Music/Кино. */

@@ -41,7 +41,7 @@ SCREENS = {
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
 RAM_SCREENS = {
-    'files': '0bb1d687576a19fda089ff3a86745b938385ed18a05901d04c9f42b009e767e6',
+    'files': 'ffdf8bd33a99bafebd7b036bf6b747ea933e5851f531a6f14a28519bb066e7f0',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
     'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
@@ -195,6 +195,9 @@ def exercise(name, flash, ram=None):
         # The emulator seeds a running, valid counter at its first start (doc/hw/rtc.md fact 12).
         require(re.search(r'rtc: 32 kHz clock (started|running), time ok', log),
                 'RTC not started or its time not read')
+        # The emulated S1D13716 has no card controller: its identity reads 0, so no card.
+        require('s66 card: bridge register 0000 = 0000' in log and 'storaged: no card' in log,
+                'expected the S66 card driver to stop at the bridge identity')
         mounts = re.findall(r'(\d+) records, 0 repaired\s+'
                             r'sieffs: (\S+) object check, 0 mended\s+'
                             r'sgold: (/\S+) mounted', log)

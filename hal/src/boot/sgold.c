@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /* S66 flash diagnostic, doc/hw/sgold-startup.md. No data or BSS until the SDRAM test. */
 #define FW89_REGS_PMB8875
+#include <string.h>
+
 #include <board.h>
 #include <hal/board.h>
 #include <hal/clock.h>
+#include <hal/sgold.h>
 #include <hal/stm.h>
 #include <hal/usart.h>
 #include <pmb887x.h>
@@ -52,6 +55,127 @@ static void put_byte(uint8_t n) {
 }
 #endif
 
+#ifdef FW89_SGOLD_ONLY
+/*
+ * A phone that matches no board (doc/hw/sgold-generic.md): it starts on a copy of the nearest
+ * board, the one with its model, else the first with its mobile type, else the R65 default, and
+ * the start-up log says what was detected and what was taken from that board. Set before .data
+ * and .bss exist.
+ */
+enum { FROM_MODEL, FROM_TYPE, FROM_DEFAULT };
+static struct fw89_board generic HAL_SRAM_NOINIT;
+static struct {
+	bool active, unstable, ram_probed;
+	uint8_t from;
+	const char *template;
+	unsigned why;
+} generic_info HAL_SRAM_NOINIT;
+
+/* memcpy() runs from SDRAM, not loaded yet: the copy is by words, which the compiler can't turn
+ * into a call through the volatile accesses. */
+static void copy_board(struct fw89_board *dst, const struct fw89_board *src) {
+	_Static_assert(sizeof(*dst) % 4 == 0 && _Alignof(struct fw89_board) >= 4, "word copy");
+	const volatile uint32_t *s = (const volatile uint32_t *)src;
+	volatile uint32_t *d = (volatile uint32_t *)dst;
+	for (unsigned i = 0; i < sizeof(*dst) / 4; i++)
+		d[i] = s[i];
+}
+
+static const struct fw89_board *sgold_generic(const struct hal_board_facts *f, bool unstable) {
+	const struct fw89_board *t = NULL;
+	uint8_t from = FROM_MODEL;
+
+	/* FW89 runs from CS0's NOR: without a die there it can't be this flash. */
+	if (!f->probed || !f->die[0].size_log2)
+		return NULL;
+	for (unsigned i = 0; i < FW89_IMAGE_BOARDS && !t && f->model[0]; i++)
+		if (strcmp(f->model, fw89_boards[i].model) == 0)
+			t = &fw89_boards[i];
+	for (unsigned i = 0; i < FW89_IMAGE_BOARDS && !t && !unstable; i++)
+		if (fw89_sgold_types[i] == (f->straps & 0x1F)) {
+			t = &fw89_boards[i];
+			from = FROM_TYPE;
+		}
+	if (!t) {
+		t = &fw89_boards[fw89_sgold_generic_template];
+		from = FROM_DEFAULT;
+	}
+	copy_board(&generic, t);
+	generic.name = "sgold";
+	generic.model = f->model[0] ? f->model : "?";
+	generic.hardware_id = 0;
+	if (from != FROM_MODEL) {
+		/* Nothing phone-specific (the S66's battery, light, card) on another phone. */
+		generic.phone = FW89_PHONE_SGOLD;
+		generic.has_card = false;
+	}
+	generic_info.active = true;
+	generic_info.unstable = unstable;
+	generic_info.ram_probed = false;
+	generic_info.from = from;
+	generic_info.template = t->name;
+	generic_info.why = hal_board_check(f, t);
+	return &generic;
+}
+
+bool hal_sgold_generic(void) {
+	return generic_info.active;
+}
+
+void hal_sgold_generic_bridge(uint8_t bridge, bool wide, uint8_t panel) {
+	if (!generic_info.active)
+		return;
+	generic.bridge = bridge;
+	generic.bridge_wide = wide;
+	generic.panel = panel;
+	generic.panel_name = panel == FW89_PANEL_SSD1286 ? "ssd1286" : generic.panel_name;
+}
+
+void hal_sgold_ram_probed(uint32_t bytes) {
+	if (!generic_info.active)
+		return;
+	generic.ram_size = bytes;
+	generic_info.ram_probed = true;
+}
+
+static void text_put(char *buf, size_t size, size_t *len, const char *s) {
+	for (; *s; s++, (*len)++)
+		if (*len + 1 < size)
+			buf[*len] = *s;
+	if (size)
+		buf[*len < size ? *len : size - 1] = 0;
+}
+
+size_t hal_sgold_generic_text(char *buf, size_t size) {
+	static const char *const from[] = {
+	        [FROM_MODEL] = "same model", [FROM_TYPE] = "same mobile type",
+	        [FROM_DEFAULT] = "R65 default"};
+	size_t len = 0;
+
+	if (size)
+		buf[0] = 0;
+	if (!generic_info.active)
+		return 0;
+	text_put(buf, size, &len, "detected-generic from ");
+	text_put(buf, size, &len, generic_info.template);
+	text_put(buf, size, &len, " (");
+	text_put(buf, size, &len, from[generic_info.from]);
+	text_put(buf, size, &len, "); differs in");
+	if (generic_info.why & HAL_BOARD_WRONG_HWID)
+		text_put(buf, size, &len, generic_info.from == FROM_MODEL ? " straps" : " model");
+	if (generic_info.why & HAL_BOARD_WRONG_FLASH)
+		text_put(buf, size, &len, " flash");
+	if (generic_info.why & HAL_BOARD_WRONG_BOOTCORE)
+		text_put(buf, size, &len, " bootcore");
+	if (generic_info.unstable)
+		text_put(buf, size, &len, " (straps unstable)");
+	text_put(buf, size, &len, generic_info.ram_probed ? "; ram probed" : "; ram assumed");
+	text_put(buf, size, &len, "; assumed: keypad, display path, light, audio of ");
+	text_put(buf, size, &len, generic_info.template);
+	return len;
+}
+#endif
+
 /* The stock's strap read on every SGOLD (doc/hw/sgold-hwid.md facts 2-3): each pin to input,
  * manual, no pull, then two samples a few microseconds apart. The value out of reset differs. */
 const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
@@ -97,15 +221,19 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 	hal_usart0_puts("\r\n");
 	hal_usart0_flush();
 #endif
-	if (first != second)
-		return NULL;
 #ifdef FW89_SGOLD_ONLY
 	unsigned matches;
 	const struct fw89_board *detected =
-	        hal_board_match(facts, fw89_boards, FW89_IMAGE_BOARDS, &matches);
+	        first == second ? hal_board_match(facts, fw89_boards, FW89_IMAGE_BOARDS, &matches)
+	                        : NULL;
+	generic_info.active = false;
+	if (!detected)
+		detected = sgold_generic(facts, first != second);
 	if (!detected)
 		return NULL;
 #else
+	if (first != second)
+		return NULL;
 	const struct fw89_board *detected = &s66;
 	if (hal_board_check(facts, detected))
 		return NULL;
@@ -261,7 +389,8 @@ bool hal_s66_ram_ready(const struct fw89_board *board, uint32_t *expected) {
 	hal_usart0_puts("S66 board=");
 	hal_usart0_puts(board->name);
 	bool ok = report_reg(" hwid", board->hardware_id,
-	        board->phone == FW89_PHONE_S66 && board->hardware_id == 333);
+	        (board->phone == FW89_PHONE_S66 && board->hardware_id == 333) ||
+	                (board->phone == FW89_PHONE_S65 && board->hardware_id == 323));
 	ok &= report_reg(" ram", board->ram_size, board->ram_size == (8u << 20));
 	ok &= report_reg(" cpu_hz", cpu_hz, cpu_hz == 26000000);
 	ok &= report_reg("\r\nS66 chip", chip, (chip & 0xFFFF) == 0x1A05);
