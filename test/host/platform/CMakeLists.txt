@@ -174,7 +174,7 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_afc_${board})
-	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_afc.c" "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
+	add_executable(${name} test_l1_afc.c "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
 		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
@@ -187,7 +187,7 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_modu_${board})
-	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_modu.c"
+	add_executable(${name} test_l1_modu.c
 		"${SIEGSM}/platform/gsm-l1/l1_modu_cal.c" "${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
@@ -200,7 +200,7 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_agc_${board})
-	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_agc.c" "${SIEGSM}/platform/gsm-l1/l1_agc_cal.c"
+	add_executable(${name} test_l1_agc.c "${SIEGSM}/platform/gsm-l1/l1_agc_cal.c"
 		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c"
 		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
