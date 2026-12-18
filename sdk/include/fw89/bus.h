@@ -44,6 +44,7 @@ enum fw89_card {
 
 #define FW89_NUMBER_MAX 32
 
+#define FW89_STRUCT_V_STATUS 1
 struct fw89_status {
 	uint8_t battery; /* percent */
 	bool charging;
@@ -94,6 +95,7 @@ enum fw89_call_state {
 	FW89_CALL_CONFERENCE,   /* network confirmed both legs joined */
 };
 
+#define FW89_STRUCT_V_CALL 1
 struct fw89_call {
 	uint8_t state; /* enum fw89_call_state */
 	uint8_t dir;   /* 0: outgoing, 1: incoming */
@@ -101,6 +103,7 @@ struct fw89_call {
 	char number[FW89_NUMBER_MAX + 1]; /* "+" or "0-" and the digits; "" when anonymous */
 };
 
+#define FW89_STRUCT_V_EVENT 1
 struct fw89_event {
 	uint8_t type; /* enum fw89_event_type */
 	union {

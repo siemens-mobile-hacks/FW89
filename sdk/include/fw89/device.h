@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define FW89_STRUCT_V_DEVICE 1
 struct fw89_device {
 	char model[8];        /* "EL71", "S75" */
 	char chip[12];        /* the baseband: "PMB8876" */

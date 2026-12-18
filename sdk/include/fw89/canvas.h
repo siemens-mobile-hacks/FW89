@@ -15,6 +15,7 @@
 
 #include <stdint.h>
 
+#define FW89_STRUCT_V_SURFACE 1
 struct fw89_surface {
 	uint16_t *px;
 	int w, h;

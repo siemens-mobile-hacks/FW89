@@ -41,6 +41,7 @@ enum fw89_beep {
 	FW89_BEEP_WARNING
 };
 
+#define FW89_STRUCT_V_PLAYBACK 1
 struct fw89_playback {
 	uint8_t state;  /* enum fw89_play_state */
 	uint8_t volume; /* 0 .. FW89_VOLUME_MAX */

@@ -30,6 +30,7 @@ enum fw89_java_state {
 	                     until it ends; nothing of it is to be shown */
 };
 
+#define FW89_STRUCT_V_JAVA_STATUS 1
 struct fw89_java_status {
 	uint8_t state; /* enum fw89_java_state */
 	int16_t code;  /* the exit code, or the error of a failed run */
@@ -96,6 +97,7 @@ enum fw89_java_centre {
 	FW89_JAVA_CENTRE_OFF,      /* the whole screen, drawn from the top left */
 };
 
+#define FW89_STRUCT_V_JAVA_OPTIONS 1
 struct fw89_java_options {
 	uint8_t centre;  /* enum fw89_java_centre */
 	uint16_t w, h;   /* the canvas of FW89_JAVA_CENTRE_ON: 132 x 176 unless set */

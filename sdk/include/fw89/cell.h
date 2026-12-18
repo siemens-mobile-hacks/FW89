@@ -18,6 +18,7 @@ enum fw89_band {
 
 #define FW89_CELL_NEIGH_MAX 8u
 
+#define FW89_STRUCT_V_NEIGH 1
 struct fw89_neigh {
 	uint16_t arfcn;   /* the channel's number, without the PCS bit */
 	uint8_t band;     /* enum fw89_band */
@@ -28,6 +29,7 @@ struct fw89_neigh {
 	int16_t c1, c2;
 };
 
+#define FW89_STRUCT_V_CELL 1
 struct fw89_cell {
 	uint8_t selected;  /* a serving cell is selected */
 	uint8_t cs_state;  /* GSM322_Cx_*: the cell selection's state */

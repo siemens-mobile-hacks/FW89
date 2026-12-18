@@ -21,6 +21,7 @@ enum fw89_setting_type {
 	FW89_SETTING_STR
 };
 
+#define FW89_STRUCT_V_SETTING 1
 struct fw89_setting {
 	uint16_t id;
 	uint8_t type;     /* enum fw89_setting_type */
@@ -30,6 +31,7 @@ struct fw89_setting {
 	const char *def_str;
 };
 
+#define FW89_STRUCT_V_SETTINGS_DEF 1
 struct fw89_settings_def {
 	const char *name; /* letters, digits, '_' and '-'; at most 20 characters */
 	uint16_t version;

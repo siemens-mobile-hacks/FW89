@@ -126,6 +126,7 @@ enum fw89_row_tail {
 #define FW89_ROW_IMAGE  0x20 /* the leading icon centred in a picture's square (row.image), so
                                 rows with and without one line up */
 
+#define FW89_STRUCT_V_ROW 1
 struct fw89_row {
 	uint8_t kind;    /* enum fw89_row_kind */
 	uint8_t tail;    /* enum fw89_row_tail */
@@ -273,6 +274,7 @@ void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h
 
 /* --- Text input --------------------------------------------------------------------------- */
 
+#define FW89_STRUCT_V_EDITOR_DEF 1
 struct fw89_editor_def {
 	const char *title;
 	const char *text; /* initial text */
@@ -300,6 +302,7 @@ fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, 
  * scroll the output, Centre runs the line, the left softkey shows the last commands (choosing
  * one puts it on the line) and the right softkey erases, or goes back when the line is empty.
  */
+#define FW89_STRUCT_V_TERM_DEF 1
 struct fw89_term_def {
 	const char *prompt; /* before the line, e.g. "> "; "" or NULL for none */
 	/* Centre, with a pending letter committed first: the line is echoed with the prompt and
@@ -340,6 +343,7 @@ enum fw89_tone {
 	FW89_TONE_WARN
 };
 
+#define FW89_STRUCT_V_DIALOG 1
 struct fw89_dialog {
 	uint16_t icon;            /* fill weight */
 	uint8_t tone;             /* enum fw89_tone: the icon's colour */

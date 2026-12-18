@@ -32,6 +32,7 @@ enum fw89_video_state {
 	FW89_VIDEO_FAILED, /* a read or decode error stopped it */
 };
 
+#define FW89_STRUCT_V_VIDEO_INFO 1
 struct fw89_video_info {
 	char container[8]; /* "3GP", "MP4", "MOV", "AVI", "FLV", "MKV", "WebM", "TS", "MPEG",
 	                      "VOB", "Ogg" */
@@ -53,6 +54,7 @@ struct fw89_video_info {
 	char audio_profile[12]; /* "LC", "HE-AAC", "HE-AACv2", ... (AAC) */
 };
 
+#define FW89_STRUCT_V_VIDEO_STATS 1
 struct fw89_video_stats {
 	uint32_t shown;   /* frames shown */
 	uint32_t dropped; /* frames decoded too late to show, and frames skipped undecoded */

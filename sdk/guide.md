@@ -1,0 +1,131 @@
+<!-- SPDX-License-Identifier: MIT -->
+# Building programs, apps and packages
+
+Apps in `apps/` are linked into the image (sdk/README.md). The same SDK also builds **modules**
+that the phone loads by itself (D111): a console program, a UI app or a library, each one
+relocatable ARM `.elf` file. You can open a module from Files or the terminal to run it from RAM,
+or install it, alone or in a **package** (`.pkg89`, several modules and their resources).
+
+Everything here goes through `tools/sdk/fw89pkg.py` and a firmware build's SDK directory,
+`build/<image>/sdk` (`tools/fw89.py build` makes it): its `include/` (POSIX from NuttX and the
+SDK headers), `exports.txt` (every name the firmware exports to modules) and `sdk.json` (the
+compiler flags). A module built against one firmware runs on any later one that still exports
+the names it imports, with the structures in versions it accepts (see "Versions").
+
+## The templates
+
+`sdk/templates` has one of each kind; `make` in a directory builds it (set `FW89_SDK` to your
+build's SDK directory; the default is `build/sgold2-240x320/sdk`):
+
+| Template            | Makes          | What it shows                                              |
+|---------------------|----------------|------------------------------------------------------------|
+| `console`           | `hello.elf`    | `main(argc, argv)`, stdout, reading stdin until Ctrl-C    |
+| `ui-app`            | `counter.elf`  | a `struct fw89_app_def` app, as in sdk/README.md            |
+| `library`           | `textutil.elf` | `FW89_LIBRARY` and `FW89_EXPORT`                            |
+| `package`           | `shout.pkg89`  | a program and the library it uses, plus a resource file    |
+
+The image build compiles all four (`build/<image>/sdk/examples`), so they keep up with the SDK.
+
+## A module
+
+```c
+#include <stdio.h>
+#include <fw89/package.h>
+
+FW89_CONSOLE("hello", "1.0");   /* name, version */
+FW89_STACK(32768);              /* optional: the stack, 16 KiB if not named */
+
+int main(int argc, char **argv) {
+	printf("hello, %s\n", argc > 1 ? argv[1] : "world");
+	return 0;
+}
+```
+
+```sh
+SDK=build/sgold2-240x320/sdk
+tools/sdk/fw89pkg.py cc --sdk $SDK -c hello.c -o hello.o
+tools/sdk/fw89pkg.py elf --sdk $SDK -o hello.elf hello.o
+tools/sdk/fw89pkg.py info hello.elf
+```
+
+`fw89pkg.py cc` is `arm-none-eabi-gcc` with the SDK's flags (`fw89pkg.py flags` prints them for
+a build system of your own). `fw89pkg.py elf` links objects and archives with `ld -r` into the
+module, keeps only what the entry point and the exports reach, and records what the module
+imports and from whom. It fails for a name that neither the firmware nor a `--lib` library
+exports, for Thumb code unless `--thumb` is given (modules are ARM code, which is faster on the
+ARM926 and what the hot code needs), for thread-local variables, constructors and any relocation
+the phone's linker doesn't apply.
+
+The manifest macros of `fw89/package.h` describe the module:
+
+- `FW89_CONSOLE(name, version)`: a console program; its entry point is `main`. It runs as a task
+  of its own with the terminal as stdin and stdout; Ctrl-C (the left softkey while it runs)
+  kills it, and so does a crash, without taking the phone down.
+- `FW89_UI_APP(name, version, def)`: a UI app; `def` is its `struct fw89_app_def`. While it runs
+  it is an app like the built-in ones; installed, it is in the Apps menu.
+- `FW89_LIBRARY(name, version)` with `FW89_EXPORT(function)` for each function or variable it
+  offers. Other modules import those by name from the library (`fw89pkg.py elf --lib lib.elf`).
+- `FW89_REQUIRES(provider, version)`: the oldest version of a library, or of the SDK
+  (`"core"`), the module works with. A library it imports from is required in any version
+  otherwise.
+- `FW89_STACK(bytes)`: a console program's stack, 4 KiB to 1 MiB.
+
+Sources without a manifest (a port of a POSIX tool) get one from options instead:
+`fw89pkg.py elf --name grep --version 3.11 --kind console [--stack N] [--requires P>=V]`.
+
+Names are 1 to 31 of `a-z 0-9 . _ -`; versions are `N`, `N.N` or `N.N.N`.
+
+## What a module may call
+
+The SDK's functions (sdk/README.md) and the C library and POSIX names of `sdk/exports-libc.txt`,
+which is short on purpose: every name there is in every image. A module may link its own copy of
+anything else (static archives are fine), and a library package can share larger code between
+modules. `fw89pkg.py info` shows what a module imports, from whom.
+
+The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app's callbacks); a
+console program uses POSIX and the C library from its own task and must not call the UI.
+
+## Packages
+
+```sh
+tools/sdk/fw89pkg.py pkg -o shout.pkg89 --name shout --version 1.0 \
+	--res motd.txt=motd.txt textutil.elf shout.elf
+```
+
+A `.pkg89` is a zip: a `manifest` (`fw89-package=1`, the name, version, and an `elf=` line per
+module and a `res=` line per resource), the modules, and the resources under `share/`. Installed,
+the resources are in `/app/share/<package>/`, programs in `/app/bin` (on the terminal's PATH),
+libraries in `/app/lib`. Installing a package with a library its program needs installs both;
+uninstalling the program removes the library too, unless another package uses it.
+
+## Hot code
+
+Installed packages run from flash; their hot code is copied to SDRAM when it is first used and
+runs there, at about twice the speed. `FW89_HOT` marks a function hot, `FW89_COLD` keeps one in
+flash whatever the measurements say. Without marks, the choice comes from a benchmark:
+
+```sh
+test/emu/java_bench.py --board el71 --profile 4000 --samples-out samples.txt
+tools/sdk/fw89pkg.py hot --samples samples.txt --elf build/sgold2-240x320-debug/fw89-sgold2-240x320.elf \
+	--module mymodule.o --budget 16384 -o hot.txt
+tools/sdk/fw89pkg.py elf --sdk $SDK --hot hot.txt -o mymodule.elf mymodule.o
+```
+
+`hot` maps each PC sample (a `count address` line; a function name works too) to its function
+in the ELF the samples were taken against, and lists the hottest functions of the module up to
+the budget, hottest first; `elf --hot` moves those into `.fw89.hot`. Functions a module marks
+`FW89_COLD` are never chosen. A module run from RAM ignores the split.
+
+## Versions
+
+The SDK's version is `FW89_API_VERSION` (`fw89/version.h`, sdk/README.md "Versions"). Each public
+structure carries one of its own, `FW89_STRUCT_V_<NAME>` right before it, raised on every change
+to it; `fw89/abi.h` lists them all and every module's manifest records the ones it was built with.
+When a module is linked on the phone, every SDK function it imports that passes a structure
+(directly or through another structure) is checked against the firmware's version of it, and the
+firmware may still accept older ones (`FW89_STRUCT_MIN_<NAME>`). `tools/sdk/gen_api_table.py`
+keeps `fw89/abi.h` and the export table in step with the headers, and the build fails when a
+public structure has no version.
+
+A function never changes its prototype once released; a new behaviour gets a new name, and the
+old name stays exported.

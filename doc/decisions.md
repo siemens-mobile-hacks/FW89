@@ -3787,3 +3787,22 @@ as on the SGOLD2. The stock's copies are never read. The S66 storage no longer d
 only the EELITE battery calibration is still snapshotted before storage may make its bank busy.
 The S66 Flasher kit refuses an image without the stream. The stock partition table is still read
 at start to cross-check the volume maps; step 4 moves that check into the apps store's header.
+
+*Step 2, the SDK side (SDK 0.44):* a module is ARM code linked with `ld -r` by
+`tools/sdk/fw89pkg.py` (`sdk/elf/module.ld`: one section of each kind, unwind tables dropped,
+only the entry point and the exports global). Its manifest is NUL-separated `key=value` records
+from `fw89/package.h` (`FW89_CONSOLE`, `FW89_UI_APP`, `FW89_LIBRARY`, `FW89_STACK`,
+`FW89_REQUIRES`), or from options for sources without one; `abi=` lists every versioned
+structure (`FW89_STRUCT_V_<NAME>` before each public structure, `fw89/abi.h` generated). The
+tool writes `.fw89.imports` (name and provider per import) and refuses names nobody exports,
+Thumb code unless asked (`--thumb`), TLS, constructors and relocations the phone can't apply.
+The firmware exports every SDK function and the names of `sdk/exports-libc.txt`, each with a
+mask of the structures it passes (generated, followed through typedefs and members); a module is
+refused when one of them is outside the firmware's `[FW89_STRUCT_MIN, FW89_STRUCT_V]`. The phone's
+linker is `lib/elfload` (POSIX, host-tested by running modules under qemu-arm and by damaged
+files under ASan). Hot code is chosen from PC samples (`fw89pkg.py hot`, e.g. from
+`java_bench.py --samples-out`) up to a budget, with `FW89_HOT`/`FW89_COLD` marks winning. A build
+leaves `build/<image>/sdk` (headers, `exports.txt`, `sdk.json`) and builds the four templates of
+`sdk/templates` with it. Not chosen: per-import struct versions in the import records (the
+manifest's one list is enough); a `.pkg89` with its own format (a zip keeps the inflate in the
+core, D111).
