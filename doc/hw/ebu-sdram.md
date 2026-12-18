@@ -127,6 +127,21 @@ at `fw89_os_start`; CGU differs only in CLK48M and the DMA clock, which FW89 kee
 [clocks.md](clocks.md)). SDRMREF0 reads back 0xA19 there after a write of 0x19, which supports
 fact 6a. The emulator logs `program read configuration register: 5003` (el71) and `20C3` (s75).
 
+**Deliberate deviation from fact 18 (2026-12-17):** FW89 sets BUSCON2's WRITE bit (fact 19) on
+the Intel pair's asynchronous CS2, so BUSCON2 = 0x80522601 instead of the stock's writable
+0x00522601 (and instead of the post-init dump above). The sequence is understood: every flash store
+in FW89 goes through `hal_cfi_put()` (`hal/src/cfi/cfi_bus.c`), which clears WRITE on the window
+it writes through (CS2 here, CS6 when CS2 is in burst) for that one store, as the stock does for
+CS0 (fact 19) and as it does for CS6 on the Spansion pair
+([s75-flash-boot.md](s75-flash-boot.md)); `read_id()` lifts it itself for the ID probe. A stray
+store into the second die then goes nowhere, as one into the first die already did. The other
+second-die profiles were protected already: the burst ones (880D pair, Spansion pair) end with
+CS2 in burst (0xA2520E00) and CS6 at `async_buscon | WP`, and the slow asynchronous one uses
+0x80520637. The RAM-boot path set `| WP` on CS2 from the start. pmb887x-emu discards stores
+into a window whose BUSCON has WRITE set (`qemu/hw/arm/pmb887x/ebu.c`, `discard_writes`), so the
+S75 emulator runs (default flash: the Intel pair) test this path; the owner's S75 has the Spansion
+pair and never takes it.
+
 ## Compared with the bsp
 
 | Point | Stock | bsp |
