@@ -46,6 +46,7 @@ struct dsp_pipe_stats {
 	uint32_t rejected;
 	uint32_t timeouts;
 	uint32_t max_us; /* longest time to completion */
+	uint32_t late;                /* flag cleared before the DSP took the command */
 	uint16_t last_id, last_reply; /* the last rejected command and what word 0 held */
 };
 

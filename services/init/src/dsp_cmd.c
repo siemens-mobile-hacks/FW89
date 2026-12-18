@@ -24,7 +24,7 @@
  *   tone: FAIL <step> <errno>
  *   dsp-info: state=<0|-errno> mask=0x<id> personality=<name> volume=<start step>
  *   dsp-info: stream bytes=<n> records=<n> words=<n> from=0x<addr> sha256=<hex> accepted=<0|1>
- *   dsp-info: pipe<p> sent=<n> rejected=<n> timeouts=<n> max_us=<n> last=<id>:<word 0>
+ *   dsp-info: pipe<p> sent=<n> rejected=<n> timeouts=<n> max_us=<n> late=<n> last=<id>:<word 0>
  *   dsp-info: route state=<0|-errno> script=0x<addr> words=<n> version=0x<v> sha256=<8 hex>
  *             users=0x<bits> requests=<n> errors=<n> last=<-errno> at=0x<word>   (one line)
  *   dsp-info: pcm blocks=<n> requests=<n> underruns=<n> silence=<n> step=<n> direct=<n>
@@ -302,10 +302,12 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	        (unsigned long)route.requests, (unsigned long)route.errors, route.last_error,
 	        route.error_pos);
 	for (unsigned int p = 0; p < DSP_PIPES; p++)
-		printf("dsp-info: pipe%u sent=%lu rejected=%lu timeouts=%lu max_us=%lu last=%u:%04x\n",
+		printf("dsp-info: pipe%u sent=%lu rejected=%lu timeouts=%lu max_us=%lu late=%lu "
+		       "last=%u:%04x\n",
 		        p, (unsigned long)info.pipes[p].sent, (unsigned long)info.pipes[p].rejected,
 		        (unsigned long)info.pipes[p].timeouts, (unsigned long)info.pipes[p].max_us,
-		        info.pipes[p].last_id, info.pipes[p].last_reply);
+		        (unsigned long)info.pipes[p].late, info.pipes[p].last_id,
+		        info.pipes[p].last_reply);
 	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu step=%u direct=%lu "
 	       "direct_max_us=%lu direct_gain=%u pending=%lu\n",
 	        (unsigned long)info.pcm.blocks, (unsigned long)info.pcm.requests,

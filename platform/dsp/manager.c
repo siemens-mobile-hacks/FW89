@@ -246,6 +246,15 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 		st->max_us = us;
 	st->sent++;
 	reply = hal_dsp_shared_get(base);
+	if (reply == id && id != DSP_CMD_DCONF_JTAB) {
+		/* The flag cleared while word 0 still held the ID: the DSP hadn't dispatched the
+		 * command yet, and our interrupt still will (doc/hw/dsp-boot.md fact 15). Wait for
+		 * its reply instead of sending anything over it. */
+		uint32_t since = hal_stm_us();
+		while ((reply = hal_dsp_shared_get(base)) == id && hal_stm_us() - since < PIPE_TIMEOUT_US)
+			;
+		st->late++;
+	}
 	/* DCONF_JTAB doesn't leave the acknowledgement in word 0. */
 	if (id != DSP_CMD_DCONF_JTAB && reply != (uint16_t)-id) {
 		st->rejected++;
