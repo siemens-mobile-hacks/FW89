@@ -27,6 +27,7 @@ struct fetch {
 	pthread_t thread;
 	pthread_mutex_t lock;
 	bool cancel;
+	bool dropped; /* fetch_drop: the thread frees f when it ends */
 	struct fetch_progress p;
 	struct fetch_result res;
 	char request[URL_MAX + 256];
@@ -84,11 +85,14 @@ static void set_timeout(int fd, int name, unsigned ms) {
 	setsockopt(fd, SOL_SOCKET, name, &tv, sizeof(tv));
 }
 
-/* A blocking connect waits for the stack's own timeout; this one gives up after ms. */
-static int connect_within(int fd, const struct sockaddr *sa, socklen_t len, unsigned ms) {
+/* A blocking connect waits for the stack's own timeout; this one gives up after ms, or when
+   cancelled. */
+static int connect_within(struct fetch *f, int fd, const struct sockaddr *sa, socklen_t len,
+        unsigned ms) {
 	int err = 0;
 	socklen_t n = sizeof(err);
 	struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+	uint32_t start = now_ms();
 
 	set_nonblock(fd, true);
 	if (connect(fd, sa, len) != 0) {
@@ -96,9 +100,22 @@ static int connect_within(int fd, const struct sockaddr *sa, socklen_t len, unsi
 			err = -errno;
 			goto done;
 		}
-		if (poll(&pfd, 1, (int)ms) <= 0) {
-			err = -ETIMEDOUT;
-			goto done;
+		for (;;) {
+			if (cancelled(f)) {
+				err = -ECANCELED;
+				goto done;
+			}
+			if (now_ms() - start >= ms) {
+				err = -ETIMEDOUT;
+				goto done;
+			}
+			int r = poll(&pfd, 1, RETRY_MS);
+			if (r > 0)
+				break;
+			if (r < 0 && errno != EINTR) {
+				err = -errno;
+				goto done;
+			}
 		}
 		if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &n) < 0)
 			err = -errno;
@@ -439,7 +456,7 @@ static void *run(void *arg) {
 	}
 	set_timeout(fd, SO_SNDTIMEO, FETCH_TIMEOUT_MS);
 	set_timeout(fd, SO_RCVTIMEO, RETRY_MS);
-	err = connect_within(fd, (struct sockaddr *)&sa, sizeof(sa), FETCH_TIMEOUT_MS);
+	err = connect_within(f, fd, (struct sockaddr *)&sa, sizeof(sa), FETCH_TIMEOUT_MS);
 	if (err)
 		goto out;
 	MILESTONE(f, t_connect);
@@ -569,7 +586,13 @@ out:
 	set_bytes(f, res->len);
 	pthread_mutex_lock(&f->lock);
 	f->p.finished = true;
+	bool dropped = f->dropped;
 	pthread_mutex_unlock(&f->lock);
+	if (dropped) {
+		free(res->body);
+		pthread_mutex_destroy(&f->lock);
+		free(f);
+	}
 	return NULL;
 }
 
@@ -626,6 +649,25 @@ void fetch_cancel(fetch *f) {
 	pthread_mutex_lock(&f->lock);
 	f->cancel = true;
 	pthread_mutex_unlock(&f->lock);
+}
+
+void fetch_drop(fetch *f) {
+	pthread_t thread = f->thread;
+	bool finished;
+
+	pthread_mutex_lock(&f->lock);
+	f->cancel = true;
+	finished = f->p.finished;
+	f->dropped = !finished;
+	pthread_mutex_unlock(&f->lock);
+	if (finished) {
+		struct fetch_result res;
+
+		fetch_finish(f, &res);
+		free(res.body);
+	} else {
+		pthread_detach(thread);
+	}
 }
 
 int fetch_finish(fetch *f, struct fetch_result *res) {

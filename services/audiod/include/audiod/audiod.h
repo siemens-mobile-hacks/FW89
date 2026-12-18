@@ -104,6 +104,7 @@ enum audiod_beep {
 
 /* struct audiod_status.flags, in STATUS replies only */
 #define AUDIOD_FLAG_PAUSE_ON_UNPLUG 0x01
+#define AUDIOD_FLAG_DIRECT          0x02 /* the DSP synthesizes and plays the track itself */
 
 /* Who wants the output. The player and beeps share it (beeps duck the player); a call will take
  * it from both. */

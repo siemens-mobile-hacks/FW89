@@ -104,7 +104,7 @@ static void scan_code(struct seen *s, const uint8_t *code, uint32_t len) {
 				pc = p + 12 + 4 * (uint32_t)(hi - lo + 1);
 			} else {
 				int32_t n = be32(code + p + 4);
-				if (n < 0 || p + 8 + 8 * (uint32_t)n > len)
+				if (n < 0 || n > 65536 || (uint64_t)p + 8 + 8ull * (uint32_t)n > len)
 					return;
 				for (int32_t k = 0; k < n; k++)
 					constant(s, be32(code + p + 8 + 8 * (uint32_t)k));

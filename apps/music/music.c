@@ -3,6 +3,7 @@
  * The Music app: its lifecycle, Now playing, the options sheet and the equalizer (music.h).
  */
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -279,7 +280,7 @@ void music_folder_ready(struct music *m) {
 }
 
 /* The file the folder queue opened, on the screen (its title, place and length). */
-static void folder_shown(struct music *m) {
+void music_folder_shown(struct music *m) {
 	load_song(m);
 	fw89_app_keep_running(m->app, m->play.state == FW89_PLAY_PLAYING);
 	if (m->front && m->front_kind == MK_NOW)
@@ -290,7 +291,7 @@ static void switch_song(struct music *m, bool next) {
 	if (m->loose && (m->folder.on || music_folder_pending(m))) {
 		m->folder_failed = 0;
 		if (music_folder_step(m, next ? MUSIC_STEP_NEXT : MUSIC_STEP_PREV) == 0)
-			folder_shown(m);
+			music_folder_shown(m);
 		return;
 	}
 	begin_switch(m);
@@ -567,8 +568,8 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		        was != FW89_PLAY_STOPPED && m->play.state == FW89_PLAY_STOPPED &&
 		        (m->folder_failed || m->play.position_ms + 500 >= m->play.duration_ms)) {
 			m->folder_failed = 0;
-			music_folder_step(m, MUSIC_STEP_END);
-			folder_shown(m);
+			if (music_folder_step(m, MUSIC_STEP_END) != -EINPROGRESS)
+				music_folder_shown(m);
 			return;
 		}
 		if (m->switching && (m->play.track != m->old_track || m->play.state == FW89_PLAY_STOPPED))

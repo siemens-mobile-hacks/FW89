@@ -53,6 +53,7 @@ struct audiod_debug {
 	uint32_t underruns, underrun_ms, blocks, ring_min_ms;
 	uint32_t decode_us, output_us;
 	uint64_t decoded_frames, output_frames;
+	uint64_t direct_frames; /* played by the DSP's direct output (doc/mp3-dsp.md) */
 	uint32_t cache_hits, cache_misses, cache_reads, cache_max_wait_ms, cache_ahead;
 	int32_t cache_error;
 	uint32_t accessory_changes;

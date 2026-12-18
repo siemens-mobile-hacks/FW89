@@ -46,6 +46,8 @@ struct dsp_pipe_stats {
 	uint32_t rejected;
 	uint32_t timeouts;
 	uint32_t max_us; /* longest time to completion */
+	uint32_t late;                /* flag cleared before the DSP took the command */
+	uint16_t last_id, last_reply; /* the last rejected command and what word 0 held */
 };
 
 struct dsp_pcm_stats {
@@ -53,6 +55,10 @@ struct dsp_pcm_stats {
 	uint32_t silence;   /* silence blocks sent at the start and the end */
 	uint32_t underruns; /* requests answered with silence while playing */
 	uint32_t requests;  /* DSP block requests */
+	uint32_t pending;   /* requests left because the DSP hadn't taken the last block (flag 8) */
+	uint32_t direct;    /* blocks the DSP filled from its own FIFO (direct output) */
+	uint32_t direct_max_us; /* longest time from a request to the DSP's answer */
+	uint16_t direct_gain;   /* the last gain given to the DSP, Q14 (0x4000: unity) */
 };
 
 struct dsp_info {
@@ -148,7 +154,7 @@ int dsp_park(void);
 int dsp_power_hold(void);
 void dsp_power_release(void);
 
-/* PCM output. Rates 32000, 44100 and 48000 (D22); 1 or 2 channels, stereo interleaved with the
+/* PCM output. Rates 16000, 22050, 24000, 32000, 44100 and 48000 (D22, D108); 1 or 2 channels, stereo interleaved with the
  * left channel first. -ENOTSUP if the personality has no graph for the combination. */
 struct dsp_pcm_config {
 	unsigned int rate;
@@ -167,6 +173,24 @@ size_t dsp_pcm_block_words(void);
  */
 int dsp_pcm_write(const int16_t *samples, size_t n);
 int dsp_pcm_volume(unsigned int step);
+/*
+ * Direct output (doc/mp3-dsp.md "Direct output"): after dsp_pcm_start() and before any write,
+ * the DSP plays MP3 granules it synthesizes itself, with channels (1 or 2) of its own, at Q15
+ * gain (32768: unity; the PMIC step stays dsp_pcm_volume()'s). Each granule plays frames
+ * [head, head + frames) of its job's output; a NULL job plays frames of silence. A granule
+ * waits while the DSP's FIFO is full. Errors: the DSP can't run the job (-ENOTSUP, or the MP3
+ * synthesis stopped); the stream then only stops.
+ */
+int dsp_pcm_direct_start(unsigned int channels, uint16_t gain);
+int dsp_pcm_direct_granule(uint16_t *job, size_t words, unsigned int head, unsigned int frames,
+        unsigned *cookie);
+int dsp_pcm_direct_gain(uint16_t gain);
+/* Switches the running stream from direct output to dsp_pcm_write() without stopping it: what the
+ * FIFO holds plays out first. -EBUSY before the player has started. */
+int dsp_pcm_direct_end(void);
+/* Whether granules can run now: false while a traffic channel holds the XRAM or a packet channel
+ * the staging words they go through (doc/hw/dsp-memory-map.md facts 26 and 28). */
+bool dsp_pcm_direct_ready(void);
 /* Plays out what is queued, then silence, and stops (the stock stop sequence). */
 int dsp_pcm_stop(void);
 /* Stops the stream for good (switch-off): a later dsp_pcm_start() returns -ESHUTDOWN. Safe while
@@ -242,17 +266,23 @@ void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);
 /* Reads the loaded code back: the number of words that differ from it, or a negative errno. */
 long dsp_flac_check_code(void);
 
-/* MP3 synthesis from 32 subbands of 18 slots each. A nonzero cookie
- * identifies DSP-resident DCT history. Otherwise history contains the
- * previous 15 DCT rows, newest first. pcm starts at this channel. */
+/*
+ * MP3 synthesis on the DSP (doc/mp3-dsp.md): runs one granule's job (the decoder's
+ * audiod/mp3_synth.h) and reads back its samples words of PCM. The driver sets bit 0 of job[0]
+ * when the DSP's synthesis state starts afresh. *cookie ties that state to one stream: 0 starts
+ * a new one, and the call stores the value to pass next. Negative errno: the job didn't run
+ * (-ENOTSUP while a traffic channel or the packet mode holds the DSP's memory). job NULL: only
+ * whether a job would run now, 0 or -ENOTSUP. slices counts the transfers; wait_us and max_slice_us time the jobs on the DSP.
+ */
 struct dsp_mp3_stats {
 	uint32_t granules, fallback, errors, slices;
+	uint32_t readback, direct; /* jobs whose PCM came back to the ARM, or went to direct output */
 	uint64_t busy_us, wait_us;
 	uint32_t max_slice_us;
+	uint32_t retries; /* rejected commands repeated (doc/mp3-dsp.md "Rejected commands") */
 };
 bool dsp_mp3_available(void);
-int dsp_mp3_window(const int32_t *blocks, const int32_t *history, const int32_t *window,
-        int16_t *pcm, int channels, unsigned *cookie);
+int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
 void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset);
 
 /* AAC IMDCT rotation. Each of 64 or 512 pairs has two inputs and one packed Q15 twiddle. */

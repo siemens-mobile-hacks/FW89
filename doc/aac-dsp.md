@@ -106,7 +106,7 @@ and must preserve 32-bit wraparound.
   traffic channel permits retry on the next transform. A transport error
   disables offload until DSP restart. Once playback starts, audiod can
   bypass offload while it restores half a ring of PCM. Those blocks never
-  enter the driver. The same safeguard protects [MP3](mp3-dsp.md).
+  enter the driver.
 - On debug builds, `audio.dsp_decoders = 0` in `/data/fw89-test.cfg` selects
   the ARM decoders. `fw89 decode FILE --backend pvaac` explicitly selects
   ARM for ADTS and ADIF.

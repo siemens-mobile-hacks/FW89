@@ -24,6 +24,10 @@
 #include <fw89/ussd.h>
 #include <fw89/version.h>
 
+#include <audiod/audiod.h>
+#include <bus/bus.h>
+#include <time.h>
+
 #include "check.h"
 #include "sdk_port.h"
 
@@ -288,6 +292,32 @@ static void test_names(void) {
 	CHECK(fw89_same_name("", ""));
 }
 
+/* A beep goes to audiod without waiting for an answer: here audiod never gives one. */
+static void test_beep(void) {
+	char prefix[24];
+	struct bus_msg msg;
+	struct timespec t0, t1;
+	snprintf(prefix, sizeof(prefix), "/fw89t%ld.", (long)getpid());
+	CHECK_INT(bus_set_prefix(prefix), 0);
+	struct bus *ui = bus_open(BUS_EP_UI, 0), *audiod = bus_open(BUS_EP_AUDIOD, 0);
+	CHECK(ui && audiod);
+	if (!ui || !audiod)
+		return;
+	sdk_port_init(ui);
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	CHECK_INT(fw89_audio_beep(FW89_BEEP_WARNING), 0);
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	CHECK((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000 < 500);
+	CHECK_INT(fw89_audio_beep(FW89_BEEP_WARNING + 1), -ERANGE);
+	CHECK_INT(bus_recv(audiod, &msg, 0), (int)sizeof(uint32_t));
+	CHECK_INT(msg.h.type, AUDIOD_REQ_BEEP);
+	CHECK_INT(msg.h.kind, BUS_K_SEND);
+	CHECK_INT(bus_recv(audiod, &msg, 0), -EAGAIN);
+	sdk_port_init(NULL);
+	bus_close(audiod);
+	bus_close(ui);
+}
+
 int main(int argc, char *argv[]) {
 	if (argc != 2) {
 		fprintf(stderr, "usage: test_sdk WORKDIR\n");
@@ -306,5 +336,6 @@ int main(int argc, char *argv[]) {
 	test_sms_without_service();
 	test_media(argv[1]);
 	test_names();
+	test_beep();
 	return check_result("test_sdk");
 }
