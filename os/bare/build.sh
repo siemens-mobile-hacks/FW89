@@ -148,6 +148,10 @@ if [ "$board" = 132x176-bare ] || [ "$board" = s66 ]; then
 	if [ "$ram" = 1 ]; then cflags+=(-DFW89_S66_RAM=1); fi
 fi
 os_src=(os/bare/os.c os/bare/vectors.S)
+# Flash images answer the bootcore's service hook (fw89-bare.ld).
+if [ $ram = 0 ]; then
+	platform_src+=(platform/power/bootsvc.c platform/power/eelite.c)
+fi
 
 objs=()
 compile() {
@@ -165,7 +169,7 @@ for s in "${hal_src[@]}"; do
 	esac
 done
 for s in "${platform_src[@]}"; do
-	compile "$s" "${platform_inc[@]}"
+	compile "$s" "${platform_inc[@]}" -I"$gen"
 done
 for s in "${os_src[@]}"; do
 	compile "$s" "${os_inc[@]}"
