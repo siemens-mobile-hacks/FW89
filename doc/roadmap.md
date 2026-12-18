@@ -158,3 +158,29 @@ real-network features, G6 hardware. The spikes run now in spare agent slots:
 | [S8.2](tasks/S8.2-gsm-l1-facts.md) | C | GSM layer-1 facts | – (S8.1 helps) | `doc/hw/gsm-l1.md`; bare-metal sync test prints the cell's BSIC |
 | [S8.3](tasks/S8.3-osmocom-port.md) | A | Osmocom upper stack on NuttX | – | Builds behind a switch; licence inventory; RAM/flash numbers |
 
+
+## Tabled
+
+Ideas worked out far enough to start, waiting for the owner to schedule them.
+
+### SSH and SFTP over the serial cable
+
+*Tabled by the owner on 2026-12-18. Start after the OBEX speed negotiation (branch
+fw89-obex-speed) lands, since both change who owns the cable's port.*
+
+- **Transport.** Dropbear ([pan-ssh.md](pan-ssh.md)) needs only a byte stream. A console or AT
+  command, in the manner of `AT^SQWE` for OBEX ([obex.md](obex.md)), hands USART0 to one Dropbear
+  session, run as for an inetd connection. The session's end, or `+++` with the guard
+  times, gives the port back to the console. The PC needs only OpenSSH:
+  `ssh -o ProxyCommand="socat - /dev/ttyUSB0,b921600,raw,echo=0" fw89@phone`, or a helper or
+  sieobex option that sends the switch command first.
+- **Speed.** The line limits it, not the cipher: the ARM926 encrypts far faster than 921600
+  baud (about 90 KB/s) carries, and SSH framing costs a few percent. With the negotiated speed
+  it matches OBEX.
+- **Login.** As on PAN: a per-session password chosen on the phone, or a key.
+- **SFTP.** Dropbear hands the `sftp` subsystem to an external `sftp-server`. FW89 would add one
+  as a built-in program, started the way Dropbear starts NSH. OpenSSH's `sftp-server` is
+  BSD-licensed and about 30–50 KB. That gives `sftp`, `scp` (OpenSSH's scp now uses SFTP), `sshfs`
+  and file managers, over the cable and over PAN alike.
+- **Costs.** About 30–50 KB of image. The console is unavailable while a session holds the port,
+  as in OBEX mode today.
