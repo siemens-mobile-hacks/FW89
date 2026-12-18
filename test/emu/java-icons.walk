@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Java's list with the suites' own icons (test/emu/java_icons_test.py, which does the "@" lines):
-# /data/java holds test/java's jars (icon-jad, icon-manifest and icon-midlet name an icon each
+# /data/Java holds test/java's jars (icon-jad, icon-manifest and icon-midlet name an icon each
 # way a suite may) and ten game-sized jars made by the test (zz-game-N, a 64x64 icon after 400
 # classes). "@open" starts Java from the console, "@icons" waits until the icons of the rows on
 # screen are decoded, "@measure" decodes every jar's icon again and prints the times.

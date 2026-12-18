@@ -68,7 +68,7 @@ the background; FW89 keeps the screen); a thread a screen's `showNotify` starts 
 before the first paint (NY Nights creates its back buffer there); a MIDlet suite's heap is
 6 MiB, was 3 (FW89's images are `int[]` in the Java heap: a 240x320 one is 300 KiB, and Brick
 Challenge ran out); `GameCanvas.paint` draws the off-screen buffer (MIDP 2.0; Download Assistant calls
-`super.paint`); a record store's directory is made with `/data/java/rms` above it when that is
+`super.paint`); a record store's directory is made with `/data/fw89var/java/rms` above it when that is
 missing (a new /data; Blog2Go's and PhotoEditor's settings stores failed); a suite whose
 manifest has no `Siemens-Storage-Path` gets its jar's folder in the stock phones' form
 (`0:\java\`), which Download Assistant keeps its files under.
@@ -116,7 +116,10 @@ RAM boot). `com.siemens.IMEI` is 15 digits, as on the stock phones
 ([hw/imei.md](hw/imei.md)), or telephony's test IMEI, 358900000000890, when it is unknown. Stock games parse it without a null check: Wappo 2 binds
 its saved settings to it, and with null its settings never loaded and its player list threw
 `NullPointerException` (the owner's EL71). Super Stack Attack and Download Assistant read it
-too. `com.siemens.MCC` and `MNC` stay null.
+too. `com.siemens.MCC` and `MNC` stay null. `com.siemens.OSVersion` is the phone's newest
+stock firmware version (`45` on the EL71), `microedition.encoding` is `ISO8859_1`, and
+`microedition.platform` is FW89's own string unless the suite asks for the phone's
+`SIE-<model>/<version>` ([java.md](java.md), "System properties"; D68).
 
 ## What does nothing, and why
 

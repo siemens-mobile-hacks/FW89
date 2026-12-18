@@ -96,15 +96,15 @@ def main():
     out = ROOT / 'build/check' / f'gfx-stats-{a.board}'
     shutil.rmtree(out, ignore_errors=True)
     (out / 'clips').mkdir(parents=True)
-    (out / 'data/java').mkdir(parents=True)
+    (out / 'data/Java').mkdir(parents=True)
     for f in ('game.jar', 'game.jad'):
-        shutil.copyfile(ROOT / 'test/java' / f, out / 'data/java' / f)
+        shutil.copyfile(ROOT / 'test/java' / f, out / 'data/Java' / f)
     jar = 'game'
     if a.jar:
         jar = 'corpus'
-        shutil.copyfile(a.jar, out / 'data/java/corpus.jar')
+        shutil.copyfile(a.jar, out / 'data/Java/corpus.jar')
         if a.jar.with_suffix('.jad').exists():
-            shutil.copyfile(a.jar.with_suffix('.jad'), out / 'data/java/corpus.jad')
+            shutil.copyfile(a.jar.with_suffix('.jad'), out / 'data/Java/corpus.jad')
     video_test.ff('-f', 'lavfi', '-i', 'testsrc2=s=240x180:r=15:d=60', '-c:v', 'libx264',
                   '-profile:v', 'baseline', '-g', '15', '-pix_fmt', 'yuv420p', out / 'clips/view.mp4')
     video_test.ff('-f', 'lavfi', '-i', 'testsrc2=s=240x180:r=15:d=1', '-frames:v', '1',

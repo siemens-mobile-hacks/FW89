@@ -1,17 +1,20 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Java: the jars under /data/java on the phone's Java VM (fw89/java.h, doc/java.md). A jar with
+ * Java: the games in the Java folders of the phone and the card, and in the stock firmware's
+ * folders, on the phone's Java VM (fw89/java.h, doc/java-games.md). A jar with
  * a .jad naming a main class is a CLDC program: it runs and its output is shown. Anything else
  * is a MIDlet suite: it runs on FW89's MIDP 2.0 classes, draws into the frame buffer that a
  * full-screen surface shows, and takes every key of that screen; the End key leaves it, which
  * ends the MIDlet. Files opens a jar anywhere here (its open). Options on the list opens a
- * MIDlet's own options: "Centre on screen" and its game size (D74, fw89_java_options_set).
+ * MIDlet's own options: "Centre on screen", "Scale to screen" and its game size (D74,
+ * fw89_java_options_set).
  */
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include <errno.h>
 #include <fw89/fs.h>
@@ -20,7 +23,7 @@
 
 #include "icon.h"
 
-#define JARS_MAX 64
+#define JARS_MAX 128
 #define TEXT_MAX  2048
 
 enum kind { K_MIDLET, K_CLDC };
@@ -119,16 +122,41 @@ static void describe(struct jar *j, const char *jad) {
 		snprintf(j->sub, sizeof(j->sub), "%s", kind);
 }
 
-/* The stock firmware's folders for Java, under /data (the phone's FFS): a suite is a jar
-   there, or in a folder of its own there ("Games/Chess/Chess.jar" and its .jad). */
-static const char *const stock_dirs[] = {
-        FW89_DIR_DATA "/Applications", FW89_DIR_DATA "/Games",
-#ifdef FW89_DIR_STOCK
-        FW89_DIR_STOCK "/Java/jam/Applications", FW89_DIR_STOCK "/Java/jam/Games",
-#elif defined(FW89_SGOLD_FULL)
-        FW89_DIR_DATA "/Java/jam/Applications", FW89_DIR_DATA "/Java/jam/Games",
+/* Where suites are found besides FW89_JAVA_DIR (doc/java-games.md): FW89's folder on the card,
+   and the stock firmware's folders, the SGOLD2 phones' Games and Applications and the SGOLD
+   phones' Java/jam ones. Each is a folder whose name matches ignoring
+   case (the card's FAT matches long names exactly). A suite is a folder of its own there
+   ("Java/Chess/Chess.jar" and its .jad), or a jar right in it. */
+static const struct {
+	const char *root, *name;
+} stock_dirs[] = {
+        {FW89_DIR_CARD, FW89_JAVA_FOLDER}, {FW89_DIR_DATA, "Games"}, {FW89_DIR_DATA, "Applications"},
+        {FW89_DIR_CARD, "Games"}, {FW89_DIR_CARD, "Applications"},
+#ifdef FW89_SGOLD_FULL
+        {FW89_DIR_DATA "/Java/jam", "Applications"}, {FW89_DIR_DATA "/Java/jam", "Games"},
 #endif
 };
+
+/* root has a folder called name, ignoring case. */
+static bool has_folder(const char *root, const char *name) {
+	DIR *d = opendir(root);
+	struct dirent *e;
+	bool found = false;
+	while (d && !found && (e = readdir(d)) != NULL)
+		found = strcasecmp(e->d_name, name) == 0;
+	if (d)
+		closedir(d);
+	return found;
+}
+
+/* The card's Java folder, made when the list opens with a card without it in (the phone's is
+   javad's), so that the place the empty list names is there on both. */
+static void make_card_folder(void) {
+	struct fw89_status st;
+	fw89_status_get(&st);
+	if (st.card == FW89_CARD_MOUNTED && !has_folder(FW89_DIR_CARD, FW89_JAVA_FOLDER))
+		mkdir(FW89_DIR_CARD "/" FW89_JAVA_FOLDER, 0755);
+}
 
 /* Adds the jar dir/file (a ".jar" name) to the list; path stays empty for FW89_JAVA_DIR's. */
 static void add_jar(struct state *st, const char *dir, const char *file, bool stock) {
@@ -164,12 +192,29 @@ static void load_dir(struct state *st, const char *dir, bool stock, bool subdirs
 		size_t n = strlen(e->d_name);
 		if (n >= 4 && strcasecmp(e->d_name + n - 4, ".jar") == 0) {
 			add_jar(st, dir, e->d_name, stock);
-		} else if (subdirs) {
-			/* Any other name may be a suite's folder; opendir() refuses a file. */
+		} else if (subdirs &&
+		           (n < 4 || strcasecmp(e->d_name + n - 4, ".jad") != 0)) {
+			/* Any other name may be a suite's folder; opendir() refuses a file. A jar in a
+			   folder runs by its path. */
 			char sub[FW89_JAVA_PATH_MAX + 1];
 			if ((size_t)snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) < sizeof(sub))
-				load_dir(st, sub, stock, false);
+				load_dir(st, sub, true, false);
 		}
+	}
+	closedir(d);
+}
+
+/* The suites of root's folders called name, ignoring case. */
+static void load_named(struct state *st, const char *root, const char *name) {
+	DIR *d = opendir(root);
+	struct dirent *e;
+	if (!d)
+		return;
+	while (st->count < JARS_MAX && (e = readdir(d)) != NULL) {
+		char dir[FW89_JAVA_PATH_MAX + 1];
+		if (strcasecmp(e->d_name, name) == 0 &&
+		        (size_t)snprintf(dir, sizeof(dir), "%s/%s", root, e->d_name) < sizeof(dir))
+			load_dir(st, dir, true, true);
 	}
 	closedir(d);
 }
@@ -184,9 +229,9 @@ static void load(struct state *st) {
 	if (st->dir[0]) {
 		load_dir(st, st->dir, true, true);
 	} else {
-		load_dir(st, FW89_JAVA_DIR, false, false);
+		load_dir(st, FW89_JAVA_DIR, false, true);
 		for (size_t i = 0; i < sizeof(stock_dirs) / sizeof(stock_dirs[0]); i++)
-			load_dir(st, stock_dirs[i], true, true);
+			load_named(st, stock_dirs[i].root, stock_dirs[i].name);
 	}
 	qsort(st->jars, st->count, sizeof(st->jars[0]), by_name);
 }
@@ -489,14 +534,26 @@ static const uint16_t sizes[][2] = {{128, 128}, {128, 160}, {132, 176}, {176, 22
 #define N_SIZES (sizeof(sizes) / sizeof(sizes[0]))
 
 static const char *const centre_keys[] = {"j2me.centre_auto", "j2me.centre_on", "j2me.centre_off"};
+/* enum fw89_java_scale's names, and the console's words for them. */
+static const char *const scale_keys[] = {"j2me.scale_fit", "j2me.scale_smooth", "j2me.scale_integer",
+        "j2me.scale_fill", "j2me.scale_off"};
+static const char *const scale_words[] = {"fit", "smooth", "integer", "fill", "off"};
+#define N_SCALES (sizeof(scale_keys) / sizeof(scale_keys[0]))
+/* enum fw89_java_platform's names, and the console's words for them. */
+static const char *const platform_keys[] = {"j2me.platform_auto", "j2me.platform_fw89",
+        "j2me.platform_siemens"};
+static const char *const platform_words[] = {"auto", "fw89", "siemens"};
+#define N_PLATFORMS (sizeof(platform_keys) / sizeof(platform_keys[0]))
 
 enum {
 	O_CENTRE,
+	O_SCALE,
 	O_SIZE,
+	O_PLATFORM,
 	O_COUNT
 };
 
-static const struct fw89_screen_def centre_def, size_def;
+static const struct fw89_screen_def centre_def, scale_def, size_def, platform_def;
 
 static void opt_save(struct state *st) {
 	if (fw89_java_options_set(st->opt_jar.name, &st->opt) != 0)
@@ -511,6 +568,18 @@ static void opt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	if (i == O_CENTRE) {
 		r->label = fw89_tr("j2me.centre");
 		r->sub = fw89_tr(centre_keys[st->opt.centre]);
+		return;
+	}
+	if (i == O_SCALE) {
+		r->label = fw89_tr("j2me.scale");
+		r->sub = fw89_tr(scale_keys[st->opt.scale < N_SCALES ? st->opt.scale : 0]);
+		if (st->opt.centre == FW89_JAVA_CENTRE_OFF)
+			r->flags |= FW89_ROW_DIM;
+		return;
+	}
+	if (i == O_PLATFORM) {
+		r->label = fw89_tr("j2me.platform");
+		r->sub = fw89_tr(platform_keys[st->opt.platform < N_PLATFORMS ? st->opt.platform : 0]);
 		return;
 	}
 	snprintf(size, sizeof(size), "%ux%u", (unsigned)st->opt.w, (unsigned)st->opt.h);
@@ -528,7 +597,12 @@ static void opt_build(fw89_screen *s) {
 }
 
 static void opt_activate(fw89_screen *s, unsigned row) {
-	fw89_screen_push(fw89_screen_app(s), row == O_CENTRE ? &centre_def : &size_def, NULL);
+	fw89_screen_push(fw89_screen_app(s),
+	        row == O_CENTRE  ? &centre_def :
+	        row == O_SCALE   ? &scale_def :
+	        row == O_SIZE    ? &size_def :
+	                           &platform_def,
+	        NULL);
 }
 
 static const struct fw89_screen_def opt_def = {
@@ -557,6 +631,30 @@ static void centre_activate(fw89_screen *s, unsigned row) {
 
 static const struct fw89_screen_def centre_def = {
         .id = "midlet-centre", .build = centre_build, .activate = centre_activate};
+
+static void scale_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	r->label = fw89_tr(scale_keys[i]);
+	r->tail = FW89_TAIL_RADIO;
+	r->on = st->opt.scale == i;
+}
+
+static void scale_build(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	fw89_title(s, fw89_tr("j2me.scale"));
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_list(s, N_SCALES, FW89_ROW_SINGLE, scale_row, st->opt.scale < N_SCALES ? st->opt.scale : 0);
+}
+
+static void scale_activate(fw89_screen *s, unsigned row) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	st->opt.scale = (uint8_t)row;
+	opt_save(st);
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def scale_def = {
+        .id = "midlet-scale", .build = scale_build, .activate = scale_activate};
 
 static void size_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct state *st = fw89_app_data(fw89_screen_app(s));
@@ -591,12 +689,38 @@ static void size_activate(fw89_screen *s, unsigned row) {
 static const struct fw89_screen_def size_def = {
         .id = "midlet-size", .build = size_build, .activate = size_activate};
 
+static void platform_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	r->label = fw89_tr(platform_keys[i]);
+	r->tail = FW89_TAIL_RADIO;
+	r->on = st->opt.platform == i;
+}
+
+static void platform_build(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	fw89_title(s, fw89_tr("j2me.platform"));
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_list(s, N_PLATFORMS, FW89_ROW_SINGLE, platform_row,
+	        st->opt.platform < N_PLATFORMS ? st->opt.platform : 0);
+}
+
+static void platform_activate(fw89_screen *s, unsigned row) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	st->opt.platform = (uint8_t)row;
+	opt_save(st);
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def platform_def = {
+        .id = "midlet-platform", .build = platform_build, .activate = platform_activate};
+
 /* --- The list ------------------------------------------------------------------------------ */
 
 static void list_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
 	fw89_title(s, fw89_tr("j2me.name"));
+	make_card_folder();
 	load(st);
 	/* Icons decoded over another theme's colour are made again. */
 	if (!st->icons || st->icons_bg != icons_bg()) {
@@ -609,7 +733,7 @@ static void list_build(fw89_screen *s) {
 	fw89_softkeys(s, st->count ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
 	if (st->count == 0) {
-		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.no_jars"), FW89_JAVA_DIR);
+		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.no_jars"), fw89_tr("j2me.where"));
 		return;
 	}
 	fw89_list(s, st->count, FW89_ROW_DOUBLE, jar_row, 0);
@@ -670,10 +794,51 @@ static void list_activate(fw89_screen *s, unsigned row) {
 	request(st, j, j->path[0] ? j->path : NULL);
 }
 
+/* The jar a .jad names, beside the .jad: the file name at the end of its MIDlet-Jar-URL (a
+   download's URL or a local name), else the .jad's own name with .jar. False when neither is
+   there. */
+static bool jad_jar(const char *jad, char *jar, size_t len) {
+	char line[160], url[FW89_JAVA_PATH_MAX + 1] = "";
+	FILE *f = fopen(jad, "r");
+	while (f && fgets(line, sizeof(line), f)) {
+		if (strncmp(line, "MIDlet-Jar-URL:", 15) != 0)
+			continue;
+		char *v = line + 15;
+		while (*v == ' ' || *v == '\t')
+			v++;
+		v[strcspn(v, "\r\n?#")] = 0;
+		snprintf(url, sizeof(url), "%s", strrchr(v, '/') ? strrchr(v, '/') + 1 : v);
+		break;
+	}
+	if (f)
+		fclose(f);
+	size_t dir = (size_t)(strrchr(jad, '/') - jad) + 1;
+	struct stat s;
+	if (url[0] && (size_t)snprintf(jar, len, "%.*s%s", (int)dir, jad, url) < len &&
+	        stat(jar, &s) == 0)
+		return true;
+	snprintf(jar, len, "%s", jad);
+	size_t n = strlen(jar);
+	jar[n - 1] = jar[n - 1] == 'D' ? 'R' : 'r';
+	return stat(jar, &s) == 0;
+}
+
 /* A jar anywhere, opened in Files: it runs as one of the list's would, with the .jad beside it
-   (same name, .jad for .jar). Back from its screen returns to Files. */
+   (same name, .jad for .jar). A .jad opened runs the jar it names. Back from its screen returns
+   to Files. */
 static void j2me_open(fw89_app *app, const char *arg) {
 	struct state *st = fw89_app_data(app);
+	char from_jad[FW89_JAVA_PATH_MAX + 1], jad[FW89_JAVA_PATH_MAX + 1] = "";
+	size_t arg_len = strlen(arg);
+	if (arg[0] == '/' && arg_len > 4 && arg_len <= FW89_JAVA_PATH_MAX &&
+	        !strcasecmp(arg + arg_len - 4, ".jad")) {
+		if (!jad_jar(arg, from_jad, sizeof(from_jad))) {
+			fw89_toast(fw89_tr("j2me.no_jar"), FW89_ICON_WARNING | FW89_ICON_FILL);
+			return;
+		}
+		strcpy(jad, arg);
+		arg = from_jad;
+	}
 	const char *base = strrchr(arg, '/') ? strrchr(arg, '/') + 1 : arg;
 	size_t n = strlen(base);
 	struct jar j;
@@ -685,10 +850,11 @@ static void j2me_open(fw89_app *app, const char *arg) {
 		return;
 	}
 	memcpy(j.name, base, n - 4);
-	char jad[FW89_JAVA_PATH_MAX + 1];
-	strcpy(jad, arg);
-	size_t len = strlen(jad);
-	jad[len - 1] = jad[len - 1] == 'R' ? 'D' : 'd';
+	if (!jad[0]) {
+		strcpy(jad, arg);
+		size_t len = strlen(jad);
+		jad[len - 1] = jad[len - 1] == 'R' ? 'D' : 'd';
+	}
 	describe(&j, jad);
 	request(st, &j, arg);
 }
@@ -751,7 +917,9 @@ static void j2me_open(fw89_app *app, const char *arg);
 
 /* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them; fw89 j2me
    open PATH: a jar anywhere, as Files opens it (a run going on asks first); fw89 j2me centre
-   NAME auto|off|WxH: its "Centre on screen" option (D74); fw89 j2me icons: each jar's icon
+   NAME auto|off|WxH: its "Centre on screen" option (D74); fw89 j2me scale NAME
+   fit|smooth|integer|fill|off: its "Scale to screen" option; fw89 j2me platform NAME
+   auto|fw89|siemens: its "Phone name" option; fw89 j2me icons: each jar's icon
    decoded again, with the time it took; fw89 j2me wait: the list's icons asked for so far are
    decoded and shown (up to 10 s); fw89 j2me dir PATH: the list shows the jars in PATH
    and its folders instead ("" for the usual ones; the host's UI tests). */
@@ -808,6 +976,34 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		int ret = fw89_java_options_set(argv[1], &o);
 		printf("j2me: centre %s %s %d\n", argv[1], argv[2], ret);
 		return ret < 0 ? -1 : 0;
+	} else if (argc == 3 && strcmp(argv[0], "scale") == 0) {
+		struct fw89_java_options o;
+		fw89_java_options_get(argv[1], &o);
+		unsigned i = 0;
+		while (i < N_SCALES && strcmp(argv[2], scale_words[i]) != 0)
+			i++;
+		if (i == N_SCALES) {
+			printf("j2me: usage scale JAR fit | smooth | integer | fill | off\n");
+			return -EINVAL;
+		}
+		o.scale = (uint8_t)i;
+		int ret = fw89_java_options_set(argv[1], &o);
+		printf("j2me: scale %s %s %d\n", argv[1], argv[2], ret);
+		return ret < 0 ? -1 : 0;
+	} else if (argc == 3 && strcmp(argv[0], "platform") == 0) {
+		struct fw89_java_options o;
+		fw89_java_options_get(argv[1], &o);
+		unsigned i = 0;
+		while (i < N_PLATFORMS && strcmp(argv[2], platform_words[i]) != 0)
+			i++;
+		if (i == N_PLATFORMS) {
+			printf("j2me: usage platform JAR auto | fw89 | siemens\n");
+			return -EINVAL;
+		}
+		o.platform = (uint8_t)i;
+		int ret = fw89_java_options_set(argv[1], &o);
+		printf("j2me: platform %s %s %d\n", argv[1], argv[2], ret);
+		return ret < 0 ? -1 : 0;
 	} else if (argc == 2 && strcmp(argv[0], "run") == 0) {
 		for (unsigned i = 0; i < st->count; i++) {
 			if (strcmp(st->jars[i].name, argv[1]) == 0) {
@@ -834,8 +1030,9 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		}
 		return -ENOENT;
 	} else {
-		printf("j2me: usage list | run JAR | open PATH | centre JAR auto|off|WxH | icons | wait | "
-		       "dir PATH\n");
+		printf("j2me: usage list | run JAR | open PATH | centre JAR auto|off|WxH | "
+		       "scale JAR fit|smooth|integer|fill|off | platform JAR auto|fw89|siemens | icons | "
+		       "wait | dir PATH\n");
 		return -EINVAL;
 	}
 	return 0;
