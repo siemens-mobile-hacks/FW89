@@ -46,7 +46,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from key_log import QEMU_KEYS  # noqa: E402
+from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -105,7 +105,8 @@ class Phone:
         self.name, self.board, self.shots = name, board, shots
         self.dir = ROOT / 'build/run' / name
         roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
-        self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
+        self.keys = qemu_keys(board, roles)
+        self.keys.update({'star': QEMU_KEYS['STAR'], 'hash': QEMU_KEYS['HASH']})
         self.off_start, self.off_at = None, None
         self.switched_off = False
 
