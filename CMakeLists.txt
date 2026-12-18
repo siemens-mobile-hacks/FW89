@@ -39,7 +39,7 @@ add_compile_options(-nostdinc "SHELL:-isystem ${gcc_include}")
 add_compile_definitions(__NuttX__)
 
 set(CMAKE_C_FLAGS_RELEASE "-Os -g -DNDEBUG")
-set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1")
+set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1 -DSIEGSM_DEBUG=1")
 
 # Targets compiled as ARM instead of Thumb: everything defined under third_party/codecs/ (T5.1),
 # plus the targets named here.
@@ -150,7 +150,7 @@ if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	add_compile_definitions(FW89_ERASE_DRIVES=1)
 endif()
 if(FW89_RAMBOOT)
-	add_compile_definitions(FW89_RAMBOOT=1)
+	add_compile_definitions(FW89_RAMBOOT=1 SIEGSM_RECEIVE_ONLY=1)
 	if(FW89_SGOLD_FULL)
 		# The 8 MiB S66 shares the in-RAM image with the Java heap and native reserve.
 		set(FW89_DEC_VORBIS OFF)

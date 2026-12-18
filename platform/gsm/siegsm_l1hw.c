@@ -1,0 +1,352 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * SieGSM's radio port (third_party/siegsm/include/siegsm/port/l1hw.h) on FW89: the TPU, RF and
+ * AFC drivers of hal/, the DSP manager (platform/dsp.h), the board's EELITE and EEFULL regions,
+ * its GPIOs and the power readings; the CPU governor is siegsm_cpu.c's. The port mirrors the
+ * drivers one to one, so this file only forwards (doc/siegsm-port.md).
+ */
+#include <errno.h>
+#include <stddef.h>
+#include <string.h>
+
+#include <board.h>
+#include <hal/afc.h>
+#include <hal/boot.h>
+#include <hal/dsp.h>
+#include <hal/gpio.h>
+#include <hal/rf.h>
+#include <hal/tpu.h>
+#include <platform/dsp.h>
+#include <platform/power.h>
+#include <siegsm/port/l1hw.h>
+
+#include "eelite.h"
+
+#define SAME_FIELD(a, b, f) (offsetof(struct a, f) == offsetof(struct b, f))
+
+_Static_assert(L1HW_TPU_FRAME_TICKS == HAL_TPU_FRAME_TICKS && L1HW_TPU_MAX_EVENTS == HAL_TPU_MAX_EVENTS &&
+               L1HW_TPU_RAMP_STEPS == HAL_TPU_RAMP_STEPS && L1HW_TPU_ADVANCE == HAL_TPU_ADVANCE &&
+               L1HW_TPU_CODON_OFF == HAL_TPU_CODON_OFF, "TPU constants");
+_Static_assert(sizeof(struct l1hw_tpu_event) == sizeof(struct hal_tpu_event) &&
+               SAME_FIELD(l1hw_tpu_event, hal_tpu_event, op) &&
+               SAME_FIELD(l1hw_tpu_event, hal_tpu_event, group) &&
+               SAME_FIELD(l1hw_tpu_event, hal_tpu_event, tick) &&
+               SAME_FIELD(l1hw_tpu_event, hal_tpu_event, triggers), "TPU event layout");
+_Static_assert(L1HW_RF_CHANNELS == HAL_RF_CHANNELS && L1HW_RF_BANDS == HAL_RF_BANDS &&
+               L1HW_RF_GSM850 == HAL_RF_GSM850 && L1HW_RF_INIT_TELEGRAMS == HAL_RF_INIT_TELEGRAMS &&
+               L1HW_RF_AM_LOOP_PAIRS == HAL_RF_AM_LOOP_PAIRS && L1HW_RF_MODE_MONITOR == HAL_RF_MODE_MONITOR,
+               "RF constants");
+_Static_assert(sizeof(struct l1hw_rf_init_telegram) == sizeof(struct hal_rf_init_telegram) &&
+               SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, telegram) &&
+               SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, bytes), "RF telegram layout");
+_Static_assert(L1HW_AFC_START == HAL_AFC_START, "AFC start");
+_Static_assert((int)L1HW_DSP_PIPE_RESERVED == DSP_PIPE_RESERVED &&
+               (int)L1HW_DSP_PIPE_CONFIG == DSP_PIPE_CONFIG && (int)L1HW_DSP_PIPE_PCM == DSP_PIPE_PCM,
+               "DSP pipes");
+_Static_assert(L1HW_CAL_INLINE_MAX == EELITE_INLINE_MAX, "EELITE inline blocks");
+
+/* ---- TPU ---- */
+
+void l1hw_tpu_init(uint32_t ticks) {
+	hal_tpu_init(ticks);
+}
+
+void l1hw_tpu_start(void) {
+	hal_tpu_start();
+}
+
+void l1hw_tpu_stop(void) {
+	hal_tpu_stop();
+}
+
+void l1hw_tpu_publish(unsigned int bank, const struct l1hw_tpu_event *events, size_t n,
+                      uint32_t groups) {
+	hal_tpu_publish(bank, (const struct hal_tpu_event *)events, n, groups);
+}
+
+void l1hw_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsigned int bytes) {
+	hal_tpu_slot(bank, slot, telegram, bytes);
+}
+
+void l1hw_tpu_slot_disable(unsigned int bank, unsigned int slot) {
+	hal_tpu_slot_disable(bank, slot);
+}
+
+void l1hw_tpu_ramp(const uint16_t up[L1HW_TPU_RAMP_STEPS], const uint16_t down[L1HW_TPU_RAMP_STEPS]) {
+	hal_tpu_ramp(up, down);
+}
+
+void l1hw_tpu_frame_ticks(uint32_t ticks) {
+	hal_tpu_frame_ticks(ticks);
+}
+
+uint16_t l1hw_tpu_counter(void) {
+	return hal_tpu_counter();
+}
+
+void l1hw_tpu_late_counts(uint32_t *frame, uint32_t *mid, uint32_t *commit) {
+	hal_tpu_late_counts(frame, mid, commit);
+}
+
+void l1hw_tpu_first_late_mid(uint16_t *tick, uint16_t *scheduled) {
+	hal_tpu_first_late_mid(tick, scheduled);
+}
+
+int l1hw_tpu_irq_attach(l1hw_irq_handler_t handler, void *arg, unsigned int priority) {
+	return hal_tpu_irq_attach(handler, arg, priority);
+}
+
+void l1hw_tpu_irq_enable(bool enable) {
+	hal_tpu_irq_enable(enable);
+}
+
+int l1hw_tpu_mid_irq_attach(l1hw_irq_handler_t handler, void *arg, unsigned int priority) {
+	return hal_tpu_mid_irq_attach(handler, arg, priority);
+}
+
+void l1hw_tpu_mid_irq_tick(uint32_t tick) {
+	hal_tpu_mid_irq_tick(tick);
+}
+
+void l1hw_tpu_mid_irq_enable(bool enable) {
+	hal_tpu_mid_irq_enable(enable);
+}
+
+/* ---- RF, AFC ---- */
+
+struct l1hw_rf_channel l1hw_rf_channel(unsigned int index) {
+	struct hal_rf_channel c = hal_rf_channel(index);
+
+	return (struct l1hw_rf_channel){c.band, c.arfcn};
+}
+
+unsigned int l1hw_rf_index(uint8_t band, uint16_t arfcn) {
+	return hal_rf_index(band, arfcn);
+}
+
+uint32_t l1hw_rf_receive(uint8_t band, uint16_t arfcn, unsigned int mode) {
+	return hal_rf_receive(band, arfcn, mode);
+}
+
+uint32_t l1hw_rf_transmit(uint8_t band, uint16_t arfcn) {
+	return hal_rf_transmit(band, arfcn);
+}
+
+uint32_t l1hw_rf_transmit_aux(void) {
+	return hal_rf_transmit_aux();
+}
+
+unsigned int l1hw_rf_transmit_aux_bytes(void) {
+	return hal_rf_transmit_aux_bytes();
+}
+
+uint16_t l1hw_rf_gain_initial(void) {
+	return hal_rf_gain_initial();
+}
+
+int16_t l1hw_rf_level_ref(void) {
+	return hal_rf_level_ref();
+}
+
+uint32_t l1hw_rf_gain(uint16_t gain) {
+	return hal_rf_gain(gain);
+}
+
+uint32_t l1hw_rf_gain_r2(uint8_t r2) {
+	return hal_rf_gain_r2(r2);
+}
+
+void l1hw_rf_am_loop(const uint16_t pairs[L1HW_RF_AM_LOOP_PAIRS][2]) {
+	hal_rf_am_loop(pairs);
+}
+
+unsigned int l1hw_rf_init_telegrams(struct l1hw_rf_init_telegram slots[L1HW_RF_INIT_TELEGRAMS]) {
+	return hal_rf_init_telegrams((struct hal_rf_init_telegram *)slots);
+}
+
+int l1hw_rf_board_init(void) {
+	return hal_rf_board_init();
+}
+
+void l1hw_rf_board_stop(void) {
+	hal_rf_board_stop();
+}
+
+void l1hw_afc_init(void) {
+	hal_afc_init();
+}
+
+void l1hw_afc_set(uint16_t value, bool enable) {
+	hal_afc_set(value, enable);
+}
+
+/* ---- DSP ---- */
+
+uint16_t l1hw_dsp_shared_get(unsigned int word) {
+	return hal_dsp_shared_get(word);
+}
+
+void l1hw_dsp_shared_set(unsigned int word, uint16_t value) {
+	hal_dsp_shared_set(word, value);
+}
+
+void l1hw_dsp_shared_read(unsigned int word, uint16_t *dst, size_t n) {
+	hal_dsp_shared_read(word, dst, n);
+}
+
+void l1hw_dsp_shared_fill(unsigned int word, uint16_t value, size_t n) {
+	hal_dsp_shared_fill(word, value, n);
+}
+
+void l1hw_dsp_flags_set(uint16_t flags) {
+	hal_dsp_flags_set(flags);
+}
+
+void l1hw_dsp_flags_clear(uint16_t flags) {
+	hal_dsp_flags_clear(flags);
+}
+
+uint16_t l1hw_dsp_flags(void) {
+	return hal_dsp_flags();
+}
+
+int l1hw_dsp_init(void) {
+	return dsp_init();
+}
+
+int l1hw_dsp_command(enum l1hw_dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
+	return dsp_command((enum dsp_pipe)pipe, id, params, n);
+}
+
+int l1hw_dsp_irq_send(enum l1hw_dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
+	return dsp_irq_send((enum dsp_pipe)pipe, id, params, n);
+}
+
+bool l1hw_dsp_irq_pending(enum l1hw_dsp_pipe pipe) {
+	return dsp_irq_pending((enum dsp_pipe)pipe);
+}
+
+int l1hw_dsp_irq_reply(enum l1hw_dsp_pipe pipe) {
+	return dsp_irq_reply((enum dsp_pipe)pipe);
+}
+
+int l1hw_dsp_power_hold(void) {
+	return dsp_power_hold();
+}
+
+void l1hw_dsp_power_release(void) {
+	dsp_power_release();
+}
+
+void l1hw_dsp_xram_claim(void) {
+	dsp_xram_claim();
+}
+
+void l1hw_dsp_xram_release(void) {
+	dsp_xram_release();
+}
+
+void l1hw_dsp_staging_claim(void) {
+	dsp_staging_claim();
+}
+
+void l1hw_dsp_staging_release(void) {
+	dsp_staging_release();
+}
+
+bool l1hw_dsp_staging_busy(void) {
+	return dsp_staging_busy();
+}
+
+/* ---- Calibration: the board's EELITE and EEFULL regions ---- */
+
+static const struct fw89_board_region *region(const char *name) {
+	for (size_t i = 0; i < fw89_board()->region_count; i++)
+		if (strcmp(fw89_board()->regions[i].name, name) == 0)
+			return &fw89_board()->regions[i];
+	return NULL;
+}
+
+int l1hw_cal_eelite(uint32_t id, struct l1hw_cal_block *block) {
+	const struct fw89_board_region *r = region("EELITE");
+	struct eelite_block e;
+	int ret;
+
+	if (!r)
+		return -ENOENT;
+	ret = eelite_find((const uint8_t *)(uintptr_t)r->start, r->size, id, &e);
+	if (ret != 0)
+		return ret;
+	block->size = e.size;
+	block->version = e.version;
+	memcpy(block->inline_data, e.inline_data, sizeof(block->inline_data));
+	block->data = e.data == e.inline_data ? block->inline_data : e.data;
+	return 0;
+}
+
+int l1hw_cal_eefull(uint32_t id, uint8_t *buf, uint32_t max, uint32_t *len, uint8_t *version) {
+	const struct fw89_board_region *r = region("EEFULL");
+
+	if (!r)
+		return -ENOENT;
+	return eefull_read((const uint8_t *)(uintptr_t)r->start, r->size, id, buf, max, len, version);
+}
+
+/* ---- Board ---- */
+
+bool l1hw_agc_enabled(void) {
+	return !fw89_board_is(FW89_PHONE_S68);
+}
+
+bool l1hw_antenna_detect(void) {
+#ifdef FW89_GPIO_RF_ANT_DET
+	return fw89_board_has_gpio(FW89_GPIO_RF_ANT_DET) && hal_gpio_read(FW89_GPIO_RF_ANT_DET);
+#else
+	return false;
+#endif
+}
+
+/* The slider's state 1 (doc/hw/keypad.md fact 15). */
+bool l1hw_tx_second_set(void) {
+#if defined(FW89_GPIO_OPEN_CLOSE_SW1) && defined(FW89_GPIO_OPEN_CLOSE_SW2)
+	return fw89_board_has_gpio(FW89_GPIO_OPEN_CLOSE_SW1) &&
+	       fw89_board_has_gpio(FW89_GPIO_OPEN_CLOSE_SW2) && hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW2) &&
+	       !hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW1);
+#else
+	return false;
+#endif
+}
+
+/* ---- Sensors, clocks ---- */
+
+int l1hw_battery_mv(int *mv) {
+	struct power_battery bat;
+	int ret = power_battery_read(&bat);
+
+	if (ret == 0)
+		*mv = bat.mv;
+	return ret;
+}
+
+int l1hw_temperature_dk(int *dk) {
+	struct power_temperature t = {0};
+	int ret = power_temperature_read(&t);
+
+	*dk = t.dk;
+	return ret;
+}
+
+enum l1hw_temperature_status l1hw_temperature_status(void) {
+	switch (power_temperature_status()) {
+	case POWER_TEMP_OK:
+		return L1HW_TEMP_OK;
+	case POWER_TEMP_NO_CALIBRATION:
+		return L1HW_TEMP_NO_CALIBRATION;
+	default:
+		return L1HW_TEMP_NO_TABLE;
+	}
+}
+
+void l1hw_clock_ms_pll(bool on) {
+	hal_clock_ms_pll(on);
+}

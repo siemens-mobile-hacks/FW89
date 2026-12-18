@@ -39,7 +39,7 @@ VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic $(FW89_SRC)/platform
 VPATH += $(FW89_SRC)/platform/accessory $(FW89_SRC)/platform/audio
 VPATH += $(FW89_SRC)/platform/power $(FW89_SRC)/platform/rtc $(FW89_SRC)/platform/watchdog
 VPATH += $(FW89_SRC)/platform/cpu $(FW89_SRC)/platform/imei $(FW89_SRC)/platform/board
-VPATH += $(FW89_SRC)/platform/logs
+VPATH += $(FW89_SRC)/platform/logs $(FW89_SRC)/platform/gsm
 VPATH += $(FW89_SRC)/gen
 VPATH += $(FW89_SRC)/os/nuttx/adapters
 
@@ -107,8 +107,10 @@ HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_c
 HAL_CSRCS += tpu.c rf.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
 HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c dma.c
 CHIP_CSRCS += $(HAL_CSRCS)
-# The SIM card's protocol on hal/sim's line (platform/sim).
+# The SIM card's protocol on hal/sim's line (platform/sim), and SieGSM's port for it and for
+# layer 1 (platform/gsm, doc/siegsm-port.md).
 CHIP_CSRCS += card.c pps.c
+CHIP_CSRCS += siegsm_os.c siegsm_cpu.c siegsm_simhw.c siegsm_l1hw.c
 CHIP_CSRCS += display.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
 CHIP_CSRCS += s75_panels.c
 CHIP_CSRCS += sd.c sd_regs.c

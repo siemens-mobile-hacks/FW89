@@ -168,7 +168,7 @@ foreach(board el71 s75)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
+		"${SIEGSM}/include" "${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -181,7 +181,7 @@ foreach(board el71 s75)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
+		"${SIEGSM}/include" "${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -194,7 +194,7 @@ foreach(board el71 s75)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
+		"${SIEGSM}/include" "${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -208,7 +208,7 @@ foreach(board el71 s75)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
-		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
+		"${SIEGSM}/include" "${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -255,10 +255,19 @@ target_compile_options(test_imei PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshado
 target_link_options(test_imei PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_imei COMMAND test_imei)
 
+# hal/tpu's timing limits: header-only, built once.
+add_executable(test_tpu_late test_tpu_late.c)
+set_target_properties(test_tpu_late PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_tpu_late PRIVATE "${FW89_ROOT}/hal/include" "${SIEGSM}/hal/include")
+target_compile_options(test_tpu_late PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_tpu_late PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_tpu_late COMMAND test_tpu_late)
+
 # platform/sim's PPS rules, the stock's (doc/hw/sim.md fact 24): no board dependency, built once.
 add_executable(test_sim_pps "${SIEGSM}/test/host/platform/test_sim_pps.c" "${SIEGSM}/platform/sim/pps.c")
 set_target_properties(test_sim_pps PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_sim_pps PRIVATE "${SIEGSM}/hal/include"
+target_include_directories(test_sim_pps PRIVATE "${SIEGSM}/include" "${SIEGSM}/hal/include"
 	"${SIEGSM}/platform/sim")
 target_compile_options(test_sim_pps PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${FW89_PLATFORM_SANITIZE})

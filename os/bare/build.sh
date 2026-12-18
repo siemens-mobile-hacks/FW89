@@ -127,7 +127,8 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 # platform/sim, the SIM card's protocol on hal/sim, for the sim suite, with the governor it asks
 # for the clock (platform/cpu): the platform sources of the bare build, compiled with the platform
 # headers instead of the registers.
-platform_src=("$gsm"/platform/sim/{card,pps}.c platform/cpu/cpu.c platform/cpu/cpu_policy.c)
+platform_src=("$gsm"/platform/sim/{card,pps}.c platform/cpu/cpu.c platform/cpu/cpu_policy.c
+	platform/gsm/siegsm_{os,cpu,simhw}.c)
 platform_inc=(-Ihal/include -Iplatform/include -I"$gsm/hal/include" -I"$gsm/include")
 # The S75 panel payload draws with FW89's SSD1286 driver; it supplies the driver's helpers itself.
 if [[ " $* " == *" test/hal/suites/w2182_panel.c "* ]]; then
@@ -135,7 +136,7 @@ if [[ " $* " == *" test/hal/suites/w2182_panel.c "* ]]; then
 fi
 # The NOR driver is left out of RAM-boot payloads: they contain no flash write or erase code.
 if [ $ram = 1 ]; then
-	cflags+=(-DFW89_RAMBOOT=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")
+	cflags+=(-DFW89_RAMBOOT=1 -DSIEGSM_RECEIVE_ONLY=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")
 	hal_src+=(hal/src/pmic/pmic_allow.c hal/src/boot/imgcheck.c
 		hal/src/boot/imgcheck_core.c)
 elif [ "$board" != 132x176-bare ]; then
