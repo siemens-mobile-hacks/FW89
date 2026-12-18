@@ -3942,6 +3942,8 @@ maintainable.
 not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
 owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
 synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
+*Owner, 2026-12-18: remove the FM synth entirely; SGOLD images are always built with the
+Siemens bank.* (branch fw89-s66-midi-nofm)
 
 - **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
   synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
@@ -3957,7 +3959,17 @@ synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89
 - **The bank is bundled, never committed**: `tools/sgold/audio.py` adds it to the S66 resources
   it already embeds from `FW89_AUDIO_S66`/`FW89_FULLFLASH_S66` (SHA-256 checked, erased in the
   test controls like the other parts). A RAM boot over the S66 v34 stock checks it in the flash
-  by SHA-256. An image built without the resources keeps the ARM FM synth (`midi-arm`).
+  by SHA-256.
+- **The bank is required at build time; the FM synth is gone.** `tools/sgold/audio.py` refuses
+  to write the S66 resources header without a fullflash, so `tools/fw89.py build --board
+  sgold-132x176` fails, naming `FW89_FULLFLASH_S66`, rather than make an image without the bank
+  (and with it the route and DSP stream are always embedded; the run-time copy from the stock in
+  the NOR is gone too). `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
+  `lib/midi`'s ARM FM synth (`pcm.c`), the `midi-arm` decoder and the player's ARM-synth track
+  are removed: no other output used them (SGOLD2's `out_dsp.c` has had the `midi_*` ops since
+  D75 and never reached them). An output without the `midi_*` ops has no MIDI (open fails with
+  `-ENOTSUP`); a RAM boot over a stock whose bank fails its SHA-256 has none either. Host
+  builds and tests need no bank: `test/host/audio`'s fake output carries a fake table.
 - **Beeps and tones over the synth** become notes on a 17th synth channel (`midi_player_tones`),
   on SGOLD2 too, which dropped them before.
 - **CPU**, ARM busy time from the emulator's CGU trace of the idle waits, "Siemens mobile.mid",
@@ -3966,7 +3978,7 @@ synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89
   | Synth | 104 MHz cap | 26 MHz cap |
   | --- | ---: | ---: |
   | DSP synth (this) | 2.0 % (0.3 %) | 6.9 % (9.1 %) |
-  | ARM FM synth (before) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
+  | ARM FM synth (removed) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
 
 - **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
   audiod's digital gain (command 28's first word), the stock's ringtone volume path was not

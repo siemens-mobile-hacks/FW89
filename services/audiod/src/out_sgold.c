@@ -210,18 +210,6 @@ static const struct player_out_ops ops = {
         .write = write_block,
         .volume = volume,
         .stop = stop,
-        .key_click = key_click,
-        .fixed_rate = 16000,
-        .mono = true,
-};
-
-/* With the bank, MIDI goes to the DSP's synth; without it, lib/midi's ARM synth renders it. */
-static const struct player_out_ops synth_ops = {
-        .start = start,
-        .block = block,
-        .write = write_block,
-        .volume = volume,
-        .stop = stop,
         .midi_bank = midi_bank,
         .midi_start = midi_start,
         .midi_write = midi_write,
@@ -234,10 +222,12 @@ static const struct player_out_ops synth_ops = {
 
 int audiod_platform_config(struct audiod_config *cfg) {
 	struct dsp_midi_bank bank;
-	bool synth = dsp_midi_bank(&bank) == 0;
-	printf("audio: s66 MIDI on the %s\n", synth ? "DSP synth, Siemens bank" : "ARM synth");
+	int err = dsp_midi_bank(&bank);
+
+	if (err)
+		printf("audio: s66 no MIDI bank (%d)\n", err);
 	*cfg = (struct audiod_config){
-	        .out = synth ? &synth_ops : &ops, .out_ctx = &speaker, .priorities = true,
+	        .out = &ops, .out_ctx = &speaker, .priorities = true,
 	        .ring_ms = 500};
 	/* The fixed analog route has no volume control. At minimum level use
 	 * 1/256 amplitude. All intermediate gains come from audiod_gain(). */

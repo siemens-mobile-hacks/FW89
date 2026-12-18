@@ -55,7 +55,9 @@ static const uint8_t table_sha256[SHA256_BYTES] = {0xf0, 0x0b, 0x6f, 0xc5, 0x06,
 static const uint8_t wave_sha256[SHA256_BYTES] = {0x2a, 0xbf, 0x5e, 0x2f, 0x1b, 0x10, 0x3f, 0xa2,
         0xe8, 0xfb, 0xd2, 0x3e, 0xf5, 0x81, 0x1f, 0x89, 0xb8, 0xfc, 0xb2, 0xbb, 0x7b, 0x70, 0xdb,
         0xc0, 0xc2, 0x7d, 0x08, 0x65, 0x84, 0x67, 0x3c, 0xb4};
-#elif defined(FW89_AUDIO_MIDI_TABLE)
+#elif !defined(FW89_AUDIO_MIDI_TABLE)
+#error "no MIDI bank: tools/fw89.py bundles it from FW89_FULLFLASH_S66 (D118)"
+#else
 static_assert(FW89_AUDIO_MIDI_TABLE_SIZE == TABLE_WORDS * 2, "S66 embedded MIDI table size");
 static_assert(FW89_AUDIO_MIDI_WAVES_SIZE == WAVE_WORDS * 2, "S66 embedded MIDI wave size");
 #endif
@@ -81,27 +83,23 @@ static struct {
 /* --- The bank ------------------------------------------------------------------------------- */
 
 static int find_bank(void) {
-	const uint8_t *table = NULL, *waves = NULL;
-
 #ifdef FW89_RAMBOOT
 	/* RAM boot over the S66 v34 the DSP stream identified: its own bank, checked. */
+	const uint8_t *table = (const uint8_t *)(FW89_FLASH_BASE + TABLE_OFFSET);
+	const uint8_t *waves = (const uint8_t *)(FW89_FLASH_BASE + WAVE_OFFSET);
 	uint8_t digest[SHA256_BYTES];
 
-	table = (const uint8_t *)(FW89_FLASH_BASE + TABLE_OFFSET);
-	waves = (const uint8_t *)(FW89_FLASH_BASE + WAVE_OFFSET);
 	fw89_sha256(table, TABLE_WORDS * 2, digest);
 	if (memcmp(digest, table_sha256, sizeof(digest)) != 0)
 		return -ENOENT;
 	fw89_sha256(waves, WAVE_WORDS * 2, digest);
 	if (memcmp(digest, wave_sha256, sizeof(digest)) != 0)
 		return -ENOENT;
-#elif defined(FW89_AUDIO_MIDI_TABLE)
+#else
 	/* Bundled from the owner's fullflash and checked at build time (tools/sgold/audio.py). */
-	table = FW89_AUDIO_MIDI_TABLE;
-	waves = FW89_AUDIO_MIDI_WAVES;
+	const uint8_t *table = FW89_AUDIO_MIDI_TABLE;
+	const uint8_t *waves = FW89_AUDIO_MIDI_WAVES;
 #endif
-	if (!table)
-		return -ENOENT;
 	midi.bank.table = (const uint16_t *)(const void *)table;
 	midi.bank.table_words = TABLE_WORDS;
 	midi.bank.waves = (const uint16_t *)(const void *)waves;
