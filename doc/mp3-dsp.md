@@ -76,7 +76,8 @@ without a job); if not, that frame and the 16 after it (0.4 s at 44.1 kHz) go th
 own synthesis (`MP3SetDsp()` without operations), and so does every frame for 16 frames after a
 refused job. Then the next frame asks again. **Each switch restarts the synthesis state**: the
 overlap and the window's history start from zero (Helix's too), a transient of about two
-granules. Transport errors turn the DSP path off until the DSP restarts. Unlike the earlier
+granules. Transport errors other than a refused command (below) turn the DSP path off until the
+DSP restarts. Unlike the earlier
 design there is no low-reserve bypass during playback. A packet channel (GPRS) refuses jobs for
 seconds at a time (its staging claim, below), and the C model alone can't keep up at 44.1 kHz:
 14 ms per stereo granule in the EL71 emulator against the granule's 13.1 ms, while Helix decodes
@@ -127,7 +128,8 @@ block copies** (D108).
   profiles and adds the DSP gain, because audiod's volume curve needs a digital part between
   the PMIC's 1.5 dB steps.
 - **While the DSP is busy with GSM.** A packet channel (GPRS) holds the staging words the jobs go
-  through ([dsp-memory-map.md](hw/dsp-memory-map.md) fact 28), for as long as its session lasts;
+  through ([dsp-memory-map.md](hw/dsp-memory-map.md) fact 28) and writes into the coefficients,
+  the job and the FIFO (fact 38), for as long as its session lasts;
   a traffic channel holds the XRAM (fact 26). A job refused then moves the track to the ARM path
   as an EQ does, not as an error, and tracks opened meanwhile take it too. At the same rate the
   stream doesn't stop (`dsp_pcm_direct_end()`): the FIFO plays out, the block request that
@@ -136,14 +138,27 @@ block copies** (D108).
   44.1 kHz). The same applies to an EQ or a beep. With the DSP busy, the first frames after the
   seek go through Helix (Fallback, above): a PDCH during the audiod emulator test's 32 kHz
   pipeline MP3 left a 10 ms gap, against 40 ms while the first refused frame went to the C
-  model. That gap still fails the test's correlation check when a PDCH falls there (open). Two alternatives were measured
+  model. The stock has nothing to hand over here: it decodes MP3 on the ARM and only writes PCM
+  blocks. So the gap stays (open). That gap still fails the test's correlation check when a PDCH falls there (open). Two alternatives were measured
   and dropped. The C model on the ARM takes 14 ms per stereo granule in the EL71 emulator, more
   than the 13.1 ms a granule lasts at 44.1 kHz. Staging the jobs in MIDI's words 0x5DB–0x6DA
-  instead gave the left channel bursts of noise around 12 kHz every 180 ms during a PDCH, a
-  cause not found (fact 27 found the packet mode leaving those words alone).
+  instead gave the left channel bursts of noise around 12 kHz every 180 ms during a PDCH, and
+  so did shared words no stock mode writes (0x95B on, fact 37). The cause is fact 38: the packet
+  mode writes into the job and the FIFO, so no choice of staging words lets direct output run
+  through a PDCH. Moving those ranges needs about 5,200 words outside what the packet mode, a
+  traffic channel and the stock's audio write, and fact 25's free XRAM doesn't hold that.
 - **Sharing.** FLAC's DSP decoder uses D:0A00–2A5F, so it refuses frames while direct output
   runs, and dr_flac decodes them on the ARM. AAC's overlay replaces the job program; the next MP3
   job reloads it and restarts the synthesis state.
+- **Rejected commands.** About one transfer command in 30,000–48,000 came back with the ID
+  still in word 0 and the flag already clear, in 3-minute plays (`last=32:0020` in `fw89
+  dsp-info`): the DSP hadn't dispatched it yet, and our interrupt request still would. Why the
+  flag cleared first is not found. The driver ([manager.c](../platform/dsp/manager.c)) then waits
+  for the real reply (`late=`) instead of sending anything over the pending command. A command
+  still refused is sent again, a write only if the DSP's words don't hold it yet and the job
+  word only if the job isn't armed (`retries=`). A granule refused even then goes to the ARM
+  path alone, and the next one goes to the DSP again; before, one refusal turned DSP MP3 off
+  until the DSP restarted.
 - **Late answers.** The worker answers from the idle loop, so heavy stock DSP work can delay an
   answer past the next block request. The stock player never writes the buffer while flag 8 is
   still set: such a request is left unanswered ([dsp-audio-el71.md](hw/dsp-audio-el71.md) fact
@@ -173,10 +188,11 @@ block copies** (D108).
 | D:D380–D55F | 480 staging words (shared), as for FLAC |
 | D:D560–D563 | direct output's request, frame count, answer and gain (shared 0x560–0x563) |
 
-The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) facts 25–36. A traffic channel writes
+The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) facts 25–38. A traffic channel writes
 parts of D:0A00–2A5F and D:30E3–3AC9 (fact 26): the driver stands aside while one is claimed and
 reloads tables and state after the XRAM epoch changes. The packet mode's staging claim is
-honoured as for FLAC (fact 28).
+honoured as for FLAC (fact 28); it also covers the packet mode's writes into D:33FB–35EA,
+D:70B1–70CC and D:722E–737F (fact 38).
 
 [gen.py](../dsp/mp3/gen.py) assembles the worker, the job program and the hook and writes
 [dsp_mp3_code.h](../platform/dsp/dsp_mp3_code.h) and the C model's

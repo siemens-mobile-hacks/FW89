@@ -3708,8 +3708,14 @@ than pvmp3 and was never automatic.
 - While a packet channel holds the staging words (GPRS) or a traffic channel the XRAM, the
   playing track moves to the ARM path by the same seek, and the stream goes on with PCM blocks
   once the FIFO has played out. The C model on the ARM would be seamless but takes 14 ms per
-  stereo granule in the EL71 emulator, more than real time at 44.1 kHz; staging through MIDI's
-  words instead corrupted the output during a PDCH.
+  stereo granule in the EL71 emulator, more than real time at 44.1 kHz. Staying direct isn't
+  possible: the packet mode writes into the job and the FIFO ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)
+  fact 38), so staging through MIDI's words or through free shared words corrupted the output
+  during a PDCH, and the free XRAM can't hold those ranges elsewhere.
+- A transfer refused with its ID still in word 0 (the flag cleared before the DSP dispatched it)
+  waits for the DSP's real reply; one refused otherwise is sent again (a write only if not done,
+  the job word only if the job isn't armed). A granule refused even then goes to the ARM alone:
+  DSP MP3 stays on (once in about 30,000–48,000 commands in 3-minute plays).
 - When a readback job can't run (traffic channel, packet channel, error), a bit-exact C model
   synthesizes the rest of that frame on the ARM. A frame that starts while the DSP can't take
   jobs (the driver is asked first), and the 16 after it, go through Helix's own synthesis; each switch restarts the synthesis state (a short
