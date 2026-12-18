@@ -264,6 +264,9 @@ int main(void) {
 	                               0xff, 0xff, 0xec, 0, 0, 0, 0x1c, 0, 0, 0, 0x1c, 0, 0, 0, 0x1c, 0xb1};
 	check("motorola keys, samsung api", scan("mt", moto, sizeof(moto), "com/samsung/util/AudioClip",
 	      false), JAVA_KEYSCAN_MOTOROLA_KEYS | JAVA_KEYSCAN_SAMSUNG_API);
+	/* lookupswitch with 0x20000000 pairs: 8 * npairs wraps to 0 in 32 bits. */
+	static const uint8_t huge[] = {0xab, 0, 0, 0, 0, 0, 0, 0x1c, 0x20, 0, 0, 0, 0xb1, 0, 0, 0};
+	check("lookupswitch pair count past the code", scan("lh", huge, sizeof(huge), NULL, true), 0);
 	static const uint8_t ret[] = {0xb1};
 	check("a vendor name inside another word", scan("in", ret, sizeof(ret), "xcom/siemens/mp/Q",
 	      true), 0);

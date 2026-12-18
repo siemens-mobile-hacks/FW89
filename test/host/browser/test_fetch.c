@@ -312,6 +312,62 @@ static void test_cancel(void) {
 	server_stop();
 }
 
+static uint32_t ms_now(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+
+/* Cancel and drop while the connection isn't made yet: a listener with a backlog of 0 whose one
+   queued connection fills it, so that Linux drops the next SYNs. */
+static void test_cancel_connecting(void) {
+	struct sockaddr_in sa = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+	socklen_t sl = sizeof(sa);
+	int lfd = socket(AF_INET, SOCK_STREAM, 0), queued = socket(AF_INET, SOCK_STREAM, 0), err;
+	struct fetch_progress p;
+	struct url u;
+	uint32_t t0;
+	fetch *f;
+
+	CHECK(lfd >= 0 && queued >= 0 && bind(lfd, (struct sockaddr *)&sa, sizeof(sa)) == 0 &&
+	      listen(lfd, 0) == 0 && getsockname(lfd, (struct sockaddr *)&sa, &sl) == 0 &&
+	      connect(queued, (struct sockaddr *)&sa, sizeof(sa)) == 0);
+	CHECK(url_parse(&u, "http://127.0.0.1/") == 0);
+	snprintf(u.port, sizeof(u.port), "%u", ntohs(sa.sin_port));
+
+	f = fetch_start(&u, 0, &err);
+	CHECK(f != NULL);
+	usleep(300000);
+	fetch_get(f, &p);
+	CHECK(p.state == FETCH_CONNECTING && !p.finished);
+	t0 = ms_now();
+	fetch_cancel(f);
+	CHECK(fetch_finish(f, &res) == -ECANCELED);
+	CHECK(ms_now() - t0 < 600);
+
+	/* Dropped: no wait at all; the thread ends within a poll and frees it (ASan's leak check). */
+	f = fetch_start(&u, 0, &err);
+	CHECK(f != NULL);
+	usleep(100000);
+	t0 = ms_now();
+	fetch_drop(f);
+	CHECK(ms_now() - t0 < 50);
+	usleep(600000);
+
+	/* Dropped after it ended: joined and freed at once. */
+	f = fetch_start(&u, 0, &err);
+	CHECK(f != NULL);
+	fetch_cancel(f);
+	do {
+		usleep(10000);
+		fetch_get(f, &p);
+	} while (!p.finished);
+	fetch_drop(f);
+	close(queued);
+	close(lfd);
+}
+
 /* GETs the URL on a thread and waits for the answer: fetch_finish's value, res holds it. */
 static int get_url(const char *text) {
 	struct url u;
@@ -683,6 +739,32 @@ static void test_https_waits(void) {
 	py_stop();
 }
 
+/* The longest certificate text a server can cause: the flags' lines are cut to fit, and the
+   text still ends with its bracket. */
+static void test_tls_long_text(void) {
+	static const char head[] = "untrusted certificate (";
+	unsigned port = py_start(TLS_FIXTURES "/worst.pem", TLS_FIXTURES "/worst.key", "--weak");
+	struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port),
+	                        .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	fw89_tls *t = fw89_tls_new("127.0.0.1");
+	char text[512];
+	size_t n;
+	int r;
+
+	CHECK(fd >= 0 && t && connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0);
+	while ((r = fw89_tls_open(t, fd)) == -EAGAIN)
+		;
+	CHECK(r == -EPROTO && fw89_tls_error(t) == FW89_TLS_ERR_UNTRUSTED);
+	fw89_tls_error_text(t, text, sizeof(text));
+	n = strlen(text);
+	CHECK(!strncmp(text, head, sizeof(head) - 1) && strstr(text, "has expired"));
+	CHECK(n > 100 && n <= sizeof(head) - 1 + 199 + 1 && text[n - 1] == ')');
+	fw89_tls_close(t);
+	close(fd);
+	py_stop();
+}
+
 /* The SDK's calls alone: a refused certificate leaves the error readable before the close, and
    the text names the flags. */
 /* The SDK's calls alone, without a socket. */
@@ -715,10 +797,12 @@ int main(void) {
 	test_answers();
 	test_errors();
 	test_cancel();
+	test_cancel_connecting();
 	test_httpd();
 	test_httpd_tls();
 	test_https();
 	test_https_waits();
+	test_tls_long_text();
 	test_tls_api();
 	if (failures) {
 		fprintf(stderr, "test_fetch: %d failure(s)\n", failures);

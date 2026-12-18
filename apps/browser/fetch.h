@@ -61,6 +61,9 @@ fetch *fetch_start(const struct url *u, int prio, int *err);
 void fetch_get(fetch *f, struct fetch_progress *out);
 /* Asks the thread to stop at its next socket call. */
 void fetch_cancel(fetch *f);
+/* Cancels f and lets it go without waiting: its answer is dropped, and the thread frees f when
+   it ends (a name being resolved can't be stopped). f is gone after the call. */
+void fetch_drop(fetch *f);
 /* Waits for the thread to end and frees f. Returns res->err (0 on success, -ECANCELED, or the
    errno negated); res gets the answer (res->body is the caller's to free). */
 int fetch_finish(fetch *f, struct fetch_result *res);
