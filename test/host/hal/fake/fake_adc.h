@@ -7,3 +7,5 @@
 
 void fake_adc_ready(bool ready);    /* ADC_STAT's READY */
 void fake_adc_data(uint32_t value); /* ADC_DATA(0) */
+/* Accesses outside the ADC's registers, which the file doesn't model. */
+unsigned int fake_adc_strays(void);

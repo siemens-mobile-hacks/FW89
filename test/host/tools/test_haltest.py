@@ -42,9 +42,10 @@ TRACE = '''[    0.100000] [GPIO] WRITE[4] F4300118: 00000D00 (PC A0080200)
 '''
 
 
-def verdict(log, trace=TRACE, expect_fail=None):
+def verdict(log, trace=TRACE, expect_fail=None, allow_skip=('stm: two',), board='el71',
+            card=False):
     with contextlib.redirect_stdout(io.StringIO()):
-        return haltest.check('el71', log, trace, expect_fail)
+        return haltest.check(board, log, trace, expect_fail, allow_skip, card)
 
 
 class Verdict(unittest.TestCase):
@@ -52,6 +53,27 @@ class Verdict(unittest.TestCase):
         failures, summary = verdict(PASSING)
         self.assertEqual(failures, [])
         self.assertEqual(summary, '3 tests, 0 failed, 1 skipped')
+
+    def test_unexpected_skip_fails(self):
+        failures, summary = verdict(PASSING, allow_skip=None)
+        self.assertEqual(failures, ['skipped 2 - stm: two # SKIP not on this board'])
+        self.assertEqual(summary, '3 tests, 0 failed, 1 skipped')
+
+    def test_allowed_skips_per_board(self):
+        log = PASSING.replace('stm: two # SKIP not on this board',
+                              'dif: GRAM read-back # SKIP no read')
+        self.assertEqual(verdict(log, allow_skip=None, board='s75')[0], [])
+        self.assertEqual(verdict(log, allow_skip=None, board='el71')[0],
+                         ['skipped 2 - dif: GRAM read-back # SKIP no read'])
+        log = PASSING.replace('stm: two # SKIP not on this board', 'cfi: cfi write tests # SKIP '
+                              'the first data block is not blank')
+        self.assertEqual(len(verdict(log, allow_skip=None, board='s68')[0]), 1)
+
+    def test_card_skip_fails_with_a_card(self):
+        log = PASSING.replace('stm: two # SKIP not on this board', 'mmci: SD card # SKIP no card')
+        self.assertEqual(verdict(log, allow_skip=None)[0], [])
+        self.assertEqual(verdict(log, allow_skip=None, card=True)[0],
+                         ['skipped 2 - mmci: SD card # SKIP no card'])
 
     def test_failed_test_is_named(self):
         failures, _ = verdict(FAILING)

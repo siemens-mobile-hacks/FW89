@@ -19,7 +19,7 @@ reach, resolves each one with the compiler's own search path (-iquote, -I, -isys
                outside the UI; the TLS client asks the RTC whether the clock was set), Mbed
                TLS's and lodepng's headers (the TLS client, fw89_inflate)
   ui           as services, plus ui/ and sdk/ (ui/ implements the SDK's UI calls)
-  apps         sdk/include/ and the app's own directory apps/<app>/
+  apps         sdk/include/fw89/ and the app's own directory apps/<app>/
 
 Headers outside ROOT (the export's POSIX headers, GCC's) are always allowed. NuttX's POSIX
 headers include <nuttx/...> themselves, so include paths alone can't keep NuttX out
@@ -42,7 +42,7 @@ ALLOWED = {
     'sdk': ['lib/', 'services/', 'platform/include/', 'sdk/', 'third_party/mbedtls/include/',
             'third_party/lodepng/'],
     'ui': ['lib/', 'services/', 'platform/include/', 'third_party/', 'ui/', 'sdk/'],
-    'apps': ['sdk/include/'],
+    'apps': ['sdk/include/fw89/'],
 }
 NEVER = ['hal/', 'os/', 'third_party/bsp/']
 

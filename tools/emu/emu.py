@@ -156,6 +156,11 @@ def board_file(device, d):
 def rundir(name):
     if not NAME_RE.match(name):
         raise EmuError(f'bad instance name {name!r}')
+    # serial-in.sock is the longest socket name in the directory; AF_UNIX takes 107 bytes.
+    longest = RUN / name / 'serial-in.sock'
+    if len(os.fsencode(longest)) > 107:
+        raise EmuError(f'instance name {name!r} too long: {longest} is over the 107 bytes of a '
+                       'socket path')
     return RUN / name
 
 
