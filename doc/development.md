@@ -710,6 +710,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0007-rename-no-replace.patch` | `fs/vfs/fs_rename.c`: a mount point's `rename()` no longer removes a taken target before the file system's rename, which refuses it (`EEXIST`, `EISDIR`, `ENOTDIR`); a directory is still never moved into its own subdirectory. `fs/fat`: a new name that finds the old entry itself (another case of the same name) renames it | the phones' firmware refuses a taken name and Files asks for another one (doc/decisions.md D28, amended 2026-12-11); the removal also lost a file renamed to another case of its own name, on sieffs and FAT |
 | `0008-stack-overflow-report.patch` | `sched/sched/nxsched_checkstackoverflow.c`: a stack whose bottom `CONFIG_STACKCHECK_MARGIN` bytes were touched calls `up_stack_overflow()` (declared in `include/nuttx/arch.h`) instead of `DEBUGASSERT`; `STACKCHECK_MARGIN` may be set with `STACK_COLORATION` alone | release builds check too, and the panic names the thread (doc/decisions.md D83); `DEBUGASSERT` is compiled out of release builds, and an overflow of the UI thread silently corrupted powerd's stack |
 | `0009-fat-extents-pin.patch` | FAT `FIOC_FATEXTENTS` returns an open file’s physical sector runs and pins its clusters against writes and truncation | RAM-boot paging reads `fw89.img` directly from sectors so the pager can run even while another thread owns the FAT lock ([D89](decisions.md)) |
+| `0012-cond-timeout-waiters.patch` | `libs/libc/pthread`: a timed-out `pthread_cond_clockwait()` takes itself off the condition's waiter count, or consumes the post a signaller already sent it | the count only grew, so each broadcast posted once for every waiter that had ever timed out, and later waits on that condition returned at once: the video engine's 20 ms wait ran about 2,000 times a second, 10–27 % of the ARM's time while a video plays ([video.md](video.md#benchmark-set-2026-12-17)) |
 
 In the debug console, `fw89 paging` reports the mode, page and frame counts, heap bytes returned,
 soft faults, card fills, evictions, retries, total and maximum fill time in microseconds and
@@ -1174,7 +1175,9 @@ link's bytes. Lines of different threads can be cut into each other as on the se
 
 The lines go to a 16 KiB RAM ring first (`os/nuttx/boards/pmb887x/src/fw89_logs.c`); a thread at
 priority 60 appends them every 30 s when there are any, at once at 4 KiB, and at switch-off or
-restart (powerd). Lines from before `/data` mounts wait in the ring. If the ring overflows (16 KiB
+restart (powerd). While a video plays (`platform_log_quiet()`, held by the video engine with its
+CPU level) it appends only once 12 KiB wait: programming the NOR took 3–4% of the ARM during
+playback in the emulator (doc/video.md, Benchmark set). Lines from before `/data` mounts wait in the ring. If the ring overflows (16 KiB
 faster than the thread can write, or `/data` not writable) the file gets `[logs: N bytes lost]`.
 `fw89 logs flush` writes the ring now (`logs: flush 0`).
 

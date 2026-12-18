@@ -74,4 +74,42 @@ if(FW89_ARM_GCC AND FW89_QEMU_ARM)
 		VERBATIM)
 	add_custom_target(video_arm_blocks ALL DEPENDS "${_blocks}")
 	add_test(NAME video.arm_blocks COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_blocks}")
+
+	set(_xvid "${CMAKE_CURRENT_BINARY_DIR}/test_xvid_idct.elf")
+	set(_sources "${FW89_ROOT}/test/arm/video/test_xvid_idct.c"
+		"${_ff}/src/libavcodec/xvididct.c" "${_ff}/src/libavcodec/arm/xvididct_armv5te.S")
+	add_custom_command(OUTPUT "${_xvid}"
+		COMMAND "${FW89_ARM_GCC}" -mcpu=arm926ej-s -marm -Os -std=gnu17 --specs=rdimon.specs
+			-Wl,-Ttext-segment=0x100000 "-I${_ff}/src" "-I${_ff}/gen-arm"
+			-DHAVE_AV_CONFIG_H -DFW89_LAVC_8BIT=1 ${_sources} -o "${_xvid}"
+		DEPENDS ${_sources} "${_ff}/gen-arm/config.h" "${_ff}/src/libavcodec/xvididct.h"
+		VERBATIM)
+	add_custom_target(video_arm_xvid_idct ALL DEPENDS "${_xvid}")
+	add_test(NAME video.arm_xvid_idct COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_xvid}")
+
+	set(_hpel "${CMAKE_CURRENT_BINARY_DIR}/test_hpel_avg.elf")
+	set(_sources "${FW89_ROOT}/test/arm/video/test_hpel_avg.c"
+		"${_ff}/src/libavcodec/hpeldsp.c" "${_ff}/src/libavcodec/arm/hpeldsp_init_arm.c"
+		"${_ff}/src/libavcodec/arm/hpeldsp_arm.S" "${_ff}/src/libavcodec/arm/hpeldsp_armv5te.S")
+	add_custom_command(OUTPUT "${_hpel}"
+		COMMAND "${FW89_ARM_GCC}" -mcpu=arm926ej-s -marm -Os -std=gnu17 --specs=rdimon.specs
+			-Wl,-Ttext-segment=0x100000 "-I${_ff}/src" "-I${_ff}/gen-arm"
+			-DHAVE_AV_CONFIG_H -DFW89_LAVC_8BIT=1 ${_sources} -o "${_hpel}"
+		DEPENDS ${_sources} "${_ff}/gen-arm/config.h" "${_ff}/src/libavcodec/hpeldsp.h"
+		VERBATIM)
+	add_custom_target(video_arm_hpel_avg ALL DEPENDS "${_hpel}")
+	add_test(NAME video.arm_hpel_avg COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_hpel}")
+
+	set(_vscale "${CMAKE_CURRENT_BINARY_DIR}/test_vscale.elf")
+	set(_video "${FW89_ROOT}/services/video/src")
+	set(_sources "${FW89_ROOT}/test/arm/video/test_vscale.c" "${_video}/scale.c"
+		"${_video}/scale_armv5te.S")
+	add_custom_command(OUTPUT "${_vscale}"
+		COMMAND "${FW89_ARM_GCC}" -mcpu=arm926ej-s -marm -O2 -std=gnu17 --specs=rdimon.specs
+			-Wl,-Ttext-segment=0x100000 "-I${_video}" -DFW89_VSCALE_ARM=1 ${_sources}
+			-o "${_vscale}"
+		DEPENDS ${_sources} "${_video}/scale.h"
+		VERBATIM)
+	add_custom_target(video_arm_vscale ALL DEPENDS "${_vscale}")
+	add_test(NAME video.arm_vscale COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_vscale}")
 endif()

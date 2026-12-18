@@ -1776,6 +1776,216 @@ comparisons with memory timing did not justify shipping the changes.
    SDRAM-resident code competes with the decoder heap and needs a measured
    advantage on the target.
 
+### Benchmark set, 2026-12-17
+
+The owner's rule for this round: the emulator's ARM runs two to three times
+faster than the phone's, so frame rates measured in it are optimistic by that
+much. A clip that plays at 25 fps with the CPU 60% busy in the emulator is
+already overloaded on the phone. Changes are judged by **ARM busy time** for the
+same work (`fw89 cpu-info`, the phone's clock), PC-sample profiles and ARM926
+instruction counts, and frame rates only where nothing else is possible.
+
+`test/emu/video_bench.py --board el71 [--profile] [--full] [--clips A,B]` makes
+eight ten-second clips with the host's FFmpeg from synthetic sources only (a moving
+crop of `testsrc2` with temporal noise, sine tones), cached in
+`build/video-bench/clips`. They cover what [What to expect](#speed) recommends
+and the common heavier files: MPEG-4 Part 2 QVGA 25 fps with stereo AAC (MP4), with
+stereo MP3 (Xvid-tagged AVI), with two B-frames, H.263 QCIF 15 fps in 3GP, H.264
+Baseline and Main (two B-frames, CABAC) at QVGA 25 fps, Motion JPEG 160 × 120
+with PCM and Microsoft Video 1 320 × 180. `--list` prints each recipe. The tool
+boots the debug image with `PMB887X_MEMORY_TIMING=1`, the EL71 headset and the
+radio on, plays each clip to its end and prints the engine's summary, the busy
+time over the play and the `gfx-stats` stage averages. Build the image with the
+fullflash variable set, otherwise it has no DSP stream and plays no sound, which
+leaves audiod out of the profile.
+
+**Profiles.** `--profile` stops the VM through the QEMU monitor every 3 ms of
+host time, reads R15 and continues. While the VM runs, QEMU stores the PC
+only at TB exits and indirect branches, so a running read charges a leaf reached
+by `bl` to its caller: the earlier sampler (above) never once landed in the AAC
+decoder. A stopped VM is at a TB boundary with the exact PC and the phone's clock
+stopped. `--json` keeps each PC for `addr2line`.
+
+**Spurious wakeups (NuttX patch 0012).** The first profiles put 5–12% of the
+samples in the engine's own loop: `receive` (where `present` and its wait for the
+presentation time are inlined), `demux`, `audio_poll`, `clock_now` and the clock
+and semaphore system calls. A counter in `wait_ms` found 21,359 waits in ten
+seconds of MS Video 1, 21,021 of them shorter than a millisecond: the 20 ms wait
+ran about 85 times a frame. In NuttX 13.1.1, `pthread_cond_clockwait` raises the
+condition's waiter count and a timeout never lowers it. Each later broadcast
+(the UI's return of a lent picture, 25 a second) then posts once for every wait
+that ever timed out, and the surplus posts make the next waits return at once.
+The patch takes a timed-out waiter off the count, or consumes the post a
+signaller already sent it. The same clip then made 579 waits. audiod's player and
+DSP output and telephony also use timed waits on conditions others broadcast.
+
+| Clip, EL71, ARM busy ms over the 10 s play | main | patch 0012 |
+|---|---:|---:|
+| MPEG-4 QVGA + AAC | 9,079 | 7,924 |
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 9,393 | 8,504 |
+| MPEG-4 QVGA, two B-frames + MP3 | 6,840 | 6,224 |
+| H.263 QCIF 15 fps + AAC | 7,288 | 5,609 |
+| H.264 Baseline QVGA + AAC | 8,576 | 8,450 |
+| H.264 Main QVGA + AAC | 8,613 | 8,501 |
+| Motion JPEG 160 × 120 + PCM | 7,444 | 5,441 |
+| Microsoft Video 1 320 × 180 + AAC | 7,403 | 5,601 |
+
+Displayed pictures did not change by more than a few. The H.264 clips stay
+overloaded and decode for most of the time saved.
+
+**Microsoft Video 1 in place.** FFmpeg's decoder keeps one picture and updates
+only the changed blocks (`ff_reget_buffer`). The engine's reference to the
+shown picture (`v->last`, kept for a redraw while paused) made every packet copy
+the whole picture first: `memcpy` was 10.2% of the samples. The engine now drops
+that reference before sending a Microsoft Video 1 packet and takes it again when
+the picture is presented. In the view, 5,601 → 5,137 busy ms and `memcpy` 1.4%.
+In full screen (`--full`, the codec's intended use) the clip takes 4,394 ms, of
+which `vscale_rgb555`, the RGB555 to RGB565 turn, is 8.5% of the samples.
+
+**Xvid AVI with B-frames.** The same MPEG-4 with two B-frames showed 229 pictures
+from MP4 and 117 from AVI. The AVI demuxer gives B-frame packets their DTS as
+presentation time and leaves I and P packets without one. The engine paired only
+the pictures without a time with the packets' DTS. When the first late picture
+switched B-frames off, a P picture took a B packet's DTS and the offset froze at
+three frames, not one. With B-frames back, each P picture then fell 80–120 ms
+behind the B pictures before it, which switched B-frames off again: lag went
+0 → 1 → 0 about three times a second for the whole clip. Now, if the first packet after
+a start or seek has no time, every packet's DTS joins the calibration and every picture
+takes the offset. Once a packet with a time shows the stream mixes the two (MPEG-4 with
+B-frames), the first pair's offset holds: later pairs grow when B-frames are skipped,
+and shrink after the DTS gap libxvid's packed B-frames leave behind the key (0, 4, 5, …;
+the host test `avi-xvid-mp3` then showed its flashes 120 ms late). Streams with no
+times at all (H.264 in AVI) calibrate as before. The clip shows 229 pictures (ARM 86%
+busy, like the MP4's).
+
+**Xvid IDCT on ARMv5TE (FFmpeg patch 0016).** MPEG-4 from Xvid, or any stream with the
+`XVID` tag (most AVIs), switches FFmpeg to the Xvid IDCT so that the picture does not drift
+from the encoder's. It was C: `ff_xvid_idct`, its `idct_row` and the C clamped put and add
+took 16.7% of the samples on the Xvid AVI, against about 5% for the ARMv5TE simple IDCT on
+the same video from MP4. `arm/xvididct_armv5te.S` does the rows with SMULxy on halfword pairs
+and the columns with SMULWx, writing the pixels straight from the column pass. A
+DC row and rows 4–7 left empty are skipped. Every result is the C code's, including its
+32-bit wraparound, its 16-bit row stores and a DC row it leaves as it is
+(`test/arm/video/test_xvid_idct.c`, 600,000 blocks from the full int16 range to DC alone,
+put and add; `video.arm_xvid_idct` in the host tests). On qemu-arm, typical coded blocks take
+824 instructions instead of 1,475 for the C (FFmpeg's ARMv5TE simple IDCT: 1,107). On the
+Xvid AVI with MP3 the IDCT is 4.9% of the samples and the ARM is busy 7,330 ms instead
+of 8,504.
+
+**With the DSP MP3 branch (fw89-cx75-helix, D108), not merged.** Merged into a scratch tree
+on top of this work, MP3 soundtracks go to `mp3-dsp`. Three plays of each clip, EL71, busy ms
+over 10 s:
+
+| Clip | this work | with fw89-cx75-helix |
+|---|---|---|
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 7,581, 7,603, 7,580 | 7,824, 7,917, 7,833 |
+| MPEG-4 QVGA, two B-frames (AVI) + MP3 | 7,211, 7,952, 8,012 | 7,354, 7,427, 7,369 |
+
+So with a 25 fps QVGA picture the DSP MP3 frees little or no ARM time: +270 ms on one
+clip, −340 ms (noisy) on the other. In the profiles, the MP3 decode on the ARM falls
+from 7.7–9.5% of the samples to 1.3–1.4%, but the DSP traffic (`hal_dsp_shared_write`,
+`hal_dsp_shared_read`, `dsp_irq`) rises from 5% to 10–15%. On the Xvid AVI, `fw89 dsp-info`
+after a play counts 716 granules on the DSP and 52 (7%) back on the ARM
+(`mp3 … fallback=52`). Those go through the bit-exact C model of the DSP's synthesis
+(`mp3_synth.c`: `mac`, `imdct`, `polyphase`), 9.1% of the samples, more than Helix took
+on the ARM for all 766 granules. The B-frame AVI had no such samples. Why
+a granule falls back during video was not traced: that code belongs to the other branch.
+
+**S75.** The ARM stays busy at 94–98% on all MPEG-4 clips, so here the gains show as
+pictures. Main → this work, shown pictures (busy ms):
+
+| Clip, S75 | main | this work |
+|---|---|---|
+| MPEG-4 QVGA + AAC | 169 (10,038) | 168 (10,050) |
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 136 (9,741) | 203 (9,584) |
+| MPEG-4 QVGA, two B-frames (AVI) + MP3 | 106 of 128 decoded (7,784) | 183 of 183 (9,658) |
+| MPEG-4 QVGA, two B-frames (MP4) + AAC | 181 (9,940) | 177 (9,876) |
+| H.263 QCIF 15 fps + AAC | 149 (7,060) | 149 (6,989) |
+| H.264 Baseline / Main QVGA + AAC | 27 / 14 (8,542 / 8,356) | 29 / 14 (8,409 / 8,259) |
+| Motion JPEG 160 × 120 + PCM | 246 (8,172) | 247 (8,217) |
+| Microsoft Video 1 320 × 180 + AAC | 249 (7,682) | 249 (6,864) |
+
+Every S75 picture goes through LVGL: `render` takes 18–22 ms a picture, a third of
+the ARM at 16 pictures a second, against 3.8 ms for the panel transfer. The direct
+transfer (`yuv`) is off on the S75 until hardware step 6
+([S-display-path.md](spikes/S-display-path.md)).
+
+**The S75's direct transfer in the emulator.** Switched on, it first refused every picture
+with `gfx-yuv: layer`. `fw89 ui-state` during the play said `video/video+lowbattery`:
+the emulated S75 battery reads 10% ([emu gap](emu-gaps/2026-12-06-battery-adc-fixed.md)),
+and "Battery low" stays over every screen until a key closes it. The same dialog was in the
+screenshots of main's S75 orient and overlay failures. `video_test.py` now closes it after
+the boot, and with `--yuv` the S75 passes orient and overlay and takes the direct transfer
+for about four pictures in five (the rest while the OSD is up). The build mask still keeps
+it off on the phone. Busy ms, S75, this branch (as left: LVGL) → `gfx-proto yuv on`:
+
+| Clip, S75 | LVGL | direct (`yuv`) | shown, LVGL → direct |
+|---|---:|---:|---|
+| MPEG-4 QVGA + AAC | 9,572 | 8,440 | 237 → 238 |
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 8,470 | 7,461 | 242 → 245 |
+| MPEG-4 QVGA, two B-frames (AVI) + MP3 | 8,677 | 7,670 | 239 → 242 |
+| MPEG-4 QVGA, two B-frames (MP4) + AAC | 8,788 | 7,852 | 225 → 234 |
+| H.263 QCIF 15 fps + AAC | 5,461 | 4,694 | 149 → 149 |
+| H.264 Baseline / Main QVGA + AAC | 8,754 / 8,247 | 8,682 / 8,410 | 29 / 17 → 34 / 19 |
+| Motion JPEG 160 × 120 + PCM | 6,629 | 5,491 | 249 → 249 |
+| Microsoft Video 1 320 × 180 + AAC | 4,864 | 3,717 | 249 → 249 |
+
+**The scaler's 4:3 row in assembly.** `scale_armv5te.S` does `vscale_run_vuy`'s 320 → 240
+reduction from word loads: eight luma and four chroma pairs in, six VUY words out, 4.8
+instructions a pixel where the compiler made eight with seven byte loads. Per 320 × 240
+picture: 341,903 → 223,283 instructions (qemu-arm, `test_vscale bench aligned|unaligned`).
+In the memory-timing profile the scaler fell only from 6.1% to 5.4% of the samples (about
+12.8 → 11.3 cycles a pixel): its 172 KB of output a picture, written past the cache
+(the ARM926 doesn't allocate on a write), costs more than the loads saved. On the phone
+the gain lies between those two figures.
+
+**MPEG-4 B-frame averaging in assembly (FFmpeg patch 0017).** `hpeldsp_armv5te.S` gives
+`avg_pixels_tab[0..1][0..2]` (whole, x2 and y2 half-pel; 16 wide as two 8-wide calls) for
+ARMv5TE: aligned word loads shifted into place, one loop per source alignment, four
+instructions per `rnd_avg32`. Per 16 × 16 average: 1,995 → 920 instructions. On the B-frame
+clips the averages fell from 5.7% to 2.5–3.3% of the samples; xy2 (0.3%) stays in C.
+
+| Clip, EL71, ARM busy ms | before the assembly | log hold + scaler + averages |
+|---|---:|---:|
+| MPEG-4 QVGA + AAC | 8,261 | 7,764 |
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 6,962 | 6,434 |
+| MPEG-4 QVGA, two B-frames (AVI) + MP3 | 7,477 | 6,997 |
+| MPEG-4 QVGA, two B-frames (MP4) + AAC | 7,314 | 6,897 |
+| H.264 Baseline / Main QVGA + AAC | 8,485 / 8,406 | 8,268 / 8,100 |
+| Motion JPEG 160 × 120 + PCM | 5,526 | 5,441 |
+| Microsoft Video 1 320 × 180 + AAC | 4,583 | 4,506 |
+
+H.263 QCIF (neither path) read 4,889 → 5,210 in this run: within the run-to-run spread
+under the host's load. Pictures shown did not change.
+
+**Left for later:** H.264. Its time is spread: CAVLC or CABAC entropy decoding 10–12%
+(branches, no data parallelism), `mc_part_420_complex` 4–7%, `hl_decode_mb_complex` 4%, the
+three qpel lowpass filters 1–1.6% each, chroma MC 1.2–1.5%. No single routine would give
+what the IDCT or the averages did; the qpel filters are the next candidates. The S75's LVGL
+picture path, until the direct transfer is cleared on the phone.
+
+**No flash writes during playback.** `hal_cfi_put` and `cfi_get` were 3–4% of the samples in
+every build. A gdb breakpoint on `hal_cfi_put` during a play (the monitor's `gdbserver`, then
+`bt`) showed one writer, the system log: `fw89_logs.c` appends the console's lines to
+`/data/logs/dmesg.log` (sieffs on the NOR) every 30 s or per 4 KiB. The video engine now holds
+it while it plays (`platform_log_quiet()`, with its CPU level): the writer then appends only before
+its 16 KiB ring would overwrite lines. Both clips profiled had no flash samples left; MPEG-4 + AAC
+8,261 → 7,988 busy ms.
+
+**The DSP for video: not worth it (analysis only).** Each word the ARM moves through the
+DSP's shared memory is a 16-bit uncached access. Sending 44.1 kHz stereo PCM (88,200 words/s)
+shows as 3% of the samples here, about 0.34 µs of ARM time per word. An 8 × 8 IDCT on the
+DSP needs its 64 coefficients there and 64 results back: 128 words, about 44 µs of ARM
+time, and the decoder waits for the result before motion compensation can use it. The
+ARMv5TE IDCT computes the block in about 824 instructions, roughly 10 µs. Colour
+conversion is worse still: 0.75 words a pixel in and one or two out, against a few
+instructions a pixel on the ARM. Motion compensation reads whole reference pictures that
+are in SDRAM, not in the DSP's 8 K free words. There is also no room: the free P-RAM
+(P:1A5E–1FFF) already holds the FLAC, MP3 and interpolation kernels, and the free XRAM
+(D:0A00–2A5F) is lost to a traffic channel ([dsp-memory-map.md](hw/dsp-memory-map.md)
+facts 18, 26). The DSP pays only where little data goes in for a lot of arithmetic, which
+is audio. It is busy with the soundtrack anyway.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per

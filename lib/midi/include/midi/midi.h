@@ -89,7 +89,7 @@ int midi_from_note(unsigned int key, unsigned int ms, unsigned int volume, uint8
 
 /* --- The DSP synth's records ------------------------------------------------------------------ */
 
-#define MIDI_VOICES       64
+#define MIDI_VOICES       64 /* the most of any synth */
 #define MIDI_LANES        4
 #define MIDI_LANE_WORDS   64
 #define MIDI_FRAME_WORDS  (MIDI_LANES * MIDI_LANE_WORDS)
@@ -101,14 +101,30 @@ int midi_from_note(unsigned int key, unsigned int ms, unsigned int volume, uint8
 #define MIDI_ZONE_WORDS   7u
 #define MIDI_ALT_THRESHOLD 0x22u /* the DSP's answer after the wave download (fact 4) */
 
-/* The instrument table: 0x900 index words, then the zones. Only the ARM reads it. */
+/* The SGOLD 0602 synth (doc/hw/sgold-s66-dsp.md "Stock MIDI"): its own records and bank. */
+#define MIDI_VOICES_0602        40
+#define MIDI_LANE_EMPTY_0602    0xC4CCu
+#define MIDI_BANK_INDEX_0602    0x600u
+#define MIDI_ALT_THRESHOLD_0602 0x21u
+
+enum midi_bank_kind {
+	MIDI_BANK_0801 = 0, /* SGOLD2 (EL71, S75, S68) */
+	MIDI_BANK_0602 = 1, /* SGOLD (S65, S66) */
+};
+
+/* The instrument table: the index words, then the zones. Only the ARM reads it. */
 struct midi_bank {
 	const uint16_t *table;
 	size_t words;
+	uint8_t kind; /* enum midi_bank_kind: which synth takes the records */
 };
+
+/* The lane word for "nothing in this slot" of the bank's synth. */
+uint16_t midi_lane_empty(const struct midi_bank *bank);
 
 struct midi_voice {
 	uint8_t ch, key, vel;
+	uint8_t play; /* the key the synth plays: a drum zone's own */
 	bool on;   /* keyed on, no key-off sent */
 	bool used; /* has been keyed on since the reset */
 	bool drum;
@@ -125,10 +141,16 @@ struct midi_channel {
 	bool drum, sustain;
 };
 
+/* Beeps and tones over a song (midi_synth_tone): a channel of their own after the file's 16,
+ * the Ocarina program (GM 80, a near-sine). */
+#define MIDI_TONE_CHANNEL 16
+#define MIDI_TONE_PROGRAM 79
+
 struct midi_synth {
 	struct midi_bank bank;
 	struct midi_voice voices[MIDI_VOICES];
-	struct midi_channel channels[16];
+	struct midi_channel channels[MIDI_TONE_CHANNEL + 1];
+	uint8_t tone_key; /* the tone channel's sounding key, 0xFF for none */
 	uint8_t master; /* 0-127, scales every level (Java's VolumeControl) */
 	uint32_t clock;
 	bool silent; /* events change the state but queue nothing (seeking) */
@@ -145,20 +167,33 @@ void midi_synth_event(struct midi_synth *s, const struct midi_event *ev);
 void midi_synth_set_master(struct midi_synth *s, uint8_t master);
 /* Key-offs for every sounding voice. */
 void midi_synth_notes_off(struct midi_synth *s);
+/* The tone channel's note nearest freq Hz (the key, then a bend within the semitone) at velocity
+ * 1-127, replacing the one that sounds; freq or velocity 0 only ends it. */
+void midi_synth_tone(struct midi_synth *s, unsigned int freq, uint8_t velocity);
 bool midi_synth_pending(const struct midi_synth *s);
 /* One slot's lane from the queue: whole records up to 64 words, the first word of the last
- * sub-command marked with bit 15; MIDI_LANE_EMPTY when nothing is queued. Unused words are 0. */
+ * sub-command marked with bit 15; midi_lane_empty() when nothing is queued. Unused words are 0. */
 void midi_synth_lane(struct midi_synth *s, uint16_t lane[MIDI_LANE_WORDS]);
 /* The voices-off frame the stock sends five times before it stops (fact 17). */
 void midi_voices_off_frame(uint16_t frame[MIDI_FRAME_WORDS]);
 
 /* --- Player: a file through the synth, frame by frame -------------------------------------- */
 
+struct midi_tone {
+	uint16_t freq; /* Hz, 0: a rest */
+	uint16_t ms;
+};
+
+#define MIDI_TONE_PARTS 4
+
 struct midi_player {
 	struct midi_file file;
 	struct midi_synth synth;
 	struct midi_event ev;
 	bool have_ev, file_done;
+	struct midi_tone tones[MIDI_TONE_PARTS]; /* midi_player_tones' parts */
+	uint8_t tone_n, tone_next, tone_velocity;
+	int64_t tone_end; /* the slot the current part ends at */
 	int64_t slot;    /* slots rendered */
 	int64_t origin;  /* the slot of the file's time 0 */
 	uint64_t end_us;  /* the last event's time */
@@ -170,11 +205,15 @@ struct midi_player {
 int midi_player_open(struct midi_player *p, const uint8_t *data, size_t len,
         const struct midi_bank *bank);
 /* The next 4 slots. Returns false once the file has played and the queue is empty (the frame is
- * then all MIDI_LANE_EMPTY); with loops left the file starts again instead. */
+ * then all midi_lane_empty()); with loops left the file starts again instead. */
 bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]);
 /* Restarts at ms: the controllers and programs up to there apply, notes held over it don't. */
 void midi_player_seek(struct midi_player *p, uint32_t ms);
 uint32_t midi_player_position_ms(const struct midi_player *p);
+/* Up to MIDI_TONE_PARTS parts on the tone channel from the next slot on, one after the other, in
+ * 5 ms steps; they replace the parts still to play. A beep or tone over the song. */
+void midi_player_tones(struct midi_player *p, const struct midi_tone *parts, unsigned int n,
+        uint8_t velocity);
 
 /* --- ARM synth: a file to mono PCM, for phones without FW89's DSP synth (pcm.c) ------------- */
 
