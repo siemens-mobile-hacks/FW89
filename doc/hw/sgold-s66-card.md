@@ -344,6 +344,15 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     other wait or clock-stable check lies between, and no clocks are sent
     besides 6104=02. FW89's power-on and CMD0 write the same registers in
     the same order.
+46. **R3 and the CRC flag.** The controller has no switch for the
+    response CRC check (S1D13719 6102, bits 5-3 reserved), so an R3, whose
+    CRC field is all ones, ends with 6106 bit 1 set: the owner's card
+    answered CMD1 with 6106=0022 and 6008=0060 (fifth log). `A1395B98`
+    reads the response whatever 6106 says (`A1395470` calls
+    `mmc_read_response`) and passes the 6106 & 0F result as a flag; the
+    init state machine `A11C2BBC` checks that flag in its CMD2, CMD3 and
+    CMD9 states but not in its CMD1 state (state 5), which looks only at
+    byte 0 (3F) and the OCR's ready bit.
 
 ## Owner hardware log
 
@@ -393,6 +402,16 @@ identification setting (fact 30), and nothing answered on SDCMD, as
 expected with no card. MMC_CD read high throughout, with the card supply
 off and on: the detect works as fact 43 reads it. So far no log has had
 a card in the slot with the block clocked.
+
+The fifth owner build (RAM boot, `041778b8`, card in, 460800 baud) had
+"controller up" read MMC_CD low (card in) with 6002=00FE; after power-on
+6004=0018 and the MMC_VCC probe read SDCMD high (supply up). CMD0 went out
+(6106=0020); CMD1 00FF8000 ended with 6008=0060 (command sent, response
+phase done) and 6106=0022, response CRC error: the card answered, with
+an R3 (fact 46). FW89 failed every 6106 error bit, also on an R3, and
+took it as no answer; the SD fallback's CMD8 and CMD55 then got no
+answer (6106=0024, Response Over), as an MMC card in that state gives.
+Detect, power, clock and command issue work.
 
 ## FW89 driver
 
@@ -470,7 +489,9 @@ and storaged mounts /card. Differences from the stock:
     CMD55/ACMD41 (an SD card in an adapter), with SDHC found by CCS.
   Identification runs at the stock's 390 kHz (field E); data runs at
   platform/sd's 12 MHz MMC limit, which is field 3 like the stock's 20 MHz.
-* A response error (6106 bits 0–3) is reported as -ETIMEDOUT (fact 24).
+* A response error (6106 bits 0–3) is reported as -ETIMEDOUT (fact 24),
+  except bit 1 (response CRC) on an R3 (CMD1, ACMD41), as the stock's
+  CMD1 state does (fact 46).
   A response counts as missing when 6008 has no response event (bit 5)
   once it has shown one since power-on; before that, when an R3 doesn't
   start with 3F, a short response doesn't start with its index, or a long

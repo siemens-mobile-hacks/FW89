@@ -527,8 +527,11 @@ int hal_mmci_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, uint
 	                    !rd(S1D_CARD_PINS, &raw.pins)))
 		ret = -EIO;
 	/* Any of 6106 bits 3-0 fails the command (A1395B98): on the S1D13719 data CRC, no response
-	   in 64 clocks, response CRC, time over (fact 44). All are reported as no response. */
-	if (ret == 0 && (raw.status & 0x0F))
+	   in 64 clocks, response CRC, time over (fact 44). All are reported as no response, except
+	   the response CRC of an R3, which has none: the owner's card answered CMD1 with 6106=0022
+	   and the stock's CMD1 state checks only the response (fact 46). */
+	uint16_t errors = type == HAL_MMCI_RESP_SHORT_NOCRC ? 0x0D : 0x0F;
+	if (ret == 0 && (raw.status & errors))
 		ret = -ETIMEDOUT;
 	if (ret == 0 && type != HAL_MMCI_RESP_NONE && response(long_response, bytes) < 0)
 		ret = -EIO;

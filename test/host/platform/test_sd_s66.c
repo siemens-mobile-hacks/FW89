@@ -429,12 +429,14 @@ static void start(uint16_t v) {
 	if (data && (br.reg[S1D_LEN_LO] != 0 || br.reg[S1D_LEN_HI] != 2))
 		card.bad_frames++;
 	br.reg[0x6008] |= 0x40;
+	/* As on the owner's S66 (fact 46): no answer is Response Over (bit 2); an R3, whose CRC
+	   field is all ones, always sets the response CRC error (bit 1). */
 	if (!card_command(index, arg)) {
-		br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x22;
+		br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x24;
 		return;
 	}
 	br.reg[0x6008] |= v & 0x30;
-	br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x20;
+	br.reg[S1D_STATUS] = br.hw_status ? 0 : index == 1 || index == 41 ? 0x22 : 0x20;
 	if (card.ext_csd) {
 		card.ext_csd = false;
 		memset(br.fifo, 0, 512);
