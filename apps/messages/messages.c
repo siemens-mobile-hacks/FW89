@@ -113,7 +113,17 @@ static bool number_done(fw89_screen *s, const char *text, const char **why) {
 	return true;
 }
 
+/* The text's limit in bytes (struct fw89_sms's text, siegsm's split); 240 Cyrillic letters
+   reach it before the parts' character count does, so then the count is in bytes. */
+#define BODY_BYTES (sizeof(((struct fw89_sms *)0)->text) - 1)
+
 static int body_count(const char *text, unsigned *used, unsigned *limit) {
+	size_t bytes = strlen(text);
+	if (bytes > BODY_BYTES) {
+		*used = (unsigned)bytes;
+		*limit = BODY_BYTES;
+		return -E2BIG;
+	}
 	int rc = fw89_sms_length(text, used, limit);
 	if (rc != -E2BIG)
 		return rc;
