@@ -20,6 +20,7 @@
 
 #include <fw89/app.h>
 #include <fw89/program.h>
+#include <fw89/system/store.h>
 #include <fw89/version.h>
 
 #include "module.h"
@@ -35,8 +36,9 @@
 #define STACK_DEFAULT 16384
 #define FILE_MAX      (4u << 20)
 #define PAGE          4096u
+#define APP_BIN       "/app/bin/"
 
-static void say(char *why, size_t len, const char *key, const char *name, long n,
+void module_say(char *why, size_t len, const char *key, const char *name, long n,
         const char *detail) {
 	char tmpl[160];
 	snprintf(tmpl, sizeof(tmpl), "%s", fw89_tr(key));
@@ -85,6 +87,7 @@ struct module {
 	uintptr_t entry;
 	uint32_t stack;
 	bool console;
+	const void *installed; /* from the apps area (store.c): code in flash, not ours to free */
 	/* A console program's task and its tracked blocks. */
 	int pid;
 	pthread_mutex_t lock;
@@ -217,10 +220,7 @@ static const struct {
 
 /* --- Loading ---------------------------------------------------------------------------------- */
 
-static int resolve(void *ctx, const char *name, const char *provider, struct elfload_symbol *out) {
-	struct module *mod = ctx;
-	if (strcmp(provider, "core") != 0)
-		return -ENOENT;
+int module_resolve_core(const char *name, bool console, struct elfload_symbol *out) {
 	unsigned lo = 0, hi = fw89_exports_count;
 	while (lo < hi) {
 		unsigned mid = (lo + hi) / 2;
@@ -228,7 +228,7 @@ static int resolve(void *ctx, const char *name, const char *provider, struct elf
 		if (c == 0) {
 			out->addr = (uint32_t)(uintptr_t)fw89_exports[mid].addr;
 			out->structs = fw89_exports[mid].structs;
-			for (unsigned i = 0; mod->console && i < sizeof(tracked) / sizeof(tracked[0]); i++)
+			for (unsigned i = 0; console && i < sizeof(tracked) / sizeof(tracked[0]); i++)
 				if (!strcmp(name, tracked[i].name))
 					out->addr = (uint32_t)(uintptr_t)tracked[i].fn;
 			return 0;
@@ -241,7 +241,22 @@ static int resolve(void *ctx, const char *name, const char *provider, struct elf
 	return -ENOENT;
 }
 
-static uint8_t *read_file(const char *path, size_t *len, int *err) {
+static int resolve(void *ctx, const char *name, const char *provider, struct elfload_symbol *out) {
+	const struct module *mod = ctx;
+	if (strcmp(provider, "core") != 0)
+		return -ENOENT;
+	return module_resolve_core(name, mod->console, out);
+}
+
+unsigned module_abi(struct elfload_abi *out, unsigned max) {
+	unsigned n = 0;
+	for (; n < fw89_abi_structs_count && n < max; n++)
+		out[n] = (struct elfload_abi){fw89_abi_structs[n].name, fw89_abi_structs[n].version,
+		        fw89_abi_structs[n].min};
+	return n;
+}
+
+uint8_t *module_read_file(const char *path, size_t max, size_t *len, int *err) {
 	int fd = open(path, O_RDONLY);
 	struct stat st;
 	if (fd < 0 || fstat(fd, &st) < 0) {
@@ -250,7 +265,7 @@ static uint8_t *read_file(const char *path, size_t *len, int *err) {
 			close(fd);
 		return NULL;
 	}
-	if (st.st_size <= 0 || (uint64_t)st.st_size > FILE_MAX) {
+	if (st.st_size <= 0 || (uint64_t)st.st_size > max) {
 		close(fd);
 		*err = -ENOEXEC;
 		return NULL;
@@ -287,7 +302,12 @@ static int kind_of(const struct elfload *m) {
 int fw89_module_kind(const char *path) {
 	size_t len;
 	int err = 0;
-	uint8_t *file = read_file(path, &len, &err);
+	if (!strncmp(path, APP_BIN, strlen(APP_BIN))) {
+		struct fw89_store_item item;
+		int i = fw89_store_find(path + strlen(APP_BIN));
+		return i < 0 ? i : fw89_store_item(i, &item) ? -ENOENT : item.kind;
+	}
+	uint8_t *file = module_read_file(path, FILE_MAX, &len, &err);
 	if (!file)
 		return err;
 	struct elfload *m = malloc(sizeof(*m));
@@ -301,13 +321,40 @@ static uint32_t up(uint32_t v, uint32_t a) {
 	return (v + a - 1) & ~(a - 1);
 }
 
+static struct module *open_installed(const char *name, int kind, char *why, size_t len, int *err) {
+	struct module *mod = calloc(1, sizeof(*mod));
+	struct store_run run;
+	if (!mod) {
+		*err = -ENOMEM;
+		module_say(why, len, "program.no_memory", name, 1, NULL);
+		return NULL;
+	}
+	*err = store_open(name, kind, &run, why, len);
+	if (*err) {
+		free(mod);
+		return NULL;
+	}
+	snprintf(mod->name, sizeof(mod->name), "%s", name);
+	mod->installed = run.handle;
+	mod->console = kind == FW89_MODULE_CONSOLE;
+	mod->entry = run.entry;
+	mod->stack = run.stack ? run.stack : STACK_DEFAULT;
+	mod->code = (uint8_t *)run.code;
+	mod->code_size = (uint32_t)(run.code_end - run.code);
+	mod->blocks.next = mod->blocks.prev = &mod->blocks;
+	pthread_mutex_init(&mod->lock, NULL);
+	return mod;
+}
+
 struct module *module_load(const char *path, int kind, char *why, size_t len, int *err) {
 	size_t flen = 0;
 	*err = 0;
-	uint8_t *file = read_file(path, &flen, err);
+	if (!strncmp(path, APP_BIN, strlen(APP_BIN)) && !strchr(path + strlen(APP_BIN), '/'))
+		return open_installed(path + strlen(APP_BIN), kind, why, len, err);
+	uint8_t *file = module_read_file(path, FILE_MAX, &flen, err);
 	const char *fname = base_name(path);
 	if (!file) {
-		say(why, len, *err == -ENOMEM ? "program.no_memory" : "program.cant_read", fname,
+		module_say(why, len, *err == -ENOMEM ? "program.no_memory" : "program.cant_read", fname,
 		        (long)(flen / 1024 + 1), NULL);
 		return NULL;
 	}
@@ -315,7 +362,7 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	if (!mod) {
 		free(file);
 		*err = -ENOMEM;
-		say(why, len, "program.no_memory", fname, (long)(flen / 1024 + 1), NULL);
+		module_say(why, len, "program.no_memory", fname, (long)(flen / 1024 + 1), NULL);
 		return NULL;
 	}
 	struct elfload *m = &mod->m;
@@ -325,12 +372,12 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	int k = ret ? -ENOEXEC : kind_of(m);
 	if (ret || k < 0) {
 		*err = -ENOEXEC;
-		say(why, len, "program.not_module", mod->name, 0, NULL);
+		module_say(why, len, "program.not_module", mod->name, 0, NULL);
 		goto fail;
 	}
 	if (k != kind) {
 		*err = -ENOEXEC;
-		say(why, len,
+		module_say(why, len,
 		        k == FW89_MODULE_LIBRARY ? "program.library"
 		        : kind == FW89_MODULE_UI ? "program.not_app"
 		                                 : "program.not_console",
@@ -340,7 +387,7 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	ret = elfload_requires(m, version_of, NULL);
 	if (ret) {
 		*err = ret;
-		say(why, len, "program.cant_link", mod->name, 0, m->error);
+		module_say(why, len, "program.cant_link", mod->name, 0, m->error);
 		goto fail;
 	}
 	mod->console = kind == FW89_MODULE_CONSOLE;
@@ -351,7 +398,7 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	mod->data = memalign(data_align, up(m->size[ELFLOAD_DATA] ? m->size[ELFLOAD_DATA] : 1, 8));
 	if (!mod->code || !mod->data) {
 		*err = -ENOMEM;
-		say(why, len, "program.no_memory", mod->name,
+		module_say(why, len, "program.no_memory", mod->name,
 		        (long)((mod->code_size + m->size[ELFLOAD_DATA]) / 1024 + 1), NULL);
 		goto fail;
 	}
@@ -360,11 +407,8 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	mod->base[ELFLOAD_DATA] = (uint32_t)(uintptr_t)mod->data;
 	struct elfload_link link = {.resolve = resolve, .ctx = mod};
 	struct elfload_abi abi[64];
-	for (unsigned i = 0; i < fw89_abi_structs_count && i < 64; i++)
-		abi[i] = (struct elfload_abi){fw89_abi_structs[i].name, fw89_abi_structs[i].version,
-		        fw89_abi_structs[i].min};
 	link.abi = abi;
-	link.abi_count = fw89_abi_structs_count < 64 ? fw89_abi_structs_count : 64;
+	link.abi_count = module_abi(abi, 64);
 	for (unsigned r = 0; r < ELFLOAD_REGIONS; r++)
 		link.base[r] = mod->base[r];
 	link.dst[ELFLOAD_CODE] = mod->code;
@@ -373,7 +417,7 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	ret = elfload_link(m, &link);
 	if (ret) {
 		*err = ret;
-		say(why, len, ret == -ENOMEM ? "program.no_memory" : "program.cant_link", mod->name,
+		module_say(why, len, ret == -ENOMEM ? "program.no_memory" : "program.cant_link", mod->name,
 		        (long)(flen / 1024 + 1), m->error);
 		goto fail;
 	}
@@ -383,14 +427,14 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	mod->stack = stack ? (uint32_t)strtoul(stack, NULL, 10) : STACK_DEFAULT;
 	if (!mod->entry) {
 		*err = -ENOEXEC;
-		say(why, len, "program.not_module", mod->name, 0, NULL);
+		module_say(why, len, "program.not_module", mod->name, 0, NULL);
 		goto fail;
 	}
 	memprot_sync_code(mod->code, mod->code_size);
 	ret = memprot_set(mod->code, mod->code_size, MEMPROT_RO);
 	if (ret) {
 		*err = ret;
-		say(why, len, "program.no_memory", mod->name, (long)(mod->code_size / 1024), NULL);
+		module_say(why, len, "program.no_memory", mod->name, (long)(mod->code_size / 1024), NULL);
 		goto fail;
 	}
 	/* The file goes: entry, stack and name are kept above. */
@@ -412,9 +456,13 @@ fail:
 void module_unload(struct module *m) {
 	if (!m)
 		return;
-	memprot_set(m->code, m->code_size, MEMPROT_RW);
-	free(m->code);
-	free(m->data);
+	if (m->installed) {
+		store_close(m->installed);
+	} else {
+		memprot_set(m->code, m->code_size, MEMPROT_RW);
+		free(m->code);
+		free(m->data);
+	}
 	for (struct block *b = m->blocks.next; b && b != &m->blocks;) {
 		struct block *next = b->next;
 		free(b);
@@ -449,7 +497,7 @@ int fw89_program_start(const char *path, int argc, char *const argv[], int *in, 
 	int pin[2] = {-1, -1}, pout[2] = {-1, -1};
 	if (pipe2(pin, O_CLOEXEC) < 0 || pipe2(pout, O_CLOEXEC) < 0) {
 		err = -errno;
-		say(why, len, "program.no_memory", m->name, 1, NULL);
+		module_say(why, len, "program.no_memory", m->name, 1, NULL);
 		goto fail;
 	}
 	fcntl(pin[1], F_SETFL, O_NONBLOCK);
@@ -457,7 +505,7 @@ int fw89_program_start(const char *path, int argc, char *const argv[], int *in, 
 	char **args = calloc((size_t)argc + 2, sizeof(*args));
 	if (!args) {
 		err = -ENOMEM;
-		say(why, len, "program.no_memory", m->name, 1, NULL);
+		module_say(why, len, "program.no_memory", m->name, 1, NULL);
 		goto fail;
 	}
 	args[0] = m->name;
@@ -480,7 +528,7 @@ int fw89_program_start(const char *path, int argc, char *const argv[], int *in, 
 	if (pid < 0) {
 		programs = m->next;
 		err = pid;
-		say(why, len, pid == -ENOMEM ? "program.no_memory" : "program.cant_start", m->name,
+		module_say(why, len, pid == -ENOMEM ? "program.no_memory" : "program.cant_start", m->name,
 		        (long)(m->stack / 1024 + 4), NULL);
 		goto fail;
 	}
@@ -530,7 +578,7 @@ int fw89_module_kind(const char *path) {
 struct module *module_load(const char *path, int kind, char *why, size_t len, int *err) {
 	(void)kind;
 	*err = -ENOSYS;
-	say(why, len, "program.cant_start", base_name(path), 0, NULL);
+	module_say(why, len, "program.cant_start", base_name(path), 0, NULL);
 	return NULL;
 }
 
@@ -556,7 +604,7 @@ void module_code(const struct module *m, uintptr_t *start, uintptr_t *end) {
 int fw89_program_start(const char *path, int argc, char *const argv[], int *in, int *out,
         char *why, size_t len) {
 	(void)argc, (void)argv, (void)in, (void)out;
-	say(why, len, "program.cant_start", base_name(path), 0, NULL);
+	module_say(why, len, "program.cant_start", base_name(path), 0, NULL);
 	return -ENOSYS;
 }
 

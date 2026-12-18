@@ -98,10 +98,22 @@ the resources are in `/app/share/<package>/`, programs in `/app/bin` (on the ter
 libraries in `/app/lib`. Installing a package with a library its program needs installs both;
 uninstalling the program removes the library too, unless another package uses it.
 
+## Installing
+
+On the phone, Files offers **Install** on an `.elf` or `.pkg89` (and opening a `.pkg89` asks to
+install it); the terminal has `install FILE`, `uninstall NAME` and `packages`. Installed modules
+show in Files under `/app`, UI apps in the Apps menu (key 1), and everything in Settings → Apps,
+where each can be uninstalled. The store refuses to write while an installed module runs
+("Close X first"), a library others use, and a package that doesn't fit. A module whose
+provider is missing installs and waits for it; one whose import the firmware no longer has
+"needs a rebuild". After a firmware update every installed module is relinked at the first
+start: nothing needs reinstalling. For the emulator, `tools/fw89.py flash --package FILE` puts
+packages into the flash it makes, as the phone would install them.
+
 ## Hot code
 
-Installed packages run from flash; their hot code is copied to SDRAM when it is first used and
-runs there, at about twice the speed. `FW89_HOT` marks a function hot, `FW89_COLD` keeps one in
+Installed packages run from flash; their hot code is copied to SDRAM when the module starts
+(it stays in flash when memory is short) and runs there, at about twice the speed. `FW89_HOT` marks a function hot, `FW89_COLD` keeps one in
 flash whatever the measurements say. Without marks, the choice comes from a benchmark:
 
 ```sh

@@ -119,6 +119,7 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	int drive = shown[i];
 	r->icon = drive == DRIVE_CARD     ? FW89_ICON_SIM_CARD
 	          : drive == DRIVE_CONFIG ? FW89_ICON_GEAR_SIX
+	          : drive == DRIVE_APPS   ? FW89_ICON_SQUARES_FOUR
 	                                  : FW89_ICON_DEVICE_MOBILE;
 	r->label = files_drive_name(drive);
 	if (files_drive_readonly(drive)) {
@@ -290,7 +291,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 			fw89_app_start("music", arg);
 		else
 			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);
-	} else if (files_is_program(name) && fw89_module_kind(p) > 0) {
+	} else if ((files_is_program(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
 		/* An FW89 program (D111): a console one runs in the terminal, an app on its own. */
 		char why[160] = "";
 		int kind = fw89_module_kind(p);
@@ -304,6 +305,8 @@ void files_open_file(fw89_screen *s, const char *p) {
 		} else {
 			fw89_toast(fw89_tr("files.library"), FW89_ICON_INFO);
 		}
+	} else if (!strcasecmp(fw89_path_ext(name), "pkg89")) {
+		files_ask_install_package(s, p);
 	} else if (files_is_jar(name)) {
 		/* It runs in Java, with the .jad beside it; Back from its screen returns here. */
 		if (files_jar_runs_here(p))

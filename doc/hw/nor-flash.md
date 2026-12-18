@@ -18,6 +18,17 @@
   boundaries on both phones, above the partitions that hold the fw region: programming or erasing
   either never stops code fetches from FW89's code, and writing `/data` never stops code running
   from the apps region (fact 7). The read-while-write proof confirms it in the emulator (fact 15).
+- Flash map 3 (D114) adds apps_low (A0800000–A0F7FFFF). On the EL71/E71 (8 MiB partitions) it
+  lies in partition 1 with the stock region (A0F80000) and the crash log (A0FC0000), which FW89
+  reads at run time; on the S75/S68 (2 MiB partitions) partitions 4–6 (A0800000–A0DFFFFF) are apps
+  area only and A0E00000–A0F7FFFF shares partition 7 with them. Programming a block of a partition
+  turns every read of that partition into a status read until it ends, so the store writes only
+  pieces whose partition is all apps area (EL71/E71: A1000000–A17FFFFF; S75/S68: that plus
+  A0800000–A0DFFFFF, or A0A00000–A0DFFFFF under a debug image, whose tail reaches A083FFFF; the
+  boot log's `apps: piece` lines) and leaves the rest to the flasher. In
+  the emulator flash operations complete at once
+  ([emu gap](../emu-gaps/2026-12-06-cfi-flash-instant-operations.md)), so this rule is checked
+  by the piece logic, not by a stall.
 - The stock firmware writes every flash command with the EBU write protection of the
   asynchronous flash alias (BUSCON4 WRITE) lifted only for that command group, from SRAM, with each
   block unlocked only for its operation (facts 9–11). FW89's NOR driver (`hal/src/cfi/`, its one

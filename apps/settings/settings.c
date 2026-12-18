@@ -666,6 +666,7 @@ enum {
 	R_PROCESSOR,
 	R_RESET,
 	R_ABOUT,
+	R_APPS,
 	R_BLUETOOTH,
 	R_COUNT
 };
@@ -684,6 +685,7 @@ static const struct {
         [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
         [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
         [R_ABOUT] = {FW89_ICON_INFO, "settings.about", NULL},
+        [R_APPS] = {FW89_ICON_SQUARES_FOUR, "settings.apps", NULL},
         [R_BLUETOOTH] = {FW89_ICON_DEVICE_MOBILE, "settings.bluetooth", NULL},
 };
 
@@ -792,6 +794,8 @@ static void list_activate(fw89_screen *s, unsigned row) {
 		datetime_push(app);
 	} else if (row == R_ABOUT) {
 		fw89_app_start("about", NULL);
+	} else if (row == R_APPS) {
+		fw89_app_start("apps", "manage");
 	} else if (row == R_BLUETOOTH) {
 		bt_push(app);
 	} else if (row == R_RESET) {

@@ -34,7 +34,7 @@
 #include "elfload/elfload.h"
 
 #define APPSTORE_PAGE      4096u
-#define APPSTORE_MAX_SPANS 4
+#define APPSTORE_MAX_SPANS 8
 #define APPSTORE_MAX       96 /* records the store keeps track of, live or not */
 #define APPSTORE_NAME_MAX  31
 
@@ -127,6 +127,7 @@ struct appstore {
 	uint32_t next_seq;
 	uint32_t writes; /* program and erase calls made, for the tests */
 	char error[128];
+	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */
 };
 
 /* Reads the area: finishes what a power cut interrupted (marks superseded copies dead), works

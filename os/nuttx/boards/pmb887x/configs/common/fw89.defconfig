@@ -38,3 +38,5 @@ CONFIG_SCHED_HAVE_PARENT=y
 CONFIG_SCHED_CHILD_STATUS=y
 CONFIG_SCHED_WAITPID=y
 CONFIG_PIPES=y
+# /app: installed packages, read-only (src/fw89_appfs.c, D111).
+CONFIG_FW89_APPFS=y

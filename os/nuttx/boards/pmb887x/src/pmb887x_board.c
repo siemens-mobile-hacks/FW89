@@ -35,6 +35,7 @@
 #endif
 #include "fw89_sgold_storage.h"
 #include "fw89_rom.h"
+#include "fw89_appfs.h"
 #include "fw89_syslog.h"
 
 static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOARD_RAM_SIZE,
@@ -198,6 +199,9 @@ void board_late_initialize(void) {
 	pmb887x_input_initialize();
 #ifdef CONFIG_FS_ROMFS
 	fw89_rom_mount();
+#endif
+#ifdef CONFIG_FW89_APPFS
+	fw89_appfs_mount();
 #endif
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 	/* The S66's DSP stream and route tables are the image's own (platform/dsp/sgold_dsp.c). */

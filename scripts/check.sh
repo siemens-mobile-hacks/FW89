@@ -200,6 +200,10 @@ emu_tests() {
 	# D111: .elf programs and apps run from RAM: arguments, stdin, Ctrl-C, faults that end only the
 	# program, out of memory, freed leaks, and a UI app from Files.
 	emu_test programs 'el71 s75' '^(ok|FAIL|PASS)' test/emu/programs_test.py --no-build
+	# D111 step 4: installed packages: install from the terminal and Files, run from the PATH and
+	# the hot window, uninstall from the terminal, Files and Settings → Apps, a power cut while
+	# installing, and the relink after a new core.
+	emu_test packages 'el71 s75' '^(ok|FAIL|PASS)' test/emu/packages_test.py --no-build
 	# D70: a minimized MIDlet drops javad's 52 MHz floor, its own thread keeps time, and back in
 	# front it holds 52 again and gets keys and frames.
 	emu_test java-hidden 'el71 s75 s68' '^(java-hidden|ok|FAIL|PASS)' test/emu/java_hidden_test.py --no-build

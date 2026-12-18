@@ -21,6 +21,7 @@ enum files_drive {
 	DRIVE_CARD,
 	DRIVE_CACHE,
 	DRIVE_CONFIG,
+	DRIVE_APPS, /* /app, the installed packages (D111): read-only */
 	DRIVE_COUNT
 };
 
@@ -99,8 +100,17 @@ int files_drive_of(const char *path);
 const char *files_drive_root(int drive);
 const char *files_drive_name(int drive);
 bool files_drive_ready(int drive);
-/* Cache or Config mounted read-only (its root has no write permission): browse and copy only. */
+/* Cache or Config mounted read-only (its root has no write permission), or /app: browse and copy
+   only. */
 bool files_drive_readonly(int drive);
+/* An .elf or .pkg89 that can be installed. */
+bool files_is_package(const char *name);
+/* Asks whether to install the package at path into the apps area (D111). */
+void files_ask_install_package(fw89_screen *s, const char *path);
+#ifdef FW89_DEBUG
+/* Chooses the option with string KEY on the focused entry, as the sheet would. */
+int files_option(fw89_screen *s, const char *key);
+#endif
 /* The drives the drive list shows now, in order: the phone, the card slot, then /cache and
    /config while mounted. */
 unsigned files_drives(int out[DRIVE_COUNT]);

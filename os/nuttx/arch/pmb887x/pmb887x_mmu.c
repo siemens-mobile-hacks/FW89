@@ -318,6 +318,195 @@ int memprot_set(void *addr, size_t size, enum memprot prot) {
 	return ret;
 }
 
+static bool in_window(uint32_t va, uint32_t size) {
+	return va >= MEMPROT_WINDOW_START && size <= MEMPROT_WINDOW_END - va &&
+	       va - MEMPROT_WINDOW_START <= MEMPROT_WINDOW_END - MEMPROT_WINDOW_START - size;
+}
+
+/* Clean and invalidate the D-cache lines of [va, va + size). */
+static void flush_lines(uint32_t va, uint32_t size) {
+	for (uint32_t p = va & ~31u; p < va + size; p += 32)
+		__asm__ volatile("mcr p15, 0, %0, c7, c14, 1" : : "r"(p) : "memory");
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
+}
+
+int memprot_map(uint32_t va, uint32_t pa, size_t size, enum memprot prot) {
+	if (!size || ((va | pa | size) & (PAGE_SIZE - 1)) || !in_window(va, size) ||
+	        prot == MEMPROT_NONE)
+		return -EINVAL;
+	bool ram = in_ram(pa, size);
+	if (!ram && prot == MEMPROT_RW)
+		return -EINVAL;
+	if (ram)
+		flush_lines(pa, size);
+	irqstate_t flags = up_irq_save();
+	unsigned need = 0, free = 0;
+	for (uint32_t mib = va >> 20; mib <= (va + size - 1) >> 20; mib++)
+		need += g_l1[mib] == 0;
+	for (unsigned i = 0; i < L2_DYN; i++)
+		free += !(g_l2dyn_used & (1u << i));
+	if (need > free) {
+		up_irq_restore(flags);
+		return -ENOMEM;
+	}
+	dacr(DACR_MANAGER);
+	for (uint32_t off = 0; off < size; off += PAGE_SIZE) {
+		uint32_t *l1 = &g_l1[(va + off) >> 20];
+		if (*l1 == 0) {
+			for (unsigned i = 0; i < L2_DYN; i++) {
+				if (g_l2dyn_used & (1u << i))
+					continue;
+				g_l2dyn_used |= 1u << i;
+				memset(g_l2dyn[i], 0, sizeof(g_l2dyn[i]));
+				for (unsigned k = 0; k < L2_ENTRIES; k += 8)
+					clean_line(&g_l2dyn[i][k]);
+				*l1 = (uint32_t)g_l2dyn[i] | PMD_TYPE_COARSE | PMD_BIT4 | PMD_DOMAIN(0);
+				clean_line(l1);
+				break;
+			}
+		}
+		uint32_t *pte = &((uint32_t *)(*l1 & PMD_COARSE_TEX_MASK))[((va + off) >> 12) & 0xFF];
+		*pte = (pa + off) | PTE_TYPE_SMALL | PTE_CACHEABLE | PTE_BUFFERABLE |
+		       (prot == MEMPROT_RW ? PTE_SMALL_AP_UNO_SRW : PTE_SMALL_AP_UNO_SRO);
+		clean_line(pte);
+	}
+	drain_and_flush_tlb();
+	dacr(DACR_CLIENT);
+	up_irq_restore(flags);
+	if (prot == MEMPROT_RO)
+		memprot_sync_code((const void *)(uintptr_t)va, size);
+	return 0;
+}
+
+void memprot_unmap(uint32_t va, size_t size) {
+	if (!size || ((va | size) & (PAGE_SIZE - 1)) || !in_window(va, size))
+		return;
+	flush_lines(va, size);
+	irqstate_t flags = up_irq_save();
+	dacr(DACR_MANAGER);
+	for (uint32_t off = 0; off < size; off += PAGE_SIZE) {
+		uint32_t *l1 = &g_l1[(va + off) >> 20];
+		if ((*l1 & PMD_TYPE_MASK) != PMD_TYPE_COARSE)
+			continue;
+		uint32_t *l2 = (uint32_t *)(*l1 & PMD_COARSE_TEX_MASK);
+		l2[((va + off) >> 12) & 0xFF] = 0;
+		clean_line(&l2[((va + off) >> 12) & 0xFF]);
+		bool empty = true;
+		for (unsigned k = 0; k < L2_ENTRIES && empty; k++)
+			empty = l2[k] == 0;
+		int idx = dyn_index(l2);
+		if (empty && idx >= 0) {
+			*l1 = 0;
+			clean_line(l1);
+			g_l2dyn_used &= ~(1u << idx);
+		}
+	}
+	drain_and_flush_tlb();
+	dacr(DACR_CLIENT);
+	up_irq_restore(flags);
+	__asm__ volatile("mcr p15, 0, %0, c7, c5, 0" : : "r"(0) : "memory");
+}
+
+static bool in_code_banks(uint32_t va, uint32_t size) {
+	for (size_t i = 0; i < g_pmb887x_nmap; i++) {
+		const struct pmb887x_map *m = &g_pmb887x_map[i];
+		if (m->attr == PMB887X_ROM_CACHED && va >= m->base && size <= m->size &&
+		        va - m->base <= m->size - size)
+			return true;
+	}
+	return false;
+}
+
+static void invalidate_lines(uint32_t va, uint32_t size) {
+	for (uint32_t p = va & ~31u; p < va + size; p += 32)
+		__asm__ volatile("mcr p15, 0, %0, c7, c6, 1" : : "r"(p) : "memory");
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 4\n\t"
+	                 "mcr p15, 0, %0, c7, c5, 0"
+	        :
+	        : "r"(0)
+	        : "memory");
+}
+
+/* Back to one section if a split section's pages map it in order with one set of flags. */
+static void merge_same(uint32_t va) {
+	uint32_t *l1 = &g_l1[va >> 20];
+	if ((*l1 & PMD_TYPE_MASK) != PMD_TYPE_COARSE)
+		return;
+	uint32_t *l2 = (uint32_t *)(*l1 & PMD_COARSE_TEX_MASK);
+	int idx = dyn_index(l2);
+	if (idx < 0)
+		return;
+	uint32_t base = l2[0] & PTE_SMALL_TEX_MASK, flags = l2[0] & ~PTE_SMALL_TEX_MASK;
+	if (base & (SECTION_SIZE - 1))
+		return;
+	for (unsigned k = 1; k < L2_ENTRIES; k++)
+		if (l2[k] != ((base + k * PAGE_SIZE) | flags))
+			return;
+	uint32_t s = base | PMD_TYPE_SECT | PMD_BIT4 | PMD_DOMAIN(0) |
+	             (flags & (PTE_CACHEABLE | PTE_BUFFERABLE));
+	if ((flags & PTE_SMALL_AP_MASK) == PTE_SMALL_AP_UNO_SRW)
+		s |= PMD_SECT_AP_WRITE;
+	*l1 = s;
+	clean_line(l1);
+	g_l2dyn_used &= ~(1u << idx);
+}
+
+/* Flash mapped uncached (the SGOLD's data banks, where its apps area lies): already writable. */
+static bool in_uncached_flash(uint32_t va, uint32_t size) {
+	for (size_t i = 0; i < g_pmb887x_nmap; i++) {
+		const struct pmb887x_map *m = &g_pmb887x_map[i];
+		if (m->attr == PMB887X_RAM_UNCACHED && m->base >= 0xA0000000u && va >= m->base &&
+		        size <= m->size && va - m->base <= m->size - size)
+			return true;
+	}
+	return false;
+}
+
+static int flash_pages(uint32_t va, uint32_t size, bool open) {
+	if (size && !((va | size) & (PAGE_SIZE - 1)) && in_uncached_flash(va, size))
+		return 0;
+	if (!size || ((va | size) & (PAGE_SIZE - 1)) || !in_code_banks(va, size))
+		return -EINVAL;
+	invalidate_lines(va, size);
+	irqstate_t flags = up_irq_save();
+	unsigned need = 0, free = 0;
+	for (uint32_t mib = va >> 20; mib <= (va + size - 1) >> 20; mib++)
+		need += (g_l1[mib] & PMD_TYPE_MASK) == PMD_TYPE_SECT;
+	for (unsigned i = 0; i < L2_DYN; i++)
+		free += !(g_l2dyn_used & (1u << i));
+	if (open && need > free) {
+		up_irq_restore(flags);
+		return -ENOMEM;
+	}
+	dacr(DACR_MANAGER);
+	for (uint32_t off = 0; off < size; off += PAGE_SIZE) {
+		uint32_t *l2 = split(va + off);
+		if (!l2)
+			break;
+		uint32_t *pte = &l2[((va + off) >> 12) & 0xFF];
+		uint32_t e = (*pte & PTE_SMALL_TEX_MASK) | PTE_TYPE_SMALL;
+		*pte = open ? e | PTE_SMALL_AP_UNO_SRW
+		            : e | PTE_CACHEABLE | PTE_BUFFERABLE | PTE_SMALL_AP_UNO_SRO;
+		clean_line(pte);
+	}
+	if (!open)
+		for (uint32_t mib = va >> 20; mib <= (va + size - 1) >> 20; mib++)
+			merge_same(mib << 20);
+	drain_and_flush_tlb();
+	dacr(DACR_CLIENT);
+	up_irq_restore(flags);
+	invalidate_lines(va, size);
+	return 0;
+}
+
+int memprot_flash_open(uint32_t addr, size_t size) {
+	return flash_pages(addr, size, true);
+}
+
+void memprot_flash_close(uint32_t addr, size_t size) {
+	flash_pages(addr, size, false);
+}
+
 int memprot_is_guard(const void *addr) {
 	uint32_t va = (uint32_t)(uintptr_t)addr;
 	uint32_t l1 = g_l1[va >> 20];

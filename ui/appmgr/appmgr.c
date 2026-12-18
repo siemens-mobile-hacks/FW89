@@ -15,6 +15,7 @@
 #include <fw89/media.h>
 #include <fw89/program.h>
 #include <fw89/sim_menu.h>
+#include <fw89/system/store.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
@@ -930,7 +931,7 @@ bool ui_static_launcher(const fw89_screen *s) {
 }
 
 static const char *const grid[12] = {
-        NULL, "developer", "browser",
+        "apps", "developer", "browser",
         NULL, "messages", "terminal",
         "j2me", "music", NULL,
         NULL, "files", "settings",
@@ -1577,6 +1578,8 @@ void ui_appmgr_init(void) {
 		apps[napps++].def = fw89_app_table[i];
 	}
 	nbuiltin = napps;
+	/* The apps area: a new core relinks the installed modules now, before any of them runs. */
+	fw89_store_start();
 	home_s = sys_screen(&home_def, home_body);
 	menu_s = sys_screen(&menu_def, NULL);
 	sw_s = sys_screen(&sw_def, sw_body);

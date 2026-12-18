@@ -1,0 +1,55 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The apps store, for FW89's own apps (D111): Files, the terminal, Settings and the Apps menu.
+ * Not part of the SDK's table of exports (tools/sdk/gen_api_table.py reads the headers directly in fw89/ only), so
+ * no package can install, uninstall or write the apps area. Call from the UI thread.
+ *
+ * Installed programs run by path: /app/bin/<name> (fw89_program_start, fw89_app_start_file).
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define FW89_STORE_FILES 4 /* a bundle's files; 1-3 are FW89_MODULE_* */
+
+enum fw89_store_state {
+	FW89_STORE_READY,
+	FW89_STORE_WAITING, /* missing: the library it waits for */
+	FW89_STORE_REBUILD, /* missing: the import that is gone */
+	FW89_STORE_STALE,   /* to be relinked */
+};
+
+struct fw89_store_item {
+	const char *name, *version, *bundle, *missing;
+	int kind, state;
+	uint32_t size;      /* in the apps area */
+	uint32_t code_size; /* code and read-only data */
+	uint32_t hot_size;  /* hot code, in RAM while open */
+	uint32_t data_size; /* variables, in RAM while open */
+	unsigned files;     /* FW89_STORE_FILES: how many */
+	bool open;          /* running (or a library of something running) */
+	bool flasher_only;  /* in flash the phone doesn't write: only the flasher replaces it */
+};
+
+/* Mounts the store: at the UI's start, so that a new core relinks every module before anything
+ * runs. Every other call mounts it too if need be. */
+void fw89_store_start(void);
+/* Whether the phone has an apps area (none in a RAM boot). */
+bool fw89_store_available(void);
+/* Installed packages, libraries and bundles' files, by name. */
+int fw89_store_count(void);
+int fw89_store_item(int index, struct fw89_store_item *out);
+/* The index of NAME (a program, app or library), or -ENOENT. */
+int fw89_store_find(const char *name);
+/* Requirement K of item INDEX: 1 with the provider and its minimum version, 0 past the last. */
+int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min, size_t mlen);
+/* Bytes free and in all of the apps area. */
+void fw89_store_space(uint32_t *free_bytes, uint32_t *total);
+
+/* Installs an .elf (one module) or a .pkg89 (a zip of modules and share/ files, one bundle named
+ * after the file). 0 or a negative errno, with a line for the user in WHY either way. */
+int fw89_store_install(const char *path, char *why, size_t len);
+/* Uninstalls NAME (and its bundle's libraries nothing else uses), or a bundle's files. */
+int fw89_store_uninstall(const char *name, char *why, size_t len);

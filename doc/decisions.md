@@ -3830,3 +3830,113 @@ telephony task's own group. The S66 emulator has no card and its images no debug
 its program tests come with the apps area (step 4). Not chosen: running modules in place from
 the file system (no XIP fs here); a process with its own address space (the MMU has one map,
 D16); killing a program by deleting its task (its heap blocks, pipes and locks would stay).
+
+*Step 4, the store, the installer and their UI:* see D114 (the areas and the image files),
+D115 (the store) and D116 (the installer and the UI). The S66 program tests of step 3 are still
+open: the S66 emulator image has no debug console, and the S66 apps area is checked by the
+host tests and `stock_volumes.py --check` only.
+
+## D114. The apps areas: flash map 3, pieces, and the kit's second file
+
+*2026-12-18, fw89-packages (D111 step 4), not yet on hardware.*
+
+- NewSGold flash map version 3 (`boards/*.toml`): `fw` is 0x80000–0x800000, a new apps region
+  `apps_low` follows (0x800000–0xF80000), the stock region and crash log stay, and `apps`
+  (0x1000000–0x1800000) is the second span. `[flash] image_into_apps` (EL71, E71) lets the image
+  run past 7.5 MiB with a build warning; the first span then starts at the erase block after
+  `_fw89_image_end`. A release S75/S68 image over 7.5 MiB fails the build; debug images
+  (emulator only: main's S75 debug image is already 7.7 MiB) may run into the apps area on every
+  NewSGold board (`boardgen.py --image-into-apps`, passed by `fw89.py` for `--debug`). Image headers list only the
+  regions an image places (fw, apps, stock, crashlog): the S75's 11 regions no longer fit 10
+  header entries; only tools read that table.
+- SGOLD: each layout's span is D111's window minus every block the stock partition table lists
+  (EXIT included), the sectors holding the table, and reserved sectors (`tools/re/stock_volumes.py
+  layout()`, `--check` over every local SGOLD dump). Layout B's table lies at 0x21CBF4, so
+  0x200000–0x220000 stays out. The S66 audio sectors (0x1180000–0x11C0000) stay out as the
+  pooled disk keeps them out; a pooled S66 has no apps area (the pool owns those sectors). The
+  apps area is mapped uncached on the SGOLD (its static MMU map); code runs from it uncached.
+- Pieces: the firmware cuts the spans at the chip's read-while-write partitions
+  (`fw89_apps_flash.c`, `apps: piece` console lines). A piece whose partition is all apps area is
+  writable at run time. One whose partition also holds what FW89 only reads (the stock region,
+  the crash log, the image's tail) is "flasher only": programming there would turn those reads
+  into status reads, so only the flasher fills it and the store runs records there in place but
+  never writes them. A partition another writer shares (/data, a stock volume) is left out. On
+  the EL71/E71/S68 all of `apps_low` is flasher only (partition 1 also holds the stock region);
+  on the S75 its partitions 4–6 are writable and the part in partition 7 is flasher only (with
+  a debug image, whose tail reaches A083FFFF, partition 4 is flasher only too).
+  On the S66 (layout A, 2 MiB partitions) A1000000–A117FFFF and A11C0000–A11FFFFF are flasher
+  only (partition 8 also holds the audio sectors) and A1200000–A17FFFFF is writable (S66
+  emulator boot log).
+- The kit writes two files per phone: the core image as before (never reaching the apps area)
+  and `..._Apps_From_<addr>.bin`, from the first span to the end of the last, the spans erased
+  and the stock region and the erased crash log between them, as `fw89.py flash --apps-out`
+  makes it. `fw89.py flash --package FILE` installs packages into both (the kit's tool,
+  `tools/appstore/`, is lib/appstore built for the host, linked against the image's own export
+  table read from its ELF, flasher-only pieces first). The S66 flasher gets no apps file yet:
+  erasing 0x1000000–0x1800000 conflicts with `full.py`'s checks and the undo flow.
+- Not chosen: one flat apps region with the stock region moved (stock compatibility of the
+  exit area, D111); writing flasher-only pieces at run time with the code running from SDRAM
+  meanwhile (a stall of every stock-region read for each erase; possible later); an all-erased
+  apps file (it would wipe the stock region's audio script).
+
+## D115. The store: page records with commit words, every relocation kept
+
+*2026-12-18, fw89-packages (D111 step 4).* `lib/appstore` (POSIX, host-tested under qemu-arm
+and ASan, `test/host/tools/test_appstore.py`).
+
+- A record starts on a 4 KiB page: header `FW89APP1`, a commit word at +256 and a dead word at
+  +260. It is written header, body, read back and checked (CRC), then committed; a later write of
+  the dead word retires it. A record without its commit word is free space after the next erase.
+  The newest committed sequence number of a name wins. The host tests cut the power at every
+  program and erase of installs, uninstalls, relinks and compactions.
+- Every relocation is stored with its original addend (`struct srel`), so a record can be moved
+  (compaction) or relinked without the .elf. Variables and hot code have fixed virtual addresses
+  in two windows (0x9F000000–0x9F7FFFFF data, 0x9F800000–0x9FFFFFFF hot), mapped while the
+  module is open, so code in flash never needs patching when it runs.
+- The core id is an FNV hash over the export names and addresses (with the console stand-ins);
+  a record keeps the core id and every provider's sequence number it was linked against. A
+  different one makes it stale; the first mount after a core update relinks every stale record
+  (a new copy, the old one retired). An import gone or a structure out of range marks "needs
+  rebuild" (the rest keep working); a missing provider "waiting for X", linked when it arrives.
+- Uninstall writes the dead word; a record in a flasher-only piece can't be written, so a
+  tombstone record (kind 5) in a writable piece hides it, and stays while it hides one. A
+  relinked copy of a flasher-only record goes to a writable piece. Compaction moves the live
+  records out of the window of whole blocks with the least live data and erases it, when an
+  install doesn't fit otherwise.
+- The store writes only while no installed module is open (read-while-write: the code runs from
+  the partition being written); otherwise "Close X first". Hot code is copied to SDRAM when the
+  module opens, or mapped from flash when memory is short (no eviction in v1). A second instance
+  of an open module is refused.
+- Nothing of the store is on a disk: its state is the records in NOR. Per-package files, when
+  they come, go under `/data/fw89var/apps/<package>/` (D113).
+- Not chosen: a separate journal or index block (one more thing to keep consistent through a
+  power cut; the scan of page headers takes milliseconds); patching relocations in place (NOR
+  can only clear bits); position-independent modules (GOT indirection on every call, D111's
+  "direct calls").
+
+## D116. The installer and the UI
+
+*2026-12-18, fw89-packages (D111 step 4).*
+
+- `fw89/system/store.h` is for FW89's own apps (Files, the terminal, Settings, Apps) and is not in
+  the SDK's export table (only headers directly in `sdk/include/fw89/` are), so a package can't
+  install or uninstall. Only the store's code calls `apps_area_program/erase`
+  (`platform/apps_area.h`): each write opens the CFI driver's window (`hal_cfi_apps_open`) and
+  the MMU's (`memprot_flash_open`: the block remapped uncached and writable, back to read-only
+  cached after, its lines dropped) for one erase block, under the flash writers' lock
+  (`fw89_data_hold`, on the S66 its storage's bus lock).
+- The installer runs on the UI thread, synchronously (a progress screen is for later, when
+  packages are large). A `.pkg89`'s bundle is its manifest's name;
+  every `.elf` in it is installed, then its `share/` files as one resources record.
+- `/app` is a read-only NuttX file system over the store (`fw89_appfs.c`, NuttX patch 0012):
+  `/app/bin` (programs and UI apps, flat), `/app/lib`, `/app/share/<bundle>/`. The terminal finds
+  `/app/bin` programs after its built-in commands. Files shows `/app` as a drive with the free
+  space, offers Install on `.elf` and `.pkg89` files and Uninstall in `/app`.
+- Apps (menu key 1) lists the installed UI apps; Settings → Apps opens the same app with
+  `manage`: every package with its version, kind, sizes (record, code, hot code, variables), state,
+  dependencies, whether it is open and whether it is flasher only, and Uninstall. Uninstalling an
+  app takes its bundle's libraries nothing else uses; a library in use is refused.
+- The store mounts when the UI starts (`fw89_store_start` in the app manager), so the relink
+  after a core update happens before any package runs.
+- Not chosen: an installer task with progress (later, when packages are large); packages
+  allowed to install others (no use yet, and it would need a permission prompt D111 rules out).

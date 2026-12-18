@@ -133,7 +133,7 @@ if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
 endif()
 
 # Registry order for the SDK and Other. Keypad positions live in ui/appmgr/appmgr.c.
-set(FW89_APP_ORDER uidemo hello music files browser j2me terminal messages simmenu developer settings about pictures video viewer)
+set(FW89_APP_ORDER uidemo hello music files apps browser j2me terminal messages simmenu developer settings about pictures video viewer)
 set_property(GLOBAL PROPERTY FW89_APPS)
 function(fw89_app name)
 	add_library(fw89_app_${name} STATIC ${ARGN})

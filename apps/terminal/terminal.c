@@ -11,10 +11,13 @@
 #include <unistd.h>
 #include <fw89/fw89.h>
 #include <fw89/program.h>
+#include <fw89/system/store.h>
 
 #define LINE     512
 #define PATH_CAP 256
 #define ARGS     16
+#define APP_DIR  "/app"
+#define APP_BIN  "/app/bin"
 #define TR(key)  fw89_tr("terminal." key)
 
 struct session {
@@ -46,7 +49,8 @@ static const struct command {
         CMD(mkdir, 1, 1, "dir"), CMD(rmdir, 1, 1, "dir"), CMD(rm, 1, 1, "file"),
         CMD(echo, 0, ARGS - 1, "[text ...]"), CMD(date, 0, 0, ""), CMD(uptime, 0, 0, ""),
         CMD(ps, 0, 0, ""), CMD(free, 0, 0, ""), CMD(battery, 0, 0, ""), CMD(sys, 0, 0, ""),
-        CMD(apps, 0, 0, ""), CMD(open, 1, 2, "id [arg]"), CMD(play, 0, 1, "[file]"),
+        CMD(apps, 0, 0, ""), CMD(open, 1, 2, "id [arg]"), CMD(packages, 0, 0, ""),
+        CMD(install, 1, 1, "file"), CMD(uninstall, 1, 1, "name"), CMD(play, 0, 1, "[file]"),
         CMD(pause, 0, 0, ""), CMD(stop, 0, 0, ""), CMD(next, 0, 0, ""), CMD(prev, 0, 0, ""),
         CMD(now, 0, 0, ""), CMD(vol, 0, 1, "[0-15]"), CMD(clear, 0, 0, ""), CMD(exit, 0, 0, ""),
         CMD(fw89, 0, ARGS - 1, "[command ...]"), {0}};
@@ -138,7 +142,7 @@ static int resolve(struct session *t, const char *arg) {
 	if (rc < 0)
 		return rc;
 	return fw89_path_within(t->path, FW89_DIR_DATA) || fw89_path_within(t->path, FW89_DIR_CARD) ||
-	                       !strcmp(t->path, "/")
+	                       fw89_path_within(t->path, APP_DIR) || !strcmp(t->path, "/")
 	               ? 0
 	               : -EACCES;
 }
@@ -157,7 +161,7 @@ static int files(fw89_screen *s, const char *cmd, const char *arg) {
 		if (!strcmp(cmd, "cd"))
 			strcpy(t->cwd, p);
 		else if (root)
-			out(s, "data/\ncard/\n");
+			out(s, fw89_store_available() ? "data/\ncard/\napp/\n" : "data/\ncard/\n");
 		else {
 			struct dirent *e;
 			unsigned count = 0;
@@ -188,6 +192,8 @@ static int files(fw89_screen *s, const char *cmd, const char *arg) {
 	}
 	if (root || !strcmp(p, FW89_DIR_DATA) || !strcmp(p, FW89_DIR_CARD))
 		return -EISDIR;
+	if (fw89_path_within(p, APP_DIR) && strcmp(cmd, "cat") && strcmp(cmd, "play"))
+		return -EROFS;
 	if (!strcmp(cmd, "mkdir"))
 		return mkdir(p, 0777) < 0 ? -errno : 0;
 	if (!strcmp(cmd, "rmdir")) {
@@ -251,6 +257,26 @@ static int threads(fw89_screen *s) {
 	}
 	closedir(d);
 	return 0;
+}
+
+/* The installed packages: name, version, kind, state. */
+static void packages(fw89_screen *s) {
+	static const char *const kinds[] = {"?", "program", "app", "library", "files"};
+	static const char *const states[] = {"", " (waiting for %s)", " (needs rebuild: %s)", " (relink)"};
+	struct fw89_store_item it;
+	if (!fw89_store_available()) {
+		print(s, "%s\n", fw89_tr("store.no_area"));
+		return;
+	}
+	for (int i = 0; fw89_store_item(i, &it) == 0; i++) {
+		char state[64];
+		snprintf(state, sizeof(state), states[it.state & 3], it.missing);
+		print(s, "%s %s %s%s%s\n", it.name, it.kind == FW89_STORE_FILES ? "" : it.version,
+		        kinds[it.kind >= 1 && it.kind <= 4 ? it.kind : 0], state, it.open ? " *" : "");
+	}
+	uint32_t free_bytes, total;
+	fw89_store_space(&free_bytes, &total);
+	print(s, "%lu / %lu KiB\n", (unsigned long)(free_bytes / 1024), (unsigned long)(total / 1024));
 }
 
 static int run(fw89_screen *s, const char *cmd, int n, char **args) {
@@ -321,6 +347,20 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 		}
 	} else if (!strcmp(cmd, "open"))
 		return fw89_app_start(arg, n == 2 ? args[1] : NULL);
+	else if (!strcmp(cmd, "packages"))
+		packages(s);
+	else if (!strcmp(cmd, "install") || !strcmp(cmd, "uninstall")) {
+		char why[160];
+		if (cmd[0] == 'i') {
+			int rc = resolve(t, arg);
+			if (rc < 0)
+				return rc;
+			fw89_store_install(t->path, why, sizeof(why));
+		} else {
+			fw89_store_uninstall(arg, why, sizeof(why));
+		}
+		print(s, "%s\n", why);
+	}
 	else if (!strcmp(cmd, "vol")) {
 		if (n) {
 			char *end;
@@ -424,10 +464,13 @@ static void reap_orphans(void *ctx) {
 	}
 }
 
+static bool installed(const char *name);
+
 static int run_program(fw89_screen *s, int n, char **argv) {
 	struct session *t = fw89_screen_ctx(s);
 	char why[160];
-	int rc = resolve(t, argv[0]);
+	int rc = installed(argv[0]) ? fw89_path_join(t->path, sizeof(t->path), APP_BIN, argv[0])
+	                            : resolve(t, argv[0]);
 	if (rc < 0)
 		return rc;
 	why[0] = 0;
@@ -440,6 +483,14 @@ static int run_program(fw89_screen *s, int n, char **argv) {
 	t->poll = fw89_timer_start(fw89_screen_app(s), 30, true, poll_program, s);
 	fw89_screen_rebuild(s);
 	return 0;
+}
+
+/* A program in /app/bin, the PATH (D111): a built-in command of the same name wins. */
+static bool installed(const char *name) {
+	char path[64];
+	if (strchr(name, '/') || snprintf(path, sizeof(path), "%s/%s", APP_BIN, name) >= (int)sizeof(path))
+		return false;
+	return fw89_module_kind(path) == FW89_MODULE_CONSOLE;
 }
 
 static bool is_program(const char *name) {
@@ -485,7 +536,7 @@ static void submit(fw89_screen *s, const char *line) {
 		return;
 	}
 	const struct command *c = lookup(argv[0]);
-	if (!c && is_program(argv[0])) {
+	if (!c && (is_program(argv[0]) || installed(argv[0]))) {
 		int rc = run_program(s, n, argv);
 		if (rc < 0)
 			print(s, "%s: %s\n", argv[0], error_text(-rc));

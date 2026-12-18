@@ -1170,7 +1170,7 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	uint32_t data_init = data_size & ~3u;
 	while (!ret && data_init >= 4 && data_init > b.data_reloc_end && rd32(data + data_init - 4) == 0)
 		data_init -= 4;
-	struct layout l;
+	struct layout l = {0};
 	if (!ret)
 		plan(&l, strings_len, (uint32_t)m->manifest_len,
 		        (uint32_t)(m->imports_len + m->exports_len), nexports, b.nrel, 0,
@@ -1299,6 +1299,7 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	/* Modules waiting for this one, and users of the copy it replaced. */
 	appstore_relink(s);
 	const struct appstore_module *now = appstore_find(s, name);
+	snprintf(s->installed, sizeof(s->installed), "%s", name);
 	if (now && now->state == APPSTORE_WAITING)
 		say(why, why_len, 0, "%s installed, waiting for %s", name, now->missing);
 	else

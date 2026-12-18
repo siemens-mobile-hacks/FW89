@@ -92,7 +92,7 @@ fw89_sdk_example(counter ui-app/counter.c)
 fw89_sdk_example(textutil library/textutil.c)
 fw89_sdk_example(shout package/shout.c LIBS textutil)
 # Programs of the emulator tests (test/emu/programs_test.py).
-foreach(prog fault spin huge leak)
+foreach(prog fault spin huge leak hot)
 	fw89_sdk_example(${prog} ${prog}.c DIR "${FW89_ROOT}/test/emu/programs")
 endforeach()
 add_custom_command(OUTPUT "${examples}/shout.pkg89"
@@ -119,6 +119,7 @@ add_library(fw89_sdk_impl STATIC
 	src/port.c
 	src/program.c
 	src/settings.c
+	src/store.c
 	src/surface.c
 	src/telephony.c
 	src/text.c
@@ -130,7 +131,7 @@ add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
-	fw89_archive fw89_lodepng fw89_picture fw89_video fw89_elfload)
+	fw89_archive fw89_lodepng fw89_picture fw89_video fw89_elfload fw89_appstore)
 if(FW89_TELEPHONY)
 	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SDK_MESSAGING)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_telephony_if)

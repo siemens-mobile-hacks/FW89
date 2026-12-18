@@ -73,6 +73,11 @@ HAL_RAMFUNC void cfi_exit_open(uint32_t start, uint32_t size) {
 }
 #endif
 
+#ifndef FW89_RAMBOOT
+/* The installer's block of the apps area for the time of one program or erase (D111). */
+static uint32_t g_apps_start, g_apps_size;
+#endif
+
 #ifdef CFI_S66
 /* S66-only bounds, doc/hw/sgold-ffs.md. The extra banks are eligible only
  * for an explicitly formatted FW89 volume. Keep this in SRAM during writes. */
@@ -154,8 +159,44 @@ HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32
 }
 #endif
 
+#ifndef FW89_RAMBOOT
+static HAL_ALWAYS_INLINE bool in_apps(uint32_t addr, uint32_t len) {
+	return g_apps_size && addr >= g_apps_start && len <= g_apps_size &&
+	       addr - g_apps_start <= g_apps_size - len;
+}
+#endif
+
+HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
+#ifdef FW89_RAMBOOT
+	(void)start;
+	(void)size;
+	return size ? HAL_CFI_ERR_REFUSED : 0;
+#else
+	if (size) {
+#ifdef CFI_S66
+		if (kept(start, size) || hal_cfi_s66_ffs(start, size))
+			return HAL_CFI_ERR_REFUSED;
+#else
+		const uint32_t end = start + size, exit = fw89_board()->exit_start;
+		if (end < start || start < FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE || end > data_start ||
+		        (start < FW89_FLASH_STOCK_START + FW89_FLASH_STOCK_SIZE &&
+		                end > FW89_FLASH_STOCK_START) ||
+		        (start < exit + fw89_board()->exit_size && end > exit))
+			return HAL_CFI_ERR_REFUSED;
+#endif
+	}
+	g_apps_start = start;
+	g_apps_size = size;
+	return 0;
+#endif
+}
+
 HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 #ifdef CFI_S66
+#ifndef FW89_RAMBOOT
+	if (in_apps(addr, len))
+		return true;
+#endif
 	return hal_cfi_s66_ffs(addr, len);
 #elif defined(FW89_RAMBOOT)
 	const struct fw89_board *b = fw89_board();
@@ -167,6 +208,8 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 	}
 	return false;
 #else
+	if (in_apps(addr, len))
+		return true;
 	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
 	        addr - g_exit_start <= g_exit_size - len)
 		return true;
