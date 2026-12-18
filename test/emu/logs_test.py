@@ -269,11 +269,12 @@ def switch_off(a, phone, failures):
     """The UI's ordinary switch-off: END on the idle screen, Switch off, "power: off"."""
     keys = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
     # The boot's END, held to switch on: until its release an END press only extends the hold.
+    # Console lines only: the dmesg.log printed earlier holds the same lines with a time stamp.
     deadline = time.monotonic() + 60
     while True:
         log = phone.text(0)
-        held = log.rfind('input: END held at start')
-        if held < 0 or 'input: END released' in log[held:]:
+        held = [m.end() for m in re.finditer(r'(?m)^input: END held at start', log)]
+        if not held or re.search(r'(?m)^input: END released', log[held[-1]:]):
             break
         if time.monotonic() > deadline:
             failures.append('switch-off: no "input: END released"')

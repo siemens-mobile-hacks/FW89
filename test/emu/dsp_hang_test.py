@@ -21,8 +21,8 @@ after the one before:
             finds the cell again (its FBSB indications grow past the count before the hang) and
             camps (its data indications keep growing);
   info:     "fw89 dsp-info" says hangs=1 restarts=1, and the DSP answers its commands;
-  logged:   after "fw89 logs flush" the system log /data/logs/dmesg.log (D101) holds the hang's
-            and the restart's lines.
+  logged:   after "fw89 logs flush" the system log /data/fw89var/logs/dmesg.log (D101, D113)
+            holds the hang's and the restart's lines.
 No assertion or panic on the console. The instance is stopped; its log is
 build/run/<name>/serial.log.
 
@@ -219,14 +219,14 @@ def logged(ph):
     if not ph.command('logs flush', rb'logs: flush 0' + NL, 60):
         raise Failed('logged: "fw89 logs flush" failed')
     start = len(ph.log())
-    emu_ok('serial', ph.name, '--send', 'cat /data/logs/dmesg.log\\r')
+    emu_ok('serial', ph.name, '--send', 'cat /data/fw89var/logs/dmesg.log\\r')
     if not ph.command('logs flush', rb'logs: flush -?\d+' + NL, 120):
-        raise Failed('logged: no end to "cat /data/logs/dmesg.log"')
+        raise Failed('logged: no end to "cat /data/fw89var/logs/dmesg.log"')
     text = ph.log()[start:]
     for line in (rb'dsp: hung \(', rb'dsp: at the hang pcm=1', rb'dsp: restarted after hang \('):
         if not re.search(line, text):
             raise Failed(f'logged: dmesg.log has no "{line.decode()}" line')
-    print('logged: the hang and the restart are in /data/logs/dmesg.log', flush=True)
+    print('logged: the hang and the restart are in /data/fw89var/logs/dmesg.log', flush=True)
 
 
 def main():
