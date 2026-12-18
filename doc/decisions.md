@@ -3879,3 +3879,14 @@ maintainable.
   decision say.
 - No migration of files at the old places: the firmware is not public yet.
 - Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
+
+## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
+
+*2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*
+
+**Decision:**
+- every feature, service, log, diagnostic and safety mechanism of the SGOLD2 images is in the
+  SGOLD images too (the flash exit log/crash writer first), unless the SGOLD hardware or its
+  stock makes it impossible; each such exception is listed with its reason in
+  [sgold-parity.md](sgold-parity.md);
+- new work lands on both families together, or records why one family waits.
