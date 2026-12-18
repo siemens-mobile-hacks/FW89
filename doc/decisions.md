@@ -3909,9 +3909,11 @@ maintainable.
 
 - Not moved, the user's: `/data/java` (jars), `/data/music` (playlists), `/data/Sounds`,
   `/data/System`, the stock's folders. powerd no longer moves charging logs of an older FW89.
-- **Why the S66 had no logs:** the log writer (`fw89_logs.c`) was built and started only for
-  NewSGold images (the board Makefile's `CONFIG_FS_SIEFFS` branch); SGOLD full images got the
-  weak stubs, so nothing reached a file, and sgold_powerd has no charging log (no charger
-  control). Now every SGOLD full image builds and starts it, before the stock volumes mount (it
+- **Why the S66 had no logs:** the log writer (`fw89_logs.c`, with `logring.c`) was built and
+  started only for NewSGold images (the board Makefile's `CONFIG_FS_SIEFFS` branch), and the
+  console, syslog and early-boot output fed its ring only outside `CONFIG_PMB887X_SGOLD_DIAG`
+  (`fw89_syslog.c`, `pmb887x_serial.c`, `pmb887x_start.c`). SGOLD full images got the weak stubs, so
+  nothing reached a file, and sgold_powerd has no charging log (no charger control). Now every SGOLD
+  full image feeds the ring and builds and starts the writer, before the stock volumes mount (it
   waits for /data's sieffs), sgold_powerd flushes it before `sync()` at switch-off, and the EXIT
   crash writer stays NewSGold-only (`crash: report kept in SRAM (no crash writer on SGOLD)`).

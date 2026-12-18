@@ -24,7 +24,8 @@
 #include <nuttx/serial/serial.h>
 
 #include <platform/console.h>
-#if defined(CONFIG_FS_SIEFFS) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
+#if defined(CONFIG_FS_SIEFFS) && \
+    (!defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL))
 #define FW89_LOGS
 #include <platform/logs.h>
 #endif
