@@ -55,8 +55,10 @@ bool hal_sk65_init(void);
 bool hal_sk65_read(uint8_t events[16]);
 bool hal_sk65_ru(void);
 
-/* S66 D1094xx mono path only, doc/hw/pmic-stock-writes.md. */
+/* S66 D1094xx mono path only, doc/hw/pmic-stock-writes.md. The DAC runs in the 16 kHz family
+ * (PCM), or the 32 kHz one with khz32 (the DSP synth, doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
 bool hal_s66_speaker(bool on);
+bool hal_s66_speaker_rate(bool on, bool khz32);
 /* The stock's key click on the PMIC's click generator (S66, S65); false elsewhere or on a bus
  * error. */
 bool hal_sgold_key_click(void);

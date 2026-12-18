@@ -56,3 +56,10 @@ not changed later: `pmb887x-emu --device` also takes a path to a board TOML, and
 `extends` the bsp's board file could set `analog.M_1`'s `value` (the bsp's include sets 3700;
 `board.extends` is resolved relative to the file's own directory, `board/board.c`). Not tried;
 FW89's tests keep the bsp's board.
+
+**The S75 (2026-12-17):** with the current S75 fullflash's calibration (gain 2987, offset 6419) the
+same 3700 mV reads 3674 mV, 10 %: powerd raises the low alert, and "Battery low" comes up after
+the boot screen and stays over whatever screen is next until a key closes it. Over the video
+screen it refused every direct transfer (`gfx-yuv: layer`) and showed in the video tests'
+screenshots (the orient and overlay failures). `test/emu/video_test.py` closes it as a user
+would, as `ramboot_test.py` does for the S68.

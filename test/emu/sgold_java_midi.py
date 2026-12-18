@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Java MIDI on the S66 (or S65): test/java/midi.jar through the ARM synth (doc/java.md "Sound").
+"""Java MIDI on the S66 (or S65): test/java/midi.jar through the DSP synth (doc/java.md "Sound").
 
-The phones have no DSP synth bank in FW89, so audiod renders javad's MIDI with lib/midi's ARM
-synth. On a copy of the fullflash whose FFS holds only the jar (/data/Java/jam/Games), the UI
+An image built with the S66 resources embedded carries the Siemens MIDI bank, and audiod plays
+javad's MIDI on the 0602 DSP's synth (doc/audiod.md "MIDI"); without them, lib/midi's ARM synth
+renders it. On a copy of the fullflash whose FFS holds only the jar (/data/Java/jam/Games), the UI
 starts the MIDlet (launcher → Java → the jar), which goes through streams, a locator, a tone
 sequence, loops, stop, a player taken over by another, Melody, AudioClip and Nokia Sound
 (test/java/midlets/midi). javad must not refuse MIDI, the speaker amplifier must switch on, the
@@ -30,6 +31,7 @@ from sgold_shell import Console, EMU, ROOT, monitor, require, run, wait
 from sgold_audio import amplifier, with_files
 from midi_test import JAVA_SOUND_S
 sys.path.insert(0, str(ROOT))
+from tools.sgold import audio as resources  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
@@ -98,8 +100,12 @@ def main():
         require(switches and switches[0][1] == '83', f'speaker amplifier not on: {switches}')
         seconds = sounding_seconds(path / 'audio.wav')
         require(seconds >= JAVA_SOUND_S, f'{seconds:.1f} s of sound (want {JAVA_SOUND_S} s)')
-    print(f'PASS {a.board}: Java MIDI through the ARM synth, the MIDlet done in {run_s} s, '
-          f'{seconds:.1f} s of sound')
+        synth = resources.embedded(image)
+        if synth:
+            require('audio: s66 midi start 0' in log, 'MIDI not on the DSP synth')
+            require(not re.search(r'audio: s66 midi (start|stop) -', log), 'DSP synth errors')
+    print(f'PASS {a.board}: Java MIDI through the {"DSP" if synth else "ARM"} synth, the MIDlet '
+          f'done in {run_s} s, {seconds:.1f} s of sound')
 
 
 if __name__ == '__main__':

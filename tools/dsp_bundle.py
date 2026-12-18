@@ -114,6 +114,10 @@ def header(streams):
     return '\n'.join(lines).encode()
 
 
+# Phones built in this process without their stream: tools/fw89.py repeats them at the end.
+SILENT = set()
+
+
 def generate(phones, gen, log=print):
     """Writes gen/fw89_dsp_stream.h for PHONES (one image's). Returns the phones left without a
     stream; raises ValueError when a given fullflash has no accepted one."""
@@ -126,6 +130,7 @@ def generate(phones, gen, log=print):
             continue
         if not path:
             missing.append(phone)
+            SILENT.add(phone)
             log(f'WARNING: FW89_FULLFLASH_{phone.upper()} is unset: the {phone} image carries '
                 f'NO DSP startup stream, so on the {phone} the DSP stays off (no sound, no '
                 f'radio). Set it to the phone\'s fullflash to bundle the stream (D12).')

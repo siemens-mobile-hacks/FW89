@@ -903,6 +903,37 @@ static void midi_out_stop(struct player *p) {
 	p->midi_on = false;
 }
 
+/* A beep or tone over the DSP synth: its parts as notes on the synth's tone channel (the PCM
+ * output is the synth's). The level's 2.5 dB steps are about 6 of velocity on the level curve. */
+static void synth_beep(struct player *p) {
+	struct midi_tone parts[MIDI_TONE_PARTS];
+	unsigned int n = 0, level;
+	uint32_t req = (uint32_t)p->beep_req;
+
+	p->beep_req = -1;
+	if (req & BEEP_REQ_TONE) {
+		req &= ~BEEP_REQ_TONE;
+		parts[0] = (struct midi_tone){(uint16_t)AUDIOD_TONE_FREQ(req), (uint16_t)AUDIOD_TONE_MS(req)};
+		n = parts[0].ms ? 1 : 0;
+		level = AUDIOD_TONE_LEVEL(req);
+	} else {
+		const struct audiod_beep_part *b = audiod_beep_parts(req & 0xFFu, &n);
+
+		if (!b)
+			return;
+		if (n > MIDI_TONE_PARTS)
+			n = MIDI_TONE_PARTS;
+		for (unsigned int i = 0; i < n; i++)
+			parts[i] = (struct midi_tone){b[i].freq, b[i].ms};
+		level = req >> 8 & 0xFFu;
+	}
+	if (!n || level > AUDIOD_BEEP_LEVELS)
+		return;
+	unsigned int down = level ? (AUDIOD_BEEP_LEVELS - level) * 6 : 0;
+
+	midi_player_tones(p->midi, parts, n, (uint8_t)(down < 120 ? 127 - down : 7));
+}
+
 /* One frame of the MIDI track to the synth, starting it first. Lock held, dropped around the
  * output's calls; the frame buffer is the output thread's own. */
 static void midi_step(struct player *p) {
@@ -919,10 +950,13 @@ static void midi_step(struct player *p) {
 	}
 	bool start = !p->midi_on, vol = p->vol_dirty;
 	unsigned int output = p->output, step = p->vol.step;
+	uint16_t gain = p->vol.gain;
 	int err;
 
 	p->vol_dirty = false;
 	pthread_mutex_unlock(&p->mu);
+	if ((start || vol) && p->cfg.out->midi_gain)
+		p->cfg.out->midi_gain(p->cfg.out_ctx, step, gain);
 	if (start) {
 		err = p->cfg.out->midi_start(p->cfg.out_ctx, output, step, p->frame);
 	} else {
@@ -1135,7 +1169,8 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (p->midi && p->state == AUDIOD_PLAYING && !p->at_end) {
-			p->beep_req = -1; /* no beeps over the synth */
+			if (p->beep_req >= 0)
+				synth_beep(p);
 			midi_step(p);
 			continue;
 		}
