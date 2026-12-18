@@ -44,6 +44,7 @@
 #include "java_internal.h"
 #include "inflate.h"
 #include "vm_heap.h"
+#include "vm_report.h"
 
 uint32_t vm_last_ms;
 
@@ -480,9 +481,7 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 
 static void report(const char *class_name, int class_len, const char *message) {
 	char line[160];
-	int n = snprintf(line, sizeof(line), "Uncaught exception: %.*s", class_len, class_name);
-	if (message && *message && n > 0)
-		snprintf(line + n, sizeof(line) - (size_t)n, ": %s", message);
+	vm_report_line(line, sizeof(line), class_name, class_len, message);
 	java_output_write(line, strlen(line));
 	java_output_write("\n", 1);
 }

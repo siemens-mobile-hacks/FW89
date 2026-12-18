@@ -33,6 +33,7 @@
 
 #include "java/java.h"
 #include "inflate.h"
+#include "span.h"
 #include "java_internal.h"
 #include "keyscan.h"
 #include "jpeg.h"
@@ -324,7 +325,7 @@ void Java_fw89_midp_Native_flush(void) {
 	KNI_GetParameterAsObject(1, arr);
 	len = KNI_GetArrayLength(arr);
 	rgb = len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
-	if (rgb && offset >= 0 && offset + (h - 1) * scan + w <= len)
+	if (rgb && java_rows_ok(offset, h, scan, w, len))
 		java_frame_write(rgb, len, offset, scan, x, y, w, h);
 	KNI_EndHandles();
 	bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
@@ -452,7 +453,7 @@ jint Java_fw89_midp_Native_read(void) {
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(2, arr);
 	buf = byte_array(arr, &alen);
-	if (buf && off >= 0 && len >= 0 && off + len <= alen)
+	if (buf && java_span_ok(off, len, alen))
 		n = read(fd, buf + off, len);
 	KNI_EndHandles();
 	KNI_ReturnInt(n >= 0 ? (jint)n : -EINVAL);
@@ -468,7 +469,7 @@ jint Java_fw89_midp_Native_write(void) {
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(2, arr);
 	buf = byte_array(arr, &alen);
-	if (buf && off >= 0 && len >= 0 && off + len <= alen)
+	if (buf && java_span_ok(off, len, alen))
 		n = write(fd, buf + off, len);
 	KNI_EndHandles();
 	KNI_ReturnInt(n >= 0 ? (jint)n : -EINVAL);

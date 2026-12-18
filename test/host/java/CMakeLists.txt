@@ -101,6 +101,15 @@ target_link_libraries(test_java_frame PRIVATE fw89_bus Threads::Threads)
 add_test(NAME java.test_frame COMMAND test_java_frame)
 set_tests_properties(java.test_frame PROPERTIES TIMEOUT 10)
 
+# The natives' bounds checks and the uncaught-exception line, under ASan and UBSan.
+add_executable(test_java_span test_span.c)
+set_target_properties(test_java_span PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_java_span PRIVATE "${FW89_ROOT}/services/java/src")
+target_compile_options(test_java_span PRIVATE -g -O1 -Wall -Wextra -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=undefined)
+target_link_options(test_java_span PRIVATE -fsanitize=address,undefined)
+add_test(NAME java.test_span COMMAND test_java_span)
+
 add_executable(test_vm_heap test_vm_heap.c)
 set_target_properties(test_vm_heap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_vm_heap PRIVATE "${FW89_ROOT}/services/java/include"
