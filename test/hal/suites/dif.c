@@ -184,13 +184,30 @@ static void test_dma(size_t n, const char *what) {
 	done_status = 1;
 	tap_eq_u32("window", 0, (uint32_t)gram_at(0, 0));
 
-	uint64_t t0 = hal_time_us();
-	int ret = hal_dif_write_pixels_async(px, n, on_done, NULL);
+	/* Busy and a second transfer are tried right after the start, before any TAP line takes its
+	 * time on the serial port. A transfer that had already ended when they looked (an emulator
+	 * its host held up) is tried again. */
+	bool dma = n > 2 * hal_dif_packet_words(), busy = false;
+	int ret, second = 0;
+	uint64_t t0;
+
+	for (int attempt = 0;; attempt++) {
+		t0 = hal_time_us();
+		ret = hal_dif_write_pixels_async(px, n, on_done, NULL);
+		if (ret || !dma)
+			break;
+		busy = hal_dif_busy();
+		second = busy ? hal_dif_write_pixels_async(px, 2, on_done, NULL) : 0;
+		if (busy || done_calls == 0 || attempt == 4)
+			break;
+		done_calls = 0;
+		done_status = 1;
+		gram_at(0, 0);
+	}
 	tap_eq_u32(what, 0, (uint32_t)ret);
-	if (n > 2 * hal_dif_packet_words()) {
-		tap_ok(hal_dif_busy(), "%s: busy while the DMA runs", what);
-		tap_eq_u32("second transfer while busy", (uint32_t)-EBUSY,
-		        (uint32_t)hal_dif_write_pixels_async(px, 2, on_done, NULL));
+	if (dma) {
+		tap_ok(busy, "%s: busy while the DMA runs", what);
+		tap_eq_u32("second transfer while busy", (uint32_t)-EBUSY, (uint32_t)second);
 	}
 	while (done_calls == 0 && hal_time_us() - t0 < 1000000u)
 		hal_pmic_wdt_poll();
