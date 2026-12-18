@@ -68,6 +68,16 @@ __aeabi_memclr4
 __clzsi2
 __popcountsi2
 __sync_synchronize
+# C11 atomics on 4-byte objects (ARMv5 has no atomic instructions: NuttX's helpers, IRQs off)
+__atomic_load_4
+__atomic_store_4
+__atomic_exchange_4
+__atomic_compare_exchange_4
+__atomic_fetch_add_4
+__atomic_fetch_sub_4
+__atomic_fetch_and_4
+__atomic_fetch_or_4
+__atomic_fetch_xor_4
 
 # errno, stdio streams (NuttX macros call these)
 __errno
