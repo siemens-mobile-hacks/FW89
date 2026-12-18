@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 242
+#define FW89_API_COUNT 243
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -257,6 +257,7 @@ struct fw89_api {
 	int (*fw89_broadcast_read)(unsigned page, struct fw89_broadcast *out);
 	int (*fw89_telephony_join)(void);
 	size_t (*fw89_system_log)(char *buf, size_t cap);
+	bool (*fw89_fs_space)(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -506,4 +507,5 @@ struct fw89_api {
 		fw89_broadcast_read, \
 		fw89_telephony_join, \
 		fw89_system_log, \
+		fw89_fs_space, \
 	}

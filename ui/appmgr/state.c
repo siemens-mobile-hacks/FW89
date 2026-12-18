@@ -15,6 +15,8 @@
  *   lang=en|ru       interface language
  *   theme=dark|light
  *   build=fixed|real fw89_device_info's commit and build date fixed (About's goldens), or real
+ *   free=fixed|real  fw89_fs_space gives half of each volume as free (Files' and the switcher's
+ *                    goldens: logs written meanwhile moved the figure), or the real figure
  *   audio.*          ignored: audiod's (services/audiod/src/out_dsp.c)
  * Status ("fw89 ui-status KEY=VALUE ..."; batt and charging override powerd's from then on,
  * card storaged's until its next event, play until audiod publishes playback):
@@ -103,6 +105,12 @@ static bool set_test(const char *k, const char *v) {
 		if (strcmp(v, "fixed") && strcmp(v, "real"))
 			return false;
 		ui_test.build_fixed = !strcmp(v, "fixed");
+		return true;
+	}
+	if (!strcmp(k, "free")) {
+		if (strcmp(v, "fixed") && strcmp(v, "real"))
+			return false;
+		ui_test.free_fixed = !strcmp(v, "fixed");
 		return true;
 	}
 	if (!strcmp(k, "theme")) {

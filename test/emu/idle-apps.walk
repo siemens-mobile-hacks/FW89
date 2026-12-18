@@ -4,8 +4,9 @@
 # run by test/emu/idle_test.py after test/ui/idle.walk, with test tracks in
 # /data/music/samples and a card holding two pictures (idle_test.py makes them). Emulator-only
 # ("fw89", "ui" and "sleep" steps); playback is paused at 0:00 before every shot of a song.
-# Key 2 opens Developer.
-cfg noanim=1 hold=1 clock=09:05 date=2026-12-07 lang=en theme=dark
+# Key 2 opens Developer. free=fixed: free space is half of each volume (home-card, the switcher's
+# Files): the logs the phone writes meanwhile moved the real figure.
+cfg noanim=1 hold=1 clock=09:05 date=2026-12-07 lang=en theme=dark free=fixed
 status batt=100 charging=0 card=1  # the card is in (idle.walk said it wasn't)
 expect home
 shot home-card                 # the card's free space

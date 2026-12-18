@@ -6,7 +6,6 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/statvfs.h>
 
 #include <fw89/bluetooth.h>
 
@@ -108,12 +107,7 @@ const char *st_size(char *buf, size_t len, uint64_t bytes) {
 }
 
 bool st_space(const char *dir, uint64_t *avail, uint64_t *total) {
-	struct statvfs v;
-	if (statvfs(dir, &v) != 0 || !v.f_blocks)
-		return false;
-	*avail = (uint64_t)v.f_bavail * v.f_frsize;
-	*total = (uint64_t)v.f_blocks * v.f_frsize;
-	return true;
+	return fw89_fs_space(dir, avail, total, NULL);
 }
 
 const char *st_free_text(char *buf, size_t len, const char *dir) {

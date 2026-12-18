@@ -9,7 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/statvfs.h>
 
 #include <fw89/fw89.h>
 
@@ -27,14 +26,13 @@ static const char *subst(char *buf, size_t len, const char *key, const char *v) 
 /* "12.5 MB free", or "No memory card". */
 static const char *free_text(char *buf, size_t len, const char *dir) {
 	struct fw89_status st;
-	struct statvfs v;
+	uint64_t bytes, total, scale = 1;
 	fw89_status_get(&st);
 	bool card = !strcmp(dir, FW89_DIR_CARD);
-	if ((card && st.card != FW89_CARD_MOUNTED) || statvfs(dir, &v) != 0 || !v.f_blocks) {
+	if ((card && st.card != FW89_CARD_MOUNTED) || !fw89_fs_space(dir, &bytes, &total, NULL)) {
 		snprintf(buf, len, "%s", fw89_tr(card ? "settings.no_card" : "settings.unknown"));
 		return buf;
 	}
-	uint64_t bytes = (uint64_t)v.f_bavail * v.f_frsize, scale = 1;
 	unsigned unit = 0;
 	while (unit < 3 && bytes >= scale * 1024) {
 		scale *= 1024;
