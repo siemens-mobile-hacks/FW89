@@ -17,6 +17,21 @@ static struct java_heap_room probe(size_t bytes) {
 	        .largest = tail > second ? tail : second};
 }
 
+#ifdef FW89_SGOLD_FULL
+/* The 8 MiB SGOLD phones: a 1.5 MiB floor (the stock S66's 1500 KiB) after the 1 MiB steps. */
+int main(void) {
+	/* S66 RAM boot, 2026-12-17: what was free when Java found no heap with D68's limits. */
+	total = 3222552;
+	large = 3202792;
+	second = 64 * 1024;
+	CHECK_INT(java_heap_capacity(STACK, probe), 2 * MIB);
+	total = large = 5 * MIB / 2;
+	CHECK_INT(java_heap_capacity(STACK, probe), 3 * MIB / 2);
+	total = large = 3 * MIB / 2 + 600 * 1024;
+	CHECK_INT(java_heap_capacity(STACK, probe), 0);
+	return check_result("VM heap (SGOLD)");
+}
+#else
 int main(void) {
 	total = large = 10 * MIB;
 	CHECK_INT(java_heap_capacity(0, probe), 6 * MIB);
@@ -61,3 +76,4 @@ int main(void) {
 	CHECK_INT(java_heap_capacity(STACK, probe), 4 * MIB);
 	return check_result("VM heap");
 }
+#endif

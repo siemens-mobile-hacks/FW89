@@ -61,11 +61,39 @@ static void restart(struct midi_player *p) {
 	p->lead_us = p->skip_us;
 }
 
+void midi_player_tones(struct midi_player *p, const struct midi_tone *parts, unsigned int n,
+        uint8_t velocity) {
+	if (n > MIDI_TONE_PARTS)
+		n = MIDI_TONE_PARTS;
+	memcpy(p->tones, parts, n * sizeof(parts[0]));
+	p->tone_n = (uint8_t)n;
+	p->tone_next = 0;
+	p->tone_velocity = velocity;
+	p->tone_end = p->slot;
+}
+
+/* The tone parts at this slot: the next starts where the last ends, the last ends the tone. */
+static void tone_step(struct midi_player *p) {
+	if (p->slot < p->tone_end || (p->tone_next >= p->tone_n && p->synth.tone_key == 0xFF))
+		return;
+	if (p->tone_next >= p->tone_n) {
+		midi_synth_tone(&p->synth, 0, 0);
+		return;
+	}
+	const struct midi_tone *t = &p->tones[p->tone_next++];
+	unsigned int slots = (t->ms + MIDI_SLOT_US / 2000) / (MIDI_SLOT_US / 1000);
+
+	midi_synth_tone(&p->synth, t->freq, p->tone_velocity);
+	p->tone_end = p->slot + (slots ? slots : 1);
+}
+
 bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]) {
 	bool any = false;
 
 	for (unsigned int k = 0; k < MIDI_LANES; k++) {
 		uint64_t until = slot_us(p, p->slot) + MIDI_SLOT_US;
+
+		tone_step(p);
 
 		for (;;) {
 			fetch(p);
@@ -77,7 +105,7 @@ bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]) 
 			p->have_ev = false;
 		}
 		midi_synth_lane(&p->synth, &frame[k * MIDI_LANE_WORDS]);
-		if (frame[k * MIDI_LANE_WORDS] != MIDI_LANE_EMPTY)
+		if (frame[k * MIDI_LANE_WORDS] != midi_lane_empty(&p->synth.bank))
 			any = true;
 		p->slot++;
 		if (at_end(p) && p->loops != 1) {

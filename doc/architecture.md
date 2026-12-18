@@ -510,7 +510,7 @@ PMIC traces.
 - **NuttX's IPv4 stack** (TCP, UDP, the loopback device, `/dev/net/tun`, a RAM routing table, the
   DNS client) is selected by `os/nuttx/boards/pmb887x/configs/common/net.defconfig`, which the
   `fw89*` defconfig fragments include; `nsh` and `bare` don't ([D57](decisions.md)).
-- **The modem app's TUN** (`third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c`) is
+- **The modem app's TUN** (`os/nuttx/siegsm/osmo_tun.c`) is
   osmocom-bb's `osmo_tundev`/`osmo_netdev` over that device and the socket ioctls; a PDP context
   is a TUN interface with the default route through it.
 - **The browser** (`apps/browser`, [browser.md](browser.md)) is the first user: URLs, HTML to

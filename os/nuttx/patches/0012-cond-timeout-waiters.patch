@@ -1,0 +1,42 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+libc/pthread: a waiter that times out in pthread_cond_clockwait() left the condition's waiter
+count raised. Each later broadcast posted once for every waiter that had ever timed out, and the
+surplus posts made later waits on that condition return at once: the video engine's 20 ms
+presentation wait ran about 2,000 times a second (doc/video.md, "Spurious wakeups").
+
+diff --git a/libs/libc/pthread/pthread_condclockwait.c b/libs/libc/pthread/pthread_condclockwait.c
+index d1b899f..79cbd01 100644
+--- a/libs/libc/pthread/pthread_condclockwait.c
++++ b/libs/libc/pthread/pthread_condclockwait.c
+@@ -128,6 +128,28 @@ int pthread_cond_clockwait(FAR pthread_cond_t *cond,
+             }
+         }
+ 
++      /* Without a post, withdraw this waiter from the count. Otherwise
++       * every later broadcast posts for waiters that left long ago, and
++       * the extra counts make later waits on this condition return at
++       * once. If a signaller already took this waiter from the count,
++       * its post is ours: consume it.
++       */
++
++      if (ret != 0)
++        {
++          int wcnt = atomic_read(COND_WAIT_COUNT(cond));
++
++          while (wcnt > 0 &&
++                 !atomic_cmpxchg(COND_WAIT_COUNT(cond), &wcnt, wcnt - 1))
++            {
++            }
++
++          if (wcnt <= 0)
++            {
++              nxsem_wait_uninterruptible(&cond->sem);
++            }
++        }
++
+       /* Reacquire the mutex (retaining the ret). */
+ 
+       sinfo("Re-locking...\n");

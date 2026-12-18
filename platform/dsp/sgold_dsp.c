@@ -41,11 +41,9 @@ static int send_record(const struct dsp_record *r, void *arg) {
 static_assert(S66_STREAM_OFFSET + S66_STREAM_SIZE <= FW89_FLASH_SIZE, "S66 stream in NOR");
 #ifdef FW89_RAMBOOT
 static const uint8_t *const image = (const uint8_t *)(FW89_FLASH_BASE + S66_STREAM_OFFSET);
-#elif FW89_AUDIO_BUILTIN
+#else
 static_assert(FW89_AUDIO_STREAM_SIZE == S66_STREAM_SIZE, "S66 embedded stream size");
 static const uint8_t *const image = FW89_AUDIO_STREAM;
-#else
-static uint8_t image[S66_STREAM_SIZE];
 #endif
 
 static bool valid_stream(struct dsp_stream *stream) {
@@ -61,9 +59,6 @@ bool sgold_resources_load(void) {
 	if (ready)
 		return true;
 	struct dsp_stream stream;
-#if !FW89_AUDIO_BUILTIN
-	memcpy(image, (const void *)(FW89_FLASH_BASE + S66_STREAM_OFFSET), sizeof(image));
-#endif
 	bool route = sgold_route_snapshot();
 	ready = power_init() == 0 && route && valid_stream(&stream);
 	return ready;

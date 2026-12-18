@@ -367,6 +367,13 @@ unsigned int audiod_beep_ms(unsigned int id) {
 	return ms;
 }
 
+const struct audiod_beep_part *audiod_beep_parts(unsigned int id, unsigned int *n) {
+	if (id >= AUDIOD_BEEPS)
+		return NULL;
+	*n = beeps[id].n;
+	return beeps[id].parts;
+}
+
 static void part_start(struct audiod_beep_gen *b) {
 	b->pos = 0;
 	b->len = (uint32_t)((uint64_t)b->part->ms * b->rate / 1000);

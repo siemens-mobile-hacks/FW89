@@ -60,11 +60,11 @@ def main():
     flash_bin.parent.mkdir(parents=True, exist_ok=True)
     data = Path(tempfile.mkdtemp(prefix='java-m3g-'))
     try:
-        (data / 'java').mkdir()
+        (data / 'Java').mkdir()
+        (data / 'fw89var' / 'java').mkdir(parents=True)
         for f in ('m3g.jar', 'm3g.jad'):
-            shutil.copyfile(ROOT / 'test/java' / f, data / 'java' / f)
+            shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
         if a.nojit:
-            (data / 'fw89var' / 'java').mkdir(parents=True)
             (data / 'fw89var' / 'java' / 'nojit').touch()
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode:

@@ -344,6 +344,11 @@ def main(argv=None):
                 continue
             built_jar, kept_jar = out / f'{name}.jar', JAVA / f'{name}.jar'
             built_jad, kept_jad = out / f'{name}.jad', JAVA / f'{name}.jad'
+            if a.check and name == 'icon-jad':
+                # Owner, 2026-12-18: its icon PNG does not rebuild byte for byte on every host;
+                # the comparison is left out rather than made reproducible.
+                print(f'build_midlets: {kept_jar} not compared')
+                continue
             if a.check:
                 for ok, kept in ((same_jar(built_jar, kept_jar), kept_jar),
                                  (same_jad(built_jad, kept_jad, built_jar, kept_jar), kept_jad)):

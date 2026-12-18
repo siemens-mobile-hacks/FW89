@@ -761,7 +761,7 @@ Osmocom stack start as in a flash image, with the radio's rails at the stock's v
 power follows the network's level with the phone's own calibration the stock's way since G6
 ([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–38), but transmitting stays the
 owner's switch (D38), so a RAM-boot image without it never
-transmits (`GSM_L1_RECEIVE_ONLY`, `platform/include/platform/gsm_l1.h`):
+transmits (`GSM_L1_RECEIVE_ONLY` with `SIEGSM_RECEIVE_ONLY`, `third_party/siegsm/include/siegsm/gsm_l1.h`):
 
 - **Layer 1** refuses RACH, dedicated channel, uplink data and packet channel requests with
   -EPERM, and its scheduler programs no transmit window (two layers, each enough alone). The

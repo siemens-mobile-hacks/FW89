@@ -313,7 +313,9 @@ def exercise(name, flash, ram=None):
         check_ram_clock(log, trace)
         require(writes[-1:] == ['0E: 14'] and writes.count('0E: 14') == 1,
                 f'expected one final POWER request: {writes[-4:]}')
-        check_s66_ram_light(trace.replace('[PMIC] WRITE[1] 0E: 14', ''))
+        # The MIDlet's MIDI powers the audio codec (PMIC 0x42-0x5C); only light registers count.
+        light = re.sub(r'.*\[PMIC\] WRITE\[1\] (?!0[7C]|1[234])[0-9A-F]{2}: .*\n?', '', trace)
+        check_s66_ram_light(light)
     else:
         require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
         # The stock's path (doc/hw/backlight.md facts 3, 8): master, VBOOST_EN, both sinks.

@@ -116,7 +116,10 @@ RAM boot). `com.siemens.IMEI` is 15 digits, as on the stock phones
 ([hw/imei.md](hw/imei.md)), or telephony's test IMEI, 358900000000890, when it is unknown. Stock games parse it without a null check: Wappo 2 binds
 its saved settings to it, and with null its settings never loaded and its player list threw
 `NullPointerException` (the owner's EL71). Super Stack Attack and Download Assistant read it
-too. `com.siemens.MCC` and `MNC` stay null.
+too. `com.siemens.MCC` and `MNC` stay null. `com.siemens.OSVersion` is the phone's newest
+stock firmware version (`45` on the EL71), `microedition.encoding` is `ISO8859_1`, and
+`microedition.platform` is FW89's own string unless the suite asks for the phone's
+`SIE-<model>/<version>` ([java.md](java.md), "System properties"; D68).
 
 ## What does nothing, and why
 

@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * SGOLD powerd: the battery monitor (S66 only, sgold_battery.c) and the backlight's timeout
- * (core.h's policy). No charger control, alerts or automatic shutdown. The UI's first activity, after its first frame, lights
- * the screen; keys keep it lit; the timeout dims and fades it, then turns it off, at the
- * brightness setting's PWM (doc/hw/backlight.md facts 9, 10).
+ * SGOLD powerd: the battery monitor (S66 and S65, sgold_battery.c), charging on the boards that
+ * charge (sgold_charge.c) and the backlight's timeout (core.h's policy). No alerts or automatic
+ * shutdown yet. The UI's first activity, after its first frame, lights the screen; keys keep it
+ * lit; the timeout dims and fades it, then turns it off, at the brightness setting's PWM
+ * (doc/hw/backlight.md facts 9, 10).
  */
 #include <errno.h>
 #include <pthread.h>
@@ -20,10 +21,12 @@
 
 #include "core.h"
 #include "power_settings.h"
+#include "sgold_charge.h"
 #include "sgold_gauge.h"
 
 #define SAMPLE_MS  2000u
 #define PUBLISH_MS 60000u
+#define LOOP_MS    500u /* the charger's events */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
@@ -38,14 +41,18 @@ static uint32_t now_ms(void) {
 	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
 }
 
+/* With a supply in, the level from the AMC cycle's L, as the stock's gauge (charging.md fact 40). */
 static int sample(struct powerd_battery *out) {
 	struct power_battery bat;
 	int ret = power_battery_read(&bat);
 	if (ret < 0)
 		return ret;
-	uint8_t pct = s66_percent(bat.mv);
+	int mv = bat.mv;
+	sgold_charge_low(&mv);
+	uint8_t pct = s66_percent(mv);
 	*out = (struct powerd_battery){
-	        .mv = bat.mv, .raw_mv = bat.mv, .percent = pct, .capacity = pct};
+	        .mv = (uint16_t)mv, .raw_mv = (uint16_t)bat.mv, .percent = pct, .capacity = pct};
+	sgold_charge_status(out);
 	return 0;
 }
 
@@ -173,10 +180,12 @@ static void *monitor(void *arg) {
 	uint32_t last = now_ms(), published = last;
 	for (;;) {
 		uint32_t now = now_ms();
-		if (battery && now - last >= SAMPLE_MS) {
+		bool charge = battery && sgold_charge_poll(now, status.battery.raw_mv);
+		if (battery && (charge || now - last >= SAMPLE_MS)) {
 			last = now;
 			uint16_t mv = status.battery.mv;
-			if (sample(&status.battery) == 0 && (status.battery.mv != mv || now - published >= PUBLISH_MS)) {
+			if (sample(&status.battery) == 0 &&
+			        (charge || status.battery.mv != mv || now - published >= PUBLISH_MS)) {
 				bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_BATTERY, &status.battery,
 				        sizeof(status.battery));
 				published = now;
@@ -185,6 +194,11 @@ static void *monitor(void *arg) {
 		apply(policy_tick(&pol, now), now);
 		uint32_t wait = battery ? SAMPLE_MS - (now - last) : SAMPLE_MS;
 		uint32_t timer = policy_wait_ms(&pol, now);
+		if (timer < wait)
+			wait = timer;
+		if (battery && wait > LOOP_MS)
+			wait = LOOP_MS;
+		timer = sgold_charge_wait_ms(now);
 		if (timer < wait)
 			wait = timer;
 		struct bus_msg msg;
@@ -199,8 +213,12 @@ int powerd_start(void) {
 	/* A board without a battery reading (power_init -ENODEV) still gets the screen policy. */
 	int ret = power_init();
 	battery = ret == 0;
-	if (battery)
+	if (battery) {
+		int r = sgold_charge_init();
+		if (r < 0)
+			printf("powerd: charging failed to start %d\n", r);
 		ret = sample(&status.battery);
+	}
 	if (ret < 0 && ret != -ENODEV)
 		return ret;
 	bus = bus_open(BUS_EP_POWERD, 0);

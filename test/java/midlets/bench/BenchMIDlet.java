@@ -82,6 +82,23 @@ public class BenchMIDlet extends MIDlet implements Runnable {
 		sink += strings(2000);
 		report("strings", t);
 
+		/* new String(byte[]) and getBytes(): the default encoding (microedition.encoding), and
+		   both spellings of ISO 8859-1, of which phoneME's fast path takes only ISO8859_1. Not
+		   in the total, which stays comparable with earlier runs. */
+		byte[] text = new byte[64];
+		for (int i = 0; i < text.length; i++)
+			text[i] = (byte)(0x41 + i % 26);
+		String[] encodings = {null, "ISO8859-1", "ISO8859_1"};
+		String[] labels = {"bytes-default", "bytes-iso8859-1", "bytes-iso8859_1"};
+		for (int e = 0; e < encodings.length; e++) {
+			t = System.currentTimeMillis();
+			sink += bytes(2000, text, encodings[e]);
+			long ms = System.currentTimeMillis() - t;
+			StringBuffer line = new StringBuffer("Bench: ");
+			line.append(labels[e]).append(' ').append(ms).append(" ms");
+			System.out.println(line.toString());
+		}
+
 		int w = screen.getWidth(), h = screen.getHeight();
 		Image off = Image.createImage(w, h);
 		Graphics g = off.getGraphics();
@@ -443,6 +460,16 @@ public class BenchMIDlet extends MIDlet implements Runnable {
 			d = d * 0.999 + Math.sqrt(i);
 		}
 		return (int)f + (int)d;
+	}
+
+	private static int bytes(int n, byte[] text, String encoding) throws Exception {
+		int sum = 0;
+		for (int i = 0; i < n; i++) {
+			String str = encoding == null ? new String(text) : new String(text, encoding);
+			byte[] back = encoding == null ? str.getBytes() : str.getBytes(encoding);
+			sum += str.charAt(i & 63) + back[(i + 1) & 63];
+		}
+		return sum;
 	}
 
 	private static int strings(int n) {

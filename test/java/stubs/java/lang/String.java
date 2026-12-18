@@ -8,6 +8,8 @@ public final class String implements CharSequence {
 	public String(char[] value, int offset, int count) {}
 	public String(byte[] bytes, int offset, int length, int hibyte) {}
 	public String(byte[] bytes, int hibyte) {}
+	public String(byte[] bytes) {}
+	public String(byte[] bytes, int offset, int length) {}
 	public int length() { return 0; }
 	public char charAt(int index) { return 0; }
 	public CharSequence subSequence(int start, int end) { return null; }

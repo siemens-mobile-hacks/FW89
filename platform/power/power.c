@@ -15,9 +15,10 @@
 #include <platform/console.h>
 #include <platform/display.h>
 #include <platform/dsp.h>
+#include <platform/flashmap.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
-#include <platform/sim.h>
+#include <siegsm/sim.h>
 
 #include "../dsp/stream.h"
 #include "eelite.h"
@@ -25,6 +26,8 @@
 #define CALIBRATION_BLOCK 67u
 #define RESTART_DRAIN_MS  500u
 #define OFF_DRAIN_MS      30u
+/* Longer than one block erase. */
+#define FREEZE_MS         5000u
 
 static struct power_calibration cal;
 static struct power_temperature_cal temp_cal;
@@ -182,7 +185,17 @@ unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
 	return n;
 }
 
+/* No erase or program of /data is cut by the power going: a cut erase leaves a half-erased block. */
+static void stop_flash_writes(void) {
+	int waited = flashmap_freeze(FREEZE_MS);
+	if (waited < 0)
+		hal_log(HAL_LOG_ERR, "power: a flash operation still running after %u ms", FREEZE_MS);
+	else
+		hal_log(HAL_LOG_INFO, "power: flash writes stopped (waited %d ms)", waited);
+}
+
 static _Noreturn void switch_off(bool drain) {
+	stop_flash_writes();
 	hal_log(HAL_LOG_INFO, "power: off");
 	/* The final watchdog loop masks IRQs. A full 256-byte TX queue needs 23 ms at
 	   115200 baud. Never wait for the console on a low battery or a fault. */
@@ -223,6 +236,7 @@ int power_charge_only(void) {
 
 /* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
 void power_restart(void) {
+	stop_flash_writes();
 	dsp_pcm_shutdown();
 	/* Allow one SIM answer timeout. A reset must not interrupt a live exchange. */
 	int sim = sim_prepare_reset(2000);

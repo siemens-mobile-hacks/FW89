@@ -34,6 +34,9 @@
 #include "libavutil/attributes.h"
 #include "idctdsp.h"
 #include "xvididct.h"
+#if ARCH_ARM
+#include "libavutil/arm/cpu.h" /* FW89 */
+#endif
 
 #define ROW_SHIFT 11
 #define COL_SHIFT  6
@@ -338,6 +341,11 @@ av_cold void ff_xvid_idct_init(IDCTDSPContext *c)
 
 #if ARCH_X86 && HAVE_X86ASM
     ff_xvid_idct_init_x86(c);
+#elif ARCH_ARM && HAVE_ARMV5TE_EXTERNAL /* FW89 */
+    if (have_armv5te(av_get_cpu_flags())) {
+        c->idct_put = ff_xvid_idct_put_armv5te;
+        c->idct_add = ff_xvid_idct_add_armv5te;
+    }
 #elif ARCH_MIPS
     ff_xvid_idct_init_mips(c);
 #endif

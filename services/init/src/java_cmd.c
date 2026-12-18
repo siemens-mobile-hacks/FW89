@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- *   fw89 java run JAR MAIN    start the jar's main class on the VM (JAR under /data/java)
+ *   fw89 java run JAR MAIN    start the jar's main class on the VM (JAR under /data/Java)
  *   fw89 java midlet PATH     start the MIDlet suite at PATH (anywhere, as Files does; spaces
  *                             as typed), without the UI
  *   fw89 java stop            ask the running VM to stop: "java: stop <ms> ms", how long javad took
@@ -20,8 +20,8 @@
  *                             a Java loop through BXJ at the lowest priority, poked from here
  *                             (JE cleared, then the configuration, then the code) until it ends
  *   fw89 java jazelle on|off|status
- *                             Jazelle for the next Java runs (/data/fw89var/java/jazelle), and
- *                             how the last one went
+ *                             Jazelle for the next Java runs (/data/fw89var/java/jazelle), and how the
+ *                             last one went
  */
 #include <errno.h>
 #include <fcntl.h>

@@ -328,9 +328,20 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 	}
 }
 
+/* The folder games go into (JAVA_DIR), made at the first boot (or after the phone's drives were
+   erased) so that it shows in Files; a mounted /data is the condition, not a pseudo directory. */
+static void make_folders(void) {
+	struct stat st;
+	if (stat("/data", &st) != 0 || !S_ISDIR(st.st_mode) || stat(JAVA_DIR, &st) == 0)
+		return;
+	int ret = mkdir(JAVA_DIR, 0755) == 0 ? 0 : -errno;
+	printf("javad: made " JAVA_DIR " %d\n", ret);
+}
+
 static void *loop(void *arg) {
 	(void)arg;
 	struct bus_msg m;
+	make_folders();
 	printf("javad: " JAVA_DIR "\n");
 	fflush(stdout);
 	for (;;) {

@@ -86,6 +86,7 @@ public final class MidpTest {
 		files();
 		midlet(args[1]);
 		centring();
+		scaling();
 		siemens();
 		if (failures != 0)
 			System.exit(1);
@@ -1289,6 +1290,12 @@ public final class MidpTest {
 		        Keys.choose(0x10, null) == Keys.SIEMENS && Keys.choose(0, null) == Keys.SIEMENS &&
 		        Keys.choose(-2, null) == Keys.SIEMENS && Keys.choose(0x02, " Siemens") ==
 		        Keys.SIEMENS && Keys.choose(0x01, "nokia") == Keys.NOKIA);
+		/* D68: Bombus and its mods get the Siemens set; another suite of the class does not. */
+		check("Bombus gets the Siemens keys", Keys.knownSiemens("midlet.Bombus", "Evgs") &&
+		        Keys.knownSiemens("midlet.BombusMod", "Evgs and ad") &&
+		        Keys.knownSiemens("midlet.Bombus", " Evgs, ad") &&
+		        !Keys.knownSiemens("midlet.Bombus", "Someone") &&
+		        !Keys.knownSiemens("midlet.Other", "Evgs") && !Keys.knownSiemens(null, null));
 		Keys.use(Keys.SIEMENS);
 	}
 
@@ -1827,6 +1834,16 @@ public final class MidpTest {
 		check("centre options on", o[0] == Centre.ON && o[1] == 176 && o[2] == 220);
 		o = Centre.parse("centre=off\nsize=12\n");
 		check("centre options off, bad size", o[0] == Centre.OFF && o[1] == 132 && o[2] == 176);
+		/* D68: the "Phone name" option, else the suite's FW89-Platform property. */
+		check("platform option", Centre.parse(null)[4] == Centre.PLATFORM_AUTO &&
+		        Centre.parse("platform=siemens\n")[4] == Centre.PLATFORM_SIEMENS &&
+		        Centre.parse("platform=fw89\n")[4] == Centre.PLATFORM_FW89 &&
+		        Centre.parse("platform=x\n")[4] == Centre.PLATFORM_AUTO);
+		check("platform choice", !Midp.siemensPlatform(Centre.PLATFORM_AUTO, null) &&
+		        Midp.siemensPlatform(Centre.PLATFORM_AUTO, " Siemens") &&
+		        !Midp.siemensPlatform(Centre.PLATFORM_AUTO, "fw89") &&
+		        !Midp.siemensPlatform(Centre.PLATFORM_FW89, "siemens") &&
+		        Midp.siemensPlatform(Centre.PLATFORM_SIEMENS, null));
 		check("size of a full frame", Arrays.equals(Centre.match(132, 176, 240, 320), new int[] {132, 176}) &&
 		        Arrays.equals(Centre.match(129, 173, 240, 320), new int[] {132, 176}) &&
 		        Arrays.equals(Centre.match(176, 204, 240, 320), new int[] {176, 208}) &&
@@ -1998,6 +2015,104 @@ public final class MidpTest {
 		corner.repaint();
 		d.runWork();
 		check("raw canvas pixels remain live after the paint", frame(210, 300) == 0x654321);
+	}
+
+	private static boolean placed(int mode, int w, int h, int sw, int sh, int x, int y, int dw, int dh) {
+		return Arrays.equals(Centre.place(mode, w, h, sw, sh), new int[] {x, y, dw, dh});
+	}
+
+	/* A canvas smaller than the screen shown larger (Centre.place, javad's area filter). */
+	private static void scaling() {
+		check("scale defaults to fit", Centre.parse(null)[3] == Centre.FIT &&
+		        Centre.parse("centre=on\nsize=1x1\n")[3] == Centre.FIT);
+		check("scale options", Centre.parse("scale=integer\n")[3] == Centre.INTEGER &&
+		        Centre.parse("scale=smooth\n")[3] == Centre.SMOOTH &&
+		        Centre.parse("scale=fill\n")[3] == Centre.FILL && Centre.parse("scale=off\n")[3] == Centre.NONE);
+		check("fit: 132x176 fills 240x320", placed(Centre.FIT, 132, 176, 240, 320, 0, 0, 240, 320));
+		check("fit: 176x208 to the screen's width", placed(Centre.FIT, 176, 208, 240, 320, 0, 18, 240, 284));
+		check("fit: 128x128 and 128x160", placed(Centre.FIT, 128, 128, 240, 320, 0, 40, 240, 240) &&
+		        placed(Centre.FIT, 128, 160, 240, 320, 0, 10, 240, 300));
+		check("fit: whole factors when they fill", placed(Centre.FIT, 120, 160, 240, 320, 0, 0, 240, 320) &&
+		        placed(Centre.FIT, 96, 65, 240, 320, 0, 78, 240, 163));
+		check("fit: not for a quarter or less", placed(Centre.FIT, 128, 128, 132, 176, 2, 24, 128, 128) &&
+		        placed(Centre.FIT, 101, 80, 132, 176, 0, 35, 132, 105));
+		check("integer", placed(Centre.INTEGER, 101, 80, 240, 320, 19, 80, 202, 160) &&
+		        placed(Centre.INTEGER, 176, 208, 240, 320, 32, 56, 176, 208));
+		check("fill and off", placed(Centre.FILL, 176, 208, 240, 320, 0, 0, 240, 320) &&
+		        placed(Centre.NONE, 132, 176, 240, 320, 54, 72, 132, 176));
+		check("smooth: fit's size", placed(Centre.SMOOTH, 176, 208, 240, 320, 0, 18, 240, 284) &&
+		        placed(Centre.SMOOTH, 128, 128, 132, 176, 2, 24, 128, 128));
+		check("the screen's size is never scaled", placed(Centre.FILL, 240, 320, 240, 320, 0, 0, 240, 320));
+
+		/* On at 120x160, fit: every canvas pixel becomes 2x2, the size told stays 120x160. */
+		Display.install(new Display());
+		Display d = Display.instance();
+		d.centre(Centre.ON, 120, 160);
+		d.scale(Centre.FIT);
+		Painter p = new Painter(120, 160);
+		d.setCurrent(p);
+		d.runWork();
+		check("fit: the canvas keeps its size", p.getWidth() == 120 && p.getHeight() == 160);
+		check("fit: shown at 2x", win(d).equals("0,0 120x160") && d.view()[0] == 240 &&
+		        d.view()[1] == 320, win(d) + " " + d.view()[0] + "x" + d.view()[1]);
+		check("fit: a pixel is 2x2", frame(0, 0) == 0xff0000 && frame(3, 3) == 0xff0000 &&
+		        frame(4, 4) == 0x2060c0 && frame(239, 319) == 0x2060c0, Integer.toHexString(frame(4, 4)));
+
+		/* Automatic, fit: centred and scaled once its full frame shows its size. */
+		Display.install(new Display());
+		d = Display.instance();
+		d.centre(Centre.AUTO, 132, 176);
+		d.scale(Centre.FIT);
+		p = new Painter(176, 208);
+		d.setCurrent(p);
+		d.runWork();
+		check("auto fit: centred and scaled", win(d).equals("0,18 176x208") && d.view()[0] == 240 &&
+		        d.view()[1] == 284, win(d));
+		check("auto fit: black above and below", frame(120, 17) == 0 && frame(120, 302) == 0 &&
+		        frame(120, 18) == 0x2060c0 && frame(120, 301) == 0x2060c0);
+		/* Pixel (1, 1) of the game is red, (2, 2) blue: screen pixel (2, 20) straddles both, it
+		   covers 176/240 of a game pixel from 2 * 176/240 = 1.47 on, and its centre, 1.83, is in
+		   the red one. Fit takes the nearest pixel; smooth blends. */
+		check("auto fit: the nearest pixel", frame(2, 20) == 0xff0000, Integer.toHexString(frame(2, 20)));
+		d.scale(Centre.SMOOTH);
+		p.repaint();
+		d.runWork();
+		int mixed = frame(2, 20);
+		check("auto smooth: a straddling pixel is blended", win(d).equals("0,18 176x208") &&
+		        mixed != 0xff0000 && mixed != 0x2060c0 && ((mixed >> 16) & 0xff) > 0x20 &&
+		        ((mixed >> 16) & 0xff) < 0xff, Integer.toHexString(mixed));
+		d.scale(Centre.FIT);
+		p.repaint();
+		d.runWork();
+		d.handleEvent(1, Canvas.KEY_NUM5);
+		d.runWork();
+		check("auto fit: a key reaches the scaled game", p.keys == 1 && frame(120, 150) == 0x20a040);
+		Form f = new Form("form");
+		d.setCurrent(f);
+		d.runWork();
+		check("auto fit: a form is not scaled", win(d).equals("0,0 240x320") && d.view()[0] == 240);
+		d.setCurrent(p);
+		d.runWork();
+		check("auto fit: back to the scaled canvas", win(d).equals("0,18 176x208") && d.view()[1] == 284);
+
+		/* A GameCanvas with integer scaling: its buffer goes through the fast flush. */
+		Display.install(new Display());
+		d = Display.instance();
+		d.centre(Centre.ON, 101, 80);
+		d.scale(Centre.INTEGER);
+		GameCanvas game = new GameCanvas(false) {
+		};
+		d.setCurrent(game);
+		d.runWork();
+		Graphics gg = game.getGraphics();
+		gg.setColor(0x804020);
+		gg.fillRect(0, 0, 101, 80);
+		gg.setColor(0x00ff00);
+		gg.fillRect(100, 79, 1, 1);
+		game.flushGraphics();
+		check("integer: a game canvas at 2x", win(d).equals("19,80 101x80") && frame(19, 80) == 0x804020 &&
+		        frame(18, 80) == 0 && frame(219, 238) == 0x00ff00 && frame(220, 239) == 0x00ff00 &&
+		        frame(218, 239) == 0x804020 && frame(221, 239) == 0, win(d));
 	}
 
 	private static void sleep(long ms) {
