@@ -13,6 +13,11 @@
  * relocation list (each relocation with its original addend), and the old copy is then marked
  * dead.
  *
+ * A span may be read-only at run time (its flash partition holds something else FW89 reads, so
+ * programming it would stall that): the flasher fills it, the store runs what is there and never
+ * writes it. Copies made of its modules go elsewhere and win by their sequence number; an
+ * uninstall writes a tombstone (a record that only says "NAME is gone") instead of the dead word.
+ *
  * Code and read-only data run where they lie in flash; calls to the core and to libraries are
  * direct where BL reaches. Variables have a fixed address in a data window and hot code one in a
  * hot window (both virtual, chosen at install): the platform maps RAM there while the module is
@@ -38,6 +43,7 @@ enum appstore_kind {
 	APPSTORE_UI = 2,
 	APPSTORE_LIBRARY = 3,
 	APPSTORE_RESOURCES = 4, /* a bundle's share/ files */
+	APPSTORE_TOMBSTONE = 5, /* inside the store only: a read-only span's module is gone */
 };
 
 enum appstore_state {
@@ -49,6 +55,7 @@ enum appstore_state {
 
 struct appstore_span {
 	uint32_t start, size, block; /* flash addresses; start and size multiples of block */
+	bool readonly;               /* never programmed or erased: the flasher writes it */
 };
 
 struct appstore_flash {
@@ -83,6 +90,7 @@ struct appstore_module {
 	uint32_t res, res_count;
 	int opened;  /* appstore_open count */
 	bool broken; /* a relink found an import gone or a structure changed: REBUILD */
+	uint8_t buried; /* inside the store: a tombstone's kind of module */
 };
 
 /* What the store needs from the firmware it links against. */
@@ -115,6 +123,7 @@ struct appstore {
 	unsigned n; /* every record found, live, dead or uncommitted */
 	struct appstore_module rec[APPSTORE_MAX];
 	uint8_t live[APPSTORE_MAX]; /* rec[i] is the live copy of its name */
+	uint8_t tomb[APPSTORE_MAX]; /* rec[i] is a tombstone still hiding a read-only copy */
 	uint32_t next_seq;
 	uint32_t writes; /* program and erase calls made, for the tests */
 	char error[128];

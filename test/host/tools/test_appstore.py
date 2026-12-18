@@ -93,9 +93,10 @@ class AppStore(unittest.TestCase):
         self.mods[out] = elf
         return elf
 
-    def store(self, image, *args, host=False, cut=None, core=1, relink=False):
+    def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None):
         opts = ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
-            ['--relink'] if relink else [])
+            ['--relink'] if relink else []) + (
+            ['--readonly', str(readonly)] if readonly is not None else [])
         cmd = ([self.host] if host else ['qemu-arm', '-cpu', 'arm926', self.arm]) + opts + [image]
         script = Path(str(image) + '.cmds')
         script.write_text(' '.join(str(a) for a in args) + '\n')
@@ -296,6 +297,55 @@ class AppStore(unittest.TestCase):
                 redo = [m for m in modules(p.stdout)]
                 self.assertEqual([(n, v) for n, v, _ in redo], [(n, v) for n, v, _ in after],
                                  f'{what} cut {cut}: {redo} != {after}')
+
+    def test_readonly_span(self):
+        """A span the flasher filled: run in place, copies elsewhere, tombstones for removals."""
+        img = self.image('ro')
+        self.ok(img, 'install', self.relocs(), ',', 'install', self.lib(), ',', 'install',
+                self.user(), ',', 'list')
+        # The flasher's image has everything in span 0 (the first 256 KiB).
+        out = self.ok(img, 'list', readonly=0)
+        self.assertTrue(all(int(line.split(' at ')[1].split()[0], 16) < 0x40000
+                            for line in out.splitlines() if line.startswith('module ')), out)
+        out = self.ok(img, 'run', 'user', ',', 'space', readonly=0)
+        self.assertIn('lib 42 1', out)
+        self.assertIn('space 131072 of 393216', out)
+        # Uninstalled: a tombstone in span 1, and it stays gone at the next start.
+        out = self.ok(img, 'uninstall', 'relocs', ',', 'list', readonly=0)
+        self.assertIn('uninstall 0: relocs uninstalled', out)
+        out = self.ok(img, 'list', ',', 'space', readonly=0)
+        self.assertEqual(modules(out), [('mylib', '1.5', 'ready'), ('user', '1.0', 'ready')])
+        self.assertIn('space 126976 of 393216', out)
+        # Installed again: the new copy wins over the tombstone, which goes.
+        out = self.ok(img, 'install', self.relocs(), ',', 'run', 'relocs', ',', 'space',
+                      readonly=0)
+        self.assertIn('value 42', out)
+        out = self.ok(img, 'uninstall', 'relocs', ',', 'list', readonly=0)
+        self.assertEqual(modules(out), [('mylib', '1.5', 'ready'), ('user', '1.0', 'ready')])
+        out = self.ok(img, 'list', readonly=0)
+        self.assertEqual(modules(out), [('mylib', '1.5', 'ready'), ('user', '1.0', 'ready')])
+        # A core update relinks the read-only modules into span 1.
+        out = self.ok(img, 'list', ',', 'run', 'user', core=2, relink=True, readonly=0)
+        self.assertEqual(modules(out), [('mylib', '1.5', 'ready'), ('user', '1.0', 'ready')])
+        self.assertTrue(all(int(line.split(' at ')[1].split()[0], 16) >= 0x40000
+                            for line in out.splitlines() if line.startswith('module ')), out)
+        self.assertIn('lib 42 1', out)
+        # Every cut of an uninstall that needs a tombstone leaves the module there or gone.
+        base = self.image('ro-base')
+        self.ok(base, 'install', self.relocs(), ',', 'install', self.lib(), host=True)
+        work = self.tmp / 'ro-cut.img'
+        shutil.copyfile(base, work)
+        total = int(self.ok(work, 'uninstall', 'relocs', host=True, readonly=0).split(
+            'writes ')[-1])
+        self.assertGreater(total, 0)
+        for cut in range(total):
+            shutil.copyfile(base, work)
+            p = self.store(work, 'uninstall', 'relocs', host=True, readonly=0, cut=cut)
+            self.assertEqual(p.returncode, 77, p.stdout)
+            out = self.ok(work, 'uninstall', 'relocs', ',', 'list', host=True, readonly=0)
+            self.assertEqual(modules(out), [('mylib', '1.5', 'ready')], f'cut {cut}: {out}')
+            out = self.ok(work, 'list', host=True, readonly=0)
+            self.assertEqual(modules(out), [('mylib', '1.5', 'ready')], f'cut {cut}: {out}')
 
     def test_damaged_area(self):
         """Random damage: the store mounts without crashing and keeps what is intact."""

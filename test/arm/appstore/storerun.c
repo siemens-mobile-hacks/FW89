@@ -3,7 +3,8 @@
  * lib/appstore's test harness (test/host/tools/test_appstore.py). An apps area in a file, worked
  * on by commands:
  *
- *   storerun [--core-id N] [--core VERSION] [--cut N] [--relink] IMAGE COMMAND [, COMMAND]...
+ *   storerun [--core-id N] [--core VERSION] [--cut N] [--relink] [--readonly K] IMAGE
+ *            COMMAND [, COMMAND]... | @FILE
  *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
  *     | compact | space | run NAME [ARGS...]
  *
@@ -51,6 +52,7 @@ extern uint8_t flash_mem[], data_mem[], hot_mem[];
 
 static const char *image;
 static long cut = -1;
+static int readonly_span = -1; /* --readonly: writes there are an error */
 static long writes;
 static uint32_t core_id = 1;
 static const char *core_version = "0.44";
@@ -86,6 +88,10 @@ static int program(void *ctx, uint32_t addr, const void *src, size_t len) {
 		printf("error: program %08lx+%lu outside the area\n", (unsigned long)addr, (unsigned long)len);
 		exit(3);
 	}
+	if (readonly_span >= 0 && (addr - FLASH_BASE) / 0x40000u == (unsigned)readonly_span) {
+		printf("error: program %08lx in the read-only span\n", (unsigned long)addr);
+		exit(3);
+	}
 	uint8_t *d = ptr(addr);
 	const uint8_t *s = src;
 	size_t n = len;
@@ -107,6 +113,10 @@ static int erase(void *ctx, uint32_t addr) {
 	(void)ctx;
 	if (addr < FLASH_BASE || (addr - FLASH_BASE) % BLOCK || addr - FLASH_BASE >= FLASH_SIZE) {
 		printf("error: erase at %08lx\n", (unsigned long)addr);
+		exit(3);
+	}
+	if (readonly_span >= 0 && (addr - FLASH_BASE) / 0x40000u == (unsigned)readonly_span) {
+		printf("error: erase %08lx in the read-only span\n", (unsigned long)addr);
 		exit(3);
 	}
 	memset(ptr(addr), 0xFF, writes == cut ? BLOCK / 2 : BLOCK);
@@ -322,6 +332,8 @@ int main(int argc, char **argv) {
 			cut = atol(argv[++i]);
 		else if (!strcmp(argv[i], "--relink"))
 			relink = true;
+		else if (!strcmp(argv[i], "--readonly") && i + 1 < argc)
+			readonly_span = atoi(argv[++i]);
 		else {
 			printf("error: usage\n");
 			return 2;
@@ -360,7 +372,8 @@ int main(int argc, char **argv) {
 		memset(flash_mem, 0xFF, FLASH_SIZE);
 	}
 	struct appstore_flash fl = {.nspans = 2,
-	        .span = {{FLASH_BASE, 0x40000, BLOCK}, {FLASH_BASE + 0x40000, 0x20000, BLOCK}},
+	        .span = {{FLASH_BASE, 0x40000, BLOCK, readonly_span == 0},
+	                {FLASH_BASE + 0x40000, 0x20000, BLOCK, readonly_span == 1}},
 	        .map = map,
 	        .program = program,
 	        .erase = erase};

@@ -108,12 +108,21 @@ static int span_of(const struct appstore *s, uint32_t addr) {
 	return -1;
 }
 
+static bool readonly_at(const struct appstore *s, uint32_t addr) {
+	int k = span_of(s, addr);
+	return k < 0 || s->f.span[k].readonly;
+}
+
 static int program(struct appstore *s, uint32_t addr, const void *src, size_t len) {
+	if (readonly_at(s, addr))
+		return -EROFS;
 	s->writes++;
 	return s->f.program(s->f.ctx, addr, src, len);
 }
 
 static int erase(struct appstore *s, uint32_t addr) {
+	if (readonly_at(s, addr))
+		return -EROFS;
 	s->writes++;
 	return s->f.erase(s->f.ctx, addr);
 }
@@ -130,8 +139,11 @@ static bool dead(const struct appstore *s, uint32_t addr) {
 	return rd32(at(s, addr + DEAD_OFF)) != ERASED;
 }
 
+/* A read-only span's record isn't marked: a newer copy or a tombstone hides it. */
 static int mark_dead(struct appstore *s, struct appstore_module *m) {
 	static const uint32_t zero = 0;
+	if (readonly_at(s, m->addr))
+		return 0;
 	return program(s, m->addr + DEAD_OFF, &zero, 4);
 }
 
@@ -158,7 +170,7 @@ static bool in_record(const struct hdr *h, uint32_t off, uint32_t len) {
 }
 
 static bool sane(const struct hdr *h) {
-	return h->kind >= 1 && h->kind <= 4 && in_record(h, h->strings_off, h->strings_len) &&
+	return h->kind >= 1 && h->kind <= APPSTORE_TOMBSTONE && in_record(h, h->strings_off, h->strings_len) &&
 	       in_record(h, h->manifest_off, h->manifest_len) &&
 	       in_record(h, h->code_off, h->code_size) && in_record(h, h->hot_off, h->hot_size) &&
 	       in_record(h, h->data_off, h->data_init) &&
@@ -182,6 +194,7 @@ static void fill(struct appstore *s, struct appstore_module *m, uint32_t addr) {
 	m->size = h->size;
 	m->seq = h->seq;
 	m->kind = (uint8_t)h->kind;
+	m->buried = (uint8_t)h->reserved[0];
 	const char *str = (const char *)at(s, addr + h->strings_off);
 	m->name = str;
 	m->version = str + bounded_len(str, h->strings_len) + 1;
@@ -231,9 +244,12 @@ const char *appstore_manifest(const struct appstore_module *m, const char *key, 
 	return NULL;
 }
 
+static bool is_resources(const struct appstore_module *m) {
+	return (m->kind == APPSTORE_TOMBSTONE ? m->buried : m->kind) == APPSTORE_RESOURCES;
+}
+
 static bool same_identity(const struct appstore_module *a, const struct appstore_module *b) {
-	return (a->kind == APPSTORE_RESOURCES) == (b->kind == APPSTORE_RESOURCES) &&
-	       strcmp(a->name, b->name) == 0;
+	return is_resources(a) == is_resources(b) && strcmp(a->name, b->name) == 0;
 }
 
 /* --- Dependencies ----------------------------------------------------------------------------- */
@@ -390,17 +406,31 @@ static int scan(struct appstore *s) {
 
 static int settle(struct appstore *s) {
 	/* The newest of one name wins; an older live copy is a move, relink or install that a
-	 * power cut interrupted after its commit. */
+	 * power cut interrupted after its commit, or one in a read-only span. */
+	bool hides_ro[APPSTORE_MAX] = {0};
 	for (unsigned i = 0; i < s->n; i++) {
 		for (unsigned j = 0; s->live[i] && j < s->n; j++) {
 			if (i == j || !s->live[j] || !same_identity(&s->rec[i], &s->rec[j]))
 				continue;
-			unsigned old = s->rec[i].seq < s->rec[j].seq ? i : j;
+			bool i_old = s->rec[i].seq < s->rec[j].seq;
+			unsigned old = i_old ? i : j, young = i_old ? j : i;
 			int ret = mark_dead(s, &s->rec[old]);
 			if (ret)
 				return fail(s, ret, "can't retire an old copy of %s", s->rec[old].name);
 			s->live[old] = 0;
+			hides_ro[young] |= hides_ro[old] || readonly_at(s, s->rec[old].addr);
 		}
+	}
+	/* A tombstone that won is kept while it hides a read-only copy, else it has done its work. */
+	for (unsigned i = 0; i < s->n; i++) {
+		s->tomb[i] = 0;
+		if (!s->live[i] || s->rec[i].kind != APPSTORE_TOMBSTONE)
+			continue;
+		s->live[i] = 0;
+		if (hides_ro[i])
+			s->tomb[i] = 1;
+		else if (mark_dead(s, &s->rec[i]))
+			return fail(s, -EIO, "can't retire a tombstone of %s", s->rec[i].name);
 	}
 	compute_states(s);
 	return 0;
@@ -462,7 +492,7 @@ static int space_init(struct appstore *s, struct space *sp, uint32_t reserve_fro
 	/* Pages that aren't erased must be before they are written; a live module's are never. */
 	for (unsigned i = 0; i < s->n; i++) {
 		const struct appstore_module *m = &s->rec[i];
-		if (!s->live[i])
+		if (!s->live[i] && !s->tomb[i])
 			continue;
 		for (uint32_t a = m->addr; a < m->addr + m->size; a += APPSTORE_PAGE)
 			for (unsigned q = 0; q < sp->pages; q++)
@@ -472,7 +502,8 @@ static int space_init(struct appstore *s, struct space *sp, uint32_t reserve_fro
 				}
 	}
 	for (unsigned q = 0; q < sp->pages; q++)
-		if (sp->page_addr[q] >= reserve_from && sp->page_addr[q] < reserve_to)
+		if ((sp->page_addr[q] >= reserve_from && sp->page_addr[q] < reserve_to) ||
+		        readonly_at(s, sp->page_addr[q]))
 			sp->status[q] = PAGE_RESERVED;
 	return 0;
 }
@@ -513,6 +544,8 @@ static uint32_t find_run(struct appstore *s, const struct space *sp, uint32_t ne
 	for (unsigned k = 0; k < s->f.nspans; k++) {
 		const struct appstore_span *span = &s->f.span[k];
 		uint32_t end = span->start + span->size;
+		if (span->readonly)
+			continue;
 		for (uint32_t a = span->start; a + need <= end && best_cost; a += APPSTORE_PAGE) {
 			unsigned cost = 0;
 			uint32_t last_block = ERASED;
@@ -564,13 +597,14 @@ static int prepare_run(struct appstore *s, struct space *sp, uint32_t addr, uint
 void appstore_space(const struct appstore *s, uint32_t *free_bytes, uint32_t *total) {
 	*total = 0;
 	*free_bytes = 0;
-	for (unsigned k = 0; k < s->f.nspans; k++)
+	for (unsigned k = 0; k < s->f.nspans; k++) {
 		*total += s->f.span[k].size;
-	uint32_t used = 0;
+		if (!s->f.span[k].readonly)
+			*free_bytes += s->f.span[k].size;
+	}
 	for (unsigned i = 0; i < s->n; i++)
-		if (s->live[i])
-			used += s->rec[i].size;
-	*free_bytes = *total - used;
+		if ((s->live[i] || s->tomb[i]) && !readonly_at(s, s->rec[i].addr))
+			*free_bytes -= s->rec[i].size;
 }
 
 /* --- Windows ---------------------------------------------------------------------------------- */
@@ -772,14 +806,17 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 		for (unsigned k = 0; k < s->f.nspans; k++) {
 			const struct appstore_span *span = &s->f.span[k];
 			uint32_t wsize = up(size, span->block);
+			if (span->readonly)
+				continue;
 			for (uint32_t w = span->start; w + wsize <= span->start + span->size; w += span->block) {
 				uint32_t live = 0;
 				bool movable = true;
 				for (unsigned i = 0; i < s->n && movable; i++) {
 					const struct appstore_module *m = &s->rec[i];
-					if (!s->live[i] || m->addr >= w + wsize || m->addr + m->size <= w)
+					if ((!s->live[i] && !s->tomb[i]) || m->addr >= w + wsize ||
+					        m->addr + m->size <= w)
 						continue;
-					if ((int)i == except || (s->e.in_use && s->e.in_use(s->e.ctx, m)) ||
+					if (s->tomb[i] || (int)i == except || (s->e.in_use && s->e.in_use(s->e.ctx, m)) ||
 					        m->state == APPSTORE_REBUILD)
 						movable = false;
 					live += m->size;
@@ -1340,6 +1377,53 @@ int appstore_install_resources(struct appstore *s, const char *bundle, unsigned 
 
 /* --- Uninstall -------------------------------------------------------------------------------- */
 
+/* Whether a read-only span holds a copy of record I's module, which would come back. */
+static bool readonly_copy(const struct appstore *s, unsigned i) {
+	for (unsigned j = 0; j < s->n; j++)
+		if (readonly_at(s, s->rec[j].addr) && s->rec[j].name[0] &&
+		        s->rec[j].kind != APPSTORE_TOMBSTONE && same_identity(&s->rec[j], &s->rec[i]))
+			return true;
+	return false;
+}
+
+/* Uninstalls record I: its dead word, and a tombstone if a read-only copy would come back. */
+static int remove_record(struct appstore *s, unsigned i) {
+	if (!readonly_copy(s, i))
+		return retire(s, i);
+	char name[NAME_FIELD];
+	snprintf(name, sizeof(name), "%s", s->rec[i].name);
+	uint32_t len = (uint32_t)strlen(name) + 3;
+	uint8_t kind = is_resources(&s->rec[i]) ? APPSTORE_RESOURCES : s->rec[i].kind;
+	uint32_t addr = allocate(s, APPSTORE_PAGE, -1);
+	if (!addr)
+		return -ENOSPC;
+	uint8_t *buf = malloc(APPSTORE_PAGE);
+	if (!buf)
+		return fail(s, -ENOMEM, "out of memory");
+	memset(buf, 0, APPSTORE_PAGE);
+	memcpy(buf + META_OFF, name, len - 2);
+	struct hdr h = {.seq = s->next_seq++, .size = APPSTORE_PAGE, .used = META_OFF + len,
+	        .kind = APPSTORE_TOMBSTONE, .core_id = s->e.core_id, .entry_off = ERASED,
+	        .strings_off = META_OFF, .strings_len = len};
+	h.manifest_off = h.code_off = h.hot_off = h.data_off = h.relocs_off = h.imports_off =
+	        h.exports_off = h.providers_off = h.res_off = META_OFF + len;
+	memcpy(h.magic, MAGIC, 8);
+	h.reserved[0] = kind;
+	int ret = write_record(s, addr, buf, &h);
+	free(buf);
+	if (ret)
+		return ret;
+	int t = add_record(s, addr);
+	if (t < 0)
+		return t;
+	for (unsigned j = 0; j < s->n; j++)
+		if ((int)j != t && s->live[j] && same_identity(&s->rec[j], &s->rec[t]))
+			retire(s, j);
+	s->live[t] = 0;
+	s->tomb[t] = 1;
+	return 0;
+}
+
 static bool used_by_others(struct appstore *s, const struct appstore_module *lib,
         const struct appstore_module *except) {
 	char provider[NAME_FIELD], min[16];
@@ -1360,7 +1444,7 @@ int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t w
 		/* A bundle's resources alone. */
 		for (unsigned i = 0; i < s->n; i++)
 			if (s->live[i] && s->rec[i].kind == APPSTORE_RESOURCES && !strcmp(s->rec[i].name, name)) {
-				int ret = retire(s, i);
+				int ret = remove_record(s, i);
 				return ret ? say(why, why_len, ret, "%s", s->error)
 				           : say(why, why_len, 0, "%s uninstalled", name);
 			}
@@ -1372,7 +1456,7 @@ int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t w
 		return say(why, why_len, -EBUSY, "%s is a library other packages use", name);
 	char bundle[NAME_FIELD];
 	snprintf(bundle, sizeof(bundle), "%s", m->bundle);
-	int ret = retire(s, (unsigned)(m - s->rec));
+	int ret = remove_record(s, (unsigned)(m - s->rec));
 	if (ret)
 		return say(why, why_len, ret, "%s", s->error);
 	/* The bundle's libraries nothing else uses, then its files once nothing of it is left. */
@@ -1383,7 +1467,7 @@ int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t w
 			if (!s->live[i] || l->kind != APPSTORE_LIBRARY || strcmp(l->bundle, bundle) ||
 			        used_by_others(s, l, NULL) || (s->e.in_use && s->e.in_use(s->e.ctx, l)))
 				continue;
-			if (!retire(s, i))
+			if (!remove_record(s, i))
 				again = true;
 		}
 	}
@@ -1393,7 +1477,7 @@ int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t w
 			left = true;
 	for (unsigned i = 0; !left && i < s->n; i++)
 		if (s->live[i] && s->rec[i].kind == APPSTORE_RESOURCES && !strcmp(s->rec[i].name, bundle))
-			retire(s, i);
+			remove_record(s, i);
 	compute_states(s);
 	return say(why, why_len, 0, "%s uninstalled", name);
 }
@@ -1425,10 +1509,11 @@ int appstore_compact(struct appstore *s) {
 	/* Drop the records erased from the table. */
 	unsigned w = 0;
 	for (unsigned i = 0; i < s->n; i++) {
-		if (!s->live[i] && memcmp(at(s, s->rec[i].addr), MAGIC, 8) != 0)
+		if (!s->live[i] && !s->tomb[i] && memcmp(at(s, s->rec[i].addr), MAGIC, 8) != 0)
 			continue;
 		s->rec[w] = s->rec[i];
 		s->live[w] = s->live[i];
+		s->tomb[w] = s->tomb[i];
 		w++;
 	}
 	s->n = w;
