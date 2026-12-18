@@ -318,6 +318,36 @@ CGU_OSC, SCU_EBUCLC1/2. In the emulator (pmb887x-emu 2f6ddc8e2e): `to 208 MHz fr
 4b43 a2520e00 mod 23/23 …`, then at the switch `ebu 1000000 … mod 20/20 … cgu 22000812/420002/
 2000e122`, 207.9 MHz measured.
 
+**The owner's S66: the NOR fails at 208 MHz, nothing else (2026-12-18, kit 06e638b6).** The
+fail-safe worked: `cpu: 208 MHz failed (04: flash), cap 104 MHz`, the phone running on at 104.
+Before: `ebu 5000040 4b43 a2520e00 mod 23/23 con 20d52070/208d1070 cgu 22000012/220002/2000f322/
+30101 clc 0/10` (CON2's divider 1300 is the governor's 26 MHz idle at that moment); at the switch:
+`ebu 1000040 … mod 20/20 … cgu 22000812/420002/2000e122/30505`. Every write is the one meant:
+SDCMSEL cleared (5000040 → 1000040), burst length 1 (23 → 20), phase 2 byte 08, OSC's phase 2
+power and bypass bits (0x404, as the patches), CPU undivided (E122), AHB on phase 2 (420002), and
+CON2's EBU_CLKSEL still 2 (PLL; bsp CGU.cfg bits 6:4). The SDRAM word, line and guard checks
+passed at 208 MHz and the NOR lines failed; back on the PLL the NOR read right again (no 80).
+EBU_CON's BUSCLK and BFCON's EXTCLOCK divide the **LMB** clock (bsp EBU.cfg), not the EBU_CLKSEL
+source; if the LMB follows the AHB, phase 2 doubles the S66's burst flash clock (EXTCLOCK 1, LMB/2:
+52 → 104 MHz) with RCR 20CF's latency set for 52 MHz, past what the 880D's burst read allows,
+while the SDRAM (BUSCLK LMB/2) would run at 104 MHz with its 52 MHz timings, which it can
+(SDRMREF's refresh then comes twice as often). That fits a NOR-only failure; it is the working
+hypothesis, not a measurement. The C75/CX75 patches don't change BFCON; their phones' flash and
+BFCON were not compared.
+
+**Two NOR profiles (2026-12-18).** The switch now tries the patches' setup first (profile 0); if
+only the NOR check fails it goes back to the PLL, checks again and tries profile 1: BFCON's
+EXTCLOCK one step slower (LMB/2 → LMB/4; LMB → LMB/2) and, where clock feedback's DTALTNCY is the
+field's 2 × (EXTCLOCK + 1), that latency with it (4B43 → 8BC3). A burst flash clock that doubles
+with the AHB is then 52 MHz again; one that doesn't runs at 26 MHz, slower but in spec. SDRAM keeps
+its clocks in both: slowed, its refresh would be too. Leaving 208 MHz restores BFCON. The profile
+that worked is tried first next time. After each attempt the governor logs `cpu: 208 MHz ebu
+profile P tried F nor A want W got G`: the profile, the faults of the profiles before it (a byte
+each) and the first NOR word that read back different, so a failure on the phone says whether the
+NOR returns shifted data (latency) or garbage. Not yet run on hardware; the emulator models no EBU
+clock domains, so it checks the sequence only: profile 0 as before, and a build forced to start at
+profile 1 switches with BFCON 8BC3 and passes the checks and `test/emu/cpu_star_test.py`.
+
 **A stop within 30 s is not repeated (2026-12-18).** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key
 `cpu_208_trial` is set before the switch and cleared 30 s later (`cpu: 208 MHz ran 30 s, kept`).
