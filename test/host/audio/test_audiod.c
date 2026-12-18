@@ -46,8 +46,10 @@ static long now_ms(void) {
 }
 
 /* Threads react within their own periods, later on a loaded host: tests wait for what they
- * expect, up to WAIT_MS, instead of sleeping a fixed time. */
-#define WAIT_MS 10000
+ * expect, up to WAIT_MS, instead of sleeping a fixed time. WAIT_MS and CALL_MS only bound a
+ * failing run: under a load average of 100 and more a settings save (two fsyncs) takes seconds. */
+#define WAIT_MS 60000
+#define CALL_MS 60000
 #define WAIT_UNTIL(cond)                     \
 	do {                                     \
 		long until_ = now_ms() + WAIT_MS;    \
@@ -1392,7 +1394,7 @@ static void set_accessory(int v) {
 
 static int call(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
         struct audiod_status *st) {
-	return audiod_client_call(b, type, m, len, st, 5000);
+	return audiod_client_call(b, type, m, len, st, CALL_MS);
 }
 
 static struct audiod_status status(struct bus *b) {
@@ -1484,23 +1486,25 @@ static void test_service(void) {
 	CHECK_INT(call(other, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
 	bus_close(other);
 
-	/* A path longer than one message, in parts. */
+	/* A path longer than one message, in parts. The DAC plays its first 200 ms and waits:
+	 * the 2 s track stays the current one, playing, until the seek below. */
 	struct audiod_open open = {.play = 1};
 	struct audiod_status opened = {0};
-	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, &opened, 5000), 0);
+	fakeout_limit(&fo, 9600);
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, &opened, CALL_MS), 0);
 	CHECK_INT(call(ui, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PLAYING && fo.running));
 	CHECK(st.state == AUDIOD_PLAYING && st.sample_rate == 48000 && st.out_rate == 48000);
 	CHECK(fo.running && fo.output == AUDIOD_OUT_HEADSET);
-	CHECK_INT(audiod_client_open(ui, "/nonexistent/x.mp3", 1, 0, 0, 5000), -ENOENT);
+	CHECK_INT(audiod_client_open(ui, "/nonexistent/x.mp3", 1, 0, 0, CALL_MS), -ENOENT);
 
 	/* A delayed cancellation for a previous track cannot drop a new successor. */
 	CHECK(opened.track && opened.track == st.track);
 	open = (struct audiod_open){.slot = 1, .after_track = opened.track + 1};
-	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, 5000), -ECANCELED);
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, CALL_MS), -ECANCELED);
 	CHECK(!status(ui).has_next);
 	open.after_track = opened.track;
-	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, 5000), 0);
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, CALL_MS), 0);
 	CHECK(status(ui).has_next);
 	m = (struct audiod_msg){.u.value = st.track + 1};
 	CHECK_INT(call(ui, AUDIOD_REQ_CANCEL_NEXT, &m, sizeof(m.u.value), NULL), 0);
@@ -1573,6 +1577,10 @@ static void test_service(void) {
 	WAIT_UNTIL((st = status(ui), st.output == AUDIOD_OUT_HEADSET));
 	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_HEADSET);
 	set_accessory(AUDIOD_OUT_SPEAKER);
+	WAIT_UNTIL((st = status(ui), st.output == AUDIOD_OUT_SPEAKER));
+	/* The output thread, waiting for the DAC, restarts the output on the speaker once the DAC
+	 * takes another block. */
+	fakeout_grant(&fo, 1920);
 	WAIT_UNTIL(
 	        (st = status(ui), st.output == AUDIOD_OUT_SPEAKER && fo.output == AUDIOD_OUT_SPEAKER));
 	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_SPEAKER);
@@ -1581,6 +1589,7 @@ static void test_service(void) {
 	/* Seek, then the end of the track: STATE events while playing, END at the end. */
 	m.u.value = 1500;
 	CHECK_INT(call(ui, AUDIOD_REQ_SEEK, &m, sizeof(m.u.value), NULL), 0);
+	fakeout_unlimit(&fo);
 	bool saw_state = false, saw_end = false;
 
 	for (long until = now_ms() + WAIT_MS; !saw_end && now_ms() < until;) {
@@ -1619,19 +1628,27 @@ static void test_service(void) {
 	CHECK(fo.starts == idle_starts);
 	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL(!voice_running());
-	/* A connected call preempts PCM and keeps media out until release. */
-	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	/* A connected call preempts PCM and keeps media out until release. The DAC holds the
+	 * track's first block until the call connects, so the track can't end unseen. */
+	fakeout_limit(&fo, 0);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), 0);
 	WAIT_UNTIL(fo.running);
+	CHECK(fo.running);
+	fakeout_unlimit(&fo);
 	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL(voice_running());
 	CHECK(status(ui).state == AUDIOD_STOPPED);
 	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
-	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), -EBUSY);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), -EBUSY);
+	fakeout_limit(&fo, 0);
 	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
-	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), 0);
 	WAIT_UNTIL(!voice_running() && fo.running);
+	CHECK(!voice_running() && fo.running);
+	fakeout_unlimit(&fo);
 	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL(voice_running());
+	CHECK(voice_running());
 	bus_close(ui);
 	audiod_stop();
 	CHECK(!voice_running());

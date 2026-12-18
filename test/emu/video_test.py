@@ -356,6 +356,10 @@ class Video:
             if not st or st['state'] != 'playing':
                 break
             avs.append(st['av'])
+            # The pause step needs 2.5 s of the clip left, by the phone's clock: on a busy host
+            # ten polls can outlast it.
+            if st['pos'] >= st['dur'] - 3000:
+                break
         ok = True
         if not st:
             return self.fail('sync: no state')
@@ -373,8 +377,12 @@ class Video:
 
     def pause(self):
         self.send('video pause')
-        time.sleep(0.5)
+        # Paused by the phone's account, however long the command took to land on a busy host.
+        deadline = time.monotonic() + 10
         a = self.state()
+        while a and a['state'] == 'playing' and time.monotonic() < deadline:
+            time.sleep(0.3)
+            a = self.state()
         self.marks['pause'] = self.wav_seconds()
         time.sleep(2)
         b = self.state()
@@ -942,28 +950,7 @@ def start(name, board, flash, card, icount=False):
         uidemo.emu_ok('serial', name, '--send', r'\r', '--expect', r'\n', '--timeout', 3)
     if not uidemo.emu_ok('wait', name, '--serial', r'storaged: mounted /card', '--timeout', 60):
         return False
-    return close_low_battery(name, board)
-
-
-def close_low_battery(name, board):
-    """The S75's emulated battery reads 3674 mV, 10 % (doc/emu-gaps/2026-12-06-battery-adc-fixed.md):
-    "Battery low" comes up after the boot screen and stays over every screen, the video's too,
-    so no picture can take the direct transfer and the screenshots show the dialog. Closed as a
-    user would."""
-    phone = uidemo.Phone(name, board)
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        start = phone.size()
-        uidemo.emu_ok('serial', name, '--send', r'fw89 ui-state\r', '--expect',
-                      r'ui-state: \S+ keys \d+', '--timeout', 10)
-        m = re.compile(rb'ui-state: (\S+) keys \d+').search(phone.log.read_bytes(), start)
-        if m and b'+boot' not in m.group(1):
-            if b'+lowbattery' not in m.group(1):
-                return True
-            uidemo.emu_ok('key', name, f'{phone.keys["soft_right"]}:150')
-        time.sleep(0.5)
-    print(f'{name}: the boot screen or "Battery low" stayed up')
-    return False
+    return uidemo.close_low_battery(name, board)
 
 
 def main():

@@ -64,8 +64,8 @@ GOLDENS = {
     'me75': '4448d0e0b12111a1c425402355bc69343404024e781e764bdd63963215f6bac3',
     's65': 'd281fd358964934299afd01aaaaa20791405bb8102c7f27fffe4ae552e4d9832',
     's66': '3f262f6acc0c7c18fb1cbe3a0ed9352c75761e30e201709c54865b67d73ec9bf',
-    'menu': 'ebf8646616ea31b88a490d3ec4047678d6e3f09edeb6dc0fbaca5452e5c1c54a',
-    'bottom': '95ad9973895e9a548a97a71d40dba71bfdae821ba6fb1c56b4af4ce5ae850d5f',
+    'menu': 'd0af1ac5fd8a34238f0a299b008f3da2a4b0ecac18f06ac1ec1932ddd5089000',
+    'bottom': '207d070bdd12d704cc0fcdb89b17f6bb08eec8fb721e49f037afcd29ac8555ed',
 }
 FAULT = r'PANIC|Assertion failed|Data abort|Prefetch abort|WARN scu|shell failed|stopped:'
 MEM = r'shell: keys (\d+) free (\d+) largest (\d+) stack (\d+)/(\d+)'
@@ -203,6 +203,8 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
             if step == 0:
                 compare(name, path, 'bottom', profile)
             press('down', 'menu')
+            # The 3x4 launcher (ccc199be): About is first under * (Other).
+            press('kp_multiply', 'menu')
             press('kp_enter', 'about/info')
             press('f2', 'menu')
             press('f4', 'home')
@@ -226,7 +228,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     largest = min(m[2] for m in stats)
     peak = max(m[3] for m in stats)
     require(0 < peak < stats[0][4] - 256 and min(free, largest) > 3 << 20, 'memory budget')
-    require(stats[cycles * 6][1] >= stats[6][1] - 1024, 'idle heap drift')
+    require(stats[cycles * 7][1] >= stats[7][1] - 1024, 'idle heap drift')
     require((ram - 2) << 20 < free < ram << 20, 'heap inconsistent with SDRAM')
     trace = (path / 'trace.log').read_text(errors='replace')
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)

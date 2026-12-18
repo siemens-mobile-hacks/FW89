@@ -116,18 +116,23 @@ def check(a, base):
         mark = trace_lines(rundir)
         if err := phone.console(['audio', 'srt', '1']):
             failures.append(err)
-        time.sleep(2.2)
-        acc = pmic_writes(rundir, mark)
+        # 2.2 s of the phone's time, ten notes, however slowly the host runs it.
+        deadline = time.monotonic() + 30
+        while True:
+            time.sleep(0.5)
+            acc = pmic_writes(rundir, mark)
+            if not gain or len(notes_of(acc, gain)) >= 10 or time.monotonic() > deadline:
+                break
         if err := phone.console(['audio', 'srt', 'stop']):
             failures.append(err)
         time.sleep(0.5)
         acc += pmic_writes(rundir, mark)[len(acc):]
         notes = notes_of(acc, gain) if gain else []
         gaps = [(b - a) * 1000 for a, b in zip(notes, notes[1:])]
-        print(f'srt: tone 1: {len(notes)} notes in 2.2 s, gaps ' +
+        print(f'srt: tone 1: {len(notes)} notes, gaps ' +
               ' '.join(f'{g:.0f}' for g in gaps), flush=True)
         if len(notes) < 9:
-            failures.append(f'tone 1 made {len(notes)} notes in 2.2 s, fewer than 10')
+            failures.append(f'tone 1 made {len(notes)} notes in 30 s, fewer than 10')
         long_ = gaps[::2] + gaps[1::2]
         if any(not 560 <= g <= 640 for g in gaps[::2]) or any(not 120 <= g <= 180 for g in gaps[1::2]):
             failures.append(f'tone 1: a note or a pause is not 600 / 148 ms: {gaps[:4]}')

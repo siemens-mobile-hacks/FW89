@@ -1030,11 +1030,14 @@ static void audio_poll(struct video *v) {
 		return;
 	v->last_status_t = t;
 	struct audiod_status st;
+	int64_t asked_at = clock_now(v);
 	if (audiod_call(v, AUDIOD_REQ_STATUS, NULL, 0, &st) != 0)
 		return;
 	if (st.track != v->a.track) {
-		/* Someone else's track took audiod: go on without sound. */
-		clock_set_system(v, clock_now(v));
+		/* Someone else's track took audiod: go on without sound, from where the picture was
+		 * when we asked. audiod opening that track can keep the answer for a while, and the
+		 * picture would skip that long. */
+		clock_set_system(v, asked_at);
 		audio_fail(v);
 		return;
 	}

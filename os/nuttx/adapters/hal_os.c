@@ -17,6 +17,7 @@
 #include <nuttx/mutex.h>
 #include <nuttx/semaphore.h>
 #include <nuttx/signal.h>
+#include <nuttx/syslog/syslog.h>
 
 #include <hal/os.h>
 #include <platform/flashmap.h>
@@ -177,12 +178,23 @@ bool hal_dma_reachable(const void *addr, size_t len) {
 #endif
 }
 
+/* The line and its LF go to the channel in one syslog_write(): syslog() would pass them through
+   its SYSLOG_BUFSIZE stream, a write per 64 bytes, and another thread's line could land between
+   two of them. */
 void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
 	static const int priority[] = {LOG_ERR, LOG_WARNING, LOG_INFO, LOG_DEBUG};
-	char line[LOG_LINE_MAX];
+	char line[LOG_LINE_MAX + 1];
+	int len;
 
-	vsnprintf(line, sizeof(line), fmt, ap);
-	syslog(priority[level <= HAL_LOG_DEBUG ? level : HAL_LOG_DEBUG], "%s\n", line);
+	if (!(setlogmask(0) & LOG_MASK(priority[level <= HAL_LOG_DEBUG ? level : HAL_LOG_DEBUG])))
+		return;
+	len = vsnprintf(line, LOG_LINE_MAX, fmt, ap);
+	if (len < 0)
+		return;
+	if (len > LOG_LINE_MAX - 1)
+		len = LOG_LINE_MAX - 1;
+	line[len++] = '\n';
+	syslog_write(line, (size_t)len);
 }
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {

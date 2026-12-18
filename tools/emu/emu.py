@@ -98,9 +98,9 @@ def emulator_boards():
     return Path(EMU).resolve().parent.parent / 'bsp' / 'lib' / 'data' / 'board'
 
 
-def flash_peripherals(path):
-    """The FLASHn peripherals of a board file and the files it extends (one or a list). The
-    emulator's files are not strict TOML (tomllib refuses them), hence the scan for the headers."""
+def peripherals(path):
+    """The peripherals of a board file and the files it extends (one or a list). The emulator's
+    files are not strict TOML (tomllib refuses them), hence the scan for the headers."""
     names, todo, seen = set(), [path], set()
     while todo and len(seen) < 32:
         path = todo.pop()
@@ -108,11 +108,22 @@ def flash_peripherals(path):
             continue
         seen.add(path)
         text = path.read_text()
-        names |= set(re.findall(r'^\[peripheral\.(FLASH\d)\]', text, re.M))
+        names |= set(re.findall(r'^\[peripheral\.(\w+)\]', text, re.M))
         extends = re.search(r'^extends\s*=\s*(\[[^\]]*\]|"[^"]+")', text, re.M)
         if extends:
             todo += [path.parent / f for f in re.findall(r'"([^"]+)"', extends.group(1))]
     return sorted(names)
+
+
+def flash_peripherals(path):
+    return [n for n in peripherals(path) if re.fullmatch(r'FLASH\d', n)]
+
+
+def sd_slot(device):
+    """Whether the emulator's board for DEVICE has a card slot (its bsp has none on the S68, D69,
+    and QEMU then refuses a card); a board file it doesn't have is taken to have one."""
+    path = emulator_boards() / f'{device.split("+", 1)[0]}.toml'
+    return not path.exists() or 'SD_SLOT' in peripherals(path)
 
 
 def board_file(device, d):
@@ -463,6 +474,10 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     if icount:
         args += ['--qemu-icount', icount]
     args += list(gsm) + list(sim)
+    if sdcard and not sd_slot(device):
+        print(f'emu.py: {device} has no card slot in the emulator, started without the card',
+              file=sys.stderr)
+        sdcard = None
     if sdcard:
         sd = Path(sdcard).resolve()
         if not sd.exists():

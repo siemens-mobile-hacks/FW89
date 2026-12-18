@@ -44,6 +44,37 @@ QEMU_KEYS = {
     'STAR': 'kp_multiply', 'HASH': 'kp_divide',
     **{f'NUM{n}': str(n) for n in range(10)},
 }
+
+
+def emu_key_names(board):
+    """FW89's bsp key name -> the emulator's, for BOARD: the same matrix contact under the name
+    the emulator's own bsp gives it. The two bsps can differ (the emulator's renamed the EL71's
+    MUSIC, PLAY_PAUSE and PTT to their labels in bsp ed6d39f); without the emulator's bsp next
+    to $PMB887X_EMU the names are taken as they are."""
+    sys.path.insert(0, str(ROOT / 'tools/boardgen'))
+    import tomllib
+    from bsp import load_board
+    name = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['bsp']
+    emu = Path(os.environ.get('PMB887X_EMU', '/workspace/pmb887x-emu/build-fresh/pmb887x-emu'))
+    theirs_dir = emu.resolve().parent.parent / 'bsp/lib/data'
+
+    def contacts(data_dir):
+        table, _ = load_board(data_dir, name)
+        keys = table.get('peripheral', {}).get('KEYPAD_MATRIX', {}).get('keys', {})
+        return {k: tuple(v) for k, v in keys.items()}
+    ours = contacts(ROOT / 'third_party/bsp/lib/data')
+    if not (theirs_dir / 'board' / f'{name}.toml').is_file():
+        return {k: k for k in ours}
+    by_contact = {v: k for k, v in contacts(theirs_dir).items()}
+    return {k: by_contact.get(v, k) for k, v in ours.items()}
+
+
+def qemu_keys(board, roles):
+    """{role: QEMU key} for boards/BOARD.toml's [keys] ROLES, by the emulator's names."""
+    names = emu_key_names(board)
+    return {role: QEMU_KEYS[names.get(k, k)] for role, k in roles.items()}
+
+
 # platform/include/platform/input.h
 LONG_MS = 700
 REPEAT_DELAY_MS = 500
@@ -178,7 +209,8 @@ def check(a, base):
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
          '--image', out / f'fw89-{board}.img', '--out', flash])
     keys = board_keys(out, board)
-    missing = [k for k in keys if k not in QEMU_KEYS]
+    names = emu_key_names(board)
+    missing = [k for k in keys if names.get(k, k) not in QEMU_KEYS]
     if missing:
         return [f'no QEMU key for {missing}']
 
@@ -197,7 +229,7 @@ def check(a, base):
         presses += [('END_CALL', a.long_ms), (REPEAT_KEY, a.repeat_hold_ms)]
         released = {}
         for k, hold in presses:
-            emu_ok('key', name, f'{QEMU_KEYS[k]}:{hold}')
+            emu_ok('key', name, f'{QEMU_KEYS[names.get(k, k)]}:{hold}')
             released[k] = released.get(k, 0) + 1
             if not wait_release(log, k, released[k]):
                 failures.append(f'no release of {k} in the log')

@@ -7,6 +7,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,10 +27,10 @@ from tools.sgold.full import package, validate  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
-    'home': 'e2834fd83a95ff5af2608081c28681b70d5c6fc28c465061f02a13f227f16f6d',
-    'menu': 'af241ef57f004de117c5e0b1e7caa174bbafa469b59f3eddf4d8df2005091ec8',
+    'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
+    'menu': '4a0d8c900a73f73ed573f8c4328230680247245ea95424baee1e740ee99f91e5',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': 'd291fa11e086ffb3c4322c6a8acfcc4af2252a8ca1e44aa4469e4602bca5668d',
+    'files': '0809c27c5e8be461329de6e4003b674451bf4aa63e01ad144c4d87c9965a611e',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
@@ -51,9 +52,12 @@ RAM_SCREENS = {
     'menu': '43b2ed22a2bfe8d66f034f8cdac2f59801fec86359bbab1f6cfd1e262a25e7d7',
     'settings': 'e6c5d4ed2cb0ea67a1512db29176fc33a7f4f0bdd0e895bef68710e13955fa53',
 }
-# The RAM image's launcher slots (ui/appmgr/appmgr.c menu_key): 7 Java, 8 Music, 0 Files, # Settings.
-RAM_KEYS = {'music': '8', 'files': '0', 'java': '7', 'settings': 'kp_divide'}
+# The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 3 Browser, 6 Terminal, 7 Java,
+# 8 Music, 0 Files, # Settings.
+KEYS = {'browser': '3', 'terminal': '6', 'java': '7', 'music': '8', 'files': '0',
+        'settings': 'kp_divide'}
 # Skip the clock, date and the blinking terminal cursor.
+RECORD = False
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110)}
 
 
@@ -144,6 +148,12 @@ def exercise(name, flash, ram=None):
             digest = hashlib.sha256(region.tobytes()).hexdigest()
             if digest == screens[label]:
                 return
+            if RECORD and time.monotonic() >= deadline:
+                # --record: the screen is kept as <label>-<n>.png with its digest, to review.
+                n = len(list(path.glob(f'{label}-*.png')))
+                shutil.copyfile(out, path / f'{label}-{n}.png')
+                print(f'record {label} {digest} {label}-{n}.png', flush=True)
+                return
             require(time.monotonic() < deadline, f'{label}: got {digest}, see {out}')
             time.sleep(.4)
 
@@ -208,10 +218,15 @@ def exercise(name, flash, ram=None):
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', f'fw89_main: midp {midp_kib} KiB in /rom',
-                       'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
+                       'fw89_main: powerd 0',
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0',
                        'light: read 07=0d 12=40 13=40 14=20')):
             require(marker in log, f'missing {marker}')
+        # The emulator's fixed 3700 mV through this phone's EELITE calibration: 3604 mV before
+        # the emulator's ADC loaded its inputs (pmb887x-emu c8219da7), 3592 mV after.
+        battery = re.search(r'powerd: S66 battery mv=(\d+) percent=\d+', log)
+        require(ram or (battery and 3560 <= int(battery.group(1)) <= 3640),
+                f'S66 battery reading: {battery.group(0) if battery else "none"}')
         # The emulator seeds a running, valid counter at its first start (doc/hw/rtc.md fact 12).
         require(re.search(r'rtc: 32 kHz clock (started|running), time ok', log),
                 'RTC not started or its time not read')
@@ -242,15 +257,10 @@ def exercise(name, flash, ram=None):
         for i, app in enumerate(apps):
             print(f'app {app}', flush=True)
             press('kp_enter')
-            if ram:
-                # The 3x4 grid opens each app on its keypad key; it keeps the last focus.
-                press(RAM_KEYS[app])
-            else:
-                if i:
-                    press('down')
-                else:
-                    screen('menu')
-                press('kp_enter')
+            if not ram and not i:
+                screen('menu')
+            # The 3x4 grid opens each app on its keypad key; it keeps the last focus.
+            press(KEYS[app])
             screen('fast' if ram and app == 'settings' else app)
             if ram and app == 'settings':
                 for direction in ('down', 'down', 'down', 'up', 'up'):
@@ -491,7 +501,11 @@ def main():
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true')
+    parser.add_argument('--record', action='store_true',
+                        help='keep going past a screen that differs; print its digest')
     args = parser.parse_args()
+    global RECORD
+    RECORD = args.record
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
             *(['--ram'] if args.ram else []))

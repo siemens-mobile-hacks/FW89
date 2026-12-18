@@ -25,7 +25,7 @@ target_compile_options(vidtool PRIVATE -g -O1 ${FW89_VIDEO_WARNINGS} ${FW89_SANI
 target_link_options(vidtool PRIVATE ${FW89_SANITIZE}
 	-Wl,--wrap=avcodec_send_packet,--wrap=avcodec_receive_frame,--wrap=avcodec_open2
 	-Wl,--wrap=avcodec_alloc_context3,--wrap=avcodec_parameters_to_context
-	-Wl,--wrap=avcodec_flush_buffers)
+	-Wl,--wrap=avcodec_flush_buffers -Wl,--wrap=fsync)
 target_include_directories(vidtool PRIVATE "${FW89_ROOT}/test/host/audio"
 	"${FW89_ROOT}/services/audiod/src" "${FW89_ROOT}/services/video/src")
 target_link_libraries(vidtool PRIVATE fw89_video fw89_ffmpeg fw89_audiod fw89_bus m)

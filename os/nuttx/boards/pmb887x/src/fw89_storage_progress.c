@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "fw89_storage_progress.h"
+#include "fw89_syslog.h"
 
 static atomic_uint g_done, g_total, g_phase, g_delay;
 static struct {
@@ -88,7 +89,7 @@ void storage_progress_end(int result) {
 		t.format = t.check = now;
 	else if (phase == FW89_STORAGE_PHASE_FORMAT)
 		t.check = now;
-	syslog(LOG_WARNING,
+	fw89_syslog_line(LOG_WARNING,
 	        "storage: erase timing blocks=%u erased=%u kib=%u erase_ms=%lu avg_ms=%lu min_ms=%lu "
 	        "max_ms=%lu format_ms=%lu check_ms=%lu delay_ms=%u result=%d\n",
 	        atomic_load(&g_done), t.erased, t.kib, (unsigned long)(t.format - t.start),

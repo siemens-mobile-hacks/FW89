@@ -50,7 +50,7 @@ key center                      # Phone
 shot picker-phone
 @pause 200000
 key soft_left                   # Copy here
-sleep 1
+@paused
 shot progress
 @resume
 @wait files/folder+toast 120
@@ -67,7 +67,7 @@ key left
 key center                      # Phone
 @pause 50000
 key soft_left
-sleep 1
+@paused
 key soft_right                  # Cancel
 @wait files/folder+toast 30
 shot stopped
@@ -146,16 +146,18 @@ shot delete-file
 key soft_left
 shot deleted-file
 
-# A new folder.
+# A new folder: its name starts empty (Cancel on the left softkey), "A" typed.
 key soft_left
 key up
 key center                      # New folder
 expect files/editor
 shot new-folder
+key 2
 key center
 shot folder-created
 
-# The CJK name round trip: "a" added, then taken away again.
+# The CJK name round trip: "a" added, then taken away again. "A" is the first row.
+key down
 key down
 key down
 key down
@@ -248,8 +250,7 @@ cfg lang=en
 key up
 key up
 key up
-key up
-key up                          # Albums
+key up                          # Albums (under "A")
 key soft_left
 key down
 key center
@@ -258,7 +259,7 @@ key left
 key center                      # Phone
 @pause 32768
 key soft_left
-sleep 1
+@paused
 shot progress-albums
 @card-out
 @resume
@@ -276,7 +277,7 @@ shot drives-end
 # The same on the phone's sieffs: notes.txt (moved here above) onto a notesa.txt made behind the
 # app's back.
 key up
-key center                      # Phone
+key center                      # Phone: Java (javad's), logs, Кино (copied above), notes.txt
 key down
 key down
 key down                        # notes.txt

@@ -57,6 +57,12 @@ enum cpu_level cpu_max(void) {
 	return active_clock();
 }
 
+void cpu_clocks(struct cpu_clocks *out) {
+	out->cpu_hz = hal_clock_cpu_hz();
+	out->ahb_hz = hal_clock_ahb_hz();
+	out->fpi1_hz = hal_clock_fpi1_hz();
+}
+
 int cpu_max_set(enum cpu_level max) {
 #ifdef FW89_S66_RAM_104
 	if ((unsigned)max >= CPU_LEVELS)

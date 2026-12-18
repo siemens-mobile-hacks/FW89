@@ -45,9 +45,21 @@ static unsigned int period_of(uint32_t us, uint32_t *count) {
 	return prescale;
 }
 
+/* The stock's environment of the driver: the module on, its clock bits 16 and 17 set. A module
+   that is off answers every other register with a bus error. */
+static void module_on(void) {
+	if (CAPCOM_CLC(CAPCOM1_BASE) & MOD_CLC_DISS)
+		CAPCOM_CLC(CAPCOM1_BASE) = (RMC << MOD_CLC_RMC_SHIFT) | CLC_RMC_BITS;
+}
+
+/* Also for a note without the hold: the SRT player's first note came before any (a data abort
+   on T01CON in the emulator, which models the off module's bus error). */
 static void pwm(uint32_t us, unsigned int duty) {
 	uint32_t count;
-	unsigned int prescale = period_of(us, &count);
+	unsigned int prescale;
+
+	module_on();
+	prescale = period_of(us, &count);
 
 	CAPCOM_T01CON(CAPCOM1_BASE) = 0;
 	CAPCOM_T0(CAPCOM1_BASE) = 0x10000u - count;
@@ -65,9 +77,7 @@ int hal_ringin_hold(void) {
 	if (held)
 		return 0;
 	pin_config = hal_gpio_get_config(FW89_GPIO_PM_RINGIN);
-	/* The stock's environment of the driver: the module on, its clock bits 16 and 17 set. */
-	if (CAPCOM_CLC(CAPCOM1_BASE) & MOD_CLC_DISS)
-		CAPCOM_CLC(CAPCOM1_BASE) = (RMC << MOD_CLC_RMC_SHIFT) | CLC_RMC_BITS;
+	module_on();
 	hal_ringin_note(0);
 	pwm(HOLD_NOTE << 10, 0);
 	hal_gpio_config(FW89_GPIO_PM_RINGIN, HAL_GPIO_OUT_ALT(2));
@@ -82,8 +92,10 @@ void hal_ringin_release(void) {
 	hal_gpio_config(FW89_GPIO_PM_RINGIN, pin_config);
 	hal_irqstate_t s = hal_irq_save();
 
-	CAPCOM_T01CON(CAPCOM1_BASE) = 0;
-	CAPCOM_CCM1(CAPCOM1_BASE) &= ~CAPCOM_CCM1_MOD5;
+	if (!(CAPCOM_CLC(CAPCOM1_BASE) & MOD_CLC_DISS)) {
+		CAPCOM_T01CON(CAPCOM1_BASE) = 0;
+		CAPCOM_CCM1(CAPCOM1_BASE) &= ~CAPCOM_CCM1_MOD5;
+	}
 	hal_irq_restore(s);
 }
 
@@ -91,6 +103,11 @@ void hal_ringin_note(unsigned int note) {
 	hal_irqstate_t s = hal_irq_save();
 
 	if (note == 0) {
+		/* An off module drives no PWM. */
+		if (CAPCOM_CLC(CAPCOM1_BASE) & MOD_CLC_DISS) {
+			hal_irq_restore(s);
+			return;
+		}
 		CAPCOM_CCM1(CAPCOM1_BASE) &= ~CAPCOM_CCM1_MOD5;
 		CAPCOM_CC(CAPCOM1_BASE, 5) = 0;
 	} else {

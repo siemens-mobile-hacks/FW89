@@ -129,6 +129,9 @@ HALTEST_SUITE(keypad) {
 	}
 	const hal_keypad_keys_t mask = ~HAL_KEYPAD_KEY(fw89_board()->end_key);
 
+	/* Reading END moved KP_IN0, and a scan already debouncing comes at its own time: the press
+	 * below starts on a quiet keypad, so its report waits the whole debounce. */
+	hal_msleep(2 * DEBOUNCE_US / 1000);
 	calls = 0;
 	uint32_t t0 = hal_stm_us();
 	hal_gpio_config(ROW, HAL_GPIO_IN_ALT(0) | HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);

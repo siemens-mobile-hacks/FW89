@@ -35,7 +35,7 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from key_log import QEMU_KEYS  # noqa: E402
+from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 
 SHORT_MS, LONG_MS = 120, 1500
 SHOWN = re.compile(rb'ui: shown (\S+) keys (\d+)\r?\n')
@@ -53,6 +53,9 @@ def emu_ok(*args):
 REGISTERED = re.compile(rb'telephony: registered ')
 # The cell found and camped on without a registration: limited service, with a signal.
 CAMPED = re.compile(rb'telephony: unregistered (?!- )[^\r\n]* signal [1-9]')
+# Every status telephony publishes (services/telephony/src/status.c).
+STATUS = re.compile(rb'telephony: (?:off|searching|unregistered|registered|roaming|pin required|'
+                    rb'gsm off) \S+ signal \d+')
 # What the boot may do on the air, said once at telephony's start (services/telephony): "on", or
 # "off" and "refused (<why>, block <id>, <-errno>)", both receive only (D38).
 TRANSMIT = re.compile(rb'telephony: transmit (on|off|refused \([^)\r\n]*\))\r?\n')
@@ -75,14 +78,19 @@ def wait_registered(name, timeout=90):
     "ui: shown" after it when the UI's trace is on (test-cfg trace=1), else a second for the
     redraw (the status event is drawn at the UI's next frame). A boot that may not transmit
     (transmits()) never registers: for it the cell camped on ("telephony: unregistered <operator>
-    signal <n>", n > 0) is waited for instead. None, or what is missing."""
+    signal <n>", n > 0) is waited for instead. It must be the last status published: the stack
+    can fall back to searching without starting again (after a settings reset), and the meter
+    dims with it. None, or what is missing."""
     log = ROOT / 'build/run' / name / 'serial.log'
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         data = log.read_bytes() if log.exists() else b''
         start = data.rfind(b'telephony: start ')
         want = CAMPED if transmits(data) is False else REGISTERED
-        m = want.search(data, start) if start >= 0 else None
+        last = None
+        for last in STATUS.finditer(data, max(start, 0)):
+            pass
+        m = want.match(data, last.start()) if start >= 0 and last else None
         if m and SHOWN.search(data, m.end()):
             return None
         if m and not SHOWN.search(data):
@@ -94,12 +102,47 @@ def wait_registered(name, timeout=90):
     return f'no "telephony: registered" within {timeout} s'
 
 
+KEYS_SEEN = re.compile(rb'ui(?:-state)?: (?:shown )?\S+ keys (\d+)\r?\n')
+
+
+def close_low_battery(name, board, phone=None):
+    """The S75's and S68's emulated battery reads 10 % and 3 % (their calibrations of the
+    emulator's fixed 3700 mV, doc/emu-gaps/2026-12-06-battery-adc-fixed.md): "Battery low" comes
+    up after the boot screen and stays over every screen until a key, and again every 5 minutes
+    of the phone's time while the level stays low (services/powerd's POLICY_LOW_REPEAT_MS). Waits
+    for the boot screen to go and closes it as a user would (counted in PHONE's releases), then
+    has powerd read a normal 3900 mV for the rest of the run, so it doesn't come back. False if
+    either stays."""
+    p = phone or Phone(name, board)
+    closed = False
+    state = re.compile(rb'ui-state: (\S+) keys \d+')
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        start = p.size()
+        emu_ok('serial', name, '--send', r'fw89 ui-state\r', '--expect',
+               r'ui-state: \S+ keys \d+', '--timeout', 10)
+        m = state.search(p.log.read_bytes(), start)
+        if m and b'+boot' not in m.group(1):
+            if b'+lowbattery' not in m.group(1):
+                if closed:
+                    emu_ok('serial', name, '--send', r'fw89 powerd fake-mv 3900\r', '--expect',
+                           r'powerd: fake-mv -?\d+', '--timeout', 10)
+                return True
+            emu_ok('key', name, f'{p.keys["soft_right"]}:150')
+            closed = True
+            if phone:
+                phone.releases += 1
+        time.sleep(0.5)
+    print(f'{name}: the boot screen or "Battery low" stayed up', flush=True)
+    return False
+
+
 class Phone:
     def __init__(self, name, board):
         self.name = name
         self.log = ROOT / 'build/run' / name / 'serial.log'
         roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
-        self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
+        self.keys = qemu_keys(board, roles)
         self.keys.update({str(n): str(n) for n in range(10)})
         self.keys.update({'star': QEMU_KEYS['STAR'], 'hash': QEMU_KEYS['HASH']})
         self.releases = 0
@@ -173,6 +216,10 @@ class Phone:
 
 def walk(phone, a, rundir, failures, path):
     prefix = path.stem
+    # The UI counts key releases from its start, those before the walk too (a "Battery low"
+    # closed by close_low_battery()): the count goes on from the last one the log shows.
+    counts = KEYS_SEEN.findall(phone.log.read_bytes()) if phone.log.exists() else []
+    phone.releases = int(counts[-1]) if counts else phone.releases
     mark = phone.size()
     for lineno, raw in enumerate(path.read_text().splitlines(), 1):
         line = raw.split(' #')[0].strip()
@@ -256,6 +303,8 @@ def check(a, base):
         if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
                 re.compile(rb'input: END released\r?\n'), 0, timeout=60):
             return ['no "input: END released"']
+        if not close_low_battery(name, a.board, phone):
+            return ['"Battery low" stayed up']
         for path in a.walk:
             walk(phone, a, rundir, failures, path)
         start = phone.size()

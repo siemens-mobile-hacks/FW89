@@ -49,6 +49,9 @@
 #include "profile.h"
 #include "video/video.h"
 
+/* Only bounds a failing run: on a loaded host audiod's settings saves take seconds. */
+#define CALL_MS 60000
+
 static FILE *out_raw, *out_log;
 static unsigned long frames;
 static struct fakeout fo;
@@ -259,7 +262,7 @@ static int cmd_play(int argc, char **argv) {
 	}
 	struct audiod_msg m = {0};
 	m.u.volume.level = AUDIOD_VOLUME_MAX;
-	audiod_client_call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL, 5000);
+	audiod_client_call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL, CALL_MS);
 
 	if (capture && !(out_raw = fopen(capture, "wb"))) {
 		bus_close(ui);
@@ -295,9 +298,10 @@ static int cmd_play(int argc, char **argv) {
 		while (video_position(v) < steal_at && video_state(v) == VIDEO_PLAYING)
 			sleep_ms(5);
 		fprintf(out_log, "S %lld %d\n", (long long)(now_ms() - t0),
-		        audiod_client_open(ui, steal, 0, 0, 1, 5000));
+		        audiod_client_open(ui, steal, 0, 0, 1, CALL_MS));
 	}
 	err = wait_end(v, limit);
+	printf("end_host_ms=%lld\n", (long long)(now_ms() - t0));
 	struct video_info end_info;
 	video_get_info(v, &end_info);
 	printf("sound_at_end=%d\n", end_info.sound);

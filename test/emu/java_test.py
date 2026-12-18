@@ -61,8 +61,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from key_log import QEMU_KEYS  # noqa: E402
-from uidemo import wait_registered  # noqa: E402
+from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
+from uidemo import close_low_battery, wait_registered  # noqa: E402
 
 GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
@@ -170,6 +170,7 @@ def main():
             serial('--expect', 'input: END released', '--timeout', '120')
             time.sleep(3)
             serial('--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
+            check(close_low_battery(name, board), 'java: "Battery low" closed after boot')
 
             def program(main, want_exit):
                 start = mark()
@@ -252,7 +253,7 @@ def main():
                 # Files (the idle screen's right soft key): the card, Games, hello-cldc.jar (after
                 # the long name's two files and its .jad); Back returns to Files.
                 roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
-                keys = {role: QEMU_KEYS[k] for role, k in roles.items()}
+                keys = qemu_keys(board, roles)
                 for k in ('soft_right', 'down', 'center', 'center', 'down', 'down', 'down', 'center'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                     time.sleep(1)

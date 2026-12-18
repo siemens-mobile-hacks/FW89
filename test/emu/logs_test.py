@@ -42,6 +42,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 import tomllib
 import zlib
 from pathlib import Path
@@ -267,8 +268,31 @@ def stock_safe(exit_, what, failures):
 def switch_off(a, phone, failures):
     """The UI's ordinary switch-off: END on the idle screen, Switch off, "power: off"."""
     keys = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
+    # The boot's END, held to switch on: until its release an END press only extends the hold.
+    deadline = time.monotonic() + 60
+    while True:
+        log = phone.text(0)
+        held = log.rfind('input: END held at start')
+        if held < 0 or 'input: END released' in log[held:]:
+            break
+        if time.monotonic() > deadline:
+            failures.append('switch-off: no "input: END released"')
+            return False
+        time.sleep(0.5)
+    start = phone.size()
     if not phone.send('fw89 test-cfg trace=1 noanim=1', r'test-cfg: (?:OK|FAIL)'):
         failures.append('switch-off: no answer to test-cfg')
+    phone.wait_after(start, r'ui: shown (\S+) keys', 10)
+    shown = re.search(r'ui: shown (\S+) keys', phone.text(start))
+    if shown and '+lowbattery' in shown.group(1):
+        # The S75's and S68's emulated battery reads 10 % and 3 % (their calibrations of the
+        # emulator's fixed 3700 mV, doc/emu-gaps/2026-12-06-battery-adc-fixed.md): "Battery low"
+        # is up. Closed as a user would.
+        start = phone.size()
+        emu_ok('key', phone.name, f'{QEMU_KEYS[keys["soft_right"]]}:{SHORT_MS}')
+        if not phone.wait_after(start, r'ui: shown home keys', 20):
+            failures.append('switch-off: "Battery low" did not close')
+            return False
     start = phone.size()
     emu_ok('key', phone.name, f'{QEMU_KEYS[keys["end"]]}:{SHORT_MS}')
     if not phone.wait_after(start, r'ui: shown home\+sheet', 20):
@@ -342,15 +366,21 @@ def check(a, base, name):
             return [f'no "{READY}"']
         if not phone.send('fw89 logs flush', r'logs: flush 0'):
             return ['"fw89 logs flush" did not answer 0']
-        dmesg = phone.output('cat /data/fw89var/logs/dmesg.log')
-        if dmesg is None:
-            return ['no answer to cat /data/fw89var/logs/dmesg.log']
-        lines = [ln for ln in dmesg.split('\n') if re.match(STAMP, ln)]
-        print(f'logs: dmesg.log {len(lines)} stamped lines', flush=True)
-        for what in (r'FW89 [0-9a-f]{8}', r'powerd: start mode=', r'data: ',
-                     r'logs: EXIT 0 crashes copied, turn-off seq 1 '):
-            if not any(re.match(STAMP + what, ln) for ln in lines):
-                failures.append(f'dmesg.log has no stamped line "{what}"')
+        # Other threads' console lines (the governor's "cpu: ... by=sim" at each SIM exchange)
+        # can land inside a line of the cat: a line missing from one read is read again.
+        wanted = [r'FW89 [0-9a-f]{8}', r'powerd: start mode=', r'data: ',
+                  r'logs: EXIT 0 crashes copied, turn-off seq 1 ']
+        for _ in range(3):
+            dmesg = phone.output('cat /data/fw89var/logs/dmesg.log')
+            if dmesg is None:
+                return ['no answer to cat /data/fw89var/logs/dmesg.log']
+            lines = [ln for ln in dmesg.split('\n') if re.match(STAMP, ln)]
+            print(f'logs: dmesg.log {len(lines)} stamped lines', flush=True)
+            wanted = [w for w in wanted if not any(re.match(STAMP + w, ln) for ln in lines)]
+            if not wanted:
+                break
+        for what in wanted:
+            failures.append(f'dmesg.log has no stamped line "{what}"')
         if any('logs: flush' in ln for ln in lines):
             failures.append("dmesg.log holds the command thread's replies")
 

@@ -77,6 +77,7 @@
 #if LOGS_SGOLD
 #include "fw89_sgold_storage.h"
 #endif
+#include "fw89_syslog.h"
 
 #define DMESG_NAME   "/dmesg.log"
 #define DMESG_OLD    "/dmesg.old.log"
@@ -724,7 +725,7 @@ static void exit_boot(void) {
 		syslog(LOG_ERR, "logs: EXIT: no memory for the turn-off record\n");
 		return;
 	}
-	syslog(ret < 0 ? LOG_ERR : LOG_INFO,
+	fw89_syslog_line(ret < 0 ? LOG_ERR : LOG_INFO,
 	        "logs: EXIT %u crash%s copied, turn-off seq %u %s (%d), firmware info %s (%d), %s, "
 	        "%lu bytes free\n",
 	        (unsigned)copied, copied == 1 ? "" : "es", b.turnoff_seq,

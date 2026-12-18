@@ -94,9 +94,10 @@ static void log_fault(uint32_t fault) {
 }
 #endif
 
-/* With IRQ enabled: one line for the first call and each change of the running clock or the
-   waits' level. */
-static void log_change(struct clocks was, const char *by) {
+/* With IRQ enabled: one line for the first call, each change of the running clock or the
+   waits' level, and each cap set (always: on SGOLD2 the saved 208 MHz is the default cap, which
+   moves nothing). */
+static void log_change(struct clocks was, const char *by, bool always) {
 	static bool logged;
 	struct clocks now = clocks_now();
 
@@ -107,7 +108,7 @@ static void log_change(struct clocks was, const char *by) {
 	}
 #endif
 
-	if (logged && now.run == was.run && now.level == was.level)
+	if (logged && !always && now.run == was.run && now.level == was.level)
 		return;
 	struct cpu_clocks c;
 	cpu_clocks(&c);
@@ -134,7 +135,7 @@ void cpu_request(enum cpu_client client, enum cpu_level min) {
 	cpu_policy_request(&g_policy, client, min);
 	apply(was);
 	hal_irq_restore(state);
-	log_change(was, cpu_client_name(client));
+	log_change(was, cpu_client_name(client), false);
 }
 
 void cpu_governor_set(bool on) {
@@ -144,7 +145,7 @@ void cpu_governor_set(bool on) {
 	struct clocks was = clocks_now();
 	cpu_policy_set_on(&g_policy, on);
 	hal_irq_restore(state);
-	log_change(was, on ? "governor-on" : "governor-off");
+	log_change(was, on ? "governor-on" : "governor-off", false);
 }
 
 bool cpu_governor_on(void) {
@@ -170,7 +171,7 @@ int cpu_max_set(enum cpu_level max) {
 	bool ran = ok && apply(was);
 	hal_irq_restore(state);
 	if (ok)
-		log_change(was, "cap");
+		log_change(was, "cap", true);
 #ifdef CPU_SGOLD_DIVIDER
 	if (ran && max == CPU_LEVEL_208M && was.run != CPU_LEVEL_208M) {
 		struct hal_clock_bus at;

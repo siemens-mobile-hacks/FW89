@@ -115,6 +115,7 @@ SEEK_END_HOLD_MS = 4000
 SEEK_MIN_GAIN_MS = 5000
 SEEK_SLACK_MS = 3000  # playback goes on between the key and the status
 SEEK_SETTLE_S = 1.5   # the seek happens at the release; audiod applies it in its own time
+SEEK_WAIT_S = 20      # up to this long on a loaded host, where the 1.5 s is not enough
 
 
 def run(cmd, **kw):
@@ -273,9 +274,10 @@ def start(name, board, flash, sdcard=None):
         return False
     # Keys count once the END the emulator holds at start-up is released (key_log.ONLINE_MS).
     log = ROOT / 'build/run' / name / 'serial.log'
-    if 'END held at start' in log.read_text(errors='replace'):
-        return at.emu('wait', name, '--serial', 'input: END released', '--timeout', 30)
-    return True
+    if 'END held at start' in log.read_text(errors='replace') and not at.emu(
+            'wait', name, '--serial', 'input: END released', '--timeout', 30):
+        return False
+    return uidemo.close_low_battery(name, board)
 
 
 def check_capture(name, board, plays, refs, failures, cursor=None):
@@ -292,6 +294,10 @@ def check_capture(name, board, plays, refs, failures, cursor=None):
             failures.append(f'{label}: not found in the capture')
             continue
         s, t = m.s[skip:], m.t[skip:]
+        if board == 's75':
+            # One loudspeaker (PMIC:MONO): both channels carry the mix, so the reference is mixed
+            # too, as in audiod_test (card-tone.wav has a different chord on each side).
+            s, t = (np.repeat(v.mean(axis=1, keepdims=True), 2, axis=1) for v in (s, t))
         want = PLAY_MIN
         if board == 's75':
             want = S75_MIN
@@ -459,14 +465,24 @@ def seek_run(a, flash, failures):
             ph.key(role)
             time.sleep(1.5)
         time.sleep(2)
+
+        def settled(ok):
+            """The status once OK(status) holds, or the last one after SEEK_WAIT_S: audiod applies a
+            seek in its own time, and a loaded host stretches it past SEEK_SETTLE_S."""
+            time.sleep(SEEK_SETTLE_S)
+            deadline = time.monotonic() + SEEK_WAIT_S
+            st = ph.status()
+            while st and not ok(st) and time.monotonic() < deadline:
+                time.sleep(0.5)
+                st = ph.status()
+            return st
         before = ph.status()
         if not before or before['state'] != 'playing':
             failures.append(f'seek: nothing playing ({before})')
             return
         # Back first, so the samples (17-20 s) have room for the steps after it.
         ph.hold('left', SEEK_HOLD_MS)
-        time.sleep(SEEK_SETTLE_S)
-        first = ph.status()
+        first = settled(lambda st: st['pos'] <= SEEK_SLACK_MS)
         print(f'seek: left held {SEEK_HOLD_MS} ms: {before["pos"]} -> {first and first["pos"]} ms')
         if not first or first['track'] != before['track']:
             failures.append(f'seek: left held changed the track ({before} -> {first})')
@@ -475,8 +491,7 @@ def seek_run(a, flash, failures):
             failures.append(f'seek: left held from {before["pos"]} ms left it at {first["pos"]}')
         before = first
         ph.hold('right', SEEK_HOLD_MS)
-        time.sleep(SEEK_SETTLE_S)
-        fwd = ph.status()
+        fwd = settled(lambda st: st['pos'] >= before['pos'] + SEEK_MIN_GAIN_MS)
         print(f'seek: right held {SEEK_HOLD_MS} ms: {before["pos"]} -> {fwd and fwd["pos"]} ms '
               f'of {before["dur"]}')
         if not fwd or fwd['track'] != before['track']:
@@ -485,8 +500,7 @@ def seek_run(a, flash, failures):
         if fwd['pos'] < before['pos'] + SEEK_MIN_GAIN_MS:
             failures.append(f'seek: right held reached {fwd["pos"]} ms from {before["pos"]}')
         ph.hold('left', SEEK_HOLD_MS)
-        time.sleep(SEEK_SETTLE_S)
-        back = ph.status()
+        back = settled(lambda st: st['pos'] <= fwd['pos'] - SEEK_MIN_GAIN_MS + SEEK_SLACK_MS)
         print(f'seek: left held {SEEK_HOLD_MS} ms: {fwd["pos"]} -> {back and back["pos"]} ms')
         if not back or back['track'] != before['track']:
             failures.append(f'seek: left held changed the track ({fwd} -> {back})')
@@ -496,7 +510,8 @@ def seek_run(a, flash, failures):
                             f'{fwd["pos"]}')
         # Held to the end: it stops a second short, so the song doesn't change under the key.
         ph.hold('right', SEEK_END_HOLD_MS)
-        end = ph.status()
+        end = settled(lambda st: st['track'] != before['track'] or
+                      st['pos'] >= before['dur'] - 1000 - SEEK_SLACK_MS)
         print(f'seek: right held {SEEK_END_HOLD_MS} ms: {back["pos"]} -> {end and end["pos"]} ms '
               f'of {back["dur"]}')
         if not end or end['track'] != before['track'] and end['pos'] > SEEK_SLACK_MS:
@@ -652,6 +667,8 @@ def open_run(a, flash, card, failures):
         log = ROOT / 'build/run' / name / 'serial.log'
         if 'END held at start' in log.read_text(errors='replace'):
             at.emu('wait', name, '--serial', 'input: END released', '--timeout', 30)
+        if not uidemo.close_low_battery(name, a.board):
+            failures.append('open: "Battery low" stayed up')
         print(f'open: library has {ph.wait_library(OPEN_SONGS, 300)} songs')
         run.walk()
     finally:

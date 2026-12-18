@@ -237,12 +237,18 @@ int fop_remove_tree(const char *path) {
 
 static void test_pause(fop *op) {
 	struct stat st;
+	bool told = false;
 	while (!atomic_load(&op->cancel) && stat(PAUSE_FILE, &st) == 0) {
 		pthread_mutex_lock(&op->lock);
-		bool reached = op->p.done >= (uint64_t)st.st_size;
+		uint64_t done = op->p.done;
 		pthread_mutex_unlock(&op->lock);
-		if (!reached)
+		if (done < (uint64_t)st.st_size)
 			return;
+		/* The test shoots the dialog only once the copy stands still. */
+		if (!told) {
+			printf("files: paused at %llu\n", (unsigned long long)done);
+			told = true;
+		}
 		usleep(50 * 1000);
 	}
 }
