@@ -3893,6 +3893,65 @@ maintainable.
 - No migration of files at the old places: the firmware is not public yet.
 - Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
 
+## D115. DSP hang recovery
+
+*Owner, 2026-12-17: recover a hung DSP instead of leaving audio and GSM dead until a restart.
+Implemented 2026-12-18; emulator-tested, not yet seen on hardware.*
+
+Before this, a DSP that stopped answering stayed in use: a pipe timeout left `dsp.state` at 0, a
+timed-out PW_DOWN was logged as "refused" and the clock gated, the gated wake-up only retried
+READ_DSP (never a reset), and the codecs' failure latches (FLAC off, MP3 off, FIR off) stayed set
+until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
+
+**Decision:**
+- **When the DSP counts as hung** (`platform/dsp/manager.c`): `DSP_HANG_TIMEOUTS` (3) commands in
+  a row unanswered (a slot that never frees or a flag the DSP never clears; any answer, also a
+  rejection or the frame interrupt's command being taken, resets the count; the READ_DSP checks of
+  the boot and the wake-up don't count, they judge themselves); the frame interrupt's command
+  unanswered for 3 command timeouts (60 ms; layer 1 sends nothing more on the pipe meanwhile, so
+  it is one long wait, not a count); no answer after the gated clock comes back; PW_DOWN not
+  answered at all (no longer taken for a refusal).
+- **What is logged:** two `hal_log` lines at the hang, from any context: `dsp: hung (<why>): <n>
+  unanswered in a row, last command <id> on pipe <p> (<which wait>)` and `dsp: at the hang pcm=
+  direct= midi= codec=<FW89 command in flight> holds= gated= l1 xram=<claims> staging=<claims>`;
+  then `dsp: restarted after hang (<why>) in <us> us, restart <n>` or `dsp: restart after hang
+  (<why>) failed (<err>): the DSP stays off`. They reach `/data/logs/dmesg.log` as every console
+  line does (D101). `fw89 dsp-info` adds `dsp-info: hang hung= hangs= restarts= reason=`.
+- **Meanwhile:** threads' DSP commands fail at once (-EIO), the frame interrupt's are busy
+  (-EBUSY, `dsp_irq_pending()` true), the codec groups and FW89's chaining stop.
+- **Recovery** at the next power hold or command (also the gated wake-up's failure): the pipe
+  locks taken once (commands already sent end), the slots freed, then reset and the whole stream
+  again (`boot(true)`: records, BRANCH, READ_DSP). Not FAST: FAST restores what PW_DOWN saved
+  (bsp `rom/dsp/0801.md`, boot record 5), and a hung DSP saved nothing; the records also restore
+  FW89's words over the stream's idle loop. A boot that fails leaves the DSP refused, as one that
+  fails at start.
+- **What a restart resets** (the stream's start code cleared FW89's P-RAM and the stock players'
+  state): `dsp_restart_count()` goes up and the users compare. FW89's codecs forget their code,
+  tables, overlay and failure latches at their next use, under the codec lock
+  (`dsp_codecs_sync()`; FLAC is loaded again then, not in the recovery, so no codec command runs
+  during it). The PCM player sets itself up again in the writer's thread: ring empty, route
+  closed and opened (the DSP's graph went with the restart), the next blocks prime and start it.
+  A writer that waits a second for a block request pings the DSP (`dsp_check()`), which marks and
+  restarts a hung one, so playback that sends no commands is noticed too. MP3's direct output
+  answers -EIO (its FIFO is gone) and audiod goes on through the ring from the same position;
+  MIDI answers -EIO and audiod's track pauses (its waves would have to be downloaded again).
+- **Layer 1** shares the DSP: `dsp_on_restart(fn, ctx)` (`platform/dsp.h`, one subscriber) calls
+  `fn(ctx, DSP_EVENT_HUNG, why)` at the hang from any context (also the frame interrupt: a note
+  only), `DSP_EVENT_RESTARTED` after the boot in the thread that made it with no DSP lock held, and
+  `DSP_EVENT_DEAD` when it failed. services/telephony subscribes, and its status thread restarts
+  layer 1 as `fw89 radio off` and `on` do (`l1_radio()`), from FW89's side: SieGSM is unchanged.
+  Layer 1's set-up on the DSP (decoders, modulator, scaling) is sent again, it synchronises and
+  camps again; a call it carried drops, and the stop detaches from the network first (up to 3 s,
+  as GSM off). Lines: `telephony: dsp <hung|restarted> (<why>), layer 1 restarts` and `telephony:
+  layer 1 restarted after the DSP's: off <err> on <err>`.
+- **Tests:** test/host/platform/test_dsp.c runs the manager, FLAC, MP3 and FIR drivers over a fake
+  DSP that stops answering (the three detections, the PW_DOWN and wake-up cases, no false hang
+  with answers in between, the restart by reset and records, the latch cleared, a boot that
+  fails). `fw89 dsp-hang` (debug images) writes `dint; brr P:00C6` over the idle loop's first
+  words with WRITE_PROG, so the DSP serves no interrupt again: test/emu/dsp_hang_test.py plays a
+  WAV, hangs the DSP, and checks the restart, the rest of the track, layer 1 back on the cell, and
+  the lines in dmesg.log.
+
 ## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
 
 *2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*

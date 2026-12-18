@@ -787,6 +787,9 @@ static const struct {
 #endif
         {"dsp-info", dsp_info_cmd, false},
         {"dsp-power", dsp_power, false},
+#ifdef FW89_DEBUG
+        {"dsp-hang", dsp_hang_cmd, false},
+#endif
         {"dsp-mem", dsp_mem_cmd, false},
         {"audio", audio_cmd, false},
         {"play", play_cmd, false},

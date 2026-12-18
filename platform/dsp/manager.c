@@ -62,7 +62,104 @@ static struct {
 	uint16_t irq_reply[DSP_PIPES];    /* the interrupt's reply, kept when a thread took the slot */
 	bool irq_reply_kept[DSP_PIPES];
 	struct dsp_pipe_stats stats[DSP_PIPES];
+	uint32_t irq_at[DSP_PIPES]; /* when the frame interrupt sent its last command (STM us) */
 } dsp;
+
+/* Hang recovery (D115). */
+static struct {
+	bool armed; /* booted: from then on unanswered commands count */
+	volatile bool hung;
+	volatile unsigned int in_row; /* commands unanswered in a row */
+	volatile enum dsp_restart_reason reason;
+	uint32_t hangs, restarts;
+	void (*fn)(void *ctx, enum dsp_restart_event event, enum dsp_restart_reason why);
+	void *ctx;
+} hang;
+
+const char *dsp_restart_reason_name(enum dsp_restart_reason why) {
+	static const char *const names[] = {"none", "timeouts", "interrupt command", "wake-up",
+	        "PW_DOWN"};
+	return (unsigned int)why < sizeof(names) / sizeof(names[0]) ? names[why] : "?";
+}
+
+void dsp_on_restart(void (*fn)(void *ctx, enum dsp_restart_event event,
+                            enum dsp_restart_reason why),
+        void *ctx) {
+	hal_irqstate_t s = hal_irq_save();
+
+	hang.fn = NULL;
+	hang.ctx = ctx;
+	hang.fn = fn;
+	hal_irq_restore(s);
+}
+
+static void notify(enum dsp_restart_event event, enum dsp_restart_reason why) {
+	void (*fn)(void *, enum dsp_restart_event, enum dsp_restart_reason) = hang.fn;
+
+	if (fn)
+		fn(hang.ctx, event, why);
+}
+
+/* The thread retains ownership of the configuration pipe and the staging
+ * area until the whole group completes. Interrupt 2 may submit the next
+ * command while active is published. */
+struct codec_group {
+	const uint16_t *next;
+	unsigned left;
+	unsigned width;
+	uint16_t id;
+	uint32_t sent_us;
+	unsigned channels; /* FLAC_RUN only */
+};
+
+static struct codec_group *volatile active_group;
+static struct {
+	volatile unsigned int claims;
+	volatile uint32_t epoch; /* claims made since boot */
+} xram;
+static struct {
+	volatile unsigned int claims;
+	volatile bool inside; /* a command of FW89's DSP code that uses the area is in flight */
+} staging;
+
+/* Any context, also the frame interrupt. Two lines, why and what was running, once per hang. */
+static void mark_hung(enum dsp_restart_reason why, unsigned int pipe, uint16_t id, const char *wait) {
+	hal_irqstate_t s = hal_irq_save();
+	bool first = hang.armed && !hang.hung;
+
+	if (first) {
+		hang.hung = true;
+		hang.reason = why;
+		hang.hangs++;
+	}
+	hal_irq_restore(s);
+	if (!first)
+		return;
+	const struct codec_group *g = active_group;
+
+	hal_log(HAL_LOG_ERR, "dsp: hung (%s): %u unanswered in a row, last command %u on pipe %u (%s)",
+	        dsp_restart_reason_name(why), hang.in_row, id, pipe, wait);
+	hal_log(HAL_LOG_ERR,
+	        "dsp: at the hang pcm=%d direct=%d midi=%d codec=%u holds=%u gated=%d l1 xram=%u "
+	        "staging=%u",
+	        dsp_pcm_running(), dsp_pcm_direct_active(), dsp_midi_running(), g ? g->id : 0u,
+	        dsp.holds, dsp.gated, xram.claims, staging.claims);
+	notify(DSP_EVENT_HUNG, why);
+}
+
+/* Any context. */
+static void note_timeout(unsigned int pipe, uint16_t id, const char *wait) {
+	hal_irqstate_t s = hal_irq_save();
+	unsigned int n = ++hang.in_row;
+
+	hal_irq_restore(s);
+	if (n >= DSP_HANG_TIMEOUTS)
+		mark_hung(DSP_RESTART_TIMEOUTS, pipe, id, wait);
+}
+
+static void note_answer(void) {
+	hang.in_row = 0;
+}
 
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "stream words are sent in place");
 
@@ -86,6 +183,7 @@ static bool slot_claim(enum dsp_pipe pipe, uint8_t owner) {
 	if (hal_dsp_flags() & flag)
 		return false;
 	if (dsp.slot[pipe] == SLOT_IRQ) {
+		note_answer();
 		dsp.irq_reply[pipe] = hal_dsp_shared_get(pipe_base[pipe]);
 		dsp.irq_reply_kept[pipe] = true;
 		dsp.slot[pipe] = SLOT_FREE;
@@ -117,19 +215,6 @@ static int slot_wait(enum dsp_pipe pipe, uint32_t *retries) {
 	}
 }
 
-/* The thread retains ownership of the configuration pipe and the staging
- * area until the whole group completes. Interrupt 2 may submit the next
- * command while active is published. */
-struct codec_group {
-	const uint16_t *next;
-	unsigned left;
-	unsigned width;
-	uint16_t id;
-	uint32_t sent_us;
-	unsigned channels; /* FLAC_RUN only */
-};
-
-static struct codec_group *volatile active_group;
 #ifdef CONFIG_DEBUG_FEATURES
 /* Like active_group, valid only from publishing the request until the
  * thread withdraws it with IRQs masked, even if the semaphore timed out. */
@@ -175,6 +260,7 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 		}
 #endif
 		hal_mutex_unlock(&dsp.pipe_lock[pipe]);
+		note_timeout(pipe, id, "pipe never free");
 		return ret;
 	}
 	hal_dsp_shared_set(base, id);
@@ -239,8 +325,11 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	if (probe)
 		probe->ack = hal_stm_us();
 #endif
-	if (ret < 0)
+	if (ret < 0) {
+		note_timeout(pipe, id, "flag not cleared");
 		goto out;
+	}
+	note_answer();
 	uint32_t us = (uint32_t)(hal_time_us() - start);
 	if (us > st->max_us)
 		st->max_us = us;
@@ -280,8 +369,11 @@ static int pipe_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, si
 	return pipe_send_ex(pipe, id, params, n, out, n_out, NULL, NULL);
 }
 
+/* Callers hold the power: a hold made before the hang ends in -EIO, the next one restarts it. */
 int dsp_pipe_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
         uint16_t *out, size_t n_out, hal_sem_t *done) {
+	if (hang.hung)
+		return -EIO;
 	return pipe_send_ex(pipe, id, params, n, out, n_out, done, NULL);
 }
 
@@ -301,6 +393,16 @@ int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, s
 	return ret;
 }
 
+/*
+ * Interrupts off. The interrupt's command still unanswered after DSP_HANG_TIMEOUTS command
+ * timeouts: layer 1 sends nothing more on the pipe meanwhile, so this is one wait, not a count.
+ */
+static void irq_watch(enum dsp_pipe pipe) {
+	if (dsp.slot[pipe] == SLOT_IRQ && (hal_dsp_flags() & (1u << pipe)) && !dsp.powered_down &&
+	        hal_stm_us() - dsp.irq_at[pipe] > DSP_HANG_TIMEOUTS * PIPE_TIMEOUT_US)
+		mark_hung(DSP_RESTART_IRQ, pipe, dsp.irq_id[pipe], "interrupt's flag not cleared");
+}
+
 static int irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
 	unsigned int base = pipe_base[pipe];
 	uint16_t flag = (uint16_t)(1u << pipe);
@@ -311,12 +413,16 @@ static int irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, siz
 		return dsp.state;
 	if (n > DSP_PIPE_PARAMS)
 		return -EINVAL;
+	if (hang.hung)
+		return -EBUSY;
 	hal_irqstate_t s = hal_irq_save();
 	if (!slot_claim(pipe, SLOT_IRQ)) {
+		irq_watch(pipe);
 		hal_irq_restore(s);
 		return -EBUSY;
 	}
 	dsp.irq_id[pipe] = id;
+	dsp.irq_at[pipe] = hal_stm_us();
 	hal_dsp_shared_set(base, id);
 	hal_dsp_shared_write(base + 1, params, n);
 	hal_dsp_flags_set(flag);
@@ -352,7 +458,13 @@ int dsp_irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t
 }
 
 bool dsp_irq_pending(enum dsp_pipe pipe) {
-	return (unsigned int)pipe < DSP_PIPES && irq_pending(pipe);
+	if ((unsigned int)pipe >= DSP_PIPES)
+		return false;
+	hal_irqstate_t s = hal_irq_save();
+	irq_watch(pipe);
+	bool pending = hang.hung || irq_pending(pipe);
+	hal_irq_restore(s);
+	return pending;
 }
 
 int dsp_irq_reply(enum dsp_pipe pipe) {
@@ -364,11 +476,6 @@ int dsp_irq_reply(enum dsp_pipe pipe) {
 int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
 	return dsp_command_reply(pipe, id, params, n, NULL, 0);
 }
-
-static struct {
-	volatile unsigned int claims;
-	volatile uint32_t epoch; /* claims made since boot */
-} xram;
 
 void dsp_xram_claim(void) {
 	hal_irqstate_t s = hal_irq_save();
@@ -395,11 +502,6 @@ uint32_t dsp_xram_epoch(bool *claimed) {
 	return epoch;
 }
 
-static struct {
-	volatile unsigned int claims;
-	volatile bool inside; /* a command of FW89's DSP code that uses the area is in flight */
-} staging;
-
 /* Interrupt 2. No locks or waits in the handler. If the stock dispatcher
  * has yet to acknowledge, wake the thread for its usual flag/reply check. */
 bool dsp_codec_next(void) {
@@ -415,7 +517,7 @@ bool dsp_codec_next(void) {
 		probe->irqs++;
 	}
 #endif
-	if (!g || !g->left)
+	if (!g || !g->left || hang.hung)
 		return false;
 	if (staging.claims || xram.claims || (hal_dsp_flags() & flag) ||
 	        hal_dsp_shared_get(base) != (uint16_t)-g->id) {
@@ -446,6 +548,8 @@ bool dsp_codec_next(void) {
 int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigned count) {
 	if (!count || !width || width > DSP_PIPE_PARAMS)
 		return -EINVAL;
+	if (hang.hung)
+		return -EIO;
 	while (hal_sem_timedwait(&dsp_codec_done, 0))
 		; /* Drain any late completion after a timeout. */
 	while (count) {
@@ -469,6 +573,9 @@ int dsp_flac_group(const uint16_t *params, uint16_t *reply, unsigned channels, u
 	const uint16_t more[] = {params[0], 0, params[2] | APPEND};
 	struct codec_group g = {.next = more, .left = GROUP - 1, .width = 3,
 	        .id = DSP_CMD_FLAC_RUN, .channels = channels};
+	*issued = 0;
+	if (hang.hung)
+		return -EIO;
 	int ret = pipe_send_ex(DSP_PIPE_CONFIG, g.id, params, 3, reply, 3, &dsp_codec_done, &g);
 	*issued = GROUP - g.left;
 	return ret;
@@ -545,18 +652,23 @@ int dsp_mem_write(uint16_t address, const uint16_t *in, size_t n) {
 	return mem_transfer(DSP_CMD_WRITE_DSP, address, (uint16_t *)in, n);
 }
 
-/* The stream answers runtime commands: READ_DSP of one word is acknowledged. */
+/* The stream answers runtime commands: READ_DSP of one word is acknowledged. Its timeouts don't
+ * count towards a hang: the boot and the wake-up judge the outcome themselves. */
 static int wait_ready(void) {
 	const uint16_t params[] = {HAL_DSP_SHARED_DSP, STAGING, 1};
 	uint64_t start = hal_time_us();
+	bool armed = hang.armed;
 	int ret;
 
+	hang.armed = false;
 	do {
 		ret = pipe_send(DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, params, 3, NULL, 0);
 		if (ret == 0)
-			return 0;
+			break;
 		hal_msleep(1);
 	} while (hal_time_us() - start < READY_TIMEOUT_MS * 1000u);
+	hang.in_row = 0;
+	hang.armed = armed;
 	return ret;
 }
 
@@ -675,6 +787,7 @@ int dsp_init(void) {
 	        (unsigned long)dsp.stream.size, dsp.stream.sha256[0], dsp.stream.sha256[1],
 	        dsp.stream.sha256[2], dsp.stream.sha256[3], (unsigned long)dsp.boot_us);
 	dsp.state = 0;
+	hang.armed = true;
 	return 0;
 }
 
@@ -714,10 +827,16 @@ int dsp_power_down(void) {
 		const uint16_t params[] = {PW_DOWN_STATE, STAGING, 1};
 		uint16_t state = 0;
 
-		if (pipe_send(DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, params, 3, NULL, 0) == 0)
-			state = hal_dsp_shared_get(STAGING);
-		hal_log(HAL_LOG_INFO, "dsp: PW_DOWN refused (%d, D:%04X = 0x%04x), clock gated instead",
-		        ret, PW_DOWN_STATE, state);
+		/* A DSP that doesn't answer at all hasn't refused anything. */
+		if (ret == -ETIMEDOUT) {
+			mark_hung(DSP_RESTART_PW_DOWN, DSP_PIPE_CONFIG, DSP_CMD_PW_DOWN, "PW_DOWN");
+		} else {
+			if (pipe_send(DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, params, 3, NULL, 0) == 0)
+				state = hal_dsp_shared_get(STAGING);
+			hal_log(HAL_LOG_INFO,
+			        "dsp: PW_DOWN refused (%d, D:%04X = 0x%04x), clock gated instead", ret,
+			        PW_DOWN_STATE, state);
+		}
 		hal_dsp_clock(false);
 		dsp.powered_down = true;
 		dsp.gated = true;
@@ -727,14 +846,63 @@ int dsp_power_down(void) {
 	return ret;
 }
 
-/* power_lock held. */
-static int wake_locked(void) {
+/*
+ * power_lock held. The stream booted again from its records: FAST restores only what PW_DOWN
+ * saved (bsp rom/dsp/0801.md, boot record 5), and a hung DSP saved nothing. Commands that were
+ * sent before the hang was marked end first (the pipe locks taken once), and none starts until
+ * it is cleared: the thread gates return -EIO, the interrupt's -EBUSY.
+ */
+static int recover_locked(void) {
+	enum dsp_restart_reason why = hang.reason;
+	uint64_t start = hal_time_us();
+	int ret;
+
+	for (unsigned int i = 0; i < DSP_PIPES; i++) {
+		hal_mutex_lock(&dsp.pipe_lock[i]);
+		hal_mutex_unlock(&dsp.pipe_lock[i]);
+	}
+	hal_irqstate_t s = hal_irq_save();
+	for (unsigned int i = 0; i < DSP_PIPES; i++) {
+		dsp.slot[i] = SLOT_FREE;
+		dsp.irq_reply_kept[i] = false;
+	}
+	active_group = NULL;
+	hal_irq_restore(s);
+	ret = boot(true);
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "dsp: restart after hang (%s) failed (%d): the DSP stays off",
+		        dsp_restart_reason_name(why), ret);
+		return ret;
+	}
+	dsp.powered_down = dsp.gated = false;
+	hang.in_row = 0;
+	hang.restarts++;
+	hang.hung = false;
+	hal_log(HAL_LOG_WARN, "dsp: restarted after hang (%s) in %lu us, restart %lu",
+	        dsp_restart_reason_name(why), (unsigned long)(hal_time_us() - start),
+	        (unsigned long)hang.restarts);
+	return 0;
+}
+
+uint32_t dsp_restart_count(void) {
+	return hang.restarts;
+}
+
+/* power_lock held. *restarted: the hang recovery ran (and its outcome is ret). */
+static int wake_locked(bool *restarted) {
 	int ret = 0;
 
-	if (dsp.powered_down && dsp.gated) {
+	*restarted = false;
+	if (!hang.hung && dsp.powered_down && dsp.gated) {
 		hal_dsp_clock(true);
-		ret = wait_ready();
-	} else if (dsp.powered_down) {
+		if ((ret = wait_ready()) < 0)
+			mark_hung(DSP_RESTART_WAKE, DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, "wake-up");
+	}
+	if (hang.hung) {
+		*restarted = true;
+		return recover_locked();
+	}
+	if (dsp.powered_down && !dsp.gated) {
 		if ((ret = hal_dsp_reset(&dsp.mask)) == 0 && (ret = hal_dsp_boot_fast()) == 0 &&
 		        (ret = hal_dsp_boot_branch(dsp.stream.branch)) == 0)
 			ret = wait_ready();
@@ -750,24 +918,27 @@ static int wake_locked(void) {
 	return ret;
 }
 
-int dsp_wake(void) {
+static int wake(bool hold) {
+	bool restarted;
+
 	if (!dsp.initialised || dsp.state < 0)
 		return dsp.initialised ? dsp.state : -ENODEV;
 	hal_mutex_lock(&dsp.power_lock);
-	int ret = wake_locked();
+	int ret = wake_locked(&restarted);
+	if (ret == 0 && hold)
+		dsp.holds++;
 	hal_mutex_unlock(&dsp.power_lock);
+	if (restarted)
+		notify(ret == 0 ? DSP_EVENT_RESTARTED : DSP_EVENT_DEAD, hang.reason);
 	return ret;
 }
 
+int dsp_wake(void) {
+	return wake(false);
+}
+
 int dsp_power_hold(void) {
-	if (!dsp.initialised || dsp.state < 0)
-		return dsp.initialised ? dsp.state : -ENODEV;
-	hal_mutex_lock(&dsp.power_lock);
-	int ret = wake_locked();
-	if (ret == 0)
-		dsp.holds++;
-	hal_mutex_unlock(&dsp.power_lock);
-	return ret;
+	return wake(true);
 }
 
 void dsp_power_release(void) {
@@ -782,6 +953,10 @@ void dsp_get_info(struct dsp_info *info) {
 	info->state = dsp.initialised ? dsp.state : -ENODEV;
 	info->powered_down = dsp.powered_down;
 	info->gated = dsp.gated;
+	info->hung = hang.hung;
+	info->hangs = hang.hangs;
+	info->restarts = hang.restarts;
+	info->reason = hang.reason;
 	info->mask = dsp.mask;
 	info->stream_mask = dsp.stream.mask;
 	info->stream_bytes = (uint32_t)dsp.stream.size;
@@ -801,3 +976,35 @@ void dsp_get_info(struct dsp_info *info) {
 	memcpy(info->pipes, dsp.stats, sizeof(info->pipes));
 	dsp_pcm_stats(&info->pcm);
 }
+
+int dsp_check(void) {
+	const uint16_t params[] = {HAL_DSP_SHARED_DSP, STAGING, 1};
+	int ret = -ETIMEDOUT;
+
+	for (unsigned int i = 0; i < DSP_HANG_TIMEOUTS && ret == -ETIMEDOUT && !hang.hung; i++)
+		ret = dsp_command(DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, params, 3);
+	if (hang.hung && (ret = dsp_power_hold()) == 0)
+		dsp_power_release();
+	return ret;
+}
+
+#ifdef CONFIG_DEBUG_FEATURES
+/* The idle loop's first words (doc/hw/dsp-boot.md fact 26), which the stream's records restore. */
+#define IDLE_LOOP 0x00C6u
+
+int dsp_debug_hang(void) {
+	/* dint; brr P:00C6 (dsp/tools/dspasm.py): no interrupt, so no command or block request, is
+	 * served again, wherever the loop or the MP3 worker returns to. */
+	static const uint16_t loop[] = {0x43C0, 0x57E0};
+	const uint16_t params[] = {STAGING, IDLE_LOOP, 2};
+
+	/* Through the manager's own words: layer 1's packet channel may hold FW89's staging area. */
+	hal_mutex_lock(&mem_lock);
+	hal_dsp_shared_write(STAGING, loop, 2);
+	int ret = dsp_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_PROG, params, 3);
+	hal_mutex_unlock(&mem_lock);
+	hal_log(HAL_LOG_WARN, "dsp: debug hang: P:%04X = dint; brr P:%04X (%d)", IDLE_LOOP, IDLE_LOOP,
+	        ret);
+	return ret;
+}
+#endif

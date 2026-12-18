@@ -120,8 +120,10 @@ unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *i
 	unsigned done = 0;
 	bool claimed;
 	uint32_t epoch = dsp_xram_epoch(&claimed);
+	dsp_codecs_sync();
 	int ret = claimed || fir.failed ? -ENOTSUP : dsp_power_hold();
 	if (!ret) {
+		dsp_codecs_sync();
 		ret = prepare(taps, phases, epoch);
 		while (!ret && done < count) {
 			unsigned n = count - done;

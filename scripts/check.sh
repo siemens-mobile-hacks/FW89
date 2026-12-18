@@ -181,6 +181,10 @@ emu_tests() {
 	# from the image's own stream with every other copy zeroed (D12)
 	emu_test dsp 'el71 s75 s68' '^(stripped|dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
 		test/emu/dsp_test.py --no-build
+	# D115: the DSP hung during playback with layer 1 camped (fw89 dsp-hang): restarted, the track
+	# plays to its end, layer 1 restarts and camps again, the hang's lines in dmesg.log
+	emu_test dsp-hang 'el71 s75 s68' '^(camped|playing|hang|audio|gsm|info|logged|FAIL|PASS)' \
+		test/emu/dsp_hang_test.py --no-build
 	# T3.5 power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the UI's
 	# switch-off on the PMIC trace, the watchdog hang test
 	emu_test power 'el71 s75' \

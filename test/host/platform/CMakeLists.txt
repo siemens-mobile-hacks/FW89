@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
-# platform/input's state machine and names, the pure parts of platform/dsp and platform/power,
+# platform/input's state machine and names, the pure parts of platform/dsp and its manager's hang
+# recovery over a fake DSP, platform/power's pure parts,
 # platform/power's charger with hal/pmic on simulated registers, platform/sd's register
 # decoding and its SD/MMC protocol on a scripted card, and platform/accessory's line codes, on the host, with ASan and UBSan, once per
 # board against boardgen's board.h (generated here at configure time).
@@ -30,13 +31,16 @@ foreach(board el71 s75)
 
 	set(name test_dsp_${board})
 	add_executable(${name} test_dsp.c "${FW89_ROOT}/platform/dsp/sha256.c"
-		"${FW89_ROOT}/platform/dsp/stream.c" "${FW89_ROOT}/platform/dsp/personality.c")
+		"${FW89_ROOT}/platform/dsp/stream.c" "${FW89_ROOT}/platform/dsp/personality.c"
+		"${FW89_ROOT}/platform/dsp/manager.c" "${FW89_ROOT}/platform/dsp/flac.c"
+		"${FW89_ROOT}/platform/dsp/mp3.c" "${FW89_ROOT}/platform/dsp/fir.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
-		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp")
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/fake_dsp")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
-	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE} -Wl,--wrap=dsp_stream_accepted)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_rf_power_${board})

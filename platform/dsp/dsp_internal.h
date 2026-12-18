@@ -63,6 +63,13 @@ int dsp_pcm_init(void);
 int dsp_power_hold(void);
 void dsp_power_release(void);
 
+/* Hang recovery (D115): restarts so far. Users that keep state on the DSP compare it with the
+ * count they set it up at. */
+uint32_t dsp_restart_count(void);
+/* For a writer the DSP stopped asking: pings it on the reserved pipe, and a hung one is restarted.
+ * 0 when it answers (again), else a negative errno. Thread, no DSP lock held. */
+int dsp_check(void);
+
 /*
  * A command without the power hold, which the caller has. done: see pipe_send_ex() in
  * manager.c.
@@ -123,3 +130,7 @@ int dsp_codec_group(uint16_t id, const uint16_t *params, unsigned width, unsigne
 bool dsp_flac_continue(unsigned base, unsigned channels, bool last);
 int dsp_flac_group(const uint16_t *params, uint16_t *reply, unsigned channels, unsigned *issued);
 bool dsp_codecs_ready(void);
+/* Codec lock held: after a restart (D115) the codecs' code, tables and failure latches are
+ * forgotten, and set up again at their next use. stale: a restart came since. */
+void dsp_codecs_sync(void);
+bool dsp_codecs_stale(void);
