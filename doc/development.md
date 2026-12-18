@@ -1175,7 +1175,9 @@ link's bytes. Lines of different threads can be cut into each other as on the se
 
 The lines go to a 16 KiB RAM ring first (`os/nuttx/boards/pmb887x/src/fw89_logs.c`); a thread at
 priority 60 appends them every 30 s when there are any, at once at 4 KiB, and at switch-off or
-restart (powerd). Lines from before `/data` mounts wait in the ring. If the ring overflows (16 KiB
+restart (powerd). While a video plays (`platform_log_quiet()`, held by the video engine with its
+CPU level) it appends only once 12 KiB wait: programming the NOR took 3–4% of the ARM during
+playback in the emulator (doc/video.md, Benchmark set). Lines from before `/data` mounts wait in the ring. If the ring overflows (16 KiB
 faster than the thread can write, or `/data` not writable) the file gets `[logs: N bytes lost]`.
 `fw89 logs flush` writes the ring now (`logs: flush 0`).
 

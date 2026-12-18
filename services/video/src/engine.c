@@ -42,6 +42,7 @@
 
 #include <platform/cpu.h>
 #include <platform/gfxstats.h>
+#include <platform/logs.h>
 #define VUY_PROTO() gfx_proto_on(GFX_P_YUV)
 #else
 #define GFX_NOW()                  0u
@@ -1590,11 +1591,14 @@ static void receive(struct video *v) {
 }
 
 /* While a video plays the idle thread waits at the running clock: a frame's decode starts
-   without a switch up first. Never above the user's cap (D70). */
+   without a switch up first. Never above the user's cap (D70). The system log holds its
+   appends to /data meanwhile: programming the NOR stalls the bus and the decoder. */
 static void cpu_hold(struct video *v, bool on) {
 #if FW89_VIDEO_CPU
-	if (on != v->cpu_held)
+	if (on != v->cpu_held) {
 		cpu_request(CPU_CLIENT_VIDEO, on ? CPU_LEVEL_208M : CPU_LEVEL_6M5);
+		platform_log_quiet(on);
+	}
 #endif
 	v->cpu_held = on;
 }

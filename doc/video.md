@@ -1915,8 +1915,15 @@ refused every picture: `gfx-yuv: layer`, a UI layer stays up over the video scre
 MPEG-4 (4 → 3 reduction into 32-bit words, one byte load per sample); the C averaging for
 MPEG-4 B-frames (`avg_pixels8_8_c`, `avg_pixels8_l2_8`, an out-of-line `rnd_avg32`, byte
 reads of unaligned rows, 5.7%; hpeldsp.c at -O2 changed nothing measurable for 7.5 KB);
-flash writes during play (`hal_cfi_put`, 3–4%, the same in every build, from FFS on the
-fresh flash copy, not traced); the S75's LVGL picture path above.
+the S75's LVGL picture path above.
+
+**No flash writes during playback.** `hal_cfi_put` and `cfi_get` were 3–4% of the samples in
+every build. A gdb breakpoint on `hal_cfi_put` during a play (the monitor's `gdbserver`, then
+`bt`) showed one writer, the system log: `fw89_logs.c` appends the console's lines to
+`/data/logs/dmesg.log` (sieffs on the NOR) every 30 s or per 4 KiB. The video engine now holds
+it while it plays (`platform_log_quiet()`, with its CPU level): the writer then appends only before
+its 16 KiB ring would overwrite lines. Both clips profiled had no flash samples left; MPEG-4 + AAC
+8,261 → 7,988 busy ms.
 
 **The DSP for video: not worth it (analysis only).** Each word the ARM moves through the
 DSP's shared memory is a 16-bit uncached access. Sending 44.1 kHz stereo PCM (88,200 words/s)
