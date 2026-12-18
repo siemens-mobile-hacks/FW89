@@ -67,7 +67,8 @@ ok|not-set|reset|none <seconds>` (the counter as read). The SGOLD diagnostic ima
 Every access runs with IRQs masked (about 70 µs). Nothing else in FW89 touches the RTC.
 `test/host/hal/test_rtc.c` runs steps 1-3 on a register file that survives a restart, as the RTC
 does with the battery in, with power loss and RTCBAD as well; `test/emu/sgold_rtc_test.py` sets
-the date in the S66's Settings, resets the emulator and reads it back (fact 12).
+the date in the S66's Settings, resets the emulator and reads it back (fact 12); with `--ram` it
+does the same from a RAM boot, booting the image over the cable again after the reset.
 
 ## Open questions
 

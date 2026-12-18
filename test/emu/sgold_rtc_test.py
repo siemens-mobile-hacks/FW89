@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The S66's time survives a restart (doc/hw/rtc.md): the installed application image on a copy of
-the S66 fullflash. Settings > Date and time > Date sets 01.01.2030, the machine is reset (the
-emulator keeps the RTC's registers, as the phone does with the battery in), and the next start
-must find the clock running and read a counter on 2030-01-01. Judged by the phone's RTC line:
+the S66 fullflash, or with --ram the cable image RAM-booted on a copy of the stock fullflash.
+Settings > Date and time > Date sets 01.01.2030, the machine is reset (the emulator keeps the
+RTC's registers, as the phone does with the battery in; a RAM image is booted again over the
+cable), and the next start must find the clock running and read a counter on 2030-01-01. Judged
+by the phone's RTC line:
   rtc: 32 kHz clock <started|running>, time <ok|not-set|reset|none> <seconds>
-  test/emu/sgold_rtc_test.py --board s66 --name N [--no-build]
+  test/emu/sgold_rtc_test.py --board s66 --name N [--no-build] [--ram]
 """
 
 import argparse
 import os
 from pathlib import Path
-import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
 
 RTC = r'rtc: 32 kHz clock (started|running), time (\S+) (\d+)'
+UI_UP = 'fw89_main: ui 0|PANIC|Assertion failed'
 JAN_2030 = 1893456000
 DAY = 86400
 
@@ -31,23 +34,37 @@ def press(name, con, key):
     before = len(con.text())
     monitor(name, f'sendkey {key} 100')
     wait(con, r'sgold: \w+ release', before)
-    time.sleep(.3)
+    time.sleep(.5)
 
 
-def exercise(name, flash):
+def ram_boot(name, payload):
+    from ramboot_test import boot
+    errors = []
+    boot(name, payload, 921600, UI_UP, 180, errors)
+    require(not errors, str(errors))
+    time.sleep(2)
+
+
+def exercise(name, flash, payload=None):
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
-        '--sim', 'none')
+        '--sim', 'none', *(['--wait-serial'] if payload else []))
     con = Console(name)
     try:
+        if payload:
+            ram_boot(name, payload)
         first = wait(con, RTC, timeout=90)
         print(f'first start: {first.group(0)}', flush=True)
-        wait(con, 'input: END released', timeout=90)
+        if not payload:
+            wait(con, 'input: END released', timeout=90)
         time.sleep(1)
         press(name, con, 'kp_enter')
-        for _ in range(5):
-            press(name, con, 'down')
+        # The RAM image's menu opens on Java, Settings the gear at the bottom right; the
+        # installed one's list reaches Settings five rows down.
+        for key in (('down', 'right', 'right') if payload else ('down',) * 5):
+            press(name, con, key)
         press(name, con, 'kp_enter')  # Settings
-        for _ in range(2):
+        # Date and time follows Display in the RAM image's rows, Sound and Display otherwise.
+        for _ in range(1 if payload else 2):
             press(name, con, 'down')
         press(name, con, 'kp_enter')  # Date and time
         press(name, con, 'kp_enter')  # Date
@@ -57,6 +74,8 @@ def exercise(name, flash):
         time.sleep(1)
         before = len(con.text())
         monitor(name, 'system_reset')
+        if payload:
+            ram_boot(name, payload)
         second = wait(con, RTC, before, timeout=90)
         print(f'after reset: {second.group(0)}', flush=True)
         seconds = int(second.group(3))
@@ -73,16 +92,22 @@ def main():
     parser.add_argument('--board', choices=['s66'], required=True)
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--ram', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
+            *(['--ram'] if args.ram else []))
+    base = Path(os.environ['FW89_FULLFLASH_S66'])
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / f'{args.name}.bin'
-        package('s66', base, image, flash)
-        exercise(args.name, flash)
-    print('PASS S66 time set in Settings survives a reset')
+        if args.ram:
+            shutil.copyfile(base, flash)
+            exercise(args.name, flash, ROOT / 'build/sgold-132x176-ram/fw89-s66.bin')
+        else:
+            image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+            package('s66', base.read_bytes(), image, flash)
+            exercise(args.name, flash)
+    print(f'PASS S66 {"RAM boot " if args.ram else ""}time set in Settings survives a reset')
 
 
 if __name__ == '__main__':
