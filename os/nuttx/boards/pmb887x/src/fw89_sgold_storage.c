@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <nuttx/config.h>
 
+#include <inttypes.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <syslog.h>
@@ -23,8 +24,9 @@
 #include <hal/board.h>
 
 /* The stocks' volume maps are board data (fw89_sgold_maps, doc/hw/sgold-ffs.md): a phone's
- * volumes are the largest map whose every block carries its volume's name. Read through those
- * fixed addresses, never a pointer from flash. */
+ * volumes are the largest map whose every block carries its volume's name, and whose blocks the
+ * stock's own partition table lists in the same order (table_agrees()). Mounted and written
+ * through the map's fixed addresses; the table's pointers are only compared, bounds-checked. */
 #define SECTOR 0x20000u
 #define UNIT 16u
 #ifdef CONFIG_PMB887X_SGOLD_FULL
@@ -131,6 +133,125 @@ static bool map_present(const struct fw89_sgold_map *m) {
 }
 
 /* The nested maps (b56 within b72 within b88) need the largest first. */
+/* The stock's partition table (sgold-ffs.md fact 1): 2C-byte entries, +00 the name's address,
+ * +14 the block count, +18 the address of the (NOR address, length) pairs. Every stock keeps it
+ * in one of these windows (fact 9), below FW89's image window, so it survives the install. */
+#define TABLE_ENTRY 0x2cu
+static const struct {
+	uint32_t start, end;
+} table_windows[] = {{0xa083a000, 0xa083c000}, {0xa021c000, 0xa021e000}};
+
+static uint32_t flash_end(void) {
+	const struct hal_board_facts *f = hal_board_facts();
+	uint32_t end = FW89_FLASH_BASE;
+	for (unsigned cs = 0; cs < 2 && f->die[cs].size_log2; cs++)
+		end += 1u << f->die[cs].size_log2;
+	return end;
+}
+
+static uint32_t word_at(uint32_t addr) {
+	return *(const volatile uint32_t *)addr;
+}
+
+static bool in_flash(uint32_t addr, uint32_t len) {
+	uint32_t end = flash_end();
+	return addr >= FW89_FLASH_BASE && addr < end && len <= end - addr;
+}
+
+/* The entry at ADDR with its name copied to NAME, if it is one. */
+static bool table_entry(uint32_t addr, char name[17], uint32_t *count, uint32_t *pairs) {
+	if (!in_flash(addr, TABLE_ENTRY))
+		return false;
+	uint32_t label = word_at(addr);
+	*count = word_at(addr + 0x14);
+	*pairs = word_at(addr + 0x18);
+	if (!in_flash(label, 17) || !*count || *count >= 4096 || (*pairs & 3) ||
+	        !in_flash(*pairs, *count * 8))
+		return false;
+	unsigned n = 0;
+	for (; n < 16; n++) {
+		char c = *(const volatile char *)(label + n);
+		if (!c)
+			break;
+		if (c <= ' ' || c >= 0x7f)
+			return false;
+		name[n] = c;
+	}
+	name[n] = 0;
+	return n && n < 16;
+}
+
+/* The first entry of the table that names BCORE, 0 if none is found. */
+static uint32_t find_table(void) {
+	char name[17];
+	uint32_t count, pairs;
+	for (unsigned w = 0; w < sizeof(table_windows) / sizeof(table_windows[0]); w++)
+		for (uint32_t a = table_windows[w].start; a < table_windows[w].end; a += 4) {
+			if (!table_entry(a, name, &count, &pairs) || strcmp(name, "BCORE"))
+				continue;
+			while (table_entry(a - TABLE_ENTRY, name, &count, &pairs))
+				a -= TABLE_ENTRY;
+			return a;
+		}
+	return 0;
+}
+
+/* FW89's image windows (doc/hw/sgold-flash.md): no stock volume may have a block there. */
+static bool in_fw89_window(uint32_t addr, uint32_t len) {
+	static const uint32_t windows[][2] = {{0xa0080000, 0xa00a0000}, {0xa0840000, 0xa0e00000}};
+	for (unsigned i = 0; i < 2; i++)
+		if (addr < windows[i][1] && (addr >= windows[i][0] || windows[i][0] - addr < len))
+			return true;
+	return false;
+}
+
+/* Whether the stock's table lists exactly MAP's blocks for FFS, FFS_B and FFS_C, in order, none
+ * of them in FW89's windows; logs why not. Without MAP, only the windows are checked (for the
+ * log). */
+static bool table_agrees(const struct fw89_sgold_map *map) {
+	uint32_t table = find_table();
+	if (!table) {
+		syslog(LOG_WARNING, "sgold: no stock partition table found\n");
+		return false;
+	}
+	bool seen[FW89_SGOLD_MAP_VOLUMES] = {false};
+	char name[17];
+	uint32_t count, pairs;
+	for (uint32_t e = table; table_entry(e, name, &count, &pairs); e += TABLE_ENTRY) {
+		unsigned v = 0;
+		while (v < STOCK_COUNT && strcmp(name, volumes[v].name))
+			v++;
+		if (v == STOCK_COUNT)
+			continue;
+		for (unsigned i = 0; i < count; i++) {
+			uint32_t addr = word_at(pairs + 8 * i), len = word_at(pairs + 8 * i + 4);
+			if (in_fw89_window(addr, len)) {
+				syslog(LOG_WARNING, "sgold: stock %s has a block at %08" PRIx32
+				        " in FW89's image, not mounted\n", name, addr);
+				return false;
+			}
+		}
+		if (!map)
+			continue;
+		struct stock probe = {.vol = &map->volume[v]};
+		bool same = count == volume_blocks(probe.vol);
+		for (unsigned i = 0; same && i < count; i++)
+			same = word_at(pairs + 8 * i) == sector(&probe, i) && word_at(pairs + 8 * i + 4) == SECTOR;
+		if (!same) {
+			syslog(LOG_WARNING, "sgold: stock %s (%" PRIu32 " blocks) is not map %s's\n", name,
+			        count, map->name);
+			return false;
+		}
+		seen[v] = true;
+	}
+	for (unsigned v = 0; map && v < STOCK_COUNT; v++)
+		if (!seen[v]) {
+			syslog(LOG_WARNING, "sgold: stock table has no %s\n", volumes[v].name);
+			return false;
+		}
+	return true;
+}
+
 static const struct fw89_sgold_map *find_map(void) {
 	const struct fw89_sgold_map *best = NULL;
 	for (unsigned i = 0; i < FW89_SGOLD_MAPS; i++)
@@ -510,6 +631,26 @@ static void allow_writes(const struct fw89_sgold_map *map, bool on) {
 }
 #endif
 
+/* No stock volume FW89 may use (an FFS a user moved into FW89's image window, a stock without a
+ * known map): nothing of the flash is mounted and the NOR guard stays closed; the UI starts on
+ * tmpfs, like /tmp, and nothing persists. */
+static int no_stock(void) {
+#ifdef STOCK_WRITE
+	static const char *const dirs[] = {"/data", "/cache", "/config"};
+	for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+		int ret = nx_mount(NULL, dirs[i], "tmpfs", 0, NULL);
+		if (ret < 0) {
+			syslog(LOG_ERR, "sgold: tmpfs %s failed %d\n", dirs[i], ret);
+			return ret;
+		}
+	}
+	state = FW89_STORAGE_RAM;
+	s66_pool = false;
+	syslog(LOG_WARNING, "sgold: stock FFS not used, /data /cache /config in RAM\n");
+#endif
+	return 0;
+}
+
 static int stock_mount(void) {
 	const struct fw89_sgold_map *map = find_map();
 	bool s66 = false;
@@ -526,8 +667,11 @@ static int stock_mount(void) {
 #endif
 	if (!map) {
 		syslog(LOG_WARNING, "sgold: no stock volume map matches, no stock mounts\n");
-		return -ENODEV;
+		(void)table_agrees(NULL);
+		return no_stock();
 	}
+	if (!table_agrees(map))
+		return no_stock();
 	for (size_t i = 0; i < STOCK_COUNT; i++) {
 		volumes[i].vol = &map->volume[i];
 		volumes[i].count = volume_blocks(volumes[i].vol);
