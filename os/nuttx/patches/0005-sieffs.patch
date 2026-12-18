@@ -175,7 +175,7 @@ new file mode 100644
 index 0000000000..4e96f2668a
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1445 @@
+@@ -0,0 +1,1454 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -1393,7 +1393,8 @@ index 0000000000..4e96f2668a
 +             (unsigned)fs->vol.nrecords, (unsigned)fs->vol.repairs,
 +             !sieffs_formatted(&fs->vol) ? ", not formatted" :
 +             fresh ? ", formatted on mount" : "",
-+             fs->vol.readonly ? (fs->cfg.readonly ? ", read only" : ", READ ONLY (damaged)") : "");
++             fs->vol.readonly ? (fs->cfg.readonly || !sieffs_formatted(&fs->vol) ? ", read only" :
++                                 ", READ ONLY (damaged)") : "");
 +      syslog(LOG_INFO, "sieffs: %s object check, %u %s\n", fs->cfg.name,
 +             (unsigned)fs->vol.mended,
 +             fs->vol.readonly ? "found (read only)" : "mended");
@@ -1459,6 +1460,7 @@ index 0000000000..4e96f2668a
 +  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
 +  uint32_t total;
 +  uint32_t freeb;
++  int formatted;
 +  int ret;
 +
 +  ret = nxmutex_lock(&fs->lock);
@@ -1468,6 +1470,7 @@ index 0000000000..4e96f2668a
 +    }
 +
 +  sieffs_statvfs(&fs->vol, &total, &freeb);
++  formatted = sieffs_formatted(&fs->vol);
 +  nxmutex_unlock(&fs->lock);
 +
 +  memset(buf, 0, sizeof(*buf));
@@ -1477,6 +1480,12 @@ index 0000000000..4e96f2668a
 +  buf->f_bfree   = freeb / buf->f_bsize;
 +  buf->f_bavail  = buf->f_bfree;
 +  buf->f_namelen = SIEFFS_NAME_MAX;
++
++  /* f_fsid.val[0] is 1 when the blocks hold no file system yet (never formatted, or a format
++   * a cut of power stopped): the volume is mounted empty and read only until a mount with
++   * "format" (FW89's D125 asks the user first). */
++
++  buf->f_fsid.val[0] = formatted ? 0 : 1;
 +  return OK;
 +}
 +

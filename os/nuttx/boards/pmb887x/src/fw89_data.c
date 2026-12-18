@@ -44,6 +44,7 @@
 #include <platform/sgold_storage.h>
 
 #include "fw89_data.h"
+#include "fw89_storage_cut.h"
 #include "fw89_storage_progress.h"
 
 #define DATA_DEV "/dev/data"
@@ -240,7 +241,10 @@ static int mount_one(const struct fw89_board_stock_ffs *v, bool *readonly) {
 	unsigned cleared = 0;
 	unsigned protected =
 	        g_readonly || shared ? 0 : flashmap_prepare_stock(v->start, v->size, &cleared);
-	char options[160];
+	/* Kept: a drive whose format was cut is mounted with them again to format it (D125). */
+	static char all_options[FW89_STORAGE_CUT_MAX][160];
+	unsigned index = (unsigned)(v - fw89_board()->stock_ffs);
+	char scratch[160], *options = index < FW89_STORAGE_CUT_MAX ? all_options[index] : scratch;
 	int n;
 
 	if (cleared)
@@ -251,26 +255,29 @@ static int mount_one(const struct fw89_board_stock_ffs *v, bool *readonly) {
 	if (protected)
 		syslog(LOG_ERR, "data: %s has %u sectors the flash protects: read-only\n", v->name,
 		        protected);
-	n = snprintf(options, sizeof(options),
+	n = snprintf(options, sizeof(scratch),
 	        "layout=%s,name=%s,base=0x%lx,blocks=%lu,ids=0x%lx,chunk=%u",
 	        v->sgold2 ? "sgold2" : "elka", v->name,
 	        (unsigned long)(v->start - fw89_board()->data_start),
 	        (unsigned long)(v->size / fw89_board()->flash_block), (unsigned long)v->ids, v->chunk);
 	if (v->records)
-		n += snprintf(options + n, sizeof(options) - n, ",records=%u", v->records);
+		n += snprintf(options + n, sizeof(scratch) - n, ",records=%u", v->records);
 	if (v->first)
-		n += snprintf(options + n, sizeof(options) - n, ",first=%u", v->first);
+		n += snprintf(options + n, sizeof(scratch) - n, ",first=%u", v->first);
 	if (shared || protected || g_readonly)
-		snprintf(options + n, sizeof(options) - n, ",ro");
+		snprintf(options + n, sizeof(scratch) - n, ",ro");
 	if (readonly)
 		*readonly = shared || protected || g_readonly;
 	uint64_t t0 = hal_time_us();
 	int ret = nx_mount(DATA_DEV, v->mount, "sieffs", 0, options);
-	if (ret < 0)
+	if (ret < 0) {
 		syslog(LOG_ERR, "data: FAIL mount %s as %s %d\n", v->name, v->mount, ret);
-	else
-		syslog(LOG_INFO, "data: %s mount took %lu ms, at %lu ms\n", v->mount,
-		        (unsigned long)((hal_time_us() - t0) / 1000), (unsigned long)(hal_time_us() / 1000));
+		return ret;
+	}
+	syslog(LOG_INFO, "data: %s mount took %lu ms, at %lu ms\n", v->mount,
+	        (unsigned long)((hal_time_us() - t0) / 1000), (unsigned long)(hal_time_us() / 1000));
+	if (options != scratch)
+		storage_cut_check(DATA_DEV, v->mount, options, !(shared || protected || g_readonly));
 	return ret;
 }
 
@@ -310,12 +317,18 @@ static bool g_registered;
 /* trust_blank: every block was just erased to completion here (reset()), so the format need not
  * erase them again; never for a region found erased at boot, which a cut erase may have left. */
 static int mount_single(const char *point, bool format, bool trust_blank) {
+	static char base[40];
 	char options[64];
-	snprintf(options, sizeof(options), "layout=%s,name=%s%s%s",
+	snprintf(base, sizeof(base), "layout=%s,name=%s",
 	        fw89_board_is(FW89_PHONE_S75) ? "sgold2" : "elka",
-	        g_layout == FLASHMAP_LEGACY_FFS ? "FFS" : "FFS_0", format ? ",format" : "",
+	        g_layout == FLASHMAP_LEGACY_FFS ? "FFS" : "FFS_0");
+	snprintf(options, sizeof(options), "%s%s%s", base, format ? ",format" : "",
 	        trust_blank ? ",trustblank" : "");
-	return nx_mount(DATA_DEV, point, "sieffs", 0, options);
+	int ret = nx_mount(DATA_DEV, point, "sieffs", 0, options);
+	/* An FW89 drive that was not erased whole when found, whose format a cut stopped (D125). */
+	if (ret == 0 && !format && !strcmp(point, "/data"))
+		storage_cut_check(DATA_DEV, point, base, !g_readonly);
+	return ret;
 }
 
 enum fw89_storage_state fw89_storage_state(void) {

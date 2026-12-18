@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 247
+#define FW89_API_COUNT 248
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -256,12 +256,13 @@ struct fw89_api {
 	int (*fw89_broadcast_topics)(uint16_t *topics, unsigned capacity);
 	int (*fw89_broadcast_read)(unsigned page, struct fw89_broadcast *out);
 	int (*fw89_telephony_join)(void);
+	size_t (*fw89_system_log)(char *buf, size_t cap);
+	unsigned (*fw89_interrupted_drives)(void);
 	int (*fw89_module_kind)(const char *path);
 	int (*fw89_program_start)(const char *path, int argc, char *const argv[], int *in, int *out, char *why, size_t len);
 	int (*fw89_program_poll)(int pid, int *status);
 	int (*fw89_program_stop)(int pid);
 	int (*fw89_app_start_file)(const char *path, const char *arg, char *why, size_t len);
-	size_t (*fw89_system_log)(char *buf, size_t cap);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -510,10 +511,11 @@ struct fw89_api {
 		fw89_broadcast_topics, \
 		fw89_broadcast_read, \
 		fw89_telephony_join, \
+		fw89_system_log, \
+		fw89_interrupted_drives, \
 		fw89_module_kind, \
 		fw89_program_start, \
 		fw89_program_poll, \
 		fw89_program_stop, \
 		fw89_app_start_file, \
-		fw89_system_log, \
 	}

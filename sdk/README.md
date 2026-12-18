@@ -264,11 +264,14 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.38** adds `FW89_SYS_RAM_WIDGET` (`settings.h`). Set it to 1 to show free RAM in the
   status bar or 0 to hide it (the default).
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
-- **0.46** (packages, D111): `fw89/package.h` (the manifest macros of loadable modules,
+- **0.47** (packages, D111): `fw89/package.h` (the manifest macros of loadable modules,
   [guide.md](guide.md)) and `fw89/abi.h`; every public structure carries a version,
   `FW89_STRUCT_V_<NAME>`, which the phone checks when it links a module. `fw89/program.h` runs
   modules from files: `fw89_program_start`/`_poll`/`_stop` (a console program with its stdin and
   stdout on pipes), `fw89_app_start_file` (a UI app) and `fw89_module_kind`.
+- **0.46** (interrupted formats): `fw89_interrupted_drives` in `device.h`, the internal drives
+  mounted read-only because their last format was cut (D125); Settings > Storage offers to
+  format them.
 - **0.45** (system log): `fw89_system_log` in `device.h`, the system log's newest lines from its
   RAM ring, also while `/data` is not mounted (the Developer app's System log page).
 - **0.44** (Java scaling): `scale` at the end of `struct fw89_java_options` (`java.h`), an

@@ -505,9 +505,21 @@ enum {
 	M_RESCAN,
 #ifdef FW89_ERASE_DRIVES
 	M_ERASE,
+	/* Only while a drive's format was cut (D125). */
+	M_FORMAT_CUT,
 #endif
 	M_COUNT
 };
+
+/* The rows shown: no card row without a slot, no M_FORMAT_CUT without a drive to format. */
+static unsigned storage_rows(void) {
+	unsigned n = M_COUNT;
+#ifdef FW89_ERASE_DRIVES
+	if (!fw89_interrupted_drives())
+		n--;
+#endif
+	return fw89_has_card_slot() ? n : n - 1;
+}
 
 static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	if (i >= M_CARD && !fw89_has_card_slot())
@@ -519,6 +531,12 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_WARNING;
 		r->label = fw89_tr("settings.erase_drives");
+		return;
+	}
+	if (i == M_FORMAT_CUT) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_WARNING;
+		r->label = fw89_tr("settings.format_cut");
 		return;
 	}
 #endif
@@ -542,7 +560,7 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void storage_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.storage"));
-	fw89_list(s, fw89_has_card_slot() ? M_COUNT : M_COUNT - 1, -1, storage_row, 0);
+	fw89_list(s, storage_rows(), -1, storage_row, 0);
 	back_softkeys(s, false);
 }
 
@@ -553,6 +571,10 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 #ifdef FW89_ERASE_DRIVES
 	if (row == M_ERASE) {
 		fw89_app_start("storage-setup", NULL);
+		return;
+	}
+	if (row == M_FORMAT_CUT) {
+		fw89_app_start("storage-format", NULL);
 		return;
 	}
 #endif

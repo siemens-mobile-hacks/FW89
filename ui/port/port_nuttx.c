@@ -417,6 +417,10 @@ static void *ui_thread(void *arg) {
 			ui_format_run(keys_fd, wdt, bus);
 			continue;
 		}
+		if (!frozen && keys_fd >= 0 && ui_cut_due()) {
+			ui_cut_run(keys_fd, wdt, bus);
+			continue;
+		}
 #endif
 		uint32_t next = LV_NO_TIMER_READY;
 		if (redraw_all && !frozen) {

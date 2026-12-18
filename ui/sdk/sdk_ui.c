@@ -25,6 +25,7 @@
 #include <platform/lagtrace.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
+#include <platform/sgold_storage.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
 #include <storaged/storaged.h>
@@ -1191,6 +1192,11 @@ size_t fw89_system_log(char *buf, size_t cap) {
 		}
 	}
 	return t.len;
+}
+
+unsigned fw89_interrupted_drives(void) {
+	const char *points[FW89_STORAGE_CUT_MAX];
+	return fw89_storage_cut(points, FW89_STORAGE_CUT_MAX);
 }
 
 void fw89_device_info(struct fw89_device *out) {

@@ -11,13 +11,13 @@
  * firmware still accepts the old one (FW89_STRUCT_MIN_<NAME>, if defined: the oldest version it
  * handles). A function never changes its prototype; a new one gets a new name.
  *
- * A package may also name a minimum SDK version (FW89_REQUIRES("core", "0.46")): the version as
+ * A package may also name a minimum SDK version (FW89_REQUIRES("core", "0.47")): the version as
  * "major.minor", compared as numbers.
  */
 #pragma once
 
 #define FW89_API_VERSION_MAJOR 0
-#define FW89_API_VERSION_MINOR 46
+#define FW89_API_VERSION_MINOR 47
 #define FW89_API_VERSION       ((FW89_API_VERSION_MAJOR << 8) | FW89_API_VERSION_MINOR)
 
 /* FW89_API_VERSION of the firmware this runs on. */

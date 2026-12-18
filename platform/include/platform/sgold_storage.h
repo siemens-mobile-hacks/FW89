@@ -40,3 +40,16 @@ void fw89_storage_progress(unsigned *done, unsigned *total, enum fw89_storage_ph
 /* Debug console only (fw89 erase-delay): sleep ms after each block erased, so the emulator's
  * instant erase (doc/emu-gaps/2026-12-06-cfi-flash-instant-operations.md) can be watched. */
 void fw89_storage_test_delay(unsigned ms);
+
+/* D125: a drive (/data, /cache or /config) whose last format a cut of power stopped mounts empty
+ * and read-only; the UI asks the user, once a boot, whether to format it. Every image links
+ * these (os/nuttx/adapters/hal_os.c: none where nothing mounts so). */
+#define FW89_STORAGE_CUT_MAX 3
+
+/* The mount points of the drives in that state, in mount order: how many, at most max. */
+unsigned fw89_storage_cut(const char *points[], unsigned max);
+
+/* Destructive: only after the user's yes. Finishes the format of the drive at point, one
+ * fw89_storage_cut() names, and mounts it read-write. -ENOENT when it is not one, -EBUSY when it
+ * is in use (nothing written), else what the format returned. */
+int fw89_storage_format_cut(const char *point);
