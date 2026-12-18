@@ -1,4 +1,8 @@
-Registers FW89's /app file system (os/nuttx/boards/pmb887x/src/fw89_appfs.c, D111) with
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/mount: registers FW89's /app file system (os/nuttx/boards/pmb887x/src/fw89_appfs.c, D111) with
 the mount table as "fw89app" when CONFIG_FW89_APPFS is set. Everything else in NuttX is as it was.
 
 diff --git a/fs/mount/fs_mount.c b/fs/mount/fs_mount.c
