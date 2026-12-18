@@ -78,7 +78,7 @@ static const uint8_t *find_ntc(void) {
 #ifdef FW89_RAMBOOT
 	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
 
-	for (size_t at = 0; at + POWER_NTC_BYTES <= FW89_FLASH_FW_SIZE; at += 2) {
+	for (size_t at = 0; at + POWER_NTC_BYTES <= FW89_FLASH_STOCK_FW_SIZE; at += 2) {
 		const int16_t *v = (const int16_t *)(const void *)(area + at);
 
 		if (v[0] <= v[1] || v[1] <= v[2] || v[2] <= v[3] || !power_ntc_accepted(area + at))

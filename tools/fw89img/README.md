@@ -35,7 +35,8 @@ both `--flashmap` and `--board`, the board names must match. Errors print
   rest of the stock region (DSP stream, NTC table) is the same bytes on the EL71 and the E71.
 - `--install-out FILE` writes the image's regions from the start of fw to the end of crashlog
   (on the ELKA image 0xA0080000-0xA0FFFFFF, flash offset 0x80000) as one file to write at fw's
-  start. It leaves the data region and the kept regions alone. With `--also` the same file
+  start; since map version 3 that range erases the apps region between fw and stock too. The
+  kit's install is the image and the apps-area file instead (`tools/apps_image.py`, D111). It leaves the data region and the kept regions alone. With `--also` the same file
   installs on every phone named.
 - The kept regions (BCORE, EELITE, EEFULL) of every flash written are compared byte for byte with
   the base, after writing.
@@ -82,10 +83,11 @@ overrides it (dirty only with `--dirty`). The version defaults to 0.0.0.
 3. Checks the image against the board: FW89 header present, header version, board id (the
    image's id for a board that shares one), image size, SHA-256, hardware ID (when the board
    sets one and has its own image), stock address, the flash map and its version, `CJKT` and both
-   entry forms. An image larger than the fw region is refused.
+   entry forms. An image larger than the fw region is refused, unless the board sets
+   `image_into_apps` (below): then it may fill the apps region after fw too.
 4. Starts from a copy of the base, erases every region that isn't kept, writes the image to fw,
    the stock region (index and blobs) and `--data-image` (if given; it must fit) to data. The
-   apps region (D43) is left erased.
+   apps regions (D43, D111) are left erased.
 5. Checks the kept regions against the base, in memory and again on the written file.
 6. Copies the base's ESN sidecar to `OUT.esn`: `BASE.esn` if it exists, else
    `build/cache/esn/<sha256 of base>.esn`, the cache `tools/emu/emu.py esn` fills. Without one it
@@ -108,8 +110,9 @@ with other boards, if it does.
 and S68 share `132x176`, EL71 and E71 share `240x320`) detects the phone at startup.
 `--board` reads that file next
 to the board files; `--flashmap` the `"image"` key. Such an image's header has the image's id as
-board id, hardware ID 0, and only the regions the image places (fw, stock, crashlog, apps; the
-same on each of its boards), so one image passes the check with any of its boards.
+board id, hardware ID 0, and the regions the image places (fw, stock, crashlog, apps; the same on
+each of its boards), so one image passes the check with any of its boards. Since map version 3 a
+one-board image's header lists the same kinds (the S75's eleven regions don't fit ten entries).
 
 ```toml
 hardware_id = 407              # optional: expected hardware ID, written into the header (0 = unset)
@@ -118,7 +121,9 @@ hardware_id = 407              # optional: expected hardware ID, written into th
 base = 0xA0000000              # address of file offset 0
 size = 0x4000000               # flash size = fullflash size
 block = 0x40000                # erase block; every region is aligned to it
-map_version = 2                # bump when the map changes (`/data` is lost otherwise)
+map_version = 3                # bump when the map changes (`/data` is lost otherwise)
+image_into_apps = true         # optional (EL71, E71, D111): the image may run into the apps region
+                               # right after fw; the apps area then starts at the block after it
 
 [[flash.region]]               # one per region, any order
 name = "BCORE"
@@ -143,10 +148,11 @@ script_words = [0x3836]        # and each one's length in 16-bit words, in the s
 
 The loader refuses a map with gaps, overlaps or regions not aligned to `block`, one that doesn't
 cover the whole flash, kept regions other than BCORE, EELITE and EEFULL (all three are
-required), anything but exactly one fw, stock, crashlog, apps and data region, a fw region not at
-`base + 0x80000`, an apps region out of ARM `BL` reach of the fw region (more than 32 MiB from
-one end of the two to the other; D43), duplicate names, and more than 10 regions (the header's
-limit).
+required), anything but exactly one fw, stock, crashlog and data region and at least one apps
+region, a fw region not at `base + 0x80000`, an apps region out of ARM `BL` reach of the fw region
+(more than 32 MiB from one end of the two to the other; D43), `image_into_apps` without an apps
+region right after fw, duplicate names, and more than 16 regions. An image whose header would
+list more than 10 regions (the header's limit) is refused when it is made.
 
 The bootcore offsets come from web-tools' and node-sie-ffs' fullflash readers and were checked in
 EL71v45 (BC85 v0300) and S75v40lg1 (BC75 v0202).
@@ -174,14 +180,14 @@ All values little-endian.
 | 0x5C | 4 | image size in bytes |
 | 0x60 | 4 | address of the stock region, where its index starts (the "DSP slot") |
 | 0x64 | 32 | SHA-256 of the whole image, computed with these 32 bytes set to zero |
-| 0x84 | 10 × 12 | the flash map, sorted by address; unused entries 0xFF. RAM-boot images (`tools/ramboot/mkram.py`) have no flash map: there 0x84-0x93 is the page CRC table's descriptor (`tools/ramboot/imgcrc.py`, doc/ramboot.md "Image check") and the rest 0xFF |
+| 0x84 | 10 × 12 | the regions the image places, sorted by address; unused entries 0xFF. RAM-boot images (`tools/ramboot/mkram.py`) have no flash map: there 0x84-0x93 is the page CRC table's descriptor (`tools/ramboot/imgcrc.py`, doc/ramboot.md "Image check") and the rest 0xFF |
 | 0xFC | 4 | reserved, 0xFFFFFFFF |
 | 0x100 | | code (`head.S` entry) |
 
 A flash map entry: `u8 id, u8 flags (bit 0: kept), u16 0, u32 start, u32 size`. Region ids:
 BCORE 0x01, EELITE 0x02, EEFULL 0x03 (kept regions by name); fw 0x10, stock 0x11, crashlog 0x12,
-data 0x13, spare 0x14, apps 0x15 (FW89's regions by kind; the S75's two spares both have id 0x14).
-The S75's own map uses all 10 entries; a shared image's lists fw, stock, crashlog and apps.
+data 0x13, spare 0x14, apps 0x15 (FW89's regions by kind; both apps regions have id 0x15).
+Every image lists its fw, stock, crashlog and apps regions: five entries on the NewSGold maps.
 
 ## Stock region layout
 

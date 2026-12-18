@@ -5,7 +5,7 @@
   tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
-                      [--also BOARD=FULLFLASH ...] [--install-out FILE]
+                      [--also BOARD=FULLFLASH ...] [--install-out FILE] [--apps-out FILE]
                       [--no-stock-midi-bank]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
                       [--sdcard DIR|IMG] [--data-dir DIR] [--no-stock-midi-bank]
@@ -24,8 +24,9 @@ build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
      OUT/nuttx-<cfg>/export/;
   4. CMake (the top-level CMakeLists.txt) builds lib/, services/, ui/, apps/ against the export
      and links OUT/fw89-<board>.elf;
-  5. the image size is checked against the fw region, and fw89img mkimage writes
-     OUT/fw89-<board>.img.
+  5. fw89img mkimage writes OUT/fw89-<board>.img and its size is checked against the fw region:
+     larger is an error, except on a board with image_into_apps (EL71/E71, D111), where it is a
+     warning that says how far over it is and where the apps area then starts.
   6. SGOLD2 builds with embedded audio publish one FW89_<PHONE>_From_0008.bin
      under each matching phone's OUT. Keep these local files private.
      A default release build includes the full S66 (sgold-132x176).
@@ -81,6 +82,7 @@ import filecmp
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -92,6 +94,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import boardgen as board_images  # noqa: E402
+if __package__:
+    from . import apps_image
+else:
+    import apps_image  # noqa: E402
 
 BOARDS = ('el71', 'e71', 's75', 's68')
 # boards/images.toml: the images several phones share, by name (D84).
@@ -428,12 +434,15 @@ def nuttx_env():
     return env
 
 
-def boardgen(board, out, image=None):
+def boardgen(board, out, image=None, debug=False):
     """BOARD's files, or with an image's name the image's (one flashmap-<board>.json each), or
-    with IMAGE the phone BOARD's view of it."""
+    with IMAGE the phone BOARD's view of it. A debug image may run into the apps area on every
+    NewSGold board (D114: only release images are held to the fw region)."""
     which = ['--image', board] if board in SHARED_IMAGES else ['--board', board]
     if image:
         which += ['--image', image]
+    if debug:
+        which.append('--image-into-apps')
     run([sys.executable, ROOT / 'tools/boardgen/boardgen.py', *which, '--out', out / 'gen'],
         logfile=out / 'boardgen.log')
     return out / 'gen'
@@ -577,7 +586,7 @@ def build_fw89(board, debug, fresh, jobs):
         gen = out / 'gen'
         board_images.r65_files(gen, shell=True, full=full)
     else:
-        gen = boardgen(board, out)
+        gen = boardgen(board, out, debug=debug)
     if full:
         # Every SGOLD full image and RAM payload carries the S66 DSP stream and route tables
         # itself: FW89 reads no stock bytes at run time (D111).
@@ -772,17 +781,24 @@ def finish_image(board, out, gen, elf, img, debug):
     same on each (tools/boardgen/emit.py, Image)."""
     flashmap = gen / ('flashmap.json' if board not in SHARED_IMAGES
                       else f'flashmap-{SHARED_IMAGES[board][0]}.json')
-    fw = next(r for r in json.loads(flashmap.read_text())['flash']['region'] if r['kind'] == 'fw')
+    fmap = json.loads(flashmap.read_text())['flash']
+    fw = next(r for r in fmap['region'] if r['kind'] == 'fw')
     cmd = [FW89IMG, 'mkimage', '--flashmap', flashmap, '--elf', elf, '--out', img]
     if debug:
         cmd.append('--debug')
     img.unlink(missing_ok=True)
     run(cmd)
     size = img.stat().st_size
-    if size > fw['size']:
+    if size > fw['size'] and not fmap.get('image_into_apps'):
         img.unlink()
         raise BuildError(f'{img.name}: {size} bytes, larger than the fw region '
                          f'({fw["size"]} bytes at {fw["start"]:#010x})')
+    if size > fw['size']:
+        # The board's image_into_apps (D111): mkimage held it to the apps region after fw.
+        spans = apps_image.apps_spans({'flash': fmap}, size)
+        log(f'warning: {img.name}: {size} bytes, {size - fw["size"]} ({(size - fw["size"]) / 1024:.0f} KiB) '
+            f'over the fw region ({fw["size"]} bytes at {fw["start"]:#010x}); the apps area starts at '
+            f'{spans[0][0]:#010x}')
 
     used = {'SRAM': 0, 'SDRAM': 0}
     for name, sz, addr in sections(elf):
@@ -921,7 +937,7 @@ def data_geometry(board, debug):
     out = out_dir(board, debug)
     if not (out / 'gen/flashmap.json').exists():
         out.mkdir(parents=True, exist_ok=True)
-        boardgen(board, out, view_of(board))
+        boardgen(board, out, view_of(board), debug)
     gen = out / 'gen'
     flash = json.loads((gen / 'flashmap.json').read_text())['flash']
     data = next(r for r in flash['region'] if r['kind'] == 'data')
@@ -955,7 +971,8 @@ def make_data_image(board, debug, src, dest):
 
 
 def make_flash(board, debug, config, base, data_dir=None, flash=None,
-               midi_bank=False, also=(), install_out=None):
+               midi_bank=False, also=(), install_out=None, apps_out=None, packages=(),
+               package_shift=0):
     out = out_dir(board, debug)
     img = image_path(board, debug, config)
     if not img.exists():
@@ -976,12 +993,48 @@ def make_flash(board, debug, config, base, data_dir=None, flash=None,
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
          '--image', img, '--out', flash] + data + (['--stock-midi-bank'] if midi_bank else []) + extra)
     log(f'{flash.relative_to(ROOT) if flash.is_relative_to(ROOT) else flash}')
+    if apps_out or packages:
+        fmap = json.loads((out / 'gen/flashmap.json').read_text())
+        path = Path(apps_out).resolve() if apps_out else flash.with_name(f'{flash.stem}-apps.bin')
+        start, data = write_apps_image(fmap, img, path, flash.read_bytes(), packages, package_shift)
+        if packages:
+            # The emulator's flash gets the packages too: the apps file written at its start.
+            whole = bytearray(flash.read_bytes())
+            at = start - fmap['flash']['base']
+            whole[at:at + len(data)] = data
+            flash.write_bytes(whole)
     return flash
 
 
+def write_apps_image(flashmap, img, path, flash, packages=(), shift=0):
+    """The apps-area file (tools/apps_image.py) beside the core image IMG: written at its start,
+    with PACKAGES preinstalled for IMG's core. Returns (its start, its bytes)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    spans = apps_image.apps_spans(flashmap, img.stat().st_size)
+    core = None
+    if packages:
+        sys.path.insert(0, str(ROOT / 'tools/appstore'))
+        import appstore
+        elf = img.with_suffix('.elf')
+        if not elf.is_file():
+            raise BuildError(f'{elf}: the core ELF is needed to install packages')
+        version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
+                            (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
+        core, _ = appstore.core_description(elf, f'{version[1]}.{version[2]}')
+    start, data = apps_image.apps_area_image(
+        spans, path, [Path(p).resolve() for p in packages], flash=flash,
+        flash_base=flashmap['flash']['base'], core=core,
+        partition=apps_image.PARTITION.get(flashmap['board']), block=flashmap['flash']['block'],
+        shift=shift)
+    log(f'{path}: {path.stat().st_size} bytes to write at {start:#010x} '
+        f'(flash offset {start - flashmap["flash"]["base"]:#x}), the apps area: '
+        + ', '.join(f'{a:#010x}-{a + n - 1:#010x}' for a, n in spans))
+    return start, data
+
+
 def cmd_flash(a):
-    if (a.out or a.also or a.install_out) and len(a.board) != 1:
-        raise BuildError('--out, --also and --install-out take one --board')
+    if (a.out or a.also or a.install_out or a.apps_out) and len(a.board) != 1:
+        raise BuildError('--out, --also, --install-out and --apps-out take one --board')
     if 's66' in a.board and (a.debug or a.config != 'fw89' or a.data_dir):
         raise BuildError('S66 fullflash requires release fw89 and preserves stock data')
     for board in a.board:
@@ -998,7 +1051,7 @@ def cmd_flash(a):
             continue
         make_flash(board, a.debug, a.config, base_for(board, a.base),
                    a.data_dir, a.out, a.stock_midi_bank,
-                   a.also or (), a.install_out)
+                   a.also or (), a.install_out, a.apps_out, a.package or (), a.package_shift)
 
 
 def cmd_mkdata(a):
@@ -1110,6 +1163,12 @@ def main():
                     help="another phone of the image: its backup's audio script joins the stock region")
     sp.add_argument('--install-out', metavar='FILE',
                     help='also write the install file (fw to the end of crashlog), one for every phone given')
+    sp.add_argument('--apps-out', metavar='FILE',
+                    help='also write the apps-area file (D111): the first apps span to the end of the '
+                    'last, erased apps and the flash\'s bytes between; the kit\'s second file')
+    sp.add_argument('--package', action='append', metavar='FILE',
+                    help='install this .elf or .pkg89 into the apps area (D111), as the kit can')
+    sp.add_argument('--package-shift', type=lambda v: int(v, 0), default=0, help=argparse.SUPPRESS)
     sp.add_argument('--out', type=Path, metavar='FILE',
                     help='the flash (default OUT/flash.bin); its data image and staging '
                     'directory are named after it')

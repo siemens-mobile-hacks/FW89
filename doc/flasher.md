@@ -21,6 +21,25 @@ without a verified embedded resource index gets no standalone binary.
 The emulator's full flash and the legacy `flash --install-out` range
 serve different purposes and are much larger.
 
+### The apps area file (D111)
+
+Installed packages run from the apps area: `0x800000`–`0xF80000` and
+`0x1000000`–`0x1800000` (raw offsets). The install file above stops
+below it. On the EL71 and E71 the image may still be larger than
+7.5 MiB until FFmpeg becomes a package; there the apps area starts
+at the erase block after the image's end, and the build prints how
+far over 7.5 MiB the image is. The S75 and S68 image must fit.
+
+The second file, the apps area, covers its first byte to `0x1800000`
+in one piece: the apps area erased, and between its two spans the
+stock region (`0xF80000`, the phones' audio scripts) and the erased
+crash log (`0xFC0000`). Make it with
+`python3 tools/fw89.py flash --board el71 --also e71=E71.bin --apps-out FILE`;
+the log names its start. `tools/kit.py` writes it as
+`FW89-<rev>_<PHONES>_Apps_From_<addr>.bin` beside the core file. Write the core
+file first, then the apps file at the address in its name, and read
+both back. The pair is always written together.
+
 Before writing, compare two complete reads and keep an untouched
 original backup from that handset. Check independent cable recovery
 and stable power. An interrupted write can prevent boot or recovery.

@@ -276,6 +276,8 @@ SECTIONS
 		_edata = ABSOLUTE(.);
 	} DATA_PLACEMENT
 	_eronly = LOADADDR(.data);
+	/* The image's end in flash: .data's initial values are its last bytes (fw89_apps_area.c). */
+	_fw89_image_end = LOADADDR(.data) + SIZEOF(.data);
 #ifdef CONFIG_FW89_RAMBOOT
 	_ssdram_ro = _stext;
 	_esdram_ro = ADDR(.data);

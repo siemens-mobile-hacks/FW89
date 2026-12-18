@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { BL_REACH, REPO_ROOT, loadBoard, loadFlashmap, regionOf } from '../src/board.ts';
+import { BL_REACH, REPO_ROOT, appsRegions, appsSpans, imageRoom, loadBoard, loadFlashmap, regionOf } from '../src/board.ts';
 import { boardToml, testBoard, tmpDir } from './helpers.ts';
 
 const MiB = 0x100000;
@@ -14,7 +14,8 @@ test('the EL71 and S75 boards load and follow architecture section 4', () => {
 	assert.deepEqual(el71.regions.map((r) => [r.name, r.kind, r.start, r.size]), [
 		['BCORE', 'kept', 0xA0000000, 0x40000],
 		['EELITE', 'kept', 0xA0040000, 0x40000],
-		['fw', 'fw', 0xA0080000, 15 * MiB],
+		['fw', 'fw', 0xA0080000, 7.5 * MiB],
+		['apps_low', 'apps', 0xA0800000, 7.5 * MiB],
 		['stock', 'stock', 0xA0F80000, 0x40000],
 		['crashlog', 'crashlog', 0xA0FC0000, 0x40000],
 		['apps', 'apps', 0xA1000000, 8 * MiB],
@@ -23,6 +24,8 @@ test('the EL71 and S75 boards load and follow architecture section 4', () => {
 		['EXIT', 'spare', 0xA3FC0000, 0x40000],
 	]);
 	assert.equal(el71.flash.block, 0x40000);
+	assert.equal(el71.flash.mapVersion, 3);
+	assert.equal(el71.flash.imageIntoApps, true);
 	assert.deepEqual(el71.bootcore, { name: 'BC85', version: 0x0300 });
 	assert.equal(el71.dsp?.stream, 0xA0C83C18);
 	assert.deepEqual(el71.dsp?.sha256, ['e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b']);
@@ -32,7 +35,8 @@ test('the EL71 and S75 boards load and follow architecture section 4', () => {
 		['BCORE', 'kept', 0xA0000000, 0x40000],
 		['EELITE', 'kept', 0xA0040000, 0x20000],
 		['spare_lo', 'spare', 0xA0060000, 0x20000],
-		['fw', 'fw', 0xA0080000, 15 * MiB],
+		['fw', 'fw', 0xA0080000, 7.5 * MiB],
+		['apps_low', 'apps', 0xA0800000, 7.5 * MiB],
 		['stock', 'stock', 0xA0F80000, 0x40000],
 		['crashlog', 'crashlog', 0xA0FC0000, 0x40000],
 		['apps', 'apps', 0xA1000000, 8 * MiB],
@@ -41,26 +45,45 @@ test('the EL71 and S75 boards load and follow architecture section 4', () => {
 		['EXIT', 'spare', 0xA3FE0000, 0x20000],
 	]);
 	assert.equal(s75.flash.block, 0x20000);
+	assert.equal(s75.flash.imageIntoApps, false);
 	assert.deepEqual(s75.bootcore, { name: 'BC75', version: 0x0202 });
 	assert.equal(s75.dsp?.stream, 0xA0CBF584);
 	assert.equal(s75.dsp?.sha256[0], 'c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b');
 });
 
-test('the apps region (D43): 8 MiB of whole blocks below /data, within BL reach of fw', () => {
+test('the apps regions (D43, D111): whole blocks from fw\'s end and below /data, within BL reach of fw', () => {
 	for (const name of ['el71', 's75']) {
 		const board = loadBoard(name);
-		const apps = regionOf(board, 'apps');
 		const fw = regionOf(board, 'fw');
-		assert.equal(apps.size, 8 * MiB, name);
-		assert.equal((apps.start - board.flash.base) % board.flash.block, 0, `${name}: start on an erase block`);
-		assert.equal(apps.size % board.flash.block, 0, `${name}: whole erase blocks`);
-		assert.equal(apps.start + apps.size, regionOf(board, 'data').start, `${name}: data follows apps`);
-		assert.ok(apps.start + apps.size - fw.start <= BL_REACH, `${name}: within BL reach`);
+		const apps = appsRegions(board);
+		assert.deepEqual(apps.map((r) => [r.start, r.size]), [[0xA0800000, 7.5 * MiB], [0xA1000000, 8 * MiB]], name);
+		for (const r of apps) {
+			assert.equal((r.start - board.flash.base) % board.flash.block, 0, `${name}: start on an erase block`);
+			assert.equal(r.size % board.flash.block, 0, `${name}: whole erase blocks`);
+			assert.ok(r.start + r.size - fw.start <= BL_REACH, `${name}: within BL reach`);
+		}
+		assert.equal(apps[0].start, fw.start + fw.size, `${name}: the apps area follows fw`);
+		assert.equal(apps[1].start + apps[1].size, regionOf(board, 'data').start, `${name}: data follows apps`);
 	}
 	const far = readFileSync(join(REPO_ROOT, 'boards', 'el71.toml'), 'utf8')
 		.replace('start = 0xA1000000\nsize = 0x800000', 'start = 0xA1000000\nsize = 0x1800000')
 		.replace('start = 0xA1800000\nsize = 0x2740000', 'start = 0xA2800000\nsize = 0x1740000');
 	assert.throws(() => testBoard(far), /the apps region at A1000000 is out of BL reach of the fw region/);
+});
+
+test('image_into_apps (D111): the EL71 image may run into apps_low, whose span then starts after it', () => {
+	const el71 = loadBoard('el71'), s75 = loadBoard('s75');
+	assert.equal(imageRoom(el71), 15 * MiB);
+	assert.equal(imageRoom(s75), 7.5 * MiB);
+	const spans = (board: typeof el71, length: number) => appsSpans(board, length).map((r) => [r.start, r.size]);
+	assert.deepEqual(spans(s75, 7 * MiB), [[0xA0800000, 7.5 * MiB], [0xA1000000, 8 * MiB]]);
+	assert.deepEqual(spans(el71, 7 * MiB), [[0xA0800000, 7.5 * MiB], [0xA1000000, 8 * MiB]]);
+	assert.deepEqual(spans(el71, 8 * MiB + 1), [[0xA08C0000, 0xA0F80000 - 0xA08C0000], [0xA1000000, 8 * MiB]]);
+	assert.deepEqual(spans(el71, 15 * MiB), [[0xA1000000, 8 * MiB]]);
+	const no = readFileSync(join(REPO_ROOT, 'boards', 'el71.toml'), 'utf8').replace('name = "apps_low"\nkind = "apps"', 'name = "apps_low"\nkind = "spare"');
+	assert.throws(() => testBoard(no), /image_into_apps needs an apps region right after the fw region/);
+	const bad = readFileSync(join(REPO_ROOT, 'boards', 'el71.toml'), 'utf8').replace('image_into_apps = true', 'image_into_apps = 1');
+	assert.throws(() => testBoard(bad), /"image_into_apps" must be true or false/);
 });
 
 test('an unknown board is refused', () => {
@@ -99,8 +122,7 @@ test('broken flash maps are refused with a clear message', () => {
 		['"TEGIC" can\'t be kept', (rows) => { rows[8] = ['TEGIC', 'kept', 0xA01F0000, 0x10000]; }],
 		['listed twice', (rows) => { rows[8][0] = 'data'; }],
 		['exactly one "stock" region, not 0', (rows) => { rows[3][1] = 'spare'; }],
-		['exactly one "apps" region, not 0', (rows) => { rows[5][1] = 'spare'; }],
-		['exactly one "apps" region, not 2', (rows) => { rows[8][1] = 'apps'; }],
+		['at least one "apps" region', (rows) => { rows[5][1] = 'spare'; }],
 		['unknown kind "ffs"', (rows) => { rows[6][1] = 'ffs'; }],
 		['the flash map ends at A01F0000', (rows) => { rows.pop(); }],
 		['must start at A0080000', (rows) => {

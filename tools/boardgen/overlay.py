@@ -12,11 +12,15 @@ from bsp import BoardError
 # Flash map rules, the same as fw89img's loader (tools/fw89img/src/board.ts).
 KINDS = ('kept', 'fw', 'stock', 'crashlog', 'apps', 'data', 'spare')
 KEPT_NAMES = ('BCORE', 'EELITE', 'EEFULL')
-SINGLE_KINDS = ('fw', 'stock', 'crashlog', 'apps', 'data')
+SINGLE_KINDS = ('fw', 'stock', 'crashlog', 'data')
+# The apps area may be several regions (D111: below the stock region and above the crash log).
+MULTI_KINDS = ('apps',)
 FW_SLOT_OFFSET = 0x80000
-# Installed apps call the firmware and are called by it with ARM BL (D43, S9.2).
+# Installed packages call the firmware and are called by it with ARM BL (D43, D111, S9.2).
 BL_REACH = 32 << 20
-MAX_REGIONS = 10
+# The image header lists at most 10 regions: all of a one-board image's, only the shared kinds
+# of an image of several boards (fw89img checks when it writes one).
+MAX_BOARD_REGIONS = 16
 # Region ids of the image header's flash map (tools/fw89img/README.md): kept regions by name,
 # FW89's regions by kind.
 REGION_IDS = {
@@ -186,13 +190,17 @@ class _Checker:
 
 def _check_flash(c, doc, chips):
     flash_table = c.table(doc, 'flash', '')
-    c.only(flash_table, {'base', 'size', 'block', 'map_version', 'region'}, 'flash.')
+    c.only(flash_table, {'base', 'size', 'block', 'map_version', 'image_into_apps', 'region'},
+           'flash.')
     flash = {
         'base': c.int(flash_table, 'base', 'flash.'),
         'size': c.int(flash_table, 'size', 'flash.', 1),
         'block': c.int(flash_table, 'block', 'flash.', 0x1000),
         'map_version': c.int(flash_table, 'map_version', 'flash.', 1, 0xFFFF),
+        'image_into_apps': flash_table.get('image_into_apps', False),
     }
+    if not isinstance(flash['image_into_apps'], bool):
+        c.fail('"flash.image_into_apps" must be true or false')
     if flash['block'] & (flash['block'] - 1):
         c.fail(f'the erase block {flash["block"]:#x} isn\'t a power of two')
 
@@ -238,8 +246,11 @@ def _check_flash(c, doc, chips):
         count = sum(r.kind == kind for r in regions)
         if count != 1:
             c.fail(f'the map needs exactly one "{kind}" region, not {count}')
-    if len(regions) > MAX_REGIONS:
-        c.fail(f'{len(regions)} regions; the image header has room for {MAX_REGIONS}')
+    for kind in MULTI_KINDS:
+        if not any(r.kind == kind for r in regions):
+            c.fail(f'the map needs at least one "{kind}" region')
+    if len(regions) > MAX_BOARD_REGIONS:
+        c.fail(f'{len(regions)} regions; a board has at most {MAX_BOARD_REGIONS}')
 
     regions.sort(key=lambda r: r.start)
     at = flash['base']
@@ -255,10 +266,13 @@ def _check_flash(c, doc, chips):
     if fw.start != flash['base'] + FW_SLOT_OFFSET:
         c.fail(f'the fw region must start at {_hex(flash["base"] + FW_SLOT_OFFSET)}, '
                'where the bootcore starts the firmware')
-    apps = next(r for r in regions if r.kind == 'apps')
-    if max(apps.start + apps.size, fw.start + fw.size) - min(apps.start, fw.start) > BL_REACH:
-        c.fail(f'the apps region at {_hex(apps.start)} is out of BL reach of the fw region '
-               '(32 MiB)')
+    for apps in (r for r in regions if r.kind == 'apps'):
+        if max(apps.start + apps.size, fw.start + fw.size) - min(apps.start, fw.start) > BL_REACH:
+            c.fail(f'the apps region at {_hex(apps.start)} is out of BL reach of the fw region '
+                   '(32 MiB)')
+    if flash['image_into_apps'] and not any(r.kind == 'apps' and r.start == fw.start + fw.size
+                                            for r in regions):
+        c.fail('image_into_apps needs an apps region right after the fw region')
     return flash, regions
 
 

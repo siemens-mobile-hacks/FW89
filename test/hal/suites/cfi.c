@@ -77,10 +77,13 @@ static void test_probe(void) {
 	tap_eq_u32("erase block at the data region", fw89_board()->flash_block, size);
 	hal_cfi_partition(&chip, fw89_board()->data_start, &start, &size);
 	tap_eq_u32("data region starts a partition", fw89_board()->data_start, start);
-	hal_cfi_partition(&chip, FW89_FLASH_APPS_START, &start, &size);
-	tap_eq_u32("apps region starts a partition", FW89_FLASH_APPS_START, start);
+	static const uint32_t apps[FW89_FLASH_APPS_COUNT][2] = FW89_FLASH_APPS_SPANS;
+	for (unsigned a = 0; a < FW89_FLASH_APPS_COUNT; a++) {
+		hal_cfi_partition(&chip, apps[a][0], &start, &size);
+		tap_eq_u32("apps region starts a partition", apps[a][0], start);
+	}
 	hal_cfi_partition(&chip, FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE - 1, &start, &size);
-	tap_ok(start + size <= FW89_FLASH_APPS_START, "fw ends in a partition below the apps region");
+	tap_ok(start + size <= apps[0][0], "fw ends in a partition below the apps regions");
 	tap_diag("chip %04X:%04X cmdset %04X, %u partitions of %lu KiB, buffer %u B, typ word %lu us, "
 	         "buffer %lu us, erase %lu ms",
 	        chip.vendor, chip.device, chip.cmdset,

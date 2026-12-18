@@ -127,7 +127,7 @@ static uint32_t sha_prefix(const uint8_t *p, size_t size) {
  * script (a louder speaker ladder): one line then says what was found, for the report. */
 static int find_ramboot_script(void) {
 	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
-	const size_t size = FW89_FLASH_FW_SIZE;
+	const size_t size = FW89_FLASH_STOCK_FW_SIZE;
 	const uintptr_t hint = fw89_board()->audio_script_addr;
 	const bool hint_in = hint >= (uintptr_t)area && hint - (uintptr_t)area < size;
 	unsigned int matches = 0;

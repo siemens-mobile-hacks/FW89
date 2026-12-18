@@ -113,7 +113,7 @@ static int find_bank(void) {
 	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
 	const size_t need = (STOCK_TABLE_WORDS + STOCK_WAVE_WORDS) * 2;
 
-	for (size_t at = 0; at + need <= FW89_FLASH_FW_SIZE; at += 2) {
+	for (size_t at = 0; at + need <= FW89_FLASH_STOCK_FW_SIZE; at += 2) {
 		if (area[at] != signature[0] || area[at + 1] != signature[1] ||
 		        memcmp(area + at, signature, sizeof(signature)) != 0 || !stock_at(area + at))
 			continue;

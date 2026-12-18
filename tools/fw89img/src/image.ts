@@ -2,7 +2,7 @@
 // mkimage: the flat image of an ELF's loadable segments at their load addresses (as `objcopy -O
 // binary` would make it, but with gaps filled with 0xFF), with the header filled in.
 import { execFileSync } from 'node:child_process';
-import { type Board, REPO_ROOT, regionOf } from './board.ts';
+import { type Board, REPO_ROOT, imageRoom, imageRoomText, regionOf } from './board.ts';
 import { type HeaderFields, FLAG_DEBUG, FLAG_DIRTY, HEADER_END, checkImage, versionNumber, writeHeader } from './header.ts';
 import { fail, hex, view } from './util.ts';
 
@@ -63,7 +63,7 @@ export function gitState(dir = REPO_ROOT): { gitId: number; dirty: boolean } {
 
 export function makeImage(board: Board, elf: Elf, fields: HeaderFields): Uint8Array {
 	const fw = regionOf(board, 'fw');
-	const fwEnd = fw.start + fw.size;
+	const fwEnd = fw.start + imageRoom(board);
 	const segments = [...elf.segments].sort((a, b) => a.address - b.address);
 	let end = fw.start + HEADER_END;
 	for (const [i, s] of segments.entries()) {
@@ -75,8 +75,8 @@ export function makeImage(board: Board, elf: Elf, fields: HeaderFields): Uint8Ar
 		end = Math.max(end, sEnd);
 	}
 	const length = (end - fw.start + 3) & ~3;
-	if (length > fw.size)
-		fail(`the image would be ${length} bytes; the fw region holds ${fw.size}`);
+	if (length > fwEnd - fw.start)
+		fail(`the image would be ${length} bytes; ${imageRoomText(board)}`);
 
 	const image = new Uint8Array(length).fill(0xFF);
 	for (const s of segments)

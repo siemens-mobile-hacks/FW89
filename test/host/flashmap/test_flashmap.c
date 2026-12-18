@@ -66,6 +66,8 @@ static void test_refusals(void) {
 	CHECK(fake_programs == programs, "flash-refuse programmed");
 }
 
+static const uint32_t apps[FW89_FLASH_APPS_COUNT][2] = FW89_FLASH_APPS_SPANS;
+
 static void test_geometry(void) {
 	const struct flashmap_data *d = flashmap_data();
 
@@ -77,8 +79,11 @@ static void test_geometry(void) {
 #else
 	CHECK(d->blocks == 317 && d->buffer == 64, "s75: 317 blocks, buffer %u", d->buffer);
 #endif
-	CHECK(FW89_FLASH_APPS_SIZE == 8u << 20, "apps: 8 MiB, not %x", FW89_FLASH_APPS_SIZE);
-	CHECK(FW89_FLASH_APPS_START + FW89_FLASH_APPS_SIZE == d->start, "apps ends where data starts");
+	CHECK(FW89_FLASH_APPS_COUNT == 2, "two apps regions, not %d", FW89_FLASH_APPS_COUNT);
+	CHECK(apps[0][0] == FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE && apps[0][1] == 0x780000u,
+	        "apps_low: the 7.5 MiB after fw, not %x at %08x", apps[0][1], apps[0][0]);
+	CHECK(apps[1][1] == 8u << 20, "apps: 8 MiB, not %x", apps[1][1]);
+	CHECK(apps[1][0] + apps[1][1] == d->start, "apps ends where data starts");
 }
 
 static void header(uint8_t *h, const char *name) {
@@ -133,7 +138,8 @@ static void test_erase_program(void) {
 	for (unsigned i = 0; i < sizeof(buf); i++)
 		buf[i] = (uint8_t)(i ^ 0x5A);
 	memset(fake_flash + (d->start - FW89_FLASH_BASE), 0, d->size);
-	memset(fake_flash + (FW89_FLASH_APPS_START - FW89_FLASH_BASE), 0xA5, FW89_FLASH_APPS_SIZE);
+	for (unsigned a = 0; a < FW89_FLASH_APPS_COUNT; a++)
+		memset(fake_flash + (apps[a][0] - FW89_FLASH_BASE), 0xA5, apps[a][1]);
 
 	unsigned total = 0;
 	for (uint32_t b = 0; b < d->blocks; b++) {
@@ -156,9 +162,10 @@ static void test_erase_program(void) {
 		blank &= fake_flash[d->start - FW89_FLASH_BASE + i] == 0xFF;
 	CHECK(blank, "the whole data region is erased");
 	bool apps_kept = true;
-	for (uint32_t i = 0; i < FW89_FLASH_APPS_SIZE; i++)
-		apps_kept &= fake_flash[FW89_FLASH_APPS_START - FW89_FLASH_BASE + i] == 0xA5;
-	CHECK(apps_kept, "erasing every data block leaves the apps region alone");
+	for (unsigned a = 0; a < FW89_FLASH_APPS_COUNT; a++)
+		for (uint32_t i = 0; i < apps[a][1]; i++)
+			apps_kept &= fake_flash[apps[a][0] - FW89_FLASH_BASE + i] == 0xA5;
+	CHECK(apps_kept, "erasing every data block leaves the apps regions alone");
 	printf("%u data blocks, %u physical erases\n", d->blocks, total);
 
 	CHECK(flashmap_program(d->block - 256, buf, 256) == 0, "program at a block's end");

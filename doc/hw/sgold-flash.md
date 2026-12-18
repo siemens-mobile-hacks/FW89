@@ -85,6 +85,40 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    diagnostic at or before 200000, before the first descriptor sector.
    The active image is compared byte for byte after emulation.
 
+## Apps area
+
+8. The apps area (D111) is the stock firmware space outside every block the stock's partition
+   table lists, outside the sectors holding the table itself and outside FW89's windows. The
+   table also lists EXIT (A: 200000–220000; B: 1FA0000–1FC0000) and `__FM__` (C00–2000, inside
+   BCORE). The table's entries, block lists and names lie in 839F88–83AC51 on layout A (sector
+   820000–840000) and in 21CBF4–21DA41 on layout B (sector 200000–220000). The second is inside
+   D111's B window, so the table's sector stays out. The spans, end excluded:
+
+   | Layout (map) | Spans |
+   |---|---|
+   | A (`a`) | 1000000–1180000, 11C0000–1800000 |
+   | B (`b88`) | A0000–200000, 220000–840000, body end–1200000 |
+   | B (`b72`) | A0000–200000, 220000–840000, body end–1400000 |
+   | B (`b56`, `sk65`) | A0000–200000, 220000–840000, body end–1600000 |
+
+   "Body end" is FW89's image end rounded up to the next 20000 boundary. On layout A
+   the two audio sectors 1180000–11C0000 stay out, as they do from the pooled disk
+   ([S66 installation](../s66-installation.md)). A pooled S66's disk holds both A spans, so
+   that phone has no apps area. Layout A's 200000–220000 (EXIT) and E00000–FE0000 (the
+   partition with EELITE) are outside D111's A window. The partitions below are 2 MiB, as on
+   the S66's 0089:880D. Layout B's chips are assumed to have the same. On layout B the
+   first span shares partition 0 with FW89's boot window and EELITE. 220000–840000 shares
+   partition 1 with the table's sector. 800000–840000 and the span after the body share
+   partitions with FW89's body. No span shares a partition with a stock volume. Every map's
+   FFS starts on a 2 MiB boundary. Layout A's volumes end at 800000 and start again at
+   1800000.
+
+   Measured with `tools/re/stock_volumes.py --check`, which computes the spans per dump
+   (`apps_spans()`) and compares them with boardgen's `SGOLD_APPS`. It ran over every distinct
+   local SGOLD dump (102), and all agreed. The only exceptions were two dumps the map check
+   already refused before this change: one without a model string, and one SK65 whose table
+   lacks FFS and EEFULL.
+
 ### S66 full emulator image
 
 The S66 stock sample with SHA-256 prefix `ef21751c6f715f57` has

@@ -30,7 +30,8 @@ class HardwareKit(unittest.TestCase):
             board = root / 'build/e71-debug/gen'
             board.mkdir(parents=True)
             (board / 'flashmap.json').write_text(
-                '{"flash":{"base":0,"region":[{"kind":"fw","start":524288}]}}')
+                '{"flash":{"base":0,"block":262144,"region":[{"kind":"fw","start":524288,"size":7864320},'
+                '{"kind":"apps","start":8388608,"size":7864320}]}}')
             ready = threading.Event()
 
             def ram(*args):
@@ -40,13 +41,20 @@ class HardwareKit(unittest.TestCase):
                 self.assertIn(new.name, (folder / 'SHA256SUMS').read_text())
                 return {}
 
+            def run(cmd, *args):
+                if '--apps-out' in cmd:
+                    Path(cmd[cmd.index('--apps-out') + 1]).write_bytes(b'apps')
+                return 0
+
             argv = ['kit.py', '--kit', temp, '--board', 'el71', '--quick', '--allow-dirty', '-j', '1']
             with patch.object(sys, 'argv', argv), patch.multiple(
                     kit, ROOT=root, commit=lambda: '1234567-dirty', base=lambda *a, **kw: root,
                     build_loader=lambda *a: None, build_ram=ram, build_emu=lambda *a: {},
-                    run=lambda *a: 0, say=lambda msg: ready.set() if str(new) in msg else None):
+                    run=run, say=lambda msg: ready.set() if str(new) in msg else None):
                 self.assertEqual(kit.main(), 0)
             self.assertIn(new.name, (root / 'BUILD.txt').read_text())
+            # The apps area (D111) starts at 0x800000, where fw ends: the second file.
+            self.assertEqual((folder / 'FW89-1234567-dirty_E71_EL71_Apps_From_0080.bin').read_bytes(), b'apps')
 
     def plan(self, *args):
         temp = tempfile.TemporaryDirectory()

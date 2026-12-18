@@ -297,8 +297,8 @@ export function otherScript(other: OtherPhone, board: Board, blobs: StockBlob[])
 	if (!board.image || other.board.image !== board.image)
 		fail(`board "${other.board.name}" doesn't share board "${board.name}"'s image: one install file can't serve both`);
 	for (const kind of IMAGE_KINDS) {
-		const a = regionOf(board, kind), b = regionOf(other.board, kind);
-		if (a.start !== b.start || a.size !== b.size)
+		const place = (b: Board) => JSON.stringify(b.regions.filter((r) => r.kind === kind).map((r) => [r.start, r.size]));
+		if (place(board) !== place(other.board))
 			fail(`boards "${board.name}" and "${other.board.name}" place region ${kind} differently`);
 	}
 	checkBase(other.base, other.board);

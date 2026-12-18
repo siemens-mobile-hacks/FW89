@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The FW89 image header (architecture section 4; byte layout in tools/fw89img/README.md).
-import { type Board, type Region, IMAGE_KINDS, MAX_REGIONS, regionOf } from './board.ts';
+import { type Board, type Region, IMAGE_KINDS, MAX_REGIONS, imageRoom, imageRoomText, regionOf } from './board.ts';
 import { ascii, fail, hex, putAscii, sha256, view } from './util.ts';
 
 export const LDR_PC_PC_M4 = 0xE51FF004;
@@ -75,10 +75,13 @@ export function regionIdName(id: number): string {
 	return REGION_NAMES[id] ?? `id 0x${hex(id, 2)}`;
 }
 
-// The regions the header lists: every region of a one-board image; of an image several phones
-// share, only those it places, the same on each (IMAGE_KINDS).
+// The regions the header lists: those the image places (IMAGE_KINDS), the same on every board of an
+// image several phones share. Until map version 3 a one-board image listed every region; the S75's
+// eleven no longer fit (D111).
 export function boardRegions(board: Board): HeaderRegion[] {
-	const regions = board.image ? board.regions.filter((r) => IMAGE_KINDS.includes(r.kind)) : board.regions;
+	const regions = board.regions.filter((r) => IMAGE_KINDS.includes(r.kind));
+	if (regions.length > MAX_REGIONS)
+		fail(`${board.file}: the image header would list ${regions.length} regions; it has room for ${MAX_REGIONS}`);
 	return [...regions].sort((a, b) => a.start - b.start).map((r) => ({
 		id: regionId(r),
 		flags: r.kind === 'kept' ? REGION_KEPT : 0,
@@ -196,8 +199,8 @@ export function entryForms(slot: Uint8Array, slotAddress: number): EntryForms {
 // Step 3 of build-flash: the image must be a FW89 image for this board and intact.
 export function checkImage(image: Uint8Array, board: Board, what = 'image'): Fw89Header {
 	const fw = regionOf(board, 'fw');
-	if (image.length > fw.size)
-		fail(`${what} is ${image.length} bytes; the fw region holds ${fw.size} (0x${hex(fw.size, 0)})`);
+	if (image.length > imageRoom(board))
+		fail(`${what} is ${image.length} bytes; ${imageRoomText(board)}`);
 	const header = readHeader(image);
 	if (!header)
 		fail(`${what} has no FW89 header (no "${MAGIC}" at 0x${hex(O.magic, 2)}); make it with fw89img mkimage`);

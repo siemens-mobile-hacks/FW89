@@ -14,7 +14,7 @@ hardware_id = 404          # 400 + HW_DET_MOB_TYPE4..1, only TYPE3 strapped high
 base = 0xA0000000
 size = 0x4000000           # 64 MiB, one ST M58PR512LE (doc/hw/board-s68.md fact 1)
 block = 0x40000            # 256 KiB erase blocks
-map_version = 2            # 2: the apps region (D43)
+map_version = 3            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111)
 
 [[flash.region]]
 name = "BCORE"
@@ -32,7 +32,15 @@ size = 0x40000
 name = "fw"
 kind = "fw"
 start = 0xA0080000
-size = 0xF00000
+size = 0x780000
+
+# Installed packages (D111): from the end of read-while-write partition 0, where fw ends, to
+# the stock region, within direct-call reach of fw.
+[[flash.region]]
+name = "apps_low"
+kind = "apps"
+start = 0xA0800000
+size = 0x780000
 
 [[flash.region]]
 name = "stock"
@@ -46,8 +54,8 @@ kind = "crashlog"
 start = 0xA0FC0000
 size = 0x40000
 
-# Installed apps (D43): 8 MiB within direct-call reach of fw, whole read-while-write
-# partitions below /data. v1 leaves it erased and never writes it.
+# Installed packages (D43, D111): 8 MiB within direct-call reach of fw, whole
+# read-while-write partitions below /data; with apps_low, one store (the apps area).
 [[flash.region]]
 name = "apps"
 kind = "apps"

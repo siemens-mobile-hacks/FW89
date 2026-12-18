@@ -5,6 +5,7 @@ only: doc/hw/sgold-ffs.md, doc/hw/sgold-flash.md).
 
     tools/re/stock_volumes.py FULLFLASH...           one JSON object per file
     tools/re/stock_volumes.py --check FULLFLASH...   also compare with boardgen's SGOLD maps
+                                                     and apps areas
 
 Finds the stock's partition table (2C-byte entries: +00 the name's address, +14 the block count,
 +18 the address of the block list, pairs of NOR address and length; the entry of "BCORE" anchors
@@ -12,7 +13,9 @@ it) and reports each volume's blocks in the stock's order, joined into runs. The
 blocks (FFS, FFS_B, FFS_C) and the kept ones (BCORE, EELITE, EEFULL) make the phone's sector map.
 --check fails when a dump's map is neither one of boardgen's SGOLD_MAPS that its board accepts nor
 a map FW89 can't be installed beside (a volume or kept region inside FW89's image windows, a
-user's extended FFS): FW89 must mount wherever the stock does (D84 amendment 2026-12-16).
+user's extended FFS): FW89 must mount wherever the stock does (D84 amendment 2026-12-16). It also
+fails when the apps area (D111) boardgen's SGOLD_APPS gives the map differs from the one
+apps_spans() reads from the dump.
 """
 import argparse
 import json
@@ -28,6 +31,16 @@ KEPT = ('BCORE', 'EELITE', 'EEFULL')
 # FW89's SGOLD image windows in flash offsets (doc/hw/sgold-flash.md, "S66 full emulator image").
 WINDOWS = ((0x80000, 0xA0000), (0x840000, 0xE00000))
 MODEL_AT = 0x210
+SECTOR = 0x20000
+# The apps area's windows (D111) per layout, flash offsets, end excluded: on layout A (EELITE at
+# FE0000) the space above the flash partitions holding FW89's code, below the FFS; on layouts B the
+# stock code around FW89's boot window and the space from FW89's body's end (None: known only at
+# run time) to the next block the stock's table lists.
+APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x840000), (None, None))}
+# Kept out on layout A: the S66's audio sectors, which the pooled disk leaves out too
+# (doc/s66-installation.md).
+APPS_RESERVED = {'a': ((0x1180000, 0x11C0000),), 'b': ()}
+BODY = WINDOWS[1][0]
 
 
 def _name(data, ptr):
@@ -101,7 +114,11 @@ def scan(path):
     result = {'file': str(path), 'size': len(data),
               'model': model.decode() if model and all(0x20 < c < 0x7F for c in model) else None,
               'tables': []}
-    for entries in tables(data):
+    found = tables(data)
+    spans = apps_spans(found[0]) if len(found) == 1 else None
+    result['apps'] = None if spans is None else [
+        [None if a is None else f'{a:X}', f'{b:X}'] for a, b in spans]
+    for entries in found:
         result['tables'].append({
             'address': f'{BASE + entries[0]["entry"]:08X}',
             'entries': [{'name': e['name'], 'entry': f'{BASE + e["entry"]:08X}',
@@ -117,6 +134,40 @@ def result_map(result):
     entries = result['tables'][0]['entries']
     return {e['name']: [(int(a, 16), int(b, 16)) for a, b in e['runs']] for e in entries
             if e['name'] in VOLUMES + KEPT}
+
+
+def layout(entries):
+    """'a' or 'b' (doc/hw/sgold-flash.md fact 2, by where EELITE is), or None."""
+    lite = [runs(e['blocks']) for e in entries if e['name'] == 'EELITE']
+    return {((0xFE0000, 0x1000000),): 'a', ((0x20000, 0x40000),): 'b'}.get(
+        tuple(tuple(r) for r in lite[0]) if lite else None)
+
+
+def apps_spans(entries):
+    """The apps area (D111) of a stock with this table: [(start, end)], flash offsets, the windows
+    of its layout less every block its table lists (EXIT too), the sectors of the table itself
+    (entries, block lists, names: FW89 reads them at mount) and the reserved sectors. A start of
+    None is FW89's body's end."""
+    lay = layout(entries)
+    if lay is None:
+        return None
+    used = [(a, a + n) for e in entries for a, n in e['blocks']]
+    for e in entries:
+        for at, n in ((e['entry'], ENTRY), (e['pairs'], 8 * len(e['blocks'])), (e['label'], 16)):
+            used.append((at // SECTOR * SECTOR, -(-(at + n) // SECTOR) * SECTOR))
+    used += APPS_RESERVED[lay]
+    spans = []
+    for start, end in APPS_WINDOWS[lay]:
+        if start is None:
+            if any(a < BODY < b for a, b in used):
+                return None
+            spans.append((None, min(a for a, _ in used if a >= BODY)))
+            continue
+        pieces = [(start, end)]
+        for a, b in used:
+            pieces = [p for x, y in pieces for p in ((x, min(y, a)), (max(x, b), y)) if p[0] < p[1]]
+        spans += sorted(pieces)
+    return spans
 
 
 def collides(smap):
@@ -138,10 +189,15 @@ def check(result):
         return []  # tools/sgold/full.py refuses to install over it (doc/hw/sgold-ffs.md)
     if board is None:
         return [f'{result["model"]}: no SGOLD board, map {smap}']
-    accepted = [boardgen.SGOLD_MAPS[m] for m in boardgen.R65_MAPS[board]]
     want = {n: [tuple(r) for r in v] for n, v in smap.items() if n in VOLUMES + KEPT}
-    if not any({n: [tuple(r) for r in m[n]] for n in m} == want for m in accepted):
+    names = [m for m in boardgen.R65_MAPS[board]
+             if {n: [tuple(r) for r in boardgen.SGOLD_MAPS[m][n]] for n in boardgen.SGOLD_MAPS[m]} == want]
+    if not names:
         return [f'{result["model"]}: board {board} does not accept its stock\'s map {want}']
+    spans = [(None if a is None else int(a, 16), int(b, 16)) for a, b in result['apps'] or []]
+    if spans != boardgen.SGOLD_APPS[names[0]]:
+        return [f'{result["model"]}: map {names[0]}: apps area {boardgen.SGOLD_APPS[names[0]]}, '
+                f'the stock leaves {spans}']
     return []
 
 

@@ -59,6 +59,7 @@ static struct stock volumes[] = {
 	{.name = "FFS_C", .device = "/dev/stock-config", .mount = TARGET("/stock-config", "/config")},
 };
 static bool read_only;
+static const struct fw89_sgold_map *stock_map;
 
 #define STOCK_COUNT (sizeof(volumes) / sizeof(volumes[0]))
 #ifdef STOCK_WRITE
@@ -263,6 +264,7 @@ static const struct fw89_sgold_map *find_map(void) {
 
 #ifdef STOCK_WRITE
 static struct hal_cfi_chip chip;
+static bool chip_probed;
 /* SGOLD never repairs on mount. Enable writes only once every MTD is bound. */
 static bool mounts_ready;
 static mutex_t bus_lock = NXMUTEX_INITIALIZER;
@@ -307,9 +309,11 @@ static bool s66_pool_layout(void) {
 
 /* An Intel die FW89's driver writes, with the stock's block geometry. */
 static bool stock_geometry(void) {
-	if (hal_cfi_probe(volumes[0].vol->run[0].start, &chip) || chip.base != 0xa0000000 ||
-	    chip.size != 0x2000000 || chip.vendor != 0x89 || chip.device != 0x880d ||
-	    chip.cmdset != HAL_CFI_CMDSET_INTEL_EXT)
+	if (hal_cfi_probe(volumes[0].vol->run[0].start, &chip))
+		return false;
+	chip_probed = true;
+	if (chip.base != 0xa0000000 || chip.size != 0x2000000 || chip.vendor != 0x89 ||
+	    chip.device != 0x880d || chip.cmdset != HAL_CFI_CMDSET_INTEL_EXT)
 		return false;
 	for (size_t i = 0; i < STOCK_COUNT; i++)
 		if (!valid_blocks(&volumes[i]))
@@ -678,6 +682,7 @@ static int stock_mount(void) {
 		volumes[i].vol = &map->volume[i];
 		volumes[i].count = volume_blocks(volumes[i].vol);
 	}
+	stock_map = map;
 	syslog(LOG_INFO, "sgold: volume map %s\n", map->name);
 #ifdef STOCK_WRITE
 	allow_writes(map, true);
@@ -744,6 +749,33 @@ static int stock_mount(void) {
 	return 0;
 }
 #endif
+
+const struct hal_cfi_chip *fw89_sgold_chip(void) {
+#ifdef STOCK_WRITE
+	return chip_probed ? &chip : NULL;
+#else
+	return NULL;
+#endif
+}
+
+void fw89_sgold_hold(bool on) {
+#ifdef STOCK_WRITE
+	if (on)
+		(void)nxmutex_lock(&bus_lock);
+	else
+		(void)nxmutex_unlock(&bus_lock);
+#else
+	(void)on;
+#endif
+}
+
+const struct fw89_sgold_map *fw89_sgold_stock_map(void) {
+#ifdef CONFIG_FS_SIEFFS
+	return stock_map;
+#else
+	return NULL;
+#endif
+}
 
 int fw89_sgold_storage(void) {
 #ifdef STOCK_WRITE

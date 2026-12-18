@@ -29,7 +29,7 @@ def flash(volumes, model=b'C75'):
     data = bytearray(b'\xff' * (32 << 20))
     data[0x870:0x878] = b'BC65'.ljust(8, b'\0')
     data[0x210:0x210 + len(model) + 1] = model + b'\0'
-    names, pairs, table = 0x100000, 0x101000, 0x108000
+    names, pairs, table = 0x21C000, 0x21C100, 0x21D000  # where layout B stocks keep theirs
     for i, (name, runs) in enumerate(volumes.items()):
         label = names + 16 * i
         data[label:label + len(name) + 1] = name.encode() + b'\0'
@@ -65,6 +65,8 @@ class StockVolumes(unittest.TestCase):
         self.assertEqual(smap['FFS'], [(0x1600000, 0x1D00000), (0x1400000, 0x1600000),
                                        (0x1200000, 0x1400000)])
         self.assertEqual(stock_volumes.check(result), [])
+        # The apps area (D111) leaves out the table's sector.
+        self.assertEqual(result['apps'], [['A0000', '200000'], ['220000', '840000'], [None, '1200000']])
 
     def test_check_refuses_another_map(self):
         result = self.scan(flash(board_map('a')))
