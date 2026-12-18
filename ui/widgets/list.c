@@ -228,6 +228,14 @@ static void draw(fw89_screen *s, struct list_w *w) {
 			}
 		}
 #endif
+		if (w->rows[i] && shown && stale) {
+			struct fw89_row r;
+			fill(s, i, &r);
+			r.kind = w->kinds[i];
+			if (row_sum(&r) == w->sums[i] &&
+			        ui_row_refocus(w->rows[i], i == focus && focusable(w, i)))
+				stale = false;
+		}
 		if (w->rows[i] && (!shown || stale)) {
 			lv_obj_delete(w->rows[i]);
 			w->rows[i] = NULL;

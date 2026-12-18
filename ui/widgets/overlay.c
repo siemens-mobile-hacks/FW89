@@ -204,6 +204,8 @@ static void sheet_moved(fw89_screen *s, unsigned from) {
 		if (idx[k] >= n || (k == 1 && idx[1] == idx[0]))
 			continue;
 		lv_obj_t *old = lv_obj_get_child(sh->rows, (int32_t)idx[k]);
+		if (ui_row_refocus(old, idx[k] + first == sh->focus))
+			continue;
 		lv_obj_t *o = sheet_row(sh->rows, sh, idx[k]);
 		ui_obj_move_to_index_quiet(o, (int32_t)idx[k]);
 		lv_obj_delete(old);

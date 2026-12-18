@@ -419,6 +419,9 @@ void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char 
 bool ui_static_launcher(const fw89_screen *s);
 bool ui_menu_recolor(lv_obj_t *row, bool focused);
 lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet);
+/* The row as ui_row_create() would make it with focused, recoloured in place; false for a row it
+   can't recolour (a section, or not made by ui_row_create). */
+bool ui_row_refocus(lv_obj_t *row, bool focused);
 /* ui_row_create() at x, y of its parent, redrawing only there (a row made and then moved would
    also redraw its height at the parent's top). */
 lv_obj_t *ui_row_create_at(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet,

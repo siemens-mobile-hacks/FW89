@@ -3,6 +3,8 @@
  * List rows (doc/ui/README.md, "Lists"; the mockups' .rw): one or two lines, menu rows with an
  * icon tile, section captions and level sliders, normal or focused (the accent bar).
  */
+#include <string.h>
+
 #include "ui/core.h"
 
 int32_t ui_row_height(int kind) {
@@ -19,12 +21,85 @@ int32_t ui_row_height(int kind) {
 	}
 }
 
+/*
+ * What of a row changes with the focus, recorded while ui_row_create() makes it: a focus change
+ * then recolours the row (ui_row_refocus) instead of making it again, which on SGOLD costs more
+ * than drawing it.
+ */
+enum { PAINT_TINT, PAINT_BG, PAINT_DATA };
+struct paint {
+	lv_obj_t *o;
+	uint8_t op;
+	uint8_t c, c_f;      /* TINT: c; BG: unfocused and focused colours */
+	lv_opa_t opa, opa_f; /* TINT: opa; BG: unfocused and focused opacities */
+	bool flag;           /* TINT: dim; DATA: the label follows the focus */
+};
+#define PAINTS 40
+struct paints {
+	uint8_t n;
+	struct paint p[];
+};
+static struct paint recording[PAINTS];
+static unsigned nrecorded;
+static bool recording_on;
+
+static void record(struct paint p) {
+	if (!recording_on)
+		return;
+	if (nrecorded < PAINTS)
+		recording[nrecorded] = p;
+	nrecorded++;
+}
+
 /* Text colour of a part of the row: c normally, onAccent (at opa) on the focus bar. */
 static void tint(lv_obj_t *o, bool focused, enum ui_color c, lv_opa_t opa, bool dim) {
+	record((struct paint){.o = o, .op = PAINT_TINT, .c = (uint8_t)c, .opa = opa, .flag = dim});
 	lv_opa_t o2 = focused ? opa : LV_OPA_COVER;
 	if (dim)
 		o2 = (lv_opa_t)(o2 / 2);
 	ui_set_text_color(o, focused ? UI_C_ON_ACCENT : c, o2);
+}
+
+/* A background that differs on the focus bar. */
+static void bg(lv_obj_t *o, bool focused, enum ui_color c, lv_opa_t opa, enum ui_color c_f,
+        lv_opa_t opa_f) {
+	record((struct paint){.o = o, .op = PAINT_BG, .c = (uint8_t)c, .c_f = (uint8_t)c_f, .opa = opa,
+	        .opa_f = opa_f});
+	ui_set_bg(o, focused ? c_f : c, focused ? opa_f : opa);
+}
+
+static void data(lv_obj_t *label, bool focused, bool follows) {
+	record((struct paint){.o = label, .op = PAINT_DATA, .flag = follows});
+	ui_label_data(label, focused && follows);
+}
+
+static void free_paints(lv_event_t *e) {
+	lv_free(lv_event_get_user_data(e));
+}
+
+bool ui_row_refocus(lv_obj_t *row, bool focused) {
+	struct paints *ps = lv_obj_get_user_data(row);
+	if (!ps)
+		return false;
+	if (focused)
+		ui_set_bg(row, UI_C_ACCENT, LV_OPA_COVER);
+	else
+		ui_set_bg(row, UI_C_ACCENT, LV_OPA_TRANSP);
+	for (unsigned i = 0; i < ps->n; i++) {
+		const struct paint *p = &ps->p[i];
+		if (p->op == PAINT_TINT) {
+			lv_opa_t o2 = focused ? p->opa : LV_OPA_COVER;
+			if (p->flag)
+				o2 = (lv_opa_t)(o2 / 2);
+			ui_set_text_color(p->o, focused ? UI_C_ON_ACCENT : (enum ui_color)p->c, o2);
+		} else if (p->op == PAINT_BG) {
+			ui_set_bg(p->o, focused ? (enum ui_color)p->c_f : (enum ui_color)p->c,
+			        focused ? p->opa_f : p->opa);
+		} else {
+			ui_label_data(p->o, focused && p->flag);
+		}
+	}
+	return true;
 }
 
 /* The SGOLD launcher has a fixed set of tiles. Change only the four or
@@ -55,10 +130,8 @@ static void segments(lv_obj_t *parent, unsigned level, unsigned max, bool focuse
 		lv_obj_set_height(s, UI_SPACE_S + 2);
 		lv_obj_set_flex_grow(s, 1);
 		lv_obj_set_style_radius(s, 1, 0);
-		if (focused)
-			ui_set_bg(s, UI_C_ON_ACCENT, i < level ? LV_OPA_COVER : 64);
-		else
-			ui_set_bg(s, i < level ? UI_C_ACCENT : UI_C_LINE, LV_OPA_COVER);
+		bg(s, focused, i < level ? UI_C_ACCENT : UI_C_LINE, LV_OPA_COVER, UI_C_ON_ACCENT,
+		        i < level ? LV_OPA_COVER : 64);
 	}
 }
 
@@ -67,14 +140,11 @@ static void usage_bar(lv_obj_t *parent, int per_mille, bool focused) {
 	lv_obj_set_size(ub, LV_PCT(100), 2);
 	lv_obj_set_style_margin_top(ub, 2, 0);
 	lv_obj_set_style_radius(ub, 1, 0);
-	if (focused)
-		ui_set_bg(ub, UI_C_ON_ACCENT, 64);
-	else
-		ui_set_bg(ub, UI_C_LINE, LV_OPA_COVER);
+	bg(ub, focused, UI_C_LINE, LV_OPA_COVER, UI_C_ON_ACCENT, 64);
 	lv_obj_t *fill = ui_box(ub);
 	lv_obj_set_size(fill, LV_PCT(per_mille / 10), 2);
 	lv_obj_set_style_radius(fill, 1, 0);
-	ui_set_bg(fill, focused ? UI_C_ON_ACCENT : UI_C_TEXT2, LV_OPA_COVER);
+	bg(fill, focused, UI_C_TEXT2, LV_OPA_COVER, UI_C_ON_ACCENT, LV_OPA_COVER);
 }
 
 static void free_dsc(lv_event_t *e) {
@@ -102,7 +172,26 @@ static void row_image(lv_obj_t *row, const struct fw89_row *r) {
 	lv_obj_center(img);
 }
 
+static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet);
+
 lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet) {
+	nrecorded = 0;
+	recording_on = true;
+	lv_obj_t *row = make_row(parent, r, f, sheet);
+	recording_on = false;
+	if (r->kind == FW89_ROW_SECTION || nrecorded > PAINTS)
+		return row;
+	struct paints *ps = lv_malloc(sizeof(*ps) + nrecorded * sizeof(ps->p[0]));
+	if (!ps)
+		return row;
+	ps->n = (uint8_t)nrecorded;
+	memcpy(ps->p, recording, nrecorded * sizeof(ps->p[0]));
+	lv_obj_set_user_data(row, ps);
+	lv_obj_add_event_cb(row, free_paints, LV_EVENT_DELETE, ps);
+	return row;
+}
+
+static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet) {
 	bool dim = r->flags & FW89_ROW_DIM;
 	bool kv = r->flags & FW89_ROW_KV;
 	lv_obj_t *row = ui_row(parent, r->kind == FW89_ROW_MENU ? UI_SPACE_L : UI_SPACE_M);
@@ -125,14 +214,12 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 		lv_obj_t *tile = ui_box(row);
 		lv_obj_set_size(tile, UI_TILE, UI_TILE);
 		lv_obj_set_style_radius(tile, UI_RADIUS_M, 0);
-		if (f)
-			ui_set_bg(tile, UI_C_ON_ACCENT, 41);
-		else
-			ui_set_bg(tile, UI_C_ACCENT_SOFT, LV_OPA_COVER);
+		bg(tile, f, UI_C_ACCENT_SOFT, LV_OPA_COVER, UI_C_ON_ACCENT, 41);
 		lv_obj_t *ic = ui_icon(tile, r->icon | FW89_ICON_FILL, UI_IS_MENU, UI_C_ACCENT);
 		lv_obj_center(ic);
 		if (f)
 			ui_set_text_color(ic, UI_C_ON_ACCENT, LV_OPA_COVER);
+		record((struct paint){.o = ic, .op = PAINT_TINT, .c = UI_C_ACCENT, .opa = LV_OPA_COVER});
 	} else if (r->num) {
 		lv_obj_t *n = ui_label(row, UI_T_CAPTION, UI_C_TEXT3, r->num);
 		lv_obj_set_width(n, (UI_TYPE_CAPTION_SIZE * 13 + 5) / 10); /* 1.3 em */
@@ -185,13 +272,13 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 		lv_obj_set_width(l, LV_PCT(100));
 		tint(l, f, kv ? UI_C_TEXT2 : UI_C_TEXT, kv ? UI_OPA_SECONDARY : LV_OPA_COVER, dim);
 		if (r->flags & FW89_ROW_DATA)
-			ui_label_data(l, f);
+			data(l, f, true);
 		if (r->sub) {
 			lv_obj_t *s = ui_label(tx, kv ? UI_T_BODY : UI_T_CAPTION, UI_C_TEXT2, r->sub);
 			lv_obj_set_width(s, LV_PCT(100));
 			tint(s, f, kv ? UI_C_TEXT : UI_C_TEXT2, kv ? LV_OPA_COVER : UI_OPA_SECONDARY, dim);
 			if (r->flags & FW89_ROW_DATA2)
-				ui_label_data(s, f && kv);
+				data(s, f, kv);
 		}
 		if (r->usage >= 0)
 			usage_bar(tx, r->usage, f);
@@ -234,9 +321,12 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 lv_obj_t *ui_row_create_at(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet,
         int32_t x, int32_t y) {
 	lv_display_t *d = lv_obj_get_display(parent);
+	/* What was already pending redraws as it should; then the row, placed by its own layout. */
+	lv_obj_update_layout(parent);
 	lv_display_enable_invalidation(d, false);
 	lv_obj_t *o = ui_row_create(parent, r, focused, sheet);
 	lv_obj_set_pos(o, x, y);
+	lv_obj_update_layout(o);
 	lv_display_enable_invalidation(d, true);
 	lv_obj_invalidate(o);
 	return o;
