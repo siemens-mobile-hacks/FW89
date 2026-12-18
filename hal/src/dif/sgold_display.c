@@ -89,7 +89,11 @@ static void serial_mode(bool wide) {
 
 /* S1D13732 serial bridge, doc/hw/sgold-sirius.md. */
 static bool sirius(void) {
-	return fw89_board_is(FW89_PHONE_CX75) || fw89_board_is(FW89_PHONE_M75);
+	return fw89_board()->bridge == FW89_BRIDGE_S1D13732;
+}
+
+static bool pcf8882(void) {
+	return fw89_board()->panel == FW89_PANEL_PCF8882;
 }
 
 static bool bridge_register(uint16_t addr, uint16_t value) {
@@ -122,14 +126,13 @@ static bool sirius_init(void) {
 	        !bridge_register(0x12, 0) || !bridge_register(0x14, 0) ||
 	        !bridge_register(0x60, 0xc0))
 		return false;
-	if (fw89_board_is(FW89_PHONE_CX75) &&
-	        (!bridge_register(0x60, 0xe0) || !bridge_register(0x60, 0xc1)))
+	if (pcf8882() && (!bridge_register(0x60, 0xe0) || !bridge_register(0x60, 0xc1)))
 		return false;
 	GPIO_PIN(LCD_CS) = HIGH;
 	if (!bridge_register(0x60, 0))
 		return false;
 	delay_us(140000);
-	if (fw89_board_is(FW89_PHONE_M75))
+	if (!pcf8882())
 		return true;
 	GPIO_PIN(PANEL_RESET) = HIGH;
 	delay_us(150);
@@ -165,6 +168,25 @@ static bool sirius_pixels(const uint16_t *pixels, unsigned stride, unsigned w, u
 	return ok;
 }
 
+/* A phone that matched no board (hal_sgold_generic()): the S1D13732 answers its product code,
+ * the S1D13716 doesn't (doc/hw/sgold-generic.md). Read once, in 16-bit mode, after the reset. */
+#define S1D13732_PRODUCT 0x706b
+
+static void probe_bridge(bool wide) {
+	uint16_t code = 0;
+	if (!wide)
+		serial_mode(true);
+	bool ok = bridge_read(0, &code);
+	if (!wide)
+		serial_mode(false);
+	hal_log(HAL_LOG_INFO, "generic: bridge register 0000 = %04x%s", code, ok ? "" : " (timeout)");
+	if (ok && code == S1D13732_PRODUCT && !sirius())
+		hal_sgold_generic_bridge(FW89_BRIDGE_S1D13732, true, FW89_PANEL_SSD1286);
+	hal_log(HAL_LOG_INFO, "generic: display %s, %s %s (assumed panel)",
+	        sirius() ? "S1D13732" : fw89_board()->bridge == FW89_BRIDGE_NONE ? "direct" : "S1D13716",
+	        fw89_board()->bridge_wide ? "16-bit" : "8-bit", fw89_board()->panel_name);
+}
+
 static hal_mutex_t bridge_mutex;
 static bool bridge_mutex_ready;
 static bool bridge_up;
@@ -177,10 +199,10 @@ bool hal_sgold_display_init(void) {
 		bridge_mutex_ready = true;
 	}
 	bridge_up = false;
-	bool direct = fw89_board_is(FW89_PHONE_SK65);
+	bool direct = fw89_board()->bridge == FW89_BRIDGE_NONE;
 	if (sirius())
 		GPIO_PIN(AAC_CS) = HIGH;
-	bool wide = sirius() || fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65);
+	bool wide = fw89_board()->bridge_wide;
 	GPIO_PIN(PANEL_RESET) = LOW;
 	if (!direct) {
 		GPIO_PIN(PANEL_CS) = LOW;
@@ -219,6 +241,8 @@ bool hal_sgold_display_init(void) {
 	GPIO_PIN(BRIDGE_RESET) = HIGH;
 	GPIO_PIN(PANEL_CS) = HIGH;
 	GPIO_PIN(BRIDGE_CS) = HIGH;
+	if (hal_sgold_generic())
+		probe_bridge(wide);
 	if (sirius())
 		return sirius_init();
 	if (wide) {
@@ -284,7 +308,7 @@ bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
 	if (!pixels || x >= WIDTH || y >= HEIGHT || !w || w > WIDTH - x || !h ||
 	        h > HEIGHT - y || stride < w)
 		return false;
-	if (fw89_board_is(FW89_PHONE_CX75))
+	if (pcf8882())
 		return panel_byte(false, 0x2a) && panel_byte(true, x) && panel_byte(true, x + w - 1) &&
 		       panel_byte(false, 0x2b) && panel_byte(true, y) && panel_byte(true, y + h - 1) &&
 		       panel_byte(false, 0x2c) && sirius_pixels(pixels, stride, w, h);

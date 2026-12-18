@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Assemble, check or restore a disposable S66 emulator fullflash."""
+"""Assemble, check or restore a disposable SGOLD emulator fullflash with FW89's SGOLD image: the
+S66 with its Cingular layout's checks (doc/hw/sgold-flash.md), any other SGOLD stock with the
+sector map tools/re/stock_volumes.py reads from it (doc/hw/sgold-ffs.md)."""
 
 import argparse
 import hashlib
 import os
 from pathlib import Path
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 're'))
+import stock_volumes  # noqa: E402
 
 if __package__:
     from .layout_plan import BODY_LIMIT, MAX_RANGES, PARTS, plan
@@ -21,10 +27,39 @@ BODY = 0x840000
 LIMIT = BODY_LIMIT
 
 
-def validate(board: str, base: bytes, image: bytes) -> None:
+def stock_map(base: bytes) -> dict:
+    """The stock's sector map, refused when FW89's windows would overwrite part of it."""
+    if len(base) not in (32 << 20, 64 << 20) or base[0x870:0x878] != b'BC65'.ljust(8, b'\0'):
+        raise ValueError('expected a 32 or 64 MiB SGOLD (BC65) fullflash')
+    tables = stock_volumes.tables(base)
+    if len(tables) != 1:
+        raise ValueError(f'{len(tables)} stock partition tables')
+    smap = {e['name']: stock_volumes.runs(e['blocks']) for e in tables[0]
+            if e['name'] in stock_volumes.VOLUMES + stock_volumes.KEPT}
+    if set(smap) != set(stock_volumes.VOLUMES + stock_volumes.KEPT):
+        raise ValueError(f'stock partition table without {sorted(set(stock_volumes.VOLUMES + stock_volumes.KEPT) - set(smap))}')
+    if stock_volumes.collides(smap):
+        raise ValueError('the stock keeps volumes or EEPROM inside FW89\'s image windows '
+                         '(an extended FFS?): not installable')
+    return smap
+
+
+def s66_layout(board: str, base: bytes) -> bool:
+    """Whether BASE is the S66 stock the S66's pool and Flasher kit were planned on."""
     if board != 's66':
-        raise ValueError('only the S66 full image is supported')
-    plan(base)
+        return False
+    try:
+        plan(base)
+    except ValueError:
+        return False
+    return True
+
+
+def validate(board: str, base: bytes, image: bytes) -> None:
+    if not s66_layout(board, base):
+        stock_map(base)
+        validate_image(image)
+        return
     if base[START + 0x3C:START + 0x40] != b'CJKT' or base.startswith(b'FW89', START + 0x40):
         raise ValueError('expected an original S66 stock base')
     validate_image(image)
@@ -57,6 +92,8 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
     if pooled and (not verify or not after_run or restore is not None):
         raise ValueError('pooled layout requires --verify --after-run, OS-only restore is unsafe')
     validate(board, base, image)
+    ffs = ([r for *_, ranges in PARTS for r in ranges] if s66_layout(board, base) else
+           [tuple(r) for n in stock_volumes.VOLUMES for r in stock_map(base)[n]])
     end = START + len(image)
     expected = bytearray(base)
     expected[START:BOOT_END] = image[:BOOT_END - START]
@@ -71,9 +108,8 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
         for start, stop in MAX_RANGES:
             expected[start:stop] = actual[start:stop]
     elif after_run:
-        for *_, ranges in PARTS:
-            for start, stop in ranges:
-                expected[start:stop] = actual[start:stop]
+        for start, stop in ffs:
+            expected[start:stop] = actual[start:stop]
     if actual != expected:
         raise ValueError('package differs from the expected overlay or preserved stock data')
     if restore is not None:
@@ -86,7 +122,8 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--board', required=True,
+                        help='s66, or the SGOLD board of the base (any other: by its sector map)')
     for arg in ('base', 'image', 'out'):
         parser.add_argument('--' + arg, type=Path, required=True)
     action = parser.add_mutually_exclusive_group()

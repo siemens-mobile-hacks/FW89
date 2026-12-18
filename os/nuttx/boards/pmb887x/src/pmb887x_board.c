@@ -201,9 +201,14 @@ void board_late_initialize(void) {
 #endif
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 #ifndef CONFIG_FW89_RAMBOOT
+	/* The audio and battery calibration are the S66 stock's (platform/dsp/sgold_dsp.c): a
+	 * damaged copy stops the S66's storage, which shares their sectors; other phones go on. */
 	if (!sgold_resources_load()) {
-		syslog(LOG_ERR, "sgold: invalid audio or calibration, storage disabled\n");
-		return;
+		if (fw89_board_is(FW89_PHONE_S66)) {
+			syslog(LOG_ERR, "sgold: invalid audio or calibration, storage disabled\n");
+			return;
+		}
+		syslog(LOG_INFO, "sgold: no S66 audio or calibration on %s\n", fw89_board()->name);
 	}
 #endif
 	if (fw89_sgold_storage() < 0)

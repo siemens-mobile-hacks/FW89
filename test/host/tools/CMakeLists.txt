@@ -3,7 +3,7 @@ foreach(test test_screen test_audio test_audio_scripts test_video_audio test_pla
 		test_fw_scan test_route_script
 		test_check_includes test_haltest test_ramboot test_licenses test_phone_view
 		test_sgold_package test_stock_resources test_dsp_bundle test_stock_hwid test_stock_flash
-		test_emu_variants test_stock_light test_stock_bootsvc)
+		test_emu_variants test_stock_light test_stock_bootsvc test_stock_volumes)
 	add_test(NAME tools.${test}
 		COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}
 		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

@@ -77,6 +77,13 @@ HAL_RAMFUNC void cfi_exit_open(uint32_t start, uint32_t size) {
 /* S66-only bounds, doc/hw/sgold-ffs.md. The extra banks are eligible only
  * for an explicitly formatted FW89 volume. Keep this in SRAM during writes. */
 static bool s66_pool;
+/* The S66's and S65's layout A volumes (doc/hw/sgold-flash.md), once the storage found them: a
+ * layout B stock keeps its EEFULL in 0x1FC0000. A RAM boot runs only on layout A boards. */
+#ifdef FW89_RAMBOOT
+#define layout_a true
+#else
+static bool layout_a;
+#endif
 HAL_RAMFUNC void hal_cfi_s66_pool(bool enabled) {
 #ifdef FW89_RAMBOOT
 	/* The pool's sectors hold the running stock firmware during a RAM boot. */
@@ -90,13 +97,56 @@ static HAL_ALWAYS_INLINE bool within(uint32_t addr, uint32_t len, uint32_t lo, u
 	return addr >= lo && addr < hi && len <= hi - addr;
 }
 
+/* The volumes of the map another SGOLD stock keeps them in (layout B, doc/hw/sgold-ffs.md), as
+ * the storage found them: copied, as no flash may be read while a die is busy. */
+#define SGOLD_RUNS 9
+static struct {
+	uint32_t start, end;
+} sgold_runs[SGOLD_RUNS];
+static unsigned sgold_run_count;
+
+HAL_RAMFUNC void hal_cfi_sgold_volumes(const uint32_t (*runs)[2], unsigned n) {
+	sgold_run_count = 0;
+	for (unsigned i = 0; i < n && i < SGOLD_RUNS; i++) {
+		sgold_runs[i].start = runs[i][0];
+		sgold_runs[i].end = runs[i][1];
+		sgold_run_count = i + 1;
+	}
+}
+
+static HAL_ALWAYS_INLINE bool overlaps(uint32_t addr, uint32_t len, uint32_t lo, uint32_t hi) {
+	return addr < hi && (addr >= lo || lo - addr < len);
+}
+
+/* Never in any SGOLD stock's BCORE, EELITE or EEFULL (layouts A and B, sgold-flash.md) nor in
+ * FW89's own windows, whatever a map says. */
+static HAL_ALWAYS_INLINE bool kept(uint32_t addr, uint32_t len) {
+	return overlaps(addr, len, 0xa0000000u, 0xa0040000u) ||
+	       overlaps(addr, len, 0xa0080000u, 0xa00a0000u) ||
+	       overlaps(addr, len, 0xa0220000u, 0xa0260000u) ||
+	       overlaps(addr, len, 0xa0840000u, 0xa0e00000u) ||
+	       overlaps(addr, len, 0xa0fe0000u, 0xa1000000u) ||
+	       overlaps(addr, len, 0xa1fc0000u, 0xa2000000u);
+}
+
+HAL_RAMFUNC void hal_cfi_sgold_layout_a(bool found) {
+#ifdef FW89_RAMBOOT
+	(void)found;
+#else
+	layout_a = found;
+#endif
+}
+
 HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len) {
 	if (!len)
 		return false;
-	if (within(addr, len, 0xa0260000u, 0xa0800000u) ||
-	    within(addr, len, 0xa1800000u, 0xa2000000u))
+	if (layout_a && (within(addr, len, 0xa0260000u, 0xa0800000u) ||
+	                 within(addr, len, 0xa1800000u, 0xa2000000u)))
 		return true;
-	return s66_pool && (within(addr, len, 0xa0020000u, 0xa0080000u) ||
+	for (unsigned i = 0; i < sgold_run_count; i++)
+		if (within(addr, len, sgold_runs[i].start, sgold_runs[i].end) && !kept(addr, len))
+			return true;
+	return layout_a && s66_pool && (within(addr, len, 0xa0020000u, 0xa0080000u) ||
 	                    within(addr, len, 0xa00a0000u, 0xa0220000u) ||
 	                    within(addr, len, 0xa0e00000u, 0xa0fe0000u) ||
 	                    within(addr, len, 0xa1000000u, 0xa1180000u) ||

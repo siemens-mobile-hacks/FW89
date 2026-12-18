@@ -112,6 +112,20 @@ static bool dies_match(const struct hal_board_facts *f, const struct fw89_board 
 	return false;
 }
 
+/* Every SGOLD stock carries BC65 in one of a few versions, more than one per phone
+ * (tools/boardgen/boardgen.py SGOLD_BOOTCORE_VERSIONS). */
+static bool bootcore_version_ok(const struct hal_board_facts *f, const struct fw89_board *board) {
+#ifdef FW89_SGOLD_ONLY
+	if (f->chip == CHIP_SGOLD) {
+		for (size_t i = 0; i < FW89_SGOLD_BOOTCORE_VERSIONS; i++)
+			if (f->bootcore_version == fw89_sgold_bootcore_versions[i])
+				return true;
+		return false;
+	}
+#endif
+	return f->bootcore_version == board->bootcore_version;
+}
+
 unsigned int hal_board_check(const struct hal_board_facts *f, const struct fw89_board *board) {
 	unsigned int why = 0;
 
@@ -123,7 +137,7 @@ unsigned int hal_board_check(const struct hal_board_facts *f, const struct fw89_
 	if (f->chip == CHIP_SGOLD ? !sgold_matches(f, board) : hal_board_hwid(f) != board->hardware_id)
 		why |= HAL_BOARD_WRONG_HWID;
 	if (strcmp(f->bootcore, board->bootcore) != 0 || !f->bootcore_version_found ||
-	    f->bootcore_version != board->bootcore_version)
+	    !bootcore_version_ok(f, board))
 		why |= HAL_BOARD_WRONG_BOOTCORE;
 	return why;
 }

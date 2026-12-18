@@ -84,6 +84,11 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-full "* ]]; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
 		fi
+		# Every SGOLD phone's stock with FW89 installed: its board or detected-generic, FIQ, FFS,
+		# UI (the fullflashes from FW89_SGOLD_DUMPS; two emulators at a time).
+		if [[ " $TESTS " == *" sgold-boards "* ]]; then
+			emu_test --alone sgold-boards s66 '^(phone|phones|skipped|PASS|FAIL)' test/emu/sgold_boards.py --no-build
+		fi
 		# The time set in Settings survives a reset (doc/hw/rtc.md)
 		if [[ " $TESTS " == *" sgold-rtc "* ]]; then
 			emu_test sgold-rtc s66 '^(first start|after reset|PASS|FAIL)' test/emu/sgold_rtc_test.py --no-build
@@ -480,9 +485,9 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-s65-card-ram'
+	[sgold-full]='sgold-full sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc sgold-boards' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-s65-card-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! uart-probe sgold-bootsvc sgold-rtc sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-s65-card-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[debug]='! uart-probe sgold-boards sgold-bootsvc sgold-rtc sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-s65-card-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-audio sgold-audio-ram sgold-full sgold-full-ram sgold-s65-card-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp aac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp'

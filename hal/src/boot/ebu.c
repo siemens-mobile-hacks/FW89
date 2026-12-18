@@ -35,6 +35,7 @@
 #include <hal/board.h>
 #include <hal/boot.h>
 #include <hal/cfi.h>
+#include <hal/sgold.h>
 #include <pmb887x.h>
 
 #include "boot-internal.h"
@@ -815,8 +816,9 @@ static struct sgold_found found_of(const struct hal_boot_flash_id *d) {
 /* Controller 0 with the 16 MiB type for the stock's probe, then CS0, then controller 1 with the
  * type the probe found, then CS2, in the stock's order. Nothing in SDRAM is live yet. Without
  * `flash` (a CS0 die no SGOLD stock bursts) NOR stays on the slowest asynchronous alias. */
-static HAL_RAMFUNC __attribute__((noinline)) void sgold_start(const struct sgold_flash *flash) {
+static HAL_RAMFUNC __attribute__((noinline)) uint16_t sgold_start(const struct sgold_flash *flash) {
 	volatile uint16_t *sdram_base = (volatile uint16_t *)HAL_SDRAM_BASE;
+	uint16_t near;
 
 	/* Keep flash on the slow, write-protected alias while changing the bus clock. */
 	EBU_BUSCON(4) = SLOW_BUSCON;
@@ -829,9 +831,11 @@ static HAL_RAMFUNC __attribute__((noinline)) void sgold_start(const struct sgold
 	sdram_base[S66_PROBE_FAR_AT / 2] = S66_PROBE_FAR;
 	if (flash)
 		sgold_cs(&flash->cs[0], 0);
-	sdram(1, s66_sdram_type(sdram_base[0]));
+	near = sdram_base[0];
+	sdram(1, s66_sdram_type(near));
 	if (flash)
 		sgold_cs(&flash->cs[1], 2);
+	return near;
 }
 
 void hal_sgold_start(const struct hal_board_facts *f) {
@@ -840,6 +844,7 @@ void hal_sgold_start(const struct hal_board_facts *f) {
 	bool burst = sgold_flash_of(&cs0, &cs2, sgold_layout(f->model), &flash);
 
 	/* On the stack, in SRAM: nothing may read the flash during the switch. */
-	sgold_start(burst ? &flash : NULL);
+	uint16_t near = sgold_start(burst ? &flash : NULL);
+	hal_sgold_ram_probed(s66_sdram_type(near).addrsel == S66_ADDRSEL_16M ? 16u << 20 : 8u << 20);
 }
 #endif

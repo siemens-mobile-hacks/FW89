@@ -3,12 +3,22 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 bool hal_sgold_display_init(void);
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
 bool hal_sgold_light(bool on);
+
+/* A phone that matched no board and runs on a copy of the nearest one (doc/hw/sgold-generic.md):
+ * whether this one does, the SDRAM size the boot probe found for it, and a line for the start-up
+ * log of what was detected and what was assumed ("" otherwise). */
+bool hal_sgold_generic(void);
+void hal_sgold_ram_probed(uint32_t bytes);
+/* What the display found on such a phone: the bridge (enum fw89_bridge), its mode, the panel. */
+void hal_sgold_generic_bridge(uint8_t bridge, bool wide, uint8_t panel);
+size_t hal_sgold_generic_text(char *buf, size_t size);
 
 /*
  * The S66's S1D13716 bridge, shared by the panel and the card controller
