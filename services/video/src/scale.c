@@ -5,6 +5,10 @@
 
 #include "scale.h"
 
+#ifndef FW89_VSCALE_ARM
+#define FW89_VSCALE_ARM 0
+#endif
+
 #define CLAMP_OFF 384
 
 /* Two RGB565 pixels stored at once (little-endian: the first in the low half). */
@@ -330,6 +334,12 @@ static inline void square_420(const struct vscale_src *restrict s,
 	}
 }
 
+#if FW89_VSCALE_ARM
+/* scale_armv5te.S */
+void vscale_vuy_43_armv5te(
+        uint32_t *o, const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int groups);
+#endif
+
 static bool reduce_four_to_three(const struct vscale_map *m) {
 	return !m->turns && m->cx == 1 && m->sw * 3 == m->dw * 4;
 }
@@ -486,7 +496,16 @@ void vscale_run_vuy(
 		if (reduce_four_to_three(m)) {
 			/* 320 -> 240 (and any 4:3 reduction). Centred sampling picks luma
 			   0, 2, 3 and chroma 0, 1, 1 from every four source pixels. */
-			for (int i = 0; x < m->dw; x += 3, i += 4) {
+			int i = 0;
+#if FW89_VSCALE_ARM
+			if (!(((uintptr_t)py | (uintptr_t)pu | (uintptr_t)pv) & 3)) {
+				int n = m->dw / 6;
+				vscale_vuy_43_armv5te(o, py, pu, pv, n);
+				x = 6 * n;
+				i = 8 * n;
+			}
+#endif
+			for (; x < m->dw; x += 3, i += 4) {
 				uint32_t uv0 = (uint32_t)pu[i / 2] << 8 | pv[i / 2];
 				uint32_t uv1 = (uint32_t)pu[i / 2 + 1] << 8 | pv[i / 2 + 1];
 				o[x] = (uint32_t)py[i] << 16 | uv0;
