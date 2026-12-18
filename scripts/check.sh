@@ -97,6 +97,14 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-noffs "* ]]; then
 			emu_test --alone sgold-noffs s66 '^(noffs|skipped|PASS|FAIL)' test/emu/sgold_noffs.py --no-build
 		fi
+		# Java MIDI through the ARM synth on the S66 and S65 (doc/audiod.md)
+		if [[ " $TESTS " == *" sgold-java-midi "* ]]; then
+			emu_test sgold-java-midi 's66 s65' '^(PASS|FAIL)' test/emu/sgold_java_midi.py --no-build
+		fi
+		# * held at power-on: 104 MHz for that boot only (doc/hw/keypad.md fact 20)
+		if [[ " $TESTS " == *" sgold-cpu-star "* ]]; then
+			emu_test sgold-cpu-star 's66 s65' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
+		fi
 		# The time set in Settings survives a reset (doc/hw/rtc.md)
 		if [[ " $TESTS " == *" sgold-rtc "* ]]; then
 			emu_test sgold-rtc s66 '^(first start|after reset|PASS|FAIL)' test/emu/sgold_rtc_test.py --no-build
@@ -143,6 +151,7 @@ emu_tests() {
 	# D101: /data/logs/dmesg.log after a boot, the charging log moved there
 	# (a restart moves it), and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+	emu_test cpu-star 'el71 s75' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
 	# T2.3 HAL tests: every suite in test/hal/suites/ (haltest.py builds its own image, named after
 	# the instance); on the EL71 also the selftest whose failing assertion must fail the run
 	emu_test haltest 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' tools/emu/haltest.py
@@ -499,10 +508,10 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full sgold-files sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc sgold-boards sgold-noffs' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
+	[sgold-full]='sgold-full sgold-files sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
+	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp aac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp'
 )
