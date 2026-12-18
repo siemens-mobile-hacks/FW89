@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * vscale_run_vuy's 4:3 reduction of a 4:2:0 or 4:2:2 row (scale.c): from eight luma and four
+ * chroma samples, the words 0x00YYUUVV of luma 0, 2, 3, 4, 6, 7 with chroma 0, 1, 1, 2, 3, 3.
+ * Word loads where the compiler makes one byte load per sample (two interlock cycles each on
+ * the ARM926).
+ *
+ * void vscale_vuy_43_armv5te(uint32_t *o, const uint8_t *py, const uint8_t *pu,
+ *                            const uint8_t *pv, int groups);
+ * Six words per group; py, pu and pv 4-aligned.
+ */
+	.syntax unified
+	.arm
+	.text
+	.align	2
+	.global	vscale_vuy_43_armv5te
+	.type	vscale_vuy_43_armv5te, %function
+vscale_vuy_43_armv5te:
+	ldr	ip, [sp]
+	push	{r4-r11, lr}
+	movs	r4, ip
+	ble	2f
+	mov	r5, #0xff
+	orr	r5, r5, #0xff0000		@ 0x00ff00ff
+	mov	r6, #0xff00
+	orr	r6, r6, #0xff			@ 0x0000ffff
+1:
+	ldr	r9, [r2], #4			@ u3 u2 u1 u0
+	ldr	r10, [r3], #4			@ v3 v2 v1 v0
+	ldmia	r1!, {r7, r8}			@ y3..y0, y7..y4
+	and	r11, r9, r5
+	and	lr, r10, r5
+	bic	r9, r9, r5
+	and	r10, r5, r10, lsr #8
+	orr	r10, r9, r10			@ uv3 << 16 | uv1
+	orr	r9, lr, r11, lsl #8		@ uv2 << 16 | uv0
+
+	and	r11, r10, r6
+	and	r12, r7, #0xff0000
+	orr	r12, r12, r11			@ y2 uv1
+	mov	lr, r7, lsr #24
+	orr	lr, r11, lr, lsl #16		@ y3 uv1
+	and	r11, r9, r6
+	and	r7, r7, #0xff
+	orr	r7, r11, r7, lsl #16		@ y0 uv0
+	stmia	r0!, {r7, r12, lr}
+
+	mov	r11, r10, lsr #16
+	and	r12, r8, #0xff0000
+	orr	r12, r12, r11			@ y6 uv3
+	mov	lr, r8, lsr #24
+	orr	lr, r11, lr, lsl #16		@ y7 uv3
+	mov	r11, r9, lsr #16
+	and	r8, r8, #0xff
+	orr	r8, r11, r8, lsl #16		@ y4 uv2
+	stmia	r0!, {r8, r12, lr}
+	subs	r4, r4, #1
+	bne	1b
+2:
+	pop	{r4-r11, pc}
+	.size	vscale_vuy_43_armv5te, . - vscale_vuy_43_armv5te
+	.section .note.GNU-stack, "", %progbits
