@@ -283,16 +283,6 @@ def switch_off(a, phone, failures):
     if not phone.send('fw89 test-cfg trace=1 noanim=1', r'test-cfg: (?:OK|FAIL)'):
         failures.append('switch-off: no answer to test-cfg')
     phone.wait_after(start, r'ui: shown (\S+) keys', 10)
-    shown = re.search(r'ui: shown (\S+) keys', phone.text(start))
-    if shown and '+lowbattery' in shown.group(1):
-        # The S75's and S68's emulated battery reads 10 % and 3 % (their calibrations of the
-        # emulator's fixed 3700 mV, doc/emu-gaps/2026-12-06-battery-adc-fixed.md): "Battery low"
-        # is up. Closed as a user would.
-        start = phone.size()
-        emu_ok('key', phone.name, f'{QEMU_KEYS[keys["soft_right"]]}:{SHORT_MS}')
-        if not phone.wait_after(start, r'ui: shown home keys', 20):
-            failures.append('switch-off: "Battery low" did not close')
-            return False
     start = phone.size()
     emu_ok('key', phone.name, f'{QEMU_KEYS[keys["end"]]}:{SHORT_MS}')
     if not phone.wait_after(start, r'ui: shown home\+sheet', 20):

@@ -78,8 +78,8 @@ def one_start(a, name, flash, walk, damaged):
         if b'END held at start' in log and not uidemo.emu_ok(
                 'wait', name, '--serial', 'input: END released', '--timeout', 30):
             failures.append('END not released')
-        if not uidemo.close_low_battery(name, a.board, phone):
-            failures.append('"Battery low" stayed up')
+        if not uidemo.boot_screen_gone(name):
+            failures.append('the boot screen stayed up, or "Battery low" came up')
         if not failures:
             uidemo.walk(phone, a, ROOT / 'build/run' / name, failures, walk)
     finally:

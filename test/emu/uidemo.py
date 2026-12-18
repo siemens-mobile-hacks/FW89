@@ -105,35 +105,24 @@ def wait_registered(name, timeout=90):
 KEYS_SEEN = re.compile(rb'ui(?:-state)?: (?:shown )?\S+ keys (\d+)\r?\n')
 
 
-def close_low_battery(name, board, phone=None):
-    """The S75's and S68's emulated battery reads 10 % and 3 % (their calibrations of the
-    emulator's fixed 3700 mV, doc/emu-gaps/2026-12-06-battery-adc-fixed.md): "Battery low" comes
-    up after the boot screen and stays over every screen until a key, and again every 5 minutes
-    of the phone's time while the level stays low (services/powerd's POLICY_LOW_REPEAT_MS). Waits
-    for the boot screen to go and closes it as a user would (counted in PHONE's releases), then
-    has powerd read a normal 3900 mV for the rest of the run, so it doesn't come back. False if
-    either stays."""
-    p = phone or Phone(name, board)
-    closed = False
+def boot_screen_gone(name):
+    """Waits for the boot screen to go (fw89 ui-state). False if it stays, or if "Battery low" is
+    up: the emulated battery is emu.py's BATTERY_MV, above every board's low level."""
+    log = ROOT / 'build/run' / name / 'serial.log'
     state = re.compile(rb'ui-state: (\S+) keys \d+')
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        start = p.size()
+        start = log.stat().st_size if log.exists() else 0
         emu_ok('serial', name, '--send', r'fw89 ui-state\r', '--expect',
                r'ui-state: \S+ keys \d+', '--timeout', 10)
-        m = state.search(p.log.read_bytes(), start)
+        m = state.search(log.read_bytes(), start)
         if m and b'+boot' not in m.group(1):
-            if b'+lowbattery' not in m.group(1):
-                if closed:
-                    emu_ok('serial', name, '--send', r'fw89 powerd fake-mv 3900\r', '--expect',
-                           r'powerd: fake-mv -?\d+', '--timeout', 10)
-                return True
-            emu_ok('key', name, f'{p.keys["soft_right"]}:150')
-            closed = True
-            if phone:
-                phone.releases += 1
+            if b'+lowbattery' in m.group(1):
+                print(f'{name}: "Battery low" is up', flush=True)
+                return False
+            return True
         time.sleep(0.5)
-    print(f'{name}: the boot screen or "Battery low" stayed up', flush=True)
+    print(f'{name}: the boot screen stayed up', flush=True)
     return False
 
 
@@ -216,8 +205,8 @@ class Phone:
 
 def walk(phone, a, rundir, failures, path):
     prefix = path.stem
-    # The UI counts key releases from its start, those before the walk too (a "Battery low"
-    # closed by close_low_battery()): the count goes on from the last one the log shows.
+    # The UI counts key releases from its start, those before the walk too: the count goes on from
+    # the last one the log shows.
     counts = KEYS_SEEN.findall(phone.log.read_bytes()) if phone.log.exists() else []
     phone.releases = int(counts[-1]) if counts else phone.releases
     mark = phone.size()
@@ -303,8 +292,8 @@ def check(a, base):
         if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
                 re.compile(rb'input: END released\r?\n'), 0, timeout=60):
             return ['no "input: END released"']
-        if not close_low_battery(name, a.board, phone):
-            return ['"Battery low" stayed up']
+        if not boot_screen_gone(name):
+            return ['the boot screen stayed up, or "Battery low" came up']
         for path in a.walk:
             walk(phone, a, rundir, failures, path)
         start = phone.size()

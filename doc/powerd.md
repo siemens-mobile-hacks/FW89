@@ -135,9 +135,10 @@ FW89 doesn't open in receive-only, G6) shows as discharge, at most 1 point a min
 console line `powerd: battery mv=<estimate> raw=<reading> offset=<mV> load=<0|1> ...` shows the
 offset in use.
 
-In the emulator (fixed voltage, [emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md)):
+In the emulator, at the bsp's 3700 mV ([emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md)):
 EL71 3715 mV → capacity 16 → 19 %; S75 3686 mV → capacity 11 → 13 %; S68 3631 mV → capacity 3 →
-3 %, low, not empty. The stock EL71 showed 15 % at its own reading of 3746 mV (fact 23), with its
+3 %, low, not empty. The tests run at `tools/emu/emu.py`'s 3800 mV (since 2026-12-18): EL71
+3802 mV → 55 %, S75 3772 mV → 37 %, S68 3831 mV → 64 %. The stock EL71 showed 15 % at its own reading of 3746 mV (fact 23), with its
 adapted cut-off; the stock S68 shows 2 % at the same 3631 mV and runs on (fact 27).
 
 Not used, and why:
@@ -605,10 +606,12 @@ Debug builds only:
   UI's switch-off during playback through powerd (both shutdown steps, no assertion). Screenshots
   in `tmp/power-shots/`.
 
-The emulator has no charger, no charger start and a fixed battery voltage
-([emu-gaps/2026-12-06-pmic-d1094xx.md](emu-gaps/2026-12-06-pmic-d1094xx.md),
-[emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md)): the
-levels and the charger are faked in powerd, after the platform layer. Hardware tests are still required to verify
+The emulator has no charger and no charger start
+([emu-gaps/2026-12-06-pmic-d1094xx.md](emu-gaps/2026-12-06-pmic-d1094xx.md)); its battery voltage
+is set at start (`emu.py --battery`, 3800 mV by default) and can be changed with `qom-set`
+([emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md), fixed),
+but doesn't follow a charge or a load: the levels and the charger are faked in powerd, after the
+platform layer. Hardware tests are still required to verify
 charger events, real discharge, the charger start reason, charge regulation, band and
 full detection on a rising voltage, and a changing temperature
 ([emu-gaps/2026-12-14-charging-supervision.md](emu-gaps/2026-12-14-charging-supervision.md)).

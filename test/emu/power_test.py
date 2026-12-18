@@ -6,7 +6,7 @@ power-off (doc/tasks/T3.5-rtc-adc-pmic.md, T3.5b-charging-switch-off.md).
 For one board: builds FW89's debug image, makes a flash from the user's fullflash and boots it
 with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, three starts:
   1. "fw89 power-info": the PMIC identification is supported, the start-up record (boot reason)
-     is logged, the battery reads the board's emulated voltage within 2 % with the phone's own
+     is logged, the battery reads emu.py's BATTERY_MV within 2 % with the phone's own
      calibration, the RTC is running and CLOCK_REALTIME is its time (the emulator seeds it with
      the host's clock). "fw89 time set" moves CLOCK_REALTIME and the RTC counter together.
      The charger set-up at start copies the stock's (doc/hw/charging.md, "FW89"): PM_CHARGE_UC
@@ -47,6 +47,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+from emu import BATTERY_MV  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -177,17 +179,6 @@ class Phone:
             self.wait(rb'input: END released', start, 20)
 
 
-def battery_mv(out, board):
-    """The emulated battery voltage: the bsp's value of the battery input, from boardgen."""
-    c = (out / 'gen/board.c').read_text()
-    c = c[c.index(f'\t\t.name = "{board}",'):]
-    channel = int(re.search(r'\.adc_battery = (\d+)', c).group(1))
-    c = (out / 'gen/board.c').read_text()
-    c = c[c.index(f'struct fw89_board_adc {board}_adc[]'):]
-    m = re.search(r'\{%d, FW89_ADC_DIVIDER, (\d+), (\d+), (\d+)\}' % channel, c)
-    return int(m.group(3))
-
-
 def field(text, key):
     m = re.search(rf'\b{key}=(\S+)', text or '')
     return m.group(1) if m else None
@@ -292,8 +283,7 @@ def check_window(phone, failures):
 
 def check_boot(phone, failures):
     """The first start: the boot screen from right after powerd until the start is done."""
-    # The S75's and S68's emulated battery is low: its dialog comes up over the idle screen.
-    idle = phone.wait(rb'ui: shown home(?:\+lowbattery)? keys', 0, 30)
+    idle = phone.wait(rb'ui: shown home keys', 0, 30)
     log = phone.log()
     at = {k: log.find(k) for k in (b'home+boot keys', b'fw89_main: powerd',
                                    b'fw89_main: dsp', b'fw89_main: mediad')}
@@ -479,7 +469,7 @@ def main():
             print(f'boot: {boot.group(0).decode().strip()}', flush=True)
         else:
             failures.append('boot: no "pmic: id ... last turn-off" line')
-        check_info(phone, battery_mv(out, a.board), failures)
+        check_info(phone, BATTERY_MV, failures)
         check_charger_setup(phone, failures)
         check_time(phone, int(time.time()), 'start', failures)
         target = int(time.time()) + 30 * 86400

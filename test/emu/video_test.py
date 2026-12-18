@@ -950,7 +950,7 @@ def start(name, board, flash, card, icount=False):
         uidemo.emu_ok('serial', name, '--send', r'\r', '--expect', r'\n', '--timeout', 3)
     if not uidemo.emu_ok('wait', name, '--serial', r'storaged: mounted /card', '--timeout', 60):
         return False
-    return uidemo.close_low_battery(name, board)
+    return uidemo.boot_screen_gone(name)
 
 
 def main():
