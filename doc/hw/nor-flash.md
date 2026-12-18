@@ -151,6 +151,11 @@ of a volume that a cut stopped is finished by the next mount. sieffs needs no pa
 mount: a volume whose root record was in a lost block mounts read only (sieffs_api.c, F5), so
 nothing writes over what is left.
 
+A volume with no root and no record at all (every block erased, formatted and empty, or on its
+way, the format a cut stopped before the root) is not a volume yet: sieffs mounts it empty and read
+only, and only a mount with `format` formats it. FW89 never asks for that on its own for a stock
+volume; it asks the user once a boot (D125).
+
 At switch-off and restart, `power.c` calls `flashmap_freeze()` before the PMIC: it waits for the
 erase or program under way (at most 5 s) and refuses every later one. The log says
 `power: flash writes stopped (waited N ms)`.

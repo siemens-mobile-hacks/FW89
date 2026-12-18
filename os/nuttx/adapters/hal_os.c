@@ -22,6 +22,7 @@
 #include <hal/os.h>
 #include <platform/flashmap.h>
 #include <platform/logs.h>
+#include <platform/sgold_storage.h>
 #include <hal/stm.h>
 
 #include "chip.h"
@@ -249,6 +250,18 @@ __attribute__((weak)) int platform_log_text(void (*emit)(const char *text, size_
 	(void)emit;
 	(void)ctx;
 	return -ENOSYS;
+}
+
+/* Images without a writable stock or FW89 drive (D125): no drive waits for its format. */
+__attribute__((weak)) unsigned fw89_storage_cut(const char *points[], unsigned max) {
+	(void)points;
+	(void)max;
+	return 0;
+}
+
+__attribute__((weak)) int fw89_storage_format_cut(const char *point) {
+	(void)point;
+	return -ENOENT;
 }
 
 /* SGOLD images without the stock volumes' writer (fw89_sgold_storage.c): nothing to wait for. */

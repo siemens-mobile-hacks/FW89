@@ -65,6 +65,7 @@
 #include <platform/logs.h>
 #include <platform/display.h>
 #include <platform/rtc.h>
+#include <platform/sgold_storage.h>
 
 #include "bus/bus.h"
 #include "bus/types.h"
@@ -142,6 +143,13 @@ int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void 
 	        "2026-12-06 12:00:02 up=2.500 fw89_main: ui 0\n";
 	emit(text, sizeof(text) - 1, ctx);
 	return (int)sizeof(text) - 1;
+}
+
+/* No drive whose format was cut (platform/sgold_storage.h, D125). */
+unsigned fw89_storage_cut(const char *points[], unsigned max) {
+	(void)points;
+	(void)max;
+	return 0;
 }
 
 /* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */
