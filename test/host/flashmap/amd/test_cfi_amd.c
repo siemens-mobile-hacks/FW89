@@ -63,6 +63,25 @@ void hal_msleep(uint32_t ms) {
 	g_now += ms * 1000;
 }
 
+/* One thread: flashmap's write lock never waits. */
+void hal_mutex_init(hal_mutex_t *m) {
+	(void)m;
+}
+
+void hal_mutex_lock(hal_mutex_t *m) {
+	(void)m;
+}
+
+bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
+	(void)m;
+	(void)timeout_ms;
+	return true;
+}
+
+void hal_mutex_unlock(hal_mutex_t *m) {
+	(void)m;
+}
+
 void hal_panic(const char *fmt, ...) {
 	va_list ap;
 	va_start(ap, fmt);

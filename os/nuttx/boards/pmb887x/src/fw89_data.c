@@ -423,7 +423,17 @@ int fw89_data_mount(void) {
 #else
 	g_registered = true;
 	if (g_layout == FLASHMAP_UNKNOWN) {
+		const struct flashmap_verdict *v = flashmap_identify_verdict();
 		syslog(LOG_ERR, "data: unknown or damaged layout, no writes\n");
+		if (v->volume)
+			syslog(LOG_ERR, "data: not stock: %s at 0x%08lx (%s): \"%s\" state %08lx\n",
+			        v->check, (unsigned long)v->addr, v->volume, v->name,
+			        (unsigned long)v->state);
+		else if (v->check)
+			syslog(LOG_ERR, "data: not stock: %s\n", v->check);
+		syslog(LOG_ERR, "data: not FW89's: %lu FFS_0 and %lu FFS labels of %lu blocks; not blank "
+		        "at 0x%08lx\n", (unsigned long)v->single, (unsigned long)v->legacy,
+		        (unsigned long)v->blocks, (unsigned long)v->not_blank);
 		return -EINVAL;
 	}
 	if (g_layout == FLASHMAP_STOCK) {
