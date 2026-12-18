@@ -1826,6 +1826,15 @@ ignoring case. FW89's own Java files (record stores, options, developer switches
 user's folder for `/data/apps/java`, which Files hides; *owner: no migration* from
 `/data/java`, as no image has been released. Files installs a jar into
 `Java/<MIDlet-Name>/`. Details: [java.md](java.md), "Where to put games".
+*Owner, 2026-12-17: Java's system properties*, on a static scan of 5,776 MIDlets.
+`microedition.platform` stays `FW89 (phoneME CLDC HotSpot)` and never changes once shipped
+(Mobipocket Reader binds its books' DRM to it); a suite gets the phone's own
+`SIE-<model>/<version>` by its "Phone name" option or a `FW89-Platform: siemens` property,
+in the manner of `FW89-Keys`. `com.siemens.OSVersion` answers every suite with the phone's
+newest stock version (null stopped MicroReader and Slovarik at start), and Bombus and its mods
+get the Siemens key set, as they switch to their Siemens profile once it has a value.
+`microedition.encoding` is `ISO8859_1` (the stock's, phoneME's fast path); `microedition.locale`
+stays `en-US`. Details and measurements: [java.md](java.md), "System properties".
 
 *2026-12-10, settling D67's open question (whether `/data` takes sieffs by default):*
 

@@ -34,6 +34,9 @@ public final class Centre {
 
 	public static final int AUTO = 0, ON = 1, OFF = 2;
 	public static final int FIT = 0, INTEGER = 1, FILL = 2, NONE = 3, SMOOTH = 4;
+	/* The "Phone name" option (D68): the suite's FW89-Platform property, FW89's string, or the
+	   phone's "SIE-<model>/<version>". */
+	public static final int PLATFORM_AUTO = 0, PLATFORM_FW89 = 1, PLATFORM_SIEMENS = 2;
 	/* FIT scales only to at least 5/4 of the game's size. */
 	static final int MIN_GROWTH_NUM = 5, MIN_GROWTH_DEN = 4;
 	/* The size ON takes when the file names none. */
@@ -45,10 +48,10 @@ public final class Centre {
 	/* A full frame may stop this many pixels short of its size (a border left undrawn). */
 	public static final int SLACK = 4;
 
-	/* {mode, width, height, scale} of an options file's text; null or a bad value gives AUTO,
-	   DEFAULT_W x DEFAULT_H and FIT. */
+	/* {mode, width, height, scale, platform} of an options file's text; null or a bad value
+	   gives AUTO, DEFAULT_W x DEFAULT_H, FIT and PLATFORM_AUTO. */
 	public static int[] parse(String text) {
-		int[] o = {AUTO, DEFAULT_W, DEFAULT_H, FIT};
+		int[] o = {AUTO, DEFAULT_W, DEFAULT_H, FIT, PLATFORM_AUTO};
 		if (text == null)
 			return o;
 		int start = 0;
@@ -72,6 +75,9 @@ public final class Centre {
 			} else if (key.equals("scale")) {
 				o[3] = value.equals("integer") ? INTEGER : value.equals("fill") ? FILL :
 				        value.equals("off") ? NONE : value.equals("smooth") ? SMOOTH : FIT;
+			} else if (key.equals("platform")) {
+				o[4] = value.equals("siemens") ? PLATFORM_SIEMENS : value.equals("fw89") ?
+				        PLATFORM_FW89 : PLATFORM_AUTO;
 			} else if (key.equals("size")) {
 				int x = value.indexOf('x');
 				try {

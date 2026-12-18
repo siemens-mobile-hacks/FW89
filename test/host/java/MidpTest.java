@@ -1290,6 +1290,12 @@ public final class MidpTest {
 		        Keys.choose(0x10, null) == Keys.SIEMENS && Keys.choose(0, null) == Keys.SIEMENS &&
 		        Keys.choose(-2, null) == Keys.SIEMENS && Keys.choose(0x02, " Siemens") ==
 		        Keys.SIEMENS && Keys.choose(0x01, "nokia") == Keys.NOKIA);
+		/* D68: Bombus and its mods get the Siemens set; another suite of the class does not. */
+		check("Bombus gets the Siemens keys", Keys.knownSiemens("midlet.Bombus", "Evgs") &&
+		        Keys.knownSiemens("midlet.BombusMod", "Evgs and ad") &&
+		        Keys.knownSiemens("midlet.Bombus", " Evgs, ad") &&
+		        !Keys.knownSiemens("midlet.Bombus", "Someone") &&
+		        !Keys.knownSiemens("midlet.Other", "Evgs") && !Keys.knownSiemens(null, null));
 		Keys.use(Keys.SIEMENS);
 	}
 
@@ -1828,6 +1834,16 @@ public final class MidpTest {
 		check("centre options on", o[0] == Centre.ON && o[1] == 176 && o[2] == 220);
 		o = Centre.parse("centre=off\nsize=12\n");
 		check("centre options off, bad size", o[0] == Centre.OFF && o[1] == 132 && o[2] == 176);
+		/* D68: the "Phone name" option, else the suite's FW89-Platform property. */
+		check("platform option", Centre.parse(null)[4] == Centre.PLATFORM_AUTO &&
+		        Centre.parse("platform=siemens\n")[4] == Centre.PLATFORM_SIEMENS &&
+		        Centre.parse("platform=fw89\n")[4] == Centre.PLATFORM_FW89 &&
+		        Centre.parse("platform=x\n")[4] == Centre.PLATFORM_AUTO);
+		check("platform choice", !Midp.siemensPlatform(Centre.PLATFORM_AUTO, null) &&
+		        Midp.siemensPlatform(Centre.PLATFORM_AUTO, " Siemens") &&
+		        !Midp.siemensPlatform(Centre.PLATFORM_AUTO, "fw89") &&
+		        !Midp.siemensPlatform(Centre.PLATFORM_FW89, "siemens") &&
+		        Midp.siemensPlatform(Centre.PLATFORM_SIEMENS, null));
 		check("size of a full frame", Arrays.equals(Centre.match(132, 176, 240, 320), new int[] {132, 176}) &&
 		        Arrays.equals(Centre.match(129, 173, 240, 320), new int[] {132, 176}) &&
 		        Arrays.equals(Centre.match(176, 204, 240, 320), new int[] {176, 208}) &&

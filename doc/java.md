@@ -275,6 +275,49 @@ the fallback enabled, both suites ran after either key in four separate boots.
 The largest free block just before launch was 4.11 MB after Back. These are
 emulator measurements. A different card or running services can change them.
 
+## System properties
+
+The values a MIDlet reads with `System.getProperty` come from `JVMSPI_GetSystemProperty`
+(`services/java/src/vm.c`); [java-siemens-api.md](java-siemens-api.md) lists them all. Four of
+them follow an owner decision of 2026-12-17 (D68), made on a static scan of 5,776 MIDlets:
+
+- **`microedition.platform` stays `FW89 (phoneME CLDC HotSpot)`,** and never changes once
+  shipped: Mobipocket Reader derives the DRM device id its books are bound to from it. The
+  string has no `SIE`, `-`, `/` or `j2me` in it, so every vendor check takes its generic branch,
+  which agrees with the key set FW89's scan chose. No game in the scan breaks with it.
+- **A suite can have the phone's own string,** `SIE-<model>/<version>` (`SIE-EL71/45`,
+  `SIE-S75/52`, `SIE-S66/54`…), as the stock phones give it: its "Phone name" option set to
+  Siemens (the MIDlet's options in the Java list; `fw89 j2me platform NAME siemens`;
+  `platform=` in its options file), or, with the option on "As the game asks", a
+  `FW89-Platform: siemens` property in its manifest or `.jad`, as `FW89-Keys` names a key set.
+  `fw89.midp.Midp` asks for it (`Native.siemensPlatform`) before the MIDlet's class loads and
+  prints the string the run got (`MIDP: platform …`). For MobileRadio, which takes a debug key
+  mapping without a Siemens string, and the book readers that start in `a:\` on x65/x75.
+- **`com.siemens.OSVersion` is the phone's stock version for every suite** (`45` on the EL71),
+  from the newest stock firmware of each of the 20 phones (`services/java/src/stock_version.h`,
+  `0` on a phone that matches no board). Null made 11 jars stop at start: MicroReader (9 builds)
+  and Slovarik (2) call `Integer.parseInt` on it unguarded. MicroReader 1.4 failed with
+  `NumberFormatException` on the S75 image without it and starts on the EL71 with it
+  (emulator, 2026-12-17).
+- **Bombus and its mods get the Siemens key set** (`Keys.knownSiemens`: MIDlet-1 class
+  `midlet.Bombus` or `midlet.BombusMod`, vendor `Evgs…`): with OSVersion set they build
+  `SIE-<platform>/<OSVersion>` and take their Siemens key profile, whose back key is -4, the
+  right soft key of the Siemens set but RIGHT of the Nokia set that seven of their 15 builds
+  are scanned to. A `FW89-Keys` property still wins.
+- **`microedition.encoding` is `ISO8859_1`,** the stock's spelling (was `ISO8859-1`). Both
+  spellings reach the same converter, and no MIDlet compares the value; phoneME's ISO 8859-1
+  fast path takes only `ISO8859_1`. Measured with `bench.jar`'s `bytes-*` lines (2,000
+  `new String(byte[])` and `getBytes()` round trips of 64 bytes, EL71, default timing, two runs
+  each): the default encoding 320-330 ms before and 310 ms after (no real change: the default
+  conversion already took the fast path), but a suite that passes the property's value, as
+  Pioo does (`new String(b, System.getProperty("microedition.encoding"))`), 710 ms with
+  `ISO8859-1` and 310 ms with `ISO8859_1`.
+- **`microedition.locale` stays `en-US`** (stock: `en`). Every reader in the scan falls back to
+  English for either; the longer value is the safer one for `substring(3,5)`.
+
+`java_test.py` checks the CLDC program's `encoding ISO8859_1 locale en-US OSVersion NN` and the
+platform string with the option on Siemens and on automatic.
+
 ## Sound
 
 MIDI is played the way the stock phones play it: by the DSP's synth, with the stock instrument

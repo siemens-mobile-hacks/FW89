@@ -73,6 +73,10 @@ public final class Native {
 	public static final int SCAN_SCREEN_SIZE = 0x100;
 	public static native int keyScan(String jarPath);
 
+	/* microedition.platform is the phone's "SIE-<model>/<version>" for the rest of the run, as
+	   on the stock phones (doc/java.md "System properties"). */
+	public static native void siemensPlatform();
+
 	/* jpegDecode(): with pixels null, size gets the width and height; otherwise pixels gets the
 	   size[0] * size[1] opaque pixels. 0, or -1 for data javad cannot decode. */
 	public static native int jpegDecode(byte[] data, int off, int len, int[] pixels, int[] size);

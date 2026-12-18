@@ -70,6 +70,9 @@ LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
 INSTALLED_BASE = 39 - 4 - 6
 SIZES = {'el71': (240, 320), 's75': (132, 176), 's68': (132, 176)}
 NO_CARD = ('s68',)
+# microedition.platform with the "Phone name" option on Siemens, and com.siemens.OSVersion
+# (services/java/src/stock_version.h).
+SIEMENS_PLATFORM = {'el71': 'SIE-EL71/45', 's75': 'SIE-S75/52', 's68': 'SIE-S68/52'}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 CLDC_LINES = ['HelloCLDC: start', 'HelloCLDC: configuration CLDC-1.1', 'HelloCLDC: platform '
               'FW89 (phoneME CLDC HotSpot)', 'HelloCLDC: sqrt 2 = 1.4142135623730951',
@@ -191,6 +194,9 @@ def main():
             check(ok and all(line in log for line in CLDC_LINES) and
                   any(re.fullmatch(r'HelloCLDC: free \d+ after gc, kept 299', l) for l in log) and
                   any('HelloCLDC exited 0 in ' in l for l in log), 'java: CLDC program')
+            version = SIEMENS_PLATFORM[board].split('/')[1]
+            check(f'HelloCLDC: encoding ISO8859_1 locale en-US OSVersion {version}' in log,
+                  f'java: encoding ISO8859_1, locale en-US, com.siemens.OSVersion {version} (D68)')
             ok, log = program('NoSuch', False)
             check(ok and any('NoSuch failed' in l for l in log) and
                   any('NoClassDefFoundError' in l for l in log), 'java: a failed run is reported')
@@ -523,6 +529,17 @@ def main():
                   f'java: "Centre on screen" at 128x128 shows it at {x},{y} {sw_}x{sh_}')
             serial('--send', r'fw89 j2me centre small auto' + r'\n', '--timeout', '5')
             serial('--send', r'fw89 j2me scale small fit' + r'\n', '--timeout', '5')
+            # D68: FW89's platform string unless the suite's "Phone name" option says Siemens.
+            platform = SIEMENS_PLATFORM[board]
+            got = serial('--send', r'fw89 j2me platform small siemens' + r'\n',
+                         '--expect', r'j2me: platform small siemens 0', '--timeout', '5')
+            ok, log = small(tmp / 'small-siemens.png')
+            got = got and serial('--send', r'fw89 j2me platform small auto' + r'\n',
+                                 '--expect', r'j2me: platform small auto 0', '--timeout', '5')
+            ok2, log2 = small(tmp / 'small-auto.png')
+            check(got and ok and ok2 and f'MIDP: platform {platform}' in log and
+                  'MIDP: platform FW89 (phoneME CLDC HotSpot)' in log2,
+                  f'java: "Phone name" Siemens gives {platform}, automatic FW89\'s own')
             serial('--send', r'fw89 java stop' + r'\n', '--timeout', '5')
 
             # powerd switches the phone off when it misses its heartbeat for ten seconds.

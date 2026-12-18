@@ -9,6 +9,11 @@ add_test(NAME java.test_midp
 set_tests_properties(java.test_midp PROPERTIES SKIP_RETURN_CODE 77
 	ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
 
+# Every phone has its com.siemens.OSVersion (services/java/src/stock_version.h).
+add_test(NAME java.test_stock_version
+	COMMAND "${FW89_PYTHON}" -B test_stock_version.py
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
 # M3G on the host's JDK (test_m3g_java.py): the class library and services/java/src/m3g.c
 # behind JNI (m3g_jni.c) run test/java/m3g.jar; its checks pass and its frames are the
 # emulator's (test/emu/java_m3g.py). Needs JDK 8 and zlib; skipped without the JDK.

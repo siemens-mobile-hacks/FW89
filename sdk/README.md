@@ -267,6 +267,8 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.44** (Java scaling): `scale` at the end of `struct fw89_java_options` (`java.h`), an
   `enum fw89_java_scale`: how a MIDlet's canvas smaller than the screen is scaled up
   ([doc/java.md](../doc/java.md) "Scaling"); kept in the suite's options file as `scale=`.
+  After it `platform`, an `enum fw89_java_platform`: the `microedition.platform` the suite
+  reads, FW89's own or the phone's `SIE-<model>/<version>` ("System properties"; `platform=`).
   Java's folders: `FW89_JAVA_FOLDER` ("Java", on the phone and the card, a folder per game)
   and `FW89_JAVA_DIR`, now `/data/Java`, the phone's; FW89's own Java files moved to
   `/data/apps/java`.

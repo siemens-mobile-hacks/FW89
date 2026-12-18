@@ -319,6 +319,12 @@ public final class Native {
 		return scanBits;
 	}
 
+	public static boolean siemensPlatform;
+
+	public static void siemensPlatform() {
+		siemensPlatform = true;
+	}
+
 	/* The phone's tjpgd here is the JDK's decoder, which also takes progressive JPEGs. */
 	public static int jpegDecode(byte[] data, int off, int len, int[] pixels, int[] size) {
 		java.awt.image.BufferedImage img;

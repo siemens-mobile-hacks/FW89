@@ -44,7 +44,7 @@
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
 	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
-	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint) X(jpegDecode, jint) \
+	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint) X(jpegDecode, jint) X(siemensPlatform, void) \
 	FW89_MIDI_NATIVES(X) FW89_GFX_NATIVES(X)
 
 /* Drawing (gfx_kni.c, doc/java.md "Speed"). */
@@ -632,6 +632,11 @@ jint Java_fw89_midp_Native_keyScan(void) {
 	char path[256];
 	int ret = param_string(1, path, sizeof(path));
 	KNI_ReturnInt(ret < 0 ? ret : java_keyscan(path));
+}
+
+void Java_fw89_midp_Native_siemensPlatform(void) {
+	java_siemens_platform();
+	KNI_ReturnVoid();
 }
 
 /* jpegDecode(data, off, len, pixels, size): size[0..1] is the width and height; with pixels

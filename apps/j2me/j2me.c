@@ -539,15 +539,21 @@ static const char *const scale_keys[] = {"j2me.scale_fit", "j2me.scale_smooth", 
         "j2me.scale_fill", "j2me.scale_off"};
 static const char *const scale_words[] = {"fit", "smooth", "integer", "fill", "off"};
 #define N_SCALES (sizeof(scale_keys) / sizeof(scale_keys[0]))
+/* enum fw89_java_platform's names, and the console's words for them. */
+static const char *const platform_keys[] = {"j2me.platform_auto", "j2me.platform_fw89",
+        "j2me.platform_siemens"};
+static const char *const platform_words[] = {"auto", "fw89", "siemens"};
+#define N_PLATFORMS (sizeof(platform_keys) / sizeof(platform_keys[0]))
 
 enum {
 	O_CENTRE,
 	O_SCALE,
 	O_SIZE,
+	O_PLATFORM,
 	O_COUNT
 };
 
-static const struct fw89_screen_def centre_def, scale_def, size_def;
+static const struct fw89_screen_def centre_def, scale_def, size_def, platform_def;
 
 static void opt_save(struct state *st) {
 	if (fw89_java_options_set(st->opt_jar.name, &st->opt) != 0)
@@ -571,6 +577,11 @@ static void opt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->flags |= FW89_ROW_DIM;
 		return;
 	}
+	if (i == O_PLATFORM) {
+		r->label = fw89_tr("j2me.platform");
+		r->sub = fw89_tr(platform_keys[st->opt.platform < N_PLATFORMS ? st->opt.platform : 0]);
+		return;
+	}
 	snprintf(size, sizeof(size), "%ux%u", (unsigned)st->opt.w, (unsigned)st->opt.h);
 	r->label = fw89_tr("j2me.game_size");
 	r->sub = size;
@@ -587,7 +598,11 @@ static void opt_build(fw89_screen *s) {
 
 static void opt_activate(fw89_screen *s, unsigned row) {
 	fw89_screen_push(fw89_screen_app(s),
-	        row == O_CENTRE ? &centre_def : row == O_SCALE ? &scale_def : &size_def, NULL);
+	        row == O_CENTRE  ? &centre_def :
+	        row == O_SCALE   ? &scale_def :
+	        row == O_SIZE    ? &size_def :
+	                           &platform_def,
+	        NULL);
 }
 
 static const struct fw89_screen_def opt_def = {
@@ -673,6 +688,31 @@ static void size_activate(fw89_screen *s, unsigned row) {
 
 static const struct fw89_screen_def size_def = {
         .id = "midlet-size", .build = size_build, .activate = size_activate};
+
+static void platform_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	r->label = fw89_tr(platform_keys[i]);
+	r->tail = FW89_TAIL_RADIO;
+	r->on = st->opt.platform == i;
+}
+
+static void platform_build(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	fw89_title(s, fw89_tr("j2me.platform"));
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_list(s, N_PLATFORMS, FW89_ROW_SINGLE, platform_row,
+	        st->opt.platform < N_PLATFORMS ? st->opt.platform : 0);
+}
+
+static void platform_activate(fw89_screen *s, unsigned row) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	st->opt.platform = (uint8_t)row;
+	opt_save(st);
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def platform_def = {
+        .id = "midlet-platform", .build = platform_build, .activate = platform_activate};
 
 /* --- The list ------------------------------------------------------------------------------ */
 
@@ -878,7 +918,8 @@ static void j2me_open(fw89_app *app, const char *arg);
 /* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them; fw89 j2me
    open PATH: a jar anywhere, as Files opens it (a run going on asks first); fw89 j2me centre
    NAME auto|off|WxH: its "Centre on screen" option (D74); fw89 j2me scale NAME
-   fit|smooth|integer|fill|off: its "Scale to screen" option; fw89 j2me icons: each jar's icon
+   fit|smooth|integer|fill|off: its "Scale to screen" option; fw89 j2me platform NAME
+   auto|fw89|siemens: its "Phone name" option; fw89 j2me icons: each jar's icon
    decoded again, with the time it took; fw89 j2me wait: the list's icons asked for so far are
    decoded and shown (up to 10 s); fw89 j2me dir PATH: the list shows the jars in PATH
    and its folders instead ("" for the usual ones; the host's UI tests). */
@@ -949,6 +990,20 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		int ret = fw89_java_options_set(argv[1], &o);
 		printf("j2me: scale %s %s %d\n", argv[1], argv[2], ret);
 		return ret < 0 ? -1 : 0;
+	} else if (argc == 3 && strcmp(argv[0], "platform") == 0) {
+		struct fw89_java_options o;
+		fw89_java_options_get(argv[1], &o);
+		unsigned i = 0;
+		while (i < N_PLATFORMS && strcmp(argv[2], platform_words[i]) != 0)
+			i++;
+		if (i == N_PLATFORMS) {
+			printf("j2me: usage platform JAR auto | fw89 | siemens\n");
+			return -EINVAL;
+		}
+		o.platform = (uint8_t)i;
+		int ret = fw89_java_options_set(argv[1], &o);
+		printf("j2me: platform %s %s %d\n", argv[1], argv[2], ret);
+		return ret < 0 ? -1 : 0;
 	} else if (argc == 2 && strcmp(argv[0], "run") == 0) {
 		for (unsigned i = 0; i < st->count; i++) {
 			if (strcmp(st->jars[i].name, argv[1]) == 0) {
@@ -976,7 +1031,8 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		return -ENOENT;
 	} else {
 		printf("j2me: usage list | run JAR | open PATH | centre JAR auto|off|WxH | "
-		       "scale JAR fit|smooth|integer|fill|off | icons | wait | dir PATH\n");
+		       "scale JAR fit|smooth|integer|fill|off | platform JAR auto|fw89|siemens | icons | "
+		       "wait | dir PATH\n");
 		return -EINVAL;
 	}
 	return 0;

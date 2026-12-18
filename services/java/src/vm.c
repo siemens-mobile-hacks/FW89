@@ -36,6 +36,7 @@
 #include <jvm.h>
 #include <jvmspi.h>
 #include <sni.h>
+#include <platform/board.h>
 #include <platform/cpu.h>
 #include <platform/imei.h>
 #include <platform/jazelle.h>
@@ -45,6 +46,7 @@
 #include "inflate.h"
 #include "vm_heap.h"
 #include "vm_report.h"
+#include "stock_version.h"
 
 uint32_t vm_last_ms;
 
@@ -103,6 +105,10 @@ void java_native_sample(void) {
 		native_low = mi.fordblks;
 }
 
+/* The run's suite asked for the Siemens platform string (Native.siemensPlatform); each run
+   starts without. */
+static bool siemens_platform;
+
 /* Starts the VM and runs it to its end (on the thread of the run). */
 static int run(const jchar *classpath, const char *main, bool midlet, char *argv[]) {
 	int code;
@@ -116,6 +122,7 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 		        (unsigned long)mi.mxordblk);
 		return -ENOMEM;
 	}
+	siemens_platform = false;
 	JVM_Initialize();
 	JVM_SetConfig(JVM_CONFIG_SLAVE_MODE, KNI_TRUE);
 	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, heap);
@@ -386,13 +393,33 @@ static char *java_imei(void) {
 	return imei;
 }
 
+void java_siemens_platform(void) {
+	siemens_platform = true;
+}
+
+static const char *stock_model(void) {
+	struct platform_board_device dev;
+	platform_board_device(&dev);
+	return dev.model;
+}
+
 char *JVMSPI_GetSystemProperty(const char *name) {
 	if (strcmp(name, "microedition.configuration") == 0)
 		return "CLDC-1.1";
-	if (strcmp(name, "microedition.platform") == 0)
-		return "FW89 (phoneME CLDC HotSpot)";
+	/* FW89's own string stays as shipped: Mobipocket Reader binds its books to it (D68). */
+	if (strcmp(name, "microedition.platform") == 0) {
+		static char text[32];
+		if (!siemens_platform)
+			return "FW89 (phoneME CLDC HotSpot)";
+		const char *model = stock_model();
+		snprintf(text, sizeof(text), "SIE-%s/%s", model, java_stock_version(model));
+		return text;
+	}
+	if (strcmp(name, "com.siemens.OSVersion") == 0)
+		return (char *)java_stock_version(stock_model());
+	/* The stock's spelling, and the only one phoneME's ISO 8859-1 fast path takes. */
 	if (strcmp(name, "microedition.encoding") == 0)
-		return "ISO8859-1";
+		return "ISO8859_1";
 	if (strcmp(name, "microedition.hostname") == 0)
 		return "fw89";
 	if (strcmp(name, "com.siemens.IMEI") == 0)
