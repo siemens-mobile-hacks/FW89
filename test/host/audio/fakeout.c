@@ -9,6 +9,15 @@
 
 #define FAKEOUT_QUEUE 4 /* blocks */
 
+/* Linked with -Wl,--wrap=fsync: audiod's service saves its settings from the thread that answers
+ * the player's clients, and on a loaded host one fsync took up to 2.7 s, which the real-time
+ * tests would read as a stalled player. These tools don't test durability (cut.c does). */
+int __wrap_fsync(int fd);
+int __wrap_fsync(int fd) {
+	(void)fd;
+	return 0;
+}
+
 static int64_t now_ns(void) {
 	struct timespec ts;
 

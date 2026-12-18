@@ -52,6 +52,7 @@ fw89_audio_tool(regtest regtest.c)
 foreach(t test_audiod audiod_render)
 	fw89_audio_tool(${t} ${t}.c fakeout.c)
 	target_link_libraries(${t} PRIVATE fw89_audiod)
+	target_link_options(${t} PRIVATE -Wl,--wrap=fsync) # fakeout.c
 	target_include_directories(${t} PRIVATE "${FW89_ROOT}/services/audiod/src")
 endforeach()
 target_sources(audiod_render PRIVATE fakedirect.c mp3model.c)
