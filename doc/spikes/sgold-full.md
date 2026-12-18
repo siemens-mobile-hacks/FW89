@@ -69,7 +69,9 @@ cable package with `--ram`. Both application targets use release builds for S66.
 
 ## Integration
 
-The entry at A0080100 calls the body beginning at A0840000. The board
+The entry at A0080100 calls the body beginning at A0840000. `.ramfunc`
+and `.data` load from the start-up window after the entry, so the body
+keeps to its window below A0E00000 (D125). The board
 strap array lives in flash because the relocated libc memcpy routine
 cannot be called before SDRAM is up. The regular NuttX and LVGL ports run
 the compact 132×176 UI, service bus, audiod, mediad, javad and the application

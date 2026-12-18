@@ -789,30 +789,23 @@ tier_build() {
 		echo "skipped: node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
 		return "$SKIP"
 	fi
-	local status=0 board what label
+	local status=0 board what i label log
 	for board in $BOARDS; do
 		queue_images "$board" build
 	done
+	# Every image queued is judged, the SGOLD ones too (run_jobs empties the queue).
+	local -a labels=("${Q_LABEL[@]}") logs=("${Q_LOG[@]}")
 	run_jobs || status=$?
 	[ "$status" -ne 130 ] || return 1
-	for board in $BOARDS; do
-		# The S65 has only the full RAM image, which its emulator test checks.
-		[ "$board" = s65 ] && continue
-		for what in "${IMAGES[@]}"; do
-			if [ "$board" = s66 ]; then
-				[[ "$what" == bare || "$what" == nsh ]] || continue
-				needed "sgold-$what" || continue
-			else
-				needed "$what" || continue
-			fi
-			label="build $board $what"
-			echo "$what image, $board: $(job_result "$label") (${JOB_TIME[$label]:-?} s)"
-			if [ "${JOB_STATUS[$label]:-1}" -ne 0 ]; then
-				tail -n 40 "build/check-build-$board-$what.log"
-				status=1
-			fi
-			grep -E '^(fw89: .*(\.img:|error)|wrote )' "build/check-build-$board-$what.log"
-		done
+	for i in "${!labels[@]}"; do
+		label=${labels[$i]} log=${logs[$i]}
+		read -r _ board what <<<"$label"
+		echo "$what image, $board: $(job_result "$label") (${JOB_TIME[$label]:-?} s)"
+		if [ "${JOB_STATUS[$label]:-1}" -ne 0 ]; then
+			tail -n 40 "$log"
+			status=1
+		fi
+		grep -E '^(fw89: .*(\.img:|error)|wrote )' "$log"
 	done
 	return "$status"
 }

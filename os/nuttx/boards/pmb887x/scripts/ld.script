@@ -23,9 +23,20 @@
 #ifdef CONFIG_FW89_RAMBOOT
 #  define IMAGE sdram
 #  define DATA_PLACEMENT > sdram
+#  define RAMFUNC_LOAD IMAGE
+#elif defined(CONFIG_PMB887X_SGOLD_FULL)
+/*
+ * The S66 image's execute-in-place body ends at the first writable bank (A0E00000), so what is
+ * only copied to RAM at start loads from the start-up block after the entry (FW89's, written
+ * whole by tools/sgold/full.py, otherwise empty): .ramfunc and .data (D125).
+ */
+#  define IMAGE flash
+#  define DATA_PLACEMENT > sdram AT > boot
+#  define RAMFUNC_LOAD boot
 #else
 #  define IMAGE flash
 #  define DATA_PLACEMENT > sdram AT > flash
+#  define RAMFUNC_LOAD IMAGE
 #endif
 
 /*
@@ -235,7 +246,7 @@ SECTIONS
 		*(.ramfunc .ramfunc.*)
 		. = ALIGN(4);
 		_eramfunc = .;
-	} > sram AT > IMAGE
+	} > sram AT > RAMFUNC_LOAD
 	_framfunc = LOADADDR(.ramfunc);
 
 	.sram_noinit (NOLOAD) : ALIGN(4) {
