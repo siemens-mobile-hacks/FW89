@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+#
+# The folder queue's steps off the UI thread (apps/music/folder.c), run by test/emu/player_test.py
+# --only folder right after player-folder.walk, on the same phone (it does the "@" lines): the
+# card's /.x-broken holds a-start.wav (20 s), BROKEN_FILES files b-NN.wav that can't be opened and
+# c-end.wav (6 s). "@hold" makes the folder queue's reads wait (the debug image's
+# /data/apps/music.hold), "@release" lets them go and waits for the held read's "music: held read"
+# line, "@track D" waits for a playing track of D ms, "@paused D" wants a track of D ms that
+# doesn't play.
+key soft_right                  # Now playing: back to Files, /.loose
+expect files/folder
+key soft_right                  # the card: .loose, .x-broken
+expect files/folder
+key down
+key center                      # .x-broken
+expect files/folder
+key center                      # a-start.wav
+expect music/now-playing
+@track 20000
+# Music closed while a step reads: nothing plays from that read.
+@hold
+key right                       # Next: the read waits, the key returns
+expect music/now-playing
+key end
+expect home
+key app_switcher                # on Music's card
+expect switcher
+key hash                        # close Music: a-start pauses
+key soft_right
+expect home
+@release
+@paused 20000
+# Next past the files that can't be opened; the UI goes on while the step reads.
+key center
+expect menu
+key 0                           # Files, still in /.x-broken
+expect files/folder
+key center                      # a-start.wav
+expect music/now-playing
+@track 20000
+@hold
+key right
+expect music/now-playing
+@track 20000                    # still a-start: the step's read waits
+@release
+@track 6000                     # c-end.wav, past the files that can't be opened

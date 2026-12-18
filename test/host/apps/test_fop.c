@@ -333,6 +333,59 @@ static void test_failure_cleanup(void) {
 	CHECK(fop_remove_tree(at("bad")) == 0);
 }
 
+/* rel/d/d/.../d with `levels` folders below rel and a file at the bottom; its path in out. */
+static void make_chain(const char *rel, int levels, char *out) {
+	size_t n = (size_t)snprintf(out, FOP_PATH_MAX, "%s", at(rel));
+	mkdir(out, 0755);
+	for (int i = 0; i < levels; i++) {
+		n += (size_t)snprintf(out + n, FOP_PATH_MAX - n, "/d");
+		mkdir(out, 0755);
+	}
+	snprintf(out + n, FOP_PATH_MAX - n, "/f");
+	write_file(out, 10, 1);
+}
+
+/* Removes what make_chain made, bottom up, without fop's recursion. */
+static void unmake_chain(char *path) {
+	CHECK(unlink(path) == 0);
+	for (char *s; (s = strrchr(path, '/')) && strcmp(path, work);) {
+		*s = '\0';
+		if (strcmp(path, work))
+			CHECK(rmdir(path) == 0);
+	}
+}
+
+static int start_and_finish(int kind, const char *src, const char *dst) {
+	struct fop_scan scan = {.files = 1, .dirs = 1};
+	int err;
+	fop *op = fop_start(kind, src, dst, &scan, 0, &err);
+	return op ? fop_finish(op) : err;
+}
+
+/* A crafted card's deep tree stops at FOP_DEPTH_MAX folders instead of overflowing a stack. */
+static void test_depth(void) {
+	char path[FOP_PATH_MAX];
+	struct fop_scan s;
+	struct fop_progress p;
+
+	make_chain("deep-ok", FOP_DEPTH_MAX, path);
+	CHECK(fop_scan(at("deep-ok"), &s) == 0 && s.files == 1 && s.dirs == FOP_DEPTH_MAX + 1);
+	CHECK(run(FOP_COPY, at("deep-ok"), at("deep-ok-copy"), &p) == 0);
+	CHECK(run(FOP_DELETE, at("deep-ok-copy"), NULL, &p) == 0);
+	CHECK(!exists(at("deep-ok-copy")));
+	unmake_chain(path);
+
+	make_chain("deep", 40, path);
+	CHECK(fop_scan(at("deep"), &s) == -ELOOP);
+	CHECK(start_and_finish(FOP_COPY, at("deep"), at("deep-copy")) == -ELOOP);
+	CHECK(!exists(at("deep-copy")));
+	CHECK(start_and_finish(FOP_DELETE, at("deep"), NULL) == -ELOOP);
+	CHECK(fop_remove_tree(at("deep")) == -ELOOP);
+	CHECK(exists(path));
+	unmake_chain(path);
+	CHECK(!exists(at("deep")));
+}
+
 int main(int argc, char **argv) {
 	if (argc < 2) {
 		fprintf(stderr, "usage: test_fop WORKDIR\n");
@@ -349,6 +402,7 @@ int main(int argc, char **argv) {
 	cancel_removal(NULL);
 	test_cancel();
 	test_failure_cleanup();
+	test_depth();
 	CHECK(fop_remove_tree(at("src")) == 0);
 	printf("test_fop: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;
