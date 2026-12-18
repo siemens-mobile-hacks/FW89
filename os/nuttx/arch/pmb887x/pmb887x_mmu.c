@@ -15,6 +15,7 @@
 
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
 #include <board.h>
+#include <hal/board.h>
 #endif
 
 #include "arm.h"
@@ -122,6 +123,13 @@ void pmb887x_mmu_init(void) {
 		const struct pmb887x_map extra = {CONFIG_RAM_START + CONFIG_RAM_SIZE,
 		        fw89_board()->ram_size - CONFIG_RAM_SIZE, PMB887X_RAM_CACHED};
 		map_region(&extra, &used);
+	}
+	/* A second flash die on CS2 (the SK65's) follows the first: stock FFS sectors, uncached. */
+	const struct hal_board_facts *facts = hal_board_facts();
+	if (facts->probed && facts->die[0].size_log2 == 25 && facts->die[1].size_log2) {
+		const struct pmb887x_map die2 = {0xa2000000, 1u << facts->die[1].size_log2,
+		        PMB887X_RAM_UNCACHED};
+		map_region(&die2, &used);
 	}
 #endif
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)

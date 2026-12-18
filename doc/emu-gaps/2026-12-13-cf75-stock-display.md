@@ -4,7 +4,8 @@
 - Emulator: /workspace/pmb887x-emu 1c52d6433a, build-fresh/pmb887x-emu,
   QEMU 8d09f959fd, BSP e0a5937
 - Found by: SGOLD P0, 2026-12-13
-- Status: open, cause unconfirmed
+- Status: no longer reproduces on pmb887x-emu 2f6ddc8e2e (2026-12-17): the CF75 stock and FW89 both draw
+  128 × 160 frames ([2026-12-17-sgold-130x130-frames-skewed.md](2026-12-17-sgold-130x130-frames-skewed.md))
 
 ## What happens
 

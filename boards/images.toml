@@ -5,8 +5,10 @@
 # build --board B` builds the image that holds B. Install packages (flash, kit, card boot) stay
 # per phone.
 
-# The phones' numbers in the descriptors (enum fw89_phone, from 1): append only.
-phones = ["el71", "s75", "s68", "s66", "s65", "cx65", "cx70", "m65", "c75", "me75", "cx75", "m75", "sk65", "e71"]
+# The phones' numbers in the descriptors (enum fw89_phone, from 1): append only. "sgold" is an
+# SGOLD phone that matches no board (hal/src/boot/sgold.c).
+phones = ["el71", "s75", "s68", "s66", "s65", "cx65", "cx70", "m65", "c75", "me75", "cx75", "m75", "sk65", "e71",
+          "c65", "c72", "cf75", "sl65", "sp65", "c6v", "sgold"]
 
 # id: the image header's board field (8 bytes; tools/fw89img/README.md). An image of one board
 # uses the board's name and carries its flash map; an image of several carries none.

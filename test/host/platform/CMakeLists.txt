@@ -60,9 +60,10 @@ foreach(board el71 s75)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
-	# hal/pmic and the charger on simulated PMIC registers (doc/hw/charging.md).
+	# hal/pmic and the charger on simulated PMIC registers and a hand-stepped charge tick
+	# (doc/hw/charging.md).
 	set(name test_charger_${board})
-	add_executable(${name} test_charger.c "${FW89_ROOT}/hal/src/pmic/pmic.c"
+	add_executable(${name} test_charger.c fake_charge_tick.c "${FW89_ROOT}/hal/src/pmic/pmic.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_type.c"
 		"${FW89_ROOT}/platform/power/charger.c" "${FW89_ROOT}/platform/power/charger_eval.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -130,6 +131,18 @@ foreach(board el71 s75)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${name} COMMAND ${name})
+
+	# platform/sd on the S66 host (hal/src/mmci/s1d13716_mmc.c) and a fake S1D13716 with a card.
+	set(name test_sd_s66_${board})
+	add_executable(${name} test_sd_s66.c "${FW89_ROOT}/platform/sd/sd.c"
+		"${FW89_ROOT}/platform/sd/sd_regs.c" "${FW89_ROOT}/hal/src/mmci/s1d13716_mmc.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/src/mmci")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})

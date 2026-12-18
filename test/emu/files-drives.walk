@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# The Files app's drives with the phone's own FFS mounted, run by test/emu/files_drives_test.py:
+# Phone, Memory card (none inserted), Cache and Config; Cache and Config open, and Back returns to
+# the drives. Their folders are the user's own files: no screenshots of them.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+key center
+key 0
+expect files/drives
+shot list
+key down
+key down                        # Cache
+key center
+expect files/folder
+key soft_right
+expect files/drives
+key down                        # Config
+key center
+expect files/folder
+key soft_right
+expect files/drives

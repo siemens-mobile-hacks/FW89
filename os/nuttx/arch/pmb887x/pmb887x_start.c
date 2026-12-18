@@ -15,6 +15,10 @@
 #include <board.h>
 #include <hal/board.h>
 #include <hal/boot.h>
+#include <hal/clock.h>
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#include <hal/sgold.h>
+#endif
 #include <hal/usart.h>
 #include <platform/imei.h>
 #if defined(CONFIG_FS_SIEFFS) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
@@ -111,6 +115,27 @@ uint32_t pmb887x_console_baud(void) {
 	return baud ? baud : CONFIG_UART0_BAUD;
 }
 
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+/* "cpu: <MHz> MHz measured (<MHz> configured), line fill flash <ns> ns, sdram <ns> ns": the
+ * banner's cpu= is decoded from the CGU; this line is timed by the STM (doc/hw/sgold-startup.md). */
+static void measured_speed(void) {
+	struct hal_clock_measured m;
+
+	hal_clock_measure((uintptr_t)_fw89_header, g_idle_topstack, 64 * 1024, &m);
+	pmb887x_lowputs("cpu: ");
+	put_u32(m.cpu_khz / 1000, 10, 1);
+	pmb887x_lowputs(".");
+	put_u32(m.cpu_khz % 1000 / 100, 10, 1);
+	pmb887x_lowputs(" MHz measured (");
+	put_u32(hal_clock_cpu_hz() / 1000000, 10, 1);
+	pmb887x_lowputs(" configured), line fill flash ");
+	put_u32(m.flash_line_ns, 10, 1);
+	pmb887x_lowputs(" ns, sdram ");
+	put_u32(m.sdram_line_ns, 10, 1);
+	pmb887x_lowputs(" ns\n");
+}
+#endif
+
 /*
  * "FW89 <git id> board=<b> hwid=<n> cpu=<MHz> os=nuttx": test/emu/nuttx_nsh.py matches it. RAM-boot
  * images add " ram-boot (FFS read-write)": they write the phone's FFS (fw89_data.c,
@@ -151,6 +176,15 @@ static void banner(uint32_t boot_flags) {
 	pmb887x_lowputs(" image=" FW89_IMAGE_ID ", ");
 	pmb887x_lowputs(facts);
 	pmb887x_lowputs("\n");
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+	char generic[200];
+	if (hal_sgold_generic_text(generic, sizeof(generic))) {
+		pmb887x_lowputs("board: ");
+		pmb887x_lowputs(generic);
+		pmb887x_lowputs("\n");
+	}
+	measured_speed();
+#endif
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	static const char *const layouts[] = {
 	        [HAL_FLASH_ONE_64] = "cs0 64 MiB",

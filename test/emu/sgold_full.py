@@ -41,14 +41,16 @@ SCREENS = {
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
 RAM_SCREENS = {
-    'files': '0bb1d687576a19fda089ff3a86745b938385ed18a05901d04c9f42b009e767e6',
+    'files': 'ffdf8bd33a99bafebd7b036bf6b747ea933e5851f531a6f14a28519bb066e7f0',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
     'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
-    'menu': '698e61d0a08c91ed05fb82b035a42ef21d0e47b070cf92f899dfcf7eb5ab77b1',
-    'settings': 'f29f6613b83ca38b6be1593a7fcce1147bc88c7539cf74450606917cc37b2d45',
+    'menu': '43b2ed22a2bfe8d66f034f8cdac2f59801fec86359bbab1f6cfd1e262a25e7d7',
+    'settings': 'e6c5d4ed2cb0ea67a1512db29176fc33a7f4f0bdd0e895bef68710e13955fa53',
 }
+# The RAM image's launcher slots (ui/appmgr/appmgr.c menu_key): 7 Java, 8 Music, 0 Files, # Settings.
+RAM_KEYS = {'music': '8', 'files': '0', 'java': '7', 'settings': 'kp_divide'}
 # Skip the clock, date and the blinking terminal cursor.
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110)}
 
@@ -100,7 +102,17 @@ def exercise(name, flash, ram=None):
     path = con.log.parent
 
     screens = {**SCREENS, **RAM_SCREENS} if ram else SCREENS
-    regions = {**REGIONS, 'settings': (0, 16, 132, 102), 'power': (0, 120, 132, 176)} if ram else REGIONS
+    # The RAM Settings region ends above the Date and time row's clock.
+    regions = {**REGIONS, 'settings': (0, 16, 132, 84), 'power': (0, 120, 132, 176)} if ram else REGIONS
+
+    def powered_off():
+        # The PMIC cuts the power on the request, before the line after it leaves the UART.
+        wait(con, 'power: off')
+        deadline = time.monotonic() + 10
+        while not re.search(r'\(PMIC_POWER\): .*POWEROFF', (path / 'trace.log').read_text(errors='replace')):
+            require(time.monotonic() < deadline, 'no PMIC power-off request')
+            time.sleep(.2)
+        require('switch-off request failed' not in con.text(), 'PMIC switch-off request failed')
 
     def screen(label):
         out = path / (label + '.png')
@@ -180,7 +192,12 @@ def exercise(name, flash, ram=None):
                        'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
             require(marker in log, f'missing {marker}')
-        require(re.search(r'rtc: 32 kHz clock (started|running)', log), 'RTC 32 kHz clock not started')
+        # The emulator seeds a running, valid counter at its first start (doc/hw/rtc.md fact 12).
+        require(re.search(r'rtc: 32 kHz clock (started|running), time ok', log),
+                'RTC not started or its time not read')
+        # The emulated S1D13716 has no card controller: its identity reads 0, so no card.
+        require('s66 card: bridge register 0000 = 0000' in log and 'storaged: no card' in log,
+                'expected the S66 card driver to stop at the bridge identity')
         mounts = re.findall(r'(\d+) records, 0 repaired\s+'
                             r'sieffs: (\S+) object check, 0 mended\s+'
                             r'sgold: (/\S+) mounted', log)
@@ -191,10 +208,9 @@ def exercise(name, flash, ram=None):
         if ram:
             press('kp_enter')
             screen('menu')
-            press('down', 3)
-            press('kp_enter')
+            press('kp_divide')  # # opens the grid's last slot, Settings
             screen('settings')
-            press('down', 3)
+            press('down', 4)  # Processor
             press('kp_enter')
             press('up')
             press('kp_enter')
@@ -209,13 +225,15 @@ def exercise(name, flash, ram=None):
         for i, app in enumerate(apps):
             print(f'app {app}', flush=True)
             press('kp_enter')
-            if i:
-                press('down')
+            if ram:
+                # The 3x4 grid opens each app on its keypad key; it keeps the last focus.
+                press(RAM_KEYS[app])
             else:
-                if ram:
-                    press('up', 3)
-                screen('menu')
-            press('kp_enter')
+                if i:
+                    press('down')
+                else:
+                    screen('menu')
+                press('kp_enter')
             screen('fast' if ram and app == 'settings' else app)
             if ram and app == 'settings':
                 for direction in ('down', 'down', 'down', 'up', 'up'):
@@ -246,11 +264,11 @@ def exercise(name, flash, ram=None):
             press('f4', ms=1050)
             screen('power')
             press('kp_enter')
-            wait(con, 'power: S66 power-off requested')
+            powered_off()
             require('ui: sync' in con.text(), 'missing RAM shutdown sync')
         else:
             press('kp_enter')
-            wait(con, 'power: S66 power-off requested')
+            powered_off()
             require('powerd: sync' in con.text(), 'missing sync')
     finally:
         run(*EMU, 'stop', name)

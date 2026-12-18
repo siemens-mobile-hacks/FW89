@@ -75,11 +75,38 @@ static void check_map(bool pooled) {
 	assert(!hal_cfi_writable(UINT32_MAX, 2));
 }
 
+/* A layout B map whose runs (wrongly) reach into every kept region: only the volumes' own
+ * sectors outside BCORE, EELITE, EEFULL and FW89's windows are writable. */
+static void check_layout_b(void) {
+	static const uint32_t runs[][2] = {
+	        {BASE, BASE + 0x80000}, {BASE + 0x1200000, BASE + 0x2000000}, {BASE + 0x2020000, BASE + 0x4000000}};
+	hal_cfi_sgold_volumes(runs, 3);
+	unsigned count = 0;
+	for (uint32_t off = 0; off < 0x4000000; off += BLOCK) {
+		bool allowed = (off >= 0x40000 && off < 0x80000) || (off >= 0x1200000 && off < 0x1fc0000) ||
+		               off >= 0x2020000;
+		assert(hal_cfi_writable(BASE + off, BLOCK) == allowed);
+		count += allowed;
+	}
+	assert(count == 2 + 110 + 255);
+	assert(!hal_cfi_writable(BASE + 0x1fa0000, 0x40000));
+	assert(!hal_cfi_writable(BASE + 0x2000000, 0x40000));
+}
+
 int main(void) {
 	const struct hal_cfi_chip chip = {
 	        .base = BASE, .size = 0x2000000, .cmdset = HAL_CFI_CMDSET_INTEL_EXT,
 	        .buffer_size = 64, .nregions = 2, .region = {{0, 255, BLOCK}, {0x1fe0000, 4, 0x8000}}
 	};
+	for (uint32_t off = 0; off < 0x4000000; off += BLOCK)
+		assert(!hal_cfi_writable(BASE + off, BLOCK));
+	hal_cfi_s66_pool(true);
+	for (uint32_t off = 0; off < 0x2000000; off += BLOCK)
+		assert(!hal_cfi_writable(BASE + off, BLOCK));
+	hal_cfi_s66_pool(false);
+	check_layout_b();
+	hal_cfi_sgold_volumes(NULL, 0);
+	hal_cfi_sgold_layout_a(true);
 	check_map(false);
 	hal_cfi_s66_pool(true);
 	check_map(true);
@@ -95,6 +122,6 @@ int main(void) {
 	ready = true;
 	assert(!hal_cfi_poll(&chip, BASE + 0x260000));
 	assert(!hal_cfi_busy() && read_array == 1);
-	puts("PASS S66 stock and pooled NOR guards, protected ranges and timeout");
+	puts("PASS S66 stock and pooled NOR guards, layout B volumes, protected ranges and timeout");
 	return 0;
 }

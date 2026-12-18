@@ -15,9 +15,9 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
      and the start reason "key" (the emulator holds END at power-on).
      The boot screen (T6.4) is up from right after powerd's start ("ui: shown home+boot" before
      "fw89_main: dsp") until the start is done (the idle screen after "fw89_main: mediad").
-  2. After a system reset: CLOCK_REALTIME is the RTC's counter again and FW89 never wrote the
-     counter at start (it keeps the time; the emulator itself reseeds the counter at reset,
-     doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off during playback
+  2. After a system reset: CLOCK_REALTIME is the RTC's counter again, still the time set before
+     the reset (the emulator keeps the RTC's registers across resets since pmb887x-emu
+     2f6ddc8e2e), and FW89 never wrote the counter at start. Then the UI's switch-off during playback
      (a generated test track playing): END on the idle screen opens its menu and the centre key
      chooses Switch off (doc/ui/README.md, "power-menu"), the shutdown screen's steps "Stopping audio" (the UI stops audiod) and "Saving files", the UI's request
      to powerd, "powerd: sync" and "power: off" on the console, no assertion, on the EL71 the
@@ -461,10 +461,14 @@ def main():
         if phone.command(f'time set {target}', rb'time: set \d+ 0\r?\n') is None:
             failures.append('time set: failed')
         check_time(phone, target, 'set', failures, 3)
+        set_at = time.time()
         since = reset(phone, failures, 'reset')
         if since is None:
             raise StopIteration
-        check_time(phone, int(time.time()), 'after reset', failures)
+        # The RTC counts the guest's virtual time, slower than the host's: up to the host's
+        # elapsed time from the set time, far from the host's own clock (30 days earlier).
+        elapsed = int(time.time() - set_at)
+        check_time(phone, target + elapsed // 2, 'after reset', failures, elapsed // 2 + 10)
         cnt = [t for start in phone.trace() for t, ch, op, addr, _ in start
                if ch == 'RTC' and op == 'WRITE' and addr == RTC_CNT]
         print(f'rtc: {len(cnt)} writes of CNT in two starts', flush=True)
