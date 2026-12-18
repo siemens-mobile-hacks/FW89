@@ -8,7 +8,9 @@ enum fw89_storage_state {
 	FW89_STORAGE_POOLED,
 	FW89_STORAGE_MISSING,
 	FW89_STORAGE_DAMAGED,
-	FW89_STORAGE_IO
+	FW89_STORAGE_IO,
+	/* No stock volume FW89 may use: /data, /cache and /config in RAM, the UI starts. */
+	FW89_STORAGE_RAM
 };
 
 enum fw89_storage_state fw89_storage_state(void);

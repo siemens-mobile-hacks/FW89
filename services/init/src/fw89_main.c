@@ -202,7 +202,7 @@ int fw89_main(int argc, char *argv[]) {
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
 	/* No clients of internal storage while the setup screen owns the device. */
 	enum fw89_storage_state state = fw89_storage_state();
-	if (state != FW89_STORAGE_STOCK && state != FW89_STORAGE_POOLED) {
+	if (state != FW89_STORAGE_STOCK && state != FW89_STORAGE_POOLED && state != FW89_STORAGE_RAM) {
 		printf("fw89_main: storage setup %d\n", state);
 		printf("fw89_main: powerd %d\n", powerd_start());
 		printf("fw89_main: setup UI %d\n", ui_start());

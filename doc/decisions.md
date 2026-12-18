@@ -3687,3 +3687,18 @@ command as answered.
   bit in the following CMD1s, its capacity from EXT_CSD and block addressing; an SDHC card is
   found by CCS. The stock knows byte addressing only;
 - /card stays read-only until the write path has run on a phone.
+
+## D110. An SGOLD stock FFS FW89 may not use: RAM file systems, the UI starts
+
+*2026-12-17, owner, for the two user-extended CX65 dumps ([hw/sgold-ffs.md](hw/sgold-ffs.md) facts
+8–10); implemented the same day, emulator-tested (sgold-noffs).*
+
+tools/sgold/full.py keeps refusing a stock whose volumes reach into FW89's image windows; only
+the owner runs it. A phone flashed with such an image anyway must still boot.
+
+**Decision:**
+- the storage mounts a sector map only when the stock's own partition table lists exactly its
+  blocks, none in FW89's windows; otherwise (or without any matching map) nothing of the flash is
+  mounted or written, the NOR guard stays closed and the reason is logged;
+- /data, /cache and /config are then tmpfs, like /tmp, and the UI starts normally
+  (`FW89_STORAGE_RAM`): no setup screen, no format offer, nothing persists.
