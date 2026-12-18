@@ -105,25 +105,21 @@ void files_card_changed(struct files *f) {
 
 /* --- Drives --------------------------------------------------------------------------------- */
 
-/* The stock volume is a source only. Keep the destination picker unchanged. */
-static int drive_at(unsigned row) {
-#ifdef FW89_DIR_STOCK
-	if (row == 1)
-		return DRIVE_STOCK;
-#endif
-	return (int)row;
-}
+/* The drives as the list shows them, from its last build. */
+static int shown[DRIVE_COUNT];
+static unsigned nshown;
 
 static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[48];
 	uint64_t avail, total;
 	struct fw89_status st;
-	r->icon = i == DRIVE_CARD ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
-	int drive = drive_at(i);
+	int drive = shown[i];
+	r->icon = drive == DRIVE_CARD     ? FW89_ICON_SIM_CARD
+	          : drive == DRIVE_CONFIG ? FW89_ICON_GEAR_SIX
+	                                  : FW89_ICON_DEVICE_MOBILE;
 	r->label = files_drive_name(drive);
-	if (drive == DRIVE_STOCK) {
-		r->icon = FW89_ICON_DEVICE_MOBILE;
+	if (files_drive_readonly(drive)) {
 		r->sub = fw89_tr("files.read_only");
 		return;
 	}
@@ -131,14 +127,14 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->sub = fw89_tr("files.temporary");
 		return;
 	}
-	if (files_space((int)i, &avail, &total, NULL)) {
+	if (files_space(drive, &avail, &total, NULL)) {
 		files_free_text(sub, sizeof(sub), avail);
 		r->sub = sub;
 		r->usage = (int16_t)((total - avail) * 1000 / total);
 		return;
 	}
 	fw89_status_get(&st);
-	if (i == DRIVE_CARD) {
+	if (drive == DRIVE_CARD) {
 		r->sub = fw89_tr(st.card == FW89_CARD_FAILED ? "files.card_failed" : "files.not_inserted");
 		r->flags |= FW89_ROW_DIM;
 	}
@@ -147,16 +143,22 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void drives_build(fw89_screen *s) {
 	files_front(s);
 	fw89_title(s, fw89_tr("files.name"));
-	bool second = drive_at(1) == DRIVE_STOCK ? files_drive_ready(DRIVE_STOCK) : fw89_has_card_slot();
-	fw89_list(s, second ? 2 : 1, FW89_ROW_DOUBLE, drives_row, 0);
+	nshown = files_drives(shown);
+	fw89_list(s, nshown, FW89_ROW_DOUBLE, drives_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void drives_activate(fw89_screen *s, unsigned row) {
 	struct fw89_status st;
-	int drive = drive_at(row);
+	if (row >= nshown)
+		return;
+	int drive = shown[row];
 	if (files_drive_ready(drive)) {
 		files_push_folder(fw89_screen_app(s), files_drive_root(drive));
+		return;
+	}
+	if (drive != DRIVE_CARD) {
+		fw89_screen_rebuild(s);
 		return;
 	}
 	fw89_status_get(&st);
@@ -235,7 +237,8 @@ static void folder_build(fw89_screen *s) {
 	if (!d->n) {
 		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.folder_empty"),
 		        fw89_tr("files.folder_empty_hint"));
-		const char *options = files_drive_of(d->path) == DRIVE_STOCK ? NULL : fw89_tr("ui.options");
+		const char *options =
+		        files_drive_readonly(files_drive_of(d->path)) ? NULL : fw89_tr("ui.options");
 		fw89_softkeys(s, options, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
