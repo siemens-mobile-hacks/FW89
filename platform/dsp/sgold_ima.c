@@ -233,3 +233,7 @@ int sgold_ima_write(const uint16_t packet[96]) {
 	hal_irq_restore(state);
 	return 0;
 }
+
+int sgold_key_click(void) {
+	return hal_sgold_key_click() ? 0 : -EIO;
+}

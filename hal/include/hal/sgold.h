@@ -54,3 +54,6 @@ bool hal_sk65_ru(void);
 
 /* S66 D1094xx mono path only, doc/hw/pmic-stock-writes.md. */
 bool hal_s66_speaker(bool on);
+/* The stock's key click on the PMIC's click generator (S66, S65); false elsewhere or on a bus
+ * error. */
+bool hal_sgold_key_click(void);
