@@ -205,15 +205,24 @@ def sync_tree(src, dst, manifest):
     manifest.write_text('\n'.join(sorted(new)) + '\n')
 
 
-def archive(repo, dest):
-    """Unpacks the checked-out commit of a submodule into dest (NuttX writes into its tree)."""
+def archive(repo, dest, rev):
+    """Share immutable git archives. NuttX writes into each target's private extraction."""
+    cache = ROOT / 'build/nuttx-archives'
+    cache.mkdir(parents=True, exist_ok=True)
+    path = cache / f'{repo.name}-{rev}.tar'
+    with path.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not path.exists():
+            tmp = path.with_suffix('.tmp')
+            try:
+                with tmp.open('wb') as output:
+                    subprocess.run(['git', '-C', repo, 'archive', '--format=tar', rev],
+                                   stdout=output, check=True)
+                tmp.replace(path)
+            finally:
+                tmp.unlink(missing_ok=True)
     dest.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.Popen(['git', '-C', str(repo), 'archive', '--format=tar', 'HEAD'],
-                            stdout=subprocess.PIPE)
-    with tarfile.open(fileobj=proc.stdout, mode='r|') as tar:
-        tar.extractall(dest, filter='tar')
-    if proc.wait() != 0:
-        raise BuildError(f'git archive of {repo} failed')
+    subprocess.run(['tar', '-xf', path, '-C', dest], check=True)
 
 
 def config_inputs(cfg):
@@ -351,11 +360,11 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
         log(f'NuttX tree {tree.relative_to(ROOT)} (fresh)')
         if tree.exists():
             shutil.rmtree(tree)
-        archive(ROOT / 'third_party/nuttx', tree / 'nuttx')
-        archive(ROOT / 'third_party/nuttx-apps', tree / 'apps')
+        archive(ROOT / 'third_party/nuttx', tree / 'nuttx', stamp['nuttx'])
+        archive(ROOT / 'third_party/nuttx-apps', tree / 'apps', stamp['nuttx-apps'])
         apply_patches(tree / 'nuttx')
         # FW89's patch 0005 makes fs/sieffs compile the driver from fs/sieffs/sieffs.
-        archive(ROOT / 'third_party/sieffs', tree / 'nuttx/fs/sieffs/sieffs')
+        archive(ROOT / 'third_party/sieffs', tree / 'nuttx/fs/sieffs/sieffs', stamp['sieffs'])
         # tools/version.sh reads "git describe"; the archive has no .git.
         version = git(ROOT / 'third_party/nuttx', 'describe', '--tags', '--match', 'nuttx-*')
         version = version.removeprefix('nuttx-')
@@ -1071,7 +1080,7 @@ def main():
         if config:
             sp.add_argument('--config', choices=CONFIGS, default='fw89',
                             help='fw89 (default) or nsh (NuttX with NSH, for bring-up)')
-        sp.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 4)
+        sp.add_argument('-j', '--jobs', type=int, default=os.getenv('FW89_BUILD_JOBS', os.cpu_count() or 4))
         sp.add_argument('-v', '--verbose', action='store_true', help='show every command\'s output')
 
     sp = sub.add_parser('build', help='build the image')

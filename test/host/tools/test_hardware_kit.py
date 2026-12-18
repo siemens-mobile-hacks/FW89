@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +12,42 @@ import kit  # noqa: E402
 
 
 class HardwareKit(unittest.TestCase):
+    def test_early_flash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'vkp').mkdir()
+            (root / 'vkp/build.py').touch()
+            image = 'sgold2-240x320'
+            folder = root / 'flasher' / image
+            folder.mkdir(parents=True)
+            old = folder / 'FW89_E71_EL71_From_0008.bin'
+            old.touch()
+            new = folder / 'FW89-1234567-dirty_E71_EL71_From_0008.bin'
+            gen = root / 'build' / (image + '-debug') / 'gen'
+            gen.mkdir(parents=True)
+            (gen.parent / f'fw89-{image}.img').write_bytes(b'debug')
+            (gen / 'fw89_embedded.h').write_text('resources_e71[] resources_el71[]')
+            board = root / 'build/e71-debug/gen'
+            board.mkdir(parents=True)
+            (board / 'flashmap.json').write_text(
+                '{"flash":{"base":0,"region":[{"kind":"fw","start":524288}]}}')
+            ready = threading.Event()
+
+            def ram(*args):
+                self.assertTrue(ready.wait(5), 'publication blocked on RAM')
+                self.assertEqual(new.read_bytes(), b'debug')
+                self.assertFalse(old.exists())
+                self.assertIn(new.name, (folder / 'SHA256SUMS').read_text())
+                return {}
+
+            argv = ['kit.py', '--kit', temp, '--board', 'el71', '--quick', '--allow-dirty', '-j', '1']
+            with patch.object(sys, 'argv', argv), patch.multiple(
+                    kit, ROOT=root, commit=lambda: '1234567-dirty', base=lambda *a, **kw: root,
+                    build_loader=lambda *a: None, build_ram=ram, build_emu=lambda *a: {},
+                    run=lambda *a: 0, say=lambda msg: ready.set() if str(new) in msg else None):
+                self.assertEqual(kit.main(), 0)
+            self.assertIn(new.name, (root / 'BUILD.txt').read_text())
+
     def plan(self, *args):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

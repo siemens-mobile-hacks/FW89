@@ -1465,18 +1465,26 @@ folder (default `../FW89-hw`). The default run updates RAM, flash and emulator f
 - **Optional memory card** (`--sdcard`) writes `sdcard/<board>/fw89.img`, the same payload, keeping the image it replaces as
   `fw89-previous.img`. Only the EL71 and S75 have the stock patch that boots it (`vkp/`).
 - **Flash** files go in `flasher/<image>/`. EL71/E71 and S75/S68 use the same debug images as the emulator. Pass `--release` for release flash installs. S66 always uses release. A shared image's install is
-  the image itself, `FW89_<PHONES>_From_0008.bin`, written at 0x80000 and nothing else: built
+  the image itself, `FW89-<revision>_<PHONES>_From_0008.bin`, written at 0x80000 and nothing else: built
   with `kit.env`'s bases, it embeds every phone's stock resources (`tools/embedded_audio.py`;
   the DSP startup stream goes into every variation, RAM payloads too, `tools/dsp_bundle.py`). The
   S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`).
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
-Up to three builds run at once. The kit builds each shared debug image once. The emulator
+Up to 16 targets build concurrently by default. Set `--jobs N`
+to change this limit. Each target gets a share of the available CPUs. Fresh trees reuse
+Git archives under `build/nuttx-archives/` keyed by submodule commit. Each target keeps
+its own writable sources and compiled NuttX export.
+
+The kit builds each shared debug image once. The emulator
 tests cover RAM boot on EL71, S75 and S68, card boot on EL71 and S75 with `--sdcard`, and
 the S66 full image. A failure is retried once alone. The kit installs passing boards and
 publishes flash files only if all selected boards passed. It updates checksums and writes
 `BUILD.txt`.
 
+- Quick and focused runs publish each completed output immediately. Shared flash filenames
+  include the short Git hash at startup and `-dirty` for local edits. Flash checksums update
+  at publication. The overall report is written at the end of a successful multi-output run.
 - `--quick` skips emulator tests. It checks the NuttX export against the source and
   configuration inputs, submodule revisions, compiler and saved output hashes. It reuses
   phoneME VMs that pass `--check-prebuilt` and shares the MIDP JAR when the Java sources,
