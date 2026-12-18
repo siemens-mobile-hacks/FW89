@@ -326,13 +326,19 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	printf("dsp-info: fir samples=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu\n",
 	        (unsigned long)fir.samples, (unsigned long)fir.fallback, (unsigned long)fir.errors,
 	        (unsigned long)fir.slices, (unsigned long long)fir.busy_us);
-	struct dsp_mp3_stats ms;
+	struct dsp_synth_stats ms;
 	dsp_mp3_get_stats(&ms, false);
 	printf("dsp-info: mp3 granules=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu "
 	       "readback=%lu direct=%lu retries=%lu\n",
 	        (unsigned long)ms.granules, (unsigned long)ms.fallback, (unsigned long)ms.errors,
 	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us, (unsigned long)ms.readback,
 	        (unsigned long)ms.direct, (unsigned long)ms.retries);
+	dsp_aac_get_stats(&ms, false);
+	printf("dsp-info: aac frames=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu "
+	       "readback=%lu direct=%lu retries=%lu max_us=%lu\n",
+	        (unsigned long)ms.granules, (unsigned long)ms.fallback, (unsigned long)ms.errors,
+	        (unsigned long)ms.slices, (unsigned long long)ms.busy_us, (unsigned long)ms.readback,
+	        (unsigned long)ms.direct, (unsigned long)ms.retries, (unsigned long)ms.max_slice_us);
 	struct dsp_flac_stats fs;
 	dsp_flac_get_stats(&fs, argc > 1 && !strcmp(argv[1], "flac-reset"));
 	printf("dsp-info: flac available=%d frames=%lu refused=%lu slices=%lu samples=%llu "

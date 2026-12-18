@@ -8,7 +8,8 @@
  *   decode: backend=<name> us=<wall time> dsp_frames=<n> dsp_refused=<n> dsp_us=<n>
  *           dsp_run_us=<n> slices=<n> max_slice_us=<n>        (one line; the DSP manager's
  *                                                               counters for this decode)
- * For mp3-dsp, dsp_frames and dsp_refused count single-channel granules.
+ * For mp3-dsp, dsp_frames and dsp_refused count single-channel granules; for aac-dsp and m4a-dsp,
+ * frames.
  *   decode: error <DEC_ERR_* or -errno>
  * test/emu/flac_dsp_test.py reads them.
  */
@@ -127,7 +128,7 @@ static int decode_run(int argc, char *argv[], char *digest) {
 	struct dec *d = NULL;
 	struct dec_info info;
 	struct dsp_flac_stats st;
-	struct dsp_mp3_stats mp3;
+	struct dsp_synth_stats synth;
 	struct sha256 sha;
 	struct stat sb;
 	uint64_t frames = 0;
@@ -160,7 +161,8 @@ static int decode_run(int argc, char *argv[], char *digest) {
 	}
 	dec_reader_fd(&fr, fd, (uint64_t)sb.st_size);
 	dsp_flac_get_stats(&st, true);
-	dsp_mp3_get_stats(&mp3, true);
+	dsp_mp3_get_stats(&synth, true);
+	dsp_aac_get_stats(&synth, true);
 	uint64_t t0 = now_us(), last_yield = t0;
 	err = b ? dec_open_with(&d, &fr.r, path, b) : dec_open(&d, &fr.r, path);
 	if (err == DEC_OK) {
@@ -183,14 +185,19 @@ static int decode_run(int argc, char *argv[], char *digest) {
 	uint64_t us = now_us() - t0;
 	dsp_flac_get_stats(&st, false);
 	if (err == DEC_OK && n == 0) {
-		if (!strcmp(dec_backend_name(d), "mp3-dsp")) {
-			dsp_mp3_get_stats(&mp3, false);
-			st.frames = mp3.granules;
-			st.refused = mp3.fallback;
-			st.slices = mp3.slices;
-			st.busy_us = mp3.busy_us;
-			st.wait_us = mp3.wait_us;
-			st.max_slice_us = mp3.max_slice_us;
+		const char *bn = dec_backend_name(d);
+		bool aac = !strcmp(bn, "aac-dsp") || !strcmp(bn, "m4a-dsp");
+		if (aac || !strcmp(bn, "mp3-dsp")) {
+			if (aac)
+				dsp_aac_get_stats(&synth, false);
+			else
+				dsp_mp3_get_stats(&synth, false);
+			st.frames = synth.granules;
+			st.refused = synth.fallback;
+			st.slices = synth.slices;
+			st.busy_us = synth.busy_us;
+			st.wait_us = synth.wait_us;
+			st.max_slice_us = synth.max_slice_us;
 		}
 		if (!timing) {
 			sha256_hex(&sha, hex);

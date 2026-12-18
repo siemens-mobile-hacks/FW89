@@ -157,8 +157,9 @@ block copies** (D108).
   through a PDCH. Moving those ranges needs about 5,200 words outside what the packet mode, a
   traffic channel and the stock's audio write, and fact 25's free XRAM doesn't hold that.
 - **Sharing.** FLAC's DSP decoder uses D:0A00–2A5F, so it refuses frames while direct output
-  runs, and dr_flac decodes them on the ARM. AAC's overlay replaces the job program; the next MP3
-  job reloads it and restarts the synthesis state.
+  runs, and dr_flac decodes them on the ARM. AAC's jobs ([aac-dsp.md](aac-dsp.md)) use the same
+  worker with their own program and tables; the driver ([synth.c](../platform/dsp/synth.c))
+  reloads MP3's and restarts the synthesis state when the codec changes.
 - **Rejected commands.** About one transfer command in 30,000–48,000 came back with the ID
   still in word 0 and the flag already clear, in 3-minute plays (`last=32:0020` in `fw89
   dsp-info`): the DSP hadn't dispatched it yet, and our interrupt request still would. Why the
@@ -184,7 +185,7 @@ block copies** (D108).
 | --- | --- |
 | P:00C4–00C6 | the hook: a branch to the worker, then `callr` over the idle loop's `nop` |
 | P:1EB1–1FBE | the worker and direct output's copy, resident until the DSP restarts |
-| P:1A5E–1D5C | the job program, in the codec overlay shared with FLAC and AAC |
+| P:1A5E–1D5C | the job program, in the codec overlay shared with FLAC and AAC's job program |
 | D:0A00–12FF | overlap, two channels of 576 32-bit values |
 | D:1300–22FF | filter rows, two channels of 32 × 32 32-bit values (a doubled ring) |
 | D:2300–23D4 | scratch and job variables |

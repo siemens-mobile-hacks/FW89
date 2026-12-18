@@ -32,8 +32,9 @@ then `/card/fw89-test.cfg`. Reboot after changing the value.
 | Value | Decoders and filter |
 | --- | --- |
 | 0 | Disable FW89 DSP codecs and interpolation |
-| 1 or omitted | Automatic filter. ARM decoding for MP3, AAC and M4A files and feeds |
-| 2 | Request DSP codecs for files and feeds with runtime fallback. Live AAC uses pre-rotation only |
+| 1 or omitted | Automatic filter; MP3 and AAC-LC files and feeds as DSP jobs, FLAC files on the DSP |
+| 2 | As 1, and FLAC video soundtracks through flac-dsp |
+| 3 | As 1, without direct output |
 
 ## Implementation
 

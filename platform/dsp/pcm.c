@@ -39,7 +39,10 @@
 #define DIRECT_ACK    (FW89_DSP_MP3_CORE_ACK - HAL_DSP_SHARED_DSP)
 #define DIRECT_GAIN   (FW89_DSP_MP3_CORE_GAIN - HAL_DSP_SHARED_DSP)
 #define FIFO_WORDS    FW89_DSP_MP3_CORE_FIFO_WORDS
+/* The most frames one granule appends: an MP3 granule (an AAC frame plays in halves of 512), and
+ * the frames of the job's output a granule may start in. */
 #define GRANULE       576u
+#define AAC_FRAME     1024u
 
 _Static_assert(DIRECT_TAKE == DIRECT_REQ + 1 && DIRECT_ACK == DIRECT_REQ + 2 &&
                        DIRECT_GAIN == DIRECT_REQ + 3 && DIRECT_REQ >= 0x560u &&
@@ -433,7 +436,7 @@ static uint16_t q14(uint16_t gain) {
 
 static int direct_begin(unsigned int channels, uint16_t g) {
 	static const uint16_t zero[3];
-	int ret = dsp_mp3_direct_begin(channels, g);
+	int ret = dsp_synth_direct_begin(channels, g);
 	if (ret < 0)
 		return ret;
 	pcm.stats.direct_gain = g;
@@ -493,7 +496,7 @@ static int direct_prime(void) {
 	direct_issue(take);
 	pcm.stats.direct++;
 	hal_irq_restore(st);
-	int ret = dsp_mp3_direct_poke();
+	int ret = dsp_synth_direct_poke();
 	if (ret < 0)
 		return ret;
 	if ((ret = direct_wait()) < 0)
@@ -502,16 +505,17 @@ static int direct_prime(void) {
 	return 0;
 }
 
-static int direct_granule_locked(uint16_t *job, size_t words, unsigned int head,
-        unsigned int frames, unsigned *cookie) {
-	if (!pcm.running || !pcm.direct || pcm.handover || head + frames > GRANULE)
+static int direct_granule_locked(const struct dsp_direct_granule *g, unsigned *cookie) {
+	unsigned int output = g->codec == DSP_SYNTH_AAC ? AAC_FRAME : GRANULE;
+	if (!pcm.running || !pcm.direct || pcm.handover || g->frames > GRANULE ||
+	        g->head + g->frames > output)
 		return -EINVAL;
 	if (lost())
 		return -EIO;
-	unsigned int count = frames * pcm.direct_ch;
+	unsigned int count = g->frames * pcm.direct_ch;
 	int ret;
 
-	if (!job && !count)
+	if (!g->job && !count)
 		return 0;
 	audio_route_poll();
 	while (FIFO_WORDS - pcm.level < count) {
@@ -526,7 +530,8 @@ static int direct_granule_locked(uint16_t *job, size_t words, unsigned int head,
 	hal_irqstate_t st = hal_irq_save();
 	pcm.inflight = true;
 	hal_irq_restore(st);
-	ret = dsp_mp3_direct_job(job, words, head * pcm.direct_ch, count, cookie);
+	ret = dsp_synth_direct_job(g->codec, g->job, g->words, g->head * pcm.direct_ch, count,
+	        g->again, cookie);
 	st = hal_irq_save();
 	pcm.inflight = false;
 	if (!ret)
@@ -621,13 +626,12 @@ int dsp_pcm_direct_start(unsigned int channels, uint16_t gain) {
 	LOCKED(direct_start_locked(channels, gain));
 }
 
-int dsp_pcm_direct_granule(uint16_t *job, size_t words, unsigned int head, unsigned int frames,
-        unsigned *cookie) {
-	LOCKED(direct_granule_locked(job, words, head, frames, cookie));
+int dsp_pcm_direct_granule(const struct dsp_direct_granule *g, unsigned *cookie) {
+	LOCKED(direct_granule_locked(g, cookie));
 }
 
 bool dsp_pcm_direct_ready(void) {
-	return dsp_mp3_direct_ready();
+	return dsp_synth_direct_ready(DSP_SYNTHS);
 }
 
 int dsp_pcm_direct_end(void) {

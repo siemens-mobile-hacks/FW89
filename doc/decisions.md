@@ -1381,7 +1381,7 @@ The AAC and MP3 partial transforms still cost ARM time in video, so feeds leave
 them on the ARM unless selected explicitly. Files keep their DSP decoders.
 The debug key `audio.dsp_decoders = 2` also selects the transforms for feeds.
 *(Since D108 and D114 both transforms are gone: MP3 and AAC-LC run as DSP jobs in files and
-feeds alike, and `audio.dsp_decoders = 2` no longer selects anything extra.)*
+feeds alike, and `audio.dsp_decoders = 2` only adds flac-dsp for FLAC video soundtracks.)*
 
 ## D56. Parallel check.sh (T0.5)
 
@@ -3892,6 +3892,36 @@ maintainable.
   decision say.
 - No migration of files at the old places: the firmware is not public yet.
 - Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
+
+## D114. AAC-LC synthesis as DSP jobs, automatic, like MP3 (D108)
+
+*2026-12-18, requested by the owner; emulator-tested, not yet measured on hardware.*
+
+**Decision:**
+- `aac-dsp` (ADTS) and `m4a-dsp` (MP4) are Helix (codec-helix 714eff8, `AACSetDsp()`) with one
+  DSP job per frame and channel element: dequantization (values up to 255, larger ones as
+  patches) or Helix's coefficients, mid/side and intensity stereo, TNS, the IMDCT (DCT-IV as an
+  FFT), windowing (sine and KBD, every window sequence) and the overlap. Only the bitstream and
+  the Huffman decoding stay on the ARM. They are the automatic AAC-LC backends wherever the DSP
+  takes FW89 code (EL71, E71, S75, S68), for files and video soundtracks
+  ([aac-dsp.md](aac-dsp.md)).
+- HE-AAC (SBR, PS) and ADIF stay on PacketVideo (D106). FW89's earlier AAC DSP transforms (the
+  partial IMDCT commands) are deleted.
+- The job program shares the codec overlay with FLAC and MP3 and runs from MP3's worker in the
+  0801 stream's idle loop ([hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 39). One driver
+  ([platform/dsp/synth.c](../platform/dsp/synth.c)) serves both codecs: the worker, the tables'
+  owner, the state's cookie, refusals and retries.
+- Direct output with a flat EQ as for MP3, each frame as two halves of 512 frames; the second
+  half is the worker's APPEND mode, with no second job. Video feeds take the readback path, as
+  for MP3 (owner, 2026-12-18, D108).
+- The GPRS and traffic-channel behaviour, the late-reply retry, and the fallbacks are MP3's
+  (D108): a refused job is synthesized on the ARM by the C model, a frame whose readiness probe
+  fails and the 16 after it go through Helix's own synthesis.
+- The DSP's PCM is bit-exact with the C model `aac_synth.c` (Teakra, emulator), which keeps
+  within 8 LSB of Helix's PCM and at 78.5–79.0 dB against FFmpeg (Helix 86.8 dB): Q15 twiddles
+  and windows and a 16-bit overlap, where the DSP's 36-bit accumulators and its memory leave no
+  room for wider ones. The owner asked for bit-exact or bounded error; bounded error was chosen.
+- ARM load (EL71 emulator, GSM off, ARM time while playing): see the table below.
 
 ## D115. DSP hang recovery
 

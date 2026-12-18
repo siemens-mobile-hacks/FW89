@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * MP3 synthesis jobs on the DSP (doc/mp3-dsp.md). The decoder sends a granule after Huffman
- * decoding; a worker the stock idle loop calls (doc/hw/dsp-boot.md fact 26) runs it with
- * interrupts enabled and raises INT_TOMCU2; the thread sleeps meanwhile and reads the PCM back,
- * or, for direct output (pcm.c), has the worker append part of it to the DSP's FIFO.
+ * MP3 and AAC-LC synthesis jobs on the DSP (doc/mp3-dsp.md, doc/aac-dsp.md). The decoder sends a
+ * granule or a frame's channel element after Huffman decoding; a worker the stock idle loop calls
+ * (doc/hw/dsp-boot.md fact 26) runs it with interrupts enabled and raises INT_TOMCU2; the thread
+ * sleeps meanwhile and reads the PCM back, or, for direct output (pcm.c), has the worker append
+ * part of it to the DSP's FIFO. One codec's program and tables are loaded at a time.
  */
 #include <errno.h>
 #include <string.h>
@@ -12,6 +13,7 @@
 #include <hal/os.h>
 #include <platform/dsp.h>
 
+#include "dsp_aac_code.h"
 #include "dsp_fir_code.h"
 #include "dsp_internal.h"
 #include "dsp_mp3_code.h"
@@ -49,36 +51,74 @@ _Static_assert(FW89_DSP_MP3_CORE_PENDING == FW89_DSP_MP3_CORE_FROM + 2,
         "FROM, COUNT and PENDING go in one transfer");
 _Static_assert(FW89_DSP_MP3_CORE_WIN >= 0xf580 && FW89_DSP_MP3_CORE_YRAM_END <= 0xfa00,
         "tables in the checked YRAM");
+_Static_assert(FW89_DSP_AAC_SYNTH == FW89_DSP_MP3_CORE_SYNTH &&
+                       FW89_DSP_AAC_SYNTH_END <= FW89_DSP_FIR_CODE,
+        "the AAC job program fits the codec overlay");
+_Static_assert(FW89_DSP_AAC_JOB == JOB && FW89_DSP_AAC_JOB_END <= FW89_DSP_MP3_CORE_JOB_END &&
+                       FW89_DSP_AAC_MAGIC == FW89_DSP_MP3_CORE_MAGIC,
+        "the AAC job where the worker takes it");
+_Static_assert(FW89_DSP_AAC_TABLES_END <= FW89_DSP_MP3_CORE_FIFO_A &&
+                       FW89_DSP_AAC_OV0 >= 0x0a00 && FW89_DSP_AAC_VARS_END <= FW89_DSP_MP3_CORE_FROM,
+        "AAC's state, tables and scratch clear of the FIFO and the control words");
 
 /* The stock words the hook replaces: the start code's last instruction and the idle loop's
  * first nop (doc/hw/dsp-boot.md fact 26). */
 static const uint16_t stock_idle[3] = {0xd4bc, 0xde92, 0x0000};
 
+struct codec {
+	const char *name;
+	enum dsp_overlay overlay;
+	const struct fw89_dsp_record *program, *tables;
+	unsigned programs, n_tables;
+	unsigned job_words; /* the job area it takes, PCM included */
+	bool failed;
+	struct dsp_synth_stats stats;
+};
+
+static struct codec codecs[] = {
+	[DSP_SYNTH_MP3] = {"MP3", DSP_OVERLAY_MP3, fw89_dsp_mp3_synth_records,
+	        fw89_dsp_mp3_tables_records, FW89_DSP_MP3_SYNTH_RECORDS, FW89_DSP_MP3_TABLES_RECORDS,
+	        FW89_DSP_MP3_CORE_JOB_END - JOB},
+	[DSP_SYNTH_AAC] = {"AAC", DSP_OVERLAY_AAC, fw89_dsp_aac_synth_records,
+	        fw89_dsp_aac_tables_records, FW89_DSP_AAC_SYNTH_RECORDS, FW89_DSP_AAC_TABLES_RECORDS,
+	        FW89_DSP_AAC_JOB_END - JOB},
+};
+
+#define NO_TABLES DSP_SYNTHS
+
 static struct {
 	bool loaded; /* worker and hook since the last boot */
-	bool tables;
-	bool state; /* the DSP holds owner's overlap and filter rows */
-	bool failed;
+	enum dsp_synth tables; /* whose tables the DSP holds, NO_TABLES */
+	bool state; /* the DSP holds owner's overlap (and MP3's filter rows) */
 	uint32_t epoch;
 	unsigned owner;
 	unsigned serial;
-	struct dsp_mp3_stats stats;
-} mp3;
+} jobs = {.tables = NO_TABLES};
 
-bool dsp_mp3_available(void) {
-	return dsp_codecs_ready() && (!mp3.failed || dsp_codecs_stale());
+/* The codec of the job going on, whose stats count the commands. Codec lock. */
+static struct codec *cur = &codecs[DSP_SYNTH_MP3];
+
+bool dsp_synth_available(enum dsp_synth c) {
+	return dsp_codecs_ready() && (!codecs[c].failed || dsp_codecs_stale());
 }
 
-/* Under the codec lock, or with the power lock and no users at a DSP boot. */
-void dsp_mp3_invalidate(bool reset) {
-	mp3.state = false;
-	if (reset)
-		mp3.loaded = mp3.tables = mp3.failed = false;
+/* Under the codec lock, or with the power lock and no users at a DSP boot. FLAC's XRAM holds
+ * AAC's tables (doc/hw/dsp-memory-map.md fact 39). */
+void dsp_synth_invalidate(bool reset) {
+	jobs.state = false;
+	if (jobs.tables == DSP_SYNTH_AAC)
+		jobs.tables = NO_TABLES;
+	if (reset) {
+		jobs.loaded = false;
+		jobs.tables = NO_TABLES;
+		for (unsigned i = 0; i < DSP_SYNTHS; i++)
+			codecs[i].failed = false;
+	}
 }
 
 static bool available(void) {
 	bool claimed;
-	return dsp_xram_epoch(&claimed) == mp3.epoch && !claimed;
+	return dsp_xram_epoch(&claimed) == jobs.epoch && !claimed;
 }
 
 /* A command rejected (-EIO, doc/mp3-dsp.md "Rejected commands") is sent again; a write only if the
@@ -89,7 +129,7 @@ static int command(uint16_t id, const uint16_t *params, uint16_t at, const uint1
 	int ret = dsp_pipe_command(DSP_PIPE_CONFIG, id, params, 3, NULL, 0, NULL);
 
 	for (unsigned tries = 0; tries < 2 && ret == -EIO; tries++) {
-		mp3.stats.retries++;
+		cur->stats.retries++;
 		if (words) {
 			const uint16_t back[] = {at, SHARED, chunk};
 			if (dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_READ_DSP, back, 3, NULL, 0, NULL) == 0) {
@@ -123,7 +163,7 @@ static int transfer(uint16_t id, uint16_t address, uint16_t *words, unsigned n) 
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
-		mp3.stats.slices++;
+		cur->stats.slices++;
 		done += chunk;
 	}
 	return 0;
@@ -159,38 +199,44 @@ static int install(void) {
 	return ret;
 }
 
-static int prepare(uint32_t epoch) {
-	if (mp3.epoch != epoch) {
+/* The worker and hook, then the codec's program and tables. */
+static int prepare(uint32_t epoch, const struct codec *c) {
+	if (jobs.epoch != epoch) {
 		/* A traffic channel may have written the state (doc/hw/dsp-memory-map.md fact 26). */
-		mp3.tables = mp3.state = false;
-		mp3.epoch = epoch;
+		jobs.tables = NO_TABLES;
+		jobs.state = false;
+		jobs.epoch = epoch;
 	}
-	if (!mp3.loaded) {
+	if (!jobs.loaded) {
 		int ret = install();
 		if (ret < 0)
 			return ret;
-		mp3.loaded = true;
+		jobs.loaded = true;
 	}
-	if (!dsp_overlay_resident(DSP_OVERLAY_MP3)) {
+	if (!c)
+		return 0;
+	if (!dsp_overlay_resident(c->overlay)) {
 		dsp_overlay_replace(DSP_OVERLAY_NONE);
-		mp3.state = false;
-		for (unsigned i = 0; i < FW89_DSP_MP3_SYNTH_RECORDS; i++) {
-			const struct fw89_dsp_record *r = &fw89_dsp_mp3_synth_records[i];
+		jobs.state = false;
+		for (unsigned i = 0; i < c->programs; i++) {
+			const struct fw89_dsp_record *r = &c->program[i];
 			int ret = dsp_write_prog(r->address, r->data, r->words);
 			if (ret < 0)
 				return ret;
 		}
-		dsp_overlay_replace(DSP_OVERLAY_MP3);
+		dsp_overlay_replace(c->overlay);
 	}
-	if (!mp3.tables) {
-		mp3.state = false;
-		for (unsigned i = 0; i < FW89_DSP_MP3_TABLES_RECORDS; i++) {
-			const struct fw89_dsp_record *r = &fw89_dsp_mp3_tables_records[i];
+	enum dsp_synth id = (enum dsp_synth)(c - codecs);
+	if (jobs.tables != id) {
+		jobs.state = false;
+		jobs.tables = NO_TABLES;
+		for (unsigned i = 0; i < c->n_tables; i++) {
+			const struct fw89_dsp_record *r = &c->tables[i];
 			int ret = transfer(DSP_CMD_WRITE_DSP, r->address, (uint16_t *)r->data, r->words);
 			if (ret < 0)
 				return ret;
 		}
-		mp3.tables = true;
+		jobs.tables = id;
 	}
 	return 0;
 }
@@ -205,7 +251,7 @@ static int arm(const uint16_t *control) {
 
 	for (unsigned tries = 0; tries < 3 && ret == -EIO; tries++) {
 		if (tries) {
-			mp3.stats.retries++;
+			cur->stats.retries++;
 			ret = transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);
 			if (ret < 0 && ret != -EIO)
 				return ret;
@@ -223,16 +269,18 @@ static int arm(const uint16_t *control) {
 		dsp_staging_leave();
 	}
 	if (!ret)
-		mp3.stats.slices++;
+		cur->stats.slices++;
 	return ret;
 }
 
-/* job NULL: count zeros, without a job. pcm NULL: the PCM stays on the DSP. */
-static int run(uint16_t *job, size_t words, uint16_t from, uint16_t count, int16_t *pcm,
-        size_t samples) {
-	uint16_t control[3] = {from, count, job ? FW89_DSP_MP3_CORE_MAGIC : FW89_DSP_MP3_CORE_SILENCE};
+/* mode MAGIC: runs the job; SILENCE: count zeros; APPEND: count words of the last job's PCM from
+ * from. pcm NULL: the PCM stays on the DSP. */
+static int run(uint16_t mode, uint16_t *job, size_t words, uint16_t from, uint16_t count,
+        int16_t *pcm, size_t samples) {
+	uint16_t control[3] = {from, count, mode};
 	uint16_t pending;
-	int ret = job ? transfer(DSP_CMD_WRITE_DSP, JOB, job, (unsigned)words) : 0;
+	int ret = mode == FW89_DSP_MP3_CORE_MAGIC ? transfer(DSP_CMD_WRITE_DSP, JOB, job, (unsigned)words)
+	                                          : 0;
 	if (ret < 0)
 		return ret;
 	while (hal_sem_timedwait(&dsp_codec_done, 0))
@@ -244,9 +292,9 @@ static int run(uint16_t *job, size_t words, uint16_t from, uint16_t count, int16
 	bool done = hal_sem_timedwait(&dsp_codec_done, JOB_TIMEOUT_MS);
 	ret = transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);
 	uint32_t us = (uint32_t)(hal_time_us() - start);
-	mp3.stats.wait_us += us;
-	if (us > mp3.stats.max_slice_us)
-		mp3.stats.max_slice_us = us;
+	cur->stats.wait_us += us;
+	if (us > cur->stats.max_slice_us)
+		cur->stats.max_slice_us = us;
 	if (ret < 0)
 		return ret;
 	if (!done || pending) {
@@ -257,89 +305,112 @@ static int run(uint16_t *job, size_t words, uint16_t from, uint16_t count, int16
 	}
 	if (!pcm)
 		return 0;
-	mp3.stats.readback++;
+	cur->stats.readback++;
 	return transfer(DSP_CMD_READ_DSP, JOB, (uint16_t *)pcm, (unsigned)samples);
 }
 
-static int granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned from,
-        unsigned count, unsigned *cookie) {
-	if (!dsp_mp3_available() || words > FW89_DSP_MP3_CORE_JOB_END - JOB ||
-	        samples > FW89_DSP_MP3_CORE_JOB_END - JOB || from + count > FW89_DSP_MP3_CORE_JOB_END - JOB)
+/* A job of codec c (MAGIC), or for direct output count zeros (SILENCE) or words of the last
+ * job's PCM (APPEND). */
+static int job_locked(enum dsp_synth c, uint16_t mode, uint16_t *job, size_t words, int16_t *pcm,
+        size_t samples, unsigned from, unsigned count, unsigned *cookie) {
+	struct codec *codec = &codecs[c];
+	bool magic = mode == FW89_DSP_MP3_CORE_MAGIC;
+
+	if (!dsp_synth_available(c) || words > codec->job_words || samples > codec->job_words ||
+	        from + count > codec->job_words)
 		return -ENOTSUP;
-	hal_mutex_lock(&dsp_codec_lock);
+	cur = codec;
 	uint64_t start = hal_time_us();
 	bool claimed;
 	uint32_t epoch = dsp_xram_epoch(&claimed);
 	int ret = claimed ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
 		dsp_codecs_sync();
-		ret = prepare(epoch);
-		if (!ret && !job) {
-			ret = run(NULL, 0, 0, (uint16_t)count, NULL, 0);
+		/* Silence needs no program; the last job's PCM needs the state it left. */
+		ret = prepare(epoch, mode == FW89_DSP_MP3_CORE_SILENCE ? NULL : codec);
+		if (!ret && mode == FW89_DSP_MP3_CORE_APPEND && (!jobs.state || *cookie != jobs.owner))
+			ret = -ENOTSUP;
+		if (!ret && !magic) {
+			ret = run(mode, NULL, 0, (uint16_t)from, (uint16_t)count, NULL, 0);
 		} else if (!ret) {
-			bool fresh = !mp3.state || !*cookie || *cookie != mp3.owner;
+			bool fresh = !jobs.state || !*cookie || *cookie != jobs.owner;
 			if (fresh) {
 				job[0] |= JOB_RESET;
-				mp3.state = false;
+				jobs.state = false;
 			}
-			ret = run(job, words, (uint16_t)from, (uint16_t)count, pcm, samples);
+			ret = run(mode, job, words, (uint16_t)from, (uint16_t)count, pcm, samples);
 			if (!ret) {
 				if (fresh) {
-					if (!++mp3.serial)
-						++mp3.serial;
-					mp3.owner = mp3.serial;
+					if (!++jobs.serial)
+						++jobs.serial;
+					jobs.owner = jobs.serial;
 				}
-				*cookie = mp3.owner;
-				mp3.state = true;
+				*cookie = jobs.owner;
+				jobs.state = true;
 			} else {
-				mp3.state = false;
+				jobs.state = false;
 			}
 		}
 		if (ret == -EIO) {
-			/* Rejected after the retries: this granule only, the next starts afresh. */
-			mp3.stats.errors++;
-			hal_log(HAL_LOG_WARN, "dsp: MP3 command rejected, granule on the ARM");
+			/* Rejected after the retries: this job only, the next starts afresh. */
+			codec->stats.errors++;
+			hal_log(HAL_LOG_WARN, "dsp: %s command rejected, job on the ARM", codec->name);
 		} else if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY) {
-			mp3.failed = true;
-			mp3.stats.errors++;
-			hal_log(HAL_LOG_WARN, "dsp: MP3 synthesis off after error %d", ret);
+			codec->failed = true;
+			codec->stats.errors++;
+			hal_log(HAL_LOG_WARN, "dsp: %s synthesis off after error %d", codec->name, ret);
 		}
 		dsp_power_release();
 	}
 	if (ret < 0)
-		mp3.stats.fallback++;
-	else if (job)
-		mp3.stats.granules++;
-	mp3.stats.busy_us += hal_time_us() - start;
+		codec->stats.fallback++;
+	else if (magic)
+		codec->stats.granules++;
+	codec->stats.busy_us += hal_time_us() - start;
+	return ret;
+}
+
+static int job_run(enum dsp_synth c, uint16_t *job, size_t words, int16_t *pcm, size_t samples,
+        unsigned *cookie) {
+	if (!job)
+		return dsp_synth_direct_ready(c) ? 0 : -ENOTSUP;
+	hal_mutex_lock(&dsp_codec_lock);
+	int ret = job_locked(c, FW89_DSP_MP3_CORE_MAGIC, job, words, pcm, samples, 0, 0, cookie);
 	hal_mutex_unlock(&dsp_codec_lock);
 	return ret;
 }
 
 int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie) {
-	if (!job)
-		return dsp_mp3_direct_ready() ? 0 : -ENOTSUP;
-	return granule(job, words, pcm, samples, 0, 0, cookie);
+	return job_run(DSP_SYNTH_MP3, job, words, pcm, samples, cookie);
 }
 
-int dsp_mp3_direct_job(uint16_t *job, size_t words, unsigned from, unsigned count,
-        unsigned *cookie) {
-	int ret = granule(job, words, NULL, 0, from, count, cookie);
-	if (!ret && job) {
-		hal_mutex_lock(&dsp_codec_lock);
-		mp3.stats.direct++;
-		hal_mutex_unlock(&dsp_codec_lock);
-	}
+int dsp_aac_frame(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie) {
+	return job_run(DSP_SYNTH_AAC, job, words, pcm, samples, cookie);
+}
+
+int dsp_synth_direct_job(enum dsp_synth c, uint16_t *job, size_t words, unsigned from,
+        unsigned count, bool again, unsigned *cookie) {
+	uint16_t mode = job      ? FW89_DSP_MP3_CORE_MAGIC
+	                : again ? FW89_DSP_MP3_CORE_APPEND
+	                        : FW89_DSP_MP3_CORE_SILENCE;
+
+	hal_mutex_lock(&dsp_codec_lock);
+	int ret = job_locked(c, mode, job, words, NULL, 0, from, count, cookie);
+	if (!ret && job)
+		codecs[c].stats.direct++;
+	hal_mutex_unlock(&dsp_codec_lock);
 	return ret;
 }
 
-bool dsp_mp3_direct_ready(void) {
+bool dsp_synth_direct_ready(enum dsp_synth c) {
 	bool claimed;
 
 	dsp_xram_epoch(&claimed);
-	return dsp_mp3_available() && !claimed && !dsp_staging_claimed();
+	return (c == DSP_SYNTHS ? dsp_codecs_ready() : dsp_synth_available(c)) && !claimed &&
+	       !dsp_staging_claimed();
 }
 
-int dsp_mp3_direct_poke(void) {
+int dsp_synth_direct_poke(void) {
 	uint16_t pending;
 
 	hal_mutex_lock(&dsp_codec_lock);
@@ -353,12 +424,13 @@ int dsp_mp3_direct_poke(void) {
 	return ret;
 }
 
-/* The FIFO empty, its channels and the gain the first block starts at. */
-int dsp_mp3_direct_begin(unsigned channels, uint16_t gain) {
+/* The FIFO empty, its channels and the gain the first block starts at. The codec's program and
+ * tables load with its first job. */
+int dsp_synth_direct_begin(unsigned channels, uint16_t gain) {
 	uint16_t control[4] = {0, 0, (uint16_t)channels, gain};
 	_Static_assert(FW89_DSP_MP3_CORE_CUR == FW89_DSP_MP3_CORE_WR + 3, "WR, RD, NCH, CUR");
 
-	if (!dsp_mp3_available())
+	if (!dsp_codecs_ready())
 		return -ENOTSUP;
 	hal_mutex_lock(&dsp_codec_lock);
 	bool claimed;
@@ -366,7 +438,7 @@ int dsp_mp3_direct_begin(unsigned channels, uint16_t gain) {
 	int ret = claimed ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
 		dsp_codecs_sync();
-		ret = prepare(epoch);
+		ret = prepare(epoch, NULL);
 		if (!ret)
 			ret = transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_WR, control, 4);
 		dsp_power_release();
@@ -375,14 +447,30 @@ int dsp_mp3_direct_begin(unsigned channels, uint16_t gain) {
 	return ret;
 }
 
-void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset) {
+static void get_stats(enum dsp_synth c, struct dsp_synth_stats *out, bool reset) {
 	if (!dsp_codecs_ready()) {
 		memset(out, 0, sizeof(*out));
 		return;
 	}
 	hal_mutex_lock(&dsp_codec_lock);
-	*out = mp3.stats;
+	*out = codecs[c].stats;
 	if (reset)
-		memset(&mp3.stats, 0, sizeof(mp3.stats));
+		memset(&codecs[c].stats, 0, sizeof(codecs[c].stats));
 	hal_mutex_unlock(&dsp_codec_lock);
+}
+
+bool dsp_mp3_available(void) {
+	return dsp_synth_available(DSP_SYNTH_MP3);
+}
+
+bool dsp_aac_available(void) {
+	return dsp_synth_available(DSP_SYNTH_AAC);
+}
+
+void dsp_mp3_get_stats(struct dsp_synth_stats *out, bool reset) {
+	get_stats(DSP_SYNTH_MP3, out, reset);
+}
+
+void dsp_aac_get_stats(struct dsp_synth_stats *out, bool reset) {
+	get_stats(DSP_SYNTH_AAC, out, reset);
 }

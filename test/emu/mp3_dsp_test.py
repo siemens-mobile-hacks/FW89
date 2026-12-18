@@ -147,14 +147,16 @@ def check(a, base):
     automatic = [('sine44100.mp3', 'mp3-dsp', 44100, 2),
                  ('sine16000.mp3', 'mp3-dsp', 16000, 1),
                  ('mpeg25.mp3', 'pvmp3', 8000, 1),
-                 ('mono.aac', 'helix-aac', 16000, 1),
-                 ('stereo.m4a', 'helix-m4a', 44100, 2)]
+                 ('mono.aac', 'aac-dsp', 16000, 1),
+                 ('stereo.m4a', 'm4a-dsp', 44100, 2)]
     tone_file(data / 'vol.mp3', 44100, '2', VOL_HZ, 6, ['-c:a', 'libmp3lame', '-b:a', '128k'])
     tone_file(data / 'n22.mp3', 22050, '1', N22_HZ, 2, ['-c:a', 'libmp3lame', '-b:a', '48k'])
     for name, _, rate, channels in automatic[2:]:
         run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
              f'sine=frequency=997:sample_rate={rate}:duration=1', '-ac', channels,
              '-b:a', '32k' if channels == 1 else '128k', data / name])
+    run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+         'sine=frequency=500:sample_rate=44100:duration=1', '-ac', '2', data / 'switch.flac'])
     flash = work / 'test.bin'
     run(FW + ['flash', '--board', a.board, '--debug', '--base', Path(base).resolve(),
               '--data-dir', data, '--no-samples', '--out', flash])
@@ -167,7 +169,7 @@ def check(a, base):
         for name, backend, rate, channels in automatic:
             pcm, auto = ph.decode('/data/' + name)
             if not pcm or auto['backend'] != backend or \
-                    bool(auto['dsp_frames']) != (backend == 'mp3-dsp') or auto['dsp_refused']:
+                    bool(auto['dsp_frames']) != backend.endswith('-dsp') or auto['dsp_refused']:
                 return f'{name} automatic selection {auto}'
             frames, digest = pcm
             if not rate <= frames <= rate + 2048 or digest == hashlib.sha256(
@@ -184,6 +186,18 @@ def check(a, base):
                 return f'{path} transfer counters disagree'
             if pcm != expected or result['backend'] != 'mp3-dsp':
                 return f'{path} expected mp3-dsp PCM {expected}'
+        # FLAC's decoder (EL71) replaces the codec overlay: MP3's program and tables come back.
+        if a.board == 'el71':
+            for _ in range(2):
+                pcm, result = ph.decode('/data/switch.flac', 'flac-dsp')
+                if not pcm or not isinstance(result, dict) or result['backend'] != 'flac-dsp':
+                    return f'switch.flac with flac-dsp {result}'
+                path, expected, granules = streams[0]
+                pcm, result = ph.decode(path, 'mp3-dsp')
+                print(f'mp3 after flac-dsp {pcm} {result}', flush=True)
+                if pcm != expected or not isinstance(result, dict) or \
+                        result['dsp_frames'] != granules or result['dsp_refused']:
+                    return f'cannot decode {path} after an overlay switch'
         for backend in ('pvmp3', 'helix-mp3', 'mp3-dsp'):
             _, result = ph.decode(streams[0][0], backend, timing=True)
             print(f'mp3 time {result}', flush=True)

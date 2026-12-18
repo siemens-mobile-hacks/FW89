@@ -92,30 +92,32 @@ int dsp_flac_init(void);
 void dsp_flac_load(void);
 
 /* Shared by FW89's DSP codecs: all use INT_TOMCU2 and the same XRAM. Boot and wake invalidate
- * MP3's worker, tables and state. */
+ * the synthesis worker, tables and state. */
 extern hal_mutex_t dsp_codec_lock;
 extern hal_sem_t dsp_codec_done;
 int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n);
-/* P:1A5E..1E4F holds one program at a time. Hold the codec lock and power,
+/* P:1A5E..1E85 holds one program at a time. Hold the codec lock and power,
  * publish NONE before the first write and the owner only after all writes
  * succeed. During boot/reset the power lock excludes codec users. */
-enum dsp_overlay { DSP_OVERLAY_NONE, DSP_OVERLAY_FLAC, DSP_OVERLAY_MP3 };
+enum dsp_overlay { DSP_OVERLAY_NONE, DSP_OVERLAY_FLAC, DSP_OVERLAY_MP3, DSP_OVERLAY_AAC };
 bool dsp_overlay_resident(enum dsp_overlay id);
 void dsp_overlay_replace(enum dsp_overlay id);
-void dsp_mp3_invalidate(bool reset);
+/* reset: a DSP boot, the worker and every codec's tables are gone; else FLAC's XRAM was used. */
+void dsp_synth_invalidate(bool reset);
 /* Direct output (pcm.c, doc/mp3-dsp.md): the worker appends job PCM words [from, from + count)
- * to its FIFO (count zeros for a NULL job) and answers block requests from it with INT_TOMCU3. */
+ * to its FIFO (count zeros for a NULL job, with again count words of the last job's PCM) and
+ * answers block requests from it with INT_TOMCU3. */
 #define DSP_DIRECT_IRQ_LINE 3u
-/* Whether a direct output job can run now: no traffic channel holds the XRAM and no packet
- * channel the staging words. */
-bool dsp_mp3_direct_ready(void);
+/* Whether a job of c (DSP_SYNTHS: any codec) can run now: no traffic channel holds the XRAM and
+ * no packet channel the staging words. */
+bool dsp_synth_direct_ready(enum dsp_synth c);
 /* The packet channel holds the staging words (dsp_staging_claim()). */
 bool dsp_staging_claimed(void);
-int dsp_mp3_direct_begin(unsigned channels, uint16_t gain);
+int dsp_synth_direct_begin(unsigned channels, uint16_t gain);
 /* A command, so the DSP's idle loop runs the worker. */
-int dsp_mp3_direct_poke(void);
-int dsp_mp3_direct_job(uint16_t *job, size_t words, unsigned from, unsigned count,
-        unsigned *cookie);
+int dsp_synth_direct_poke(void);
+int dsp_synth_direct_job(enum dsp_synth c, uint16_t *job, size_t words, unsigned from,
+        unsigned count, bool again, unsigned *cookie);
 /* FLAC's XRAM holds part of the FIFO: its jobs wait for the ARM meanwhile. */
 bool dsp_pcm_direct_active(void);
 void dsp_fir_reset(void);

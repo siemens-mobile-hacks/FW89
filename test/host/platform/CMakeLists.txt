@@ -33,7 +33,7 @@ foreach(board el71 s75)
 	add_executable(${name} test_dsp.c "${FW89_ROOT}/platform/dsp/sha256.c"
 		"${FW89_ROOT}/platform/dsp/stream.c" "${FW89_ROOT}/platform/dsp/personality.c"
 		"${FW89_ROOT}/platform/dsp/manager.c" "${FW89_ROOT}/platform/dsp/flac.c"
-		"${FW89_ROOT}/platform/dsp/mp3.c" "${FW89_ROOT}/platform/dsp/fir.c")
+		"${FW89_ROOT}/platform/dsp/synth.c" "${FW89_ROOT}/platform/dsp/fir.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp"

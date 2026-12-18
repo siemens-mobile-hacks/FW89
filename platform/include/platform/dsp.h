@@ -216,15 +216,24 @@ int dsp_pcm_write(const int16_t *samples, size_t n);
 int dsp_pcm_volume(unsigned int step);
 /*
  * Direct output (doc/mp3-dsp.md "Direct output"): after dsp_pcm_start() and before any write,
- * the DSP plays MP3 granules it synthesizes itself, with channels (1 or 2) of its own, at Q15
- * gain (32768: unity; the PMIC step stays dsp_pcm_volume()'s). Each granule plays frames
- * [head, head + frames) of its job's output; a NULL job plays frames of silence. A granule
- * waits while the DSP's FIFO is full. Errors: the DSP can't run the job (-ENOTSUP, or the MP3
- * synthesis stopped); the stream then only stops.
+ * the DSP plays MP3 granules or AAC-LC frames it synthesizes itself, with channels (1 or 2) of
+ * its own, at Q15 gain (32768: unity; the PMIC step stays dsp_pcm_volume()'s). Each granule
+ * plays frames [head, head + frames) of its job's output; a NULL job plays frames of silence, or
+ * with again frames of the last job's output (an AAC frame's second half). A granule waits while
+ * the DSP's FIFO is full. Errors: the DSP can't run the job (-ENOTSUP, or the synthesis
+ * stopped); the stream then only stops.
  */
+/* FW89's synthesis jobs on the DSP (dsp_mp3_granule(), dsp_aac_frame() below). */
+enum dsp_synth { DSP_SYNTH_MP3, DSP_SYNTH_AAC, DSP_SYNTHS };
+struct dsp_direct_granule {
+	enum dsp_synth codec;
+	uint16_t *job;
+	size_t words;
+	unsigned int head, frames;
+	bool again;
+};
 int dsp_pcm_direct_start(unsigned int channels, uint16_t gain);
-int dsp_pcm_direct_granule(uint16_t *job, size_t words, unsigned int head, unsigned int frames,
-        unsigned *cookie);
+int dsp_pcm_direct_granule(const struct dsp_direct_granule *g, unsigned *cookie);
 int dsp_pcm_direct_gain(uint16_t gain);
 /* Switches the running stream from direct output to dsp_pcm_write() without stopping it: what the
  * FIFO holds plays out first. -EBUSY before the player has started. */
@@ -308,23 +317,28 @@ void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);
 long dsp_flac_check_code(void);
 
 /*
- * MP3 synthesis on the DSP (doc/mp3-dsp.md): runs one granule's job (the decoder's
- * audiod/mp3_synth.h) and reads back its samples words of PCM. The driver sets bit 0 of job[0]
- * when the DSP's synthesis state starts afresh. *cookie ties that state to one stream: 0 starts
- * a new one, and the call stores the value to pass next. Negative errno: the job didn't run
- * (-ENOTSUP while a traffic channel or the packet mode holds the DSP's memory). job NULL: only
- * whether a job would run now, 0 or -ENOTSUP. slices counts the transfers; wait_us and max_slice_us time the jobs on the DSP.
+ * MP3 and AAC-LC synthesis on the DSP (doc/mp3-dsp.md, doc/aac-dsp.md): runs one granule's or
+ * frame's job (the decoder's audiod/mp3_synth.h or audiod/aac_synth.h) and reads back its samples
+ * words of PCM. The driver sets bit 0 of job[0] when the DSP's synthesis state starts afresh.
+ * *cookie ties that state to one stream: 0 starts a new one, and the call stores the value to
+ * pass next. Negative errno: the job didn't run (-ENOTSUP while a traffic channel or the packet
+ * mode holds the DSP's memory). job NULL: only whether a job would run now, 0 or -ENOTSUP.
+ * slices counts the transfers; wait_us and max_slice_us time the jobs on the DSP.
  */
-struct dsp_mp3_stats {
-	uint32_t granules, fallback, errors, slices;
+struct dsp_synth_stats {
+	uint32_t granules, fallback, errors, slices; /* granules: jobs (AAC: frames) */
 	uint32_t readback, direct; /* jobs whose PCM came back to the ARM, or went to direct output */
 	uint64_t busy_us, wait_us;
 	uint32_t max_slice_us;
 	uint32_t retries; /* rejected commands repeated (doc/mp3-dsp.md "Rejected commands") */
 };
+bool dsp_synth_available(enum dsp_synth c);
 bool dsp_mp3_available(void);
 int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
-void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset);
+void dsp_mp3_get_stats(struct dsp_synth_stats *out, bool reset);
+bool dsp_aac_available(void);
+int dsp_aac_frame(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
+void dsp_aac_get_stats(struct dsp_synth_stats *out, bool reset);
 
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
  * of history before count new samples. Return the input count completed,

@@ -135,7 +135,7 @@ def measure(case, helix=False):
         if not exact or int(h['work']) <= 0:
             bad.append('pcm-compare')
         details += f" pcm-equal={h['equal']} hash-work={h['work']} hash-fallback={h['fallback']}"
-    work = {k: codec[k] for k in ('fir', 'mp3', 'aac', 'fft') if codec[k]}
+    work = {k: codec[k] for k in ('fir', 'mp3', 'aac') if codec[k]}
     fallback = {k: codec[k + '_fallback'] for k in ('fir', 'mp3', 'aac') if codec[k + '_fallback']}
     if mode == 'arm' and work:
         bad.append('unexpected-offload')
@@ -143,11 +143,11 @@ def measure(case, helix=False):
         count = codec.get('helix', 0)
         if codec.get('helix_errors', 0):
             bad.append('helix-errors')
-        if (mode == 'helix') != bool(count) or any(k in work for k in ('aac', 'mp3', 'fft')):
+        if (mode == 'helix') != bool(count) or any(k in work for k in ('aac', 'mp3')):
             bad.append('decoder-selection')
         details += f' helix-frames={count}'
     elif kind != 'idle' and mode == modes(kind, clip)[1]:
-        target = ('fir',) if mode == 'auto' else ('aac', 'fft') if clip.startswith('a') else ('mp3',)
+        target = ('fir',) if mode == 'auto' else ('aac',) if clip.startswith('a') else ('mp3',)
         if not any(k in work for k in target):
             bad.append('no-target-work')
     activity = ','.join(f'{k}={n}' for k, n in work.items()) or 'no-offload'
@@ -231,7 +231,7 @@ def self_test():
             extra = 'audio last_ms=3000 duration_ms=3072 hz=16000 channels=1 out_hz=32000 route=1 volume=2\n'
         return (f'case kind={kind} clip={clip} load={load} mode={mode}\n'
                 f'cpu wall_us={wall} idle_us=0 busy_us={wall} start_mhz=208 end_mhz=208 pictures=30\n'
-                f'codec fir={work} fir_fallback={work} mp3=0 mp3_fallback=0 aac=0 fft=0 aac_fallback=0 errors=0\n'
+                f'codec fir={work} fir_fallback={work} mp3=0 mp3_fallback=0 aac=0 aac_fallback=0 errors=0\n'
                 f'pcm blocks=30 underruns=0 silence=2 starved=0 starved_ms=0 frames=96000\n'
                 f'{extra}result rc=0\n')
 

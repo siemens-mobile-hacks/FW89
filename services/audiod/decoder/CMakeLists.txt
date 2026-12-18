@@ -83,8 +83,9 @@ if(FW89_DEC_HELIX AND FW89_DEC_AAC AND FW89_DEC_MP3)
 	target_include_directories(fw89_helix PUBLIC "${_helix}")
 	# MP3SetDsp and AACSetDsp: mp3-dsp (src/mp3_helix_dsp.c), aac-dsp and m4a-dsp
 	# (src/aac_helix_dsp.c); helix-mp3, helix-aac and helix-m4a don't set them.
-	target_compile_definitions(fw89_helix PUBLIC HELIX_MP3_DSP HELIX_AAC_DSP)
-	target_compile_definitions(fw89_helix PRIVATE USE_DEFAULT_STDLIB HELIX_LOGGING_ACTIVE=0)
+	# HELIX_LOGGING_ACTIVE: aac_helix_dsp.c reaches ConfigHelix.h through Helix's coder.h.
+	target_compile_definitions(fw89_helix PUBLIC HELIX_MP3_DSP HELIX_AAC_DSP HELIX_LOGGING_ACTIVE=0)
+	target_compile_definitions(fw89_helix PRIVATE USE_DEFAULT_STDLIB)
 	target_compile_options(fw89_helix PRIVATE -O3 -fwrapv -fno-strict-aliasing)
 	target_compile_definitions(fw89_audiod_decoder PUBLIC FW89_HELIX)
 	if(NOT FW89_BOARD)
