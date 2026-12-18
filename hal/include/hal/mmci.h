@@ -64,6 +64,12 @@ int hal_mmci_write(
 /* MMC_CD's level, true = high. Only valid while the card is powered on some boards. */
 bool hal_mmci_cd_level(void);
 
+/*
+ * The controller's raw pin and status registers for the debug log: up to max addresses and
+ * values, the count returned. 0 where there are none to show or the controller isn't up.
+ */
+unsigned int hal_mmci_pins(uint16_t *regs, uint16_t *values, unsigned int max);
+
 typedef void (*hal_mmci_cd_handler_t)(void *arg);
 
 /*

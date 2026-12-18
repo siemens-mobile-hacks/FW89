@@ -620,6 +620,14 @@ static void test_no_card(void) {
 	/* MMC_CD high doesn't stop the commands (fact 43); it is reported once per power-on. */
 	CHECK(find(0, S1D_START, 0x40) >= 0);
 	CHECK(cd_high_logs >= 1);
+	/* fw89 card pins: the raw registers, then the detect change acknowledged. */
+	uint16_t regs[8], values[8];
+	CHECK_INT(hal_mmci_pins(regs, values, 8), 5);
+	CHECK_INT(regs[1], S1D_CARD_PINS);
+	CHECK_INT(values[1] & 1, 1);
+	CHECK(find(0, 0x600C, 0x0100) >= 0);
+	/* The MMC_VCC probe pulls SDCMD down and restores 00E2 (fact 43). */
+	CHECK(find(0, 0x6002, 0x00EA) >= 0);
 	CHECK(!wrote(0x0A02));
 	CHECK(br.clock_fields[0xE] >= 1);
 	/* The PLL starts with the bridge held in power save (fact 41). */

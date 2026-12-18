@@ -553,6 +553,10 @@ bool sd_cd_level(void) {
 	return fw89_board()->has_card && hal_mmci_cd_level();
 }
 
+unsigned int sd_pins(uint16_t *regs, uint16_t *values, unsigned int max) {
+	return fw89_board()->has_card ? hal_mmci_pins(regs, values, max) : 0;
+}
+
 /* A change of level that holds for DEBOUNCE_MS counts as an edge. */
 static bool poll_event(int timeout_ms) {
 	uint64_t start = hal_time_us();

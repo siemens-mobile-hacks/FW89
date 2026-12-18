@@ -111,6 +111,9 @@ void sd_get_stats(struct sd_stats *stats);
 /* MMC_CD's level, for logs only (true = high). */
 bool sd_cd_level(void);
 
+/* hal_mmci_pins (storaged's S65/S66 card watch); 0 on a board without a card. */
+unsigned int sd_pins(uint16_t *regs, uint16_t *values, unsigned int max);
+
 /*
  * Waits up to timeout_ms (< 0: forever) for a card detect edge, then until the line has been
  * quiet for 100 ms. True if an edge came.

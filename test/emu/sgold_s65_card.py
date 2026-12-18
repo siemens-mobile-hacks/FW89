@@ -43,9 +43,20 @@ def main():
                        'fw89_main: ui 0'):
             require(marker in log, f'missing {marker}')
         require(not re.search(r'PANIC|Assertion failed', log), 'crash')
+        # The bring-up watch (doc/hw/sgold-s66-card.md): the emulator's bridge never brings the
+        # controller up, so no registers and the level high; at 20 s the card is probed again.
+        deadline = time.monotonic() + 120
+        while 'storaged: probe again (20 s)' not in con.text():
+            require(time.monotonic() < deadline, 'no second probe from the card watch')
+            time.sleep(0.5)
+        time.sleep(3)
+        log = con.text()
+        require('storaged: pins 1 none cd high' in log, 'missing storaged: pins 1')
+        require(log.count('storaged: no card') >= 2, 'the card watch did not probe')
+        require(not re.search(r'PANIC|Assertion failed', log), 'crash')
     finally:
         run(*EMU, 'stop', args.name)
-    print('PASS S65 RAM boot: detected as the S65, card driver present, no card')
+    print('PASS S65 RAM boot: detected as the S65, card driver present, no card, card watch')
 
 
 if __name__ == '__main__':

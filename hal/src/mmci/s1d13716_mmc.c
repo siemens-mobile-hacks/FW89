@@ -25,6 +25,7 @@
 #define HOLD_US     1000u /* keep the bridge this long before giving the display a turn */
 #define BRIDGE_ID   0x68u /* register 0000 & FC (fact 7) */
 #define STATUS_IDLE 0x20u
+#define SETTLE_MS   10u /* MMC_CD and SDCMD after a pull-down change (fact 43) */
 
 static bool initialized;
 static bool powered;
@@ -269,6 +270,26 @@ static void log_regs(const char *when, const uint16_t *regs, unsigned int n) {
 }
 
 /*
+ * Not in the stock: whether MMC_VCC is up (fact 43). With 6002 bit 3 set, SDCMD's pull-down
+ * (60 k typical) works against its 10 k pull-up to MMC_VCC, so it reads high only with the card
+ * supply on. Done before the init clocks, while SDCMD is an input; 6002 goes back to 00E2.
+ */
+static void vcc_probe(void) {
+	uint16_t pins = 0;
+
+	if (!hal_s66_bridge_write(S1D_CARD_POWER, 0x00EA))
+		return;
+	hal_s66_bridge_end();
+	hal_msleep(SETTLE_MS);
+	hal_s66_bridge_begin();
+	bool ok = rd(S1D_CARD_PINS, &pins);
+	hal_s66_bridge_write(S1D_CARD_POWER, 0x00E2);
+	const char *what = pins & 8 ? "high: MMC_VCC up" : "low: MMC_VCC off";
+	hal_log(HAL_LOG_INFO, "s66 card: MMC_VCC probe, 6002=00EA: 6004=%04x, SDCMD %s", pins,
+	        ok ? what : "unread");
+}
+
+/*
  * Whether writes to the card block stick (fact 41): 600A, which the stock rewrites before every
  * operation (fact 14) and which reaches nothing while 0A02 bit 7 is clear, gets two of the
  * stock's values, each read back.
@@ -365,13 +386,23 @@ static bool controller_up(void) {
 	                        !set_bits(S1D_CLOCK, 0, 1)))
 		ret = -EIO;
 	/* 6002 resets to 00FF, which reads every card pin low (fact 43). The stock reads the detect
-	   only with 00E2 (on) or 00FE (off); FE is its state while the card is off. */
+	   only with 00E2 (on) or 00FE (off); FE is its state while the card is off. MMC_CD's 10 nF
+	   and 220 k take about 2.2 ms per time constant to rise once the pull-down lets go: the
+	   fourth owner log read it low right after the write and high 10 ms later. */
 	if (ret == 0 && !wr(S1D_CARD_POWER, 0x00FE))
 		ret = -EIO;
-	uint16_t pins = 0xFFFF;
-	if (ret == 0 && !rd(S1D_CARD_PINS, &pins))
-		ret = -EIO;
 	hal_s66_bridge_end();
+	uint16_t pins = 0xFFFF;
+	if (ret == 0) {
+		hal_msleep(SETTLE_MS);
+		if (!hal_s66_bridge_begin()) {
+			ret = -EIO;
+		} else {
+			if (!rd(S1D_CARD_PINS, &pins))
+				ret = -EIO;
+			hal_s66_bridge_end();
+		}
+	}
 	if (ret < 0) {
 		tracing = false;
 		hal_log(HAL_LOG_WARN, "s66 card: controller init %d%s", ret,
@@ -415,6 +446,7 @@ void hal_mmci_power_on(void) {
 	hal_msleep(30u * TICK_US / 1000u + 1u);
 	hal_s66_bridge_begin();
 	log_regs("pins, 30 ticks on", pin_regs, sizeof(pin_regs) / sizeof(pin_regs[0]));
+	vcc_probe();
 	ok = ok && wr(S1D_START, S1D_START_RESET) &&
 	     wait_reg(S1D_START, S1D_START_RESET, 0, RESET_MS) == 0 &&
 	     wr(S1D_START, S1D_START_INIT) && wait_reg(S1D_START, S1D_START_INIT, 0, CMD_MS) == 0;
@@ -650,6 +682,25 @@ bool hal_mmci_cd_level(void) {
 		pins = 1;
 	hal_s66_bridge_end();
 	return pins & 1;
+}
+
+/* 6002, 6004, 6008, 6102 and 6106; then 600C=0100, so 6008 bit 8 shows a detect change since
+   the previous call (fact 44). */
+unsigned int hal_mmci_pins(uint16_t *regs, uint16_t *values, unsigned int max) {
+	static const uint16_t pins[] = {
+	        S1D_CARD_POWER, S1D_CARD_PINS, S1D_CARD_IRQ_STATUS, S1D_MODE, S1D_STATUS};
+	unsigned int n = 0;
+
+	if (!initialized || !hal_s66_bridge_begin())
+		return 0;
+	for (; n < max && n < sizeof(pins) / sizeof(pins[0]); n++) {
+		regs[n] = pins[n];
+		if (!rd(pins[n], &values[n]))
+			break;
+	}
+	wr(S1D_CARD_IRQ_ACK, 0x0100);
+	hal_s66_bridge_end();
+	return n;
 }
 
 /* No interrupt from the bridge reaches FW89: platform/sd polls hal_mmci_cd_level instead. */

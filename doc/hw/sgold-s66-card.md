@@ -316,7 +316,9 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     00FF MMC_CD can't read high; the stock reads the detect only with E2
     (on) or FE (off, every pull-down but SDCD#'s). Not confirmed by any
     document. SDCMD and SDDAT0 high with E2 fit MMC_VCC being on (their
-    pull-ups go to MMC_VCC, fact 13).
+    pull-ups go to MMC_VCC, fact 13). MMC_CD also has a 10 nF capacitor
+    (C3583) to ground at the bridge side, so with the 220 k it rises with a
+    time constant of about 2.2 ms once a pull-down lets go.
 44. **S1D13719 bits behind the third log**: 6000 bit 3 (software reset),
     600C (all bits) and 0114 (camera control) are write-only, so 6000=0009
     reading 0001, 600C reading 0000 and 0114 reading 0000 are expected.
@@ -328,7 +330,10 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     detect interrupt. 6102 bit 6 sets SDGPO's level (0 high, 1 low, reset
     1); fact 12's power-on clears it, so SDGPO high is the card's power on
     if SDGPO is fact 13's SDPO. 6102 bit 0 set is the 1-bit bus. 6104's
-    bits are separate starts, as fact 21 reads them.
+    bits are separate starts, as fact 21 reads them. 6008: bit 9 SDCD#
+    raw, 8 detect change, 7 SDCLK change done, 6 command sent, 5 response
+    phase done, 4 busy wait done, 3 data received, 2 data sent, 1 eight
+    clocks sent, 0 synchronous reset done; 600C clears them by bit.
 45. **Stock trace before CMD0** (emulator, no card): 6000=0001, 0009,
     6104=01, then the card power (6002=00E2, 6102=0000) at 0.9512 s, in
     the controller init; 600C=FFFF, 600A=0100, 6100 bit 0 cleared at
@@ -372,6 +377,19 @@ nothing while 6004 bit 0 was set, so no command reached the card. With
 fact 43 the detect said "no card" with the card in, and the "card in" of
 the earlier logs was 6002's pull-downs (or the dead block).
 
+The fourth owner build (RAM boot, `3fb2123d`, card in) sent the
+commands. "controller up" read 6004=0000 a few µs after 6002=00FE, and
+the power-on log 6004=0001 with the same 00FE some ms later: fact 43's
+10 nF still charging at the first read. With the card off (00FE) SDCMD
+and SDDAT0 read 0, after 00E2 1. 6008 after each command, by fact 44:
+CMD0 03C3 (raw SDCD# high, detect change, clock change, command sent,
+eight clocks, reset: the set-up's flags not yet cleared), then 0240
+(command sent); CMD1, CMD8 and CMD55 0260 or 0261 (command sent, response
+phase over) with 6106=00E4, bit 2: no start bit within 64 clocks. The
+controller clocked every command out at field E, the stock's own
+identification setting (fact 30), and nothing answered on SDCMD. MMC_CD
+read high throughout, with the card off and on.
+
 ## FW89 driver
 
 `hal/src/mmci/s1d13716_mmc.c` implements [hal/mmci.h](../../hal/include/hal/mmci.h)
@@ -380,6 +398,17 @@ for the SGOLD full build, whose boards are the S66 and the S65 (boardgen's
 (`configs/common/card.defconfig`). The board gets `.has_card` from boardgen
 and storaged mounts /card. Differences from the stock:
 
+* The SGOLD builds have no debug console, so storaged watches the card
+  for 60 s after the boot probe: once a second "storaged: pins <s>" with
+  6002, 6004, 6008, 6102, 6106 and the detect level (6008 bit 8 is
+  acknowledged after each line, so a set bit 8 is a detect change in the
+  last second), and while no card is mounted a new probe at 20, 40 and
+  60 s ("storaged: probe again"). A detect edge probes again as well.
+* "controller up" reads MMC_CD 10 ms after 6002=00FE (fact 43's
+  capacitor). After power-on and before the init clocks, not in the
+  stock: 6002=00EA for 10 ms pulls SDCMD down against its 10 k pull-up
+  to MMC_VCC and logs whether SDCMD still reads high ("MMC_VCC up"), then
+  00E2 again.
 * MMC_CD high doesn't stop a command, unlike the stock (fact 16): the
   first command after each power-on logs "MMC_CD high (no card by the
   stock's reading)" with 6004 and everything is sent anyway, so the
@@ -461,6 +490,9 @@ and the mount.
 
 * The divide ratio of each 6100 field. The base is the 52 MHz system clock
   if the S1D13719 holds for the S1D13716 (fact 41).
+* Whether the bridge's SDCLK reaches the slot: no register shows it.
+* No S66 schematic is in the reference set; the S65's is the only source
+  for the slot wiring.
 * Why MMC_CD read high with a card in on the owner's S66 (fact 43): a
   card not seated, a card whose VSS2 isn't linked to VSS1, or S66 wiring
   unlike the S65's. Whether the owner's card works with the stock
