@@ -255,6 +255,13 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 fit the 8 MiB phones. Only the code that the profiles show hot during playback and Java is
 copied (`.sdram_text`, D83).
 
+**S66 stock FFS reads:** `fw89_sgold_storage.c`'s `bus_lock` covers every program, erase and pool
+switch of the stock volumes, and `bus_seq` is odd while anything holds it. A read copies from the
+uncached data banks without the lock when `bus_seq` is even before its copy and the same after,
+and reads under the lock otherwise. A writable mount verifies every read and checks the whole
+tree, about 200k reads for the S66's /data, and on ARMv5 a NuttX mutex is software atomics
+through veneers: the lock cost 0.7 s of the 2.3 s mount in the emulator.
+
 **S66 code space:** the image runs in place from A0840000 to A0E00000, before the first data
 bank, and had 112 bytes left at 5f45e4c0. On SGOLD images sieffs's mount and object layers
 (`sieffs_api.c`, `sieffs_object.c`) build as Thumb (board `Make.defs`), 9 KiB smaller with no
