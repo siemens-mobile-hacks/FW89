@@ -174,10 +174,11 @@ SGOLD_MAPS = {
 }
 # The apps area (D111) of each map: flash offsets, end excluded, from tools/re/stock_volumes.py's
 # apps_spans() over every dump (its --check compares). A start of None is the erase block after
-# FW89's image end (layouts B: the span after the body).
-_APPS_B = [(0xA0000, 0x200000), (0x220000, 0x840000)]
+# FW89's image end (layouts B: the span after the body). The last sector of each layout's fixed
+# window (A: 17E0000, B: 820000) is the SGOLD crash log's (D117), outside the apps area.
+_APPS_B = [(0xA0000, 0x200000), (0x220000, 0x820000)]
 SGOLD_APPS = {
-    'a': [(0x1000000, 0x1180000), (0x11C0000, 0x1800000)],
+    'a': [(0x1000000, 0x1180000), (0x11C0000, 0x17E0000)],
     'b88': [*_APPS_B, (None, 0x1200000)],
     'b72': [*_APPS_B, (None, 0x1400000)],
     'b56': [*_APPS_B, (None, 0x1600000)],

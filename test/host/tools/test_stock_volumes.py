@@ -66,7 +66,7 @@ class StockVolumes(unittest.TestCase):
                                        (0x1200000, 0x1400000)])
         self.assertEqual(stock_volumes.check(result), [])
         # The apps area (D111) leaves out the table's sector.
-        self.assertEqual(result['apps'], [['A0000', '200000'], ['220000', '840000'], [None, '1200000']])
+        self.assertEqual(result['apps'], [['A0000', '200000'], ['220000', '820000'], [None, '1200000']])
 
     def test_check_refuses_another_map(self):
         result = self.scan(flash(board_map('a')))
