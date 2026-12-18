@@ -34,6 +34,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 import tomllib
 import zlib
 from pathlib import Path
@@ -246,6 +247,17 @@ def stock_safe(exit_, what, failures):
 def switch_off(a, phone, failures):
     """The UI's ordinary switch-off: END on the idle screen, Switch off, "power: off"."""
     keys = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
+    # The boot's END, held to switch on: until its release an END press only extends the hold.
+    deadline = time.monotonic() + 60
+    while True:
+        log = phone.text(0)
+        held = log.rfind('input: END held at start')
+        if held < 0 or 'input: END released' in log[held:]:
+            break
+        if time.monotonic() > deadline:
+            failures.append('switch-off: no "input: END released"')
+            return False
+        time.sleep(0.5)
     start = phone.size()
     if not phone.send('fw89 test-cfg trace=1 noanim=1', r'test-cfg: (?:OK|FAIL)'):
         failures.append('switch-off: no answer to test-cfg')

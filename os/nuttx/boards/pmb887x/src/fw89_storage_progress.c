@@ -9,14 +9,12 @@
 #include <nuttx/config.h>
 
 #include <stdatomic.h>
-#include <stdio.h>
 #include <syslog.h>
 #include <time.h>
 #include <unistd.h>
 
-#include <nuttx/syslog/syslog.h>
-
 #include "fw89_storage_progress.h"
+#include "fw89_syslog.h"
 
 static atomic_uint g_done, g_total, g_phase, g_delay;
 static struct {
@@ -91,23 +89,11 @@ void storage_progress_end(int result) {
 		t.format = t.check = now;
 	else if (phase == FW89_STORAGE_PHASE_FORMAT)
 		t.check = now;
-	if (!(setlogmask(0) & LOG_MASK(LOG_WARNING)))
-		return;
-	/* One syslog_write(), as hal_log's lines: syslog() writes a longer line in SYSLOG_BUFSIZE
-	   pieces, and the UI's progress lines land between them. */
-	char line[256];
-	int len = snprintf(line, sizeof(line),
+	fw89_syslog_line(LOG_WARNING,
 	        "storage: erase timing blocks=%u erased=%u kib=%u erase_ms=%lu avg_ms=%lu min_ms=%lu "
 	        "max_ms=%lu format_ms=%lu check_ms=%lu delay_ms=%u result=%d\n",
 	        atomic_load(&g_done), t.erased, t.kib, (unsigned long)(t.format - t.start),
 	        (unsigned long)(t.erased ? t.sum / t.erased : 0), (unsigned long)(t.erased ? t.min : 0),
 	        (unsigned long)t.max, (unsigned long)(t.check - t.format),
 	        (unsigned long)(now - t.check), atomic_load(&g_delay), result);
-	if (len < 0)
-		return;
-	if ((size_t)len >= sizeof(line)) {
-		len = sizeof(line) - 1;
-		line[len - 1] = '\n';
-	}
-	syslog_write(line, (size_t)len);
 }

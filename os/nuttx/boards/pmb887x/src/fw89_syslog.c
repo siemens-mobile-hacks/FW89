@@ -19,6 +19,8 @@
 #include <nuttx/config.h>
 
 #include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 #include <syslog.h>
 
@@ -195,4 +197,23 @@ void fw89_syslog_initialize(void) {
 #ifdef CONFIG_SCHED_LPWORK
 	panic_notifier_chain_register(&g_panic_nb);
 #endif
+}
+
+void fw89_syslog_line(int priority, const char *fmt, ...) {
+	char line[256];
+	va_list ap;
+	int len;
+
+	if (!(setlogmask(0) & LOG_MASK(priority)))
+		return;
+	va_start(ap, fmt);
+	len = vsnprintf(line, sizeof(line), fmt, ap);
+	va_end(ap);
+	if (len < 0)
+		return;
+	if ((size_t)len >= sizeof(line)) {
+		len = sizeof(line) - 1;
+		line[len - 1] = '\n';
+	}
+	syslog_write(line, (size_t)len);
 }
