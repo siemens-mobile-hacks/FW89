@@ -285,18 +285,6 @@ bool dsp_mp3_available(void);
 int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
 void dsp_mp3_get_stats(struct dsp_mp3_stats *out, bool reset);
 
-/* AAC IMDCT rotation. Each of 64 or 512 pairs has two inputs and one packed Q15 twiddle. */
-struct dsp_aac_stats {
-	uint32_t rotations, ffts, fallback, errors, slices;
-	uint64_t busy_us, wait_us;
-	uint32_t max_slice_us;
-};
-bool dsp_aac_available(void);
-int dsp_aac_rotate(const int32_t *data, const int32_t *twiddle, int32_t *out, int shift,
-        unsigned pairs, int post);
-int dsp_aac_fft(const int32_t *data, const int32_t *twiddle, int32_t *out, int exponent, unsigned points);
-void dsp_aac_get_stats(struct dsp_aac_stats *out, bool reset);
-
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
  * of history before count new samples. Return the input count completed,
  * so the caller can resume on the ARM at the next whole phase group. */

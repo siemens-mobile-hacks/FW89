@@ -23,6 +23,8 @@
 #define JOB_RESET   1u
 #define JOB_TIMEOUT_MS 100u
 
+_Static_assert(FW89_DSP_FIR_CODE >= FW89_DSP_MP3_CORE_OVERLAY_END,
+        "FIR lies after the codec overlay");
 _Static_assert(FW89_DSP_MP3_CORE_WORKER >= FW89_DSP_FIR_FIR_END &&
                        FW89_DSP_MP3_CORE_WORKER_END <= 0x1fc0,
         "the worker fits between FIR and the command table");

@@ -15,7 +15,7 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - drops: heavy.mp4 (H.264 480 x 360 at 30 frames/s, detail everywhere: too much for the
     emulated phone) drops frames (dropped > 0) while its 440 Hz tone plays without a gap in the
     capture.
-  - --only aac: forced stereo AAC decoding uses DSP rotations.
+  - --only aac: stereo AAC at 44.1 kHz plays to its end with the tones in the capture.
   - --only fir: default stereo AAC at 22.05 kHz uses the DSP for interpolation.
     Both tests check both tones in the output.
   - --only opus: stereo Opus at 48 kHz with MPEG-4 video. Checks the PCM
@@ -383,25 +383,13 @@ class Video:
         print(f'aac: {st}', flush=True)
         if st['state'] != 'ended' or st['err'] or not st['shown'] or not st['sound']:
             return self.fail('aac: incomplete playback')
-        pattern = r'dsp-info: aac rotations=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+) ffts=(\d+)'
-        serial = self.run.cmd('dsp-info', pattern + r'[^\n]*\n', 20) or ''
-        stats = re.search(pattern, serial)
-        if not stats or int(stats[3]):
-            return self.fail('aac: missing statistics or command error')
-        print(f'aac: {stats[0]}', flush=True)
-        if int(stats[5]):
-            return self.fail('aac: video entered the extended FFT path')
-        if self.a.only == 'aac':
-            if not int(stats[1]) or not int(stats[4]):
-                return self.fail('aac: missing forced DSP activity')
-        else:
+        serial = self.run.cmd('dsp-info', r'dsp-info: pcm [^\n]*\n', 20) or ''
+        if self.a.only == 'fir':
             pattern = r'dsp-info: fir samples=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)'
             fir = re.search(pattern, serial)
             if not fir or not int(fir[1]) or int(fir[3]) or not int(fir[4]):
                 return self.fail('fir: missing DSP activity or command error')
             print(f'fir: {fir[0]}', flush=True)
-            if int(stats[1]) or int(stats[4]):
-                return self.fail('fir: unexpected AAC pre-rotations in automatic mode')
             if not re.search(r'dsp-info: pcm .*underruns=0\b', serial):
                 return self.fail('fir: missing PCM statistics or underrun')
         uidemo.emu_ok('stop', self.name)
@@ -968,10 +956,6 @@ def main():
                 '--base', Path(base).resolve(), '--out', flash])
     card = work / 'card.img'
     make_card(card, work / 'clips')
-    if a.only == 'aac':
-        cfg = work / 'fw89-test.cfg'
-        cfg.write_text('audio.dsp_decoders = 2\n')
-        files_test.mtools(['mcopy', '-i', gen.part_spec(card), str(cfg), '::'])
     v = Video(a, name)
     default = 'on' if a.board == 'el71' else 'off'
     wanted = 'on' if a.yuv else 'off'

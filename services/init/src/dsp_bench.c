@@ -131,7 +131,6 @@ struct counters {
 	struct dsp_info dsp;
 	struct dsp_fir_stats fir;
 	struct dsp_mp3_stats mp3;
-	struct dsp_aac_stats aac;
 	struct cpu_snapshot cpu;
 };
 
@@ -140,7 +139,6 @@ static void sample(struct counters *s) {
 	dsp_get_info(&s->dsp);
 	dsp_fir_get_stats(&s->fir);
 	dsp_mp3_get_stats(&s->mp3, false);
-	dsp_aac_get_stats(&s->aac, false);
 	cpu_stats_snapshot(&s->cpu);
 }
 
@@ -175,12 +173,10 @@ static void check_pcm(FILE *out, char *path, bool mp3) {
 	}
 	int b = debug_decode_hash(path, mp3 ? "mp3-dsp" : "aac-dsp", dsp);
 	struct dsp_mp3_stats m;
-	struct dsp_aac_stats c;
 	dsp_mp3_get_stats(&m, false);
-	dsp_aac_get_stats(&c, false);
 	fprintf(out, "hash arm=%s dsp=%s equal=%d work=%u fallback=%u\n", arm, dsp,
-	        !a && !b && !strcmp(arm, dsp), (unsigned)(mp3 ? m.granules : c.rotations),
-	        (unsigned)(mp3 ? m.fallback : c.fallback));
+	        !a && !b && !strcmp(arm, dsp), (unsigned)(mp3 ? m.granules : 0),
+	        (unsigned)(mp3 ? m.fallback : 0));
 }
 
 static int run(FILE *out, struct job *job, int clip, bool video, enum mode mode, enum load load) {
@@ -252,12 +248,10 @@ static int run(FILE *out, struct job *job, int clip, bool video, enum mode mode,
 	        (unsigned)(cpu_level_hz(b.cpu.max) / 1000000), load == PICTURES ? job->count : 0);
 #define DELTA(field) ((unsigned)(b.field - a.field))
 	fprintf(out,
-	        "codec fir=%u fir_fallback=%u mp3=%u mp3_fallback=%u aac=%u fft=%u aac_fallback=%u "
+	        "codec fir=%u fir_fallback=%u mp3=%u mp3_fallback=%u aac=0 fft=0 aac_fallback=0 "
 	        "errors=%u helix=%u helix_errors=%u\n",
 	        DELTA(fir.samples), DELTA(fir.fallback), DELTA(mp3.granules), DELTA(mp3.fallback),
-	        DELTA(aac.rotations), DELTA(aac.ffts), DELTA(aac.fallback),
-	        DELTA(fir.errors) + DELTA(aac.errors) + DELTA(mp3.errors), DELTA(helix.frames),
-	        DELTA(helix.errors));
+	        DELTA(fir.errors) + DELTA(mp3.errors), DELTA(helix.frames), DELTA(helix.errors));
 	fprintf(out,
 	        "pcm blocks=%u underruns=%u silence=%u starved=%u starved_ms=%u ring_min_ms=%u "
 	        "decode_us=%u output_us=%u frames=%llu cache_ms=%u\n",
@@ -339,11 +333,8 @@ int dsp_bench_cmd(int argc, char *argv[]) {
 		        st.state == AUDIOD_PAUSED ? "paused" : "playing");
 		return -1;
 	}
-	const char *missing = !dec_backend_named("aac-dsp")   ? "aac-dsp"
-	                      : !dec_backend_named("mp3-dsp") ? "mp3-dsp"
-	                                                      : NULL;
-	if (missing) {
-		printf("dsp-bench: %s not registered, check dsp-info\n", missing);
+	if (!dec_backend_named("mp3-dsp")) {
+		printf("dsp-bench: mp3-dsp not registered, check dsp-info\n");
 		return -1;
 	}
 	struct job *job = calloc(1, sizeof(*job));

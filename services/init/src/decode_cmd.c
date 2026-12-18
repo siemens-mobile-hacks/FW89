@@ -9,7 +9,6 @@
  *           dsp_run_us=<n> slices=<n> max_slice_us=<n>        (one line; the DSP manager's
  *                                                               counters for this decode)
  * For mp3-dsp, dsp_frames and dsp_refused count single-channel granules.
- * For aac-dsp and m4a-dsp they count single-channel IMDCT rotations. Slices include FFT commands.
  *   decode: error <DEC_ERR_* or -errno>
  * test/emu/flac_dsp_test.py reads them.
  */
@@ -129,7 +128,6 @@ static int decode_run(int argc, char *argv[], char *digest) {
 	struct dec_info info;
 	struct dsp_flac_stats st;
 	struct dsp_mp3_stats mp3;
-	struct dsp_aac_stats aac;
 	struct sha256 sha;
 	struct stat sb;
 	uint64_t frames = 0;
@@ -163,7 +161,6 @@ static int decode_run(int argc, char *argv[], char *digest) {
 	dec_reader_fd(&fr, fd, (uint64_t)sb.st_size);
 	dsp_flac_get_stats(&st, true);
 	dsp_mp3_get_stats(&mp3, true);
-	dsp_aac_get_stats(&aac, true);
 	uint64_t t0 = now_us(), last_yield = t0;
 	err = b ? dec_open_with(&d, &fr.r, path, b) : dec_open(&d, &fr.r, path);
 	if (err == DEC_OK) {
@@ -194,15 +191,6 @@ static int decode_run(int argc, char *argv[], char *digest) {
 			st.busy_us = mp3.busy_us;
 			st.wait_us = mp3.wait_us;
 			st.max_slice_us = mp3.max_slice_us;
-		} else if (!strcmp(dec_backend_name(d), "aac-dsp") ||
-		           !strcmp(dec_backend_name(d), "m4a-dsp")) {
-			dsp_aac_get_stats(&aac, false);
-			st.frames = aac.rotations;
-			st.refused = aac.fallback;
-			st.slices = aac.slices;
-			st.busy_us = aac.busy_us;
-			st.wait_us = aac.wait_us;
-			st.max_slice_us = aac.max_slice_us;
 		}
 		if (!timing) {
 			sha256_hex(&sha, hex);

@@ -34,9 +34,7 @@ enum {
 	/* FW89's own (dsp/flac/flac.asm) */
 	DSP_CMD_FLAC_FRAME = 53,
 	DSP_CMD_FLAC_RUN = 54,
-	DSP_CMD_AAC_ROTATE = 56,
 	DSP_CMD_FIR = 57,
-	DSP_CMD_AAC_FFT = 58,
 };
 
 /* Shared word of the PCM buffer, D:D6DB, and the flag that hands a block over. */
@@ -94,7 +92,7 @@ int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n);
 /* P:1A5E..1E4F holds one program at a time. Hold the codec lock and power,
  * publish NONE before the first write and the owner only after all writes
  * succeed. During boot/reset the power lock excludes codec users. */
-enum dsp_overlay { DSP_OVERLAY_NONE, DSP_OVERLAY_FLAC, DSP_OVERLAY_MP3, DSP_OVERLAY_AAC };
+enum dsp_overlay { DSP_OVERLAY_NONE, DSP_OVERLAY_FLAC, DSP_OVERLAY_MP3 };
 bool dsp_overlay_resident(enum dsp_overlay id);
 void dsp_overlay_replace(enum dsp_overlay id);
 void dsp_mp3_invalidate(bool reset);
@@ -113,7 +111,6 @@ int dsp_mp3_direct_job(uint16_t *job, size_t words, unsigned from, unsigned coun
         unsigned *cookie);
 /* FLAC's XRAM holds part of the FIFO: its jobs wait for the ARM meanwhile. */
 bool dsp_pcm_direct_active(void);
-void dsp_aac_reset(void);
 void dsp_fir_reset(void);
 /* The IRQ handler tries another command, posting the completion semaphore
  * when the group ends. Submit with the codec lock, power and staging held.

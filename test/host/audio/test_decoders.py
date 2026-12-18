@@ -353,41 +353,6 @@ class Behaviour(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr[-3000:])
 
 
-class AacDsp(unittest.TestCase):
-    def test_rotations(self):
-        short = ffts = 0
-        for name in fixtures("aac_"):
-            if "_long_" in name:
-                continue
-            with self.subTest(name):
-                _, arm = HOST.run(FX / name)
-                info, pcm = HOST.run(FX / name, "-A", 0)
-                self.assertEqual(info["backend"], "m4a-dsp" if name.endswith(".m4a") else "aac-dsp")
-                self.assertGreater(info["aac_rotations"], 0)
-                self.assertEqual(info["aac_rotations"], 2 * info["aac_post"])
-                # A long block requests the split and both 256-point FFTs.
-                # Short blocks whose exponent is too small stay on ARM.
-                long_blocks = (info["aac_rotations"] - info["aac_short"]) // 2
-                self.assertGreaterEqual(info["aac_ffts"], 3 * long_blocks)
-                self.assertLessEqual(info["aac_ffts"], 3 * long_blocks + info["aac_short"] // 2)
-                short += info["aac_short"]
-                ffts += info["aac_ffts"]
-                np.testing.assert_array_equal(pcm, arm)
-        self.assertGreater(short, 0)
-        self.assertGreater(ffts, 0)
-
-    def test_partial_fallback_and_seek(self):
-        for name in ("aac_lc_44k_st.m4a", "aac_lc_48k_st.aac", "aac_adif_8k_mo.aac"):
-            ops = ("-p", 9000, "-s", 1800, "-p", 5000, "-s", 150)
-            ref, arm = HOST.run(FX / name, *ops)
-            for refuse in (1, 3):
-                with self.subTest(name, refuse=refuse):
-                    info, pcm = HOST.run(FX / name, "-A", refuse, *ops)
-                    self.assertEqual(info["seeks"], ref["seeks"])
-                    self.assertGreater(info["aac_rotations"], refuse)
-                    np.testing.assert_array_equal(pcm, arm)
-
-
 class Mp3Dsp(unittest.TestCase):
     """mp3-dsp: Helix with the synthesis model of the DSP (mp3model.c, doc/mp3-dsp.md)."""
 

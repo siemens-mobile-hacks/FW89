@@ -163,7 +163,6 @@ void dsp_flac_load(void) {
 		return;
 	dsp_overlay_replace(DSP_OVERLAY_NONE);
 	dsp_mp3_invalidate(true);
-	dsp_aac_reset();
 	dsp_fir_reset();
 	if (dsp_current_personality()->fw89_code)
 		load_program();

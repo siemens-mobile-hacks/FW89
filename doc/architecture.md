@@ -460,12 +460,14 @@ script's.
 
 **audiod:**
 - *Decoder registry:* one backend per format, ranked **FW89 DSP decoder > ARM decoder** (D11). A
-  format gets a DSP backend as soon as one passes its tests.
+  format gets a DSP backend as soon as one passes its tests: FLAC (D55), MP3 (D108) and AAC-LC
+  (D114) have one, automatic wherever the DSP takes FW89 code.
 - *ARM fallback decoders:*
 
   | Format | Decoder |
   |---|---|
-  | MP3, AAC | AOSP/OpenCORE PacketVideo decoders (Apache-2.0, fixed point, ARMv5E assembly) |
+  | MP3, AAC-LC | Helix (D106), with the synthesis as DSP jobs where the DSP takes FW89 code |
+  | MPEG-2.5 MP3, HE-AAC, ADIF | AOSP/OpenCORE PacketVideo decoders (Apache-2.0, fixed point) |
   | AMR | opencore-amr |
   | Vorbis | Tremor (low-memory branch) |
   | FLAC | dr_flac |
