@@ -44,22 +44,12 @@ def stock_map(base: bytes) -> dict:
     return smap
 
 
-def s66_layout(board: str, base: bytes) -> bool:
-    """Whether BASE is the S66 stock the S66's pool and Flasher kit were planned on."""
-    if board != 's66':
-        return False
-    try:
-        plan(base)
-    except ValueError:
-        return False
-    return True
-
-
 def validate(board: str, base: bytes, image: bytes) -> None:
-    if not s66_layout(board, base):
+    if board != 's66':
         stock_map(base)
         validate_image(image)
         return
+    plan(base)
     if base[START + 0x3C:START + 0x40] != b'CJKT' or base.startswith(b'FW89', START + 0x40):
         raise ValueError('expected an original S66 stock base')
     validate_image(image)
@@ -92,7 +82,7 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
     if pooled and (not verify or not after_run or restore is not None):
         raise ValueError('pooled layout requires --verify --after-run, OS-only restore is unsafe')
     validate(board, base, image)
-    ffs = ([r for *_, ranges in PARTS for r in ranges] if s66_layout(board, base) else
+    ffs = ([r for *_, ranges in PARTS for r in ranges] if board == 's66' else
            [tuple(r) for n in stock_volumes.VOLUMES for r in stock_map(base)[n]])
     end = START + len(image)
     expected = bytearray(base)
