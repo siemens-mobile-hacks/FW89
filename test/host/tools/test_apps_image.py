@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """tools/apps_image.py: the apps area's spans from a board's map and the image's size (D111), and
-the apps-area file: erased spans, the flash's bytes between them, nothing of the core image."""
+the apps-area files: one per contiguous run, erased, never covering the stock region, the crash log
+or any other region that is not the apps area."""
 import json
 import subprocess
 import sys
@@ -10,7 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import apps_image  # noqa: E402
+import boardgen  # noqa: E402
 
 MiB = 0x100000
 
@@ -38,21 +41,58 @@ class AppsImage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'runs into the apps region'):
             apps_image.apps_spans(self.s75, 8 * MiB)
 
+    def files(self, fmap, image_size, flash=None):
+        spans = apps_image.apps_spans(fmap, image_size)
+        with tempfile.TemporaryDirectory() as out:
+            files = apps_image.apps_area_image(
+                spans, lambda n, s: Path(out) / apps_image.file_name('Apps{n}_From_{from}.bin', n, s),
+                flash=flash)
+            self.assertEqual(sorted(p.name for p in Path(out).iterdir()), sorted(p.name for *_, p in files))
+            return [(s, d, p.name) for s, d, p in files]
+
     def test_file(self):
-        spans = apps_image.apps_spans(self.el71, 8 * MiB + 4)
         flash = bytearray(b'\x5a' * (64 * MiB))
-        with tempfile.TemporaryDirectory() as out:
-            path = Path(out) / 'apps.bin'
-            start, _ = apps_image.apps_area_image(spans, path, flash=flash)
-            data = path.read_bytes()
-        self.assertEqual(start, 0xA08C0000)
-        self.assertEqual(len(data), 0xA1800000 - start)
-        self.assertEqual(data[:0xA0F80000 - start], b'\xff' * (0xA0F80000 - start))
-        self.assertEqual(data[0xA0F80000 - start:0xA1000000 - start], b'\x5a' * 0x80000)
-        self.assertEqual(data[0xA1000000 - start:], b'\xff' * (8 * MiB))
-        with tempfile.TemporaryDirectory() as out:
-            apps_image.apps_area_image(spans, Path(out) / 'erased.bin')
-            self.assertEqual(set((Path(out) / 'erased.bin').read_bytes()), {0xff})
+        files = self.files(self.el71, 8 * MiB + 4, flash)
+        self.assertEqual([(s, len(d), n) for s, d, n in files], [
+            (0xA08C0000, 0xA0F80000 - 0xA08C0000, 'Apps1_From_008C.bin'),
+            (0xA1000000, 8 * MiB, 'Apps2_From_0100.bin')])
+        self.assertEqual({b for _, d, _ in files for b in set(d)}, {0xff})
+        self.assertEqual(apps_image.apps_runs([(0x100, 0x100), (0, 0x100), (0x300, 0x10)]),
+                         [(0, 0x200), (0x300, 0x10)])
+
+    def test_no_file_covers_another_region(self):
+        """On every NewSGold board, release and debug: the apps files cover apps regions only."""
+        for board in ('el71', 'e71', 's75', 's68'):
+            image = boardgen.image_of(board)
+            for into in (False, True):
+                fmap = json.loads(json.dumps(flashmap(board, image)))
+                fmap['flash']['image_into_apps'] = into
+                regions = fmap['flash']['region']
+                others = [(r['start'], r['start'] + r['size'], r['name']) for r in regions if r['kind'] != 'apps']
+                apps = [(r['start'], r['start'] + r['size']) for r in regions if r['kind'] == 'apps']
+                self.assertIn('crashlog', {r['kind'] for r in regions})
+                for size in (6 * MiB, 7.5 * MiB) + ((9 * MiB,) if into else ()):
+                    with self.subTest(board=board, into=into, size=size):
+                        for s, d, _ in self.files(fmap, int(size)):
+                            e = s + len(d)
+                            self.assertTrue(any(a <= s and e <= b for a, b in apps), f'{s:#x}-{e:#x}')
+                            for a, b, name in others:
+                                if name == 'fw' and into:
+                                    continue
+                                self.assertFalse(a < e and s < b, f'{s:#x}-{e:#x} covers {name}')
+
+    def test_sgold_apps_clear_of_stock(self):
+        """The SGOLD layouts' apps ranges miss every stock volume, the kept sectors and the crash log."""
+        sys.path.insert(0, str(ROOT / 'tools/re'))
+        import stock_volumes
+        for lay, ranges in boardgen.SGOLD_APPS.items():
+            used = [r for v in boardgen.SGOLD_MAPS[lay].values() for r in v]
+            used += stock_volumes.APPS_RESERVED['a' if lay == 'a' else 'b']
+            for s, e in ranges:
+                s = 0x840000 if s is None else s
+                for a, b in used:
+                    with self.subTest(layout=lay, range=f'{s:#x}-{e:#x}'):
+                        self.assertFalse(a < e and s < b, f'covers {a:#x}-{b:#x}')
 
 
 if __name__ == '__main__':

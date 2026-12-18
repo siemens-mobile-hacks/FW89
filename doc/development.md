@@ -1469,8 +1469,8 @@ folder (default `../FW89-hw`). The default run updates RAM, flash and emulator f
   the image itself, `FW89-<revision>_<PHONES>_From_0008.bin`, written at 0x80000: built
   with `kit.env`'s bases, it embeds every phone's stock resources (`tools/embedded_audio.py`;
   the DSP startup stream goes into every variation, RAM payloads too, `tools/dsp_bundle.py`);
-  and the apps area (D111), `FW89-<revision>_<PHONES>_Apps_From_<addr>.bin`, from the apps area's
-  first byte to 0x1800000 (`tools/apps_image.py`, made by `fw89.py flash --apps-out`). The
+  and the apps area (D111), `FW89-<revision>_<PHONES>_Apps<n>_From_<addr>.bin`, one per
+  contiguous run, covering nothing else (`tools/apps_image.py`, made by `fw89.py flash --apps-out`). The
   S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`); it gets no
   apps file yet.
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).

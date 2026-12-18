@@ -11,11 +11,11 @@ Card updates require --sdcard. The outputs are:
     release application payload <b>/fw89-s66-app.bin, beside its own diagnostic files);
   - card boot: sdcard/<b>/fw89.img, the same payload; the image it replaces is kept as
     fw89-previous.img. Only the EL71 and S75 have the stock patch that boots it (vkp/);
-  - flash, debug by default (release for S66 or with --release), unzipped, in flasher/<image>/: two
-    install files for every phone of a shared image, the core (FW89-<rev>_<PHONES>_From_<addr>.bin,
-    the image, written at the fw region) and the apps area (FW89-<rev>_<PHONES>_Apps_From_<addr>.bin,
-    D111, written where it says; tools/apps_image.py), and for the S66 the install and undo files
-    of its backup (s66/).
+  - flash, debug by default (release for S66 or with --release), unzipped, in flasher/<image>/:
+    the install files for every phone of a shared image, the core (FW89-<rev>_<PHONES>_From_<addr>.bin,
+    the image, written at the fw region) and the apps area, one file per contiguous run
+    (FW89-<rev>_<PHONES>_Apps<n>_From_<addr>.bin, D111, written where it says, covering nothing
+    else; tools/apps_image.py), and for the S66 the install and undo files of its backup (s66/).
 Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
 S75 and S68, card boot on the EL71 and S75, the S66 full image; a failure is retried once alone)
@@ -178,14 +178,15 @@ def build_flash(image, phones, out, logs, env, debug):
     phone_names = '_'.join(p.upper() for p in phones)
     name = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_From_{start >> 16:04X}.bin'
     shutil.copyfile(img, stage / name)
-    # The apps area (D111), the second file: erased, with the stock region (every phone's audio
-    # script) and the erased crash log between its spans, as fw89.py flash makes them.
+    # The apps area (D111): one erased file per contiguous run, never the stock region or the
+    # crash log between them, as fw89.py flash makes them.
     spans = apps_image.apps_spans(fwmap, img.stat().st_size)
-    apps_name = (f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_Apps_From_'
-                 f'{(spans[0][0] - fwmap["flash"]["base"]) >> 16:04X}.bin')
+    apps_pattern = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_Apps{{n}}_From_{{from}}.bin'
+    apps_names = [apps_image.file_name(apps_pattern, n, s, fwmap['flash']['base'])
+                  for n, (s, _) in enumerate(apps_image.apps_runs(spans), 1)]
     flash = out / f'{image}-apps-flash.bin'
     cmd = [sys.executable, 'tools/fw89.py', 'flash', '--board', phones[0], '--base', str(base(env, phones[0])),
-           '--out', str(flash), '--apps-out', str(stage / apps_name)]
+           '--out', str(flash), '--apps-out', str(stage / apps_pattern)]
     cmd += ['--debug'] if suffix else []
     for p in phones[1:]:
         cmd += ['--also', f'{p}={base(env, p)}']
@@ -195,7 +196,7 @@ def build_flash(image, phones, out, logs, env, debug):
         f.unlink(missing_ok=True)
     if failed:
         raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
-    return {f'flasher/{image}/{name}': stage / name, f'flasher/{image}/{apps_name}': stage / apps_name}
+    return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names)}
 
 
 def tests(board, kit, out, env, sdcard=True):

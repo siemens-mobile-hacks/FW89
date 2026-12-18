@@ -31,7 +31,8 @@ class HardwareKit(unittest.TestCase):
             board.mkdir(parents=True)
             (board / 'flashmap.json').write_text(
                 '{"flash":{"base":0,"block":262144,"region":[{"kind":"fw","start":524288,"size":7864320},'
-                '{"kind":"apps","start":8388608,"size":7864320}]}}')
+                '{"kind":"apps","start":8388608,"size":7864320},{"kind":"stock","start":16252928,"size":262144},'
+                '{"kind":"crashlog","start":16515072,"size":262144},{"kind":"apps","start":16777216,"size":8388608}]}}')
             ready = threading.Event()
 
             def ram(*args):
@@ -43,7 +44,9 @@ class HardwareKit(unittest.TestCase):
 
             def run(cmd, *args):
                 if '--apps-out' in cmd:
-                    Path(cmd[cmd.index('--apps-out') + 1]).write_bytes(b'apps')
+                    pattern = cmd[cmd.index('--apps-out') + 1]
+                    for n, at in ((1, '0080'), (2, '0100')):
+                        Path(pattern.format(n=n, **{'from': at})).write_bytes(b'apps%d' % n)
                 return 0
 
             argv = ['kit.py', '--kit', temp, '--board', 'el71', '--quick', '--allow-dirty', '-j', '1']
@@ -53,8 +56,10 @@ class HardwareKit(unittest.TestCase):
                     run=run, say=lambda msg: ready.set() if str(new) in msg else None):
                 self.assertEqual(kit.main(), 0)
             self.assertIn(new.name, (root / 'BUILD.txt').read_text())
-            # The apps area (D111) starts at 0x800000, where fw ends: the second file.
-            self.assertEqual((folder / 'FW89-1234567-dirty_E71_EL71_Apps_From_0080.bin').read_bytes(), b'apps')
+            # The apps area (D111), one file per run: 0x800000 (where fw ends) and 0x1000000; the
+            # stock region and the crash log between them are in neither.
+            self.assertEqual((folder / 'FW89-1234567-dirty_E71_EL71_Apps1_From_0080.bin').read_bytes(), b'apps1')
+            self.assertEqual((folder / 'FW89-1234567-dirty_E71_EL71_Apps2_From_0100.bin').read_bytes(), b'apps2')
 
     def plan(self, *args):
         temp = tempfile.TemporaryDirectory()

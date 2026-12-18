@@ -5,7 +5,7 @@
   tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
-                      [--also BOARD=FULLFLASH ...] [--install-out FILE] [--apps-out FILE]
+                      [--also BOARD=FULLFLASH ...] [--install-out FILE] [--apps-out PATTERN]
                       [--no-stock-midi-bank]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
                       [--sdcard DIR|IMG] [--data-dir DIR] [--no-stock-midi-bank]
@@ -996,21 +996,24 @@ def make_flash(board, debug, config, base, data_dir=None, flash=None,
     log(f'{flash.relative_to(ROOT) if flash.is_relative_to(ROOT) else flash}')
     if apps_out or packages:
         fmap = json.loads((out / 'gen/flashmap.json').read_text())
-        path = Path(apps_out).resolve() if apps_out else flash.with_name(f'{flash.stem}-apps.bin')
-        start, data = write_apps_image(fmap, img, path, flash.read_bytes(), packages, package_shift)
+        pattern = str(Path(apps_out).resolve()) if apps_out else str(flash.with_name(f'{flash.stem}-apps{{n}}.bin'))
+        files = write_apps_image(fmap, img, pattern, flash.read_bytes(), packages, package_shift)
         if packages:
-            # The emulator's flash gets the packages too: the apps file written at its start.
+            # The emulator's flash gets the packages too: each apps file written at its start.
             whole = bytearray(flash.read_bytes())
-            at = start - fmap['flash']['base']
-            whole[at:at + len(data)] = data
+            for start, data, _ in files:
+                at = start - fmap['flash']['base']
+                whole[at:at + len(data)] = data
             flash.write_bytes(whole)
     return flash
 
 
-def write_apps_image(flashmap, img, path, flash, packages=(), shift=0):
-    """The apps-area file (tools/apps_image.py) beside the core image IMG: written at its start,
-    with PACKAGES preinstalled for IMG's core. Returns (its start, its bytes)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
+    """The apps-area files (tools/apps_image.py) beside the core image IMG, one per contiguous
+    run of the apps area, named by PATTERN ({n}, {from}: apps_image.file_name; without {n} a
+    second run is an error), with PACKAGES preinstalled for IMG's core. Returns
+    [(start, bytes, path)]."""
+    base = flashmap['flash']['base']
     spans = apps_image.apps_spans(flashmap, img.stat().st_size)
     core = None
     if packages:
@@ -1022,15 +1025,22 @@ def write_apps_image(flashmap, img, path, flash, packages=(), shift=0):
         version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
                             (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
         core, _ = appstore.core_description(elf, f'{version[1]}.{version[2]}')
-    start, data = apps_image.apps_area_image(
-        spans, path, [Path(p).resolve() for p in packages], flash=flash,
-        flash_base=flashmap['flash']['base'], core=core,
-        partition=apps_image.PARTITION.get(flashmap['board']), block=flashmap['flash']['block'],
-        shift=shift)
-    log(f'{path}: {path.stat().st_size} bytes to write at {start:#010x} '
-        f'(flash offset {start - flashmap["flash"]["base"]:#x}), the apps area: '
-        + ', '.join(f'{a:#010x}-{a + n - 1:#010x}' for a, n in spans))
-    return start, data
+    runs = apps_image.apps_runs(spans)
+    if len(runs) > 1 and '{n}' not in pattern:
+        raise BuildError(f'{pattern}: the apps area is {len(runs)} files, name them with {{n}}')
+
+    def out(n, start):
+        path = Path(apps_image.file_name(pattern, n, start, base))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+    files = apps_image.apps_area_image(
+        spans, out, [Path(p).resolve() for p in packages], flash=flash, flash_base=base,
+        core=core, partition=apps_image.PARTITION.get(flashmap['board']),
+        block=flashmap['flash']['block'], shift=shift)
+    for start, data, path in files:
+        log(f'{path}: {len(data)} bytes to write at {start:#010x} (flash offset {start - base:#x}, '
+            f'to {start + len(data) - 1:#010x})')
+    return files
 
 
 def cmd_flash(a):
@@ -1164,9 +1174,9 @@ def main():
                     help="another phone of the image: its backup's audio script joins the stock region")
     sp.add_argument('--install-out', metavar='FILE',
                     help='also write the install file (fw to the end of crashlog), one for every phone given')
-    sp.add_argument('--apps-out', metavar='FILE',
-                    help='also write the apps-area file (D111): the first apps span to the end of the '
-                    'last, erased apps and the flash\'s bytes between; the kit\'s second file')
+    sp.add_argument('--apps-out', metavar='PATTERN',
+                    help='also write the apps-area files (D111), one per contiguous apps run and nothing '
+                    'else: {n} is the file\'s number from 1, {from} its flash offset in 64 KiB (hex)')
     sp.add_argument('--package', action='append', metavar='FILE',
                     help='install this .elf or .pkg89 into the apps area (D111), as the kit can')
     sp.add_argument('--package-shift', type=lambda v: int(v, 0), default=0, help=argparse.SUPPRESS)

@@ -3971,10 +3971,11 @@ maintainable.
   On the S66 (layout A, 2 MiB partitions) A1000000–A117FFFF and A11C0000–A11FFFFF are flasher
   only (partition 8 also holds the audio sectors) and A1200000–A17FFFFF is writable (S66
   emulator boot log).
-- The kit writes two files per phone: the core image as before (never reaching the apps area)
-  and `..._Apps_From_<addr>.bin`, from the first span to the end of the last, the spans erased
-  and the stock region and the erased crash log between them, as `fw89.py flash --apps-out`
-  makes it. `fw89.py flash --package FILE` installs packages into both (the kit's tool,
+- The kit writes the core image as before (never reaching the apps area) and the apps area as
+  one erased file per contiguous run, `..._Apps<n>_From_<addr>.bin`, as `fw89.py flash
+  --apps-out` makes them: no file covers the stock region, the crash log or any other region,
+  so the crash log is kept for the stock firmware (owner, 2026-12-18; at first one file ran
+  from the first span to the end of the last and erased the crash log). `fw89.py flash --package FILE` installs packages into both (the kit's tool,
   `tools/appstore/`, is lib/appstore built for the host, linked against the image's own export
   table read from its ELF, flasher-only pieces first). The S66 flasher gets no apps file yet:
   erasing 0x1000000–0x1800000 conflicts with `full.py`'s checks and the undo flow.

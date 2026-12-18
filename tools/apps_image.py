@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""The apps-area image (D111): the second file a phone's install writes, after the core image.
+"""The apps-area files (D111): what a phone's install writes after the core image.
 
-It covers the apps area from its first span's start to its last span's end as one file, so a
-flasher writes it in one go: the spans erased (a fresh apps store), and between them what the
-phone's flash holds there once installed (on the NewSGold the stock region and the erased crash
-log, from fw89img build-flash's output). The core image never reaches the apps area: on the EL71
-and E71, whose image may run past the fw region, the first span starts at the erase block after
-the image's end (tools/fw89img/src/board.ts appsSpans, os/nuttx/boards/pmb887x/src/fw89_apps_area.c).
+One file per contiguous run of the apps area, erased (a fresh apps store) or holding the packages
+preinstalled: a file never covers anything else, so the stock region and the crash log between
+the NewSGold's two apps regions keep what the phone holds there. The core image never reaches the
+apps area: on the EL71 and E71, whose image may run past the fw region, the first span starts at
+the erase block after the image's end (tools/fw89img/src/board.ts appsSpans,
+os/nuttx/boards/pmb887x/src/fw89_apps_area.c).
 """
 
 import sys
@@ -59,35 +59,53 @@ def apps_pieces(spans, partition):
     return out
 
 
-def apps_area_image(spans, out_path, packages=(), *, flash=None, flash_base=0xA0000000,
+def apps_runs(spans):
+    """SPANS merged where they touch: [(start, size)], one per apps-area file."""
+    runs = []
+    for s, n in sorted(spans):
+        if n <= 0 or (runs and s < runs[-1][0] + runs[-1][1]):
+            raise ValueError(f'bad apps span {s:#010x}+{n:#x}')
+        if runs and runs[-1][0] + runs[-1][1] == s:
+            runs[-1] = (runs[-1][0], runs[-1][1] + n)
+        else:
+            runs.append((s, n))
+    return runs
+
+
+def file_name(pattern, n, start, flash_base=0xA0000000):
+    """PATTERN with {n} (the file's number, from 1) and {from} (its flash offset in 64 KiB, four
+    hex digits, as in a Flasher file name) filled in."""
+    return pattern.format(n=n, **{'from': f'{(start - flash_base) >> 16:04X}'})
+
+
+def apps_area_image(spans, out, packages=(), *, flash=None, flash_base=0xA0000000,
                     core=None, partition=None, block=None, shift=0):
-    """Writes the apps-area image of SPANS ([(start, size)], CPU addresses) to OUT_PATH and returns
-    (its start address, its bytes). FLASH (the whole flash's bytes from FLASH_BASE) supplies the
-    bytes between the spans; without it they are erased. PACKAGES (.elf or .pkg89 paths) are
-    installed with lib/appstore (tools/appstore/appstore.py) for CORE (the text of
-    appstore.core_description), flasher-only pieces first so the run-time space stays free;
-    PARTITION and BLOCK are the flash's. SHIFT (tests) links them for another core, as a core
-    update leaves them: the phone relinks them on its first start."""
+    """Writes the apps-area files of SPANS ([(start, size)], CPU addresses), one per run
+    (apps_runs), to OUT(n, start) -> path, and returns [(start, bytes, path)] in address order.
+    PACKAGES (.elf or .pkg89 paths) are installed with lib/appstore (tools/appstore/appstore.py)
+    for CORE (the text of appstore.core_description), flasher-only pieces first so the run-time
+    space stays free; PARTITION and BLOCK are the flash's. SHIFT (tests) links them for another
+    core, as a core update leaves them: the phone relinks them on its first start. FLASH (the
+    whole flash's bytes from FLASH_BASE) only bounds the area: no byte of it is written."""
     if not spans:
         raise ValueError('no apps area')
-    spans = sorted(spans)
-    start, end = spans[0][0], spans[-1][0] + spans[-1][1]
-    if flash is None:
-        data = bytearray(b'\xff' * (end - start))
-    else:
-        if start < flash_base or end > flash_base + len(flash):
-            raise ValueError(f'the apps area {start:#010x}-{end:#010x} lies outside the flash')
-        data = bytearray(flash[start - flash_base:end - flash_base])
-    for s, size in spans:
-        if s < start or size <= 0:
-            raise ValueError(f'bad apps span {s:#010x}+{size:#x}')
-        data[s - start:s - start + size] = b'\xff' * size
+    runs = apps_runs(spans)
+    start, end = runs[0][0], runs[-1][0] + runs[-1][1]
+    if flash is not None and (start < flash_base or end > flash_base + len(flash)):
+        raise ValueError(f'the apps area {start:#010x}-{end:#010x} lies outside the flash')
+    # The store's view: the runs erased, the gaps between them never read nor written.
+    data = bytearray(b'\xff' * (end - start))
     if packages:
         sys.path.insert(0, str(Path(__file__).resolve().parent / 'appstore'))
         import appstore
-        pieces = apps_pieces(spans, partition)
+        pieces = apps_pieces(runs, partition)
         order = [p for p in pieces if not p[2]] + [p for p in pieces if p[2]]
         print(appstore.install(data, start, [(a, n, block, False) for a, n, _ in order], core,
                                packages, shift=shift), end='')
-    Path(out_path).write_bytes(data)
-    return start, bytes(data)
+    files = []
+    for i, (s, n) in enumerate(runs, 1):
+        path = Path(out(i, s))
+        chunk = bytes(data[s - start:s - start + n])
+        path.write_bytes(chunk)
+        files.append((s, chunk, path))
+    return files
