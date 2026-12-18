@@ -115,7 +115,7 @@ test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include -I"$gsm/platform/include"
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
 	hal/src/boot/ebu.c hal/src/boot/flash_id.S hal/src/boot/flash_otp.S
 	hal/src/boot/hwid.c hal/src/board/board_detect.c hal/src/board/board_match.c
-	hal/src/stm/stm.c hal/src/usart/usart.c
+	hal/src/stm/stm.c hal/src/usart/usart.c hal/src/usart/bt_uart.c
 	hal/src/vic/vic.c hal/src/dif/dif.c hal/src/dif/w2182.c hal/src/w2182/w2182_chip.c
 	hal/src/dma/dma.c
 	hal/src/w2182/w2182_seq.c hal/src/i2c/i2c.c
