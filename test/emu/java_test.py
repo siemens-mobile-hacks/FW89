@@ -58,7 +58,7 @@ PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
-from uidemo import wait_registered  # noqa: E402
+from uidemo import close_low_battery, wait_registered  # noqa: E402
 
 GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
@@ -152,6 +152,7 @@ def main():
             serial('--expect', 'input: END released', '--timeout', '120')
             time.sleep(3)
             serial('--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
+            check(close_low_battery(name, board), 'java: "Battery low" closed after boot')
 
             def program(main, want_exit):
                 start = mark()
