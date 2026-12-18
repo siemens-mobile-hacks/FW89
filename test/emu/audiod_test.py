@@ -25,7 +25,8 @@ S75 (D11): the WAV pipeline only, on the loudspeaker (no headset is detectable t
 emulator, doc/emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md) with noise inside the stock
 graph's passband (800-1800 Hz) and the graph's fade-in skipped. That graph is not flat even
 there, so the plain correlation is printed and the check is on the correlation through a 64-tap
-response fitted on the first half of the capture and tested on the second (equalised()).
+response fitted on the first half of the capture and tested on the second (equalised()). The
+loudspeaker is mono (the PMIC's MONO output), so capture and reference are compared as mixes.
 
   test/emu/audiod_test.py --board el71|s75 [--name N] [--no-build] [--quick]
 """
@@ -565,10 +566,13 @@ def s75_main(a, flash, ref_dir, fx, failures):
     for fmt, f in fx['pipeline']:
         m = match(x, rate, ref_dir, f, 0)
         skip = int(2.5 * rate)  # the stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
-        c = corr(m.s[skip:], m.t[skip:])
-        e = equalised(m.s[skip:], m.t[skip:])
-        print(f'pipeline {fmt} (800-1800 Hz, after 2.5 s): L {c[0]:.4f} R {c[1]:.4f}; through '
-              f'the stock graph\'s fitted response L {e[0]:.5f} R {e[1]:.5f}')
+        # One loudspeaker on the PMIC's mono output (the bsp's LOUDSPEAKER, in = "PMIC:MONO"):
+        # the capture is the channels' mix, so both sides are compared as mono.
+        s, t = (np.repeat(v[skip:].mean(axis=1, keepdims=True), 2, axis=1) for v in (m.s, m.t))
+        c = corr(s, t)
+        e = equalised(s, t)
+        print(f'pipeline {fmt} (800-1800 Hz, after 2.5 s, mono): {c[0]:.4f}; through '
+              f'the stock graph\'s fitted response {e[0]:.5f}')
         if min(e) < PIPELINE_MIN:
             failures.append(f'pipeline {fmt}: equalised correlation {min(e):.4f} < {PIPELINE_MIN}')
 
