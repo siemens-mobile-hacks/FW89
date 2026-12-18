@@ -3779,3 +3779,11 @@ and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet impleme
   EL71 and S66. A package more than 3 % slower than built in stays built in on that phone family
   (the owner may revisit this).
 - The SDK gets a guide and templates (a UI app, a console program, a library, a .pkg89).
+
+*Implementation (branch fw89-packages), step 1, the SGOLD stream:* the S66 DSP startup stream
+and the route tables are in every SGOLD full image and RAM payload (`tools/sgold/audio.py`, from
+`FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`); without a donor the build warns and the DSP stays off,
+as on the SGOLD2. The stock's copies are never read. The S66 storage no longer depends on them:
+only the EELITE battery calibration is still snapshotted before storage may make its bank busy.
+The S66 Flasher kit refuses an image without the stream. The stock partition table is still read
+at start to cross-check the volume maps; step 4 moves that check into the apps store's header.

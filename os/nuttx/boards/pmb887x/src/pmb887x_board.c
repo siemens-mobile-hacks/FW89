@@ -19,7 +19,7 @@
 #include <hal/rtc.h>
 #include <hal/stm.h>
 #include <hal/wdt.h>
-#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+#ifdef CONFIG_PMB887X_SGOLD_FULL
 #include <platform/sgold_resources.h>
 #endif
 #ifdef CONFIG_RTC
@@ -200,15 +200,18 @@ void board_late_initialize(void) {
 	fw89_rom_mount();
 #endif
 #ifdef CONFIG_PMB887X_SGOLD_FULL
+	/* The S66's DSP stream and route tables are the image's own (platform/dsp/sgold_dsp.c). */
+	if (fw89_board_is(FW89_PHONE_S66) && !sgold_audio_ready())
+		syslog(LOG_ERR, "sgold: no valid DSP stream in the image, DSP off\n");
 #ifndef CONFIG_FW89_RAMBOOT
-	/* The audio and battery calibration are the S66 stock's (platform/dsp/sgold_dsp.c): a
-	 * damaged copy stops the S66's storage, which shares their sectors; other phones go on. */
-	if (!sgold_resources_load()) {
+	/* The battery calibration is read from EELITE before storage may make its bank busy: on the
+	 * S66 a missing one stops the storage; other phones go on. */
+	if (!sgold_calibration_load()) {
 		if (fw89_board_is(FW89_PHONE_S66)) {
-			syslog(LOG_ERR, "sgold: invalid audio or calibration, storage disabled\n");
+			syslog(LOG_ERR, "sgold: invalid calibration, storage disabled\n");
 			return;
 		}
-		syslog(LOG_INFO, "sgold: no S66 audio or calibration on %s\n", fw89_board()->name);
+		syslog(LOG_INFO, "sgold: no S66 calibration on %s\n", fw89_board()->name);
 	}
 #endif
 	if (fw89_sgold_storage() < 0)

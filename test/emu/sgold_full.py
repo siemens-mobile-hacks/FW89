@@ -296,34 +296,30 @@ def exercise(name, flash, ram=None):
 
 
 def reject_bad_stream(name, base, image, tmp):
-    # Flip one payload byte in the disposable input. The S66 data and descriptors stay intact.
-    changed = bytearray(base)
-    if audio.embedded(image):
-        # Re-seal the outer image to exercise the runtime stream check.
-        edited = bytearray(image)
-        start = edited.index(audio.MARKER) + len(audio.MARKER)
-        _, lo, hi, _ = audio.PARTS[0]
-        edited[start + hi - lo + 7] ^= 1
-        edited[0x64:0x84] = bytes(32)
-        edited[0x64:0x84] = hashlib.sha256(edited).digest()
-        image = bytes(edited)
-    else:
-        changed[0x11A888D] ^= 1
+    # The stream is the image's own (D111): flip one byte of the embedded copy and re-seal the
+    # image. The DSP must stay off and never see a word; storage is independent of it.
+    require(audio.embedded(image), 'the image carries no S66 DSP stream')
+    edited = bytearray(image)
+    start = edited.index(audio.MARKER) + len(audio.MARKER)
+    _, lo, hi, _ = audio.PARTS[0]
+    edited[start + hi - lo + 7] ^= 1
+    edited[0x64:0x84] = bytes(32)
+    edited[0x64:0x84] = hashlib.sha256(edited).digest()
+    image = bytes(edited)
     flash = tmp / 'unsupported.bin'
-    package('s66', changed, image, flash)
+    package('s66', base, image, flash)
     con = Console(name)
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
         '--sim', 'none', '--trace-io', 'DSP,SCU', '--trace-time')
     try:
-        wait(con, 'ui: storage settings.drive_io')
-        require('sgold: invalid audio or calibration' in con.text(), 'damaged DSP stream accepted')
-        require('sgold: /data mounted' not in con.text(), 'unexpected mount after a resource error')
-        require('fw89_main: audiod 0' not in con.text(), 'audio started despite invalid DSP stream')
+        wait(con, 'fw89_main: ui 0', timeout=60)
+        require('sgold: no valid DSP stream in the image, DSP off' in con.text(),
+                'damaged DSP stream accepted')
+        require('sgold: /data mounted' in con.text(), 'storage depends on the DSP stream')
     finally:
         run(*EMU, 'stop', name)
-    package('s66', changed, image, con.log.parent / 'flash.bin', verify=True)
     trace = (con.log.parent / 'trace.log').read_text(errors='replace')
-    require('[DSP] WRITE' not in trace, 'DSP writes before validation')
+    require('[DSP] WRITE' not in trace, 'DSP writes with an invalid stream')
 
 
 def check_restored_data(base, image, used, tmp):

@@ -4,6 +4,7 @@
 #include <board.h>
 #include <hal/sgold_adc.h>
 #include <platform/power.h>
+#include <platform/sgold_resources.h>
 
 #include "eelite.h"
 
@@ -38,6 +39,14 @@ int power_init(void) {
 	cal.high = high;
 	cal.span = span;
 	return 0;
+}
+
+bool sgold_calibration_load(void) {
+	return power_init() == 0;
+}
+
+bool sgold_calibration_ready(void) {
+	return cal.span != 0;
 }
 
 int power_battery_read(struct power_battery *bat) {

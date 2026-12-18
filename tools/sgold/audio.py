@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Validate and optionally embed the S66 route tables and DSP bootstrap."""
+"""Validate and embed the S66 route tables and DSP bootstrap in the image (D111: FW89 reads no stock
+bytes at run time; without a donor fullflash the DSP stays off)."""
 import hashlib
 import os
 from pathlib import Path
@@ -41,7 +42,7 @@ def embedded(image):
 
 
 def generate(base, out):
-    """Write OUT/gen/fw89_audio.h. With no owner backup retain legacy NOR loading."""
+    """Write OUT/gen/fw89_audio.h. Without a donor BASE the image has no stream and its DSP stays off."""
     header = Path(out) / 'fw89_audio.h'
     lines = ['/* SPDX-License-Identifier: MIT */', '#pragma once',
              f'#define FW89_AUDIO_BUILTIN {int(base is not None)}']

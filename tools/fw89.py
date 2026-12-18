@@ -40,8 +40,10 @@ gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run
 The EL71 and E71 share sgold2-240x320 in the same way. Every fw89 image and RAM payload carries
 the DSP startup stream of FW89_AUDIO_<PHONE> or FW89_FULLFLASH_<PHONE>, checked against the
 board's hashes (tools/dsp_bundle.py, D12): a fullflash without an accepted stream fails the
-build; without a fullflash the build warns and that phone's DSP stays off. Installed images embed verified
-audio from FW89_AUDIO_<BOARD> or FW89_FULLFLASH_<BOARD> when set. Without a donor for a
+build; without a fullflash the build warns and that phone's DSP stays off. The SGOLD full image
+(sgold-132x176) and its RAM payload carry the S66 DSP stream and route tables of FW89_AUDIO_S66 or
+FW89_FULLFLASH_S66 the same way: FW89 reads no stock bytes at run time (D111). Installed SGOLD2 images
+embed verified audio from FW89_AUDIO_<BOARD> or FW89_FULLFLASH_<BOARD> when set. Without a donor for a
 phone, flash provides its stock resources at install time (fw89img build-flash). nsh, bare
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
 build/<board>/gen-bare, build/<board>-ram[-debug]/gen), never in a phone's view.
@@ -576,21 +578,27 @@ def build_fw89(board, debug, fresh, jobs):
         board_images.r65_files(gen, shell=True, full=full)
     else:
         gen = boardgen(board, out)
-    if not RAM and not shell:
+    if full:
+        # Every SGOLD full image and RAM payload carries the S66 DSP stream and route tables
+        # itself: FW89 reads no stock bytes at run time (D111).
+        if __package__:
+            from .sgold.audio import generate
+        else:
+            from sgold.audio import generate
+        source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
+        if not source:
+            log('warning: FW89_FULLFLASH_S66 not set: no S66 DSP stream in the image, its DSP stays off')
         try:
-            if full:
-                if __package__:
-                    from .sgold.audio import generate
-                else:
-                    from sgold.audio import generate
-                source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
-                generate(Path(source) if source else None, gen)
+            generate(Path(source) if source else None, gen)
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'{board} embedded resources: {exc}') from exc
+    if not RAM and not shell and not full:
+        try:
+            if __package__:
+                from . import embedded_audio
             else:
-                if __package__:
-                    from . import embedded_audio
-                else:
-                    import embedded_audio
-                embedded_audio.generate(phones_of(board), gen)
+                import embedded_audio
+            embedded_audio.generate(phones_of(board), gen)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} embedded resources: {exc}') from exc
     if not shell and not full:

@@ -4,9 +4,7 @@
 #include <string.h>
 
 #include <board.h>
-#ifndef FW89_RAMBOOT
 #include <fw89_audio.h>
-#endif
 #include <hal/dsp.h>
 #include <hal/os.h>
 #include <hal/sgold.h>
@@ -28,33 +26,25 @@ static volatile bool playing;
 static bool running;
 static bool attached;
 
-#ifdef FW89_RAMBOOT
-static const uint8_t *const route = (const uint8_t *)(FW89_FLASH_BASE + ROUTE_BEGIN);
-#elif FW89_AUDIO_BUILTIN
+/* The route tables are the image's own copy (tools/sgold/audio.py); FW89 reads no stock bytes. */
+#if FW89_AUDIO_BUILTIN
 _Static_assert(FW89_AUDIO_ROUTE_SIZE == ROUTE_END - ROUTE_BEGIN, "S66 embedded route size");
 static const uint8_t *const route = FW89_AUDIO_ROUTE;
 #else
-static uint8_t route[ROUTE_END - ROUTE_BEGIN];
+static const uint8_t *const route = NULL;
 #endif
 
-static bool valid_route(void) {
+bool sgold_route_valid(void) {
 	static const uint8_t expected[SHA256_BYTES] = {
 	        0x7a, 0x39, 0x9e, 0xc7, 0xc1, 0x1c, 0x4d, 0x65, 0x5f, 0x1b, 0x3e,
 	        0x1d, 0x54, 0x23, 0xeb, 0xf3, 0xfb, 0xb0, 0xce, 0x1b, 0x0e, 0xf1,
 	        0x1d, 0xb4, 0x10, 0xb8, 0x6c, 0x9d, 0x15, 0xf1, 0x07, 0x26};
+	if (!route)
+		return false;
 	uint8_t digest[SHA256_BYTES];
 	fw89_sha256(route, ROUTE_END - ROUTE_BEGIN, digest);
 	return memcmp(digest, expected, sizeof(digest)) == 0;
 }
-
-#ifndef FW89_RAMBOOT
-bool sgold_route_snapshot(void) {
-#if !FW89_AUDIO_BUILTIN
-	memcpy(route, (const void *)(FW89_FLASH_BASE + ROUTE_BEGIN), sizeof(route));
-#endif
-	return valid_route();
-}
-#endif
 
 static int transfer(unsigned pipe, const uint16_t *words, size_t nwords) {
 	unsigned base = pipe == CONFIG ? 0x21 : 0x3d;
@@ -149,7 +139,7 @@ static void request(int irq, void *arg) {
 }
 
 static int start(void) {
-	if (!valid_route())
+	if (!sgold_route_valid())
 		return -EBADMSG;
 	if (!attached) {
 		CHECK(hal_dsp_irq_attach(1, request, NULL));

@@ -177,11 +177,13 @@ def main():
     control = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
     ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
     image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
-    if image and audio.embedded(image):
-        control = bytearray(control)
-        for _, lo, hi, _ in audio.PARTS:
-            control[lo:hi] = b'\xff' * (hi - lo)
-        print('audio embedded resources, both legacy ranges erased')
+    # Flash images and RAM payloads carry the stream and route tables themselves (D111): the
+    # stock's copies are erased, so a read of them would fail the DSP start.
+    require(audio.embedded(image or ram.read_bytes()), 'no S66 DSP stream in the image')
+    control = bytearray(control)
+    for _, lo, hi, _ in audio.PARTS:
+        control[lo:hi] = b'\xff' * (hi - lo)
+    print('audio embedded resources, both stock ranges erased')
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         exercise(args.name, tmp, tones(tmp, control, args.low_rate), image, ram, args.boost)

@@ -7,11 +7,11 @@ from pathlib import Path
 import tempfile
 
 if __package__:
-    from .audio import embedded, resources
+    from .audio import embedded
     from .full import BODY, BOOT_END, START, package, write_new
     from .layout_plan import MAX_RANGES, SECTOR
 else:
-    from audio import embedded, resources
+    from audio import embedded
     from full import BODY, BOOT_END, START, package, write_new
     from layout_plan import MAX_RANGES, SECTOR
 
@@ -21,10 +21,9 @@ def sha(data):
 
 
 def prepare(base, image, out, readback=None, recover=None):
-    # New images carry the checked route and stream in the firmware bank.
-    # Legacy images still depend on the owner's original NOR contents.
+    # The image carries the checked route and stream itself (D111): FW89 reads no stock bytes.
     if not embedded(image):
-        resources(base)
+        raise ValueError('the image has no S66 DSP stream: build it with FW89_FULLFLASH_S66 set')
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / 'emulator.bin'
         package('s66', base, image, target)

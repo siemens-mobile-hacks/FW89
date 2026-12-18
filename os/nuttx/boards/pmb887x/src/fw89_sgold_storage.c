@@ -528,7 +528,7 @@ static int reset(void) {
 	if (!s66_pool || read_only)
 		return -ENOTSUP;
 	enum fw89_storage_state initial = fw89_storage_state();
-	if (initial == FW89_STORAGE_IO || !sgold_resources_ready())
+	if (initial == FW89_STORAGE_IO || !sgold_calibration_ready())
 		return -EIO;
 	struct stock *drives = pooled ? &pool : volumes;
 	unsigned count = pooled ? 1 : STOCK_COUNT;
@@ -656,10 +656,12 @@ static int stock_mount(void) {
 	bool s66 = false;
 #ifdef STOCK_WRITE
 	s66 = s66_pool = s66_pool_layout();
-	if (s66 && !sgold_resources_ready()) {
-		syslog(LOG_ERR, "sgold: unknown S66 resources, no stock mounts\n");
+#ifndef CONFIG_FW89_RAMBOOT
+	if (s66 && !sgold_calibration_ready()) {
+		syslog(LOG_ERR, "sgold: no S66 calibration, no stock mounts\n");
 		return -ENODEV;
 	}
+#endif
 	/* A pooled S66 has no stock volume left; its map is the S66 stock's. */
 	for (unsigned i = 0; !map && s66 && i < FW89_SGOLD_MAPS; i++)
 		if (!strcmp(fw89_sgold_maps[i].name, "a"))

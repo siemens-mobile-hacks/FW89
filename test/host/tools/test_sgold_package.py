@@ -295,11 +295,16 @@ class Full(unittest.TestCase):
     def test_private_buffers_stay_out_of_archive(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
-            archive = kit.publish(out, self.image, os.environ['FW89_FULLFLASH_S66'])
+            # The kit takes only images that carry the S66 DSP stream themselves (D111).
+            stock = Path(os.environ['FW89_FULLFLASH_S66'])
+            edited = bytearray(self.image + audio.MARKER + audio.resources(stock.read_bytes()))
+            struct.pack_into('<I', edited, 0x5c, len(edited))
+            image = seal(edited)
+            archive = kit.publish(out, image, stock)
             public = archive.read_bytes()
             private = archive.parent / 'private'
             for name in kit.PRIVATE:
                 self.assertEqual((private / name).stat().st_mode & 0o777, 0o600)
             kit.clear(out)
             self.assertFalse(private.exists())
-            self.assertEqual(kit.publish(out, self.image).read_bytes(), public)
+            self.assertEqual(kit.publish(out, image).read_bytes(), public)
