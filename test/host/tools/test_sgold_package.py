@@ -303,3 +303,79 @@ class Full(unittest.TestCase):
             kit.clear(out)
             self.assertFalse(private.exists())
             self.assertEqual(kit.publish(out, self.image).read_bytes(), public)
+
+
+def synthetic_sl65():
+    """An SL65 v49-v53 control: its model and its table's kept descriptors (package.R65)."""
+    data = synthetic_s66()
+    data[0x210:0x218] = b'SL65'.ljust(8, b'\0')
+    core, lite, eefull = package.R65['sl65']
+    for at, addr in ((core, 0xA0000000), (lite, 0xA0FE0000), (eefull, 0xA0220000),
+                     (eefull + 8, 0xA0240000)):
+        struct.pack_into('<II', data, at, addr, 0x20000)
+    return data
+
+
+class Boards(unittest.TestCase):
+    """The Flasher buffers of the other layout-A phones (flasher.BOARDS)."""
+
+    def test_boards(self):
+        self.assertEqual(flasher.BOARDS, ('s66', 's65', 'cx65', 'cx70', 'm65', 'sl65'))
+        for board in ('c75', 'sk65', 's75', 'sp65', 'c72'):
+            with self.subTest(board=board), self.assertRaises(ValueError):
+                flasher.prepare(synthetic_sl65(), full_image(), Path('/nonexistent'), board=board)
+        with self.assertRaises(ValueError):
+            flasher.prepare(synthetic_sl65(), full_image(), Path('/nonexistent'),
+                            recover=Path('/nonexistent'), board='sl65')
+
+    def test_sl65_descriptors(self):
+        base = synthetic_sl65()
+        package.check_base('sl65', base)
+        package.check_descriptors('sl65', base)
+        with self.assertRaises(ValueError):
+            package.check_base('s66', base)
+        for at in (0x83A6C4, 0x83A6C8, 0x83A6BC, 0x83A344, 0x83A34C, 0x83A350):
+            changed = bytearray(base)
+            changed[at] ^= 1
+            with self.subTest(at=at), self.assertRaises(ValueError):
+                package.check_descriptors('sl65', changed)
+
+    def test_bootcore_hook_required(self):
+        # No bootcore code that checks 0xA0080100: refused before anything is written.
+        with tempfile.TemporaryDirectory() as directory, self.assertRaises(ValueError) as caught:
+            flasher.prepare(synthetic_sl65(), full_image(), Path(directory) / 'kit', board='sl65')
+        self.assertIn('bootcore', str(caught.exception))
+        self.assertFalse((Path(directory) / 'kit').exists())
+
+    @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_SL65'), 'no private SL65 stock backup')
+    def test_sl65_backup(self):
+        base = Path(os.environ['FW89_FULLFLASH_SL65']).read_bytes()
+        flasher.bootcore_hook(base)
+        for at, value in ((0x80100, b'\xff'), (0x80103, b'\x00'), (0x80104, b'\xff' * 4)):
+            changed = bytearray(base)
+            changed[at:at + len(value)] = value
+            with self.subTest(at=at), self.assertRaises(ValueError):
+                flasher.bootcore_hook(changed)
+        image = full_image()
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / 'kit'
+            flasher.prepare(base, image, out, board='sl65')
+            readme = (out / 'README.txt').read_text()
+            self.assertTrue(readme.startswith('SL65 BC65 0200 only'))
+            self.assertIn(f'Original  {hashlib.sha256(base).hexdigest()}', readme)
+            installed = bytearray(base)
+            for action, source in (('install', None), ('undo-os-only', base)):
+                for part in sorted((out / action).iterdir()):
+                    start = int(part.name.split('_From_')[1][:4], 16) << 16
+                    data = part.read_bytes()
+                    if source is None:
+                        installed[start:start + len(data)] = data
+                    else:
+                        self.assertEqual(data, base[start:start + len(data)])
+            self.assertIn(f'Installed  {hashlib.sha256(installed).hexdigest()}', readme)
+            self.assertEqual(installed[:0x80000], base[:0x80000])
+            self.assertEqual(installed[0xA0000:0x840000], base[0xA0000:0x840000])
+            self.assertEqual(installed[0x80000:0xA0000], image[:0x20000])
+            flasher.prepare(base, image, None, bytes(installed), board='sl65')
+            with self.assertRaises(ValueError):
+                flasher.prepare(base, image, None, bytes(installed[:-1]) + b'x', board='sl65')

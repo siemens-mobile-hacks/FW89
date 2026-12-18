@@ -693,6 +693,16 @@ def build_fw89(board, debug, fresh, jobs):
         log(f'portable kit: {archive}')
         if stock:
             log(f'private install and undo buffers: {archive.parent / "private"}')
+        # The other layout-A phones whose owner's backup is given (FW89_FULLFLASH_<BOARD>).
+        for phone in kit.flasher.BOARDS:
+            backup = os.environ.get(f'FW89_FULLFLASH_{phone.upper()}')
+            if phone == 's66' or not backup:
+                continue
+            try:
+                log(f'{phone} private install and undo buffers: '
+                    f'{kit.publish_private(out, payload.read_bytes(), phone, backup)}')
+            except (OSError, ValueError) as exc:
+                raise BuildError(f'{phone} Flasher buffers: {exc}') from exc
         return payload
     if shell or full:
         elf = out / f'fw89-{board}.elf'
