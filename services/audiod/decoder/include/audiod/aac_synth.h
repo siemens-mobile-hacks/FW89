@@ -51,7 +51,6 @@ struct aac_synth {
 	int16_t ov[2][AAC_SYNTH_SAMPLES]; /* overlap: PCM / 2 */
 	int32_t x[2][AAC_SYNTH_SAMPLES];
 	int32_t carry[128];
-	int32_t t[64];
 };
 
 void aac_synth_reset(struct aac_synth *s);

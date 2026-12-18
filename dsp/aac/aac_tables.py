@@ -31,7 +31,7 @@ LONG_PREV, LONG_CUR, SHORT_PREV, SHORT_CUR, ONE, ZERO = range(6)
 def layout():
 	out = {}
 	for line in LAYOUT.read_text().splitlines():
-		m = re.match(r"^\.equ\s+(\w+)\s+([0-9A-Fa-f]+)", line.split("//")[0].strip())
+		m = re.match(r"^\.equ\s+(\w+)\s+((?:0x)?[0-9A-Fa-f]+)", line.split("//")[0].strip())
 		if m:
 			out[m.group(1)] = int(m.group(2), 16)
 	return out
@@ -140,9 +140,13 @@ def regions():
 	for seq in seqs:
 		tpl += [lay["RUNS"] + len(runs), len(seq)]
 		runs += [w for r in seq for w in r]
+	# V_M, V_E, V_PF, V_FS, V_PB, V_QS, V_BLK of the long and the short transforms
+	params = [1024, -1, lay["SO"], 1, lay["SO"] + 1023, 1, 1,
+		128, 2, lay["SE"] + 2, 4, lay["SE"] + 510, 8, 8]
+	slots = [0] * 8 + [lay["ONE"], 0, lay["ZERO"], 0]
 	a = {lay["SO"]: so(), lay["SE"]: se(), lay["KBDS"]: kbd(256, 6), lay["P43"]: words32,
 		lay["FRAC"]: frac(), lay["ONE"]: [0x7FFF], lay["ZERO"]: [0], lay["SHAPES"]: shapes,
-		lay["TPL"]: tpl, lay["RUNS"]: runs}
+		lay["TPL"]: tpl, lay["RUNS"]: runs, lay["PARAMS"]: params, lay["SLOTS"]: slots}
 	order = sorted(a)
 	for at, nxt in zip(order, order[1:]):
 		if at + len(a[at]) > nxt:

@@ -29,60 +29,93 @@
 .equ SHAPES 2288			// per window length and shape: table address and step
 .equ TPL 2290				// per window sequence: first run and number of runs
 .equ RUNS 2298				// window runs, 4 words each
+.equ PARAMS 2368			// transform parameters, long then short: V_M to V_BLK
+.equ SLOTS 2376				// window slots: address and step of each (6 x 2), the last two
+					// fixed (ONE, ZERO), the others set per channel
 .equ TABLES_END 2400
 .equ KBDL 6300				// the long KBD window's rising half (1024)
 .equ KBDL_END 6700
 
-// Variables of a job (D:6700-673F)
-.equ V_FLAGS 6700
-.equ V_NCH 6701
-.equ V_CH 6702
-.equ V_X 6703				// this channel's spectrum
-.equ V_DATA 6704			// the next words of the job
-.equ V_WIN0 6705			// window words of both channels: PCM overwrites the job
-.equ V_WIN1 6706
-.equ V_TNS0 6707			// TNS words of each channel in the job, and their counts
-.equ V_TNS1 6708
-.equ V_TNSN0 6709
-.equ V_TNSN1 670A
-.equ V_N 670B				// loop counters
-.equ V_K 670C
-.equ V_H 670D
-.equ V_M 670E				// transform size: 1024 or 128
-.equ V_E 670F				// block exponent of the channel
-.equ V_S 6710				// output shift
-.equ V_A 6711				// twiddle factors of a butterfly: alpha, beta, -beta
-.equ V_B 6712
-.equ V_NB 6713
-.equ V_BASE 6714
-.equ V_STEP 6715
-.equ V_TW 6716				// twiddle table position
-.equ V_RUN 6717
-.equ V_RUNS 6718
-.equ V_P 6719				// frame position of the run
-.equ V_LEFT 671A			// values of the run still to do
-.equ V_RW0 671B				// the run's words
-.equ V_RW1 671C
-.equ V_RW2 671D
-.equ V_YP 671E				// the run's spectrum and window positions
-.equ V_WP 671F
-.equ V_WS 6720				// window step
-.equ V_ORDER 6721
-.equ V_DIR 6722
-.equ V_I 6723
-.equ V_SLOT 6724			// window slots of this channel: address and step of each (6 x 2)
-.equ V_END 6730
+// Variables of a job (D:6700-673F), addressed through the data page V_PAGE
+.equ VARS 6700
 .equ VARS_END 6740
+.equ V_PAGE 0067
+.equ V_FLAGS 0000
+.equ V_NCH 0001
+.equ V_CH 0002
+.equ V_X 0003				// this channel's spectrum
+.equ V_DATA 0004			// the next words of the job
+.equ V_WIN0 0005			// window words of both channels: PCM overwrites the job
+.equ V_WIN1 0006
+.equ V_TNS0 0007			// TNS words of each channel in the job, and their counts
+.equ V_TNS1 0008
+.equ V_TNSN0 0009
+.equ V_TNSN1 000A
+.equ V_CNT 000B				// a channel's values, segments and patches; stereo bands
+.equ V_SEGS 000C
+.equ V_PATCH 0x000D
+.equ V_FIRST 000E			// a segment's, band's or filter's first coefficient, length and
+.equ V_LEN 000F				// windows still to do
+.equ V_WINS 0010
+.equ V_A 0011				// twiddle factors: alpha, beta, -beta
+.equ V_B 0012
+.equ V_NB 0013
+.equ V_Y 0014				// the DCT-IV: its values, size, input shift
+.equ V_M 0015				// (V_M to V_BLK: one of the PARAMS)
+.equ V_E 0016
+.equ V_PF 0017				// pre-twiddle tables: first sine, step, first cosine
+.equ V_FS 0018
+.equ V_PB 0019
+.equ V_QS 001A				// post-twiddle step
+.equ V_BLK 001B				// transforms in the frame
+.equ V_I 001C
+.equ V_J 0x001D
+.equ V_H 001E				// FFT stage: butterfly span, its words, stride, twiddle step,
+.equ V_H4 001F				// butterflies per twiddle
+.equ V_STR 0020
+.equ V_TS 0021
+.equ V_JN 0022
+.equ V_T 0023
+.equ V_PA 0024
+.equ V_N 0025				// complex values of the FFT
+.equ V_OV 0026				// this channel's overlap and PCM
+.equ V_PCM 0027
+.equ V_RUN 0028				// window runs: the next, how many left, the run's words
+.equ V_RUNS 0029
+.equ V_RW0 002A
+.equ V_RW1 002B
+.equ V_RW2 002C
+.equ V_P 0x002D
+.equ V_TMP 002E
+.equ V_ORDER 002F			// TNS: order, end of the filters, coefficients, offsets of the
+.equ V_TEND 0030			// previous and the next value
+.equ V_CO 0031
+.equ V_DPREV 0032
+.equ V_DNEXT 0033
+.equ A_WIN 6705
+.equ A_TNS 6707
+.equ A_TNSN 6709
+.equ A_PARAMS 6715
+.equ VARS_USED 6734
 
 .equ JOB 6820				// MP3's job area (dsp/mp3/layout.inc): the job's words, then its PCM
 .equ JOB_END 7128
-.equ T 7020				// one chunk of a run's output (64 values), after the job is read
-.equ T_END 70A0
+.equ T 7020				// rounding terms of PCM and overlap runs (64 values each), after the job
+.equ T2 70A0				// is read
+.equ T_END 7120
 
 .equ MAGIC 4D33
 .equ F_RESET 0001
 .equ F_DEQUANT 0002
 .equ F_STEREO 0008
+.equ F_TNS_DOWN 0100
+
+// Window run words (dsp/aac/aac_tables.py)
+.equ Y_BACK 4000			// word 0: the spectrum backwards, the product negated
+.equ NEG 8000
+.equ W_BACK 4000			// word 1: the window backwards
+.equ R_ADD 4000				// word 2: add the carry, or keep the result as the carry
+.equ R_CARRY 8000
 
 // Job header (audiod/aac_synth.h)
 .equ J_WIN0 1

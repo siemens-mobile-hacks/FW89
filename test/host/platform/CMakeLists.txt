@@ -390,6 +390,27 @@ if(EXISTS "${_teakra}/cmake/src/libteakra.a" AND EXISTS "${_teakra}/src/src/teak
 		"${FW89_ROOT}/dsp/mp3/gen.py" "${CMAKE_CURRENT_BINARY_DIR}/mp3-dsp.bin"
 		$<TARGET_FILE:test_mp3_teakra>)
 	set_tests_properties(dsp.mp3_teakra PROPERTIES TIMEOUT 600)
+	# The AAC program the same way, on MP3's worker, with the jobs of real streams too
+	# (aac-jobs.dump, written by aac_jobs.py from test/fixtures/audio's AAC fixtures).
+	add_executable(test_aac_teakra test_aac_teakra.c
+		"${FW89_ROOT}/services/audiod/decoder/src/aac_synth.c" "${_teakra}/src/src/teakra_c.cpp")
+	set_target_properties(test_aac_teakra PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
+		CXX_STANDARD 17 LINKER_LANGUAGE CXX)
+	set_source_files_properties(test_aac_teakra.c
+		"${FW89_ROOT}/services/audiod/decoder/src/aac_synth.c" PROPERTIES
+		COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic;-Wshadow;-Werror")
+	target_include_directories(test_aac_teakra PRIVATE "${_teakra}/src/include"
+		"${FW89_ROOT}/services/audiod/decoder/include" "${FW89_ROOT}/services/audiod/decoder/src"
+		"${FW89_ROOT}/platform/dsp")
+	target_compile_options(test_aac_teakra PRIVATE -O2)
+	target_link_libraries(test_aac_teakra PRIVATE "${_teakra}/cmake/src/libteakra.a")
+	add_test(NAME dsp.aac_teakra COMMAND sh -c
+		"\"$1\" \"$2\" --check --container \"$3\" && \"$4\" \"$3\" 300 \"$5\"" sh "${FW89_PYTHON}"
+		"${FW89_ROOT}/dsp/aac/gen.py" "${CMAKE_CURRENT_BINARY_DIR}/aac-dsp.bin"
+		$<TARGET_FILE:test_aac_teakra> "${CMAKE_CURRENT_SOURCE_DIR}/aac-jobs.dump")
+	set_tests_properties(dsp.aac_teakra PROPERTIES TIMEOUT 900)
 endif()
+add_test(NAME dsp.aac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/aac/gen.py" --check)
+set_tests_properties(dsp.aac_code_check PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME dsp.fir_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/fir/gen.py" --check)
 set_tests_properties(dsp.fir_code_check PROPERTIES SKIP_RETURN_CODE 77)

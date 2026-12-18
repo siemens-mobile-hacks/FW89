@@ -3,8 +3,9 @@
  * The C model of dsp/aac/synth.asm: the same operations in the same order, so the PCM matches the
  * DSP's word for word (doc/aac-dsp.md). x * c, a 32-bit value times a 16-bit factor, is
  * floor(x * c / 65536) as the DSP's two multiplies form it; sums stay below 2^35, within its
- * 36-bit accumulator, and a stored value keeps its low 32 bits. The tables are the DSP's, read
- * by their XRAM addresses.
+ * 36-bit accumulator, and a stored value keeps its low 32 bits. Shifts by a job's amount are
+ * clamped to -32..32, as the DSP clamps sv. The tables are the DSP's, read by their XRAM
+ * addresses.
  */
 #include <audiod/aac_synth.h>
 
@@ -17,8 +18,11 @@
 #define SHORT_CUR  3
 #define SLOT_ONE   4
 #define SLOT_ZERO  5
-/* The windowed IMDCT output is t = y * w / 65536 >> 3, PCM with 8 fractional bits. */
-#define OUT_SHIFT  (-3)
+/* The windowed IMDCT output y * w / 65536 is PCM with 11 fractional bits, the overlap (PCM / 2)
+ * with 12. Each run adds the rounding term of what it makes, or the carry that holds it. */
+#define PCM_BITS   11
+#define PCM_ROUND  (1 << (PCM_BITS - 1))
+#define OV_ROUND   (1 << PCM_BITS)
 
 static int32_t wrap(int64_t v) {
 	return (int32_t)(uint32_t)v;
@@ -30,9 +34,10 @@ static int64_t mac(int64_t acc, int32_t x, int16_t c) {
 
 /* Left by s, or arithmetically right by -s. */
 static int64_t shift(int64_t v, int s) {
+	s = s > 32 ? 32 : s < -32 ? -32 : s;
 	if (s >= 0)
 		return (int64_t)((uint64_t)v << s);
-	return -s > 62 ? (v < 0 ? -1 : 0) : v >> -s;
+	return v >> -s;
 }
 
 static uint16_t word(unsigned addr) {
@@ -292,25 +297,23 @@ static void transform(struct aac_synth *s, int ch, uint16_t win, int16_t *pcm, i
 		int yp = w0 & 0x3ff;
 		unsigned wp = base[slot] + (w1 & 0x7ff) * step[slot];
 		for (unsigned done = 0; done < count; done += 64, p += 64) {
-			int32_t *t = w2 & 0x8000 ? s->carry + (p & 127) : s->t;
+			int32_t *c = s->carry + (p & 127);
+			int64_t round = p < 1024 ? PCM_ROUND : OV_ROUND;
 			for (unsigned i = 0; i < 64; i++) {
 				int64_t v = mac(0, x[yp], q15(wp));
 				yp += ystep;
 				wp = (unsigned)((int)wp + wstep);
-				t[i] = wrap(shift(w0 & 0x8000 ? -v : v, OUT_SHIFT));
-			}
-			if (w2 & 0x8000)
-				continue;
-			if (w2 & 0x4000)
-				for (unsigned i = 0; i < 64; i++)
-					t[i] = wrap((int64_t)t[i] + s->carry[(p & 127) + i]);
-			if (p < 1024) {
-				for (unsigned i = 0; i < 64; i++)
+				v = w0 & 0x8000 ? -v : v;
+				if (w2 & 0x8000) {
+					c[i] = wrap(v + round);
+					continue;
+				}
+				v += w2 & 0x4000 ? c[i] : round;
+				if (p < 1024)
 					pcm[(p + i) * (unsigned)nch] =
-					        sat16(((int64_t)t[i] + (int64_t)ov[p + i] * 512 + 128) >> 8);
-			} else {
-				for (unsigned i = 0; i < 64; i++)
-					ov[p - 1024 + i] = sat16(((int64_t)t[i] + 256) >> 9);
+					        sat16((v + (int64_t)ov[p + i] * (1 << (PCM_BITS + 1))) >> PCM_BITS);
+				else
+					ov[p - 1024 + i] = sat16(v >> (PCM_BITS + 1));
 			}
 		}
 	}
