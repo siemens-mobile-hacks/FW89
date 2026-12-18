@@ -61,6 +61,54 @@ class FlashVariant(unittest.TestCase):
             self.board('siemens-el71+flash-89.887e')
 
 
+class Battery(unittest.TestCase):
+    """The battery voltage every start gives (BATTERY_MV): a board file extending the device's,
+    found also through a mixin, the device a name, a path or a variant; nothing for a board without
+    a battery or with battery 0."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.boards = Path(self.tmp.name) / 'board'
+        (self.boards / 'include/mixins').mkdir(parents=True)
+        (self.boards / 'siemens-s75.toml').write_text(
+            '[board]\nextends = "include/x75.toml"\n\n[peripheral.FLASH0]\nx = 1\n')
+        (self.boards / 'include/x75.toml').write_text(
+            '[board]\nmixins = [\n\t"mixins/analog.toml",\n]\n')
+        (self.boards / 'include/mixins/analog.toml').write_text(
+            '[peripheral.BATTERY]\ntype = "battery"\nvoltage = 3700\n')
+        (self.boards / 'generic.toml').write_text('[peripheral.FLASH0]\nx = 1\n')
+        patcher = patch.object(emu, 'emulator_boards', return_value=self.boards)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.out = Path(self.tmp.name) / 'run'
+
+    def board(self, device, battery=emu.BATTERY_MV):
+        got = emu.board_file(device, self.out, battery)
+        return got, (self.out / 'board.toml').read_text() if got.endswith('board.toml') else None
+
+    def test_name(self):
+        got, text = self.board('siemens-s75')
+        self.assertEqual(got, str(self.out / 'board.toml'))
+        self.assertEqual(text, '[board]\nextends = "../board/siemens-s75.toml"\n\n'
+                         f'[peripheral.BATTERY]\nvoltage = {emu.BATTERY_MV}\n')
+
+    def test_path_and_variant(self):
+        _, text = self.board(str(self.boards / 'siemens-s75.toml'), 3900)
+        self.assertIn('extends = "../board/siemens-s75.toml"', text)
+        self.assertIn('[peripheral.BATTERY]\nvoltage = 3900', text)
+        _, text = self.board('siemens-s75+flash-0089.887e')
+        self.assertIn(f'[peripheral.BATTERY]\nvoltage = {emu.BATTERY_MV}', text)
+        self.assertIn('flash = { vid = 0x0089, pid = 0x887E }', text)
+
+    def test_none(self):
+        self.assertEqual(self.board('siemens-s75', 0), ('siemens-s75', None))
+        _, text = self.board('generic')
+        self.assertNotIn('BATTERY', text)
+        with self.assertRaisesRegex(emu.EmuError, 'no emulator board'):
+            self.board('siemens-x1')
+
+
 class RunDirectory(unittest.TestCase):
     def test_socket_path_length(self):
         with patch.object(emu, 'RUN', Path('/r')):

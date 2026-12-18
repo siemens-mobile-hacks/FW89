@@ -19,6 +19,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define FW89_DATA_VOLATILE 0
 #define FW89_DIR_DATA      "/data"
@@ -57,6 +58,11 @@ void fw89_fs_abort(fw89_file_update *u);
  * has no such check: a lone .tmp is then dropped. Returns the descriptor or a negative errno.
  */
 int fw89_fs_open(const char *path, bool (*valid)(const char *tmp, void *ctx), void *ctx);
+
+/* Bytes free for apps and in all on the volume of dir (statvfs's f_bavail and f_blocks, in f_frsize
+   units), and that unit in *unit if not NULL. In a debug build with the test setting free=fixed,
+   half the total is free, whatever the volume holds (screenshots of free space). */
+bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit);
 
 /* Path strings (lib/path): pure string work, no file system access. */
 /* Joins base and rel into dst and normalises the result ("." and ".." resolved). */

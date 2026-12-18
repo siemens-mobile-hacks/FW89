@@ -55,7 +55,7 @@ added three.
 | [2026-12-06-sleep-stall-without-data-cable.md](2026-12-06-sleep-stall-without-data-cable.md) | el71, s75, s68 | Without the data cable the stock firmware hangs in its sleep routine (SCCU clock status never changes). **Fixed** in pmb887x-emu 6c57ccee4a (2026-12-12) |
 | [2026-12-12-gsm-timer-runs-during-sccu-sleep.md](2026-12-12-gsm-timer-runs-during-sccu-sleep.md) | el71, s75, s68 | The TPU keeps counting (at half rate) during the SCCU sleep: every sleep ends after two frames, TDMOUT is wrong, and the stock resynchronises to the cell every 13–17 s. Blocks T4.3c |
 | [2026-12-06-pmic-d1094xx.md](2026-12-06-pmic-d1094xx.md) | el71, s75 | PMIC: no watchdog, power-off, charger, light or interrupt behaviour; no start without END |
-| [2026-12-06-battery-adc-fixed.md](2026-12-06-battery-adc-fixed.md) | el71, s75 | Battery and other analog inputs can't change while the phone runs |
+| [2026-12-06-battery-adc-fixed.md](2026-12-06-battery-adc-fixed.md) | el71, s75 | Battery and other analog inputs can't change while the phone runs. **Fixed** in pmb887x-emu 2f6ddc8e2e (the BATTERY peripheral; `emu.py --battery`) |
 | [2026-12-06-el71-slider-fixed.md](2026-12-06-el71-slider-fixed.md) | el71 | The slider can't be opened or closed |
 | [2026-12-06-s68-sd-slot.md](2026-12-06-s68-sd-slot.md) | s68 | The S68 board inherits a card slot the phone doesn't have |
 | [2026-12-10-s68-keypad-unfitted-keys.md](2026-12-10-s68-keypad-unfitted-keys.md) | s68 | The S68 board has two keys the phone lacks |

@@ -108,8 +108,8 @@ def main():
                               '--serial') and
                 uidemo.emu_ok('wait', name, '--serial', 'input: END released', '--timeout', 240)):
             run.failures.append('no "input: END released" at boot')
-        elif not uidemo.close_low_battery(name, a.board):
-            run.failures.append('"Battery low" stayed up')
+        elif not uidemo.boot_screen_gone(name):
+            run.failures.append('the boot screen stayed up, or "Battery low" came up')
         else:
             run.walk()
     finally:

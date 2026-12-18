@@ -5,7 +5,7 @@
 
   emu.py start NAME --device D --flash FILE [--rw] [--serial [--wait-serial]] [--wav]
                 [--sdcard DIR|IMG] [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
-                [--trace-log CH] [--trace-time] [--bt-socket PATH|HOST:PORT]
+                [--trace-log CH] [--trace-time] [--bt-socket PATH|HOST:PORT] [--battery MV]
                 [--gsm cell|off|trxmux[:HOST:PORT]|osmotrx:HOST:PORT] [--gsm-arfcn N]
                 [--gsm-pcs1900] [--gsm-gsmtap HOST] [--sim virtual|none] [--sim-imsi IMSI]
                 [--sim-operator MCCMNC] [--sim-ki HEX] [--sim-pin1 PIN] [--sim-storage FILE]
@@ -30,6 +30,10 @@ part. siemens-s75+spansion is an S75 with the Spansion S29WS256N (0001:227E:2230
 the owner's phone (doc/hw/nor-flash.md); +spansion-dyb the same with every sector's DYB set at
 power-up (the part's other ordering option). D+pmic-REV is board D with the emulator's PMIC part
 REV (PMIC_REVISIONS): siemens-el71+pmic-aa presents the identification 0x86 (the stock's type 4).
+D may also be a board file's path (FILE.toml).
+
+Every phone's battery is BATTERY_MV (--battery; 0 for the emulator's own, 3700 mV, which the S75
+reads as 10 %, "Battery low"): board.toml sets its BATTERY peripheral's voltage.
 """
 import argparse
 import codecs
@@ -64,6 +68,8 @@ EMU = os.environ.get('PMB887X_EMU', str(DEFAULT_EMU))
 AUDIO_RATE = 48000
 START_TIMEOUT = 300
 NAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
+# Above every board's low-battery level (boards/<board>.toml), so no "Battery low" covers a test.
+BATTERY_MV = 3800
 
 
 class EmuError(Exception):
@@ -99,8 +105,8 @@ def emulator_boards():
 
 
 def peripherals(path):
-    """The peripherals of a board file and the files it extends (one or a list). The emulator's
-    files are not strict TOML (tomllib refuses them), hence the scan for the headers."""
+    """The peripherals of a board file and the files it extends or mixes in (one or a list). The
+    emulator's files are not strict TOML (tomllib refuses them), hence the scan for the headers."""
     names, todo, seen = set(), [path], set()
     while todo and len(seen) < 32:
         path = todo.pop()
@@ -109,9 +115,8 @@ def peripherals(path):
         seen.add(path)
         text = path.read_text()
         names |= set(re.findall(r'^\[peripheral\.(\w+)\]', text, re.M))
-        extends = re.search(r'^extends\s*=\s*(\[[^\]]*\]|"[^"]+")', text, re.M)
-        if extends:
-            todo += [path.parent / f for f in re.findall(r'"([^"]+)"', extends.group(1))]
+        for ref in re.findall(r'^(?:extends|mixins)\s*=\s*(\[[^\]]*\]|"[^"]+")', text, re.M):
+            todo += [path.parent / f for f in re.findall(r'"([^"]+)"', ref)]
     return sorted(names)
 
 
@@ -126,23 +131,27 @@ def sd_slot(device):
     return not path.exists() or 'SD_SLOT' in peripherals(path)
 
 
-def board_file(device, d):
-    """The emulator's --device for DEVICE: itself, or for D+VARIANT a board file in d."""
-    if '+' not in device:
+def board_file(device, d, battery=0):
+    """The emulator's --device for DEVICE: itself, or a board file in d for D+VARIANT or a battery
+    at BATTERY mV."""
+    base, _, variant = device.partition('+')
+    if not variant and not battery:
         return device
-    base, variant = device.split('+', 1)
     intel_pair = device == 'siemens-s68+intel-pair'
     pmic = PMIC_VARIANT_RE.fullmatch(variant)
     swap = FLASH_SWAP_RE.fullmatch(variant)
-    if (not intel_pair and not swap and variant not in FLASH_VARIANTS and
+    if (variant and not intel_pair and not swap and variant not in FLASH_VARIANTS and
             not (pmic and pmic.group(1) in PMIC_REVISIONS)):
         raise EmuError(f'unknown variant {variant!r}: {", ".join(FLASH_VARIANTS)}, '
                        + ', '.join(f'pmic-{r}' for r in PMIC_REVISIONS))
-    base_file = emulator_boards() / f'{base}.toml'
+    base_file = (Path(base).resolve() if base.endswith('.toml') else
+                 emulator_boards() / f'{base}.toml')
     if not base_file.exists():
         raise EmuError(f'no emulator board {base_file}')
     d.mkdir(parents=True, exist_ok=True)
     lines = ['[board]', f'extends = "{os.path.relpath(base_file, d)}"']
+    if battery and 'BATTERY' in peripherals(base_file):
+        lines += ['', '[peripheral.BATTERY]', f'voltage = {int(battery)}']
     if pmic:
         lines += ['', '[peripheral.PMIC]', f'revision = 0x{pmic.group(1).upper()}']
     if intel_pair:
@@ -157,7 +166,7 @@ def board_file(device, d):
                       f'flash = {{ {flash_part(*swap.group(3, 4))} }}']
         elif 'FLASH1' in flash_peripherals(base_file):
             raise EmuError(f'{base} has a second flash: give both IDs')
-    for name in flash_peripherals(base_file) if not (pmic or intel_pair or swap) else ():
+    for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or swap) else ():
         lines += ['', f'[peripheral.{name}]', f'flash = {{ {FLASH_VARIANTS[variant]} }}']
     out = d / 'board.toml'
     out.write_text('\n'.join(lines) + '\n')
@@ -424,7 +433,7 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
         rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None,
-        bt_socket=None):
+        bt_socket=None, battery=BATTERY_MV):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -433,7 +442,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     copy = d / 'flash.bin'
     shutil.copyfile(flash, copy)
 
-    args = [EMU, '--device', board_file(device, d), '--fullflash', str(copy), '--headless',
+    args = [EMU, '--device', board_file(device, d, battery), '--fullflash', str(copy), '--headless',
             '--qemu-monitor', f'unix:{d / "mon.sock"},server=on,wait=off']
     # The emulator opens the flash read-only unless told otherwise; with --rw it writes what the
     # phone programs back into the copy (after about 1 s, and in full when the VM stops).
@@ -722,6 +731,8 @@ def add_start_options(p):
     p.add_argument('--sim-ki', metavar='HEX')
     p.add_argument('--sim-pin1', metavar='PIN')
     p.add_argument('--sim-storage', metavar='FILE', help='SIM state, kept in place between runs')
+    p.add_argument('--battery', metavar='MV', type=int, default=BATTERY_MV,
+                   help=f'the battery voltage (default {BATTERY_MV}; 0: the emulator board\'s own)')
     p.add_argument('--icount', metavar='OPTS',
                    help='the CPU clocked by instructions, e.g. shift=3,sleep=off (8 ns each)')
 
@@ -733,7 +744,7 @@ def start_kwargs(a, qemu):
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
         qemu=qemu, wait_serial=a.wait_serial, icount=a.icount, imei=a.siemens_imei,
-        esn=a.siemens_esn, bt_socket=a.bt_socket)
+        esn=a.siemens_esn, bt_socket=a.bt_socket, battery=a.battery)
 
 
 def decode_text(text):

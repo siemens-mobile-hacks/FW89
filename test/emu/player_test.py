@@ -277,7 +277,7 @@ def start(name, board, flash, sdcard=None):
     if 'END held at start' in log.read_text(errors='replace') and not at.emu(
             'wait', name, '--serial', 'input: END released', '--timeout', 30):
         return False
-    return uidemo.close_low_battery(name, board)
+    return uidemo.boot_screen_gone(name)
 
 
 def check_capture(name, board, plays, refs, failures, cursor=None):
@@ -667,8 +667,8 @@ def open_run(a, flash, card, failures):
         log = ROOT / 'build/run' / name / 'serial.log'
         if 'END held at start' in log.read_text(errors='replace'):
             at.emu('wait', name, '--serial', 'input: END released', '--timeout', 30)
-        if not uidemo.close_low_battery(name, a.board):
-            failures.append('open: "Battery low" stayed up')
+        if not uidemo.boot_screen_gone(name):
+            failures.append('open: the boot screen stayed up, or "Battery low" came up')
         print(f'open: library has {ph.wait_library(OPEN_SONGS, 300)} songs')
         run.walk()
     finally:
