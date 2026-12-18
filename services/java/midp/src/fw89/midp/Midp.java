@@ -33,8 +33,16 @@ public final class Midp {
 			jarPath = args[1];
 			manifest = Manifest.suite(args[1], args[0]);
 			int scan = Native.keyScan(args[1]);
-			Keys.use(Keys.choose(scan, manifest.get("FW89-Keys")));
+			String keys = manifest.get("FW89-Keys");
+			if (keys == null && Keys.knownSiemens(midletClass(manifest.get("MIDlet-1")),
+			        manifest.get("MIDlet-Vendor")))
+				keys = Keys.NAME_SIEMENS;
+			Keys.use(Keys.choose(scan, keys));
 			System.out.println("MIDP: keys " + Keys.setName());
+			int[] o = Centre.parse(readText(Centre.OPTIONS_DIR + args[0]));
+			if (siemensPlatform(o[4], manifest.get("FW89-Platform")))
+				Native.siemensPlatform();
+			System.out.println("MIDP: platform " + System.getProperty("microedition.platform"));
 			centre(args[0], scan);
 			String cls = midletClass(manifest.get("MIDlet-1"));
 			if (cls == null)
@@ -61,6 +69,8 @@ public final class Midp {
 		}
 	}
 
+	private static final String[] SCALES = {"fit", "integer", "fill", "off", "smooth"};
+
 	/* Where the suite's canvases go (D74, Centre): its "Centre on screen" option; automatic
 	   centring only for a suite that never asks for the size (or whose scan failed). */
 	static void centre(String suite, int scan) {
@@ -70,8 +80,9 @@ public final class Midp {
 			mode = Centre.OFF;
 		Display d = Display.instance();
 		d.centre(mode, o[1], o[2]);
+		d.scale(o[3]);
 		System.out.println("MIDP: screen " + (mode == Centre.AUTO ? "auto" :
-		        d.cw + "x" + d.ch));
+		        d.cw + "x" + d.ch) + " scale " + SCALES[o[3]]);
 	}
 
 	/* A small text file (at most 256 bytes, ISO 8859-1), or null. */
@@ -89,6 +100,14 @@ public final class Midp {
 
 	/* "name, icon, class" of a MIDlet-n property: the class. Some suites name it as a path
 	   ("pkg/Main"); that is the class pkg.Main. */
+	/* The suite's platform string (D68): its "Phone name" option, else its FW89-Platform
+	   property ("siemens" or "fw89"), else FW89's own. */
+	static boolean siemensPlatform(int option, String property) {
+		if (option != Centre.PLATFORM_AUTO)
+			return option == Centre.PLATFORM_SIEMENS;
+		return property != null && property.trim().equalsIgnoreCase("siemens");
+	}
+
 	static String midletClass(String property) {
 		if (property == null)
 			return null;

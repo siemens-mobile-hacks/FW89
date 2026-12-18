@@ -38,9 +38,11 @@ public final class Native {
 
 	public static int[] lastFlush;
 	/* The screen as the phone's frame buffer holds it (javad's frame.c): flushes go into the
-	   window, which starts as the whole screen; a new window makes the rest black. */
+	   window, which starts as the whole screen; a new window makes the rest black. A window
+	   shown larger than its canvas is scaled as frame.c scales it. */
 	public static final int[] frame = new int[SCREEN_W * SCREEN_H];
-	public static int[] lastWindow = {0, 0, SCREEN_W, SCREEN_H};
+	/* x, y, w, h, dw, dh */
+	public static int[] lastWindow = {0, 0, SCREEN_W, SCREEN_H, SCREEN_W, SCREEN_H};
 
 	public static boolean flushGame(int[] src, int[] screen, int stride, int x, int y, int w, int h) {
 		if (x < 0 || y < 0 || w <= 0 || h <= 0 || x > lastWindow[2] - w || y > lastWindow[3] - h ||
@@ -55,21 +57,70 @@ public final class Native {
 	public static void flush(int[] rgb, int offset, int scanlength, int x, int y, int w, int h) {
 		lastFlush = new int[] {x, y, w, h, offset};
 		int[] win = lastWindow;
+		if (win[4] != win[2] || win[5] != win[3]) {
+			int origin = offset - y * scanlength - x;
+			for (int r = 0; r < win[5]; r++)
+				for (int c = 0; c < win[4]; c++)
+					frame[(r + win[1]) * SCREEN_W + c + win[0]] =
+					        scaled(rgb, origin, scanlength, c, r) & 0xffffff;
+			return;
+		}
 		for (int yy = Math.max(y, 0); yy < Math.min(y + h, win[3]); yy++)
 			for (int xx = Math.max(x, 0); xx < Math.min(x + w, win[2]); xx++)
 				frame[(yy + win[1]) * SCREEN_W + xx + win[0]] =
 				        rgb[offset + (yy - y) * scanlength + xx - x] & 0xffffff;
 	}
 
-	public static void window(int x, int y, int w, int h) {
-		int[] win = {x, y, w, h};
-		if (java.util.Arrays.equals(win, lastWindow))
-			return;
+	/* Whether the window blends (frame.c's smooth). */
+	public static boolean lastSmooth;
+
+	/* frame.c's scale_axis: {first source pixel, quarters over the next} of destination pixel i;
+	   without smooth {the nearest, 0}. */
+	static int[] axis(int i, int s, int d) {
+		if (!lastSmooth)
+			return new int[] {(int)((2L * i + 1) * s / (2L * d)), 0};
+		long a = (long)i * s, b = a + s, k = a / d, edge = (k + 1) * d;
+		long q = b > edge ? ((b - edge) * 8 + s) / (2 * s) : 0;
+		return q == 4 ? new int[] {(int)k + 1, 0} : new int[] {(int)k, (int)q};
+	}
+
+	/* frame.c's avg: the mean of every byte, rounded down. */
+	static int avg(int a, int b) {
+		return (a & b) + (((a ^ b) >>> 1) & 0x7f7f7f7f);
+	}
+
+	/* frame.c's blend: a and b weighted (4 - q) : q. */
+	static int mix(int a, int b, int q) {
+		int m = avg(a, b);
+		return q == 2 ? m : q == 1 ? avg(a, m) : avg(m, b);
+	}
+
+	static int scaled(int[] rgb, int origin, int stride, int c, int r) {
+		int[] win = lastWindow;
+		int[] ax = axis(c, win[2], win[4]), ay = axis(r, win[3], win[5]);
+		int top = row(rgb, origin + ay[0] * stride, ax);
+		return ay[1] == 0 ? top : mix(top, row(rgb, origin + (ay[0] + 1) * stride, ax), ay[1]);
+	}
+
+	static int row(int[] rgb, int start, int[] ax) {
+		int p = rgb[start + ax[0]];
+		return ax[1] == 0 ? p : mix(p, rgb[start + ax[0] + 1], ax[1]);
+	}
+
+	public static boolean window(int w, int h, int x, int y, int dw, int dh, boolean smooth) {
+		if (x < 0 || y < 0 || w <= 0 || h <= 0 || dw < w || dh < h || x + dw > SCREEN_W ||
+		        y + dh > SCREEN_H)
+			return false;
+		int[] win = {x, y, w, h, dw, dh};
+		if (java.util.Arrays.equals(win, lastWindow) && smooth == lastSmooth)
+			return true;
 		lastWindow = win;
+		lastSmooth = smooth;
 		for (int yy = 0; yy < SCREEN_H; yy++)
 			for (int xx = 0; xx < SCREEN_W; xx++)
-				if (xx < x || yy < y || xx >= x + w || yy >= y + h)
+				if (xx < x || yy < y || xx >= x + dw || yy >= y + dh)
 					frame[yy * SCREEN_W + xx] = 0;
+		return true;
 	}
 
 	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;
@@ -266,6 +317,12 @@ public final class Native {
 
 	public static int keyScan(String jarPath) {
 		return scanBits;
+	}
+
+	public static boolean siemensPlatform;
+
+	public static void siemensPlatform() {
+		siemensPlatform = true;
 	}
 
 	/* The phone's tjpgd here is the JDK's decoder, which also takes progressive JPEGs. */

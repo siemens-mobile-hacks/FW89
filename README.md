@@ -41,6 +41,7 @@ only for emulation. It contains data from the backup.
 - [Hardware facts](doc/hw/) and [emulator gaps](doc/emu-gaps/): written while working.
 - [Hardware bring-up checklist](doc/hardware-bringup.md): how the owner tries FW89 on the real
   phones (RAM boot first), what has been done, and what to watch.
+- [Java games](doc/java-games.md): where to put J2ME games and how they are shown.
 - [Third-party code](THIRD_PARTY.md): dependencies and the license policy.
 - [AGENTS.md](AGENTS.md) and [BRIEF.md](BRIEF.md): rules for everyone working on FW89, people and
   agents.

@@ -8,6 +8,8 @@
  *   fw89 card raw N       reads N blocks from block 0 through platform/sd, with the time taken
  *   fw89 card tree DIR    every file under DIR (on /card or /data) with its size and CRC-32,
  *                         and every folder; DIR may hold single spaces (T6.2, files_test.py)
+ *   fw89 card fault N     the next N transfer commands and CMD13s time out as if the card had
+ *                         stopped answering (platform/sd's sd_inject_silence; video_test.py)
  *
  * Serial lines:
  *   card: info state <none|mounted|failed> error <e> blocks <n> sdhc <0|1> mmc <0|1> clock <hz>
@@ -18,6 +20,7 @@
  *   card: raw <blocks> us <us> kib/s <k>
  *   card: tree <size> <crc32> <path under DIR>   card: tree dir <path under DIR>
  *   card: tree done <files>
+ *   card: fault <n>
  *   card: FAIL <what> <errno>
  * Times are emulated (CLOCK_MONOTONIC).
  */
@@ -212,6 +215,12 @@ int card_cmd(int argc, char *argv[]) {
 			len += (size_t)w;
 		}
 		return argv[1][0] == 's' ? sum(path) : tree(path);
+	}
+	if (argc >= 3 && !strcmp(argv[1], "fault")) {
+		unsigned int n = (unsigned int)strtoul(argv[2], NULL, 0);
+		sd_inject_silence(n);
+		printf("card: fault %u\n", n);
+		return 0;
 	}
 	if (argc >= 3 && !strcmp(argv[1], "raw"))
 		return raw((uint32_t)strtoul(argv[2], NULL, 0));

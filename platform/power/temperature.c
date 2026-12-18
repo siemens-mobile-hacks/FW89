@@ -19,6 +19,11 @@ static const uint8_t ntc_sha256[SHA256_BYTES] = {0x35, 0xf5, 0xe6, 0x4a, 0x3c, 0
         0x82, 0x04, 0x0a, 0x7a, 0xbc, 0xa0, 0x8e, 0xdd, 0xd4, 0x71, 0x54, 0x61, 0xf8, 0x2b, 0xfa,
         0xe1, 0x7d, 0x07, 0xb7, 0x95, 0x4a, 0xaa, 0xa1, 0x54};
 
+/* Every SGOLD stock's table (tools/re/stock_charging.py, tools/sgold/ntc.py). */
+static const uint8_t ntc_sgold_sha256[SHA256_BYTES] = {0xd2, 0x53, 0xd6, 0xc8, 0xfb, 0xcf, 0x1d,
+        0x52, 0x94, 0x20, 0x23, 0xda, 0x13, 0x8b, 0x32, 0x1e, 0xd5, 0x7b, 0xb0, 0xe3, 0xa1, 0xc6,
+        0xf9, 0x0b, 0xd6, 0xbf, 0x4c, 0xd8, 0x4b, 0x57, 0x39, 0x39};
+
 static uint16_t u16(const uint8_t *p) {
 	return (uint16_t)(p[0] | (p[1] << 8));
 }
@@ -66,6 +71,28 @@ bool power_ntc_shape(const uint8_t *p) {
 		if ((int16_t)u16(p + 2 * i) <= (int16_t)u16(p + 2 * i + 2))
 			return false;
 	return (int16_t)u16(p + 2 * (POWER_NTC_POINTS - 1)) > 0;
+}
+
+void power_temperature_cal_parse_sgold(
+        const uint8_t *data, uint32_t size, uint8_t version, struct power_temperature_cal *cal) {
+	*cal = (struct power_temperature_cal){0};
+	if (version != 0 || size != 20)
+		return;
+	cal->gain = u16(data + 12);
+	cal->offset = u16(data + 14);
+	cal->found = cal->gain != 0 && cal->gain != 0xFFFF;
+}
+
+bool power_ntc_accepted_sgold(const uint8_t *p) {
+	uint8_t digest[SHA256_BYTES];
+
+	for (unsigned int i = 0; i + 1 < POWER_NTC_POINTS; i++)
+		if ((int16_t)u16(p + 2 * i) < (int16_t)u16(p + 2 * i + 2))
+			return false;
+	if ((int16_t)u16(p + 2 * (POWER_NTC_POINTS - 1)) <= 0 || u16(p) == u16(p + 2 * (POWER_NTC_POINTS - 1)))
+		return false;
+	fw89_sha256(p, POWER_NTC_BYTES, digest);
+	return memcmp(digest, ntc_sgold_sha256, sizeof(digest)) == 0;
 }
 
 bool power_ntc_accepted(const uint8_t *p) {

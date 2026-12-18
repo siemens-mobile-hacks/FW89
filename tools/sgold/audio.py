@@ -47,25 +47,27 @@ def embedded(image):
 
 
 def generate(base, out):
-    """Write OUT/gen/fw89_audio.h. With no owner backup retain legacy NOR loading."""
+    """Write OUT/fw89_audio.h with the resources of the owner's backup BASE: the image has no other
+    MIDI bank (D118) and no other route or DSP stream."""
+    if base is None:
+        raise ValueError('the S65/S66 image needs the route, DSP stream and MIDI bank of a stock '
+                         'S66 fullflash: set FW89_FULLFLASH_S66 (or FW89_AUDIO_S66) to it')
     header = Path(out) / 'fw89_audio.h'
-    lines = ['/* SPDX-License-Identifier: MIT */', '#pragma once',
-             f'#define FW89_AUDIO_BUILTIN {int(base is not None)}']
-    if base is not None:
-        data = Path(base).read_bytes()
-        plan(data)
-        payload = MARKER + resources(data)
-        lines += ['#include <stdint.h>', 'extern const uint8_t fw89_s66_audio[];']
-        offset = len(MARKER)
-        for name, start, end, _ in PARTS:
-            lines += [f'#define FW89_AUDIO_{name.upper()} (fw89_s66_audio + {offset})',
-                      f'#define FW89_AUDIO_{name.upper()}_SIZE {end - start}']
-            offset += end - start
-        lines += ['#ifdef FW89_AUDIO_IMPLEMENTATION',
-                  'const uint8_t fw89_s66_audio[] __attribute__((aligned(4))) = {']
-        for i in range(0, len(payload), 16):
-            lines.append('\t' + ', '.join(f'0x{x:02x}' for x in payload[i:i + 16]) + ',')
-        lines += ['};', '#endif']
+    data = Path(base).read_bytes()
+    plan(data)
+    payload = MARKER + resources(data)
+    lines = ['/* SPDX-License-Identifier: MIT */', '#pragma once', '#include <stdint.h>',
+             'extern const uint8_t fw89_s66_audio[];']
+    offset = len(MARKER)
+    for name, start, end, _ in PARTS:
+        lines += [f'#define FW89_AUDIO_{name.upper()} (fw89_s66_audio + {offset})',
+                  f'#define FW89_AUDIO_{name.upper()}_SIZE {end - start}']
+        offset += end - start
+    lines += ['#ifdef FW89_AUDIO_IMPLEMENTATION',
+              'const uint8_t fw89_s66_audio[] __attribute__((aligned(4))) = {']
+    for i in range(0, len(payload), 16):
+        lines.append('\t' + ', '.join(f'0x{x:02x}' for x in payload[i:i + 16]) + ',')
+    lines += ['};', '#endif']
     content = ('\n'.join(lines) + '\n').encode()
     if header.is_file() and header.read_bytes() == content:
         return

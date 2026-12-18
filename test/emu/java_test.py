@@ -18,7 +18,8 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     JBenchmark), paints every frame and ends;
   - Files opens a jar on the card (Games/hello-cldc.jar, its .jad beside it): it runs in
     Java, and Back from its output returns to Files; one whose name is too long to run in place
-    is installed into /data/java with its .jad (a shorter name) when asked, and runs from there;
+    is installed with its .jad (a shorter name) into a folder named after its MIDlet-Name in
+    /data/Java when asked, and runs from there;
   - a MIDlet whose thread never waits (busy.jar) leaves the phone answering: the status and
     the UI answer, and powerd keeps its heartbeat; a stop reaches it (its destroyApp() ends
     the thread: "BusyMIDlet: stopped").
@@ -29,15 +30,18 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     thread exists at the first paint, the IMEI is 15 digits, Siemens' OptionsMenu sends
     SELECT_COMMAND, a MIDlet that ends itself gets no second destroyApp, and the Siemens API
     with -6 and -7 in the code keeps the Siemens key set;
-  - a game for a 132x176 phone that never asks for the size (small.jar) is centred on the
-    EL71, black around it, and fills the S75's and S68's screen (D74); a key reaches it; with
-    "fw89 j2me centre small 128x128" it is a centred 128x128 canvas;
+  - a game for a 132x176 phone that never asks for the size (small.jar) is scaled to fill the
+    EL71's screen and fills the S75's and S68's screen (D74, "Scaling"); a key reaches it; with
+    "fw89 j2me scale small off" it is centred at its size, black around it; with "fw89 j2me
+    centre small 128x128" it is a 128x128 canvas, scaled to 240x240 on the EL71;
+  - javad makes no stock folders for games at boot; a suite in a folder of the card's Java
+    folder is listed, and a .jad opened runs the jar its MIDlet-Jar-URL names;
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
     phone's screen is test/emu/<board>/goldens/java-hello.png exactly (--update writes it);
     a digit key reaches it (presses 1 on the screen).
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
---nojit runs it all with /data/java/nojit (the interpreter only, D80).
+--nojit runs it all with /data/fw89var/java/nojit (the interpreter only, D80).
 
   test/emu/java_test.py --board el71 [--name NAME] [--update] [--no-build] [--nojit]
 """
@@ -66,6 +70,9 @@ LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
 INSTALLED_BASE = 39 - 4 - 6
 SIZES = {'el71': (240, 320), 's75': (132, 176), 's68': (132, 176)}
 NO_CARD = ('s68',)
+# microedition.platform with the "Phone name" option on Siemens, and com.siemens.OSVersion
+# (services/java/src/stock_version.h).
+SIEMENS_PLATFORM = {'el71': 'SIE-EL71/45', 's75': 'SIE-S75/52', 's68': 'SIE-S68/52'}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 CLDC_LINES = ['HelloCLDC: start', 'HelloCLDC: configuration CLDC-1.1', 'HelloCLDC: platform '
               'FW89 (phoneME CLDC HotSpot)', 'HelloCLDC: sqrt 2 = 1.4142135623730951',
@@ -85,7 +92,7 @@ def main():
     p.add_argument('--name', help='emulator instance (default: java-<board>)')
     p.add_argument('--update', action='store_true', help='write the golden')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--nojit', action='store_true', help='the interpreter only (/data/java/nojit)')
+    p.add_argument('--nojit', action='store_true', help='the interpreter only (/data/fw89var/java/nojit)')
     a = p.parse_args()
     board, name = a.board, a.name or f'java-{a.board}'
     # The test's own files (check.sh's parallel tests must not write build/<board>-debug's).
@@ -127,14 +134,25 @@ def main():
             # A name too long to run in place: Files offers to install it.
             shutil.copyfile(ROOT / 'test/java' / f,
                             card / 'Games' / f'{LONG_JAR}{Path(f).suffix}')
-        (data / 'java').mkdir()
+        # A suite in a folder of its own in the card's "java" (spelt so that FAT keeps a long
+        # name, matched exactly by NuttX: the list matches it ignoring case), and a .jad of
+        # another name whose MIDlet-Jar-URL is a download's: opening it runs that jar.
+        renamed = card / 'jAvA' / 'Renamed'
+        renamed.mkdir(parents=True)
+        shutil.copyfile(ROOT / 'test/java/hello-cldc.jar', renamed / 'cldc-v2.jar')
+        jad = (ROOT / 'test/java/hello-cldc.jad').read_text()
+        jad = re.sub(r'(?m)^MIDlet-Jar-URL:.*$', 'MIDlet-Jar-URL: http://example.invalid/d/cldc-v2.jar?x=1',
+                     jad) if 'MIDlet-Jar-URL' in jad else jad + 'MIDlet-Jar-URL: http://example.invalid/d/cldc-v2.jar?x=1\n'
+        (renamed / 'CLDC240.jad').write_text(jad)
+        (data / 'Java').mkdir()
+        (data / 'fw89var' / 'java').mkdir(parents=True)
         # The first run ends in a fatal error of the VM (doc/java.md).
-        (data / 'java' / 'fatal').touch()
+        (data / 'fw89var' / 'java' / 'fatal').touch()
         if a.nojit:
-            (data / 'java' / 'nojit').touch()
+            (data / 'fw89var' / 'java' / 'nojit').touch()
         for f in (ROOT / 'test/java').iterdir():
             if f.suffix in ('.jar', '.jad'):
-                shutil.copyfile(f, data / 'java' / f.name)
+                shutil.copyfile(f, data / 'Java' / f.name)
         # The stock firmware's place for a suite: a folder of its own under /data/Games.
         stock = data / 'Games' / 'StockCLDC'
         stock.mkdir(parents=True)
@@ -176,6 +194,9 @@ def main():
             check(ok and all(line in log for line in CLDC_LINES) and
                   any(re.fullmatch(r'HelloCLDC: free \d+ after gc, kept 299', l) for l in log) and
                   any('HelloCLDC exited 0 in ' in l for l in log), 'java: CLDC program')
+            version = SIEMENS_PLATFORM[board].split('/')[1]
+            check(f'HelloCLDC: encoding ISO8859_1 locale en-US OSVersion {version}' in log,
+                  f'java: encoding ISO8859_1, locale en-US, com.siemens.OSVersion {version} (D68)')
             ok, log = program('NoSuch', False)
             check(ok and any('NoSuch failed' in l for l in log) and
                   any('NoClassDefFoundError' in l for l in log), 'java: a failed run is reported')
@@ -245,11 +266,12 @@ def main():
                 check(got, 'java: Files runs a jar on the card, Back returns to Files')
 
                 # The long name, two rows up (its .jad comes first): Install copies both to
-                # /data/java under a shorter name, and it runs from there as a CLDC program.
+                # a folder of /data/Java named after its MIDlet-Name, under a shorter name, and it
+                # runs from there as a CLDC program.
                 for k in ('up', 'up', 'center', 'soft_left'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                     time.sleep(1)
-                got = serial('--expect', rf'javad: /data/java/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
+                got = serial('--expect', rf'javad: /data/Java/FW89 HelloCLDC/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
                              '--timeout', '60')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
                 time.sleep(1)
@@ -274,7 +296,7 @@ def main():
                     time.sleep(1)
                 check(shot(tmp / 'stop-question.png'), 'java: screenshot of the stop question')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_left']])
-                got = got and serial('--expect', r'javad: /data/java/game\.jar MIDlet  exited',
+                got = got and serial('--expect', r'javad: /data/Java/game\.jar MIDlet  exited',
                                      '--timeout', '30')
                 got = got and serial('--expect',
                                      r'javad: /card/Games/hello-cldc\.jar HelloCLDC exited 0 in ',
@@ -297,6 +319,25 @@ def main():
             check(got and any('javad: /data/Games/StockCLDC/stockcldc.jar' in l and
                               ' exited 0 in ' in l for l in out),
                   'java: a suite in /data/Games/<folder>/ is listed and runs')
+
+            # FW89's folder for games is Java, which came with the data here; javad makes no stock
+            # folders (doc/java-games.md).
+            boot = lines(ROOT / 'build/run' / name / 'serial.log', 0)
+            check('javad: /data/Java' in boot and
+                  not any(l.startswith('javad: made') for l in boot),
+                  'java: javad makes no folders for games besides Java')
+            if board not in NO_CARD:
+                start = mark()
+                got = serial('--send', r'fw89 j2me list' + r'\n', '--expect', r'j2me: stockcldc ',
+                             '--timeout', '10')
+                check(got and any(l.startswith('j2me: cldc-v2 ')
+                                  for l in lines(ROOT / 'build/run' / name / 'serial.log', start)),
+                      'java: a suite in a folder of the card\'s Java folder is listed')
+                serial('--send', r'fw89 java stop' + r'\n', '--timeout', '3')
+                got = serial('--send', r'fw89 j2me open /card/jAvA/Renamed/CLDC240.jad' + r'\n',
+                             '--expect', r'javad: /card/jAvA/Renamed/cldc-v2\.jar HelloCLDC exited 0 in ',
+                             '--timeout', '60')
+                check(got, 'java: a .jad opened runs the jar its MIDlet-Jar-URL names')
 
             w, h = SIZES[board]
             start = mark()
@@ -416,6 +457,20 @@ def main():
                 got = got and shot(path)
                 return got, lines(ROOT / 'build/run' / name / 'serial.log', start)
 
+            def fit(gw, gh, sw, sh):
+                """fw89.midp.Centre.place(FIT, ...): x, y, width, height."""
+                k = min(sw // gw, sh // gh)
+                dw, dh = gw * k, gh * k
+                if dw < sw and dh < sh:
+                    if sw * gh <= sh * gw:
+                        dw, dh = sw, (gh * sw + gw // 2) // gw
+                    else:
+                        dw, dh = (gw * sh + gh // 2) // gh, sh
+                    dw, dh = min(dw, sw), min(dh, sh)
+                    if dw * 4 < gw * 5 and dh * 4 < gh * 5:
+                        dw, dh = gw * k, gh * k
+                return (sw - dw) // 2, (sh - dh) // 2, dw, dh
+
             def placed(path, x, y, w, h, colour, corners=True):
                 """The game at (x, y), w x h: red corners (the top left only when it was cut),
                 colour inside, black around it within the screen."""
@@ -436,24 +491,55 @@ def main():
                         all(near(im.getpixel(p), (0, 0, 0)) for p in around))
 
             blue, green = (0x20, 0x60, 0xc0), (0x20, 0xa0, 0x40)
-            ox, oy = (w - 132) // 2, (h - 176) // 2
+            # Scaled to fit by default (doc/java.md "Scaling"): on the EL71 a 132x176 game
+            # fills the screen; on the S75 and S68 it is the screen's size.
+            x, y, sw_, sh_ = fit(132, 176, w, h)
             ok, log = small(tmp / 'small.png')
-            check(ok and any('MIDP: screen auto' in l for l in log) and
+            check(ok and any('MIDP: screen auto scale fit' in l for l in log) and
                   any('MIDP: game size 132x176' in l for l in log) and
-                  placed(tmp / 'small.png', ox, oy, 132, 176, blue),
-                  f'java: a 132x176 game that never asks for the size is at {ox},{oy}')
+                  (sw_ == 132 or any(f'MIDP: scaled 132x176 to {sw_}x{sh_}' in l for l in log)) and
+                  placed(tmp / 'small.png', x, y, sw_, sh_, blue),
+                  f'java: a 132x176 game that never asks for the size fills {x},{y} {sw_}x{sh_}')
             run([PY, 'tools/emu/emu.py', 'key', name, '5'])
             time.sleep(1.5)
-            check(shot(tmp / 'small-key.png') and placed(tmp / 'small-key.png', ox, oy, 132, 176, green),
-                  'java: a key reaches the centred game')
-            got = serial('--send', r'fw89 j2me centre small 128x128' + r'\n',
-                         '--expect', r'j2me: centre small 128x128 0', '--timeout', '5')
+            check(shot(tmp / 'small-key.png') and placed(tmp / 'small-key.png', x, y, sw_, sh_, green),
+                  'java: a key reaches the scaled game')
+            got = serial('--send', r'fw89 j2me scale small off' + r'\n',
+                         '--expect', r'j2me: scale small off 0', '--timeout', '5')
+            ox, oy = (w - 132) // 2, (h - 176) // 2
+            ok, log = small(tmp / 'small-off.png')
+            check(got and ok and any('MIDP: screen auto scale off' in l for l in log) and
+                  placed(tmp / 'small-off.png', ox, oy, 132, 176, blue),
+                  f'java: unscaled, the 132x176 game is centred at {ox},{oy}')
+            got = serial('--send', r'fw89 j2me scale small smooth' + r'\n',
+                         '--expect', r'j2me: scale small smooth 0', '--timeout', '5')
+            x, y, sw_, sh_ = fit(132, 176, w, h)
+            ok, log = small(tmp / 'small-smooth.png')
+            check(got and ok and any('MIDP: screen auto scale smooth' in l for l in log) and
+                  placed(tmp / 'small-smooth.png', x, y, sw_, sh_, blue),
+                  f'java: "Smooth" scales the 132x176 game to {x},{y} {sw_}x{sh_} too')
+            got = serial('--send', r'fw89 j2me scale small fit' + r'\n',
+                         '--expect', r'j2me: scale small fit 0', '--timeout', '5')
+            got = got and serial('--send', r'fw89 j2me centre small 128x128' + r'\n',
+                                 '--expect', r'j2me: centre small 128x128 0', '--timeout', '5')
             ok, log = small(tmp / 'small-128.png')
-            ox, oy = (w - 128) // 2, (h - 128) // 2
+            x, y, sw_, sh_ = fit(128, 128, w, h)
             check(got and ok and any('MIDP: screen 128x128' in l for l in log) and
-                  placed(tmp / 'small-128.png', ox, oy, 128, 128, blue, corners=False),
-                  f'java: "Centre on screen" at 128x128 puts it at {ox},{oy}')
+                  placed(tmp / 'small-128.png', x, y, sw_, sh_, blue, corners=False),
+                  f'java: "Centre on screen" at 128x128 shows it at {x},{y} {sw_}x{sh_}')
             serial('--send', r'fw89 j2me centre small auto' + r'\n', '--timeout', '5')
+            serial('--send', r'fw89 j2me scale small fit' + r'\n', '--timeout', '5')
+            # D68: FW89's platform string unless the suite's "Phone name" option says Siemens.
+            platform = SIEMENS_PLATFORM[board]
+            got = serial('--send', r'fw89 j2me platform small siemens' + r'\n',
+                         '--expect', r'j2me: platform small siemens 0', '--timeout', '5')
+            ok, log = small(tmp / 'small-siemens.png')
+            got = got and serial('--send', r'fw89 j2me platform small auto' + r'\n',
+                                 '--expect', r'j2me: platform small auto 0', '--timeout', '5')
+            ok2, log2 = small(tmp / 'small-auto.png')
+            check(got and ok and ok2 and f'MIDP: platform {platform}' in log and
+                  'MIDP: platform FW89 (phoneME CLDC HotSpot)' in log2,
+                  f'java: "Phone name" Siemens gives {platform}, automatic FW89\'s own')
             serial('--send', r'fw89 java stop' + r'\n', '--timeout', '5')
 
             # powerd switches the phone off when it misses its heartbeat for ten seconds.

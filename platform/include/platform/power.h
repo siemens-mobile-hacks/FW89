@@ -105,6 +105,11 @@ int power_temperature_dk(int code, const struct power_temperature_cal *cal, cons
 /* The table's shape (110 falling values, the last above 0), and its shape and hash. */
 bool power_ntc_shape(const uint8_t *p);
 bool power_ntc_accepted(const uint8_t *p);
+/* The SGOLD stocks' (doc/hw/sgold-s66-charging.md): block 67 version 0's channel 3 gain and offset
+   (+12, +14), and their table, which has equal neighbours: never rising, the last above 0. */
+void power_temperature_cal_parse_sgold(
+        const uint8_t *data, uint32_t size, uint8_t version, struct power_temperature_cal *cal);
+bool power_ntc_accepted_sgold(const uint8_t *p);
 
 /*
  * The power audit (`fw89 power audit`, doc/powerd.md): the PMIC's power registers and the board's
@@ -233,6 +238,9 @@ bool power_charge_bits(unsigned int code, enum power_charger state, uint8_t *cle
  * the E71, the S75 and the S68, charging.md facts 28-66) and the image isn't a RAM boot (D38).
  */
 bool power_charge_supported(void);
+/* The SGOLD stock's pulse in ms (the battery row's +0x3C, doc/hw/sgold-s66-charging.md); 0 on the
+   other phones. */
+unsigned int power_charge_pulse_ms(void);
 /*
  * powerd's charge request in mA (doc/powerd.md, "Charging supervision"), as the stock's callback
  * and PASIC_SetChargeCurrent (facts 15-17, 48): 0 drives PM_CHARGE_UC low and writes nothing;

@@ -2,9 +2,10 @@
 package fw89.midp;
 
 /*
- * UTF-8 bytes as a String, without an encoding: CLDC's String looks the reader of an encoding
- * up as a class of com.sun.cldc.i18n.j2me, a package the VM lets only its ROM define, and the
- * ROM has ISO8859-1 alone. What is malformed becomes U+FFFD, as a reader would give it.
+ * UTF-8 bytes as a String, for the manifest and the jar's names. CLDC's String would look the
+ * reader up as a class of com.sun.cldc.i18n.j2me (the ROM has ISO8859_1, UTF8 and UTF_8 readers
+ * and writers) and decode through its stream; this decodes the bytes in place. What is
+ * malformed becomes U+FFFD, as a reader would give it.
  */
 final class Utf8 {
 	private Utf8() {

@@ -200,3 +200,22 @@ uint64_t hal_time_us(void) {
 	static uint64_t t;
 	return t += 10;
 }
+
+/* One thread: the lock only has to count. */
+void hal_mutex_init(hal_mutex_t *m) {
+	(void)m;
+}
+
+void hal_mutex_lock(hal_mutex_t *m) {
+	(void)m;
+}
+
+bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
+	(void)m;
+	(void)timeout_ms;
+	return true;
+}
+
+void hal_mutex_unlock(hal_mutex_t *m) {
+	(void)m;
+}

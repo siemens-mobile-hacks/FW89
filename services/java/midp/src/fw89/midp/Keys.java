@@ -14,6 +14,7 @@ import javax.microedition.lcdui.Canvas;
 public final class Keys {
 	public static final int SIEMENS = 0, NOKIA = 1, MOTOROLA = 2;
 	private static final String[] NAMES = {"siemens", "nokia", "motorola"};
+	public static final String NAME_SIEMENS = "siemens";
 
 	/* The roles of the event (enum fw89_role in sdk/include/fw89/input.h). */
 	public static final int ROLE_SOFT_LEFT = 1, ROLE_SOFT_RIGHT = 2, ROLE_CENTER = 3, ROLE_UP = 4,
@@ -57,6 +58,16 @@ public final class Keys {
 	public static void use(int s) {
 		set = s;
 		codes = SETS[s];
+	}
+
+	/*
+	 * Suites that get the Siemens set whatever their classes show (D73): Bombus and its mods
+	 * (vendor "Evgs...") compare with Nokia's codes too, but take their Siemens key profile once
+	 * com.siemens.OSVersion has a value, where -4 is the right soft key, not RIGHT (D68).
+	 */
+	public static boolean knownSiemens(String midletClass, String vendor) {
+		return vendor != null && vendor.trim().startsWith("Evgs") &&
+		        ("midlet.Bombus".equals(midletClass) || "midlet.BombusMod".equals(midletClass));
 	}
 
 	/* The set for a suite: its FW89-Keys property, else what its classes show (keyScan's bits). */

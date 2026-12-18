@@ -16,6 +16,7 @@ foreach(board el71 s75 s68)
 
 	set(name test_powerd_${board})
 	add_executable(${name} test_powerd.c "${FW89_ROOT}/services/powerd/src/gauge.c"
+		"${FW89_ROOT}/services/powerd/src/display.c"
 		"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/platform/power/battery.c"
 		"${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -44,10 +45,12 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-s66")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
 	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
-add_executable(test_powerd_s66 test_s66.c "${FW89_ROOT}/platform/power/sgold_battery.c")
+add_executable(test_powerd_s66 test_s66.c "${FW89_ROOT}/platform/power/sgold_battery.c"
+	"${FW89_ROOT}/platform/power/temperature.c" "${FW89_ROOT}/platform/dsp/sha256.c")
 set_target_properties(test_powerd_s66 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_powerd_s66 PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
-	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${FW89_ROOT}/services/powerd/src")
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${FW89_ROOT}/services/powerd/src"
+	"${CMAKE_CURRENT_SOURCE_DIR}/sgold_ntc")
 target_compile_options(test_powerd_s66 PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${FW89_POWERD_SANITIZE})
 target_link_options(test_powerd_s66 PRIVATE ${FW89_POWERD_SANITIZE})

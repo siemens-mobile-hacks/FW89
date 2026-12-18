@@ -215,41 +215,6 @@ uint32_t midi_player_position_ms(const struct midi_player *p);
 void midi_player_tones(struct midi_player *p, const struct midi_tone *parts, unsigned int n,
         uint8_t velocity);
 
-/* --- ARM synth: a file to mono PCM, for phones without FW89's DSP synth (pcm.c) ------------- */
-
-#define MIDI_PCM_VOICES 24
-
-struct midi_pcm_voice {
-	uint8_t stage, ch, key, vel, tone, noise_mix, mratio2;
-	bool drum, held, sweep;
-	uint32_t phase, mphase, inc, mdepth, attack, decay, release, age, ticks;
-	int32_t env, sustain, amp;
-};
-
-struct midi_pcm_channel {
-	uint8_t program, volume, expression, range;
-	uint16_t bend, rpn;
-	bool drum, sustain;
-};
-
-struct midi_pcm {
-	struct midi_file file;
-	struct midi_event ev;
-	bool have_ev, file_done;
-	uint32_t rate, tail, ages, noise;
-	uint64_t frame;
-	uint8_t master;
-	struct midi_pcm_channel channels[16];
-	struct midi_pcm_voice voices[MIDI_PCM_VOICES];
-};
-
-/* rate 8000-48000 Hz. Errors as midi_open(), -EINVAL for the rate. */
-int midi_pcm_open(struct midi_pcm *p, const uint8_t *data, size_t len, uint32_t rate);
-/* Up to frames mono samples; fewer only at the end (the notes' release tails included). */
-size_t midi_pcm_render(struct midi_pcm *p, int16_t *out, size_t frames);
-void midi_pcm_seek(struct midi_pcm *p, uint32_t ms);
-uint32_t midi_pcm_position_ms(const struct midi_pcm *p);
-
 #ifdef __cplusplus
 }
 #endif
