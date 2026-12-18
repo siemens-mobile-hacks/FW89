@@ -1823,7 +1823,7 @@ on the phone (`/data/Java`) and on the card (`/card/Java`); FW89 makes only `Jav
 stock `Games` or `Applications`, and still reads the stock layouts (SGOLD2: `Games/<Name>`,
 `Applications/<Name>`; SGOLD: `Java/jam/Games`, `Java/jam/Applications`), names matched
 ignoring case. FW89's own Java files (record stores, options, developer switches) leave the
-user's folder for `/data/apps/java`, which Files hides; *owner: no migration* from
+user's folder for `/data/fw89var/java` (D113; first `/data/apps/java`); *owner: no migration* from
 `/data/java`, as no image has been released. Files installs a jar into
 `Java/<MIDlet-Name>/`. Details: [java.md](java.md), "Where to put games".
 *Owner, 2026-12-17: Java's system properties*, on a static scan of 5,776 MIDlets.

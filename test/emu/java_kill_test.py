@@ -12,7 +12,7 @@ destroyApp() compute without end), boots it and checks:
     it is back there, and the next MIDlet would get the heap the first got ("fw89 free"
     midlet-heap: a block another service allocated during a run must not shrink it);
   - then hello.jar runs and the screen is test/emu/<board>/goldens/java-hello.png exactly;
-  - a run that does not take its stop (the debug images' file /data/apps/java/hang: its stop comes
+  - a run that does not take its stop (the debug images' file /data/fw89var/java/hang: its stop comes
     late) is reported stuck, and Java shows why instead of a MIDlet's screen; once it has
     ended, hello.jar runs and the screen is the golden again.
 No "wdt:" line but the registrations in the whole run: no late lease renewal, no switch-off.
@@ -177,7 +177,7 @@ def main():
             send('fw89 java stop', r'java: stop \d+ ms', 10)
 
             # A stop the VM does not take in time: stuck, and Java says so.
-            send('fw89 fs write /data/apps/java/hang 1 0', r'fs: write .* ok', 10)
+            send('fw89 fs write /data/fw89var/java/hang 1 0', r'fs: write .* ok', 10)
             stuck = mark()
             ok = send('fw89 j2me run spin', 'SpinMIDlet: spinning', 30)
             time.sleep(1)

@@ -20,7 +20,7 @@
  *                             a Java loop through BXJ at the lowest priority, poked from here
  *                             (JE cleared, then the configuration, then the code) until it ends
  *   fw89 java jazelle on|off|status
- *                             Jazelle for the next Java runs (/data/apps/java/jazelle), and how the
+ *                             Jazelle for the next Java runs (/data/fw89var/java/jazelle), and how the
  *                             last one went
  */
 #include <errno.h>

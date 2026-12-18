@@ -129,7 +129,7 @@ struct fw89_java_options {
 };
 
 /*
- * A suite's options, kept per suite in FW89's own Java files (/data/apps/java) and read when it
+ * A suite's options, kept per suite in FW89's own Java files (/data/fw89var/java) and read when it
  * starts: jar is its name or path, with ".jar" or without (the file name counts, as for its
  * record stores). get gives the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176,
  * FW89_JAVA_SCALE_FIT, FW89_JAVA_PLATFORM_AUTO) when none were set. 0, or -EINVAL (a bad name or value), or the error of the save.

@@ -21,8 +21,8 @@ it. Java lists every game it finds, in name order.
 - Folder names are matched without regard to case: `Java`, `java` and `JAVA` are the same
   folder.
 - Java shows up to 128 games. A jar's file name may have up to 39 bytes (without `.jar`).
-- A game's saved data and settings are kept elsewhere (in `/data/apps/java`, which Files does
-  not show): the `Java` folder holds only your games.
+- A game's saved data and settings are kept elsewhere (in `/data/fw89var/java`, FW89's own
+  folder): the `Java` folder holds only your games.
 
 ### Games installed by the stock firmware
 

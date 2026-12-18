@@ -68,7 +68,7 @@ keys.
   MIDlet would get the heap it got before the runs (`fw89 free`, 6 MiB on all three: the heap
   in one block, the 1.5 MiB reserve free anywhere). `hello.jar` then shows its
   own screen (`goldens/java-hello.png`). A run that does not take its stop (the debug images'
-  file `/data/apps/java/hang`) is reported stuck, Java says so instead of starting another, and
+  file `/data/fw89var/java/hang`) is reported stuck, Java says so instead of starting another, and
   once it has ended `hello.jar` runs again.
 
 ## What does not run, and why
@@ -186,12 +186,12 @@ supplied by a suite from those it expects the firmware to provide.
   `VM fatal error: breakpoint`, and the heap and the classes are freed afterwards (if that
   fails too, they stay until the phone restarts). No jar is known to reach this report (the
   VM turns a damaged jar or class into a Java error); the emulator test reaches it through a
-  switch of debug images: a file `/data/apps/java/fatal` makes the next run report one.
+  switch of debug images: a file `/data/fw89var/java/fatal` makes the next run report one.
   **Not covered:** a wrong pointer in the VM or the interpreter (a data abort: NuttX stops
   the phone for every task's, there is no signal for it in this configuration), and what the
   VM's own asserts would catch, which the build has off.
 - **Speed:** the VM's dynamic compiler turns often-run methods into ARM code in the Java heap
-  (`/data/apps/java/nojit` turns it off); drawing and PNG decoding are native ("Speed" below).
+  (`/data/fw89var/java/nojit` turns it off); drawing and PNG decoding are native ("Speed" below).
   `HelloCLDC`'s 200 000 iterations took about 440 ms interpreted.
 - **Sizes:** the Java heap is 1 MiB for a CLDC program and normally 3–6 MiB for a MIDlet suite,
   with a 2 MiB fallback (1.5 MiB on the 8 MiB SGOLD phones, "MIDlet heap on the S66"). The VM's
@@ -707,7 +707,7 @@ area, at most `CompilerAreaPercentage`, 20 %, of the heap). What it took:
   `compute_data_start()` added the offset as an ARM immediate and stopped the VM when it isn't
   one (Backgammon: position 3558, "Cannot represent imm_32 as rotated imm_8"); `add_imm()`
   splits it.
-- **`/data/apps/java/nojit`** turns the compiler off for the runs after it (`UseCompiler`), the way
+- **`/data/fw89var/java/nojit`** turns the compiler off for the runs after it (`UseCompiler`), the way
   back for a program it doesn't run right.
 
 Two fixes came out of it. A line far outside the screen is clipped before it is drawn
@@ -840,7 +840,7 @@ compiler, which runs as before. Pieces:
    switches (the probe's second run kept CV); should the hardware clear it, + 0x410 answers.
    A run starts with JOSCR = 0 (the configuration is asked for again) and ends with JMCR = 0.
 5. **The switch** (platform/jazelle.h, services/java/src/vm.c): a run uses Jazelle when
-   `/data/apps/java/jazelle` exists, `/data/apps/java/nojazelle` does not, and the CPU has Jazelle (a
+   `/data/fw89var/java/jazelle` exists, `/data/fw89var/java/nojazelle` does not, and the CPU has Jazelle (a
    debug image also without, to exercise the switch's code in the emulator). The console's
    `fw89 java jazelle on|off|status` sets the file and shows the last run's counts; the
    run prints "javad: Jazelle on" and at its end "javad: Jazelle off: N preempts, N
@@ -849,12 +849,12 @@ compiler, which runs as before. Pieces:
    with a table of its own and checks where it goes (the configuration needs the hardware:
    skipped here; the spill must fail here, and must succeed on the phone); java_test runs it,
    the scan (every opcode falls back here) and a CLDC run with the switch on.
-   check.sh runs java_test a second time with `/data/apps/java/nojit` (`--nojit`, test
+   check.sh runs java_test a second time with `/data/fw89var/java/nojit` (`--nojit`, test
    `java-nojit`): the back end's first tests ran with the compiler on only, which hid the bug
    below.
 
 **A bug of the empty stack, found after the back end landed** (patch 0017). Interpreted alone
-(`/data/apps/java/nojit`), HelloCLDC stopped the phone with a data abort in
+(`/data/fw89var/java/nojit`), HelloCLDC stopped the phone with a data abort in
 `JavaFrame::gc_prologue`, and math.jar did in both modes (also seen in
 `bc_impl_fast_aputfield`). Without `ENABLE_FULL_STACK`, jsp points past the top of the Java
 stack while bytecodes run, and one word lower, at the top (the full stack's convention), at
@@ -962,7 +962,7 @@ window of the screen, centred, the rest black (D74), and a window smaller than t
 scaled up ("Scaling" below). Forms, lists, alerts and text boxes have
 the whole screen. Each suite has a "Centre on screen" option: Options (left softkey) on a
 MIDlet in the Java list, or `fw89 j2me centre NAME auto|off|WxH` on the console. It is kept in
-`/data/apps/java/options/NAME` (`centre=auto|on|off`, `size=WxH`; `fw89_java_options_get`/`set`,
+`/data/fw89var/java/options/NAME` (`centre=auto|on|off`, `size=WxH`; `fw89_java_options_get`/`set`,
 SDK 0.15). A CLDC program has none.
 
 - **Automatic** (the default). javad's jar scan (`services/java/src/keyscan.c`, the same pass
@@ -1285,7 +1285,7 @@ code follow (tools/java/build_phoneme.py). Two more bugs came out with the test:
 **Test:** `test/emu/java_math.py` (`check.sh`, EL71) runs `test/java/math.jar` (MathCLDC:
 CLDC 1.1's `Math`, `Double` and `Float`, the casts, the arithmetic bytecodes, `ldc2_w` and the
 ROM's constants, on edge cases: zeros, subnormals, the limits, NaN, the infinities, large
-arguments of the trigonometric functions) with the compiler and with `/data/apps/java/nojit`. Each
+arguments of the trigonometric functions) with the compiler and with `/data/fw89var/java/nojit`. Each
 of the 40 passes must give the first pass's results (the later ones run compiled), and every
 value must be the host JDK 8's bit for bit (1235 values, 83 strings), except sine, cosine and
 tangent, which may be one unit in the last place off, as Java allows: phoneME's tangent kernel
@@ -1329,9 +1329,9 @@ order. A jar right in `/data/Java` runs by its name (`fw89_java_run`, `fw89 java
 other one by its path, as from Files below.
 
 - **FW89's own files** (record stores, each suite's options, the developer switches `nojit`,
-  `jazelle`, `nojazelle`, `trace`, `fatal`, `hang`) are in `/data/apps/java`
-  (`JAVA_OWN_DIR`), which Files hides with the rest of `/data/apps`, so that `Java` holds only
-  the user's games. They were in `/data/java` before, which on the phone's FFS is the same
+  `jazelle`, `nojazelle`, `trace`, `fatal`, `hang`) are in `/data/fw89var/java`
+  (`JAVA_OWN_DIR`), under `/data/fw89var`, where every file FW89 writes for itself goes (D113),
+  so that `Java` holds only the user's games. They were in `/data/java` before, which on the phone's FFS is the same
   folder as `/data/Java`; as no image of FW89 has been released, nothing is moved from there.
 - **The stock layout.** Every EL71 and E71 dump checked (31, read with sieffs's `sieffsimg`) keeps
   its suites in `/Applications/<Name>/<Name>.jar` and `/Games/<Name>/<Name>.jar` at the root of
@@ -1408,7 +1408,7 @@ Java is back in front. Only the phone's clock changes: Java's pause and resume c
 
 Every image carries `build/midp20/midp20.jar` as `/rom/midp20.jar` (`JAVA_MIDP_JAR`): a ROMFS
 image (`tools/romfs.py`) the board mounts read only (`os/nuttx/boards/pmb887x/src/fw89_rom.c`,
-D68), read in place; nothing is copied to `/data`. javad makes `/data/apps/java/rms` when a MIDlet
+D68), read in place; nothing is copied to `/data`. javad makes `/data/fw89var/java/rms` when a MIDlet
 starts. What the
 build needs (JDK 8, `gcc-multilib`, `g++-multilib`) is in [development.md](development.md),
 "Java (in every image)"; the host-side facts that

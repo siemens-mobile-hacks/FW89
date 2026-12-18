@@ -271,7 +271,7 @@ something, the major; `sdk/README.md` lists what each version added.
   reads, FW89's own or the phone's `SIE-<model>/<version>` ("System properties"; `platform=`).
   Java's folders: `FW89_JAVA_FOLDER` ("Java", on the phone and the card, a folder per game)
   and `FW89_JAVA_DIR`, now `/data/Java`, the phone's; FW89's own Java files moved to
-  `/data/apps/java`.
+  `/data/fw89var/java`.
 - **0.43** adds `fw89/cell.h`: the cell monitor's data (`fw89_cell_get`) and lines
   (`fw89_cell_rows`, `fw89_cell_line`), from the GSM stack; `-ENOSYS` without a telephony build
   ([doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)).

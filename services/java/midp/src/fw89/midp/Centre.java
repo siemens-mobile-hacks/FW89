@@ -25,7 +25,7 @@ package fw89.midp;
  *  - FILL: the whole screen, the aspect not kept, nearest pixels.
  *  - NONE: unscaled, centred.
  *
- * The options come from the suite's file in /data/apps/java/options (the SDK's
+ * The options come from the suite's file in /data/fw89var/java/options (the SDK's
  * fw89_java_options_set, the Java app's options): "centre=auto|on|off", "scale=fit|smooth|
  * integer|fill|off" and "size=WxH" lines.
  */
@@ -41,7 +41,7 @@ public final class Centre {
 	static final int MIN_GROWTH_NUM = 5, MIN_GROWTH_DEN = 4;
 	/* The size ON takes when the file names none. */
 	public static final int DEFAULT_W = 132, DEFAULT_H = 176;
-	public static final String OPTIONS_DIR = "/data/apps/java/options/";
+	public static final String OPTIONS_DIR = "/data/fw89var/java/options/";
 	/* The screens of the phones the games were written for, as width, height pairs. */
 	static final int[] SIZES = {96, 65, 101, 64, 101, 80, 128, 128, 128, 160, 132, 176, 176, 208,
 	        176, 220};

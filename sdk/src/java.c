@@ -227,7 +227,7 @@ int fw89_java_options_set(const char *jar, const struct fw89_java_options *o) {
 	int n = snprintf(text, sizeof(text), "centre=%s\nscale=%s\nsize=%ux%u\nplatform=%s\n",
 	        names[o->centre], scale_names[o->scale], (unsigned)o->w, (unsigned)o->h,
 	        platforms[o->platform]);
-	mkdir("/data/apps", 0755);
+	mkdir(JAVA_VAR_ROOT, 0755);
 	mkdir(JAVA_OWN_DIR, 0755);
 	mkdir(JAVA_OPTIONS_DIR, 0755);
 	return safefile_replace(path, text, (size_t)n);

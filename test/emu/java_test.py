@@ -41,7 +41,7 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     a digit key reaches it (presses 1 on the screen).
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
---nojit runs it all with /data/apps/java/nojit (the interpreter only, D80).
+--nojit runs it all with /data/fw89var/java/nojit (the interpreter only, D80).
 
   test/emu/java_test.py --board el71 [--name NAME] [--update] [--no-build] [--nojit]
 """
@@ -92,7 +92,7 @@ def main():
     p.add_argument('--name', help='emulator instance (default: java-<board>)')
     p.add_argument('--update', action='store_true', help='write the golden')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--nojit', action='store_true', help='the interpreter only (/data/apps/java/nojit)')
+    p.add_argument('--nojit', action='store_true', help='the interpreter only (/data/fw89var/java/nojit)')
     a = p.parse_args()
     board, name = a.board, a.name or f'java-{a.board}'
     # The test's own files (check.sh's parallel tests must not write build/<board>-debug's).
@@ -145,11 +145,11 @@ def main():
                      jad) if 'MIDlet-Jar-URL' in jad else jad + 'MIDlet-Jar-URL: http://example.invalid/d/cldc-v2.jar?x=1\n'
         (renamed / 'CLDC240.jad').write_text(jad)
         (data / 'Java').mkdir()
-        (data / 'apps' / 'java').mkdir(parents=True)
+        (data / 'fw89var' / 'java').mkdir(parents=True)
         # The first run ends in a fatal error of the VM (doc/java.md).
-        (data / 'apps' / 'java' / 'fatal').touch()
+        (data / 'fw89var' / 'java' / 'fatal').touch()
         if a.nojit:
-            (data / 'apps' / 'java' / 'nojit').touch()
+            (data / 'fw89var' / 'java' / 'nojit').touch()
         for f in (ROOT / 'test/java').iterdir():
             if f.suffix in ('.jar', '.jad'):
                 shutil.copyfile(f, data / 'Java' / f.name)

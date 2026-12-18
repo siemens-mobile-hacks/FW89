@@ -66,7 +66,7 @@ public class RecordStore {
 			}
 		}
 		String dir = Native.rmsDir();
-		/* /data/apps/java/rms itself may be missing too (a new /data). */
+		/* /data/fw89var/java/rms itself may be missing too (a new /data). */
 		fw89.midp.FileConn.mkdirs(dir);
 		String path = dir + "/" + recordStoreName + ".db";
 		if (!createIfNecessary && Native.exists(path) == 0)

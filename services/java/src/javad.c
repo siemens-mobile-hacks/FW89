@@ -243,7 +243,7 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 			/* A MIDlet's record stores go under JAVA_RMS_DIR; nothing else makes it (the
 			 * MIDP classes are on /rom, D68), and a RAM boot's /data starts without it. */
 			if (is_midlet) {
-				mkdir("/data/apps", 0755);
+				mkdir(JAVA_VAR_ROOT, 0755);
 				mkdir(JAVA_OWN_DIR, 0755);
 				mkdir(JAVA_RMS_DIR, 0755);
 				(void)java_frame_prepare();
