@@ -70,15 +70,19 @@ measures 78–101 dB.
 The DSP keeps each channel's overlap and filter rows between jobs. A cookie ties that state to
 one stream: another stream, a seek, a new overlay or a traffic channel restart it with the job's
 reset flag. When the driver can't run a job (a traffic channel holds the XRAM, a timeout, an
-error), `mp3_synth_run()` synthesizes the granule on the ARM from its own state. The next
-granule tries the DSP again. **Each switch restarts the synthesis
-state**: the overlap and the window's history start from zero, a transient of about two granules.
-Calls and errors are rare enough for that. Transport errors turn the DSP path off until the DSP
-restarts. Unlike the earlier design there is no low-reserve bypass during playback. A packet
-channel (GPRS) refuses jobs too (its staging claim, below), for seconds at a time, and the C model
-can't keep up at 44.1 kHz: 14 ms per stereo granule in the EL71 emulator against the granule's
-13.1 ms, while Helix decodes a whole second on the ARM in 80 ms (Measurements). In the audiod emulator test a 3 s
-PDCH during a 44.1 kHz MP3 on this path gave 529 ms of underruns.
+error), `mp3_synth_run()` synthesizes the rest of that frame on the ARM from its own state.
+Before each frame the decoder asks the driver whether a job would run now (`dsp_mp3_granule()`
+without a job); if not, that frame and the 16 after it (0.4 s at 44.1 kHz) go through Helix's
+own synthesis (`MP3SetDsp()` without operations), and so does every frame for 16 frames after a
+refused job. Then the next frame asks again. **Each switch restarts the synthesis state**: the
+overlap and the window's history start from zero (Helix's too), a transient of about two
+granules. Transport errors turn the DSP path off until the DSP restarts. Unlike the earlier
+design there is no low-reserve bypass during playback. A packet channel (GPRS) refuses jobs for
+seconds at a time (its staging claim, below), and the C model alone can't keep up at 44.1 kHz:
+14 ms per stereo granule in the EL71 emulator against the granule's 13.1 ms, while Helix decodes
+a whole second on the ARM in 80 ms (Measurements). With the C model for every refused granule,
+a 3 s PDCH during a 44.1 kHz MP3 on this path gave 529 ms of underruns in the audiod emulator
+test.
 
 ## Direct output
 
@@ -129,7 +133,10 @@ block copies** (D108).
   stream doesn't stop (`dsp_pcm_direct_end()`): the FIFO plays out, the block request that
   empties it takes its last words and the rest of the block from the ARM's first block, so the
   gap is only the seek's decoding beyond what the FIFO holds (1088 stereo frames, 25 ms at
-  44.1 kHz). The same applies to an EQ or a beep. Two alternatives were measured
+  44.1 kHz). The same applies to an EQ or a beep. With the DSP busy, the first frames after the
+  seek go through Helix (Fallback, above): a PDCH during the audiod emulator test's 32 kHz
+  pipeline MP3 left a 10 ms gap, against 40 ms while the first refused frame went to the C
+  model. That gap still fails the test's correlation check when a PDCH falls there (open). Two alternatives were measured
   and dropped. The C model on the ARM takes 14 ms per stereo granule in the EL71 emulator, more
   than the 13.1 ms a granule lasts at 44.1 kHz. Staging the jobs in MIDI's words 0x5DB–0x6DA
   instead gave the left channel bursts of noise around 12 kHz every 180 ms during a PDCH, a
@@ -137,15 +144,15 @@ block copies** (D108).
 - **Sharing.** FLAC's DSP decoder uses D:0A00–2A5F, so it refuses frames while direct output
   runs, and dr_flac decodes them on the ARM. AAC's overlay replaces the job program; the next MP3
   job reloads it and restarts the synthesis state.
-- **Late answers (open).** The worker answers from the idle loop, so heavy stock DSP work can
-  delay an answer past the next request. The ARM then asks for the next block right after the
-  first answer (flag 8 set), and the audiod emulator test's 32 kHz stereo pipeline MP3 skips
-  exactly one block (320 frames) when a layer-1 FCCH/SCH sweep falls into it, in both runs where
-  it did: the second answer seems to replace the first in the shared buffer before the stock
-  player copied it. Eight plays of the same track without a sweep, GSM off and on, skipped none.
-  Fixing it needs to know when the stock copies the buffer after flag 8
-  ([dsp-audio-el71.md](hw/dsp-audio-el71.md) facts 8 and 41: it holds about four blocks), so it
-  isn't fixed yet; `direct_max_us` shows the longest answer.
+- **Late answers.** The worker answers from the idle loop, so heavy stock DSP work can delay an
+  answer past the next block request. The stock player never writes the buffer while flag 8 is
+  still set: such a request is left unanswered ([dsp-audio-el71.md](hw/dsp-audio-el71.md) fact
+  55, the same on the S75 and S68). [pcm.c](../platform/dsp/pcm.c) does the same on both paths,
+  and a request that came while an answer was pending is dropped when that answer sets flag 8,
+  counted as `pending=` in `fw89 dsp-info`. Before, FW89 asked for that block right after the
+  first answer, the second answer replaced the first in D:D6DB before the stock player took it,
+  and the audiod emulator test's 32 kHz stereo pipeline MP3 skipped exactly one block (320 frames)
+  when a layer-1 FCCH/SCH sweep fell into it. `direct_max_us` shows the longest answer.
 
 ## Memory
 

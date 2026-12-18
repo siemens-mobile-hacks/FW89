@@ -3711,9 +3711,15 @@ than pvmp3 and was never automatic.
   stereo granule in the EL71 emulator, more than real time at 44.1 kHz; staging through MIDI's
   words instead corrupted the output during a PDCH.
 - When a readback job can't run (traffic channel, packet channel, error), a bit-exact C model
-  synthesizes the granule on the ARM; each switch restarts the synthesis state (a short
-  transient). No low-reserve bypass. The C model is too slow for 44.1 kHz stereo (above), so a
-  packet channel during a non-direct 44.1 kHz MP3 underruns: open.
+  synthesizes the rest of that frame on the ARM. A frame that starts while the DSP can't take
+  jobs (the driver is asked first), and the 16 after it, go through Helix's own synthesis; each switch restarts the synthesis state (a short
+  transient). No low-reserve bypass. The C model alone is too slow for 44.1 kHz stereo (above):
+  with it for every refused granule a 3-minute 44.1 kHz MP3 with a PDCH lost 529 ms to underruns
+  in the audiod emulator test, with Helix 0–14 ms (three runs).
+- Block requests follow the stock player: none is answered while flag 8 is still set, and one
+  that came while a direct answer was pending is dropped when that answer sets the flag
+  ([hw/dsp-audio-el71.md](hw/dsp-audio-el71.md) fact 55). Answering it overwrote the block the
+  DSP hadn't taken: a 10 ms skip whenever a layer-1 cell search delayed an answer.
 - cx75_helix_decoder has no licence, so nothing of it is copied: FW89's program, tables and
   driver are FW89's own, written from an understanding of the approach ([mp3-dsp.md](mp3-dsp.md)).
 

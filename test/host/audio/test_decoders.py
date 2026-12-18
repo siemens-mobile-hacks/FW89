@@ -410,26 +410,35 @@ class Mp3Dsp(unittest.TestCase):
         self.assertGreater(dequant, 0)
 
     def test_fallback_and_seeks(self):
+        """mp3model refuses every n-th call, its readiness probes included. A frame whose probe
+        is refused and the 16 after it go through Helix's own synthesis (mp3_helix_dsp.c); a
+        job refused within a frame and the rest of that frame go to the model on the ARM. Each
+        switch restarts the synthesis: within two granules of one the PCM is neither path's,
+        elsewhere it is the DSP's or Helix's, word for word."""
         for name in ("mp3_vbr_48k_st.mp3", "mp3_mpeg2_22k_mo.mp3"):
             ops = ["-p", 4000, "-s", 1500, "-p", 4097, "-s", 0]
             ref, dsp = HOST.run(FX / name, "-M", 0, *ops)
-            for refuse in (1, 40):
+            _, helix = HOST.run(FX / name, "-M", 0, "-b", "helix-mp3", *ops)
+            for refuse in (1, 7, 40):
                 with self.subTest(name, refuse=refuse):
                     info, pcm = HOST.run(FX / name, "-M", refuse, *ops)
                     self.assertEqual(info["backend"], "mp3-dsp")
                     self.assertEqual(info["seeks"], ref["seeks"])
-                    self.assertGreater(info["mp3_granules"], refuse)
                     if refuse == 1:
-                        # The ARM runs the same synthesis.
-                        np.testing.assert_array_equal(pcm, dsp)
+                        # A DSP that never takes a job: Helix alone, the C model never.
+                        np.testing.assert_array_equal(pcm, helix)
                         continue
-                    # Each switch restarts the synthesis: the overlap and the window's history
-                    # (two granules) differ after it, the rest is the same.
                     self.assertEqual(pcm.shape, dsp.shape)
-                    differ = np.any(pcm.reshape(len(pcm), -1) != dsp.reshape(len(dsp), -1), axis=1)
-                    switches = 2 * (info["mp3_granules"] // refuse)
-                    self.assertGreater(np.count_nonzero(differ), 0)
-                    self.assertLessEqual(np.count_nonzero(differ), switches * 2 * 576)
+                    rows = lambda x: x.reshape(len(x), -1)
+                    off_dsp = np.any(rows(pcm) != rows(dsp), axis=1)
+                    off_helix = np.any(rows(pcm) != rows(helix), axis=1)
+                    self.assertGreater(np.count_nonzero(off_dsp), 0)
+                    self.assertGreater(np.count_nonzero(off_helix), 0)
+                    # Each refusal: to the model or Helix, maybe on to Helix, back to the DSP.
+                    # mp3_granules counts jobs; there is at most one probe per job.
+                    refusals = 2 * info["mp3_granules"] // refuse + 1
+                    self.assertLessEqual(np.count_nonzero(off_dsp & off_helix),
+                                         refusals * 3 * 2 * 576)
 
     def test_direct(self):
         """Direct output: the frames each granule plays, as the decoder trims them (gapless,

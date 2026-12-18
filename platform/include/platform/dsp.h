@@ -53,6 +53,7 @@ struct dsp_pcm_stats {
 	uint32_t silence;   /* silence blocks sent at the start and the end */
 	uint32_t underruns; /* requests answered with silence while playing */
 	uint32_t requests;  /* DSP block requests */
+	uint32_t pending;   /* requests left because the DSP hadn't taken the last block (flag 8) */
 	uint32_t direct;    /* blocks the DSP filled from its own FIFO (direct output) */
 	uint32_t direct_max_us; /* longest time from a request to the DSP's answer */
 	uint16_t direct_gain;   /* the last gain given to the DSP, Q14 (0x4000: unity) */
@@ -268,8 +269,8 @@ long dsp_flac_check_code(void);
  * audiod/mp3_synth.h) and reads back its samples words of PCM. The driver sets bit 0 of job[0]
  * when the DSP's synthesis state starts afresh. *cookie ties that state to one stream: 0 starts
  * a new one, and the call stores the value to pass next. Negative errno: the job didn't run
- * (-ENOTSUP while a traffic channel or the packet mode holds the DSP's memory).
- * slices counts the transfers; wait_us and max_slice_us time the jobs on the DSP.
+ * (-ENOTSUP while a traffic channel or the packet mode holds the DSP's memory). job NULL: only
+ * whether a job would run now, 0 or -ENOTSUP. slices counts the transfers; wait_us and max_slice_us time the jobs on the DSP.
  */
 struct dsp_mp3_stats {
 	uint32_t granules, fallback, errors, slices;

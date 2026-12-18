@@ -251,6 +251,8 @@ static int granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, un
 }
 
 int dsp_mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie) {
+	if (!job)
+		return dsp_mp3_direct_ready() ? 0 : -ENOTSUP;
 	return granule(job, words, pcm, samples, 0, 0, cookie);
 }
 

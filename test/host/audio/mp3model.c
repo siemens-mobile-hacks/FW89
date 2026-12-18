@@ -1,24 +1,29 @@
 /* SPDX-License-Identifier: MIT */
 /* Stands in for the DSP of mp3-dsp (doc/mp3-dsp.md): mp3_synth_run() with its own state, which
  * dsp/mp3/synth.asm matches word for word, and the driver's reset and cookie handling. For
- * direct output it plays each granule's frames into a buffer, as the DSP's FIFO would. */
+ * direct output it plays each granule's frames into a buffer, as the DSP's FIFO would. Helix's own
+ * synthesis (helix-mp3, explicit on the host) is the reference for the frames after a refusal. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <audiod/decoder.h>
+#include <audiod/helix.h>
 #include <audiod/mp3_dsp.h>
 #include <audiod/mp3_synth.h>
 
 static struct mp3_synth dsp;
-static unsigned count, dequant, refuse, serial;
+static unsigned calls, count, dequant, refuse, serial;
 
 static int granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie) {
 	(void)samples;
-	if (refuse && (count + 1) % refuse == 0) {
-		count++;
+	if (refuse && ++calls % refuse == 0) {
+		if (job)
+			count++;
 		return -1;
 	}
+	if (!job)
+		return 0; /* whether a job would run: refused like one */
 	count++;
 	if (job[MP3_JOB_FLAGS] & MP3_JOB_DEQUANT)
 		dequant++;
@@ -33,6 +38,7 @@ void mp3model_init(unsigned refuse_every) {
 	refuse = refuse_every;
 	dec_mp3_dsp_init(granule);
 	dec_register(&dec_backend_mp3_dsp);
+	dec_register(&dec_helix_mp3);
 }
 
 unsigned mp3model_count(void) {

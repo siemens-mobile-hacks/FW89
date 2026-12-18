@@ -115,6 +115,11 @@ static void block_request(int irq, void *arg) {
 	pcm.stats.requests++;
 	if (!pcm.started)
 		return;
+	/* As the stock player: while the DSP hasn't taken the last block, the request is left. */
+	if (hal_dsp_flags() & DSP_PCM_FLAG) {
+		pcm.stats.pending++;
+		return;
+	}
 	if (pcm.direct)
 		direct_request();
 	else
@@ -192,11 +197,11 @@ static void direct_answered(int irq, void *arg) {
 	}
 	hal_dsp_flags_set(DSP_PCM_FLAG);
 	hal_sem_post(&pcm.answered);
-	if (pcm.deferred && pcm.direct) {
-		direct_request();
-	} else if (pcm.deferred) {
+	/* A request that came while this answer was pending finds flag 8 set now: the stock leaves
+	 * such a request, and answering it would overwrite the block the DSP hasn't taken. */
+	if (pcm.deferred) {
 		pcm.deferred = false;
-		ring_request();
+		pcm.stats.pending++;
 	}
 }
 
