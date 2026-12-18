@@ -10,13 +10,16 @@
 #include <siegsm/port/os.h>
 
 _Static_assert(sizeof(siegsm_mutex_t) == sizeof(hal_mutex_t) &&
-               _Alignof(siegsm_mutex_t) == _Alignof(hal_mutex_t), "mutex storage");
-_Static_assert(sizeof(siegsm_sem_t) == sizeof(hal_sem_t) &&
-               _Alignof(siegsm_sem_t) == _Alignof(hal_sem_t), "semaphore storage");
+                       _Alignof(siegsm_mutex_t) == _Alignof(hal_mutex_t),
+        "mutex storage");
+_Static_assert(
+        sizeof(siegsm_sem_t) == sizeof(hal_sem_t) && _Alignof(siegsm_sem_t) == _Alignof(hal_sem_t),
+        "semaphore storage");
 _Static_assert(sizeof(siegsm_irqstate_t) == sizeof(hal_irqstate_t), "interrupt state");
 _Static_assert((int)SIEGSM_LOG_ERR == HAL_LOG_ERR && (int)SIEGSM_LOG_WARN == HAL_LOG_WARN &&
-               (int)SIEGSM_LOG_INFO == HAL_LOG_INFO && (int)SIEGSM_LOG_DEBUG == HAL_LOG_DEBUG,
-               "log levels");
+                       (int)SIEGSM_LOG_INFO == HAL_LOG_INFO &&
+                       (int)SIEGSM_LOG_DEBUG == HAL_LOG_DEBUG,
+        "log levels");
 
 void siegsm_mutex_init(siegsm_mutex_t *m) {
 	hal_mutex_init((hal_mutex_t *)m);

@@ -8,14 +8,18 @@
 #define SAME_FIELD(a, b, f) (offsetof(struct a, f) == offsetof(struct b, f))
 
 _Static_assert(SIMHW_CLOCK_HZ == HAL_SIM_CLOCK_HZ && SIMHW_ETU_DEFAULT == HAL_SIM_ETU_DEFAULT &&
-               (int)SIMHW_RATE_372 == HAL_SIM_RATE_372 && (int)SIMHW_RATE_64 == HAL_SIM_RATE_64 &&
-               (int)SIMHW_RATE_32 == HAL_SIM_RATE_32, "SIM constants");
+                       (int)SIMHW_RATE_372 == HAL_SIM_RATE_372 &&
+                       (int)SIMHW_RATE_64 == HAL_SIM_RATE_64 &&
+                       (int)SIMHW_RATE_32 == HAL_SIM_RATE_32,
+        "SIM constants");
 _Static_assert(sizeof(struct simhw_counters) == sizeof(struct hal_sim_counters) &&
-               SAME_FIELD(simhw_counters, hal_sim_counters, pending) &&
-               SAME_FIELD(simhw_counters, hal_sim_counters, tx_hist), "SIM counters");
+                       SAME_FIELD(simhw_counters, hal_sim_counters, pending) &&
+                       SAME_FIELD(simhw_counters, hal_sim_counters, tx_hist),
+        "SIM counters");
 _Static_assert(sizeof(struct simhw_diag) == sizeof(struct hal_sim_diag) &&
-               SAME_FIELD(simhw_diag, hal_sim_diag, supply) &&
-               SAME_FIELD(simhw_diag, hal_sim_diag, con), "SIM diagnostics");
+                       SAME_FIELD(simhw_diag, hal_sim_diag, supply) &&
+                       SAME_FIELD(simhw_diag, hal_sim_diag, con),
+        "SIM diagnostics");
 
 void simhw_init(void) {
 	hal_sim_init();

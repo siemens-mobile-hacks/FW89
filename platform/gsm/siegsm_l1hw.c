@@ -23,26 +23,36 @@
 #include "eelite.h"
 
 #define SAME_FIELD(a, b, f) (offsetof(struct a, f) == offsetof(struct b, f))
+/* The port's enums are distinct types with the drivers' values. */
+#define SAME(a, b) ((long)(a) == (long)(b))
 
-_Static_assert(L1HW_TPU_FRAME_TICKS == HAL_TPU_FRAME_TICKS && L1HW_TPU_MAX_EVENTS == HAL_TPU_MAX_EVENTS &&
-               L1HW_TPU_RAMP_STEPS == HAL_TPU_RAMP_STEPS && L1HW_TPU_ADVANCE == HAL_TPU_ADVANCE &&
-               L1HW_TPU_CODON_OFF == HAL_TPU_CODON_OFF, "TPU constants");
+_Static_assert(SAME(L1HW_TPU_FRAME_TICKS, HAL_TPU_FRAME_TICKS) &&
+                       SAME(L1HW_TPU_MAX_EVENTS, HAL_TPU_MAX_EVENTS) &&
+                       SAME(L1HW_TPU_RAMP_STEPS, HAL_TPU_RAMP_STEPS) &&
+                       SAME(L1HW_TPU_ADVANCE, HAL_TPU_ADVANCE) &&
+                       SAME(L1HW_TPU_CODON_OFF, HAL_TPU_CODON_OFF),
+        "TPU constants");
 _Static_assert(sizeof(struct l1hw_tpu_event) == sizeof(struct hal_tpu_event) &&
-               SAME_FIELD(l1hw_tpu_event, hal_tpu_event, op) &&
-               SAME_FIELD(l1hw_tpu_event, hal_tpu_event, group) &&
-               SAME_FIELD(l1hw_tpu_event, hal_tpu_event, tick) &&
-               SAME_FIELD(l1hw_tpu_event, hal_tpu_event, triggers), "TPU event layout");
-_Static_assert(L1HW_RF_CHANNELS == HAL_RF_CHANNELS && L1HW_RF_BANDS == HAL_RF_BANDS &&
-               L1HW_RF_GSM850 == HAL_RF_GSM850 && L1HW_RF_INIT_TELEGRAMS == HAL_RF_INIT_TELEGRAMS &&
-               L1HW_RF_AM_LOOP_PAIRS == HAL_RF_AM_LOOP_PAIRS && L1HW_RF_MODE_MONITOR == HAL_RF_MODE_MONITOR,
-               "RF constants");
+                       SAME_FIELD(l1hw_tpu_event, hal_tpu_event, op) &&
+                       SAME_FIELD(l1hw_tpu_event, hal_tpu_event, group) &&
+                       SAME_FIELD(l1hw_tpu_event, hal_tpu_event, tick) &&
+                       SAME_FIELD(l1hw_tpu_event, hal_tpu_event, triggers),
+        "TPU event layout");
+_Static_assert(SAME(L1HW_RF_CHANNELS, HAL_RF_CHANNELS) && SAME(L1HW_RF_BANDS, HAL_RF_BANDS) &&
+                       SAME(L1HW_RF_GSM850, HAL_RF_GSM850) &&
+                       SAME(L1HW_RF_INIT_TELEGRAMS, HAL_RF_INIT_TELEGRAMS) &&
+                       SAME(L1HW_RF_AM_LOOP_PAIRS, HAL_RF_AM_LOOP_PAIRS) &&
+                       SAME(L1HW_RF_MODE_MONITOR, HAL_RF_MODE_MONITOR),
+        "RF constants");
 _Static_assert(sizeof(struct l1hw_rf_init_telegram) == sizeof(struct hal_rf_init_telegram) &&
-               SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, telegram) &&
-               SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, bytes), "RF telegram layout");
-_Static_assert(L1HW_AFC_START == HAL_AFC_START, "AFC start");
-_Static_assert((int)L1HW_DSP_PIPE_RESERVED == DSP_PIPE_RESERVED &&
-               (int)L1HW_DSP_PIPE_CONFIG == DSP_PIPE_CONFIG && (int)L1HW_DSP_PIPE_PCM == DSP_PIPE_PCM,
-               "DSP pipes");
+                       SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, telegram) &&
+                       SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, bytes),
+        "RF telegram layout");
+_Static_assert(SAME(L1HW_AFC_START, HAL_AFC_START), "AFC start");
+_Static_assert(SAME(L1HW_DSP_PIPE_RESERVED, DSP_PIPE_RESERVED) &&
+                       SAME(L1HW_DSP_PIPE_CONFIG, DSP_PIPE_CONFIG) &&
+                       SAME(L1HW_DSP_PIPE_PCM, DSP_PIPE_PCM),
+        "DSP pipes");
 _Static_assert(L1HW_CAL_INLINE_MAX == EELITE_INLINE_MAX, "EELITE inline blocks");
 
 /* ---- TPU ---- */
@@ -59,8 +69,8 @@ void l1hw_tpu_stop(void) {
 	hal_tpu_stop();
 }
 
-void l1hw_tpu_publish(unsigned int bank, const struct l1hw_tpu_event *events, size_t n,
-                      uint32_t groups) {
+void l1hw_tpu_publish(
+        unsigned int bank, const struct l1hw_tpu_event *events, size_t n, uint32_t groups) {
 	hal_tpu_publish(bank, (const struct hal_tpu_event *)events, n, groups);
 }
 
@@ -72,7 +82,8 @@ void l1hw_tpu_slot_disable(unsigned int bank, unsigned int slot) {
 	hal_tpu_slot_disable(bank, slot);
 }
 
-void l1hw_tpu_ramp(const uint16_t up[L1HW_TPU_RAMP_STEPS], const uint16_t down[L1HW_TPU_RAMP_STEPS]) {
+void l1hw_tpu_ramp(
+        const uint16_t up[L1HW_TPU_RAMP_STEPS], const uint16_t down[L1HW_TPU_RAMP_STEPS]) {
 	hal_tpu_ramp(up, down);
 }
 
@@ -310,8 +321,8 @@ bool l1hw_antenna_detect(void) {
 bool l1hw_tx_second_set(void) {
 #if defined(FW89_GPIO_OPEN_CLOSE_SW1) && defined(FW89_GPIO_OPEN_CLOSE_SW2)
 	return fw89_board_has_gpio(FW89_GPIO_OPEN_CLOSE_SW1) &&
-	       fw89_board_has_gpio(FW89_GPIO_OPEN_CLOSE_SW2) && hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW2) &&
-	       !hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW1);
+	       fw89_board_has_gpio(FW89_GPIO_OPEN_CLOSE_SW2) &&
+	       hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW2) && !hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW1);
 #else
 	return false;
 #endif
@@ -338,12 +349,12 @@ int l1hw_temperature_dk(int *dk) {
 
 enum l1hw_temperature_status l1hw_temperature_status(void) {
 	switch (power_temperature_status()) {
-	case POWER_TEMP_OK:
-		return L1HW_TEMP_OK;
-	case POWER_TEMP_NO_CALIBRATION:
-		return L1HW_TEMP_NO_CALIBRATION;
-	default:
-		return L1HW_TEMP_NO_TABLE;
+		case POWER_TEMP_OK:
+			return L1HW_TEMP_OK;
+		case POWER_TEMP_NO_CALIBRATION:
+			return L1HW_TEMP_NO_CALIBRATION;
+		default:
+			return L1HW_TEMP_NO_TABLE;
 	}
 }
 
