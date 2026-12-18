@@ -76,6 +76,19 @@ class StockLightTest(unittest.TestCase):
             self.assertEqual(stock_light.board_boost(board), 'vboost', board)
         self.assertEqual(stock_light.DEVICE, {'sp65': 's65', 'c6v': 'c65'})
 
+    def test_full_scale(self):
+        # PASIC_SetLightPWM's clamp and multiply (backlight.md fact 10) at offset 4 of a flash.
+        code = bytes.fromhex('640051E3 030000CA 5020A0E3 920101E0'.replace(' ', ''))
+        with tempfile.TemporaryDirectory() as tmp:
+            dump = Path(tmp) / 'flash.bin'
+            dump.write_bytes(b'\0' * 4 + code + b'\0' * 8)
+            self.assertEqual(stock_light.full_scale(dump), [['A0000004', 0x50]])
+        self.assertEqual(stock_light.fw89_scale(), 0x50)
+        light = {'phone': 'unknown', 'light': None, 'file': 'x'}
+        self.assertEqual(stock_light.check(dict(light, scale=[['A0000004', 0x50]])), [])
+        self.assertEqual(stock_light.check(dict(light, scale=[])), [])
+        self.assertTrue(stock_light.check(dict(light, scale=[['A0000004', 0x40]])))
+
     @unittest.skipUnless(os.environ.get('FW89_STOCK_DUMPS') and os.environ.get('PMB887X_EMU')
                          and os.environ.get('FW89_STOCK_TRACE') == '1',
                          'FW89_STOCK_DUMPS, PMB887X_EMU and FW89_STOCK_TRACE=1 not set')

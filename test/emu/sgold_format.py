@@ -12,7 +12,8 @@ import time
 
 from PIL import Image
 
-from sgold_full import Console, EMU, REGIONS, ROOT, SCREENS, monitor, package, require, run, wait
+from sgold_full import (Console, EMU, REGIONS, ROOT, SCREENS, monitor, package, require, run,
+                        switched_off, wait)
 from sgold_storage import RANGES, exercise
 from tools.sgold.layout_plan import MAX_BLOCKS
 
@@ -62,7 +63,7 @@ def format_drive(con, key):
     require(con.text().count(f'sgold: format verified {len(MAX_BLOCKS)} sectors') == 1,
             'firmware failed to verify new filesystem')
     key('f2')
-    wait(con, 'power: S66 power-off requested')
+    switched_off(con.name)
 
 
 def via_settings(name, flash):
@@ -117,7 +118,7 @@ def main():
             require('fw89_main: mediad' not in con.text(), 'media opened a partial layout')
             confirm(con, key)
             key('f2')
-            wait(con, 'power: S66 power-off requested')
+            switched_off(con.name)
         require(partial.read_bytes() == blank, 'changed flash on partial-layout cancel')
         for start, end in RANGES:
             blank[start:end] = b'\xff' * (end - start)
@@ -127,7 +128,7 @@ def main():
             open_setup(con)
             confirm(con, key)
             key('f2')
-            wait(con, 'power: S66 power-off requested')
+            switched_off(con.name)
         require(missing.read_bytes() == blank, 'setup cancel changed flash')
         # A missing volume need not contain erased NOR bytes.
         for start, end in RANGES:

@@ -242,6 +242,14 @@ fact 35). Late ticks skip steps. A key restores the configured level immediately
 Explicit screen-off requests bypass the fade. The timeout remains configurable
 and the panel stays awake because its sleep sequence is unvalidated.
 
+The SGOLD flash image's powerd (`src/sgold_powerd.c`, battery monitor only otherwise) runs the
+same policy for the screen: activity, screen-off, inhibit and the three settings. The brightness
+levels, the dim level and the fade write the same PWM values as on SGOLD2, on the stock's 0x50
+scale ([hw/backlight.md](hw/backlight.md) fact 10, "What FW89 does"). On boards without FW89's battery
+reading (every SGOLD board but the S66, `platform/power/sgold_battery.c`) it runs the screen
+policy alone and answers the status request with -ENODEV. The SGOLD RAM image
+has no powerd; its input thread turns the light off after 15 s.
+
 ## Start, boot screen and charge-only mode
 
 `fw89_main` starts the UI right after powerd in both modes (T6.4): `powerd_start()` has brought
