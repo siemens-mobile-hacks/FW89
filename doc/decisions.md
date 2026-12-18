@@ -3940,6 +3940,91 @@ maintainable.
 - No migration of files at the old places: the firmware is not public yet.
 - Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
 
+## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
+
+*2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*
+
+**Decision:**
+- every feature, service, log, diagnostic and safety mechanism of the SGOLD2 images is in the
+  SGOLD images too (the flash exit log/crash writer first), unless the SGOLD hardware or its
+  stock makes it impossible; each such exception is listed with its reason in
+  [sgold-parity.md](sgold-parity.md);
+- new work lands on both families together, or records why one family waits.
+
+## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time
+
+*Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
+not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
+owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
+synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
+*Owner, 2026-12-18: remove the FM synth entirely; SGOLD images are always built with the
+Siemens bank.* (branch fw89-s66-midi-nofm) *Owner, 2026-12-18: keep the run-time NOR copy
+removed; "I want any checks in the phone's flash gone": RAM-boot images bundle the bank, route
+and DSP stream too.* (branch fw89-s66-midi-noflash)
+
+- **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
+  synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
+  download (command 33, one chunk per request). Its bank, a 0xD0E-word table and 0x1575 words of
+  waves, is stored verbatim and is the same in every SGOLD stock checked (103 dumps).
+- **Decision: drive the DSP synth the stock's way.** `lib/midi` writes the 0602's records
+  (`MIDI_BANK_0602`), `platform/dsp/sgold_midi.c` follows the stock's start, download, frame
+  and stop sequences, and `out_sgold.c` gives the player the `midi_*` ops, so MIDI files and
+  Java's MIDI behave as on SGOLD2 (doc/audiod.md "MIDI"). In the emulator FW89's records for
+  "Siemens mobile.mid" were the stock's, all 756, each within one 5 ms slot; at the stock's gain
+  the capture's level was within 0.1 dB and its long-term spectrum the stock's (correlation
+  1.000, every band within 0.1 dB).
+- **The bank is bundled, never committed**: `tools/sgold/audio.py` adds it to the S66 resources
+  it already embeds from `FW89_AUDIO_S66`/`FW89_FULLFLASH_S66` (SHA-256 checked, erased in the
+  test controls like the other parts).
+- **The bank is required at build time; the FM synth is gone.** `tools/sgold/audio.py` refuses
+  to write the S66 resources header without a fullflash, so `tools/fw89.py build --board
+  sgold-132x176` (with or without `--ram`) fails, naming `FW89_FULLFLASH_S66`, rather than make
+  an image without the bank; the route and DSP stream are always embedded with it. Nothing reads
+  audio data from the phone's flash at run time: the flash image's run-time NOR copy for
+  bank-less builds and the RAM boot's reads of the stock's route, stream and bank (and the
+  bank's SHA-256 check there) are gone. A RAM boot's storage gate (`sgold_resources_ready`) now
+  checks the payload's own route and stream, as the flash image's does. `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
+  `lib/midi`'s ARM FM synth (`pcm.c`), the `midi-arm` decoder and the player's ARM-synth track
+  are removed: no other output used them (SGOLD2's `out_dsp.c` has had the `midi_*` ops since
+  D75 and never reached them). An output without the `midi_*` ops has no MIDI (open fails with
+  `-ENOTSUP`). Host
+  builds and tests need no bank: `test/host/audio`'s fake output carries a fake table.
+- **Beeps and tones over the synth** become notes on a 17th synth channel (`midi_player_tones`),
+  on SGOLD2 too, which dropped them before.
+- **CPU**, ARM busy time from the emulator's CGU trace of the idle waits, "Siemens mobile.mid",
+  10 s while it plays (the idle Files screen before it in brackets):
+
+  | Synth | 104 MHz cap | 26 MHz cap |
+  | --- | ---: | ---: |
+  | DSP synth (this) | 2.0 % (0.3 %) | 6.9 % (9.1 %) |
+  | ARM FM synth (removed) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
+
+- **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
+  audiod's digital gain (command 28's first word), the stock's ringtone volume path was not
+  traced; MIDI during a call is not handled specially (the 0602 path has no XRAM claim check).
+
+## D119. SieGSM is a portable stack with a link-time port; FW89 implements it in platform/gsm and os/nuttx/siegsm
+
+*Owner, 2026-12-18: SieGSM must be usable by other firmwares, built differently from FW89; a
+clean API, FW89- and NuttX-specific code moved into FW89. Merged with the recommendations
+below accepted.*
+
+- **API 1.0** (`third_party/siegsm/doc/api.md`): `siegsm/siegsm.h` (version, `struct
+  siegsm_config` of callbacks, `siegsm_init()` refusing another major version), public headers
+  for layer 1, SIM, SMS, STK, CBCH, USSD and `siegsm/l23/`; the firmware supplies
+  `siegsm/port/` (`os.h`, `log.h`, `l1hw.h`, `simhw.h`, `net.h`) as plain functions resolved at
+  link time. `OSMO_PORT=inproc`, `SIEGSM_OSMO_PORT_DIR`, `SIEGSM_DEBUG`, `SIEGSM_RECEIVE_ONLY`.
+- **FW89's side:** the TPU, RF, AFC and SIM drivers in `hal/`; the port in
+  `platform/gsm/siegsm_*.c`; the NuttX/Osmocom glue in `os/nuttx/siegsm/` (lint allows NuttX
+  includes only under `os/`). See [siegsm-port.md](siegsm-port.md).
+- **Independence is checked:** SieGSM's `tools/check_independent.sh` builds and runs its tests
+  with every FW89/NuttX header replaced by `#error`.
+- **Accepted recommendations** (api.md §10): Q1 threaded in 1.0, `siegsm_step()` in 1.1;
+  Q2 `osmo_l23_*` names kept until 2.0; Q3 libosmocore's tun API kept until 2.0; Q4 layer 1
+  stays in SieGSM, drivers in the firmware; Q5 `test/emu` stays in SieGSM until the branches
+  editing it land, then moves to FW89; Q6 the `telephony:` report lines stay in 1.0; Q7 the DSP
+  reset hook is shaped once the DSP hang-recovery work reports (a minor version).
+
 ## D120. The S66 and S65 charge as their stock does; a supply that charges nothing keeps the alerts
 
 *2026-12-18, the fw89-s66-charge branch; owner decision S3 of 2026-12-17. Numbered after
@@ -4157,88 +4242,3 @@ until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
   words with WRITE_PROG, so the DSP serves no interrupt again: test/emu/dsp_hang_test.py plays a
   WAV, hangs the DSP, and checks the restart, the rest of the track, layer 1 back on the cell, and
   the lines in dmesg.log.
-
-## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
-
-*2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*
-
-**Decision:**
-- every feature, service, log, diagnostic and safety mechanism of the SGOLD2 images is in the
-  SGOLD images too (the flash exit log/crash writer first), unless the SGOLD hardware or its
-  stock makes it impossible; each such exception is listed with its reason in
-  [sgold-parity.md](sgold-parity.md);
-- new work lands on both families together, or records why one family waits.
-
-## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time
-
-*Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
-not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
-owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
-synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
-*Owner, 2026-12-18: remove the FM synth entirely; SGOLD images are always built with the
-Siemens bank.* (branch fw89-s66-midi-nofm) *Owner, 2026-12-18: keep the run-time NOR copy
-removed; "I want any checks in the phone's flash gone": RAM-boot images bundle the bank, route
-and DSP stream too.* (branch fw89-s66-midi-noflash)
-
-- **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
-  synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
-  download (command 33, one chunk per request). Its bank, a 0xD0E-word table and 0x1575 words of
-  waves, is stored verbatim and is the same in every SGOLD stock checked (103 dumps).
-- **Decision: drive the DSP synth the stock's way.** `lib/midi` writes the 0602's records
-  (`MIDI_BANK_0602`), `platform/dsp/sgold_midi.c` follows the stock's start, download, frame
-  and stop sequences, and `out_sgold.c` gives the player the `midi_*` ops, so MIDI files and
-  Java's MIDI behave as on SGOLD2 (doc/audiod.md "MIDI"). In the emulator FW89's records for
-  "Siemens mobile.mid" were the stock's, all 756, each within one 5 ms slot; at the stock's gain
-  the capture's level was within 0.1 dB and its long-term spectrum the stock's (correlation
-  1.000, every band within 0.1 dB).
-- **The bank is bundled, never committed**: `tools/sgold/audio.py` adds it to the S66 resources
-  it already embeds from `FW89_AUDIO_S66`/`FW89_FULLFLASH_S66` (SHA-256 checked, erased in the
-  test controls like the other parts).
-- **The bank is required at build time; the FM synth is gone.** `tools/sgold/audio.py` refuses
-  to write the S66 resources header without a fullflash, so `tools/fw89.py build --board
-  sgold-132x176` (with or without `--ram`) fails, naming `FW89_FULLFLASH_S66`, rather than make
-  an image without the bank; the route and DSP stream are always embedded with it. Nothing reads
-  audio data from the phone's flash at run time: the flash image's run-time NOR copy for
-  bank-less builds and the RAM boot's reads of the stock's route, stream and bank (and the
-  bank's SHA-256 check there) are gone. A RAM boot's storage gate (`sgold_resources_ready`) now
-  checks the payload's own route and stream, as the flash image's does. `platform/dsp/sgold_midi.c` does not compile without the bundled bank.
-  `lib/midi`'s ARM FM synth (`pcm.c`), the `midi-arm` decoder and the player's ARM-synth track
-  are removed: no other output used them (SGOLD2's `out_dsp.c` has had the `midi_*` ops since
-  D75 and never reached them). An output without the `midi_*` ops has no MIDI (open fails with
-  `-ENOTSUP`). Host
-  builds and tests need no bank: `test/host/audio`'s fake output carries a fake table.
-- **Beeps and tones over the synth** become notes on a 17th synth channel (`midi_player_tones`),
-  on SGOLD2 too, which dropped them before.
-- **CPU**, ARM busy time from the emulator's CGU trace of the idle waits, "Siemens mobile.mid",
-  10 s while it plays (the idle Files screen before it in brackets):
-
-  | Synth | 104 MHz cap | 26 MHz cap |
-  | --- | ---: | ---: |
-  | DSP synth (this) | 2.0 % (0.3 %) | 6.9 % (9.1 %) |
-  | ARM FM synth (removed) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
-
-- **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
-  audiod's digital gain (command 28's first word), the stock's ringtone volume path was not
-  traced; MIDI during a call is not handled specially (the 0602 path has no XRAM claim check).
-
-## D119. SieGSM is a portable stack with a link-time port; FW89 implements it in platform/gsm and os/nuttx/siegsm
-
-*Owner, 2026-12-18: SieGSM must be usable by other firmwares, built differently from FW89; a
-clean API, FW89- and NuttX-specific code moved into FW89. Merged with the recommendations
-below accepted.*
-
-- **API 1.0** (`third_party/siegsm/doc/api.md`): `siegsm/siegsm.h` (version, `struct
-  siegsm_config` of callbacks, `siegsm_init()` refusing another major version), public headers
-  for layer 1, SIM, SMS, STK, CBCH, USSD and `siegsm/l23/`; the firmware supplies
-  `siegsm/port/` (`os.h`, `log.h`, `l1hw.h`, `simhw.h`, `net.h`) as plain functions resolved at
-  link time. `OSMO_PORT=inproc`, `SIEGSM_OSMO_PORT_DIR`, `SIEGSM_DEBUG`, `SIEGSM_RECEIVE_ONLY`.
-- **FW89's side:** the TPU, RF, AFC and SIM drivers in `hal/`; the port in
-  `platform/gsm/siegsm_*.c`; the NuttX/Osmocom glue in `os/nuttx/siegsm/` (lint allows NuttX
-  includes only under `os/`). See [siegsm-port.md](siegsm-port.md).
-- **Independence is checked:** SieGSM's `tools/check_independent.sh` builds and runs its tests
-  with every FW89/NuttX header replaced by `#error`.
-- **Accepted recommendations** (api.md §10): Q1 threaded in 1.0, `siegsm_step()` in 1.1;
-  Q2 `osmo_l23_*` names kept until 2.0; Q3 libosmocore's tun API kept until 2.0; Q4 layer 1
-  stays in SieGSM, drivers in the firmware; Q5 `test/emu` stays in SieGSM until the branches
-  editing it land, then moves to FW89; Q6 the `telephony:` report lines stay in 1.0; Q7 the DSP
-  reset hook is shaped once the DSP hang-recovery work reports (a minor version).
