@@ -148,9 +148,9 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
         keys = ['kp_add'] * 8 if ram else []
         keys.append('kp_enter')
         if boost:
-            # Settings → Processor → 208 MHz → confirm, Home, back to Music.
+            # Settings → Processor → 208 MHz, Home, back to Music.
             keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 4
-            keys += ['kp_enter', 'up', 'kp_enter', 'f1', 'f4', 'kp_enter'] + ['up'] * 3
+            keys += ['kp_enter', 'up', 'kp_enter', 'f4', 'kp_enter'] + ['up'] * 3
         if cap != 104:
             # Settings (below Terminal) → Processor (row 7, on 104 MHz: 208 above, 52 and 26
             # below) → the cap, Home, the launcher again.

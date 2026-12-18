@@ -794,9 +794,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_KEY_CLICKS, "key_clicks", 0),
         SETTINGS_KEY_BOOL(SYS_SLIDER_LOCK, "slider_lock", 1),
         SETTINGS_KEY_BOOL(SYS_CPU_WIDGET, "cpu_widget", 0),
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-        SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 104, 26, 104),
-#elif defined(CPU_SGOLD_DIVIDER)
+#if defined(FW89_SGOLD_FULL)
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 104, 26, 208),
 #else
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 208, 52, 208),
@@ -863,10 +861,7 @@ static int legacy_call(uint8_t value, int32_t *out) {
 /* The running clock's cap (D65) in MHz, as Settings offers it: CPU_LEVELS for another value. */
 static enum cpu_level cpu_cap(int32_t mhz) {
 	switch (mhz) {
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-		case 26:
-			return CPU_LEVEL_26M;
-#elif defined(CPU_SGOLD_DIVIDER)
+#if defined(FW89_SGOLD_FULL)
 		case 26:
 			return CPU_LEVEL_26M;
 		case 208:
@@ -885,9 +880,7 @@ static enum cpu_level cpu_cap(int32_t mhz) {
 }
 
 static int32_t cpu_cap_mhz(enum cpu_level level) {
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-	return level == CPU_LEVEL_26M ? 26 : level == CPU_LEVEL_52M ? 52 : level == CPU_LEVEL_208M ? 208 : 104;
-#elif defined(CPU_SGOLD_DIVIDER)
+#if defined(FW89_SGOLD_FULL)
 	return level == CPU_LEVEL_26M ? 26 : level == CPU_LEVEL_52M ? 52 : level == CPU_LEVEL_208M ? 208 : 104;
 #else
 	return level == CPU_LEVEL_104M ? 104 : level == CPU_LEVEL_52M ? 52 : 208;
@@ -1024,15 +1017,6 @@ int fw89_sys_set(int id, int32_t value) {
 			break;
 		}
 		case FW89_SYS_CPU_MAX_MHZ: {
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-			/* The experimental rate never enters the persistent settings map. */
-			if (value == 208) {
-				if (!ui_clock_test_accepted())
-					return -EPERM;
-				ret = cpu_max_set(CPU_LEVEL_208M);
-				break;
-			}
-#endif
 			enum cpu_level cap = cpu_cap(value);
 			if (cap == CPU_LEVELS)
 				return -ERANGE;

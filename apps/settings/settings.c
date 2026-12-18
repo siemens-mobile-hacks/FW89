@@ -17,10 +17,7 @@
 #define SYS_COUNT (FW89_SYS_RAM_WIDGET + 1)
 
 /* The running clock's caps (D65), fastest first. */
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-#define CPU_DEFAULT_MHZ 104
-static const int16_t cpu_caps[] = {208, CPU_DEFAULT_MHZ, 52, 26};
-#elif defined(FW89_SGOLD_FULL)
+#if defined(FW89_SGOLD_FULL)
 /* SGOLD: the stock's 104, 52 and 26 MHz and the AHB's 208 (platform/cpu.h). */
 #define CPU_DEFAULT_MHZ 104
 static const int16_t cpu_caps[] = {208, CPU_DEFAULT_MHZ, 52, 26};
@@ -585,10 +582,6 @@ static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("settings.cpu_max");
 		return;
 	}
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-	r->kind = FW89_ROW_SINGLE;
-	const char *key = "settings.mhz";
-#else
 	r->kind = FW89_ROW_DOUBLE;
 	/* 52 MHz only where the work allows: the SIM, calls and data lift it to 104 (D70). The narrow
 	   screen has no room for "(best effort)" on the label: its second line says it. */
@@ -596,14 +589,13 @@ static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
 	const char *key = best && !narrow ? "settings.mhz_best" : "settings.mhz";
 #ifdef FW89_SGOLD_FULL
-	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_above_rating",
-	        "settings.cpu_default", "settings.cpu_saving", "settings.cpu_slowest"};
+	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_top", "settings.cpu_default",
+	        "settings.cpu_saving", "settings.cpu_slowest"};
 #else
 	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_fastest", "settings.cpu_saving",
 	        "settings.cpu_slowest"};
 #endif
 	r->sub = fw89_tr(best && narrow ? "settings.cpu_best_slowest" : subs[i - 1]);
-#endif
 	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), key, cpu_caps[i - 1]),
 	        st_get(FW89_SYS_CPU_MAX_MHZ) == cpu_caps[i - 1]);
 }
@@ -634,29 +626,7 @@ static void processor_apply(fw89_screen *s, unsigned row) {
 	fw89_list_set_focus(s, row);
 }
 
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-static void confirm_fast(fw89_screen *s, bool left) {
-	if (left)
-		processor_apply(s, 1);
-}
-#endif
-
 static void processor_activate(fw89_screen *s, unsigned row) {
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-	if (row == 1) {
-		struct fw89_dialog d = {
-		        .icon = FW89_ICON_WARNING,
-		        .tone = FW89_TONE_WARN,
-		        .title = fw89_tr("settings.overclock"),
-		        .text = fw89_tr("settings.overclock_risk"),
-		        .left = fw89_tr("settings.overclock_try"),
-		        .right = fw89_tr("ui.cancel"),
-		        .done = confirm_fast,
-		};
-		fw89_dialog_show(s, &d);
-		return;
-	}
-#endif
 	processor_apply(s, row);
 }
 
