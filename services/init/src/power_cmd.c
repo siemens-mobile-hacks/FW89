@@ -3,7 +3,7 @@
  * fw89 power-info: PMIC identity, last switch-off, battery, board temperature, charger, RTC.
  * fw89 power audit: the PMIC's power registers, the power pins, the backlight, the CPU's
  *            levels, powerd's status and five battery readings, all read only (doc/powerd.md).
- * fw89 poweroff: sync, then platform/power's switch-off.
+ * fw89 poweroff: sync, then platform/power's switch-off, its last lines drained to the console.
  * fw89 crash-beep: the sound a panic makes, without the panic (doc/hw/pmic.md "Crash sound").
  * fw89 restart: sync, then platform/power's restart (a RAM boot comes back in the stock firmware).
  * fw89 dmesg: the system log's RAM ring as text, oldest line first.
@@ -183,7 +183,7 @@ int poweroff_cmd(int argc, char *argv[]) {
 	printf("poweroff: sync\n");
 	fflush(stdout);
 	sync();
-	power_off();
+	power_off_with_console_drain();
 }
 
 int restart_cmd(int argc, char *argv[]) {

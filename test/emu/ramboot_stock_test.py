@@ -191,8 +191,8 @@ def phase_write(a, name, payload, failures):
         fs(name, f'rm {FULL_DIR}', failures)
         after = rt.df_data(name, serial, failures)
         print(f'full: used {before and before[0]} -> {after and after[0]} once removed', flush=True)
-        if before and after and before[0] != after[0]:
-            failures.append(f'full: {after[0] - before[0]} KiB stay used after the files were removed')
+        if rt.stray(before, after):
+            failures.append(f'full: {rt.stray(before, after)} KiB stay used after the files were removed')
         mark = len(serial.read_text(errors='replace'))
         rt.emu_ok('serial', name, '--send', f'fw89 fs write {d}{CUT[0]} {CUT[1]} {CUT[2]}\\r',
                   '--expect', re.escape(CUT[0]), '--timeout', 10)
