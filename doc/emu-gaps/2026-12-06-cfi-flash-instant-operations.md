@@ -52,3 +52,19 @@ FW89_FULLFLASH_EL71=… python3 tools/emu/haltest.py --board el71 --suite cfi
 - A power cut can't fall inside an operation: the power-cut test (`test/emu/nor_data.py`) only
   covers cuts between flash operations. Half-programmed words or half-erased blocks are not
   exercised.
+
+## Seen again: package installs starving the watchdog (2026-12-18)
+
+On the owner's EL71, `install /card/fw89/ffmpeg.elf` (1.6 MiB) switched the phone off with
+`wdt: powerd missed its heartbeat for 10098 ms, switching off`. The install ran at powerd's
+priority, and the driver polls the status register while it programs, about 2 ms per write
+buffer on this chip. The emulator's packages tests passed, because each program finishes at
+once. Emulator pmb887x-emu 2f6ddc8e2e.
+
+The packages branch (fw89-packages, 771e3bb7) adds a debug command, `fw89 flash-times
+PROGRAM_US ERASE_MS`, that gives FW89's flash driver the chip's times in the emulator. An erase's
+wait sleeps and a program's polls, as on hardware. With the EL71's figures (2048 µs, 1024 ms) the
+old code gives `missed its heartbeat for 10069 ms`, and the fixed one passes. This adds the time
+in FW89, not in the model. It doesn't model status reads during a busy period, suspend, or a
+power cut inside an operation. Long flash work can't be trusted in the emulator unless a test
+turns these times on.

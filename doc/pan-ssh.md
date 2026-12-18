@@ -22,3 +22,6 @@ the encrypted stream without handling the password. Use a trusted LAN.
 The PC must be able to reach Android on TCP 2222 and Android must be able
 to reach the PAN client. Wi-Fi client isolation may prevent this. Stop
 the relay with Ctrl+C when done.
+
+SSH and SFTP over the serial cable are designed but tabled: see
+[roadmap.md](roadmap.md#ssh-and-sftp-over-the-serial-cable).
