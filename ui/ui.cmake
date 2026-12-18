@@ -158,7 +158,11 @@ endfunction()
 function(fw89_ui_lvgl target)
 	file(GLOB_RECURSE srcs CONFIGURE_DEPENDS "${FW89_UI_ROOT}/third_party/lvgl/src/*.c")
 	list(SORT srcs)
-	add_library(${target} STATIC ${srcs})
+	add_library(${target} STATIC ${srcs} "${FW89_UI_DIR}/port/text_ap.c")
+	# ui/port/text_ap.c calls these only for text the shaping could change.
+	set_source_files_properties("${FW89_UI_ROOT}/third_party/lvgl/src/misc/lv_text_ap.c"
+		TARGET_DIRECTORY ${target} PROPERTIES COMPILE_DEFINITIONS
+		"lv_text_ap_strlen=lv_text_ap_strlen_lvgl;lv_text_ap_proc=lv_text_ap_proc_lvgl")
 	target_include_directories(${target} PUBLIC "${FW89_UI_ROOT}/third_party/lvgl"
 		"${FW89_UI_DIR}/port")
 	# LVGL would read NuttX's Kconfig (nuttx/config.h) because __NuttX__ is set; lv_conf.h is
