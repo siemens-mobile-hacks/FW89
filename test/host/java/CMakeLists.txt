@@ -128,7 +128,7 @@ add_test(NAME java.test_vm_heap COMMAND test_vm_heap)
 add_executable(test_vm_heap_sgold test_vm_heap.c)
 set_target_properties(test_vm_heap_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_vm_heap_sgold PRIVATE "${FW89_ROOT}/services/java/include"
-	"${FW89_ROOT}/services/java/src")
+	"${FW89_ROOT}/services/java/src" "${FW89_ROOT}/platform/include")
 target_compile_options(test_vm_heap_sgold PRIVATE -g -O1 -Wall -Wextra -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_vm_heap_sgold PRIVATE -fsanitize=address,undefined)

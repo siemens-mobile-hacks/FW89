@@ -264,6 +264,8 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.38** adds `FW89_SYS_RAM_WIDGET` (`settings.h`). Set it to 1 to show free RAM in the
   status bar or 0 to hide it (the default).
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
+- **0.45** (system log): `fw89_system_log` in `device.h`, the system log's newest lines from its
+  RAM ring, also while `/data` is not mounted (the Developer app's System log page).
 - **0.44** (Java scaling): `scale` at the end of `struct fw89_java_options` (`java.h`), an
   `enum fw89_java_scale`: how a MIDlet's canvas smaller than the screen is scaled up
   ([doc/java.md](../doc/java.md) "Scaling"); kept in the suite's options file as `scale=`.

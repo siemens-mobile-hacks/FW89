@@ -5,10 +5,23 @@
 #include <hal/os.h>
 #include <hal/sgold.h>
 #include <platform/display.h>
+#include <platform/flashmap.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
 
+#define FREEZE_MS 5000u
+
+/* As power.c's: a cut inside an erase leaves a block half erased (doc/hw/nor-flash.md). */
+static void stop_flash_writes(void) {
+	int waited = flashmap_freeze(FREEZE_MS);
+	if (waited < 0)
+		hal_log(HAL_LOG_ERR, "power: a flash operation still running after %u ms", FREEZE_MS);
+	else
+		hal_log(HAL_LOG_INFO, "power: flash writes stopped (waited %d ms)", waited);
+}
+
 void power_off(void) {
+	stop_flash_writes();
 	hal_log(HAL_LOG_INFO, "power: off");
 #ifndef FW89_S66_RAM_LIGHT
 	display_backlight_set(0);

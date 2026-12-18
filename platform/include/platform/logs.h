@@ -35,4 +35,8 @@ void platform_log_quiet(bool on);
 /* Makes PLATFORM_LOG_DIR if /data is a mounted, writable sieffs. 0, or a negative errno. */
 int platform_log_dir(void);
 
+/* The ring's lines as text, oldest first, handed to emit a piece at a time (fw89 dmesg, the
+   Developer app's System log): the bytes handed out, or a negative errno. Thread context. */
+int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void *ctx);
+
 #endif

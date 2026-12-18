@@ -203,7 +203,8 @@ corresponding keypad key. Empty positions do nothing.
 | 7 Java | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
-Developer contains Cell monitor and the debug apps Hello and Toolkit demo when installed.
+Developer contains Cell monitor and the debug apps Hello and Toolkit demo when installed, then
+System log: the newest lines of the system log's RAM ring (`fw89_system_log()`, D113's amendment).
 Other lists remaining launchable apps, including About and the SIM menu when available.
 File viewers open from Files. The signal bars or airplane icon sit at the far left of
 the status bar. The Bluetooth symbol uses the accent colour when PAN is connected.

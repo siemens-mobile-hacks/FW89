@@ -6,6 +6,7 @@
  * fw89 poweroff: sync, then platform/power's switch-off.
  * fw89 crash-beep: the sound a panic makes, without the panic (doc/hw/pmic.md "Crash sound").
  * fw89 restart: sync, then platform/power's restart (a RAM boot comes back in the stock firmware).
+ * fw89 dmesg: the system log's RAM ring as text, oldest line first.
  * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through clock_settime().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
  * fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off
@@ -233,6 +234,22 @@ int logs_cmd(int argc, char *argv[]) {
 #endif
 	printf("logs: usage: logs flush|crash\n");
 	return -EINVAL;
+}
+
+static void dmesg_emit(const char *text, size_t n, void *ctx) {
+	(void)ctx;
+	fwrite(text, 1, n, stdout);
+}
+
+/* fw89 dmesg: the system log's RAM ring, oldest line first (also while /data is not mounted). */
+int dmesg_cmd(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	int ret = platform_log_text(dmesg_emit, NULL);
+	fflush(stdout);
+	if (ret < 0)
+		printf("dmesg: failed %d\n", ret);
+	return ret < 0 ? ret : 0;
 }
 
 int wdt_hang_cmd(int argc, char *argv[]) {

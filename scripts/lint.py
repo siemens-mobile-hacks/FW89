@@ -59,7 +59,7 @@ REGS_CAST_RE = re.compile(r"\(\s*volatile[^)]*\*\s*\)\s*\(?\s*0x[Ff][0-9A-Fa-f]{
 
 # D113: FW89's own files live under one root, spelled out only in these files: the firmware's
 # header, the SDK's (apps see nothing else), Java's options class and the SSH paths in Kconfig.
-FW89VAR_RE = re.compile(r'"/data/fw89var\b')
+FW89VAR_RE = re.compile(r'"/(data|card)/fw89var\b')
 FW89VAR_HEADER = "platform/include/platform/paths.h"
 FW89VAR_ROOT_RE = re.compile(r'^#define FW89_VAR\s+"([^"]+)"', re.M)
 FW89VAR_ALLOWED = (FW89VAR_HEADER, "sdk/include/fw89/fs.h",
@@ -76,12 +76,18 @@ def check_fw89var(root, rel, text, out):
     if rel not in FW89VAR_ALLOWED:
         for no, _ in hits:
             out.append(Violation("fw89var-path", rel, no,
-                "\"/data/fw89var...\" spelled out: use FW89_VAR (platform/paths.h) or "
+                "\"/data/fw89var...\" or \"/card/fw89var...\" spelled out: use FW89_VAR "
+                "or FW89_CARD_VAR (platform/paths.h), or "
                 "FW89_DIR_VAR (fw89/fs.h)"))
         return
     header = root / FW89VAR_HEADER
     m = FW89VAR_ROOT_RE.search(header.read_text()) if header.is_file() else None
     for no, line in hits:
+        if '"/card/' in line:
+            if rel != FW89VAR_HEADER:
+                out.append(Violation("fw89var-path", rel, no,
+                    "\"/card/fw89var...\" spelled out: use FW89_CARD_VAR (platform/paths.h)"))
+            continue
         if m and f'"{m.group(1)}' not in line:
             out.append(Violation("fw89var-path", rel, no,
                 f"the root differs from FW89_VAR in {FW89VAR_HEADER} ({m.group(1)})"))

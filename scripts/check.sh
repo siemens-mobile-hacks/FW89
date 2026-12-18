@@ -168,6 +168,8 @@ emu_tests() {
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+	# D113's amendment: with /data's layout unknown the log goes to the card; fw89 dmesg
+	emu_test logs-card 'el71 s75' '^(card|no card|FAIL|PASS)' test/emu/logs_card_test.py --no-build
 	emu_test cpu-star 'el71 s75' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
 	# T2.3 HAL tests: every suite in test/hal/suites/ (haltest.py builds its own image, named after
 	# the instance); on the EL71 also the selftest whose failing assertion must fail the run

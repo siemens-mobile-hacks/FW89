@@ -19,6 +19,7 @@
 #include <nuttx/signal.h>
 
 #include <hal/os.h>
+#include <platform/flashmap.h>
 #include <platform/logs.h>
 #include <hal/stm.h>
 
@@ -229,4 +230,17 @@ __attribute__((weak)) void platform_log_quiet(bool on) {
 
 __attribute__((weak)) int platform_log_dir(void) {
 	return -ENOSYS;
+}
+
+__attribute__((weak)) int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx),
+        void *ctx) {
+	(void)emit;
+	(void)ctx;
+	return -ENOSYS;
+}
+
+/* SGOLD images without the stock volumes' writer (fw89_sgold_storage.c): nothing to wait for. */
+__attribute__((weak)) int flashmap_freeze(uint32_t timeout_ms) {
+	(void)timeout_ms;
+	return 0;
 }

@@ -846,6 +846,8 @@ failed = "SIM request failed"
 
 [developer]
 name = "Developer"
+log = "System log"
+log_empty = "No log in this image"
 
 [cellmon]
 name = "Cell monitor"

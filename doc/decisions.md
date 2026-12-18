@@ -3963,6 +3963,18 @@ maintainable.
   before `sync()` at switch-off, and the EXIT crash writer stays NewSGold-only (`crash: report kept
   in SRAM (no crash writer on SGOLD)`). The S65/S66 charging log (D120) is in the same folder.
 
+**Amendment** (*owner, 2026-12-18*, after an S75 whose /data didn't mount kept no log at all):
+- While `/data` is not a mounted sieffs but the card is, the system log goes to
+  `/card/fw89var/logs/dmesg.log` (`FW89_CARD_LOGS` in `paths.h`), with the same rotation; it goes
+  back to `/data/fw89var/logs` as soon as `/data` mounts. Each switch is a line in the log
+  (`logs: /data is not mounted: …`, `logs: /data mounted: …`). Nothing else of FW89's goes to the
+  card, and the card's folder is the only FW89 folder outside `/data/fw89var`.
+- `fw89 dmesg` prints the RAM ring (the last 16 KiB of the log), and Developer's System log page
+  shows its newest lines (`fw89_system_log`, SDK 0.45): both work with no disk at all.
+- SGOLD and SGOLD2 alike (D117): the same writer and ring; `flashmap_freeze()` before the switch-off
+  is on the S65/S66 too (`sgold_power.c`, through `fw89_sgold_storage.c`'s bus lock). The SGOLD
+  phones have no restart path, so only the switch-off waits.
+
 ## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
 
 *2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*

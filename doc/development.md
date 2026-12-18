@@ -565,6 +565,13 @@ playback in the emulator (doc/video.md, Benchmark set). Lines from before `/data
 faster than the thread can write, or `/data` not writable) the file gets `[logs: N bytes lost]`.
 `fw89 logs flush` writes the ring now (`logs: flush 0`).
 
+While `/data` is not a mounted sieffs (an unknown layout, a damaged volume, a format) but the
+card is, the lines go to `/card/fw89var/logs/dmesg.log` instead, and back to `/data` once it
+mounts; the log says so at each switch (`logs: /data is not mounted: dmesg.log goes to
+/card/fw89var/logs until it is`, `logs: /data mounted: …`). D113's amendment. With neither, the
+ring is still there: `fw89 dmesg` prints it (the last 16 KiB, oldest first), and Developer's
+System log page shows its newest lines (`fw89_system_log()`, SDK 0.45).
+
 Reading them: `cat /data/fw89var/logs/dmesg.log` (or `ls /data/fw89var/logs`,
 `cat /data/fw89var/logs/crash-1.log`) on the debug console; on a release image, which has no
 console, copy them from the data drive with Files or a PC (OBEX). NSH's own `dmesg` command is not this file (NuttX's RAM log isn't built).
@@ -633,6 +640,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin through lib/safefile and, after each, saves its version in the lib/settings namespace `/data/fw89var/test/stress/settings`, until reset, printing `fs: stress <version>` after each; after a restart, reads each file and the settings with recovery (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify settings <version> [tmp]\|default\|BAD`, `fs: verify done …`) |
 | `fw89 fs rate SECONDS F` | the stress pattern in a fresh `/data/fw89var/test/rate` for SECONDS of phone time, printing the updates in each 5 s window (`fs: rate <s> <n>`, then `fs: rate done <n> in <ms>`) |
 | `fw89 logs flush`, `logs crash` | writes the system log's RAM ring to `/data/fw89var/logs/dmesg.log` now (`logs: flush <ret>`, 0 when written); `crash` (debug images) stores to an unmapped address: a data abort, the panic, the report to the crashlog flash region, and the phone stops (D101, "Logs on the phone" above) |
+| `fw89 dmesg` | the system log's RAM ring as text, oldest line first (also with no `/data` and no card; D113's amendment) |
 | `fw89 card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
 | `fw89 card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |
 | `fw89 card tree DIR` | Every file under DIR (on `/card` or `/data`, single spaces allowed) with its size and CRC-32, and every folder: `card: tree <size> <crc> <path under DIR>`, `card: tree dir <path>`, then `card: tree done <files>` (T6.2) |

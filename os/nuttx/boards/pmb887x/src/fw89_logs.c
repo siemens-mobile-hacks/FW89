@@ -67,8 +67,8 @@
 #include "fw89_data.h"
 #include "fw89_logs.h"
 
-#define DMESG        PLATFORM_LOG_DIR "/dmesg.log"
-#define DMESG_OLD    PLATFORM_LOG_DIR "/dmesg.old.log"
+#define DMESG_NAME   "/dmesg.log"
+#define DMESG_OLD    "/dmesg.old.log"
 #define DMESG_MAX    (128 * 1024L)
 #define RING_SIZE    (16 * 1024u)
 #define BATCH_BYTES  4096u
@@ -112,6 +112,8 @@ static volatile int g_quiet;              /* platform_log_quiet() holds */
 static volatile pid_t g_unlogged[UNLOGGED_MAX];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
 static bool g_started, g_dir_ok, g_failed_said;
+/* Where dmesg.log went last: none yet, /data, or the card while /data is not mounted. */
+static enum { TO_NONE, TO_DATA, TO_CARD } g_target;
 static struct logfmt g_fmt;
 static uint8_t g_raw[1024];
 static char g_text[2048];
@@ -203,25 +205,53 @@ static int write_all(int fd, const void *buf, size_t n) {
 	return 0;
 }
 
-static int open_dmesg(void) {
+/* The card, when it is mounted (not the pseudo file system's /card), with FW89_CARD_LOGS. */
+static int card_log_dir(void) {
+	struct statfs root, card;
 	struct stat st;
 
-	if (!g_dir_ok) {
-		int ret = platform_log_dir();
-		if (ret < 0)
-			return ret;
-		g_dir_ok = true;
-	}
-	if (stat(DMESG, &st) == 0 && st.st_size >= DMESG_MAX) {
-		unlink(DMESG_OLD);
-		rename(DMESG, DMESG_OLD);
-	}
-	int fd = open(DMESG, O_WRONLY | O_CREAT | O_APPEND, 0666);
-	if (fd < 0) {
-		g_dir_ok = false;
+	if (statfs("/", &root) < 0 || statfs("/card", &card) < 0 || card.f_type == root.f_type)
+		return -ENODEV;
+	if (stat(FW89_CARD_LOGS, &st) == 0)
+		return S_ISDIR(st.st_mode) ? 0 : -ENOTDIR;
+	if ((mkdir(FW89_CARD_VAR, 0777) < 0 && errno != EEXIST) ||
+	    (mkdir(FW89_CARD_LOGS, 0777) < 0 && errno != EEXIST))
 		return -errno;
+	return 0;
+}
+
+/* dmesg.log on /data, or on the card while /data is not a mounted sieffs (D113's amendment):
+   asked at every append, so the log goes back to /data as soon as it mounts. */
+static int open_dmesg(void) {
+	char path[48], old[48];
+	struct stat st;
+	const char *dir = PLATFORM_LOG_DIR;
+	int ret = platform_log_dir();
+
+	g_dir_ok = ret == 0;
+	if (ret < 0) {
+		if (card_log_dir() < 0)
+			return ret;
+		dir = FW89_CARD_LOGS;
 	}
-	return fd;
+	int target = ret < 0 ? TO_CARD : TO_DATA;
+	if (target != g_target) {
+		if (target == TO_CARD)
+			syslog(LOG_WARNING, "logs: /data is not mounted: dmesg.log goes to " FW89_CARD_LOGS
+			        " until it is\n");
+		else if (g_target == TO_CARD)
+			syslog(LOG_INFO, "logs: /data mounted: dmesg.log back in " PLATFORM_LOG_DIR
+			        " (the lines before are in " FW89_CARD_LOGS ")\n");
+		g_target = target;
+	}
+	snprintf(path, sizeof(path), "%s" DMESG_NAME, dir);
+	if (stat(path, &st) == 0 && st.st_size >= DMESG_MAX) {
+		snprintf(old, sizeof(old), "%s" DMESG_OLD, dir);
+		unlink(old);
+		rename(path, old);
+	}
+	int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+	return fd < 0 ? -errno : fd;
 }
 
 /* With g_lock held. */
@@ -258,6 +288,38 @@ static int flush_locked(void) {
 	if (close(fd) < 0 && ret == 0)
 		ret = -errno;
 	return ret;
+}
+
+int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void *ctx) {
+	uint8_t *raw = malloc(RING_SIZE);
+	char *text = malloc(sizeof(g_text));
+	struct logfmt fmt;
+	int total = 0;
+
+	if (!raw || !text) {
+		free(raw);
+		free(text);
+		return -ENOMEM;
+	}
+	irqstate_t flags = up_irq_save();
+	uint32_t pos = g_ring.head - (g_ring.head < RING_SIZE ? g_ring.head : RING_SIZE), lost;
+	size_t n = logring_read(&g_ring, &pos, raw, RING_SIZE, &lost);
+	up_irq_restore(flags);
+	logfmt_resync(&fmt);
+	for (size_t off = 0; off < n;) {
+		size_t used;
+		size_t t = logfmt_run(&fmt, raw + off, n - off, text, sizeof(g_text), &used);
+		if (t) {
+			emit(text, t, ctx);
+			total += (int)t;
+		}
+		if (!used)
+			break;
+		off += used;
+	}
+	free(raw);
+	free(text);
+	return total;
 }
 
 int platform_log_flush(void) {
@@ -704,7 +766,7 @@ static int writer(int argc, char *argv[]) {
 		if (pending && due) {
 			int ret = flush_locked();
 			if (ret < 0 && ret != -ENODEV && !g_failed_said)
-				syslog(LOG_ERR, "logs: " DMESG " failed %d\n", ret);
+				syslog(LOG_ERR, "logs: dmesg.log failed %d\n", ret);
 			g_failed_said = ret < 0;
 		}
 		nxmutex_unlock(&g_lock);
