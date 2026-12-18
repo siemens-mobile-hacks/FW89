@@ -8,6 +8,7 @@ dates).
 One instance runs test/emu/files.walk against test/emu/<board>/goldens/files-*.png. The walk is
 cut at "@ACTION" lines, which this script does between the pieces:
   @pause N      a copy stops once N bytes are copied (fop.c's debug-build hook, a file in /data)
+  @paused       waits until the copy has stopped there ("files: paused at N")
   @resume       it goes on
   @card-out     the card is pulled (SD_SLOT inserted false) and storaged has noticed; @card-in
                 puts it back and waits for the mount
@@ -200,9 +201,14 @@ class Run:
 
     def action(self, where, op, arg):
         if op == 'pause':
+            self.pause_mark = self.phone.size()
             self.cmd('fs fill /data/apps 0 0', r'fs: (fill 0 ok[^\n]*|FAIL[^\n]*)\n')
             out = self.cmd(f'fs write {PAUSE} {arg} 1', r'fs: (write [^\n]*|FAIL[^\n]*)\n')
             return out and 'FAIL' not in out or self.fail(where, 'no pause file')
+        if op == 'paused':
+            if not self.phone.wait(re.compile(rb'files: paused at \d+'), self.pause_mark, 60):
+                return self.fail(where, 'the copy did not stop at the pause')
+            return True
         if op == 'resume':
             out = self.cmd(f'fs rm {PAUSE}', r'fs: (rm [^\n]*|FAIL[^\n]*)\n')
             return out and 'FAIL' not in out or self.fail(where, 'the pause file stays')

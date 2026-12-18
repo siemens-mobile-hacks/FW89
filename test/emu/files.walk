@@ -50,7 +50,7 @@ key center                      # Phone
 shot picker-phone
 @pause 200000
 key soft_left                   # Copy here
-sleep 1
+@paused
 shot progress
 @resume
 @wait files/folder+toast 120
@@ -67,7 +67,7 @@ key left
 key center                      # Phone
 @pause 50000
 key soft_left
-sleep 1
+@paused
 key soft_right                  # Cancel
 @wait files/folder+toast 30
 shot stopped
@@ -259,7 +259,7 @@ key left
 key center                      # Phone
 @pause 32768
 key soft_left
-sleep 1
+@paused
 shot progress-albums
 @card-out
 @resume
