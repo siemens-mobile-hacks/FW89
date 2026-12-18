@@ -63,6 +63,8 @@ CLIPS = {
     'm4v-qvga-bf.avi': ((320, 240), 25, ['-c:v', 'mpeg4', '-vtag', 'XVID', '-b:v', '450k', '-g', '50',
                                          '-bf', '2'],
                         STEREO, 44100, ['-c:a', 'libmp3lame', '-b:a', '128k']),
+    'm4v-qvga-bf.mp4': ((320, 240), 25, ['-c:v', 'mpeg4', '-b:v', '450k', '-g', '50', '-bf', '2'],
+                        STEREO, 44100, ['-c:a', 'aac', '-b:a', '96k']),
     'h263-qcif-aac.3gp': ((176, 144), 15, ['-c:v', 'h263', '-b:v', '128k', '-g', '15'],
                           TONE, 22050, ['-c:a', 'aac', '-b:a', '32k', '-ac', '1']),
     'h264-bl-qvga-aac.mp4': ((320, 240), 25, ['-c:v', 'libx264', '-profile:v', 'baseline',

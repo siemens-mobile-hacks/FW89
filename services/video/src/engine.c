@@ -188,6 +188,10 @@ struct video {
 	int64_t cal_ms[CAL_N];
 	int cal_in, cal_out;
 	bool cal_done;
+	/* The first packet had no presentation time. AVI gives Xvid B-frames their DTS
+	   as one, so time every picture by the offset, or they would interleave with
+	   the others one reorder delay apart. */
+	bool cal_all, cal_seen;
 	int64_t cal_off;
 
 	struct {
@@ -1284,6 +1288,9 @@ static void set_lag(struct video *v, int lag) {
 		return;
 	v->lag = lag;
 	v->on_time = 0;
+	/* Freeze the DTS offset before FFmpeg skips a picture of the sequence. */
+	if (lag > 0 && v->cal_out)
+		v->cal_done = true;
 	v->vc->skip_frame = lag >= 3   ? AVDISCARD_NONKEY
 	                    : lag >= 1 ? AVDISCARD_NONREF
 	                               : AVDISCARD_DEFAULT;
@@ -1306,10 +1313,6 @@ static void adjust_lag(struct video *v, int64_t late) {
 	        v->decode_ms * v->info.fps_x100 > 100000)
 		v->overloaded = true;
 	if (pace_by_clock(v)) {
-		/* AVI without PTS pairs the first decoded pictures with consecutive DTS.
-		   Freeze that offset before FFmpeg can skip any pictures in the sequence. */
-		if (late > NONREF_MS && v->cal_out)
-			v->cal_done = true;
 		/* Even a B-frame can be a reference. Abandon the chain only for a growing
 		   backlog that dropping non-references and skipping deblocking couldn't fix. */
 		bool behind = v->late_ms > CATCH_UP_MS && late > v->late_ms;
@@ -1430,12 +1433,17 @@ static bool catch_up(struct video *v) {
 
 static void cal_reset(struct video *v) {
 	v->cal_in = v->cal_out = 0;
-	v->cal_done = false;
+	v->cal_done = v->cal_all = v->cal_seen = false;
 	v->cal_off = 0;
 }
 
 static void cal_packet(struct video *v, const AVPacket *p) {
-	if (v->cal_done || v->cal_in >= CAL_N || p->pts != AV_NOPTS_VALUE || p->dts == AV_NOPTS_VALUE)
+	if (!v->cal_seen) {
+		v->cal_seen = true;
+		v->cal_all = p->pts == AV_NOPTS_VALUE;
+	}
+	if (v->cal_done || v->cal_in >= CAL_N || (p->pts != AV_NOPTS_VALUE && !v->cal_all) ||
+	        p->dts == AV_NOPTS_VALUE)
 		return;
 	int64_t ms = ts_ms(v, v->vs, p->dts);
 	int i = v->cal_in++;
@@ -1450,14 +1458,14 @@ static void cal_packet(struct video *v, const AVPacket *p) {
 static int64_t frame_ms(struct video *v, const AVFrame *f) {
 	int64_t ms = ts_ms(v, v->vs, f->best_effort_timestamp);
 
-	if (f->pts != AV_NOPTS_VALUE || ms < 0)
+	if ((f->pts != AV_NOPTS_VALUE && !v->cal_all) || ms < 0)
 		return ms;
 	if (v->cal_done)
 		return ms - v->cal_off;
 	if (v->cal_out < v->cal_in) {
 		int64_t want = v->cal_ms[v->cal_out++];
 		v->cal_off = ms - want;
-		if (v->cal_out == CAL_N || v->lag >= 2)
+		if (v->cal_out == CAL_N || v->lag > 0)
 			v->cal_done = true;
 		return want;
 	}

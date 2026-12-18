@@ -1842,6 +1842,18 @@ the picture is presented. In the view, 5,601 → 5,137 busy ms and `memcpy` 1.4%
 In full screen (`--full`, the codec's intended use) the clip takes 4,394 ms, of
 which `vscale_rgb555`, the RGB555 to RGB565 turn, is 8.5% of the samples.
 
+**Xvid AVI with B-frames.** The same MPEG-4 with two B-frames showed 229 pictures
+from MP4 and 117 from AVI. The AVI demuxer gives B-frame packets their DTS as
+presentation time and leaves I and P packets without one. The engine paired only
+the pictures without a time with the packets' DTS. When the first late picture
+switched B-frames off, a P picture took a B packet's DTS and the offset froze at
+three frames, not one. With B-frames back, each P picture then fell 80–120 ms
+behind the B pictures before it, which switched B-frames off again: lag went
+0 → 1 → 0 about three times a second for the whole clip. Now, if the first packet after
+a start or seek has no time, every packet's DTS joins the calibration and every
+picture takes the offset, and any lag freezes it, as lag 2 alone did before.
+The clip shows 216 pictures (ARM 92% busy, like the MP4's 86%).
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
