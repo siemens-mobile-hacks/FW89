@@ -92,6 +92,8 @@ size_t java_midp_heap_bytes(void) {
 	return java_heap_capacity(0, heap_probe);
 }
 
+#define NATIVE_SAMPLE_MS 250
+
 /* Starts the VM and runs it to its end (on the thread of the run). */
 static int run(const jchar *classpath, const char *main, bool midlet, char *argv[]) {
 	int code;
@@ -117,11 +119,25 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 			code = -EINVAL;
 		return code;
 	}
-#ifdef FW89_DEBUG
+	/* The heap chosen and the native memory left beside it (doc/java.md "MIDlet heap on the
+	   S66"), then its lowest while the run goes on, sampled every NATIVE_SAMPLE_MS. */
+	struct mallinfo mi = mallinfo();
+	size_t native_low = mi.fordblks;
+	struct timespec sampled;
+	clock_gettime(CLOCK_MONOTONIC, &sampled);
 	if (midlet)
-		printf("javad: MIDlet heap %lu bytes\n", (unsigned long)heap);
-#endif
+		printf("javad: MIDlet heap %lu bytes, native free %lu largest %lu\n", (unsigned long)heap,
+		        (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
 	for (;;) {
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		if ((now.tv_sec - sampled.tv_sec) * 1000 + (now.tv_nsec - sampled.tv_nsec) / 1000000 >=
+		        NATIVE_SAMPLE_MS) {
+			sampled = now;
+			mi = mallinfo();
+			if ((size_t)mi.fordblks < native_low)
+				native_low = mi.fordblks;
+		}
 		/* JE again: the tick cleared it (javacall.c) to bring a Java thread out of Jazelle. */
 		if (jvm_fw89_jazelle)
 			jazelle_vm_resume();
@@ -137,6 +153,8 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 		if (running.stopped)
 			break;
 	}
+	if (midlet)
+		printf("javad: native free low %lu\n", (unsigned long)native_low);
 	code = JVM_CleanUp();
 	if (running.stop)
 		code = -EINTR;
