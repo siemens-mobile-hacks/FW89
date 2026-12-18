@@ -8,6 +8,7 @@
 
 #include <board.h>
 #include <hal/boot.h>
+#include <hal/clk32.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
@@ -132,6 +133,11 @@ int main(void) {
 	uint8_t b[1024];
 	for (size_t i = 0; i < 128; ++i)
 		original[i] = gpio[i] = i;
+	/* The W2182 alone (S75): its bypass releases CLK32 and the bit clears. */
+	hal_clk32_request();
+	assert(cgu_con2 & CGU_CON2_CLK32K_EN);
+	hal_clk32_release();
+	assert(!(cgu_con2 & CGU_CON2_CLK32K_EN));
 	for (unsigned i = 0; i < FW89_IMAGE_BOARDS; i++) {
 		fw89_board_set(&fw89_boards[i]);
 		if (!has_brf())
@@ -150,6 +156,10 @@ int main(void) {
 	stopped();
 	ready = true;
 	assert(platform_bt_open() == 0);
+	assert(cgu_con2 & CGU_CON2_CLK32K_EN);
+	/* The W2182's power-up and bypass don't take the BRF6150's clock away. */
+	hal_clk32_request();
+	hal_clk32_release();
 	assert(cgu_con2 & CGU_CON2_CLK32K_EN);
 	assert(GPIO_PIN(GPIO_DSPIN0) == HAL_GPIO_OUT_ALT(1));
 	assert(platform_bt_open() == -EBUSY);
@@ -175,6 +185,9 @@ int main(void) {
 	assert(platform_bt_read(b, 1) == -EIO);
 	platform_bt_close();
 	stopped();
+	hal_clk32_request();
+	hal_clk32_release();
+	assert(cgu_con2 & CGU_CON2_CLK32K_EN);
 	assert(platform_bt_open() == 0);
 	USART_FSTAT(USART1) = 8u << USART_FSTAT_TXFFL_SHIFT;
 	assert(platform_bt_write(b, 1) == -ETIMEDOUT);
