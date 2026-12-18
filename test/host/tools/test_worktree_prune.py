@@ -75,6 +75,18 @@ class WorktreePrune(unittest.TestCase):
 		self.assertTrue(any(x.startswith('submodule commits only here: third_party/sub')
 		                    for x in r['subcommit']), r['subcommit'])
 
+	def test_stale_builds(self):
+		tree = self.wt['build']
+		old = time.time() - 3 * 86400
+		for name in ('build/old/cmake', 'build/new/cmake', 'build/run/oldrun', 'build/run/newrun'):
+			(tree / name).mkdir(parents=True, exist_ok=True)
+			(tree / name / 'f').write_text('x')
+		for name in ('build/old/cmake/f', 'build/old/cmake', 'build/old', 'build/run/oldrun/f',
+		             'build/run/oldrun', 'build/out.o'):
+			os.utime(tree / name, (old, old))
+		got = sorted(p.relative_to(tree).as_posix() for p in wp.stale_builds(tree, 2, time.time()))
+		self.assertEqual(got, ['build/old', 'build/run/oldrun'])
+
 	def test_min_age_keeps_fresh(self):
 		self.assertTrue(all(self.reasons(min_age=1).values()))
 

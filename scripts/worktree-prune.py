@@ -15,17 +15,25 @@ A worktree is stale when nothing in it would be lost and nobody is using it:
 --delete-branches then deletes the removed worktrees' branches with `git branch -d`, which
 refuses any branch not merged.
 
+Build folders are a cache kept while builds reuse them: a build/<name> folder, or a run folder
+under build/run, untouched for --build-max-age days (2) is stale, in the main tree and in every
+worktree, unless a process uses it.
+
 --install-hook writes a post-merge hook that runs `--remove --delete-branches` in the background
 after every merge in any worktree, logging to <git common dir>/worktree-prune.log.
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 HOOK_MARK = '# worktree-prune.py hook'
+# Inputs tools/fw89.py only reads once made (keyed by commit): /workspace is mounted noatime, so
+# their age says nothing about their use.
+SOURCE_CACHES = {'nuttx-archives', 'osmocom-src'}
 
 
 def git(cwd, *args, check=True):
@@ -81,6 +89,58 @@ def users(path):
 		if cwd == root or cwd.startswith(root + '/'):
 			pids.append(int(proc.name))
 	return pids
+
+
+def busy(path):
+	"""Whether a process has its current directory in path or names path on its command line (an
+	emulator run's flash copy)."""
+	if users(path):
+		return True
+	root = str(path.resolve())
+	for proc in Path('/proc').iterdir():
+		if not proc.name.isdigit():
+			continue
+		try:
+			if root.encode() in (proc / 'cmdline').read_bytes():
+				return True
+		except OSError:
+			continue
+	return False
+
+
+def newest_mtime(path, depth=2):
+	"""Newest mtime of path and its entries down to depth levels: a build writes .ninja_log or its
+	image near the top of its folder, so this follows builds without walking the whole tree."""
+	newest = path.lstat().st_mtime
+	if depth and path.is_dir() and not path.is_symlink():
+		try:
+			children = list(path.iterdir())
+		except OSError:
+			return newest
+		for child in children:
+			try:
+				newest = max(newest, newest_mtime(child, depth - 1))
+			except OSError:
+				continue
+	return newest
+
+
+def stale_builds(tree, max_age_days, now):
+	"""build/<name> folders, and run folders under build/run, no build has touched for
+	max_age_days."""
+	build = tree / 'build'
+	if not build.is_dir():
+		return []
+	folders = []
+	for entry in sorted(build.iterdir()):
+		if entry.name == 'run' and entry.is_dir():
+			folders += sorted(p for p in entry.iterdir() if p.is_dir())
+		elif entry.name in SOURCE_CACHES:
+			continue
+		elif entry.is_dir() and not entry.is_symlink():
+			folders.append(entry)
+	return [f for f in folders
+	        if (now - newest_mtime(f)) / 86400 >= max_age_days and not busy(f)]
 
 
 def submodule_losses(path, main_checkout):
@@ -152,6 +212,9 @@ def main():
 	p.add_argument('--remove', action='store_true', help='remove the stale worktrees')
 	p.add_argument('--delete-branches', action='store_true',
 	               help='also `git branch -d` the removed worktrees\' branches')
+	p.add_argument('--build-max-age', type=float, default=2,
+	               help='days after which an untouched build/<name> or build/run/<name> folder '
+	                    'is stale, in the main tree and every worktree (0: keep them all)')
 	p.add_argument('--install-hook', action='store_true')
 	args = p.parse_args()
 	repo = args.repo.resolve()
@@ -184,6 +247,16 @@ def main():
 			r = git(repo, 'branch', '-d', wt['branch'], check=False)
 			print(f'  branch {wt["branch"]}: ' + ('deleted' if r.returncode == 0 else r.stderr.strip()))
 	git(repo, 'worktree', 'prune')
+	if args.build_max_age > 0:
+		for wt in worktrees(repo):
+			if not wt['path'].exists():
+				continue
+			for folder in stale_builds(wt['path'], args.build_max_age, now):
+				if args.remove:
+					shutil.rmtree(folder, ignore_errors=True)
+					print(f'remove build cache {folder}')
+				else:
+					print(f'stale  build cache {folder}')
 	return 0
 
 
