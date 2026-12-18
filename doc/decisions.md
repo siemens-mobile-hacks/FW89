@@ -3954,8 +3954,10 @@ maintainable.
   layout()`, `--check` over every local SGOLD dump). Layout B's table lies at 0x21CBF4, so
   0x200000–0x220000 stays out. The S66 audio sectors (0x1180000–0x11C0000) stay out as the
   pooled disk keeps them out; a pooled S66 has no apps area (the pool owns those sectors). The
-  last sector of each layout's fixed window (layout A 0x17E0000, layouts B 0x820000) is kept for
-  the SGOLD crash log (D117), so that writer and the store never share a block. The
+  SGOLD crash log's sector (D117: layout A 0x17E0000–0x1800000, layouts B 0x7E0000–0x800000) is
+  outside the apps area, so that writer and the store never share a block; on layouts B
+  0x800000–0x840000 goes too (it shares FW89's body's partition, so it would be flasher only, and
+  it keeps the layout at three runs). The
   apps area is mapped uncached on the SGOLD (its static MMU map); code runs from it uncached.
 - Pieces: the firmware cuts the spans at the chip's read-while-write partitions
   (`fw89_apps_flash.c`, `apps: piece` console lines). A piece whose partition is all apps area is

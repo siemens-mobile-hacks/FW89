@@ -38,10 +38,11 @@ SECTOR = 0x20000
 # run time) to the next block the stock's table lists.
 APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x840000), (None, None))}
 # Kept out on layout A: the S66's audio sectors, which the pooled disk leaves out too
-# (doc/s66-installation.md). On every layout the last sector of its fixed apps window is
-# reserved for the SGOLD crash log (D117, branch fw89-sgold-parity; D114).
+# (doc/s66-installation.md). The SGOLD crash log (D117) is at 0x17E0000 on layout A and 0x7E0000
+# on layouts B; on B the rest of that window, 0x800000-0x840000, shares a partition with FW89's
+# body (flasher only) and is left out with it.
 APPS_RESERVED = {'a': ((0x1180000, 0x11C0000), (0x17E0000, 0x1800000)),
-                 'b': ((0x820000, 0x840000),)}
+                 'b': ((0x7E0000, 0x840000),)}
 BODY = WINDOWS[1][0]
 
 

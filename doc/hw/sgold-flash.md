@@ -96,19 +96,21 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
 
    | Layout (map) | Spans |
    |---|---|
-   | A (`a`) | 1000000–1180000, 11C0000–1800000 |
-   | B (`b88`) | A0000–200000, 220000–840000, body end–1200000 |
-   | B (`b72`) | A0000–200000, 220000–840000, body end–1400000 |
-   | B (`b56`, `sk65`) | A0000–200000, 220000–840000, body end–1600000 |
+   | A (`a`) | 1000000–1180000, 11C0000–17E0000 |
+   | B (`b88`) | A0000–200000, 220000–7E0000, body end–1200000 |
+   | B (`b72`) | A0000–200000, 220000–7E0000, body end–1400000 |
+   | B (`b56`, `sk65`) | A0000–200000, 220000–7E0000, body end–1600000 |
 
-   "Body end" is FW89's image end rounded up to the next 20000 boundary. On layout A
+   "Body end" is FW89's image end rounded up to the next 20000 boundary. The SGOLD crash log
+   (D117) holds 17E0000–1800000 on layout A and 7E0000–800000 on layouts B; on B 800000–840000
+   stays out with it (it shares FW89's body's partition). On layout A
    the two audio sectors 1180000–11C0000 stay out, as they do from the pooled disk
    ([S66 installation](../s66-installation.md)). A pooled S66's disk holds both A spans, so
    that phone has no apps area. Layout A's 200000–220000 (EXIT) and E00000–FE0000 (the
    partition with EELITE) are outside D111's A window. The partitions below are 2 MiB, as on
    the S66's 0089:880D. Layout B's chips are assumed to have the same. On layout B the
-   first span shares partition 0 with FW89's boot window and EELITE. 220000–840000 shares
-   partition 1 with the table's sector. 800000–840000 and the span after the body share
+   first span shares partition 0 with FW89's boot window and EELITE. 220000–7E0000 shares
+   partitions 1 and 3 with the table's sector and the crash log. The span after the body shares
    partitions with FW89's body. No span shares a partition with a stock volume. Every map's
    FFS starts on a 2 MiB boundary. Layout A's volumes end at 800000 and start again at
    1800000.
