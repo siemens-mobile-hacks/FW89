@@ -22,6 +22,11 @@ target_compile_definitions(fw89_video PRIVATE FW89_VIDEO_VORBIS=1 FW89_VIDEO_OPU
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" OR CMAKE_SYSTEM_NAME STREQUAL "Generic")
 	target_compile_options(fw89_video PRIVATE -marm)
 endif()
+# The scaler's ARMv5TE row loops (test/arm/video/test_vscale.c): the firmware only.
+if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
+	target_sources(fw89_video PRIVATE src/scale_armv5te.S)
+	target_compile_definitions(fw89_video PRIVATE FW89_VSCALE_ARM=1)
+endif()
 # The CPU governor's request while playing (platform/cpu.h): the firmware only.
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
 	target_link_libraries(fw89_video PRIVATE fw89_platform)

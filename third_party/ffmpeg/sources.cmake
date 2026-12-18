@@ -27,6 +27,7 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/arm/h264qpel_init_arm.c
 	src/libavcodec/arm/hevcdsp_init_arm.c
 	src/libavcodec/arm/hpeldsp_arm.S
+	src/libavcodec/arm/hpeldsp_armv5te.S
 	src/libavcodec/arm/hpeldsp_init_arm.c
 	src/libavcodec/arm/idctdsp_arm.S
 	src/libavcodec/arm/idctdsp_init_arm.c
@@ -43,6 +44,7 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/arm/videodsp_init_armv5te.c
 	src/libavcodec/arm/vp3dsp_init_arm.c
 	src/libavcodec/arm/vp8dsp_init_arm.c
+	src/libavcodec/arm/xvididct_armv5te.S
 	src/libavcodec/atsc_a53.c
 	src/libavcodec/avcodec.c
 	src/libavcodec/avdct.c

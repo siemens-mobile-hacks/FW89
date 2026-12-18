@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The UI has stopped drawing and synced the filesystems. See doc/hw/pmic-stock-writes.md. */
+#include <errno.h>
+
 #include <hal/os.h>
 #include <hal/sgold.h>
 #include <platform/display.h>
@@ -11,6 +13,10 @@ void power_off(void) {
 #ifndef FW89_S66_RAM_LIGHT
 	display_backlight_set(0);
 #endif
+	/* As the stocks do, so the panel doesn't fade out with its last picture as the supply drops. */
+	int ret = display_off();
+	if (ret == -EIO)
+		hal_log(HAL_LOG_WARN, "power: display off %d", ret);
 	if (hal_sgold_power_off())
 		hal_log(HAL_LOG_INFO, "power: power-off requested");
 	else

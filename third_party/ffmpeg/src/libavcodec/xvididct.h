@@ -29,5 +29,8 @@ void ff_xvid_idct_init(IDCTDSPContext *c);
 
 void ff_xvid_idct_init_x86(IDCTDSPContext *c);
 void ff_xvid_idct_init_mips(IDCTDSPContext *c);
+/* FW89: ARMv5TE, the same results as ff_xvid_idct with the clamped put and add. */
+void ff_xvid_idct_put_armv5te(uint8_t *dest, ptrdiff_t line_size, int16_t *block);
+void ff_xvid_idct_add_armv5te(uint8_t *dest, ptrdiff_t line_size, int16_t *block);
 
 #endif /* AVCODEC_XVIDIDCT_H */

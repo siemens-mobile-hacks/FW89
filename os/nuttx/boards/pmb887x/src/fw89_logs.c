@@ -5,7 +5,8 @@
  *
  * The ring is filled from every console path (platform_log_feed) with interrupts off for the
  * copy only: no lock that can sleep, usable from interrupts, before the OS runs and in a panic.
- * The writer appends to dmesg.log every 30 s when there is something, at once when 4 KiB wait,
+ * The writer appends to dmesg.log every 30 s when there is something, at once when 4 KiB wait
+ * (while media holds it, platform_log_quiet(), only once 12 KiB wait),
  * and on platform_log_flush() (powerd's switch-off and restart). Nothing is written until /data
  * is a mounted sieffs; until then the ring keeps the lines (the oldest are lost past 16 KiB).
  *
@@ -97,6 +98,7 @@ static uint8_t g_ring_buf[RING_SIZE];
 static struct logring g_ring = {.buf = g_ring_buf, .size = RING_SIZE};
 static volatile uint32_t g_pos;           /* the writer's position in the ring */
 static volatile uint32_t g_pending_since; /* uptime ms of the oldest line not yet written */
+static volatile int g_quiet;              /* platform_log_quiet() holds */
 static volatile pid_t g_unlogged[UNLOGGED_MAX];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
 static bool g_started, g_dir_ok, g_failed_said;
@@ -683,7 +685,10 @@ static int writer(int argc, char *argv[]) {
 		crash_check();
 		uint32_t now = uptime_ms();
 		uint32_t pending = g_ring.head - g_pos;
-		if (pending && (pending >= BATCH_BYTES || now - g_pending_since >= BATCH_MS)) {
+		/* Held: write only before the ring would overwrite unwritten lines. */
+		bool due = g_quiet > 0 ? pending >= RING_SIZE - BATCH_BYTES
+		                       : pending >= BATCH_BYTES || now - g_pending_since >= BATCH_MS;
+		if (pending && due) {
 			int ret = flush_locked();
 			if (ret < 0 && ret != -ENODEV && !g_failed_said)
 				syslog(LOG_ERR, "logs: " DMESG " failed %d\n", ret);
@@ -693,6 +698,11 @@ static int writer(int argc, char *argv[]) {
 		nxsig_usleep(POLL_MS * 1000u);
 	}
 	return 0;
+}
+
+/* Not under g_lock: the writer holds it while it programs the flash. */
+void platform_log_quiet(bool on) {
+	__atomic_add_fetch(&g_quiet, on ? 1 : -1, __ATOMIC_RELAXED);
 }
 
 void fw89_logs_initialize(void) {

@@ -55,6 +55,34 @@ static inline __attribute__((always_inline)) bool send_word(uint16_t word) {
 	return wait_idle();
 }
 
+static __attribute__((noinline)) bool wait_fifo(void) {
+	uint32_t start = hal_stm_us();
+	while (DIF_FSTAT & DIF_FSTAT_TXFFL)
+		if (hal_stm_us() - start >= 2000)
+			return false;
+	return true;
+}
+
+/* Pixels through the TX FIFO the stock's DMA feeds (TXFCON 0101, doc/hw/sgold-s66-peripherals.md
+ * "S66 pixel DMA"): each word is queued while the one before it shifts out, so the wire doesn't
+ * idle between words while the CPU polls BSY; at 26 MHz that idling doubled a frame's time. */
+static inline __attribute__((always_inline)) bool fifo_empty(void) {
+	for (unsigned i = 0; i < 32; i++)
+		if (!(DIF_FSTAT & DIF_FSTAT_TXFFL))
+			return true;
+	return wait_fifo();
+}
+
+static bool send_pixels(const uint16_t *pixels, unsigned stride, unsigned w, unsigned h) {
+	for (unsigned row = 0; row < h; row++, pixels += stride)
+		for (unsigned col = 0; col < w; col++) {
+			if (!fifo_empty())
+				return false;
+			DIF_TB = pixels[col];
+		}
+	return ((DIF_FSTAT & DIF_FSTAT_TXFFL) == 0 || wait_fifo()) && wait_idle();
+}
+
 static bool bridge_word(bool data, uint16_t word) {
 	GPIO_PIN(BRIDGE_CS) = LOW;
 	GPIO_PIN(RS) = data ? HIGH : LOW;
@@ -512,11 +540,13 @@ release_lr:
 	return command(0xef90) && command(0);
 }
 
+static bool panel_off;
+
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride) {
 	unsigned width = fw89_board()->panel_width, height = fw89_board()->panel_height;
-	if (!pixels || x >= width || y >= height || !w || w > width - x || !h || h > height - y ||
-	        stride < w)
+	if (panel_off || !pixels || x >= width || y >= height || !w || w > width - x || !h ||
+	        h > height - y || stride < w)
 		return false;
 	if (small_panel())
 		return small_write(x, y, w, h, pixels, stride);
@@ -527,14 +557,41 @@ bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
 	if (!window(x, y, w, h))
 		return false;
 	GPIO_PIN(RS) = LOW;
-	for (unsigned row = 0; row < h; row++)
-		for (unsigned col = 0; col < w; col++)
-			if (!send_word(pixels[row * stride + col])) {
-				GPIO_PIN(LCD_CS) = HIGH;
-				return false;
-			}
+	bool ok = send_pixels(pixels, stride, w, h);
 	GPIO_PIN(LCD_CS) = HIGH;
-	return true;
+	return ok;
+}
+
+/* The S66 and S65 stocks' LR38826 switch-off before the PMIC's POWER write
+ * (doc/hw/sgold-s66-peripherals.md "Switch-off"), after a black frame: the panel's off words with
+ * their waits, then the panel held in reset. */
+bool hal_sgold_display_off(void) {
+	if (panel_off || fw89_board()->panel != FW89_PANEL_LR38826 ||
+	        fw89_board()->bridge == FW89_BRIDGE_NONE)
+		return false;
+	static const uint16_t black[WIDTH];
+	static const struct {
+		uint16_t word;
+		uint8_t wait_ms;
+	} off[] = {{0xef00, 0}, {0x7e04, 58}, {0xefb0, 0}, {0x5a48, 0}, {0xef00, 0}, {0x7f01, 60},
+	        {0xefb0, 0}, {0x64ff, 0}, {0x6500, 0}, {0xef00, 0}, {0x7f01, 60}, {0xe262, 92},
+	        {0xe202, 60}, {0xefb0, 0}, {0xbc02, 0}, {0xef00, 0}, {0x7f01, 18}, {0xe200, 18},
+	        {0x8000, 0}, {0xe204, 18}, {0xe200, 18}, {0xe100, 18}, {0xefb0, 0}, {0xbc00, 0},
+	        {0xef00, 0}, {0x7f01, 60}};
+	bool ok = window(0, 0, WIDTH, HEIGHT);
+	GPIO_PIN(RS) = LOW;
+	ok = ok && send_pixels(black, 0, WIDTH, HEIGHT);
+	serial_mode(true);
+	GPIO_PIN(RS) = HIGH;
+	for (unsigned i = 0; i < sizeof(off) / sizeof(off[0]) && ok; i++) {
+		ok = command(off[i].word);
+		delay_us(off[i].wait_ms * 1000u);
+	}
+	GPIO_PIN(PANEL_RESET) = LOW;
+	GPIO_PIN(LCD_CS) = HIGH;
+	GPIO_PIN(DISP_CS_18) = HIGH;
+	panel_off = true;
+	return ok;
 }
 
 /* SSD1286 register transfers. Keep the LCD selected through command,
