@@ -915,9 +915,9 @@ def close_low_battery(name, board):
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         start = phone.size()
-        uidemo.emu_ok('serial', name, '--send', r'fw89 ui-state\r', '--expect', r'ui-state: \S+',
-                      '--timeout', 10)
-        m = re.compile(rb'ui-state: (\S+)').search(phone.log.read_bytes(), start)
+        uidemo.emu_ok('serial', name, '--send', r'fw89 ui-state\r', '--expect',
+                      r'ui-state: \S+ keys \d+', '--timeout', 10)
+        m = re.compile(rb'ui-state: (\S+) keys \d+').search(phone.log.read_bytes(), start)
         if m and b'+boot' not in m.group(1):
             if b'+lowbattery' not in m.group(1):
                 return True
