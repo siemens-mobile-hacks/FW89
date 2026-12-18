@@ -340,7 +340,12 @@ lists it as "leave erased" (T7.4).
    - I2C and the PMIC ID;
    - a watchdog thread with a liveness check, so a hung service resets the phone;
    - keypad, panel and backlight, RTC;
-   - MTD and sieffs, MMCI and vfat (on phones with a card slot);
+   - MTD and sieffs, MMCI and vfat (on phones with a card slot); in the UI's builds the panel
+     comes up on a thread of its own while the storage mounts (`pmb887x_board.c`): its power-up
+     is mostly waits (about 0.7 s on the S66's LR38826), so the boot image follows the mounts at
+     once. The UI's theme is in `/data/settings`, so the image itself waits for the mount.
+     `sgold: <volume> mount took N ms, at T ms` and `display: first frame at T ms` (from reset)
+     time it;
    - DSP boot;
    - finally `fw89_main` (`services/init`), which starts the services and the UI.
 

@@ -7,15 +7,19 @@
 
 #include <assert.h>
 #include <stddef.h>
+#include <string.h>
 #include <syslog.h>
 
 #include <nuttx/board.h>
 #include <nuttx/random.h>
 #include <nuttx/fs/fs.h>
+#include <nuttx/kthread.h>
+#include <nuttx/sched.h>
 
 #include <board.h>
 #include <hal/adc.h>
 #include <hal/boot.h>
+#include <hal/os.h>
 #include <hal/rtc.h>
 #include <hal/stm.h>
 #include <hal/wdt.h>
@@ -25,6 +29,7 @@
 #ifdef CONFIG_RTC
 #include <platform/rtc.h>
 #endif
+#include <platform/display.h>
 
 #include "chip.h"
 #include "board_init.h"
@@ -177,6 +182,49 @@ static void sgold_rtc_32k(void) {
 }
 #endif
 
+/* The panel's bring-up is mostly waits for its supplies (hundreds of ms on the S66's LR38826):
+ * in the UI's builds it runs on a thread of its own while the storage mounts, and the boot image
+ * follows the mounts at once. Nothing else uses the display before board_late_initialize()
+ * returns, which waits for it; the UI's display_init() then finds it up. */
+#define DISPLAY_STACK 2048
+
+static hal_sem_t display_done;
+static int display_ret;
+static bool display_started;
+
+static int display_thread(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	display_ret = display_init();
+	hal_sem_post(&display_done);
+	return 0;
+}
+
+#define NAME_OF(x) #x
+#define ENTRY_NAME(x) NAME_OF(x)
+
+static void display_start(void) {
+	if (strcmp(ENTRY_NAME(CONFIG_INIT_ENTRYPOINT), "fw89_main") != 0)
+		return;
+	/* Above the mounting thread, which never sleeps; the display thread mostly does. */
+	struct sched_param param;
+	if (nxsched_get_param(0, &param) < 0)
+		return;
+	int prio = param.sched_priority < SCHED_PRIORITY_MAX ? param.sched_priority + 1
+	                                                      : SCHED_PRIORITY_MAX;
+	hal_sem_init(&display_done, 0);
+	display_started = kthread_create("display", prio, DISPLAY_STACK, display_thread, NULL) > 0;
+}
+
+static void display_join(void) {
+	if (!display_started)
+		return;
+	hal_sem_wait(&display_done);
+	display_started = false;
+	if (display_ret < 0)
+		syslog(LOG_ERR, "display: early start %d, again with the UI\n", display_ret);
+}
+
 void board_late_initialize(void) {
 	fw89_syslog_initialize();
 #if !defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL)
@@ -211,10 +259,14 @@ void board_late_initialize(void) {
 		syslog(LOG_INFO, "sgold: no S66 audio or calibration on %s\n", fw89_board()->name);
 	}
 #endif
+	display_start();
 	if (fw89_sgold_storage() < 0)
 		syslog(LOG_ERR, "sgold: storage mount failed\n");
+	display_join();
 #elif defined(CONFIG_FS_SIEFFS)
+	display_start();
 	fw89_data_mount();
+	display_join();
 #ifndef CONFIG_PMB887X_SGOLD_DIAG
 	fw89_logs_initialize();
 #endif

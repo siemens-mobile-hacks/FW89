@@ -30,7 +30,16 @@ enum {
 	HEIGHT = 176
 };
 
+/* The panels' power-up waits are minimums: during hal_sgold_display_init() they sleep from 1 ms
+ * on (at least as long), so that the storage mounting at the same time keeps the CPU. The
+ * switch-off's waits stay busy, as before the PMIC's request. */
+static bool init_sleeps;
+
 static void delay_us(unsigned us) {
+	if (init_sleeps && us >= 1000) {
+		hal_msleep((us + 999) / 1000);
+		return;
+	}
 	uint32_t start = hal_stm_us();
 	while (hal_stm_us() - start < us)
 		;
@@ -428,7 +437,16 @@ static bool bridge_up;
 static uint32_t session_disp_cs;
 static bool session_narrow;
 
+static bool bring_up(void);
+
 bool hal_sgold_display_init(void) {
+	init_sleeps = true;
+	bool ok = bring_up();
+	init_sleeps = false;
+	return ok;
+}
+
+static bool bring_up(void) {
 	if (!bridge_mutex_ready) {
 		hal_mutex_init(&bridge_mutex);
 		bridge_mutex_ready = true;
