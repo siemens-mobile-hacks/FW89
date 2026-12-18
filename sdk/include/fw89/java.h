@@ -101,16 +101,28 @@ enum fw89_java_centre {
 	FW89_JAVA_CENTRE_OFF,      /* the whole screen, drawn from the top left */
 };
 
+/* How a canvas smaller than the screen is shown (doc/java.md "Scaling", SDK 0.44). The canvas
+   keeps its size (getWidth, getHeight); only what the screen shows grows. */
+enum fw89_java_scale {
+	FW89_JAVA_SCALE_FIT = 0, /* as large as the screen holds, its aspect kept: by whole factors
+	                            when they reach the screen's edge, else blended where a screen
+	                            pixel straddles two; not for less than a quarter larger */
+	FW89_JAVA_SCALE_INTEGER, /* by the largest whole factor that fits, pixels kept sharp */
+	FW89_JAVA_SCALE_FILL,    /* the whole screen, its aspect not kept */
+	FW89_JAVA_SCALE_OFF,     /* its own size, centred */
+};
+
 struct fw89_java_options {
 	uint8_t centre;  /* enum fw89_java_centre */
 	uint16_t w, h;   /* the canvas of FW89_JAVA_CENTRE_ON: 132 x 176 unless set */
+	uint8_t scale;   /* enum fw89_java_scale (SDK 0.44) */
 };
 
 /*
  * A suite's options, kept per suite in /data/java and read when it starts: jar is its name or
  * path, with ".jar" or without (the file name counts, as for its record stores). get gives
- * the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176) when none were set. 0, or -EINVAL (a bad name
- * or value), or the error of the save.
+ * the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176, FW89_JAVA_SCALE_FIT) when none were set. 0,
+ * or -EINVAL (a bad name or value), or the error of the save.
  */
 int fw89_java_options_get(const char *jar, struct fw89_java_options *out);
 int fw89_java_options_set(const char *jar, const struct fw89_java_options *options);

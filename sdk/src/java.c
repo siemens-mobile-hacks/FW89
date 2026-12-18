@@ -140,6 +140,18 @@ int fw89_java_frame_show(fw89_screen *s, fw89_el el) {
 	return ret;
 }
 
+/* The words of enum fw89_java_scale in the options file, as fw89.midp.Centre reads them. */
+static const char *const scale_names[] = {"fit", "integer", "fill", "off"};
+
+/* A scale= value up to its line's end; anything else is FW89_JAVA_SCALE_FIT, as in Centre. */
+static uint8_t scale_parse(const char *v) {
+	size_t n = strcspn(v, "\r\n");
+	for (unsigned i = 0; i < sizeof(scale_names) / sizeof(scale_names[0]); i++)
+		if (strlen(scale_names[i]) == n && !strncmp(v, scale_names[i], n))
+			return (uint8_t)i;
+	return FW89_JAVA_SCALE_FIT;
+}
+
 /* The suite's options file: JAVA_OPTIONS_DIR and the jar's file name without ".jar", as vm.c
    names its record stores' directory. */
 static int options_path(const char *jar, char *path, size_t len) {
@@ -175,6 +187,7 @@ int fw89_java_options_get(const char *jar, struct fw89_java_options *out) {
 	out->centre = FW89_JAVA_CENTRE_AUTO;
 	out->w = 132;
 	out->h = 176;
+	out->scale = FW89_JAVA_SCALE_FIT;
 	(void)safefile_recover(path, options_valid, NULL);
 	FILE *f = fopen(path, "r");
 	char line[64];
@@ -184,6 +197,8 @@ int fw89_java_options_get(const char *jar, struct fw89_java_options *out) {
 			out->centre = FW89_JAVA_CENTRE_ON;
 		else if (strncmp(line, "centre=off", 10) == 0)
 			out->centre = FW89_JAVA_CENTRE_OFF;
+		else if (strncmp(line, "scale=", 6) == 0)
+			out->scale = scale_parse(line + 6);
 		else if (sscanf(line, "size=%ux%u", &w, &h) == 2 && w > 0 && h > 0 && w <= 0xffff &&
 		         h <= 0xffff) {
 			out->w = (uint16_t)w;
@@ -198,12 +213,13 @@ int fw89_java_options_get(const char *jar, struct fw89_java_options *out) {
 int fw89_java_options_set(const char *jar, const struct fw89_java_options *o) {
 	char path[sizeof(JAVA_OPTIONS_DIR) + FW89_JAVA_NAME_MAX + 2];
 	int ret = options_path(jar, path, sizeof(path));
-	if (ret != 0 || !o || o->centre > FW89_JAVA_CENTRE_OFF || o->w == 0 || o->h == 0)
+	if (ret != 0 || !o || o->centre > FW89_JAVA_CENTRE_OFF || o->w == 0 || o->h == 0 ||
+	        o->scale > FW89_JAVA_SCALE_OFF)
 		return -EINVAL;
 	static const char *const names[] = {"auto", "on", "off"};
-	char text[48];
-	int n = snprintf(text, sizeof(text), "centre=%s\nsize=%ux%u\n", names[o->centre],
-	        (unsigned)o->w, (unsigned)o->h);
+	char text[64];
+	int n = snprintf(text, sizeof(text), "centre=%s\nscale=%s\nsize=%ux%u\n", names[o->centre],
+	        scale_names[o->scale], (unsigned)o->w, (unsigned)o->h);
 	mkdir(JAVA_DIR, 0755);
 	mkdir(JAVA_OPTIONS_DIR, 0755);
 	return safefile_replace(path, text, (size_t)n);

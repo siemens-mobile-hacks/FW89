@@ -853,7 +853,8 @@ See also [GameCanvas timing](spikes/2026-12-16-j2me-rasterizer.md).
 ## Screen size
 
 A canvas (`Canvas`, `GameCanvas`, Nokia's `FullCanvas`, Siemens' `GameCanvas`) is shown in a
-window of the screen, centred, the rest black (D74). Forms, lists, alerts and text boxes have
+window of the screen, centred, the rest black (D74), and a window smaller than the screen is
+scaled up ("Scaling" below). Forms, lists, alerts and text boxes have
 the whole screen. Each suite has a "Centre on screen" option: Options (left softkey) on a
 MIDlet in the Java list, or `fw89 j2me centre NAME auto|off|WxH` on the console. It is kept in
 `/data/java/options/NAME` (`centre=auto|on|off`, `size=WxH`; `fw89_java_options_get`/`set`,
@@ -891,6 +892,45 @@ over a canvas opens in the middle of the game's window.
 
 On the S75 and S68 (132x176) nothing changes for a game of their size: its full frame is the
 screen. A 128x128 or 128x160 game is centred there too.
+
+### Scaling
+
+A game's window smaller than the screen is shown larger (D74, amended 2026-12-17). Each suite
+has a "Scale to screen" option beside "Centre on screen" (`scale=fit|integer|fill|off` in its
+options file, `fw89_java_options.scale`, SDK 0.44; `fw89 j2me scale NAME fit|integer|fill|off`
+on the console):
+
+- **Fit, keep aspect** (the default): as large as the screen holds with the game's aspect. A
+  whole factor is used when it already reaches the screen's edge (120x160 is 240x320), else
+  the window grows to the screen's width or height: 132x176 is 240x320, 176x208 is 240x284,
+  128x160 is 240x300, 128x128 is 240x240, 101x80 is 240x190. Less than a quarter larger is
+  not worth the blur: a 128x128 game on the S75's 132x176 stays at its size, centred.
+- **Whole steps only**: the largest whole factor (101x80 is 202x160; 176x208 stays 176x208).
+- **Fill the screen**: 240x320 whatever the game's aspect.
+- **Off**: the game at its size, centred (the D74 window).
+
+The canvas keeps its size: `getWidth()`, `getHeight()`, `paint`'s clip and a `GameCanvas`'
+buffer are the game's (`fw89.midp.Centre.place`, `Display.flushLocked`), and full-screen mode
+changes nothing. Forms, lists and alerts are never scaled; the commands' menu over a scaled
+canvas is drawn in the game's coordinates and so is scaled with it. FW89's phones have no touch
+screen, so there are no pointer positions to map. The console says `MIDP: scaled WxH to WxH`.
+
+javad scales as it writes a flush into the screen-sized ARGB8888 frame (`java_frame_window`
+with the destination size, `put_scaled` in `services/java/src/frame.c`): only the destination
+pixels over the flushed region are made again, from the canvas pixels the flush already
+passes, so the UI and its direct DIF send (D88) are as before. The filter is an area filter on
+each axis: a screen pixel that lies over one game pixel is a copy of it, one that straddles two
+is their blend in quarters (byte averages, no multiplications). Whole factors are plain
+copies. A row is scaled across once into one of two cached rows, and the screen's rows are
+copies or blends of those.
+
+**Cost (EL71 emulator, V-Rally's menu redrawn whole at 176x208, 10 s, `gfx-stats`):** a write
+of the window takes 0.58 ms unscaled and 9.5 ms scaled to 240x284 (12.1 ms with the first
+version's 8-bit weights and multiplications); the game ran at 16.6 against 14.2 frames a
+second. The DIF send of the whole screen (13.4 ms) is the bus's and is the same for any full
+screen. Hardware is two to three times slower than the emulator, so a scaled full-frame
+game pays about 20-30 ms a frame there: "Whole steps only" or "Off" is the option for a game
+that is too slow scaled.
 
 **Corpus (base sample, EL71, round 3 as the reference):** the scan finds 87 of the 231 jars
 that never ask for the size. 54 of them are centred now (53 working): 23 at 176x208, 14 at

@@ -47,3 +47,8 @@ In Java's list, select a game and press Options (left soft key).
 - **Centre on screen**: Automatic (the default) shows a game written for a smaller phone at
   its own size in the middle of the screen; On fixes the game's size (Game size); Off gives the
   game the whole screen from the top left.
+- **Scale to screen**: how a game for a smaller phone is enlarged. Fit, keep aspect (the
+  default) makes it as large as the screen allows without stretching it; Whole steps only
+  doubles or triples its pixels when that fits, for the sharpest picture; Fill the screen
+  stretches it over the whole screen; Off shows it at its own size. Scaling costs time on
+  every frame: for a game that runs slowly, try Whole steps only or Off.

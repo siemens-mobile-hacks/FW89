@@ -22,9 +22,11 @@ public final class Native {
 	   of the window, cut to it. */
 	public static native boolean flushGame(int[] src, int[] screen, int stride, int x, int y, int w, int h);
 	public static native void flush(int[] rgb, int offset, int scanlength, int x, int y, int w, int h);
-	/* The window of the screen the flushes go to (D74: a game centred at its size): w x h at
-	   (x, y), the rest of the screen black. A run starts with the whole screen. */
-	public static native void window(int x, int y, int w, int h);
+	/* The window of the screen the flushes go to (D74: a game centred at its size): the w x h
+	   pixels of the canvas shown at (x, y) as dw x dh (larger: scaled up, Centre.place), the
+	   rest of the screen black. A run starts with the whole screen. False when it was refused
+	   (the window stays as it was). */
+	public static native boolean window(int w, int h, int x, int y, int dw, int dh);
 
 	/* Event types (ev[0]). */
 	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;

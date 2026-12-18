@@ -29,9 +29,10 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     thread exists at the first paint, the IMEI is 15 digits, Siemens' OptionsMenu sends
     SELECT_COMMAND, a MIDlet that ends itself gets no second destroyApp, and the Siemens API
     with -6 and -7 in the code keeps the Siemens key set;
-  - a game for a 132x176 phone that never asks for the size (small.jar) is centred on the
-    EL71, black around it, and fills the S75's and S68's screen (D74); a key reaches it; with
-    "fw89 j2me centre small 128x128" it is a centred 128x128 canvas;
+  - a game for a 132x176 phone that never asks for the size (small.jar) is scaled to fill the
+    EL71's screen and fills the S75's and S68's screen (D74, "Scaling"); a key reaches it; with
+    "fw89 j2me scale small off" it is centred at its size, black around it; with "fw89 j2me
+    centre small 128x128" it is a 128x128 canvas, scaled to 240x240 on the EL71;
   - javad makes the phone's missing folders for games at boot; a suite in a folder of the
     card's java folder is listed, and a .jad opened runs the jar its MIDlet-Jar-URL names;
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
@@ -447,6 +448,20 @@ def main():
                 got = got and shot(path)
                 return got, lines(ROOT / 'build/run' / name / 'serial.log', start)
 
+            def fit(gw, gh, sw, sh):
+                """fw89.midp.Centre.place(FIT, ...): x, y, width, height."""
+                k = min(sw // gw, sh // gh)
+                dw, dh = gw * k, gh * k
+                if dw < sw and dh < sh:
+                    if sw * gh <= sh * gw:
+                        dw, dh = sw, (gh * sw + gw // 2) // gw
+                    else:
+                        dw, dh = (gw * sh + gh // 2) // gh, sh
+                    dw, dh = min(dw, sw), min(dh, sh)
+                    if dw * 4 < gw * 5 and dh * 4 < gh * 5:
+                        dw, dh = gw * k, gh * k
+                return (sw - dw) // 2, (sh - dh) // 2, dw, dh
+
             def placed(path, x, y, w, h, colour, corners=True):
                 """The game at (x, y), w x h: red corners (the top left only when it was cut),
                 colour inside, black around it within the screen."""
@@ -467,24 +482,37 @@ def main():
                         all(near(im.getpixel(p), (0, 0, 0)) for p in around))
 
             blue, green = (0x20, 0x60, 0xc0), (0x20, 0xa0, 0x40)
-            ox, oy = (w - 132) // 2, (h - 176) // 2
+            # Scaled to fit by default (doc/java.md "Scaling"): on the EL71 a 132x176 game
+            # fills the screen; on the S75 and S68 it is the screen's size.
+            x, y, sw_, sh_ = fit(132, 176, w, h)
             ok, log = small(tmp / 'small.png')
-            check(ok and any('MIDP: screen auto' in l for l in log) and
+            check(ok and any('MIDP: screen auto scale fit' in l for l in log) and
                   any('MIDP: game size 132x176' in l for l in log) and
-                  placed(tmp / 'small.png', ox, oy, 132, 176, blue),
-                  f'java: a 132x176 game that never asks for the size is at {ox},{oy}')
+                  (sw_ == 132 or any(f'MIDP: scaled 132x176 to {sw_}x{sh_}' in l for l in log)) and
+                  placed(tmp / 'small.png', x, y, sw_, sh_, blue),
+                  f'java: a 132x176 game that never asks for the size fills {x},{y} {sw_}x{sh_}')
             run([PY, 'tools/emu/emu.py', 'key', name, '5'])
             time.sleep(1.5)
-            check(shot(tmp / 'small-key.png') and placed(tmp / 'small-key.png', ox, oy, 132, 176, green),
-                  'java: a key reaches the centred game')
-            got = serial('--send', r'fw89 j2me centre small 128x128' + r'\n',
-                         '--expect', r'j2me: centre small 128x128 0', '--timeout', '5')
+            check(shot(tmp / 'small-key.png') and placed(tmp / 'small-key.png', x, y, sw_, sh_, green),
+                  'java: a key reaches the scaled game')
+            got = serial('--send', r'fw89 j2me scale small off' + r'\n',
+                         '--expect', r'j2me: scale small off 0', '--timeout', '5')
+            ox, oy = (w - 132) // 2, (h - 176) // 2
+            ok, log = small(tmp / 'small-off.png')
+            check(got and ok and any('MIDP: screen auto scale off' in l for l in log) and
+                  placed(tmp / 'small-off.png', ox, oy, 132, 176, blue),
+                  f'java: unscaled, the 132x176 game is centred at {ox},{oy}')
+            got = serial('--send', r'fw89 j2me scale small fit' + r'\n',
+                         '--expect', r'j2me: scale small fit 0', '--timeout', '5')
+            got = got and serial('--send', r'fw89 j2me centre small 128x128' + r'\n',
+                                 '--expect', r'j2me: centre small 128x128 0', '--timeout', '5')
             ok, log = small(tmp / 'small-128.png')
-            ox, oy = (w - 128) // 2, (h - 128) // 2
+            x, y, sw_, sh_ = fit(128, 128, w, h)
             check(got and ok and any('MIDP: screen 128x128' in l for l in log) and
-                  placed(tmp / 'small-128.png', ox, oy, 128, 128, blue, corners=False),
-                  f'java: "Centre on screen" at 128x128 puts it at {ox},{oy}')
+                  placed(tmp / 'small-128.png', x, y, sw_, sh_, blue, corners=False),
+                  f'java: "Centre on screen" at 128x128 shows it at {x},{y} {sw_}x{sh_}')
             serial('--send', r'fw89 j2me centre small auto' + r'\n', '--timeout', '5')
+            serial('--send', r'fw89 j2me scale small fit' + r'\n', '--timeout', '5')
             serial('--send', r'fw89 java stop' + r'\n', '--timeout', '5')
 
             # powerd switches the phone off when it misses its heartbeat for ten seconds.

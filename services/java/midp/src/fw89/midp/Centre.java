@@ -13,13 +13,27 @@ package fw89.midp;
  *  - ON: the canvas is w x h, which getWidth() and getHeight() report, centred.
  *  - OFF: the whole screen from the top left, whatever the suite does.
  *
+ * A window smaller than the screen is shown larger (place(), doc/java.md "Scaling"):
+ *
+ *  - FIT, the default: as large as the screen holds with the game's aspect, by whole factors
+ *    when that is the largest size, else by any factor (javad's area filter blends only the
+ *    pixels that straddle two of the game's); not when it would grow by less than a quarter
+ *    (MIN_GROWTH), where blending would cost sharpness for little room.
+ *  - INTEGER: by the largest whole factor that fits (none: unscaled).
+ *  - FILL: the whole screen, the aspect not kept.
+ *  - NONE: unscaled, centred.
+ *
  * The options come from the suite's file in /data/java/options (the SDK's
- * fw89_java_options_set, the Java app's options): "centre=auto|on|off" and "size=WxH" lines.
+ * fw89_java_options_set, the Java app's options): "centre=auto|on|off", "scale=fit|integer|
+ * fill|off" and "size=WxH" lines.
  */
 public final class Centre {
 	private Centre() {}
 
 	public static final int AUTO = 0, ON = 1, OFF = 2;
+	public static final int FIT = 0, INTEGER = 1, FILL = 2, NONE = 3;
+	/* FIT scales only to at least 5/4 of the game's size. */
+	static final int MIN_GROWTH_NUM = 5, MIN_GROWTH_DEN = 4;
 	/* The size ON takes when the file names none. */
 	public static final int DEFAULT_W = 132, DEFAULT_H = 176;
 	public static final String OPTIONS_DIR = "/data/java/options/";
@@ -29,10 +43,10 @@ public final class Centre {
 	/* A full frame may stop this many pixels short of its size (a border left undrawn). */
 	public static final int SLACK = 4;
 
-	/* {mode, width, height} of an options file's text; null or a bad value gives AUTO and
-	   DEFAULT_W x DEFAULT_H. */
+	/* {mode, width, height, scale} of an options file's text; null or a bad value gives AUTO,
+	   DEFAULT_W x DEFAULT_H and FIT. */
 	public static int[] parse(String text) {
-		int[] o = {AUTO, DEFAULT_W, DEFAULT_H};
+		int[] o = {AUTO, DEFAULT_W, DEFAULT_H, FIT};
 		if (text == null)
 			return o;
 		int start = 0;
@@ -53,6 +67,9 @@ public final class Centre {
 					o[0] = OFF;
 				else
 					o[0] = AUTO;
+			} else if (key.equals("scale")) {
+				o[3] = value.equals("integer") ? INTEGER : value.equals("fill") ? FILL :
+				        value.equals("off") ? NONE : FIT;
 			} else if (key.equals("size")) {
 				int x = value.indexOf('x');
 				try {
@@ -67,6 +84,39 @@ public final class Centre {
 			}
 		}
 		return o;
+	}
+
+	/* Where a w x h window goes on an sw x sh screen with the scaling mode: {x, y, width,
+	   height}, centred, never smaller than w x h. */
+	public static int[] place(int mode, int w, int h, int sw, int sh) {
+		int dw = w, dh = h;
+		if (w > 0 && h > 0 && w <= sw && h <= sh && (w < sw || h < sh)) {
+			int k = Math.min(sw / w, sh / h);
+			if (mode == FILL) {
+				dw = sw;
+				dh = sh;
+			} else if (mode == INTEGER || mode == FIT) {
+				dw = w * k;
+				dh = h * k;
+			}
+			if (mode == FIT && dw < sw && dh < sh) {
+				/* The side that reaches the screen first sets the factor. */
+				if ((long)sw * h <= (long)sh * w) {
+					dw = sw;
+					dh = (int)(((long)h * sw + w / 2) / w);
+				} else {
+					dh = sh;
+					dw = (int)(((long)w * sh + h / 2) / h);
+				}
+				dw = Math.min(dw, sw);
+				dh = Math.min(dh, sh);
+				if (dw * MIN_GROWTH_DEN < w * MIN_GROWTH_NUM && dh * MIN_GROWTH_DEN < h * MIN_GROWTH_NUM) {
+					dw = w * k;
+					dh = h * k;
+				}
+			}
+		}
+		return new int[] {(sw - dw) / 2, (sh - dh) / 2, dw, dh};
 	}
 
 	/* The size that an area from (0, 0) to (w, h) fills: one of SIZES that fits the screen,

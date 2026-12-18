@@ -181,11 +181,16 @@ void java_frame_ended(void);
 bool java_frame_game(const int *src, int *screen, int count, int capacity, int stride,
         int x, int y, int w, int h);
 /* The writer's side: the w x h ARGB pixels at (x, y) of the window, as the VM's thread
-   flushes them (cut to the window). Returns the frame number or 0 if nothing was written. */
-unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int y, int w, int h);
-/* The window the writes go to (D74): w x h at (x, y) of the screen, the rest black. Every run
-   starts with the whole screen. 0, or -EINVAL when it does not fit the screen. */
-int java_frame_window(int x, int y, int w, int h);
+   flushes them (cut to the window); rgb holds count ints, offset is the region's (x, y). A
+   scaled window reads the pixels around the region too: rgb must then hold the whole window,
+   from offset - y * scanlength - x. Returns the frame number or 0 if nothing was written. */
+unsigned java_frame_write(const int *rgb, int count, int offset, int scanlength, int x, int y,
+        int w, int h);
+/* The window the writes go to (D74): the MIDlet's w x h pixels shown at (x, y) of the screen as
+   dw x dh (dw >= w, dh >= h: scaled up when larger, doc/java.md "Scaling"), the rest black.
+   Every run starts with the whole screen. 0, -EINVAL when it does not fit the screen, or
+   -ENOMEM (no room for the scaling tables). */
+int java_frame_window(int w, int h, int x, int y, int dw, int dh);
 
 /* Estimated MIDlet heap before starting the VM thread, or zero if the minimum cannot fit. */
 size_t java_midp_heap_bytes(void);

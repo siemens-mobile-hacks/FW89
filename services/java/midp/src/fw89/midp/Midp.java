@@ -61,6 +61,8 @@ public final class Midp {
 		}
 	}
 
+	private static final String[] SCALES = {"fit", "integer", "fill", "off"};
+
 	/* Where the suite's canvases go (D74, Centre): its "Centre on screen" option; automatic
 	   centring only for a suite that never asks for the size (or whose scan failed). */
 	static void centre(String suite, int scan) {
@@ -70,8 +72,9 @@ public final class Midp {
 			mode = Centre.OFF;
 		Display d = Display.instance();
 		d.centre(mode, o[1], o[2]);
+		d.scale(o[3]);
 		System.out.println("MIDP: screen " + (mode == Centre.AUTO ? "auto" :
-		        d.cw + "x" + d.ch));
+		        d.cw + "x" + d.ch) + " scale " + SCALES[o[3]]);
 	}
 
 	/* A small text file (at most 256 bytes, ISO 8859-1), or null. */

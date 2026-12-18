@@ -37,7 +37,7 @@
 #include "jpeg.h"
 
 #define FW89_NATIVES(X) \
-	X(screenWidth, jint) X(screenHeight, jint) X(flushGame, jboolean) X(flush, void) X(window, void) \
+	X(screenWidth, jint) X(screenHeight, jint) X(flushGame, jboolean) X(flush, void) X(window, jboolean) \
 	X(getEvent, jint) \
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
@@ -324,15 +324,17 @@ void Java_fw89_midp_Native_flush(void) {
 	len = KNI_GetArrayLength(arr);
 	rgb = len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
 	if (rgb && offset >= 0 && offset + (h - 1) * scan + w <= len)
-		java_frame_write(rgb, offset, scan, x, y, w, h);
+		java_frame_write(rgb, len, offset, scan, x, y, w, h);
 	KNI_EndHandles();
 	bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
 }
 
-/* window(x, y, w, h): where flushes go on the screen (D74); the next flush shows it. */
-void Java_fw89_midp_Native_window(void) {
-	(void)java_frame_window(KNI_GetParameterAsInt(1), KNI_GetParameterAsInt(2),
-	        KNI_GetParameterAsInt(3), KNI_GetParameterAsInt(4));
+/* window(w, h, x, y, dw, dh): where flushes go on the screen and how large (D74, "Scaling" in
+   doc/java.md); the next flush shows it. False when it does not fit or cannot be scaled. */
+jboolean Java_fw89_midp_Native_window(void) {
+	KNI_ReturnBoolean(java_frame_window(KNI_GetParameterAsInt(1), KNI_GetParameterAsInt(2),
+	                          KNI_GetParameterAsInt(3), KNI_GetParameterAsInt(4),
+	                          KNI_GetParameterAsInt(5), KNI_GetParameterAsInt(6)) == 0);
 }
 
 /* Fills the int[] of parameter 1 with an event. */

@@ -2090,6 +2090,10 @@ facts: [java-siemens-keys.md](java-siemens-keys.md).
 ## D74. Java screen size: a game centred at its own size, the rest black
 
 *Owner, 2026-12-11: a screen-size policy (centred, scaled or full screen), documented.*
+*Amended 2026-12-17 (owner): "For games that require smaller screens, can we stretch them to
+full screen (or close) on 240x320", per game, fit with the aspect kept by default.* The window
+of a canvas smaller than the screen is now scaled up (the "Scaling" item below); "Rejected:
+scaling" is withdrawn.
 *Amended 2026-12-11 (owner): "Yes, center the games."* This replaces the first answer
 (the whole screen, every game drawn from the top left, nothing moved or scaled; centring left
 open because a game's size was not known). Details: [java.md](java.md), "Screen size".
@@ -2136,8 +2140,7 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   132x176 game with its menu open spans 150x182); the first frame whatever it shows (a splash
   centred on the game's screen is smaller than the screen); a guessed size for suites that ask
   (they were told 240x320; 38 of them draw small anyway, which is what the option is for);
-  scaling (176x208 to 240x320 is not an integer factor, and every frame would cost a copy in
-  an interpreted VM); the stock normal-mode size (games that ask would get less room). A
+  the stock normal-mode size (games that ask would get less room). A
   per-suite `FW89-Screen` or Nokia's `Nokia-MIDlet-Original-Display-Size` attribute: no jar of
   the corpus has one.
 - **Corpus.** On the EL71 (base sample, against round 3), 54 of the 87 suites that never
@@ -2146,6 +2149,21 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   the S75 (its 50 jars) the 43 that worked still work, and one 101x80 game is centred.
 - **Fixed on the way:** `Display`'s flush passed offset 0 for every region, so a partial
   repaint showed the buffer's top-left pixels at its place.
+- **Scaling (2026-12-17).** A canvas window smaller than the screen is shown larger, per suite
+  ("Scale to screen", `scale=` in the options file, `fw89_java_options.scale`, SDK 0.44):
+  **Fit** (the default) as large as the screen holds with the aspect kept, by whole factors
+  when they reach the screen's edge, else by an area filter (a screen pixel that straddles two
+  of the game's is their blend in quarters, the others are copies: sharp, no blur of whole
+  pixels), and not at all for less than a quarter larger (a 128x128 game on 132x176);
+  **Whole steps only** (sharp, black borders); **Fill the screen** (aspect not kept); **Off**
+  (D74 as before). The canvas keeps its size: `getWidth()`, `getHeight()`, the clip and a
+  `GameCanvas`' buffer are the game's, only what the screen shows grows, so no game sees a
+  difference. javad scales while it writes a flush into the screen-sized frame
+  (`services/java/src/frame.c`), only the destination pixels over the region flushed; the UI
+  and the direct DIF send are unchanged. Rejected: scaling in the UI's LVGL path (it would
+  give up the direct DIF send, D88); bilinear filtering with full weights (12.1 ms against
+  9.5 ms a 240x284 frame in the emulator, and it blurs every edge); the DIF or a DMA scaler
+  (none known on the PMB887x). Cost: [java.md](java.md), "Scaling".
 
 ## D75. MIDI: the DSP's own synth with the stock bank, the bank never committed
 
