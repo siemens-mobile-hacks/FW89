@@ -95,6 +95,11 @@ capacity. The emulator reported 23,968,238 bytes (22.86 MiB) free immediately
 after formatting. This erases all internal files and settings. It does not migrate
 files or erase a removable card. The cable RAM image has no such command.
 
+If a speed chosen in **Settings → Processor** (208 MHz, for example) keeps
+the phone from starting properly, hold **\*** while switching on: that start
+runs at 104 MHz. The saved speed is kept and applies again at the next
+start, so choose another one in Settings during the 104 MHz start.
+
 ## Return to stock
 
 If the three original disks are still intact, the two files in
