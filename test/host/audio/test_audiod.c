@@ -1437,6 +1437,18 @@ static void test_service(void) {
 	m.u.value = AUDIOD_TONE(880, 0, 10);
 	CHECK_INT(call(ui, AUDIOD_REQ_TONE, &m, sizeof(m.u.value), NULL), -EINVAL);
 
+	/* A request shorter than its payload is refused, not read from the last message's bytes. */
+	static const uint16_t sized[] = {AUDIOD_REQ_PATH, AUDIOD_REQ_OPEN, AUDIOD_REQ_SEEK,
+	        AUDIOD_REQ_VOLUME, AUDIOD_REQ_EQ, AUDIOD_REQ_BEEP, AUDIOD_REQ_FOCUS,
+	        AUDIOD_REQ_OPTIONS, AUDIOD_REQ_TONE, AUDIOD_REQ_MIDI, AUDIOD_REQ_MIDI_LEVEL,
+	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT};
+	for (size_t i = 0; i < sizeof(sized) / sizeof(sized[0]); i++)
+		CHECK_INT(call(ui, sized[i], NULL, 0, NULL), -EINVAL);
+	memset(&m, 0, sizeof(m));
+	CHECK_INT(call(ui, AUDIOD_REQ_MIDI, &m, sizeof(m.u.midi) - 1, NULL), -EINVAL);
+	CHECK_INT(call(ui, AUDIOD_REQ_FEED, &m, offsetof(struct audiod_msg, u.feed.play), NULL),
+	        -EINVAL);
+
 	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
 	set_accessory(AUDIOD_OUT_SPEAKER);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER));
