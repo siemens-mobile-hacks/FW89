@@ -383,6 +383,25 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
 	return (int)s.n;
 }
 
+int snprintf(char *buf, size_t size, const char *fmt, ...) {
+	va_list ap;
+
+	va_start(ap, fmt);
+	int n = vsnprintf(buf, size, fmt, ap);
+	va_end(ap);
+	return n;
+}
+
+/* GCC emits memset for zeroed structs (hal/src/boot/sgold_flash.h). Volatile, so that the loop
+ * isn't turned back into a call to itself. */
+void *memset(void *dst, int c, size_t n) {
+	volatile unsigned char *p = dst;
+
+	while (n--)
+		*p++ = (unsigned char)c;
+	return dst;
+}
+
 int strcmp(const char *a, const char *b) {
 	while (*a && *a == *b) {
 		a++;
