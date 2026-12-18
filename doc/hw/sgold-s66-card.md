@@ -166,8 +166,8 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     response (3F for R3, the R1 state, fact 32) catch it.
 24. **6106 status**: bits 1 and 2 fail a command's response; bits 0 and 3
     fail a data block (`A1395084` tests 9); bit 4 is data ready; bit 5 is
-    idle; with 3F masked, 20 means idle with no error. Which bit is a
-    timeout and which a CRC error isn't known.
+    idle; with 3F masked, 20 means idle with no error. Fact 44 has the
+    S1D13719's names for each bit.
 25. **Response** `A139540C`: the low byte of each register, ascending, six
     bytes from 6134–613E or sixteen from 6120–613E for a long response.
     Short: byte 0 is the start and index byte (3F for R3), bytes 1–4 the
@@ -302,6 +302,44 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     matches the owner's second log: every 6xxx register read 0000, also
     right after FW89 wrote it.
 
+43. **Card detect and pins.** On the S65 schematic (sheet 35) MMC_CD goes
+    through R3584 (1 k) to the slot's contact C6, the card's VSS2; C3
+    (VSS1) and the slot's pin 0 are on GND, C1 (DAT3) is tied to MMC_VCC.
+    So a seated card grounds MMC_CD through its own VSS1–VSS2 link and the
+    220 k pull-up (fact 13) reads high with no card. The S1D13719's SDCD#
+    and SDWP pins have pull-downs of 30–144 kΩ (60 typical, its table
+    6-3). On the owner's S66 (third log below) 6004 read 0000 with 6002 at
+    its reset value 00FF, and 0019 (SDCD#, SDCMD, SDDAT0 high) after the
+    stock's 6002=00E2: the 6002 bits that E2 clears (0, 2, 3, 4) are the
+    6004 bits of SDCD#, SDCLK, SDCMD and SDDAT0, and SDCLK is driven low.
+    This fits 6002 bit n as a pull-down on the pin of 6004 bit n, so with
+    00FF MMC_CD can't read high; the stock reads the detect only with E2
+    (on) or FE (off, every pull-down but SDCD#'s). Not confirmed by any
+    document. SDCMD and SDDAT0 high with E2 fit MMC_VCC being on (their
+    pull-ups go to MMC_VCC, fact 13).
+44. **S1D13719 bits behind the third log**: 6000 bit 3 (software reset),
+    600C (all bits) and 0114 (camera control) are write-only, so 6000=0009
+    reading 0001, 600C reading 0000 and 0114 reading 0000 are expected.
+    6106: bit 7 reserved, bit 6 SDCD# as sampled, bit 5 Data Writable,
+    bit 4 Data Readable, bit 3 data CRC error, bit 2 Response Over (no
+    response within 64 clocks), bit 1 response CRC error, bit 0 Time Over;
+    00E0 is SDCD# high and idle with no error, and fact 18's idle check
+    (6106 & 3F == 20) passes on it. 6008 bit 9 is SDCD# raw, bit 8 the
+    detect interrupt. 6102 bit 6 sets SDGPO's level (0 high, 1 low, reset
+    1); fact 12's power-on clears it, so SDGPO high is the card's power on
+    if SDGPO is fact 13's SDPO. 6102 bit 0 set is the 1-bit bus. 6104's
+    bits are separate starts, as fact 21 reads them.
+45. **Stock trace before CMD0** (emulator, no card): 6000=0001, 0009,
+    6104=01, then the card power (6002=00E2, 6102=0000) at 0.9512 s, in
+    the controller init; 600C=FFFF, 600A=0100, 6100 bit 0 cleared at
+    1.0888 s; at 3.3055 s the init clocks: 6104=01, 6104=02, 6100=00E0,
+    6104=80, 6102=0001; then 600C=01FF, 6100 bit 0 cleared, 600C=0070,
+    600A=0070, 6104=01 (the idle check, the emulator's 6106 not being 20),
+    6102 with mode 0, the argument, 610C=0000, 6104=40 at 3.30638 s. No
+    other wait or clock-stable check lies between, and no clocks are sent
+    besides 6104=02. FW89's power-on and CMD0 write the same registers in
+    the same order.
+
 ## Owner hardware log
 
 The first owner build (RAM boot, `fw89-s66-card-ro-906d85ca`) logged:
@@ -323,6 +361,17 @@ fact 42. MMC_CD read low ("card in") only because 6004 read 0. storaged
 printed "no card (cd low)", meaning no card answered; it now says
 "no card answered".
 
+The third owner build (RAM boot, `d73dc087`, with CLK32K) had a card in
+the slot. CGU_CON2 bit 24 set; the PLL registers read back as written and
+0014 read 06C0 (memory idle); the self-test said "writes stick". Before
+power-on: 6002=00FF, 6004=0000. After 6002=00E2, 6102 bit 6 cleared, the
+init clocks and 6100=00E0: 6000=0001, 6002=00E2, 6004=0019, 6100=00E0,
+6102=0001, 6106=00E0. Every command then failed at once with 6104=0000,
+6008=0000 and a zero response: FW89, like the stock (fact 16), launched
+nothing while 6004 bit 0 was set, so no command reached the card. With
+fact 43 the detect said "no card" with the card in, and the "card in" of
+the earlier logs was 6002's pull-downs (or the dead block).
+
 ## FW89 driver
 
 `hal/src/mmci/s1d13716_mmc.c` implements [hal/mmci.h](../../hal/include/hal/mmci.h)
@@ -331,6 +380,14 @@ for the SGOLD full build, whose boards are the S66 and the S65 (boardgen's
 (`configs/common/card.defconfig`). The board gets `.has_card` from boardgen
 and storaged mounts /card. Differences from the stock:
 
+* MMC_CD high doesn't stop a command, unlike the stock (fact 16): the
+  first command after each power-on logs "MMC_CD high (no card by the
+  stock's reading)" with 6004 and everything is sent anyway, so the
+  owner's log shows whether the card answers with the detect high (fact
+  43). The controller writes 6002=00FE (the stock's card-off value) before
+  it reads the detect level for "controller up". Power-on logs 6002, 6004,
+  6008, 6102 and 6106 with the card off, right after 6002=00E2, and 30
+  ticks later.
 * Polled, not interrupt driven. The stock's live checks are applied after
   6104 reads 0 (facts 23, 26, 27). Each command acknowledges and enables
   the events as the live path does (600C=0070, 600A |= 0070) and reads
@@ -404,7 +461,12 @@ and the mount.
 
 * The divide ratio of each 6100 field. The base is the 52 MHz system clock
   if the S1D13719 holds for the S1D13716 (fact 41).
-* What the 6002 bits and 0180 do (neither is in the S1D13719), and how far
+* Why MMC_CD read high with a card in on the owner's S66 (fact 43): a
+  card not seated, a card whose VSS2 isn't linked to VSS1, or S66 wiring
+  unlike the S65's. Whether the owner's card works with the stock
+  firmware isn't known.
+* What the 6002 bits (fact 43 is an inference) and 0180 do (neither is
+  in the S1D13719), and how far
   the S1D13716 differs from the S1D13719 elsewhere (0110, 0114 and 0100
   are camera registers there, 0A00–0A04 the interrupt registers).
 * Whether the S1D13716 needs the software reset of fact 41 when its
@@ -413,7 +475,6 @@ and the mount.
 * What `A096E72C`, `A096E710` and `A096E748` write (fact 3): a register
   from RAM tables, set to 0, 1000 or ORed; perhaps the bridge interrupt's
   control on the PMB side.
-* Which 6106 bit means timeout and which means CRC error.
 * Which PMB8875 pin the bridge interrupt reaches.
 * Whether the S66 slot is wired as on the S65 schematic (the owner says
   the two phones' hardware is the same).

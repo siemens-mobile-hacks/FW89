@@ -89,6 +89,7 @@ bool hal_dma_reachable(const void *addr, size_t len) {
 
 static bool quiet;
 static unsigned int dropped_logs; /* the driver's self-test found the card block dead */
+static unsigned int cd_high_logs; /* commands sent with MMC_CD high */
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	char line[256];
@@ -100,6 +101,8 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	va_end(ap);
 	if (strstr(line, "writes DROPPED"))
 		dropped_logs++;
+	if (strstr(line, "MMC_CD high"))
+		cd_high_logs++;
 	if (!quiet)
 		fprintf(stderr, "%s\n", line);
 }
@@ -481,7 +484,8 @@ bool hal_s66_bridge_read(uint16_t addr, uint16_t *value) {
 	if (br.unclocked && addr >= 0x6000) {
 		*value = 0;
 	} else if (addr == S1D_CARD_PINS) {
-		*value = card.present ? 0 : 1;
+		/* 6002 bit 0 set (its reset value FF) read MMC_CD low on the owner's S66 (fact 43). */
+		*value = (br.reg[0x6002] & 1) || card.present ? 0 : 1;
 	} else if (addr == 0x6008) {
 		*value = br.no_events ? 0 : br.reg[addr];
 	} else if (addr == S1D_FIFO) {
@@ -591,11 +595,11 @@ static void test_wrong_identity(void) {
 static void test_no_card(void) {
 	br.reg[S1D_ID] = 0x006B;
 	br.reg[0x0014] = 0x1600;
+	br.reg[0x6002] = 0x00FF;
 	card.present = false;
 	uint64_t t0 = now_us;
 	CHECK_INT(sd_probe(), -ENODEV);
 	CHECK(now_us - t0 < 2000000u);
-	/* The stock's wake from 0180 on, then its controller init (doc facts 6 and 11). */
 	/* CLKI before the first bridge write (facts 39-40), then the wake from 0180 on. */
 	CHECK_INT(br.clk32_at, 1);
 	int i = find(0, 0x0180, 0x0800);
@@ -604,8 +608,8 @@ static void test_no_card(void) {
 	        {0x0010, 0x0103}, {0x0018, 0}, {0x0014, 0x0601}, {0x0012, 0}, {0x0014, 0x0600},
 	        {0x030C, 0}, {0x030C, 2}, {0x0300, 3}, {0x0110, 0}, {0x0114, 1}, {0x0100, 1},
 	        {0x0110, 0x0409}, {0x6000, 1}, {0x6000, 9}, {0x6104, 1}, {0x600C, 0xFFFF},
-	        {0x600A, 0x0100}, {0x6100, 0}, {0x600A, 0x0070}, {0x600A, 0x0100}, {0x6002, 0x00E2},
-	        {0x6104, 1}, {0x6104, 2}, {0x6104, 0x80}, {0x6002, 0x00FE}};
+	        {0x600A, 0x0100}, {0x6100, 0}, {0x6002, 0x00FE}, {0x600A, 0x0070}, {0x600A, 0x0100},
+	        {0x6002, 0x00E2}, {0x6104, 1}, {0x6104, 2}, {0x6104, 0x80}, {0x6002, 0x00FE}};
 	for (unsigned int k = 0; k < sizeof(order) / sizeof(order[0]); k++) {
 		int j = find((unsigned int)i, order[k][0], order[k][1]);
 		if (j < 0)
@@ -613,8 +617,9 @@ static void test_no_card(void) {
 		CHECK(j >= i);
 		i = j < 0 ? i : j;
 	}
-	/* The commands stopped at the detect check: none reached START. */
-	CHECK(find(0, S1D_START, 0x40) < 0);
+	/* MMC_CD high doesn't stop the commands (fact 43); it is reported once per power-on. */
+	CHECK(find(0, S1D_START, 0x40) >= 0);
+	CHECK(cd_high_logs >= 1);
 	CHECK(!wrote(0x0A02));
 	CHECK(br.clock_fields[0xE] >= 1);
 	/* The PLL starts with the bridge held in power save (fact 41). */

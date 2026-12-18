@@ -149,10 +149,28 @@ static int wait_reg(uint16_t reg, uint16_t mask, uint16_t want, uint32_t timeout
 	}
 }
 
-/* A1395320: a card is in while 6004 bit 0 is clear (fact 16). */
-static bool card_in(void) {
+static bool cd_reported; /* since the last power-on */
+
+/*
+ * A1395320: a card is in while 6004 bit 0 is clear, and the stock launches nothing while it is
+ * set (fact 16). The owner's third log had it set with a card in the slot and the card powered
+ * (fact 43): until that is understood, FW89 logs it once per power-on and sends the command
+ * anyway, so a card that answers shows that the detect is wired otherwise. Returns 0, or -EIO
+ * for a stuck DIF.
+ */
+static int presence(unsigned int index) {
 	uint16_t pins;
-	return rd(S1D_CARD_PINS, &pins) && !(pins & 1);
+
+	if (!rd(S1D_CARD_PINS, &pins))
+		return -EIO;
+	if ((pins & 1) && !cd_reported) {
+		cd_reported = true;
+		hal_log(HAL_LOG_WARN,
+		        "s66 card: 6004=%04x, MMC_CD high (no card by the stock's reading); CMD%u and "
+		        "the rest are sent anyway",
+		        pins, index);
+	}
+	return 0;
 }
 
 /* The controller back to idle unless it is (fact 18). */
@@ -346,6 +364,10 @@ static bool controller_up(void) {
 	if (ret == 0 && (!wr(S1D_CARD_IRQ_ACK, 0xFFFF) || !wr(S1D_CARD_IRQ_ENABLE, 0x0100) ||
 	                        !set_bits(S1D_CLOCK, 0, 1)))
 		ret = -EIO;
+	/* 6002 resets to 00FF, which reads every card pin low (fact 43). The stock reads the detect
+	   only with 00E2 (on) or 00FE (off); FE is its state while the card is off. */
+	if (ret == 0 && !wr(S1D_CARD_POWER, 0x00FE))
+		ret = -EIO;
 	uint16_t pins = 0xFFFF;
 	if (ret == 0 && !rd(S1D_CARD_PINS, &pins))
 		ret = -EIO;
@@ -357,7 +379,7 @@ static bool controller_up(void) {
 		return false;
 	}
 	/* MMC_CD has a pull-up and the slot pulls it low (facts 13, 16). */
-	hal_log(HAL_LOG_INFO, "s66 card: controller up, pins %04x (MMC_CD %s)", pins,
+	hal_log(HAL_LOG_INFO, "s66 card: controller up, pins %04x with 6002=00FE (MMC_CD %s)", pins,
 	        pins & 1 ? "high: no card" : "low: card in");
 	initialized = true;
 	return true;
@@ -384,10 +406,15 @@ void hal_mmci_power_on(void) {
 		return;
 	write_self_test();
 	tracing = true;
+	static const uint16_t pin_regs[] = {
+	        S1D_CARD_POWER, S1D_CARD_PINS, S1D_CARD_IRQ_STATUS, S1D_MODE, S1D_STATUS};
+	log_regs("pins, card off", pin_regs, sizeof(pin_regs) / sizeof(pin_regs[0]));
 	bool ok = wr(S1D_CARD_POWER, 0x00E2) && set_bits(S1D_MODE, 0, 0x40);
+	log_regs("pins, card on", pin_regs, sizeof(pin_regs) / sizeof(pin_regs[0]));
 	hal_s66_bridge_end();
 	hal_msleep(30u * TICK_US / 1000u + 1u);
 	hal_s66_bridge_begin();
+	log_regs("pins, 30 ticks on", pin_regs, sizeof(pin_regs) / sizeof(pin_regs[0]));
 	ok = ok && wr(S1D_START, S1D_START_RESET) &&
 	     wait_reg(S1D_START, S1D_START_RESET, 0, RESET_MS) == 0 &&
 	     wr(S1D_START, S1D_START_INIT) && wait_reg(S1D_START, S1D_START_INIT, 0, CMD_MS) == 0;
@@ -409,6 +436,7 @@ void hal_mmci_power_on(void) {
 	tracing = false;
 	powered = true;
 	events_work = false;
+	cd_reported = false;
 	verbose = true;
 	hal_log(HAL_LOG_INFO, "s66 card: power on %s", ok ? "done" : "FAILED");
 }
@@ -448,7 +476,7 @@ int hal_mmci_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, uint
 
 	if (!powered || !hal_s66_bridge_begin())
 		return fail_count(-ETIMEDOUT, true);
-	int ret = card_in() ? 0 : -ETIMEDOUT;
+	int ret = presence(index);
 	if (ret == 0 && !arm_events(0x70))
 		ret = -EIO;
 	if (ret == 0)
@@ -458,8 +486,8 @@ int hal_mmci_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, uint
 	if (ret != -EIO && (!rd(S1D_START, &raw.start) || !rd(S1D_STATUS, &raw.status) ||
 	                    !rd(S1D_CARD_PINS, &raw.pins)))
 		ret = -EIO;
-	/* Any of 6106 bits 3-0 fails the command (A1395B98). Which is a timeout and which a CRC
-	   error isn't known: all are reported as no response. */
+	/* Any of 6106 bits 3-0 fails the command (A1395B98): on the S1D13719 data CRC, no response
+	   in 64 clocks, response CRC, time over (fact 44). All are reported as no response. */
 	if (ret == 0 && (raw.status & 0x0F))
 		ret = -ETIMEDOUT;
 	if (ret == 0 && type != HAL_MMCI_RESP_NONE && response(long_response, bytes) < 0)
@@ -512,7 +540,7 @@ int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int bloc
 		return -EINVAL;
 	if (!powered || !hal_s66_bridge_begin())
 		return fail_count(-ETIMEDOUT, true);
-	int ret = card_in() ? 0 : -ETIMEDOUT;
+	int ret = presence(index);
 	if (ret == 0 && !arm_events(S1D_START_READ))
 		ret = -EIO;
 	if (ret == 0)
@@ -580,7 +608,7 @@ int hal_mmci_write(
 		return -EINVAL;
 	if (!powered || !hal_s66_bridge_begin())
 		return fail_count(-ETIMEDOUT, true);
-	int ret = card_in() ? 0 : -ETIMEDOUT;
+	int ret = presence(index);
 	if (ret == 0 && !arm_events(0x34))
 		ret = -EIO;
 	if (ret == 0)
