@@ -33,6 +33,10 @@ every suite it finds there, in name order.
 A phone that was used with the stock firmware already has its games in `/data/Games` and
 `/data/Applications`: Java lists them as they are.
 
+On the S65-family phones (the S66), the stock firmware keeps its games in `Java/jam/Games` and
+`Java/jam/Applications` on the phone (`/data/Java/jam/...`): put new games there. FW89 lists
+those folders too and does not add `Games` or `Applications` at the top of the phone's drive.
+
 ## Running a jar from anywhere
 
 In Files, open any `.jar` to run it, wherever it is. Opening a `.jad` runs the jar it names:

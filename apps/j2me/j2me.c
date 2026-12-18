@@ -698,7 +698,11 @@ static void list_build(fw89_screen *s) {
 	fw89_softkeys(s, st->count ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
 	if (st->count == 0) {
+#ifdef FW89_SGOLD_FULL
+		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.no_jars"), fw89_tr("j2me.where_jam"));
+#else
 		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.no_jars"), fw89_tr("j2me.where"));
+#endif
 		return;
 	}
 	fw89_list(s, st->count, FW89_ROW_DOUBLE, jar_row, 0);

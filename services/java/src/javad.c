@@ -329,17 +329,26 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 }
 
 /* The folders games go into, made at the first boot (or after the phone's drives were erased)
-   so that the layout shows in Files; a mounted /data is the condition, not a pseudo directory. */
+   so that the layout shows in Files; a mounted /data is the condition, not a pseudo directory.
+   The SGOLD phones' stock FFS keeps suites in Java/jam/Games and Java/jam/Applications, which the
+   Java app reads: new folders at the top would only clutter it. */
+#ifdef FW89_SGOLD_FULL
+#define JAVA_FOLDERS JAVA_DIR
+static const char *const folders[] = {JAVA_DIR};
+#else
+#define JAVA_FOLDERS JAVA_DIR " " JAVA_GAMES_DIR " " JAVA_APPS_DIR
+static const char *const folders[] = {JAVA_DIR, JAVA_GAMES_DIR, JAVA_APPS_DIR};
+#endif
+
 static void make_folders(void) {
-	static const char *const dirs[] = {JAVA_DIR, JAVA_GAMES_DIR, JAVA_APPS_DIR};
 	struct stat st;
 	if (stat("/data", &st) != 0 || !S_ISDIR(st.st_mode))
 		return;
-	for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
-		if (stat(dirs[i], &st) == 0)
+	for (size_t i = 0; i < sizeof(folders) / sizeof(folders[0]); i++) {
+		if (stat(folders[i], &st) == 0)
 			continue;
-		int ret = mkdir(dirs[i], 0755) == 0 ? 0 : -errno;
-		printf("javad: made %s %d\n", dirs[i], ret);
+		int ret = mkdir(folders[i], 0755) == 0 ? 0 : -errno;
+		printf("javad: made %s %d\n", folders[i], ret);
 	}
 }
 
@@ -347,7 +356,7 @@ static void *loop(void *arg) {
 	(void)arg;
 	struct bus_msg m;
 	make_folders();
-	printf("javad: " JAVA_DIR " " JAVA_GAMES_DIR " " JAVA_APPS_DIR "\n");
+	printf("javad: " JAVA_FOLDERS "\n");
 	fflush(stdout);
 	for (;;) {
 		int n = bus_recv(bus, &m, stopping.phase == STOP_NONE ? BUS_FOREVER : STOP_POLL_MS);
