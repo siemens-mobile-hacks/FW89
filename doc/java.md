@@ -231,8 +231,8 @@ emulator measurements. A different card or running services can change them.
 
 MIDI is played the way the stock phones play it: by the DSP's synth, with the stock instrument
 bank (D75, [audiod.md](audiod.md) "MIDI"); on the SGOLD phones (S65, S66) by the 0602's synth
-with the Siemens bank bundled at build time, or, for an image without it, by `lib/midi`'s ARM
-synth, with the same API behaviour ([audiod.md](audiod.md) "SGOLD (S65/S66)").
+with the Siemens bank bundled at build time (every S65/S66 image has it, D118), with the same
+API behaviour ([audiod.md](audiod.md) "SGOLD (S65/S66)").
 `fw89.midp.MidiSound` is the one engine every API
 goes through:
 
@@ -282,7 +282,7 @@ needs to count as working.
 
 **Tests:** `test/emu/midi_test.py` runs `test/java/midi.jar` (`test/java/midlets/midi`: every
 step above with its events) and checks that the capture sounds; `test/emu/sgold_java_midi.py`
-does the same on the S66 or S65 (through the DSP synth when the image carries the bank),
+does the same on the S66 or S65 (through the DSP synth),
 started from the UI.
 
 ## Games

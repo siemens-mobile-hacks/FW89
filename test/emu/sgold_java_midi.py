@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Java MIDI on the S66 (or S65): test/java/midi.jar through the DSP synth (doc/java.md "Sound").
 
-An image built with the S66 resources embedded carries the Siemens MIDI bank, and audiod plays
-javad's MIDI on the 0602 DSP's synth (doc/audiod.md "MIDI"); without them, lib/midi's ARM synth
-renders it. On a copy of the fullflash whose FFS holds only the jar (/data/Java/jam/Games), the UI
+Every S65/S66 image carries the Siemens MIDI bank with the S66 resources (D118), and audiod
+plays javad's MIDI on the 0602 DSP's synth (doc/audiod.md "MIDI"). On a copy of the fullflash whose FFS holds only the jar (/data/Java/jam/Games), the UI
 starts the MIDlet (launcher → Java → the jar), which goes through streams, a locator, a tone
 sequence, loops, stop, a player taken over by another, Melody, AudioClip and Nokia Sound
 (test/java/midlets/midi). javad must not refuse MIDI, the speaker amplifier must switch on, the
@@ -100,11 +99,10 @@ def main():
         require(switches and switches[0][1] == '83', f'speaker amplifier not on: {switches}')
         seconds = sounding_seconds(path / 'audio.wav')
         require(seconds >= JAVA_SOUND_S, f'{seconds:.1f} s of sound (want {JAVA_SOUND_S} s)')
-        synth = resources.embedded(image)
-        if synth:
-            require('audio: s66 midi start 0' in log, 'MIDI not on the DSP synth')
-            require(not re.search(r'audio: s66 midi (start|stop) -', log), 'DSP synth errors')
-    print(f'PASS {a.board}: Java MIDI through the {"DSP" if synth else "ARM"} synth, the MIDlet '
+        require(resources.embedded(image), 'the image has no S66 resources')
+        require('audio: s66 midi start 0' in log, 'MIDI not on the DSP synth')
+        require(not re.search(r'audio: s66 midi (start|stop) -', log), 'DSP synth errors')
+    print(f'PASS {a.board}: Java MIDI through the DSP synth, the MIDlet '
           f'done in {run_s} s, {seconds:.1f} s of sound')
 
 
