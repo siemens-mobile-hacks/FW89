@@ -119,7 +119,7 @@ def main():
     p.add_argument('--profile-until', metavar='REGEX',
                    help='stop sampling when the console matches (e.g. "Bench: strings")')
     p.add_argument('--flag-file', action='append', default=[], metavar='NAME',
-                   help='an empty file NAME in /data/java (nojit, jazelle, nojazelle)')
+                   help='an empty file NAME in /data/fw89var/java (nojit, jazelle, nojazelle)')
     a = p.parse_args()
     board = a.board
     name = a.name or f'java-bench-{board}'
@@ -144,8 +144,9 @@ def main():
             jars = [a.jar] + [j for j in [a.jar.with_suffix('.jad')] if j.exists()]
         for f in jars:
             shutil.copyfile(f, data / 'java' / f.name)
+        (data / 'fw89var' / 'java').mkdir(parents=True)
         for flag in a.flag_file:
-            (data / 'java' / flag).write_bytes(b'')
+            (data / 'fw89var' / 'java' / flag).write_bytes(b'')
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode:
             sys.exit(f'FAIL {board}: java-bench: the flash failed')

@@ -102,8 +102,8 @@ struct fw89_java_options {
 };
 
 /*
- * A suite's options, kept per suite in /data/java and read when it starts: jar is its name or
- * path, with ".jar" or without (the file name counts, as for its record stores). get gives
+ * A suite's options, kept per suite in FW89_DIR_VAR "/java" and read when it starts: jar is its
+ * name or path, with ".jar" or without (the file name counts, as for its record stores). get gives
  * the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176) when none were set. 0, or -EINVAL (a bad name
  * or value), or the error of the save.
  */

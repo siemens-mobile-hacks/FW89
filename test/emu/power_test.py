@@ -429,7 +429,8 @@ def main():
     data = out / 'power-test-data'
     shutil.rmtree(data, ignore_errors=True)
     data.mkdir()
-    (data / 'fw89-test.cfg').write_text('trace=1\n')
+    (data / 'fw89var').mkdir()
+    (data / 'fw89var' / 'fw89-test.cfg').write_text('trace=1\n')
     flash = out / 'flash-test-power.bin'
     audio_dir = data
     tracks = audio_dir / 'music/samples'

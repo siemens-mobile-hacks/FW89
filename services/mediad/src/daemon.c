@@ -34,6 +34,7 @@
 #include "bus/bus.h"
 #include "mediad/daemon.h"
 #include <platform/lagtrace.h>
+#include <safefile/safefile.h>
 #include "settings/settings.h"
 #include "storaged/storaged.h"
 #include "tags/tags.h"
@@ -437,22 +438,6 @@ static void handle(struct daemon *d, const struct bus_msg *m) {
 /* --- Thread -------------------------------------------------------------------------------- */
 
 /* mkdir -p for the cache directory. */
-static void make_dirs(const char *path) {
-	char p[192];
-	size_t n = strlen(path);
-	if (n >= sizeof(p))
-		return;
-	memcpy(p, path, n + 1);
-	for (char *s = p + 1; *s; s++) {
-		if (*s == '/') {
-			*s = '\0';
-			mkdir(p, 0755);
-			*s = '/';
-		}
-	}
-	mkdir(p, 0755);
-}
-
 static int setup(struct daemon *d) {
 	struct mediad_config mc;
 	d->bus = bus_open(BUS_EP_MEDIAD, DEPTH);
@@ -472,11 +457,12 @@ static int setup(struct daemon *d) {
 	mc.player_ctx = d;
 	mc.events = &events;
 	mc.events_ctx = d;
-	d->set = settings_open(&media_ns, d->cfg.settings_dir, d->bus);
+	d->set = settings_open(&media_ns, d->cfg.settings_dir ? d->cfg.settings_dir : FW89_VAR_SETTINGS,
+	        d->bus);
 	if (d->set)
 		d->legacy = (uint8_t)settings_get_int(d->set, KEY_LEGACY);
 	mc.legacy = d->legacy;
-	make_dirs(d->cfg.cache_dir);
+	safefile_mkdirs(d->cfg.cache_dir);
 	d->md = mediad_create(&mc);
 	if (!d->md)
 		return -ENOMEM;

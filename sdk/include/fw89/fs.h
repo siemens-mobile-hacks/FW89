@@ -23,7 +23,10 @@
 #define FW89_DATA_VOLATILE 0
 #define FW89_DIR_DATA      "/data"
 #define FW89_DIR_CARD      "/card"
-#define FW89_DIR_APPS      "/data/apps"
+/* FW89's own files (D113): settings, caches, logs, the apps' files; shown in Files like any
+   other folder. platform/paths.h's FW89_VAR for the firmware (test_sdk checks they agree). */
+#define FW89_DIR_VAR       "/data/fw89var"
+#define FW89_DIR_APPS      FW89_DIR_VAR "/apps"
 /* The phone's other stock FFS volumes, there only while /data is the phone's own FFS (FFS_1 and
    FFS_2 of the SGOLD2 phones, FFS_B and FFS_C of the S66): its cache and its configuration. A
    volume mounted read-only reports no write permission on its root. */
@@ -31,7 +34,7 @@
 #define FW89_DIR_CONFIG    "/config"
 #define FW89_NAME_MAX_DATA 126 /* bytes of a file name on /data (sieffs: 126 UTF-16 units) */
 
-/* "/data/apps/<app_id>.<name>" into buf; makes FW89_DIR_APPS if needed. 0, -ENAMETOOLONG (the
+/* "<FW89_DIR_APPS>/<app_id>.<name>" into buf; makes FW89_DIR_APPS if needed. 0, -ENAMETOOLONG (the
    name is over FW89_NAME_MAX_DATA or buf too small), -EINVAL, or the error of mkdir. */
 int fw89_fs_app_path(const char *app_id, const char *name, char *buf, size_t len);
 

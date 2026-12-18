@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * /data/logs (doc/decisions.md D101): the system log's RAM ring, its writer thread, and the crash
- * report kept in SRAM across the restart that follows a panic.
+ * /data/fw89var/logs (doc/decisions.md D101, D113): the system log's RAM ring, its writer thread,
+ * and the crash report kept in SRAM across the restart that follows a panic. Every flash and RAM
+ * image with /data, the SGOLD ones included.
  *
  * The ring is filled from every console path (platform_log_feed) with interrupts off for the
  * copy only: no lock that can sleep, usable from interrupts, before the OS runs and in a panic.
@@ -14,10 +15,18 @@
  * stops the phone (D83) and the PMIC switches it off; a flash image first writes an exit record and
  * the report into the stock's EXIT log (platform/exitlog.h, siesexit), and this thread copies it to
  * crash-<n>.log at the next start and marks it checked, as the stock does; it also logs the last
- * turn-off there. A RAM boot has no crash writer. An assertion that only ends its task leaves this
+ * turn-off there. A RAM boot and the SGOLD images (whose EXIT log FW89 doesn't write) have no
+ * crash writer. An assertion that only ends its task leaves this
  * kernel thread running, which saves the report within a second.
  */
 #include <nuttx/config.h>
+
+/* The crash writer and the turn-off record in the stock's EXIT log: NewSGold flash images. */
+#if !defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_FULL)
+#define LOGS_EXIT 1
+#else
+#define LOGS_EXIT 0
+#endif
 
 #include <dirent.h>
 #include <errno.h>
@@ -45,7 +54,8 @@
 
 #include <platform/logring.h>
 #include <platform/logs.h>
-#ifndef CONFIG_FW89_RAMBOOT
+#include <platform/paths.h>
+#if LOGS_EXIT
 #include <board.h>
 #include <hal/cfi.h>
 #include <hal/pmic.h>
@@ -161,7 +171,8 @@ int platform_log_dir(void) {
 		return -ENODEV;
 	if (stat(PLATFORM_LOG_DIR, &st) == 0)
 		return S_ISDIR(st.st_mode) ? 0 : -ENOTDIR;
-	if (mkdir(PLATFORM_LOG_DIR, 0777) < 0 && errno != EEXIST)
+	if ((mkdir(FW89_VAR, 0777) < 0 && errno != EEXIST) ||
+	    (mkdir(PLATFORM_LOG_DIR, 0777) < 0 && errno != EEXIST))
 		return -errno;
 	return 0;
 }
@@ -310,7 +321,7 @@ static void crash_fill(const struct panic_notifier_s *p, bool fatal) {
 	crash_seal();
 }
 
-#ifndef CONFIG_FW89_RAMBOOT
+#if LOGS_EXIT
 /* --- EXIT (platform/exitlog.h) --------------------------------------------------------------- */
 
 /* The image header (tools/fw89img/README.md): version, git id, flags. */
@@ -405,8 +416,10 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 	crash_seal();
 	/* No restart (D101, owner 2026-12-15): the phone stops as D83 says and the PMIC switches it
 	   off. The crash writer keeps the report in EXIT for the next start. */
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT)
 	syslog(LOG_EMERG, "crash: report kept in SRAM (no crash writer in a RAM boot), stopped\n");
+#elif !LOGS_EXIT
+	syslog(LOG_EMERG, "crash: report kept in SRAM (no crash writer on SGOLD), stopped\n");
 #else
 	exit_crash();
 	hal_pmic_crash_beep(true);
@@ -501,7 +514,7 @@ static int crash_write(const struct crash_record *c, char *path, size_t path_siz
 	return close(fd) < 0 ? -errno : 0;
 }
 
-#ifndef CONFIG_FW89_RAMBOOT
+#if LOGS_EXIT
 /* An exit record without a usable report (one that didn't fit, or the stock's own): crash-<n>.log
  * with what the record holds. */
 static int exit_write(const struct siesexit_exit *e, uint16_t seq, const char *why, char *path,
@@ -671,7 +684,7 @@ static int writer(int argc, char *argv[]) {
 
 	for (;;) {
 		nxmutex_lock(&g_lock);
-#ifndef CONFIG_FW89_RAMBOOT
+#if LOGS_EXIT
 		if (!flash_done && (g_dir_ok || platform_log_dir() == 0)) {
 			g_dir_ok = true;
 			flash_done = true;

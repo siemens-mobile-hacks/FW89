@@ -30,7 +30,8 @@
 #include "board_init.h"
 #include "fw89_card.h"
 #include "fw89_data.h"
-#if defined(CONFIG_FS_SIEFFS) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
+#if defined(CONFIG_FS_SIEFFS) && \
+        (!defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL))
 #include "fw89_logs.h"
 #endif
 #include "fw89_sgold_storage.h"
@@ -200,6 +201,8 @@ void board_late_initialize(void) {
 	fw89_rom_mount();
 #endif
 #ifdef CONFIG_PMB887X_SGOLD_FULL
+	/* The writer waits for /data's sieffs; without storage the lines stay in its ring. */
+	fw89_logs_initialize();
 #ifndef CONFIG_FW89_RAMBOOT
 	/* The audio and battery calibration are the S66 stock's (platform/dsp/sgold_dsp.c): a
 	 * damaged copy stops the S66's storage, which shares their sectors; other phones go on. */

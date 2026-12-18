@@ -26,12 +26,12 @@ add_executable(test_javad test_javad.c "${FW89_ROOT}/services/java/src/javad.c")
 set_target_properties(test_javad PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_javad PRIVATE _POSIX_C_SOURCE=200809L)
 target_include_directories(test_javad PRIVATE "${FW89_ROOT}/services/java/include"
-	"${FW89_ROOT}/services/java/src")
+	"${FW89_ROOT}/services/java/src" "${FW89_ROOT}/platform/include")
 target_compile_options(test_javad PRIVATE -g -O1 -Wall -Wextra -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_javad PRIVATE -fsanitize=address,undefined
 	-Wl,--wrap=access,--wrap=pthread_mutex_unlock)
-target_link_libraries(test_javad PRIVATE fw89_bus Threads::Threads)
+target_link_libraries(test_javad PRIVATE fw89_bus fw89_safefile Threads::Threads)
 add_test(NAME java.test_javad COMMAND test_javad)
 
 # The MIDP PNG reader and the keypad scan inflate bounded zlib and raw streams.
@@ -104,7 +104,7 @@ set_tests_properties(java.test_frame PROPERTIES TIMEOUT 10)
 add_executable(test_vm_heap test_vm_heap.c)
 set_target_properties(test_vm_heap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_vm_heap PRIVATE "${FW89_ROOT}/services/java/include"
-	"${FW89_ROOT}/services/java/src")
+	"${FW89_ROOT}/services/java/src" "${FW89_ROOT}/platform/include")
 target_compile_options(test_vm_heap PRIVATE -g -O1 -Wall -Wextra -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_vm_heap PRIVATE -fsanitize=address,undefined)

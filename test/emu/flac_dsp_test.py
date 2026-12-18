@@ -21,7 +21,7 @@ First instance, DSP decoders on:
     doc/hw/dsp-boot.md fact 16); the CPU load (/proc/cpuload) is read during each;
   - afterwards `fw89 tone 440 3` plays (a 440 Hz tone in the capture) and `fw89 audio vol 8`
     is acknowledged.
-Second instance, /data/fw89-test.cfg with `audio.dsp_decoders = 0`:
+Second instance, /data/fw89var/fw89-test.cfg with `audio.dsp_decoders = 0`:
   - "audiod: dsp decoders none", and the registry's choice is dr_flac with the host's hashes.
 
   test/emu/flac_dsp_test.py [--board el71|e71] [--base FULLFLASH] [--name N] [--no-build]
@@ -377,7 +377,8 @@ def main():
     off = work / 'data-off'
     shutil.rmtree(off, ignore_errors=True)
     shutil.copytree(work / 'data', off)
-    (off / 'fw89-test.cfg').write_text('audio.dsp_decoders = 0\n')
+    (off / 'fw89var').mkdir(exist_ok=True)
+    (off / 'fw89var' / 'fw89-test.cfg').write_text('audio.dsp_decoders = 0\n')
     failures, report = [], {}
     try:
         main_instance(a, flash(a, work / 'data'), ref, failures, report)

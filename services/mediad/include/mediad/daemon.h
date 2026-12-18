@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include "mediad/mediad.h"
+#include "platform/paths.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -34,7 +35,7 @@ struct mediad_daemon_config {
 	uint16_t thumb_sizes[MDT_SIZES]; /* the theme's cover sizes (thumb, widget, player) */
 	uint32_t thumb_bg;               /* 0xRRGGBB under transparent cover pixels */
 	int priority;                    /* SCHED_FIFO priority of the thread; 0 inherits */
-	const char *settings_dir;        /* NULL: lib/settings' default (/data/settings) */
+	const char *settings_dir;        /* NULL: FW89_VAR_SETTINGS */
 };
 
 /* Starts the thread; returns once it serves requests. 0 or a negative errno. */
@@ -43,11 +44,12 @@ int mediad_start(const struct mediad_daemon_config *cfg);
 void mediad_stop(void);
 
 /* The defaults of the firmware: /card, /data/music and the phone's own sound folder (/data is
- * its FFS, D68: the stock keeps music and ringtones in Sounds), the cache in /data/cache/mediad. */
+ * its FFS, D68: the stock keeps music and ringtones in Sounds), the cache in FW89_VAR_CACHE
+ * (D113). */
 #define MEDIAD_ROOT_CARD    "/card"
 #define MEDIAD_ROOT_DATA    "/data/music"
 #define MEDIAD_ROOT_SOUNDS  "/data/Sounds"
-#define MEDIAD_CACHE_DIR    "/data/cache/mediad"
+#define MEDIAD_CACHE_DIR    FW89_VAR_CACHE "/mediad"
 #define MEDIAD_PLAYLIST_DIR "/data/music"
 
 #ifdef __cplusplus

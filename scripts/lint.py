@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""FW89 lint: layering, SPDX lines and the blob guard.
+"""FW89 lint: layering, SPDX lines, the blob guard and FW89_VAR's root (D113).
 
   lint.py               scan the repository (tracked and untracked, not ignored files)
   lint.py --root DIR    scan every file under DIR as if DIR were the repository root
@@ -56,6 +56,36 @@ REGS_ALLOWED = ("hal/", "os/nuttx/arch/", "test/emu/el71/dsp-hello/", "test/hal/
 # A register reached without the headers: a volatile pointer cast of an address in the
 # peripheral space, where every PMB887x register block lies (0xF0000000 up).
 REGS_CAST_RE = re.compile(r"\(\s*volatile[^)]*\*\s*\)\s*\(?\s*0x[Ff][0-9A-Fa-f]{7}")
+
+# D113: FW89's own files live under one root, spelled out only in these files: the firmware's
+# header, the SDK's (apps see nothing else), Java's options class and the SSH paths in Kconfig.
+FW89VAR_RE = re.compile(r'"/data/fw89var\b')
+FW89VAR_HEADER = "platform/include/platform/paths.h"
+FW89VAR_ROOT_RE = re.compile(r'^#define FW89_VAR\s+"([^"]+)"', re.M)
+FW89VAR_ALLOWED = (FW89VAR_HEADER, "sdk/include/fw89/fs.h",
+                   "services/java/midp/src/fw89/midp/Centre.java",
+                   "os/nuttx/boards/pmb887x/configs/common/pan.defconfig")
+FW89VAR_DIRS = ("apps/", "hal/", "lib/", "os/", "platform/", "sdk/", "services/", "ui/")
+
+
+def check_fw89var(root, rel, text, out):
+    """Code names FW89_VAR's root only through the headers (D113); the other copies match it."""
+    if not rel.startswith(FW89VAR_DIRS):
+        return
+    hits = [(no, line) for no, line in enumerate(text.splitlines(), 1) if FW89VAR_RE.search(line)]
+    if rel not in FW89VAR_ALLOWED:
+        for no, _ in hits:
+            out.append(Violation("fw89var-path", rel, no,
+                "\"/data/fw89var...\" spelled out: use FW89_VAR (platform/paths.h) or "
+                "FW89_DIR_VAR (fw89/fs.h)"))
+        return
+    header = root / FW89VAR_HEADER
+    m = FW89VAR_ROOT_RE.search(header.read_text()) if header.is_file() else None
+    for no, line in hits:
+        if m and f'"{m.group(1)}' not in line:
+            out.append(Violation("fw89var-path", rel, no,
+                f"the root differs from FW89_VAR in {FW89VAR_HEADER} ({m.group(1)})"))
+
 
 # C17 and POSIX.1-2017 headers: the only system headers apps/ may include besides <fw89/...>.
 LIBC_POSIX_HEADERS = set("""
@@ -198,6 +228,8 @@ def check_file(root, rel, hashes, allow, out):
                 f"no SPDX-License-Identifier line in the first {SPDX_SEARCH_LINES} lines"))
     if suffix in C_SUFFIXES:
         check_includes(root, rel, data.decode("utf-8", "replace"), out)
+    if suffix in C_SUFFIXES or suffix == ".java" or name.endswith("defconfig"):
+        check_fw89var(root, rel, data.decode("utf-8", "replace"), out)
     if b"\0" not in data[:8192]:
         for no, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
             if line.startswith(("<<<<<<< ", ">>>>>>> ")):

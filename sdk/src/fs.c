@@ -27,9 +27,8 @@ int fw89_fs_app_path(const char *app_id, const char *name, char *buf, size_t len
 	int n = snprintf(buf, len, "%s/%s.%s", dir, app_id, name);
 	if (n < 0 || (size_t)n >= len)
 		return -ENAMETOOLONG;
-	if (mkdir(dir, 0755) < 0 && errno != EEXIST)
-		return -errno;
-	return 0;
+	int ret = safefile_mkdirs(dir);
+	return ret < 0 ? ret : 0;
 }
 
 int fw89_fs_replace(const char *path, const void *data, size_t len) {

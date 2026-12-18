@@ -154,8 +154,8 @@ emu_tests() {
 	# D83: a thread's stack overflow stops the phone with the thread's name
 	emu_test stack-guard 'el71 s75 s68' '^(stack-guard|FAIL|PASS)' \
 		test/emu/stack_guard_test.py --no-build
-	# D101: /data/logs/dmesg.log after a boot, the charging log moved there
-	# (a restart moves it), and a panic stops the phone with no restart
+	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
+	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
 	emu_test cpu-star 'el71 s75' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
 	# T2.3 HAL tests: every suite in test/hal/suites/ (haltest.py builds its own image, named after
@@ -203,7 +203,7 @@ emu_tests() {
 	# The Java VM, in every image (test/emu/<board>/goldens/java-hello.png): it runs a CLDC
 	# program and the hello MIDlet, a failed run is followed by a good one.
 	emu_test java 'el71 s75 s68' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
-	# The same with /data/java/nojit: the interpreter alone, where the collections hit
+	# The same with /data/fw89var/java/nojit: the interpreter alone, where the collections hit
 	# interpreted frames (patch 0017).
 	emu_test java-nojit 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build --nojit
 	# Java's list shows each suite's own icon (test/emu/<board>/goldens/java-icons-*.png), and

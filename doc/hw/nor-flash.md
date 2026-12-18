@@ -194,7 +194,7 @@ the one in flight, no format, no damaged file; the in-flight file kept its new v
 instant, cuts fall between flash operations, never inside one (fact 13).
 
 With lib/safefile and a lib/settings file (T3.1b, 2026-12-06, metadata_max 16 KiB): `fs stress`
-also saves each version in the namespace `/data/stress/settings` after its file. Both phones: 20
+also saves each version in the namespace `/data/fw89var/test/stress/settings` after its file. Both phones: 20
 of 20 cuts with every file and the settings at their last completed version or the one in flight,
 never the settings' defaults, no format, no damaged file. In-flight file new/old: EL71 15/5 (4
 only as a .tmp), S75 14/6 (3); settings new/old: EL71 6/14 (5 taken from their .tmp), S75 6/14

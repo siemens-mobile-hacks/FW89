@@ -7,7 +7,7 @@ if(FW89_SGOLD_SHELL)
 	target_compile_options(fw89_lodepng PRIVATE -w)
 	add_library(fw89_sdk_impl STATIC src/port.c src/inflate.c src/audio.c src/telephony.c)
 	target_include_directories(fw89_sdk_impl PRIVATE "${FW89_ROOT}/services/audiod/include"
-		"${FW89_ROOT}/services/telephony/include")
+		"${FW89_ROOT}/services/telephony/include" "${FW89_ROOT}/platform/include")
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_sdk fw89_lodepng fw89_bus fw89_audiod)
 	return()
 endif()

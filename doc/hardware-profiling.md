@@ -28,7 +28,7 @@ not a correction factor for video.
 ## Available today
 
 On release firmware, play a clip, stop it or let it finish, then copy
-`/data/logs/dmesg.log` and, if rotated, `dmesg.old.log` after the log
+`/data/fw89var/logs/dmesg.log` and, if rotated, `dmesg.old.log` after the log
 writer flushes. It normally wakes every 30 seconds and also at shutdown.
 There is no need for a cable during playback. Run on the PC
 

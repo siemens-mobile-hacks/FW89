@@ -68,7 +68,7 @@ the background; FW89 keeps the screen); a thread a screen's `showNotify` starts 
 before the first paint (NY Nights creates its back buffer there); a MIDlet suite's heap is
 6 MiB, was 3 (FW89's images are `int[]` in the Java heap: a 240x320 one is 300 KiB, and Brick
 Challenge ran out); `GameCanvas.paint` draws the off-screen buffer (MIDP 2.0; Download Assistant calls
-`super.paint`); a record store's directory is made with `/data/java/rms` above it when that is
+`super.paint`); a record store's directory is made with `/data/fw89var/java/rms` above it when that is
 missing (a new /data; Blog2Go's and PhotoEditor's settings stores failed); a suite whose
 manifest has no `Siemens-Storage-Path` gets its jar's folder in the stock phones' form
 (`0:\java\`), which Download Assistant keeps its files under.

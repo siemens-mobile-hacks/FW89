@@ -86,7 +86,7 @@ fw89 paging
 
 ## 8. Evidence to return
 
-For each run mark **pass, fail, blocked or skipped**, with the first divergent action. Keep the raw reports even on failure. If supported, use `fw89 logs flush` after the run and copy `/data/logs/dmesg.log`, `dmesg.old.log` and new crash logs. Capture serial replies separately because the log excludes shell replies. Save logs before another long run. Redact identifiers and credentials. Keep fullflash, private buffers, settings, personal media and unrelated user data off the report.
+For each run mark **pass, fail, blocked or skipped**, with the first divergent action. Keep the raw reports even on failure. If supported, use `fw89 logs flush` after the run and copy `/data/fw89var/logs/dmesg.log`, `dmesg.old.log` and new crash logs. Capture serial replies separately because the log excludes shell replies. Save logs before another long run. Redact identifiers and credentials. Keep fullflash, private buffers, settings, personal media and unrelated user data off the report.
 
 ```text
 Model / version / boot method / clock / battery / card

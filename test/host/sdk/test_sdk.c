@@ -26,6 +26,7 @@
 
 #include <audiod/audiod.h>
 #include <bus/bus.h>
+#include <platform/paths.h>
 #include <time.h>
 
 #include "check.h"
@@ -121,6 +122,9 @@ static void read_file(
 
 static void test_files(void) {
 	char path[600], buf[64];
+	/* D113: the apps see the firmware's own root. */
+	CHECK_STR(FW89_DIR_VAR, FW89_VAR);
+	CHECK_STR(FW89_DIR_APPS, FW89_VAR_APPS);
 	CHECK_INT(fw89_fs_app_path("music", "queue.m3u8", path, sizeof(path)), 0);
 	snprintf(buf, sizeof(buf), "%s", path + strlen(apps_dir));
 	CHECK_STR(buf, "/music.queue.m3u8");

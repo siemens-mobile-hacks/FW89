@@ -54,7 +54,7 @@ PIN on both devices and approve network access if prompted. Verify the
 assigned address, DNS, an external web page, disconnect and reconnection.
 Use a phone with legacy PIN support. FW89 keeps one bond: when a paired PAN
 link connects, the peer's address and link key are saved to
-`/data/settings/pan`. At the next start Bluetooth switches itself on and
+`/data/fw89var/settings/pan`. At the next start Bluetooth switches itself on and
 reconnects to that peer without a PIN. Disconnect or switching Bluetooth off
 in Settings deletes the bond (switching the phone off keeps it). A peer that
 remembers an earlier, deleted bond may need to forget it before pairing again.

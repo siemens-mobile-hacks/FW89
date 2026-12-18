@@ -487,12 +487,10 @@ struct settings *settings_open(const struct settings_ns *ns, const char *dir, st
 	struct settings *h;
 	struct store *st;
 
-	if (!valid_ns(ns)) {
+	if (!valid_ns(ns) || !dir) {
 		errno = EINVAL;
 		return NULL;
 	}
-	if (!dir)
-		dir = SETTINGS_DIR;
 	h = calloc(1, sizeof(*h));
 	if (!h)
 		return NULL;
@@ -510,7 +508,7 @@ struct settings *settings_open(const struct settings_ns *ns, const char *dir, st
 			free(h);
 			return NULL;
 		}
-		mkdir(dir, 0755); /* a failure shows when a value is saved */
+		safefile_mkdirs(dir); /* a failure shows when a value is saved */
 		h->st = st;
 		load(st, h);
 		st->next = stores;

@@ -104,8 +104,6 @@ bool files_drive_readonly(int drive);
 /* The drives the drive list shows now, in order: the phone, the card slot, then /cache and
    /config while mounted. */
 unsigned files_drives(int out[DRIVE_COUNT]);
-/* /data's own folders (apps, cache, settings), which Files doesn't show. */
-bool files_system_dir(const char *dir, const char *name);
 /* "Memory card/Music/Кино" for /card/Music/Кино. */
 void files_display_path(char *buf, size_t len, const char *path);
 /* The longest file name the drive takes, in bytes. */

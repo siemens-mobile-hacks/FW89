@@ -717,7 +717,7 @@ the app.
 - **Wallpaper:** the idle screen's is a dark gradient with a coral glow and faint rings in the
   bottom left corner. In the firmware it is an image, not drawn. A picture of the user's (JPEG or
   PNG, `fw89_wallpaper_set`) replaces it: mediad's decoders fit it to the screen, cropping the
-  middle, once, and the result is kept as RGB565 in `/data/settings/wallpaper` (T6.1).
+  middle, once, and the result is kept as RGB565 in `/data/fw89var/settings/wallpaper` (T6.1).
 - **Covers:** in the mockup they are drawn shapes standing in for embedded art. Songs without art
   get a neutral placeholder with a note icon.
 - **Type:** two densities, `compact` and `regular`:

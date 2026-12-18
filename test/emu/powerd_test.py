@@ -31,8 +31,8 @@ discharges by test/host/powerd. Three instances run in sequence:
        the phone's time): "powerd: alert empty", the countdown dialog (screenshot), the UI's switch-off after it,
        "powerd: shutdown request", "powerd: sync", "power: off", and in the trace
        SUPPLY_ENABLE_1 = 0x0D, the backlight off, then POWER = POWEROFF.
-  charge: the same flash with /data/powerd-test.cfg "start=charger" (the start reason the
-    emulator can't give) and /data/fw89-test.cfg "trace=1".
+  charge: the same flash with /data/fw89var/powerd-test.cfg "start=charger" (the start reason
+    the emulator can't give) and /data/fw89var/fw89-test.cfg "trace=1".
     6. "powerd: start mode=charge reason=charger", the UI before the DSP, the charging screen
        (screenshot) with its pulse, no "fw89_main: dsp" until END is held. The backlight times
        out (5 s set over the bus), the pulse stops while dark, and a key only lights the screen
@@ -713,13 +713,14 @@ def main():
     data = work / 'data'
     shutil.rmtree(data, ignore_errors=True)
     data.mkdir()
-    (data / 'powerd-test.cfg').write_text('start=charger\n')
-    (data / 'fw89-test.cfg').write_text('trace=1\n')
+    (data / 'fw89var').mkdir()
+    (data / 'fw89var' / 'powerd-test.cfg').write_text('start=charger\n')
+    (data / 'fw89var' / 'fw89-test.cfg').write_text('trace=1\n')
     charge = work / 'flash-charge.bin'
     run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
          '--base', base, '--data-dir', data, '--out', charge])
 
-    (data / 'powerd-test.cfg').write_text('start=charger-removed\nmv=3789\n')
+    (data / 'fw89var' / 'powerd-test.cfg').write_text('start=charger-removed\nmv=3789\n')
     unplugged = work / 'flash-unplugged.bin'
     run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
          '--base', base, '--data-dir', data, '--out', unplugged])

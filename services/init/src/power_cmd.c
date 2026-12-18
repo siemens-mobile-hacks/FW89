@@ -212,9 +212,9 @@ int time_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
-/* /data/logs (D101): "logs flush" writes the ring to dmesg.log now ("logs: flush <ret>");
-   "logs crash" stores to an unmapped address, a data abort: the panic, the crash report and the
-   restart (debug images only). */
+/* /data/fw89var/logs (D101, D113): "logs flush" writes the ring to dmesg.log now ("logs: flush
+   <ret>"); "logs crash" stores to an unmapped address, a data abort: the panic, the crash report
+   and the restart (debug images only). */
 int logs_cmd(int argc, char *argv[]) {
 	const char *what = argc >= 2 ? argv[1] : "";
 

@@ -47,14 +47,15 @@
 #include <stdint.h>
 
 #include "bus/bus.h"
+#include "platform/paths.h"
 
 #define JAVA_DIR              "/data/java"
 #define JAVA_MIDP_DIR         "/rom" /* the image's own read-only files (D68) */
 #define JAVA_MIDP_JAR         JAVA_MIDP_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
-#define JAVA_RMS_DIR          JAVA_DIR "/rms" /* a directory per suite, a file per store */
+#define JAVA_RMS_DIR          FW89_VAR_JAVA "/rms" /* a directory per suite, a file per store */
 /* A file per suite, named as its record stores' directory: its options (fw89_java_options_set,
    read by fw89.midp.Centre, which has the path too): "centre=auto|on|off", "size=WxH". */
-#define JAVA_OPTIONS_DIR      JAVA_DIR "/options"
+#define JAVA_OPTIONS_DIR      FW89_VAR_JAVA "/options"
 #define JAVA_MIDP_MAIN        "fw89.midp.Midp" /* their entry point */
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */
 #define JAVA_MIDP_HEAP_BYTES  (6u * 1024u * 1024u) /* of a MIDlet suite: images are int[] */
@@ -67,14 +68,14 @@
                                    * never waits must not starve them (NuttX has no time slicing) */
 #define JAVA_TICK_PRIORITY   (JAVA_VM_PRIORITY + 1) /* the VM's tick: above the VM's thread */
 /* Its presence: runs are interpreted only, without the dynamic compiler (doc/java.md "Speed"). */
-#define JAVA_NOJIT_FILE       JAVA_DIR "/nojit"
+#define JAVA_NOJIT_FILE       FW89_VAR_JAVA "/nojit"
 /* Jazelle DBX for the interpreter (doc/java.md "Jazelle"): off unless JAVA_JAZELLE_FILE is
    there, and JAVA_NOJAZELLE_FILE turns it off whatever else says on. */
-#define JAVA_JAZELLE_FILE     JAVA_DIR "/jazelle"
-#define JAVA_NOJAZELLE_FILE   JAVA_DIR "/nojazelle"
-#define JAVA_TRACE_FILE       JAVA_DIR "/trace" /* debug builds: its presence switches on the VM's trace */
-#define JAVA_FATAL_FILE       JAVA_DIR "/fatal" /* debug builds: the next run ends in a fatal error of the VM */
-#define JAVA_HANG_FILE        JAVA_DIR "/hang" /* debug builds: the next run takes its stop too late */
+#define JAVA_JAZELLE_FILE     FW89_VAR_JAVA "/jazelle"
+#define JAVA_NOJAZELLE_FILE   FW89_VAR_JAVA "/nojazelle"
+#define JAVA_TRACE_FILE       FW89_VAR_JAVA "/trace" /* debug builds: its presence switches on the VM's trace */
+#define JAVA_FATAL_FILE       FW89_VAR_JAVA "/fatal" /* debug builds: the next run ends in a fatal error of the VM */
+#define JAVA_HANG_FILE        FW89_VAR_JAVA "/hang" /* debug builds: the next run takes its stop too late */
 #define JAVA_PATH_MAX         255 /* bytes of a jar's absolute path (without NUL) */
 #define JAVA_REQ_PATH         "/" /* java_req.path: the path staged with java_run_path_set() */
 

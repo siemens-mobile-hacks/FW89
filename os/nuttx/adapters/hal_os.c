@@ -205,7 +205,7 @@ _Noreturn void hal_panic(const char *fmt, ...) {
 		;
 }
 
-/* Images without /data/logs (fw89_logs.c, D101): S66 and NSH builds. */
+/* Images without the system log (fw89_logs.c, D101, D113): NSH and shell builds. */
 __attribute__((weak)) void platform_log_feed(const char *buf, size_t len) {
 	(void)buf;
 	(void)len;

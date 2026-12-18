@@ -42,7 +42,7 @@ during initial indexing and updates. Reading one message fetches its slots.
 Incoming records preserve the service centre address from the network.
 Locally encoded records carry the address type with no SMSC digits. Incoming timestamps use UTC. SUBMIT
 has no send timestamp. FW89 keeps ordering, time and error information in
-optional checksummed `/data/sms/NN.idx` files matched to the slot contents.
+optional checksummed `/data/fw89var/sms/NN.idx` files matched to the slot contents.
 Losing a hint can lose this extra information. Existing v1 `NN.msg` files
 stay separate and readable, including mark-read and delete. There is no
 automatic migration or resubmission. Stock unsent records show as failed.

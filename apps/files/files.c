@@ -10,9 +10,6 @@
 
 #include "files.h"
 
-/* /data's own folders: the phone's settings, caches and app files, not the user's. */
-static const char *const system_dirs[] = {"apps", "cache", "settings", "telephony", "sms"};
-
 struct files *files_of(fw89_screen *s) {
 	return fw89_app_data(fw89_screen_app(s));
 }
@@ -79,15 +76,6 @@ unsigned files_drives(int out[DRIVE_COUNT]) {
 		if (files_drive_ready(d))
 			out[n++] = d;
 	return n;
-}
-
-bool files_system_dir(const char *dir, const char *name) {
-	if (strcmp(dir, FW89_DIR_DATA))
-		return false;
-	for (size_t i = 0; i < sizeof(system_dirs) / sizeof(system_dirs[0]); i++)
-		if (!strcmp(name, system_dirs[i]))
-			return true;
-	return false;
 }
 
 void files_display_path(char *buf, size_t len, const char *path) {

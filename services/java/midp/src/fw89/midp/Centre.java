@@ -13,7 +13,7 @@ package fw89.midp;
  *  - ON: the canvas is w x h, which getWidth() and getHeight() report, centred.
  *  - OFF: the whole screen from the top left, whatever the suite does.
  *
- * The options come from the suite's file in /data/java/options (the SDK's
+ * The options come from the suite's file in /data/fw89var/java/options (the SDK's
  * fw89_java_options_set, the Java app's options): "centre=auto|on|off" and "size=WxH" lines.
  */
 public final class Centre {
@@ -22,7 +22,8 @@ public final class Centre {
 	public static final int AUTO = 0, ON = 1, OFF = 2;
 	/* The size ON takes when the file names none. */
 	public static final int DEFAULT_W = 132, DEFAULT_H = 176;
-	public static final String OPTIONS_DIR = "/data/java/options/";
+	/* java/java.h's JAVA_OPTIONS_DIR (platform/paths.h, D113); lint checks they agree. */
+	public static final String OPTIONS_DIR = "/data/fw89var/java/options/";
 	/* The screens of the phones the games were written for, as width, height pairs. */
 	static final int[] SIZES = {96, 65, 101, 64, 101, 80, 128, 128, 128, 160, 132, 176, 176, 208,
 	        176, 220};
