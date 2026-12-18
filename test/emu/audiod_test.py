@@ -501,7 +501,9 @@ def el71_underruns(a, flash, failures):
             return
         ph.cmd('fw89 audio stats reset', r'audio: stats -?\d+', 15)
         ph.audio('vol 12')
-        pattern = r'dsp-info: pcm blocks=(\d+) requests=(\d+)[^\r\n]*'
+        # A flat EQ: the MP3 plays through direct output (doc/mp3-dsp.md), whose blocks count as
+        # direct, not blocks.
+        pattern = r'dsp-info: pcm blocks=(\d+) requests=(\d+)[^\r\n]* direct=(\d+)[^\r\n]*'
         before = re.search(pattern, ph.cmd('fw89 dsp-info', pattern + NL, 15) or '')
         if ph.audio('play /data/long.mp3') != 0:
             failures.append('underruns: play failed')
@@ -530,8 +532,8 @@ def el71_underruns(a, flash, failures):
         if not window or int(window[1]) == 0 or int(window[2]) != 0:
             failures.append('underruns: missing DSP MP3 synthesis or a command failed')
         pcm = re.search(pattern, dsp)
-        if not before or not pcm or any(int(pcm[i]) <= int(before[i]) for i in (1, 2)):
-            failures.append('underruns: no DSP PCM activity for MP3 playback')
+        if not before or not pcm or any(int(pcm[i]) <= int(before[i]) for i in (2, 3)):
+            failures.append('underruns: no direct DSP output for MP3 playback')
         if not st or st['state'] != 'stopped':
             failures.append('underruns: the 3-minute MP3 did not play to its end')
         m = re.search(r'underruns=(\d+) underrun_ms=(\d+)', stats)

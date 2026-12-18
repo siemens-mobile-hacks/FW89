@@ -269,7 +269,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			return player_midi_level(s->pl, m->u.value);
 		case AUDIOD_REQ_STATUS:
 			player_status(s->pl, reply);
-			reply->flags = s->pause_on_unplug ? AUDIOD_FLAG_PAUSE_ON_UNPLUG : 0;
+			reply->flags |= s->pause_on_unplug ? AUDIOD_FLAG_PAUSE_ON_UNPLUG : 0;
 			*with_status = true;
 			return 0;
 		case AUDIOD_REQ_FOCUS:
@@ -469,6 +469,7 @@ int audiod_debug_stats(struct audiod_debug *out, bool reset) {
 	out->output_us = st.output_us;
 	out->decoded_frames = st.decoded_frames;
 	out->output_frames = st.output_frames;
+	out->direct_frames = st.direct_frames;
 	out->cache_hits = st.cache.hits;
 	out->cache_misses = st.cache.misses;
 	out->cache_reads = st.cache.reads;

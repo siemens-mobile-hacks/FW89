@@ -52,9 +52,10 @@ firmware build. The API is `include/audiod/decoder.h`.
 **MP3.** Frames are synced by requiring the next header to match (64 KiB search). Gapless like
 FFmpeg: with a LAME/Lavf/Lavc tag the encoder delay plus the decoder's 529 samples and the padding
 are cut, and the header frame itself is never played. A damaged frame decodes as silence of its
-length. Each decoder is fed exactly one frame at a time. The optional [mp3-dsp backend](mp3-dsp.md)
-runs frequency inversion, the 32-point DCT and the polyphase window on the DSP. The ARM
-handles the preceding stages and retains raw subband samples for recovery on a refusal.
+length. Each decoder is fed exactly one frame at a time. The [mp3-dsp backend](mp3-dsp.md),
+automatic where the DSP takes FW89 code (D108), is Helix's bitstream and Huffman decoding on the
+ARM with the rest of the synthesis as one DSP job per granule; a C model of that job takes over
+on the ARM when the DSP can't run it.
 
 **MP4.** `mp4.c` walks at most 4096 atoms, 8 deep, and takes the first `soun` track that has its
 sample tables: `stsd` (`mp4a` with `esds` object type 0x40 or 0x66-0x68; QuickTime v1/v2 sample

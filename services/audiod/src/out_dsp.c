@@ -5,7 +5,8 @@
  * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89var/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
- * Set it to 2 to force DSP decoding for file and video comparisons.
+ * Set it to 2 to force DSP decoding for file and video comparisons, 3 to keep MP3's direct output
+ * off (doc/mp3-dsp.md).
  * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
 #include <stdio.h>
@@ -61,6 +62,31 @@ static int o_write(void *ctx, const int16_t *s, size_t n) {
 static int o_volume(void *ctx, unsigned int step) {
 	(void)ctx;
 	return dsp_midi_running() ? dsp_midi_volume(step) : dsp_pcm_volume(step);
+}
+
+static int o_direct_start(void *ctx, unsigned int channels, uint16_t gain) {
+	(void)ctx;
+	return dsp_pcm_direct_start(channels, gain);
+}
+
+static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie) {
+	(void)ctx;
+	return dsp_pcm_direct_granule(g->job, g->words, g->head, g->frames, cookie);
+}
+
+static int o_direct_end(void *ctx) {
+	(void)ctx;
+	return dsp_pcm_direct_end();
+}
+
+static bool o_direct_ready(void *ctx) {
+	(void)ctx;
+	return dsp_pcm_direct_ready();
+}
+
+static int o_direct_gain(void *ctx, uint16_t gain) {
+	(void)ctx;
+	return dsp_pcm_direct_gain(gain);
 }
 
 static int o_stop(void *ctx) {
@@ -372,11 +398,20 @@ static void register_dsp_decoders(void) {
 			flac = " flac-dsp";
 	}
 #endif
-#ifdef DEC_HAVE_MP3
+#if defined(DEC_HAVE_MP3) && defined(FW89_HELIX)
 	if (enabled && dsp_mp3_available()) {
-		dec_mp3_dsp_init(dsp_mp3_window);
-		if (dec_register(&dec_backend_mp3_dsp) == DEC_OK)
+		dec_mp3_dsp_init(dsp_mp3_granule);
+		if (dec_register(&dec_backend_mp3_dsp) == DEC_OK) {
 			mp3 = " mp3-dsp";
+			/* Direct output (doc/mp3-dsp.md); audio.dsp_decoders = 3 keeps it off. */
+			if (mode != 3) {
+				dsp_ops.direct_start = o_direct_start;
+				dsp_ops.direct_granule = o_direct_granule;
+				dsp_ops.direct_gain = o_direct_gain;
+				dsp_ops.direct_ready = o_direct_ready;
+				dsp_ops.direct_end = o_direct_end;
+			}
+		}
 	}
 #endif
 #ifdef DEC_HAVE_AAC

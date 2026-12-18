@@ -332,14 +332,15 @@ def main():
         data = work / 'data'
         shutil.rmtree(data, ignore_errors=True)
         data.mkdir()
-        (data / 'powerd-test.cfg').write_text('start=charger\n')
-        (data / 'fw89-test.cfg').write_text('trace=1\n')
+        (data / 'fw89var').mkdir()
+        (data / 'fw89var' / 'powerd-test.cfg').write_text('start=charger\n')
+        (data / 'fw89var' / 'fw89-test.cfg').write_text('trace=1\n')
         charge = work / 'flash-charge.bin'
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
              '--base', Path(base).resolve(), '--data-dir', data, '--out', charge])
         runs.append(('charge', charge, check_charge_mode))
         # Keep the simulated charger attached across reset without forcing a boot mode.
-        (data / 'powerd-test.cfg').write_text('charger=charger\nmv=3900\n')
+        (data / 'fw89var' / 'powerd-test.cfg').write_text('charger=charger\nmv=3900\n')
         offline = work / 'flash-offline.bin'
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
              '--base', Path(base).resolve(), '--data-dir', data, '--out', offline])

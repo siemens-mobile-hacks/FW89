@@ -34,11 +34,9 @@ enum {
 	/* FW89's own (dsp/flac/flac.asm) */
 	DSP_CMD_FLAC_FRAME = 53,
 	DSP_CMD_FLAC_RUN = 54,
-	DSP_CMD_MP3_WINDOW = 55,
 	DSP_CMD_AAC_ROTATE = 56,
 	DSP_CMD_FIR = 57,
 	DSP_CMD_AAC_FFT = 58,
-	DSP_CMD_MP3_DCT = 59,
 };
 
 /* Shared word of the PCM buffer, D:D6DB, and the flag that hands a block over. */
@@ -88,8 +86,8 @@ void dsp_staging_leave(void);
 int dsp_flac_init(void);
 void dsp_flac_load(void);
 
-/* Shared by the FLAC decoder and MP3 window. Both use INT_TOMCU2 and the
- * same XRAM. Boot and wake invalidate MP3's cached code and coefficients. */
+/* Shared by FW89's DSP codecs: all use INT_TOMCU2 and the same XRAM. Boot and wake invalidate
+ * MP3's worker, tables and state. */
 extern hal_mutex_t dsp_codec_lock;
 extern hal_sem_t dsp_codec_done;
 int dsp_write_prog(uint16_t address, const uint16_t *data, size_t n);
@@ -100,6 +98,21 @@ enum dsp_overlay { DSP_OVERLAY_NONE, DSP_OVERLAY_FLAC, DSP_OVERLAY_MP3, DSP_OVER
 bool dsp_overlay_resident(enum dsp_overlay id);
 void dsp_overlay_replace(enum dsp_overlay id);
 void dsp_mp3_invalidate(bool reset);
+/* Direct output (pcm.c, doc/mp3-dsp.md): the worker appends job PCM words [from, from + count)
+ * to its FIFO (count zeros for a NULL job) and answers block requests from it with INT_TOMCU3. */
+#define DSP_DIRECT_IRQ_LINE 3u
+/* Whether a direct output job can run now: no traffic channel holds the XRAM and no packet
+ * channel the staging words. */
+bool dsp_mp3_direct_ready(void);
+/* The packet channel holds the staging words (dsp_staging_claim()). */
+bool dsp_staging_claimed(void);
+int dsp_mp3_direct_begin(unsigned channels, uint16_t gain);
+/* A command, so the DSP's idle loop runs the worker. */
+int dsp_mp3_direct_poke(void);
+int dsp_mp3_direct_job(uint16_t *job, size_t words, unsigned from, unsigned count,
+        unsigned *cookie);
+/* FLAC's XRAM holds part of the FIFO: its jobs wait for the ARM meanwhile. */
+bool dsp_pcm_direct_active(void);
 void dsp_aac_reset(void);
 void dsp_fir_reset(void);
 /* The IRQ handler tries another command, posting the completion semaphore

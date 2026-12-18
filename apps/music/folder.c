@@ -4,9 +4,10 @@
  * next audio file of its folder at its end, in Files' order (by name, fw89_collate), with the
  * repeat and shuffle modes of the library's queue. Nothing is kept per file: each step reads the
  * folder once (at most MUSIC_FOLDER_MAX audio files), finding the files before and after the one
- * playing, its place and the count, and for a shuffle a file not played yet in this round. The
- * first read, as the file opens, runs on a thread, so Now playing shows at once (doc/ui/README.md,
- * "Opening a song").
+ * playing, its place and the count, and for a shuffle a file not played yet in this round. Every
+ * read runs on a thread: the first, as the file opens, so Now playing shows at once
+ * (doc/ui/README.md, "Opening a song"), and each step's, so a large folder or a run of files that
+ * can't be opened never holds the UI thread; it opens the chosen file when the read is done.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -17,14 +18,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+#include <fw89/fs.h>
 
 #include "music.h"
 
 #define NONE       UINT32_MAX
 #define WALK_STACK 16384
 #define POLL_MS    40
-#define WAIT_US    5000
 
 struct walk {
 	uint32_t n;    /* audio files */
@@ -121,25 +124,127 @@ static int walk(struct music_folder *f, struct walk *w, uint32_t at_ix) {
 	return 0;
 }
 
-/* --- The first read, off the UI thread ------------------------------------------------------ */
+
+/* --- Reads off the UI thread ---------------------------------------------------------------- */
+
+#define FIRST_READ (-1)
 
 /* Shared by the app and the thread; the last of the two to let go frees it. */
 struct music_walk_job {
 	atomic_int refs;
 	atomic_bool done;
+	int how;        /* enum music_step, or FIRST_READ */
+	uint8_t repeat; /* the app's repeat mode as the step began */
 	int err;
-	struct music_folder f; /* a copy: the app may close meanwhile */
+	struct music_folder f; /* a copy, which a step's choice updates: the app may close meanwhile */
 	struct walk w;
+	/* A step's choice: to at pos, or back to the start of the file playing. */
+	bool seek;
+	uint32_t pos;
+	char to[MUSIC_NAME_MAX + 1];
 };
+
+#ifdef FW89_DEBUG
+/* Test hook of debug builds (test/emu/player_test.py): while this file exists, a read waits, so a
+   test can act while a step is under way; a read that waited says when it is done. */
+#define HOLD_FILE FW89_DIR_APPS "/music.hold"
+
+static bool test_hold(void) {
+	struct stat st;
+	bool held = false;
+	while (stat(HOLD_FILE, &st) == 0) {
+		held = true;
+		usleep(50 * 1000);
+	}
+	return held;
+}
+
+static void test_held_done(int how, int err) {
+	printf("music: held read %d done %d\n", how, err);
+}
+#else
+static bool test_hold(void) {
+	return false;
+}
+
+static void test_held_done(int how, int err) {
+	(void)how;
+	(void)err;
+}
+#endif
 
 static void job_put(struct music_walk_job *j) {
 	if (atomic_fetch_sub(&j->refs, 1) == 1)
 		free(j);
 }
 
+/* A step's choice, from one read (two when a shuffle's round ends): 0 with to or seek set,
+   -ERANGE when there is no file that way, or the read's error. */
+static int choose(struct music_walk_job *j) {
+	struct music_folder *f = &j->f;
+	struct walk *w = &j->w;
+	uint32_t back =
+	        j->how == MUSIC_STEP_PREV && f->shuffled && f->n_back ? f->back[f->n_back - 1] : NONE;
+	int err = walk(f, w, back);
+	if (err)
+		return err;
+	f->len = w->n;
+	const char *to = NULL;
+	if (j->how == MUSIC_STEP_PREV && f->shuffled) {
+		if (back == NONE || !w->at[0])
+			return -ERANGE;
+		/* The file left goes back among those to come. */
+		f->n_back--;
+		set_played(f, w->ix, false);
+		f->n_played = f->n_played ? f->n_played - 1 : 0;
+		to = w->at;
+		j->pos = f->n_played;
+	} else if (j->how == MUSIC_STEP_PREV) {
+		to = w->prev[0] ? w->prev : j->repeat == FW89_REPEAT_ALL ? w->last : NULL;
+		j->pos = w->prev[0] ? w->rank - 1 : w->n - 1;
+		if (!to) {
+			j->seek = true;
+			return 0;
+		}
+	} else if (f->shuffled) {
+		bool round = false;
+		if (!w->pick[0] && j->repeat == FW89_REPEAT_ALL && w->n > 1) {
+			/* The round is over: a new one, the current file played already. */
+			memset(f->played, 0, sizeof(f->played));
+			f->n_played = f->n_back = 0;
+			set_played(f, w->ix, true);
+			if ((err = walk(f, w, NONE)) != 0)
+				return err;
+			set_played(f, w->ix, false);
+			round = true;
+		}
+		if (!w->pick[0])
+			return -ERANGE;
+		set_played(f, w->ix, true);
+		set_played(f, w->pick_ix, true);
+		if (f->n_back == sizeof(f->back) / sizeof(f->back[0]))
+			memmove(f->back, f->back + 1, sizeof(f->back) - sizeof(f->back[0]));
+		else
+			f->n_back++;
+		f->back[f->n_back - 1] = (uint16_t)(w->ix == NONE ? 0 : w->ix);
+		to = w->pick;
+		j->pos = f->n_played = round ? 0 : f->n_played + 1;
+	} else {
+		to = w->next[0] ? w->next : j->repeat == FW89_REPEAT_ALL ? w->first : NULL;
+		j->pos = w->next[0] ? w->rank + (w->ix != NONE) : 0;
+		if (!to)
+			return -ERANGE;
+	}
+	keep(j->to, to);
+	return 0;
+}
+
 static void *job_run(void *arg) {
 	struct music_walk_job *j = arg;
-	j->err = walk(&j->f, &j->w, NONE);
+	bool held = test_hold();
+	j->err = j->how == FIRST_READ ? walk(&j->f, &j->w, NONE) : choose(j);
+	if (held)
+		test_held_done(j->how, j->err);
 	atomic_store(&j->done, true);
 	job_put(j);
 	return NULL;
@@ -166,82 +271,34 @@ static int job_thread(struct music_walk_job *j) {
 	return r;
 }
 
-static void job_apply(struct music *m) {
-	struct music_walk_job *j = m->folder_job;
-	struct music_folder *f = &m->folder;
-	m->folder_job = NULL;
+static void poll_stop(struct music *m) {
 	if (m->folder_poll)
 		fw89_timer_stop(m->folder_poll);
 	m->folder_poll = NULL;
-	if (!j->err && j->w.ix != NONE) {
-		f->rng = j->f.rng;
-		f->len = j->w.n;
-		f->pos = f->shuffled ? 0 : j->w.rank;
-		f->on = true;
-	}
-	job_put(j);
 }
 
-static void job_poll(void *ctx) {
-	struct music *m = ctx;
-	if (!m->folder_job || !atomic_load(&m->folder_job->done))
-		return;
-	job_apply(m);
-	music_folder_ready(m);
-}
+static void job_poll(void *ctx);
 
-static void job_wait(struct music *m) {
-	if (!m->folder_job)
-		return;
-	while (!atomic_load(&m->folder_job->done))
-		usleep(WAIT_US);
-	job_apply(m);
-}
-
-bool music_folder_pending(const struct music *m) {
-	return m->folder_job != NULL;
-}
-
-void music_folder_stop(struct music *m, bool closing) {
-	if (!m->folder_job)
-		return;
-	if (!closing && m->folder_poll)
-		fw89_timer_stop(m->folder_poll);
-	m->folder_poll = NULL;
-	job_put(m->folder_job);
-	m->folder_job = NULL;
-}
-
-bool music_folder_start(struct music *m, const char *path) {
-	struct music_folder *f = &m->folder;
-	const char *slash = strrchr(path, '/');
-	music_folder_stop(m, false);
-	memset(f->played, 0, sizeof(f->played));
-	f->on = false;
-	f->n_played = f->n_back = 0;
-	f->shuffled = m->now.shuffle;
-	if (!slash || (size_t)(slash - path) >= sizeof(f->dir) || strlen(slash + 1) > MUSIC_NAME_MAX)
-		return false;
-	snprintf(f->dir, sizeof(f->dir), "%.*s", (int)(slash - path), path);
-	if (!f->dir[0])
-		strcpy(f->dir, "/");
-	keep(f->name, slash + 1);
+/* A read of m->folder as it is now, on a thread; the poll timer takes its result. */
+static int job_begin(struct music *m, int how) {
 	struct music_walk_job *j = calloc(1, sizeof(*j));
 	if (!j)
-		return false;
+		return -ENOMEM;
 	atomic_init(&j->refs, 2);
 	atomic_init(&j->done, false);
-	j->f = *f;
-	m->folder_poll = fw89_timer_start(m->app, POLL_MS, true, job_poll, m);
-	if (!m->folder_poll || job_thread(j) != 0) {
-		if (m->folder_poll)
-			fw89_timer_stop(m->folder_poll);
-		m->folder_poll = NULL;
+	j->how = how;
+	j->repeat = m->now.repeat;
+	j->f = m->folder;
+	if (!m->folder_poll)
+		m->folder_poll = fw89_timer_start(m->app, POLL_MS, true, job_poll, m);
+	int r = m->folder_poll ? job_thread(j) : ENOMEM;
+	if (r != 0) {
+		poll_stop(m);
 		free(j);
-		return false;
+		return -r;
 	}
 	m->folder_job = j;
-	return true;
+	return 0;
 }
 
 /* Plays name of the folder; 0, or the error of fw89_audio_open. */
@@ -264,9 +321,103 @@ static int play(struct music *m, const char *name) {
 	return 0;
 }
 
+static void first_read_done(struct music *m, struct music_walk_job *j) {
+	struct music_folder *f = &m->folder;
+	poll_stop(m);
+	if (!j->err && j->w.ix != NONE) {
+		f->rng = j->f.rng;
+		f->len = j->w.n;
+		f->pos = f->shuffled ? 0 : j->w.rank;
+		f->on = true;
+	}
+	job_put(j);
+	music_folder_ready(m);
+	if (m->folder_queued) {
+		m->folder_queued = false;
+		if (music_folder_step(m, m->folder_queued_how) != -EINPROGRESS)
+			music_folder_shown(m);
+	}
+}
+
+/* A step's choice, on the UI thread: one open per poll. A file that can't be opened is passed
+   over, as the library's queue does, by another read from it; each file once at most. */
+static void step_done(struct music *m, struct music_walk_job *j) {
+	struct music_folder *f = &m->folder;
+	int err = j->err;
+	*f = j->f;
+	if (!err && j->seek) {
+		err = fw89_audio_seek(0);
+	} else if (!err) {
+		err = play(m, j->to);
+		if (!err) {
+			f->pos = j->pos;
+		} else {
+			keep(f->name, j->to);
+			if (++m->folder_tries <= f->len && job_begin(m, j->how) == 0) {
+				job_put(j);
+				return;
+			}
+		}
+	}
+	job_put(j);
+	poll_stop(m);
+	music_folder_shown(m);
+}
+
+static void job_poll(void *ctx) {
+	struct music *m = ctx;
+	struct music_walk_job *j = m->folder_job;
+	if (!j || !atomic_load(&j->done))
+		return;
+	m->folder_job = NULL;
+	if (j->how == FIRST_READ)
+		first_read_done(m, j);
+	else
+		step_done(m, j);
+}
+
+bool music_folder_pending(const struct music *m) {
+	return m->folder_job != NULL;
+}
+
+void music_folder_stop(struct music *m, bool closing) {
+	m->folder_queued = false;
+	if (!m->folder_job)
+		return;
+	if (!closing)
+		poll_stop(m);
+	m->folder_poll = NULL;
+	job_put(m->folder_job);
+	m->folder_job = NULL;
+}
+
+bool music_folder_start(struct music *m, const char *path) {
+	struct music_folder *f = &m->folder;
+	const char *slash = strrchr(path, '/');
+	music_folder_stop(m, false);
+	memset(f->played, 0, sizeof(f->played));
+	f->on = false;
+	f->n_played = f->n_back = 0;
+	f->shuffled = m->now.shuffle;
+	if (!slash || (size_t)(slash - path) >= sizeof(f->dir) || strlen(slash + 1) > MUSIC_NAME_MAX)
+		return false;
+	snprintf(f->dir, sizeof(f->dir), "%.*s", (int)(slash - path), path);
+	if (!f->dir[0])
+		strcpy(f->dir, "/");
+	keep(f->name, slash + 1);
+	return job_begin(m, FIRST_READ) == 0;
+}
+
 int music_folder_step(struct music *m, enum music_step how) {
 	struct music_folder *f = &m->folder;
-	job_wait(m);
+	if (m->folder_job) {
+		/* Another step under way plays a file already: an end met meanwhile is the old one's. */
+		if (m->folder_job->how != FIRST_READ)
+			return -EBUSY;
+		m->folder_queued = true;
+		m->folder_queued_how = (uint8_t)how;
+		return -EINPROGRESS;
+	}
 	if (!f->on)
 		return -ENOENT;
 	if (how == MUSIC_STEP_END && m->now.repeat == FW89_REPEAT_ONE)
@@ -278,76 +429,7 @@ int music_folder_step(struct music *m, enum music_step how) {
 		f->n_played = f->n_back = 0;
 		f->shuffled = m->now.shuffle;
 	}
-	struct walk *w = malloc(sizeof(*w));
-	if (!w)
-		return -ENOMEM;
-	int err = -ERANGE;
-	/* A file that can't be opened is passed over, as the library's queue does. */
-	for (uint32_t tries = 0; tries <= f->len; tries++) {
-		uint32_t back =
-		        how == MUSIC_STEP_PREV && f->shuffled && f->n_back ? f->back[f->n_back - 1] : NONE;
-		if ((err = walk(f, w, back)) != 0)
-			break;
-		f->len = w->n;
-		const char *to = NULL;
-		uint32_t pos = 0;
-		err = -ERANGE;
-		if (how == MUSIC_STEP_PREV && f->shuffled) {
-			if (back == NONE || !w->at[0])
-				break;
-			/* The file left goes back among those to come. */
-			f->n_back--;
-			set_played(f, w->ix, false);
-			f->n_played = f->n_played ? f->n_played - 1 : 0;
-			to = w->at;
-			pos = f->n_played;
-		} else if (how == MUSIC_STEP_PREV) {
-			to = w->prev[0] ? w->prev : m->now.repeat == FW89_REPEAT_ALL ? w->last : NULL;
-			pos = w->prev[0] ? w->rank - 1 : w->n - 1;
-			if (!to) {
-				err = fw89_audio_seek(0);
-				break;
-			}
-		} else if (f->shuffled) {
-			bool round = false;
-			if (!w->pick[0] && m->now.repeat == FW89_REPEAT_ALL && w->n > 1) {
-				/* The round is over: a new one, the current file played already. */
-				memset(f->played, 0, sizeof(f->played));
-				f->n_played = f->n_back = 0;
-				set_played(f, w->ix, true);
-				if ((err = walk(f, w, NONE)) != 0)
-					break;
-				set_played(f, w->ix, false);
-				err = -ERANGE;
-				round = true;
-			}
-			if (!w->pick[0])
-				break;
-			set_played(f, w->ix, true);
-			set_played(f, w->pick_ix, true);
-			if (f->n_back == sizeof(f->back) / sizeof(f->back[0]))
-				memmove(f->back, f->back + 1, sizeof(f->back) - sizeof(f->back[0]));
-			else
-				f->n_back++;
-			f->back[f->n_back - 1] = (uint16_t)(w->ix == NONE ? 0 : w->ix);
-			to = w->pick;
-			pos = f->n_played = round ? 0 : f->n_played + 1;
-		} else {
-			to = w->next[0] ? w->next : m->now.repeat == FW89_REPEAT_ALL ? w->first : NULL;
-			pos = w->next[0] ? w->rank + (w->ix != NONE) : 0;
-			if (!to)
-				break;
-		}
-		char name[MUSIC_NAME_MAX + 1];
-		keep(name, to);
-		err = play(m, name);
-		if (err == 0) {
-			f->pos = pos;
-			break;
-		}
-		/* Past the file that failed, in the same direction. */
-		keep(f->name, name);
-	}
-	free(w);
-	return err;
+	m->folder_tries = 0;
+	int err = job_begin(m, how);
+	return err ? err : -EINPROGRESS;
 }

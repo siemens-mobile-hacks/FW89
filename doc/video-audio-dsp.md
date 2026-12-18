@@ -23,10 +23,10 @@ six phases when the phase starts at zero. For example, 8 and 16 kHz go to
 A fractional conversion uses the original filter. A 44.1 or 48 kHz source
 at its native rate already bypasses resampling.
 
-For compressed feeds audiod chooses the ARM AAC and MP3 decoders because
-their partial transforms add more ARM work for transfers and interrupts
-than they save in arithmetic. Normal files still use their registered
-[DSP MP3](mp3-dsp.md) and [DSP AAC](aac-dsp.md) decoders.
+For compressed feeds audiod chooses the ARM AAC decoders because their
+partial transforms add more ARM work for transfers and interrupts than
+they save in arithmetic; [DSP AAC](aac-dsp.md) is chosen only by name.
+MP3 uses [mp3-dsp](mp3-dsp.md), files and feeds alike (D108).
 A debug image reads `audio.dsp_decoders` in `/data/fw89var/fw89-test.cfg` and
 then `/card/fw89-test.cfg`. Reboot after changing the value.
 
@@ -275,7 +275,8 @@ snapshots immediately before opening the decoder and after the decode loop,
 excluding console output. Subtract the change in summed idle wait across
 clock levels from elapsed time. The table gives whole-phone busy time,
 averaged over three warm DSP runs and two ARM controls, in a build with
-only these snapshots. Extended AAC FFTs are specific to offline mode.
+only these snapshots. Extended AAC FFTs are specific to offline mode. The
+MP3 row is the command design before D108.
 
 | ARM / DSP backend | ARM busy (ms) | Forced busy (ms) | Forced elapsed (ms) | Thread submissions / IRQ chains |
 |---|---:|---:|---:|---:|

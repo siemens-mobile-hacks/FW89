@@ -16,8 +16,10 @@
 
 #include "fop.h"
 
-#define CHUNK      (16 * 1024)
-#define STACK_SIZE (16 * 1024)
+#define CHUNK (16 * 1024)
+#ifndef FOP_STACK_SIZE
+#define FOP_STACK_SIZE (16 * 1024)
+#endif
 #define UNIQUE_MAX 999
 
 struct fop {
@@ -112,7 +114,7 @@ static void note_name(struct fop_scan *out, const char *name) {
 	}
 }
 
-static int scan_at(char *path, size_t n, struct fop_scan *out) {
+static int scan_at(char *path, size_t n, unsigned depth, struct fop_scan *out) {
 	struct stat st;
 	if (stat(path, &st) != 0)
 		return -errno;
@@ -122,6 +124,8 @@ static int scan_at(char *path, size_t n, struct fop_scan *out) {
 		out->bytes += (uint64_t)st.st_size;
 		return 0;
 	}
+	if (depth > FOP_DEPTH_MAX)
+		return -ELOOP;
 	out->dirs++;
 	unsigned count;
 	int err;
@@ -131,7 +135,7 @@ static int scan_at(char *path, size_t n, struct fop_scan *out) {
 		if (!push(path, &m, v[i]))
 			err = -ENAMETOOLONG;
 		else
-			err = scan_at(path, m, out);
+			err = scan_at(path, m, depth + 1, out);
 		path[n] = '\0';
 	}
 	free_names(v, count);
@@ -143,7 +147,7 @@ int fop_scan(const char *path, struct fop_scan *out) {
 	memset(out, 0, sizeof(*out));
 	if (snprintf(p, sizeof(p), "%s", path) >= (int)sizeof(p))
 		return -ENAMETOOLONG;
-	return scan_at(p, strlen(p), out);
+	return scan_at(p, strlen(p), 0, out);
 }
 
 uint64_t fop_need(const struct fop_scan *scan, uint64_t bsize, unsigned dir_blocks) {
@@ -172,7 +176,7 @@ int fop_unique(const char *dir, const char *name, bool is_dir, char *out, size_t
 	return -EEXIST;
 }
 
-static int remove_at(char *path, size_t n, fop *op) {
+static int remove_at(char *path, size_t n, unsigned depth, fop *op) {
 	struct stat st;
 	if (op && atomic_load(&op->cancel))
 		return -ECANCELED;
@@ -193,6 +197,8 @@ static int remove_at(char *path, size_t n, fop *op) {
 		}
 		return err;
 	}
+	if (depth > FOP_DEPTH_MAX)
+		return -ELOOP;
 	unsigned count;
 	int err;
 	char **v = names_of(path, &count, &err);
@@ -201,7 +207,7 @@ static int remove_at(char *path, size_t n, fop *op) {
 		if (!push(path, &m, v[i]))
 			err = -ENAMETOOLONG;
 		else
-			err = remove_at(path, m, op);
+			err = remove_at(path, m, depth + 1, op);
 		path[n] = '\0';
 	}
 	free_names(v, count);
@@ -216,7 +222,7 @@ int fop_remove_tree(const char *path) {
 	char p[FOP_PATH_MAX];
 	if (snprintf(p, sizeof(p), "%s", path) >= (int)sizeof(p))
 		return -ENAMETOOLONG;
-	return remove_at(p, strlen(p), NULL);
+	return remove_at(p, strlen(p), 0, NULL);
 }
 
 /* --- The thread ----------------------------------------------------------------------------- */
@@ -307,12 +313,14 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 	return err;
 }
 
-static int copy_at(fop *op, char *from, size_t nf, char *to, size_t nt) {
+static int copy_at(fop *op, char *from, size_t nf, char *to, size_t nt, unsigned depth) {
 	struct stat st;
 	if (stat(from, &st) != 0)
 		return -errno;
 	if (!S_ISDIR(st.st_mode))
 		return copy_file(op, from, to, &st);
+	if (depth > FOP_DEPTH_MAX)
+		return -ELOOP;
 	if (mkdir(to, 0755) != 0)
 		return -errno;
 	op->created = true;
@@ -326,7 +334,7 @@ static int copy_at(fop *op, char *from, size_t nf, char *to, size_t nt) {
 		else if (!push(from, &mf, v[i]) || !push(to, &mt, v[i]))
 			err = -ENAMETOOLONG;
 		else
-			err = copy_at(op, from, mf, to, mt);
+			err = copy_at(op, from, mf, to, mt, depth + 1);
 		from[nf] = '\0';
 		to[nt] = '\0';
 	}
@@ -351,13 +359,13 @@ static int copy_or_move(fop *op) {
 	}
 	strcpy(from, op->src);
 	strcpy(to, op->dst);
-	int err = copy_at(op, from, strlen(from), to, strlen(to));
+	int err = copy_at(op, from, strlen(from), to, strlen(to), 0);
 	if (!err && atomic_load(&op->cancel))
 		err = -ECANCELED;
 	if (err && op->created)
 		fop_remove_tree(op->dst);
 	if (!err && op->kind == FOP_MOVE)
-		return remove_at(from, strlen(from), op);
+		return remove_at(from, strlen(from), 0, op);
 	return err;
 }
 
@@ -367,7 +375,7 @@ static void *run(void *arg) {
 	if (op->kind == FOP_DELETE) {
 		char p[FOP_PATH_MAX];
 		strcpy(p, op->src);
-		err = remove_at(p, strlen(p), op);
+		err = remove_at(p, strlen(p), 0, op);
 	} else {
 		err = copy_or_move(op);
 	}
@@ -402,7 +410,7 @@ fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan
 	pthread_mutex_init(&op->lock, NULL);
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, STACK_SIZE);
+	pthread_attr_setstacksize(&attr, FOP_STACK_SIZE);
 	if (prio > 0) {
 		struct sched_param sp = {.sched_priority = prio};
 		pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);

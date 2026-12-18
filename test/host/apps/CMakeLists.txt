@@ -9,13 +9,32 @@ set(APPS_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-om
 add_executable(test_fop test_fop.c "${FW89_ROOT}/apps/files/fop.c")
 set_target_properties(test_fop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_fop PRIVATE "${FW89_ROOT}/apps/files")
-target_compile_definitions(test_fop PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+# ASan's frames are several times the ARM ones: a FOP_DEPTH_MAX deep copy needs more than 16 KiB.
+target_compile_definitions(test_fop PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+	FOP_STACK_SIZE=262144)
 target_compile_options(test_fop PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${APPS_SANITIZE})
 target_link_options(test_fop PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink,--wrap=lstat,--wrap=read)
 target_link_libraries(test_fop PRIVATE Threads::Threads)
 add_test(NAME apps.test_fop COMMAND test_fop "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(apps.test_fop PROPERTIES ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
+# The Music app's folder queue (apps/music/folder.c): its reads on a thread, the steps that
+# follow, and stopping or closing the app while one is under way.
+add_executable(test_music_folder test_music_folder.c "${FW89_ROOT}/apps/music/folder.c")
+set_target_properties(test_music_folder PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_music_folder PRIVATE "${FW89_ROOT}/apps/music"
+	"${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_music_folder PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_music_folder PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${APPS_SANITIZE})
+target_link_options(test_music_folder PRIVATE ${APPS_SANITIZE}
+	-Wl,--wrap=opendir,--wrap=pthread_create)
+target_link_libraries(test_music_folder PRIVATE Threads::Threads)
+add_test(NAME apps.test_music_folder COMMAND test_music_folder
+	"${CMAKE_CURRENT_BINARY_DIR}/work-music-folder")
+set_tests_properties(apps.test_music_folder PROPERTIES TIMEOUT 60 ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
 # The viewer's logic (apps/viewer/tv.c): text detection, decoding, wrapping and hex rows.
@@ -30,11 +49,16 @@ add_test(NAME apps.test_tv COMMAND test_tv "${CMAKE_CURRENT_BINARY_DIR}/work-tv"
 set_tests_properties(apps.test_tv PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+# The Documents app's readers, and its PDF job (apps/documents/pdfjob.c): "--drop" holds the
+# job's open (fopen) to drop it meanwhile, and joins its thread (pthread_create).
 add_executable(test_documents documents.c "${FW89_ROOT}/apps/documents/pdf.c"
+	"${FW89_ROOT}/apps/documents/pdfjob.c"
 	"${FW89_ROOT}/sdk/src/archive.c" "${FW89_ROOT}/sdk/src/inflate.c")
 target_include_directories(test_documents PRIVATE "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_documents PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
-target_link_options(test_documents PRIVATE ${APPS_SANITIZE})
+target_link_options(test_documents PRIVATE ${APPS_SANITIZE}
+	-Wl,--wrap=fopen,--wrap=pdf_text,--wrap=pthread_create)
 target_link_libraries(test_documents PRIVATE fw89_archive fw89_lodepng fw89_mediad)
 add_test(NAME apps.documents COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/documents.py"
 	$<TARGET_FILE:test_documents>)
+set_tests_properties(apps.documents PROPERTIES TIMEOUT 120)
