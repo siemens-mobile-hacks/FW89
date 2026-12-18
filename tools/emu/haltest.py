@@ -39,7 +39,6 @@ ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 SUITES = ROOT / 'test/hal/suites'
-GSM_SUITES = ROOT / 'third_party/siegsm/test/hal/suites'
 SELFTEST = ROOT / 'test/hal/selftest'
 TAP_RESULT_AWK = ROOT / 'third_party/bsp/unit/tap-result.awk'
 
@@ -150,14 +149,14 @@ def wadog_intervals(trace):
 def suite_file(name):
     if name.endswith('.c'):
         return Path(name).resolve()
-    for d in (SUITES, GSM_SUITES, SELFTEST):
+    for d in (SUITES, SELFTEST):
         if (d / f'{name}.c').exists():
             return d / f'{name}.c'
     raise SystemExit(f'haltest: no suite {name!r} in {SUITES} or {SELFTEST}')
 
 
 def default_suites():
-    names = sorted(p.stem for d in (SUITES, GSM_SUITES) for p in d.glob('*.c'))
+    names = sorted(p.stem for p in SUITES.glob('*.c'))
     return ['boot'] + [n for n in names if n != 'boot'] if 'boot' in names else names
 
 

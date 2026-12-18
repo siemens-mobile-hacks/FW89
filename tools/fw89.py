@@ -306,7 +306,6 @@ def check_export_symlinks(tree):
 def nuttx_sources(gen):
     return {
         'hal': ROOT / 'hal', 'platform': ROOT / 'platform',
-        'siegsm/hal': ROOT / 'third_party/siegsm/hal',
         'siegsm/platform': ROOT / 'third_party/siegsm/platform',
         'siegsm/include': ROOT / 'third_party/siegsm/include',
         'siesexit/src': ROOT / 'third_party/siesexit/src',
