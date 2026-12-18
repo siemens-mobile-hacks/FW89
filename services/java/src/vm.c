@@ -42,6 +42,7 @@
 
 #include "java/java.h"
 #include "java_internal.h"
+#include "inflate.h"
 #include "vm_heap.h"
 
 uint32_t vm_last_ms;
@@ -93,6 +94,13 @@ size_t java_midp_heap_bytes(void) {
 }
 
 #define NATIVE_SAMPLE_MS 250
+static size_t native_low; /* the run's least free native memory seen */
+
+void java_native_sample(void) {
+	struct mallinfo mi = mallinfo();
+	if ((size_t)mi.fordblks < native_low)
+		native_low = mi.fordblks;
+}
 
 /* Starts the VM and runs it to its end (on the thread of the run). */
 static int run(const jchar *classpath, const char *main, bool midlet, char *argv[]) {
@@ -122,7 +130,7 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 	/* The heap chosen and the native memory left beside it (doc/java.md "MIDlet heap on the
 	   S66"), then its lowest while the run goes on, sampled every NATIVE_SAMPLE_MS. */
 	struct mallinfo mi = mallinfo();
-	size_t native_low = mi.fordblks;
+	native_low = mi.fordblks;
 	struct timespec sampled;
 	clock_gettime(CLOCK_MONOTONIC, &sampled);
 	if (midlet)
@@ -134,9 +142,7 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 		if ((now.tv_sec - sampled.tv_sec) * 1000 + (now.tv_nsec - sampled.tv_nsec) / 1000000 >=
 		        NATIVE_SAMPLE_MS) {
 			sampled = now;
-			mi = mallinfo();
-			if ((size_t)mi.fordblks < native_low)
-				native_low = mi.fordblks;
+			java_native_sample();
 		}
 		/* JE again: the tick cleared it (javacall.c) to bring a Java thread out of Jazelle. */
 		if (jvm_fw89_jazelle)

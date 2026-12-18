@@ -204,9 +204,37 @@ static int stack_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
+/* heap [leave KIB | release]: the heap's use; leave holds native memory, the largest free block
+   first, until about KIB are free (checking that what runs out fails gracefully); release
+   frees it. */
+#define HOLD_BLOCK 4096u
+static void **held;
+static size_t held_n;
+
 static int heap_cmd(int argc, char *argv[]) {
-	(void)argc;
-	(void)argv;
+	if (argc == 3 && strcmp(argv[1], "leave") == 0) {
+		size_t want = (size_t)strtoul(argv[2], NULL, 10) * 1024u;
+		for (;;) {
+			struct mallinfo m = mallinfo();
+			if ((size_t)m.fordblks <= want + HOLD_BLOCK)
+				break;
+			void **grown = realloc(held, (held_n + 1) * sizeof(*held));
+			if (!grown)
+				break;
+			held = grown;
+			size_t take = (size_t)m.mxordblk > want + HOLD_BLOCK ? (size_t)m.mxordblk - want : HOLD_BLOCK;
+			if (take > (size_t)m.fordblks - want)
+				take = HOLD_BLOCK;
+			if ((held[held_n] = malloc(take)) == NULL && (held[held_n] = malloc(HOLD_BLOCK)) == NULL)
+				break;
+			held_n++;
+		}
+	} else if (argc == 2 && strcmp(argv[1], "release") == 0) {
+		while (held_n)
+			free(held[--held_n]);
+		free(held);
+		held = NULL;
+	}
 	struct mallinfo mi = mallinfo();
 	printf("fw89: heap used=%lu free=%lu largest=%lu\n", (unsigned long)mi.uordblks,
 	        (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);

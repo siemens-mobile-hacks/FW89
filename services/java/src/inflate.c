@@ -13,6 +13,8 @@ uint8_t *java_inflate(const uint8_t *src, size_t len, size_t need, enum java_com
 	if (!d)
 		return NULL;
 	uint8_t *raw = malloc(need);
+	if (raw && java_native_sample)
+		java_native_sample();
 	if (raw) {
 		size_t written = need;
 		unsigned flags = TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;

@@ -32,6 +32,7 @@
 #include "tags/tags.h"
 
 #include "java/java.h"
+#include "inflate.h"
 #include "java_internal.h"
 #include "keyscan.h"
 #include "jpeg.h"
@@ -771,8 +772,10 @@ jint Java_fw89_midp_Native_midiPlay(void) {
 	/* audiod copies the bytes before it replies; a call that times out leaves this copy to it. */
 	if (!err && !owned) {
 		copy = malloc(n);
-		if (copy)
+		if (copy) {
 			memcpy(copy, data, n);
+			java_native_sample();
+		}
 		else
 			err = -ENOMEM;
 		owned = copy;
