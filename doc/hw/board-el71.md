@@ -10,7 +10,7 @@ and memory. The last section checks every pin in FW89's generated board data
 Most of it agrees with the bsp. The differences that matter:
 - The **card detect works the other way round** from the emulator: high with a card, and only
   while the card is powered (facts 20–22).
-- The bsp's **slider switch names are swapped** against the schematic (fact 13).
+- The bsp's **slider switch names were swapped** against the schematic until bsp 8bf8f314 (fact 13).
 - The keys at matrix [1,6] and [2,6] have **different names** in the schematic (fact 6).
 - The display and keypad **backlights need the PMIC's boost converter** (VBOOST), which is enabled
   by a PMIC output and can be cut by `LED_FL_OFF` (facts 48–50).
@@ -59,7 +59,7 @@ the drawing.
 | 10 | The slider board has one hall switch, S3251 (SH248CSP). Its output drives `OPEN_CLOSE_SW1` through R3254 10R, with R3252 100K pull-up to 2.65V; supply through R3253 33R from 2.65V. | el71 | p32/sheet28 "OPEN_CLOSE_DETECTION" (slider board) | schematic |
 | 11 | `OPEN_CLOSE_SW1` reaches the SGOLD2 at DIF_HD (ball B4, GPIO 99), through slider connector X2200 pin 21 / X2201 pin 38. | el71 | p6/sheet10; p31; p14/sheet22 | schematic |
 | 12 | `OPEN_CLOSE_SW2` is on MMCI_DAT1 (ball D12, GPIO 39) and on X2201 pin 19, but the slider board's X2200 doesn't carry it. Its source (a second sensor on the slider flex, or nothing) is not drawn. No pull-up is drawn on the main board. | el71 | p6/sheet10; p14/sheet22; p31 | schematic |
-| 13 | **Discrepancy:** the bsp aliases MMCI_DAT1 = OPEN_CLOSE_SW1 and DIF_HD = OPEN_CLOSE_SW2 (`siemens-el71.toml:228-229`), the reverse of facts 11–12. Its fixed input `OPEN_CLOSE_SW2 = 1` is pin 99, which the schematic calls SW1 (the hall switch). See [../emu-gaps/2026-12-06-el71-board-names.md](../emu-gaps/2026-12-06-el71-board-names.md). | el71 | as above | schematic |
+| 13 | **Discrepancy:** the bsp aliases MMCI_DAT1 = OPEN_CLOSE_SW1 and DIF_HD = OPEN_CLOSE_SW2 (`siemens-el71.toml:228-229`), the reverse of facts 11–12. Its fixed input `OPEN_CLOSE_SW2 = 1` is pin 99, which the schematic calls SW1 (the hall switch). See [../emu-gaps/2026-12-06-el71-board-names.md](../emu-gaps/2026-12-06-el71-board-names.md); fixed in bsp 8bf8f314 (FW89 from 43e8e23). | el71 | as above | schematic |
 | 14 | Hall switch output polarity is not drawn: whether high means open or closed is still open (as in the slider emulator gap). | el71 | – | – |
 
 ### Memory card
@@ -185,13 +185,14 @@ p6/sheet10 unless noted.
 | 112 | LED_FL_TRIG | I2S1_CLK1 | LED_FL_TRIG | agrees |
 
 Other board data:
-- **Keys:** every matrix position in `fw89_board_keys` exists in the schematic. The names at
-  [1,6] and [2,6] differ (fact 6); `boards/el71.toml` maps the music role to the bsp's
-  PLAY_PAUSE, the key labelled MUSIC, and `play_pause` to the bsp's MUSIC, the DIRECT LINE key.
+- **Keys:** every matrix position in `fw89_board_keys` exists in the schematic. Since bsp
+  ed6d39f the names agree too (fact 6): [1,6] `BROWSER` (the DIRECT LINE key, the app switcher),
+  [2,6] `MUSIC`, [2,10] `PLAY_PAUSE`; before, the bsp called them MUSIC, PLAY_PAUSE and PTT.
   The side keys [1..4,10] are named from the stock key codes in [keypad.md](keypad.md) fact 19.
 - **END:** `FW89_BOARD_END_GPIO 0` (KP_IN0 via the PMIC's ON_OFF_OUT) agrees (fact 5).
-- **Slider:** `fw89_board_slider_gpio` = {39, 99} lists both pins, so the name swap doesn't change
-  FW89's behaviour; only pin 99 is driven by the slider board's hall switch (facts 10–12).
+- **Slider:** `fw89_board_slider_gpio` = {99, 39} (SW1, SW2) lists both pins, so the old name swap
+  didn't change FW89's behaviour; only pin 99 is driven by the slider board's hall switch (facts
+  10–12).
 - **ADC:** `M_1` 330k/220k agrees (fact 23); M_0, M_7 and M_9 agree in kind (facts 24–26).
 - **LCD0:** CS = DIF_CS1, CD, WR, RD, RESET = DIF_RESET1 agree (fact 41).
 - **PMIC:** address 0x31 and revision 0xED can't be checked (fact 33); `backlight = "pmic"`

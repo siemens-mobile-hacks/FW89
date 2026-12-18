@@ -335,17 +335,32 @@ def _end_key(c, peripherals, resolve):
             'level': end.get('level', 0)}
 
 
+def _adc_input(port):
+    m = re.fullmatch(r'ADC:M(\d+)', port) if isinstance(port, str) else None
+    return int(m.group(1)) if m else None
+
+
 def _adc(c, cfg, overlay):
-    channels = []
-    for name, entry in cfg.get('analog', {}).items():
-        m = re.fullmatch(r'M_(\d+)', name)
-        if not m or entry.get('type') not in ADC_TYPES:
-            c.fail(f'bsp [analog] {name}: unknown channel or type')
-        kind = entry['type']
-        r1 = entry.get('r1', 0) if kind == 'resistor_divider' else 0
-        r2 = entry.get('r2', 0) if kind == 'resistor_divider' else 0
-        channels.append((int(m.group(1)), kind, r1, r2, entry.get('value', 0)))
-    channels.sort()
+    """The bsp's parts on the ADC inputs that the table describes: a voltage divider (its input's
+    battery voltage the emulated value) and a resistor to ground. Others are left out."""
+    peripherals = cfg.get('peripheral', {})
+    found = {}
+    for name, entry in peripherals.items():
+        port = entry.get('port') or {}
+        kind = entry.get('type')
+        if kind == 'voltage-divider' and _adc_input(port.get('out')) is not None:
+            source = peripherals.get(str(port.get('in', '')).split(':')[0], {})
+            value = source.get('voltage', 0) if source.get('type') == 'battery' else 0
+            channel = (_adc_input(port['out']), 'resistor_divider', entry.get('top', 0),
+                       entry.get('bottom', 0), value)
+        elif kind == 'resistor' and set(port) == {'a'} and _adc_input(port['a']) is not None:
+            channel = (_adc_input(port['a']), 'resistor', 0, 0, entry.get('value', 0))
+        else:
+            continue
+        if channel[0] in found:
+            c.fail(f'bsp peripheral {name}: ADC input M{channel[0]} has two parts')
+        found[channel[0]] = channel
+    channels = sorted(found.values())
 
     table = c.table(overlay, 'adc', '')
     c.only(table, {'battery'}, 'adc.')
@@ -715,13 +730,6 @@ def load(name, boards_dir, data_dir):
     if card_table is None and 'SD_SLOT' in peripherals:
         c.fail(f'[card] is missing: bsp board {bsp_name} has an SD_SLOT')
     has_card = 'SD_SLOT' in peripherals
-    # A phone without a slot whose bsp board still has an SD_SLOT (the S68): slot = false.
-    if card_table is not None and 'slot' in card_table:
-        c.only(card_table, {'slot'}, 'card.')
-        if card_table['slot'] is not False:
-            c.fail('"card.slot" can only be false (a bsp SD_SLOT the phone doesn\'t have)')
-        has_card = False
-        card_table = None
     if card_table is not None:
         c.only(card_table, {'detect', 'detect_needs_power'}, 'card.')
         detect = c.str(card_table, 'detect', 'card.')

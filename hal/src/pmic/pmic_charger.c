@@ -4,24 +4,21 @@
 #include <stddef.h>
 
 #include <board.h>
+#ifdef FW89_BOARD_CPU_PMB8875
+#define FW89_REGS_PMB8875
+#endif
 #include <pmb887x.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
 
 #define CHARGE_UC_OUT_LOW  (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW)
 #define CHARGE_UC_OUT_HIGH (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH)
-#ifdef FW89_BOARD_CPU_PMB8875
 /* The PMB8875 has PM_INT on VIC line 53 with its edge in SCU_EXTI_EDGE bits 10-11, as the S66 and
- * S65 stocks set it up (S66v34 A1006870-A10068AC); the bsp header FW89 carries gives the
- * PMB8876's 56 and bits 16-17 for both chips (doc/hw/sgold-s66-charging.md). */
-#define PMIC_IRQ        53
-#define PM_INT_EDGE     0xC00u
-#define PM_INT_RISING   0x400u
-#else
+ * S65 stocks set it up (S66v34 A1006870-A10068AC, doc/hw/sgold-s66-charging.md); the PMB8876 on 56
+ * with bits 16-17. */
 #define PMIC_IRQ        VIC_SCU_PM_INT_IRQ
 #define PM_INT_EDGE     SCU_EXTI_EDGE_PM_INT
 #define PM_INT_RISING   SCU_EXTI_EDGE_PM_INT_RISING
-#endif
 
 void hal_pmic_charge_uc_low(void) {
 	GPIO_PIN(FW89_GPIO_PM_CHARGE_UC) = CHARGE_UC_OUT_LOW;

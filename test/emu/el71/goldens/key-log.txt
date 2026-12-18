@@ -1,4 +1,4 @@
-key-log: on t=* slider=02
+key-log: on t=* slider=01
 key-log: * press NAV_UP up
 key-log: * release NAV_UP up
 key-log: * press NAV_DOWN down
@@ -15,14 +15,14 @@ key-log: * press SOFT_RIGHT soft_right
 key-log: * release SOFT_RIGHT soft_right
 key-log: * press SEND send
 key-log: * release SEND send
-key-log: * press MUSIC app_switcher
-key-log: * release MUSIC app_switcher
-key-log: * press PLAY_PAUSE music
-key-log: * release PLAY_PAUSE music
-key-log: * press PTT play_pause
-key-log: * release PTT play_pause
+key-log: * press MUSIC music
+key-log: * release MUSIC music
+key-log: * press PLAY_PAUSE play_pause
+key-log: * release PLAY_PAUSE play_pause
 key-log: * press CAMERA camera
 key-log: * release CAMERA camera
+key-log: * press BROWSER app_switcher
+key-log: * release BROWSER app_switcher
 key-log: * press VOLUME_UP volume_up
 key-log: * release VOLUME_UP volume_up
 key-log: * press VOLUME_DOWN volume_down

@@ -4,7 +4,10 @@
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task T0.2
-- Status: open
+- Status: fixed in bsp ed6d39f6: the EL71 has a `slider-sensor` (`/machine/peripheral/SLIDER`,
+  QOM property `open`) whose closed output is OPEN_CLOSE_SW1 (pin 99) and open output
+  OPEN_CLOSE_SW2 (pin 39); it starts closed, as the stock's reads above. FW89 has no EL71 test
+  that opens it yet
 
 ## What happens
 

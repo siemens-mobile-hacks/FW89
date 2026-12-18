@@ -6,7 +6,11 @@
 - Found by: schematics research ([../hw/board-el71.md](../hw/board-el71.md) facts 4–6, 10–13, 60);
   items 2, 4 and 5 completed by T3.3 from the stock key table ([../hw/keypad.md](../hw/keypad.md)
   facts 13, 16–19)
-- Status: open
+- Status: fixed in bsp 8bf8f314 ("correct GPIO aliases for KE800, KE970, S75 and EL71": item 1's
+  names), ed6d39f6 ("correct EL71 and S68 board data": items 2-4) and 7500e76f ("route DIF_HD to
+  EXTI7 on PMB8876": item 5). FW89 follows them from bsp 43e8e23: `boards/el71.toml` takes
+  `BROWSER`, `MUSIC` and `PLAY_PAUSE` by their names, and the key log's slider byte reads 01 (SW1,
+  pin 99, high) for the same pin levels that read 02 under the swapped names
 
 ## What happens
 

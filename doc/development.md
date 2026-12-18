@@ -60,10 +60,11 @@ of their own submodules (the bsp's `third_party/printf` is for its test programs
 | `third_party/lvgl` | https://github.com/lvgl/lvgl.git | `v9.6.0` (latest v9) | `80ca777e37a2b176770726a02e07a6fb79ef0b39` |
 | `third_party/siegsm` | `../siegsm` (local sibling) | `main` | `f09fc58b19af5beb770813114b9cdb449a70bef7` |
 | `third_party/sieffs` | `../sieffs` ([upstream](https://github.com/siemens-mobile-hacks/sieffs)) | `main` | `249de53f4f02e3434b57a0e195c32f3b34a99cb2` |
-| `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `e0a593722cf0a4e7a6e138fba308e26de0742f2a` |
+| `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `43e8e232d1e56cec0da8ecd5a2cd97ad0a6fd83b` |
 | `third_party/mbedtls` | https://github.com/Mbed-TLS/mbedtls.git | `v3.6.8` (latest 3.6 LTS) | `82e69999f91126589a28b70dd75b69fbcabe2711` |
 
-The initial pins were taken on 2026-12-06. Mbed TLS was updated on 2026-12-08 and sieffs on 2026-12-13.
+The initial pins were taken on 2026-12-06. Mbed TLS was updated on 2026-12-08, sieffs on 2026-12-13
+and the bsp on 2026-12-18 (to the emulator's 43e8e23).
 
 **Moving a pin:** check out the new revision inside the submodule, `git add third_party/<name>`,
 and update this table and [../THIRD_PARTY.md](../THIRD_PARTY.md) in the same commit. The bsp pin

@@ -46,7 +46,8 @@ whose contents haven't changed are not rewritten, so their timestamps stay.
   image header and C macro names).
 - **The images** `boards/images.toml` (above); a `--boards` directory without one uses FW89's.
 - **The bsp board** it names, from `third_party/bsp/lib/data/board/`, with its `extends` chain
-  resolved as the bsp's `Sie::BoardMetadata` does: tables merge key by key, arrays of tables are
+  and each file's `[board] mixins` (merged after its base, before the file itself) resolved as the
+  bsp's `Sie::BoardMetadata` does: tables merge key by key, arrays of tables are
   concatenated, other values in a later file replace earlier ones. The bsp's multi-line inline
   tables (TOML 1.1) are joined first, since `tomllib` reads TOML 1.0.
 - **The CPU's GPIO numbers** from `lib/data/<cpu>.cfg` (`.gpio` lines), and the board's GPIO
@@ -84,7 +85,7 @@ interlock = "w2182_flash"  # optional, default "none": VBOOST starts only while 
 rest_low = ["LED_FL_TRIG"] # optional: pins on VBOOST put in output low before it starts
 
 [adc]
-battery = "M_1"            # the bsp [analog] channel of the battery; must be a resistor_divider
+battery = "M_1"            # the ADC input of the battery; the bsp's part on it must be a voltage-divider
 
 [keys]                     # role = the bsp's key name (matrix or END_KEY)
 soft_left = "SOFT_LEFT"    # required: soft_left, soft_right, center, up, down, left, right,
@@ -97,8 +98,6 @@ gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
 [card]                     # required when the bsp board has an SD_SLOT, refused otherwise
 detect = "high"            # MMC_CD's level with a card: "high" or "low"
 detect_needs_power = true  # the level is valid only while MMC_VCC_EN powers the card
-# or, for a phone without a slot whose bsp board still has an SD_SLOT (the S68):
-# slot = false             # alone in [card]; FW89_BOARD_HAS_CARD 0
 
 [detect]                   # required: the flash the start's ID probe finds (D84)
 flash = [                  # die sets [CS0, CS2] ("CS3" may follow): "VVVV:DDDD <size>M", "* <size>M"
@@ -143,7 +142,7 @@ base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
   exist; the END key's line resolves (through the PMIC's `ON_OFF_OUT`);
 - the battery channel exists and is a divider; slider GPIO names resolve;
 - `[card]` is given exactly when the bsp board has an `SD_SLOT`, and `MMC_CD` and `MMC_VCC_EN`
-  resolve, unless it is `slot = false` alone;
+  resolve;
 - `[battery]`: 2-32 points, mV rising, used capacity (0-1000) never rising and ending at 0, the
   cut-off at most the last point's mV;
 - `[detect]`: the CPU has a known chip ID, every die set has a die on CS0;
@@ -162,9 +161,11 @@ base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
 **Key codes** are the same on every board: `KEY_NAMES` in `overlay.py`, numbered from 1, with
 `FW89_KEY_NONE` = 0. They become part of the SDK, so new names are only ever appended.
 
-**ADC values:** a divider is input -[r1]- ADC -[r2]- GND. `value` is the bsp's emulated input: the
-resistance in ohms for a resistor channel, the input voltage in mV for a divider or a voltage
-channel. Firmware must not treat it as a calibration.
+**ADC values:** the channels come from the bsp's analog parts whose port is an ADC input
+(`"ADC:M<n>"`): a `voltage-divider` (input -[r1]- ADC -[r2]- GND, its input the `battery` part's
+voltage) or a `resistor` to ground. `value` is the bsp's emulated input: the resistance in ohms
+for a resistor channel, the input voltage in mV for a divider. Firmware must not treat it as a
+calibration.
 
 ## Tests
 

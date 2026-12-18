@@ -13,9 +13,9 @@ EBU sequence (but for its burst timing), PMIC and direct DIF panel path. What se
 - **The panel** is an Epson L2F50333T at 132x176, the S75's size, with a command set of its own
   (MIPI-like: CASET, PASET, RAMWR, MADCTL, COLMOD) and the stock firmware's own set-up tables
   (facts 5–11).
-- **No memory card slot.** The bsp's ELKA include still gives the S68 an `SD_SLOT`
-  ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/2026-12-06-s68-sd-slot.md)); FW89's board
-  overlay says `[card] slot = false` and never probes a card (facts 19, 60).
+- **No memory card slot.** Since bsp 5f31191 the S68 has no `SD_SLOT`
+  ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/2026-12-06-s68-sd-slot.md), fixed); FW89's
+  board overlay has no `[card]` and never probes a card (facts 19, 60).
 - **Its software is the S75's generation on ELKA hardware:** the DSP startup stream is byte for
   byte the S75's (fact 18) and its FFS drive table has the S75's id counts, while the FFS volumes
   are in the ELKA layout (fact 3).
@@ -118,7 +118,7 @@ Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 19 | The emulator gives the S68 a card slot (`sd-slot` with detect on MMC_CD) because the bsp's ELKA include defines one ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/2026-12-06-s68-sd-slot.md)). FW89's S68 overlay has `[card] slot = false`: `FW89_BOARD_HAS_CARD` 0, no `CONFIG_FW89_HAVE_CARD`, `sd_init()` returns `-ENODEV`, no `/dev/mmcsd0`, and storaged reports `no card`. | s68 | `boards/s68.toml`; `tools/boardgen/overlay.py` | verified (emulator) |
+| 19 | Before bsp 5f31191 the emulator gave the S68 a card slot (`sd-slot` with detect on MMC_CD) because the bsp's ELKA include defined one ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/2026-12-06-s68-sd-slot.md), fixed); since then the board has none. FW89's S68 overlay has no `[card]`: `FW89_BOARD_HAS_CARD` 0, no `CONFIG_FW89_HAVE_CARD`, `sd_init()` returns `-ENODEV`, no `/dev/mmcsd0`, and storaged reports `no card`. | s68 | `boards/s68.toml`; `tools/boardgen/overlay.py` | verified (emulator) |
 
 ### Keypad, END and side keys (schematic)
 
@@ -264,9 +264,9 @@ SGOLD2 pins the schematic names that the bsp doesn't, against p6/sheet10 unless 
 | 131 | LED_FL_TRIG | I2S1_CLK1 (G16) | **SW_TP1094 only** | **differs** (fact 59) |
 
 Other board data:
-- **Keys:** every position in the ELKA include exists on the keypad board (fact 22). The S68 file's
-  MUSIC [1,6] and PLAY_PAUSE [2,6] have **no switch** (fact 23;
-  [../emu-gaps/2026-12-10-s68-keypad-unfitted-keys.md](../emu-gaps/2026-12-10-s68-keypad-unfitted-keys.md)).
+- **Keys:** every position in the ELKA include exists on the keypad board (fact 22). The S68 file
+  had MUSIC [1,6] and PLAY_PAUSE [2,6], which have **no switch** (fact 23); bsp ed6d39f removed
+  them ([../emu-gaps/2026-12-10-s68-keypad-unfitted-keys.md](../emu-gaps/2026-12-10-s68-keypad-unfitted-keys.md), fixed).
   The side keys [1..4,10] agree in position (facts 25–26) and in stock code (fact 71).
 - **END:** `PMIC ON_OFF_OUT = KP_IN0` and `END_KEY → PMIC:ON_OFF` agree (fact 24).
 - **ADC:** `M_1` 330k/220k agrees (fact 36); M_0 (TVCXO), M_7 (AKKU_TYP) and M_9 (BREF 15K) agree

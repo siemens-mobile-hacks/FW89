@@ -3,7 +3,8 @@
 - Phone(s): s68
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937)
 - Found by: S68 bring-up (D69)
-- Status: open
+- Status: fixed in bsp ed6d39f6 ("bsp: correct EL71 and S68 board data"); FW89 follows it from bsp
+  43e8e23, and the S68 key-log golden no longer has the two keys
 
 ## What happens
 

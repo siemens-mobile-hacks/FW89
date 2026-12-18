@@ -16,9 +16,8 @@
 
 #define SETTLE_US  40u
 #define TIMEOUT_US 2000u
-/* +M_0 -M_9 as the stock writes it (ADC_CTRL 0x4018 at A01DEEE4); the bsp header's
- * ADC_CTRL_MX_M0_M9_B is 0x12. */
-#define MX_TEMPERATURE (0x18u | ADC_CTRL_TC_I_120)
+/* +M_0 -M_9 as the stock writes it (ADC_CTRL 0x4018 at A01DEEE4). */
+#define MX_TEMPERATURE (ADC_CTRL_MX_M0_M9_B | ADC_CTRL_TC_I_120)
 
 static hal_mutex_t lock;
 static bool initialized;
