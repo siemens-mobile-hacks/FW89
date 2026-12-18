@@ -178,7 +178,8 @@ def emulate(board, files, base, name, timeout, build, sdcard=None, pmic=None):
     start = time.monotonic()
     card = ['--sdcard', str(sdcard)] if sdcard else []
     device = f'siemens-{board}' + (f'+pmic-{pmic}' if pmic else '')
-    run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial',
+    # --battery 0: the board's own voltage, which the ADC suite expects (board.h, from boardgen).
+    run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial', '--battery', '0',
                '--trace-io', 'GPIO', '--trace-time'] + card)
     try:
         subprocess.run(EMU + ['wait', name, '--serial', END, '--timeout', str(timeout)],

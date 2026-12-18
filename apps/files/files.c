@@ -6,7 +6,6 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
-#include <sys/statvfs.h>
 
 #include <fw89/system/store.h>
 
@@ -102,15 +101,7 @@ size_t files_name_max(int drive) {
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
 	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE)
 		return false;
-	struct statvfs v;
-	if (!files_drive_ready(drive) || statvfs(files_drive_root(drive), &v) != 0 || !v.f_blocks)
-		return false;
-	uint64_t unit = v.f_frsize ? v.f_frsize : v.f_bsize;
-	*avail = (uint64_t)v.f_bavail * unit;
-	*total = (uint64_t)v.f_blocks * unit;
-	if (bsize)
-		*bsize = unit;
-	return true;
+	return files_drive_ready(drive) && fw89_fs_space(files_drive_root(drive), avail, total, bsize);
 }
 
 const char *files_subst(

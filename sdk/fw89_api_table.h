@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 248
+#define FW89_API_COUNT 249
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -258,6 +258,7 @@ struct fw89_api {
 	int (*fw89_telephony_join)(void);
 	size_t (*fw89_system_log)(char *buf, size_t cap);
 	unsigned (*fw89_interrupted_drives)(void);
+	bool (*fw89_fs_space)(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit);
 	int (*fw89_module_kind)(const char *path);
 	int (*fw89_program_start)(const char *path, int argc, char *const argv[], int *in, int *out, char *why, size_t len);
 	int (*fw89_program_poll)(int pid, int *status);
@@ -513,6 +514,7 @@ struct fw89_api {
 		fw89_telephony_join, \
 		fw89_system_log, \
 		fw89_interrupted_drives, \
+		fw89_fs_space, \
 		fw89_module_kind, \
 		fw89_program_start, \
 		fw89_program_poll, \

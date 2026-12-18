@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from powerd_test import (EMU, FW89IMG, NL, ROOT, TRACE, Phone, device, emu_ok, field, run,  # noqa: E402
+from powerd_test import (EMU, FW89IMG, NL, ROOT, TRACE, Phone, emu_ok, field, run,  # noqa: E402
                          status)
 
 CHARGE = rb'powerd: charge state=([a-z]+) reason=([a-z-]+) path=([a-z-]+) code=(\d)[^\r\n]*' + NL
@@ -302,7 +302,7 @@ def check_shutdown_charging(phone, failures):
 def boot(phone, flash, failures):
     # powerd_test's battery: at the emulator's own 3700 mV some S75 calibrations read under 3.7 V,
     # where the regulator charges at full duty and never pulses.
-    run(EMU + ['start', phone.name, '--device', device(phone.board), '--flash', flash,
+    run(EMU + ['start', phone.name, '--device', f'siemens-{phone.board}', '--flash', flash,
                '--serial', '--trace-io', 'PMIC,GPIO', '--trace-time'])
     if phone.wait(rb'fw89_main: ui -?\d+' + NL, 0, 120):
         return True

@@ -4,7 +4,14 @@
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task T0.2
-- Status: open
+- Status: fixed in pmb887x-emu 2f6ddc8e2e (qemu 8f5e126e3e, bsp 43e8e23): the battery is a board
+  peripheral, `[peripheral.BATTERY] type = "battery" voltage = 3700`
+  (`bsp/lib/data/board/include/mixins/siemens-analog.toml`), whose `voltage` a board file sets at
+  start and `qom-set /machine/peripheral/BATTERY voltage MV` changes while the phone runs
+  (`qemu/hw/analog/battery/battery.c`); `VCXO_TEMP`'s `temperature` likewise. 2026-12-18, FW89
+  EL71 debug image: started at 3800 mV powerd read `raw=3802`; after `qom-set ... voltage 3500`
+  the next reading was `raw=3502`. `tools/emu/emu.py` now starts every phone at its `BATTERY_MV`
+  (3800 mV, `--battery`), so no test meets "Battery low"; see "Since the fix" below.
 
 ## What happens
 
@@ -63,3 +70,18 @@ the boot screen and stays over whatever screen is next until a key closes it. Ov
 screen it refused every direct transfer (`gfx-yuv: layer`) and showed in the video tests'
 screenshots (the orient and overlay failures). `test/emu/video_test.py` closes it as a user
 would, as `ramboot_test.py` does for the S68.
+
+## Since the fix (2026-12-18)
+
+`emu.py start` writes `build/run/NAME/board.toml`, which extends the device's board (a name, a path
+or a `+variant`) and sets the battery to `--battery MV`, by default `BATTERY_MV` = 3800 mV, above
+every board's low level (0 keeps the board's 3700 mV). Readings at 3800 mV: EL71 3802 mV, 55 %; S75
+3772 mV, 37 %; S68 3831 mV, 64 % (powerd_test). The tests' handling of "Battery low" went:
+`uidemo.close_low_battery` (a soft key, then `powerd fake-mv 3900`) became
+`uidemo.boot_screen_gone`, which waits for the boot screen and fails if "Battery low" is up; the
+soft-key steps in `logs_test`, `key_click_test`, `restart_test`, `power_test` and `ramboot_test` and
+`powerd_test`'s own 3800 mV board file are gone. powerd's low, empty and charging levels are still
+faked inside powerd (`fw89 powerd fake-mv`), which tests the policy after the ADC;
+`test/emu/sgold_charge.py` drives the S66's battery with `qom-set`. `power_test` expects
+`BATTERY_MV`; `tools/emu/haltest.py` starts with `--battery 0`, as its ADC suite checks the
+board's own voltage.

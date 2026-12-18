@@ -301,7 +301,7 @@ def start(name, board, flash, card):
     if 'END held at start' in log.read_text(errors='replace') and not uidemo.emu_ok(
             'wait', name, '--serial', 'input: END released', '--timeout', 30):
         return False
-    return uidemo.close_low_battery(name, board)
+    return uidemo.boot_screen_gone(name)
 
 
 def check_card(img, manifest, work):

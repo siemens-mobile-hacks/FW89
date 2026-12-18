@@ -23,8 +23,8 @@ change while FW89 runs:
 |---|---|---|
 | Charger plugged in or out | PMIC interrupt (VIC 56), IRQ_STATUS_1 bit 0, IRQ_STATUS_2 bit 4 ([../hw/charging.md](../hw/charging.md) facts 5–9) | no interrupt output and no charger presence ([2026-12-06-pmic-d1094xx.md](2026-12-06-pmic-d1094xx.md)); `--accessory desktop-charger` on the S75 sets no status bit |
 | The PMIC's faults | IRQ_STATUS_2 bit 1 (short), bit 2 (unexpected charging), bit 5 (battery overvoltage) | plain registers, never set, no interrupt |
-| The battery's response to a current | the voltage rising towards the 4100/4200 mV band and full at 4150 mV | the battery input is fixed for the whole run ([2026-12-06-battery-adc-fixed.md](2026-12-06-battery-adc-fixed.md)); CHARGE_CONTROL and PM_CHARGE_UC change nothing |
-| The board temperature | M_0 (TVCXO NTC) through FW89's single conversions | fixed for the run (`analog.M_0` at start only, same gap); FW89 reads 21.6 °C on the EL71 |
+| The battery's response to a current | the voltage rising towards the 4100/4200 mV band and full at 4150 mV | the battery's voltage changes only when a test sets it (`qom-set`, since pmb887x-emu 2f6ddc8e2e: [2026-12-06-battery-adc-fixed.md](2026-12-06-battery-adc-fixed.md)), not with a current; CHARGE_CONTROL and PM_CHARGE_UC change nothing |
+| The board temperature | M_0 (TVCXO NTC) through FW89's single conversions | set by a test only (`VCXO_TEMP`'s `temperature`, since pmb887x-emu 2f6ddc8e2e), not by the charge; FW89 read 21.6 °C on the EL71 (2026-12-14) |
 | The charge current | CHARGE_STATUS (0x11), PM_CHARGE_UC | not modelled |
 
 **No stock trace with a charger either** (follow-up 2026-12-14): the EL71 board has no charger

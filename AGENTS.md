@@ -78,6 +78,25 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
   Do not send patches or reports to the emulator or bsp projects yourself: the owner forwards
   them.
 
+## Disk space
+
+The disk is shared by every task and fills quickly: emulator runs copy a fullflash and write
+traces of hundreds of MB each.
+
+- **Worktrees end with their branch.** A task's worktree is removed once its branch is merged
+  (`scripts/worktree-prune.py --remove --delete-branches`; the main tree's post-merge hook runs
+  it after every merge). A worktree that must outlive its branch's merge is locked with
+  `git worktree lock --reason "…"`. Never delete a worktree with `rm -rf`, and never remove
+  another task's worktree.
+- **Run folders are temporary.** Delete `build/run/<name>` as soon as its logs have been read;
+  keep only what a report or an emu-gap needs, copied to `tmp/` or `doc/`. Turn on traces
+  (`--trace-io`, `-d`, `-D`) only for the run that needs them.
+- **Build folders are a cache.** Keep them while builds reuse them: they make rebuilds fast. A
+  `build/<name>` folder no build has touched for 2 days is deleted by the same script
+  (`--build-max-age`), in the main tree and in every worktree.
+- **Scratch stays inside the worktree** (`tmp/`, `build/`), so removing the worktree removes it.
+  Nothing goes into /workspace's top level or into other repositories' trees.
+
 ## Documentation
 
 - A change that adds or changes a design decision updates `doc/decisions.md`.

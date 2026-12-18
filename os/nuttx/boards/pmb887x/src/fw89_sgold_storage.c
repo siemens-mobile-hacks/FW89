@@ -290,6 +290,21 @@ static bool chip_probed;
 /* SGOLD never repairs on mount. Enable writes only once every MTD is bound. */
 static bool mounts_ready;
 static mutex_t bus_lock = NXMUTEX_INITIALIZER;
+/* Odd while a thread holds bus_lock: stock_read() copies without the lock when the count is even
+ * and the same after its copy, as nothing could then have taken the chip out of read mode. */
+static volatile uint32_t bus_seq;
+
+static int bus_take(void) {
+	int ret = nxmutex_lock(&bus_lock);
+	if (ret >= 0)
+		bus_seq++;
+	return ret;
+}
+
+static void bus_give(void) {
+	bus_seq++;
+	nxmutex_unlock(&bus_lock);
+}
 /* flashmap_freeze(): no erase or program after it (switch-off, restart). */
 static bool frozen;
 
@@ -366,16 +381,16 @@ static bool blank(uint32_t addr, size_t size) {
 }
 
 static int stock_change(const struct stock *s, size_t off, size_t len, const uint8_t *src) {
-	int ret = nxmutex_lock(&bus_lock);
+	int ret = bus_take();
 	if (ret < 0)
 		return ret;
 	if (frozen) {
-		nxmutex_unlock(&bus_lock);
+		bus_give();
 		return HAL_CFI_ERR_REFUSED;
 	}
 	if ((s == &pool) != pooled || hal_cfi_busy() ||
 	    (!mounts_ready && (!formatting || formatting != gettid()))) {
-		nxmutex_unlock(&bus_lock);
+		bus_give();
 		return -EROFS;
 	}
 	while (len) {
@@ -421,7 +436,7 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 		off += n;
 		len -= n;
 	}
-	nxmutex_unlock(&bus_lock);
+	bus_give();
 	return ret;
 }
 
@@ -433,8 +448,9 @@ int flashmap_freeze(uint32_t timeout_ms) {
 	clock_gettime(CLOCK_MONOTONIC, &a);
 	if (nxmutex_timedlock(&bus_lock, timeout_ms) < 0)
 		return -1;
+	bus_seq++;
 	frozen = true;
-	nxmutex_unlock(&bus_lock);
+	bus_give();
 	clock_gettime(CLOCK_MONOTONIC, &b);
 	return (int)((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000);
 }
@@ -466,33 +482,45 @@ static ssize_t stock_write(struct mtd_dev_s *dev, off_t block, size_t n, const u
 
 #endif
 
+static void copy_out(const struct stock *s, off_t off, size_t len, uint8_t *buf) {
+	while (len) {
+		size_t within = off % SECTOR;
+		size_t take = SECTOR - within;
+		if (take > len)
+			take = len;
+		memcpy(buf, (const void *)(sector(s, off / SECTOR) + within), take);
+		len -= take;
+		off += take;
+		buf += take;
+	}
+}
+
 static ssize_t stock_read(struct mtd_dev_s *dev, off_t off, size_t len, uint8_t *buf) {
 	const struct stock *s = (const struct stock *)dev;
 	size_t size = s->count * SECTOR;
 	if (off < 0 || off > (off_t)size || len > size - off || (!buf && len))
 		return -EINVAL;
 #ifdef STOCK_WRITE
-	int ret = nxmutex_lock(&bus_lock);
+	uint32_t seq = bus_seq;
+	if (!(seq & 1) && !hal_cfi_busy()) {
+		/* The copy stays between the two reads of bus_seq (one core, in order). */
+		__asm__ volatile("" ::: "memory");
+		copy_out(s, off, len, buf);
+		__asm__ volatile("" ::: "memory");
+		if (bus_seq == seq)
+			return len;
+	}
+	int ret = bus_take();
 	if (ret < 0)
 		return ret;
 	if (hal_cfi_busy()) {
-		nxmutex_unlock(&bus_lock);
+		bus_give();
 		return -EIO;
 	}
-#endif
-	size_t left = len;
-	while (left) {
-		size_t within = off % SECTOR;
-		size_t take = SECTOR - within;
-		if (take > left)
-			take = left;
-		memcpy(buf, (const void *)(sector(s, off / SECTOR) + within), take);
-		left -= take;
-		off += take;
-		buf += take;
-	}
-#ifdef STOCK_WRITE
-	nxmutex_unlock(&bus_lock);
+	copy_out(s, off, len, buf);
+	bus_give();
+#else
+	copy_out(s, off, len, buf);
 #endif
 	return len;
 }
@@ -552,10 +580,10 @@ static int mount_volume(struct stock *s) {
 
 #ifdef STOCK_WRITE
 enum fw89_storage_state fw89_storage_state(void) {
-	if (nxmutex_lock(&bus_lock) < 0)
+	if (bus_take() < 0)
 		return FW89_STORAGE_IO;
 	enum fw89_storage_state current = state;
-	nxmutex_unlock(&bus_lock);
+	bus_give();
 	return current;
 }
 
@@ -617,12 +645,12 @@ static int reset(void) {
 	}
 
 	/* No old volume remains bound. Only the formatting thread can write. */
-	int ret = nxmutex_lock(&bus_lock);
+	int ret = bus_take();
 	if (ret < 0)
 		return ret;
 	/* An operation finishing during unmount may have quarantined the chip. */
 	if (state != initial || hal_cfi_busy()) {
-		nxmutex_unlock(&bus_lock);
+		bus_give();
 		return -EIO;
 	}
 	state = FW89_STORAGE_IO;
@@ -633,11 +661,11 @@ static int reset(void) {
 	use_disk(stock_map, old_disk || old_tags(stock_map));
 	hal_cfi_sgold_disk((const uint32_t (*)[2])disk_runs, disk_nruns);
 	if (hal_cfi_busy() || !valid_blocks(&pool)) {
-		nxmutex_unlock(&bus_lock);
+		bus_give();
 		return -EIO;
 	}
 	formatting = gettid();
-	nxmutex_unlock(&bus_lock);
+	bus_give();
 
 	syslog(LOG_INFO, "sgold: resetting %u sectors\n", pool.count);
 	storage_progress_begin(pool.count, SECTOR >> 10);
@@ -663,12 +691,12 @@ static int reset(void) {
 		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS ",format");
 	if (!ret)
 		ret = nx_umount2(FORMAT_POINT, 0);
-	if (nxmutex_lock(&bus_lock) < 0) {
+	if (bus_take() < 0) {
 		storage_progress_end(-EIO);
 		return -EIO;
 	}
 	formatting = 0;
-	nxmutex_unlock(&bus_lock);
+	bus_give();
 	/* Verify on-flash journal, tree and headers in an independent mount. */
 	storage_progress_phase(FW89_STORAGE_PHASE_CHECK);
 	if (!ret)
@@ -752,9 +780,9 @@ static void crashlog_arm(const struct fw89_sgold_map *map) {
 
 void fw89_sgold_storage_hold(bool on) {
 	if (on)
-		nxmutex_lock(&bus_lock);
+		bus_take();
 	else
-		nxmutex_unlock(&bus_lock);
+		bus_give();
 }
 #endif
 
