@@ -3928,3 +3928,10 @@ maintainable.
   stock makes it impossible; each such exception is listed with its reason in
   [sgold-parity.md](sgold-parity.md);
 - new work lands on both families together, or records why one family waits.
+
+**Crash writer (2026-12-18):** the SGOLD flash images write D101's records into one 128 KiB crash
+log sector of their own, outside every stock volume, BCORE, EELITE, EEFULL and FW89's windows:
+17E0000 on layout A, 7E0000 on layouts B (not 820000, which shares the 2 MiB partition of FW89's
+body; [hw/sgold-flash.md](hw/sgold-flash.md#crash-log)). The apps area (D114) leaves both alone.
+Exceptions: no crash log on a pooled S66 (its disk has the sector) or in a RAM boot (as SGOLD2);
+no turn-off record until SGOLD reads its PMIC's turn-off reason; no crash beep.

@@ -113,6 +113,9 @@ FW89 writes its crash reports and turn-off records here in the stock's format (d
 library siesexit, kind 0x89 for the report's parts). The S68/S75 addresses of the stock's writer
 are still not looked up (fact 14); the dumps show the same format.
 
+SGOLD flash images (D117) write the same records into a crash log sector of their own, not the
+stock's EXIT: [sgold-flash.md](sgold-flash.md#crash-log).
+
 ### Consequences for FW89's own records
 
 - One record carries at most 255 bytes: FW89's ~8.9 KiB report must be split into records.
