@@ -3890,3 +3890,39 @@ maintainable.
   stock makes it impossible; each such exception is listed with its reason in
   [sgold-parity.md](sgold-parity.md);
 - new work lands on both families together, or records why one family waits.
+
+## D118. S65/S66 MIDI: the 0602's own synth with the Siemens bank, bundled at build time (proposed)
+
+*Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
+not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
+owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
+synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
+
+- **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
+  synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
+  download (command 33, one chunk per request). Its bank, a 0xD0E-word table and 0x1575 words of
+  waves, is stored verbatim and is the same in every SGOLD stock checked (103 dumps).
+- **Decision: drive the DSP synth the stock's way.** `lib/midi` writes the 0602's records
+  (`MIDI_BANK_0602`), `platform/dsp/sgold_midi.c` follows the stock's start, download, frame
+  and stop sequences, and `out_sgold.c` gives the player the `midi_*` ops, so MIDI files and
+  Java's MIDI behave as on SGOLD2 (doc/audiod.md "MIDI"). In the emulator FW89's records for
+  "Siemens mobile.mid" were the stock's, all 756, each within one 5 ms slot; at the stock's gain
+  the capture's level was within 0.1 dB and its long-term spectrum the stock's (correlation
+  1.000, every band within 0.1 dB).
+- **The bank is bundled, never committed**: `tools/sgold/audio.py` adds it to the S66 resources
+  it already embeds from `FW89_AUDIO_S66`/`FW89_FULLFLASH_S66` (SHA-256 checked, erased in the
+  test controls like the other parts). A RAM boot over the S66 v34 stock checks it in the flash
+  by SHA-256. An image built without the resources keeps the ARM FM synth (`midi-arm`).
+- **Beeps and tones over the synth** become notes on a 17th synth channel (`midi_player_tones`),
+  on SGOLD2 too, which dropped them before.
+- **CPU**, ARM busy time from the emulator's CGU trace of the idle waits, "Siemens mobile.mid",
+  10 s while it plays (the idle Files screen before it in brackets):
+
+  | Synth | 104 MHz cap | 26 MHz cap |
+  | --- | ---: | ---: |
+  | DSP synth (this) | 2.0 % (0.3 %) | 6.9 % (9.1 %) |
+  | ARM FM synth (before) | 24.4 % (0.3 %) | 100 %, "decoder overloaded" (8.6 %) |
+
+- **Open:** the DSP synth was not measured on a phone; the speaker's level for MIDI is
+  audiod's digital gain (command 28's first word), the stock's ringtone volume path was not
+  traced; MIDI during a call is not handled specially (the 0602 path has no XRAM claim check).

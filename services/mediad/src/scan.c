@@ -42,9 +42,9 @@ struct scan {
 
 /* clang-format off */
 static const char *const audio_ext[] = {
-        ".mp3", ".m4a", ".m4b", ".mp4", ".aac", ".wav", ".amr", ".awb",
+        ".mp3", ".m4a", ".m4b", ".mp4", ".aac", ".wav", ".amr", ".awb", ".mid", ".midi", ".kar",
 #if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
-        ".flac", ".ogg", ".oga", ".mid", ".midi", ".kar",
+        ".flac", ".ogg", ".oga",
 #endif
 };
 static const char *const cover_names[] = {"cover.jpg", "folder.jpg", "front.jpg", "albumart.jpg",

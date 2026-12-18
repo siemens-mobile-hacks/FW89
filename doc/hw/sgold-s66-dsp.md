@@ -149,9 +149,9 @@ the headset, MIDI or actual acoustic levels.
 
 The Cingular control has 25 AMR files, 8 WAV files and 23 MIDI files in
 the stock Sounds directory. On S66 RAM build `f9b7ecd5` the library
-offered all 56. Its speaker backend has no MIDI synthesizer. The S66 RAM
-filter excludes MIDI from playback in Files, folder queues and the index.
-The library screen in the RAM test therefore expects 33 tracks.
+offered all 56. Its speaker backend had no MIDI synthesizer then, and the S66
+RAM filter excluded MIDI from playback in Files, folder queues and the index;
+the library screen in that RAM test expected 33 tracks.
 
 On the same unfiltered build, opening the first AMR file from Files in
 the emulator enabled the speaker at 60.740 s (PMIC 50 = 83). Manual
@@ -238,43 +238,108 @@ cell for speaker tests.
 
 The Cingular control under the emulator (siemens-s66, virtual SIM, GSM off,
 `--trace-io DSP,PMIC,CGU,SCU --trace-time`) played the stock file
-"Siemens mobile.mid" from My Media → Audio → Cosmos at 159.74 s. The
-0602 DSP synthesises MIDI itself, as the 0801 does on SGOLD2
-([dsp-midi.md](dsp-midi.md)), but with its own data and record format.
-Times are seconds of guest time, values hexadecimal.
+"Siemens mobile.mid" from My Media → Audio → Cosmos at 159.74 s (on
+2026-12-18 the S66 v34 control did the same from Favorites → Options →
+Ring Tones → More Tones → Startup Melody). The 0602 DSP synthesises MIDI
+itself, as the 0801 does on SGOLD2 ([dsp-midi.md](dsp-midi.md)), with its
+own bank and record format. Times are seconds of guest time, values
+hexadecimal, addresses S66 v34 unless stated (headless Ghidra on the S66
+and S65 projects, and the traces).
 
 1. At 160.0259 A082DBB8 selects the DSP clock (CGU_CON2 1000E177 →
    2000E172, DSP_CLKSEL PLL). The speaker route is the PCM one
    (PMIC 5B/5C = 72, 5A = 03, 52 = 72, 4F = 03, 42 = 02, 50 = 83) except
    **59 = 60**: DAC rate 6, the 32 kHz family. The PCM path uses 30.
-2. The mailbox set-up is the PCM sequence above with **command 2D
-   `0280 51BD 0001 0 0 0 403A 7D00`** (640-word blocks, 32,000 Hz) instead
-   of `0140 507D … 4035 3E80`. Second-mailbox command 25 then carries
-   `0003 0001 000C` after the eleven clock words, at 160.0975.
-3. **Synth data download.** FUN_a0ab9d8c and FUN_a0aba4ac write 0xFFFF,
-   then 80FF/00FF (the first chunk with bit 15) to F600151A (shared word
-   0x28D), copy up to 255 words to F600151C and send command 33. 21 full
-   chunks and one of 0x8A words, 5,493 words in all, at 160.0835–160.0862.
-   The words look like waveforms and are **not stored verbatim in the
-   flash**: no 16-byte piece of them occurs in the fullflash. The stock
-   builds them at run time (from an unidentified source).
-4. **Frames.** FUN_a0ab9adc writes four 64-word lanes at F600151A,
-   F600159A, F600161A and F600169A (shared words 0x28D, 0x2CD, 0x30D,
-   0x34D) every 20 ms and sets DSP_COM_SET 0400 at A10C0B54, as on SGOLD2.
-   An empty lane is **C4CC** (SGOLD2: B800). The lanes come from a
-   pre-built stream of (32-bit time, length, record) entries.
-5. **Records** differ from the 0801's: a key-on is an eight-word sub-command
-   `14xx` with seven parameter words (for example `1401 1C35 7314 1C14 9004
-   33FF F4F0 E2F1`), a key-off `04xx`, with bit 15 marking the last
-   sub-command (`8405`). The low byte steps by four per voice (01, 05, 09,
-   0D…). The parameter words were not decoded.
-6. While MIDI plays the idle routine (A14B78B0) waits at 52 MHz
+2. The mailbox set-up is the PCM sequence above with three differences,
+   all from the route tables FW89 already bundles: command 2D
+   `0280 51BD 0001 0 0 0 403A 7D00` (640-word blocks, 32,000 Hz; route
+   A11A0496) instead of `0140 507D … 4035 3E80`; 2B selector 602C with the
+   three words at A11A04AA instead of 6015's; 2B selector 612F with the ten
+   words at A119FF50 (PCM: A119FF2A); and the clock words of command 25 from
+   A119E96C (`… 1040 0659 1040 0659 …`, PCM A119E92E with 1020). The stock
+   ran the set-up twice before the download.
+3. **Bank download.** The request handler A0AB9D8C waits for shared word
+   0x28D (F600151A) to read FFFF, writes the chunk's length there (the
+   first with bit 15: 80FF) and up to 255 words from 0x28E (F600151C) on,
+   A0ABA4AC, then sends command 33 without arguments, on whichever pipe is
+   free (4 or 2; the reply is FFCD). One chunk per request interrupt
+   (SCU_DSP_SRC1, F44000D4): 21 full chunks and one of 0x8A words, 0x1575
+   words in all, at 160.0835–160.0862. The waves **are stored verbatim**:
+   A0ABA394 points the download at A134DE38 with the count 0x1575
+   (literals A0ABA5D4/A0ABA5D8); the words there are the downloaded ones.
+   After the last chunk 0x28D reads FFFF again.
+4. **Start.** The first frame goes out with COM flag 10, then command 25
+   with the PCM clock words and word 3 = 3 on pipe 4 (the PCM start).
+   A0AB9FBC starts the sequencer (A13B01A4) with the instrument table's RAM
+   copy at A87269A4 (literal A0ABA204).
+5. **Frames.** On each request A0AB9ADC writes four 64-word lanes (5 ms
+   each) at F600151A, F600159A, F600161A and F600169A (shared words 0x28D,
+   0x2CD, 0x30D, 0x34D) and sets DSP_COM_SET 0400 (A10C0B34), as on SGOLD2.
+   An empty lane is **C4CC** (SGOLD2: B800); the stock writes only that
+   word. The lanes come from a ring (A86C30EC, 3000 words) of (32-bit 5 ms
+   slot, length, words) entries that the sequencer fills ahead.
+6. **Stop.** A0ABA444 sends a voices-off frame five times (lane 0: 2000,
+   0, 2004, 0, … 2098, 0, A0A0, 0 (literal A0ABA5DC); lanes 2 and 3 empty),
+   then empty frames; A0ABA144/A0AB998C send command 25 with mode 0 and
+   clear flag 10, then the PCM stop and idle.
+7. While MIDI plays the idle routine (A14B78B0) waits at 52 MHz
    (CON2 1000F177, divider bits 1100) instead of 26 MHz: see
    [sgold-s66-clocks.md](sgold-s66-clocks.md).
 
-FW89 does not drive this synth: items 3 and 5 would need the stock's data
-builder and the 0602 record format. It plays MIDI with its own ARM synth
-through the 16 kHz speaker path ([audiod.md](../audiod.md#midi)).
+### The bank
+
+Two parts, identical in every SGOLD stock checked
+(`tools/re/stock_midi_sgold.py --check`: 103 of 206 distinct dumps carry
+it, every one the same, the S65, S66, SL65, SK65, CX65/CX70/CX75, C65,
+C72, C75, CF75, M65, M75 and ME75 stocks among them):
+
+- The **instrument table**, 0xD0E words (SHA-256 f00b6fc5…), only the ARM
+  reads it: 0x600 index words, then 258 zones of 7 words. Word 6·p + s of
+  the index (s = 0–5) is program p's zone slot; drum key k's is word
+  0x300 + 6·k (keys 27–87). On the S66 v34 the table is in initialised data
+  at A009BCEC, copied to A87269A4; on the others it directly precedes the
+  waves (S65 sw58: A122151C).
+- The **waves**, 0x1575 words (SHA-256 2abf5e2f…), downloaded at each
+  start: S66 v34 A134DE38, S65 sw58 A1222F38. The SGOLD2 stocks' waves
+  start with the same words but are another bank.
+
+### The sequencer
+
+A13AFE2C–A13B2A58 (S66 v34): A13B01A4 initialises 16 channels (CC7 100,
+CC11 127, modulation FF, bend range 2, tempo 500,000 µs (A13B06E4), slot
+5,000 µs (A13B06E8)); A13B2210/A13B2588 run the events; A13B0E38
+channel messages; A13B1434 controllers; A13B1E68 meta events; A13B1A0C
+and A13B1B88 SysEx (GM on, master volume, SP-MIDI). Records, each
+sub-command word `op | voice << 2 | 1`, bit 15 on the last of a lane
+(A13B215C):
+
+| Record | Words | Function |
+| --- | --- | --- |
+| Key-on `14xx` | zone word 1 with the level (bits 12–8), fnum << 6 \| octave << 2, zone words 2–6 | A13B075C |
+| Key-off `04xx` | – (none for drums) | A13B0D60 |
+| Volume `24xx` | level << 8 \| zone word 1 bits 15–13 \| 1 | A13B1354 |
+| Pitch `34xx` | fnum/octave with zone word 1 bits 5–4, zone words 2 and 7 bits, modulation | A13B05A8, A13B11E0 |
+| Damp `44xx` | – | A13B2694 |
+
+- A13B050C picks the melodic zone: six slots per program, the last an
+  alternative above threshold 0x21. 40 voices (A86EC528 = 0x28);
+  A13B09EC allocates, with exclusive drum pairs 28/29, 42/44/46, 71/72,
+  73/74, 78/79, 80/81, 86/87. CC10 (pan) is ignored: the synth is mono.
+- Pitch: fnum table A13EAB74 (345 … 690, the SGOLD2's), the octave in the
+  key-on; a bend (A13B03A8) multiplies fnum by 2^(cents/1000) from the table
+  A13EABA8 (round(1000 · 2^(r/1000))) and folds the octave until fnum is
+  within the table. The level curve A13EB37A is the SGOLD2's.
+
+FW89 drives this synth the same way: the bank is bundled from the owner's
+fullflash at build time, lib/midi encodes the records (MIDI_BANK_0602),
+platform/dsp/sgold_midi.c downloads and plays them
+([audiod.md](../audiod.md#midi)). In the emulator FW89 played "Siemens
+mobile.mid" with all 756 records of the stock's run, the same and in the
+same order, each within one 5 ms slot of the stock's. With the stock's gain
+(command 28 first word 4000) the two captures' levels differ by 0.07 dB, and
+their energy in 0–250 Hz, 250–1000 Hz, 1–4, 4–8 and 8–24 kHz by under 0.1 dB.
+Before FW89 sent the 612F words of item 2 (it sent the PCM ones) the same
+records came out with 2–8 dB more or less in those bands.
 
 ### Speaker response in the emulator
 
