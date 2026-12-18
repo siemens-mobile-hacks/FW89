@@ -7,7 +7,7 @@
 
 #if __has_include(<fw89_embedded.h>)
 #include <fw89_embedded.h>
-#define FW89_INSTALLED_INDEX
+#define FW89_BUNDLED_INDEX
 #endif
 
 #define INDEX_MAGIC       "F89S"
@@ -28,11 +28,22 @@ int dsp_stock_entry(const uint8_t *region, size_t size, uint16_t type, struct ds
 	return dsp_stock_entry_nth(region, size, type, 0, e);
 }
 
+int dsp_bundled_entry(uint16_t type, unsigned nth, struct dsp_stock_entry *e) {
+#ifdef FW89_BUNDLED_INDEX
+	size_t size = 0;
+	const uint8_t *index = fw89_bundled_index(&size);
+
+	if (index)
+		return dsp_stock_entry_nth(index, size, type, nth, e);
+#endif
+	(void)type;
+	(void)nth;
+	(void)e;
+	return -ENOENT;
+}
+
 int dsp_stock_entry_nth(
         const uint8_t *region, size_t size, uint16_t type, unsigned nth, struct dsp_stock_entry *e) {
-#ifdef FW89_INSTALLED_INDEX
-	region = installed_index(region, &size);
-#endif
 	if (size < INDEX_HEADER || memcmp(region, INDEX_MAGIC, 4) != 0)
 		return -ENOENT;
 	if (dsp_le16(region + 4) != INDEX_VERSION)
@@ -53,6 +64,7 @@ int dsp_stock_entry_nth(
 		e->size = length;
 		e->extra = dsp_le16(x + 0x12);
 		e->from = le32(x + 0x1C);
+		e->sha256 = x + 0x20;
 		return 0;
 	}
 	return -ENOENT;

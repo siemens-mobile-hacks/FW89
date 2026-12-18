@@ -149,7 +149,10 @@ while layer 1 runs, as the stock's camped L is, and adds an in-pulse limit on H 
 
 The same log answers two other questions. **The level stays at the plug-in value while charging**
 (68 % for 25 minutes): that is the stock's gauge ([battery.md](battery.md) facts 40–45: no rise
-from the voltage while charging, 100 at "full"), already FW89's since D107; nothing changed.
+from the voltage while charging, 100 at "full"), already FW89's since D107. The owner then asked for a rising level shown,
+reporting only (D121 amendment). The `capacity=100` at the unplug (21:22:15) was powerd's own:
+it reset the gauge on every charger change, so the capacity started again from the 4150 mV just
+after charging; the stock keeps it (fact 44), and so does FW89 now.
 **high=4342 at code 0 after "full"** (21:27:47–21:28:17) was the last fast cycle's pulse sample
 held into the first 30 s slow cycle; the next cycle read 4135. A new AMC rate now starts a new
 cycle.

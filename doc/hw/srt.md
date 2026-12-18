@@ -115,14 +115,14 @@ EL71/E71 (PMB887x) boards and the S75/S68, where the tones of S2 are the stock's
   tests drive it. No crescendo unless the route gives the table (the binding gives none, fact 15).
 - `hal/ringin.h`: the bit 2's resource on CAPCOM1 CC5 (D104) with the stock's arithmetic of fact
   22 register for register.
-- `platform/dsp/srt.c` (`audio_route_srt_table()`, `audio_route_srt_*()`): the stock region's
-  table and the outputs on the stock's paths: the PMIC's registers 0x40 and 0x42 through
+- `platform/dsp/srt.c` (`audio_route_srt_table()`, `audio_route_srt_*()`): the image's own copy
+  of the table and the outputs on the stock's paths: the PMIC's registers 0x40 and 0x42 through
   `hal_pmic_script_write()` and `hal_pmic_read()`, the ringer through `hal_ringin_note()`.
 - `services/audiod`: `AUDIOD_REQ_SRT` plays one of the tones by number (D105, [audiod.md](../audiod.md));
   `fw89 audio srt N [TARGET]` from the console.
-- The image carries the table as the stock region's entry `srt-tones` (type 5), which
-  `tools/fw89img` and the flasher's stock area copy from the base when its hash is S4's
-  (D105, [fw89img/README.md](../../tools/fw89img/README.md) "Stock region layout").
+- The image carries the table (entry `srt-tones`, type 5, of its bundled index), which
+  `tools/embedded_audio.py` copies from the base at build time when its hash is S4's (D105,
+  D124); the flash's stock region keeps a copy for the install tools, which FW89 doesn't read.
 
 Tests: `test/host/lib/test_srt.c` (the parser on synthetic streams; the player's output sequences
 and times; with `FW89_FULLFLASH_EL71`, all 42 stock tones read and played: every one ends or

@@ -35,9 +35,16 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+# The shared image each phone's installed map names (boards/images.toml); a RAM payload's map,
+# built per phone, names none and is otherwise the same.
+IMAGE = {'e71': '240x320', 'el71': '240x320', 's75': '132x176', 's68': '132x176'}
+
+
 def check_map(board, m):
     require(isinstance(m, dict) and m.get('format') == 1 and board in MAPS, 'unsupported board or map')
     fields = {k: m.get(k) for k in FIELDS}
+    if fields['image'] is None:
+        fields['image'] = IMAGE[board]
     require(sha(json.dumps(fields, sort_keys=True).encode()) == MAPS[board],
             f'unexpected {board} map or resource hashes')
 

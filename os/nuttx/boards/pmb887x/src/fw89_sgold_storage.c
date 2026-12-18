@@ -31,10 +31,10 @@
 #define UNIT 16u
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 #include <hal/cfi.h>
+#include <hal/os.h>
 #include <nuttx/mutex.h>
 #include <platform/sgold_storage.h>
 #include <platform/flashmap.h>
-#include <platform/sgold_resources.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -502,11 +502,15 @@ static int mount_volume(struct stock *s) {
 	char options[64];
 	snprintf(options, sizeof(options), "layout=sgold,%schunk=%u,records=256,name=%s",
 	        ro ? "ro," : "", s->vol ? s->vol->chunk : 1024u, s->name);
+	uint64_t t0 = hal_time_us();
 	int ret = nx_mount(s->device, s->mount, "sieffs", ro ? MS_RDONLY : 0, options);
+	unsigned ms = (unsigned)((hal_time_us() - t0) / 1000);
 	if (ret < 0)
 		syslog(LOG_WARNING, "sgold: %s unavailable %d\n", s->mount, ret);
 	else
 		syslog(LOG_INFO, "sgold: %s %s\n", s->mount, ro ? "read-only" : "mounted");
+	syslog(LOG_INFO, "sgold: %s mount took %u ms, at %lu ms\n", s->mount, ms,
+	        (unsigned long)(hal_time_us() / 1000));
 	return ret;
 }
 
@@ -550,7 +554,7 @@ static int reset(void) {
 	if (!s66_pool || read_only)
 		return -ENOTSUP;
 	enum fw89_storage_state initial = fw89_storage_state();
-	if (initial == FW89_STORAGE_IO || !sgold_resources_ready())
+	if (initial == FW89_STORAGE_IO)
 		return -EIO;
 	struct stock *drives = pooled ? &pool : volumes;
 	unsigned count = pooled ? 1 : STOCK_COUNT;
@@ -678,10 +682,6 @@ static int stock_mount(void) {
 	bool s66 = false;
 #ifdef STOCK_WRITE
 	s66 = s66_pool = s66_pool_layout();
-	if (s66 && !sgold_resources_ready()) {
-		syslog(LOG_ERR, "sgold: unknown S66 resources, no stock mounts\n");
-		return -ENODEV;
-	}
 	/* A pooled S66 has no stock volume left; its map is the S66 stock's. */
 	for (unsigned i = 0; !map && s66 && i < FW89_SGOLD_MAPS; i++)
 		if (!strcmp(fw89_sgold_maps[i].name, "a"))

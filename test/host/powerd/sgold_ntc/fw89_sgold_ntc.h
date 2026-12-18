@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* test_s66's stand-in for tools/sgold/ntc.py's header: a table of the right shape that isn't the
- * stock's (its hash differs), so FW89 has no temperature and never charges. */
+/* test_s66's stand-in for tools/sgold/ntc.py's header: a table of the stock's shape, 4000 down to
+ * 730 in steps of 30. */
 #pragma once
 #define FW89_SGOLD_NTC_BUILTIN 1
 #include <stdint.h>

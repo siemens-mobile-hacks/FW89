@@ -26,7 +26,7 @@ SKIP = 77
 EXPORTED = ("HOOK", "WORKER", "worker_end", "SYNTH", "synth_end", "OVERLAY_END", "OV0", "STATE_END",
 	"X0", "X_END", "Y", "SCRATCH_END", "P43", "CONTROL_END", "FROM", "PENDING", "DONE", "POS0",
 	"WR", "CUR", "JOB", "JOB_END", "FIFO_A", "FIFO_A_WORDS", "FIFO_B", "FIFO_END", "FIFO_WORDS", "REQ",
-	"TAKE", "ACK", "GAIN", "WIN", "YRAM_END", "MAGIC", "SILENCE")
+	"TAKE", "ACK", "GAIN", "WIN", "YRAM_END", "MAGIC", "SILENCE", "APPEND")
 
 
 def words32(values):

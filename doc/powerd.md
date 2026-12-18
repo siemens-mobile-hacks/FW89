@@ -93,6 +93,16 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
    measurements, as the stock's. FW89 adds the empty test of step 6 there, so the alerts and the
    switch-off still come (`aadc2c16`).
 
+**The level shown while charging** (D121 amendment, owner 2026-12-18; `src/display.c`). Reporting
+only: `percent` rises while a supply charges, `capacity` and everything the gauge decides stay
+the stock's. From the plug-in level the estimate rises, never falling while plugged, at most 2 %
+a minute at duty 100 (scaled by the duty), toward the curve's level of L − 200 mV and, on the
+pulsed path below the cap, the duty's taper (90 at duty 95 to 99 at duty 20); 100 at "full". A
+supply that charges nothing shows the gauge. Unplugged it never rises: it holds while the
+voltage's level is as high, and never goes below the gauge. SGOLD (no stock gauge yet) holds the
+level at plug-in as its gauge and shows the same estimate. A charger change no longer resets the
+gauge.
+
 **Why** (2026-12-11, the owner's EL71, a battery that may be old): in RAM boot with the radio on
 receive-only and the screen on at level 1, the readings fell from 3861 to 3777 mV in the first
 20 s and to 3704 mV by 150 s; the old gauge (median, then a quarter of the difference per 2 s

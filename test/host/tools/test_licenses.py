@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """tools/licenses/gen_licenses.py: the real tree passes its checks and gives each density's
 components, packed (raw deflate); NuttX's LICENSE is narrowed to what is linked; a vendored
-directory without a licence file, a missing licence file or a manifest row THIRD_PARTY.md lacks
-fail. test/host/ui/test_licenses.c unpacks the texts with the firmware's fw89_inflate."""
+directory without a licence file, a missing licence file, a manifest row THIRD_PARTY.md lacks
+or a submodule pin THIRD_PARTY.md does not name fail. test/host/ui/test_licenses.c unpacks the texts with the firmware's fw89_inflate."""
 import importlib.util
 import re
 import shutil
@@ -157,6 +157,12 @@ class Licenses(unittest.TestCase):
                                       'files': ['LICENSE']})
         with self.assertRaisesRegex(gen.Error, "'Nothing' is not a row"):
             self.check_in(manifest)
+
+    def test_stale_pin(self):
+        gen.check_pins({'third_party/sieffs': 'e9dac52' + '0' * 33})
+        with self.assertRaisesRegex(gen.Error, "'sieffs' names e9dac52, but third_party/sieffs is "
+                                    "at 1234567"):
+            gen.check_pins({'third_party/sieffs': '1234567' + '0' * 33})
 
 
 if __name__ == '__main__':

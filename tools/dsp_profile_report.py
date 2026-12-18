@@ -105,7 +105,8 @@ def measure(case, helix=False):
             bad.append('idle-worker')
     else:
         metrics['busy-ms/s'] = cpu['busy_us'] * 1000 / max(wall, 1)
-    if kind != 'idle' and (not pcm['blocks'] or not pcm['frames']):
+    # Direct output (a flat EQ) plays from the DSP's own FIFO: no blocks or frames through the ARM.
+    if kind != 'idle' and not pcm.get('direct') and (not pcm['blocks'] or not pcm['frames']):
         bad.append('no-pcm')
     details = ''
     if kind == 'video':
@@ -135,7 +136,7 @@ def measure(case, helix=False):
         if not exact or int(h['work']) <= 0:
             bad.append('pcm-compare')
         details += f" pcm-equal={h['equal']} hash-work={h['work']} hash-fallback={h['fallback']}"
-    work = {k: codec[k] for k in ('fir', 'mp3', 'aac', 'fft') if codec[k]}
+    work = {k: codec[k] for k in ('fir', 'mp3', 'aac') if codec[k]}
     fallback = {k: codec[k + '_fallback'] for k in ('fir', 'mp3', 'aac') if codec[k + '_fallback']}
     if mode == 'arm' and work:
         bad.append('unexpected-offload')
@@ -143,11 +144,11 @@ def measure(case, helix=False):
         count = codec.get('helix', 0)
         if codec.get('helix_errors', 0):
             bad.append('helix-errors')
-        if (mode == 'helix') != bool(count) or any(k in work for k in ('aac', 'mp3', 'fft')):
+        if (mode == 'helix') != bool(count) or any(k in work for k in ('aac', 'mp3')):
             bad.append('decoder-selection')
         details += f' helix-frames={count}'
     elif kind != 'idle' and mode == modes(kind, clip)[1]:
-        target = ('fir',) if mode == 'auto' else ('aac', 'fft') if clip.startswith('a') else ('mp3',)
+        target = ('fir',) if mode == 'auto' else ('aac',) if clip.startswith('a') else ('mp3',)
         if not any(k in work for k in target):
             bad.append('no-target-work')
     activity = ','.join(f'{k}={n}' for k, n in work.items()) or 'no-offload'
@@ -156,6 +157,8 @@ def measure(case, helix=False):
         if work:
             activity += ' mixed'
     details += f" {activity} silence={pcm['silence']}"
+    if pcm.get('direct'):
+        details += f" direct={pcm['direct']}"
     if 'ring_min_ms' in pcm:
         details += f" ring-min-ms={pcm['ring_min_ms']}"
     return (kind, clip, load, mode), mhz, metrics, details, bad
@@ -196,14 +199,21 @@ def summarize(text):
             output.append(f"  command {cmd} {counts} {intervals} max_sem_us={maxima.get('sem', '-')}")
         if load != 'trace' and kind != 'idle':
             a = case.get('audio', {})
-            setting = (mhz, a.get('out_hz'), a.get('route'), a.get('volume'))
+            # Direct output plays at the stream's rate, without the FIR's interpolation: it pairs
+            # with the same clip whatever the other side's output rate.
+            direct = bool(case['pcm'].get('direct'))
+            setting = (mhz, None if direct else a.get('out_hz'), a.get('route'), a.get('volume'))
             fallback = any(v for k, v in case['codec'].items() if k.endswith('_fallback'))
-            groups[kind, clip, load][mode].append((setting, metrics, bad, fallback))
+            groups[kind, clip, load][mode].append((setting, metrics, bad, fallback, direct))
 
     for (kind, clip, load), group in groups.items():
         left, right = modes(kind, clip, helix)
         title = f'{kind} {clip} {load} {left} -> {right}'
         a, b = group[left], group[right]
+        if any(r[4] for r in a + b):
+            a = [((r[0][0], None) + r[0][2:],) + r[1:] for r in a]
+            b = [((r[0][0], None) + r[0][2:],) + r[1:] for r in b]
+            title += ' (direct output)'
         if not a or len(a) != len(b) or len({r[0] for r in a + b}) != 1:
             output.append(title + ' UNPAIRED (counts, clock or output settings)')
             failed = True
@@ -231,7 +241,7 @@ def self_test():
             extra = 'audio last_ms=3000 duration_ms=3072 hz=16000 channels=1 out_hz=32000 route=1 volume=2\n'
         return (f'case kind={kind} clip={clip} load={load} mode={mode}\n'
                 f'cpu wall_us={wall} idle_us=0 busy_us={wall} start_mhz=208 end_mhz=208 pictures=30\n'
-                f'codec fir={work} fir_fallback={work} mp3=0 mp3_fallback=0 aac=0 fft=0 aac_fallback=0 errors=0\n'
+                f'codec fir={work} fir_fallback={work} mp3=0 mp3_fallback=0 aac=0 aac_fallback=0 errors=0\n'
                 f'pcm blocks=30 underruns=0 silence=2 starved=0 starved_ms=0 frames=96000\n'
                 f'{extra}result rc=0\n')
 

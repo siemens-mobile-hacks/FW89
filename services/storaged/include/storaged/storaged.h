@@ -10,13 +10,15 @@
  * with the same payload.
  *
  * Console lines (test/emu/card_test.py):
- *   storaged: no card (cd <high|low>)
+ *   storaged: no card answered (cd <high|low>)
  *   storaged: card <blocks> blocks <MiB> MiB <sdsc|sdhc|mmc|mmchc> clock <Hz> cid <mid> <oid> <pnm>
  *             (cd ..)
  *   storaged: mounted /card
  *   storaged: card unusable <errno> (cd ..)       storaged: mount failed <errno>
  *   storaged: cd edge, level <high|low>           storaged: card still there
- *   storaged: removed /card
+ *   storaged: card stopped answering (cd ..)      (platform/sd lost it during a transfer)
+ *   storaged: probe again after the loss (<n>)    (at 1, 3 and 10 s while none answers)
+ *   storaged: removed /card (<card gone after a cd edge|card stopped answering|probe again>)
  */
 #ifndef FW89_STORAGED_STORAGED_H
 #define FW89_STORAGED_STORAGED_H

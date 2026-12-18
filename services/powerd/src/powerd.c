@@ -54,6 +54,7 @@ static struct {
 	struct bus *bus;
 	struct settings *set;
 	struct gauge gauge;
+	struct charge_display disp;
 	struct policy pol;
 	struct powerd_battery bat;
 	uint8_t mode;
@@ -200,6 +201,22 @@ static int gauge_reading(int *raw) {
 	return read_mv(raw);
 }
 
+static int curve_percent(int mv) {
+	return mv > 0 ? gauge_shown(gauge_capacity(&P.gauge.prof, mv)) : -1;
+}
+
+/* The level shown (D121, amendment): the gauge's, rising while charging. */
+static int shown_percent(const struct powerd_battery *b, uint32_t now) {
+	struct display_in in = {.supplied = b->charging,
+	        .state = P.chg.state,
+	        .path = P.chg.path,
+	        .duty = P.chg.duty,
+	        .gauge_pct = b->percent,
+	        .l_pct = P.chg.last_low > 0 ? curve_percent(P.chg.last_low - DISPLAY_LIFT_MV) : -1,
+	        .volt_pct = curve_percent(b->mv)};
+	return shown_update(&P.disp, &in, now);
+}
+
 static void sample(uint32_t now) {
 	int raw = 0;
 
@@ -212,6 +229,8 @@ static void sample(uint32_t now) {
 	b.charge_reason = P.chg.reason;
 	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
 	b.fake = P.fake_mv || P.fake_charger || P.fake_temp;
+	if (raw >= 0)
+		b.percent = (uint8_t)shown_percent(&b, now);
 
 	pthread_mutex_lock(&P.lock);
 	bool changed = b.percent != P.bat.percent || b.charging != P.bat.charging ||
@@ -224,11 +243,13 @@ static void sample(uint32_t now) {
 	apply(act, now);
 }
 
-/* A faked value or the charger changed: start the gauge again from the next reading. */
+#ifdef FW89_DEBUG
+/* A faked value: start the gauge again from the next reading. */
 static void resample(uint32_t now) {
 	gauge_reset(&P.gauge);
 	sample(now);
 }
+#endif
 
 /* --- Charging supervision (doc/powerd.md, "Charging supervision") --------------------------- */
 
@@ -637,7 +658,9 @@ static void charger_changed(uint32_t now) {
 	}
 	charge_log("charger %s", power_charger_name(c));
 	P.next_log = now;
-	resample(now);
+	/* The gauge keeps its capacity across the plug (gauge_add, battery.md facts 42, 44): a
+	   reset here started it again from the voltage just after charging. */
+	sample(now);
 	apply(policy_activity(&P.pol, now), now);
 	if (c == POWER_CHARGER_NONE && P.mode == POWERD_MODE_CHARGE)
 		powerd_shutdown("charger-removed"); /* doc/hw/charging.md fact 26 */
@@ -947,6 +970,7 @@ int powerd_start(void) {
 #endif
 	power_battery_profile(&prof);
 	gauge_init(&P.gauge, &prof);
+	shown_init(&P.disp);
 	charge_init(&P.chg);
 	read_cfg(&cfg);
 	policy_init(&P.pol, &cfg, now);

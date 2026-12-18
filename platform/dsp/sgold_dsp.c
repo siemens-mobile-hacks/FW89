@@ -7,20 +7,16 @@
 #include <string.h>
 
 #include <board.h>
-#ifndef FW89_RAMBOOT
 #define FW89_AUDIO_IMPLEMENTATION
 #include <fw89_audio.h>
-#endif
 #include <hal/dsp.h>
 #include <hal/os.h>
 #include <platform/dsp.h>
 #include <platform/power.h>
-#include <platform/sgold_resources.h>
 
 #include "stream.h"
 
 #define S66_MASK 0x0602
-#define S66_STREAM_OFFSET 0x11a8886
 #define S66_STREAM_SIZE 9192
 #define S66_RECORD_WORDS 256
 
@@ -38,42 +34,14 @@ static int send_record(const struct dsp_record *r, void *arg) {
 	return hal_dsp_boot_write((enum hal_dsp_boot)r->type, r->address, words, r->count);
 }
 
-static_assert(S66_STREAM_OFFSET + S66_STREAM_SIZE <= FW89_FLASH_SIZE, "S66 stream in NOR");
-#ifdef FW89_RAMBOOT
-static const uint8_t *const image = (const uint8_t *)(FW89_FLASH_BASE + S66_STREAM_OFFSET);
-#else
 static_assert(FW89_AUDIO_STREAM_SIZE == S66_STREAM_SIZE, "S66 embedded stream size");
 static const uint8_t *const image = FW89_AUDIO_STREAM;
-#endif
 
 static bool valid_stream(struct dsp_stream *stream) {
 	return dsp_stream_at(image, S66_STREAM_SIZE, S66_MASK, stream) == 0 &&
 	       dsp_stream_check(stream, S66_RECORD_WORDS) == 0 &&
 	       dsp_stream_accepted(stream, accepted, 1);
 }
-
-#ifndef FW89_RAMBOOT
-static bool ready;
-
-bool sgold_resources_load(void) {
-	if (ready)
-		return true;
-	struct dsp_stream stream;
-	bool route = sgold_route_snapshot();
-	ready = power_init() == 0 && route && valid_stream(&stream);
-	return ready;
-}
-
-bool sgold_resources_ready(void) {
-	return ready;
-}
-#else
-/* RAM boot runs over the intact stock firmware: its stream proves which firmware it is. */
-bool sgold_resources_ready(void) {
-	struct dsp_stream stream;
-	return valid_stream(&stream);
-}
-#endif
 
 int dsp_init(void) {
 	struct dsp_stream stream;

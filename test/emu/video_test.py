@@ -15,12 +15,16 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - drops: heavy.mp4 (H.264 480 x 360 at 30 frames/s, detail everywhere: too much for the
     emulated phone) drops frames (dropped > 0) while its 440 Hz tone plays without a gap in the
     capture.
-  - --only aac: forced stereo AAC decoding uses DSP rotations.
+  - --only aac: stereo AAC at 44.1 kHz plays to its end with the tones in the capture, its
+    frames synthesized by aac-dsp's DSP jobs.
   - --only fir: default stereo AAC at 22.05 kHz uses the DSP for interpolation.
     Both tests check both tones in the output.
   - --only opus: stereo Opus at 48 kHz with MPEG-4 video. Checks the PCM
     output, the duration and the number of pictures reaching the screen.
     Pass --yuv on EL71 for the 30 fps stress clip. RGB uses 15 fps.
+  - --only cardloss: a 60 s clip from /card plays 20 s without a card error line; then the card
+    stops answering ("fw89 card fault 4"): platform/sd and storaged log the loss and storaged
+    mounts /card again. Every other run fails on any card error line (sd:, storaged: removed).
   - large: large.mp4 (H.264 Baseline with one reference, 640 x 480, which the estimate before
     D77's amendment refused with the S75's 7.6 MB free) opens and plays: frames are shown and
     the position advances.
@@ -55,7 +59,7 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   and DIF conversion of VUY words with --yuv. Check the actual display path in the trace.
 
   test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build] [--yuv]
-                         [--only drops|aac|large|codecs|overlay] [--files DIR [--seconds N]]
+                         [--only drops|aac|large|codecs|overlay|cardloss] [--files DIR [--seconds N]]
                          [--icount]
 """
 import argparse
@@ -292,6 +296,41 @@ class Video:
             time.sleep(0.5)
         return None
 
+    def cardloss(self):
+        """The S75 owner's card drop: a minute-long clip read from /card, then the card stops
+        answering mid-play ("fw89 card fault 4": a read and three CMD13s unanswered). Every step
+        must reach the console, and storaged must mount the card again once it answers."""
+        log = ROOT / 'build/run' / self.name / 'serial.log'
+        st = self.open('/card/Videos/long.mp4')
+        if not st:
+            return self.fail('cardloss: long.mp4 did not start')
+        time.sleep(20)
+        before = log.read_bytes().decode(errors='replace')
+        bad = re.findall(r'^(?:sd: |storaged: (?:removed|card stopped))[^\n]*', before, re.M)
+        if bad:
+            return self.fail(f'cardloss: card errors in 20 s of playback: {bad[:3]}')
+        start = len(before)
+        if not self.run.cmd('card fault 4', r'card: fault 4\n', 10):
+            return self.fail('cardloss: no "card: fault"')
+        deadline = time.monotonic() + 60
+        want = [r'sd: card stopped answering after read \d+\+\d+',
+                r'storaged: card stopped answering \(cd low\)',
+                r'storaged: removed /card \(card stopped answering\)',
+                r'storaged: mounted /card']
+        while time.monotonic() < deadline:
+            after = log.read_bytes().decode(errors='replace')[start:]
+            if all(re.search(w, after) for w in want):
+                break
+            time.sleep(0.5)
+        else:
+            missing = [w for w in want if not re.search(w, after)]
+            return self.fail(f'cardloss: missing {missing}: {after[-400:]!r}')
+        video = re.findall(r'^video: (?:read|seek) [^\n]*', after, re.M)
+        lines = [l for l in after.splitlines() if l.startswith(('sd: ', 'storaged: ', 'video: '))]
+        print(f'cardloss: lost and mounted again, {len(lines)} lines, video read errors '
+              f'{len(video)}: {lines[:6]}', flush=True)
+        return True
+
     def wav_seconds(self):
         """The capture's length so far, in seconds (from the file's size: the header's sizes
         are written at the end)."""
@@ -383,30 +422,30 @@ class Video:
         print(f'aac: {st}', flush=True)
         if st['state'] != 'ended' or st['err'] or not st['shown'] or not st['sound']:
             return self.fail('aac: incomplete playback')
-        pattern = r'dsp-info: aac rotations=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+) ffts=(\d+)'
-        serial = self.run.cmd('dsp-info', pattern + r'[^\n]*\n', 20) or ''
-        stats = re.search(pattern, serial)
-        if not stats or int(stats[3]):
-            return self.fail('aac: missing statistics or command error')
-        print(f'aac: {stats[0]}', flush=True)
-        if int(stats[5]):
-            return self.fail('aac: video entered the extended FFT path')
-        if self.a.only == 'aac':
-            if not int(stats[1]) or not int(stats[4]):
-                return self.fail('aac: missing forced DSP activity')
-        else:
+        serial = self.run.cmd('dsp-info', r'dsp-info: aac [^\n]*\n', 20) or ''
+        aac = re.search(r'dsp-info: aac frames=(\d+) fallback=(\d+) errors=(\d+)', serial)
+        if not aac or not int(aac[1]) or int(aac[3]):
+            return self.fail('aac: the soundtrack made no DSP jobs (aac-dsp, D122)')
+        print(f'aac: {aac[0]}', flush=True)
+        if self.a.only == 'fir':
             pattern = r'dsp-info: fir samples=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)'
             fir = re.search(pattern, serial)
             if not fir or not int(fir[1]) or int(fir[3]) or not int(fir[4]):
                 return self.fail('fir: missing DSP activity or command error')
             print(f'fir: {fir[0]}', flush=True)
-            if int(stats[1]) or int(stats[4]):
-                return self.fail('fir: unexpected AAC pre-rotations in automatic mode')
             if not re.search(r'dsp-info: pcm .*underruns=0\b', serial):
                 return self.fail('fir: missing PCM statistics or underrun')
         uidemo.emu_ok('stop', self.name)
-        rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
-        return self.stereo_audio(rate, x)
+        run = ROOT / 'build/run' / self.name
+        log = (run / 'serial.log').read_text(errors='replace')
+        clip = log[log.rfind('fw89 video open /card/Videos/stereo.mp4'):]
+        # While layer 1's packet channel holds the DSP's words, frames go to Helix's own synthesis;
+        # each switch restarts the overlap, a dip of about a frame (doc/aac-dsp.md, D108).
+        switches = 2 if 'gprs pdch tn' in clip or 'gprs pdch off' in clip else 0
+        if switches:
+            print('aac: a packet channel ran during the clip', flush=True)
+        rate, x = audio.read_wav(run / 'audio.wav')
+        return self.stereo_audio(rate, x, dips=switches)
 
     def opus(self):
         # A slow video thread can starve the PCM writer even with no DSP underrun.
@@ -436,7 +475,7 @@ class Video:
         rate, x = audio.read_wav(run / 'audio.wav')
         return self.stereo_audio(rate, x, name='opus', tones=(440, 660), duration_ms=9000)
 
-    def stereo_audio(self, rate, x, *, name='aac', tones=(440, 880), duration_ms=10000):
+    def stereo_audio(self, rate, x, *, name='aac', tones=(440, 880), duration_ms=10000, dips=0):
         # The S75 speaker mixes both channels. On the EL71 headset also check channel order.
         stereo = self.a.board == 'el71'
         if len(x) < rate or (stereo and (x.ndim != 2 or x.shape[1] != 2)):
@@ -448,7 +487,7 @@ class Video:
             return self.fail(f'{name}: missing stereo tone')
         holes = int((~span).sum())
         print(f'{name}: both tones {span.size * 20} ms, missing windows {holes}', flush=True)
-        if holes or span.size * 20 < duration_ms - 500 - (0 if stereo else S75_FADE_MS):
+        if holes > dips or span.size * 20 < duration_ms - 500 - (0 if stereo else S75_FADE_MS):
             return self.fail(f'{name}: short or interrupted stereo tone')
         return True
 
@@ -933,7 +972,8 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--only', choices=['drops', 'aac', 'fir', 'opus', 'large', 'codecs', 'overlay', 'summary'],
+    p.add_argument('--only', choices=['drops', 'aac', 'fir', 'opus', 'large', 'codecs', 'overlay', 'summary',
+                                      'cardloss'],
                    help='only that part (large: and wide and huge)')
     p.add_argument('--files', type=Path,
                    help='instead of the test: play each video in this folder (never committed) '
@@ -979,6 +1019,11 @@ def main():
            '-c:v', 'mpeg4', '-g', '12', '-bf', '0', '-threads:v', '1', '-b:v', '210k',
            '-c:a', 'libopus', '-threads:a', '1', '-b:a', '96k', '-ac', '2',
            work / 'clips' / 'stereo.mkv')
+    elif a.only == 'cardloss':
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=240x176:rate=15:duration=60',
+           '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=60',
+           '-c:v', 'mpeg4', '-g', '15', '-threads', '1', '-b:v', '600k', '-pix_fmt', 'yuv420p',
+           '-c:a', 'aac', '-b:a', '48k', '-ac', '1', '-shortest', work / 'clips' / 'long.mp4')
     elif a.only == 'summary':
         first = work / 'clips' / 'first.mp4'
         ff('-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=25:duration=7', '-c:v', 'libx264',
@@ -991,10 +1036,6 @@ def main():
                 '--base', Path(base).resolve(), '--out', flash])
     card = work / 'card.img'
     make_card(card, work / 'clips')
-    if a.only == 'aac':
-        cfg = work / 'fw89-test.cfg'
-        cfg.write_text('audio.dsp_decoders = 2\n')
-        files_test.mtools(['mcopy', '-i', gen.part_spec(card), str(cfg), '::'])
     v = Video(a, name)
     default = 'on' if a.board == 'el71' else 'off'
     wanted = 'on' if a.yuv else 'off'
@@ -1021,6 +1062,8 @@ def main():
             v.huge()
         elif a.only == 'summary':
             v.summary()
+        elif a.only == 'cardloss':
+            v.cardloss()
         elif a.only == 'overlay':
             v.overlay()
             v.hide()
@@ -1049,6 +1092,9 @@ def main():
         said = re.findall(r'gfx-yuv: ([a-z ]+)', log)
         print(f'yuv: the direct path said {sorted(set(said))}, "on" {said.count("on")} times',
               flush=True)
+        lost = re.findall(r'^(?:sd: |storaged: (?:removed|card stopped))[^\n]*', log, re.M)
+        if lost and a.only != 'cardloss':
+            v.fail(f'card: errors during playback: {lost[:3]}')
         if a.yuv and 'on' not in said:
             v.fail('yuv: the DIF conversion never engaged')
         if not a.yuv and ('off' not in said or 'on' in said):

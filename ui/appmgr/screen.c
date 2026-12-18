@@ -130,6 +130,7 @@ void ui_screen_build(fw89_screen *s) {
 	}
 	s->softkeys = s->full ? NULL : ui_softkeys_create(s->obj, NULL, FW89_ICON_NONE, NULL);
 	s->ovobj = NULL;
+	s->sheet.rows = NULL;
 	if (s->ov != UI_OV_NONE)
 		ui_overlay_build(s);
 	ui_screen_refresh_chrome(s);
@@ -140,6 +141,7 @@ void ui_screen_unbuild(fw89_screen *s) {
 		return;
 	lv_obj_delete(s->obj);
 	s->obj = s->status = s->header = s->counter = s->bodyobj = s->softkeys = s->ovobj = NULL;
+	s->sheet.rows = NULL;
 	s->widget = NULL;
 	ui_panel_unbuilt(s);
 }
@@ -168,6 +170,7 @@ void ui_screen_overlay_close(fw89_screen *s) {
 		lv_obj_delete(s->ovobj);
 		s->ovobj = NULL;
 	}
+	s->sheet.rows = NULL;
 	s->ov = UI_OV_NONE;
 	free_overlay(s);
 	ui_screen_refresh_chrome(s);

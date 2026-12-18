@@ -73,7 +73,7 @@ dsp-bench quick
 Expect `audio: stop 0`, then `state=stopped` and `dsp-bench: start quick`.
 If blocked again, capture the command replies, `dsp-info` and the boot log
 lines for `fw89_main: dsp` and `audiod: dsp decoders`. The decoder line
-should list both `aac-dsp` and `mp3-dsp`. A later idle `PW_DOWN refused`
+should list `mp3-dsp` and, since D122, `aac-dsp`. A later idle `PW_DOWN refused`
 followed by clock gating does not itself trigger this check. Shell replies
 may be missing from dmesg, so save them separately.
 

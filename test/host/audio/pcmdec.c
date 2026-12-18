@@ -11,10 +11,13 @@
  *   -p N      play N frames;  -s MS  seek to MS. Applied in order; then the rest is played.
  *   -q        don't play the rest after the last -p/-s
  *   -b NAME   open with that backend only ("dr_flac", "flac-dsp", ...)
- *   -A N      (host) AAC pre-rotation model, refusing every Nth transform (0: never)
+ *   -A N      register "aac-dsp" and "m4a-dsp" with the C model of the DSP synthesis
+ *             (aacmodel.c), refusing every Nth job (0: none) so that the ARM synthesizes those
  *   -M N      register "mp3-dsp" with the C model of the DSP synthesis (mp3model.c), refusing
  *             every Nth granule (0: none) so that the ARM synthesizes those
- *   -X        with -M: direct output (dec_set_direct()); the model plays the granules
+ *   -X        with -M or -A: direct output (dec_set_direct()); the model plays the granules
+ *   -J FILE   with -A: write each job to FILE (its word count, then its words), for
+ *             test_aac_teakra
  *   -D N      (host build) register "flac-dsp" with the C model of the DSP decoder
  *             (flacmodel.c), refusing every Nth frame (0: none) so that dr_flac takes those
  *
@@ -31,12 +34,13 @@
 #include "audiod/decoder.h"
 #include "memcount.h"
 #ifdef PCMDEC_AAC_MODEL
-void aacmodel_init(unsigned refuse_every);
+void aacmodel_init(unsigned refuse_every, const char *dump_path);
+void aacmodel_end(void);
 unsigned aacmodel_count(void);
-unsigned aacmodel_short_count(void);
-unsigned aacmodel_post_count(void);
-unsigned aacmodel_ffts(void);
-unsigned aacmodel_slices(void);
+unsigned aacmodel_dequant(void);
+int aacmodel_direct(struct dec *d, unsigned channels);
+size_t aacmodel_played(const int16_t **pcm);
+static bool aac_model;
 #endif
 #ifdef PCMDEC_MP3_MODEL
 void mp3model_init(unsigned refuse_every);
@@ -44,7 +48,34 @@ unsigned mp3model_count(void);
 unsigned mp3model_dequant(void);
 int mp3model_direct(struct dec *d, unsigned channels);
 size_t mp3model_played(const int16_t **pcm);
+#endif
+#if defined(PCMDEC_MP3_MODEL) || defined(PCMDEC_AAC_MODEL)
 static bool direct;
+
+static int set_direct(struct dec *d, unsigned channels) {
+#ifdef PCMDEC_AAC_MODEL
+	if (aac_model)
+		return aacmodel_direct(d, channels);
+#endif
+#ifdef PCMDEC_MP3_MODEL
+	return mp3model_direct(d, channels);
+#else
+	return DEC_ERR_UNSUPPORTED;
+#endif
+}
+
+/* The frames the model played since the last call. */
+static size_t played(const int16_t **pcm) {
+#ifdef PCMDEC_AAC_MODEL
+	if (aac_model)
+		return aacmodel_played(pcm);
+#endif
+#ifdef PCMDEC_MP3_MODEL
+	return mp3model_played(pcm);
+#else
+	return 0;
+#endif
+}
 #endif
 #ifdef PCMDEC_FLAC_MODEL
 #include "flacmodel.h"
@@ -98,8 +129,8 @@ static long play(struct dec *d, uint8_t ch, long frames, size_t chunk, FILE *out
 			break;
 		}
 		const int16_t *got = pcm;
-#ifdef PCMDEC_MP3_MODEL
-		if (direct && mp3model_played(&got) != (size_t)n) {
+#if defined(PCMDEC_MP3_MODEL) || defined(PCMDEC_AAC_MODEL)
+		if (direct && played(&got) != (size_t)n) {
 			*err = -101; /* the granules played other frames than the decoder counted */
 			break;
 		}
@@ -150,8 +181,8 @@ int main(int argc, char **argv) {
 	size_t chunk = 1152;
 	bool mem = false, rest = true, feed = false;
 #ifdef PCMDEC_AAC_MODEL
-	bool aac_model = false;
 	unsigned aac_refuse = 0;
+	const char *jobs = NULL;
 #endif
 #ifdef PCMDEC_MP3_MODEL
 	bool mp3_model = false;
@@ -164,12 +195,17 @@ int main(int argc, char **argv) {
 
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i];
-		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbDMA", a[1]) && i + 1 < argc) {
+		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbDMAJ", a[1]) && i + 1 < argc) {
 			const char *v = argv[++i];
 			if (a[1] == 'o')
 				outpath = v;
 			else if (a[1] == 'b')
 				backend = v;
+			else if (a[1] == 'J') {
+#ifdef PCMDEC_AAC_MODEL
+				jobs = v;
+#endif
+			}
 			else if (a[1] == 'A') {
 #ifdef PCMDEC_AAC_MODEL
 				aac_model = true;
@@ -195,7 +231,7 @@ int main(int argc, char **argv) {
 			mem = true;
 		} else if (strcmp(a, "-q") == 0) {
 			rest = false;
-#ifdef PCMDEC_MP3_MODEL
+#if defined(PCMDEC_MP3_MODEL) || defined(PCMDEC_AAC_MODEL)
 		} else if (strcmp(a, "-X") == 0) {
 			direct = true;
 #endif
@@ -206,7 +242,7 @@ int main(int argc, char **argv) {
 	if (!path || chunk == 0 || chunk > MAX_CHUNK) {
 		fprintf(stderr,
 		        "usage: pcmdec [-m] [-f] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] [-b NAME] "
-		        "[-D N] [-M N [-X]] [-A N] FILE\n");
+		        "[-D N] [-M N [-X]] [-A N [-J FILE]] FILE\n");
 		return 2;
 	}
 #ifdef PCMDEC_MEM_ONLY
@@ -255,7 +291,7 @@ int main(int argc, char **argv) {
 	dec_register_arm();
 #ifdef PCMDEC_AAC_MODEL
 	if (aac_model)
-		aacmodel_init(aac_refuse);
+		aacmodel_init(aac_refuse, jobs);
 #endif
 #ifdef PCMDEC_MP3_MODEL
 	if (mp3_model)
@@ -295,8 +331,8 @@ int main(int argc, char **argv) {
 	memset(&info, 0, sizeof(info));
 	if (r == DEC_OK) {
 		dec_get_info(d, &info);
-#ifdef PCMDEC_MP3_MODEL
-		if (direct && mp3model_direct(d, info.channels) != DEC_OK)
+#if defined(PCMDEC_MP3_MODEL) || defined(PCMDEC_AAC_MODEL)
+		if (direct && set_direct(d, info.channels) != DEC_OK)
 			err = -102;
 #endif
 		for (int i = 0; i < nops && !err; i++) {
@@ -329,10 +365,7 @@ int main(int argc, char **argv) {
 #endif
 #ifdef PCMDEC_AAC_MODEL
 	if (aac_model)
-		printf(", \"aac_rotations\": %u, \"aac_slices\": %u, \"aac_short\": %u, \"aac_post\": %u, "
-		       "\"aac_ffts\": %u",
-		        aacmodel_count(), aacmodel_slices(), aacmodel_short_count(), aacmodel_post_count(),
-		        aacmodel_ffts());
+		printf(", \"aac_jobs\": %u, \"aac_dequant\": %u", aacmodel_count(), aacmodel_dequant());
 #endif
 #ifdef PCMDEC_STACK_PAINT
 	printf(", \"stack\": %lu", (unsigned long)stack);
@@ -351,6 +384,9 @@ int main(int argc, char **argv) {
 	printf("]}\n");
 
 	dec_close(d);
+#ifdef PCMDEC_AAC_MODEL
+	aacmodel_end();
+#endif
 	if (out)
 		fclose(out);
 	free(data);

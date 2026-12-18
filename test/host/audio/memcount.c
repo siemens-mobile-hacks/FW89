@@ -2,8 +2,10 @@
 /*
  * Counting allocator for the decoder tools: linked with -Wl,--wrap=malloc,--wrap=calloc,
  * --wrap=realloc,--wrap=free, it sees every allocation of the decoders, including the
- * vendored ones, and keeps the current and peak heap use (payload bytes).
+ * vendored ones, and keeps the current and peak heap use (payload bytes). It can also fail one
+ * allocation on request.
  */
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -18,6 +20,13 @@ void __real_free(void *p);
 #define HDR sizeof(max_align_t)
 
 static size_t cur, peak;
+static long fail_in = -1;
+
+static bool fail_now(void) {
+	if (fail_in < 0)
+		return false;
+	return fail_in-- == 0;
+}
 
 static void account(size_t add, size_t sub) {
 	cur = cur + add - sub;
@@ -28,7 +37,7 @@ static void account(size_t add, size_t sub) {
 void *__wrap_malloc(size_t n) {
 	unsigned char *p;
 
-	if (n > SIZE_MAX - HDR)
+	if (n > SIZE_MAX - HDR || fail_now())
 		return NULL;
 	p = __real_malloc(n + HDR);
 	if (!p)
@@ -66,7 +75,7 @@ void *__wrap_realloc(void *p, size_t n) {
 
 	if (!p)
 		return __wrap_malloc(n);
-	if (n > SIZE_MAX - HDR)
+	if (n > SIZE_MAX - HDR || fail_now())
 		return NULL;
 	q = (unsigned char *)p - HDR;
 	memcpy(&old, q, sizeof(old));
@@ -88,4 +97,8 @@ size_t memcount_peak(void) {
 
 void memcount_reset_peak(void) {
 	peak = cur;
+}
+
+void memcount_fail_after(int n) {
+	fail_in = n;
 }

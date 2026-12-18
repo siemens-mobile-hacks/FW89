@@ -215,7 +215,642 @@ Each violation is printed as `rule: path[:line]: message`.
 | `blob-size` | a file over 512 KiB outside `test/fixtures/` |
 | `blob-name` | a file named `user-rom*`, `*.bin`, `*.fbk` or `*.esn` (any case) |
 | `blob-hash` | a file whose SHA-256 is listed in `scripts/blob-hashes.txt` |
-| `merge-marker` | a text file with a line starting `  - `third_party/siegsm/third_party/osmocom/CMakeLists.txt` builds the stack, with its in-process glue in
+| `merge-marker` | a text file with a line starting `<<<<<<< ` or `>>>>>>> ` (an unresolved merge) |
+
+- **Exceptions** to `blob-size` and `blob-name` go in `scripts/blob-allowlist.txt`, one glob per
+  line with the reason in a comment. There are no exceptions to `blob-hash`.
+- **`scripts/blob-hashes.txt`** holds the hashes of the EL71v45 DSP startup streams (the
+  containers and sparse images the bsp's `extract_dsp_firmware.pl` writes, and the bsp's own
+  `user-rom-siemens-080*.inc` copies). Add the hash of every vendor blob a new tool extracts. The
+  hash rule checks every scanned file, not only `dsp/` and `test/`, because hashing the whole
+  repository is cheap.
+- **Self-tests:** each directory in `test/lint/` is a small repository tree with an `EXPECT` file
+  naming the rules it must trip (or `pass` for the clean tree). `lint.py --self-test` scans each
+  tree on its own and fails unless exactly the expected rules fire. A new rule gets a new case.
+
+### Host tests
+
+`test/host/CMakeLists.txt` is a standalone CMake project (it doesn't touch the firmware build).
+Each subdirectory adds its tests with `add_test`; Python tests run as `unittest` modules under
+`.venv/bin/python` and keep temporary files in `build/host-tests/`. `test/host/tools/` tests the
+emulator driver's PNG comparison, the WAV analysis and the HAL test runner's verdict
+(`tools/emu/haltest.py`) with synthetic inputs.
+`test/host/platform/` runs platform/input's state machine (`input_core.c`) and names with ASan and
+UBSan, once per board against boardgen's `board.h`, which it generates at configure time, and
+platform/sd's CID, CSD and TRAN_SPEED decoding (`test_sd.c`).
+`test/host/fw89img/` runs fw89img's TypeScript tests with Node (one ctest per test file) and its
+typecheck; the tests on real fullflashes run when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75`
+are set.
+`test/host/flashmap/` runs `platform/flashmap` on each board's boardgen tables with a RAM model of
+`hal/cfi` (`fake_cfi.c`, the chips of [hw/nor-flash.md](hw/nor-flash.md)) under ASan and UBSan:
+only the data region is handed out, any other address panics, the S75's parameter blocks erase as
+four. `test_cfi_amd` runs the real NOR driver (`hal/src/cfi`, `hal_cfi_put` included) and the
+flash map against a bus-level model of the owner's S75 flash, two Spansion S29WS256N dies
+(`amd/amd_chip.c`), with the S75's RAM-boot rules: the ID, program and erase cycles, a protected
+sector, DQ5, write-buffer abort and time-out, reads of other banks while one is busy, and
+`hal_cfi_put` stopping every cycle outside the AMD sequences or the stock FFS volumes.
+
+**Power cuts on the host** (`test/host/lib/cut.h`, D28): tests of code that replaces files on
+`/data` link `cut.c` with `FW89_CUT_WRAP` (`-Wl,--wrap=` for `write`, `pwrite`, `fsync`,
+`rename`, `unlink`; GNU ld). Each wrapped call is a step, and `rename()` refuses a taken name
+with `EEXIST`, as FW89's NuttX does (patch 0007). `cut_run(n, mode, fn, ctx, &ret)` runs `fn` in
+a forked child that dies before step n (`CUT_STOP`), after writing half of that write
+(`CUT_HALF`), or has that call fail with EIO and goes on (`CUT_FAIL`); calling it with n = 1, 2, …
+until it returns `CUT_NOT_REACHED` covers every step, and the parent then checks what a reader
+finds. `cut_arm()` makes calls fail in the test's own process. `test_safefile`, `test_settings`
+and `test_mediad` use it.
+
+## Image tool
+
+`tools/fw89img/fw89img` (TypeScript, T1.1) makes images (`mkimage`), builds emulator flashes
+from a fullflash (`build-flash`), checks the kept regions (`verify`) and describes a fullflash
+(`inspect`). Usage, the board-file format and the byte layouts of the image header and the stock
+region are in [../tools/fw89img/README.md](../tools/fw89img/README.md).
+
+```sh
+tools/fw89img/fw89img build-flash --board el71 --base "$FW89_FULLFLASH_EL71" \
+  --image build/el71/fw89-el71.img --out build/el71/flash.bin
+```
+
+- **Dependencies** are pinned in `tools/fw89img/package.json` and `pnpm-lock.yaml` (npm
+  registry) and installed by `scripts/setup-toolchain.sh`: `smol-toml` (board files), `tsx`
+  (runs the TypeScript), and `@sie-js/fw` 1.3.0 for `inspect`'s list of stock partitions.
+- **Why `@sie-js/fw` and not `@sie-js/ffs`:** `@sie-js/ffs` exports only its file-system API;
+  `findPartitions()` isn't exported and returns only the FFS partitions. `@sie-js/fw`'s
+  `analyzeFlashLayout()` reads the stock firmware's whole region table (BCORE, EELITE, TEGIC,
+  FFS_*, EEFULL, EXIT), the table that research/flash-and-boot.md was written from. It is
+  loaded only by `inspect`; `build-flash`, `mkimage` and `verify` never import it.
+- **ESN:** `build-flash` copies the base's sidecar (`BASE.esn`, else `build/cache/esn/`) to
+  `OUT.esn`. Run `python3 tools/emu/emu.py esn BASE --device siemens-<board>` once per base to
+  fill the cache.
+
+C code under test is built by the same project (`check.sh` runs `cmake --build` before `ctest`)
+with the host compiler, `-Werror`, and AddressSanitizer plus UndefinedBehaviorSanitizer.
+`test/host/media/` builds `lib/tags` and `services/mediad`; its tests write to
+`build/host/media-work/`.
+
+### Media fixtures
+
+`test/fixtures/media/gen.py` writes the tag and library fixtures at test time; nothing it makes
+is committed. It needs only Python 3 and Pillow (from `tools/requirements.txt`): every container
+(ID3v1/v2, MP4, FLAC, Ogg, RIFF, ADTS, AMR) is written byte by byte, and Pillow draws the cover
+images. The expected values come from Python's own codecs. `ffprobe` (FFmpeg) was used once, by
+hand, to cross-check the generated files; the tests don't need it.
+
+```sh
+.venv/bin/python test/fixtures/media/gen.py tags tmp/fixtures      # + tmp/fixtures/expected.json
+.venv/bin/python test/fixtures/media/gen.py covers tmp/covers      # + tmp/covers/covers.json
+.venv/bin/python test/fixtures/media/gen.py library tmp/lib -n 1000 --card "$PWD/tmp/lib/card"
+```
+
+`library` writes a card under `OUTDIR/card` and `OUTDIR/library.json`. `--card` is the absolute
+path mediad will see the card at, for the absolute entries in the generated playlist (`/card` for
+a card image in the emulator).
+
+The host build also makes `build/host/media/mediatool`, which drives mediad's core on a
+directory (see the top of `test/host/media/mediatool.c` and `doc/mediad.md`):
+
+```sh
+T=build/host/media/mediatool
+$T scan tmp/cache tmp/lib/card          # JSON stats: files, parsed, reused, covers, heap peak
+$T dump tmp/cache                       # the index as JSON: tracks, views, playlists
+$T thumb tmp/cache KEY                  # quadrant colours of a cover in the pack
+$T cover tmp/covers/quad.png            # decode one image as the scanner would
+```
+
+`FW89_MEDIA_TRACKS=5000 ctest --test-dir build/host -R media.mediad.library` runs the library
+test on a bigger card.
+
+### Memory card fixtures
+
+`test/fixtures/card/gen.py` makes the cards of the card tests (T3.4); nothing it makes is
+committed. It needs `mkfs.vfat`, `fsck.vfat` (dosfstools) and mtools, which
+`scripts/setup-toolchain.sh` installs. Every tree holds the same files: long names, Cyrillic and
+CJK names, a deep directory, 120 files in one directory, an empty file and a 4 MiB `bench.dat`
+for read throughput. File contents are the stream of `fw89 fs write PATH SIZE SEED`, so the phone
+can check a file by seed or by CRC-32; the manifest lists path, size, seed and CRC-32.
+
+```sh
+.venv/bin/python test/fixtures/card/gen.py dir tmp/card       # tmp/card/card/ + manifest.json
+.venv/bin/python test/fixtures/card/gen.py image tmp/card.img # 128 MiB, MBR, FAT32 at 1 MiB, + .json
+.venv/bin/python test/fixtures/card/gen.py fsck tmp/card.img  # fsck.vfat -n on the partition
+.venv/bin/python test/fixtures/card/gen.py get tmp/card.img big5.dat tmp/big5.dat  # mtools copy
+```
+
+`--mib N` sets the image size (64 to 1024: the emulator makes a card over 2 GiB SDHC, which the
+stock firmware doesn't support, and FAT32 needs 65525 clusters).
+
+### Audio decoder fixtures and the ARM bench
+
+`test/host/audio/` (ctest `audio.decoders`) tests audiod's decoders against FFmpeg; the details
+and thresholds are in [audiod-decoders.md](audiod-decoders.md). Its fixtures come from
+`test/fixtures/audio/gen.sh OUTDIR`, which encodes synthetic signals with host tools that
+`scripts/setup-toolchain.sh` installs: FFmpeg, LAME, flac, vorbis-tools, and the opencore-amr and
+vo-amrwbenc libraries (for `build/host/audio/amrtool`). HE-AAC fixtures need `AACENC_HE` (fdk-aac's
+`aac-enc`, built by hand: see audiod-decoders.md); without it those tests skip.
+
+When `arm-none-eabi-gcc` and `qemu-arm` are installed, the host project also builds
+`test/arm/audio` for the ARM926 (`build/host/audio-arm/`) and runs the same accuracy checks under
+qemu-arm. `.venv/bin/python test/arm/audio/bench.py` measures code size, heap, stack and
+instruction counts at -O2 and -Os.
+
+```sh
+build/host/audio/pcmdec -o out.raw -s 1500 -p 44100 FILE   # JSON info; s16 PCM to out.raw
+qemu-arm build/host/audio-arm/pcmdec.elf FILE              # the same on the ARM build
+build/host/audio/decfuzz FILE 300 SEED                    # damaged copies, under ASan/UBSan
+```
+
+## Emulator driver
+
+`tools/emu/emu.py` runs pmb887x-emu headless in the background, one named instance at a time per
+name. Prefix instance names with your worktree name (`emu-…`, `handover-…`) and stop every
+instance you start. Run it with the venv's Python, or any Python 3.11+ that has numpy and Pillow
+(`shot --compare` and `audio.py` need them; `start`, `key`, `shot` and `serial` don't).
+
+```sh
+E="python3 tools/emu/emu.py"
+$E start emu-el71 --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" --serial --wav --sdcard tmp/card
+$E wait emu-el71 --seconds 20                     # or: wait emu-el71 --serial 'FW89 ' --timeout 30
+$E key emu-el71 kp_enter down down kp_enter f4:2000
+$E shot emu-el71 tmp/idle.png --compare test/emu/el71/goldens/idle.png --mask …/idle-mask.png
+$E serial emu-el71 --send 'AT\r' --expect OK --timeout 5
+$E script emu-el71 tools/emu/scripts/stock-menu.txt tmp/shots
+$E mon emu-el71 info status
+$E stop emu-el71
+```
+
+- **Run state:** `build/run/<name>/`, kept after `stop`: `flash.bin` (the copy the emulator runs),
+  `cmdline`, `emu.log` (emulator and QEMU output), `serial.log`, `audio.wav`, `trace.log`,
+  `sdcard.img` (a copy, when `--sdcard` names an image). `start` on an existing name stops that
+  instance and clears its directory.
+- **Start options:** `--device` and `--flash` are required. A device `D+spansion` is the
+  emulator's board D with the Spansion S29WS256N on every flash chip select (the owner's S75:
+  `siemens-s75+spansion`; `+spansion-dyb` with every sector protected at power-up), as a board
+  file of its own in the run directory. `--serial`, `--wav`, `--sdcard`,
+  `--accessory`, `--startup`, `--gdb` (port 1234, so one instance at a time), `--trace`,
+  `--trace-io`, `--trace-log`, `--trace-time` are passed to the emulator; any trace goes to
+  `trace.log`. `--icount shift=3,sleep=off` clocks the CPU by instructions (8 ns each, the
+  emulator's `--qemu-icount`), for speeds that don't depend on the host. Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`
+  for a fixed clock (the phone adds its own time-zone setting) or `-icount shift=3,sleep=off`.
+- **Flash writes:** the emulator opens the flash read-only by default, so whatever the phone
+  programs is gone after `stop`. `--rw` keeps it in the copy, `build/run/<name>/flash.bin`
+  (written back about 1 s after a change and completely when the VM stops); to boot it again,
+  copy it elsewhere first, since `start` clears the run directory.
+- **Serial console:** USART0 is connected to a bridge that appends everything to `serial.log`.
+  `serial --expect` and `wait --serial` search the whole log; `serial --send T --expect R` only
+  searches what arrives after the send. `--send` understands `\r`, `\n` and `\xNN`. Headset
+  accessories take the console lines, so the console is silent in headset tests.
+- **Serial boot:** `start … --serial --wait-serial` starts the emulator in its boot ROM's UART mode
+  (the emulator's `--wait-for-serial`) instead of the bootcore, and the bridge also offers the
+  console as a pty, `build/run/<name>/serial.pty`, that behaves like a USB-serial adapter. The
+  bsp's loader then runs as on hardware: `third_party/bsp/boot.sh -d build/run/<name>/serial.pty
+  --speed 921600 PAYLOAD`. Everything still lands in `serial.log`, and `serial --send` works after
+  `boot.sh` is stopped (RAM boot, [ramboot.md](ramboot.md)).
+- **Scripts:** one command per line: `sleep S`, `key K[:ms] …`, `shot NAME` (to
+  `OUTDIR/NAME.png`), `send TEXT` (to the serial console, with the same escapes as `--send`),
+  `expect REGEX [TIMEOUT]` (each expect searches after the previous match or send), `# comment`.
+  `capture NAME <start options> --script FILE --out DIR` starts, runs the script and stops.
+- **GSM network and SIM:** `--gsm cell` (the built-in cell, default), `--gsm off`,
+  `--gsm trxmux[:HOST:PORT]` (the Osmocom network of `tools/gsmnet/gsmnet.py`, default
+  127.0.0.1:5750) or `--gsm osmotrx:HOST:PORT`. The built-in cell takes `--gsm-arfcn N`,
+  `--gsm-pcs1900` and `--gsm-gsmtap HOST` (GSMTAP to UDP 4729; `tools/gsmnet/gsmtap.py capture`
+  records it). The virtual SIM takes `--sim virtual|none`, `--sim-imsi`, `--sim-operator`,
+  `--sim-ki`, `--sim-pin1` and `--sim-storage FILE` (used in place, created when missing). Results
+  and recipes: [research/emulator-gsm.md](research/emulator-gsm.md).
+- **Screenshots:** `shot --compare` exits 1 on a mismatch and writes `OUT.diff.png` (red: differing
+  pixels, blue: masked). A mask is a PNG of the screen's size; every pixel that isn't black is
+  ignored. `--tolerance N` allows a per-channel difference of N. `compare ACTUAL GOLDEN` does the
+  same without an instance.
+- **Audio:** `--wav` records 48 kHz stereo to `audio.wav`; the header is completed when the
+  instance stops. QEMU writes samples only while the phone has an audio stream open, so the file's
+  time line skips silent stretches and can't be used to measure gaps between sounds.
+  `tools/emu/audio.py` analyses captures: `info`, `silent`, `tone --freq F`, `correlate FILE REF`,
+  and `sine` writes a test tone.
+- **Hot plug:** the memory card and the accessory can change while the phone runs:
+  `mon NAME qom-set /machine/peripheral/SD_SLOT inserted false|true` and
+  `mon NAME qom-set /machine/peripheral/IO_CONNECTOR accessory headset-stereo`.
+- **ESN:** for a stock fullflash without `<flash>.esn`, the first start lets the emulator search for
+  the ESN; the driver keeps the sidecar in `build/cache/esn/<sha256>.esn`. When a sidecar exists
+  (`<flash>.esn`, else the cache entry for the flash), the driver passes its ESN and IMEI with
+  `--siemens-esn`/`--siemens-imei`. Tools that build a flash from a base run
+  `emu.py esn BASE --device D --out <flash>.esn` (or call `emu.ensure_esn`), because the emulator
+  can't identify a flash whose firmware slot was replaced and ignores a sidecar next to it
+  ([research/emulator-audit.md](research/emulator-audit.md#esn)). FW89 doesn't need a sidecar:
+  without one the emulator's OTP holds its default test identity (IMEI 490154203237518, ESN
+  12345678), which FW89 reads as its IMEI. `emu.py start --siemens-imei I --siemens-esn E` gives
+  the OTP those instead and ignores any sidecar; the tests that show the IMEI (settings,
+  imei) pass test values that way, so no phone's own IMEI reaches a screenshot or golden.
+
+
+**Interactive serial console** (for example NSH), in a real terminal:
+
+```sh
+python3 tools/fw89.py build --board el71 --config nsh && python3 tools/fw89.py flash --board el71 --config nsh
+python3 tools/emu/emu.py start nsh --device siemens-el71 --flash build/el71/flash-nsh.bin --serial
+tail -f build/run/nsh/serial.log & socat -u - UNIX-CONNECT:build/run/nsh/serial-in.sock; kill %1
+python3 tools/emu/emu.py stop nsh
+```
+
+Each line goes to the phone when you press Enter; Ctrl+D ends the console. The bridge forwards
+input as it arrives, from any number of clients at once, so `emu.py serial --send` works while a
+console is attached.
+
+## Bare-metal image
+
+`os/bare/build.sh el71|s75` builds the bare-metal first light (T1.3), outside `fw89.py`:
+boardgen into `build/<board>/gen-bare/` (not `gen/`, which on the S75 and the S68 is the phone's
+view of its shared image, D84), then `hal/` and `os/bare/` compiled with
+`arm-none-eabi-gcc`, linked with `os/bare/fw89-bare.ld` into `build/<board>/fw89-bare.elf`, and
+`fw89img mkimage` writes `build/<board>/fw89-bare.img`. It prints a banner, tests SDRAM and then
+`HB <n>` once a second on the serial console. `test/emu/bare_hello.py --board B` builds it, makes
+a flash, runs it and checks the serial lines, the PMIC watchdog toggles in the GPIO trace and
+the kept regions:
+
+```sh
+FW89_FULLFLASH_EL71=… python3 test/emu/bare_hello.py --board el71 --heartbeats 120
+```
+
+The same script builds the HAL test program (T2.3): `os/bare/build.sh B haltest SUITE.c...`
+links `test/hal/main.c`, `test/hal/tap.c` and the given suites into `build/<board>/haltest.elf`
+and `.img` ([HAL tests](#hal-tests)).
+
+**Include paths:** `hal/` sources get `-Ihal/include -Ibuild/<board>/gen-bare -Ihal/regs
+-Ithird_party/bsp/lib/gen`, in this order. `hal/regs/pmb887x.h` explains why: the bsp's
+generated register header includes `<pmb887x.h>`, which must find the shim, and the bsp's `gen/`
+has a `board.h` of its own. Other layers get neither `hal/regs` nor the bsp, except the HAL tests in `test/hal/`, which
+check register state: they get `hal/`'s paths plus `-Ios/bare`.
+
+**Early boot contract:** `hal/src/boot/head.S` (entry `__start` at 0xA0080100) calls
+`hal_boot_early()` and then `fw89_os_start(boot_flags)`, which the OS layer provides
+(`hal/include/hal/boot.h`). Until `fw89_os_start` has copied `.data` and cleared `.bss`, code
+may only use the stack (top of SRAM) and variables marked `HAL_SRAM_NOINIT`.
+
+## HAL tests
+
+HAL drivers are tested without NuttX (T2.3): a test program built on `os/bare` runs in the
+emulator and reports TAP on the serial console, and `tools/emu/haltest.py` judges it.
+
+```sh
+export FW89_FULLFLASH_EL71=… FW89_FULLFLASH_S75=…
+python3 tools/emu/haltest.py --board el71                          # every suite, about 8 s
+python3 tools/emu/haltest.py --board s75 --suite vic --suite usart  # some suites, in this order
+python3 tools/emu/haltest.py --board el71 --suite fail \
+  --expect-fail 'fail: deliberately failing assertion'             # passes only if that test fails
+python3 tools/emu/haltest.py --board s75 --suite mmci --sdcard tmp/card.img  # with a card in the slot
+```
+
+Without `--sdcard` the `mmci` suite skips its card tests (identification, single and multiple
+block DMA transfers, which write in the middle of the card: give it a copy, as emu.py does for
+an image).
+
+**How a run works:**
+- `haltest.py` builds the image with `os/bare/build.sh --name <name> <board> haltest <suite
+  files>` (`build/<board>/<name>.img`, named after the instance so that runs with different
+  suites can go on at the same time), writes it into FW89's slot of a copy of the fullflash
+  (`fw89img build-flash` → `build/<board>/<name>-flash.bin`),
+  boots it with `--serial --trace-io GPIO --trace-time`, waits (`--timeout`, 120 s) for the
+  result line or a `PANIC` line, stops the instance and judges the log
+  (`build/run/<name>/serial.log`). The instance is `haltest-<board>` unless `--name` says otherwise.
+- The test program boots like FW89 itself: stock bootcore, `head.S`, `hal_boot_early()`. Every
+  test therefore runs on the real board init (clocks, flash timings, SDRAM, watchdogs), and the
+  `boot` suite checks that init. Loading through the boot ROM's serial boot, as the bsp's tests
+  do, was not chosen: it skips the bootcore and `hal_boot_early()`'s starting state, needs a
+  host-side loader, and limits the program to 96 KiB of SRAM. Building a flash costs about a
+  second.
+- **A run fails**, naming the test, on: a `not ok` line; a `PANIC` line (an exception or
+  `hal_panic`, reported with the suite and the last test before it); a reset (a second `TAP
+  version 13`); no result line before the timeout; a plan or result line that doesn't match the
+  tests seen; the bsp's `third_party/bsp/unit/tap-result.awk` disagreeing with the verdict; an
+  interval between `PM_WADOG` toggles in the GPIO trace outside `hal/wdt.h`'s window.
+
+**The test program** (`test/hal/main.c`): USART0 at 115200, `.data` and `.bss`
+(`bare_init_ram()`), then `bare_os_init()` (below), then every suite linked in, in link order,
+then the plan and the result line; afterwards it only serves the PMIC watchdog. A suite after
+which an interrupt arrived from a source without a handler gets an extra `not ok`.
+
+**`hal/os.h` on bare metal** (`os/bare/os.c`, `os/bare/vectors.S`):
+- One thread; MMU and D-cache stay off.
+- **Interrupts:** `bare_os_init()` sets the IRQ, FIQ, abort and undefined-instruction stacks (in
+  `.bss`), moves ITCM from 0x01000000 to address 0 and copies the vector table there (low
+  vectors without an MMU; the stock firmware also has ITCM at 0, [hw/interrupts.md](hw/interrupts.md)
+  fact 11), masks every VIC source through `hal/vic.h` and unmasks IRQ. FIQ stays masked. The IRQ
+  vector claims the source (`VIC_IRQ_CURRENT`), calls its handler in IRQ mode with IRQ masked (no
+  nesting) and acknowledges it. `hal_irq_set_prio` takes 1–15 (higher first). A source without
+  a handler is masked when it fires and counted (`bare_irq_unhandled()`).
+- **Time:** `hal_time_us` and the delays poll the STM.
+- **Waits:** `hal_msleep`, `hal_sem_wait` and `hal_sem_timedwait` spin, serving the PMIC
+  watchdog. They don't use WFI: with a polled time base nothing guarantees a wake-up, and a
+  sleeping CPU would starve the watchdog. `hal_sem_post` is interrupt-safe; mutexes do nothing.
+- **Exceptions** (undefined instruction, aborts, SWI, FIQ, a jump to address 0) end in
+  `hal_panic`: `PANIC <what> at pc=… spsr=… fsr=… far=…` on the console, then no more watchdog
+  service, so the PMIC resets the phone.
+
+**Adding a test:**
+1. Put a suite in `test/hal/suites/<name>.c`; the file name is the suite's name.
+   ```c
+   // SPDX-License-Identifier: MIT
+   #include <hal/foo.h>
+   #include "../tap.h"
+
+   HALTEST_SUITE(foo) {
+   	tap_ok(hal_foo_init() == 0, "hal_foo_init succeeds");
+   	tap_eq_u32("FOO_CON after init", 0x11, FOO_CON);
+   }
+   ```
+   Every suite in `test/hal/suites/` runs by default (`boot` first, the others alphabetically),
+   so check.sh's emulator tier picks it up. Until T2.2, add the driver's own sources to
+   `hal_src` in `os/bare/build.sh`.
+2. Report with `tap_ok(cond, fmt, ...)`, `tap_eq_u32`, `tap_in_range` (both print the values
+   on failure), `tap_skip` and `tap_diag` (`test/hal/tap.h`). Names appear as `<suite>: <name>`;
+   keep them unique, since failures are reported by name.
+3. Test the driver through its `hal/` API, and read registers to check what it did:
+   `test/hal/` may include `<pmb887x.h>` (lint exception).
+4. Leave the hardware as the suite found it: mask the sources it enabled, detach its handlers,
+   stop its timers. The `boot` suite runs first because it checks the clocks before any suite
+   changes them.
+5. Loops wait against `hal_stm_us()` with a deadline. Serve the watchdog (`hal_pmic_wdt_poll()`,
+   or use `hal_msleep`/`hal_sem_timedwait`) in any wait that can last a second; every `tap_*`
+   call serves it too. Keep IRQ masked for less than a second.
+6. Timing bounds must survive the emulator's host stalling a few milliseconds now and then; check
+   lower bounds tightly and upper bounds loosely.
+7. Nothing reaches the console while USART0 runs at another rate: report afterwards (see
+   `suites/usart.c`). Before reprogramming USART0, wait about two character times after
+   `hal_usart0_flush` ([hw/usart.md](hw/usart.md) fact 6).
+8. Run it on both phones.
+
+**Selftests** (`test/hal/selftest/`, never run by default): `fail` has a deliberately failing
+assertion between two passing ones (check.sh runs it on the EL71 with `--expect-fail`); `crash`
+executes an undefined instruction and shows the PANIC report.
+
+S0.3's DSP harness (`test/emu/el71/dsp-hello/`) is not built on `os/bare`: it links the bsp's
+runtime and the bsp's DSP and EL71 audio drivers, which FW89 has no HAL for yet (T3.6). Its
+`run.py` judges its TAP output with `haltest.py`'s checks.
+
+## Building FW89
+
+```sh
+python3 tools/fw89.py build --board el71             # release: build/el71/fw89-el71.img, .elf, .map
+python3 tools/fw89.py build --board sgold2-132x176 --debug  # the S75 and S68 image (D84):
+                                                     # build/sgold2-132x176-debug/fw89-sgold2-132x176.img
+python3 tools/fw89.py build --board s75 --debug      # the same image, by one of its phones
+python3 tools/fw89.py build                          # every image (--board is repeatable)
+python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: build/el71/nuttx-nsh.img
+python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from $FW89_FULLFLASH_EL71
+python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
+python3 tools/fw89.py run --board s75 --sdcard tmp/card/card  # with a memory card: a directory or FAT image (D25)
+python3 tools/fw89.py run --board el71 --data-dir tmp/data  # /data pre-loaded with the files in tmp/data
+python3 tools/fw89.py flash --board s75 --no-samples  # without the sample music in /data/music/samples
+python3 tools/fw89.py mkdata --board s75 --dir tmp/data --out tmp/data.img  # just the sieffs image of /data
+python3 tools/fw89.py clean [--board el71] [--debug|--release]
+```
+
+`build` prints only its steps, the `size` line and a summary (image bytes and share of the fw
+region, static SDRAM and SRAM); NuttX's output goes to `build/<board>/nuttx-<config>.log`
+(`-v` shows everything). `--fresh` makes the NuttX tree and the CMake directory afresh; `-j N`
+sets the parallelism (default: all CPUs). `run` names its emulator instance `<tree>-run-<board>`
+(`--name` to change it), passes arguments after `--` to QEMU, stops the instance at Ctrl-C or
+after `--seconds` (`--keep` leaves it running), and takes `--no-build`. `flash` and `run` take
+`--base FILE` instead of the environment variable, and `--debug` and `--config` like `build`.
+`flash` and `run` (and `mkdata`) build `build/tools/mksieffs` (the sieffs driver's own
+`tools/sieffsimg`, from `third_party/sieffs`; only what is committed there is built) and make a
+sieffs volume of the board's data region (D67, D68: `FFS_0` in the phone's layout, ELKA on the
+EL71, SGOLD2 on the S75), which `fw89img build-flash --data-image` writes. By default it
+holds the sample music of `assets/samples/` in `/data/music/samples/` (D37; one file per format,
+made by `tools/samples/gen.py`, see `assets/samples/PROVENANCE`) plus, with `--data-dir`, the
+files of that directory: both are copied into `<out>/data-staging/`, the directory itself is not
+changed, and its files win over a sample at the same path. `flash --out FILE` writes the flash to
+FILE, the data image to FILE's stem + `-data.img` and stages in FILE's stem + `-data-staging/`
+(tests that run in parallel use it). `--no-samples` leaves the samples out;
+with neither, the region is erased and the firmware formats it at its first boot.
+The image itself carries the stock data it uses (DSP stream, audio script, MIDI bank, NTC table,
+SRT tones), bundled at `build` from `FW89_FULLFLASH_<BOARD>` (D124); `--stock-midi-bank` only
+adds the bank to the flash's stock region, which FW89 no longer reads. `mkdata` images
+only `--dir`. The emulator keeps
+nothing the phone writes unless the instance is started with `emu.py start --rw`.
+
+A RAM-boot payload (`--ram`) builds no data image: it mounts the phone's own FFS partitions
+from the flash with its changes in RAM ([ramboot.md](ramboot.md), D68).
+
+**Images and phones (D84).** A flash image is built per image of `boards/images.toml`: the EL71
+has its own (`el71`), the S75 and the S68 share `sgold2-132x176`, which finds the phone at start
+([architecture.md](architecture.md#3-boards) section 3). `--board s75` or `s68` builds that shared
+image, once, and then gives each of its phones its view of it in `build/<phone>[-debug]/`:
+`fw89-<phone>.img` and `.elf` (hard links to the image's), `gen/flashmap.json` (the phone's own
+map, naming the image), the image's `gen/board.h` and `board.c`, and a file `image` with the
+image's name. `flash`, `run` and the emulator tests work on those as before. Two builds of one
+image wait for each other (`build/<image>[-debug].lock`). The image carries each of its phones'
+stock data (DSP stream, NTC table, audio script, MIDI bank, SRT tones), bundled at build time
+from `FW89_FULLFLASH_<PHONE>`, and reads nothing of it from the phone (D124); `flash` (fw89img
+`build-flash`) still writes the stock region for the install tools and checks the phone's kept
+regions, per phone. NuttX's
+NSH image, the bare-metal image and the RAM-boot payloads are built per phone, as before, each
+with board data of its own (`build/<phone>-nsh/gen/`, `build/<phone>/gen-bare/`,
+`build/<phone>-ram[-debug]/gen/`), so building them never changes a phone's view.
+
+### What `build` does
+
+Following [spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md), "Recommended build flow":
+
+1. **boardgen** writes `OUT/gen/` (`board.h`, `board.c`, `defconfig.fragment`, `flashmap.json`;
+   for a shared image `flashmap-<phone>.json` per phone).
+2. **NuttX tree** `OUT/nuttx-<config>/`, made afresh when a pin (nuttx, nuttx-apps,
+   sieffs), the configuration (the config's `defconfig`, `configs/common/*.defconfig`, the
+   boardgen fragment), a `Kconfig` under `os/nuttx/` or a patch in `os/nuttx/patches/` changed,
+   otherwise reused:
+   - `nuttx/`, `apps/`: `git archive` of `third_party/nuttx` and `third_party/nuttx-apps`, plus
+     the `.version` file `git describe` would give;
+   - `nuttx/fs/sieffs/sieffs/`: a copy of `third_party/sieffs`, which FW89's patch 0005
+     compiles;
+   - FW89's NuttX patches applied to that copy ([NuttX patches](#nuttx-patches));
+   - `fw89/`: `hal/`, `os/nuttx/`, boardgen's `gen/` and the bsp's `lib/gen`, plus the fragment
+     as `configs/common/boardgen.defconfig`. These are synced on every build: a file is copied
+     only when its content changed, so Make rebuilds only what changed, and a file deleted in
+     the source is deleted in the copy (`sync/` lists what was copied);
+   - configured with `tools/configure.sh -l -a ../apps ../fw89/os/nuttx/boards/pmb887x/configs/<config>`,
+     with the venv first on `PATH` (kconfiglib).
+3. **NuttX with Make:** `make context`, then `make -C arch/arm/src head.o board/libboard.a`,
+   then `make export`. The export leaves out the chip's head object and, unless the final link
+   ran, `libboard.a`, so both are built first; the head is copied to `OUT/nuttx-<config>/head.o`.
+   The export package is unpacked into `OUT/nuttx-<config>/export/`, again keeping files whose
+   content didn't change, so CMake recompiles only what a header change touches. Its
+   `scripts/ld.script` (the board's, still with `#include <nuttx/config.h>`) is preprocessed into
+   `OUT/nuttx-<config>/ld.script`.
+4. **CMake** (`CMakeLists.txt`, toolchain `cmake/arm-none-eabi.cmake`, Ninja, in `OUT/cmake/`)
+   builds the userland against the export and links `OUT/fw89-<board>.elf`: the head object
+   first, then FW89's objects, then one `--start-group` with FW89's libraries and every library
+   in the export's `libs/`; `-T ld.script --entry=__start --gc-sections`, map in
+   `OUT/fw89-<board>.map`.
+5. **Image:** `fw89img mkimage --flashmap OUT/gen/flashmap.json` flattens the ELF (what
+   `objcopy -O binary` would do) and fills in 0x00–0xFF, with the debug flag for `--debug`. The
+   build fails if the image is larger than the fw region of `flashmap.json`. A shared image is
+   made with its first phone's map; its header names the image (`132x176`), has hardware ID 0
+   and lists only the regions it places (fw, stock, crashlog, apps), the same on each phone, so
+   `build-flash` takes it with either phone's map.
+
+`--config nsh` runs steps 1 and 2, a plain `make`, and step 5 on NuttX's own `nuttx` ELF:
+`OUT/nuttx-nsh.elf` and `.img` (NSH on the console, ostest, assertions, the FIQ selftest).
+
+NuttX's CMake build doesn't support ARM926, and Make writes into its own tree, the apps tree and
+the board's `src/`; hence Make, in a copy (`third_party/` is never written).
+
+### NuttX patches
+
+The NuttX submodule is never modified (D4, D28). FW89's few changes to NuttX are patches in
+`os/nuttx/patches/`, which `tools/fw89.py` applies in name order to the `git archive` copy in
+`OUT/nuttx-<config>/nuttx/` with `git apply` (no fuzz, paths relative to NuttX's top
+directory). A patch that doesn't apply stops the build with `git apply`'s message
+(`fw89: error: os/nuttx/patches/NNNN-….patch does not apply to third_party/nuttx (<tag>); rebase
+it …`); changing, adding or removing a patch makes the tree afresh. Each patch starts with a
+header saying what it changes and why, and must be rebased when the NuttX pin moves.
+
+| Patch | Changes | Why |
+|---|---|---|
+| `0002-fat-lfn-utf8-short-names.patch` | `fs/fat`: `fat_path2dirname()` narrows the long name (UCS-2 with `CONFIG_FAT_LFN_UTF8`) character by character before trying it as a short name, and terminates it | with `CONFIG_FAT_LFN_UTF8` it read the UCS-2 buffer as a C string: `big5.dat` was created as `B`, and files that have only a short name (as mtools and Windows write `README.TXT`) couldn't be opened on `/card` (T3.4, `test/emu/card_test.py`'s image card) |
+| `0003-fat-read-only-media.patch` | `fs/fat`: a block driver whose geometry says it isn't write-able is mounted read-only (it was refused with `EACCES`); open for writing, `O_CREAT`, `O_TRUNC`, unlink, mkdir, rmdir and rename fail with `EROFS`, and `fat_hwwrite()` refuses as a backstop | written for RAM-boot images that kept the card read-only (until D38's amendment of 2026-12-10); NuttX's `mount()` ignores `MS_RDONLY`, and a driver that refuses writes leaves FAT with a cached directory entry it can't write back, after which every read of the card fails until it is remounted (T7.5, `test/emu/ramboot_test.py`). Now it makes physically write-protected cards mount read-only |
+| `0004-fat-full-length-short-names.patch` | `fs/fat`: `fat_path2dirname()` tries names of up to 12 characters (8 + dot + 3) as short names, not 11 | a file stored with a short name only (as mtools and Windows store names that fit 8.3) whose name uses all 12 characters, such as `hellodec.elf`, gave `ENOENT` (S9.1; `test/emu/card_test.py`'s image card has `fullname.dat` and `UPPERNAM.TXT`) |
+| `0005-sieffs.patch` | `fs/sieffs/`: NuttX's binding of the sieffs driver (`CONFIG_FS_SIEFFS`, with the block layout, the volume's name, the piece size and the record index's size; `stat()` on a read-only volume reports no write permission, which the Files app reads), compiled from `fs/sieffs/sieffs`, where `tools/fw89.py` copies `third_party/sieffs`; `fs/Kconfig`, `fs/Makefile`, `fs/mount/fs_mount.c` (the MTD file systems' table, `sieffs`) | the phones' own file system on `/data` (doc/decisions.md D67, D68); the driver itself has no NuttX dependency and stays in its own repository |
+| `0007-rename-no-replace.patch` | `fs/vfs/fs_rename.c`: a mount point's `rename()` no longer removes a taken target before the file system's rename, which refuses it (`EEXIST`, `EISDIR`, `ENOTDIR`); a directory is still never moved into its own subdirectory. `fs/fat`: a new name that finds the old entry itself (another case of the same name) renames it | the phones' firmware refuses a taken name and Files asks for another one (doc/decisions.md D28, amended 2026-12-11); the removal also lost a file renamed to another case of its own name, on sieffs and FAT |
+| `0008-stack-overflow-report.patch` | `sched/sched/nxsched_checkstackoverflow.c`: a stack whose bottom `CONFIG_STACKCHECK_MARGIN` bytes were touched calls `up_stack_overflow()` (declared in `include/nuttx/arch.h`) instead of `DEBUGASSERT`; `STACKCHECK_MARGIN` may be set with `STACK_COLORATION` alone | release builds check too, and the panic names the thread (doc/decisions.md D83); `DEBUGASSERT` is compiled out of release builds, and an overflow of the UI thread silently corrupted powerd's stack |
+| `0009-fat-extents-pin.patch` | FAT `FIOC_FATEXTENTS` returns an open file’s physical sector runs and pins its clusters against writes and truncation | RAM-boot paging reads `fw89.img` directly from sectors so the pager can run even while another thread owns the FAT lock ([D89](decisions.md)) |
+| `0012-cond-timeout-waiters.patch` | `libs/libc/pthread`: a timed-out `pthread_cond_clockwait()` takes itself off the condition's waiter count, or consumes the post a signaller already sent it | the count only grew, so each broadcast posted once for every waiter that had ever timed out, and later waits on that condition returned at once: the video engine's 20 ms wait ran about 2,000 times a second, 10–27 % of the ARM's time while a video plays ([video.md](video.md#benchmark-set-2026-12-17)) |
+
+In the debug console, `fw89 paging` reports the mode, page and frame counts, heap bytes returned,
+soft faults, card fills, evictions, retries, total and maximum fill time in microseconds and
+faults from locked code or with interrupts disabled. `fw89 paging drop` clears the cache for
+a cold run. Use it only with the backing card inserted. See [RAM boot](ramboot.md#demand-paging).
+
+To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
+`a/` and `b/` prefixes relative to NuttX's top directory below the header.
+
+### Build directories
+
+| Path | What |
+|---|---|
+| `build/<board>/` | release build: `fw89-<board>.elf`, `.img`, `.map`, `flash.bin`, `gen/`, `boardgen.log`; the bare-metal images (`fw89-bare`, `haltest`, …) with their own `gen-bare/` |
+| `build/sgold2-132x176/`, `-debug/` | the S75 and S68 image's build, as above; `build/s75[-debug]/` and `build/s68[-debug]/` then hold each phone's view of it (`fw89-<phone>.img`, `.elf`, `gen/`, `image`) and its flashes |
+| `build/<board>/nuttx-fw89/` | NuttX tree of the release build: `nuttx/`, `apps/`, `fw89/`, `export/`, `head.o`, `ld.script`, `tree.json` (what the tree was made from) |
+| `build/<board>/nuttx-fw89.log` | NuttX's configure and Make output |
+| `build/<board>/cmake/` | CMake build directory of the userland |
+| `build/<board>/nuttx-nsh/`, `nuttx-nsh.{elf,img,log}` | the NSH image (`--config nsh`) |
+| `build/<board>-debug/` | the same for `--debug`, with the tree `nuttx-fw89-debug/` |
+| `build/<board>-ram/`, `build/<board>-ram-debug/` | RAM-boot builds (`--ram`, [ramboot.md](ramboot.md)): `fw89-<board>.bin` (the `boot.sh` payload), `.elf`, `.map`; trees `nuttx-fw89-ram[-debug]/`; `build/<board>-ram/fw89-bare.bin` from `--config bare --ram` |
+
+### Release and debug
+
+| | release | debug (`--debug`) |
+|---|---|---|
+| NuttX config | `configs/fw89` (`CONFIG_NDEBUG`; the stack margin check, 64 bytes) | `configs/fw89-debug`: assertions, error and warning output, the stack checks with a 256-byte margin ([Debug commands](#debug-commands)) |
+| userland | `-Os -g -DNDEBUG` | `-Og -g -DFW89_DEBUG=1` |
+| image header | | debug flag (bit 1) |
+
+Both include `configs/common/base.defconfig` (every FW89 NuttX config), the boardgen fragment and
+`configs/common/fw89.defconfig`: init task `fw89_main`, message queues for lib/bus
+(`CONFIG_MQ_MAXMSGSIZE=64`, 64 preallocated messages; more come from the heap), procfs,
+`CONFIG_DEBUG_OPT_UNUSED_SECTIONS` so `--gc-sections` drops unused NuttX code. NuttX is `-Os`
+in both. Every config uses NuttX's own libm (`CONFIG_LIBM`), so `<math.h>` is in the export:
+the default would link newlib's libm, whose header the userland can't see.
+
+### Compiler flags and layers
+
+- **Every userland target:** `-mcpu=arm926ej-s -mfloat-abi=soft -mthumb -std=c17
+  -ffunction-sections -fdata-sections -fno-common -D__NuttX__`. Headers come only from the
+  export's `include/` and GCC's own `include/` (`-nostdinc`): newlib's headers are never on the
+  path (S0.1 export caveat 4). The export has no `<setjmp.h>` (`CONFIG_ARCH_SETJMP_H` is off).
+- **Thumb by default; ARM** for every target defined under `third_party/codecs/` and for those
+  listed in `FW89_ARM_CODE` in `CMakeLists.txt` (`-marm`). NuttX itself and `hal/` are ARM; they
+  are built by NuttX's Make.
+- **Layers:** `CMakeLists.txt` adds every `lib/<name>/`, `services/<name>/`, `ui/` and
+  `apps/<name>/` that has a `CMakeLists.txt`. Each target sees the export, GCC's headers and the
+  include directories of what it links; apps link `fw89_sdk` (`sdk/include`) and nothing else.
+  FW89's own targets compile with `-Wall -Wextra -Werror`, and `tools/check_includes.py` runs in
+  front of the compiler: it resolves every `#include` of the source and of the FW89 headers it
+  reaches with the compiler's search path and fails the compile when one leaves the layer
+  (`file:line: error: layering (apps): #include <nuttx/config.h> is a NuttX header; …`). Include
+  paths alone can't keep NuttX out, because NuttX's POSIX headers include `<nuttx/…>`
+  themselves. Targets whose sources are under `third_party/` are neither checked nor held to
+  `-Werror`.
+- `hal/`, `platform/` and `os/nuttx/` are compiled by NuttX's Make (the chip's `Make.defs`),
+  not by CMake; their objects reach the userland link through the export's `libarch.a`. Services
+  include `platform/include/` for the platform API.
+
+### Adding a library, service or app
+
+- **Library:** `lib/<name>/CMakeLists.txt` with `add_library(fw89_<name> STATIC …)`,
+  `target_include_directories(fw89_<name> PUBLIC include)` and `target_link_libraries` for the
+  other libraries it uses. The same file serves the host tests (`test/host/lib/`), so it must not
+  use anything firmware-only. It is found by the glob; nothing else to edit.
+- **Service:** `services/<name>/CMakeLists.txt`, the same way. A service's start function is
+  called from `services/init/src/fw89_main.c`. Only code that the image references is linked:
+  `fw89_main` is the root.
+- **App:** `apps/<name>/CMakeLists.txt` calling `fw89_app(<name> <sources>)`: a library that
+  links `fw89_sdk` only, defining `const struct fw89_app_def fw89_app_<name>`
+  (`sdk/include/fw89/app.h`). The top-level `CMakeLists.txt` writes the app table from every
+  `fw89_app()` call and links the apps into the UI; the host UI tests do the same. `apps/uidemo`
+  calls it in debug builds only.
+- **Third-party code:** `third_party/<name>/` with its own target (see `services/mediad` for
+  lodepng, and `third_party/libjpeg-turbo/fw89_jpeg.cmake`, which two services include); for ARM
+  code, add the target to `FW89_ARM_CODE`.
+- **T5.1's decoders:** when `third_party/codecs/CMakeLists.txt` exists it is added before the
+  layers and all its targets are compiled as ARM, at `-O2 -fwrapv` in release and debug
+  (`FW89_CODEC_FLAGS`). pvmp3 and PV aacdec are C++, so CMake enables C++ for them
+  (`arm-none-eabi-g++`, `-std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics`, the
+  same `-nostdinc` headers); they use no C++ runtime and the image still links as C.
+  `services/audiod/` is picked up by the services glob and links the codec targets by name
+  (`services/audiod/decoder/CMakeLists.txt` adds `third_party/codecs/` itself when nothing has,
+  as in the host tests). Until audiod calls them, only debug images link the decoders (through
+  `-Wl,--undefined=dec_register_arm`), so their link against NuttX is checked on every build;
+  they add about 470 KB to the image ([audiod-decoders.md](audiod-decoders.md#in-the-firmware-build)).
+
+### Offline
+
+The build downloads nothing. Every input is a submodule (NuttX's one downloading component on
+FW89's configurations was littlefs, gone since D68). Checked
+by building both boards from a fresh clone with `http_proxy`, `https_proxy` and `ALL_PROXY` set
+to a closed port and `curl` and `wget` on `PATH` replaced by stubs that log and fail (network
+namespaces are not available in the container): no stub was called and nothing tried to connect.
+
+### Telephony (in every image)
+
+D30's stack, from spike S8.3 ([spikes/S8.3-osmocom.md](spikes/S8.3-osmocom.md)), is in every
+image of FW89's userland since D66, flash images and RAM payloads, release and debug:
+OsmocomBB's layer23 with libosmo-gprs and libosmocore, as one app that does GSM service and
+GPRS (D64, **Both** below). Such an image is AGPL-3.0 as a whole. The build needs the Osmocom
+sources and stops with a hint without them.
+
+[SieGSM](../third_party/siegsm/README.md) is a sibling repository pinned as
+`third_party/siegsm`. For a local-only checkout with the sibling next to the
+firmware repository, initialize it from that local path. In a linked worktree,
+use the absolute path to the sibling repository.
+
+```sh
+git config --local submodule.third_party/siegsm.url "$PWD/../siegsm"
+scripts/worktree-setup.sh
+```
+
+The local URL is shared by linked worktrees. For a local SieFFS checkout use
+`git config --local submodule.third_party/sieffs.url "$PWD/../sieffs"` as well.
+The setup script allows file transport for those explicit local paths only.
+
+The existing `tools/telephony` and `tools/gsmnet` commands point into SieGSM.
+Their generated inputs and logs stay in FW89's build directory. The module's
+README also describes the independent Linux build and its host tests.
+
+```sh
+python3 tools/telephony/fetch_osmocom.py                      # sources into build/osmocom-src/
+python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the emulator's cell
+```
+
+- **Sources:** the fetch script takes libosmocore, libosmo-gprs and osmocom-bb shallowly at the
+  pinned commits, and talloc 2.5.0 from its tarball (SHA-256 checked). It needs the network
+  once; the build itself downloads nothing, and it stops with a hint when the sources are
+  missing. Pins:
+  - libosmocore `09d23d61c350`;
+  - libosmo-gprs `47b03fe1aef8`;
+  - osmocom-bb `168b8c5fe49e`.
+
+  The full hashes are in the script and in `third_party/siegsm/third_party/osmocom/PROVENANCE`.
+- **Build:**
+  - `third_party/siegsm/third_party/osmocom/CMakeLists.txt` builds the stack, with its in-process glue in
     `third_party/siegsm/third_party/osmocom/port/inproc/` and FW89's NuttX port in `os/nuttx/siegsm/`
     (doc/siegsm-port.md).
   - `services/telephony` starts the app on `/data/fw89var/telephony/both.cfg`; when the file is
@@ -510,7 +1145,7 @@ host tests are `python3 test/host/java/test_midp.py` and ctest `java.test_javad`
 | `fw89_main: start board=<b> build=<release\|debug>` | `fw89_main`, first thing |
 | `fw89_main: bus OK` | a lib/bus call between two threads over NuttX's message queues worked |
 | `fw89_main: bus FAIL <step> <errno>` | it didn't (`open`, `thread`, `call` or `reply`) |
-| `storaged: no card (cd <high\|low>)`, `storaged: card <blocks> blocks <MiB> MiB <sdsc\|sdhc> clock <Hz> cid <mid> <oid> <pnm> (cd …)`, `storaged: mounted /card` | storaged's probe at start, before `bus OK`, and after each card-detect edge (`storaged: cd edge, level …`); also `card unusable <errno>`, `mount failed <errno>`, `card still there`, `removed /card` (`services/storaged/include/storaged/storaged.h`) |
+| `storaged: no card answered (cd <high\|low>)`, `storaged: card <blocks> blocks <MiB> MiB <sdsc\|sdhc> clock <Hz> cid <mid> <oid> <pnm> (cd …)`, `storaged: mounted /card` | storaged's probe at start, before `bus OK`, and after each card-detect edge (`storaged: cd edge, level …`); also `card unusable <errno>`, `mount failed <errno>`, `card still there`, `card stopped answering (cd …)` (platform/sd's `sd: card stopped answering after …` before it), `probe again after the loss (<n>)`, `removed /card (<reason>)` (`services/storaged/include/storaged/storaged.h`); platform/sd's error lines (`sd: … failed …`, `sd: clock … after an error`) are limited to 8 per 10 s, then `sd: <n> more error lines in 10 s not shown` |
 | `fw89_main: ui <0\|-errno>` | the UI started (`ui_start()`, after the DSP line); `display: <panel> <w>x<h>` comes just before it |
 | `input: END released` | END, held since power-on, was let go; keys on its input line (NAV_UP, SEND) count from here |
 
@@ -643,12 +1278,14 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 dmesg` | the system log's RAM ring as text, oldest line first (also with no `/data` and no card; D113's amendment) |
 | `fw89 card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
 | `fw89 card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |
+| `fw89 card fault N` | The next N transfer commands and CMD13s time out without reaching the card (`sd_inject_silence`): 1 or 2 is a retried error, 4 or more a card that stopped answering, which storaged unmounts and mounts again: `card: fault <n>` |
 | `fw89 card tree DIR` | Every file under DIR (on `/card` or `/data`, single spaces allowed) with its size and CRC-32, and every folder: `card: tree <size> <crc> <path under DIR>`, `card: tree dir <path>`, then `card: tree done <files>` (T6.2) |
 | `fw89 flash-refuse` | the write-refusal test (flash and RAM-boot images): the NOR driver is asked to program 0xFFFF words (which change nothing) at each board region outside the writable flash and, in a RAM boot, around each stock FFS volume's ends; `flash-refuse: 0x<addr>+<len> <err>` each, then `flash-refuse: OK <n>` when every one was refused (-11) or `flash-refuse: FAIL …` ([ramboot.md](ramboot.md), "Writing the FFS") |
 | `fw89 rww [SECONDS] [HOLD_US]` | the read-while-write proof: `/data` writes for SECONDS (5) with every program and erase holding its partition busy for HOLD_US (15000), while the tick runs from flash; `rww: ops <n> at <lo>-<hi> … ticks <n> expected <n> OK\|FAIL` |
 | `fw89 tone FREQ SECONDS [VOLUME [speaker\|headset]]` | plays a sine of FREQ Hz computed on the ARM at 44.1 kHz mono through platform/dsp, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held (on the EL71 the side key the bsp calls PTT), for runs without a console |
 | `fw89 dsp-info` | `dsp-info: state=<0\|-errno> mask=0x<id> personality=<name> volume=<step> power=<on\|gated\|pw_down>`, the stream line (bytes, records, words, source address, boot time, SHA-256, accepted), a line per pipe (sent, rejected, timeouts, longest µs) and the PCM counters |
 | `fw89 dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
+| `fw89 dsp-hang` | Debug images: the DSP stops answering (interrupts off in a loop over its idle loop's first words); the next DSP command or hold restarts it (D123): `dsp-hang: <0\|-errno>` |
 | `fw89 help` | Lists the firmware, UI and app commands available on this debug console. |
 | `fw89 ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
 | `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit `0000000` and build date 2026-12-06, for goldens) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89var/fw89-test.cfg`, then `/card/fw89-test.cfg` |
@@ -738,7 +1375,7 @@ FW89_FULLFLASH_EL71=… python3 test/emu/card_test.py --board el71
 The display API for the UI is `platform/include/platform/display.h`, called directly (no NuttX
 LCD device): LVGL's flush callback passes its area and buffer to `display_flush_async()`.
 
-At start-up every build boots the DSP from the stock region and prints `dsp: booted mask 0x0801
+At start-up every build boots the DSP from the image's own copy of the stream (D12) and prints `dsp: booted mask 0x0801
 stream <bytes> bytes sha256 <8 hex digits> in <us> us` or `dsp: refused: <reason>`, then
 `fw89_main: dsp <0|-errno>`; a refused stream leaves the rest running.
 `test/emu/dsp_test.py --board B [--no-build] [--only tone|headset|corrupted]` (T3.6) checks

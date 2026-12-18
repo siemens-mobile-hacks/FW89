@@ -35,6 +35,7 @@ struct flacdsp {
 	uint32_t rate;
 	uint8_t ch, bps;
 	uint16_t max_block;
+	uint32_t max_frame; /* bytes; bounds the search for a frame's end */
 	uint64_t total; /* samples, 0 when unknown */
 	uint32_t bitrate;
 	struct dec_in in;
@@ -198,11 +199,12 @@ static int next_frame(struct flacdsp *s, struct fd_header *h, uint32_t *len) {
 		}
 		uint16_t crc = crc16(0, p, h->len);
 		uint32_t done = h->len, q = h->len + 1u;
+		uint32_t limit = avail < s->max_frame + 1 ? avail : s->max_frame + 1;
 		struct fd_header nh;
 		for (;;) {
-			const uint8_t *ff = q < avail ? memchr(p + q, 0xFF, avail - q) : NULL;
+			const uint8_t *ff = q < limit ? memchr(p + q, 0xFF, limit - q) : NULL;
 			if (!ff) {
-				q = avail;
+				q = limit;
 				break;
 			}
 			q = (uint32_t)(ff - p);
@@ -217,7 +219,7 @@ static int next_frame(struct flacdsp *s, struct fd_header *h, uint32_t *len) {
 			q++;
 		}
 		/* Last frame of the stream or the last complete packet in a feed. */
-		if (to_end && avail >= done + 2) {
+		if (to_end && avail >= done + 2 && avail <= s->max_frame) {
 			crc = crc16(crc, p + done, avail - 2 - done);
 			if (crc == dec_be16(p + avail - 2)) {
 				*len = avail;
@@ -272,6 +274,9 @@ static int fd_open(void *state, const struct dec_reader *rd, const struct dec_pr
 	        s->bps < 4 || max_frame > DEC_FLAC_DSP_MAX_FRAME)
 		return DEC_ERR_UNSUPPORTED;
 	s->max_block = (uint16_t)max_block;
+	/* Unknown (0): a verbatim frame's, the largest there is. */
+	s->max_frame = max_frame ? max_frame
+	                         : 18u + s->ch * (2u + (max_block * (s->bps + 1u) + 7u) / 8u);
 	s->first = off;
 	if (s->feed && rd->seek(rd->ctx, off) != 0)
 		return DEC_ERR_IO;

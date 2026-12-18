@@ -361,7 +361,7 @@ has the full S75 procedure).
 - **Expected** (`storaged.c:79, 93`): `storaged: card <blocks> blocks <n> MiB <sd|sdhc|mmc|mmchc>
   clock <hz> cid <mid> <name> <rev> (cd <high|low>)` and `storaged: mounted /card` (until
   2026-12-10 RAM boot printed `mounted /card read-only`, D38 amended).
-  Without a card `storaged: no card (cd <level>)` (`:65`).
+  Without a card `storaged: no card answered (cd <level>)` (`:65`).
 - Then `fw89 card info` (`services/init/src/card_cmd.c:83`), `fw89 fs ls /card`,
   `fw89 card sum /card/<file>` (`card_cmd.c:112`: its CRC-32 must equal the PC's) and
   `fw89 card raw 2048` (`card_cmd.c:196`: note the KiB/s; the emulator's card has no access time).

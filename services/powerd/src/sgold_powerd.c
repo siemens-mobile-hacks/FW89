@@ -41,18 +41,32 @@ static uint32_t now_ms(void) {
 	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
 }
 
-/* With a supply in, the level from the AMC cycle's L, as the stock's gauge (charging.md fact 40). */
-static int sample(struct powerd_battery *out) {
+static struct charge_display disp;
+static int plug_pct = -1; /* the level when the supply came, held while it charges */
+
+/* With a supply in, the voltage is the AMC cycle's L, as the stock's gauge's (charging.md fact
+   40); while it charges the level is the plug-in one, as the stock's (battery.md facts 42, 43),
+   and the level shown rises from it (D121, amendment). */
+static int sample(struct powerd_battery *out, uint32_t now) {
 	struct power_battery bat;
 	int ret = power_battery_read(&bat);
 	if (ret < 0)
 		return ret;
 	int mv = bat.mv;
-	sgold_charge_low(&mv);
-	uint8_t pct = s66_percent(mv);
-	*out = (struct powerd_battery){
-	        .mv = (uint16_t)mv, .raw_mv = (uint16_t)bat.mv, .percent = pct, .capacity = pct};
+	bool low = sgold_charge_low(&mv);
+	*out = (struct powerd_battery){.mv = (uint16_t)mv, .raw_mv = (uint16_t)bat.mv};
 	sgold_charge_status(out);
+	int volt = s66_percent(mv);
+	if (!out->charging || plug_pct < 0)
+		plug_pct = out->charging ? s66_percent(mv - DISPLAY_LIFT_MV) : volt;
+	int gauge = out->charging ? plug_pct : volt;
+	struct display_in in = {.supplied = out->charging,
+	        .gauge_pct = gauge,
+	        .l_pct = low ? s66_percent(mv - DISPLAY_LIFT_MV) : -1,
+	        .volt_pct = volt};
+	sgold_charge_display(&in);
+	out->capacity = (uint8_t)gauge;
+	out->percent = (uint8_t)shown_update(&disp, &in, now);
 	return 0;
 }
 
@@ -78,7 +92,7 @@ static void read_cfg(struct policy_cfg *cfg) {
 static void backlight(bool fresh, uint32_t now) {
 	unsigned int level = policy_level(&pol);
 	int ret = pol.screen == POWERD_SCREEN_DIM ? display_backlight_dim(pol.dim_pwm)
-	                                        : display_backlight_set(level);
+	                                          : display_backlight_set(level);
 
 	if (policy_backlight_result(&pol, ret, fresh, now))
 		printf("powerd: backlight level=%u error %d%s\n", level, ret,
@@ -145,7 +159,8 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			fresh.backlight_s = (uint16_t)(pol.cfg.backlight_ms / 1000u);
 			fresh.autolock_s = (uint16_t)(pol.cfg.autolock_ms / 1000u);
 			fresh.brightness = pol.cfg.brightness;
-			ret = battery ? sample(&fresh.battery) : -ENODEV;
+			/* The monitor's last sample (every SAMPLE_MS): the level shown has its state there. */
+			ret = battery ? 0 : -ENODEV;
 			if (answer)
 				bus_reply(bus, msg, ret, &fresh, sizeof(fresh));
 			return;
@@ -184,7 +199,7 @@ static void *monitor(void *arg) {
 		if (battery && (charge || now - last >= SAMPLE_MS)) {
 			last = now;
 			uint16_t mv = status.battery.mv;
-			if (sample(&status.battery) == 0 &&
+			if (sample(&status.battery, now) == 0 &&
 			        (charge || status.battery.mv != mv || now - published >= PUBLISH_MS)) {
 				bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_BATTERY, &status.battery,
 				        sizeof(status.battery));
@@ -213,11 +228,12 @@ int powerd_start(void) {
 	/* A board without a battery reading (power_init -ENODEV) still gets the screen policy. */
 	int ret = power_init();
 	battery = ret == 0;
+	shown_init(&disp);
 	if (battery) {
 		int r = sgold_charge_init();
 		if (r < 0)
 			printf("powerd: charging failed to start %d\n", r);
-		ret = sample(&status.battery);
+		ret = sample(&status.battery, now_ms());
 	}
 	if (ret < 0 && ret != -ENODEV)
 		return ret;

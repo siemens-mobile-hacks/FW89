@@ -2378,7 +2378,7 @@ PMB887X_MEMORY_TIMING=1 python3 test/emu/video_test.py --board s75 --no-build --
 ```
 
 This separate check plays ten seconds of MPEG-4 with a 44.1 kHz stereo
-AAC track. It requires completed [DSP rotations](aac-dsp.md), no command
+AAC track. It requires no command
 errors, visible pictures and both tones without a missing 20 ms window
 between onset and fade-out. EL71 uses 440 Hz on the left and 880 Hz on
 the right. The S75 speaker mixes them and its startup fade shortens the

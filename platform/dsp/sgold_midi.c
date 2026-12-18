@@ -14,9 +14,7 @@
 #include <string.h>
 
 #include <board.h>
-#ifndef FW89_RAMBOOT
 #include <fw89_audio.h>
-#endif
 #include <hal/dsp.h>
 #include <hal/os.h>
 #include <hal/sgold.h>
@@ -24,7 +22,6 @@
 #include <platform/sgold_ima.h>
 
 #include "sgold_internal.h"
-#include "sha256.h"
 
 #define RING             4u
 #define FRAME            DSP_MIDI_FRAME_WORDS
@@ -45,17 +42,8 @@
 /* The SGOLD bank (doc/hw/sgold-s66-dsp.md "Stock MIDI"): the same bytes in every SGOLD stock. */
 #define TABLE_WORDS  0xD0Eu
 #define WAVE_WORDS   0x1575u
-#define TABLE_OFFSET 0x9bcec   /* S66 v34: the table is in initialised data */
-#define WAVE_OFFSET  0x134de38 /* S66 v34 */
 
-#ifdef FW89_RAMBOOT
-static const uint8_t table_sha256[SHA256_BYTES] = {0xf0, 0x0b, 0x6f, 0xc5, 0x06, 0xd7, 0x2c, 0xb6,
-        0x06, 0xae, 0xb1, 0xe6, 0x58, 0xb4, 0x88, 0xc6, 0xb5, 0xb0, 0xae, 0x66, 0x2b, 0x66, 0xf2,
-        0x89, 0xa2, 0xce, 0xda, 0x86, 0x1f, 0xbd, 0x91, 0xf0};
-static const uint8_t wave_sha256[SHA256_BYTES] = {0x2a, 0xbf, 0x5e, 0x2f, 0x1b, 0x10, 0x3f, 0xa2,
-        0xe8, 0xfb, 0xd2, 0x3e, 0xf5, 0x81, 0x1f, 0x89, 0xb8, 0xfc, 0xb2, 0xbb, 0x7b, 0x70, 0xdb,
-        0xc0, 0xc2, 0x7d, 0x08, 0x65, 0x84, 0x67, 0x3c, 0xb4};
-#elif !defined(FW89_AUDIO_MIDI_TABLE)
+#ifndef FW89_AUDIO_MIDI_TABLE
 #error "no MIDI bank: tools/fw89.py bundles it from FW89_FULLFLASH_S66 (D118)"
 #else
 static_assert(FW89_AUDIO_MIDI_TABLE_SIZE == TABLE_WORDS * 2, "S66 embedded MIDI table size");
@@ -83,23 +71,10 @@ static struct {
 /* --- The bank ------------------------------------------------------------------------------- */
 
 static int find_bank(void) {
-#ifdef FW89_RAMBOOT
-	/* RAM boot over the S66 v34 the DSP stream identified: its own bank, checked. */
-	const uint8_t *table = (const uint8_t *)(FW89_FLASH_BASE + TABLE_OFFSET);
-	const uint8_t *waves = (const uint8_t *)(FW89_FLASH_BASE + WAVE_OFFSET);
-	uint8_t digest[SHA256_BYTES];
-
-	fw89_sha256(table, TABLE_WORDS * 2, digest);
-	if (memcmp(digest, table_sha256, sizeof(digest)) != 0)
-		return -ENOENT;
-	fw89_sha256(waves, WAVE_WORDS * 2, digest);
-	if (memcmp(digest, wave_sha256, sizeof(digest)) != 0)
-		return -ENOENT;
-#else
 	/* Bundled from the owner's fullflash and checked at build time (tools/sgold/audio.py). */
 	const uint8_t *table = FW89_AUDIO_MIDI_TABLE;
 	const uint8_t *waves = FW89_AUDIO_MIDI_WAVES;
-#endif
+
 	midi.bank.table = (const uint16_t *)(const void *)table;
 	midi.bank.table_words = TABLE_WORDS;
 	midi.bank.waves = (const uint16_t *)(const void *)waves;
@@ -239,8 +214,6 @@ static int start_locked(const uint16_t *frame) {
 		return -EBUSY;
 	if (midi.bank_err)
 		return midi.bank_err > 0 ? -ENOENT : midi.bank_err;
-	if (!sgold_audio_route_ok())
-		return -EBADMSG;
 	memset((void *)midi.full, 0, sizeof(midi.full));
 	midi.fill = midi.play = 0;
 	midi.off_left = 0;

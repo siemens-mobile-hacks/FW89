@@ -369,6 +369,38 @@ struct charge {
 	} step;
 };
 
+/*
+ * The level shown while charging (D121 amendment, doc/powerd.md "The level shown while charging"):
+ * an estimate for the user only; the gauge, the alerts, the charging and the charge log keep the
+ * stock's values. With a supply charging, from the plug-in value it rises toward target(): the
+ * level on the curve of L less DISPLAY_LIFT_MV and, on the pulsed path below the cap, the duty's
+ * taper (DISPLAY_TAPER_PCT at the cap to DISPLAY_MAX_PCT at "full"), at most
+ * DISPLAY_RATE_M_PER_MIN x duty; it never falls while plugged and is 100 at "full". Without a
+ * supply it never rises: the estimate is held while the voltage's level is at least as high,
+ * and never below the gauge.
+ */
+#define DISPLAY_LIFT_MV        200 /* L over the resting voltage while charging (E71 log) */
+#define DISPLAY_TAPER_PCT      90
+#define DISPLAY_MAX_PCT        99
+#define DISPLAY_RATE_M_PER_MIN 2000 /* 0.001 % a minute at duty 100: 2 %/min, 1.2 C */
+#define DISPLAY_DT_MAX_MS      10000u
+struct display_in {
+	bool supplied; /* a supply that charges (not inhibited, not a fault) */
+	uint8_t state; /* enum powerd_charge_state */
+	uint8_t path;  /* enum powerd_charge_path */
+	int duty;      /* the pulsed path's */
+	int gauge_pct; /* the gauge's level: the floor */
+	int l_pct;     /* the level of L - DISPLAY_LIFT_MV on the curve; -1 none */
+	int volt_pct;  /* without a supply: the level of the battery's voltage on the curve */
+};
+struct charge_display {
+	int32_t shown_m; /* 0.001 %; -1 before the first update */
+	uint32_t last_ms;
+	bool plugged, plugged_seen;
+};
+void shown_init(struct charge_display *d);
+int shown_update(struct charge_display *d, const struct display_in *in, uint32_t now_ms);
+
 void charge_init(struct charge *c);
 const char *charge_peak_name(uint8_t peak);
 /* charge_init() in the given form (enum charge_form) and, for the S66's, its pulse length. */

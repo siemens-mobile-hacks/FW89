@@ -265,7 +265,7 @@ def main():
     try:
         (data / 'route_test.mid').write_bytes(test_mid())
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
-                '--no-samples', '--stock-midi-bank', '--out', flash]).returncode != 0:
+                '--no-samples', '--out', flash]).returncode != 0:
             sys.exit(f'FAIL {board}: audio-route: the flash failed')
     finally:
         shutil.rmtree(data, ignore_errors=True)

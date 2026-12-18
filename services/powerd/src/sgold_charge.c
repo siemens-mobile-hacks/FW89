@@ -308,6 +308,12 @@ bool sgold_charge_low(int *mv) {
 	return have && low > 0;
 }
 
+void sgold_charge_display(struct display_in *in) {
+	in->state = S.chg.state;
+	in->path = S.chg.path;
+	in->duty = S.chg.duty;
+}
+
 void sgold_charge_status(struct powerd_battery *b) {
 	b->charger = (uint8_t)S.charger;
 	b->charge = S.chg.state;

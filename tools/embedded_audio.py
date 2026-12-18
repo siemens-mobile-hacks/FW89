@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""Emit only allowlisted, hash-verified resources into the installed FW89 image."""
+"""Emit only allowlisted, hash-verified resources into the FW89 image: the phone's DSP stream,
+temperature table, audio script, MIDI bank and SRT tones, from FW89_AUDIO_<PHONE> or
+FW89_FULLFLASH_<PHONE>. The image reads them from here, never from the phone's flash; a build
+without a fullflash for each of its phones fails."""
 import json
 import os
 from pathlib import Path
@@ -17,7 +20,8 @@ def generate(phones, gen):
         path = os.environ.get('FW89_AUDIO_' + phone.upper()) or os.environ.get(
             'FW89_FULLFLASH_' + phone.upper())
         if not path:
-            continue
+            raise ValueError(f'the {phone} image needs the stock resources of its fullflash: set '
+                             f'FW89_FULLFLASH_{phone.upper()} (or FW89_AUDIO_{phone.upper()}) to it')
         name = 'flashmap.json' if len(phones) == 1 else f'flashmap-{phone}.json'
         m = json.loads((gen / name).read_bytes())
         f.check_map(phone, m)
@@ -32,9 +36,8 @@ def generate(phones, gen):
         cases += [f'    if (fw89_board_is(FW89_PHONE_{phone.upper()})) {{',
                   f'        *bytes = sizeof(resources_{phone}) - 16;',
                   f'        return resources_{phone} + 16;', '    }']
-    lines.extend(['static const uint8_t *installed_index(const uint8_t *region, size_t *bytes) {',
-                  '    (void)bytes;', '    if ((uintptr_t)region != FW89_FLASH_STOCK_START)',
-                  '        return region;', *cases, '    return region;', '}', ''])
+    lines.extend(['static const uint8_t *fw89_bundled_index(size_t *bytes) {', *cases,
+                  '    *bytes = 0;', '    return NULL;', '}', ''])
     target = gen / 'fw89_embedded.h'
     data = '\n'.join(lines).encode()
     if not target.exists() or target.read_bytes() != data:
