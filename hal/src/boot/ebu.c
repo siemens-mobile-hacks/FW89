@@ -35,10 +35,12 @@
 #include <hal/board.h>
 #include <hal/boot.h>
 #include <hal/cfi.h>
+#include <hal/sgold.h>
 #include <pmb887x.h>
 
 #include "boot-internal.h"
 #include "s66_sdram.h"
+#include "sgold_flash.h"
 
 /* CS0 as the bootcore leaves it: 0xA0000000, 64 MiB (boot-handover.md fact 18), disabled. */
 #define BOOT_WINDOW 0xA0000010u
@@ -741,34 +743,82 @@ static HAL_ALWAYS_INLINE void sdram(unsigned bank, struct s66_sdram type) {
 	EBU_SDRMREF(bank) = 0x19;
 }
 
-/* The stock S66's CS0 for its 0089:880D die, clock mode 2 (doc/hw/sgold-startup.md fact 9). */
-static const struct hal_boot_ebu ebu_s66_880d = {
-        .flash_window = 0xA0000020u,
-        .async_buscon = 0x00520600u,
-        .async_busap = 0x89725220u,
-        .burst_step1 = 0xA0520600u,
-        .burst_step2 = 0xA0520E00u,
-        .burst_busap = 0x89321220u,
-        .bfcon_step = 0x00004203u,
-        .bfcon = 0x00004B43u,
-        .rcr = 0x20CFu,
-        .reset_busap = RESET_BUSAP_SLOWEST,
-};
+/* The stock's configuration write through the writable alias (sgold_flash.h). */
+static HAL_ALWAYS_INLINE void sgold_config(const struct sgold_cs *c) {
+	uint32_t base = c->window & 0xFF000000u;
+	volatile uint16_t *die = (volatile uint16_t *)base;
 
-const struct hal_boot_ebu *hal_sgold_flash(const struct hal_board_facts *f) {
-	const struct hal_boot_flash_id *d = &f->die[0];
+	if (c->config_cmd == SGOLD_CONFIG_INTEL) {
+		flash_set_rcr(base, c->config);
+		return;
+	}
+	die[0x555] = 0xAA;
+	die[0x2AA] = 0x55;
+	die[0x555] = 0x90;
+	die[0] = 0xF0;
+	die[0x555] = 0xAA;
+	die[0x2AA] = 0x55;
+	if (c->config_cmd == SGOLD_CONFIG_AMD_D0) {
+		die[0x555] = 0xD0;
+		die[0] = (uint16_t)c->config;
+		die[0] = 0xF0;
+	} else {
+		die[c->config | 0x555u] = 0xC0;
+	}
+}
 
-	if (d->cmdset == HAL_CFI_CMDSET_INTEL_EXT && d->vendor == 0x0089 && d->device == 0x880D &&
-	    d->size_log2 == 25 && !f->die[1].size_log2 && !f->die[2].size_log2)
-		return &ebu_s66_880d;
-	return NULL;
+/* ebu_configure_burst_flash's writes for chip select cs and its alias cs + 4, in its order
+ * (doc/hw/sgold-startup.md facts 9 and 10). */
+static HAL_ALWAYS_INLINE void sgold_burst(const struct sgold_cs *c, unsigned cs) {
+	EBU_BUSCON(cs) = c->async_buscon;
+	EBU_BUSAP(cs) = c->async_busap;
+	EBU_ADDRSEL(cs) = c->window | ENABLE;
+	EBU_ADDRSEL(cs + 4) = c->window;
+	EBU_BUSCON(cs + 4) = c->async_buscon;
+	EBU_BUSAP(cs + 4) = c->async_busap;
+	EBU_ADDRSEL(cs + 4) = c->window | ENABLE;
+	EBU_ADDRSEL(cs) = c->window;
+	EBU_BUSCON(cs) = c->async_buscon | WP;
+	EBU_BUSCON(cs) = c->step1;
+	EBU_BUSCON(cs) = c->step2;
+	EBU_BFCON = c->bfcon_init;
+	EBU_BUSCON(cs) = c->burst_buscon;
+	EBU_BUSAP(cs) = c->burst_busap;
+	EBU_BUSCON(cs + 4) = c->async_buscon;
+	EBU_BUSAP(cs + 4) = c->async_busap;
+	EBU_BFCON = c->bfcon_step;
+	EBU_BFCON = c->bfcon;
+	sgold_config(c);
+	EBU_ADDRSEL(cs) = c->window | ENABLE;
+	EBU_BUSCON(cs + 4) = c->async_buscon | WP;
+}
+
+/* The stock's asynchronous driver (S66 A11E8B58): writable, its alias off. */
+static HAL_ALWAYS_INLINE void sgold_async(const struct sgold_cs *c, unsigned cs) {
+	EBU_ADDRSEL(cs) = c->window;
+	EBU_BUSCON(cs) = c->async_buscon;
+	EBU_BUSAP(cs) = c->async_busap;
+	EBU_ADDRSEL(cs + 4) = 0;
+	EBU_ADDRSEL(cs) = c->window | ENABLE;
+}
+
+static HAL_ALWAYS_INLINE void sgold_cs(const struct sgold_cs *c, unsigned cs) {
+	if (c->kind == SGOLD_BURST)
+		sgold_burst(c, cs);
+	else if (c->kind == SGOLD_ASYNC)
+		sgold_async(c, cs);
+}
+
+static struct sgold_found found_of(const struct hal_boot_flash_id *d) {
+	return (struct sgold_found){d->vendor, d->device, d->device2, d->cmdset, d->size_log2};
 }
 
 /* Controller 0 with the 16 MiB type for the stock's probe, then CS0, then controller 1 with the
- * type the probe found, in the stock's order. Nothing in SDRAM is live yet. Without `flash` (a
- * die the stock S66 wasn't seen to burst) NOR stays on the slowest asynchronous alias. */
-HAL_RAMFUNC void hal_sgold_start(const struct hal_boot_ebu *flash) {
+ * type the probe found, then CS2, in the stock's order. Nothing in SDRAM is live yet. Without
+ * `flash` (a CS0 die no SGOLD stock bursts) NOR stays on the slowest asynchronous alias. */
+static HAL_RAMFUNC __attribute__((noinline)) uint16_t sgold_start(const struct sgold_flash *flash) {
 	volatile uint16_t *sdram_base = (volatile uint16_t *)HAL_SDRAM_BASE;
+	uint16_t near;
 
 	/* Keep flash on the slow, write-protected alias while changing the bus clock. */
 	EBU_BUSCON(4) = SLOW_BUSCON;
@@ -779,13 +829,26 @@ HAL_RAMFUNC void hal_sgold_start(const struct hal_boot_ebu *flash) {
 	sdram(0, s66_sdram_type(S66_PROBE_NEAR));
 	sdram_base[0] = S66_PROBE_NEAR;
 	sdram_base[S66_PROBE_FAR_AT / 2] = S66_PROBE_FAR;
-	if (flash) {
-		EBU_BUSCON(0) = flash->async_buscon;
-		EBU_BUSAP(0) = flash->async_busap;
-		EBU_ADDRSEL(0) = flash->flash_window | ENABLE;
-		EBU_ADDRSEL(4) = flash->flash_window;
-		flash_burst(flash, 0, flash->flash_window);
-	}
-	sdram(1, s66_sdram_type(sdram_base[0]));
+	if (flash)
+		sgold_cs(&flash->cs[0], 0);
+	near = sdram_base[0];
+	sdram(1, s66_sdram_type(near));
+	if (flash)
+		sgold_cs(&flash->cs[1], 2);
+	return near;
+}
+
+void hal_sgold_start(const struct hal_board_facts *f) {
+	struct sgold_found cs0 = found_of(&f->die[0]), cs2 = found_of(&f->die[1]);
+	struct sgold_flash flash;
+	bool burst = sgold_flash_of(&cs0, &cs2, sgold_layout(f->model), &flash);
+
+	/* On the stack, in SRAM: nothing may read the flash during the switch. */
+	uint16_t near = sgold_start(burst ? &flash : NULL);
+#ifdef FW89_SGOLD_ONLY
+	hal_sgold_ram_probed(s66_sdram_type(near).addrsel == S66_ADDRSEL_16M ? 16u << 20 : 8u << 20);
+#else
+	(void)near;
+#endif
 }
 #endif

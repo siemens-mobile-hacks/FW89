@@ -6,7 +6,9 @@
 //   bytes <addr> <n>                n bytes in hex, 16 a line
 //   xrefs <addr>                    references to and from the address
 //   find <hex> [start end]          memory addresses where the byte pattern (?? allowed) occurs
-//   drefs <addr>                    references to a data address
+//   code <addr> [<addr>...]         disassemble, list and decompile code Ghidra left undefined (a
+//                                   routine copied to SRAM): a function at each address in this
+//                                   read-only session, nothing saved
 //@category FW89
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
@@ -47,6 +49,27 @@ public class Facts extends GhidraScript {
 				println("// ==== " + ad + " " + (f == null ? "(no function)" : f.getName() + " @ " + f.getEntryPoint()));
 				if (f == null)
 					continue;
+				DecompileResults r = di.decompileFunction(f, 60, monitor);
+				println(r != null && r.decompileCompleted() ? r.getDecompiledFunction().getC() : "// decompile failed");
+			}
+			di.dispose();
+			break;
+		}
+		case "code": {
+			DecompInterface di = new DecompInterface();
+			di.openProgram(currentProgram);
+			for (int i = 1; i < a.length; i++) {
+				Address ad = toAddr(a[i]);
+				disassemble(ad);
+				Function f = currentProgram.getFunctionManager().getFunctionAt(ad);
+				if (f == null)
+					f = createFunction(ad, null);
+				println("// ==== " + ad + " " + (f == null ? "(no function)" : f.getName()));
+				if (f == null)
+					continue;
+				for (ghidra.program.model.listing.Instruction ins :
+				     currentProgram.getListing().getInstructions(f.getBody(), true))
+					println("//   " + ins.getAddress() + "  " + ins);
 				DecompileResults r = di.decompileFunction(f, 60, monitor);
 				println(r != null && r.decompileCompleted() ? r.getDecompiledFunction().getC() : "// decompile failed");
 			}

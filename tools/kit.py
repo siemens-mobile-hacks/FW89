@@ -12,7 +12,7 @@ Card updates require --sdcard. The outputs are:
   - card boot: sdcard/<b>/fw89.img, the same payload; the image it replaces is kept as
     fw89-previous.img. Only the EL71 and S75 have the stock patch that boots it (vkp/);
   - flash, debug by default (release for S66 or with --release), unzipped, in flasher/<image>/: one install file for every
-    phone of a shared image (FW89_<PHONES>_From_<addr>.bin, written at the fw region with
+    phone of a shared image (FW89-<rev>_<PHONES>_From_<addr>.bin, written at the fw region with
     nothing else), and for the S66 the install and undo files of its backup (s66/).
 Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
@@ -34,6 +34,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,8 +46,8 @@ FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's6
                 'sgold-132x176': ('s66',)}
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
 TEST_TIMEOUT = 1200
-# Boards built at once: each build already uses every core, so a few overlap the serial steps.
-BUILD_JOBS = 3
+CPUS = os.cpu_count() or 4
+BUILD_JOBS = 16
 
 
 class KitError(Exception):
@@ -94,7 +95,7 @@ def base(env, board, emu=False):
 
 
 def commit():
-    rev = subprocess.run(['git', 'describe', '--always', '--dirty', '--abbrev=7'], cwd=ROOT,
+    rev = subprocess.run(['git', 'describe', '--always', '--exclude=*', '--dirty', '--abbrev=7'], cwd=ROOT,
                          check=True, capture_output=True, text=True).stdout.strip()
     return rev
 
@@ -169,7 +170,7 @@ def build_flash(image, phones, out, logs, env, debug):
         raise KitError(f'{image}: the image lacks the stock resources of {" ".join(missing)}')
     fwmap = json.loads((ROOT / f'build/{phones[0]}{suffix}/gen/flashmap.json').read_text())
     start = next(r for r in fwmap['flash']['region'] if r['kind'] == 'fw')['start'] - fwmap['flash']['base']
-    name = f'FW89_{"_".join(p.upper() for p in phones)}_From_{start >> 16:04X}.bin'
+    name = f'FW89-{env["FW89_KIT_REV"]}_{"_".join(p.upper() for p in phones)}_From_{start >> 16:04X}.bin'
     shutil.copyfile(ROOT / f'build/{image}{suffix}/fw89-{image}.img', stage / name)
     return {f'flasher/{image}/{name}': stage / name}
 
@@ -300,7 +301,10 @@ def install(kit, files):
         if dest.startswith('sdcard/') and d.name == 'fw89.img' and d.exists() \
                 and d.read_bytes() != src.read_bytes():
             shutil.copyfile(d, d.with_name('fw89-previous.img'))
-        shutil.copyfile(src, d)
+        with tempfile.TemporaryDirectory(dir=d.parent) as tmp:
+            staged = Path(tmp) / d.name
+            shutil.copyfile(src, staged)
+            staged.replace(d)
 
 
 def sums(kit, sdcard=False):
@@ -333,10 +337,13 @@ def install_flash(kit, image, files):
     """Replace flasher/<image>'s install files (the drivers and INSTALL.md there stay)."""
     folder = kit / 'flasher' / image
     folder.mkdir(parents=True, exist_ok=True)
-    for old in folder.glob('FW89_*_From_*.bin'):
-        old.unlink()
-    shutil.rmtree(folder / 's66', ignore_errors=True)
+    if image == 'sgold-132x176':
+        shutil.rmtree(folder / 's66', ignore_errors=True)
     install(kit, files)
+    for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin'):
+        for old in folder.glob(pattern):
+            if str(old.relative_to(kit)) not in files:
+                old.unlink()
     paths = sorted(p for p in folder.rglob('*') if p.is_file() and p.name != 'SHA256SUMS')
     (folder / 'SHA256SUMS').write_text(''.join(
         f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(folder)}\n' for p in paths))
@@ -361,7 +368,11 @@ def main():
     ap.add_argument('--quick', action='store_true', help='no emulator tests: install what builds')
     ap.add_argument('--allow-dirty', action='store_true',
                     help='build a tree with uncommitted changes (BUILD.txt says so)')
+    ap.add_argument('--jobs', '-j', type=int, default=BUILD_JOBS,
+                    help='concurrent target builds (default %(default)s)')
     a = ap.parse_args()
+    if a.jobs < 1:
+        ap.error('--jobs must be positive')
     if a.emu_only and 's66' in (a.board or []):
         ap.error('S66 has no kit emulator image')
     if a.sdcard and (a.emu_only or a.flasher_only or a.loader_only):
@@ -377,6 +388,7 @@ def main():
     if rev.endswith('-dirty') and not a.allow_dirty:
         raise KitError('the tree has uncommitted changes: commit them, or pass --allow-dirty')
     env = load_env(kit)
+    env['FW89_KIT_REV'] = rev
     if quick:
         env['FW89_INCREMENTAL'] = '1'
     out = ROOT / 'build/kit'
@@ -405,37 +417,67 @@ def main():
         base(env, b, emu=True)
         (out / b).mkdir(exist_ok=True)
     files = {b: {} for b in boards}
-    # Queue dependencies first. The emulator and default flasher share each debug image.
-    with concurrent.futures.ThreadPoolExecutor(BUILD_JOBS) as pool:
+    early = quick or a.flasher_only
+    built = {}
+    targets = 0 if a.ram_only else len(images)
+    if not (a.emu_only or a.flasher_only):
+        targets += len(boards)
+    workers = min(a.jobs, targets)
+    env['FW89_BUILD_JOBS'] = str(max(1, CPUS // workers))
+    if quick and loader:
+        install_loader(kit, loader, boards)
+    # Stage a shared flash directly when its debug build finishes, even with a full RAM queue.
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
         debug = {}
-        flash_jobs = {}
-        shared = []
-        jobs = []
+        flashes = {}
+        shared = {}
+        payloads = {}
         for image, phones in images.items():
             emulated = [b for b in phones if b in emu_boards]
             debug_flash = not focused and not a.release and 's66' not in phones
             if emulated or debug_flash:
                 debug[image] = pool.submit(build_debug, image, logs, env)
             if debug_flash:
-                shared.append(image)
+                shared[debug[image]] = image
             elif not focused:
-                flash_jobs[image] = pool.submit(build_flash, image, phones, out, logs, env, None)
+                flashes[pool.submit(build_flash, image, phones, out, logs, env, None)] = image
         if not (a.emu_only or a.flasher_only):
-            jobs = [(b, pool.submit(build_ram, b, logs, env, sdcard)) for b in boards]
+            for b in boards:
+                payloads[pool.submit(build_ram, b, logs, env, sdcard)] = b
         for image, phones in images.items():
             for b in phones:
                 if b in emu_boards:
-                    jobs.append((b, pool.submit(build_emu, b, out / b, logs, env, debug[image])))
-        for image in shared:
-            flash_jobs[image] = pool.submit(build_flash, image, images[image], out, logs, env, debug[image])
-        for b, job in jobs:
-            files[b].update(job.result())
-        built = {image: job.result() for image, job in flash_jobs.items()}
+                    payloads[pool.submit(build_emu, b, out / b, logs, env, debug[image])] = b
+        errors = []
+        for job in concurrent.futures.as_completed([*shared, *flashes, *payloads]):
+            try:
+                if job in payloads:
+                    b = payloads[job]
+                    paths = job.result()
+                    files[b].update(paths)
+                    if quick:
+                        install(kit, paths)
+                        for p in paths:
+                            say(f'published {kit / p}')
+                    continue
+                if job in shared:
+                    image = shared[job]
+                    paths = build_flash(image, images[image], out, logs, env, job)
+                else:
+                    image = flashes[job]
+                    paths = job.result()
+                built[image] = paths
+                if early:
+                    install_flash(kit, image, paths)
+            except KitError as exc:
+                say(str(exc))
+                errors.append(str(exc))
+        if errors:
+            if early:
+                sums(kit, sdcard)
+            raise KitError('\n'.join(dict.fromkeys(errors)))
 
     if a.flasher_only:
-        kit.mkdir(parents=True, exist_ok=True)
-        for image, paths in built.items():
-            install_flash(kit, image, paths)
         sums(kit)
         return 0
     if quick:
@@ -449,13 +491,14 @@ def main():
             passed[board] = all(checks) if checks else None
 
     installed = [b for b in boards if passed[b] is not False]
-    if installed and loader:
-        install_loader(kit, loader, installed)
-    for b in installed:
-        install(kit, files[b])
     flashed = built if len(installed) == len(boards) else {}
-    for image, paths in flashed.items():
-        install_flash(kit, image, paths)
+    if not quick:
+        if installed and loader:
+            install_loader(kit, loader, installed)
+        for b in installed:
+            install(kit, files[b])
+        for image, paths in flashed.items():
+            install_flash(kit, image, paths)
     sums(kit, sdcard)
     now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
     status = {None: 'built, no emulator tests', True: 'emulator tests PASS', False: 'emulator tests FAIL: not installed'}

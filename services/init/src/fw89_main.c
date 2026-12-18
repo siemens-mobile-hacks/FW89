@@ -243,6 +243,10 @@ int fw89_main(int argc, char *argv[]) {
 #endif
 	{
 		int ui = ui_start();
+#ifdef FW89_SGOLD_FULL
+		/* The S66 card is behind the display bridge, which ui_start brings up. */
+		storaged_start();
+#endif
 		start_rest();
 		ui_started();
 		printf("fw89_main: ui %d\n", ui);

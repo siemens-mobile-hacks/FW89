@@ -706,7 +706,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0002-fat-lfn-utf8-short-names.patch` | `fs/fat`: `fat_path2dirname()` narrows the long name (UCS-2 with `CONFIG_FAT_LFN_UTF8`) character by character before trying it as a short name, and terminates it | with `CONFIG_FAT_LFN_UTF8` it read the UCS-2 buffer as a C string: `big5.dat` was created as `B`, and files that have only a short name (as mtools and Windows write `README.TXT`) couldn't be opened on `/card` (T3.4, `test/emu/card_test.py`'s image card) |
 | `0003-fat-read-only-media.patch` | `fs/fat`: a block driver whose geometry says it isn't write-able is mounted read-only (it was refused with `EACCES`); open for writing, `O_CREAT`, `O_TRUNC`, unlink, mkdir, rmdir and rename fail with `EROFS`, and `fat_hwwrite()` refuses as a backstop | written for RAM-boot images that kept the card read-only (until D38's amendment of 2026-12-10); NuttX's `mount()` ignores `MS_RDONLY`, and a driver that refuses writes leaves FAT with a cached directory entry it can't write back, after which every read of the card fails until it is remounted (T7.5, `test/emu/ramboot_test.py`). Now it makes physically write-protected cards mount read-only |
 | `0004-fat-full-length-short-names.patch` | `fs/fat`: `fat_path2dirname()` tries names of up to 12 characters (8 + dot + 3) as short names, not 11 | a file stored with a short name only (as mtools and Windows store names that fit 8.3) whose name uses all 12 characters, such as `hellodec.elf`, gave `ENOENT` (S9.1; `test/emu/card_test.py`'s image card has `fullname.dat` and `UPPERNAM.TXT`) |
-| `0005-sieffs.patch` | `fs/sieffs/`: NuttX's binding of the sieffs driver (`CONFIG_FS_SIEFFS`, with the block layout, the volume's name, the piece size and the record index's size), compiled from `fs/sieffs/sieffs`, where `tools/fw89.py` copies `third_party/sieffs`; `fs/Kconfig`, `fs/Makefile`, `fs/mount/fs_mount.c` (the MTD file systems' table, `sieffs`) | the phones' own file system on `/data` (doc/decisions.md D67, D68); the driver itself has no NuttX dependency and stays in its own repository |
+| `0005-sieffs.patch` | `fs/sieffs/`: NuttX's binding of the sieffs driver (`CONFIG_FS_SIEFFS`, with the block layout, the volume's name, the piece size and the record index's size; `stat()` on a read-only volume reports no write permission, which the Files app reads), compiled from `fs/sieffs/sieffs`, where `tools/fw89.py` copies `third_party/sieffs`; `fs/Kconfig`, `fs/Makefile`, `fs/mount/fs_mount.c` (the MTD file systems' table, `sieffs`) | the phones' own file system on `/data` (doc/decisions.md D67, D68); the driver itself has no NuttX dependency and stays in its own repository |
 | `0007-rename-no-replace.patch` | `fs/vfs/fs_rename.c`: a mount point's `rename()` no longer removes a taken target before the file system's rename, which refuses it (`EEXIST`, `EISDIR`, `ENOTDIR`); a directory is still never moved into its own subdirectory. `fs/fat`: a new name that finds the old entry itself (another case of the same name) renames it | the phones' firmware refuses a taken name and Files asks for another one (doc/decisions.md D28, amended 2026-12-11); the removal also lost a file renamed to another case of its own name, on sieffs and FAT |
 | `0008-stack-overflow-report.patch` | `sched/sched/nxsched_checkstackoverflow.c`: a stack whose bottom `CONFIG_STACKCHECK_MARGIN` bytes were touched calls `up_stack_overflow()` (declared in `include/nuttx/arch.h`) instead of `DEBUGASSERT`; `STACKCHECK_MARGIN` may be set with `STACK_COLORATION` alone | release builds check too, and the panic names the thread (doc/decisions.md D83); `DEBUGASSERT` is compiled out of release builds, and an overflow of the UI thread silently corrupted powerd's stack |
 | `0009-fat-extents-pin.patch` | FAT `FIOC_FATEXTENTS` returns an open file’s physical sector runs and pins its clusters against writes and truncation | RAM-boot paging reads `fw89.img` directly from sectors so the pager can run even while another thread owns the FAT lock ([D89](decisions.md)) |
@@ -1465,18 +1465,26 @@ folder (default `../FW89-hw`). The default run updates RAM, flash and emulator f
 - **Optional memory card** (`--sdcard`) writes `sdcard/<board>/fw89.img`, the same payload, keeping the image it replaces as
   `fw89-previous.img`. Only the EL71 and S75 have the stock patch that boots it (`vkp/`).
 - **Flash** files go in `flasher/<image>/`. EL71/E71 and S75/S68 use the same debug images as the emulator. Pass `--release` for release flash installs. S66 always uses release. A shared image's install is
-  the image itself, `FW89_<PHONES>_From_0008.bin`, written at 0x80000 and nothing else: built
+  the image itself, `FW89-<revision>_<PHONES>_From_0008.bin`, written at 0x80000 and nothing else: built
   with `kit.env`'s bases, it embeds every phone's stock resources (`tools/embedded_audio.py`;
   the DSP startup stream goes into every variation, RAM payloads too, `tools/dsp_bundle.py`). The
   S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`).
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
-Up to three builds run at once. The kit builds each shared debug image once. The emulator
+Up to 16 targets build concurrently by default. Set `--jobs N`
+to change this limit. Each target gets a share of the available CPUs. Fresh trees reuse
+Git archives under `build/nuttx-archives/` keyed by submodule commit. Each target keeps
+its own writable sources and compiled NuttX export.
+
+The kit builds each shared debug image once. The emulator
 tests cover RAM boot on EL71, S75 and S68, card boot on EL71 and S75 with `--sdcard`, and
 the S66 full image. A failure is retried once alone. The kit installs passing boards and
 publishes flash files only if all selected boards passed. It updates checksums and writes
 `BUILD.txt`.
 
+- Quick and focused runs publish each completed output immediately. Shared flash filenames
+  include the short Git hash at startup and `-dirty` for local edits. Flash checksums update
+  at publication. The overall report is written at the end of a successful multi-output run.
 - `--quick` skips emulator tests. It checks the NuttX export against the source and
   configuration inputs, submodule revisions, compiler and saved output hashes. It reuses
   phoneME VMs that pass `--check-prebuilt` and shares the MIDP JAR when the Java sources,

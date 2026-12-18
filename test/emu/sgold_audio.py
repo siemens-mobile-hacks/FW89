@@ -147,7 +147,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap_52=False, device
         keys.append('kp_enter')
         if boost:
             # Settings → Processor → 208 MHz → confirm, Home, back to Music.
-            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 3
+            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 4
             keys += ['kp_enter', 'up', 'kp_enter', 'f1', 'f4', 'kp_enter'] + ['up'] * 3
         if cap_52:
             # Settings (below Terminal) → Processor (row 7) → 52 MHz, Home, the launcher again.

@@ -696,7 +696,8 @@ static const struct {
 };
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-static const uint8_t s66_rows[] = {R_DISPLAY, R_LANGUAGE, R_STORAGE, R_PROCESSOR, R_ABOUT};
+static const uint8_t s66_rows[] = {
+        R_DISPLAY, R_DATETIME, R_LANGUAGE, R_STORAGE, R_PROCESSOR, R_ABOUT};
 #define ROOT_COUNT (sizeof(s66_rows) / sizeof(s66_rows[0]))
 #else
 #define ROOT_COUNT (fw89_bluetooth_supported() ? R_COUNT : R_BLUETOOTH)

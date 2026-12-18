@@ -29,46 +29,56 @@ void files_screen_gone(fw89_screen *s) {
 
 /* --- Drives and paths ----------------------------------------------------------------------- */
 
+static const char *const roots[DRIVE_COUNT] = {
+        FW89_DIR_DATA, FW89_DIR_CARD, FW89_DIR_CACHE, FW89_DIR_CONFIG};
+static const char *const names[DRIVE_COUNT] = {
+        "files.phone", "files.card", "files.cache", "files.config"};
+
 int files_drive_of(const char *path) {
-	if (fw89_path_within(path, FW89_DIR_DATA))
-		return DRIVE_PHONE;
-	if (fw89_path_within(path, FW89_DIR_CARD))
-		return DRIVE_CARD;
-#ifdef FW89_DIR_STOCK
-	if (fw89_path_within(path, FW89_DIR_STOCK))
-		return DRIVE_STOCK;
-#endif
+	for (int d = 0; d < DRIVE_COUNT; d++)
+		if (fw89_path_within(path, roots[d]))
+			return d;
 	return DRIVE_NONE;
 }
 
 const char *files_drive_root(int drive) {
-#ifdef FW89_DIR_STOCK
-	if (drive == DRIVE_STOCK)
-		return FW89_DIR_STOCK;
-#endif
-	return drive == DRIVE_CARD ? FW89_DIR_CARD : FW89_DIR_DATA;
+	return drive > DRIVE_NONE && drive < DRIVE_COUNT ? roots[drive] : FW89_DIR_DATA;
 }
 
 const char *files_drive_name(int drive) {
 	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE)
 		return fw89_tr("files.ram");
-	return fw89_tr(drive == DRIVE_CARD ? "files.card" : "files.phone");
+	return fw89_tr(names[drive > DRIVE_NONE && drive < DRIVE_COUNT ? drive : DRIVE_PHONE]);
 }
 
 bool files_drive_ready(int drive) {
-	if (drive == DRIVE_STOCK) {
-#ifdef FW89_DIR_STOCK
+	if (drive == DRIVE_CACHE || drive == DRIVE_CONFIG) {
 		struct stat st;
-		return stat(FW89_DIR_STOCK, &st) == 0 && S_ISDIR(st.st_mode);
-#else
-		return false;
-#endif
+		return stat(roots[drive], &st) == 0 && S_ISDIR(st.st_mode);
 	}
 	if (drive != DRIVE_CARD)
 		return true;
 	struct fw89_status st;
 	fw89_status_get(&st);
 	return st.card == FW89_CARD_MOUNTED;
+}
+
+bool files_drive_readonly(int drive) {
+	struct stat st;
+	if (drive != DRIVE_CACHE && drive != DRIVE_CONFIG)
+		return false;
+	return stat(roots[drive], &st) == 0 && !(st.st_mode & S_IWUSR);
+}
+
+unsigned files_drives(int out[DRIVE_COUNT]) {
+	unsigned n = 0;
+	out[n++] = DRIVE_PHONE;
+	if (fw89_has_card_slot())
+		out[n++] = DRIVE_CARD;
+	for (int d = DRIVE_CACHE; d < DRIVE_COUNT; d++)
+		if (files_drive_ready(d))
+			out[n++] = d;
+	return n;
 }
 
 bool files_system_dir(const char *dir, const char *name) {
@@ -90,7 +100,9 @@ void files_display_path(char *buf, size_t len, const char *path) {
 }
 
 size_t files_name_max(int drive) {
-	return drive == DRIVE_PHONE ? FW89_NAME_MAX_DATA : 255;
+	return drive == DRIVE_PHONE || drive == DRIVE_CACHE || drive == DRIVE_CONFIG
+	               ? FW89_NAME_MAX_DATA
+	               : 255;
 }
 
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
@@ -137,7 +149,7 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 		case -ENOSPC:
 			return fw89_tr(drive == DRIVE_CARD ? "files.err_card_full" : "files.err_phone_full");
 		case -EROFS:
-			return fw89_tr(drive == DRIVE_STOCK ? "files.read_only" : "files.err_readonly");
+			return fw89_tr(files_drive_readonly(drive) ? "files.read_only" : "files.err_readonly");
 		case -ENAMETOOLONG:
 			return fw89_tr("files.err_long");
 		case -EEXIST:

@@ -57,6 +57,24 @@ class StockLightTest(unittest.TestCase):
         with patch.object(stock_light, 'board_boost', return_value='vboost'):
             self.assertTrue(stock_light.check({'phone': 'el71', 'light': {'boost': 'led2'}}))
         self.assertEqual(stock_light.check({'phone': 'unknown', 'light': None}), [])
+        bootcore = stock_light.classify(stock_light.parse(trace((0.12, '12', '10'), (0.12, '13', '08'))))
+        self.assertEqual(stock_light.check({'phone': 'm65', 'light': bootcore}), [])
+
+    def test_r65_light(self):
+        light = {'boost': 'vboost', 'level': 0x40}
+        entry = {'boost': 'vboost', 'master': 0x20, 'level': 0x40}
+        with patch.object(stock_light, 'r65_light', return_value=entry):
+            self.assertEqual(stock_light.check({'phone': 'c72', 'light': light}), [])
+            self.assertEqual(stock_light.check({'phone': 'c72', 'light': dict(light, level=0x20)}),
+                             ['c72: R65_LIGHT says level 0x40, the stock 0x20'])
+            self.assertEqual(stock_light.check({'phone': 'c72', 'light': dict(light,
+                                                                              control_before=0x38)}),
+                             ['c72: R65_LIGHT says master 0x20, the stock 0x38'])
+        with patch.object(stock_light, 'r65_light', return_value=dict(entry, level=None)):
+            self.assertEqual(stock_light.check({'phone': 'c72', 'light': dict(light, level=9)}), [])
+        for board in ('s66', 'sp65', 'c6v', 'sk65', 'cf75'):
+            self.assertEqual(stock_light.board_boost(board), 'vboost', board)
+        self.assertEqual(stock_light.DEVICE, {'sp65': 's65', 'c6v': 'c65'})
 
     @unittest.skipUnless(os.environ.get('FW89_STOCK_DUMPS') and os.environ.get('PMB887X_EMU')
                          and os.environ.get('FW89_STOCK_TRACE') == '1',
