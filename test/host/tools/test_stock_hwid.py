@@ -60,7 +60,7 @@ class StockHwidTest(unittest.TestCase):
     def test_mismatch(self):
         r = self.scan(flash(b'M65', 5))
         self.assertEqual(stock_hwid.check_r65(r), ['m65: boardgen requires type 4, the stock 5'])
-        with patch.dict(boardgen.R65, {'m65': (321, None, 0x0200)}):
+        with patch.dict(boardgen.R65, {'m65': (321, None)}):
             self.assertIn('requires type None', stock_hwid.check_r65(r)[0])
 
     def test_no_check(self):

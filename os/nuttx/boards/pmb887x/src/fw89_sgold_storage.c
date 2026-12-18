@@ -2,6 +2,7 @@
 #include <nuttx/config.h>
 
 #include <stddef.h>
+#include <stdio.h>
 #include <syslog.h>
 
 #include <nuttx/fs/fs.h>
@@ -19,9 +20,11 @@
 #include <nuttx/mtd/mtd.h>
 
 #include <board.h>
+#include <hal/board.h>
 
-/* The Cingular S66 table and the two runs making up FFS are documented in
- * doc/hw/sgold-ffs.md. Read through fixed addresses, never a pointer from flash. */
+/* The stocks' volume maps are board data (fw89_sgold_maps, doc/hw/sgold-ffs.md): a phone's
+ * volumes are the largest map whose every block carries its volume's name. Read through those
+ * fixed addresses, never a pointer from flash. */
 #define SECTOR 0x20000u
 #define UNIT 16u
 #ifdef CONFIG_PMB887X_SGOLD_FULL
@@ -36,26 +39,24 @@
 #define TARGET(ro, rw) rw
 #define STOCK_FLAGS 0
 #else
-#define STOCK(name) "layout=sgold,ro,chunk=1024,records=256,name=" name
 #define TARGET(ro, rw) ro
 #define STOCK_FLAGS MS_RDONLY
 #endif
 
 struct stock {
 	struct mtd_dev_s mtd;
-	uintptr_t entry, pairs, label, start;
+	const struct fw89_sgold_volume *vol;
 	unsigned count;
-	const char *name, *device, *mount, *options;
+	const char *name, *device, *mount;
 };
 
+/* In fw89_sgold_maps' volume order. */
 static struct stock volumes[] = {
-	{{0}, 0xa083a864, 0xa083a468, 0xa083a99f, 0xa04e0000, 89,
-	 "FFS", "/dev/stock", TARGET("/stock", "/data"), STOCK("FFS")},
-	{{0}, 0xa083a890, 0xa083a730, 0xa083a9a3, 0xa0260000, 4,
-	 "FFS_B", "/dev/stock-cache", TARGET("/stock-cache", "/cache"), STOCK("FFS_B")},
-	{{0}, 0xa083a8bc, 0xa083a750, 0xa083a9a9, 0xa02e0000, 16,
-	 "FFS_C", "/dev/stock-config", TARGET("/stock-config", "/config"), STOCK("FFS_C")},
+	{.name = "FFS", .device = "/dev/stock", .mount = TARGET("/stock", "/data")},
+	{.name = "FFS_B", .device = "/dev/stock-cache", .mount = TARGET("/stock-cache", "/cache")},
+	{.name = "FFS_C", .device = "/dev/stock-config", .mount = TARGET("/stock-config", "/config")},
 };
+static bool read_only;
 
 #define STOCK_COUNT (sizeof(volumes) / sizeof(volumes[0]))
 #ifdef STOCK_WRITE
@@ -69,12 +70,9 @@ static const struct {
 };
 #define POOL_OPTIONS STOCK("FW89")
 #define FORMAT_POINT "/fw89format"
-static struct stock pool = {
-	.count = 201, .name = "FW89", .device = "/dev/fw89pool",
-	.mount = "/data", .options = POOL_OPTIONS
-};
+static struct stock pool = {.count = 201, .name = "FW89", .device = "/dev/fw89pool", .mount = "/data"};
 static enum fw89_storage_state state = FW89_STORAGE_IO;
-static bool pooled;
+static bool pooled, s66_pool;
 static pid_t formatting;
 static mutex_t reset_lock = NXMUTEX_INITIALIZER;
 #endif
@@ -91,23 +89,55 @@ static uintptr_t sector(const struct stock *s, unsigned i) {
 		return 0;
 	}
 #endif
-	if (s == &volumes[0] && i >= 25)
-		return 0xa1800000u + (i - 25) * SECTOR;
-	return s->start + i * SECTOR;
+	for (unsigned r = 0; s->vol && r < s->vol->runs; r++) {
+		unsigned count = (s->vol->run[r].end - s->vol->run[r].start) / SECTOR;
+		if (i < count)
+			return s->vol->run[r].start + i * SECTOR;
+		i -= count;
+	}
+	return 0;
 }
 
-static bool stock_matches(const struct stock *s) {
-	const uint32_t *entry = (const uint32_t *)s->entry;
-	const uint32_t *pairs = (const uint32_t *)s->pairs;
+static unsigned volume_blocks(const struct fw89_sgold_volume *v) {
+	unsigned n = 0;
+	for (unsigned r = 0; r < v->runs; r++)
+		n += (v->run[r].end - v->run[r].start) / SECTOR;
+	return n;
+}
 
-	if (entry[0] != s->label || entry[5] != s->count || entry[6] != s->pairs ||
-	    memcmp((const void *)s->label, s->name, strlen(s->name) + 1))
-		return false;
-	for (unsigned i = 0; i < s->count; i++) {
-		if (pairs[2 * i] != sector(s, i) || pairs[2 * i + 1] != SECTOR)
-			return false;
+static unsigned map_blocks(const struct fw89_sgold_map *m) {
+	unsigned n = 0;
+	for (unsigned v = 0; v < FW89_SGOLD_MAP_VOLUMES; v++)
+		n += volume_blocks(&m->volume[v]);
+	return n;
+}
+
+/* Every block of the map's volumes inside the probed dies and starting with its volume's name
+ * (doc/hw/sgold-ffs.md fact 2). */
+static bool map_present(const struct fw89_sgold_map *m) {
+	const struct hal_board_facts *f = hal_board_facts();
+	uint32_t end = FW89_FLASH_BASE;
+	for (unsigned cs = 0; cs < 2 && f->die[cs].size_log2; cs++)
+		end += 1u << f->die[cs].size_log2;
+	for (unsigned v = 0; v < FW89_SGOLD_MAP_VOLUMES; v++) {
+		char tag[8] = {0};
+		memcpy(tag, m->volume[v].name, strlen(m->volume[v].name));
+		for (unsigned r = 0; r < m->volume[v].runs; r++)
+			for (uint32_t a = m->volume[v].run[r].start; a < m->volume[v].run[r].end; a += SECTOR)
+				if (a + SECTOR > end || memcmp((const void *)a, tag, sizeof(tag)))
+					return false;
 	}
 	return true;
+}
+
+/* The nested maps (b56 within b72 within b88) need the largest first. */
+static const struct fw89_sgold_map *find_map(void) {
+	const struct fw89_sgold_map *best = NULL;
+	for (unsigned i = 0; i < FW89_SGOLD_MAPS; i++)
+		if ((!best || map_blocks(&fw89_sgold_maps[i]) > map_blocks(best)) &&
+		    map_present(&fw89_sgold_maps[i]))
+			best = &fw89_sgold_maps[i];
+	return best;
 }
 
 #ifdef STOCK_WRITE
@@ -145,11 +175,18 @@ static bool matches_pair(uintptr_t at, uint32_t base) {
 	return pair[0] == base && pair[1] == SECTOR;
 }
 
+/* The pool reuses the old OS of the S66 stock whose layout it was planned on (the Cingular
+ * table's kept descriptors, its audio resources: doc/s66-installation.md); any other stock keeps
+ * its own volumes. */
+static bool s66_pool_layout(void) {
+	return fw89_board_is(FW89_PHONE_S66) && matches_pair(0xa083a7d8, 0xa0000000) &&
+	       matches_pair(0xa083a7d0, 0xa0fe0000) && matches_pair(0xa083a458, 0xa0220000) &&
+	       matches_pair(0xa083a460, 0xa0240000);
+}
+
+/* An Intel die FW89's driver writes, with the stock's block geometry. */
 static bool stock_geometry(void) {
-	if (!sgold_resources_ready() || !matches_pair(0xa083a7d8, 0xa0000000) ||
-	    !matches_pair(0xa083a7d0, 0xa0fe0000) || !matches_pair(0xa083a458, 0xa0220000) ||
-	    !matches_pair(0xa083a460, 0xa0240000) ||
-	    hal_cfi_probe(0xa1800000, &chip) || chip.base != 0xa0000000 ||
+	if (hal_cfi_probe(volumes[0].vol->run[0].start, &chip) || chip.base != 0xa0000000 ||
 	    chip.size != 0x2000000 || chip.vendor != 0x89 || chip.device != 0x880d ||
 	    chip.cmdset != HAL_CFI_CMDSET_INTEL_EXT)
 		return false;
@@ -317,11 +354,16 @@ static int register_volume(struct stock *s) {
 }
 
 static int mount_volume(struct stock *s) {
-	int ret = nx_mount(s->device, s->mount, "sieffs", STOCK_FLAGS, s->options);
+	bool ro = STOCK_FLAGS || read_only;
+	/* The piece size is the stock's (the SK65's two-die FFS cuts 2048-byte pieces). */
+	char options[64];
+	snprintf(options, sizeof(options), "layout=sgold,%schunk=%u,records=256,name=%s",
+	        ro ? "ro," : "", s->vol ? s->vol->chunk : 1024u, s->name);
+	int ret = nx_mount(s->device, s->mount, "sieffs", ro ? MS_RDONLY : 0, options);
 	if (ret < 0)
 		syslog(LOG_WARNING, "sgold: %s unavailable %d\n", s->mount, ret);
 	else
-		syslog(LOG_INFO, "sgold: %s %s\n", s->mount, STOCK_FLAGS ? "read-only" : "mounted");
+		syslog(LOG_INFO, "sgold: %s %s\n", s->mount, ro ? "read-only" : "mounted");
 	return ret;
 }
 
@@ -362,6 +404,8 @@ static int reset(void) {
 	/* Erasing the drives reuses the OS sectors, which a RAM boot runs from. */
 	return -EPERM;
 #endif
+	if (!s66_pool || read_only)
+		return -ENOTSUP;
 	enum fw89_storage_state initial = fw89_storage_state();
 	if (initial == FW89_STORAGE_IO || !sgold_resources_ready())
 		return -EIO;
@@ -448,24 +492,66 @@ int fw89_storage_reset(void) {
 }
 #endif
 
-static int stock_mount(void) {
-	if (!fw89_board_is(FW89_PHONE_S66))
-		return -ENODEV;
-	for (size_t i = 0; i < STOCK_COUNT; i++) {
-		if (!stock_matches(&volumes[i])) {
-			syslog(LOG_WARNING, "sgold: unknown S66 table, no stock mounts\n");
-			return -EINVAL;
-		}
-	}
 #ifdef STOCK_WRITE
-	if (!stock_geometry()) {
+/* The NOR guard's writable sectors: the map's volumes, nothing else of the stock. */
+static void allow_writes(const struct fw89_sgold_map *map, bool on) {
+	if (!strcmp(map->name, "a")) {
+		hal_cfi_sgold_layout_a(on);
+		return;
+	}
+	uint32_t runs[FW89_SGOLD_MAP_VOLUMES * FW89_SGOLD_MAP_RUNS][2];
+	unsigned n = 0;
+	for (unsigned v = 0; on && v < FW89_SGOLD_MAP_VOLUMES; v++)
+		for (unsigned r = 0; r < map->volume[v].runs; r++, n++) {
+			runs[n][0] = map->volume[v].run[r].start;
+			runs[n][1] = map->volume[v].run[r].end;
+		}
+	hal_cfi_sgold_volumes(runs, n);
+}
+#endif
+
+static int stock_mount(void) {
+	const struct fw89_sgold_map *map = find_map();
+	bool s66 = false;
+#ifdef STOCK_WRITE
+	s66 = s66_pool = s66_pool_layout();
+	if (s66 && !sgold_resources_ready()) {
+		syslog(LOG_ERR, "sgold: unknown S66 resources, no stock mounts\n");
+		return -ENODEV;
+	}
+	/* A pooled S66 has no stock volume left; its map is the S66 stock's. */
+	for (unsigned i = 0; !map && s66 && i < FW89_SGOLD_MAPS; i++)
+		if (!strcmp(fw89_sgold_maps[i].name, "a"))
+			map = &fw89_sgold_maps[i];
+#endif
+	if (!map) {
+		syslog(LOG_WARNING, "sgold: no stock volume map matches, no stock mounts\n");
+		return -ENODEV;
+	}
+	for (size_t i = 0; i < STOCK_COUNT; i++) {
+		volumes[i].vol = &map->volume[i];
+		volumes[i].count = volume_blocks(volumes[i].vol);
+	}
+	syslog(LOG_INFO, "sgold: volume map %s\n", map->name);
+#ifdef STOCK_WRITE
+	allow_writes(map, true);
+	read_only = !stock_geometry();
+	if (read_only)
+		allow_writes(map, false);
+	if (read_only && s66) {
 		syslog(LOG_ERR, "sgold: unknown S66 CFI geometry, no stock mounts\n");
 		return -ENODEV;
 	}
-	int ret = register_volume(&pool);
-	if (ret < 0)
-		return ret;
-	enum fw89_storage_state found = detect();
+	if (read_only)
+		syslog(LOG_WARNING, "sgold: flash not writable by FW89 here, stock volumes read-only\n");
+	int ret;
+	enum fw89_storage_state found = FW89_STORAGE_STOCK;
+	if (s66) {
+		ret = register_volume(&pool);
+		if (ret < 0)
+			return ret;
+		found = detect();
+	}
 	if (found == FW89_STORAGE_MISSING || found == FW89_STORAGE_DAMAGED) {
 		state = found;
 		syslog(LOG_WARNING, "sgold: FFS %s\n", found == FW89_STORAGE_MISSING ? "missing" : "damaged");
@@ -499,10 +585,11 @@ static int stock_mount(void) {
 		}
 	}
 	state = found;
-	mounts_ready = true;
+	mounts_ready = !read_only;
 	if (pooled)
 		syslog(LOG_INFO, "sgold: FW89 pooled %u sectors\n", pool.count);
 #else
+	(void)s66;
 	for (unsigned i = 0; i < STOCK_COUNT; i++) {
 		if (!register_volume(&volumes[i]))
 			mount_volume(&volumes[i]);

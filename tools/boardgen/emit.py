@@ -307,6 +307,13 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t light_rest_lows;',
         '\tconst uint8_t *light_rest_low;',
         *(['\tuint8_t light_level;     /* the stock\'s start-up PWM level */'] if diagnostic else []),
+        *(['',
+           '\t/* SGOLD display path (tools/boardgen/r65_display.py): the bridge (enum fw89_bridge),',
+           '\t * whether the stock starts it in 16-bit mode, and the panel\'s visible size: the UI is',
+           '\t * rendered at the image\'s screen size and what doesn\'t fit is dropped */',
+           '\tuint8_t bridge;',
+           '\tbool bridge_wide;',
+           '\tuint8_t panel_width, panel_height;'] if diagnostic else []),
         '',
         '\t/* DSP: mask ROM, personality, the stock stream\'s address (read in place by RAM boot;',
         '\t * 0: none) and its accepted SHA-256 values */',
@@ -415,9 +422,12 @@ def r65_descriptor(board, card=False):
     roles.update({d: 'NAV_' + d for d in ('CENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT')})
     present = {k for k, _, _ in board.keys} | {'END_CALL'}
     return [
-        f'    {{.name = "{n}", .model = "{n.upper()}", .phone = FW89_PHONE_{n.upper()},',
+        f'    {{.name = "{n}", .model = "{board.model}", .phone = FW89_PHONE_{n.upper()},',
         f'     .ram_size = {board.ram_size}u, .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
         f'     .bootcore_version = {board.version:#06x}, .dies = {dies}, .die_sets = 1,',
+        f'     .bridge = FW89_BRIDGE_{(board.bridge or "none").upper()}, '
+        f'.bridge_wide = {str(board.bridge_wide).lower()}, .panel_width = {board.visible[0]}, '
+        f'.panel_height = {board.visible[1]},',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x},',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
@@ -432,6 +442,56 @@ def r65_descriptor(board, card=False):
           for role, key in roles.items() if key in present),
         '    }},',
     ]
+
+
+def sgold_header(maps, versions):
+    """The SGOLD image's declarations beside the descriptors (tools/boardgen/boardgen.py)."""
+    return '\n'.join([
+        '',
+        '/* SGOLD display bridges (doc/hw/sgold-r65-peripherals.md, sgold-sirius.md) */',
+        _enum('fw89_bridge', [('FW89_BRIDGE_NONE', 0), ('FW89_BRIDGE_S1D13716', 1),
+                              ('FW89_BRIDGE_S1D13732', 2)]),
+        '',
+        '/* The stocks\' FFS volume maps (doc/hw/sgold-ffs.md, tools/re/stock_volumes.py): CPU',
+        ' * addresses, end excluded, in the stock\'s block order. A phone\'s volumes are the map',
+        ' * whose every block carries its volume\'s name. */',
+        _defines([('FW89_SGOLD_MAPS', str(maps)), ('FW89_SGOLD_MAP_VOLUMES', '3'),
+                  ('FW89_SGOLD_MAP_RUNS', '3'), ('FW89_SGOLD_BOOTCORE_VERSIONS', str(versions))]),
+        'struct fw89_sgold_volume {',
+        '\tconst char *name;',
+        '\tuint8_t runs;',
+        '\tuint16_t chunk; /* piece size, the configuration record\'s */',
+        '\tstruct {',
+        '\t\tuint32_t start, end;',
+        '\t} run[FW89_SGOLD_MAP_RUNS];',
+        '};',
+        'struct fw89_sgold_map {',
+        '\tconst char *name;',
+        '\tstruct fw89_sgold_volume volume[FW89_SGOLD_MAP_VOLUMES];',
+        '};',
+        'extern const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS];',
+        '/* The board a phone that matches none starts from, when no board has its model or type */',
+        'extern const uint8_t fw89_sgold_generic_template;',
+        'extern const uint16_t fw89_sgold_bootcore_versions[FW89_SGOLD_BOOTCORE_VERSIONS];',
+        '',
+    ])
+
+
+def sgold_maps(maps, base, chunks):
+    """The volume maps' table: FFS, FFS_B, FFS_C of each, with their piece sizes (default 1024)."""
+    lines = ['const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS] = {']
+    for name, m in maps.items():
+        lines.append(f'    {{"{name}", {{')
+        for vol in ('FFS', 'FFS_B', 'FFS_C'):
+            runs = m[vol]
+            if len(runs) > 3:
+                raise ValueError(f'map {name}: {vol} has more than 3 runs')
+            text = ', '.join(f'{{{base + a:#010x}u, {base + e:#010x}u}}' for a, e in runs)
+            chunk = chunks.get(name, {}).get(vol, 1024)
+            lines.append(f'        {{"{vol}", {len(runs)}, {chunk}, {{{text}}}}},')
+        lines.append('    }},')
+    lines += ['};', '']
+    return lines
 
 
 def keypad_tables(board, p):

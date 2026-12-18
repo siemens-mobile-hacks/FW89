@@ -126,7 +126,7 @@ def check_r65(result):
     name = (result['model'] or '').lower()
     if name not in boardgen.R65:
         return []
-    _, want, _ = boardgen.R65[name]
+    _, want = boardgen.R65[name]
     types = [c['value'] for c in result['checks'] if c['field'] == 0x2A]
     if not types:
         return [] if want is None else [f'{name}: boardgen requires type {want}, '

@@ -16,6 +16,9 @@
 #include <hal/board.h>
 #include <hal/boot.h>
 #include <hal/clock.h>
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#include <hal/sgold.h>
+#endif
 #include <hal/usart.h>
 #include <platform/imei.h>
 #if defined(CONFIG_FS_SIEFFS) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
@@ -174,6 +177,12 @@ static void banner(uint32_t boot_flags) {
 	pmb887x_lowputs(facts);
 	pmb887x_lowputs("\n");
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
+	char generic[200];
+	if (hal_sgold_generic_text(generic, sizeof(generic))) {
+		pmb887x_lowputs("board: ");
+		pmb887x_lowputs(generic);
+		pmb887x_lowputs("\n");
+	}
 	measured_speed();
 #endif
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)

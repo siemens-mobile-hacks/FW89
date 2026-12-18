@@ -23,6 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emit  # noqa: E402
 import overlay  # noqa: E402
 from bsp import BoardError, load_board, cfi_geometry, cpu_gpios  # noqa: E402
+from r65_display import R65_DISPLAY  # noqa: E402
+from r65_stock import R65_CARD_SLOT  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BOARDS = ROOT / 'boards'
@@ -98,26 +100,84 @@ def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, bsp_data=DEFAULT_
     return image
 
 
-# Name -> hardware ID, the mobile type (straps & 0x1F) the phone's stock requires before it starts
-# (None: its stock has no such check), bootcore version. The types are the stock's own check,
-# found by tools/re/stock_hwid.py in each stock (doc/hw/sgold-hwid.md, facts 4-7); the RF, band
-# and step-up straps (bits 5-7) differ between revisions of one phone and are not part of it.
+# Name -> hardware ID (the bsp board's label, 0 where it has none; FW89 only logs it) and the mobile
+# type (straps & 0x1F) the phone's stock requires before it starts (None: its stock has no such
+# check). The types are the stock's own check, found by tools/re/stock_hwid.py in each stock
+# (doc/hw/sgold-hwid.md, facts 4-7); the RF, band and step-up straps (bits 5-7) differ between
+# revisions of one phone and are not part of it. Phones: boards/images.toml.
 R65 = {
-    's66': (333, 6, 0x0200),
-    's65': (323, 6, 0x0200),
-    'cx65': (341, 0, 0x0200),
-    'cx70': (322, None, 0x0200),
-    'm65': (321, 4, 0x0200),
-    'c75': (341, 9, 0x0202),
-    'me75': (5004, 13, 0x0202),
-    'cx75': (5000, 1, 0x0200),
-    'm75': (0, 2, 0x0200),  # unknown numeric ID
-    'sk65': (0, 15, 0x0200),
+    's66': (333, 6),
+    's65': (323, 6),
+    'cx65': (341, 0),
+    'cx70': (322, None),
+    'm65': (321, 4),
+    'c75': (341, 9),
+    'me75': (5004, 13),
+    'cx75': (5000, 1),
+    'm75': (0, 2),  # unknown numeric ID
+    'sk65': (0, 15),
+    'c65': (341, 7),
+    'c72': (5005, 14),
+    'cf75': (0, 10),
+    'sl65': (324, 11),
+    'sp65': (0, 3),
+    'c6v': (0, 7),
 }
+# The bootcore every SGOLD stock carries and the versions found beside it: both on C75, CF75, S66
+# and SK65 dumps alike (doc/hw/sgold-flash.md fact 1), so a board accepts either.
+SGOLD_BOOTCORE = 'BC65'
+SGOLD_BOOTCORE_VERSIONS = (0x0200, 0x0202)
+# The model string where it isn't the board name in capitals, and the bsp board of a phone the bsp
+# has none for: the SP65 is an S65 without camera, the C6V a C65 (their stocks' hardware checks and
+# volume maps: doc/hw/sgold-hwid.md, sgold-ffs.md).
+R65_MODEL = {'c6v': 'C6V'}
+R65_BSP = {'sp65': 's65', 'c6v': 'c65'}
+# What a phone whose model or straps match no board starts with (hal/src/boot/sgold.c): the R65
+# default wiring (the bsp's include/siemens-sgl-r65.toml keypad, S1D13716 in 8-bit mode, LR38826).
+SGOLD_GENERIC_TEMPLATE = 'cx65'
 SGOLD_ANY_TYPE = 0xFF
-# The R65 boards whose stock drives an RS-MMC slot through the S1D13716's card controller, the
-# full image's boards (doc/hw/sgold-s66-card.md: the S66 stock, and the same routines in the S65's).
-R65_CARD = ('s66', 's65')
+# The R65 boards whose stock drives an RS-MMC slot through the S1D13716's card controller
+# (doc/hw/sgold-s66-card.md; tools/re/stock_card.py's R65_CARD_SLOT, doc/hw/sgold-board-facts.md
+# facts 1-6). The CX75's and M75's stocks drive it through the S1D13732, which FW89's card driver
+# doesn't know.
+R65_CARD = tuple(b for b in R65_CARD_SLOT if R65_DISPLAY[b][0] == 's1d13716')
+
+# The stock sector maps (flash offsets, end excluded, in the stock's block order) of the FFS volumes
+# and the kept regions, from tools/re/stock_volumes.py over every dump (doc/hw/sgold-ffs.md): FW89
+# mounts a phone's volumes where its stock keeps them, and keeps BCORE, EELITE and EEFULL.
+_KEPT_A = {'BCORE': [(0, 0x20000)], 'EELITE': [(0xFE0000, 0x1000000)],
+           'EEFULL': [(0x220000, 0x260000)]}
+_KEPT_B = {'BCORE': [(0, 0x20000)], 'EELITE': [(0x20000, 0x40000)],
+           'EEFULL': [(0x1FC0000, 0x2000000)]}
+_B_SMALL = {'FFS_B': [(0x1F00000, 0x1F80000)], 'FFS_C': [(0x1D00000, 0x1F00000)]}
+SGOLD_MAPS = {
+    'a': {'FFS': [(0x4E0000, 0x800000), (0x1800000, 0x2000000)], 'FFS_B': [(0x260000, 0x2E0000)],
+          'FFS_C': [(0x2E0000, 0x4E0000)], **_KEPT_A},
+    'b88': {'FFS': [(0x1600000, 0x1D00000), (0x1400000, 0x1600000), (0x1200000, 0x1400000)],
+            **_B_SMALL, **_KEPT_B},
+    'b72': {'FFS': [(0x1600000, 0x1D00000), (0x1400000, 0x1600000)], **_B_SMALL, **_KEPT_B},
+    'b56': {'FFS': [(0x1600000, 0x1D00000)], **_B_SMALL, **_KEPT_B},
+    'sk65': {'FFS': [(0x1600000, 0x1D00000), (0x2020000, 0x4000000)], **_B_SMALL, **_KEPT_B},
+}
+# The volumes whose pieces are not 1024 bytes (each stock FFS's configuration record, over every
+# dump: only the SK65's two-die FFS differs).
+SGOLD_CHUNKS = {'sk65': {'FFS': 2048}}
+R65_MAPS = {
+    **{n: ('a',) for n in ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v', 'c72', 'sl65')},
+    'c75': ('b88',), 'me75': ('b88',), 'cf75': ('b88', 'b56'),
+    'cx75': ('b72',), 'm75': ('b72',), 'sk65': ('sk65',),
+}
+
+
+def sgold_model(name):
+    return R65_MODEL.get(name, name.upper())
+
+
+def sgold_board_of_model(model):
+    """The SGOLD board whose stock carries MODEL at 0x210, or None."""
+    return next((n for n in R65 if sgold_model(n) == model), None)
+
+
 # Every SGOLD stock switches VBOOST with the PMIC's own step-up (doc/hw/backlight.md fact 3);
 # the start-up PWM level FW89 uses, at or below each stock's (fact 5).
 R65_LIGHT_LEVEL = {'m75': 0x20}
@@ -138,7 +198,7 @@ def sk65_keys(periph, ru):
 
 
 def r65_board(name):
-    board, files = load_board(DEFAULT_BSP_DATA, 'siemens-' + name)
+    board, files = load_board(DEFAULT_BSP_DATA, 'siemens-' + R65_BSP.get(name, name))
     cpu = board['board']['cpu']['type']
     periph = board['peripheral']
     ram = periph['SDRAM']['ram']['size']
@@ -147,17 +207,24 @@ def r65_board(name):
     sirius = name in ('cx75', 'm75')
     sk65 = name == "sk65"
     required_ram = (16 if sirius or sk65 else 8) << 20
-    if (cpu, ram, size, flash['vid'], flash['pid']) != ('pmb8875', required_ram, 32 << 20, 0x89, 0x880D):
+    # Any 32 MiB die FW89 drives on CS0 (r65_dies): the CF75 has a Spansion part.
+    if (cpu, ram, size) != ('pmb8875', required_ram, 32 << 20):
         raise BoardError(f'{name}: unexpected R65 geometry')
     pins = cpu_gpios(DEFAULT_BSP_DATA, cpu)
     gpios = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()
              if alias in ('AC_TX', 'AC_RX', 'PM_WADOG')}
     if gpios != {'AC_RX': 11, 'AC_TX': 12, 'PM_WADOG': 62}:
         raise BoardError(f'{name}: unexpected diagnostic pins')
-    b = SimpleNamespace(name=name, overlay=files[-1], bsp_files=files[:-1], cpu=cpu,
-                        ram_size=ram, flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
-                        panel=dict(periph['LCD0'], backlight='pmic'), pmic=periph['PMIC'])
-    b.hwid, b.mobile_type, b.version = R65[name]
+    bridge, wide, panel, width, height = R65_DISPLAY[name]
+    b = SimpleNamespace(name=name, model=sgold_model(name), overlay=files[-1],
+                        bsp_files=files[:-1], cpu=cpu, ram_size=ram,
+                        flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
+                        panel=dict(periph['LCD0'], backlight='pmic', type=panel, width=132,
+                                   height=176),
+                        bridge=bridge, bridge_wide=wide, visible=(width, height),
+                        pmic=periph['PMIC'], maps=R65_MAPS[name])
+    b.hwid, b.mobile_type = R65[name]
+    b.version = SGOLD_BOOTCORE_VERSIONS[0]
     b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
     if sk65:
         flash1 = periph['FLASH1']['flash']
@@ -174,22 +241,15 @@ def r65_board(name):
     end = overlay._end_key(checker, periph, pins.__getitem__)
     if (end['key'], end['gpio'], end['level']) != ('END_CALL', 1, 0):
         raise BoardError(f'{name}: unexpected End wiring')
-    bridge = 's1d13732' if sirius else 's1d13716'
-    panel = 'ssd1286' if name in ('c75', 'me75', 'm75') else 'lr38826'
-    if name == 'cx75':
-        panel = 'pcf8882'
-    if (periph['GIMMICK']['type'], b.panel['type'], b.pmic['type'], b.pmic['addr']) != (
-            bridge, panel, 'd1094xx', 0x31):
+    # The bridge as the bsp wires it; the panel is the stock's (r65_display.py), not the bsp's.
+    if (periph['GIMMICK']['type'], b.pmic['type'], b.pmic['addr']) != (bridge, 'd1094xx', 0x31):
         raise BoardError(f'{name}: unexpected R65 peripherals')
-    if b.panel['type'] in ('ssd1286', 'pcf8882'):
-        b.panel.setdefault('width', 132)
-        b.panel.setdefault('height', 176)
     return b
 
 
 def r65_files(out, *, shell, full=False):
     """Generate the read-only R65 diagnostic. Only S66 uses the NSH pilot."""
-    names = R65 if shell and not full else R65_CARD if full else ['s66']
+    names = R65 if shell else ['s66']
     boards = [r65_board(n) for n in names]
     if any(b.mobile_type is not None and b.mobile_type not in range(32) for b in boards):
         raise BoardError('R65 mobile type out of range')
@@ -230,11 +290,20 @@ def r65_files(out, *, shell, full=False):
     ]
     for b in boards:
         tables += emit.r65_descriptor(b, card=full and b.name in R65_CARD)
-    tables += ['};', '', emit.accessors()]
+    tables += ['};', '']
+    maps = [m for m in SGOLD_MAPS if any(m in b.maps for b in boards)]
+    tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS)
+    template = next(i for i, b in enumerate(boards)
+                    if b.name == (SGOLD_GENERIC_TEMPLATE if len(boards) > 1 else boards[0].name))
+    tables += [f'const uint8_t fw89_sgold_generic_template = {template};',
+               'const uint16_t fw89_sgold_bootcore_versions[FW89_SGOLD_BOOTCORE_VERSIONS] = {' +
+               ', '.join(f'{v:#06x}' for v in SGOLD_BOOTCORE_VERSIONS) + '};', '',
+               emit.accessors()]
     output = {
         'board.h': emit.board_h(image, ROOT, diagnostic=True) +
                    f'#define FW89_SGOLD_ANY_TYPE {SGOLD_ANY_TYPE:#x}\n'
-                   'extern const uint8_t fw89_sgold_types[FW89_IMAGE_BOARDS];\n' + extra_header,
+                   'extern const uint8_t fw89_sgold_types[FW89_IMAGE_BOARDS];\n' +
+                   emit.sgold_header(len(maps), len(SGOLD_BOOTCORE_VERSIONS)) + extra_header,
         'board.c': '\n'.join(tables),
         'defconfig.fragment': f'CONFIG_RAM_SIZE={boards[0].ram_size}\nCONFIG_FW89_BOARD="s66"\n'
                               + ('CONFIG_FW89_HAVE_CARD=y\n' if full else '')

@@ -128,10 +128,12 @@ def cpu_gpios(data_dir, cpu):
 
 
 def cfi_geometry(data_dir, vid, pid):
-    """(chip size, list of (blocks, block size)) from the bsp's CFI dump lib/data/cfi/VID-PID.hex."""
-    path = Path(data_dir) / 'cfi' / f'{vid:04X}-{pid:04X}.hex'
+    """(chip size, list of (blocks, block size)) from the bsp's CFI dump lib/data/cfi/VID-PID.hex;
+    PID may be the list of an AMD part's device IDs (VID-PID1-PID2-PID3.hex)."""
+    ids = '-'.join(f'{i:04X}' for i in (pid if isinstance(pid, (list, tuple)) else [pid]))
+    path = Path(data_dir) / 'cfi' / f'{vid:04X}-{ids}.hex'
     if not path.is_file():
-        raise BoardError(f'no CFI dump for flash {vid:04X}:{pid:04X} ({path})')
+        raise BoardError(f'no CFI dump for flash {vid:04X}:{ids} ({path})')
     text = re.sub(r'#.*', '', path.read_text(encoding='utf-8'))
     lo = bytes(int(word, 16) & 0xFF for word in text.split())
     if lo[0x10:0x13] != b'QRY':

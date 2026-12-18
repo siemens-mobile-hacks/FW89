@@ -64,14 +64,19 @@ class S66Shell(Base):
         boardgen.r65_files(self.dir, shell=True)
         header = (self.dir / 'board.h').read_text()
         table = (self.dir / 'board.c').read_text()
-        self.assertRegex(header, r'FW89_IMAGE_BOARDS +10')
+        self.assertRegex(header, r'FW89_IMAGE_BOARDS +16')
         self.assertIn('FW89_PANEL_LR38826', header)
-        self.assertEqual(table.count('.panel = FW89_PANEL_LR38826'), 6)
+        self.assertEqual(table.count('.panel = FW89_PANEL_LR38826'), 7)
         self.assertEqual(table.count('.panel = FW89_PANEL_SSD1286'), 3)
         self.assertEqual(table.count('.panel = FW89_PANEL_PCF8882'), 1)
-        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 5)
-        self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 10)
-        for name in ('s66', 's65', 'cx65', 'cx70', 'm65', 'c75', 'me75', 'cx75', 'm75', 'sk65'):
+        self.assertEqual(table.count('.panel = FW89_PANEL_LH15KAH2'), 3)
+        self.assertEqual(table.count('.panel = FW89_PANEL_L2F50250'), 1)
+        self.assertEqual(table.count('.panel = FW89_PANEL_S6B33B2'), 1)
+        self.assertEqual(table.count('.panel_width = 130, .panel_height = 130'), 4)
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 8)
+        self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 16)
+        for name in ('s66', 's65', 'cx65', 'cx70', 'm65', 'c75', 'me75', 'cx75', 'm75', 'sk65', 'c65',
+                     'c72', 'cf75', 'sl65', 'sp65', 'c6v'):
             self.assertIn(f'.name = "{name}"', table)
         self.assertNotIn('FW89_FLASH_DATA_MIN_START', header)
         self.assertFalse((self.dir / 'flashmap.json').exists())
@@ -80,11 +85,14 @@ class S66Shell(Base):
         boardgen.r65_files(self.dir, shell=True, full=True)
         header = (self.dir / 'board.h').read_text()
         table = (self.dir / 'board.c').read_text()
-        self.assertRegex(header, r'FW89_IMAGE_BOARDS +2')
-        for name in ('s66', 's65'):
+        self.assertRegex(header, r'FW89_IMAGE_BOARDS +16')
+        for name in ('s66', 's65', 'sp65'):
             self.assertIn(f'.name = "{name}"', table)
-        self.assertEqual(table.count('.has_card = true'), 2)
-        self.assertEqual(table.count('.card_mmc_only = true'), 2)
+        self.assertEqual(table.count('.phone = FW89_PHONE_'), 16)
+        self.assertRegex(header, r'FW89_SGOLD_MAPS +5')
+        self.assertIn('{"FFS", 2, 2048, {{0xa1600000u, 0xa1d00000u}, {0xa2020000u, 0xa4000000u}}}', table)
+        self.assertEqual(table.count('.has_card = true'), 3)
+        self.assertEqual(table.count('.card_mmc_only = true'), 3)
         self.assertIn('CONFIG_FW89_HAVE_CARD=y', (self.dir / 'defconfig.fragment').read_text())
         boardgen.r65_files(self.dir, shell=True)
         self.assertNotIn('.has_card = true', (self.dir / 'board.c').read_text())
@@ -108,19 +116,19 @@ class S66Shell(Base):
         header = (self.dir / 'board.h').read_text()
         table = (self.dir / 'board.c').read_text()
         self.assertRegex(header, r'FW89_BOARD_RAM_SIZE +0x00800000u')
-        self.assertEqual(table.count('.ram_size = 8388608u'), 7)
+        self.assertEqual(table.count('.ram_size = 8388608u'), 13)
         self.assertEqual(table.count('.ram_size = 16777216u'), 3)
         self.assertIn('{.cs = {{.size_log2 = 25, .any_id = 1}, {.size_log2 = 25, .any_id = 1}}}', table)
         self.assertNotIn('.device = 0x', table)
 
     def test_r65_mobile_type(self):
-        with patch.dict(boardgen.R65, {'s65': (323, 0x46, 0x0200)}):
+        with patch.dict(boardgen.R65, {'s65': (323, 0x46)}):
             with self.assertRaisesRegex(bsp.BoardError, 'mobile type'):
                 boardgen.r65_files(self.dir, shell=True)
         boardgen.r65_files(self.dir, shell=True)
         table = (self.dir / 'board.c').read_text()
-        self.assertIn('fw89_sgold_types[] = {0x6, 0x6, 0x0, 0xff, 0x4, 0x9, 0xd, 0x1, 0x2, 0xf}',
-                      table)
+        self.assertIn('fw89_sgold_types[] = {0x6, 0x6, 0x0, 0xff, 0x4, 0x9, 0xd, 0x1, 0x2, 0xf, 0x7, '
+                      '0xe, 0xa, 0xb, 0x3, 0x7}', table)
 
     def test_wrong_profile(self):
         board, files = bsp.load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-s66')
