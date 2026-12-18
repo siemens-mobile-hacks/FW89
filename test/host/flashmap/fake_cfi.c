@@ -196,6 +196,10 @@ void hal_cfi_set_min_busy(uint32_t us) {
 	(void)us;
 }
 
+void hal_cfi_set_min_erase(uint32_t us) {
+	(void)us;
+}
+
 uint64_t hal_time_us(void) {
 	static uint64_t t;
 	return t += 10;

@@ -122,18 +122,30 @@ static bool readonly_at(const struct appstore *s, uint32_t addr) {
 	return k < 0 || s->f.span[k].readonly;
 }
 
+static void worked(struct appstore *s, uint32_t bytes) {
+	s->work_done += bytes;
+	if (s->work_total < s->work_done)
+		s->work_total = s->work_done;
+	if (s->e.progress)
+		s->e.progress(s->e.ctx, s->work_done, s->work_total);
+}
+
 static int program(struct appstore *s, uint32_t addr, const void *src, size_t len) {
 	if (readonly_at(s, addr))
 		return -EROFS;
 	s->writes++;
-	return s->f.program(s->f.ctx, addr, src, len);
+	int ret = s->f.program(s->f.ctx, addr, src, len);
+	worked(s, (uint32_t)len);
+	return ret;
 }
 
 static int erase(struct appstore *s, uint32_t addr) {
 	if (readonly_at(s, addr))
 		return -EROFS;
 	s->writes++;
-	return s->f.erase(s->f.ctx, addr);
+	int ret = s->f.erase(s->f.ctx, addr);
+	worked(s, s->f.span[span_of(s, addr)].block);
+	return ret;
 }
 
 static const struct hdr *hdr_at(const struct appstore *s, uint32_t addr) {
@@ -772,6 +784,9 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 	h->header_crc = crc32(0, h, offsetof(struct hdr, header_crc));
 	memset(buf, 0xFF, META_OFF);
 	memcpy(buf + HDR_OFF, h, sizeof(*h));
+	/* allocate() expected the whole record: what it programs is the used part and the commit. */
+	uint32_t spared = h->size - (h->used - HDR_OFF + 4);
+	s->work_total = s->work_total > spared ? s->work_total - spared : 0;
 	int ret = 0;
 	for (uint32_t o = HDR_OFF; !ret && o < h->used; o = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE) {
 		uint32_t end = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE;
@@ -808,6 +823,8 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 		return 0;
 	unsigned erases;
 	uint32_t a = find_run(s, &sp, size, &erases);
+	if (a)
+		s->work_total += erases * s->f.span[span_of(s, a)].block + size;
 	if (a && prepare_run(s, &sp, a, size))
 		a = 0;
 	space_free(&sp);
@@ -854,6 +871,8 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 		if (space_init(s, &sp, 0, 0))
 			return 0;
 		a = find_run(s, &sp, size, &erases);
+		if (a)
+			s->work_total += erases * s->f.span[span_of(s, a)].block + size;
 		if (a && prepare_run(s, &sp, a, size))
 			a = 0;
 		space_free(&sp);
@@ -872,7 +891,10 @@ static uint32_t allocate_outside(struct appstore *s, uint32_t size, uint32_t fro
 	struct space sp;
 	if (space_init(s, &sp, from, to))
 		return 0;
-	uint32_t a = find_run(s, &sp, size, NULL);
+	unsigned erases = 0;
+	uint32_t a = find_run(s, &sp, size, &erases);
+	if (a)
+		s->work_total += erases * s->f.span[span_of(s, a)].block + size;
 	if (a && prepare_run(s, &sp, a, size))
 		a = 0;
 	space_free(&sp);

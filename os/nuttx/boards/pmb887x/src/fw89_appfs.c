@@ -54,7 +54,8 @@ static bool is_dir(const char *p) {
 	struct appfs_entry e;
 	if (strncmp(p, "share/", 6) || strchr(p + 6, '/') || !g_ops)
 		return false;
-	g_ops->hold(true);
+	if (!g_ops->hold(true))
+		return false;
 	int ret = g_ops->list(p, 0, &e);
 	g_ops->hold(false);
 	return ret == 0;
@@ -63,7 +64,8 @@ static bool is_dir(const char *p) {
 static int lookup(const char *p, struct appfs_entry *e) {
 	if (!g_ops)
 		return -ENOENT;
-	g_ops->hold(true);
+	if (!g_ops->hold(true))
+		return -EBUSY;
 	int ret = g_ops->lookup(p, e);
 	g_ops->hold(false);
 	return ret;
@@ -100,7 +102,8 @@ static ssize_t appfs_read(struct file *filep, char *buf, size_t len) {
 	struct appfs_entry e;
 	if (!g_ops)
 		return -EIO;
-	g_ops->hold(true);
+	if (!g_ops->hold(true))
+		return -EBUSY;
 	ssize_t n = g_ops->lookup(f->path, &e) ? -EIO : 0;
 	if (!n && filep->f_pos < (off_t)e.size) {
 		n = (ssize_t)(e.size - filep->f_pos) < (ssize_t)len ? (ssize_t)(e.size - filep->f_pos)
@@ -186,7 +189,8 @@ static int appfs_readdir(struct inode *mountpt, struct fs_dirent_s *dir, struct 
 	struct appfs_entry e;
 	if (!g_ops)
 		return -ENOENT;
-	g_ops->hold(true);
+	if (!g_ops->hold(true))
+		return -ENOENT;
 	int ret = g_ops->list(d->path, d->index, &e);
 	g_ops->hold(false);
 	if (ret)

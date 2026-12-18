@@ -27,8 +27,9 @@ struct appfs_ops {
 	int (*list)(const char *dir, unsigned index, struct appfs_entry *out);
 	/* The file at PATH ("bin/x", "share/b/f"): 0 or -ENOENT. */
 	int (*lookup)(const char *path, struct appfs_entry *out);
-	/* Holds the store: nothing moves meanwhile. */
-	void (*hold)(bool on);
+	/* Holds the store: nothing moves meanwhile. ON: false, at once, while an install or
+	 * uninstall keeps it (the caller fails with EBUSY and doesn't release it). */
+	bool (*hold)(bool on);
 };
 
 void appfs_register(const struct appfs_ops *ops);

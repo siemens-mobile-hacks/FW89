@@ -126,15 +126,16 @@ static void detail_build(fw89_screen *s) {
 	fw89_softkeys(s, fw89_tr("apps.uninstall"), FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
-static void uninstall_done(fw89_screen *s, bool left) {
-	struct detail *d = fw89_screen_ctx(s);
-	char why[160];
-	if (!left)
-		return;
-	int ret = fw89_store_uninstall(d->name, why, sizeof(why));
+static void uninstalled(fw89_screen *s, int ret, const char *why) {
 	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_TRASH);
 	if (!ret)
 		fw89_screen_pop(s);
+}
+
+static void uninstall_done(fw89_screen *s, bool left) {
+	if (left)
+		fw89_store_run(s, FW89_STORE_JOB_UNINSTALL, ((struct detail *)fw89_screen_ctx(s))->name,
+		        uninstalled);
 }
 
 static void ask_uninstall(fw89_screen *s) {

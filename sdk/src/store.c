@@ -11,6 +11,12 @@
  * Writing the apps area busies a read-while-write partition: nothing installed may run from it
  * meanwhile, so the store writes only while no installed module is open.
  *
+ * The UI installs and uninstalls as jobs (fw89_store_job_start): a thread at JOB_PRIORITY, below
+ * the UI and powerd, does the work while the store's other calls answer "busy" at once. On the
+ * phone a job takes seconds (an erase is about 1 s, a full write buffer about 2 ms, polled), and
+ * done in the UI thread it starved powerd at the same priority until the watchdog switched the
+ * phone off (D111).
+ *
  * Console lines:
  *   store: <n> modules, <free> of <total> KiB free
  *   store: no apps area
@@ -19,15 +25,19 @@
  */
 #include <errno.h>
 #include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
+#include <unistd.h>
 
 #include <fw89/app.h>
 #include <fw89/program.h>
+#include <fw89/timer.h>
 #include <fw89/system/store.h>
 #include <fw89/version.h>
 
@@ -76,6 +86,24 @@ static void unlock(void) {
 		pthread_mutex_unlock(&g_lock);
 }
 
+static atomic_bool g_job_running;
+
+/* lock(), unless a job keeps the store for another thread: false then, at once. */
+static bool enter(void) {
+	if (g_depth && pthread_equal(g_owner, pthread_self())) {
+		g_depth++;
+		return true;
+	}
+	while (pthread_mutex_trylock(&g_lock) != 0) {
+		if (atomic_load(&g_job_running))
+			return false;
+		usleep(1000);
+	}
+	g_owner = pthread_self();
+	g_depth = 1;
+	return true;
+}
+
 static uint32_t up(uint32_t v, uint32_t a) {
 	return (v + a - 1) & ~(a - 1);
 }
@@ -117,6 +145,14 @@ static uint32_t core_id(void) {
 			h = (h ^ ((const uint8_t *)v)[k]) * 16777619u;
 	}
 	return h ? h : 1;
+}
+
+static atomic_uint g_work_done, g_work_total;
+
+static void progress(void *ctx, uint32_t done, uint32_t total) {
+	(void)ctx;
+	atomic_store(&g_work_done, done);
+	atomic_store(&g_work_total, total);
 }
 
 static bool in_use(void *ctx, const struct appstore_module *m) {
@@ -269,11 +305,11 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
 	return 0;
 }
 
-static void fs_hold(bool on) {
+static bool fs_hold(bool on) {
 	if (on)
-		lock();
-	else
-		unlock();
+		return enter();
+	unlock();
+	return true;
 }
 
 static const struct appfs_ops g_fs = {fs_list, fs_lookup, fs_hold};
@@ -309,7 +345,8 @@ static bool mounted(void) {
 	        .in_use = in_use,
 	        .map_data = map_data,
 	        .map_hot = map_hot,
-	        .unmap = unmap};
+	        .unmap = unmap,
+	        .progress = progress};
 	int ret = appstore_mount(&g_s, &fl, &env, true);
 	if (ret) {
 		syslog(LOG_ERR, "store: mount failed: %s\n", g_s.error);
@@ -328,7 +365,8 @@ static bool mounted(void) {
  * which keeps the store from writing while it is in use, and its exports looked up by name. */
 static int core_library_open(const char *name, const char *const *names, unsigned n,
         void **addrs, const void **handle) {
-	lock();
+	if (!enter())
+		return -EBUSY;
 	const struct appstore_module *m = mounted() ? appstore_find(&g_s, name) : NULL;
 	int ret = !m                               ? -ENOENT
 	          : m->kind != FW89_MODULE_LIBRARY  ? -ENOEXEC
@@ -377,14 +415,16 @@ static const struct appstore_module *open_one(void) {
 /* --- Queries ----------------------------------------------------------------------------------- */
 
 bool fw89_store_available(void) {
-	lock();
+	if (!enter())
+		return g_ok;
 	bool ok = mounted();
 	unlock();
 	return ok;
 }
 
 int fw89_store_count(void) {
-	lock();
+	if (!enter())
+		return 0;
 	int n = mounted() ? (int)appstore_count(&g_s) : 0;
 	unlock();
 	return n;
@@ -398,7 +438,8 @@ static bool flasher_only(uint32_t addr) {
 }
 
 int fw89_store_item(int index, struct fw89_store_item *out) {
-	lock();
+	if (!enter())
+		return -ENOENT;
 	const struct appstore_module *m =
 	        mounted() && index >= 0 ? appstore_at(&g_s, (unsigned)index) : NULL;
 	if (m)
@@ -420,7 +461,8 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 }
 
 int fw89_store_find(const char *name) {
-	lock();
+	if (!enter())
+		return -ENOENT;
 	int found = -ENOENT;
 	for (unsigned i = 0; mounted() && i < appstore_count(&g_s); i++) {
 		const struct appstore_module *m = appstore_at(&g_s, i);
@@ -435,7 +477,8 @@ int fw89_store_find(const char *name) {
 
 int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min,
         size_t mlen) {
-	lock();
+	if (!enter())
+		return 0;
 	const struct appstore_module *m =
 	        mounted() && index >= 0 ? appstore_at(&g_s, (unsigned)index) : NULL;
 	const char *r = m ? appstore_manifest(m, "requires", k) : NULL;
@@ -452,8 +495,9 @@ int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char
 }
 
 void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
-	lock();
 	*free_bytes = *total = 0;
+	if (!enter())
+		return;
 	if (mounted())
 		appstore_space(&g_s, free_bytes, total);
 	unlock();
@@ -638,8 +682,15 @@ static int install_pkg(const char *path, char *why, size_t len) {
 	return outcome(ret, ret ? bundle : last, msg, why, len);
 }
 
+static void work_start(void) {
+	g_s.work_done = g_s.work_total = 0;
+	atomic_store(&g_work_done, 0);
+	atomic_store(&g_work_total, 0);
+}
+
 int fw89_store_install(const char *path, char *why, size_t len) {
 	lock();
+	work_start();
 	int ret;
 	char name[APPSTORE_NAME_MAX + 1];
 	if (refuse_writes(why, len)) {
@@ -666,6 +717,7 @@ int fw89_store_install(const char *path, char *why, size_t len) {
 
 int fw89_store_uninstall(const char *name, char *why, size_t len) {
 	lock();
+	work_start();
 	int ret = -EBUSY;
 	if (!refuse_writes(why, len)) {
 		char msg[160] = "";
@@ -681,10 +733,94 @@ int fw89_store_uninstall(const char *name, char *why, size_t len) {
 	return ret;
 }
 
+/* --- Jobs ------------------------------------------------------------------------------------- */
+
+#define JOB_PRIORITY 80 /* below the UI and powerd (100), as Files' copies */
+#define JOB_STACK    16384
+
+static struct {
+	pthread_t thread;
+	bool started; /* not yet collected */
+	atomic_bool ended;
+	int kind, ret;
+	char arg[160], name[APPSTORE_NAME_MAX + 1], why[160];
+} g_job;
+
+static void *job_main(void *arg) {
+	(void)arg;
+	g_job.ret = g_job.kind == FW89_STORE_JOB_INSTALL
+	                    ? fw89_store_install(g_job.arg, g_job.why, sizeof(g_job.why))
+	                    : fw89_store_uninstall(g_job.arg, g_job.why, sizeof(g_job.why));
+	atomic_store(&g_job.ended, true);
+	atomic_store(&g_job_running, false);
+	return NULL;
+}
+
+int fw89_store_job_start(int kind, const char *arg) {
+	if (atomic_load(&g_job_running))
+		return -EBUSY;
+	if (g_job.started) /* ended, never collected: its screen went away */
+		pthread_join(g_job.thread, NULL);
+	g_job.started = false;
+	g_job.kind = kind;
+	g_job.ret = 0;
+	g_job.why[0] = 0;
+	snprintf(g_job.arg, sizeof(g_job.arg), "%s", arg);
+	if (kind == FW89_STORE_JOB_INSTALL)
+		stem(arg, g_job.name, sizeof(g_job.name));
+	else
+		snprintf(g_job.name, sizeof(g_job.name), "%s", arg);
+	atomic_store(&g_work_done, 0);
+	atomic_store(&g_work_total, 0);
+	atomic_store(&g_job.ended, false);
+	atomic_store(&g_job_running, true);
+	pthread_attr_t attr;
+	struct sched_param sp = {.sched_priority = JOB_PRIORITY};
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, JOB_STACK);
+	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+	pthread_attr_setschedparam(&attr, &sp);
+	int ret = pthread_create(&g_job.thread, &attr, job_main, NULL);
+	pthread_attr_destroy(&attr);
+	if (ret) {
+		atomic_store(&g_job_running, false);
+		return -ret;
+	}
+	pthread_setname_np(g_job.thread, "store");
+	g_job.started = true;
+	return 0;
+}
+
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent) {
+	if (!g_job.started)
+		return -ENOENT;
+	snprintf(name, nlen, "%s", g_job.name);
+	uint32_t done = atomic_load(&g_work_done), total = atomic_load(&g_work_total);
+	unsigned pct = total ? (unsigned)((uint64_t)done * 100 / total) : 0;
+	*percent = pct > 99 ? 99 : pct;
+	return atomic_load(&g_job.ended) ? 0 : 1;
+}
+
+int fw89_store_job_end(int *ret, char *why, size_t len) {
+	if (!g_job.started)
+		return -ENOENT;
+	if (!atomic_load(&g_job.ended))
+		return -EBUSY;
+	pthread_join(g_job.thread, NULL);
+	g_job.started = false;
+	*ret = g_job.ret;
+	snprintf(why, len, "%s", g_job.why);
+	return 0;
+}
+
 /* --- Running (program.c) ----------------------------------------------------------------------- */
 
 int store_open(const char *name, int kind, struct store_run *run, char *why, size_t len) {
-	lock();
+	if (!enter()) {
+		module_say(why, len, "store.busy", name, 0, NULL);
+		return -EBUSY;
+	}
 	int ret = 0;
 	const struct appstore_module *m = mounted() ? appstore_find(&g_s, name) : NULL;
 	if (!m) {
@@ -775,6 +911,21 @@ int fw89_store_uninstall(const char *name, char *why, size_t len) {
 	return -ENODEV;
 }
 
+int fw89_store_job_start(int kind, const char *arg) {
+	(void)kind, (void)arg;
+	return -ENODEV;
+}
+
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent) {
+	(void)name, (void)nlen, (void)percent;
+	return -ENOENT;
+}
+
+int fw89_store_job_end(int *ret, char *why, size_t len) {
+	(void)ret, (void)why, (void)len;
+	return -ENOENT;
+}
+
 int store_open(const char *name, int kind, struct store_run *run, char *why, size_t len) {
 	(void)kind, (void)run;
 	module_say(why, len, "program.cant_read", name, 0, NULL);
@@ -785,3 +936,71 @@ void store_close(const void *handle) {
 	(void)handle;
 }
 #endif
+
+/* --- A job with a progress dialog -------------------------------------------------------------- */
+
+static struct {
+	fw89_screen *s; /* NULL once the user closed the dialog */
+	fw89_timer *poll;
+	unsigned shown;
+	void (*done)(fw89_screen *s, int ret, const char *why);
+} g_run;
+
+static void run_closed(fw89_screen *s) {
+	(void)s;
+	g_run.s = NULL;
+}
+
+static void run_poll(void *ctx) {
+	(void)ctx;
+	char name[48], why[160] = "";
+	unsigned pct = 0;
+	if (fw89_store_job_get(name, sizeof(name), &pct) == 1) {
+		if (pct > g_run.shown)
+			g_run.shown = pct;
+		if (g_run.s)
+			fw89_progress_update(g_run.s, name, "", g_run.shown, "");
+		return;
+	}
+	int ret = -EIO;
+	fw89_timer_stop(g_run.poll);
+	g_run.poll = NULL;
+	fw89_store_job_end(&ret, why, sizeof(why));
+	fw89_screen *s = g_run.s;
+	g_run.s = NULL;
+	if (s) {
+		fw89_progress_close(s);
+		if (g_run.done) {
+			g_run.done(s, ret, why);
+			return;
+		}
+	}
+	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_CHECK);
+}
+
+int fw89_store_run(fw89_screen *s, int kind, const char *arg,
+        void (*done)(fw89_screen *s, int ret, const char *why)) {
+	char why[160], name[48];
+	unsigned pct;
+	/* Not the app's timer: the job is collected even if the app ends meanwhile. */
+	fw89_timer *poll = g_run.poll ? NULL : fw89_timer_start(NULL, 100, true, run_poll, NULL);
+	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : fw89_store_job_start(kind, arg);
+	if (ret) {
+		if (poll)
+			fw89_timer_stop(poll);
+		module_say(why, sizeof(why), ret == -EBUSY ? "store.busy" : "store.failed", arg, 0,
+		        strerror(-ret));
+		fw89_toast(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		return ret;
+	}
+	g_run.s = s;
+	g_run.poll = poll;
+	g_run.shown = 0;
+	g_run.done = done;
+	fw89_store_job_get(name, sizeof(name), &pct);
+	fw89_progress_show(s, kind == FW89_STORE_JOB_INSTALL ? FW89_ICON_SQUARES_FOUR : FW89_ICON_TRASH,
+	        fw89_tr(kind == FW89_STORE_JOB_INSTALL ? "store.installing" : "store.uninstalling"),
+	        run_closed);
+	fw89_progress_update(s, name, "", 0, "");
+	return 0;
+}

@@ -125,6 +125,21 @@ static void m18_check(uint32_t addr, const uint8_t *src, size_t n) {
 	}
 }
 
+/* env.progress over one install: done never goes back and never passes the total. */
+static struct progress {
+	unsigned calls;
+	uint32_t done, total;
+	bool bad;
+} g_progress;
+
+static void progress(void *ctx, uint32_t done, uint32_t total) {
+	(void)ctx;
+	g_progress.bad |= done < g_progress.done || done > total;
+	g_progress.calls++;
+	g_progress.done = done;
+	g_progress.total = total;
+}
+
 static int program(void *ctx, uint32_t addr, const void *src, size_t len) {
 	(void)ctx;
 	if (addr < FLASH_BASE || addr - FLASH_BASE + len > FLASH_SIZE || (addr | len) & 3) {
@@ -318,9 +333,14 @@ static int command(struct appstore *s, int argc, char **argv) {
 			printf("error: cannot read %s\n", argv[1]);
 			return -1;
 		}
+		s->work_done = s->work_total = 0;
+		g_progress = (struct progress){0};
 		ret = appstore_install(s, elf, len, argc >= 3 ? argv[2] : NULL, why, sizeof(why));
 		free(elf);
 		printf("install %d: %s\n", ret, why);
+		printf("progress calls %u done %lu total %lu%s\n", g_progress.calls,
+		        (unsigned long)g_progress.done, (unsigned long)g_progress.total,
+		        g_progress.bad ? " went back" : "");
 	} else if (!strcmp(cmd, "res") && argc >= 3) {
 		unsigned n = (unsigned)argc - 2;
 		const char *names[8];
@@ -446,7 +466,8 @@ int main(int argc, char **argv) {
 	        .hot_window_size = HOT_SIZE,
 	        .map_data = map_data,
 	        .map_hot = map_hot,
-	        .unmap = unmap};
+	        .unmap = unmap,
+	        .progress = progress};
 	static struct appstore s;
 	int ret = appstore_mount(&s, &fl, &env, relink);
 	printf("mount %d%s%s\n", ret, ret ? " " : "", ret ? s.error : "");

@@ -12,6 +12,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <fw89/ui.h>
+
 #define FW89_STORE_FILES 4 /* a bundle's files; 1-3 are FW89_MODULE_* */
 
 enum fw89_store_state {
@@ -53,3 +55,25 @@ void fw89_store_space(uint32_t *free_bytes, uint32_t *total);
 int fw89_store_install(const char *path, char *why, size_t len);
 /* Uninstalls NAME (and its bundle's libraries nothing else uses), or a bundle's files. */
 int fw89_store_uninstall(const char *name, char *why, size_t len);
+
+/*
+ * The two calls above keep the store, in the caller's thread, for as long as the flash takes:
+ * about a second per erase block on the phone. The UI runs them as a job instead, on a thread of
+ * its own below the UI's and the services' priority, and shows its progress. While a job runs,
+ * the other calls answer at once as if nothing were installed (count 0, -ENOENT, -EBUSY for a
+ * program or /app), so that no thread waits for the flash.
+ */
+enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL };
+/* Starts a job on PATH (an install) or NAME (an uninstall): 0, -EBUSY while another runs, or
+ * -ENOMEM. */
+int fw89_store_job_start(int kind, const char *arg);
+/* 1 while the job runs (NAME: the package's, PERCENT: how far), 0 once it ended (collect it with
+ * fw89_store_job_end), -ENOENT if there is none. */
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent);
+/* Collects an ended job: its result, and the line for the user in WHY. -EBUSY while it runs. */
+int fw89_store_job_end(int *ret, char *why, size_t len);
+/* Runs a job with a progress dialog on S: the package's name and a bar. Then DONE(S, ret, why),
+ * or only a toast if the user closed the dialog meanwhile. Call from the UI thread. 0, or why it
+ * didn't start (a toast says it). */
+int fw89_store_run(fw89_screen *s, int kind, const char *arg,
+        void (*done)(fw89_screen *s, int ret, const char *why));

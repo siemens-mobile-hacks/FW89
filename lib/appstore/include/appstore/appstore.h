@@ -115,6 +115,9 @@ struct appstore_env {
 	 * themselves otherwise. Read-only and executable either way. */
 	int (*map_hot)(void *ctx, uint32_t va, uint32_t flash, uint32_t size);
 	void (*unmap)(void *ctx, uint32_t va, uint32_t size);
+	/* After each program and erase: the flash work done and expected since work_done and
+	 * work_total were last zeroed, in bytes (an erase counts its block). May be NULL. */
+	void (*progress)(void *ctx, uint32_t done, uint32_t total);
 };
 
 struct appstore {
@@ -126,6 +129,7 @@ struct appstore {
 	uint8_t tomb[APPSTORE_MAX]; /* rec[i] is a tombstone still hiding a read-only copy */
 	uint32_t next_seq;
 	uint32_t writes; /* program and erase calls made, for the tests */
+	uint32_t work_done, work_total; /* env.progress: the caller zeroes them before a call */
 	char error[128];
 	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */
 };

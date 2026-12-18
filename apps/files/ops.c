@@ -619,14 +619,14 @@ static void ask_delete(fw89_screen *s, struct files_entry *e) {
 
 /* --- Packages (D111) ----------------------------------------------------------------------- */
 
-static void package_chosen(fw89_screen *s, bool left) {
-	struct files *f = files_of(s);
-	char why[160];
-	if (!left)
-		return;
-	int ret = fw89_store_install(f->install, why, sizeof(why));
+static void package_done(fw89_screen *s, int ret, const char *why) {
 	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_CHECK);
-	files_refresh(f);
+	files_refresh(files_of(s));
+}
+
+static void package_chosen(fw89_screen *s, bool left) {
+	if (left)
+		fw89_store_run(s, FW89_STORE_JOB_INSTALL, files_of(s)->install, package_done);
 }
 
 void files_ask_install_package(fw89_screen *s, const char *path) {
@@ -649,14 +649,15 @@ void files_ask_install_package(fw89_screen *s, const char *path) {
 	fw89_dialog_show(s, &d);
 }
 
-static void uninstall_done(fw89_screen *s, bool left) {
-	struct files_entry *e = focused(s);
-	char why[160];
-	if (!left || !e)
-		return;
-	int ret = fw89_store_uninstall(e->name, why, sizeof(why));
+static void uninstalled(fw89_screen *s, int ret, const char *why) {
 	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_TRASH);
 	files_refresh(files_of(s));
+}
+
+static void uninstall_done(fw89_screen *s, bool left) {
+	struct files_entry *e = focused(s);
+	if (left && e)
+		fw89_store_run(s, FW89_STORE_JOB_UNINSTALL, e->name, uninstalled);
 }
 
 static void ask_uninstall(fw89_screen *s, struct files_entry *e) {

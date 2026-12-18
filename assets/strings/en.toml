@@ -711,6 +711,8 @@ cant_read = "Can't read the file"
 
 [terminal]
 name = "Terminal"
+installing = "installing"
+uninstalling = "uninstalling"
 status = "Command line"
 banner = "FW89 terminal. help lists the commands."
 history = "History"
@@ -831,6 +833,9 @@ not_installed = "{name} is not installed"
 failed = "Can't do it for {name}: {detail}"
 no_area = "This phone has no apps area"
 already = "{name} is already running"
+busy = "Wait: a package is being installed or removed"
+installing = "Installing"
+uninstalling = "Uninstalling"
 
 [documents]
 encrypted = "Encrypted PDF unsupported"

@@ -4003,6 +4003,31 @@ module (the engine is core code and runs without the store); a second copy of th
 the package (two engines to keep in step); weak symbols (the image would still need FFmpeg's
 code to link).
 
+*Amendment, installs never starve the phone (owner 2026-12-18, after `install ffmpeg.elf` on an
+EL71 ended in "wdt: powerd missed its heartbeat for 10098 ms, switching off" with the UI
+frozen).* The install ran in the UI thread, at the default priority 100 that powerd shares, and
+FW89 schedules FIFO without time slices: a program's wait for the chip polls (a full write buffer
+is about 2 ms on the M58PR512LE, and FFmpeg is 1.6 MiB of them), so powerd didn't run until the
+whole install was done. The emulator, whose flash finishes at once, didn't show it;
+`fw89 flash-times PROGRAM_US ERASE_MS` (debug builds, `hal_cfi_set_min_erase` beside the
+read-while-write proof's `hal_cfi_set_min_busy`) now gives it the chip's times, with an erase's
+wait sleeping and a program's polling as on the phone, and reproduces the lapse (10069 ms). Now
+an install or uninstall from the UI is a job (`fw89_store_job_start`, `fw89_store_run` in
+`sdk/src/store.c`): its own thread at priority 80, below the UI and the services, as Files' copies,
+while the store's other calls answer at once as if nothing were installed (count 0, -ENOENT,
+-EBUSY for a program, a library or /app) instead of waiting for the flash. The store counts its
+flash work (`appstore_env.progress`: bytes programmed, an erase counting its block, against what
+each allocation expects), and Files, Settings → Apps and the terminal show it: a progress dialog
+with the package's name, and "installing ffmpeg: 40%" lines. Each erase or program still holds
+the flash's own lock (/data's, or the SGOLD bus lock) for that one operation only, and the
+pieces the store writes never share a partition with anything FW89 runs (`classify`), so no
+suspend is needed. A switch-off in the middle leaves an uncommitted record that the next mount
+skips and the next install erases (the power-cut tests, host and emulator). Not chosen: polling
+with a sleep in the CFI driver's program wait (every program of /data, the crash writer and the
+bare build would change, and a 2 ms buffer would wait a whole tick); raising powerd's priority
+(any other service at 100 would starve the same way); the job at priority 1 (the Java VM's
+background loop and the DSP benchmark run there and would keep it from ever finishing).
+
 ## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
 
 *2026-12-17, owner; implemented the same day (branch fw89-gsm-oom), emulator-tested

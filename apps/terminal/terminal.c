@@ -27,6 +27,10 @@ struct session {
 	/* A program running in the terminal (fw89/program.h): its pid, stdin and stdout. */
 	int pid, in, out;
 	fw89_timer *poll;
+	/* An install or uninstall (a store job): its poll and the progress last printed. */
+	fw89_timer *job;
+	int job_kind;
+	unsigned job_shown;
 };
 
 /* The terminal screen, for Files' "run:" and the debug command; programs whose screen went. */
@@ -279,6 +283,53 @@ static void packages(fw89_screen *s) {
 	print(s, "%lu / %lu KiB\n", (unsigned long)(free_bytes / 1024), (unsigned long)(total / 1024));
 }
 
+/* --- Store jobs -------------------------------------------------------------------------------- */
+
+static void poll_job(void *ctx) {
+	fw89_screen *s = ctx;
+	struct session *t = fw89_screen_ctx(s);
+	const char *what = t->job_kind == FW89_STORE_JOB_INSTALL ? TR("installing") : TR("uninstalling");
+	char name[48], why[160] = "";
+	unsigned pct = 0;
+	int ret;
+	if (fw89_store_job_get(name, sizeof(name), &pct) == 1) {
+		if (pct >= t->job_shown + 10) {
+			t->job_shown = pct - pct % 10;
+			print(s, "%s %s: %u%%\n", what, name, t->job_shown);
+		}
+		return;
+	}
+	fw89_timer_stop(t->job);
+	t->job = NULL;
+	fw89_store_job_end(&ret, why, sizeof(why));
+	print(s, "%s\n", why);
+	fw89_screen_rebuild(s);
+}
+
+static int start_job(fw89_screen *s, int kind, const char *arg) {
+	struct session *t = fw89_screen_ctx(s);
+	fw89_timer *poll = fw89_timer_start(fw89_screen_app(s), 250, true, poll_job, s);
+	if (!poll)
+		return -ENOMEM;
+	int rc = fw89_store_job_start(kind, arg);
+	if (rc < 0) {
+		fw89_timer_stop(poll);
+		if (rc != -EBUSY)
+			return rc;
+		print(s, "%s\n", fw89_tr("store.busy"));
+		return 0;
+	}
+	char name[48];
+	unsigned pct;
+	fw89_store_job_get(name, sizeof(name), &pct);
+	t->job = poll;
+	t->job_kind = kind;
+	t->job_shown = 0;
+	print(s, "%s %s: 0%%\n", kind == FW89_STORE_JOB_INSTALL ? TR("installing") : TR("uninstalling"),
+	        name);
+	return 0;
+}
+
 static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 	struct session *t = fw89_screen_ctx(s);
 	const char *arg = n ? args[0] : "";
@@ -350,16 +401,13 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 	else if (!strcmp(cmd, "packages"))
 		packages(s);
 	else if (!strcmp(cmd, "install") || !strcmp(cmd, "uninstall")) {
-		char why[160];
 		if (cmd[0] == 'i') {
 			int rc = resolve(t, arg);
 			if (rc < 0)
 				return rc;
-			fw89_store_install(t->path, why, sizeof(why));
-		} else {
-			fw89_store_uninstall(arg, why, sizeof(why));
 		}
-		print(s, "%s\n", why);
+		return start_job(s, cmd[0] == 'i' ? FW89_STORE_JOB_INSTALL : FW89_STORE_JOB_UNINSTALL,
+		        cmd[0] == 'i' ? t->path : arg);
 	}
 	else if (!strcmp(cmd, "vol")) {
 		if (n) {
@@ -509,6 +557,10 @@ static void submit(fw89_screen *s, const char *line) {
 	char *argv[ARGS];
 	if (strlen(line) >= LINE) {
 		print(s, "%s\n", TR("too_long"));
+		return;
+	}
+	if (t->job) {
+		print(s, "%s\n", fw89_tr("store.busy"));
 		return;
 	}
 	if (t->pid > 0) {
@@ -706,6 +758,9 @@ static void destroy(fw89_screen *s) {
 	struct session *t = fw89_screen_ctx(s);
 	if (term_screen == s)
 		term_screen = NULL;
+	/* A job runs on; the next one collects it. */
+	if (t->job)
+		fw89_timer_stop(t->job);
 	if (t->pid > 0) {
 		/* The program is stopped; a timer of no app reaps it once it has ended. */
 		fw89_timer_stop(t->poll);

@@ -706,6 +706,8 @@ cant_open = "Не удалось открыть файл"
 cant_read = "Не удалось прочитать файл"
 
 [terminal]
+installing = "установка"
+uninstalling = "удаление"
 name = "Терминал"
 status = "Командная строка"
 banner = "Терминал FW89. help выводит список команд."
@@ -827,6 +829,9 @@ not_installed = "{name} не установлен"
 failed = "Не получилось для {name}: {detail}"
 no_area = "На этом телефоне нет области приложений"
 already = "{name} уже работает"
+busy = "Подождите: пакет устанавливается или удаляется"
+installing = "Установка"
+uninstalling = "Удаление"
 
 [documents]
 encrypted = "Зашифрованные PDF не поддерживаются"
