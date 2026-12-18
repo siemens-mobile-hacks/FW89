@@ -34,6 +34,7 @@ int w2182_dump_cmd(int argc, char *argv[]);
 int audio_watch_cmd(int argc, char *argv[]);
 struct bus *debug_audio_client(void);
 int dsp_bench_cmd(int argc, char *argv[]);
+int ff_bench_cmd(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
 int dsp_hang_cmd(int argc, char *argv[]);

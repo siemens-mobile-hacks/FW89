@@ -23,6 +23,8 @@
 #include <opus_multistream.h>
 #endif
 
+#include "ff.h"
+
 #define MAX_CH      8
 #define Q14         16384
 #define OPUS_MAX_FR 5760 /* 120 ms at 48 kHz */

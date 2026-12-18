@@ -69,7 +69,8 @@ bool fw89_video_name(const char *name);
    program stream, Ogg with Theora); MP4 music (M4A) and Ogg sound do not. */
 bool fw89_video_probe(const char *path);
 
-/* Opens a file, paused at its start. */
+/* Opens a file, paused at its start. -ENOPKG (since 0.47): the phone plays videos only with the
+   "ffmpeg" library package installed (the S66), and it isn't. */
 int fw89_video_open(const char *path, fw89_video **out);
 void fw89_video_close(fw89_video *v);
 void fw89_video_info(fw89_video *v, struct fw89_video_info *out);

@@ -151,6 +151,11 @@ if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_ERASE_DRIVES ON)
 	add_compile_definitions(FW89_ERASE_DRIVES=1)
 endif()
+# FFmpeg as the "ffmpeg" library package instead of in the image (D111; services/video): the
+# installed S66 image doesn't fit its flash with it (D114, owner 2026-12-18).
+if(FW89_SGOLD_FULL AND NOT FW89_RAMBOOT)
+	set(FW89_VIDEO_FFMPEG_PACKAGE ON)
+endif()
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1 SIEGSM_RECEIVE_ONLY=1)
 	if(FW89_SGOLD_FULL)

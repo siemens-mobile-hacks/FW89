@@ -51,6 +51,8 @@
 #endif
 #include "scale.h"
 
+#include "ff.h"
+
 #define IO_BUF        32768
 #define IO_WINDOWS    4 /* the file read in windows of IO_BUF, the least recently used replaced */
 #define Q_MAX_PKTS    1024
@@ -2270,6 +2272,7 @@ static void release(struct video *v) {
 	pthread_cond_destroy(&v->cv);
 	pthread_mutex_destroy(&v->mu);
 	free(v);
+	ff_release();
 }
 
 static int open_file(struct video *v) {
@@ -2299,9 +2302,13 @@ int video_open(const char *path, const struct video_config *cfg, struct video **
 	*out = NULL;
 	if (!path || !cfg)
 		return -EINVAL;
+	if ((err = ff_hold()))
+		return err;
 	struct video *v = calloc(1, sizeof(*v));
-	if (!v)
+	if (!v) {
+		ff_release();
 		return -ENOMEM;
+	}
 	v->cfg = *cfg;
 	v->vs = v->as = -1;
 	v->fd = -1;

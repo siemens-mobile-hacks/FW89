@@ -3980,6 +3980,29 @@ D115 (the store) and D116 (the installer and the UI). The S66 program tests of s
 open: the S66 emulator image has no debug console, and the S66 apps area is checked by the
 host tests and `stock_volumes.py --check` only.
 
+*Amendment, FFmpeg as a library package (owner 2026-12-18: "Move FFmpeg first", then Java+MIDP,
+the larger codecs, the readers; each move with an on-phone benchmark, the 3 % rule per phone
+family, SGOLD and NewSGold reported apart).* The video engine calls the 40 FFmpeg functions it
+uses through one table (`services/video/src/ff.h`, `ff.c`): FFmpeg built in, or the "ffmpeg"
+library package's exports, which the store looks up by name for the core
+(`video_set_library_ops`, `sdk/src/store.c`). The package is opened like a program's library
+(its variables and hot code mapped, counted) for as long as a video is open, so the store
+refuses writes meanwhile; `video_ffmpeg_use()` picks one for the benchmark. Without FFmpeg built
+in (`FW89_VIDEO_FFMPEG_PACKAGE`, the installed S66 image: it didn't fit its flash with it, and
+leaves 1.47 MiB free without) a video opens only with the package installed, else -ENOPKG
+("Install FFmpeg (ffmpeg.elf) to play videos"). The SDK exports 19 more libc and libm names that
+FFmpeg imports (`__assert` for debug builds). `tools/sdk/ffmpeg_package.py BUILD OUT` builds
+`ffmpeg.elf` (code in apps flash) and `ffmpeg-hot.elf` (the objects D83 runs from SDRAM in hot
+code instead, 554 KiB) from a build's FFmpeg objects. `fw89 ffbench FILE [RUNS]` decodes the
+file every frame without sound with each variant installed, in alternating order, and compares
+the CPU's busy time (medians) with the built-in one, on the console and in
+`/card/fw89var/logs/ffbench.txt`. The NewSGold images keep FFmpeg built in until the phone
+benchmark decides; the emulator can't (its memory timing charges uncached and cached code
+alike, emu-gaps 2026-12-06). Not chosen: linking the engine itself against the package as a
+module (the engine is core code and runs without the store); a second copy of the engine in
+the package (two engines to keep in step); weak symbols (the image would still need FFmpeg's
+code to link).
+
 ## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
 
 *2026-12-17, owner; implemented the same day (branch fw89-gsm-oom), emulator-tested

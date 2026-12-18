@@ -85,8 +85,21 @@ struct video_config {
 /*
  * Opens a file: reads its headers and checks it fits in memory. 0, -ENOENT, -EFBIG (too large
  * for the memory or the decoder: "Video too large"), -ENOTSUP (no video stream FW89 decodes),
- * -EINVAL (damaged or not a video), -ENOMEM. Paused at the start until video_play().
+ * -EINVAL (damaged or not a video), -ENOMEM, -ENOPKG (FFmpeg isn't in the image and its
+ * library package isn't installed). Paused at the start until video_play().
  */
+/* FFmpeg as a library package (D111): the apps store's lookup, which sdk/src/store.c registers.
+   open maps library NAME's variables and hot code (counted) and resolves N names into ADDRS. */
+struct video_library_ops {
+	int (*open)(const char *name, const char *const *names, unsigned n, void **addrs,
+	        const void **handle);
+	void (*close)(const void *handle);
+};
+void video_set_library_ops(const struct video_library_ops *ops);
+/* Which FFmpeg the next opens call: NULL the image's own, or a library package's name (the
+   benchmark, fw89 ffbench). 0, -EBUSY while a video is open, or the lookup's error. */
+int video_ffmpeg_use(const char *package);
+
 int video_open(const char *path, const struct video_config *cfg, struct video **out);
 void video_close(struct video *v);
 void video_get_info(struct video *v, struct video_info *out);

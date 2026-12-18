@@ -42,6 +42,7 @@
 
 #include "appstore/appstore.h"
 #include "exports.h"
+#include "video/video.h"
 
 #define WINDOW_HALF ((MEMPROT_WINDOW_END - MEMPROT_WINDOW_START) / 2)
 #define MAPS        32
@@ -323,10 +324,44 @@ static bool mounted(void) {
 	return true;
 }
 
+/* A library the core itself calls (the video engine's FFmpeg, D111): opened as for a program,
+ * which keeps the store from writing while it is in use, and its exports looked up by name. */
+static int core_library_open(const char *name, const char *const *names, unsigned n,
+        void **addrs, const void **handle) {
+	lock();
+	const struct appstore_module *m = mounted() ? appstore_find(&g_s, name) : NULL;
+	int ret = !m                               ? -ENOENT
+	          : m->kind != FW89_MODULE_LIBRARY  ? -ENOEXEC
+	          : m->state != APPSTORE_READY      ? -ENOEXEC
+	                                            : appstore_open(&g_s, m);
+	for (unsigned i = 0; !ret && i < n; i++) {
+		uint32_t addr;
+		ret = appstore_export(&g_s, m, names[i], &addr);
+		if (ret) {
+			syslog(LOG_WARNING, "store: %s exports no %s\n", name, names[i]);
+			appstore_close(&g_s, m);
+		} else
+			addrs[i] = (void *)(uintptr_t)addr;
+	}
+	if (!ret)
+		*handle = m;
+	unlock();
+	return ret;
+}
+
+static void core_library_close(const void *handle) {
+	lock();
+	appstore_close(&g_s, handle);
+	unlock();
+}
+
+static const struct video_library_ops g_video_libs = {core_library_open, core_library_close};
+
 void fw89_store_start(void) {
 	lock();
 	mounted();
 	unlock();
+	video_set_library_ops(&g_video_libs);
 }
 
 /* The open module that keeps the store from writing, or NULL. */

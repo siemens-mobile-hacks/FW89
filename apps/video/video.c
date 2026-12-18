@@ -971,6 +971,8 @@ static const char *error_key(int err) {
 			return "video.err_kind";
 		case -EBUSY:
 			return "video.err_busy";
+		case -ENOPKG:
+			return "video.err_ffmpeg";
 		case -ENOENT:
 		case -EIO:
 			return "video.err_read";

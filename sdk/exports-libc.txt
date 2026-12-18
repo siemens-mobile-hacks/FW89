@@ -293,7 +293,9 @@ powf
 sinf
 sqrtf
 
-# FFmpeg as a library package (D111): what it imports beyond the names above
+# FFmpeg as a library package (D111): what it imports beyond the names above (__assert: a debug
+# image's assert())
+__assert
 __ctzdi2
 acos
 asin
