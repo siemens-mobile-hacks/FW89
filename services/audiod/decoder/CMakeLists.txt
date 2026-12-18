@@ -81,14 +81,16 @@ if(FW89_DEC_HELIX AND FW89_DEC_AAC AND FW89_DEC_MP3)
 	endif()
 	set_target_properties(fw89_helix PROPERTIES C_EXTENSIONS ON)
 	target_include_directories(fw89_helix PUBLIC "${_helix}")
-	# MP3SetDsp: mp3-dsp (src/mp3_helix_dsp.c); helix-mp3 doesn't set it.
-	target_compile_definitions(fw89_helix PUBLIC HELIX_MP3_DSP)
+	# MP3SetDsp and AACSetDsp: mp3-dsp (src/mp3_helix_dsp.c), aac-dsp and m4a-dsp
+	# (src/aac_helix_dsp.c); helix-mp3, helix-aac and helix-m4a don't set them.
+	target_compile_definitions(fw89_helix PUBLIC HELIX_MP3_DSP HELIX_AAC_DSP)
 	target_compile_definitions(fw89_helix PRIVATE USE_DEFAULT_STDLIB HELIX_LOGGING_ACTIVE=0)
 	target_compile_options(fw89_helix PRIVATE -O3 -fwrapv -fno-strict-aliasing)
 	target_compile_definitions(fw89_audiod_decoder PUBLIC FW89_HELIX)
 	if(NOT FW89_BOARD)
 		target_compile_definitions(fw89_audiod_decoder PRIVATE DEC_HELIX_EXPLICIT)
 	endif()
-	target_sources(fw89_audiod_decoder PRIVATE src/helix.c src/mp3_helix_dsp.c)
+	target_sources(fw89_audiod_decoder PRIVATE src/helix.c src/mp3_helix_dsp.c
+		src/aac_helix_dsp.c src/aac_synth.c)
 	target_link_libraries(fw89_audiod_decoder PRIVATE fw89_helix)
 endif()

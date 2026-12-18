@@ -423,6 +423,104 @@ class Mp3Dsp(unittest.TestCase):
                     np.testing.assert_array_equal(pcm, ref)
 
 
+class AacDspAccuracy(Accuracy, unittest.TestCase):
+    """aac-dsp and m4a-dsp: Helix with the synthesis model of the DSP (aacmodel.c,
+    doc/aac-dsp.md), held to the same checks against FFmpeg as every decoder."""
+
+    decoder = Decoder(HOST.cmd + ["-A", "0"]) if PCMDEC else HOST
+
+    def test_fixtures(self):
+        for name in fixtures("aac_"):
+            if name.startswith("bad_") or "_long_" in name:
+                continue
+            with self.subTest(name):
+                if "_adif_" in name or "_he" in name:  # PacketVideo's (D106)
+                    info, _ = self.decoder.run(FX / name, pcm=False)
+                    self.assertNotIn(info["backend"], ("aac-dsp", "m4a-dsp"))
+                    continue
+                info = self.check_file(name)
+                self.assertIn(info["backend"], ("aac-dsp", "m4a-dsp"))
+                self.assertGreater(info["aac_jobs"], 0)
+
+
+class AacDsp(unittest.TestCase):
+    """aac-dsp against Helix's own synthesis (helix-aac, helix-m4a) and in its fallbacks."""
+
+    MAX_ERROR = 8  # 16-bit twiddles and window, a 16-bit overlap at half scale
+
+    def lc_fixtures(self):
+        return [n for n in fixtures("aac_lc_") if "_long_" not in n]
+
+    @staticmethod
+    def helix(name):
+        return "helix-m4a" if name.endswith(".m4a") else "helix-aac"
+
+    def test_bounded_error(self):
+        """Every LC fixture: within MAX_ERROR of Helix, every element on the dequantizing path
+        (PNS has the coefficient path, its noise is Helix's)."""
+        for name in self.lc_fixtures() + fixtures("aac_pns_"):
+            with self.subTest(name):
+                info, pcm = HOST.run(FX / name, "-A", 0)
+                _, helix = HOST.run(FX / name, "-A", 0, "-b", self.helix(name))
+                self.assertEqual(pcm.shape, helix.shape)
+                diff = np.abs(pcm.astype(int) - helix.astype(int)).max()
+                self.assertLessEqual(diff, self.MAX_ERROR)
+                if name.startswith("aac_pns_"):
+                    self.assertLess(info["aac_dequant"], info["aac_jobs"])
+                else:
+                    self.assertEqual(info["aac_dequant"], info["aac_jobs"])
+
+    def test_fallback_and_seeks(self):
+        """aacmodel refuses every n-th call, its readiness probes included. A frame whose probe
+        is refused and the 16 after it go through Helix's own synthesis; a refused job has the
+        model synthesize its frame on the ARM. Each switch restarts the overlap: within a frame
+        of one the PCM is neither path's, elsewhere it is the DSP's or Helix's, word for word."""
+        for name in ("aac_lc_48k_st.aac", "aac_lc_22k_mo.m4a"):
+            ops = ["-p", 4000, "-s", 1500, "-p", 4097, "-s", 0]
+            ref, dsp = HOST.run(FX / name, "-A", 0, *ops)
+            _, helix = HOST.run(FX / name, "-A", 0, "-b", self.helix(name), *ops)
+            for refuse in (1, 7, 40):
+                with self.subTest(name, refuse=refuse):
+                    info, pcm = HOST.run(FX / name, "-A", refuse, *ops)
+                    self.assertIn(info["backend"], ("aac-dsp", "m4a-dsp"))
+                    self.assertEqual(info["seeks"], ref["seeks"])
+                    if refuse == 1:
+                        np.testing.assert_array_equal(pcm, helix)
+                        continue
+                    self.assertEqual(pcm.shape, dsp.shape)
+                    rows = lambda x: x.reshape(len(x), -1)  # noqa: E731
+                    off_dsp = np.any(rows(pcm) != rows(dsp), axis=1)
+                    off_helix = np.any(rows(pcm) != rows(helix), axis=1)
+                    self.assertGreater(np.count_nonzero(off_dsp), 0)
+                    self.assertGreater(np.count_nonzero(off_helix), 0)
+                    refusals = 2 * info["aac_jobs"] // refuse + 1
+                    self.assertLessEqual(np.count_nonzero(off_dsp & off_helix),
+                                         refusals * 2 * 2 * 1024)
+
+    def test_direct(self):
+        """Direct output: the halves each frame plays, as the decoder trims them (gapless,
+        seeks, the end), are the PCM it gives otherwise, word for word."""
+        for name in self.lc_fixtures():
+            for extra in ([], ["-s", 1500], ["-s", 3700], ["-c", 2048]):
+                with self.subTest(name, extra=extra):
+                    ref_info, ref = HOST.run(FX / name, "-A", 0, *extra)
+                    info, pcm = HOST.run(FX / name, "-A", 0, "-X", *extra)
+                    self.assertIn(info["backend"], ("aac-dsp", "m4a-dsp"))
+                    self.assertEqual(info["error"], 0)
+                    self.assertEqual(info.get("seeks"), ref_info.get("seeks"))
+                    self.assertEqual(info["decoded"], ref_info["decoded"])
+                    np.testing.assert_array_equal(pcm, ref)
+
+    def test_unknown_length_feed(self):
+        """A video soundtrack: the probed stream as a feed of unknown length."""
+        name = "aac_lc_48k_st.aac"
+        _, ref = HOST.run(FX / name, "-A", 0)
+        info, pcm = HOST.run(FX / name, "-A", 0, "-f")
+        self.assertEqual(info["backend"], "aac-dsp")
+        np.testing.assert_array_equal(pcm, ref[:len(pcm)])
+        self.assertGreaterEqual(len(pcm), len(ref) - 2048)
+
+
 class FlacDsp(unittest.TestCase):
     def test_unknown_length_feed(self):
         for name in ("flac_16_44k_st.flac", "flac_noseek_22k_mo.flac"):
