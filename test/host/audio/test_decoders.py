@@ -389,30 +389,73 @@ class AacDsp(unittest.TestCase):
 
 
 class Mp3Dsp(unittest.TestCase):
-    def test_windows(self):
+    """mp3-dsp: Helix with the synthesis model of the DSP (mp3model.c, doc/mp3-dsp.md)."""
+
+    def test_synthesis(self):
+        dequant = 0
         for name in fixtures("mp3_"):
             if "_long_" in name:
                 continue
             with self.subTest(name):
                 info, pcm = HOST.run(FX / name, "-M", 0)
+                if "_mpeg25_" in name:  # Helix doesn't take MPEG-2.5
+                    self.assertEqual(info["backend"], "pvmp3")
+                    continue
                 self.assertEqual(info["backend"], "mp3-dsp")
-                self.assertGreater(info["mp3_windows"], 0)
+                self.assertGreater(info["mp3_granules"], 0)
+                dequant += info["mp3_dequant"]
                 _, ref = ffmpeg_ref(FX / name)
                 self.assertEqual(pcm.shape, ref.shape)
                 self.assertGreaterEqual(snr_db(ref, pcm), SNR_MIN["mp3"])
+        self.assertGreater(dequant, 0)
 
     def test_fallback_and_seeks(self):
-        for name in ("mp3_vbr_48k_st.mp3", "mp3_mpeg25_8k_mo.mp3"):
+        """mp3model refuses every n-th call, its readiness probes included. A frame whose probe
+        is refused and the 16 after it go through Helix's own synthesis (mp3_helix_dsp.c); a
+        job refused within a frame and the rest of that frame go to the model on the ARM. Each
+        switch restarts the synthesis: within two granules of one the PCM is neither path's,
+        elsewhere it is the DSP's or Helix's, word for word."""
+        for name in ("mp3_vbr_48k_st.mp3", "mp3_mpeg2_22k_mo.mp3"):
             ops = ["-p", 4000, "-s", 1500, "-p", 4097, "-s", 0]
-            ref, arm = HOST.run(FX / name, *ops)
-            for refuse in (1, 3):
+            ref, dsp = HOST.run(FX / name, "-M", 0, *ops)
+            _, helix = HOST.run(FX / name, "-M", 0, "-b", "helix-mp3", *ops)
+            for refuse in (1, 7, 40):
                 with self.subTest(name, refuse=refuse):
                     info, pcm = HOST.run(FX / name, "-M", refuse, *ops)
+                    self.assertEqual(info["backend"], "mp3-dsp")
                     self.assertEqual(info["seeks"], ref["seeks"])
-                    self.assertGreater(info["mp3_windows"], refuse)
-                    # Moving the sign into a window coefficient changes rounding by
-                    # at most one PCM unit. Refusing every slice must be bit exact.
-                    self.assertLessEqual(np.max(np.abs(arm.astype(int) - pcm)), int(refuse != 1))
+                    if refuse == 1:
+                        # A DSP that never takes a job: Helix alone, the C model never.
+                        np.testing.assert_array_equal(pcm, helix)
+                        continue
+                    self.assertEqual(pcm.shape, dsp.shape)
+                    rows = lambda x: x.reshape(len(x), -1)
+                    off_dsp = np.any(rows(pcm) != rows(dsp), axis=1)
+                    off_helix = np.any(rows(pcm) != rows(helix), axis=1)
+                    self.assertGreater(np.count_nonzero(off_dsp), 0)
+                    self.assertGreater(np.count_nonzero(off_helix), 0)
+                    # Each refusal: to the model or Helix, maybe on to Helix, back to the DSP.
+                    # mp3_granules counts jobs; there is at most one probe per job.
+                    refusals = 2 * info["mp3_granules"] // refuse + 1
+                    self.assertLessEqual(np.count_nonzero(off_dsp & off_helix),
+                                         refusals * 3 * 2 * 576)
+
+    def test_direct(self):
+        """Direct output: the frames each granule plays, as the decoder trims them (gapless,
+        seeks, the end), are the PCM it gives otherwise, word for word. Direct output decodes
+        whole frames, so the seeks come before playing."""
+        for name in fixtures("mp3_"):
+            if "_long_" in name or "_mpeg25_" in name:
+                continue
+            for extra in ([], ["-s", 1500], ["-s", 3700]):
+                with self.subTest(name, seek=extra[1:]):
+                    ref_info, ref = HOST.run(FX / name, "-M", 0, *extra)
+                    info, pcm = HOST.run(FX / name, "-M", 0, "-X", *extra)
+                    self.assertEqual(info["backend"], "mp3-dsp")
+                    self.assertEqual(info["error"], 0)
+                    self.assertEqual(info.get("seeks"), ref_info.get("seeks"))
+                    self.assertEqual(info["decoded"], ref_info["decoded"])
+                    np.testing.assert_array_equal(pcm, ref)
 
 
 class FlacDsp(unittest.TestCase):

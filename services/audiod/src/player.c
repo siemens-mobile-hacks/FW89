@@ -12,6 +12,7 @@
 #include <platform/lagtrace.h>
 #include <tags/tags.h>
 
+#include "audiod/mp3_synth.h"
 #include "player.h"
 #include "thread.h"
 
@@ -25,6 +26,16 @@
 #define FEED_FILL_MS  600  /* the video thread can be decoding a picture before it feeds us */
 #define SLOT_NONE     0xFFu
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
+struct jq_entry {
+	uint16_t words; /* JQ_WRAP: the next entry is at the start */
+	uint16_t head, frames;
+	uint16_t job; /* 0: silence */
+};
+
+#define JQ_ENTRY_MAX  (sizeof(struct jq_entry) + 2u * MP3_JOB_MAX_WORDS + 3u)
+/* One decode call: two frames of two granules, after a seek's pre-roll of 7 frames. */
+#define JQ_RESERVE    (20u * JQ_ENTRY_MAX)
+#define JQ_WRAP       0xFFFFu
 
 enum { BANK_UNKNOWN, BANK_SEARCHING, BANK_READY };
 
@@ -37,6 +48,7 @@ struct track {
 	struct dec_info info;
 	struct audiod_resampler rs;
 	unsigned int out_rate;
+	bool direct; /* the decoder sends granules to the job queue (doc/mp3-dsp.md) */
 	uint32_t id;
 	char path[AUDIOD_PATH_MAX];
 };
@@ -46,6 +58,7 @@ struct play_info {
 	uint32_t id;
 	uint8_t format, channels;
 	uint32_t sample_rate, bitrate, duration_ms, out_rate;
+	bool direct;
 };
 
 /* A change in the ring at frame `at`: a new track, or the same one after a seek. */
@@ -129,6 +142,20 @@ struct player {
 	pthread_cond_t ev_cv; /* delivering cleared */
 	struct player_stats st;
 
+	/* Direct output (doc/mp3-dsp.md): the DSP synthesizes and plays MP3 granules itself. The
+	 * job queue holds the granules of the ring's direct frames, entries of struct jq_entry and
+	 * the job's words, never across the end (JQ_WRAP marks the jump); byte counts since its
+	 * creation: the decoder writes from jq_put and publishes with jq_wr, the output reads at
+	 * jq_rd. Direct output stops with a non-flat EQ, a beep or an error (no_direct). */
+	uint8_t *jq;
+	size_t jq_bytes; /* as many as the ring's: about 1.1 to 1.9 s of granules at 44.1 kHz */
+	uint64_t jq_rd, jq_wr, jq_put;
+	uint64_t jq_end; /* the decoder may write below it: jq_rd + jq_bytes at its start */
+	bool no_direct;
+	bool run_direct;
+	unsigned int run_channels; /* the FIFO's, while run_direct */
+	unsigned int direct_cookie;
+
 	/* MIDI (doc/audiod.md "MIDI"): the DSP synth plays the current track instead of the ring.
 	 * midi and its data change with the lock held; the output thread renders frames with it held
 	 * and drives the synth. */
@@ -150,6 +177,8 @@ struct player {
 	bool bank_started;
 	uint16_t frame[MIDI_FRAME_WORDS];
 };
+
+static int seek_locked(struct player *p, uint32_t ms);
 
 /* A track was opened: lagtrace's LAG_RING waits for its first full ring. */
 static bool lag_fill;
@@ -281,6 +310,73 @@ static void ring_get(struct player *p, int16_t *f, size_t n) {
 	p->rd += n;
 }
 
+static size_t jq_free(const struct player *p) {
+	return p->jq_bytes - (size_t)(p->jq_put - p->jq_rd);
+}
+
+/* The decoder's sink (dec_set_direct()), in the decode thread without the lock: the output
+ * reads only up to jq_wr, and frees no less than jq_end leaves. */
+static void jq_sink(void *ctx, const struct dec_direct_granule *g) {
+	struct player *p = ctx;
+	size_t n = sizeof(struct jq_entry) + (g->job ? g->words * 2 : 0);
+	size_t at = (size_t)(p->jq_put % p->jq_bytes);
+
+	if (p->jq_put + n + JQ_ENTRY_MAX > p->jq_end)
+		return; /* can't happen: decode_main keeps JQ_RESERVE free */
+	if (p->jq_bytes - at < n) {
+		if (p->jq_bytes - at >= sizeof(struct jq_entry))
+			((struct jq_entry *)(p->jq + at))->words = JQ_WRAP;
+		p->jq_put += p->jq_bytes - at;
+		at = 0;
+	}
+	struct jq_entry *e = (struct jq_entry *)(p->jq + at);
+	e->words = (uint16_t)(g->job ? g->words : 0);
+	e->head = g->head;
+	e->frames = g->frames;
+	e->job = g->job != NULL;
+	if (g->job)
+		memcpy(e + 1, g->job, g->words * 2);
+	p->jq_put += (n + 3) & ~(size_t)3;
+}
+
+/* The next entry, or NULL. Lock held. */
+static struct jq_entry *jq_peek(struct player *p) {
+	for (;;) {
+		if (p->jq_rd >= p->jq_wr)
+			return NULL;
+		size_t at = (size_t)(p->jq_rd % p->jq_bytes);
+		struct jq_entry *e = (struct jq_entry *)(p->jq + at);
+		if (p->jq_bytes - at < sizeof(*e) || e->words == JQ_WRAP) {
+			p->jq_rd += p->jq_bytes - at;
+			continue;
+		}
+		return e;
+	}
+}
+
+static void jq_pop(struct player *p, const struct jq_entry *e) {
+	p->jq_rd += (sizeof(*e) + (e->job ? e->words * 2u : 0u) + 3u) & ~(size_t)3;
+}
+
+static bool native_rate(unsigned int rate) {
+	return rate == 16000 || rate == 22050 || rate == 24000 || rate == 32000 || rate == 44100 ||
+	       rate == 48000;
+}
+
+static bool eq_flat(const struct player *p) {
+	for (unsigned int b = 0; b < AUDIOD_EQ_BANDS; b++)
+		if (p->eq_gains[b])
+			return false;
+	return true;
+}
+
+/* Lock held. */
+static bool direct_wanted(const struct player *p) {
+	return p->cfg.out->direct_granule && !p->no_direct && eq_flat(p) && p->beep_req < 0 &&
+	       !audiod_beep_active(&p->beep) &&
+	       (!p->cfg.out->direct_ready || p->cfg.out->direct_ready(p->cfg.out_ctx));
+}
+
 static void add_mark(struct player *p, const struct mark *m) {
 	if (p->n_marks == MARKS) {
 		/* Can't happen with a 2 s ring unless tracks are milliseconds long; keep the newest. */
@@ -368,6 +464,7 @@ static void dec_fill_check(struct player *p, unsigned int rate) {
 static void flush_ring(struct player *p) {
 	p->gen++;
 	p->wr = p->rd;
+	p->jq_rd = p->jq_wr;
 	p->n_marks = 0;
 	p->eos = false;
 	p->filled = false;
@@ -431,6 +528,7 @@ static void play_info_of(const struct track *t, struct play_info *pi) {
 	pi->bitrate = t->info.bitrate;
 	pi->duration_ms = t->info.duration_ms;
 	pi->out_rate = t->out_rate;
+	pi->direct = t->direct;
 }
 
 /* Opens path into t (cache slot `slot`); seeks to start_ms. Returns the position reached in
@@ -479,6 +577,14 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	}
 	t->out_rate = p->cfg.out->fixed_rate ?
 	        p->cfg.out->fixed_rate : audiod_out_rate(t->info.sample_rate);
+	pthread_mutex_lock(&p->mu);
+	bool direct = !feed && p->jq && t->info.seekable && native_rate(t->info.sample_rate) &&
+	        direct_wanted(p);
+	pthread_mutex_unlock(&p->mu);
+	if (direct && dec_set_direct(t->dec, jq_sink, p) == DEC_OK) {
+		t->direct = true;
+		t->out_rate = t->info.sample_rate;
+	}
 	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
 	err = audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
 	if (err) {
@@ -532,7 +638,7 @@ static void advance(struct player *p) {
 	m.ms = 0;
 	m.announce = true;
 	m.ended = old ? old->id : 0;
-	m.gapless = old && old->out_rate == p->cur->out_rate;
+	m.gapless = old && old->out_rate == p->cur->out_rate && old->direct == p->cur->direct;
 	add_mark(p, &m);
 	p->dec_done = false;
 }
@@ -568,7 +674,7 @@ static void *decode_main(void *arg) {
 		}
 		size_t chunk = t && !p->dec_done && !p->dec_busy ? chunk_frames(t) : 0;
 		size_t room = chunk ? audiod_resampler_max_out(&t->rs, chunk) : 0;
-		if (!chunk || ring_free(p) < room) {
+		if (!chunk || ring_free(p) < room || (t->direct && jq_free(p) < JQ_RESERVE)) {
 			if (lag_fill && t && !p->dec_busy) {
 				lag_fill = false;
 				LAG_MARK(LAG_RING);
@@ -577,6 +683,7 @@ static void *decode_main(void *arg) {
 			continue;
 		}
 		uint32_t gen = p->gen, t0 = audiod_now_us();
+		p->jq_end = p->jq_rd + p->jq_bytes;
 		uint32_t wait = t->feed ? audiod_feed_wait_us(t->feed) : 0;
 		size_t out = 0;
 
@@ -611,7 +718,9 @@ static void *decode_main(void *arg) {
 		dec_set_urgent(t->dec, low);
 		long n = dec_decode(t->dec, pcm, chunk);
 
-		if (n > 0) {
+		if (n > 0 && t->direct) {
+			out = (size_t)n; /* the granules went to the job queue */
+		} else if (n > 0) {
 			if (t->rs.channels == 1 && t->info.channels == 2) {
 				for (long i = 0; i < n; ++i)
 					pcm[i] = (pcm[2 * i] + pcm[2 * i + 1]) / 2;
@@ -635,11 +744,14 @@ static void *decode_main(void *arg) {
 			busy = background || wait >= busy ? 0 : busy - wait;
 		}
 		dec_overload(p, t1, busy, t->out_rate);
-		if (gen != p->gen || t != p->cur)
+		if (gen != p->gen || t != p->cur) {
+			p->jq_put = p->jq_wr;
 			continue;
+		}
+		p->jq_wr = p->jq_put;
 		if (n > 0) {
 			p->st.decoded_frames += (uint64_t)n;
-			if (direct)
+			if (direct || t->direct)
 				p->wr += out;
 			else
 				ring_put(p, dst, out);
@@ -660,6 +772,47 @@ static void *decode_main(void *arg) {
 
 /* --- Output thread --------------------------------------------------------------------------- */
 
+/*
+ * The current track goes on through the ARM (resampling, EQ, beeps) from where the output is:
+ * a seek to that position in the other mode (doc/mp3-dsp.md "Direct output"). After an error
+ * direct output stays off until a track is opened (not a gapless next one). Not while the
+ * decoder is on the next track already: that one switches once it plays. Returns whether the
+ * output's track switched. Lock held, may drop it.
+ */
+static bool leave_direct(struct player *p, bool error) {
+	p->no_direct |= error;
+	if (!p->cur || p->cur->id != p->pi.id)
+		return false;
+	wait_not_busy(p);
+	struct track *t = p->cur;
+
+	if (!t || !t->direct || t->id != p->pi.id)
+		return false;
+	uint32_t ms = position_ms(p);
+
+	dec_set_direct(t->dec, NULL, NULL);
+	t->direct = false;
+	audiod_resampler_free(&t->rs);
+	t->out_rate = p->cfg.out->fixed_rate ? p->cfg.out->fixed_rate
+	                                     : audiod_out_rate(t->info.sample_rate);
+	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
+	int err = audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
+
+	p->pi.out_rate = t->out_rate;
+	p->pi.direct = false;
+	if (!err)
+		err = seek_locked(p, ms);
+	printf("audiod: direct output off at %lu ms: %d\n", (unsigned long)ms, err);
+	if (err) {
+		flush_ring(p);
+		emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
+		if (p->state == AUDIOD_PLAYING)
+			p->state = AUDIOD_PAUSED;
+		emit_state(p);
+	}
+	return true;
+}
+
 /* Returns whether it dropped the lock. */
 static bool out_stop(struct player *p) {
 	if (!p->running)
@@ -668,6 +821,7 @@ static bool out_stop(struct player *p) {
 	p->cfg.out->stop(p->cfg.out_ctx);
 	pthread_mutex_lock(&p->mu);
 	p->running = false;
+	p->run_direct = false;
 	return true;
 }
 
@@ -681,20 +835,29 @@ static bool srt_stop(struct player *p) {
 	return true;
 }
 
-static int out_start(struct player *p, unsigned int rate) {
+static int out_start(struct player *p, unsigned int rate, bool direct) {
 	int err;
 
 	out_stop(p);
 	srt_stop(p);
-	unsigned int output = p->output, step = p->vol.step;
+	unsigned int output = p->output, step = p->vol.step, channels = p->pi.channels;
+	uint16_t gain = p->vol.gain;
 
 	p->vol_dirty = false;
 	pthread_mutex_unlock(&p->mu);
 	err = p->cfg.out->start(p->cfg.out_ctx, rate, output, step);
+	if (!err && direct) {
+		err = p->cfg.out->direct_start(p->cfg.out_ctx, channels, gain);
+		if (err)
+			p->cfg.out->stop(p->cfg.out_ctx);
+	}
 	pthread_mutex_lock(&p->mu);
 	if (err)
 		return err;
 	p->running = true;
+	p->run_direct = direct;
+	p->run_channels = channels;
+	p->direct_cookie = 0;
 	p->run_rate = rate;
 	p->run_output = output;
 	if (p->eq.rate != rate) {
@@ -711,7 +874,9 @@ static size_t playable(const struct player *p, size_t want) {
 	if (p->eos && p->eos_at - p->rd < avail)
 		avail = p->eos_at - p->rd;
 	for (unsigned int i = 0; i < p->n_marks; i++)
-		if (p->marks[i].pi.out_rate != p->run_rate && p->marks[i].at > p->rd) {
+		if ((p->marks[i].pi.out_rate != p->run_rate || p->marks[i].pi.direct != p->run_direct ||
+		            (p->run_direct && p->marks[i].pi.channels != p->run_channels)) &&
+		        p->marks[i].at > p->rd) {
 			if (p->marks[i].at - p->rd < avail)
 				avail = p->marks[i].at - p->rd;
 			break;
@@ -815,13 +980,53 @@ static void midi_step(struct player *p) {
 	deliver(p);
 }
 
+/* One granule to the DSP (doc/mp3-dsp.md "Direct output"). Lock held, dropped around the call;
+ * the entry stays valid meanwhile: only this thread moves jq_rd, and the decoder writes past
+ * jq_wr only. */
+static void direct_step(struct player *p) {
+	struct jq_entry *e = jq_peek(p);
+
+	pass_marks(p);
+	if (!e || playable(p, e->frames) < e->frames) {
+		if (p->eos && p->rd >= p->eos_at)
+			return;
+		timed_wait(&p->out_cv, &p->mu, 2);
+		return;
+	}
+	struct dec_direct_granule g = {.job = e->job ? (uint16_t *)(e + 1) : NULL,
+	        .words = e->words, .head = e->head, .frames = e->frames};
+	uint32_t gen = p->gen;
+
+	pthread_mutex_unlock(&p->mu);
+	int err = p->cfg.out->direct_granule(p->cfg.out_ctx, &g, &p->direct_cookie);
+	bool busy = err == -ENOTSUP && p->cfg.out->direct_ready &&
+	            !p->cfg.out->direct_ready(p->cfg.out_ctx);
+	pthread_mutex_lock(&p->mu);
+	if (gen != p->gen)
+		return; /* flushed meanwhile: e is gone */
+	if (err) {
+		/* A channel holding the DSP's words isn't an error: the next tracks go direct again. */
+		printf("audiod: direct output %s %d\n", busy ? "busy" : "failed", err);
+		leave_direct(p, !busy);
+		return;
+	}
+	jq_pop(p, e);
+	p->rd += e->frames;
+	p->st.direct_frames += e->frames;
+	if (p->wr - p->rd >= p->ring_frames / 2)
+		p->filled = true;
+	dec_fill_check(p, p->run_rate);
+	pthread_cond_broadcast(&p->dec_cv);
+	deliver(p);
+}
+
 /* One block of the ARM synth's MIDI track, looped as asked, mono to both channels. Lock held,
  * dropped around the output's calls. */
 static void midi_pcm_step(struct player *p) {
 	unsigned int rate = p->pi.out_rate;
 
 	if (!p->running || p->run_rate != rate || p->run_output != p->output) {
-		int err = out_start(p, rate);
+		int err = out_start(p, rate, false);
 
 		if (err) {
 			emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
@@ -969,6 +1174,14 @@ static void *output_main(void *arg) {
 			midi_step(p);
 			continue;
 		}
+		/* A beep needs the ARM path: the track switches to it, or else the beep is dropped. */
+		if (p->beep_req >= 0 && (p->run_direct || p->pi.direct)) {
+			if (p->pi.direct && !leave_direct(p, false))
+				p->beep_req = -1;
+			else
+				out_stop(p);
+			continue;
+		}
 		if (p->mpcm && p->state == AUDIOD_PLAYING && !p->at_end) {
 			if (p->beep_req >= 0) {
 				if (p->beep_req & BEEP_REQ_TONE)
@@ -1009,14 +1222,38 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		unsigned int rate = play ? p->pi.out_rate : p->running ? p->run_rate : p->beep.rate;
+		bool direct = play && p->pi.direct;
+
+		if (p->eq_dirty) {
+			audiod_eq_set(&p->eq, p->eq_gains);
+			p->eq_dirty = false;
+		}
+		if (direct && p->eq.active && leave_direct(p, false))
+			continue;
 
 		if (play && !p->running && p->wr - p->rd < (uint64_t)rate * PREFILL_MS / 1000 && !p->eos) {
 			timed_wait(&p->out_cv, &p->mu, 20);
 			continue;
 		}
-		if (!p->running || p->run_rate != rate || p->run_output != p->output) {
-			int err = out_start(p, rate);
+		if (p->running && p->run_direct && !direct && p->run_rate == rate &&
+		        p->run_output == p->output && p->cfg.out->direct_end) {
+			/* Left direct output at the same rate: the stream goes on with PCM blocks once
+			 * the DSP's FIFO has played out (dsp_pcm_direct_end()). */
+			pthread_mutex_unlock(&p->mu);
+			int err = p->cfg.out->direct_end(p->cfg.out_ctx);
+			pthread_mutex_lock(&p->mu);
+			if (!err)
+				p->run_direct = false;
+		}
+		if (!p->running || p->run_rate != rate || p->run_output != p->output ||
+		        p->run_direct != direct || (direct && p->run_channels != p->pi.channels)) {
+			int err = out_start(p, rate, direct);
 
+			if (err && direct) {
+				printf("audiod: direct output failed %d\n", err);
+				if (leave_direct(p, true))
+					continue;
+			}
 			if (err) {
 				emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
 				if (p->state == AUDIOD_PLAYING)
@@ -1029,15 +1266,18 @@ static void *output_main(void *arg) {
 		}
 		if (p->vol_dirty) {
 			unsigned int step = p->vol.step;
+			uint16_t gain = p->vol.gain;
 
 			p->vol_dirty = false;
 			pthread_mutex_unlock(&p->mu);
 			p->cfg.out->volume(p->cfg.out_ctx, step);
+			if (direct)
+				p->cfg.out->direct_gain(p->cfg.out_ctx, gain);
 			pthread_mutex_lock(&p->mu);
 		}
-		if (p->eq_dirty) {
-			audiod_eq_set(&p->eq, p->eq_gains);
-			p->eq_dirty = false;
+		if (direct) {
+			direct_step(p);
+			continue;
 		}
 		size_t n = p->cfg.out->block(p->cfg.out_ctx);
 
@@ -1140,6 +1380,10 @@ int player_create(const struct player_config *cfg, struct player **out) {
 	p->rsout = malloc(DEC_CHUNK_OUT * 2 * sizeof(int16_t));
 	p->blk_cap = 4096;
 	p->blk = malloc(p->blk_cap * sizeof(int16_t));
+	if (cfg->out->direct_granule) {
+		p->jq_bytes = p->ring_frames * 4;
+		p->jq = malloc(p->jq_bytes); /* without it, no direct output */
+	}
 	if (!p->ring || !p->pcm || !p->rsout || !p->blk)
 		goto fail;
 	p->beep_req = -1;
@@ -1177,6 +1421,7 @@ fail:
 	free(p->pcm);
 	free(p->rsout);
 	free(p->blk);
+	free(p->jq);
 	free(p);
 	return err;
 }
@@ -1206,6 +1451,7 @@ void player_destroy(struct player *p) {
 	free(p->pcm);
 	free(p->rsout);
 	free(p->blk);
+	free(p->jq);
 	free(p);
 }
 
@@ -1484,6 +1730,7 @@ static int open_current(struct player *p, const char *path, struct audiod_feed *
 	pthread_mutex_lock(&p->mu);
 	detach_all(p, old);
 	midi_close_locked(p);
+	p->no_direct = false;
 	p->dec_busy = true;
 	p->state = AUDIOD_STOPPED;
 	memset(&p->pi, 0, sizeof(p->pi));
@@ -1895,6 +2142,8 @@ static void status_locked(struct player *p, struct audiod_status *st) {
 	st->sample_rate = p->pi.sample_rate;
 	st->out_rate = p->pi.out_rate;
 	st->underruns = p->st.underruns;
+	if (p->run_direct)
+		st->flags |= AUDIOD_FLAG_DIRECT;
 }
 
 void player_status(struct player *p, struct audiod_status *st) {

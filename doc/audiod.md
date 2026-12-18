@@ -315,7 +315,7 @@ path.
   output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and
   `test/java/midi.jar`, captures checked).
 
-**SGOLD (S65/S66): the 0602's synth with the Siemens bank** (D113, proposed). The 0602 DSP has a
+**SGOLD (S65/S66): the 0602's synth with the Siemens bank** (D118, proposed). The 0602 DSP has a
 wavetable synth of its own, with its own records ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md),
 "Stock MIDI"). The bank (a 0xD0E-word table and 0x1575 words of waves, the same in every SGOLD
 stock) is bundled at build time with the S66's other resources (`tools/sgold/audio.py`, from
@@ -349,7 +349,7 @@ Seeks, `AUDIOD_REQ_MIDI_LEVEL` (the synth's master level), the status and the
 one-sound-at-a-time take-over are the DSP synth's.
 
 ARM busy time for "Siemens mobile.mid" in the emulator (S66, from the CGU trace of the idle
-waits; 10 s windows while it plays): see the table in D113.
+waits; 10 s windows while it plays): see the table in D118.
 
 Tests: `test/emu/sgold_audio.py` plays a generated MIDI file after the WAV and MP3 tracks and
 checks its tone in the capture (on the DSP synth when the image carries the bank);

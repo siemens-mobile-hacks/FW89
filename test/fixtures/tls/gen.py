@@ -9,7 +9,8 @@ for what they are, not for where their keys were.
                     test CAs and server certificates for localhost and 127.0.0.1 with every
                     property the client tells apart (a trusted issuer, RSA-PSS and EC P-384
                     signatures, expired, not yet valid, another host, an unknown issuer, self-
-                    signed); OUTDIR/manifest.json lists them. Needs the openssl command.
+                    signed, and one with all of those faults it can have at once);
+                    OUTDIR/manifest.json lists them. Needs the openssl command.
   gen.py --phone   writes the phone's set, test/fixtures/tls/phone (committed): the CA and the
                     server certificate of the debug image's test server (fw89 httpd start --tls)
   gen.py --embedded
@@ -100,6 +101,9 @@ def host_set(out):
     leaf(out, 'FW89 test server CA 2', 'ca2-server', 'ca2.pem', 'ca2.key', 'prime256v1')
     leaf(out, 'FW89 test server self-signed', 'selfsigned', None, None, 'prime256v1',
          self_signed=True)
+    leaf(out, 'FW89 test server everything wrong', 'worst', None, None, 'rsa:1024',
+         ext=BOTH.replace(',IP:127.0.0.1', ''), sig=('-sha1',), before='20200101000000Z',
+         after='20210101000000Z', self_signed=True)
     for stray in out.glob('*.srl'):
         stray.unlink()
     for name in ('ca1', 'ca2', 'ca-ec'):
@@ -117,6 +121,8 @@ def host_set(out):
             'otherhost': {'trusted': True, 'sans': ['localhost'], 'error': 'hostname (on 127.0.0.1)'},
             'ca2-server': {'trusted': False, 'error': 'unknown CA'},
             'selfsigned': {'trusted': False, 'error': 'unknown CA (self-signed)'},
+            'worst': {'trusted': False, 'sans': ['localhost'],
+                      'error': 'self-signed, expired, hostname, SHA-1, RSA-1024 (needs --weak)'},
         },
     }, indent=1) + '\n')
 

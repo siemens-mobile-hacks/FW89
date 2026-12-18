@@ -177,7 +177,8 @@ size_t dec_pcm_take(struct dec_pcm *p, int16_t *dst, size_t max) {
 			n = (size_t)left;
 	}
 	if (n) {
-		memcpy(dst, p->buf + (size_t)p->pos * p->ch, n * p->ch * sizeof(int16_t));
+		if (dst)
+			memcpy(dst, p->buf + (size_t)p->pos * p->ch, n * p->ch * sizeof(int16_t));
 		p->pos += (uint32_t)n;
 		p->done += n;
 	}

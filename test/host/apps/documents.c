@@ -1,10 +1,140 @@
 /* SPDX-License-Identifier: MIT */
 #include <inttypes.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <fw89/archive.h>
 #include "pdf.h"
+#include "pdfjob.h"
+
+/* The SDK's pictures, which a scanned page opens. */
+int fw89_picture_open_mem(const void *data, size_t len, const struct fw89_picture_opts *o,
+        struct fw89_picture **out) {
+	(void)data;
+	(void)len;
+	(void)o;
+	*out = calloc(1, sizeof(**out));
+	return *out ? 0 : -1;
+}
+void fw89_picture_close(struct fw89_picture *p) {
+	free(p);
+}
+
+/* pdf_open's fopen waits at the gate while it is closed. */
+static pthread_mutex_t gate_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t gate_cv = PTHREAD_COND_INITIALIZER;
+static bool gate_closed;
+static int waiting;
+FILE *__real_fopen(const char *path, const char *mode);
+FILE *__wrap_fopen(const char *path, const char *mode) {
+	pthread_mutex_lock(&gate_mu);
+	waiting++;
+	pthread_cond_broadcast(&gate_cv);
+	while (gate_closed)
+		pthread_cond_wait(&gate_cv, &gate_mu);
+	waiting--;
+	pthread_mutex_unlock(&gate_mu);
+	return __real_fopen(path, mode);
+}
+static void gate(bool closed) {
+	pthread_mutex_lock(&gate_mu);
+	gate_closed = closed;
+	pthread_cond_broadcast(&gate_cv);
+	pthread_mutex_unlock(&gate_mu);
+}
+static void until_held(void) {
+	pthread_mutex_lock(&gate_mu);
+	while (!waiting)
+		pthread_cond_wait(&gate_cv, &gate_mu);
+	pthread_mutex_unlock(&gate_mu);
+}
+
+static atomic_int texts;
+char *__real_pdf_text(const struct pdf *pdf, unsigned page);
+char *__wrap_pdf_text(const struct pdf *pdf, unsigned page) {
+	atomic_fetch_add(&texts, 1);
+	return __real_pdf_text(pdf, page);
+}
+
+/* The job's thread is detached; this one is joinable, so the test knows when it is done. */
+static pthread_t thread;
+int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+	(void)attr;
+	int r = __real_pthread_create(&thread, NULL, fn, arg);
+	*t = thread;
+	return r;
+}
+
+static const struct fw89_picture_opts box = {.max_w = 240, .max_h = 320};
+
+static struct pdf_job *start_job(const char *path, struct pdf *pdf, unsigned page) {
+	int err;
+	struct pdf_job *j = pdf_job_start(path, pdf, page, &box, &err);
+	if (!j)
+		fprintf(stderr, "drop: no job (%d)\n", err);
+	return j;
+}
+
+static void wait_done(struct pdf_job *j) {
+	while (!pdf_job_done(j))
+		usleep(1000);
+	pthread_join(thread, NULL);
+}
+
+/* A job opens path and reads its last page; one dropped while it opens never waits for the open
+   and reads no page; one dropped once done frees all it made. */
+static int drop(const char *path) {
+	struct pdf *pdf;
+	char *text;
+	struct fw89_picture *scan;
+	struct pdf_job *j = start_job(path, NULL, 0);
+	if (!j)
+		return 1;
+	wait_done(j);
+	if (pdf_job_finish(j, &pdf, &text, &scan) || !pdf || !text) {
+		fprintf(stderr, "drop: the open failed\n");
+		return 1;
+	}
+	unsigned last = pdf_pages(pdf) - 1;
+	free(text);
+	fw89_picture_close(scan);
+	if (!(j = start_job(path, pdf, last)))
+		return 1;
+	wait_done(j);
+	if (pdf_job_finish(j, &pdf, &text, &scan) || !pdf || !text) {
+		fprintf(stderr, "drop: no text on page %u\n", last + 1);
+		return 1;
+	}
+	printf("drop: %u pages, the last: %s", pdf_pages(pdf), text);
+	free(text);
+	fw89_picture_close(scan);
+
+	pdf_close(pdf);
+
+	gate(true);
+	if (!(j = start_job(path, NULL, 0)))
+		return 1;
+	until_held();
+	int before = atomic_load(&texts);
+	pdf_job_drop(j);
+	gate(false);
+	pthread_join(thread, NULL);
+	if (atomic_load(&texts) != before) {
+		fprintf(stderr, "drop: the dropped job read a page\n");
+		return 1;
+	}
+
+	if (!(j = start_job(path, NULL, 0)))
+		return 1;
+	wait_done(j);
+	pdf_job_drop(j);
+	printf("drop: ok\n");
+	return 0;
+}
 
 static int list(void *ctx, const char *name, int64_t size) {
 	(void)ctx;
@@ -17,6 +147,8 @@ static bool cancel(void *ctx) {
 }
 
 int main(int argc, char **argv) {
+	if (argc == 3 && !strcmp(argv[1], "--drop"))
+		return drop(argv[2]);
 	if (argc == 5) {
 		unsigned calls = 0;
 		return fw89_archive_read(argv[1], argv[2], -1, NULL, cancel, &calls) != 0;

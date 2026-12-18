@@ -12,3 +12,5 @@ int sgold_ima_stop(void);
 /* The DSP synth's output gain (Q15, 32768 = the stock's level), audiod's volume on the S66
  * speaker, which has no steps. */
 int sgold_midi_gain(uint16_t gain_q15);
+/* The stock's key click on the PMIC (S66, S65), over whatever plays; no DSP. */
+int sgold_key_click(void);

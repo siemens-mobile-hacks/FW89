@@ -16,6 +16,9 @@
 #include <stdint.h>
 
 #define FOP_PATH_MAX 512
+/* Folders below the top one that scan, copy and delete go into; deeper gives -ELOOP. Each level
+   costs a stack frame of about 160 bytes on the 16 KiB UI and operation threads. */
+#define FOP_DEPTH_MAX 32
 
 enum fop_kind {
 	FOP_COPY,

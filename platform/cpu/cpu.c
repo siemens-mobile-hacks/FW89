@@ -37,19 +37,66 @@ static struct clocks clocks_now(void) {
 	return (struct clocks){cpu_policy_run(&g_policy), cpu_policy_level(&g_policy)};
 }
 
-/* With IRQ masked: switches the running clock when a change of the policy moved it. */
-static void apply(struct clocks was) {
+/* The last failed switch's hal_clock_run_fault(), until log_change() reports it. */
+static uint32_t g_fault;
+
+/* With IRQ masked: switches the running clock when a change of the policy moved it. A switch that
+   fails (on the S65/S66 only 208 MHz can, hal/clock.h) leaves the clock where it was, and the cap
+   comes down to 104 MHz. False then. */
+static bool apply(struct clocks was) {
 	enum cpu_level run = cpu_policy_run(&g_policy);
 
+	if (run == was.run || hal_clock_run((enum hal_clock_level)run))
+		return true;
+	g_fault = hal_clock_run_fault();
+	cpu_policy_set_max(&g_policy, CPU_LEVEL_104M);
+	run = cpu_policy_run(&g_policy);
 	if (run != was.run)
 		hal_clock_run((enum hal_clock_level)run);
+	return false;
 }
+
+#ifdef CPU_SGOLD_DIVIDER
+static void log_bus(const char *what, const struct hal_clock_bus *b) {
+	/* One line within hal_log's 160 characters: EBU_CON, BFCON, BUSCON0, SDRMOD0/1, SDRMCON0/1,
+	   CGU_CON0/1/2, CGU_OSC, SCU_EBUCLC1/2. */
+	hal_log(HAL_LOG_INFO,
+	        "cpu: %s ebu %lx %lx %lx mod %lx/%lx con %lx/%lx cgu %lx/%lx/%lx/%lx clc %lx/%lx", what,
+	        (unsigned long)b->ebu_con, (unsigned long)b->bfcon, (unsigned long)b->buscon0,
+	        (unsigned long)b->sdrmod[0], (unsigned long)b->sdrmod[1], (unsigned long)b->sdrmcon[0],
+	        (unsigned long)b->sdrmcon[1], (unsigned long)b->con0, (unsigned long)b->con1,
+	        (unsigned long)b->con2, (unsigned long)b->osc, (unsigned long)b->ebuclc1,
+	        (unsigned long)b->ebuclc2);
+}
+
+/* The faults by name, as hal/clock.h lists them. */
+static void log_fault(uint32_t fault) {
+	static const char *const names[] = {
+	        "cgu", "ebu", "flash", "sdram-word", "sdram-line", "guard", "before", "back"};
+	char text[96] = "";
+	size_t len = 0;
+	for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+		if (fault & (1u << i))
+			len += (size_t)snprintf(text + len, sizeof(text) - len, " %s", names[i]);
+	struct hal_clock_bus at;
+	hal_clock_run_bus(NULL, &at);
+	hal_log(HAL_LOG_ERR, "cpu: 208 MHz failed (%02lx:%s), cap 104 MHz", (unsigned long)fault, text);
+	log_bus("at the switch", &at);
+}
+#endif
 
 /* With IRQ enabled: one line for the first call and each change of the running clock or the
    waits' level. */
 static void log_change(struct clocks was, const char *by) {
 	static bool logged;
 	struct clocks now = clocks_now();
+
+#ifdef CPU_SGOLD_DIVIDER
+	if (g_fault) {
+		log_fault(g_fault);
+		g_fault = 0;
+	}
+#endif
 
 	if (logged && now.run == was.run && now.level == was.level)
 		return;
@@ -96,17 +143,33 @@ bool cpu_governor_on(void) {
 }
 
 int cpu_max_set(enum cpu_level max) {
+#ifdef CPU_SGOLD_DIVIDER
+	/* The bus as it is before 208 MHz, on the UART before the switch: if the phone stops in it,
+	   this is the log's last line. */
+	if (max == CPU_LEVEL_208M && (!g_ready || cpu_policy_run(&g_policy) != CPU_LEVEL_208M)) {
+		struct hal_clock_bus now;
+		hal_clock_run_bus(&now, NULL);
+		log_bus("to 208 MHz from", &now);
+		hal_msleep(50);
+	}
+#endif
 	hal_irqstate_t state = hal_irq_save();
 
 	ready();
 	struct clocks was = clocks_now();
 	bool ok = cpu_policy_set_max(&g_policy, max);
-	if (ok)
-		apply(was);
+	bool ran = ok && apply(was);
 	hal_irq_restore(state);
 	if (ok)
 		log_change(was, "cap");
-	return ok ? 0 : -EINVAL;
+#ifdef CPU_SGOLD_DIVIDER
+	if (ran && max == CPU_LEVEL_208M && was.run != CPU_LEVEL_208M) {
+		struct hal_clock_bus at;
+		hal_clock_run_bus(NULL, &at);
+		log_bus("208 MHz checked, at switch", &at);
+	}
+#endif
+	return !ok ? -EINVAL : ran ? 0 : -EIO;
 }
 
 enum cpu_level cpu_max(void) {
