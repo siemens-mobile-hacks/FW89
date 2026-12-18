@@ -4399,3 +4399,52 @@ automatically"; nothing about it changes.
   (golden `cut-format-done`), and after a reset /cache mounted formatted with no question. FW89's
   own /data with its format cut was checked the same way on the EL71 (asked at boot, Format, 28
   records after a reset).
+
+## D126. A start's readings don't decide the session; a supply is reported after the stock's settle time
+
+*2026-12-18, the fw89-gauge branch, after the owner's EL71 logs of 2026-12-07 (builds 5f45e4c0
+and b4c54023); not yet bench-checked. Amends D107 and D121's amendment.*
+
+**Context:** after a PMIC watchdog switch-off the EL71 started with 3600 mV unloaded and 3440 mV
+under the screen (the sessions around it read 3777–3902): the first reading seeded the gauge's
+capacity at 3, the low alert came with it, and the capacity, which only falls (D107), stayed near
+0 with the charger in. While charging the level shown alternated 99/80 and 0/4 between readings
+and checks. Taking a plug out showed "usb" and "none" in the same millisecond. A "full" check line
+showed H 4332 mV with "peak limit=back-off". See [powerd.md](powerd.md), "The start's readings".
+
+**Decision:**
+- a fresh start's first 5 readings without a supply can raise the anchor, the estimate and the
+  capacity to their median, never lower them; no low alert while they are taken; the start's
+  `battery-low-at-start` switch-off needs their median at or below `start_min_mv` (the stock's
+  GetAkku(0, 3) is a cycle's mean, charging.md fact 23), not one reading;
+- the first readings log their ADC codes;
+- the level shown after a charging check is the same estimate as a reading's; a held level at a
+  plug-in starts at most at the voltage's level before the plug;
+- a charger or USB supply is reported after it has held 397 ms, the stock's 86 ticks
+  (charging.md fact 76), its going at once; in powerd and the SGOLD powerd;
+- the in-pulse limit is logged only when it lowers the regulator's duty (at 03:03:14 L 4262 mV
+  took the regulator from 64 to 2, "full", within one check; H 4332 mV was that check's peak and
+  stayed on the "full" lines because the AMC runs every 30 s once full, fact 69).
+
+**Alternatives:** a hold on the low alert alone (the capacity would still be seeded low); a
+start's readings at the AMC's rate (the start would wait for the sampler thread); a settle time on
+removal too (the stock reports it at once, and charge-only mode switches off on it).
+
+**Consequences:** a start with a really low battery switches off about 1.6 s later than before; a
+plugged charger is seen about 0.4 s later. A start whose readings stay low for longer than 10 s
+(the owner's 02:53 session) still shows a low level and its alert: the readings, not the gauge,
+were low there; the cause (an extra load or resistance without charge current, a re-seated
+battery or a load left on by the reset) isn't settled; the new start lines will tell.
+
+**Proposed, not decided (the owner's): keeping the gauge across a restart.** Each start seeds the
+capacity from its first readings, and "only falls" carries a bad one through the session. Two
+ways to keep it, either checked against the first readings (kept only if the voltage's level is
+within, say, 15 points of it, else seeded as now):
+- **RAM across a reset:** the capacity, the offsets and a magic number in a noinit area of the
+  internal SRAM, read at start. It covers a watchdog or software reset, not a PMIC switch-off
+  (watchdog-max is one: the supplies go). Unknown which blocks a real SCU reset clears
+  ([hw/watchdog.md](hw/watchdog.md) fact 26); needs a hardware check.
+- **/data at shutdown (or the EEPROM's spare block):** the capacity and the time with the sync of
+  a switch-off, and every few minutes while running, so it survives a switch-off; the age of the
+  record and the RTC decide whether it is used. A flash write per record (the charge log already
+  writes). The stock keeps RamCap in RAM only (battery.md fact 18) and starts from the voltage.

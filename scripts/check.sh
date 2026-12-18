@@ -361,6 +361,10 @@ emu_tests() {
 	emu_test charge 'el71 e71 s75 s68' \
 		'^(plug|pulsed|stepped|hot|cool|overvoltage|usb|diag|refused|charge-only|FAIL|PASS)' \
 		test/emu/charge_test.py --no-build
+	# The start's readings and the supply's settle time (doc/powerd.md): a low first reading
+	# raises no alert, a charger that holds for milliseconds isn't reported
+	emu_test gauge-start 'el71' '^(first|start|blip|held|low|FAIL|PASS)' \
+		test/emu/gauge_start.py --no-build
 	# Virtual BR/EDR network requires a native emulator with --bt-socket and BlueZ btvirt.
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth "* ]]; then
 		emu_test bluetooth el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_test.py --no-build

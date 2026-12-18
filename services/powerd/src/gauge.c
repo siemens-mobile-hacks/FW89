@@ -134,6 +134,22 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 	int m = median(g);
 	g->median = (uint16_t)m;
 
+	if (g->seeding && !first && !plugged && !g->plugged) {
+		/* A fresh start's first GAUGE_WINDOW readings without a supply. The first reading is the
+		   rested anchor and later ones sag below it (the start's learning, below); a median above
+		   the anchor means the first reading was low (2729 or 3211 mV on the owner's EL71), so
+		   the anchor, the estimate and the capacity rise to it. Never lowered here. */
+		if (m > g->ref) {
+			g->ref = m;
+			g->avg = m * GAUGE_SCALE;
+			int cap = gauge_capacity(&g->prof, m);
+			if (cap > g->capacity)
+				set_capacity(g, cap);
+		}
+		g->seeding = g->n < GAUGE_WINDOW;
+	} else if (!first) {
+		g->seeding = false;
+	}
 	if (first) {
 		g->loaded = loaded;
 		g->avg = m * GAUGE_SCALE;
@@ -141,8 +157,10 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 		g->offset[0] = g->offset[1] = 0;
 		g->learning = g->start = true;
 		g->learn_ms = g->change_ms = g->last_ms = now_ms;
-		if (g->capacity < 0)
+		if (g->capacity < 0) {
 			set_capacity(g, gauge_capacity(&g->prof, m));
+			g->seeding = !plugged;
+		}
 		if (plugged && !g->plugged) {
 			/* Charger in (fact 42): at least 7, a measurement at the voltage + 30 mV. */
 			int cap = g->capacity < GAUGE_PLUG_MIN_CAP ? GAUGE_PLUG_MIN_CAP : g->capacity;
@@ -241,6 +259,10 @@ int gauge_mv(const struct gauge *g) {
 
 int gauge_percent(const struct gauge *g) {
 	return g->capacity < 0 ? 0 : gauge_shown(g->capacity);
+}
+
+bool gauge_seeding(const struct gauge *g) {
+	return g->capacity < 0 || g->seeding;
 }
 
 bool gauge_empty(const struct gauge *g) {

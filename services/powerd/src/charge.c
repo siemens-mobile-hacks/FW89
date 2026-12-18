@@ -144,24 +144,28 @@ const char *charge_peak_name(uint8_t peak) {
 }
 
 /* The in-pulse limit (D121, core.h). */
+/* Only a limit that lowers the regulator's duty is recorded (logged as "peak limit="): the
+   owner's 4332 mV at 03:03:14 came with the regulator's own fall to full (64 > 2), which the log
+   called a back-off. */
 static void peak_limit(struct charge *c, int high, int before) {
-	int over = high - CHARGE_PEAK_MV, most = before;
+	int over = high - CHARGE_PEAK_MV, most = before, kind;
 	if (high > CHARGE_PEAK_HARD_MV) {
 		most = before - (over > CHARGE_PEAK_HARD_STEP ? over : CHARGE_PEAK_HARD_STEP);
-		c->step.peak = 3;
+		kind = 3;
 	} else if (high > CHARGE_PEAK_MV) {
 		most = before - CHARGE_PEAK_STEP;
-		c->step.peak = 2;
+		kind = 2;
 	} else if (high > CHARGE_PEAK_HOLD_MV) {
-		if (c->duty > before)
-			c->step.peak = 1;
+		kind = 1;
 	} else {
 		return;
 	}
 	if (most < 0)
 		most = 0;
-	if (c->duty > most)
+	if (c->duty > most) {
 		c->duty = most;
+		c->step.peak = (uint8_t)kind;
+	}
 }
 
 /* The S66's paths (A0AA69BC pulsed, A0AA6D14 on-off, A0AA6DC8 stepped). */
@@ -468,4 +472,29 @@ const char *charge_reason_name(unsigned int reason) {
 const char *charge_path_name(unsigned int path) {
 	static const char *const names[] = {"none", "stepped", "pulsed", "on-off"};
 	return path < sizeof(names) / sizeof(names[0]) ? names[path] : "?";
+}
+
+void charger_settle_init(struct charger_settle *s, uint8_t now_state) {
+	*s = (struct charger_settle){.stable = now_state, .pending = now_state};
+}
+
+uint8_t charger_settle(struct charger_settle *s, uint8_t raw, uint32_t now_ms) {
+	if (raw == POWER_CHARGER_NONE) {
+		s->stable = s->pending = POWER_CHARGER_NONE;
+		return s->stable;
+	}
+	if (raw != s->pending) {
+		s->pending = raw;
+		s->since = now_ms;
+	}
+	if (s->pending != s->stable && now_ms - s->since >= CHARGER_SETTLE_MS)
+		s->stable = s->pending;
+	return s->stable;
+}
+
+uint32_t charger_settle_wait_ms(const struct charger_settle *s, uint32_t now_ms) {
+	if (s->pending == s->stable)
+		return UINT32_MAX;
+	uint32_t t = now_ms - s->since;
+	return t >= CHARGER_SETTLE_MS ? 0 : CHARGER_SETTLE_MS - t;
 }

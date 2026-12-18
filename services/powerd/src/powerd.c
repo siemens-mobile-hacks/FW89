@@ -33,13 +33,14 @@
 #include "core.h"
 #include "power_settings.h"
 
-#define STACK_SIZE     16384 /* settings writes and sync reach sieffs, 7.7 KB seen on a phone */
-#define SAMPLER_STACK  4096
-#define SAMPLE_MS      2000u  /* battery readings */
-#define PUBLISH_MS     60000u /* the battery state at least this often */
-#define LOOP_MS        500u   /* the charger queue and the watchdog */
-#define WDT_TIMEOUT_MS 10000u
-#define STOP_TIMEOUT   1000 /* audiod's stop at switch-off */
+#define STACK_SIZE       16384 /* settings writes and sync reach sieffs, 7.7 KB seen on a phone */
+#define SAMPLER_STACK    4096
+#define SAMPLE_MS        2000u  /* battery readings */
+#define PUBLISH_MS       60000u /* the battery state at least this often */
+#define LOOP_MS          500u   /* the charger queue and the watchdog */
+#define START_CONFIRM_MS 400u   /* between the readings of a low start */
+#define WDT_TIMEOUT_MS   10000u
+#define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
@@ -55,6 +56,8 @@ static struct {
 	struct settings *set;
 	struct gauge gauge;
 	struct charge_display disp;
+	struct charger_settle settle;
+	uint8_t start_reads;
 	struct policy pol;
 	struct powerd_battery bat;
 	uint8_t mode;
@@ -170,6 +173,14 @@ static int read_mv(int *raw) {
 	int ret = power_battery_read(&b);
 	if (ret == 0)
 		*raw = b.mv;
+	/* The session's first readings with their ADC codes: a bad one after a reset (the owner's
+	   3600 mV after a watchdog switch-off) can then be told from a conversion fault. */
+	if (P.start_reads < GAUGE_WINDOW) {
+		P.start_reads++;
+		say("first reading %d mv=%d nominal=%d codes=%u,%u cal=%d ret=%d", P.start_reads,
+		        ret == 0 ? b.mv : -1, ret == 0 ? b.mv_nominal : -1, ret == 0 ? b.normal : 0,
+		        ret == 0 ? b.inverted : 0, ret == 0 && b.calibrated, ret);
+	}
 	return ret;
 }
 
@@ -363,15 +374,21 @@ static bool charge_output_apply(void) {
 	return changed;
 }
 
-/* The gauge's capacity after a change outside a reading (the charging status). */
+/* The gauge's capacity after a change outside a reading (the charging status), and the level
+   shown from it: the same estimate as a reading's, never the gauge's level alone (the log's
+   percent=80 between readings at 99). */
 static void gauge_refresh(void) {
 	if (P.gauge.capacity < 0)
 		return;
+	struct powerd_battery b = P.bat;
+	b.capacity = (uint8_t)P.gauge.capacity;
+	b.percent = (uint8_t)gauge_percent(&P.gauge);
+	b.charge = P.chg.state;
+	b.percent = (uint8_t)shown_percent(&b, now_ms());
 	pthread_mutex_lock(&P.lock);
-	uint8_t percent = (uint8_t)gauge_percent(&P.gauge);
-	bool changed = percent != P.bat.percent;
-	P.bat.percent = percent;
-	P.bat.capacity = (uint8_t)P.gauge.capacity;
+	bool changed = b.percent != P.bat.percent;
+	P.bat.percent = b.percent;
+	P.bat.capacity = b.capacity;
 	pthread_mutex_unlock(&P.lock);
 	if (changed)
 		publish_battery(true);
@@ -646,7 +663,7 @@ static void set_mode(uint8_t mode) {
 }
 
 static void charger_changed(uint32_t now) {
-	enum power_charger c = charger_now();
+	enum power_charger c = (enum power_charger)charger_settle(&P.settle, charger_now(), now);
 	if (c == P.charger)
 		return;
 	P.charger = c;
@@ -884,6 +901,9 @@ static void *thread(void *arg) {
 		t = (int32_t)(P.next_sample - now) > 0 ? P.next_sample - now : 0;
 		if (t < wait)
 			wait = t;
+		t = charger_settle_wait_ms(&P.settle, now);
+		if (t < wait)
+			wait = t;
 
 		struct bus_msg m;
 		int len = P.bus ? bus_recv(P.bus, &m, (int)wait) : -EAGAIN;
@@ -975,6 +995,7 @@ int powerd_start(void) {
 	read_cfg(&cfg);
 	policy_init(&P.pol, &cfg, now);
 	P.charger = charger_now();
+	charger_settle_init(&P.settle, P.charger);
 	sampler_want(P.charger != POWER_CHARGER_NONE);
 	charge_present(&P.chg, P.charger, power_charge_supported());
 	P.next_charge = now + CHARGE_TICK_MS;
@@ -991,10 +1012,21 @@ int powerd_start(void) {
 	/* Use the same snapshot as charger_changed(). If unplugged since that
 	   snapshot, catch it here rather than showing the charge screen first. */
 	bool present = P.charger != POWER_CHARGER_NONE && charging();
-	int mode =
-	        policy_start_mode((enum power_start)P.start, present, P.bat.raw_mv, prof.start_min_mv);
-	say("start mode=%s reason=%s mv=%u", mode_name(mode),
-	        power_start_name((enum power_start)P.start), P.bat.raw_mv);
+	int start_mv = P.bat.raw_mv;
+	if (P.start != POWER_START_CHARGER && policy_start_mode((enum power_start)P.start, present,
+	                                              start_mv, prof.start_min_mv) < 0) {
+		/* Too low for a start on one reading: the stock decides on the AMC cycle's mean
+		   (GetAkku(0, 3), charging.md fact 23), so a bad first reading isn't a switch-off. */
+		while (P.gauge.n < GAUGE_WINDOW) {
+			usleep(START_CONFIRM_MS * 1000u);
+			sample(now_ms());
+		}
+		start_mv = P.gauge.median;
+		say("low at start, median=%d", start_mv);
+	}
+	int mode = policy_start_mode((enum power_start)P.start, present, start_mv, prof.start_min_mv);
+	say("start mode=%s reason=%s mv=%d", mode_name(mode),
+	        power_start_name((enum power_start)P.start), start_mv);
 	if (charging()) {
 		/* Why the last session ended, as the PMIC recorded it (doc/hw/pmic.md facts 6, 20). */
 		const struct pmic_boot *pb = pmic_boot_info();
@@ -1004,8 +1036,8 @@ int powerd_start(void) {
 		        pb->turnoff_read ? (off ? off : "?") : "unread", pb->irq[0], pb->irq[1]);
 	}
 	if (charging())
-		charge_log("start mode=%s reason=%s mv=%u", mode_name(mode),
-		        power_start_name((enum power_start)P.start), P.bat.raw_mv);
+		charge_log("start mode=%s reason=%s mv=%d", mode_name(mode),
+		        power_start_name((enum power_start)P.start), start_mv);
 	if (mode == POWERD_MODE_CHARGE)
 		power_charge_only();
 	P.next_log = now;

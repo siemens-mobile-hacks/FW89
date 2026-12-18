@@ -74,9 +74,10 @@ struct gauge {
 	bool empty;         /* reached the cut-off without a charger: kept until the gauge restarts */
 	bool low, floor;    /* the cut-off's and the floor's condition, held since low_ms, floor_ms */
 	uint32_t low_ms, floor_ms;
-	bool plugged;        /* the charger rules apply (supply not GAUGE_BATTERY) */
-	int plugin;          /* the capacity at plug-in (fact 42) */
-	uint8_t status;      /* the last charging status (charge_status), 2 after a plug */
+	bool plugged;   /* the charger rules apply (supply not GAUGE_BATTERY) */
+	bool seeding;   /* a fresh start's first GAUGE_WINDOW readings: a low first one is replaced */
+	int plugin;     /* the capacity at plug-in (fact 42) */
+	uint8_t status; /* the last charging status (charge_status), 2 after a plug */
 	uint32_t measure_ms; /* time since the last charging measurement */
 };
 
@@ -121,6 +122,8 @@ int gauge_percent(const struct gauge *g);
  * restarts: the charger plugged in or out, a faked value.
  */
 bool gauge_empty(const struct gauge *g);
+/* A fresh start's first readings: no low alert yet (the level isn't settled). */
+bool gauge_seeding(const struct gauge *g);
 
 /* --- Policy --------------------------------------------------------------------------------- */
 
@@ -395,11 +398,29 @@ struct display_in {
 };
 struct charge_display {
 	int32_t shown_m; /* 0.001 %; -1 before the first update */
+	int32_t volt_m;  /* the voltage's level at the last update without a supply; -1 none */
 	uint32_t last_ms;
 	bool plugged, plugged_seen;
 };
 void shown_init(struct charge_display *d);
 int shown_update(struct charge_display *d, const struct display_in *in, uint32_t now_ms);
+
+/*
+ * The supply's settle time (doc/hw/charging.md fact 76): the stock's charger controller reports a
+ * supply only after the PMIC's state has held for 86 OS ticks (acc_charger_set_state A061D24C,
+ * timer message 0x1A78), and its going at once. A supply bit seen for less (the USB bit while a
+ * plug comes out) is never reported.
+ */
+#define CHARGER_SETTLE_MS 397u
+struct charger_settle {
+	uint8_t stable;  /* enum power_charger: the state reported */
+	uint8_t pending; /* the PMIC's state since `since` */
+	uint32_t since;
+};
+void charger_settle_init(struct charger_settle *s, uint8_t now_state);
+uint8_t charger_settle(struct charger_settle *s, uint8_t raw, uint32_t now_ms);
+/* Until the pending state settles; UINT32_MAX with nothing pending. */
+uint32_t charger_settle_wait_ms(const struct charger_settle *s, uint32_t now_ms);
 
 void charge_init(struct charge *c);
 const char *charge_peak_name(uint8_t peak);
