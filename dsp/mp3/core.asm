@@ -41,8 +41,7 @@ silence:
 	sub 0x0001 a1
 	mov a1l r7
 	mov 0x{JOB} r0
-	bkrep r7 0x0000${silence_word}
-silence_word:
+	rep r7
 	mov a0l [r0++]
 append:
 	mov [0x{FROM}] a0
@@ -214,8 +213,7 @@ take_words:
 	sub 0x0001 a0
 	mov a0l r7
 	clr a0 always
-	bkrep r7 0x0000${pad_word}
-pad_word:
+	rep r7
 	mov a0l [r1++]
 padded:
 	mov [0x{V_REQ}] a0

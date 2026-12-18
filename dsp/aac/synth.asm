@@ -35,8 +35,7 @@ job_mono:
 	brr {job_kept} eq
 	mov 0x{OV0} r0
 	mov 0x07ff r7
-	bkrep r7 0x0000${job_clear}
-job_clear:
+	rep r7
 	mov a0l [r0++]
 job_kept:
 	mov a0l [page:0x{V_CH}u8]
@@ -146,8 +145,7 @@ load:
 	mov a0l r0
 	clr a0 always
 	mov 0x07ff r7
-	bkrep r7 0x0000${load_zero}
-load_zero:
+	rep r7
 	mov a0l [r0++]
 	mov a1 a0
 	add 0x{A_TNS} a0
