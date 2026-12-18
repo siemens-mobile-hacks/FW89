@@ -61,6 +61,7 @@
 
 #include <platform/cpu.h>
 #include <platform/imei.h>
+#include <platform/input.h>
 #include <platform/display.h>
 #include <platform/rtc.h>
 
@@ -109,6 +110,11 @@ int cpu_max_set(enum cpu_level max) {
 
 enum cpu_level cpu_max(void) {
 	return fake_cpu_max;
+}
+
+bool input_held_at_start(unsigned int key) {
+	(void)key;
+	return false;
 }
 
 void cpu_stats_snapshot(struct cpu_snapshot *out) {
