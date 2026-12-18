@@ -202,17 +202,54 @@ supplied by a suite from those it expects the firmware to provide.
 The S66 has 8 MiB of SDRAM. Its RAM-boot image (3.3 MiB) is loaded into it, so 3.1 MiB was free
 when Java started (`javad: no MIDlet heap: free 3222552 largest 3202792`): less than the 2 MiB
 floor plus the 1.5 MiB native reserve, and every MIDlet failed with "Not enough memory to start
-Java". Proposed (D68, not yet approved by the owner): on the SGOLD phones (`FW89_SGOLD_FULL`) the reserve is 1 MiB and the floor 1.5 MiB, tried
-after 2 MiB; the S66 RAM boot gets a 2 MiB heap. The stock S66's VM, the same phoneME family,
-has a 1500 KiB heap: its `HeapCapacity` variable (0xA8725668 in the S66 firmware, named in the
-VM's option table) holds 0x177000 after boot, read in the emulator. A flash image keeps its code
-in NOR and has more free.
+Java". On the SGOLD phones (`FW89_SGOLD_FULL`) the native reserve is 1 MiB and the floor 1.5 MiB,
+tried after 2 MiB (D68: proposed, then the owner's decision once measured, below). The stock
+S66's VM, the same phoneME family, has a 1500 KiB heap: its `HeapCapacity` variable (0xA8725668
+in the S66 firmware, named in the VM's option table) holds 0x177000 after boot, read in the
+emulator.
+
+Every build logs the choice when a MIDlet starts, `javad: MIDlet heap N bytes, native free F
+largest L`, and at its end `javad: native free low N`, the least native memory free seen during
+the run: sampled every 250 ms and whenever javad holds a large buffer of the run's (a PNG's or a
+jar entry's inflate buffer, a JPEG decoder, a MIDI copy), which the samples alone miss.
+
+**Measured (2026-12-17, S66 emulator, the Cingular control's copy with three corpus games added
+to its FFS, the branch with the S66's ARM synth merged).** Each game played about a minute
+with keys, its commands' menu opened once:
+
+| | heap chosen | native free after the VM starts | lowest native free, peak use |
+|---|---:|---:|---|
+| RAM boot | 2 MiB | 1,010,456-1,017,624 | |
+| flash image | 3 MiB | 1,184,528-1,187,368 | |
+| Rayman Raving Rabbits (corpus), RAM / flash | | | 833,776 / 1,004,608: 180 KB |
+| PhotoEditor (stock), RAM | | | 890,064: 125 KB |
+| Age of Empires 3 (corpus), RAM / flash | | | 899,664 / 1,070,504: 117 KB |
+| Worms (stock), RAM | | | 951,856: 58 KB |
+| OceanBattle (stock), RAM | | | 965,320: 50 KB |
+| Siemens 3D Rally (stock), RAM | | | 1,010,856: 3 KB |
+| test/java's midi.jar, Fit-scaled 96x65 canvas, RAM / flash | | | 1,002,552 / 1,167,240: 20 KB |
+
+The peak is the PNG decode's buffer (a 132x176 RGBA image is about 93 KB). 180 KB is 18 % of
+the reserve, far from the 75 % at which the heap was to be capped at the stock's 1500 KiB: the
+sizing stays. Not measured: the card (the emulated S66 has no card controller); sound, since
+Java's MIDI goes to audiod's DSP synth, which the S66 lacks (`javad: MIDI refused (-138)`,
+`-ENOTSUP`; the S66 branch's ARM synth plays MIDI files in the media player only; its state is
+2.2 KB and a game's tune tens of KB, which would not change the outcome); the other SGOLD
+phones (the same code and 8 MiB; not set up in the emulator here).
+
+**Out of native memory during a game (EL71 debug, `fw89 heap leave KIB` holds native memory
+until about KIB are free):** with 26 KB free Rayman went on for a minute of keys and the commands'
+menu; with 34 KB free the MIDI MIDlet's first play was refused (`javad: MIDI refused (-12)`,
+silent) and every later step ran, the MIDlet ending normally; a PNG the native decoder can't
+take is decoded in Java instead (`fw89.midp.Png`). With telephony on, the same exhaustion stopped
+the phone in the GPRS stack (an allocation of osmocom's `gprs_llc_prim_alloc` not checked, on
+fw89_main), outside Java: the reserve is what keeps the other services' memory.
 
 ### MIDlet heap after video playback
 
 A RAM boot shares memory with the firmware. Video may leave enough free bytes in
 total but split the largest hole. Use `fw89 free` for an estimate before launch.
-The debug log reports the chosen capacity after the VM starts.
+The log reports the chosen capacity after the VM starts.
 
 The final check runs on the VM thread, after its 320 KiB native stack and the
 MIDlet frame have been allocated. Try whole MiB from 6 down through 3. Only if

@@ -1811,9 +1811,12 @@ littlefs:*
 **Owner amendment, 2026-12-13.** For fragmented memory after video, try a 2 MiB MIDlet
 heap only if all capacities from 6 through 3 MiB fail. Keep the 1.5 MiB native reserve.
 This changes the launch minimum only. See [Java heap sizing](java.md#midlet-heap-after-video-playback).
-*Proposed 2026-12-17, not yet approved by the owner (task: Java must start on the S66, 8 MiB):*
-on the SGOLD phones the native reserve is 1 MiB and 1.5 MiB (the stock S66's 1500 KiB) is tried
-after 2 MiB; the S66 RAM boot, 3.1 MiB free, gets 2 MiB
+*Owner, 2026-12-17 (proposed for Java on the S66, 8 MiB; accepted on condition of a
+measurement):* on the SGOLD phones the native reserve is 1 MiB and 1.5 MiB (the stock S66's
+1500 KiB) is tried after 2 MiB; the S66 RAM boot, 3.1 MiB free, gets 2 MiB, the flash image
+3 MiB. The condition: cap the heap at the stock's 1500 KiB if a heavy MIDlet's peak native use
+came within 25 % of the reserve. Measured: at most 180 KB (Rayman Raving Rabbits; 1.0 MB free
+after the VM starts on the RAM boot, 1.18 MB on the flash image), so the sizing stays
 ([java.md](java.md#midlet-heap-on-the-s66)).
 *Owner, 2026-12-17: Java's folders.* Games go into `Java/<Game name>/` (the `.jar` and `.jad`),
 on the phone (`/data/Java`) and on the card (`/card/Java`); FW89 makes only `Java`, never the
