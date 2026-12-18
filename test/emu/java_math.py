@@ -116,6 +116,8 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     data = work / 'data'
     (data / 'Java').mkdir(parents=True)
+    # The folder of the nojit switch; javad makes it only for a MIDlet's record stores.
+    (data / 'fw89var' / 'java').mkdir(parents=True)
     for f in ('math.jar', 'math.jad'):
         shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
     flash_bin = work / 'flash.bin'
