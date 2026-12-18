@@ -136,26 +136,47 @@ def check(result):
     if not result['model'] or len(result['tables']) != 1:
         return [f'{result["file"]}: {len(result["tables"])} partition tables, model '
                 f'{result["model"]}']
-    sys.path.insert(0, str(ROOT / 'tools'))
-    from boardgen import boardgen
-    board = boardgen.sgold_board_of_model(result['model'])
+    board = _boardgen().sgold_board_of_model(result['model'])
     smap = result_map(result)
     if collides(smap):
         return []  # tools/sgold/full.py refuses to install over it (doc/hw/sgold-ffs.md)
     if board is None:
         return [f'{result["model"]}: no SGOLD board, map {smap}']
+    name = map_name(board, smap)
+    if name is None:
+        want = {n: [tuple(r) for r in v] for n, v in smap.items() if n in VOLUMES + KEPT}
+        return [f'{result["model"]}: board {board} does not accept its stock\'s map {want}']
+    a, b = crashlog(name)
+    hits = [e['name'] for e in result['tables'][0]['entries']
+            for s, t in e['runs'] if int(s, 16) < b and a < int(t, 16)]
+    if hits:
+        return [f'{result["model"]}: map {name}\'s crash log {a:X}-{b:X} is in {hits}']
+    return []
+
+
+def _boardgen():
+    """tools/boardgen/boardgen.py, also when a caller (tools/fw89.py) imported it as 'boardgen'."""
+    module = sys.modules.get('boardgen')
+    if module is not None and hasattr(module, 'R65_MAPS'):
+        return module
+    sys.path.insert(0, str(ROOT / 'tools'))
+    from boardgen import boardgen
+    return boardgen
+
+
+def map_name(board, smap):
+    """The name of the board's map that matches the stock's volumes and kept regions, or None."""
+    boardgen = _boardgen()
     want = {n: [tuple(r) for r in v] for n, v in smap.items() if n in VOLUMES + KEPT}
     names = [m for m in boardgen.R65_MAPS[board]
              if {n: [tuple(r) for r in boardgen.SGOLD_MAPS[m][n]] for n in boardgen.SGOLD_MAPS[m]}
              == want]
-    if not names:
-        return [f'{result["model"]}: board {board} does not accept its stock\'s map {want}']
-    a, b = CRASHLOG.get(names[0], CRASHLOG_B)
-    hits = [e['name'] for e in result['tables'][0]['entries']
-            for s, t in e['runs'] if int(s, 16) < b and a < int(t, 16)]
-    if hits:
-        return [f'{result["model"]}: map {names[0]}\'s crash log {a:X}-{b:X} is in {hits}']
-    return []
+    return names[0] if names else None
+
+
+def crashlog(name):
+    """The (start, end) of the crash log sector FW89 arms on a map (D117)."""
+    return CRASHLOG.get(name, CRASHLOG_B)
 
 
 def main():
