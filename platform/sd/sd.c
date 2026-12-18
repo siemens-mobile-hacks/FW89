@@ -104,6 +104,21 @@ static int select_card(void) {
 	return 0;
 }
 
+/* A card in sector mode: its capacity from EXT_CSD (CMD8, one 512-byte block), which exists from
+ * MMC 4.2 on. */
+static int mmc_sector_blocks(void) {
+	if (info.csd.spec_vers < 4)
+		return -EMEDIUMTYPE;
+	uint32_t r1 = 0;
+	int ret = hal_mmci_read(8, 0, bounce, 1, &r1);
+	if (ret == 0 && (r1 & R1_ERRORS))
+		ret = -EIO;
+	if (ret < 0)
+		return ret;
+	info.csd.blocks = mmc_ext_csd_blocks(bounce);
+	return info.csd.blocks ? 0 : -EMEDIUMTYPE;
+}
+
 /*
  * MMC, RS-MMC and MMCmobile (doc/hw/mmci.md facts 21-27): the stock's CMD0, CMD1 inquiry, CMD1
  * with the 2.8-3.0 V window until ready, CMD2, CMD3 with RCA 1, CMD9, CMD7. FW89 adds the
@@ -153,17 +168,7 @@ static int identify_mmc(void) {
 
 	if (!info.high_capacity)
 		return hal_mmci_cmd(16, SD_BLOCK, HAL_MMCI_RESP_SHORT, r);
-	/* Sector mode exists from MMC 4.2 on, which has EXT_CSD (CMD8, one 512-byte block). */
-	if (info.csd.spec_vers < 4)
-		return -EMEDIUMTYPE;
-	uint32_t r1 = 0;
-	ret = hal_mmci_read(8, 0, bounce, 1, &r1);
-	if (ret == 0 && (r1 & R1_ERRORS))
-		ret = -EIO;
-	if (ret < 0)
-		return ret;
-	info.csd.blocks = mmc_ext_csd_blocks(bounce);
-	return info.csd.blocks ? 0 : -EMEDIUMTYPE;
+	return mmc_sector_blocks();
 }
 
 static int r1_in(unsigned int index, uint32_t arg, unsigned int state) {
@@ -178,32 +183,36 @@ static int r1_in(unsigned int index, uint32_t arg, unsigned int state) {
 /*
  * A slot that takes MMC only, in the stock's order (doc/hw/sgold-s66-card.md fact 32): CMD0
  * twice, CMD1 with 2.7-3.6 V until ready, CMD2, CMD3 with RCA 1, CMD9 and the CSD's clock, CMD13
- * in standby, CMD7, CMD16. No CMD8 and no CMD55: an MMC card doesn't answer them. Byte addressing
- * only, like the stock. FW89 pauses between the CMD1 tries.
+ * in standby, CMD7, CMD16. No CMD8 and no CMD55: an MMC card doesn't answer them. Not in the
+ * stock: FW89 pauses between the CMD1 tries (D109), and a card that
+ * reports sector mode in its OCR gets the sector-mode bit in the following CMD1s and block
+ * addressing, its capacity from EXT_CSD. -ENODEV: CMD1 was never answered.
  */
 static int identify_stock_mmc(void) {
 	uint32_t r[4], raw[4];
+	uint32_t arg = S66_OCR;
 	unsigned int tries = 0;
 	int ret;
 
 	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
 	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
 	for (;;) {
-		ret = hal_mmci_cmd(1, S66_OCR, HAL_MMCI_RESP_SHORT_NOCRC, r);
+		ret = hal_mmci_cmd(1, arg, HAL_MMCI_RESP_SHORT_NOCRC, r);
 		if (ret == -ETIMEDOUT && tries == 0)
 			return -ENODEV;
 		if (ret < 0)
 			return ret;
 		if (r[0] & OCR_BUSY)
 			break;
+		if ((r[0] & OCR_ACCESS) == OCR_HCS)
+			arg = S66_OCR | OCR_HCS;
 		if (++tries >= S66_CMD1_MAX)
 			return -ETIMEDOUT;
 		hal_msleep(S66_CMD1_MS);
 	}
-	if ((r[0] & OCR_ACCESS) == OCR_HCS)
-		return -EMEDIUMTYPE;
 	info.mmc = true;
 	info.ocr = r[0];
+	info.high_capacity = (info.ocr & OCR_ACCESS) == OCR_HCS;
 
 	if ((ret = hal_mmci_cmd(2, 0, HAL_MMCI_RESP_LONG, raw)) < 0)
 		return ret;
@@ -221,17 +230,16 @@ static int identify_stock_mmc(void) {
 		return ret;
 	if ((ret = r1_in(7, MMC_RCA << 16, STATE_STBY)) < 0)
 		return ret;
-	return r1_in(16, SD_BLOCK, STATE_TRAN);
+	if ((ret = r1_in(16, SD_BLOCK, STATE_TRAN)) < 0)
+		return ret;
+	return info.high_capacity ? mmc_sector_blocks() : 0;
 }
 
-static int identify(void) {
+/* SD first; a card that answers neither CMD8 nor CMD55 is tried as MMC if with_mmc. */
+static int identify_sd(bool with_mmc) {
 	uint32_t r[4], raw[4];
 	int ret;
 
-	memset(&info, 0, sizeof(info));
-	hal_mmci_set_clock(ID_HZ);
-	if (fw89_board()->card_mmc_only)
-		return identify_stock_mmc();
 	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
 
 	ret = hal_mmci_cmd(8, CMD8_ARG, HAL_MMCI_RESP_SHORT, r);
@@ -248,7 +256,7 @@ static int identify(void) {
 		ret = app_cmd(41, OCR_WINDOW | (info.v2 ? OCR_HCS : 0), HAL_MMCI_RESP_SHORT_NOCRC, r);
 		/* An MMC card doesn't know CMD55 (nor CMD8); the stock takes that as "MMC" too. */
 		if (ret == -ETIMEDOUT && !info.v2)
-			return identify_mmc();
+			return with_mmc ? identify_mmc() : -ENODEV;
 		if (ret < 0)
 			return ret == -ETIMEDOUT ? -ENODEV : ret;
 		if (r[0] & OCR_BUSY)
@@ -279,6 +287,24 @@ static int identify(void) {
 	if (!info.high_capacity && (ret = hal_mmci_cmd(16, SD_BLOCK, HAL_MMCI_RESP_SHORT, r)) < 0)
 		return ret;
 	return 0;
+}
+
+/*
+ * An MMC-only slot (the S66 and S65) runs the stock's MMC sequence; only when CMD1 is never
+ * answered, an SD card (in an adapter) is tried. The SD fallback isn't in the stock
+ * (doc/hw/sgold-s66-card.md, FW89 driver).
+ */
+static int identify(void) {
+	memset(&info, 0, sizeof(info));
+	hal_mmci_set_clock(ID_HZ);
+	if (!fw89_board()->card_mmc_only)
+		return identify_sd(true);
+	int ret = identify_stock_mmc();
+	if (ret != -ENODEV)
+		return ret;
+	hal_log(HAL_LOG_INFO, "sd: no answer to CMD1, trying SD");
+	memset(&info, 0, sizeof(info));
+	return identify_sd(false);
 }
 
 static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned int n);

@@ -122,10 +122,12 @@ static struct {
 	unsigned int armed;    /* command launches preceded by 600C=70 and 600A bits 70 */
 } br;
 
-/* The card: an RS-MMC in byte mode. */
+/* The card: an RS-MMC in byte mode unless kind says otherwise. */
 enum { IDLE, READY, IDENT, STBY, TRAN, DATA, RCV };
+enum kind { MMC, MMC_SECTOR, SDSC, SDHC };
 static struct {
-	bool present;
+	enum kind kind;
+	bool present, app, ext_csd;
 	unsigned int state, busy, multi_lba, write_left;
 	uint32_t rca;
 	struct {
@@ -186,28 +188,105 @@ static uint32_t r1(unsigned int state) {
 }
 
 /* A command's response: false for none. */
+static bool is_sd(void) {
+	return card.kind == SDSC || card.kind == SDHC;
+}
+
+static bool sector(void) {
+	return card.kind == MMC_SECTOR || card.kind == SDHC;
+}
+
+/* The SD commands, and an SD card's answers where they differ from an MMC's. */
+static int sd_command(unsigned int index, uint32_t arg) {
+	uint8_t r[16] = {0};
+	bool app = card.app;
+
+	card.app = false;
+	if (app && index == 41) {
+		if (card.state != IDLE && card.state != READY)
+			return 0;
+		uint32_t ccs = card.kind == SDHC && (arg & (1u << 30)) ? 1u << 30 : 0;
+		if (card.busy) {
+			card.busy--;
+			short_response(0x3F, 0x00FF8000u);
+		} else {
+			card.state = READY;
+			short_response(0x3F, 0x80FF8000u | ccs);
+		}
+		return 1;
+	}
+	switch (index) {
+		case 1:
+			return 0; /* an SD card doesn't know CMD1 */
+		case 8:
+			if (card.state != IDLE)
+				return 0;
+			short_response(8, arg & 0xFFF);
+			return 1;
+		case 55:
+			card.app = true;
+			short_response(55, r1(card.state) | 1u << 5);
+			return 1;
+		case 3:
+			if (card.state != IDENT)
+				return 0;
+			card.rca = 0x1234;
+			short_response(3, 0x1234u << 16 | 0x0500u);
+			card.state = STBY;
+			return 1;
+		case 9:
+			if (card.state != STBY || arg >> 16 != card.rca)
+				return 0;
+			if (card.kind == SDHC) {
+				set_bits128(r, 126, 2, 1);
+				set_bits128(r, 48, 22, BLOCKS / 1024u - 1u);
+			} else {
+				set_bits128(r, 62, 12, BLOCKS / 512u - 1u);
+				set_bits128(r, 47, 3, 7);
+			}
+			set_bits128(r, 96, 8, 0x32);
+			set_bits128(r, 84, 12, 0x5B5);
+			set_bits128(r, 80, 4, 9);
+			set_bits128(r, 0, 1, 1);
+			put_response(r, 16);
+			return 1;
+		default:
+			return -1; /* as an MMC */
+	}
+}
+
 static bool card_command(unsigned int index, uint32_t arg) {
 	uint8_t r[16] = {0};
 
 	if (!card.present || br.dead)
 		return false;
+	if (is_sd()) {
+		int done = sd_command(index, arg);
+		if (done >= 0)
+			return done;
+	}
 	switch (index) {
 		case 0:
 			card.state = IDLE;
 			card.busy = 4;
+			card.app = false;
 			return true;
 		case 1:
 			if (card.state != IDLE && card.state != READY)
 				return false;
 			card.cmd1_count++;
+			uint32_t access = card.kind == MMC_SECTOR ? 1u << 30 : 0;
 			if (arg && card.busy) {
 				card.busy--;
-				short_response(0x3F, 0x00FF8000u);
+				short_response(0x3F, 0x00FF8000u | access);
 			} else if (arg) {
+				/* A sector-mode card is ready only for a host that sets the sector-mode bit. */
+				if (access && !(arg & (1u << 30)))
+					return false;
 				card.state = READY;
-				short_response(0x3F, 0x80FF8000u);
+				short_response(0x3F, 0x80FF8000u | access);
 			} else {
-				short_response(0x3F, 0x00FF8000u);
+				short_response(0x3F, 0x00FF8000u | access);
 			}
 			return true;
 		case 2:
@@ -229,7 +308,7 @@ static bool card_command(unsigned int index, uint32_t arg) {
 			if (card.state != STBY || arg >> 16 != card.rca)
 				return false;
 			set_bits128(r, 126, 2, 2);
-			set_bits128(r, 122, 4, 3);
+			set_bits128(r, 122, 4, card.kind == MMC_SECTOR ? 4 : 3);
 			set_bits128(r, 96, 8, 0x2A);
 			set_bits128(r, 84, 12, 0x5B5);
 			set_bits128(r, 80, 4, 9);
@@ -255,6 +334,12 @@ static bool card_command(unsigned int index, uint32_t arg) {
 				return false;
 			short_response(13, r1(card.state));
 			return true;
+		case 8: /* MMC SEND_EXT_CSD */
+			if (card.state != TRAN)
+				return false;
+			short_response(8, r1(TRAN));
+			card.ext_csd = true;
+			return true;
 		case 16:
 			if (card.state != TRAN)
 				return false;
@@ -264,10 +349,11 @@ static bool card_command(unsigned int index, uint32_t arg) {
 		case 18:
 		case 24:
 		case 25:
-			if (card.state != TRAN || arg % 512u || arg / 512u >= BLOCKS)
+			if (card.state != TRAN || (!sector() && arg % 512u) ||
+			        (sector() ? arg : arg / 512u) >= BLOCKS)
 				return false;
 			short_response((uint8_t)index, r1(TRAN));
-			card.multi_lba = arg / 512u;
+			card.multi_lba = sector() ? arg : arg / 512u;
 			card.state = index == 18 ? DATA : index >= 24 ? RCV : TRAN;
 			card.write_left = index == 24 ? 1 : BLOCKS;
 			return true;
@@ -320,7 +406,8 @@ static void start(uint16_t v) {
 	br.reg[0x600C] = 0;
 	for (unsigned int i = 0; i < 4; i++)
 		arg = arg << 8 | (br.reg[S1D_ARG + 2 * i] & 0xFF);
-	bool data = index == 17 || index == 18 || index == 24 || index == 25;
+	bool data = index == 17 || index == 18 || index == 24 || index == 25 ||
+	            (index == 8 && v == 0x68);
 	if (v != s1d_start_code(index) && !(index == 8 && v == 0x68))
 		card.bad_frames++;
 	if ((br.reg[S1D_MODE] & 6) != s1d_mode_bits(index))
@@ -334,8 +421,19 @@ static void start(uint16_t v) {
 	}
 	br.reg[0x6008] |= v & 0x30;
 	br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x20;
-	if (index == 17 || index == 18)
+	if (card.ext_csd) {
+		card.ext_csd = false;
+		memset(br.fifo, 0, 512);
+		br.fifo[212] = (uint8_t)BLOCKS;
+		br.fifo[213] = (uint8_t)(BLOCKS >> 8);
+		br.fifo[214] = (uint8_t)(BLOCKS >> 16);
+		br.fifo[215] = (uint8_t)(BLOCKS >> 24);
+		br.fifo_pos = 0;
+		br.fifo_len = 512;
+		br.reg[S1D_STATUS] = 0x30;
+	} else if (index == 17 || index == 18) {
 		next_block();
+	}
 	br.fifo_len = index == 24 || index == 25 ? 0 : br.fifo_len;
 }
 
@@ -663,6 +761,55 @@ static void test_owner_log(void) {
 	fw89_board_set(s66);
 }
 
+/* One kind of card, on the owner's phone's controller or the plain fake: identified, sized, and
+ * blocks 9 and 300-302 read back (block addressing for the sector kinds). */
+static void probe_kind(enum kind kind, bool hw, const char *type, bool sd_path) {
+	struct sd_info info;
+	uint8_t *buf = malloc(3 * 512);
+	uint8_t want[512];
+
+	card.kind = kind;
+	card.present = true;
+	card.state = IDLE;
+	card.app = false;
+	br.hw_status = hw;
+	memset(br.sent, 0, sizeof(br.sent));
+	CHECK_INT(sd_probe(), 0);
+	sd_get_info(&info);
+	CHECK(info.present);
+	CHECK(strcmp(sd_type_name(&info), type) == 0);
+	CHECK_INT(info.csd.blocks, BLOCKS);
+	/* The stock's MMC sequence always comes first; SD only after CMD1 went unanswered. */
+	CHECK_INT(br.sent[0], sd_path ? 3 : 2);
+	CHECK(br.sent[1] >= 1);
+	CHECK_INT(br.sent[41] > 0, sd_path);
+	CHECK_INT(br.sent[2], 1);
+	CHECK_INT(card.bad_frames, 0);
+	CHECK_INT(sd_read(9, buf, 1), 0);
+	pattern(9, want);
+	CHECK(memcmp(buf, want, 512) == 0);
+	CHECK_INT(sd_read(300, buf, 3), 0);
+	for (unsigned int b = 0; b < 3; b++) {
+		pattern(300 + b, want);
+		CHECK(memcmp(buf + 512 * b, want, 512) == 0);
+	}
+	CHECK_INT(br.outside, 0);
+	br.hw_status = false;
+	card.kind = MMC;
+	free(buf);
+}
+
+/* The owner's decisions of 2026-12-17: an SD card in an adapter (no CMD1 answer), a sector-mode
+ * MMC and an SDHC card, each on both controller models. */
+static void test_card_kinds(void) {
+	for (int hw = 0; hw < 2; hw++) {
+		probe_kind(SDSC, hw, "sdsc", true);
+		probe_kind(SDHC, hw, "sdhc", true);
+		probe_kind(MMC_SECTOR, hw, "mmchc", false);
+		probe_kind(MMC, hw, "mmc", false);
+	}
+}
+
 int main(void) {
 	static struct fw89_board s66;
 
@@ -681,6 +828,7 @@ int main(void) {
 	quiet = true;
 	test_write();
 	test_owner_log();
+	test_card_kinds();
 	test_remove();
 	test_dead_card();
 	return check_result("sd_s66");

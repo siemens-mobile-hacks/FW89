@@ -285,13 +285,18 @@ and storaged mounts /card. Differences from the stock:
   1 ms hand the bridge back to the display between polls. Every wait is
   bounded: 2.3 s for a reset, 1 s otherwise.
 * The board is MMC-only (`card_mmc_only` from boardgen), so platform/sd
-  identifies as the stock does (fact 32): CMD0 twice, CMD1 with 00FF8000
-  until ready, at most 50 tries, CMD2, CMD3 with RCA 1 (state 2), CMD9 and
-  the CSD's clock, CMD13 (state 3), CMD7 (state 3), CMD16 with 200
-  (state 4). It sends no CMD8 or CMD55. FW89 sleeps 10 ms between CMD1
-  tries where the stock goes on at once, so the card gets at least 0.5 s.
-  A card in sector mode is refused, as the stock knows byte addressing
-  only. Identification runs at the stock's 390 kHz (field E); data runs at
+  identifies as the stock does first (fact 32): CMD0 twice, CMD1 with
+  00FF8000 until ready, at most 50 tries, CMD2, CMD3 with RCA 1 (state 2),
+  CMD9 and the CSD's clock, CMD13 (state 3), CMD7 (state 3), CMD16 with
+  200 (state 4) ([D109](../decisions.md)). Not in the stock:
+  * 10 ms between CMD1 tries where the stock goes on at once, so the card
+    gets at least 0.5 s;
+  * an MMC whose OCR reports sector mode (bits 30–29 = 10) gets bit 30 in
+    the following CMD1s, block addressing, and its capacity from EXT_CSD
+    (CMD8 as a one-block read, start code 68);
+  * when CMD1 is never answered, SD identification follows: CMD0, CMD8,
+    CMD55/ACMD41 (an SD card in an adapter), with SDHC found by CCS.
+  Identification runs at the stock's 390 kHz (field E); data runs at
   platform/sd's 12 MHz MMC limit, which is field 3 like the stock's 20 MHz.
 * A response error (6106 bits 0–3) is reported as -ETIMEDOUT (fact 24).
   A response counts as missing when 6008 has no response event (bit 5)
