@@ -7,6 +7,8 @@ import hashlib
 import importlib.util
 import os
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location('stock_bootsvc', ROOT / 'tools/re/stock_bootsvc.py')
 stock_bootsvc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stock_bootsvc)
+sys.path.insert(0, str(ROOT / 'tools/re'))
+from stock_identity import Verdict  # noqa: E402
 
 KEY = bytes(range(0x10, 0x20))
 
@@ -63,7 +67,8 @@ class StockBootsvcTest(unittest.TestCase):
         self.assertEqual(r['stock_header'], {'valid': True, 'hook': 'A0838030'})
         self.assertEqual(r['key'], {'eelite': 'A0FE0000', 'eelite_size': 0x20000, 'block': 52,
                                     'key': 'A0FE0100', 'contiguous': True, 'md5_matches': True})
-        self.assertEqual(stock_bootsvc.check(r), [])
+        self.assertEqual(stock_bootsvc.check(r), (Verdict(
+            ['header A0080100', 'eelite A0FE0000', 'key block 52'], [], []), True))
 
     def test_key_not_printed(self):
         r = self.scan(flash())
@@ -72,32 +77,73 @@ class StockBootsvcTest(unittest.TestCase):
 
     def test_wrong_header(self):
         r = self.scan(flash(header=0xA008FE00))
-        self.assertEqual(stock_bootsvc.check(r), ["S66: the bootcore reads its hook header at "
-                                                  "['A008FE00'], FW89 puts it at ['A0080100']"])
+        self.assertEqual(stock_bootsvc.check(r)[0].problems, [
+            "S66: the bootcore reads its hook header at ['A008FE00'], FW89 puts it at "
+            "['A0080100']"])
 
     def test_eelite_elsewhere(self):
         r = self.scan(flash(eelite=0x40000))
-        self.assertIn('EELITE at A0040000', stock_bootsvc.check(r)[0])
+        self.assertIn('EELITE at A0040000', stock_bootsvc.check(r)[0].problems[0])
+
+    def test_blank_key_still_checks_eelite(self):
+        """The EL71 and E71 stocks keep blocks 52 and 320 blank: the placement is still compared."""
+        r = self.scan(flash(key=b'\xff' * 16))
+        self.assertIsNone(r['key'])
+        self.assertEqual(r['eelite'], [{'address': 'A0FE0000', 'size': 0x20000}])
+        self.assertEqual(stock_bootsvc.check(r), (Verdict(
+            ['header A0080100', 'eelite A0FE0000'], ['key: blocks 52 and 320 blank or absent'],
+            []), True))
+        r = self.scan(flash(key=b'\xff' * 16, eelite=0x40000))
+        self.assertIn('EELITE at A0040000 (0x20000)', stock_bootsvc.check(r)[0].problems[0])
 
     def test_not_served_by_the_stock(self):
-        self.assertEqual(stock_bootsvc.check(self.scan(flash(stock_header=False))), [])
+        verdict, required = stock_bootsvc.check(self.scan(flash(stock_header=False)))
+        self.assertEqual((verdict.problems, required), ([], False))
         r = self.scan(flash(key=bytes(16)))
         self.assertFalse(r['key']['md5_matches'])
-        self.assertEqual(stock_bootsvc.check(r), [])
+        verdict, required = stock_bootsvc.check(r)
+        self.assertEqual((verdict.checked, verdict.problems, required),
+                         (['header A0080100', 'eelite A0FE0000'], [], True))
+        self.assertIn('another phone', verdict.unchecked[0])
 
     def test_header_elsewhere(self):
         want = {'headers': (0xA008FE00,), 'eelite': stock_bootsvc.FW89_HOOK['sgold']['eelite']}
         with patch.dict(stock_bootsvc.FW89_HOOK, {'sgold': want}):
-            self.assertIn('FW89 puts it at', stock_bootsvc.check(self.scan(flash()))[0])
+            self.assertIn('FW89 puts it at',
+                          stock_bootsvc.check(self.scan(flash()))[0].problems[0])
+
+    def test_inline_offset_before_the_partition(self):
+        """T15: an NSG inline block whose data would start before the partition is no block."""
+        p = bytearray(b'\xff' * 0x40000)
+        struct.pack_into('<IHxxH', p, 0x20, 0xAAAAAA80, 52, 16)
+        self.assertIsNone(stock_bootsvc.find_block(bytes(p), True, 52))
+        struct.pack_into('<IHxxH', p, 0x200, 0xAAAAAA80, 52, 16)
+        self.assertEqual(stock_bootsvc.find_block(bytes(p), True, 52)[:2], (0x1D0, 16))
+
+    def test_eelite_dump_inline_offset_before_the_partition(self):
+        """T15 in eelite_dump.py: the same entry reads as absent, not from the partition's end."""
+        data = bytearray(b'\xff' * 0x40000)
+        data[0x3FFE0:0x3FFF0] = b'EELITE\0\0' + struct.pack('<HHI', 0xFFFF, 0, 0xFFFFFFF0)
+        struct.pack_into('<IHxBH', data, 0x20, 0xAAAAAA80, 52, 6, 16)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'flash.bin'
+            path.write_bytes(data)
+            out = subprocess.run([sys.executable, ROOT / 'tools/re/eelite_dump.py', path, '0',
+                                  '0x40000', 'lite', '52'], capture_output=True, text=True,
+                                 check=True).stdout
+        self.assertEqual(out, 'block 52: absent\n')
 
     @unittest.skipUnless(os.environ.get('FW89_STOCK_DUMPS'), 'FW89_STOCK_DUMPS not set')
     def test_owner_dumps(self):
         problems, seen = [], set()
         for path in sorted(Path(os.environ['FW89_STOCK_DUMPS']).glob('*.bin')):
             r = stock_bootsvc.scan(path)
-            if r['family']:
+            verdict, required = stock_bootsvc.check(r)
+            if required:
                 seen.add(r['model'])
-                problems += stock_bootsvc.check(r)
+                problems += verdict.problems
+                if not any(c.startswith('eelite') for c in verdict.checked):
+                    problems.append(f'{path.name}: EELITE placement not compared')
         self.assertEqual(problems, [])
         self.assertTrue(seen, 'no SGOLD dump in FW89_STOCK_DUMPS')
 

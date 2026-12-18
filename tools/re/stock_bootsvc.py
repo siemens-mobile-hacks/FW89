@@ -12,8 +12,10 @@ bootcore, and the hook returns the boot key, whose MD5 the bootcore compares wit
 finds the header address in the bootcore's own code (the literal passed to its "LS" check), the
 stock's header there, the bootcore's version and HASH offset, and the EELITE block 52 (else 320)
 whose MD5 is the HASH. --check fails when FW89's image would put its header elsewhere or its hook
-would look for EELITE where the stock doesn't keep it. Offsets only: the key and the HASH are the
-phone's and are never printed.
+would look for EELITE where the stock doesn't keep it; it prints which of the header, the EELITE
+placement and the key it compared (CHECKED) and which it could not (UNCHECKED). Without a usable
+key the EELITE placement is still compared, from the partition's own header. Offsets only: the key
+and the HASH are the phone's and are never printed.
 """
 import argparse
 import hashlib
@@ -21,6 +23,9 @@ import json
 import struct
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from stock_identity import Verdict, report  # noqa: E402
 
 BASE = 0xA0000000
 BOOTCORE_SIZE = 0x40000
@@ -186,7 +191,11 @@ def find_block(p, nsg, bid):
             off = at - reserved
             if off & 15:
                 off += 32 - (off & 31)
+            if off < 0 or strided(off, max(stored, KEY_SIZE) - 1) >= len(p):
+                continue
             found = (off, stored, strided(off, KEY_SIZE - 1) == off + KEY_SIZE - 1)
+    if found and (found[0] < 0 or found[0] + found[1] > len(p)):
+        return None
     return found
 
 
@@ -224,36 +233,55 @@ def scan(path):
               'ls_check': [f'{c:08X}' for c in checks], 'callers': [c['caller'] for c in callers],
               'header': [f'{h:08X}' for h in headers],
               'stock_header': stock_header(d, headers[0]) if len(headers) == 1 else None,
+              'eelite': [{'address': f'{BASE + start:08X}', 'size': size}
+                         for start, size, _ in partitions(d)],
               'key': boot_key(d, hash_)}
     return result
 
 
 def check(result):
-    """Problems for FW89's hook where the stock's own hook serves this bootcore, [] otherwise.
+    """(verdict, whether FW89's hook must serve this dump) for FW89's hook where the stock's own
+    hook serves this bootcore.
 
-    A dump whose stock has no valid header, or whose block 52 doesn't match its HASH (EEPROM from
-    another phone), isn't served by the stock either: reported by scan(), not counted here.
+    A dump whose stock has no valid header isn't served by the stock either, and a key whose MD5
+    doesn't match the HASH is another phone's EEPROM: both are reported, not failed.
     """
     fam = result['family']
-    if fam is None or not (result['stock_header'] or {}).get('valid'):
-        return []
-    want = FW89_HOOK[fam]
     name = result['model']
+    if fam is None:
+        return Verdict([], [f'{name}: no FW89 board'], []), False
+    if not (result['stock_header'] or {}).get('valid'):
+        return Verdict([], ['header: the stock has no valid hook header'], []), False
+    want = FW89_HOOK[fam]
+    checked, unchecked = [], []
     headers = [f'{h:08X}' for h in want['headers']]
     if len(result['header']) != 1 or result['header'][0] not in headers:
-        return [f'{name}: the bootcore reads its hook header at {result["header"]}, FW89 puts '
-                f'it at {headers}']
+        return Verdict([], [], [f'{name}: the bootcore reads its hook header at '
+                                f'{result["header"]}, FW89 puts it at {headers}']), True
+    checked.append(f'header {result["header"][0]}')
     key = result['key']
-    if key is None or not key['md5_matches']:
-        return []
+    usable = key is not None and key['md5_matches']
     regions = [(f'{a:08X}', s) for a, s in want['eelite']]
-    if (key['eelite'], key['eelite_size']) not in regions:
-        return [f'{name}: EELITE at {key["eelite"]} ({key["eelite_size"]:#x}), FW89\'s hook '
-                f'searches {regions}']
-    if not key['contiguous']:
-        return [f'{name}: block {key["block"]} is not stored contiguously, FW89\'s hook returns '
-                'it in place']
-    return []
+    found = [(key['eelite'], key['eelite_size'])] if usable else \
+        [(e['address'], e['size']) for e in result.get('eelite', [])]
+    if not found:
+        unchecked.append('eelite: no EELITE partition found')
+    elif not any(e in regions for e in found):
+        where = ', '.join(f'{a} ({s:#x})' for a, s in found)
+        return Verdict(checked, [], [f'{name}: EELITE at {where}, FW89\'s hook searches '
+                                     f'{regions}']), True
+    else:
+        checked.append('eelite ' + next(a for a, s in found if (a, s) in regions))
+    if key is None:
+        unchecked.append(f'key: blocks {" and ".join(map(str, KEY_BLOCKS))} blank or absent')
+    elif not usable:
+        unchecked.append('key: its MD5 is not the bootcore\'s HASH (another phone\'s EEPROM)')
+    elif not key['contiguous']:
+        return Verdict(checked, unchecked, [f'{name}: block {key["block"]} is not stored '
+                                            'contiguously, FW89\'s hook returns it in place']), True
+    else:
+        checked.append(f'key block {key["block"]}')
+    return Verdict(checked, unchecked, []), True
 
 
 def main():
@@ -261,15 +289,13 @@ def main():
     p.add_argument('--check', action='store_true')
     p.add_argument('files', nargs='+', type=Path)
     args = p.parse_args()
-    problems = []
+    failed = False
     for path in args.files:
         r = scan(path)
-        print(json.dumps(r))
+        print(json.dumps(r), flush=True)
         if args.check:
-            problems += check(r)
-    for line in problems:
-        print('FAIL', line, file=sys.stderr)
-    sys.exit(1 if problems else 0)
+            failed |= report(path, *check(r))
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == '__main__':
