@@ -7,6 +7,7 @@
 #include <board.h>
 #include <pmb887x.h>
 #include <hal/dif.h>
+#include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
@@ -422,6 +423,17 @@ static void probe_bridge(bool wide) {
 	        fw89_board()->bridge_wide ? "16-bit" : "8-bit", fw89_board()->panel_name);
 }
 
+void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin) {
+	GPIO_PIN(GPIO_DSPIN0) = HAL_GPIO_OUT_ALT(1);
+	hal_irqstate_t state = hal_irq_save();
+	CGU_CON2 |= CGU_CON2_CLK32K_EN;
+	hal_irq_restore(state);
+	if (con2)
+		*con2 = CGU_CON2;
+	if (pin)
+		*pin = GPIO_PIN(GPIO_DSPIN0);
+}
+
 static hal_mutex_t bridge_mutex;
 static bool bridge_mutex_ready;
 static bool bridge_up;
@@ -444,6 +456,9 @@ bool hal_sgold_display_init(void) {
 		GPIO_PIN(BRIDGE_RESET) = LOW;
 		GPIO_PIN(BRIDGE_CS) = LOW;
 		GPIO_PIN(INPUT) = 2;
+		/* The stock starts CLKI while the bridge is in reset (card doc fact 40). */
+		if (wide && fw89_board()->has_card)
+			hal_s66_bridge_clk32(NULL, NULL);
 	}
 	GPIO_PIN(CLOCK) = SERIAL;
 	GPIO_PIN(LCD_CS) = HIGH;
