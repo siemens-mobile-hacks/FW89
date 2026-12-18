@@ -74,4 +74,16 @@ if(FW89_ARM_GCC AND FW89_QEMU_ARM)
 		VERBATIM)
 	add_custom_target(video_arm_blocks ALL DEPENDS "${_blocks}")
 	add_test(NAME video.arm_blocks COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_blocks}")
+
+	set(_xvid "${CMAKE_CURRENT_BINARY_DIR}/test_xvid_idct.elf")
+	set(_sources "${FW89_ROOT}/test/arm/video/test_xvid_idct.c"
+		"${_ff}/src/libavcodec/xvididct.c" "${_ff}/src/libavcodec/arm/xvididct_armv5te.S")
+	add_custom_command(OUTPUT "${_xvid}"
+		COMMAND "${FW89_ARM_GCC}" -mcpu=arm926ej-s -marm -Os -std=gnu17 --specs=rdimon.specs
+			-Wl,-Ttext-segment=0x100000 "-I${_ff}/src" "-I${_ff}/gen-arm"
+			-DHAVE_AV_CONFIG_H -DFW89_LAVC_8BIT=1 ${_sources} -o "${_xvid}"
+		DEPENDS ${_sources} "${_ff}/gen-arm/config.h" "${_ff}/src/libavcodec/xvididct.h"
+		VERBATIM)
+	add_custom_target(video_arm_xvid_idct ALL DEPENDS "${_xvid}")
+	add_test(NAME video.arm_xvid_idct COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_xvid}")
 endif()

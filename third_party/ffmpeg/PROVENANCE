@@ -87,6 +87,9 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   coded residuals. Intra and partitioned decoding keep their own logic.
 - 0015-h263-uncoded-inter.patch: set the last coefficient index directly
   for uncoded inter blocks. Keep intra DC decoding and prediction.
+- 0016-arm-xvid-idct.patch: on ARMv5TE, the Xvid IDCT's put and add in
+  assembly (libavcodec/arm/xvididct_armv5te.S, FW89's, MIT), with results
+  identical to xvididct.c's. Its C ff_xvid_idct remains for idct().
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.

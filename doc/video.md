@@ -1854,6 +1854,20 @@ a start or seek has no time, every packet's DTS joins the calibration and every
 picture takes the offset, and any lag freezes it, as lag 2 alone did before.
 The clip shows 216 pictures (ARM 92% busy, like the MP4's 86%).
 
+**Xvid IDCT on ARMv5TE (FFmpeg patch 0016).** MPEG-4 from Xvid, or any stream with the
+`XVID` tag (most AVIs), switches FFmpeg to the Xvid IDCT so that the picture does not drift
+from the encoder's. It was C: `ff_xvid_idct`, its `idct_row` and the C clamped put and add
+took 16.7% of the samples on the Xvid AVI, against about 5% for the ARMv5TE simple IDCT on
+the same video from MP4. `arm/xvididct_armv5te.S` does the rows with SMULxy on halfword pairs
+and the columns with SMULWx, writing the pixels straight from the column pass. A
+DC row and rows 4–7 left empty are skipped. Every result is the C code's, including its
+32-bit wraparound, its 16-bit row stores and a DC row it leaves as it is
+(`test/arm/video/test_xvid_idct.c`, 600,000 blocks from the full int16 range to DC alone,
+put and add; `video.arm_xvid_idct` in the host tests). On qemu-arm, typical coded blocks take
+824 instructions instead of 1,475 for the C (FFmpeg's ARMv5TE simple IDCT: 1,107). On the
+Xvid AVI with MP3 the IDCT is 4.9% of the samples and the ARM is busy 7,330 ms instead
+of 8,504.
+
 ### Standalone decoder counts
 
 **Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
