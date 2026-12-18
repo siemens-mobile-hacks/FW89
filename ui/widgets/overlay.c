@@ -149,9 +149,7 @@ static lv_obj_t *sheet_row(lv_obj_t *rows, const struct ui_sheet *sh, unsigned i
 	unsigned idx = sh->first + i;
 	struct fw89_row r = {.kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage = -1,
 	        .label = sh->items[idx]};
-	lv_obj_t *o = ui_row_create(rows, &r, idx == sh->focus, true);
-	lv_obj_set_pos(o, 0, (int32_t)i * UI_ROW_SINGLE);
-	return o;
+	return ui_row_create_at(rows, &r, idx == sh->focus, true, 0, (int32_t)i * UI_ROW_SINGLE);
 }
 
 /* The rows and the scroll bar, in the rows' box. */

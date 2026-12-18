@@ -16,6 +16,8 @@ struct list_w {
 	int32_t *tops; /* row tops, count + 1 entries (the last is the total height) */
 	uint8_t *kinds;
 	lv_obj_t **rows; /* the row objects that exist, by row */
+	uint64_t *sums;  /* what each existing row was made from (row_sum) */
+	unsigned count;  /* the rows measured */
 	unsigned first, end; /* previous visible range for fixed-height lists */
 	unsigned focus;  /* the focused row they were made with */
 };
@@ -33,17 +35,54 @@ static void fill(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	s->list.row(s, i, r);
 }
 
+/* FNV-1a, 64 bits, over everything a row is made from (its picture's pixels too: a refresh may
+   bring a picture decoded into the same buffer). */
+static uint64_t mix(uint64_t h, const void *p, size_t n) {
+	const uint8_t *b = p;
+	for (size_t i = 0; i < n; i++)
+		h = (h ^ b[i]) * 0x100000001B3ull;
+	return h;
+}
+
+static uint64_t mix_str(uint64_t h, const char *t) {
+	if (!t)
+		return mix(h, "\xff", 1);
+	return mix(h, t, strlen(t) + 1);
+}
+
+static uint64_t row_sum(const struct fw89_row *r) {
+	uint64_t h = 0xCBF29CE484222325ull;
+	uint8_t b[] = {r->kind, r->tail, r->flags, r->on, r->level, r->max};
+	h = mix(h, b, sizeof(b));
+	h = mix(h, &r->icon, sizeof(r->icon));
+	h = mix(h, &r->usage, sizeof(r->usage));
+	h = mix_str(h, r->num);
+	h = mix_str(h, r->label);
+	h = mix_str(h, r->sub);
+	h = mix_str(h, r->value);
+	h = mix(h, &r->image, sizeof(r->image));
+	h = mix(h, &r->image_w, sizeof(r->image_w));
+	h = mix(h, &r->image_h, sizeof(r->image_h));
+	if (r->image)
+		h = mix(h, r->image, (size_t)r->image_w * r->image_h * sizeof(uint16_t));
+	return h;
+}
+
 static void measure(fw89_screen *s, struct list_w *w) {
 	unsigned n = s->list.count;
 	lv_free(w->tops);
 	lv_free(w->kinds);
 	lv_free(w->rows);
+	lv_free(w->sums);
 	w->tops = lv_malloc(sizeof(int32_t) * (n + 1));
 	w->kinds = lv_malloc(n ? n : 1);
 	w->rows = lv_malloc_zeroed(sizeof(lv_obj_t *) * (n ? n : 1));
+	w->sums = lv_malloc(sizeof(uint64_t) * (n ? n : 1));
 	LV_ASSERT_MALLOC(w->tops);
 	LV_ASSERT_MALLOC(w->kinds);
 	LV_ASSERT_MALLOC(w->rows);
+	LV_ASSERT_MALLOC(w->sums);
+	w->count = n;
 	lv_obj_clean(w->area);
 	w->bar = w->thumb = NULL;
 	w->first = w->end = 0;
@@ -68,6 +107,24 @@ static void measure(fw89_screen *s, struct list_w *w) {
 		w->rows_parent = ui_box(w->area);
 		lv_obj_set_size(w->rows_parent, UI_SCREEN_W, view_h(s));
 	}
+}
+
+/* Whether the list still has the rows it was measured with, kind for kind: then a refresh keeps
+   the row objects whose content is the same. */
+static bool same_layout(fw89_screen *s, const struct list_w *w) {
+	if (!w->tops || w->count != s->list.count)
+		return false;
+	for (unsigned i = 0; i < w->count; i++) {
+		uint8_t kind = (uint8_t)s->list.kind;
+		if (s->list.kind < 0) {
+			struct fw89_row r;
+			fill(s, i, &r);
+			kind = r.kind;
+		}
+		if (kind != w->kinds[i])
+			return false;
+	}
+	return true;
 }
 
 static bool focusable(const struct list_w *w, unsigned i) {
@@ -181,9 +238,12 @@ static void draw(fw89_screen *s, struct list_w *w) {
 			struct fw89_row r;
 			fill(s, i, &r);
 			r.kind = w->kinds[i];
-			w->rows[i] = ui_row_create(w->rows_parent, &r, i == focus && focusable(w, i), false);
+			w->rows[i] = ui_row_create_at(w->rows_parent, &r, i == focus && focusable(w, i), false,
+			        0, w->tops[i] - sc);
+			w->sums[i] = row_sum(&r);
+		} else {
+			lv_obj_set_pos(w->rows[i], 0, w->tops[i] - sc);
 		}
-		lv_obj_set_pos(w->rows[i], 0, w->tops[i] - sc);
 	}
 	w->focus = focus;
 	if (total > vh) {
@@ -211,6 +271,7 @@ static void on_delete(lv_event_t *e) {
 	lv_free(w->tops);
 	lv_free(w->kinds);
 	lv_free(w->rows);
+	lv_free(w->sums);
 	lv_free(w);
 }
 
@@ -242,7 +303,21 @@ void ui_list_redraw(fw89_screen *s) {
 	struct list_w *w = s->widget;
 	if (!w || s->body != UI_BODY_LIST)
 		return;
-	measure(s, w);
+	if (same_layout(s, w)) {
+		for (unsigned i = 0; i < w->count; i++) {
+			if (!w->rows[i])
+				continue;
+			struct fw89_row r;
+			fill(s, i, &r);
+			r.kind = w->kinds[i];
+			if (row_sum(&r) != w->sums[i]) {
+				lv_obj_delete(w->rows[i]);
+				w->rows[i] = NULL;
+			}
+		}
+	} else {
+		measure(s, w);
+	}
 	if (s->list.focus >= s->list.count)
 		s->list.focus = s->list.count ? s->list.count - 1 : 0;
 	if (s->list.count && !focusable(w, s->list.focus)) {

@@ -419,6 +419,10 @@ void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char 
 bool ui_static_launcher(const fw89_screen *s);
 bool ui_menu_recolor(lv_obj_t *row, bool focused);
 lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet);
+/* ui_row_create() at x, y of its parent, redrawing only there (a row made and then moved would
+   also redraw its height at the parent's top). */
+lv_obj_t *ui_row_create_at(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet,
+        int32_t x, int32_t y);
 int32_t ui_row_height(int kind);
 
 void ui_list_build(fw89_screen *s);

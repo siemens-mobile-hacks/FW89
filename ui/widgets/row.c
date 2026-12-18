@@ -230,3 +230,14 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 	}
 	return row;
 }
+
+lv_obj_t *ui_row_create_at(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet,
+        int32_t x, int32_t y) {
+	lv_display_t *d = lv_obj_get_display(parent);
+	lv_display_enable_invalidation(d, false);
+	lv_obj_t *o = ui_row_create(parent, r, focused, sheet);
+	lv_obj_set_pos(o, x, y);
+	lv_display_enable_invalidation(d, true);
+	lv_obj_invalidate(o);
+	return o;
+}
