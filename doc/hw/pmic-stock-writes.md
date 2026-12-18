@@ -157,7 +157,7 @@ Both profiles use I2C_BUSCON=A0007E11 (A097B894), RTB writes A09E03F8
 and ID FC at 31. Stock writes 0C=06, 12/13/14=00 then 14=20 and 12=40.
 Use the same diagnostic light write subset as S66.
 
-### S66 and S65 user-requested switch-off
+### SGOLD user-requested switch-off
 
 On 2026-12-13 a disposable copy of the Cingular S66 in sgold-stock.md
 ran with `--device siemens-s66 --sim none --trace-io I2C,PMIC --trace-time`.
@@ -190,8 +190,22 @@ at its user level (07=0D, 12=13=28) at the key, played the same tune and wrote 0
 alone at 690.320 s, 6.4 s later, then stopped. Neither stock turns the light off or touches the watchdog's POWER
 bits first: 0E=10 at boot and 0E=14 both select WDT_TIME 3 s.
 
-FW89 sends this command only for a user-requested switch-off on the S66 or S65, after
-reading ID FC. Until 2026-12-18 its flash image read the ID with the generic
+The same on the other SGOLD stocks, emulator 2f6ddc8e, `--sim virtual`, End pressed once to
+leave the screensaver and then held 10 s: CX70v56 (0E=14 at 560.803 s), CF75v23 (547.008),
+CX65v50 (249.966), SL65v53 (250.271), C72v22 (255.823), C75v24 (251.310), C65v56 (302.171),
+CX75v25 (251.895) and the alternate M75 dump of [backlight.md](backlight.md) (251.977). In
+each 0E=14 is the last PMIC write and the emulator stops at it. Before it come the
+switch-off tune and 07=0D (on the CX75 and M75, 06=2F); none turns the light off first. Not
+traced: M65 (the clean dump stays in the bootcore), SP65 and C6V (no emulator device of
+their own), SK65 (its End is on the keyboard expander; the key did not reach the stock),
+ME75 (a near-blank idle screen; End had no effect in 15 minutes).
+`tools/re/stock_poweroff.py` repeats this run per dump; its `--check` compares the result
+with `tools/boardgen/r65_stock.py` R65_POWEROFF, the traced boards, from which the board
+descriptor's `power_off` comes.
+
+FW89 sends this command only for a user-requested switch-off on a board with `power_off`,
+after reading a type 0 D1094 ID (FC or 94). Elsewhere it stops serving the PMIC watchdog,
+which switches off within 3 s. Until 2026-12-18 its flash image read the ID with the generic
 `read_bytes()`, whose receive fails on the owner's S66 (see the
 [emulator gap](../emu-gaps/2026-12-13-s66-i2c-generic-read.md)). It also waited for IRQE
 unconditionally, which fails on an idle bus. So the request failed before reaching the
