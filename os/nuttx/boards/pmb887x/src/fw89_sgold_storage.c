@@ -34,6 +34,8 @@
 #include <hal/os.h>
 #include <nuttx/mutex.h>
 #include <platform/sgold_storage.h>
+#include <platform/flashmap.h>
+#include <time.h>
 #include <unistd.h>
 
 #define STOCK_WRITE
@@ -266,6 +268,8 @@ static struct hal_cfi_chip chip;
 /* SGOLD never repairs on mount. Enable writes only once every MTD is bound. */
 static bool mounts_ready;
 static mutex_t bus_lock = NXMUTEX_INITIALIZER;
+/* flashmap_freeze(): no erase or program after it (switch-off, restart). */
+static bool frozen;
 
 /* The top logical sector spans four 32 KiB erase blocks. */
 static bool valid_blocks(const struct stock *s) {
@@ -330,6 +334,10 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 	int ret = nxmutex_lock(&bus_lock);
 	if (ret < 0)
 		return ret;
+	if (frozen) {
+		nxmutex_unlock(&bus_lock);
+		return HAL_CFI_ERR_REFUSED;
+	}
 	if ((s == &pool) != pooled || hal_cfi_busy() ||
 	    (!mounts_ready && (!formatting || formatting != gettid()))) {
 		nxmutex_unlock(&bus_lock);
@@ -380,6 +388,20 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 	}
 	nxmutex_unlock(&bus_lock);
 	return ret;
+}
+
+/* platform/flashmap.h's contract on SGOLD, where the stock volumes' writes go through here: waits
+   for the erase or program under bus_lock, then refuses the rest. */
+int flashmap_freeze(uint32_t timeout_ms) {
+	struct timespec a, b;
+
+	clock_gettime(CLOCK_MONOTONIC, &a);
+	if (nxmutex_timedlock(&bus_lock, timeout_ms) < 0)
+		return -1;
+	frozen = true;
+	nxmutex_unlock(&bus_lock);
+	clock_gettime(CLOCK_MONOTONIC, &b);
+	return (int)((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000);
 }
 
 static int stock_erase(struct mtd_dev_s *dev, off_t block, size_t n) {

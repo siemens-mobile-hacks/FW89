@@ -4,7 +4,7 @@
 # --only folder right after player-folder.walk, on the same phone (it does the "@" lines): the
 # card's /.x-broken holds a-start.wav (20 s), BROKEN_FILES files b-NN.wav that can't be opened and
 # c-end.wav (6 s). "@hold" makes the folder queue's reads wait (the debug image's
-# /data/apps/music.hold), "@release" lets them go and waits for the held read's "music: held read"
+# /data/fw89var/apps/music.hold), "@release" lets them go and waits for the held read's "music: held read"
 # line, "@track D" waits for a playing track of D ms, "@paused D" wants a track of D ms that
 # doesn't play.
 key soft_right                  # Now playing: back to Files, /.loose

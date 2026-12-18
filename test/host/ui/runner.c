@@ -62,6 +62,7 @@
 #include <platform/cpu.h>
 #include <platform/imei.h>
 #include <platform/input.h>
+#include <platform/logs.h>
 #include <platform/display.h>
 #include <platform/rtc.h>
 
@@ -131,6 +132,16 @@ static char fake_imei[PLATFORM_IMEI_DIGITS + 1] = "490154203237518";
 enum platform_imei_status platform_imei(char out[16]) {
 	strcpy(out, fake_imei);
 	return fake_imei[0] ? PLATFORM_IMEI_OK : PLATFORM_IMEI_BLANK;
+}
+
+/* The system log's ring (platform/logs.h): fixed lines, so the System log page's golden holds. */
+int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void *ctx) {
+	static const char text[] =
+	        "2026-12-06 12:00:00 up=0.000 FW89 0000000 board=host\n"
+	        "2026-12-06 12:00:01 up=1.250 data: /data sieffs\n"
+	        "2026-12-06 12:00:02 up=2.500 fw89_main: ui 0\n";
+	emit(text, sizeof(text) - 1, ctx);
+	return (int)sizeof(text) - 1;
 }
 
 /* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */

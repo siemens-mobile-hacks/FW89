@@ -29,7 +29,7 @@ Two instances, one after the other:
     Now playing shows "2/3" (test/emu/<board>/goldens/player-folder-now.png). Then, on the same
     phone, test/emu/player-folder-broken.walk opens /.x-broken/a-start.wav (20 s), where
     BROKEN_FILES files that can't be opened come before c-end.wav (6 s): with the folder queue's
-    read held (debug images: /data/apps/music.hold), Next returns at once and the UI goes on;
+    read held (debug images: /data/fw89var/apps/music.hold), Next returns at once and the UI goes on;
     Music closed while it reads plays nothing from it; released, Next reaches c-end. The UI's
     watchdog never fires.
   - open: an MMC card (as the S75's, 12 MHz) made here, with OPEN_SONGS MP3s with ID3 tags and
@@ -75,7 +75,7 @@ BROKEN_WALK = Path(__file__).resolve().parent / 'player-folder-broken.walk'
 BROKEN_DIR = '.x-broken'
 BROKEN_PLAYABLE = (('a-start.wav', 20, 440), ('c-end.wav', 6, 880))
 BROKEN_FILES = 50
-HOLD = '/data/apps/music.hold'
+HOLD = '/data/fw89var/apps/music.hold'
 HELD_LINE = re.compile(rb'music: held read (-?\d+) done (-?\d+)')
 PLAY_MIN = 0.99
 S75_FADE_S = 2.5  # the stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
@@ -559,7 +559,7 @@ class FolderRun(files_test.Run):
                 return self.fail(where, f'want a track of {arg} ms that does not play ({st})')
             return True
         if op == 'hold':
-            self.cmd('fs fill /data/apps 0 0', r'fs: (fill 0 ok[^\n]*|FAIL[^\n]*)\n')
+            self.cmd('fs fill /data/fw89var/apps 0 0', r'fs: (fill 0 ok[^\n]*|FAIL[^\n]*)\n')
             out = self.cmd(f'fs write {HOLD} 1 1', r'fs: (write [^\n]*|FAIL[^\n]*)\n')
             return out and 'FAIL' not in out or self.fail(where, 'no hold file')
         if op == 'release':

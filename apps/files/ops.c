@@ -334,8 +334,7 @@ static void load_dirs(struct files_pick *p) {
 	struct dirent *de;
 	while ((de = readdir(d))) {
 		struct stat st;
-		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") ||
-		        files_system_dir(p->at, de->d_name))
+		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
 			continue;
 		if (snprintf(path, sizeof(path), "%s/%s", p->at, de->d_name) >= (int)sizeof(path) ||
 		        stat(path, &st) != 0 || !S_ISDIR(st.st_mode))

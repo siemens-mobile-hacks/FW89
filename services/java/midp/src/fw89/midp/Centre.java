@@ -41,6 +41,7 @@ public final class Centre {
 	static final int MIN_GROWTH_NUM = 5, MIN_GROWTH_DEN = 4;
 	/* The size ON takes when the file names none. */
 	public static final int DEFAULT_W = 132, DEFAULT_H = 176;
+	/* java/java.h's JAVA_OPTIONS_DIR (platform/paths.h, D113); lint checks they agree. */
 	public static final String OPTIONS_DIR = "/data/fw89var/java/options/";
 	/* The screens of the phones the games were written for, as width, height pairs. */
 	static final int[] SIZES = {96, 65, 101, 64, 101, 80, 128, 128, 128, 160, 132, 176, 176, 208,

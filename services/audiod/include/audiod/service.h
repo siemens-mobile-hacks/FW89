@@ -20,7 +20,7 @@ struct player_out_ops;
 
 struct audiod_config {
 	bool (*call_active)(void); /* NULL without telephony */
-	const char *settings_dir; /* NULL: SETTINGS_DIR */
+	const char *settings_dir; /* NULL: FW89_VAR_SETTINGS */
 	const struct player_out_ops *out;
 	void *out_ctx;
 	int16_t step_db10[2][AUDIOD_STEPS + 1]; /* per output, as struct player_config */

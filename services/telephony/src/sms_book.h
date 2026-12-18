@@ -3,7 +3,8 @@
 #include "sms_dat.h"
 
 #ifndef SMS_DIR
-#define SMS_DIR "/data/sms"
+#include "platform/paths.h"
+#define SMS_DIR FW89_VAR_SMS
 #endif
 #ifndef SMS_SYSTEM
 #define SMS_SYSTEM "/data/System"

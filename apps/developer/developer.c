@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <fw89/fw89.h>
@@ -7,8 +8,30 @@
 static const struct fw89_app_def *entries[3];
 static unsigned count;
 
+#define LOG_TAIL 4096
+
+/* The system log's newest lines (fw89_system_log): what dmesg.log gets, also when /data is not
+   mounted. Built again when the screen comes back. */
+static void log_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("developer.log"));
+	char *text = malloc(LOG_TAIL);
+	if (text && fw89_system_log(text, LOG_TAIL))
+		fw89_textview(s, text);
+	else
+		fw89_textview(s, fw89_tr("developer.log_empty"));
+	free(text);
+	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+}
+
+static const struct fw89_screen_def log_def = {.id = "developer-log", .build = log_build};
+
 static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
+	if (i == count) {
+		r->icon = FW89_ICON_FILE_TEXT;
+		r->label = fw89_tr("developer.log");
+		return;
+	}
 	const struct fw89_app_def *app = entries[i];
 	r->icon = app->icon;
 	r->label = fw89_tr(app->name);
@@ -18,14 +41,16 @@ static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void developer_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("developer.name"));
-	fw89_list(s, count, FW89_ROW_MENU, developer_row, 0);
+	fw89_list(s, count + 1, FW89_ROW_MENU, developer_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void developer_activate(fw89_screen *s, unsigned row) {
-	(void)s;
-	fw89_app_start(entries[row]->id, NULL);
+	if (row == count)
+		fw89_screen_push(fw89_screen_app(s), &log_def, NULL);
+	else
+		fw89_app_start(entries[row]->id, NULL);
 }
 
 static const struct fw89_screen_def developer_def = {

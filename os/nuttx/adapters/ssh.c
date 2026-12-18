@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <nuttx/config.h>
+#include <platform/paths.h>
 #include <platform/ssh.h>
 #include <errno.h>
 #include <sched.h>
@@ -35,7 +36,8 @@ void platform_ssh_stop(void) {
 int platform_ssh_start(const char *ip, const char *password) {
 	if (platform_ssh_running())
 		return -EBUSY;
-	mkdir("/data/settings", 0700);
+	mkdir(FW89_VAR, 0755);
+	mkdir(FW89_VAR_SETTINGS, 0755);
 	if (unlink(CONFIG_FSUTILS_PASSWD_PATH) && errno != ENOENT)
 		return -errno;
 	int rc = passwd_adduser("fw89", password);

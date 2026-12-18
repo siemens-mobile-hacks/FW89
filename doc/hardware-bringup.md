@@ -455,7 +455,7 @@ where it is watched. No calls, not even emergency calls, in RAM boot.
    | Line | Meaning | Printed by |
    |---|---|---|
    | `telephony: l1 start 0` | layer 1 up: rails on, TPU, DSP | `services/telephony/src/l1.c:976` |
-   | `telephony: wrote /data/telephony/both.cfg` | the receive-only configuration (in RAM) | `services/telephony/src/telephony.c:258` |
+   | `telephony: wrote /data/fw89var/telephony/both.cfg` | the receive-only configuration (in RAM) | `services/telephony/src/telephony.c:258` |
    | `telephony: start both 0` | the Osmocom stack started | `telephony.c:284` |
    | `sim: up, ATR 3b ..., first byte <n> us, direct, <n> clocks/ETU ...` | the card answered its reset ([hw/sim.md](hw/sim.md)) | `platform/sim/card.c` |
    | `sim: no ATR (-110) after 3 attempts, STAT 0x.. RIS 0x.., parity <n>` | no card, or it didn't answer: the stack goes on without it (limited service) and tries again every 60 s | `platform/sim/card.c` |

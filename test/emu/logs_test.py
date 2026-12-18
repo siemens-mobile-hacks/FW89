@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""/data/logs (D101) in the emulator, for one board, on the debug flash image.
+"""/data/fw89var/logs (D101, D113) in the emulator, for one board, on the debug flash image.
 
-1. Boot; "fw89 logs flush"; /data/logs/dmesg.log holds the boot's lines (the "FW89 " banner,
-   powerd's "start mode=") with the stamp "YYYY-MM-DD HH:MM:SS up=S.mmm ", and none of the
-   command thread's replies.
-2. A charging log at the old place (/data/powerd-charge.log, written with NSH's echo), then
-   "fw89 restart": it is now /data/logs/powerd-charge.log and gone from /data.
+1. Boot; "fw89 logs flush"; /data/fw89var/logs/dmesg.log holds the boot's lines (the "FW89 "
+   banner, powerd's "start mode=") with the stamp "YYYY-MM-DD HH:MM:SS up=S.mmm ", and none of
+   the command thread's replies.
+2. "fw89 restart": /data's top holds FW89's folder fw89var (with logs/ and settings/) and none
+   of the places FW89 wrote before D113.
 3. The first start wrote the EXIT log's block header, FW89's firmware info and a turn-off record
    (type 1, the PMIC's reason) in the stock's format (doc/hw/exit-crashlog.md, siesexit).
 4. An ordinary switch-off (END, Switch off, "power: off"), a power cycle: one more turn-off
@@ -16,7 +16,8 @@
    holds an unchecked exit record (type 7, Data_Abort!) and the report's kind-0x89 parts, complete
    with their CRC.
 6. A power cycle: crash-1.log has the registers and the stack, dmesg.log the line "logs: crash
-   report /data/logs/crash-1.log from EXIT seq <n>", and the record and its parts are checked.
+   report /data/fw89var/logs/crash-1.log from EXIT seq <n>", and the record and its parts are
+   checked.
 7. A second crash and power cycle: crash-2.log, crash-1.log still there.
 8. EXIT filled close to the stock's boot threshold with unknown-kind records (as another firmware
    might leave it), then a start: FW89 compacts it (an erase through the ordinary NOR driver with
@@ -52,6 +53,9 @@ NOT_WRITTEN = r'crash: (?:report not written to EXIT|exit record written to EXIT
 KIND = 0x89
 OK_STATUS = (0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80, 0x00)
 SHORT_MS = 120
+# What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
+OLD_PLACES = (r'^\s*(logs|settings|apps|cache|media|telephony|sms|rate|stress|rww\.bin|'
+              r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|\.offline-charge)/?\s*$')
 
 
 def run(cmd):
@@ -279,18 +283,18 @@ def after_crash(a, phone, flash, n, seq, failures):
     else:
         print(f'logs: crash {n}: report {len(data)} bytes in {len(statuses)} kind-0x89 parts, '
               'CRC-32 right', flush=True)
-    log = phone.output(f'cat /data/logs/crash-{n}.log') or ''
+    log = phone.output(f'cat /data/fw89var/logs/crash-{n}.log') or ''
     for what in (r'FW89 crash report', r'kind: panic', r'pc [0-9a-f]{8} lr [0-9a-f]{8}',
                  r'r0  [0-9a-f]{8}', r'stack [0-9a-f]{8}-[0-9a-f]{8}, \d+ words from sp',
                  r'\n[0-9a-f]{8}:( [0-9a-f]{8}){1,8}\n', r'last lines:', r'dump:'):
         if not re.search(what, log):
             failures.append(f'crash-{n}.log has no "{what}"')
-    dmesg = phone.output('cat /data/logs/dmesg.log') or ''
-    line = re.search(rf'logs: crash report /data/logs/crash-{n}\.log from EXIT seq {seq}: [^\n]*',
-                     dmesg)
+    dmesg = phone.output('cat /data/fw89var/logs/dmesg.log') or ''
+    line = re.search(
+        rf'logs: crash report /data/fw89var/logs/crash-{n}\.log from EXIT seq {seq}: [^\n]*', dmesg)
     if not line:
-        failures.append(f'dmesg.log has no "logs: crash report /data/logs/crash-{n}.log from EXIT '
-                        f'seq {seq}"')
+        failures.append(f'dmesg.log has no "logs: crash report /data/fw89var/logs/crash-{n}.log '
+                        f'from EXIT seq {seq}"')
     else:
         print(line.group(0), flush=True)
 
@@ -321,9 +325,9 @@ def check(a, base, name):
             return [f'no "{READY}"']
         if not phone.send('fw89 logs flush', r'logs: flush 0'):
             return ['"fw89 logs flush" did not answer 0']
-        dmesg = phone.output('cat /data/logs/dmesg.log')
+        dmesg = phone.output('cat /data/fw89var/logs/dmesg.log')
         if dmesg is None:
-            return ['no answer to cat /data/logs/dmesg.log']
+            return ['no answer to cat /data/fw89var/logs/dmesg.log']
         lines = [ln for ln in dmesg.split('\n') if re.match(STAMP, ln)]
         print(f'logs: dmesg.log {len(lines)} stamped lines', flush=True)
         for what in (r'FW89 [0-9a-f]{8}', r'powerd: start mode=', r'data: ',
@@ -333,20 +337,21 @@ def check(a, base, name):
         if any('logs: flush' in ln for ln in lines):
             failures.append("dmesg.log holds the command thread's replies")
 
-        # The charging log's move needs a restart: the old file, then "fw89 restart".
-        if not phone.send('echo old-charge-line > /data/powerd-charge.log', r'.'):
-            failures.append('echo to /data/powerd-charge.log')
+        # D113: after a start and a restart, FW89's own files are in /data/fw89var only.
         start = phone.size()
         phone.send('fw89 restart', r'.')
         if not phone.wait_after(start, r'FW89 [0-9a-f]{8}', 120) or \
                 not phone.wait_after(start, READY, 180):
             return failures + ['the phone did not start again after "fw89 restart"']
-        moved = phone.output('cat /data/logs/powerd-charge.log') or ''
-        if 'old-charge-line' not in moved:
-            failures.append('the old charging log was not moved to /data/logs')
-        old = phone.output('ls /data') or ''
-        if re.search(r'^\s*powerd-charge\.log', old, re.M):
-            failures.append('/data/powerd-charge.log is still there')
+        top = phone.output('ls /data') or ''
+        stray = re.findall(OLD_PLACES, top, re.M)
+        if stray or not re.search(r'^\s*fw89var/', top, re.M):
+            failures.append(f'/data: FW89 files outside /data/fw89var {stray} or no fw89var/: {top}')
+        var = phone.output('ls /data/fw89var') or ''
+        for what in ('logs/', 'settings/'):
+            if what not in var:
+                failures.append(f'/data/fw89var has no {what}: {var}')
+        print(f'logs: /data/fw89var holds {" ".join(var.split()[1:])}', flush=True)
 
         # An ordinary switch-off and a power cycle: one more turn-off record.
         if not switch_off(a, phone, failures):
@@ -385,10 +390,10 @@ def check(a, base, name):
             if not boot(a, name, flash):
                 return failures + [f'crash {n}: no "{READY}" after the power cycle']
             after_crash(a, phone, flash, n, seq, failures)
-            ls = phone.output('ls /data/logs') or ''
+            ls = phone.output('ls /data/fw89var/logs') or ''
             for k in range(1, n + 1):
                 if f'crash-{k}.log' not in ls:
-                    failures.append(f'crash {n}: /data/logs has no crash-{k}.log')
+                    failures.append(f'crash {n}: /data/fw89var/logs has no crash-{k}.log')
             emu_ok('stop', name)
             checked_after(a, name, n, seq, failures)
             if n == 1 and not boot(a, name, power_cycle(a, name, 20 + n)):
@@ -402,14 +407,14 @@ def check(a, base, name):
             return failures + [f'no "{READY}" after filling EXIT']
         if not phone.send('fw89 logs flush', r'logs: flush 0'):
             failures.append('"fw89 logs flush" after the compaction')
-        dmesg = phone.output('cat /data/logs/dmesg.log') or ''
+        dmesg = phone.output('cat /data/fw89var/logs/dmesg.log') or ''
         line = [ln for ln in dmesg.split('\n') if 'logs: EXIT ' in ln]
         if not line or ', compacted,' not in line[-1]:
             failures.append(f'compaction: {line[-1] if line else "no logs: EXIT line"}')
         else:
             print(line[-1], flush=True)
-        if not phone.send('echo after-compaction > /data/logs/compact.txt', r'.') or \
-                'after-compaction' not in (phone.output('cat /data/logs/compact.txt') or ''):
+        if not phone.send('echo after-compaction > /data/fw89var/logs/compact.txt', r'.') or \
+                'after-compaction' not in (phone.output('cat /data/fw89var/logs/compact.txt') or ''):
             failures.append('compaction: /data not written and read back after it')
         emu_ok('stop', name)
         done = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')

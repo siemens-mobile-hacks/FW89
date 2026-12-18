@@ -8,7 +8,7 @@ set(APPS_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-om
 
 add_executable(test_fop test_fop.c "${FW89_ROOT}/apps/files/fop.c")
 set_target_properties(test_fop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_fop PRIVATE "${FW89_ROOT}/apps/files")
+target_include_directories(test_fop PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
 # ASan's frames are several times the ARM ones: a FOP_DEPTH_MAX deep copy needs more than 16 KiB.
 target_compile_definitions(test_fop PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
 	FOP_STACK_SIZE=262144)

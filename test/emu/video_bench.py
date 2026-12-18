@@ -23,8 +23,8 @@ phone's: compare builds by busy time and profiles, not by frame rate alone.
 while each clip plays and prints the hottest functions of the debug ELF (`prof: CLIP pct name`).
 The PC is the one QEMU last stored, so it is resolved to functions only (doc/video.md).
 --full plays in full screen (# key: the picture turned a quarter on the EL71).
---dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89-test.cfg): 0 keeps the soundtrack
-on the ARM, for the DSP's share of the busy time (D108, D122).
+--dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89var/fw89-test.cfg): 0 keeps the
+soundtrack on the ARM, for the DSP's share of the busy time (D108, D122).
 """
 import argparse
 import bisect
@@ -285,8 +285,9 @@ def main():
     flash = work / 'flash.bin'
     data = []
     if a.dsp_decoders is not None:
-        (work / 'data').mkdir(exist_ok=True)
-        (work / 'data' / 'fw89-test.cfg').write_text(f'audio.dsp_decoders = {a.dsp_decoders}\n')
+        (work / 'data' / 'fw89var').mkdir(parents=True, exist_ok=True)
+        (work / 'data' / 'fw89var' / 'fw89-test.cfg').write_text(
+            f'audio.dsp_decoders = {a.dsp_decoders}\n')
         data = ['--data-dir', work / 'data', '--no-samples']
     uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
                 '--base', Path(base).resolve(), *data, '--out', flash])

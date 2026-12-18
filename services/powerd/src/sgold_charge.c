@@ -10,7 +10,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/statfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -22,7 +21,6 @@
 
 #define SAMPLER_STACK  4096
 #define CHARGE_LOG_MAX 65536L
-#define LOG_DIR        "/data/logs"
 
 static struct {
 	bool supported; /* the board charges (power_charge_supported) */
@@ -55,15 +53,9 @@ static uint32_t now_ms(void) {
 	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
 }
 
-/* /data/logs only on a mounted /data: never a node on the pseudo file system's /data. */
+/* The system log's folder (platform/logs.h, D113): made on a mounted /data only. */
 static bool log_dir(void) {
-	struct statfs root, data;
-	struct stat st;
-	if (stat(LOG_DIR, &st) == 0)
-		return S_ISDIR(st.st_mode);
-	if (statfs("/", &root) < 0 || statfs("/data", &data) < 0 || data.f_type == root.f_type)
-		return false;
-	return mkdir(LOG_DIR, 0777) == 0 || errno == EEXIST;
+	return platform_log_dir() == 0;
 }
 
 __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ...) {

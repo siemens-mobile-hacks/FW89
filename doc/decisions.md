@@ -3428,7 +3428,7 @@ the `fw89 …` commands unchanged.*
 serial console's system messages also go to `/data/logs/dmesg.log`, safely from any context;
 crashes kept across the restart and written on the next start; both images.*
 
-- **Where:** `/data/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`): `dmesg.log` and
+- **Where:** `/data/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`; `/data/fw89var/logs` since D113): `dmesg.log` and
   `dmesg.old.log`, `crash-<n>.log` (the last 4), `powerd-charge.log` and `powerd-charge.old.log`.
   The `.old.log` names keep D97's form so Files and a PC still see `.log` files. powerd moves the
   charging log of an older FW89 from `/data` at start, never over a file already there.
@@ -3942,7 +3942,8 @@ maintainable.
 
 ## D113. Every file FW89 writes for itself lives under /data/fw89var
 
-*2026-12-18, owner, after the S66 showed no dmesg.log or powerd log. Not yet implemented.*
+*2026-12-18, owner, after the S66 showed no dmesg.log or powerd log; implemented the same day
+(branch fw89-var), emulator-tested (logs, sgold-full and the suites that write these files).*
 
 **Decision:**
 - FW89's own files on the phone's disks go under `/data/fw89var/` only: logs (`logs/`: dmesg,
@@ -3955,6 +3956,55 @@ maintainable.
   decision say.
 - No migration of files at the old places: the firmware is not public yet.
 - Every board gets the same layout, the SGOLD phones included; the log writer runs there too.
+- Files shows `/data/fw89var` like any other folder, browsable and writable (*owner,
+  2026-12-18*). Its old rule hiding `apps`, `cache`, `settings`, `telephony` and `sms` at /data's
+  top is gone: everything it hid is now inside `/data/fw89var`.
+
+**Implementation:**
+- The root is `FW89_VAR` in `platform/include/platform/paths.h` (with `FW89_VAR_LOGS`,
+  `_SETTINGS`, `_APPS`, `_JAVA`, `_CACHE`, `_TELEPHONY`, `_SMS`, `_TEST`) and, for apps,
+  `FW89_DIR_VAR` in the SDK's `fw89/fs.h` (`FW89_DIR_APPS` under it); test_sdk checks the two
+  agree. Java's `fw89.midp.Centre.OPTIONS_DIR` and the SSH paths in `pan.defconfig` (Kconfig
+  strings) spell it out; lint rule `fw89var-path` keeps every other copy out of the code and
+  checks those match. lib/settings has no default directory any more (lib/ can't see platform/):
+  callers pass `FW89_VAR_SETTINGS`.
+- Directories are made with their parents (`safefile_mkdirs()`, never `/data` itself: D101's
+  pseudo-file-system node); the debug commands `fw89 fs write/touch/fill` make theirs too.
+
+| Before | Now |
+|---|---|
+| `/data/logs/` (dmesg, crash reports, powerd's charging log) | `/data/fw89var/logs/` |
+| `/data/settings/` (namespaces, `app-<name>`, `wallpaper`, `pan`, `ssh.host`, `ssh.passwd`) | `/data/fw89var/settings/` |
+| `/data/apps/` (`<app>.<name>`, `files.pause`) | `/data/fw89var/apps/` |
+| `/data/java/rms/`, `/data/java/options/`, `/data/java/{nojit,jazelle,nojazelle,trace,fatal,hang}` | `/data/fw89var/java/…` (the jars stay in `/data/java`) |
+| `/data/cache/mediad/` (index, thumbnails, play queue) | `/data/fw89var/cache/mediad/` |
+| `/data/telephony/both.cfg` | `/data/fw89var/telephony/both.cfg` |
+| `/data/sms/` (FW89's slot files; `/data/System/SMS/SMS.dat` is the stock's and stays) | `/data/fw89var/sms/` |
+| `/data/fw89-test.cfg`, `/data/powerd-test.cfg`, `/data/.offline-charge` | `/data/fw89var/…` (`/card/fw89-test.cfg` stays) |
+| `/data/rate`, `/data/stress`, `/data/rww.bin` (`fw89 fs` tests) | `/data/fw89var/test/…` |
+
+- Not moved, the user's: `/data/java` (jars), `/data/music` (playlists), `/data/Sounds`,
+  `/data/System`, the stock's folders. powerd no longer moves charging logs of an older FW89.
+- **Why the S66 had no logs:** the log writer (`fw89_logs.c`, with `logring.c`) was built and
+  started only for NewSGold images (the board Makefile's `CONFIG_FS_SIEFFS` branch), and the
+  console, syslog and early-boot output fed its ring only outside `CONFIG_PMB887X_SGOLD_DIAG`
+  (`fw89_syslog.c`, `pmb887x_serial.c`, `pmb887x_start.c`). SGOLD full images got the weak stubs, so
+  nothing reached a file. Now every SGOLD full image feeds the ring and builds and starts the
+  writer, before the stock volumes mount (it waits for /data's sieffs), sgold_powerd flushes it
+  before `sync()` at switch-off, and the EXIT crash writer stays NewSGold-only (`crash: report kept
+  in SRAM (no crash writer on SGOLD)`). The S65/S66 charging log (D120) is in the same folder.
+
+**Amendment** (*owner, 2026-12-18*, after an S75 whose /data didn't mount kept no log at all):
+- While `/data` is not a mounted sieffs but the card is, the system log goes to
+  `/card/fw89var/logs/dmesg.log` (`FW89_CARD_LOGS` in `paths.h`), with the same rotation; it goes
+  back to `/data/fw89var/logs` as soon as `/data` mounts. Each switch is a line in the log
+  (`logs: /data is not mounted: …`, `logs: /data mounted: …`). Nothing else of FW89's goes to the
+  card, and the card's folder is the only FW89 folder outside `/data/fw89var`.
+- `fw89 dmesg` prints the RAM ring (the last 16 KiB of the log), and Developer's System log page
+  shows its newest lines (`fw89_system_log`, SDK 0.45): both work with no disk at all.
+- SGOLD and SGOLD2 alike (D117): the same writer and ring; `flashmap_freeze()` before the switch-off
+  is on the S65/S66 too (`sgold_power.c`, through `fw89_sgold_storage.c`'s bus lock). The SGOLD
+  phones have no restart path, so only the switch-off waits.
 
 ## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
 
@@ -4221,8 +4271,8 @@ until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
   unanswered in a row, last command <id> on pipe <p> (<which wait>)` and `dsp: at the hang pcm=
   direct= midi= codec=<FW89 command in flight> holds= gated= l1 xram=<claims> staging=<claims>`;
   then `dsp: restarted after hang (<why>) in <us> us, restart <n>` or `dsp: restart after hang
-  (<why>) failed (<err>): the DSP stays off`. They reach `/data/logs/dmesg.log` as every console
-  line does (D101). `fw89 dsp-info` adds `dsp-info: hang hung= hangs= restarts= reason=`.
+  (<why>) failed (<err>): the DSP stays off`. They reach `/data/fw89var/logs/dmesg.log` as
+  every console line does (D101). `fw89 dsp-info` adds `dsp-info: hang hung= hangs= restarts= reason=`.
 - **Meanwhile:** threads' DSP commands fail at once (-EIO), the frame interrupt's are busy
   (-EBUSY, `dsp_irq_pending()` true), the codec groups and FW89's chaining stop.
 - **Recovery** at the next power hold or command (also the gated wake-up's failure): the pipe

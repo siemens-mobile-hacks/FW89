@@ -26,7 +26,7 @@ at its native rate already bypasses resampling.
 MP3 uses [mp3-dsp](mp3-dsp.md) and AAC-LC [aac-dsp](aac-dsp.md), files and
 feeds alike (D108, D122). The earlier partial AAC transforms, which this page
 measured, were deleted (D55, 2026-12-18).
-A debug image reads `audio.dsp_decoders` in `/data/fw89-test.cfg` and
+A debug image reads `audio.dsp_decoders` in `/data/fw89var/fw89-test.cfg` and
 then `/card/fw89-test.cfg`. Reboot after changing the value.
 
 | Value | Decoders and filter |

@@ -212,7 +212,7 @@ Console: `powerd: restart request`, `powerd: sync`, `power: restart`.
 
 ## Backlight, keypad lock, sleep
 
-Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/settings/power`), through
+Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`), through
 `fw89_sys_get/_set` (`FW89_SYS_BRIGHTNESS`, `_BACKLIGHT_S`, `_AUTOLOCK_S`):
 
 | Key | Default | Range | Source |
@@ -509,14 +509,15 @@ stock.
    If it isn't full after 3 h, the timer's fault stops it; unplug.
 5. **Compare the charge time with the stock's,** from the same level: charge once with the
    stock firmware and once with FW89.
-6. Afterwards, read the history from the diagnostics or `/data/logs/powerd-charge.log` and send it
-   with the times.
+6. Afterwards, read the history from the diagnostics or `/data/fw89var/logs/powerd-charge.log`
+   and send it with the times.
 
 ## Charging log
 
 While a charger is in, in either mode and in every build, powerd appends to
-`/data/logs/powerd-charge.log` (D97; in `/data/logs` since D101): a line at start, at each charger change and at "switch on", and
-one a minute:
+`/data/fw89var/logs/powerd-charge.log` (D97; in the logs folder since D101, under
+`/data/fw89var` since D113): a line at start, at each charger change and at "switch on", and one
+a minute:
 
 ```
 2026-12-14 22:13:23 up=61 mode=charge charger=charger mv=3901 raw=3950 percent=55 screen=off playing=0 cpu=3%@6MHz charge=active reason=ok temp=2946
@@ -524,13 +525,12 @@ one a minute:
 
 `mv` is the gauge's estimate, `raw` the reading, `cpu` the share of time not waiting and the
 average clock over the minute (`cpu_load()`, `-` for the first line), `fake` marks faked values.
-At 64 KiB the file becomes `/data/logs/powerd-charge.old.log` (about 10 hours each). Read it with
-`fw89 powerd charge-log` (both files, the old one first), `cat /data/logs/powerd-charge.log` on the
-debug console, or from the phone's data drive (Files, OBEX: `logs` on the data drive). At start
-powerd moves the files an older FW89 left at `/data/powerd-charge.log` and
-`/data/powerd-charge.old.log` into `/data/logs` (`powerd: charge log moved to …`); a name already
-taken there is never replaced, the old file then stays (`powerd: charge log … kept`). The system
-log beside it, `/data/logs/dmesg.log`, is D101's ([development.md](development.md#logs-on-the-phone)).
+At 64 KiB the file becomes `/data/fw89var/logs/powerd-charge.old.log` (about 10 hours each).
+Read it with `fw89 powerd charge-log` (both files, the old one first),
+`cat /data/fw89var/logs/powerd-charge.log` on the debug console, or from the phone's data drive
+(Files, OBEX: `fw89var/logs` on the data drive). Files at older places are not moved (D113). The
+S65 and S66 write the same file since their charging (D120). The system log beside it,
+`/data/fw89var/logs/dmesg.log`, is D101's ([development.md](development.md#logs-on-the-phone)).
 At switch-off and restart powerd writes the system log's RAM ring to it before `sync()`. The
 backlight times out as usual and the level stops pulsing while the screen is dark; the first key
 only lights it again. The keypad doesn't lock.
@@ -545,7 +545,7 @@ Debug builds only:
   charging checks (0.1 K; `fail` a failed reading); `fake-events` hands powerd charger event bits
   (`POWER_CHARGER_EVT_*`: 0x10 short, 0x20 unexpected, 0x40 overvoltage) once, as if the PMIC
   had sent them; with a faked charger the PMIC's own events are not used for the supervision.
-- `/data/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with a
+- `/data/fw89var/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with a
   faked charger), `start=charger-removed` (charger start with no simulated cable),
   `mv=N`, `charger=charger|usb`.
 - `load` prints `/proc/cpuload` (`CONFIG_SCHED_CPULOAD_SYSCLK` in the debug configuration).

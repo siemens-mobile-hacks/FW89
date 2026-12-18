@@ -101,7 +101,7 @@ A track without a title tag is titled with its file name minus the extension
 up to `budget` files, so the service thread can answer requests between steps. The glue runs it
 at a low priority.
 
-- **Roots:** up to 4 (`/card`, `/data/media`).
+- **Roots:** up to 4 (`/card`, `/data/music`).
   - Directories up to 12 deep; names starting with `.` are skipped.
   - Audio is recognised by extension: mp3, m4a, m4b, mp4, aac, flac, ogg, oga, wav, amr, awb.
   - `.m3u` and `.m3u8` files become playlists.
@@ -394,7 +394,7 @@ The emulator scan time of 1,000 files on a card image waits for T3.4.
 
 `services/mediad/src/daemon.c` (`mediad/daemon.h`) runs the core on target. `fw89_main` starts it
 after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
-- **Roots and cache:** `/card` and `/data/music` are indexed into `/data/cache/mediad`
+- **Roots and cache:** `/card` and `/data/music` are indexed into `/data/fw89var/cache/mediad`
   (`library.idx`, `thumbs.pack`, `queue.*`). Playlists are saved in `/data/music`. Covers are
   packed at the theme's three sizes (`ui_cover_sizes`): 36/52/128 px on the EL71 and 22/28/56 px
   on the S75.

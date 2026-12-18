@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/fs.h>
+
 #include "fop.h"
 
 #define CHUNK (16 * 1024)
@@ -231,7 +233,7 @@ int fop_remove_tree(const char *path) {
  * once it has copied at least as many bytes as the file is long, so a screenshot of the progress
  * dialog is always the same and the card can be pulled in the middle of a file.
  */
-#define PAUSE_FILE "/data/apps/files.pause"
+#define PAUSE_FILE FW89_DIR_APPS "/files.pause"
 
 static void test_pause(fop *op) {
 	struct stat st;

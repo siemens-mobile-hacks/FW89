@@ -47,6 +47,7 @@
 #include <stdint.h>
 
 #include "bus/bus.h"
+#include "platform/paths.h"
 
 /* Where games go on the phone, a folder per game holding its .jar and .jad (the SDK's
    FW89_JAVA_DIR, doc/java-games.md): javad makes it when it is missing. A jar run by name
@@ -54,8 +55,7 @@
 #define JAVA_DIR              "/data/Java"
 /* FW89's own Java files, under the root of every file FW89 writes for itself (D113): record
    stores, options and the developer switches below. */
-#define JAVA_VAR_ROOT         "/data/fw89var"
-#define JAVA_OWN_DIR          JAVA_VAR_ROOT "/java"
+#define JAVA_OWN_DIR          FW89_VAR_JAVA
 #define JAVA_MIDP_DIR         "/rom" /* the image's own read-only files (D68) */
 #define JAVA_MIDP_JAR         JAVA_MIDP_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
 #define JAVA_RMS_DIR          JAVA_OWN_DIR "/rms" /* a directory per suite, a file per store */

@@ -23,6 +23,8 @@
 #include <platform/imei.h>
 #include <platform/input.h>
 #include <platform/lagtrace.h>
+#include <platform/logs.h>
+#include <platform/paths.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
 #include <storaged/storaged.h>
@@ -818,8 +820,8 @@ static struct settings *sys;
 
 /* The namespace, opened when it is first written or when its file exists. */
 static struct settings *sys_open(bool create) {
-	if (!sys && (create || access(SETTINGS_DIR "/system", F_OK) == 0))
-		sys = settings_open(&sys_ns, NULL, sdk_port_bus());
+	if (!sys && (create || access(FW89_VAR_SETTINGS "/system", F_OK) == 0))
+		sys = settings_open(&sys_ns, FW89_VAR_SETTINGS, sdk_port_bus());
 	return sys;
 }
 
@@ -1135,6 +1137,47 @@ bool fw89_has_card_slot(void) {
 	struct platform_board_device dev;
 	platform_board_device(&dev);
 	return dev.has_card;
+}
+
+struct log_tail {
+	char *buf;
+	size_t cap, len;
+};
+
+/* Keeps the newest cap - 1 bytes handed out. */
+static void log_tail_emit(const char *text, size_t n, void *ctx) {
+	struct log_tail *t = ctx;
+	size_t room = t->cap - 1;
+	if (n >= room) {
+		memcpy(t->buf, text + n - room, room);
+		t->len = room;
+		return;
+	}
+	if (t->len + n > room) {
+		size_t drop = t->len + n - room;
+		memmove(t->buf, t->buf + drop, t->len - drop);
+		t->len -= drop;
+	}
+	memcpy(t->buf + t->len, text, n);
+	t->len += n;
+}
+
+size_t fw89_system_log(char *buf, size_t cap) {
+	struct log_tail t = {buf, cap, 0};
+	if (!buf || cap < 2)
+		return 0;
+	if (platform_log_text(log_tail_emit, &t) < 0)
+		t.len = 0;
+	buf[t.len] = 0;
+	/* A tail cut mid-line starts at the next whole one. */
+	if (t.len == cap - 1) {
+		char *nl = memchr(buf, '\n', t.len);
+		if (nl) {
+			t.len -= (size_t)(nl + 1 - buf);
+			memmove(buf, nl + 1, t.len + 1);
+		}
+	}
+	return t.len;
 }
 
 void fw89_device_info(struct fw89_device *out) {

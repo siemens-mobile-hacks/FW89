@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * services/telephony (S8.3, D30): runs OsmocomBB's layer23 app, "both" (the mobile app with the
- * modem app's GPRS stack, D64), in its own thread on the configuration /data/telephony/both.cfg.
+ * modem app's GPRS stack, D64), in its own thread on the configuration
+ * /data/fw89var/telephony/both.cfg.
  * Every image has it (D66), which makes the image AGPL-3.0 as a whole.
  *
  * Layer 1 is platform/gsm-l1, reached through l1.c on the in-process L1CTL transport.
@@ -21,7 +22,7 @@
  * Serial lines:
  *   telephony: start <app> <0|-errno>
  *   telephony: the app exited <status>
- *   telephony: wrote /data/telephony/<app>.cfg
+ *   telephony: wrote /data/fw89var/telephony/<app>.cfg
  *   telephony: imei unknown (<why>), using the test IMEI 358900000000890
  *   telephony: imei of <path> <updated|not updated> <0|-errno>   (a config with the test IMEI)
  *   telephony: transmit <on|off> | transmit refused (<why>, block <id>, <-errno>)   (at start)
@@ -74,6 +75,7 @@
 #include <siegsm/gsm_l1.h>
 #include <platform/dsp.h>
 #include <platform/imei.h>
+#include <platform/paths.h>
 #include <safefile/safefile.h>
 #include <settings/settings.h>
 #include <telephony/telephony.h>
@@ -84,7 +86,7 @@
 #define APP "both"
 int osmo_both_main(int argc, char **argv);
 
-#define CONFIG "/data/telephony/" APP ".cfg"
+#define CONFIG FW89_VAR_TELEPHONY "/" APP ".cfg"
 /* Where the configuration goes when /data is read-only (an S75 whose flash FW89 can't write). */
 #define CONFIG_TMP "/tmp/" APP ".cfg"
 static const char *config_path = CONFIG;
@@ -202,8 +204,8 @@ static int write_default_config(const char *path) {
 	char text[sizeof(DEFAULT_CONFIG) + PLATFORM_IMEI_DIGITS + 4];
 	int fd, ret;
 
-	if (!strcmp(path, CONFIG) && mkdir("/data/telephony", 0755) != 0 && errno != EEXIST)
-		return -errno;
+	if (!strcmp(path, CONFIG) && (ret = safefile_mkdirs(FW89_VAR_TELEPHONY)) < 0)
+		return ret;
 	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
 	if (fd < 0)
 		return -errno;
@@ -468,8 +470,8 @@ static pthread_mutex_t set_lock = PTHREAD_MUTEX_INITIALIZER;
 /* Opened when there is a file to read or a change to keep: a phone that never turned GSM off
  * writes nothing. */
 static struct settings *settings(bool create) {
-	if (!set && (create || access(SETTINGS_DIR "/telephony", F_OK) == 0))
-		set = settings_open(&telephony_ns, NULL, NULL);
+	if (!set && (create || access(FW89_VAR_SETTINGS "/telephony", F_OK) == 0))
+		set = settings_open(&telephony_ns, FW89_VAR_SETTINGS, NULL);
 	return set;
 }
 

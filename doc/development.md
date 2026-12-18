@@ -853,10 +853,11 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   - `third_party/siegsm/third_party/osmocom/CMakeLists.txt` builds the stack, with its in-process glue in
     `third_party/siegsm/third_party/osmocom/port/inproc/` and FW89's NuttX port in `os/nuttx/siegsm/`
     (doc/siegsm-port.md).
-  - `services/telephony` starts the app on `/data/telephony/both.cfg`; when the file is
+  - `services/telephony` starts the app on `/data/fw89var/telephony/both.cfg`; when the file is
     missing it writes a default one on the first start (`DEFAULT_CONFIG` in
     `services/telephony/src/telephony.c`: the SIM through layer 1, any network, GSM 900/1800/1900,
-    a location update, the internet APN). `--data-dir DIR` with `telephony/both.cfg` replaces it.
+    a location update, the internet APN). `--data-dir DIR` with `fw89var/telephony/both.cfg`
+    replaces it.
     In the emulator every image registers on the built-in cell about 9 s after the stack starts:
     the idle screen shows the network and the signal once registered (screenshot tests wait for
     it, `test/emu/uidemo.py` `wait_registered`).
@@ -1159,9 +1160,24 @@ FW89_FULLFLASH_EL71=… python3 test/emu/nuttx_nsh.py --board el71 --uptime 60 -
 FW89_FULLFLASH_S75=… python3 test/emu/nuttx_nsh.py --board s75 --config fw89 --debug --idle 5
 ```
 
+### FW89's own files on the phone
+
+Everything FW89 writes for itself is under `/data/fw89var` (D113; `FW89_VAR` in
+`platform/include/platform/paths.h`, `FW89_DIR_VAR` in the SDK's `fw89/fs.h`): `logs/`,
+`settings/` (lib/settings' namespaces, the wallpaper, the PAN bond, the SSH files), `apps/` (the
+SDK's per-app files, `files.pause`), `java/` (record stores `rms/`, suite `options/`, the switches
+`nojit`, `jazelle`, `nojazelle`, `trace`, `fatal`, `hang`), `cache/mediad/` (the library index,
+thumbnails, the play queue), `telephony/`, `sms/`, `test/` (the `fw89 fs` stress files), the debug
+switches `fw89-test.cfg` and `powerd-test.cfg`, and `.offline-charge`. Nothing of FW89's is
+written elsewhere on `/data` nor on `/cache` or `/config`. Files shows the folder like any other.
+To set a debug switch before `flash`, put it under `fw89var/` in the data directory
+(`data/fw89var/fw89-test.cfg`). `scripts/lint.py` (rule `fw89var-path`) refuses the root spelled
+out anywhere else in the firmware's code.
+
 ### Logs on the phone
 
-Every image (D101) keeps on `/data/logs` (the data drive's `logs` folder in Files and over OBEX):
+Every image with `/data` (D101), the SGOLD ones (S66, S65) included (D113), keeps in
+`/data/fw89var/logs` (the data drive's `fw89var/logs` folder in Files and over OBEX):
 
 | File | What |
 |---|---|
@@ -1184,20 +1200,31 @@ playback in the emulator (doc/video.md, Benchmark set). Lines from before `/data
 faster than the thread can write, or `/data` not writable) the file gets `[logs: N bytes lost]`.
 `fw89 logs flush` writes the ring now (`logs: flush 0`).
 
-Reading them: `cat /data/logs/dmesg.log` (or `ls /data/logs`, `cat /data/logs/crash-1.log`) on the
-debug console; on a release image, which has no console, copy them from the data drive with Files
-or a PC (OBEX). NSH's own `dmesg` command is not this file (NuttX's RAM log isn't built).
+While `/data` is not a mounted sieffs (an unknown layout, a damaged volume, a format) but the
+card is, the lines go to `/card/fw89var/logs/dmesg.log` instead, and back to `/data` once it
+mounts; the log says so at each switch (`logs: /data is not mounted: dmesg.log goes to
+/card/fw89var/logs until it is`, `logs: /data mounted: …`). D113's amendment. With neither, the
+ring is still there: `fw89 dmesg` prints it (the last 16 KiB, oldest first), and Developer's
+System log page shows its newest lines (`fw89_system_log()`, SDK 0.45).
+
+Reading them: `cat /data/fw89var/logs/dmesg.log` (or `ls /data/fw89var/logs`,
+`cat /data/fw89var/logs/crash-1.log`) on the debug console; on a release image, which has no
+console, copy them from the data drive with Files or a PC (OBEX). NSH's own `dmesg` command is not this file (NuttX's RAM log isn't built).
 
 Crashes: a panic (data abort, an assertion in an interrupt or kernel thread) stops the phone as
 before (D83). A flash image first writes the report to the stock's EXIT log (D101) and prints
 `crash: report written to EXIT, seq <n>, …, stopped` (or `crash: report not written to EXIT:
 <why>`); the PMIC watchdog then switches the phone off. At the next start the `logs` thread copies
-it to `crash-<n>.log`, logs `logs: crash report /data/logs/crash-<n>.log from EXIT seq <n>: …` in
-dmesg.log and marks the record checked; it also adds a turn-off record to EXIT at every start.
+it to `crash-<n>.log`, logs `logs: crash report /data/fw89var/logs/crash-<n>.log from EXIT seq
+<n>: …` in dmesg.log and marks the record checked; it also adds a turn-off record to EXIT at every start.
 `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89` (`make -C
 third_party/siesexit build/siesexit-dump`) lists EXIT the way the stock's Exit Info does. A RAM
 boot has no crash writer: its panic report is lost (`crash: report kept in SRAM (no crash writer
-in a RAM boot), stopped`); read the dump on the serial console. An assertion in an ordinary thread
+in a RAM boot), stopped`); read the dump on the serial console. Nor have the SGOLD images (`… (no
+crash writer on SGOLD), stopped`): FW89 doesn't write their stock's EXIT log; an assertion's
+report still reaches `crash-<n>.log`. On the S66 and S65 (no debug console on the release image)
+read the logs with Files or OBEX, or from an emulator run's flash copy (`test/emu/sgold_full.py`
+does, with `third_party/sieffs/build/sieffsimg`). An assertion in an ordinary thread
 (`DEBUGASSERT`, `assert`, `hal_panic`) ends its task (`fw89_main`, with every service thread); the
 `logs` thread still writes `crash-<n>.log` within a second (`logs: crash report …` in dmesg.log),
 then the watchdog switches the phone off. `fw89 logs crash` (debug images) makes a data abort;
@@ -1211,7 +1238,7 @@ Debug builds read commands from the serial console after `fw89_main: bus OK`, on
 in `services/init/src/debug_cmd.c`.
 
 **Shell.** Every other line goes to NuttX's shell, NSH (D100): `ls /data`, `cat
-/data/logs/dmesg.log`, `cp`, `mv`, `rm`, `mkdir`, `rmdir`, `echo text > /tmp/f`, `hexdump FILE`
+/data/fw89var/logs/dmesg.log`, `cp`, `mv`, `rm`, `mkdir`, `rmdir`, `echo text > /tmp/f`, `hexdump FILE`
 (`xd` for a short dump), `cmp`, `du`, `df`, `mount`, `ps`, `kill`, `uptime`, `date`, `dmesg`,
 `ifconfig`, `env`, `set`, `cd` and `pwd`, pipes and redirections, `source FILE`; `nsh help` lists
 them. A bare name that is also an FW89 command (`help`, `free`, `time`, ...) stays FW89's; `nsh
@@ -1245,9 +1272,10 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 key-log` | `key-log: on t=<ms> slider=<levels>`, then a line per `/dev/keys` event until `fw89 key-log off` (`key-log: off`): `key-log: <ms> <press\|release\|long> <key> <role>`, `key-log: <ms> repeat <key> <role> <n>`, `key-log: <ms> slider <levels>` |
 | `fw89 fs write\|check PATH SIZE SEED` | writes a file of SIZE pseudo-random bytes from SEED, or compares a file with it (`fs: write … ok`, `fs: check PATH ok\|bad\|missing`) |
 | `fw89 fs fill DIR N SIZE`, `fs rm PATH`, `fs ls DIR`, `fs df [PATH]` | N files `DIR/sNNN`; remove a file or a directory tree; list (`fs: ls NAME SIZE`, then `fs: ls done`); blocks used of `/data` or of PATH's file system (`fs: df blocks <n> used <n> bsize <bytes>`, then `fs: df avail <n>`: blocks a new file may take) |
-| `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin through lib/safefile and, after each, saves its version in the lib/settings namespace `/data/stress/settings`, until reset, printing `fs: stress <version>` after each; after a restart, reads each file and the settings with recovery (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify settings <version> [tmp]\|default\|BAD`, `fs: verify done …`) |
-| `fw89 fs rate SECONDS F` | the stress pattern in a fresh `/data/rate` for SECONDS of phone time, printing the updates in each 5 s window (`fs: rate <s> <n>`, then `fs: rate done <n> in <ms>`) |
-| `fw89 logs flush`, `logs crash` | writes the system log's RAM ring to `/data/logs/dmesg.log` now (`logs: flush <ret>`, 0 when written); `crash` (debug images) stores to an unmapped address: a data abort, the panic, the report to the crashlog flash region, and the phone stops (D101, "Logs on the phone" above) |
+| `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin through lib/safefile and, after each, saves its version in the lib/settings namespace `/data/fw89var/test/stress/settings`, until reset, printing `fs: stress <version>` after each; after a restart, reads each file and the settings with recovery (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify settings <version> [tmp]\|default\|BAD`, `fs: verify done …`) |
+| `fw89 fs rate SECONDS F` | the stress pattern in a fresh `/data/fw89var/test/rate` for SECONDS of phone time, printing the updates in each 5 s window (`fs: rate <s> <n>`, then `fs: rate done <n> in <ms>`) |
+| `fw89 logs flush`, `logs crash` | writes the system log's RAM ring to `/data/fw89var/logs/dmesg.log` now (`logs: flush <ret>`, 0 when written); `crash` (debug images) stores to an unmapped address: a data abort, the panic, the report to the crashlog flash region, and the phone stops (D101, "Logs on the phone" above) |
+| `fw89 dmesg` | the system log's RAM ring as text, oldest line first (also with no `/data` and no card; D113's amendment) |
 | `fw89 card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
 | `fw89 card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |
 | `fw89 card fault N` | The next N transfer commands and CMD13s time out without reaching the card (`sd_inject_silence`): 1 or 2 is a retried error, 4 or more a card that stopped answering, which storaged unmounts and mounts again: `card: fault <n>` |
@@ -1260,7 +1288,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 dsp-hang` | Debug images: the DSP stops answering (interrupts off in a loop over its idle loop's first words); the next DSP command or hold restarts it (D123): `dsp-hang: <0\|-errno>` |
 | `fw89 help` | Lists the firmware, UI and app commands available on this debug console. |
 | `fw89 ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
-| `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit `0000000` and build date 2026-12-06, for goldens) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89-test.cfg`, then `/card/fw89-test.cfg` |
+| `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit `0000000` and build date 2026-12-06, for goldens) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89var/fw89-test.cfg`, then `/card/fw89-test.cfg` |
 | `fw89 ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24`, `registration=off\|searching\|unregistered\|registered\|roaming\|pin` (pin: the Enter PIN dialog), `signal=0..4`, `operator=NAME`, `call=none\|dialing\|alerting\|incoming\|active\|held\|ended`, `number=TEXT` (the other party), `cause=N` (the call screen, doc/ui/README.md "Calls") |
 | `fw89 sys [reset]` | every phone setting as `fw89_sys_get` gives it, `-` where there is none (`sys: language=<n> clock_24h=<n> timezone_min=<n> volume=<n> key_tones=<n> eq=<n> pause_on_unplug=<n> brightness=<n> backlight_s=<n> autolock_s=<n> legacy_cp1251=<n> key_clicks=<n> slider_lock=<n>`, then `sys: OK`); `reset` is `fw89_sys_reset` (`sys: OK` or `sys: FAIL <errno>`) (`ui/sdk/sdk_ui.c`) |
 | `fw89 call dial NUMBER\|answer\|hangup\|reject\|clear\|dtmf DIGITS` | calls as an app does (`fw89_telephony_dial` and friends, telephony builds): `call <op> <0\|-errno>`; the call's progress follows as `telephony: call dialing\|alerting\|incoming\|active\|held\|ended` (the built-in cell answers a call attempt with CM SERVICE REJECT, so a dialled call ends at once) |
@@ -1272,7 +1300,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 httpd [start [PORT]]\|stop\|status` | the test HTTP server on the loopback address with one built-in page (`httpd_page.h`): `httpd: listening 127.0.0.1:<port>` (PORT default 80), `httpd: running 127.0.0.1:<port> served <n>`, `httpd: stopped (<n> served)`, `httpd: FAIL ...` (`services/init/src/httpd.c`; doc/browser.md) |
 | `fw89 browser fetch URL`, `fw89 browser` | the browser app's own console command (`struct fw89_app_def.command`, on the UI thread): starts the app if need be and loads URL, ending with `browser: OK` (its arrival is `browser: loaded <url> status=<n> bytes=<n> links=<n>` or `browser: failed <url> <why>`); an address it can't take ends with `browser: FAIL <why>`; without `fetch`, `browser: idle\|loading <url>` then `browser: OK` (apps/browser, doc/browser.md) |
 | `fw89 ui-alert low-battery N\|battery-empty N\|boot\|shutdown\|charging\|none` | shows a system screen or dialog (`ui-alert: OK`) |
-| `fw89 wallpaper PATH\|default` | fits a JPEG or PNG to the screen and keeps it as the idle wallpaper (`/data/settings/wallpaper`, the SDK's `fw89_wallpaper_set`), or goes back to the theme's: `wallpaper: OK` or `wallpaper: FAIL <errno>` |
+| `fw89 wallpaper PATH\|default` | fits a JPEG or PNG to the screen and keeps it as the idle wallpaper (`/data/fw89var/settings/wallpaper`, the SDK's `fw89_wallpaper_set`), or goes back to the theme's: `wallpaper: OK` or `wallpaper: FAIL <errno>` |
 | `fw89 ui-bench` | `ui-bench: full-screen list render+update avg <us> us (<n> frames/s), list step avg <us> us` and `ui-bench: heap <bytes> bytes, used <n>, max used <n>, frag <n> %` (LVGL's heap) |
 | `fw89 erase-delay MS` | debug builds of installed images: Erase drives sleeps MS after each block it erases (0 off), so its progress screen can be watched in the emulator, which erases instantly ([emu-gaps/2026-12-06-cfi-flash-instant-operations.md](emu-gaps/2026-12-06-cfi-flash-instant-operations.md)); the sleep counts in the `storage: erase timing` line (its `delay_ms=`). `erase-delay: <ms> ms` |
 | `fw89 gfx-stats [reset]` | debug builds: the graphics path's cost by stage since the last reset, by the STM: `gfx-stats: window <ms> ms frames <n> (<x.y>/s)`, then for each stage used `gfx-stats: <stage> n <n> total <us> avg <us> max <us> us px <pixels> load <n> permille` (refresh, render, flush_wait, dif, img_copy, img_dma, fill_dma, java_write, java_wait, video_conv, video_copy, direct, java_direct, img_argb), `gfx-stats: done`. Stages are described in `platform/include/platform/gfxstats.h`; `test/emu/gfx_stats.py` runs the spike's scenarios ([spikes/S-display-path.md](spikes/S-display-path.md)) |

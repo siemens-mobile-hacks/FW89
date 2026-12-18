@@ -32,6 +32,7 @@
 #include <fw89/input.h>
 #include <fw89/ui.h>
 
+#include "platform/paths.h"
 #include "ui/multitap.h"
 #include "ui_fonts.h"
 #include "ui_strings.h"
@@ -375,7 +376,7 @@ void ui_sdk_app_closed(fw89_app *app);
 fw89_app *ui_app_running(const char *id);
 
 /* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's. */
-#define UI_WALLPAPER_FILE "/data/settings/wallpaper"
+#define UI_WALLPAPER_FILE FW89_VAR_SETTINGS "/wallpaper"
 const lv_image_dsc_t *ui_wallpaper(void);
 bool ui_wallpaper_custom(void);
 /* Reads the stored picture (at start). */

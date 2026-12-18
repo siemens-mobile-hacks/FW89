@@ -4,13 +4,15 @@
  */
 #include <stddef.h>
 
+#include <platform/paths.h>
+
 #include <fw89/fs.h>
 #include <fw89/version.h>
 
 #include "sdk_port.h"
 
 static struct bus *ui_bus;
-static const char *settings_dir = "/data/settings";
+static const char *settings_dir = FW89_VAR_SETTINGS;
 static const char *apps_dir = FW89_DIR_APPS;
 
 void sdk_port_init(struct bus *bus) {

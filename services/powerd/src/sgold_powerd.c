@@ -13,6 +13,8 @@
 #include <time.h>
 #include <unistd.h>
 #include <platform/display.h>
+#include <platform/logs.h>
+#include <platform/paths.h>
 #include <platform/power.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
@@ -69,8 +71,8 @@ static int sample(struct powerd_battery *out, uint32_t now) {
 }
 
 static struct settings *settings(bool create) {
-	if (!set && (create || access(SETTINGS_DIR "/power", F_OK) == 0))
-		set = settings_open(&powerd_settings_ns, NULL, bus);
+	if (!set && (create || access(FW89_VAR_SETTINGS "/power", F_OK) == 0))
+		set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, bus);
 	return set;
 }
 
@@ -148,6 +150,7 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				bus_reply(bus, msg, 0, NULL, 0);
 			printf("powerd: sync\n");
 			fflush(stdout);
+			platform_log_flush();
 			sync();
 			power_off();
 		case POWERD_REQ_STATUS: {

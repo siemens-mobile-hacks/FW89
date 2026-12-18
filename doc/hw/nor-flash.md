@@ -131,19 +131,25 @@ address outside the data region. `os/nuttx/boards/pmb887x/src/fw89_data.c` is th
 (`/dev/data`) and mounts `/data`.
 
 Before it mounts, `flashmap_identify()` names what the data region holds. It finds the three stock
-volumes when each of their blocks has the volume's label and says valid (`F0`) or being reclaimed
-(`C0`, a reclaim a cut of power stopped). It finds FW89's own disk when every block of the region
-has `FFS_0` (or the legacy `FFS`) that way. It finds an erased region when every byte is FF.
-Anything else is UNKNOWN: nothing is mounted or written, and the log says which block broke which
-rule (`data: not stock: … at 0x… (FFS_0): "…" state …`) and how far the other layouts got.
+volumes when every block that carries a label carries its volume's, valid (`F0`) or being
+reclaimed (`C0`, a reclaim a cut of power stopped), and each volume has at least one such block.
+It finds FW89's own disk when every labelled block of the region has `FFS_0` (or the legacy `FFS`)
+that way, and for `FFS_0` at least one of them lies outside the stock FFS_0 volume (a stock FFS_0
+whose FFS_1 and FFS_2 are blank is not a cut FW89 format). It finds an erased region when every
+byte is FF. Anything else is UNKNOWN: nothing is mounted or written, and the log says which block
+broke which rule (`data: not stock: … at 0x… (FFS_0): "…" state …`, among them `another label`,
+`unfinished header of another label` and `no block with its label`) and how far the other layouts
+got.
 
-Each volume, and FW89's disk, may have one block that is on its way to the label: a blank header,
-or a header a cut format stopped (every bit of the label still set, state neither `F0` nor `C0`).
-The stock keeps such a block. A power cut inside an erase leaves one too: no header and single 0
-bits in the body (a field dump of an S75, 2026-12-18: one FFS_0 block, 1299 such bytes up to
-+0x12BFC, valid neighbours). sieffs's mount erases and formats it as the firmware's does
-(`st_scan()`, `st_repair_blocks()`). Two such blocks in one volume mean a format that a cut stopped,
-and the result is UNKNOWN.
+The other blocks may be on their way to the label, any number of them (*owner, 2026-12-18*): a
+blank header, a header a cut format stopped (every bit of the label still set, state neither `F0`
+nor `C0`), or what a power cut inside an erase leaves: no header and single 0 bits in the body (a
+field dump of an S75, 2026-12-18: one FFS_0 block, 1299 such bytes up to +0x12BFC, valid
+neighbours). The stock keeps such blocks; sieffs's scan marks each for formatting and the mount
+erases and formats them all as the firmware does (`st_scan()`, `st_repair_blocks()`), so a format
+of a volume that a cut stopped is finished by the next mount. sieffs needs no particular block to
+mount: a volume whose root record was in a lost block mounts read only (sieffs_api.c, F5), so
+nothing writes over what is left.
 
 At switch-off and restart, `power.c` calls `flashmap_freeze()` before the PMIC: it waits for the
 erase or program under way (at most 5 s) and refuses every later one. The log says
@@ -213,7 +219,7 @@ the one in flight, no format, no damaged file; the in-flight file kept its new v
 instant, cuts fall between flash operations, never inside one (fact 13).
 
 With lib/safefile and a lib/settings file (T3.1b, 2026-12-06, metadata_max 16 KiB): `fs stress`
-also saves each version in the namespace `/data/stress/settings` after its file. Both phones: 20
+also saves each version in the namespace `/data/fw89var/test/stress/settings` after its file. Both phones: 20
 of 20 cuts with every file and the settings at their last completed version or the one in flight,
 never the settings' defaults, no format, no damaged file. In-flight file new/old: EL71 15/5 (4
 only as a .tmp), S75 14/6 (3); settings new/old: EL71 6/14 (5 taken from their .tmp), S75 6/14

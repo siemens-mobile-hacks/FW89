@@ -3,7 +3,8 @@
  * Debug commands for /data (task T3.1, test/emu/nor_data.py), also used on /card (T3.4,
  * test/emu/card_test.py):
  *
- *   fw89 fs write PATH SIZE SEED   a file of SIZE pseudo-random bytes from SEED
+ *   fw89 fs write PATH SIZE SEED   a file of SIZE pseudo-random bytes from SEED (write, fill
+ *                                  and touch make the missing folders of PATH or DIR)
  *   fw89 fs check PATH SIZE SEED   compares a file with what write would have written
  *   fw89 fs fill DIR N SIZE [MAX]  N files DIR/sNNN of SIZE bytes (settings-sized files), or of
  *                                  pseudo-random sizes from SIZE to MAX
@@ -16,8 +17,8 @@
  *   fw89 fs stress F               rewrites F files round-robin and a settings file until
  *                                  reset (power-cut test)
  *   fw89 fs verify F               checks the stress files and the settings after a restart
- *   fw89 fs rate SECONDS F         the stress pattern in a fresh /data/rate for SECONDS of phone
- *                                  time: updates per 5 s window
+ *   fw89 fs rate SECONDS F         the stress pattern in a fresh /data/fw89var/test/rate for
+ *                                  SECONDS of phone time: updates per 5 s window
  *   fw89 rww SECONDS HOLD_US       the read-while-write proof (not in RAM-boot images: their
  *                                  /data is in RAM and they have no flash writer)
  *
@@ -39,12 +40,12 @@
  *
  * A stress file k holds version i (i % F == k): a 16-byte header (magic, k, i, size) and then
  * size - 16 pseudo-random bytes seeded by i. After file i, stress saves i as the "version" of the
- * lib/settings namespace "settings" in /data/stress (default -1). Both go through lib/safefile
- * (D28): written to a .tmp and renamed, and a reader that finds no file takes a valid .tmp. After
- * a power cut every file and the settings must then hold the last version written before the
- * cut, or the one in flight. Neither step alone is atomic: rename() refuses a taken name, as the
- * phone's firmware does (NuttX patch 0007, D28), so safefile removes the old version first, and
- * opening with O_TRUNC truncates at once.
+ * lib/settings namespace "settings" in /data/fw89var/test/stress (default -1). Both go through
+ * lib/safefile (D28): written to a .tmp and renamed, and a reader that finds no file takes a
+ * valid .tmp. After a power cut every file and the settings must then hold the last version
+ * written before the cut, or the one in flight. Neither step alone is atomic: rename() refuses a
+ * taken name, as the phone's firmware does (NuttX patch 0007, D28), so safefile removes the old
+ * version first, and opening with O_TRUNC truncates at once.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -60,13 +61,14 @@
 #include <unistd.h>
 
 #include <platform/flashmap.h>
+#include <platform/paths.h>
 
 #include "debug_cmd.h"
 #include "safefile/safefile.h"
 #include "settings/settings.h"
 
-#define STRESS_DIR   "/data/stress"
-#define RATE_DIR     "/data/rate"
+#define STRESS_DIR   FW89_VAR_TEST "/stress"
+#define RATE_DIR     FW89_VAR_TEST "/rate"
 #define STRESS_MAGIC 0x53543839u /* "ST89" */
 #define STRESS_MAX   64
 #define CHUNK        512
@@ -125,6 +127,18 @@ static int write_stream(int fd, const uint8_t *head, size_t hlen, size_t size, u
 		done += n;
 	}
 	return 0;
+}
+
+/* write, touch and fill make the folders they write into (FW89_VAR's switches: D113). */
+static void parent_dirs(const char *path) {
+	char dir[SAFEFILE_PATH_MAX];
+	const char *slash = strrchr(path, '/');
+
+	if (!slash || slash == path || (size_t)(slash - path) >= sizeof(dir))
+		return;
+	memcpy(dir, path, (size_t)(slash - path));
+	dir[slash - path] = '\0';
+	safefile_mkdirs(dir);
 }
 
 static int write_file(
@@ -331,7 +345,7 @@ static int stress_write(const char *dir, unsigned files, uint32_t i) {
 static int stress(unsigned files) {
 	long max;
 
-	mkdir(STRESS_DIR, 0755);
+	safefile_mkdirs(STRESS_DIR);
 	stress_verify(files, 1, &max);
 	struct settings *s = settings_open(&stress_ns, STRESS_DIR, NULL);
 	if (!s || settings_set_str(s, K_LABEL, "FW89 power-cut test") < 0)
@@ -362,7 +376,7 @@ static int rate(unsigned seconds, unsigned files) {
 	uint32_t next = 5000;
 
 	fs_rm(RATE_DIR);
-	mkdir(RATE_DIR, 0755);
+	safefile_mkdirs(RATE_DIR);
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	for (uint32_t i = 0;; i++) {
 		if (stress_write(RATE_DIR, files, i) < 0)
@@ -413,6 +427,7 @@ int fs_cmd(int argc, char *argv[]) {
 	char joined[320];
 	if (argc >= 5 && !strcmp(argv[1], "write")) {
 		size_t size = strtoul(argv[3], NULL, 0);
+		parent_dirs(argv[2]);
 		if (write_file(argv[2], NULL, 0, size, strtoul(argv[4], NULL, 0)) < 0)
 			return fail("write");
 		printf("fs: write %s %zu ok\n", argv[2], size);
@@ -426,7 +441,7 @@ int fs_cmd(int argc, char *argv[]) {
 		uint32_t s = seed_of(n);
 		unsigned long total = 0;
 		char path[96];
-		mkdir(argv[2], 0755);
+		safefile_mkdirs(argv[2]);
 		for (unsigned i = 0; i < n; i++) {
 			size_t len = max > size ? size + rng_next(&s) % (max - size + 1) : size;
 			snprintf(path, sizeof(path), "%s/s%03u", argv[2], i);
@@ -442,6 +457,8 @@ int fs_cmd(int argc, char *argv[]) {
 		printf("fs: rm %s ok\n", path);
 	} else if (argc >= 3 && !strcmp(argv[1], "touch")) {
 		const char *path = rest_path(argc, argv, 2, joined, sizeof(joined));
+		if (path)
+			parent_dirs(path);
 		int fd = path ? open(path, O_WRONLY | O_CREAT | O_EXCL, 0644) : -1;
 		if (fd < 0 || close(fd) < 0)
 			return fail("touch");
@@ -506,12 +523,13 @@ int rww_cmd(int argc, char *argv[]) {
 	struct tms tms;
 	uint32_t seed = 1;
 
+	safefile_mkdirs(FW89_VAR_TEST);
 	flashmap_set_min_busy(hold);
 	flashmap_reset_stats();
 	flashmap_get_stats(&s0);
 	clock_t t0 = times(&tms);
 	do {
-		if (write_file("/data/rww.bin", NULL, 0, 16384, seed++) < 0) {
+		if (write_file(FW89_VAR_TEST "/rww.bin", NULL, 0, 16384, seed++) < 0) {
 			flashmap_set_min_busy(0);
 			return fail("rww");
 		}
@@ -520,7 +538,7 @@ int rww_cmd(int argc, char *argv[]) {
 	clock_t t1 = times(&tms);
 	flashmap_get_stats(&s1);
 	flashmap_set_min_busy(0);
-	unlink("/data/rww.bin");
+	unlink(FW89_VAR_TEST "/rww.bin");
 
 	uint64_t elapsed = s1.now_us - s0.now_us;
 	unsigned long ops = s1.ops - s0.ops;

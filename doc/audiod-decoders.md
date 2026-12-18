@@ -434,7 +434,7 @@ is the test (D23).
     `test/fixtures/audio/flac_pcm.py` on the host;
   - the sine playback and its capture;
   - `tone` and `audio vol`;
-  - with `audio.dsp_decoders = 0` in `/data/fw89-test.cfg`: "audiod: dsp decoders none", and
+  - with `audio.dsp_decoders = 0` in `/data/fw89var/fw89-test.cfg`: "audiod: dsp decoders none", and
     dr_flac with the same hashes.
 
 **Debug commands:**

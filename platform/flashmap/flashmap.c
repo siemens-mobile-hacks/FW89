@@ -256,11 +256,13 @@ int flashmap_read(uint32_t off, void *buf, size_t len) {
  * Require all three stock runs, or a single label across the whole region.
  *
  * A stock volume's block is the volume's when its header has the volume's label and says valid
- * (F0) or being reclaimed (C0, a reclaim a cut of power stopped, B4). One block per volume may
- * also be on its way to the volume: blank, or a format a cut stopped (every bit of the label set,
- * state neither F0 nor C0). The stock keeps such a block, and sieffs's mount formats it as the
- * firmware does (st_scan). More than one, or a block of another label, is not a stock volume.
- * FW89's own disk (FFS_0 or the legacy FFS across the region) gets the same one block. */
+ * (F0) or being reclaimed (C0, a reclaim a cut of power stopped, B4). Any of its other blocks may
+ * be on their way to the volume: blank, half erased, or a format a cut stopped (every bit of the
+ * label set, state neither F0 nor C0). The stock keeps such blocks, and sieffs's mount formats
+ * them all as the firmware does (st_scan, st_repair_blocks). A block of another label, or a volume
+ * with no block of its label left, is not a stock volume. FW89's own disk (FFS_0 or the legacy
+ * FFS across the region) is the same: at least one labelled block, the rest on their way
+ * (owner, 2026-12-18: any number of blocks on their way, not one). */
 static struct flashmap_verdict g_verdict;
 
 /* Every bit of label set in the header's 8 bytes: blank, or a header a cut stopped on its way. */
@@ -292,8 +294,8 @@ const struct flashmap_verdict *flashmap_identify_verdict(void) {
 enum flashmap_layout flashmap_identify(void) {
 	const struct fw89_board *b = fw89_board();
 	bool stock = b->stock_ffs_count == 3;
-	unsigned single = 0, legacy = 0, single_way = 0, legacy_way = 0;
-	unsigned unformatted[3] = {0};
+	unsigned single = 0, legacy = 0, single_way = 0, legacy_way = 0, single_outside = 0;
+	unsigned labelled[3] = {0};
 	uint32_t header = fw89_board_is(FW89_PHONE_S75) ? 0 : g_data.block - 32;
 
 	g_verdict = (struct flashmap_verdict){.blocks = g_data.blocks};
@@ -307,7 +309,11 @@ enum flashmap_layout flashmap_identify(void) {
 		bool valid = !memcmp(h + 12, "\xf0\xff\xff\xff", 4);
 		bool reclaim = !memcmp(h + 12, "\xc0\xff\xff\xff", 4);
 		if (valid || reclaim) {
-			single += !memcmp(h, "FFS_0\0\0", 8);
+			bool ffs0 = !memcmp(h, "FFS_0\0\0", 8);
+			single += ffs0;
+			/* A stock FFS_0 whose other volumes are blank is not FW89's disk cut short. */
+			single_outside += ffs0 && (b->stock_ffs_count != 3 || addr < b->stock_ffs[0].start ||
+			                                  addr - b->stock_ffs[0].start >= b->stock_ffs[0].size);
 			legacy += !memcmp(h, "FFS\0\0\0\0", 8);
 		} else {
 			single_way += on_the_way(h, "FFS_0");
@@ -323,26 +329,32 @@ enum flashmap_layout flashmap_identify(void) {
 				if (memcmp(h, name, 8)) {
 					stock = false;
 					stock_fail(v->name, "another label", addr, h);
+				} else {
+					labelled[j]++;
 				}
 				continue;
 			}
 			if (!on_the_way(h, v->name)) {
 				stock = false;
 				stock_fail(v->name, "unfinished header of another label", addr, h);
-			} else if (++unformatted[j] > 1) {
-				stock = false;
-				stock_fail(v->name, "a second unformatted block", addr, h);
 			}
 		}
+	}
+	for (unsigned j = 0; b->stock_ffs_count == 3 && j < 3; j++) {
+		const struct fw89_board_stock_ffs *v = &b->stock_ffs[j];
+		if (labelled[j] || v->start < g_data.start || v->start - g_data.start >= g_data.size)
+			continue;
+		stock = false;
+		stock_fail(v->name, "no block with its label", v->start, FLASHMAP_PTR(v->start + header));
 	}
 	g_verdict.single = single;
 	g_verdict.legacy = legacy;
 	if (stock)
 		return FLASHMAP_STOCK;
-	/* FW89's own disk: the same one block on its way to the label. */
-	if (single && single + single_way == g_data.blocks && single_way <= 1)
+	/* FW89's own disk: the same blocks on their way to the label. */
+	if (single_outside && single + single_way == g_data.blocks)
 		return FLASHMAP_SINGLE;
-	if (legacy && legacy + legacy_way == g_data.blocks && legacy_way <= 1)
+	if (legacy && legacy + legacy_way == g_data.blocks)
 		return FLASHMAP_LEGACY_FFS;
 	/* The absence of a valid block header does not imply blank NOR. */
 	const uint32_t *words = FLASHMAP_PTR(g_data.start);

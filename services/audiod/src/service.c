@@ -8,6 +8,7 @@
 
 #include "audiod/service.h"
 #include "bus/bus.h"
+#include "platform/paths.h"
 #include "player.h"
 #include "settings/settings.h"
 #include "thread.h"
@@ -323,7 +324,8 @@ static void *service_main(void *arg) {
 		err = -errno;
 		goto out;
 	}
-	s->set = settings_open(&audio_ns, s->cfg.settings_dir, s->bus);
+	s->set = settings_open(&audio_ns, s->cfg.settings_dir ? s->cfg.settings_dir : FW89_VAR_SETTINGS,
+	        s->bus);
 	pc.out = s->cfg.out;
 	pc.out_ctx = s->cfg.out_ctx;
 	memcpy(pc.step_db10, s->cfg.step_db10, sizeof(pc.step_db10));
