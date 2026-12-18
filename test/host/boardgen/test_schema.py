@@ -76,6 +76,19 @@ class S66Shell(Base):
         self.assertNotIn('FW89_FLASH_DATA_MIN_START', header)
         self.assertFalse((self.dir / 'flashmap.json').exists())
 
+    def test_full_card_boards(self):
+        boardgen.r65_files(self.dir, shell=True, full=True)
+        header = (self.dir / 'board.h').read_text()
+        table = (self.dir / 'board.c').read_text()
+        self.assertRegex(header, r'FW89_IMAGE_BOARDS +2')
+        for name in ('s66', 's65'):
+            self.assertIn(f'.name = "{name}"', table)
+        self.assertEqual(table.count('.has_card = true'), 2)
+        self.assertEqual(table.count('.card_mmc_only = true'), 2)
+        self.assertIn('CONFIG_FW89_HAVE_CARD=y', (self.dir / 'defconfig.fragment').read_text())
+        boardgen.r65_files(self.dir, shell=True)
+        self.assertNotIn('.has_card = true', (self.dir / 'board.c').read_text())
+
     def test_sk65_layouts(self):
         board = boardgen.r65_board('sk65')
         for layout in (board, board.ru):

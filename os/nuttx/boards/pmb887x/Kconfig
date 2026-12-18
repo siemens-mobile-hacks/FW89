@@ -30,6 +30,15 @@ config FW89_CRASHLOG_SIZE
 config FW89_HAVE_CARD
 	bool "A phone of the image has a card slot"
 
+config FW89_CARD_READONLY
+	bool "Card read-only"
+	default n
+	depends on FW89_HAVE_CARD
+	---help---
+		/dev/mmcsd0 refuses writes and reports the medium write-protected, so FAT mounts
+		/card read-only. For a card host whose write path hasn't been tried on hardware (the
+		S66, doc/hw/sgold-s66-card.md).
+
 config FW89_WATCHDOG
 	bool "Watchdog policy"
 	default n

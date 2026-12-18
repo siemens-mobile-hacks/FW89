@@ -410,9 +410,9 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
             raise BuildError('CONFIG_FS_SIEFFS is not set (configs/common/data.defconfig)')
     if cfg.startswith('sgold-'):
         options = (tree / 'nuttx/.config').read_text().splitlines()
-        excluded = ('FW89_GSM_L1', 'FS_FAT')
+        excluded = ('FW89_GSM_L1',)
         if cfg not in ('sgold-full', 'sgold-full-ram'):
-            excluded += ('NET', 'FS_TMPFS', 'FS_SIEFFS')
+            excluded += ('NET', 'FS_TMPFS', 'FS_SIEFFS', 'FS_FAT')
         for option in excluded:
             if f'CONFIG_{option}=y' in options:
                 raise BuildError(f'unexpected CONFIG_{option} in {cfg}')

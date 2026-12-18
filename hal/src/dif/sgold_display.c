@@ -5,6 +5,7 @@
 #include <board.h>
 #include <pmb887x.h>
 #include <hal/dif.h>
+#include <hal/os.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
 
@@ -18,6 +19,7 @@ enum {
 	PANEL_RESET = 52,
 	BRIDGE_CS = 54,
 	PANEL_CS = 55,
+	DISP_CS_18 = 58,
 	INPUT = 63,
 	LOW = 0x500,
 	HIGH = 0x700,
@@ -75,7 +77,10 @@ static bool window(unsigned x, unsigned y, unsigned w, unsigned h) {
 
 /* The later R65 boards configure the bridge in 8-bit mode. The LR38826
  * and RGB565 pixels use 16-bit mode. See doc/hw/sgold-r65-peripherals.md. */
+static bool wide_mode;
+
 static void serial_mode(bool wide) {
+	wide_mode = wide;
 	DIF_CON = 0x4000;
 	DIF_BR = 1;
 	DIF_CON = wide ? 0xf4030 : 0x74030;
@@ -89,6 +94,19 @@ static bool sirius(void) {
 
 static bool bridge_register(uint16_t addr, uint16_t value) {
 	return bridge_word(false, 0) && bridge_word(true, addr) && bridge_word(true, value);
+}
+
+/* The stock's register read (doc/hw/sgold-s66-card.md fact 2): the 8000 that clocks the value
+ * into DIF_RB goes with RS low. */
+static bool bridge_read(uint16_t addr, uint16_t *value) {
+	if (!bridge_word(false, 0x4000) || !bridge_word(true, addr) || !bridge_word(true, 0))
+		return false;
+	GPIO_PIN(BRIDGE_CS) = LOW;
+	GPIO_PIN(RS) = LOW;
+	bool ok = send_word(0x8000);
+	*value = (uint16_t)DIF_RB;
+	GPIO_PIN(BRIDGE_CS) = HIGH;
+	return ok;
 }
 
 static bool panel_byte(bool data, uint8_t value) {
@@ -147,7 +165,18 @@ static bool sirius_pixels(const uint16_t *pixels, unsigned stride, unsigned w, u
 	return ok;
 }
 
+static hal_mutex_t bridge_mutex;
+static bool bridge_mutex_ready;
+static bool bridge_up;
+static uint32_t session_disp_cs;
+static bool session_narrow;
+
 bool hal_sgold_display_init(void) {
+	if (!bridge_mutex_ready) {
+		hal_mutex_init(&bridge_mutex);
+		bridge_mutex_ready = true;
+	}
+	bridge_up = false;
 	bool direct = fw89_board_is(FW89_PHONE_SK65);
 	if (sirius())
 		GPIO_PIN(AAC_CS) = HIGH;
@@ -195,6 +224,7 @@ bool hal_sgold_display_init(void) {
 	if (wide) {
 		if (!bridge_word(false, 0) || !bridge_word(true, 0x14) || !bridge_word(true, 0x1600))
 			return false;
+		bridge_up = fw89_board()->has_card;
 	} else if (!bridge_word(false, 0x40) || !bridge_word(true, 0x4c) ||
 	           !bridge_word(true, 0) || !bridge_word(false, 0x80) || !bridge_word(true, 3)) {
 		return false;
@@ -329,4 +359,46 @@ int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn don
 	if (status == 0 && done)
 		done(status, arg);
 	return status;
+}
+
+void hal_s66_bridge_lock(void) {
+	if (bridge_mutex_ready)
+		hal_mutex_lock(&bridge_mutex);
+}
+
+void hal_s66_bridge_unlock(void) {
+	if (bridge_mutex_ready)
+		hal_mutex_unlock(&bridge_mutex);
+}
+
+/* Between frames the stock has 0014 bit 12 clear and DISP_CS_18 high (facts 9-10); FW89's
+ * display keeps 0014 at 1600 and doesn't drive DISP_CS_18, so a session switches both. */
+bool hal_s66_bridge_begin(void) {
+	if (!bridge_up)
+		return false;
+	hal_mutex_lock(&bridge_mutex);
+	session_narrow = !wide_mode;
+	if (session_narrow)
+		serial_mode(true);
+	GPIO_PIN(LCD_CS) = HIGH;
+	session_disp_cs = GPIO_PIN(DISP_CS_18);
+	GPIO_PIN(DISP_CS_18) = HIGH;
+	bridge_register(0x14, 0x0600);
+	return true;
+}
+
+void hal_s66_bridge_end(void) {
+	bridge_register(0x14, 0x1600);
+	GPIO_PIN(DISP_CS_18) = session_disp_cs;
+	if (session_narrow)
+		serial_mode(false);
+	hal_mutex_unlock(&bridge_mutex);
+}
+
+bool hal_s66_bridge_read(uint16_t addr, uint16_t *value) {
+	return bridge_read(addr, value);
+}
+
+bool hal_s66_bridge_write(uint16_t addr, uint16_t value) {
+	return bridge_register(addr, value);
 }

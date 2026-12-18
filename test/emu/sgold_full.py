@@ -195,6 +195,9 @@ def exercise(name, flash, ram=None):
         # The emulator seeds a running, valid counter at its first start (doc/hw/rtc.md fact 12).
         require(re.search(r'rtc: 32 kHz clock (started|running), time ok', log),
                 'RTC not started or its time not read')
+        # The emulated S1D13716 has no card controller: its identity reads 0, so no card.
+        require('s66 card: bridge register 0000 = 0000' in log and 'storaged: no card' in log,
+                'expected the S66 card driver to stop at the bridge identity')
         mounts = re.findall(r'(\d+) records, 0 repaired\s+'
                             r'sieffs: (\S+) object check, 0 mended\s+'
                             r'sgold: (/\S+) mounted', log)

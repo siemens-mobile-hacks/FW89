@@ -25,8 +25,8 @@ if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
 fi
 readonly BOARDS=${CHECK_BOARDS:-el71 s75 s68}
 for b in $BOARDS; do
-	if [ "$b" != el71 ] && [ "$b" != e71 ] && [ "$b" != s75 ] && [ "$b" != s68 ] && [ "$b" != s66 ]; then
-		echo "check.sh: CHECK_BOARDS takes el71, e71, s75, s68 and s66, not '$b'" >&2
+	if [ "$b" != el71 ] && [ "$b" != e71 ] && [ "$b" != s75 ] && [ "$b" != s68 ] && [ "$b" != s66 ] && [ "$b" != s65 ]; then
+		echo "check.sh: CHECK_BOARDS takes el71, e71, s75, s68, s66 and s65, not '$b'" >&2
 		exit 2
 	fi
 done
@@ -60,6 +60,10 @@ declare -A DESCRIPTION=(
 emu_tests() {
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
+	# The full image on the S65 (CHECK_BOARDS=s65 CHECK_TESTS=sgold-s65-card-ram).
+	if [[ " $BOARDS " == *" s65 "* && " $TESTS " == *" sgold-s65-card-ram "* ]]; then
+		emu_test sgold-s65-card-ram s65 '^(PASS|FAIL)' test/emu/sgold_s65_card.py --no-build
+	fi
 	if [[ " $BOARDS " == *" s66 "* ]]; then
 		if [[ " $TESTS " == *" sgold-audio "* || " $TESTS " == *" sgold-audio-ram "* ]]; then
 			emu_test sgold-audio s66 '^(audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build
@@ -466,7 +470,7 @@ emu_prepare() {
 		if [ "${RESULT[build]:-}" != PASS ]; then
 			queue_images "$board" emu-prepare
 		fi
-		[ "$board" = s66 ] && continue
+		[ "$board" = s66 ] || [ "$board" = s65 ] && continue
 		needed ram-bare && prepare "$board ram-bare" python3 tools/fw89.py build --board "$board" \
 			--config bare --ram
 		needed ram-debug && prepare "$board ram-debug" python3 tools/fw89.py build --board "$board" \
@@ -486,10 +490,10 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full sgold-files sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram'
+	[sgold-full]='sgold-full sgold-files sgold-rtc sgold-audio sgold-storage sgold-format sgold-bootsvc' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
-	[debug]='! uart-probe sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
+	[debug]='! uart-probe sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp aac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp'
 )
@@ -675,6 +679,14 @@ tier_lint() {
 IMAGES=(bare nsh release debug)
 queue_images() {
 	local board=$1 tier=$2 what
+	if [ "$board" = s65 ]; then
+		# The same image as the S66's: built once, by the S66's job when it runs too.
+		[[ " $BOARDS " == *" s66 "* ]] && return
+		needed sgold-full-ram && queue_job "$tier $board full-ram" \
+			"build/check-$tier-$board-full-ram.log" \
+			python3 tools/fw89.py build --board sgold-132x176 --ram -j "$BUILD_J"
+		return
+	fi
 	if [ "$board" = s66 ]; then
 		if needed sgold-full; then
 			queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
@@ -725,6 +737,8 @@ tier_build() {
 	run_jobs || status=$?
 	[ "$status" -ne 130 ] || return 1
 	for board in $BOARDS; do
+		# The S65 has only the full RAM image, which its emulator test checks.
+		[ "$board" = s65 ] && continue
 		for what in "${IMAGES[@]}"; do
 			if [ "$board" = s66 ]; then
 				[[ "$what" == bare || "$what" == nsh ]] || continue

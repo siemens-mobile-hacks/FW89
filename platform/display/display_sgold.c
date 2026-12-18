@@ -30,7 +30,9 @@ int display_init(void) {
 		return -EIO;
 	hal_log(HAL_LOG_INFO, "sgold: display %s 132x176", fw89_board()->panel_name);
 	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
+		hal_s66_bridge_lock();
 		int ret = panel_ssd1286.init();
+		hal_s66_bridge_unlock();
 		if (ret < 0)
 			return ret;
 	}
@@ -38,9 +40,7 @@ int display_init(void) {
 	return 0;
 }
 
-static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
-	if (!px || x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 || x2 >= 132 || y2 >= 176)
-		return -EINVAL;
+static int panel_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	unsigned width = x2 - x1 + 1;
 	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
 		int ret = panel_ssd1286.set_window(x1, y1, x2, y2);
@@ -49,6 +49,16 @@ static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 		return panel_ssd1286.write(px, width * (y2 - y1 + 1), NULL, NULL);
 	}
 	return hal_sgold_display_write(x1, y1, width, y2 - y1 + 1, px, width) ? 0 : -EIO;
+}
+
+/* The S66 card controller shares the bridge (hal/sgold.h): one whole update at a time. */
+static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
+	if (!px || x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 || x2 >= 132 || y2 >= 176)
+		return -EINVAL;
+	hal_s66_bridge_lock();
+	int ret = panel_rect(x1, y1, x2, y2, px);
+	hal_s66_bridge_unlock();
+	return ret;
 }
 
 int display_backlight_set(unsigned level) {

@@ -167,7 +167,7 @@ void *hal_dma_alloc(size_t size) {
 }
 
 bool hal_dma_reachable(const void *addr, size_t len) {
-#ifdef CONFIG_FW89_RAMBOOT
+#if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	return !pmb887x_paging_overlaps((uintptr_t)addr, len);
 #else
 	(void)addr;
