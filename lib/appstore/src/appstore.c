@@ -78,14 +78,20 @@ static int fail(struct appstore *s, int err, const char *fmt, ...) {
 	return err;
 }
 
+/* By table: a record's body is megabytes, and the bitwise loop took seconds on the phone. */
 static uint32_t crc32(uint32_t crc, const void *p, size_t len) {
+	static uint32_t table[256];
+	if (!table[1])
+		for (uint32_t i = 0; i < 256; i++) {
+			uint32_t c = i;
+			for (int k = 0; k < 8; k++)
+				c = (c >> 1) ^ (0xEDB88320u & -(c & 1));
+			table[i] = c;
+		}
 	const uint8_t *b = p;
 	crc = ~crc;
-	while (len--) {
-		crc ^= *b++;
-		for (int k = 0; k < 8; k++)
-			crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1));
-	}
+	while (len--)
+		crc = table[(crc ^ *b++) & 0xFF] ^ (crc >> 8);
 	return ~crc;
 }
 
@@ -122,12 +128,27 @@ static bool readonly_at(const struct appstore *s, uint32_t addr) {
 	return k < 0 || s->f.span[k].readonly;
 }
 
-static void worked(struct appstore *s, uint32_t bytes) {
-	s->work_done += bytes;
-	if (s->work_total < s->work_done)
-		s->work_total = s->work_done;
+static void worked(struct appstore *s, uint32_t erased, uint32_t programmed) {
+	struct appstore_work *w = &s->work;
+	w->erased += erased;
+	w->programmed += programmed;
+	if (w->erases < w->erased)
+		w->erases = w->erased;
+	if (w->bytes < w->programmed)
+		w->bytes = w->programmed;
 	if (s->e.progress)
-		s->e.progress(s->e.ctx, s->work_done, s->work_total);
+		s->e.progress(s->e.ctx, w);
+}
+
+static void step(struct appstore *s, int st) {
+	if (s->e.step)
+		s->e.step(s->e.ctx, st);
+}
+
+/* allocate() found room for SIZE bytes after ERASES erases. */
+static void expect(struct appstore *s, unsigned erases, uint32_t size) {
+	s->work.erases += erases;
+	s->work.bytes += size;
 }
 
 static int program(struct appstore *s, uint32_t addr, const void *src, size_t len) {
@@ -135,7 +156,7 @@ static int program(struct appstore *s, uint32_t addr, const void *src, size_t le
 		return -EROFS;
 	s->writes++;
 	int ret = s->f.program(s->f.ctx, addr, src, len);
-	worked(s, (uint32_t)len);
+	worked(s, 0, (uint32_t)len);
 	return ret;
 }
 
@@ -144,7 +165,7 @@ static int erase(struct appstore *s, uint32_t addr) {
 		return -EROFS;
 	s->writes++;
 	int ret = s->f.erase(s->f.ctx, addr);
-	worked(s, s->f.span[span_of(s, addr)].block);
+	worked(s, 1, 0);
 	return ret;
 }
 
@@ -488,12 +509,15 @@ struct space {
 };
 
 static bool page_erased(const struct appstore *s, uint32_t addr) {
-	const uint8_t *p = at(s, addr);
-	for (uint32_t i = 0; i < APPSTORE_PAGE; i += 4)
-		if (rd32(p + i) != ERASED)
+	const uint32_t *p = (const uint32_t *)(const void *)at(s, addr);
+	for (uint32_t i = 0; i < APPSTORE_PAGE / 4; i += 8)
+		if ((p[i] & p[i + 1] & p[i + 2] & p[i + 3] & p[i + 4] & p[i + 5] & p[i + 6] & p[i + 7]) !=
+		        ERASED)
 			return false;
 	return true;
 }
+
+static unsigned page_index(const struct space *sp, uint32_t addr);
 
 static int space_init(struct appstore *s, struct space *sp, uint32_t reserve_from,
         uint32_t reserve_to) {
@@ -519,12 +543,11 @@ static int space_init(struct appstore *s, struct space *sp, uint32_t reserve_fro
 		const struct appstore_module *m = &s->rec[i];
 		if (!s->live[i] && !s->tomb[i])
 			continue;
-		for (uint32_t a = m->addr; a < m->addr + m->size; a += APPSTORE_PAGE)
-			for (unsigned q = 0; q < sp->pages; q++)
-				if (sp->page_addr[q] == a) {
-					sp->status[q] = PAGE_LIVE;
-					break;
-				}
+		for (uint32_t a = m->addr; a < m->addr + m->size; a += APPSTORE_PAGE) {
+			unsigned q = page_index(sp, a);
+			if (q < sp->pages && sp->page_addr[q] == a)
+				sp->status[q] = PAGE_LIVE;
+		}
 	}
 	for (unsigned q = 0; q < sp->pages; q++)
 		if ((sp->page_addr[q] >= reserve_from && sp->page_addr[q] < reserve_to) ||
@@ -786,7 +809,7 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 	memcpy(buf + HDR_OFF, h, sizeof(*h));
 	/* allocate() expected the whole record: what it programs is the used part and the commit. */
 	uint32_t spared = h->size - (h->used - HDR_OFF + 4);
-	s->work_total = s->work_total > spared ? s->work_total - spared : 0;
+	s->work.bytes = s->work.bytes > spared ? s->work.bytes - spared : 0;
 	int ret = 0;
 	for (uint32_t o = HDR_OFF; !ret && o < h->used; o = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE) {
 		uint32_t end = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE;
@@ -794,6 +817,10 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 	}
 	if (ret)
 		return fail(s, ret, "programming at %08lx failed", (unsigned long)addr);
+	if (s->finish_step) {
+		s->finish_step = false;
+		step(s, APPSTORE_STEP_FINISH);
+	}
 	if (crc32(0, at(s, addr + META_OFF), h->used - META_OFF) != h->body_crc ||
 	        memcmp(hdr_at(s, addr), h, sizeof(*h)) != 0)
 		return fail(s, -EIO, "the record at %08lx reads back wrong", (unsigned long)addr);
@@ -824,7 +851,7 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	unsigned erases;
 	uint32_t a = find_run(s, &sp, size, &erases);
 	if (a)
-		s->work_total += erases * s->f.span[span_of(s, a)].block + size;
+		expect(s, erases, size);
 	if (a && prepare_run(s, &sp, a, size))
 		a = 0;
 	space_free(&sp);
@@ -872,7 +899,7 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 			return 0;
 		a = find_run(s, &sp, size, &erases);
 		if (a)
-			s->work_total += erases * s->f.span[span_of(s, a)].block + size;
+			expect(s, erases, size);
 		if (a && prepare_run(s, &sp, a, size))
 			a = 0;
 		space_free(&sp);
@@ -894,7 +921,7 @@ static uint32_t allocate_outside(struct appstore *s, uint32_t size, uint32_t fro
 	unsigned erases = 0;
 	uint32_t a = find_run(s, &sp, size, &erases);
 	if (a)
-		s->work_total += erases * s->f.span[span_of(s, a)].block + size;
+		expect(s, erases, size);
 	if (a && prepare_run(s, &sp, a, size))
 		a = 0;
 	space_free(&sp);
@@ -1105,6 +1132,7 @@ static void retire_superseded(struct appstore *s, int fresh) {
 
 int appstore_install(struct appstore *s, const void *elf, size_t len, const char *bundle,
         char *why, size_t why_len) {
+	step(s, APPSTORE_STEP_CHECK);
 	struct elfload *m = calloc(1, sizeof(*m));
 	struct build b = {.s = s};
 	uint8_t *buf = NULL;
@@ -1210,10 +1238,13 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 		plan(&l, strings_len, (uint32_t)m->manifest_len,
 		        (uint32_t)(m->imports_len + m->exports_len), nexports, b.nrel, 0,
 		        m->size[ELFLOAD_CODE], m->size[ELFLOAD_HOT], data_init, 0);
+	if (!ret)
+		step(s, APPSTORE_STEP_ROOM);
 	uint32_t addr = ret ? 0 : allocate(s, l.size, -1);
 	if (!ret && !addr)
 		ret = say(why, why_len, -ENOSPC, "%s doesn't fit: %s", name, s->error);
 	if (!ret) {
+		step(s, APPSTORE_STEP_LINK);
 		buf = malloc(l.size);
 		if (!buf)
 			ret = say(why, why_len, -ENOMEM, "%s: not enough memory to install (%lu KiB)", name,
@@ -1319,7 +1350,10 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 		ex[k].region = (uint32_t)region_of(a, &off);
 		ex[k].off = off;
 	}
+	step(s, APPSTORE_STEP_WRITE);
+	s->finish_step = true;
 	ret = write_record(s, addr, buf, h);
+	s->finish_step = false;
 	if (ret) {
 		ret = say(why, why_len, ret, "%s: %s", name, s->error);
 		goto out;

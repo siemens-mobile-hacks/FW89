@@ -291,11 +291,12 @@ static void poll_job(void *ctx) {
 	const char *what = t->job_kind == FW89_STORE_JOB_INSTALL ? TR("installing") : TR("uninstalling");
 	char name[48], why[160] = "";
 	unsigned pct = 0;
+	const char *step = "";
 	int ret;
-	if (fw89_store_job_get(name, sizeof(name), &pct) == 1) {
+	if (fw89_store_job_get(name, sizeof(name), &pct, &step) == 1) {
 		if (pct >= t->job_shown + 10) {
 			t->job_shown = pct - pct % 10;
-			print(s, "%s %s: %u%%\n", what, name, t->job_shown);
+			print(s, "%s %s: %u%% (%s)\n", what, name, t->job_shown, step);
 		}
 		return;
 	}
@@ -321,7 +322,8 @@ static int start_job(fw89_screen *s, int kind, const char *arg) {
 	}
 	char name[48];
 	unsigned pct;
-	fw89_store_job_get(name, sizeof(name), &pct);
+	const char *step = "";
+	fw89_store_job_get(name, sizeof(name), &pct, &step);
 	t->job = poll;
 	t->job_kind = kind;
 	t->job_shown = 0;

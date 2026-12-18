@@ -22,8 +22,10 @@
  *   store: no apps area
  *   store: mount failed: <why>
  *   store: <name> installed|uninstalled|... (the line for the user)
+ *   store: step read|check|room|link|write|finish|remove <ms> ms, <n> erases, <k> KiB programmed
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -33,6 +35,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <fw89/app.h>
@@ -147,12 +151,198 @@ static uint32_t core_id(void) {
 	return h ? h : 1;
 }
 
-static atomic_uint g_work_done, g_work_total;
+/* --- An install's steps and progress ------------------------------------------------------------
+ *
+ * The bar shows time: the time spent over that plus the time estimated for the rest. A step's
+ * estimate comes from what it works on (the file's size, the area's, the chip's typical erase
+ * and buffer times from its CFI table). A step that counts its work (bytes read, erases, bytes
+ * programmed) is extrapolated from its own rate once it has begun; the CPU's steps are scaled by
+ * how long the check took against its estimate. */
 
-static void progress(void *ctx, uint32_t done, uint32_t total) {
+enum { ST_READ, ST_CHECK, ST_ROOM, ST_LINK, ST_WRITE, ST_FINISH, ST_REMOVE, ST_COUNT };
+static const char *const g_step_names[ST_COUNT] = {
+        "read", "check", "room", "link", "write", "finish", "remove"};
+static const char *const g_step_keys[ST_COUNT] = {"store.step_check", "store.step_check",
+        "store.step_room", "store.step_write", "store.step_write", "store.step_finish",
+        "store.step_remove"};
+
+/* The phone's speeds where no chip table says (the EL71's, D111): the card through vfat, and the
+ * CPU's link, area scan and CRC per MiB, about six times the emulator's (whose CPU runs faster
+ * than the phone's while its flash, with "fw89 flash-times", takes the chip's time). */
+#define READ_MS_PER_MIB   1000u
+#define CHECK_MS_PER_MIB  2500u
+#define SCAN_MS_PER_MIB   300u
+#define FINISH_MS_PER_MIB 600u
+#define REMOVE_MS         1000u
+
+static struct {
+	atomic_int step; /* ST_*, -1: none */
+	atomic_uint start_ms, step_ms[ST_COUNT];
+	atomic_uint file, read; /* bytes */
+	atomic_uint erased, erases, programmed, bytes;
+	uint32_t area, erase_ms, buffer_us, buffer; /* set when the job starts */
+	uint32_t step_erased, step_programmed;     /* for the console line */
+} g_pr = {.step = -1};
+
+static uint32_t now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
+}
+
+static void progress(void *ctx, const struct appstore_work *w) {
 	(void)ctx;
-	atomic_store(&g_work_done, done);
-	atomic_store(&g_work_total, total);
+	atomic_store(&g_pr.erased, w->erased);
+	atomic_store(&g_pr.erases, w->erases);
+	atomic_store(&g_pr.programmed, w->programmed);
+	atomic_store(&g_pr.bytes, w->bytes);
+}
+
+/* The next step, -1 at the end: the console line for the one before. */
+static void step_to(int st) {
+	uint32_t now = now_ms(), erased = atomic_load(&g_pr.erased);
+	uint32_t programmed = atomic_load(&g_pr.programmed);
+	int was = atomic_load(&g_pr.step);
+	if (was >= 0)
+		syslog(LOG_INFO, "store: step %s %lu ms, %lu erases, %lu KiB programmed\n",
+		        g_step_names[was], (unsigned long)(now - atomic_load(&g_pr.step_ms[was])),
+		        (unsigned long)(erased - g_pr.step_erased),
+		        (unsigned long)((programmed - g_pr.step_programmed) / 1024));
+	g_pr.step_erased = erased;
+	g_pr.step_programmed = programmed;
+	if (st >= 0)
+		atomic_store(&g_pr.step_ms[st], now);
+	atomic_store(&g_pr.step, st);
+}
+
+static void lib_step(void *ctx, int st) {
+	(void)ctx;
+	step_to(ST_CHECK + st);
+}
+
+static void progress_start(uint32_t file) {
+	memset(&g_s.work, 0, sizeof(g_s.work));
+	atomic_store(&g_pr.erased, 0);
+	atomic_store(&g_pr.erases, 0);
+	atomic_store(&g_pr.programmed, 0);
+	atomic_store(&g_pr.bytes, 0);
+	atomic_store(&g_pr.read, 0);
+	atomic_store(&g_pr.file, file);
+	atomic_store(&g_pr.start_ms, now_ms());
+	g_pr.area = 0;
+	g_pr.step_erased = g_pr.step_programmed = 0;
+	for (unsigned k = 0; k < g_s.f.nspans; k++)
+		g_pr.area += g_s.f.span[k].size;
+	if (apps_area_times(&g_pr.erase_ms, &g_pr.buffer_us, &g_pr.buffer) || !g_pr.buffer) {
+		g_pr.erase_ms = 1024;
+		g_pr.buffer_us = 2048;
+		g_pr.buffer = 1024;
+	}
+}
+
+static uint32_t per_mib(uint32_t bytes, uint32_t ms) {
+	return (uint32_t)((uint64_t)bytes * ms >> 20);
+}
+
+/* Step ST's estimate in ms, the CPU's scaled by K/1024. */
+static uint32_t estimate(int st, uint32_t k) {
+	uint32_t file = atomic_load(&g_pr.file), bytes = atomic_load(&g_pr.bytes);
+	switch (st) {
+		case ST_READ:
+			return per_mib(file, READ_MS_PER_MIB);
+		case ST_CHECK:
+			return (uint32_t)((uint64_t)per_mib(file, CHECK_MS_PER_MIB) * k >> 10);
+		case ST_LINK: /* measured: twice the check (the link again, the record built) */
+			return (uint32_t)((uint64_t)per_mib(file, 2 * CHECK_MS_PER_MIB) * k >> 10);
+		case ST_ROOM:
+			return (uint32_t)((uint64_t)per_mib(g_pr.area, SCAN_MS_PER_MIB) * k >> 10) +
+			       atomic_load(&g_pr.erases) * g_pr.erase_ms;
+		case ST_WRITE:
+			/* Before the room is found, about the file's size. */
+			return (uint32_t)((uint64_t)(bytes ? bytes : file) * g_pr.buffer_us / g_pr.buffer / 1000u);
+		case ST_FINISH:
+			return (uint32_t)((uint64_t)per_mib(file, FINISH_MS_PER_MIB) * k >> 10);
+		case ST_REMOVE:
+			return REMOVE_MS;
+	}
+	return 0;
+}
+
+/* How far the job is, 0-99, and its step (ST_*, -1 none). */
+static unsigned job_percent(int *step) {
+	int st = atomic_load(&g_pr.step);
+	*step = st;
+	if (st < 0)
+		return 0;
+	uint32_t now = now_ms(), k = 1024;
+	uint32_t check_est = per_mib(atomic_load(&g_pr.file), CHECK_MS_PER_MIB);
+	if (st > ST_CHECK && st != ST_REMOVE && check_est) {
+		uint32_t took = atomic_load(&g_pr.step_ms[ST_CHECK + 1]) - atomic_load(&g_pr.step_ms[ST_CHECK]);
+		k = (uint32_t)((uint64_t)took * 1024 / check_est);
+		k = k < 200 ? 200 : k > 10240 ? 10240 : k;
+	}
+	uint32_t in_step = now - atomic_load(&g_pr.step_ms[st]), est = estimate(st, k);
+	uint32_t done = 0, total = 0;
+	switch (st) {
+		case ST_READ:
+			done = atomic_load(&g_pr.read), total = atomic_load(&g_pr.file);
+			break;
+		case ST_ROOM:
+			done = atomic_load(&g_pr.erased), total = atomic_load(&g_pr.erases);
+			break;
+		case ST_WRITE:
+			done = atomic_load(&g_pr.programmed), total = atomic_load(&g_pr.bytes);
+			break;
+	}
+	uint64_t rest;
+	if (total && done * 50u >= total) /* 2 % counted: its own rate */
+		rest = (uint64_t)in_step * (total - done) / done;
+	else if (in_step < est)
+		rest = est - in_step;
+	else
+		rest = est / 8 + 100; /* late: creep on */
+	for (int s = st + 1; s <= ST_FINISH && st != ST_REMOVE; s++)
+		rest += estimate(s, k);
+	uint64_t spent = now - atomic_load(&g_pr.start_ms);
+	unsigned pct = spent + rest ? (unsigned)(spent * 100 / (spent + rest)) : 0;
+	return pct > 99 ? 99 : pct;
+}
+
+/* The file, read in pieces for the progress. */
+static uint8_t *read_file(const char *path, size_t max, size_t *len, int *err) {
+	int fd = open(path, O_RDONLY);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) < 0) {
+		*err = -errno;
+		if (fd >= 0)
+			close(fd);
+		return NULL;
+	}
+	if (st.st_size <= 0 || (uint64_t)st.st_size > max) {
+		close(fd);
+		*err = -ENOEXEC;
+		return NULL;
+	}
+	progress_start((uint32_t)st.st_size);
+	step_to(ST_READ);
+	uint8_t *buf = malloc((size_t)st.st_size);
+	size_t got = 0;
+	*err = buf ? 0 : -ENOMEM;
+	while (buf && got < (size_t)st.st_size) {
+		size_t n = (size_t)st.st_size - got;
+		ssize_t r = read(fd, buf + got, n > 32768 ? 32768 : n);
+		if (r <= 0) {
+			*err = r < 0 ? -errno : -EIO;
+			free(buf);
+			buf = NULL;
+			break;
+		}
+		got += (size_t)r;
+		atomic_store(&g_pr.read, (uint32_t)got);
+	}
+	close(fd);
+	*len = got;
+	return buf;
 }
 
 static bool in_use(void *ctx, const struct appstore_module *m) {
@@ -346,7 +536,8 @@ static bool mounted(void) {
 	        .map_data = map_data,
 	        .map_hot = map_hot,
 	        .unmap = unmap,
-	        .progress = progress};
+	        .progress = progress,
+	        .step = lib_step};
 	int ret = appstore_mount(&g_s, &fl, &env, true);
 	if (ret) {
 		syslog(LOG_ERR, "store: mount failed: %s\n", g_s.error);
@@ -598,7 +789,7 @@ static int install_pkg(const char *path, char *why, size_t len) {
 	stem(path, bundle, sizeof(bundle));
 	size_t zlen;
 	int err = 0;
-	uint8_t *z = module_read_file(path, PKG_MAX, &zlen, &err);
+	uint8_t *z = read_file(path, PKG_MAX, &zlen, &err);
 	if (!z)
 		return outcome(err ? err : -EIO, bundle, "", why, len);
 	uint32_t eocd = 0, count = 0, cd = 0;
@@ -682,15 +873,8 @@ static int install_pkg(const char *path, char *why, size_t len) {
 	return outcome(ret, ret ? bundle : last, msg, why, len);
 }
 
-static void work_start(void) {
-	g_s.work_done = g_s.work_total = 0;
-	atomic_store(&g_work_done, 0);
-	atomic_store(&g_work_total, 0);
-}
-
 int fw89_store_install(const char *path, char *why, size_t len) {
 	lock();
-	work_start();
 	int ret;
 	char name[APPSTORE_NAME_MAX + 1];
 	if (refuse_writes(why, len)) {
@@ -700,7 +884,7 @@ int fw89_store_install(const char *path, char *why, size_t len) {
 	} else {
 		size_t flen;
 		int err = 0;
-		uint8_t *elf = module_read_file(path, PKG_MAX, &flen, &err);
+		uint8_t *elf = read_file(path, PKG_MAX, &flen, &err);
 		char msg[160] = "";
 		stem(path, name, sizeof(name));
 		if (!elf) {
@@ -711,13 +895,15 @@ int fw89_store_install(const char *path, char *why, size_t len) {
 			free(elf);
 		}
 	}
+	step_to(-1);
 	unlock();
 	return ret;
 }
 
 int fw89_store_uninstall(const char *name, char *why, size_t len) {
 	lock();
-	work_start();
+	progress_start(0);
+	step_to(ST_REMOVE);
 	int ret = -EBUSY;
 	if (!refuse_writes(why, len)) {
 		char msg[160] = "";
@@ -729,6 +915,7 @@ int fw89_store_uninstall(const char *name, char *why, size_t len) {
 		module_say(why, len, key, name, 0, msg);
 		syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
 	}
+	step_to(-1);
 	unlock();
 	return ret;
 }
@@ -770,8 +957,7 @@ int fw89_store_job_start(int kind, const char *arg) {
 		stem(arg, g_job.name, sizeof(g_job.name));
 	else
 		snprintf(g_job.name, sizeof(g_job.name), "%s", arg);
-	atomic_store(&g_work_done, 0);
-	atomic_store(&g_work_total, 0);
+	atomic_store(&g_pr.step, -1);
 	atomic_store(&g_job.ended, false);
 	atomic_store(&g_job_running, true);
 	pthread_attr_t attr;
@@ -792,13 +978,15 @@ int fw89_store_job_start(int kind, const char *arg) {
 	return 0;
 }
 
-int fw89_store_job_get(char *name, size_t nlen, unsigned *percent) {
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
 	if (!g_job.started)
 		return -ENOENT;
 	snprintf(name, nlen, "%s", g_job.name);
-	uint32_t done = atomic_load(&g_work_done), total = atomic_load(&g_work_total);
-	unsigned pct = total ? (unsigned)((uint64_t)done * 100 / total) : 0;
-	*percent = pct > 99 ? 99 : pct;
+	int st;
+	*percent = job_percent(&st);
+	*step = fw89_tr(g_step_keys[st >= 0 ? st
+	                        : g_job.kind == FW89_STORE_JOB_INSTALL ? ST_CHECK
+	                                                               : ST_REMOVE]);
 	return atomic_load(&g_job.ended) ? 0 : 1;
 }
 
@@ -916,8 +1104,8 @@ int fw89_store_job_start(int kind, const char *arg) {
 	return -ENODEV;
 }
 
-int fw89_store_job_get(char *name, size_t nlen, unsigned *percent) {
-	(void)name, (void)nlen, (void)percent;
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
+	(void)name, (void)nlen, (void)percent, (void)step;
 	return -ENOENT;
 }
 
@@ -955,11 +1143,12 @@ static void run_poll(void *ctx) {
 	(void)ctx;
 	char name[48], why[160] = "";
 	unsigned pct = 0;
-	if (fw89_store_job_get(name, sizeof(name), &pct) == 1) {
+	const char *step = "";
+	if (fw89_store_job_get(name, sizeof(name), &pct, &step) == 1) {
 		if (pct > g_run.shown)
 			g_run.shown = pct;
 		if (g_run.s)
-			fw89_progress_update(g_run.s, name, "", g_run.shown, "");
+			fw89_progress_update(g_run.s, name, step, g_run.shown, NULL);
 		return;
 	}
 	int ret = -EIO;
@@ -997,10 +1186,11 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	g_run.poll = poll;
 	g_run.shown = 0;
 	g_run.done = done;
-	fw89_store_job_get(name, sizeof(name), &pct);
+	const char *step = "";
+	fw89_store_job_get(name, sizeof(name), &pct, &step);
 	fw89_progress_show(s, kind == FW89_STORE_JOB_INSTALL ? FW89_ICON_SQUARES_FOUR : FW89_ICON_TRASH,
 	        fw89_tr(kind == FW89_STORE_JOB_INSTALL ? "store.installing" : "store.uninstalling"),
 	        run_closed);
-	fw89_progress_update(s, name, "", 0, "");
+	fw89_progress_update(s, name, step, 0, NULL);
 	return 0;
 }

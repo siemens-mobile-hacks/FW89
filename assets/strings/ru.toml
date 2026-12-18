@@ -832,6 +832,11 @@ already = "{name} уже работает"
 busy = "Подождите: пакет устанавливается или удаляется"
 installing = "Установка"
 uninstalling = "Удаление"
+step_check = "Проверка файла"
+step_room = "Освобождение места"
+step_write = "Запись"
+step_finish = "Завершение"
+step_remove = "Удаление"
 
 [documents]
 encrypted = "Зашифрованные PDF не поддерживаются"

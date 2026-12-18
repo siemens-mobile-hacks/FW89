@@ -94,6 +94,21 @@ struct appstore_module {
 };
 
 /* What the store needs from the firmware it links against. */
+/* An install's steps, in order (appstore_env.step). */
+enum appstore_step {
+	APPSTORE_STEP_CHECK,  /* the module parsed and linked a first time */
+	APPSTORE_STEP_ROOM,   /* room found: the area scanned, erases, and moves when compacting */
+	APPSTORE_STEP_LINK,   /* linked at its place */
+	APPSTORE_STEP_WRITE,  /* programmed */
+	APPSTORE_STEP_FINISH, /* read back, committed, what it replaces retired, dependents relinked */
+};
+
+/* Flash work since the caller zeroed appstore.work: done, and expected by the allocations. */
+struct appstore_work {
+	uint32_t erased, erases;
+	uint32_t programmed, bytes;
+};
+
 struct appstore_env {
 	void *ctx;
 	const char *core_version; /* "0.44" */
@@ -115,9 +130,10 @@ struct appstore_env {
 	 * themselves otherwise. Read-only and executable either way. */
 	int (*map_hot)(void *ctx, uint32_t va, uint32_t flash, uint32_t size);
 	void (*unmap)(void *ctx, uint32_t va, uint32_t size);
-	/* After each program and erase: the flash work done and expected since work_done and
-	 * work_total were last zeroed, in bytes (an erase counts its block). May be NULL. */
-	void (*progress)(void *ctx, uint32_t done, uint32_t total);
+	/* After each program and erase: appstore.work. May be NULL. */
+	void (*progress)(void *ctx, const struct appstore_work *w);
+	/* At the start of each of an install's steps (enum appstore_step). May be NULL. */
+	void (*step)(void *ctx, int step);
 };
 
 struct appstore {
@@ -129,7 +145,8 @@ struct appstore {
 	uint8_t tomb[APPSTORE_MAX]; /* rec[i] is a tombstone still hiding a read-only copy */
 	uint32_t next_seq;
 	uint32_t writes; /* program and erase calls made, for the tests */
-	uint32_t work_done, work_total; /* env.progress: the caller zeroes them before a call */
+	struct appstore_work work; /* env.progress: the caller zeroes it before a call */
+	bool finish_step;          /* write_record: report APPSTORE_STEP_FINISH after programming */
 	char error[128];
 	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */
 };

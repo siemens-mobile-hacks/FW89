@@ -836,6 +836,11 @@ already = "{name} is already running"
 busy = "Wait: a package is being installed or removed"
 installing = "Installing"
 uninstalling = "Uninstalling"
+step_check = "Checking file"
+step_room = "Making room"
+step_write = "Writing"
+step_finish = "Finishing"
+step_remove = "Removing"
 
 [documents]
 encrypted = "Encrypted PDF unsupported"

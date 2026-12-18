@@ -67,9 +67,9 @@ enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL };
 /* Starts a job on PATH (an install) or NAME (an uninstall): 0, -EBUSY while another runs, or
  * -ENOMEM. */
 int fw89_store_job_start(int kind, const char *arg);
-/* 1 while the job runs (NAME: the package's, PERCENT: how far), 0 once it ended (collect it with
- * fw89_store_job_end), -ENOENT if there is none. */
-int fw89_store_job_get(char *name, size_t nlen, unsigned *percent);
+/* 1 while the job runs (NAME: the package's, PERCENT: how far by time, STEP: what it does, for
+ * the user), 0 once it ended (collect it with fw89_store_job_end), -ENOENT if there is none. */
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step);
 /* Collects an ended job: its result, and the line for the user in WHY. -EBUSY while it runs. */
 int fw89_store_job_end(int *ret, char *why, size_t len);
 /* Runs a job with a progress dialog on S: the package's name and a bar. Then DONE(S, ret, why),

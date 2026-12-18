@@ -4028,6 +4028,34 @@ bare build would change, and a 2 ms buffer would wait a whole tick); raising pow
 (any other service at 100 would starve the same way); the job at priority 1 (the Java VM's
 background loop and the DSP benchmark run there and would keep it from ever finishing).
 
+*Result, FFmpeg's benchmark on the owner's EL71 (2026-12-18, 771e3bb7 debug, 5 runs each, CPU busy
+time medians, `ffbench.txt`).* H.264 (500 frames, 320 x 240): built in 73.7 s, the package from
+apps flash 74.8 s (+1.6 %), with hot code in SDRAM 73.3 s (−0.5 %). MPEG-4 Part 2: 27.3 s,
+26.4 s (−3.3 %), 28.2 s (+3.3 %). Each variant's runs spread by 3–7 s, more than any difference
+between them: code run in place from apps flash costs nothing measurable, and the hot variant
+gains nothing, so it isn't kept. No heartbeat lapsed during the installs.
+
+*Amendment, the install's progress by time (owner 2026-12-18: the bar sat at 0 % for about a
+minute, jumped to 7 %, then hung at 99 % for about 10 s).* The bar counted only flash work
+(bytes programmed, an erase as its block), while an install also reads the file, links it twice
+and scans the area, all CPU, and an erase takes far longer per byte than programming. Now the
+store reports its steps (`appstore_env.step`: check, room, link, write, finish) and its flash work
+apart (`struct appstore_work`: erases and bytes, done and expected), and the bar shows time: the
+time spent over that plus the rest's estimate. The estimates come from the file's and the area's
+size, the chip's typical erase and buffer times from its CFI table (`apps_area_times`), and per-MiB
+CPU costs set from the emulator's measured steps times six (its CPU runs about six times the
+phone's: ffbench's H.264 frames, 25 ms against the phone's 147 ms); a step that counts its work
+(bytes read, erases, bytes programmed) is extrapolated from its own rate, and the CPU's later steps
+are scaled by how long the check took. The step shows under the bar ("Checking file", "Making
+room", "Writing", "Finishing") and in the terminal's lines, and each step's time goes to the
+console (`store: step write 9120 ms, 0 erases, 2028 KiB programmed`). Measured with the EL71's
+flash times in the emulator, a 2 MiB ffmpeg.elf: read 20 ms (from /data), check 850 ms, room
+110 ms (2690 ms with erases), link 1700 ms, write 9.3 s, finish 200 ms. Two cheap fixes: the area
+scan (every page read for "erased", live pages found by a linear search per page) took 2040 ms
+and now takes 110 ms, and the CRC over the record (twice per install, and once per record at every
+start) is by table instead of bit by bit. Not chosen: a bar per step (it restarts four times);
+linking once (the record's size depends on the relocations the first link counts).
+
 ## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
 
 *2026-12-17, owner; implemented the same day (branch fw89-gsm-oom), emulator-tested

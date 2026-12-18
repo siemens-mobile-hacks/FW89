@@ -14,7 +14,7 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
     and opens it as an app; a second install while it runs is refused ("Close counter first");
   - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
     uninstalls shout, and textutil, of its bundle, goes along;
-  - Files's install and the power cut run with the EL71 chip's flash times ("fw89 flash-times"):
+  - Files's install and the power cut run with slow flash ("fw89 flash-times"):
     the UI answers during the install (its progress dialog: files-installing.png), no heartbeat
     lapses (D111: an install in the UI thread starved powerd on the phone);
   - a power cut: the emulator is stopped while hot.elf is being installed again; the next boot
@@ -48,8 +48,6 @@ ANSI = re.compile(r'\x1b\[[0-9;]*m')
 GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176'}
 BAD = re.compile(r'assert|unclaimed|PANIC|up_assert|did not reach its own code|'
                  r'wdt: .*(missed|late|ran out)')
-# M58PR512LE (EL71): a full write buffer and a block erase, typical (doc/hw/nor-flash.md fact 4).
-FLASH_TIMES = 'fw89 flash-times 2048 1024'
 # The kit's packages for "another core" (tools/appstore/storetool.c --shift).
 SHIFT = 0x40
 
@@ -191,9 +189,9 @@ def main():
             check(term('ls /app/bin', r'terminal\| .*shout'), 'ls /app/bin lists shout')
             check(term('ls /app/lib', r'terminal\| .*textutil'), 'ls /app/lib lists textutil')
 
-            # With the EL71 chip's flash times (the emulator's flash finishes at once): the UI
-            # answers and shows the install's progress while the flash is busy.
-            send(FLASH_TIMES, r'flash-times: program', 5)
+            # With slow flash (the emulator's finishes at once; 100 ms programs keep the small
+            # counter.elf's install on screen): the UI answers and shows the install's progress.
+            send('fw89 flash-times 100000 1024', r'flash-times: program', 5)
             start = mark()
             send('fw89 files option /data/pkg/counter.elf files.install_package', r'files: (OK|FAIL)')
             key('soft_left', 0.3)
@@ -225,13 +223,13 @@ def main():
                   not any('textutil' in x for x in since(start) if 'terminal|' in x),
                   'textutil went along with shout (its bundle)')
 
-            # A power cut while hot.elf is being installed: the instance is stopped at once, the
-            # flash times keep it inside the install's erase or programs.
-            send(FLASH_TIMES, r'flash-times: program', 5)
+            # A power cut while hot.elf is being installed: the instance is stopped at once. Slow
+            # programs (100 ms each, hot.elf is about 8 of them) put it among the install's writes.
+            send('fw89 flash-times 100000 1024', r'flash-times: program', 5)
             start = mark()
             send('fw89 terminal type install /data/pkg/hot.elf', r'terminal: (OK|FAIL)')
             check(wait(r'terminal\| installing hot: 0%', start, 10), 'the install of hot starts')
-            time.sleep(0.8)
+            time.sleep(0.5)
             check(not any('hot installed' in x for x in since(start)),
                   'the power cut falls inside the install')
             clean(begin, 'first boot')

@@ -45,6 +45,13 @@ int apps_area_erase(uint32_t addr) {
 	return -ENOSYS;
 }
 
+int apps_area_times(uint32_t *erase_ms, uint32_t *buffer_us, uint32_t *buffer) {
+	(void)erase_ms;
+	(void)buffer_us;
+	(void)buffer;
+	return -ENODEV;
+}
+
 #else
 #if defined(CONFIG_PMB887X_SGOLD_FULL)
 #include "fw89_sgold_storage.h"
@@ -249,5 +256,16 @@ int apps_area_erase(uint32_t addr) {
 	if (!writable_piece(start, size))
 		return -EROFS;
 	return one_block(c, start, size, start, NULL, 0);
+}
+
+int apps_area_times(uint32_t *erase_ms, uint32_t *buffer_us, uint32_t *buffer) {
+	struct apps_piece p[1];
+	const struct hal_cfi_chip *c = apps_area_pieces(p, 1) ? chip_at(p[0].start) : NULL;
+	if (!c)
+		return -ENODEV;
+	*erase_ms = c->erase_ms;
+	*buffer_us = c->buffer_us;
+	*buffer = c->buffer_size;
+	return 0;
 }
 #endif

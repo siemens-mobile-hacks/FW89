@@ -131,13 +131,16 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'install', self.relocs(), ',', 'install', self.build('hot', 'hot.c'),
                       ',', 'run', 'relocs', 'first', ',', 'run', 'hotprog', 'a', 'b', ',', 'list')
         self.assertIn('install 0: relocs 1.0 installed', out)
-        # Progress: every program and erase reports it, done reaches what was expected.
-        calls, done, total = map(int, re.search(
-            r'progress calls (\d+) done (\d+) total (\d+)\n', out).groups())
+        # Progress: every program and erase reports it, the bytes programmed are those expected,
+        # and the steps come in order (check, room, link, write, finish).
+        calls, erased, erases, done, total, steps = re.search(
+            r'progress calls (\d+) erased (\d+) of (\d+) programmed (\d+) of (\d+) steps (\d+)\n',
+            out).groups()
         self.assertNotIn('went back', out)
-        self.assertGreater(calls, 1)
-        self.assertGreater(done, 0)
-        self.assertGreaterEqual(done * 4, total * 3, out)
+        self.assertGreater(int(calls), 1)
+        self.assertEqual(erased, erases)
+        self.assertEqual(done, total, out)
+        self.assertEqual(steps, '01234')
         self.assertIn('value 42\nbss 1 data 5\nthumb 1101 1102\nt2a 105\nrel32 1041 pc24 42 '
                       'tail 58\nargs 2 first\nexit 3', out)
         self.assertIn('hot 62 calls 2\nexit 0', out)
