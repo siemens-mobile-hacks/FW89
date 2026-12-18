@@ -54,7 +54,7 @@ LINKS = 20  # more than a sheet's 12 (UI_SHEET_MAX)
 SKIP = 77
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from uidemo import Phone, close_low_battery, emu_ok, run, wait_registered  # noqa: E402
+from uidemo import Phone, boot_screen_gone, emu_ok, run, wait_registered  # noqa: E402
 
 LOADED = re.compile(rb'browser: (loaded|failed) [^\r\n]*\r?\n')
 
@@ -294,8 +294,8 @@ def check(a, base):
         if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
                 re.compile(rb'input: END released\r?\n'), 0, timeout=60):
             return ['no "input: END released"'], 'boot'
-        if not close_low_battery(name, a.board, phone):
-            return ['"Battery low" stayed up'], 'boot'
+        if not boot_screen_gone(name):
+            return ['the boot screen stayed up, or "Battery low" came up'], 'boot'
         # The stack: the loopback device with its address, up.
         if err := console(phone, ['net', 'status'], r'net: if lo 127\.0\.0\.1/8 RUNNING mtu \d+'):
             failures.append(err)

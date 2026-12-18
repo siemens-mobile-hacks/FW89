@@ -34,7 +34,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import audio  # noqa: E402
-from uidemo import (EMU, FW89IMG, ROOT, Phone, close_low_battery, emu_ok, run,  # noqa: E402
+from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_ok, run,  # noqa: E402
                     wait_registered, walk)
 
 TRACE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\]\s+(READ|WRITE)\[\d\]\s+([0-9A-Fa-f]+):\s+'
@@ -201,8 +201,8 @@ def restart(phone, failures, label):
         return False
     phone.releases = 0
     phone.path = None
-    if not close_low_battery(phone.name, None, phone):
-        failures.append(f'{label}: "Battery low" stayed up')
+    if not boot_screen_gone(phone.name):
+        failures.append(f'{label}: the boot screen stayed up, or "Battery low" came up')
         return False
     return setup_ui(phone, failures, label)
 
@@ -246,8 +246,8 @@ def check(a, base):
         if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
                 re.compile(rb'input: END released\r?\n'), 0, timeout=60):
             return ['no "input: END released"']
-        if not close_low_battery(name, a.board, phone):
-            return ['"Battery low" stayed up']
+        if not boot_screen_gone(name):
+            return ['the boot screen stayed up, or "Battery low" came up']
         check_values(phone, DEFAULTS, failures, 'defaults', slider)
         walk(phone, a, rundir, failures, ROOT / 'test/ui/settings.walk')
         check_values(phone, DEFAULTS, failures, 'after the walk', slider)

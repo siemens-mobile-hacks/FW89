@@ -112,6 +112,7 @@ struct ui_test_cfg {
 	int clock_min;       /* fixed clock, minutes after midnight; -1 for the real one */
 	int year, mon, mday; /* fixed date; year 0 for the real one */
 	bool build_fixed;    /* fw89_device_info gives a fixed commit and build date */
+	bool free_fixed;     /* fw89_fs_space gives half of a volume as free */
 };
 extern struct ui_test_cfg ui_test;
 /* "fw89 sys [reset]" (ui/sdk). */

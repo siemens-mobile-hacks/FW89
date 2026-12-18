@@ -1912,10 +1912,11 @@ transfer (`yuv`) is off on the S75 until hardware step 6
 
 **The S75's direct transfer in the emulator.** Switched on, it first refused every picture
 with `gfx-yuv: layer`. `fw89 ui-state` during the play said `video/video+lowbattery`:
-the emulated S75 battery reads 10% ([emu gap](emu-gaps/2026-12-06-battery-adc-fixed.md)),
-and "Battery low" stays over every screen until a key closes it. The same dialog was in the
-screenshots of main's S75 orient and overlay failures. `video_test.py` now closes it after
-the boot, and with `--yuv` the S75 passes orient and overlay and takes the direct transfer
+the emulated S75 battery read 10% at the emulator's 3700 mV
+([emu gap](emu-gaps/2026-12-06-battery-adc-fixed.md)), and "Battery low" stays over every screen
+until a key closes it. The same dialog was in the screenshots of main's S75 orient and overlay
+failures. Since 2026-12-18 `tools/emu/emu.py` starts every phone at 3800 mV and the dialog no
+longer comes up; with `--yuv` the S75 passes orient and overlay and takes the direct transfer
 for about four pictures in five (the rest while the OSD is up). The build mask still keeps
 it off on the phone. Busy ms, S75, this branch (as left: LVGL) → `gfx-proto yuv on`:
 

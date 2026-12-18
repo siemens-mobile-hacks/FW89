@@ -269,11 +269,12 @@ def switch_off(a, phone, failures):
     """The UI's ordinary switch-off: END on the idle screen, Switch off, "power: off"."""
     keys = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
     # The boot's END, held to switch on: until its release an END press only extends the hold.
+    # Console lines only: the dmesg.log printed earlier holds the same lines with a time stamp.
     deadline = time.monotonic() + 60
     while True:
         log = phone.text(0)
-        held = log.rfind('input: END held at start')
-        if held < 0 or 'input: END released' in log[held:]:
+        held = [m.end() for m in re.finditer(r'(?m)^input: END held at start', log)]
+        if not held or re.search(r'(?m)^input: END released', log[held[-1]:]):
             break
         if time.monotonic() > deadline:
             failures.append('switch-off: no "input: END released"')
@@ -283,16 +284,6 @@ def switch_off(a, phone, failures):
     if not phone.send('fw89 test-cfg trace=1 noanim=1', r'test-cfg: (?:OK|FAIL)'):
         failures.append('switch-off: no answer to test-cfg')
     phone.wait_after(start, r'ui: shown (\S+) keys', 10)
-    shown = re.search(r'ui: shown (\S+) keys', phone.text(start))
-    if shown and '+lowbattery' in shown.group(1):
-        # The S75's and S68's emulated battery reads 10 % and 3 % (their calibrations of the
-        # emulator's fixed 3700 mV, doc/emu-gaps/2026-12-06-battery-adc-fixed.md): "Battery low"
-        # is up. Closed as a user would.
-        start = phone.size()
-        emu_ok('key', phone.name, f'{QEMU_KEYS[keys["soft_right"]]}:{SHORT_MS}')
-        if not phone.wait_after(start, r'ui: shown home keys', 20):
-            failures.append('switch-off: "Battery low" did not close')
-            return False
     start = phone.size()
     emu_ok('key', phone.name, f'{QEMU_KEYS[keys["end"]]}:{SHORT_MS}')
     if not phone.wait_after(start, r'ui: shown home\+sheet', 20):

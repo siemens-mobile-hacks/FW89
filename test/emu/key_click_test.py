@@ -87,10 +87,6 @@ def check(a, base):
             print(f'note: {err}', flush=True)
         if not setup_ui(phone, failures, 'setup'):
             return failures
-        # The S75's emulated battery is low: its alert would take the first key.
-        shown = re.findall(rb'ui: shown (\S+) keys', phone.log.read_bytes())
-        if shown and b'+lowbattery' in shown[-1]:
-            press(phone, 'center', failures, 'low battery alert')
         for k in OPEN_SETTINGS + SCRIPT_OPEN_SOUND + CLICKS_ON:
             press(phone, k, failures, 'key clicks on')
 

@@ -28,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
-from uidemo import close_low_battery  # noqa: E402
+from uidemo import boot_screen_gone  # noqa: E402
 
 HOLD = 120
 PROMPT = rb'ui: storage settings\.drive_'
@@ -67,8 +67,8 @@ def booted(phone, start, label):
     need(phone, rb'fw89_main: ui 0', start, f'{label}: the UI did not start', 120)
     phone.release_end(start)
     time.sleep(8)  # the UI's first screens
-    if not close_low_battery(phone.name, phone.board):
-        raise Failed(f'{label}: "Battery low" stayed up')
+    if not boot_screen_gone(phone.name):
+        raise Failed(f'{label}: the boot screen stayed up, or "Battery low" came up')
 
 
 

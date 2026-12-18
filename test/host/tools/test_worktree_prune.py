@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT
+"""scripts/worktree-prune.py on a scratch repository with a submodule and one worktree per case."""
+import importlib.util
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+spec = importlib.util.spec_from_file_location('worktree_prune', ROOT / 'scripts/worktree-prune.py')
+wp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(wp)
+
+ENV = {**{k: v for k, v in os.environ.items() if not k.startswith('GIT_')},
+       'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't',
+       'GIT_COMMITTER_EMAIL': 't@t', 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1'}
+
+
+def run(cwd, *args):
+	subprocess.run(['git', '-c', 'protocol.file.allow=always', *args], cwd=cwd, env=ENV,
+	               check=True, capture_output=True)
+
+
+class WorktreePrune(unittest.TestCase):
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		t = Path(self.tmp.name)
+		os.environ.update({k: v for k, v in ENV.items() if k.startswith('GIT_')})
+		sub = t / 'sub'
+		sub.mkdir()
+		run(sub, 'init', '-q', '-b', 'main')
+		run(sub, 'commit', '-q', '--allow-empty', '-m', 's')
+		self.repo = t / 'repo'
+		self.repo.mkdir()
+		run(self.repo, 'init', '-q', '-b', 'main')
+		(self.repo / '.gitignore').write_text('build/\n')
+		run(self.repo, 'add', '.gitignore')
+		run(self.repo, 'submodule', '-q', 'add', str(sub), 'third_party/sub')
+		run(self.repo, 'commit', '-q', '-m', 'base')
+		self.wt = {}
+		for name in ('merged', 'ahead', 'dirty', 'locked', 'subcommit', 'build'):
+			path = t / name
+			run(self.repo, 'worktree', 'add', '-q', '-b', f'b-{name}', str(path))
+			run(path, 'submodule', '-q', 'update', '--init')
+			self.wt[name] = path
+		run(self.wt['ahead'], 'commit', '-q', '--allow-empty', '-m', 'work')
+		(self.wt['dirty'] / 'new.c').write_text('x')
+		run(self.repo, 'worktree', 'lock', '--reason', 'keep', str(self.wt['locked']))
+		run(self.wt['subcommit'] / 'third_party/sub', 'checkout', '-q', '-b', 'work')
+		run(self.wt['subcommit'] / 'third_party/sub', 'commit', '-q', '--allow-empty', '-m', 'sub')
+		run(self.wt['subcommit'] / 'third_party/sub', 'checkout', '-q', '-')
+		(self.wt['build'] / 'build').mkdir()
+		(self.wt['build'] / 'build/out.o').write_text('o')
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def reasons(self, min_age=0):
+		got = {}
+		for wt in wp.worktrees(self.repo):
+			for name, path in self.wt.items():
+				if wt['path'].resolve() == path.resolve():
+					got[name] = wp.keep_reasons(wt, self.repo, 'main', min_age, time.time())
+		return got
+
+	def test_verdicts(self):
+		r = self.reasons()
+		self.assertEqual(r['merged'], [])
+		self.assertEqual(r['build'], [], 'ignored build output is not a change')
+		self.assertIn('1 commit(s) not on main', r['ahead'])
+		self.assertIn('uncommitted changes', r['dirty'])
+		self.assertEqual(r['locked'], ['locked (keep)'])
+		self.assertTrue(any(x.startswith('submodule commits only here: third_party/sub')
+		                    for x in r['subcommit']), r['subcommit'])
+
+	def test_stale_builds(self):
+		tree = self.wt['build']
+		old = time.time() - 3 * 86400
+		for name in ('build/old/cmake', 'build/new/cmake', 'build/run/oldrun', 'build/run/newrun'):
+			(tree / name).mkdir(parents=True, exist_ok=True)
+			(tree / name / 'f').write_text('x')
+		for name in ('build/old/cmake/f', 'build/old/cmake', 'build/old', 'build/run/oldrun/f',
+		             'build/run/oldrun', 'build/out.o'):
+			os.utime(tree / name, (old, old))
+		got = sorted(p.relative_to(tree).as_posix() for p in wp.stale_builds(tree, 2, time.time()))
+		self.assertEqual(got, ['build/old', 'build/run/oldrun'])
+
+	def test_min_age_keeps_fresh(self):
+		self.assertTrue(all(self.reasons(min_age=1).values()))
+
+
+if __name__ == '__main__':
+	unittest.main()

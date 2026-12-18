@@ -324,12 +324,21 @@ void ui_sdk_status_events(void) {
 	last = now;
 }
 
-bool ui_card_free(uint64_t *bytes) {
+bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit) {
 	struct statvfs v;
-	if (ui_card_state != FW89_CARD_MOUNTED || statvfs(FW89_DIR_CARD, &v) != 0)
+	if (statvfs(dir, &v) != 0 || !v.f_blocks)
 		return false;
-	*bytes = (uint64_t)v.f_bavail * (v.f_frsize ? v.f_frsize : v.f_bsize);
+	uint64_t u = v.f_frsize ? v.f_frsize : v.f_bsize;
+	*total = (uint64_t)v.f_blocks * u;
+	*avail = ui_test.free_fixed ? v.f_blocks / 2 * u : (uint64_t)v.f_bavail * u;
+	if (unit)
+		*unit = u;
 	return true;
+}
+
+bool ui_card_free(uint64_t *bytes) {
+	uint64_t total;
+	return ui_card_state == FW89_CARD_MOUNTED && fw89_fs_space(FW89_DIR_CARD, bytes, &total, NULL);
 }
 
 static bool card_in(const struct bus_msg *m) {
