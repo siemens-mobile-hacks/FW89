@@ -1,3 +1,14 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+drivers/net/tun: free the packets still queued when the device closes.
+
+Why: a reader that closes the TUN/TAP device (the end of a Bluetooth PAN session,
+doc/bluetooth.md) can leave an unconsumed TX packet and an immediate reply to an incoming one.
+The close path cancels the worker but kept both IOB chains, so each session leaked them from
+the IOB pool. The close now frees both chains and the device's own buffer under the device lock.
+
 diff --git a/drivers/net/tun.c b/drivers/net/tun.c
 --- a/drivers/net/tun.c
 +++ b/drivers/net/tun.c

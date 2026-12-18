@@ -11,12 +11,13 @@ trace, waits for the TAP result and stops the instance. The run fails, naming th
     line within --timeout seconds;
   - a plan or result line that doesn't match the tests seen, or the bsp's tap-result.awk
     disagreeing with the verdict;
-  - an interval between PM_WADOG toggles in the GPIO trace outside the window of hal/wdt.h.
+  - an interval between PM_WADOG toggles in the GPIO trace outside the window of hal/wdt.h;
+  - a skipped test that is neither in ALLOWED_SKIPS for the board nor named by --allow-skip.
 With --expect-fail, the run passes only if exactly the named tests fail and nothing else does.
 
   tools/emu/haltest.py --board el71 [--suite boot --suite vic ...] [--base FULLFLASH]
                        [--name NAME] [--timeout S] [--no-build] [--expect-fail 'SUITE: TEST']
-                       [--sdcard DIR|IMG]
+                       [--allow-skip 'SUITE: TEST'] [--sdcard DIR|IMG]
 
 --sdcard puts a card in the slot (emu.py start --sdcard; an image is copied first, so the suites
 may write to it).
@@ -54,6 +55,21 @@ PLAN_LINE = re.compile(r'^1\.\.(\d+)$')
 RESULT_LINE = re.compile(r'^# result: (PASS|FAIL) \((\d+) failed\)$')
 SUITE_LINE = re.compile(r'^# --- (.*) ---$')
 END = r'(# result: [A-Z]+ \(\d+ failed\)\n|PANIC [^\n]*\n)'
+
+# The skips the suites make by design, per board. Any other skip fails the run, so that, say,
+# test/hal/suites/cfi.c skipping every write test on a data block that isn't blank is seen.
+DIF_NO_READ = ('s75', 's68')  # the emulator's SSD1286 and L2F50333T have no read
+ALLOWED_SKIPS = {
+    'cfi: erase suspends': ('el71', 's75', 's68'),  # the emulator's erase ends before it
+    'mmci: SD card': ('el71', 's75', 's68'),  # no card in the slot (not with --sdcard)
+    'dif: panel device code': DIF_NO_READ,
+    'dif: GRAM read-back': DIF_NO_READ,
+    'dif: argb GRAM read-back': DIF_NO_READ,
+    'dif: vuy GRAM read-back': DIF_NO_READ,
+    'w2182: GPIO set-up read-back': ('s75',),  # the emulator has no W2182
+    'w2182_diag: W2182 diagnosis': ('el71', 's68'),  # S75 only
+    'w2182_panel: w2182_panel': ('el71', 's75', 's68'),  # S75 only, and no W2182 in the emulator
+}
 
 
 @dataclass
@@ -176,9 +192,19 @@ def emulate(board, files, base, name, timeout, build, sdcard=None, pmic=None):
             (rundir / 'trace.log').read_text(errors='replace'))
 
 
-def check(board, log, trace, expect_fail):
+def unexpected_skips(board, tap, allow_skip=(), card=False):
+    allowed = {name for name, boards in ALLOWED_SKIPS.items() if board in boards}
+    if card:
+        allowed.discard('mmci: SD card')
+    allowed |= set(allow_skip or ())
+    return [f'skipped {n} - {name} # SKIP {reason}' for n, _, name, reason in tap.tests
+            if reason is not None and name not in allowed]
+
+
+def check(board, log, trace, expect_fail, allow_skip=(), card=False):
     tap = parse_tap(log)
     failures = problems(tap)
+    failures += unexpected_skips(board, tap, allow_skip, card)
     failed = failed_tests(tap)
     failed_names = sorted(name for _, ok, name, _ in tap.tests if not ok)
     if expect_fail:
@@ -224,6 +250,8 @@ def main():
                         "board's)")
     p.add_argument('--expect-fail', action='append', metavar="'SUITE: TEST'",
                    help='pass only if exactly these tests fail (repeatable)')
+    p.add_argument('--allow-skip', action='append', metavar="'SUITE: TEST'",
+                   help='a skip of this test passes, besides ALLOWED_SKIPS (repeatable)')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
@@ -234,7 +262,7 @@ def main():
                          a.name or f'haltest-{a.board}', a.timeout, not a.no_build, a.sdcard,
                          a.pmic)
     print(log.replace('\0', ''), end='' if log.endswith('\n') else '\n')
-    failures, summary = check(a.board, log, trace, a.expect_fail)
+    failures, summary = check(a.board, log, trace, a.expect_fail, a.allow_skip, bool(a.sdcard))
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     verdict = 'PASS' if not failures else 'FAIL'

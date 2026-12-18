@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
-/* Panel writes are synchronous. Only a single nonzero brightness has been qualified. */
+/* Panel writes are synchronous. */
 #include <errno.h>
 #include <board.h>
 #include <hal/sgold.h>
 #include <hal/os.h>
 #include <hal/stm.h>
+#include "backlight_pwm.h"
 #include "panel.h"
 #include <platform/display.h>
 
@@ -76,9 +77,18 @@ static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 int display_backlight_set(unsigned level) {
 	if (level > DISPLAY_BACKLIGHT_LEVELS)
 		return -EINVAL;
-	if (!hal_sgold_light(level != 0))
+	if (!hal_sgold_light_pwm(backlight_pwm[level]))
 		return -EIO;
-	brightness = level != 0;
+	brightness = level;
+	return 0;
+}
+
+int display_backlight_dim(unsigned pwm) {
+	if (!pwm || pwm > backlight_pwm[1])
+		return -EINVAL;
+	if (!hal_sgold_light_pwm(pwm))
+		return -EIO;
+	brightness = 1;
 	return 0;
 }
 

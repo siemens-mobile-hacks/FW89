@@ -29,7 +29,8 @@ MAX_SIZE = 512 * 1024
 SIZE_EXEMPT_DIRS = ("third_party/", "test/fixtures/")
 FORBIDDEN_NAMES = ("user-rom*", "*.bin", "*.fbk", "*.esn")
 
-SPDX_SUFFIXES = {".c", ".h", ".S", ".py", ".ts", ".mjs", ".sh", ".cmake", ".asm", ".inc", ".ld"}
+SPDX_SUFFIXES = {".c", ".h", ".S", ".py", ".ts", ".mjs", ".sh", ".cmake", ".asm", ".inc", ".ld",
+                 ".patch"}
 SPDX_NAMES = {"CMakeLists.txt"}
 SPDX_SEARCH_LINES = 20
 SPDX_RE = re.compile(r"SPDX-License-Identifier:\s*\S")
@@ -52,6 +53,9 @@ REGS_INCLUDE_RE = re.compile(
 # the register macros on a host test's own register file, for hal/ sources built on the host.
 REGS_ALLOWED = ("hal/", "os/nuttx/arch/", "test/emu/el71/dsp-hello/", "test/hal/",
                 "test/host/hal/fake/")
+# A register reached without the headers: a volatile pointer cast of an address in the
+# peripheral space, where every PMB887x register block lies (0xF0000000 up).
+REGS_CAST_RE = re.compile(r"\(\s*volatile[^)]*\*\s*\)\s*\(?\s*0x[Ff][0-9A-Fa-f]{7}")
 
 # C17 and POSIX.1-2017 headers: the only system headers apps/ may include besides <fw89/...>.
 LIBC_POSIX_HEADERS = set("""
@@ -135,6 +139,9 @@ def check_includes(root, rel, text, out):
     in_lib = rel.startswith("lib/")
     app_dir = "/".join(rel.split("/")[:2]) + "/" if rel.count("/") >= 2 else "apps/"
     for lineno, line in enumerate(text.splitlines(), 1):
+        if REGS_CAST_RE.search(line) and not rel.startswith(REGS_ALLOWED):
+            out.append(Violation("layering-regs", rel, lineno,
+                "register address cast outside " + ", ".join(REGS_ALLOWED)))
         m = INCLUDE_RE.match(line)
         if not m:
             continue

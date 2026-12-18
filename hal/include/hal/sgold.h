@@ -10,6 +10,10 @@ bool hal_sgold_display_init(void);
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
 bool hal_sgold_light(bool on);
+/* Both sinks at pwm, 1..HAL_SGOLD_LIGHT_PWM_MAX (the stocks' 100 %), 0: off. While lit, a new
+ * level writes only the two sinks, as the stocks' fade does (doc/hw/backlight.md fact 10). */
+#define HAL_SGOLD_LIGHT_PWM_MAX 0x50u
+bool hal_sgold_light_pwm(unsigned pwm);
 
 /* A phone that matched no board and runs on a copy of the nearest one (doc/hw/sgold-generic.md):
  * whether this one does, the SDRAM size the boot probe found for it, and a line for the start-up
@@ -40,8 +44,8 @@ bool hal_s66_light_armed(void);
 #ifdef FW89_S66_PULSE
 bool hal_s66_light_pulse(void);
 #endif
-/* S66 only. Returns whether the identified PMIC accepted the three-byte request. */
-bool hal_s66_power_off(void);
+/* Boards with power_off. Returns whether the identified PMIC accepted the three-byte request. */
+bool hal_sgold_power_off(void);
 
 /* SK65 diagnostic keyboard expander, doc/hw/sgold-sk65.md. */
 bool hal_sk65_init(void);

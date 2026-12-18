@@ -3824,3 +3824,19 @@ and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet impleme
   EL71 and S66. A package more than 3 % slower than built in stays built in on that phone family
   (the owner may revisit this).
 - The SDK gets a guide and templates (a UI app, a console program, a library, a .pkg89).
+
+## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
+
+*2026-12-17, owner; implemented the same day (branch fw89-gsm-oom), emulator-tested
+(telephony-oom). Details in [gsm.md](gsm.md) "When memory runs out".*
+
+Osmocom asserts on, or doesn't check, about 500 allocation sites; patching each one is not
+maintainable.
+
+**Decision:**
+- every talloc/msgb allocation of the stack goes through `port/osmo_mem.c`: the heap first, then,
+  for requests up to 5 KiB, a 48 KiB reserve taken when telephony starts (14.7 KiB peak measured);
+- larger requests fail at once and their callers are patched to fail cleanly (RLC/MAC control
+  block and TBFs, LLC primitives and frames, SNDCP, the modem's TUN path);
+- while memory is short the stack sheds load (TUN input, the TUN queue, layer 1 data
+  indications) and logs each episode once.

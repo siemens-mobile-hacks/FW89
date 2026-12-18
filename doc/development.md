@@ -1543,7 +1543,8 @@ $E stop mytask-el71
 
 `fw89 heap` gives the free heap and its largest block; `fw89 heap leave KIB` holds memory until
 about KIB are free and `fw89 heap release` frees it, for checking how a program copes with
-running out (doc/java.md "MIDlet heap on the S66"). Which blocks split it is
+running out (the telephony stack's reserve: [gsm.md](gsm.md#when-memory-runs-out); Java:
+[java.md](java.md#midlet-heap-on-the-s66)). Which blocks split it is
 `tools/emu/heapmap.py`'s: `save NAME --elf ELF --out FILE` stops the running instance, saves the
 heap through the monitor and goes on; `show FILE --elf ELF [--min BYTES]` lists the blocks of at
 least BYTES in address order, used or free; `diff A B --elf ELF` the used blocks in B that A

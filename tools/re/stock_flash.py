@@ -11,7 +11,9 @@ up in (doc/hw/nor-flash.md facts 20-23): the 16-entry SGOLD2 table, the 11-entry
 layout A and the 8-entry one of layout B. --check fails when the phone's FW89 board (boards/*.toml
 `[detect] flash`, boardgen's SGOLD dies) would refuse a chip of its stock's table that FW89's NOR
 driver programs, in the layout the board's flash map has: FW89 must start wherever the stock does
-(D84 amendment 2026-12-16).
+(D84 amendment 2026-12-16). It prints the chips it compared (CHECKED) and each one it could not
+(UNCHECKED, with the reason), and also fails when a dump has more than one table or a supported
+phone had no chip compared.
 """
 import argparse
 import json
@@ -20,6 +22,9 @@ import struct
 import sys
 import tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from stock_identity import Verdict, identity, report  # noqa: E402
 
 BASE = 0xA0000000
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,8 +41,6 @@ KNOWN = {
     (0x0001, 0x227E, 0x2230): (25, 0x0002),
 }
 DRIVABLE = {0x0001, 0x0200, 0x0002}
-# The stock's model string: at 0x210 beside BC65 or BC75 (0x870), at 0x3E000 beside BC85 (0xC70).
-MODEL_AT = {b'BC65': 0x210, b'BC75': 0x210, b'BC85': 0x3E000}
 
 
 def chip_tables(data):
@@ -67,15 +70,6 @@ def chip_tables(data):
         if len(records) >= 3:
             found.append({'address': f'{BASE + first:08X}', 'chips': records})
     return found
-
-
-def identity(data):
-    for bootcore, at in MODEL_AT.items():
-        if data[0x870:0x874] == bootcore or data[0xC70:0xC74] == bootcore:
-            raw = data[at:at + 8].split(b'\0')[0]
-            model = raw.decode() if raw.isascii() and raw.isalnum() else None
-            return bootcore.decode(), model
-    return None, None
 
 
 def scan(path):
@@ -123,27 +117,47 @@ def accepts(sets, cs0, cs2):
     return any(fits(s[0], cs0) and fits(s[1], cs2) for s in sets)
 
 
+def chip_name(chip):
+    return f'{chip["vendor"]:04X}:{chip["device"]:04X}' + \
+        (f':{chip["device2"]:04X}' if chip['device2'] else '')
+
+
 def check(result):
-    """Problems of the phone's board against its stock's table, [] if none."""
+    """(verdict, whether FW89 has a board for the phone): the phone's board against its stock's
+    table."""
     if not result['model'] or not result['tables']:
-        return [f'{result["file"]}: no model or no chip table']
+        return Verdict([], [], [f'{result["file"]}: no model or no chip table']), False
     sets = board_sets(result['model'])
     if sets is None:
-        return []
-    problems = []
+        return Verdict([], [f'{result["model"]}: no FW89 board'], []), False
+    if len(result['tables']) > 1:
+        where = ', '.join(t['address'] for t in result['tables'])
+        return Verdict([], [], [f'{result["model"]}: {len(result["tables"])} chip tables '
+                                f'({where}), --check reads one']), True
+    checked, unchecked, problems = [], [], []
     total = max(sum(1 << d[2] for d in s if d) for s in sets)
     for chip in result['tables'][0]['chips']:
+        name = chip_name(chip)
         known = KNOWN.get((chip['vendor'], chip['device'], chip['device2']))
+        if not known:
+            unchecked.append(f'{name}: size and command set unknown')
+            continue
+        if known[1] not in DRIVABLE:
+            unchecked.append(f'{name}: command set {known[1]:04X}, not FW89\'s NOR driver\'s')
+            continue
         # A die larger than the board's map is the open point of flash-chips.md.
-        if not known or known[1] not in DRIVABLE or 1 << known[0] > total:
+        if 1 << known[0] > total:
+            unchecked.append(f'{name}: {1 << (known[0] - 20)} MiB, larger than the board\'s map')
             continue
         die = (chip['vendor'], chip['device'], known[0])
         # In the layout of the board's own map: one die of its size, or two halves of it.
         layouts = [(die, None)] + ([(die, die)] if known[0] == 25 else [])
-        if not any(accepts(sets, *layout) for layout in layouts):
+        if any(accepts(sets, *layout) for layout in layouts):
+            checked.append(name)
+        else:
             problems.append(f'{result["model"]}: board refuses {chip["vendor"]:04X}:'
                             f'{chip["device"]:04X} ({1 << (known[0] - 20)} MiB), in its stock\'s table')
-    return problems
+    return Verdict(checked, unchecked, problems), True
 
 
 def main():
@@ -151,15 +165,13 @@ def main():
     parser.add_argument('--check', action='store_true')
     parser.add_argument('fullflash', nargs='+')
     args = parser.parse_args()
-    problems = []
+    failed = False
     for path in args.fullflash:
         result = scan(path)
         print(json.dumps(result), flush=True)
         if args.check:
-            problems += check(result)
-    for p in problems:
-        print('MISMATCH', p, file=sys.stderr)
-    return 1 if problems else 0
+            failed |= report(path, *check(result))
+    return 1 if failed else 0
 
 
 if __name__ == '__main__':

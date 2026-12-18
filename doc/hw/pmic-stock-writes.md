@@ -157,7 +157,7 @@ Both profiles use I2C_BUSCON=A0007E11 (A097B894), RTB writes A09E03F8
 and ID FC at 31. Stock writes 0C=06, 12/13/14=00 then 14=20 and 12=40.
 Use the same diagnostic light write subset as S66.
 
-### S66 user-requested switch-off
+### SGOLD user-requested switch-off
 
 On 2026-12-13 a disposable copy of the Cingular S66 in sgold-stock.md
 ran with `--device siemens-s66 --sim none --trace-io I2C,PMIC --trace-time`.
@@ -172,11 +172,48 @@ A1131CCC. At A1131CD0 the SYSCON response has IRQD and count 3. A1131D0C
 clears BUM and A1131D10 sees IRQE. A1131D30 and A1131D3C clear IRQD and
 IRQE. A1131A9C and A1131AA4 release BUSCON and disable CLC.
 
-FW89 restricts this command to user-requested shutdown on S66 with ID FC.
-It is separate from light writes. This does not qualify restart, charging,
-battery measurement, other supplies or any other model's shutdown sequence.
-The [emulator gap](../emu-gaps/2026-12-06-pmic-d1094xx.md) limits acceptance
-to seeing the identified transaction complete.
+The code path, from Ghidra S66 s66.bin: `PASIC_PowerOff` A10090B8 sets bit 2 of the POWER
+shadow and passes the whole byte to `pasic_write_reg` A10BEB70 for register 0E. When
+`i2c_is_polled` A1131C30 finds the I²C driver in its polled state, `pasic_write_reg` calls
+`i2c_write_polled` A1131C48 (from A10BEBAC) instead of queueing through `i2c_post`. That
+function is the transfer above. It loads RTB with value, register and device in one word
+and selects CI=3. After IRQD it reads the count. It requests CLRBUM and waits for BB to
+clear or IRQE only while BB is set, the same completion as A09708AC–A09708F0 ("S66 STOP
+when the bus is already idle"). Then it clears IRQE and IRQD and releases the controller.
+Only one other site calls it (A1131FCC).
+
+Traces with End held 7.2 s at the idle screen (`--sim virtual`, `--trace-io PMIC`): the
+S66 (kit dump ef21751c, emulator 94f78e70) wrote its switch-off tune's audio registers,
+07=0D, then 0E=14 alone at 418.866 s, and the emulator stopped at that write. The S65
+(S65v58, emulator 2f6ddc8e, whose D1094 model switches off on POWEROFF) lit the display
+at its user level (07=0D, 12=13=28) at the key, played the same tune and wrote 0E=14
+alone at 690.320 s, 6.4 s later, then stopped. Neither stock turns the light off or touches the watchdog's POWER
+bits first: 0E=10 at boot and 0E=14 both select WDT_TIME 3 s.
+
+The same on the other SGOLD stocks, emulator 2f6ddc8e, `--sim virtual`, End pressed once to
+leave the screensaver and then held 10 s: CX70v56 (0E=14 at 560.803 s), CF75v23 (547.008),
+CX65v50 (249.966), SL65v53 (250.271), C72v22 (255.823), C75v24 (251.310), C65v56 (302.171),
+CX75v25 (251.895) and the alternate M75 dump of [backlight.md](backlight.md) (251.977). In
+each 0E=14 is the last PMIC write and the emulator stops at it. Before it come the
+switch-off tune and 07=0D (on the CX75 and M75, 06=2F); none turns the light off first. Not
+traced: M65 (the clean dump stays in the bootcore), SP65 and C6V (no emulator device of
+their own), SK65 (its End is on the keyboard expander; the key did not reach the stock),
+ME75 (a near-blank idle screen; End had no effect in 15 minutes).
+`tools/re/stock_poweroff.py` repeats this run per dump; its `--check` compares the result
+with `tools/boardgen/r65_stock.py` R65_POWEROFF, the traced boards, from which the board
+descriptor's `power_off` comes.
+
+FW89 sends this command only for a user-requested switch-off on a board with `power_off`,
+after reading a type 0 D1094 ID (FC or 94). Elsewhere it stops serving the PMIC watchdog,
+which switches off within 3 s. Until 2026-12-18 its flash image read the ID with the generic
+`read_bytes()`, whose receive fails on the owner's S66 (see the
+[emulator gap](../emu-gaps/2026-12-13-s66-i2c-generic-read.md)). It also waited for IRQE
+unconditionally, which fails on an idle bus. So the request failed before reaching the
+PMIC, and the phone kept running: "power: S66 PMIC switch-off request failed" on the
+owner's S66, build 90564586. The ID now goes through `s66_transfer()` and the write ends
+with `s66_stop()`, as `i2c_write_polled` does. A failure logs the phase and SYSCON. This
+does not qualify restart, charging, battery measurement, other supplies or any other
+model's shutdown sequence.
 
 ### S66 stock mono output
 

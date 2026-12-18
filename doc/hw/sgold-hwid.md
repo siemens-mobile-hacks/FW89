@@ -8,7 +8,8 @@ The RF, band and step-up straps (bits 5-7) are stored for the radio but never ch
 the same: it sets the pins up as the stock does on every SGOLD build (flash and RAM boot), and a
 board matches on the bootcore's model and its stock's mobile type, not on all eight bits. The
 types per phone come from `tools/re/stock_hwid.py`, which reads them from the stocks; `--check`
-compares them with boardgen's R65 table.
+compares them with boardgen's R65 table, and the SGOLD2 stocks' own ID (fact 8) with the
+`hardware_id` of `boards/<model>.toml` as 400 + value − 32.
 
 Dumps (SHA-256 prefix): S66 Cingular `c965c3c0dee4e2fe` (Ghidra project `S66`, program
 `/s66.bin`, analysed 2026-12-16), and the clean S66v34, S65v58, CX65v50, CX70v56, M65v58,
@@ -46,5 +47,3 @@ Ghidra names in project `S66`: `hwid_read_straps` A140C068, `hwid_init` A140BE80
 - What the 0500 table is for (after the read, or a later reconfiguration).
 - Whether the override at A0080210 is ever set on a shipped phone. FW89's image occupies that
   address, so FW89 always reads the pins.
-- Fact 8 maps straps to the stock's ID per firmware; `stock_hwid.py` reports it but does not yet
-  check it against the SGOLD2 overlays.

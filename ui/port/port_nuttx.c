@@ -126,7 +126,7 @@ void ui_port_lit(void) {
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 	/* The cable image has no ADC or powerd. The keypad thread handles
 	 * the idle timer and wake once the first frame reaches the display. */
-	if (display_backlight_set(1) < 0)
+	if (display_backlight_set(DISPLAY_BACKLIGHT_LEVELS) < 0)
 		printf("ui: S66 backlight failed, continuing without light\n");
 #else
 	if (!ui_power_lit())

@@ -78,6 +78,19 @@ class Resources(unittest.TestCase):
             with self.assertRaises(ValueError):
                 f.check_base(board, original, self.maps[board])
 
+    def test_tagless_base(self):
+        """One rule with fw89img (board-e71.md fact 4): no bootcore tag defers to the record."""
+        for board, other in [('e71', 'el71'), ('el71', 'e71')]:
+            with self.subTest(board=board):
+                original = synthetic(board)
+                original[0x3e000:0x3e008] = b'\xff' * 8
+                f.check_base(board, original, self.maps[board])
+                with self.assertRaises(ValueError):
+                    f.check_base(other, original, self.maps[other])
+                original[0x3e000:0x3e008] = other.upper().encode().ljust(8, b'\0')
+                with self.assertRaises(ValueError):
+                    f.check_base(board, original, self.maps[board])
+
     def test_identity_and_payload(self):
         original = synthetic('s68')
         m = self.maps['s68']

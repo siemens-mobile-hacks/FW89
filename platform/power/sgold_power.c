@@ -11,14 +11,12 @@ void power_off(void) {
 #ifndef FW89_S66_RAM_LIGHT
 	display_backlight_set(0);
 #endif
-	if (hal_s66_power_off())
-		hal_log(HAL_LOG_INFO, "power: S66 power-off requested");
+	if (hal_sgold_power_off())
+		hal_log(HAL_LOG_INFO, "power: power-off requested");
 	else
-		hal_log(HAL_LOG_ERR, "power: S66 PMIC switch-off request failed");
-#ifdef FW89_S66_RAM_LIGHT
-	/* If the PMIC ignores POWER, let its normal watchdog expire. */
+		hal_log(HAL_LOG_ERR, "power: PMIC switch-off request failed");
+	/* If the PMIC ignores POWER, let its watchdog expire (WDT_TIME 3 s). */
 	watchdog_shutdown();
-#endif
 	for (;;)
 		hal_msleep(1000);
 }
