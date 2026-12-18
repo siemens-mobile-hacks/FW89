@@ -22,6 +22,11 @@ flat, the PCM stays on the DSP and plays from there, as in cx75_helix_decoder: s
 [Direct output](#direct-output). Otherwise it comes back to the ARM, so audiod's resampling, EQ
 and beeps work as for every other format.
 
+Video soundtracks (audiod feeds) take the readback path, never direct output. The owner decided
+on 2026-12-18 that they keep the DSP synthesis although it saves no ARM time today: video_bench's
+Xvid AVI with MP3 took 7,620 ms with it and 7,420–7,610 ms with Helix alone (D108). AAC-LC in
+video follows the same rule.
+
 ## Why jobs and not commands
 
 The earlier design ran the DCT and the window as short commands (55 and 59), each within the
@@ -139,7 +144,11 @@ block copies** (D108).
   seek go through Helix (Fallback, above): a PDCH during the audiod emulator test's 32 kHz
   pipeline MP3 left a 10 ms gap, against 40 ms while the first refused frame went to the C
   model. The stock has nothing to hand over here: it decodes MP3 on the ARM and only writes PCM
-  blocks. So the gap stays (open). That gap still fails the test's correlation check when a PDCH falls there (open). Two alternatives were measured
+  blocks. The owner accepted the gap, about 31 ms, as a known limitation (2026-12-18, D108); it
+  still fails the audiod test's correlation check when a PDCH falls there. Two fixes are
+  possible and not done: an early notice from layer 1 that a packet channel is about to start,
+  so that the ARM decoder runs before the switch, or running the jobs still queued through the
+  C model during the handover. Two other alternatives were measured
   and dropped. The C model on the ARM takes 14 ms per stereo granule in the EL71 emulator, more
   than the 13.1 ms a granule lasts at 44.1 kHz. Staging the jobs in MIDI's words 0x5DB–0x6DA
   instead gave the left channel bursts of noise around 12 kHz every 180 ms during a PDCH, and

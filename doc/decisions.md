@@ -3717,6 +3717,14 @@ than pvmp3 and was never automatic.
   possible: the packet mode writes into the job and the FIFO ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)
   fact 38), so staging through MIDI's words or through free shared words corrupted the output
   during a PDCH, and the free XRAM can't hold those ranges elsewhere.
+- **Owner, 2026-12-18:** the gap of about 31 ms when a packet channel starts during direct
+  output is accepted for now, a known limitation ([mp3-dsp.md](mp3-dsp.md) "While the DSP is
+  busy with GSM"). Two fixes are possible and not done: an early notice from layer 1, so that
+  the ARM decoder starts before the switch, or running the queued jobs through the C model
+  during the handover.
+- **Owner, 2026-12-18:** video soundtracks keep MP3 synthesis on the DSP (the readback path),
+  although it saves no ARM time today: video_bench's Xvid AVI with MP3 took 7,620 ms against
+  7,420–7,610 ms on the ARM. AAC-LC in video follows the same rule (D114).
 - A transfer refused with its ID still in word 0 (the flag cleared before the DSP dispatched it)
   waits for the DSP's real reply; one refused otherwise is sent again (a write only if not done,
   the job word only if the job isn't armed). A granule refused even then goes to the ARM alone:
