@@ -13,6 +13,8 @@ blocks (FFS, FFS_B, FFS_C) and the kept ones (BCORE, EELITE, EEFULL) make the ph
 --check fails when a dump's map is neither one of boardgen's SGOLD_MAPS that its board accepts nor
 a map FW89 can't be installed beside (a volume or kept region inside FW89's image windows, a
 user's extended FFS): FW89 must mount wherever the stock does (D84 amendment 2026-12-16).
+It also fails when any entry of the stock's table (not only the FFS and kept ones) has a block in
+the crash log sector of the dump's map (CRASHLOG, D117), which FW89 erases.
 """
 import argparse
 import json
@@ -28,6 +30,10 @@ KEPT = ('BCORE', 'EELITE', 'EEFULL')
 # FW89's SGOLD image windows in flash offsets (doc/hw/sgold-flash.md, "S66 full emulator image").
 WINDOWS = ((0x80000, 0xA0000), (0x840000, 0xE00000))
 MODEL_AT = 0x210
+# FW89's crash log sector per SGOLD map (doc/hw/sgold-flash.md "Crash log",
+# fw89_sgold_storage.c crashlog_arm): layout A below the upper FFS, layouts B below FW89's body.
+CRASHLOG = {'a': (0x17E0000, 0x1800000)}
+CRASHLOG_B = (0x7E0000, 0x800000)
 
 
 def _name(data, ptr):
@@ -138,10 +144,17 @@ def check(result):
         return []  # tools/sgold/full.py refuses to install over it (doc/hw/sgold-ffs.md)
     if board is None:
         return [f'{result["model"]}: no SGOLD board, map {smap}']
-    accepted = [boardgen.SGOLD_MAPS[m] for m in boardgen.R65_MAPS[board]]
     want = {n: [tuple(r) for r in v] for n, v in smap.items() if n in VOLUMES + KEPT}
-    if not any({n: [tuple(r) for r in m[n]] for n in m} == want for m in accepted):
+    names = [m for m in boardgen.R65_MAPS[board]
+             if {n: [tuple(r) for r in boardgen.SGOLD_MAPS[m][n]] for n in boardgen.SGOLD_MAPS[m]}
+             == want]
+    if not names:
         return [f'{result["model"]}: board {board} does not accept its stock\'s map {want}']
+    a, b = CRASHLOG.get(names[0], CRASHLOG_B)
+    hits = [e['name'] for e in result['tables'][0]['entries']
+            for s, t in e['runs'] if int(s, 16) < b and a < int(t, 16)]
+    if hits:
+        return [f'{result["model"]}: map {names[0]}\'s crash log {a:X}-{b:X} is in {hits}']
     return []
 
 

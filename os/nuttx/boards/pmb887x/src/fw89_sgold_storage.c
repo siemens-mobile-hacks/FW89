@@ -613,6 +613,66 @@ int fw89_storage_reset(void) {
 }
 #endif
 
+#if defined(STOCK_WRITE) && !defined(CONFIG_FW89_RAMBOOT)
+/*
+ * The crash log (D101, D117; doc/hw/sgold-flash.md "Crash log"): one 128 KiB sector outside every
+ * stock volume, BCORE, EELITE, EEFULL and FW89's windows, in a 2 MiB partition FW89 runs no code
+ * from. Layout A: the last sector below the upper FFS; layouts B: the last below FW89's body.
+ */
+#define CRASHLOG_A 0xa17e0000u
+#define CRASHLOG_B 0xa07e0000u
+#define EXIT_HEADER 0xf8010001u /* siesexit's block header, 01 00 01 F8 */
+
+/* Whether any entry of the stock's table has a block in [addr, addr + len). */
+static bool table_uses(uint32_t addr, uint32_t len) {
+	uint32_t table = find_table(), count, pairs;
+	char name[17];
+	if (!table)
+		return true;
+	for (uint32_t e = table; table_entry(e, name, &count, &pairs); e += TABLE_ENTRY)
+		for (unsigned i = 0; i < count; i++) {
+			uint32_t at = word_at(pairs + 8 * i), n = word_at(pairs + 8 * i + 4);
+			if (at < addr + len && addr < at + n)
+				return true;
+		}
+	return false;
+}
+
+static void crashlog_arm(const struct fw89_sgold_map *map) {
+	uint32_t at = strcmp(map->name, "a") ? CRASHLOG_B : CRASHLOG_A;
+	uint32_t base, len, bank, size;
+	const char *why = NULL;
+
+	hal_cfi_exit_region(NULL, 0, 0);
+	if (pooled)
+		why = "the pooled drive has the sector";
+	else if (table_uses(at, SECTOR))
+		why = "the stock's table has the sector";
+	else if (hal_cfi_block(&chip, at, &base, &len) || base != at || len != SECTOR ||
+	         hal_cfi_partition(&chip, at, &bank, &size) || in_fw89_window(bank, size))
+		why = "the sector is not one block outside FW89's partitions";
+	else if (hal_cfi_lock_state(&chip, at) < 0 || (hal_cfi_lock_state(&chip, at) & 2))
+		why = "the sector is locked down";
+	/* Stock bytes there (code or patches of the stock OS) stay until an install erases them,
+	   so that an undo can put them back (tools/sgold/flasher.py). */
+	else if (word_at(at) != EXIT_HEADER && !blank(at, SECTOR))
+		why = "the sector holds stock data";
+	if (why) {
+		syslog(LOG_WARNING, "sgold: no crash log at %08" PRIx32 ": %s\n", at, why);
+		return;
+	}
+	hal_cfi_exit_region(&chip, at, SECTOR);
+	syslog(LOG_INFO, "sgold: crash log at %08" PRIx32 "\n", at);
+}
+
+void fw89_sgold_storage_hold(bool on) {
+	if (on)
+		nxmutex_lock(&bus_lock);
+	else
+		nxmutex_unlock(&bus_lock);
+}
+#endif
+
 #ifdef STOCK_WRITE
 /* The NOR guard's writable sectors: the map's volumes, nothing else of the stock. */
 static void allow_writes(const struct fw89_sgold_map *map, bool on) {
@@ -740,6 +800,10 @@ static int stock_mount(void) {
 	mounts_ready = !read_only;
 	if (pooled)
 		syslog(LOG_INFO, "sgold: FW89 pooled %u sectors\n", pool.count);
+#ifndef CONFIG_FW89_RAMBOOT
+	if (!read_only)
+		crashlog_arm(map);
+#endif
 #else
 	(void)s66;
 	for (unsigned i = 0; i < STOCK_COUNT; i++) {

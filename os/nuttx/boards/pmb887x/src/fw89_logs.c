@@ -15,17 +15,23 @@
  * stops the phone (D83) and the PMIC switches it off; a flash image first writes an exit record and
  * the report into the stock's EXIT log (platform/exitlog.h, siesexit), and this thread copies it to
  * crash-<n>.log at the next start and marks it checked, as the stock does; it also logs the last
- * turn-off there. A RAM boot and the SGOLD images (whose EXIT log FW89 doesn't write) have no
- * crash writer. An assertion that only ends its task leaves this
- * kernel thread running, which saves the report within a second.
+ * turn-off there. The SGOLD flash images write the same records into the crash log sector their
+ * storage arms (D117, doc/hw/sgold-flash.md), without the turn-off record (no turn-off reason
+ * read on SGOLD yet) or the crash beep. A RAM boot has no crash writer. An assertion that only
+ * ends its task leaves this kernel thread running, which saves the report within a second.
  */
 #include <nuttx/config.h>
 
-/* The crash writer and the turn-off record in the stock's EXIT log: NewSGold flash images. */
-#if !defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_FULL)
+/* The crash writer and the turn-off record in the EXIT log: every flash image. */
+#if !defined(CONFIG_FW89_RAMBOOT)
 #define LOGS_EXIT 1
 #else
 #define LOGS_EXIT 0
+#endif
+#if LOGS_EXIT && defined(CONFIG_PMB887X_SGOLD_FULL)
+#define LOGS_SGOLD 1
+#else
+#define LOGS_SGOLD 0
 #endif
 
 #include <dirent.h>
@@ -58,13 +64,18 @@
 #if LOGS_EXIT
 #include <board.h>
 #include <hal/cfi.h>
-#include <hal/pmic.h>
 #include <platform/exitlog.h>
+#if !LOGS_SGOLD
+#include <hal/pmic.h>
 #include <platform/pmic.h>
+#endif
 #endif
 
 #include "fw89_data.h"
 #include "fw89_logs.h"
+#if LOGS_SGOLD
+#include "fw89_sgold_storage.h"
+#endif
 
 #define DMESG        PLATFORM_LOG_DIR "/dmesg.log"
 #define DMESG_OLD    PLATFORM_LOG_DIR "/dmesg.old.log"
@@ -416,13 +427,13 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 	crash_seal();
 	/* No restart (D101, owner 2026-12-15): the phone stops as D83 says and the PMIC switches it
 	   off. The crash writer keeps the report in EXIT for the next start. */
-#if defined(CONFIG_FW89_RAMBOOT)
+#if !LOGS_EXIT
 	syslog(LOG_EMERG, "crash: report kept in SRAM (no crash writer in a RAM boot), stopped\n");
-#elif !LOGS_EXIT
-	syslog(LOG_EMERG, "crash: report kept in SRAM (no crash writer on SGOLD), stopped\n");
 #else
 	exit_crash();
+#if !LOGS_SGOLD
 	hal_pmic_crash_beep(true);
+#endif
 #endif
 	return 0;
 }
@@ -570,7 +581,11 @@ static void exit_boot(void) {
 		syslog(LOG_WARNING, "logs: EXIT: no crash log on this flash\n");
 		return;
 	}
+#if LOGS_SGOLD
+	x.hold = fw89_sgold_storage_hold;
+#else
 	x.hold = fw89_data_hold;
+#endif
 	if (siesexit_scan(&x.f, &s) == 0)
 		damaged = s.flags & SIESEXIT_F_UNSAFE & ~SIESEXIT_F_CRASH_LOW;
 	int ret = exitlog_boot_open(&x.f, &s, &formatted);
@@ -619,7 +634,6 @@ static void exit_boot(void) {
 	}
 	free(c);
 
-	const struct pmic_boot *pb = pmic_boot_info();
 	struct siesexit_exit turnoff;
 	uint32_t up_ms, rt_s;
 	const char *info[SIESEXIT_INFO_STRINGS];
@@ -627,10 +641,18 @@ static void exit_boot(void) {
 	uint8_t *buf = malloc(SIESEXIT_COMPACT_BUF);
 
 	stamps(&up_ms, &rt_s);
+#if LOGS_SGOLD
+	/* No turn-off reason read on SGOLD yet (doc/sgold-parity.md): no turn-off record. */
+	const bool turnoff_read = false;
+	memset(&turnoff, 0, sizeof(turnoff));
+#else
+	const struct pmic_boot *pb = pmic_boot_info();
+	const bool turnoff_read = pb->turnoff_read;
 	exitlog_turnoff(&turnoff, pmic_turnoff_decode(pb->turnoff), rt_s);
+#endif
 	turnoff.counter = up_ms;
 	exit_info(info);
-	ret = buf ? exitlog_boot_finish(&x.f, &s, info, pb->turnoff_read ? &turnoff : NULL,
+	ret = buf ? exitlog_boot_finish(&x.f, &s, info, turnoff_read ? &turnoff : NULL,
 	                    sizeof(struct crash_record), buf, SIESEXIT_COMPACT_BUF, &b)
 	          : -ENOMEM;
 	free(buf);
@@ -642,7 +664,7 @@ static void exit_boot(void) {
 	        "logs: EXIT %u crash%s copied, turn-off seq %u %s (%d), firmware info %s (%d), %s, "
 	        "%lu bytes free\n",
 	        (unsigned)copied, copied == 1 ? "" : "es", b.turnoff_seq,
-	        pb->turnoff_read ? turnoff.text : "unknown", b.turnoff,
+	        turnoff_read ? turnoff.text : "unknown", b.turnoff,
 	        b.info == 0 ? "written" : b.info == 1 ? "unchanged" : "failed", b.info,
 	        b.compacted == 1 ? "compacted" : b.compacted == 0 ? "not compacted" : "compaction failed",
 	        (unsigned long)b.free);

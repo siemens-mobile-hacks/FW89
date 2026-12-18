@@ -25,6 +25,10 @@ BOARDS = tuple(b for b in LAYOUT_A if b in R65)
 # Where every SGOLD bootcore looks for the service hook (doc/hw/uart-boot.md facts 29-31).
 HEADER = 0xA0080100
 LS_MAGIC = 0x534C0200
+# Layout A's crash log sector (doc/hw/sgold-flash.md "Crash log"). FW89 arms it only blank, so
+# stock bytes there (patches of the stock OS) are erased by the install and put back by the undo.
+CRASHLOG = (0x17E0000, 0x1800000)
+CRASHLOG_PARTS = ('install/3-crashlog_From_017E.bin', 'undo-os-only/3-crashlog_From_017E.bin')
 
 
 def sha(data):
@@ -65,6 +69,12 @@ def prepare(base, image, out, readback=None, recover=None, board='s66'):
         installed = target.read_bytes()
     end = (START + len(image) + SECTOR - 1) // SECTOR * SECTOR
     spans = [('body', BODY, end), ('startup', START, BOOT_END)]
+    start, stop = CRASHLOG
+    if recover is None and base[start:stop] != b'\xff' * (stop - start):
+        if installed[start:stop] != base[start:stop]:
+            raise ValueError('the crash log sector changed in the package')
+        installed = installed[:start] + b'\xff' * (stop - start) + installed[stop:]
+        spans.append(('crashlog', start, stop))
     if readback is not None:
         if readback != installed:
             raise ValueError('full readback mismatch, do not boot')

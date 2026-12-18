@@ -32,7 +32,7 @@ def clear(out):
     dirs = (private, private / 'install', private / 'undo-os-only')
     if any(path.is_symlink() for path in dirs):
         raise ValueError('refusing redirected private output')
-    for name in PRIVATE:
+    for name in PRIVATE + flasher.CRASHLOG_PARTS:
         (private / name).unlink(missing_ok=True)
     for path in reversed(dirs):
         if path.exists():
@@ -88,7 +88,7 @@ def clear_private(out, board):
     dirs = (private, private / 'install', private / 'undo-os-only')
     if any(path.is_symlink() for path in dirs):
         raise ValueError('refusing redirected private output')
-    for name in PRIVATE:
+    for name in PRIVATE + flasher.CRASHLOG_PARTS:
         (private / name).unlink(missing_ok=True)
     for path in reversed((root,) + dirs):
         if path.exists():
