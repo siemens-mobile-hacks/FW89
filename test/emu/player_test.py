@@ -294,6 +294,10 @@ def check_capture(name, board, plays, refs, failures, cursor=None):
             failures.append(f'{label}: not found in the capture')
             continue
         s, t = m.s[skip:], m.t[skip:]
+        if board == 's75':
+            # One loudspeaker (PMIC:MONO): both channels carry the mix, so the reference is mixed
+            # too, as in audiod_test (card-tone.wav has a different chord on each side).
+            s, t = (np.repeat(v.mean(axis=1, keepdims=True), 2, axis=1) for v in (s, t))
         want = PLAY_MIN
         if board == 's75':
             want = S75_MIN
