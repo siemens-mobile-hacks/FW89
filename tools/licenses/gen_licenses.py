@@ -13,8 +13,9 @@ reference to it, and fw89_license_unpack (in the generated C, on fw89_inflate) p
 Components with notice = false (their licences ask for no notice in a binary) are left out.
 --plain also writes fw89_licenses_plain.c, the texts as shown, for the host test that compares.
 
-Fails when a vendored directory has no licence file, when a listed licence file is missing, or
-when licenses.toml and THIRD_PARTY.md disagree about the components.
+Fails when a vendored directory has no licence file, when a listed licence file is missing,
+when licenses.toml and THIRD_PARTY.md disagree about the components, or when a submodule's row
+names a commit that is not the one git pins.
 """
 import argparse
 import re
@@ -46,15 +47,44 @@ class Error(Exception):
     pass
 
 
-def third_party_rows():
-    """THIRD_PARTY.md's table rows: first cell -> third cell ("Where"), both tables."""
-    rows = {}
+def third_party_cells():
+    """THIRD_PARTY.md's table rows, each a list of its cells."""
+    rows = []
     for line in THIRD_PARTY.read_text().splitlines():
         if not line.startswith('| ') or line.startswith('| Component'):
             continue
-        cells = [c.strip() for c in line.strip().strip('|').split('|')]
-        rows[cells[0]] = cells[2] if len(cells) > 2 else ''
+        rows.append([c.strip() for c in line.strip().strip('|').split('|')])
     return rows
+
+
+def third_party_rows():
+    """THIRD_PARTY.md's table rows: first cell -> third cell ("Where")."""
+    return {cells[0]: cells[2] if len(cells) > 2 else '' for cells in third_party_cells()}
+
+
+def submodule_pins():
+    """The commits git pins the submodules at (its index): path -> hash; none outside git."""
+    r = subprocess.run(['git', 'ls-files', '-s', '--', 'third_party'], cwd=ROOT,
+                       capture_output=True, text=True)
+    pins = {}
+    for line in r.stdout.splitlines() if r.returncode == 0 else ():
+        meta, path = line.split('\t', 1)
+        mode, sha = meta.split()[:2]
+        if mode == '160000':
+            pins[path] = sha
+    return pins
+
+
+def check_pins(pins):
+    """A submodule's row names its commit (an abbreviated hash in its last cell) as pinned."""
+    for cells in third_party_cells():
+        for path, sha in pins.items():
+            if f'`{path}`' not in cells[2]:
+                continue
+            for h in re.findall(r'`([0-9a-f]{7,40})`', cells[-1]):
+                if not sha.startswith(h):
+                    raise Error(f'THIRD_PARTY.md: {cells[0]!r} names {h}, but {path} is at '
+                                f'{sha[:7]}')
 
 
 def in_tree(where):
@@ -63,6 +93,7 @@ def in_tree(where):
 
 def check(manifest):
     rows = third_party_rows()
+    check_pins(submodule_pins())
     comps = manifest['component']
     named = {c['row'] for c in comps}
     for c in comps:

@@ -338,6 +338,31 @@ class Behaviour(unittest.TestCase):
                     p.write_bytes(data[:cut])
                     HOST.run(p, "-s", "1500", "-p", "4000", "-s", "0", pcm=False)
 
+    def test_adif_resync_bounded(self):
+        """ADIF resync tries a few block starts, not one per byte: seeks into 256 KiB of a
+        block's first byte (a CPE's, 0x20) return at once; damaged blocks are still skipped."""
+        work = WORK / "adif"
+        work.mkdir(parents=True, exist_ok=True)
+        data = (FX / "aac_adif_48k_st.aac").read_bytes()
+        lead = work / "lead.aac"
+        lead.write_bytes(data[:len(data) * 2 // 5] + b"\x20" * (256 * 1024))
+        seeks = [a for ms in (6000, 9000, 12000, 15000, 7000, 10000) for a in ("-s", ms)]
+        info, _ = HOST.run(lead, "-q", *seeks, pcm=False)
+        self.assertEqual(info["result"], 0)
+        self.assertLess(info["cpu_s"], 0.5)  # 1.3 s with a trial at every byte
+
+        clean, _ = HOST.run(FX / "aac_adif_48k_st.aac", pcm=False)
+        bad = bytearray(data)
+        rnd = random.Random(89)
+        for k in (1, 2, 3):
+            at = len(bad) * k // 4
+            bad[at:at + 300] = rnd.randbytes(300)
+        damaged = work / "damaged.aac"
+        damaged.write_bytes(bad)
+        info, _ = HOST.run(damaged, pcm=False)
+        self.assertEqual(info["error"], 0)
+        self.assertGreater(info["decoded"], clean["decoded"] * 0.95)
+
     @unittest.skipUnless(DECFUZZ, "DECFUZZ not set")
     def test_fuzz(self):
         for name in ("wav_ima_44k_st.wav", "wav_pcm24_48k_st.wav", "flac_16_8k_mo.flac",
@@ -584,6 +609,27 @@ class FlacDsp(unittest.TestCase):
                 p.write_bytes(b)
                 with self.subTest(name, i=i):
                     HOST.run(p, "-D", 0, "-s", 1500, "-p", 4000, "-s", 0, pcm=False)
+
+    def test_repeated_headers_bounded(self):
+        """A frame header repeated over 256 KiB: each one's end is looked for within the
+        STREAMINFO's maximum frame size (1024 here), not the whole 20 KiB window."""
+        data = (FX / "flac_16_44k_st.flac").read_bytes()
+        off = 4
+        while True:
+            kind, size = data[off], int.from_bytes(data[off + 1:off + 4], "big")
+            if kind & 0x7F == 0:
+                info_at = off + 4
+            off += 4 + size
+            if kind & 0x80:
+                break
+        b = bytearray(data[:off])
+        b[info_at + 7:info_at + 10] = (1024).to_bytes(3, "big")
+        p = WORK / "flacdsp" / "headers.flac"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(bytes(b) + data[off:off + 16] * (256 * 1024 // 16))
+        info, _ = HOST.run(p, "-D", 0, pcm=False)
+        self.assertEqual(info["backend"], "flac-dsp")
+        self.assertLess(info["cpu_s"], 1.0)  # 3.2 s with the whole window
 
 
 @unittest.skipUnless(REGTEST, "REGTEST not set")
