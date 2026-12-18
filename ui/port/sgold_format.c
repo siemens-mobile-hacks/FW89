@@ -8,6 +8,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <syslog.h>
 #include <powerd/powerd.h>
 #include <unistd.h>
 #include <audiod/service.h>
@@ -46,29 +47,35 @@ bool ui_format_pending(void) {
 	return pending;
 }
 
-static lv_obj_t *show(
-        lv_obj_t *panel, int fd, const char *text, const char *left, const char *right) {
+static lv_obj_t *show_body(
+        lv_obj_t *panel, int fd, const char *body, const char *left, const char *right) {
 	lv_obj_clean(panel);
 	lv_obj_t *title = ui_label(panel, UI_T_CAPTION_STRONG, UI_C_ACCENT, ui_tr("settings.storage"));
 	lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
-	lv_obj_t *body = ui_label(panel, UI_T_CAPTION, UI_C_TEXT, ui_tr(text));
-	lv_obj_set_width(body, UI_SCREEN_W - 10);
-	ui_label_wrap(body, 0);
-	lv_obj_set_style_text_align(body, LV_TEXT_ALIGN_CENTER, 0);
-	lv_obj_center(body);
+	lv_obj_t *label = ui_label(panel, UI_T_CAPTION, UI_C_TEXT, body);
+	lv_obj_set_width(label, UI_SCREEN_W - 10);
+	ui_label_wrap(label, 0);
+	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_center(label);
 	if (left) {
-		lv_obj_t *label = ui_label(panel, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_tr(left));
-		lv_obj_align(label, LV_ALIGN_BOTTOM_LEFT, 4, -4);
+		lv_obj_t *l = ui_label(panel, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_tr(left));
+		lv_obj_align(l, LV_ALIGN_BOTTOM_LEFT, 4, -4);
 	}
 	if (right) {
-		lv_obj_t *label = ui_label(panel, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_tr(right));
-		lv_obj_align(label, LV_ALIGN_BOTTOM_RIGHT, -4, -4);
+		lv_obj_t *r = ui_label(panel, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_tr(right));
+		lv_obj_align(r, LV_ALIGN_BOTTOM_RIGHT, -4, -4);
 	}
 	lv_refr_now(NULL);
 	/* Never treat a key queued before the warning was visible as consent. */
 	struct input_event ev;
 	while (read(fd, &ev, sizeof(ev)) == sizeof(ev))
 		;
+	return label;
+}
+
+static lv_obj_t *show(
+        lv_obj_t *panel, int fd, const char *text, const char *left, const char *right) {
+	lv_obj_t *body = show_body(panel, fd, ui_tr(text), left, right);
 	printf("ui: storage %s\n", text);
 	fflush(stdout);
 	return body;
@@ -192,14 +199,15 @@ static void *erase(void *arg) {
 	return NULL;
 }
 
-static int format(int fd, int wdt, struct progress *p) {
-	/* Erasing every sector can take longer than the UI watchdog lease. */
+/* Runs job in a thread, beating the UI watchdog (an erase or a format of every block outlasts its
+ * lease) and dropping keys meanwhile; p, if any, follows the progress. */
+static int run_job(void *(*job)(void *), int fd, int wdt, struct progress *p) {
 	atomic_store(&result, INT_MAX);
 	pthread_attr_t attr;
 	pthread_t thread;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 16384);
-	int ret = pthread_create(&thread, &attr, erase, NULL);
+	int ret = pthread_create(&thread, &attr, job, NULL);
 	pthread_attr_destroy(&attr);
 	if (ret)
 		return -ret;
@@ -210,11 +218,14 @@ static int format(int fd, int wdt, struct progress *p) {
 		struct input_event ev;
 		while (read(fd, &ev, sizeof(ev)) == sizeof(ev))
 			;
-		progress_update(p);
+		if (p)
+			progress_update(p);
 	}
 	pthread_join(thread, NULL);
-	p->at = lv_tick_get() - PROGRESS_MS;
-	progress_update(p);
+	if (p) {
+		p->at = lv_tick_get() - PROGRESS_MS;
+		progress_update(p);
+	}
 	return atomic_load(&result);
 }
 
@@ -279,7 +290,7 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 			keep_on(bus, true);
 			if (!setup)
 				sdk_media_close_index();
-			int ret = format(fd, wdt, &progress);
+			int ret = run_job(erase, fd, wdt, &progress);
 			keep_on(bus, false);
 			printf("ui: storage format %d\n", ret);
 			finished = true;
@@ -288,4 +299,112 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 			        NULL, "settings.drive_off");
 		}
 	}
+}
+
+/* --- D125: drives whose last format was cut ------------------------------------------------ */
+
+/* The boot's look happened; Settings asks again. */
+static bool cut_looked, cut_requested;
+
+void ui_cut_prompt(void) {
+	cut_requested = true;
+}
+
+bool ui_cut_due(void) {
+	if (setup)
+		return false;
+	if (cut_requested)
+		return true;
+	if (cut_looked || ui_power.starting)
+		return false;
+	enum ui_sysmodal m = ui_sysmodal_get();
+	/* After the UI is up: past the boot screen and the PIN, over at most a battery warning. */
+	if (m != UI_SYS_NONE && m != UI_SYS_LOW_BATTERY)
+		return false;
+	const char *points[FW89_STORAGE_CUT_MAX];
+	cut_looked = true;
+	return fw89_storage_cut(points, FW89_STORAGE_CUT_MAX) > 0;
+}
+
+static void fill_d(char *buf, size_t len, const char *fmt, const char *d) {
+	const char *at = strstr(fmt, "{d}");
+	if (!at)
+		snprintf(buf, len, "%s", fmt);
+	else
+		snprintf(buf, len, "%.*s%s%s", (int)(at - fmt), fmt, d, at + 3);
+}
+
+static void cut_show(lv_obj_t *panel, int fd, const char *text, const char *point,
+        const char *left, const char *right) {
+	char body[256];
+	fill_d(body, sizeof(body), ui_tr(text), point);
+	show_body(panel, fd, body, left, right);
+	printf("ui: storage %s %s\n", text, point);
+	fflush(stdout);
+}
+
+/* The next press: 1 the left softkey or the centre, -1 the right softkey or END, 0 another. */
+static int cut_key(int fd, int wdt) {
+	for (;;) {
+		watchdog_beat(wdt);
+		struct pollfd pfd = {.fd = fd, .events = POLLIN};
+		poll(&pfd, 1, 100);
+		struct input_event ev;
+		if (read(fd, &ev, sizeof(ev)) != sizeof(ev) || ev.type != INPUT_PRESS)
+			continue;
+		if (ev.role == FW89_ROLE_SOFT_LEFT || ev.role == FW89_ROLE_CENTER)
+			return 1;
+		if (ev.role == FW89_ROLE_SOFT_RIGHT || ev.role == FW89_ROLE_END)
+			return -1;
+		return 0;
+	}
+}
+
+static const char *cut_point;
+
+static void *cut_format(void *arg) {
+	(void)arg;
+	sync();
+	atomic_store(&result, fw89_storage_format_cut(cut_point));
+	return NULL;
+}
+
+void ui_cut_run(int fd, int wdt, struct bus *bus) {
+	const char *points[FW89_STORAGE_CUT_MAX];
+	unsigned n = fw89_storage_cut(points, FW89_STORAGE_CUT_MAX);
+	bool from_settings = cut_requested;
+	cut_requested = false;
+	if (!n)
+		return;
+	lv_obj_t *panel = ui_box(lv_layer_top());
+	lv_obj_set_size(panel, UI_SCREEN_W, UI_SCREEN_H);
+	ui_set_bg(panel, UI_C_BG, LV_OPA_COVER);
+	for (unsigned i = 0; i < n; i++) {
+		cut_show(panel, fd, "settings.cut_found", points[i], "settings.cut_format",
+		        "settings.cut_later");
+		int key;
+		while (!(key = cut_key(fd, wdt)))
+			;
+		if (key < 0) {
+			syslog(LOG_INFO, "ui: %s: the user chose not to format it now, read-only\n",
+			        points[i]);
+			continue;
+		}
+		syslog(LOG_INFO, "ui: %s: the user chose to format it\n", points[i]);
+		show(panel, fd, "settings.drive_formatting", NULL, NULL);
+		keep_on(bus, true);
+		cut_point = points[i];
+		int ret = run_job(cut_format, fd, wdt, NULL);
+		keep_on(bus, false);
+		printf("ui: storage cut format %s %d\n", points[i], ret);
+		cut_show(panel, fd, ret ? "settings.cut_failed" : "settings.cut_done", points[i], NULL,
+		        "ui.ok");
+		while (!cut_key(fd, wdt))
+			;
+	}
+	lv_obj_delete(panel);
+	/* Settings > Storage's row goes with the last drive formatted. */
+	if (from_settings && ui_front())
+		fw89_screen_rebuild(ui_front());
+	lv_obj_invalidate(lv_screen_active());
 }
