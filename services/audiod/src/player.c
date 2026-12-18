@@ -133,6 +133,8 @@ struct player {
 	bool srt_pending; /* an SRT request waits for the output thread */
 	uint32_t srt_req;  /* AUDIOD_SRT()'s value; 0 stops the tone */
 	bool srt_on;       /* a tone plays: the next playback stops it first */
+	bool no_click;     /* the output has no key click: key beeps are the software's */
+	int click_err;     /* the last key click's error, logged when it changes */
 	int16_t *blk;
 	size_t blk_cap;
 
@@ -1158,14 +1160,23 @@ static void *output_main(void *arg) {
 			srt_stop(p);
 		/* The phone's key click is the stock's: over anything that plays. */
 		if (p->beep_req >= 0 && !(p->beep_req & BEEP_REQ_TONE) &&
-		    (unsigned int)p->beep_req % 256u == AUDIOD_BEEP_KEY && p->cfg.out->key_click) {
+		    (unsigned int)p->beep_req % 256u == AUDIOD_BEEP_KEY && p->cfg.out->key_click &&
+		    !p->no_click) {
 			pthread_mutex_unlock(&p->mu);
 			int err = p->cfg.out->key_click(p->cfg.out_ctx);
 
 			pthread_mutex_lock(&p->mu);
+			if (err == -ENOTSUP) {
+				/* This beep and the next ones take the software's path below. */
+				p->no_click = true;
+				printf("audiod: no key click on this output (%d), key beeps are the software's\n",
+				        err);
+				continue;
+			}
 			p->beep_req = -1;
-			if (err)
+			if (err && err != p->click_err)
 				printf("audiod: key click %d\n", err);
+			p->click_err = err;
 			continue;
 		}
 		if (p->midi && p->state == AUDIOD_PLAYING && !p->at_end) {

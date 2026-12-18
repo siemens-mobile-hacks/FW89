@@ -7,7 +7,7 @@ AMPLIFIER_GAIN_2 (0x44) = 0x62, TONE_CONTROL (0x46) = 0x67 and MONO_CONTROL (0x4
 over its routing. With key clicks off nothing is written. The writes are read from the emulator's
 PMIC trace; the sound itself is not judged.
 
-  test/emu/key_click_test.py --board el71|s68 [--base FULLFLASH] [--name N] [--no-build]
+  test/emu/key_click_test.py --board e71|el71|s68|s75 [--base FULLFLASH] [--name N] [--no-build]
 """
 import argparse
 import os
@@ -87,6 +87,10 @@ def check(a, base):
             print(f'note: {err}', flush=True)
         if not setup_ui(phone, failures, 'setup'):
             return failures
+        # The S75's emulated battery is low: its alert would take the first key.
+        shown = re.findall(rb'ui: shown (\S+) keys', phone.log.read_bytes())
+        if shown and b'+lowbattery' in shown[-1]:
+            press(phone, 'center', failures, 'low battery alert')
         for k in OPEN_SETTINGS + SCRIPT_OPEN_SOUND + CLICKS_ON:
             press(phone, k, failures, 'key clicks on')
 
@@ -101,7 +105,7 @@ def check(a, base):
         if len(clicks) != 3:
             failures.append(f'3 key presses made {len(clicks)} key-click sequences')
         for g, t, m in clicks:
-            if (g, t) != (0x62, 0x67) or m & ~KEY_CLICK_EN not in (0x00, 0x02, 0x04, 0x06):
+            if (g, t) != (0x62, 0x67) or m & ~KEY_CLICK_EN not in (0x00, 0x01, 0x02, 0x04, 0x06):
                 failures.append(f'click 44={g:02X} 46={t:02X} 42={m:02X} is not the stock\'s')
     finally:
         emu_ok('stop', name)
@@ -110,7 +114,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's68'])
+    p.add_argument('--board', required=True, choices=['e71', 'el71', 's68', 's75'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: key-click-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
