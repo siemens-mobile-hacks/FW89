@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from key_log import QEMU_KEYS  # noqa: E402
+from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 from uidemo import wait_registered  # noqa: E402
 
 CYCLES = 5
@@ -115,8 +115,9 @@ def main():
         if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode != 0:
             sys.exit(f'FAIL {board}: java-kill: the build failed')
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
-    switcher = QEMU_KEYS[roles['app_switcher']]
-    left = QEMU_KEYS[roles['left']]
+    keys = qemu_keys(board, roles)
+    switcher = keys['app_switcher']
+    left = keys['left']
     hash_key = QEMU_KEYS['HASH']
     data = Path(tempfile.mkdtemp(prefix='java-kill-data-'))
     try:

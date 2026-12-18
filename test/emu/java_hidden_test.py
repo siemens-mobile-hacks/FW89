@@ -34,7 +34,7 @@ PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cpu_test import Console, show  # noqa: E402
-from key_log import QEMU_KEYS  # noqa: E402
+from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 from uidemo import wait_registered  # noqa: E402
 
 SHOWN_MS, HIDDEN_MS = 4000, 8000
@@ -103,7 +103,7 @@ def main():
         if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode != 0:
             sys.exit(f'FAIL {board}: java-hidden: the build failed')
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
-    keys = {role: QEMU_KEYS[k] for role, k in roles.items()}
+    keys = qemu_keys(board, roles)
     data = out / 'data'
     shutil.rmtree(data, ignore_errors=True)
     (data / 'java').mkdir(parents=True)

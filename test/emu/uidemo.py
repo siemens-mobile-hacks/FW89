@@ -35,7 +35,7 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from key_log import QEMU_KEYS  # noqa: E402
+from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 
 SHORT_MS, LONG_MS = 120, 1500
 SHOWN = re.compile(rb'ui: shown (\S+) keys (\d+)\r?\n')
@@ -99,7 +99,7 @@ class Phone:
         self.name = name
         self.log = ROOT / 'build/run' / name / 'serial.log'
         roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
-        self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
+        self.keys = qemu_keys(board, roles)
         self.keys.update({str(n): str(n) for n in range(10)})
         self.keys.update({'star': QEMU_KEYS['STAR'], 'hash': QEMU_KEYS['HASH']})
         self.releases = 0

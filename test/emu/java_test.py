@@ -57,7 +57,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from key_log import QEMU_KEYS  # noqa: E402
+from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 from uidemo import wait_registered  # noqa: E402
 
 GOLDENS = ROOT / 'test/emu'
@@ -231,7 +231,7 @@ def main():
                 # Files (the idle screen's right soft key): the card, Games, hello-cldc.jar (after
                 # the long name's two files and its .jad); Back returns to Files.
                 roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
-                keys = {role: QEMU_KEYS[k] for role, k in roles.items()}
+                keys = qemu_keys(board, roles)
                 for k in ('soft_right', 'down', 'center', 'center', 'down', 'down', 'down', 'center'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                     time.sleep(1)
