@@ -81,7 +81,7 @@ class Run(files_test.Run):
             return self.fail(where, 'document still loading')
         if op == 'phone-copy':
             data = b'Hello from FW89'
-            got = self.tree('/data/music/work.zip.out1')
+            got = self.tree('/data/documents/work.zip.out1')
             want = {'docs/notes.txt': (len(data), f'{zlib.crc32(data):08X}')}
             return got == want or self.fail(where, f'extracted on phone: {got}, want {want}')
         if op == 'wait':
@@ -121,8 +121,12 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash = work / 'flash.bin'
+    # The walk extracts into the phone's documents folder, the first of /data's listed folders
+    # (FW89's own java, logs and telephony are listed too until D113).
+    data = work / 'data'
+    (data / 'documents').mkdir(parents=True)
     uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-                '--base', Path(base).resolve(), '--out', flash])
+                '--base', Path(base).resolve(), '--data-dir', data, '--out', flash])
     card = work / 'card.img'
     make_card(card)
     run = Run(a, name, {})

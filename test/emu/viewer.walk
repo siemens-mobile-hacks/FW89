@@ -102,7 +102,7 @@ key left                        # Text -> Memory card
 key left                        # drives
 key center                      # Phone
 key down
-key center                      # music
+key center                      # documents
 key soft_left
 @wait documents/documents+dialog 30
 @phone-copy
