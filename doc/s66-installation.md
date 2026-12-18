@@ -127,6 +127,9 @@ volume signature. An interrupted format can leave the layout incomplete.
   payload carries both, taken from the donor fullflash at build time, and
   nothing reads these sectors any more (checked 2026-12-18: the only flash
   reads of the stock's audio data were the host tools reading a fullflash).
+  The image leaves FFmpeg out (D111): the Video app plays only once `ffmpeg.elf`
+  (`tools/sdk/ffmpeg_package.py`, about 1.6 MiB) is installed there from Files or
+  Terminal. Without it a video says "Install FFmpeg (ffmpeg.elf) to play videos".
 * 17E0000–1800000 is FW89's crash log (D117).
 
 The firmware saves the [EELITE battery calibration](hw/sgold-s66-power.md)
