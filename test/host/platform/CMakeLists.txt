@@ -40,8 +40,7 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_rf_power_${board})
-	add_executable(${name} "${FW89_ROOT}/third_party/siegsm/test/host/platform/test_rf_power.c"
-		"${FW89_ROOT}/third_party/siegsm/hal/src/rf/rf.c")
+	add_executable(${name} test_rf_power.c "${FW89_ROOT}/hal/src/rf/rf.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/third_party/siegsm/hal/include")
