@@ -24,6 +24,7 @@ import emit  # noqa: E402
 import overlay  # noqa: E402
 from bsp import BoardError, load_board, cfi_geometry, cpu_gpios  # noqa: E402
 from r65_display import R65_DISPLAY  # noqa: E402
+from r65_stock import R65_CARD_SLOT  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BOARDS = ROOT / 'boards'
@@ -135,9 +136,11 @@ R65_BSP = {'sp65': 's65', 'c6v': 'c65'}
 # default wiring (the bsp's include/siemens-sgl-r65.toml keypad, S1D13716 in 8-bit mode, LR38826).
 SGOLD_GENERIC_TEMPLATE = 'cx65'
 SGOLD_ANY_TYPE = 0xFF
-# The R65 boards whose stock drives an RS-MMC slot through the S1D13716's card controller, the
-# full image's boards (doc/hw/sgold-s66-card.md: the S66 stock, and the same routines in the S65's).
-R65_CARD = ('s66', 's65')
+# The R65 boards whose stock drives an RS-MMC slot through the S1D13716's card controller
+# (doc/hw/sgold-s66-card.md; tools/re/stock_card.py's R65_CARD_SLOT, doc/hw/sgold-board-facts.md
+# facts 1-6). The CX75's and M75's stocks drive it through the S1D13732, which FW89's card driver
+# doesn't know.
+R65_CARD = tuple(b for b in R65_CARD_SLOT if R65_DISPLAY[b][0] == 's1d13716')
 
 # The stock sector maps (flash offsets, end excluded, in the stock's block order) of the FFS volumes
 # and the kept regions, from tools/re/stock_volumes.py over every dump (doc/hw/sgold-ffs.md): FW89

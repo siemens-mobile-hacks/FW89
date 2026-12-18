@@ -86,13 +86,13 @@ class S66Shell(Base):
         header = (self.dir / 'board.h').read_text()
         table = (self.dir / 'board.c').read_text()
         self.assertRegex(header, r'FW89_IMAGE_BOARDS +16')
-        for name in ('s66', 's65'):
+        for name in ('s66', 's65', 'sp65'):
             self.assertIn(f'.name = "{name}"', table)
         self.assertEqual(table.count('.phone = FW89_PHONE_'), 16)
         self.assertRegex(header, r'FW89_SGOLD_MAPS +5')
         self.assertIn('{"FFS", 2, 2048, {{0xa1600000u, 0xa1d00000u}, {0xa2020000u, 0xa4000000u}}}', table)
-        self.assertEqual(table.count('.has_card = true'), 2)
-        self.assertEqual(table.count('.card_mmc_only = true'), 2)
+        self.assertEqual(table.count('.has_card = true'), 3)
+        self.assertEqual(table.count('.card_mmc_only = true'), 3)
         self.assertIn('CONFIG_FW89_HAVE_CARD=y', (self.dir / 'defconfig.fragment').read_text())
         boardgen.r65_files(self.dir, shell=True)
         self.assertNotIn('.has_card = true', (self.dir / 'board.c').read_text())
