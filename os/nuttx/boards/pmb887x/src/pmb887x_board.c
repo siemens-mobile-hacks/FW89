@@ -15,6 +15,9 @@
 
 #include <board.h>
 #include <hal/adc.h>
+#if defined(CONFIG_PMB887X_SGOLD_DIAG) && !defined(CONFIG_FW89_RAMBOOT)
+#include <hal/sgold_adc.h>
+#endif
 #include <hal/boot.h>
 #include <hal/rtc.h>
 #include <hal/stm.h>
@@ -110,6 +113,22 @@ void board_init_rngseed(void) {
 	hal_rtc_read(&words[n++]);
 	words[n++] = hal_stm_us();
 	words[n++] = (uint32_t)(uintptr_t)&words;
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+	/* SGOLD: the S66/S65 battery converter (hal/sgold_adc.h) on flash images; elsewhere the
+	   timer, the RTC and the address alone. */
+#ifndef CONFIG_FW89_RAMBOOT
+	for (i = 0; i < 4; i++) {
+		uint16_t code;
+		uint32_t t = hal_stm_us();
+
+		if (hal_s66_battery_adc(&code))
+			break;
+		words[n++] = code;
+		words[n++] = hal_stm_us() - t;
+	}
+#endif
+	(void)i;
+#else
 	hal_adc_init();
 	for (i = 0; i < 4; i++) {
 		uint16_t normal, inverted;
@@ -120,6 +139,7 @@ void board_init_rngseed(void) {
 		words[n++] = ((uint32_t)normal << 16) | inverted;
 		words[n++] = hal_stm_us() - t;
 	}
+#endif
 	up_rngaddentropy(RND_SRC_HW, words, n);
 }
 #endif

@@ -233,12 +233,7 @@ struct tm *mbedtls_platform_gmtime_r(const mbedtls_time_t *tt, struct tm *tm_buf
 /* Whether a certificate's dates can be checked: the RTC was set or kept its time (not the
    default date of a phone that never had one), and the time is from 2020 on. */
 static bool clock_set(void) {
-#ifdef FW89_SGOLD_FULL
-	/* There is no qualified RTC on this target yet. */
-	return false;
-#else
 	return rtc_state() == RTC_STATE_OK && time(NULL) >= (time_t)CLOCK_SET;
-#endif
 }
 
 /* --- The handshake's timeline (debug images) ------------------------------------------------ */
