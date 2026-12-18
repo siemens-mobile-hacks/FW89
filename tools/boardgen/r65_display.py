@@ -22,7 +22,8 @@ R65_DISPLAY = {
     'cx75': ('s1d13732', True, 'pcf8882', 132, 176),
     'm75': ('s1d13732', True, 'ssd1286', 132, 176),
     'sk65': (None, True, 'lr38826', 132, 176),
-    # To confirm from the stocks (doc/hw/sgold-small-panels.md): the bsp's panels and sizes.
+    # The traced types of doc/hw/sgold-small-panels.md (codes 28, 2A, 39); the stocks also select
+    # codes 29/2F (c65, c6v), 36 (c72) and 37 (cf75) on other straps, not yet driven.
     'c65': ('s1d13716', False, 'lh15kah2', 130, 130),
     'c6v': ('s1d13716', False, 'lh15kah2', 130, 130),
     'c72': ('s1d13716', False, 'lh15kah2', 130, 130),
