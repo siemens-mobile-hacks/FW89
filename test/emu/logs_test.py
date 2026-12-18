@@ -27,9 +27,10 @@ make the stock erase or compact it).
 
 SGOLD (--board s66|s65, D117): the release sgold-132x176 image on the board's stock. It has no
 console, so the faults come in through the emulator's gdb server at a key press (a data abort on
-the UI thread; every watchdog heartbeat aged), and the crash log sector (layout A, 0x17E0000) is
-read from the flash file: the first start's header and firmware info, two crashes each written at
-the panic and copied and checked at the next start, a watchdog stop, the compaction.
+the UI thread; every watchdog client's timeout cut to 1 ms), and the crash log sector (layout A,
+0x17E0000) is read from the flash file: the first start's header and firmware info, two crashes
+each written at the panic and copied and checked at the next start, a watchdog stop, the
+compaction.
 
   test/emu/logs_test.py --board el71|e71|s75|s68|s66|s65 [--name N] [--no-build]
 """
@@ -591,11 +592,13 @@ def check_sgold(a, base, name):
             if not rec or rec[0][1] != 0xF0 or not statuses or any(st != 0xF0 for st in statuses):
                 failures.append(f'crash {n}: seq {seq} and its parts not checked: {rec} {statuses}')
 
-        # A watchdog stop: every heartbeat aged, so the next check finds the UI's missed; the PMIC
-        # watchdog is no longer served (the emulator doesn't switch off: doc/emu-gaps). No crash
-        # record follows (no SGOLD turn-off reason yet), and the next start copies nothing.
+        # A watchdog stop: every client's timeout cut to 1 ms (platform/watchdog/watchdog.c struct
+        # client: name, timeout_ms, last_us, used), so the next check finds one missed, as a hung
+        # thread's; the PMIC watchdog is no longer served (the emulator doesn't switch off:
+        # doc/emu-gaps). No crash record follows (no SGOLD turn-off reason yet), and the next start
+        # copies nothing.
         clients = sg_symbol('clients')
-        phone, gdb = sg_boot(a, name, flash, [f'set {{unsigned long long}}0x{clients + 24 * i + 8:x} = 1'
+        phone, gdb = sg_boot(a, name, flash, [f'set {{unsigned int}}0x{clients + 24 * i + 4:x} = 1'
                                               for i in range(8)])
         if not phone:
             return failures + ['watchdog: no UI']

@@ -379,3 +379,19 @@ class Boards(unittest.TestCase):
             flasher.prepare(base, image, None, bytes(installed), board='sl65')
             with self.assertRaises(ValueError):
                 flasher.prepare(base, image, None, bytes(installed[:-1]) + b'x', board='sl65')
+
+    @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_SL65'), 'no private SL65 stock backup')
+    def test_crashlog_sector(self):
+        # Stock bytes in the crash log sector (a patched stock): the install erases it, the undo
+        # puts them back; a blank sector adds no part.
+        base = bytearray(Path(os.environ['FW89_FULLFLASH_SL65']).read_bytes())
+        start, stop = flasher.CRASHLOG
+        self.assertEqual(base[start:stop], b'\xff' * (stop - start))
+        base[start + 0x100:start + 0x104] = b'\x12\x34\x56\x78'
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / 'kit'
+            flasher.prepare(bytes(base), full_image(), out, board='sl65')
+            install, undo = (out / name for name in flasher.CRASHLOG_PARTS)
+            self.assertEqual(install.read_bytes(), b'\xff' * (stop - start))
+            self.assertEqual(undo.read_bytes(), bytes(base[start:stop]))
+            self.assertIn(flasher.CRASHLOG_PARTS[0], (out / 'SHA256SUMS').read_text())

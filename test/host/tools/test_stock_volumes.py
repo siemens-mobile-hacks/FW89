@@ -70,6 +70,15 @@ class StockVolumes(unittest.TestCase):
         result = self.scan(flash(board_map('a')))
         self.assertIn('does not accept', stock_volumes.check(result)[0])
 
+    def test_crash_log_sector(self):
+        # D117: any table entry with a block in the map's crash log sector fails the check.
+        for name, model, sector in (('b88', b'C75', 0x7E0000), ('a', b'S65', 0x17E0000)):
+            with self.subTest(map=name):
+                self.assertEqual(stock_volumes.check(self.scan(flash(board_map(name), model))), [])
+                volumes = {**board_map(name), 'EXIT_X': [(sector, sector + BLOCK)]}
+                problems = stock_volumes.check(self.scan(flash(volumes, model)))
+                self.assertTrue(problems and 'crash log' in problems[0], problems)
+
     def test_unknown_model(self):
         result = self.scan(flash(board_map('a'), model=b'X65'))
         self.assertIn('no SGOLD board', stock_volumes.check(result)[0])
