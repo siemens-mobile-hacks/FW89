@@ -28,9 +28,9 @@ from tools.sgold.full import package, validate  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
-    'menu': '4a0d8c900a73f73ed573f8c4328230680247245ea95424baee1e740ee99f91e5',
+    'menu': '374da56548cb540970f3f323edba9be5ec1652faa1f625aede8e1b2bb4b79e99',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': '0809c27c5e8be461329de6e4003b674451bf4aa63e01ad144c4d87c9965a611e',
+    'files': '3368fa5cfbc102459281e041df0c255fe68b6fb58e8de1484e562b8764555533',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
