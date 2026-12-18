@@ -181,6 +181,26 @@ W2182 or GPIO buzzer is involved, and the SRAM-side stop (A0548770) leaves the P
 
 **The click on a key press** (`hal_pmic_key_click()`, D103). FW89 plays the stock's click, on the phones whose stock firmware plays it (EL71 and S68; the S75's digit keys write nothing, board-s75.md fact 50): 0x44 = 0x62, 0x46 = 0x67, then 0x42 with KEY_CLICK_EN added to the routing read back (fact 42). audiod makes it from its output thread for `AUDIOD_REQ_BEEP` with id `AUDIOD_BEEP_KEY` (`out_dsp.c` through `audio_route_key_click()`, over anything that plays, without starting the DSP; the other beeps stay the software's. Host-tested on a fake bus (`test/host/hal/test_pmic_crash_beep.c`) and with a fake output (`test/host/audio/test_audiod.c`). In the emulator (pmb887x-emu 9c9b5764b5, EL71 debug image, `test/emu/key_click_test.py`, check.sh tier 4) three key presses with key clicks on put `44 = 62, 46 = 67, 42 = 08` on the bus three times. Not yet heard on hardware.
 
+**S66 and S65 key click** (2026-12-18, S66v34 and S65v58 in pmb887x-emu 2f6ddc8e2e,
+`--trace-io PMIC,I2C,DIF,GPIO --trace-time --sim virtual`). Both stocks click on every key
+press, with key tones on by default, through the same D1094 click generator and no DSP access
+within 40 ms of the press: 44 = gain shadow with TONE_LEVEL 1 (0x79 on the first click after
+boot, the boot value's gain, then 0x62), 46 = 67, 42 = 08 (the RAM shadow of 0x42 with
+KEY_CLICK_EN), then 44 = 62 again (the amplifier gain 0x22 set back), about 0.4 ms in all, 1.06 ms
+after the keypad interrupt. Nothing on release; autorepeat clicks again at +0.597 s, then every
+0.397 s. The stocks never clear 0x42's KEY_CLICK_EN and write 0x42 from RAM, without reading it.
+S66v34 code (Ghidra project S66, names saved by `tools/re/ghidra_rename.sh`): `keyclick_start`
+A1167D88 (a hardware breakpoint hit on a key press, called through the message dispatcher at
+LR A0823A98), `PASIC_ClickControl` A1008330 (as the EL71's A04FC42C), `PASIC_MonoControl`
+A10088D8 (writes its argument whole as 0x42), `PASIC_SetAmplifierGain` A1007DF8; the PMIC
+shadow at A847B0C8 (0x42 at +0x18, 0x44 at +0x1A, 0x46 at +0x1C), the click's defaults set by
+A1167F20 in RAM at A86C3060 (gain 0x22, level 1, modulation 3, duration 7). FW89
+(`hal_sgold_key_click()` in hal/src/i2c/sgold_light.c, from audiod's SGOLD output
+`out_sgold.c` through `sgold_key_click()`) writes 44 = 62, 46 = 67, 42 = its last value with
+KEY_CLICK_EN, under the light's bus lock, when Settings > Sound > Key clicks is on.
+`test/emu/sgold_click_off.py` (pmb887x-emu 2f6ddc8e2e) sees the three writes on each of three
+key presses. Not yet heard on hardware.
+
 **What FW89 plays** (`hal/src/pmic/pmic_crash_beep.c`, decisions.md D101). FW89 uses the same
 generator and the same level: 0x44 = 0x24, so it is no louder than the stock. TONE_CONTROL is
 **0x2F** (modulation **1** instead of 2, duration code **15** instead of 31), followed by **two clicks

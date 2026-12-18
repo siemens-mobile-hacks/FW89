@@ -3917,3 +3917,14 @@ maintainable.
   full image feeds the ring and builds and starts the writer, before the stock volumes mount (it
   waits for /data's sieffs), sgold_powerd flushes it before `sync()` at switch-off, and the EXIT
   crash writer stays NewSGold-only (`crash: report kept in SRAM (no crash writer on SGOLD)`).
+
+## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
+
+*2026-12-18, owner, starting from the crash writer the SGOLD full image left out.*
+
+**Decision:**
+- every feature, service, log, diagnostic and safety mechanism of the SGOLD2 images is in the
+  SGOLD images too (the flash exit log/crash writer first), unless the SGOLD hardware or its
+  stock makes it impossible; each such exception is listed with its reason in
+  [sgold-parity.md](sgold-parity.md);
+- new work lands on both families together, or records why one family waits.

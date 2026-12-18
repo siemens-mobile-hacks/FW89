@@ -784,6 +784,7 @@ enum {
 	SYS_CPU_WIDGET = 7,
 	SYS_CPU_MAX = 8,
 	SYS_RAM_WIDGET = 9,
+	SYS_CPU_TRIAL = 10,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -802,6 +803,8 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 208, 52, 208),
 #endif
         SETTINGS_KEY_BOOL(SYS_RAM_WIDGET, "ram_widget", 0),
+        /* Set while 208 MHz hasn't yet run TRIAL_MS since it was applied (cpu_apply()). */
+        SETTINGS_KEY_BOOL(SYS_CPU_TRIAL, "cpu_208_trial", 0),
 };
 
 static const struct settings_ns sys_ns = {
@@ -859,6 +862,43 @@ static int legacy_call(uint8_t value, int32_t *out) {
 		*out = reply.u.item.flag;
 	return ret;
 }
+
+#if defined(FW89_SGOLD_FULL)
+/* 208 MHz is outside the PMB8875's rating (doc/hw/sgold-s66-clocks.md "208 MHz"): a phone that
+   stops within TRIAL_MS of applying it starts the next time at 104 MHz, the cap set back, instead
+   of stopping again. */
+#define TRIAL_MS 30000
+static lv_timer_t *trial_timer;
+
+static void trial_done(lv_timer_t *t) {
+	lv_timer_delete(t);
+	trial_timer = NULL;
+	if (sys_store(SYS_CPU_TRIAL, 0) == 0)
+		printf("cpu: 208 MHz ran %d s, kept\n", TRIAL_MS / 1000);
+}
+
+static int cpu_apply(enum cpu_level cap) {
+	if (trial_timer) {
+		lv_timer_delete(trial_timer);
+		trial_timer = NULL;
+	}
+	if (cap != CPU_LEVEL_208M) {
+		if (sys_int(SYS_CPU_TRIAL))
+			sys_store(SYS_CPU_TRIAL, 0);
+		return cpu_max_set(cap);
+	}
+	/* Without a settings file the cap isn't kept either, so there is no next start to protect. */
+	sys_store(SYS_CPU_TRIAL, 1);
+	int ret = cpu_max_set(cap);
+	if (ret < 0)
+		sys_store(SYS_CPU_TRIAL, 0);
+	else
+		trial_timer = lv_timer_create(trial_done, TRIAL_MS, NULL);
+	return ret;
+}
+#else
+#define cpu_apply cpu_max_set
+#endif
 
 /* The running clock's cap (D65) in MHz, as Settings offers it: CPU_LEVELS for another value. */
 static enum cpu_level cpu_cap(int32_t mhz) {
@@ -1022,7 +1062,7 @@ int fw89_sys_set(int id, int32_t value) {
 			enum cpu_level cap = cpu_cap(value);
 			if (cap == CPU_LEVELS)
 				return -ERANGE;
-			ret = cpu_max_set(cap);
+			ret = cpu_apply(cap);
 			if (ret < 0)
 				return ret;
 			ret = sys_store(SYS_CPU_MAX, value);
@@ -1201,8 +1241,18 @@ void ui_sdk_start(struct bus *bus) {
 		printf("cpu: * held at power-on, 104 MHz this boot\n");
 		cap = CPU_LEVEL_104M;
 	}
+#if defined(FW89_SGOLD_FULL)
+	if (cap == CPU_LEVEL_208M && sys_int(SYS_CPU_TRIAL)) {
+		printf("cpu: 208 MHz stopped within %d s last time, 104 MHz; Settings > Processor to "
+		       "try again\n",
+		        TRIAL_MS / 1000);
+		cap = CPU_LEVEL_104M;
+		sys_store(SYS_CPU_MAX, 104);
+		sys_store(SYS_CPU_TRIAL, 0);
+	}
+#endif
 	if (cap != CPU_LEVELS)
-		cpu_max_set(cap);
+		cpu_apply(cap);
 	sdk_audio_set_tones((unsigned)sys_int(SYS_KEY_TONES));
 	key_clicks = sys_int(SYS_KEY_CLICKS);
 	ui_wallpaper_load();

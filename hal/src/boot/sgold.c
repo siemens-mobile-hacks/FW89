@@ -466,40 +466,153 @@ static HAL_RAMFUNC bool sdram_clock_mode(bool sdcmsel) {
 	return true;
 }
 
-/* EBU_CON had SDCMSEL before 208 MHz: it comes back with the PLL. */
-static bool sdcmsel_saved;
+/*
+ * The 208 MHz switch runs from SRAM on a stack in SRAM, with the D-cache cleaned first: between
+ * its first clock write and the end of its checks nothing touches SDRAM but the checks themselves
+ * (doc/hw/sgold-s66-clocks.md "208 MHz"). Its state is in SRAM for the same reason.
+ */
+#define FLASH_LINES 4
+#define GUARD       0x5A0F3CC3u
+#define SW_STACK    192
+
+static struct {
+	const volatile uint32_t *flash[FLASH_LINES];
+	uint32_t want[FLASH_LINES][8];
+	uint32_t sdrmod[2];
+	bool sdcmsel;
+	struct hal_clock_bus bus;
+} sw HAL_SRAM_NOINIT;
+static uint32_t sw_stack[SW_STACK] HAL_SRAM_NOINIT __attribute__((aligned(8)));
+/* The last switch's fault (hal_clock_run_fault()) and whether sw.bus holds a switch's registers. */
+static uint32_t run_fault;
+static bool switched;
+/* SDRAM: lines 0 and 3 guard the two lines the check writes. */
+static uint32_t probe[32] __attribute__((aligned(32)));
+
+static HAL_ALWAYS_INLINE void drain(void) {
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
+}
+
+static HAL_ALWAYS_INLINE void line_invalidate(const volatile void *p) {
+	__asm__ volatile("mcr p15, 0, %0, c7, c6, 1" : : "r"((uintptr_t)p & ~31u) : "memory");
+}
+
+static HAL_ALWAYS_INLINE void line_clean(const volatile void *p) {
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 1" : : "r"((uintptr_t)p & ~31u) : "memory");
+}
+
+static HAL_ALWAYS_INLINE void dcache_clean(void) {
+	__asm__ volatile("1: mrc p15, 0, APSR_nzcv, c7, c10, 3\n\tbne 1b" : : : "cc", "memory");
+	drain();
+}
+
+static HAL_ALWAYS_INLINE void bus_read(struct hal_clock_bus *b) {
+	b->ebu_con = EBU_CON;
+	b->bfcon = EBU_BFCON;
+	b->buscon0 = EBU_BUSCON(0);
+	for (unsigned n = 0; n < 2; n++) {
+		b->sdrmod[n] = EBU_SDRMOD(n);
+		b->sdrmcon[n] = EBU_SDRMCON(n);
+	}
+	b->con0 = CGU_CON0;
+	b->con1 = CGU_CON1;
+	b->con2 = CGU_CON2;
+	b->osc = CGU_OSC;
+	b->ebuclc1 = SCU_EBUCLC1;
+	b->ebuclc2 = SCU_EBUCLC2;
+}
+
+/* NOR through fresh line fills against what they read before the switch; SDRAM by single writes
+ * (the D-cache doesn't allocate on a write miss) read back by line fills, then by a cleaned line's
+ * burst write; the guard lines around them unchanged. */
+static HAL_ALWAYS_INLINE uint32_t check(uint32_t seed) {
+	uint32_t fault = 0;
+	for (unsigned l = 0; l < FLASH_LINES; l++) {
+		line_invalidate(sw.flash[l]);
+		for (unsigned i = 0; i < 8; i++)
+			if (sw.flash[l][i] != sw.want[l][i])
+				fault |= HAL_CLOCK_FAULT_FLASH;
+	}
+	volatile uint32_t *t = &probe[8];
+	line_invalidate(t);
+	line_invalidate(t + 8);
+	for (unsigned i = 0; i < 16; i++)
+		t[i] = seed ^ (i * 0x9E3779B9u);
+	drain();
+	for (unsigned i = 0; i < 16; i++)
+		if (t[i] != (seed ^ (i * 0x9E3779B9u)))
+			fault |= HAL_CLOCK_FAULT_SDRAM_WORD;
+	for (unsigned i = 0; i < 16; i++)
+		t[i] = ~(seed ^ (i * 0x9E3779B9u));
+	line_clean(t);
+	line_clean(t + 8);
+	drain();
+	line_invalidate(t);
+	line_invalidate(t + 8);
+	for (unsigned i = 0; i < 16; i++)
+		if (t[i] != ~(seed ^ (i * 0x9E3779B9u)))
+			fault |= HAL_CLOCK_FAULT_SDRAM_LINE;
+	volatile uint32_t *g = probe;
+	line_invalidate(g);
+	line_invalidate(g + 24);
+	for (unsigned i = 0; i < 8; i++)
+		if (g[i] != GUARD || g[24 + i] != GUARD)
+			fault |= HAL_CLOCK_FAULT_GUARD;
+	return fault;
+}
+
+/* SDRMOD with the burst length the patches use beside SDCMSEL clear: one (C75v22 20, CX75v25 30,
+ * sgold-208-evidence.md). The write runs the controller's mode set; SDRM_BUSY covers it. */
+static HAL_RAMFUNC bool sdram_mode(unsigned n, uint32_t mode) {
+	if (EBU_SDRMOD(n) == mode)
+		return true;
+	EBU_SDRMOD(n) = mode;
+	for (unsigned k = 100000; EBU_SDRSTAT(n) & EBU_SDRSTAT_SDRM_BUSY; k--)
+		if (!k)
+			return false;
+	return true;
+}
 
 /*
  * The AHB to phase shifter 2 or back to the PLL, in the patches' order: the EBU's clock handshake
- * once (SCU_EBUCLC2, as the SGOLD2 stock before its 208 MHz), EBU_CON's SDCMSEL cleared (all three
- * PMB8875 patches clear it; the SGOLD2 runs without it), phase 2 set to 208 MHz and powered, the
- * CPU undivided, then the AHB selector. From SRAM, with only registers touched between the first
- * write and the last readback. Back: the AHB on the PLL, phase 2 off, SDCMSEL as it was.
+ * once (SCU_EBUCLC2, as the SGOLD2 stock before its 208 MHz), EBU_CON's SDCMSEL cleared under the
+ * EBUCLC1 handshake and SDRMOD's burst length 1 (all three PMB8875 patches), phase 2 set to 208 MHz
+ * and powered, the CPU undivided, then the AHB selector. Back: the AHB on the PLL, phase 2 off,
+ * SDRMOD and SDCMSEL as they were.
  */
-static HAL_RAMFUNC bool ahb_select_phase2(bool on, bool *sdcmsel) {
-	__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
+static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on) {
+	drain();
 	if (!on) {
+		uint32_t fault = 0;
 		CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PLL;
 		if ((CGU_CON1 & CGU_CON1_AHB_CLKSEL) != CGU_CON1_AHB_CLKSEL_PLL)
-			return false;
+			return HAL_CLOCK_FAULT_CGU;
 		CGU_OSC &= ~OSC_PHASE2;
-		if (*sdcmsel && !(EBU_CON & EBU_CON_SDCMSEL) && !sdram_clock_mode(true))
-			return false;
-		return true;
+		for (unsigned n = 0; n < 2; n++)
+			if (!sdram_mode(n, sw.sdrmod[n]))
+				fault |= HAL_CLOCK_FAULT_EBU;
+		if (sw.sdcmsel && !(EBU_CON & EBU_CON_SDCMSEL) && !sdram_clock_mode(true))
+			fault |= HAL_CLOCK_FAULT_EBU;
+		return fault;
 	}
 	if (!(CGU_OSC & CGU_OSC_PLL_BYPASS_N) || !(CGU_STAT & CGU_STAT_LOCK) ||
 	        (CGU_CON1 & CGU_CON1_AHB_CLKSEL) != CGU_CON1_AHB_CLKSEL_PLL ||
 	        (CGU_CON2 & CGU_CON2_EBU_CLKSEL) != CGU_CON2_EBU_CLKSEL_PLL)
-		return false;
+		return HAL_CLOCK_FAULT_CGU;
 	if (!(SCU_EBUCLC2 & EBUCLC2_RDY)) {
 		SCU_EBUCLC2 |= EBUCLC2_REQ;
 		for (unsigned n = 100000; !(SCU_EBUCLC2 & EBUCLC2_RDY); n--)
 			if (!n)
-				return false;
+				return HAL_CLOCK_FAULT_EBU;
 	}
-	*sdcmsel = (EBU_CON & EBU_CON_SDCMSEL) != 0;
-	if (*sdcmsel && !sdram_clock_mode(false))
-		return false;
+	sw.sdcmsel = (EBU_CON & EBU_CON_SDCMSEL) != 0;
+	sw.sdrmod[0] = EBU_SDRMOD(0);
+	sw.sdrmod[1] = EBU_SDRMOD(1);
+	if (sw.sdcmsel && !sdram_clock_mode(false))
+		return HAL_CLOCK_FAULT_EBU;
+	for (unsigned n = 0; n < 2; n++)
+		if (!sdram_mode(n, (sw.sdrmod[n] & ~EBU_SDRMOD_BURSTL) | EBU_SDRMOD_BURSTL_1))
+			return HAL_CLOCK_FAULT_EBU;
 	uint32_t con0 = (CGU_CON0 & ~CGU_CON0_PHASE2_CONFIG) | PHASE2_208;
 	if ((CGU_OSC & OSC_PHASE2) && CGU_CON0 != con0)
 		CGU_OSC &= ~OSC_PHASE2;
@@ -510,40 +623,112 @@ static HAL_RAMFUNC bool ahb_select_phase2(bool on, bool *sdcmsel) {
 		uint32_t start = STM_TIM0;
 		for (unsigned n = 100000; STM_TIM0 - start < 2; n--)
 			if (!n)
-				return false;
+				return HAL_CLOCK_FAULT_CGU;
 	}
 	CGU_CON2 = (CGU_CON2 & ~CON2_CPU) | 0x0100u;
 	CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PHASE2;
-	return (CGU_CON1 & CGU_CON1_AHB_CLKSEL) == CGU_CON1_AHB_CLKSEL_PHASE2 && CGU_CON0 == con0;
+	return (CGU_CON1 & CGU_CON1_AHB_CLKSEL) == CGU_CON1_AHB_CLKSEL_PHASE2 && CGU_CON0 == con0
+	               ? 0
+	               : HAL_CLOCK_FAULT_CGU;
+}
+
+/* On the SRAM stack: the switch and its checks; a failed switch to 208 MHz goes back at once and
+ * checks again, and HAL_CLOCK_FAULT_BACK says the memory still failed at 104. */
+static HAL_RAMFUNC uint32_t switch_phase2(uint32_t on) {
+	dcache_clean();
+	uint32_t fault = 0;
+	if (on) {
+		for (unsigned l = 0; l < FLASH_LINES; l++) {
+			line_invalidate(sw.flash[l]);
+			for (unsigned i = 0; i < 8; i++)
+				sw.want[l][i] = sw.flash[l][i];
+		}
+		fault = check(0x10400000u);
+		if (fault) {
+			bus_read(&sw.bus);
+			return fault | HAL_CLOCK_FAULT_BEFORE;
+		}
+	}
+	fault = ahb_select_phase2(on);
+	bus_read(&sw.bus);
+	if (!fault)
+		fault = check(on ? 0x20800000u : 0x10400001u);
+	if (fault && on) {
+		uint32_t back = ahb_select_phase2(false);
+		if (back || check(0x10400002u))
+			fault |= HAL_CLOCK_FAULT_BACK;
+	}
+	return fault;
+}
+
+static HAL_RAMFUNC __attribute__((naked)) uint32_t on_sram_stack(
+        uint32_t arg, uint32_t (*fn)(uint32_t), uint32_t *top) {
+	__asm__ volatile("push {r4, lr}\n\t"
+	                 "mov r4, sp\n\t"
+	                 "mov sp, r2\n\t"
+	                 "blx r1\n\t"
+	                 "mov sp, r4\n\t"
+	                 "pop {r4, pc}");
+}
+
+static uint32_t run_phase2(bool on) {
+	if (on) {
+		/* Code, read-only data and the vectors' neighbourhood: lines the flash serves. */
+		sw.flash[0] = (const volatile uint32_t *)((uintptr_t)hal_clock_run & ~31u);
+		sw.flash[1] = (const volatile uint32_t *)((uintptr_t)level_mhz & ~31u);
+		sw.flash[2] = (const volatile uint32_t *)((uintptr_t)hal_clock_wait & ~31u);
+		sw.flash[3] = (const volatile uint32_t *)((uintptr_t)hal_clock_cpu_hz & ~31u);
+		for (unsigned i = 0; i < 32; i++)
+			probe[i] = GUARD;
+	}
+	uint32_t fault = on_sram_stack(on, switch_phase2, sw_stack + SW_STACK);
+	switched = true;
+	return fault;
 }
 
 /* The stock's domain 1 configurations (A0839768) below 208 MHz: the AHB on the PLL, CGU_CON2's
  * divider picks the CPU clock. Read back; the old clocks come back when the readback differs. */
-void hal_clock_run(enum hal_clock_level level) {
+bool hal_clock_run(enum hal_clock_level level) {
 	uint32_t psr = irq_mask();
 	uint32_t want = level_mhz[level < HAL_CLOCK_LEVELS ? level : HAL_CLOCK_208M];
 	uint32_t con2 = CGU_CON2;
-	bool fast = ahb_on_phase2(), ok;
 
+	run_fault = 0;
 	if (want == 208) {
-		ok = fast || ahb_select_phase2(true, &sdcmsel_saved);
+		if (!ahb_on_phase2())
+			run_fault = run_phase2(true);
+		/* Back on the PLL after a failed switch: the divider it had. */
+		if (run_fault && !ahb_on_phase2())
+			CGU_CON2 = con2;
 	} else {
-		ok = !fast || ahb_select_phase2(false, &sdcmsel_saved);
-		if (ok) {
+		if (ahb_on_phase2())
+			run_fault = run_phase2(false);
+		if (!ahb_on_phase2()) {
 			uint32_t next = con2_with(CGU_CON2, 104 / want);
-			__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
+			drain();
 			CGU_CON2 = next;
-			ok = CGU_CON2 == next;
+			if (CGU_CON2 != next)
+				run_fault |= HAL_CLOCK_FAULT_CGU;
 		}
 	}
-	if (!ok || hal_clock_cpu_hz() != want * 1000000u) {
-		/* Back to where it was: the AHB first when it was on the PLL, last when on phase 2. */
-		if (!fast && (ahb_on_phase2() || sdcmsel_saved != ((EBU_CON & EBU_CON_SDCMSEL) != 0)))
-			ahb_select_phase2(false, &sdcmsel_saved);
-		CGU_CON2 = con2;
-		if (fast && !ahb_on_phase2())
-			ahb_select_phase2(true, &sdcmsel_saved);
-	}
+	if (!run_fault && hal_clock_cpu_hz() != want * 1000000u)
+		run_fault = HAL_CLOCK_FAULT_CGU;
+	irq_restore(psr);
+	return run_fault == 0;
+}
+
+uint32_t hal_clock_run_fault(void) {
+	return run_fault;
+}
+
+void hal_clock_run_bus(struct hal_clock_bus *now, struct hal_clock_bus *at_switch) {
+	uint32_t psr = irq_mask();
+	if (now)
+		bus_read(now);
+	if (at_switch && switched)
+		*at_switch = sw.bus;
+	else if (at_switch)
+		*at_switch = (struct hal_clock_bus){0};
 	irq_restore(psr);
 }
 
