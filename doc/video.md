@@ -1908,14 +1908,61 @@ pictures. Main → this work, shown pictures (busy ms):
 Every S75 picture goes through LVGL: `render` takes 18–22 ms a picture, a third of
 the ARM at 16 pictures a second, against 3.8 ms for the panel transfer. The direct
 transfer (`yuv`) is off on the S75 until hardware step 6
-([S-display-path.md](spikes/S-display-path.md)). Switched on in the emulator, it still
-refused every picture: `gfx-yuv: layer`, a UI layer stays up over the video screen.
+([S-display-path.md](spikes/S-display-path.md)).
 
-**Left for later**, by size in these profiles: the scaler `vscale_run_vuy`, 5–7% on QVGA
-MPEG-4 (4 → 3 reduction into 32-bit words, one byte load per sample); the C averaging for
-MPEG-4 B-frames (`avg_pixels8_8_c`, `avg_pixels8_l2_8`, an out-of-line `rnd_avg32`, byte
-reads of unaligned rows, 5.7%; hpeldsp.c at -O2 changed nothing measurable for 7.5 KB);
-the S75's LVGL picture path above.
+**The S75's direct transfer in the emulator.** Switched on, it first refused every picture
+with `gfx-yuv: layer`. `fw89 ui-state` during the play said `video/video+lowbattery`:
+the emulated S75 battery reads 10% ([emu gap](emu-gaps/2026-12-06-battery-adc-fixed.md)),
+and "Battery low" stays over every screen until a key closes it. The same dialog was in the
+screenshots of main's S75 orient and overlay failures. `video_test.py` now closes it after
+the boot, and with `--yuv` the S75 passes orient and overlay and takes the direct transfer
+for about four pictures in five (the rest while the OSD is up). The build mask still keeps
+it off on the phone. Busy ms, S75, this branch (as left: LVGL) → `gfx-proto yuv on`:
+
+| Clip, S75 | LVGL | direct (`yuv`) | shown, LVGL → direct |
+|---|---:|---:|---|
+| MPEG-4 QVGA + AAC | 9,572 | 8,440 | 237 → 238 |
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 8,470 | 7,461 | 242 → 245 |
+| MPEG-4 QVGA, two B-frames (AVI) + MP3 | 8,677 | 7,670 | 239 → 242 |
+| MPEG-4 QVGA, two B-frames (MP4) + AAC | 8,788 | 7,852 | 225 → 234 |
+| H.263 QCIF 15 fps + AAC | 5,461 | 4,694 | 149 → 149 |
+| H.264 Baseline / Main QVGA + AAC | 8,754 / 8,247 | 8,682 / 8,410 | 29 / 17 → 34 / 19 |
+| Motion JPEG 160 × 120 + PCM | 6,629 | 5,491 | 249 → 249 |
+| Microsoft Video 1 320 × 180 + AAC | 4,864 | 3,717 | 249 → 249 |
+
+**The scaler's 4:3 row in assembly.** `scale_armv5te.S` does `vscale_run_vuy`'s 320 → 240
+reduction from word loads: eight luma and four chroma pairs in, six VUY words out, 4.8
+instructions a pixel where the compiler made eight with seven byte loads. Per 320 × 240
+picture: 341,903 → 223,283 instructions (qemu-arm, `test_vscale bench aligned|unaligned`).
+In the memory-timing profile the scaler fell only from 6.1% to 5.4% of the samples (about
+12.8 → 11.3 cycles a pixel): its 172 KB of output a picture, written past the cache
+(the ARM926 doesn't allocate on a write), costs more than the loads saved. On the phone
+the gain lies between those two figures.
+
+**MPEG-4 B-frame averaging in assembly (FFmpeg patch 0017).** `hpeldsp_armv5te.S` gives
+`avg_pixels_tab[0..1][0..2]` (whole, x2 and y2 half-pel; 16 wide as two 8-wide calls) for
+ARMv5TE: aligned word loads shifted into place, one loop per source alignment, four
+instructions per `rnd_avg32`. Per 16 × 16 average: 1,995 → 920 instructions. On the B-frame
+clips the averages fell from 5.7% to 2.5–3.3% of the samples; xy2 (0.3%) stays in C.
+
+| Clip, EL71, ARM busy ms | before the assembly | log hold + scaler + averages |
+|---|---:|---:|
+| MPEG-4 QVGA + AAC | 8,261 | 7,764 |
+| MPEG-4 QVGA (Xvid AVI) + MP3 | 6,962 | 6,434 |
+| MPEG-4 QVGA, two B-frames (AVI) + MP3 | 7,477 | 6,997 |
+| MPEG-4 QVGA, two B-frames (MP4) + AAC | 7,314 | 6,897 |
+| H.264 Baseline / Main QVGA + AAC | 8,485 / 8,406 | 8,268 / 8,100 |
+| Motion JPEG 160 × 120 + PCM | 5,526 | 5,441 |
+| Microsoft Video 1 320 × 180 + AAC | 4,583 | 4,506 |
+
+H.263 QCIF (neither path) read 4,889 → 5,210 in this run: within the run-to-run spread
+under the host's load. Pictures shown did not change.
+
+**Left for later:** H.264. Its time is spread: CAVLC or CABAC entropy decoding 10–12%
+(branches, no data parallelism), `mc_part_420_complex` 4–7%, `hl_decode_mb_complex` 4%, the
+three qpel lowpass filters 1–1.6% each, chroma MC 1.2–1.5%. No single routine would give
+what the IDCT or the averages did; the qpel filters are the next candidates. The S75's LVGL
+picture path, until the direct transfer is cleared on the phone.
 
 **No flash writes during playback.** `hal_cfi_put` and `cfi_get` were 3–4% of the samples in
 every build. A gdb breakpoint on `hal_cfi_put` during a play (the monitor's `gdbserver`, then
