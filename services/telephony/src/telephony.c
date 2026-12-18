@@ -567,6 +567,9 @@ int telephony_start(void) {
 	heap_base = (size_t)mallinfo().uordblks;
 	start_ms = now_ms();
 	transmit_decide();
+	ret = telephony_status_init();
+	if (ret != 0)
+		goto out;
 	telephony_status_user_off(!radio);
 	l1_radio_initial(radio);
 	ret = l1_start();

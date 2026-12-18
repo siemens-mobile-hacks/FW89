@@ -6,6 +6,8 @@
 #include <stdint.h>
 
 #include <telephony/telephony.h>
+/* SieGSM's events to the status (siegsm_init()): before layer 1 starts. */
+int telephony_status_init(void);
 int telephony_status_start(bool radio_off);
 /* GSM turned off by the user: the status is TELEPHONY_RADIO_OFF while it stays off. */
 void telephony_status_user_off(bool off);
