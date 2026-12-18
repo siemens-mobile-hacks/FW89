@@ -407,7 +407,24 @@ void memprot_unmap(uint32_t va, size_t size) {
 	__asm__ volatile("mcr p15, 0, %0, c7, c5, 0" : : "r"(0) : "memory");
 }
 
+/* Flash memprot_flash_cache() made cached at run time (the SGOLD's apps area, once the storage
+ * knows the layout): a code bank from then on. */
+#define CACHED_FLASH 4
+static struct {
+	uint32_t start, end;
+} g_cached_flash[CACHED_FLASH];
+
+static bool in_cached_flash(uint32_t va, uint32_t size) {
+	for (unsigned i = 0; i < CACHED_FLASH; i++)
+		if (va >= g_cached_flash[i].start && va < g_cached_flash[i].end &&
+		        size <= g_cached_flash[i].end - va)
+			return true;
+	return false;
+}
+
 static bool in_code_banks(uint32_t va, uint32_t size) {
+	if (in_cached_flash(va, size))
+		return true;
 	for (size_t i = 0; i < g_pmb887x_nmap; i++) {
 		const struct pmb887x_map *m = &g_pmb887x_map[i];
 		if (m->attr == PMB887X_ROM_CACHED && va >= m->base && size <= m->size &&
@@ -463,7 +480,8 @@ static bool in_uncached_flash(uint32_t va, uint32_t size) {
 }
 
 static int flash_pages(uint32_t va, uint32_t size, bool open) {
-	if (size && !((va | size) & (PAGE_SIZE - 1)) && in_uncached_flash(va, size))
+	if (size && !((va | size) & (PAGE_SIZE - 1)) && in_uncached_flash(va, size) &&
+	        !in_cached_flash(va, size))
 		return 0;
 	if (!size || ((va | size) & (PAGE_SIZE - 1)) || !in_code_banks(va, size))
 		return -EINVAL;
@@ -505,6 +523,46 @@ int memprot_flash_open(uint32_t addr, size_t size) {
 
 void memprot_flash_close(uint32_t addr, size_t size) {
 	flash_pages(addr, size, false);
+}
+
+int memprot_flash_cache(uint32_t addr, size_t size) {
+	if (!size || ((addr | size) & (PAGE_SIZE - 1)) || addr + size < addr)
+		return -EINVAL;
+	for (uint32_t off = 0; off < size; off += PAGE_SIZE)
+		if (!in_uncached_flash(addr + off, PAGE_SIZE) || in_cached_flash(addr + off, PAGE_SIZE))
+			return -EINVAL;
+	unsigned slot = 0;
+	while (slot < CACHED_FLASH && g_cached_flash[slot].end)
+		slot++;
+	if (slot == CACHED_FLASH)
+		return -ENOMEM;
+	irqstate_t flags = up_irq_save();
+	unsigned need = 0, free = 0;
+	for (uint32_t mib = addr >> 20; mib <= (addr + size - 1) >> 20; mib++)
+		need += (g_l1[mib] & PMD_TYPE_MASK) == PMD_TYPE_SECT;
+	for (unsigned i = 0; i < L2_DYN; i++)
+		free += !(g_l2dyn_used & (1u << i));
+	if (need > free) {
+		up_irq_restore(flags);
+		return -ENOMEM;
+	}
+	dacr(DACR_MANAGER);
+	for (uint32_t off = 0; off < size; off += PAGE_SIZE) {
+		uint32_t *l2 = split(addr + off);
+		uint32_t *pte = &l2[((addr + off) >> 12) & 0xFF];
+		*pte = (*pte & PTE_SMALL_TEX_MASK) | PTE_TYPE_SMALL | PTE_CACHEABLE | PTE_BUFFERABLE |
+		       PTE_SMALL_AP_UNO_SRO;
+		clean_line(pte);
+	}
+	for (uint32_t mib = addr >> 20; mib <= (addr + size - 1) >> 20; mib++)
+		merge_same(mib << 20);
+	g_cached_flash[slot].start = addr;
+	g_cached_flash[slot].end = addr + size;
+	drain_and_flush_tlb();
+	dacr(DACR_CLIENT);
+	up_irq_restore(flags);
+	invalidate_lines(addr, size);
+	return 0;
 }
 
 int memprot_is_guard(const void *addr) {

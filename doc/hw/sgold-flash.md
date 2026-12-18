@@ -103,7 +103,9 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    holds 17E0000–1800000 on layout A and 7E0000–800000 on layouts B; on B 800000–840000 stays
    out with it (it shares FW89's body's partition). On layout A the S66's two audio sectors
    1180000–11C0000 are apps area: every SGOLD image carries both resources (D111) and nothing
-   reads the flash there. The S66's disk from before 2026-12-18 holds the A span, so a phone
+   reads the flash there. The apps area runs from cached pages once the storage knows the layout
+   (`memprot_flash_cache()`, D114); the installer maps one block uncached and writable for each
+   program or erase, as on the NewSGold, and the crash log and the disk stay uncached. The S66's disk from before 2026-12-18 holds the A span, so a phone
    that keeps it has no apps area. Layout A's 200000–220000 (EXIT) and E00000–FE0000 (the
    partition with EELITE) are outside D111's A window. The partitions below are 2 MiB, as on
    the S66's 0089:880D. Layout B's chips are assumed to have the same. On layout B the

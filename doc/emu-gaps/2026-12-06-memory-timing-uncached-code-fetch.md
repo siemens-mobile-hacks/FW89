@@ -1,6 +1,7 @@
 # Memory timing: code fetched from uncached NOR costs the same as cached code
 
-- Phone(s): el71, s75
+- Phone(s): el71, s75; s66 (D114: the SGOLD apps area cached against uncached, 2026-12-18, not
+  measurable for this reason)
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   `build-fresh/pmb887x-emu`, with `PMB887X_MEMORY_TIMING=1`
 - Found by: spike S9.2

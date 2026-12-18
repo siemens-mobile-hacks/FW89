@@ -36,6 +36,7 @@
 #include <nuttx/mutex.h>
 #include <platform/sgold_storage.h>
 #include <platform/flashmap.h>
+#include <platform/memprot.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -796,6 +797,20 @@ static int no_stock(void) {
 }
 
 #ifdef STOCK_WRITE
+#ifndef CONFIG_FW89_RAMBOOT
+/* The apps area runs cached, as on the NewSGold (D114 amendment, owner 2026-12-18): it is mapped
+ * uncached and writable until the layout is known (the same addresses are a disk's on another
+ * layout); the installer's writes then open one block at a time uncached (memprot_flash_open). */
+static void cache_apps(const struct fw89_sgold_map *map) {
+	for (unsigned i = 0; i < map->apps_runs; i++) {
+		uint32_t start = map->apps[i].start, end = map->apps[i].end;
+		int ret = start ? memprot_flash_cache(start, end - start) : -EINVAL;
+		syslog(ret ? LOG_ERR : LOG_INFO, "sgold: apps %08" PRIx32 "-%08" PRIx32 " cached %d\n",
+		        start, end, ret);
+	}
+}
+#endif
+
 /* The map of a phone whose volumes FW89's disk replaced: the one its stock's table lists. */
 static const struct fw89_sgold_map *disk_map(void) {
 	for (unsigned i = 0; i < FW89_SGOLD_MAPS; i++) {
@@ -893,6 +908,8 @@ static int stock_mount(void) {
 #ifndef CONFIG_FW89_RAMBOOT
 	if (!read_only)
 		crashlog_arm(map);
+	if (!old_disk)
+		cache_apps(map);
 #endif
 #else
 	for (unsigned i = 0; i < STOCK_COUNT; i++) {

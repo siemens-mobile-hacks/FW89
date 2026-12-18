@@ -292,3 +292,23 @@ logf
 powf
 sinf
 sqrtf
+
+# FFmpeg as a library package (D111): what it imports beyond the names above
+__ctzdi2
+acos
+asin
+atan
+cosh
+fmax
+frexp
+log10
+posix_memalign
+rint
+rintf
+round
+scalbn
+sinh
+strerror_r
+tanh
+tempnam
+trunc

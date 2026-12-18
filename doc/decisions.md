@@ -4144,8 +4144,27 @@ image; the second apps range goes to /data.
   (D111, the build fails without them), `sgold_ima.c` and `sgold_dsp.c` read only the embedded
   copies, and the only other readers were host tools reading a fullflash (checked 2026-12-18:
   no flash address in 1180000–11C0000 left in the firmware but the NOR guard's and the MMU
-  table's). The MMU maps A1000000–A1FFFFFF and A0220000–A025FFFF uncached and writable (the
-  CFI guard keeps EEFULL), so the apps area reads uncached on SGOLD.
+  table's). The MMU maps A1000000–A1FFFFFF and A0220000–A025FFFF uncached and writable at start
+  (the CFI guard keeps EEFULL): the same addresses are apps area on one layout and a disk on the
+  other, so the static table can't tell.
+- **The SGOLD apps area runs cached** (*owner, 2026-12-18: "Cache SGOLD apps"*), as on the
+  NewSGold. Once the storage has found the layout (and the disk is not the S66's old one), it
+  calls `memprot_flash_cache()` for each apps run: the pages become read-only, write-back
+  cached, a code bank like the NewSGold's fw and apps regions. The installer's writes then go
+  the NewSGold's way (`one_block()`, the same code on both): `memprot_flash_open()` drops the
+  block's D lines, remaps it uncached and writable and flushes the TLB, so no cached line
+  covers the block while the driver polls its status; `memprot_flash_close()` maps it back
+  cached read-only, drops its D lines again, invalidates the I-cache and drains the write
+  buffer. The rest of the partition is not read meanwhile: the store refuses writes while a
+  module is open, and `/app` reads take the store's lock. Both phones have the ARM926EJ-S, with
+  the same cache operations (c7 c6 1, c7 c5 0, c7 c10 4). The crash log sector and the disk's
+  runs stay uncached and writable (sieffs and the crash writer write there with status reads).
+  The S66's old disk keeps the range uncached. Cost: one coarse table for the MiB the A run
+  shares with the crash log, three on B (the MiBs it shares with the disk, the table and the
+  crash log).
+- Not measured in the emulator: its memory timing charges code from uncached NOR like cached
+  code ([emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md](emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md));
+  the phone benchmarks decide, with the 3 % rule as before.
 - **Layouts B** (C75, ME75, CF75, CX75, M75, SK65): apps runs A0000–200000 and 220000–7E0000
   (7.25 MiB). The third run (FW89's body's end to the first stock FFS block) goes to FW89's
   disk and stays unused with the stock's volumes.
