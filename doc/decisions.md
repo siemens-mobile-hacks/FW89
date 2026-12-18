@@ -3702,3 +3702,76 @@ the owner runs it. A phone flashed with such an image anyway must still boot.
   mounted or written, the NOR guard stays closed and the reason is logged;
 - /data, /cache and /config are then tmpfs, like /tmp, and the UI starts normally
   (`FW89_STORAGE_RAM`): no setup screen, no format offer, nothing persists.
+
+## D111. Installed packages run in place from the apps areas; .elf runs from RAM (amends D43)
+
+*2026-12-17, owner, in conversation; builds on [research/rom-elf-apps.md](research/rom-elf-apps.md)
+and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet implemented.*
+
+**Areas**
+- NewSGold (EL71, E71, S75, S68): the fw region shrinks to 0x80000–0x800000 (7.5 MiB, read-while-write
+  partition 0 on every chip) from day one; the core image must fit it. Apps use 0x800000–0xF80000
+  and the reserved 0x1000000–0x1800000. The stock region and the crash log stay where they are
+  (stock compatibility of the exit area).
+- SGOLD: the stock firmware space FW89 does not use, per layout, read from each stock's partition
+  table, outside every volume, BCORE, EELITE and EEFULL and outside the flash partitions holding
+  FW89's code (layout A: 0x1000000–0x1800000; layouts B: 0xA0000–0x840000 and the span after
+  FW89's body). First, every SGOLD image carries the DSP startup stream itself: FW89 reads no stock
+  bytes at run time.
+- A phone whose flash FW89 can't write (CF75, SK65's second die) still runs packages from an apps
+  image written by the flasher; its core and apps images are always flashed together.
+
+**Linking**
+- Imports are by name with their provider (the core or a library package) and an optional
+  minimum provider version, recorded by the SDK at build time. Shared structures carry versions,
+  checked at link time.
+- Installed packages get direct calls written in at install (no run-time table). After a core or
+  library update every dependent is relinked automatically (a fresh copy in the append-only
+  store; first boot after a core update). A package whose import is gone becomes "needs
+  rebuild"; the rest keep working.
+- An .elf run from /data or the card is loaded into RAM and linked at load, with one veneer per
+  import (RAM is out of BL range of the core).
+- Small helpers may be linked into a package where that is faster; large libraries are shared.
+
+**Packages**
+- Input: a relocatable .elf (`ld -r`, SDK) with a `.fw89.manifest` section (name, version, kind:
+  UI app, console program or library; entry points; icon; stack size; SDK and structure
+  versions), `.fw89.exports` for libraries and `.fw89.hot` for hot code; or a `.pkg89` zip of
+  several such .elf files and resources, installed together. Zip inflate stays in the core.
+- Installed: header with state and commit words, relocated code and read-only data, the `.data`
+  image and `.bss` size, hot code, exports, a compact patch list with original addends (for
+  relinks and for re-emitting the .elf), import names, uncompressed resources mappable in place,
+  a checksum. No signing, no prompts.
+- Install order is free: a package missing a provider waits ("waiting for X") and links when it
+  arrives. Circular dependencies are refused. The latest install of a name wins. Uninstalling an
+  app removes its bundle's libraries nothing else uses; a library in use is not uninstalled.
+  Every package, built-in ones included, can be uninstalled from Files, the terminal and
+  Settings → Apps. Compaction is automatic. An update that doesn't fit says so; no space is
+  reserved for FW89's own packages.
+- Hot code goes to SDRAM on first use and leaves when memory runs short; chosen by the
+  benchmarks, with hand marks overriding. Package variables are allocated only while in use.
+
+**Running**
+- Opening an .elf in Files runs it from RAM; Install is a menu item. Console programs run as their
+  own task (16 KiB stack by default, manifest overrides), Ctrl-C kills them. Out of memory fails.
+- Protection: all code read-only once placed (flash, SDRAM hot code, vectors, page tables), the
+  zero page unmapped, guard pages under program stacks; a fault in a console program kills that
+  program only.
+
+**What the user sees**
+- `/app` read-only: `/app/bin` (programs, flat, names from the manifest; a clash loses to a
+  built-in command), `/app/lib` (libraries), `/app/share/<package>/` (resources), shown in Files.
+  `/app/bin` is on the terminal's PATH.
+- An Apps menu item, under 1 for now, lists installed UI apps. Settings → Apps shows everything
+  known per package (name, version, sizes, hot code and RAM in use, state, dependencies) with
+  Uninstall.
+- The kit makes two files per phone: the core .bin and the apps-area .bin; flashing the apps .bin
+  replaces the area. RAM-boot images carry no packages; the complete .img from the card keeps
+  everything.
+
+**Order and performance**
+- FFmpeg first, then Java with MIDP, the larger audio codecs, the readers, the rest; a benchmark
+  for each, comparing built-in, all-flash and SDRAM hot code, in the emulator and on the owner's
+  EL71 and S66. A package more than 3 % slower than built in stays built in on that phone family
+  (the owner may revisit this).
+- The SDK gets a guide and templates (a UI app, a console program, a library, a .pkg89).
