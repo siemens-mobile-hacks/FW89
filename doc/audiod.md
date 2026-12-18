@@ -320,8 +320,8 @@ wavetable synth of its own, with its own records ([hw/sgold-s66-dsp.md](hw/sgold
 "Stock MIDI"). The bank (a 0xD0E-word table and 0x1575 words of waves, the same in every SGOLD
 stock) is bundled at build time with the S66's other resources (`tools/sgold/audio.py`, from
 `FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`; `tools/re/stock_midi_sgold.py --check` confirms the
-bytes across the dumps); a RAM boot takes it from the S66 v34 stock in the flash after its
-SHA-256 (and mediad lists MIDI files on a RAM boot again; FLAC and Ogg stay out). `out_sgold.c` then has the `midi_*` ops: the player plays MIDI as on SGOLD2,
+bytes across the dumps), in the RAM-boot payload too: nothing is read from the phone's flash
+(mediad lists MIDI files on a RAM boot again; FLAC and Ogg stay out). `out_sgold.c` then has the `midi_*` ops: the player plays MIDI as on SGOLD2,
 `lib/midi`'s encoder writing the 0602's records (`MIDI_BANK_0602`: 40 voices, the stock's
 zone search, pitch and bend arithmetic, no pan), `platform/dsp/sgold_midi.c` the stock's
 32 kHz set-up, the wave download, frames on the request interrupt and the five voices-off
@@ -334,12 +334,11 @@ a beep's parts (or a tone) on a 17th channel (`MIDI_TONE_CHANNEL`, the Ocarina),
 the nearest key bent to its frequency, from the next 5 ms slot. This holds on SGOLD2 too,
 which dropped them before.
 
-**No FM synth.** An S65/S66 image cannot be built without the bank: `tools/fw89.py` fails
-without `FW89_FULLFLASH_S66` (or `FW89_AUDIO_S66`), and `sgold_midi.c` does not compile without
+**No FM synth.** An S65/S66 image or RAM payload cannot be built without the bank: `tools/fw89.py`
+fails without `FW89_FULLFLASH_S66` (or `FW89_AUDIO_S66`), and `sgold_midi.c` does not compile without
 it (D118). The ARM FM synth that played MIDI before is removed; a player output without the
 `midi_*` ops has no MIDI (opening MIDI data fails with `-ENOTSUP`, a MIDI file finds no
-decoder). A RAM boot over a stock whose bank fails its SHA-256 logs "audio: s66 no MIDI bank"
-and has no MIDI.
+decoder).
 
 ARM busy time for "Siemens mobile.mid" in the emulator (S66, from the CGU trace of the idle
 waits; 10 s windows while it plays): see the table in D118.

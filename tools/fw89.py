@@ -56,7 +56,8 @@ that fullflash's audio route, DSP stream and MIDI bank and fails to build withou
 the private install and undo files go next to the archive (doc/s66-flasher.md). Use flash --board s66 to overlay
 it on a stock S66 emulator copy. This preserves the existing filesystems and requires a
 new output path (doc/spikes/sgold-full.md). With --ram it makes the S66 application cable image in
-build/sgold-132x176-ram/fw89-s66.bin.
+build/sgold-132x176-ram/fw89-s66.bin, which bundles the same resources and needs the same
+fullflash: neither reads audio data from the phone's flash.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
 gcc and the arm-none-eabi toolchain); FW89_PHONEME_PREBUILT=DIR takes a finished VM output of
@@ -577,7 +578,7 @@ def build_fw89(board, debug, fresh, jobs):
         board_images.r65_files(gen, shell=True, full=full)
     else:
         gen = boardgen(board, out)
-    if not RAM and not shell:
+    if (full or not RAM) and not shell:
         try:
             if full:
                 if __package__:
@@ -586,16 +587,17 @@ def build_fw89(board, debug, fresh, jobs):
                     from sgold.audio import generate
                 source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
                 generate(Path(source) if source else None, gen)
-                # The board temperature's table: without it FW89 doesn't charge (D119).
-                if __package__:
-                    from .sgold.ntc import generate as generate_ntc
-                else:
-                    from sgold.ntc import generate as generate_ntc
-                ntc_source = os.environ.get('FW89_FULLFLASH_S66')
-                if not ntc_source:
-                    log('warning: FW89_FULLFLASH_S66 is unset: the image has no NTC table and '
-                        'never charges')
-                generate_ntc(Path(ntc_source) if ntc_source else None, gen)
+                if not RAM:
+                    # The board temperature's table: without it FW89 doesn't charge (D119).
+                    if __package__:
+                        from .sgold.ntc import generate as generate_ntc
+                    else:
+                        from sgold.ntc import generate as generate_ntc
+                    ntc_source = os.environ.get('FW89_FULLFLASH_S66')
+                    if not ntc_source:
+                        log('warning: FW89_FULLFLASH_S66 is unset: the image has no NTC table and '
+                            'never charges')
+                    generate_ntc(Path(ntc_source) if ntc_source else None, gen)
             else:
                 if __package__:
                     from . import embedded_audio

@@ -196,13 +196,18 @@ static void ks_refresh(bool start) {
 	uint32_t end = gfx_now(), draw = end - ks.start;
 	uint32_t handle = ks.handled - ks.in, wait = ks.start - ks.handled;
 	uint32_t render = draw > ks.flush ? draw - ks.flush : 0;
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	unsigned long mhz = 0; /* a RAM image has no governor (platform/cpu.h): no clock to read */
+#else
 	struct cpu_clocks c;
 	cpu_clocks(&c);
+	unsigned long mhz = (unsigned long)((c.cpu_hz + 500000) / 1000000);
+#endif
 #define MS(us) (unsigned long)((us) / 1000), (unsigned long)((us) / 100 % 10)
 	printf("ui-stats: key %s handle %lu.%lu wait %lu.%lu render %lu.%lu flush %lu.%lu "
 	       "total %lu.%lu ms px %lu areas %u cpu %lu MHz\n",
 	        ks.key, MS(handle), MS(wait), MS(render), MS(ks.flush), MS(end - ks.in),
-	        (unsigned long)ks.px, ks.areas, (unsigned long)((c.cpu_hz + 500000) / 1000000));
+	        (unsigned long)ks.px, ks.areas, mhz);
 #undef MS
 }
 #endif

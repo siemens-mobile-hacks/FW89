@@ -4,9 +4,7 @@
 #include <string.h>
 
 #include <board.h>
-#ifndef FW89_RAMBOOT
 #include <fw89_audio.h>
-#endif
 #include <hal/dsp.h>
 #include <hal/os.h>
 #include <hal/sgold.h>
@@ -30,12 +28,8 @@ static volatile bool playing;
 static bool running;
 static bool attached;
 
-#ifdef FW89_RAMBOOT
-static const uint8_t *const route = (const uint8_t *)(FW89_FLASH_BASE + ROUTE_BEGIN);
-#else
 _Static_assert(FW89_AUDIO_ROUTE_SIZE == ROUTE_END - ROUTE_BEGIN, "S66 embedded route size");
 static const uint8_t *const route = FW89_AUDIO_ROUTE;
-#endif
 
 bool sgold_audio_route_ok(void) {
 	static const uint8_t expected[SHA256_BYTES] = {
@@ -47,11 +41,9 @@ bool sgold_audio_route_ok(void) {
 	return memcmp(digest, expected, sizeof(digest)) == 0;
 }
 
-#ifndef FW89_RAMBOOT
 bool sgold_route_snapshot(void) {
 	return sgold_audio_route_ok();
 }
-#endif
 
 int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords) {
 	unsigned base = pipe == CONFIG ? 0x21 : 0x3d;
