@@ -63,10 +63,11 @@ static int print_stats(bool reset) {
 	        (unsigned long long)d.decoded_frames, (unsigned long long)d.output_frames,
 	        (unsigned long long)d.direct_frames);
 	printf("audio: cache hits=%lu misses=%lu reads=%lu max_wait_ms=%lu ahead=%lu error=%ld "
-	       "accessory_changes=%lu\n",
+	       "accessory_changes=%lu events_dropped=%lu\n",
 	        (unsigned long)d.cache_hits, (unsigned long)d.cache_misses,
 	        (unsigned long)d.cache_reads, (unsigned long)d.cache_max_wait_ms,
-	        (unsigned long)d.cache_ahead, (long)d.cache_error, (unsigned long)d.accessory_changes);
+	        (unsigned long)d.cache_ahead, (long)d.cache_error, (unsigned long)d.accessory_changes,
+	        (unsigned long)d.events_dropped);
 	return 0;
 }
 

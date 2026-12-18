@@ -502,5 +502,6 @@ int audiod_debug_stats(struct audiod_debug *out, bool reset) {
 	out->cache_ahead = st.cache.ahead_bytes;
 	out->cache_error = st.cache.error;
 	out->accessory_changes = svc->acc_changes;
+	out->events_dropped = st.events_dropped;
 	return 0;
 }

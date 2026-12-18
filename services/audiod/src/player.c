@@ -17,7 +17,7 @@
 #include "thread.h"
 
 #define MARKS         8
-#define EVENTS        8
+#define EVENTS        16
 #define DEC_CHUNK_MAX 2048 /* source frames per dec_decode() */
 #define DEC_CHUNK_OUT 4096 /* stereo frames one decode step may give */
 #define PREFILL_MS    200  /* PCM in the ring before the output starts */
@@ -199,8 +199,25 @@ static void timed_wait(pthread_cond_t *cv, pthread_mutex_t *mu, unsigned int ms)
 /* --- Events ---------------------------------------------------------------------------------- */
 
 static void emit(struct player *p, uint16_t type, const struct audiod_msg *m, size_t len) {
-	if (!p->cfg.event || p->n_ev == EVENTS)
+	if (!p->cfg.event)
 		return;
+	if (p->n_ev == EVENTS) {
+		/* A STATE is a snapshot a later one replaces; END, ERROR and TRACK are each told once.
+		 * Only a queue without any STATE (16 track changes undelivered) loses its oldest. */
+		unsigned int i = 0;
+
+		while (i < p->n_ev && p->ev[i].type != AUDIOD_EVT_STATE)
+			i++;
+		if (i == p->n_ev && type == AUDIOD_EVT_STATE) {
+			p->st.events_dropped++;
+			return;
+		}
+		if (i == p->n_ev)
+			i = 0;
+		memmove(&p->ev[i], &p->ev[i + 1], (p->n_ev - i - 1) * sizeof(p->ev[0]));
+		p->n_ev--;
+		p->st.events_dropped++;
+	}
 	p->ev[p->n_ev].type = type;
 	p->ev[p->n_ev].len = len;
 	p->ev[p->n_ev].m = *m;
