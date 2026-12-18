@@ -1624,3 +1624,15 @@ The script is safe to rerun. In the main tree or a plain clone it just runs `git
 
 Each worktree has its own `.venv/`: run `scripts/setup-toolchain.sh` in it as well (apt packages
 already present make this quick).
+
+### Removing stale worktrees
+
+`scripts/worktree-prune.py` lists the worktrees and says for each why it stays; `--remove`
+deletes the stale ones and `--delete-branches` their merged branches (`git branch -d`). A
+worktree is stale only when nothing would be lost and nobody uses it: not locked, HEAD on main,
+`git status` clean (ignored build output aside), every submodule HEAD and branch also in the
+main tree's submodule (a commit made in a worktree's submodule lives only there), no process
+inside it, and no git activity for `--min-age` hours (12 by default, so a new worktree whose
+branch has no commits yet stays). Keep one for good with `git worktree lock --reason "…" <path>`.
+`--install-hook` adds a post-merge hook that runs `--remove --delete-branches` in the background
+after every merge, logging to `.git/worktree-prune.log`.
