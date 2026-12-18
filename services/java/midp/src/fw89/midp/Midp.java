@@ -61,7 +61,7 @@ public final class Midp {
 		}
 	}
 
-	private static final String[] SCALES = {"fit", "integer", "fill", "off"};
+	private static final String[] SCALES = {"fit", "integer", "fill", "off", "smooth"};
 
 	/* Where the suite's canvases go (D74, Centre): its "Centre on screen" option; automatic
 	   centring only for a suite that never asks for the size (or whose scan failed). */

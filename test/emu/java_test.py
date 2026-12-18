@@ -505,6 +505,13 @@ def main():
             check(got and ok and any('MIDP: screen auto scale off' in l for l in log) and
                   placed(tmp / 'small-off.png', ox, oy, 132, 176, blue),
                   f'java: unscaled, the 132x176 game is centred at {ox},{oy}')
+            got = serial('--send', r'fw89 j2me scale small smooth' + r'\n',
+                         '--expect', r'j2me: scale small smooth 0', '--timeout', '5')
+            x, y, sw_, sh_ = fit(132, 176, w, h)
+            ok, log = small(tmp / 'small-smooth.png')
+            check(got and ok and any('MIDP: screen auto scale smooth' in l for l in log) and
+                  placed(tmp / 'small-smooth.png', x, y, sw_, sh_, blue),
+                  f'java: "Smooth" scales the 132x176 game to {x},{y} {sw_}x{sh_} too')
             got = serial('--send', r'fw89 j2me scale small fit' + r'\n',
                          '--expect', r'j2me: scale small fit 0', '--timeout', '5')
             got = got and serial('--send', r'fw89 j2me centre small 128x128' + r'\n',
