@@ -21,8 +21,14 @@ drivers', so the port adds no conversion.
 
 The drivers SieGSM no longer carries are FW89 HAL drivers again: `hal/src/{tpu,rf,afc,sim}`
 with their headers in `hal/include/hal/`, their suites in `test/hal/suites/`, and
-`test/host/platform/test_rf_power.c`. The calibration tests that read a real fullflash through
-FW89's EELITE reader (`test_l1_{afc,agc,modu}.c`) are FW89 host tests.
+`test/host/platform/test_rf_power.c`; `test_tpu_late.c` checks `hal/tpu.h`'s timing limits. The
+calibration tests that read a real fullflash through FW89's EELITE reader
+(`test_l1_{afc,agc,modu}.c`) are FW89 host tests. SieGSM's own layer 1 unit tests run from
+its `test/host/platform`, which FW89's host tests add with FW89's sanitizers.
+
+DSP hang recovery (in progress on another branch) will need to tell layer 1 that the DSP was
+rebooted: SieGSM plans a stack entry next to `l1hw.h` for it (`doc/api.md`, Q7), which
+`platform/dsp`'s recovery would call.
 
 FW89 keeps everything that is FW89's: the telephony service (`services/telephony`), the
 configuration file layer23 reads (its path goes in `argv`; D113 moves it under
