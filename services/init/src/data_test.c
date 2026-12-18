@@ -523,6 +523,7 @@ int rww_cmd(int argc, char *argv[]) {
 	struct tms tms;
 	uint32_t seed = 1;
 
+	safefile_mkdirs(FW89_VAR_TEST);
 	flashmap_set_min_busy(hold);
 	flashmap_reset_stats();
 	flashmap_get_stats(&s0);

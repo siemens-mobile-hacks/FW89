@@ -26,6 +26,7 @@
 #include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
+#include <safefile/safefile.h>
 #include <settings/settings.h>
 #include <telephony/telephony.h>
 
@@ -1071,6 +1072,7 @@ void powerd_shutdown(const char *reason) {
 	wind_down(reason, false);
 	if (!strcmp(reason, "request") && P.mode == POWERD_MODE_NORMAL &&
 	        P.chg.state != POWERD_CHARGE_FAULT && charging()) {
+		safefile_mkdirs(FW89_VAR);
 		int fd = open(OFFLINE_REQUEST, O_CREAT | O_WRONLY | O_TRUNC, 0600);
 		if (fd >= 0) {
 			close(fd);

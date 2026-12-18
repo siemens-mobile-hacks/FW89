@@ -182,6 +182,7 @@ int ui_wallpaper_set(const char *path) {
 	struct wall_head h = {.magic = WALL_MAGIC, .w = UI_SCREEN_W, .h = UI_SCREEN_H};
 	h.sum = fnv1a(px, WALL_PX * 2);
 	struct safefile f;
+	safefile_mkdirs(FW89_VAR_SETTINGS);
 	int ret = safefile_begin(&f, UI_WALLPAPER_FILE);
 	if (ret == 0) {
 		safefile_write(&f, &h, sizeof(h));
