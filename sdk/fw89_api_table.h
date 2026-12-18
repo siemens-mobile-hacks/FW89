@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 249
+#define FW89_API_COUNT 251
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -264,6 +264,8 @@ struct fw89_api {
 	int (*fw89_program_poll)(int pid, int *status);
 	int (*fw89_program_stop)(int pid);
 	int (*fw89_app_start_file)(const char *path, const char *arg, char *why, size_t len);
+	int (*fw89_video_use_ffmpeg)(const char *package);
+	int (*fw89_video_decode_all)(const char *path, uint32_t *frames, uint32_t *busy_ms, uint32_t *wall_ms);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -520,4 +522,6 @@ struct fw89_api {
 		fw89_program_poll, \
 		fw89_program_stop, \
 		fw89_app_start_file, \
+		fw89_video_use_ffmpeg, \
+		fw89_video_decode_all, \
 	}

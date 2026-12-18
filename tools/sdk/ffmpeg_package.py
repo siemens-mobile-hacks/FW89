@@ -4,10 +4,11 @@
 
   ffmpeg_package.py BUILD OUT_DIR
 
-BUILD is a firmware build directory (build/el71, build/sgold2-240x320-debug ...). OUT_DIR gets
-ffmpeg.elf, the code in apps flash, and ffmpeg-hot.elf, the benchmark's copy with the objects
-the image itself runs from SDRAM (D83, the SDRAM_TEXT list of ld.script) in hot code. Both
-export the functions services/video calls (services/video/src/ff.h).
+BUILD is a firmware build directory (build/sgold2-240x320-debug, build/sgold-132x176 ...).
+OUT_DIR gets ffmpeg.elf, the code in apps flash, and ffmpeg-hot.elf, the benchmark's copy with
+the objects the image itself runs from SDRAM (D83, the SDRAM_TEXT list of ld.script) in hot
+code. Both export the functions services/video calls (services/video/src/ff.h). Also
+ffbench.elf, the benchmark as a UI app for phones without a console (the S66).
 """
 import argparse
 import fnmatch
@@ -20,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LD_SCRIPT = ROOT / 'os/nuttx/boards/pmb887x/scripts/ld.script'
 PACKAGE_C = ROOT / 'third_party/ffmpeg/package/package.c'
+FFBENCH_C = ROOT / 'third_party/ffmpeg/package/ffbench.c'
 FW89PKG = ROOT / 'tools/sdk/fw89pkg.py'
 
 
@@ -69,6 +71,12 @@ def main(argv=None):
     with tempfile.TemporaryDirectory() as tmp:
         build(args.build, args.out, 'ffmpeg', False, Path(tmp))
         build(args.build, args.out, 'ffmpeg-hot', True, Path(tmp))
+        obj = Path(tmp) / 'ffbench.o'
+        sdk = args.build / 'sdk'
+        subprocess.run([sys.executable, FW89PKG, 'cc', '--sdk', sdk, '-Wall', '-Wextra', '-Werror',
+                        '-c', FFBENCH_C, '-o', obj], check=True)
+        subprocess.run([sys.executable, FW89PKG, 'elf', '--sdk', sdk, '-o',
+                        args.out / 'ffbench.elf', obj], check=True)
 
 
 if __name__ == '__main__':

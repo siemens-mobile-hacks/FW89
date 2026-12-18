@@ -3,6 +3,7 @@
    endpoint (sdk_port_bus()). */
 #include <errno.h>
 #include <fcntl.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -12,6 +13,10 @@
 #include <video/video.h>
 
 #include "sdk_port.h"
+
+#ifdef __NuttX__
+#include <platform/cpu.h>
+#endif
 
 _Static_assert((int)FW89_VIDEO_PAUSED == (int)VIDEO_PAUSED &&
                        (int)FW89_VIDEO_PLAYING == (int)VIDEO_PLAYING &&
@@ -178,4 +183,59 @@ void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {
 	out->dropped = st.dropped + st.skipped;
 	out->av_ms = st.av_ms;
 	out->decoded = st.decoded;
+}
+
+int fw89_video_use_ffmpeg(const char *package) {
+	return open_one ? -EBUSY : video_ffmpeg_use(package);
+}
+
+static void count_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) {
+	(void)px, (void)w, (void)h, (void)ms;
+	(*(uint32_t *)ctx)++;
+}
+
+static uint64_t now_us(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+/* The CPU's time not waiting, from the governor's counts; the host has none: all of it. */
+static uint64_t busy_us(void) {
+#ifdef __NuttX__
+	struct cpu_snapshot s;
+	cpu_stats_snapshot(&s);
+	uint64_t idle = 0;
+	for (unsigned i = 0; i < CPU_LEVELS; i++)
+		idle += s.wait_us[i];
+	return s.now_us - idle;
+#else
+	return now_us();
+#endif
+}
+
+int fw89_video_decode_all(const char *path, uint32_t *frames, uint32_t *busy_ms,
+        uint32_t *wall_ms) {
+	struct video_config cfg = {.every_frame = true, .on_frame = count_frame, .on_frame_ctx = frames};
+	struct video *v;
+	int w, h;
+
+	*frames = *busy_ms = *wall_ms = 0;
+	if (open_one)
+		return -EBUSY;
+	cfg.screen_w = fw89_ui_size(FW89_SIZE_SCREEN_W);
+	cfg.screen_h = fw89_ui_size(FW89_SIZE_SCREEN_H);
+	int err = video_open(path, &cfg, &v);
+	if (err)
+		return err;
+	video_set_view(v, cfg.screen_w, cfg.screen_h, 0, &w, &h);
+	uint64_t b0 = busy_us(), t0 = now_us();
+	video_play(v);
+	enum video_state s;
+	while ((s = video_state(v)) == VIDEO_PLAYING)
+		usleep(20000);
+	*busy_ms = (uint32_t)((busy_us() - b0) / 1000);
+	*wall_ms = (uint32_t)((now_us() - t0) / 1000);
+	video_close(v);
+	return s == VIDEO_ENDED ? 0 : -EIO;
 }

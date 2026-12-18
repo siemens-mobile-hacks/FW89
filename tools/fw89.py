@@ -1013,6 +1013,31 @@ def make_flash(board, debug, config, base, data_dir=None, flash=None,
     return flash
 
 
+def write_sgold_apps(image, flash_path, pattern, packages):
+    """The S66's apps area (layout A, D114: 1000000-17E0000) with PACKAGES preinstalled for the
+    image's core, written into the emulator flash FLASH_PATH and, with PATTERN, to an apps file
+    for the Flasher ({from}: its flash offset in 64 KiB)."""
+    sys.path.insert(0, str(ROOT / 'tools/appstore'))
+    import appstore
+    start, size, block = 0xA1000000, 0x7E0000, 0x20000
+    elf = image.with_suffix('.elf')
+    version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
+                        (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
+    core, _ = appstore.core_description(elf, f'{version[1]}.{version[2]}')
+    data = bytearray(b'\xff' * size)
+    if packages:
+        print(appstore.install(data, start, [(start, size, block, False)], core,
+                               [Path(p).resolve() for p in packages]), end='')
+    flash = bytearray(flash_path.read_bytes())
+    flash[start - 0xA0000000:start - 0xA0000000 + size] = data
+    flash_path.write_bytes(bytes(flash))
+    if pattern:
+        path = Path(apps_image.file_name(pattern, 1, start))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(bytes(data))
+        log(f'{path}: {size} bytes to write at {start:#010x} (flash offset {start - 0xA0000000:#x})')
+
+
 def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
     """The apps-area files (tools/apps_image.py) beside the core image IMG, one per contiguous
     run of the apps area, named by PATTERN ({n}, {from}: apps_image.file_name; without {n} a
@@ -1066,6 +1091,8 @@ def cmd_flash(a):
             run([sys.executable, ROOT / 'tools/sgold/full.py', '--board', board,
                  '--base', base_for(board, a.base), '--image', image, '--out', target])
             log(f'{target}')
+            if a.apps_out or a.package:
+                write_sgold_apps(image, target, a.apps_out, a.package or ())
             continue
         make_flash(board, a.debug, a.config, base_for(board, a.base),
                    a.data_dir, a.out, a.stock_midi_bank,
