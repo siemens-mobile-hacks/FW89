@@ -178,9 +178,8 @@ bool hal_dma_reachable(const void *addr, size_t len) {
 #endif
 }
 
-/* The line and its LF go to the channel in one syslog_write(): syslog() would pass them through
-   its SYSLOG_BUFSIZE stream, a write per 64 bytes, and another thread's line could land between
-   two of them. */
+/* The line and its LF go to the channel in one syslog_write(), whatever SYSLOG_BUFSIZE is (a
+   syslog() line longer than it is written in pieces, another thread's output between them). */
 void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
 	static const int priority[] = {LOG_ERR, LOG_WARNING, LOG_INFO, LOG_DEBUG};
 	char line[LOG_LINE_MAX + 1];
