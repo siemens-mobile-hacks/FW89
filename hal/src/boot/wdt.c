@@ -66,6 +66,10 @@ static void toggle(uint32_t now);
 #define RECORD_SRAM_NEW 0x00081000u
 #define RECORD_BYTES    7u
 
+/* The restart (hal/wdt.h hal_scu_reset): not on SGOLD flash images, which have no restart and
+ * no hal_boot_ebu_restart() (ebu.c); its SRAM routine would otherwise come along with the
+ * crash writer's use of hal_pmic_wdt_poll_sram(). */
+#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
 static void wadog_wait_min(void) {
 	while (hal_stm_us() - wadog_last_us < HAL_PMIC_WDT_MIN_US)
 		;
@@ -163,6 +167,7 @@ void hal_scu_reset(void) {
 	wadog_hand_over();
 	reset_from_sram(busap, last_record);
 }
+#endif
 
 void hal_pmic_wdt_start(void) {
 	GPIO_CLC = (1 << MOD_CLC_RMC_SHIFT) | MOD_CLC_EDIS;
