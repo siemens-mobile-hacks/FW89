@@ -258,14 +258,15 @@ def main():
     control = (args.base or Path(os.environ[f'FW89_FULLFLASH_{args.board.upper()}'])).read_bytes()
     ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
     image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
-    # The bank comes with the embedded resources (on a RAM boot, from the S66 v34 control).
-    if image and not audio.embedded(image):
-        sys.exit(f'FAIL {args.board}: audio: the image has no S66 resources')
-    if image and args.board == 's66':
+    # The bank, route and stream are the image's or payload's own: erased in the control, they
+    # must not be missed.
+    if not audio.embedded(ram.read_bytes() if ram else image):
+        sys.exit(f'FAIL {args.board}: audio: the {"payload" if ram else "image"} has no S66 resources')
+    if args.board == 's66':
         control = bytearray(control)
         for _, lo, hi, _ in audio.PARTS:
             control[lo:hi] = b'\xff' * (hi - lo)
-        print('audio embedded resources, both legacy ranges erased')
+        print('audio embedded resources, the stock\'s copies erased')
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         # 44.1 kHz MP3 decoding overloads at 52 MHz, as at the RAM image's 26.
