@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Incremental kit builds must notice input and output changes."""
+import concurrent.futures
 import json
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -36,6 +38,29 @@ class Incremental(unittest.TestCase):
         self.assertNotEqual(original, fw89.fingerprint([source.parent]))
         added.unlink()
         self.assertEqual(original, fw89.fingerprint([source.parent]))
+
+    def test_shared_archives(self):
+        repo = self.root / 'nuttx'
+        subprocess.run(['git', 'init', '-q', repo], check=True)
+        source = self.file('nuttx/input')
+
+        def commit():
+            fw89.git(repo, 'add', 'input')
+            fw89.git(repo, '-c', 'user.name=test', '-c', 'user.email=test@example.org',
+                     'commit', '-qm', 'test')
+            return fw89.git(repo, 'rev-parse', 'HEAD')
+
+        with patch.object(fw89, 'ROOT', self.root):
+            rev = commit()
+            a, b = self.root / 'a', self.root / 'b'
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                list(pool.map(lambda d: fw89.archive(repo, d, rev), [a, b]))
+            (a / 'input').write_text('patched')
+            self.assertEqual((b / 'input').read_text(), 'data')
+            source.write_text('changed')
+            fw89.archive(repo, self.root / 'c', commit())
+            self.assertEqual((self.root / 'c/input').read_text(), 'changed')
+            self.assertEqual(len(list((self.root / 'build/nuttx-archives').glob('*.tar'))), 2)
 
     def test_export(self):
         tree = self.root / 'nuttx-test'

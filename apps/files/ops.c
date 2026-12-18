@@ -348,7 +348,7 @@ static void pick_build(fw89_screen *s) {
 	char path[FOP_PATH_MAX];
 	files_front(s);
 	int drive = files_drive_of(p->at);
-	if (p->at[0] && (drive == DRIVE_STOCK || !files_drive_ready(drive)))
+	if (p->at[0] && ((drive != DRIVE_PHONE && drive != DRIVE_CARD) || !files_drive_ready(drive)))
 		p->at[0] = '\0';
 	fw89_title(s, fw89_tr(p->kind == FOP_COPY ? "files.copy_to" : "files.move_to"));
 	if (!p->at[0]) {
@@ -687,7 +687,7 @@ enum {
 static unsigned option_list(
         const struct files_folder *d, const struct files_entry *e, uint8_t ops[OPT_COUNT]) {
 	unsigned n = 0;
-	bool readonly = files_drive_of(d->path) == DRIVE_STOCK;
+	bool readonly = files_drive_readonly(files_drive_of(d->path));
 	for (unsigned i = 0; i < OPT_COUNT; i++) {
 		if (readonly && (i == OPT_MOVE || i == OPT_DELETE || i == OPT_RENAME ||
 		                        i == OPT_ZIP || i == OPT_NEW))
@@ -757,7 +757,7 @@ void files_options(fw89_screen *s) {
 	struct files_entry *e = focused(s);
 	const char *items[OPT_COUNT];
 	if (!d->n || !e) {
-		if (files_drive_of(d->path) == DRIVE_STOCK)
+		if (files_drive_readonly(files_drive_of(d->path)))
 			return;
 		items[0] = fw89_tr("files.new_folder");
 		fw89_sheet(s, fw89_tr("ui.options"), items, 1, 0, option_chosen);

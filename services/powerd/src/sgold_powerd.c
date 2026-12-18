@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * SGOLD powerd: the battery monitor and the backlight's timeout (core.h's policy). No charger
- * control, alerts or automatic shutdown. The UI's first activity, after its first frame, lights
+ * SGOLD powerd: the battery monitor (S66 only, sgold_battery.c) and the backlight's timeout
+ * (core.h's policy). No charger control, alerts or automatic shutdown. The UI's first activity, after its first frame, lights
  * the screen; keys keep it lit; the timeout dims and fades it, then turns it off, at the
  * brightness setting's PWM (doc/hw/backlight.md facts 9, 10).
  */
@@ -28,6 +28,7 @@ static struct powerd_status status = {
 static struct bus *bus;
 static struct settings *set;
 static struct policy pol;
+static bool battery;
 
 static uint32_t now_ms(void) {
 	struct timespec ts;
@@ -134,7 +135,7 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			fresh.backlight_s = (uint16_t)(pol.cfg.backlight_ms / 1000u);
 			fresh.autolock_s = (uint16_t)(pol.cfg.autolock_ms / 1000u);
 			fresh.brightness = pol.cfg.brightness;
-			ret = sample(&fresh.battery);
+			ret = battery ? sample(&fresh.battery) : -ENODEV;
 			if (answer)
 				bus_reply(bus, msg, ret, &fresh, sizeof(fresh));
 			return;
@@ -169,7 +170,7 @@ static void *monitor(void *arg) {
 	uint32_t last = now_ms(), published = last;
 	for (;;) {
 		uint32_t now = now_ms();
-		if (now - last >= SAMPLE_MS) {
+		if (battery && now - last >= SAMPLE_MS) {
 			last = now;
 			uint16_t mv = status.battery.mv;
 			if (sample(&status.battery) == 0 && (status.battery.mv != mv || now - published >= PUBLISH_MS)) {
@@ -179,7 +180,8 @@ static void *monitor(void *arg) {
 			}
 		}
 		apply(policy_tick(&pol, now), now);
-		uint32_t wait = SAMPLE_MS - (now - last), timer = policy_wait_ms(&pol, now);
+		uint32_t wait = battery ? SAMPLE_MS - (now - last) : SAMPLE_MS;
+		uint32_t timer = policy_wait_ms(&pol, now);
 		if (timer < wait)
 			wait = timer;
 		struct bus_msg msg;
@@ -191,10 +193,12 @@ static void *monitor(void *arg) {
 }
 
 int powerd_start(void) {
+	/* A board without a battery reading (power_init -ENODEV) still gets the screen policy. */
 	int ret = power_init();
-	if (ret == 0)
+	battery = ret == 0;
+	if (battery)
 		ret = sample(&status.battery);
-	if (ret < 0)
+	if (ret < 0 && ret != -ENODEV)
 		return ret;
 	bus = bus_open(BUS_EP_POWERD, 0);
 	if (!bus)
@@ -202,7 +206,10 @@ int powerd_start(void) {
 	struct policy_cfg cfg;
 	read_cfg(&cfg);
 	policy_init(&pol, &cfg, now_ms());
-	printf("powerd: S66 battery mv=%u percent=%u\n", status.battery.mv, status.battery.percent);
+	if (battery)
+		printf("powerd: S66 battery mv=%u percent=%u\n", status.battery.mv, status.battery.percent);
+	else
+		printf("powerd: no battery reading on this board, screen policy only\n");
 	pthread_attr_t attr;
 	pthread_t th;
 	pthread_attr_init(&attr);

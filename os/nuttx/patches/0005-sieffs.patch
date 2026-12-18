@@ -175,7 +175,7 @@ new file mode 100644
 index 0000000000..4e96f2668a
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1439 @@
+@@ -0,0 +1,1445 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -612,12 +612,13 @@ index 0000000000..4e96f2668a
 + *
 + * Description: What the driver knows of an object as NuttX describes one. The
 + * firmware keeps a size, a time and FAT's attributes: no owner, no modes.
++ * Nothing on a read-only volume can be written: no write permission.
 + *
 + ****************************************************************************/
 +
 +static void sieffs_fill_stat(FAR struct stat *buf, uint32_t size,
 +                             uint32_t time, uint16_t attributes,
-+                             uint32_t piece)
++                             uint32_t piece, bool readonly)
 +{
 +  memset(buf, 0, sizeof(*buf));
 +  buf->st_size    = size;
@@ -633,8 +634,13 @@ index 0000000000..4e96f2668a
 +      buf->st_mode |= S_IFREG;
 +      if (attributes & SIEFFS_ATTR_READONLY)
 +        {
-+          buf->st_mode &= ~(S_IWUSR | S_IWGRP | S_IWOTH);
++          readonly = true;
 +        }
++    }
++
++  if (readonly)
++    {
++      buf->st_mode &= ~(S_IWUSR | S_IWGRP | S_IWOTH);
 +    }
 +
 +  buf->st_atim.tv_sec = buf->st_mtim.tv_sec = buf->st_ctim.tv_sec =
@@ -944,7 +950,7 @@ index 0000000000..4e96f2668a
 +  FAR struct sieffs_file_s *sf = filep->f_priv;
 +
 +  sieffs_fill_stat(buf, sf->file.size, 0, sf->file.attributes,
-+                   fs->vol.chunk_size);
++                   fs->vol.chunk_size, fs->vol.readonly);
 +  return OK;
 +}
 +
@@ -1570,7 +1576,7 @@ index 0000000000..4e96f2668a
 +  if (ret == OK)
 +    {
 +      sieffs_fill_stat(buf, st.size, st.time, st.attributes,
-+                       fs->vol.chunk_size);
++                       fs->vol.chunk_size, fs->vol.readonly);
 +    }
 +
 +  return ret;

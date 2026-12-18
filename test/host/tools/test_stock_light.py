@@ -57,6 +57,37 @@ class StockLightTest(unittest.TestCase):
         with patch.object(stock_light, 'board_boost', return_value='vboost'):
             self.assertTrue(stock_light.check({'phone': 'el71', 'light': {'boost': 'led2'}}))
         self.assertEqual(stock_light.check({'phone': 'unknown', 'light': None}), [])
+        bootcore = stock_light.classify(stock_light.parse(trace((0.12, '12', '10'), (0.12, '13', '08'))))
+        self.assertEqual(stock_light.check({'phone': 'm65', 'light': bootcore}), [])
+
+    def test_r65_light(self):
+        light = {'boost': 'vboost', 'level': 0x40}
+        entry = {'boost': 'vboost', 'master': 0x20, 'level': 0x40}
+        with patch.object(stock_light, 'r65_light', return_value=entry):
+            self.assertEqual(stock_light.check({'phone': 'c72', 'light': light}), [])
+            self.assertEqual(stock_light.check({'phone': 'c72', 'light': dict(light, level=0x20)}),
+                             ['c72: R65_LIGHT says level 0x40, the stock 0x20'])
+            self.assertEqual(stock_light.check({'phone': 'c72', 'light': dict(light,
+                                                                              control_before=0x38)}),
+                             ['c72: R65_LIGHT says master 0x20, the stock 0x38'])
+        with patch.object(stock_light, 'r65_light', return_value=dict(entry, level=None)):
+            self.assertEqual(stock_light.check({'phone': 'c72', 'light': dict(light, level=9)}), [])
+        for board in ('s66', 'sp65', 'c6v', 'sk65', 'cf75'):
+            self.assertEqual(stock_light.board_boost(board), 'vboost', board)
+        self.assertEqual(stock_light.DEVICE, {'sp65': 's65', 'c6v': 'c65'})
+
+    def test_full_scale(self):
+        # PASIC_SetLightPWM's clamp and multiply (backlight.md fact 10) at offset 4 of a flash.
+        code = bytes.fromhex('640051E3 030000CA 5020A0E3 920101E0'.replace(' ', ''))
+        with tempfile.TemporaryDirectory() as tmp:
+            dump = Path(tmp) / 'flash.bin'
+            dump.write_bytes(b'\0' * 4 + code + b'\0' * 8)
+            self.assertEqual(stock_light.full_scale(dump), [['A0000004', 0x50]])
+        self.assertEqual(stock_light.fw89_scale(), 0x50)
+        light = {'phone': 'unknown', 'light': None, 'file': 'x'}
+        self.assertEqual(stock_light.check(dict(light, scale=[['A0000004', 0x50]])), [])
+        self.assertEqual(stock_light.check(dict(light, scale=[])), [])
+        self.assertTrue(stock_light.check(dict(light, scale=[['A0000004', 0x40]])))
 
     @unittest.skipUnless(os.environ.get('FW89_STOCK_DUMPS') and os.environ.get('PMB887X_EMU')
                          and os.environ.get('FW89_STOCK_TRACE') == '1',

@@ -20,6 +20,7 @@
 #include <peripheral/pmic/D1094XX.h>
 
 #include "../lib/check.h"
+#include "fake_charge_tick.h"
 
 /* Simulated PMIC and hardware. */
 static uint8_t regs[256];
@@ -399,6 +400,102 @@ static void test_request(void) {
 	CHECK_INT(hal_pmic_charge_write(0x24, NULL), -EINVAL);
 }
 
+/* PM_CHARGE_UC after each of n ticks, '1' high. */
+static const char *trace(unsigned int n) {
+	static char out[32];
+
+	CHECK(n < sizeof(out));
+	for (unsigned int i = 0; i < n; i++) {
+		fake_charge_tick(1);
+		out[i] = charge_uc == 1 ? '1' : '0';
+	}
+	out[n] = '\0';
+	return out;
+}
+
+/* The charge tick and the pulsed path (charging.md fact 55, D107), after test_request: a wall
+   charger in, a current written. */
+static void test_pulse(void) {
+	unsigned int code;
+
+	/* No tick yet: the pulses can't start, PM_CHARGE_UC goes low. */
+	CHECK(!fake_charge_tick_running());
+	CHECK(!power_tick_wait(0));
+	power_charge_pulse(2, 3);
+	CHECK_INT(charge_uc, 0);
+	CHECK_INT(power_tick_start(), 0);
+	CHECK(fake_charge_tick_running());
+
+	/* Slots 0 and 2 of a lap of 4 convert, only while sampling is on. */
+	static const uint32_t mask[] = {0x5};
+	power_tick_sampling(mask, 4, false);
+	fake_charge_tick(8);
+	CHECK(!power_tick_wait(0));
+	power_tick_sampling(mask, 4, true);
+	fake_charge_tick(8);
+	for (int i = 0; i < 4; i++)
+		CHECK(power_tick_wait(0));
+	CHECK(!power_tick_wait(0));
+	power_tick_sampling(NULL, 0, false);
+
+	/* Two ticks high, three low, from the next tick on, starting high. */
+	CHECK_INT(power_charge_request(450, &code), 0);
+	CHECK_INT(charge_uc, 1);
+	unsigned int before = writes[D1094XX_CHARGE_CONTROL];
+	power_charge_pulse(2, 3);
+	CHECK_INT(charge_uc, 1);
+	CHECK_STR(trace(7), "1000110");
+	/* A request while they run leaves PM_CHARGE_UC to them: low in the off phase. */
+	CHECK_INT(power_charge_request(450, &code), 0);
+	CHECK_INT(charge_uc, 0);
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], before);
+	/* A change of off alone: the off phase under way ends as armed, the next one is shorter. */
+	power_charge_pulse(2, 1);
+	CHECK_STR(trace(6), "001101");
+	/* on 0: stopped at the request's level, high after a current, and held. */
+	power_charge_pulse(0, 0);
+	CHECK_INT(charge_uc, 1);
+	CHECK_STR(trace(4), "1111");
+	unsigned int lows = charge_uc_low;
+	power_charge_pulse(0, 0); /* not running: nothing */
+	CHECK_INT(charge_uc_low, lows);
+	CHECK_INT(charge_uc, 1);
+	/* off 0: high throughout (duty 96 and above). */
+	power_charge_pulse(3, 0);
+	CHECK_STR(trace(7), "1111111");
+	/* A request of 0 stops them, low, and keeps it low. */
+	CHECK_INT(power_charge_request(0, &code), 0);
+	CHECK_INT(charge_uc, 0);
+	CHECK_STR(trace(4), "0000");
+	/* A refused request (USB) stops them too. */
+	CHECK_INT(power_charge_request(450, &code), 0);
+	power_charge_pulse(1, 1);
+	CHECK_STR(trace(4), "0101");
+	interrupt(0, 0x10);
+	(void)next_events();
+	CHECK_INT(power_charge_request(450, &code), -EPERM);
+	CHECK_INT(charge_uc, 0);
+	CHECK_STR(trace(4), "0000");
+	/* With the charger back after an unplug, the pulses stop at the level of the new request's
+	   current. */
+	interrupt(0, 0);
+	(void)next_events();
+	interrupt(0x01, 0);
+	(void)next_events();
+	CHECK_INT(power_charge_request(450, &code), 0);
+	power_charge_pulse(1, 1);
+	CHECK_STR(trace(2), "01");
+	/* The tick stopped: the pulses end, PM_CHARGE_UC left as it is, no more samples. */
+	power_tick_sampling(mask, 4, true);
+	power_tick_stop();
+	CHECK(!fake_charge_tick_running());
+	CHECK_STR(trace(4), "1111");
+	CHECK(!power_tick_wait(0));
+	power_charge_pulse(0, 0); /* not running: nothing */
+	CHECK_INT(charge_uc, 1);
+	CHECK((regs[D1094XX_CHARGE_CONTROL] & 0x2C) == 0);
+}
+
 int main(void) {
 	end_held = false;
 	test_eval();
@@ -408,5 +505,6 @@ int main(void) {
 	test_guard();
 	test_runtime();
 	test_request();
+	test_pulse();
 	return check_result("test_charger");
 }

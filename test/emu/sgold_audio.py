@@ -125,7 +125,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
         keys.append('kp_enter')
         if boost:
             # Settings → Processor → 208 MHz → confirm, Home, back to Music.
-            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 3
+            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 4
             keys += ['kp_enter', 'up', 'kp_enter', 'f1', 'f4', 'kp_enter'] + ['up'] * 3
         # Files → Phone → Sounds → A.wav. The player advances automatically.
         keys += ['down', 'kp_enter'] + (['down'] if ram else []) + ['kp_enter'] * 3

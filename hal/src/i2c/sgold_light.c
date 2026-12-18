@@ -335,11 +335,12 @@ bool hal_sgold_light(bool on) {
 	return hal_sgold_light_pwm(on ? fw89_board()->light_level : 0);
 }
 
-/* The stocks' switch-off (doc/hw/pmic-stock-writes.md, "S66 and S65 user-requested
- * switch-off"): POWER = 14 in one three-byte transfer, finished as the stock's polled write
- * does. The ID is read with the S66 receive handshake; the generic read fails there. */
-bool hal_s66_power_off(void) {
-	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
+/* The stocks' switch-off on the boards whose stock was traced doing it (board power_off,
+ * doc/hw/pmic-stock-writes.md "SGOLD user-requested switch-off"): POWER = 14 in one three-byte
+ * transfer, finished as the S66 stock's polled write does. The ID is read with the S66 receive
+ * handshake; the generic read fails there. */
+bool hal_sgold_power_off(void) {
+	if (!fw89_board()->power_off)
 		return false;
 
 	acquire();
@@ -353,7 +354,7 @@ bool hal_s66_power_off(void) {
 	bool ok = matches(0, 0xfc);
 #else
 	uint8_t id = 0;
-	bool ok = s66_transfer(0, &id, true) && id == 0xfc;
+	bool ok = s66_transfer(0, &id, true) && identify(id);
 #endif
 	const char *phase = ok ? "transfer" : "identification";
 	if (ok) {

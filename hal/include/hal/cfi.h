@@ -143,6 +143,11 @@ HAL_CFI_FN int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr);
 /* Installed S66 only. Extend the default stock-only bounds to include
  * reclaimable sectors after validating a pool or confirming a reset. */
 HAL_CFI_FN void hal_cfi_s66_pool(bool enabled);
+/* Whether the storage found the S66's layout A volumes, writable from then on. */
+HAL_CFI_FN void hal_cfi_sgold_layout_a(bool found);
+/* The stock volume runs ({start, end} addresses) of the map another SGOLD stock keeps them in:
+ * writable too, except where any SGOLD stock keeps its bootcore or EEPROM. */
+HAL_CFI_FN void hal_cfi_sgold_volumes(const uint32_t (*runs)[2], unsigned n);
 /* Whether [addr, addr + len) may be programmed, erased or (un)locked. */
 HAL_CFI_FN bool hal_cfi_writable(uint32_t addr, uint32_t len);
 /* Writes one word to the flash with its window's write protection lifted for it: the driver's

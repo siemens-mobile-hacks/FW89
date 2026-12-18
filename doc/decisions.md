@@ -3664,3 +3664,41 @@ every mode. The fault reasons `pmic-overvoltage`, `short` and `unexpected` stay 
 no longer set.
 
 Charging tests on hardware stay paused until a bench check with a battery simulator.
+
+## D109. The S66 and S65 card: the stock's MMC sequence first, then SD; sector mode on both
+
+*2026-12-17, owner, after the first S66 card build stopped at CMD8; implemented the same day,
+host-tested; on hardware only through the owner's RAM-boot builds.*
+
+The S66 and S65 stocks drive the RS-MMC slot behind the S1D13716 as MMC only
+([hw/sgold-s66-card.md](hw/sgold-s66-card.md) facts 32, 35–37). FW89's SD-first probe sent CMD8,
+which an MMC card ignores, and the first owner log showed this controller can report such a
+command as answered.
+
+**Decision:**
+- an MMC-only board (`card_mmc_only`: the S66 and the S65, which share the S66's full image)
+  identifies with the stock's sequence first: CMD0 twice, CMD1 with 00FF8000 at most 50 times,
+  CMD2, CMD3, CMD9, CMD13, CMD7, CMD16;
+- **the one timing deviation from the stock: 10 ms between CMD1 tries** (the stock retries at
+  once), so a card gets at least 0.5 s to power up;
+- only when CMD1 is never answered, SD identification follows (CMD0, CMD8, CMD55/ACMD41), with
+  the response checks built for this controller. The stock has no SD path;
+- sector mode is accepted on both paths: an MMC whose OCR reports sector mode gets the sector-mode
+  bit in the following CMD1s, its capacity from EXT_CSD and block addressing; an SDHC card is
+  found by CCS. The stock knows byte addressing only;
+- /card stays read-only until the write path has run on a phone.
+
+## D110. An SGOLD stock FFS FW89 may not use: RAM file systems, the UI starts
+
+*2026-12-17, owner, for the two user-extended CX65 dumps ([hw/sgold-ffs.md](hw/sgold-ffs.md) facts
+8–10); implemented the same day, emulator-tested (sgold-noffs).*
+
+tools/sgold/full.py keeps refusing a stock whose volumes reach into FW89's image windows; only
+the owner runs it. A phone flashed with such an image anyway must still boot.
+
+**Decision:**
+- the storage mounts a sector map only when the stock's own partition table lists exactly its
+  blocks, none in FW89's windows; otherwise (or without any matching map) nothing of the flash is
+  mounted or written, the NOR guard stays closed and the reason is logged;
+- /data, /cache and /config are then tmpfs, like /tmp, and the UI starts normally
+  (`FW89_STORAGE_RAM`): no setup screen, no format offer, nothing persists.

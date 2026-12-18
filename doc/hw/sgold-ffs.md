@@ -103,6 +103,54 @@ above is used in FW89.
 * A15EDAF8–A15EDB1C returns an empty name for lengths up to 16 and takes
   a name from the byte after that fixed prefix otherwise.
 
+## Sector maps of every SGOLD stock (2026-12-17)
+
+tools/re/stock_volumes.py reads the table above out of each 32 or 64 MiB SGOLD
+fullflash (the "BCORE" entry anchors it) and joins each volume's blocks into
+runs in the stock's order. Over the owner's 94 distinct SGOLD dumps
+(`--check` with the three dump directories) the tables sit at 23 different
+addresses, but the sector maps are five, boardgen's SGOLD_MAPS. Offsets in
+hex, end excluded, runs in the stock's block order.
+
+4. Map a (S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65): FFS
+   4E0000–800000, 1800000–2000000; FFS_B 260000–2E0000; FFS_C 2E0000–4E0000;
+   BCORE 0–20000, EELITE FE0000–1000000, EEFULL 220000–260000 (layout A,
+   [sgold-flash.md](sgold-flash.md)).
+5. Map b88 (C75, ME75, CF75): FFS 1600000–1D00000, 1400000–1600000,
+   1200000–1400000; FFS_B 1F00000–1F80000; FFS_C 1D00000–1F00000; BCORE
+   0–20000, EELITE 20000–40000, EEFULL 1FC0000–2000000 (layout B). Maps b72
+   (CX75, M75) and b56 (CF75) are b88 without its last one or two FFS runs.
+6. Map sk65: b56's FFS followed by 2020000–4000000 on the second die (CS2),
+   311 blocks; FFS_B and FFS_C as b88. Its configuration record gives
+   0800-byte pieces; every other dump's volumes give 0400.
+7. Every block of a dump's three volumes starts with its volume's name (fact
+   2), in every dump checked. A b56 stock's blocks also lie inside b72 and b88,
+   so FW89 takes the largest map whose every block carries its name.
+8. Two CX65 dumps extend FFS (user-patched tables) into 900000–E00000, FW89's
+   image window: tools/sgold/full.py refuses to install on them. One SK65 dump
+   has no FFS or EEFULL entry and one S66 has a different descriptor: refused
+   too.
+9. Every table starts at 83A370–83AAB8 (layout A) or 21CED4–21D8A8 (layout
+   B) and has eight entries, BCORE the seventh (six on the SK65 dump of fact
+   8). Both lie below FW89's body window (840000), so FW89's install keeps the
+   table.
+10. On an extended CX65 with FW89 installed, map a's blocks still carry their
+   names (fact 7): the block headers alone cannot tell that FFS continues in
+   the overwritten window. The table (fact 9) still lists those blocks.
+
+FW89 mounts the map's volumes as /data, /cache and /config only if the stock's
+own table, found by its BCORE entry in fact 9's windows and read with every
+pointer bounds-checked against the flash, lists exactly the map's blocks for
+FFS, FFS_B and FFS_C, and none in FW89's windows. Otherwise (an extended FFS, a
+table without a volume, no map) nothing of the flash is mounted, the NOR guard
+stays closed, the reason is logged and /data, /cache and /config are RAM file
+systems: the UI starts as on a RAM boot and nothing persists. FW89 writes only
+the mounted volumes' sectors: hal_cfi_writable() takes the S66's fixed layout A ranges once
+the storage found map a, and a layout B map's runs minus BCORE, both EELITE
+and EEFULL positions and FW89's windows otherwise. On a die FW89's NOR driver
+does not write with the stock's geometry (the CF75's Spansion part, the SK65's
+second die) the volumes mount read-only.
+
 ## Stock format sequence
 
 The callback at A1545E94–A1545F80 writes config record 0 (10 hex bytes),

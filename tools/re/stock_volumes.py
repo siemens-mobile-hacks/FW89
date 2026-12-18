@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""The flash volume layout a stock firmware uses, read from a fullflash (raw, read only, facts
+only: doc/hw/sgold-ffs.md, doc/hw/sgold-flash.md).
+
+    tools/re/stock_volumes.py FULLFLASH...           one JSON object per file
+    tools/re/stock_volumes.py --check FULLFLASH...   also compare with boardgen's SGOLD maps
+
+Finds the stock's partition table (2C-byte entries: +00 the name's address, +14 the block count,
++18 the address of the block list, pairs of NOR address and length; the entry of "BCORE" anchors
+it) and reports each volume's blocks in the stock's order, joined into runs. The FFS volumes'
+blocks (FFS, FFS_B, FFS_C) and the kept ones (BCORE, EELITE, EEFULL) make the phone's sector map.
+--check fails when a dump's map is neither one of boardgen's SGOLD_MAPS that its board accepts nor
+a map FW89 can't be installed beside (a volume or kept region inside FW89's image windows, a
+user's extended FFS): FW89 must mount wherever the stock does (D84 amendment 2026-12-16).
+"""
+import argparse
+import json
+import struct
+import sys
+from pathlib import Path
+
+BASE = 0xA0000000
+ROOT = Path(__file__).resolve().parents[2]
+ENTRY = 0x2C
+VOLUMES = ('FFS', 'FFS_B', 'FFS_C')
+KEPT = ('BCORE', 'EELITE', 'EEFULL')
+# FW89's SGOLD image windows in flash offsets (doc/hw/sgold-flash.md, "S66 full emulator image").
+WINDOWS = ((0x80000, 0xA0000), (0x840000, 0xE00000))
+MODEL_AT = 0x210
+
+
+def _name(data, ptr):
+    if not BASE <= ptr < BASE + len(data):
+        return None
+    raw = data[ptr - BASE:ptr - BASE + 16].split(b'\0')[0]
+    if not raw or not all(0x20 < c < 0x7F for c in raw):
+        return None
+    return raw.decode()
+
+
+def _entry(data, at):
+    if at < 0 or at + ENTRY > len(data):
+        return None
+    ptr, = struct.unpack_from('<I', data, at)
+    name = _name(data, ptr)
+    count, pairs = struct.unpack_from('<II', data, at + 0x14)
+    if name is None or not 0 < count < 4096 or not BASE <= pairs < BASE + len(data) - 8 * count:
+        return None
+    blocks = []
+    for n in range(count):
+        addr, size = struct.unpack_from('<II', data, pairs - BASE + 8 * n)
+        if not BASE <= addr < BASE + len(data) or not 0 < size <= len(data):
+            return None
+        blocks.append((addr - BASE, size))
+    return {'name': name, 'entry': at, 'pairs': pairs - BASE, 'label': ptr - BASE,
+            'blocks': blocks}
+
+
+def runs(blocks):
+    """Consecutive blocks joined, in the stock's order: [[start, end), ...]."""
+    out = []
+    for addr, size in blocks:
+        if out and out[-1][1] == addr:
+            out[-1][1] = addr + size
+        else:
+            out.append([addr, addr + size])
+    return out
+
+
+def tables(data):
+    """Every partition table: the entries around each entry that names "BCORE"."""
+    found = []
+    at = data.find(b'BCORE\0')
+    while at >= 0:
+        ptr = struct.pack('<I', BASE + at)
+        ref = data.find(ptr)
+        while ref >= 0:
+            if ref % 4 == 0 and _entry(data, ref):
+                start = ref
+                while _entry(data, start - ENTRY):
+                    start -= ENTRY
+                entries = []
+                while (e := _entry(data, start)):
+                    entries.append(e)
+                    start += ENTRY
+                found.append(entries)
+            ref = data.find(ptr, ref + 1)
+        at = data.find(b'BCORE\0', at + 1)
+    return found
+
+
+def sector_map(entries):
+    """{name: runs} of the FFS volumes and the kept regions."""
+    return {e['name']: runs(e['blocks']) for e in entries if e['name'] in VOLUMES + KEPT}
+
+
+def scan(path):
+    data = Path(path).read_bytes()
+    model = data[MODEL_AT:MODEL_AT + 8].split(b'\0')[0]
+    result = {'file': str(path), 'size': len(data),
+              'model': model.decode() if model and all(0x20 < c < 0x7F for c in model) else None,
+              'tables': []}
+    for entries in tables(data):
+        result['tables'].append({
+            'address': f'{BASE + entries[0]["entry"]:08X}',
+            'entries': [{'name': e['name'], 'entry': f'{BASE + e["entry"]:08X}',
+                         'pairs': f'{BASE + e["pairs"]:08X}', 'label': f'{BASE + e["label"]:08X}',
+                         'count': len(e['blocks']),
+                         'runs': [[f'{a:X}', f'{b:X}'] for a, b in runs(e['blocks'])]}
+                        for e in entries]})
+    return result
+
+
+def result_map(result):
+    """The sector map of a scan() result's single table: {name: [(start, end), ...]}."""
+    entries = result['tables'][0]['entries']
+    return {e['name']: [(int(a, 16), int(b, 16)) for a, b in e['runs']] for e in entries
+            if e['name'] in VOLUMES + KEPT}
+
+
+def collides(smap):
+    """Whether a volume or kept region lies in FW89's image windows (FW89 can't be installed)."""
+    return any(a < we and wa < b for runs_ in smap.values() for a, b in runs_
+               for wa, we in WINDOWS)
+
+
+def check(result):
+    """Problems of the phone's board against its stock's map, [] if none."""
+    if not result['model'] or len(result['tables']) != 1:
+        return [f'{result["file"]}: {len(result["tables"])} partition tables, model '
+                f'{result["model"]}']
+    sys.path.insert(0, str(ROOT / 'tools'))
+    from boardgen import boardgen
+    board = boardgen.sgold_board_of_model(result['model'])
+    smap = result_map(result)
+    if collides(smap):
+        return []  # tools/sgold/full.py refuses to install over it (doc/hw/sgold-ffs.md)
+    if board is None:
+        return [f'{result["model"]}: no SGOLD board, map {smap}']
+    accepted = [boardgen.SGOLD_MAPS[m] for m in boardgen.R65_MAPS[board]]
+    want = {n: [tuple(r) for r in v] for n, v in smap.items() if n in VOLUMES + KEPT}
+    if not any({n: [tuple(r) for r in m[n]] for n in m} == want for m in accepted):
+        return [f'{result["model"]}: board {board} does not accept its stock\'s map {want}']
+    return []
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--check', action='store_true')
+    parser.add_argument('fullflash', nargs='+')
+    args = parser.parse_args()
+    problems = []
+    for path in args.fullflash:
+        result = scan(path)
+        print(json.dumps(result), flush=True)
+        if args.check:
+            problems += check(result)
+    for p in problems:
+        print('MISMATCH', p, file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

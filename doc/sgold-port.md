@@ -35,43 +35,37 @@ Open on the S66:
 
 ## The other SGOLD phones
 
-| Phones | SDRAM | Display transport | Panel |
-|---|---:|---|---|
-| S65, CX65, CX70, M65 | 8 MiB | DIF → Epson S1D13716 | LR38826 |
-| C75, CF75, ME75 | 8 MiB | DIF → Epson S1D13716 | SSD1286 |
-| CX75 | 16 MiB | DIF → Epson S1D13732 | PCF8882 |
-| M75 | 16 MiB | DIF → Epson S1D13732 | SSD1286 |
-| SK65, SK65 RU | to confirm | Direct serial DIF | LR38826 |
+Since 2026-12-17 the full image (sgold-132x176) carries a board for every SGOLD model of the
+owner's dumps and starts the rest as detected-generic ([hw/sgold-generic.md](hw/sgold-generic.md)).
+`test/emu/sgold_boards.py` (check.sh `sgold-boards`) boots each phone's stock with FW89 installed.
 
-Eleven profiles after the S66, in `boardgen.py`'s `R65` table except the CF75. The C65, C72 and
-SL65 (130×130) stay out of scope.
+| Phones | SDRAM | Display transport | Panel (visible) | Stock volume map |
+|---|---:|---|---|---|
+| S66, S65, SP65, CX65, CX70, M65 | 8 MiB | DIF → Epson S1D13716 | LR38826 (132×176) | a |
+| C75, ME75 | 8 MiB | DIF → Epson S1D13716 | SSD1286 (132×176) | b88 |
+| CF75 | 8 MiB | DIF → Epson S1D13716 | S6B33B2 (128×160) | b88, b56 |
+| C65, C6V, C72 | 8 MiB | DIF → Epson S1D13716 | LH15KAH2 (130×130) | a |
+| SL65 | 8 MiB | DIF → Epson S1D13716 | L2F50250 (130×130) | a |
+| CX75 | 16 MiB | DIF → Epson S1D13732 | PCF8882 (132×176) | b72 |
+| M75 | 16 MiB | DIF → Epson S1D13732 | SSD1286 (132×176) | b72 |
+| SK65, SK65 RU | 16 MiB | Direct serial DIF | LR38826 (132×176) | sk65 |
 
-Done:
+- The UI is 132×176 on every phone; a smaller panel shows its top-left part
+  ([hw/sgold-small-panels.md](hw/sgold-small-panels.md)).
+- Storage: the stock's own FFS volumes where its table keeps them ([hw/sgold-ffs.md](hw/sgold-ffs.md)
+  facts 4-8), read-only where FW89's NOR driver doesn't write the die (the CF75's Spansion part,
+  the SK65's second die). The S66 pool stays S66-only.
+- Board facts per stock (card, keypad, battery calibration, light): [hw/sgold-board-facts.md](hw/sgold-board-facts.md).
 
-- **P0 stock audit:** eleven of twelve profiles reach idle and take keys in the emulator; the
-  CF75's display stays black ([hw/sgold-stock.md](hw/sgold-stock.md),
-  [emu-gaps](emu-gaps/2026-12-13-cf75-stock-display.md)). Bootcore, EEPROM and partition
-  boundaries are recorded in the same place and in [hw/sgold-r65-peripherals.md](hw/sgold-r65-peripherals.md).
-- **Detection data:** hardware IDs, straps and bootcore versions per model; the SK65 key matrices
-  (`tools/boardgen/boardgen.py`).
-- **S66 hardware reusable as is:** S1D13716 with the LR38826, the D1094 PMIC, the R65 DSP,
-  NOR on CS0, the 8 MiB memory map.
+Open:
 
-Open, in the order that keeps each step testable:
+1. **Battery and charging** outside the S66: powerd refuses (`powerd -19`); the calibration block
+   and EELITE base of every stock are known (sgold-board-facts.md facts 15-20).
+2. **Panel variants**: the C65 straps also select codes 29 and 2F, the C72 36 and the CF75 37,
+   whose controllers FW89 doesn't drive; the start-up log names the straps read.
+3. **Side keys** of the CX75, M75 and CF75 (stock codes 14 and 15, sgold-board-facts.md).
+4. **Card** on the CX75 and M75 (their stocks drive it through the S1D13732).
+5. Writable storage on the CF75 (AMD command set with the stock's geometry) and the SK65's
+   second die; the Flasher kit and rehearsal for each model ([s66-installation.md](s66-installation.md)).
 
-1. **Panels.** SSD1286 behind the S1D13716 (C75, CF75, ME75), then the S1D13732 with PCF8882
-   and SSD1286 (CX75, M75). Panel strap readings and physical variants are unverified.
-2. **Identification.** C65, C75 and CX65 share straps (hardware ID 341,
-   [hw/boot-handover.md](hw/boot-handover.md) fact 43); CX75, ME75 and C72 use another numbering;
-   M75 and SK65 have no known numeric ID. These models need a second field (the stock's model
-   string at `0x210`), or are refused. Detection on PMB8875 must not use SGOLD2's 400-based formula.
-3. **The 16 MiB models.** Heap on the upper 8 MiB, with the static image inside the common 8 MiB.
-4. **SK65.** Direct serial DIF, the I²C keyboard expander, both QWERTY layouts chosen by the
-   install package (a setting later), keyboard position sensing.
-5. **Board descriptors** for each model in `boards/` and the `sgold-132x176` image, one model per
-   step, with its emulator tests in `scripts/check.sh`; then the Flasher kit map and the
-   rehearsal for each ([s66-installation.md](s66-installation.md)).
-6. **Per-model facts** before any sequence is implemented: EEPROM boundaries, the card connection
-   (PMB8875 has no MMCI), charging tables, DSP stream and RF front end.
-
-Not planned: one executable for PMB8875 and PMB8876 (D93), and the 130×130 phones (D2).
+Not planned: one executable for PMB8875 and PMB8876 (D93).

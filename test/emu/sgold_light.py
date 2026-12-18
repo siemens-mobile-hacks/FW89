@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""S66 backlight brightness, timeout fade and power-off in the PMIC trace (doc/hw/backlight.md
-facts 10, 11; doc/hw/pmic-stock-writes.md). Runs the full image on a disposable copy of the S66
-control; no screen goldens."""
+"""SGOLD backlight brightness, timeout fade and power-off in the PMIC trace (doc/hw/backlight.md
+facts 10, 11; doc/hw/pmic-stock-writes.md). Runs the full image on a disposable copy of the
+phone's stock (FW89_FULLFLASH_<PHONE>) on its emulator device; no screen goldens."""
 import argparse
 import os
 from pathlib import Path
@@ -27,7 +27,7 @@ def pmic(path):
     return [(float(t), int(r, 16), int(v, 16)) for t, r, v in WRITE.findall(text)]
 
 
-def exercise(name, flash):
+def exercise(name, flash, phone):
     con = Console(name)
     path = con.log.parent
 
@@ -42,7 +42,7 @@ def exercise(name, flash):
         press(key)
         wait(con, rf'powerd: screen on level={expect}\b', before)
 
-    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+    run(*EMU, 'start', name, '--device', 'siemens-' + phone, '--flash', flash, '--rw', '--serial',
         '--sim', 'none', '--trace-io', 'PMIC', '--trace-time')
     try:
         wait(con, 'input: END released', timeout=120)
@@ -88,7 +88,7 @@ def exercise(name, flash):
         require([(r, v) for _, r, v in writes if r == 0x0E] == [(0x0E, 0x14)] and
                 writes[-1][1:] == (0x0E, 0x14), f'power-off writes {writes[-6:]}')
         require(not re.search(FAULT, con.text()), 'fault')
-        print('PASS S66 brightness levels, timeout fade and power-off')
+        print(f'PASS {phone.upper()} brightness levels, timeout fade and power-off')
     finally:
         run(*EMU, 'stop', name)
 
@@ -96,17 +96,21 @@ def exercise(name, flash):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--phone', choices=['s66', 's65'], default='s66')
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
+    if not os.environ.get('FW89_FULLFLASH_' + args.phone.upper()):
+        print(f'skipped: FW89_FULLFLASH_{args.phone.upper()} not set')
+        return
+    base = Path(os.environ['FW89_FULLFLASH_' + args.phone.upper()]).read_bytes()
     image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
-        package('s66', base, image, flash)
-        exercise(args.name, flash)
+        package(args.phone, base, image, flash)
+        exercise(args.name, flash, args.phone)
 
 
 if __name__ == '__main__':

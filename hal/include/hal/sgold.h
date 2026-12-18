@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 bool hal_sgold_display_init(void);
@@ -13,14 +14,38 @@ bool hal_sgold_light(bool on);
  * level writes only the two sinks, as the stocks' fade does (doc/hw/backlight.md fact 10). */
 #define HAL_SGOLD_LIGHT_PWM_MAX 0x50u
 bool hal_sgold_light_pwm(unsigned pwm);
+
+/* A phone that matched no board and runs on a copy of the nearest one (doc/hw/sgold-generic.md):
+ * whether this one does, the SDRAM size the boot probe found for it, and a line for the start-up
+ * log of what was detected and what was assumed ("" otherwise). */
+bool hal_sgold_generic(void);
+void hal_sgold_ram_probed(uint32_t bytes);
+/* What the display found on such a phone: the bridge (enum fw89_bridge), its mode, the panel. */
+void hal_sgold_generic_bridge(uint8_t bridge, bool wide, uint8_t panel);
+size_t hal_sgold_generic_text(char *buf, size_t size);
+
+/*
+ * The S66's S1D13716 bridge, shared by the panel and the card controller
+ * (doc/hw/sgold-s66-card.md facts 1-10). The display takes the lock around each whole panel
+ * update. The card driver works in sessions: begin takes the lock and puts the bridge in the
+ * state the stock has between frames, end restores the display's state and releases it.
+ * Register accesses are only valid inside a session. begin returns false, holding nothing,
+ * until hal_sgold_display_init has brought the bridge up.
+ */
+void hal_s66_bridge_lock(void);
+void hal_s66_bridge_unlock(void);
+bool hal_s66_bridge_begin(void);
+void hal_s66_bridge_end(void);
+bool hal_s66_bridge_read(uint16_t addr, uint16_t *value);
+bool hal_s66_bridge_write(uint16_t addr, uint16_t value);
 #ifdef FW89_S66_RAM_LIGHT
 bool hal_s66_light_armed(void);
 #endif
 #ifdef FW89_S66_PULSE
 bool hal_s66_light_pulse(void);
 #endif
-/* S66 only. Returns whether the identified PMIC accepted the three-byte request. */
-bool hal_s66_power_off(void);
+/* Boards with power_off. Returns whether the identified PMIC accepted the three-byte request. */
+bool hal_sgold_power_off(void);
 
 /* SK65 diagnostic keyboard expander, doc/hw/sgold-sk65.md. */
 bool hal_sk65_init(void);

@@ -24,7 +24,7 @@
 After every power cycle the EXIT region passes a model of the stock's checks (nothing that would
 make the stock erase or compact it).
 
-  test/emu/logs_test.py --board el71|s75|s68 [--name N] [--no-build]
+  test/emu/logs_test.py --board el71|e71|s75|s68 [--name N] [--no-build]
 """
 import argparse
 import json
@@ -426,7 +426,7 @@ def check(a, base, name):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: logs-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
