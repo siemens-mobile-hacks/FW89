@@ -722,6 +722,17 @@ a cold run. Use it only with the backing card inserted. See [RAM boot](ramboot.m
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.
 
+### codec-helix patches
+
+`third_party/codec-helix` stays at an upstream commit. FW89's changes not yet upstream are
+`git format-patch` files in `services/audiod/decoder/patches/`, ready to send upstream (`git am`
+takes them). The SPDX line and a note sit after the `---` line, where `git am` ignores them.
+`services/audiod/decoder/CMakeLists.txt` copies `src/` into the build tree and applies them in
+name order with `git apply`; a patch that doesn't apply stops the configure step. The copy's
+target is marked `FW89_THIRD_PARTY`, so it builds without FW89's warnings and include check, as
+under `third_party/`. Once upstream has a patch, move the pin to include it, delete the patch,
+and update the commit in [THIRD_PARTY.md](../THIRD_PARTY.md).
+
 ### Build directories
 
 | Path | What |

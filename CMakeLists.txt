@@ -84,7 +84,9 @@ function(fw89_add_layer dir layer)
 		list(GET srcs 0 first)
 		cmake_path(ABSOLUTE_PATH first BASE_DIRECTORY "${srcdir}" NORMALIZE)
 		cmake_path(IS_PREFIX FW89_ROOT_THIRD_PARTY "${first}" third_party)
-		if(third_party)
+		# FW89_THIRD_PARTY: third-party code built from a patched copy in the build tree.
+		get_target_property(marked ${t} FW89_THIRD_PARTY)
+		if(third_party OR marked)
 			continue()
 		endif()
 		set_target_properties(${t} PROPERTIES C_COMPILER_LAUNCHER
