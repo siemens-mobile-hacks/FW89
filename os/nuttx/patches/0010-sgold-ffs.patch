@@ -51,10 +51,10 @@ index 3b3e084..719891f 100644
            else if (!strcmp(token + 7, "sgold2"))
 @@ -1208,2 +1217,9 @@ static int sieffs_vfs_bind(FAR struct inode *driver, FAR const void *data,
               fs->vol.readonly ? "found (read only)" : "mended");
-+      /* A fullflash SGOLD boot enables the bus only after all three
-+       * requested writable mounts pass the driver's integrity checks. */
++      /* A fullflash SGOLD boot enables the bus only after all three requested writable mounts
++       * pass the driver's integrity checks; one never formatted holds nothing (D125). */
 +      if (fs->cfg.sgold_write && !fs->cfg.readonly &&
-+          (fs->vol.readonly || !sieffs_formatted(&fs->vol)))
++          fs->vol.readonly && sieffs_formatted(&fs->vol))
 +        {
 +          ret = -EROFS;
 +        }

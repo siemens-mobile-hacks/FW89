@@ -322,6 +322,8 @@ void ui_appmgr_tick(void);
 fw89_screen *ui_front(void);
 #ifdef FW89_ERASE_DRIVES
 void ui_format_prompt(void);
+/* D125: Settings > Storage asks again about the drives whose format was cut. */
+void ui_cut_prompt(void);
 #endif
 /* "uidemo/folder+sheet", "home", "menu", "switcher+dialog". */
 void ui_front_path(char *buf, size_t len);

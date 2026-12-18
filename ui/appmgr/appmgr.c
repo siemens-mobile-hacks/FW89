@@ -441,6 +441,10 @@ int fw89_app_start(const char *id, const char *arg) {
 		ui_format_prompt();
 		return 0;
 	}
+	if (fg && !strcmp(fg->def->id, "settings") && !strcmp(id, "storage-format")) {
+		ui_cut_prompt();
+		return 0;
+	}
 #endif
 	struct fw89_app *a = app_by_id(id);
 	if (!a)

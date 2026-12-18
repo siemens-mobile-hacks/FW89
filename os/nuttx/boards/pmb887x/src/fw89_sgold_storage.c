@@ -9,6 +9,7 @@
 #include <nuttx/fs/fs.h>
 
 #include "fw89_sgold_storage.h"
+#include "fw89_storage_cut.h"
 #include "fw89_storage_progress.h"
 
 #ifdef CONFIG_FS_SIEFFS
@@ -52,6 +53,8 @@ struct stock {
 	const struct fw89_sgold_volume *vol;
 	unsigned count;
 	const char *name, *device, *mount;
+	/* The last mount's: a drive whose format was cut is mounted with them again (D125). */
+	char options[64];
 };
 
 /* In fw89_sgold_maps' volume order. */
@@ -499,11 +502,10 @@ static int register_volume(struct stock *s) {
 static int mount_volume(struct stock *s) {
 	bool ro = STOCK_FLAGS || read_only;
 	/* The piece size is the stock's (the SK65's two-die FFS cuts 2048-byte pieces). */
-	char options[64];
-	snprintf(options, sizeof(options), "layout=sgold,%schunk=%u,records=256,name=%s",
+	snprintf(s->options, sizeof(s->options), "layout=sgold,%schunk=%u,records=256,name=%s",
 	        ro ? "ro," : "", s->vol ? s->vol->chunk : 1024u, s->name);
 	uint64_t t0 = hal_time_us();
-	int ret = nx_mount(s->device, s->mount, "sieffs", ro ? MS_RDONLY : 0, options);
+	int ret = nx_mount(s->device, s->mount, "sieffs", ro ? MS_RDONLY : 0, s->options);
 	unsigned ms = (unsigned)((hal_time_us() - t0) / 1000);
 	if (ret < 0)
 		syslog(LOG_WARNING, "sgold: %s unavailable %d\n", s->mount, ret);
@@ -511,6 +513,8 @@ static int mount_volume(struct stock *s) {
 		syslog(LOG_INFO, "sgold: %s %s\n", s->mount, ro ? "read-only" : "mounted");
 	syslog(LOG_INFO, "sgold: %s mount took %u ms, at %lu ms\n", s->mount, ms,
 	        (unsigned long)(hal_time_us() / 1000));
+	if (ret == 0)
+		storage_cut_check(s->device, s->mount, s->options, !ro);
 	return ret;
 }
 

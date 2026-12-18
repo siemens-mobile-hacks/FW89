@@ -28,3 +28,8 @@ bool fw89_has_card_slot(void);
    not mounted), whole lines, oldest first, NUL-terminated in buf. Returns their length; 0 when
    there is none or the image keeps no log. */
 size_t fw89_system_log(char *buf, size_t cap);
+
+/* 0.46: how many internal drives are read-only because their last format was interrupted, for
+   example by a power loss (D125). fw89_app_start("storage-format", NULL) from Settings asks the
+   user, drive by drive, whether to format them. */
+unsigned fw89_interrupted_drives(void);

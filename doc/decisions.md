@@ -4347,3 +4347,55 @@ the stock firmware at run time.
   volumes (the user's data), the SGOLD bootcore's model string at A0000210 (board detection;
   the bootcore is never replaced), the EBU's flash samples at start (bus timing, contents
   unused), and on the S65/S66 the stock partition table D110 checks (the layout gate itself).
+
+## D125. A drive whose last format was cut: read-only, and the user decides
+
+*Owner, 2026-12-18, after the D113 work found the one limit of its identify rule: a volume whose
+whole format a cut stopped is accepted, and sieffs mounts it "not formatted", read only. Branch
+fw89-cut-format.* Amends D113 and D68's "only an entirely erased region is formatted
+automatically"; nothing about it changes.
+
+**Decision:**
+- Such a drive stays mounted read-only, empty, as before. Once a boot, after the UI is up (past
+  the boot screen and the PIN, over at most "Battery low"), the UI asks about each drive in that
+  state, one question each, in plain words: its last format was interrupted (for example by a
+  power loss), it is read-only for now, and formatting makes it usable but erases whatever it
+  holds. Buttons: **Format** and **Not now**.
+- **Format** finishes the format through sieffs's own format path (the same mount again with
+  `format`) and mounts the drive read-write. **Not now** leaves it read-only until the next boot.
+- Settings > Storage shows a "Finish format" row while such a drive exists; it asks the
+  same question again.
+- Every drive FW89 mounts: /data, /cache and /config, the stock's volumes or FW89's own, on
+  SGOLD2 and SGOLD alike (D117). A drive mounted read-only for another reason (a shared or
+  protected partition, an unknown flash, a RAM boot's read-only volumes) is not offered: nothing
+  could format it.
+- FW89 never formats a stock volume without the user's yes.
+- The console and dmesg.log have one line per drive found and one per decision:
+  `storage: /cache: its last format was interrupted, read-only until formatted`;
+  `ui: /cache: the user chose not to format it now, read-only` or
+  `ui: /cache: the user chose to format it`, then
+  `storage: /cache: formatted on the user's yes, read-write` (or `storage: /cache: FAIL format
+  <errno>[, read-only again]`).
+
+**Implementation:**
+- sieffs's NuttX glue (patch 0005) sets `statfs()`'s `f_fsid.val[0]` to 1 while a volume's blocks
+  hold no file system, and the mount line says `not formatted, read only` (no longer `READ ONLY
+  (damaged)`) for one. On SGOLD, a writable mount of such a volume no longer fails with `EROFS`
+  (patch 0010): it holds nothing, and sieffs keeps it read-only.
+- `fw89_storage_cut.c` (board code, both families) notes each drive after its mount, with the
+  mount's options; `fw89_storage_cut()` lists them and `fw89_storage_format_cut()` unmounts the
+  drive, mounts it with the same options and `format`, and on failure mounts it as it was
+  (`platform/sgold_storage.h`; weak stubs elsewhere). A drive in use is not formatted (`EBUSY`).
+- The question is `ui/port/sgold_format.c`'s, drawn like Erase drives' screens on the UI thread
+  (the format runs in a thread while the UI beats its watchdog). Settings sees the drives through
+  `fw89_interrupted_drives()` (SDK 0.46) and asks with `fw89_app_start("storage-format")`.
+- **Limit, SGOLD:** sieffs's SGOLD mount takes a volume as not formatted only when every block is
+  erased-and-labelled or on its way (no block formatted yet). A cut later in a format, with some
+  blocks already formatted, fails that mount, and blank blocks fail the S65/S66's map check: the
+  storage counts as damaged, and the S66's Erase drives setup asks the user instead (D110). A
+  sieffs change would bring those to the question too.
+- **Tests:** test/emu/cut_format_test.py on EL71, S75 and S66: a fullflash copy with /cache's
+  format cut; the question at boot (golden `cut-format-found`), Not now, the Settings row, Format
+  (golden `cut-format-done`), and after a reset /cache mounted formatted with no question. FW89's
+  own /data with its format cut was checked the same way on the EL71 (asked at boot, Format, 28
+  records after a reset).
