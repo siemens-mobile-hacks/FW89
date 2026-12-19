@@ -4754,10 +4754,20 @@ flasher writes into the apps area. The core is:
 - Settings, Files, and the crash and log tools (Developer);
 - the console with its recovery commands, `install` included.
 
-The phone must stay usable with an empty or erased apps area: it boots, makes calls and installs
-from the card. The kit's default packages go into the apps area with the image, and copies on
-the card bring them back after Erase drives. The EL71/E71 keep option (a), apps at
+The phone must stay usable with an empty or erased apps area: it boots, makes calls, and installs
+a package file opened in Files or given to `install` in the terminal. The kit's default packages
+go into the apps area with the image. The EL71/E71 keep option (a), apps at
 0xA1000000–0xA1800000.
+
+**Amended 2026-12-18 (owner):**
+- **No packages on the card.** Kits no longer put copies in /card/fw89/packages, and the phone
+  no longer installs from there. Opening a moved app that isn't installed says "Not installed";
+  the store app (doc/store-plan.md) is to offer it later.
+- **Erase drives keeps installed packages** on every board (below).
+- **Helix stays in the core.** This revises "Helix moves" below: only Vorbis, Opus and AMR-WB
+  move.
+- **Relinking stays as it is** (a background job with the "Updating apps" dialog). No fixed
+  export table.
 
 **Borderline items (owner, "all as recommended"):**
 - JPEG and PNG decoding stay in the core (wallpapers, contact pictures, Java). The Pictures app
@@ -4781,8 +4791,8 @@ the card bring them back after Erase drives. The EL71/E71 keep option (a), apps 
   - Opening a stub loads `/app/bin/<id>` into its slot (`load_package`). When the app closes,
     the package is unloaded and the stub comes back.
   - Console commands (`fw89 pictures ...`) load the package first.
-  - A package that is not installed: if the card has `fw89/packages/<id>.elf`, it is installed
-    with the progress dialog and then opened. Otherwise a toast says where to put it.
+  - A package that is not installed: a toast says "Not installed". (Until 2026-12-18 a copy in
+    the card's `fw89/packages/` was installed first; the owner dropped card copies.)
 - **Libraries a package carries.** `fw89_app(... PACKAGE_LIBS targets)` links libraries into the
   app's package, and the image goes without them.
   - Documents carries the archive readers (libarchive with zlib, bzip2 and zstd: 223 KiB). In
@@ -4804,7 +4814,7 @@ the card bring them back after Erase drives. The EL71/E71 keep option (a), apps 
   package (licenses.toml `package`: FFmpeg in ffmpeg; libarchive and zstd in documents) goes
   with it. Such a package is a .pkg89 with `share/LICENSES.txt` (gen_licenses.py --package),
   and About lists it after the image's own once it is installed. Packages of FW89's own code
-  only stay plain .elf files: the FW89 entry covers them. The card copies may be either.
+  only stay plain .elf files: the FW89 entry covers them.
 - **The start-time benchmark** is `fw89 app-start-bench [ROUNDS]`. On a phone without a console
   (the S66), it starts from `/card/fw89/app-start-bench.txt`.
   - Round 1 is the cold start. Each app is timed from the request to its first frame and to the
@@ -4865,6 +4875,17 @@ the card bring them back after Erase drives. The EL71/E71 keep option (a), apps 
 
 On the S66, FFmpeg was a package already (D114): its saving is the apps and the readers.
 
+After the second step (the VM, the codecs, the video engine and the CJK font, 2026-12-18):
+
+| image | after the first step | after the second |
+|---|---|---|
+| EL71/E71 debug | 6940 KiB | 5415 KiB (70.5 % of the 7.5 MiB fw region) |
+| S66 release (code and data) | 4060 KiB | 2691 KiB |
+
+The packages (EL71 debug): codecs.pkg89 118 KiB, video.pkg89 188 KiB (the engine 282 KiB as an
+ELF), j2me.pkg89 656 KiB, cjkfont.elf 338 KiB, documents.pkg89 208 KiB, ffmpeg.pkg89 944 KiB.
+Free apps area with all 17 default modules: EL71/E71 10540 of 15872 KiB; S66 972 of 8064 KiB.
+
 **Free apps area with the default packages:**
 - EL71/E71: 13176 of 15872 KiB. Now that the image fits, flash map 3 applies in full:
   0x800000–0xF80000 and 0x1000000–0x1800000 are both writable.
@@ -4881,17 +4902,84 @@ On the S66, FFmpeg was a package already (D114): its saving is the apps and the 
 - Installing a missing package automatically at boot from the card. Rejected: an install takes
   seconds per MiB on the phone. It happens when the user opens the app, with the progress bar.
 
+**Second step (2026-12-18): the VM, the codecs, the video engine and the CJK font.**
+- **A firmware-only export list.** `sdk/exports-firmware.txt` names core functions that FW89's
+  own packages may import but third-party ones may not: the VM host's platform calls (Jazelle,
+  the CPU governor, the cache, IMEI), audiod's decoder plumbing, the video engine's audiod and
+  graphics hooks, and two LVGL font helpers.
+  - `fw89pkg.py elf --firmware` links against it and writes `firmware=1` in the manifest. The
+    store resolves those names only for such modules (`APPSTORE_FIRMWARE`). Apps built with the
+    SDK alone get `-ENOENT` for them as before.
+  - The core id hashes both lists, so a firmware-list change relinks like any other.
+  - Alternative: exporting these through the SDK. Rejected: they are internal and change with
+    the core; the SDK's list is a promise to outside developers.
+- **Libraries opened per use, behind shims in the core.** Each moved part keeps a small shim with
+  the same functions. The shim opens the library package (`core_library_open`) on first use and
+  closes it when the last user is done:
+  - **"videoengine"** (in video.pkg89, 282 KiB): `services/video/src/shim.c`. It is opened from
+    the first open video to the last. Without it, `video_open` returns `-ENOPKG`.
+  - **"codecs"** (codecs.pkg89: Tremor, Opus, AMR-WB): audiod registers proxy backends
+    (`services/audiod/decoder/src/dec_library.c`) that open the library per stream. MP3, AAC,
+    FLAC, AMR-NB, MIDI and Helix stay in the core for ringtones and alerts.
+  - **"javavm"** (in j2me.pkg89: phoneME's VM and ROM image, Mbed TLS for MessageDigest, LodePNG,
+    miniz, JPEG): `services/java/src/vm_library.c`. It is opened when a MIDlet starts and closed
+    when it ends, so the VM takes no RAM otherwise. After a VM fault (`-EIO`) the library stays
+    open, as the VM's state is not trusted to unload.
+  - A store write needs every module closed (`open_one`), so an install or relink waits until
+    the video, the stream or the MIDlet ends. The job says "busy" meanwhile.
+- **Hot code.** The image ran the interpreter, the decoders and the video engine from SDRAM
+  (`.sdram_text`). Their packages list the same objects in `<name>.hot` (`obj:` patterns on
+  archive members), and the store copies them to the hot window while the library is open.
+- **`ld -r --force-group-allocation`** in fw89pkg: C++ COMDAT groups otherwise stayed separate
+  sections (phoneME: 1131 sections, more than the store's 48).
+- **The CJK font is the "cjkfont" library package** (cjkfont.elf; 336 KiB on the EL71, 186 KiB on
+  the S66).
+  - The core keeps proxy fonts `ui_font_cjk_<n>` (`tools/fonts/cjk_proxy.py`). Each forwards to
+    the package's font while the library is open, otherwise to `ui_font_cjk_<n>_base`, the
+    image's own small part (the arrows and other symbols in the CJK ranges). Glyphs neither
+    has are LVGL's placeholder box.
+  - The store keeps the library open whenever it is not writing (`fw89_store_pin`). Before a
+    store write (install, uninstall, relink), it closes it. The UI first finishes its frame
+    (`ui_cjk_busy`), then relays out the screen with the boxes. After the write, the store
+    opens it again and the UI relays out with the font.
+  - The font runs in place from flash: no RAM copy. Text stays readable as boxes, nothing
+    crashes or hangs, and the UI answers keys (test/emu/cjk_font_test.py: font, boxes during a
+    slow install, boxes without the package, the font back after reinstalling).
+  - Alternatives:
+    - A RAM copy while the store writes: rejected by the owner (336 KiB).
+    - Keeping the font open and refusing writes: an install would then wait for nothing the
+      user can see.
+- **Licence texts per package.** licenses.toml's `package` may be a list. Tremor goes with
+  video and codecs, libopus with video, and phoneME with j2me.
+
+**Erase drives and the apps area (2026-12-18, owner: it must not erase installed packages):**
+- **SGOLD2 (EL71/E71, S75, S68).** Erase drives erases the blocks of the data MTD only
+  (`fw89_data.c` `reset`). The flash maps keep data and apps disjoint:
+  - EL71: data 0xA1800000–0xA3F40000;
+  - S75/S68: data 0xA1000000 onwards;
+  - apps on every board at 0xA0800000–0xA0F80000, plus 0xA1000000–0xA1800000 on the EL71.
+  - test/emu/erase_drives_test.py now flashes the default packages and requires the same
+    modules after each erase and restart (EL71: 17 modules kept).
+- **SGOLD (S66, S65).** Erase drives erases the FW89 disk's pool (`fw89_sgold_storage.c`).
+  - On the layouts with an apps area, the pool never includes the apps runs.
+  - One case could reach them: a phone still on the old single disk
+    (0xA1000000–0xA1800000 inside it, before the apps area). It is recognised by
+    `old_tags`: sectors in that range starting with the disk's tag. An installed package's
+    bytes could start a sector with those 8 bytes.
+  - `old_tags` now counts them only when the apps area's own first sector carries the tag, which
+    the store's records never do. A phone with an apps area is then never taken for an old
+    disk, and Erase drives leaves its packages.
+  - Nothing remains where Erase drives can't hold. The S66's pooled verify (sgold_format)
+    checks that nothing outside the disk changed. The apps range was among its allowed ranges
+    before and stays so, as the flasher writes it.
+
 **Not moved yet, and why:**
-- **Java's VM (phoneME: libjvm 528 KiB, ROM image 782 KiB).** The VM's host (services/java)
-  calls platform code (Jazelle, CPU governor, cache, IMEI), powerd and audiod. None of these are
-  SDK functions. A Java package needs a first-party export list beyond the SDK, and the
-  interpreter's SDRAM placement must be carried as hot code. That is the next step.
-- **Mbed TLS (198 KiB)** goes with Java and the browser, so it follows Java.
-- **The codecs (Helix 177, AMR-WB 59, Tremor 43, PV AAC 32, Opus 21 KiB)** need audiod to call
-  them through a library table, as the video engine does for FFmpeg (`services/video/src/ff.c`).
-  The video engine itself depends on audiod and the CPU governor in the same way.
-- **The CJK font (336 KiB) and the extra languages.** They need a font slot that the UI fills
-  from a library package at start-up.
+- **Mbed TLS for the browser and the SDK's `fw89_tls_*` (257 KiB in the core).** The browser and
+  the debug HTTPS server use it through the SDK's TLS API (19 functions in `sdk/src/tls.c`).
+  Moving it needs a "tls" library behind a shim, like the video engine. It is left for the
+  store work (doc/store-plan.md), which needs TLS itself. Java already carries its own copy.
+- **Languages.** There are no extra ones to move: the UI has English and Russian (assets/strings),
+  both kept. CJK text in names, messages and files is the font's.
 - **Demos.** uidemo and hello are debug-only test fixtures that most emulator suites drive.
   Release images have neither.
 - **cellmon** is the telephony diagnostic and stays with telephony.
