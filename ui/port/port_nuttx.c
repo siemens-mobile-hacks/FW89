@@ -28,6 +28,9 @@
 #include <platform/watchdog.h>
 
 #include "lvgl.h"
+#ifdef FW89_CJK_PACKAGE
+#include "ui/cjk_font.h"
+#endif
 #include "ui/core.h"
 #include "ui/port.h"
 #include "ui/ui.h"
@@ -410,6 +413,9 @@ static void *ui_thread(void *arg) {
 	int wdt = watchdog_register("ui", WDT_TIMEOUT_MS);
 	for (;;) {
 		watchdog_beat(wdt);
+#ifdef FW89_CJK_PACKAGE
+		ui_cjk_busy(true);
+#endif
 #ifdef FW89_ERASE_DRIVES
 		if (!frozen && ui_format_pending()) {
 			ui_format_run(keys_fd, wdt, bus);
@@ -449,6 +455,9 @@ static void *ui_thread(void *arg) {
 			ui_core_trace();
 		}
 		ui_panel_frame_unhold();
+#ifdef FW89_CJK_PACKAGE
+		ui_cjk_busy(false);
+#endif
 		struct pollfd pfd = {.fd = keys_fd, .events = POLLIN};
 		int wait = next < MAX_WAIT_MS ? (int)next : MAX_WAIT_MS;
 		poll(&pfd, keys_fd >= 0 ? 1 : 0, wait);

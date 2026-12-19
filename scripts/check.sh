@@ -249,6 +249,8 @@ emu_tests() {
 	# the hot window, uninstall from the terminal, Files and Settings → Apps, a power cut while
 	# installing, and the relink after a new core.
 	emu_test packages 'el71 s75' '^(ok|FAIL|PASS)' test/emu/packages_test.py --no-build
+	# D127: the CJK font as the cjkfont package: boxes while the store writes or without it.
+	emu_test cjk-font 'el71 s75' '^(ok|FAIL|PASS)' test/emu/cjk_font_test.py --no-build
 	# D111: FFmpeg as a library package: installed, the video service resolves it, and ffbench's
 	# three variants (built in, apps flash, SDRAM hot code) decode the same frames.
 	emu_test ffmpeg-package 'el71' '^(ok|FAIL|PASS)' test/emu/ffmpeg_package_test.py --no-build

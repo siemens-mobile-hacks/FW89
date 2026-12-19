@@ -21,6 +21,9 @@
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
+#ifdef FW89_CJK_PACKAGE
+#include "ui/cjk_font.h"
+#endif
 #include "ui/core.h"
 #include "fw89_build.h"
 #include "module.h"
@@ -1909,6 +1912,9 @@ void ui_appmgr_init(void) {
 	/* The apps area. After a new image the installed modules are relinked before any of them
 	   runs, as a job whose progress shows over the home screen (D127). */
 	int stale = fw89_store_start();
+#ifdef FW89_CJK_PACKAGE
+	ui_cjk_start();
+#endif
 	home_s = sys_screen(&home_def, home_body);
 	menu_s = sys_screen(&menu_def, NULL);
 	sw_s = sys_screen(&sw_def, sw_body);

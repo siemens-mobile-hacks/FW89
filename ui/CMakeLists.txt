@@ -12,6 +12,8 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen")
 # RAM-boot payloads leave the CJK scripts out of the fonts (D66's owner amendment).
 if(FW89_RAMBOOT)
 	fw89_ui_generate("${gen}" ${FW89_BOARD} RAMBOOT)
+elseif(FW89_CJK_PACKAGE)
+	fw89_ui_generate("${gen}" ${FW89_BOARD} CJK_PACKAGE)
 else()
 	fw89_ui_generate("${gen}" ${FW89_BOARD})
 endif()
@@ -23,6 +25,7 @@ target_compile_definitions(fw89_ui_assets PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 target_include_directories(fw89_ui_assets PUBLIC "${gen}")
 target_link_libraries(fw89_ui_assets PUBLIC fw89_lvgl)
 target_compile_options(fw89_ui_assets PRIVATE -w)
+target_include_directories(fw89_ui_assets PRIVATE include)
 
 if(FW89_SGOLD_SHELL)
 	add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_sgold.c appmgr/sgold_apps.c "${gen}/ui_tokens.h")
@@ -53,4 +56,42 @@ target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
 add_dependencies(fw89_ui fw89_build_info_${FW89_BOARD})
 if(FW89_ERASE_DRIVES)
 	target_sources(fw89_ui PRIVATE port/sgold_format.c port/erase_eta.c)
+endif()
+
+# The CJK fallbacks' glyphs as the cjkfont package (FW89_CJK_PACKAGE, D127): a library of the
+# generated fonts, which the UI keeps open through the store (theme/cjk_font.c).
+if(FW89_CJK_PACKAGE)
+	target_sources(fw89_ui PRIVATE theme/cjk_font.c)
+	target_compile_definitions(fw89_ui PRIVATE FW89_CJK_PACKAGE)
+	set(dir "${FW89_OUT}/packages")
+	set(elf "${dir}/cjkfont.elf")
+	set(pkg "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/fw89pkg.py")
+	add_library(fw89_cjkfont STATIC ${FW89_UI_CJK_FONTS})
+	target_compile_definitions(fw89_cjkfont PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
+	target_include_directories(fw89_cjkfont PRIVATE "${gen}")
+	target_link_libraries(fw89_cjkfont PRIVATE fw89_lvgl)
+	target_compile_options(fw89_cjkfont PRIVATE -w -marm)
+	set(names)
+	set(exports)
+	foreach(f IN LISTS FW89_UI_CJK_FONTS)
+		get_filename_component(n "${f}" NAME_WE)
+		list(APPEND names ${n})
+		string(APPEND exports "FW89_EXPORT(${n});\n")
+	endforeach()
+	file(GENERATE OUTPUT "${dir}/obj/cjkfont/package.c" CONTENT
+		"/* The cjkfont package's fonts (ui/CMakeLists.txt). */\n#include <fw89/package.h>\n\nFW89_LIBRARY(\"cjkfont\", \"1.0\");\n\n${exports}")
+	add_custom_command(OUTPUT "${elf}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/cjkfont"
+		COMMAND ${pkg} cc --sdk "${FW89_OUT}/sdk" -Wall -Werror -c "${dir}/obj/cjkfont/package.c"
+			-o "${dir}/obj/cjkfont/package.o"
+		COMMAND ${pkg} elf --sdk "${FW89_OUT}/sdk" --firmware -o "${elf}" "${dir}/obj/cjkfont/package.o"
+			"$<TARGET_FILE:fw89_cjkfont>"
+		DEPENDS fw89_cjkfont "${dir}/obj/cjkfont/package.c" "${FW89_OUT}/sdk/include.stamp"
+			"${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
+			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
+		COMMENT "Package cjkfont: ${names}" VERBATIM)
+	fw89_package_finish(cjkfont "${elf}" 1.0 final)
+	add_custom_target(fw89_package_cjkfont DEPENDS "${final}")
+	add_dependencies(fw89_package_cjkfont fw89_sdk_dir)
+	add_dependencies(fw89_packages fw89_package_cjkfont)
 endif()

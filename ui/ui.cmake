@@ -81,6 +81,12 @@ function(fw89_ui_generate dir board)
 	if("RAMBOOT" IN_LIST ARGN)
 		set(ram_boot --ram-boot)
 	endif()
+	# CJK_PACKAGE (D127): the CJK fallbacks' glyphs go into the cjkfont package; the image gets
+	# ui_font_cjk_<n>_base.c (the arrows) and tools/fonts/cjk_proxy.py's fonts of the same names.
+	set(cjk_base)
+	if("CJK_PACKAGE" IN_LIST ARGN)
+		set(cjk_base --cjk-base)
+	endif()
 	# The 132x176 phones and their shared image (boards/images.toml, D84) are compact.
 	if(board MATCHES "^(s66|s75|s68|sgold-132x176|sgold2-132x176)$")
 		set(density compact)
@@ -108,9 +114,13 @@ function(fw89_ui_generate dir board)
 		list(TRANSFORM font_files PREPEND "${dir}/")
 		file(GLOB bdfs CONFIGURE_DEPENDS "${root}/assets/fonts/pixel/*.bdf")
 		file(GLOB grids CONFIGURE_DEPENDS "${root}/assets/icons/pixel/*.txt")
-		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h"
+		fw89_ui_cjk_outputs(cjk_extra)
+		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h" ${cjk_extra}
 			COMMAND "${py}" "${root}/tools/fonts/build_pixel_fonts.py" --out "${dir}" ${ram_boot}
+				${cjk_base}
+			${cjk_proxy}
 			DEPENDS ${bdfs} "${root}/tools/fonts/build_pixel_fonts.py" "${root}/tools/fonts/bdf.py"
+				"${root}/tools/fonts/cjk_proxy.py"
 				"${root}/tools/fonts/lvgl_bitmap_font.py" "${root}/tools/fonts/fontcfg.py"
 				"${root}/tools/fonts/fonts.toml" "${root}/tools/fonts/pixel.toml"
 				"${root}/doc/ui/tokens.json"
@@ -132,10 +142,13 @@ function(fw89_ui_generate dir board)
 		execute_process(COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density} --list
 			OUTPUT_VARIABLE font_files OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 		list(TRANSFORM font_files PREPEND "${dir}/")
-		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h"
+		fw89_ui_cjk_outputs(cjk_extra)
+		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h" ${cjk_extra}
 			COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density}
-				--icons "${dir}/icons.ttf" --out "${dir}" ${ram_boot}
+				--icons "${dir}/icons.ttf" --out "${dir}" ${ram_boot} ${cjk_base}
+			${cjk_proxy}
 			DEPENDS "${dir}/icons.ttf" ${ttfs} "${root}/tools/fonts/build_fonts.py"
+				"${root}/tools/fonts/cjk_proxy.py"
 				"${root}/tools/fonts/fontcfg.py" "${root}/tools/fonts/fonts.toml"
 				"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"
 			COMMENT "UI fonts (${density})" VERBATIM)
@@ -153,8 +166,35 @@ function(fw89_ui_generate dir board)
 		COMMAND "${py}" "${root}/tools/buildinfo.py" --out "${dir}/fw89_build.h"
 		BYPRODUCTS "${dir}/fw89_build.h"
 		COMMENT "Build info (${board})" VERBATIM)
+	if(cjk_base)
+		# The image's fonts without the package's (FW89_UI_CJK_FONTS).
+		set(cjk_full ${font_files})
+		list(FILTER cjk_full INCLUDE REGEX "/ui_font_cjk_[0-9]+\\.c$")
+		list(REMOVE_ITEM font_files ${cjk_full})
+		list(APPEND font_files ${cjk_extra})
+		set(FW89_UI_CJK_FONTS ${cjk_full} PARENT_SCOPE)
+	endif()
 	set(FW89_UI_ASSETS ${font_files} "${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)
 endfunction()
+
+# Inside fw89_ui_generate: the base fonts and the proxy file CJK_PACKAGE adds (none without it),
+# and in cjk_proxy the command that writes the proxy.
+macro(fw89_ui_cjk_outputs out)
+	set(${out})
+	set(cjk_proxy)
+	if(cjk_base)
+		set(_cjk ${font_files})
+		list(FILTER _cjk INCLUDE REGEX "ui_font_cjk_[0-9]+\\.c$")
+		set(_names)
+		foreach(_f IN LISTS _cjk)
+			get_filename_component(_n "${_f}" NAME_WE)
+			list(APPEND _names ${_n})
+			list(APPEND ${out} "${dir}/${_n}_base.c")
+		endforeach()
+		list(APPEND ${out} "${dir}/ui_font_cjk_proxy.c")
+		set(cjk_proxy COMMAND "${py}" "${root}/tools/fonts/cjk_proxy.py" --out "${dir}" ${_names})
+	endif()
+endmacro()
 
 function(fw89_ui_lvgl target)
 	file(GLOB_RECURSE srcs CONFIGURE_DEPENDS "${FW89_UI_ROOT}/third_party/lvgl/src/*.c")
