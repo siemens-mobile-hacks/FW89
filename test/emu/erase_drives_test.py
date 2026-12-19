@@ -11,7 +11,10 @@ offset, keeping the stock FFS. Boots it with the serial console and checks:
            time left on the way, the screen stays lit (no "powerd: screen dim|off" while held) and
            the "storage: erase timing" line follows;
   single:  after a system reset /data is one FW89 volume ("data: /data sieffs");
-  again:   Erase drives on that volume works too, and /data is one volume after a reset.
+  again:   Erase drives on that volume works too, and /data is one volume after a reset;
+  packages: the image's default packages, preinstalled in the apps area, are all still there
+           after each erase and restart (D127, owner 2026-12-18: Erase drives keeps installed
+           packages): the store mounts with the same modules and free space.
 The instance is always stopped.
 
   test/emu/erase_drives_test.py --board el71|s75|s68 [--name N] [--no-build]
@@ -40,6 +43,7 @@ DELAY_MS = 120
 PROGRESS = rb'ui: storage progress (\w+) (\d+)/(\d+) left=(-?\d+)'
 TIMING = (rb'storage: erase timing blocks=(\d+) erased=(\d+) kib=\d+ erase_ms=\d+ avg_ms=\d+ '
           rb'min_ms=\d+ max_ms=\d+ format_ms=\d+ check_ms=\d+ delay_ms=\d+ result=(-?\d+)')
+STORE = rb'store: (\d+) modules, (\d+) of (\d+) KiB free'
 CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed|data: erase FAIL')
 
 
@@ -157,6 +161,10 @@ def erase(phone, label, keys):
     emu_ok('mon', phone.name, 'system_reset')
     booted(phone, at, label)
     need(phone, SINGLE, at, f'{label}: /data is not one FW89 volume after the restart', 5)
+    store = need(phone, STORE, at, f'{label}: no store mount line after the restart', 60)
+    if store.groups() != phone.store:
+        raise Failed(f'{label}: the apps area changed: {phone.store} before, {store.groups()} after')
+    print(f'{label}: packages: the store still has {int(store[1])} modules', flush=True)
     if re.search(STOCK, phone.log()[at:]):
         raise Failed(f'{label}: the stock FFS still mounts')
     print(f'{label}: erased, /data one FW89 volume after a restart', flush=True)
@@ -176,6 +184,14 @@ def install(board, base, out):
     if not stock.embedded(img, board, m):
         flash[stock.STOCK:stock.STOCK + stock.SLOT] = stock.stock_area(flash, m)
     flash[stock.ENTRY:stock.ENTRY + len(data)] = data
+    # The apps area with the default packages, as the flasher writes it.
+    import fw89
+    packages = fw89.default_packages(board, True)
+    files = fw89.write_apps_image(m, folder / f'fw89-{board}.img', str(out / 'apps{n}.bin'),
+                                  bytes(flash), packages)
+    for start, apps, _ in files:
+        at = start - m['flash']['base']
+        flash[at:at + len(apps)] = apps
     path = out / 'flash.bin'
     path.write_bytes(flash)
     return path
@@ -203,6 +219,10 @@ def main():
         try:
             booted(phone, 0, 'boot')
             need(phone, STOCK, 0, 'stock: the phone\'s FFS did not mount', 5)
+            phone.store = need(phone, STORE, 0, 'packages: no store mount line', 60).groups()
+            if int(phone.store[0]) == 0:
+                raise Failed('packages: the default packages are not installed')
+            print(f'packages: {int(phone.store[0])} modules installed', flush=True)
             print('stock: /data /cache /config are the phone\'s FFS', flush=True)
             cancel(phone)
             erase(phone, 'erase', ['center'])

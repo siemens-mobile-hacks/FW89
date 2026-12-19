@@ -348,9 +348,16 @@ static bool disk_tag(uint32_t addr) {
 	return !memcmp((const void *)addr, "FW89\0\0\0", 8);
 }
 
-/* The old disk's sectors outside the new one that still carry its tag. */
+/* The old disk's sectors outside the new one that still carry its tag, while the old disk still
+ * holds the apps area's start (fw89_apps_area.c: no apps area then). With an apps area the tag
+ * could only be a package's bytes, and Erase drives keeps installed packages (D127). */
 static unsigned old_tags(const struct fw89_sgold_map *map) {
 	unsigned n = 0;
+	bool apps_taken = false;
+	for (unsigned i = 0; i < map->apps_runs; i++)
+		apps_taken |= map->apps[i].start && disk_tag(map->apps[i].start);
+	if (!apps_taken)
+		return 0;
 	for (unsigned r = 0; !strcmp(map->name, "a") && r < sizeof(old_only) / sizeof(old_only[0]); r++)
 		for (uint32_t a = old_only[r][0]; a < old_only[r][1]; a += SECTOR)
 			n += disk_tag(a);
@@ -839,14 +846,16 @@ static void cache_apps(const struct fw89_sgold_map *map) {
 }
 #endif
 
-/* The map of a phone whose volumes FW89's disk replaced: the one its stock's table lists. */
+/* The map of a phone whose volumes FW89's disk replaced, or whose volumes are partly or wholly
+ * gone (detect() then says damaged or missing): the one its stock's table lists. */
 static const struct fw89_sgold_map *disk_map(void) {
-	for (unsigned i = 0; i < FW89_SGOLD_MAPS; i++) {
-		const struct fw89_sgold_map *m = &fw89_sgold_maps[i];
-		uint32_t last = m->disk[m->disk_runs - 1].start;
-		if (in_flash(last, SECTOR) && disk_tag(last) && table_lists(m, false))
-			return m;
-	}
+	for (int tagged = 1; tagged >= 0; tagged--)
+		for (unsigned i = 0; i < FW89_SGOLD_MAPS; i++) {
+			const struct fw89_sgold_map *m = &fw89_sgold_maps[i];
+			uint32_t last = m->disk[m->disk_runs - 1].start;
+			if ((!tagged || (in_flash(last, SECTOR) && disk_tag(last))) && table_lists(m, false))
+				return m;
+		}
 	return NULL;
 }
 #endif
@@ -854,6 +863,7 @@ static const struct fw89_sgold_map *disk_map(void) {
 static int stock_mount(void) {
 	const struct fw89_sgold_map *map = find_map();
 #ifdef STOCK_WRITE
+	bool by_table = !map;
 	if (!map)
 		map = disk_map();
 #endif
@@ -883,6 +893,10 @@ static int stock_mount(void) {
 #endif
 	if (read_only)
 		allow_writes(map, false);
+	if (read_only && by_table) {
+		syslog(LOG_ERR, "sgold: stock volumes missing on a flash FW89 can't write, no mounts\n");
+		return -ENODEV;
+	}
 	int ret = register_volume(&pool);
 	if (ret < 0)
 		return ret;

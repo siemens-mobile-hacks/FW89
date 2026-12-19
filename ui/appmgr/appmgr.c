@@ -295,46 +295,15 @@ static void unload_closed(void) {
 
 /* --- Packaged apps (D127) ------------------------------------------------------------------- */
 
-/* The default packages' copies on the card (the kits' card/fw89/packages), for an apps area that
-   doesn't have them: after Erase drives, or flashed without them. */
-#define CARD_PACKAGES "/card/fw89/packages/"
+static uint32_t g_load_ms; /* the last load_package's time, for the start-time benchmark */
 
-static char install_then[16]; /* the stub to open once its install from the card ends */
-static uint32_t g_load_ms;    /* the last load_package's time, for the start-time benchmark */
-static bool g_benching;       /* the benchmark runs: a missing package is not installed now */
-
-static void card_installed(fw89_screen *s, int ret, const char *why) {
-	(void)s;
-	char id[sizeof(install_then)];
-	strlcpy(id, install_then, sizeof(id));
-	install_then[0] = 0;
-	if (ret < 0) {
-		ui_toast_show(why, FW89_ICON_WARNING | FW89_ICON_FILL);
-		return;
-	}
-	struct fw89_app *a = app_by_id(id);
-	if (a)
-		user_open(a);
-}
-
-/* Not installed: installs the card's copy (with the progress dialog), or says it is missing. */
+/* Not installed (D127, owner 2026-12-18: no package copies on the card): says so. The internet
+   store will offer it (doc/store-plan.md); a file the user opens in Files, or `install FILE` in
+   the terminal, installs one meanwhile. */
 static int package_missing(struct fw89_app *a) {
-	char path[64];
-	struct stat st;
-	/* A package with licence texts is a .pkg89 (D127). */
-	snprintf(path, sizeof(path), CARD_PACKAGES "%s.elf", a->def->id);
-	if (stat(path, &st) < 0)
-		snprintf(path, sizeof(path), CARD_PACKAGES "%s.pkg89", a->def->id);
-	if (stat(path, &st) < 0 || install_then[0] || g_benching) {
-		ui_toast_show(ui_tr(install_then[0] ? "store.busy" : "ui.not_installed"), FW89_ICON_INFO);
-		return -ENOENT;
-	}
-	fw89_screen *s = fg && fg->top ? fg->top : built ? built : home_s;
-	strlcpy(install_then, a->def->id, sizeof(install_then));
-	int err = fw89_store_run(s, FW89_STORE_JOB_INSTALL, path, card_installed);
-	if (err < 0)
-		install_then[0] = 0;
-	return -EINPROGRESS;
+	(void)a;
+	ui_toast_show(ui_tr("ui.not_installed"), FW89_ICON_INFO);
+	return -ENOENT;
 }
 
 /* Puts the package /app/bin/<id> in the place of A's stub until it closes (unload_closed). */
@@ -1737,7 +1706,7 @@ int ui_start_bench(unsigned rounds) {
 	mkdir(FW89_CARD_VAR, 0755);
 	mkdir(FW89_CARD_LOGS, 0755);
 	bench.log = fopen(BENCH_LOG, "a");
-	bench.on = g_benching = true;
+	bench.on = true;
 	bench_say("start, %u rounds (round 1 cold: the first start since boot), uptime %lu s",
 	        bench.rounds, (unsigned long)(ui_ms() / 1000));
 	return 0;
@@ -1766,7 +1735,7 @@ static void bench_end(void) {
 	if (bench.log)
 		fclose(bench.log);
 	bench.log = NULL;
-	bench.on = g_benching = false;
+	bench.on = false;
 }
 
 static void bench_tick(void) {
