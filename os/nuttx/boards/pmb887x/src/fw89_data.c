@@ -57,6 +57,12 @@ struct data_mtd {
 };
 
 static struct data_mtd g_data_mtd;
+/* Odd while a thread holds the lock: every program and erase of the data region and the EXIT
+ * erase (fw89_data_hold()) happen under it. A read copies without the lock when the count is
+ * even before its copy and the same after: nothing could then have taken a partition out of
+ * read-array mode under it. The crash writer masks interrupts for each operation and leaves
+ * every partition in read-array mode, so a copy it interrupts reads array data on resuming. */
+static volatile uint32_t g_seq;
 #ifndef CONFIG_FW89_RAMBOOT
 static enum flashmap_layout g_layout;
 #endif
@@ -98,11 +104,38 @@ static bool writable(uint32_t off, size_t len) {
 	return !g_readonly;
 }
 
+static void take(struct data_mtd *d) {
+	nxmutex_lock(&d->lock);
+	g_seq++;
+}
+
+static void give(struct data_mtd *d) {
+	g_seq++;
+	nxmutex_unlock(&d->lock);
+}
+
 void fw89_data_hold(bool on) {
 	if (on)
-		nxmutex_lock(&g_data_mtd.lock);
+		take(&g_data_mtd);
 	else
-		nxmutex_unlock(&g_data_mtd.lock);
+		give(&g_data_mtd);
+}
+
+static int copy(struct data_mtd *d, uint32_t off, uint8_t *buf, size_t len) {
+	uint32_t seq = g_seq;
+
+	if (!(seq & 1) && !hal_cfi_busy()) {
+		/* The copy stays between the two reads of g_seq (one core, in order). */
+		__asm__ volatile("" ::: "memory");
+		int err = flashmap_read(off, buf, len);
+		__asm__ volatile("" ::: "memory");
+		if (g_seq == seq)
+			return err;
+	}
+	take(d);
+	int err = flashmap_read(off, buf, len);
+	give(d);
+	return err;
 }
 
 static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
@@ -114,10 +147,10 @@ static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
 		return -EINVAL;
 	if (!writable(startblock * map->block, nblocks * map->block))
 		return -EROFS;
-	nxmutex_lock(&d->lock);
+	take(d);
 	for (size_t i = 0; i < nblocks && !err; i++)
 		err = flashmap_erase((uint32_t)(startblock + i) * map->block);
-	nxmutex_unlock(&d->lock);
+	give(d);
 	if (err)
 		syslog(LOG_ERR, "data: erase of block %ld: %s\n", (long)startblock, hal_cfi_strerror(err));
 	return err ? to_errno(err) : (int)nblocks;
@@ -126,9 +159,7 @@ static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
 static ssize_t data_bread(struct mtd_dev_s *dev, off_t startblock, size_t nblocks, uint8_t *buf) {
 	struct data_mtd *d = (struct data_mtd *)dev;
 
-	nxmutex_lock(&d->lock);
-	int err = flashmap_read((uint32_t)startblock * DATA_PROG, buf, nblocks * DATA_PROG);
-	nxmutex_unlock(&d->lock);
+	int err = copy(d, (uint32_t)startblock * DATA_PROG, buf, nblocks * DATA_PROG);
 	return err ? to_errno(err) : (ssize_t)nblocks;
 }
 
@@ -145,7 +176,7 @@ static ssize_t data_bwrite(
 		return -EINVAL;
 	if (!writable(off, len))
 		return -EROFS;
-	nxmutex_lock(&d->lock);
+	take(d);
 	while (len && !err) {
 		uint32_t room = map->block - off % map->block;
 		uint32_t n = len < room ? (uint32_t)len : room;
@@ -154,7 +185,7 @@ static ssize_t data_bwrite(
 		buf += n;
 		len -= n;
 	}
-	nxmutex_unlock(&d->lock);
+	give(d);
 	if (err) {
 		uint8_t phase;
 		uint16_t sr;
@@ -169,9 +200,7 @@ static ssize_t data_bwrite(
 static ssize_t data_read(struct mtd_dev_s *dev, off_t offset, size_t nbytes, uint8_t *buf) {
 	struct data_mtd *d = (struct data_mtd *)dev;
 
-	nxmutex_lock(&d->lock);
-	int err = flashmap_read((uint32_t)offset, buf, nbytes);
-	nxmutex_unlock(&d->lock);
+	int err = copy(d, (uint32_t)offset, buf, nbytes);
 	return err ? to_errno(err) : (ssize_t)nbytes;
 }
 

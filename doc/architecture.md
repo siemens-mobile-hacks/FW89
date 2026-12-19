@@ -262,6 +262,14 @@ and reads under the lock otherwise. A writable mount verifies every read and che
 tree, about 200k reads for the S66's /data, and on ARMv5 a NuttX mutex is software atomics
 through veneers: the lock cost 0.7 s of the 2.3 s mount in the emulator.
 
+**SGOLD2 /data reads:** `fw89_data.c` does the same with its MTD lock. Every program and erase
+of the data region, and the EXIT erase (`fw89_data_hold()`), runs under the lock, and `g_seq` is
+odd meanwhile. A read copies without the lock when `g_seq` is even, no NOR operation is in
+progress (`hal_cfi_busy()`) and `g_seq` is unchanged after the copy. The crash writer masks
+interrupts for each operation and leaves every partition in read-array mode, so it needs no
+count. Emulator, memory timing on: /data mounts in 143 instead of 173 ms on the EL71, 366
+instead of 452 on the S75 and 331 instead of 401 on the S68.
+
 **S66 code space:** the image runs in place from A0840000 to A0E00000, before the first data
 bank, and had 112 bytes left at 5f45e4c0. On SGOLD images sieffs's mount and object layers
 (`sieffs_api.c`, `sieffs_object.c`) build as Thumb (board `Make.defs`), 9 KiB smaller with no
