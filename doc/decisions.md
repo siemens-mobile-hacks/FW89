@@ -3305,8 +3305,8 @@ MP3 speed or fidelity. See [THIRD_PARTY.md](../THIRD_PARTY.md) for Helix terms.
 
 *2026-12-17, after the EL71 overvoltage event; accepted and implemented the same day (owner),
 emulator-tested on the EL71, S75 and S68. Supersedes D99. Not yet bench-checked on hardware.*
-*Amended 2026-12-18 by D121's amendment: the level shown rises while charging; the gauge is as
-below.*
+*D121 adds the in-pulse L with the radio on, the in-pulse limit and a rising level shown while
+charging (the gauge stays as below); D126 adds the start's readings and the supply's settle time.*
 
 The stock's L and H are the lowest and highest battery samples of a 700 ms AMC cycle, and when
 it samples depends on its mode: once per paging block when camped, every frame while layer 1
@@ -3862,8 +3862,8 @@ log at all):
   region at run time (D124) and the crash log is written only by the stock or at a crash. A
   partition another writer shares (/data, a stock volume) is left out. The S75's apps area is
   all writable with a release image; the S68's (8 MiB partitions like the EL71) while the image
-  fits partition 0; on the EL71/E71 the image's tail is in partition 1 with `apps_low`, so only
-  A1000000–A17FFFFF is writable on the phone.
+  fits partition 0; on the EL71/E71 both spans are writable once the image fits the fw region,
+  as it has since D131.
 - **The kit** writes the core image (never reaching the apps area) and the apps area as one
   erased file per contiguous run, `..._Apps<n>_From_<addr>.bin`, as `fw89.py flash --apps-out`
   makes them: no file covers the stock region, the crash log or any other region, so the crash
@@ -4473,10 +4473,8 @@ which ran at 115200 only. Stock facts: [hw/usart-speed.md](hw/usart-speed.md); F
 [obex.md](obex.md#speed).
 
 **Decision:**
-- **`AT+IPR` as on the stock**, with the stock's family list: NewSGold up to 921600, SGOLD up to
-  460800, without any speed whose divider error at FW89's clock is over 1 % (none is: at most
-  0.10 %, at 921600). *Amended by D129:* one list for both families, with faster speeds. The
-  answer goes out at the old speed, and the port switches once it has
+- **`AT+IPR` as on the stock**, with the speed list of D129 (the same on both families), without
+  any speed whose divider error at FW89's clock is over 1 %. The answer goes out at the old speed, and the port switches once it has
   drained (40 ms). `AT+IPR?` reports the speed, 0 for the start speed. `ATZ` and `AT&F` keep it.
 - **The BFB speed frame** (BFB mode exists only on FW89: on the stock `AT^SBFB=1` is BFC) is
   accepted for the same speeds. node-sie-serial's codes 230000 and 460000 ask for 230400 and
@@ -4566,19 +4564,18 @@ answer can be read back from the chip either.
 `hal/src/rf/rf_bright.c`; SieGSM's port gains `l1hw_rf_chip()`, `l1hw_rf_end()`,
 `l1hw_rf_transmit_end()` and the init telegram's `gap`, its init limit grows to 19.
 
-*Amended the same day (owner): "implement everything on the E71 … the AFC sub-range, as the stock
-does it."* The sub-range now follows the stock's output 2 (facts 25–28): the AFC correction takes
-the (sub-range − calibrated) × step offset, and the camp's watch moves the sub-range one step
-when the AFCVAL's mean settles outside EELITE 307's window. **Where it differs, and why:** the
-stock writes the move back to EEFULL 5436 and takes it at the phone's next start; FW89 never
-writes EEFULL (AGENTS.md's kept regions), so the move lives in RAM, is taken by the next radio
-start (R7 and the offset together, `l1hw_rf_subrange_set()`) and is lost at power-off. Every
-radio start logs the chip and why (`telephony: rf …`), and the sub-range has its own lines
-(`telephony: l1 subrange …`).
+**The AFC sub-range** (*owner, the same day: "implement everything on the E71 … the AFC
+sub-range, as the stock does it."*) follows the stock's output 2 (facts 25–28): the AFC
+correction takes the (sub-range − calibrated) × step offset, and the camp's watch moves the
+sub-range one step when the AFCVAL's mean settles outside EELITE 307's window. The next radio
+start takes a move (R7 and the offset together, `l1hw_rf_subrange_set()`). Every radio start
+logs the chip and why (`telephony: rf …`), and the sub-range has its own lines (`telephony: l1
+subrange …`).
 
-*Amended 2026-12-18 (owner, "Yes implement writing into EEFULL"): an exception to "EEFULL is
-never written".* A move is saved into **EEFULL block 5436 at +0x12** as the stock saves it, so the
-phone's next start takes it too (and the next radio start, as before). Only that field of that
+**Saving the move: an exception to "EEFULL is never written"** (*owner, 2026-12-18, "Yes
+implement writing into EEFULL"*). A move is saved into **EEFULL block 5436 at +0x12** as the
+stock saves it, so the phone's next start takes it too. (*History:* at first the move lived in
+RAM only and was lost at power-off.) Only that field of that
 block: the HAL refuses every other byte of BCORE, EELITE and EEFULL whatever the caller asks.
 - The stock's way (doc/hw/eefull-write.md): a new copy of the whole block below the partition's
   last record, programmed in the stock's order (allocated, fields, being written, data, valid,
@@ -4619,13 +4616,11 @@ a package file opened in Files or given to `install` in the terminal. The kit's 
 go into the apps area with the image. The EL71/E71 keep option (a), apps at
 0xA1000000–0xA1800000.
 
-**Amended 2026-12-18 (owner):**
-- **No packages on the card.** Kits no longer put copies in /card/fw89/packages, and the phone
-  no longer installs from there. Opening a moved app that isn't installed says "Not installed";
+**Also decided (owner, 2026-12-18):**
+- **No packages on the card.** Kits put no copies in /card/fw89/packages, and the phone doesn't
+  install from there. Opening a moved app that isn't installed says "Not installed";
   the store app (doc/store-plan.md) is to offer it later.
 - **Erase drives keeps installed packages** on every board (below).
-- **Helix stays in the core.** This revises "Helix moves" below: only Vorbis, Opus and AMR-WB
-  move.
 - **Relinking stays as it is** (a background job with the "Updating apps" dialog). No fixed
   export table.
 
@@ -4634,10 +4629,10 @@ go into the apps area with the image. The EL71/E71 keep option (a), apps at
   moves.
 - Mbed TLS moves with the browser. Nothing in the core needs it: GPRS and OBEX don't, and the
   debug-only test HTTPS server (services/init/src/httpd_tls.c) has stubs in release images. Java
-  also uses it (MessageDigest), so it stays in the image until Java moves (below).
+  carries its own copy (MessageDigest) since it moved (below).
 - The SSH server (dropbear with libcrypto) stays in the core, in release and debug images.
-- The core keeps MIDI, MP3 and AMR-NB for ringtones and alerts. Vorbis, AAC, Opus, AMR-WB and
-  Helix move.
+- The core keeps MIDI, MP3, AMR-NB, AAC and Helix for ringtones and alerts (Helix by the
+  owner's amendment the same day). Vorbis, Opus and AMR-WB move.
 - The video engine moves into the player's package together with the FFmpeg calls.
 - License texts: the core's About keeps the core's notices, and packages carry their own.
 
@@ -4651,8 +4646,7 @@ go into the apps area with the image. The EL71/E71 keep option (a), apps at
   - Opening a stub loads `/app/bin/<id>` into its slot (`load_package`). When the app closes,
     the package is unloaded and the stub comes back.
   - Console commands (`fw89 pictures ...`) load the package first.
-  - A package that is not installed: a toast says "Not installed". (Until 2026-12-18 a copy in
-    the card's `fw89/packages/` was installed first; the owner dropped card copies.)
+  - A package that is not installed: a toast says "Not installed".
 - **Libraries a package carries.** `fw89_app(... PACKAGE_LIBS targets)` links libraries into the
   app's package, and the image goes without them.
   - Documents carries the archive readers (libarchive with zlib, bzip2 and zstd: 223 KiB). In
@@ -4746,10 +4740,10 @@ The packages (EL71 debug): codecs.pkg89 118 KiB, video.pkg89 188 KiB (the engine
 ELF), j2me.pkg89 656 KiB, cjkfont.elf 338 KiB, documents.pkg89 208 KiB, ffmpeg.pkg89 944 KiB.
 Free apps area with all 17 default modules: EL71/E71 10540 of 15872 KiB; S66 972 of 8064 KiB.
 
-**Free apps area with the default packages:**
-- EL71/E71: 13176 of 15872 KiB. Now that the image fits, flash map 3 applies in full:
-  0x800000–0xF80000 and 0x1000000–0x1800000 are both writable.
-- S66: 3444 of 8064 KiB; empty, 6144 KiB free (the piece from 0x1600000 shares its partition and is flasher only).
+Now that the EL71/E71 image fits, flash map 3 applies in full there: 0x800000–0xF80000 and
+0x1000000–0x1800000 are both writable. On the S66 the piece from 0x1600000 shares its partition
+and is flasher only (6144 KiB free with the area empty). The free area with the default
+packages since D133 is in D133's table.
 
 **Alternatives considered:**
 - Leaving the menu to list installed packages only, without stubs. Rejected: the grid's
