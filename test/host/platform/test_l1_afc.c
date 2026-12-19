@@ -239,8 +239,199 @@ out:
 	free(lite);
 }
 
+/*
+ * The Bright 6PLA's sub-range (gsm-l1-rf-bright6pla.md facts 25-27), on blocks built here: the
+ * step's two divisions, the blocks' checks, the offset, and the camp's watch (A0BA51AC): 510
+ * updates before a move, the mean's 1/50 steps from the plain AFCVAL, below the window up, above
+ * it down, the range's ends, the temperature's floor, camped only, one move per radio start.
+ */
+static uint8_t step307[L1_SUBRANGE_STEP_SIZE], range5436[L1_SUBRANGE_RANGE_SIZE];
+
+static void build_subrange(void) {
+	memset(step307, 0, sizeof(step307));
+	put16(step307, 1);
+	put16(step307 + 2, 900);
+	put16(step307 + 4, 2000);
+	put16(step307 + 6, 27000);
+	put16(step307 + 8, -20);
+	put16(step307 + 10, 60);
+	memset(range5436, 0, sizeof(range5436));
+	put16(range5436 + 0x0C, 10);
+	put16(range5436 + 0x0E, 40);
+	put16(range5436 + 0x10, 25);
+	put16(range5436 + 0x12, 27);
+}
+
+static enum l1_subrange_status parse_subrange(struct l1_subrange_cal *sc) {
+	struct l1_afc_src st = {step307, sizeof(step307), 1, true},
+	                  rg = {range5436, sizeof(range5436), 1, true}, c = {curve, sizeof(curve), 1, true};
+
+	return l1_subrange_parse(&st, &rg, &c, sc);
+}
+
+/* n updates with one AFCVAL; returns the sub-range after them (it starts at sub). */
+static uint16_t run(struct l1_subrange_track *t, const struct l1_subrange_cal *sc, uint16_t sub,
+        unsigned int n, uint16_t afcval, bool have_temp, int16_t dc) {
+	for (unsigned int i = 0; i < n; i++)
+		sub = l1_subrange_update(t, sc, sub, afcval, have_temp, dc);
+	return sub;
+}
+
+static void test_subrange(void) {
+	struct l1_subrange_cal sc;
+	struct l1_subrange_track t;
+
+	build();
+	build_subrange();
+	put32(curve + 0x0C, 26000000);
+	CHECK_INT(parse_subrange(&sc), L1_SUBRANGE_OK);
+	/* 26 000 000 / 100 000 = 260; 260 x 64 x 900 / 10 000 = 1497 (1497.6 truncated) */
+	CHECK_INT(sc.step, 1497);
+	CHECK_INT(sc.low, 10);
+	CHECK_INT(sc.high, 40);
+	CHECK_INT(sc.calibrated, 25);
+	CHECK_INT(sc.start, 27);
+	CHECK_INT(sc.window_low, 2000);
+	CHECK_INT(sc.window_high, 27000);
+	CHECK_INT(sc.temp_low_dc, -200);
+	CHECK_INT(l1_subrange_offset(&sc, 27), 2 * 1497);
+	CHECK_INT(l1_subrange_offset(&sc, 25), 0);
+	CHECK_INT(l1_subrange_offset(&sc, 10), -15 * 1497);
+	/* the offset moves the curve's input: two sub-ranges up is 2994 more, past point 2 (0 Hz) */
+	struct l1_afc_cal cal;
+	CHECK_INT(parse(&cal), L1_AFC_OK);
+	CHECK_INT(l1_afc_curve(&cal, 0 + l1_subrange_offset(&sc, 27)), ref_value(&cal, 2994));
+
+	/* the blocks' checks */
+	put16(step307 + 2, 0);
+	CHECK_INT(parse_subrange(&sc), L1_SUBRANGE_NO_STEP);
+	build_subrange();
+	put16(range5436 + 0x0E, 10); /* highest not above lowest */
+	CHECK_INT(parse_subrange(&sc), L1_SUBRANGE_NO_RANGE);
+	build_subrange();
+	put16(range5436 + 0x12, 41); /* start past the highest */
+	CHECK_INT(parse_subrange(&sc), L1_SUBRANGE_NO_RANGE);
+	build_subrange();
+	put16(range5436 + 0x10, 9); /* calibrated below the lowest */
+	CHECK_INT(parse_subrange(&sc), L1_SUBRANGE_NO_RANGE);
+	build_subrange();
+	struct l1_afc_src st = {step307, sizeof(step307), 1, true}, rg = {range5436, 19, 1, true},
+	                  c = {curve, sizeof(curve), 1, true}, none = {0};
+	CHECK_INT(l1_subrange_parse(&st, &rg, &c, &sc), L1_SUBRANGE_NO_RANGE);
+	rg.size = sizeof(range5436);
+	CHECK_INT(l1_subrange_parse(&st, &rg, &none, &sc), L1_SUBRANGE_NO_CURVE);
+	st.version = 2;
+	CHECK_INT(l1_subrange_parse(&st, &rg, &c, &sc), L1_SUBRANGE_NO_STEP);
+	CHECK_INT(parse_subrange(&sc), L1_SUBRANGE_OK);
+
+	/* below the window (1000 < 2000): up after exactly 510 updates, then never again */
+	l1_subrange_reset(&t);
+	l1_subrange_track_camp(&t, true, 1000);
+	CHECK_INT(t.mean, 1000);
+	CHECK_INT(run(&t, &sc, 27, 509, 1000, true, 220), 27);
+	CHECK_INT(t.age, 509);
+	/* settled from the plain value: the truncated 1/50 stops 49 short, one below the AFCVAL */
+	CHECK_INT(t.mean / 1024, 999);
+	CHECK_INT(run(&t, &sc, 27, 1, 1000, true, 220), 28);
+	CHECK(t.moved);
+	CHECK_INT(t.age, 0);
+	CHECK_INT(t.mean, 1000);
+	CHECK_INT(run(&t, &sc, 28, 2000, 1000, true, 220), 28);
+	/* the mean's first steps: from the plain value, 1/50 of the difference, truncated */
+	l1_subrange_reset(&t);
+	l1_subrange_track_camp(&t, true, 1000);
+	CHECK_INT(run(&t, &sc, 27, 1, 1000, true, 220), 27);
+	CHECK_INT(t.mean, 1000 + (1000 * 1024 - 1000) / 50);
+	/* above the window: down */
+	l1_subrange_reset(&t);
+	l1_subrange_track_camp(&t, true, 30000);
+	CHECK_INT(run(&t, &sc, 27, 510, 30000, true, 220), 26);
+	/* inside it: never */
+	l1_subrange_reset(&t);
+	l1_subrange_track_camp(&t, true, 15000);
+	CHECK_INT(run(&t, &sc, 27, 5000, 15000, true, 220), 27);
+	/* at the range's ends: no room, no move, and no move the other way either */
+	l1_subrange_reset(&t);
+	l1_subrange_track_camp(&t, true, 1000);
+	CHECK_INT(run(&t, &sc, 40, 600, 1000, true, 220), 40);
+	CHECK(!t.moved);
+	l1_subrange_reset(&t);
+	l1_subrange_track_camp(&t, true, 30000);
+	CHECK_INT(run(&t, &sc, 10, 600, 30000, true, 220), 10);
+	/* no temperature yet, or below EELITE 307's floor: no move; at the floor: a move */
+	l1_subrange_reset(&t);
+	l1_subrange_track_camp(&t, true, 1000);
+	CHECK_INT(run(&t, &sc, 27, 600, 1000, false, 220), 27);
+	CHECK_INT(run(&t, &sc, 27, 1, 1000, true, -201), 27);
+	CHECK_INT(run(&t, &sc, 27, 1, 1000, true, -200), 28);
+	/* not camped: the mean and the age run on, but nothing moves until a camp, which restarts
+	 * them from the AFCVAL then */
+	l1_subrange_reset(&t);
+	CHECK_INT(run(&t, &sc, 27, 600, 1000, true, 220), 27);
+	CHECK_INT(t.age, 510);
+	l1_subrange_track_camp(&t, true, 1000);
+	CHECK_INT(t.age, 0);
+	CHECK_INT(run(&t, &sc, 27, 509, 1000, true, 220), 27);
+	l1_subrange_track_camp(&t, true, 5000); /* still camped: no restart */
+	CHECK_INT(t.age, 509);
+	l1_subrange_track_camp(&t, false, 1000);
+	CHECK_INT(run(&t, &sc, 27, 100, 1000, true, 220), 27);
+	l1_subrange_track_camp(&t, true, 1000);
+	CHECK_INT(run(&t, &sc, 27, 510, 1000, true, 220), 28);
+	/* a stock-like 307 (window 1911-27305) and 5436 at its calibrated sub-range: the offset is 0
+	 * and an AFCVAL in the window moves nothing */
+	put16(step307 + 4, 1911);
+	put16(step307 + 6, 27305);
+	put16(range5436 + 0x0C, 0);
+	put16(range5436 + 0x0E, 63);
+	put16(range5436 + 0x12, 25);
+	CHECK_INT(parse_subrange(&sc), L1_SUBRANGE_OK);
+	CHECK_INT(l1_subrange_offset(&sc, sc.start), 0);
+	l1_subrange_reset(&t);
+	l1_subrange_track_camp(&t, true, 0x261C);
+	CHECK_INT(run(&t, &sc, 25, 5000, 0x261C, true, 220), 25);
+}
+
+#ifdef FULLFLASH_BRIGHT_VAR
+/* The E71's own EELITE 306/307 and EEFULL 5436 (read only): they parse, the step is positive,
+ * the start and calibrated sub-ranges lie in the range. */
+static void test_subrange_fullflash(void) {
+	const char *path = getenv(FULLFLASH_BRIGHT_VAR);
+
+	if (!path || !*path) {
+		printf("test_l1_afc: %s not set, the Bright's blocks skipped\n", FULLFLASH_BRIGHT_VAR);
+		return;
+	}
+	uint32_t full_size = 0, lite_size = 0, len;
+	uint8_t *full = read_region(path, "EEFULL", &full_size);
+	uint8_t *lite = read_region(path, "EELITE", &lite_size);
+	uint8_t r[L1_SUBRANGE_RANGE_SIZE], version;
+	struct eelite_block e306, e307;
+	struct l1_subrange_cal sc;
+
+	if (!full || !lite)
+		goto out;
+	CHECK_INT(eelite_find(lite, lite_size, L1_AFC_CURVE_ID, &e306), 0);
+	CHECK_INT(eelite_find(lite, lite_size, L1_SUBRANGE_STEP_ID, &e307), 0);
+	CHECK_INT(eefull_read(full, full_size, L1_SUBRANGE_RANGE_ID, r, sizeof(r), &len, &version), 0);
+	struct l1_afc_src c = {e306.data, e306.size, e306.version, true},
+	                  st = {e307.data, e307.size, e307.version, true}, rg = {r, len, version, true};
+	CHECK_INT(l1_subrange_parse(&st, &rg, &c, &sc), L1_SUBRANGE_OK);
+	CHECK(sc.step > 0);
+	CHECK(sc.window_low < sc.window_high);
+	CHECK(sc.start >= sc.low && sc.start <= sc.high);
+out:
+	free(full);
+	free(lite);
+}
+#endif
+
 int main(void) {
 	test_synthetic();
 	test_fullflash();
+	test_subrange();
+#ifdef FULLFLASH_BRIGHT_VAR
+	test_subrange_fullflash();
+#endif
 	return check_result("test_l1_afc");
 }

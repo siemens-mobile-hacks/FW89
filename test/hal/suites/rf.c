@@ -103,5 +103,54 @@ HALTEST_SUITE(rf) {
 	tap_ok(same, "RF init telegrams with the AM loop's pairs: ten, R6 4-7 carry them");
 	hal_rf_am_loop(NULL);
 #endif
+	tap_eq_u32("the HD155153NP's end telegram R4 = 0", 0x04u, hal_rf_end());
+
+	/* The Bright 6PLA (gsm-l1-rf-bright6pla.md facts 6-11): the stock E71's traced telegrams and
+	 * its table's rule, on any board. */
+	enum hal_rf_chip was = hal_rf_chip();
+
+	hal_rf_select(HAL_RF_BRIGHT6PLA, 31);
+	tap_eq_u32("Bright: GSM900 ARFCN 1 receive", 0x16488Eu, hal_rf_receive(HAL_RF_GSM900, 1, HAL_RF_MODE_RX));
+	tap_eq_u32("Bright: DCS1800 ARFCN 512 receive, monitor alike", 0x1A342Eu, hal_rf_receive(HAL_RF_DCS1800, 512, HAL_RF_MODE_MONITOR));
+	tap_eq_u32("Bright: DCS1800 ARFCN 512 transmit at the uplink", 0x1A1676u, hal_rf_transmit(HAL_RF_DCS1800, 512));
+	tap_eq_u32("Bright: E-GSM ARFCN 975 transmit", 0x162626u, hal_rf_transmit(HAL_RF_GSM900, 975));
+	tap_eq_u32("Bright: PCS1900 ARFCN 512 receive", 0x1E5B3Eu, hal_rf_receive(HAL_RF_PCS1900, 512, HAL_RF_MODE_RX));
+	tap_eq_u32("Bright: GSM850 ARFCN 128 receives with band code 1", 0x161F4Eu, hal_rf_receive(HAL_RF_GSM850, 128, HAL_RF_MODE_RX));
+	tap_eq_u32("Bright: GSM850 ARFCN 128 transmits with band code 0", 0x120326u, hal_rf_transmit(HAL_RF_GSM850, 128));
+	tap_eq_u32("Bright: an invalid channel has no telegram", 0, hal_rf_receive(HAL_RF_GSM900, 125, HAL_RF_MODE_RX));
+	tap_eq_u32("Bright: the start-up gain 0x23E0", 0x23E0u, hal_rf_gain(HAL_RF_GAIN_INITIAL));
+	tap_eq_u32("Bright: range 0, step 0", 0x2030u, hal_rf_gain(HAL_RF_GAIN(0, 0)));
+	tap_eq_u32("Bright: range 3 and step 63 clamp to 2 and 45", 0x2B40u, hal_rf_gain(HAL_RF_GAIN(3, 63)));
+	tap_eq_u32("Bright: the HD R2 0x2D is range 2, step 45", 0x2B40u, hal_rf_gain_r2(0x2D));
+	tap_eq_u32("Bright: transmit R3 0x302804", 0x302804u, hal_rf_transmit_aux());
+	tap_eq_u32("Bright: transmit R3 bytes", 3u, hal_rf_transmit_aux_bytes());
+	tap_eq_u32("Bright: end R4 = 0", 0x40u, hal_rf_end());
+	tap_eq_u32("Bright: the emulator cell's level at the start-up gain", 103u, (uint32_t)hal_rf_level_ref());
+	tap_eq_u32("Bright: transmit end R6 = 0", 0x60u, hal_rf_transmit_end());
+
+	n = hal_rf_init_telegrams(init);
+	same = n == 19 && init[0].telegram == 0x480000u && init[1].telegram == 0x77C000u &&
+	       init[3].telegram == 0x618000u && init[4].gap == 3 && init[7].telegram == 0x538200u &&
+	       init[12].telegram == 0x590000u && init[18].telegram == 0;
+	for (unsigned int i = 0; i < n; i++)
+		same = same && init[i].bytes == 3 && (i == 4 || init[i].gap == 0) &&
+		       init[i].again == (i < 2 ? 0 : init[i].telegram);
+	tap_ok(same, "Bright: nineteen init telegrams, the stock's defaults, a pause before the fifth, R0 for R4 and R7 later");
+	{
+		/* Made-up pairs, not a phone's: sub-register 3 the fourth, 4-6 the first three. */
+		static const uint16_t pairs[HAL_RF_AM_LOOP_PAIRS][2] = {{0x21, 1}, {0x02, 2}, {0x3F, 7}, {0x10, 4}};
+
+		hal_rf_am_loop(pairs);
+		hal_rf_select(HAL_RF_BRIGHT6PLA, 5);
+		n = hal_rf_init_telegrams(init);
+		same = init[1].telegram == (0x700000u | 5u << 14) &&
+		       init[7].telegram == (0x530000u | 0x10u << 10 | 4u << 7) &&
+		       init[8].telegram == (0x540028u | 0x21u << 10 | 1u << 7) &&
+		       init[9].telegram == (0x550000u | 0x02u << 10 | 2u << 7) &&
+		       init[10].telegram == (0x560000u | 0x3Fu << 10 | 7u << 7);
+		tap_ok(same, "Bright: R7 carries the sub-range, R5 3-6 the AM loop's pairs");
+		hal_rf_am_loop(NULL);
+	}
+	hal_rf_select(was, 0);
 	(void)memset;
 }

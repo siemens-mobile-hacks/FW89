@@ -42,5 +42,14 @@ int main(void) {
 	}
 	for (failure = 1; failure <= 2; failure++)
 		assert(hal_rf_board_init() == -EIO && !enabled);
+	failure = 0;
+	/* The E71 stock's Bright driver leaves PM_RF2_EN high (gsm-l1-rf-bright6pla.md fact 13). */
+	hal_rf_select(HAL_RF_BRIGHT6PLA, 31);
+	assert(hal_rf_board_init() == 0 && enabled);
+	hal_rf_board_stop();
+	assert(enabled);
+	hal_rf_select(HAL_RF_HD155153NP, 0);
+	hal_rf_board_stop();
+	assert(!enabled);
 	return 0;
 }

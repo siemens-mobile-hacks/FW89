@@ -5,9 +5,11 @@ debug image each boot on the emulator's built-in cell with the TPU and RF traced
 uplink burst (the access burst at MS_TXPWR_MAX_CCH, PCL 5 on the built-in cell). Compared, each
 taken from the two traces at run time (no committed values: they are the phone's calibration):
   - the RF init telegrams up to R7, the R6 sub-registers 4-7 with the AM loop's calibration
-    (doc/hw/gsm-l1-rf.md fact 25);
-  - the burst's telegrams: the transmit R1, R3 (the PA telegram) and the R4 after it, and their
-    times from the R1 (the strobes, within 2 us);
+    (doc/hw/gsm-l1-rf.md fact 25); on the E71's Bright 6PLA the first init window's, which starts
+    with R4, R7 with the AFC sub-range and R5 sub-registers 3-6 with the AM loop's
+    (doc/hw/gsm-l1-rf-bright6pla.md facts 8-10);
+  - the burst's telegrams: the transmit R1, R3 (the PA telegram) and the R4 after it (the
+    Bright's R6), and their times from the R1 (the strobes, within 2 us);
   - the power ramp in the TPU's ramp RAM (TPU RAM 0x380-0x40C) when the R1 goes out
     (doc/hw/gsm-l1-calibration.md fact 36).
 Both run on a board file whose board temperature input (analog M_0, 20 kOhm) makes FW89 read what
@@ -19,7 +21,7 @@ and 3 kOhm (about 63 C, state 2) (doc/hw/battery.md facts 28-36). M_0 is the emu
 thermistor with its shunt: a board file sets the temperature that presents each resistance, and
 20 kOhm, above the shunt, becomes its coldest.
 
-  test/emu/tx_power_test.py [--board el71|s75 ...] [--arfcn N ...] [--name PREFIX] [--no-build]
+  test/emu/tx_power_test.py [--board el71|e71|s75 ...] [--arfcn N ...] [--name PREFIX] [--no-build]
 
 --arfcn picks the built-in cell's channel (512, DCS 1800, by default; 1-124 GSM 900); several
 run one after another. Needs FW89_FULLFLASH_<BOARD>; exits 77 ("skip") without any. The traces
@@ -48,6 +50,7 @@ FW89_TEMPERATURES = [(9300, 1, (2880, 3030)), (3000, 2, (3280, 3430))]
 TEMP_LINE = re.compile(r"telephony: l1 tx temperature=(\d+)\.(\d)K \(\S+\) state=(\d) (.*)")
 RAMP_FIRST, RAMP_LAST = 0x380, 0x40C
 STROBE_US = 2.0
+INIT_GAP = 0.001  # s: the Bright's first init ends at the first pause this long (its first is R4)
 LINE = re.compile(r"\[\s*([0-9.]+)\] \[(TPU|RF)\]\s+WRITE\[\d\] (\S+): ([0-9A-F]+)")
 
 
@@ -62,6 +65,7 @@ class Burst:
 	def __init__(self):
 		self.init = []      # RF telegrams up to the first R7
 		self.init_done = False
+		self.last_t = 0.0
 		self.ram = {}       # ramp RAM offset -> value
 		self.last_r1 = None
 		self.burst = []     # (t, reg, value): R1, R3, R4
@@ -82,9 +86,13 @@ class Burst:
 			return
 		reg = int(where.rstrip(":"), 16)
 		if not self.init_done:
-			self.init.append((reg, value))
-			self.init_done = reg == 7
-			return
+			if self.init and self.init[0][0] == 4 and t - self.last_t > INIT_GAP:
+				self.init_done = True
+			else:
+				self.init.append((reg, value))
+				self.last_t = t
+				self.init_done = reg == 7 and self.init[0][0] != 4
+				return
 		if self.burst:
 			if len(self.burst) < 3:
 				self.burst.append((t, reg, value))
@@ -190,7 +198,7 @@ def compare(stock, fw):
 		failures.append("RF init telegrams differ: stock " +
 		                " ".join(f"R{r}={v:06X}" for r, v in stock.init) + "; FW89 " +
 		                " ".join(f"R{r}={v:06X}" for r, v in fw.init))
-	for i, what in enumerate(["transmit R1", "R3", "R4 after the burst"]):
+	for i, what in enumerate(["transmit R1", "R3", "the telegram after the burst"]):
 		(ts, rs, vs), (tf, rf, vf) = stock.burst[i], fw.burst[i]
 		if (rs, vs) != (rf, vf):
 			failures.append(f"{what}: stock R{rs}={vs:06X}, FW89 R{rf}={vf:06X}")
@@ -210,7 +218,7 @@ def compare(stock, fw):
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-	parser.add_argument("--board", action="append", choices=["el71", "s75"])
+	parser.add_argument("--board", action="append", choices=["el71", "e71", "s75"])
 	parser.add_argument("--arfcn", action="append", type=int)
 	parser.add_argument("--name", default="tx-power")
 	parser.add_argument("--timeout", type=float, default=900,
@@ -252,7 +260,7 @@ def main():
 				continue
 			r1, r3, r4 = fw.burst
 			print(f"PASS {board} ARFCN {arfcn}: init telegrams ({len(fw.init)}), R1 {r1[2]:06X}, "
-			      f"R3 {r3[2]:06X} at +{(r3[0] - r1[0]) * 1e6:.1f} us, R4 at +{(r4[0] - r1[0]) * 1e6:.1f} us, "
+			      f"R3 {r3[2]:06X} at +{(r3[0] - r1[0]) * 1e6:.1f} us, then R{r4[1]} at +{(r4[0] - r1[0]) * 1e6:.1f} us, "
 			      f"ramp RAM ({(RAMP_LAST - RAMP_FIRST) // 4 + 1} words) as the stock's (243.0 K, state 0)")
 		for ohm, state, dk_range in FW89_TEMPERATURES:
 			inst = f"{args.name}-{board}-temp-{ohm}"

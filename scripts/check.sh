@@ -5,7 +5,7 @@
 # Usage: scripts/check.sh [lint] [build] [host] [emu]   (no arguments: all tiers)
 # CHECK_JOBS=N: how many builds, host tests and emulator tests run at once (default: half the
 # cores; 1 runs them one after another, in table order).
-# CHECK_BOARDS="el71 s75 s68": the boards the build and emulator tiers cover (default all three).
+# CHECK_BOARDS="el71 e71 s75 s68": the boards the build and emulator tiers cover (default all four).
 # Add e71 for the E71, s66 for SGOLD diagnostics.
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
 # CHECK_TESTS="settings idle" scripts/check.sh build emu); the build tier and emu_prepare then
@@ -23,7 +23,7 @@ if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
 	echo "check.sh: CHECK_JOBS must be a positive number, not '$JOBS'" >&2
 	exit 2
 fi
-readonly BOARDS=${CHECK_BOARDS:-el71 s75 s68}
+readonly BOARDS=${CHECK_BOARDS:-el71 e71 s75 s68}
 for b in $BOARDS; do
 	if [ "$b" != el71 ] && [ "$b" != e71 ] && [ "$b" != s75 ] && [ "$b" != s68 ] && [ "$b" != s66 ] && [ "$b" != s65 ]; then
 		echo "check.sh: CHECK_BOARDS takes el71, e71, s75, s68, s66 and s65, not '$b'" >&2
@@ -419,16 +419,16 @@ emu_tests() {
 		test/emu/bootsvc_test.py --no-build
 	# S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
 	# suite that builds its own image, named after the instance
-	emu_test gsm-sync 'el71 s75 s68' '^(PASS|FAIL|[a-z0-9]+: BSIC)' third_party/siegsm/test/emu/gsm-sync/run.py
+	emu_test gsm-sync 'el71 e71 s75 s68' '^(PASS|FAIL|[a-z0-9]+: BSIC)' third_party/siegsm/test/emu/gsm-sync/run.py
 	# GSM layer 1 (third_party/siegsm/platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
 	# with SABM and UA; a HAL-test suite that builds its own image, named after the instance
-	emu_test gsm-l1 'el71 s75' '^(PASS|FAIL|(el71|s75): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py
+	emu_test gsm-l1 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py
 	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
 	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
 	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces), with
 	# the board temperature's input at what the stock reads in the emulator (243.0 K); then the
 	# debug image alone at about 22 and 63 C: the report's temperature and state 1 and 2
-	emu_test tx-power 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' test/emu/tx_power_test.py --no-build \
+	emu_test tx-power 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): skipped)' test/emu/tx_power_test.py --no-build \
 		--arfcn 512 --arfcn 30
 	# The AFC start value (doc/hw/gsm-l1-rf.md facts 27-34): the stock and the debug image with
 	# the temperature sensor's input at 9300, 3000 and 20000 Ohm; FW89's first AFCVAL with ENAFC
@@ -445,15 +445,16 @@ emu_tests() {
 	# debug image registers on the built-in cell and unlocks the SIM with its PIN; then one boot
 	# with the location update and the SIM's number, the GPRS attach and PDP context (the packet
 	# channel, third_party/siegsm/platform/gsm-l1 l1_pdch.c), a page by address over GPRS, a call dialled to its
-	# dedicated channel, the page again, About. Its host server listens on 18099 (EL71) and 18098.
+	# dedicated channel, the page again, About. Its host server listens on 18099 (EL71), 18098 (S75),
+	# 18097 (S68) and 18096 (E71).
 	# A boot whose start refuses to transmit (the S68, D38) is checked receive only: camped, the
 	# SIM read, the refusal once, no uplink burst, no registration, About.
-	emu_test telephony 'el71 s75 s68' '^(PASS|FAIL|SKIP|(el71|s75|s68): |skipped)' third_party/siegsm/test/emu/telephony.py --no-build
+	emu_test telephony 'el71 e71 s75 s68' '^(PASS|FAIL|SKIP|(el71|e71|s75|s68): |skipped)' third_party/siegsm/test/emu/telephony.py --no-build
 	# The heap used up during the GPRS attach: the stack lives on its reserve and attaches once
 	# memory is back (doc/gsm.md, "When memory runs out").
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
-	emu_test sim-menu 'el71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
-	emu_test sim-sms 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
+	emu_test sim-menu 'el71 e71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
+	emu_test sim-sms 'el71 e71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
 	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
 	emu_test sim-sms-multipart 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --multipart
 	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN

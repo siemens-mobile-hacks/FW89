@@ -7,6 +7,7 @@
  */
 #include <errno.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <board.h>
@@ -21,6 +22,7 @@
 #include <siegsm/port/l1hw.h>
 
 #include "eelite.h"
+#include "rf_detect.h"
 
 #define SAME_FIELD(a, b, f) (offsetof(struct a, f) == offsetof(struct b, f))
 /* The port's enums are distinct types with the drivers' values. */
@@ -42,11 +44,15 @@ _Static_assert(SAME(L1HW_RF_CHANNELS, HAL_RF_CHANNELS) && SAME(L1HW_RF_BANDS, HA
                        SAME(L1HW_RF_GSM850, HAL_RF_GSM850) &&
                        SAME(L1HW_RF_INIT_TELEGRAMS, HAL_RF_INIT_TELEGRAMS) &&
                        SAME(L1HW_RF_AM_LOOP_PAIRS, HAL_RF_AM_LOOP_PAIRS) &&
-                       SAME(L1HW_RF_MODE_MONITOR, HAL_RF_MODE_MONITOR),
+                       SAME(L1HW_RF_MODE_MONITOR, HAL_RF_MODE_MONITOR) &&
+                       SAME(L1HW_RF_HD155153NP, HAL_RF_HD155153NP) &&
+                       SAME(L1HW_RF_BRIGHT6PLA, HAL_RF_BRIGHT6PLA),
         "RF constants");
 _Static_assert(sizeof(struct l1hw_rf_init_telegram) == sizeof(struct hal_rf_init_telegram) &&
                        SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, telegram) &&
-                       SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, bytes),
+                       SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, bytes) &&
+                       SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, gap) &&
+                       SAME_FIELD(l1hw_rf_init_telegram, hal_rf_init_telegram, again),
         "RF telegram layout");
 _Static_assert(SAME(L1HW_AFC_START, HAL_AFC_START), "AFC start");
 _Static_assert(SAME(L1HW_DSP_PIPE_RESERVED, DSP_PIPE_RESERVED) &&
@@ -125,6 +131,10 @@ void l1hw_tpu_mid_irq_enable(bool enable) {
 
 /* ---- RF, AFC ---- */
 
+enum l1hw_rf_chip l1hw_rf_chip(void) {
+	return (enum l1hw_rf_chip)hal_rf_chip();
+}
+
 struct l1hw_rf_channel l1hw_rf_channel(unsigned int index) {
 	struct hal_rf_channel c = hal_rf_channel(index);
 
@@ -151,6 +161,14 @@ unsigned int l1hw_rf_transmit_aux_bytes(void) {
 	return hal_rf_transmit_aux_bytes();
 }
 
+uint32_t l1hw_rf_end(void) {
+	return hal_rf_end();
+}
+
+uint32_t l1hw_rf_transmit_end(void) {
+	return hal_rf_transmit_end();
+}
+
 uint16_t l1hw_rf_gain_initial(void) {
 	return hal_rf_gain_initial();
 }
@@ -175,8 +193,28 @@ unsigned int l1hw_rf_init_telegrams(struct l1hw_rf_init_telegram slots[L1HW_RF_I
 	return hal_rf_init_telegrams((struct hal_rf_init_telegram *)slots);
 }
 
+static const struct fw89_board_region *region(const char *name);
+
+/* The transceiver from the phone's calibration (D130), each time the radio starts: the stock
+ * links one driver per build and can't tell (doc/hw/gsm-l1-rf-bright6pla.md facts 1, 23). */
 int l1hw_rf_board_init(void) {
+	const struct fw89_board_region *lite = region("EELITE"), *full = region("EEFULL");
+	struct rf_detect d;
+
+	rf_detect(lite ? (const uint8_t *)(uintptr_t)lite->start : NULL, lite ? lite->size : 0,
+	        full ? (const uint8_t *)(uintptr_t)full->start : NULL, full ? full->size : 0, &d);
+	hal_rf_select(d.chip, d.start);
+	/* Once per radio start: the transceiver, why, and the Bright's sub-ranges. */
+	if (d.chip == HAL_RF_BRIGHT6PLA)
+		printf("telephony: rf bright6pla (%s) subrange start=%u calibrated=%u range=%u-%u\n",
+		       rf_detect_why_name(d.why), d.start, d.calibrated, d.low, d.high);
+	else
+		printf("telephony: rf hd155153np (%s)\n", rf_detect_why_name(d.why));
 	return hal_rf_board_init();
+}
+
+void l1hw_rf_subrange_set(uint8_t subrange) {
+	hal_rf_select(hal_rf_chip(), subrange);
 }
 
 void l1hw_rf_board_stop(void) {

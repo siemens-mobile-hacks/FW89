@@ -5,7 +5,8 @@
  * sets TX_OFFSET (fact 7; the stock's DCS 512, DCS 700 and GSM900 30 telegrams), the gain
  * telegram from the gain state (fact 11). The pin and rail sequence is the stock's (facts 1-3).
  * The S68's HD155165BP takes the same telegrams with the stock S68's TX_OFFSET ranges, start-up
- * gain, init telegrams and transmit R3 (doc/hw/board-s68.md facts 73-77).
+ * gain, init telegrams and transmit R3 (doc/hw/board-s68.md facts 73-77). The Bright 6PLA's
+ * telegrams are rf_bright.c's, the channel plan and the pins this file's.
  */
 #include <errno.h>
 #include <stddef.h>
@@ -16,6 +17,8 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/rf.h>
+
+#include "rf_internal.h"
 
 /* RF_STR0, ALT0 = TPU RFSTR0 (bsp lib/data/pmb8876.cfg; both phones). */
 #define RF_STR0_PIN 56u
@@ -84,6 +87,20 @@ unsigned int hal_rf_index(uint8_t band, uint16_t arfcn) {
 	return HAL_RF_CHANNELS;
 }
 
+static enum hal_rf_chip chip;
+static unsigned int subrange;
+
+void hal_rf_select(enum hal_rf_chip c, unsigned int s) {
+	chip = c;
+	subrange = s & 0x3Fu;
+}
+
+enum hal_rf_chip hal_rf_chip(void) {
+	return chip;
+}
+
+#define BRIGHT (chip == HAL_RF_BRIGHT6PLA)
+
 static bool low_band(uint8_t band) {
 	return band == HAL_RF_GSM900 || band == HAL_RF_GSM850;
 }
@@ -107,17 +124,27 @@ static uint32_t divider(uint8_t band, uint16_t arfcn) {
 	}
 }
 
+uint32_t rf_downlink_units(uint8_t band, uint16_t arfcn) {
+	return divider(band, arfcn);
+}
+
+uint32_t rf_duplex_units(uint8_t band) {
+	return band < HAL_RF_BANDS ? BANDS[band].duplex_hz / (low_band(band) ? 100000u : 200000u) : 0;
+}
+
 uint32_t hal_rf_downlink_hz(uint8_t band, uint16_t arfcn) {
 	return divider(band, arfcn) * (low_band(band) ? 100000u : 200000u);
 }
 
-#define S68 fw89_board_is(FW89_PHONE_S68)
+#define S68 (!BRIGHT && fw89_board_is(FW89_PHONE_S68))
 
 uint16_t hal_rf_gain_initial(void) {
 	return S68 ? HAL_RF_GAIN(2, 22) : HAL_RF_GAIN(1, 15);
 }
 
 int16_t hal_rf_level_ref(void) {
+	if (BRIGHT)
+		return 103;
 	return S68 ? 207 : 48;
 }
 
@@ -151,6 +178,8 @@ static bool tx_offset(uint8_t band, uint16_t arfcn) {
 }
 
 uint32_t hal_rf_receive(uint8_t band, uint16_t arfcn, unsigned int mode) {
+	if (BRIGHT)
+		return rf_bright_receive(band, arfcn); /* no MODE: the stock's monitors are receives */
 	if (divider(band, arfcn) == 0)
 		return 0;
 	return R1 | R1_DIVIDER(divider(band, arfcn)) | R1_BAND(BAND_CODE[band]) | R1_RECEIVE |
@@ -158,6 +187,8 @@ uint32_t hal_rf_receive(uint8_t band, uint16_t arfcn, unsigned int mode) {
 }
 
 uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn) {
+	if (BRIGHT)
+		return rf_bright_transmit(band, arfcn);
 	if (divider(band, arfcn) == 0)
 		return 0;
 	/* The synthesiser at the uplink frequency + 80 MHz, or + 82 MHz with TX_OFFSET: the offset
@@ -172,6 +203,8 @@ uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn) {
 }
 
 uint32_t hal_rf_transmit_aux(void) {
+	if (BRIGHT)
+		return RF_BRIGHT_TRANSMIT_AUX;
 	return S68 ? R3 : R3 | 0x3F81u << 3;
 }
 
@@ -179,12 +212,27 @@ unsigned int hal_rf_transmit_aux_bytes(void) {
 	return S68 ? 1 : 3;
 }
 
+uint32_t hal_rf_end(void) {
+	return BRIGHT ? RF_BRIGHT_R4_ZERO : 4u;
+}
+
+uint32_t hal_rf_transmit_end(void) {
+	return BRIGHT ? RF_BRIGHT_R6_ZERO : hal_rf_end();
+}
+
 uint32_t hal_rf_gain_r2(uint8_t r2) {
+	static const uint8_t RANGE[4] = {2, 2, 1, 0};
+
+	if (BRIGHT)
+		return rf_bright_gain(RANGE[r2 >> 6 & 3u], r2 & 0x3Fu);
 	return R2 | (uint32_t)r2 << 3;
 }
 
 uint32_t hal_rf_gain(uint16_t gain) {
 	static const uint8_t FRONT_END[3] = {3, 2, 0};
+
+	if (BRIGHT)
+		return rf_bright_gain(HAL_RF_GAIN_RANGE(gain), HAL_RF_GAIN_STEP(gain));
 
 	return R2 | R2_FRONT_END(FRONT_END[HAL_RF_GAIN_RANGE(gain) % 3u]) | R2_PGA(HAL_RF_GAIN_STEP(gain));
 }
@@ -200,7 +248,7 @@ static unsigned int init_telegrams_s68(struct hal_rf_init_telegram slots[HAL_RF_
 	};
 
 	for (unsigned int i = 0; i < sizeof(init) / sizeof(init[0]); i++)
-		slots[i] = (struct hal_rf_init_telegram){init[i].value << 3 | init[i].reg, init[i].bytes};
+		slots[i] = (struct hal_rf_init_telegram){init[i].value << 3 | init[i].reg, init[i].bytes, 0, init[i].value << 3 | init[i].reg};
 	return sizeof(init) / sizeof(init[0]);
 }
 
@@ -222,12 +270,14 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 	static const uint32_t R6[] = {0x026060, 0x001151, 0x00F252, 0x0E0004, 0x0E0005, 0x0E0006, 0x0E0007};
 	unsigned int n = 0;
 
+	if (BRIGHT)
+		return rf_bright_init_telegrams(slots, subrange, am_loop_set ? (const uint16_t(*)[2])am_loop : NULL);
 	if (S68)
 		return init_telegrams_s68(slots);
-	slots[n++] = (struct hal_rf_init_telegram){0u << 3 | 1, 3};        /* R1 = 0 */
-	slots[n++] = (struct hal_rf_init_telegram){0x000008u << 3 | 5, 3}; /* R5 */
+	slots[n++] = (struct hal_rf_init_telegram){0u << 3 | 1, 3, 0, 0u << 3 | 1};        /* R1 = 0 */
+	slots[n++] = (struct hal_rf_init_telegram){0x000008u << 3 | 5, 3, 0, 0x000008u << 3 | 5}; /* R5 */
 	for (unsigned int i = 0; i < 3; i++)
-		slots[n++] = (struct hal_rf_init_telegram){R6[i] << 3 | 6, 3};
+		slots[n++] = (struct hal_rf_init_telegram){R6[i] << 3 | 6, 3, 0, R6[i] << 3 | 6};
 	for (unsigned int i = 0; i < (am_loop_set ? HAL_RF_AM_LOOP_PAIRS : 1u); i++) {
 		uint32_t t = R6[3 + i] << 3 | 6;
 
@@ -236,9 +286,9 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 
 		if (am_loop_set)
 			t |= (uint32_t)(pair[0] & 0x3Fu) << 11 | (uint32_t)(pair[1] & 7u) << 17;
-		slots[n++] = (struct hal_rf_init_telegram){t, 3};
+		slots[n++] = (struct hal_rf_init_telegram){t, 3, 0, t};
 	}
-	slots[n++] = (struct hal_rf_init_telegram){7u, 1}; /* R7 = 0 */
+	slots[n++] = (struct hal_rf_init_telegram){7u, 1, 0, 7u}; /* R7 = 0 */
 	return n;
 }
 
@@ -262,5 +312,6 @@ int hal_rf_board_init(void) {
 }
 
 void hal_rf_board_stop(void) {
-	hal_gpio_write(FW89_GPIO_PM_RF2_EN, false);
+	if (!BRIGHT)
+		hal_gpio_write(FW89_GPIO_PM_RF2_EN, false);
 }
