@@ -66,19 +66,33 @@ static void test_refusals(void) {
 	CHECK(fake_programs == programs, "flash-refuse programmed");
 }
 
+static const uint32_t apps[FW89_FLASH_APPS_COUNT][2] = FW89_FLASH_APPS_SPANS;
+
 static void test_geometry(void) {
 	const struct flashmap_data *d = flashmap_data();
 
 	CHECK(d->start == fw89_board()->data_start, "start %08x", d->start);
 	CHECK(d->block == fw89_board()->flash_block, "block %x", d->block);
 	CHECK(d->blocks == fw89_board()->data_size / fw89_board()->flash_block, "blocks %u", d->blocks);
-#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
-	CHECK(d->blocks == 157 && d->buffer == 1024, "ELKA: 157 blocks, buffer %u", d->buffer);
+#if FW89_IMAGE_HAS_EL71
+	CHECK(d->blocks == 157 && d->buffer == 1024, "EL71: 157 blocks, buffer %u", d->buffer);
+	/* Two apps ranges until the image fits 7.5 MiB (D114, option a). */
+	CHECK(FW89_FLASH_APPS_COUNT == 2, "two apps regions, not %d", FW89_FLASH_APPS_COUNT);
+	CHECK(apps[FW89_FLASH_APPS_COUNT - 1][1] == 8u << 20, "apps: 8 MiB");
+	CHECK(apps[FW89_FLASH_APPS_COUNT - 1][0] + apps[FW89_FLASH_APPS_COUNT - 1][1] == d->start,
+	        "apps ends where data starts");
 #else
-	CHECK(d->blocks == 317 && d->buffer == 64, "s75: 317 blocks, buffer %u", d->buffer);
+#if FW89_IMAGE_HAS_S68
+	CHECK(d->blocks == 189 && d->buffer == 1024, "S68: 189 blocks, buffer %u", d->buffer);
+#else
+	CHECK(d->blocks == 381 && d->buffer == 64, "s75: 381 blocks, buffer %u", d->buffer);
 #endif
-	CHECK(FW89_FLASH_APPS_SIZE == 8u << 20, "apps: 8 MiB, not %x", FW89_FLASH_APPS_SIZE);
-	CHECK(FW89_FLASH_APPS_START + FW89_FLASH_APPS_SIZE == d->start, "apps ends where data starts");
+	/* Flash map 4: one apps area; its second range is /data's (D114). */
+	CHECK(FW89_FLASH_APPS_COUNT == 1, "one apps region, not %d", FW89_FLASH_APPS_COUNT);
+	CHECK(d->start == 0xA1000000u, "data from A1000000, not %08x", d->start);
+#endif
+	CHECK(apps[0][0] == FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE && apps[0][1] == 0x780000u,
+	        "apps_low: the 7.5 MiB after fw, not %x at %08x", apps[0][1], apps[0][0]);
 }
 
 static void header(uint8_t *h, const char *name) {
@@ -86,6 +100,43 @@ static void header(uint8_t *h, const char *name) {
 	memcpy(h, name, strlen(name));
 	h[12] = 0xf0;
 }
+
+#if !FW89_IMAGE_HAS_EL71
+/* An FW89 disk from flash map 3 on a map 4 phone: FFS_0 from 8 MiB on, the old apps area before
+ * it. flashmap_grown_head() takes it; anything of a volume in the head, or a tail that isn't
+ * FFS_0, it leaves alone. After the head is erased the disk is FW89's single layout. */
+static void test_grown(void) {
+	const struct flashmap_data *d = flashmap_data();
+	const uint32_t head = 8u << 20;
+	uint8_t *data = fake_flash + (d->start - FW89_FLASH_BASE);
+	uint32_t hdr = FW89_IMAGE_HAS_S75 ? 0 : d->block - 32;
+	memset(data, 0xff, d->size);
+	CHECK(!flashmap_grown_head(head), "erased: nothing to grow");
+	for (uint32_t off = head; off < d->size; off += d->block)
+		header(data + off + hdr, "FFS_0");
+	/* A head block whose header is blank but not its body is on its way: sieffs erases it. */
+	memset(data + 0x4000, 0x12, 0x100);
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "a head block with a blank header");
+	memset(data + head - d->block + hdr, 0x34, 16);
+	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "the old disk with code before it");
+	CHECK(flashmap_grown_head(head), "the old disk grows");
+	CHECK(!flashmap_grown_head(head + d->block), "only from where it started");
+	header(data + d->block + hdr, "FFS_1");
+	CHECK(!flashmap_grown_head(head), "a volume's label in the head");
+	memset(data + d->block + hdr, 0xff, 16);
+	header(data + head + d->block + hdr, "FFS_1");
+	CHECK(!flashmap_grown_head(head), "a tail that isn't all FFS_0");
+	header(data + head + d->block + hdr, "FFS_0");
+	data[head + 2 * d->block + hdr + 12] = 0xfc;
+	CHECK(flashmap_grown_head(head), "a block of the tail on its way");
+	for (uint32_t off = 0; off < head; off += d->block)
+		if (!flashmap_block_erased(off))
+			memset(data + off, 0xff, d->block);
+	CHECK(flashmap_block_erased(head - d->block), "the head erased");
+	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "then FW89's disk, the head on its way");
+	memset(data, 0xff, d->size);
+}
+#endif
 
 static void test_layout(void) {
 	const struct flashmap_data *d = flashmap_data();
@@ -209,7 +260,8 @@ static void test_erase_program(void) {
 	for (unsigned i = 0; i < sizeof(buf); i++)
 		buf[i] = (uint8_t)(i ^ 0x5A);
 	memset(fake_flash + (d->start - FW89_FLASH_BASE), 0, d->size);
-	memset(fake_flash + (FW89_FLASH_APPS_START - FW89_FLASH_BASE), 0xA5, FW89_FLASH_APPS_SIZE);
+	for (unsigned a = 0; a < FW89_FLASH_APPS_COUNT; a++)
+		memset(fake_flash + (apps[a][0] - FW89_FLASH_BASE), 0xA5, apps[a][1]);
 
 	unsigned total = 0;
 	for (uint32_t b = 0; b < d->blocks; b++) {
@@ -232,9 +284,10 @@ static void test_erase_program(void) {
 		blank &= fake_flash[d->start - FW89_FLASH_BASE + i] == 0xFF;
 	CHECK(blank, "the whole data region is erased");
 	bool apps_kept = true;
-	for (uint32_t i = 0; i < FW89_FLASH_APPS_SIZE; i++)
-		apps_kept &= fake_flash[FW89_FLASH_APPS_START - FW89_FLASH_BASE + i] == 0xA5;
-	CHECK(apps_kept, "erasing every data block leaves the apps region alone");
+	for (unsigned a = 0; a < FW89_FLASH_APPS_COUNT; a++)
+		for (uint32_t i = 0; i < apps[a][1]; i++)
+			apps_kept &= fake_flash[apps[a][0] - FW89_FLASH_BASE + i] == 0xA5;
+	CHECK(apps_kept, "erasing every data block leaves the apps regions alone");
 	printf("%u data blocks, %u physical erases\n", d->blocks, total);
 
 	CHECK(flashmap_program(d->block - 256, buf, 256) == 0, "program at a block's end");
@@ -297,6 +350,9 @@ int main(void) {
 	test_geometry();
 	test_refusals();
 	test_layout();
+#if !FW89_IMAGE_HAS_EL71
+	test_grown();
+#endif
 	test_erase_program();
 	test_readonly();
 	test_freeze();

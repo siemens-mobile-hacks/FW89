@@ -16,9 +16,20 @@ SECTOR = 0x20000
 SIZE = 0x2000000
 BASE = 0xa0000000
 BODY_LIMIT = 0xe00000
-# Exclude all three 2 MiB read-while-write banks used for execute-in-place,
-# including the original table at 0x83a458. Keep the two audio sectors.
+# FW89's own disk on layout A (D116; boardgen's SGOLD_DISK['a']): every sector outside BCORE,
+# startup, EEFULL, the partition tables, FW89's body, EELITE, the apps area and the crash log.
 MAX_RANGES = (
+    (0x20000, 0x80000),
+    (0xa0000, 0x220000),
+    (0x260000, 0x800000),
+    (BODY_LIMIT, 0xfe0000),
+    (0x1800000, SIZE),
+)
+APPS = (0x1000000, 0x17e0000)
+CRASHLOG = (0x17e0000, 0x1800000)
+# The S66's pooled disk before D114's amendment of 2026-12-18 (201 sectors, the apps area's range
+# without the then reserved audio sectors): FW89 still mounts one, without apps area.
+OLD_RANGES = (
     (0x20000, 0x80000),
     (0xa0000, 0x220000),
     (0x260000, 0x800000),
@@ -26,6 +37,9 @@ MAX_RANGES = (
     (0x1000000, 0x1180000),
     (0x11c0000, SIZE),
 )
+# What a run after Erase drives may have changed, on either disk: the disk, the apps area and the
+# crash log (a recovery puts the stock's bytes back there).
+CHANGED_RANGES = MAX_RANGES[:4] + ((0x1000000, SIZE),)
 # doc/hw/sgold-ffs.md. End offsets are exclusive.
 PARTS = (
     ('FFS', 0x83a864, 0x83a468, 0x83a99f, ((0x4e0000, 0x800000), (0x1800000, SIZE))),
@@ -74,8 +88,8 @@ def plan(data):
             occupied.add(addr)
         stock[name] = [hex(addr) for addr in addrs]
         combined.extend(stock[name])
-    keep = protected | firmware | set(blocks((0x800000, 0x840000), (0x1180000, 0x11c0000)))
-    if (len(MAX_BLOCKS) != 201 or sorted(MAX_BLOCKS) != sorted(set(blocks((0, SIZE))) - keep)
+    keep = protected | firmware | set(blocks((0x800000, 0x840000), APPS, CRASHLOG))
+    if (len(MAX_BLOCKS) != 139 or sorted(MAX_BLOCKS) != sorted(set(blocks((0, SIZE))) - keep)
             or not {int(s, 16) for s in combined}.issubset(MAX_BLOCKS)):
         raise ValueError('invalid maximum S66 volume map')
     return dict(board='s66', source_sha256=hashlib.sha256(data).hexdigest(),

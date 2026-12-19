@@ -88,6 +88,10 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-full "* ]]; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
 		fi
+		# D111: every default package pulled from the Apps folder over OBEX is the build's.
+		if [[ " $TESTS " == *" sgold-reemit "* ]]; then
+			emu_test --alone sgold-reemit s66 '^(ok|FAIL|PASS)' test/emu/reemit_test.py --no-build
+		fi
 		if [[ " $TESTS " == *" sgold-light "* ]]; then
 			emu_test sgold-light s66 '^(PASS|FAIL)' test/emu/sgold_light.py --no-build
 		fi
@@ -250,6 +254,21 @@ emu_tests() {
 	# A MIDlet killed from the switcher ends within its grace period, the next one starts with
 	# its own screen, and the free memory comes back; a run that doesn't end is reported stuck.
 	emu_test java-kill 'el71 s75 s68' '^(java-kill|ok|FAIL|PASS)' test/emu/java_kill_test.py --no-build
+	# D111: .elf programs and apps run from RAM: arguments, stdin, Ctrl-C, faults that end only the
+	# program, out of memory, freed leaks, and a UI app from Files.
+	emu_test programs 'el71 s75' '^(ok|FAIL|PASS)' test/emu/programs_test.py --no-build
+	# D111 step 4: installed packages: install from the terminal and Files, run from the PATH and
+	# the hot window, uninstall from the terminal, Files and Settings → Apps, a power cut while
+	# installing, and the relink after a new core.
+	emu_test packages 'el71 s75' '^(ok|FAIL|PASS)' test/emu/packages_test.py --no-build
+	# D131: the CJK font as the cjkfont package: boxes while the store writes or without it.
+	emu_test cjk-font 'el71 s75' '^(ok|FAIL|PASS)' test/emu/cjk_font_test.py --no-build
+	# D111: /app's files are the packages again: Files and OBEX copy each default package out,
+	# Files uninstalls it and installs the copy, and it runs. Alone: OBEX's timeouts are the host's.
+	emu_test --alone reemit 'el71' '^(ok|FAIL|PASS)' test/emu/reemit_test.py --no-build
+	# D111: FFmpeg as a library package: installed, the video service resolves it, and ffbench's
+	# three variants (built in, apps flash, SDRAM hot code) decode the same frames.
+	emu_test ffmpeg-package 'el71' '^(ok|FAIL|PASS)' test/emu/ffmpeg_package_test.py --no-build
 	# D70: a minimized MIDlet drops javad's 52 MHz floor, its own thread keeps time, and back in
 	# front it holds 52 again and gets keys and frames.
 	emu_test java-hidden 'el71 s75 s68' '^(java-hidden|ok|FAIL|PASS)' test/emu/java_hidden_test.py --no-build
@@ -396,7 +415,7 @@ emu_tests() {
 	emu_test srt el71 '^(srt|FAIL|PASS)' test/emu/srt_test.py --no-build
 	# Settings > Storage > Erase drives on the release image installed as the flasher kit does: the
 	# stock FFS, then one FW89 volume, each erased and mounted after a restart (key pauses: alone)
-	emu_test --alone erase-drives 'el71 s75 s68' '^(stock|cancel|erase|again|FAIL|PASS)' \
+	emu_test --alone erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build
 	# D125: the stock /cache's format cut: the question once the UI is up (golden), Not now, the
 	# Settings > Storage row asking again, Format (golden), and /cache formatted after a reset

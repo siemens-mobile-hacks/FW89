@@ -54,6 +54,7 @@ enum fw89_keycode {
 	FW89_KC_HASH,
 };
 
+#define FW89_STRUCT_V_KEY 1
 struct fw89_key {
 	uint8_t type;  /* enum fw89_key_type */
 	uint8_t role;  /* enum fw89_role */

@@ -20,6 +20,15 @@ endif()
 if(FW89_JAVA)
 	list(APPEND args --java)
 endif()
+# Components in the image's packages: the packages carry their texts (D131).
+set(packaged ${FW89_PACKAGED})
+if(FW89_VIDEO_FFMPEG_PACKAGE)
+	list(APPEND packaged ffmpeg)
+endif()
+if(packaged)
+	string(REPLACE ";" "," packaged "${packaged}")
+	list(APPEND args --packaged "${packaged}")
+endif()
 # Check the manifest and vendored directories directly. The generator preserves
 # unchanged files, so Ninja can drop their downstream compile and link steps.
 add_custom_target(fw89_licenses

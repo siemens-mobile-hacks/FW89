@@ -33,25 +33,29 @@ test('mkimage fills in both entry forms and the header', () => {
 	const h = readHeader(image)!;
 	assert.equal(h.board, 'el71');
 	assert.equal(h.headerVersion, 1);
-	assert.equal(h.mapVersion, 2);
+	assert.equal(h.mapVersion, 3);
 	assert.equal(versionText(h.fwVersion), '0.1.2');
 	assert.equal(h.gitId, 0x1234ABCD);
 	assert.equal(h.imageSize, image.length);
 	assert.equal(h.stock, 0xA0F80000);
 	assert.equal(h.sha256, imageHash(image));
-	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['BCORE', 'EELITE', 'fw', 'stock', 'crashlog', 'apps', 'data', 'EEFULL', 'spare']);
-	assert.deepEqual(h.regions.map((r) => r.id), [0x01, 0x02, 0x10, 0x11, 0x12, 0x15, 0x13, 0x03, 0x14]);
-	assert.deepEqual(h.regions.map((r) => r.flags), [1, 1, 0, 0, 0, 0, 0, 1, 0]);
+	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['fw', 'apps', 'stock', 'crashlog', 'apps']);
+	assert.deepEqual(h.regions.map((r) => r.id), [0x10, 0x15, 0x11, 0x12, 0x15]);
+	assert.deepEqual(h.regions.map((r) => r.flags), [0, 0, 0, 0, 0]);
 	assert.equal(checkImage(image, el71).board, 'el71');
 
 	const forms = entryForms(image, 0xA0080000);
 	assert.deepEqual(forms, { pointer: 0xA0080000, cjkt: true, trampoline: 0xA0080100, entry: 0xA0080100 });
 });
 
-test('the S75 map with ten regions fits the header', () => {
+test('a header lists the regions the image places (D111): the S75\'s ten don\'t fit', () => {
+	assert.equal(s75.regions.length, 10);
 	const h = readHeader(dummyImage({ ...s75, image: undefined }))!;
-	assert.equal(h.regions.length, 10);
+	assert.deepEqual(h.regions.map((r) => [regionIdName(r.id), r.start]), [
+		['fw', 0xA0080000], ['apps', 0xA0800000], ['stock', 0xA0F80000], ['crashlog', 0xA0FC0000]]);
 	assert.equal(h.board, 's75');
+	const many = { ...s75, image: undefined, regions: [...s75.regions, ...Array.from({ length: 7 }, (_, i) => ({ name: `a${i}`, kind: 'apps' as const, start: 0xA4000000 + i * 0x20000, size: 0x20000 }))] };
+	assert.throws(() => dummyImage(many), /the image header would list 11 regions; it has room for 10/);
 });
 
 test('an image the S75 and S68 share (D84): its id, no hardware ID, the regions it places', () => {
@@ -63,7 +67,7 @@ test('an image the S75 and S68 share (D84): its id, no hardware ID, the regions 
 	const h = readHeader(image)!;
 	assert.equal(h.board, '132x176');
 	assert.equal(h.hardwareId, 0);
-	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['fw', 'stock', 'crashlog', 'apps']);
+	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['fw', 'apps', 'stock', 'crashlog']);
 	// Made with the S75's map, it is good for the S68's: the regions it places are the same.
 	assert.equal(checkImage(image, s68).board, '132x176');
 	assert.throws(() => checkImage(image, el71), /for board "132x176", not "el71"/);
@@ -90,6 +94,14 @@ test('mkimage refuses ELFs that don\'t fit', () => {
 	assert.throws(() => readElf(new Uint8Array(100)), /not an ELF/);
 });
 
+test('image_into_apps (D111): an EL71 image past 7.5 MiB is made and checked, an S75 one refused', () => {
+	const big = readElf(dummyElf(0xA0080000, 8 * 0x100000));
+	const image = makeImage(el71, big, FIELDS);
+	assert.ok(image.length > 7.5 * 0x100000);
+	assert.equal(checkImage(image, el71).imageSize, image.length);
+	assert.throws(() => makeImage({ ...s75, image: undefined }, big, FIELDS), /outside the fw region/);
+});
+
 test('an ELF whose header area is reserved as zeros or matches is accepted', () => {
 	const zeros = makeElf(0xA0080100, [{ address: 0xA0080000, data: new Uint8Array(0x200) }]);
 	assert.equal(makeImage(el71, readElf(zeros), FIELDS).length, 0x200);
@@ -110,9 +122,11 @@ test('checkImage refuses images for another board, damaged or oversized ones', (
 
 	const { board: other } = testBoard();
 	assert.throws(() => checkImage(new Uint8Array(0x80001), other), /the fw region holds 524288/);
+	assert.throws(() => checkImage(new Uint8Array(15 * 0x100000 + 4), el71), /the fw region and the apps region after it hold 15728640/);
+	assert.throws(() => checkImage(new Uint8Array(7.5 * 0x100000 + 4), { ...s75, image: undefined }), /the fw region holds 7864320/);
 
-	const remapped = { ...el71, flash: { ...el71.flash, mapVersion: 3 } };
-	assert.throws(() => checkImage(image, remapped), /flash map \(version 2\) differs/);
+	const remapped = { ...el71, flash: { ...el71.flash, mapVersion: 4 } };
+	assert.throws(() => checkImage(image, remapped), /flash map \(version 3\) differs/);
 
 	const noCjkt = Uint8Array.from(image);
 	noCjkt[0x3C] = 0;

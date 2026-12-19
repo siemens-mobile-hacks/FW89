@@ -132,6 +132,14 @@ int dec_register(const struct dec_backend *b);
 void dec_unregister(const struct dec_backend *b);
 /* Registers the built-in ARM decoders. */
 void dec_register_arm(void);
+/* The apps store's library lookup (sdk/src/store.c), for the backends in the "codecs" package
+   (DEC_LIBRARY, D131): open maps library NAME and resolves N names into ADDRS; 0 or -errno. */
+struct dec_library_ops {
+	int (*open)(const char *name, const char *const *names, unsigned n, void **addrs,
+	        const void **handle);
+	void (*close)(const void *handle);
+};
+void dec_set_library_ops(const struct dec_library_ops *ops);
 /* Debug comparisons (audio.dsp_decoders = 2): FLAC feeds of video go to flac-dsp, which costs more
  * ARM time than FFmpeg there. */
 void dec_set_force_dsp_codecs(bool enable);

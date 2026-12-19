@@ -65,17 +65,30 @@ def image_of(board, boards=DEFAULT_BOARDS):
     raise BoardError(f'no image in boards/images.toml carries board {board}')
 
 
+def into_apps(board):
+    """BOARD with its image allowed to run into the apps region after fw (debug builds, D114)."""
+    fw = next((r for r in board.regions if r.kind == 'fw'), None)
+    if fw and any(r.kind == 'apps' and r.start == fw.start + fw.size for r in board.regions):
+        board.flash['image_into_apps'] = True
+    return board
+
+
 def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, bsp_data=DEFAULT_BSP_DATA,
-             image_name=None):
+             image_name=None, image_into_apps=False):
     """Checks the boards and, with OUT, writes their files there (unchanged files are left alone).
-    Returns the emit.Image."""
-    loaded = overlay.load(board_name, boards, bsp_data) if board_name is not None else None
+    IMAGE_INTO_APPS lets every board's image run into its apps area (debug builds). Returns the
+    emit.Image."""
+    load = overlay.load
+    if image_into_apps:
+        def load(*a):
+            return into_apps(overlay.load(*a))
+    loaded = load(board_name, boards, bsp_data) if board_name is not None else None
     phones, table = images(boards)
     if image_name is not None and image_name not in table:
         raise BoardError(f'no image "{image_name}" in boards/images.toml')
     if board_name is None:
         names = table[image_name]['boards']
-        image = emit.Image([overlay.load(n, boards, bsp_data) for n in names], phones,
+        image = emit.Image([load(n, boards, bsp_data) for n in names], phones,
                            image_name, table[image_name]['id'])
         files = emit.outputs(image, ROOT)
     else:
@@ -158,6 +171,33 @@ SGOLD_MAPS = {
     'b72': {'FFS': [(0x1600000, 0x1D00000), (0x1400000, 0x1600000)], **_B_SMALL, **_KEPT_B},
     'b56': {'FFS': [(0x1600000, 0x1D00000)], **_B_SMALL, **_KEPT_B},
     'sk65': {'FFS': [(0x1600000, 0x1D00000), (0x2020000, 0x4000000)], **_B_SMALL, **_KEPT_B},
+}
+# The apps area (D111, one run per D114's amendment of 2026-12-18) of each map: flash offsets, end
+# excluded, from tools/re/stock_volumes.py's apps_spans() over every dump (its --check compares).
+# The SGOLD crash log (D117) is outside: A 17E0000-1800000, B 7E0000-800000 (with 800000-840000,
+# which shares FW89's body's partition). The S66's audio sectors 1180000-11C0000 are apps area: the
+# image carries both resources (D111), nothing reads the flash there.
+_APPS_B = [(0xA0000, 0x200000), (0x220000, 0x7E0000)]
+SGOLD_APPS = {
+    'a': [(0x1000000, 0x17E0000)],
+    'b88': _APPS_B,
+    'b72': _APPS_B,
+    'b56': _APPS_B,
+    'sk65': _APPS_B,
+}
+# FW89's own disk of each map (D116, Erase drives): every sector that is neither kept (BCORE,
+# EELITE, EEFULL, FW89's startup window 80000-A0000 and body 840000-E00000, the partition tables,
+# the crash log) nor apps area, in address order. Layout A: the stock's old OS and its volumes
+# (EXIT included). Layouts B: the old OS before the boot window, and from the body's end to EEFULL:
+# the old OS, the volumes, EXIT; the SK65's second die from its FFS's first block on.
+_DISK_B = [(0x40000, 0x80000), (0xE00000, 0x1FC0000)]
+SGOLD_DISK = {
+    'a': [(0x20000, 0x80000), (0xA0000, 0x220000), (0x260000, 0x800000), (0xE00000, 0xFE0000),
+          (0x1800000, 0x2000000)],
+    'b88': _DISK_B,
+    'b72': _DISK_B,
+    'b56': _DISK_B,
+    'sk65': [*_DISK_B, (0x2020000, 0x4000000)],
 }
 # The volumes whose pieces are not 1024 bytes (each stock FFS's configuration record, over every
 # dump: only the SK65's two-die FFS differs).
@@ -298,7 +338,8 @@ def r65_files(out, *, shell, full=False):
         tables += emit.r65_descriptor(b, card=full and b.name in R65_CARD)
     tables += ['};', '']
     maps = [m for m in SGOLD_MAPS if any(m in b.maps for b in boards)]
-    tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS)
+    tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS, SGOLD_APPS,
+                              SGOLD_DISK)
     template = next(i for i, b in enumerate(boards)
                     if b.name == (SGOLD_GENERIC_TEMPLATE if len(boards) > 1 else boards[0].name))
     tables += [f'const uint8_t fw89_sgold_generic_template = {template};',
@@ -330,12 +371,14 @@ def main(argv=None):
                         help='directory of the overlays and images.toml (default: boards/)')
     parser.add_argument('--bsp-data', type=Path, default=DEFAULT_BSP_DATA,
                         help='the bsp\'s lib/data directory (default: the submodule\'s)')
+    parser.add_argument('--image-into-apps', action='store_true',
+                        help='let the image run into the apps area on every board (debug builds)')
     args = parser.parse_args(argv)
     if not args.board and not args.image:
         parser.error('give --board, --image or both')
     try:
         image = generate(args.board, None if args.check else args.out, args.boards,
-                         args.bsp_data, args.image)
+                         args.bsp_data, args.image, args.image_into_apps)
     except BoardError as error:
         print(f'boardgen: error: {error}', file=sys.stderr)
         return 1

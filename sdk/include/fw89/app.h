@@ -26,6 +26,7 @@
 typedef struct fw89_app fw89_app;
 typedef struct fw89_screen fw89_screen;
 
+#define FW89_STRUCT_V_APP_DEF 1
 struct fw89_app_def {
 	const char *id;     /* short, unique: "uidemo" */
 	const char *name;   /* string key (fw89_tr) of the name shown in the menu and the switcher */
@@ -50,6 +51,7 @@ struct fw89_app_def {
 	int (*command)(fw89_app *app, int argc, char *argv[]);
 };
 
+#define FW89_STRUCT_V_SCREEN_DEF 1
 struct fw89_screen_def {
 	const char *id; /* for tests and the switcher: "folder", "settings" */
 	void (*build)(fw89_screen *s);

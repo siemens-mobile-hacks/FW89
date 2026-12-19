@@ -28,6 +28,7 @@ void fw89_timer_stop(fw89_timer *t);
 /* Milliseconds since start, for measuring time on the UI thread. */
 uint32_t fw89_ms(void);
 
+#define FW89_STRUCT_V_DATETIME 1
 struct fw89_datetime {
 	int year;
 	int mon;  /* 1-12 */

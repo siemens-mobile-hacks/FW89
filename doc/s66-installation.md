@@ -92,26 +92,26 @@ creates a fresh FW89 filesystem on the internal chip. It leaves the removable
 card alone. See [startup and confirmation](s66-flasher.md#what-happens-on-startup)
 for the user interface.
 
-The maximum map uses **201 × 128 KiB = 25.125 MiB raw**. This includes the
-109 original filesystem sectors and 92 more sectors (11.5 MiB) from obsolete
-stock code and unused areas. The spare block, record tables, configuration
-and cache reduce usable file space. The following runs appear in order in
-`maximum_runs` from `layout_plan.py`.
+The disk uses **139 × 128 KiB = 17.375 MiB raw** (D116; the owner's decision of 2026-12-18,
+D114's amendment). This includes the 109 original filesystem sectors and 30 more sectors
+(3.75 MiB) of obsolete stock code. The spare block, record tables, configuration and cache
+reduce usable file space. The runs appear in order in `maximum_runs` from `layout_plan.py`;
+every layout A phone (S65, S66, SP65, CX65, CX70, M65, C65, C6V, C72, SL65) gets the same disk
+(boardgen's `SGOLD_DISK`).
 
 | Raw offset range | Logical sectors | Previous use |
 |---|---:|---|
 | 020000–080000 | 3 | Before the startup sector |
-| 0A0000–220000 | 12 | Between startup and EEFULL |
+| 0A0000–220000 | 12 | Between startup and EEFULL, EXIT included |
 | 260000–800000 | 45 | Cache, Config and the first 25 Data sectors |
 | E00000–FE0000 | 15 | Beyond the last FW89 code bank |
-| 1000000–1180000 | 12 | Before the protected audio sectors |
-| 11C0000–2000000 | 114 | Remaining stock space including the final 64 Data sectors |
+| 1800000–2000000 | 64 | The final 64 Data sectors |
 
 The last logical sector at 1FE0000 spans four physical 32 KiB erase blocks.
-No separate flag sector is needed. FW89 identifies the new layout by its
+No separate flag sector is needed. FW89 identifies the disk by its
 volume signature. An interrupted format can leave the layout incomplete.
 
-### Why the remaining 55 sectors stay out of the disk
+### What stays out of the disk
 
 * Bootcore, startup, EEFULL and EELITE take five sectors in total.
   The startup stub transfers control to the body before storage starts.
@@ -120,20 +120,39 @@ volume signature. An interrupted format can leave the layout incomplete.
   the tables and any space at the end of the body share banks with running
   code. All 48 sectors are reserved. The linker and image tools enforce the
   exclusive E00000 limit.
-* Two audio sectors at 1180000–11C0000 contain the [S66 DSP routing table
-  and boot stream](hw/sgold-s66-dsp.md), at 119D838–11A04DE and
-  11A8886–11AAC6E respectively. These sectors share a bank with writable
-  storage. The installed build checks both resources before mounting. It
-  uses the embedded firmware copies when available and otherwise snapshots
-  the original resources in RAM. The sectors stay reserved for compatibility
-  with existing disks. The firmware also saves the
-  [EELITE battery calibration](hw/sgold-s66-power.md) before mounting.
-  If any check fails, the firmware blocks storage and drive reset.
+* 1000000–17E0000 (62 sectors, 7.875 MiB) is the apps area (D111), on the stock
+  layout and with the disk alike. It includes the two sectors 1180000–11C0000
+  that once held the S66's [DSP routing table and boot stream](hw/sgold-s66-dsp.md)
+  (119D838–11A04DE, 11A8886–11AAC6E): since D111 every SGOLD image and RAM
+  payload carries both, taken from the donor fullflash at build time, and
+  nothing reads these sectors any more (checked 2026-12-18: the only flash
+  reads of the stock's audio data were the host tools reading a fullflash).
+  The image leaves FFmpeg out (D111): the Video app plays only once `ffmpeg.elf`
+  (`tools/sdk/ffmpeg_package.py`, about 1.6 MiB) is installed there from Files or
+  Terminal. Without it a video says "Install FFmpeg (ffmpeg.elf) to play videos".
+* 17E0000–1800000 is FW89's crash log (D117).
+
+The firmware saves the [EELITE battery calibration](hw/sgold-s66-power.md)
+before mounting. If that check fails, the firmware blocks storage and drive
+reset.
+
+### The disk from before 2026-12-18
+
+Earlier builds made a 201-sector disk (25.125 MiB) that also took the apps area's
+range. FW89 recognises it by the FW89 tag in those sectors, mounts it read-write
+as before and leaves the phone without apps area. At start it says so ("Phone
+memory has the old layout…"), and Erase drives offers to replace it ("…in the
+new layout?"). The replacement erases all 201 sectors and formats the
+139-sector disk. A cut while it erases leaves a disk FW89 reports as damaged
+(tags left in the apps area's range, or too few in the new disk), never one
+mistaken for either disk, and Erase drives starts over. It never happens without
+that confirmation. Back up the files first: the replacement erases them.
 
 ### Verification and rollback
 
 Use `full.py --verify --after-run --pooled` to check an emulator image
-after starting the reset. This allows changes in the six runs only. It
+after starting the reset. This allows changes in the disk's runs, the apps area
+and the crash log only (`CHANGED_RANGES`, which also covers the old disk). It
 checks the firmware and all other reserved bytes against their expected
 contents. Verify the filesystem separately by saving files, rebooting,
 reopening them and comparing their contents.
@@ -141,8 +160,8 @@ reopening them and comparing their contents.
 **Even a partially completed erase invalidates OS-only rollback.** The disk
 replaces parts of the original OS. Use the [full recovery
 procedure](s66-flasher.md#return-to-stock) with the same handset's original
-backup. Recover the contents of all six runs and the firmware windows before
-booting stock. Verify the entire 32 MiB readback against the backup. This
+backup. Recover the contents of the five changed runs (`CHANGED_RANGES`) and the
+firmware windows before booting stock. Verify the entire 32 MiB readback against the backup. This
 discards changes since the backup.
 
 ### Scope of the earlier offline rehearsal
@@ -152,5 +171,5 @@ three original volumes (`proposed_single_volume` in the JSON). It copied
 539 Data, 17 Cache and 60 Config files, checked paths and hashes and
 restored the original image exactly. It omits proprietary metadata,
 timestamps, attributes and record IDs. Its output is unsuitable for the
-201-sector disk. The cable RAM diagnostic still accesses stock storage
+139-sector disk. The cable RAM diagnostic still accesses stock storage
 read-only. Physical power-loss recovery remains untested.

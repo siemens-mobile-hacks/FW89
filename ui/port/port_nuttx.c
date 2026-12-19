@@ -28,6 +28,9 @@
 #include <platform/watchdog.h>
 
 #include "lvgl.h"
+#ifdef FW89_CJK_PACKAGE
+#include "ui/cjk_font.h"
+#endif
 #include "ui/core.h"
 #include "ui/port.h"
 #include "ui/ui.h"
@@ -84,9 +87,7 @@ void ui_assert_failed(void) {
 }
 
 uint32_t ui_port_us(void) {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint32_t)ts.tv_sec * 1000000u + (uint32_t)(ts.tv_nsec / 1000);
+	return (uint32_t)cpu_time_us();
 }
 
 static volatile bool frozen;
@@ -390,6 +391,9 @@ static int setup(void) {
 	ui_core_read_cfg(CFG_CARD);
 #endif
 	ui_core_init();
+#ifdef FW89_ERASE_DRIVES
+	ui_format_notice();
+#endif
 	lv_refr_now(disp);
 	ui_port_lit();
 	return 0;
@@ -409,6 +413,9 @@ static void *ui_thread(void *arg) {
 	int wdt = watchdog_register("ui", WDT_TIMEOUT_MS);
 	for (;;) {
 		watchdog_beat(wdt);
+#ifdef FW89_CJK_PACKAGE
+		ui_cjk_busy(true);
+#endif
 #ifdef FW89_ERASE_DRIVES
 		if (!frozen && ui_format_pending()) {
 			ui_format_run(keys_fd, wdt, bus);
@@ -448,6 +455,9 @@ static void *ui_thread(void *arg) {
 			ui_core_trace();
 		}
 		ui_panel_frame_unhold();
+#ifdef FW89_CJK_PACKAGE
+		ui_cjk_busy(false);
+#endif
 		struct pollfd pfd = {.fd = keys_fd, .events = POLLIN};
 		int wait = next < MAX_WAIT_MS ? (int)next : MAX_WAIT_MS;
 		poll(&pfd, keys_fd >= 0 ? 1 : 0, wait);

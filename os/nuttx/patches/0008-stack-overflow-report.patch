@@ -31,11 +31,11 @@ memory.
  size_t up_check_tcbstack(FAR struct tcb_s *tcb, size_t check_size);
 +
 +/* Called at a context switch away from tcb when the bottom
-+ * CONFIG_STACKCHECK_MARGIN bytes of its stack lost their color; does not
-+ * return.
++ * CONFIG_STACKCHECK_MARGIN bytes of its stack lost their color; returns
++ * only for a thread the architecture stops another way.
 + */
 +
-+void up_stack_overflow(FAR struct tcb_s *tcb) noreturn_function;
++void up_stack_overflow(FAR struct tcb_s *tcb);
  #if defined(CONFIG_ARCH_INTERRUPTSTACK) && CONFIG_ARCH_INTERRUPTSTACK > 3
  size_t up_check_intstack(int cpu, size_t check_size);
  #endif

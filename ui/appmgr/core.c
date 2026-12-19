@@ -12,6 +12,10 @@
 
 #include "ui/core.h"
 #include "ui/port.h"
+#include "ui_fonts.h"
+#ifdef FW89_CJK_PACKAGE
+#include "ui/cjk_font.h"
+#endif
 
 static bool dirty = true, paused;
 static unsigned releases, printed_releases = ~0u;
@@ -78,7 +82,7 @@ void ui_core_trace(void) {
 }
 
 static const char *const commands[] = {"ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench",
-        "ui-pause", "ui-resume", "wallpaper"};
+        "ui-pause", "ui-resume", "wallpaper", "app-start-bench", "app-relink", "ui-cjk"};
 
 bool ui_core_paused(void) {
 	return paused;
@@ -238,6 +242,49 @@ static int command(int argc, char *argv[]) {
 		ui_bench();
 		return 0;
 	}
+	if (!strcmp(cmd, "app-start-bench")) {
+		if (ui_start_bench(argc > 1 ? (unsigned)atoi(argv[1]) : 0) < 0)
+			return fail(cmd, "already running", NULL);
+		printf("app-start-bench: OK\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "ui-cjk")) {
+		/* The CJK fallback's state (D131) and widths of a kanji, a Hangul syllable and an arrow
+		   in the body font: a placeholder box is narrower than a glyph. "show" puts them on
+		   the top layer, "hide" takes them away. */
+		static lv_obj_t *label;
+		if (argc > 1 && !strcmp(argv[1], "show") && !label) {
+			label = lv_label_create(lv_layer_top());
+			lv_obj_set_style_text_font(label, UI_FONT_BODY, 0);
+			lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+			lv_obj_set_style_bg_color(label, lv_color_white(), 0);
+			lv_obj_set_style_text_color(label, lv_color_black(), 0);
+			/* "日本語 한국어 → 中文" */
+			lv_label_set_text(label, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E \xED\x95\x9C\xEA\xB5\xAD"
+			                         "\xEC\x96\xB4 \xE2\x86\x92 \xE4\xB8\xAD\xE6\x96\x87");
+			lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
+		} else if (argc > 1 && !strcmp(argv[1], "hide") && label) {
+			lv_obj_delete(label);
+			label = NULL;
+		}
+#ifdef FW89_CJK_PACKAGE
+		const char *state = ui_cjk_state();
+#else
+		const char *state = "builtin";
+#endif
+		printf("ui-cjk: %s 65e5=%u d55c=%u 2192=%u\n", state,
+		        lv_font_get_glyph_width(UI_FONT_BODY, 0x65E5, 0),
+		        lv_font_get_glyph_width(UI_FONT_BODY, 0xD55C, 0),
+		        lv_font_get_glyph_width(UI_FONT_BODY, 0x2192, 0));
+		return 0;
+	}
+	if (!strcmp(cmd, "app-relink")) {
+		int n = ui_relink_test();
+		if (n < 0)
+			return fail(cmd, "can't start", NULL);
+		printf("app-relink: OK %d modules\n", n);
+		return 0;
+	}
 	const struct fw89_app_def *app = app_command(cmd);
 
 	if (app) {
@@ -248,7 +295,10 @@ static int command(int argc, char *argv[]) {
 				return fail(cmd, "can't start", NULL);
 			a = ui_app_running(cmd);
 		}
-		return app->command(a, argc - 1, argv + 1);
+		/* A packaged app's command is its package's, loaded now. */
+		if (!a->def->command || a->def->command == ui_package_command)
+			return fail(cmd, "can't start", NULL);
+		return a->def->command(a, argc - 1, argv + 1);
 	}
 	return fail(cmd, "unknown command", NULL);
 }

@@ -26,6 +26,8 @@ the sampled PCs with their counts, to set beside a disassembly. For games, use
 --profile-after S to skip the first S wall-clock seconds of loading and initialization.
 To sample a single stage use its preceding and closing reports as console markers,
 for example --profile-from "Bench: arcs" --profile-until "Bench: png ".
+--samples-out FILE also writes the samples, "count address" per line, for the hot-code choice
+of tools/sdk/fw89pkg.py hot (sdk/guide.md, "Hot code").
 Exit 77 when the fullflash is not set.
 """
 
@@ -113,6 +115,7 @@ def main():
     p.add_argument('--jar', type=Path)
     p.add_argument('--shot-after', type=int, default=240)
     p.add_argument('--profile', type=int, default=0, metavar='N')
+    p.add_argument('--samples-out', type=Path, metavar='FILE')
     p.add_argument('--settle', type=float, default=0, metavar='S',
                    help='extra wall-clock seconds to wait after test-cfg before launching Java')
     p.add_argument('--profile-after', type=float, default=0, metavar='S')
@@ -217,6 +220,8 @@ def main():
         if mon is not None:
             mon.close()
         run([PY, 'tools/emu/emu.py', 'stop', name])
+    if samples and a.samples_out:
+        a.samples_out.write_text(''.join(f'{c} {pc:#x}\n' for pc, c in sorted(samples.items())))
     if samples and a.pcs:
         a.pcs.write_text(''.join(f'{pc:08x} {c}\n' for pc, c in sorted(samples.items())))
     if samples:

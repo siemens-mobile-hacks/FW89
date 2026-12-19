@@ -106,6 +106,10 @@ def main():
     p.add_argument('--list', action='store_true', help='print the C files and stop')
     p.add_argument('--ram-boot', action='store_true',
                    help="leave fonts.toml's flash_only ranges out (RAM-boot payloads)")
+    p.add_argument('--cjk-base', action='store_true',
+                   help='also write ui_font_cjk_<n>_base.c: the CJK fallback without the '
+                        'flash_only ranges, the image\'s part when the cjkfont package has the '
+                        'rest (D131)')
     a = p.parse_args()
     cfg = fontcfg.load(a.config)
     if a.list:
@@ -140,6 +144,13 @@ def main():
         cjk_names[key] = name
         if missing:
             notes.append(f'{name}: {len(missing)} CJK characters missing')
+        if a.cjk_base:
+            base_cps = sorted({c for r in fcfg['range']
+                               if r['enabled'] and r['cjk'] and not r['flash_only']
+                               for c in r['cps']})
+            glyphs, _ = pick(faces, c['faces'], base_cps, False)
+            report.append((name + '_base',) + lvgl_bitmap_font.write(
+                a.out / f'{name}_base.c', name + '_base', glyphs, line, base))
 
     for style in STYLES:
         t = dens['type'][style]

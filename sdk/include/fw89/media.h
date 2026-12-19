@@ -67,6 +67,7 @@ enum fw89_cover_source {
 /* Text fields are UTF-8, as stored in the tags, cut at a character boundary. */
 #define FW89_MEDIA_TEXT 128
 
+#define FW89_STRUCT_V_SONG 1
 struct fw89_song {
 	uint32_t id;
 	uint32_t artist_id, album_id, genre_id, folder_id;
@@ -98,6 +99,7 @@ struct fw89_song {
 #define FW89_TAG_RIFF   0x40 /* WAV LIST/INFO */
 
 /* An artist, album, genre, folder or playlist. */
+#define FW89_STRUCT_V_MEDIA_GROUP 1
 struct fw89_media_group {
 	uint32_t id;
 	uint32_t songs;             /* songs in it (playlists: entries) */
@@ -111,6 +113,7 @@ struct fw89_media_group {
 	char sub[FW89_MEDIA_TEXT];  /* albums: the artist; folders: the whole path */
 };
 
+#define FW89_STRUCT_V_MEDIA_STATUS 1
 struct fw89_media_status {
 	uint32_t generation; /* changes with every new library */
 	uint32_t songs;
@@ -148,6 +151,7 @@ int fw89_media_cover(uint32_t cover, int size, uint16_t *px, size_t cap_px);
 
 /* --- The queue ---------------------------------------------------------------------------- */
 
+#define FW89_STRUCT_V_NOW 1
 struct fw89_now {
 	uint32_t song;        /* FW89_MEDIA_NONE: the queue is empty */
 	uint32_t pos;         /* the song's position in the queue (play order) */

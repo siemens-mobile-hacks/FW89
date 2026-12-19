@@ -12,7 +12,7 @@ const full = profile === 's66full';
 const board: Board = {
 	name: full ? 's66full' : 'r65diag',
 	file: 'doc/hw/sgold-flash.md',
-	flash: { base: 0xA0000000, size: 0x2000000, block: 0x20000, mapVersion: 1 },
+	flash: { base: 0xA0000000, size: 0x2000000, block: 0x20000, mapVersion: 1, imageIntoApps: false },
 	regions: [
 		{ name: 'fw', kind: 'fw', start: 0xA0080000, size: full ? 0xD80000 : 0x180000 },
 		// The diagnostic has no saved stock copy or recovery entry.

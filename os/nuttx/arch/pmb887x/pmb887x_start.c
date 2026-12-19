@@ -27,6 +27,8 @@
 #include <platform/logs.h>
 #endif
 
+#include <platform/memprot.h>
+
 #include "arm.h"
 #include "arm_internal.h"
 #include "chip.h"
@@ -254,6 +256,7 @@ _Noreturn void fw89_os_start(uint32_t boot_flags) {
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	pmb887x_paging_init();
 #endif
+	memprot_lock_image();
 #ifdef USE_EARLYSERIALINIT
 	arm_earlyserialinit();
 #endif

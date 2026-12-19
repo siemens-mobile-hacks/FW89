@@ -15,7 +15,7 @@ import time
 
 from PIL import Image
 
-from sgold_shell import Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
+from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
 import stock_light  # noqa: E402  (on the path through sgold_shell)
 
 sys.path.insert(0, str(ROOT))
@@ -28,9 +28,9 @@ from tools.sgold.full import package, validate  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
-    'menu': '4a0d8c900a73f73ed573f8c4328230680247245ea95424baee1e740ee99f91e5',
+    'menu': '374da56548cb540970f3f323edba9be5ec1652faa1f625aede8e1b2bb4b79e99',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': '0809c27c5e8be461329de6e4003b674451bf4aa63e01ad144c4d87c9965a611e',
+    'files': '3368fa5cfbc102459281e041df0c255fe68b6fb58e8de1484e562b8764555533',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
@@ -393,34 +393,30 @@ def check_files(base, flash, ram):
 
 
 def reject_bad_stream(name, base, image, tmp):
-    # Flip one payload byte in the disposable input. The S66 data and descriptors stay intact.
-    changed = bytearray(base)
-    if audio.embedded(image):
-        # Re-seal the outer image to exercise the runtime stream check.
-        edited = bytearray(image)
-        start = edited.index(audio.MARKER) + len(audio.MARKER)
-        _, lo, hi, _ = audio.PARTS[0]
-        edited[start + hi - lo + 7] ^= 1
-        edited[0x64:0x84] = bytes(32)
-        edited[0x64:0x84] = hashlib.sha256(edited).digest()
-        image = bytes(edited)
-    else:
-        changed[0x11A888D] ^= 1
+    # The stream is the image's own (D111): flip one byte of the embedded copy and re-seal the
+    # image. The DSP must stay off and never see a word; storage is independent of it.
+    require(audio.embedded(image), 'the image carries no S66 DSP stream')
+    edited = bytearray(image)
+    start = edited.index(audio.MARKER) + len(audio.MARKER)
+    _, lo, hi, _ = audio.PARTS[0]
+    edited[start + hi - lo + 7] ^= 1
+    edited[0x64:0x84] = bytes(32)
+    edited[0x64:0x84] = hashlib.sha256(edited).digest()
+    image = bytes(edited)
     flash = tmp / 'unsupported.bin'
-    package('s66', changed, image, flash)
+    package('s66', base, image, flash)
     con = Console(name)
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
         '--sim', 'none', '--trace-io', 'DSP,SCU', '--trace-time')
     try:
-        wait(con, 'ui: storage settings.drive_io')
-        require('sgold: invalid audio or calibration' in con.text(), 'damaged DSP stream accepted')
-        require('sgold: /data mounted' not in con.text(), 'unexpected mount after a resource error')
-        require('fw89_main: audiod 0' not in con.text(), 'audio started despite invalid DSP stream')
+        wait(con, 'fw89_main: ui 0', timeout=60)
+        # platform/dsp/manager.c refuses it: dsp_start() answers -EBADMSG.
+        require('fw89_main: dsp -74' in con.text(), 'damaged DSP stream accepted')
+        require('sgold: /data mounted' in con.text(), 'storage depends on the DSP stream')
     finally:
         run(*EMU, 'stop', name)
-    package('s66', changed, image, con.log.parent / 'flash.bin', verify=True)
     trace = (con.log.parent / 'trace.log').read_text(errors='replace')
-    require('[DSP] WRITE' not in trace, 'DSP writes before validation')
+    require('[DSP] WRITE' not in trace, 'DSP writes with an invalid stream')
 
 
 def check_restored_data(base, image, used, tmp):
@@ -429,6 +425,7 @@ def check_restored_data(base, image, used, tmp):
     actual = used.read_bytes()
     expected = bytearray(base)
     expected[0x260000:0x800000] = actual[0x260000:0x800000]
+    expected[0x1000000:0x17E0000] = actual[0x1000000:0x17E0000]  # the apps area (D114)
     expected[0x1800000:] = actual[0x1800000:]
     require(expected != base, 'no persistent edits')
     require(restored.read_bytes() == expected, 'restoring the OS lost filesystem edits')
@@ -531,6 +528,8 @@ def main():
         package('s66', base, image, flash, restore=original)
         require(original.read_bytes() == base, 'restoration mismatch')
         reject_bad_stream(args.name + '-bad', base, image, Path(tmp))
+        # The kit's apps file: the image's default packages (D131), as the Flasher writes it.
+        default_apps(flash)
         try:
             exercise(args.name, flash)
         finally:

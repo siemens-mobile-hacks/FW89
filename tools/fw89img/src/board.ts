@@ -11,14 +11,16 @@ export const DEFAULT_BOARDS = join(REPO_ROOT, 'boards');
 export const KINDS = ['kept', 'fw', 'stock', 'crashlog', 'apps', 'data', 'spare'] as const;
 export type RegionKind = typeof KINDS[number];
 export const KEPT_NAMES = ['BCORE', 'EELITE', 'EEFULL'] as const;
-// Kinds a board has exactly one region of.
-const SINGLE_KINDS: RegionKind[] = ['fw', 'stock', 'crashlog', 'apps', 'data'];
+// Kinds a board has exactly one region of; it has one or more apps regions (D111).
+const SINGLE_KINDS: RegionKind[] = ['fw', 'stock', 'crashlog', 'data'];
 // The bootcore jumps through the word at 0xA0080038 (doc/hw/boot-handover.md).
 export const FW_SLOT_OFFSET = 0x80000;
-// Installed apps call the firmware and are called by it with ARM BL (D43, S9.2).
+// Installed packages call the firmware and are called by it with ARM BL (D43, D111, S9.2).
 export const BL_REACH = 32 * 0x100000;
-// The image header has room for this many regions (header.ts).
+// The image header has room for this many regions (header.ts): all of a one-board image's, only
+// IMAGE_KINDS of a shared image's. A board itself may have a few more.
 export const MAX_REGIONS = 10;
+const MAX_BOARD_REGIONS = 16;
 
 export interface Region {
 	name: string;
@@ -30,7 +32,9 @@ export interface Region {
 export interface Board {
 	name: string;
 	file: string;
-	flash: { base: number; size: number; block: number; mapVersion: number };
+	// imageIntoApps: the image may run past the fw region into the apps region right after it,
+	// whose apps area then starts after the image's end (D111: the EL71/E71 until FFmpeg is a package).
+	flash: { base: number; size: number; block: number; mapVersion: number; imageIntoApps: boolean };
 	regions: Region[];
 	bootcore: { name: string; version: number };
 	// 0 when the board file doesn't give one (T1.3 settles the EL71's).
@@ -152,7 +156,13 @@ export function checkBoard(name: string, file: string, doc: Table): Board {
 		size: int(flashTable, 'size', `${file} [flash]`, 1),
 		block: int(flashTable, 'block', `${file} [flash]`, 0x1000),
 		mapVersion: int(flashTable, 'map_version', `${file} [flash]`, 1, 0xFFFF),
+		imageIntoApps: false,
 	};
+	if (flashTable.image_into_apps !== undefined) {
+		if (typeof flashTable.image_into_apps !== 'boolean')
+			fail(`${file} [flash]: "image_into_apps" must be true or false`);
+		flash.imageIntoApps = flashTable.image_into_apps;
+	}
 	if (flash.block & (flash.block - 1))
 		fail(`${file}: the erase block 0x${hex(flash.block, 0)} isn't a power of two`);
 
@@ -236,8 +246,10 @@ function checkMap(file: string, flash: Board['flash'], regions: Region[]): void 
 		if (count !== 1)
 			fail(`${file}: the map needs exactly one "${kind}" region, not ${count}`);
 	}
-	if (regions.length > MAX_REGIONS)
-		fail(`${file}: ${regions.length} regions; the image header has room for ${MAX_REGIONS}`);
+	if (!regions.some((r) => r.kind === 'apps'))
+		fail(`${file}: the map needs at least one "apps" region`);
+	if (regions.length > MAX_BOARD_REGIONS)
+		fail(`${file}: ${regions.length} regions; a board has at most ${MAX_BOARD_REGIONS}`);
 
 	const sorted = [...regions].sort((a, b) => a.start - b.start);
 	let at = flash.base;
@@ -254,9 +266,42 @@ function checkMap(file: string, flash: Board['flash'], regions: Region[]): void 
 	const fw = regions.find((r) => r.kind === 'fw')!;
 	if (fw.start !== flash.base + FW_SLOT_OFFSET)
 		fail(`${file}: the fw region must start at ${hex(flash.base + FW_SLOT_OFFSET)}, where the bootcore starts the firmware`);
-	const apps = regions.find((r) => r.kind === 'apps')!;
-	if (Math.max(apps.start + apps.size, fw.start + fw.size) - Math.min(apps.start, fw.start) > BL_REACH)
-		fail(`${file}: the apps region at ${hex(apps.start)} is out of BL reach of the fw region (32 MiB)`);
+	for (const apps of regions.filter((r) => r.kind === 'apps')) {
+		if (Math.max(apps.start + apps.size, fw.start + fw.size) - Math.min(apps.start, fw.start) > BL_REACH)
+			fail(`${file}: the apps region at ${hex(apps.start)} is out of BL reach of the fw region (32 MiB)`);
+	}
+	if (flash.imageIntoApps && !regions.some((r) => r.kind === 'apps' && r.start === fw.start + fw.size))
+		fail(`${file}: image_into_apps needs an apps region right after the fw region`);
+}
+
+// The apps regions in address order (D111: together, the apps area).
+export function appsRegions(board: Board): Region[] {
+	return board.regions.filter((r) => r.kind === 'apps').sort((a, b) => a.start - b.start);
+}
+
+// The most bytes an image may have: the fw region, and with imageIntoApps the apps region after it.
+export function imageRoom(board: Board): number {
+	const fw = regionOf(board, 'fw');
+	const next = board.flash.imageIntoApps ? appsRegions(board).find((r) => r.start === fw.start + fw.size) : undefined;
+	return fw.size + (next?.size ?? 0);
+}
+
+export function imageRoomText(board: Board): string {
+	const room = imageRoom(board);
+	return `${board.flash.imageIntoApps ? 'the fw region and the apps region after it hold' : 'the fw region holds'} ${room} (0x${room.toString(16).toUpperCase()})`;
+}
+
+// The apps area's spans for an image of LENGTH bytes: the apps regions, the one after fw starting at
+// the erase block after the image's end when the image runs into it (D111).
+export function appsSpans(board: Board, length: number): Region[] {
+	const fw = regionOf(board, 'fw');
+	const end = fw.start + Math.ceil(length / board.flash.block) * board.flash.block;
+	return appsRegions(board).flatMap((r) => {
+		if (end <= r.start || r.start + r.size <= fw.start)
+			return [r];
+		const start = Math.max(r.start, end);
+		return start < r.start + r.size ? [{ ...r, start, size: r.start + r.size - start }] : [];
+	});
 }
 
 export function regionOf(board: Board, kind: RegionKind): Region {

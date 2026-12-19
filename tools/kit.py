@@ -11,9 +11,11 @@ Card updates require --sdcard. The outputs are:
     release application payload <b>/fw89-s66-app.bin, beside its own diagnostic files);
   - card boot: sdcard/<b>/fw89.img, the same payload; the image it replaces is kept as
     fw89-previous.img. Only the EL71 and S75 have the stock patch that boots it (vkp/);
-  - flash, debug by default (release for S66 or with --release), unzipped, in flasher/<image>/: one install file for every
-    phone of a shared image (FW89-<rev>_<PHONES>_From_<addr>.bin, written at the fw region with
-    nothing else), and for the S66 the install and undo files of its backup (s66/).
+  - flash, debug by default (release for S66 or with --release), unzipped, in flasher/<image>/:
+    the install files for every phone of a shared image, the core (FW89-<rev>_<PHONES>_From_<addr>.bin,
+    the image, written at the fw region) and the apps area, one file per contiguous run
+    (FW89-<rev>_<PHONES>_Apps<n>_From_<addr>.bin, D111, written where it says, covering nothing
+    else; tools/apps_image.py), and for the S66 the install and undo files of its backup (s66/).
 Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
 S75 and S68, card boot on the EL71 and S75, the S66 full image; a failure is retried once alone)
@@ -38,6 +40,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'tools'))
+import apps_image  # noqa: E402
 BOARDS = ('el71', 'e71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
 RAM_TEST_BOARDS = ('el71', 's75', 's68')
@@ -163,16 +167,36 @@ def build_flash(image, phones, out, logs, env, debug):
             raise KitError(f'{image}: install files failed, see {log.with_name(f"install-{image}.log")}')
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
     # The image embeds each phone's stock resources (tools/embedded_audio.py, from kit.env's
-    # FW89_FULLFLASH_<B>), so it is the whole install: written at the fw region, nothing else.
+    # FW89_FULLFLASH_<B>), so it is the core install: written at the fw region, below the apps area.
     gen = (ROOT / f'build/{image}{suffix}/gen/fw89_embedded.h').read_text()
     missing = [p for p in phones if f'resources_{p}[]' not in gen]
     if missing:
         raise KitError(f'{image}: the image lacks the stock resources of {" ".join(missing)}')
     fwmap = json.loads((ROOT / f'build/{phones[0]}{suffix}/gen/flashmap.json').read_text())
     start = next(r for r in fwmap['flash']['region'] if r['kind'] == 'fw')['start'] - fwmap['flash']['base']
-    name = f'FW89-{env["FW89_KIT_REV"]}_{"_".join(p.upper() for p in phones)}_From_{start >> 16:04X}.bin'
-    shutil.copyfile(ROOT / f'build/{image}{suffix}/fw89-{image}.img', stage / name)
-    return {f'flasher/{image}/{name}': stage / name}
+    img = ROOT / f'build/{image}{suffix}/fw89-{image}.img'
+    phone_names = '_'.join(p.upper() for p in phones)
+    name = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_From_{start >> 16:04X}.bin'
+    shutil.copyfile(img, stage / name)
+    # The apps area (D111): one erased file per contiguous run, never the stock region or the
+    # crash log between them, as fw89.py flash makes them.
+    spans = apps_image.apps_spans(fwmap, img.stat().st_size)
+    apps_pattern = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_Apps{{n}}_From_{{from}}.bin'
+    apps_names = [apps_image.file_name(apps_pattern, n, s, fwmap['flash']['base'])
+                  for n, (s, _) in enumerate(apps_image.apps_runs(spans), 1)]
+    flash = out / f'{image}-apps-flash.bin'
+    cmd = [sys.executable, 'tools/fw89.py', 'flash', '--board', phones[0], '--base', str(base(env, phones[0])),
+           '--out', str(flash), '--apps-out', str(stage / apps_pattern)]
+    cmd += ['--debug'] if suffix else []
+    for p in phones[1:]:
+        cmd += ['--also', f'{p}={base(env, p)}']
+    apps_log = log.with_name(f'apps-{image}.log')
+    failed = run(cmd, apps_log, env)
+    for f in (flash, flash.with_name(flash.name + '.esn')):
+        f.unlink(missing_ok=True)
+    if failed:
+        raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
+    return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names)}
 
 
 def tests(board, kit, out, env, sdcard=True):

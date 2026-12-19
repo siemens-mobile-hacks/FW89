@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Installed packages (D111 step 4): the store, the installer and their UI in the emulator.
+
+Builds build/<board>-debug/ and boots it twice.
+
+First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stays):
+  - the store mounts an empty apps area, cut into writable and flasher-only pieces;
+  - the terminal installs shout.pkg89 (the textutil library, shout, and its share/ file) and
+    runs shout from the PATH, which reads /app/share/shout/motd.txt; installs hot.elf and runs
+    its hot function from the hot window; installs the documents app, built from apps/documents
+    with the SDK as an outside developer would, opens it, closes it and uninstalls it;
+  - Files installs counter.elf (Install, then the dialog's left key), Files shows it in /app/bin
+    and opens it as an app; a second install while it runs is refused ("Close counter first");
+  - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
+    uninstalls shout, and textutil, of its bundle, goes along;
+  - Files's install and the power cut run with slow flash ("fw89 flash-times"):
+    the UI answers during the install (its progress dialog: files-installing.png), no heartbeat
+    lapses (D111: an install in the UI thread starved powerd on the phone);
+  - a power cut: the emulator is stopped while hot.elf is being installed again; the next boot
+    finds hot either installed and running or not there at all, and installs it again.
+Second, a new core: the flash is made again with counter.elf, shout.pkg89 and hot.elf put in by
+the kit's tool linked against another core (every export moved, another core id), as a core
+update leaves them. The phone relinks them on its first start (each runs) and Settings → Apps
+uninstalls counter. Last the kit's packages for this core, in flash the phone writes only with
+the flasher on the EL71: the terminal uninstalls them (tombstones). No assertion and no unclaimed fault in any boot; each boot's serial log is
+kept as build/check/packages-<board>/serial-{first,cut,new-core}.log.
+
+  test/emu/packages_test.py --board el71|s75 [--name NAME] [--no-build]
+"""
+
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PY = sys.executable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from key_log import QEMU_KEYS  # noqa: E402
+ANSI = re.compile(r'\x1b\[[0-9;]*m')
+GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176'}
+BAD = re.compile(r'assert|unclaimed|PANIC|up_assert|did not reach its own code|'
+                 r'wdt: .*(missed|late|ran out)')
+# The kit's packages for "another core" (tools/appstore/storetool.c --shift).
+SHIFT = 0x40
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--name', help='emulator instance (default: packages-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    a = p.parse_args()
+    board, name = a.board, a.name or f'packages-{a.board}'
+    out = ROOT / 'build/check' / f'packages-{board}'
+    out.mkdir(parents=True, exist_ok=True)
+    run_dir = ROOT / 'build/run' / name
+    log_path = run_dir / 'serial.log'
+    failures = []
+
+    def run(cmd, **kw):
+        print('+', ' '.join(str(c) for c in cmd), flush=True)
+        return subprocess.run([str(c) for c in cmd], cwd=ROOT, **kw)
+
+    def emu(*args):
+        return run([PY, 'tools/emu/emu.py', *args]).returncode == 0
+
+    def mark():
+        return log_path.stat().st_size if log_path.exists() else 0
+
+    def since(start):
+        return [line for line in ANSI.sub('', log_path.read_bytes()[start:].decode(
+            'utf-8', 'replace')).splitlines() if line.strip()]
+
+    def wait(regex, start, timeout=10):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if any(re.search(regex, line) for line in since(start)):
+                return True
+            time.sleep(0.2)
+        print(f'packages: no {regex!r} within {timeout} s', flush=True)
+        return False
+
+    def send(line, expect, timeout=10):
+        return emu('serial', name, '--send', line + r'\n', '--expect', expect,
+                   '--timeout', str(timeout))
+
+    def check(ok, what):
+        print(f'{"ok" if ok else "FAIL"} packages: {what}', flush=True)
+        if not ok:
+            failures.append(what)
+
+    def term(line, expect, timeout=15):
+        start = mark()
+        send(f'fw89 terminal type {line}', r'terminal: (OK|FAIL)')
+        return wait(expect, start, timeout)
+
+    def key(role, settle=0.5):
+        emu('key', name, keys[role])
+        time.sleep(settle)
+
+    def boot(flash, what):
+        emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', '--rw')
+        ok = emu('serial', name, '--expect', 'input: END released', '--timeout', '150')
+        time.sleep(3)
+        emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
+        check(ok and send('fw89 terminal mirror', r'terminal: OK', 15), f'{what}: boots')
+
+    def stop(phase):
+        emu('stop', name)
+        if log_path.exists():
+            shutil.copyfile(log_path, out / f'serial-{phase}.log')
+
+    def clean(start, what):
+        bad = [line for line in since(start) if BAD.search(line)]
+        check(not bad, f'{what}: no assertion or unclaimed fault' + (f' ({bad[0]})' if bad else ''))
+
+    if not a.no_build:
+        if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode != 0:
+            sys.exit(f'FAIL {board}: packages: the build failed')
+    examples = ROOT / f'build/{GEN[board]}-debug/sdk/examples'
+    roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
+    keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_left', 'soft_right')}
+    pkgs = {n: examples / n for n in ('shout.pkg89', 'hot.elf', 'counter.elf')}
+    for f in pkgs.values():
+        if not f.exists():
+            sys.exit(f'FAIL {board}: packages: no {f}')
+    data = Path(tempfile.mkdtemp(prefix='packages-data-'))
+    try:
+        # The documents app, built outside the firmware with the SDK as a developer would, with
+        # an id of its own (test/emu/packages/docs.c): the built-in one holds "documents".
+        sdk = ROOT / f'build/{GEN[board]}-debug/sdk'
+        objs = []
+        for src in ['test/emu/packages/docs.c',
+                    *sorted(str(f.relative_to(ROOT)) for f in (ROOT / 'apps/documents').glob('*.c'))]:
+            objs.append(data / f'{Path(src).stem}.o')
+            if run([PY, 'tools/sdk/fw89pkg.py', 'cc', '--sdk', sdk, '-Wall', '-Wextra', '-Werror',
+                    '-c', src, '-o', objs[-1]]).returncode:
+                sys.exit(f'FAIL {board}: packages: the documents app does not build with the SDK')
+        pkgs['docs.elf'] = data / 'docs.elf'
+        if run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--sdk', sdk, '-o', pkgs['docs.elf'],
+                *objs]).returncode:
+            sys.exit(f'FAIL {board}: packages: the documents module does not link')
+        # The image's own documents package carries its components' licence texts (D131).
+        pkgs['documents.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/documents.pkg89'
+        (data / 'pkg').mkdir()
+        for n, f in pkgs.items():
+            shutil.copyfile(f, data / 'pkg' / n)
+        flash = out / 'flash.bin'
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+                '--no-samples', '--no-default-packages', '--out', flash]).returncode != 0:
+            sys.exit(f'FAIL {board}: packages: the flash failed (is FW89_FULLFLASH_'
+                     f'{board.upper()} set?)')
+
+        # --- First boot: install, run, uninstall -------------------------------------------
+        begin = 0
+        try:
+            boot(flash, 'first boot')
+            lines = since(begin)
+            check(any(re.search(r'store: 0 modules, \d+ of \d+ KiB free', x) for x in lines),
+                  'the store mounts an empty apps area')
+            # Flasher-only pieces exist where the image shares a partition with the area.
+            check(any('apps: piece' in x and 'writable' in x for x in lines),
+                  'the apps area has writable pieces')
+
+            check(term('install /data/pkg/shout.pkg89', r'terminal\| shout installed'),
+                  'the terminal installs shout.pkg89')
+            ok = term('shout hi there', r'terminal\| EREHT')
+            check(ok and wait(r'terminal\| Shout is a sample package', 0, 5),
+                  'shout runs from the PATH with textutil and reads /app/share/shout')
+            check(term('install /data/pkg/hot.elf', r'terminal\| hot installed'),
+                  'the terminal installs hot.elf')
+            check(term('hot 100', r'terminal\| hot: sum 5050 calls 1 at 0x9f[89a-f]'),
+                  'hot runs its hot function from the hot window')
+            check(term('install /data/pkg/docs.elf', r'terminal\| docs installed'),
+                  'the terminal installs the documents app built with the SDK')
+            check(send('fw89 files open /app/bin/docs.elf', r'files: OK', 5) and
+                  send('fw89 ui-state', r'ui-state: docs/', 5),
+                  'the installed documents app opens')
+            start = mark()
+            key('soft_right', 1)
+            check(wait(r'program: docs unloaded', start, 10), 'and is unloaded when closed')
+            check(term('uninstall docs', r'terminal\| docs uninstalled'), 'and uninstalls')
+            check(send('fw89 about licenses', r'about: OK licenses \d+, packages 0', 5),
+                  'About lists no package licences while none is installed')
+            key('soft_right', 1)
+            key('soft_right', 1)
+            check(term('install /data/pkg/documents.pkg89', r'terminal\| documents installed', 60),
+                  'the terminal installs the image\'s documents.pkg89')
+            check(term('ls /app/share/documents', r'terminal\| .*LICENSES\.txt'),
+                  'its licence texts are in /app/share/documents')
+            check(send('fw89 about licenses', r'about: OK licenses \d+, packages 1', 5),
+                  'About lists them after the image\'s own')
+            key('soft_right', 1)
+            key('soft_right', 1)
+            check(term('uninstall documents', r'terminal\| documents uninstalled'),
+                  'and it uninstalls')
+            check(term('ls /app/bin', r'terminal\| .*shout'), 'ls /app/bin lists shout')
+            check(term('ls /app/lib', r'terminal\| .*textutil'), 'ls /app/lib lists textutil')
+
+            # With slow flash (the emulator's finishes at once; 100 ms programs keep the small
+            # counter.elf's install on screen): the UI answers and shows the install's progress.
+            send('fw89 flash-times 100000 1024', r'flash-times: program', 5)
+            start = mark()
+            send('fw89 files option /data/pkg/counter.elf files.install_package', r'files: (OK|FAIL)')
+            key('soft_left', 0.3)
+            check(send('fw89 ui-state', r'ui-state: ', 3), 'the UI answers while Files installs')
+            emu('shot', name, out / 'files-installing.png')
+            check(wait(r'store: counter installed', start, 60), 'Files installs counter.elf')
+            send(r'fw89 flash-times 0 0', r'flash-times: program', 5)
+            time.sleep(1)
+            check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
+                  send('fw89 ui-state', r'ui-state: counter/main', 5),
+                  'Files opens the installed counter as an app')
+            check(term('install /data/pkg/hot.elf', r'terminal\| Close counter first'),
+                  'the store refuses writes while an installed app runs')
+            start = mark()
+            key('soft_right', 1)
+            check(wait(r'program: counter unloaded', start, 10), 'counter is unloaded when closed')
+
+            check(term('uninstall textutil', r'terminal\| textutil is a library other packages'),
+                  'the terminal refuses to uninstall a library in use')
+            check(term('uninstall hot', r'terminal\| hot uninstalled'),
+                  'the terminal uninstalls hot')
+            check(term('hot', r'terminal\| .*unknown command'), 'hot is gone')
+            start = mark()
+            send('fw89 files option /app/bin/shout.pkg89 files.uninstall', r'files: (OK|FAIL)')
+            key('soft_left', 2)
+            check(wait(r'store: shout uninstalled', start, 15), 'Files uninstalls shout')
+            start = mark()
+            check(term('ls /app/lib', r'terminal\| ', 5) and
+                  not any('textutil' in x for x in since(start) if 'terminal|' in x),
+                  'textutil went along with shout (its bundle)')
+
+            # A power cut while hot.elf is being installed: the instance is stopped at once. Slow
+            # programs (100 ms each, hot.elf is about 8 of them) put it among the install's writes.
+            send('fw89 flash-times 100000 1024', r'flash-times: program', 5)
+            start = mark()
+            send('fw89 terminal type install /data/pkg/hot.elf', r'terminal: (OK|FAIL)')
+            check(wait(r'terminal\| installing hot: 0%', start, 10), 'the install of hot starts')
+            time.sleep(0.5)
+            check(not any('hot installed' in x for x in since(start)),
+                  'the power cut falls inside the install')
+            clean(begin, 'first boot')
+        finally:
+            stop('first')
+
+        written = run_dir / 'flash.bin'
+        cut = out / 'flash-cut.bin'
+        shutil.copyfile(written, cut)
+        begin = 0
+        try:
+            boot(cut, 'after the power cut')
+            lines = since(begin)
+            check(any(re.search(r'store: \d+ modules', x) for x in lines),
+                  'the store mounts after the power cut')
+            had = term('packages', r'terminal\| hot ', 5)
+            if had:
+                check(term('hot 10', r'terminal\| hot: sum 55'), 'hot, installed before the cut, runs')
+                check(term('uninstall hot', r'terminal\| hot uninstalled'), 'and uninstalls')
+            check(term('install /data/pkg/hot.elf', r'terminal\| hot installed'),
+                  'hot installs again after the cut')
+            check(term('hot 10', r'terminal\| hot: sum 55'), 'and runs')
+            check(term('packages', r'terminal\| counter '), 'counter survived the cut')
+            clean(begin, 'after the power cut')
+        finally:
+            stop('cut')
+
+        # --- A new core: the kit's packages linked against another core --------------------
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+                '--no-samples', '--no-default-packages', '--out', flash,
+                '--package', pkgs['counter.elf'],
+                '--package', pkgs['shout.pkg89'], '--package', pkgs['hot.elf'],
+                '--package-shift', hex(SHIFT)]).returncode != 0:
+            sys.exit(f'FAIL {board}: packages: the flash with packages failed')
+        begin = 0
+        try:
+            boot(flash, 'new core')
+            # The relink is a job with its progress over the home screen; its mount line follows.
+            check(wait(r'store: 5 modules, .*mounted in \d+ ms \(flash \d+ ms, \d+ erases, '
+                       r'[1-9]\d* KiB programmed\)', begin, 30),
+                  'the store finds the 5 records the kit put in (4 modules and shout\'s files) '
+                  'and the first start relinks them as a job')
+            check(term('packages', r'terminal\| shout 1\.0 program$'),
+                  'the modules were relinked on the first start (none stale)')
+            check(term('shout ok', r'terminal\| KO'), 'the relinked shout runs')
+            check(term('hot 100', r'terminal\| hot: sum 5050'), 'the relinked hot runs')
+            check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
+                  send('fw89 ui-state', r'ui-state: counter/main', 5),
+                  'the relinked counter opens')
+            start = mark()
+            key('soft_right', 1)
+            wait(r'program: counter unloaded', start, 10)
+
+            start = mark()
+            check(send('fw89 apps manage', r'apps: OK', 5) and
+                  send('fw89 ui-state', r'ui-state: .*apps/packages', 5),
+                  'Settings → Apps lists the packages')
+            send('fw89 apps show counter', r'apps: OK', 5)
+            key('soft_left', 1)
+            key('soft_left', 2)
+            check(wait(r'store: counter uninstalled', start, 15),
+                  'Settings → Apps uninstalls counter')
+            check(not term('packages', r'terminal\| counter ', 5), 'counter is gone')
+            clean(begin, 'new core')
+        finally:
+            stop('new-core')
+
+        # --- The kit's packages for this core: uninstalled from flash the phone doesn't write ---
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+                '--no-samples', '--no-default-packages', '--out', flash,
+                '--package', pkgs['counter.elf'],
+                '--package', pkgs['shout.pkg89']]).returncode != 0:
+            sys.exit(f'FAIL {board}: packages: the flash with packages failed')
+        begin = 0
+        try:
+            boot(flash, 'kit packages')
+            check(term('uninstall counter', r'terminal\| counter uninstalled'),
+                  'the terminal uninstalls a package the kit put in (a tombstone)')
+            check(term('uninstall shout', r'terminal\| shout uninstalled'),
+                  'and shout, with its bundle')
+            check(not term('packages', r'terminal\| (counter|shout|textutil) ', 5),
+                  'none of them is left')
+            clean(begin, 'kit packages')
+        finally:
+            stop('kit')
+    finally:
+        shutil.rmtree(data, ignore_errors=True)
+
+    if failures:
+        print(f'FAIL {board}: packages: {len(failures)} failed: ' + '; '.join(failures))
+        sys.exit(1)
+    print(f'PASS {board}: packages')
+
+
+if __name__ == '__main__':
+    main()

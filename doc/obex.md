@@ -155,6 +155,7 @@ tests/hw scripts on the emulator): FW89 EL71 23.3 / 23.1 s at 115200, 3.4 / 3.1 
 | Cache | /cache | mounted (RAM boot: the phone's FFS_1, D68) |
 | Config | /config | mounted (RAM boot: FFS_2) |
 | MMCard | /card | a card is mounted (storaged) |
+| Apps | /app, read-only: the installed packages as .elf and .pkg89 files (D111) | the apps area is mounted |
 
 The stock lists Cache, Config and Data always, and MMCard last when a card is in. Root entries
 are `modified="19970101T000000" user-perm="W"` with `group-perm="W"` (MMCard: `"RW"`). Folders

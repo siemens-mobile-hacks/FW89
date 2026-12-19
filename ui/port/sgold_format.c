@@ -26,6 +26,14 @@
 static bool pending, setup;
 static atomic_int result;
 
+static bool old_disk(void) {
+#ifdef FW89_SGOLD_FULL
+	return fw89_storage_old_disk();
+#else
+	return false;
+#endif
+}
+
 bool ui_format_setup(void) {
 #ifdef FW89_SGOLD_FULL
 	enum fw89_storage_state state = fw89_storage_state();
@@ -37,6 +45,13 @@ bool ui_format_setup(void) {
 #endif
 	pending = setup;
 	return setup;
+}
+
+void ui_format_notice(void) {
+#ifdef FW89_SGOLD_FULL
+	if (fw89_storage_old_disk())
+		ui_toast_show(ui_tr("settings.drive_old"), FW89_ICON_WARNING);
+#endif
 }
 
 void ui_format_prompt(void) {
@@ -252,6 +267,7 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 	else
 		show(panel, fd, state == FW89_STORAGE_MISSING ? "settings.drive_missing" :
 		                state == FW89_STORAGE_DAMAGED ? "settings.drive_damaged" :
+		                old_disk()                    ? "settings.drive_old_replace" :
 		                                                 "settings.drive_replace",
 		        setup ? "settings.drive_create" : "settings.drive_next", cancel);
 	for (;;) {

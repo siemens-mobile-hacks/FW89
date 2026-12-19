@@ -13,6 +13,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/system/store.h>
+
 #include "files.h"
 
 /* Below the UI (100) and mediad (90): copying never delays a key or a scan step. */
@@ -615,6 +617,61 @@ static void ask_delete(fw89_screen *s, struct files_entry *e) {
 	fw89_dialog_show(s, &dlg);
 }
 
+/* --- Packages (D111) ----------------------------------------------------------------------- */
+
+static void package_done(fw89_screen *s, int ret, const char *why) {
+	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_CHECK);
+	files_refresh(files_of(s));
+}
+
+static void package_chosen(fw89_screen *s, bool left) {
+	if (left)
+		fw89_store_run(s, FW89_STORE_JOB_INSTALL, files_of(s)->install, package_done);
+}
+
+void files_ask_install_package(fw89_screen *s, const char *path) {
+	struct files *f = files_of(s);
+	char meta[48], free_s[24];
+	uint32_t free_bytes, total;
+	snprintf(f->install, sizeof(f->install), "%s", path);
+	fw89_store_space(&free_bytes, &total);
+	fw89_format_size(free_s, sizeof(free_s), free_bytes);
+	snprintf(meta, sizeof(meta), "%s %s", free_s, fw89_tr("files.apps_free"));
+	struct fw89_dialog d = {.icon = FW89_ICON_SQUARES_FOUR,
+	        .tone = FW89_TONE_ACCENT,
+	        .title = fw89_tr("files.install_package_title"),
+	        .name = fw89_path_name(path),
+	        .meta = meta,
+	        .text = fw89_tr("files.install_package_text"),
+	        .left = fw89_tr("files.install"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = package_chosen};
+	fw89_dialog_show(s, &d);
+}
+
+static void uninstalled(fw89_screen *s, int ret, const char *why) {
+	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_TRASH);
+	files_refresh(files_of(s));
+}
+
+static void uninstall_done(fw89_screen *s, bool left) {
+	struct files_entry *e = focused(s);
+	if (left && e)
+		fw89_store_run(s, FW89_STORE_JOB_UNINSTALL, e->name, uninstalled);
+}
+
+static void ask_uninstall(fw89_screen *s, struct files_entry *e) {
+	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
+	        .tone = FW89_TONE_DANGER,
+	        .title = fw89_tr("files.uninstall_title"),
+	        .name = e->name,
+	        .text = fw89_tr("files.uninstall_text"),
+	        .left = fw89_tr("files.uninstall"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = uninstall_done};
+	fw89_dialog_show(s, &dlg);
+}
+
 /* --- Rename and new folder ------------------------------------------------------------------ */
 
 /* Checks a name typed in the editor for the folder; NULL if it can be used. */
@@ -713,11 +770,13 @@ static void edit(fw89_screen *s, struct files_entry *e) {
 
 enum {
 	OPT_OPEN,
+	OPT_INSTALL,
 	OPT_TEXT,
 	OPT_HEX,
 	OPT_COPY,
 	OPT_MOVE,
 	OPT_DELETE,
+	OPT_UNINSTALL,
 	OPT_RENAME,
 	OPT_ZIP,
 	OPT_INFO,
@@ -725,12 +784,25 @@ enum {
 	OPT_COUNT
 };
 
-/* The sheet's options for e: Open as text and as hex only for files. */
+/* A folder of /app whose entries can be uninstalled. */
+static bool app_folder(const char *path) {
+	return !strcmp(path, "/app/bin") || !strcmp(path, "/app/lib") || !strcmp(path, "/app/share");
+}
+
+/* The sheet's options for e: Open as text and as hex only for files; Install for packages
+   outside /app, Uninstall for what is in it. */
 static unsigned option_list(
         const struct files_folder *d, const struct files_entry *e, uint8_t ops[OPT_COUNT]) {
 	unsigned n = 0;
-	bool readonly = files_drive_readonly(files_drive_of(d->path));
+	int drive = files_drive_of(d->path);
+	bool readonly = files_drive_readonly(drive);
 	for (unsigned i = 0; i < OPT_COUNT; i++) {
+		if (i == OPT_INSTALL &&
+		        (e->dir || drive == DRIVE_APPS || !files_is_package(e->name) ||
+		                !fw89_store_available()))
+			continue;
+		if (i == OPT_UNINSTALL && !app_folder(d->path))
+			continue;
 		if (readonly && (i == OPT_MOVE || i == OPT_DELETE || i == OPT_RENAME ||
 		                        i == OPT_ZIP || i == OPT_NEW))
 			continue;
@@ -773,6 +845,12 @@ static void option_chosen(fw89_screen *s, int index) {
 		case OPT_DELETE:
 			ask_delete(s, e);
 			break;
+		case OPT_INSTALL:
+			files_ask_install_package(s, path);
+			break;
+		case OPT_UNINSTALL:
+			ask_uninstall(s, e);
+			break;
 		case OPT_RENAME:
 			edit(s, e);
 			break;
@@ -791,10 +869,27 @@ static void option_chosen(fw89_screen *s, int index) {
 	}
 }
 
+static const char *const option_keys[OPT_COUNT] = {NULL, "files.install_package", "files.open_text",
+	        "files.open_hex", "files.copy", "files.move", "files.delete", "files.uninstall",
+	        "files.rename", "documents.zip", "files.info", "files.new_folder"};
+
+#ifdef FW89_DEBUG
+int files_option(fw89_screen *s, const char *key) {
+	struct files_folder *d = folder_of(s);
+	struct files_entry *e = focused(s);
+	uint8_t ops[OPT_COUNT];
+	unsigned n = d->n && e ? option_list(d, e, ops) : 0;
+	for (unsigned i = 0; i < n; i++)
+		if (option_keys[ops[i]] && !strcmp(option_keys[ops[i]], key)) {
+			option_chosen(s, (int)i);
+			return 0;
+		}
+	return -ENOENT;
+}
+#endif
+
 void files_options(fw89_screen *s) {
-	static const char *const keys[OPT_COUNT] = {NULL, "files.open_text", "files.open_hex",
-	        "files.copy", "files.move", "files.delete", "files.rename", "documents.zip", "files.info",
-	        "files.new_folder"};
+	const char *const *keys = option_keys;
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = focused(s);
 	const char *items[OPT_COUNT];

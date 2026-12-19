@@ -43,6 +43,10 @@ void flashmap_set_min_busy(uint32_t us) {
 	hal_cfi_set_min_busy(us);
 }
 
+void flashmap_set_min_erase(uint32_t us) {
+	hal_cfi_set_min_erase(us);
+}
+
 static const struct fw89_board_region *region_at(uint32_t addr) {
 	for (unsigned i = 0; i < fw89_board()->region_count; i++) {
 		const struct fw89_board_region *r = &fw89_board()->regions[i];
@@ -78,13 +82,15 @@ const struct hal_cfi_chip *flashmap_chip(uint32_t addr) {
 	return chip_at(addr);
 }
 
-/* The code FW89 runs from the flash (the fw and apps regions): no data block may share a
- * read-while-write partition with it, or a program would take the code out of read-array mode
- * (a die without partitions, doc/hw/flash-chips.md). */
+/* The code FW89 runs from the flash (the fw region up to the end of the last apps region): no
+ * data block may share a read-while-write partition with it, or a program would take the code
+ * out of read-array mode (a die without partitions, doc/hw/flash-chips.md). */
 static bool shares_code(const struct hal_cfi_chip *c, uint32_t addr) {
-#if defined(FW89_FLASH_FW_START) && defined(FW89_FLASH_APPS_START)
+#if defined(FW89_FLASH_FW_START) && defined(FW89_FLASH_APPS_SPANS)
+	static const uint32_t apps[FW89_FLASH_APPS_COUNT][2] = FW89_FLASH_APPS_SPANS;
 	uint32_t start, size;
-	const uint32_t code = FW89_FLASH_FW_START, code_end = FW89_FLASH_APPS_START + FW89_FLASH_APPS_SIZE;
+	const uint32_t code = FW89_FLASH_FW_START;
+	const uint32_t code_end = apps[FW89_FLASH_APPS_COUNT - 1][0] + apps[FW89_FLASH_APPS_COUNT - 1][1];
 
 	if (hal_cfi_partition(c, addr, &start, &size))
 		return true;
@@ -158,10 +164,10 @@ int flashmap_init_readonly(void) {
 	return 0;
 }
 
-/* What FW89 reads of the flash outside /data while it runs: the battery calibration in EELITE,
- * the DSP stream and the MIDI bank in fw and stock (doc/ramboot.md, "Writing the FFS"). */
+/* What FW89 reads of the flash outside /data while it runs: the battery calibration in EELITE
+ * and its own code and data in fw. The stock region is no longer read (D124). */
 static bool read_at_run_time(const struct fw89_board_region *r) {
-	return !strcmp(r->name, "EELITE") || !strcmp(r->name, "fw") || !strcmp(r->name, "stock");
+	return !strcmp(r->name, "EELITE") || !strcmp(r->name, "fw");
 }
 
 const char *flashmap_shares_partition(uint32_t addr, uint32_t len) {
@@ -364,6 +370,41 @@ enum flashmap_layout flashmap_identify(void) {
 			return FLASHMAP_UNKNOWN;
 		}
 	return FLASHMAP_ERASED;
+}
+
+bool flashmap_grown_head(uint32_t head) {
+	const struct fw89_board *b = fw89_board();
+	uint32_t header = fw89_board_is(FW89_PHONE_S75) ? 0 : g_data.block - 32;
+	uint32_t first = head / g_data.block;
+	unsigned outside = 0;
+
+	if (!g_data.blocks || head % g_data.block || first >= g_data.blocks)
+		return false;
+	for (uint32_t i = 0; i < g_data.blocks; i++) {
+		uint32_t addr = g_data.start + i * g_data.block;
+		const uint8_t *h = FLASHMAP_PTR(addr + header);
+		bool labelled = !memcmp(h + 12, "\xf0\xff\xff\xff", 4) || !memcmp(h + 12, "\xc0\xff\xff\xff", 4);
+		if (i < first) {
+			/* The head was the apps area: nothing of a volume may be in it. */
+			if (labelled)
+				return false;
+			continue;
+		}
+		bool ffs0 = labelled && !memcmp(h, "FFS_0\0\0", 8);
+		if (!ffs0 && (labelled || !on_the_way(h, "FFS_0")))
+			return false;
+		outside += ffs0 && (b->stock_ffs_count != 3 || addr < b->stock_ffs[0].start ||
+		                           addr - b->stock_ffs[0].start >= b->stock_ffs[0].size);
+	}
+	return outside > 0;
+}
+
+bool flashmap_block_erased(uint32_t off) {
+	const uint32_t *w = FLASHMAP_PTR(g_data.start + off);
+	for (uint32_t i = 0; i < g_data.block / sizeof(*w); i++)
+		if (w[i] != UINT32_MAX)
+			return false;
+	return true;
 }
 
 /* Runs op on [addr, addr + len) one erase block at a time, unlocking each block for it. */

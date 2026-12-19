@@ -17,6 +17,7 @@ enum fw89_sms_state {
 	FW89_SMS_REPORT_OTHER,
 };
 
+#define FW89_STRUCT_V_SMS 1
 struct fw89_sms {
 	uint32_t id;
 	uint32_t time; /* Unix seconds, 0 if unavailable */
@@ -67,6 +68,7 @@ int fw89_sms_sim_copy(uint32_t id, uint32_t *ticket);
 int fw89_sms_sim_result(uint32_t ticket);
 
 #define FW89_BROADCAST_TOPICS 8
+#define FW89_STRUCT_V_BROADCAST 1
 struct fw89_broadcast {
 	uint16_t id, serial;
 	uint8_t dcs, page, pages;

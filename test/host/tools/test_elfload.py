@@ -1,0 +1,263 @@
+# SPDX-License-Identifier: MIT
+"""lib/elfload, the phone's module linker, and tools/sdk/fw89pkg.py (D111).
+
+The modules of test/arm/elfload/modules are built with fw89pkg.py against a small SDK directory
+whose "core" is test/arm/elfload/elfrun.c, then linked and run by elfrun.elf under qemu-arm:
+every relocation type, veneers to ARM and Thumb imports, libraries, missing providers, provider
+and structure versions. The host build of elfrun (ASan, UBSan) links damaged copies of a module,
+which must fail cleanly. Skipped without arm-none-eabi-gcc and qemu-arm.
+"""
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+HARNESS = ROOT / 'test/arm/elfload'
+MODULES = HARNESS / 'modules'
+FW89PKG = ROOT / 'tools/sdk/fw89pkg.py'
+LIB = ROOT / 'lib/elfload'
+CORE = ['core_add', 'core_mul', 'core_take_app', 'core_value', 'memcpy', 'printf', 'puts',
+        'snprintf', 'strlen', 'core_missing']
+HAVE_TOOLS = shutil.which('arm-none-eabi-gcc') and shutil.which('qemu-arm')
+
+sys.path.insert(0, str(ROOT / 'tools/sdk'))
+import elf32  # noqa: E402
+import fw89pkg  # noqa: E402
+
+
+def run(*cmd, check=True, **kw):
+    p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True,
+                       errors='replace', **kw)
+    if check and p.returncode:
+        raise AssertionError(f'{cmd} failed ({p.returncode}):\n{p.stdout}\n{p.stderr}')
+    return p
+
+
+@unittest.skipUnless(HAVE_TOOLS, 'needs arm-none-eabi-gcc and qemu-arm')
+class ElfLoad(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix='elfload-'))
+        cls.sdk = cls.tmp / 'sdk'
+        cls.sdk.mkdir()
+        (cls.sdk / 'sdk.json').write_text(
+            '{"image": "test", "exports": "exports.txt", "include": ["%s"], "cflags": '
+            '["-mcpu=arm926ej-s", "-marm", "-Os", "-ffunction-sections", "-fdata-sections", '
+            '"-fno-common", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", '
+            '"-Wall", "-Werror"]}' % (ROOT / 'sdk/include'))
+        (cls.sdk / 'exports.txt').write_text('core 0.44\n' + '\n'.join(sorted(CORE)) + '\n')
+        cls.arm = cls.tmp / 'elfrun.elf'
+        run('arm-none-eabi-gcc', '-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-Wall',
+            '-Wextra', '-Werror', f'-I{LIB / "include"}', '--specs=rdimon.specs',
+            '-Wl,-Ttext-segment=0x100000', '-o', cls.arm, HARNESS / 'elfrun.c',
+            LIB / 'src/elfload.c')
+        cls.host = cls.tmp / 'elfrun-host'
+        san = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all']
+        run(os.environ.get('CC', 'cc'), '-std=c17', '-D_POSIX_C_SOURCE=200809L',
+            '-D_ISOC11_SOURCE', '-DELFRUN_HOST', '-g', '-O1', '-Wall', '-Wextra', '-Werror', *san,
+            f'-I{LIB / "include"}', '-o', cls.host, HARNESS / 'elfrun.c', LIB / 'src/elfload.c')
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def module(self, out, *sources, opts=(), defines=(), thumb=False):
+        objs = []
+        for src in sources:
+            obj = self.tmp / f'{out}-{Path(src).stem}.o'
+            p = run(sys.executable, FW89PKG, 'cc', '--sdk', self.sdk, *defines, '-c',
+                    MODULES / src, '-o', obj, check=False)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            objs.append(obj)
+        elf = self.tmp / f'{out}.elf'
+        p = run(sys.executable, FW89PKG, 'elf', '--sdk', self.sdk, '-o', elf, *opts,
+                *(['--thumb'] if thumb else []), *objs, check=False)
+        return elf, p
+
+    def built(self, out, *sources, **kw):
+        elf, p = self.module(out, *sources, **kw)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return elf
+
+    def elfrun(self, *args):
+        return run('qemu-arm', '-cpu', 'arm926', self.arm, *args, check=False)
+
+    def test_relocations(self):
+        elf = self.built('relocs', 'relocs.c', 'relocs_asm.S', thumb=True)
+        module = elf32.Elf(elf.read_bytes())
+        kinds = {elf32.R_ARM.get(t) for rs in module.relocations().values() for _, t, _ in rs}
+        self.assertLessEqual({'ABS32', 'REL32', 'PC24', 'CALL', 'JUMP24', 'THM_CALL', 'V4BX'},
+                             kinds)
+        p = self.elfrun(elf, 'first')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.splitlines()[1:], [
+            'add 5', 'ops 9 20', 'value 42', 'bss 1 data 5', 'thumb 1101 1102', 't2a 105',
+            'rel32 1041 pc24 42 tail 58', 'args 2 first', 'exit 3'])
+        man, imports, _ = fw89pkg.describe(module)
+        # A patch per import's veneer and per data word holding an import's address.
+        words = sum(1 for rs in module.relocations().values() for _, t, sym in rs
+                    if not sym.defined and elf32.R_ARM.get(t) in ('ABS32', 'REL32', 'TARGET1'))
+        self.assertGreaterEqual(words, 1)
+        line = p.stdout.splitlines()[0]
+        self.assertIn(f'imports {len(imports)} patches {len(imports) + words}', line)
+        self.assertEqual(man['stack'], '8192')
+
+    def test_arm_only_by_default(self):
+        _, p = self.module('thumb-refused', 'relocs.c', 'relocs_asm.S')
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn('Thumb code', p.stderr)
+
+    def test_library(self):
+        lib = self.built('lib', 'lib.c')
+        _, _, exports = fw89pkg.describe(elf32.Elf(lib.read_bytes()))
+        self.assertEqual(sorted(exports), ['mylib_counter', 'mylib_twice'])
+        names = {s.name for s in elf32.Elf(lib.read_bytes()).symbols
+                 if s.bind == elf32.STB_GLOBAL and s.defined}
+        self.assertEqual(names, {'mylib_counter', 'mylib_twice'})
+        user = self.built('user', 'user.c', defines=['-DUSER_NEEDS="1.2"'], opts=['--lib', lib])
+        _, imports, _ = fw89pkg.describe(elf32.Elf(user.read_bytes()))
+        self.assertIn(('mylib_twice', 'mylib'), imports)
+        p = self.elfrun('--lib', lib, user)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('lib 42 1', p.stdout)
+        p = self.elfrun(user)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('error: needs mylib, which is not installed', p.stdout)
+
+    def test_library_too_old(self):
+        lib = self.built('lib2', 'lib.c')
+        user = self.built('user2', 'user.c', defines=['-DUSER_NEEDS="2.0"'], opts=['--lib', lib])
+        p = self.elfrun('--lib', lib, user)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('error: needs mylib 2.0 or newer, 1.5 is installed', p.stdout)
+
+    def test_core_too_old(self):
+        elf = self.built('abi-core', 'abi.c')
+        self.assertIn(('core', '0.44'), fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]
+                      ['requires'])
+        p = self.elfrun('--core', '0.44.1', elf)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        p = self.elfrun('--core', '0.9', elf)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('error: needs core 0.44 or newer, 0.9 is installed', p.stdout)
+
+    def test_missing_provider(self):
+        elf = self.built('missing', 'missing.c')
+        p = self.elfrun(elf)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('error: core does not export core_missing', p.stdout)
+        (self.sdk / 'exports.txt').write_text('core 0.44\nprintf\n')
+        try:
+            _, b = self.module('missing2', 'missing.c')
+        finally:
+            (self.sdk / 'exports.txt').write_text('core 0.44\n' + '\n'.join(sorted(CORE)) + '\n')
+        self.assertNotEqual(b.returncode, 0)
+        self.assertIn('core_missing: exported neither by the firmware', b.stderr)
+
+    def test_structure_versions(self):
+        elf = self.built('abi', 'abi.c')
+        self.assertIn('fw89_app_def:1', fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]['abi'])
+        p = self.elfrun(elf)
+        self.assertIn('took 1', p.stdout)
+        p = self.elfrun('--abi', '2', '1', elf)
+        self.assertIn('took 1', p.stdout, 'the firmware still accepts v1')
+        p = self.elfrun('--abi', '2', '2', elf)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('error: core_take_app: built with struct fw89_app_def v1, firmware takes '
+                      'v2-2', p.stdout)
+
+    def test_manifest_from_options(self):
+        # Sources without fw89/package.h (an app built outside the firmware): the manifest made
+        # from the options carries the structure versions too.
+        src = self.tmp / 'plain.c'
+        src.write_text('int main(void) { return 0; }\n')
+        obj = self.tmp / 'plain.o'
+        run(sys.executable, FW89PKG, 'cc', '--sdk', self.sdk, '-c', src, '-o', obj)
+        elf = self.tmp / 'plain.elf'
+        run(sys.executable, FW89PKG, 'elf', '--sdk', self.sdk, '--name', 'plain', '--version',
+            '1.0', '--kind', 'console', '-o', elf, obj)
+        man = fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]
+        self.assertEqual((man['name'], man['kind'], man['entry']), ('plain', 'console', 'main'))
+        self.assertIn('fw89_app_def:1', man['abi'])
+
+    def test_unsupported_relocation(self):
+        _, p = self.module('badreloc', 'badreloc.S')
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn('R_ARM_MOVW_ABS_NC', p.stderr)
+        elf = self.built('badreloc2', 'badreloc.S', opts=['--no-reloc-check'])
+        p = self.elfrun(elf)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('error: relocation type 43 against core_value is not supported', p.stdout)
+
+    def test_damaged_modules_fail_cleanly(self):
+        elf = self.built('fuzz', 'relocs.c', 'relocs_asm.S', thumb=True)
+        good = elf.read_bytes()
+        p = run(self.host, elf, check=False)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rng = random.Random(89)
+        bad = self.tmp / 'bad.elf'
+        cases = [good[:n] for n in (0, 4, 51, 52, 200, len(good) // 2, len(good) - 1)]
+        for _ in range(400):
+            data = bytearray(good)
+            for _ in range(rng.randint(1, 4)):
+                at = rng.randrange(len(data))
+                data[at] = rng.randrange(256)
+            cases.append(bytes(data))
+        for data in cases:
+            bad.write_bytes(data)
+            p = run(self.host, bad, check=False)
+            self.assertIn(p.returncode, (0, 1), p.stdout + p.stderr)
+            if p.returncode:
+                self.assertIn('error: ', p.stdout)
+
+    def test_package(self):
+        lib = self.built('pkglib', 'lib.c')
+        user = self.built('pkguser', 'user.c', defines=['-DUSER_NEEDS="1.0"'], opts=['--lib', lib])
+        res = self.tmp / 'readme.txt'
+        res.write_text('hello\n')
+        pkg = self.tmp / 'demo.pkg89'
+        run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'demo', '--version', '1.0',
+            '--res', f'doc/readme.txt={res}', lib, user)
+        with zipfile.ZipFile(pkg) as z:
+            self.assertEqual(z.namelist(), ['manifest', 'mylib.elf', 'user.elf',
+                                            'share/doc/readme.txt'])
+            man = fw89pkg.package_manifest(z.read('manifest'))
+        self.assertEqual(man['elf'], ['mylib.elf', 'user.elf'])
+        p = run(sys.executable, FW89PKG, 'info', pkg)
+        self.assertIn('imports from mylib: mylib_counter mylib_twice', p.stdout)
+        p = run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'demo', '--version', '1.0',
+                '--res', f'../x={res}', lib, check=False)
+        self.assertNotEqual(p.returncode, 0)
+
+    def test_hot_selection(self):
+        elf = self.built('hot', 'relocs.c', 'relocs_asm.S', thumb=True)
+        obj = self.tmp / 'hot-relocs.o'
+        image = elf32.Elf(obj.read_bytes())
+        samples = self.tmp / 'samples.txt'
+        samples.write_text('# count name-or-address\n50 arm_local\n30 main\n5 thumb_calls_arm\n'
+                           '1 unknown_function\n')
+        chosen = fw89pkg.choose_hot(fw89pkg.read_samples(samples), image,
+                                    elf32.Elf(obj.read_bytes()), budget=64)
+        self.assertEqual([c[0] for c in chosen][:1], ['arm_local'])
+        self.assertLessEqual(sum(c[2] for c in chosen), 64)
+        listing = self.tmp / 'hot.txt'
+        listing.write_text('arm_local\n')
+        hot = self.built('hot2', 'relocs.c', 'relocs_asm.S', thumb=True,
+                         opts=['--hot', listing])
+        sec = elf32.Elf(hot.read_bytes()).section('.fw89.hot')
+        self.assertIsNotNone(sec)
+        self.assertGreater(sec.size, 0)
+        p = self.elfrun(hot, 'x')
+        self.assertIn('t2a 105', p.stdout)
+        self.assertRegex(p.stdout.splitlines()[0], r'hot [1-9]')
+        self.assertTrue(elf)
+
+
+if __name__ == '__main__':
+    unittest.main()

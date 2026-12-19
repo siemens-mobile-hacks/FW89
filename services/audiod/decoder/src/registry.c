@@ -57,6 +57,12 @@ void dec_unregister(const struct dec_backend *b) {
 	}
 }
 
+#ifndef DEC_LIBRARY
+void dec_set_library_ops(const struct dec_library_ops *ops) {
+	(void)ops;
+}
+#endif
+
 void dec_register_arm(void) {
 	static const struct dec_backend *const arm[] = {
 #ifdef DEC_HAVE_WAV

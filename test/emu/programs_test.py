@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Programs and apps from .elf files run from RAM (D111 step 3, fw89/program.h).
+
+Flashes build/<board>-debug/ with the SDK's examples and test/emu/programs/ in /data/bin, boots
+it and, through the terminal (its debug command mirrors its output to the console) and Files:
+  - hello with arguments greets each, echoes a typed line, and Ctrl-C ends it;
+  - spin, which loops without calling anything, is forced out by Ctrl-C within a second;
+  - fault null, stack, undef and code (a write to its own code, which is read-only) each end
+    with the reason on the terminal and status 128+signal, and the terminal goes on;
+  - huge (24 MiB of data) fails with "not enough memory";
+  - leak's blocks are freed when it ends: the heap is back where it was;
+  - Files opens hello.elf in the terminal and counter.elf as an app, which counts with Centre,
+    is unloaded when closed and opens again.
+No assertion, no unclaimed fault and no "program: ... did not reach its own code" in the run.
+The instance is always stopped; the serial log is build/run/<name>/serial.log.
+
+  test/emu/programs_test.py --board el71 [--name NAME] [--no-build]
+"""
+
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+PY = sys.executable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from key_log import QEMU_KEYS  # noqa: E402
+ANSI = re.compile(r'\x1b\[[0-9;]*m')
+HEAP = re.compile(r'fw89: free heap \d+ used \d+ free (\d+) largest \d+')
+PROGRAMS = ('hello', 'counter', 'fault', 'spin', 'huge', 'leak')
+HEAP_SLACK = 32 * 1024
+STATUS_BAR = {320: 22, 176: 14}  # by screen height (EL71, S75/S68)
+
+
+def same_below_status(shot, golden):
+    """The status bar shows the clock: the rest of the screen must be the golden's exactly."""
+    with Image.open(shot) as a, Image.open(golden) as b:
+        if a.size != b.size:
+            return False
+        top = STATUS_BAR[a.size[1]]
+        box = (0, top, a.size[0], a.size[1])
+        return a.convert('RGB').crop(box).tobytes() == b.convert('RGB').crop(box).tobytes()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--name', help='emulator instance (default: programs-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    a = p.parse_args()
+    board, name = a.board, a.name or f'programs-{a.board}'
+    out = ROOT / 'build/check' / f'programs-{board}'
+    out.mkdir(parents=True, exist_ok=True)
+    log_path = ROOT / 'build/run' / name / 'serial.log'
+    failures = []
+
+    def run(cmd, **kw):
+        print('+', ' '.join(str(c) for c in cmd), flush=True)
+        return subprocess.run([str(c) for c in cmd], cwd=ROOT, **kw)
+
+    def emu(*args):
+        return run([PY, 'tools/emu/emu.py', *args]).returncode == 0
+
+    def mark():
+        return log_path.stat().st_size
+
+    def since(start):
+        return [line for line in ANSI.sub('', log_path.read_bytes()[start:].decode(
+            'utf-8', 'replace')).splitlines() if line.strip()]
+
+    def wait(regex, start, timeout=10):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if any(re.search(regex, line) for line in since(start)):
+                return True
+            time.sleep(0.2)
+        print(f'programs: no {regex!r} within {timeout} s', flush=True)
+        return False
+
+    def send(line, expect, timeout=10):
+        return emu('serial', name, '--send', line + r'\n', '--expect', expect,
+                   '--timeout', str(timeout))
+
+    def check(ok, what):
+        print(f'{"ok" if ok else "FAIL"} programs: {what}', flush=True)
+        if not ok:
+            failures.append(what)
+
+    def term(line, expect, timeout=10):
+        start = mark()
+        send(f'fw89 terminal type {line}', r'terminal: (OK|FAIL)')
+        return wait(expect, start, timeout), start
+
+    def heap_free():
+        start = mark()
+        send('fw89 free', r'fw89: free heap')
+        found = [m for line in since(start) if (m := HEAP.search(line))]
+        return int(found[-1].group(1)) if found else 0
+
+    if not a.no_build:
+        if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode != 0:
+            sys.exit(f'FAIL {board}: programs: the build failed')
+    gen = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176'}[board]
+    examples = ROOT / f'build/{gen}-debug/sdk/examples'
+    roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
+    keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_right')}
+    data = Path(tempfile.mkdtemp(prefix='programs-data-'))
+    try:
+        (data / 'bin').mkdir()
+        for prog in PROGRAMS:
+            src = examples / f'{prog}.elf'
+            if not src.exists():
+                sys.exit(f'FAIL {board}: programs: no {src}')
+            shutil.copyfile(src, data / 'bin' / f'{prog}.elf')
+        flash = out / 'flash.bin'
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+                '--no-samples', '--out', flash]).returncode != 0:
+            sys.exit(f'FAIL {board}: programs: the flash failed (is FW89_FULLFLASH_'
+                     f'{board.upper()} set?)')
+        emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial')
+        try:
+            emu('serial', name, '--expect', 'input: END released', '--timeout', '150')
+            time.sleep(3)
+            begin = mark()
+            emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
+            check(send('fw89 terminal mirror', r'terminal: OK', 15), 'the terminal mirrors')
+
+            ok, _ = term('/data/bin/hello.elf alice bob', r'terminal\| hello, bob')
+            check(ok, 'hello greets its arguments')
+            ok, _ = term('hi there', r'terminal\| you typed: hi there')
+            check(ok, 'hello echoes a typed line')
+            start = mark()
+            send('fw89 terminal ctrl-c', r'terminal: OK')
+            check(wait(r'program: hello ended', start, 5), 'Ctrl-C ends hello')
+
+            ok, start = term('/data/bin/spin.elf', r'terminal\| spin: spinning')
+            t0 = time.monotonic()
+            send('fw89 terminal ctrl-c', r'terminal: OK')
+            ok = ok and wait(r'program: spin ended, status 130', start, 5)
+            check(ok and time.monotonic() - t0 < 3, 'Ctrl-C forces spin out of its loop')
+
+            for how, reason, sig in (('null', r'segmentation fault at 00000000', 139),
+                                     ('stack', r'stack overflow', 139),
+                                     ('undef', r'illegal instruction', 132),
+                                     ('code', r'segmentation fault at [0-9a-f]{8}', 139)):
+                ok, start = term(f'/data/bin/fault.elf {how}', rf'terminal\| fault: {reason}')
+                ok = ok and wait(rf'program: fault ended, status {sig}', start, 5)
+                lines = since(start)
+                check(ok and not any('survived' in line for line in lines),
+                      f'fault {how}: "{reason}", status {sig}')
+                ok, _ = term('/data/bin/hello.elf again', r'terminal\| hello, again')
+                send('fw89 terminal ctrl-c', r'terminal: OK')
+                check(ok, f'fault {how}: the terminal runs the next program')
+
+            ok, _ = term('/data/bin/huge.elf', r'terminal\| Not enough memory to run huge')
+            check(ok, 'huge fails with "not enough memory"')
+
+            heap0 = heap_free()
+            ok, start = term('/data/bin/leak.elf 16', r'terminal\| leak: 16 blocks')
+            ok = ok and wait(r'program: leak ended', start, 5)
+            time.sleep(0.5)
+            heap1 = heap_free()
+            # 1 MiB was allocated: the heap is back to where it was, give or take the services'.
+            check(ok and heap1 >= heap0 - HEAP_SLACK,
+                  f'leak\'s blocks are freed: heap free {heap0} before, {heap1} after')
+
+            start = mark()
+            send('fw89 files open /data/bin/hello.elf', r'files: (OK|FAIL)')
+            check(wait(r'terminal\| hello, world', start, 10), 'Files runs hello in the terminal')
+            send('fw89 terminal ctrl-c', r'terminal: OK')
+            wait(r'program: hello ended', start, 5)
+
+            start = mark()
+            send('fw89 files open /data/bin/counter.elf', r'files: (OK|FAIL)')
+            check(send('fw89 ui-state', r'ui-state: counter/main', 5),
+                  'Files opens counter as an app')
+            emu('key', name, keys['center'])
+            emu('key', name, keys['center'])
+            time.sleep(1)
+            shot = out / 'counter.png'
+            check(emu('shot', name, shot) and same_below_status(
+                shot, ROOT / f'test/emu/{board}/goldens/programs-counter.png'),
+                  'counter counts with Centre (goldens/programs-counter.png, below the status bar)')
+            emu('key', name, keys['soft_right'])
+            check(wait(r'program: counter unloaded', start, 10), 'counter is unloaded when closed')
+            check(send('fw89 files open /data/bin/counter.elf', r'files: OK', 5) and
+                  send('fw89 ui-state', r'ui-state: counter/main', 5), 'counter opens again')
+            emu('key', name, keys['soft_right'])
+            wait(r'program: counter unloaded', start, 10)
+
+            lines = since(begin)
+            bad = [line for line in lines if re.search(
+                r'assert|Assertion|up_assert|PANIC|did not reach its own code|arm_dataabort|'
+                r'arm_prefetchabort|arm_undefinedinsn', line)]
+            check(not bad, f'no assertion or unclaimed fault ({bad[:3]})')
+        finally:
+            emu('stop', name)
+    finally:
+        shutil.rmtree(data, ignore_errors=True)
+    if failures:
+        print(f'FAIL {board}: programs: {len(failures)} failed', flush=True)
+        sys.exit(1)
+    print(f'PASS {board}: programs', flush=True)
+
+
+if __name__ == '__main__':
+    main()

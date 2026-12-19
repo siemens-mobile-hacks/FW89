@@ -1,0 +1,274 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The apps store (D111): installed modules, linked in place in the apps area's flash.
+ *
+ * The area is a list of NOR spans (program clears bits, erase sets a block to 0xFF). A module is a
+ * record starting on a 4 KiB page: a header page (magic, sequence number, size, CRCs, the commit
+ * and dead words, a directory), then its code, hot code, data image, relocations, imports,
+ * exports and names. Writing one is: header, body, read back and checked, then the commit word;
+ * a record without it is garbage. Removing one is its dead word. Among live records of one name
+ * the highest sequence number wins, so a power cut at any write leaves either the old module or
+ * the new one. Records never change otherwise: a module that must move (compaction) or relink
+ * (a core or library update) is written again as a fresh copy, from its own bytes and its
+ * relocation list (each relocation with its original addend), and the old copy is then marked
+ * dead.
+ *
+ * A span may be read-only at run time (its flash partition holds something else FW89 reads, so
+ * programming it would stall that): the flasher fills it, the store runs what is there and never
+ * writes it. Copies made of its modules go elsewhere and win by their sequence number; an
+ * uninstall writes a tombstone (a record that only says "NAME is gone") instead of the dead word.
+ *
+ * Code and read-only data run where they lie in flash; calls to the core and to libraries are
+ * direct where BL reaches. Variables have a fixed address in a data window and hot code one in a
+ * hot window (both virtual, chosen at install): the platform maps RAM there while the module is
+ * in use (appstore_open).
+ *
+ * POSIX only (malloc); the platform gives the flash, the core's exports and the mappings.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "elfload/elfload.h"
+
+#define APPSTORE_PAGE      4096u
+#define APPSTORE_MAX_SPANS 8
+#define APPSTORE_MAX       96 /* records the store keeps track of, live or not */
+#define APPSTORE_NAME_MAX  31
+
+enum appstore_kind {
+	APPSTORE_CONSOLE = 1, /* the values of FW89_MODULE_* (fw89/program.h) */
+	APPSTORE_UI = 2,
+	APPSTORE_LIBRARY = 3,
+	APPSTORE_RESOURCES = 4, /* a bundle's share/ files */
+	APPSTORE_TOMBSTONE = 5, /* inside the store only: a read-only span's module is gone */
+};
+
+enum appstore_state {
+	APPSTORE_READY,   /* linked against what is installed now */
+	APPSTORE_WAITING, /* a provider is missing or too old: missing[] */
+	APPSTORE_REBUILD, /* an import is gone or a structure changed: missing[] */
+	APPSTORE_STALE,   /* linked against an older core or library: relinked at the next chance */
+};
+
+struct appstore_span {
+	uint32_t start, size, block; /* flash addresses; start and size multiples of block */
+	bool readonly;               /* never programmed or erased: the flasher writes it */
+};
+
+struct appstore_flash {
+	void *ctx;
+	unsigned nspans;
+	struct appstore_span span[APPSTORE_MAX_SPANS];
+	/* The bytes at a flash address of a span (memory-mapped on the phone). */
+	const uint8_t *(*map)(void *ctx, uint32_t addr);
+	/* Clears bits only; 0 or a negative errno. LEN and ADDR are multiples of 4. */
+	int (*program)(void *ctx, uint32_t addr, const void *src, size_t len);
+	/* One erase block. */
+	int (*erase)(void *ctx, uint32_t addr);
+};
+
+/* An installed module (live record). Strings point into flash. */
+struct appstore_module {
+	uint32_t addr, size; /* the record */
+	uint32_t seq;
+	uint8_t kind, state;
+	bool thumb_entry;
+	const char *name, *version, *bundle;
+	const char *manifest; /* NUL-separated key=value, manifest_len bytes */
+	uint32_t manifest_len;
+	uint32_t code, code_size;          /* run address (flash) and size, veneers included */
+	uint32_t hot, hot_va, hot_size;    /* hot bytes in flash, their run address, size */
+	uint32_t data, data_init;          /* the data image in flash and its length */
+	uint32_t data_va, data_size;       /* run address and size, .bss included */
+	uint32_t entry;                    /* run address of the manifest's entry, or 0 */
+	uint32_t stack;                    /* console programs: the manifest's stack, or 0 */
+	char missing[APPSTORE_NAME_MAX + 1]; /* WAITING: the provider; REBUILD: the import */
+	/* Resources (APPSTORE_RESOURCES): a directory of name, offset, size. */
+	uint32_t res, res_count;
+	int opened;  /* appstore_open count */
+	bool broken; /* a relink found an import gone or a structure changed: REBUILD */
+	uint8_t buried; /* inside the store: a tombstone's kind of module */
+	bool sorted;    /* its relocations in emit order (older records are relinked first) */
+};
+
+/* What the store needs from the firmware it links against. */
+/* An install's steps, in order (appstore_env.step). */
+enum appstore_step {
+	APPSTORE_STEP_CHECK,  /* the module parsed and linked a first time */
+	APPSTORE_STEP_ROOM,   /* room found: the area scanned, erases, and moves when compacting */
+	APPSTORE_STEP_LINK,   /* linked at its place */
+	APPSTORE_STEP_WRITE,  /* programmed */
+	APPSTORE_STEP_FINISH, /* read back, committed, what it replaces retired, dependents relinked */
+};
+
+/* Flash work since the caller zeroed appstore.work: done, and expected by the allocations. */
+struct appstore_work {
+	uint32_t erased, erases;
+	uint32_t programmed, bytes;
+};
+
+#define APPSTORE_FIRMWARE 0x100 /* or-ed into resolve_core's kind */
+
+struct appstore_env {
+	void *ctx;
+	const char *core_version; /* "0.44" */
+	uint32_t core_id;         /* changes with every core build: its exports' addresses */
+	/* Resolves a core export for a module of KIND (a console program's malloc is not a UI
+	 * app's), with APPSTORE_FIRMWARE set for FW89's own packages (manifest "firmware"), which
+	 * may also import the firmware-only names: 0 or -ENOENT. */
+	int (*resolve_core)(void *ctx, const char *name, int kind, struct elfload_symbol *out);
+	const struct elfload_abi *abi;
+	unsigned abi_count;
+	uint32_t data_window, data_window_size; /* virtual windows for variables and hot code */
+	uint32_t hot_window, hot_window_size;
+	/* The module runs (or its code is otherwise in use): it is not moved, relinked or
+	 * uninstalled now. May be NULL. */
+	bool (*in_use)(void *ctx, const struct appstore_module *m);
+	/* Maps SIZE bytes of RAM at VA for a module's variables: the first INIT_LEN from INIT, the
+	 * rest zero. 0 or a negative errno. */
+	int (*map_data)(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len);
+	/* Maps hot code at VA: a RAM copy of SIZE bytes at FLASH if memory allows, the flash pages
+	 * themselves otherwise. Read-only and executable either way. */
+	int (*map_hot)(void *ctx, uint32_t va, uint32_t flash, uint32_t size);
+	void (*unmap)(void *ctx, uint32_t va, uint32_t size);
+	/* After each program and erase: appstore.work. May be NULL. */
+	void (*progress)(void *ctx, const struct appstore_work *w);
+	/* At the start of each of an install's steps (enum appstore_step). May be NULL. */
+	void (*step)(void *ctx, int step);
+	/* appstore_relink: before each module it links again, DONE of TOTAL (the stale ones at its
+	 * start), and DONE == TOTAL at its end. May be NULL. */
+	void (*relinking)(void *ctx, unsigned done, unsigned total);
+};
+
+struct appstore {
+	struct appstore_flash f;
+	struct appstore_env e;
+	unsigned n; /* every record found, live, dead or uncommitted */
+	struct appstore_module rec[APPSTORE_MAX];
+	uint8_t live[APPSTORE_MAX]; /* rec[i] is the live copy of its name */
+	uint8_t tomb[APPSTORE_MAX]; /* rec[i] is a tombstone still hiding a read-only copy */
+	uint32_t next_seq;
+	uint32_t writes; /* program and erase calls made, for the tests */
+	struct appstore_work work; /* env.progress: the caller zeroes it before a call */
+	bool finish_step;          /* write_record: report APPSTORE_STEP_FINISH after programming */
+	char error[128];
+	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */
+};
+
+/* Reads the area: finishes what a power cut interrupted (marks superseded copies dead), works
+ * out every module's state, and relinks stale modules if RELINK (the first start after a core
+ * update). 0 or a negative errno; error[] says why. */
+int appstore_mount(struct appstore *s, const struct appstore_flash *f,
+        const struct appstore_env *e, bool relink);
+
+/* Installs a module (a relocatable .elf from fw89pkg.py) as part of BUNDLE (its own name if
+ * NULL). The latest install of a name wins; a module whose provider is missing is installed
+ * WAITING and linked when the provider arrives. Waiting dependents of a new library are linked.
+ * 0 or a negative errno (-ENOSPC: it doesn't fit even after compaction; -ELOOP: a circular
+ * dependency; -EBUSY: something it would replace is in use); why[] says it for the user. */
+int appstore_install(struct appstore *s, const void *elf, size_t len, const char *bundle,
+        char *why, size_t why_len);
+
+/* A bundle's resources: COUNT files, NAMES[i] with LENS[i] bytes at DATA[i]. */
+int appstore_install_resources(struct appstore *s, const char *bundle, unsigned count,
+        const char *const names[], const void *const data[], const uint32_t lens[], char *why,
+        size_t why_len);
+
+/* Uninstalls a module: a library others use is refused (-EBUSY), so is a running module. With an
+ * app or a program go its bundle's libraries nothing else uses, and the bundle's resources once
+ * nothing of it is left. */
+int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t why_len);
+
+/* Relinks every stale module now (a fresh copy each). 0 or the first error. */
+int appstore_relink(struct appstore *s);
+/* Stale modules, which appstore_relink would link again, and their records' bytes in BYTES. */
+unsigned appstore_stale(const struct appstore *s, uint32_t *bytes);
+
+/* Moves live modules together so that the free space is in one piece where possible, and erases
+ * what no live module uses. */
+int appstore_compact(struct appstore *s);
+
+/* Live modules, in install order. */
+unsigned appstore_count(const struct appstore *s);
+const struct appstore_module *appstore_at(const struct appstore *s, unsigned index);
+const struct appstore_module *appstore_find(const struct appstore *s, const char *name);
+const char *appstore_manifest(const struct appstore_module *m, const char *key, unsigned index);
+/* A library's export, as its users are linked to it: 0 or -ENOENT. */
+int appstore_export(const struct appstore *s, const struct appstore_module *m, const char *name,
+        uint32_t *addr);
+/* A resource of a bundle: its bytes in flash and length, or NULL. */
+const uint8_t *appstore_resource(const struct appstore *s, const char *bundle, const char *name,
+        uint32_t *len);
+/* Resource I of a resources record (0 <= I < res_count): its name, bytes and length. */
+const char *appstore_resource_at(const struct appstore *s, const struct appstore_module *m,
+        unsigned i, const uint8_t **bytes, uint32_t *len);
+
+/* Bytes the area could still take after compaction, and in all. */
+void appstore_space(const struct appstore *s, uint32_t *free, uint32_t *total);
+
+/* Maps a module's variables and hot code, and those of the libraries it uses, for running it
+ * (counted). 0 or a negative errno (not READY, or out of memory). */
+int appstore_open(struct appstore *s, const struct appstore_module *m);
+void appstore_close(struct appstore *s, const struct appstore_module *m);
+
+const char *appstore_state_name(int state);
+
+/* --- The packages again (D111): what /app gives to read ----------------------------------------
+ *
+ * A module's record rebuilt into the relocatable .elf it was installed from: its code, hot code
+ * and data with every relocated word as the .elf had it, its relocations, imports, exports,
+ * entry and manifest. Installing it anywhere links it as the original. A bundle (more than one
+ * record: modules, share/ files) comes out as a .pkg89 of all of them. Nothing is built in
+ * memory: any range of the file is made from the records when it is read, under the store's
+ * lock, so the records must not change in between (*_check says whether they did). */
+struct appstore_elf {
+	uint32_t addr, seq, size;
+	uint32_t nrel, run[ELFLOAD_REGIONS], runs[ELFLOAD_REGIONS]; /* each region's relocations */
+	uint32_t entry_name, entry_len;  /* the entry's name in the manifest, when not an export */
+	uint32_t imports_len, nsyms, strtab_len;
+	uint32_t off[16], len[16]; /* each section's place in the file (emit.c's SEC_*) */
+	uint32_t shoff;
+};
+
+#define APPSTORE_PKG_MODULES 8
+#define APPSTORE_PKG_FILES   32
+
+struct appstore_pkg {
+	char bundle[APPSTORE_NAME_MAX + 1], version[16];
+	unsigned nmod, nfile;
+	char mod[APPSTORE_PKG_MODULES][APPSTORE_NAME_MAX + 1];
+	struct appstore_elf elf[APPSTORE_PKG_MODULES];
+	uint32_t res_addr, res_seq;
+	/* Per member (the manifest, the modules, the files): its CRC, the bytes it sums, its header. */
+	uint32_t crc[APPSTORE_PKG_MODULES + APPSTORE_PKG_FILES + 1];
+	uint32_t crc_done[APPSTORE_PKG_MODULES + APPSTORE_PKG_FILES + 1];
+	uint32_t local[APPSTORE_PKG_MODULES + APPSTORE_PKG_FILES + 1];
+	uint32_t manifest_len, cd, cd_len, size;
+};
+
+/* M's .elf: 0, -EAGAIN when its relocations are in an older record's order (a relink first). */
+int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
+        struct appstore_elf *e);
+/* LEN bytes of the .elf from OFF (fewer at its end): the count. */
+uint32_t appstore_elf_read(const struct appstore *s, const struct appstore_elf *e, uint32_t off,
+        void *buf, uint32_t len);
+
+/* Whether M is a bundle's head (it is shown as BUNDLE.pkg89) and the bundle has other records. */
+bool appstore_pkg_head(const struct appstore *s, const struct appstore_module *m);
+/* The .pkg89 of M's bundle, M its head: its layout and size. Its members' CRCs are summed by
+ * appstore_pkg_sum, a part at a time, before its bytes are read. */
+int appstore_pkg_open(const struct appstore *s, const struct appstore_module *m,
+        struct appstore_pkg *p);
+/* Sums up to LEN more bytes of the first member whose CRC isn't done: 1 when more is left, 0
+ * when all are done, -EIO. */
+int appstore_pkg_sum(const struct appstore *s, struct appstore_pkg *p, uint32_t len);
+/* LEN bytes from OFF (fewer at its end), the CRCs of the members they cover summed: the count. */
+uint32_t appstore_pkg_read(const struct appstore *s, const struct appstore_pkg *p, uint32_t off,
+        void *buf, uint32_t len);
+/* Whether the records P (or E) was made from are still the same: if not, open it again (a move
+ * or a relink gives the same bytes, an update other ones). */
+bool appstore_elf_check(const struct appstore *s, const struct appstore_elf *e, const char *name);
+bool appstore_pkg_check(const struct appstore *s, const struct appstore_pkg *p);

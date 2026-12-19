@@ -1318,6 +1318,8 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 wallpaper PATH\|default` | fits a JPEG or PNG to the screen and keeps it as the idle wallpaper (`/data/fw89var/settings/wallpaper`, the SDK's `fw89_wallpaper_set`), or goes back to the theme's: `wallpaper: OK` or `wallpaper: FAIL <errno>` |
 | `fw89 ui-bench` | `ui-bench: full-screen list render+update avg <us> us (<n> frames/s), list step avg <us> us` and `ui-bench: heap <bytes> bytes, used <n>, max used <n>, frag <n> %` (LVGL's heap) |
 | `fw89 erase-delay MS` | debug builds of installed images: Erase drives sleeps MS after each block it erases (0 off), so its progress screen can be watched in the emulator, which erases instantly ([emu-gaps/2026-12-06-cfi-flash-instant-operations.md](emu-gaps/2026-12-06-cfi-flash-instant-operations.md)); the sleep counts in the `storage: erase timing` line (its `delay_ms=`). `erase-delay: <ms> ms` |
+| `fw89 flash-times PROGRAM_US ERASE_MS` | debug builds: every flash program stays busy at least PROGRAM_US and every erase ERASE_MS (0 0 off), so that the emulator, whose flash finishes at once ([emu-gaps/2026-12-06-cfi-flash-instant-operations.md](emu-gaps/2026-12-06-cfi-flash-instant-operations.md)), takes the real chip's times: an erase's wait sleeps, a program's polls, as on hardware. `flash-times: program <us> us erase <ms> ms` |
+| `fw89 app-start-bench [ROUNDS]` | the start-time benchmark (D131): every packaged app and Files, Settings and Apps started ROUNDS times (default 3, the first round cold), each timed from the request to its first frame and to the UI taking keys again, with the package open's parts (record, data window, hot window); then the relink a new image brings. Lines `app-start: ...` on the console and in /card/fw89var/logs/app-start.txt. Without a console (the S66), a file /card/fw89/app-start-bench.txt holding ROUNDS starts it 10 s after start-up and is renamed to .done |
 | `fw89 gfx-stats [reset]` | debug builds: the graphics path's cost by stage since the last reset, by the STM: `gfx-stats: window <ms> ms frames <n> (<x.y>/s)`, then for each stage used `gfx-stats: <stage> n <n> total <us> avg <us> max <us> us px <pixels> load <n> permille` (refresh, render, flush_wait, dif, img_copy, img_dma, fill_dma, java_write, java_wait, video_conv, video_copy, direct, java_direct, img_argb), `gfx-stats: done`. Stages are described in `platform/include/platform/gfxstats.h`; `test/emu/gfx_stats.py` runs the spike's scenarios ([spikes/S-display-path.md](spikes/S-display-path.md)) |
 | `fw89 gfx-proto [dma2d\|direct\|area\|yuv\|javalvgl on\|off]` | debug builds: the display-path spike's prototype switches (`gfx-proto: dma2d=off direct=off area=off yuv=off javalvgl=off`); all off unless the build had `FW89_GFX_PROTO=<mask>` in its environment (1 dma2d, 2 direct, 4 area, 8 yuv), for running the emulator tests with them on |
 | `fw89 gfx-argb [rgb]` | debug builds, pauses the UI: one full-screen ARGB8888 picture sent 5 times converted by the CPU and 5 times as ARGB through the DIF's converting bit map: `gfx-argb: <w>x<h> conv avg <us> rgb565 avg <us> argb avg <us> runs 5`; leaves the DIF's picture on the screen (with `rgb` the CPU's) |
@@ -1516,10 +1518,14 @@ folder (default `../FW89-hw`). The default run updates RAM, flash and emulator f
 - **Optional memory card** (`--sdcard`) writes `sdcard/<board>/fw89.img`, the same payload, keeping the image it replaces as
   `fw89-previous.img`. Only the EL71 and S75 have the stock patch that boots it (`vkp/`).
 - **Flash** files go in `flasher/<image>/`. EL71/E71 and S75/S68 use the same debug images as the emulator. Pass `--release` for release flash installs. S66 always uses release. A shared image's install is
-  the image itself, `FW89-<revision>_<PHONES>_From_0008.bin`, written at 0x80000 and nothing else: built
+  two files, always written together ([flasher](flasher.md#the-apps-area-file-d111)): the core,
+  the image itself, `FW89-<revision>_<PHONES>_From_0008.bin`, written at 0x80000: built
   with `kit.env`'s bases, it embeds every phone's stock resources (`tools/embedded_audio.py`;
-  the DSP startup stream goes into every variation, RAM payloads too, `tools/dsp_bundle.py`). The
-  S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`).
+  the DSP startup stream goes into every variation, RAM payloads too, `tools/dsp_bundle.py`);
+  and the apps area (D111), `FW89-<revision>_<PHONES>_Apps<n>_From_<addr>.bin`, one per
+  contiguous run, covering nothing else (`tools/apps_image.py`, made by `fw89.py flash --apps-out`). The
+  S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`); it gets no
+  apps file yet.
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
 Up to 16 targets build concurrently by default. Set `--jobs N`

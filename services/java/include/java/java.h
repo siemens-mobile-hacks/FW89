@@ -138,6 +138,17 @@ static_assert(sizeof(struct java_req) <= BUS_PAYLOAD_MAX, "java_req payload");
 static_assert(sizeof(struct java_status) <= BUS_PAYLOAD_MAX, "java_status payload");
 static_assert(sizeof(struct java_key) <= BUS_PAYLOAD_MAX, "java_key payload");
 
+/* The apps store's library lookup (sdk/src/store.c), for the VM in the j2me package
+   (FW89_JAVA_PACKAGE, D131): open maps library NAME and resolves N names into ADDRS; 0 or
+   -errno. java_library is NULL until the store sets it. */
+struct java_library_ops {
+	int (*open)(const char *name, const char *const *names, unsigned n, void **addrs,
+	        const void **handle);
+	void (*close)(const void *handle);
+};
+extern const struct java_library_ops *java_library;
+void java_set_library_ops(const struct java_library_ops *ops);
+
 /*
  * The output buffer, filled by the VM's thread and read on the UI thread. Writes append and
  * drop the oldest bytes when full. read() copies out at most len bytes and returns their

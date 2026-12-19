@@ -219,9 +219,18 @@ IMAGE_LICENSE = ("FW89's own code is under the MIT License below. This image als
 IMAGE_LICENSE_SHORT = 'MIT; this image: GPL-2.0'
 
 
-def components(manifest, density, telephony, osmocom, members, java=False, helix=False):
+def components(manifest, density, telephony, osmocom, members, java=False, helix=False,
+               packaged=(), package=None):
+    """The image's components, without those in PACKAGED packages; or PACKAGE's alone."""
     for c in manifest['component']:
         if c.get('notice', True) is False:
+            continue
+        homes = c.get('package', [])
+        homes = [homes] if isinstance(homes, str) else homes
+        if package is not None:
+            if package not in homes:
+                continue
+        elif homes and all(h in packaged for h in homes):
             continue
         when = c.get('when', 'always')
         if when in ('regular', 'compact') and when != density:
@@ -436,17 +445,28 @@ def main(argv=None):
     p.add_argument('--osmocom', type=Path, default=ROOT / 'build/osmocom-src')
     p.add_argument('--plain', action='store_true',
                    help='also fw89_licenses_plain.c, the texts unpacked (for the host test)')
+    p.add_argument('--packaged', default='',
+                   help='packages (comma-separated) whose components the image leaves out')
+    p.add_argument('--package', help="write only this package's texts, as plain text, to --out")
     a = p.parse_args(argv)
     try:
         manifest = tomllib.loads(MANIFEST.read_text())
         check(manifest)
         if a.check:
             return 0
+        if a.package:
+            if not a.out:
+                p.error('--package needs --out FILE')
+            texts = [f'{name} ({lic})\n\n{text}' for name, lic, text in components(
+                manifest, 'regular', False, a.osmocom, {}, package=a.package)]
+            write_if_changed(a.out, '\n\n'.join(texts) + '\n' if texts else '')
+            return 0
         if not a.density or not a.out:
             p.error('--density and --out are needed unless --check')
         members = lib_members(a.nuttx_libs)
-        write(a.out, list(components(
-            manifest, a.density, a.telephony, a.osmocom, members, a.java, a.helix)), a.plain)
+        packaged = {x for x in a.packaged.split(',') if x}
+        write(a.out, list(components(manifest, a.density, a.telephony, a.osmocom, members, a.java,
+                                     a.helix, packaged)), a.plain)
     except Error as e:
         print(f'gen_licenses: {e}', file=sys.stderr)
         return 1

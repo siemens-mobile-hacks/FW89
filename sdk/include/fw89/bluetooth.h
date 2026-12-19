@@ -12,6 +12,7 @@ enum fw89_bt_state {
 	FW89_BT_ERROR,
 };
 
+#define FW89_STRUCT_V_BT_DEVICE 1
 struct fw89_bt_device {
 	char address[18];
 	char name[64];
@@ -27,6 +28,7 @@ enum fw89_bt_link {
 	FW89_BT_LINK_ERROR,
 };
 
+#define FW89_STRUCT_V_BLUETOOTH_STATUS 1
 struct fw89_bluetooth_status {
 	enum fw89_bt_state state;
 	char address[18];

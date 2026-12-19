@@ -204,6 +204,8 @@ struct ui_progress_state {
 	char *title, *item, *counts, *bytes;
 	unsigned percent;
 	void (*cancelled)(fw89_screen *s);
+	/* In the built dialog (with s->ovobj): what an update changes in place. */
+	lv_obj_t *item_l, *fill, *counts_l, *pct_l;
 };
 
 struct ui_editor; /* ui/widgets/editor.c */
@@ -299,8 +301,13 @@ struct fw89_screen {
 	void *widget; /* the body widget's state (list, text view) */
 };
 
+struct module;
+
 struct fw89_app {
-	const struct fw89_app_def *def;
+	const struct fw89_app_def *def; /* NULL: a free slot (apps from files come and go) */
+	struct module *module;          /* an app from a file (fw89_app_start_file), or NULL */
+	const struct fw89_app_def *stub; /* a packaged app's stub while its package runs (D131) */
+	bool unload;                    /* closed: its module goes at the next tick */
 	void *data;
 	bool running, keep;
 	struct fw89_app *ret; /* where backing out of it returns, if still running */
@@ -313,6 +320,15 @@ struct fw89_app {
 
 /* The static app table (generated from apps/ at build time). */
 extern const struct fw89_app_def *const fw89_app_table[];
+/* A packaged app's stub (ui/appmgr/packaged.c) has these as create and, if the app has a console
+   command, command. */
+int ui_package_create(fw89_app *app);
+int ui_package_command(fw89_app *app, int argc, char *argv[]);
+/* The start-time benchmark (ui/appmgr/appmgr.c): ROUNDS (0: 3) of every app's start. */
+int ui_start_bench(unsigned rounds);
+/* "fw89 app-relink": what the first start of a new image does, with its progress over the home
+   screen; the next start relinks once more. The modules to relink, or a negative errno. */
+int ui_relink_test(void);
 
 void ui_appmgr_init(void);
 /* One key event from platform/input. */
@@ -375,6 +391,9 @@ int ui_call_status_set(const char *k, const char *v);
 void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */
 void ui_sdk_app_closed(fw89_app *app);
+/* Drops the timers and event subscriptions whose callbacks are in [start, end): an app from a
+   file is unloaded (fw89_app_start_file). */
+void ui_sdk_forget_code(uintptr_t start, uintptr_t end);
 /* The running app's handle (for a console command of its own), NULL when it doesn't run. */
 fw89_app *ui_app_running(const char *id);
 

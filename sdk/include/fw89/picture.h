@@ -42,6 +42,7 @@ enum fw89_picture_format {
    don't fit in memory), shown by the thumbnail in its Exif; the copy is at most its size. */
 #define FW89_PICTURE_PREVIEW 0x40
 
+#define FW89_STRUCT_V_PICTURE_INFO 1
 struct fw89_picture_info {
 	uint8_t format; /* enum fw89_picture_format */
 	uint8_t flags;  /* FW89_PICTURE_* */
@@ -57,6 +58,7 @@ int fw89_picture_probe(const char *path, struct fw89_picture_info *info);
 /* The format's name for people: "JPEG", "PNG", ... */
 const char *fw89_picture_format_name(int format);
 
+#define FW89_STRUCT_V_PICTURE_OPTS 1
 struct fw89_picture_opts {
 	/* The copy fits in max_w x max_h, keeping the aspect; a smaller picture keeps its size. */
 	uint32_t max_w, max_h;
@@ -79,6 +81,7 @@ struct fw89_picture_opts {
 #define FW89_PICTURE_OPEN_PREVIEW 0x01
 #define FW89_PICTURE_OPEN_NATIVE  0x02
 
+#define FW89_STRUCT_V_PICTURE 1
 struct fw89_picture {
 	struct fw89_picture_info info;
 	uint16_t *px; /* w x h RGB565 */

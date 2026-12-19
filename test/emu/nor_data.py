@@ -46,6 +46,8 @@ ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
+sys.path.insert(0, str(ROOT / 'tools'))
+import apps_image  # noqa: E402
 STEPS = ('preload', 'persist', 'overhead', 'rww', 'powercut', 'verify')
 EXTRA_STEPS = ('rate',)
 STRESS_FILES = 8
@@ -322,12 +324,13 @@ class Board:
              '--flash', flash])
         print('verify: fw89img verify passed on the last flash', flush=True)
         fmap = json.loads((self.out / 'gen/flashmap.json').read_text())
-        apps = next(r for r in fmap['flash']['region'] if r['kind'] == 'apps')
+        size = (self.out / f'fw89-{self.a.board}.img').stat().st_size
         with open(flash, 'rb') as f:
-            f.seek(apps['start'] - fmap['flash']['base'])
-            if f.read(apps['size']).strip(b'\xff'):
-                raise Failure('the apps region was written')
-        print('verify: the apps region is still erased', flush=True)
+            for start, n in apps_image.apps_spans(fmap, size):
+                f.seek(start - fmap['flash']['base'])
+                if f.read(n).strip(b'\xff'):
+                    raise Failure(f'the apps area at {start:#010x} was written')
+        print('verify: the apps area is still erased', flush=True)
         return flash
 
 

@@ -36,6 +36,23 @@ macro(_fw89_dec opt def)
 endmacro()
 _fw89_dec(FW89_DEC_WAV DEC_HAVE_WAV src/dec_wav.c)
 _fw89_dec(FW89_DEC_FLAC DEC_HAVE_FLAC src/dec_flac.c src/dec_flac_dsp.c)
+# FW89_DEC_LIBRARY (D131): Ogg Vorbis and AMR-WB are the "codecs" library package's
+# (fw89_audiod_codecs), the image has stand-ins that open it (src/dec_library.c).
+if(FW89_DEC_LIBRARY AND FW89_DEC_VORBIS AND FW89_DEC_AMR)
+	target_sources(fw89_audiod_decoder PRIVATE src/dec_library.c src/dec_amr.c)
+	target_compile_definitions(fw89_audiod_decoder PRIVATE DEC_HAVE_VORBIS DEC_HAVE_AMR
+		DEC_AMR_NB_ONLY DEC_LIBRARY)
+	target_link_libraries(fw89_audiod_decoder PRIVATE fw89_codec_amrnb)
+	add_library(fw89_audiod_codecs STATIC src/dec_vorbis.c src/dec_amr.c)
+	target_compile_definitions(fw89_audiod_codecs PRIVATE _POSIX_C_SOURCE=200809L DEC_AMR_WB_ONLY)
+	target_compile_options(fw89_audiod_codecs PRIVATE -marm ${FW89_DEC_FLAGS})
+	target_include_directories(fw89_audiod_codecs PRIVATE include src)
+	target_link_libraries(fw89_audiod_codecs PRIVATE fw89_tags fw89_codec_tremor fw89_codec_amrwb)
+	set_target_properties(fw89_audiod_codecs PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
+		C_EXTENSIONS OFF)
+	set(FW89_DEC_VORBIS OFF)
+	set(FW89_DEC_AMR OFF)
+endif()
 _fw89_dec(FW89_DEC_VORBIS DEC_HAVE_VORBIS src/dec_vorbis.c)
 _fw89_dec(FW89_DEC_AMR DEC_HAVE_AMR src/dec_amr.c)
 _fw89_dec(FW89_DEC_MP3 DEC_HAVE_MP3 src/dec_mp3.c src/mp3_synth.c)

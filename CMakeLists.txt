@@ -135,10 +135,22 @@ if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
 endif()
 
 # Registry order for the SDK and Other. Keypad positions live in ui/appmgr/appmgr.c.
-set(FW89_APP_ORDER uidemo hello music files browser j2me terminal messages simmenu developer settings about pictures video viewer)
+set(FW89_APP_ORDER uidemo hello music files apps browser j2me terminal messages simmenu developer settings about pictures video viewer)
 set_property(GLOBAL PROPERTY FW89_APPS)
+# Apps that are UI-app packages in the apps area instead of code in the image (D131): the image
+# keeps a stub of each (ui/appmgr/packaged.c), and the build leaves OUT/packages/<name>.elf, which
+# the flasher preinstalls.
+set(FW89_PACKAGED_APPS "default" CACHE STRING "Apps built as packages: default, none or a list")
+# fw89_app(NAME SOURCES... [PACKAGE_LIBS TARGETS...]): PACKAGE_LIBS are the libraries the app's
+# package carries, which the image then goes without (D131).
 function(fw89_app name)
-	add_library(fw89_app_${name} STATIC ${ARGN})
+	cmake_parse_arguments(A "" "" "PACKAGE_LIBS" ${ARGN})
+	if(name IN_LIST FW89_PACKAGED)
+		fw89_app_package(${name} ${A_UNPARSED_ARGUMENTS} LIBS ${A_PACKAGE_LIBS})
+		set_property(GLOBAL APPEND PROPERTY FW89_APPS ${name})
+		return()
+	endif()
+	add_library(fw89_app_${name} STATIC ${A_UNPARSED_ARGUMENTS})
 	target_link_libraries(fw89_app_${name} PRIVATE fw89_sdk)
 	set_property(GLOBAL APPEND PROPERTY FW89_APPS ${name})
 endfunction()
@@ -150,6 +162,44 @@ option(FW89_RAMBOOT "RAM-boot payload" OFF)
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_ERASE_DRIVES ON)
 	add_compile_definitions(FW89_ERASE_DRIVES=1)
+endif()
+# FFmpeg as the "ffmpeg" library package instead of in the image (D111; services/video): the
+# installed S66 image doesn't fit its flash with it (D114, owner 2026-12-18), and every image
+# with an apps area has it so (D131; the EL71 benchmark found it as fast from apps flash).
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_VIDEO_FFMPEG_PACKAGE ON)
+endif()
+if(FW89_PACKAGED_APPS STREQUAL "default")
+	# Images with an apps area; RAM-boot payloads and the S66 shell have none.
+	if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+		set(FW89_PACKAGED music browser j2me pictures video viewer documents)
+	else()
+		set(FW89_PACKAGED)
+	endif()
+elseif(FW89_PACKAGED_APPS STREQUAL "none")
+	set(FW89_PACKAGED)
+else()
+	set(FW89_PACKAGED ${FW89_PACKAGED_APPS})
+endif()
+# The video engine in the video package as its "videoengine" library (D131): the image keeps
+# services/video's shim, which opens it while a video plays.
+if("video" IN_LIST FW89_PACKAGED AND FW89_VIDEO_FFMPEG_PACKAGE)
+	set(FW89_VIDEO_ENGINE_PACKAGE ON)
+	set(FW89_VIDEO_CORE fw89_video_shim)
+else()
+	set(FW89_VIDEO_CORE fw89_video)
+endif()
+# The Java VM in the j2me package as its "javavm" library (D131; services/java): javad stays.
+if("j2me" IN_LIST FW89_PACKAGED)
+	set(FW89_JAVA_PACKAGE ON)
+endif()
+# The CJK fallback fonts' glyphs in the cjkfont package (D131; ui/CMakeLists.txt).
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_CJK_PACKAGE ON)
+endif()
+# Ogg Vorbis and AMR-WB in the "codecs" library package (D131; services/audiod/decoder).
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_DEC_LIBRARY ON)
 endif()
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1 SIEGSM_RECEIVE_ONLY=1)
@@ -230,8 +280,9 @@ foreach(app IN LISTS FW89_APP_ORDER found)
 		list(APPEND apps ${app})
 	endif()
 endforeach()
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" ${apps})
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" ${apps} PACKAGED ${FW89_PACKAGED})
 target_sources(fw89_ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c")
+list(REMOVE_ITEM apps ${FW89_PACKAGED})
 foreach(app IN LISTS apps)
 	target_link_libraries(fw89_ui PRIVATE fw89_app_${app})
 endforeach()

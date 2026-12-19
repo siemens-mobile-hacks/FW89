@@ -3,9 +3,16 @@
  * The SDK's version (sdk/README.md, "Versions"). An app is built against FW89_API_VERSION; the
  * firmware reports its own with fw89_api_version().
  *
- * While the major version is 0 the API may change with every minor version, so an app built
- * against 0.x runs only on firmware with the same 0.x. From 1.0 on, a minor version only adds:
- * an app built against 1.m runs on any 1.n with n >= m.
+ * Packages and .elf programs (D111, sdk/guide.md) import the SDK by name, so a new firmware runs
+ * them as long as every name they import is still there and the shared structures they pass
+ * agree. Each public structure carries a version, FW89_STRUCT_V_<NAME> next to its definition:
+ * raise it on every change to the structure (layout, meaning of a field), and the linker on the
+ * phone refuses a module built with another version for a function that takes it, unless the
+ * firmware still accepts the old one (FW89_STRUCT_MIN_<NAME>, if defined: the oldest version it
+ * handles). A function never changes its prototype; a new one gets a new name.
+ *
+ * A package may also name a minimum SDK version (FW89_REQUIRES("core", "0.47")): the version as
+ * "major.minor", compared as numbers.
  */
 #pragma once
 

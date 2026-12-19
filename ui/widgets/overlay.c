@@ -77,6 +77,10 @@ static lv_obj_t *meta(lv_obj_t *parent, const char *a, const char *b) {
 	return m;
 }
 
+static int32_t fill_pct(unsigned percent) {
+	return LV_PCT(percent > 100 ? 100 : (int32_t)percent);
+}
+
 static void build_dialog(fw89_screen *s, lv_obj_t *area) {
 	const struct fw89_dialog *d = &s->dialog.d;
 	lv_obj_t *c = ui_dialog_card(area, d->icon, tone_color(d->tone), d->title);
@@ -92,17 +96,19 @@ static void build_progress(fw89_screen *s, lv_obj_t *area) {
 	struct ui_progress_state *p = &s->progress;
 	char pct[16];
 	lv_obj_t *c = ui_dialog_card(area, p->icon, UI_C_ACCENT, p->title);
-	clamped(c, UI_T_BODY, UI_C_TEXT, p->item ? p->item : "…", 1);
+	p->item_l = clamped(c, UI_T_BODY, UI_C_TEXT, p->item ? p->item : "…", 1);
 	lv_obj_t *pb = ui_box(c);
 	lv_obj_set_size(pb, LV_PCT(100), UI_PROGRESS);
 	lv_obj_set_style_radius(pb, 2, 0);
 	ui_set_bg(pb, UI_C_LINE, LV_OPA_COVER);
-	lv_obj_t *fill = ui_box(pb);
-	lv_obj_set_size(fill, LV_PCT(p->percent > 100 ? 100 : (int32_t)p->percent), UI_PROGRESS);
-	lv_obj_set_style_radius(fill, 2, 0);
-	ui_set_bg(fill, UI_C_ACCENT, LV_OPA_COVER);
+	p->fill = ui_box(pb);
+	lv_obj_set_size(p->fill, fill_pct(p->percent), UI_PROGRESS);
+	lv_obj_set_style_radius(p->fill, 2, 0);
+	ui_set_bg(p->fill, UI_C_ACCENT, LV_OPA_COVER);
 	snprintf(pct, sizeof(pct), "%u %%", p->percent);
-	meta(c, p->counts ? p->counts : "", pct);
+	lv_obj_t *m = meta(c, p->counts ? p->counts : "", pct);
+	p->counts_l = lv_obj_get_child(m, 0);
+	p->pct_l = lv_obj_get_child(m, 1);
 	if (p->bytes)
 		meta(c, p->bytes, NULL);
 }
@@ -252,6 +258,7 @@ void ui_overlay_build(fw89_screen *s) {
 		lv_obj_delete(s->ovobj);
 	s->ovobj = NULL;
 	s->sheet.rows = NULL;
+	s->progress.item_l = NULL;
 	if (!s->obj || s->ov == UI_OV_NONE)
 		return;
 	bool mid = s->ov == UI_OV_DIALOG || s->ov == UI_OV_PROGRESS;
@@ -474,16 +481,37 @@ void fw89_progress_show(fw89_screen *s, uint16_t icon, const char *title,
 	open_overlay(s, UI_OV_PROGRESS);
 }
 
+static bool same(const char *a, const char *b) {
+	return (!a || !*a) ? (!b || !*b) : b && !strcmp(a, b);
+}
+
 void fw89_progress_update(fw89_screen *s, const char *item, const char *counts, unsigned percent,
         const char *bytes) {
 	if (s->ov != UI_OV_PROGRESS)
 		return;
-	ui_strset(&s->progress.item, item);
-	ui_strset(&s->progress.counts, counts);
-	ui_strset(&s->progress.bytes, bytes);
-	s->progress.percent = percent;
-	if (s->obj)
+	/* Polled callers (fw89_store_run, ten times a second) mostly repeat it: a rebuild costs a redraw
+	   of the dialog, CPU the work it shows needs. */
+	struct ui_progress_state *p = &s->progress;
+	if (percent == p->percent && same(p->item, item) && same(p->counts, counts) &&
+	        same(p->bytes, bytes))
+		return;
+	/* The same lines: changed in place, which redraws them alone. */
+	bool in_place = s->obj && s->ovobj && p->item_l && same(p->bytes, bytes);
+	ui_strset(&p->item, item);
+	ui_strset(&p->counts, counts);
+	ui_strset(&p->bytes, bytes);
+	p->percent = percent;
+	if (in_place) {
+		char pct[16];
+		snprintf(pct, sizeof(pct), "%u %%", percent);
+		lv_label_set_text(p->item_l, item && *item ? item : "…");
+		lv_obj_set_width(p->fill, fill_pct(percent));
+		lv_label_set_text(p->counts_l, counts ? counts : "");
+		lv_label_set_text(p->pct_l, pct);
+		ui_changed();
+	} else if (s->obj) {
 		ui_overlay_build(s);
+	}
 }
 
 void fw89_progress_close(fw89_screen *s) {

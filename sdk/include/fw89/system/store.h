@@ -1,0 +1,97 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The apps store, for FW89's own apps (D111): Files, the terminal, Settings and the Apps menu.
+ * Not part of the SDK's table of exports (tools/sdk/gen_api_table.py reads the headers directly in fw89/ only), so
+ * no package can install, uninstall or write the apps area. Call from the UI thread.
+ *
+ * Installed programs run by path: /app/bin/<name> (fw89_program_start, fw89_app_start_file).
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <fw89/ui.h>
+
+#define FW89_STORE_FILES 4 /* a bundle's files; 1-3 are FW89_MODULE_* */
+
+enum fw89_store_state {
+	FW89_STORE_READY,
+	FW89_STORE_WAITING, /* missing: the library it waits for */
+	FW89_STORE_REBUILD, /* missing: the import that is gone */
+	FW89_STORE_STALE,   /* to be relinked */
+};
+
+struct fw89_store_item {
+	const char *name, *version, *bundle, *missing;
+	int kind, state;
+	uint32_t size;      /* in the apps area */
+	uint32_t code_size; /* code and read-only data */
+	uint32_t hot_size;  /* hot code, in RAM while open */
+	uint32_t data_size; /* variables, in RAM while open */
+	unsigned files;     /* FW89_STORE_FILES: how many */
+	bool open;          /* running (or a library of something running) */
+	bool flasher_only;  /* in flash the phone doesn't write: only the flasher replaces it */
+};
+
+/* Mounts the store at the UI's start. Returns how many modules a new core left to relink: the UI
+ * then relinks them with fw89_store_run(FW89_STORE_JOB_RELINK), its progress shown, before any of
+ * them runs. Every other call mounts the store too if need be, and relinks at once. */
+int fw89_store_start(void);
+
+/*
+ * A library the image keeps open whenever the store isn't writing (D131: the CJK font,
+ * ui/theme/cjk_font.c). The store opens it once it is installed and linked, resolves the count
+ * names into addrs and calls changed(true); before it writes anything, changed(false), then it
+ * closes it; after the write it opens it again. changed runs with the store held, on the thread
+ * that writes: it must not call the store. pin stays valid. 0, or -ENOSPC past FW89_STORE_PINS.
+ */
+#define FW89_STORE_PINS 2
+struct fw89_store_pin {
+	const char *library;
+	const char *const *names;
+	unsigned count;
+	void **addrs;
+	void (*changed)(bool open);
+};
+int fw89_store_pin(const struct fw89_store_pin *pin);
+/* Whether the phone has an apps area (none in a RAM boot). */
+bool fw89_store_available(void);
+/* Installed packages, libraries and bundles' files, by name. */
+int fw89_store_count(void);
+int fw89_store_item(int index, struct fw89_store_item *out);
+/* The index of NAME (a program, app or library), or -ENOENT. */
+int fw89_store_find(const char *name);
+/* Requirement K of item INDEX: 1 with the provider and its minimum version, 0 past the last. */
+int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min, size_t mlen);
+/* Bytes free and in all of the apps area. */
+void fw89_store_space(uint32_t *free_bytes, uint32_t *total);
+
+/* Installs an .elf (one module) or a .pkg89 (a zip of modules and share/ files, one bundle named
+ * after the file). 0 or a negative errno, with a line for the user in WHY either way. */
+int fw89_store_install(const char *path, char *why, size_t len);
+/* Uninstalls NAME (and its bundle's libraries nothing else uses), or a bundle's files. */
+int fw89_store_uninstall(const char *name, char *why, size_t len);
+
+/*
+ * The two calls above keep the store, in the caller's thread, for as long as the flash takes:
+ * about a second per erase block on the phone. The UI runs them as a job instead, on a thread of
+ * its own below the UI's and the services' priority, and shows its progress. While a job runs,
+ * the other calls answer at once as if nothing were installed (count 0, -ENOENT, -EBUSY for a
+ * program or /app), so that no thread waits for the flash.
+ */
+enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL, FW89_STORE_JOB_RELINK };
+/* Starts a job on PATH (an install) or NAME (an uninstall): 0, -EBUSY while another runs, or
+ * -ENOMEM. */
+int fw89_store_job_start(int kind, const char *arg);
+/* 1 while the job runs (NAME: the package's, PERCENT: how far by time, STEP: what it does, for
+ * the user), 0 once it ended (collect it with fw89_store_job_end), -ENOENT if there is none. */
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step);
+/* Collects an ended job: its result, and the line for the user in WHY. -EBUSY while it runs. */
+int fw89_store_job_end(int *ret, char *why, size_t len);
+/* Runs a job with a progress dialog on S: the package's name and a bar. Then DONE(S, ret, why),
+ * or only a toast if the user closed the dialog meanwhile. Call from the UI thread. 0, or why it
+ * didn't start (a toast says it). */
+int fw89_store_run(fw89_screen *s, int kind, const char *arg,
+        void (*done)(fw89_screen *s, int ret, const char *why));

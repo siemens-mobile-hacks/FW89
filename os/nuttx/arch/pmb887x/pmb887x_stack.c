@@ -4,9 +4,12 @@
  * straight through the UART, as syslog may be what broke, then NuttX's panic. The scheduler
  * calls this at a switch away from the thread, before any other thread runs.
  *   PANIC stack overflow: <name> pid <n> stack <bottom>-<top> sp <sp>
+ * A console program's thread (platform/program.h) is stopped instead: its stack has a guard page
+ * below it, so the memory under it is not another thread's.
  */
 #include <nuttx/config.h>
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <nuttx/arch.h>
@@ -15,6 +18,8 @@
 
 #include "arm_internal.h"
 #include "chip.h"
+
+bool pmb887x_program_overflow(struct tcb_s *tcb);
 
 #ifdef CONFIG_STACK_COLORATION
 
@@ -28,6 +33,8 @@ static void put_hex(uint32_t v) {
 }
 
 void up_stack_overflow(struct tcb_s *tcb) {
+	if (pmb887x_program_overflow(tcb))
+		return;
 	char pid[12];
 	unsigned int n = sizeof(pid) - 1;
 	uint32_t v = (uint32_t)tcb->pid;

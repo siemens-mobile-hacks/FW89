@@ -48,7 +48,7 @@
 
 #define CHUNK_MAX 1024u
 
-static uint32_t g_min_busy_us;
+static uint32_t g_min_busy_us, g_min_erase_us;
 static volatile uint32_t g_busy_count;
 static volatile int g_busy;
 
@@ -77,60 +77,81 @@ HAL_RAMFUNC void cfi_exit_open(uint32_t start, uint32_t size) {
 }
 #endif
 
+#ifndef FW89_RAMBOOT
+/* The installer's block of the apps area for the time of one program or erase (D111). */
+static uint32_t g_apps_start, g_apps_size;
+#endif
+
 #ifdef CFI_S66
-/* S66-only bounds, doc/hw/sgold-ffs.md. The extra banks are eligible only
- * for an explicitly formatted FW89 volume. Keep this in SRAM during writes. */
-static bool s66_pool;
-/* The S66's and S65's layout A volumes (doc/hw/sgold-flash.md), once the storage found them: a
- * layout B stock keeps its EEFULL in 0x1FC0000. A RAM boot runs only on layout A boards. */
+/* SGOLD bounds (doc/hw/sgold-flash.md, D116), copied from the storage's map: no flash may be read
+ * while a die is busy, so they live in SRAM. A RAM boot runs only on layout A boards. */
 #ifdef FW89_RAMBOOT
 #define layout_a true
 #else
 static bool layout_a;
 #endif
-HAL_RAMFUNC void hal_cfi_s66_pool(bool enabled) {
-#ifdef FW89_RAMBOOT
-	/* The pool's sectors hold the running stock firmware during a RAM boot. */
-	(void)enabled;
-#else
-	s66_pool = enabled;
-#endif
-}
 
 static HAL_ALWAYS_INLINE bool within(uint32_t addr, uint32_t len, uint32_t lo, uint32_t hi) {
 	return addr >= lo && addr < hi && len <= hi - addr;
 }
 
-/* The volumes of the map another SGOLD stock keeps them in (layout B, doc/hw/sgold-ffs.md), as
- * the storage found them: copied, as no flash may be read while a die is busy. */
 #define SGOLD_RUNS 9
-static struct {
-	uint32_t start, end;
-} sgold_runs[SGOLD_RUNS];
-static unsigned sgold_run_count;
+struct sgold_runs {
+	unsigned n;
+	struct {
+		uint32_t start, end;
+	} run[SGOLD_RUNS];
+};
+/* A layout B stock's volumes, and FW89's own disk on any layout. */
+static struct sgold_runs sgold_volumes, sgold_disk;
+
+static HAL_ALWAYS_INLINE void copy_runs(struct sgold_runs *to, const uint32_t (*runs)[2], unsigned n) {
+	to->n = 0;
+	for (unsigned i = 0; i < n && i < SGOLD_RUNS; i++) {
+		to->run[i].start = runs[i][0];
+		to->run[i].end = runs[i][1];
+		to->n = i + 1;
+	}
+}
+
+static HAL_ALWAYS_INLINE bool in_runs(const struct sgold_runs *r, uint32_t addr, uint32_t len) {
+	for (unsigned i = 0; i < r->n; i++)
+		if (within(addr, len, r->run[i].start, r->run[i].end))
+			return true;
+	return false;
+}
 
 HAL_RAMFUNC void hal_cfi_sgold_volumes(const uint32_t (*runs)[2], unsigned n) {
-	sgold_run_count = 0;
-	for (unsigned i = 0; i < n && i < SGOLD_RUNS; i++) {
-		sgold_runs[i].start = runs[i][0];
-		sgold_runs[i].end = runs[i][1];
-		sgold_run_count = i + 1;
-	}
+	copy_runs(&sgold_volumes, runs, n);
+}
+
+HAL_RAMFUNC void hal_cfi_sgold_disk(const uint32_t (*runs)[2], unsigned n) {
+#ifdef FW89_RAMBOOT
+	(void)runs;
+	(void)n;
+#else
+	copy_runs(&sgold_disk, runs, n);
+#endif
 }
 
 static HAL_ALWAYS_INLINE bool overlaps(uint32_t addr, uint32_t len, uint32_t lo, uint32_t hi) {
 	return addr < hi && (addr >= lo || lo - addr < len);
 }
 
-/* Never in any SGOLD stock's BCORE, EELITE or EEFULL (layouts A and B, sgold-flash.md) nor in
- * FW89's own windows, whatever a map says. */
+/* Never in BCORE or FW89's own windows, nor in the bootcore, EEPROM or partition table of the
+ * phone's layout (of either while the storage hasn't found it), whatever a map says. */
 static HAL_ALWAYS_INLINE bool kept(uint32_t addr, uint32_t len) {
-	return overlaps(addr, len, 0xa0000000u, 0xa0040000u) ||
-	       overlaps(addr, len, 0xa0080000u, 0xa00a0000u) ||
-	       overlaps(addr, len, 0xa0220000u, 0xa0260000u) ||
-	       overlaps(addr, len, 0xa0840000u, 0xa0e00000u) ||
-	       overlaps(addr, len, 0xa0fe0000u, 0xa1000000u) ||
-	       overlaps(addr, len, 0xa1fc0000u, 0xa2000000u);
+	const bool b = sgold_volumes.n != 0;
+	if (overlaps(addr, len, 0xa0000000u, 0xa0020000u) ||
+	    overlaps(addr, len, 0xa0080000u, 0xa00a0000u) ||
+	    overlaps(addr, len, 0xa0800000u, 0xa0e00000u))
+		return true;
+	if (!b && (overlaps(addr, len, 0xa0220000u, 0xa0260000u) ||
+	           overlaps(addr, len, 0xa0fe0000u, 0xa1000000u)))
+		return true;
+	return !layout_a && (overlaps(addr, len, 0xa0020000u, 0xa0040000u) ||
+	                     overlaps(addr, len, 0xa0200000u, 0xa0220000u) ||
+	                     overlaps(addr, len, 0xa1fc0000u, 0xa2000000u));
 }
 
 HAL_RAMFUNC void hal_cfi_sgold_layout_a(bool found) {
@@ -142,24 +163,53 @@ HAL_RAMFUNC void hal_cfi_sgold_layout_a(bool found) {
 }
 
 HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len) {
-	if (!len)
+	if (!len || kept(addr, len))
 		return false;
 	if (layout_a && (within(addr, len, 0xa0260000u, 0xa0800000u) ||
 	                 within(addr, len, 0xa1800000u, 0xa2000000u)))
 		return true;
-	for (unsigned i = 0; i < sgold_run_count; i++)
-		if (within(addr, len, sgold_runs[i].start, sgold_runs[i].end) && !kept(addr, len))
-			return true;
-	return layout_a && s66_pool && (within(addr, len, 0xa0020000u, 0xa0080000u) ||
-	                    within(addr, len, 0xa00a0000u, 0xa0220000u) ||
-	                    within(addr, len, 0xa0e00000u, 0xa0fe0000u) ||
-	                    within(addr, len, 0xa1000000u, 0xa1180000u) ||
-	                    within(addr, len, 0xa11c0000u, 0xa2000000u));
+	/* The disk only once the storage found the phone's layout. */
+	return in_runs(&sgold_volumes, addr, len) ||
+	       ((layout_a || sgold_volumes.n) && in_runs(&sgold_disk, addr, len));
 }
 #endif
 
+#ifndef FW89_RAMBOOT
+static HAL_ALWAYS_INLINE bool in_apps(uint32_t addr, uint32_t len) {
+	return g_apps_size && addr >= g_apps_start && len <= g_apps_size &&
+	       addr - g_apps_start <= g_apps_size - len;
+}
+#endif
+
+HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
+#ifdef FW89_RAMBOOT
+	(void)start;
+	(void)size;
+	return size ? HAL_CFI_ERR_REFUSED : 0;
+#else
+	if (size) {
+#ifdef CFI_S66
+		if (kept(start, size) || hal_cfi_s66_ffs(start, size))
+			return HAL_CFI_ERR_REFUSED;
+#else
+		const uint32_t end = start + size, exit = fw89_board()->exit_start;
+		if (end < start || start < FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE || end > data_start ||
+		        (start < FW89_FLASH_STOCK_START + FW89_FLASH_STOCK_SIZE &&
+		                end > FW89_FLASH_STOCK_START) ||
+		        (start < exit + fw89_board()->exit_size && end > exit))
+			return HAL_CFI_ERR_REFUSED;
+#endif
+	}
+	g_apps_start = start;
+	g_apps_size = size;
+	return 0;
+#endif
+}
+
 HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 #if defined(CFI_S66) && !defined(FW89_RAMBOOT)
+	if (in_apps(addr, len))
+		return true;
 	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
 	        addr - g_exit_start <= g_exit_size - len)
 		return true;
@@ -176,6 +226,8 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 	}
 	return false;
 #else
+	if (in_apps(addr, len))
+		return true;
 	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
 	        addr - g_exit_start <= g_exit_size - len)
 		return true;
@@ -272,6 +324,14 @@ HAL_RAMFUNC void hal_cfi_set_min_busy(uint32_t us) {
 	g_min_busy_us = us;
 }
 
+HAL_RAMFUNC void hal_cfi_set_min_erase(uint32_t us) {
+	g_min_erase_us = us;
+}
+
+HAL_RAMFUNC static uint32_t min_busy(bool erase) {
+	return erase && g_min_erase_us > g_min_busy_us ? g_min_erase_us : g_min_busy_us;
+}
+
 HAL_RAMFUNC uint32_t hal_cfi_busy_count(void) {
 	return g_busy_count;
 }
@@ -283,8 +343,8 @@ HAL_RAMFUNC int hal_cfi_busy(void) {
 /*
  * Waits with IRQ enabled until the partition at addr is ready and min_busy has passed since
  * start. The partition is in status mode on entry. Returns the status register, or 0 (bit 7
- * clear) on timeout. Long waits sleep, so other threads run (and, in os/bare, the PMIC watchdog
- * is served).
+ * clear) on timeout. An erase's wait sleeps past its first 2 ms, so other threads run (and, in
+ * os/bare, the PMIC watchdog is served); a program's polls.
  */
 /* The last program's phase, status and time, for hal_cfi_last_status(). */
 static uint8_t g_last_phase;
@@ -293,6 +353,7 @@ static uint32_t g_last_us;
 
 HAL_RAMFUNC static uint16_t wait_ready(
         uint32_t addr, uint32_t start, uint32_t timeout_us, bool sleep) {
+	uint32_t min = min_busy(sleep);
 	uint16_t sr;
 
 	/* The time comes before each look: a thread held off past the deadline looks once more. */
@@ -301,11 +362,11 @@ HAL_RAMFUNC static uint16_t wait_ready(
 		sr = get(addr);
 		g_last_sr = sr;
 		g_last_us = elapsed;
-		if ((sr & HAL_CFI_SR_READY) && elapsed >= g_min_busy_us)
+		if ((sr & HAL_CFI_SR_READY) && elapsed >= min)
 			return sr;
-		if (elapsed > timeout_us + g_min_busy_us)
+		if (elapsed > timeout_us + min)
 			return sr & HAL_CFI_SR_READY ? sr : 0;
-		if (sleep && !(sr & HAL_CFI_SR_READY) && elapsed > 2000)
+		if (sleep && elapsed > 2000)
 			hal_msleep(1);
 	}
 }
@@ -604,7 +665,7 @@ HAL_RAMFUNC static uint32_t erase_timeout_us(const struct hal_cfi_chip *chip) {
 HAL_RAMFUNC static int amd_finish(const struct hal_cfi_chip *chip, uint32_t sector, uint32_t addr,
         bool erase) {
 	int err = cfi_amd_wait(sector, addr, hal_stm_us(),
-	        erase ? erase_timeout_us(chip) : program_timeout(chip), g_min_busy_us, erase, erase);
+	        erase ? erase_timeout_us(chip) : program_timeout(chip), min_busy(erase), erase, erase);
 
 	g_busy = 0;
 	return err;

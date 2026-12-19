@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 247
+#define FW89_API_COUNT 254
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -259,6 +259,13 @@ struct fw89_api {
 	size_t (*fw89_system_log)(char *buf, size_t cap);
 	unsigned (*fw89_interrupted_drives)(void);
 	bool (*fw89_fs_space)(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit);
+	int (*fw89_module_kind)(const char *path);
+	int (*fw89_program_start)(const char *path, int argc, char *const argv[], int *in, int *out, char *why, size_t len);
+	int (*fw89_program_poll)(int pid, int *status);
+	int (*fw89_program_stop)(int pid);
+	int (*fw89_app_start_file)(const char *path, const char *arg, char *why, size_t len);
+	int (*fw89_video_use_ffmpeg)(const char *package);
+	int (*fw89_video_decode_all)(const char *path, uint32_t *frames, uint32_t *busy_ms, uint32_t *wall_ms);
 	void (*fw89_restart)(void);
 	int (*fw89_telephony_transmit_get)(struct fw89_transmit *out);
 	int (*fw89_telephony_transmit_set)(bool on, struct fw89_transmit *out);
@@ -513,6 +520,13 @@ struct fw89_api {
 		fw89_system_log, \
 		fw89_interrupted_drives, \
 		fw89_fs_space, \
+		fw89_module_kind, \
+		fw89_program_start, \
+		fw89_program_poll, \
+		fw89_program_stop, \
+		fw89_app_start_file, \
+		fw89_video_use_ffmpeg, \
+		fw89_video_decode_all, \
 		fw89_restart, \
 		fw89_telephony_transmit_get, \
 		fw89_telephony_transmit_set, \

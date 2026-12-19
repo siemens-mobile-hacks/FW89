@@ -3920,8 +3920,31 @@ and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet impleme
 
 **What the user sees**
 - `/app` read-only: `/app/bin` (programs, flat, names from the manifest; a clash loses to a
-  built-in command), `/app/lib` (libraries), `/app/share/<package>/` (resources), shown in Files.
-  `/app/bin` is on the terminal's PATH.
+  built-in command), `/app/lib` (libraries), `/app/share/<package>/` (resources), shown in Files
+  and, over the data cable, as the OBEX root folder Apps (doc/obex.md). `/app/bin` is on the
+  terminal's PATH, by bare name.
+- **Reading /app gives the package back** (owner, 2026-12-18; before, a file read as its raw
+  record, which installed nowhere). A module is `/app/bin/<name>.elf` (`/app/lib/` for a
+  library); a bundle's head (the module named like the bundle, else its first) is
+  `<name>.pkg89` with the bundle's modules, its `share/` files and LICENSES.txt. The file is made
+  from the records as it is read (`lib/appstore/src/emit.c`): its size is known at once (stat,
+  seek), any range is made on its own, the store is held for one piece of at most 16 KiB at a
+  time, and nothing is built in RAM (the .pkg89's CRCs are summed first, a part at a time,
+  with the store let go in between). Records the store moves or relinks meanwhile give the same
+  bytes; an update gives -EIO. Installing it on any phone of the family, or after a firmware
+  update, links as the original: it is a relocatable ELF with the original's regions, every
+  relocated word back to the addend the compiler wrote (a BLX stays a BLX: the record keeps
+  which branches were), its relocations, imports, exports, entry and manifest. The flasher's
+  records are written by the same code and read back alike. What is not the original's: one
+  section per region (the compiler's sections merged as the phone lays them out), one local
+  symbol per relocation instead of the compiler's symbols, the relocations sorted by place, no
+  debug or attribute sections, the .pkg89's members stored (not deflated, so larger: ffmpeg
+  2.1 MB against 0.94 MB) with the head's version as the package's. Reading it again after
+  installing it gives the same bytes (test_appstore.py `test_reemit`, which also compares
+  every default package with the build output). To make this possible, records keep their
+  relocations sorted (`reserved[1]`); an older record shows as stale and is relinked, which
+  sorts it. Not chosen: copying the original file into the apps area (twice the flash); a
+  format of FW89's own (it would not be the file the SDK and the kit install).
 - An Apps menu item, under 1 for now, lists installed UI apps. Settings → Apps shows everything
   known per package (name, version, sizes, hot code and RAM in use, state, dependencies) with
   Uninstall.
@@ -3935,6 +3958,138 @@ and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet impleme
   EL71 and S66. A package more than 3 % slower than built in stays built in on that phone family
   (the owner may revisit this).
 - The SDK gets a guide and templates (a UI app, a console program, a library, a .pkg89).
+
+*Implementation (branch fw89-packages), step 1, the SGOLD stream:* the S66 DSP startup stream
+and the route tables are in every SGOLD full image and RAM payload (`tools/sgold/audio.py`, from
+`FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`); without a donor the build warns and the DSP stays off,
+as on the SGOLD2. The stock's copies are never read. The S66 storage no longer depends on them:
+only the EELITE battery calibration is still snapshotted before storage may make its bank busy.
+The S66 Flasher kit refuses an image without the stream. The stock partition table is still read
+at start to cross-check the volume maps; step 4 moves that check into the apps store's header.
+
+*Step 2, the SDK side (SDK 0.44):* a module is ARM code linked with `ld -r` by
+`tools/sdk/fw89pkg.py` (`sdk/elf/module.ld`: one section of each kind, unwind tables dropped,
+only the entry point and the exports global). Its manifest is NUL-separated `key=value` records
+from `fw89/package.h` (`FW89_CONSOLE`, `FW89_UI_APP`, `FW89_LIBRARY`, `FW89_STACK`,
+`FW89_REQUIRES`), or from options for sources without one; `abi=` lists every versioned
+structure (`FW89_STRUCT_V_<NAME>` before each public structure, `fw89/abi.h` generated). The
+tool writes `.fw89.imports` (name and provider per import) and refuses names nobody exports,
+Thumb code unless asked (`--thumb`), TLS, constructors and relocations the phone can't apply.
+The firmware exports every SDK function and the names of `sdk/exports-libc.txt`, each with a
+mask of the structures it passes (generated, followed through typedefs and members); a module is
+refused when one of them is outside the firmware's `[FW89_STRUCT_MIN, FW89_STRUCT_V]`. The phone's
+linker is `lib/elfload` (POSIX, host-tested by running modules under qemu-arm and by damaged
+files under ASan). Hot code is chosen from PC samples (`fw89pkg.py hot`, e.g. from
+`java_bench.py --samples-out`) up to a budget, with `FW89_HOT`/`FW89_COLD` marks winning. A build
+leaves `build/<image>/sdk` (headers, `exports.txt`, `sdk.json`) and builds the four templates of
+`sdk/templates` with it. Not chosen: per-import struct versions in the import records (the
+manifest's one list is enough); a `.pkg89` with its own format (a zip keeps the inflate in the
+core, D111).
+
+*Step 3, running from RAM:* `sdk/src/program.c` reads a module whole, links it with
+`lib/elfload` against the export table into one page-aligned block for code, veneers and hot
+code, made read-only once linked (`platform/memprot.h`), and a data block. Every image's text,
+`.sdram_text`, vector page and page tables are read-only after `memprot_lock_image()`; the RAM
+boot's pager keeps its own L2 tables writable (it fills them on faults). A console program is a
+task of its own (`platform/program.h`) with a guard page under its stack (16 KiB unless
+`FW89_STACK`), stdin and stdout on pipes to the terminal, and malloc, calloc, realloc, free,
+strdup and strndup tracked per program and freed when it ends. A data abort, prefetch abort or
+undefined instruction of a program's task (in its own context, IRQs on, the scheduler unlocked)
+resumes the task at the top of its stack in an exit path that writes the reason to the terminal
+and exits with 128+signal; any other fault goes to NuttX as before. Ctrl-C sends SIGINT (a
+program's blocking call returns EINTR) and sends the task to the same exit path when it is next
+seen in its own code, or after 2 s wherever it is: that late case can leave a core lock held,
+which is the risk taken instead of a stop that never comes. A UI app from a file takes a free app
+slot, runs like a built-in one and is unloaded at the next UI tick after it closes, with its
+timers and subscriptions. Programs run at SCHED_FIFO 40, below the services, the UI and the Java
+VM (NuttX has no time slicing: a program that never waits must not starve powerd's watchdog
+lease). The stack check at context switches (NuttX patch 0008) stops a program instead of the
+phone. Osmocom's `--wrap=exit` covers the whole firmware, so its hook now acts only in the
+telephony task's own group. The S66 emulator has no card and its images no debug console, so
+its program tests come with the apps area (step 4). Not chosen: running modules in place from
+the file system (no XIP fs here); a process with its own address space (the MMU has one map,
+D16); killing a program by deleting its task (its heap blocks, pipes and locks would stay).
+
+*Step 4, the store, the installer and their UI:* see D114 (the areas and the image files),
+D115 (the store) and D116 (the installer and the UI). The S66 program tests of step 3 are still
+open: the S66 emulator image has no debug console, and the S66 apps area is checked by the
+host tests and `stock_volumes.py --check` only.
+
+*Amendment, FFmpeg as a library package (owner 2026-12-18: "Move FFmpeg first", then Java+MIDP,
+the larger codecs, the readers; each move with an on-phone benchmark, the 3 % rule per phone
+family, SGOLD and NewSGold reported apart).* The video engine calls the 40 FFmpeg functions it
+uses through one table (`services/video/src/ff.h`, `ff.c`): FFmpeg built in, or the "ffmpeg"
+library package's exports, which the store looks up by name for the core
+(`video_set_library_ops`, `sdk/src/store.c`). The package is opened like a program's library
+(its variables and hot code mapped, counted) for as long as a video is open, so the store
+refuses writes meanwhile; `video_ffmpeg_use()` picks one for the benchmark. Without FFmpeg built
+in (`FW89_VIDEO_FFMPEG_PACKAGE`, the installed S66 image: it didn't fit its flash with it, and
+leaves 1.47 MiB free without) a video opens only with the package installed, else -ENOPKG
+("Install FFmpeg (ffmpeg.elf) to play videos"). The SDK exports 19 more libc and libm names that
+FFmpeg imports (`__assert` for debug builds). `tools/sdk/ffmpeg_package.py BUILD OUT` builds
+`ffmpeg.elf` (code in apps flash) and `ffmpeg-hot.elf` (the objects D83 runs from SDRAM in hot
+code instead, 554 KiB) from a build's FFmpeg objects. `fw89 ffbench FILE [RUNS]` decodes the
+file every frame without sound with each variant installed, in alternating order, and compares
+the CPU's busy time (medians) with the built-in one, on the console and in
+`/card/fw89var/logs/ffbench.txt`. The NewSGold images keep FFmpeg built in until the phone
+benchmark decides; the emulator can't (its memory timing charges uncached and cached code
+alike, emu-gaps 2026-12-06). Not chosen: linking the engine itself against the package as a
+module (the engine is core code and runs without the store); a second copy of the engine in
+the package (two engines to keep in step); weak symbols (the image would still need FFmpeg's
+code to link).
+
+*Amendment, installs never starve the phone (owner 2026-12-18, after `install ffmpeg.elf` on an
+EL71 ended in "wdt: powerd missed its heartbeat for 10098 ms, switching off" with the UI
+frozen).* The install ran in the UI thread, at the default priority 100 that powerd shares, and
+FW89 schedules FIFO without time slices: a program's wait for the chip polls (a full write buffer
+is about 2 ms on the M58PR512LE, and FFmpeg is 1.6 MiB of them), so powerd didn't run until the
+whole install was done. The emulator, whose flash finishes at once, didn't show it;
+`fw89 flash-times PROGRAM_US ERASE_MS` (debug builds, `hal_cfi_set_min_erase` beside the
+read-while-write proof's `hal_cfi_set_min_busy`) now gives it the chip's times, with an erase's
+wait sleeping and a program's polling as on the phone, and reproduces the lapse (10069 ms). Now
+an install or uninstall from the UI is a job (`fw89_store_job_start`, `fw89_store_run` in
+`sdk/src/store.c`): its own thread at priority 80, below the UI and the services, as Files' copies,
+while the store's other calls answer at once as if nothing were installed (count 0, -ENOENT,
+-EBUSY for a program, a library or /app) instead of waiting for the flash. The store counts its
+flash work (`appstore_env.progress`: bytes programmed, an erase counting its block, against what
+each allocation expects), and Files, Settings → Apps and the terminal show it: a progress dialog
+with the package's name, and "installing ffmpeg: 40%" lines. Each erase or program still holds
+the flash's own lock (/data's, or the SGOLD bus lock) for that one operation only, and the
+pieces the store writes never share a partition with anything FW89 runs (`classify`), so no
+suspend is needed. A switch-off in the middle leaves an uncommitted record that the next mount
+skips and the next install erases (the power-cut tests, host and emulator). Not chosen: polling
+with a sleep in the CFI driver's program wait (every program of /data, the crash writer and the
+bare build would change, and a 2 ms buffer would wait a whole tick); raising powerd's priority
+(any other service at 100 would starve the same way); the job at priority 1 (the Java VM's
+background loop and the DSP benchmark run there and would keep it from ever finishing).
+
+*Result, FFmpeg's benchmark on the owner's EL71 (2026-12-18, 771e3bb7 debug, 5 runs each, CPU busy
+time medians, `ffbench.txt`).* H.264 (500 frames, 320 x 240): built in 73.7 s, the package from
+apps flash 74.8 s (+1.6 %), with hot code in SDRAM 73.3 s (−0.5 %). MPEG-4 Part 2: 27.3 s,
+26.4 s (−3.3 %), 28.2 s (+3.3 %). Each variant's runs spread by 3–7 s, more than any difference
+between them: code run in place from apps flash costs nothing measurable, and the hot variant
+gains nothing, so it isn't kept. No heartbeat lapsed during the installs.
+
+*Amendment, the install's progress by time (owner 2026-12-18: the bar sat at 0 % for about a
+minute, jumped to 7 %, then hung at 99 % for about 10 s).* The bar counted only flash work
+(bytes programmed, an erase as its block), while an install also reads the file, links it twice
+and scans the area, all CPU, and an erase takes far longer per byte than programming. Now the
+store reports its steps (`appstore_env.step`: check, room, link, write, finish) and its flash work
+apart (`struct appstore_work`: erases and bytes, done and expected), and the bar shows time: the
+time spent over that plus the rest's estimate. The estimates come from the file's and the area's
+size, the chip's typical erase and buffer times from its CFI table (`apps_area_times`), and per-MiB
+CPU costs set from the emulator's measured steps times six (its CPU runs about six times the
+phone's: ffbench's H.264 frames, 25 ms against the phone's 147 ms); a step that counts its work
+(bytes read, erases, bytes programmed) is extrapolated from its own rate, and the CPU's later steps
+are scaled by how long the check took. The step shows under the bar ("Checking file", "Making
+room", "Writing", "Finishing") and in the terminal's lines, and each step's time goes to the
+console (`store: step write 9120 ms, 0 erases, 2028 KiB programmed`). Measured with the EL71's
+flash times in the emulator, a 2 MiB ffmpeg.elf: read 20 ms (from /data), check 850 ms, room
+110 ms (2690 ms with erases), link 1700 ms, write 9.3 s, finish 200 ms. Two cheap fixes: the area
+scan (every page read for "erased", live pages found by a linear search per page) took 2040 ms
+and now takes 110 ms, and the CRC over the record (twice per install, and once per record at every
+start) is by table instead of bit by bit. Not chosen: a bar per step (it restarts four times);
+linking once (the record's size depends on the relocations the first link counts).
 
 ## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
 
@@ -4017,6 +4172,214 @@ maintainable.
 - SGOLD and SGOLD2 alike (D117): the same writer and ring; `flashmap_freeze()` before the switch-off
   is on the S65/S66 too (`sgold_power.c`, through `fw89_sgold_storage.c`'s bus lock). The SGOLD
   phones have no restart path, so only the switch-off waits.
+
+## D114. The apps areas: flash map 3, pieces, and the kit's second file
+
+*2026-12-18, fw89-packages (D111 step 4), not yet on hardware.*
+
+- NewSGold flash map version 3 (`boards/*.toml`): `fw` is 0x80000–0x800000, a new apps region
+  `apps_low` follows (0x800000–0xF80000), the stock region and crash log stay, and `apps`
+  (0x1000000–0x1800000) is the second span. `[flash] image_into_apps` (EL71, E71) lets the image
+  run past 7.5 MiB with a build warning; the first span then starts at the erase block after
+  `_fw89_image_end`. A release S75/S68 image over 7.5 MiB fails the build; debug images
+  (emulator only: main's S75 debug image is already 7.7 MiB) may run into the apps area on every
+  NewSGold board (`boardgen.py --image-into-apps`, passed by `fw89.py` for `--debug`). Image headers list only the
+  regions an image places (fw, apps, stock, crashlog): the S75's 11 regions no longer fit 10
+  header entries; only tools read that table.
+- SGOLD: each layout's span is D111's window minus every block the stock partition table lists
+  (EXIT included), the sectors holding the table, and reserved sectors (`tools/re/stock_volumes.py
+  layout()`, `--check` over every local SGOLD dump). Layout B's table lies at 0x21CBF4, so
+  0x200000–0x220000 stays out. The S66 audio sectors (0x1180000–0x11C0000) stay out as the
+  pooled disk keeps them out; a pooled S66 has no apps area (the pool owns those sectors). The
+  SGOLD crash log's sector (D117: layout A 0x17E0000–0x1800000, layouts B 0x7E0000–0x800000) is
+  outside the apps area, so that writer and the store never share a block; on layouts B
+  0x800000–0x840000 goes too (it shares FW89's body's partition, so it would be flasher only, and
+  it keeps the layout at three runs). The
+  apps area is mapped uncached on the SGOLD (its static MMU map); code runs from it uncached.
+- Pieces: the firmware cuts the spans at the chip's read-while-write partitions
+  (`fw89_apps_flash.c`, `apps: piece` console lines). A piece whose partition is all apps area is
+  writable at run time. One whose partition also holds what FW89 only reads (the stock region,
+  the crash log, the image's tail) is "flasher only": programming there would turn those reads
+  into status reads, so only the flasher fills it and the store runs records there in place but
+  never writes them. A partition another writer shares (/data, a stock volume) is left out. On
+  the EL71/E71/S68 all of `apps_low` is flasher only (partition 1 also holds the stock region);
+  on the S75 its partitions 4–6 are writable and the part in partition 7 is flasher only (with
+  a debug image, whose tail reaches A083FFFF, partition 4 is flasher only too).
+  On the S66 (layout A, 2 MiB partitions) A1000000–A117FFFF and A11C0000–A11FFFFF are flasher
+  only (partition 8 also holds the audio sectors) and A1200000–A17FFFFF is writable (S66
+  emulator boot log).
+- The kit writes the core image as before (never reaching the apps area) and the apps area as
+  one erased file per contiguous run, `..._Apps<n>_From_<addr>.bin`, as `fw89.py flash
+  --apps-out` makes them: no file covers the stock region, the crash log or any other region,
+  so the crash log is kept for the stock firmware (owner, 2026-12-18; at first one file ran
+  from the first span to the end of the last and erased the crash log). `fw89.py flash --package FILE` installs packages into both (the kit's tool,
+  `tools/appstore/`, is lib/appstore built for the host, linked against the image's own export
+  table read from its ELF, flasher-only pieces first). The S66 flasher gets no apps file yet:
+  erasing 0x1000000–0x1800000 conflicts with `full.py`'s checks and the undo flow.
+- Not chosen: one flat apps region with the stock region moved (stock compatibility of the
+  exit area, D111); writing flasher-only pieces at run time with the code running from SDRAM
+  meanwhile (a stall of every stock-region read for each erase; possible later); an all-erased
+  apps file (it would wipe the stock region's audio script).
+
+**Amendment, flash map 4** (*owner, 2026-12-18*): one apps area per phone, the one after the core
+image; the second apps range goes to /data.
+- **S75 and S68, now:** the range A1000000–A17FFFFF is no longer apps area: the data region starts at
+  A1000000 (`boards/s75.toml`, `boards/s68.toml`, `map_version = 4`). With FW89's own disk
+  (FLASHMAP_SINGLE) /data is 8 MiB larger; with the stock layout the 8 MiB stays unused, never
+  written (`fw89_data.c` `writable()` lets the stock layout write only its volumes, which keep
+  their fixed addresses).
+- **An FW89 disk from map 3 grows, no reformat:** at mount, when the whole region identifies as
+  nothing but the region from A1800000 on is FW89's FFS_0 disk and the head carries no volume
+  label (`flashmap_grown_head()`), the head's blocks that aren't erased are erased and the mount
+  formats them into the disk: sieffs formats any block on its way to its label, and since main's
+  `285b3fee` any number of them is FW89's disk (`flashmap_identify`). A cut of power repeats it at
+  the next start. Host tests: `test_flashmap` (`test_grown`) and `test_sieffs` (`test_grow`, both
+  layouts, every file intact, the new space usable).
+- **Pieces:** the stock region and the crash log no longer make a partition flasher only: FW89
+  doesn't read the stock region at run time (D124) and the crash log is written only by the
+  stock or at a crash. A partition is flasher only when it holds code (fw, or the image's tail
+  in the apps region) or EELITE. The S75's apps area is all writable with a release image; the
+  S68's (8 MiB partitions like the EL71) while the image fits partition 0.
+- **EL71 and E71, later (option a):** they keep A1000000–A17FFFFF as apps until the release image
+  of `sgold2-240x320` fits the 7.5 MiB fw region. Until then the image's tail is in partition 1
+  with `apps_low`, so only A1000000–A17FFFFF is writable on the phone. **The switch:** when the
+  release image fits 7.5 MiB (FFmpeg out of it, D111's order), the EL71/E71 maps go to map 4 like
+  the S75, with the same growth of an existing disk.
+- The kit's apps files follow: one per contiguous run, so one per phone on map 4.
+
+**Amendment, SGOLD** (*owner, 2026-12-18*): the same rule on the SGOLD layouts
+([hw/sgold-flash.md](hw/sgold-flash.md) facts 8 and 9).
+- **Layout A** (S65, S66, SP65, CX65, CX70, M65, C65, C6V, C72, SL65): one apps run,
+  1000000–17E0000 (7.875 MiB), on the stock layout and with FW89's disk alike. The S66's audio
+  sectors 1180000–11C0000 are no longer reserved: every image carries the DSP stream and route
+  (D111, the build fails without them), `sgold_ima.c` and `sgold_dsp.c` read only the embedded
+  copies, and the only other readers were host tools reading a fullflash (checked 2026-12-18:
+  no flash address in 1180000–11C0000 left in the firmware but the NOR guard's and the MMU
+  table's). The MMU maps A1000000–A1FFFFFF and A0220000–A025FFFF uncached and writable at start
+  (the CFI guard keeps EEFULL): the same addresses are apps area on one layout and a disk on the
+  other, so the static table can't tell.
+- **The SGOLD apps area runs cached** (*owner, 2026-12-18: "Cache SGOLD apps"*), as on the
+  NewSGold. Once the storage has found the layout (and the disk is not the S66's old one), it
+  calls `memprot_flash_cache()` for each apps run: the pages become read-only, write-back
+  cached, a code bank like the NewSGold's fw and apps regions. The installer's writes then go
+  the NewSGold's way (`one_block()`, the same code on both): `memprot_flash_open()` drops the
+  block's D lines, remaps it uncached and writable and flushes the TLB, so no cached line
+  covers the block while the driver polls its status; `memprot_flash_close()` maps it back
+  cached read-only, drops its D lines again, invalidates the I-cache and drains the write
+  buffer. The rest of the partition is not read meanwhile: the store refuses writes while a
+  module is open, and `/app` reads take the store's lock. Both phones have the ARM926EJ-S, with
+  the same cache operations (c7 c6 1, c7 c5 0, c7 c10 4). The crash log sector and the disk's
+  runs stay uncached and writable (sieffs and the crash writer write there with status reads).
+  The S66's old disk keeps the range uncached. Cost: one coarse table for the MiB the A run
+  shares with the crash log, three on B (the MiBs it shares with the disk, the table and the
+  crash log).
+- Not measured in the emulator: its memory timing charges code from uncached NOR like cached
+  code ([emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md](emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md));
+  the phone benchmarks decide, with the 3 % rule as before.
+- **Layouts B** (C75, ME75, CF75, CX75, M75, SK65): apps runs A0000–200000 and 220000–7E0000
+  (7.25 MiB). The third run (FW89's body's end to the first stock FFS block) goes to FW89's
+  disk and stays unused with the stock's volumes.
+- `stock_volumes.py --check` compares the one run per layout and checks the disk
+  (`disk_problems()`); `tools/sgold/full.py --after-run` allows the apps area's changes.
+- Not chosen: keeping the audio sectors out (no reader left, 256 KiB of apps area lost); a B
+  apps run after the body (it would share partitions with the body, flasher only, and the owner
+  gave the range to /data).
+
+## D115. The store: page records with commit words, every relocation kept
+
+*2026-12-18, fw89-packages (D111 step 4).* `lib/appstore` (POSIX, host-tested under qemu-arm
+and ASan, `test/host/tools/test_appstore.py`).
+
+- A record starts on a 4 KiB page. Its first 1 KiB is a control region holding only the state
+  words, each alone in a 16-byte 'A' half: the commit word at +0 and the dead word at +32. The
+  header (`FW89APP2`) is at +1024 and the body follows it; header and body are programmed once,
+  one call per 4 KiB page from the page's first byte, then read back and checked (CRC), then
+  committed; a later write of the dead word retires it. This keeps the EL71's 1 KiB program
+  regions (doc/hw/nor-flash.md fact 16) by construction: the control region stays in control
+  mode, every other region gets one buffered program from its first byte. The host harness
+  refuses any program the chip would refuse. (Owner, 2026-12-18: the first layout, `FW89APP1`,
+  with the commit and dead words at +256/+260 in the header's region and the body at +512,
+  installed through the flasher but every write on the phone failed with "programming region
+  violation", so no uninstall worked on the EL71. The emulator doesn't model program regions,
+  doc/emu-gaps/2026-12-07-m18-program-regions.md.) The S75, S68 and SGOLD chips (PRI 1.3) have
+  no program regions (fact 19). A record without its commit word is free space after the next erase.
+  The newest committed sequence number of a name wins. The host tests cut the power at every
+  program and erase of installs, uninstalls, relinks and compactions.
+- Every relocation is stored with its original addend (`struct srel`), so a record can be moved
+  (compaction) or relinked without the .elf. Variables and hot code have fixed virtual addresses
+  in two windows (0x9F000000–0x9F7FFFFF data, 0x9F800000–0x9FFFFFFF hot), mapped while the
+  module is open, so code in flash never needs patching when it runs.
+- The core id is an FNV hash over the export names and addresses (with the console stand-ins);
+  a record keeps the core id and every provider's sequence number it was linked against. A
+  different one makes it stale; the first mount after a core update relinks every stale record
+  (a new copy, the old one retired). An import gone or a structure out of range marks "needs
+  rebuild" (the rest keep working); a missing provider "waiting for X", linked when it arrives.
+- Uninstall writes the dead word; a record in a flasher-only piece can't be written, so a
+  tombstone record (kind 5) in a writable piece hides it, and stays while it hides one. A
+  relinked copy of a flasher-only record goes to a writable piece. Compaction moves the live
+  records out of the window of whole blocks with the least live data and erases it, when an
+  install doesn't fit otherwise.
+- The store writes only while no installed module is open (read-while-write: the code runs from
+  the partition being written); otherwise "Close X first". Hot code is copied to SDRAM when the
+  module opens, or mapped from flash when memory is short (no eviction in v1). A second instance
+  of an open module is refused.
+- Nothing of the store is on a disk: its state is the records in NOR. Per-package files, when
+  they come, go under `/data/fw89var/apps/<package>/` (D113).
+- Not chosen: a separate journal or index block (one more thing to keep consistent through a
+  power cut; the scan of page headers takes milliseconds); patching relocations in place (NOR
+  can only clear bits); position-independent modules (GOT indirection on every call, D111's
+  "direct calls").
+
+## D116. The installer and the UI
+
+*2026-12-18, fw89-packages (D111 step 4).*
+
+- `fw89/system/store.h` is for FW89's own apps (Files, the terminal, Settings, Apps) and is not in
+  the SDK's export table (only headers directly in `sdk/include/fw89/` are), so a package can't
+  install or uninstall. Only the store's code calls `apps_area_program/erase`
+  (`platform/apps_area.h`): each write opens the CFI driver's window (`hal_cfi_apps_open`) and
+  the MMU's (`memprot_flash_open`: the block remapped uncached and writable, back to read-only
+  cached after, its lines dropped) for one erase block, under the flash writers' lock
+  (`fw89_data_hold`, on the S66 its storage's bus lock).
+- The installer runs on the UI thread, synchronously (a progress screen is for later, when
+  packages are large). A `.pkg89`'s bundle is its manifest's name;
+  every `.elf` in it is installed, then its `share/` files as one resources record.
+- `/app` is a read-only NuttX file system over the store (`fw89_appfs.c`, NuttX patch 0012):
+  `/app/bin` (programs and UI apps, flat), `/app/lib`, `/app/share/<bundle>/`. The terminal finds
+  `/app/bin` programs after its built-in commands. Files shows `/app` as a drive with the free
+  space, offers Install on `.elf` and `.pkg89` files and Uninstall in `/app`.
+- Apps (menu key 1) lists the installed UI apps; Settings → Apps opens the same app with
+  `manage`: every package with its version, kind, sizes (record, code, hot code, variables), state,
+  dependencies, whether it is open and whether it is flasher only, and Uninstall. Uninstalling an
+  app takes its bundle's libraries nothing else uses; a library in use is refused.
+- The store mounts when the UI starts (`fw89_store_start` in the app manager), so the relink
+  after a core update happens before any package runs.
+- Not chosen: an installer task with progress (later, when packages are large); packages
+  allowed to install others (no use yet, and it would need a permission prompt D111 rules out).
+
+**Amendment, FW89's own disk on every SGOLD phone** (*owner, 2026-12-18*): Erase drives,
+until now the S66's (Cingular table only), makes FW89's disk on every SGOLD layout, from the
+map's `SGOLD_DISK` (boardgen; the NOR guard gets its runs through `hal_cfi_sgold_disk`, only
+once the storage found the layout). Kept on every layout: BCORE, the startup sector, EEFULL,
+EELITE, FW89's body, the partition tables (A 800000–840000; B 200000–220000 and 800000–840000)
+and the crash log (A 17E0000; B 7E0000).
+- **Runs:** layout A, five runs, 139 sectors, 17.375 MiB: 20000–80000, A0000–220000 (EXIT
+  included), 260000–800000, E00000–FE0000, 1800000–2000000. Layouts B (`b88`, `b72`, `b56`):
+  40000–80000 and E00000–1FC0000, 144 sectors, 18 MiB; `sk65` also 2020000–4000000 (399
+  sectors, 49.875 MiB; its two dies aren't writable by FW89's driver yet, so read-only).
+- **Finding it:** the stock's volumes are gone, its table stays (kept): the map is the one
+  whose disk's last run carries the FW89 tag and whose volumes the table lists.
+- **The S66's old disk** (201 sectors, 25.125 MiB, the apps area's range too) is recognised by
+  the tags in 1000000–17FFFFF, mounted read-write as before, without apps area; the crash log
+  isn't armed in it. The user is told at start (toast) and by Erase drives' prompt; it is never
+  converted silently. Erase drives then erases all 201 sectors and formats the new disk; a cut
+  leaves a damaged disk (tags in the apps range with too few elsewhere, or a partial new disk),
+  and Erase drives starts over.
+- Not chosen: converting the old disk in place (sieffs has no shrink; the files would have to
+  move through RAM or the card, and a cut would lose them); the old disk read-only (the owner
+  chose read-write without apps area); 40000–80000 left out on B (stock code like A's
+  20000–80000, which the owner put in A's disk; the SK65's 2000000–2020000, in no table entry,
+  stays out).
 
 ## D117. SGOLD and SGOLD2 (NewSGold) images are the same wherever the hardware allows
 
@@ -4618,3 +4981,262 @@ writes EEFULL (AGENTS.md's kept regions), so the move lives in RAM, is taken by 
 start (R7 and the offset together, `l1hw_rf_subrange_set()`) and is lost at power-off. Every
 radio start logs the chip and why (`telephony: rf …`), and the sub-range has its own lines
 (`telephony: l1 subrange …`).
+
+## D131. Everything outside the core is a package in the apps area
+
+*2026-12-18, fw89-packages (owner decision on D111's plan), not yet on hardware.*
+
+**Decision (owner):** the image keeps the core, and everything else is a package that the
+flasher writes into the apps area. The core is:
+
+- boot, kernel, drivers and HAL;
+- powerd, the store and installer, and /app;
+- telephony, calls, SMS, contacts, alarms and the clock;
+- the UI shell (idle, menu, switcher, dialogs);
+- Settings, Files, and the crash and log tools (Developer);
+- the console with its recovery commands, `install` included.
+
+The phone must stay usable with an empty or erased apps area: it boots, makes calls, and installs
+a package file opened in Files or given to `install` in the terminal. The kit's default packages
+go into the apps area with the image. The EL71/E71 keep option (a), apps at
+0xA1000000–0xA1800000.
+
+**Amended 2026-12-18 (owner):**
+- **No packages on the card.** Kits no longer put copies in /card/fw89/packages, and the phone
+  no longer installs from there. Opening a moved app that isn't installed says "Not installed";
+  the store app (doc/store-plan.md) is to offer it later.
+- **Erase drives keeps installed packages** on every board (below).
+- **Helix stays in the core.** This revises "Helix moves" below: only Vorbis, Opus and AMR-WB
+  move.
+- **Relinking stays as it is** (a background job with the "Updating apps" dialog). No fixed
+  export table.
+
+**Borderline items (owner, "all as recommended"):**
+- JPEG and PNG decoding stay in the core (wallpapers, contact pictures, Java). The Pictures app
+  moves.
+- Mbed TLS moves with the browser. Nothing in the core needs it: GPRS and OBEX don't, and the
+  debug-only test HTTPS server (services/init/src/httpd_tls.c) has stubs in release images. Java
+  also uses it (MessageDigest), so it stays in the image until Java moves (below).
+- The SSH server (dropbear with libcrypto) stays in the core, in release and debug images.
+- The core keeps MIDI, MP3 and AMR-NB for ringtones and alerts. Vorbis, AAC, Opus, AMR-WB and
+  Helix move.
+- The video engine moves into the player's package together with the FFmpeg calls.
+- License texts: the core's About keeps the core's notices, and packages carry their own.
+
+**Done in this step:**
+- **Apps as packages.** `FW89_PACKAGED_APPS` (CMake: `default`, `none` or a list) builds Music,
+  Browser, Java (the j2me app), Pictures, Video, Viewer and Documents as UI-app packages
+  (`OUT/packages/<name>.elf`, built with the SDK by `fw89_app_package`). The default applies to
+  every image with an apps area; RAM-boot payloads and the S66 shell keep them built in.
+  - The image keeps a stub of each (`ui/appmgr/packaged.c`): id, name, icon and status line, so
+    the menu, the switcher and `fw89_app_start` see the app as before.
+  - Opening a stub loads `/app/bin/<id>` into its slot (`load_package`). When the app closes,
+    the package is unloaded and the stub comes back.
+  - Console commands (`fw89 pictures ...`) load the package first.
+  - A package that is not installed: a toast says "Not installed". (Until 2026-12-18 a copy in
+    the card's `fw89/packages/` was installed first; the owner dropped card copies.)
+- **Libraries a package carries.** `fw89_app(... PACKAGE_LIBS targets)` links libraries into the
+  app's package, and the image goes without them.
+  - Documents carries the archive readers (libarchive with zlib, bzip2 and zstd: 223 KiB). In
+    that image, `fw89_archive_*` answer `-ENOSYS` (`sdk/src/archive_none.c`).
+  - `fw89pkg.py elf` now takes archive members only when something needs them, as a linker does.
+  - Imports are the names that relocations use, so references in sections `--gc-sections`
+    dropped no longer need exports.
+- **FFmpeg is the "ffmpeg" library package on every image with an apps area**, built by CMake as
+  a default package. The EL71 benchmark found it as fast from apps flash as built in (D111,
+  owner's ffbench result).
+- **The flasher** (`tools/fw89.py flash`) preinstalls the image's default packages
+  (`OUT/packages/*.elf`) unless `--no-default-packages` is given. `fw89.py run` and the emulator
+  tests get them the same way.
+
+- Packages are built for one image. They see that image's build conditions as their built-in
+  copies did: `FW89_DEBUG` in a debug image (test hooks such as Music's held read) and
+  `FW89_SGOLD_FULL` (the SGOLD phones' Java/jam folders).
+- **Licence texts:** the image's About lists only what the image contains. A component in a
+  package (licenses.toml `package`: FFmpeg in ffmpeg; libarchive and zstd in documents) goes
+  with it. Such a package is a .pkg89 with `share/LICENSES.txt` (gen_licenses.py --package),
+  and About lists it after the image's own once it is installed. Packages of FW89's own code
+  only stay plain .elf files: the FW89 entry covers them.
+- **The start-time benchmark** is `fw89 app-start-bench [ROUNDS]`. On a phone without a console
+  (the S66), it starts from `/card/fw89/app-start-bench.txt`.
+  - Round 1 is the cold start. Each app is timed from the request to its first frame and to the
+    UI taking keys again.
+  - For packages it also times the store open: the record, the data window with .data copied
+    and .bss zeroed, and the hot window.
+  - After the rounds it times the relink a new image brings: the core id is salted and the store
+    mounted again, so the next start relinks once more.
+  - The store's mount line now gives its time and the flash part of it (`mounted in N ms (flash
+    F ms, E erases, K KiB programmed)`).
+  - Emulator, EL71 flash times:
+    - Opening a package takes about 0.1 ms: these apps run in place and copy one 4 KiB data
+      page.
+    - Request to first frame takes 100–120 ms for packages and 120–180 ms for the built-in
+      Files, Settings and Apps.
+    - The relink of 8 modules (2.7 MiB) takes 13.5 s.
+- **The relink after a new image** (measured 2026-12-19, EL71 in the emulator, the default
+  packages):
+  - It rewrites every record whole at a new place: 2684 KiB programmed, no erases. FFmpeg is
+    2 MiB of that.
+  - With EL71 write times, 13.5 s in all, of which 11.7 s is in programs. With instant flash it
+    is 5.1 s, of which 3.3 s is driver overhead; the linking itself is under 2 s.
+  - On the phone, the chip's typical times (2 ms a 1 KiB buffer) give about 6 s of programs, up
+    to 4 times that at its maximum times. The CPU part is a CRC pass and a copy of each record,
+    and the relocations.
+  - A relink can't be skipped per module today: 528 of the 546 exports moved between two builds
+    that differed only in store and dialog code, so every module's imports change with any
+    image.
+  - **The relink is a job.** At the first start of a new image, the store mounts without
+    relinking. The UI then runs the relink as a store job, showing "Updating apps 3/8" over the
+    home screen with a bar by bytes programmed, and "Apps updated" at the end.
+    - The phone stays usable meanwhile: calls work, and Cancel hides the dialog. Opening a
+      package says the store is busy.
+    - `fw89 app-relink` does the same on demand (the next start relinks once more).
+  - The progress dialog now changes its lines in place instead of rebuilding itself ten times a
+    second. Rebuilding cost 15 s of a 28 s relink in the emulator; with in-place updates the
+    relink takes 13.8 s with the dialog shown.
+  - **Options to make the relink rare (not done; for the owner):**
+    - Stable export addresses: a fixed-address slot table in the image, one `ldr pc` slot per
+      export in an append-only order (all 546 exports are functions). Modules link to slots,
+      so an image whose slot table is unchanged, or only grown, relinks nothing. The cost is one
+      extra jump per call into the core, and 4.4 KiB. A module comparing an export's address
+      with the core's own pointer to that function would see the slot instead.
+    - With slots in place, per-module skips: a module whose resolved imports equal its veneers
+      is marked current with one word in its record's state area, not rewritten.
+    - Relinking only what links: imports through a small per-module table rewritten alone.
+      This needs position-independent modules (-fPIC), a bigger change to fw89pkg and the store.
+    - Relinking each module at its first open instead of at start. The cost is spread out, but
+      the first video after an update waits for FFmpeg's 2 MiB.
+
+**Sizes (image bytes in flash, before → after):**
+
+| image | before | after |
+|---|---|---|
+| EL71/E71 debug | 8873 KiB | 6940 KiB, 740 KiB inside the 7.5 MiB fw region |
+| EL71/E71 release | 8508 KiB | 6584 KiB, 1096 KiB inside it |
+| S66 release (code and data) | 4375 KiB | 4060 KiB |
+
+On the S66, FFmpeg was a package already (D114): its saving is the apps and the readers.
+
+After the second step (the VM, the codecs, the video engine and the CJK font, 2026-12-18):
+
+| image | after the first step | after the second |
+|---|---|---|
+| EL71/E71 debug | 6940 KiB | 5415 KiB (70.5 % of the 7.5 MiB fw region) |
+| S66 release (code and data) | 4060 KiB | 2691 KiB |
+
+The packages (EL71 debug): codecs.pkg89 118 KiB, video.pkg89 188 KiB (the engine 282 KiB as an
+ELF), j2me.pkg89 656 KiB, cjkfont.elf 338 KiB, documents.pkg89 208 KiB, ffmpeg.pkg89 944 KiB.
+Free apps area with all 17 default modules: EL71/E71 10540 of 15872 KiB; S66 972 of 8064 KiB.
+
+**Free apps area with the default packages:**
+- EL71/E71: 13176 of 15872 KiB. Now that the image fits, flash map 3 applies in full:
+  0x800000–0xF80000 and 0x1000000–0x1800000 are both writable.
+- S66: 3444 of 8064 KiB; empty, 6144 KiB free (the piece from 0x1600000 shares its partition and is flasher only).
+
+**Alternatives considered:**
+- Leaving the menu to list installed packages only, without stubs. Rejected: the grid's
+  keypad positions, the idle softkeys (Music) and the `fw89_app_start` callers (Files opening
+  pictures, videos and documents) all name apps by id. Stubs keep every caller unchanged and
+  cost about 60 bytes each.
+- Building each package from the app's sources with firmware flags (`TARGET_OBJECTS`) instead of
+  fw89pkg. Rejected for the apps: building them with the SDK proves they use only the SDK. For
+  the libraries the app carries, the image's own archives are used, compiled as ARM code.
+- Installing a missing package automatically at boot from the card. Rejected: an install takes
+  seconds per MiB on the phone. It happens when the user opens the app, with the progress bar.
+
+**Second step (2026-12-18): the VM, the codecs, the video engine and the CJK font.**
+- **A firmware-only export list.** `sdk/exports-firmware.txt` names core functions that FW89's
+  own packages may import but third-party ones may not: the VM host's platform calls (Jazelle,
+  the CPU governor, the cache, IMEI), audiod's decoder plumbing, the video engine's audiod and
+  graphics hooks, and two LVGL font helpers.
+  - `fw89pkg.py elf --firmware` links against it and writes `firmware=1` in the manifest. The
+    store resolves those names only for such modules (`APPSTORE_FIRMWARE`). Apps built with the
+    SDK alone get `-ENOENT` for them as before.
+  - The core id hashes both lists, so a firmware-list change relinks like any other.
+  - Alternative: exporting these through the SDK. Rejected: they are internal and change with
+    the core; the SDK's list is a promise to outside developers.
+- **Libraries opened per use, behind shims in the core.** Each moved part keeps a small shim with
+  the same functions. The shim opens the library package (`core_library_open`) on first use and
+  closes it when the last user is done:
+  - **"videoengine"** (in video.pkg89, 282 KiB): `services/video/src/shim.c`. It is opened from
+    the first open video to the last. Without it, `video_open` returns `-ENOPKG`.
+  - **"codecs"** (codecs.pkg89: Tremor, Opus, AMR-WB): audiod registers proxy backends
+    (`services/audiod/decoder/src/dec_library.c`) that open the library per stream. MP3, AAC,
+    FLAC, AMR-NB, MIDI and Helix stay in the core for ringtones and alerts.
+  - **"javavm"** (in j2me.pkg89: phoneME's VM and ROM image, Mbed TLS for MessageDigest, LodePNG,
+    miniz, JPEG): `services/java/src/vm_library.c`. It is opened when a MIDlet starts and closed
+    when it ends, so the VM takes no RAM otherwise. After a VM fault (`-EIO`) the library stays
+    open, as the VM's state is not trusted to unload.
+  - A store write needs every module closed (`open_one`), so an install or relink waits until
+    the video, the stream or the MIDlet ends. The job says "busy" meanwhile.
+- **Hot code.** The image ran the interpreter, the decoders and the video engine from SDRAM
+  (`.sdram_text`). Their packages list the same objects in `<name>.hot` (`obj:` patterns on
+  archive members), and the store copies them to the hot window while the library is open.
+- **`ld -r --force-group-allocation`** in fw89pkg: C++ COMDAT groups otherwise stayed separate
+  sections (phoneME: 1131 sections, more than the store's 48).
+- **The CJK font is the "cjkfont" library package** (cjkfont.elf; 336 KiB on the EL71, 186 KiB on
+  the S66).
+  - The core keeps proxy fonts `ui_font_cjk_<n>` (`tools/fonts/cjk_proxy.py`). Each forwards to
+    the package's font while the library is open, otherwise to `ui_font_cjk_<n>_base`, the
+    image's own small part (the arrows and other symbols in the CJK ranges). Glyphs neither
+    has are LVGL's placeholder box.
+  - The store keeps the library open whenever it is not writing (`fw89_store_pin`). Before a
+    store write (install, uninstall, relink), it closes it. The UI first finishes its frame
+    (`ui_cjk_busy`), then relays out the screen with the boxes. After the write, the store
+    opens it again and the UI relays out with the font.
+  - The font runs in place from flash: no RAM copy. Text stays readable as boxes, nothing
+    crashes or hangs, and the UI answers keys (test/emu/cjk_font_test.py: font, boxes during a
+    slow install, boxes without the package, the font back after reinstalling).
+  - Alternatives:
+    - A RAM copy while the store writes: rejected by the owner (336 KiB).
+    - Keeping the font open and refusing writes: an install would then wait for nothing the
+      user can see.
+- **Licence texts per package.** licenses.toml's `package` may be a list. Tremor goes with
+  video and codecs, libopus with video, and phoneME with j2me.
+
+**Erase drives and the apps area (2026-12-18, owner: it must not erase installed packages):**
+- **SGOLD2 (EL71/E71, S75, S68).** Erase drives erases the blocks of the data MTD only
+  (`fw89_data.c` `reset`). The flash maps keep data and apps disjoint:
+  - EL71: data 0xA1800000–0xA3F40000;
+  - S75/S68: data 0xA1000000 onwards;
+  - apps on every board at 0xA0800000–0xA0F80000, plus 0xA1000000–0xA1800000 on the EL71.
+  - test/emu/erase_drives_test.py now flashes the default packages and requires the same
+    modules after each erase and restart (EL71: 17 modules kept).
+- **SGOLD (S66, S65).** Erase drives erases the FW89 disk's pool (`fw89_sgold_storage.c`).
+  - On the layouts with an apps area, the pool never includes the apps runs.
+  - One case could reach them: a phone still on the old single disk
+    (0xA1000000–0xA1800000 inside it, before the apps area). It is recognised by
+    `old_tags`: sectors in that range starting with the disk's tag. An installed package's
+    bytes could start a sector with those 8 bytes.
+  - `old_tags` now counts them only when the apps area's own first sector carries the tag, which
+    the store's records never do. A phone with an apps area is then never taken for an old
+    disk, and Erase drives leaves its packages.
+  - Nothing remains where Erase drives can't hold. The S66's pooled verify (sgold_format)
+    checks that nothing outside the disk changed. The apps range was among its allowed ranges
+    before and stays so, as the flasher writes it.
+
+**Unused code in packages (owner, 2026-12-18).** Every package's link (`fw89pkg.py elf`) has
+used `ld -r --gc-sections` since D111, rooted in the manifest's entry and the
+`.fw89.exports` names. Measured against a final link with the same roots (EL71, FFmpeg), it
+keeps exactly as much: 1 363 288 bytes of code from 1 645 488 in the objects. FFmpeg's code is
+what its 40 exports reach, nearly all of it through the codec, parser and demuxer lists, which
+stay whole (every decoder kept); only `avformat_find_stream_info` reaches 14.8 KB on its own.
+The "about 1118 KiB built in" figure compared KiB with bytes and other flags: FFmpeg was ARM
+code built in too. The one input that GC could not cut was phoneME, whose merged C++ sources
+were built without function sections. They now are (`tools/java/build_phoneme.py`). javavm:
+code 754 368 → 695 192 bytes, read-only data 243 771 → 232 883, relocations 36 935 → 33 560,
+record 1 765 376 → 1 626 112, j2me.pkg89 671 834 → 618 243. Every other package is unchanged.
+The java test passes on it. Constructors stay refused (fw89pkg.py), so nothing reached only
+through `.init_array` exists to keep. A relocation costs 20 bytes in a record: FFmpeg's 20 952
+are 409 KiB of its 2032 KiB, a possible later saving.
+
+**Not moved yet, and why:**
+- **Mbed TLS for the browser and the SDK's `fw89_tls_*` (257 KiB in the core).** The browser and
+  the debug HTTPS server use it through the SDK's TLS API (19 functions in `sdk/src/tls.c`).
+  Moving it needs a "tls" library behind a shim, like the video engine. It is left for the
+  store work (doc/store-plan.md), which needs TLS itself. Java already carries its own copy.
+- **Languages.** There are no extra ones to move: the UI has English and Russian (assets/strings),
+  both kept. CJK text in names, messages and files is the font's.
+- **Demos.** uidemo and hello are debug-only test fixtures that most emulator suites drive.
+  Release images have neither.
+- **cellmon** is the telephony diagnostic and stays with telephony.

@@ -70,16 +70,18 @@ def exercise(name, flash, directory, phase, *, pooled=False, ram=None):
     after = (con.log.parent / 'flash.bin').read_bytes()
     require(len(after) == len(before), 'flash size changed')
     if pooled:
-        from tools.sgold.layout_plan import MAX_BLOCKS, SECTOR
-        require(f'sgold: FW89 pooled {len(MAX_BLOCKS)} sectors' in con.text(), 'missing pool')
+        from tools.sgold.layout_plan import CHANGED_RANGES, MAX_BLOCKS, SECTOR, blocks
+        require(f'sgold: FW89 disk {len(MAX_BLOCKS)} sectors' in con.text(), 'missing disk')
         changed = {at for at in range(0, len(before), SECTOR)
                    if before[at:at + SECTOR] != after[at:at + SECTOR]}
-        require(changed.issubset(MAX_BLOCKS), 'changed bytes outside pool')
+        require(changed.issubset(blocks(*CHANGED_RANGES)), 'changed bytes outside the disk, apps '
+                'area and crash log')
         require(phase == 'removed' or changed, 'missing NOR changes')
         flash.write_bytes(after)
         print(f'PASS S66 pooled storage {phase}', flush=True)
         return
-    for start, end in ((0, 0x260000), (0x800000, 0x1800000)):
+    # Besides the stock volumes: the apps area the store sets up, and the crash log (D114).
+    for start, end in ((0, 0x260000), (0x800000, 0x1000000)):
         require(before[start:end] == after[start:end], 'changed bytes outside stock storage')
     if phase != 'removed':
         changes = [before[start:end] != after[start:end] for start, end in RANGES]

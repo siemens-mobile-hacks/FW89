@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <fw89/bluetooth.h>
+#include <fw89/system/store.h>
 
 #include "settings.h"
 
@@ -661,6 +662,7 @@ enum {
 	R_PROCESSOR,
 	R_RESET,
 	R_ABOUT,
+	R_APPS,
 	R_BLUETOOTH,
 	R_COUNT
 };
@@ -679,6 +681,7 @@ static const struct {
         [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
         [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
         [R_ABOUT] = {FW89_ICON_INFO, "settings.about", NULL},
+        [R_APPS] = {FW89_ICON_SQUARES_FOUR, "settings.apps", NULL},
         [R_BLUETOOTH] = {FW89_ICON_DEVICE_MOBILE, "settings.bluetooth", NULL},
 };
 
@@ -744,6 +747,17 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_RESET:
 			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));
 			break;
+		case R_APPS:
+			if (fw89_store_available()) {
+				uint32_t free_bytes, total;
+				fw89_store_space(&free_bytes, &total);
+				fw89_format_size(d, sizeof(d), free_bytes);
+				snprintf(b, n, "%d %s · %s %s", fw89_store_count(),
+				        fw89_tr("settings.apps_installed"), d, fw89_tr("files.apps_free"));
+			} else {
+				snprintf(b, n, "%s", fw89_tr("store.no_area"));
+			}
+			break;
 		default: {
 			struct fw89_device dev;
 			fw89_device_info(&dev);
@@ -787,6 +801,8 @@ static void list_activate(fw89_screen *s, unsigned row) {
 		datetime_push(app);
 	} else if (row == R_ABOUT) {
 		fw89_app_start("about", NULL);
+	} else if (row == R_APPS) {
+		fw89_app_start("apps", "manage");
 	} else if (row == R_BLUETOOTH) {
 		bt_push(app);
 	} else if (row == R_RESET) {

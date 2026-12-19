@@ -323,7 +323,7 @@ HAL_RAMFUNC int cfi_amd_wait(uint32_t sector, uint32_t addr, uint32_t start, uin
 			return 0;
 		if (r && elapsed > timeout_us + min_busy_us)
 			return cfi_amd_fail(sector, addr, HAL_CFI_ERR_TIMEOUT);
-		if (sleep && r && elapsed > 2000)
+		if (sleep && elapsed > 2000)
 			hal_msleep(1);
 	}
 }

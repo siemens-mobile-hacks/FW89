@@ -71,6 +71,14 @@ FAULT = r'PANIC|Assertion failed|Data abort|Prefetch abort|WARN scu|shell failed
 MEM = r'shell: keys (\d+) free (\d+) largest (\d+) stack (\d+)/(\d+)'
 
 
+def default_apps(flash):
+    """The kit's apps file in an S66 flash: the image's default packages (D131)."""
+    sys.path.insert(0, str(ROOT))
+    import tools.fw89 as fw89
+    fw89.write_sgold_apps(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img', Path(flash), None,
+                          fw89.default_packages('sgold-132x176', False))
+
+
 def run(*args):
     subprocess.run(args, cwd=ROOT, check=True)
 

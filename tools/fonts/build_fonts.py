@@ -165,6 +165,10 @@ def main():
     p.add_argument('--cost', action='store_true', help='print the flash cost per range and stop')
     p.add_argument('--source', action='store_true', help='print the density\'s font source and stop')
     p.add_argument('--ram-boot', action='store_true', help='leave the flash_only ranges out')
+    p.add_argument('--cjk-base', action='store_true',
+                   help='also write ui_font_cjk_<n>_base.c: the CJK fallback without the '
+                        'flash_only ranges, the image\'s part when the cjkfont package has the '
+                        'rest (D131)')
     a = p.parse_args()
     tok = json.loads(a.tokens.read_text())
     dens = tok['density'][a.density]
@@ -214,6 +218,15 @@ def main():
         g, b = convert(name, args + ['--no-kerning'], n, cfg['cjk_bpp'], a.out, compress=True)
         report.append((name, g, b))
         decls.append(name)
+        if a.cjk_base:
+            args = []
+            for fam in sorted({r['family'] for r in cjk_ranges if not r['flash_only']}):
+                cps = [c for r in cjk_ranges if r['family'] == fam and not r['flash_only']
+                       for c in r['cps']]
+                args += src.args(f'{fam}-regular', cps)
+            g, b = convert(name + '_base', args + ['--no-kerning'], n, cfg['cjk_bpp'], a.out,
+                           compress=True)
+            report.append((name + '_base', g, b))
 
     for style in STYLES:
         t = dens['type'][style]

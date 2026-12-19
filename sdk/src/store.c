@@ -1,0 +1,1554 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The apps store on the phone (fw89/system/store.h, D111): lib/appstore over the board's apps
+ * area (platform/apps_area.h), linked against the firmware's exports, with the data and hot
+ * windows mapped by platform/memprot.h. Also the provider of /app (platform/appfs.h) and of the
+ * installed programs that program.c runs by path (/app/bin/<name>).
+ *
+ * The store mounts at the first call (fw89_store_start at the UI's start): a core whose exports
+ * moved (core_id) relinks every module then, before anything runs.
+ *
+ * Writing the apps area busies a read-while-write partition: nothing installed may run from it
+ * meanwhile, so the store writes only while no installed module is open.
+ *
+ * The UI installs and uninstalls as jobs (fw89_store_job_start): a thread at JOB_PRIORITY, below
+ * the UI and powerd, does the work while the store's other calls answer "busy" at once. On the
+ * phone a job takes seconds (an erase is about 1 s, a full write buffer about 2 ms, polled), and
+ * done in the UI thread it starved powerd at the same priority until the watchdog switched the
+ * phone off (D111).
+ *
+ * Console lines:
+ *   store: <n> modules, <free> of <total> KiB free
+ *   store: no apps area
+ *   store: mount failed: <why>
+ *   store: <name> installed|uninstalled|... (the line for the user)
+ *   store: step read|check|room|link|write|finish|remove <ms> ms, <n> erases, <k> KiB programmed
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <syslog.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <fw89/app.h>
+#include <fw89/program.h>
+#include <fw89/timer.h>
+#include <fw89/system/store.h>
+#include <fw89/version.h>
+
+#include "module.h"
+
+#ifdef __NuttX__
+#include <malloc.h>
+
+#include <platform/appfs.h>
+#include <platform/apps_area.h>
+#include <platform/cpu.h>
+#include <platform/memprot.h>
+
+#include "appstore/appstore.h"
+#include "audiod/decoder.h"
+#include "java/java.h"
+#include "exports.h"
+#include "video/video.h"
+
+#define WINDOW_HALF ((MEMPROT_WINDOW_END - MEMPROT_WINDOW_START) / 2)
+#define MAPS        32
+#define PKG_MAX     (8u << 20)
+
+/* Recursive by hand: the NuttX configuration has no mutex types. */
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t g_owner;
+static unsigned g_depth;
+static struct appstore g_s;
+static bool g_tried, g_ok;
+static char g_core_version[16];
+static struct elfload_abi g_abi[64];
+static struct {
+	uint32_t va, size;
+	void *mem;
+} g_maps[MAPS];
+
+static void lock(void) {
+	if (g_depth && pthread_equal(g_owner, pthread_self())) {
+		g_depth++;
+		return;
+	}
+	pthread_mutex_lock(&g_lock);
+	g_owner = pthread_self();
+	g_depth = 1;
+}
+
+static void pins_open(void);
+static bool mounted(void);
+static bool g_pins_down; /* closed for a write: opened again as the store is left */
+
+static void unlock(void) {
+	if (g_depth == 1 && g_pins_down) {
+		g_pins_down = false;
+		pins_open();
+	}
+	if (--g_depth == 0)
+		pthread_mutex_unlock(&g_lock);
+}
+
+static atomic_bool g_job_running;
+
+/* lock(), unless a job keeps the store for another thread: false then, at once. */
+static bool enter(void) {
+	if (g_depth && pthread_equal(g_owner, pthread_self())) {
+		g_depth++;
+		return true;
+	}
+	while (pthread_mutex_trylock(&g_lock) != 0) {
+		if (atomic_load(&g_job_running))
+			return false;
+		usleep(1000);
+	}
+	g_owner = pthread_self();
+	g_depth = 1;
+	return true;
+}
+
+static uint32_t up(uint32_t v, uint32_t a) {
+	return (v + a - 1) & ~(a - 1);
+}
+
+/* --- What the store needs ---------------------------------------------------------------------- */
+
+static const uint8_t *flash_map(void *ctx, uint32_t addr) {
+	(void)ctx;
+	return (const uint8_t *)(uintptr_t)addr;
+}
+
+static uint64_t g_flash_us; /* in erases and programs, for store_mount_times */
+
+static int flash_program(void *ctx, uint32_t addr, const void *src, size_t len) {
+	(void)ctx;
+	uint64_t t0 = cpu_time_us();
+	int ret = apps_area_program(addr, src, len);
+	g_flash_us += cpu_time_us() - t0;
+	return ret;
+}
+
+static int flash_erase(void *ctx, uint32_t addr) {
+	(void)ctx;
+	uint64_t t0 = cpu_time_us();
+	int ret = apps_area_erase(addr);
+	g_flash_us += cpu_time_us() - t0;
+	return ret;
+}
+
+static int resolve_core(void *ctx, const char *name, int kind, struct elfload_symbol *out) {
+	(void)ctx;
+	return module_resolve_core(name, (kind & ~APPSTORE_FIRMWARE) == FW89_MODULE_CONSOLE,
+	        kind & APPSTORE_FIRMWARE, out);
+}
+
+/* Changes whenever an export, or a console program's stand-in for one, moves. */
+static uint32_t g_core_salt; /* store_relink_test's stand-in for a new image */
+
+static uint32_t core_id(void) {
+	uint32_t h = 2166136261u ^ g_core_salt;
+	for (unsigned i = 0; i < fw89_exports_count; i++) {
+		struct elfload_symbol sym;
+		uint32_t v[2] = {0, 0};
+		if (!module_resolve_core(fw89_exports[i].name, true, false, &sym))
+			v[0] = sym.addr;
+		v[1] = (uint32_t)(uintptr_t)fw89_exports[i].addr;
+		for (const char *p = fw89_exports[i].name; *p; p++)
+			h = (h ^ (uint8_t)*p) * 16777619u;
+		for (unsigned k = 0; k < sizeof(v); k++)
+			h = (h ^ ((const uint8_t *)v)[k]) * 16777619u;
+	}
+		for (unsigned i = 0; i < fw89_fw_exports_count; i++) {
+		uint32_t a = (uint32_t)(uintptr_t)fw89_fw_exports[i].addr, v[2] = {a, a};
+		for (const char *p = fw89_fw_exports[i].name; *p; p++)
+			h = (h ^ (uint8_t)*p) * 16777619u;
+		for (unsigned k = 0; k < sizeof(v); k++)
+			h = (h ^ ((const uint8_t *)v)[k]) * 16777619u;
+	}
+	return h ? h : 1;
+}
+
+/* --- An install's steps and progress ------------------------------------------------------------
+ *
+ * The bar shows time: the time spent over that plus the time estimated for the rest. A step's
+ * estimate comes from what it works on (the file's size, the area's, the chip's typical erase
+ * and buffer times from its CFI table). A step that counts its work (bytes read, erases, bytes
+ * programmed) is extrapolated from its own rate once it has begun; the CPU's steps are scaled by
+ * how long the check took against its estimate. */
+
+enum { ST_READ, ST_CHECK, ST_ROOM, ST_LINK, ST_WRITE, ST_FINISH, ST_REMOVE, ST_COUNT };
+static const char *const g_step_names[ST_COUNT] = {
+        "read", "check", "room", "link", "write", "finish", "remove"};
+static const char *const g_step_keys[ST_COUNT] = {"store.step_check", "store.step_check",
+        "store.step_room", "store.step_write", "store.step_write", "store.step_finish",
+        "store.step_remove"};
+
+/* The phone's speeds where no chip table says (the EL71's, D111): the card through vfat, and the
+ * CPU's link, area scan and CRC per MiB, about six times the emulator's (whose CPU runs faster
+ * than the phone's while its flash, with "fw89 flash-times", takes the chip's time). */
+#define READ_MS_PER_MIB   1000u
+#define CHECK_MS_PER_MIB  2500u
+#define SCAN_MS_PER_MIB   300u
+#define FINISH_MS_PER_MIB 600u
+#define REMOVE_MS         1000u
+
+static struct {
+	atomic_int step; /* ST_*, -1: none */
+	atomic_uint start_ms, step_ms[ST_COUNT];
+	atomic_uint file, read; /* bytes */
+	atomic_uint erased, erases, programmed, bytes;
+	uint32_t area, erase_ms, buffer_us, buffer; /* set when the job starts */
+	uint32_t step_erased, step_programmed;     /* for the console line */
+} g_pr = {.step = -1};
+
+static uint32_t now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
+}
+
+static void progress(void *ctx, const struct appstore_work *w) {
+	(void)ctx;
+	atomic_store(&g_pr.erased, w->erased);
+	atomic_store(&g_pr.erases, w->erases);
+	atomic_store(&g_pr.programmed, w->programmed);
+	atomic_store(&g_pr.bytes, w->bytes);
+}
+
+/* The next step, -1 at the end: the console line for the one before. */
+static void step_to(int st) {
+	uint32_t now = now_ms(), erased = atomic_load(&g_pr.erased);
+	uint32_t programmed = atomic_load(&g_pr.programmed);
+	int was = atomic_load(&g_pr.step);
+	if (was >= 0)
+		syslog(LOG_INFO, "store: step %s %lu ms, %lu erases, %lu KiB programmed\n",
+		        g_step_names[was], (unsigned long)(now - atomic_load(&g_pr.step_ms[was])),
+		        (unsigned long)(erased - g_pr.step_erased),
+		        (unsigned long)((programmed - g_pr.step_programmed) / 1024));
+	g_pr.step_erased = erased;
+	g_pr.step_programmed = programmed;
+	if (st >= 0)
+		atomic_store(&g_pr.step_ms[st], now);
+	atomic_store(&g_pr.step, st);
+}
+
+static void lib_step(void *ctx, int st) {
+	(void)ctx;
+	step_to(ST_CHECK + st);
+}
+
+static void progress_start(uint32_t file) {
+	memset(&g_s.work, 0, sizeof(g_s.work));
+	atomic_store(&g_pr.erased, 0);
+	atomic_store(&g_pr.erases, 0);
+	atomic_store(&g_pr.programmed, 0);
+	atomic_store(&g_pr.bytes, 0);
+	atomic_store(&g_pr.read, 0);
+	atomic_store(&g_pr.file, file);
+	atomic_store(&g_pr.start_ms, now_ms());
+	g_pr.area = 0;
+	g_pr.step_erased = g_pr.step_programmed = 0;
+	for (unsigned k = 0; k < g_s.f.nspans; k++)
+		g_pr.area += g_s.f.span[k].size;
+	if (apps_area_times(&g_pr.erase_ms, &g_pr.buffer_us, &g_pr.buffer) || !g_pr.buffer) {
+		g_pr.erase_ms = 1024;
+		g_pr.buffer_us = 2048;
+		g_pr.buffer = 1024;
+	}
+}
+
+static uint32_t per_mib(uint32_t bytes, uint32_t ms) {
+	return (uint32_t)((uint64_t)bytes * ms >> 20);
+}
+
+/* Step ST's estimate in ms, the CPU's scaled by K/1024. */
+static uint32_t estimate(int st, uint32_t k) {
+	uint32_t file = atomic_load(&g_pr.file), bytes = atomic_load(&g_pr.bytes);
+	switch (st) {
+		case ST_READ:
+			return per_mib(file, READ_MS_PER_MIB);
+		case ST_CHECK:
+			return (uint32_t)((uint64_t)per_mib(file, CHECK_MS_PER_MIB) * k >> 10);
+		case ST_LINK: /* measured: twice the check (the link again, the record built) */
+			return (uint32_t)((uint64_t)per_mib(file, 2 * CHECK_MS_PER_MIB) * k >> 10);
+		case ST_ROOM:
+			return (uint32_t)((uint64_t)per_mib(g_pr.area, SCAN_MS_PER_MIB) * k >> 10) +
+			       atomic_load(&g_pr.erases) * g_pr.erase_ms;
+		case ST_WRITE:
+			/* Before the room is found, about the file's size. */
+			return (uint32_t)((uint64_t)(bytes ? bytes : file) * g_pr.buffer_us / g_pr.buffer / 1000u);
+		case ST_FINISH:
+			return (uint32_t)((uint64_t)per_mib(file, FINISH_MS_PER_MIB) * k >> 10);
+		case ST_REMOVE:
+			return REMOVE_MS;
+	}
+	return 0;
+}
+
+/* How far the job is, 0-99, and its step (ST_*, -1 none). */
+static unsigned job_percent(int *step) {
+	int st = atomic_load(&g_pr.step);
+	*step = st;
+	if (st < 0)
+		return 0;
+	uint32_t now = now_ms(), k = 1024;
+	uint32_t check_est = per_mib(atomic_load(&g_pr.file), CHECK_MS_PER_MIB);
+	if (st > ST_CHECK && st != ST_REMOVE && check_est) {
+		uint32_t took = atomic_load(&g_pr.step_ms[ST_CHECK + 1]) - atomic_load(&g_pr.step_ms[ST_CHECK]);
+		k = (uint32_t)((uint64_t)took * 1024 / check_est);
+		k = k < 200 ? 200 : k > 10240 ? 10240 : k;
+	}
+	uint32_t in_step = now - atomic_load(&g_pr.step_ms[st]), est = estimate(st, k);
+	uint32_t done = 0, total = 0;
+	switch (st) {
+		case ST_READ:
+			done = atomic_load(&g_pr.read), total = atomic_load(&g_pr.file);
+			break;
+		case ST_ROOM:
+			done = atomic_load(&g_pr.erased), total = atomic_load(&g_pr.erases);
+			break;
+		case ST_WRITE:
+			done = atomic_load(&g_pr.programmed), total = atomic_load(&g_pr.bytes);
+			break;
+	}
+	uint64_t rest;
+	if (total && done * 50u >= total) /* 2 % counted: its own rate */
+		rest = (uint64_t)in_step * (total - done) / done;
+	else if (in_step < est)
+		rest = est - in_step;
+	else
+		rest = est / 8 + 100; /* late: creep on */
+	for (int s = st + 1; s <= ST_FINISH && st != ST_REMOVE; s++)
+		rest += estimate(s, k);
+	uint64_t spent = now - atomic_load(&g_pr.start_ms);
+	unsigned pct = spent + rest ? (unsigned)(spent * 100 / (spent + rest)) : 0;
+	return pct > 99 ? 99 : pct;
+}
+
+/* The file, read in pieces for the progress. */
+static uint8_t *read_file(const char *path, size_t max, size_t *len, int *err) {
+	int fd = open(path, O_RDONLY);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) < 0) {
+		*err = -errno;
+		if (fd >= 0)
+			close(fd);
+		return NULL;
+	}
+	if (st.st_size <= 0 || (uint64_t)st.st_size > max) {
+		close(fd);
+		*err = -ENOEXEC;
+		return NULL;
+	}
+	progress_start((uint32_t)st.st_size);
+	step_to(ST_READ);
+	uint8_t *buf = malloc((size_t)st.st_size);
+	size_t got = 0;
+	*err = buf ? 0 : -ENOMEM;
+	while (buf && got < (size_t)st.st_size) {
+		size_t n = (size_t)st.st_size - got;
+		ssize_t r = read(fd, buf + got, n > 32768 ? 32768 : n);
+		if (r <= 0) {
+			*err = r < 0 ? -errno : -EIO;
+			free(buf);
+			buf = NULL;
+			break;
+		}
+		got += (size_t)r;
+		atomic_store(&g_pr.read, (uint32_t)got);
+	}
+	close(fd);
+	*len = got;
+	return buf;
+}
+
+static bool in_use(void *ctx, const struct appstore_module *m) {
+	(void)ctx;
+	return m->opened > 0;
+}
+
+static int remember(uint32_t va, uint32_t size, void *mem) {
+	for (unsigned i = 0; i < MAPS; i++)
+		if (!g_maps[i].size) {
+			g_maps[i].va = va;
+			g_maps[i].size = size;
+			g_maps[i].mem = mem;
+			return 0;
+		}
+	return -ENOMEM;
+}
+
+static struct store_open_times g_times;
+
+static int map_data_timed(uint32_t va, uint32_t size, const void *init, uint32_t init_len);
+
+static int map_data(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len) {
+	(void)ctx;
+	uint64_t t0 = cpu_time_us();
+	int ret = map_data_timed(va, size, init, init_len);
+	g_times.data_us += (uint32_t)(cpu_time_us() - t0);
+	g_times.data_bytes += size;
+	return ret;
+}
+
+static int map_data_timed(uint32_t va, uint32_t size, const void *init, uint32_t init_len) {
+	size = up(size, MEMPROT_PAGE);
+	uint8_t *mem = memalign(MEMPROT_PAGE, size);
+	if (!mem)
+		return -ENOMEM;
+	memcpy(mem, init, init_len);
+	memset(mem + init_len, 0, size - init_len);
+	int ret = remember(va, size, mem);
+	if (!ret)
+		ret = memprot_map(va, (uint32_t)(uintptr_t)mem, size, MEMPROT_RW);
+	if (ret) {
+		for (unsigned i = 0; i < MAPS; i++)
+			if (g_maps[i].mem == mem)
+				g_maps[i].size = 0;
+		free(mem);
+	}
+	return ret;
+}
+
+/* Hot code is copied to RAM while the module is open; without the memory it runs from flash. */
+static int map_hot_timed(uint32_t va, uint32_t flash, uint32_t size);
+
+static int map_hot(void *ctx, uint32_t va, uint32_t flash, uint32_t size) {
+	(void)ctx;
+	uint64_t t0 = cpu_time_us();
+	int ret = map_hot_timed(va, flash, size);
+	g_times.hot_us += (uint32_t)(cpu_time_us() - t0);
+	g_times.hot_bytes += size;
+	return ret;
+}
+
+static int map_hot_timed(uint32_t va, uint32_t flash, uint32_t size) {
+	size = up(size, MEMPROT_PAGE);
+	uint8_t *mem = memalign(MEMPROT_PAGE, size);
+	if (mem)
+		memcpy(mem, (const void *)(uintptr_t)flash, size);
+	int ret = remember(va, size, mem);
+	if (!ret)
+		ret = memprot_map(va, mem ? (uint32_t)(uintptr_t)mem : flash, size, MEMPROT_RO);
+	if (ret) {
+		for (unsigned i = 0; i < MAPS; i++)
+			if (g_maps[i].va == va && g_maps[i].size == size)
+				g_maps[i].size = 0;
+		free(mem);
+	}
+	return ret;
+}
+
+static void unmap(void *ctx, uint32_t va, uint32_t size) {
+	(void)ctx;
+	memprot_unmap(va, up(size, MEMPROT_PAGE));
+	for (unsigned i = 0; i < MAPS; i++)
+		if (g_maps[i].size && g_maps[i].va == va) {
+			free(g_maps[i].mem);
+			g_maps[i].size = 0;
+			break;
+		}
+}
+
+/* --- /app -------------------------------------------------------------------------------------- */
+
+static bool listed_in(const struct appstore_module *m, const char *dir) {
+	if (!strcmp(dir, "bin"))
+		return m->kind == FW89_MODULE_CONSOLE || m->kind == FW89_MODULE_UI;
+	if (!strcmp(dir, "lib"))
+		return m->kind == FW89_MODULE_LIBRARY;
+	if (!strcmp(dir, "share"))
+		return m->kind == FW89_STORE_FILES;
+	return false;
+}
+
+/* A package as /app gives it to read (appstore_elf_open): a module's .elf, a bundle's .pkg89. */
+struct made {
+	bool pkg;
+	uint32_t size;
+	union {
+		struct appstore_elf e;
+		struct appstore_pkg p;
+	} u;
+};
+
+static struct made g_made; /* for the sizes /app lists, the store held */
+
+static int made_open(const struct appstore_module *m, bool pkg, struct made *d) {
+	d->pkg = pkg;
+	int ret = pkg ? appstore_pkg_open(&g_s, m, &d->u.p) : appstore_elf_open(&g_s, m, &d->u.e);
+	d->size = ret ? 0 : pkg ? d->u.p.size : d->u.e.size;
+	return ret;
+}
+
+/* Up to the extension of NAME ("music.elf"): NAME itself when it has neither. */
+static const char *bare_name(const char *name, char *buf, size_t len) {
+	const char *dot = strrchr(name, '.');
+	if (!dot || (strcmp(dot, ".elf") && strcmp(dot, ".pkg89")) || (size_t)(dot - name) >= len)
+		return name;
+	memcpy(buf, name, (size_t)(dot - name));
+	buf[dot - name] = 0;
+	return buf;
+}
+
+/* The module FILE ("music.elf", "video.pkg89") is made from, *PKG whether it is a .pkg89. */
+static const struct appstore_module *made_module(const char *file, bool *pkg) {
+	char buf[APPSTORE_NAME_MAX + 1];
+	const char *name = bare_name(file, buf, sizeof(buf));
+	if (name == file)
+		return NULL;
+	const struct appstore_module *m = appstore_find(&g_s, name);
+	*pkg = !strcmp(strrchr(file, '.'), ".pkg89");
+	if (!m || m->kind == FW89_STORE_FILES || appstore_pkg_head(&g_s, m) != *pkg)
+		return NULL;
+	return m;
+}
+
+static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
+	if (!g_ok)
+		return -ENOENT;
+	memset(out, 0, sizeof(*out));
+	if (!strncmp(dir, "share/", 6)) {
+		const struct appstore_module *m = NULL;
+		for (unsigned i = 0; i < appstore_count(&g_s) && !m; i++) {
+			const struct appstore_module *r = appstore_at(&g_s, i);
+			if (r->kind == FW89_STORE_FILES && !strcmp(r->name, dir + 6))
+				m = r;
+		}
+		const uint8_t *bytes;
+		uint32_t len;
+		const char *name = m ? appstore_resource_at(&g_s, m, index, &bytes, &len) : NULL;
+		if (!name)
+			return -ENOENT;
+		snprintf(out->name, sizeof(out->name), "%s", name);
+		out->size = len;
+		out->data = bytes;
+		return 0;
+	}
+	unsigned k = 0;
+	for (unsigned i = 0; i < appstore_count(&g_s); i++) {
+		const struct appstore_module *m = appstore_at(&g_s, i);
+		if (!listed_in(m, dir) || k++ != index)
+			continue;
+		out->dir = m->kind == FW89_STORE_FILES;
+		if (out->dir) {
+			snprintf(out->name, sizeof(out->name), "%s", m->name);
+		} else {
+			bool pkg = appstore_pkg_head(&g_s, m);
+			snprintf(out->name, sizeof(out->name), "%s%s", m->name, pkg ? ".pkg89" : ".elf");
+			out->size = made_open(m, pkg, &g_made) ? 0 : g_made.size;
+		}
+		return 0;
+	}
+	return -ENOENT;
+}
+
+static int fs_lookup(const char *path, struct appfs_entry *out) {
+	if (!g_ok)
+		return -ENOENT;
+	memset(out, 0, sizeof(*out));
+	if (!strncmp(path, "share/", 6)) {
+		char bundle[APPSTORE_NAME_MAX + 1];
+		const char *slash = strchr(path + 6, '/');
+		if (!slash || (size_t)(slash - path - 6) >= sizeof(bundle))
+			return -ENOENT;
+		memcpy(bundle, path + 6, (size_t)(slash - path - 6));
+		bundle[slash - path - 6] = 0;
+		uint32_t len;
+		const uint8_t *bytes = appstore_resource(&g_s, bundle, slash + 1, &len);
+		if (!bytes)
+			return -ENOENT;
+		snprintf(out->name, sizeof(out->name), "%s", slash + 1);
+		out->size = len;
+		out->data = bytes;
+		return 0;
+	}
+	const char *slash = strchr(path, '/');
+	if (!slash)
+		return -ENOENT;
+	char dir[8];
+	if ((size_t)(slash - path) >= sizeof(dir))
+		return -ENOENT;
+	memcpy(dir, path, (size_t)(slash - path));
+	dir[slash - path] = 0;
+	bool pkg;
+	const struct appstore_module *m = made_module(slash + 1, &pkg);
+	if (!m || !listed_in(m, dir))
+		return -ENOENT;
+	snprintf(out->name, sizeof(out->name), "%s", slash + 1);
+	out->size = made_open(m, pkg, &g_made) ? 0 : g_made.size;
+	return 0;
+}
+
+/* A made file's bytes (platform/appfs.h): the store is held for one piece at a time, and the
+ * file is made again (it must come out the same size) when its records have moved meanwhile. A
+ * .pkg89's CRCs are summed first, a part at a time. */
+static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint32_t len) {
+	const char *file = strrchr(path, '/');
+	struct made *d = *state;
+	if (!d && !(d = *state = calloc(1, sizeof(*d))))
+		return -ENOMEM;
+	for (;;) {
+		if (!enter())
+			return -EBUSY;
+		bool pkg;
+		const struct appstore_module *m = g_ok ? made_module(file ? file + 1 : path, &pkg) : NULL;
+		if (!m || (d->size && d->pkg != pkg)) {
+			unlock();
+			return -EIO;
+		}
+		if (!d->size || !(pkg ? appstore_pkg_check(&g_s, &d->u.p)
+		                      : appstore_elf_check(&g_s, &d->u.e, m->name))) {
+			uint32_t was = d->size;
+			int ret = made_open(m, pkg, d);
+			if (ret || (was && d->size != was)) {
+				d->size = 0;
+				unlock();
+				return -EIO;
+			}
+		}
+		int more = pkg ? appstore_pkg_sum(&g_s, &d->u.p, 32 * 1024) : 0;
+		if (more > 0) {
+			unlock();
+			continue;
+		}
+		uint32_t n = more < 0 ? 0
+		           : pkg      ? appstore_pkg_read(&g_s, &d->u.p, off, buf, len < 16384 ? len : 16384)
+		                      : appstore_elf_read(&g_s, &d->u.e, off, buf, len < 16384 ? len : 16384);
+		unlock();
+		return more < 0 ? -EIO : (int)n;
+	}
+}
+
+static void fs_release(void *state) {
+	free(state);
+}
+
+static void fs_space(uint32_t *total, uint32_t *avail) {
+	*total = *avail = 0;
+	if (enter()) {
+		if (g_ok)
+			appstore_space(&g_s, avail, total);
+		unlock();
+	}
+}
+
+static bool fs_hold(bool on) {
+	if (on)
+		return enter();
+	unlock();
+	return true;
+}
+
+static const struct appfs_ops g_fs = {fs_list, fs_lookup, fs_hold, fs_read, fs_release, fs_space};
+
+/* --- Mount ------------------------------------------------------------------------------------- */
+
+static struct store_mount_times g_mount;
+static bool g_defer_relink; /* fw89_store_start: the relink is a job, with its progress shown */
+static atomic_uint g_relink_done, g_relink_total, g_relink_bytes;
+
+static void relinking(void *ctx, unsigned done, unsigned total) {
+	(void)ctx;
+	atomic_store(&g_relink_done, done);
+	atomic_store(&g_relink_total, total);
+}
+
+static void mount_said(uint32_t t0) {
+	g_mount = (struct store_mount_times){.ms = now_ms() - t0,
+	        .flash_ms = (uint32_t)(g_flash_us / 1000),
+	        .erases = g_s.work.erased,
+	        .kib = g_s.work.programmed / 1024,
+	        .modules = appstore_count(&g_s)};
+	uint32_t free_bytes, total;
+	appstore_space(&g_s, &free_bytes, &total);
+	/* After a new image, the time is mostly the relink of every module. */
+	syslog(LOG_INFO,
+	        "store: %u modules, %lu of %lu KiB free, mounted in %lu ms (flash %lu ms, %lu erases, "
+	        "%lu KiB programmed)\n",
+	        appstore_count(&g_s), (unsigned long)(free_bytes / 1024),
+	        (unsigned long)(total / 1024), (unsigned long)g_mount.ms,
+	        (unsigned long)g_mount.flash_ms, (unsigned long)g_mount.erases,
+	        (unsigned long)g_mount.kib);
+}
+
+/* The relink after a new image: g_s.work and g_flash_us count it. */
+/* --- Pins (fw89_store_pin) -------------------------------------------------------------------- */
+
+static struct {
+	const struct fw89_store_pin *p;
+	const struct appstore_module *m; /* open */
+} g_pins[FW89_STORE_PINS];
+static unsigned g_npins;
+
+static unsigned pin_holds(const struct appstore_module *m) {
+	unsigned n = 0;
+	for (unsigned i = 0; i < g_npins; i++)
+		n += g_pins[i].m == m;
+	return n;
+}
+
+static void pins_open(void) {
+	for (unsigned i = 0; i < g_npins; i++) {
+		const struct fw89_store_pin *p = g_pins[i].p;
+		const struct appstore_module *m = appstore_find(&g_s, p->library);
+		if (g_pins[i].m || !m || m->kind != FW89_MODULE_LIBRARY || m->state != APPSTORE_READY ||
+		        appstore_open(&g_s, m))
+			continue;
+		int ret = 0;
+		for (unsigned k = 0; !ret && k < p->count; k++) {
+			uint32_t addr;
+			ret = appstore_export(&g_s, m, p->names[k], &addr);
+			p->addrs[k] = (void *)(uintptr_t)addr;
+		}
+		if (ret) {
+			syslog(LOG_WARNING, "store: %s exports not all of the pinned names\n", p->library);
+			appstore_close(&g_s, m);
+			continue;
+		}
+		g_pins[i].m = m;
+		p->changed(true);
+	}
+}
+
+/* Before a write: every pinned library closed until the store is left. */
+static void pins_close(void) {
+	for (unsigned i = 0; i < g_npins; i++)
+		if (g_pins[i].m) {
+			g_pins[i].p->changed(false);
+			appstore_close(&g_s, g_pins[i].m);
+			g_pins[i].m = NULL;
+		}
+	g_pins_down = true;
+}
+
+int fw89_store_pin(const struct fw89_store_pin *pin) {
+	lock();
+	int ret = g_npins < FW89_STORE_PINS ? 0 : -ENOSPC;
+	if (!ret) {
+		g_pins[g_npins++].p = pin;
+		if (mounted())
+			pins_open();
+	}
+	unlock();
+	return ret;
+}
+
+static void relink_now(void) {
+	pins_close();
+	uint32_t t0 = now_ms(), bytes;
+	memset(&g_s.work, 0, sizeof(g_s.work));
+	g_flash_us = 0;
+	atomic_store(&g_relink_total, appstore_stale(&g_s, &bytes));
+	atomic_store(&g_relink_bytes, bytes);
+	atomic_store(&g_relink_done, 0);
+	atomic_store(&g_pr.programmed, 0);
+	appstore_relink(&g_s);
+	mount_said(t0);
+}
+
+static bool mounted(void) {
+	if (g_tried)
+		return g_ok;
+	g_tried = true;
+	struct apps_piece p[APPS_AREA_MAX_PIECES];
+	unsigned n = apps_area_pieces(p, APPS_AREA_MAX_PIECES);
+	if (!n) {
+		syslog(LOG_INFO, "store: no apps area\n");
+		return false;
+	}
+	struct appstore_flash fl = {.map = flash_map, .program = flash_program, .erase = flash_erase};
+	for (unsigned i = 0; i < n && fl.nspans < APPSTORE_MAX_SPANS; i++)
+		fl.span[fl.nspans++] =
+		        (struct appstore_span){p[i].start, p[i].size, p[i].block, !p[i].writable};
+	snprintf(g_core_version, sizeof(g_core_version), "%d.%d", FW89_API_VERSION_MAJOR,
+	        FW89_API_VERSION_MINOR);
+	unsigned nabi = module_abi(g_abi, sizeof(g_abi) / sizeof(g_abi[0]));
+	struct appstore_env env = {.core_version = g_core_version,
+	        .core_id = core_id(),
+	        .resolve_core = resolve_core,
+	        .abi = g_abi,
+	        .abi_count = nabi,
+	        .data_window = MEMPROT_WINDOW_START,
+	        .data_window_size = WINDOW_HALF,
+	        .hot_window = MEMPROT_WINDOW_START + WINDOW_HALF,
+	        .hot_window_size = WINDOW_HALF,
+	        .in_use = in_use,
+	        .map_data = map_data,
+	        .map_hot = map_hot,
+	        .unmap = unmap,
+	        .progress = progress,
+	        .step = lib_step,
+	        .relinking = relinking};
+	uint32_t t0 = now_ms(), stale_bytes;
+	g_flash_us = 0;
+	int ret = appstore_mount(&g_s, &fl, &env, false);
+	if (ret) {
+		syslog(LOG_ERR, "store: mount failed: %s\n", g_s.error);
+		return false;
+	}
+	g_ok = true;
+	if (!g_defer_relink || !appstore_stale(&g_s, &stale_bytes)) {
+		appstore_relink(&g_s);
+		mount_said(t0);
+	}
+	static bool registered;
+	if (!registered)
+		appfs_register(&g_fs);
+	registered = true;
+	return true;
+}
+
+/* A library the core itself calls (the video engine's FFmpeg, D111): opened as for a program,
+ * which keeps the store from writing while it is in use, and its exports looked up by name. */
+static int core_library_open(const char *name, const char *const *names, unsigned n,
+        void **addrs, const void **handle) {
+	if (!enter())
+		return -EBUSY;
+	const struct appstore_module *m = mounted() ? appstore_find(&g_s, name) : NULL;
+	int ret = !m                               ? -ENOENT
+	          : m->kind != FW89_MODULE_LIBRARY  ? -ENOEXEC
+	          : m->state != APPSTORE_READY      ? -ENOEXEC
+	                                            : appstore_open(&g_s, m);
+	for (unsigned i = 0; !ret && i < n; i++) {
+		uint32_t addr;
+		ret = appstore_export(&g_s, m, names[i], &addr);
+		if (ret) {
+			syslog(LOG_WARNING, "store: %s exports no %s\n", name, names[i]);
+			appstore_close(&g_s, m);
+		} else
+			addrs[i] = (void *)(uintptr_t)addr;
+	}
+	if (!ret)
+		*handle = m;
+	unlock();
+	return ret;
+}
+
+static void core_library_close(const void *handle) {
+	lock();
+	appstore_close(&g_s, handle);
+	unlock();
+}
+
+static const struct video_library_ops g_video_libs = {core_library_open, core_library_close};
+static const struct dec_library_ops g_dec_libs = {core_library_open, core_library_close};
+static const struct java_library_ops g_java_libs = {core_library_open, core_library_close};
+
+int fw89_store_start(void) {
+	uint32_t bytes;
+	lock();
+	g_defer_relink = true;
+	int stale = mounted() ? (int)appstore_stale(&g_s, &bytes) : 0;
+	g_defer_relink = false;
+	unlock();
+	video_set_library_ops(&g_video_libs);
+	dec_set_library_ops(&g_dec_libs);
+	java_set_library_ops(&g_java_libs);
+	return stale;
+}
+
+/* The open module that keeps the store from writing, or NULL. */
+static const struct appstore_module *open_one(void) {
+	for (unsigned i = 0; i < appstore_count(&g_s); i++) {
+		const struct appstore_module *m = appstore_at(&g_s, i);
+		if ((unsigned)m->opened > pin_holds(m))
+			return m;
+	}
+	return NULL;
+}
+
+/* --- Queries ----------------------------------------------------------------------------------- */
+
+bool fw89_store_available(void) {
+	if (!enter())
+		return g_ok;
+	bool ok = mounted();
+	unlock();
+	return ok;
+}
+
+int fw89_store_count(void) {
+	if (!enter())
+		return 0;
+	int n = mounted() ? (int)appstore_count(&g_s) : 0;
+	unlock();
+	return n;
+}
+
+static bool flasher_only(uint32_t addr) {
+	for (unsigned k = 0; k < g_s.f.nspans; k++)
+		if (addr >= g_s.f.span[k].start && addr - g_s.f.span[k].start < g_s.f.span[k].size)
+			return g_s.f.span[k].readonly;
+	return false;
+}
+
+int fw89_store_item(int index, struct fw89_store_item *out) {
+	if (!enter())
+		return -ENOENT;
+	const struct appstore_module *m =
+	        mounted() && index >= 0 ? appstore_at(&g_s, (unsigned)index) : NULL;
+	if (m)
+		*out = (struct fw89_store_item){.name = m->name,
+		        .version = m->version,
+		        .bundle = m->bundle,
+		        .missing = m->missing,
+		        .kind = m->kind,
+		        .state = m->state,
+		        .size = m->size,
+		        .code_size = m->code_size,
+		        .hot_size = m->hot_size,
+		        .data_size = m->data_size,
+		        .files = m->kind == FW89_STORE_FILES ? m->res_count : 0,
+		        .open = m->opened > 0,
+		        .flasher_only = flasher_only(m->addr)};
+	unlock();
+	return m ? 0 : -ENOENT;
+}
+
+int fw89_store_find(const char *name) {
+	char buf[APPSTORE_NAME_MAX + 1];
+	name = bare_name(name, buf, sizeof(buf));
+	if (!enter())
+		return -ENOENT;
+	int found = -ENOENT;
+	for (unsigned i = 0; mounted() && i < appstore_count(&g_s); i++) {
+		const struct appstore_module *m = appstore_at(&g_s, i);
+		if (m->kind != FW89_STORE_FILES && !strcmp(m->name, name)) {
+			found = (int)i;
+			break;
+		}
+	}
+	unlock();
+	return found;
+}
+
+int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min,
+        size_t mlen) {
+	if (!enter())
+		return 0;
+	const struct appstore_module *m =
+	        mounted() && index >= 0 ? appstore_at(&g_s, (unsigned)index) : NULL;
+	const char *r = m ? appstore_manifest(m, "requires", k) : NULL;
+	int ret = 0;
+	if (r) {
+		const char *ge = strstr(r, ">=");
+		size_t n = ge ? (size_t)(ge - r) : strlen(r);
+		snprintf(provider, plen, "%.*s", (int)n, r);
+		snprintf(min, mlen, "%s", ge ? ge + 2 : "");
+		ret = 1;
+	}
+	unlock();
+	return ret;
+}
+
+void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
+	*free_bytes = *total = 0;
+	if (!enter())
+		return;
+	if (mounted())
+		appstore_space(&g_s, free_bytes, total);
+	unlock();
+}
+
+/* --- Install and uninstall --------------------------------------------------------------------- */
+
+/* A line for the user from the store's outcome for NAME. */
+static int outcome(int ret, const char *name, const char *detail, char *why, size_t len) {
+	const char *key = "store.failed";
+	long n = 0;
+	if (!ret) {
+		const struct appstore_module *m = appstore_find(&g_s, name);
+		key = m && m->state == APPSTORE_WAITING ? "store.waiting" : "store.installed";
+		detail = m ? m->missing : "";
+	} else if (ret == -ENOSPC) {
+		uint32_t free_bytes, total;
+		appstore_space(&g_s, &free_bytes, &total);
+		key = "store.no_space";
+		n = (long)(free_bytes / 1024);
+	} else if (ret == -ENOEXEC) {
+		key = "program.not_module";
+	}
+	module_say(why, len, key, name, n, detail);
+	syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
+	return ret;
+}
+
+static bool refuse_writes(char *why, size_t len) {
+	if (!mounted()) {
+		module_say(why, len, "store.no_area", "", 0, NULL);
+		return true;
+	}
+	const struct appstore_module *busy = open_one();
+	if (busy) {
+		module_say(why, len, "store.close_first", busy->name, 0, NULL);
+		return true;
+	}
+	pins_close();
+	return false;
+}
+
+static const char *stem(const char *path, char *out, size_t len) {
+	const char *b = strrchr(path, '/');
+	b = b ? b + 1 : path;
+	const char *dot = strrchr(b, '.');
+	snprintf(out, len, "%.*s", (int)(dot && dot > b ? dot - b : (long)strlen(b)), b);
+	return out;
+}
+
+static uint32_t rd16(const uint8_t *p) {
+	return p[0] | (uint32_t)p[1] << 8;
+}
+
+static uint32_t rd32(const uint8_t *p) {
+	return rd16(p) | rd16(p + 2) << 16;
+}
+
+/* Entry I of a zip's central directory: its name and bytes (inflated into *FREE_ME if packed). */
+static int zip_entry(const uint8_t *z, size_t zlen, uint32_t *cd, char *name, size_t nlen,
+        const uint8_t **data, uint32_t *size, uint8_t **free_me) {
+	*free_me = NULL;
+	if (*cd + 46 > zlen || rd32(z + *cd) != 0x02014b50)
+		return -EINVAL;
+	const uint8_t *e = z + *cd;
+	uint32_t method = rd16(e + 10), csize = rd32(e + 20), usize = rd32(e + 24);
+	uint32_t fn = rd16(e + 28), extra = rd16(e + 30), comment = rd16(e + 32), lh = rd32(e + 42);
+	if (*cd + 46 + fn > zlen || fn >= nlen)
+		return -EINVAL;
+	memcpy(name, e + 46, fn);
+	name[fn] = 0;
+	*cd += 46 + fn + extra + comment;
+	if (lh + 30 > zlen || rd32(z + lh) != 0x04034b50)
+		return -EINVAL;
+	uint32_t at = lh + 30 + rd16(z + lh + 26) + rd16(z + lh + 28);
+	if (at > zlen || csize > zlen - at || usize > PKG_MAX)
+		return -EINVAL;
+	if (method == 0) {
+		*data = z + at;
+		*size = csize;
+		return 0;
+	}
+	if (method != 8)
+		return -ENOTSUP;
+	*free_me = malloc(usize ? usize : 1);
+	if (!*free_me)
+		return -ENOMEM;
+	long got = fw89_inflate(*free_me, usize, z + at, csize);
+	if (got != (long)usize)
+		return got < 0 ? (int)got : -EINVAL;
+	*data = *free_me;
+	*size = usize;
+	return 0;
+}
+
+/* A .pkg89: every .elf in it, then its share/ files, as one bundle. */
+static int install_pkg(const char *path, char *why, size_t len) {
+	char bundle[APPSTORE_NAME_MAX + 1], msg[160] = "";
+	stem(path, bundle, sizeof(bundle));
+	size_t zlen;
+	int err = 0;
+	uint8_t *z = read_file(path, PKG_MAX, &zlen, &err);
+	if (!z)
+		return outcome(err ? err : -EIO, bundle, "", why, len);
+	uint32_t eocd = 0, count = 0, cd = 0;
+	for (size_t i = zlen >= 22 ? zlen - 22 : 0; i + 22 <= zlen && i + 65558 >= zlen; i--) {
+		if (rd32(z + i) == 0x06054b50) {
+			eocd = (uint32_t)i;
+			break;
+		}
+		if (!i)
+			break;
+	}
+	if (eocd) {
+		count = rd16(z + eocd + 10);
+		cd = rd32(z + eocd + 16);
+	}
+	int ret = eocd ? 0 : -ENOEXEC;
+	unsigned modules = 0, nfiles = 0;
+	const char *names[32];
+	const void *datas[32];
+	uint32_t lens[32];
+	uint8_t *frees[32];
+	char *name_buf = malloc(32 * 96);
+	if (!name_buf)
+		ret = -ENOMEM;
+	char last[APPSTORE_NAME_MAX + 1] = "";
+	/* The bundle is the package's name (its "manifest", fw89pkg.py pkg), else the file's. */
+	for (uint32_t i = 0, at = cd; !ret && i < count; i++) {
+		char name[96];
+		const uint8_t *data;
+		uint32_t size;
+		uint8_t *mem;
+		if (zip_entry(z, zlen, &at, name, sizeof(name), &data, &size, &mem))
+			break;
+		if (!strcmp(name, "manifest")) {
+			for (uint32_t k = 0; k + 5 < size; k++)
+				if ((k == 0 || data[k - 1] == '\n') && !memcmp(data + k, "name=", 5)) {
+					uint32_t e = k + 5;
+					while (e < size && data[e] != '\n' && data[e] != '\r')
+						e++;
+					if (e - k - 5 > 0 && e - k - 5 <= APPSTORE_NAME_MAX)
+						snprintf(bundle, sizeof(bundle), "%.*s", (int)(e - k - 5), data + k + 5);
+				}
+		}
+		free(mem);
+	}
+	for (uint32_t i = 0, at = cd; !ret && i < count; i++) {
+		char name[96];
+		const uint8_t *data;
+		uint32_t size;
+		uint8_t *mem;
+		ret = zip_entry(z, zlen, &at, name, sizeof(name), &data, &size, &mem);
+		if (ret)
+			break;
+		size_t nl = strlen(name);
+		if (nl > 4 && !strcmp(name + nl - 4, ".elf")) {
+			ret = appstore_install(&g_s, data, size, bundle, msg, sizeof(msg));
+			if (!ret) {
+				modules++;
+				snprintf(last, sizeof(last), "%s", g_s.installed);
+			}
+			free(mem);
+		} else if (!strncmp(name, "share/", 6) && name[nl - 1] != '/' && nfiles < 32) {
+			char *n = name_buf + nfiles * 96;
+			snprintf(n, 96, "%s", name + 6);
+			names[nfiles] = n;
+			datas[nfiles] = data;
+			lens[nfiles] = size;
+			frees[nfiles++] = mem;
+		} else {
+			free(mem);
+		}
+	}
+	if (!ret && !modules)
+		ret = -ENOEXEC;
+	if (!ret && nfiles)
+		ret = appstore_install_resources(&g_s, bundle, nfiles, names, datas, lens, msg, sizeof(msg));
+	for (unsigned i = 0; i < nfiles; i++)
+		free(frees[i]);
+	free(name_buf);
+	free(z);
+	return outcome(ret, ret ? bundle : last, msg, why, len);
+}
+
+int fw89_store_install(const char *path, char *why, size_t len) {
+	lock();
+	int ret;
+	char name[APPSTORE_NAME_MAX + 1];
+	if (refuse_writes(why, len)) {
+		ret = -EBUSY;
+	} else if (strlen(path) > 6 && !strcmp(path + strlen(path) - 6, ".pkg89")) {
+		ret = install_pkg(path, why, len);
+	} else {
+		size_t flen;
+		int err = 0;
+		uint8_t *elf = read_file(path, PKG_MAX, &flen, &err);
+		char msg[160] = "";
+		stem(path, name, sizeof(name));
+		if (!elf) {
+			ret = outcome(err ? err : -EIO, name, "", why, len);
+		} else {
+			ret = appstore_install(&g_s, elf, flen, NULL, msg, sizeof(msg));
+			ret = outcome(ret, ret ? name : g_s.installed, msg, why, len);
+			free(elf);
+		}
+	}
+	step_to(-1);
+	unlock();
+	return ret;
+}
+
+int fw89_store_uninstall(const char *name, char *why, size_t len) {
+	lock();
+	progress_start(0);
+	step_to(ST_REMOVE);
+	int ret = -EBUSY;
+	if (!refuse_writes(why, len)) {
+		char msg[160] = "";
+		ret = appstore_uninstall(&g_s, name, msg, sizeof(msg));
+		const char *key = !ret              ? "store.uninstalled"
+		                : ret == -ENOENT    ? "store.not_installed"
+		                : ret == -EBUSY     ? "store.lib_in_use"
+		                                    : "store.failed";
+		module_say(why, len, key, name, 0, msg);
+		syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
+	}
+	step_to(-1);
+	unlock();
+	return ret;
+}
+
+/* --- Jobs ------------------------------------------------------------------------------------- */
+
+#define JOB_PRIORITY 80 /* below the UI and powerd (100), as Files' copies */
+#define JOB_STACK    16384
+
+static struct {
+	pthread_t thread;
+	bool started; /* not yet collected */
+	atomic_bool ended;
+	int kind, ret;
+	char arg[160], name[APPSTORE_NAME_MAX + 1], why[160];
+} g_job;
+
+static int relink_job(char *why, size_t len) {
+	lock();
+	relink_now();
+	unsigned waiting = 0;
+	for (unsigned i = 0; i < appstore_count(&g_s); i++)
+		waiting += appstore_at(&g_s, i)->state != APPSTORE_READY &&
+		           appstore_at(&g_s, i)->kind != FW89_STORE_FILES;
+	unlock();
+	snprintf(why, len, "%s", fw89_tr(waiting ? "store.relink_partly" : "store.relinked"));
+	return waiting ? -ENOEXEC : 0;
+}
+
+static void *job_main(void *arg) {
+	(void)arg;
+	g_job.ret = g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(g_job.why, sizeof(g_job.why))
+	            : g_job.kind == FW89_STORE_JOB_INSTALL
+	                    ? fw89_store_install(g_job.arg, g_job.why, sizeof(g_job.why))
+	                    : fw89_store_uninstall(g_job.arg, g_job.why, sizeof(g_job.why));
+	atomic_store(&g_job.ended, true);
+	atomic_store(&g_job_running, false);
+	return NULL;
+}
+
+int fw89_store_job_start(int kind, const char *arg) {
+	if (atomic_load(&g_job_running))
+		return -EBUSY;
+	if (g_job.started) /* ended, never collected: its screen went away */
+		pthread_join(g_job.thread, NULL);
+	g_job.started = false;
+	g_job.kind = kind;
+	g_job.ret = 0;
+	g_job.why[0] = 0;
+	char buf[APPSTORE_NAME_MAX + 1];
+	if (kind == FW89_STORE_JOB_UNINSTALL)
+		arg = bare_name(arg, buf, sizeof(buf));
+	snprintf(g_job.arg, sizeof(g_job.arg), "%s", arg);
+	if (kind == FW89_STORE_JOB_INSTALL)
+		stem(arg, g_job.name, sizeof(g_job.name));
+	else
+		snprintf(g_job.name, sizeof(g_job.name), "%s", arg);
+	atomic_store(&g_pr.step, -1);
+	atomic_store(&g_job.ended, false);
+	atomic_store(&g_job_running, true);
+	pthread_attr_t attr;
+	struct sched_param sp = {.sched_priority = JOB_PRIORITY};
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, JOB_STACK);
+	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+	pthread_attr_setschedparam(&attr, &sp);
+	int ret = pthread_create(&g_job.thread, &attr, job_main, NULL);
+	pthread_attr_destroy(&attr);
+	if (ret) {
+		atomic_store(&g_job_running, false);
+		return -ret;
+	}
+	pthread_setname_np(g_job.thread, "store");
+	g_job.started = true;
+	return 0;
+}
+
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
+	if (!g_job.started)
+		return -ENOENT;
+	if (g_job.kind == FW89_STORE_JOB_RELINK) {
+		unsigned done = atomic_load(&g_relink_done), total = atomic_load(&g_relink_total);
+		uint32_t bytes = atomic_load(&g_relink_bytes), programmed = atomic_load(&g_pr.programmed);
+		snprintf(name, nlen, "%s %u/%u", fw89_tr("store.relinking"),
+		        done < total ? done + 1 : total, total);
+		*percent = bytes ? (unsigned)((uint64_t)(programmed < bytes ? programmed : bytes) * 99 / bytes)
+		                 : 0;
+		*step = fw89_tr("store.step_relink");
+		return atomic_load(&g_job.ended) ? 0 : 1;
+	}
+	snprintf(name, nlen, "%s", g_job.name);
+	int st;
+	*percent = job_percent(&st);
+	*step = fw89_tr(g_step_keys[st >= 0 ? st
+	                        : g_job.kind == FW89_STORE_JOB_INSTALL ? ST_CHECK
+	                                                               : ST_REMOVE]);
+	return atomic_load(&g_job.ended) ? 0 : 1;
+}
+
+int fw89_store_job_end(int *ret, char *why, size_t len) {
+	if (!g_job.started)
+		return -ENOENT;
+	if (!atomic_load(&g_job.ended))
+		return -EBUSY;
+	pthread_join(g_job.thread, NULL);
+	g_job.started = false;
+	*ret = g_job.ret;
+	snprintf(why, len, "%s", g_job.why);
+	return 0;
+}
+
+/* --- Running (program.c) ----------------------------------------------------------------------- */
+
+int store_open(const char *name, int kind, struct store_run *run, char *why, size_t len) {
+	char buf[APPSTORE_NAME_MAX + 1];
+	name = bare_name(name, buf, sizeof(buf));
+	if (!enter()) {
+		module_say(why, len, "store.busy", name, 0, NULL);
+		return -EBUSY;
+	}
+	int ret = 0;
+	uint64_t t0 = cpu_time_us();
+	memset(&g_times, 0, sizeof(g_times));
+	const struct appstore_module *m = mounted() ? appstore_find(&g_s, name) : NULL;
+	g_times.find_us = (uint32_t)(cpu_time_us() - t0);
+	if (!m) {
+		module_say(why, len, "program.cant_read", name, 0, NULL);
+		ret = -ENOENT;
+	} else if (m->kind != kind) {
+		module_say(why, len,
+		        m->kind == FW89_MODULE_LIBRARY ? "program.library"
+		        : kind == FW89_MODULE_UI       ? "program.not_app"
+		                                       : "program.not_console",
+		        name, 0, NULL);
+		ret = -ENOEXEC;
+	} else if (m->state != APPSTORE_READY) {
+		module_say(why, len, m->state == APPSTORE_WAITING ? "store.waiting" : "store.rebuild",
+		        name, 0, m->missing);
+		ret = -ENOEXEC;
+	} else if (m->opened) {
+		module_say(why, len, "store.already", name, 0, NULL);
+		ret = -EBUSY;
+	} else {
+		ret = appstore_open(&g_s, m);
+		if (ret)
+			module_say(why, len, ret == -ENOMEM ? "program.no_memory" : "program.cant_start",
+			        name, (long)((m->data_size + m->hot_size) / 1024 + 1), NULL);
+	}
+	if (!ret) {
+		run->handle = m;
+		run->entry = m->entry;
+		run->stack = m->stack;
+		run->code = m->code;
+		run->code_end = m->code + m->code_size;
+		syslog(LOG_INFO, "program: %s opened at %08lx, code %lu bytes\n", name,
+		        (unsigned long)m->code, (unsigned long)m->code_size);
+	}
+	g_times.total_us = (uint32_t)(cpu_time_us() - t0);
+	unlock();
+	return ret;
+}
+
+void store_last_open(struct store_open_times *t) {
+	*t = g_times;
+}
+
+int store_relink_test(struct store_mount_times *t) {
+	if (!enter())
+		return -EBUSY;
+	int ret = mounted() ? 0 : -ENODEV;
+	for (unsigned i = 0; !ret && i < appstore_count(&g_s); i++)
+		if (appstore_at(&g_s, i)->opened)
+			ret = -EBUSY;
+	if (!ret) {
+		g_core_salt++;
+		g_tried = false;
+		ret = mounted() ? 0 : -EIO;
+		*t = g_mount;
+	}
+	unlock();
+	return ret;
+}
+
+int store_relink_prepare(void) {
+	if (!enter())
+		return -EBUSY;
+	int ret = mounted() ? 0 : -ENODEV;
+	for (unsigned i = 0; !ret && i < appstore_count(&g_s); i++)
+		if (appstore_at(&g_s, i)->opened)
+			ret = -EBUSY;
+	if (!ret) {
+		uint32_t bytes;
+		g_core_salt++;
+		g_tried = false;
+		g_defer_relink = true;
+		ret = mounted() ? (int)appstore_stale(&g_s, &bytes) : -EIO;
+		g_defer_relink = false;
+	}
+	unlock();
+	return ret;
+}
+
+void store_close(const void *handle) {
+	lock();
+	appstore_close(&g_s, handle);
+	unlock();
+}
+
+#else /* host builds: no apps area */
+
+int fw89_store_start(void) {
+	return 0;
+}
+
+bool fw89_store_available(void) {
+	return false;
+}
+
+int fw89_store_count(void) {
+	return 0;
+}
+
+int fw89_store_item(int index, struct fw89_store_item *out) {
+	(void)index;
+	(void)out;
+	return -ENOENT;
+}
+
+int fw89_store_find(const char *name) {
+	(void)name;
+	return -ENOENT;
+}
+
+int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min,
+        size_t mlen) {
+	(void)index, (void)k, (void)provider, (void)plen, (void)min, (void)mlen;
+	return 0;
+}
+
+void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
+	*free_bytes = *total = 0;
+}
+
+int fw89_store_install(const char *path, char *why, size_t len) {
+	(void)path;
+	module_say(why, len, "store.no_area", "", 0, NULL);
+	return -ENODEV;
+}
+
+int fw89_store_uninstall(const char *name, char *why, size_t len) {
+	(void)name;
+	module_say(why, len, "store.no_area", "", 0, NULL);
+	return -ENODEV;
+}
+
+int fw89_store_job_start(int kind, const char *arg) {
+	(void)kind, (void)arg;
+	return -ENODEV;
+}
+
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
+	(void)name, (void)nlen, (void)percent, (void)step;
+	return -ENOENT;
+}
+
+int fw89_store_job_end(int *ret, char *why, size_t len) {
+	(void)ret, (void)why, (void)len;
+	return -ENOENT;
+}
+
+int store_open(const char *name, int kind, struct store_run *run, char *why, size_t len) {
+	(void)kind, (void)run;
+	module_say(why, len, "program.cant_read", name, 0, NULL);
+	return -ENOSYS;
+}
+
+void store_close(const void *handle) {
+	(void)handle;
+}
+
+void store_last_open(struct store_open_times *t) {
+	memset(t, 0, sizeof(*t));
+}
+
+int store_relink_test(struct store_mount_times *t) {
+	memset(t, 0, sizeof(*t));
+	return -ENOSYS;
+}
+
+int store_relink_prepare(void) {
+	return -ENOSYS;
+}
+#endif
+
+/* --- A job with a progress dialog -------------------------------------------------------------- */
+
+static struct {
+	fw89_screen *s; /* NULL once the user closed the dialog */
+	fw89_timer *poll;
+	unsigned shown;
+	void (*done)(fw89_screen *s, int ret, const char *why);
+} g_run;
+
+static void run_closed(fw89_screen *s) {
+	(void)s;
+	g_run.s = NULL;
+}
+
+static void run_poll(void *ctx) {
+	(void)ctx;
+	char name[48], why[160] = "";
+	unsigned pct = 0;
+	const char *step = "";
+	if (fw89_store_job_get(name, sizeof(name), &pct, &step) == 1) {
+		if (pct > g_run.shown)
+			g_run.shown = pct;
+		if (g_run.s)
+			fw89_progress_update(g_run.s, name, step, g_run.shown, NULL);
+		return;
+	}
+	int ret = -EIO;
+	fw89_timer_stop(g_run.poll);
+	g_run.poll = NULL;
+	fw89_store_job_end(&ret, why, sizeof(why));
+	fw89_screen *s = g_run.s;
+	g_run.s = NULL;
+	if (s) {
+		fw89_progress_close(s);
+		if (g_run.done) {
+			g_run.done(s, ret, why);
+			return;
+		}
+	}
+	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_CHECK);
+}
+
+int fw89_store_run(fw89_screen *s, int kind, const char *arg,
+        void (*done)(fw89_screen *s, int ret, const char *why)) {
+	char why[160], name[48];
+	unsigned pct;
+	/* Not the app's timer: the job is collected even if the app ends meanwhile. */
+	fw89_timer *poll = g_run.poll ? NULL : fw89_timer_start(NULL, 100, true, run_poll, NULL);
+	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : fw89_store_job_start(kind, arg);
+	if (ret) {
+		if (poll)
+			fw89_timer_stop(poll);
+		module_say(why, sizeof(why), ret == -EBUSY ? "store.busy" : "store.failed", arg, 0,
+		        strerror(-ret));
+		fw89_toast(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		return ret;
+	}
+	g_run.s = s;
+	g_run.poll = poll;
+	g_run.shown = 0;
+	g_run.done = done;
+	const char *step = "";
+	fw89_store_job_get(name, sizeof(name), &pct, &step);
+	fw89_progress_show(s, kind == FW89_STORE_JOB_UNINSTALL ? FW89_ICON_TRASH : FW89_ICON_SQUARES_FOUR,
+	        fw89_tr(kind == FW89_STORE_JOB_INSTALL  ? "store.installing"
+	                : kind == FW89_STORE_JOB_RELINK ? "store.relink_title"
+	                                                : "store.uninstalling"),
+	        run_closed);
+	fw89_progress_update(s, name, step, 0, NULL);
+	return 0;
+}

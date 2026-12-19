@@ -21,6 +21,7 @@ enum files_drive {
 	DRIVE_CARD,
 	DRIVE_CACHE,
 	DRIVE_CONFIG,
+	DRIVE_APPS, /* /app, the installed packages (D111): read-only */
 	DRIVE_COUNT
 };
 
@@ -99,8 +100,17 @@ int files_drive_of(const char *path);
 const char *files_drive_root(int drive);
 const char *files_drive_name(int drive);
 bool files_drive_ready(int drive);
-/* Cache or Config mounted read-only (its root has no write permission): browse and copy only. */
+/* Cache or Config mounted read-only (its root has no write permission), or /app: browse and copy
+   only. */
 bool files_drive_readonly(int drive);
+/* An .elf or .pkg89 that can be installed. */
+bool files_is_package(const char *name);
+/* Asks whether to install the package at path into the apps area (D111). */
+void files_ask_install_package(fw89_screen *s, const char *path);
+#ifdef FW89_DEBUG
+/* Chooses the option with string KEY on the focused entry, as the sheet would. */
+int files_option(fw89_screen *s, const char *key);
+#endif
 /* The drives the drive list shows now, in order: the phone, the card slot, then /cache and
    /config while mounted. */
 unsigned files_drives(int out[DRIVE_COUNT]);
@@ -125,6 +135,10 @@ void files_error(fw89_screen *s, const char *title_key, int err, int drive);
 bool files_is_audio(const char *name);
 bool files_is_document(const char *name);
 bool files_is_jar(const char *name);
+/* An FW89 program, app or library (D111): a name ending in ".elf". */
+bool files_is_program(const char *name);
+/* Opens the file at P as its type wants: a player, a viewer, Java, a program (S: a Files screen). */
+void files_open_file(fw89_screen *s, const char *p);
 /* Whether Java runs the jar at path where it is (fw89_java_run's limits). */
 bool files_jar_runs_here(const char *path);
 /* Asks to copy the jar at path, and the .jad beside it, into a folder of its own in

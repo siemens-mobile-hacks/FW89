@@ -65,6 +65,13 @@ config FW89_RAMBOOT
 		flash read-only, reads the DSP stream from the stock firmware in place, and writes
 		only the PMIC registers and values of the stock allow-list.
 
+config FW89_APPFS
+	bool "/app, the installed packages"
+	default n
+	---help---
+		The store's read-only file system (D111, src/fw89_appfs.c), registered with NuttX's
+		mount table by patches/0012-fw89-appfs.patch.
+
 config FW89_PAGING_POOL_KB
 	int "Frames for paged code and data (KiB)"
 	default 1024

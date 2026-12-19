@@ -32,6 +32,7 @@ enum fw89_video_state {
 	FW89_VIDEO_FAILED, /* a read or decode error stopped it */
 };
 
+#define FW89_STRUCT_V_VIDEO_INFO 1
 struct fw89_video_info {
 	char container[8]; /* "3GP", "MP4", "MOV", "AVI", "FLV", "MKV", "WebM", "TS", "MPEG",
 	                      "VOB", "Ogg" */
@@ -53,6 +54,7 @@ struct fw89_video_info {
 	char audio_profile[12]; /* "LC", "HE-AAC", "HE-AACv2", ... (AAC) */
 };
 
+#define FW89_STRUCT_V_VIDEO_STATS 1
 struct fw89_video_stats {
 	uint32_t shown;   /* frames shown */
 	uint32_t dropped; /* frames decoded too late to show, and frames skipped undecoded */
@@ -67,7 +69,8 @@ bool fw89_video_name(const char *name);
    program stream, Ogg with Theora); MP4 music (M4A) and Ogg sound do not. */
 bool fw89_video_probe(const char *path);
 
-/* Opens a file, paused at its start. */
+/* Opens a file, paused at its start. -ENOPKG (since 0.47): the phone plays videos only with the
+   "ffmpeg" library package installed (the S66), and it isn't. */
 int fw89_video_open(const char *path, fw89_video **out);
 void fw89_video_close(fw89_video *v);
 void fw89_video_info(fw89_video *v, struct fw89_video_info *out);
@@ -94,3 +97,17 @@ bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq);
  */
 int fw89_video_frame_direct(fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
 void fw89_video_stats(fw89_video *v, struct fw89_video_stats *out);
+
+/*
+ * Benchmarks (since 0.47). fw89_video_use_ffmpeg picks the FFmpeg the next opens call: NULL the
+ * phone's own (built in, or the "ffmpeg" package where it isn't), or the name of a library
+ * package that exports the same functions ("ffmpeg-hot"). 0, -EBUSY while a video is open,
+ * -ENOENT or -ENOEXEC when there is no such ready library.
+ *
+ * fw89_video_decode_all decodes a whole file, every frame, without sound and without the clock,
+ * at the screen's size, and returns when it ends: the frames shown, the CPU's busy time (not
+ * idle, any thread) and the wall time in ms. Call it from a thread of the app's own, not the UI
+ * thread. 0, fw89_video_open's errors, -EBUSY, or -EIO when the decode stopped early.
+ */
+int fw89_video_use_ffmpeg(const char *package);
+int fw89_video_decode_all(const char *path, uint32_t *frames, uint32_t *busy_ms, uint32_t *wall_ms);

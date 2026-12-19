@@ -7,6 +7,7 @@
 #define FW89_USSD_CODE 33
 #define FW89_USSD_TEXT 549
 
+#define FW89_STRUCT_V_USSD 1
 struct fw89_ussd {
 	int status; /* -EINPROGRESS, 0 for a response or a negative errno */
 	bool more; /* the network expects an answer */

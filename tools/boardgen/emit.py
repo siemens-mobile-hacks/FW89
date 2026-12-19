@@ -50,8 +50,10 @@ class Image:
         same('PMIC', lambda b: (b.pmic['type'], b.pmic['addr']))
         same('flash base and size', lambda b: (b.flash['base'], b.flash['size']))
         for kind in (() if diagnostic else SHARED_KINDS):
-            same(f'the {kind} region', lambda b: next((r.start, r.size) for r in b.regions
-                                                      if r.kind == kind))
+            same(f'the {kind} region', lambda b: [(r.start, r.size) for r in b.regions
+                                                  if r.kind == kind])
+        if not diagnostic:
+            same('image_into_apps', lambda b: b.flash['image_into_apps'])
         # A name that is a different pin on another board (schematic net names can be) gets no
         # FW89_GPIO_ define: shared code can't use it, the board's own tables take the pin.
         self.gpios, split = {}, set()
@@ -120,6 +122,10 @@ def _kp_lines(lines):
 
 def _region(board, kind):
     return next(r for r in board.regions if r.kind == kind)
+
+
+def _apps(board):
+    return sorted((r for r in board.regions if r.kind == 'apps'), key=lambda r: r.start)
 
 
 def board_h(image, root, *, diagnostic=False):
@@ -213,7 +219,10 @@ def board_h(image, root, *, diagnostic=False):
         '',
         '/* Flash map (FW89\'s own, D8); region ids as in the image header (tools/fw89img/README.md).',
         ' * The image is linked for these, the same on every board in it; the rest of the map is',
-        ' * the board\'s. */',
+        ' * the board\'s. STOCK_FW_SIZE: fw start to the stock region, the stock firmware\'s code',
+        ' * a RAM boot searches. APPS_SPANS: the apps regions {start, size} in address order',
+        ' * (D111); with APPS_AFTER_IMAGE the image may run past fw and the apps area starts',
+        ' * after its end. */',
         _defines([
             ('FW89_FLASH_BASE', f'0x{first.flash["base"]:08X}u'),
             ('FW89_FLASH_SIZE', f'0x{first.flash["size"]:08X}u'),
@@ -222,10 +231,17 @@ def board_h(image, root, *, diagnostic=False):
              f'0x{min(_region(b, "data").start for b in image.boards):08X}u',
              'the lowest data region of the boards'),
         ] + [
-            row for kind in SHARED_KINDS for r in [_region(first, kind)]
+            row for kind in SHARED_KINDS if kind != 'apps' for r in [_region(first, kind)]
             for row in ((f'FW89_FLASH_{kind.upper()}_START', f'0x{r.start:08X}u'),
                         (f'FW89_FLASH_{kind.upper()}_SIZE', f'0x{r.size:08X}u'))
-        ])),
+        ] + [
+            ('FW89_FLASH_STOCK_FW_SIZE',
+             f'0x{_region(first, "stock").start - _region(first, "fw").start:08X}u'),
+            ('FW89_FLASH_APPS_COUNT', str(len(_apps(first)))),
+            ('FW89_FLASH_APPS_SPANS',
+             '{' + ', '.join(f'{{0x{r.start:08X}u, 0x{r.size:08X}u}}' for r in _apps(first)) + '}'),
+        ] + ([('FW89_FLASH_APPS_AFTER_IMAGE', '1')]
+             if first.flash['image_into_apps'] else []))),
         '',
         'struct fw89_board_region {',
         '\tconst char *name;',
@@ -463,7 +479,9 @@ def sgold_header(maps, versions):
         ' * addresses, end excluded, in the stock\'s block order. A phone\'s volumes are the map',
         ' * whose every block carries its volume\'s name. */',
         _defines([('FW89_SGOLD_MAPS', str(maps)), ('FW89_SGOLD_MAP_VOLUMES', '3'),
-                  ('FW89_SGOLD_MAP_RUNS', '3'), ('FW89_SGOLD_BOOTCORE_VERSIONS', str(versions))]),
+                  ('FW89_SGOLD_MAP_RUNS', '3'), ('FW89_SGOLD_MAP_APPS', '3'),
+                  ('FW89_SGOLD_MAP_DISK', '5'),
+                  ('FW89_SGOLD_BOOTCORE_VERSIONS', str(versions))]),
         'struct fw89_sgold_volume {',
         '\tconst char *name;',
         '\tuint8_t runs;',
@@ -472,9 +490,19 @@ def sgold_header(maps, versions):
         '\t\tuint32_t start, end;',
         '\t} run[FW89_SGOLD_MAP_RUNS];',
         '};',
+        '/* apps: the apps area (D111), in address order; a start of 0 is the erase block after',
+        ' * the image\'s end. disk: FW89\'s own disk (D116), in address order. */',
         'struct fw89_sgold_map {',
         '\tconst char *name;',
         '\tstruct fw89_sgold_volume volume[FW89_SGOLD_MAP_VOLUMES];',
+        '\tuint8_t apps_runs;',
+        '\tstruct {',
+        '\t\tuint32_t start, end;',
+        '\t} apps[FW89_SGOLD_MAP_APPS];',
+        '\tuint8_t disk_runs;',
+        '\tstruct {',
+        '\t\tuint32_t start, end;',
+        '\t} disk[FW89_SGOLD_MAP_DISK];',
         '};',
         'extern const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS];',
         '/* The board a phone that matches none starts from, when no board has its model or type */',
@@ -484,8 +512,9 @@ def sgold_header(maps, versions):
     ])
 
 
-def sgold_maps(maps, base, chunks):
-    """The volume maps' table: FFS, FFS_B, FFS_C of each, with their piece sizes (default 1024)."""
+def sgold_maps(maps, base, chunks, apps, disk):
+    """The volume maps' table: FFS, FFS_B, FFS_C of each, with their piece sizes (default 1024),
+    the map's apps area and FW89's own disk."""
     lines = ['const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS] = {']
     for name, m in maps.items():
         lines.append(f'    {{"{name}", {{')
@@ -496,7 +525,15 @@ def sgold_maps(maps, base, chunks):
             text = ', '.join(f'{{{base + a:#010x}u, {base + e:#010x}u}}' for a, e in runs)
             chunk = chunks.get(name, {}).get(vol, 1024)
             lines.append(f'        {{"{vol}", {len(runs)}, {chunk}, {{{text}}}}},')
-        lines.append('    }},')
+        spans = apps[name]
+        if len(spans) > 3:
+            raise ValueError(f'map {name}: more than 3 apps runs')
+        text = ', '.join(f'{{{0 if a is None else base + a:#010x}u, {base + e:#010x}u}}' for a, e in spans)
+        runs = disk[name]
+        if len(runs) > 5:
+            raise ValueError(f'map {name}: more than 5 disk runs')
+        own = ', '.join(f'{{{base + a:#010x}u, {base + e:#010x}u}}' for a, e in runs)
+        lines.append(f'    }}, {len(spans)}, {{{text}}}, {len(runs)}, {{{own}}}}},')
     lines += ['};', '']
     return lines
 
@@ -740,6 +777,7 @@ def flashmap(board, root, image_id=None):
         'size': board.flash['size'],
         'block': board.flash['block'],
         'map_version': board.flash['map_version'],
+        **({'image_into_apps': True} if board.flash.get('image_into_apps') else {}),
         'region': [{'name': r.name, 'kind': r.kind, 'start': r.start, 'size': r.size}
                    for r in board.regions],
     }

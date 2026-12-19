@@ -16,7 +16,8 @@ into a fresh directory and run `sha256sum -c SHA256SUMS` there.
 Set `FW89_FULLFLASH_S66` to the verified stock backup before building. The
 firmware then embeds the validated S66 DSP stream and audio routing data.
 Use `FW89_AUDIO_S66` to choose a separate S66 stock backup for those resources.
-Without either variable, the installed image reads the original audio sectors.
+The build fails without either variable: no image reads the stock's audio sectors
+(1180000–11C0000), which are apps area now (D114's amendment of 2026-12-18).
 The installer checks the resource hashes in whichever source the build uses.
 
 Setting `FW89_FULLFLASH_S66` also generates `private/install`,
@@ -89,10 +90,11 @@ protection. These checks cannot guarantee sustained voltage during an erase.
 To deliberately start over, use **Settings → Storage → Erase drives** or
 the boot prompt. Continue to the warning, then press **#** to erase. Cancel
 before # to keep the files. Wait for completion, switch off and restart.
-The single disk uses 201 sectors of 128 KiB each, including space formerly
-occupied by stock code. Filesystem overhead reduces the 25.125 MiB raw
-capacity. The emulator reported 23,968,238 bytes (22.86 MiB) free immediately
-after formatting. This erases all internal files and settings. It does not migrate
+The single disk uses 139 sectors of 128 KiB each, including space formerly
+occupied by stock code, beside the 7.875 MiB apps area. Filesystem overhead
+reduces the 17.375 MiB raw capacity. A disk made before 2026-12-18 (201
+sectors, no apps area) keeps working; Erase drives replaces it
+([S66 installation](s66-installation.md#the-disk-from-before-2026-12-18)). This erases all internal files and settings. It does not migrate
 files or erase a removable card. The cable RAM image has no such command.
 
 If a speed chosen in **Settings → Processor** (208 MHz, for example) keeps

@@ -1,0 +1,39 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/mount: registers FW89's /app file system (os/nuttx/boards/pmb887x/src/fw89_appfs.c, D111) with
+the mount table as "fw89app" when CONFIG_FW89_APPFS is set. Everything else in NuttX is as it was.
+
+diff --git a/fs/mount/fs_mount.c b/fs/mount/fs_mount.c
+--- a/fs/mount/fs_mount.c
++++ b/fs/mount/fs_mount.c
+@@ -72,6 +72,7 @@
+     defined(CONFIG_FS_PROCFS) || defined(CONFIG_NFS) || \
+     defined(CONFIG_FS_TMPFS) || defined(CONFIG_FS_USERFS) || \
+     defined(CONFIG_FS_CROMFS) || defined(CONFIG_FS_UNIONFS) || \
++    defined(CONFIG_FW89_APPFS) || \
+     defined(CONFIG_FS_HOSTFS) || defined(CONFIG_FS_ZIPFS) || \
+     defined(CONFIG_FS_RPMSGFS) || defined(CONFIG_FS_V9FS)
+ #  define NODFS_SUPPORT
+@@ -205,6 +206,10 @@ extern const struct mountpt_operations g_zipfs_operations;
+ extern const struct mountpt_operations g_v9fs_operations;
+ #endif
+ 
++#ifdef CONFIG_FW89_APPFS
++extern const struct mountpt_operations g_fw89_appfs_operations;
++#endif
++
+ static const struct fsmap_t g_nonbdfsmap[] =
+ {
+ #ifdef CONFIG_FS_NXFFS
+@@ -242,6 +247,9 @@ static const struct fsmap_t g_nonbdfsmap[] =
+ #endif
+ #ifdef CONFIG_FS_V9FS
+     { "v9fs", &g_v9fs_operations},
++#endif
++#ifdef CONFIG_FW89_APPFS
++    { "fw89app", &g_fw89_appfs_operations},
+ #endif
+     { NULL, NULL },
+ };
