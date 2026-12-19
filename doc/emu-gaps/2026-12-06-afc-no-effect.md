@@ -21,6 +21,17 @@ Since 2026-12-19 this also hides FW89's AFC move after a found FCCH that is too 
 the move never runs in the emulator. A user's E71 reads about −990 on every try, an EL71 about
 410 on one channel; only hardware checks the move (that doc's "Hardware test").
 
+Since D137 (2026-12-19) FW89 runs the stock's AFC loop in the search and while camped
+(doc/hw/gsm-l1-rf.md facts 36–45). With the AFC having no effect the loop is open: whatever
+mean the block words have is integrated without end. The stock EL71v45 (ARFCN 30, 180 s) takes
+words of −2 to 1 and its AFCVAL wanders between 0x4DB8 and 0x4DCB around its start 0x4DB6. FW89
+(EL71 debug, the same cell) takes words of −7 to −1, mostly −3 to −5 (its channel-0 words 0x88 and
+0x89 read 15 to 25 and −16 to −8 where the stock's read −1 and 1: FW89's bursts sit differently in
+the DSP's window, gsm-l1-rf.md fact 45), so its AFCVAL runs down: 0x4DB6 at the camp, 0x4D24 at
+52 s, 0x4C20 at 103 s, then to the curve's end. Nothing in the tests depends on it; the loop's
+convergence can't be seen here. The host test `test_l1_afc` checks it on a model of the carrier
+and only hardware on a real one (gsm-l1-rf.md, "Hardware test").
+
 ## What should happen
 
 On a phone the 26 MHz VCXO is pulled by the AFC's pulse-number-modulation output. The stock
