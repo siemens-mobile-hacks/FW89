@@ -11,7 +11,8 @@ enum key {
 	KEY_FORMAT,
 };
 
-/* Default size: the stock's largest still (its own default was not found). */
+/* "size" stores 0 1280x1024, 1 640x480, 2 320x240, 4 the 240x320 wallpaper; 3 was 160x120,
+   dropped (the owner, 2026-12-19), and falls back to the default, the stock's largest still. */
 static const struct fw89_setting keys[] = {
         {KEY_SIZE, FW89_SETTING_INT, "size", 0, 4, 0, NULL},
         {KEY_QUALITY, FW89_SETTING_INT, "quality", 0, 2, 1, NULL},
@@ -23,11 +24,7 @@ static const unsigned qualities[] = {60, 80, 92};
 static const char *const quality_names[] = {"camera.low", "camera.normal", "camera.high"};
 static const char *const format_names[] = {"camera.jpeg", "camera.bmp"};
 
-#ifdef FW89_DEBUG
 #define ROWS 3
-#else
-#define ROWS 2
-#endif
 
 struct prefs_screen {
 	fw89_settings *st;
@@ -40,19 +37,28 @@ fw89_settings *camera_prefs_open(void) {
 	return fw89_settings_open(&def);
 }
 
+static const uint8_t size_values[] = {0, 1, 2, 4};
+
 static unsigned get(fw89_settings *st, enum key k) {
 	int32_t v = st ? fw89_settings_get_int(st, k) : keys[k - 1].def;
-	return v < keys[k - 1].min || v > keys[k - 1].max ? (unsigned)keys[k - 1].def : (unsigned)v;
+	if (v < keys[k - 1].min || v > keys[k - 1].max || (k == KEY_SIZE && v == 3))
+		return (unsigned)keys[k - 1].def;
+	return (unsigned)v;
+}
+
+/* The choice's row in its list, and back. */
+static unsigned value_row(enum key k, unsigned v) {
+	return k == KEY_SIZE && v == 4 ? 3 : v;
+}
+
+static unsigned row_value(enum key k, unsigned row) {
+	return k == KEY_SIZE ? size_values[row] : row;
 }
 
 void camera_prefs_get(fw89_settings *st, struct camera_prefs *p) {
-	p->size = get(st, KEY_SIZE);
+	p->size = value_row(KEY_SIZE, get(st, KEY_SIZE));
 	p->quality = qualities[get(st, KEY_QUALITY)];
-#ifdef FW89_DEBUG
 	p->format = get(st, KEY_FORMAT);
-#else
-	p->format = FW89_CAMERA_JPEG;
-#endif
 }
 
 static const char *size_name(unsigned i, char *buf, size_t len) {
@@ -66,9 +72,10 @@ static const char *size_name(unsigned i, char *buf, size_t len) {
 }
 
 static unsigned choices(enum key k) {
-	return k == KEY_SIZE ? (unsigned)keys[0].max + 1 : k == KEY_QUALITY ? 3 : 2;
+	return k == KEY_SIZE ? sizeof(size_values) : k == KEY_QUALITY ? 3 : 2;
 }
 
+/* i: the choice's row. */
 static const char *choice_name(enum key k, unsigned i, char *buf, size_t len) {
 	if (k == KEY_SIZE)
 		return size_name(i, buf, len);
@@ -85,20 +92,20 @@ static void choice_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char label[48];
 	(void)s;
 	r->tail = FW89_TAIL_RADIO;
-	r->on = get(screen.st, screen.editing) == i;
+	r->on = value_row(screen.editing, get(screen.st, screen.editing)) == i;
 	r->label = choice_name(screen.editing, i, label, sizeof(label));
 }
 
 static void choice_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr(titles[screen.editing]));
 	fw89_list(s, choices(screen.editing), FW89_ROW_SINGLE, choice_row,
-	        get(screen.st, screen.editing));
+	        value_row(screen.editing, get(screen.st, screen.editing)));
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void choice_activate(fw89_screen *s, unsigned row) {
 	if (screen.st)
-		fw89_settings_set_int(screen.st, screen.editing, (int32_t)row);
+		fw89_settings_set_int(screen.st, screen.editing, (int32_t)row_value(screen.editing, row));
 	fw89_screen_pop(s);
 }
 
@@ -113,7 +120,7 @@ static void prefs_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	enum key k = (enum key)(i + 1);
 	r->tail = FW89_TAIL_VALUE;
 	r->label = fw89_tr(titles[k]);
-	r->value = choice_name(k, get(screen.st, k), value[i], sizeof(value[i]));
+	r->value = choice_name(k, value_row(k, get(screen.st, k)), value[i], sizeof(value[i]));
 }
 
 static void prefs_build(fw89_screen *s) {

@@ -154,11 +154,52 @@ CamAE offers five still sizes (`A08548A8`: `E_CAMAE_RESOLUTION_PREMIUM/HIGH/MEDI
 | 2 | 320 × 240 | 1280 × 960 at y = 32 | scaled, format 2, 115200 bytes |
 | 6 | 176 × 144 | 1252 × 1024 at x = 14 | scaled, area under 0x6300: format 4 |
 
-160 × 120 maps to row 6 (format 4, whose layout is unknown) and 240 × 320 to row 1. The stock's default size was not found. A still without flash selects sensor mode 3, which keeps the setup (`A051AA98`; modes 4 and 5 follow flash flags 0 and 1).
+160 × 120 maps to row 6 (format 4, whose layout is unknown) and 240 × 320 to row 1. FW89 offers the four others, not 160 × 120 (D138). The stock's default size was not found. A still without flash selects sensor mode 3, which keeps the setup (`A051AA98`; modes 4 and 5 follow flash flags 0 and 1).
 
 ### Stock JPEG encoding
 
 The stock encodes stills in software on the ARM with IJG libjpeg 6b. Its message table is at `A10B4818..` (compressor messages such as "Caution: quantization tables are too coarse for baseline JPEG" at `A10B5129`). `A0D6FC80` is jpeg_set_quality's shape: it adds the luminance table `A0FF72A0` (the standard's table as 32-bit words, 16, 11, 10, 16, 24, 40 …) and the chrominance table `A0FF73A0` through `A0D6FB30`. `A0D119CC` runs a compression: create (library version 62, structure size 0x164, `A0D6F4BC`), defaults (`A0D700C0`), quality, start, then a scanline loop. A second branch repeats the encode at lower qualities until the file fits a limit in KiB. Its callers `A0D11D8C` and `A0D18DB0` are reached only through the object service's converter tables at `A0FF1848/A0FF1854` and `A0FF20E0/A0FF20EC` (entries `0x8200, operation, handler`), next to the type strings "image/jpeg image/x-siemens-pict" and "image/jpeg image/x-siemens-rgb". No DSP call was found in this path and no code refers to the string "e_obs_err_no_prog_jpeg" (`A0CC50E0`), so the DSP's part, if any, is not established. The CIF and the sensors produce only raw YCbCr.
+
+### Video recording (EL71 v45, SE89 dump, 2026-12-19)
+
+Read-only analysis of `/es89/EL71`; nothing was renamed or saved. Confidence: the strings and
+constants are certain; the meaning of the unnamed parameter fields is marked as inferred.
+
+- **Layers.** The Camera application's recorder is CamAE's video part (`cam_ae/camae_video.c`,
+  strings from `A067BAB8` to `A067DD68`) over the object server (Obs): CamAE sets up an Obs
+  conversion whose input is the camera's picture stream plus the microphone's sound and whose
+  output is a file. The conversions in the Obs descriptor table around `A0FEC6D0` are
+  `video/x-h263 audio/amr`, `video/x-siemens-mjpeg audio/amr` and `video/x-siemens-yuv420
+  audio/amr` (and each without `audio/amr`), all to **`video/3gpp` `file`**. So the stock writes
+  **3GP with H.263 video and AMR(-NB) sound**; MJPEG and YUV 4:2:0 are alternative inputs to the
+  same 3GP writer.
+- **Input picture format.** `A067C74C` (CamAE_VideoObsSetup) picks the camera's picture object by
+  flag bits of the word at `A8E37694` (CamAE's state `+0x14C`): bit 11 `OBJECT_ID_PICTURE_H263`,
+  else bit 10 `OBJECT_ID_PICTURE_MJPEG`, else `OBJECT_ID_PICTURE_YUV420`. The H.263 picture object
+  means the pictures arrive encoded at the Obs; no H.263 *encoder* is named in the ARM image (the
+  only H.263 code named is PacketVideo's decoder, `PVMFVideoDecNode`, `A11B9EF4`, and the
+  `dequant_h263_*` symbols at `A2C93F88`). Where the encoding runs (ARM library without strings or
+  DSP) was not found.
+- **Parameters.** `A067C5EC` (CamAE_VideoDataSetup) fills a parameter block: width and height from
+  the size table at `A06757EC` (u16 pairs, 0x3C bytes per row, selected by CamAE `+0x139` and
+  `+0x13B` through `A06765EC`/`A0676628`), **15** (`+0x10`, the frame rate, inferred), 0x80
+  (`+0x14`, meaning not found), and 1500 (`+0x18`, constant `A067C70C`), halved to 750 when the
+  input is MJPEG (inferred: the bit rate in kbit/s or a buffer size). The recording size is the
+  CIF's row 6, 176 × 144 (QCIF) in format 4 (above, "Still sizes"), which is the size H.263's
+  baseline allows.
+- **Limits.** `A067B2C0` (CamAE_VideoRecordingFileSize) by the mode at `A8E37689`: 0 *MMS_LOW*
+  95000 bytes, 1 *MMS_HIGH* 295000 bytes, 2 *TECHMAX* 107481504 bytes. CamAE_VideoDataSetup also
+  derives `max_file_size` from a time limit (CamAE object `+0xC`, ms): 17920 bytes a second × the
+  limit / 1000 + 4000; 0 or 5999000 (the constant at `A067C710`) means none. 17920 bytes a second is
+  about 143 kbit/s for picture and sound together.
+- **Sound.** CamAE_VideoRecordingHandler handles `M_CAMAE_SOUND` sub-messages (`A067DD68`); the
+  sound is AMR as above, from the DSP's speech path (8 kHz).
+- **Storage.** CamAE_Video_Initialise checks the target folder on the card
+  (`CAM_AE_STORAGE_MEDIUM_MMC`, `A0854AA4`) through CamAE_Video_CheckPath (`A067B9B4`), which
+  creates it when missing.
+- **Format 4.** Its byte layout is still unknown: the CIF's consumer of format-4 frames in the
+  recording path (`camdrv_start_recording`, `A051AD98`, and the frame callback it installs) was not
+  traced to its reader. FW89 records from format 2 instead (D140).
 
 ### Flash output
 
@@ -500,7 +541,7 @@ Additional helpers confirmed by the probe and setup callers
 1. [Back up the fullflash](../ramboot.md) before the first write-enabled RAM boot. RAM boot can write to phone storage. Use the debug RAM image for the correct model, or install the matching Camera package with the flash build. Check the v45 stock inputs with `python3 tools/re/stock_camera.py --check` with both fullflash variables set. The build accepts only the verified list and script hashes for that phone. A missing profile leaves the camera unavailable.
 2. Capture serial output from launch. Open **Other → Camera**, or use the EL71 camera key. dmesg shows `camera: sensor N NAME, M MHz` (9 or 10 on EL71; 8, 9 or 10 on E71), `camera: NAME tables … applied, N writes` and `camera: CIF crop 0,32 1280x960 -> 320x240 reduced format 2 ctrl … input …`. A failed earlier candidate is normal. A zero CIF ID is the [emulator result](../emu-gaps/2026-12-19-camera-cif.md).
 3. With the Camera open, run `fw89 camera-dump` (320 × 240), then `fw89 camera-dump 0` (1280 × 1024) and `fw89 camera-dump 1` (the 1280 × 960 frame behind 640 × 480), pointing at a chart with red, green, blue, white and black patches. Each prints its file, `/card/fw89var/camera/dump-NNN-WxH.raw` (or under /data/fw89var without a card). `third_party/siecamera/tools/siecamera_raw.py render FILE --out DIR` writes every interpretation; `line420-cb-*.png` must show the chart in its colours (if `line420-cr` does, the sensor sends Cr first: report which sensor). `info FILE` lists the CIF's and the sensor's registers.
-4. Check the preview's colours and orientation. Press the centre key: a JPEG at the size chosen in **Settings** (left soft key; default 1280 × 1024) goes to `/card/Pictures/IMG_NNNN.jpg`, or `/data/Pictures` without a card. dmesg shows `camera: still WxH JPEG qN: capture N ms, encode N ms`. Take one at each size; check that they open on a computer. Debug builds also offer BMP.
+4. Check the preview's colours and orientation. Press the centre key: a JPEG at the size chosen in **Settings** (left soft key; default 1280 × 1024) goes to `/card/Pictures/IMG_NNNN.jpg`, or `/data/Pictures` without a card. dmesg shows `camera: still WxH JPEG qN: capture N ms, encode N ms`. Take one at each size; check that they open on a computer. Settings → File format also offers BMP (24-bit, `IMG_NNNN.bmp`) on every build; take one at 1280 × 1024 and check that it opens in Pictures.
 5. Exit and reopen. Exit must be prompt, without the former 245 ms wait for the frame in progress. Confirm the card and PMIC still work and GPIO113 drops on exit. Keep any startup register, frame timeout or CIF error log. A drain timeout blocks further opens until reboot to keep the DMA allocation isolated.
 
 Send the dump files, the JPEGs and dmesg.

@@ -187,7 +187,7 @@ set(siecamera "${FW89_ROOT}/third_party/siecamera")
 add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_port.c"
 	"${FW89_ROOT}/platform/camera/platform_camera.c" "${siecamera}/src/siecamera_cif.c"
 	"${siecamera}/src/siecamera_sensor.c" "${siecamera}/src/siecamera_frame.c"
-	"${siecamera}/src/siecamera_jpeg.c")
+	"${siecamera}/src/siecamera_jpeg.c" "${siecamera}/src/siecamera_bmp.c")
 set_target_properties(test_camera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_camera PRIVATE camera fake "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-240x320"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/hal/src/camera" "${FW89_ROOT}/platform/include"
@@ -207,10 +207,10 @@ target_link_options(test_camera_i2c PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_camera_i2c COMMAND test_camera_i2c)
 
 # third_party/siecamera's own tests: the stock sequences on a fake port, the JPEG of every still
-# size decoded by Pillow, the raw renderer (D138).
+# size decoded by Pillow, the BMPs, the MP4 writer against ffmpeg, the raw renderer (D138).
 add_executable(test_siecamera "${siecamera}/tests/test_siecamera.c" "${siecamera}/src/siecamera_cif.c"
 	"${siecamera}/src/siecamera_sensor.c" "${siecamera}/src/siecamera_frame.c"
-	"${siecamera}/src/siecamera_jpeg.c")
+	"${siecamera}/src/siecamera_jpeg.c" "${siecamera}/src/siecamera_bmp.c")
 set_target_properties(test_siecamera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_siecamera PRIVATE "${siecamera}/include" "${siecamera}/src")
 target_compile_options(test_siecamera PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
@@ -222,4 +222,13 @@ add_test(NAME hal.siecamera COMMAND test_siecamera "${siecamera_jpegs}")
 add_test(NAME hal.siecamera_jpeg_decode
 	COMMAND "${FW89_PYTHON}" -I "${siecamera}/tests/check_jpeg.py" "${siecamera_jpegs}")
 set_tests_properties(hal.siecamera_jpeg_decode PROPERTIES DEPENDS hal.siecamera)
+add_executable(siecamera_mp4mux "${siecamera}/tests/mp4mux.c" "${siecamera}/src/siecamera_mp4.c")
+set_target_properties(siecamera_mp4mux PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(siecamera_mp4mux PRIVATE "${siecamera}/include")
+target_compile_options(siecamera_mp4mux PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
+	${FW89_HAL_SANITIZE})
+target_link_options(siecamera_mp4mux PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.siecamera_mp4 COMMAND "${FW89_PYTHON}" -I "${siecamera}/tests/check_mp4.py"
+	$<TARGET_FILE:siecamera_mp4mux> "${CMAKE_CURRENT_BINARY_DIR}/siecamera-mp4")
+set_tests_properties(hal.siecamera_mp4 PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME hal.siecamera_raw_tool COMMAND "${FW89_PYTHON}" -I "${siecamera}/tests/test_raw_tool.py")
