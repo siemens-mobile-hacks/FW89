@@ -5293,7 +5293,7 @@ are 409 KiB of its 2032 KiB, a possible later saving.
   Release images have neither.
 - **cellmon** is the telephony diagnostic and stays with telephony.
 
-## D-next. The stock EEPROM through the sieeeprom library
+## D132. The stock EEPROM through the sieeeprom library
 
 *Task fw89-sieeeprom, 2026-12-19 (owner: "Let's create a dedicate sieeeprom MIT library for
 reading/writing EEPROM and EEFULL so that we don't have to solve these issues within FW89").*

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Finding a block in the stock EEPROM emulation's EELITE or EEFULL region, read only, through the
- * sieeeprom library (third_party/sieeeprom, its doc/format.md; D-next). Both layouts: the SG one
+ * sieeeprom library (third_party/sieeeprom, its doc/format.md; D132). Both layouts: the SG one
  * (S75, S66: 128 KiB partitions, header at the start, 16-byte entries) and the NSG one (EL71, E71,
  * S68: 256 KiB, header at the end, 32-byte entries, small blocks and tails inline under their
  * entry). The copy found is the one the stock's mount keeps.
