@@ -155,6 +155,15 @@ Nothing needs typing; the log alone tells.
    constant (os/nuttx/siegsm/config.h). An IMMEDIATE ASSIGNMENT after the access bursts is what
    only the real cell can show: the uplink window now matches the stock's tick for tick
    (gsm-l1.md fact 28).
+5. The learning (facts 49–50), camped for 15 minutes or more on an EL71, E71 or S68: `level_var=`
+   in the `l1 afc track` lines falls toward 200 when the serving level is steady (it must be 312
+   or less for a sample) and `learn_cond=` reaches `7fd` once the phone has warmed or cooled by
+   more than 0.7 °C since the last sample; then one `telephony: l1 afc learn saved eefull 5439
+   +0x34 count=<n> fits=<n>` line per sample. Any `l1 afc learn save failed` line is to be
+   reported with the log; after a run, `tools/eeprom.py` on a fullflash read from the phone must
+   show 5439 with only bytes 0x34–0x43 changed. What only hardware shows: how often the stock's
+   conditions hold on a real phone (the emulator's AFC has no effect and its temperature barely
+   moves), and that the stock, booted afterwards, takes FW89's copy of 5439.
 
 ## RF shutdown on EL71
 
