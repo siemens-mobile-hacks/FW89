@@ -1268,7 +1268,7 @@ that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9
   FLAC sends up to eight 64-sample commands per decoder thread wakeup, chained by the completion
   interrupt only while the input window and shared PCM buffer have room: this keeps the headset
   timing limit on each command and roughly halves
-  [elapsed decode time](audiod-decoders.md#flac-on-the-dsp). The DSP path takes about 40 % more time
+  [elapsed decode time](audiod-decoders.md#flac-on-the-dsp-t51d). The DSP path takes about 40 % more time
   than 128-sample slices did; 32 kHz stereo still decodes about 8x faster than real time ([audiod-decoders.md](audiod-decoders.md),
   [hw/dsp-boot.md](hw/dsp-boot.md) fact 16). Measured in the emulator only; hardware timing is
   pending.
@@ -2672,9 +2672,7 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
 
 *Proposed by T4.3c, 2026-12-12, implementing the brief ([tasks/T4.3c-sccu-deep-sleep.md](tasks/T4.3c-sccu-deep-sleep.md));
 not accepted yet. Facts: [hw/clocks.md](hw/clocks.md), "SCCU sleep", facts 27–37. **Nothing of
-it is built:** in the emulator the GSM timer runs on during the sleep
-([emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md](emu-gaps/README.md#fixed-upstream)),
-so the camped case can't be accepted, and the work stops there (D13).*
+it is built:** T4.3c stopped at the camped case; resuming it is the owner's decision.*
 
 - **A new idle level beside D70's,** below 6.5 MHz: `hal_clock_wait()`'s caller (platform/cpu)
   asks for it only when the policy allows the 6.5 MHz level, no DMA channel runs, and every
@@ -2804,7 +2802,7 @@ checks. The license and upstream inventory travel with the module. Paths such as
 
 ## D91. audiod owns connected handset audio
 
-Init supplies audiod with a call-state query when telephony is built. While connected,
+Init supplies audiod with a call-state query. While connected,
 audiod stops playback, clears pending media and refuses new audio requests. Its output
 thread releases PCM or MIDI before opening the handset route and closes that route
 before playback can restart. Hold, release, radio off and shutdown release the route.
@@ -2820,38 +2818,30 @@ bare flash executable with the S75 and S68. For installed firmware, D93 settled
 on separate executables in a common package. The S66 uses `sgold-132x176` and
 the S75 and S68 use `sgold2-132x176` (`tools/kit.py`). The original bootcore and EEPROM stay intact.
 
-D38 still applies. Initial SGOLD RAM diagnostics must have no persistent writes,
-including to stock FFS. The requested D66 exception is limited to staged SGOLD
-RAM bring-up. D83 hot-code placement needs an 8 MiB fit check before use and D89
+D38 still applies. SGOLD RAM diagnostics have no persistent writes; the S66 RAM
+image itself writes the stock FFS volumes as D38 allows. The requested D66 exception
+is limited to staged SGOLD RAM bring-up. D83 hot-code placement needs an 8 MiB fit check before use and D89
 paging depends on verified card support. Neither is assumed for the diagnostic.
 Physical testing and installation remain owner-supervised and gated on emulator
 qualification. See [SGOLD startup](hw/sgold-startup.md).
 
 ## D93. Per-phone Flasher kits and built-in audio
 
-2026-12-16 update. SGOLD2 builds retain audio verification and replace
-portable ZIPs, split writes and generated undo buffers with a single
-[compact firmware binary](flasher.md) for each supported donor.
-The S66 kit stays separate. The original decision follows.
+2026-12-13, updated 2026-12-16. Installed builds produce per-phone install files for the
+Siemens web-tools flasher. The full application targets are EL71, E71, S75, S68 and S66.
+SGOLD2 builds produce a single [compact firmware binary](flasher.md) for each supported phone
+(no portable ZIPs, split writes or generated undo buffers), plus the apps area files (D114).
+The S66 kit stays a separate package ([s66-flasher.md](s66-flasher.md)), because its PMB8875
+startup, 8 MiB RAM target, DSP and NOR banks differ. Use the board selected by the existing
+hardware probe to choose embedded resources. Screen resolution alone cannot select a driver.
 
-2026-12-13. Installed builds produce portable Siemens web-tools Flasher kits.
-The full application targets are EL71, S75, S68 and S66. S75 and S68 share
-one executable. The common 132×176 package also carries the S66 executable
-because its PMB8875 startup, 8 MiB RAM target, DSP and NOR banks differ.
-Use the board selected by the existing hardware probe to choose embedded
-resources. Screen resolution alone cannot select a driver.
-
-This extends D19, D75, D84 and D85. A configured build may include the
-verified DSP stream, routing data, MIDI bank and temperature table in the
-installed firmware. S66 uses its own stream and route. No extracted vendor
-data belongs in Git. The owner permits these resources in the ZIPs. Never
-include the complete backup, calibration, user files or rollback buffers.
-Without a source for a given board, preserve the legacy resource path for
-that board (except the DSP stream: since D12's 2026-12-14 amendment such a
-board's image has no DSP). Preserve the bootcore, EEPROM and user volumes when installing.
-Installed SGOLD2 mounts recognized stock volumes, continuing to recognize
-existing FW89 disks. Only entirely blank data may be formatted automatically.
-See [build instructions](development.md#flasher-kits).
+This extends D19, D75, D84 and D85. The installed firmware carries each phone's verified DSP
+stream, routing data, MIDI bank and temperature table (D124); the S66 uses its own stream and
+route. No extracted vendor data belongs in Git. The owner permits these resources in the
+install files. Never include the complete backup, calibration, user files or rollback buffers.
+Preserve the bootcore, EEPROM and user volumes when installing. Installed SGOLD2 mounts
+recognized stock volumes, continuing to recognize existing FW89 disks. Only entirely blank data
+may be formatted automatically.
 
 ## D94. EL71 Bluetooth and Android network sharing
 
@@ -2861,7 +2851,7 @@ The first network profile is PAN User over an authenticated, encrypted Classic
 connection to a tethering phone. Keep the PIN transient. Test on a private
 virtual network before physical trials. See [Bluetooth](bluetooth.md).
 
-*Amended 2026-12-15:* Bluetooth works on the owner's EL71. The E71 has the same BRF6150 on the
+Bluetooth works on the owner's EL71 (2026-12-15). The E71 has the same BRF6150 on the
 same USART1 pins, PMIC OUTPORT reset and CLK32 slow clock, and its stock firmware starts it the
 same way ([hw/board-e71.md](hw/board-e71.md#bluetooth)), so the E71 gets the same controls and
 driver with no E71-specific step (its local name is `FW89 E71`). Each start writes one result
@@ -2870,37 +2860,30 @@ so a release image's `dmesg.log` shows it; the `fw89 bt` commands stay debug-onl
 
 ## D95. Flash images answer the bootcore's service hook
 
-The EL71's bootcore runs a flasher's keyless loader only when the firmware
-slot's hook at 0xA008FE00 returns the phone's boot key
-([uart-boot](hw/uart-boot.md) facts 20-27). Without it, an installed FW89 locks
-out every keyless loader, including web-tools and flasher89. SGOLD2 flash images
-therefore carry the header at image offset 0xFE00. The hook returns EEPROM block
-52, or 320, in place from EELITE, and uses no RAM, hardware or start-up state.
-The hook and its code sit in the first erase block. The kit installs the
-startup block and body as one file, written upwards, and restores the startup
-block last. A keyless loader then connects
-after every step, so an interrupted write never needs the phone's key.
-The bootcore still checks the key against its own HASH, so the hook can open
-nothing that the phone's own key would not. Drivers carrying a phone's key are
-private and are not distributed. The S75 and S68 bootcores remain unchecked.
-
-*Amendment, 2026-12-17: every flash image.* The SGOLD and S75 bootcores read the header at
-0xA0080100, the EL71, E71 and S68 ones at 0xA008FE00 ([uart-boot](hw/uart-boot.md) facts 29-31,
-`tools/re/stock_bootsvc.py --check` over every stock). Every flash image now carries the header
-at offset 0x100 and the SGOLD2 images also at 0xFE00; FW89's entry moves to 0xA0080110 behind it.
-The hook looks for the key in each EELITE location of its image's phones. The owner's S66 had
-locked out every keyless loader after its FW89 install.
+The bootcore runs a flasher's keyless loader only when the firmware slot's hook returns the
+phone's boot key ([uart-boot](hw/uart-boot.md) facts 20-27). Without it, an installed FW89 locks
+out every keyless loader, including web-tools and flasher89 (the owner's S66 did after its FW89
+install). The SGOLD and S75 bootcores read the header at 0xA0080100, the EL71, E71 and S68 ones
+at 0xA008FE00 ([uart-boot](hw/uart-boot.md) facts 29-31, `tools/re/stock_bootsvc.py --check`
+over every stock). Every flash image therefore carries the header at offset 0x100 and the SGOLD2
+images also at 0xFE00 (2026-12-17); FW89's entry is at 0xA0080110 behind it. The hook returns
+the boot key in place from EELITE (EEPROM block 52, or 320; it looks in each EELITE location of
+its image's phones), and uses no RAM, hardware or start-up state. The hook and its code sit in
+the first erase block. The kit installs the startup block and body as one file, written
+upwards, and restores the startup block last. A keyless loader then connects after every step,
+so an interrupted write never needs the phone's key. The bootcore still checks the key against
+its own HASH, so the hook can open nothing that the phone's own key would not. Drivers carrying
+a phone's key are private and are not distributed.
 
 ## D96. Erase drives on every installed image
 
-Settings → Storage → Erase drives, until now only on the installed S66, is on
-every installed image: the EL71, E71, S75 and S68 too. It turns the whole data
+Settings → Storage → Erase drives is on every installed image: the S66, EL71,
+E71, S75 and S68. It turns the whole data
 region into one empty FW89 volume, whether the phone's stock FFS or an FW89
 volume was there. The same screens and the same # confirmation as on the S66
 (`ui/port/sgold_format.c`); the SGOLD2 side is `fw89_data.c`. Nothing is erased
 unless every volume unmounts, or if a data block is chip-protected or shares a
-read-while-write partition with code FW89 runs. After it, the flasher kit's
-restore files no longer bring back the stock files: only the full backup does.
+read-while-write partition with code FW89 runs. After it only the full backup brings back the stock files.
 
 RAM boots and the S66 shell keep it out (build flag `FW89_ERASE_DRIVES`): a RAM
 boot writes only the stock volumes, and the shell has no storage stack. SGOLD2
@@ -2908,9 +2891,9 @@ phones never ask at start, unlike the S66: they format an erased region
 themselves, and an unknown layout still mounts nothing until Erase drives is
 chosen. Tested by `test/emu/erase_drives_test.py`.
 
-*Amended 2026-12-14 (the owner):* on the EL71 the erase takes 157 blocks of
-about 1 s each, up to 4 s ([hw/nor-flash.md](hw/nor-flash.md) fact 4), and the
-screen went dark under a static "please wait". The data layer now erases block by
+**Progress** (the owner, 2026-12-14, after the screen went dark under a static "please wait"):
+on the EL71 the erase takes 157 blocks of about 1 s each, up to 4 s
+([hw/nor-flash.md](hw/nor-flash.md) fact 4). The data layer erases block by
 block and reports `fw89_storage_progress()` (blocks done of the total, phase
 erase/format/check; `platform/sgold_storage.h`, shared by `fw89_data.c` and the
 S66's `fw89_sgold_storage.c` through `fw89_storage_progress.c`). The screen shows a
@@ -2921,40 +2904,30 @@ whole reset and releases it afterwards, back to what the rest of the UI asked fo
 powerd is unchanged. Each reset ends with one console line,
 `storage: erase timing blocks=… erased=… kib=… erase_ms=… avg_ms=… min_ms=… max_ms=…
 format_ms=… check_ms=… delay_ms=… result=…`, the hardware measurement of fact 4.
-The emulator erases instantly, so the debug console's `fw89 erase-delay MS`
-slows each block for the test, which therefore runs on the debug image.
+The debug console's `fw89 erase-delay MS` slows each block so that the test
+(`test/emu/erase_drives_test.py`, on the debug image) can watch the progress.
 
 
 ## D97. Charge-only mode's power state and the charging log
 
-On the owner's EL71 (2026-12-14), switched off and charging (FW89's charge-only
-mode), the level only fell, while with the phone switched on it charged. The
-charger was detected (the charging screen showed). With a wall charger the stock
-programs no charge current either (only its USB stack does, [hw/charging.md](hw/charging.md)
-facts 15–17), so the difference is what FW89 draws in that mode.
+*2026-12-14, after the owner's EL71, switched off and charging (FW89's charge-only mode), only
+lost level while it charged when switched on.*
 
-Charge-only mode now sets the power state the stock has at start
-(`power_charge_only()`): SUPPLY_ENABLE_1 = 0x0D ([hw/pmic.md](hw/pmic.md) fact 4;
-until now only the audio set-up wrote it, so charge-only mode kept the PMIC's
-reset value with VREG2B and VAUDREGB on) and the clock of the DSP that isn't
-booted gated (`dsp_park()`, as the stock gates it between jobs,
-[hw/dsp-boot.md](hw/dsp-boot.md) fact 13). Switching on boots the DSP and writes
-0x1D as before.
+Charge-only mode sets the power state the stock has at start (`power_charge_only()`):
+SUPPLY_ENABLE_1 = 0x0D ([hw/pmic.md](hw/pmic.md) fact 4; otherwise the PMIC keeps its reset
+value with VREG2B and VAUDREGB on) and the clock of the DSP that isn't booted gated
+(`dsp_park()`, as the stock gates it between jobs, [hw/dsp-boot.md](hw/dsp-boot.md) fact 13).
+Switching on boots the DSP and writes 0x1D. The charge current itself follows the stock's
+charging state machine (D98).
 
-Since the charger and the cable share the socket, powerd keeps a charging log on
-the phone, in every build: a line a minute while a charger is in, in either mode
-(`/data/powerd-charge.log`, at 64 KiB moved to `.old`). It is read with
-`fw89 powerd charge-log` or from the data drive. Whether the change is enough is
-only known from that log on the phone.
-*Corrected 2026-12-14 (D98):* the stock does program a current with a wall charger, through its
-charging state machine ([hw/charging.md](hw/charging.md) facts 15, 28–41). FW89 didn't then,
-so the charging seen on the owner's EL71 was the hardware's own; since D98 the EL71 charges as
-its stock does.
+Since the charger and the cable share the socket, powerd keeps a charging log on the phone, in
+every build: a line a minute while a charger is in, in either mode (in the logs folder, D101,
+D113). It is read with `fw89 powerd charge-log` or from the data drive.
 
 ## D98. Charging follows each phone's stock exactly, with stricter faults
 
-*Owner's decision, 2026-12-14. Replaces the proposed "supervised but stays off" of the same day.
-Facts: [hw/charging.md](hw/charging.md) facts 28–51.*
+*Owner's decision, 2026-12-14, with D107's changes of 2026-12-17. Facts:
+[hw/charging.md](hw/charging.md) facts 28–51.*
 
 **Policy, for every phone.** FW89 charges exactly as that phone's own stock firmware does: the
 same requests and register writes, thresholds, timers and conditions. On top of that, FW89's
@@ -2984,8 +2957,8 @@ E71, S75 or S68. RAM-boot images never charge (D38).
 
 **What the EL71 does, the stock's** (`services/powerd/src/charge.c`, [powerd.md](powerd.md)
 "Charging supervision"):
-- a check every 5 s with the highest and lowest battery reading of the interval, both corrected
-  for the board temperature; a battery window of board − 3 K between 0 and 45 °C, 5 K narrower
+- a check every 5 s with the highest and lowest battery reading (H and L, measured as D107
+  says), both corrected for the board temperature; a battery window of board − 3 K between 0 and 45 °C, 5 K narrower
   after a failed check; a start only below 40 °C; "system OK" means the board at most 60 °C and
   the sampling health at least 80. In FW89 that health is a 0–100 count of good battery
   readings, standing in for the stock's AMC count (fact 42);
@@ -3019,12 +2992,9 @@ seconds. GPRS transfers are not layer-1 state 0x10 in the stock either.
 - **The overvoltage guard runs in every state:** above 4250 mV for more than 10 checks is a
   fault. The stock's guard runs only while the accessory supply is on (fact 51), so never with a
   charger in.
-- **PMIC faults latch until the supply is taken out:**
-  - battery overvoltage (IRQ_STATUS_2 bit 5);
-  - supply short (bit 1);
-  - unexpected charging (bit 2).
-
-  The stock ignores bit 5 and uses the other two only for CHARGE_CONTROL bit 3 (fact 40).
+- The PMIC's own events (battery overvoltage, IRQ_STATUS_2 bit 5; supply short, bit 1;
+  unexpected charging, bit 2) are only logged, and CHARGE_CONTROL bit 3 cleared, as the stock
+  does (fact 40; owner, 2026-12-17, D107): they don't stop charging.
 - **A refused or failed write is a fault ("refused")**, and PM_CHARGE_UC goes low.
 - Faults and pauses are published on `BUS_TOPIC_BATTERY`. The UI shows them as before, and the
   charging diagnostics view ([ui/README.md](ui/README.md), "Charging diagnostics") shows the
@@ -3032,52 +3002,20 @@ seconds. GPRS transfers are not layer-1 state 0x10 in the stock either.
 
 **Not stock-exact yet, on the EL71:**
 - the "busy" mapping above;
-- the pulse edges follow powerd's loop, so a pulse is 97–110 ms rather than exactly 21 ticks;
 - the stock's shadow keeps the code across an unplug except for bit 4, while FW89 forgets it
   and writes again;
-- the stock reads the peak from the AMC's own peak channel, while FW89 takes the highest of
-  its 2 s readings.
+- the measurements' sampling (D107).
 
 What the PMIC does with code 5 (bit 7 clear) is not documented, and FW89 does what the stock
 does there.
 
 ## D99. The pulsed path's L: one reading at the end of each off period
 
-*Superseded by [D107](#d107-charging-measurements-and-the-gauge-follow-the-stocks-amc-per-mode) (2026-12-17): D99 matches only the stock's charge-only sampling.*
-
-*2026-12-14, after two hardware charges on the EL71 ended as full at about 4070 and 4030 mV.*
-
-The stock's L is the lowest no-load battery sample of the AMC's cycle, from many samples a
-second ([hw/charging.md](hw/charging.md) fact 54); FW89 reads the battery every 2 s. Two or three
-such readings, taken in a pulse or up to 250 ms after one, read 4216–4250 mV on a battery
-resting at 4010–4040 mV; e went positive and the duty fell to the full threshold (facts 52, 53).
-
-**Decision:** while the pulsed path has a current, powerd takes one reading at the end of every
-off period, just before switching the next pulse on, the most rested moment, and L is the lowest
-of those since the last check (one a pulse: 10 at duty 20, 47 at 95). The 2 s readings give H
-only then. On the stepped and on/off paths, and before the first pulse, the 2 s readings give
-both, as before.
-
-**Not like the stock:** the stock's minimum may come from any no-load sample, also mid-period;
-FW89's comes from the ends of the off periods only, where the pulse's lift has decayed most.
-
-**Duty 96–100** (amended after the third hardware charge of 2026-12-14, fact 55): the stock's off
-period is whole ticks, (10000/duty − 100) ms × 1000 / 4615 truncated, so it is 4.6 ms at 91–95
-and there is none from 96: the current stays on. FW89 had 3 ms off at 100 that its loop rarely
-caught, so no reading came, every check paused for "no voltage" and the 2 s readings of the pause
-resumed it, every 5–15 s. Now FW89 times the off period in the stock's ticks, keeps the current
-on from duty 96, and then the 2 s readings give L as well, like the stock's AMC, whose samples
-are all under current then. H takes every reading, in a pulse or not, as the stock's does
-(fact 56).
-
-**H above 4250 mV** (facts 58–60, after the owner's log of 2026-12-14 late): at duty 95 the
-in-pulse readings reach 4.5–4.6 V with the rested L at 4.13–4.24 V. The stock has no limit on H
-while charging besides the cap at 95, and FW89 does the same: it does not exceed the stock's
-rules. The phone also switched itself off on charge, at duty 100 with low peaks too, so the
-cause is open; each charging log now starts with the PMIC's turn-off reason. Whether FW89 should
-add its own in-pulse limit (stricter than the stock, like D98's faults) is the owner's call. Each check logs the rest times
-(`rest=`, `low-rest=`; [powerd.md](powerd.md), "Reports"), so the next hardware run shows how
-far the lift decays.
+Superseded by [D107](#d107-charging-measurements-and-the-gauge-follow-the-stocks-amc-per-mode)
+(2026-12-17), with the in-pulse limit settled in D121. It was: on the pulsed path, L was the
+lowest of one reading taken at the end of every off period (2026-12-14, after two hardware
+charges on the EL71 ended as full at about 4070 and 4030 mV), which matches only the stock's
+charge-only sampling.
 
 ## D100. NSH on the debug console
 
@@ -3104,7 +3042,7 @@ the `fw89 …` commands unchanged.*
   formatting, TFTP/wget/telnet, and users and passwords. 16 arguments a command.
 - **Line editing** stays lib/obex's link's (the port is raw for OBEX): Backspace, and new: Ctrl-C
   drops the line (`^C`), the up arrow brings back the last line, the down arrow clears it, other
-  escape sequences are skipped (they used to put `[A` into the line).
+  escape sequences are skipped.
 - **Cost** (EL71 debug, sgold2-240x320): about 38 KB of code and 2 KB of read-only data from
   nshlib and readline, 2.7 KB of netlib (ifconfig, arp); 32 bytes of static RAM; the session
   takes about 1.6 KB of heap at the first NSH line; commands use the command thread's stack (`ps`:
@@ -3118,8 +3056,7 @@ crashes kept across the restart and written on the next start; both images.*
 
 - **Where:** `/data/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`; `/data/fw89var/logs` since D113): `dmesg.log` and
   `dmesg.old.log`, `crash-<n>.log` (the last 4), `powerd-charge.log` and `powerd-charge.old.log`.
-  The `.old.log` names keep D97's form so Files and a PC still see `.log` files. powerd moves the
-  charging log of an older FW89 from `/data` at start, never over a file already there.
+  The `.old.log` names keep D97's form so Files and a PC still see `.log` files.
   `/data/logs` is made only when `statfs("/data")` reports sieffs: `mkdir` on an unmounted
   `/data` would make a pseudo-file-system node in the way of its next mount (Erase drives).
 - **What counts as the system log:** what the serial console shows, less the debug console's
@@ -3238,8 +3175,7 @@ allocated. The code is in its own file (`hal/src/pmic/pmic_crash_beep.c`), with 
 panic notifier in `fw89_logs.c`. `fw89 crash-beep` plays it without a crash. **RAM boots don't
 play it:** `46 = 2F` is not a write the stock makes, and D38 admits only stock values. Whether a
 cleared and set KEY_CLICK_EN starts a second click, and what the codes sound like, is for the owner
-to hear (`fw89 crash-beep` on a flash image). The emulator has no model of the generator
-([emu-gaps/2026-12-15-pmic-key-click-crash-tone.md](emu-gaps/README.md#fixed-upstream)).
+to hear (`fw89 crash-beep` on a flash image).
 
 ## D102. A second panel on the EL71/E71 image, chosen by the strap
 
@@ -3297,13 +3233,11 @@ the backlight off as now.*
   low. When the last write clears bit 2, the timer stops and the pin is back as it was.
   `hal/ringin.h` (`hal_ringin_hold()`, `hal_ringin_release()`, `hal_ringin_note()`).
 - **Why:** the stock holds the pair for exactly that time, and its tone player (SRT,
-  [hw/srt.md](hw/srt.md)) changes the period per ringer note while it does. FW89's scripts only
-  reach bit 2 in the call scenarios, so the line is silent today; the primitive is there for
-  the SRT player.
-- **Bit-exact since D105:** `hal_ringin_hold()` and `hal_ringin_note()` follow capcom_pwm_compute_period
+  [hw/srt.md](hw/srt.md)) changes the period per ringer note while it does. FW89's scripts
+  reach bit 2 in the call scenarios; the SRT player (D105) uses the same primitive.
+- **Bit-exact** (with D105): `hal_ringin_hold()` and `hal_ringin_note()` follow capcom_pwm_compute_period
   (A054D2AC), capcom_pwm_set_duty (A054D9A0) and capcom_pwm_start_timer (A054D5C0) register for
-  register ([hw/srt.md](hw/srt.md) fact 22); the fixed prescaler 10 and compare mode 3 that this
-  decision first allowed are gone.
+  register ([hw/srt.md](hw/srt.md) fact 22).
 - **Testing:** D105's emulator test plays SRT tones through it (the PMIC writes and the note
   lengths); the PWM on CAPCOM1 CC5 itself is not traced by the emulator.
 
@@ -3318,9 +3252,8 @@ the backlight off as now.*
   so the player runs on the host. audiod plays one of the stock's own tones by number
   (`AUDIOD_REQ_SRT`, D105's row in [audiod.md](audiod.md)), alone, on the ringer through
   `hal/ringin.h`, with the PMIC's registers 0x40 and 0x42 through the route script's write. The
-  image carries the stock's table of 42 tones in the stock region (the entry `srt-tones`, type 5),
-  copied from the user's fullflash by shape and hash as the DSP stream and the audio script are.
-  *Amended by D124: the table is bundled into the image itself and read from there.*
+  image carries the stock's table of 42 tones (`srt-tones`), bundled from the user's fullflash at
+  build time by shape and hash as the DSP stream and the audio script are (D124).
 - **Why:** the stock's tones are the phone's own sounds, and its player's timing and register
   sequence are the reference for "matching the stock firmware". A tokenizer that only reported the
   commands could not play a tone.
@@ -3538,7 +3471,8 @@ the owner runs it. A phone flashed with such an image anyway must still boot.
 ## D111. Installed packages run in place from the apps areas; .elf runs from RAM (amends D43)
 
 *2026-12-17, owner, in conversation; builds on [research/rom-elf-apps.md](research/rom-elf-apps.md)
-and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet implemented.*
+and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Implemented in the steps below
+and D114–D116.*
 
 **Areas**
 - NewSGold (EL71, E71, S75, S68): the fw region shrinks to 0x80000–0x800000 (7.5 MiB, read-while-write
@@ -3639,8 +3573,8 @@ and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet impleme
 
 *Implementation (branch fw89-packages), step 1, the SGOLD stream:* the S66 DSP startup stream
 and the route tables are in every SGOLD full image and RAM payload (`tools/sgold/audio.py`, from
-`FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`); without a donor the build warns and the DSP stays off,
-as on the SGOLD2. The stock's copies are never read. The S66 storage no longer depends on them:
+`FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`); without a donor the build fails (D124). The stock's
+copies are never read. The S66 storage no longer depends on them:
 only the EELITE battery calibration is still snapshotted before storage may make its bank busy.
 The S66 Flasher kit refuses an image without the stream. The stock partition table is still read
 at start to cross-check the volume maps; step 4 moves that check into the apps store's header.
@@ -3839,7 +3773,8 @@ maintainable.
   before `sync()` at switch-off, and the EXIT crash writer stays NewSGold-only (`crash: report kept
   in SRAM (no crash writer on SGOLD)`). The S65/S66 charging log (D120) is in the same folder.
 
-**Amendment** (*owner, 2026-12-18*, after an S75 whose /data didn't mount kept no log at all):
+**When /data isn't mounted** (*owner, 2026-12-18*, after an S75 whose /data didn't mount kept no
+log at all):
 - While `/data` is not a mounted sieffs but the card is, the system log goes to
   `/card/fw89var/logs/dmesg.log` (`FW89_CARD_LOGS` in `paths.h`), with the same rotation; it goes
   back to `/data/fw89var/logs` as soon as `/data` mounts. Each switch is a line in the log
@@ -3853,115 +3788,96 @@ maintainable.
 
 ## D114. The apps areas: flash map 3, pieces, and the kit's second file
 
-*2026-12-18, fw89-packages (D111 step 4), not yet on hardware.*
+*2026-12-18, fw89-packages (D111 step 4), not yet on hardware; amended the same day by the owner
+(flash map 4: one apps area per phone, the one after the core image, the second apps range to
+/data; the same rule on the SGOLD; the SGOLD apps area cached).*
 
-- NewSGold flash map version 3 (`boards/*.toml`): `fw` is 0x80000–0x800000, a new apps region
-  `apps_low` follows (0x800000–0xF80000), the stock region and crash log stay, and `apps`
-  (0x1000000–0x1800000) is the second span. `[flash] image_into_apps` (EL71, E71) lets the image
-  run past 7.5 MiB with a build warning; the first span then starts at the erase block after
-  `_fw89_image_end`. A release S75/S68 image over 7.5 MiB fails the build; debug images
-  (emulator only: main's S75 debug image is already 7.7 MiB) may run into the apps area on every
-  NewSGold board (`boardgen.py --image-into-apps`, passed by `fw89.py` for `--debug`). Image headers list only the
-  regions an image places (fw, apps, stock, crashlog): the S75's 11 regions no longer fit 10
-  header entries; only tools read that table.
-- SGOLD: each layout's span is D111's window minus every block the stock partition table lists
-  (EXIT included), the sectors holding the table, and reserved sectors (`tools/re/stock_volumes.py
-  layout()`, `--check` over every local SGOLD dump). Layout B's table lies at 0x21CBF4, so
-  0x200000–0x220000 stays out. The S66 audio sectors (0x1180000–0x11C0000) stay out as the
-  pooled disk keeps them out; a pooled S66 has no apps area (the pool owns those sectors). The
-  SGOLD crash log's sector (D117: layout A 0x17E0000–0x1800000, layouts B 0x7E0000–0x800000) is
-  outside the apps area, so that writer and the store never share a block; on layouts B
-  0x800000–0x840000 goes too (it shares FW89's body's partition, so it would be flasher only, and
-  it keeps the layout at three runs). The
-  apps area is mapped uncached on the SGOLD (its static MMU map); code runs from it uncached.
-- Pieces: the firmware cuts the spans at the chip's read-while-write partitions
+- **NewSGold flash maps** (`boards/*.toml`): `fw` is 0x80000–0x800000, an apps region `apps_low`
+  follows (0x800000–0xF80000), the stock region and crash log stay where they are.
+  - **S75 and S68, map 4:** `apps_low` is the one apps area; the data region starts at
+    A1000000. With FW89's own disk (FLASHMAP_SINGLE) /data is 8 MiB larger than on map 3; with
+    the stock layout the 8 MiB stays unused, never written (`fw89_data.c` `writable()` lets the
+    stock layout write only its volumes, which keep their fixed addresses). **An FW89 disk from
+    map 3 grows, no reformat:** at mount, when the whole region identifies as nothing but the
+    region from A1800000 on is FW89's FFS_0 disk and the head carries no volume label
+    (`flashmap_grown_head()`), the head's blocks that aren't erased are erased and the mount
+    formats them into the disk (sieffs formats any block on its way to its label, and any number
+    of them is FW89's disk, `flashmap_identify`). A cut of power repeats it at the next start.
+    Host tests: `test_flashmap` (`test_grown`) and `test_sieffs` (`test_grow`, both layouts,
+    every file intact, the new space usable).
+  - **EL71 and E71, map 3 for now (option a):** they keep `apps` (0x1000000–0x1800000) as a
+    second span until the release image of `sgold2-240x320` fits the 7.5 MiB fw region.
+    `[flash] image_into_apps` lets the image run past 7.5 MiB with a build warning; the first
+    span then starts at the erase block after `_fw89_image_end`. **The switch:** when the
+    release image fits 7.5 MiB (FFmpeg out of it, D111's order), the EL71/E71 maps go to map 4
+    like the S75, with the same growth of an existing disk.
+  - A release S75/S68 image over 7.5 MiB fails the build; debug images (emulator only) may run
+    into the apps area on every NewSGold board (`boardgen.py --image-into-apps`, passed by
+    `fw89.py` for `--debug`). Image headers list only the regions an image places (fw, apps,
+    stock, crashlog); only tools read that table.
+- **SGOLD** ([hw/sgold-flash.md](hw/sgold-flash.md) facts 8 and 9): one apps run per layout, D111's
+  window minus every block the stock partition table lists (EXIT included), the sectors holding
+  the table, and reserved sectors (`tools/re/stock_volumes.py layout()`, `--check` over every
+  local SGOLD dump, `disk_problems()` for the disk; `tools/sgold/full.py --after-run` allows the
+  apps area's changes).
+  - **Layout A** (S65, S66, SP65, CX65, CX70, M65, C65, C6V, C72, SL65): 1000000–17E0000
+    (7.875 MiB), on the stock layout and with FW89's disk alike. The S66's audio sectors
+    1180000–11C0000 are not reserved: every image carries the DSP stream and route (D124), and
+    no flash address in that range is left in the firmware but the NOR guard's and the MMU
+    table's (checked 2026-12-18). The MMU maps A1000000–A1FFFFFF and A0220000–A025FFFF uncached
+    and writable at start (the CFI guard keeps EEFULL): the same addresses are apps area on one
+    layout and a disk on the other, so the static table can't tell. A pooled S66 has no apps
+    area (the pool owns those sectors).
+  - **Layouts B** (C75, ME75, CF75, CX75, M75, SK65): A0000–200000 and 220000–7E0000
+    (7.25 MiB); layout B's table lies at 0x21CBF4, so 0x200000–0x220000 stays out. FW89's
+    body's end to the first stock FFS block goes to FW89's disk and stays unused with the
+    stock's volumes.
+  - The SGOLD crash log's sector (D117: layout A 0x17E0000–0x1800000, layouts B
+    0x7E0000–0x800000) is outside the apps area, so that writer and the store never share a
+    block.
+  - **The SGOLD apps area runs cached** (*owner, 2026-12-18: "Cache SGOLD apps"*), as on the
+    NewSGold. Once the storage has found the layout (and the disk is not the S66's old one), it
+    calls `memprot_flash_cache()` for each apps run: the pages become read-only, write-back
+    cached, a code bank like the NewSGold's fw and apps regions. The installer's writes go the
+    NewSGold's way (`one_block()`, the same code on both): `memprot_flash_open()` drops the
+    block's D lines, remaps it uncached and writable and flushes the TLB, so no cached line
+    covers the block while the driver polls its status; `memprot_flash_close()` maps it back
+    cached read-only, drops its D lines again, invalidates the I-cache and drains the write
+    buffer. The rest of the partition is not read meanwhile: the store refuses writes while a
+    module is open, and `/app` reads take the store's lock. Both phones have the ARM926EJ-S,
+    with the same cache operations (c7 c6 1, c7 c5 0, c7 c10 4). The crash log sector and the
+    disk's runs stay uncached and writable (sieffs and the crash writer write there with status
+    reads). The S66's old disk keeps the range uncached. Cost: one coarse table for the MiB the A
+    run shares with the crash log, three on B (the MiBs it shares with the disk, the table and
+    the crash log). Not measured in the emulator: its memory timing charges code from uncached
+    NOR like cached code
+    ([emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md](emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md));
+    the phone benchmarks decide, with the 3 % rule as before.
+- **Pieces:** the firmware cuts the spans at the chip's read-while-write partitions
   (`fw89_apps_flash.c`, `apps: piece` console lines). A piece whose partition is all apps area is
-  writable at run time. One whose partition also holds what FW89 only reads (the stock region,
-  the crash log, the image's tail) is "flasher only": programming there would turn those reads
-  into status reads, so only the flasher fills it and the store runs records there in place but
-  never writes them. A partition another writer shares (/data, a stock volume) is left out. On
-  the EL71/E71/S68 all of `apps_low` is flasher only (partition 1 also holds the stock region);
-  on the S75 its partitions 4–6 are writable and the part in partition 7 is flasher only (with
-  a debug image, whose tail reaches A083FFFF, partition 4 is flasher only too).
-  On the S66 (layout A, 2 MiB partitions) A1000000–A117FFFF and A11C0000–A11FFFFF are flasher
-  only (partition 8 also holds the audio sectors) and A1200000–A17FFFFF is writable (S66
-  emulator boot log).
-- The kit writes the core image as before (never reaching the apps area) and the apps area as
-  one erased file per contiguous run, `..._Apps<n>_From_<addr>.bin`, as `fw89.py flash
-  --apps-out` makes them: no file covers the stock region, the crash log or any other region,
-  so the crash log is kept for the stock firmware (owner, 2026-12-18; at first one file ran
-  from the first span to the end of the last and erased the crash log). `fw89.py flash --package FILE` installs packages into both (the kit's tool,
-  `tools/appstore/`, is lib/appstore built for the host, linked against the image's own export
-  table read from its ELF, flasher-only pieces first). The S66 flasher gets no apps file yet:
-  erasing 0x1000000–0x1800000 conflicts with `full.py`'s checks and the undo flow.
-- Not chosen: one flat apps region with the stock region moved (stock compatibility of the
-  exit area, D111); writing flasher-only pieces at run time with the code running from SDRAM
+  writable at run time. A partition that holds code (fw, or the image's tail in the apps region)
+  or EELITE is "flasher only": programming there would turn those reads into status reads, so
+  only the flasher fills it and the store runs records there in place but never writes them. The
+  stock region and the crash log don't make a partition flasher only: FW89 doesn't read the stock
+  region at run time (D124) and the crash log is written only by the stock or at a crash. A
+  partition another writer shares (/data, a stock volume) is left out. The S75's apps area is
+  all writable with a release image; the S68's (8 MiB partitions like the EL71) while the image
+  fits partition 0; on the EL71/E71 the image's tail is in partition 1 with `apps_low`, so only
+  A1000000–A17FFFFF is writable on the phone.
+- **The kit** writes the core image (never reaching the apps area) and the apps area as one
+  erased file per contiguous run, `..._Apps<n>_From_<addr>.bin`, as `fw89.py flash --apps-out`
+  makes them: no file covers the stock region, the crash log or any other region, so the crash
+  log is kept for the stock firmware (owner, 2026-12-18). `fw89.py flash --package FILE`
+  installs packages into them (the kit's tool, `tools/appstore/`, is lib/appstore built for the
+  host, linked against the image's own export table read from its ELF, flasher-only pieces
+  first). The S66 flasher gets no apps file yet: erasing 0x1000000–0x1800000 conflicts with
+  `full.py`'s checks and the undo flow.
+- Not chosen: one flat apps region with the stock region moved (stock compatibility of the exit
+  area, D111); writing flasher-only pieces at run time with the code running from SDRAM
   meanwhile (a stall of every stock-region read for each erase; possible later); an all-erased
-  apps file (it would wipe the stock region's audio script).
-
-**Amendment, flash map 4** (*owner, 2026-12-18*): one apps area per phone, the one after the core
-image; the second apps range goes to /data.
-- **S75 and S68, now:** the range A1000000–A17FFFFF is no longer apps area: the data region starts at
-  A1000000 (`boards/s75.toml`, `boards/s68.toml`, `map_version = 4`). With FW89's own disk
-  (FLASHMAP_SINGLE) /data is 8 MiB larger; with the stock layout the 8 MiB stays unused, never
-  written (`fw89_data.c` `writable()` lets the stock layout write only its volumes, which keep
-  their fixed addresses).
-- **An FW89 disk from map 3 grows, no reformat:** at mount, when the whole region identifies as
-  nothing but the region from A1800000 on is FW89's FFS_0 disk and the head carries no volume
-  label (`flashmap_grown_head()`), the head's blocks that aren't erased are erased and the mount
-  formats them into the disk: sieffs formats any block on its way to its label, and since main's
-  `285b3fee` any number of them is FW89's disk (`flashmap_identify`). A cut of power repeats it at
-  the next start. Host tests: `test_flashmap` (`test_grown`) and `test_sieffs` (`test_grow`, both
-  layouts, every file intact, the new space usable).
-- **Pieces:** the stock region and the crash log no longer make a partition flasher only: FW89
-  doesn't read the stock region at run time (D124) and the crash log is written only by the
-  stock or at a crash. A partition is flasher only when it holds code (fw, or the image's tail
-  in the apps region) or EELITE. The S75's apps area is all writable with a release image; the
-  S68's (8 MiB partitions like the EL71) while the image fits partition 0.
-- **EL71 and E71, later (option a):** they keep A1000000–A17FFFFF as apps until the release image
-  of `sgold2-240x320` fits the 7.5 MiB fw region. Until then the image's tail is in partition 1
-  with `apps_low`, so only A1000000–A17FFFFF is writable on the phone. **The switch:** when the
-  release image fits 7.5 MiB (FFmpeg out of it, D111's order), the EL71/E71 maps go to map 4 like
-  the S75, with the same growth of an existing disk.
-- The kit's apps files follow: one per contiguous run, so one per phone on map 4.
-
-**Amendment, SGOLD** (*owner, 2026-12-18*): the same rule on the SGOLD layouts
-([hw/sgold-flash.md](hw/sgold-flash.md) facts 8 and 9).
-- **Layout A** (S65, S66, SP65, CX65, CX70, M65, C65, C6V, C72, SL65): one apps run,
-  1000000–17E0000 (7.875 MiB), on the stock layout and with FW89's disk alike. The S66's audio
-  sectors 1180000–11C0000 are no longer reserved: every image carries the DSP stream and route
-  (D111, the build fails without them), `sgold_ima.c` and `sgold_dsp.c` read only the embedded
-  copies, and the only other readers were host tools reading a fullflash (checked 2026-12-18:
-  no flash address in 1180000–11C0000 left in the firmware but the NOR guard's and the MMU
-  table's). The MMU maps A1000000–A1FFFFFF and A0220000–A025FFFF uncached and writable at start
-  (the CFI guard keeps EEFULL): the same addresses are apps area on one layout and a disk on the
-  other, so the static table can't tell.
-- **The SGOLD apps area runs cached** (*owner, 2026-12-18: "Cache SGOLD apps"*), as on the
-  NewSGold. Once the storage has found the layout (and the disk is not the S66's old one), it
-  calls `memprot_flash_cache()` for each apps run: the pages become read-only, write-back
-  cached, a code bank like the NewSGold's fw and apps regions. The installer's writes then go
-  the NewSGold's way (`one_block()`, the same code on both): `memprot_flash_open()` drops the
-  block's D lines, remaps it uncached and writable and flushes the TLB, so no cached line
-  covers the block while the driver polls its status; `memprot_flash_close()` maps it back
-  cached read-only, drops its D lines again, invalidates the I-cache and drains the write
-  buffer. The rest of the partition is not read meanwhile: the store refuses writes while a
-  module is open, and `/app` reads take the store's lock. Both phones have the ARM926EJ-S, with
-  the same cache operations (c7 c6 1, c7 c5 0, c7 c10 4). The crash log sector and the disk's
-  runs stay uncached and writable (sieffs and the crash writer write there with status reads).
-  The S66's old disk keeps the range uncached. Cost: one coarse table for the MiB the A run
-  shares with the crash log, three on B (the MiBs it shares with the disk, the table and the
-  crash log).
-- Not measured in the emulator: its memory timing charges code from uncached NOR like cached
-  code ([emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md](emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md));
-  the phone benchmarks decide, with the 3 % rule as before.
-- **Layouts B** (C75, ME75, CF75, CX75, M75, SK65): apps runs A0000–200000 and 220000–7E0000
-  (7.25 MiB). The third run (FW89's body's end to the first stock FFS block) goes to FW89's
-  disk and stays unused with the stock's volumes.
-- `stock_volumes.py --check` compares the one run per layout and checks the disk
-  (`disk_problems()`); `tools/sgold/full.py --after-run` allows the apps area's changes.
-- Not chosen: keeping the audio sectors out (no reader left, 256 KiB of apps area lost); a B
-  apps run after the body (it would share partitions with the body, flasher only, and the owner
-  gave the range to /data).
+  apps file (it would wipe the stock region's audio script); keeping the S66's audio sectors out
+  (no reader left, 256 KiB of apps area lost); a B apps run after the body (it would share
+  partitions with the body, flasher only, and the owner gave the range to /data).
 
 ## D115. The store: page records with commit words, every relocation kept
 
@@ -3970,22 +3886,21 @@ and ASan, `test/host/tools/test_appstore.py`).
 
 - A record starts on a 4 KiB page. Its first 1 KiB is a control region holding only the state
   words, each alone in a 16-byte 'A' half: the commit word at +0 and the dead word at +32. The
-  header (`FW89APP2`) is at +1024 and the body follows it; header and body are programmed once,
+  header (`FW89APP3` since D133) is at +1024 and the body follows it; header and body are programmed once,
   one call per 4 KiB page from the page's first byte, then read back and checked (CRC), then
   committed; a later write of the dead word retires it. This keeps the EL71's 1 KiB program
   regions (doc/hw/nor-flash.md fact 16) by construction: the control region stays in control
   mode, every other region gets one buffered program from its first byte. The host harness
-  refuses any program the chip would refuse. (Owner, 2026-12-18: the first layout, `FW89APP1`,
-  with the commit and dead words at +256/+260 in the header's region and the body at +512,
-  installed through the flasher but every write on the phone failed with "programming region
-  violation", so no uninstall worked on the EL71. The emulator didn't model program regions then,
-  [fixed upstream](emu-gaps/README.md#fixed-upstream).) The S75, S68 and SGOLD chips (PRI 1.3) have
+  refuses any program the chip would refuse. (*History,* owner, 2026-12-18: the first layout,
+  `FW89APP1`, with the commit and dead words at +256/+260 in the header's region and the body at
+  +512, installed through the flasher but every write on the phone failed with "programming
+  region violation", so no uninstall worked on the EL71.) The S75, S68 and SGOLD chips (PRI 1.3) have
   no program regions (fact 19). A record without its commit word is free space after the next erase.
   The newest committed sequence number of a name wins. The host tests cut the power at every
   program and erase of installs, uninstalls, relinks and compactions.
-- Every relocation is stored with its original addend (`struct srel`), so a record can be moved
-  (compaction) or relinked without the .elf. (D133 replaces this with streams of the
-  relocations a move or relink can change, format `FW89APP3`.) Variables and hot code have fixed virtual addresses
+- A record keeps what it needs to be moved (compaction) or relinked without the .elf: since
+  D133 the streams of the relocations a move or relink can change (first every relocation with
+  its original addend, `struct srel`). Variables and hot code have fixed virtual addresses
   in two windows (0x9F000000–0x9F7FFFFF data, 0x9F800000–0x9FFFFFFF hot), mapped while the
   module is open, so code in flash never needs patching when it runs.
 - The core id is an FNV hash over the export names and addresses (with the console stand-ins);
@@ -4020,8 +3935,9 @@ and ASan, `test/host/tools/test_appstore.py`).
   the MMU's (`memprot_flash_open`: the block remapped uncached and writable, back to read-only
   cached after, its lines dropped) for one erase block, under the flash writers' lock
   (`fw89_data_hold`, on the S66 its storage's bus lock).
-- The installer runs on the UI thread, synchronously (a progress screen is for later, when
-  packages are large). A `.pkg89`'s bundle is its manifest's name;
+- An install or uninstall from the UI is a job on its own thread with a progress dialog (D111's
+  amendments "installs never starve the phone" and "the install's progress by time"). A
+  `.pkg89`'s bundle is its manifest's name;
   every `.elf` in it is installed, then its `share/` files as one resources record.
 - `/app` is a read-only NuttX file system over the store (`fw89_appfs.c`, NuttX patch 0012):
   `/app/bin` (programs and UI apps, flat), `/app/lib`, `/app/share/<bundle>/`. The terminal finds
@@ -4033,11 +3949,11 @@ and ASan, `test/host/tools/test_appstore.py`).
   app takes its bundle's libraries nothing else uses; a library in use is refused.
 - The store mounts when the UI starts (`fw89_store_start` in the app manager), so the relink
   after a core update happens before any package runs.
-- Not chosen: an installer task with progress (later, when packages are large); packages
-  allowed to install others (no use yet, and it would need a permission prompt D111 rules out).
+- Not chosen: packages allowed to install others (no use yet, and it would need a permission
+  prompt D111 rules out).
 
-**Amendment, FW89's own disk on every SGOLD phone** (*owner, 2026-12-18*): Erase drives,
-until now the S66's (Cingular table only), makes FW89's disk on every SGOLD layout, from the
+**FW89's own disk on every SGOLD phone** (*owner, 2026-12-18*): Erase drives makes FW89's disk
+on every SGOLD layout, from the
 map's `SGOLD_DISK` (boardgen; the NOR guard gets its runs through `hal_cfi_sgold_disk`, only
 once the storage found the layout). Kept on every layout: BCORE, the startup sector, EEFULL,
 EELITE, FW89's body, the partition tables (A 800000–840000; B 200000–220000 and 800000–840000)
@@ -4083,11 +3999,10 @@ no turn-off record until SGOLD reads its PMIC's turn-off reason; no crash beep.
 *Owner, 2026-12-17: MIDI on the S66/S65 should use the Siemens instrument bank as the stock does,
 not FW89's FM synth; preferably the stock's DSP synth, the bank bundled at build time from the
 owner's fullflash like the DSP stream (D111: nothing read from the stock at run time); the FM
-synth stays only for a phone whose dump lacks the bank.* Proposed by branch fw89-s66-midi.
-*Owner, 2026-12-18: remove the FM synth entirely; SGOLD images are always built with the
-Siemens bank.* (branch fw89-s66-midi-nofm) *Owner, 2026-12-18: keep the run-time NOR copy
+synth stays only for a phone whose dump lacks the bank.* *Owner, 2026-12-18: remove the FM synth
+entirely; SGOLD images are always built with the Siemens bank;* and *keep the run-time NOR copy
 removed; "I want any checks in the phone's flash gone": RAM-boot images bundle the bank, route
-and DSP stream too.* (branch fw89-s66-midi-noflash)
+and DSP stream too.*
 
 - **Facts** ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "Stock MIDI"). The 0602 has a wavetable
   synth like the 0801's, with its own record format, start (the PCM set-up for 32 kHz) and
@@ -4173,8 +4088,8 @@ PC's USB port or a paused charger turned off the low and empty alerts and the sw
   same code with the same numbers, but FW89's PMIC access, GPIO 44 and temperature path haven't run
   on them; their supply stays "unsupported" (inhibited) until each is checked.
 - **The temperature comes from the stock's table, embedded at build time** (`tools/sgold/ntc.py`,
-  from `FW89_FULLFLASH_S66`, SHA-256 checked): FW89's image overwrites the stock's copy. An image
-  built without it never charges. *D124: such an image no longer builds.*
+  from `FW89_FULLFLASH_S66`, SHA-256 checked): FW89's image overwrites the stock's copy. A build
+  without it fails (D124).
 - **SGOLD powerd's supervision is its own file** (`src/sgold_charge.c`) with a copy of powerd.c's
   sampler, not a shared module: powerd.c is being changed on fw89-var and other branches, and the
   SGOLD powerd has no gauge, alerts or charge-only mode yet.
@@ -4188,8 +4103,8 @@ PC's USB port or a paused charger turned off the low and empty alerts and the sw
   second copy would drift.
 - Enabling every SGOLD board from the extractor's data: rejected until each phone's PMIC access
   runs once in the emulator or on hardware.
-- Reading the NTC table from the stock region as the EL71 does: the S66's image has no stock
-  region that keeps it.
+- Reading the NTC table from the stock region, as the EL71 once did: the S66's image has no stock
+  region that keeps it (and D124 ended such reads).
 - The pause through WAIT with the restart condition (`hold`) instead of a new state: same
   behaviour (H < 4000 to start again), no new state for the UI.
 - Pulses starting in the on phase (FW89's tick) instead of the stock's off phase: kept; the first
