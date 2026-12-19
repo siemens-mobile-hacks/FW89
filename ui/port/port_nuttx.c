@@ -28,6 +28,7 @@
 #include <platform/watchdog.h>
 
 #include "lvgl.h"
+#include "src/display/lv_display_private.h"
 #ifdef FW89_CJK_PACKAGE
 #include "ui/cjk_font.h"
 #endif
@@ -183,7 +184,12 @@ static void frame_stale(void) {
 }
 
 const uint16_t *ui_port_frame(uint32_t *frames) {
+	lv_display_t *disp = lv_display_get_default();
+
 	*frames = fc.frames;
+	/* Changes not drawn yet (keys read in one batch before the refresh): the copy is behind. */
+	if (disp && disp->inv_p)
+		return NULL;
 	return fc.px && !fc.stale_rows ? fc.px : NULL;
 }
 

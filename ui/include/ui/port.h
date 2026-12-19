@@ -38,6 +38,7 @@ int ui_port_direct_vuy(int x1, int y1, int x2, int y2, const uint32_t *px);
    every phone image. */
 int ui_port_direct_argb(int x1, int y1, int x2, int y2, const uint32_t *px);
 /* The panel's picture as last sent (RGB565, UI_SCREEN_W wide), and in *frames the number of
-   whole frames flushed so far; NULL in a port that keeps no copy, or while a direct YUV or ARGB
-   picture is on the panel. The switcher's thumbnails are shrunk from it. */
+   whole frames flushed so far; NULL in a port that keeps no copy, while a direct YUV or ARGB
+   picture is on the panel, or while LVGL has changes not drawn yet. The switcher's thumbnails
+   are shrunk from it. */
 const uint16_t *ui_port_frame(uint32_t *frames);
