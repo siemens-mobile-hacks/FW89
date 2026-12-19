@@ -251,6 +251,14 @@ static void test_peak_limit(void) {
 	tick_lh(&c, 4230, 4260);
 	CHECK_INT(c.duty, CHARGE_DUTY_START + 20 - 30);
 	CHECK_INT(c.step.peak, 0);
+	/* The owner's EL71 at 03:03:14: L 4262 (e = 62) takes the duty 64 to 2, full; H 4332 in the
+	   back-off band doesn't bind, so no "peak limit" is recorded. */
+	plugged(&c);
+	tick_lh(&c, 3900, 3950);
+	c.duty = 64;
+	tick_lh(&c, 4262, 4332);
+	CHECK_INT(c.step.peak, 0);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 
 	/* The S66 form: its own H rule is the stage of 5. */
 	charge_init_form(&c, CHARGE_FORM_S66, 100);
@@ -258,7 +266,7 @@ static void test_peak_limit(void) {
 	tick_lh(&c, 3800, 3900);
 	int duty = c.duty;
 	tick_lh(&c, 3800, 4290);
-	CHECK_INT(c.step.peak, 2);
+	CHECK_INT(c.step.peak, 0); /* the S66's own fall of 5 is the back-off's: not the limit's */
 	CHECK_INT(c.duty, duty - 5);
 	duty = c.duty;
 	tick_lh(&c, 3800, 4260); /* L under 4000 would add 5 */
@@ -783,7 +791,34 @@ static void test_s66_limits(void) {
 	CHECK_INT(charge_output(&c), 0);
 }
 
+/* The supply's settle time (fact 76): the PMIC's USB bit for a moment while a plug comes out
+   (the owner's EL71, 2026-12-07 01:31:18: "usb" then "none" in the same millisecond) is never
+   reported; a charger is reported after 397 ms; its going at once. */
+static void test_charger_settle(void) {
+	struct charger_settle s;
+	charger_settle_init(&s, POWER_CHARGER_CHARGER);
+	CHECK_INT(charger_settle(&s, POWER_CHARGER_USB, 1000), POWER_CHARGER_CHARGER);
+	CHECK_INT(charger_settle(&s, POWER_CHARGER_NONE, 1000), POWER_CHARGER_NONE);
+	CHECK_INT(charger_settle_wait_ms(&s, 1000), UINT32_MAX);
+	CHECK_INT(charger_settle(&s, POWER_CHARGER_CHARGER, 4000), POWER_CHARGER_NONE);
+	CHECK_INT(charger_settle_wait_ms(&s, 4000), CHARGER_SETTLE_MS);
+	CHECK_INT(charger_settle(&s, POWER_CHARGER_CHARGER, 4000 + CHARGER_SETTLE_MS - 1),
+	        POWER_CHARGER_NONE);
+	CHECK_INT(charger_settle(&s, POWER_CHARGER_CHARGER, 4000 + CHARGER_SETTLE_MS),
+	        POWER_CHARGER_CHARGER);
+	CHECK_INT(charger_settle_wait_ms(&s, 4000 + CHARGER_SETTLE_MS), UINT32_MAX);
+	/* A bounce on the way in starts the time again. */
+	charger_settle_init(&s, POWER_CHARGER_NONE);
+	charger_settle(&s, POWER_CHARGER_CHARGER, 0);
+	charger_settle(&s, POWER_CHARGER_NONE, 200);
+	charger_settle(&s, POWER_CHARGER_CHARGER, 300);
+	CHECK_INT(charger_settle(&s, POWER_CHARGER_CHARGER, 600), POWER_CHARGER_NONE);
+	CHECK_INT(charger_settle(&s, POWER_CHARGER_CHARGER, 300 + CHARGER_SETTLE_MS),
+	        POWER_CHARGER_CHARGER);
+}
+
 int main(void) {
+	test_charger_settle();
 	test_radio_low();
 	test_peak_limit();
 	test_pulsed();

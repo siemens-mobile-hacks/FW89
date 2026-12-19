@@ -146,7 +146,11 @@ uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery 
 		 * external supply cancels it even if no voltage is available. */
 		return 0;
 	}
-	uint32_t act = policy_battery(p, b->percent, gauge_empty(g), b->charging, now);
+	/* No low alert from the start's first readings (gauge_seeding); the empty test has its own
+	   holds. */
+	int level = gauge_seeding(g) && b->percent <= POLICY_LOW_PERCENT ? POLICY_LOW_PERCENT + 1
+	                                                                 : b->percent;
+	uint32_t act = policy_battery(p, level, gauge_empty(g), b->charging, now);
 	b->alert = p->alert;
 	return act;
 }

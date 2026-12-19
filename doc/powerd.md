@@ -136,6 +136,46 @@ readings fall. These readings alone cannot separate increased load from real dis
 establish the remaining charge. The host test `test_owner_2026_12_12` interpolates the logged
 voltages with estimated timings and added noise. Neither simulated session triggers shutdown.
 
+**The start's readings** (D126, 2026-12-18; after the owner's EL71 logs of 2026-12-07). One bad
+reading at a start used to decide the session: its capacity seeded the gauge, which then only
+falls, and the low alert and the start's switch-off read it at once.
+- **A low first reading is replaced:** for a fresh start's first 5 readings without a supply
+  (`gauge_seeding()`), a median above the anchor raises the anchor, the estimate and the capacity
+  to it; a median below it is the start's load, learned as before (step 4). Never lowered here.
+- **No low alert from them:** the policy takes the level as above the low alert while the gauge is
+  seeding (about 10 s). The empty rule keeps its own 10 s and 30 s holds (step 6).
+- **The start's switch-off** (`battery-low-at-start`, charging.md fact 23) needs the median of
+  5 readings 400 ms apart at or below `start_min_mv`, not one reading: the stock decides on the
+  AMC cycle's mean, GetAkku(0, 3). Console: `powerd: low at start, median=<mV>`.
+- **Diagnostics:** the session's first 5 readings log their ADC codes:
+  `powerd: first reading <n> mv=… nominal=… codes=<normal>,<inverted> cal=<0|1> ret=…`, so a bad
+  reading after a reset can be told from a conversion fault.
+
+What the owner's logs show (2026-12-07): after the PMIC's watchdog switch-off (turn-off 0x02,
+start reason none) the EL71 read 3600 mV with nothing loaded and 3440 mV with the screen, an
+offset of 203 mV where the same phone learns 49–55; the start before the reset read 3777 and the
+next two 3902 (charger) and 3861 (key). The ADC isn't the cause: at the same session's charge the
+in-pulse L read a normal 4123–4169 mV, and 3600 is a plain conversion, there is no fallback value
+of 3600 in FW89. The drop came only without charge current, so the battery was under an extra
+load or behind a resistance: a battery that was re-seated (start reason none fits) or a load left
+on by the reset. Not settled; the new start lines with the codes, on the next such start, will
+tell a conversion from a real voltage. A plug-in reading of 2729 mV at 01:07:03 (normal mode,
+followed by the user's switch-off and a charge-only start at 3211 mV, then in-pulse 4091 mV within
+5 s) is the same kind. `test/host/powerd` `test_start_outlier` replays 2729, 3211 and 3600 followed
+by 3800 mV; the emulator's `test/emu/gauge_start.py` starts at 2900 mV and sets 3800 mV after the
+first reading (normal start, about 55 %, no alert), then starts at 2900 mV throughout (still
+`battery-low-at-start`, on the median).
+
+**Why the level shown is about 10 above `capacity`:** the stock's shown map (step 3, fact 18):
+capacity 50 is 60 %, 80 is 90 %. `capacity=70 percent=80` is the stock's own pair.
+
+**One level across modes:** the level shown after a charging check is the same estimate as a
+reading's. `gauge_refresh()` used to publish the gauge's level alone after each check, so the
+owner's log alternated 99/80 and 0/4 every few seconds while charging. At a plug-in a held level
+(a 100 from a "full") no longer outlives the voltage: the estimate starts at most at the
+voltage's level before the plug, and at least at the gauge's plug-in value. Across a restart the
+gauge starts again from the first readings (no state is kept); see D126 for a proposal.
+
 **Limits:** the anchor is a reading under the boot's own load (the CPU, the display), so the
 level can be a little high; real discharge during a 2-minute learning is counted only after it,
 through the readings that follow; a load FW89 doesn't classify (a dedicated GSM channel, which
@@ -302,6 +342,12 @@ again, and the audio set-up writes 0x1D.
 Taking the charger out in charge-only mode switches off ("charger-removed", fact 26).
 
 ## Charging supervision
+
+**The supply's settle time** (charging.md fact 76, D126): a charger or a USB supply is reported to
+powerd's charging and gauge after the PMIC's state has held 397 ms (the stock's 86 OS ticks), its
+going at once (`charger_settle()`; the loop waits for the deadline). The PMIC's USB bit seen for
+a moment as a plug comes out is never reported. platform/power's `charger: …, events` lines still
+show every event.
 
 The stock EL71v45's charging state machine ([hw/charging.md](hw/charging.md) facts 28–51), in
 `src/charge.c`, on the stock's AMC cycle (D107, `src/amc.c`), with FW89's stricter handling of
@@ -577,6 +623,10 @@ Debug builds only:
   (charger, unplugged at a low level, empty; also across the clock's wrap), the timers (also
   across the millisecond clock's wrap), the start mode; on the S68 also its emulated 3631 mV (3 %,
   low, never empty) and the owner's 3895 mV (76 %).
+  D126: a low first reading (2729, 3211, 3600 mV) then 3800 mV raises the capacity and raises no
+  alert, a start's sag is still learned, a really low battery still alerts after the window
+  (`test_start_outlier`); a held 100 at a re-plug starts from the voltage's level
+  (`test_replug_display`).
 - `test/host/powerd/test_charge.c`: the stock's state machine:
   - the three paths: their steps, ceilings, the pulse timing and full;
   - the start, the restart, the temperature window with its hysteresis and start margin, and
@@ -585,6 +635,12 @@ Debug builds only:
     refused writes;
   - the timeout and its stretch when busy, USB and unsupported phones;
   - fact 15's codes and fact 48's CHARGE_CONTROL bits.
+  - the supply's settle time (fact 76, `test_charger_settle`) and the 03:03:14 check whose peak
+    limit doesn't bind.
+- `test/emu/gauge_start.py` (EL71, in `scripts/check.sh` as `gauge-start`): a start at 2900 mV
+  set to 3800 mV after the first reading (normal start, no alert, about 55 %), a charger in and
+  out within milliseconds (not reported), a charger held (reported), then a start at 2900 mV
+  throughout (`battery-low-at-start` on the median).
 - `test/host/platform/test_charger.c` (per board): `power_charge_request()`'s writes:
   - CHARGE_CONTROL and PM_CHARGE_UC for codes 0, 4 and 5;
   - no rewrite of the same code, a failed write, USB refused, the shadow forgotten at unplug;

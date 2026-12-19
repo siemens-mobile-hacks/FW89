@@ -26,6 +26,7 @@
 static struct {
 	bool supported; /* the board charges (power_charge_supported) */
 	enum power_charger charger;
+	struct charger_settle settle;
 	struct charge chg;
 	uint32_t next_charge;
 	int charge_ret;
@@ -172,6 +173,7 @@ int sgold_charge_init(void) {
 	charge_init_form(&S.chg, CHARGE_FORM_S66, power_charge_pulse_ms());
 	S.supported = power_charge_supported() && power_charge_pulse_ms() != 0;
 	S.charger = power_charger();
+	charger_settle_init(&S.settle, S.charger);
 	S.charge_ret = power_charge_request(0, NULL);
 	if (!power_charger_known()) {
 		/* No charger detection: nothing to supervise, and power_charger() stays "none". */
@@ -221,7 +223,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	struct power_charger_event ev;
 	while (power_charger_wait(&ev, 0))
 		events_in(ev.events);
-	enum power_charger c = power_charger();
+	enum power_charger c = (enum power_charger)charger_settle(&S.settle, power_charger(), now);
 	if (c != S.charger) {
 		S.charger = c;
 		publish = true;
@@ -265,9 +267,11 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 }
 
 uint32_t sgold_charge_wait_ms(uint32_t now) {
+	uint32_t settle = charger_settle_wait_ms(&S.settle, now);
 	if (!S.chg.present)
-		return UINT32_MAX;
-	return (int32_t)(S.next_charge - now) > 0 ? S.next_charge - now : 0;
+		return settle;
+	uint32_t check = (int32_t)(S.next_charge - now) > 0 ? S.next_charge - now : 0;
+	return check < settle ? check : settle;
 }
 
 bool sgold_charge_low(int *mv) {

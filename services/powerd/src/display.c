@@ -4,7 +4,7 @@
 #include "core.h"
 
 void shown_init(struct charge_display *d) {
-	*d = (struct charge_display){.shown_m = -1};
+	*d = (struct charge_display){.shown_m = -1, .volt_m = -1};
 }
 
 static int pct_m(int pct) {
@@ -43,12 +43,16 @@ int shown_update(struct charge_display *d, const struct display_in *in, uint32_t
 		if (v < floor_m)
 			v = floor_m;
 		d->shown_m = v;
+		d->volt_m = in->volt_pct >= 0 ? pct_m(in->volt_pct) : -1;
 		d->plugged = false;
 		return (d->shown_m + 500) / 1000;
 	}
 	if (!d->plugged) {
-		/* Plug-in: the gauge's plug-in value, or the held estimate if higher. */
+		/* Plug-in: the gauge's plug-in value, or the held estimate if higher and the voltage's
+		   level before the plug supports it (a held 100 from a "full" doesn't outlive it). */
 		d->plugged = d->plugged_seen = true;
+		if (d->volt_m >= 0 && d->shown_m > d->volt_m)
+			d->shown_m = d->volt_m;
 		if (d->shown_m < floor_m)
 			d->shown_m = floor_m;
 		dt = 0;

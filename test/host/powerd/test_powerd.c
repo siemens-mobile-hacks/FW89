@@ -1080,6 +1080,75 @@ static void test_charge_display(void) {
 	CHECK_INT(shown_update(&d, &usb, 600000), 40);
 }
 
+/* A fresh start whose first reading is low (the owner's EL71, 2026-12-07: 2729 and 3211 mV
+   at two starts, 3600 after a watchdog reset; the readings before and after were 3780-3900):
+   the first window's median raises the anchor and the capacity, and no low alert comes from the
+   first readings. A battery that is really low still gets its alert once the window is past. */
+static void test_start_outlier(void) {
+	static const int first[] = {2729, 3211, 3600};
+	for (unsigned k = 0; k < sizeof(first) / sizeof(first[0]); k++) {
+		struct gauge g;
+		struct policy p;
+		struct powerd_battery b = {0};
+		policy_init(&p, &cfg, 0);
+		gauge_init(&g, &prof);
+		uint32_t t = 0;
+		policy_sample(&p, &g, &b, first[k], POWER_CHARGER_NONE, false, t);
+		CHECK(b.alert == POWERD_ALERT_NONE);
+		for (int i = 0; i < 30; i++) {
+			t += 2000;
+			policy_sample(&p, &g, &b, 3800, POWER_CHARGER_NONE, false, t);
+			CHECK(b.alert == POWERD_ALERT_NONE);
+			CHECK(!p.empty_due);
+		}
+		CHECK_INT(g.capacity, gauge_capacity(&prof, 3800));
+		CHECK(!gauge_seeding(&g));
+		printf("start at %d mV, then 3800: capacity %d, percent %d\n", first[k], g.capacity,
+		        b.percent);
+	}
+	/* A low first reading followed by loaded readings below it: the start's sag, learned as
+	   before; nothing is raised. */
+	struct gauge g;
+	gauge_init(&g, &prof);
+	clock_ms = 0;
+	add(&g, 3861, false, false);
+	int cap = g.capacity;
+	hold(&g, 3777, false, true, 20000);
+	CHECK_INT(g.capacity, cap);
+	CHECK(g.offset[1] > 0);
+	/* Really low: the alert waits for the window, then comes. */
+	struct policy p;
+	struct powerd_battery b = {0};
+	policy_init(&p, &cfg, 0);
+	gauge_init(&g, &prof);
+	int low = 3500;
+	while (gauge_shown(gauge_capacity(&prof, low)) > POLICY_LOW_PERCENT - 2)
+		low -= 10;
+	uint32_t t = 0;
+	policy_sample(&p, &g, &b, low, POWER_CHARGER_NONE, false, t);
+	CHECK(b.alert == POWERD_ALERT_NONE);
+	for (int i = 0; i < GAUGE_WINDOW + 1; i++) {
+		t += 2000;
+		policy_sample(&p, &g, &b, low, POWER_CHARGER_NONE, false, t);
+	}
+	CHECK(b.alert == POWERD_ALERT_LOW);
+}
+
+/* The level shown at a re-plug after a false "full" (the owner's EL71, 2026-12-07 02:57-03:01):
+   the gauge held 100, then 98; at the plug its measurement at the voltage + 30 mV gave 70 and the
+   level shown stayed at 99. It now starts from the voltage's level before the plug. */
+static void test_replug_display(void) {
+	struct charge_display d;
+	shown_init(&d);
+	struct display_in in = {.supplied = true, .state = POWERD_CHARGE_FULL, .gauge_pct = 100};
+	CHECK_INT(shown_update(&d, &in, 0), 100);
+	in = (struct display_in){.gauge_pct = 99, .volt_pct = 80};
+	CHECK_INT(shown_update(&d, &in, 60000), 99); /* the gauge: the floor while unplugged */
+	in = (struct display_in){
+	        .supplied = true, .state = POWERD_CHARGE_WAIT, .gauge_pct = 80, .l_pct = -1};
+	CHECK_INT(shown_update(&d, &in, 120000), 80);
+}
+
 int main(void) {
 	power_battery_profile(&prof);
 	CHECK(prof.points >= 2);
@@ -1101,6 +1170,8 @@ int main(void) {
 	test_charger_adc_failure();
 	test_inhibited_supply();
 	test_charge_display();
+	test_start_outlier();
+	test_replug_display();
 	test_s68_readings();
 	test_timers(1000);
 	test_timers(UINT32_MAX - 40000); /* the millisecond clock wraps */
