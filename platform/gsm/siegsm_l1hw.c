@@ -409,12 +409,12 @@ bool l1hw_antenna_detect(void) {
 #endif
 }
 
-/* The slider's state 1 (doc/hw/keypad.md fact 15). */
+/* The slider's state 1 (doc/hw/keypad.md fact 15): SW1 (pin 99) high, SW2 (pin 39) low. */
 bool l1hw_tx_second_set(void) {
 #if defined(FW89_GPIO_OPEN_CLOSE_SW1) && defined(FW89_GPIO_OPEN_CLOSE_SW2)
 	return fw89_board_has_gpio(FW89_GPIO_OPEN_CLOSE_SW1) &&
 	       fw89_board_has_gpio(FW89_GPIO_OPEN_CLOSE_SW2) &&
-	       hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW2) && !hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW1);
+	       hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW1) && !hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW2);
 #else
 	return false;
 #endif
