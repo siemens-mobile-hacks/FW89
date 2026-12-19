@@ -5245,6 +5245,19 @@ Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock
     uninitialised bytes, and a real EL71 sent `ra 01` on all 24 attempts.
   - *L1CTL's frequency error* is Hz (OsmocomBB's ANGLE_TO_FREQ); the ×10 in `src/l1.c` and the
     SDK's /10 are gone (gsm-l1-rf.md fact 24).
+- **Amended again 2026-12-19, task afc-dedicated, second round** (owner, through the coordinator:
+  "1. Yes" to the start value's learning with its EEFULL 5439 +0x34 write, and "Yes" to the packet
+  state, 0x0F's fast step, the drift predictor, R+4's timer and the timing variant):
+  - *Done:* the start value is the stock's A8F1D658, moved only by the learning's RAM moves
+    (1/16 toward the model before a search past 40, a quarter toward 30 camp corrections, 1/16 in
+    0x0F–0x11), searches start from it, and the idle camp's K is the stock's frames to the next
+    paging read (51 n − 3). gsm-l1-rf.md fact 47.
+  - *Approved but not implemented*, each blocked by stock inputs not yet identified (fact 47
+    lists them): the learning's sums and their EEFULL write (six of the sample's conditions; the
+    stock discards the fit, so the write never changes its start value), the drift predictor,
+    0x0F (its L1 primitive), the packet state 0x11 and the timing variant's modes. The EEFULL
+    write would be a further exception to D130/D132, recorded with it when it is implemented;
+    until then 5436 +0x12 stays the only write.
 
 ## D138. The camera driver is siecamera; stills are JPEG at the stock's sizes (amends D135)
 

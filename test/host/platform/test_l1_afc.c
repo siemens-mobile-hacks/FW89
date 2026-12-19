@@ -486,6 +486,43 @@ static void test_track_channel(void) {
 	CHECK_INT(t.index, 2);
 }
 
+/* The start value's learning (l1_afc_track.c, gsm-l1-rf.md fact 47), worked by hand. */
+static void test_start(void) {
+	struct l1_afc_start s;
+
+	l1_afc_start_init(&s, 1000);
+	for (int i = 0; i < 40; i++)
+		CHECK_INT(l1_afc_start_search(&s, 0), 1000);
+	/* The 41st search: 1/16 toward the model, the counter back by 4; then every 5th. */
+	CHECK_INT(l1_afc_start_search(&s, 0), 1000 - 62);
+	for (int i = 0; i < 4; i++)
+		CHECK_INT(l1_afc_start_search(&s, 0), 938);
+	CHECK_INT(l1_afc_start_search(&s, 0), 938 - 58);
+	CHECK_INT(s.moves, 2);
+	/* The camp: 30 updates of one high-quality block each move it a quarter toward their mean. */
+	for (int i = 0; i < 29; i++)
+		l1_afc_start_learn(&s, L1_AFC_TRACK_IDLE, 1, 1, 2000);
+	CHECK_INT(s.f, 880);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_IDLE, 1, 1, 2000);
+	CHECK_INT(s.f, 880 + 280);
+	CHECK_INT(s.calls, 0);
+	/* Two blocks, or one of low quality, start the 30 over. */
+	for (int i = 0; i < 29; i++)
+		l1_afc_start_learn(&s, L1_AFC_TRACK_ACCESS, 1, 1, 0);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_IDLE, 2, 2, 0);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_IDLE, 1, 1, 0);
+	CHECK_INT(s.f, 1160);
+	CHECK_INT(s.n, 1);
+	/* A dedicated channel: three high-quality blocks, 1/16 toward the correction, truncated. */
+	l1_afc_start_learn(&s, L1_AFC_TRACK_DEDICATED, 4, 2, 1320);
+	CHECK_INT(s.f, 1160);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_DEDICATED, 4, 3, 1320);
+	CHECK_INT(s.f, 1170);
+	l1_afc_start_init(&s, 0);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_DEDICATED, 3, 3, -17);
+	CHECK_INT(s.f, -1);
+}
+
 /* The idle downlink timing tracking (l1_timing.c, gsm-l1.md fact 26). */
 static void test_timing(void) {
 	struct l1_timing_track t;
@@ -734,6 +771,7 @@ int main(void) {
 	test_track_arith();
 	test_track_channel();
 	test_timing();
+	test_start();
 	test_track_converge();
 #ifdef PHONE_VAR
 	test_track_phone();
