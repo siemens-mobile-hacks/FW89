@@ -919,7 +919,8 @@ D30 (a shielded or licensed setup first, the IMEI never changed).
   stock's learning writes 5439's accumulators and resets a bad 5437, FW89 writes neither. Missing
   or refused blocks, a falling curve or no temperature keep 0x4800, and `fw89 telephony report`
   says why (`telephony: l1 afc …`). No AFC tracking after the FCCH and no learning yet (amended
-  2026-12-19, D130: a refused FCCH's frequency moves the AFC for the rest of its search). No SDK
+  2026-12-19, D130: a refused FCCH's frequency moves the AFC for the rest of its search; then
+  D137: the stock's AFC loop in the search and the idle camp). No SDK
   change.
 - **Tests follow what the start says** (`test/emu/uidemo.py` `transmits()`: `telephony: transmit
   on`, or `off` / `refused (...)`; owner, 2026-12-11: "yes"). A boot that transmits gets the full
@@ -4632,6 +4633,8 @@ chip (fact 31). The stock's gain and its tracking after the camp are not FW89's 
 hardware gives the word's unit and sign, so `fw89 telephony afc OFFSET` (debug) and the search
 lines' `afc=` are the hardware test (doc/hw/gsm-l1-rf-bright6pla.md, "Hardware test"). This also
 amends D38's "no AFC tracking after the FCCH": within a search, yes; camped, still no.
+*Superseded the same day by [D137](#d137-the-afc-loop-is-the-stocks-in-the-search-and-the-idle-camp):
+the move is the stock's update and FW89 tracks while camped.*
 
 ## D131. Everything outside the core is a package in the apps area
 
@@ -5183,3 +5186,40 @@ display bridges and cannot use the direct CIF driver. See [camera hardware](hw/c
 - **Amends:** D101's map note (the crashlog region is removed, not kept for the map hashes);
   D111 and D114 (the apps area is one run; the kit's files); D124 (the install tools no longer
   write a stock region; `--stock-midi-bank` is gone).
+
+## D137. The AFC loop is the stock's, in the search and the idle camp
+
+*2026-12-19, task afc-track; owner: "get the real one from stock" and tracking while camped "yes"
+(decisions 1 and 2 of 2026-12-19). Amends D130's e71-rx amendment and D38. Not yet on hardware.*
+
+- **What the stock does** (doc/hw/gsm-l1-rf.md facts 36–44, the same code and tables in EL71v45,
+  E71v45 and S75v40): every found FCCH's word (with its SCH; refused ones too) and, camped, each
+  received block's DSP word 0x90 (clamped to ±2000) are summed; an update takes their mean x and
+  moves the correction by (x × 64 × g1 + integral) / D, D = 64 × (band MHz / 26), with the gains
+  of a schedule per state (the search's 48 → 32, no integral; the idle camp's 36 → 16 with an
+  integral). The word is therefore the carrier's error in Hz with a positive sign, by the stock's
+  scaling. Each search starts again from the start value.
+- **FW89** (siegsm `platform/gsm-l1/l1_afc_track.c`, `l1_afc.c`; fact 45) runs that loop on every
+  chip: the search's state 0x0B for each found FCCH (refused before the SCH as before, or accepted
+  with its SCH), then the idle camp's state 0x0D with an update every paging period (BS_PA_MFRMS
+  from SI3, else 2) over the serving cell's blocks. A dedicated or the packet channel holds the
+  AFC; back in the idle camp the loop starts its schedule over. The e71-rx move (the word itself,
+  ±4000 at most) is gone; `fw89 telephony afc OFFSET` stays for the hardware test.
+- **Not followed:** the stock's states for dedicated and packet channels (0x0E, 0x10, 0x11: their
+  mapping to FW89's channels is not traced), the fast step of state 0x0F, the drift predictor
+  (used only without a measurement), the start value's slow learning (FW89 evaluates the model for
+  each search) and the stock's timer word in the integral's scaling (99 for 102 in the trace).
+- **Logs, in every build** (owner: diagnostics without a command): `telephony: l1 afc track camp`
+  when a camp starts the loop, `... watch` every 5 minutes camped, `... large` after a measurement
+  of 150 Hz or more (at most one line in 10 s), and `... now` in the report: the AFCVAL, the
+  correction, how far the loop moved it, the last mean word and the schedule's state. The search
+  lines' `afc=` is the loop's AFCVAL after each found FCCH.
+- **The Bright's sub-range watch** (D130) now counts one event per update with the loop's
+  AFCVAL, as the stock's does.
+- Checked: host `test_l1_afc` (the arithmetic against values worked by hand from the stock's,
+  the schedule, the word rules, convergence from −990 and 410 Hz and under a drift; with a real
+  EL71's fullflash, its log's start 0xD924 and the step to 0xD9A1); emulator `telephony`,
+  `gsm-l1`, `gsm-sync`, `afc`, `tx-power` on the EL71, E71 and S75, where the AFC has no effect
+  (doc/emu-gaps/2026-12-06-afc-no-effect.md: open loop there, FW89's AFCVAL runs down on its block
+  words' bias of a few Hz, the stock's doesn't; gsm-l1-rf.md fact 45). Hardware: doc/hw/gsm-l1-rf-bright6pla.md and
+  gsm-l1-rf.md, "Hardware test".

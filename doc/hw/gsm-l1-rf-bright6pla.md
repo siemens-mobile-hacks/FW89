@@ -97,7 +97,7 @@ A0B14C1A.
 | 21 | **The model against facts 5–7**: register in the top nibble, R1 band 19:18, frequency 17:4, RECEIVE bit 3, steps 100/200 kHz by band code ≤ 1, R2 PGA bits 11:6 and LNA bits 5:4 (0 full, 2 reduced): all agree. It treats code 1 as the lowest gain, where the stock's four-code builder orders it between 2 and 0 (fact 7); the stock's normal path never sends code 1, so nothing here depends on it ([../emu-gaps/2026-12-18-bright-6pla-lna-code-1.md](../emu-gaps/2026-12-18-bright-6pla-lna-code-1.md)). It ignores R0 and R3–R7 (no AFC sub-range), as the HD155153NP model ignores its registers. | e71 | `qemu/hw/gsm/bright-6pla/bright-6pla.c`, `regs.h` | cross-check |
 | 22 | **FW89 (2026-12-18)** drives both chips from `hal/src/rf/`: `rf.c` (shared channel plan, HD155153NP/HD155165BP) and `rf_bright.c`. The transceiver is chosen at each radio start by fact 23. Telegrams, init (19 with the pause), transmit R3 and the end R6/R4, the end telegram (R4 0x40) and the transmit window's timing (fact 12, `l1_windows.c`, by `l1hw_rf_chip()`) follow the E71 stock; the receive, monitor and sync windows are shared; the sub-range is the 5436 start value (fact 15) and moves as fact 28 says, the AFCVAL as before. The power-off leaves PM_RF2_EN high, as the stock's does (fact 13). The emulator's −60 dBm cell reads 103 (quarter dB) in a monitor at the start-up gain (gsm-sync, 2026-12-18), the HD155153NP's 48 (gsm-l1-rf.md fact 14): the model gives the Bright 13 dB more at range 1, step 15. `hal_rf_level_ref()` takes 103, emulator-provisional as the others' are. | e71 | `hal/src/rf/rf_bright.c`; `platform/gsm/siegsm_l1hw.c` | from FW89 code; verified (emulator) |
 | 23 | **Detection (D130)**: the Bright 6PLA when the phone's calibration holds the Bright's AFC blocks, EELITE 307 (version 1, 12 bytes, +2 ≠ 0) and EEFULL 5436 (version 1, 20 bytes, fact 15's checks); otherwise the HD155153NP (the HD155165BP on the S68). The stock can't tell the chips apart at run time (fact 1) and the RF SSC is write-only, so the phone's own factory calibration is the record of what was fitted: an EL71 board with a Bright chip runs only an E71-type stock and has to carry the Bright's blocks (its type-2 AFC output stops without them, fact 15), an E71 board with an HD155153NP an EL71-type stock without them. | el71, e71 | `platform/gsm/siegsm_l1hw.c`; host test `test_rf_detect` | from FW89 code |
-| 28 | **FW89's sub-range (2026-12-18, the owner's decision to do it the stock's way)**: `platform/gsm-l1/l1_afc*.c` reads EELITE 307, EEFULL 5436 and 306's reference frequency with fact 15's checks at the first radio start with the Bright, adds (sub-range − calibrated) × step to the model's correction before the curve (fact 15), and runs fact 26's watch on the curve's AFCVAL while camped. The differences: a move is taken by the next *radio* start (R7 through `l1hw_rf_subrange_set()` and the offset together, as the stock takes them at its next phone start) and, since the owner's amendment of D130 (2026-12-18), also saved into EEFULL 5436 +0x12 the stock's way so the phone's next start takes it ([eefull-write.md](eefull-write.md) fact 10; before, EEFULL was never written and a move was lost at power-off); the watch moves once per radio start, the stock once per install; FW89 doesn't track the AFC after the FCCH (gsm-l1-rf.md fact 24), so the watch sees the start value the model gives, which on a calibrated phone lies inside 307's window (the emulator: mean 9755 in 1911–27305) and moves nothing; the watch counts one update per serving-cell block read (the stock's event rate is not known, fact 27); the temperature is the AFC's own reading (gsm-l1-rf.md fact 34). Lines: `telephony: rf bright6pla (why) subrange start=… calibrated=… range=…` (or `rf hd155153np (why)`) at every radio start, `telephony: l1 subrange start|now|moved …` and, in debug builds, `… watch` every 10 minutes while camped (`third_party/siegsm/src/l1.c`). Only hardware shows R7's effect on the carrier and whether the step's size is right. | e71 | `l1_afc.c`, `l1_afc_cal.c`; host test `test_l1_afc` (the rule on built blocks, the E71's own blocks parse); telephony emulator test (lines) | from FW89 code; verified (host, emulator) |
+| 28 | **FW89's sub-range (2026-12-18, the owner's decision to do it the stock's way)**: `platform/gsm-l1/l1_afc*.c` reads EELITE 307, EEFULL 5436 and 306's reference frequency with fact 15's checks at the first radio start with the Bright, adds (sub-range − calibrated) × step to the model's correction before the curve (fact 15), and runs fact 26's watch on the curve's AFCVAL while camped. The differences: a move is taken by the next *radio* start (R7 through `l1hw_rf_subrange_set()` and the offset together, as the stock takes them at its next phone start) and, since the owner's amendment of D130 (2026-12-18), also saved into EEFULL 5436 +0x12 the stock's way so the phone's next start takes it ([eefull-write.md](eefull-write.md) fact 10; before, EEFULL was never written and a move was lost at power-off); the watch moves once per radio start, the stock once per install; FW89 doesn't track the AFC after the FCCH (gsm-l1-rf.md fact 24), so the watch sees the start value the model gives, which on a calibrated phone lies inside 307's window (the emulator: mean 9755 in 1911–27305) and moves nothing; the watch counts one update per serving-cell block read (the stock's event rate is not known, fact 27); the temperature is the AFC's own reading (gsm-l1-rf.md fact 34). Lines: `telephony: rf bright6pla (why) subrange start=… calibrated=… range=…` (or `rf hd155153np (why)`) at every radio start, `telephony: l1 subrange start|now|moved …` and, in debug builds, `… watch` every 10 minutes while camped (`third_party/siegsm/src/l1.c`). Only hardware shows R7's effect on the carrier and whether the step's size is right. *Since 2026-12-19 (task afc-track, D137) FW89 tracks the AFC while camped (gsm-l1-rf.md fact 45), so the watch sees the loop's AFCVAL, and it counts one event per update of the loop, as the stock's does (its event is the update's bit 0x2 in A0B14C1A, the EL71's A0B2110A: gsm-l1-rf.md fact 38): one every paging period, so 510 events take 4 minutes at BS_PA_MFRMS 2 and 18 at 9.* | e71 | `l1_afc.c`, `l1_afc_cal.c`; host test `test_l1_afc` (the rule on built blocks, the E71's own blocks parse); telephony emulator test (lines) | from FW89 code; verified (host, emulator) |
 | 24 | **FW89 against the stock** (T-E71-TXP, both channels): the first init window's fourteen traced telegrams (the model doesn't print repeated R0 writes) are the stock's, R7's sub-range and R5 3–6 included, the later windows send R0 for R4 and R7 as the stock's do, and the burst's R1, R3 (+113.5 µs) and R6 (+551.4 µs) match within 0.2 µs, the ramp RAM too. | e71 | T-E71-TXP | verified (emulator) |
 
 ### The cell search against the stock (2026-12-19)
@@ -111,43 +111,55 @@ committed). EL71 addresses are /es89/EL71's; the E71's were found with `tools/re
 |---|---|---|---|---|
 | 29 | **In the emulator FW89's search is the stock's, command by command.** The first init window (R4 0x80000, R7 0x64000 = sub-range 25, R0, R6 0x18000, R5 sub-registers 0–7 and 9 with 3–6 from EELITE 27: 0x030000, 0x047828, 0x059400, 0x068C00) and the later ones' R0 for R4 and R7; the power scan's monitors at R2 0x0B40 (range 2, step 45) once the channel's AGC has moved; FC_INIT `0000 0073 0023` (MODE 0, THRSH 0x73, HYST 0x23); the FCCH window R1 0x064C2E (ARFCN 30 receive) and R2 0x05C0 (range 2, step 23) 4.66 ms after FC_INIT; the receive-only RF (no R3, no transmit R1 before the camp). The AFC: both write 0x4800 without ENAFC, then **0x2862 with ENAFC** at 1.557 s (E71v45's calibration at the emulator's temperature), the same value. Differences seen: the stock writes the AFCVAL again 27 ms after the FCCH result (LR A0BA4FE5, output 2's apply, fact 25) and, once camped, moves it (0x284E at 7.62 s, 0x284D, then back to 0x2860–0x2862), FW89 not (fact 30); after the SCH FW89's first three camp windows send R2 0x0030 (range 0, step 0) before the cell's 0x05C0, the stock none. The emulator's FCCH frequency word is 0 (T-E71-RX word 93 at 6.641 s) and its AFC has no effect ([../emu-gaps/2026-12-06-afc-no-effect.md](../emu-gaps/2026-12-06-afc-no-effect.md)), so none of this can show a frequency error. E-GSM (975–1023) and the other bands' synthesiser words are the stock tables' on both chips (fact 6; gsm-l1-rf.md fact 6). | e71 | T-E71-RX | verified (emulator) |
 | 30 | **What the stock does with the FCCH's frequency** (EL71 / E71v45). `l1_sync_fc_result_process` A0A6BD5A / A0A61FAE reads the FCCH result (words 89–93, the start less 6), keeps word 93 (the frequency) in the sync record at +0x10 (FUN_a0a6c0aa, A0A7558A), places the SCH window and runs it. `l1_sch_result_handler` A0A6BC22 / A0A61E76: **a valid SCH and \|frequency\| ≤ 0x167** → `l1_submit_sync_frequency_error` A0A6BFD4 (frequency, 1) and the TPU correction (0x1ADB + SCH position − the RF's reference 0x256, the transceiver table +0x2C [1], the same on both); **otherwise** FC_INIT again (`dsp_fc_init(1, 0x23, 0x73)`, which writes MODE 0, THRSH 0x73, HYST 0x23: the first search's) and, unless a retry starts at once (A0A6BB32), the same submit with 0. So the stock never drops a result for its frequency without giving the frequency to its AFC. The submit is `afc_accumulate_sync_sample` A0B214D8 / A0B14FE8: it queues (frequency, flags 0xE00 or 0xF00) (A0BB499C) and wakes the AFC process; `afc_process_events` A0B2110A / A0B14C1A (the E71's `afc_frame_handler`) runs the algorithm's update and writes the AFCVAL through the curve (output 2 on the E71, fact 25). Algorithm 2 (EEFULL 5437 byte 5, default 2; installer `afc_install_tracking_2` A0BB3D2C / A0BA59B4) updates with `afc_tracking_2_update` A0BB3964 / A0BA55EC: the new correction is the old one plus a proportional and an integral term of the measured frequency, the proportional gain from a table indexed by the algorithm's state (0x0D after a sync, 0x0F–0x11 camped), divided by 69 (state +0x54 = 0x45); its other path (A0BB3F42 / A0BA5BCA) adds (measurement << 11) / 69. **The scale between word 93 and the correction is not established**: the stock's measurement may be converted before these steps (`afc_take_measurements`, not read), and the emulator's word is always 0. | el71, e71 | Ghidra A0A6BD5A, A0A6BC22, A0A6C0AA, A0A7558A, A0A6BFD4, A0B214D8, A0BB499C, A0B2110A, A0BB3D2C, A0BB3964, A0BB3F42, `dsp_fc_init` A0A74E70; E71v45 by `locate.py` (138/156, 107/114, 33/38, 211/240, 264/278, 134/138, 21/23 equal halfwords) | from stock code |
-| 31 | **FW89 (2026-12-19, D130 amended):** when an FCCH is found but its frequency word is beyond ±0x167, `l1_sync.c` adds the word to the AFC's correction (`l1_afc_search_correct()`: the start value's correction, the sub-range's offset and a trial included, through the curve, with ENAFC), writes the AFCVAL and tries again; the sum stays for the rest of that search (the SCH and the camp that follow keep it) and the next search starts from the model again. At most ±4000 in all; beyond that, or without the model's AFC (0x4800), nothing moves. The gain is 1 (the bsp's validated cell search adds word 93 to its correction in the curve's unit, `gsm-l1.c` `collect_fcch_refinement_result`), the stock's own gain and its camped tracking are not followed (fact 30). Each try's line ends `afc=<hex>` when it wrote one. Not seen in the emulator (word 93 is 0, fact 29). | e71, el71, s75, s68 | `l1_sync.c`, `l1_afc.c` | from FW89 code |
+| 31 | *Superseded the same day by fact 33 (task afc-track, D137): the move is the stock's update, not the word itself, and there is no ±4000 cap.* **FW89 (2026-12-19, D130 amended):** when an FCCH is found but its frequency word is beyond ±0x167, `l1_sync.c` adds the word to the AFC's correction (`l1_afc_search_correct()`: the start value's correction, the sub-range's offset and a trial included, through the curve, with ENAFC), writes the AFCVAL and tries again; the sum stays for the rest of that search (the SCH and the camp that follow keep it) and the next search starts from the model again. At most ±4000 in all; beyond that, or without the model's AFC (0x4800), nothing moves. The gain is 1 (the bsp's validated cell search adds word 93 to its correction in the curve's unit, `gsm-l1.c` `collect_fcch_refinement_result`), the stock's own gain and its camped tracking are not followed (fact 30). Each try's line ends `afc=<hex>` when it wrote one. Not seen in the emulator (word 93 is 0, fact 29). | e71, el71, s75, s68 | `l1_sync.c`, `l1_afc.c` | from FW89 code |
 | 32 | **The hardware's evidence (2026-12-19).** The user's E71 (FW89 adb349df, no SIM): rxlev up to 49–52 in the power scans (ARFCN 4, 109, 658), then on ARFCN 4 eight tries, each an FCCH found (the layer's trace, `outcome=1` with start 0 and `q=0` because the trace didn't keep them for a refused result) with the frequency word −962…−1003, refused for > 0x167, at AFC 0xAB30 (correction 1720, 28.0 °C, sub-range 24 = calibrated). An EL71 (HD155153NP, FW89 adb349d): ARFCN 1018 eight tries at f ≈ 410, refused; ARFCN 42 found with f = 230 and camped (afc 0xD924, 37.1 °C, correction 6276), its CCCH lost later. So the refusal without an AFC move is shared by both chips; on the E71 the steady offset is larger than the window on every channel tried. | e71, el71 | the owners' logs (not committed: they hold the IMEI) | hardware |
+| 33 | **The stock's conversion on the E71 (task afc-track, 2026-12-19).** E71v45 runs the EL71's AFC loop: the same update, state entry, measurements and block feeders (`locate.py`: update A0BA55EC 454/484 halfwords, state entry A0BA535E 235/243, the event handler A0B14C1A 211/240) and the same gain sets (A0CA4A84), band table (A0C7C484) and fast-step gain (A0CA4930) (gsm-l1-rf.md facts 36–43). Output 2 takes the loop's correction as output 1 does, with the sub-range's offset (fact 25). So the E71's −990 is −990 Hz at the carrier (−1.06 ppm at ARFCN 4), and the stock's first search step moves the correction by −990 × 64 × 48 / 2176 = −1397 (the e71-rx guess: −990); the next try then reads about −200 Hz, inside ±0x167. FW89 since D137: gsm-l1-rf.md fact 45, the same on both chips. | e71 | E71v45 by `locate.py`; bytes A0CA4A84, A0C7C484, A0CA4930 | from stock code |
 
-## Hardware test (the E71's receiver)
+## Hardware test (the E71's receiver and AFC loop)
 
-For the user's E71 on a debug image with this change, no SIM needed, the phone in the same place.
-Each command is typed at the debug console as `fw89 <command>`; the lines quoted are what the
-phone prints.
+For the user's E71 on a debug image with D137 (task afc-track), no SIM needed, the phone in the
+same place. Nothing needs typing: the lines below come by themselves; the commands only repeat
+or vary the run. Each command is typed at the debug console as `fw89 <command>`.
 
-1. `fw89 telephony report`, and check:
+1. At the radio's start and in `fw89 telephony report`:
    - `telephony: l1 subrange start|now r7=<n> ... calibrated=<n>`: r7 equal to the calibrated
      value (24 on this phone) and `range=0-63`;
    - `telephony: l1 afc start=<hex> temperature=<C>C correction=<n> mode=0 ok`: `ok` means the
      start value is the model's.
-2. Wait for the search (it starts by itself; `fw89 radio off`, then `fw89 radio on`, starts it
-   again). Watch the `telephony: fbsb <arfcn> ...` lines (debug builds print the first search of a
-   sweep and a found cell, each at most once a minute):
-   - **`q=` non-zero and `f=` the same on every try (e.g. −990), each try with `afc=<hex>` and the
-     next try's `f` nearer 0**: the receiver sees the FCCH and the correction works. A try with
-     |f| ≤ 359 goes on to the SCH; `outcome=0` and `telephony: ... camped` follow if the SCH
-     decodes.
-   - **`afc=` changes but `f` moves away from 0 (−990, then about −1980)**: the word's sign is the
-     opposite of the correction's; **`f` changes by much more or much less than the step**: the
-     scale is not 1. Either way, report the lines: the step is FW89's guess (fact 31).
-   - **`f` stays where it is although `afc=` changes**: the AFC does not reach the VCXO the way the
-     curve says (for example the sub-range's R7 not taken): go on with step 3.
+2. The search (`telephony: fbsb <arfcn> ...` per try; debug builds print the first search of a
+   sweep and a found cell, each at most once a minute). On ARFCN 4 the phone read f ≈ −990
+   before. **Expected now:** the first try `f=` about −990 with `afc=<hex>` (the AFCVAL after the
+   stock's step, about 1397 lower in the correction: gsm-l1-rf.md fact 44), the second try's `f`
+   between −100 and −300 (−990 × (1 − 48/34 × 935.8/1664) ≈ −204), accepted (|f| ≤ 359): the
+   SCH, `outcome=0` and the camp follow. What the other outcomes mean:
+   - **the second `f` about −1800 (moved away from 0 by as much)**: the word's sign against the
+     AFC is the opposite of the stock's (fact 33);
+   - **the second `f` far from −200 but nearer 0 (say −700, or past 0 to +500)**: the word is not
+     Hz at the carrier (fact 33: the stock's scaling says it is); the ratio f₂ / f₁ − 1 against
+     −0.80 gives the factor;
+   - **`f` unchanged although `afc=` changes**: the AFC doesn't reach the VCXO the way the curve
+     says (for example R7 not taken): step 4;
    - **`start=0 q=0 f=0` on every try, `outcome=1`**: no FCCH found at all: the receiver doesn't
-     see the cell (gain, synthesiser) — a different fault from the one above.
-3. To measure the word's scale and sign directly: `fw89 telephony afc 1000` (prints
-   `telephony: afc trial 1000 0`), let one search run, note `f` of the first try; then
-   `fw89 telephony afc -1000`, the same; then `fw89 telephony afc 0`. The search lines' afc line
-   shows ` trial=<n>` while a trial is set. The first try's `f` against the trial gives the
-   frequency word per unit of the correction (about −1 per unit if fact 31's guess is right: f
-   −990 at trial 0 would read about −1990 at +1000 and about +10 at −1000).
-4. `fw89 telephony subrange up` (then `fw89 radio off`, `fw89 radio on`; `down` afterwards to go
-   back): the first try's `f` should move by about one sub-range step; no change at all means R7
-   has no effect.
+     see the cell — a different fault.
+3. Camped: `telephony: l1 afc track camp state=0d afc=<hex> base=<n> correction=<n> moved=<n>
+   word=<Hz> ...` once, then `... watch ...` every 5 minutes and `... large ...` after a
+   measurement of 150 Hz or more (at most one in 10 s), in every build. **Converged** when the
+   watch lines' `word=` stays within about ±20 (the mean of the blocks' frequency words, Hz),
+   `moved=` stays steady (about −1700 from the start value for the −990 seen: −990 Hz is
+   −1.06 ppm, 1760 in the correction), `gain=` reaches 6 within about 65 updates (`updates=`, one a
+   paging period: 30 s to 4 minutes) and `large=` stops growing. A `word=` that grows, `large=`
+   counting up or `moved=` running to thousands means the loop works against the carrier: report
+   the lines.
+4. Optional, the word's scale and sign directly: `fw89 telephony afc 1000` (prints
+   `telephony: afc trial 1000 0`; the start value's correction is 1000 higher from the next
+   search), `fw89 radio off`, `fw89 radio on`, note the first try's `f`; the same with −1000;
+   then `fw89 telephony afc 0`. If the word is Hz with the stock's sign, f moves by about
+   −1000 × 935.8 / 1664 ≈ −560 for +1000 (−990 → about −1550) and +560 for −1000 (→ about −430).
+5. `fw89 telephony subrange up` (then `fw89 radio off`, `fw89 radio on`; `down` afterwards to go
+   back): the first try's `f` should move by about one sub-range step (1497 in the correction,
+   about 840 Hz at ARFCN 4); no change at all means R7 has no effect. With the loop tracking, the
+   watch now sees the tracked AFCVAL: a sub-range move logged as `l1 subrange moved` after 510
+   updates means the tracked AFCVAL left EELITE 307's window.
 
 ## Open questions
 
@@ -155,9 +167,12 @@ phone prints.
    5552) and ops +0x1E/+0x20 mean.
 2. Why CODON moves 0x1A ticks earlier on the E71 (fact 12): a longer transmit path delay is a
    guess. Only a real network checks the burst position.
-3. How often the stock's AFC measurement events come (A0B14C1A's event bit 1), so how long its
-   watch takes to settle (510 events, fact 26); and the unit of the temperature A0B14ECC passes on.
+3. ~~How often the stock's AFC measurement events come~~ (one per update of the AFC loop, one a
+   paging period camped: gsm-l1-rf.md facts 38, 43; fact 28); still open: the unit of the
+   temperature A0B14ECC passes on.
 4. The output-mode source of output 2 (its install's argument +8, fact 25) is not traced; FW89
    takes EEFULL 5437 as for output 1.
-5. The unit and sign of the FCCH's frequency word against the AFC's correction, and the stock's
-   gain schedule (fact 30): only hardware gives the first (the hardware test above).
+5. ~~The unit and sign of the FCCH's frequency word, and the stock's gain schedule.~~ The stock's
+   computation is known (fact 33, gsm-l1-rf.md facts 39–42): the word is the carrier's error in Hz
+   by its scaling, added with a positive sign. Only hardware confirms that the word is Hz (the
+   hardware test above).
