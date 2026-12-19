@@ -1851,6 +1851,21 @@ littlefs:*
   `format` never formats over it; a format that would overwrite another volume's blocks is
   refused (`EXIST`), and the glue then leaves the volume mounted empty and read-only. The mount
   line says `not formatted` for a volume without a file system.
+- *2026-12-19, the owner (option 1 of the S68 `ramboot` finding), sieffs `f2a0264`:* **a full
+  `/data` can always delete.** sieffs deletes by writing the directory's record anew (256
+  bytes, so that a cut never leaves a listed file that can't be read), where the stock clears
+  the entry in place and needs no room (`sieffs/doc/stock-ffs.md` D3). On the S68 a refused
+  upload was listed by its close and then couldn't be removed (`ENOSPC`): the volume's free
+  bytes were in gaps too small for that record, the one empty block is kept for reclaims, and
+  the reclaim had nothing dead to free. Now every other write leaves, once written, a gap for
+  that record outside the kept empty block, or is refused; `unlink` and `rmdir` take that gap.
+  In the S68's `ramboot` test the push's close is now refused for that reason, and the upload
+  is not listed and frees what it wrote (as on the EL71 and S75 before).
+  Writes are refused a little earlier, only on a fragmented full volume, by less than the room
+  of the refused record and a directory record (2,688 bytes on the EL71 and S68 for a 2 KiB
+  piece, 2,368 on the S75). The format on the flash stays the stock's. A volume a driver before
+  this change filled that far stays undeletable until something else frees a gap
+  (`sieffs/doc/differences.md`, "A full volume can always delete").
 
 ## D68. /data is sieffs only; MIDP on /rom
 
