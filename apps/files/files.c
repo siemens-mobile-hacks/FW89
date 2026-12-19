@@ -317,6 +317,8 @@ static int files_command(fw89_app *app, int argc, char *argv[]) {
 		return -1;
 	}
 	*slash = 0;
+	/* In front, so that the folder is built (listed) now, as the user would see it. */
+	fw89_app_start("files", NULL);
 	files_push_folder(app, dir);
 	if (!f->front) {
 		printf("files: FAIL no folder screen\n");

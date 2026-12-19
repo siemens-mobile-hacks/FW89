@@ -1699,7 +1699,8 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
         void (*done)(fw89_screen *s, int ret, const char *why)) {
 	char why[160], name[48];
 	unsigned pct;
-	const struct fw89_app_def *def = s ? fw89_app_def(fw89_screen_app(s)) : NULL;
+	fw89_app *app = s ? fw89_screen_app(s) : NULL;
+	const struct fw89_app_def *def = app ? fw89_app_def(app) : NULL;
 	snprintf(g_keep, sizeof(g_keep), "%s", def && def->id ? def->id : "");
 	/* Not the app's timer: the job is collected even if the app ends meanwhile. */
 	fw89_timer *poll = g_run.poll ? NULL : fw89_timer_start(NULL, 100, true, run_poll, NULL);
