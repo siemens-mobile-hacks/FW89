@@ -4984,6 +4984,19 @@ byte for byte. Running it from FW89 would widen D130's exception from programs t
 stock reclaims at its next boot. FW89 is to support the clean-up later; turning it on will be its
 own amendment of this decision.
 
+**Amended 2026-12-19, task s75-eefull** (owner: "Do not refuse write on S75, study layout and
+also implement it"): **the two writes are allowed in the S75's SG layout too.** The stock S75v40
+writes EEFULL blocks as the NSG phones do, a new copy and the old one obsoleted, but with whole
+state words and the packed data in 64-byte pieces (doc/hw/eefull-write.md facts 14–18); the
+library's SG writer now gives the stock's programs exactly (sieeeprom `doc/format.md` W3: the 15
+records of a stock trace, 178 programs, byte for byte). `eefull_write()` takes the SG layout with
+the same checks as the NSG path; the EEPROM window has three ranges there (the data, the entry and
+the old state word, HAL_CFI_EEPROM_RANGES 3). On the S75 only 5439 +0x34 is ever written: it has
+no 5436. **The S66** has the same layout but writes a record's version byte first (fact 19), has
+no 5439, a different 5436, and no telephony: FW89 writes nothing there, and
+`l1hw_cal_eefull_write()` now refuses a block that isn't 5436 version 1 of 20 bytes or 5439
+version 1 of 0x5C bytes. Still never a reclaim or a repair; BCORE and EELITE never written.
+
 **IMEI cipher.** The cipher (EELITE 76 / EEFULL 5009) stays in FW89 (`tools/imei_cipher.py`,
 `platform/imei`). The tables and keys are Siemens data that FW89 bundles at build time. Its
 decryption isn't part of the EEPROM format, and moving it would not fix anything.
@@ -5311,7 +5324,8 @@ Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock
   thread. Around it: the stored block must be version 1 and 0x5C bytes, every other byte as
   layer 1 loaded it and the 16 as it last wrote them, and it is read back after; on any
   mismatch nothing (more) is written and the failure is logged. BCORE and EELITE are never
-  written. The S75's SG layout is refused by FW89's writer, so there the sums stay in RAM. The
+  written. (The S75's SG layout was refused at first, its sums kept in RAM; since D132's amendment
+of 2026-12-19 the S75 writes them too.) The
   receive-gain inputs (A8F1E764, A8F1E760) are mapped onto FW89's camp in fact 50; the stock
   discards its fit, so the write never changes the start value, on either firmware.
   - *The drift predictor* is the stock's too (fact 51): its index is the uplink's lowest power

@@ -527,8 +527,8 @@ int flashmap_eeprom_hold(bool on) {
 	return 0;
 }
 
-/* The block of a range's first byte: both ranges are each inside one block (an EEFULL record
- * never crosses its partition's 64 KiB blocks: eefull_write.h). */
+/* The block of a range's first byte: each range is inside one block (an EEFULL record never
+ * crosses its partition's 64 KiB blocks, an SG partition is one 128 KiB block: eefull_write.h). */
 static int ee_block(unsigned i, bool unlock) {
 	const struct hal_cfi_chip *c = chip_at(g_ee_addr[i]);
 
@@ -543,20 +543,23 @@ static bool in_block(const struct hal_cfi_chip *c, uint32_t addr, uint32_t len) 
 	return c && !hal_cfi_block(c, addr, &start, &size) && len <= size - (addr - start);
 }
 
-int flashmap_eeprom_open(uint32_t rec, uint32_t rec_len, uint32_t state) {
-	const struct fw89_board_region *r = region_at(rec);
+int flashmap_eeprom_open(const struct flashmap_range *rg, unsigned n) {
+	const struct fw89_board_region *r = n ? region_at(rg[0].addr) : NULL;
 
-	if (!r || strcmp(r->name, "EEFULL") || region_at(state) != r || rec_len == 0 ||
-	        rec_len > r->size - (rec - r->start) || !in_block(chip_at(rec), rec, rec_len) ||
-	        !in_block(chip_at(state), state, 2) || (rec & 1) || (state & 1))
+	if (!r || strcmp(r->name, "EEFULL") || n > HAL_CFI_EEPROM_RANGES)
 		return HAL_CFI_ERR_PARAM;
-	g_ee_addr[0] = rec;
-	g_ee_addr[1] = state;
-	hal_cfi_eeprom_window(0, rec, rec_len);
-	hal_cfi_eeprom_window(1, state, 2);
-	int err = ee_block(0, true);
-	if (!err)
-		err = ee_block(1, true);
+	for (unsigned i = 0; i < n; i++)
+		if (region_at(rg[i].addr) != r || rg[i].len == 0 ||
+		        rg[i].len > r->size - (rg[i].addr - r->start) ||
+		        !in_block(chip_at(rg[i].addr), rg[i].addr, rg[i].len) || ((rg[i].addr | rg[i].len) & 1))
+			return HAL_CFI_ERR_PARAM;
+	int err = 0;
+	for (unsigned i = 0; i < n; i++) {
+		g_ee_addr[i] = rg[i].addr;
+		hal_cfi_eeprom_window(i, rg[i].addr, rg[i].len);
+	}
+	for (unsigned i = 0; i < n && !err; i++)
+		err = ee_block(i, true);
 	if (err)
 		flashmap_eeprom_close();
 	return err;

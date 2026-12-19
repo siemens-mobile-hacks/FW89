@@ -150,15 +150,18 @@ const char *flashmap_region_name(uint32_t addr);
  * write into a kept region. flashmap_eeprom_hold(true) takes the data region's lock (the hook
  * flashmap_set_hold() gives: EEFULL shares a read-while-write partition with /data) and then the
  * operation lock, so EEFULL may be read and planned on; flashmap_eeprom_open() opens the HAL's
- * EEPROM window on the new record [rec, rec + rec_len) and the old copy's state word at state
- * only, and unlocks their blocks; flashmap_eeprom_word() and flashmap_eeprom_program() write
+ * EEPROM window on the new record's ranges and the old copy's state word only (up to
+ * HAL_CFI_EEPROM_RANGES, each even and inside one block of EEFULL), and unlocks their blocks; flashmap_eeprom_word() and flashmap_eeprom_program() write
  * inside them; flashmap_eeprom_close() locks the blocks and closes the window; then
  * flashmap_eeprom_hold(false). Thread only; HAL_CFI_ERR_* codes. Without a hold hook, or with
  * the flash frozen for a power off, HAL_CFI_ERR_REFUSED.
  */
 void flashmap_set_hold(void (*hold)(bool on));
 int flashmap_eeprom_hold(bool on);
-int flashmap_eeprom_open(uint32_t rec, uint32_t rec_len, uint32_t state);
+struct flashmap_range {
+	uint32_t addr, len;
+};
+int flashmap_eeprom_open(const struct flashmap_range *r, unsigned n);
 int flashmap_eeprom_word(uint32_t addr, uint16_t value);
 int flashmap_eeprom_program(uint32_t addr, const void *src, uint32_t len);
 int flashmap_eeprom_close(void);
