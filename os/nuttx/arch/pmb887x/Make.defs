@@ -118,7 +118,7 @@ HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c hwid.c stm.c
 # The EL71/E71 camera (third_party/siecamera, D138): the library, the HAL's port, the session.
 VPATH += $(FW89_SRC)/hal/src/camera $(FW89_SRC)/platform/camera $(FW89_SRC)/siecamera/src
 HAL_CSRCS += camera_port.c siecamera_cif.c siecamera_sensor.c siecamera_frame.c siecamera_jpeg.c \
-	siecamera_bmp.c
+	siecamera_bmp.c siecamera_dct.c siecamera_m4v.c siecamera_mp4.c
 CHIP_CSRCS += platform_camera.c
 HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c bt_uart.c
 CHIP_CSRCS += platform_bt.c

@@ -11,6 +11,7 @@ endif()
 # too (FW89_AUDIOD_HOST); fw89_audiod_dsp is the phone's output through platform/dsp.h.
 # FW89_AUDIOD_FLAGS (a list) is added to FW89's own audiod sources.
 add_subdirectory(decoder)
+add_subdirectory(encoder)
 
 add_library(fw89_audiod STATIC
 	src/cache.c

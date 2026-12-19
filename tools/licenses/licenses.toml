@@ -223,6 +223,12 @@ license = "BSD-3-Clause"
 files = ["third_party/codecs/speexdsp/LICENSE"]
 
 [[component]]
+row = "vo-aacenc (VisualOn AAC encoder)"
+name = "vo-aacenc"
+license = "Apache-2.0"
+files = ["third_party/codecs/vo-aacenc/LICENSE", "third_party/codecs/vo-aacenc/NOTICE"]
+
+[[component]]
 row = "Noto fonts: Noto Sans (with its condensed width), Noto Sans Hebrew, Noto Sans Arabic, Noto Sans JP, Noto Sans KR"
 name = "Noto fonts"
 license = "OFL-1.1"
