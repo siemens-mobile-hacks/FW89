@@ -1,5 +1,8 @@
 # bsp boot.sh: a lost SET_SPEED can't be recovered, and the phone then switches itself off
 
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the bsp preloader's SET_SPEED handling is unchanged (source).
+
 - Phone(s): s75 (any phone loaded by `boot.sh --speed` other than 115200)
 - Projects: bsp `third_party/bsp` (preloader, `host/`), @sie-js/serial 1.12.0 (`Preloader89`),
   as installed in /workspace/FW89-hw/bsp; serialport-rs 1.2.0

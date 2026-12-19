@@ -183,7 +183,7 @@ FW89 doesn't open in receive-only, G6) shows as discharge, at most 1 point a min
 console line `powerd: battery mv=<estimate> raw=<reading> offset=<mV> load=<0|1> ...` shows the
 offset in use.
 
-In the emulator, at the bsp's 3700 mV ([emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md)):
+In the emulator, at the bsp's 3700 mV ([emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/README.md#fixed-upstream)):
 EL71 3715 mV → capacity 16 → 19 %; S75 3686 mV → capacity 11 → 13 %; S68 3631 mV → capacity 3 →
 3 %, low, not empty. The tests run at `tools/emu/emu.py`'s 3800 mV (since 2026-12-18): EL71
 3802 mV → 55 %, S75 3772 mV → 37 %, S68 3831 mV → 64 %. The stock EL71 showed 15 % at its own reading of 3746 mV (fact 23), with its
@@ -673,7 +673,7 @@ Debug builds only:
 The emulator has no charger and no charger start
 ([emu-gaps/2026-12-06-pmic-d1094xx.md](emu-gaps/2026-12-06-pmic-d1094xx.md)); its battery voltage
 is set at start (`emu.py --battery`, 3800 mV by default) and can be changed with `qom-set`
-([emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md), fixed),
+([emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/README.md#fixed-upstream), fixed),
 but doesn't follow a charge or a load: the levels and the charger are faked in powerd, after the
 platform layer. Hardware tests are still required to verify
 charger events, real discharge, the charger start reason, charge regulation, band and

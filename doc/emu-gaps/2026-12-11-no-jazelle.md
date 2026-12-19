@@ -1,7 +1,9 @@
 # The ARM926EJ-S has no Jazelle: BXJ is a BX and the Jazelle registers are constants
 
 - Phone(s): el71, s75, s68
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf, QEMU submodule's target/arm
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: BXJ, JIDR/JOSCR/JMCR and CP14 unchanged (source). Filed on
+  /workspace/pmb887x-emu, commit ef7555cf, QEMU submodule's target/arm
 - Found by: Java speed task (doc/hw/stock-java.md)
 - Status: open
 

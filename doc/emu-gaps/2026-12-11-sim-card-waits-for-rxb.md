@@ -1,8 +1,9 @@
 # The virtual SIM card waits for RXB to be read: a slow reader never overruns
 
 - Phone(s): el71, s75, s68
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
-  build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: gsm-sim still waits for RXB (source). Filed on /workspace/pmb887x-emu,
+  commit ef7555cf19 (qemu 96ef1208ad), binary build-fresh/pmb887x-emu
 - Found by: the interrupt-driven SIM receive (D70, "The cap")
 - Status: open
 

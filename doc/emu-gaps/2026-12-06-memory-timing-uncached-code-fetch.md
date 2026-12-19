@@ -2,8 +2,10 @@
 
 - Phone(s): el71, s75; s66 (D114: the SGOLD apps area cached against uncached, 2026-12-18, not
   measurable for this reason)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
-  `build-fresh/pmb887x-emu`, with `PMB887X_MEMORY_TIMING=1`
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: memory-timing sources unchanged since it was filed. Filed on
+  /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary `build-fresh/pmb887x-emu`,
+  with `PMB887X_MEMORY_TIMING=1`
 - Found by: spike S9.2
 - Status: open
 

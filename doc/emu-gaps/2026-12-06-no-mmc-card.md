@@ -1,10 +1,14 @@
 # Memory card: `--sdcard` presents only SD cards, never an MMC or RS-MMC card
 
 - Phone(s): el71, s75 (the S75's slot is an RS-MMC socket)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
-  /workspace/pmb887x-emu/build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the launcher's `--sdcard-type mmc` (95bc1ffaf6, qemu 7aefed6e1c) puts QEMU's
+  eMMC model in the slot as a removable card; it is still the eMMC model (no MMC 3.x card, fixed
+  CSD), and tools/emu/emu.py has no option for it (source). Filed on /workspace/pmb887x-emu, commit
+  ef7555cf19 (qemu 96ef1208ad), binary /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task T3.4b
-- Status: open
+- Status: partly fixed upstream: an MMC card can be put in the slot (`--sdcard-type mmc`, eMMC
+  model); no MMC 3.x card
 
 ## What happens
 

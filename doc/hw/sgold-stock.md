@@ -24,7 +24,7 @@ version 0x0200 at 0x200 except C75 and ME75 (0x0202).
 | cx70 | v56 | b5febbb693423475 | 716/LR | Menu walk |
 | m65 | alternate | 4b9413960756bcd8 | 716/LR | Menu walk |
 | c75 | v24 | dff97aed2fc5de7c | 716/SSD | Menu walk |
-| cf75 | v23 | 445b2fa47a6c2a78 | 716/SSD | [Black with key and DIF traffic](../emu-gaps/2026-12-13-cf75-stock-display.md) |
+| cf75 | v23 | 445b2fa47a6c2a78 | 716/SSD | [Black with key and DIF traffic](../emu-gaps/README.md#fixed-upstream) |
 | me75 | v22 | c6fd9aaba833e241 | 716/SSD | Menu walk |
 | cx75 | v25 | 5b8c2400e73d14f9 | 732/PCF | Menu walk |
 | m75 | M75.bin | 81f0bdcb4d5c9bf3 | 732/SSD | Menu walk |

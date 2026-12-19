@@ -1,7 +1,10 @@
 # A buffered program over a programmed A half completes in the emulator, times out on an E71
 
 - Phone(s): e71, el71, s68 (any board with an M58PR or Intel M18 part: 0020:8819, 0089:887E)
-- Emulator: /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e), binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: with the program regions modelled (qemu eafe4cac29, 5fa01c999d), a buffered
+  program over an A half of a control-mode region is still accepted (`cfi_intel_region_error`).
+  Filed on /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e), binary
   /workspace/pmb887x-emu-bt/build/pmb887x-emu (`tools/emu/emu.py`'s default)
 - Found by: E71 hardware run 2, 2026-12-14 ([../hw/board-e71.md](../hw/board-e71.md) fact 5)
 - Status: open
@@ -12,8 +15,8 @@ The emulated ST M58PR512LE (0020:8819) completes at once any buffered program (0
 into a control-mode A half that already holds data. It clears more bits in the programmed bytes
 and rewrites the same values in the rest, and the status reads 0x80. The model keeps no record
 of what an A half has received (see also
-[2026-12-07-m18-program-regions.md](2026-12-07-m18-program-regions.md) and
-[2026-12-06-cfi-flash-instant-operations.md](2026-12-06-cfi-flash-instant-operations.md)).
+[2026-12-07-m18-program-regions.md](README.md#fixed-upstream) and
+[2026-12-06-cfi-flash-instant-operations.md](README.md#fixed-upstream)).
 
 ## What should happen
 

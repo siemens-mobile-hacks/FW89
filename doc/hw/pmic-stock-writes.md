@@ -29,7 +29,7 @@ for every second one, `—` for none.
   72 for stereo, 43 stays 00: the loudspeaker path is mono); the stock S68 does not open MP3. A
   fourth run started with `--accessory headset-stereo`: only the switch-on tune
   (`55=0C 43=22 53=9F`) and one system tone (`55=03 43=22 53=9E 40=1E`) reached the headset before
-  the emulator's sleep stall ([emu gap](../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md));
+  the emulator's sleep stall ([emu gap](../emu-gaps/README.md#fixed-upstream));
   no headset playback, volume steps or 43 = 01. Not traced on the S68: headset playback, calls,
   ringing, vibra and charging; those registers have only the values seen.
 - **S-RF** (2026-12-10, radio on in RAM boot): a network start on each stock phone, 60 s from

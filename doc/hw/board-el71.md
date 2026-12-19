@@ -59,7 +59,7 @@ the drawing.
 | 10 | The slider board has one hall switch, S3251 (SH248CSP). Its output drives `OPEN_CLOSE_SW1` through R3254 10R, with R3252 100K pull-up to 2.65V; supply through R3253 33R from 2.65V. | el71 | p32/sheet28 "OPEN_CLOSE_DETECTION" (slider board) | schematic |
 | 11 | `OPEN_CLOSE_SW1` reaches the SGOLD2 at DIF_HD (ball B4, GPIO 99), through slider connector X2200 pin 21 / X2201 pin 38. | el71 | p6/sheet10; p31; p14/sheet22 | schematic |
 | 12 | `OPEN_CLOSE_SW2` is on MMCI_DAT1 (ball D12, GPIO 39) and on X2201 pin 19, but the slider board's X2200 doesn't carry it. Its source (a second sensor on the slider flex, or nothing) is not drawn. No pull-up is drawn on the main board. | el71 | p6/sheet10; p14/sheet22; p31 | schematic |
-| 13 | **Discrepancy:** the bsp aliases MMCI_DAT1 = OPEN_CLOSE_SW1 and DIF_HD = OPEN_CLOSE_SW2 (`siemens-el71.toml:228-229`), the reverse of facts 11–12. Its fixed input `OPEN_CLOSE_SW2 = 1` is pin 99, which the schematic calls SW1 (the hall switch). See [../emu-gaps/2026-12-06-el71-board-names.md](../emu-gaps/2026-12-06-el71-board-names.md); fixed in bsp 8bf8f314 (FW89 from 43e8e23). | el71 | as above | schematic |
+| 13 | **Discrepancy:** the bsp aliases MMCI_DAT1 = OPEN_CLOSE_SW1 and DIF_HD = OPEN_CLOSE_SW2 (`siemens-el71.toml:228-229`), the reverse of facts 11–12. Its fixed input `OPEN_CLOSE_SW2 = 1` is pin 99, which the schematic calls SW1 (the hall switch). See [../emu-gaps/2026-12-06-el71-board-names.md](../emu-gaps/README.md#fixed-upstream); fixed in bsp 8bf8f314 (FW89 from 43e8e23). | el71 | as above | schematic |
 | 14 | Hall switch output polarity is not drawn: whether high means open or closed is still open (as in the slider emulator gap). | el71 | – | – |
 
 ### Memory card
@@ -73,7 +73,7 @@ the drawing.
 | 19 | The SGOLD2's MMC pad supply VDDP_MMC (ball A13) is on the always-on 2.9V rail (PMIC VREG1), not on MMC_VCC. | el71 | p7/sheet11 | schematic |
 | 20 | Card detect: socket pin 2 (CD/DAT3) → filter D1/D3 → R4807 360K → `MMCI_CD`, with R4806 470K to GND and C4806 18P. MMCI_CD is FCDP_RB (ball G2, GPIO 77, the bsp's `MMC_CD`). | el71 | p21/sheet48; p6/sheet10 | schematic |
 | 21 | So a card pulls MMCI_CD **high** through its own DAT3 pull-up (SD spec: 10–90 kΩ inside the card), and only while MMC_VCC is on; without a card, or with the card unpowered, R4806 holds it low. With a 50 kΩ card pull-up the pin sees about 2.9 × 470 / 880 ≈ 1.5 V. | el71 | as above | inference |
-| 22 | **Discrepancy:** the emulator's `sd-slot` drives MMC_CD low with a card and high without, on every board (`qemu/hw/sd/sd-slot.c:64`, audit [../research/emulator-audit.md](../research/emulator-audit.md) "Card detect"). See [../emu-gaps/2026-12-06-el71-card-detect-polarity.md](../emu-gaps/2026-12-06-el71-card-detect-polarity.md). | el71 | as above | schematic |
+| 22 | **Discrepancy:** the emulator's `sd-slot` drives MMC_CD low with a card and high without, on every board (`qemu/hw/sd/sd-slot.c:64`, audit [../research/emulator-audit.md](../research/emulator-audit.md) "Card detect"). See [../emu-gaps/2026-12-06-el71-card-detect-polarity.md](../emu-gaps/README.md#fixed-upstream). | el71 | as above | schematic |
 
 ### Battery, charger and analog inputs
 

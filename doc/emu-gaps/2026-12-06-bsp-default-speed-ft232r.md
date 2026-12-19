@@ -1,5 +1,8 @@
 # bsp boot.sh: the default 1,625,000 baud can't be made by an FT232R
 
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: bsp host `DEFAULT_SPEED` is still 1625000.
+
 - Phone(s): any (host side)
 - Projects: bsp `third_party/bsp` `host/src/main.ts:8` (`DEFAULT_SPEED = 1625000`)
 - Found by: task H1

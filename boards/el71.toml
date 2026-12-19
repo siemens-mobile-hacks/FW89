@@ -187,7 +187,7 @@ volume_up = "VOLUME_UP"
 volume_down = "VOLUME_DOWN"
 camera = "CAMERA"
 
-# The slider's two position switches (doc/emu-gaps/2026-12-06-el71-slider-fixed.md).
+# The slider's two position switches.
 [slider]
 gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
 

@@ -87,7 +87,7 @@ registers, on every board of each image. The emulator returned a Bluetooth addre
 the integrated service. A physical EL71 reached Ready and PAN with the CLK32
 setup below, and the owner confirmed Bluetooth working on their EL71
 (2026-12-15). On the E71 it is unverified on hardware: the emulator's
-`siemens-e71` has no BRF6150 ([emu gap](../emu-gaps/2026-12-15-e71-no-brf6150.md)).
+`siemens-e71` has no BRF6150 ([emu gap](../emu-gaps/README.md#fixed-upstream)).
 Vendor initialization, controller sleep and Bluetooth voice routing remain
 unverified.
 

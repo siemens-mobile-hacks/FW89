@@ -1,8 +1,10 @@
 # The host side of the serial port has no speed: a host and phone at different speeds still talk
 
 - Phone(s): every phone (USART0 through any chardev: the bridge's pty and sockets, tcp, unix)
-- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
-  (qemu/hw/arm/pmb887x/usart.c, `usart_uart_receive`)
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the host side still has no speed (source). Filed on /workspace/pmb887x-emu,
+  commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu (qemu/hw/arm/pmb887x/usart.c,
+  `usart_uart_receive`)
 - Found by: fw89-obex-speed
 - Status: open
 

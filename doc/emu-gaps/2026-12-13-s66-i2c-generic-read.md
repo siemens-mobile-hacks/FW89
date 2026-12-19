@@ -1,7 +1,9 @@
 # S66: the emulator accepts an I²C register read that the real PMIC bus rejects
 
 - Phone(s): s66
-- Emulator: /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e, bsp 7a6bccba5d), binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the I2C v1 model is unchanged since it was filed (source). Filed on
+  /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e, bsp 7a6bccba5d), binary
   /workspace/pmb887x-emu-bt/build/pmb887x-emu
 - Found by: S66 RAM hardware session 2026-12-13 (FW89 9915e5ad-dirty diagnostic payload)
 - Status: open

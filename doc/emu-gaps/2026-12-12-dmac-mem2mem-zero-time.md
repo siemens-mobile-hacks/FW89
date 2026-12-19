@@ -1,7 +1,9 @@
 # PL080 memory-to-memory transfers take no time and don't share the bus
 
 - Phone(s): el71, s75
-- Emulator: /workspace/pmb887x-emu, commit 6c57ccee4a, binary `build-fresh/pmb887x-emu`
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the PL080 model still finishes memory-to-memory transfers at once (source).
+  Filed on /workspace/pmb887x-emu, commit 6c57ccee4a, binary `build-fresh/pmb887x-emu`
 - Found by: spike S-display-path ([../spikes/S-display-path.md](../spikes/S-display-path.md))
 - Status: open
 

@@ -1,7 +1,9 @@
 # The CX75 stock's emulator stops at PC 1418 after its [4,10] side key is held at idle
 
 - Phone(s): cx75
-- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: no keypad or board change for it since 2f6ddc8e2e; not rerun. Filed on
+  /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
 - Found by: the SGOLD board extractors (doc/hw/sgold-board-facts.md fact 14)
 - Status: open; not established that it is an emulator gap rather than the stock's behaviour
 

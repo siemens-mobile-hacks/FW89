@@ -1,7 +1,10 @@
 # The S75's WAV capture doesn't follow the loudspeaker gain (PMIC 0x50)
 
 - Phone(s): s75, s68 (the EL71 with the same PMIC model follows it)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937), binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: test/emu/settings_test.py on the S75 with the volume check enabled: -46.5
+  dBFS at level 4 against -47.9 at level 9, so the capture still doesn't follow the gain. Filed on
+  /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task T6.3 (test/emu/settings_test.py)
 - Status: open (the cause isn't located)

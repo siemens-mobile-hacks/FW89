@@ -1,7 +1,9 @@
 # S66: EBU_CON after the cable boot is 00000068 on the phone, 00000000 in the emulator
 
 - Phone(s): s66
-- Emulator: /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e, bsp 7a6bccba5d), binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: no EBU or boot ROM change for it since it was filed (source). Filed on
+  /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e, bsp 7a6bccba5d), binary
   /workspace/pmb887x-emu-bt/build/pmb887x-emu
 - Found by: S66 RAM hardware sessions (`FW89-hw/logs/s66-music.log`, `s66-keys-before-after.log`,
   `s66-diag-1.log`)

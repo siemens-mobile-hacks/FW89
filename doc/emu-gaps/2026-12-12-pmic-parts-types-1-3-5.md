@@ -1,7 +1,9 @@
 # The emulated PMIC has no part for the stock's types 1, 3 and 5 or for an unknown identification
 
 - Phone(s): el71, s75, s68
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the D1094 model still knows revisions EC, ED, DB, BB and AA only (source).
+  Filed on /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: the PMIC "any revision" task (2026-12-12)
 - Status: open

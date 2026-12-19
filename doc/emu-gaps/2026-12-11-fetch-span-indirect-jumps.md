@@ -1,8 +1,9 @@
 # Memory timing: code after `ldr pc`, `ldm …{pc}` or `mov pc, rN` counts as fetched
 
 - Phone(s): el71, s75, s68 (any phone in `PMB887X_MEMORY_TIMING=1` mode)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf (QEMU submodule 96ef1208),
-  binary /workspace/pmb887x-emu/build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: `arm9e_is_jump` unchanged. Filed on /workspace/pmb887x-emu, commit ef7555cf
+  (QEMU submodule 96ef1208), binary /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: Java speed, round 2 (doc/java.md "Speed")
 - Status: open
 

@@ -2,8 +2,7 @@
 /*
  * Accessory detection from the connector lines' codes (doc/hw/accessory.md facts 2-4). A code
  * gives each of AC_RX, AC_CTS, AC_RTS and AC_DCD as 0, 1 or "follows AC_TX"; the lines are
- * matched with AC_TX's level as read, since the console UART owns AC_TX (idle high on a phone;
- * reads low in the emulator, doc/emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md). A reading
+ * matched with AC_TX's level as read, since the console UART owns AC_TX (idle high). A reading
  * that matches codes of different kinds is ACCESSORY_OTHER.
  */
 #include <stdbool.h>

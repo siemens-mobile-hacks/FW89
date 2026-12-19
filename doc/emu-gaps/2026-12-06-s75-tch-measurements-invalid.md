@@ -1,7 +1,9 @@
 # S75 on an unciphered traffic channel: invalid measurement reports, uplink RXQUAL 7
 
 - Phone(s): s75 (the el71 is not affected)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bts 01955ac), binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: not rerun (needs the Osmocom network); can't tell. Filed on
+  /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bts 01955ac), binary
   `build-fresh/pmb887x-emu`; Osmocom network from native packages (`tools/gsmnet/gsmnet.py`)
 - Found by: task S8.1
 - Status: open; cause not isolated

@@ -1,7 +1,10 @@
 # The S66 stock stops at its AMD autoselect with the S29WS256N, where the C75 stock runs
 
 - Phone(s): s66 (SGOLD layout A stocks); not c75, cx75
-- Emulator: /workspace/pmb887x-emu-bt, commit b843c39334, binary build/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: rerun on a copy of S66v34: still stops 0.12 s from start; the trace now goes
+  on past the autoselect (F0 back to read array) to two undefined CS6 accesses (90000AAA, 90000020)
+  before it stops. Filed on /workspace/pmb887x-emu-bt, commit b843c39334, binary build/pmb887x-emu
 - Found by: the flash-chips analysis (doc/hw/flash-chips.md fact 10)
 - Status: open; not established that it is an emulator gap rather than the stock's behaviour
 

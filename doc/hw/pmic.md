@@ -166,7 +166,7 @@ The short sound a stock phone makes when it crashes is the PMIC's **key-click ge
 (MONO_CONTROL bit 3, KEY_CLICK_EN), set by an exit hook the PASIC driver registers. No DSP, codec,
 W2182 or GPIO buzzer is involved, and the SRAM-side stop (A0548770) leaves the PMIC alone
 (watchdog.md fact 27). The emulator has no model of the generator
-([emu gap](../emu-gaps/2026-12-15-pmic-key-click-crash-tone.md)).
+([emu gap](../emu-gaps/README.md#fixed-upstream)).
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|

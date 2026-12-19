@@ -1,5 +1,8 @@
 # TRX clock skew can stop an active GSM cell
 
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: not rerun (needs the two-cell Osmocom network); can't tell.
+
 - Boards tested together were EL71 and S75, debug, siegsm e6d5dbd.
 - The emulator was pmb887x-emu/build-fresh/pmb887x-emu with checkout 9c9b5764b5.
 - The failure is intermittent. The source of the clock drift remains open.

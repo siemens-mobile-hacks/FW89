@@ -1,7 +1,9 @@
 # Flash read cost ignores the chip select's wait states and burst mode
 
 - Phone(s): s66 (every phone that reads code from NOR)
-- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e (qemu 8f5e126e3e), binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: memory-timing sources unchanged since it was filed. Filed on
+  /workspace/pmb887x-emu, commit 2f6ddc8e2e (qemu 8f5e126e3e), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu (rechecked 2026-12-17: the same 89 ns for both
   images; its EBU changes, SDRAM self-refresh status and BUSCON.WRITE enforcement, don't touch the
   cost table). Found on /workspace/pmb887x-emu-bt b843c39334 (qemu 650b85d36e) and

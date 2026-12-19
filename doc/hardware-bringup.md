@@ -335,7 +335,7 @@ Checks H1's fix (D47; [hw/timers.md](hw/timers.md) facts 9–11). Use kit step `
 1. `fw89 key-log`, then press every key once, END for 1.5 s and one key for about a second.
    Lines: `key-log: <ms> <type> <key> <role>` and `key-log: <ms> repeat <key> <role> <n>`
    (`services/init/src/key_log.c:51-56`). The EL71 prints the bsp's names: `MUSIC` for the DIRECT
-   LINE key, `PTT` for the play/pause side key ([emu-gaps/2026-12-06-el71-board-names.md](emu-gaps/2026-12-06-el71-board-names.md)).
+   LINE key, `PTT` for the play/pause side key ([emu-gaps/2026-12-06-el71-board-names.md](emu-gaps/README.md#fixed-upstream)).
    Check each role against the printed key labels (D20, D27).
 2. EL71 slider, with the log on: open it, then close it. Each move prints
    `key-log: <ms> slider <xx>` (`key_log.c:48`), the raw levels of pins 99 and 39. The emulator
@@ -771,35 +771,35 @@ emulator.
 
 | Gap | Phones | What to watch on the phone | Step |
 |---|---|---|---|
-| [AC_TX reads low under the USART](emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md) | el71, s75 | `fw89 audio lines` with the cable, the headset and the charger: which accessory codes the real lines give | D12, O1 |
+| [AC_TX reads low under the USART, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71, s75 | `fw89 audio lines` with the cable, the headset and the charger: which accessory codes the real lines give | D12, O1 |
 | [AFC has no effect](emu-gaps/2026-12-06-afc-no-effect.md) | el71, s75 | telephony only (after v1) | – |
 | [AMR calls drop](emu-gaps/2026-12-06-amr-call-radio-link-timeout.md) | el71, s75 | telephony only | – |
-| [Battery ADC fixed](emu-gaps/2026-12-06-battery-adc-fixed.md) | el71, s75 | `power-info` mV against a multimeter, falling with use; low alerts on a long discharge | D5 |
+| [Battery ADC fixed, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71, s75 | `power-info` mV against a multimeter, falling with use; low alerts on a long discharge | D5 |
 | [bsp default 1,625,000 baud on an FT232R](emu-gaps/2026-12-06-bsp-default-speed-ft232r.md) | any | always pass `--speed` with an FT232R | kit |
 | [Lost SET_SPEED not recovered](emu-gaps/2026-12-06-bsp-set-speed-unrecoverable.md) | any | `Timeout, preloader is not responding.` after `CPU detected`: the phone switches itself off; the host pause or 115200 | all loads |
-| [Built-in cell: large LLC frames](emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md) | el71 | telephony only | – |
-| [NOR operations instant](emu-gaps/2026-12-06-cfi-flash-instant-operations.md) | el71, s75 | flash builds only: real program and erase times, `/data` latency, `fw89 rww` | O4 |
-| [EBU write protect ignored](emu-gaps/2026-12-06-ebu-flash-write-protect-ignored.md) | el71, s75 | RAM boot: nothing to see (one of four layers); flash builds: a missing `wp_off` shows as failing `/data` writes | O4 |
+| [Built-in cell: large LLC frames, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71 | telephony only | – |
+| [NOR operations instant, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71, s75 | flash builds only: real program and erase times, `/data` latency, `fw89 rww` | O4 |
+| [EBU write protect ignored, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71, s75 | RAM boot: nothing to see (one of four layers); flash builds: a missing `wp_off` shows as failing `/data` writes | O4 |
 | [SDRAM timing not modelled](emu-gaps/2026-12-06-ebu-sdram-timing-not-modelled.md) | el71, s75 | RAM boot uses the preloader's SDRAM settings (`SDRAM OK` on both phones); FW89's own SDRAM set-up runs first in a flash build | C, O4 |
 | [EGPRS uplink silent](emu-gaps/2026-12-06-egprs-uplink-tbf-silent.md) | el71 | telephony only | – |
-| [EL71 board names](emu-gaps/2026-12-06-el71-board-names.md) | el71 | key-log prints `MUSIC` for DIRECT LINE and `PTT` for play/pause; the slider pins' names are swapped | D4 |
-| [EL71 card detect polarity](emu-gaps/2026-12-06-el71-card-detect-polarity.md) | el71 | `(cd high)` with a card in, `(cd low)` without | D6 |
-| [EL71 slider fixed](emu-gaps/2026-12-06-el71-slider-fixed.md) | el71 | `key-log: … slider <xx>` on open and close; which value is open | D4 |
+| [EL71 board names, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71 | key-log prints `MUSIC` for DIRECT LINE and `PTT` for play/pause; the slider pins' names are swapped | D4 |
+| [EL71 card detect polarity, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71 | `(cd high)` with a card in, `(cd low)` without | D6 |
+| [EL71 slider fixed, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71 | `key-log: … slider <xx>` on open and close; which value is open | D4 |
 | [GPTU tick rate](emu-gaps/2026-12-06-gptu-tick-rate.md) | el71, s75 | the two `tick:` lines; `now` and `rtc` advancing equally | D2 |
 | [Uncached code fetch](emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md) | el71, s75 | flash builds: UI and decoding speed against RAM boot | O4 |
 | [Uncached NOR copies](emu-gaps/2026-12-06-memory-timing-uncached-nor-copies.md) | el71, s75 | flash builds: `/data` read speed (RAM boot keeps `/data` in RAM) | O4 |
 | [Microphone silent](emu-gaps/2026-12-06-microphone-input-silent.md) | el71, s75 | not used in v1 | – |
 | [No MMC card](emu-gaps/2026-12-06-no-mmc-card.md) | el71, s75 | S75's RS-MMC: read done; an MMC 3.x card without EXT_CSD, card busy time in CMD1, hot plug | D6 |
 | [PMIC model incomplete](emu-gaps/2026-12-06-pmic-d1094xx.md) | el71, s75 | switch-off and its turn-off reason, the watchdog switch-off, backlight levels, charger events, start by charger | D3, D9, D10, O1 |
-| [RTC reseeded at reset](emu-gaps/2026-12-06-rtc-reseeded-at-reset.md) | el71, s75 | the RTC keeps counting across sessions with the battery in | D11 |
-| [S68 card slot](emu-gaps/2026-12-06-s68-sd-slot.md) | s68 | later target | – |
+| [RTC reseeded at reset, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71, s75 | the RTC keeps counting across sessions with the battery in | D11 |
+| [S68 card slot, fixed upstream](emu-gaps/README.md#fixed-upstream) | s68 | later target | – |
 | [S75 stock MP3 halts](emu-gaps/2026-12-06-s75-mp3-playback-halts.md) | s75 | stock comparison only: the stock S75 plays MP3 on the phone; a listening reference once FW89's S75 sound works | D8 |
 | [S75 panel strap](emu-gaps/2026-12-06-s75-panel-strap.md) | s75 | the `display: panel strap <abc>` value with the W2182 powered | W2 |
 | [S75 TCH measurements](emu-gaps/2026-12-06-s75-tch-measurements-invalid.md) | s75 | telephony only | – |
 | [S75 W2182 missing](emu-gaps/2026-12-06-s75-w2182-missing.md) | s75 | the W2182 steps; the flash LED stays dark | W1, W2 |
 | [SD reads without access time](emu-gaps/2026-12-06-sd-card-no-read-access-time.md) | el71, s75 | `fw89 card raw` and `card sum` KiB/s on the real card; the time mediad takes to index it | D6 |
 | [SD programs instantly](emu-gaps/2026-12-06-sd-card-programs-instantly.md) | el71, s75 | card writes only | O2 |
-| [Sleep stall without the data cable](emu-gaps/2026-12-06-sleep-stall-without-data-cable.md) | el71, s75 | FW89's idle is WFI only (`os/nuttx/arch/pmb887x/pmb887x_idle.c:7-8`), no SCCU sleep; check that FW89 keeps running with the cable unplugged (the clock advances in the UI) | D12 |
+| [Sleep stall without the data cable, fixed upstream](emu-gaps/README.md#fixed-upstream) | el71, s75 | FW89's idle is WFI only (`os/nuttx/arch/pmb887x/pmb887x_idle.c:7-8`), no SCCU sleep; check that FW89 keeps running with the cable unplugged (the clock advances in the UI) | D12 |
 | [SSD1286 id not readable](emu-gaps/2026-12-06-ssd1286-no-id-read.md) | s75 | nothing in v1 (FW89 uses the strap, as the stock) | W2 |
 | [TPU TX decoders](emu-gaps/2026-12-06-tpu-tx-decoders.md) | el71, s75 | telephony only | – |
 | [USART rate not enforced](emu-gaps/2026-12-06-usart-rate-not-enforced.md) | el71, s75 | a garbled console means a rate mismatch; the rates per cable under [The kit](#the-kit) | all loads |

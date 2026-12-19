@@ -1,7 +1,9 @@
 # The emulated EL71 has the ST flash, the owner's EL71 the Intel one
 
 - Phone(s): el71
-- Emulator: pmb887x-emu as built by sieflasher's tests (tests/.emu) and /workspace/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the bsp still has no EL71 board with the Intel 0089:887E. Filed on
+  pmb887x-emu as built by sieflasher's tests (tests/.emu) and /workspace/pmb887x-emu
 - Found by: the owner's sieflasher install of FW89 (2026-12-14), which printed flash `0x887e`
 - Status: open
 

@@ -1,9 +1,13 @@
 # SCU reset bypasses the PMIC window and resets every emulated block
 
 - Phone(s): el71, s75, s68
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19, binary build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the PMIC's watchdog is modelled now (qemu 4d69f11d20), but an SCU_RST_CON
+  restart still resets the whole machine and the PMIC with it (`d1094xx_reset` deletes the watchdog
+  timer), so the window can't trip across a restart (source). Filed on /workspace/pmb887x-emu,
+  commit ef7555cf19, binary build-fresh/pmb887x-emu
 - Found by: the EL71 restart task (2026-12-11)
-- Status: open
+- Status: partly fixed upstream: the watchdog exists, but the restart resets it
 
 ## What happens
 

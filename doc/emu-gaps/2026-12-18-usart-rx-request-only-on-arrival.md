@@ -2,7 +2,9 @@
 
 - Phone(s): cx70 (SGOLD stocks, PMB8875); the S65 and S66 stocks share the platform but abort
   first ([2026-12-18-s65-s66-stock-data-abort.md](2026-12-18-s65-s66-stock-data-abort.md))
-- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the USART's RX request is still raised only on arrival (source). Filed on
+  /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
   (qemu/hw/arm/pmb887x/usart.c)
 - Found by: fw89-obex-speed (sieobex speed negotiation against stock firmware)
 - Status: open; hardware behaviour inferred from the stock's handler, not measured

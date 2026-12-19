@@ -1,7 +1,9 @@
 # The SGOLD keypad scans keys while the RTC's 32 kHz clock is off
 
 - Phone(s): s66 (seen on hardware); probably every PMB8875 and PMB8876 board
-- Emulator: /workspace/pmb887x-emu/build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the keypad scan still runs without the 32 kHz clock (source; qemu f929caf29a
+  added only its wake-up output). Filed on /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: the owner's S66 lost every key in RAM boots after battery pulls ([../hw/rtc.md](../hw/rtc.md) facts 14-15)
 - Status: open
 

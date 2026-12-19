@@ -14,7 +14,7 @@ EBU sequence (but for its burst timing), PMIC and direct DIF panel path. What se
   (MIPI-like: CASET, PASET, RAMWR, MADCTL, COLMOD) and the stock firmware's own set-up tables
   (facts 5–11).
 - **No memory card slot.** Since bsp 5f31191 the S68 has no `SD_SLOT`
-  ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/2026-12-06-s68-sd-slot.md), fixed); FW89's
+  ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/README.md#fixed-upstream), fixed); FW89's
   board overlay has no `[card]` and never probes a card (facts 19, 60).
 - **Its software is the S75's generation on ELKA hardware:** the DSP startup stream is byte for
   byte the S75's (fact 18) and its FFS drive table has the S75's id counts, while the FFS volumes
@@ -118,7 +118,7 @@ Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 19 | Before bsp 5f31191 the emulator gave the S68 a card slot (`sd-slot` with detect on MMC_CD) because the bsp's ELKA include defined one ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/2026-12-06-s68-sd-slot.md), fixed); since then the board has none. FW89's S68 overlay has no `[card]`: `FW89_BOARD_HAS_CARD` 0, no `CONFIG_FW89_HAVE_CARD`, `sd_init()` returns `-ENODEV`, no `/dev/mmcsd0`, and storaged reports `no card`. | s68 | `boards/s68.toml`; `tools/boardgen/overlay.py` | verified (emulator) |
+| 19 | Before bsp 5f31191 the emulator gave the S68 a card slot (`sd-slot` with detect on MMC_CD) because the bsp's ELKA include defined one ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/README.md#fixed-upstream), fixed); since then the board has none. FW89's S68 overlay has no `[card]`: `FW89_BOARD_HAS_CARD` 0, no `CONFIG_FW89_HAVE_CARD`, `sd_init()` returns `-ENODEV`, no `/dev/mmcsd0`, and storaged reports `no card`. | s68 | `boards/s68.toml`; `tools/boardgen/overlay.py` | verified (emulator) |
 
 ### Keypad, END and side keys (schematic)
 
@@ -194,7 +194,7 @@ Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md
 | 57 | Bluetooth: TI BRF6150 (D5100, sheet51 "BLUETOOTH Solution 2"): HCI_RX ← `BT_TX` (SGOLD2 IRDA_TX A2, GPIO 110), HCI_TX → `BT_RX` (USART1_RXD F17), HCI_RTS → BT_CTS (USART1_CTS F15), HCI_CTS ← BT_RTS (USART1_RTS E19); AUD_* = BT_PCM_* on I2S1_CLK0/RX/TX/WA0; NSHUT_DOWN = BT_RESET (PMIC OUTPORT); SLOW_CLK_IN = CLK32 (DSPIN0); IO0 clock request → BT_VCXOEN; supply VDD_BT (PMIC VRF3). The BRF6150's IO pins are unconnected: `BT_WAKEUP_GSM` (KP_IN6) reaches no BT pin; "KP_IN6" appears on the BT sheet only as loose text. | s68 | p20/sheet51; p6/sheet10; p5/sheet4 | schematic |
 | 58 | No camera (all CIF_* balls, CLKOUT2 and CIF_PD unconnected), no IrDA (IRDA_RX B2 only on SW_TP1046, no IrDA sheet), no USIF use (A7, B7, D9 unconnected). | s68 | p6/sheet10; p4 | schematic |
 | 59 | Unconnected or test-pad-only SGOLD2 pins the ELKA include names: USART1_TXD (G18) unconnected; DSPIN1 (G5) only SW_TP1098; I2S1_CLK1 (G16) only SW_TP1094; T_OUT9 (C14) unconnected; T_OUT11 (C13) only SW_TP1085; T_OUT12 (D17) only SW_TP1084; CLKOUT0 (H1) unconnected; FCDP_RB (G2) only SW_TP1045. | s68 | p6/sheet10 | schematic |
-| 60 | No memory card: MMCI_CMD/DAT0–3/CLK (E12, C12, D12, B12, A12, C11) unconnected, no MMC sheet, no card LDO; CLKOUT0 (the EL71's MMC_VCC_EN) and FCDP_RB (MMC_CD) as in fact 59. This confirms [s68-sd-slot](../emu-gaps/2026-12-06-s68-sd-slot.md). | s68 | p6/sheet10; p4 | schematic |
+| 60 | No memory card: MMCI_CMD/DAT0–3/CLK (E12, C12, D12, B12, A12, C11) unconnected, no MMC sheet, no card LDO; CLKOUT0 (the EL71's MMC_VCC_EN) and FCDP_RB (MMC_CD) as in fact 59. This confirms [s68-sd-slot](../emu-gaps/README.md#fixed-upstream). | s68 | p6/sheet10; p4 | schematic |
 | 61 | RF: transceiver HD155165BP-LF (D4003, sheet71 "BRIGHT 6E"; bsp `hd155165bp` agrees), front-end module HWXQ521 (D4002; LAM variant HWXQ522), PA module PF08143B (N4001). `RF_TXONPA` (T_OUT4, B14, GPIO 47) → R4007 1K5 → the PA's VTXB (TX enable), TP4000; `RF_RAMP1` (PAOUT1) → VRAMP; `RF_BAND_SW` (T_OUT8) → VBAND; `RF_FE_CTR_GSM`/`_DCS` (T_OUT2/3) → the FEM's switch inputs; `RF_ANT_DET` (T_OUT5, C18) is the switched coax socket's detect (R4090 22K / R4091 220K from VDD_RF1, sheet72). RF_STR0/RF_DATA/RF_CLK = RF_STR/RF_DAT/RF_CLK. | s68 | p21/sheet71; p22/sheet72; p6/sheet10; ToO p5 | schematic |
 | 62 | SIM: X1605 ("SIM CARD READER R65"), CC_IO/CC_CLK/CC_RST (L18, J16, M19) through IP4044CX8 Z1601, VDD_SIM from the PMIC. | s68 | p12/sheet16; p6/sheet10 | schematic |
 
@@ -266,7 +266,7 @@ SGOLD2 pins the schematic names that the bsp doesn't, against p6/sheet10 unless 
 Other board data:
 - **Keys:** every position in the ELKA include exists on the keypad board (fact 22). The S68 file
   had MUSIC [1,6] and PLAY_PAUSE [2,6], which have **no switch** (fact 23); bsp ed6d39f removed
-  them ([../emu-gaps/2026-12-10-s68-keypad-unfitted-keys.md](../emu-gaps/2026-12-10-s68-keypad-unfitted-keys.md), fixed).
+  them ([../emu-gaps/2026-12-10-s68-keypad-unfitted-keys.md](../emu-gaps/README.md#fixed-upstream), fixed).
   The side keys [1..4,10] agree in position (facts 25–26) and in stock code (fact 71).
 - **END:** `PMIC ON_OFF_OUT = KP_IN0` and `END_KEY → PMIC:ON_OFF` agree (fact 24).
 - **ADC:** `M_1` 330k/220k agrees (fact 36); M_0 (TVCXO), M_7 (AKKU_TYP) and M_9 (BREF 15K) agree

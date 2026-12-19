@@ -1,7 +1,9 @@
 # TPU decoder codes 19-22 and RF triggers above 47 do nothing
 
 - Phone(s): el71, s75
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19, binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the TPU model still has no decoder codes 19-22 or RF triggers 48/49
+  (source). Filed on /workspace/pmb887x-emu, commit ef7555cf19, binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task S8.2
 - Status: open

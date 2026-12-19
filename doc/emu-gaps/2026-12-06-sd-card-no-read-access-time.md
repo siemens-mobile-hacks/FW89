@@ -1,8 +1,9 @@
 # SD card: reads have no access time
 
 - Phone(s): el71, s75
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
-  `build-fresh/pmb887x-emu`
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: `hw/sd/sd.c` unchanged: reads still answer after MCI_NAC_CYCLES 2. Filed on
+  /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary `build-fresh/pmb887x-emu`
 - Found by: spike S9.1
 - Status: open
 
