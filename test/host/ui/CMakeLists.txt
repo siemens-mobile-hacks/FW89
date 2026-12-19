@@ -383,3 +383,14 @@ target_compile_options(test_t9 PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} ${UI_SANIT
 target_link_options(test_t9 PRIVATE ${UI_SANITIZE})
 target_link_libraries(test_t9 PRIVATE fw89_text fw89_safefile)
 add_test(NAME ui.test_t9 COMMAND test_t9)
+
+add_executable(test_t9_packages test_t9_packages.c "${FW89_ROOT}/ui/textinput/t9.c")
+add_dependencies(test_t9_packages ui_host_assets_el71)
+set_target_properties(test_t9_packages PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_t9_packages PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include"
+	"${FW89_ROOT}/ui/textinput" "${FW89_ROOT}/platform/include" "${CMAKE_CURRENT_BINARY_DIR}/gen-el71")
+target_compile_definitions(test_t9_packages PRIVATE FW89_T9_PACKAGES T9_DIR="t9-packages-test")
+target_compile_options(test_t9_packages PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} ${UI_SANITIZE})
+target_link_options(test_t9_packages PRIVATE ${UI_SANITIZE})
+target_link_libraries(test_t9_packages PRIVATE fw89_text fw89_safefile Threads::Threads)
+add_test(NAME ui.test_t9_packages COMMAND test_t9_packages)

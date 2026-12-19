@@ -47,7 +47,7 @@ int fw89_store_start(void);
  * closes it; after the write it opens it again. changed runs with the store held, on the thread
  * that writes: it must not call the store. pin stays valid. 0, or -ENOSPC past FW89_STORE_PINS.
  */
-#define FW89_STORE_PINS 2
+#define FW89_STORE_PINS 3 /* cjkfont, t9en, t9ru */
 struct fw89_store_pin {
 	const char *library;
 	const char *const *names;

@@ -19,7 +19,7 @@ struct prediction {
 	struct t9_choices matches;
 	char digits[T9_LENGTH + 1], previous[T9_BYTES];
 	unsigned start, suggested, candidate;
-	bool typed, spelling, space_down, next;
+	bool typed, spelling, space_down, next, available;
 };
 
 struct ui_editor {
@@ -53,14 +53,29 @@ static bool enabled(int id) {
 	return fw89_sys_get(id, &value) == 0 && value;
 }
 
+/* Store callbacks can run off the UI thread. Only the editor changes its
+ * own state, and it keeps the visible word if a dictionary disappears. */
+static bool sync_dictionary(struct ui_editor *e) {
+	if (!HAS_T9 || !e->t9)
+		return false;
+	bool present = t9_available(e->m.lang == MT_RU);
+	if (e->t9->available == present)
+		return false;
+	mt_commit(&e->m);
+	*e->t9 = (struct prediction){.available = present};
+	return true;
+}
+
 static const char *mode(struct ui_editor *e) {
-	return e->t9 && !e->t9->spelling && e->m.mode != MT_DIGITS ? "T9" : mt_mode_label(&e->m);
+	return e->t9 && e->t9->available && !e->t9->spelling && e->m.mode != MT_DIGITS
+	               ? "T9"
+	               : mt_mode_label(&e->m);
 }
 
 static void strip(struct ui_editor *e) {
 	struct prediction *t = e->t9;
 	struct mt *m = &e->m;
-	if (!t || m->mode == MT_DIGITS || m->pend >= 0) {
+	if (!t || !t->available || m->mode == MT_DIGITS || m->pend >= 0) {
 		ui_mtstrip_update(e->below, m);
 		return;
 	}
@@ -190,7 +205,7 @@ const struct mt *ui_editor_mt(fw89_screen *s) {
 
 void ui_editor_tick(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
-	if (e && !ui_test.hold && mt_tick(&e->m, ui_ms()))
+	if (e && (sync_dictionary(e) || (!ui_test.hold && mt_tick(&e->m, ui_ms()))))
 		redraw(s);
 }
 
@@ -346,7 +361,8 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 	int d = fw89_key_digit(k);
 	bool press = k->type == FW89_KEY_PRESS, nav = press || k->type == FW89_KEY_REPEAT;
 
-	if (HAS_T9 && e->t9 && m->mode != MT_DIGITS && prediction_key(e, k, d)) {
+	sync_dictionary(e);
+	if (HAS_T9 && e->t9 && e->t9->available && m->mode != MT_DIGITS && prediction_key(e, k, d)) {
 		redraw(s);
 		return true;
 	}
@@ -382,6 +398,7 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		} else if (k->type == FW89_KEY_LONG) {
 			e->star_down = 0;
 			mt_next_lang(m);
+			sync_dictionary(e);
 			redraw(s);
 		} else if (k->type == FW89_KEY_RELEASE && e->star_down) {
 			e->star_down = 0;
@@ -426,6 +443,7 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 
 static void editor_build(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
+	sync_dictionary(e);
 	fw89_title(s, e->title);
 	fw89_title_pill(s, mode(e));
 	bool cancel = e->opened_empty && e->m.len == 0;

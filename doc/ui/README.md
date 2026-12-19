@@ -321,6 +321,11 @@ state follow as mediad's and audiod's events arrive.
 input, turn on T9 prediction before opening the editor. Learning and next-word suggestions
 have separate switches, both on by default.
 
+Flash builds include the English (`t9en.pkg89`) and Russian (`t9ru.pkg89`) dictionaries
+by default. You can remove either package independently. The editor uses multi-tap
+for that language until you reinstall its package. Your personal words and pairs
+survive removal.
+
 - Press 2–9 once per letter. The strip shows the candidate number and alternatives. An
   ellipsis marks a prefix and stays out of the text. Press `#` to cycle, or to change case
   when there are no candidates. Clear backs up one digit and searches again.

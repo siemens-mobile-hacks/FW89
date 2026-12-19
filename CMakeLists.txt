@@ -196,9 +196,10 @@ endif()
 if("j2me" IN_LIST FW89_PACKAGED)
 	set(FW89_JAVA_PACKAGE ON)
 endif()
-# The CJK fallback fonts' glyphs in the cjkfont package (D131; ui/CMakeLists.txt).
+# CJK glyphs (cjkfont, D131) and predictive dictionaries (t9en and t9ru, D139).
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_CJK_PACKAGE ON)
+	set(FW89_T9_PACKAGES ON)
 endif()
 # Ogg Vorbis and AMR-WB in the "codecs" library package (D131; services/audiod/decoder).
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)

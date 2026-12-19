@@ -10,6 +10,8 @@ struct t9_choices {
 	unsigned count, exact;
 };
 
+void t9_start(void);
+bool t9_available(bool ru);
 bool t9_normalize(const char *text, char out[T9_BYTES]);
 void t9_lookup(const char *digits, bool russian, struct t9_choices *out);
 void t9_next(const char *prev, struct t9_choices *out);
