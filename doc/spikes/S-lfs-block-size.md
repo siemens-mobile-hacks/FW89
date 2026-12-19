@@ -23,7 +23,7 @@ user files.
   that writes metadata: 1,390 in the scenario below, the first ones at first boot. The stock
   firmware breaks none (6,054 programs from boot). The fix is one setting: `prog_size` 1024,
   which the host model replays with 0 refusals. The emulator doesn't model program regions
-  ([../emu-gaps/2026-12-07-m18-program-regions.md](../emu-gaps/2026-12-07-m18-program-regions.md)),
+  ([../emu-gaps/2026-12-07-m18-program-regions.md](../emu-gaps/README.md#fixed-upstream)),
   and so far hardware has run FW89 only from RAM, so nobody has hit this.
 - **The screenshot's claim is right.** Every file over 1022 bytes takes at least one erase
   block (EL71 256 KiB, S75 128 KiB) and every directory two. With 1–10 KiB files the EL71's
@@ -116,7 +116,7 @@ erase block (`block_size_factor` can only enlarge it).
 - `smartfs-trial.patch`: the SmartFS trial ([SmartFS](#smartfs)).
 
 Emulated programs and erases finish at once
-([../emu-gaps/2026-12-06-cfi-flash-instant-operations.md](../emu-gaps/2026-12-06-cfi-flash-instant-operations.md)),
+([../emu-gaps/2026-12-06-cfi-flash-instant-operations.md](../emu-gaps/README.md#fixed-upstream)),
 so the trace gives counts, not times. Hardware times below are the chips' typical CFI times
 ([../hw/nor-flash.md](../hw/nor-flash.md) fact 4): a block erase 1024 ms typical, at most four
 times that.
@@ -219,7 +219,7 @@ written once per erase: the host model replays 0 refusals in every scenario. The
 each commit takes at least 1 KiB, hence the larger `metadata_max` in the recommendation.
 
 The emulator doesn't model regions, so it can't show any of this
-([../emu-gaps/2026-12-07-m18-program-regions.md](../emu-gaps/2026-12-07-m18-program-regions.md)).
+([../emu-gaps/2026-12-07-m18-program-regions.md](../emu-gaps/README.md#fixed-upstream)).
 
 ## The chat's claims
 

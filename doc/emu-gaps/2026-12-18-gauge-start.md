@@ -1,9 +1,14 @@
 # No PMIC watchdog switch-off, no supply state across it, one battery voltage for every load
 
 - Phone(s): el71 (any SGOLD2 phone)
-- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the PMIC's watchdog switch-off is modelled (qemu 4d69f11d20: the emulator
+  exits, see test/emu/power_test.py), but nothing starts the phone again with the reasons, no supply
+  state survives it, and the battery has one voltage for every load (source). Filed on
+  /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
 - Found by: fw89-gauge, the owner's EL71 start after a watchdog switch-off (D126)
-- Status: open; the test works around it
+- Status: partly fixed upstream: the watchdog switch-off exists; restart with supply state and a
+  loaded battery still missing; the test works around it
 
 ## What happens
 The owner's EL71 read 3600 mV unloaded and 3440 mV with the screen at the start after the PMIC's

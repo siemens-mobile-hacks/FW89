@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: MIT
 """powerd in the emulator (doc/tasks/T4.3-powerd.md, doc/powerd.md), for one board.
 
-The emulator has no charger and a fixed battery voltage (doc/emu-gaps/2026-12-06-pmic-d1094xx.md,
-doc/emu-gaps/2026-12-06-battery-adc-fixed.md), so the battery levels and the charger are faked through powerd's debug
-requests ("fw89 powerd fake-mv / fake-charger"); the gauge itself is tested on simulated
-discharges by test/host/powerd. Each instance's battery is tools/emu/emu.py's BATTERY_MV, above
-every board's low alert. Three instances run in sequence:
+The emulator's charger delivers no current and its battery doesn't respond to it
+(doc/emu-gaps/2026-12-14-charging-supervision.md), so the battery levels and the charger are
+faked through powerd's debug requests ("fw89 powerd fake-mv / fake-charger"); the gauge itself
+is tested on simulated discharges by test/host/powerd. Each instance's battery is
+tools/emu/emu.py's BATTERY_MV, above every board's low alert. Three instances run in sequence:
 
   normal: FW89 on the user's fullflash, with the PMIC trace.
     1. The start: "powerd: start mode=normal reason=key", the gauge's percentage for the emulated

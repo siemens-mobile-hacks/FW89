@@ -1,7 +1,9 @@
 # The USART's baud rate never has to match the host's
 
 - Phone(s): el71, s75
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the USART model still ignores the rate (source). Filed on
+  /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task H1 (first hardware run)
 - Status: open

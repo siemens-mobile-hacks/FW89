@@ -201,7 +201,7 @@ with `PMB887X_EMU=/workspace/pmb887x-emu-next/build/pmb887x-emu` (pmb887x-emu 6c
 0x1400–0x183F is byte-identical to Ghidra /es89/EL71's; the S75's and S68's routines were read
 from their dumps. Counted with a script over the trace (SCCU writes per sleep, TDMINI, TDMOUT,
 UCSLP/UCWUP times). **This emulator doesn't freeze the GSM timer during the sleep**
-([../emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md](../emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md)):
+([../emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md](../emu-gaps/README.md#fixed-upstream)):
 every sleep ends after about two frames, so the sequence and the values below are verified, the
 sleep lengths only as asked, and no residency is known.
 

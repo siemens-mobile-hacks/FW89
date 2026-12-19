@@ -22,12 +22,12 @@ EL71, a second instance (skipped with --quick):
   - underruns: a 3-minute MP3 on the loudspeaker while a key script walks the UI; the count, and
     the counters that tell the cause, are reported. Require MP3 synthesis on the DSP with no
     command errors. GSM can claim its workspace and cause temporary ARM fallback.
-S75 (D11): the WAV pipeline only, on the loudspeaker (no headset is detectable there in the
-emulator, doc/emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md) with noise inside the stock
-graph's passband (800-1800 Hz) and the graph's fade-in skipped. That graph is not flat even
-there, so the plain correlation is printed and the check is on the correlation through a 64-tap
-response fitted on the first half of the capture and tested on the second (equalised()). The
-loudspeaker is mono (the PMIC's MONO output), so capture and reference are compared as mixes.
+S75 (D11): the WAV pipeline only, on the loudspeaker (the headset is checked on the EL71) with
+noise inside the stock graph's passband (800-1800 Hz) and the graph's fade-in skipped. That
+graph is not flat even there, so the plain correlation is printed and the check is on the
+correlation through a 64-tap response fitted on the first half of the capture and tested on the
+second (equalised()). The loudspeaker is mono (the PMIC's MONO output), so capture and
+reference are compared as mixes.
 
   test/emu/audiod_test.py --board el71|s75 [--name N] [--no-build] [--quick]
 """

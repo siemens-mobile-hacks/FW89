@@ -1,7 +1,10 @@
 # S75: stock MP3 playback halts the firmware
 
 - Phone(s): s75
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19, binary `build-fresh/pmb887x-emu`
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: not rerun; the flash timing changed since (qemu fb1127b5eb, 14f21eeb55), so
+  can't tell without a run. Filed on /workspace/pmb887x-emu, commit ef7555cf19, binary
+  `build-fresh/pmb887x-emu`
 - Found by: task S0.2
 - Status: open (cause unknown, suspected missing model)
 

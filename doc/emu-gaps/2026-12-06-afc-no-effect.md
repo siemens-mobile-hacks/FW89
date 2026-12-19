@@ -1,7 +1,9 @@
 # The AFC output has no effect on the radio
 
 - Phone(s): el71, s75
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19, binary
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: AFC still doesn't pull the reference (gsm-air and the RF models unchanged).
+  Filed on /workspace/pmb887x-emu, commit ef7555cf19, binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task S8.2
 - Status: open

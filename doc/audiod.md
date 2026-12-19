@@ -398,6 +398,6 @@ interpolation phases.
   the capture.
 - QEMU's WAV capture leaves out the time the DSP is stopped: tracks follow each other with only
   the stop and start dip between them.
-- [emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md](emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md):
+- [emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md](emu-gaps/README.md#fixed-upstream):
   the accessory lines that follow AC_TX read 0. The EL71's stereo headset is still recognised;
   the S75's is not (its code reads like a charger's).

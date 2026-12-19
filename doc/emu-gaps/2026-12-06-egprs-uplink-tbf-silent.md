@@ -1,9 +1,11 @@
 # EGPRS cell: the phone acknowledges its uplink assignment but never sends
 
 - Phone(s): el71 (the s75 announces the same EDGE capability; not run)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bts 01955ac), binary
-  `build-fresh/pmb887x-emu`; Osmocom network from native packages (`tools/gsmnet/gsmnet.py`,
-  OsmoPCU 1.5.3, OsmoBTS 1.12.0 osmo-bts-trx)
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: not rerun (needs the Osmocom EDGE cell); can't tell. qemu 1ca9080373 changed
+  only the built-in cell's TBF assignment. Filed on /workspace/pmb887x-emu, commit ef7555cf19 (qemu
+  96ef1208ad, bts 01955ac), binary `build-fresh/pmb887x-emu`; Osmocom network from native packages
+  (`tools/gsmnet/gsmnet.py`, OsmoPCU 1.5.3, OsmoBTS 1.12.0 osmo-bts-trx)
 - Found by: task S8.1
 - Status: open; cause not isolated
 

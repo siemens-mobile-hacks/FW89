@@ -1,10 +1,16 @@
 # The microphone always delivers digital silence
 
 - Phone(s): el71, s75 (the DSP analog front end is shared)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
-  `build-fresh/pmb887x-emu`
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the AFE's microphone is fed from QEMU's audio input (qemu 1cc064da65, in
+  5b23372175). The stock EL71's sound recorder, with `-audio driver=wav,...,in-path=FILE` and a 1
+  kHz tone appended to FILE while it ran, recorded the tone: its playback carried 1 kHz at -34 dBFS
+  (the wav backend captures only samples appended after it opens the file; a finished file gives
+  silence). Only the boards that include `siemens-sg2-elka.toml` (EL71, E71, S68) and the VS7 have a
+  MICROPHONE; the S75 still has none. Filed on /workspace/pmb887x-emu, commit ef7555cf19 (qemu
+  96ef1208ad), binary `build-fresh/pmb887x-emu`
 - Found by: task S8.1
-- Status: open
+- Status: partly fixed upstream: EL71, E71 and S68 have a microphone; the S75 doesn't
 
 ## What happens
 

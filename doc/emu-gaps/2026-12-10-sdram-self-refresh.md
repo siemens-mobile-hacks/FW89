@@ -1,10 +1,13 @@
 # SDRAM self-refresh isn't modelled: SELFRENST/SELFREXST always read 1, SDRAM stays accessible
 
 - Phone(s): el71, s75, s68
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
-  build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the status bits now follow SELFREN/SELFREX (qemu 4faee25a35, in e909a22d64);
+  SDRAM is still accessible during self-refresh (source). Filed on /workspace/pmb887x-emu, commit
+  ef7555cf19 (qemu 96ef1208ad), binary build-fresh/pmb887x-emu
 - Found by: the CPU clock governor (D70)
-- Status: open
+- Status: partly fixed upstream: the status bits are modelled; SDRAM stays accessible in
+  self-refresh
 
 ## What happens
 

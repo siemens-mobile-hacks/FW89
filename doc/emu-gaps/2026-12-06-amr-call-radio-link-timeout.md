@@ -1,9 +1,11 @@
 # AMR calls drop: radio link timeout right after assignment
 
 - Phone(s): el71, s75
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bts 01955ac), binary
-  `build-fresh/pmb887x-emu`; Osmocom network from native packages (`tools/gsmnet/gsmnet.py`,
-  OsmoBTS 1.12.0 osmo-bts-trx, OsmoBSC 1.15.0)
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: not rerun (needs the Osmocom network); no qemu change to the TCH or AMR path
+  since it was filed, so can't tell. Filed on /workspace/pmb887x-emu, commit ef7555cf19 (qemu
+  96ef1208ad, bts 01955ac), binary `build-fresh/pmb887x-emu`; Osmocom network from native packages
+  (`tools/gsmnet/gsmnet.py`, OsmoBTS 1.12.0 osmo-bts-trx, OsmoBSC 1.15.0)
 - Found by: task S8.1
 - Status: open; cause not isolated
 

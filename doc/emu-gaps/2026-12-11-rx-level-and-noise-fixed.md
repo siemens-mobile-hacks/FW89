@@ -1,8 +1,9 @@
 # The cell is always at −60 dBm and the noise scales with the receive gain
 
 - Phone(s): el71, s75 (the S68's HD155165BP model shares the air model)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19, binary
-  /workspace/pmb887x-emu/build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: gsm-air's level and noise unchanged (source). Filed on
+  /workspace/pmb887x-emu, commit ef7555cf19, binary /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: the S75 no-cell investigation (doc/hw/gsm-l1-rf.md facts 20-22)
 - Status: open
 

@@ -1,8 +1,9 @@
 # Directory card: a deleted file stays in the host directory until the next write
 
 - Phone(s): el71, s75 (any `--sdcard DIR`)
-- Emulator: /workspace/pmb887x-emu, binary `build-fresh/pmb887x-emu`; a directory card is QEMU's
-  vvfat, `fat:rw:16:DIR` (`src/main.cpp:589`)
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: `block/vvfat.c` unchanged. Filed on /workspace/pmb887x-emu, binary
+  `build-fresh/pmb887x-emu`; a directory card is QEMU's vvfat, `fat:rw:16:DIR` (`src/main.cpp:589`)
 - Found by: the RAM-boot card-write change (D38 amended 2026-12-10, `test/emu/ramboot_test.py`)
 - Status: open
 

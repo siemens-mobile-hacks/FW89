@@ -1,7 +1,9 @@
 # C65 and SL65 frames show skewed and striped, though the DIF carries correct 130x130 frames
 
 - Phone(s): c65, c72 (LH15KAH2 model), sl65 (L2F50250 model); FW89 on c65 shows the same
-- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu (its bsp)
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: no change to the SGOLD display path since 2f6ddc8e2e; not rerun. Filed on
+  /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu (its bsp)
 - Found by: SGOLD small panels (fw89-sgold-boards), 2026-12-17
 - Status: open, cause unconfirmed
 

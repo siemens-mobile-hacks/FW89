@@ -16,7 +16,7 @@ region that gets any programmed bit in a 'B' half is in object mode: it can't be
 again until its block is erased, and a buffered program into it must start on the region's
 first byte. A region programmed in 'A' halves only is in control mode and takes further
 programs there, but no 'B' half data (ST datasheet M58PR256LE/512LE/001LE, sections 4.7, 4.9,
-5.1, 5.2). The emulator doesn't enforce this (doc/emu-gaps/2026-12-07-m18-program-regions.md),
+5.1, 5.2). The emulator didn't enforce this when this spike ran (doc/emu-gaps/README.md, "Fixed upstream"),
 so this script replays the rules on the trace and counts the programs a real chip would refuse
 (SR4 with SR8 or SR9).
 """

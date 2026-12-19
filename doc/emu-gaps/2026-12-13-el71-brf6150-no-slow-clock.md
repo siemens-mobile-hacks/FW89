@@ -1,8 +1,10 @@
 # The BRF6150 answers HCI without its 32 kHz slow clock
 
 - Phone(s): el71
-- Emulator: /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e, bsp 7a6bccba5d),
-  binary /workspace/pmb887x-emu-bt/build/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the BRF6150's inputs are still NSHUT_DOWN and CTS_HCI only: no slow clock
+  (bsp, source). Filed on /workspace/pmb887x-emu-bt, commit b843c39334 (qemu 650b85d36e, bsp
+  7a6bccba5d), binary /workspace/pmb887x-emu-bt/build/pmb887x-emu
 - Found by: EL71 hardware check, FW89 9915e5ad (HARDWARE-9915e5ad.md §2)
 - Status: open
 

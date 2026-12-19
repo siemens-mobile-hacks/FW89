@@ -1,7 +1,9 @@
 # The SDRAM accepts any SDRMCON geometry and timing and never folds an address
 
 - Phone(s): s66 (seen there); every phone, as the model is shared
-- Emulator: /workspace/pmb887x-emu, commit 9c9b5764b5, binary build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the EBU's SDRAM mapping unchanged (source). Filed on /workspace/pmb887x-emu,
+  commit 9c9b5764b5, binary build-fresh/pmb887x-emu
 - Found by: the S66 flash boot crashing on hardware (2026-12-17), doc/hw/sgold-startup.md fact 5
 - Status: open
 

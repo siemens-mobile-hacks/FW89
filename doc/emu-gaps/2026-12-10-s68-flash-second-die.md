@@ -1,7 +1,9 @@
 # The S68's flash is one 64 MiB chip on CS0; the phone has two 32 MiB dies, the second on CS2
 
 - Phone(s): s68 (and the EBU model in general)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937)
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: `siemens-s68` still has one 64 MiB FLASH0 (bsp). Filed on
+  /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937)
 - Found by: the owner's first S68 RAM boot (main 0d08520), [../hw/board-s68.md](../hw/board-s68.md)
   facts 78–81
 - Status: open; the two dies confirmed on the owner's S68 on 2026-12-10 ([../hw/board-s68.md](../hw/board-s68.md) fact 82), their IDs pending (fact 83)

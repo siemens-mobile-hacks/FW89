@@ -23,10 +23,10 @@ phones on 2026-12-06.
 | MP3 from the card | plays, capture not silent | not tried (D11) | – |
 | WAV from the card | 1 kHz tone, 7.94 s of 8 s | 1 kHz tone, 6.74 s of 8 s | noted below (D11) |
 | PMIC watchdog, power-off, charger, lights, interrupts | not modelled | not modelled | [pmic-d1094xx](../emu-gaps/2026-12-06-pmic-d1094xx.md) |
-| Battery ADC | fixed, one bar | fixed, one bar | [battery-adc-fixed](../emu-gaps/2026-12-06-battery-adc-fixed.md) |
+| Battery ADC | fixed, one bar | fixed, one bar | [battery-adc-fixed](../emu-gaps/README.md#fixed-upstream) |
 | Headset detection | detected (boot and hot plug) | detected (boot) | – |
-| Running without the data cable | hangs after about 15 s | hangs | [sleep-stall](../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md) |
-| Slider | fixed input | – | [el71-slider-fixed](../emu-gaps/2026-12-06-el71-slider-fixed.md) |
+| Running without the data cable | hangs after about 15 s | hangs | [sleep-stall](../emu-gaps/README.md#fixed-upstream) |
+| Slider | fixed input | – | [el71-slider-fixed](../emu-gaps/README.md#fixed-upstream) |
 | END held at startup | 5 s, no other scenario | 5 s, no other scenario | in the PMIC gap |
 | Card detect | modelled, hot plug works; stock firmware ignores it | same | – |
 | RTC base time | host UTC at start, `-rtc base=` works | same | – |
@@ -133,7 +133,7 @@ Not modelled beyond registers, audio routing and the ON/OFF key; details and rep
 ### Battery ADC
 
 Fixed from the board file for the whole run; both phones show one battery bar. See
-[../emu-gaps/2026-12-06-battery-adc-fixed.md](../emu-gaps/2026-12-06-battery-adc-fixed.md).
+[../emu-gaps/2026-12-06-battery-adc-fixed.md](../emu-gaps/README.md#fixed-upstream).
 
 ### Headset detection
 
@@ -146,14 +146,14 @@ within 5 s. The stock firmware detects the accessory through the connector's GPI
 
 About 15–20 s after start, or right after the hot plug, the stock firmware then hangs. This
 happens with every accessory except `data-cable`, including `none`, so it is not a headset
-problem: [../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md](../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md).
+problem: [../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md](../emu-gaps/README.md#fixed-upstream).
 Headset audio could therefore not be captured with the stock firmware.
 
 ### EL71 slider
 
 A fixed board input (`OPEN_CLOSE_SW2 = 1`); the stock firmware reads SW2 high and SW1 low.
 Nothing can change it at run time:
-[../emu-gaps/2026-12-06-el71-slider-fixed.md](../emu-gaps/2026-12-06-el71-slider-fixed.md).
+[../emu-gaps/2026-12-06-el71-slider-fixed.md](../emu-gaps/README.md#fixed-upstream).
 
 ### END held at startup
 

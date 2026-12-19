@@ -63,7 +63,7 @@ Sources:
 - **Headsets take the console.** Headset accessories reuse the USART0 lines, so the serial
   console is unusable in headset tests. Use `data-cable` (the default) otherwise.
 - **The stock firmware hangs without the data cable** about 15 s after start, in its sleep routine
-  ([../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md](../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md)).
+  ([../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md](../emu-gaps/README.md#fixed-upstream)).
   Stock-firmware checks therefore keep the default `data-cable`.
 - **The MCI quirk is on both phones.** The ELKA and x75 includes both set the
   `sync_on_datactrl` quirk for the MCI controller. The validated `bsp/unit/mmci/sdcard.c` shows

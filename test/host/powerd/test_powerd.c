@@ -726,7 +726,7 @@ static void test_alerts(void) {
 	CHECK_INT(policy_tick(&p, now + 60000) & POLICY_ACT_SHUTDOWN, 0);
 }
 
-/* The S68's emulated battery (doc/emu-gaps/2026-12-06-battery-adc-fixed.md: 3700 mV through the
+/* The S68's emulated battery (the emulator's BATTERY peripheral: 3700 mV through the
    phone's calibration reads 3631 mV) is low, not empty: the stock S68 shows 2 % there and runs
    on. The owner's S68 with a new battery read 3895 mV at rest, 76 %. */
 static void test_s68_readings(void) {

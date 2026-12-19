@@ -1,7 +1,10 @@
 # GPTU0's T2A reload period on hardware is a quarter of what the model gives
 
 - Phone(s): el71 (hardware); el71, s75 (emulator)
-- Emulator: /workspace/pmb887x-emu, commit ef7555cf19, binary /workspace/pmb887x-emu/build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the GPTU model's clock and 32-bit reload are unchanged (bsp d321156 asserts
+  the 32-bit reload); the hardware ratio is still unexplained. Filed on /workspace/pmb887x-emu,
+  commit ef7555cf19, binary /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task H1 (the owner's EL71 run 4, [../hw/el71-hardware-run-1.md](../hw/el71-hardware-run-1.md))
 - Status: open
 

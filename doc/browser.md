@@ -199,7 +199,7 @@ which reads the PCO the SM's activate-accept carries and hands the servers to
 `os/nuttx/siegsm/net.c` through SieGSM's `siegsm_net_dns_server()`; the built-in cell's resolver is
 10.0.2.3, `fw89 net status` lists it as `net: dns ADDRESS`). The same file caps SNDCP's uplink
 N201-U at 240 bytes for the built-in cell, which drops longer uplink LLC frames
-([emu-gaps](emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md)).
+([emu-gaps](emu-gaps/README.md#fixed-upstream)).
 
 The modem app's TUN (`os/nuttx/siegsm/osmo_tun.c`, D57) replaces the stubs that
 `osmo_port.c` had: `osmo_tundev` is `/dev/net/tun` (`TUNSETIFF`, non-blocking, registered in
@@ -349,7 +349,7 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
     there for ever, granted by the cell, never sending a block and with no T3180: GPRS after a
     call failing (about 1 in 4 on the S75), and the request that never went in 4 of 8 fetches
     (the cell's uplink assignment addressed to a TFI the phone hadn't been given,
-    [emu-gaps/2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md](emu-gaps/2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md)).
+    [emu-gaps/2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md](emu-gaps/README.md#fixed-upstream)).
     TS 44.060 7.1.3.3: a new packet access;
   - **a final PACKET UPLINK ACK/NACK without a poll ends the uplink TBF**
     (`patches/rlcmac-final-ack-no-poll.patch`, TS 44.060 9.3.2.4.2): the cell sends it with S/P 0
@@ -359,7 +359,7 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 
   The timeline after them (2026-12-11, el71 debug image, the commands above with the host's
   time for each serial line, three on the stock emulator and three with the cell's fix of
-  [emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md](emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md)
+  [emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md](emu-gaps/README.md#fixed-upstream)
   built locally, the same within 0.3 s; seconds from the SYN's channel request, which is about
   0.5 s before slirp's connect): the SYN-ACK heard at 1.6–1.8 (was 8.6–9.1); the ClientHello
   ready at 1.7–1.9, its channel request at 3.3–3.6 (the phone keeps the downlink TBF for T3192,

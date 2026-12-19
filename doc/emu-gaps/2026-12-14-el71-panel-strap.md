@@ -1,8 +1,9 @@
 # EL71: the panel module's strap on DIF_CS1 reads low in every step
 
 - Phone(s): el71 (e71 likewise, not run)
-- Emulator: /workspace/pmb887x-emu-bt, commit b843c39334, binary
-  /workspace/pmb887x-emu-bt/build/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: the panel strap is still not modelled (source). Filed on
+  /workspace/pmb887x-emu-bt, commit b843c39334, binary /workspace/pmb887x-emu-bt/build/pmb887x-emu
 - Found by: task EL71 panel detection (research review item 6)
 - Status: open
 

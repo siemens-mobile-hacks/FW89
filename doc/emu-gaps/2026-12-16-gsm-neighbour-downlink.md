@@ -1,5 +1,8 @@
 # The paired network delivers one downlink per phone
 
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: not rerun (needs the two-cell Osmocom network); can't tell.
+
 ## Reproduction
 
 Use the two-cell network with one EL71 and one S75 debug build. From

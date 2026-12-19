@@ -192,8 +192,8 @@ void hal_cfi_last_status(uint8_t *phase, uint16_t *sr, uint32_t *us);
 HAL_CFI_FN void hal_cfi_set_min_busy(uint32_t us);
 /*
  * Keeps every erase busy for at least us microseconds (0, the default: the chip's own time). With
- * hal_cfi_set_min_busy for programs, it gives an emulated chip, whose operations finish at once
- * (doc/emu-gaps/2026-12-06-cfi-flash-instant-operations.md), the real chip's times; the waits
+ * hal_cfi_set_min_busy for programs, it gives a chip whose operations finish at once (emulators
+ * before pmb887x-emu 88ed528a8f, doc/emu-gaps/README.md) the real chip's times; the waits
  * behave as on hardware (an erase sleeps, a program polls).
  */
 HAL_CFI_FN void hal_cfi_set_min_erase(uint32_t us);

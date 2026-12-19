@@ -59,7 +59,6 @@ END = r'(# result: [A-Z]+ \(\d+ failed\)\n|PANIC [^\n]*\n)'
 # test/hal/suites/cfi.c skipping every write test on a data block that isn't blank is seen.
 DIF_NO_READ = ('s75', 's68')  # the emulator's SSD1286 and L2F50333T have no read
 ALLOWED_SKIPS = {
-    'cfi: erase suspends': ('el71', 's75', 's68'),  # the emulator's erase ends before it
     'mmci: SD card': ('el71', 's75', 's68'),  # no card in the slot (not with --sdcard)
     'dif: panel device code': DIF_NO_READ,
     'dif: GRAM read-back': DIF_NO_READ,

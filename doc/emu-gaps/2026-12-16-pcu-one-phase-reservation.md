@@ -1,5 +1,8 @@
 # One-phase GPRS reservations outlive a class update
 
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: not rerun (needs the two-cell Osmocom network); can't tell.
+
 EL71 and S75 debug images with SieGSM 016bc8b, two local cells,
 OsmoPCU 1.5.3. Start with the test network stopped and both donor
 paths configured. Run the following alone.

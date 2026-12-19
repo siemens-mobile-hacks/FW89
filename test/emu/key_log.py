@@ -16,8 +16,8 @@ off. Checks:
   - each key's press comes before its release, timestamps never go back, the long press is
     INPUT_LONG_MS after its press and repeats come INPUT_REPEAT_DELAY_MS after it, then every
     INPUT_REPEAT_INTERVAL_MS, within --tolerance-ms.
-On the EL71 the slider can't be moved in the emulator (doc/emu-gaps/2026-12-06-el71-slider-fixed.md):
-the golden holds only the levels the slider switches read at start.
+On the EL71 the test doesn't move the slider: the golden holds only the levels the slider switches
+read at start.
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
   test/emu/key_log.py --board el71 [--update] [--no-build]

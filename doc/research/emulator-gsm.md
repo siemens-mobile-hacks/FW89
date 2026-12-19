@@ -23,7 +23,7 @@ What pmb887x-emu's GSM model does, checked with the **stock** firmware of both p
 | Setup | none | Osmocom packages, `gsmnet.py`, a patched osmo-sgsn for GPRS; see §1.2 for the limits here |
 | Registration, operator, signal | works on both phones: "CC 001 NC 01", CSQ 24–26 | works on both phones; HLR shows both attached (§3) |
 | GPRS attach, PDP context | works on both phones (scripted, §2.2) | attach works with the patched SGSN, fails with the packaged one; PDP context accepted with the GGSN in the VM (2026-12-14, §3), rejected without a GGSN |
-| IP data through the host | handshake and small packets only; packets over ~240 bytes are lost ([gap](../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md)) | through the GGSN's `apn0` and the host's NAT (§1.2); not tried with data yet |
+| IP data through the host | handshake and small packets only; packets over ~240 bytes are lost ([gap](../emu-gaps/README.md#fixed-upstream)) | through the GGSN's `apn0` and the host's NAT (§1.2); not tried with data yet |
 | Calls | rejected by design (CM Service Reject, phone shows `NO DIALTONE`) | EL71 ↔ S75 calls work with FR and EFR, also A5/1-ciphered; AMR drops ([gap](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)); no speech because the microphone is silent ([gap](../emu-gaps/2026-12-06-microphone-input-silent.md)) |
 | SMS | not supported by design | EL71 → S75 delivered (PDU mode) |
 | USSD, MMS | not supported by design | not tried (USSD); MMS needs the GGSN |
@@ -272,7 +272,7 @@ which only the Docker network redirects, so the script first switches the browse
 to its GPRS access point without a proxy. The browser then opens a TCP connection to
 10.0.2.2:18089 (handshake complete), but its 1500-byte request is lost inside the cell, and the
 browser shows "Connecting…" until it gives up. Cause and reproducer:
-[../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md](../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md)
+[../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md](../emu-gaps/README.md#fixed-upstream)
 (XID echo accepts N201-U 1520; uplink LLC frames over 251 bytes are dropped).
 
 Scripting notes for the stock EL71: menus remember their last entry (use digit shortcuts: `3` is
@@ -389,7 +389,7 @@ means the BTS side is real osmo-bts-trx: the emulator only supplies bursts throu
 | GPRS coding schemes | CS-1 only | osmo-pcu chooses CS-1–4 | `gsm-bts-gprs.c:95,1574,1601` |
 | Multislot | ignored: one timeslot (TS7) | osmo-pcu allocates per multislot class over TS2–7 | `gsm-bts-gprs.c:1061-1065,1103-1107` |
 | RLC/MAC | one uplink and one downlink TBF, acknowledged mode, window 64, dynamic allocation, RRBP N+13, one- and two-phase access | osmo-pcu | `gsm-bts-gprs.c:15-49,1214-1281,1474-1556` |
-| LLC | UI only, N201-U 500, XID echoed; uplink frames over 251 bytes dropped | osmo-sgsn; the stock phones attach only with the bts project's C/R patch (§3) | [gap](../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md) |
+| LLC | UI only, N201-U 500, XID echoed; uplink frames over 251 bytes dropped | osmo-sgsn; the stock phones attach only with the bts project's C/R patch (§3) | [gap](../emu-gaps/README.md#fixed-upstream) |
 | SNDCP | unacknowledged, segmentation both ways; no V.42bis/RFC 1144 compression | osmo-sgsn | `gsm-bts-gprs.c:635-699` |
 | GMM, SM | Attach and RAU accepted (no P-TMSI, periodic RAU off); one PDP context, IPv4 10.0.2.15, DNS 10.0.2.3, APN not checked | real; GGSN 172.16.32.0/24 (needs tun) | `gsm-bts-gprs.c:479-633` |
 | EDGE (EGPRS) | no (SI13 has no EGPRS extension; no MCS) | doesn't work: on an EDGE cell the phone acks its EGPRS uplink TBF and never sends ([gap](../emu-gaps/2026-12-06-egprs-uplink-tbf-silent.md)); the TRX link takes only 148-bit (GMSK) downlink bursts | `gsm-bts-gprs.c:512-538`, `gsm-osmotrx.c:184-202`; §5 |

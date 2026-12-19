@@ -37,8 +37,8 @@ enum fw89_storage_phase {
  * stays until the next begins erasing. */
 void fw89_storage_progress(unsigned *done, unsigned *total, enum fw89_storage_phase *phase);
 
-/* Debug console only (fw89 erase-delay): sleep ms after each block erased, so the emulator's
- * instant erase (doc/emu-gaps/2026-12-06-cfi-flash-instant-operations.md) can be watched. */
+/* Debug console only (fw89 erase-delay): sleep ms after each block erased, so a format's
+ * progress can be watched. */
 void fw89_storage_test_delay(unsigned ms);
 
 /* D125: a drive (/data, /cache or /config) whose last format a cut of power stopped mounts empty

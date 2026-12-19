@@ -1,7 +1,9 @@
 # The S65 and S66 stocks stop with a data abort about 10 s after start
 
 - Phone(s): s65 (S65v58), s66 (S66v34); not cx70 (CX70v56 runs on)
-- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: not rerun; no SGOLD change for it since 2f6ddc8e2e. Filed on
+  /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
 - Found by: fw89-obex-speed (stock facts for hw/usart-speed.md)
 - Status: open; not established whether a missing model or the stocks' reaction to the board
   model is the cause

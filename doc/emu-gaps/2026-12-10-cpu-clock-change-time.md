@@ -97,7 +97,7 @@ Found on 2026-12-11 (`DRLCMAC` at info level): the access after the call is answ
 single block allocation; the phone sends its PACKET RESOURCE REQUEST, and the cell, which has
 just started a downlink TBF whose PACKET DOWNLINK ASSIGNMENT the phone hasn't got yet (or never
 gets), addresses the PACKET UPLINK ASSIGNMENT to that TBF's TFI
-([2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md](2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md)).
+([2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md](README.md#fixed-upstream)).
 The phone drops it (`Rx Pkt UL ASS: MS not found`); the cell's uplink TBF is granted unused until
 N3101. On the phone, T3168 expires and libosmo-gprs goes back to sending the PACKET RESOURCE
 REQUEST in the single block, which has passed: the TBF waits in that state, which has no timer,

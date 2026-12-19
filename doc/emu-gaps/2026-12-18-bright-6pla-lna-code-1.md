@@ -1,8 +1,10 @@
 # The Bright 6PLA model gives front-end code 1 the lowest gain; the stock orders it between 2 and 0
 
 - Phone(s): e71
-- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e (and pmb887x-emu-bt b843c39334, the same
-  function), `qemu/hw/gsm/bright-6pla/bright-6pla.c`
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: `bright_6pla_lna_gain_db` unchanged. Filed on /workspace/pmb887x-emu, commit
+  2f6ddc8e2e (and pmb887x-emu-bt b843c39334, the same function),
+  `qemu/hw/gsm/bright-6pla/bright-6pla.c`
 - Found by: task fw89-e71-rf (the Bright 6PLA driver), 2026-12-18
 - Status: open
 

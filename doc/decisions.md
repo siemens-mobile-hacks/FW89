@@ -453,7 +453,7 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 `/card` on the EL71 and the S75 in version 1.
 
 *How (coordinator), so this holds without working around the EL71 card-detect gap
-(`doc/emu-gaps/2026-12-06-el71-card-detect-polarity.md`, D13):*
+(`2026-12-06-el71-card-detect-polarity.md`, since [fixed upstream](emu-gaps/README.md#fixed-upstream), D13):*
 - Card presence is decided by **probing the card** (power it, then CMD0/CMD8/ACMD41) at boot and
   whenever `MMC_CD` changes in **either** direction; the stock firmware never reads the detect
   pin either. A card that answers is mounted; one that doesn't is unmounted.
@@ -918,7 +918,7 @@ default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit
   stock firmware. Without the entry, the table or acceptable thresholds the state stays 0 and
   `fw89 telephony report` says why. No SDK change: `fw89 power-info` and the report print it.
   In the emulator the stock's own reading is a stale code (243.0 K, state 0,
-  [emu-gaps/2026-12-11-stock-temperature-stale.md](emu-gaps/2026-12-11-stock-temperature-stale.md)), so
+  [emu-gaps/2026-12-11-stock-temperature-stale.md](emu-gaps/README.md#fixed-upstream)), so
   `tx_power_test.py` compares the ramps with the input set to what the stock reads and checks FW89
   alone at about 22 °C (state 1) and 63 °C (state 2).
 - **The AFC start value from the VCXO temperature (2026-12-11).** Asked to "compute the AFC start
@@ -1081,7 +1081,8 @@ three stock FFS volumes as the installed S66 image does, mounted at `/data`, `/c
 - `test/emu/sgold_storage.py --ram` writes, restarts, reads back and removes a file on each
   volume. It requires the bytes outside the FFS ranges to be unchanged.
 Physical program and erase timing, protection and power loss on this chip remain untested
-(emulator gaps `2026-12-06-cfi-flash-instant-operations.md`, `2026-12-06-ebu-flash-write-protect-ignored.md`).
+(emulator gaps `2026-12-06-cfi-flash-instant-operations.md`, `2026-12-06-ebu-flash-write-protect-ignored.md`,
+since [fixed upstream](emu-gaps/README.md#fixed-upstream)).
 
 ## D39. Audio service (T5.2)
 
@@ -1567,7 +1568,7 @@ the built-in cell of pmb887x-emu), and "BTS quirks are fixed firmware-side". Thi
 the built-in cell: its quirks are handled where the handling is harmless on a live network, and
 each one is written down with the fact it answers.*
 
-- **Uplink LLC frames of at most 251 bytes** (`doc/emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md`):
+- **Uplink LLC frames of at most 251 bytes** (`2026-12-06-builtin-cell-large-llc-frames.md`, since [fixed upstream](emu-gaps/README.md#fixed-upstream)):
   the SNDCP's N201-U is capped at 240 when a PDP context's TUN comes up
   (`third_party/osmocom/port/nuttx/l23_pdp.c`), so that longer packets are segmented. Live
   networks' N201-U is at least 270: the cap only adds segmentation there.
@@ -3024,7 +3025,7 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
 *Proposed by T4.3c, 2026-12-12, implementing the brief ([tasks/T4.3c-sccu-deep-sleep.md](tasks/T4.3c-sccu-deep-sleep.md));
 not accepted yet. Facts: [hw/clocks.md](hw/clocks.md), "SCCU sleep", facts 27–37. **Nothing of
 it is built:** in the emulator the GSM timer runs on during the sleep
-([emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md](emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md)),
+([emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md](emu-gaps/README.md#fixed-upstream)),
 so the camped case can't be accepted, and the work stops there (D13).*
 
 - **A new idle level beside D70's,** below 6.5 MHz: `hal_clock_wait()`'s caller (platform/cpu)
@@ -3590,7 +3591,7 @@ panic notifier in `fw89_logs.c`. `fw89 crash-beep` plays it without a crash. **R
 play it:** `46 = 2F` is not a write the stock makes, and D38 admits only stock values. Whether a
 cleared and set KEY_CLICK_EN starts a second click, and what the codes sound like, is for the owner
 to hear (`fw89 crash-beep` on a flash image). The emulator has no model of the generator
-([emu-gaps/2026-12-15-pmic-key-click-crash-tone.md](emu-gaps/2026-12-15-pmic-key-click-crash-tone.md)).
+([emu-gaps/2026-12-15-pmic-key-click-crash-tone.md](emu-gaps/README.md#fixed-upstream)).
 
 ## D102. A second panel on the EL71/E71 image, chosen by the strap
 
@@ -4327,8 +4328,8 @@ and ASan, `test/host/tools/test_appstore.py`).
   refuses any program the chip would refuse. (Owner, 2026-12-18: the first layout, `FW89APP1`,
   with the commit and dead words at +256/+260 in the header's region and the body at +512,
   installed through the flasher but every write on the phone failed with "programming region
-  violation", so no uninstall worked on the EL71. The emulator doesn't model program regions,
-  doc/emu-gaps/2026-12-07-m18-program-regions.md.) The S75, S68 and SGOLD chips (PRI 1.3) have
+  violation", so no uninstall worked on the EL71. The emulator didn't model program regions then,
+  [fixed upstream](emu-gaps/README.md#fixed-upstream).) The S75, S68 and SGOLD chips (PRI 1.3) have
   no program regions (fact 19). A record without its commit word is free space after the next erase.
   The newest committed sequence number of a name wins. The host tests cut the power at every
   program and erase of installs, uninstalls, relinks and compactions.

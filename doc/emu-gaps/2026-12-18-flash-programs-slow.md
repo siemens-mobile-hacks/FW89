@@ -1,8 +1,14 @@
 # Flash word programs cost about 20 times more host time than on the previous emulator
 
 - Phone(s): el71, s75, s68 (every RAM-boot run that fills /data)
-- Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-2f6ddc8e/pmb887x-emu
-  (build-fresh); compared with /workspace/pmb887x-emu-bt, commit b843c39334
+- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
+  rechecked 2026-12-19: test/emu/ramboot_test.py --board el71 --no-build with FLASH* traced:
+  during the /data writes about 800,000 program words per 10 s of phone time, with phone time at
+  about 0.16 times real time, so about 13,000 words per host second (2026-12-18: about 17,000).
+  Programs now take the chip's time (qemu fb1127b5eb), so phone time moves on, but the host cost per
+  word is about the same. Filed on /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary
+  build-2f6ddc8e/pmb887x-emu (build-fresh); compared with /workspace/pmb887x-emu-bt, commit
+  b843c39334
 - Found by: the test-health pass (scripts/check.sh, emu tier: ramboot, ramboot-mmc, ramboot-stock)
 - Status: open; the cause is not established. FW89's tests no longer depend on it: the fills and
   the large write wait by phone time (2026-12-18, below)
