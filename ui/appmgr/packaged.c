@@ -34,3 +34,4 @@ STUB(pictures, FW89_ICON_FILE_IMAGE, "pictures.status", true, ui_package_command
 STUB(video, FW89_ICON_PLAY, "video.status", true, ui_package_command);
 STUB(viewer, FW89_ICON_FILE_TEXT, "viewer.status", true, ui_package_command);
 STUB(documents, FW89_ICON_FILE_TEXT, NULL, true, ui_package_command);
+STUB(camera, FW89_ICON_FILE_IMAGE, NULL, false, NULL);

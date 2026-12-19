@@ -83,6 +83,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -634,6 +635,11 @@ def build_fw89(board, debug, fresh, jobs):
             dsp_bundle.generate(phones_of(board), gen, log, required=True)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} DSP stream: {exc}') from exc
+        try:
+            camera = runpy.run_path(str(Path(__file__).parent / 're' / 'stock_camera.py'))
+            camera['generate'](phones_of(board), gen, log)
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'{board} camera tables: {exc}') from exc
     incremental = os.environ.get('FW89_INCREMENTAL') == '1' and not fresh
     export, head, ldscript = build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental)
 

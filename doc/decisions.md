@@ -5291,3 +5291,16 @@ are 409 KiB of its 2032 KiB, a possible later saving.
 - **Demos.** uidemo and hello are debug-only test fixtures that most emulator suites drive.
   Release images have neither.
 - **cellmon** is the telephony diagnostic and stays with telephony.
+
+## D132. EL71 and E71 use one CIF buffer for preview and stills
+
+FW89 uses the stock single-frame preparation and trigger for both preview and photos.
+This bounds DMA ownership to one 320 × 240 planar frame. A worker converts it to BGR
+and saves a BMP on request. The app follows D131 and is built in for RAM boot.
+The hardware layer polls completion, keeps SDRAM available during capture and blocks
+reopening after a failed drain. The stock continuous ring, EEPROM tuning, flash and
+recording are outside this first implementation.
+
+Sensor defaults come from the owner's model-specific v45 image. The extractor verifies
+probe order and the startup scripts before including them. The S75 and S66 use separate
+display bridges and cannot use the direct CIF driver. See [camera hardware](hw/camera-stock.md).

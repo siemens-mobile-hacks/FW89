@@ -20,7 +20,8 @@ endif()
 # fw89_inflate on lodepng's inflate (fw89_lodepng, services/mediad).
 # The build fails when sdk/fw89_api_table.h no longer matches the headers.
 set(stamp "${CMAKE_CURRENT_BINARY_DIR}/api_table.checked")
-file(GLOB headers CONFIGURE_DEPENDS "${FW89_ROOT}/sdk/include/fw89/*.h")
+file(GLOB headers CONFIGURE_DEPENDS "${FW89_ROOT}/sdk/include/fw89/*.h"
+	"${FW89_ROOT}/sdk/include/fw89/system/*.h")
 add_custom_command(OUTPUT "${stamp}"
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/gen_api_table.py" --check
 	COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
@@ -364,4 +365,9 @@ target_compile_definitions(fw89_sdk_impl PRIVATE _POSIX_C_SOURCE=200809L)
 if(TARGET fw89_bluetooth)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_bluetooth)
 	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SDK_BLUETOOTH)
+endif()
+
+target_sources(fw89_sdk_impl PRIVATE src/camera.c)
+if(FW89_DIRECT_CAMERA)
+	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_DIRECT_CAMERA)
 endif()

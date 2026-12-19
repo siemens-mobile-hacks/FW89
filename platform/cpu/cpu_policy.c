@@ -131,7 +131,8 @@ const char *cpu_level_name(enum cpu_level level) {
 }
 
 const char *cpu_client_name(enum cpu_client client) {
-	static const char *const names[CPU_CLIENTS] = {"audio", "l1", "java", "sim", "radio", "video"};
+	static const char *const names[CPU_CLIENTS] = {
+	        "audio", "l1", "java", "sim", "radio", "video", "camera"};
 
 	return (unsigned)client < CPU_CLIENTS ? names[client] : "?";
 }

@@ -964,3 +964,11 @@ tx_failed = "Could not save the setting"
 [cellmon]
 name = "Cell monitor"
 status = "GSM cell and layer 1"
+
+[camera]
+name = "Camera"
+opening = "Starting camera…"
+failed = "Camera unavailable"
+ready = "Take photo"
+saving = "Saving…"
+failed_save = "Could not save photo"

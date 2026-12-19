@@ -112,6 +112,9 @@ CHIP_CSRCS += pmb887x_paging.c
 CHIP_ASRCS += pmb887x_pgfault.S
 
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c
+VPATH += $(FW89_SRC)/hal/src/camera $(FW89_SRC)/platform/camera
+HAL_CSRCS += camera_sensor.c cif.c
+CHIP_CSRCS += platform_camera.c
 HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c bt_uart.c
 CHIP_CSRCS += platform_bt.c
 ifeq ($(CONFIG_NET_TUN),y)

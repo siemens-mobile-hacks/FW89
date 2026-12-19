@@ -279,8 +279,14 @@ def check(a, base):
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
     name = a.name or f'ui-uidemo-{a.board}'
     flash = out / f'flash-test-{Path(name).name}.bin'
-    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+    if a.packages:
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=out, prefix=flash.stem) as data:
+            run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--debug',
+                 '--board', a.board, '--base', base, '--data-dir', data, '--out', flash])
+    else:
+        run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
+             '--image', out / f'fw89-{a.board}.img', '--out', flash])
     rundir = ROOT / 'build/run' / name
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
     try:
@@ -321,6 +327,7 @@ def main():
                    help='walk file, may be repeated (default: test/ui/uidemo.walk)')
     p.add_argument('--name', help='emulator instance (default: ui-uidemo-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--packages', action='store_true', help='install default packages and format /data')
     shots = p.add_mutually_exclusive_group()
     shots.add_argument('--keys-only', action='store_true',
                        help='check keys and screen transitions without taking screenshots')
