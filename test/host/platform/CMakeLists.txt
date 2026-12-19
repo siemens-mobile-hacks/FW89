@@ -44,7 +44,8 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_rf_power_${board})
-	add_executable(${name} test_rf_power.c "${FW89_ROOT}/hal/src/rf/rf.c")
+	add_executable(${name} test_rf_power.c "${FW89_ROOT}/hal/src/rf/rf.c"
+		"${FW89_ROOT}/hal/src/rf/rf_bright.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
@@ -172,6 +173,24 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${name} COMMAND ${name})
+
+	# The transceiver from the calibration (platform/gsm/rf_detect.c, D128); the E71 shares the
+	# EL71's regions.
+	set(name test_rf_detect_${board})
+	add_executable(${name} test_rf_detect.c "${FW89_ROOT}/platform/gsm/rf_detect.c"
+		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power"
+		"${FW89_ROOT}/platform/gsm" "${FW89_ROOT}/test/host/lib")
+	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
+	if(board STREQUAL "el71")
+		target_compile_definitions(${name} PRIVATE FULLFLASH_BRIGHT_VAR="FW89_FULLFLASH_E71")
+	endif()
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})

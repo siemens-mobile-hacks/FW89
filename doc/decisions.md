@@ -4399,3 +4399,33 @@ automatically"; nothing about it changes.
   (golden `cut-format-done`), and after a reset /cache mounted formatted with no question. FW89's
   own /data with its format cut was checked the same way on the EL71 (asked at boot, Format, 28
   records after a reset).
+
+## D128. The RF transceiver is chosen from the phone's calibration, not its model
+
+*Task fw89-e71-rf, 2026-12-18: the E71 found no network because FW89 drove its Bright 6PLA with
+HD155153NP telegrams; the brief asked for a driver chosen by detection, as the stock does, so
+that an EL71 with a Bright chip or an E71 with an HD155153NP works too (one image, D66).*
+Proposed by branch fw89-e71-rf.
+
+**Finding:** the stock doesn't detect the chip. Its driver table has one entry per build, and the
+key it looks up is a constant; the E71 build links the Bright driver, the EL71 build the
+HD155153NP one (doc/hw/gsm-l1-rf-bright6pla.md facts 1–4). The RF SSC is write-only, so no
+answer can be read back from the chip either.
+
+**Decision (proposed):**
+- At every radio start (`l1hw_rf_board_init`, platform/gsm) FW89 takes the Bright 6PLA when the
+  phone's calibration holds the Bright's AFC sub-range blocks as the E71 stock's driver needs
+  them: EELITE 307 (version 1, 12 bytes, step ≠ 0) and EEFULL 5436 (version 1, 20 bytes, lowest <
+  highest ≤ 63, calibrated and start sub-range in between). Otherwise the HD155153NP (the
+  HD155165BP on the S68). Facts 15, 23.
+- Why the calibration: it is written per phone at the factory for the chip fitted, the Bright's
+  stock stops (a fatal error) without these blocks, and the HD155153NP's stock never uses them.
+  A board that moved chips without its calibration moving too has no working stock either.
+- The selection and every chip-specific telegram are in hal/rf (`hal_rf_select`); layer 1 asks
+  the port for the chip only to time the transmit window (`l1hw_rf_chip`).
+- Checked on the 152 dumps on this machine whose stock has the AFC output table: the result is
+  the chip each stock build drives, 16 Bright and 136 HD155153NP (fact 4).
+
+**Implementation:** `platform/gsm/rf_detect.c` (pure, host-tested on the fullflashes);
+`hal/src/rf/rf_bright.c`; SieGSM's port gains `l1hw_rf_chip()`, `l1hw_rf_end()`,
+`l1hw_rf_transmit_end()` and the init telegram's `gap`, its init limit grows to 19.

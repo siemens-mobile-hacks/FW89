@@ -1,15 +1,30 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The HD155153NP transceiver (doc/hw/gsm-l1-rf.md), and the S68's HD155165BP with the stock S68's
- * values where they differ (doc/hw/board-s68.md facts 73-77). It has no registers on the ARM bus: the TPU
- * strobes 24-bit telegrams to it (hal/tpu.h). The receive channel telegram is computed from the
- * band and the ARFCN, as from the stock's table (fact 6); the transmit one from the receive one
- * (fact 7). One user: platform/gsm-l1 (and the HAL tests).
+ * The RF transceiver: the HD155153NP (doc/hw/gsm-l1-rf.md), the S68's HD155165BP with the stock
+ * S68's values where they differ (doc/hw/board-s68.md facts 73-77), or the E71's Bright 6PLA
+ * (doc/hw/gsm-l1-rf-bright6pla.md). None has registers on the ARM bus: the TPU strobes 24-bit
+ * telegrams to it (hal/tpu.h). The receive channel telegram is computed from the band and the
+ * ARFCN, as from the stock's table (fact 6); the transmit one from the receive one (fact 7). The
+ * telegrams below are the HD155153NP's until hal_rf_select() picks the Bright 6PLA. One user:
+ * platform/gsm-l1 (and the HAL tests).
  */
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
+
+/*
+ * The chip the telegrams are for. The stock can't tell them apart (each stock build links one
+ * driver, gsm-l1-rf-bright6pla.md fact 1) and the RF SSC can't be read, so the caller decides
+ * from the phone's calibration (fact 23, D128). subrange: the Bright's AFC sub-range for R7
+ * (0-63, fact 9); ignored for the HD155153NP. Before the first hal_rf_init_telegrams().
+ */
+enum hal_rf_chip {
+	HAL_RF_HD155153NP, /* the HD155165BP on the S68 */
+	HAL_RF_BRIGHT6PLA,
+};
+void hal_rf_select(enum hal_rf_chip chip, unsigned int subrange);
+enum hal_rf_chip hal_rf_chip(void);
 
 /* GSM900 0-124, E-GSM 975-1023, DCS1800 512-885, PCS1900 512-810 and GSM850 128-251, in this
  * order: the stock's scan order (gsm-l1.md fact 13). */
@@ -40,7 +55,8 @@ uint32_t hal_rf_downlink_hz(uint8_t band, uint16_t arfcn);
 #define HAL_RF_MODE_RX 0u
 #define HAL_RF_MODE_MONITOR 3u
 
-/* Telegrams, as hal_tpu_slot() takes them: value << 3 | register address. */
+/* Telegrams, as hal_tpu_slot() takes them: on the HD155153NP value << 3 | register address, on
+ * the Bright register << 20 | value. */
 /* R1 for receiving a channel: band, divider, RECEIVE and the stock's TX_OFFSET ranges (fact 6). */
 uint32_t hal_rf_receive(uint8_t band, uint16_t arfcn, unsigned int mode);
 /*
@@ -55,6 +71,13 @@ uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn);
  * (one byte). The byte count is hal_rf_transmit_aux_bytes(). */
 uint32_t hal_rf_transmit_aux(void);
 unsigned int hal_rf_transmit_aux_bytes(void);
+/* The Bright's R3 is 0x302804 (gsm-l1-rf-bright6pla.md fact 11). */
+
+/* R4 = 0, one byte: what ends every receive and transmit window (0x04; the Bright's 0x40). */
+uint32_t hal_rf_end(void);
+/* The telegram before it at the end of a transmit on the Bright, R6 = 0 (0x60, one byte, fact
+ * 12); the HD155153NP has none and gets hal_rf_end(). */
+uint32_t hal_rf_transmit_end(void);
 
 /*
  * Gain state (fact 11): bits 15:8 a signed residual (dB x 8), bits 7:6 the front-end range, bits
@@ -65,27 +88,39 @@ unsigned int hal_rf_transmit_aux_bytes(void);
 uint16_t hal_rf_gain_initial(void);
 #define HAL_RF_GAIN_INITIAL hal_rf_gain_initial()
 /* The monitor level (quarter dB) of the emulator's cell, -60 dBm, at HAL_RF_GAIN_INITIAL: 48 on
- * the EL71 and S75, 207 on the S68 (gsm-l1-rf.md fact 14; board-s68.md fact 76). Provisional
- * until the calibration blocks are read. */
+ * the EL71 and S75, 207 on the S68 (gsm-l1-rf.md fact 14; board-s68.md fact 76), 103 with the
+ * Bright 6PLA (gsm-l1-rf-bright6pla.md fact 22). Provisional until the calibration blocks are
+ * read. */
 int16_t hal_rf_level_ref(void);
 #define HAL_RF_GAIN_RANGE(g) (((g) >> 6) & 3u)
 #define HAL_RF_GAIN_STEP(g)  ((g) & 0x3Fu)
-/* R2: FRONT_END from the range (0 -> 3, 1 -> 2, 2 -> 0) and the PGA step. */
+/* R2: FRONT_END from the range (0 -> 3, 1 -> 2, 2 -> 0) and the PGA step; on the Bright
+ * 0x2000 | step << 6 | 0x30, 0x20 or 0x00 (two bytes either way). */
 uint32_t hal_rf_gain(uint16_t gain);
-/* The gain telegram of a raw R2 value: bits 5:0 PGA step, bits 7:6 front end (fact 5). */
+/* The gain telegram of a raw HD155153NP R2 value: bits 5:0 PGA step, bits 7:6 front end (fact
+ * 5); on the Bright the gain state of the same front end (3 -> range 0, 2 -> 1, 0 and 1 -> 2). */
 uint32_t hal_rf_gain_r2(uint8_t r2);
 
 /* The RF init telegrams of gsm-l1-rf.md fact 8: R1 = 0, R5 = 0x000008, R6 sub-registers 0, 1, 2,
  * then 4-7 with the AM loop's calibration (hal_rf_am_loop()), then R7 = 0 (one byte): ten, the
  * stock's. Without the calibration R6 sub-register 4 goes without it and 5-7 not at all: seven. The
- * S68's are eight (board-s68.md fact 74). HAL_RF_INIT_TELEGRAMS is the most there are. */
-#define HAL_RF_INIT_TELEGRAMS 10u
+ * S68's are eight (board-s68.md fact 74). The Bright's are nineteen, the AM loop's pairs in R5
+ * sub-registers 3-6 and the sub-range in R7 (gsm-l1-rf-bright6pla.md facts 8-10).
+ * HAL_RF_INIT_TELEGRAMS is the most there are. gap: spacings the stock's init window waits
+ * before sending the telegram (three before the Bright's fifth, otherwise 0); again: what the
+ * stock sends in its place in the init windows after the radio's first (the Bright's R4 and R7
+ * become R0 = 0, gsm-l1-rf-bright6pla.md fact 8; otherwise the telegram itself). */
+#define HAL_RF_INIT_TELEGRAMS 19u
 struct hal_rf_init_telegram {
 	uint32_t telegram;
 	unsigned int bytes;
+	unsigned int gap;
+	uint32_t again;
 };
 /* The AM loop's four (a, b) pairs of EELITE 27 (gsm-l1-rf.md fact 25), or NULL: none. R6
- * sub-registers 5, 6, 7 and 4 carry pairs 0-3 in telegram bits 16:11 (a) and 19:17 (b). Not on the S68. */
+ * sub-registers 5, 6, 7 and 4 carry pairs 0-3 in telegram bits 16:11 (a) and 19:17 (b); on the
+ * Bright R5 sub-registers 4, 5, 6 and 3 in value bits 15:10 and 9:7, the stock's (0x20, 4) for a
+ * missing block. Not on the S68. */
 #define HAL_RF_AM_LOOP_PAIRS 4u
 void hal_rf_am_loop(const uint16_t pairs[HAL_RF_AM_LOOP_PAIRS][2]);
 /* Fills slots[0..n) in the stock's order and returns n. */
@@ -95,7 +130,8 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
  * The radio's pins and rails (facts 1-3): T_OUT2, T_OUT3, T_OUT8 and RF_STR0 to the TPU, PM_RF2_EN
  * high, then the stock's supply writes RF_VOLTAGE 0x12, RF_ENABLE 0x01, RF_VOLTAGE 0x1A,
  * RF_ENABLE 0x03 (VRF1, then VRF2, at 2.85 V; VRF3's level 1 as the stock sets it). Returns 0 or a
- * negative errno.
+ * negative errno. hal_rf_board_stop() drives PM_RF2_EN low; the E71 stock's Bright driver leaves
+ * it high (gsm-l1-rf-bright6pla.md fact 13), and so does it with the Bright selected.
  */
 int hal_rf_board_init(void);
 void hal_rf_board_stop(void);

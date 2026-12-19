@@ -160,7 +160,7 @@ def exercise(args, storage):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', required=True, choices=['el71', 's75'])
+    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75'])
     parser.add_argument('--name', default='sim-sms')
     parser.add_argument('--copy', action='store_true')
     parser.add_argument('--multipart', action='store_true', help='copy two segments across occupied slots')

@@ -1,0 +1,96 @@
+# GSM layer 1: the Bright 6PLA transceiver (E71)
+
+## Summary
+
+The E71 has a Renesas Bright 6PLA transceiver where the EL71, S75 and the other SGOLD2 phones
+have the HD155153NP ([gsm-l1-rf.md](gsm-l1-rf.md)). Both are programmed by the TPU over the RF
+SSC with 24-bit telegrams (8 or 16 bits for some), but the Bright's register number is in the
+telegram's **top** nibble (bits 23:20) and its value in bits 19:0, where the HD155153NP's address
+is in bits 2:0. Every telegram and the init, transmit and end sequences therefore differ; the
+receive windows, the AGC's gain states, the AFC output (EELITE 306) and the calibration blocks
+55, 56, 58, 285 and 27 are shared. The Bright adds a coarse **AFC sub-range** in its R7, from the
+Bright-only calibration blocks EELITE 307 and EEFULL 5436.
+
+**How the stock picks the chip: it doesn't, at run time.** Layer 1 has a driver table walked by
+`rf_transceiver_select_driver` with a key, but the key is a constant 2 in both stocks and each
+build's table has one entry: the EL71 build registers the HD155153NP driver, the E71 build the
+Bright one (facts 1–3). Among the dumps on this machine, the Bright's AFC output is built into the
+E71's stocks (and the CL61's, C68's and M72's), never the EL71's, S75's or S68's (fact 4). FW89 detects the chip from the phone's calibration instead
+(fact 23, D128).
+
+Sources: E71v45 (`FW89_FULLFLASH_E71`) read raw with `tools/re/dis.sh` and `tools/re/locate.py`
+(there is no E71 Ghidra project); EL71v45 in Ghidra /es89/EL71. Traces T-E71-RF (stock E71v45 in
+pmb887x-emu `--device siemens-e71 --accessory data-cable --trace-io RF,AFC --trace-time`, 46 s
+emulated, camped on the built-in DCS 512 cell) and T-E71-TPU (`--trace-io GPIO,TPU,RF`, 40 s),
+T-EL71-TPU (stock EL71v45, `--trace-io TPU,RF`, 40 s) and T-E71-TXP (stock E71v45 and FW89 side by side, `--trace-io TPU,RF`, to the first burst on DCS 512 and GSM 900 30, as `test/emu/tx_power_test.py` runs them), 2026-12-18; TPU windows decoded with a
+throwaway replay of the event RAM writes (not committed). The emulator's model
+(`qemu/hw/gsm/bright-6pla`) was used only as a cross-check (fact 21). **No per-phone value is
+recorded here**: where a telegram carries calibration, only the rule is given.
+
+## Facts
+
+### Which driver, and why
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | **The driver table.** `FUN_a08e80e4` (EL71) calls `rf_transceiver_select_driver` A0984A4C (E71 A097ACC8): it takes a key from `hwcfg_get_rf_transceiver_key` A05613B0 (E71 A055B168; next to `GetHWID`, it stores 2 in the hardware record's byte +0x2A and returns 2, a constant), walks the table `rf_transceiver_driver_table` A0C6B404 (E71 A0C5EEA0, from A0A74500 / A0A6A754) of 8-byte entries {u8 key, u16 argument, register function} until the key matches, and calls the function with the argument; no match is a fatal pickoff. Both tables hold one entry, key 2, argument 2: EL71 `hd155153np_register` A0B20CA0, E71 A0B14862. | el71, e71 | Ghidra A08E80E4, A0984A4C, A05613B0, bytes A0C6B404; E71v45 A097ACC8, A055B168, A0C5EEA0 | from stock code |
+| 2 | **Registration** fills the transceiver ops at A8EA2F40 (E71 A8EA3254): +0x40…+0xC0 function pointers, then constants: +0x18 0x3B5, +0x1A 2, +0x1C 0x2E on both; +0x1E −22 (EL71) / −28 (E71), +0x20 0x44 / 0x3E; +0x22 3; +0x24, +0x28, +0x2C table pointers; +0x30…+0x38 = 1; +0x3A 0; **+0x3C the transceiver type: 1 on the EL71, 2 on the E71** (`rf_get_transceiver_type` A0984B8A). +0x1A, +0x1E and +0x20 are copied by `FUN_a0986e82` into layer 1's block at A8EA3114 +0x678…+0x684, which only test-mode command handlers read (A04F8948, A04F8E48 through A098789A, A0987942). The +0x2C tables (13 s16) differ in one entry: [3] = 5548 (EL71), 5552 (E71), used as 0x4458 − it by A0B16506 (meaning not established). | el71, e71 | E71v45 A0B14862–A0B14936; Ghidra A0B20CA0–A0B20D6C, A0986E82, A0984BF8–A0984C7C | from stock code |
+| 3 | **The type selects the AFC output.** `afc_load_calibration` A0B21B86 maps the transceiver type through `afc_transceiver_output_map` A0C88C88 (bytes 01 01 02 02: type 1 → output 1, type 2 → output 2; E71 A0C7C4AC, the same) and calls the output's installer from `afc_output_installers` A0C88CB8: in EL71v45 output 1 is `afc_out_steinke_init` A0BB323E and output 2 is null; in E71v45 output 1 is null and output 2 is A0BA4A52. A type whose installer is null is a fatal pickoff. It also writes the type to EEFULL 5437 byte 0x90 when that differs. | el71, e71 | Ghidra A0B21B86; bytes A0C88C80–A0C88CE0; E71v45 A0C7C4A4–A0C7C500 | from stock code |
+| 4 | **Which phones.** The AFC tables of fact 3 (found by the bytes `01 01 02 02 45 86` "afc_loca…") in every distinct raw dump on this machine (152 with the tables; older SGOLD builds have none): output 2 in 16: E71 builds (the stock's hardware check value 45, and 47 in one; one names itself E71A) and builds for three phones FW89 doesn't support, CL61 (check 39), C68 (45) and M72 (47); output 1 in every EL71, S75, S68, SL75, S85, S120, C81 and M81 build (models and checks from `tools/re/stock_hwid.py`). The bsp's ELKA include (`siemens-sg2-elka.toml`) gives the E71 the Bright 6PLA and the EL71 overrides it with the HD155153NP. `tools/re/stock_rf.py` reads a dump's chip. **FW89's detection (fact 23) on each of these 152 dumps' own calibration gives the chip its stock build drives, in every case** (16 Bright, 136 HD155153NP). | e71 | `tools/re/stock_rf.py`, `tools/re/stock_hwid.py`, `platform/gsm/rf_detect.c` on the dump collections (names not recorded) | from flash data |
+
+### Telegrams
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 5 | **Format.** A telegram is (register << 20) \| value, sent MSB first in a 3-byte slot (control 0x320); the gain telegram is the top 16 bits (2 bytes, control 0x310), R4 and R6 one byte (control 0x300: 0x40 = R4 0, 0x60 = R6 0). The E71's default base table A0C7C41C (26 words, replaced by EELITE 54 version 'K' 0x68 bytes when present; absent on E71v45, EL71v45, S75v40, S68v52) holds the words in this form. | e71 | E71v45 A0B147B4–A0B14802, A0B144EA–A0B147B2, bytes A0C7C41C; T-E71-RF | from stock code; verified (trace) |
+| 6 | **Channel (R1).** Bits 19:18 band code, 17:4 the synthesiser frequency, bit 3 RECEIVE, bits 2:0 = 6. Receive: the downlink frequency; transmit: **the uplink frequency itself** (no offset, unlike the HD155153NP's + 80 MHz); units 100 kHz on GSM 850/900, 200 kHz on DCS/PCS. Band code GSM 900 1, DCS 1800 2, PCS 1900 3, GSM 850 **1 when receiving, 0 when transmitting**. This rule reproduces all 972 entries of both the receive table A0CA3246 and the transmit table A0CA3DAA (3 bytes each, the stock's channel index of gsm-l1-calibration.md fact 34). Trace: DCS 512 receive 0x1A342E, transmit 0x1A1676; GSM 900 1 0x16488E. | e71 | E71v45 bytes A0CA3246, A0CA3DAA; ops +0x60–+0x74 (A0B14938–A0B149EA); T-E71-RF | from stock code; verified (trace) |
+| 7 | **Gain (R2)**, 16 bits: 0x2000 \| step << 6 \| front-end code, step = the gain state's PGA step clamped to 45, the code from the state's range clamped to 2: range 0 → 0x30, 1 → 0x20, 2 → 0x00 (`FUN_a0b14408`, PGA table A0C7C3BE = 0x2000 \| step << 6 for 46 steps, range table A0C7C3A0). A second builder (A0B144AC, ops +0x9C/+0xA0, range in bits 11:8 clamped to 3) uses four codes 0x30, 0x20, 0x10, 0x00. The same gain states as the HD155153NP (gsm-l1-rf.md fact 11): the stock's start-up gain is 0x23E0 (range 1, step 15), empty channels 0x2B40 (range 2, step 45), the cell 0x2500–0x2580 (steps 20–22). | e71 | E71v45 A0B14408–A0B144E8, bytes A0C7C3A0–A0C7C41A; T-E71-RF | from stock code; verified (trace) |
+| 8 | **Init telegrams** (work slots 0–18 in the stock's order, built by A0B144EA): R4 0x80000, R7 (fact 9), R0 0, R6 0x18000, R5 sub-registers 0–7 and 9 (sub-register number in value bits 19:16): 0x02620, 0x1B400, 0x25E52, then 3–6 from the AM loop's calibration (fact 10), 0x70000, 0x90000; then R0 0 six times (slots 13–18). Slot 19 holds the end telegram R4 0 (one byte). **Only the first init window after start sends R4 and R7**: the later ones (five before the first burst in the trace) hold R0 0 in slots 0 and 1 (T-E71-TXP, TPU RF RAM at 2.03 s). The init window (T-E71-TPU 2.0101 s) strobes slots 0–3 0x64 ticks apart from 0x07D0, then **waits three more spacings** and strobes slots 4–18 from 0x0A8C, 0x64 apart; slot 19 is not strobed. The EL71's strobes its 10 back to back from 0x07D0. | e71 | E71v45 A0B144EA, A0B14380, bytes A0C7C41C; T-E71-RF 2.0156 s; T-E71-TPU, T-EL71-TPU | from stock code; verified (trace) |
+| 9 | **R7 carries the AFC sub-range**: base word 0x7C000 (A0C7C420) masked with 0xF03FFF, OR sub-range << 14 (6 bits, A0B14380). The sub-range starts at 0xFFFF ("unset"); then 31, and outside service mode a warning "AFC-Subrange-INI" when the type is 2. The stock sets it at start from the AFC output (fact 15) through `rf_set_afc_subrange` A0984B72 (ops +0x80; E71 A097ADEE), before the first init telegram (T-E71-RF: R7 at 2.0156 s already carries the calibrated value). | e71 | E71v45 A0B14380–A0B14406, A0B149FC, string A0B14644 | from stock code; verified (trace) |
+| 10 | **R5 sub-registers 3–6 carry EELITE 27's AM loop pairs** (gsm-l1-rf.md fact 25, same block and loader shape: E71 A0B147B4 reads it after EELITE 54, defaults (0x20, 4) where the EL71's are (0x1D, 4)): base word & 0xFF007F, OR (a & 0x3F) << 10, OR (b & 7) << 7; **sub-register 3 takes the fourth pair, 4, 5 and 6 the first three** (the HD155153NP's R6 4–7 rule). Traced: the E71's R5 3–6 match its block by this rule. | e71 | E71v45 A0B146EA–A0B147AE, literal A0B14A88; T-E71-RF | from stock code; verified (trace) |
+| 11 | **Transmit**: the transmit R1 (fact 6) in slot 4, R3 0x02804 (base word 20, three bytes) in slot 14, an alternative 0x42816 (word 21) in slot 15 that the window's group 21 would send (never seen), R6 0 one byte (word 25, slot 18) and R4 0 (slot 19) at the end. Words 22–24 (R3 0xC1000, 0xA1000, R3 0x60000) are not sent in T-E71-RF. The raw-telegram ops (+0xA4…+0xB4, the HD155153NP's R3 setters) are empty. | e71 | E71v45 bytes A0C7C46C–A0C7C480, A0B14A5C; T-E71-RF 7.8754 s | from stock code; verified (trace) |
+| 12 | **The transmit window** differs from the EL71's (T-E71-TPU 7.8736 s access burst, 8.1800 s normal burst, against T-EL71-TPU 8.1107 s and 8.4154 s; ticks of the EL71 → the E71): R1 0x0EF4 → 0x0EF8; TXON 0x0F34 → 0x0F38; ADC 0x0FEC → 0x0FD4; CODON 0x0FFE → **0x0FE4**; R3 (group 20) 0x1066 → **0x0FEE**, its group-21 alternative 0x1068 → 0x0FEC; T_OUT13 0x1014 → 0x1018; T_OUT8 0x1028/0x102A → 0x102C/0x102E; decoder 22 0x102C → 0x1030, 21 0x102E → 0x1032; trigger 48 0x1076 → 0x1072; the band pins 0x10C0 → 0x10C4 (GSM) / 0x10C6 (DCS); trigger 49 0x1372 → 0x1370 (access), 0x1552 → 0x1550 (normal); the end R4 at TXOFF − 0x1C → **R6 at TXOFF − 0x22, R4 at TXOFF − 0x0A**; TXOFF and the rest + 4 (0x13C6 → 0x13CA, 0x15A6 → 0x15AA). Unchanged: T_OUT0 0x0F8C, T_OUT12 0x0F2E/0x1334, ADC 0x132A, decoder 10 0x13F2. The receive, monitor and FCCH/SCH windows are the EL71's. | e71, el71 | T-E71-TPU, T-EL71-TPU | verified (trace) |
+| 13 | **Pins and power.** The E71 stock sets the RF pins as the EL71 does (45, 46, 51, 56 ALT0 at 1.2459 s, 48 an input; T-E71-TPU), PM_RF2_EN high (logical pin 0x6B, A0A6A70C) and the same analog supply helpers at power-on (E71 A0B14B34 = A0A6A70C, A0A6A626, the builder, A0A6A63A, A0A69286; EL71 `hd155153np_initialize`). **Power-off (A0B14B4C) only releases the analog supply** (A0A6A642, EL71 `rf_analog_power_off`): unlike `hd155153np_power_off` it leaves PM_RF2_EN high. | e71 | E71v45 A0B14B34–A0B14B52, A0A6A626–A0A6A71C; T-E71-TPU | from stock code; verified (trace, pins) |
+
+### AFC, AGC and calibration
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 14 | **AFC: two parts.** The fine part is the baseband's AFCVAL (PNM) through the EELITE 306 curve, as on the EL71 (`set_afc`/`get_afc` ops +0x78/+0x7C go to the same AFCVAL writer, E71 A097B30A; T-E71-RF: 0x4800 without ENAFC at 1.246 s, the calibrated value with ENAFC at 2.009 s). The coarse part is the Bright's sub-range in R7 (fact 9). | e71 | E71v45 A0B149EC–A0B14A0A; T-E71-RF (`AFC`) | from stock code; verified (trace) |
+| 15 | **Output 2's blocks** (installer A0BA4A52): EELITE 306 (version 1, 0xDC bytes, the same point checks as `afc_out_steinke_init`); **EELITE 307** (version 1, 12 bytes; u16 +2 non-zero else fatal 0x79; +2 with the reference frequency gives the frequency step of one sub-range, kept at state +0x30; +4 and +6 a PNM window, its middle kept at +4/+0x38; +8 and +0A × 10); **EEFULL 5436** (version 1, 20 bytes, offsets of the data after its version byte): u16 +0x0C the lowest sub-range, +0x0E the highest (must be higher, else fatal 0x66), +0x10 the sub-range the curve was calibrated at and **+0x12 the start sub-range**, both within the range (else fatal 0x64/0x65). The start sub-range goes to R7 (A0BA4EA8 → A097ADEE), and (start − calibrated) × step is added to the frequency before the curve (state +0x2C). The apply function A0BA4F10 keeps the PNM inside the 307 window by moving the sub-range (structure read, not traced: the emulator's carrier never moves). | e71 | E71v45 A0BA4A52–A0BA4F0E, A0BA4F10 | from stock code |
+| 16 | **Which flashes have them**: EELITE 307 and EEFULL 5436 are present on E71v45 and absent on EL71v45 and S75v40lg1 (EL71 `load_rf_calibration_blocks` A0B21A7A loads 307 and 5436 too but never uses them, gsm-l1-calibration.md fact 24). Traced: the E71's R7 carries its 5436's start sub-range. | el71, e71, s75 | `tools/re/eelite_dump.py`; T-E71-RF | from flash data; verified (trace) |
+| 17 | **AGC**: the gain states, the AGC loaders (EELITE 55, 56, 58, 285) and the update rule are layer 1's own, shared by both builds (`gsm_convert_monitor_and_update_gain` region identical but for branch offsets); only the gain telegram differs (fact 7). | e71 | `tools/re/locate.py` on A0B220FE…A0B23C60 | from stock code |
+| 18 | **Front end.** The band and front-end pins T_OUT2, T_OUT3, T_OUT8 are switched in the transmit window as on the EL71 (fact 12) and cleared before the receive windows; the receive front end is the gain telegram's code (fact 7). The bsp's E71 board lists T_OUT2, T_OUT3 and T_OUT8 as unused and T_OUT4 as RF_TPA_DIG; the stock never touches T_OUT4 in T-E71-TPU. | e71 | T-E71-TPU; bsp `siemens-e71.toml` | verified (trace) |
+
+### Old names
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 19 | The EL71 project's `bright6pl_channel_telegram_table` A0CAFCDA, `bright6pl_base_telegram_table` A0C88C20, `bright6pl_telegram_work_table` A8EF4632 and `bright6pl_max_channel_index` are the **HD155153NP's** tables (their telegrams are the HD155153NP format, gsm-l1-rf.md facts 5–9). The names are kept, as AGENTS.md says; this note is the correction. | el71 | Ghidra | from stock code |
+
+Names given in /es89/EL71 on 2026-12-18: `rf_transceiver_select_driver` A0984A4C,
+`hwcfg_get_rf_transceiver_key` A05613B0, `rf_get_transceiver_type` A0984B8A,
+`rf_set_afc_subrange` A0984B72, `rf_get_afc_subrange` A0984B7E, `l1_request_afc_subrange`
+A0987300, labels `hd155153np_register` A0B20CA0, `rf_transceiver_driver_table` A0C6B404,
+`afc_transceiver_output_map` A0C88C88, `afc_output_installers` A0C88CB8. **The GhidraMCP server
+had /EL71 open read-only, so the save failed: the names are in this table until a session that
+can save applies them again.**
+
+### The emulator and FW89
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 20 | The emulator's `siemens-e71` has no RF override and takes the ELKA include's `bright-6pla`; FW89 before this change programmed it with HD155153NP telegrams and measured rxlev 0 on every channel. | e71 | pmb887x-emu-bt bsp `siemens-e71.toml`, `include/siemens-sg2-elka.toml` | verified |
+| 21 | **The model against facts 5–7**: register in the top nibble, R1 band 19:18, frequency 17:4, RECEIVE bit 3, steps 100/200 kHz by band code ≤ 1, R2 PGA bits 11:6 and LNA bits 5:4 (0 full, 2 reduced): all agree. It treats code 1 as the lowest gain, where the stock's four-code builder orders it between 2 and 0 (fact 7); the stock's normal path never sends code 1, so nothing here depends on it ([../emu-gaps/2026-12-18-bright-6pla-lna-code-1.md](../emu-gaps/2026-12-18-bright-6pla-lna-code-1.md)). It ignores R0 and R3–R7 (no AFC sub-range), as the HD155153NP model ignores its registers. | e71 | `qemu/hw/gsm/bright-6pla/bright-6pla.c`, `regs.h` | cross-check |
+| 22 | **FW89 (2026-12-18)** drives both chips from `hal/src/rf/`: `rf.c` (shared channel plan, HD155153NP/HD155165BP) and `rf_bright.c`. The transceiver is chosen at each radio start by fact 23. Telegrams, init (19 with the pause), transmit R3 and the end R6/R4, the end telegram (R4 0x40) and the transmit window's timing (fact 12, `l1_windows.c`, by `l1hw_rf_chip()`) follow the E71 stock; the receive, monitor and sync windows are shared; the sub-range is the 5436 start value (fact 15), the AFCVAL as before. FW89 doesn't move the sub-range after the start (the stock's apply function, fact 15) and doesn't add the (start − calibrated) × step term to the AFC's frequency when they differ (zero when the phone starts at its calibrated sub-range). The power-off leaves PM_RF2_EN high, as the stock's does (fact 13). The emulator's −60 dBm cell reads 103 (quarter dB) in a monitor at the start-up gain (gsm-sync, 2026-12-18), the HD155153NP's 48 (gsm-l1-rf.md fact 14): the model gives the Bright 13 dB more at range 1, step 15. `hal_rf_level_ref()` takes 103, emulator-provisional as the others' are. | e71 | `hal/src/rf/rf_bright.c`; `platform/gsm/siegsm_l1hw.c` | from FW89 code; verified (emulator) |
+| 23 | **Detection (D128)**: the Bright 6PLA when the phone's calibration holds the Bright's AFC blocks, EELITE 307 (version 1, 12 bytes, +2 ≠ 0) and EEFULL 5436 (version 1, 20 bytes, fact 15's checks); otherwise the HD155153NP (the HD155165BP on the S68). The stock can't tell the chips apart at run time (fact 1) and the RF SSC is write-only, so the phone's own factory calibration is the record of what was fitted: an EL71 board with a Bright chip runs only an E71-type stock and has to carry the Bright's blocks (its type-2 AFC output stops without them, fact 15), an E71 board with an HD155153NP an EL71-type stock without them. | el71, e71 | `platform/gsm/siegsm_l1hw.c`; host test `test_rf_detect` | from FW89 code |
+| 24 | **FW89 against the stock** (T-E71-TXP, both channels): the first init window's fourteen traced telegrams (the model doesn't print repeated R0 writes) are the stock's, R7's sub-range and R5 3–6 included, the later windows send R0 for R4 and R7 as the stock's do, and the burst's R1, R3 (+113.5 µs) and R6 (+551.4 µs) match within 0.2 µs, the ramp RAM too. | e71 | T-E71-TXP | verified (emulator) |
+
+## Open questions
+
+1. What R0, R3–R6 and the R5 sub-registers do beyond the values sent; what +0x2C [3] (5548 →
+   5552) and ops +0x1E/+0x20 mean.
+2. Why CODON moves 0x1A ticks earlier on the E71 (fact 12): a longer transmit path delay is a
+   guess. Only a real network checks the burst position.
+3. The sub-range's movement while camped (A0BA4F10) and how the stock learns 5436 (it is EEFULL,
+   so it is written on the phone).
