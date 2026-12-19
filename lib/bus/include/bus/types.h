@@ -126,6 +126,7 @@
 	X(TELEPHONY_REQ_RADIO,     0x0906) /* to BUS_EP_TELEPHONY: struct telephony_radio_req; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_SMS,       0x0907) /* BUS_TOPIC_TELEPHONY: uint32_t changed message id */ \
 	X(TELEPHONY_EVT_USSD,      0x0908) /* BUS_TOPIC_TELEPHONY: uint32_t session id */ \
+	X(TELEPHONY_REQ_TRANSMIT,  0x0909) /* to BUS_EP_TELEPHONY: struct telephony_transmit_req; reply status 0 or -errno, struct telephony_transmit */ \
 	X(JAVA_REQ_RUN,            0x0A01) /* to BUS_EP_JAVA: struct java_req (java/java.h); reply: status */ \
 	X(JAVA_REQ_STOP,           0x0A02) /* reply once ended: status 0, -EINVAL or -ETIMEDOUT */ \
 	X(JAVA_REQ_STATUS,         0x0A03) /* reply: struct java_status */ \

@@ -216,6 +216,11 @@ emu_tests() {
 	# setting read at start), GSM on resumes the search, Restart boots FW89 again, Switch off
 	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \
 		test/emu/power_menu_test.py --no-build
+	# Developer → GSM transmit (D38): off and on again from the row, each kept and read at the
+	# restart its dialog offers ("telephony: transmit off", "on"); the S68's start refuses it (no
+	# calibration block 27), its row says so and "on" is refused with a dialog
+	emu_test transmit 'el71 s75 s68' '^(start|setting|restart|FAIL|PASS)' \
+		test/emu/transmit_test.py --no-build
 	# Restart (doc/hw/watchdog.md facts 24-31): the method line whole on the console, the stock's
 	# restart sequence before SCU_RST_CON; RAM boot: the boot ROM and the stock's PM_WADOG
 	# take-over after it, powerd's stack; flash: FW89 starts again

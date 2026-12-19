@@ -15,6 +15,7 @@
 
 #include <fw89/app.h>
 #include <fw89/audio.h>
+#include <fw89/bus.h>
 #include <fw89/canvas.h>
 #include <fw89/fs.h>
 #include <fw89/media.h>
@@ -245,6 +246,9 @@ static void test_sms_without_service(void) {
 	CHECK_INT(fw89_ussd_cancel(1), -ENOSYS);
 	CHECK_INT(fw89_sms_read(1), -ENOSYS);
 	CHECK_INT(fw89_sms_delete(1), -ENOSYS);
+	struct fw89_transmit tx;
+	CHECK_INT(fw89_telephony_transmit_get(&tx), -ENOSYS);
+	CHECK_INT(fw89_telephony_transmit_set(true, NULL), -ENOSYS);
 }
 
 static void test_audio(void) {
@@ -256,8 +260,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x002e);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 46);
+	CHECK_INT(fw89_api_version(), 0x0030);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 48);
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */

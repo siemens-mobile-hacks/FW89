@@ -28,7 +28,8 @@
  *   telephony: transmit <on|off> | transmit refused (<why>, block <id>, <-errno>)   (at start)
  *   telephony: location updating of <path> <on|off> <0|-errno>   (the line turned over)
  *   telephony: transmit setting <on|off> <0|-errno> (from the next start) | transmit setting
- *              refused (<why>, block <id>, <-errno>)   (fw89 radio tx on|off)
+ *              refused (<why>, block <id>, <-errno>)   (fw89 radio tx on|off, Developer → GSM
+ *              transmit: TELEPHONY_REQ_TRANSMIT)
  *   telephony: summary <1|5|30> heap used=<bytes> grown=<+-bytes> free=<bytes> largest=<bytes> pm=<n> fbsb=<n>
  *              ccch_mode=<n> dm_est=<n> data_ind=<n> [stack=<bytes>/<bytes>, release, at 30]
  *   the report (fw89 telephony report [SECONDS|off]), ending with its l1ctl line:
@@ -170,6 +171,7 @@ static void update_config_imei(const char *path, const char *imei) {
 }
 
 static bool transmit; /* this session may transmit (transmit_decide()) */
+static enum telephony_transmit_refusal transmit_refused; /* at this start */
 
 /* The location update follows whether this session may transmit: an existing configuration's
  * line is turned over when it says the other. Any other text stays the user's. */
@@ -499,31 +501,43 @@ int telephony_radio_user(bool on) {
 }
 
 /* Why this phone may not transmit (the phone's own IMEI unknown, or its transmit calibration
- * failing its check), or NULL; *block the block at fault. */
-static const char *transmit_refusal(unsigned int *block, int *err) {
+ * failing its check), or NULL; *block the block at fault, *kind the reason for the UI. */
+static const char *transmit_refusal(unsigned int *block, int *err,
+        enum telephony_transmit_refusal *kind) {
 	char imei[PLATFORM_IMEI_DIGITS + 1];
 	enum platform_imei_status st = platform_imei(imei);
 
 	*block = 0;
 	*err = 0;
+	*kind = TELEPHONY_TX_ALLOWED;
 	if (st != PLATFORM_IMEI_OK) {
 		*err = -EPERM;
+		*kind = TELEPHONY_TX_NO_IMEI;
 		return platform_imei_why(st);
 	}
 	*err = gsm_l1_transmit_check(block);
+	if (*err < 0)
+		*kind = TELEPHONY_TX_NO_CALIBRATION;
 	return *err < 0 ? "calibration" : NULL;
+}
+
+static bool transmit_setting(void) {
+	pthread_mutex_lock(&set_lock);
+	bool want = settings(false) ? settings_get_bool(set, KEY_TRANSMIT) : !GSM_L1_RECEIVE_ONLY;
+	pthread_mutex_unlock(&set_lock);
+	return want;
 }
 
 /* At the start: the owner's setting (flash images on unless set off, RAM boot off unless set
  * on), then the checks. One line either way, the console's record of what this session may do. */
 static void transmit_decide(void) {
-	pthread_mutex_lock(&set_lock);
-	bool want = settings(false) ? settings_get_bool(set, KEY_TRANSMIT) : !GSM_L1_RECEIVE_ONLY;
-	pthread_mutex_unlock(&set_lock);
+	bool want = transmit_setting();
 	unsigned int block;
 	int err;
-	const char *why = want ? transmit_refusal(&block, &err) : NULL;
+	enum telephony_transmit_refusal kind = TELEPHONY_TX_ALLOWED;
+	const char *why = want ? transmit_refusal(&block, &err, &kind) : NULL;
 
+	transmit_refused = kind;
 	transmit = want && !why && gsm_l1_set_transmit(true) == 0;
 	if (!transmit)
 		(void)gsm_l1_set_transmit(false);
@@ -533,10 +547,10 @@ static void transmit_decide(void) {
 		printf("telephony: transmit %s\n", transmit ? "on" : "off");
 }
 
-int telephony_transmit_user(bool on) {
+static int transmit_set(bool on, enum telephony_transmit_refusal *kind) {
 	unsigned int block;
 	int err = 0, ret;
-	const char *why = on ? transmit_refusal(&block, &err) : NULL;
+	const char *why = on ? transmit_refusal(&block, &err, kind) : NULL;
 
 	if (why) {
 		printf("telephony: transmit setting refused (%s, block %u, %d)\n", why, block, err);
@@ -546,6 +560,25 @@ int telephony_transmit_user(bool on) {
 	ret = settings(true) ? settings_set_bool(set, KEY_TRANSMIT, on) : -errno;
 	pthread_mutex_unlock(&set_lock);
 	printf("telephony: transmit setting %s %d (from the next start)\n", on ? "on" : "off", ret);
+	return ret;
+}
+
+int telephony_transmit_user(bool on) {
+	enum telephony_transmit_refusal kind;
+
+	return transmit_set(on, &kind);
+}
+
+int telephony_transmit_request(uint8_t op, struct telephony_transmit *out) {
+	enum telephony_transmit_refusal now = TELEPHONY_TX_ALLOWED;
+	int ret = 0;
+
+	if (op == TELEPHONY_TX_SET_OFF || op == TELEPHONY_TX_SET_ON)
+		ret = transmit_set(op == TELEPHONY_TX_SET_ON, &now);
+	else if (op != TELEPHONY_TX_GET)
+		ret = -EINVAL;
+	*out = (struct telephony_transmit){.setting = transmit_setting(), .on = transmit,
+	        .refused = (uint8_t)(ret == -EPERM ? now : transmit_refused)};
 	return ret;
 }
 

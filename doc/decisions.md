@@ -945,6 +945,17 @@ default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit
   of the registration (`uidemo.wait_registered`), and every other check runs as before. No board
   name is in the tests: once the S68's transmit facts exist and its start says `transmit on`, its
   tests take the full registration checks again. The refusal rules and the switch are unchanged.
+- **The switch in the UI (2026-12-18, owner-approved task).** Menu → Developer → GSM transmit,
+  in every image (release ones too, so it no longer needs the debug console), sets the same key
+  `transmit` through `TELEPHONY_REQ_TRANSMIT` (SDK 0.48 `fw89_telephony_transmit_get`/`_set`),
+  with the same checks and console lines as `fw89 radio tx`. Its line says the kept setting and
+  this session at once: *On*, *Off*, *On after restart*, *Off after restart*, or why this start
+  refused it (*Refused: no calibration*, *Refused: IMEI not read*). A refused "on" shows a dialog
+  that says why and changes nothing; a change that differs from this session offers a restart
+  (`fw89_restart`, the END menu's Restart); nothing is switched in the running session.
+  `test/ui/transmit.walk` and `test/emu/transmit_test.py` (EL71 and S75 off and on across
+  restarts; the S68's real refusal, no fault injected) cover it. The defaults and the refusal
+  rules are unchanged.
 
 *Amended 2026-12-11, the AMD command set, after the owner's S75 printed `flash id: cs0 0000:0000
 cfi 0002 32 MiB, cs2 0000:0000 cfi 0002 32 MiB` and `data: FAIL probe no CFI flash`.* That phone

@@ -168,6 +168,28 @@ int fw89_telephony_pin(const char *pin);
    (on) when the radio can't start. (SDK 0.20) */
 int fw89_telephony_radio(bool on);
 
+/* GSM transmit, the owner's switch (Developer → GSM transmit, decisions D38; SDK 0.48): kept for
+   the next start, never for this session. Why transmitting is refused: */
+enum fw89_transmit_refusal {
+	FW89_TX_ALLOWED = 0,
+	FW89_TX_NO_IMEI,        /* the phone's own IMEI was not read */
+	FW89_TX_NO_CALIBRATION, /* the phone's transmit calibration is missing or fails its check */
+};
+
+struct fw89_transmit {
+	bool setting;    /* kept: transmit from the next start */
+	bool on;         /* this session transmits */
+	uint8_t refused; /* enum fw89_transmit_refusal: why on was refused at this start, or by
+	                    fw89_telephony_transmit_set() when it returns -EPERM */
+};
+
+/* The switch now. 0, or -ENOSYS without a telephony build. */
+int fw89_telephony_transmit_get(struct fw89_transmit *out);
+/* Keeps the switch for the next start. 0, -EPERM when on is refused (nothing changes; out->refused
+   says why), -ENOSYS without a telephony build, or the setting's write error. out (may be NULL)
+   is the switch afterwards. */
+int fw89_telephony_transmit_set(bool on, struct fw89_transmit *out);
+
 typedef void (*fw89_event_fn)(const struct fw89_event *ev, void *ctx);
 
 /* Calls fn for every event whose type is in mask (FW89_EV_MASK bits) until the app closes or

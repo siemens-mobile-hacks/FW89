@@ -27,6 +27,36 @@ void telephony_radio_timing(void);
 int telephony_transmit_user(bool on);
 /* Transmitting allowed in this session (the setting and the checks at the start). */
 bool telephony_transmit_on(void);
+
+/* Why transmitting was refused: the phone's own IMEI not read, or its transmit calibration
+ * missing or failing its check. */
+enum telephony_transmit_refusal {
+	TELEPHONY_TX_ALLOWED = 0,
+	TELEPHONY_TX_NO_IMEI,
+	TELEPHONY_TX_NO_CALIBRATION,
+};
+
+/* TELEPHONY_REQ_TRANSMIT (Developer → GSM transmit): op 0 reads, 1 sets off, 2 sets on, as
+ * telephony_transmit_user(). The reply's status is 0 or -errno (-EPERM: on refused, nothing
+ * changed) and its payload a struct telephony_transmit. */
+enum telephony_transmit_op {
+	TELEPHONY_TX_GET = 0,
+	TELEPHONY_TX_SET_OFF,
+	TELEPHONY_TX_SET_ON,
+};
+
+struct telephony_transmit_req {
+	uint8_t op; /* enum telephony_transmit_op */
+};
+
+struct telephony_transmit {
+	uint8_t setting; /* the kept setting, for the next start */
+	uint8_t on;      /* this session transmits (telephony_transmit_on()) */
+	uint8_t refused; /* enum telephony_transmit_refusal: at this start, or of a refused SET_ON */
+};
+
+/* The request's work (status.c answers it on the bus). 0 or -errno, *out filled either way. */
+int telephony_transmit_request(uint8_t op, struct telephony_transmit *out);
 /* fw89 telephony report: the service's counters on the console now (the heap, layer 1's
  * requests and indications, the in-process transport), ending with "telephony: l1ctl ...". */
 void telephony_report(void);

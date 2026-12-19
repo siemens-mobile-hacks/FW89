@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The SIM's PIN, the calls and GSM on/off (fw89/bus.h): a TELEPHONY_REQ_PIN, _CALL or _RADIO on
- * the bus to services/telephony, which has the stack. Without a telephony build nothing answers:
- * -ENOSYS.
+ * The SIM's PIN, the calls, GSM on/off and the transmit switch (fw89/bus.h): a
+ * TELEPHONY_REQ_PIN, _CALL, _RADIO or _TRANSMIT on the bus to services/telephony, which has the
+ * stack. Without a telephony build nothing answers: -ENOSYS.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -10,6 +10,7 @@
 #include <sys/types.h>
 
 #include <bus/bus.h>
+#include <fw89/bus.h>
 #include <fw89/sms.h>
 #include <fw89/sim_menu.h>
 #include <fw89/ussd.h>
@@ -110,6 +111,37 @@ int fw89_telephony_radio(bool on) {
 	if (n < 0)
 		return n == -ENOENT ? -ENOSYS : (int)n;
 	return reply.h.status;
+}
+
+static int transmit_request(uint8_t op, struct fw89_transmit *out) {
+	struct bus *b = sdk_port_bus();
+	struct telephony_transmit_req r = {.op = op};
+	struct telephony_transmit t;
+	struct bus_msg reply;
+	ssize_t n;
+
+	if (!b)
+		return -ENOSYS;
+	n = bus_call(b, BUS_EP_TELEPHONY, TELEPHONY_REQ_TRANSMIT, &r, sizeof(r), &reply, CALL_MS);
+	if (n < 0)
+		return n == -ENOENT ? -ENOSYS : (int)n;
+	if (n < (ssize_t)sizeof(t))
+		return reply.h.status < 0 ? reply.h.status : -EIO;
+	memcpy(&t, reply.data, sizeof(t));
+	if (out)
+		*out = (struct fw89_transmit){.setting = t.setting != 0, .on = t.on != 0,
+		        .refused = t.refused == TELEPHONY_TX_NO_IMEI ? FW89_TX_NO_IMEI :
+		                   t.refused == TELEPHONY_TX_NO_CALIBRATION ? FW89_TX_NO_CALIBRATION :
+		                                                              FW89_TX_ALLOWED};
+	return reply.h.status;
+}
+
+int fw89_telephony_transmit_get(struct fw89_transmit *out) {
+	return transmit_request(TELEPHONY_TX_GET, out);
+}
+
+int fw89_telephony_transmit_set(bool on, struct fw89_transmit *out) {
+	return transmit_request(on ? TELEPHONY_TX_SET_ON : TELEPHONY_TX_SET_OFF, out);
 }
 
 /* The service serializes access to the store. Keep its structure private. */
