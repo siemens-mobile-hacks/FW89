@@ -585,7 +585,14 @@ emu_prepare() {
 	needed mp3-model && prepare mp3-model python3 test/emu/mp3_dsp_test.py --prepare
 	needed host-tools && prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
 		cmake --build build/host --target audiod_render amrtool pcmdec'
-	needed mksieffs && prepare mksieffs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89; fw89.build_mksieffs()'
+	# mksieffs, and each board's empty /data (tools/fw89.py empty_data_image): a test's flash
+	# carries it unless the test asks for an erased region (--blank-data), so that its first boot
+	# mounts instead of formatting.
+	needed mksieffs && prepare mksieffs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89
+fw89.build_mksieffs()
+for board in sys.argv[1:]:
+    fw89.log(str(fw89.empty_data_image(board, True)))' $(for board in $EMU_BOARDS; do
+		[ "$board" = s66 ] || [ "$board" = s65 ] || echo "$board"; done)
 	# boot.sh installs the bsp's node_modules on its first run.
 	needed bsp-boot && prepare bsp-boot third_party/bsp/boot.sh --help
 	needed card-image && prepare card-image python3 test/fixtures/card/gen.py image build/check-card.img

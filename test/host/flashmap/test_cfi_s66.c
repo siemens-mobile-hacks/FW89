@@ -13,6 +13,10 @@
 static bool ready;
 static uint32_t ticks;
 static unsigned read_array, stores;
+/* Status bits besides SR7 that the chip reports, and the last commands written. */
+static uint16_t sr_extra;
+static uint16_t cmds[8];
+static unsigned ncmds;
 
 uint32_t cfi_irq_mask(void) {
 	return 0;
@@ -38,12 +42,14 @@ void hal_msleep(uint32_t ms) {
 
 uint16_t cfi_get(uint32_t addr) {
 	assert(addr == BASE + 0x260000);
-	return ready ? HAL_CFI_SR_READY : 0;
+	return ready ? HAL_CFI_SR_READY | sr_extra : 0;
 }
 
 void hal_cfi_put(uint32_t addr, uint16_t value) {
 	assert(addr == BASE + 0x260000);
 	stores++;
+	if (ncmds < 8)
+		cmds[ncmds++] = value;
 	if (value == 0xff)
 		read_array++;
 }
@@ -167,6 +173,24 @@ int main(void) {
 	ready = true;
 	assert(!hal_cfi_poll(&chip, BASE + 0x260000));
 	assert(!hal_cfi_busy() && read_array == 1);
-	puts("PASS SGOLD stock and disk NOR guards (A new and old, B), apps area, protected ranges, timeout");
+	/* The blank check (doc/hw/nor-flash.md fact 38): the performance command set's only. */
+	unsigned before = stores;
+	assert(hal_cfi_blank_check(&chip, BASE + 0x260000) == HAL_CFI_ERR_PARAM && stores == before);
+	struct hal_cfi_chip perf = chip;
+	perf.cmdset = HAL_CFI_CMDSET_INTEL_PERF;
+	assert(hal_cfi_blank_check(&perf, BASE + 0x20000) == HAL_CFI_ERR_REFUSED && stores == before);
+	ncmds = 0;
+	unsigned arrays = read_array;
+	assert(hal_cfi_blank_check(&perf, BASE + 0x260000) == 1);
+	assert(ncmds == 4 && cmds[0] == 0x50 && cmds[1] == 0xBC && cmds[2] == 0xD0 && cmds[3] == 0xFF);
+	assert(read_array == arrays + 1 && !hal_cfi_busy());
+	sr_extra = HAL_CFI_SR_ERASE_ERR;
+	ncmds = 0;
+	assert(hal_cfi_blank_check(&perf, BASE + 0x260000) == 0);
+	assert(ncmds == 5 && cmds[3] == 0x50 && cmds[4] == 0xFF && !hal_cfi_busy());
+	sr_extra = HAL_CFI_SR_VPP_ERR;
+	assert(hal_cfi_blank_check(&perf, BASE + 0x260000) == HAL_CFI_ERR_VPP);
+	sr_extra = 0;
+	puts("PASS SGOLD stock and disk NOR guards (A new and old, B), apps area, protected ranges, timeout, blank check");
 	return 0;
 }

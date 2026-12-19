@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import data_image  # noqa: E402
 from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_ok, run,  # noqa: E402
                     wait_registered)
 
@@ -78,7 +79,6 @@ def one_run(a, flash, name, device, label, failures):
             failures.append(f'{label}: the boot read "{line}", expected {TEST_IMEI}')
         if label == 'spansion':
             # /rom is read from the flash after the banner: the die is back in read-array mode.
-            # (The first start then formats the empty data region, 1 s an erase on this model.)
             if not phone.wait(re.compile(rb'rom: /rom romfs'), m.end() if m else 0, 60):
                 failures.append(f'{label}: no "rom: /rom romfs" after the OTP read')
             else:
@@ -172,7 +172,8 @@ def check(a, base):
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
     flash = out / 'flash-test-imei.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+         '--image', out / f'fw89-{a.board}.img', '--out', flash] +
+        data_image.args(a.board, out / 'gen/flashmap.json'))
     name = a.name or f'imei-{a.board}'
     one_run(a, flash, name, f'siemens-{a.board}', 'otp', failures)
     if a.board == 's75':

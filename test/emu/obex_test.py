@@ -33,6 +33,8 @@ import time
 import tty
 from pathlib import Path
 
+import data_image
+
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
@@ -350,8 +352,8 @@ def main():
         out = ROOT / 'build' / f'{a.board}-debug'
         flash = work / 'flash.bin'
         run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
-             Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash],
-            stdout=subprocess.DEVNULL)
+             Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash,
+             *data_image.args(a.board, out / 'gen/flashmap.json')], stdout=subprocess.DEVNULL)
     make_card(work / 'card')
     phone = Phone(a, flash)
     failure = None

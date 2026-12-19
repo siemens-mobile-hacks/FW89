@@ -7,8 +7,7 @@ the phone's own stock data put in by fw89img build-flash (FW89_FULLFLASH_<BOARD>
   1. --board s75 on siemens-s75 and siemens-s75+spansion (the S75's AMD dies), --board s68 on
      siemens-s68 and siemens-s68+intel-pair: the banner's "board=<b> hwid=<n>", the start's "board: <b>
      image=sgold2-132x176, <facts>" with the chip, the dies on CS0/CS2/CS3, the hardware ID and
-     the bootcore the emulated phone has, and "fw89 board" saying the same (not on the AMD dies,
-     whose first start formats the data region for minutes);
+     the bootcore the emulated phone has, and "fw89 board" saying the same (not on the AMD dies);
      The other dies of the stocks' tables FW89 drives (doc/hw/flash-chips.md), fitted to the phone
      with tools/emu/emu.py's +flash-VVVV.DDDD[-VVVV.DDDD] variant: the board found the same, with the
      timings the stocks write for those dies (two 880D in burst, one 887E on the S68) or the
@@ -29,6 +28,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import data_image  # noqa: E402
 from uidemo import EMU, FW89IMG, ROOT, emu_ok, run  # noqa: E402
 
 IMAGE = 'sgold2-132x176'
@@ -147,9 +147,9 @@ def good(name, flash, device, board, failures):
         if not wait(name, re.compile(rb'fw89_main: start board=%s ' % board.encode()), 90):
             failures.append(f'{label}: no "fw89_main: start board={board}"')
             return
-        # build-flash erases the data region. The first boot mounts one fresh volume.
+        # The flash carries an empty /data (test/emu/data_image.py): the boot mounts it.
         if device == 's68+intel-pair' and b'data: /data sieffs,' not in log_of(name).read_bytes():
-            failures.append(f'{label}: fresh data volume not mounted')
+            failures.append(f'{label}: the empty data volume not mounted')
         start = log_of(name).stat().st_size
         if not emu_ok('serial', name, '--send', r'fw89 board\r', '--expect',
                       r'board: \S+ image=[^\r\n]*\r?\n', '--timeout', 30):
@@ -204,7 +204,8 @@ def main():
     out = ROOT / 'build' / f'{a.board}-debug'
     flash = out / 'flash-test-detect.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
-         str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img', '--out', flash])
+         str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img', '--out', flash] +
+        data_image.args(a.board, out / 'gen/flashmap.json'))
     name = a.name or f'detect-{a.board}'
     # Short instance names: the emulator's socket paths under build/run/<name> must stay within
     # AF_UNIX's 108 bytes in a worktree with a long path.

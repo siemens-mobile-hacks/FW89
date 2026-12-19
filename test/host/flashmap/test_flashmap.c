@@ -309,6 +309,25 @@ static void test_erase_program(void) {
 #endif
 }
 
+/* The EL71's chip checks a block blank (0xBC); the S75's Intel chips have no such command. Run
+ * after test_erase_program(): every block erased, the first one programmed at its end. */
+static void test_blank_check(void) {
+	const struct flashmap_data *d = flashmap_data();
+#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
+	CHECK(flashmap_blank_check(d->block) == 1, "an erased block is blank");
+	CHECK(flashmap_blank_check(0) == 0, "a programmed block is not");
+	fake_weak_block = d->start + 2 * d->block;
+	CHECK(flashmap_blank_check(2 * d->block) == 0, "an erase cut late reads FF but is not blank");
+	fake_weak_block = 0;
+	CHECK(fake_unlocked_now == 0, "a blank check unlocks nothing");
+#else
+	CHECK(flashmap_blank_check(d->block) == HAL_CFI_ERR_PARAM, "no blank check: %d",
+	        flashmap_blank_check(d->block));
+#endif
+	CHECK(flashmap_blank_check(d->block / 2) == HAL_CFI_ERR_PARAM, "an unaligned check is refused");
+	CHECK(flashmap_blank_check(d->size) == HAL_CFI_ERR_PARAM, "a check past the end is refused");
+}
+
 /* A chip FW89 can't drive: the region reads, every program and erase fails, nothing is sent. */
 static void test_readonly(void) {
 	uint8_t buf[16], back[16];
@@ -396,6 +415,7 @@ int main(void) {
 	test_grown();
 #endif
 	test_erase_program();
+	test_blank_check();
 	test_eeprom();
 	test_readonly();
 	test_freeze();

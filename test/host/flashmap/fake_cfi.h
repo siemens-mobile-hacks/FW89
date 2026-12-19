@@ -6,7 +6,9 @@
 
 /* The whole flash window, FW89_FLASH_SIZE bytes at FW89_FLASH_BASE. */
 extern uint8_t *fake_flash;
-extern unsigned fake_erases, fake_programs, fake_unlocked_now;
+extern unsigned fake_erases, fake_programs, fake_unlocked_now, fake_blank_checks;
+/* A block whose erase was cut late: it reads all FF and fails the blank check. */
+extern uint32_t fake_weak_block;
 extern jmp_buf fake_panic_jmp;
 extern char fake_panic_msg[256];
 

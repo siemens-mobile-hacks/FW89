@@ -34,6 +34,8 @@ import sys
 import time
 from pathlib import Path
 
+import data_image
+
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -190,7 +192,7 @@ def check(a, base):
     image = out / (f'fw89-{board}.img' if config == 'fw89' else f'nuttx-{config}.img')
     flash = out / f'flash-test-{config}.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
-         '--image', image, '--out', flash])
+         '--image', image, '--out', flash] + data_image.args(board, flashmap))
 
     con = Console(a.name or f'nuttx-port-{board}-{config}')
     start = time.monotonic()

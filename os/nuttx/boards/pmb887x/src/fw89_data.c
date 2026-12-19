@@ -50,6 +50,8 @@
 #define DATA_DEV "/dev/data"
 #define DATA_PROG 16u
 #define FORMAT_POINT "/fw89format"
+/* os/nuttx/patches/0005-sieffs.patch: the chip's blank check of one erase block. */
+#define SIEFFS_MTDIOC_BLANKCHECK _MTDIOC(0x0080)
 
 struct data_mtd {
 	struct mtd_dev_s mtd;
@@ -156,6 +158,23 @@ static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
 	return err ? to_errno(err) : (int)nblocks;
 }
 
+/* An erase block that reads all FF and that the chip's blank check finds completely erased: 1;
+ * 0 otherwise, also on a chip without the check (doc/hw/nor-flash.md, "Skipping erased blocks"). */
+static int data_blank(struct mtd_dev_s *dev, off_t block) {
+	struct data_mtd *d = (struct data_mtd *)dev;
+	const struct flashmap_data *map = flashmap_data();
+
+	if (block < 0 || block >= (off_t)map->blocks)
+		return -EINVAL;
+	uint32_t off = (uint32_t)block * map->block;
+	if (!writable(off, map->block))
+		return -EROFS;
+	take(d);
+	int r = flashmap_block_erased(off) ? flashmap_blank_check(off) : 0;
+	give(d);
+	return r == 1;
+}
+
 static ssize_t data_bread(struct mtd_dev_s *dev, off_t startblock, size_t nblocks, uint8_t *buf) {
 	struct data_mtd *d = (struct data_mtd *)dev;
 
@@ -228,6 +247,8 @@ static int data_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
 		case MTDIOC_ERASESTATE:
 			*(uint8_t *)arg = 0xFF;
 			return OK;
+		case SIEFFS_MTDIOC_BLANKCHECK:
+			return data_blank(dev, (off_t)arg);
 		default:
 			return -ENOTTY;
 	}
@@ -345,8 +366,10 @@ static bool g_mounted;
 /* /dev/data exists: also with an unknown layout, which only an erase may write. */
 static bool g_registered;
 
-/* trust_blank: every block was just erased to completion here (reset()), so the format need not
- * erase them again; never for a region found erased at boot, which a cut erase may have left. */
+/* trust_blank: every block was just erased to completion here, or found so by the chip's blank
+ * check (reset()), so the format need not erase them again; never for a region found erased at
+ * boot, which a cut erase may have left (there the chip's blank check alone may spare an erase,
+ * data_blank()). */
 static int mount_single(const char *point, bool format, bool trust_blank) {
 	static char base[40];
 	char options[64];
@@ -410,9 +433,11 @@ static int reset(void) {
 	int ret = 0;
 	for (size_t i = 0; i < map->blocks && ret >= 0; i++) {
 		uint32_t started = storage_progress_ms();
-		ret = data_erase(&g_data_mtd.mtd, (off_t)i, 1);
+		bool erase = data_blank(&g_data_mtd.mtd, (off_t)i) != 1;
+		if (erase)
+			ret = data_erase(&g_data_mtd.mtd, (off_t)i, 1);
 		if (ret >= 0)
-			storage_progress_block(started, true);
+			storage_progress_block(started, erase);
 	}
 	if (ret < 0)
 		goto fail;

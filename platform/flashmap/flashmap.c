@@ -483,6 +483,29 @@ int flashmap_erase(uint32_t off) {
 	return each_block(g_data.start + off, g_data.block, NULL, true);
 }
 
+int flashmap_blank_check(uint32_t off) {
+	if (off % g_data.block || off >= g_data.size)
+		return HAL_CFI_ERR_PARAM;
+	uint32_t addr = g_data.start + off, end = addr + g_data.block;
+	flashmap_check(addr, g_data.block);
+	if (g_op_lock_ready)
+		hal_mutex_lock(&g_op_lock);
+	int r = g_frozen ? HAL_CFI_ERR_REFUSED : 1;
+	while (r == 1 && addr < end) {
+		const struct hal_cfi_chip *c = chip_at(addr);
+		uint32_t start, size;
+		if (!c || hal_cfi_block(c, addr, &start, &size))
+			r = HAL_CFI_ERR_PARAM;
+		else {
+			r = hal_cfi_blank_check(c, start);
+			addr = start + size;
+		}
+	}
+	if (g_op_lock_ready)
+		hal_mutex_unlock(&g_op_lock);
+	return r;
+}
+
 static void (*g_hold)(bool on);
 static uint32_t g_ee_addr[HAL_CFI_EEPROM_RANGES];
 
