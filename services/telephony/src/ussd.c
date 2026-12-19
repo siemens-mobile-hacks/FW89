@@ -8,6 +8,7 @@
 #include <siegsm/l23/osmo_l23_ussd.h>
 #include <telephony/ussd.h>
 
+#include "diag.h"
 #include "status.h"
 #include "ussd_internal.h"
 
@@ -80,12 +81,17 @@ int telephony_ussd_send(const char *code, uint32_t *id) {
 	if (len < 2 || (*code != '*' && *code != '#') || code[len - 1] != '#' ||
 	    strspn(code, "*#0123456789") != len)
 		return -EINVAL;
-	if (!telephony_transmit_on())
+	if (!telephony_transmit_on()) {
+		telephony_diag_event(DIAG_USSD_REFUSED, "-EPERM (transmit off)");
 		return -EPERM;
+	}
 	struct telephony_status status;
 	if (!telephony_radio_on() || telephony_status(&status) ||
-	    (status.registration != TELEPHONY_REGISTERED && status.registration != TELEPHONY_ROAMING))
+	    (status.registration != TELEPHONY_REGISTERED && status.registration != TELEPHONY_ROAMING)) {
+		telephony_diag_event(DIAG_USSD_REFUSED, "-ENETDOWN (%s)",
+		                     telephony_radio_on() ? "not registered" : "radio off");
 		return -ENETDOWN;
+	}
 	pthread_mutex_lock(&lock);
 	uint32_t next = session.id == UINT32_MAX ? 1 : session.id + 1;
 	int rc = !ready ? -EAGAIN : active() ? -EBUSY : osmo_l23_ussd_send(next, code);
@@ -114,8 +120,10 @@ int telephony_ussd_get(uint32_t id, int *status, bool *more, char text[TELEPHONY
 int telephony_ussd_reply(uint32_t id, const char *text) {
 	if (!text || !*text)
 		return -EINVAL;
-	if (!telephony_transmit_on())
+	if (!telephony_transmit_on()) {
+		telephony_diag_event(DIAG_USSD_REFUSED, "-EPERM (transmit off)");
 		return -EPERM;
+	}
 	if (!telephony_radio_on())
 		return -ENETDOWN;
 	pthread_mutex_lock(&lock);

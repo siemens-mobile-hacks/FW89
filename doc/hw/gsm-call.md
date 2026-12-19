@@ -222,3 +222,23 @@ and exact RP-ERROR frames, and checks the unchanged relay expiry.
 It finishes with the correct RP-ACK, a matching rejection, an MM error
 or an MM release. Each leaves the transaction list empty and permits
 the next submission.
+
+## Without a registration (stock EL71 v45, emulator, 2026-12-19)
+
+The stock EL71 v45 ran in the emulator on its built-in cell 001-01, with a virtual SIM of
+operator 262-01 whose EF_FPLMN (3F00/7F20/6F7B) lists 001-01, so the cell is camped on but may
+not be registered on:
+
+- The idle screen's operator line reads "Network search", not the cell's name. The bars show the
+  camp's level and the left softkey is "Info".
+- 123 and Send show a popup "Netw. blocked" with the number, then "Save number to phonebook?".
+  No call screen comes up.
+- With no SIM the idle screen says "Please insert your SIM card!" and the left softkey is "SOS".
+  No operator is shown.
+- Registered, the line reads "CC 001 NC 01" and the softkeys are Inbox and My menu.
+
+The English language pack in the fullflash also has "Registering with network", "Limited
+service", "Permitted network not found", "Network access blocked locally", "No service",
+"Netw. rejected" and "Emergency call" (file offsets 0x15c2600-0x15c2a00); "Network search" is at
+0x15c1b07. FW89 follows the stock: on a camp without a registration the idle screen names the
+state, not the cell ([../ui/README.md](../ui/README.md), "Status bar").

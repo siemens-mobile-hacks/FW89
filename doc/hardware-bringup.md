@@ -491,8 +491,11 @@ report it.
 
 **Send back:** the whole console log from `boot.sh` to the switch-off; which network the stock
 firmware shows on this phone at the same spot (name, bars); with no cell found after 2 minutes,
-also the output of `fw89 radio` and `fw89 telephony report`, and the last `telephony: fbsb`,
-`telephony: fbsb sweep` and `telephony: pm scan` lines. The report's `telephony: l1 rx calibration eelite afc=<hex>` line says the receive gains come
+also the output of `fw89 radio`, and the last `telephony: fbsb`,
+`telephony: fbsb sweep` and `telephony: pm scan` lines. The telephony report needs no command: a search that ends with no
+cell, a failed location update or GPRS attach, a lost camp and a refused call, SMS or transmitter
+each log it by themselves (`telephony: event ...`, `telephony: state ...`, then the report; the
+first of each kind, then at most one every ten minutes). The report's `telephony: l1 rx calibration eelite afc=<hex>` line says the receive gains come
 from the phone's own EELITE (else `nominal` with the block at fault); the frequency correction's
 start value isn't from the calibration yet ([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) fact 23), so "no cell found" is a possible first result, and the log says why.
 

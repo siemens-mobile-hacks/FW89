@@ -44,7 +44,13 @@
  *   telephony: reserve <bytes> <0|-errno>   (at start: the stack's own memory for when the heap is
  *              short, doc/gsm.md "When memory runs out"; its episodes' lines are osmo_mem.c's)
  *   telephony: <off|searching|unregistered|registered|roaming> <operator|-> signal <0-4>
- *   telephony: dial refused <-errno>
+ *   telephony: dial refused <-errno> (<why>)
+ *   telephony: event <kind> <detail> [(<n> more held back)]   (below, telephony_diag_event())
+ *   telephony: state transmit <on|off|refused (<why>, block <id>, <-errno>)> radio <on|off>
+ *              <registration>[ (<limit>)] mm "<state>[/<idle substate>]" lu <attempts>/<cause>
+ *              gmm <none|idle|attaching|attached> attach-failed <n>/<cause> cell <arfcn|->
+ *              rxlev <dBm|-> plmn <mcc-mnc|-> afc <0xvalue> <afc status> subrange <status>
+ *              [<applied>-><next>]
  *
  * When layer 1 refuses to start, the app is not started: "telephony: start both <-errno>", the
  * status "off", and every call and PIN request answered -ENETDOWN at once (status.c).
@@ -64,6 +70,7 @@
 #include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -73,6 +80,7 @@
 
 #include <siegsm/l23/osmo_exit.h>
 #include <siegsm/l23/osmo_l1ctl_inproc.h>
+#include <siegsm/l23/osmo_l23_status.h>
 #include <siegsm/l23/osmo_mem.h>
 #include <siegsm/gsm_l1.h>
 #include <platform/dsp.h>
@@ -83,6 +91,7 @@
 #include <telephony/telephony.h>
 
 #include <siegsm/l1.h>
+#include "diag.h"
 #include "status.h"
 
 #define APP "both"
@@ -175,6 +184,10 @@ static void update_config_imei(const char *path, const char *imei) {
 
 static bool transmit; /* this session may transmit (transmit_decide()) */
 static enum telephony_transmit_refusal transmit_refused; /* at this start */
+/* Why, for the state line: NULL when transmitting or off by the setting. */
+static const char *transmit_why;
+static unsigned int transmit_block;
+static int transmit_err;
 
 /* The location update follows whether this session may transmit: an existing configuration's
  * line is turned over when it says the other. Any other text stays the user's. */
@@ -302,13 +315,26 @@ static size_t stack_used(size_t *reserved) {
  * The report: a summary line at 1, 5 and 30 s after the start, and the whole report (the heap,
  * layer 1's counters, the stack, the in-process transport) when the console asks for it, once
  * or every few seconds (fw89 telephony report; the GPRS data flow is followed from it,
- * doc/hw/gsm-l1-dsp.md). Nothing else comes by itself: a phone that searches for hours keeps its
- * console.
+ * doc/hw/gsm-l1-dsp.md). It also comes by itself after an event that matters (diag.h: a failed
+ * location update or GPRS attach, a lost camp, a search with no cell, a refused request or
+ * transmitter): the event's line, the state line, then the report, so each failure carries the
+ * state in a log that rotates. Each kind is logged the first time, then at most once every ten
+ * minutes with the count held back: a phone that fails for hours keeps its console.
  */
 static pthread_mutex_t report_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t report_cond;
 static bool report_thread_up;
 static unsigned report_every; /* seconds, 0: no periodic report */
+/* Events waiting for the report thread, by kind: taken by telephony_diag_event() under diag_lock
+ * only, so a caller never waits for the console. */
+static pthread_mutex_t diag_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct diag_limit diag_limits[DIAG_KINDS];
+static struct {
+	bool pending;
+	uint32_t held;
+	char detail[64];
+} diag_pending[DIAG_KINDS];
+static struct diag_seen diag_seen;
 static uint64_t report_next_ms, start_ms;
 static size_t heap_base;
 
@@ -328,6 +354,122 @@ static uint64_t now_ms(void) {
 
 static unsigned uptime_s(void) {
 	return (unsigned)((now_ms() - start_ms) / 1000u);
+}
+
+static void state_line(void) {
+	static const char *const regs[] = {"off", "searching", "unregistered", "registered",
+	                                   "roaming", "pin-required", "gsm-off"};
+	static const char *const gmms[] = {"none", "idle", "attaching", "attached"};
+	struct telephony_status st;
+	struct l23_state l23;
+	struct gsm_l1_rx_info rx;
+	struct gsm_l1_subrange_info sr;
+	char tx[80], reg[48], cell[8], rxlev[8], sub[40];
+
+	if (transmit)
+		snprintf(tx, sizeof(tx), "on");
+	else if (transmit_why)
+		snprintf(tx, sizeof(tx), "refused (%s, block %u, %d)", transmit_why, transmit_block,
+		         transmit_err);
+	else
+		snprintf(tx, sizeof(tx), "off");
+	if (telephony_status(&st) != 0)
+		snprintf(reg, sizeof(reg), "no-stack");
+	else
+		snprintf(reg, sizeof(reg), "%s%s%s%s",
+		         st.registration < sizeof(regs) / sizeof(regs[0]) ? regs[st.registration] : "?",
+		         st.limit ? " (" : "", telephony_limit_name(st.limit), st.limit ? ")" : "");
+	(void)osmo_l23_state(&l23);
+	gsm_l1_rx_info(&rx);
+	gsm_l1_subrange(&sr);
+	snprintf(cell, sizeof(cell), "%d", l23.arfcn);
+	snprintf(rxlev, sizeof(rxlev), "%d", l23.rxlev_dbm);
+	if (sr.status == GSM_L1_SUBRANGE_OK)
+		snprintf(sub, sizeof(sub), "%s %u->%u", gsm_l1_subrange_name(sr.status), sr.applied,
+		         sr.next);
+	else
+		snprintf(sub, sizeof(sub), "%s", gsm_l1_subrange_name(sr.status));
+	printf("telephony: state transmit %s radio %s %s mm \"%s%s%s\" lu %u/%u gmm %s "
+	       "attach-failed %lu/%u cell %s rxlev %s plmn %s afc 0x%04x %s subrange %s\n",
+	       tx, l1_radio_on() ? "on" : "off", reg, l23.mm[0] ? l23.mm : "-",
+	       l23.mm_idle[0] ? "/" : "", l23.mm_idle, l23.lu_attempts, l23.lu_cause,
+	       l23.gmm < sizeof(gmms) / sizeof(gmms[0]) ? gmms[l23.gmm] : "?",
+	       (unsigned long)l23.attach_failures, l23.attach_cause, l23.arfcn >= 0 ? cell : "-",
+	       l23.rxlev_dbm > -128 ? rxlev : "-", l23.plmn[0] ? l23.plmn : "-", rx.afc,
+	       gsm_l1_afc_name(rx.afc_status), sub);
+}
+
+void telephony_diag_event(int kind, const char *fmt, ...) {
+	uint32_t held;
+	va_list ap;
+
+	if (kind < 0 || kind >= DIAG_KINDS)
+		return;
+	pthread_mutex_lock(&diag_lock);
+	if (diag_limit_take(&diag_limits[kind], now_ms(), &held)) {
+		diag_pending[kind].pending = true;
+		diag_pending[kind].held = held;
+		va_start(ap, fmt);
+		vsnprintf(diag_pending[kind].detail, sizeof(diag_pending[kind].detail), fmt, ap);
+		va_end(ap);
+	}
+	pthread_mutex_unlock(&diag_lock);
+}
+
+void telephony_diag_poll(void) {
+	struct l23_state now;
+
+	if (osmo_l23_state(&now) != 0)
+		return;
+	unsigned events = diag_edges(&diag_seen, &now);
+
+	if (events & (1u << DIAG_LU_FAILED))
+		telephony_diag_event(DIAG_LU_FAILED, "attempt %u cause %u cell %d", now.lu_attempts,
+		                     now.lu_cause, now.arfcn);
+	/* Not transmitting, the configuration has no location update and Osmocom calls that a
+	   failed registration: limited service by design, not a failure. */
+	if ((events & (1u << DIAG_LU_REJECTED)) && transmit)
+		telephony_diag_event(DIAG_LU_REJECTED, "cause %u cell %d", now.lu_cause, now.arfcn);
+	if (events & (1u << DIAG_ATTACH_FAILED))
+		telephony_diag_event(DIAG_ATTACH_FAILED, "count %lu cause %u",
+		                     (unsigned long)now.attach_failures, now.attach_cause);
+	if (events & (1u << DIAG_COVERAGE_LOST))
+		telephony_diag_event(DIAG_COVERAGE_LOST, "searching");
+	if (events & (1u << DIAG_NO_CELL))
+		telephony_diag_event(DIAG_NO_CELL, "search ended with no cell");
+}
+
+static void report_locked(void);
+
+/* The events waiting, each on its line, then the state and the report once for them all. */
+static bool diag_print_locked(void) {
+	bool any = false;
+
+	for (int k = 0; k < DIAG_KINDS; k++) {
+		char detail[sizeof(diag_pending[0].detail)];
+		uint32_t held;
+
+		pthread_mutex_lock(&diag_lock);
+		bool pending = diag_pending[k].pending;
+
+		diag_pending[k].pending = false;
+		held = diag_pending[k].held;
+		memcpy(detail, diag_pending[k].detail, sizeof(detail));
+		pthread_mutex_unlock(&diag_lock);
+		if (!pending)
+			continue;
+		if (held)
+			printf("telephony: event %s %s (%lu more held back)\n", diag_kind_name(k), detail,
+			       (unsigned long)held);
+		else
+			printf("telephony: event %s %s\n", diag_kind_name(k), detail);
+		any = true;
+	}
+	if (any) {
+		state_line();
+		report_locked();
+	}
+	return any;
 }
 
 static void report_locked(void) {
@@ -422,7 +564,11 @@ static void *report_thread(void *arg) {
 	(void)arg;
 	pthread_mutex_lock(&report_lock);
 	for (;;) {
-		uint64_t now = now_ms(), next = UINT64_MAX;
+		if (diag_print_locked())
+			continue;
+		/* Events are picked up within a second: telephony_diag_event() doesn't wait for this
+		   thread's lock to wake it. */
+		uint64_t now = now_ms(), next = now + 1000u;
 
 		if (i < n_at)
 			next = start_ms + at[i] * 1000u;
@@ -439,14 +585,10 @@ static void *report_thread(void *arg) {
 			}
 			continue;
 		}
-		if (next == UINT64_MAX) {
-			pthread_cond_wait(&report_cond, &report_lock);
-		} else {
-			struct timespec ts = {.tv_sec = (time_t)(next / 1000u),
-			                      .tv_nsec = (long)(next % 1000u) * 1000000L};
+		struct timespec ts = {.tv_sec = (time_t)(next / 1000u),
+		                      .tv_nsec = (long)(next % 1000u) * 1000000L};
 
-			pthread_cond_timedwait(&report_cond, &report_lock, &ts);
-		}
+		pthread_cond_timedwait(&report_cond, &report_lock, &ts);
 	}
 	return NULL;
 }
@@ -560,10 +702,15 @@ static void transmit_decide(void) {
 	transmit = want && !why && gsm_l1_set_transmit(true) == 0;
 	if (!transmit)
 		(void)gsm_l1_set_transmit(false);
-	if (why)
+	transmit_why = why;
+	transmit_block = why ? block : 0;
+	transmit_err = why ? err : 0;
+	if (why) {
 		printf("telephony: transmit refused (%s, block %u, %d)\n", why, block, err);
-	else
+		telephony_diag_event(DIAG_TX_REFUSED, "at start (%s, block %u, %d)", why, block, err);
+	} else {
 		printf("telephony: transmit %s\n", transmit ? "on" : "off");
+	}
 }
 
 static int transmit_set(bool on, enum telephony_transmit_refusal *kind) {
@@ -573,6 +720,7 @@ static int transmit_set(bool on, enum telephony_transmit_refusal *kind) {
 
 	if (why) {
 		printf("telephony: transmit setting refused (%s, block %u, %d)\n", why, block, err);
+		telephony_diag_event(DIAG_TX_REFUSED, "setting on (%s, block %u, %d)", why, block, err);
 		return -EPERM;
 	}
 	pthread_mutex_lock(&set_lock);

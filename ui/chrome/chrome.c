@@ -257,6 +257,15 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_clock_text(buf, sizeof(buf));
 		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, buf);
 		used += text_w(UI_T_CAPTION_STRONG, buf);
+	} else if (ui_status.registration == FW89_REG_UNREGISTERED && ui_status.limit) {
+		/* Camped without a registration: what the phone can do instead of a name it isn't
+		 * on, as the stock's "Network search" there (doc/ui/README.md, "Status bar"). */
+		static const char *const keys[] = {"", "ui.net_registering", "ui.net_limited",
+		                                   "ui.net_no_transmit"};
+		const char *text = ui_tr(keys[ui_status.limit < 4 ? ui_status.limit : 2]);
+
+		left = ui_label(bar, UI_T_CAPTION, UI_C_TEXT2, text);
+		used += text_w(UI_T_CAPTION, text);
 	} else if (ui_status.registration != FW89_REG_OFF && ui_status.operator[0]) {
 		/* The idle screen: the network's name where the clock is elsewhere. */
 		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_status.operator);

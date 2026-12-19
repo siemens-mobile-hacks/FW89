@@ -105,7 +105,11 @@ by itself after start but a `telephony: summary` line at 1, 5 and 30 s (heap, an
 pm, fbsb, ccch_mode, dm_est and data_ind counts). The whole report (heap, L1 traffic by message,
 the layer's counters, the in-process transport) comes on the debug console's request:
 `fw89 telephony report` once, `fw89 telephony report SECONDS` periodically, `... off` to stop
-([development.md](development.md#debug-commands)). The search's own debug lines (`telephony: pm
+([development.md](development.md#debug-commands)). Since 2026-12-19 (the owner: "log fw89 telephony report
+automatically ... when it matters") it also comes by itself after a failed location update or
+GPRS attach, a lost camp, a search with no cell, or a refused dial, SMS, USSD or transmitter, with
+a `telephony: state` line before it, the first of each kind and then at most one every ten
+minutes per kind, so a log that rotates still has the state next to each failure. The search's own debug lines (`telephony: pm
 scan`, `fbsb sweep`, the tries of a search) come at most once a minute and sum up the scans and
 sweeps since the last; the Osmocom MM's "no cell found" is logged at debug.
 

@@ -383,6 +383,11 @@ uint32_t ui_port_us(void) {
 	return now_ms * 1000u;
 }
 
+const uint16_t *ui_port_frame(uint32_t *frames) {
+	*frames = 0;
+	return NULL;
+}
+
 void ui_port_switch_off(void) {
 	printf("ui_host: switch off\n");
 }

@@ -30,6 +30,7 @@
 
 #include <siegsm/l1.h>
 #include <siegsm/siegsm.h>
+#include "diag.h"
 #include "status.h"
 #include "sms_internal.h"
 #include "ussd_internal.h"
@@ -76,6 +77,11 @@ int telephony_status(struct telephony_status *out) {
 	out->signal = l23.signal;
 	memcpy(out->operator, l23.operator, sizeof(out->operator));
 	memcpy(out->msisdn, l23.msisdn, sizeof(out->msisdn));
+	out->limit = TELEPHONY_LIMIT_NONE;
+	if (out->registration == TELEPHONY_UNREGISTERED)
+		out->limit = !telephony_transmit_on()             ? TELEPHONY_LIMIT_NO_TRANSMIT :
+		             l23.update == L23_UPDATE_FAILED ? TELEPHONY_LIMIT_FAILED :
+		                                               TELEPHONY_LIMIT_REGISTERING;
 	return 0;
 }
 
@@ -102,6 +108,11 @@ int telephony_status_init(void) {
 	return siegsm_init(&config);
 }
 
+const char *telephony_limit_name(uint8_t limit) {
+	static const char *const names[] = {"", "registering", "limited service", "transmit off"};
+	return limit < sizeof(names) / sizeof(names[0]) ? names[limit] : "?";
+}
+
 static void publish(const struct telephony_status *now) {
 	static const char *const names[] = {"off", "searching", "unregistered", "registered",
 	                                    "roaming", "pin required", "gsm off"};
@@ -109,8 +120,9 @@ static void publish(const struct telephony_status *now) {
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_STATUS, now, sizeof(*now));
 	last = *now;
 	have_last = true;
-	printf("telephony: %s %s signal %u%s%s\n", names[now->registration],
-	       now->operator[0] ? now->operator : "-", now->signal,
+	printf("telephony: %s %s signal %u%s%s%s%s%s\n", names[now->registration],
+	       now->operator[0] ? now->operator : "-", now->signal, now->limit ? " (" : "",
+	       telephony_limit_name(now->limit), now->limit ? ")" : "",
 	       now->msisdn[0] ? " number " : "", now->msisdn);
 }
 
@@ -177,13 +189,50 @@ static int dial(const char *number) {
 	return -ENETUNREACH;
 }
 
+/* Why a dial was refused, in the console's words. */
+static const char *dial_refusal(int err) {
+	struct telephony_status now;
+
+	if (radio_off)
+		return "radio off";
+	if (user_off)
+		return "gsm off";
+	if (err == -EINVAL)
+		return "bad number";
+	if (err == -EBUSY)
+		return "busy";
+	if (telephony_status(&now) != 0)
+		return "no stack";
+	switch (now.registration) {
+	case TELEPHONY_UNREGISTERED:
+		return now.limit == TELEPHONY_LIMIT_NO_TRANSMIT ? "not registered, transmit off" :
+		       now.limit == TELEPHONY_LIMIT_FAILED      ? "not registered, limited service" :
+		                                                  "not registered yet";
+	case TELEPHONY_SEARCHING:
+		return "no network";
+	case TELEPHONY_PIN_REQUIRED:
+		return "pin required";
+	case TELEPHONY_OFF:
+		return "no sim";
+	default:
+		return "refused by the stack";
+	}
+}
+
+static void dial_refused(int err) {
+	const char *why = dial_refusal(err);
+
+	printf("telephony: dial refused %d (%s)\n", err, why);
+	telephony_diag_event(DIAG_DIAL_REFUSED, "%d (%s)", err, why);
+}
+
 static void call_request(const struct bus_msg *req) {
 	const struct telephony_call_req *c = (const struct telephony_call_req *)req->data;
 	int ret;
 
 	if (radio_off) {
 		if (c->op == TELEPHONY_CALL_DIAL)
-			printf("telephony: dial refused %d\n", -ENETDOWN);
+			dial_refused(-ENETDOWN);
 		bus_reply(bus, req, -ENETDOWN, NULL, 0);
 		return;
 	}
@@ -191,7 +240,7 @@ static void call_request(const struct bus_msg *req) {
 	case TELEPHONY_CALL_DIAL:
 		ret = dial(c->text);
 		if (ret != 0)
-			printf("telephony: dial refused %d\n", ret);
+			dial_refused(ret);
 		break;
 	case TELEPHONY_CALL_ANSWER:
 		ret = osmo_l23_call_answer();
@@ -321,6 +370,7 @@ static void *status_thread(void *arg) {
 		struct timespec t0, t;
 
 		telephony_dsp_poll();
+		telephony_diag_poll();
 		telephony_sms_publish(bus);
 		telephony_ussd_publish(bus);
 		if (telephony_status(&now) == 0) {

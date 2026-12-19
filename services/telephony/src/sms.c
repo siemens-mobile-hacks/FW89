@@ -20,6 +20,7 @@
 
 #include "sms_book.h"
 #include "sms_internal.h"
+#include "diag.h"
 #include "status.h"
 
 #define LEGACY 64u
@@ -311,12 +312,18 @@ int telephony_sms_submit_report(const char *number, const char *text, unsigned m
 		return rc;
 	if ((unsigned)rc > max_parts)
 		return -E2BIG;
-	if (!telephony_transmit_on())
+	if (!telephony_transmit_on()) {
+		telephony_diag_event(DIAG_SMS_REFUSED, "-EPERM (transmit off)");
 		return -EPERM;
+	}
 	struct telephony_status status;
 	if (!telephony_radio_on() || telephony_status(&status) != 0 ||
-	        (status.registration != TELEPHONY_REGISTERED && status.registration != TELEPHONY_ROAMING))
+	        (status.registration != TELEPHONY_REGISTERED &&
+	         status.registration != TELEPHONY_ROAMING)) {
+		telephony_diag_event(DIAG_SMS_REFUSED, "-ENETDOWN (%s)",
+		                     telephony_radio_on() ? "not registered" : "radio off");
 		return -ENETDOWN;
+	}
 	strcpy(msg.number, number);
 	strcpy(msg.text, text);
 	time_t now = time(NULL);

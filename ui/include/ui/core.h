@@ -118,6 +118,14 @@ extern struct ui_test_cfg ui_test;
 /* "fw89 sys [reset]" (ui/sdk). */
 int ui_sys_command(int argc, char *argv[]);
 
+/* Why a camp has no registration (ui_status.limit, telephony_limit's values). */
+enum ui_limit {
+	UI_LIMIT_NONE,
+	UI_LIMIT_REGISTERING,
+	UI_LIMIT_FAILED,      /* limited service: emergency calls only */
+	UI_LIMIT_NO_TRANSMIT, /* GSM transmit is off */
+};
+
 struct ui_status {
 	uint8_t battery; /* percent */
 	bool charging;
@@ -128,6 +136,7 @@ struct ui_status {
 	uint8_t registration; /* enum fw89_registration (fw89/bus.h) */
 	uint8_t signal;       /* 0 to 4 */
 	char operator[17];    /* "" when the stack is off */
+	uint8_t limit;        /* enum ui_limit, while FW89_REG_UNREGISTERED */
 	char msisdn[31];      /* the SIM's own number; "" when none or not read yet */
 	int16_t tz_min;       /* the time zone's UTC offset (fw89_sys FW89_SYS_TIMEZONE_MIN) */
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
@@ -290,6 +299,7 @@ struct fw89_screen {
 	void (*custom)(fw89_screen *s, lv_obj_t *body);
 	bool wall, noclock, full, nopad;
 	bool building; /* inside def->build: SDK calls record, nothing is drawn */
+	uint32_t built_frames; /* ui_port_frame()'s count when show_front() built it */
 	/* Overlay */
 	enum ui_overlay ov;
 	struct ui_sheet sheet;
@@ -347,6 +357,9 @@ void ui_front_path(char *buf, size_t len);
 /* Rebuild everything (language, theme, status). */
 void ui_rebuild_all(void);
 void ui_status_changed(void);
+/* Only the bars changed (the signal, the network, a registration other than PIN_REQUIRED): the
+   status bar is drawn again, not the idle screen or menu under it. */
+void ui_status_bar_changed(void);
 /* The card's answer to the PIN screen's fw89_telephony_pin() (ui/appmgr). */
 void ui_pin_result(uint8_t result, uint8_t tries);
 /* Builds the screen in front (after a system screen opened or closed). */
@@ -387,6 +400,9 @@ void ui_ussd_changed(uint32_t id);
 void ui_ussd_tick(void);
 /* "ui-status call= number= cause= callms=". */
 int ui_call_status_set(const char *k, const char *v);
+/* The string key for a refused dial (fw89_telephony_dial()'s -errno) in the status's words: not
+ * registered, transmit off, no network. */
+const char *ui_call_refusal(int err);
 /* "ui-bench": render a full screen of list rows n times. */
 void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */

@@ -27,6 +27,10 @@ int osmo_l23_ussd_cancel(uint32_t id) {
 }
 
 bool telephony_transmit_on(void) { return tx; }
+void telephony_diag_event(int kind, const char *fmt, ...) {
+	(void)kind;
+	(void)fmt;
+}
 bool telephony_radio_on(void) { return radio; }
 int telephony_status(struct telephony_status *s) {
 	s->registration = TELEPHONY_ROAMING;
