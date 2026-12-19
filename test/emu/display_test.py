@@ -44,6 +44,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import data_image  # noqa: E402
 from uidemo import wait_registered  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -230,7 +231,7 @@ def check(a, base):
     flashmap = out / 'gen/flashmap.json'
     flash = out / 'flash-test-display.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
-         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+         '--image', out / f'fw89-{a.board}.img', '--out', flash] + data_image.args(a.board, flashmap))
     name = a.name or f'display-test-{a.board}'
     rundir = ROOT / 'build/run' / name
     golden = ROOT / 'test/emu' / a.board / 'goldens/display-test.png'

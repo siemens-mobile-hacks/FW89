@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import data_image  # noqa: E402
 from settings_test import BOOTED, TRACE  # noqa: E402
 from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run, wait_registered  # noqa: E402
 
@@ -66,7 +67,8 @@ def check(a, base):
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
     flash = out / f'flash-test-srt.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+         '--image', out / f'fw89-{a.board}.img', '--out', flash] +
+        data_image.args(a.board, out / 'gen/flashmap.json'))
     name = a.name or f'srt-{a.board}'
     rundir = ROOT / 'build/run' / name
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',

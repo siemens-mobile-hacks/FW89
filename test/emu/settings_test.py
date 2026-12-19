@@ -32,6 +32,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import data_image  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import audio  # noqa: E402
 from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_ok, run,  # noqa: E402
@@ -229,7 +230,8 @@ def check(a, base):
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
     flash = out / 'flash-test-settings.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+         '--image', out / f'fw89-{a.board}.img', '--out', flash] +
+        data_image.args(a.board, out / 'gen/flashmap.json'))
     name = a.name or f'settings-{a.board}'
     rundir = ROOT / 'build/run' / name
     slider = a.board == 'el71'

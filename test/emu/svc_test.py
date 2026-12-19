@@ -22,6 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import data_image
+
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -52,7 +54,8 @@ def check(a, base):
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
     flash = out / 'flash-test-svc.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+         '--image', out / f'fw89-{a.board}.img', '--out', flash] +
+        data_image.args(a.board, out / 'gen/flashmap.json'))
     name = a.name or f'svc-test-{a.board}'
     log = ROOT / 'build/run' / name / 'serial.log'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])

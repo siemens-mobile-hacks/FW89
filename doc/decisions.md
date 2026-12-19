@@ -5490,3 +5490,48 @@ font library stays open.
 - RELR alone: larger on everything measured (above).
 - Import sites in the per-region streams: the relink resolves one import at a time, and a stream
   per import names it once.
+
+## D134. A format skips a block only when its erase is known to have completed; tests start with /data formatted
+
+*Task fw89-test-speed, 2026-12-19: the emulator now takes a NOR erase's real time (about 1 s for
+256 KiB), so every test that booted an erased data region spent over two minutes (EL71, 157
+blocks) or over five (S75, 381 blocks of 128 KiB) formatting /data before `fw89_main` started,
+and timed out. The owner: "Let's update the test so that they don't have to format /data and do
+the skipping blocks during format".* Proposed by branch fw89-test-speed.
+
+**Decision (proposed):**
+- **A block that reads all FF is formatted without an erase only when its erase is known to have
+  completed:** the chip's blank check passes it (Intel/ST command set 0x0200: 0xBC, 0xD0, SR5;
+  the EL71's, E71's and S68's M58PR512LE), or FW89 erased it to completion itself just before in
+  the same power-on (sieffs `trustblank`, D96's Erase drives). Every other block is erased first,
+  as the stock's format does. sieffs takes the chip's check as an optional `blank` callback of
+  its flash (`erased_to_completion()`); FW89 gives it through `hal_cfi_blank_check`,
+  `flashmap_blank_check` and the data MTD's `SIEFFS_MTDIOC_BLANKCHECK`.
+- It applies wherever FW89 formats or erases /data: the first start on an erased region, Erase
+  drives (a block that passes the check is neither erased nor counted in `erased=`), the format
+  of a drive a cut left (D125), and the mount's repair of erased blocks. The S66's Erase drives
+  erases every sector of its disk (no blank check on its chip; it no longer skips sectors that
+  only read blank) and formats them with `trustblank`: each sector is erased once.
+- **Emulator tests start with an empty /data,** the volume FW89's format writes, made on the host
+  by mksieffs once per layout and geometry (`tools/fw89.py empty_data_image`,
+  `build/data-empty/`, in check.sh's `emu_prepare`); `fw89.py flash` and `run` carry it by
+  default and `--blank-data` leaves the region erased. The tests of the format, a first boot,
+  Erase drives, cut formats, the stock FFS and the installer keep their erased or stock flash.
+
+*Why:* an erase cut late by power can leave cells that read as ones but are not erased; the
+datasheet asks for the block to be erased again ("As data integrity cannot be guaranteed when
+the block erase operation is aborted, the block must be erased again") and gives the blank check
+to tell ("checks whether a main array block has been completely erased"; M58PR datasheet Rev 2,
+sections 4.6 and 4.17; Intel's P30: "especially useful in the case of erase operation interrupted
+by a power loss event"). A read alone can't tell such a block from an erased one, and a region
+found erased at a start may be one a cut left. The check takes 3.2 ms against about 1 s for an
+erase. Chips without the check (the S75's Intel pair and Spansion dies, the S66's 880D) have no
+safe way to skip, so they erase as before. The empty volume of the tests is what the format
+writes: in the emulator the EL71's data region after FW89's format (with or without the blank
+check) and mksieffs's image are the same bytes but for the root's time stamp, and FW89 mounts
+it with "0 repaired" and no format (doc/hw/nor-flash.md fact 38, "Skipping erased blocks").
+
+*What follows:* in the emulator an EL71 first start on an erased region formats in 2.4 s instead
+of 130 s, and a test's boot reaches `fw89_main: ui` in about 5 s on the EL71 and S75 instead of
+134 s and 325 s. The S75's first start on an erased region still takes about 320 s; only the
+tests that check it wait that long.

@@ -8,8 +8,9 @@ Builds FW89's debug image (unless --no-build) and runs, each from the flash the 
              every file;
   persist    "fw89 fs write" a few files, restart from the flash the emulator wrote, check them
              and the pre-loaded files again, remove one, restart, and see it gone;
-  overhead   on an erased region: "fw89 fs df" after the format, after 100 files of 64 bytes,
-             and after one 1 MiB file (each on a fresh format), printed as "overhead: ..." lines;
+  overhead   on an erased region: "fw89 fs df" after the format; then on the empty volume
+             tools/fw89.py writes, as a format does: after 100 files of 64 bytes, and after one
+             1 MiB file (each on a fresh copy), printed as "overhead: ..." lines;
   rww        "fw89 rww": /data writes with every program and erase held busy longer than a
              tick while the tick runs from the fw partitions; no tick may be lost;
   powercut   --runs times: "fw89 fs stress" rewrites 8 files round-robin and, after each, saves
@@ -22,7 +23,7 @@ Builds FW89's debug image (unless --no-build) and runs, each from the flash the 
              defaults once saved), and the file system must mount without formatting;
   verify     fw89img verify on the last flash: the kept regions are untouched, and the apps
              region (D43) is still erased.
-  rate       only with --only: on an erased region (a fresh format), "fw89 fs rate" runs the
+  rate       only with --only: on an empty volume (tools/fw89.py's), "fw89 fs rate" runs the
              stress pattern for --rate-seconds of phone time and prints the updates per second
              in each 5 s window (doc/hw/nor-flash.md, "metadata_max").
 Every instance is stopped. Prints
@@ -94,13 +95,13 @@ class Board:
 
     # --- instance ---------------------------------------------------------------------------
 
-    def boot(self, flash):
+    def boot(self, flash, timeout=120):
         """Boots a copy of flash and waits for the console; returns the boot's "data:" lines."""
         emu('start', self.name, '--device', f'siemens-{self.a.board}', '--flash', flash,
             '--serial', '--rw')
         self.running = True
         self.serial_pos = 0
-        if emu('wait', self.name, '--serial', r'fw89_main: bus OK', '--timeout', 120,
+        if emu('wait', self.name, '--serial', r'fw89_main: bus OK', '--timeout', timeout,
                check=False).returncode:
             raise Failure('no "fw89_main: bus OK"')
         return [ln for ln in self.serial().splitlines() if ln.startswith(('data:', 'sieffs:'))]
@@ -150,11 +151,14 @@ class Board:
 
     # --- flashes ----------------------------------------------------------------------------
 
-    def flash(self, data_dir=None):
+    def flash(self, data_dir=None, blank=False):
+        """A flash with DATA_DIR's files in /data, an erased data region (BLANK), or an empty
+        /data (tools/fw89.py's default)."""
         self.work.mkdir(parents=True, exist_ok=True)
-        out = self.work / 'flash-built.bin'
+        out = self.work / ('flash-blank.bin' if blank else 'flash-built.bin')
         run(FW89 + ['flash', '--board', self.a.board, '--debug', '--base', self.base,
-                    '--no-samples', '--out', out] + (['--data-dir', data_dir] if data_dir else []))
+                    '--no-samples', '--out', out] + (['--data-dir', data_dir] if data_dir else []) +
+            (['--blank-data'] if blank else []))
         return out
 
     # --- steps ------------------------------------------------------------------------------
@@ -201,14 +205,19 @@ class Board:
         return self.stop()
 
     def overhead(self, _flash):
-        erased = self.flash()
+        erased, empty = self.flash(blank=True), self.flash()
         lines = []
         for what, cmd in (('empty', None),
                           ('100 files of 64 bytes', ('fs fill /data/s 100 64', r'fs: fill .*')),
                           ('one 1 MiB file', ('fs write /data/big 1048576 3', r'fs: write .*'))):
-            data = self.boot(erased)
-            if not any('formatting' in ln for ln in data):
+            # The first on the erased region, which the boot formats; the others on the empty
+            # volume a format writes (tools/fw89.py), without waiting for one each time.
+            # An S75 erases its 381 blocks of 128 KiB (no blank check): about 320 s.
+            data = self.boot(empty, 120) if cmd else self.boot(erased, 600)
+            if not cmd and not any('formatting' in ln for ln in data):
                 raise Failure(f'an erased region mounted without a format: {data}')
+            if cmd and any('formatting' in ln for ln in data):
+                raise Failure(f'the empty volume was formatted again: {data}')
             if cmd:
                 self.cmd(*cmd, timeout=300)
             used, total, bsize = self.df()

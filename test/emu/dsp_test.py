@@ -40,6 +40,7 @@ import audio  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools'))
 import dsp_bundle  # noqa: E402
 sys.path.insert(0, str(ROOT / 'test/emu'))
+import data_image  # noqa: E402
 from key_log import qemu_keys  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -321,7 +322,7 @@ def main():
     flash = out / 'flash-test-dsp.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json',
          '--base', str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img',
-         '--out', flash])
+         '--out', flash] + data_image.args(a.board, out / 'gen/flashmap.json'))
     strip_streams(flash, a.board)
     checks = {'tone': check_tone, 'corrupted': check_corrupted}
     if a.board == 'el71':

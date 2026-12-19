@@ -120,8 +120,9 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
    build tier (skipped when that tier passed in the same run), the RAM-boot payloads, the ESN
    sidecar cache of each fullflash (`emu.py esn`), test/host's `audiod_render`, `amrtool` and
-   `pcmdec`, `build/tools/mksieffs`, the bsp's node_modules (`boot.sh --help`) and the card image
-   `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`. With `CHECK_TESTS` only
+   `pcmdec`, `build/tools/mksieffs` with each board's empty `/data`
+   (`build/data-empty/`, which a test's flash carries unless it asks for an erased region), the
+   bsp's node_modules (`boot.sh --help`) and the card image `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`. With `CHECK_TESTS` only
    what those tests need is made (`NEEDED_BY` in check.sh), in the build tier too.
 2. **Tests** (`emu_tests`): one line per test,
    ```sh
@@ -605,6 +606,7 @@ python3 tools/fw89.py run --board s75 --sdcard tmp/card/card  # with a memory ca
 python3 tools/fw89.py run --board el71 --data-dir tmp/data  # /data pre-loaded with the files in tmp/data
 python3 tools/fw89.py flash --board s75 --no-samples  # without the sample music in /data/music/samples
 python3 tools/fw89.py mkdata --board s75 --dir tmp/data --out tmp/data.img  # just the sieffs image of /data
+python3 tools/fw89.py flash --board el71 --blank-data  # /data erased: the first boot formats it
 python3 tools/fw89.py clean [--board el71] [--debug|--release]
 ```
 
@@ -624,8 +626,12 @@ made by `tools/samples/gen.py`, see `assets/samples/PROVENANCE`) plus, with `--d
 files of that directory: both are copied into `<out>/data-staging/`, the directory itself is not
 changed, and its files win over a sample at the same path. `flash --out FILE` writes the flash to
 FILE, the data image to FILE's stem + `-data.img` and stages in FILE's stem + `-data-staging/`
-(tests that run in parallel use it). `--no-samples` leaves the samples out;
-with neither, the region is erased and the firmware formats it at its first boot.
+(tests that run in parallel use it). `--no-samples` leaves the samples out.
+Without `--data-dir`, `/data` is an empty volume, the one FW89's own format writes on an erased
+region (`build/data-empty/<layout>-<blocks>x<KiB>k.img`, made by mksieffs once and reused), so
+that the first boot mounts it instead of formatting for minutes (D134); `--blank-data` leaves
+the region erased and the firmware formats it at its first boot (the tests of the format, a first
+boot and Erase drives do).
 The image itself carries the stock data it uses (DSP stream, audio script, MIDI bank, NTC table,
 SRT tones), bundled at `build` from `FW89_FULLFLASH_<BOARD>` (D124); `--stock-midi-bank` only
 adds the bank to the flash's stock region, which FW89 no longer reads. `mkdata` images

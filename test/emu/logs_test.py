@@ -111,6 +111,15 @@ class Phone:
         text = self.text(start)
         return text[:text.rfind('logs: flush')]
 
+    def output_with(self, line, regex, tries=3):
+        """output(line), read again while regex isn't in it: the telephony stack's lines can
+        land inside a console line while its start is still logging."""
+        for _ in range(tries):
+            text = self.output(line) or ''
+            if re.search(regex, text):
+                break
+        return text
+
 
 def region(board):
     """EXIT's flash offset, size and layout: the board's, or on SGOLD the crash log sector of its
@@ -321,9 +330,9 @@ def after_crash(a, phone, flash, n, seq, failures):
                  r'\n[0-9a-f]{8}:( [0-9a-f]{8}){1,8}\n', r'last lines:', r'dump:'):
         if not re.search(what, log):
             failures.append(f'crash-{n}.log has no "{what}"')
-    dmesg = phone.output('cat /data/fw89var/logs/dmesg.log') or ''
-    line = re.search(
-        rf'logs: crash report /data/fw89var/logs/crash-{n}\.log from EXIT seq {seq}: [^\n]*', dmesg)
+    wanted = rf'logs: crash report /data/fw89var/logs/crash-{n}\.log from EXIT seq {seq}: [^\n]*'
+    dmesg = phone.output_with('cat /data/fw89var/logs/dmesg.log', wanted)
+    line = re.search(wanted, dmesg)
     if not line:
         failures.append(f'dmesg.log has no "logs: crash report /data/fw89var/logs/crash-{n}.log '
                         f'from EXIT seq {seq}"')
@@ -385,7 +394,7 @@ def check(a, base, name):
         stray = re.findall(OLD_PLACES, top, re.M)
         if stray or not re.search(r'^\s*fw89var/', top, re.M):
             failures.append(f'/data: FW89 files outside /data/fw89var {stray} or no fw89var/: {top}')
-        var = phone.output('ls /data/fw89var') or ''
+        var = phone.output_with('ls /data/fw89var', r'logs/(.|\n)*settings/|settings/(.|\n)*logs/')
         for what in ('logs/', 'settings/'):
             if what not in var:
                 failures.append(f'/data/fw89var has no {what}: {var}')
@@ -445,7 +454,7 @@ def check(a, base, name):
             return failures + [f'no "{READY}" after filling EXIT']
         if not phone.send('fw89 logs flush', r'logs: flush 0'):
             failures.append('"fw89 logs flush" after the compaction')
-        dmesg = phone.output('cat /data/fw89var/logs/dmesg.log') or ''
+        dmesg = phone.output_with('cat /data/fw89var/logs/dmesg.log', r'logs: EXIT [^\n]*, compacted,')
         line = [ln for ln in dmesg.split('\n') if 'logs: EXIT ' in ln]
         if not line or ', compacted,' not in line[-1]:
             failures.append(f'compaction: {line[-1] if line else "no logs: EXIT line"}')

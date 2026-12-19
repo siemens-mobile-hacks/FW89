@@ -75,6 +75,10 @@ int flashmap_read(uint32_t off, void *buf, size_t len);
 int flashmap_program(uint32_t off, const void *src, size_t len);
 /* Erases the data block that starts at off. */
 int flashmap_erase(uint32_t off);
+/* The chip's blank check of every erase block of the data block that starts at off
+ * (hal_cfi_blank_check()): 1 when each is completely erased, 0 when one is not, or an error
+ * (HAL_CFI_ERR_PARAM on a chip without the check). */
+int flashmap_blank_check(uint32_t off);
 /*
  * Before the power goes: waits for the erase or program under way (up to timeout_ms), then
  * refuses every later one with FLASHMAP_ERR_REFUSED. A cut between two operations leaves what

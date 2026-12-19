@@ -4,13 +4,13 @@
 
   tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
-  tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
+  tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR | --blank-data] [--out FILE]
                       [--also BOARD=FULLFLASH ...] [--install-out FILE] [--apps-out PATTERN]
                       [--no-stock-midi-bank]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
-                      [--sdcard DIR|IMG] [--data-dir DIR] [--no-stock-midi-bank]
+                      [--sdcard DIR|IMG] [--data-dir DIR | --blank-data] [--no-stock-midi-bank]
                       [-- QEMU args]
-  tools/fw89.py mkdata --board B [--debug] --out IMG [--dir DIR]
+  tools/fw89.py mkdata --board B [--debug] (--out IMG [--dir DIR] | --empty)
   tools/fw89.py clean [--board B] [--debug]
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
@@ -30,8 +30,9 @@ build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   6. SGOLD2 builds with embedded audio publish one FW89_<PHONE>_From_0008.bin
      under each matching phone's OUT. Keep these local files private.
      A default release build includes the full S66 (sgold-132x176).
-flash and run populate /data only from --data-dir. Otherwise the phone formats
-the empty data region on first boot.
+flash and run give /data an empty volume, what FW89's own format writes
+(build/data-empty/, made by mksieffs once and reused), or the files of --data-dir; with
+--blank-data the data region stays erased and the phone formats it on first boot.
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 One flash image serves the phones of an image of boards/images.toml (D84): the S75 and the S68
 share sgold2-132x176, which finds the phone at start. Building it (--board sgold2-132x176, or
@@ -114,6 +115,7 @@ MKSIEFFS_SRC = [ROOT / 'third_party/sieffs/tools/sieffsimg.c'] + \
     sorted((ROOT / 'third_party/sieffs/src').glob('*.c'))
 MKSIEFFS_DEPS = MKSIEFFS_SRC + sorted((ROOT / 'third_party/sieffs').glob('*/*.h'))
 MKSIEFFS = ROOT / 'build/tools/mksieffs'
+DATA_EMPTY = ROOT / 'build/data-empty'
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
 TELEPHONY_FRAGMENT = NUTTX_CONFIGS / 'telephony.defconfig'
@@ -980,7 +982,11 @@ def make_data_image(board, debug, src, dest):
     """A sieffs volume of the data region, with SRC's tree: what fw89_data.c mounts
     (configs/common/data.defconfig)."""
     block, count = data_geometry(board, debug)
-    layout = DATA_LAYOUT[board]
+    return write_data_image(dest, block, count, DATA_LAYOUT[board], src)
+
+
+def write_data_image(dest, block, count, layout, src):
+    dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(b'\xff' * (block * count))
     tool = build_mksieffs()
     args = [tool, dest, '0', block, count, layout.upper(), 'FFS_0', '2048']
@@ -988,6 +994,37 @@ def make_data_image(board, debug, src, dest):
     log(f'{dest}: {dest.stat().st_size} bytes, sieffs {count} blocks of {block >> 10} KiB'
         f'{f" from {src}" if src else ""}')
     return dest
+
+
+def empty_data_image(board, debug, flashmap=None):
+    """An empty sieffs volume of BOARD's data region, the one FW89's format writes on an erased
+    region, so that a first boot mounts it instead of formatting (D134): one file per layout
+    and geometry, build/data-empty/<layout>-<blocks>x<KiB>k.img, made once (check.sh's
+    emu_prepare) and reused while mksieffs stays. FLASHMAP is the image's flashmap.json; without
+    it, boardgen writes one of its own under build/data-empty, beside any build of the image."""
+    if flashmap is None:
+        out = DATA_EMPTY / f'{board}{"-debug" if debug else ""}'
+        out.mkdir(parents=True, exist_ok=True)
+        flashmap = boardgen(board, out, view_of(board), debug) / 'flashmap.json'
+    flash = json.loads(Path(flashmap).read_text())['flash']
+    block = flash['block']
+    count = next(r for r in flash['region'] if r['kind'] == 'data')['size'] // block
+    layout = DATA_LAYOUT[board]
+    dest = DATA_EMPTY / f'{layout}-{count}x{block >> 10}k.img'
+    tool = build_mksieffs()
+    if dest.exists() and dest.stat().st_size == block * count and \
+            dest.stat().st_mtime >= tool.stat().st_mtime:
+        return dest
+    tmp = dest.with_name(f'{dest.stem}.{os.getpid()}.tmp')
+    write_data_image(tmp, block, count, layout, None)
+    tmp.replace(dest)
+    return dest
+
+
+def empty_data_args(board, flashmap):
+    """fw89img build-flash's --data-image with BOARD's empty /data (empty_data_image()), for
+    the emulator tests that call it themselves; FLASHMAP is the image's flashmap.json."""
+    return ['--data-image', str(empty_data_image(board, True, flashmap))]
 
 
 def default_packages(board, debug):
@@ -1000,7 +1037,7 @@ def default_packages(board, debug):
 
 def make_flash(board, debug, config, base, data_dir=None, flash=None,
                midi_bank=False, also=(), install_out=None, apps_out=None, packages=(),
-               package_shift=0):
+               package_shift=0, blank_data=False):
     out = out_dir(board, debug)
     img = image_path(board, debug, config)
     if not img.exists():
@@ -1015,6 +1052,8 @@ def make_flash(board, debug, config, base, data_dir=None, flash=None,
     data = []
     if data_dir:
         data = ['--data-image', make_data_image(board, debug, Path(data_dir), data_img)]
+    elif not blank_data:
+        data = ['--data-image', empty_data_image(board, debug, out / 'gen/flashmap.json')]
     extra = [x for other in also for x in ('--also', other)]
     if install_out:
         extra += ['--install-out', Path(install_out).resolve()]
@@ -1100,7 +1139,7 @@ def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
 def cmd_flash(a):
     if (a.out or a.also or a.install_out or a.apps_out) and len(a.board) != 1:
         raise BuildError('--out, --also, --install-out and --apps-out take one --board')
-    if 's66' in a.board and (a.debug or a.config != 'fw89' or a.data_dir):
+    if 's66' in a.board and (a.debug or a.config != 'fw89' or a.data_dir or a.blank_data):
         raise BuildError('S66 fullflash requires release fw89 and preserves stock data')
     for board in a.board:
         if board == 's66':
@@ -1123,10 +1162,16 @@ def cmd_flash(a):
                       else default_packages(board, a.debug))]
         make_flash(board, a.debug, a.config, base_for(board, a.base),
                    a.data_dir, a.out, a.stock_midi_bank,
-                   a.also or (), a.install_out, a.apps_out, packages, a.package_shift)
+                   a.also or (), a.install_out, a.apps_out, packages, a.package_shift,
+                   a.blank_data)
 
 
 def cmd_mkdata(a):
+    if a.empty:
+        log(f'{empty_data_image(a.board, a.debug)}')
+        return
+    if not a.out:
+        raise BuildError('mkdata: --out FILE, or --empty')
     make_data_image(a.board, a.debug, Path(a.dir) if a.dir else None, Path(a.out).resolve())
 
 
@@ -1139,7 +1184,7 @@ def cmd_run(a):
         else:
             build_image(board, a.debug, False, a.jobs)
     flash = make_flash(board, a.debug, a.config, base, a.data_dir,
-                       midi_bank=a.stock_midi_bank,
+                       midi_bank=a.stock_midi_bank, blank_data=a.blank_data,
                        packages=[] if a.config != 'fw89' else default_packages(board, a.debug))
     name = a.name or f'{ROOT.name}-run-{board}'
     emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -1229,6 +1274,9 @@ def main():
     common(sp, extra_boards=('s66',))
     sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
+    sp.add_argument('--blank-data', action='store_true',
+                    help='leave the data region erased: the phone formats /data on first boot '
+                    '(default: an empty volume, build/data-empty)')
     sp.add_argument('--stock-midi-bank', action=argparse.BooleanOptionalAction, default=True,
                     help='copy the stock MIDI bank from the fullflash into the stock region (D75; default on)')
     sp.add_argument('--no-samples', action='store_true', help=argparse.SUPPRESS)
@@ -1259,6 +1307,9 @@ def main():
     sp.add_argument('--sdcard', metavar='DIR|IMG',
                     help='memory card: a directory, or a FAT image (copied, the original is kept)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
+    sp.add_argument('--blank-data', action='store_true',
+                    help='leave the data region erased: the phone formats /data on first boot '
+                    '(default: an empty volume, build/data-empty)')
     sp.add_argument('--stock-midi-bank', action=argparse.BooleanOptionalAction, default=True,
                     help='copy the stock MIDI bank from the fullflash into the stock region (D75; default on)')
     sp.add_argument('--no-samples', action='store_true', help=argparse.SUPPRESS)
@@ -1267,7 +1318,9 @@ def main():
 
     sp = sub.add_parser('mkdata', help='make a sieffs image of the data region (mksieffs)')
     common(sp, multi_board=False, config=False)
-    sp.add_argument('--out', required=True, help='image file')
+    sp.add_argument('--out', help='image file (required unless --empty)')
+    sp.add_argument('--empty', action='store_true',
+                    help='make or refresh the empty /data that flash uses (build/data-empty)')
     sp.add_argument('--dir', help='directory whose files the image holds (default: none)')
     sp.set_defaults(func=cmd_mkdata)
 

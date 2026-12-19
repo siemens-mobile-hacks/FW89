@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import data_image  # noqa: E402
 from uidemo import EMU, FW89IMG, ROOT, emu_ok, run  # noqa: E402
 
 BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
@@ -39,7 +40,8 @@ def installed(board, base, out):
     else:
         build = ROOT / 'build' / f'{board}-debug'
         run([FW89IMG, 'build-flash', '--flashmap', build / 'gen/flashmap.json', '--base', base,
-             '--image', build / f'fw89-{board}.img', '--out', out])
+             '--image', build / f'fw89-{board}.img', '--out', out] +
+            data_image.args(board, build / 'gen/flashmap.json'))
 
 
 CUT = '<------- cut here -------'

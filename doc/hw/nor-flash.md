@@ -127,6 +127,7 @@ of facts 33 and 34 is `$E start nor-stock-s75a --device siemens-s75+spansion --f
 | 35 | **FW89 after a power-off:** a RAM boot runs without the stock's start, so the sectors are as the part's ordering option leaves them (fact 32); the PPBs are as the stock left them (it programs none, fact 34). With the DYB-unprotected option the FFS is writable; with the other every sector starts protected. The owner's a6dabccb boot showed protected counts 228/16/46, consistent with this option. The emulator profile `siemens-s75+spansion-dyb` starts protected. See [sector handler](s75-flash-boot.md). | s75 (owner's) | facts 32, 34; emulator `amd.c` | from the datasheet; verified (emulator) |
 | 36 | **FW89's AMD path** (D38 amended 2026-12-11): `flash_id.S` reads an AMD die's ID by autoselect as fact 33's routine (unlock, 0x90, words 0x00, 0x01, 0x0E, 0xF0 at base); `hal_cfi_probe` queries with 0x98 at word 0x555 first (no 0xFF before it: an AMD chip ignores 0xFF outside its query and autoselect modes), reads the geometry and the banks (fact 28), reads the ID by autoselect and resets with 0xF0. `hal/src/cfi/cfi_amd.c` programs with fact 33's write-buffer sequence (the unlock cycles at the sector's own address + 0xAAA/+ 0x554, the confirm at the sector) split at the 64-byte pages, or the word program, erases with the sector erase, waits on the DQ6 toggle (1 ms sleeps after 2 ms for erases), and on DQ5 resets with 0xF0, on a write-buffer abort with the abort reset; it reads programs back and checks erased sectors blank, so a protected sector shows as `HAL_CFI_ERR_VERIFY`. At stock mount only, flashmap_prepare_stock checks protection and requests a verified DYB clear for protected S75 FFS sectors. Remaining protection keeps a volume read-only. The driver never changes PPB, lock register or PPB lock. The emulator RAM boot with `--device siemens-s75+spansion` writes and reads back `/data` (`flash id: cs0 0001:227e:2230 cfi 0002 32 MiB, cs2 0001:227e:2230 cfi 0002 32 MiB`), every program and erase inside the stock FFS volumes and no protection command in its trace. The emulator's AMD part, unlike its Intel/ST ones (fact 13), takes the typical times of fact 27: 512 µs a buffer program, 1.024 s an erase. | s75 (owner's) | FW89 source; `test/host/flashmap` `test_cfi_amd`; `test/emu/ramboot_test.py --device siemens-s75+spansion` | verified (host model, emulator) |
 | 37 | **The stock E71v45 changes programmed data in place with single-word programs.** In 40 s from power-on on the tester's E71 backup (emulator): 56 single-word programs (0x41), 50 of them into a 16-byte A half that already held data (FIT state words, e.g. `FFFC` at 03F77500 and `FFFF` at 03F77502); 18 buffered programs (0xE9), the 10 that overlap programmed A halves only rewriting areas programmed in the same session. FW89 since 2026-12-14 programs the changed words of any range that already holds data one word at a time (`hal_cfi_program`), and logs the phase, the last status register and the time of a failed program. | e71 | `emu.py start --device siemens-e71 --trace 'FLASH*' --trace-time`, replayed against the backup | from stock code (trace) |
+| 38 | **Blank check** (command set 0x0200): 0xBC then 0xD0 at any address of a main block; the bank reads status until SR7; SR5 set means the block is not blank (SR4 and SR5 both: a wrong confirm, the command aborted; SR3: VPP). "The Blank Check command checks whether a main array block has been completely erased. Only one block at a time can be checked." It can't be suspended, nor run during a suspend, and no dual operation runs meanwhile. Typical time 3.2 ms (no maximum given). On a cut erase: "The block erase operation aborts if Reset, RP, goes to VIL. As data integrity cannot be guaranteed when the block erase operation is aborted, the block must be erased again." Intel's P30 datasheet says of the same command "especially useful in the case of erase operation interrupted by a power loss event". The emulator takes 0xBC on every 0x0200 part (0020:8819, 0089:887E) and refuses it on 0x0001 parts; its check is "every byte FF", at once (`intel.c` `cfi_intel_blank_check`, `cfi_intel_command_is_declared`). The stocks never send it: 25 s of the EL71v45 and S75v40 starts trace 2 and 3 erases (reclaims of used blocks) and no blank check; their FFS format erases every block it formats (sieffs doc/stock-ffs.md M1). The AMD S29WS256N (fact 29) and the Intel 0x0001 parts have no such command. | el71, e71, s68 (0x0200 dies) | M58PR256LE/512LE/001LE datasheet Rev 2 (September 2007): section 4.17 p. 32, Table 8 p. 38, section 4.6 p. 24, Table 23 p. 66 ([copy](https://static.datasheets.com/doc/2291283-micron-m58pr512le96zb5-ds.pdf)); Micron P30 datasheet (PC28F512P30EFA, page 29); emulator `qemu/hw/block/cfi-flash/intel.c`; stock traces (emulator, `--trace 'FLASH*'`, 2026-12-19) | from the datasheet; verified (emulator) |
 
 ## How FW89 writes
 
@@ -170,6 +171,32 @@ volume; it asks the user once a boot (D125).
 At switch-off and restart, `power.c` calls `flashmap_freeze()` before the PMIC: it waits for the
 erase or program under way (at most 5 s) and refuses every later one. The log says
 `power: flash writes stopped (waited N ms)`.
+
+### Skipping erased blocks
+
+A 256 KiB erase takes about a second (fact 4; the emulator models it), so a format of the EL71's
+157 blocks took over two minutes, though a first start finds every block erased already. Reading
+a block takes milliseconds, but a block that reads all FF isn't necessarily erased: an erase that
+power stopped late can leave cells that read as ones and fail later, and the datasheet asks for
+another erase then (fact 38). The rule (sieffs `erased_to_completion()`, D134):
+
+- **Skipped:** a block that reads all FF *and* whose erase is known to have completed, because
+  the chip's blank check passes it (fact 38: `hal_cfi_blank_check`, `flashmap_blank_check`, the
+  MTD's `SIEFFS_MTDIOC_BLANKCHECK` in `fw89_data.c`), or because FW89 erased it to completion
+  itself just before, in the same power-on (sieffs `trustblank`).
+- **Erased:** every other block, as the stock's format does: one with any byte not FF, one the
+  blank check fails, and every block of a chip without the check (the S75's Intel 0x0001 pair,
+  the Spansion dies, the S66's 880D) unless FW89 erased it just before.
+
+Where it applies: the format of an erased /data at a first start, Settings → Storage → Erase
+drives (`reset()`: a block that reads FF and passes the blank check is neither erased nor timed,
+`erased=` counts the others), the format of a drive whose format a cut stopped (D125), and the
+mount's repair of erased blocks. The S66's Erase drives erases every sector of its disk (its chip
+has no blank check: it no longer skips sectors that only read blank) and then formats with
+`trustblank`, so each sector is erased once. On the EL71 in the emulator a first start formats in
+2.4 s instead of 130 s and reaches `fw89_main: ui` at 5.9 s instead of 134 s; the S75 still erases
+its 381 blocks (about 320 s). The bytes written are the same either way (sieffs's test; the
+emulator: the EL71's data region after both formats differs only in the root's time stamp).
 
 ## littlefs under NuttX
 
@@ -291,8 +318,8 @@ only; on hardware every erase adds about a second.
   (`os/nuttx/boards/pmb887x/src/fw89_storage_progress.c`): every block of the data region
   erased one at a time through `hal_cfi_erase` (unlock, erase, status poll, lock, as FW89 always
   erases), each timed on the monotonic clock (10 ms tick) with the driver's overhead included.
-  `erased` counts the blocks actually erased (the S66 skips blocks already blank, which aren't
-  timed); `delay_ms` must be 0 (the debug console's `fw89 erase-delay` adds it to every block).
+  `erased` counts the blocks actually erased (a block the chip's blank check finds erased isn't,
+  and isn't timed: "Skipping erased blocks"); `delay_ms` must be 0 (the debug console's `fw89 erase-delay` adds it to every block).
   In the emulator: `blocks=157 erased=157 kib=256 erase_ms=20410 avg_ms=130 min_ms=130
   max_ms=130 … delay_ms=120` on the EL71, i.e. ~10 ms a block without the delay (fact 13).
 - Whether a write through a window with WRITE set is really dropped on hardware (fact 10).

@@ -31,6 +31,8 @@ import sys
 import time
 from pathlib import Path
 
+import data_image
+
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -207,7 +209,7 @@ def check(a, base):
     flashmap = out / 'gen/flashmap.json'
     flash = out / 'flash-test-keylog.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
-         '--image', out / f'fw89-{board}.img', '--out', flash])
+         '--image', out / f'fw89-{board}.img', '--out', flash] + data_image.args(board, flashmap))
     keys = board_keys(out, board)
     names = emu_key_names(board)
     missing = [k for k in keys if names.get(k, k) not in QEMU_KEYS]

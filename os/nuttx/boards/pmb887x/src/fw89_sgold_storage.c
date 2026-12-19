@@ -378,7 +378,9 @@ static bool stock_geometry(void) {
 	return true;
 }
 
-/* Pre-erase clears the old headers. Skip already blank blocks during format. */
+/* Whether a sector reads erased: checked after each erase. Not a reason to skip one: this chip
+ * has no blank check, and an erase a cut stopped late can read blank (doc/hw/nor-flash.md,
+ * "Skipping erased blocks"). */
 static bool blank(uint32_t addr, size_t size) {
 	const volatile uint32_t *p = (const volatile uint32_t *)addr;
 	for (unsigned i = 0; i < size / 4; i++)
@@ -413,11 +415,6 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 		if (!src && (base != addr || n != size)) {
 			ret = -EINVAL;
 			break;
-		}
-		if (formatting && !src && blank(base, size)) {
-			off += n;
-			len -= n;
-			continue;
 		}
 		int err = hal_cfi_unlock(&chip, base);
 		if (!err && hal_cfi_lock_state(&chip, base) != 0)
@@ -678,10 +675,9 @@ static int reset(void) {
 	storage_progress_begin(pool.count, SECTOR >> 10);
 	for (unsigned i = 0; i < pool.count && !ret; i++) {
 		uint32_t started = storage_progress_ms();
-		bool erased = !blank(sector(&pool, i), SECTOR);
 		ret = stock_change(&pool, i * SECTOR, SECTOR, NULL);
 		if (!ret)
-			storage_progress_block(started, erased);
+			storage_progress_block(started, true);
 	}
 	if (!ret && old_disk) {
 		if (nxmutex_lock(&bus_lock) < 0) {
@@ -695,7 +691,8 @@ static int reset(void) {
 	}
 	storage_progress_phase(FW89_STORAGE_PHASE_FORMAT);
 	if (!ret)
-		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS ",format");
+		/* Every sector was just erased to completion: the format erases none again. */
+		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS ",format,trustblank");
 	if (!ret)
 		ret = nx_umount2(FORMAT_POINT, 0);
 	if (bus_take() < 0) {

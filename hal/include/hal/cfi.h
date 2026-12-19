@@ -130,6 +130,14 @@ HAL_CFI_FN int hal_cfi_program_word(const struct hal_cfi_chip *chip, uint32_t ad
 HAL_CFI_FN int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr);
 
 /*
+ * The chip's blank check of the block containing addr (Intel/ST performance command set 0x0200:
+ * 0xBC, 0xD0, SR5; the M58PR512LE's "checks whether a main array block has been completely
+ * erased", doc/hw/nor-flash.md fact 38): 1 blank, 0 not, HAL_CFI_ERR_PARAM on a chip without
+ * it, or another error. Writable blocks only, as an erase.
+ */
+HAL_CFI_FN int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t addr);
+
+/*
  * Erase in steps: start, then poll until it returns 0 (done) or an error; 1 means busy.
  * hal_cfi_suspend stops a running erase so that the partition can be read: 1 means suspended,
  * 0 means the erase had already finished. hal_cfi_resume continues a suspended erase. Between

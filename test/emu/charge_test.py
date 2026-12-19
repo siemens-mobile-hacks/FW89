@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import data_image  # noqa: E402
 from powerd_test import (EMU, FW89IMG, NL, ROOT, TRACE, Phone, emu_ok, field, run,  # noqa: E402
                          status)
 
@@ -329,7 +330,8 @@ def main():
     work.mkdir(exist_ok=True)
     flash = work / 'flash.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
-         Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash])
+         Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash] +
+        data_image.args(a.board, out / 'gen/flashmap.json'))
     runs = [('normal', flash, check_charge)]
     if a.board == 'el71':
         data = work / 'data'

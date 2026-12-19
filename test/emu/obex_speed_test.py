@@ -31,6 +31,8 @@ import sys
 import time
 from pathlib import Path
 
+import data_image
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -274,8 +276,8 @@ def flash_image(a, work, base):
         run(FW89 + ['build', '--board', a.board, '--debug'])
     out = ROOT / 'build' / f'{a.board}-debug'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
-         Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash],
-        stdout=subprocess.DEVNULL)
+         Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash,
+         *data_image.args(a.board, out / 'gen/flashmap.json')], stdout=subprocess.DEVNULL)
     return flash
 
 

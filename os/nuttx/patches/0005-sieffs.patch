@@ -175,7 +175,7 @@ new file mode 100644
 index 0000000000..4e96f2668a
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1454 @@
+@@ -0,0 +1,1471 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -210,6 +210,10 @@ index 0000000000..4e96f2668a
 + *   trustblank           format a block that reads erased without erasing
 + *                        it: only right after the caller erased every block
 + *                        to completion itself
++ *
++ * A block that reads erased is also formatted without an erase when the MTD's
++ * SIEFFS_MTDIOC_BLANKCHECK (argument: the erase block) returns 1: the chip's
++ * own check found it completely erased. Any other answer erases it.
 + *
 + * Memory: the record index, eight bytes a slot; the blocks' states; and a
 + * piece buffer for each file open for writing.
@@ -252,6 +256,10 @@ index 0000000000..4e96f2668a
 + ****************************************************************************/
 +
 +#define SIEFFS_MAGIC 0x53494546   /* "SIEF" */
++
++/* The chip's blank check of one erase block: 1 blank, 0 not, or -errno. */
++
++#define SIEFFS_MTDIOC_BLANKCHECK _MTDIOC(0x0080)
 +
 +#define SIEFFS_MIN(a, b) ((a) < (b) ? (a) : (b))
 +
@@ -605,6 +613,14 @@ index 0000000000..4e96f2668a
 +
 +  fs->nospc |= ret == -ENOSPC;
 +  return ret == 1 ? OK : -1;
++}
++
++static int sieffs_flash_blank(FAR sieffs_flash_t *flash, uint32_t block)
++{
++  FAR struct sieffs_mountpt_s *fs = flash->ctx;
++
++  return MTD_IOCTL(fs->mtd, SIEFFS_MTDIOC_BLANKCHECK,
++                   block + fs->base / fs->geo.erasesize) == 1;
 +}
 +
 +/****************************************************************************
@@ -1268,6 +1284,7 @@ index 0000000000..4e96f2668a
 +  fs->flash.read = sieffs_flash_read;
 +  fs->flash.program = sieffs_flash_program;
 +  fs->flash.erase = sieffs_flash_erase;
++  fs->flash.blank = sieffs_flash_blank;
 +  fs->flash.block_size = fs->geo.erasesize;
 +  fs->flash.nblocks = blocks;
 +  return OK;

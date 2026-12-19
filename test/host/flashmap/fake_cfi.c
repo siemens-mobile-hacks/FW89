@@ -16,7 +16,8 @@
 #include "fake_cfi.h"
 
 uint8_t *fake_flash;
-unsigned fake_erases, fake_programs, fake_unlocked_now;
+unsigned fake_erases, fake_programs, fake_unlocked_now, fake_blank_checks;
+uint32_t fake_weak_block;
 jmp_buf fake_panic_jmp;
 char fake_panic_msg[256];
 
@@ -50,11 +51,12 @@ static bool eeprom_in_block(uint32_t start, uint32_t size) {
 static uint32_t next_part_size;
 unsigned fake_cs0_parts = 1;
 
-static void add_chip(
-        uint32_t base, uint32_t size, const struct hal_cfi_region *r, unsigned n, uint16_t buffer) {
+static void add_chip(uint32_t base, uint32_t size, const struct hal_cfi_region *r, unsigned n,
+        uint16_t buffer, uint16_t cmdset) {
 	struct hal_cfi_chip *c = &chips[nchips++];
 	memset(c, 0, sizeof(*c));
 	c->base = base;
+	c->cmdset = cmdset;
 	c->size = size;
 	c->buffer_size = buffer;
 	c->nregions = (uint8_t)n;
@@ -68,20 +70,21 @@ void fake_init(void) {
 	if (!fake_flash)
 		fake_flash = malloc(FW89_FLASH_SIZE);
 	memset(fake_flash, 0xFF, FW89_FLASH_SIZE);
-	fake_erases = fake_programs = fake_unlocked_now = 0;
+	fake_erases = fake_programs = fake_unlocked_now = fake_blank_checks = 0;
+	fake_weak_block = 0;
 	nlocks = 0;
 	nchips = 0;
 #if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
 	static const struct hal_cfi_region r[] = {{0, 256, 0x40000}};
 	next_part_size = fake_cs0_parts ? 0x800000u : 0;
-	add_chip(0xA0000000u, 0x4000000u, r, 1, 1024);
+	add_chip(0xA0000000u, 0x4000000u, r, 1, 1024, HAL_CFI_CMDSET_INTEL_PERF);
 #else
 	static const struct hal_cfi_region top[] = {{0, 255, 0x20000}, {0x1FE0000, 4, 0x8000}};
 	static const struct hal_cfi_region bottom[] = {{0, 4, 0x8000}, {0x20000, 255, 0x20000}};
 	next_part_size = fake_cs0_parts ? 0x200000u : 0;
-	add_chip(0xA0000000u, 0x2000000u, top, 2, 64);
+	add_chip(0xA0000000u, 0x2000000u, top, 2, 64, HAL_CFI_CMDSET_INTEL_EXT);
 	next_part_size = 0;
-	add_chip(0xA2000000u, 0x2000000u, bottom, 2, 64);
+	add_chip(0xA2000000u, 0x2000000u, bottom, 2, 64, HAL_CFI_CMDSET_INTEL_EXT);
 #endif
 }
 
@@ -216,6 +219,23 @@ int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr) {
 	memset(at(addr), 0xFF, size);
 	fake_erases++;
 	return 0;
+}
+
+/* The performance command set's blank check: an erase cut late (fake_weak_block) reads all FF
+ * but fails it. */
+int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t addr) {
+	uint32_t start, size;
+	if (chip->cmdset != HAL_CFI_CMDSET_INTEL_PERF || hal_cfi_block(chip, addr, &start, &size))
+		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(start, size))
+		return HAL_CFI_ERR_REFUSED;
+	fake_blank_checks++;
+	if (start == fake_weak_block)
+		return 0;
+	for (uint32_t i = 0; i < size; i++)
+		if (at(start)[i] != 0xFF)
+			return 0;
+	return 1;
 }
 
 _Noreturn void hal_panic(const char *fmt, ...) {

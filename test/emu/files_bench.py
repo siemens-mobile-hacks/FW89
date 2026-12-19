@@ -35,6 +35,7 @@ import time
 
 from PIL import Image
 
+import data_image
 from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
@@ -107,7 +108,7 @@ def sgold2_flash(board, base, tmp):
     flash = tmp / 'guest.bin'
     run(str(ROOT / 'tools/fw89img/fw89img'), 'build-flash', '--flashmap',
         out / 'gen/flashmap.json', '--base', base, '--image', out / f'fw89-{board}.img',
-        '--out', flash)
+        '--out', flash, *data_image.args(board, out / 'gen/flashmap.json'))
     return flash
 
 

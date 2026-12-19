@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import data_image  # noqa: E402
 from settings_test import (BOOTED, OPEN_SETTINGS, SCRIPT_OPEN_SOUND, SCRIPT_SOUND,  # noqa: E402
                            TRACE,  # noqa: E402
                            Phone, emu_ok, run, setup_ui)
@@ -70,7 +71,8 @@ def check(a, base):
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
     flash = out / f'flash-test-key-click.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+         '--image', out / f'fw89-{a.board}.img', '--out', flash] +
+        data_image.args(a.board, out / 'gen/flashmap.json'))
     name = a.name or f'key-click-{a.board}'
     rundir = ROOT / 'build/run' / name
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',

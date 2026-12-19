@@ -30,6 +30,7 @@
 #define CMD_READ_ID      0x90
 #define CMD_QUERY        0x98
 #define CMD_SUSPEND      0xB0
+#define CMD_BLANK_CHECK  0xBC
 #define CMD_CONFIRM      0xD0
 #define CMD_BUFFER_EXT   0xE8
 #define CMD_BUFFER_PERF  0xE9
@@ -45,6 +46,8 @@
 /* Floors for the timeouts, in case a CFI table gives zero. */
 #define MIN_PROGRAM_TIMEOUT_US 10000u
 #define MIN_ERASE_TIMEOUT_MS   10000u
+/* The M58PR512LE's blank check takes 3.2 ms (typical; no maximum given, fact 38). */
+#define BLANK_CHECK_TIMEOUT_US 100000u
 
 #define CHUNK_MAX 1024u
 
@@ -900,6 +903,25 @@ HAL_RAMFUNC int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr) {
 	}
 	uint32_t t0 = hal_stm_us();
 	return finish(start, wait_ready(start, t0, erase_timeout_us(chip), true));
+}
+
+HAL_RAMFUNC int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t addr) {
+	uint32_t start, size;
+
+	if (chip->cmdset != HAL_CFI_CMDSET_INTEL_PERF || hal_cfi_block(chip, addr, &start, &size))
+		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(start, size))
+		return HAL_CFI_ERR_REFUSED;
+	busy_begin();
+	uint32_t s = irq_mask();
+	put(start, CMD_CLEAR_STATUS);
+	put(start, CMD_BLANK_CHECK);
+	put(start, CMD_CONFIRM);
+	irq_restore(s);
+	int err = finish(start, wait_ready(start, hal_stm_us(), BLANK_CHECK_TIMEOUT_US, false));
+	if (err == HAL_CFI_ERR_ERASE)
+		return 0;
+	return err ? err : 1;
 }
 
 /* AMD chips: not supported (FW89 never needs a suspended erase, doc/hw/nor-flash.md). */
