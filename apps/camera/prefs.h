@@ -11,5 +11,5 @@ struct camera_prefs {
 
 fw89_settings *camera_prefs_open(void);
 void camera_prefs_get(fw89_settings *st, struct camera_prefs *p);
-/* The Settings screen: resolution, quality and, in debug builds, the file format. */
+/* The Settings screen: resolution, quality and file format. */
 void camera_prefs_push(fw89_app *app, fw89_settings *st);

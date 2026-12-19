@@ -23,11 +23,7 @@ static const unsigned qualities[] = {60, 80, 92};
 static const char *const quality_names[] = {"camera.low", "camera.normal", "camera.high"};
 static const char *const format_names[] = {"camera.jpeg", "camera.bmp"};
 
-#ifdef FW89_DEBUG
 #define ROWS 3
-#else
-#define ROWS 2
-#endif
 
 struct prefs_screen {
 	fw89_settings *st;
@@ -48,11 +44,7 @@ static unsigned get(fw89_settings *st, enum key k) {
 void camera_prefs_get(fw89_settings *st, struct camera_prefs *p) {
 	p->size = get(st, KEY_SIZE);
 	p->quality = qualities[get(st, KEY_QUALITY)];
-#ifdef FW89_DEBUG
 	p->format = get(st, KEY_FORMAT);
-#else
-	p->format = FW89_CAMERA_JPEG;
-#endif
 }
 
 static const char *size_name(unsigned i, char *buf, size_t len) {

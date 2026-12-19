@@ -5331,7 +5331,7 @@ The EL71/E71 CIF and sensor code moved from hal/src/camera to `third_party/sieca
 
 **Format.** The handset's frames show the CIF's format 2 is 4:2:0 multiplexed by row pairs: a luma row, then luma and chroma in alternating 16-byte bursts, the chroma bursts alternating between the planes ([camera hardware](hw/camera-stock.md), "What the CIF writes"). FW89 programs the same registers as the stock and decodes this layout. The stock's OmniVision tables set full-range output, so the conversion is full-range BT.601 (JFIF). The OV9655 is set to send Cr first; the MT9M111 keeps its default, Cb first. Both need a dump from hardware to confirm.
 
-**Sizes.** The stock's five CamAE sizes, largest first; the default is 1280 × 1024 because the stock's own default was not found:
+**Sizes.** The stock's five CamAE sizes, largest first; the default is 1280 × 1024, chosen because the stock's own default was not found and accepted by the owner (2026-12-19):
 
 | Size | CIF | Frame buffer | JPEG work memory |
 |---|---|---|---|
@@ -5345,9 +5345,9 @@ The stock takes 160 × 120 from its 176 × 144 recording row in format 4, whose 
 
 **JPEG.** The stock encodes in software on the ARM with IJG libjpeg 6b; the CIF has no encoder and no DSP role was found. FW89's tree has only libjpeg-turbo's decoder, so siecamera has its own baseline encoder: 4:2:0, the standard's Annex K tables scaled by the IJG quality formula, a fixed-point AAN DCT, written through a callback while it reads the frame 16 rows at a time, with no RGB copy. Settings offers quality Low 60, Normal 80 (default) and High 92. Host tests decode every size with Pillow at 45 to 53 dB against the 4:2:0 reference.
 
-**BMP** stays for debugging, in debug builds only (the Settings row is not built otherwise), bottom-up 24-bit, written in strips from the same frame.
+**BMP** is offered on every build (the owner, 2026-12-19): Settings → File format chooses JPEG (the default) or BMP. siecamera writes it (`siecamera_bmp`): 24-bit, bottom-up, the header and then two rows at a time from the same frame, so no RGB copy of the picture is made; its work memory is two BGR rows and one row pair's samples, 19200 bytes at 1280 × 1024 (the JPEG's is 43448), beside the frame buffer. A 1280 × 1024 BMP is 3932214 bytes. The Pictures viewer and Files open it like any BMP. Host tests write one at every size and check the header, the length, rows from both ends and the middle, and Pillow's decode.
 
-**Settings.** The Camera's left soft key opens Settings: Resolution, Quality and, in debug builds, File format, each a list of choices, kept in the "camera" namespace (`/data/fw89var/settings/app-camera`).
+**Settings.** The Camera's left soft key opens Settings: Resolution, Quality and File format, each a list of choices, kept in the "camera" namespace (`/data/fw89var/settings/app-camera`).
 
 **Close.** Leaving the Camera aborts the frame in progress (`fw89_camera_abort`) instead of waiting for it: the handset's 245 ms close was the worker waiting for a dark frame.
 

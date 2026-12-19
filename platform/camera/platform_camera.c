@@ -141,39 +141,6 @@ int camera_frame(uint8_t *bgr) {
 	return ret;
 }
 
-static void le32(uint8_t *p, uint32_t v) {
-	for (unsigned i = 0; i < 4; i++)
-		p[i] = (uint8_t)(v >> (8 * i));
-}
-
-static int write_bmp(const struct siecamera_image *im, camera_write_fn write, void *ctx) {
-	unsigned w = im->width, h = im->height, row = w * 3;
-	uint8_t header[54] = {'B', 'M'};
-	le32(header + 2, sizeof(header) + row * h);
-	le32(header + 10, sizeof(header));
-	le32(header + 14, 40);
-	le32(header + 18, w);
-	le32(header + 22, h);
-	header[26] = 1;
-	header[28] = 24;
-	le32(header + 34, row * h);
-	int ret = write(ctx, header, sizeof(header));
-	size_t scratch_size = SIECAMERA_IMAGE_WORK(im->frame.width);
-	uint8_t *work = malloc(3 * w + scratch_size + 2 * row);
-	if (!work)
-		return ret ? ret : -ENOMEM;
-	uint8_t *y0 = work, *y1 = y0 + w, *cb = y1 + w, *cr = cb + w / 2, *scratch = cr + w / 2;
-	uint8_t *out = scratch + scratch_size;
-	for (unsigned p = h / 2; !ret && p-- > 0;) {
-		siecamera_image_pair(im, p, y0, y1, cb, cr, scratch);
-		siecamera_bgr_row(y1, cb, cr, w, out);
-		siecamera_bgr_row(y0, cb, cr, w, out + row);
-		ret = write(ctx, out, 2 * row);
-	}
-	free(work);
-	return ret;
-}
-
 int camera_still(unsigned size, enum camera_format format, unsigned quality, camera_write_fn write,
         void *ctx) {
 	if (size >= CAMERA_SIZES || !write || quality < 1 || quality > 100)
@@ -191,13 +158,15 @@ int camera_still(unsigned size, enum camera_format format, unsigned quality, cam
 		if (!ret) {
 			struct siecamera_image im = {{frame, g.width, g.height, camera->sensor->cr_first},
 			        s->half, s->x, s->y, s->width, s->height};
-			if (format == CAMERA_BMP) {
-				ret = write_bmp(&im, write, ctx);
-			} else {
-				void *work = malloc(siecamera_jpeg_work(&im));
-				ret = work ? siecamera_jpeg(&im, quality, write, ctx, work) : -ENOMEM;
-				free(work);
-			}
+			bool bmp = format == CAMERA_BMP;
+			void *work = malloc(bmp ? siecamera_bmp_work(&im) : siecamera_jpeg_work(&im));
+			if (!work)
+				ret = -ENOMEM;
+			else if (bmp)
+				ret = siecamera_bmp(&im, write, ctx, work);
+			else
+				ret = siecamera_jpeg(&im, quality, write, ctx, work);
+			free(work);
 			hal_log(HAL_LOG_INFO, "camera: still %ux%u %s q%u: capture %lu ms, encode %lu ms (%d)",
 			        s->width, s->height, format == CAMERA_BMP ? "BMP" : "JPEG", quality,
 			        (unsigned long)((captured - start) / 1000),

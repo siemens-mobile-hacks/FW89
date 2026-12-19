@@ -187,7 +187,7 @@ set(siecamera "${FW89_ROOT}/third_party/siecamera")
 add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_port.c"
 	"${FW89_ROOT}/platform/camera/platform_camera.c" "${siecamera}/src/siecamera_cif.c"
 	"${siecamera}/src/siecamera_sensor.c" "${siecamera}/src/siecamera_frame.c"
-	"${siecamera}/src/siecamera_jpeg.c")
+	"${siecamera}/src/siecamera_jpeg.c" "${siecamera}/src/siecamera_bmp.c")
 set_target_properties(test_camera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_camera PRIVATE camera fake "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-240x320"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/hal/src/camera" "${FW89_ROOT}/platform/include"
@@ -210,7 +210,7 @@ add_test(NAME hal.test_camera_i2c COMMAND test_camera_i2c)
 # size decoded by Pillow, the raw renderer (D138).
 add_executable(test_siecamera "${siecamera}/tests/test_siecamera.c" "${siecamera}/src/siecamera_cif.c"
 	"${siecamera}/src/siecamera_sensor.c" "${siecamera}/src/siecamera_frame.c"
-	"${siecamera}/src/siecamera_jpeg.c")
+	"${siecamera}/src/siecamera_jpeg.c" "${siecamera}/src/siecamera_bmp.c")
 set_target_properties(test_siecamera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_siecamera PRIVATE "${siecamera}/include" "${siecamera}/src")
 target_compile_options(test_siecamera PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
