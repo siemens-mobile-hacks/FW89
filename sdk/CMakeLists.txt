@@ -111,10 +111,14 @@ function(fw89_app_package name)
 	set(dir "${FW89_OUT}/packages")
 	set(objs)
 	set(lib_objs)
-	# A debug image's packages keep the apps' debug-only test hooks.
+	# The image's build conditions the apps test, as their built-in copies see them: a debug
+	# image's test hooks, the SGOLD phones' folders.
 	set(debug_defs)
 	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-		set(debug_defs -DFW89_DEBUG=1)
+		list(APPEND debug_defs -DFW89_DEBUG=1)
+	endif()
+	if(FW89_SGOLD_FULL)
+		list(APPEND debug_defs -DFW89_SGOLD_FULL=1)
 	endif()
 	foreach(lib IN LISTS P_LIBS)
 		# Modules are ARM code; the image's own code may be Thumb.

@@ -4797,6 +4797,40 @@ the card bring them back after Erase drives. The EL71/E71 keep option (a), apps 
   (`OUT/packages/*.elf`) unless `--no-default-packages` is given. `fw89.py run` and the emulator
   tests get them the same way.
 
+- Packages are built for one image. They see that image's build conditions as their built-in
+  copies did: `FW89_DEBUG` in a debug image (test hooks such as Music's held read) and
+  `FW89_SGOLD_FULL` (the SGOLD phones' Java/jam folders).
+- **The start-time benchmark** is `fw89 app-start-bench [ROUNDS]`. On a phone without a console
+  (the S66), it starts from `/card/fw89/app-start-bench.txt`.
+  - Round 1 is the cold start. Each app is timed from the request to its first frame and to the
+    UI taking keys again.
+  - For packages it also times the store open: the record, the data window with .data copied
+    and .bss zeroed, and the hot window.
+  - After the rounds it times the relink a new image brings: the core id is salted and the store
+    mounted again, so the next start relinks once more.
+  - The store's mount line now gives its time (`mounted in N ms`).
+  - Emulator, EL71 flash times:
+    - Opening a package takes about 0.1 ms: these apps run in place and copy one 4 KiB data
+      page.
+    - Request to first frame takes 100–120 ms for packages and 120–180 ms for the built-in
+      Files, Settings and Apps.
+    - The relink of 8 modules (2.7 MiB) takes 13.5 s.
+
+**Sizes (image bytes in flash, before → after):**
+
+| image | before | after |
+|---|---|---|
+| EL71/E71 debug | 8873 KiB | 6940 KiB, 740 KiB inside the 7.5 MiB fw region |
+| EL71/E71 release | 8508 KiB | 6584 KiB, 1096 KiB inside it |
+| S66 release (code and data) | 4375 KiB | 4060 KiB |
+
+On the S66, FFmpeg was a package already (D114): its saving is the apps and the readers.
+
+**Free apps area with the default packages:**
+- EL71/E71: 13176 of 15872 KiB. Now that the image fits, flash map 3 applies in full:
+  0x800000–0xF80000 and 0x1000000–0x1800000 are both writable.
+- S66: 3444 of 8064 KiB; empty, 6144 KiB free (the piece from 0x1600000 shares its partition and is flasher only).
+
 **Alternatives considered:**
 - Leaving the menu to list installed packages only, without stubs. Rejected: the grid's
   keypad positions, the idle softkeys (Music) and the `fw89_app_start` callers (Files opening
