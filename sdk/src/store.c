@@ -197,7 +197,7 @@ static const char *const g_step_keys[ST_COUNT] = {"store.step_check", "store.ste
 
 /* The phone's speeds where no chip table says (the EL71's, D111): the card through vfat, and the
  * CPU's link, area scan and CRC per MiB, about six times the emulator's (whose CPU runs faster
- * than the phone's while its flash, with "fw89 flash-times", takes the chip's time). */
+ * than the phone's while its flash takes the chip's time). */
 #define READ_MS_PER_MIB   1000u
 #define CHECK_MS_PER_MIB  2500u
 #define SCAN_MS_PER_MIB   300u

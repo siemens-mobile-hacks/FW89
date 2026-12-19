@@ -5,7 +5,7 @@
 Boots build/<board>-debug/ with its default packages (cjkfont among them) and a kanji, Hangul
 and arrow label on the top layer (fw89 ui-cjk show), then checks:
   font:      the store keeps the package open: "ui-cjk: font", a kanji as wide as the font has it;
-  write:     with the chip's slow times (fw89 flash-times), the terminal uninstalls and installs
+  write:     with the emulator's NOR times (the chip's), the terminal uninstalls and installs
              documents.pkg89 again: during the job the label shows boxes ("ui-cjk: boxes", a
              kanji as wide as LVGL's placeholder), the UI keeps answering, and afterwards the
              font is back;
@@ -121,7 +121,6 @@ def main():
             emu('serial', name, '--send', r'fw89 terminal mirror\n', '--timeout', '15')
             check(bool(term('uninstall documents', r'terminal\| documents uninstalled', 60)),
                   'write: documents uninstalled')
-            emu('serial', name, '--send', r'fw89 flash-times 2048 1024\n', '--timeout', '3')
             start = mark()
             term('install /data/pkg/documents.pkg89', r'terminal: OK', 5)
             during = None
@@ -141,7 +140,6 @@ def main():
             check(bool(wait(r'ui: CJK font open', start, 10)), 'write: the package opens again')
             after = state()
             check(after == font, f'write: the font is back ({after})')
-            emu('serial', name, '--send', r'fw89 flash-times 0 0\n', '--timeout', '3')
 
             # Not installed: boxes, and the UI usable.
             check(bool(term('uninstall cjkfont', r'terminal\| cjkfont uninstalled', 60)),

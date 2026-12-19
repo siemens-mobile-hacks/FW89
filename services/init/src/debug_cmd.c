@@ -660,19 +660,6 @@ static int erase_delay_cmd(int argc, char *argv[]) {
 #endif
 
 #ifdef FW89_DEBUG
-/* "flash-times PROGRAM_US ERASE_MS": the real chip's times for an emulated one (flashmap.h). */
-static int flash_times_cmd(int argc, char *argv[]) {
-	if (argc < 3) {
-		printf("flash-times: usage: fw89 flash-times PROGRAM_US ERASE_MS\n");
-		return -1;
-	}
-	unsigned us = (unsigned)strtoul(argv[1], NULL, 0), ms = (unsigned)strtoul(argv[2], NULL, 0);
-	flashmap_set_min_busy(us);
-	flashmap_set_min_erase(ms * 1000u);
-	printf("flash-times: program %u us erase %u ms\n", us, ms);
-	return 0;
-}
-
 /* "gfx-stats [reset]": the graphics path's counters since the last reset (platform/gfxstats.h). */
 static int gfx_stats_cmd(int argc, char *argv[]) {
 	if (argc > 1 && !strcmp(argv[1], "reset")) {
@@ -788,7 +775,6 @@ static const struct {
         {"erase-delay", erase_delay_cmd, false},
 #endif
 #ifdef FW89_DEBUG
-        {"flash-times", flash_times_cmd, false},
         {"gfx-stats", gfx_stats_cmd, false},
         {"gfx-proto", gfx_proto_cmd, false},
         {"gfx-argb", gfx_argb_cmd, true},

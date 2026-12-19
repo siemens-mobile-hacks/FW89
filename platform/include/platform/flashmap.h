@@ -106,9 +106,6 @@ void flashmap_reset_stats(void);
  * chip needs). For the read-while-write proof (hal_cfi_set_min_busy).
  */
 void flashmap_set_min_busy(uint32_t us);
-/* Keeps each erase busy for at least us microseconds: the real chip's time for an emulated one
- * (hal_cfi_set_min_erase, "fw89 flash-times"). */
-void flashmap_set_min_erase(uint32_t us);
 
 /*
  * Panics unless [addr, addr + len) may be written (hal_cfi_writable: the data region, or a RAM

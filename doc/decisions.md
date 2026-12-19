@@ -4073,10 +4073,10 @@ EL71 ended in "wdt: powerd missed its heartbeat for 10098 ms, switching off" wit
 frozen).* The install ran in the UI thread, at the default priority 100 that powerd shares, and
 FW89 schedules FIFO without time slices: a program's wait for the chip polls (a full write buffer
 is about 2 ms on the M58PR512LE, and FFmpeg is 1.6 MiB of them), so powerd didn't run until the
-whole install was done. The emulator, whose flash finishes at once, didn't show it;
-`fw89 flash-times PROGRAM_US ERASE_MS` (debug builds, `hal_cfi_set_min_erase` beside the
-read-while-write proof's `hal_cfi_set_min_busy`) now gives it the chip's times, with an erase's
-wait sleeping and a program's polling as on the phone, and reproduces the lapse (10069 ms). Now
+whole install was done. The emulator, whose flash then finished at once, didn't show it; a debug
+command that gave it the chip's times reproduced the lapse (10069 ms). Since pmb887x-emu takes
+the chip's program and erase times itself, the command is gone (owner, 2026-12-19) and the
+emulator's tests of installs run on those times. Now
 an install or uninstall from the UI is a job (`fw89_store_job_start`, `fw89_store_run` in
 `sdk/src/store.c`): its own thread at priority 80, below the UI and the services, as Files' copies,
 while the store's other calls answer at once as if nothing were installed (count 0, -ENOENT,

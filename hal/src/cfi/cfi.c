@@ -51,7 +51,7 @@
 
 #define CHUNK_MAX 1024u
 
-static uint32_t g_min_busy_us, g_min_erase_us;
+static uint32_t g_min_busy_us;
 static volatile uint32_t g_busy_count;
 static volatile int g_busy;
 
@@ -357,13 +357,6 @@ HAL_RAMFUNC void hal_cfi_set_min_busy(uint32_t us) {
 	g_min_busy_us = us;
 }
 
-HAL_RAMFUNC void hal_cfi_set_min_erase(uint32_t us) {
-	g_min_erase_us = us;
-}
-
-HAL_RAMFUNC static uint32_t min_busy(bool erase) {
-	return erase && g_min_erase_us > g_min_busy_us ? g_min_erase_us : g_min_busy_us;
-}
 
 HAL_RAMFUNC uint32_t hal_cfi_busy_count(void) {
 	return g_busy_count;
@@ -386,7 +379,7 @@ static uint32_t g_last_us;
 
 HAL_RAMFUNC static uint16_t wait_ready(
         uint32_t addr, uint32_t start, uint32_t timeout_us, bool sleep) {
-	uint32_t min = min_busy(sleep);
+	uint32_t min = g_min_busy_us;
 	uint16_t sr;
 
 	/* The time comes before each look: a thread held off past the deadline looks once more. */
@@ -702,7 +695,7 @@ HAL_RAMFUNC static uint32_t erase_timeout_us(const struct hal_cfi_chip *chip) {
 HAL_RAMFUNC static int amd_finish(const struct hal_cfi_chip *chip, uint32_t sector, uint32_t addr,
         bool erase) {
 	int err = cfi_amd_wait(sector, addr, hal_stm_us(),
-	        erase ? erase_timeout_us(chip) : program_timeout(chip), min_busy(erase), erase, erase);
+	        erase ? erase_timeout_us(chip) : program_timeout(chip), g_min_busy_us, erase, erase);
 
 	g_busy = 0;
 	return err;

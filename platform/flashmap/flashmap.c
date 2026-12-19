@@ -43,10 +43,6 @@ void flashmap_set_min_busy(uint32_t us) {
 	hal_cfi_set_min_busy(us);
 }
 
-void flashmap_set_min_erase(uint32_t us) {
-	hal_cfi_set_min_erase(us);
-}
-
 static const struct fw89_board_region *region_at(uint32_t addr) {
 	for (unsigned i = 0; i < fw89_board()->region_count; i++) {
 		const struct fw89_board_region *r = &fw89_board()->regions[i];

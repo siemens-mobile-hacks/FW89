@@ -14,11 +14,12 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
     and opens it as an app; a second install while it runs is refused ("Close counter first");
   - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
     uninstalls shout, and textutil, of its bundle, goes along;
-  - Files's install and the power cut run with slow flash ("fw89 flash-times"):
+  - Files's install and the power cut run with the emulator's NOR times (the chip's):
     the UI answers during the install (its progress dialog: files-installing.png), no heartbeat
     lapses (D111: an install in the UI thread starved powerd on the phone);
-  - a power cut: the emulator is stopped while hot.elf is being installed again; the next boot
-    finds hot either installed and running or not there at all, and installs it again.
+  - a power cut: the emulator is stopped while hot is being written again (hot-big.pkg89: hot.elf
+    and 1.5 MiB of data, made by the test); the next boot finds hot either installed and running
+    or not there at all, and installs hot.elf again.
 Second, a new core: the flash is made again with counter.elf, shout.pkg89 and hot.elf put in by
 the kit's tool linked against another core (every export moved, another core id), as a core
 update leaves them. The phone relinks them on its first start (each runs) and Settings → Apps
@@ -30,6 +31,7 @@ kept as build/check/packages-<board>/serial-{first,cut,new-core}.log.
 """
 
 import argparse
+import random
 import re
 import shutil
 import subprocess
@@ -150,6 +152,14 @@ def main():
             sys.exit(f'FAIL {board}: packages: the documents module does not link')
         # The image's own documents package carries its components' licence texts (D131).
         pkgs['documents.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/documents.pkg89'
+        # hot with 1.5 MiB of incompressible data: its write takes seconds on the chip's times,
+        # so the power cut can fall inside it.
+        filler = data / 'filler.bin'
+        filler.write_bytes(random.Random(89).randbytes(3 << 19))
+        pkgs['hot-big.pkg89'] = data / 'hot-big.pkg89'
+        if run([PY, 'tools/sdk/fw89pkg.py', 'pkg', '-o', pkgs['hot-big.pkg89'], '--name', 'hot',
+                '--version', '1.0', '--res', f'filler.bin={filler}', pkgs['hot.elf']]).returncode:
+            sys.exit(f'FAIL {board}: packages: hot-big.pkg89 does not build')
         (data / 'pkg').mkdir()
         for n, f in pkgs.items():
             shutil.copyfile(f, data / 'pkg' / n)
@@ -205,16 +215,13 @@ def main():
             check(term('ls /app/bin', r'terminal\| .*shout'), 'ls /app/bin lists shout')
             check(term('ls /app/lib', r'terminal\| .*textutil'), 'ls /app/lib lists textutil')
 
-            # With slow flash (the emulator's finishes at once; 100 ms programs keep the small
-            # counter.elf's install on screen): the UI answers and shows the install's progress.
-            send('fw89 flash-times 100000 1024', r'flash-times: program', 5)
+            # The UI answers and shows the install's progress while the flash is busy.
             start = mark()
             send('fw89 files option /data/pkg/counter.elf files.install_package', r'files: (OK|FAIL)')
             key('soft_left', 0.3)
             check(send('fw89 ui-state', r'ui-state: ', 3), 'the UI answers while Files installs')
             emu('shot', name, out / 'files-installing.png')
             check(wait(r'store: counter installed', start, 60), 'Files installs counter.elf')
-            send(r'fw89 flash-times 0 0', r'flash-times: program', 5)
             time.sleep(1)
             check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: counter/main', 5),
@@ -239,13 +246,12 @@ def main():
                   not any('textutil' in x for x in since(start) if 'terminal|' in x),
                   'textutil went along with shout (its bundle)')
 
-            # A power cut while hot.elf is being installed: the instance is stopped at once. Slow
-            # programs (100 ms each, hot.elf is about 8 of them) put it among the install's writes.
-            send('fw89 flash-times 100000 1024', r'flash-times: program', 5)
+            # A power cut while hot (hot-big.pkg89) is being written: the instance is stopped
+            # at the install's first progress past 0 % (its data goes in for seconds after).
             start = mark()
-            send('fw89 terminal type install /data/pkg/hot.elf', r'terminal: (OK|FAIL)')
-            check(wait(r'terminal\| installing hot: 0%', start, 10), 'the install of hot starts')
-            time.sleep(0.5)
+            send('fw89 terminal type install /data/pkg/hot-big.pkg89', r'terminal: (OK|FAIL)')
+            check(wait(r'terminal\| installing hot-big: [1-9]\d*%', start, 30),
+                  'the install of hot is writing')
             check(not any('hot installed' in x for x in since(start)),
                   'the power cut falls inside the install')
             clean(begin, 'first boot')
