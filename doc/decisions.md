@@ -5271,6 +5271,16 @@ Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock
   written. The S75's SG layout is refused by FW89's writer, so there the sums stay in RAM. The
   receive-gain inputs (A8F1E764, A8F1E760) are mapped onto FW89's camp in fact 50; the stock
   discards its fit, so the write never changes the start value, on either firmware.
+  - *The drift predictor* is the stock's too (fact 51): its index is the uplink's lowest power
+    control level (A8F1D6C6), its sign the state's class (S+0x50, negative in the channels' class).
+    It runs in 0x0D, 0x0F and 0x11 and stands in for the integral without a measurement; in the
+    states FW89 runs it changes nothing yet.
+  - *Still not followed:* 0x0F with its fast step and the dedicated/packet timing variant. The
+    stock starts them from per-channel frame schedules, not from one L1 primitive (fact 52): 0x0F
+    with timing mode (1, 1) in seven schedules, 0x10 with (9, 2) in the SDCCH's. Which channels
+    the seven start was not established, so FW89 keeps 0x10 for every dedicated channel. The
+    packet state 0x11 (callback A0BB3E52, the packet categories) was not reached in this round
+    and stays held.
 
 ## D138. The camera driver is siecamera; stills are JPEG at the stock's sizes (amends D135)
 
