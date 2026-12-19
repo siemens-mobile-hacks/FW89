@@ -1753,6 +1753,21 @@ const struct appstore_module *appstore_at(const struct appstore *s, unsigned ind
 	return pick;
 }
 
+unsigned appstore_running(
+        const struct appstore *s, const struct appstore_module **out, unsigned max) {
+	unsigned n = 0;
+	for (unsigned i = 0; i < s->n; i++) {
+		const struct appstore_module *m = &s->rec[i];
+		if (s->live[i] && m->opened > 0 &&
+		        (m->kind == APPSTORE_CONSOLE || m->kind == APPSTORE_UI)) {
+			if (n < max)
+				out[n] = m;
+			n++;
+		}
+	}
+	return n;
+}
+
 const struct appstore_module *appstore_find(const struct appstore *s, const char *name) {
 	return live_named((struct appstore *)s, name, false);
 }

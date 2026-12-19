@@ -357,6 +357,21 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'uninstall', 'app2', ',', 'uninstall', 'textlib', ',', 'list')
         self.assertEqual(modules(out), [])
 
+    def test_running(self):
+        """What a store write closes first (D111, owner 2026-12-19): every program and app open,
+        and not the libraries open for them or for the core, which close with their users."""
+        img = self.image('running')
+        textlib = self.build('textlib', 'textlib.c')
+        app1 = self.build('app1', 'bundled.c', defines=['-DNAME="app1"'], opts=['--lib', textlib])
+        app2 = self.build('app2', 'bundled.c', defines=['-DNAME="app2"'], opts=['--lib', textlib])
+        out = self.ok(img, 'install', textlib, 'one', ',', 'install', app1, 'one', ',', 'install',
+                      app2, 'two', ',', 'running', ',', 'open', 'app1', ',', 'running', ',',
+                      'open', 'app2', ',', 'running', ',', 'close', 'app1', ',', 'close', 'app2',
+                      ',', 'running', ',', 'open', 'textlib', ',', 'running')
+        self.assertEqual(re.findall(r'running \d+:.*', out),
+                         ['running 0:', 'running 1: app1', 'running 2: app1 app2', 'running 0:',
+                          'running 0:'])
+
     def test_uninstall_package(self):
         """A whole package goes at once: its programs, its libraries no other package uses and
         its files; a library another package uses stays, with the files, until that one goes."""

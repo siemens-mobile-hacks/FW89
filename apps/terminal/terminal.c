@@ -303,6 +303,9 @@ static void poll_job(void *ctx) {
 	fw89_timer_stop(t->job);
 	t->job = NULL;
 	fw89_store_job_end(&ret, why, sizeof(why));
+	char closed[200];
+	if (fw89_store_job_closed(closed, sizeof(closed)))
+		print(s, "%s\n", closed);
 	print(s, "%s\n", why);
 	fw89_screen_rebuild(s);
 }

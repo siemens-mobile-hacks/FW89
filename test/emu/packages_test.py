@@ -13,10 +13,14 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
   - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.elf, /app/packages a
     .pkg89 per package (shout.pkg89 with textutil in it, hot.pkg89);
   - Files installs counter.elf (Install, then the dialog's left key), Files shows it in /app/bin
-    and opens it as an app; a second install while it runs is refused ("Close counter first");
-    Files offers no Install on /app/bin/counter.elf, and the terminal opens it by its bare name;
+    and opens it as an app; the terminal's install of hot while it runs closes it first and says
+    "Closed Counter" (every write closes every running installed app, D111); Files offers no
+    Install on /app/bin/counter.elf, and the terminal opens it by its bare name;
   - an install of counter over the running counter closes it and replaces it; Files uninstalls
-    spin while it runs in the terminal, which stops it first;
+    spin while it runs in the terminal, which stops it first (files-uninstall.png);
+  - with counter running, Files' install screen for docs.elf says it closes Counter
+    (goldens/packages-install-warning.png, below the status bar); the install closes it, and
+    Files stays in front with the result's toast;
   - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
     uninstalls the package shout from /app/packages, textutil with it;
   - Files's install and the power cut run with the emulator's NOR times (the chip's):
@@ -28,11 +32,11 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
 Second, a new core: the flash is made again with counter.elf, shout.pkg89 and hot.elf put in by
 the kit's tool linked against another core (every export moved, another core id), as a core
 update leaves them. The phone relinks them on its first start (each runs) and Settings → Apps
-uninstalls counter while it runs (closing it first). Last the kit's packages for this core, in flash the phone writes only with
+uninstalls counter while it runs (closing it first; its confirmation: apps-uninstall.png). Last the kit's packages for this core, in flash the phone writes only with
 the flasher on the EL71: the terminal uninstalls them (tombstones). No assertion and no unclaimed fault in any boot; each boot's serial log is
 kept as build/check/packages-<board>/serial-{first,cut,new-core}.log.
 
-  test/emu/packages_test.py --board el71|s75 [--name NAME] [--no-build]
+  test/emu/packages_test.py --board el71|s75 [--name NAME] [--no-build] [--update-goldens]
 """
 
 import argparse
@@ -45,6 +49,8 @@ import tempfile
 import time
 import tomllib
 from pathlib import Path
+
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
@@ -59,11 +65,27 @@ BAD = re.compile(r'assert|unclaimed|PANIC|up_assert|did not reach its own code|'
 SHIFT = 0x40
 
 
+STATUS_BAR = {320: 22, 176: 14}  # by screen height (EL71, S75/S68)
+
+
+def same_below_status(shot, golden):
+    """The status bar shows the clock: the rest of the screen must be the golden's exactly."""
+    if not golden.exists():
+        return False
+    with Image.open(shot) as a, Image.open(golden) as b:
+        if a.size != b.size:
+            return False
+        box = (0, STATUS_BAR[a.size[1]], a.size[0], a.size[1])
+        return a.convert('RGB').crop(box).tobytes() == b.convert('RGB').crop(box).tobytes()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
     p.add_argument('--name', help='emulator instance (default: packages-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--update-goldens', action='store_true',
+                   help='write the install screen\'s screenshot as its golden')
     a = p.parse_args()
     board, name = a.board, a.name or f'packages-{a.board}'
     out = ROOT / 'build/check' / f'packages-{board}'
@@ -247,11 +269,14 @@ def main():
             check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: counter/main', 5),
                   'Files opens the installed counter as an app')
-            check(term('install /data/pkg/hot.elf', r'terminal\| Close counter first'),
-                  'the store refuses writes while an installed app runs')
+            # Every write closes every installed app that runs first, counter for hot here (D111,
+            # owner 2026-12-19), and the terminal names it.
             start = mark()
-            key('soft_right', 1)
-            check(wait(r'program: counter unloaded', start, 10), 'counter is unloaded when closed')
+            check(term('install /data/pkg/hot.elf', r'terminal\| hot installed', 60) and
+                  wait(r'terminal\| Closed Counter$', start, 1) and
+                  wait(r'ui: closing counter for the store', start, 1) and
+                  wait(r'program: counter unloaded', start, 1),
+                  'installing hot closes the running counter first, and the terminal says so')
             check(send('fw89 files option /app/bin/counter.elf files.install_package',
                        r'files: FAIL no option', 5), 'Files offers no Install in /app/bin')
             # An install over a running app closes it first, then replaces it.
@@ -270,6 +295,8 @@ def main():
             check(wait(r'terminal\| spin: spinning', start, 10), 'spin runs from the PATH')
             start = mark()
             send('fw89 files option /app/bin/spin.elf files.uninstall', r'files: (OK|FAIL)')
+            time.sleep(1)
+            emu('shot', name, out / 'files-uninstall.png')
             key('soft_left', 2)
             check(wait(r'store: spin uninstalled', start, 30) and
                   wait(r'program: spin ended', start, 1),
@@ -278,8 +305,35 @@ def main():
             send('fw89 terminal type counter', r'terminal: (OK|FAIL)')
             check(send('fw89 ui-state', r'ui-state: counter/main', 5),
                   'the terminal opens the installed counter by its bare name')
-            key('soft_right', 1)
-            wait(r'program: counter unloaded', start, 10)
+            # Files' install screen says which running apps it closes (counter), and the install
+            # closes it; the result's toast stays on Files. Spin's toast goes first (hold=0).
+            send('fw89 test-cfg hold=0', r'test-cfg: OK', 3)
+            for _ in range(20):
+                start = mark()
+                send('fw89 ui-state', r'ui-state: ', 2)
+                if not any('ui-state: ' in x and '+toast' in x for x in since(start)):
+                    break
+                time.sleep(0.5)
+            send('fw89 test-cfg hold=1', r'test-cfg: OK', 3)
+            start = mark()
+            send('fw89 files option /data/pkg/docs.elf files.install_package', r'files: (OK|FAIL)')
+            time.sleep(1)
+            shot = out / 'install-warning.png'
+            golden = ROOT / f'test/emu/{board}/goldens/packages-install-warning.png'
+            shot_ok = emu('shot', name, shot)
+            if shot_ok and a.update_goldens:
+                shutil.copyfile(shot, golden)
+            check(shot_ok and same_below_status(shot, golden),
+                  'Files\' install screen warns that it closes the running Counter '
+                  '(goldens/packages-install-warning.png, below the status bar)')
+            key('soft_left', 0.3)
+            check(wait(r'store: docs installed', start, 60) and
+                  wait(r'ui: closing counter for the store', start, 1) and
+                  wait(r'program: counter unloaded', start, 1),
+                  'Files installs docs and closes the running counter first')
+            check(send('fw89 ui-state', r'ui-state: files/.*\+toast', 5),
+                  'Files stays in front with the result\'s toast')
+            check(term('uninstall docs', r'terminal\| docs uninstalled'), 'docs uninstalls again')
 
             check(term('uninstall textutil', r'terminal\| textutil is a library other packages'),
                   'the terminal refuses to uninstall a library in use')
@@ -359,6 +413,7 @@ def main():
                   'Settings → Apps lists the packages')
             send('fw89 apps show counter', r'apps: OK', 5)
             key('soft_left', 1)
+            emu('shot', name, out / 'apps-uninstall.png')
             key('soft_left', 2)
             check(wait(r'store: counter uninstalled', start, 15) and
                   wait(r'ui: closing counter for the store', start, 1),

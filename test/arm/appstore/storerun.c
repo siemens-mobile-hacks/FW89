@@ -431,6 +431,21 @@ static int command(struct appstore *s, int argc, char **argv) {
 	} else if (!strcmp(cmd, "uninstall-package") && argc == 2) {
 		ret = appstore_uninstall_package(s, argv[1], why, sizeof(why));
 		printf("uninstall-package %d: %s\n", ret, why);
+	} else if (!strcmp(cmd, "open") && argc == 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		ret = m ? appstore_open(s, m) : -ENOENT;
+		printf("open %d\n", ret);
+	} else if (!strcmp(cmd, "close") && argc == 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		if (m)
+			appstore_close(s, m);
+	} else if (!strcmp(cmd, "running")) {
+		const struct appstore_module *r[8];
+		unsigned n = appstore_running(s, r, 8);
+		printf("running %u:", n);
+		for (unsigned i = 0; i < n && i < 8; i++)
+			printf(" %s", r[i]->name);
+		printf("\n");
 	} else if (!strcmp(cmd, "list")) {
 		list(s);
 	} else if (!strcmp(cmd, "emit") && argc == 3) {
