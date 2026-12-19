@@ -787,7 +787,9 @@ the copies failed with `ENOMEM`. The section's measurements (cost per write, mem
 MIDlet) are in this file's history before that date. One finding stays: **a refused write gives
 back its space** (sieffs 17ef7ff and 455ba90): a file whose write or close fails is listed with
 what the flash took, or not at all, and removing it frees everything; `ramboot_test.py` checks
-it with 64 KiB files until `ENOSPC`, an 8 MB file and an OBEX push without LENGTH.
+it with 64 KiB files until `ENOSPC`, an 8 MB file and an OBEX push without LENGTH. Removing it
+always finds room: every write leaves a gap for the directory record a deletion writes (D67,
+2026-12-19).
 
 ## From the memory card (S75 v47, EL71 v45)
 
