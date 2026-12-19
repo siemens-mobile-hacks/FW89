@@ -49,7 +49,7 @@ same text. The texts are technical, so they stay English whatever the language.
 | Resel | RXLEV-ACCESS-MIN in dBm and the reselection hysteresis in dB | `sel_si.rxlev_acc_min_db`, `cell_resel_hyst_db` |
 | CCCH | the control channel configuration of SI3 and T3212 in seconds | `sel_si.ccch_conf`, `t3212` |
 | Power | layer 1's power control level for the bursts, SI3's MS-TXPWR-MAX-CCH (a GSM 05.05 power level) and the timing advance of the bursts | layer 1 `gsm_l1_rx_info()`: `tx_power`, `tx_ta`; `sel_si.ms_txpwr_max_cch` |
-| AFC | the AFC value as written and the frequency error of the cell search, in kHz (`+0.3 kHz`) | layer 1 `gsm_l1_rx_info().afc`, `gsm_l1_camped()`'s `freq_err` (Hz / 10 from the FCCH result) |
+| AFC | the AFC value as written and the frequency error of the cell search, in Hz (`+30 Hz`) | layer 1 `gsm_l1_rx_info().afc`, `gsm_l1_camped()`'s `freq_err` (the FCCH result's word, Hz: doc/hw/gsm-l1-rf.md fact 42) |
 | Chan | the dedicated channel (`TCH/F <ts>`, `SDCCH/4 <sub>`, `SDCCH/8 <sub>`), its training sequence and `HOP`, or `idle` | `rrlayer.dm_est`, `cd_now` |
 | Cipher | `A5/<n> on` or `off` on a dedicated channel, with the power level the network ordered; `--` in idle | `rrlayer.cipher_on`, `cipher_type`, `cd_now.ind_tx_power` |
 | L1 meas | blocks received since the stack's last SACCH period, the bit errors the DSP flagged in them and the mean SNR | `rx_meas_stat`: `frames`, `berr`, `snr` |

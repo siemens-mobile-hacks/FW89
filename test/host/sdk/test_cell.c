@@ -49,7 +49,7 @@ static const char *const full_lines[] = {
 	"MIN -102 dBm  HYST +6 dB",
 	"not comb.  T3212 3240s",
 	"PCL 9  max 5  TA 12",
-	"4800  +0.3 kHz",
+	"4800  +3000 Hz",
 	"TCH/F 2  TSC 3  HOP",
 	"A5/1 on  lvl 9",
 	"100 blk  3 err  SNR 35",
@@ -174,7 +174,7 @@ static void test_variants(void) {
 	c = full;
 	c.freq_err = -12345;
 	fw89_cell_line(&c, 12, &l, v, sizeof(v));
-	CHECK_STR(v, "4800  -1.2 kHz");
+	CHECK_STR(v, "4800  -12345 Hz");
 	c.freq_err_valid = 0;
 	fw89_cell_line(&c, 12, &l, v, sizeof(v));
 	CHECK_STR(v, "4800");

@@ -19,6 +19,10 @@
 #define HAVE_LOCALTIME_R 1
 #define HAVE_GETTID 1
 #define HAVE_SCHED_SETSCHEDULER 1
+/* NuttX's getrandom() reads /dev/urandom (the random pool). Without it osmo_get_rand_id() returns
+ * -errno, 0 when errno is clear, and its caller takes the uninitialised bytes as random: the
+ * channel request's random bits came out the same every time (ra 01 on a real EL71). */
+#define HAVE_GLIBC_GETRANDOM 1
 
 /* Left undefined on purpose: EMBEDDED (NuttX has the POSIX threads, poll() and files that
  * libosmocore's full build expects), HAVE_IPV6, HAVE_EXECINFO_H, HAVE_LINUX_*, signalfd,

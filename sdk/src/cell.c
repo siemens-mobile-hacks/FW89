@@ -259,10 +259,7 @@ bool fw89_cell_line(const struct fw89_cell *c, unsigned i, const char **label, c
 	case 12:
 		*label = "AFC";
 		if (c->freq_err_valid) {
-			/* The error comes in Hz / 10: a kHz with one decimal. */
-			int dhz = c->freq_err < 0 ? -c->freq_err : c->freq_err;
-			snprintf(value, len, "%04x  %c%u.%u kHz", c->afc, c->freq_err < 0 ? '-' : '+',
-			         (unsigned)(dhz / 10000u), (unsigned)(dhz % 10000u / 1000u));
+			snprintf(value, len, "%04x  %+d Hz", c->afc, c->freq_err);
 		} else
 			snprintf(value, len, "%04x", c->afc);
 		break;
