@@ -940,6 +940,41 @@ static void test_learn(void) {
 	CHECK_INT(l1_afc_learn_save(&io, model, prev, rec), -EINVAL);
 }
 
+
+/* The drift predictor (fact 51): the model's slope and q's steps, worked by hand. */
+static void test_predict(void) {
+	struct l1_afc_cal cal;
+	struct l1_afc_track t;
+
+	build();
+	CHECK_INT(parse(&cal), L1_AFC_OK);
+	CHECK_INT(l1_afc_slope(&cal, 250), -199);
+	CHECK_INT(l1_afc_slope(&cal, -255), 395);
+
+	memset(&t, 0, sizeof(t));
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, false);
+	t.slope = 10;
+	t.pcl = 0x20; /* none: the default factor 5 */
+	l1_afc_track_update(&t, 102, 102);
+	CHECK_INT(t.q, 199); /* 102 x 5 x 5 x 10 / 128, step {4, 1, 5} */
+	for (int i = 0; i < 3; i++)
+		l1_afc_track_update(&t, 102, 102);
+	CHECK_INT(t.q_step, 1);
+	CHECK_INT(t.q, 3718); /* + (102 x 5 x 270 x 10 / 128 - 199) / 3 */
+	memset(&t, 0, sizeof(t));
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, false);
+	t.slope = 10;
+	t.pcl = 0; /* the strongest level: factor 0x66 */
+	l1_afc_track_update(&t, 102, 102);
+	CHECK_INT(t.q, 4064);
+	/* A channel's state doesn't run it, and a change of class clears it. */
+	l1_afc_track_enter(&t, L1_AFC_TRACK_DEDICATED, 0, 2, false);
+	CHECK_INT(t.q, 0);
+	CHECK_INT(t.q_step, 0);
+}
+
 int main(void) {
 	test_synthetic();
 	test_fullflash();
@@ -948,6 +983,7 @@ int main(void) {
 	test_timing();
 	test_start();
 	test_learn();
+	test_predict();
 	test_track_converge();
 #ifdef PHONE_VAR
 	test_track_phone();
