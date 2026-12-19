@@ -111,6 +111,11 @@ function(fw89_app_package name)
 	set(dir "${FW89_OUT}/packages")
 	set(objs)
 	set(lib_objs)
+	# A debug image's packages keep the apps' debug-only test hooks.
+	set(debug_defs)
+	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+		set(debug_defs -DFW89_DEBUG=1)
+	endif()
 	foreach(lib IN LISTS P_LIBS)
 		# Modules are ARM code; the image's own code may be Thumb.
 		target_compile_options(${lib} PRIVATE -marm)
@@ -122,7 +127,7 @@ function(fw89_app_package name)
 		add_custom_command(OUTPUT "${obj}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
 			COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" cc --sdk "${FW89_OUT}/sdk"
-				-Wall -Wextra -Werror -MD -MF "${obj}.d" -c "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
+				-Wall -Wextra -Werror ${debug_defs} -MD -MF "${obj}.d" -c "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
 				-o "${obj}"
 			DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${src}" "${FW89_OUT}/sdk/include.stamp"
 				"${FW89_ROOT}/tools/sdk/fw89pkg.py"
