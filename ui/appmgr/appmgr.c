@@ -25,6 +25,7 @@
 #include "ui/cjk_font.h"
 #endif
 #include "ui/core.h"
+#include "ui/t9.h"
 #include "ui/port.h"
 #include "fw89_build.h"
 #include "module.h"
@@ -1939,6 +1940,9 @@ void ui_appmgr_init(void) {
 	int stale = fw89_store_start();
 #ifdef FW89_CJK_PACKAGE
 	ui_cjk_start();
+#endif
+#ifdef FW89_T9_PACKAGES
+	t9_start();
 #endif
 	home_s = sys_screen(&home_def, home_body);
 	menu_s = sys_screen(&menu_def, NULL);

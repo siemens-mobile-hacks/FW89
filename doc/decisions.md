@@ -5362,10 +5362,22 @@ phone dictionary is used. The SMS body opts in through `fw89_prose_push`. Predic
 starts off. The ordinary editor, including file names, URLs and numbers, keeps its
 existing behaviour. See [the controls](ui/README.md#predictive-text-t9).
 
-**Space and latency.** An offline generator indexes the first four keys of each word
-and stores one byte per letter in flash. Russian inflections use stems and shared
-endings. The editor expands only the matching candidates into UTF-8. The S66 shell
-and 8 MiB S66 RAM build have no Messages and retain multi-tap alone.
+**Language packages.** Flash builds install English (`t9en`) and Russian (`t9ru`)
+by default. Each package exports its own versioned dictionary. Store pins keep the
+data mapped while installed. A mutex protects lookups while the store replaces or
+removes a dictionary. The editor falls back to multi-tap for a missing language.
+Personal history is independent of both packages. RAM builds without an app
+partition link the same compressed tables directly. The S66 shell and 8 MiB S66
+RAM build have no Messages and retain multi-tap alone.
+
+**Space and latency.** The offline generator groups words by their first four
+keys. For those keys the index already identifies the key, so a letter needs only
+2 or 3 bits for its position on that key. Later letters use 5 bits in English and
+6 in Russian. Russian stems use a 10-bit index into shared sets of endings.
+The editor reads matching buckets in flash and expands candidates into UTF-8
+without unpacking a whole dictionary into RAM. The two ARM modules occupy
+717,496 bytes combined, down from 1,960,810 bytes of tables before packing.
+These figures exclude package metadata, license notices and flash alignment.
 
 **Personal data.** Learning and next-word suggestions have independent switches.
 Only whole words typed and confirmed in a predictive editor can be learned. The
@@ -5378,4 +5390,4 @@ cache. This bounds memory without adding SQLite to the firmware. Rank by frequen
 then recency, preferring exact words to prefixes. Evict the oldest automatic entry
 first and keep manual additions. Save occupied entries to `FW89_VAR_SETTINGS/t9-v1`
 through safefile (D28) on editor close and after manual changes. A power loss during
-editing can lose the latest learning. Built-in prediction works without storage.
+editing can lose the latest learning. Prediction works without writable history storage.

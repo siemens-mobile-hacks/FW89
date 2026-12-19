@@ -1,112 +1,140 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compile frequency-ordered text into ROM tables. No network or DB at build time."""
+"""Build a random-access, bit-packed dictionary for one Siemens keypad layout."""
 from pathlib import Path
 import re
 import sys
 
-root = Path(__file__).parent
-chat = (root / 'chat.txt').read_text(encoding='utf-8').split()
-# Bucket zero is unused. Separate levels for 1, 2, 3 and >=4 keystrokes.
-def bucket(digits):
-    index = 0
-    for d in digits[:4]:
-        index = index * 8 + int(d) - 1
-    return index
+ROOT = Path(__file__).parent
+GROUPS = {
+    'en': 'abc def ghi jkl mno pqrs tuv wxyz',
+    'ru': 'абвг деёжз ийкл мно прс туфх цчшщъ ыьэюя',
+}
 
-# One byte per letter. Store Russian а..я and ё as bytes 128..160.
-def packed(text):
-    return ''.join(c if c.isascii() else '\\%03o' % (160 if c == 'ё' else 128 + ord(c) - ord('а'))
-                   for c in text)
 
-def array(out, name, values):
-    narrow = name.endswith('_start') or name == 'ms_words'
-    assert not narrow or max(values) <= 65535
-    kind = 'uint16_t' if narrow else 'uint32_t'
-    print('static const ' + kind + ' ' + name + '[] = {', file=out)
-    for i in range(0, len(values), 16):
-        print(','.join(map(str, values[i:i+16])) + ',', file=out)
+class Bits:
+    def __init__(self):
+        self.data = bytearray()
+        self.pos = 0
+
+    def put(self, value, width):
+        assert 0 <= value < 1 << width
+        if self.pos % 8:
+            self.data[-1] |= (value << (self.pos % 8)) & 255
+            value >>= 8 - self.pos % 8
+            left = width - (8 - self.pos % 8)
+        else:
+            left = width
+        while left > 0:
+            self.data.append(value & 255)
+            left -= 8
+            value >>= 8
+        self.pos += width
+
+
+def array(out, kind, name, values):
+    print(f'static const {kind} {name}[] = {{', file=out)
+    for i in range(0, len(values), 24):
+        print(','.join(map(str, values[i:i + 24])) + ',', file=out)
     print('};', file=out)
 
-def index(out, name, entries, groups):
-    mapping = {c: str(k) for k, letters in enumerate(groups.split(), 2) for c in letters}
-    if name != 'ms':
-        alphabet = 'abcdefghijklmnopqrstuvwxyz' if name == 'latin' else 'абвгдежзийклмнопрстуфхцчшщъыьэюяё'
-        print('static const char ' + name + '_digits[] = "' +
-              ''.join(mapping[c] for c in alphabet) + '";', file=out)
+
+def index(out, name, entries, groups, alphabet, forms=False):
+    key = {c: i for i, group in enumerate(groups) for c in group}
     bins = [[] for _ in range(4681)]
     seen = set()
-    for word, offset in sorted(entries, key=lambda e: min(len(e[0]), 4)):
-        digits = ''.join(mapping[c] for c in word)
-        for size in range(1, min(4, len(word)) + 1):
-            # For short codes keep one representative of each spelling.
-            key = word[:size]
-            if size < 4:
-                if key in seen:
+    # Stable frequency order, whole words before prefixes for the short codes.
+    for word, paradigm in sorted(entries, key=lambda e: min(len(e[0]), 4)):
+        assert 1 <= len(word) <= 24
+        bucket = 0
+        for i, c in enumerate(word[:4], 1):
+            bucket = bucket * 8 + key[c] + 1
+            if i < 4:
+                if word[:i] in seen:
                     continue
-                seen.add(key)
-            bins[bucket(digits[:size])].append(offset)
-    offsets, data = [], []
+                seen.add(word[:i])
+            bins[bucket].append((word, paradigm, i))
+
+    bits = Bits()
+    offsets = []
     for group in bins:
-        offsets.append(len(data))
-        data.extend(group)
-    array(out, name + '_start', offsets + [len(data)])
-    array(out, name + '_words', data)
+        offsets.append(bits.pos)
+        for word, paradigm, size in group:
+            # The bucket already identifies the key. Only the letter's position
+            # on that key is needed. Short codes need no suffix or paradigm.
+            if size < 4:
+                bits.put(int(len(word) == size), 1)
+            else:
+                bits.put(len(word) - 4, 5)
+                if forms:
+                    bits.put(paradigm, 10)
+            for c in word[:size]:
+                letters = groups[key[c]]
+                bits.put(letters.index(c), (len(letters) - 1).bit_length())
+            if size == 4:
+                for c in word[4:]:
+                    bits.put(alphabet.index(c), (len(alphabet) - 1).bit_length())
+    array(out, 'uint32_t', name + '_start', offsets + [bits.pos])
+    # The decoder reads up to three bytes for an unaligned ten-bit field.
+    array(out, 'uint8_t', name + '_bits', bits.data + bytes(2))
+    print(name, len(entries), 'entries,', len(bits.data), 'packed bytes')
 
-with Path(sys.argv[1]).open('w', encoding='utf-8') as out:
+
+def build(out, lang):
+    groups = GROUPS[lang].split()
+    alphabet = ''.join(groups)
+    name = 't9' + lang
     print('/* Generated by assets/t9/build.py */', file=out)
-    siemens = 'абвг деёжз ийкл мно прс туфх цчшщъ ыьэюя'
-    for lang, pattern in [('ru', '[а-яё]+'), ('en', '[a-z]+')]:
-        src = (root / (lang + '.txt')).read_text(encoding='utf-8').split()
-        words = dict.fromkeys(w for w in chat + src if re.fullmatch(pattern, w))
-        entries = []
-        offset = 0
-        print('static const char ' + lang + '_data[] =', file=out)
-        for word in words:
-            assert len(word) <= 24
-            entries.append((word, offset))
-            print('"' + packed(word) + '\\0"', file=out)
-            offset += len(word) + 1
-        print(';', file=out)
-        print(lang, len(entries), 'words,', offset, 'bytes')
-        if lang == 'ru':
-            index(out, 'siemens', entries, siemens)
-        else:
-            index(out, 'latin', entries, 'abc def ghi jkl mno pqrs tuv wxyz')
+    src = (ROOT / (lang + '.txt')).read_text(encoding='utf-8').split()
+    chat = (ROOT / 'chat.txt').read_text(encoding='utf-8').split()
+    words = dict.fromkeys(w for w in chat + src if all(c in alphabet for c in w))
+    index(out, name, [(w, None) for w in words], groups, alphabet)
 
-    # Keep OpenCorpora data separate. Keypad indexes address stems, not all forms.
-    stems, paradigms, records = [], {}, []
-    stem_offset = suffix_offset = 0
-    print('static const char stems[] =', file=out)
-    forms = set()
-    for line in (root / 'ru.forms').read_text(encoding='utf-8').splitlines():
-        stem, *tails = line.split()
-        assert tails and (len(stem) >= 4 or tails == ['-'])
-        for tail in tails:
-            word = stem + (tail if tail != '-' else '')
-            assert re.fullmatch('[а-яё]{2,24}', word)
-            forms.add(word)
-        key = ' '.join(tails)
-        if key not in paradigms:
-            paradigms[key] = suffix_offset
-            suffix_offset += len(key) + 1
-        stems.append((stem, len(records)))
-        records.append((stem_offset, paradigms[key]))
-        stem_offset += len(stem) + 1
-        print('"' + packed(stem) + '\\0"', file=out)
-    print(';\nstatic const char endings[] =', file=out)
-    for key in paradigms:
-        print('"' + packed(key) + '\\0"', file=out)
-    print(';\nstatic const struct { unsigned stem, endings; } inflections[] = {', file=out)
-    for a, b in records:
-        print('{%d,%d},' % (a, b), file=out)
-    print('};', file=out)
-    index(out, 'ms', stems, siemens)
-    print(len(forms), 'distinct forms,', len(paradigms), 'suffix sets')
-    print('static const struct { const char *prev, *next; } phrases[] = {', file=out)
-    for line in (root / 'next.txt').read_text(encoding='utf-8').splitlines():
+    if lang == 'ru':
+        stems, paradigms, offsets = [], {}, []
+        endings = bytearray()
+        for line in (ROOT / 'ru.forms').read_text(encoding='utf-8').splitlines():
+            stem, *tails = line.split()
+            assert tails and (len(stem) >= 4 or tails == ['-'])
+            for tail in tails:
+                assert re.fullmatch('[а-яё]{2,24}', stem + tail.strip('-'))
+            key = tuple(tails)
+            if key not in paradigms:
+                paradigms[key] = len(offsets)
+                offsets.append(len(endings))
+                for tail in tails:
+                    # A length byte and letter indices, 255 ends the list.
+                    tail = tail.strip('-')
+                    endings.append(len(tail))
+                    endings.extend(alphabet.index(c) for c in tail)
+                endings.append(255)
+            stems.append((stem, paradigms[key]))
+        assert max(offsets) < 65536
+        index(out, name + '_forms', stems, groups, alphabet, True)
+        array(out, 'uint16_t', name + '_offsets', offsets)
+        array(out, 'uint8_t', name + '_endings', endings)
+
+    print(f'static const char {name}_phrases[] =', file=out)
+    for line in (ROOT / 'next.txt').read_text(encoding='utf-8').splitlines():
         prev, *choices = line.split()
-        assert all(re.fullmatch('[а-яё]{1,24}|[a-z]{1,24}', w) for w in line.split())
-        for choice in choices:
-            print('{"%s","%s"},' % (prev, choice), file=out)
+        if prev[0] in alphabet:
+            for word in [prev, *choices]:
+                assert 1 <= len(word) <= 24 and all(c in alphabet for c in word)
+            print('"' + r'\0'.join([prev, *choices]) + r'\0\0"', file=out)
+    print(';', file=out)
+    print(f'const struct t9_dictionary {name}_v1 = {{', file=out)
+    print(f'    .words = {{{name}_start, {name}_bits}}, .phrases = {name}_phrases,', file=out)
+    if lang == 'ru':
+        print('    .forms = {t9ru_forms_start, t9ru_forms_bits}, .offsets = t9ru_offsets,'
+              ' .endings = t9ru_endings,', file=out)
+    print('    .alphabet = {' + ','.join(str(ord(c)) for c in alphabet) + '},', file=out)
+    print('    .digits = "' + ''.join(str(i) * len(g) for i, g in enumerate(groups, 2)) +
+          '",', file=out)
+    print('    .base = {' + ','.join(str(alphabet.index(g[0])) for g in groups) + '},', file=out)
+    print('    .width = {' + ','.join(str((len(g) - 1).bit_length()) for g in groups) + '},', file=out)
     print('};', file=out)
+
+
+if __name__ == '__main__':
+    with Path(sys.argv[2]).open('w', encoding='utf-8') as output:
+        build(output, sys.argv[1])

@@ -6,6 +6,7 @@
 #   fw89_ui_generate(<dir> <board> [RAMBOOT])   the generated sources of a board's density, into
 #                       <dir>; RAMBOOT leaves the fonts' flash_only ranges out (kana, kanji,
 #                       Hangul: tools/fonts/fonts.toml):
+#       t9en.inc, t9ru.inc  assets/t9/build.py packs the predictive dictionaries (D139)
 #       ui_tokens.h     tools/ui/gen_theme.py, from doc/ui/tokens.json
 #       ui_fonts.h, ui_font_*.c  the fonts and icon fonts, by the density's fontSource in
 #                       doc/ui/tokens.json (--list names the files at configure time):
@@ -175,13 +176,27 @@ function(fw89_ui_generate dir board)
 		list(APPEND font_files ${cjk_extra})
 		set(FW89_UI_CJK_FONTS ${cjk_full} PARENT_SCOPE)
 	endif()
-	set(t9 "${root}/assets/t9")
-	add_custom_command(OUTPUT "${dir}/t9_index.inc"
-		COMMAND "${py}" "${t9}/build.py" "${dir}/t9_index.inc"
-		DEPENDS "${t9}/build.py" "${t9}/en.txt" "${t9}/ru.txt" "${t9}/chat.txt"
-			"${t9}/ru.forms" "${t9}/next.txt"
-		COMMENT "T9 dictionaries (${board})" VERBATIM)
-	set(FW89_UI_ASSETS "${dir}/t9_index.inc" ${font_files} "${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)
+	set(t9_tables)
+	if(NOT FW89_T9_PACKAGES)
+		foreach(lang en ru)
+			fw89_t9_generate("${dir}" ${lang})
+			list(APPEND t9_tables "${dir}/t9${lang}.inc")
+		endforeach()
+	endif()
+	set(FW89_UI_ASSETS ${t9_tables} ${font_files} "${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)
+endfunction()
+
+function(fw89_t9_generate dir lang)
+	set(t9 "${FW89_UI_ROOT}/assets/t9")
+	set(forms)
+	if(lang STREQUAL "ru")
+		set(forms "${t9}/ru.forms")
+	endif()
+	add_custom_command(OUTPUT "${dir}/t9${lang}.inc"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
+		COMMAND "${FW89_UI_PYTHON}" "${t9}/build.py" ${lang} "${dir}/t9${lang}.inc"
+		DEPENDS "${t9}/build.py" "${t9}/${lang}.txt" "${t9}/chat.txt" "${t9}/next.txt" ${forms}
+		COMMENT "T9 dictionary (${lang})" VERBATIM)
 endfunction()
 
 # Inside fw89_ui_generate: the base fonts and the proxy file CJK_PACKAGE adds (none without it),

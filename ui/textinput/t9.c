@@ -14,7 +14,72 @@
 
 #include "ui/t9.h"
 
-#include "t9_index.inc"
+#include "t9_dictionary.h"
+
+#ifdef FW89_T9_PACKAGES
+#include <pthread.h>
+#include <fw89/system/store.h>
+
+/* A store write can start on another thread. Hold this lock only while
+ * reading the dictionary, never across a store call or history I/O. */
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static const struct t9_dictionary *dictionaries[2];
+static void *addresses[2];
+
+static void changed(bool ru, bool open) {
+	pthread_mutex_lock(&lock);
+	dictionaries[ru] = open ? addresses[ru] : NULL;
+	pthread_mutex_unlock(&lock);
+}
+
+static void english(bool open) {
+	changed(false, open);
+}
+
+static void russian_words(bool open) {
+	changed(true, open);
+}
+
+void t9_start(void) {
+	static const char *const names[] = {"t9en_v1", "t9ru_v1"};
+	static const struct fw89_store_pin pins[] = {
+	        {.library = "t9en", .names = names, .count = 1, .addrs = addresses, .changed = english},
+	        {.library = "t9ru",
+	                .names = names + 1,
+	                .count = 1,
+	                .addrs = addresses + 1,
+	                .changed = russian_words},
+	};
+	fw89_store_pin(&pins[0]);
+	fw89_store_pin(&pins[1]);
+}
+
+static const struct t9_dictionary *acquire(bool ru) {
+	pthread_mutex_lock(&lock);
+	return dictionaries[ru];
+}
+
+static void release(void) {
+	pthread_mutex_unlock(&lock);
+}
+#else
+/* Host tests and RAM boot have no apps area. */
+#include "t9en.inc"
+#include "t9ru.inc"
+
+static const struct t9_dictionary *acquire(bool ru) {
+	return ru ? &t9ru_v1 : &t9en_v1;
+}
+
+static void release(void) {
+}
+#endif
+
+bool t9_available(bool ru) {
+	bool present = acquire(ru) != NULL;
+	release();
+	return present;
+}
 
 #ifndef T9_DIR
 #define T9_DIR FW89_VAR_SETTINGS
@@ -254,26 +319,16 @@ int fw89_t9_delete(const char *word) {
 	return t9_flush();
 }
 
-/* The generator emits one byte per letter, including Russian а..я and ё. */
-static uint32_t unpack(unsigned char c) {
-	return c < 128 ? c : c == 160 ? 0x451 : c - 128 + 0x430;
+static char digit(const struct t9_dictionary *dict, uint32_t cp) {
+	for (unsigned i = 0; dict->digits[i]; i++)
+		if (dict->alphabet[i] == cp)
+			return dict->digits[i];
+	return 0;
 }
 
-static char digit(uint32_t cp) {
-	if (cp == 0x451)
-		return siemens_digits[32];
-	return cp >= 0x430 ? siemens_digits[cp - 0x430] : latin_digits[cp - 'a'];
-}
-
-static bool matches(const char *s, const char *digits, size_t n) {
-	for (size_t i = 0; i < n; i++)
-		if (digit(unpack(s[i])) != digits[i])
-			return false;
-	return true;
-}
-
-static void personal(struct t9_choices *out, const char *prev, const char *digits, bool ru) {
-	if (!load())
+static void personal(const struct t9_dictionary *dict, struct t9_choices *out, const char *prev,
+        const char *digits, bool ru) {
+	if (!book)
 		return;
 	const struct entry *list = prev ? book->pairs : book->words;
 	const struct entry *ranked[CAPACITY];
@@ -287,7 +342,7 @@ static void personal(struct t9_choices *out, const char *prev, const char *digit
 			if (ru != russian(e->word))
 				continue;
 			const char *p = e->word, *d = digits;
-			while (*p && *d && digit(tx_utf8_next(&p)) == *d)
+			while (*p && *d && digit(dict, tx_utf8_next(&p)) == *d)
 				d++;
 			if (*d)
 				continue;
@@ -308,47 +363,110 @@ static void personal(struct t9_choices *out, const char *prev, const char *digit
 
 void t9_next(const char *prev, struct t9_choices *out) {
 	out->count = out->exact = 0;
-	personal(out, prev, NULL, false);
-	for (unsigned i = 0; i < sizeof(phrases) / sizeof(*phrases); i++)
-		if (!strcmp(phrases[i].prev, prev))
-			offer(out, phrases[i].next, strlen(phrases[i].next), true);
+	load();
+	const struct t9_dictionary *dict = acquire(russian(prev));
+	if (dict) {
+		personal(dict, out, prev, NULL, false);
+		const char *p = dict->phrases;
+		while (*p && out->count < T9_CHOICES) {
+			bool match = !strcmp(p, prev);
+			p += strlen(p) + 1;
+			while (*p) {
+				size_t bytes = strlen(p);
+				if (match)
+					offer(out, p, bytes, true);
+				p += bytes + 1;
+			}
+			p++;
+		}
+	}
+	release();
 }
 
-static void candidate(struct t9_choices *out, const char *s, size_t len, bool exact) {
+/* Little-endian fields of at most ten bits. The generator pads the end. */
+static unsigned take(const uint8_t *bits, uint32_t *at, unsigned width) {
+	const uint8_t *p = bits + (*at >> 3);
+	unsigned shift = *at & 7;
+	*at += width;
+	unsigned value = p[0] | (p[1] << 8);
+	if (shift + width > 16)
+		value |= p[2] << 16;
+	return (value >> shift) & ((1u << width) - 1);
+}
+
+static void candidate(const struct t9_dictionary *dict, struct t9_choices *out, const uint8_t *s,
+        unsigned len, bool exact) {
 	char word[T9_BYTES];
 	size_t bytes = 0;
-	for (size_t i = 0; i < len; i++)
-		bytes += tx_utf8_encode(unpack(s[i]), word + bytes);
+	for (unsigned i = 0; i < len; i++)
+		bytes += tx_utf8_encode(dict->alphabet[s[i]], word + bytes);
 	offer(out, word, bytes, exact);
 }
 
-static void inflect(unsigned bucket, const char *digits, size_t len, struct t9_choices *out) {
-	const uint16_t *start = ms_start, *ids = ms_words;
-	for (unsigned i = start[bucket]; i < start[bucket + 1] && out->exact < T9_CHOICES; i++) {
-		unsigned id = ids[i];
-		const char *stem = stems + inflections[id].stem;
-		size_t n = strlen(stem), common = n < len ? n : len;
-		if (common > 4 && !matches(stem + 4, digits + 4, common - 4))
-			continue;
-		const char *tail = endings + inflections[id].endings;
+static void inflect(const struct t9_dictionary *dict, struct t9_choices *out, uint8_t *word,
+        const char *digits, unsigned n, unsigned len, unsigned paradigm) {
+	const uint8_t *p = dict->endings + dict->offsets[paradigm];
+	unsigned need = len > n ? len - n : 0;
+	bool prefix = false;
+	while (*p != 255) {
+		unsigned size = *p++;
 		if (n >= len) {
-			bool exact = n == len && (tail[0] == '-' || strstr(tail, " -"));
-			candidate(out, stem, len, exact);
+			if (n > len || !size) {
+				candidate(dict, out, word, len, n == len);
+				return;
+			}
+			prefix = true;
+		} else if (size >= need) {
+			unsigned k = 0;
+			while (k < need && dict->digits[p[k]] == digits[n + k])
+				k++;
+			if (k == need) {
+				memcpy(word + n, p, need);
+				candidate(dict, out, word, len, size == need);
+			}
+		}
+		p += size;
+	}
+	if (prefix)
+		candidate(dict, out, word, len, false);
+}
+
+static void search(const struct t9_dictionary *dict, const char *digits, unsigned len,
+        unsigned bucket, bool forms, struct t9_choices *out) {
+	const struct t9_index *index = forms ? &dict->forms : &dict->words;
+	const uint8_t *bits = index->bits;
+	unsigned width = dict->forms.bits ? 6 : 5;
+	uint32_t at = index->start[bucket], end = index->start[bucket + 1];
+	while (at < end && out->exact < T9_CHOICES) {
+		uint8_t word[T9_LENGTH];
+		bool exact = len < 4 && take(bits, &at, 1);
+		unsigned n = len < 4 ? len : 4 + take(bits, &at, 5);
+		unsigned paradigm = forms && len >= 4 ? take(bits, &at, 10) : 0;
+		for (unsigned i = 0; i < len && i < 4; i++) {
+			unsigned key = digits[i] - '2';
+			word[i] = dict->base[key] + take(bits, &at, dict->width[key]);
+		}
+		if (len < 4) {
+			candidate(dict, out, word, len, exact);
 			continue;
 		}
-		size_t need = len - n;
-		while (*tail && out->exact < T9_CHOICES) {
-			size_t size = strcspn(tail, " ");
-			if (*tail != '-' && size >= need && matches(tail, digits + n, len - n)) {
-				char word[T9_BYTES];
-				memcpy(word, stem, n);
-				memcpy(word + n, tail, need);
-				candidate(out, word, len, size == need);
-			}
-			tail += size;
-			if (*tail)
-				tail++;
+		uint32_t tail = at;
+		at += (n - 4) * width;
+		if (!forms && n < len)
+			continue;
+		unsigned k = 4;
+		while (k < len && k < n) {
+			word[k] = take(bits, &tail, width);
+			if (dict->digits[word[k]] != digits[k])
+				break;
+			k++;
 		}
+		if (k < len && k < n)
+			continue;
+		if (forms)
+			inflect(dict, out, word, digits, n, len, paradigm);
+		else
+			candidate(dict, out, word, len, n == len);
 	}
 }
 
@@ -357,19 +475,16 @@ void t9_lookup(const char *digits, bool ru, struct t9_choices *out) {
 	size_t len = strlen(digits);
 	if (!len || len > T9_LENGTH || strspn(digits, "23456789") != len)
 		return;
-	personal(out, NULL, digits, ru);
-	const uint16_t *start = ru ? siemens_start : latin_start;
-	const uint32_t *words = ru ? siemens_words : latin_words;
 	unsigned bucket = 0;
 	for (unsigned i = 0; i < len && i < 4; i++)
 		bucket = bucket * 8 + digits[i] - '1';
-	for (unsigned i = start[bucket]; i < start[bucket + 1] && out->exact < T9_CHOICES; i++) {
-		const char *w = (ru ? ru_data : en_data) + words[i];
-		if (strlen(w) < len || (out->count == T9_CHOICES && w[len]))
-			continue;
-		if (len <= 4 || matches(w + 4, digits + 4, len - 4))
-			candidate(out, w, len, !w[len]);
+	load();
+	const struct t9_dictionary *dict = acquire(ru);
+	if (dict) {
+		personal(dict, out, NULL, digits, ru);
+		search(dict, digits, len, bucket, false, out);
+		if (dict->forms.bits)
+			search(dict, digits, len, bucket, true, out);
 	}
-	if (ru)
-		inflect(bucket, digits, len, out);
+	release();
 }
