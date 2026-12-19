@@ -4,7 +4,9 @@
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task T3.1
-- Status: open
+- Status: fixed upstream in pmb887x-emu 902ba35e62 (qemu `block: cfi-flash: model Intel program
+  and erase timing`, `... AMD program and erase timing`), FW89's default emulator since 2026-12-18.
+  An EL71 first boot now spends about 125 s formatting /data's 157 blocks, as a real phone does.
 
 ## What happens
 

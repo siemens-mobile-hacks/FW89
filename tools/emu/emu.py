@@ -60,7 +60,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / 'build' / 'run'
 ESN_CACHE = ROOT / 'build' / 'cache' / 'esn'
-UPSTREAM = Path('/workspace/pmb887x-emu-bt/build')
+UPSTREAM = Path('/workspace/pmb887x-emu-latest/build')
 DEFAULT_EMU = (UPSTREAM / 'pmb887x-emu' if (UPSTREAM / 'pmb887x-emu').is_file() and
                (UPSTREAM / 'qemu-install/bin/qemu-system-arm').is_file() else
                Path('/workspace/pmb887x-emu/build-fresh/pmb887x-emu'))
