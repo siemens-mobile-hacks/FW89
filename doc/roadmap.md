@@ -86,6 +86,7 @@ what a task agent works from.
 | [T7.3a](tasks/T7.3a-app-area.md) | A | Reserve the app area in the flash map (D43: 8 MiB on both phones) | S9.2 | Region erased in images; check.sh (options and OTA design: [rom-elf-apps](research/rom-elf-apps.md), on hold) |
 | [T7.4](tasks/T7.4-hardware-checklist.md) | C | Hardware bring-up checklist for the owner | T3.5, T3.6, T4.3, T7.5 | Checklist reviewed by the owner |
 | [T7.5](tasks/T7.5-ram-boot.md) | A | RAM-boot builds over UART: no flash write code, stock PMIC writes only (D38) | T3.5 | Both phones UART-boot in the emulator; flash unchanged |
+| [T7.6](tasks/T7.6-fixed-emu-gaps.md) | A | Follow up the 26 emulator gaps fixed upstream, then drop them from the docs | pmb887x-emu 902ba35e62 | No doc names a fixed gap; the checks listed in the task run |
 
 ## Order
 
