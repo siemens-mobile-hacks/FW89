@@ -252,9 +252,19 @@ static void radio_request(const struct bus_msg *req, int len) {
 		publish(&now);
 }
 
+static void transmit_request(const struct bus_msg *req, int len) {
+	const struct telephony_transmit_req *r = (const struct telephony_transmit_req *)req->data;
+	struct telephony_transmit out;
+	int ret = telephony_transmit_request(len >= (int)sizeof(*r) ? r->op : 0xFF, &out);
+
+	bus_reply(bus, req, ret, &out, sizeof(out));
+}
+
 static void request(const struct bus_msg *msg, int len) {
 	if (msg->h.type == TELEPHONY_REQ_RADIO)
 		radio_request(msg, len);
+	else if (msg->h.type == TELEPHONY_REQ_TRANSMIT)
+		transmit_request(msg, len);
 	else if (msg->h.type == TELEPHONY_REQ_PIN)
 		pin_request(msg);
 	else if (msg->h.type == TELEPHONY_REQ_CALL)

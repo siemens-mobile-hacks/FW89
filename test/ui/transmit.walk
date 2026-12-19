@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: MIT
+#
+# Developer → GSM transmit (doc/ui/README.md, "Main menu"; decisions D38): the switch shows the
+# kept setting, the line under it what this session does and why "on" was refused at the start.
+# The stand-in plays services/telephony ("svc telephony transmit SETTING SESSION START NOW").
+# Turning it on or off offers a restart when that changes what the phone does; a refused "on"
+# says why and changes nothing. Host golden test (test/host/ui/runner.c, ctest
+# ui.transmit.<board>; shots goldens/<board>/transmit-NAME.png); the emulator's
+# test/emu/transmit_test.py does the same on the phone, with restarts.
+svc telephony
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-18 lang=en theme=dark
+svc telephony transmit on on none none
+expect home
+key center
+expect menu
+key 2
+expect developer/developer
+key up                        # the last row, GSM transmit
+shot on                       # On, the switch on
+# Off: kept for the next start, a restart offered; Later keeps the phone running.
+key center
+saw transmit off
+expect developer/developer+dialog
+shot off-dialog
+key soft_right
+expect developer/developer
+shot off-restart              # Off after restart, the switch off
+# On again before the restart: nothing to restart for.
+key center
+saw transmit on
+expect developer/developer
+# Refused: the transmit calibration, then the IMEI; nothing changes.
+svc telephony transmit off off none calibration
+key soft_right
+expect menu
+key 2
+expect developer/developer
+key up
+shot off                      # Off
+key center
+saw transmit on
+expect developer/developer+dialog
+shot refused-cal
+key soft_right
+expect developer/developer
+svc telephony transmit off off none imei
+key center
+saw transmit on
+expect developer/developer+dialog
+shot refused-imei
+key soft_right
+expect developer/developer
+# "On" kept but refused at this start.
+svc telephony transmit on off calibration calibration
+key soft_right
+key 2
+expect developer/developer
+key up
+shot start-cal                # Off: calibration missing or invalid
+svc telephony transmit on off imei imei
+key soft_right
+key 2
+expect developer/developer
+key up
+shot start-imei               # Off: IMEI not read
+# A receive-only session turned on: Restart now.
+svc telephony transmit off off none none
+key soft_right
+key 2
+expect developer/developer
+key up
+key center
+saw transmit on
+expect developer/developer+dialog
+shot on-dialog
+key soft_left                 # Restart (hold=1: the phone stays on the screen)
+expect developer/developer+restart
+alert none
+expect developer/developer
+shot on-restart               # On after restart
+# Russian: the longest texts.
+cfg lang=ru
+svc telephony transmit on off calibration calibration
+key soft_right
+key 2
+expect developer/developer
+key up
+shot start-cal-ru
+svc telephony transmit off off none calibration
+key soft_right
+key 2
+expect developer/developer
+key up
+key center
+saw transmit on
+expect developer/developer+dialog
+shot refused-cal-ru
+key soft_right
+svc telephony transmit off on none none
+key soft_right
+key 2
+expect developer/developer
+key up
+shot off-restart-ru
+key center
+saw transmit on
+expect developer/developer
+svc telephony transmit off off none none
+key soft_right
+key 2
+key up
+key center
+saw transmit on
+expect developer/developer+dialog
+shot on-dialog-ru
+key soft_right
+expect developer/developer

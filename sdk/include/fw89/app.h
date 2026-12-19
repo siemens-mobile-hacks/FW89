@@ -76,6 +76,9 @@ void fw89_app_keep_running(fw89_app *app, bool keep);
 /* Keeps the backlight on and the keypad unlocked while on (a video playing): no timeouts until
    the app turns it off or closes. One app at a time: the last to turn it on holds it. */
 void fw89_app_keep_screen_on(fw89_app *app, bool on);
+/* Restarts the phone as the END menu's Restart does: the shutdown screen, audio stopped, files
+   synced, then powerd's reset. Returns at once; the phone goes on until then. (SDK 0.48) */
+void fw89_restart(void);
 /* Closes the app: destroys its screens, then calls its destroy. */
 void fw89_app_close(fw89_app *app);
 

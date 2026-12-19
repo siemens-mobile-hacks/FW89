@@ -502,6 +502,10 @@ void fw89_app_keep_screen_on(fw89_app *app, bool on) {
 	power_inhibit_update();
 }
 
+void fw89_restart(void) {
+	ui_restart();
+}
+
 void ui_power_switch_on(void) {
 	powerd_send(POWERD_REQ_SWITCH_ON, 0, 0);
 }

@@ -264,6 +264,11 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.38** adds `FW89_SYS_RAM_WIDGET` (`settings.h`). Set it to 1 to show free RAM in the
   status bar or 0 to hide it (the default).
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
+- **0.48** (GSM transmit, D38): `fw89_telephony_transmit_get` and `fw89_telephony_transmit_set`
+  in `bus.h` (`struct fw89_transmit`, `enum fw89_transmit_refusal`): the owner's transmit switch
+  kept for the next start, whether this session transmits and why on was refused (the IMEI not
+  read, the transmit calibration missing or invalid); the Developer app's GSM transmit row.
+  `fw89_restart` in `app.h`: the END menu's Restart, for an app that offers one.
 - **0.46** (interrupted formats, test free space): `fw89_interrupted_drives` in `device.h`, the
   internal drives mounted read-only because their last format was cut (D125); Settings > Storage
   offers to format them. `fw89_fs_space` in `fs.h`, a volume's free and total bytes, which the
