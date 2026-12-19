@@ -263,9 +263,9 @@ int main(int argc, char **argv) {
 		} else if (!strcmp(a[0], "list")) {
 			for (unsigned k = 0; k < appstore_count(&s); k++) {
 				const struct appstore_module *m = appstore_at(&s, k);
-				printf("module %s %s kind %u state %s at %08lx size %lu\n", m->name, m->version,
-				        m->kind, appstore_state_name(m->state), (unsigned long)m->addr,
-				        (unsigned long)m->size);
+				printf("module %s %s kind %u state %s at %08lx size %lu relocs %lu\n", m->name,
+				        m->version, m->kind, appstore_state_name(m->state), (unsigned long)m->addr,
+				        (unsigned long)m->size, (unsigned long)m->relocs);
 			}
 		} else {
 			die("unknown command");

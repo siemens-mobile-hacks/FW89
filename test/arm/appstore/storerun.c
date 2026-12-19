@@ -334,8 +334,14 @@ static void list(const struct appstore *s) {
 	}
 }
 
+static uint32_t emit_read(struct appstore *s, bool pkg, const struct appstore_pkg *p,
+        const struct appstore_elf *e, uint32_t off, uint8_t *buf, uint32_t len) {
+	return pkg ? appstore_pkg_read(s, p, off, buf, len) : appstore_elf_read(s, e, off, buf, len);
+}
+
 /* "emit NAME OUT": the module's file as /app gives it (NAME.elf, or its bundle's .pkg89), read in
- * odd-sized pieces as a copy would. */
+ * odd-sized pieces as a copy would; then again from its end backwards and in pieces of random
+ * sizes at random places, which must read the same. */
 static int emit(struct appstore *s, const char *name, const char *out) {
 	const struct appstore_module *m = appstore_find(s, name);
 	static struct appstore_pkg p;
@@ -346,11 +352,10 @@ static int emit(struct appstore *s, const char *name, const char *out) {
 		ret = 0;
 	FILE *f = ret ? NULL : fopen(out, "wb");
 	uint32_t size = pkg ? p.size : e.size, off = 0;
-	while (f && off < size) {
-		uint8_t buf[777];
-		uint32_t n = pkg ? appstore_pkg_read(s, &p, off, buf, sizeof(buf))
-		                 : appstore_elf_read(s, &e, off, buf, sizeof(buf));
-		if (!n || fwrite(buf, 1, n, f) != n)
+	uint8_t *all = f ? malloc(size ? size : 1) : NULL;
+	while (all && off < size) {
+		uint32_t n = emit_read(s, pkg, &p, &e, off, all + off, size - off < 777 ? size - off : 777);
+		if (!n || fwrite(all + off, 1, n, f) != n)
 			break;
 		off += n;
 	}
@@ -358,6 +363,23 @@ static int emit(struct appstore *s, const char *name, const char *out) {
 		fclose(f);
 	if (!ret && off != size)
 		ret = -EIO;
+	uint8_t buf[4096];
+	for (uint32_t end = size; !ret && end > 0;) {
+		uint32_t n = end < 333 ? end : 333;
+		if (emit_read(s, pkg, &p, &e, end - n, buf, n) != n || memcmp(buf, all + end - n, n))
+			ret = -EIO;
+		end -= n;
+	}
+	uint32_t seed = 89;
+	for (unsigned k = 0; !ret && size && k < 200; k++) {
+		seed = seed * 1103515245u + 12345u;
+		uint32_t at = (seed >> 8) % size, n = 1 + (seed >> 4) % sizeof(buf);
+		if (n > size - at)
+			n = size - at;
+		if (emit_read(s, pkg, &p, &e, at, buf, n) != n || memcmp(buf, all + at, n))
+			ret = -EIO;
+	}
+	free(all);
 	printf("emit %d: %s %s %lu bytes\n", ret, name, pkg ? "pkg89" : "elf", (unsigned long)off);
 	return ret;
 }

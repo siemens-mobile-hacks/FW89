@@ -3960,7 +3960,9 @@ and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet impleme
   time, and nothing is built in RAM (the .pkg89's CRCs are summed first, a part at a time,
   with the store let go in between). Records the store moves or relinks meanwhile give the same
   bytes; an update gives -EIO. Installing it on any phone of the family, or after a firmware
-  update, links as the original: it is a relocatable ELF with the original's regions, every
+  update, links as the original. (D133 amends what follows: one symbol per region, no
+  relocation for a branch inside a region, a region offset in an own pointer.) It is a
+  relocatable ELF with the original's regions, every
   relocated word back to the addend the compiler wrote (a BLX stays a BLX: the record keeps
   which branches were), its relocations, imports, exports, entry and manifest. The flasher's
   records are written by the same code and read back alike. What is not the original's: one
@@ -4334,7 +4336,8 @@ and ASan, `test/host/tools/test_appstore.py`).
   The newest committed sequence number of a name wins. The host tests cut the power at every
   program and erase of installs, uninstalls, relinks and compactions.
 - Every relocation is stored with its original addend (`struct srel`), so a record can be moved
-  (compaction) or relinked without the .elf. Variables and hot code have fixed virtual addresses
+  (compaction) or relinked without the .elf. (D133 replaces this with streams of the
+  relocations a move or relink can change, format `FW89APP3`.) Variables and hot code have fixed virtual addresses
   in two windows (0x9F000000–0x9F7FFFFF data, 0x9F800000–0x9FFFFFFF hot), mapped while the
   module is open, so code in flash never needs patching when it runs.
 - The core id is an FNV hash over the export names and addresses (with the console stand-ins);
@@ -5280,7 +5283,8 @@ code 754 368 → 695 192 bytes, read-only data 243 771 → 232 883, relocations 
 record 1 765 376 → 1 626 112, j2me.pkg89 671 834 → 618 243. Every other package is unchanged.
 The java test passes on it. Constructors stay refused (fw89pkg.py), so nothing reached only
 through `.init_array` exists to keep. A relocation costs 20 bytes in a record: FFmpeg's 20 952
-are 409 KiB of its 2032 KiB, a possible later saving.
+are 409 KiB of its 2032 KiB, a possible later saving (done in D133: 11 KiB, a 1636 KiB
+record).
 
 **Not moved yet, and why:**
 - **Mbed TLS for the browser and the SDK's `fw89_tls_*` (257 KiB in the core).** The browser and
@@ -5342,3 +5346,147 @@ next boot.
 **IMEI cipher.** The cipher (EELITE 76 / EEFULL 5009) stays in FW89 (`tools/imei_cipher.py`,
 `platform/imei`). The tables and keys are Siemens data that FW89 bundles at build time. Its
 decryption isn't part of the EEPROM format, and moving it would not fix anything.
+
+## D133. The store keeps relocations as streams (amends D111 "Reading /app", D115, D131)
+
+*2026-12-19, fw89-reloc-compact (owner: "yes do it", on D131's measured 409 KiB of FFmpeg's
+relocations), not yet on hardware. Proposed; the coordinator numbers it at merge.*
+
+**Decision:** a record keeps only the relocations that a move or a relink can change, as
+streams of sites, with the addend left in the relocated word (REL style). The record format is
+`FW89APP3`. A `FW89APP2` record (D115: a 20-byte `struct srel` per relocation) that has
+relocations shows as stale, and its relink or a move writes it in the new format. One without
+relocations is current as it is.
+
+**What a record keeps** (`lib/appstore/src/relocs.h`):
+- every word that refers to an import;
+- pointers (ABS32, TARGET1) to the module's own regions;
+- PC-relative words (REL32, PC24, CALL, JUMP24, THM_CALL) from one region to another, or to an
+  absolute address. Code moves with its record while hot code and variables stay at their
+  window addresses, so the distance between regions changes.
+- Not kept: PC-relative words inside a region (a region moves whole), pointers to absolute
+  addresses (they never change), R_ARM_NONE and R_ARM_V4BX. In FFmpeg that drops 10 913 of its
+  20 952 relocations, in the Java VM 7465 of 33 560.
+
+**The byte layout.** Positions run over the regions as if laid end to end: code (veneers
+included) from 0, hot code from up4(code size), data from that plus up4(hot size). Data sites
+lie in the stored data image. Every number is ULEB128.
+
+```
+block   := stream*                       keys strictly increasing
+stream  := key, count, len, then len bytes of items holding count sites
+key     := 2 k + 1                       the sites that use import k (any region)
+         | 2 (8 src + 2 tgt + pcrel)     sites in region src (0 code, 1 hot, 2 data) aimed at
+                                         region tgt (3: an absolute address), PC-relative or not
+item    := q << 2 | t                    a site 4 q bytes after the previous one (the first:
+                                         after 0); t: 0 ABS32, 1 CALL, 2 JUMP24
+         | q << 2 | 3, byte e [, bitmap] e & 3: added to the position; (e >> 2) & 7: the type
+                                         (ABS32, CALL, JUMP24, TARGET1, REL32, PC24, THM_CALL);
+                                         0x20: the .elf had a BLX there; 0x40: zero; 0x80: a
+                                         bitmap follows, bit i: another site of the same type
+                                         4 (i + 1) bytes on (at most 32 bits). The last site
+                                         is the next item's previous one.
+```
+
+There is one stream per import and one per (source region, target region, PC-relative) for
+the module's own words, so the branches between two regions have a stream per pair. The header
+(still at +1024, same size) gives the block's offset and length in bytes. It also gives two
+counts the reader checks the block against: `nrel[3]`, the relocations each region's section
+gets in the .elf, and `ncross`, the PC-relative own sites, which become local symbols there.
+
+**Bitmaps where smaller, measured.** The own pointers, in bytes:
+
+| module | gaps only | RELR bitmaps | the mix chosen |
+|---|---|---|---|
+| ffmpeg | 8113 | 8380 | 5570 |
+| javavm | 25942 | 19488 | 12939 |
+| documents | 1605 | 1748 | 984 |
+| browser | 297 | 196 | 144 |
+
+Gaps alone lose on pointer tables, and RELR's 32-bit bitmap words lose on scattered pointers.
+The encoder makes a run of same-type sites one bitmap item where that takes fewer bytes than the
+single items it replaces.
+
+**Moves and relinks** don't run the link again. They change each kept word in a copy of the
+record, which is then written as before: power-cut safety, the commit word and the lock are
+unchanged (the host tests cut power at every write of a relink, a move and a conversion).
+- **Own sites.** The word gains the move of its target region; a PC-relative one also loses
+  the move of its own region.
+- **Imports.** The addend is read back from the word, using its place, the import's old address
+  (in the old veneer) and the old veneer. The word could have been linked direct or through the
+  veneer: the reading with the smaller addend is tried first. A reading counts only if
+  `elfload_apply` makes the same word from it. The word is then linked for the new place and
+  address with `elfload_apply`: through the veneer when out of reach, BLX for Thumb.
+- **Conversion.** A `FW89APP2` record is converted in the same pass: its list becomes streams,
+  the metadata before it is copied, and code, hot code and data move to their new offsets. The
+  copy is smaller.
+
+**Reading /app (amends D111).** A module is still a relocatable .elf that installs anywhere and
+links as the original. It is now made from the streams:
+- **Sections.** One per region, and its relocations in stream order.
+- **Symbols.** The null symbol, then the three regions' sections, then one local symbol per
+  PC-relative site between regions, at its target. The site's word holds the usual addend
+  (−8 ARM, −4 Thumb, 0 REL32). Then the exports, the entry and the imports. D111's "one local
+  symbol per relocation" is gone.
+- **Bytes as the compiler wrote them:** every byte that no relocation touches, and every
+  import's word (with its addend; a BLX stays a BLX).
+- **What changed (test_appstore.py `same_module`'s expectations):**
+  - A branch inside a region has no relocation and stays linked: its distance doesn't depend
+    on the place.
+  - A pointer into the module is relocated against its region's section, and the word holds
+    the target's offset in the region, not the compiler's addend to its own symbol: the record
+    has no per-site addend to give back.
+  - A pointer to an absolute address holds that address.
+- `same_module` checks every site of the original by these rules, then links both files at two
+  placements and requires the same bytes. The file read again after installing it, or after a
+  relink, a move or a conversion of its record, is byte for byte the same.
+- A read resumes the streams where the last one stopped: `struct appstore` keeps each
+  stream's place, so a copy in 512-byte or 16 KiB pieces doesn't decode from the start each
+  time.
+
+**Measured** (EL71 debug and S66 release, the default packages; emulator times are the
+phone's console times, latest upstream emulator, EL71 flash times):
+
+| module (EL71) | relocation bytes before | after | record before (KiB) | after (KiB) |
+|---|---|---|---|---|
+| browser | 13 880 | 946 | 40 | 28 |
+| cjkfont | 160 | 17 | 344 | 344 |
+| codecs | 21 360 | 662 | 176 | 156 |
+| documents | 110 140 | 3 534 | 456 | 352 |
+| ffmpeg | 419 040 | 11 156 | 2032 | 1636 |
+| j2me | 13 760 | 1 154 | 36 | 24 |
+| javavm | 671 200 | 17 662 | 1588 | 948 |
+| music | 14 480 | 1 110 | 40 | 28 |
+| pictures | 12 280 | 1 041 | 40 | 28 |
+| video | 9 700 | 670 | 32 | 24 |
+| videoengine | 37 640 | 1 743 | 280 | 244 |
+| viewer | 4 420 | 337 | 20 | 16 |
+| all 12 | 1 328 060 | 40 032 | 5084 | 3828 |
+
+| | before | after |
+|---|---|---|
+| EL71 apps area used / free (of 15872 KiB) | 5196 / 10676 KiB | 3940 / 11932 KiB |
+| S66 apps area used / free (of 8064 KiB) | 5032 / 3032 KiB | 3780 / 4284 KiB |
+| EL71 mount at start | 490 ms | 370 ms |
+| install ffmpeg.pkg89 (steps) | 10.05 s, 2028 KiB programmed | 8.93 s, 1632 KiB |
+| install browser.elf (steps) | 0.57 s, 39 KiB | 0.53 s, 27 KiB |
+| relink of the 17 records after a new core | 18.67 s (15.21 s flash), 5061 KiB | 14.87 s (11.66 s flash), 3805 KiB |
+
+App starts are unchanged within 1 ms for every app and every round (opening a package stays
+about 0.1 ms), except the Java list: j2me's load and create went from 83 to 114 ms in all four
+runs of the new image. Its record holds the same linked bytes as an independent link, and moving
+it to the front of the area, or `struct appstore` back to its old size, changes nothing; its
+start doesn't reach the store. The cause is not found.
+
+The relink was timed by the first boot of an apps area linked against a shifted core
+(`fw89.py flash --package-shift 0x40`). The start benchmark's own relink measurement and
+`fw89 app-relink` answer -EBUSY on the EL71 debug image both before and after, because the CJK
+font library stays open.
+
+**Not chosen:**
+- Each site's addend kept in the record, so that pointers would come back as the compiler wrote
+  them: 4 bytes a pointer, 28 KiB more for FFmpeg's 7293 (its streams are 11 KiB in all) and
+  93 KiB for the Java VM's 23 811.
+- RELR alone: larger on everything measured (above).
+- Import sites in the per-region streams: the relink resolves one import at a time, and a stream
+  per import names it once.

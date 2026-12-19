@@ -31,6 +31,11 @@ LIBS = [ROOT / 'lib/appstore', ROOT / 'lib/elfload']
 CORE = ['core_add', 'core_mul', 'core_take_app', 'core_value', 'memcpy', 'printf', 'puts',
         'snprintf', 'strlen', 'gone_in_v2']
 HAVE_TOOLS = shutil.which('arm-none-eabi-gcc') and shutil.which('qemu-arm')
+# storerun.elf under qemu-arm. Its store arena (the area's flash, the windows) is at a fixed place
+# below the code, so records it wrote run under another build of it (test_legacy_records).
+ARM_FLAGS = ['-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-Wall', '-Wextra', '-Werror',
+             '--specs=rdimon.specs', '-Wl,-Ttext-segment=0x200000',
+             '-Wl,--section-start=.store_arena=0x100000']
 
 
 def run(*cmd, check=True, **kw):
@@ -39,6 +44,90 @@ def run(*cmd, check=True, **kw):
     if check and p.returncode:
         raise AssertionError(f'{cmd} failed ({p.returncode}):\n{p.stdout}\n{p.stderr}')
     return p
+
+
+# --- A module linked as lib/elfload links it (no veneers: everything within reach) -------------
+
+R_NONE, R_PC24, R_ABS32, R_REL32, R_THM_CALL, R_CALL, R_JUMP24, R_TARGET1, R_V4BX = (
+    0, 1, 2, 3, 10, 28, 29, 38, 40)
+BRANCH = {R_PC24, R_CALL, R_JUMP24}
+PCREL = BRANCH | {R_REL32, R_THM_CALL}
+STT_SECTION, STT_FUNC, SHN_ABS = 3, 2, 0xFFF1
+M32 = 0xFFFFFFFF
+
+
+def sx(v, bits):
+    m = 1 << (bits - 1)
+    return ((v & ((1 << bits) - 1)) ^ m) - m
+
+
+def addend(t, w):
+    """The addend in an unrelocated word (elfload's addend_of)."""
+    if t in BRANCH:
+        a = sx(w & 0xFFFFFF, 24) * 4
+        return a | (w >> 23 & 2) if w >> 25 == 0x7D else a
+    if t == R_THM_CALL:
+        return sx((w & 0x7FF) << 12 | (w >> 16 & 0x7FF) << 1, 23)
+    return sx(w, 32)
+
+
+def apply(t, w, P, S, A, thumb):
+    """The word relocation T makes of W at P for S (elfload_apply without a veneer)."""
+    if t in (R_ABS32, R_TARGET1):
+        return (S + A) & M32
+    if t == R_REL32:
+        return (S + A - P) & M32
+    if t in BRANCH:
+        blx, bl = w >> 25 == 0x7D, w & 0xFF000000 == 0xEB000000
+        v = (S & ~1) + A - P
+        assert -(1 << 25) <= v < 1 << 25, f'a branch at {P:#x} out of reach'
+        if thumb:
+            assert t != R_JUMP24 and (bl or blx), f'B to Thumb code at {P:#x}'
+            return 0xFA000000 | (v & 2) << 23 | (v >> 2 & 0xFFFFFF)
+        return ((0xEB000000 if blx else w) & 0xFF000000) | (v >> 2 & 0xFFFFFF)
+    if t == R_THM_CALL:
+        v = (S & ~1) + A - ((P & ~3) if not thumb else P)
+        assert -(1 << 22) <= v < 1 << 22, f'a Thumb call at {P:#x} out of reach'
+        lo = (0xF800 if thumb else 0xE800) | (v >> 1 & 0x7FF)
+        return (0xF000 | (v >> 12 & 0x7FF)) | lo << 16
+    return w
+
+
+def sites(elf, at):
+    """{(region, offset): (type, symbol)} of a module's relocations in its regions."""
+    out = {}
+    for sec, rels in elf.relocations().items():
+        if sec not in at:
+            continue
+        r, base = at[sec]
+        for off, t, sym in rels:
+            assert (r, base + off) not in out, f'two relocations at {r}:{base + off:#x}'
+            out[r, base + off] = t, sym
+    return out
+
+
+def link(elf, regions, at, bases):
+    """The regions linked at BASES (code, hot, data, imports: each import's 8 bytes there)."""
+    out = [bytearray(b) for b in regions]
+    imports = {n: bases[3] + 8 * i for i, n in enumerate(elf.undefined())}
+    for (r, o), (t, sym) in sites(elf, at).items():
+        if t in (R_NONE, R_V4BX):
+            continue
+        if not sym.defined:
+            S, thumb = imports[sym.name], False
+        else:
+            S = (bases[at[sym.shndx][0]] + at[sym.shndx][1] if sym.shndx in at else 0) + sym.value
+            thumb = sym.type == STT_FUNC and bool(S & 1)
+        w = int.from_bytes(out[r][o:o + 4], 'little')
+        w = apply(t, w, bases[r] + o, S & M32, addend(t, w), thumb)
+        out[r][o:o + 4] = w.to_bytes(4, 'little')
+    return [bytes(b) for b in out]
+
+
+# Two placements: the second moves the code against the variables (each branch between regions
+# and each pointer then changes).
+PLACES = ((0x01000000, 0x01300000, 0x01380000, 0x00F00000),
+          (0x01040000, 0x01310000, 0x013C0000, 0x00F10000))
 
 
 def modules(out):
@@ -65,13 +154,12 @@ class AppStore(unittest.TestCase):
             '"-fno-common", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", '
             '"-Wall", "-Werror"]}' % (ROOT / 'sdk/include'))
         (cls.sdk / 'exports.txt').write_text('core 0.44\n' + '\n'.join(sorted(CORE)) + '\n')
-        srcs = [HARNESS / 'storerun.c', ROOT / 'lib/appstore/src/emit.c'] + [
+        srcs = [HARNESS / 'storerun.c', ROOT / 'lib/appstore/src/emit.c',
+                ROOT / 'lib/appstore/src/relocs.c'] + [
             lib / 'src' / f'{lib.name}.c' for lib in LIBS]
         incs = [f'-I{lib / "include"}' for lib in LIBS]
         cls.arm = cls.tmp / 'storerun.elf'
-        run('arm-none-eabi-gcc', '-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-Wall',
-            '-Wextra', '-Werror', *incs, '--specs=rdimon.specs', '-Wl,-Ttext-segment=0x100000',
-            '-o', cls.arm, *srcs)
+        run('arm-none-eabi-gcc', *ARM_FLAGS, *incs, '-o', cls.arm, *srcs)
         cls.host = cls.tmp / 'storerun-host'
         san = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all']
         run(os.environ.get('CC', 'cc'), '-std=c17', '-D_POSIX_C_SOURCE=200809L',
@@ -320,6 +408,177 @@ class AppStore(unittest.TestCase):
         self.assertEqual((self.tmp / 'f-app1.pkg89').read_bytes(),
                          (self.tmp / 'e-app1.pkg89').read_bytes())
 
+    def test_reemit_after_move_and_relink(self):
+        """A module's .elf is the same after compaction moved its record and after a new core
+        relinked it: the words are rebased, the addends stay."""
+        img = self.image('emit-move')
+        pads = {i: self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+                for i in (0, 2, 3, 4, 5)}
+        args = ['install', pads[0], ',', 'install', self.relocs(), ',', 'install',
+                self.build('hot', 'hot.c'), ',']
+        for i in (2, 3, 4, 5):
+            args += ['install', pads[i], ',']
+        out = self.ok(img, *args, 'list', ',', 'emit', 'relocs', self.tmp / 'm0.elf', ',', 'emit',
+                      'hotprog', self.tmp / 'm0-hot.elf')
+
+        def at(out, name):
+            return next(int(line.split(' at ')[1].split()[0], 16) for line in out.splitlines()
+                        if line.startswith(f'module {name} '))
+        was = at(out, 'relocs')
+        big = self.build('big', 'pad.c', defines=['-DNAME="big"', '-DPAD=150000'])
+        out = self.ok(img, 'uninstall', 'pad0', ',', 'uninstall', 'pad2', ',', 'uninstall', 'pad4',
+                      ',', 'install', big, ',', 'list', ',', 'run', 'relocs', 'first', ',', 'emit',
+                      'relocs', self.tmp / 'm1.elf', ',', 'emit', 'hotprog',
+                      self.tmp / 'm1-hot.elf')
+        self.assertIn('install 0: big 1.0 installed', out)
+        self.assertNotEqual(at(out, 'relocs'), was, 'relocs moved')
+        self.assertIn('value 42\nbss 1 data 5\nthumb 1101 1102\nt2a 105\nrel32 1041 pc24 42 '
+                      'tail 58\nargs 2 first\nexit 3', out)
+        out = self.ok(img, 'run', 'relocs', 'first', ',', 'emit', 'relocs', self.tmp / 'm2.elf',
+                      ',', 'emit', 'hotprog', self.tmp / 'm2-hot.elf', core=2, relink=True)
+        self.assertIn('value 43', out)
+        for f in ('m1.elf', 'm2.elf'):
+            self.assertEqual((self.tmp / f).read_bytes(), (self.tmp / 'm0.elf').read_bytes(), f)
+        for f in ('m1-hot.elf', 'm2-hot.elf'):
+            self.assertEqual((self.tmp / f).read_bytes(), (self.tmp / 'm0-hot.elf').read_bytes(), f)
+        self.same_module(self.relocs().read_bytes(), (self.tmp / 'm2.elf').read_bytes())
+
+    # The last commit whose store writes FW89APP2 records (relocations as struct srel lists).
+    LEGACY = 'df9ad6fd'
+    LEGACY_FILES = ('test/arm/appstore/storerun.c', 'lib/appstore/src/appstore.c',
+                    'lib/appstore/src/emit.c', 'lib/appstore/src/record.h',
+                    'lib/appstore/include/appstore/appstore.h', 'lib/elfload/src/elfload.c',
+                    'lib/elfload/include/elfload/elfload.h')
+
+    def legacy(self):
+        """LEGACY's storerun (qemu-arm, its arena where the current one has it, and the host
+        build), or a skip without git or the commit."""
+        cls = type(self)
+        if not hasattr(cls, 'old'):
+            cls.old = None
+            src = self.tmp / 'legacy'
+            for f in self.LEGACY_FILES:
+                p = run('git', '-C', ROOT, 'show', f'{self.LEGACY}:{f}', check=False)
+                if p.returncode:
+                    break
+                (src / f).parent.mkdir(parents=True, exist_ok=True)
+                (src / f).write_text(p.stdout)
+            else:
+                srcs = [src / f for f in self.LEGACY_FILES if f.endswith('.c')]
+                incs = [f'-I{src / "lib/appstore/include"}', f'-I{src / "lib/elfload/include"}']
+                run('arm-none-eabi-gcc', *ARM_FLAGS, *incs, '-o', self.tmp / 'old.elf', *srcs)
+                run(os.environ.get('CC', 'cc'), '-std=c17', '-D_POSIX_C_SOURCE=200809L',
+                    '-DSTORERUN_HOST', '-O1', *incs, '-o', self.tmp / 'old-host', *srcs)
+                cls.old = (self.tmp / 'old.elf', self.tmp / 'old-host')
+        if not cls.old:
+            self.skipTest(f'needs git and commit {self.LEGACY}')
+        return cls.old
+
+    def old_store(self, image, *args, host=False):
+        arm, native = self.legacy()
+        cmd = [native] if host else ['qemu-arm', '-cpu', 'arm926', arm]
+        script = Path(str(image) + '.cmds')
+        script.write_text(' '.join(str(a) for a in args) + '\n')
+        p = run(*cmd, '--core-id', '1', image, f'@{script}', check=False)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return p.stdout
+
+    def test_legacy_records(self):
+        """Records of the earlier format (FW89APP2, 20 bytes a relocation): stale, their .elf
+        refused until relinked; a relink or a move writes them in the current format, and they
+        then run, emit and take as little room as fresh installs."""
+        textlib = self.build('textlib', 'textlib.c')
+        app1 = self.build('app1', 'bundled.c', defines=['-DNAME="app1"'], opts=['--lib', textlib])
+        hot = self.build('hot', 'hot.c')
+        motd = self.tmp / 'legacy-motd.txt'
+        motd.write_text('hello from the bundle\n')
+        installs = ['install', self.relocs(), ',', 'install', hot, ',', 'install', self.lib(), ',',
+                    'install', self.user(), ',', 'install', textlib, 'app1', ',', 'install', app1,
+                    'app1', ',', 'res', 'app1', f'motd.txt={motd}', ',']
+        img = self.image('legacy')
+        out = self.old_store(img, *installs, 'run', 'relocs', 'first', ',', 'list')
+        self.assertIn('value 42', out)
+        was = {line.split()[1]: int(line.split(' size ')[1]) for line in out.splitlines()
+               if line.startswith('module ') and ' kind 4 ' not in line}
+        out = self.ok(img, 'list', ',', 'emit', 'relocs', self.tmp / 'l0.elf', ',', 'emit',
+                      'textlib', self.tmp / 'l0-textlib.elf')
+        # A record without relocations (textlib, the bundle's files) has nothing to convert.
+        self.assertEqual(modules(out), [
+            ('app1', '1', 'ready'), ('app1', '1.0', 'stale'), ('hotprog', '1.0', 'stale'),
+            ('mylib', '1.5', 'stale'), ('relocs', '1.0', 'stale'), ('textlib', '1.0', 'ready'),
+            ('user', '1.0', 'stale')], out)
+        self.assertIn('emit -11: relocs', out)
+        self.assertIn('emit 0: textlib', out)
+        self.same_module(textlib.read_bytes(), (self.tmp / 'l0-textlib.elf').read_bytes())
+        out = self.ok(img, 'list', ',', 'run', 'relocs', 'first', ',', 'run', 'hotprog', 'a', 'b',
+                      ',', 'run', 'user', ',', 'run', 'app1', ',', 'emit', 'relocs',
+                      self.tmp / 'l1.elf', ',', 'emit', 'app1', self.tmp / 'l1-app1.pkg89',
+                      relink=True)
+        self.assertEqual({s for _, _, s in modules(out)}, {'ready'}, out)
+        self.assertIn('value 42\nbss 1 data 5\nthumb 1101 1102\nt2a 105\nrel32 1041 pc24 42 '
+                      'tail 58\nargs 2 first\nexit 3', out)
+        self.assertIn('hot 62 calls 2\nexit 0', out)
+        self.assertIn('lib 42 1', out)
+        self.assertIn('app1 42', out)
+        now = {line.split()[1]: int(line.split(' size ')[1]) for line in out.splitlines()
+               if line.startswith('module ') and ' kind 4 ' not in line}
+        self.assertEqual(now.keys(), was.keys())
+        self.assertTrue(all(now[n] <= was[n] for n in now), (was, now))
+        # As fresh installs of the same files give them back.
+        fresh = self.image('legacy-fresh')
+        out = self.ok(fresh, *installs, 'list', ',', 'emit', 'relocs', self.tmp / 'l2.elf', ',',
+                      'emit', 'app1', self.tmp / 'l2-app1.pkg89')
+        self.assertEqual(now, {line.split()[1]: int(line.split(' size ')[1])
+                               for line in out.splitlines()
+                               if line.startswith('module ') and ' kind 4 ' not in line})
+        self.assertEqual((self.tmp / 'l1.elf').read_bytes(), (self.tmp / 'l2.elf').read_bytes())
+        self.assertEqual((self.tmp / 'l1-app1.pkg89').read_bytes(),
+                         (self.tmp / 'l2-app1.pkg89').read_bytes())
+        self.same_module(self.relocs().read_bytes(), (self.tmp / 'l1.elf').read_bytes())
+
+        # A move converts the record it moves (host: the earlier store's records at the same
+        # places): relocs between pads, then a big install compacts it away.
+        pads = {i: self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+                for i in (0, 2, 3, 4, 5)}
+        base = self.image('legacy-move')
+        args = ['install', pads[0], ',', 'install', self.relocs(), ',']
+        for i in (2, 3, 4, 5):
+            args += ['install', pads[i], ',']
+        self.old_store(base, *args, 'list', host=True)
+        big = self.build('big', 'pad.c', defines=['-DNAME="big"', '-DPAD=150000'])
+        work = self.tmp / 'legacy-move-work.img'
+        shutil.copyfile(base, work)
+        out = self.ok(work, 'uninstall', 'pad0', ',', 'uninstall', 'pad2', ',', 'uninstall', 'pad4',
+                      ',', 'install', big, ',', 'list', ',', 'emit', 'relocs',
+                      self.tmp / 'l3.elf', host=True)
+        self.assertIn('install 0: big 1.0 installed', out)
+        # Moved, it is current (what wasn't moved stays stale until a relink).
+        self.assertIn(('relocs', '1.0', 'ready'), modules(out))
+        self.assertIn('emit 0: relocs elf', out)
+        self.assertEqual((self.tmp / 'l3.elf').read_bytes(), (self.tmp / 'l2.elf').read_bytes())
+
+        # A power cut at each write of the conversion: the old records or the new ones, and the
+        # relink done again ends with all of them current.
+        conv = self.image('legacy-cut')
+        self.old_store(conv, *installs[:-4], 'list', host=True)
+        work = self.tmp / 'legacy-cut-work.img'
+        shutil.copyfile(conv, work)
+        p = self.store(work, 'list', host=True, relink=True)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        after = modules(p.stdout)
+        total = int(p.stdout.split('writes ')[-1])
+        self.assertGreater(total, 0)
+        for cut in range(total):
+            shutil.copyfile(conv, work)
+            p = self.store(work, 'list', host=True, relink=True, cut=cut)
+            self.assertEqual(p.returncode, 77, f'cut {cut}: {p.stdout}{p.stderr}')
+            p = self.store(work, 'list', host=True)
+            self.assertEqual(p.returncode, 0, f'cut {cut}: {p.stdout}{p.stderr}')
+            self.assertEqual([(n, v) for n, v, _ in modules(p.stdout)],
+                             [(n, v) for n, v, _ in after], f'cut {cut}')
+            p = self.store(work, 'list', host=True, relink=True)
+            self.assertEqual(modules(p.stdout), after, f'cut {cut} redo')
+
     @staticmethod
     def regions(elf):
         """The bytes of the three regions as lib/elfload lays them out, before relocation, and
@@ -337,12 +596,55 @@ class AppStore(unittest.TestCase):
         return [bytes(b) for b in out], at
 
     def same_module(self, orig, again):
+        """AGAIN, a module /app gave back, is ORIG as built (D131 "Reading /app"): every byte
+        that no relocation touches is the same; an import's word holds the addend ORIG has; a
+        word aimed at the module's own region holds its offset there, relocated against the
+        region's section; a branch inside a region (which no relocation in the store keeps) is
+        linked, and so is a word aimed at an absolute address; and the two link the same at any
+        place."""
         a, b = elf32.Elf(orig), elf32.Elf(again)
         (ra, at_a), (rb, at_b) = self.regions(a), self.regions(b)
         ra[0] += bytes(-len(ra[0]) % 4)
+        # The data region's zeros at its end are .bss in either.
+        self.assertEqual([len(x) for x in ra], [len(x) for x in rb], 'region sizes')
+        sa, sb = sites(a, at_a), sites(b, at_b)
+        for k, (t, sym) in sb.items():
+            self.assertIn(k, sa, f'a relocation at {k} that the original lacks')
+            self.assertEqual(t, sa[k][0], f'the type at {k}')
+        word = (lambda regs, k: int.from_bytes(regs[k[0]][k[1]:k[1] + 4], 'little'))
+        touched = set()
+        for k, (t, sym) in sa.items():
+            touched.add(k)
+            if t in (R_NONE, R_V4BX):
+                self.assertNotIn(k, sb, f'{k}: kept a relocation that changes nothing')
+                continue
+            tgt = None if not sym.defined else at_a.get(sym.shndx, (None,))[0]
+            if not sym.defined:
+                self.assertIn(k, sb, f'{k}: the call or pointer to {sym.name}')
+                self.assertEqual(sb[k][1].name, sym.name, f'{k}: the import')
+                self.assertEqual(word(rb, k), word(ra, k), f'{k}: the word for {sym.name}')
+            elif t in PCREL and tgt == k[0]:
+                self.assertNotIn(k, sb, f'{k}: a branch inside its region')
+            elif t not in PCREL and tgt is None:
+                self.assertNotIn(k, sb, f'{k}: a pointer to an absolute address')
+                self.assertEqual(word(rb, k), (sym.value + addend(t, word(ra, k))) & M32, str(k))
+            else:
+                self.assertIn(k, sb, f'{k}: a relocation the store keeps')
+                if t not in PCREL:
+                    s = sb[k][1]
+                    self.assertEqual((s.type, at_b.get(s.shndx, (None,))[0]), (STT_SECTION, tgt),
+                                     f'{k}: against the section of region {tgt}')
+                    self.assertEqual(word(rb, k), (at_a[sym.shndx][1] + sym.value +
+                                                   addend(t, word(ra, k))) & M32, str(k))
         for r in range(3):
-            # The data region's zeros at its end are .bss in either.
-            self.assertEqual(ra[r], rb[r], f'region {r}')
+            x, y = bytearray(ra[r]), bytearray(rb[r])
+            for rr, o in touched:
+                if rr == r:
+                    x[o:o + 4] = y[o:o + 4] = bytes(4)
+            self.assertEqual(x, y, f'region {r} past its relocated words')
+        for bases in PLACES:
+            self.assertEqual(link(a, ra, at_a, bases), link(b, rb, at_b, bases),
+                             f'the two linked at {bases[0]:#x}')
         for name in ('.fw89.manifest', '.fw89.imports', '.fw89.exports'):
             sa, sb = a.section(name), b.section(name)
             self.assertEqual(sa.data if sa else b'', sb.data if sb else b'', name)
@@ -352,8 +654,6 @@ class AppStore(unittest.TestCase):
                           for n, s in elf.globals().items() if s.shndx in at)
         self.assertEqual([g for g in placed(a, at_a) if g[0] in b.globals()], placed(b, at_b))
         self.assertEqual(a.undefined(), b.undefined())
-        count = sum(len(v) for v in a.relocations().values())
-        self.assertEqual(count, sum(len(v) for v in b.relocations().values()))
 
     def test_power_cut_at_every_write(self):
         """Each operation cut at each of its writes: mounts, old or new, and then succeeds."""

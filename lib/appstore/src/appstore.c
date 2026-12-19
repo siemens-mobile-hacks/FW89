@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "record.h"
+#include "relocs.h"
 
 static int fail(struct appstore *s, int err, const char *fmt, ...) {
 	va_list ap;
@@ -141,9 +142,13 @@ const char *appstore_state_name(int state) {
 
 /* --- Reading records -------------------------------------------------------------------------- */
 
+static bool v2(const struct hdr *h) {
+	return memcmp(h->magic, MAGIC_V2, 8) == 0;
+}
+
 static bool header_ok(const struct appstore *s, uint32_t addr, uint32_t span_end) {
 	const struct hdr *h = hdr_at(s, addr);
-	if (memcmp(h->magic, MAGIC, 8) != 0)
+	if (memcmp(h->magic, MAGIC, 8) != 0 && !v2(h))
 		return false;
 	if (crc32(0, h, offsetof(struct hdr, header_crc)) != h->header_crc)
 		return false;
@@ -160,8 +165,9 @@ static bool sane(const struct hdr *h) {
 	       in_record(h, h->manifest_off, h->manifest_len) &&
 	       in_record(h, h->code_off, h->code_size) && in_record(h, h->hot_off, h->hot_size) &&
 	       in_record(h, h->data_off, h->data_init) &&
-	       h->nrelocs <= (h->used / sizeof(struct srel)) &&
-	       in_record(h, h->relocs_off, h->nrelocs * (uint32_t)sizeof(struct srel)) &&
+	       (v2(h) ? h->relocs_len <= h->used / sizeof(struct srel) &&
+	                        in_record(h, h->relocs_off, h->relocs_len * sizeof(struct srel))
+	              : in_record(h, h->relocs_off, h->relocs_len)) &&
 	       in_record(h, h->imports_off, h->imports_len) &&
 	       h->nexports <= h->used / sizeof(struct sexport) &&
 	       in_record(h, h->exports_off, h->nexports * (uint32_t)sizeof(struct sexport)) &&
@@ -180,8 +186,9 @@ static void fill(struct appstore *s, struct appstore_module *m, uint32_t addr) {
 	m->size = h->size;
 	m->seq = h->seq;
 	m->kind = (uint8_t)h->kind;
-	m->buried = (uint8_t)h->reserved[0];
-	m->sorted = h->reserved[1] == RELOCS_SORTED || !h->nrelocs;
+	m->buried = (uint8_t)h->buried;
+	m->current = !v2(h) || !h->relocs_len;
+	m->relocs = v2(h) ? h->relocs_len * (uint32_t)sizeof(struct srel) : h->relocs_len;
 	const char *str = (const char *)at(s, addr + h->strings_off);
 	m->name = str;
 	m->version = str + bounded_len(str, h->strings_len) + 1;
@@ -325,7 +332,7 @@ static void compute_states(struct appstore *s) {
 			if (gone) {
 				st = APPSTORE_WAITING;
 				snprintf(m->missing, sizeof(m->missing), "%s", gone);
-			} else if (h->core_id != s->e.core_id || !m->sorted) {
+			} else if (h->core_id != s->e.core_id || !m->current) {
 				st = APPSTORE_STALE;
 			} else {
 				const struct sprovider *pv;
@@ -626,13 +633,13 @@ static uint32_t window_slot(const struct appstore *s, bool hot, uint32_t size, i
 
 struct build {
 	struct appstore *s;
-	uint8_t *buf; /* the record, from its start */
 	struct hdr h;
-	uint32_t base[ELFLOAD_REGIONS];
 	int kind;
 	bool firmware; /* manifest "firmware": FW89's own, linked to the firmware-only names too */
-	struct srel *rel;
-	uint32_t nrel, cap;
+	struct rsite *site; /* the relocations the record keeps (relocs.h) */
+	uint32_t nsite, cap;
+	bool collect;
+	uint32_t start[ELFLOAD_REGIONS]; /* each region's first position */
 	struct sprovider prov[PROVIDERS];
 	unsigned nprov;
 	bool waiting;
@@ -682,33 +689,48 @@ static int link_resolve(void *ctx, const char *name, const char *provider,
 	return resolve(ctx, name, provider, out);
 }
 
+/* A relocation as the record keeps it, or false when a move or a relink never changes its word
+ * (relocs.h). */
+static bool keep(struct rsite *out, unsigned region, unsigned r_arm, bool blx, int32_t import,
+        unsigned target_region, const uint32_t start[ELFLOAD_REGIONS], uint32_t offset) {
+	int t = rt_of_elf(r_arm);
+	if (t < 0 || region >= ELFLOAD_REGIONS)
+		return false;
+	bool pcrel = rt_pcrel((unsigned)t);
+	unsigned tgt = target_region < ELFLOAD_REGIONS ? target_region : RTGT_ABSOLUTE;
+	if (import >= 0)
+		out->key = RKEY_IMPORT(import);
+	else if (pcrel ? tgt == region : tgt == RTGT_ABSOLUTE)
+		return false;
+	else
+		out->key = RKEY_OWN(region, tgt, pcrel);
+	out->pos = start[region] + offset;
+	out->type = (uint8_t)t;
+	out->blx = blx;
+	return true;
+}
+
 static void link_reloc(void *ctx, const struct elfload_reloc *r) {
 	struct build *b = ctx;
-	if (b->err)
+	if (b->err || !b->collect)
 		return;
-	if (b->nrel == b->cap) {
+	if (r->region == ELFLOAD_DATA && r->offset + 4 > b->data_reloc_end)
+		b->data_reloc_end = r->offset + 4;
+	struct rsite site;
+	if (!keep(&site, r->region, r->type, r->was_blx, r->import, r->target_region, b->start,
+	            r->offset))
+		return;
+	if (b->nsite == b->cap) {
 		uint32_t cap = b->cap ? b->cap * 2 : 64;
-		struct srel *n = realloc(b->rel, cap * sizeof(*n));
+		struct rsite *n = realloc(b->site, cap * sizeof(*n));
 		if (!n) {
 			b->err = -ENOMEM;
 			return;
 		}
-		b->rel = n;
+		b->site = n;
 		b->cap = cap;
 	}
-	b->rel[b->nrel++] = (struct srel){r->region, (uint8_t)(r->type | (r->was_blx ? SREL_BLX : 0)),
-	        r->target_region, r->thumb, r->import,
-	        r->offset, r->target, r->addend};
-	if (r->region == ELFLOAD_DATA && r->offset + 4 > b->data_reloc_end)
-		b->data_reloc_end = r->offset + 4;
-}
-
-/* Region, then offset: emit.c bisects a region's relocations (record.h RELOCS_SORTED). */
-static int srel_order(const void *a, const void *b) {
-	const struct srel *x = a, *y = b;
-	if (x->region != y->region)
-		return x->region < y->region ? -1 : 1;
-	return x->offset < y->offset ? -1 : x->offset > y->offset;
+	b->site[b->nsite++] = site;
 }
 
 /* The strings block: name, version, bundle. */
@@ -725,7 +747,7 @@ struct layout {
 };
 
 static void plan(struct layout *l, uint32_t strings_len, uint32_t manifest_len,
-        uint32_t imports_len, uint32_t nexports, uint32_t nrelocs, uint32_t res_dir,
+        uint32_t imports_len, uint32_t nexports, uint32_t relocs_len, uint32_t res_dir,
         uint32_t code_size, uint32_t hot_size, uint32_t data_init, uint32_t res_bytes) {
 	uint32_t o = META_OFF;
 	l->strings = o;
@@ -739,7 +761,7 @@ static void plan(struct layout *l, uint32_t strings_len, uint32_t manifest_len,
 	l->providers = o;
 	o += PROVIDERS * (uint32_t)sizeof(struct sprovider);
 	l->relocs = o;
-	o += nrelocs * (uint32_t)sizeof(struct srel);
+	o = up(o + relocs_len, 4);
 	l->res = o;
 	o += res_dir;
 	l->code = up(o, APPSTORE_PAGE);
@@ -892,35 +914,106 @@ static int retire(struct appstore *s, unsigned old) {
 	return 0;
 }
 
+/* A MAGIC_V2 record's relocation list as streams, in *OUT (malloc'd). */
+static int v2_block(struct appstore *s, const struct appstore_module *m,
+        const uint32_t start[ELFLOAD_REGIONS], uint8_t **out, uint32_t *len) {
+	const struct hdr *h = hdr_of(s, m);
+	const struct srel *rel = (const struct srel *)(const void *)at(s, m->addr + h->relocs_off);
+	uint32_t region_len[ELFLOAD_REGIONS] = {h->code_size, h->hot_size, h->data_init};
+	struct rsite *site = malloc((h->relocs_len ? h->relocs_len : 1) * sizeof(*site));
+	if (!site)
+		return fail(s, -ENOMEM, "out of memory");
+	uint32_t n = 0;
+	for (uint32_t k = 0; k < h->relocs_len; k++) {
+		const struct srel *r = &rel[k];
+		if (r->region >= ELFLOAD_REGIONS || r->offset > region_len[r->region] ||
+		        region_len[r->region] - r->offset < 4 ||
+		        (r->import >= 0 && (uint32_t)r->import >= h->nimports)) {
+			free(site);
+			return fail(s, -EIO, "%s: a damaged relocation", m->name);
+		}
+		n += keep(&site[n], r->region, r->type & ~SREL_BLX, r->type & SREL_BLX, r->import,
+		        r->target_region, start, r->offset);
+	}
+	*len = (uint32_t)relocs_encode(site, n, NULL);
+	*out = malloc(*len ? *len : 1);
+	if (*out)
+		relocs_encode(site, n, *out);
+	free(site);
+	return *out ? 0 : fail(s, -ENOMEM, "out of memory");
+}
+
 /* Writes record I again at a new place with its imports resolved now: a move (AVOID: the window
- * it leaves) or a relink. */
+ * it leaves) or a relink. Each kept word is rebased by its regions' moves, an import's from the
+ * addend it reads back with (relocs.h); a MAGIC_V2 record gets streams in place of its list. */
 static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t avoid_to) {
 	struct appstore_module *m = &s->rec[i];
 	const struct hdr *oh = hdr_of(s, m);
-	uint32_t addr = avoid_to ? allocate_outside(s, m->size, avoid_from, avoid_to)
-	                         : allocate(s, m->size, (int)i);
-	if (!addr)
+	uint32_t start[ELFLOAD_REGIONS], end[ELFLOAD_REGIONS];
+	relocs_layout(oh->code_size, oh->hot_size, oh->data_init, start, end);
+	bool relayout = v2(oh) && oh->relocs_len;
+	uint8_t *conv = NULL;
+	uint32_t blen = oh->relocs_len;
+	if (relayout) {
+		int ret = v2_block(s, m, start, &conv, &blen);
+		if (ret)
+			return ret;
+	}
+	const uint8_t *block = conv ? conv : at(s, m->addr + oh->relocs_off);
+	struct hdr h = *oh;
+	memcpy(h.magic, MAGIC, 8);
+	h.relocs_len = blen;
+	h.sorted = 0;
+	if (relocs_check(block, blen, start, end, h.nimports, h.nrel, &h.ncross)) {
+		free(conv);
+		return fail(s, -EIO, "%s: damaged relocations", m->name);
+	}
+	if (relayout) {
+		struct layout l;
+		plan(&l, h.strings_len, h.manifest_len, h.imports_len, h.nexports, blen, 0, h.code_size,
+		        h.hot_size, h.data_init, 0);
+		if (l.relocs != h.relocs_off || h.res_count) {
+			free(conv);
+			return fail(s, -EIO, "%s: an unexpected layout", m->name);
+		}
+		h.code_off = l.code;
+		h.hot_off = l.hot;
+		h.data_off = l.data;
+		h.used = l.used;
+		h.size = l.size;
+	}
+	uint32_t addr = avoid_to ? allocate_outside(s, h.size, avoid_from, avoid_to)
+	                         : allocate(s, h.size, (int)i);
+	if (!addr) {
+		free(conv);
 		return -ENOSPC;
+	}
 	m = &s->rec[i];
 	oh = hdr_of(s, m);
-	uint8_t *buf = malloc(oh->size);
-	if (!buf)
-		return fail(s, -ENOMEM, "out of memory");
-	memcpy(buf, at(s, m->addr), oh->used);
-	memset(buf + oh->used, 0xFF, oh->size - oh->used);
-	struct hdr h = *oh;
-	struct build b = {.s = s, .kind = (int)h.kind, .firmware = appstore_manifest(m, "firmware", 0) != NULL};
-	b.base[ELFLOAD_CODE] = addr + h.code_off;
-	b.base[ELFLOAD_HOT] = h.hot_va;
-	b.base[ELFLOAD_DATA] = h.data_va;
-	uint8_t *dst[ELFLOAD_REGIONS] = {buf + h.code_off, buf + h.hot_off, buf + h.data_off};
-	uint32_t region_len[ELFLOAD_REGIONS] = {h.code_size, h.hot_size, h.data_init};
-	int ret = 0;
-	/* The imports again, in their veneers too. */
+	block = conv ? conv : at(s, m->addr + oh->relocs_off);
+	uint8_t *buf = malloc(h.size);
 	uint32_t *addr_of = calloc(h.nimports ? h.nimports : 1, sizeof(uint32_t));
-	if (!addr_of)
-		ret = fail(s, -ENOMEM, "out of memory");
-	const char *imp = (const char *)buf + h.imports_off;
+	int ret = buf && addr_of ? 0 : fail(s, -ENOMEM, "out of memory");
+	if (!ret) {
+		memset(buf, 0xFF, h.size);
+		if (relayout) {
+			memset(buf + META_OFF, 0, h.used - META_OFF);
+			memcpy(buf + META_OFF, at(s, m->addr + META_OFF), h.relocs_off - META_OFF);
+			memcpy(buf + h.relocs_off, block, blen);
+			memcpy(buf + h.code_off, at(s, m->addr + oh->code_off), h.code_size);
+			memcpy(buf + h.hot_off, at(s, m->addr + oh->hot_off), h.hot_size);
+			memcpy(buf + h.data_off, at(s, m->addr + oh->data_off), h.data_init);
+		} else {
+			memcpy(buf, at(s, m->addr), oh->used);
+		}
+	}
+	struct build b = {.s = s, .kind = (int)h.kind, .firmware = appstore_manifest(m, "firmware", 0) != NULL};
+	uint32_t old_base[ELFLOAD_REGIONS] = {m->addr + oh->code_off, oh->hot_va, oh->data_va};
+	uint32_t new_base[ELFLOAD_REGIONS] = {addr + h.code_off, h.hot_va, h.data_va};
+	uint32_t old_off[ELFLOAD_REGIONS] = {oh->code_off, oh->hot_off, oh->data_off};
+	uint32_t new_off[ELFLOAD_REGIONS] = {h.code_off, h.hot_off, h.data_off};
+	/* The imports again, in their veneers too. */
+	const char *imp = (const char *)at(s, m->addr + oh->imports_off);
 	for (uint32_t k = 0; !ret && k < h.nimports; k++) {
 		const char *name = imp, *provider = imp + strlen(imp) + 1;
 		imp = provider + strlen(provider) + 1;
@@ -962,33 +1055,42 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 		snprintf(m->missing, sizeof(m->missing), "%s", b.missing);
 		ret = fail(s, -ENOENT, "%s waits for %s", m->name, b.missing);
 	}
-	struct srel *rel = (struct srel *)(void *)(buf + h.relocs_off);
-	qsort(rel, h.nrelocs, sizeof(*rel), srel_order);
-	h.reserved[1] = RELOCS_SORTED;
-	for (uint32_t k = 0; !ret && k < h.nrelocs; k++) {
-		struct elfload_reloc r = {rel[k].region, rel[k].type & ~SREL_BLX, rel[k].target_region,
-		        rel[k].thumb, rel[k].import, rel[k].offset, rel[k].target, rel[k].addend, 0};
-		if (r.region >= ELFLOAD_REGIONS || r.offset + 4 > region_len[r.region] ||
-		        (r.import >= 0 && (uint32_t)r.import >= h.nimports) ||
-		        (r.import < 0 && r.target_region >= ELFLOAD_REGIONS &&
-		                r.target_region != ELFLOAD_ABSOLUTE)) {
-			ret = fail(s, -EIO, "%s: a damaged relocation", m->name);
-			break;
+	const uint8_t *p = block, *stop = block + blen;
+	struct rstream st;
+	while (!ret && relocs_stream(&p, stop, &st) > 0) {
+		struct rcursor c;
+		rcursor_init(&c, &st);
+		while (!ret && rcursor_next(&c) > 0) {
+			int r = relocs_region(start, end, c.pos);
+			uint32_t off = c.pos - start[r];
+			uint8_t *w = buf + new_off[r] + off;
+			if (RKEY_IS_IMPORT(st.key)) {
+				uint32_t k = RKEY_K(st.key), veneer = 8 * k + h.veneers;
+				uint32_t S_old = rd32(at(s, m->addr + oh->code_off + veneer + 4));
+				int32_t A;
+				const uint8_t *was = at(s, m->addr + old_off[r] + off);
+				if (rword_addend(c.type, was, old_base[r] + off, S_old,
+				            old_base[ELFLOAD_CODE] + veneer, &A)) {
+					ret = fail(s, -EIO, "%s: a relocated word at %lx doesn't read back", m->name,
+					        (unsigned long)c.pos);
+					break;
+				}
+				struct elfload_reloc er = {.region = (uint8_t)r, .type = (uint8_t)rt_elf(c.type),
+				        .thumb = addr_of[k] & 1, .import = (int32_t)k, .offset = off, .addend = A};
+				if (elfload_apply(&er, w, new_base[r] + off, addr_of[k],
+				            new_base[ELFLOAD_CODE] + veneer))
+					ret = fail(s, -ERANGE, "%s: a branch out of reach after the relink", m->name);
+			} else {
+				unsigned src = RKEY_SRC(st.key), tgt = RKEY_TGT(st.key);
+				uint32_t d = (tgt < ELFLOAD_REGIONS ? new_base[tgt] - old_base[tgt] : 0) -
+				             (RKEY_PCREL(st.key) ? new_base[src] - old_base[src] : 0);
+				if (d && rword_shift(c.type, w, (int32_t)d))
+					ret = fail(s, -ERANGE, "%s: a branch out of reach after the move", m->name);
+			}
 		}
-		uint32_t S, veneer = 0;
-		if (r.import >= 0) {
-			S = addr_of[r.import];
-			veneer = b.base[ELFLOAD_CODE] + h.veneers + 8 * (uint32_t)r.import;
-			r.thumb = S & 1;
-		} else {
-			S = r.target_region == ELFLOAD_ABSOLUTE ? r.target : b.base[r.target_region] + r.target;
-		}
-		uint32_t P = b.base[r.region] + r.offset;
-		int a = elfload_apply(&r, dst[r.region] + r.offset, P, S, veneer);
-		if (a)
-			ret = fail(s, a, "%s: a branch out of reach after the move", m->name);
 	}
 	free(addr_of);
+	free(conv);
 	if (!ret) {
 		h.seq = s->next_seq++;
 		h.core_id = s->e.core_id;
@@ -1197,6 +1299,9 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	if (!code || !hot || !data)
 		ret = say(why, why_len, -ENOMEM, "%s: not enough memory to install (%lu KiB)", name,
 		        (unsigned long)((m->size[ELFLOAD_CODE] + m->size[ELFLOAD_HOT] + data_size) / 1024 + 1));
+	uint32_t region_end[ELFLOAD_REGIONS];
+	relocs_layout(m->size[ELFLOAD_CODE], m->size[ELFLOAD_HOT], 0, b.start, region_end);
+	b.collect = true;
 	if (!ret) {
 		ret = elfload_link(m, &link);
 		if (!ret)
@@ -1209,9 +1314,10 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	while (!ret && data_init >= 4 && data_init > b.data_reloc_end && rd32(data + data_init - 4) == 0)
 		data_init -= 4;
 	struct layout l = {0};
+	uint32_t relocs_len = ret ? 0 : (uint32_t)relocs_encode(b.site, b.nsite, NULL);
 	if (!ret)
 		plan(&l, strings_len, (uint32_t)m->manifest_len,
-		        (uint32_t)(m->imports_len + m->exports_len), nexports, b.nrel, 0,
+		        (uint32_t)(m->imports_len + m->exports_len), nexports, relocs_len, 0,
 		        m->size[ELFLOAD_CODE], m->size[ELFLOAD_HOT], data_init, 0);
 	if (!ret)
 		step(s, APPSTORE_STEP_ROOM);
@@ -1229,11 +1335,10 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 		/* The real link, at the record's place. */
 		memset(buf, 0xFF, l.size);
 		memset(buf + META_OFF, 0, l.used - META_OFF);
-		b.nrel = 0;
+		b.collect = false;
 		b.nprov = 0;
 		b.waiting = false;
 		b.missing[0] = 0;
-		b.data_reloc_end = 0;
 		link.base[ELFLOAD_CODE] = addr + l.code;
 		ret = elfload_link(m, &link);
 		if (!ret)
@@ -1298,7 +1403,7 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	h->providers_off = l.providers;
 	h->nproviders = b.nprov;
 	h->relocs_off = l.relocs;
-	h->nrelocs = b.nrel;
+	h->relocs_len = relocs_len;
 	h->res_off = l.res;
 	uint32_t o = put(buf, l.strings, name, (uint32_t)strlen(name) + 1);
 	o = put(buf, o, version, (uint32_t)strlen(version) + 1);
@@ -1310,11 +1415,14 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	if (m->exports_len)
 		put(buf, names_at, m->exports, (uint32_t)m->exports_len);
 	memcpy(buf + l.providers, b.prov, b.nprov * sizeof(struct sprovider));
-	if (b.nrel) {
-		qsort(b.rel, b.nrel, sizeof(*b.rel), srel_order);
-		memcpy(buf + l.relocs, b.rel, b.nrel * sizeof(struct srel));
+	relocs_encode(b.site, b.nsite, buf + l.relocs);
+	uint32_t start[ELFLOAD_REGIONS];
+	relocs_layout(h->code_size, h->hot_size, h->data_init, start, region_end);
+	if (relocs_check(buf + l.relocs, relocs_len, start, region_end, h->nimports, h->nrel,
+	            &h->ncross)) {
+		ret = say(why, why_len, -EIO, "%s: its relocations don't encode", name);
+		goto out;
 	}
-	h->reserved[1] = RELOCS_SORTED;
 	struct sexport *ex = (struct sexport *)(void *)(buf + l.exports);
 	uint32_t k = 0;
 	for (const char *p = m->exports; p && p < m->exports + m->exports_len; p += strlen(p) + 1, k++) {
@@ -1353,7 +1461,7 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 		say(why, why_len, 0, "%s %s installed", name, version);
 out:
 	free(buf);
-	free(b.rel);
+	free(b.site);
 	free(m);
 	return ret;
 }
@@ -1456,7 +1564,7 @@ static int remove_record(struct appstore *s, unsigned i) {
 	h.manifest_off = h.code_off = h.hot_off = h.data_off = h.relocs_off = h.imports_off =
 	        h.exports_off = h.providers_off = h.res_off = META_OFF + len;
 	memcpy(h.magic, MAGIC, 8);
-	h.reserved[0] = kind;
+	h.buried = kind;
 	int ret = write_record(s, addr, buf, &h);
 	free(buf);
 	if (ret)
