@@ -959,7 +959,7 @@ static void *cmd_thread(void *arg) {
 	(void)arg;
 	platform_log_unlogged();
 #ifdef FW89_DEBUG
-	ui_console_register(console_at);
+	ui_console_register(console_at, obexd_wake);
 #endif
 	for (;;) {
 #ifdef FW89_DEBUG
@@ -968,8 +968,8 @@ static void *cmd_thread(void *arg) {
 			ui_console_done();
 		}
 #endif
-		/* Serve AT and OBEX between checks for a terminal request. */
-		int rc = obexd_readline(line, sizeof(line), 100);
+		/* Serves AT and OBEX until a line comes, or the UI's terminal queues one (obexd_wake()). */
+		int rc = obexd_readline(line, sizeof(line), -1);
 		if (rc < 0 && !fgets(line, sizeof(line), stdin))
 			break;
 		if (rc)

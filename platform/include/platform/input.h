@@ -64,6 +64,9 @@ struct input_timing {
 /* Starts the keypad and the slider; timing NULL for the defaults. Returns 0 or negative. */
 int input_init(const struct input_timing *timing);
 /* Waits up to timeout_ms for the next event. One consumer only. */
+/* INPUT_WAIT_FOREVER: no timeout; the thread wakes only for the keys' interrupts and the
+   deadlines of a key held down (repeats, long press). */
+#define INPUT_WAIT_FOREVER UINT32_MAX
 bool input_wait(struct input_event *ev, uint32_t timeout_ms);
 
 /* The slider's position switches (none on phones without one). */

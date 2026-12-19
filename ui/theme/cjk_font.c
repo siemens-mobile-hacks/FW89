@@ -15,6 +15,7 @@
 
 #include "ui/cjk_font.h"
 #include "ui/core.h"
+#include "ui/port.h"
 
 #define CLOSE_WAIT_MS 1000
 
@@ -42,6 +43,7 @@ static void changed(bool open) {
 		} while ((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000 < CLOSE_WAIT_MS);
 	}
 	atomic_store(&relayout, true);
+	ui_port_wake();
 	printf("ui: CJK font %s\n", open ? "open" : "closed");
 }
 

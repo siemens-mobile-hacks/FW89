@@ -57,6 +57,7 @@
 #include <nuttx/mutex.h>
 #include <nuttx/panic_notifier.h>
 #include <nuttx/sched.h>
+#include <nuttx/semaphore.h>
 #include <nuttx/signal.h>
 
 #include <platform/logring.h>
@@ -122,6 +123,9 @@ static volatile uint32_t g_pending_since; /* uptime ms of the oldest line not ye
 static volatile int g_quiet;              /* platform_log_quiet() holds */
 static volatile pid_t g_unlogged[UNLOGGED_MAX];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
+/* Posted by the feed when the writer has something new to decide: the first line pending (its
+   batch deadline starts), a batch's worth, or a held ring nearly full; and when a hold ends. */
+static sem_t g_wake = SEM_INITIALIZER(0);
 static bool g_started, g_dir_ok, g_failed_said;
 /* Where dmesg.log went last: none yet, /data, or the card while /data is not mounted. */
 static enum { TO_NONE, TO_DATA, TO_CARD } g_target;
@@ -145,9 +149,16 @@ void platform_log_feed(const char *buf, size_t len) {
 		return;
 	stamps(&up_ms, &rt_s);
 	irqstate_t flags = up_irq_save();
-	if (g_ring.head == g_pos)
+	uint32_t was = g_ring.head - g_pos;
+	if (was == 0)
 		g_pending_since = up_ms;
 	logring_put(&g_ring, buf, len, up_ms, rt_s);
+	uint32_t now = g_ring.head - g_pos;
+	bool wake = was == 0 || (was < BATCH_BYTES && now >= BATCH_BYTES) ||
+	            (was < RING_SIZE - BATCH_BYTES && now >= RING_SIZE - BATCH_BYTES);
+	int value = 1;
+	if (wake && g_started && nxsem_get_value(&g_wake, &value) == 0 && value <= 0)
+		nxsem_post(&g_wake);
 	up_irq_restore(flags);
 }
 
@@ -785,21 +796,38 @@ static int writer(int argc, char *argv[]) {
 		/* Held: write only before the ring would overwrite unwritten lines. */
 		bool due = g_quiet > 0 ? pending >= RING_SIZE - BATCH_BYTES
 		                       : pending >= BATCH_BYTES || now - g_pending_since >= BATCH_MS;
+		int ret = 0;
 		if (pending && due) {
-			int ret = flush_locked();
+			ret = flush_locked();
 			if (ret < 0 && ret != -ENODEV && !g_failed_said)
 				syslog(LOG_ERR, "logs: dmesg.log failed %d\n", ret);
 			g_failed_said = ret < 0;
 		}
+		pending = g_ring.head - g_pos;
 		nxmutex_unlock(&g_lock);
-		nxsig_usleep(POLL_MS * 1000u);
+		/* Woken by the feed (g_wake); a timeout only for a batch's age, a failed write's retry
+		   and, at the start, the log directory's mount. */
+		uint32_t wait = UINT32_MAX;
+		if (LOGS_EXIT && !flash_done)
+			wait = POLL_MS;
+		else if (pending && ret < 0)
+			wait = BATCH_MS;
+		else if (pending && g_quiet <= 0) {
+			uint32_t age = uptime_ms() - g_pending_since;
+			wait = age >= BATCH_MS ? POLL_MS : BATCH_MS - age;
+		}
+		if (wait == UINT32_MAX)
+			nxsem_wait_uninterruptible(&g_wake);
+		else
+			nxsem_tickwait_uninterruptible(&g_wake, MSEC2TICK(wait));
 	}
 	return 0;
 }
 
 /* Not under g_lock: the writer holds it while it programs the flash. */
 void platform_log_quiet(bool on) {
-	__atomic_add_fetch(&g_quiet, on ? 1 : -1, __ATOMIC_RELAXED);
+	if (__atomic_add_fetch(&g_quiet, on ? 1 : -1, __ATOMIC_RELAXED) == 0 && g_started)
+		nxsem_post(&g_wake);
 }
 
 void fw89_logs_initialize(void) {

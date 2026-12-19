@@ -14,7 +14,11 @@
 
 void ui_core_init(void);
 void ui_core_key(const struct fw89_key *k);
-void ui_core_tick(void);
+/* The milliseconds until it needs to run again, UI_TICK_NONE (ui/core.h) for none: the port
+   waits for that, LVGL's next timer, a key, a message or a command. */
+uint32_t ui_core_tick(void);
+/* Another thread wants the UI thread to run its loop now (a command, a font change). */
+void ui_port_wake(void);
 void ui_core_trace(void);
 /* A port whose services start after the UI sets ui_power.starting before ui_core_init() and
    calls this once they have started: the boot screen can close. */

@@ -163,7 +163,6 @@ def check(a, base):
             return [err], result
         if c.send('fw89 powerd set backlight 600', r'powerd: set [^\r\n]*\r?\n') is None:
             return ['no answer to "powerd set backlight"'], result
-        emu_ok('key', name, 'up')
         if c.send('fw89 wakeups reset', r'wakeups: reset\r?\n') is None:
             return ['no answer to "wakeups reset"'], result
         if c.after(SETTLE_MS) is None:

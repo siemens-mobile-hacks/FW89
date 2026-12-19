@@ -70,6 +70,7 @@
 #include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
+#include <semaphore.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -322,7 +323,8 @@ static size_t stack_used(size_t *reserved) {
  * minutes with the count held back: a phone that fails for hours keeps its console.
  */
 static pthread_mutex_t report_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t report_cond;
+/* Posted by an event or a new period (telephony_diag_event() never waits for report_lock). */
+static sem_t report_wake;
 static bool report_thread_up;
 static unsigned report_every; /* seconds, 0: no periodic report */
 /* Events waiting for the report thread, by kind: taken by telephony_diag_event() under diag_lock
@@ -412,6 +414,9 @@ void telephony_diag_event(int kind, const char *fmt, ...) {
 		va_start(ap, fmt);
 		vsnprintf(diag_pending[kind].detail, sizeof(diag_pending[kind].detail), fmt, ap);
 		va_end(ap);
+		pthread_mutex_unlock(&diag_lock);
+		sem_post(&report_wake);
+		return;
 	}
 	pthread_mutex_unlock(&diag_lock);
 }
@@ -526,7 +531,7 @@ int telephony_report_every(unsigned seconds) {
 	} else {
 		report_every = seconds;
 		report_next_ms = now_ms() + (uint64_t)seconds * 1000u;
-		pthread_cond_signal(&report_cond);
+		sem_post(&report_wake);
 	}
 	pthread_mutex_unlock(&report_lock);
 	return ret;
@@ -566,9 +571,7 @@ static void *report_thread(void *arg) {
 	for (;;) {
 		if (diag_print_locked())
 			continue;
-		/* Events are picked up within a second: telephony_diag_event() doesn't wait for this
-		   thread's lock to wake it. */
-		uint64_t now = now_ms(), next = now + 1000u;
+		uint64_t now = now_ms(), next = UINT64_MAX;
 
 		if (i < n_at)
 			next = start_ms + at[i] * 1000u;
@@ -585,23 +588,25 @@ static void *report_thread(void *arg) {
 			}
 			continue;
 		}
-		struct timespec ts = {.tv_sec = (time_t)(next / 1000u),
-		                      .tv_nsec = (long)(next % 1000u) * 1000000L};
+		pthread_mutex_unlock(&report_lock);
+		if (next == UINT64_MAX) {
+			sem_wait(&report_wake);
+		} else {
+			struct timespec ts = {.tv_sec = (time_t)(next / 1000u),
+			                      .tv_nsec = (long)(next % 1000u) * 1000000L};
 
-		pthread_cond_timedwait(&report_cond, &report_lock, &ts);
+			sem_clockwait(&report_wake, CLOCK_MONOTONIC, &ts);
+		}
+		pthread_mutex_lock(&report_lock);
 	}
 	return NULL;
 }
 
 static int report_start(void) {
-	pthread_condattr_t ca;
 	pthread_t tid;
 	int ret;
 
-	pthread_condattr_init(&ca);
-	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
-	pthread_cond_init(&report_cond, &ca);
-	pthread_condattr_destroy(&ca);
+	sem_init(&report_wake, 0, 0);
 	ret = pthread_create(&tid, NULL, report_thread, NULL);
 	if (ret != 0)
 		return -ret;
@@ -765,7 +770,8 @@ void telephony_radio_timing(void) {
 	l1_report_timing();
 }
 
-/* Noted from any context (also the frame interrupt at a hang); the status thread acts. */
+/* Noted from any context (also the frame interrupt at a hang); the status thread acts at the
+   stack's next turn (layer 1 still reports every paging block without the DSP). */
 static volatile int dsp_event = -1;
 static volatile enum dsp_restart_reason dsp_why;
 

@@ -12,7 +12,10 @@
  * Nothing the UI asks waits for a stack that cannot answer.
  */
 #include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -35,7 +38,6 @@
 #include "sms_internal.h"
 #include "ussd_internal.h"
 
-#define POLL_MS 500
 /* How often a card that failed is tried again while the stack runs without one. The stock tries
  * only at power-on (doc/hw/sim.md fact 9); a later try costs about 0.3 s without a card. */
 #define SIM_RETRY_S 60
@@ -50,14 +52,23 @@ static bool have_last_call;
 static struct bus *bus;
 static volatile bool radio_off;
 static volatile bool user_off;
+static int wake_fd[2] = {-1, -1};
+static atomic_bool wake_pending;
+
+void telephony_status_wake(void) {
+	if (wake_fd[1] >= 0 && !atomic_exchange(&wake_pending, true))
+		(void)!write(wake_fd[1], "", 1);
+}
 
 static void on_radio(void *ctx, bool on) {
 	(void)ctx;
 	radio_off = !on;
+	telephony_status_wake();
 }
 
 void telephony_status_user_off(bool off) {
 	user_off = off;
+	telephony_status_wake();
 }
 
 int telephony_status(struct telephony_status *out) {
@@ -331,8 +342,9 @@ int telephony_sim_probe(void) {
 	return ret;
 }
 
-/* The stack gave its card up (no answer, or it stopped answering): try it again now and then. */
-static void sim_retry(const struct telephony_status *now) {
+/* The stack gave its card up (no answer, or it stopped answering): try it again now and then.
+ * Returns the milliseconds to the next try, or -1 while there is nothing to try. */
+static int sim_retry(const struct telephony_status *now) {
 	static time_t last;
 	static bool tried;
 	struct sim_status s;
@@ -341,34 +353,46 @@ static void sim_retry(const struct telephony_status *now) {
 	if (radio_off || now->registration != TELEPHONY_OFF || sim_up()) {
 		last = 0;
 		tried = false;
-		return;
+		return -1;
 	}
 	sim_status(&s);
 	if (s.starts == 0)
-		return;
+		return -1;
 	clock_gettime(CLOCK_MONOTONIC, &t);
-	if (last != 0 && t.tv_sec - last < (tried ? SIM_RETRY_S : SIM_RETRY_FIRST_S))
-		return;
+	time_t every = tried ? SIM_RETRY_S : SIM_RETRY_FIRST_S;
+	if (last != 0 && t.tv_sec - last < every)
+		return (int)((last + every - t.tv_sec) * 1000 - t.tv_nsec / 1000000);
 	if (last != 0) {
 		telephony_sim_probe();
 		tried = true;
 	}
 	last = t.tv_sec;
+	return (tried ? SIM_RETRY_S : SIM_RETRY_FIRST_S) * 1000;
 }
 
-/* Polls the registration and the call every POLL_MS; a request is answered as it comes (the
- * SDK waits 500 ms for the answer, as long as a poll's period). */
+/* Compares the registration and the call with the last ones published whenever the stack's
+ * loop has turned (osmo_l23_set_loop_hook(): a message from layer 1, a timer, a request) or
+ * something else woke it (telephony_status_wake()), and answers requests as they come. */
 static void *status_thread(void *arg) {
 	(void)arg;
 	bus = bus_open(BUS_EP_TELEPHONY, 4);
 	telephony_sms_start();
 	telephony_ussd_start();
+	if (pipe(wake_fd) == 0) {
+		fcntl(wake_fd[0], F_SETFL, O_NONBLOCK);
+		fcntl(wake_fd[1], F_SETFL, O_NONBLOCK);
+	}
+	osmo_l23_set_loop_hook(telephony_status_wake);
 	for (;;) {
 		struct telephony_status now;
 		struct telephony_call call;
 		struct bus_msg msg;
-		struct timespec t0, t;
+		char drain[16];
+		int wait = -1;
 
+		atomic_store(&wake_pending, false);
+		while (wake_fd[0] >= 0 && read(wake_fd[0], drain, sizeof(drain)) > 0)
+			;
 		telephony_dsp_poll();
 		telephony_diag_poll();
 		telephony_sms_publish(bus);
@@ -376,24 +400,21 @@ static void *status_thread(void *arg) {
 		if (telephony_status(&now) == 0) {
 			if (bus && (!have_last || memcmp(&now, &last, sizeof(now)) != 0))
 				publish(&now);
-			sim_retry(&now);
+			wait = sim_retry(&now);
 		}
 		if (telephony_call(&call) == 0 && bus &&
 		    (!have_last_call || memcmp(&call, &last_call, sizeof(call)) != 0))
 			publish_call(&call);
-		if (!bus) {
-			usleep(POLL_MS * 1000);
-			continue;
-		}
-		clock_gettime(CLOCK_MONOTONIC, &t0);
-		for (int left = POLL_MS; left > 0;) {
-			int len = bus_recv(bus, &msg, left);
-
+		struct pollfd pfd[2] = {{.fd = bus ? bus_fd(bus) : -1, .events = POLLIN},
+		                        {.fd = wake_fd[0], .events = POLLIN}};
+		/* Without a pipe nothing wakes the thread: it looks every second instead. */
+		if (wake_fd[0] < 0 && (wait < 0 || wait > 1000))
+			wait = 1000;
+		poll(pfd, 2, wait);
+		int len;
+		while (bus && (len = bus_recv(bus, &msg, 0)) != -EAGAIN)
 			if (len >= 0)
 				request(&msg, len);
-			clock_gettime(CLOCK_MONOTONIC, &t);
-			left = POLL_MS - (int)((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000);
-		}
 	}
 	return NULL;
 }

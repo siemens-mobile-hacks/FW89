@@ -1872,8 +1872,9 @@ static void bench_trigger(void) {
 	ui_start_bench(rounds);
 }
 
-void ui_appmgr_tick(void) {
+uint32_t ui_appmgr_tick(void) {
 	int h, m, wd, md, mo, y;
+	uint32_t next = UI_TICK_NONE;
 	unload_closed();
 	static uint32_t trigger_at;
 	if (!trigger_at)
@@ -1890,22 +1891,34 @@ void ui_appmgr_tick(void) {
 			bench_trigger();
 		}
 	}
-	if (bench.on)
+	if (trigger_at != 1)
+		next = ui_tick_min(next, ui_tick_until(trigger_at));
+	if (bench.on) {
 		bench_tick();
+		next = UI_TICK_ACTIVE;
+	}
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	if (h * 60 + m != last_min) {
 		if (last_min >= 0)
 			ui_status_changed();
 		last_min = h * 60 + m;
 	}
-	if (built && built->body == UI_BODY_EDITOR)
+	/* Dark, the clock is drawn again when the screen lights (the minute is compared then). */
+	if (!ui_power.dark)
+		next = ui_tick_min(next, ui_next_minute_ms());
+	if (built && built->body == UI_BODY_EDITOR) {
 		ui_editor_tick(built);
-	ui_call_tick();
-	ui_ussd_tick();
-	if (built && built->body == UI_BODY_TERMINAL)
+		next = UI_TICK_ACTIVE;
+	}
+	next = ui_tick_min(next, ui_call_tick());
+	next = ui_tick_min(next, ui_ussd_tick());
+	if (built && built->body == UI_BODY_TERMINAL) {
 		ui_term_tick(built);
-	ui_layer_tick();
-	ui_stats_tick();
+		next = UI_TICK_ACTIVE;
+	}
+	next = ui_tick_min(next, ui_layer_tick());
+	next = ui_tick_min(next, ui_stats_tick());
+	return next;
 }
 
 static fw89_screen *sys_screen(

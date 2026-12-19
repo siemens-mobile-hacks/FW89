@@ -334,14 +334,16 @@ static struct {
 	} state;
 	struct ui_term *owner;
 	const char *(*at)(unsigned);
+	void (*wake)(void); /* the console thread's: a command is queued */
 	pthread_t worker, ui;
 	char line[384], reply[OUT_BYTES + 1];
 	size_t used;
 } console = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
-void ui_console_register(const char *(*at)(unsigned)) {
+void ui_console_register(const char *(*at)(unsigned), void (*wake)(void)) {
 	pthread_mutex_lock(&console.lock);
 	console.at = at;
+	console.wake = wake;
 	pthread_mutex_unlock(&console.lock);
 }
 
@@ -415,7 +417,10 @@ int fw89_term_command(fw89_screen *s, const char *line) {
 		console.reply[0] = 0;
 		console.state = QUEUED;
 	}
+	void (*wake)(void) = rc == 0 ? console.wake : NULL;
 	pthread_mutex_unlock(&console.lock);
+	if (wake)
+		wake();
 	return rc;
 #else
 	(void)s;

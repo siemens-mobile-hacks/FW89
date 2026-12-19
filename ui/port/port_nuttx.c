@@ -10,6 +10,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,7 +43,6 @@
 
 #define BUF_ROWS    (UI_DENSITY_COMPACT ? 44 : 40)
 #define STACK_SIZE  16384
-#define MAX_WAIT_MS 50
 /* FW89's policy; the stock firmware waits forever (doc/hw/display.md fact 74). */
 #define FLUSH_TIMEOUT_MS 100
 #define CFG_DATA         FW89_VAR "/fw89-test.cfg"
@@ -67,6 +67,15 @@ static volatile bool flushing, flush_last, redraw_all;
 static lv_display_t *flush_disp;
 static int keys_fd = -1;
 static struct bus *bus;
+/* Written by other threads for the UI thread's attention (ui_port_wake()): a console command,
+   the start's end, the CJK font's change. */
+static int wake_fd[2] = {-1, -1};
+static atomic_bool wake_pending;
+
+void ui_port_wake(void) {
+	if (wake_fd[1] >= 0 && !atomic_exchange(&wake_pending, true))
+		(void)!write(wake_fd[1], "", 1);
+}
 
 static struct {
 	pthread_mutex_t mx;
@@ -424,6 +433,10 @@ static int setup(void) {
 
 	keys_fd = open("/dev/keys", O_RDONLY | O_NONBLOCK);
 	bus = bus_open(BUS_EP_UI, 0);
+	if (pipe(wake_fd) == 0) {
+		fcntl(wake_fd[0], F_SETFL, O_NONBLOCK);
+		fcntl(wake_fd[1], F_SETFL, O_NONBLOCK);
+	}
 #ifdef FW89_ERASE_DRIVES
 	if (ui_format_setup()) {
 		if (keys_fd < 0)
@@ -472,6 +485,10 @@ static void *ui_thread(void *arg) {
 	int wdt = watchdog_register("ui", WDT_TIMEOUT_MS);
 	for (;;) {
 		watchdog_beat(wdt);
+		atomic_store(&wake_pending, false);
+		char drain[16];
+		while (wake_fd[0] >= 0 && read(wake_fd[0], drain, sizeof(drain)) > 0)
+			;
 #ifdef FW89_CJK_PACKAGE
 		ui_cjk_busy(true);
 #endif
@@ -509,17 +526,31 @@ static void *ui_thread(void *arg) {
 		bus_in();
 		command_in();
 		LAG_REPORT();
+		uint32_t tick = UI_TICK_NONE;
 		if (!ui_core_paused() && !frozen) {
-			ui_core_tick();
+			tick = ui_core_tick();
 			ui_core_trace();
 		}
 		ui_panel_frame_unhold();
 #ifdef FW89_CJK_PACKAGE
 		ui_cjk_busy(false);
 #endif
-		struct pollfd pfd = {.fd = keys_fd, .events = POLLIN};
-		int wait = next < MAX_WAIT_MS ? (int)next : MAX_WAIT_MS;
-		poll(&pfd, keys_fd >= 0 ? 1 : 0, wait);
+		/* Until LVGL's next timer (it pauses its refresh and animations when nothing changes),
+		   the UI's next tick, or a key, a message or a command: an idle screen waits. A redraw
+		   after a stuck flush (redraw_all) comes at once. */
+		struct pollfd pfd[3] = {{.fd = keys_fd, .events = POLLIN},
+		                        {.fd = bus ? bus_fd(bus) : -1, .events = POLLIN},
+		                        {.fd = wake_fd[0], .events = POLLIN}};
+		uint32_t until = ui_tick_min(next == LV_NO_TIMER_READY ? UI_TICK_NONE : next, tick);
+		if (redraw_all)
+			until = 0;
+		/* Without the pipe a command can't wake the thread: it looks every 50 ms, as it did. */
+		if (wake_fd[0] < 0)
+			until = ui_tick_min(until, UI_TICK_ACTIVE);
+		int wait = until == UI_TICK_NONE ? -1 : until > INT32_MAX ? INT32_MAX : (int)until;
+		if (wait != 0)
+			watchdog_idle(wdt);
+		poll(pfd, 3, wait);
 	}
 	return NULL;
 }
@@ -551,6 +582,7 @@ void ui_started(void) {
 		return;
 	pthread_mutex_lock(&cmd.mx);
 	started_pending = true;
+	ui_port_wake();
 	while (started_pending)
 		pthread_cond_wait(&cmd.cv, &cmd.mx);
 	pthread_mutex_unlock(&cmd.mx);
@@ -565,6 +597,7 @@ int ui_command(int argc, char *argv[]) {
 	cmd.argc = argc;
 	cmd.argv = argv;
 	cmd.pending = true;
+	ui_port_wake();
 	while (cmd.pending)
 		pthread_cond_wait(&cmd.cv, &cmd.mx);
 	int ret = cmd.ret;
