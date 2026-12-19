@@ -120,14 +120,22 @@ static const uint8_t *flash_map(void *ctx, uint32_t addr) {
 	return (const uint8_t *)(uintptr_t)addr;
 }
 
+static uint64_t g_flash_us; /* in erases and programs, for store_mount_times */
+
 static int flash_program(void *ctx, uint32_t addr, const void *src, size_t len) {
 	(void)ctx;
-	return apps_area_program(addr, src, len);
+	uint64_t t0 = cpu_time_us();
+	int ret = apps_area_program(addr, src, len);
+	g_flash_us += cpu_time_us() - t0;
+	return ret;
 }
 
 static int flash_erase(void *ctx, uint32_t addr) {
 	(void)ctx;
-	return apps_area_erase(addr);
+	uint64_t t0 = cpu_time_us();
+	int ret = apps_area_erase(addr);
+	g_flash_us += cpu_time_us() - t0;
+	return ret;
 }
 
 static int resolve_core(void *ctx, const char *name, int kind, struct elfload_symbol *out) {
@@ -531,6 +539,47 @@ static const struct appfs_ops g_fs = {fs_list, fs_lookup, fs_hold};
 
 /* --- Mount ------------------------------------------------------------------------------------- */
 
+static struct store_mount_times g_mount;
+static bool g_defer_relink; /* fw89_store_start: the relink is a job, with its progress shown */
+static atomic_uint g_relink_done, g_relink_total, g_relink_bytes;
+
+static void relinking(void *ctx, unsigned done, unsigned total) {
+	(void)ctx;
+	atomic_store(&g_relink_done, done);
+	atomic_store(&g_relink_total, total);
+}
+
+static void mount_said(uint32_t t0) {
+	g_mount = (struct store_mount_times){.ms = now_ms() - t0,
+	        .flash_ms = (uint32_t)(g_flash_us / 1000),
+	        .erases = g_s.work.erased,
+	        .kib = g_s.work.programmed / 1024,
+	        .modules = appstore_count(&g_s)};
+	uint32_t free_bytes, total;
+	appstore_space(&g_s, &free_bytes, &total);
+	/* After a new image, the time is mostly the relink of every module. */
+	syslog(LOG_INFO,
+	        "store: %u modules, %lu of %lu KiB free, mounted in %lu ms (flash %lu ms, %lu erases, "
+	        "%lu KiB programmed)\n",
+	        appstore_count(&g_s), (unsigned long)(free_bytes / 1024),
+	        (unsigned long)(total / 1024), (unsigned long)g_mount.ms,
+	        (unsigned long)g_mount.flash_ms, (unsigned long)g_mount.erases,
+	        (unsigned long)g_mount.kib);
+}
+
+/* The relink after a new image: g_s.work and g_flash_us count it. */
+static void relink_now(void) {
+	uint32_t t0 = now_ms(), bytes;
+	memset(&g_s.work, 0, sizeof(g_s.work));
+	g_flash_us = 0;
+	atomic_store(&g_relink_total, appstore_stale(&g_s, &bytes));
+	atomic_store(&g_relink_bytes, bytes);
+	atomic_store(&g_relink_done, 0);
+	atomic_store(&g_pr.programmed, 0);
+	appstore_relink(&g_s);
+	mount_said(t0);
+}
+
 static bool mounted(void) {
 	if (g_tried)
 		return g_ok;
@@ -562,20 +611,20 @@ static bool mounted(void) {
 	        .map_hot = map_hot,
 	        .unmap = unmap,
 	        .progress = progress,
-	        .step = lib_step};
-	uint32_t t0 = now_ms();
-	int ret = appstore_mount(&g_s, &fl, &env, true);
+	        .step = lib_step,
+	        .relinking = relinking};
+	uint32_t t0 = now_ms(), stale_bytes;
+	g_flash_us = 0;
+	int ret = appstore_mount(&g_s, &fl, &env, false);
 	if (ret) {
 		syslog(LOG_ERR, "store: mount failed: %s\n", g_s.error);
 		return false;
 	}
 	g_ok = true;
-	uint32_t free_bytes, total;
-	appstore_space(&g_s, &free_bytes, &total);
-	/* After a new image, the time is mostly the relink of every module. */
-	syslog(LOG_INFO, "store: %u modules, %lu of %lu KiB free, mounted in %lu ms\n",
-	        appstore_count(&g_s), (unsigned long)(free_bytes / 1024),
-	        (unsigned long)(total / 1024), (unsigned long)(now_ms() - t0));
+	if (!g_defer_relink || !appstore_stale(&g_s, &stale_bytes)) {
+		appstore_relink(&g_s);
+		mount_said(t0);
+	}
 	static bool registered;
 	if (!registered)
 		appfs_register(&g_fs);
@@ -617,11 +666,15 @@ static void core_library_close(const void *handle) {
 
 static const struct video_library_ops g_video_libs = {core_library_open, core_library_close};
 
-void fw89_store_start(void) {
+int fw89_store_start(void) {
+	uint32_t bytes;
 	lock();
-	mounted();
+	g_defer_relink = true;
+	int stale = mounted() ? (int)appstore_stale(&g_s, &bytes) : 0;
+	g_defer_relink = false;
 	unlock();
 	video_set_library_ops(&g_video_libs);
+	return stale;
 }
 
 /* The open module that keeps the store from writing, or NULL. */
@@ -964,9 +1017,22 @@ static struct {
 	char arg[160], name[APPSTORE_NAME_MAX + 1], why[160];
 } g_job;
 
+static int relink_job(char *why, size_t len) {
+	lock();
+	relink_now();
+	unsigned waiting = 0;
+	for (unsigned i = 0; i < appstore_count(&g_s); i++)
+		waiting += appstore_at(&g_s, i)->state != APPSTORE_READY &&
+		           appstore_at(&g_s, i)->kind != FW89_STORE_FILES;
+	unlock();
+	snprintf(why, len, "%s", fw89_tr(waiting ? "store.relink_partly" : "store.relinked"));
+	return waiting ? -ENOEXEC : 0;
+}
+
 static void *job_main(void *arg) {
 	(void)arg;
-	g_job.ret = g_job.kind == FW89_STORE_JOB_INSTALL
+	g_job.ret = g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(g_job.why, sizeof(g_job.why))
+	            : g_job.kind == FW89_STORE_JOB_INSTALL
 	                    ? fw89_store_install(g_job.arg, g_job.why, sizeof(g_job.why))
 	                    : fw89_store_uninstall(g_job.arg, g_job.why, sizeof(g_job.why));
 	atomic_store(&g_job.ended, true);
@@ -1012,6 +1078,16 @@ int fw89_store_job_start(int kind, const char *arg) {
 int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
 	if (!g_job.started)
 		return -ENOENT;
+	if (g_job.kind == FW89_STORE_JOB_RELINK) {
+		unsigned done = atomic_load(&g_relink_done), total = atomic_load(&g_relink_total);
+		uint32_t bytes = atomic_load(&g_relink_bytes), programmed = atomic_load(&g_pr.programmed);
+		snprintf(name, nlen, "%s %u/%u", fw89_tr("store.relinking"),
+		        done < total ? done + 1 : total, total);
+		*percent = bytes ? (unsigned)((uint64_t)(programmed < bytes ? programmed : bytes) * 99 / bytes)
+		                 : 0;
+		*step = fw89_tr("store.step_relink");
+		return atomic_load(&g_job.ended) ? 0 : 1;
+	}
 	snprintf(name, nlen, "%s", g_job.name);
 	int st;
 	*percent = job_percent(&st);
@@ -1086,7 +1162,7 @@ void store_last_open(struct store_open_times *t) {
 	*t = g_times;
 }
 
-int store_relink_test(uint32_t *ms, unsigned *modules) {
+int store_relink_test(struct store_mount_times *t) {
 	if (!enter())
 		return -EBUSY;
 	int ret = mounted() ? 0 : -ENODEV;
@@ -1096,10 +1172,27 @@ int store_relink_test(uint32_t *ms, unsigned *modules) {
 	if (!ret) {
 		g_core_salt++;
 		g_tried = false;
-		uint32_t t0 = now_ms();
 		ret = mounted() ? 0 : -EIO;
-		*ms = now_ms() - t0;
-		*modules = appstore_count(&g_s);
+		*t = g_mount;
+	}
+	unlock();
+	return ret;
+}
+
+int store_relink_prepare(void) {
+	if (!enter())
+		return -EBUSY;
+	int ret = mounted() ? 0 : -ENODEV;
+	for (unsigned i = 0; !ret && i < appstore_count(&g_s); i++)
+		if (appstore_at(&g_s, i)->opened)
+			ret = -EBUSY;
+	if (!ret) {
+		uint32_t bytes;
+		g_core_salt++;
+		g_tried = false;
+		g_defer_relink = true;
+		ret = mounted() ? (int)appstore_stale(&g_s, &bytes) : -EIO;
+		g_defer_relink = false;
 	}
 	unlock();
 	return ret;
@@ -1113,7 +1206,8 @@ void store_close(const void *handle) {
 
 #else /* host builds: no apps area */
 
-void fw89_store_start(void) {
+int fw89_store_start(void) {
+	return 0;
 }
 
 bool fw89_store_available(void) {
@@ -1186,9 +1280,12 @@ void store_last_open(struct store_open_times *t) {
 	memset(t, 0, sizeof(*t));
 }
 
-int store_relink_test(uint32_t *ms, unsigned *modules) {
-	*ms = 0;
-	*modules = 0;
+int store_relink_test(struct store_mount_times *t) {
+	memset(t, 0, sizeof(*t));
+	return -ENOSYS;
+}
+
+int store_relink_prepare(void) {
 	return -ENOSYS;
 }
 #endif
@@ -1256,8 +1353,10 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	g_run.done = done;
 	const char *step = "";
 	fw89_store_job_get(name, sizeof(name), &pct, &step);
-	fw89_progress_show(s, kind == FW89_STORE_JOB_INSTALL ? FW89_ICON_SQUARES_FOUR : FW89_ICON_TRASH,
-	        fw89_tr(kind == FW89_STORE_JOB_INSTALL ? "store.installing" : "store.uninstalling"),
+	fw89_progress_show(s, kind == FW89_STORE_JOB_UNINSTALL ? FW89_ICON_TRASH : FW89_ICON_SQUARES_FOUR,
+	        fw89_tr(kind == FW89_STORE_JOB_INSTALL  ? "store.installing"
+	                : kind == FW89_STORE_JOB_RELINK ? "store.relink_title"
+	                                                : "store.uninstalling"),
 	        run_closed);
 	fw89_progress_update(s, name, step, 0, NULL);
 	return 0;

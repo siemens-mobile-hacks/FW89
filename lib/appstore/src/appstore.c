@@ -1060,8 +1060,23 @@ static int move_record(struct appstore *s, unsigned i, uint32_t avoid_from, uint
 	return rewrite(s, i, avoid_from, avoid_to);
 }
 
+unsigned appstore_stale(const struct appstore *s, uint32_t *bytes) {
+	unsigned n = 0;
+	*bytes = 0;
+	for (unsigned i = 0; i < s->n; i++)
+		if (s->live[i] && s->rec[i].kind != APPSTORE_RESOURCES &&
+		        s->rec[i].state == APPSTORE_STALE) {
+			n++;
+			*bytes += s->rec[i].size;
+		}
+	return n;
+}
+
 int appstore_relink(struct appstore *s) {
 	int first = 0;
+	uint32_t bytes;
+	compute_states(s);
+	unsigned done = 0, total = appstore_stale(s, &bytes);
 	for (unsigned pass = 0; pass < APPSTORE_MAX; pass++) {
 		bool any = false;
 		compute_states(s);
@@ -1091,6 +1106,9 @@ int appstore_relink(struct appstore *s) {
 			}
 			if (provider_stale)
 				continue;
+			if (s->e.relinking)
+				s->e.relinking(s->e.ctx, done < total ? done : total, total);
+			done++;
 			int ret = rewrite(s, i, 0, 0);
 			if (ret && !first)
 				first = ret;
@@ -1101,6 +1119,8 @@ int appstore_relink(struct appstore *s) {
 			break;
 	}
 	compute_states(s);
+	if (s->e.relinking)
+		s->e.relinking(s->e.ctx, total, total);
 	return first;
 }
 

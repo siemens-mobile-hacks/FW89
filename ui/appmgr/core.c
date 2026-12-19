@@ -78,7 +78,7 @@ void ui_core_trace(void) {
 }
 
 static const char *const commands[] = {"ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench",
-        "ui-pause", "ui-resume", "wallpaper", "app-start-bench"};
+        "ui-pause", "ui-resume", "wallpaper", "app-start-bench", "app-relink"};
 
 bool ui_core_paused(void) {
 	return paused;
@@ -242,6 +242,13 @@ static int command(int argc, char *argv[]) {
 		if (ui_start_bench(argc > 1 ? (unsigned)atoi(argv[1]) : 0) < 0)
 			return fail(cmd, "already running", NULL);
 		printf("app-start-bench: OK\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "app-relink")) {
+		int n = ui_relink_test();
+		if (n < 0)
+			return fail(cmd, "can't start", NULL);
+		printf("app-relink: OK %d modules\n", n);
 		return 0;
 	}
 	const struct fw89_app_def *app = app_command(cmd);

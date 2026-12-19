@@ -4808,13 +4808,47 @@ the card bring them back after Erase drives. The EL71/E71 keep option (a), apps 
     and .bss zeroed, and the hot window.
   - After the rounds it times the relink a new image brings: the core id is salted and the store
     mounted again, so the next start relinks once more.
-  - The store's mount line now gives its time (`mounted in N ms`).
+  - The store's mount line now gives its time and the flash part of it (`mounted in N ms (flash
+    F ms, E erases, K KiB programmed)`).
   - Emulator, EL71 flash times:
     - Opening a package takes about 0.1 ms: these apps run in place and copy one 4 KiB data
       page.
     - Request to first frame takes 100–120 ms for packages and 120–180 ms for the built-in
       Files, Settings and Apps.
     - The relink of 8 modules (2.7 MiB) takes 13.5 s.
+- **The relink after a new image** (measured 2026-12-19, EL71 in the emulator, the default
+  packages):
+  - It rewrites every record whole at a new place: 2684 KiB programmed, no erases. FFmpeg is
+    2 MiB of that.
+  - With EL71 write times, 13.5 s in all, of which 11.7 s is in programs. With instant flash it
+    is 5.1 s, of which 3.3 s is driver overhead; the linking itself is under 2 s.
+  - On the phone, the chip's typical times (2 ms a 1 KiB buffer) give about 6 s of programs, up
+    to 4 times that at its maximum times. The CPU part is a CRC pass and a copy of each record,
+    and the relocations.
+  - A relink can't be skipped per module today: 528 of the 546 exports moved between two builds
+    that differed only in store and dialog code, so every module's imports change with any
+    image.
+  - **The relink is a job.** At the first start of a new image, the store mounts without
+    relinking. The UI then runs the relink as a store job, showing "Updating apps 3/8" over the
+    home screen with a bar by bytes programmed, and "Apps updated" at the end.
+    - The phone stays usable meanwhile: calls work, and Cancel hides the dialog. Opening a
+      package says the store is busy.
+    - `fw89 app-relink` does the same on demand (the next start relinks once more).
+  - The progress dialog now changes its lines in place instead of rebuilding itself ten times a
+    second. Rebuilding cost 15 s of a 28 s relink in the emulator; with in-place updates the
+    relink takes 13.8 s with the dialog shown.
+  - **Options to make the relink rare (not done; for the owner):**
+    - Stable export addresses: a fixed-address slot table in the image, one `ldr pc` slot per
+      export in an append-only order (all 546 exports are functions). Modules link to slots,
+      so an image whose slot table is unchanged, or only grown, relinks nothing. The cost is one
+      extra jump per call into the core, and 4.4 KiB. A module comparing an export's address
+      with the core's own pointer to that function would see the slot instead.
+    - With slots in place, per-module skips: a module whose resolved imports equal its veneers
+      is marked current with one word in its record's state area, not rewritten.
+    - Relinking only what links: imports through a small per-module table rewritten alone.
+      This needs position-independent modules (-fPIC), a bigger change to fw89pkg and the store.
+    - Relinking each module at its first open instead of at start. The cost is spread out, but
+      the first video after an update waits for FFmpeg's 2 MiB.
 
 **Sizes (image bytes in flash, before → after):**
 

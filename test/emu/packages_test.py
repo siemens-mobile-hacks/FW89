@@ -267,9 +267,11 @@ def main():
         begin = 0
         try:
             boot(flash, 'new core')
-            lines = since(begin)
-            check(any(re.search(r'store: 5 modules', x) for x in lines),
-                  'the store finds the 5 records the kit put in (4 modules and shout\'s files)')
+            # The relink is a job with its progress over the home screen; its mount line follows.
+            check(wait(r'store: 5 modules, .*mounted in \d+ ms \(flash \d+ ms, \d+ erases, '
+                       r'[1-9]\d* KiB programmed\)', begin, 30),
+                  'the store finds the 5 records the kit put in (4 modules and shout\'s files) '
+                  'and the first start relinks them as a job')
             check(term('packages', r'terminal\| shout 1\.0 program$'),
                   'the modules were relinked on the first start (none stale)')
             check(term('shout ok', r'terminal\| KO'), 'the relinked shout runs')

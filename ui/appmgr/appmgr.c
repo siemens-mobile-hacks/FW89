@@ -1747,14 +1747,15 @@ static void bench_end(void) {
 		        (unsigned long)(bench.sum[i][2] / n / 1000),
 		        (unsigned long)(bench.sum[i][3] / n / 1000));
 	}
-	uint32_t ms = 0;
-	unsigned n = 0;
-	int err = store_relink_test(&ms, &n);
+	struct store_mount_times t;
+	int err = store_relink_test(&t);
 	if (err)
 		bench_say("relink: not measured (%d)", err);
 	else
-		bench_say("relink: %u modules in %lu ms (the next start relinks them once more)", n,
-		        (unsigned long)ms);
+		bench_say("relink: %lu modules in %lu ms, flash %lu ms (%lu erases, %lu KiB programmed); "
+		          "the next start relinks them once more",
+		        (unsigned long)t.modules, (unsigned long)t.ms, (unsigned long)t.flash_ms,
+		        (unsigned long)t.erases, (unsigned long)t.kib);
 	bench_say("done");
 	if (bench.log)
 		fclose(bench.log);
@@ -1847,8 +1848,16 @@ void ui_appmgr_tick(void) {
 	if (!trigger_at)
 		trigger_at = ui_ms() + 10000;
 	else if (trigger_at != 1 && (int32_t)(ui_ms() - trigger_at) >= 0) {
-		trigger_at = 1;
-		bench_trigger();
+		char name[48];
+		unsigned pct;
+		const char *step;
+		/* After the relink a new image brings, which is a job of its own. */
+		if (fw89_store_job_get(name, sizeof(name), &pct, &step) == 1) {
+			trigger_at = ui_ms() + 1000;
+		} else {
+			trigger_at = 1;
+			bench_trigger();
+		}
 	}
 	if (bench.on)
 		bench_tick();
@@ -1878,6 +1887,13 @@ static fw89_screen *sys_screen(
 	return s;
 }
 
+int ui_relink_test(void) {
+	int n = store_relink_prepare();
+	if (n > 0 && fw89_store_run(home_s, FW89_STORE_JOB_RELINK, "", NULL))
+		return -EBUSY;
+	return n;
+}
+
 void ui_appmgr_init(void) {
 	napps = 0;
 	nmenu = 0;
@@ -1887,13 +1903,16 @@ void ui_appmgr_init(void) {
 		apps[napps++].def = fw89_app_table[i];
 	}
 	nbuiltin = napps;
-	/* The apps area: a new core relinks the installed modules now, before any of them runs. */
-	fw89_store_start();
+	/* The apps area. After a new image the installed modules are relinked before any of them
+	   runs, as a job whose progress shows over the home screen (D127). */
+	int stale = fw89_store_start();
 	home_s = sys_screen(&home_def, home_body);
 	menu_s = sys_screen(&menu_def, NULL);
 	sw_s = sys_screen(&sw_def, sw_body);
 	ui_call_init();
 	show_front();
+	if (stale > 0)
+		fw89_store_run(home_s, FW89_STORE_JOB_RELINK, "", NULL);
 }
 
 /* --- ui-bench ------------------------------------------------------------------------------- */

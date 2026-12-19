@@ -35,9 +35,10 @@ struct fw89_store_item {
 	bool flasher_only;  /* in flash the phone doesn't write: only the flasher replaces it */
 };
 
-/* Mounts the store: at the UI's start, so that a new core relinks every module before anything
- * runs. Every other call mounts it too if need be. */
-void fw89_store_start(void);
+/* Mounts the store at the UI's start. Returns how many modules a new core left to relink: the UI
+ * then relinks them with fw89_store_run(FW89_STORE_JOB_RELINK), its progress shown, before any of
+ * them runs. Every other call mounts the store too if need be, and relinks at once. */
+int fw89_store_start(void);
 /* Whether the phone has an apps area (none in a RAM boot). */
 bool fw89_store_available(void);
 /* Installed packages, libraries and bundles' files, by name. */
@@ -63,7 +64,7 @@ int fw89_store_uninstall(const char *name, char *why, size_t len);
  * the other calls answer at once as if nothing were installed (count 0, -ENOENT, -EBUSY for a
  * program or /app), so that no thread waits for the flash.
  */
-enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL };
+enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL, FW89_STORE_JOB_RELINK };
 /* Starts a job on PATH (an install) or NAME (an uninstall): 0, -EBUSY while another runs, or
  * -ENOMEM. */
 int fw89_store_job_start(int kind, const char *arg);

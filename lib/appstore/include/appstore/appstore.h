@@ -134,6 +134,9 @@ struct appstore_env {
 	void (*progress)(void *ctx, const struct appstore_work *w);
 	/* At the start of each of an install's steps (enum appstore_step). May be NULL. */
 	void (*step)(void *ctx, int step);
+	/* appstore_relink: before each module it links again, DONE of TOTAL (the stale ones at its
+	 * start), and DONE == TOTAL at its end. May be NULL. */
+	void (*relinking)(void *ctx, unsigned done, unsigned total);
 };
 
 struct appstore {
@@ -177,6 +180,8 @@ int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t w
 
 /* Relinks every stale module now (a fresh copy each). 0 or the first error. */
 int appstore_relink(struct appstore *s);
+/* Stale modules, which appstore_relink would link again, and their records' bytes in BYTES. */
+unsigned appstore_stale(const struct appstore *s, uint32_t *bytes);
 
 /* Moves live modules together so that the free space is in one piece where possible, and erases
  * what no live module uses. */

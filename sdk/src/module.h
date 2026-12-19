@@ -63,8 +63,16 @@ struct store_open_times {
 	uint32_t find_us, data_us, hot_us, total_us, data_bytes, hot_bytes;
 };
 void store_last_open(struct store_open_times *t);
+/* The last mount's work (the relink after a new image, D127): its time, the part of it spent in
+ * flash erases and programs, and what they did. */
+struct store_mount_times {
+	uint32_t ms, flash_ms, erases, kib, modules;
+};
 /* What a firmware update does at the next start: relinks every module, after making them stale
- * (here for the image's own core id too, so the next start relinks them once more). MS: how long
- * it took. 0, -EBUSY while a module is open or a job runs, or the mount's error. */
-int store_relink_test(uint32_t *ms, unsigned *modules);
+ * (here for the image's own core id too, so the next start relinks them once more). 0, -EBUSY
+ * while a module is open or a job runs, or the mount's error. */
+int store_relink_test(struct store_mount_times *t);
+/* As store_relink_test, but leaves the relink to a FW89_STORE_JOB_RELINK as at the first start of
+ * a new image: the modules to relink, or -EBUSY. */
+int store_relink_prepare(void);
 void store_close(const void *handle);

@@ -204,6 +204,8 @@ struct ui_progress_state {
 	char *title, *item, *counts, *bytes;
 	unsigned percent;
 	void (*cancelled)(fw89_screen *s);
+	/* In the built dialog (with s->ovobj): what an update changes in place. */
+	lv_obj_t *item_l, *fill, *counts_l, *pct_l;
 };
 
 struct ui_editor; /* ui/widgets/editor.c */
@@ -324,6 +326,9 @@ int ui_package_create(fw89_app *app);
 int ui_package_command(fw89_app *app, int argc, char *argv[]);
 /* The start-time benchmark (ui/appmgr/appmgr.c): ROUNDS (0: 3) of every app's start. */
 int ui_start_bench(unsigned rounds);
+/* "fw89 app-relink": what the first start of a new image does, with its progress over the home
+   screen; the next start relinks once more. The modules to relink, or a negative errno. */
+int ui_relink_test(void);
 
 void ui_appmgr_init(void);
 /* One key event from platform/input. */
