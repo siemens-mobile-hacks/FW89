@@ -91,7 +91,8 @@ struct appstore_module {
 	int opened;  /* appstore_open count */
 	bool broken; /* a relink found an import gone or a structure changed: REBUILD */
 	uint8_t buried; /* inside the store: a tombstone's kind of module */
-	bool sorted;    /* its relocations in emit order (older records are relinked first) */
+	bool current;   /* its record in the current format (an older one is relinked first) */
+	uint32_t relocs; /* bytes of its record that list the relocations */
 };
 
 /* What the store needs from the firmware it links against. */
@@ -111,6 +112,21 @@ struct appstore_work {
 };
 
 #define APPSTORE_FIRMWARE 0x100 /* or-ed into resolve_core's kind */
+
+#define APPSTORE_EMIT_STREAMS 160
+/* emit.c: where the last read of a made .elf stopped in its record's relocation streams, so that
+ * reading on from there goes on instead of decoding them from their starts again. */
+struct appstore_emit_cache {
+	bool valid;
+	uint32_t addr, seq;
+	uint32_t pos; /* each stream's saved item: no site of it before that item is at POS or after */
+	uint32_t item[APPSTORE_EMIT_STREAMS], prev[APPSTORE_EMIT_STREAMS];
+	/* A .rel section's next entry, NEXT of region REGION: in the stream whose header is at
+	 * STREAM, its cursor at P (an offset in the stream) with POS, BITS and BASE. */
+	bool rel_valid;
+	uint32_t rel_region, rel_next, rel_stream, rel_cross, rel_p, rel_pos, rel_bits, rel_base;
+	uint8_t rel_type, rel_blx;
+};
 
 struct appstore_env {
 	void *ctx;
@@ -156,6 +172,7 @@ struct appstore {
 	bool finish_step;          /* write_record: report APPSTORE_STEP_FINISH after programming */
 	char error[128];
 	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */
+	struct appstore_emit_cache emit;
 };
 
 /* Reads the area: finishes what a power cut interrupted (marks superseded copies dead), works
@@ -218,15 +235,17 @@ const char *appstore_state_name(int state);
 
 /* --- The packages again (D111): what /app gives to read ----------------------------------------
  *
- * A module's record rebuilt into the relocatable .elf it was installed from: its code, hot code
- * and data with every relocated word as the .elf had it, its relocations, imports, exports,
- * entry and manifest. Installing it anywhere links it as the original. A bundle (more than one
- * record: modules, share/ files) comes out as a .pkg89 of all of them. Nothing is built in
- * memory: any range of the file is made from the records when it is read, under the store's
- * lock, so the records must not change in between (*_check says whether they did). */
+ * A module's record rebuilt into a relocatable .elf that installs as the one it was installed
+ * from: its code, hot code and data, one section per region, a relocation for every word the
+ * record keeps (against the region's section, a local symbol for a branch between regions, or
+ * the import) with the addend back in the word, its imports, exports, entry and manifest. A
+ * bundle (more than one record: modules, share/ files) comes out as a .pkg89 of all of them.
+ * Nothing is built in memory: any range of the file is made from the records when it is read,
+ * under the store's lock, so the records must not change in between (*_check says whether they
+ * did). */
 struct appstore_elf {
 	uint32_t addr, seq, size;
-	uint32_t nrel, run[ELFLOAD_REGIONS], runs[ELFLOAD_REGIONS]; /* each region's relocations */
+	uint32_t nrel[ELFLOAD_REGIONS], ncross; /* each region's relocations; the locals for branches */
 	uint32_t entry_name, entry_len;  /* the entry's name in the manifest, when not an export */
 	uint32_t imports_len, nsyms, strtab_len;
 	uint32_t off[16], len[16]; /* each section's place in the file (emit.c's SEC_*) */
@@ -249,11 +268,11 @@ struct appstore_pkg {
 	uint32_t manifest_len, cd, cd_len, size;
 };
 
-/* M's .elf: 0, -EAGAIN when its relocations are in an older record's order (a relink first). */
+/* M's .elf: 0, -EAGAIN when its record is in an older format (a relink first), -EIO. */
 int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
         struct appstore_elf *e);
 /* LEN bytes of the .elf from OFF (fewer at its end): the count. */
-uint32_t appstore_elf_read(const struct appstore *s, const struct appstore_elf *e, uint32_t off,
+uint32_t appstore_elf_read(struct appstore *s, const struct appstore_elf *e, uint32_t off,
         void *buf, uint32_t len);
 
 /* Whether M is a bundle's head (it is shown as BUNDLE.pkg89) and the bundle has other records. */
@@ -264,9 +283,9 @@ int appstore_pkg_open(const struct appstore *s, const struct appstore_module *m,
         struct appstore_pkg *p);
 /* Sums up to LEN more bytes of the first member whose CRC isn't done: 1 when more is left, 0
  * when all are done, -EIO. */
-int appstore_pkg_sum(const struct appstore *s, struct appstore_pkg *p, uint32_t len);
+int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t len);
 /* LEN bytes from OFF (fewer at its end), the CRCs of the members they cover summed: the count. */
-uint32_t appstore_pkg_read(const struct appstore *s, const struct appstore_pkg *p, uint32_t off,
+uint32_t appstore_pkg_read(struct appstore *s, const struct appstore_pkg *p, uint32_t off,
         void *buf, uint32_t len);
 /* Whether the records P (or E) was made from are still the same: if not, open it again (a move
  * or a relink gives the same bytes, an update other ones). */

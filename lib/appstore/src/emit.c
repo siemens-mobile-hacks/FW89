@@ -3,12 +3,15 @@
  * The packages again (appstore/appstore.h, D111): a record rebuilt into a relocatable .elf, and a
  * bundle into a .pkg89 (a zip of stored members), any range of either made when it is read.
  *
- * The .elf has one section per region (.text without the veneers, .fw89.hot, .data and .bss),
- * one relocation section for each, and one local symbol per relocation: the target the record
- * keeps (a region and offset, or an absolute value), so every relocated word gets back the
- * addend the original had and the regions' bytes are the original's. Globals: the exports, the
- * entry when it isn't one, then the imports. ELF for the ARM Architecture (AAELF) names the
- * relocations.
+ * The .elf has one section per region (.text without the veneers, .fw89.hot, .data and .bss) and
+ * one relocation section for each, with a relocation for every site the record keeps (relocs.h),
+ * in stream order. A word aimed at the module's own region is relocated against that region's
+ * section and holds its offset there; a PC-relative one between regions against a local symbol at
+ * its target, with the usual addend (-8 for an ARM call); an import's against the import, its
+ * word holding the addend it was linked with. What the record doesn't keep (branches inside a
+ * region) stays as linked: it holds wherever the region goes. Symbols: the null one, the three
+ * regions' sections, the branch targets, then the globals (the exports, the entry when it isn't
+ * one, the imports). ELF for the ARM Architecture (AAELF) names the relocations.
  */
 #include "appstore/appstore.h"
 
@@ -17,18 +20,17 @@
 #include <string.h>
 
 #include "record.h"
-
-enum { R_ARM_ABS32 = 2, R_ARM_REL32 = 3, R_ARM_PC24 = 1, R_ARM_THM_CALL = 10, R_ARM_CALL = 28,
-	R_ARM_JUMP24 = 29, R_ARM_TARGET1 = 38 };
+#include "relocs.h"
 
 /* The .elf's sections, in file order; SEC_SHDR is the section header table. */
 enum { SEC_TEXT = 1, SEC_HOT, SEC_DATA, SEC_BSS, SEC_REL_TEXT, SEC_REL_HOT, SEC_REL_DATA,
 	SEC_SYMTAB, SEC_STRTAB, SEC_MANIFEST, SEC_IMPORTS, SEC_EXPORTS, SEC_SHSTRTAB, SEC_COUNT };
 
-#define EHDR_SIZE 52u
-#define SHDR_SIZE 40u
-#define SYM_SIZE  16u
-#define SHN_ABS   0xFFF1u
+#define EHDR_SIZE    52u
+#define SHDR_SIZE    40u
+#define SYM_SIZE     16u
+#define SHN_ABS      0xFFF1u
+#define SYM_SECTIONS 4u /* the null symbol, then one per region's section */
 
 static const char shstrtab[] = "\0.text\0.fw89.hot\0.data\0.bss\0.rel.text\0.rel.fw89.hot\0"
                                ".rel.data\0.symtab\0.strtab\0.fw89.manifest\0.fw89.imports\0"
@@ -62,10 +64,6 @@ static const struct hdr *hdr(const struct appstore *s, uint32_t addr) {
 	return (const struct hdr *)(const void *)at(s, addr + HDR_OFF);
 }
 
-static const struct srel *rels(const struct appstore *s, const struct appstore_elf *e) {
-	return (const struct srel *)(const void *)at(s, e->addr + hdr(s, e->addr)->relocs_off);
-}
-
 /* Copies what of the piece [POFF, POFF + PLEN) of the file lies in [OFF, OFF + LEN) to BUF. */
 static void piece(uint32_t off, uint32_t len, uint8_t *buf, uint32_t poff, const void *src,
         uint32_t plen) {
@@ -76,26 +74,56 @@ static void piece(uint32_t off, uint32_t len, uint8_t *buf, uint32_t poff, const
 
 /* --- The .elf ---------------------------------------------------------------------------------- */
 
-static uint32_t region_bytes(const struct hdr *h, unsigned r, uint32_t *rec_off) {
-	*rec_off = r == ELFLOAD_CODE ? h->code_off : r == ELFLOAD_HOT ? h->hot_off : h->data_off;
+/* A record as the .elf sees it. */
+struct view {
+	const struct hdr *h;
+	uint32_t addr;
+	const uint8_t *block, *stop;     /* the relocation streams */
+	uint32_t start[ELFLOAD_REGIONS], end[ELFLOAD_REGIONS]; /* each region's positions */
+	uint32_t base[ELFLOAD_REGIONS];  /* run addresses (the code's is its flash address) */
+	uint32_t bytes[ELFLOAD_REGIONS]; /* each region's bytes in the record */
+};
+
+static void view(const struct appstore *s, uint32_t addr, struct view *v) {
+	const struct hdr *h = hdr(s, addr);
+	v->h = h;
+	v->addr = addr;
+	v->block = at(s, addr + h->relocs_off);
+	v->stop = v->block + h->relocs_len;
+	relocs_layout(h->code_size, h->hot_size, h->data_init, v->start, v->end);
+	v->base[ELFLOAD_CODE] = addr + h->code_off;
+	v->base[ELFLOAD_HOT] = h->hot_va;
+	v->base[ELFLOAD_DATA] = h->data_va;
+	v->bytes[ELFLOAD_CODE] = h->code_off;
+	v->bytes[ELFLOAD_HOT] = h->hot_off;
+	v->bytes[ELFLOAD_DATA] = h->data_off;
+}
+
+/* A region's length in the .elf (the code's without the veneers). */
+static uint32_t region_len(const struct hdr *h, unsigned r) {
 	return r == ELFLOAD_CODE ? h->veneers : r == ELFLOAD_HOT ? h->hot_size : h->data_init;
 }
 
-/* The first of a region's sorted relocations at or after OFFSET. */
-static uint32_t lower(const struct srel *rel, uint32_t lo, uint32_t hi, uint32_t offset) {
-	while (lo < hi) {
-		uint32_t mid = lo + (hi - lo) / 2;
-		if (rel[mid].offset < offset)
-			lo = mid + 1;
-		else
-			hi = mid;
+/* The word the .elf has at a site of stream KEY (cursor C), at OFF in region R. */
+static uint32_t emitted(const struct appstore *s, const struct view *v, uint32_t key,
+        const struct rcursor *c, unsigned r, uint32_t off) {
+	const uint8_t *w = at(s, v->addr + v->bytes[r] + off);
+	uint32_t word = rd32(w);
+	if (RKEY_IS_IMPORT(key)) {
+		uint32_t veneer = v->base[ELFLOAD_CODE] + v->h->veneers + 8 * RKEY_K(key);
+		int32_t A;
+		if (rword_addend(c->type, w, v->base[r] + off, rd32(at(s, veneer + 4)), veneer, &A))
+			return word;
+		return rword_original(c->type, c->blx, word, A);
 	}
-	return lo;
+	if (!RKEY_PCREL(key))
+		return word - v->base[RKEY_TGT(key)];
+	return rword_original(c->type, c->blx, word, rword_canonical(c->type));
 }
 
 int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
         struct appstore_elf *e) {
-	if (!m->sorted)
+	if (!m->current)
 		return -EAGAIN;
 	if (m->kind != APPSTORE_CONSOLE && m->kind != APPSTORE_UI && m->kind != APPSTORE_LIBRARY)
 		return -EINVAL;
@@ -103,22 +131,10 @@ int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
 	memset(e, 0, sizeof(*e));
 	e->addr = m->addr;
 	e->seq = m->seq;
-	e->nrel = h->nrelocs;
-	const struct srel *rel = (const struct srel *)(const void *)at(s, m->addr + h->relocs_off);
-	for (unsigned r = 0, k = 0; r < ELFLOAD_REGIONS; r++) {
-		uint32_t lo = k, hi = h->nrelocs;
-		while (lo < hi) {
-			uint32_t mid = lo + (hi - lo) / 2;
-			if (rel[mid].region <= r)
-				lo = mid + 1;
-			else
-				hi = mid;
-		}
-		e->run[r] = k;
-		e->runs[r] = lo - k;
-		k = lo;
-	}
-	if (e->run[ELFLOAD_DATA] + e->runs[ELFLOAD_DATA] != h->nrelocs)
+	struct view v;
+	view(s, m->addr, &v);
+	if (relocs_check(v.block, h->relocs_len, v.start, v.end, h->nimports, e->nrel, &e->ncross) ||
+	        memcmp(e->nrel, h->nrel, sizeof(e->nrel)) || e->ncross != h->ncross)
 		return -EIO;
 	const char *imp = (const char *)at(s, m->addr + h->imports_off);
 	uint32_t o = 0, names = 0;
@@ -137,13 +153,13 @@ int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
 		e->entry_name = (uint32_t)(entry - m->manifest);
 		e->entry_len = (uint32_t)strlen(entry) + 1;
 	}
-	e->nsyms = 1 + h->nrelocs + h->nexports + (e->entry_len ? 1 : 0) + h->nimports;
+	e->nsyms = SYM_SECTIONS + e->ncross + h->nexports + (e->entry_len ? 1 : 0) + h->nimports;
 	e->strtab_len = 1 + (h->imports_len - o) + e->entry_len + names;
 
-	uint32_t len[SEC_COUNT] = {0}, rec_off;
+	uint32_t len[SEC_COUNT] = {0};
 	for (unsigned r = 0; r < ELFLOAD_REGIONS; r++) {
-		len[SEC_TEXT + r] = region_bytes(h, r, &rec_off);
-		len[SEC_REL_TEXT + r] = 8 * e->runs[r];
+		len[SEC_TEXT + r] = region_len(h, r);
+		len[SEC_REL_TEXT + r] = 8 * e->nrel[r];
 	}
 	len[SEC_SYMTAB] = SYM_SIZE * e->nsyms;
 	len[SEC_STRTAB] = e->strtab_len;
@@ -170,49 +186,70 @@ bool appstore_elf_check(const struct appstore *s, const struct appstore_elf *e, 
 	return m && m->addr == e->addr && m->seq == e->seq;
 }
 
-/* The word a relocation's place held in the .elf: the addend back in the field it was taken
- * from, the instruction's other bits kept (a BLX made for a Thumb target is a BL again). */
-static uint32_t original(const struct srel *r, uint32_t word) {
-	uint32_t A = (uint32_t)r->addend;
-	bool blx = r->type & SREL_BLX;
-	switch (r->type & ~SREL_BLX) {
-	case R_ARM_ABS32:
-	case R_ARM_TARGET1:
-	case R_ARM_REL32:
-		return A;
-	case R_ARM_PC24:
-	case R_ARM_CALL:
-	case R_ARM_JUMP24:
-		if (blx || (A & 2))
-			return 0xFA000000u | (A & 2) << 23 | ((A >> 2) & 0xFFFFFF);
-		if ((word >> 25) == 0x7D)
-			word = 0xEB000000u;
-		return (word & 0xFF000000u) | ((A >> 2) & 0xFFFFFF);
-	case R_ARM_THM_CALL:
-		return (0xF000u | ((A >> 12) & 0x7FF)) | ((blx ? 0xE800u : 0xF800u) | ((A >> 1) & 0x7FF)) << 16;
-	default:
-		return word;
+static struct appstore_emit_cache *cache(struct appstore *s, const struct appstore_elf *e) {
+	struct appstore_emit_cache *c = &s->emit;
+	if (!c->valid || c->addr != e->addr || c->seq != e->seq) {
+		memset(c, 0, sizeof(*c));
+		c->valid = true;
+		c->addr = e->addr;
+		c->seq = e->seq;
 	}
+	return c;
 }
 
-static void region_piece(const struct appstore *s, const struct appstore_elf *e, unsigned r,
-        uint32_t off, uint32_t len, uint8_t *buf) {
-	const struct hdr *h = hdr(s, e->addr);
-	uint32_t rec_off, n = region_bytes(h, r, &rec_off), sec = e->off[SEC_TEXT + r];
+/* A region's bytes, every site the record keeps in [OFF, OFF + LEN) as the .elf has it. The
+ * cache keeps each stream's place: a read that goes on from the last one decodes from there. */
+static void region_piece(struct appstore *s, const struct appstore_elf *e, const struct view *v,
+        unsigned r, uint32_t off, uint32_t len, uint8_t *buf) {
+	uint32_t n = region_len(v->h, r), sec = e->off[SEC_TEXT + r];
 	if (off + len <= sec || off >= sec + n)
 		return;
-	const uint8_t *bytes = at(s, e->addr + rec_off);
-	piece(off, len, buf, sec, bytes, n);
-	const struct srel *rel = rels(s, e);
-	uint32_t from = off > sec ? off - sec : 0, to = off + len - sec;
-	uint32_t k = lower(rel, e->run[r], e->run[r] + e->runs[r], from >= 3 ? from - 3 : 0);
-	for (; k < e->run[r] + e->runs[r] && rel[k].offset < to; k++) {
-		if (rel[k].offset + 4 > n)
-			continue;
-		uint8_t w[4];
-		wr32(w, original(&rel[k], rd32(bytes + rel[k].offset)));
-		piece(off, len, buf, sec + rel[k].offset, w, 4);
+	piece(off, len, buf, sec, at(s, v->addr + v->bytes[r]), n);
+	uint32_t from = off > sec ? off - sec : 0, to = off + len - sec < n ? off + len - sec : n;
+	/* A site's word may start up to 3 bytes before the piece. */
+	uint32_t ufrom = v->start[r] + (from >= 3 ? from - 3 : 0), uto = v->start[r] + to;
+	uint32_t keep_from = uto >= v->start[r] + 3 ? uto - 3 : v->start[r];
+	struct appstore_emit_cache *ec = cache(s, e);
+	if (ufrom < ec->pos) {
+		ec->pos = 0;
+		memset(ec->item, 0, sizeof(ec->item));
+		memset(ec->prev, 0, sizeof(ec->prev));
 	}
+	const uint8_t *p = v->block;
+	struct rstream st;
+	for (unsigned j = 0; relocs_stream(&p, v->stop, &st) > 0; j++) {
+		if (!RKEY_IS_IMPORT(st.key) && RKEY_SRC(st.key) != r)
+			continue;
+		bool cached = j < APPSTORE_EMIT_STREAMS, saved = false;
+		struct rcursor c;
+		if (cached)
+			rcursor_resume(&c, &st, ec->item[j], ec->prev[j]);
+		else
+			rcursor_init(&c, &st);
+		while (rcursor_next(&c) > 0) {
+			if (cached && !saved && c.pos >= keep_from) {
+				ec->item[j] = (uint32_t)(c.item - st.items);
+				ec->prev[j] = c.item_prev;
+				saved = true;
+			}
+			if (c.pos >= uto)
+				break;
+			if (c.pos < ufrom || relocs_region(v->start, v->end, c.pos) != (int)r)
+				continue;
+			uint32_t o = c.pos - v->start[r];
+			if (o > n || n - o < 4)
+				continue;
+			uint8_t w[4];
+			wr32(w, emitted(s, v, st.key, &c, r, o));
+			piece(off, len, buf, sec + o, w, 4);
+		}
+		if (cached && !saved) {
+			ec->item[j] = st.len;
+			ec->prev[j] = c.pos;
+		}
+	}
+	if (ec->pos < keep_from)
+		ec->pos = keep_from;
 }
 
 static void put_sym(uint8_t *p, uint32_t name, uint32_t value, uint8_t info, uint16_t shndx) {
@@ -223,33 +260,78 @@ static void put_sym(uint8_t *p, uint32_t name, uint32_t value, uint8_t info, uin
 	wr16(p + 14, shndx);
 }
 
-/* Symbols [first, last) of the table: the relocations' locals, then the globals. */
-static void symtab_piece(const struct appstore *s, const struct appstore_elf *e, uint32_t off,
-        uint32_t len, uint8_t *buf) {
+/* The PC-relative own sites in block order (the branch targets' symbols): WANT's, going on from
+ * the last one asked for. */
+struct cross_walk {
+	const uint8_t *p;
+	struct rstream st;
+	struct rcursor c;
+	uint32_t next; /* the index the cursor gives next */
+	bool in;
+};
+
+static bool cross_site(const struct view *v, struct cross_walk *w, uint32_t want) {
+	for (;;) {
+		if (w->in) {
+			if (rcursor_next(&w->c) <= 0) {
+				w->in = false;
+				continue;
+			}
+			if (w->next++ == want)
+				return true;
+			continue;
+		}
+		if (relocs_stream(&w->p, v->stop, &w->st) <= 0)
+			return false;
+		if (RKEY_IS_IMPORT(w->st.key) || !RKEY_PCREL(w->st.key))
+			continue;
+		if (want >= w->next + w->st.count) {
+			w->next += w->st.count;
+			continue;
+		}
+		rcursor_init(&w->c, &w->st);
+		w->in = true;
+	}
+}
+
+/* Symbols [first, last) of the table. */
+static void symtab_piece(const struct appstore *s, const struct appstore_elf *e,
+        const struct view *v, uint32_t off, uint32_t len, uint8_t *buf) {
 	uint32_t sec = e->off[SEC_SYMTAB];
 	if (off + len <= sec || off >= sec + e->len[SEC_SYMTAB])
 		return;
-	const struct hdr *h = hdr(s, e->addr);
+	const struct hdr *h = v->h;
 	uint32_t first = off > sec ? (off - sec) / SYM_SIZE : 0;
 	uint32_t last = (off + len - sec + SYM_SIZE - 1) / SYM_SIZE;
 	if (last > e->nsyms)
 		last = e->nsyms;
-	const struct srel *rel = rels(s, e);
 	const struct sexport *ex = (const struct sexport *)(const void *)at(s, e->addr + h->exports_off);
 	const char *names = (const char *)at(s, e->addr + h->imports_off);
-	uint32_t globals = 1 + h->nrelocs, imports_at = globals + h->nexports + (e->entry_len ? 1 : 0);
+	uint32_t globals = SYM_SECTIONS + e->ncross;
+	uint32_t imports_at = globals + h->nexports + (e->entry_len ? 1 : 0);
+	struct cross_walk cw = {.p = v->block};
 	/* String offsets: the export names, the entry, then the import names. */
 	uint32_t str = 1, imp = 0, imp_str = 0, nexp = 0, nimp = 0;
 	for (uint32_t i = first; i < last; i++) {
 		uint8_t sym[SYM_SIZE];
 		if (i == 0) {
 			memset(sym, 0, SYM_SIZE);
+		} else if (i < SYM_SECTIONS) {
+			put_sym(sym, 0, 0, 0x03, (uint16_t)(SEC_TEXT + i - 1));
 		} else if (i < globals) {
-			const struct srel *r = &rel[i - 1];
-			if (r->import >= 0 || r->target_region == ELFLOAD_ABSOLUTE)
-				put_sym(sym, 0, r->import >= 0 ? 0 : r->target, 0, SHN_ABS);
-			else
-				put_sym(sym, 0, r->target, r->thumb ? 2 : 0, (uint16_t)(SEC_TEXT + r->target_region));
+			memset(sym, 0, SYM_SIZE);
+			if (cross_site(v, &cw, i - SYM_SECTIONS)) {
+				int r = relocs_region(v->start, v->end, cw.c.pos);
+				uint32_t o = cw.c.pos - v->start[r < 0 ? 0 : r];
+				bool thumb;
+				uint32_t T = rword_target(cw.c.type, at(s, e->addr + v->bytes[r < 0 ? 0 : r] + o),
+				        v->base[r < 0 ? 0 : r] + o, &thumb);
+				unsigned tgt = RKEY_TGT(cw.st.key);
+				if (tgt < ELFLOAD_REGIONS)
+					put_sym(sym, 0, T - v->base[tgt], thumb ? 2 : 0, (uint16_t)(SEC_TEXT + tgt));
+				else
+					put_sym(sym, 0, T, thumb ? 2 : 0, SHN_ABS);
+			}
 		} else if (i < imports_at) {
 			uint32_t k = i - globals;
 			while (nexp < k && nexp < h->nexports) {
@@ -305,24 +387,93 @@ static void strtab_piece(const struct appstore *s, const struct appstore_elf *e,
 	}
 }
 
-static void rel_piece(const struct appstore *s, const struct appstore_elf *e, unsigned r,
-        uint32_t off, uint32_t len, uint8_t *buf) {
+/* Entries [first, last) of region R's relocation section: the region's sites stream by stream.
+ * The cache keeps the place after the last entry made, for a read that goes on from there. */
+static void rel_piece(struct appstore *s, const struct appstore_elf *e, const struct view *v,
+        unsigned r, uint32_t off, uint32_t len, uint8_t *buf) {
 	uint32_t sec = e->off[SEC_REL_TEXT + r];
 	if (off + len <= sec || off >= sec + e->len[SEC_REL_TEXT + r])
 		return;
-	const struct hdr *h = hdr(s, e->addr);
-	const struct srel *rel = rels(s, e);
-	uint32_t imports_at = 1 + h->nrelocs + h->nexports + (e->entry_len ? 1 : 0);
 	uint32_t first = off > sec ? (off - sec) / 8 : 0, last = (off + len - sec + 7) / 8;
-	if (last > e->runs[r])
-		last = e->runs[r];
-	for (uint32_t i = first; i < last; i++) {
-		uint32_t k = e->run[r] + i;
-		uint32_t sym = rel[k].import >= 0 ? imports_at + (uint32_t)rel[k].import : 1 + k;
-		uint8_t ent[8];
-		wr32(ent, rel[k].offset);
-		wr32(ent + 4, sym << 8 | (rel[k].type & ~SREL_BLX));
-		piece(off, len, buf, sec + 8 * i, ent, 8);
+	if (last > e->nrel[r])
+		last = e->nrel[r];
+	uint32_t imports_at = SYM_SECTIONS + e->ncross + v->h->nexports + (e->entry_len ? 1 : 0);
+	struct appstore_emit_cache *ec = cache(s, e);
+	const uint8_t *next = v->block, *head = NULL;
+	struct rstream st;
+	struct rcursor c;
+	uint32_t k = 0, cross = 0;
+	bool in = false;
+	if (ec->rel_valid && ec->rel_region == r && ec->rel_next == first) {
+		head = next = v->block + ec->rel_stream;
+		if (ec->rel_p == ERASED) {
+			k = first;
+			cross = ec->rel_cross;
+		} else if (relocs_stream(&next, v->stop, &st) > 0) {
+			rcursor_init(&c, &st);
+			c.p = st.items + (ec->rel_p <= st.len ? ec->rel_p : st.len);
+			c.pos = ec->rel_pos;
+			c.bits = ec->rel_bits;
+			c.base = ec->rel_base;
+			c.type = ec->rel_type;
+			c.blx = ec->rel_blx;
+			k = first;
+			cross = ec->rel_cross;
+			in = true;
+		} else {
+			next = v->block;
+		}
+	}
+	while (k < last) {
+		if (!in) {
+			head = next;
+			if (relocs_stream(&next, v->stop, &st) <= 0)
+				break;
+			if (!RKEY_IS_IMPORT(st.key) && RKEY_SRC(st.key) != r) {
+				cross += RKEY_PCREL(st.key) ? st.count : 0;
+				continue;
+			}
+			rcursor_init(&c, &st);
+			in = true;
+		}
+		if (rcursor_next(&c) <= 0) {
+			in = false;
+			continue;
+		}
+		bool imp = RKEY_IS_IMPORT(st.key), pcrel = !imp && RKEY_PCREL(st.key);
+		if (relocs_region(v->start, v->end, c.pos) != (int)r)
+			continue;
+		if (k >= first) {
+			uint32_t sym = imp ? imports_at + RKEY_K(st.key) : pcrel ? SYM_SECTIONS + cross
+			                                                        : 1 + RKEY_TGT(st.key);
+			uint8_t ent[8];
+			wr32(ent, c.pos - v->start[r]);
+			wr32(ent + 4, sym << 8 | rt_elf(c.type));
+			piece(off, len, buf, sec + 8 * k, ent, 8);
+		}
+		k++;
+		cross += pcrel;
+	}
+	if (in) {
+		ec->rel_valid = true;
+		ec->rel_region = r;
+		ec->rel_next = k;
+		ec->rel_stream = (uint32_t)(head - v->block);
+		ec->rel_cross = cross;
+		ec->rel_p = (uint32_t)(c.p - st.items);
+		ec->rel_pos = c.pos;
+		ec->rel_bits = c.bits;
+		ec->rel_base = c.base;
+		ec->rel_type = c.type;
+		ec->rel_blx = c.blx;
+	} else {
+		/* At the next stream's header. */
+		ec->rel_valid = k == last;
+		ec->rel_region = r;
+		ec->rel_next = k;
+		ec->rel_stream = (uint32_t)(next - v->block);
+		ec->rel_cross = cross;
+		ec->rel_p = ERASED;
 	}
 }
 
@@ -333,7 +484,7 @@ static void shdr(uint8_t *p, uint32_t name, uint32_t type, uint32_t flags, uint3
 		wr32(p + 4 * i, f[i]);
 }
 
-uint32_t appstore_elf_read(const struct appstore *s, const struct appstore_elf *e, uint32_t off,
+uint32_t appstore_elf_read(struct appstore *s, const struct appstore_elf *e, uint32_t off,
         void *buf_, uint32_t len) {
 	uint8_t *buf = buf_;
 	if (off >= e->size)
@@ -341,13 +492,15 @@ uint32_t appstore_elf_read(const struct appstore *s, const struct appstore_elf *
 	if (len > e->size - off)
 		len = e->size - off;
 	memset(buf, 0, len);
-	const struct hdr *h = hdr(s, e->addr);
 	const struct appstore_module *m = NULL;
 	for (unsigned i = 0; i < s->n && !m; i++)
 		if (s->rec[i].addr == e->addr)
 			m = &s->rec[i];
 	if (!m)
 		return 0;
+	struct view v;
+	view(s, e->addr, &v);
+	const struct hdr *h = v.h;
 	if (off < EHDR_SIZE) {
 		uint8_t eh[EHDR_SIZE] = {0x7F, 'E', 'L', 'F', 1, 1, 1};
 		wr16(eh + 16, 1);  /* ET_REL */
@@ -361,11 +514,11 @@ uint32_t appstore_elf_read(const struct appstore *s, const struct appstore_elf *
 		wr16(eh + 50, SEC_SHSTRTAB);
 		piece(off, len, buf, 0, eh, EHDR_SIZE);
 	}
-	for (unsigned r = 0; r < ELFLOAD_REGIONS; r++) {
-		region_piece(s, e, r, off, len, buf);
-		rel_piece(s, e, r, off, len, buf);
-	}
-	symtab_piece(s, e, off, len, buf);
+	for (unsigned r = 0; r < ELFLOAD_REGIONS; r++)
+		region_piece(s, e, &v, r, off, len, buf);
+	for (unsigned r = 0; r < ELFLOAD_REGIONS; r++)
+		rel_piece(s, e, &v, r, off, len, buf);
+	symtab_piece(s, e, &v, off, len, buf);
 	strtab_piece(s, e, m, off, len, buf);
 	piece(off, len, buf, e->off[SEC_MANIFEST], m->manifest, h->manifest_len);
 	const char *names = (const char *)at(s, e->addr + h->imports_off);
@@ -382,7 +535,9 @@ uint32_t appstore_elf_read(const struct appstore *s, const struct appstore_elf *
 			              : i == SEC_STRTAB || i == SEC_SHSTRTAB      ? 3
 			                                                          : 1;
 			uint32_t link = type == 9 ? SEC_SYMTAB : type == 2 ? SEC_STRTAB : 0;
-			uint32_t info = type == 9 ? i - SEC_REL_TEXT + SEC_TEXT : type == 2 ? 1 + h->nrelocs : 0;
+			uint32_t info = type == 9 ? i - SEC_REL_TEXT + SEC_TEXT
+			              : type == 2 ? SYM_SECTIONS + e->ncross
+			                          : 0;
 			uint32_t align = i <= SEC_SYMTAB ? 4 : 1;
 			uint32_t entsize = type == 9 ? 8 : type == 2 ? SYM_SIZE : 0;
 			shdr(sh + i * SHDR_SIZE, sec_name[i], type, flags[i], e->off[i], e->len[i], link, info,
@@ -556,7 +711,7 @@ bool appstore_pkg_check(const struct appstore *s, const struct appstore_pkg *p) 
 	return r && r->seq == p->res_seq;
 }
 
-int appstore_pkg_sum(const struct appstore *s, struct appstore_pkg *p, uint32_t len) {
+int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t len) {
 	for (unsigned i = 1; i < member_count(p); i++) {
 		char name[112];
 		const uint8_t *bytes;
@@ -595,7 +750,7 @@ static void local_header(uint8_t *h, uint32_t crc, uint32_t size, uint32_t nlen)
 	wr16(h + 26, nlen);
 }
 
-uint32_t appstore_pkg_read(const struct appstore *s, const struct appstore_pkg *p, uint32_t off,
+uint32_t appstore_pkg_read(struct appstore *s, const struct appstore_pkg *p, uint32_t off,
         void *buf_, uint32_t len) {
 	uint8_t *buf = buf_;
 	if (off >= p->size)

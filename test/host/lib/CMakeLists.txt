@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: MIT
 #
-# lib/bus, lib/settings, lib/safefile, lib/path, lib/text, lib/obex, lib/midi and lib/srt on the host, built
-# with ASan,
-# UBSan and gcov coverage. scripts/coverage.py reports the line coverage of lib/ after ctest (check.sh
-# tier 3).
+# lib/bus, lib/settings, lib/safefile, lib/path, lib/text, lib/obex, lib/midi, lib/srt and
+# lib/appstore's relocation streams on the host, built with ASan, UBSan and gcov coverage.
+# scripts/coverage.py reports the line coverage of lib/ after ctest (check.sh tier 3).
 enable_language(C)
 find_package(Threads REQUIRED)
 
@@ -35,6 +34,12 @@ fw89_lib_test(test_bus fw89_bus)
 fw89_lib_test(test_midi fw89_midi)
 fw89_lib_test(test_smf fw89_midi)
 fw89_lib_test(test_srt fw89_srt)
+# lib/appstore's relocation streams: the codec alone, with elfload for the relocated words.
+fw89_lib_test(test_relocs)
+target_sources(test_relocs PRIVATE "${FW89_ROOT}/lib/appstore/src/relocs.c"
+	"${FW89_ROOT}/lib/elfload/src/elfload.c")
+target_include_directories(test_relocs PRIVATE "${FW89_ROOT}/lib/appstore/src"
+	"${FW89_ROOT}/lib/elfload/include")
 set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/safefile-work")
 fw89_lib_test(test_safefile fw89_safefile)
 set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/settings-work")
