@@ -3024,6 +3024,13 @@ seconds. GPRS transfers are not layer-1 state 0x10 in the stock either.
 What the PMIC does with code 5 (bit 7 clear) is not documented, and FW89 does what the stock
 does there.
 
+**Amended 2026-12-19 (an E71's charger bit dropping while the current flowed,
+[hw/charging.md](hw/charging.md) fact 77).** A "none" from the PMIC stops the current at once, as
+the stock's state 3 does: platform/power stops the pulses and drives PM_CHARGE_UC low, and powerd
+(and the SGOLD powerd) report "none" for any such event since they last looked, even if the
+charger is back by then, so the charge stops and starts again after the charger's 397 ms. Before,
+the pulses ran on and powerd missed a "none" followed by a "charger" within its loop.
+
 ## D99. The pulsed path's L: one reading at the end of each off period
 
 Superseded by [D107](#d107-charging-measurements-and-the-gauge-follow-the-stocks-amc-per-mode)
