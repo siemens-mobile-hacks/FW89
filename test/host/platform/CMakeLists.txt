@@ -203,7 +203,8 @@ foreach(board el71 s75)
 
 	set(name test_l1_afc_${board})
 	add_executable(${name} test_l1_afc.c "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
-		"${SIEGSM}/platform/gsm-l1/l1_afc_track.c" "${SIEGSM}/platform/gsm-l1/l1_timing.c"
+		"${SIEGSM}/platform/gsm-l1/l1_afc_track.c" "${SIEGSM}/platform/gsm-l1/l1_afc_learn.c"
+		"${SIEGSM}/platform/gsm-l1/l1_timing.c"
 		${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
