@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 """List blocks of a fullflash's EEPROM partitions, read only (doc/hw/gsm-l1-calibration.md).
 
-Reads through tools/eeprom.py (a port of platform/power/eelite.c: eelite_find for EELITE,
-eefull_read for EEFULL; both the SG and the NSG layout). Prints each block's version, size and its words as signed 16-bit values: what a
-phone's calibration holds, to check a layout against the stock's use of it. The values are each
-phone's and are never committed.
+Reads through tools/eeprom.py (the sieeeprom library's tool, as platform/power/eelite.c reads;
+both the SG and the NSG layout). Prints each block's version, size and its words as signed 16-bit
+values: what a phone's calibration holds, to check a layout against the stock's use of it. The
+values are each phone's and are never committed.
 
 usage: tools/re/eelite_dump.py FLASH OFFSET SIZE lite|full ID [ID...]
   OFFSET, SIZE: the partition in the file (boards/<board>.toml: EELITE 0x40000 0x40000 on the

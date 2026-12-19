@@ -25,6 +25,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import eeprom  # noqa: E402
 from stock_identity import Verdict, report  # noqa: E402
 
 BASE = 0xA0000000
@@ -144,8 +146,8 @@ def stock_header(d, address):
     return {'valid': valid, 'hook': f'{hook:08X}' if valid else None}
 
 
-# EELITE (platform/power/eelite.c, doc/hw/battery.md): SG partitions of 0x20000 with the header at
-# their start, NSG partitions of 0x40000 with it at the end of their last 64 KiB.
+# EELITE (platform/power/eelite.c over sieeeprom, tools/eeprom.py): SG partitions of 0x20000 with
+# the header at their start, NSG partitions of 0x40000 with it at the end of their last 64 KiB.
 def header_ok(h):
     return bytes(h[:8]) == b'EELITE\0\0' and u16(h, 10) == 0 and u32(h, 12) == 0xFFFFFFF0 and \
         all(b == 0xFF for b in h[16:])
@@ -161,52 +163,14 @@ def partitions(d):
     return out
 
 
-def strided(o, i):
-    return o + i + (((o & 15) + i) // 16) * 16
-
-
-def find_block(p, nsg, bid):
-    """(data offset, size, contiguous) of the valid block bid in partition p, else None."""
-    es = 32 if nsg else 16
-    found = None
-    for n in range(1, len(p) // es):
-        at = len(p) - es * n - (es if nsg else 0)
-        state = u32(p, at) & 0xAAAAAAAA
-        if state not in (0xAAAAAAAA, 0xAAAAAAA8, 0xAAAAAA80, 0xAAAAAA00):
-            if nsg:
-                continue
-            return None
-        if not nsg and state == 0xAAAAAAAA:
-            break
-        if state != 0xAAAAAA80 or (u16(p, at + 4) if nsg else u32(p, at + 4)) != bid:
-            continue
-        if not nsg:
-            found = (u32(p, at + 12), u32(p, at + 8) - 1, True)
-            break
-        stored = u16(p, at + 8)
-        if stored > 16:
-            found = (u32(p, at + 12), stored, True)
-        else:
-            reserved = 16 + stored + (stored & ~15)
-            off = at - reserved
-            if off & 15:
-                off += 32 - (off & 31)
-            if off < 0 or strided(off, max(stored, KEY_SIZE) - 1) >= len(p):
-                continue
-            found = (off, stored, strided(off, KEY_SIZE - 1) == off + KEY_SIZE - 1)
-    if found and (found[0] < 0 or found[0] + found[1] > len(p)):
-        return None
-    return found
-
-
 def boot_key(d, hash_):
     for start, size, nsg in partitions(d):
         p = d[start:start + size]
         for bid in KEY_BLOCKS:
-            b = find_block(p, nsg, bid)
-            if b is None or b[1] < KEY_SIZE:
+            b = eeprom.find(p, bid, False)
+            if b is None or b[2] is None or len(b[0]) < KEY_SIZE:
                 continue
-            off, _, contiguous = b
+            off, contiguous = b[2], True
             key = p[off:off + KEY_SIZE]
             if key == b'\xff' * KEY_SIZE:
                 continue

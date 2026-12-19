@@ -10,6 +10,11 @@ enable_language(C)
 set(FW89_PLATFORM_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all
 	-fno-omit-frame-pointer)
 
+# The stock EEPROM format (third_party/sieeeprom): eelite.c reads with it, eefull_write.c writes.
+set(SIEEEPROM "${FW89_ROOT}/third_party/sieeeprom")
+set(EELITE_SRCS "${FW89_ROOT}/platform/power/eelite.c" "${SIEEEPROM}/src/sieeeprom.c")
+include_directories("${SIEEEPROM}/include")
+
 foreach(board el71 s75)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
 	get_property(before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
@@ -153,7 +158,7 @@ foreach(board el71 s75)
 
 	set(name test_power_${board})
 	string(TOUPPER ${board} BOARD)
-	add_executable(${name} test_power.c "${FW89_ROOT}/platform/power/eelite.c"
+	add_executable(${name} test_power.c ${EELITE_SRCS}
 		"${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
@@ -166,7 +171,7 @@ foreach(board el71 s75)
 
 	set(name test_temperature_${board})
 	add_executable(${name} test_temperature.c "${FW89_ROOT}/platform/power/temperature.c"
-		"${FW89_ROOT}/platform/power/eelite.c" "${FW89_ROOT}/platform/dsp/sha256.c"
+		${EELITE_SRCS} "${FW89_ROOT}/platform/dsp/sha256.c"
 		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -182,7 +187,7 @@ foreach(board el71 s75)
 	# EL71's regions.
 	set(name test_rf_detect_${board})
 	add_executable(${name} test_rf_detect.c "${FW89_ROOT}/platform/gsm/rf_detect.c"
-		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
+		${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power"
@@ -198,7 +203,7 @@ foreach(board el71 s75)
 
 	set(name test_l1_afc_${board})
 	add_executable(${name} test_l1_afc.c "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
-		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
+		${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
@@ -214,7 +219,7 @@ foreach(board el71 s75)
 
 	set(name test_l1_modu_${board})
 	add_executable(${name} test_l1_modu.c
-		"${SIEGSM}/platform/gsm-l1/l1_modu_cal.c" "${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
+		"${SIEGSM}/platform/gsm-l1/l1_modu_cal.c" ${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
@@ -228,7 +233,7 @@ foreach(board el71 s75)
 	set(name test_l1_agc_${board})
 	add_executable(${name} test_l1_agc.c "${SIEGSM}/platform/gsm-l1/l1_agc_cal.c"
 		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c"
-		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
+		${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
@@ -387,7 +392,7 @@ set_tests_properties(dsp.fir_code_check PROPERTIES SKIP_RETURN_CODE 77)
 # The SGOLD board temperature (doc/hw/sgold-s66-charging.md), with the S66's and S65's fullflashes
 # when FW89_FULLFLASH_S66/S65 are set.
 add_executable(test_sgold_temperature test_sgold_temperature.c
-	"${FW89_ROOT}/platform/power/temperature.c" "${FW89_ROOT}/platform/power/eelite.c"
+	"${FW89_ROOT}/platform/power/temperature.c" ${EELITE_SRCS}
 	"${FW89_ROOT}/platform/dsp/sha256.c")
 set_target_properties(test_sgold_temperature PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_sgold_temperature PRIVATE "${FW89_ROOT}/platform/include"
@@ -397,10 +402,10 @@ target_compile_options(test_sgold_temperature PRIVATE -g -O1 -Wall -Wextra -Wped
 target_link_options(test_sgold_temperature PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_sgold_temperature COMMAND test_sgold_temperature)
 
-# A new EEFULL block copy the stock's way (platform/power/eefull_write.c, D130 amended
-# 2026-12-18): synthetic partitions, and the E71's own when FW89_FULLFLASH_E71 is set.
+# A new EEFULL block copy the stock's way (platform/power/eefull_write.c over sieeeprom, D130
+# amended 2026-12-18): synthetic partitions, and the E71's own when FW89_FULLFLASH_E71 is set.
 add_executable(test_eefull_write test_eefull_write.c "${FW89_ROOT}/platform/power/eefull_write.c"
-	"${FW89_ROOT}/platform/power/eelite.c")
+	${EELITE_SRCS} "${SIEEEPROM}/src/sieeeprom_check.c" "${SIEEEPROM}/src/sieeeprom_write.c")
 set_target_properties(test_eefull_write PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_eefull_write PRIVATE "${FW89_ROOT}/platform/power"
 	"${FW89_ROOT}/test/host/lib")

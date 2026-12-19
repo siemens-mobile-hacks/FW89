@@ -17,8 +17,8 @@
 #include "eelite.h"
 
 #define BLOCK    0x10000u
-#define VALID    0xAAAAAA80u
-#define OBSOLETE 0xAAAAAA00u
+#define VALID    0xFFFFFFC0u
+#define OBSOLETE 0xFFFFFF00u
 
 static uint8_t part[BLOCK * 4];
 
@@ -81,9 +81,8 @@ static uint8_t *nsg_entry(
 	uint8_t *e = part + BLOCK * 4 - 32 * n - 32;
 
 	put32(e, state);
-	put16(e + 4, id);
-	e[7] = version;
-	put16(e + 8, size);
+	put32(e + 4, id | (uint32_t)version << 24);
+	put32(e + 8, size);
 	return e;
 }
 
@@ -99,6 +98,13 @@ static void test_nsg(void) {
 	memcpy(part + 0x1000, "an older valid copy.", 20);
 	put32(nsg_entry(2, VALID, 67, 1, sizeof(big)) + 12, 0x2000);
 	memcpy(part + 0x2000, big, sizeof(big));
+	/* Two valid copies (a cut before the old one went obsolete): the stock's mount keeps the
+	 * first it finds and obsoletes the other (sieeeprom doc/format.md M). */
+	CHECK_INT(eelite_find(part, BLOCK * 4, 67, &b), 0);
+	CHECK_INT(b.size, 20);
+	CHECK_INT(b.version, 0);
+	CHECK(memcmp(b.data, "an older valid copy.", 20) == 0);
+	put32(part + BLOCK * 4 - 64, OBSOLETE);
 	CHECK_INT(eelite_find(part, BLOCK * 4, 67, &b), 0);
 	CHECK_INT(b.size, sizeof(big));
 	CHECK_INT(b.version, 1);
@@ -113,7 +119,7 @@ static void test_nsg(void) {
 	CHECK_INT(eelite_find(part, BLOCK * 4, 7, &b), 0);
 	CHECK_INT(b.size, 5);
 	CHECK_INT(b.version, 2);
-	CHECK(b.data == b.inline_data && memcmp(b.data, "hello", 5) == 0);
+	CHECK(b.data == part + off && memcmp(b.data, "hello", 5) == 0); /* in place: one run */
 	/* The partition found from a region that starts with it and runs on past it. */
 	CHECK_INT(eelite_find(part, sizeof(part), 7, &b), 0);
 }

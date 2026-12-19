@@ -28,3 +28,6 @@
 [submodule "third_party/codec-helix"]
 	path = third_party/codec-helix
 	url = https://github.com/siemens-mobile-hacks/codec-helix
+[submodule "third_party/sieeeprom"]
+	path = third_party/sieeeprom
+	url = ../sieeeprom

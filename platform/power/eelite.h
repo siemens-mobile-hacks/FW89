@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Finding a block in the stock EEPROM emulation's EELITE or EEFULL partition, read only
- * (doc/hw/battery.md, "EELITE"). Both layouts: the SG one (S75: 128 KiB, header at the start,
- * 16-byte index entries) and the NSG one (EL71: 256 KiB, header at the end, 32-byte entries,
- * blocks up to 16 bytes stored inline in strided chunks).
+ * Finding a block in the stock EEPROM emulation's EELITE or EEFULL region, read only, through the
+ * sieeeprom library (third_party/sieeeprom, its doc/format.md; D-next). Both layouts: the SG one
+ * (S75, S66: 128 KiB partitions, header at the start, 16-byte entries) and the NSG one (EL71, E71,
+ * S68: 256 KiB, header at the end, 32-byte entries, small blocks and tails inline under their
+ * entry). The copy found is the one the stock's mount keeps.
  */
 #pragma once
 
@@ -21,14 +22,15 @@ struct eelite_block {
 
 /*
  * Looks for block id in region (the board's EELITE region, size bytes). Returns 0, -ENOENT
- * (no partition or no such block) or -EINVAL (a damaged index).
+ * (no partition or no such block) or -EINVAL (a damaged index, or the block not found past
+ * one). block->data points into the region, or at block->inline_data.
  */
 int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *block);
 
 /*
  * Like eelite_find(), but returns the block's data where it lies in the partition, or NULL when
- * the block is missing, damaged or not stored contiguously (an NSG inline block that crosses a
- * 16-byte chunk). Uses no memory but the stack: the bootcore's service hook calls it (bootsvc.c).
+ * the block is missing, damaged or not stored in one run (EELITE blocks always are). Uses no
+ * memory but the stack and no libc: the bootcore's service hook calls it (bootsvc.c).
  */
 const uint8_t *eelite_flat(const uint8_t *region, uint32_t size, uint32_t id, uint32_t *len);
 

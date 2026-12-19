@@ -319,6 +319,8 @@ def nuttx_sources(gen):
         'siegsm/include': ROOT / 'third_party/siegsm/include',
         'siesexit/src': ROOT / 'third_party/siesexit/src',
         'siesexit/include': ROOT / 'third_party/siesexit/include',
+        'sieeeprom/src': ROOT / 'third_party/sieeeprom/src',
+        'sieeeprom/include': ROOT / 'third_party/sieeeprom/include',
         'os/nuttx': ROOT / 'os/nuttx', 'gen': gen,
         'bsp/lib/gen': ROOT / 'third_party/bsp/lib/gen',
     }

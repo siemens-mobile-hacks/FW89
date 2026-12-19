@@ -5291,3 +5291,53 @@ are 409 KiB of its 2032 KiB, a possible later saving.
 - **Demos.** uidemo and hello are debug-only test fixtures that most emulator suites drive.
   Release images have neither.
 - **cellmon** is the telephony diagnostic and stays with telephony.
+
+## D-next. The stock EEPROM through the sieeeprom library
+
+*Task fw89-sieeeprom, 2026-12-19 (owner: "Let's create a dedicate sieeeprom MIT library for
+reading/writing EEPROM and EEFULL so that we don't have to solve these issues within FW89").*
+FW89's EELITE and EEFULL reading and its one EEFULL write go through **sieeeprom**
+(`third_party/sieeeprom`, MIT, its own repository next to FW89's like sieffs and siesexit). The
+library reads and writes both layouts (NSG: EL71, E71, S68; SG: S75, S65/S66) the stock's way.
+It also implements the stock's mount check, its repairs after a power cut, and its clean-up
+(reclaim). Its `doc/format.md` documents each rule with a source; doc/hw/eefull-write.md facts
+11–13 are the new hardware facts.
+
+- `platform/power/eelite.h` keeps its API (`eelite_find`, `eelite_flat`, `eefull_read`).
+  `eelite.c` is now a wrapper with no libc, no .data and no .bss. It and the library's reader
+  (`sieeeprom.c`) stay in the image's first erase block for the bootcore's service hook.
+- `platform/power/eefull_write.c` is now FW89's write policy over the library. The plan/apply
+  code it had moved into sieeeprom.
+- `tools/eeprom.py` calls the library's host tool, as do `tools/re/stock_bootsvc.py` and
+  `stock_battery.py`. FW89 no longer has a second copy of the format.
+
+**What changes, all toward the stock:**
+- Blocks with data units and an inline tail now read correctly. On the E71 these are 3309,
+  16385 and 2334 bytes; the old reader read them as one run, the bug eefull-write.md listed.
+- With two valid copies, the reader takes the copy the stock's mount keeps (the first found).
+  The old reader took the later one.
+- State words are read as the stock rounds them. 0xFF80 is now obsolete; the old reader's
+  0xAAAAAAAA mask read it as valid.
+- A new copy goes to the fullest partition with room, as the stock does (sieffs B1). The old
+  writer preferred the old copy's partition.
+- The write refuses, and writes nothing, when the stock's mount would change something first,
+  or when a byte the record needs isn't erased.
+- An EELITE version of 0x80 or more reports the stock's size (5 bytes less). No dump has one.
+
+**What stays:**
+- D124: EEPROM reads at run time.
+- The only write is EEFULL 5436 +0x12 (D130 amended).
+- The HAL's EEPROM window opens on the new record and the old copy's state word only.
+- The /data lock is held around the write.
+
+**Proposed for the owner (not in effect):** let FW89 run the stock's clean-up. When neither
+EEFULL partition has room, the stock copies the fuller partition's valid blocks over and erases
+it (eefull-write.md fact 11). sieeeprom does the same byte for byte. Allowing it would widen
+D130's exception from programs to an erase of a 256 KiB EEFULL block, and would also cover the
+repairs after a cut. Until the owner decides, FW89 never calls `sieeeprom_reclaim` or
+`sieeeprom_repair`: a save that needs room fails with `-ENOSPC` until the stock reclaims at its
+next boot.
+
+**IMEI cipher.** The cipher (EELITE 76 / EEFULL 5009) stays in FW89 (`tools/imei_cipher.py`,
+`platform/imei`). The tables and keys are Siemens data that FW89 bundles at build time. Its
+decryption isn't part of the EEPROM format, and moving it would not fix anything.

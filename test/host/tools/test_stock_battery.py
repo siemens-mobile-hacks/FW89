@@ -34,7 +34,7 @@ PMIC = [0xE5D52000, 0xE1A01006, 0xE3A00031, BL]
 def eelite(data, at, block=67, payload=20, version=0):
     data[at:at + 16] = b'EELITE\0\0' + bytes(4) + struct.pack('<I', 0xFFFFFFF0)
     end = at + 0x20000
-    struct.pack_into('<4I', data, end - 16, 0xFFFFFF80, block, payload + 1, 0x100)
+    struct.pack_into('<4I', data, end - 16, 0xFFFFFFC0, block, payload + 1, 0x100)
     data[at + 0x100:at + 0x100 + payload] = bytes(range(payload))
     data[at + 0x100 + payload] = version
 
