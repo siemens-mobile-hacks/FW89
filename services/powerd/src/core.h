@@ -421,6 +421,9 @@ void charger_settle_init(struct charger_settle *s, uint8_t now_state);
 uint8_t charger_settle(struct charger_settle *s, uint8_t raw, uint32_t now_ms);
 /* Until the pending state settles; UINT32_MAX with nothing pending. */
 uint32_t charger_settle_wait_ms(const struct charger_settle *s, uint32_t now_ms);
+/* charger_settle() after the PMIC events since the last call: removed when one of them said
+   "none", which is reported though the charger may be back by now (charging.md fact 77). */
+uint8_t charger_settle_events(struct charger_settle *s, bool removed, uint8_t raw, uint32_t now_ms);
 
 void charge_init(struct charge *c);
 const char *charge_peak_name(uint8_t peak);

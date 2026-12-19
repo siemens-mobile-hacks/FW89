@@ -807,6 +807,15 @@ static void test_charger_settle(void) {
 	CHECK_INT(charger_settle(&s, POWER_CHARGER_CHARGER, 4000 + CHARGER_SETTLE_MS),
 	        POWER_CHARGER_CHARGER);
 	CHECK_INT(charger_settle_wait_ms(&s, 4000 + CHARGER_SETTLE_MS), UINT32_MAX);
+	/* A "none" event and the charger back before powerd looks (the E71 log of 2026-12-19, charging.md
+	   fact 77): reported as none, and the charger only after its 397 ms. */
+	charger_settle_init(&s, POWER_CHARGER_CHARGER);
+	CHECK_INT(charger_settle_events(&s, false, POWER_CHARGER_CHARGER, 100), POWER_CHARGER_CHARGER);
+	CHECK_INT(charger_settle_events(&s, true, POWER_CHARGER_CHARGER, 200), POWER_CHARGER_NONE);
+	CHECK_INT(charger_settle_events(&s, false, POWER_CHARGER_CHARGER, 200 + CHARGER_SETTLE_MS - 1),
+	        POWER_CHARGER_NONE);
+	CHECK_INT(charger_settle_events(&s, false, POWER_CHARGER_CHARGER, 200 + CHARGER_SETTLE_MS),
+	        POWER_CHARGER_CHARGER);
 	/* A bounce on the way in starts the time again. */
 	charger_settle_init(&s, POWER_CHARGER_NONE);
 	charger_settle(&s, POWER_CHARGER_CHARGER, 0);

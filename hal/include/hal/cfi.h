@@ -161,8 +161,8 @@ HAL_CFI_FN void hal_cfi_sgold_layout_a(bool found);
 HAL_CFI_FN void hal_cfi_sgold_volumes(const uint32_t (*runs)[2], unsigned n);
 /* Opens [start, start + size) of the apps area to programs and erases until it is closed (size
  * 0): the installer's one block at a time (D111). Refused (HAL_CFI_ERR_REFUSED) in a RAM boot,
- * and for a range in the fw region, the stock region, the crash log or the data region (on the
- * SGOLD: any stock's bootcore or EEPROM, or a stock volume). */
+ * and for a range in the fw region, the data region or EXIT (on the SGOLD: any stock's bootcore
+ * or EEPROM, or a stock volume). */
 HAL_CFI_FN int hal_cfi_apps_open(uint32_t start, uint32_t size);
 /* Whether [addr, addr + len) may be programmed, erased or (un)locked. */
 HAL_CFI_FN bool hal_cfi_writable(uint32_t addr, uint32_t len);

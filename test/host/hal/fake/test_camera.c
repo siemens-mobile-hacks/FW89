@@ -1,29 +1,36 @@
 /* SPDX-License-Identifier: MIT */
+/* hal/src/camera/camera_port.c, third_party/siecamera and platform/camera on fake registers. */
 #include <assert.h>
 #include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <board.h>
 #include <hal/os.h>
 #include <hal/camera.h>
 #include <platform/camera.h>
 #include <platform/cpu.h>
+#include <pmb887x.h>
+#include <siecamera.h>
+#include "camera_bus.h"
+#include "fw89_camera.h"
 
 static enum cpu_level level;
 void cpu_request(enum cpu_client client, enum cpu_level min) {
 	assert(client == CPU_CLIENT_CAMERA);
 	level = min;
 }
-#include <pmb887x.h>
-#include "sensor.h"
 
 static struct fw89_board board;
 static uint32_t regs[64], gpio[128], con3, osc;
 static uint64_t now;
-static uint8_t dma[HAL_CAMERA_BYTES], bgr[CAMERA_BGR_BYTES];
-static int transfers, fail_at = -1, version, clean, invalidated;
-static bool busy, missing;
-static uint8_t writes[64][3];
-static unsigned delays[32], delay_count;
+static int transfers, version, live;
+static bool busy, missing, frame_ready = true;
+static char logs[4096];
+/* The scene the fake CIF writes: luma of the first row pair, of the rest, and the two chroma
+   planes in the order the CIF writes them. */
+static uint8_t luma_top = 200, luma = 81, first = 90, second = 240;
 
 const struct fw89_board *fw89_board(void) {
 	return &board;
@@ -46,115 +53,206 @@ hal_irqstate_t hal_irq_save(void) {
 void hal_irq_restore(hal_irqstate_t s) {
 	assert(!s);
 }
-void hal_log(enum hal_log_level l, const char *fmt, ...) {
+void hal_vlog(enum hal_log_level l, const char *fmt, va_list ap) {
 	(void)l;
-	(void)fmt;
+	size_t n = strlen(logs);
+	vsnprintf(logs + n, sizeof(logs) - n, fmt, ap);
+	n = strlen(logs);
+	if (n + 1 < sizeof(logs))
+		strcat(logs, "\n");
+}
+void hal_log(enum hal_log_level l, const char *fmt, ...) {
+	va_list ap;
+	va_start(ap, fmt);
+	hal_vlog(l, fmt, ap);
+	va_end(ap);
+}
+void hal_mutex_init(hal_mutex_t *m) {
+	(void)m;
+}
+void hal_mutex_lock(hal_mutex_t *m) {
+	(void)m;
+}
+void hal_mutex_unlock(hal_mutex_t *m) {
+	(void)m;
 }
 void *hal_dma_alloc(size_t size) {
-	assert(size == sizeof(dma));
-	return dma;
+	live++;
+	return aligned_alloc(32, (size + 31) & ~(size_t)31);
+}
+void hal_dma_free(void *p) {
+	live--;
+	free(p);
 }
 bool hal_dma_reachable(const void *p, size_t n) {
-	return p == dma && n == sizeof(dma);
+	(void)p;
+	(void)n;
+	return true;
 }
 void hal_dcache_clean(const void *p, size_t n) {
-	assert(hal_dma_reachable(p, n));
-	clean++;
+	(void)p;
+	assert(n == regs[0x38 / 4] || !regs[0x38 / 4] || n);
 }
+/* The frame's invalidate: what the CIF wrote, in its format 2 (doc/format.md in siecamera). */
 void hal_dcache_invalidate(void *p, size_t n) {
-	assert(hal_dma_reachable(p, n));
-	invalidated++;
+	unsigned w = regs[0x48 / 4];
+	assert(w && n == (size_t)w * (n / w));
+	uint8_t *out = p;
+	for (size_t pair = 0; pair < n / (3 * w); pair++) {
+		uint8_t y = pair ? luma : luma_top;
+		memset(out, y, w);
+		for (unsigned x = 0; x < w / 32; x++) {
+			uint8_t *b = out + w + 64 * x;
+			memset(b, y, 16);
+			memset(b + 16, first, 16);
+			memset(b + 32, y, 16);
+			memset(b + 48, second, 16);
+		}
+		out += 3 * w;
+	}
 }
 uint64_t hal_time_us(void) {
 	return now;
 }
 void hal_msleep(uint32_t ms) {
-	if (ms > 1)
-		delays[delay_count++] = ms;
 	now += ms * 1000;
-	if (busy)
-		regs[0x28 / 4] = BIT(16);
+	regs[0x28 / 4] = busy ? BIT(16) : 0;
+	regs[0xa8 / 4] = frame_ready && (regs[0x20 / 4] & 6) == 2 ? 2 : regs[0xa8 / 4];
 }
 int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t n) {
 	assert(n == (addr == 0x30 ? 1 : 2));
-	assert(transfers < 64);
-	int index = transfers++;
-	if (index == fail_at || missing)
+	transfers++;
+	if (missing)
 		return -EIO;
-	if (!read) {
-		writes[index][0] = reg;
-		memcpy(writes[index] + 1, data, n);
-	} else if (addr == 0x30) {
-		assert(reg == 10 || reg == 11);
-		data[0] = reg == 10 ? 0x96 : version;
-	} else {
-		assert(addr == 0x5d && reg == 0xff && writes[index - 1][0] == 0xf0);
-		data[0] = 0x14;
-		data[1] = 0x3a;
-	}
+	if (read && addr == 0x30)
+		data[0] = reg == 10 ? 0x96 : reg == 11 ? version : reg;
+	else if (read)
+		data[0] = data[1] = reg;
 	return 0;
 }
 
+static uint8_t file[2 * 1024 * 1024];
+static size_t file_size;
+static int collect(void *ctx, const void *data, size_t n) {
+	(void)ctx;
+	assert(file_size + n <= sizeof(file));
+	memcpy(file + file_size, data, n);
+	file_size += n;
+	return 0;
+}
+static int full(void *ctx, const void *data, size_t n) {
+	(void)ctx;
+	(void)data;
+	(void)n;
+	return -ENOSPC;
+}
+
+/* The SOF0's height and width. */
+static void jpeg_size(unsigned *w, unsigned *h) {
+	assert(file[0] == 0xff && file[1] == 0xd8);
+	assert(file[file_size - 2] == 0xff && file[file_size - 1] == 0xd9);
+	for (size_t i = 2; i + 8 < file_size; i++)
+		if (file[i] == 0xff && file[i + 1] == 0xc0) {
+			*h = file[i + 5] << 8 | file[i + 6];
+			*w = file[i + 7] << 8 | file[i + 8];
+			return;
+		}
+	assert(!"no SOF0");
+}
+
+static uint8_t bgr[CAMERA_BGR_BYTES];
+
 int main(void) {
-	const struct camera_script list[] = {{8, NULL, 0}, {9, NULL, 0}, {10, NULL, 0}, {0}}, *found;
-	version = 0x57;
-	assert(!camera_probe(list, &found) && found->id == 8 && transfers == 2);
-	version = 0;
-	assert(!camera_probe(list, &found) && found->id == 10 && transfers == 8);
-	transfers = 0;
-	uint8_t table[1 + 4 * 4 + 8 * 5] = {
-	        4, 1, 0, 0x34, 0x12, 2, 0, 4, 3, 0xff, 0xff, 2, 0, 3, 1, 6, 5};
-	for (size_t i = 17; i < sizeof(table); i += 5)
-		table[i] = 1;
-	struct camera_script script = {10, table, sizeof(table)};
-	assert(!camera_program(&script) && transfers == 21);
-	assert(!memcmp(
-	        writes, (uint8_t[]){0xf0, 0, 0, 1, 0x12, 0x34, 2, 3, 4, 0xf0, 0, 1, 3, 5, 6}, 15));
-	assert(delays[0] == 10);
-	fail_at = transfers;
-	assert(camera_program(&script) == -EIO && transfers == fail_at + 1);
-	script.size = 2;
-	assert(camera_program(&script) == -EINVAL);
-	transfers = delay_count = 0;
-	fail_at = -1;
 	board.phone = FW89_PHONE_S75;
 	assert(camera_open() == -ENODEV && !con3);
 	board.phone = FW89_PHONE_E71;
-	assert(camera_open() == -ENODEV && !transfers);
-	CIF_ID = 0xf052c012;
+	assert(camera_open() == -ENODEV && !transfers && strstr(logs, "unexpected CIF ID"));
+	CIF_ID = SIECAMERA_CIF_ID;
 	missing = true;
 	assert(camera_open() == -ENODEV && !gpio[113] && !(con3 & CGU_CON3_CLKOUT2_EN));
 	missing = false;
-	version = 0x52;
-	delay_count = 0;
-	assert(!camera_open() && camera_open() == -EBUSY && level == CPU_LEVEL_52M);
-	assert(delays[0] == 148 && delays[1] == 97 && delays[2] == 10);
+
+	/* E71: the OV9655 (id 8) sends Cr first. */
+	version = 0x57;
+	assert(!camera_open() && level == CPU_LEVEL_52M && strstr(logs, "camera: sensor 8 OV9655"));
 	assert(gpio[113] == 0x700 && (con3 & CGU_CON3_CLKOUT2_EN));
-	memset(dma, 128, sizeof(dma));
-	dma[0] = 235;
-	dma[CAMERA_WIDTH * (CAMERA_HEIGHT - 1)] = 16;
-	regs[0xa8 / 4] = 2;
-	assert(!camera_frame(bgr) && clean == 1 && invalidated == 2);
-	assert(bgr[0] == 0 && bgr[CAMERA_BGR_BYTES - 3 * CAMERA_WIDTH] == 255);
-	assert(regs[0x38 / 4] == sizeof(dma) && regs[0x30 / 4] - regs[0x2c / 4] == 76800);
-	assert(regs[0x34 / 4] - regs[0x30 / 4] == 19200);
-	assert(regs[0x70 / 4] == 1 << 20 && regs[0x74 / 4] == 1 << 20);
-	assert(regs[0x20 / 4] == 0x550 && regs[0x84 / 4] == 32);
+	assert(!camera_frame(bgr) &&
+	        strstr(logs, "CIF crop 0,32 1280x960 -> 320x240 reduced format 2"));
+	assert(regs[0x38 / 4] == 115200 && regs[0x30 / 4] - regs[0x2c / 4] == 76800);
+	assert(regs[0x34 / 4] - regs[0x30 / 4] == 19200 && regs[0x48 / 4] == 320);
+	assert(regs[0x70 / 4] == 1 << 20 && regs[0x74 / 4] == 1 << 20 && regs[0x84 / 4] == 32);
+	assert((regs[0x20 / 4] & 0xff8) == 0x550);
+	/* Cb 240, Cr 90: blue. The top row (BMP order: last) has the brighter first pair. */
+	assert(bgr[0] == 255 && bgr[2] < 40 && bgr[CAMERA_BGR_BYTES - 3] == 255);
+	assert(bgr[CAMERA_BGR_BYTES - 2] > bgr[1] + 60);
+	assert(!camera_close() && level == CPU_LEVEL_6M5 && !gpio[113]);
+	assert(live == 1);
+
+	/* EL71: the OV9650 (id 9), Cb first: red. */
+	board.phone = FW89_PHONE_EL71;
+	hal_camera()->script = NULL;
+	hal_camera()->sensor = NULL;
+	hal_camera()->candidates = CAMERA_EL71;
+	version = 0x52;
+	logs[0] = 0;
+	assert(!camera_open() && strstr(logs, "camera: sensor 9 OV9650"));
+	assert(strstr(logs, "OV9650 tables 0 12 1 9 19 applied, 4 writes"));
+	assert(!camera_open());
+	assert(!camera_frame(bgr) && bgr[0] < 40 && bgr[2] > 230);
 	assert(camera_frame(NULL) == -EINVAL);
-	/* A red patch in the bottom left of the displayed image. */
-	dma[CAMERA_WIDTH * (CAMERA_HEIGHT - 1)] = 81;
-	dma[CAMERA_WIDTH * (CAMERA_HEIGHT * 5 / 4) - CAMERA_WIDTH / 2] = 90;
-	dma[sizeof(dma) - CAMERA_WIDTH / 2] = 240;
-	assert(!camera_frame(bgr) && !bgr[0] && !bgr[1] && bgr[2] >= 254);
+
+	/* Stills: every size's JPEG, a BMP, a write error. */
+	static const unsigned sizes[][2] = {
+	        {1280, 1024}, {640, 480}, {320, 240}, {160, 120}, {240, 320}};
+	for (unsigned i = 0; i < CAMERA_SIZES; i++) {
+		unsigned w = 0, h = 0;
+		file_size = 0;
+		assert(!camera_still(i, CAMERA_JPEG, 80, collect, NULL));
+		jpeg_size(&w, &h);
+		assert(w == sizes[i][0] && h == sizes[i][1] && live == 1);
+	}
+	assert(strstr(logs, "camera: still 1280x1024 JPEG q80"));
+	assert(strstr(logs, "CIF crop 0,0 1280x1024 -> 1280x1024 format 2"));
+	file_size = 0;
+	assert(!camera_still(3, CAMERA_BMP, 80, collect, NULL));
+	assert(file_size == 54 + 160 * 120 * 3 && file[0] == 'B' && file[18] == 160 && file[22] == 120);
+	assert(file[54] < 40 && file[56] > 230);
+	assert(camera_still(2, CAMERA_JPEG, 80, full, NULL) == -ENOSPC && live == 1);
+	assert(camera_still(5, CAMERA_JPEG, 80, collect, NULL) == -EINVAL);
+	assert(camera_still(2, CAMERA_JPEG, 0, collect, NULL) == -EINVAL);
+
+	/* A dump while open, then one with a session of its own. */
+	file_size = 0;
+	assert(!camera_dump(2, collect, NULL));
+	assert(!memcmp(file, SIECAMERA_DUMP_MAGIC, 8) && file[8] == 0x40 && file[9] == 1);
+	assert(file[13] == 9 && file_size > 115200 && live == 1);
+
+	/* The CIF's error, a frame that never comes, an abort. */
+	frame_ready = false;
 	regs[0xa8 / 4] = 6;
 	assert(camera_frame(bgr) == -EIO);
 	regs[0xa8 / 4] = 0;
-	assert(camera_frame(bgr) == -ETIMEDOUT);
-	assert(!camera_close() && level == CPU_LEVEL_6M5 && !gpio[113] && !gpio[78] &&
-	        !(con3 & CGU_CON3_CLKOUT2_EN));
-	assert(!camera_open());
+	uint64_t start = now;
+	assert(camera_frame(bgr) == -ETIMEDOUT && now - start >= 1000000);
+	camera_abort();
+	start = now;
+	assert(camera_frame(bgr) == -ECANCELED && now - start < 10000);
+	assert(!camera_close() && level == CPU_LEVEL_52M);
+	assert(!camera_close() && level == CPU_LEVEL_6M5);
+	assert(camera_close() == -EINVAL);
+
+	frame_ready = true;
+	file_size = 0;
+	assert(!camera_dump(1, collect, NULL) && file_size > 1843200 && live == 1 && !gpio[113]);
+	assert(level == CPU_LEVEL_6M5);
+
+	/* A CIF that never stops keeps the buffer it was writing and the camera. */
+	assert(!camera_open() && !camera_frame(bgr));
 	busy = true;
+	regs[0x28 / 4] = BIT(16);
 	assert(camera_frame(bgr) == -ETIMEDOUT);
 	assert(camera_close() == -ETIMEDOUT && level == CPU_LEVEL_52M && !gpio[113]);
-	assert(camera_open() == -EBUSY);
+	assert(camera_open() == -EBUSY && live == 1);
+	puts("camera tests passed");
+	return 0;
 }

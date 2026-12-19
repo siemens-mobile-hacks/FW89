@@ -35,6 +35,8 @@ int audio_watch_cmd(int argc, char *argv[]);
 struct bus *debug_audio_client(void);
 int dsp_bench_cmd(int argc, char *argv[]);
 int ff_bench_cmd(int argc, char *argv[]);
+/* camera-dump and camera-bench (camera_cmd.c, debug builds with the direct camera). */
+int camera_cmd(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
 int dsp_hang_cmd(int argc, char *argv[]);

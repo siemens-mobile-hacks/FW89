@@ -221,9 +221,12 @@ static void events_in(uint32_t events) {
 bool sgold_charge_poll(uint32_t now, int mv) {
 	bool publish = false;
 	struct power_charger_event ev;
-	while (power_charger_wait(&ev, 0))
+	bool removed = false;
+	while (power_charger_wait(&ev, 0)) {
+		removed |= (ev.events & POWER_CHARGER_EVT_REMOVED) != 0;
 		events_in(ev.events);
-	enum power_charger c = (enum power_charger)charger_settle(&S.settle, power_charger(), now);
+	}
+	enum power_charger c = (enum power_charger)charger_settle_events(&S.settle, removed, power_charger(), now);
 	if (c != S.charger) {
 		S.charger = c;
 		publish = true;

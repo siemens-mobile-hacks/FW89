@@ -67,6 +67,9 @@ int telephony_report_every(unsigned seconds);
  * watch does, saved into EEFULL 5436 and taken at the next radio start (D130, amended
  * 2026-12-18). 0, -ERANGE at the range's end, -ENODEV without the sub-range. */
 int telephony_subrange_step(int dir);
+/* An offset added to the AFC's correction for the cell searches from now on, 0 to end it: a
+   hardware test of the receiver's frequency (gsm_l1_afc_trial). 0, or -ENOTCONN without layer 1. */
+int telephony_afc_trial(long offset);
 /* fw89 sim atr: the SIM started now unless it is up (platform/sim's three attempts); a card that
  * answers is handed to the stack if it has none. 0 or the start's negative errno. The telephony
  * service also does this by itself every 60 s while the stack has no card. */

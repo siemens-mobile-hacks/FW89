@@ -492,6 +492,12 @@ uint8_t charger_settle(struct charger_settle *s, uint8_t raw, uint32_t now_ms) {
 	return s->stable;
 }
 
+uint8_t charger_settle_events(struct charger_settle *s, bool removed, uint8_t raw, uint32_t now_ms) {
+	if (removed)
+		(void)charger_settle(s, POWER_CHARGER_NONE, now_ms);
+	return charger_settle(s, raw, now_ms);
+}
+
 uint32_t charger_settle_wait_ms(const struct charger_settle *s, uint32_t now_ms) {
 	if (s->pending == s->stable)
 		return UINT32_MAX;

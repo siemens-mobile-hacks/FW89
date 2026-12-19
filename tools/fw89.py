@@ -6,9 +6,8 @@
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR | --blank-data] [--out FILE]
                       [--also BOARD=FULLFLASH ...] [--install-out FILE] [--apps-out PATTERN]
-                      [--no-stock-midi-bank]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
-                      [--sdcard DIR|IMG] [--data-dir DIR | --blank-data] [--no-stock-midi-bank]
+                      [--sdcard DIR|IMG] [--data-dir DIR | --blank-data]
                       [-- QEMU args]
   tools/fw89.py mkdata --board B [--debug] (--out IMG [--dir DIR] | --empty)
   tools/fw89.py clean [--board B] [--debug]
@@ -324,6 +323,8 @@ def nuttx_sources(gen):
         'siesexit/include': ROOT / 'third_party/siesexit/include',
         'sieeeprom/src': ROOT / 'third_party/sieeeprom/src',
         'sieeeprom/include': ROOT / 'third_party/sieeeprom/include',
+        'siecamera/src': ROOT / 'third_party/siecamera/src',
+        'siecamera/include': ROOT / 'third_party/siecamera/include',
         'os/nuttx': ROOT / 'os/nuttx', 'gen': gen,
         'bsp/lib/gen': ROOT / 'third_party/bsp/lib/gen',
     }
@@ -1042,7 +1043,7 @@ def default_packages(board, debug):
 
 
 def make_flash(board, debug, config, base, data_dir=None, flash=None,
-               midi_bank=False, also=(), install_out=None, apps_out=None, packages=(),
+               also=(), install_out=None, apps_out=None, packages=(),
                package_shift=0, blank_data=False):
     out = out_dir(board, debug)
     img = image_path(board, debug, config)
@@ -1064,7 +1065,7 @@ def make_flash(board, debug, config, base, data_dir=None, flash=None,
     if install_out:
         extra += ['--install-out', Path(install_out).resolve()]
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', img, '--out', flash] + data + (['--stock-midi-bank'] if midi_bank else []) + extra)
+         '--image', img, '--out', flash] + data + extra)
     log(f'{flash.relative_to(ROOT) if flash.is_relative_to(ROOT) else flash}')
     if apps_out or packages:
         fmap = json.loads((out / 'gen/flashmap.json').read_text())
@@ -1133,9 +1134,7 @@ def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
     files = apps_image.apps_area_image(
         spans, out, [Path(p).resolve() for p in packages], flash=flash, flash_base=base,
         core=core, partition=apps_image.PARTITION.get(flashmap['board']),
-        block=flashmap['flash']['block'], shift=shift,
-        unread=[(r['start'], r['size']) for r in flashmap['flash']['region']
-                if r['kind'] in ('stock', 'crashlog')])
+        block=flashmap['flash']['block'], shift=shift)
     for start, data, path in files:
         log(f'{path}: {len(data)} bytes to write at {start:#010x} (flash offset {start - base:#x}, '
             f'to {start + len(data) - 1:#010x})')
@@ -1167,7 +1166,7 @@ def cmd_flash(a):
                     *([] if a.no_default_packages or a.config != 'fw89'
                       else default_packages(board, a.debug))]
         make_flash(board, a.debug, a.config, base_for(board, a.base),
-                   a.data_dir, a.out, a.stock_midi_bank,
+                   a.data_dir, a.out,
                    a.also or (), a.install_out, a.apps_out, packages, a.package_shift,
                    a.blank_data)
 
@@ -1190,7 +1189,7 @@ def cmd_run(a):
         else:
             build_image(board, a.debug, False, a.jobs)
     flash = make_flash(board, a.debug, a.config, base, a.data_dir,
-                       midi_bank=a.stock_midi_bank, blank_data=a.blank_data,
+                       blank_data=a.blank_data,
                        packages=[] if a.config != 'fw89' else default_packages(board, a.debug))
     name = a.name or f'{ROOT.name}-run-{board}'
     emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -1283,13 +1282,11 @@ def main():
     sp.add_argument('--blank-data', action='store_true',
                     help='leave the data region erased: the phone formats /data on first boot '
                     '(default: an empty volume, build/data-empty)')
-    sp.add_argument('--stock-midi-bank', action=argparse.BooleanOptionalAction, default=True,
-                    help='copy the stock MIDI bank from the fullflash into the stock region (D75; default on)')
     sp.add_argument('--no-samples', action='store_true', help=argparse.SUPPRESS)
     sp.add_argument('--also', action='append', metavar='BOARD=FULLFLASH',
-                    help="another phone of the image: its backup's audio script joins the stock region")
+                    help="another phone of the image and its backup, checked so that the install file serves both")
     sp.add_argument('--install-out', metavar='FILE',
-                    help='also write the install file (fw to the end of crashlog), one for every phone given')
+                    help='also write the install file (fw and the erased apps area, one run), one for every phone given')
     sp.add_argument('--apps-out', metavar='PATTERN',
                     help='also write the apps-area files (D111), one per contiguous apps run and nothing '
                     'else: {n} is the file\'s number from 1, {from} its flash offset in 64 KiB (hex)')
@@ -1316,8 +1313,6 @@ def main():
     sp.add_argument('--blank-data', action='store_true',
                     help='leave the data region erased: the phone formats /data on first boot '
                     '(default: an empty volume, build/data-empty)')
-    sp.add_argument('--stock-midi-bank', action=argparse.BooleanOptionalAction, default=True,
-                    help='copy the stock MIDI bank from the fullflash into the stock region (D75; default on)')
     sp.add_argument('--no-samples', action='store_true', help=argparse.SUPPRESS)
     sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')
     sp.set_defaults(func=cmd_run)

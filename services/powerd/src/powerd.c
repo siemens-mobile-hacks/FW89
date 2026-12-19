@@ -638,8 +638,11 @@ static void set_mode(uint8_t mode) {
 	publish(POWERD_EVT_MODE, &m, sizeof(m));
 }
 
-static void charger_changed(uint32_t now) {
-	enum power_charger c = (enum power_charger)charger_settle(&P.settle, charger_now(), now);
+/* removed: a PMIC event since the last call said "none", though the charger may be back by now
+   (charging.md fact 77): the stock reports it at once, so the charge stops and starts again. */
+static void charger_changed(uint32_t now, bool removed) {
+	enum power_charger c = (enum power_charger)charger_settle_events(&P.settle,
+	        removed && !P.fake_charger, charger_now(), now);
 	if (c == P.charger)
 		return;
 	P.charger = c;
@@ -700,7 +703,7 @@ static int fake(int id, int32_t value, uint32_t now) {
 			return -ERANGE;
 		P.fake_charger = value;
 		power_charger_fake(value);
-		charger_changed(now);
+		charger_changed(now, false);
 		sample(now);
 		return 0;
 	}
@@ -881,12 +884,14 @@ static void *thread(void *arg) {
 			message(&m, len, now);
 
 		struct power_charger_event ev;
-		charger_changed(now);
+		bool removed = false;
 		while (power_charger_wait(&ev, 0)) {
 			publish(POWERD_EVT_CHARGER, &ev, sizeof(ev));
+			removed |= (ev.events & POWER_CHARGER_EVT_REMOVED) != 0;
 			if (!P.fake_charger)
 				charge_events_in(ev.events);
 		}
+		charger_changed(now, removed);
 		if ((int32_t)(now - P.next_sample) >= 0)
 			sample(now);
 		charge_check(now);

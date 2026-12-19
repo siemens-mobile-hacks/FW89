@@ -127,8 +127,8 @@ FW89/
     roles, panel, PMIC revision, ADC channels, card, DSP, flash map, detection facts), the GPIO
     names of every board, a NuttX defconfig fragment and `flashmap.json` per board;
   - refuses an image whose boards differ in what is fixed at compile time: CPU, RAM size, panel
-    size (the UI's density), backlight, PMIC and its address, flash base and size, the fw, stock,
-    crashlog and apps regions, and a GPIO name's pin;
+    size (the UI's density), backlight, PMIC and its address, flash base and size, the fw and
+    apps regions, and a GPIO name's pin;
   - is tested against the bsp's own generated `board_*.h`.
 - **The board at run time:** `fw89_board()` returns the descriptor the start picked
   (`hal/src/board/board_detect.c`, section 5); code that differs per phone asks it
@@ -153,7 +153,7 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 | 0x08–0x37 | 0xFF |
 | 0x38 | 0xA0080000 (the bootcore jumps through this; it leads to the trampoline at 0x00) |
 | 0x3C | `"CJKT"` (the bootcore's only check) |
-| 0x40 | FW89 header: magic, header version, firmware version and git id, board id (the image's id for a shared image), expected hardware ID (0 for a shared image), image size, SHA-256 of the image, the flash map (region id, start, size, flags, map version), DSP slot address. Byte layout: [../tools/fw89img/README.md](../tools/fw89img/README.md#image-layout-0x000xff) |
+| 0x40 | FW89 header: magic, header version, firmware version and git id, board id (the image's id for a shared image), expected hardware ID (0 for a shared image), image size, SHA-256 of the image, the flash map (region id, start, size, flags, map version). Byte layout (header version 2 since flash map 5): [../tools/fw89img/README.md](../tools/fw89img/README.md#image-layout-0x000xff) |
 | 0x100 | the bootcore's service header: 0x534C0200, the boot-key hook, 0xFFFFFFFF ([D95](decisions.md#d95-flash-images-answer-the-bootcores-service-hook)); a second copy at 0xFE00 in SGOLD2 images |
 | 0x110 | `head.S` entry, ARM state (RAM-boot images: 0x100) |
 
@@ -162,17 +162,16 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 The [E71](hw/board-e71.md) uses this same map.
 
 One ST M58PR512LE with eight read-while-write partitions of 8 MiB ([hw/nor-flash.md](hw/nor-flash.md)
-facts 1, 6; verified in the emulator). fw is partition 0; apps_low, stock and crashlog lie in
-partition 1, apps is partition 2, and the data region starts at partition 3.
+facts 1, 6; verified in the emulator). fw is partition 0; apps_low is partition 1, apps is
+partition 2, and the data region starts at partition 3 (flash map 5, D136: no stock or crashlog
+region, the apps area is one run A0800000–A17FFFFF).
 
 | Region | Range | Use |
 |---|---|---|
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A07FFFFF | FW89 image, partition 0 (D111). Until FFmpeg is a package the 8.0 MiB image runs on into apps_low; the apps area then starts at the erase block after its end |
-| apps | A0800000–A0F7FFFF | apps_low: the first span of the apps area, installed packages (D111) |
-| stock | A0F80000–A0FBFFFF | Vendor data copied from the user's fullflash at build time (D19): the DSP startup stream (kept for the install tools; the DSP boots from the image's own copy, D12), the audio script, the temperature table, the MIDI bank and any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
-| crashlog | A0FC0000–A0FFFFFF | unused (the crash writer moved to EXIT, D101); images leave it as it is |
-| apps | A1000000–A17FFFFF | the apps area's second span, 8 MiB (D43, D111) |
+| apps | A0800000–A0FFFFFF | apps_low: partition 1, the first part of the apps area, installed packages (D111) |
+| apps | A1000000–A17FFFFF | apps: partition 2, the rest of the apps area, 8 MiB (D43, D111); one run with apps_low. Later (D114's map 4 plan): once the release image fits fw, this goes to /data and the apps area is A0800000–A0FFFFFF |
 | data | A1800000–A3F3FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
@@ -180,8 +179,8 @@ partition 1, apps is partition 2, and the data region starts at partition 3.
 ### S75 flash map
 
 Two 32 MiB Intel chips with 128 KiB blocks. Chip 1 (A0000000) has sixteen read-while-write
-partitions of 2 MiB: fw lies in partitions 0–3, the apps area, stock and crashlog in partitions 4–7,
-and the data region starts at partition 8 (flash map 4, D114). Chip 2 is at A2000000 (CS2) and declares no partitions: the data
+partitions of 2 MiB: fw lies in partitions 0–3, the apps area in partitions 4–7, and the data
+region starts at partition 8 (flash map 5, D114, D136). Chip 2 is at A2000000 (CS2) and declares no partitions: the data
 region's tail and EEFULL share it ([hw/nor-flash.md](hw/nor-flash.md) facts 2, 3, 6, 7; verified in
 the emulator).
 
@@ -190,9 +189,7 @@ the emulator).
 | BCORE, EELITE | A0000000–A005FFFF | kept; EELITE readable for calibration |
 | spare | A0060000–A007FFFF | FW89's (stock UNUSED, empty). It shares the first bank with the code, so it suits only rarely written records; v1 leaves it erased |
 | fw | A0080000–A07FFFFF | FW89 image, partitions 0–3 (held to 7.5 MiB, D111) |
-| apps | A0800000–A0F7FFFF | apps_low: the apps area (D111, D114); partitions 4–7 are writable at run time (stock and crashlog aren't read, D124) |
-| stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19), not read at run time (D124) |
-| crashlog | A0FC0000–A0FFFFFF | unused (the crash writer moved to EXIT, D101); images leave it as it is |
+| apps | A0800000–A0FFFFFF | apps_low: the apps area (D111, D114, D136); partitions 4–7 are writable at run time with a release image |
 | data | A1000000–A3F9FFFF | `/data` (from A1000000 since flash map 4, D114: the second apps range's 8 MiB; an FW89 disk from before grows into it, the stock layout leaves it unused): the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | EXIT | A3FE0000–A3FFFFFF | crash and turn-off log in the stock's format (contiguous), shared with the stock (D101, siesexit) |
@@ -207,9 +204,7 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 |---|---|---|
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A07FFFFF | FW89 image, partition 0 (held to 7.5 MiB, D111) |
-| apps | A0800000–A0F7FFFF | apps_low: the apps area (D111, D114); its partition is writable at run time while the image fits partition 0 (stock and crashlog aren't read, D124) |
-| stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19), not read at run time (D124) |
-| crashlog | A0FC0000–A0FFFFFF | unused (the crash writer moved to EXIT, D101); images leave it as it is |
+| apps | A0800000–A0FFFFFF | apps_low: the apps area, partition 1 (D111, D114, D136); writable at run time while the image fits partition 0 |
 | data | A1000000–A3F3FFFF | `/data`: sieffs (D67, D68), as on the EL71; from A1000000 since flash map 4 (D114), an FW89 disk from before grows into it, the stock layout leaves the first 8 MiB unused. The stock FFS volumes in it are mounted in place, read-write (installed images: D93; RAM boot: D38) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
@@ -218,20 +213,20 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 - **FW89's own layout (D8).** The stock partition table doesn't define FW89's regions (the stock
   FFS volumes inside the data region are mounted in place). Only the kept regions
   (BCORE, EELITE, EEFULL) are fixed; everything else is laid out here.
-- **Same slots on both phones.** fw, stock, crashlog and apps sit at the same addresses on both
-  phones, so most of the image layout is shared. Only the data region's end and block size
+- **Same slots on both phones.** fw and apps sit at the same addresses on the phones of one
+  image, so most of the image layout is shared. Only the data region's end and block size
   differ.
-- **The apps area (D43, D111)** is the apps regions together: apps_low (A0800000–A0F7FFFF, the
-  fw region's former second half) and apps (A1000000–A17FFFFF), whole read-while-write partitions
-  apart from apps_low's share of partition 1 with stock and crashlog (EL71, S68), within ARM `BL`
-  reach (32 MiB) of the fw region, so installed ARM code calls the firmware directly
+- **The apps area (D43, D111)** is the apps regions together, one run from fw's end since flash
+  map 5: apps_low (A0800000–A0FFFFFF, the fw region's former second half) and, on the EL71/E71,
+  apps (A1000000–A17FFFFF), whole read-while-write partitions, within ARM `BL` reach (32 MiB) of
+  the fw region, so installed ARM code calls the firmware directly
   ([spikes/S9.2-xip-apps.md](spikes/S9.2-xip-apps.md)); boardgen and fw89img refuse a map that
   breaks the reach. The fw region is 7.5 MiB from map version 3: the S75/S68 image must fit it;
   the EL71/E71 image may run past it (`[flash] image_into_apps`) until FFmpeg is a package, and
   the apps area then starts at the erase block after the image's end. Images and emulator
   flashes leave the area erased unless `fw89.py flash --package` puts packages in; on the phone
   only the installer writes it (D111). The kit writes it as its own file (the apps .bin,
-  [kit](development.md#the-hardware-kit)). On the SGOLD the apps area is
+  [kit](development.md#the-hardware-kit)), and also with the core in one `_Full_` file. On the SGOLD the apps area is
   the stock firmware space FW89 doesn't use, per stock layout ([hw/sgold-flash.md](hw/sgold-flash.md)
   fact 8; boardgen's `SGOLD_APPS`). `apps_area_spans()` (`platform/apps_area.h`,
   `os/nuttx/boards/pmb887x/src/fw89_apps_area.c`) gives the spans at run time; a RAM boot has none.
@@ -250,6 +245,8 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
   calibration FW89 needs from EELITE and EEFULL is read at boot and kept in RAM.
 - **The data region's erase block follows the board:** 256 KiB on the EL71, 128 KiB on the S75.
 - **The map is frozen per board.** Changing it requires a migration step, or `/data` is lost.
+  Flash map 5 (D136) has none and moves no /data: a phone on map 4 or earlier is reflashed
+  with the core and the apps file together (or the kit's `_Full_` file).
 
 ### Memory map at run time
 
@@ -316,13 +313,9 @@ image, which `--board s75` and `s68` also build: [development.md](development.md
 1. Check that the base fits the board: flash size, bootcore version, and that each kept region
    in `boards/el71.toml` holds data (a blank kept region means a wrong board or a damaged dump).
    Abort on any mismatch. The stock partition table is not consulted (D8).
-2. Extract the DSP startup stream into the stock region with an index (the install tools check
-   it there; the DSP boots from the image's own copy, D12, which `tools/fw89.py build` took from
-   the same fullflash): at the board overlay's `[dsp] stream` address,
-   else the first chain of records from a PLOAD to P:0000 up to a BRANCH anywhere in the base,
-   taken only if its SHA-256 is on the overlay's `stream_sha256` list; refuse when none is. The
-   audio script (entry type 4, D85) is found the same way, by address then by hash. Copy any
-   stock routines the board lists (D19) too.
+2. Check another phone of a shared image the same way (`--also`). Flash map 5 has no stock
+   region (D136): the image carries the DSP startup stream, audio script and other stock data
+   it uses (D12, D124), and nothing of it goes into the flash outside the image.
 3. Write the image and erase the apps and data regions, or write a data image there
    (`--data-image`). FW89 formats an empty data region at its first boot; `tools/fw89.py mkdata`
    (`third_party/sieffs/tools/sieffsimg.c`, built as `build/tools/mksieffs`) makes an image

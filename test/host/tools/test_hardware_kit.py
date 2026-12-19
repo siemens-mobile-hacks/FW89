@@ -31,8 +31,7 @@ class HardwareKit(unittest.TestCase):
             board.mkdir(parents=True)
             (board / 'flashmap.json').write_text(
                 '{"flash":{"base":0,"block":262144,"region":[{"kind":"fw","start":524288,"size":7864320},'
-                '{"kind":"apps","start":8388608,"size":7864320},{"kind":"stock","start":16252928,"size":262144},'
-                '{"kind":"crashlog","start":16515072,"size":262144},{"kind":"apps","start":16777216,"size":8388608}]}}')
+                '{"kind":"apps","start":8388608,"size":8388608},{"kind":"apps","start":16777216,"size":8388608}]}}')
             ready = threading.Event()
 
             def ram(*args):
@@ -45,8 +44,7 @@ class HardwareKit(unittest.TestCase):
             def run(cmd, *args):
                 if '--apps-out' in cmd:
                     pattern = cmd[cmd.index('--apps-out') + 1]
-                    for n, at in ((1, '0080'), (2, '0100')):
-                        Path(pattern.format(n=n, **{'from': at})).write_bytes(b'apps%d' % n)
+                    Path(pattern.format(n=1, **{'from': '0080'})).write_bytes(b'apps1')
                 return 0
 
             argv = ['kit.py', '--kit', temp, '--board', 'el71', '--quick', '--allow-dirty', '-j', '1']
@@ -56,10 +54,28 @@ class HardwareKit(unittest.TestCase):
                     run=run, say=lambda msg: ready.set() if str(new) in msg else None):
                 self.assertEqual(kit.main(), 0)
             self.assertIn(new.name, (root / 'BUILD.txt').read_text())
-            # The apps area (D111), one file per run: 0x800000 (where fw ends) and 0x1000000; the
-            # stock region and the crash log between them are in neither.
+            # The apps area (D111), one file per run: flash map 5's EL71/E71 apps regions touch, so
+            # one file from 0x800000 (where fw ends) to the end of the apps area.
             self.assertEqual((folder / 'FW89-1234567-dirty_E71_EL71_Apps1_From_0080.bin').read_bytes(), b'apps1')
-            self.assertEqual((folder / 'FW89-1234567-dirty_E71_EL71_Apps2_From_0100.bin').read_bytes(), b'apps2')
+            self.assertFalse(list(folder.glob('*_Apps2_*')))
+            # The single file to share: the core at 0x80000, erased up to 0x800000, the apps area.
+            full = (folder / 'FW89-1234567-dirty_E71_EL71_Full_From_0008.bin').read_bytes()
+            self.assertEqual(full, b'debug' + b'\xff' * (0x780000 - 5) + b'apps1')
+            self.assertIn('_Full_From_0008.bin', (folder / 'SHA256SUMS').read_text())
+
+    def test_full_install_refusals(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            img, apps = root / 'core.img', root / 'apps.bin'
+            img.write_bytes(b'x' * 0x100)
+            apps.write_bytes(b'\xff' * 0x40)
+            out = root / 'full.bin'
+            kit.full_install(out, img, 0x80000, [(0x80100, apps)])
+            self.assertEqual(out.read_bytes(), b'x' * 0x100 + b'\xff' * 0x40)
+            with self.assertRaisesRegex(kit.KitError, '2 runs'):
+                kit.full_install(out, img, 0x80000, [(0x80100, apps), (0x90000, apps)])
+            with self.assertRaisesRegex(kit.KitError, 'overlaps the core'):
+                kit.full_install(out, img, 0x80000, [(0x800ff, apps)])
 
     def plan(self, *args):
         temp = tempfile.TemporaryDirectory()

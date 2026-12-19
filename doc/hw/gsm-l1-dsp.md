@@ -4,7 +4,7 @@
 
 The DSP does the signal processing: FCCH search, SCH and normal-burst equalising, channel decoding
 and encoding, power monitors, A5 ciphering and the GSM modulator. It runs the stock startup stream,
-which FW89 loads from the stock region ([dsp-boot.md](dsp-boot.md), D12, D29). The ARM side:
+which FW89 carries in its image ([dsp-boot.md](dsp-boot.md), D12, D29, D124). The ARM side:
 
 - sends commands on pipe 0, with ciphering keys on pipe 2;
 - sets per-burst parameters in fixed shared-RAM words;

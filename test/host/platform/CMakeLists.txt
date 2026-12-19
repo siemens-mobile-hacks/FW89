@@ -203,14 +203,16 @@ foreach(board el71 s75)
 
 	set(name test_l1_afc_${board})
 	add_executable(${name} test_l1_afc.c "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
-		${EELITE_SRCS} "${gen}/board.c")
+		"${SIEGSM}/platform/gsm-l1/l1_afc_track.c" ${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	if(board STREQUAL "el71")
-		target_compile_definitions(${name} PRIVATE FULLFLASH_BRIGHT_VAR="FW89_FULLFLASH_E71")
+		# FW89_AFC_PHONE_EL71: a real EL71's fullflash whose log the test checks (never committed)
+		target_compile_definitions(${name} PRIVATE FULLFLASH_BRIGHT_VAR="FW89_FULLFLASH_E71"
+			PHONE_VAR="FW89_AFC_PHONE_EL71")
 	endif()
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})

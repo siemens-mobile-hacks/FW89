@@ -59,8 +59,8 @@ def validate_image(image: bytes) -> None:
     if not BODY - START < len(image) <= LIMIT - START:
         raise ValueError('missing body or image exceeds the S66 firmware slot')
     if (not entry_ok(image)
-            or image[0x38:0x45] != struct.pack('<I', 0xA0080000) + b'CJKTFW89\x01'
-            or struct.unpack_from('<H8sII', image, 0x52) != (333, b's66full\0', len(image), 0)):
+            or image[0x38:0x45] != struct.pack('<I', 0xA0080000) + b'CJKTFW89\x02'
+            or struct.unpack_from('<H8sII', image, 0x52) != (333, b's66full\0', len(image), 0xFFFFFFFF)):
         raise ValueError('unexpected S66 full image header')
     if image.count(b'\xff', BOOT_END - START, BODY - START) != BODY - BOOT_END:
         raise ValueError('payload overlaps preserved stock storage')

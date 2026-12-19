@@ -4,7 +4,8 @@
  * checks and the stock's arithmetic on blocks built here, against a 64-bit reference; with
  * FW89_FULLFLASH_<BOARD> set (read only), the phone's own EEFULL 5439 and 5437 (eefull_read) and
  * EELITE 306 parse, and the start value over -30..+80 C stays on the curve and matches the
- * reference. No phone's values are kept here.
+ * reference; the AFC loop (l1_afc_track.c). No phone's calibration is kept here: a real EL71's is
+ * read from FW89_AFC_PHONE_EL71 when set, and only three numbers of its log are.
  */
 #include <errno.h>
 #include <stdint.h>
@@ -426,9 +427,248 @@ out:
 }
 #endif
 
+/*
+ * The AFC loop (l1_afc_track.c, gsm-l1-rf.md facts 37-43): the divisor per band, the first steps
+ * worked by hand from the stock's arithmetic, the sample rules, the gain schedule.
+ */
+static int32_t update_with(struct l1_afc_track *t, int16_t word, int16_t k) {
+	l1_afc_track_sync(t, word);
+	return l1_afc_track_update(t, k, k);
+}
+
+static void test_track_arith(void) {
+	static const uint16_t DIV[4] = {2176, 4416, 4672, 2048};
+	struct l1_afc_track t = {0};
+
+	for (uint8_t band = 0; band < 4; band++) {
+		l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, band, 0, false);
+		CHECK_INT(t.div, DIV[band]);
+	}
+	/* The search: 48/64 of the word in the curve's unit, truncated: -990 * 64 * 48 / 2176. */
+	memset(&t, 0, sizeof(t));
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, 0, 0, false);
+	CHECK_INT(update_with(&t, -990, 52), -1397);
+	CHECK_INT(t.index, 1);
+	CHECK_INT(update_with(&t, 0, 52), -1397);
+	CHECK_INT(t.index, 1);
+	CHECK_INT(update_with(&t, 0, 52), -1397);
+	CHECK_INT(t.index, 2);
+	l1_afc_track_reset(&t, 6276);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, 0, 0, false);
+	CHECK_INT(update_with(&t, 410, 52), 6276 + 578);
+	CHECK_INT(t.index, 1);
+	/* DCS1800: 410 * 64 * 48 / 4416 */
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, 1, 0, false);
+	CHECK_INT(update_with(&t, 410, 52), 285);
+
+	/* The samples: a block's word clamped to 2000, a sync word not; the mean truncated; none, 0. */
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, 0, 0, false);
+	l1_afc_track_block(&t, 3000);
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.x, 2000);
+	l1_afc_track_block(&t, -2500);
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.x, -2000);
+	l1_afc_track_sync(&t, 2500);
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.x, 2500);
+	l1_afc_track_sync(&t, -3);
+	l1_afc_track_sync(&t, -4);
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.x, -3);
+	CHECK_INT(t.samples, 2);
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.x, 0);
+	CHECK_INT(t.samples, 0);
+
+	/* The idle camp: no integral for the first two updates, then (x * 64 * K / K) per update with
+	 * (integral * g2 / 16) and what D left over: 10 * 64 * 36 / 2176 = 10 twice, then
+	 * (23040 + 400) / 2176 = 10 and (23040 + 1200) / 2176 = 11. */
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, 0, 0, false);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, false);
+	CHECK_INT(t.index, 0);
+	CHECK_INT(update_with(&t, 10, 102), 10);
+	CHECK_INT(update_with(&t, 10, 102), 20);
+	CHECK_INT(update_with(&t, 10, 102), 30);
+	CHECK_INT(t.integral, 640);
+	CHECK_INT(t.rest, 400);
+	CHECK_INT(update_with(&t, 10, 102), 41);
+	CHECK_INT(t.rest, 1200);
+
+	/* The schedule of set 1: index 1 after the first update, 2 after 6, 3 after 13, 4 after 23,
+	 * 5 after 33, 6 after 65, and there it stays. */
+	static const struct {
+		int updates, index;
+	} SCHED[] = {{1, 1}, {5, 1}, {6, 2}, {12, 2}, {13, 3}, {23, 4}, {33, 5}, {64, 5}, {65, 6},
+	             {400, 6}};
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, true);
+	for (int i = 1, s = 0; i <= 400; i++) {
+		l1_afc_track_update(&t, 102, 102);
+		if (i == SCHED[s].updates) {
+			CHECK_INT(t.index, SCHED[s].index);
+			s++;
+		}
+	}
+	/* Three large measurements within 50 updates of the start take the index back to 2, after
+	 * that back to 3 when it is above. */
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, true);
+	for (int i = 0; i < 20; i++)
+		l1_afc_track_update(&t, 102, 102);
+	CHECK_INT(t.index, 3);
+	update_with(&t, 70, 102);
+	update_with(&t, 70, 102);
+	CHECK_INT(t.index, 3);
+	update_with(&t, 70, 102);
+	CHECK_INT(t.index, 2);
+	for (int i = 0; i < 300; i++)
+		l1_afc_track_update(&t, 102, 102);
+	CHECK_INT(t.index, 6);
+	update_with(&t, 60, 102);
+	update_with(&t, 60, 102);
+	update_with(&t, 60, 102);
+	CHECK_INT(t.index, 3);
+	/* The same class again: the index capped at 14 - min(n, 9), or the last when that is above. */
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 9, false);
+	CHECK_INT(t.index, 3);
+	t.index = 6;
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 9, false);
+	CHECK_INT(t.index, 5);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, false);
+	CHECK_INT(t.index, 6);
+
+	/* Word 0x90: fresh within +-0x3FFE and with a level word up to 0x96A or 0xFF80; taken. */
+	CHECK(l1_afc_word_fresh(0x0000u, 0x0100u));
+	CHECK(l1_afc_word_fresh(0x3FFEu, 0x096Au));
+	CHECK(l1_afc_word_fresh(0xC002u, 0xFF80u));
+	CHECK(!l1_afc_word_fresh(0x3FFFu, 0x0100u));
+	CHECK(!l1_afc_word_fresh(0xC001u, 0x0100u));
+	CHECK(!l1_afc_word_fresh(0x4000u, 0x0100u));
+	CHECK(!l1_afc_word_fresh(0x7FFEu, 0x0100u));
+	CHECK(!l1_afc_word_fresh(0x0000u, 0x096Bu));
+	CHECK(!l1_afc_word_fresh(0x0000u, 0x8000u));
+	CHECK_INT(l1_afc_word_taken(0xFFFEu), 0x7FFE);
+	CHECK_INT(l1_afc_word_taken(0x0001u), 0x4001);
+	CHECK(!l1_afc_word_fresh(l1_afc_word_taken(0x0005u), 0x0100u));
+}
+
+/* The carrier's error in Hz that the DSP reports when the correction is f and the crystal wants
+ * f_true: one ppm is 1664 in the curve's unit (gsm-l1-rf.md fact 42). */
+static int16_t word_of(int32_t f_true, int32_t f, int khz) {
+	int64_t num = (int64_t)(f_true - f) * khz, den = 1664 * 1000;
+
+	return (int16_t)(num >= 0 ? (num + den / 2) / den : -((-num + den / 2) / den));
+}
+
+/* From a phone's word at the start value (the E71's -990 at ARFCN 4, the EL71's 410 at 1018, and
+ * the other bands), a search that accepts within its tries and a camp that settles and follows a
+ * drift. */
+static void test_track_converge(void) {
+	static const struct {
+		int word, khz;
+		uint8_t band;
+	} CASES[] = {{-990, 935800, 0}, {410, 933800, 0}, {-990, 1842600, 1}, {600, 1960000, 2},
+	             {-500, 880000, 3}, {990, 959800, 0}};
+
+	for (size_t c = 0; c < sizeof(CASES) / sizeof(CASES[0]); c++) {
+		struct l1_afc_track t = {0};
+		int32_t f_true = (int32_t)((int64_t)CASES[c].word * 1664 * 1000 / CASES[c].khz);
+		int tries = 0;
+		int16_t w;
+
+		l1_afc_track_reset(&t, 0);
+		l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, CASES[c].band, 0, false);
+		do {
+			w = word_of(f_true, t.f, CASES[c].khz);
+			update_with(&t, w, 52);
+			tries++;
+		} while ((w > 0x167 || w < -0x167) && tries < 12);
+		CHECK(tries <= 3);
+		l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, CASES[c].band, 2, false);
+		for (int i = 0; i < 200; i++) {
+			w = word_of(f_true, t.f, CASES[c].khz);
+			update_with(&t, w, 102);
+			if (i >= 20)
+				CHECK(w >= -2 && w <= 2);
+		}
+		CHECK(t.f - f_true >= -3 && t.f - f_true <= 3);
+		/* A drift of 2 a paging period (about 0.4 ppm an hour): the integral follows it. */
+		for (int i = 0; i < 400; i++) {
+			f_true += 2;
+			w = word_of(f_true, t.f, CASES[c].khz);
+			update_with(&t, w, 102);
+			if (i >= 200)
+				CHECK(w >= -3 && w <= 3);
+		}
+		printf("test_l1_afc: track %d Hz on band %u: %d search updates, correction %ld for %ld\n",
+		       CASES[c].word, CASES[c].band, tries, (long)t.f, (long)f_true);
+	}
+}
+
+#ifdef PHONE_VAR
+/*
+ * A real EL71's log (FW89 adb349d, 2026-12-18): "afc start=d924 temperature=37.1C correction=6276"
+ * and a refused FCCH of 410 on ARFCN 1018. With that phone's fullflash (PHONE_VAR, read only), its
+ * model and curve give the same start, and the stock's first search step moves it as fact 44 says.
+ */
+static void test_track_phone(void) {
+	const char *path = getenv(PHONE_VAR);
+
+	if (!path || !*path) {
+		printf("test_l1_afc: %s not set, the logged phone skipped\n", PHONE_VAR);
+		return;
+	}
+	uint32_t full_size = 0, lite_size = 0, len;
+	uint8_t *full = read_region(path, "EEFULL", &full_size);
+	uint8_t *lite = read_region(path, "EELITE", &lite_size);
+	static uint8_t m[L1_AFC_MODEL_SIZE], s[L1_AFC_STATE_SIZE];
+	uint8_t version;
+	struct eelite_block e;
+	struct l1_afc_cal cal;
+
+	if (!full || !lite)
+		goto out;
+	CHECK_INT(eefull_read(full, full_size, L1_AFC_MODEL_ID, m, sizeof(m), &len, &version), 0);
+	struct l1_afc_src ms = {m, len, version, true};
+	CHECK_INT(eefull_read(full, full_size, L1_AFC_STATE_ID, s, sizeof(s), &len, &version), 0);
+	struct l1_afc_src ss = {s, len, version, true};
+	CHECK_INT(eelite_find(lite, lite_size, L1_AFC_CURVE_ID, &e), 0);
+	struct l1_afc_src cs = {e.data, e.size, e.version, true};
+	CHECK_INT(l1_afc_parse(&ms, &ss, &cs, &cal), L1_AFC_OK);
+
+	int32_t f = l1_afc_model(&cal, 371);
+
+	CHECK_INT(f, 6276);
+	CHECK_INT(l1_afc_value(&cal, f) | 0x8000u, 0xD924);
+
+	struct l1_afc_track t = {0};
+
+	l1_afc_track_reset(&t, f);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, 0, 0, false);
+	int32_t moved = update_with(&t, 410, 52);
+
+	CHECK_INT(moved, 6854);
+	printf("test_l1_afc: logged phone start %04x, after a word of 410 %04x (correction %ld; the "
+	       "former guess's %04x)\n", l1_afc_value(&cal, f) | 0x8000u,
+	       l1_afc_value(&cal, moved) | 0x8000u, (long)moved, l1_afc_value(&cal, f + 410) | 0x8000u);
+out:
+	free(full);
+	free(lite);
+}
+#endif
+
 int main(void) {
 	test_synthetic();
 	test_fullflash();
+	test_track_arith();
+	test_track_converge();
+#ifdef PHONE_VAR
+	test_track_phone();
+#endif
 	test_subrange();
 #ifdef FULLFLASH_BRIGHT_VAR
 	test_subrange_fullflash();

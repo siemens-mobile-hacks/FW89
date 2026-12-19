@@ -633,8 +633,8 @@ that the first boot mounts it instead of formatting for minutes (D134); `--blank
 the region erased and the firmware formats it at its first boot (the tests of the format, a first
 boot and Erase drives do).
 The image itself carries the stock data it uses (DSP stream, audio script, MIDI bank, NTC table,
-SRT tones), bundled at `build` from `FW89_FULLFLASH_<BOARD>` (D124); `--stock-midi-bank` only
-adds the bank to the flash's stock region, which FW89 no longer reads. `mkdata` images
+SRT tones), bundled at `build` from `FW89_FULLFLASH_<BOARD>` (D124); flash map 5 has no stock
+region (D136). `mkdata` images
 only `--dir`. The emulator keeps
 nothing the phone writes unless the instance is started with `emu.py start --rw`.
 
@@ -651,8 +651,7 @@ image's name. `flash`, `run` and the emulator tests work on those as before. Two
 image wait for each other (`build/<image>[-debug].lock`). The image carries each of its phones'
 stock data (DSP stream, NTC table, audio script, MIDI bank, SRT tones), bundled at build time
 from `FW89_FULLFLASH_<PHONE>`, and reads nothing of it from the phone (D124); `flash` (fw89img
-`build-flash`) still writes the stock region for the install tools and checks the phone's kept
-regions, per phone. NuttX's
+`build-flash`) checks the phone's kept regions, per phone. NuttX's
 NSH image, the bare-metal image and the RAM-boot payloads are built per phone, as before, each
 with board data of its own (`build/<phone>-nsh/gen/`, `build/<phone>/gen-bare/`,
 `build/<phone>-ram[-debug]/gen/`), so building them never changes a phone's view.
@@ -694,7 +693,7 @@ Following [spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md), "Recommended build flow"
    `objcopy -O binary` would do) and fills in 0x00–0xFF, with the debug flag for `--debug`. The
    build fails if the image is larger than the fw region of `flashmap.json`. A shared image is
    made with its first phone's map; its header names the image (`132x176`), has hardware ID 0
-   and lists only the regions it places (fw, stock, crashlog, apps), the same on each phone, so
+   and lists only the regions it places (fw and apps; header version 2), the same on each phone, so
    `build-flash` takes it with either phone's map.
 
 `--config nsh` runs steps 1 and 2, a plain `make`, and step 5 on NuttX's own `nuttx` ELF:
@@ -1528,10 +1527,13 @@ folder (default `../FW89-hw`). The default run updates RAM, flash and emulator f
   the image itself, `FW89-<revision>_<PHONES>_From_0008.bin`, written at 0x80000: built
   with `kit.env`'s bases, it embeds every phone's stock resources (`tools/embedded_audio.py`;
   the DSP startup stream goes into every variation, RAM payloads too, `tools/dsp_bundle.py`);
-  and the apps area (D111), `FW89-<revision>_<PHONES>_Apps<n>_From_<addr>.bin`, one per
-  contiguous run, covering nothing else (`tools/apps_image.py`, made by `fw89.py flash --apps-out`). The
-  S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`); it gets no
-  apps file yet.
+  and the apps area (D111), `FW89-<revision>_<PHONES>_Apps1_From_<addr>.bin`, erased, from the
+  block after the image to the end of the apps area (`tools/apps_image.py`, made by `fw89.py
+  flash --apps-out`; flash map 5 has one apps run per phone, D136). The kit also writes both
+  as one file, `FW89-<revision>_<PHONES>_Full_From_0008.bin`: the core at 0x80000, erased up to
+  the apps file's address, then the apps file, so one write at 0x80000 reflashes a phone from
+  any older flash map. The S66's are the install and undo files of its backup
+  (`flasher/sgold-132x176/s66/`); it gets no apps or Full file.
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
 Up to 16 targets build concurrently by default. Set `--jobs N`

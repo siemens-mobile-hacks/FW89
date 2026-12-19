@@ -11,7 +11,6 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <string.h>
 #include <syslog.h>
 
 #include <board.h>
@@ -88,28 +87,9 @@ static bool in_spans(const struct apps_span *s, unsigned n, uint32_t addr) {
 	return false;
 }
 
-#ifndef SGOLD
-/* Whether FW89 reads the block at A while it runs, other than through the apps store: code (fw,
- * or the image's tail in the apps region before the first span) and EELITE. The stock region is
- * no longer read (D124) and the crash log is written only by the stock firmware or at a crash. */
-static bool read_while_running(const struct apps_span *s, unsigned n, uint32_t a) {
-	const char *name = flashmap_region_name(a);
-	(void)s;
-	(void)n;
-	return !name || strcmp(name, "stock") != 0 && strcmp(name, "crashlog") != 0;
-}
-#else
-/* The SGOLD: everything outside the spans is the stock's code and tables, or FW89's. */
-static bool read_while_running(const struct apps_span *s, unsigned n, uint32_t a) {
-	(void)s;
-	(void)n;
-	(void)a;
-	return true;
-}
-#endif
-
-/* 1: the partition at ADDR holds only the apps area and what FW89 never reads while it runs;
- * 0: FW89 reads the rest of it (code); -1: another writer writes it too. */
+/* 1: the partition at ADDR holds only the apps area; 0: it holds what FW89 reads while it runs
+ * (on the NewSGold code, fw or the image's tail before the first span, or EELITE; on the SGOLD
+ * the stock's code and tables or FW89's); -1: another writer writes it too. */
 static int classify(const struct apps_span *s, unsigned n, uint32_t addr, uint32_t *pend) {
 	const struct hal_cfi_chip *c = chip_at(addr);
 	uint32_t pstart, psize, bstart, bsize;
@@ -124,8 +104,7 @@ static int classify(const struct apps_span *s, unsigned n, uint32_t addr, uint32
 			continue;
 		if (hal_cfi_writable(a, bsize))
 			return -1;
-		if (read_while_running(s, n, a))
-			kind = 0;
+		kind = 0;
 	}
 	return kind;
 }

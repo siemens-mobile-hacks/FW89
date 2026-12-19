@@ -19,14 +19,6 @@ config FW89_PANEL_HEIGHT
 	int "Panel height"
 	default 0
 
-config FW89_CRASHLOG_START
-	hex "Crash log region start"
-	default 0x0
-
-config FW89_CRASHLOG_SIZE
-	hex "Crash log region size"
-	default 0x0
-
 config FW89_HAVE_CARD
 	bool "A phone of the image has a card slot"
 

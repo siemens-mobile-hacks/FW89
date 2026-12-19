@@ -41,7 +41,7 @@ added three.
 | [2026-12-18-bright-6pla-lna-code-1.md](2026-12-18-bright-6pla-lna-code-1.md) | e71 | The Bright 6PLA model gives gain code 1 the lowest gain, where the stock orders it between codes 2 and 0; FW89 never sends it |
 | [2026-12-17-nor-wait-states-not-modelled.md](2026-12-17-nor-wait-states-not-modelled.md) | s66, all | Memory timing charges a flash line fill the same on the slowest asynchronous alias as in burst mode: a NOR timing problem can't be seen or its fix measured |
 | [2026-12-14-el71-panel-strap.md](2026-12-14-el71-panel-strap.md) | el71 | The panel strap isn't modelled: DIF_CS1 reads low in all six steps, which the stock table takes as the JBT6K71 (sub-variant 1); the other panel types can't be presented |
-| [2026-12-14-charging-supervision.md](2026-12-14-charging-supervision.md) | el71, s75, s68 | Charging can't be exercised: no charge current, no battery response to it, no fault bits (the charger event and interrupt are modelled) |
+| [2026-12-14-charging-supervision.md](2026-12-14-charging-supervision.md) | el71, s75, s68, e71 | Charging can't be exercised: no charge current, no battery response to it, no fault bits (the charger event and interrupt are modelled) |
 | [2026-12-15-pd161971a-panel.md](2026-12-15-pd161971a-panel.md) | e71, el71 | No PD161971A (type 3) panel model, and the unmodelled strap can't select it; FW89's driver is host-tested only |
 | [2026-12-13-s66-i2c-generic-read.md](2026-12-13-s66-i2c-generic-read.md) | s66 | The emulator accepts the generic I²C register read (IRQD-clear receive, no CO/LRB checks) that fails on the real S66 PMIC bus: the speaker passed emulation but stayed silent on the phone |
 | [2026-12-13-s66-ebu-con-after-cable-boot.md](2026-12-13-s66-ebu-con-after-cable-boot.md) | s66 | EBU_CON after the cable boot is 00000068 on the phone, 0 in the emulator. The phone stays at 26 MHz while the emulator runs at 104 MHz |
@@ -70,7 +70,7 @@ added three.
 | [2026-12-06-bsp-set-speed-unrecoverable.md](2026-12-06-bsp-set-speed-unrecoverable.md) | any (bsp, @sie-js/serial) | bsp report: a lost SET_SPEED isn't answered, retried or recovered, and the phone then switches off |
 | [2026-12-06-bsp-default-speed-ft232r.md](2026-12-06-bsp-default-speed-ft232r.md) | any (bsp) | bsp report: the default 1,625,000 baud can't be made by an FT232R |
 | [2026-12-06-memory-timing-uncached-code-fetch.md](2026-12-06-memory-timing-uncached-code-fetch.md) | el71, s75 | Memory-timing mode charges code fetched from uncached NOR like cached code |
-| [2026-12-06-afc-no-effect.md](2026-12-06-afc-no-effect.md) | el71, s75 | The AFC output doesn't pull the reference: carriers are always exact |
+| [2026-12-06-afc-no-effect.md](2026-12-06-afc-no-effect.md) | el71, s75, e71 | The AFC output doesn't pull the reference: carriers are always exact |
 | [2026-12-06-tpu-tx-decoders.md](2026-12-06-tpu-tx-decoders.md) | el71, s75 | TPU decoder codes 19–22 and RF triggers 48/49 of the stock's transmit window do nothing |
 | [2026-12-06-gptu-tick-rate.md](2026-12-06-gptu-tick-rate.md) | el71 (hardware), el71, s75 | GPTU0's T2A reload period on hardware is a quarter of the model's: GPTU clock at 104 MHz or a 16-bit reload, open |
 | [2026-12-06-ebu-sdram-timing-not-modelled.md](2026-12-06-ebu-sdram-timing-not-modelled.md) | el71, s75 | The SDRAM controller and bus timings are not modelled |

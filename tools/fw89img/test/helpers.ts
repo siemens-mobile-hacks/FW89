@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Synthetic boards, flashes, DSP streams and ELF files for the tests. Nothing here comes from a
+// Synthetic boards, flashes and ELF files for the tests. Nothing here comes from a
 // real phone.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,26 +16,14 @@ export function tmpDir(): string {
 	return mkdtempSync(join(TMP_ROOT, 't-'));
 }
 
-// PLOAD 3 words at P:0000, DLOAD 2 words at D:1000, BRANCH to P:0020.
-export function dspStream(): Uint8Array {
-	const words = [0, 0x0000, 3, 0x1111, 0x2222, 0x3333, 1, 0x1000, 2, 0x4444, 0x5555, 2, 0x0020];
-	const data = new Uint8Array(words.length * 2);
-	words.forEach((w, i) => new DataView(data.buffer).setUint16(i * 2, w, true));
-	return data;
-}
-
-export const STREAM_ADDRESS = 0xA00A0000;
-
-// A 2 MiB flash with 64 KiB blocks, laid out like the real boards.
-export function boardToml(overrides: { hashes?: string[]; extra?: string; regions?: string } = {}): string {
-	const hashes = overrides.hashes ?? [sha256(dspStream())];
+// A 2 MiB flash with 64 KiB blocks, laid out like the real boards: fw, then the apps area up to
+// data (flash map 5).
+export function boardToml(overrides: { extra?: string; regions?: string } = {}): string {
 	const regions = overrides.regions ?? [
 		['BCORE', 'kept', 0xA0000000, 0x40000],
 		['EELITE', 'kept', 0xA0040000, 0x40000],
 		['fw', 'fw', 0xA0080000, 0x80000],
-		['stock', 'stock', 0xA0100000, 0x10000],
-		['crashlog', 'crashlog', 0xA0110000, 0x10000],
-		['apps', 'apps', 0xA0120000, 0x40000],
+		['apps', 'apps', 0xA0100000, 0x60000],
 		['data', 'data', 0xA0160000, 0x80000],
 		['EEFULL', 'kept', 0xA01E0000, 0x10000],
 		['spare', 'spare', 0xA01F0000, 0x10000],
@@ -50,11 +38,6 @@ ${regions}
 [bootcore]
 name = "BC85"
 version = 0x0300
-
-[dsp]
-mask = 0x0801
-stream = 0x${STREAM_ADDRESS.toString(16)}
-stream_sha256 = [${hashes.map((h) => `"${h}"`).join(', ')}]
 ${overrides.extra ?? ''}`;
 }
 
@@ -73,8 +56,8 @@ function fill(data: Uint8Array, start: number, length: number, seed: number): vo
 	}
 }
 
-// A base fullflash for the test board: kept regions with data, a bootcore marker, an old firmware
-// with a DSP stream, and old file-system data under the apps and data regions.
+// A base fullflash for the test board: kept regions with data, a bootcore marker, an old firmware,
+// and old file-system data under the apps and data regions.
 export function testBase(): Uint8Array {
 	const base = new Uint8Array(0x200000).fill(0xFF);
 	fill(base, 0x2000, 0x3E000, 1);
@@ -83,8 +66,7 @@ export function testBase(): Uint8Array {
 	base.set(Buffer.from('BC85\0\0\0\0', 'latin1'), 0xC70);
 	base.set([0x00, 0x03, 0x4C, 0x53], 0x1200);
 	fill(base, 0x80000, 0x80000, 4);
-	base.set(dspStream(), STREAM_ADDRESS - 0xA0000000);
-	fill(base, 0x120000, 0x80000, 5);
+	fill(base, 0x100000, 0xE0000, 5);
 	return base;
 }
 

@@ -18,15 +18,16 @@
   boundaries on both phones, above the partitions that hold the fw region: programming or erasing
   either never stops code fetches from FW89's code, and writing `/data` never stops code running
   from the apps region (fact 7). The read-while-write proof confirms it in the emulator (fact 15).
-- Flash map 3 (D114) adds apps_low (A0800000–A0F7FFFF). On the EL71/E71 (8 MiB partitions) it
-  lies in partition 1 with the stock region (A0F80000) and the crash log (A0FC0000), which FW89
-  reads at run time; on the S75/S68 (2 MiB partitions) partitions 4–6 (A0800000–A0DFFFFF) are apps
-  area only and A0E00000–A0F7FFFF shares partition 7 with them. Programming a block of a partition
-  turns every read of that partition into a status read until it ends, so the store writes only
-  pieces whose partition is all apps area (EL71/E71: A1000000–A17FFFFF; S75/S68: that plus
-  A0800000–A0DFFFFF, or A0A00000–A0DFFFFF under a debug image, whose tail reaches A083FFFF; the
-  boot log's `apps: piece` lines) and leaves the rest to the flasher. In
-  the emulator flash operations complete at once
+- Flash map 3 (D114) added apps_low (A0800000–A0F7FFFF), which shared a partition with the stock
+  region and the crash log. Flash map 5 (D136) removes both: apps_low is A0800000–A0FFFFFF, all
+  of EL71/E71/S68 partition 1 and S75 partitions 4–7, so every partition from
+  A0800000 to the apps area's end is apps area only. Programming a block of a partition turns
+  every read of that partition into a status read until it ends, so the store writes only pieces
+  whose partition holds no code: EL71/E71 A0800000–A17FFFFF, S75 A0800000–A0FFFFFF, S68
+  A0800000–A0FFFFFF while the image fits the fw region. An image whose tail runs into the apps
+  area (EL71/E71 `image_into_apps`, or an S75 debug image reaching A083FFFF) makes the partition
+  with its tail flasher-only (EL71/E71: A1000000–A17FFFFF stays writable; S75: A0A00000–A0FFFFFF;
+  the boot log's `apps: piece` lines). In the emulator flash operations complete at once
   ([emu gap](../emu-gaps/README.md#fixed-upstream)), so this rule is checked
   by the piece logic, not by a stall.
 - The stock firmware writes every flash command with the EBU write protection of the

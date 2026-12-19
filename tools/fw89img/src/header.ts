@@ -10,7 +10,8 @@ export const CJKT_OFFSET = 0x3C;
 export const HEADER_OFFSET = 0x40;
 export const HEADER_END = 0x100;
 export const MAGIC = 'FW89';
-export const HEADER_VERSION = 1;
+// 2 since flash map 5: 0x60, the stock region's address in version 1, is reserved (0xFFFFFFFF).
+export const HEADER_VERSION = 2;
 
 const O = {
 	magic: 0x40,
@@ -23,7 +24,6 @@ const O = {
 	hardwareId: 0x52,
 	board: 0x54,
 	imageSize: 0x5C,
-	stock: 0x60,
 	sha256: 0x64,
 	regions: 0x84,
 } as const;
@@ -34,9 +34,10 @@ export const FLAG_DIRTY = 1 << 0;
 export const FLAG_DEBUG = 1 << 1;
 export const REGION_KEPT = 1 << 0;
 
+// 0x11 and 0x12 were the stock and crashlog regions until flash map 5: not reused.
 const REGION_IDS: Record<string, number> = {
 	BCORE: 0x01, EELITE: 0x02, EEFULL: 0x03,
-	fw: 0x10, stock: 0x11, crashlog: 0x12, data: 0x13, spare: 0x14, apps: 0x15,
+	fw: 0x10, data: 0x13, spare: 0x14, apps: 0x15,
 };
 const REGION_NAMES = Object.fromEntries(Object.entries(REGION_IDS).map(([name, id]) => [id, name]));
 
@@ -56,7 +57,6 @@ export interface Fw89Header {
 	hardwareId: number;
 	board: string;
 	imageSize: number;
-	stock: number;
 	sha256: string;
 	regions: HeaderRegion[];
 }
@@ -75,9 +75,9 @@ export function regionIdName(id: number): string {
 	return REGION_NAMES[id] ?? `id 0x${hex(id, 2)}`;
 }
 
-// The regions the header lists: those the image places (IMAGE_KINDS), the same on every board of an
-// image several phones share. Until map version 3 a one-board image listed every region; the S75's
-// eleven no longer fit (D111).
+// The regions the header lists: those the image places (IMAGE_KINDS: fw and apps), the same on every
+// board of an image several phones share. Until map version 3 a one-board image listed every
+// region; the S75's eleven no longer fit (D111).
 export function boardRegions(board: Board): HeaderRegion[] {
 	const regions = board.regions.filter((r) => IMAGE_KINDS.includes(r.kind));
 	if (regions.length > MAX_REGIONS)
@@ -130,7 +130,6 @@ export function writeHeader(image: Uint8Array, board: Board, entry: number, fiel
 	v.setUint16(O.hardwareId, board.image ? 0 : board.hardwareId, true);
 	putAscii(image, O.board, BOARD_LENGTH, board.image ?? board.name);
 	v.setUint32(O.imageSize, image.length, true);
-	v.setUint32(O.stock, regionOf(board, 'stock').start, true);
 	regions.forEach((r, i) => {
 		const at = O.regions + i * REGION_SIZE;
 		v.setUint8(at, r.id);
@@ -167,7 +166,6 @@ export function readHeader(image: Uint8Array): Fw89Header | undefined {
 		hardwareId: v.getUint16(O.hardwareId, true),
 		board: ascii(image, O.board, BOARD_LENGTH),
 		imageSize: v.getUint32(O.imageSize, true),
-		stock: v.getUint32(O.stock, true),
 		sha256: Buffer.from(image.subarray(O.sha256, O.sha256 + 32)).toString('hex'),
 		regions,
 	};
@@ -216,8 +214,6 @@ export function checkImage(image: Uint8Array, board: Board, what = 'image'): Fw8
 		fail(`${what}'s SHA-256 doesn't match its header (header ${header.sha256}, data ${hash}): the image is damaged`);
 	if (!board.image && board.hardwareId && header.hardwareId !== board.hardwareId)
 		fail(`${what} expects hardware ID ${header.hardwareId}, the board ${board.hardwareId}`);
-	if (header.stock !== regionOf(board, 'stock').start)
-		fail(`${what} looks for the stock region at ${hex(header.stock)}, the board has it at ${hex(regionOf(board, 'stock').start)}`);
 	const expected = boardRegions(board);
 	const same = header.mapVersion === board.flash.mapVersion && header.regions.length === expected.length
 		&& header.regions.every((r, i) => r.id === expected[i].id && r.flags === expected[i].flags

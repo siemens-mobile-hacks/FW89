@@ -918,7 +918,9 @@ D30 (a shielded or licensed setup first, the IMEI never changed).
   ([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) facts 27–34). EEFULL is read only here (`eefull_read`); the
   stock's learning writes 5439's accumulators and resets a bad 5437, FW89 writes neither. Missing
   or refused blocks, a falling curve or no temperature keep 0x4800, and `fw89 telephony report`
-  says why (`telephony: l1 afc …`). No AFC tracking after the FCCH and no learning yet. No SDK
+  says why (`telephony: l1 afc …`). No AFC tracking after the FCCH and no learning yet (amended
+  2026-12-19, D130: a refused FCCH's frequency moves the AFC for the rest of its search; then
+  D137: the stock's AFC loop in the search and the idle camp). No SDK
   change.
 - **Tests follow what the start says** (`test/emu/uidemo.py` `transmits()`: `telephony: transmit
   on`, or `off` / `refused (...)`; owner, 2026-12-11: "yes"). A boot that transmits gets the full
@@ -3024,6 +3026,13 @@ seconds. GPRS transfers are not layer-1 state 0x10 in the stock either.
 What the PMIC does with code 5 (bit 7 clear) is not documented, and FW89 does what the stock
 does there.
 
+**Amended 2026-12-19 (an E71's charger bit dropping while the current flowed,
+[hw/charging.md](hw/charging.md) fact 77).** A "none" from the PMIC stops the current at once, as
+the stock's state 3 does: platform/power stops the pulses and drives PM_CHARGE_UC low, and powerd
+(and the SGOLD powerd) report "none" for any such event since they last looked, even if the
+charger is back by then, so the charge stops and starts again after the charger's 397 ms. Before,
+the pulses ran on and powerd missed a "none" followed by a "charger" within its loop.
+
 ## D99. The pulsed path's L: one reading at the end of each off period
 
 Superseded by [D107](#d107-charging-measurements-and-the-gauge-follow-the-stocks-amc-per-mode)
@@ -4612,6 +4621,21 @@ block: the HAL refuses every other byte of BCORE, EELITE and EEFULL whatever the
 - Checked: host `test_eefull_write`, emulator `eefull` (E71: a move saved, nothing else of the
   kept regions changed, the next start takes it).
 
+**Amended 2026-12-19 (the E71 that never camps, task e71-rx).** The owner's user's E71 found the
+FCCH on every try with a steady frequency word near −990, which FW89 refused (|f| > 0x167) without
+moving the AFC, so it never reached the SCH; an EL71 showed the same on ARFCN 1018 (f ≈ 410). In
+the emulator every telegram, gain, timing and DSP command of FW89's search equals the stock E71's
+(doc/hw/gsm-l1-rf-bright6pla.md fact 29). The difference is the stock's: it gives the FCCH's
+frequency to its AFC and searches again (fact 30). FW89 now adds a found FCCH's frequency word to
+the AFC's correction when it refuses the result, writes the AFCVAL and tries again, for the rest
+of that search (at most ±4000 in all; the next search starts from the model again), on every
+chip (fact 31). The stock's gain and its tracking after the camp are not FW89's (fact 30): only
+hardware gives the word's unit and sign, so `fw89 telephony afc OFFSET` (debug) and the search
+lines' `afc=` are the hardware test (doc/hw/gsm-l1-rf-bright6pla.md, "Hardware test"). This also
+amends D38's "no AFC tracking after the FCCH": within a search, yes; camped, still no.
+*Superseded the same day by [D137](#d137-the-afc-loop-is-the-stocks-in-the-search-and-the-idle-camp):
+the move is the stock's update and FW89 tracks while camped.*
+
 ## D131. Everything outside the core is a package in the apps area
 
 *2026-12-18, fw89-packages (owner decision on D111's plan), not yet on hardware.*
@@ -5121,3 +5145,112 @@ recording are outside this first implementation.
 Sensor defaults come from the owner's model-specific v45 image. The extractor verifies
 probe order and the startup scripts before including them. The S75 and S66 use separate
 display bridges and cannot use the direct CIF driver. See [camera hardware](hw/camera-stock.md).
+
+## D136. Flash map 5: no stock or crashlog region, one apps run per phone (amends D101, D111, D114, D124)
+
+*2026-12-19, owner: "Do it. Forget migration, we'll just reflash everything." Not yet on hardware.*
+
+- **The map (`map_version = 5`, NewSGold boards):** the stock region (A0F80000, 256 KiB) and the
+  crashlog region (A0FC0000, 256 KiB) are gone; `apps_low` takes them and ends at A1000000.
+  - **EL71, E71:** apps_low A0800000–A0FFFFFF (partition 1) and apps A1000000–A17FFFFF
+    (partition 2): one apps run A0800000–A17FFFFF. D114's map 4 switch still applies: once the
+    release image fits the fw region, A1000000–A17FFFFF goes to /data and the apps area is
+    A0800000–A0FFFFFF, as on the S75 and S68.
+  - **S75, S68:** apps_low A0800000–A0FFFFFF; /data from A1000000 as in map 4.
+  - **Pieces (D114's map 4 rule, unchanged):** a partition is flasher only when it holds code
+    (fw, or the image's tail) or EELITE. EL71/E71: partitions 1 and 2 writable while the image
+    fits fw; with the image's tail in partition 1 (`image_into_apps`, today's release image),
+    only A1000000–A17FFFFF. S75: partitions 4–7 writable with a release image; a debug image
+    whose tail reaches into partition 4 makes it flasher only. S68: partition 1 writable while
+    the image fits fw.
+- **Removed with them:** the `stock` and `crashlog` region kinds (boardgen, fw89img; region ids
+  0x11 and 0x12 are not reused), `CONFIG_FW89_CRASHLOG_*`, the CFI guard's stock-region refusal,
+  `fw89_apps_flash.c`'s stock and crash-log exceptions, fw89img's stock-region blobs
+  (`build-flash` writes nothing outside the image, the apps area and /data) and
+  `--stock-midi-bank`, the apps files' "unread" regions. The image carries everything of the
+  stock it uses (D12, D124); D101's crash writer is in EXIT.
+- **Image header version 2:** the word at 0x60 (the stock region's address in version 1) is
+  reserved, 0xFFFFFFFF; the header lists the fw and apps regions only (3 entries on the
+  EL71/E71, 2 on the S75/S68). Every reader (fw89img, `tools/stock_resources.py`, the SGOLD
+  `package.py` and `full.py`, `tools/ramboot/mkram.py`) writes or expects version 2 and refuses
+  version 1.
+- **No migration.** A phone on map 4 or earlier is reflashed with the core and the apps file
+  together. FW89 never reads what an old map left in A0F80000–A0FFFFFF: the store treats any
+  page there that isn't its own as foreign data and erases it before use (`lib/appstore`
+  `space_init`), and nothing else reads it. /data is not moved.
+- **Kit:** one apps file per phone (`..._Apps1_From_<addr>.bin`, to the end of the apps area),
+  and a new single file, `FW89-<rev>_<PHONES>_Full_From_0008.bin`: the core at 0x80000, erased
+  padding, then the apps file, ending where the apps area ends. Not for the S66. D114's reason to
+  keep the apps files off the crash log (the stock firmware's copy) is gone: FW89's phones are
+  reflashed whole.
+- **Amends:** D101's map note (the crashlog region is removed, not kept for the map hashes);
+  D111 and D114 (the apps area is one run; the kit's files); D124 (the install tools no longer
+  write a stock region; `--stock-midi-bank` is gone).
+
+## D137. The AFC loop is the stock's, in the search and the idle camp
+
+*2026-12-19, task afc-track; owner: "get the real one from stock" and tracking while camped "yes"
+(decisions 1 and 2 of 2026-12-19). Amends D130's e71-rx amendment and D38. Not yet on hardware.*
+
+- **What the stock does** (doc/hw/gsm-l1-rf.md facts 36–44, the same code and tables in EL71v45,
+  E71v45 and S75v40): every found FCCH's word (with its SCH; refused ones too) and, camped, each
+  received block's DSP word 0x90 (clamped to ±2000) are summed; an update takes their mean x and
+  moves the correction by (x × 64 × g1 + integral) / D, D = 64 × (band MHz / 26), with the gains
+  of a schedule per state (the search's 48 → 32, no integral; the idle camp's 36 → 16 with an
+  integral). The word is therefore the carrier's error in Hz with a positive sign, by the stock's
+  scaling. Each search starts again from the start value.
+- **FW89** (siegsm `platform/gsm-l1/l1_afc_track.c`, `l1_afc.c`; fact 45) runs that loop on every
+  chip: the search's state 0x0B for each found FCCH (refused before the SCH as before, or accepted
+  with its SCH), then the idle camp's state 0x0D with an update every paging period (BS_PA_MFRMS
+  from SI3, else 2) over the serving cell's blocks. A dedicated or the packet channel holds the
+  AFC; back in the idle camp the loop starts its schedule over. The e71-rx move (the word itself,
+  ±4000 at most) is gone; `fw89 telephony afc OFFSET` stays for the hardware test.
+- **Not followed:** the stock's states for dedicated and packet channels (0x0E, 0x10, 0x11: their
+  mapping to FW89's channels is not traced), the fast step of state 0x0F, the drift predictor
+  (used only without a measurement), the start value's slow learning (FW89 evaluates the model for
+  each search) and the stock's timer word in the integral's scaling (99 for 102 in the trace).
+- **Logs, in every build** (owner: diagnostics without a command): `telephony: l1 afc track camp`
+  when a camp starts the loop, `... watch` every 5 minutes camped, `... large` after a measurement
+  of 150 Hz or more (at most one line in 10 s), and `... now` in the report: the AFCVAL, the
+  correction, how far the loop moved it, the last mean word and the schedule's state. The search
+  lines' `afc=` is the loop's AFCVAL after each found FCCH.
+- **The Bright's sub-range watch** (D130) now counts one event per update with the loop's
+  AFCVAL, as the stock's does.
+- Checked: host `test_l1_afc` (the arithmetic against values worked by hand from the stock's,
+  the schedule, the word rules, convergence from −990 and 410 Hz and under a drift; with a real
+  EL71's fullflash, its log's start 0xD924 and the step to 0xD9A1); emulator `telephony`,
+  `gsm-l1`, `gsm-sync`, `afc`, `tx-power` on the EL71, E71 and S75, where the AFC has no effect
+  (doc/emu-gaps/2026-12-06-afc-no-effect.md: open loop there, FW89's AFCVAL runs down on its block
+  words' bias of a few Hz, the stock's doesn't; gsm-l1-rf.md fact 45). Hardware: doc/hw/gsm-l1-rf-bright6pla.md and
+  gsm-l1-rf.md, "Hardware test".
+
+Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock's format 2, 4:2:0 multiplexed by row pairs, and FW89 decodes it in software, full range, Cr first only for the OV9655. Stills no longer share the preview's buffer: each size has a buffer of its own while it is taken, and photos are JPEG at the size chosen in Settings. The driver moved to `third_party/siecamera`.
+
+## D138. The camera driver is siecamera; stills are JPEG at the stock's sizes (amends D135)
+
+The EL71/E71 CIF and sensor code moved from hal/src/camera to `third_party/siecamera`, an MIT library of FW89's own with its own history, tests and the raw-frame renderer, like sieeeprom (D130). It drives the hardware through a port the HAL supplies (hal/src/camera/camera_port.c: registers, pins, supply, CLKOUT2, the camera I²C pair, cache, time, log) and holds no stock data: the sensors' startup tables are still extracted at build time from the owner's fullflash (tools/re/stock_camera.py), now with their table numbers for the log. platform/camera keeps the session (shared by the Camera app and the debug commands, serialised by a mutex), and the SDK adds `fw89_camera_size`, `fw89_camera_still`, `fw89_camera_abort` and `fw89_camera_dump`.
+
+**Format.** The handset's frames show the CIF's format 2 is 4:2:0 multiplexed by row pairs: a luma row, then luma and chroma in alternating 16-byte bursts, the chroma bursts alternating between the planes ([camera hardware](hw/camera-stock.md), "What the CIF writes"). FW89 programs the same registers as the stock and decodes this layout. The stock's OmniVision tables set full-range output, so the conversion is full-range BT.601 (JFIF). The OV9655 is set to send Cr first; the MT9M111 keeps its default, Cb first. Both need a dump from hardware to confirm.
+
+**Sizes.** The stock's five CamAE sizes, largest first; the default is 1280 × 1024 because the stock's own default was not found:
+
+| Size | CIF | Frame buffer | JPEG work memory |
+|---|---|---|---|
+| 1280 × 1024 | 1280 × 1024, row 0 | 1966080 bytes | 43448 bytes |
+| 640 × 480 | 1280 × 960 (row 1), halved | 1843200 bytes | 28088 bytes |
+| 320 × 240 | 320 × 240 (row 2, the CIF scales) | 115200 bytes | 14648 bytes |
+| 160 × 120 | 320 × 240, halved | 115200 bytes | 10808 bytes |
+| 240 × 320 (wallpaper) | 1280 × 960, halved, then cropped at 200,80 | 1843200 bytes | 18488 bytes |
+
+The stock takes 160 × 120 from its 176 × 144 recording row in format 4, whose layout is unknown, so FW89 halves the 320 × 240 frame instead. The preview stays 320 × 240 in its own 115200-byte buffer for the session. A still's buffer is allocated with hal_dma_alloc for the capture and freed afterwards with the new hal_dma_free (the bare-metal pool keeps it). A CIF that would not stop keeps its buffer for good, as before. The largest still needs about 2 MB of heap while it is taken, the preview another 115 KB.
+
+**JPEG.** The stock encodes in software on the ARM with IJG libjpeg 6b; the CIF has no encoder and no DSP role was found. FW89's tree has only libjpeg-turbo's decoder, so siecamera has its own baseline encoder: 4:2:0, the standard's Annex K tables scaled by the IJG quality formula, a fixed-point AAN DCT, written through a callback while it reads the frame 16 rows at a time, with no RGB copy. Settings offers quality Low 60, Normal 80 (default) and High 92. Host tests decode every size with Pillow at 45 to 53 dB against the 4:2:0 reference.
+
+**BMP** stays for debugging, in debug builds only (the Settings row is not built otherwise), bottom-up 24-bit, written in strips from the same frame.
+
+**Settings.** The Camera's left soft key opens Settings: Resolution, Quality and, in debug builds, File format, each a list of choices, kept in the "camera" namespace (`/data/fw89var/settings/app-camera`).
+
+**Close.** Leaving the Camera aborts the frame in progress (`fw89_camera_abort`) instead of waiting for it: the handset's 245 ms close was the worker waiting for a dark frame.
+
+**Debug.** `fw89 camera-dump [SIZE]` writes one raw frame with the CIF's and the sensor's registers (siecamera's SCAMRAW1) to /card/fw89var/camera, and `fw89 camera-bench` times every size's encode from a synthetic frame. siecamera's `tools/siecamera_raw.py` renders a dump, a raw file or an old FW89 BMP under every plausible format.
+
