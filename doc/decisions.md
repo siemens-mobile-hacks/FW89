@@ -5335,13 +5335,14 @@ It also implements the stock's mount check, its repairs after a power cut, and i
 - The HAL's EEPROM window opens on the new record and the old copy's state word only.
 - The /data lock is held around the write.
 
-**Proposed for the owner (not in effect):** let FW89 run the stock's clean-up. When neither
-EEFULL partition has room, the stock copies the fuller partition's valid blocks over and erases
-it (eefull-write.md fact 11). sieeeprom does the same byte for byte. Allowing it would widen
-D130's exception from programs to an erase of a 256 KiB EEFULL block, and would also cover the
-repairs after a cut. Until the owner decides, FW89 never calls `sieeeprom_reclaim` or
-`sieeeprom_repair`: a save that needs room fails with `-ENOSPC` until the stock reclaims at its
-next boot.
+**The stock's clean-up: off for now, to be supported later** (owner, 2026-12-19: "Off for now, but
+support it in the future"). When neither EEFULL partition has room, the stock copies the fuller
+partition's valid blocks over and erases it (eefull-write.md fact 11), and sieeeprom does the same
+byte for byte. Running it from FW89 would widen D130's exception from programs to an erase of a
+256 KiB EEFULL block, and would also cover the repairs after a cut. For now FW89 never calls
+`sieeeprom_reclaim` or `sieeeprom_repair`: a save that needs room fails with `-ENOSPC` until the
+stock reclaims at its next boot. FW89 is to support the clean-up later; turning it on will be its
+own amendment of this decision.
 
 **IMEI cipher.** The cipher (EELITE 76 / EEFULL 5009) stays in FW89 (`tools/imei_cipher.py`,
 `platform/imei`). The tables and keys are Siemens data that FW89 bundles at build time. Its

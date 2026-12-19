@@ -44,7 +44,8 @@ adds the external data area (fact 5).
   (`sieeeprom_reclaim`, and `sieeeprom_repair` for what a cut leaves), but the owner's exception
   (D130 amended) allows programs only, so FW89 never calls them: when 5436's partition and the
   other one have no room, the save fails with `-ENOSPC` until the stock reclaims at its next boot.
-  Turning it on would widen the exception (D132).
+  The owner keeps it off for now and wants it supported later (D132); turning it on widens the
+  exception.
 - Fact 8.
 
 The external-tail bug this section listed (FW89's reader read a block with data units and an
