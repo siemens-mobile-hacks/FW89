@@ -13,8 +13,9 @@ hardware_id = 400          # 400 + HW_DET_MOB_TYPE4..1, the only value the stock
 base = 0xA0000000
 size = 0x4000000           # 64 MiB, two 32 MiB Intel chips
 block = 0x20000            # 128 KiB erase blocks
-map_version = 4            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
+map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
                            # 4: one apps area, its second range went to /data (D114)
+                           # 5: no stock or crashlog region, apps A0800000-A0FFFFFF (D-next)
 
 [[flash.region]]
 name = "BCORE"
@@ -40,26 +41,13 @@ kind = "fw"
 start = 0xA0080000
 size = 0x780000
 
-# Installed packages (D111): from the end of read-while-write partition 0, where fw ends, to
-# the stock region, within direct-call reach of fw.
+# Installed packages (D111, map 5): from where fw ends to /data, read-while-write partitions
+# 4-7, within direct-call reach of fw.
 [[flash.region]]
 name = "apps_low"
 kind = "apps"
 start = 0xA0800000
-size = 0x780000
-
-[[flash.region]]
-name = "stock"
-kind = "stock"
-start = 0xA0F80000
-size = 0x40000
-
-[[flash.region]]
-name = "crashlog"
-kind = "crashlog"
-start = 0xA0FC0000
-size = 0x40000
-
+size = 0x800000
 
 [[flash.region]]
 name = "data"
@@ -123,7 +111,7 @@ flash = [
 ]
 
 # The DSP startup stream for mask ROM 0801 (doc/decisions.md D12, D22; doc/hw/dsp-boot.md),
-# copied into the stock region.
+# bundled into the image (D124).
 [dsp]
 mask = 0x0801
 personality = "s75-0801"   # the command sequence in doc/hw/dsp-audio-s75.md

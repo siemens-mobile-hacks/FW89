@@ -10,10 +10,10 @@ import bsp
 from bsp import BoardError
 
 # Flash map rules, the same as fw89img's loader (tools/fw89img/src/board.ts).
-KINDS = ('kept', 'fw', 'stock', 'crashlog', 'apps', 'data', 'spare')
+KINDS = ('kept', 'fw', 'apps', 'data', 'spare')
 KEPT_NAMES = ('BCORE', 'EELITE', 'EEFULL')
-SINGLE_KINDS = ('fw', 'stock', 'crashlog', 'data')
-# The apps area may be several regions (D111: below the stock region and above the crash log).
+SINGLE_KINDS = ('fw', 'data')
+# The apps area may be several regions (D111; the EL71/E71's two touch, one run since map 5).
 MULTI_KINDS = ('apps',)
 FW_SLOT_OFFSET = 0x80000
 # Installed packages call the firmware and are called by it with ARM BL (D43, D111, S9.2).
@@ -22,10 +22,10 @@ BL_REACH = 32 << 20
 # of an image of several boards (fw89img checks when it writes one).
 MAX_BOARD_REGIONS = 16
 # Region ids of the image header's flash map (tools/fw89img/README.md): kept regions by name,
-# FW89's regions by kind.
+# FW89's regions by kind. 0x11 and 0x12 were the stock and crashlog regions until map 5: not reused.
 REGION_IDS = {
     'BCORE': 0x01, 'EELITE': 0x02, 'EEFULL': 0x03,
-    'fw': 0x10, 'stock': 0x11, 'crashlog': 0x12, 'data': 0x13, 'spare': 0x14, 'apps': 0x15,
+    'fw': 0x10, 'data': 0x13, 'spare': 0x14, 'apps': 0x15,
 }
 
 # Key codes: the bsp's key names, numbered from 1 in this order on every board. Codes are part of

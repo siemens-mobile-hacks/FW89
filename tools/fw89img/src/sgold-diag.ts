@@ -15,8 +15,6 @@ const board: Board = {
 	flash: { base: 0xA0000000, size: 0x2000000, block: 0x20000, mapVersion: 1, imageIntoApps: false },
 	regions: [
 		{ name: 'fw', kind: 'fw', start: 0xA0080000, size: full ? 0xD80000 : 0x180000 },
-		// The diagnostic has no saved stock copy or recovery entry.
-		{ name: 'stock', kind: 'stock', start: 0, size: 0 },
 	],
 	bootcore: { name: 'BC65', version: 0x0200 },
 	hardwareId: full ? 333 : 0,

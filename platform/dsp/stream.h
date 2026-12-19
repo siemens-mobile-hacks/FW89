@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The stock DSP startup stream (doc/hw/dsp-boot.md) and the stock region's index
- * (tools/fw89img/README.md, "Stock region layout"): checking the stream the image carries
+ * The stock DSP startup stream (doc/hw/dsp-boot.md) and the index of the stock data the image
+ * carries (tools/fw89img/README.md, "Stock data index"): checking the stream the image carries
  * (tools/dsp_bundle.py, D12) and walking its boot records. Plain C on byte buffers, so the host
  * tests run it too.
  */
@@ -31,7 +31,7 @@ struct dsp_record {
 	const uint8_t *data; /* count little-endian words */
 };
 
-/* Stock region entry types (tools/fw89img/README.md, "Stock region layout"). */
+/* Stock data index entry types (tools/fw89img/README.md, "Stock data index"). */
 #define DSP_STOCK_STREAM    1u
 #define DSP_STOCK_MIDI_BANK 2u
 #define DSP_STOCK_NTC_TABLE 3u /* doc/hw/battery.md fact 33 */
@@ -59,14 +59,14 @@ int dsp_stock_entry_nth(
         const uint8_t *region, size_t size, uint16_t type, unsigned nth, struct dsp_stock_entry *e);
 
 /*
- * Finds the DSP stream entry in the stock region at region (size bytes). Returns 0, -ENOENT
- * when the region has no index or no DSP stream, -EBADMSG when the index is inconsistent.
+ * Finds the DSP stream entry in a stock data index at region (size bytes). Returns 0, -ENOENT
+ * when there is no index or no DSP stream, -EBADMSG when the index is inconsistent.
  */
 int dsp_stream_find(const uint8_t *region, size_t size, struct dsp_stream *s);
 
 /*
  * The stream as the stock firmware stores it at data: records up to and including the BRANCH,
- * within size bytes (what tools/fw89img copies into the stock region). For mask. -EBADMSG when a
+ * within size bytes (what tools/dsp_bundle.py copies into the image). For mask. -EBADMSG when a
  * record isn't PLOAD, DLOAD or BRANCH or the BRANCH isn't within size; dsp_stream_check() follows.
  */
 int dsp_stream_at(const uint8_t *data, size_t size, uint16_t mask, struct dsp_stream *s);

@@ -13,7 +13,7 @@ Each fact below says how it was seen: **asm** (read from the disassembly), **dec
 the decompiler's C, the listing not read), **inference**.
 
 **Status (2026-12-15): FW89 has the player.** `lib/srt` reads and plays a stream as the stock
-does; audiod plays the stock's own tones from the image's stock region through it to the ringer
+does; audiod plays the stock's own tones from the image's bundled stock data through it to the ringer
 (`AUDIOD_REQ_SRT`, D105). Tested on the host (synthetic streams and the stock's 42 tones) and in
 the emulator (the PMIC writes and the note lengths, `test/emu/srt_test.py`). Open: the crescendo
 table, the DSP command 7, the vibration motor, the loader, and the sound itself on hardware
@@ -122,7 +122,7 @@ EL71/E71 (PMB887x) boards and the S75/S68, where the tones of S2 are the stock's
   `fw89 audio srt N [TARGET]` from the console.
 - The image carries the table (entry `srt-tones`, type 5, of its bundled index), which
   `tools/embedded_audio.py` copies from the base at build time when its hash is S4's (D105,
-  D124); the flash's stock region keeps a copy for the install tools, which FW89 doesn't read.
+  D124); flash map 5 has no stock region in the flash (D-next).
 
 Tests: `test/host/lib/test_srt.c` (the parser on synthetic streams; the player's output sequences
 and times; with `FW89_FULLFLASH_EL71`, all 42 stock tones read and played: every one ends or

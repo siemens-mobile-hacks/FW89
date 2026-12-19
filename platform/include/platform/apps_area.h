@@ -25,8 +25,8 @@ unsigned apps_area_spans(struct apps_span *out, unsigned max);
 /*
  * The spans cut at the flash's read-while-write partitions, for the store. A piece whose
  * partition is all apps area is writable at run time. One whose partition also holds something
- * FW89 only reads (the stock region, the crash log, the image's tail) is not: a program there
- * would turn those reads into status reads; the flasher fills it. A partition that also holds
+ * FW89 reads while it runs (fw, the image's tail, EELITE) is not: a program there would turn
+ * those reads into status reads; the flasher fills it. A partition that also holds
  * something another writer changes (/data, a stock volume) is left out: its writes would stall
  * code running from the apps area. Adjacent pieces of one kind are merged.
  */

@@ -67,7 +67,7 @@ int audio_route_call(bool active);
 int audio_route_key_click(void);
 
 /*
- * A stock SRT tone (doc/hw/srt.md): the table the image carries in the stock region (0, *data and
+ * A stock SRT tone (doc/hw/srt.md): the table the image carries (D124) (0, *data and
  * *size; else -ENOENT; the records are read with lib/srt's srt_record_at()), and the outputs the
  * stock's player has, for audiod to give its srt_out: the PMIC's 0x40 and 0x42 through the
  * script's write, the ringer on CAPCOM1 CC5 (hal/ringin.h; the MONO_CONTROL write with bit 2

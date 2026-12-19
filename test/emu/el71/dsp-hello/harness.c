@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 /*
  * S0.3 DSP harness (doc/spikes/S0.3-dsp-toolchain.md). A bare-metal program in FW89's firmware
- * slot that boots the DSP with the stock startup stream fw89img stored in the stock region, adds
- * FW89's own records, and checks:
+ * slot that boots the DSP with the stock startup stream run.py stores in the erased apps area,
+ * adds FW89's own records, and checks:
  *   - which FW89 boot records survive the stock start code;
  *   - FW89 code loaded with WRITE_PROG answering FW89 commands (IDs 53, 54);
  *   - overlays replacing each other at run time;
@@ -31,7 +31,8 @@
 #include "fw89-dsp-overlay-negsum.h"
 #include "fw89-dsp-overlay-xor.h"
 
-#define FW89_HEADER_STOCK_REGION 0xA0080060u
+/* run.py writes the stock stream behind this index in the erased apps area (flash map 5). */
+#define STOCK_INDEX_ADDRESS      0xA0F80000u
 #define STOCK_INDEX_MAGIC        0x53393846u /* "F89S" */
 #define STOCK_ENTRY_SIZE         0x40u
 #define STOCK_TYPE_DSP_STREAM    1u
@@ -62,7 +63,7 @@ static uint16_t stock_mask;
 static uint16_t stock_branch;
 
 static struct dsp_user_rom stock_rom = {
-        .name = "stock stream from FW89's stock region",
+        .name = "stock stream from the run's index",
         .accepts_i2s_swap = true,
         .supports_fc_notifications = true,
         .uses_stm_command_timeout = true,
@@ -88,7 +89,7 @@ static uint16_t read_u16(uintptr_t address) {
 }
 
 static bool find_stock_stream(void) {
-	uint32_t region = read_u32(FW89_HEADER_STOCK_REGION);
+	uint32_t region = STOCK_INDEX_ADDRESS;
 
 	if (read_u32(region) != STOCK_INDEX_MAGIC) {
 		printf("# no stock index at %08lX\n", region);
@@ -513,8 +514,8 @@ int main(void) {
 	test_start("FW89 S0.3 DSP toolchain harness");
 	DSP_CLC = 1 << MOD_CLC_RMC_SHIFT;
 
-	test_category("Stock stream from FW89's stock region");
-	if (!test_check("stock region index holds the DSP stream", find_stock_stream()))
+	test_category("Stock stream from the run's index");
+	if (!test_check("stock index holds the DSP stream", find_stock_stream()))
 		return test_finish();
 
 	test_category("Boot: stock records, FW89 boot records, BRANCH");

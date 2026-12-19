@@ -15,8 +15,8 @@ For one board: builds FW89's debug image, makes a flash from the user's fullflas
     SHA-256 resealed): the boot log must refuse it ("dsp: refused: stream sha256 ... is not
     accepted"), and the debug console must still answer (dsp-info with the error, tone failing
     cleanly).
-Every run's flash has every other copy of the stream zeroed (the stock region's entry, the
-image's embedded stock resources): the DSP boots from the copy the image carries (D12,
+Every run's flash has every other copy of the stream zeroed (the image's embedded stock
+resources; flash map 5 has no stock region): the DSP boots from the copy the image carries (D12,
 tools/dsp_bundle.py) and never from the phone's flash.
 The S75 runs the tone (without the volume part) and the corrupted check only (D11). Every
 instance is stopped.
@@ -243,8 +243,8 @@ def reseal(data):
 
 
 def strip_streams(flash, board):
-    """Zeroes every copy of the stream in the flash but the image's own: the stock region's
-    entry and the image's embedded stock resources, so the DSP can boot only from the bundled
+    """Zeroes every copy of the stream in the flash but the image's own: the image's embedded
+    stock resources, so the DSP can boot only from the bundled
     copy (D12)."""
     data = bytearray(flash.read_bytes())
     at, length = bundled(data, board)
@@ -257,7 +257,7 @@ def strip_streams(flash, board):
             zeroed.append(f'0x{pos + FLASH_BASE:08X}')
         pos = data.find(stream, pos + 1)
     if not zeroed:
-        sys.exit('dsp_test: no copy of the stream outside the image to zero (stock region?)')
+        sys.exit('dsp_test: no copy of the stream outside the bundled one to zero (embedded resources?)')
     reseal(data)
     flash.write_bytes(data)
     print(f'stripped: the stream zeroed at {", ".join(zeroed)}; the image\'s own at '

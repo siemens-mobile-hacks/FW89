@@ -5,19 +5,15 @@ import assert from 'node:assert/strict';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { loadBoard, offsetOf, regionOf } from '../src/board.ts';
-import { readStock } from '../src/stock.ts';
+import { appsRegions, loadBoard, offsetOf, regionOf } from '../src/board.ts';
 import { dummyElf, fileHash, runTool, tmpDir } from './helpers.ts';
 
 const MiB = 0x100000;
 const KiB = 0x400;
 
-// doc/research/flash-and-boot.md; the mask 0801 DSP streams from doc/hw/dsp-boot.md
+// doc/research/flash-and-boot.md
 const EL71 = {
-	stream: { address: 0xA0C83C18, length: 14742, sha256: 'e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b' },
 	bootcore: { name: 'BC85', version: 0x0300 },
-	midiBank: 0xA086BA64, // doc/hw/dsp-midi.md
-	ntcTable: 0xA01DDDCC, // doc/hw/battery.md fact 33
 	entry: { pointer: 0xA0090000, cjkt: true, entry: 0xA0090000 },
 	partitions: [
 		['BCORE', 0xA0000000, 256 * KiB], ['EELITE', 0xA0040000, 256 * KiB], ['TEGIC', 0xA2000000, 256 * KiB],
@@ -29,17 +25,9 @@ const EL71 = {
 
 const DOCUMENTED = {
 	el71: EL71,
-	e71: {
-		...EL71,
-		stream: { ...EL71.stream, address: 0xA0C77414 },
-		midiBank: 0xA086166C,
-		ntcTable: 0xA01E8CA4,
-	},
+	e71: EL71,
 	s75: {
-		stream: { address: 0xA0CBF584, length: 14752, sha256: 'c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b' },
 		bootcore: { name: 'BC75', version: 0x0202 },
-		midiBank: 0xA042F578,
-		ntcTable: 0xA041BB18,
 		entry: { pointer: 0xA0080000, cjkt: true, trampoline: 0xA0090000, entry: 0xA0090000 },
 		partitions: [
 			['BCORE', 0xA0000000, 256 * KiB], ['EELITE', 0xA0040000, 128 * KiB], ['UNUSED', 0xA0060000, 128 * KiB],
@@ -50,18 +38,11 @@ const DOCUMENTED = {
 	},
 } as const;
 
-// The S75 v40, v47 and v52 releases put the same resources at different offsets.
-const S75_OFFSETS = new Map([
-	[0x47, { stream: 0xA0CBE718, script: 0xA03F8CF2, ntcTable: 0xA041B2D0, midiBank: 0xA042EC68 }],
-	[0x52, { stream: 0xA0CBF610, script: 0xA03F9252, ntcTable: 0xA041B818, midiBank: 0xA042F26C }],
-]);
-
 for (const name of ['el71', 'e71', 's75'] as const) {
 	const original = process.env[`FW89_FULLFLASH_${name.toUpperCase()}`];
 	describe(`${name} fullflash`, { skip: original ? false : `FW89_FULLFLASH_${name.toUpperCase()} is unset` }, () => {
 		const board = loadBoard(name);
 		const doc = DOCUMENTED[name];
-		const offsets = name === 's75' && original ? S75_OFFSETS.get(readFileSync(original)[0x8FC50]) : undefined;
 		let originalHash = '';
 		let dir = '';
 		let base = '';
@@ -100,45 +81,18 @@ for (const name of ['el71', 'e71', 's75'] as const) {
 			assert.match(text.stdout, /FW89 header {6}none \(stock firmware\)/);
 		});
 
-		test('build-flash --stock-midi-bank copies the stock MIDI bank', () => {
-			const out = join(dir, 'midi.bin');
-			const r = runTool(['build-flash', '--board', name, '--base', base, '--image', image, '--out', out, '--stock-midi-bank']);
-			assert.equal(r.status, 0, r.stderr);
-			const stock = regionOf(board, 'stock');
-			const flash = readFileSync(out);
-			const index = readStock(flash.subarray(offsetOf(board, stock.start), offsetOf(board, stock.start + stock.size)));
-			assert.deepEqual(index?.map((e) => e.name), ['dsp-stream', 'ntc-table', 'midi-bank', 'srt-tones', 'audio-script']);
-			assert.equal(index![2].source, offsets?.midiBank ?? doc.midiBank);
-			assert.equal(index![2].length, 19732);
-			assert.equal(index![2].sha256, '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532');
-		});
-
 		test('build-flash with a dummy image, then verify', () => {
 			const out = join(dir, 'flash.bin');
 			const r = runTool(['build-flash', '--board', name, '--base', base, '--image', image, '--out', out]);
 			assert.equal(r.status, 0, r.stderr);
 			const flash = readFileSync(out);
-			const stock = regionOf(board, 'stock');
-			const index = readStock(flash.subarray(offsetOf(board, stock.start), offsetOf(board, stock.start + stock.size)));
-			assert.deepEqual(index?.map((e) => e.name), ['dsp-stream', 'ntc-table', 'srt-tones', 'audio-script']);
-			assert.equal(index![2].type, 5);
-			assert.equal(index![2].length, 1272);
-			assert.equal(index![2].sha256, '93800d6c9855a41e5e8bdf3c49275319e3ec59a9b5ffa71e6abdcc27201dd670');
-			assert.ok(index![2].source! > board.flash.base && index![2].source! < board.flash.base + board.flash.size - 1272);
-			assert.equal(index![3].source, offsets?.script ?? board.audio!.script);
-			assert.ok(board.audio!.sha256.includes(index![3].sha256));
-			assert.equal(index![3].type, 4);
-			assert.equal(index![1].source, offsets?.ntcTable ?? doc.ntcTable);
-			assert.equal(index![1].length, 220);
-			assert.equal(index![1].sha256, '35f5e64a3c8952a882040a7abca08eddd4715461f82bfae17d07b7954aaaa154');
-			assert.equal(index![0].source, offsets?.stream ?? doc.stream.address);
-			assert.equal(index![0].sha256, doc.stream.sha256);
-			assert.equal(index![0].length, doc.stream.length);
-			assert.doesNotMatch(r.stderr, /DSP startup stream/);
-			const apps = regionOf(board, 'apps');
-			const appsRange = [offsetOf(board, apps.start), offsetOf(board, apps.start + apps.size)];
+			// Flash map 5: the apps area is one run from fw's end, and the image places nothing else.
+			const apps = appsRegions(board);
+			const appsRange = [offsetOf(board, apps[0].start), offsetOf(board, apps.at(-1)!.start + apps.at(-1)!.size)];
+			const fw = regionOf(board, 'fw');
+			assert.equal(apps[0].start, fw.start + fw.size);
 			assert.ok(readFileSync(base).subarray(appsRange[0], appsRange[1]).some((b) => b !== 0xFF), 'the stock firmware has data under apps');
-			assert.ok(flash.subarray(appsRange[0], appsRange[1]).every((b) => b === 0xFF), 'the apps region is erased (D43)');
+			assert.ok(flash.subarray(appsRange[0], appsRange[1]).every((b) => b === 0xFF), 'the apps area is erased (D43)');
 			const v = runTool(['verify', '--board', name, '--base', base, '--flash', out]);
 			assert.equal(v.status, 0, v.stderr);
 

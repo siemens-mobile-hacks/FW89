@@ -8,11 +8,11 @@ import { fail, hex } from './util.ts';
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const DEFAULT_BOARDS = join(REPO_ROOT, 'boards');
 
-export const KINDS = ['kept', 'fw', 'stock', 'crashlog', 'apps', 'data', 'spare'] as const;
+export const KINDS = ['kept', 'fw', 'apps', 'data', 'spare'] as const;
 export type RegionKind = typeof KINDS[number];
 export const KEPT_NAMES = ['BCORE', 'EELITE', 'EEFULL'] as const;
 // Kinds a board has exactly one region of; it has one or more apps regions (D111).
-const SINGLE_KINDS: RegionKind[] = ['fw', 'stock', 'crashlog', 'data'];
+const SINGLE_KINDS: RegionKind[] = ['fw', 'data'];
 // The bootcore jumps through the word at 0xA0080038 (doc/hw/boot-handover.md).
 export const FW_SLOT_OFFSET = 0x80000;
 // Installed packages call the firmware and are called by it with ARM BL (D43, D111, S9.2).
@@ -39,10 +39,6 @@ export interface Board {
 	bootcore: { name: string; version: number };
 	// 0 when the board file doesn't give one (T1.3 settles the EL71's).
 	hardwareId: number;
-	dsp?: { mask: number; stream?: number; sha256: string[] };
-	// The stock audio-routing script (D85): where the base keeps it, the accepted hashes and each
-	// one's length in 16-bit words.
-	audio?: { script?: number; sha256: string[]; words: number[] };
 	// The id of the image the board shares with other phones (boards/images.toml, D84): the
 	// firmware finds the phone at start, so the image header names the image, not the board.
 	image?: string;
@@ -51,7 +47,7 @@ export interface Board {
 // boards/images.toml: the images of more than one board.
 export const IMAGES_FILE = 'images.toml';
 // What an image shares among its boards (tools/boardgen/emit.py, Image): the regions FW89 places.
-export const IMAGE_KINDS: RegionKind[] = ['fw', 'stock', 'crashlog', 'apps'];
+export const IMAGE_KINDS: RegionKind[] = ['fw', 'apps'];
 
 // The id of the multi-board image NAME is in, from DIR's images.toml, if any.
 export function sharedImageOf(name: string, dir = DEFAULT_BOARDS): string | undefined {
@@ -189,39 +185,10 @@ export function checkBoard(name: string, file: string, doc: Table): Board {
 		version: int(bootTable, 'version', `${file} [bootcore]`, 0, 0xFFFF),
 	};
 
-	const board: Board = {
+	return {
 		name, file, flash, regions, bootcore,
 		hardwareId: doc.hardware_id === undefined ? 0 : int(doc, 'hardware_id', file, 0, 0xFFFF),
 	};
-
-	if (doc.dsp !== undefined) {
-		const dspTable = sub(doc, 'dsp', file);
-		const where = `${file} [dsp]`;
-		const hashes = dspTable.stream_sha256 ?? [];
-		if (!Array.isArray(hashes) || hashes.some((h) => typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)))
-			fail(`${where}: "stream_sha256" must be a list of lower-case SHA-256 hex strings`);
-		board.dsp = { mask: int(dspTable, 'mask', where, 0, 0xFFFF), sha256: hashes };
-		if (dspTable.stream !== undefined)
-			board.dsp.stream = int(dspTable, 'stream', where, flash.base, flash.base + flash.size - 1);
-		if (hashes.length && board.dsp.stream === undefined)
-			fail(`${where}: accepted hashes are listed but "stream" (its address) is missing`);
-	}
-	if (doc.audio !== undefined) {
-		const audioTable = sub(doc, 'audio', file);
-		const where = `${file} [audio]`;
-		const hashes = audioTable.script_sha256 ?? [];
-		const words = audioTable.script_words ?? [];
-		if (!Array.isArray(hashes) || hashes.some((h) => typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)))
-			fail(`${where}: "script_sha256" must be a list of lower-case SHA-256 hex strings`);
-		if (!Array.isArray(words) || words.length !== hashes.length || words.some((w) => typeof w !== 'number' || !Number.isInteger(w) || w <= 0x1B || w > 0xFFFF))
-			fail(`${where}: "script_words" must give each accepted script's length in words, in the order of "script_sha256"`);
-		board.audio = { sha256: hashes, words };
-		if (audioTable.script !== undefined)
-			board.audio.script = int(audioTable, 'script', where, flash.base, flash.base + flash.size - 1);
-		if (hashes.length && board.audio.script === undefined)
-			fail(`${where}: accepted hashes are listed but "script" (its address) is missing`);
-	}
-	return board;
 }
 
 function checkMap(file: string, flash: Board['flash'], regions: Region[]): void {

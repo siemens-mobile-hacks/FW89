@@ -161,7 +161,7 @@ int flashmap_init_readonly(void) {
 }
 
 /* What FW89 reads of the flash outside /data while it runs: the battery calibration in EELITE
- * and its own code and data in fw. The stock region is no longer read (D124). */
+ * and its own code and data in fw. */
 static bool read_at_run_time(const struct fw89_board_region *r) {
 	return !strcmp(r->name, "EELITE") || !strcmp(r->name, "fw");
 }

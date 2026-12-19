@@ -26,12 +26,12 @@ d9623d2e560da68d123bc9e7ea4d35a1fde05d1100b7ceec9d630d1202f80c42 S68v31 mask 080
 ac1b7112ab31b231ee37fc3e70d7436e816fe2b3223c74fe06cad383c81d9266 bsp user-rom-siemens-0800.inc
 081ea415093a64cfa3aa280386921690ba38e6eb95152603d9e8fd4410625355 bsp user-rom-siemens-0801.inc
 
-# The stock's table of SRT tones (doc/hw/srt.md fact S2), as fw89img copies it into the stock
-# region (the same 1272 bytes in every EL71v45, E71 and S75 firmware checked).
+# The stock's table of SRT tones (doc/hw/srt.md fact S2), as the build bundles it into the image
+# (D124; the same 1272 bytes in every EL71v45, E71 and S75 firmware checked).
 93800d6c9855a41e5e8bdf3c49275319e3ec59a9b5ffa71e6abdcc27201dd670 EL71v45/E71/S75 SRT tone table (42 tones, 1272 bytes)
 
-# The stock audio-routing scripts (doc/hw/audio-scripts.md fact 1, D85), as fw89img copies them
-# into the stock region (length in words from boards/<b>.toml script_words).
+# The stock audio-routing scripts (doc/hw/audio-scripts.md fact 1, D85), as the build bundles them
+# into the image (D124; length in words from boards/<b>.toml script_words).
 c31519851e11a1c3b6293b9317bc818127be82766147fe57eb0e0f767eba538e EL71v45 audio script (A081112E, 0x3836 words)
 49a3234647f6d9ee6db009bfafa90861a740349541dcfaa963f3094659c2833c S75v40 audio script (A03F95E2, 0x3B27 words)
 7dc9f2a9b21b99f6d0137670f4b6a85fecca27eb32645566347b864c6acd13ca S75v47 audio script (A03F8CF2, 0x3B90 words)

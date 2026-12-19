@@ -148,7 +148,7 @@ The bsp and FW89's test differ as follows; each difference is explained:
 
 | bsp | stock (T-EL71-IDLE) | FW89 gsm-sync | Why |
 |---|---|---|---|
-| boots from its embedded `user-rom*.inc` | stock stream from flash | stock stream from the stock region (D12, D29) | FW89 must not ship Siemens DSP code |
+| boots from its embedded `user-rom*.inc` | stock stream from flash | stock stream bundled in the image (D12, D29, D124) | FW89 must not ship Siemens DSP code |
 | channel telegrams from a copy of the stock table at A0CAFCDA | table | computed (gsm-l1-rf.md fact 6) | no Siemens tables in FW89 |
 | AGC and AFC from EELITE 55/56/58/285/306 | EELITE and EEFULL blocks | AGC per channel from EELITE 55/56/58/285 (EL71, S75; gsm-l1-rf.md fact 22), the S68 fixed gains; AFC 0x4800 | the AFC start value from EEFULL 5439 and EELITE 306 not yet (gsm-l1-rf.md fact 23) |
 | 13 DEC_INIT profiles, MODU_INIT with the phone's I/Q offsets | the same | no DEC_INIT, MODU_INIT offsets 0 | DEC_INIT is speech decoding; the offsets are per phone (gsm-l1-dsp.md fact 3) |

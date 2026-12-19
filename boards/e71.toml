@@ -12,7 +12,8 @@ hardware_id = 413          # 400 + HW_DET_MOB_TYPE4..1 (1101)
 base = 0xA0000000
 size = 0x4000000           # 64 MiB, one ST M58PR512LE
 block = 0x40000            # 256 KiB erase blocks
-map_version = 3            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111)
+map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
+                           # 5: no stock or crashlog region, one apps run A0800000-A17FFFFF (D-next)
 # Until FFmpeg is a package the image (8.0 MiB) may run past the fw region; the apps area
 # then starts at the erase block after the image's end (D111).
 image_into_apps = true
@@ -35,28 +36,18 @@ kind = "fw"
 start = 0xA0080000
 size = 0x780000
 
-# Installed packages (D111): from the end of read-while-write partition 0, where fw ends, to
-# the stock region, within direct-call reach of fw.
+# Installed packages (D111, map 5): read-while-write partition 1, from where fw ends to
+# A1000000, within direct-call reach of fw.
 [[flash.region]]
 name = "apps_low"
 kind = "apps"
 start = 0xA0800000
-size = 0x780000
+size = 0x800000
 
-[[flash.region]]
-name = "stock"
-kind = "stock"
-start = 0xA0F80000
-size = 0x40000
-
-[[flash.region]]
-name = "crashlog"
-kind = "crashlog"
-start = 0xA0FC0000
-size = 0x40000
-
-# Installed packages (D43, D111): 8 MiB within direct-call reach of fw, whole
-# read-while-write partitions below /data; with apps_low, one store (the apps area).
+# Installed packages (D43, D111): partition 2, 8 MiB within direct-call reach of fw, below
+# /data; with apps_low, one contiguous run, one store (the apps area). Later (D114 map 4,
+# D-next): once the release image fits the fw region this goes to /data, and the apps area
+# is A0800000-A0FFFFFF as on the S75 and S68.
 [[flash.region]]
 name = "apps"
 kind = "apps"
@@ -136,7 +127,7 @@ flash = [
 	["* 32M", "* 32M"],
 ]
 
-# The DSP startup stream (doc/decisions.md D12, doc/research/dsp.md), copied into the stock region.
+# The DSP startup stream (doc/decisions.md D12, doc/research/dsp.md), bundled into the image (D124).
 [dsp]
 mask = 0x0801
 personality = "e71-0801"  # the DCONF/DSET sequence (architecture section 6, S0.2)
