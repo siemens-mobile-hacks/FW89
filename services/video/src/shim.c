@@ -70,12 +70,22 @@ int video_ffmpeg_use(const char *package) {
 }
 
 #ifdef FW89_DEBUG
+/* The engine's last record, its seq counted on across loads: a new load starts the library's at 0. */
+static struct video_bench bench_last;
+static unsigned bench_base;
+
+static void bench_update(void) {
+	struct video_bench b;
+	((void (*)(struct video_bench *))fn[F_BENCH_READ])(&b);
+	b.seq += bench_base;
+	bench_last = b;
+}
+
 void video_bench_read(struct video_bench *out) {
 	pthread_mutex_lock(&lock);
 	if (users)
-		((void (*)(struct video_bench *))fn[F_BENCH_READ])(out);
-	else
-		memset(out, 0, sizeof(*out));
+		bench_update();
+	*out = bench_last;
 	pthread_mutex_unlock(&lock);
 }
 #endif
@@ -101,8 +111,13 @@ static int hold(void) {
 
 static void release(void) {
 	pthread_mutex_lock(&lock);
-	if (users && !--users)
+	if (users && !--users) {
+#ifdef FW89_DEBUG
+		bench_update();
+		bench_base = bench_last.seq;
+#endif
 		ops->close(handle);
+	}
 	pthread_mutex_unlock(&lock);
 }
 
