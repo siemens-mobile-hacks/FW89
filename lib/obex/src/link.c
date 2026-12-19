@@ -20,6 +20,91 @@ static void outs(struct obex_link *l, const char *s) {
 	out(l, s, strlen(s));
 }
 
+/* --- speed (doc/hw/usart-speed.md) ------------------------------------------------------------ */
+
+static void info(struct obex_link *l, const char *text);
+
+static int offered(const struct obex_link *l, uint32_t baud) {
+	for (size_t i = 0; i < l->cfg.nspeeds; i++)
+		if (l->cfg.speeds[i] == baud)
+			return 1;
+	return baud == l->cfg.baud;
+}
+
+/* After the answer has been written: the port to baud. At a speed other than the start one, input
+   has to make sense within confirm_ms of its first byte (an AT line, a BFB frame, an OBEX request
+   the server knows): right after the switch, and whenever input comes later, as it does from a
+   client that starts over at another speed. A quiet port keeps its speed. */
+static void switch_speed(struct obex_link *l, uint32_t baud) {
+	if (baud != l->speed) {
+		l->speed = baud;
+		if (l->cfg.ops.speed)
+			l->cfg.ops.speed(l->cfg.ops.ctx, baud);
+	}
+	l->unconfirmed = baud != l->cfg.baud;
+	l->switched_at = l->last_rx;
+}
+
+static void fall_back(struct obex_link *l) {
+	l->ipr = 0;
+	switch_speed(l, l->cfg.baud);
+}
+
+static void confirmed(struct obex_link *l) {
+	l->unconfirmed = 0;
+}
+
+static void input_at_speed(struct obex_link *l, uint32_t now_ms) {
+	if (l->speed != l->cfg.baud && !l->unconfirmed) {
+		l->unconfirmed = 1;
+		l->switched_at = now_ms;
+	}
+}
+
+static int printable(const char *s) {
+	for (; *s; s++)
+		if ((uint8_t)*s < 0x20 || (uint8_t)*s > 0x7E)
+			return 0;
+	return 1;
+}
+
+/* AT+IPR: "?", "=?", "=" (nothing changes) or "=<baud>", 0 for the start speed. */
+static int ipr(struct obex_link *l, const char *arg) {
+	char text[OBEX_LINE_MAX];
+	uint32_t baud = 0;
+	size_t len;
+
+	if (!strcmp(arg, "?")) {
+		snprintf(text, sizeof(text), "+IPR: %lu", (unsigned long)l->ipr);
+		info(l, text);
+		return 1;
+	}
+	if (!strcmp(arg, "=?")) {
+		len = (size_t)snprintf(text, sizeof(text), "+IPR: (0");
+		for (size_t i = 0; i < l->cfg.nspeeds && len < sizeof(text); i++)
+			len += (size_t)snprintf(text + len, sizeof(text) - len, ",%lu",
+			        (unsigned long)l->cfg.speeds[i]);
+		if (len + 1 < sizeof(text))
+			snprintf(text + len, sizeof(text) - len, ")");
+		info(l, text);
+		return 1;
+	}
+	if (arg[0] != '=')
+		return 0;
+	if (!arg[1])
+		return 1;
+	for (const char *p = arg + 1; *p; p++) {
+		if (!isdigit((unsigned char)*p) || baud > 100000000)
+			return 0;
+		baud = baud * 10 + (uint32_t)(*p - '0');
+	}
+	if (baud && !offered(l, baud))
+		return 0;
+	l->ipr = baud;
+	l->pending = baud ? baud : l->cfg.baud;
+	return 1;
+}
+
 /* --- AT ----------------------------------------------------------------------------------------- */
 
 static void info(struct obex_link *l, const char *text) {
@@ -76,7 +161,9 @@ static enum at_next extended(struct obex_link *l, char prefix, const char *name,
 			else if (test)
 				info(l, "+CSCS: (\"GSM\",\"UCS2\")");
 			return AT_OK;
-		} else
+		} else if (!strcmp(name, "IPR"))
+			return ipr(l, arg) ? AT_OK : AT_ERROR;
+		else
 			return AT_ERROR;
 		if (test)
 			return AT_OK;
@@ -101,8 +188,13 @@ static enum at_next extended(struct obex_link *l, char prefix, const char *name,
 			return AT_ERROR;
 		switch (arg[1]) {
 		case '0':
-			if (sqwe)
+			/* The stock resets the port, its speed too, when this changes the mode (from 2 after
+			   start or a cable change); from 0, after an escape, the speed stays. */
+			if (sqwe && l->sqwe != 0) {
 				l->sqwe = 0;
+				l->ipr = 0;
+				l->pending = l->cfg.baud;
+			}
 			return AT_OK;
 		case '1':
 			/* The stock firmware switches to BFC here, a service protocol FW89 does not speak;
@@ -222,10 +314,19 @@ static void enter(struct obex_link *l, enum obex_link_mode mode) {
 
 /* A whole AT command line: its answer, and the switch it asks for. */
 static void at_line(struct obex_link *l, const char *cmd) {
-	enum at_next next = at_commands(l, cmd + 2);
+	enum at_next next;
+	uint32_t was = l->ipr;
 
+	confirmed(l);
+	l->pending = 0;
+	next = at_commands(l, cmd + 2);
 	l->at_count++;
 	result(l, next != AT_ERROR);
+	if (next == AT_ERROR)
+		l->ipr = was;
+	else if (l->pending)
+		switch_speed(l, l->pending);
+	l->pending = 0;
 	if (next == AT_RAW) {
 		l->sqwe = 3;
 		enter(l, OBEX_LINK_RAW);
@@ -361,6 +462,10 @@ static int at_byte(struct obex_link *l, uint8_t c) {
 static void respond(struct obex_link *l, const uint8_t *req, size_t n) {
 	size_t len = obex_server_request(l->cfg.server, req, n, l->rsp, l->rsp_cap);
 
+	/* Noise at a wrong speed can make up a packet, hardly one the server can read: not a request
+	   it calls bad or doesn't implement. */
+	if (len >= 3 && l->rsp[0] != OBEX_RSP_BAD_REQUEST && l->rsp[0] != OBEX_RSP_NOT_IMPLEMENTED)
+		confirmed(l);
 	if (l->mode == OBEX_LINK_RAW) {
 		out(l, l->rsp, len);
 		return;
@@ -431,16 +536,50 @@ static void bfb_at(struct obex_link *l, const uint8_t *p, size_t n) {
 	if (!strcasecmp(cmd, "at^sbfb=0")) {
 		send_frame(l, BFB_CH_AT, ok, sizeof(ok) - 1);
 		enter(l, OBEX_LINK_AT);
+		fall_back(l);
 		return;
 	}
+	l->pending = 0;
 	if (at_start(cmd) && at_commands(l, cmd + 2) == AT_OK) {
 		send_frame(l, BFB_CH_AT, ok, sizeof(ok) - 1);
+		if (l->pending)
+			switch_speed(l, l->pending);
+		l->pending = 0;
 		return;
 	}
+	l->pending = 0;
 	send_frame(l, BFB_CH_AT, (const uint8_t *)"\r\nERROR\r\n", 9);
 }
 
+/* "C0 <decimal baud> <3-byte check>". The codes node-sie-serial sends for 230400 and 460800 are
+   230000 and 460000: a code within 1 % of an offered speed asks for that speed. The
+   acknowledgement repeats the request after its opcode, as node-sie-serial checks; a refusal is the
+   opcode alone. */
+static void bfb_speed(struct obex_link *l, const uint8_t *p, uint8_t n) {
+	uint8_t f[BFB_FRAME_MAX];
+	uint32_t code = 0, baud = 0;
+
+	for (uint8_t i = 1; i < n && isdigit(p[i]) && code < 100000000; i++)
+		code = code * 10 + (uint32_t)(p[i] - '0');
+	for (size_t i = 0; i <= l->cfg.nspeeds; i++) {
+		uint32_t s = i < l->cfg.nspeeds ? l->cfg.speeds[i] : l->cfg.baud;
+		if (code && (code > s ? code - s : s - code) <= s / 100)
+			baud = s;
+	}
+	if (!baud) {
+		f[0] = BFB_SPEED_REFUSED;
+		send_frame(l, BFB_CH_CONFIG, f, 1);
+		return;
+	}
+	f[0] = BFB_SPEED_ACK;
+	memcpy(f + 1, p + 1, (size_t)n - 1);
+	send_frame(l, BFB_CH_CONFIG, f, n);
+	l->ipr = baud == l->cfg.baud ? 0 : baud;
+	switch_speed(l, baud);
+}
+
 static void bfb_frame(struct obex_link *l, uint8_t ch, const uint8_t *p, uint8_t n) {
+	confirmed(l);
 	switch (ch) {
 	case BFB_CH_CORE:
 		if (n >= 1 && p[0] == BFB_CORE_PING) {
@@ -449,14 +588,8 @@ static void bfb_frame(struct obex_link *l, uint8_t ch, const uint8_t *p, uint8_t
 		}
 		return;
 	case BFB_CH_CONFIG:
-		if (n >= 2 && p[0] == BFB_SPEED) {
-			/* "C0 <decimal baud> <3-byte check>": only the speed the port already runs at. */
-			uint32_t baud = 0;
-			for (uint8_t i = 1; i < n && isdigit(p[i]); i++)
-				baud = baud * 10 + (uint32_t)(p[i] - '0');
-			uint8_t r = baud == l->cfg.baud || (l->cfg.baud == 230400 && baud == 230000) ? BFB_SPEED_ACK : BFB_SPEED_REFUSED;
-			send_frame(l, BFB_CH_CONFIG, &r, 1);
-		}
+		if (n >= 2 && p[0] == BFB_SPEED)
+			bfb_speed(l, p, n);
 		return;
 	case BFB_CH_AT:
 		bfb_at(l, p, n);
@@ -500,6 +633,9 @@ int obex_link_init(struct obex_link *l, const struct obex_link_config *cfg) {
 		l->cfg.stall_ms = 5000;
 	if (!l->cfg.ack_ms)
 		l->cfg.ack_ms = 1000;
+	if (!l->cfg.confirm_ms)
+		l->cfg.confirm_ms = 3000;
+	l->speed = l->cfg.baud;
 	l->rx_cap = max + BFB_PACKET_OVERHEAD;
 	l->rsp_cap = max;
 	l->tx_cap = bfb_encoded_size(max);
@@ -533,10 +669,13 @@ size_t obex_link_input(struct obex_link *l, const uint8_t *p, size_t n, uint32_t
 		uint8_t c = p[i];
 		uint32_t quiet = now_ms - l->last_rx;
 
+		input_at_speed(l, now_ms);
 		l->last_rx = now_ms;
 		switch (l->mode) {
 		case OBEX_LINK_AT:
 			if (at_byte(l, c)) {
+				if (printable(l->line))
+					confirmed(l);
 				*line = l->line;
 				return i + 1;
 			}
@@ -554,6 +693,8 @@ size_t obex_link_input(struct obex_link *l, const uint8_t *p, size_t n, uint32_t
 			    ((c | 0x20) >= 'a' && (c | 0x20) <= 'z')) {
 				enter(l, OBEX_LINK_AT);
 				if (at_byte(l, c)) {
+					if (printable(l->line))
+						confirmed(l);
 					*line = l->line;
 					return i + 1;
 				}
@@ -577,7 +718,32 @@ size_t obex_link_input(struct obex_link *l, const uint8_t *p, size_t n, uint32_t
 	return i;
 }
 
+static int mode_poll(struct obex_link *l, uint32_t now_ms);
+
 int obex_link_poll(struct obex_link *l, uint32_t now_ms) {
+	int wait = mode_poll(l, now_ms);
+
+	if (l->unconfirmed) {
+		uint32_t since = now_ms - l->switched_at;
+		if (since >= l->cfg.confirm_ms) {
+			fall_back(l);
+			return wait;
+		}
+		if (wait < 0 || l->cfg.confirm_ms - since < (uint32_t)wait)
+			wait = (int)(l->cfg.confirm_ms - since);
+	}
+	return wait;
+}
+
+void obex_link_unplugged(struct obex_link *l) {
+	if (l->mode != OBEX_LINK_AT)
+		enter(l, OBEX_LINK_AT);
+	/* As the stock after a cable change: mode 2, the speed back to the start one. */
+	l->sqwe = SQWE_IDLE;
+	fall_back(l);
+}
+
+static int mode_poll(struct obex_link *l, uint32_t now_ms) {
 	uint32_t quiet = now_ms - l->last_rx;
 
 	switch (l->mode) {
@@ -586,7 +752,10 @@ int obex_link_poll(struct obex_link *l, uint32_t now_ms) {
 	case OBEX_LINK_RAW:
 		if (l->esc_count == 3) {
 			if (quiet >= l->cfg.guard_ms) {
+				/* The stock: AT^SQWE? 0 and the start speed after the escape. */
 				enter(l, OBEX_LINK_AT);
+				l->sqwe = 0;
+				fall_back(l);
 				return -1;
 			}
 			return (int)(l->cfg.guard_ms - quiet);

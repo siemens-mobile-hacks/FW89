@@ -112,6 +112,9 @@ added three.
 | [2026-12-15-s75-s68-no-brf6150.md](2026-12-15-s75-s68-no-brf6150.md) | s75, s68 | The bsp's S75 and S68 have no BRF6150, and their stock firmware never starts Bluetooth in the emulator, so there is no stock start to trace; FW89's Bluetooth can't be tested on them |
 | [2026-12-17-s66-rtc-reseeded-at-reset.md](2026-12-17-s66-rtc-reseeded-at-reset.md) | s66 | The PMB8875's RTC is reset at every start as on the SGOLD2: the oscillator, a set time and ALARM never survive **Fixed** in pmb887x-emu 2f6ddc8e2e (2026-12-17) |
 | [2026-12-17-sgold-s29ws256n-autoselect.md](2026-12-17-sgold-s29ws256n-autoselect.md) | s66 | S66v34 stops at its AMD autoselect with the S29WS256N, where the C75 stock runs (maybe the stock)|
+| [2026-12-18-host-serial-speed-not-modelled.md](2026-12-18-host-serial-speed-not-modelled.md) | all | The host side of the serial port has no speed: a host and phone at different speeds still talk, and autobauding always finds 115200 |
+| [2026-12-18-usart-rx-request-only-on-arrival.md](2026-12-18-usart-rx-request-only-on-arrival.md) | cx70 (SGOLD stocks) | RX requests come only when a byte arrives; the stock's one-byte handler, taken late, leaves bytes in the FIFO and its answers lag a line at fixed speeds |
+| [2026-12-18-s65-s66-stock-data-abort.md](2026-12-18-s65-s66-stock-data-abort.md) | s65, s66 | The S65 and S66 stocks stop with a data abort (A0825598 / A08255B4) about 10 s after start |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

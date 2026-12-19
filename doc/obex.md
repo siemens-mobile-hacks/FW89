@@ -12,11 +12,13 @@ the emulator (pmb887x-emu) unless it says otherwise.
 | The port, termios, the console's log, the debug console's lines, the last failure | services/obexd |
 | The console gate (`platform_console_mute()`) | platform/include/platform/console.h, os/nuttx/arch/pmb887x/pmb887x_serial.c, os/nuttx/boards/pmb887x/src/fw89_syslog.c |
 | Emulator test with sieobex, also against the stock firmware | test/emu/obex_test.py |
+| The port's speed (`AT+IPR`, the BFB speed frame, the fallbacks) | lib/obex (the link), services/obexd (termios, the cable), os/nuttx/arch/pmb887x/pmb887x_serial.c (TCSETS), hal/src/usart; test/emu/obex_speed_test.py |
 
 ## Transport
 
-The cable's serial port only (USART0, 115200 baud, the debug console's port). Bluetooth and IrDA
-are not covered: FW89 has neither driver.
+The cable's serial port only (USART0, the debug console's port), at 115200 baud from the start; a
+PC tool can ask for a faster speed for its session ([Speed](#speed)). Bluetooth and IrDA are not
+covered: FW89 has neither driver.
 
 ## One port, three users
 
@@ -71,6 +73,79 @@ node-sie-serial (sieobex) leaves with `+++` only when it can set DTR; on the emu
 can't, so it leaves the phone in OBEX mode. On the stock phone the next AT command is then lost
 in a packet; on FW89 the next console line or AT command takes the port back (the row above).
 A letter can't start an OBEX request, and with no session open no packet is expected.
+
+## Speed
+
+The stock phones start the port autobauding (`AT+IPR?` is 0) and take a fixed speed from
+`AT+IPR=<n>`; FW89 starts at 115200 and takes the same command with the same answers, and offers
+faster speeds than any stock firmware has. Stock facts: [hw/usart-speed.md](hw/usart-speed.md);
+decisions: [D128](decisions.md), [D129](decisions.md).
+
+| Client sends | Stock | FW89 |
+|---|---|---|
+| `AT+IPR=?` | NewSGold (EL71, E71, S75, S68): `+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600,614400,737300,812500,921600)`; SGOLD (S65, S66, CX70): the same up to 460800 | on both families the NewSGold list, then 1228800, 1500000, 1625000, 2000000, 3000000 and 3250000 (D129), less any speed the USART can't make within 1 % (none at FW89's clock, table below) |
+| `AT+IPR?` | `+IPR: 0` after start, then the speed set | same |
+| `AT+IPR=<n>`, n listed | OK at the old speed; the new speed about 44 ms after the answer has left | OK at the old speed; the new speed 40 ms after the answer has drained |
+| `AT+IPR=<n>`, n not listed (12345, 1000000; anything above 921600; 921600 on SGOLD) | ERROR | ERROR for what FW89 doesn't list (12345, 1000000, 1600000) |
+| `AT+IPR=` / `AT+IPR=0` | OK, nothing changes / autobauding again | OK, nothing changes / 115200 |
+| `ATZ`, `AT&F` | keep the speed | same |
+| `AT^SQWE=0` from mode 2 (after start or a cable change) | autobauding again | 115200 |
+| `AT^SQWE=0` from mode 0 (after `+++`) | keeps the speed | same |
+| `+++` out of OBEX | autobauding, `^SQWE: 0` | 115200, `^SQWE: 0` |
+| The cable out and in | autobauding, `^SQWE: 2` | 115200, `^SQWE: 2` (SGOLD2 images; the SGOLD images read no accessory lines yet, [sgold-parity.md](sgold-parity.md) P12) |
+| A restart | autobauding: the speed isn't kept | 115200 |
+| Input that makes no sense at the new speed | stays at that speed, deaf, until the cable is replugged or the phone restarts | 115200 within 3 s, `+IPR: 0` |
+| BFB speed frame `C0 <decimal> <check>`, in BFB mode | none: `AT^SBFB=1` is BFC mode on the stock | a code within 1 % of a listed speed (node-sie-serial sends 230000 and 460000): `CC` and the request repeated, then that speed; else `CF` |
+
+**Making sense** at a speed other than 115200 is an AT line, a printable console line, a BFB frame
+or an OBEX request the server doesn't answer with C0 (Bad Request) or D1 (Not Implemented). The
+3 s run from the first byte after the switch, and later from the first byte after the last input
+that made sense; a quiet port keeps its speed, so an idle sieobex session isn't cut, while a tool
+that starts over at 115200 (as sieobex does after a crash) gets the port back.
+`AT+IPR=460800;^SQWE=3` in one line needs an OBEX request the server takes: CONNECT does.
+
+**Dividers.** FW89 clocks USART0 from FPI1 (52 MHz, RMC 1; the stock uses RMC 2, 26 MHz) and
+computes BG and FDV for each speed (`hal_usart0_set_baud`, written between characters once the
+transmitter has drained). The NuttX driver refuses a speed more than 2 % off (TCSETS EINVAL).
+
+| Speed | BG | FDV | Rate | Error |
+|---|---|---|---|---|
+| 1200 | 2707 | 0 (512) | 1200 | 0 |
+| 2400 | 1353 | 0 (512) | 2400 | 0 |
+| 4800 | 676 | 0 (512) | 4800 | 0 |
+| 9600 | 337 | 0x1FF | 9596 | −0.04 % |
+| 19200 | 168 | 0x1FF | 19193 | −0.04 % |
+| 38400 | 83 | 0x1FC | 38388 | −0.03 % |
+| 57600 | 55 | 0x1FC | 57582 | −0.03 % |
+| 115200 | 27 | 0x1FC | 115164 | −0.03 % |
+| 200000 | 15 | 0x1F8 | 199951 | −0.02 % |
+| 230400 | 13 | 0x1FC | 230329 | −0.03 % |
+| 400000 | 7 | 0x1F8 | 399902 | −0.02 % |
+| 460800 | 6 | 0x1FC | 460658 | −0.03 % |
+| 526600 | 5 | 0x1F2 | 526855 | +0.05 % |
+| 614400 | 4 | 0x1E4 | 614453 | +0.01 % |
+| 737300 | 3 | 0x1D1 | 737915 | +0.08 % |
+| 812500 | 3 | 0 (512) | 812500 | 0 |
+| 921600 | 2 | 0x1B4 | 922526 | +0.10 % |
+| 1228800 | 1 | 0x183 | 1228271 | −0.04 % |
+| 1500000 | 1 | 0x1D9 | 1501220 | +0.08 % |
+| 1625000 | 1 | 0 (512) | 1625000 | 0 |
+| 2000000 | 0 | 0x13B | 1999511 | −0.02 % |
+| 3000000 | 0 | 0x1D9 | 3002441 | +0.08 % |
+| 3250000 | 0 | 0 (512) | 3250000 | 0 |
+
+The speeds above 921600 are the ones USB serial adapters make: an FT232R makes 1500000, 2000000
+and 3000000 exactly, a PL2303 1228800 and 1625000 (the owner's EL71 cable ran 1625000), and a
+CP2102 stops at 921600 ([hw/usart-speed.md](hw/usart-speed.md) facts 26-27). Whether FW89's
+receive path keeps up at 2 and 3 MBd on a real phone is open: the emulator doesn't pace the host's
+side, and a client that loses bytes there steps down (sieobex does).
+
+**Transfers in the emulator** (256 KiB, push / pull, host clock; the emulator paces the phone's
+side at the programmed speed): FW89 EL71 29.6 / 23.1 s at 115200, 10.8 / 3.1 s at 921600; FW89
+S66 59.5 / 23.3 s at 115200, 34.9 / 6.1 s at 460800 (pushes wait for the flash). The stock EL71v45:
+24.0 / 23.1 s at 115200, 7.0 / 6.0 s at 460800, 4.5 / 3.1 s at 921600. With D129 (sieobex's
+tests/hw scripts on the emulator): FW89 EL71 23.3 / 23.1 s at 115200, 3.4 / 3.1 s at 921600,
+1.7 / 1.4 s at 3250000; FW89 S66 24.8 / 23.2 s, 4.5 / 3.2 s, 3.6 / 1.3 s.
 
 ## Folders
 
@@ -146,7 +221,8 @@ any).
 **AT commands:** `AT`, `ATE0/1`, `ATQ`, `ATV0/1`, `ATZ`, `AT&F`, `ATI`, `ATS…`, `AT+CGMI`/`+GMI`
 (SIEMENS), `AT+CGMM`/`+GMM` (EL71, S75 or S68: tools pick the protocol by model), `AT+CGMR`
 (FW89), `AT+CGSN` (ERROR: FW89 doesn't hand out the IMEI), `AT+CMEE`, `AT+CSCS`, `AT^SIFS`
-(`^SIFS: WIRE`), `^SQWE`, `^SBFB`; several in one line with `;`. Everything else is ERROR.
+(`^SIFS: WIRE`), `^SQWE`, `^SBFB`, `+IPR` ([Speed](#speed)); several in one line with `;`.
+Everything else is ERROR.
 The telephony side's AT commands (dialling, SMS, phone book) are not served.
 
 ## Compared with the stock firmware
@@ -160,6 +236,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 | Root folders | Cache, Config, Data (MMCard with a card) | Data and MMCard (Cache, Config in RAM boot) |
 | Capacity | its own byte count (EL71 Data 16.8 MB, S75 25.8 MB) | `statfs` of /data in KiB (before sieffs `ce23537`, flash images reported EL71 36.5 MB and S75 37.0 MB) |
 | Push speed, emulator | 10.9 KB/s | 11.1 KB/s |
+| After a speed the cable can't carry | deaf until a cable change or a restart | 115200 again within 3 s |
 | Hidden folders (Data/System) | `user-perm="WD"` | `RWD`: sieffs doesn't expose the hidden attribute |
 | Names with `& < > " '` | written raw into the XML | escaped (`&amp;` …): the listing stays well-formed |
 | GET with an offset past the end | negative LENGTH, endless 90 packets | an empty file |
@@ -179,6 +256,7 @@ cmake -S test/host -B build/host && cmake --build build/host --target test_obex
 ctest --test-dir build/host -R lib.test_obex --output-on-failure
 test/emu/obex_test.py --board el71              # FW89 (builds the debug image)
 test/emu/obex_test.py --board el71 --stock      # the sieobex step on the stock firmware
+FW89_SIEOBEX=<sieobex with speed negotiation> test/emu/obex_speed_test.py --board el71|s66
 ```
 
 test_obex covers the packet reader on truncated and inconsistent headers, UTF-16 names (bad
@@ -186,9 +264,15 @@ surrogates, embedded NUL), BFB framing (CRC-16/X.25 check value 0x906E, resync a
 CRC, an oversize packet), the server over a temporary directory (every row of the operations
 table above with the stock's response codes, a 255-byte peer), the link (the stock's AT echo and
 answers, obexftp's probe, node-sie-serial's handshake, raw OBEX byte by byte, the escape's
-timing, BFB ping, speed, acknowledgement, resend and leave) and 20,000 random requests and 3,000
+timing, BFB ping, speed, acknowledgement, resend and leave; `AT+IPR` and the BFB speed frame with
+the switch after the answer and every fallback) and 20,000 random requests and 3,000
 random input bursts in every mode under ASan and UBSan. sieobex is the owner's client
-(`$FW89_SIEOBEX`, default /workspace/sieobex); the emulator test needs Node.js.
+(`$FW89_SIEOBEX`, default /workspace/sieobex); the emulator tests need Node.js.
+obex_speed_test talks through the bridge's `serial-io.sock`, which, unlike the pty, lets sieobex
+set DTR and so negotiate: AT+IPR's list, the fallback after silence, a session at the fastest
+speed left with `+++`, the cable out and in (el71), and sieobex at 115200 and negotiated. The
+emulator ignores the host side's speed (emu-gaps 2026-12-18-host-serial-speed-not-modelled.md),
+so a wrong speed can't be made there: the fallback is tested with silence and in test_obex.
 
 ## On the phone
 
@@ -201,6 +285,11 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
    `sieobex rm -r /Data/obextest`.
 4. `sieobex disconnect` (the real cable sets DTR, so sieobex sends `+++`), then type `fw89 fs ls
    /data` in a terminal on the same port (debug image): it answers, and the log is back.
+5. Speed: `sieobex connect /dev/ttyUSB0` with a sieobex that negotiates; `sieobex status` shows
+   `(3250000 baud, negotiated from 115200)`, or a lower speed the adapter takes (3000000 on an
+   FT232R). A push and pull of a few MB compare equal. In a terminal at 115200, `AT+IPR=3250000`
+   and then typing: 115200 is back within 3 s. sieobex's `tests/hw/fw89-el71.sh` and
+   `fw89-s66.sh` do all of this and write a report.
 
 ## Open
 

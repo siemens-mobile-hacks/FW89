@@ -275,6 +275,11 @@ emu_tests() {
 	# Alone: the "+++" guards and sieobex's response timeouts run on the host's clock.
 	emu_test --alone obex 'el71 s75' '^(at|info|sieobex|console|FAIL|PASS)' \
 		test/emu/obex_test.py --no-build
+	# D128 speed negotiation: AT+IPR's list, the fallbacks (silence, "+++", the cable), sieobex at
+	# 115200 and at the fastest speed (with $FW89_SIEOBEX a sieobex that negotiates). Alone: the
+	# "+++" guards and sieobex's timeouts run on the host's clock. s66 with CHECK_BOARDS.
+	emu_test --alone obex-speed 'el71 s66' '^(at|fallback|escape|unplug|sieobex|FAIL|PASS)' \
+		test/emu/obex_speed_test.py --no-build
 	# T5.2 audiod: per-format match with the host pipeline, EQ, seek, pitch, headset hot plug and
 	# unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
 	emu_test audiod 'el71 s75 s68' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \

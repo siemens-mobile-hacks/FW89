@@ -10,12 +10,16 @@
  * same port, but platform_console_mute() drops what is written through the gate (stdio) while a
  * PC's OBEX link owns the port (services/obexd, doc/obex.md). The link writes to /dev/ttyS0, and
  * so does syslog, which checks platform_console_muted() itself (fw89_syslog.c).
+ *
+ * TCGETS and TCSETS carry the speed (c_speed): a change waits for the transmitter to drain, then
+ * rewrites only the dividers, as the stock switches speed (doc/hw/usart-speed.md).
  */
 #include <nuttx/config.h>
 
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <termios.h>
 
 #include <nuttx/arch.h>
 #include <nuttx/fs/fs.h>
@@ -100,8 +104,17 @@ static void imsc_modify(uint32_t clear, uint32_t set) {
 	up_irq_restore(flags);
 }
 
+/* What the port was asked to run at: the console's start speed, then TCSETS's. */
+static uint32_t g_baud;
+
+/* One 8N1 character at the current speed, rounded up. */
+static uint32_t char_us(void) {
+	return 10000000u / (g_baud ? g_baud : CONFIG_UART0_BAUD) + 1;
+}
+
 static void usart_hw_init(void) {
-	hal_usart0_init(pmb887x_console_baud());
+	g_baud = pmb887x_console_baud();
+	hal_usart0_init(g_baud);
 	USART_IMSC(USART0) = 0;
 	USART_RXFCON(USART0) = USART_RXFCON_RXFEN | RX_LEVEL << USART_RXFCON_RXFITL_SHIFT;
 	USART_TXFCON(USART0) = USART_TXFCON_TXFEN | TX_LEVEL << USART_TXFCON_TXFITL_SHIFT;
@@ -162,11 +175,38 @@ static void usart_detach(struct uart_dev_s *dev) {
 	irq_detach(VIC_USART0_TBUF_IRQ);
 }
 
+/* A speed the dividers can't make within 2 % is refused. */
+static int set_speed(uint32_t baud) {
+	uint32_t rate = hal_usart0_rate(baud);
+
+	if (baud == 0 || rate < baud - baud / 50 || rate > baud + baud / 50)
+		return -EINVAL;
+	while (tx_level() != 0)
+		;
+	up_udelay(2 * char_us());
+	hal_usart0_set_baud(baud);
+	g_baud = baud;
+	return OK;
+}
+
 static int usart_ioctl(struct file *filep, int cmd, unsigned long arg) {
+	struct termios *t = (struct termios *)(uintptr_t)arg;
+
 	UNUSED(filep);
-	UNUSED(cmd);
-	UNUSED(arg);
-	return -ENOTTY;
+	switch (cmd) {
+		case TCGETS:
+			if (t == NULL)
+				return -EINVAL;
+			t->c_cflag = CS8 | CREAD | CLOCAL;
+			t->c_speed = g_baud;
+			return OK;
+		case TCSETS:
+			if (t == NULL)
+				return -EINVAL;
+			return t->c_speed == g_baud ? OK : set_speed(t->c_speed);
+		default:
+			return -ENOTTY;
+	}
 }
 
 static int usart_receive(struct uart_dev_s *dev, unsigned int *status) {
@@ -309,8 +349,16 @@ int platform_console_mute(int on) {
 }
 
 /* The FIFO's level reaches 0 with the last character still in the shift register: two character
-   times at 115200 baud, the slowest console rate. */
+   times. */
+#ifdef USE_SERIALDRIVER
+#define DRAIN_TAIL_US (2 * char_us())
+#else
 #define DRAIN_TAIL_US 200u
+#endif
+
+uint32_t platform_console_rate(uint32_t baud) {
+	return hal_usart0_rate(baud);
+}
 
 int platform_console_drain(unsigned int timeout_ms) {
 	for (unsigned int ms = 0;; ms++) {
