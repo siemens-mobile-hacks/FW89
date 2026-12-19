@@ -38,12 +38,12 @@
 /* The debug command thread measured 7.8 KiB at its peak serving OBEX (test/emu/obex_test.py). */
 #define THREAD_STACK 16384
 
-/* AT+IPR=?'s lists on the stock firmware, without the 0 (doc/hw/usart-speed.md). */
-static const uint32_t stock_speeds_sgold2[] = {1200,   2400,   4800,   9600,   19200,  38400,
-                                               57600,  115200, 200000, 230400, 400000, 460800,
-                                               526600, 614400, 737300, 812500, 921600};
-static const uint32_t stock_speeds_sgold[] = {1200,  2400,   4800,   9600,   19200,  38400, 57600,
-                                              115200, 200000, 230400, 400000, 460800};
+/* AT+IPR=? on the stock NewSGold firmware without the 0 (doc/hw/usart-speed.md), then the faster
+   speeds USB serial adapters make (D127). One list for both families. */
+static const uint32_t speed_list[] = {1200,    2400,    4800,    9600,    19200,   38400,
+                                      57600,   115200,  200000,  230400,  400000,  460800,
+                                      526600,  614400,  737300,  812500,  921600,  1228800,
+                                      1500000, 1625000, 2000000, 3000000, 3250000};
 
 static const struct obex_root roots[] = {
         {"Data", "/data", "W", ""},
@@ -74,7 +74,7 @@ static struct {
 	char line[OBEX_LINE_MAX + 1];
 	uint8_t buf[256]; /* read from the port, from off to len not yet given to the link */
 	size_t off, len;
-	uint32_t speeds[sizeof(stock_speeds_sgold2) / sizeof(stock_speeds_sgold2[0])];
+	uint32_t speeds[sizeof(speed_list) / sizeof(speed_list[0])];
 	size_t nspeeds;
 	uint32_t cable_ms;
 	int cable_gone;
@@ -224,22 +224,15 @@ static void port_speed(void *ctx, uint32_t baud) {
 	tcsetattr(g.fd, TCSANOW, g.link.mode == OBEX_LINK_AT ? &g.cooked : &g.raw);
 }
 
-/* The stock family's speeds that the UART makes within 1 % at this clock. */
+/* The listed speeds that the UART makes within 1 % at this clock. */
 static void pick_speeds(void) {
-	struct platform_board_device dev;
-	const uint32_t *list = stock_speeds_sgold2;
-	size_t n = sizeof(stock_speeds_sgold2) / sizeof(stock_speeds_sgold2[0]);
-
-	platform_board_device(&dev);
-	if (dev.chip && !strcmp(dev.chip, "PMB8875")) {
-		list = stock_speeds_sgold;
-		n = sizeof(stock_speeds_sgold) / sizeof(stock_speeds_sgold[0]);
-	}
 	g.nspeeds = 0;
-	for (size_t i = 0; i < n; i++) {
-		uint32_t rate = platform_console_rate(list[i]);
-		if (rate >= list[i] - list[i] / 100 && rate <= list[i] + list[i] / 100)
-			g.speeds[g.nspeeds++] = list[i];
+	for (size_t i = 0; i < sizeof(speed_list) / sizeof(speed_list[0]); i++) {
+		uint32_t want = speed_list[i];
+		uint32_t rate = platform_console_rate(want);
+
+		if (rate >= want - want / 100 && rate <= want + want / 100)
+			g.speeds[g.nspeeds++] = want;
 	}
 }
 

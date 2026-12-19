@@ -77,15 +77,16 @@ A letter can't start an OBEX request, and with no session open no packet is expe
 ## Speed
 
 The stock phones start the port autobauding (`AT+IPR?` is 0) and take a fixed speed from
-`AT+IPR=<n>`; FW89 starts at 115200 and takes the same command with the same answers. Stock facts:
-[hw/usart-speed.md](hw/usart-speed.md); decision: [D126](decisions.md).
+`AT+IPR=<n>`; FW89 starts at 115200 and takes the same command with the same answers, and offers
+faster speeds than any stock firmware has. Stock facts: [hw/usart-speed.md](hw/usart-speed.md);
+decisions: [D126](decisions.md), [D127](decisions.md).
 
 | Client sends | Stock | FW89 |
 |---|---|---|
-| `AT+IPR=?` | NewSGold (EL71, E71, S75, S68): `+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600,614400,737300,812500,921600)`; SGOLD (S65, S66, CX70): the same up to 460800 | the family's list, less any speed the USART can't make within 1 % (none at FW89's clock, table below) |
+| `AT+IPR=?` | NewSGold (EL71, E71, S75, S68): `+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600,614400,737300,812500,921600)`; SGOLD (S65, S66, CX70): the same up to 460800 | on both families the NewSGold list, then 1228800, 1500000, 1625000, 2000000, 3000000 and 3250000 (D127), less any speed the USART can't make within 1 % (none at FW89's clock, table below) |
 | `AT+IPR?` | `+IPR: 0` after start, then the speed set | same |
 | `AT+IPR=<n>`, n listed | OK at the old speed; the new speed about 44 ms after the answer has left | OK at the old speed; the new speed 40 ms after the answer has drained |
-| `AT+IPR=<n>`, n not listed (12345, 1000000; 921600 on SGOLD) | ERROR | same |
+| `AT+IPR=<n>`, n not listed (12345, 1000000; anything above 921600; 921600 on SGOLD) | ERROR | ERROR for what FW89 doesn't list (12345, 1000000, 1600000) |
 | `AT+IPR=` / `AT+IPR=0` | OK, nothing changes / autobauding again | OK, nothing changes / 115200 |
 | `ATZ`, `AT&F` | keep the speed | same |
 | `AT^SQWE=0` from mode 2 (after start or a cable change) | autobauding again | 115200 |
@@ -126,11 +127,25 @@ transmitter has drained). The NuttX driver refuses a speed more than 2 % off (TC
 | 737300 | 3 | 0x1D1 | 737915 | +0.08 % |
 | 812500 | 3 | 0 (512) | 812500 | 0 |
 | 921600 | 2 | 0x1B4 | 922526 | +0.10 % |
+| 1228800 | 1 | 0x183 | 1228271 | −0.04 % |
+| 1500000 | 1 | 0x1D9 | 1501220 | +0.08 % |
+| 1625000 | 1 | 0 (512) | 1625000 | 0 |
+| 2000000 | 0 | 0x13B | 1999511 | −0.02 % |
+| 3000000 | 0 | 0x1D9 | 3002441 | +0.08 % |
+| 3250000 | 0 | 0 (512) | 3250000 | 0 |
+
+The speeds above 921600 are the ones USB serial adapters make: an FT232R makes 1500000, 2000000
+and 3000000 exactly, a PL2303 1228800 and 1625000 (the owner's EL71 cable ran 1625000), and a
+CP2102 stops at 921600 ([hw/usart-speed.md](hw/usart-speed.md) facts 26-27). Whether FW89's
+receive path keeps up at 2 and 3 MBd on a real phone is open: the emulator doesn't pace the host's
+side, and a client that loses bytes there steps down (sieobex does).
 
 **Transfers in the emulator** (256 KiB, push / pull, host clock; the emulator paces the phone's
 side at the programmed speed): FW89 EL71 29.6 / 23.1 s at 115200, 10.8 / 3.1 s at 921600; FW89
 S66 59.5 / 23.3 s at 115200, 34.9 / 6.1 s at 460800 (pushes wait for the flash). The stock EL71v45:
-24.0 / 23.1 s at 115200, 7.0 / 6.0 s at 460800, 4.5 / 3.1 s at 921600.
+24.0 / 23.1 s at 115200, 7.0 / 6.0 s at 460800, 4.5 / 3.1 s at 921600. With D127 (sieobex's
+tests/hw scripts on the emulator): FW89 EL71 23.3 / 23.1 s at 115200, 3.4 / 3.1 s at 921600,
+1.7 / 1.4 s at 3250000; FW89 S66 24.8 / 23.2 s, 4.5 / 3.2 s, 3.6 / 1.3 s.
 
 ## Folders
 
@@ -271,9 +286,10 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
 4. `sieobex disconnect` (the real cable sets DTR, so sieobex sends `+++`), then type `fw89 fs ls
    /data` in a terminal on the same port (debug image): it answers, and the log is back.
 5. Speed: `sieobex connect /dev/ttyUSB0` with a sieobex that negotiates; `sieobex status` shows
-   `(921600 baud, negotiated from 115200)` on the EL71 (460800 on the S66), or a lower speed the
-   adapter takes. A push and pull of a few MB compare equal. In a terminal at 921600, `AT+IPR=0`
-   or nothing for 3 s after a garbled line brings 115200 back.
+   `(3250000 baud, negotiated from 115200)`, or a lower speed the adapter takes (3000000 on an
+   FT232R). A push and pull of a few MB compare equal. In a terminal at 115200, `AT+IPR=3250000`
+   and then typing: 115200 is back within 3 s. sieobex's `tests/hw/fw89-el71.sh` and
+   `fw89-s66.sh` do all of this and write a report.
 
 ## Open
 

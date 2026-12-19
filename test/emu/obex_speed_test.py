@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""OBEX speed negotiation (doc/obex.md "Speed", D126) in the emulator, for one board.
+"""OBEX speed negotiation (doc/obex.md "Speed", D126, D127) in the emulator, for one board.
 
 Boots FW89 (el71: the debug image; s66: the SGOLD image packaged into the stock flash) and talks
 to the serial port through the bridge's serial-io.sock, a socket that, unlike the pty, takes DTR,
 so sieobex negotiates as on a cable:
-  at        AT+IPR=? lists the stock's speeds for the family, AT+IPR? is 0;
+  at        AT+IPR=? lists the speeds (the stock NewSGold list and D127's faster ones), AT+IPR?
+            is 0, AT+IPR=1000000 is ERROR;
   fallback  AT+IPR=<fastest> and then silence: back at 115200 (AT+IPR? 0) after 3 s;
   escape    a session at the fastest speed, CONNECT and DISCONNECT, "+++": ^SQWE: 0, +IPR: 0;
   unplug    (el71) the speed set, the data cable out and in again: ^SQWE: 2, +IPR: 0;
@@ -37,9 +38,11 @@ FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 FLEXMEM = bytes.fromhex('6b01cb31410611d49a770050da3f471f')
 
-NEW_SGOLD = (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 200000, 230400, 400000, 460800,
-             526600, 614400, 737300, 812500, 921600)
-SPEEDS = {'el71': NEW_SGOLD, 's66': NEW_SGOLD[:NEW_SGOLD.index(460800) + 1]}
+# The stock NewSGold list and the faster speeds of D127, on both families
+FW89_SPEEDS = (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 200000, 230400, 400000, 460800,
+               526600, 614400, 737300, 812500, 921600, 1228800, 1500000, 1625000, 2000000,
+               3000000, 3250000)
+SPEEDS = {'el71': FW89_SPEEDS, 's66': FW89_SPEEDS}
 
 
 class Failure(Exception):
@@ -156,6 +159,7 @@ def step_at(port, speeds):
     want = '+IPR: (0,' + ','.join(map(str, speeds)) + ')'
     port.expect('AT+IPR=?', want, 'OK')
     port.expect('AT+IPR?', '+IPR: 0', 'OK')
+    port.expect('AT+IPR=1000000', 'ERROR')
     print(f'at: AT+IPR=? lists {len(speeds)} speeds up to {speeds[-1]}, AT+IPR? 0', flush=True)
 
 

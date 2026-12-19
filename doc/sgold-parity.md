@@ -134,7 +134,7 @@ S2 = SGOLD2, S1 = SGOLD. Inventory of 2026-12-18 at main 37cb58c5 plus fw89-var 
 | K64 | Jazelle | DBX | software interpreter | pending (fw89-j2me) |
 | K65 | TLS certificate dates | checked once the RTC is set | never | **equal** (this branch: the RTC landed in 390cb500) |
 | K66 | Network (GPRS, BT PAN, httpd) | yes | loopback | pending (fw89-siegsm-port); PAN plan P3 |
-| K67 | OBEX/AT on the UART | tested | AT, `AT+IPR`, a session and sieobex push/pull tested (obex_speed_test, D126); the rest untested | pending (fw89-test-health) |
+| K67 | OBEX/AT on the UART | tested | AT, `AT+IPR`, a session and sieobex push/pull tested (obex_speed_test, D126, D127); the rest untested | pending (fw89-test-health) |
 | K67a | Speed back to 115200 on a cable change (D126) | accessory lines | not yet: no SGOLD accessory lines (P12); the 3 s rule and `+++` bring it back | **exception** until P12 |
 | K68 | Video | app | app, ARM path | pending (fw89-video) |
 | K69 | RTC | yes | yes | **equal** |

@@ -4413,7 +4413,8 @@ which ran at 115200 only. Stock facts: [hw/usart-speed.md](hw/usart-speed.md); F
 **Decision:**
 - **`AT+IPR` as on the stock**, with the stock's family list: NewSGold up to 921600, SGOLD up to
   460800, without any speed whose divider error at FW89's clock is over 1 % (none is: at most
-  0.10 %, at 921600). The answer goes out at the old speed, and the port switches once it has
+  0.10 %, at 921600). *Amended by D127:* one list for both families, with faster speeds. The
+  answer goes out at the old speed, and the port switches once it has
   drained (40 ms). `AT+IPR?` reports the speed, 0 for the start speed. `ATZ` and `AT&F` keep it.
 - **The BFB speed frame** (BFB mode exists only on FW89: on the stock `AT^SBFB=1` is BFC) is
   accepted for the same speeds. node-sie-serial's codes 230000 and 460000 ask for 230400 and
@@ -4442,3 +4443,33 @@ pmb887x_serial.c (TCGETS/TCSETS with the speed, drained first, refused beyond 2 
 test/emu/obex_speed_test.py on the EL71 and S66 (`emu_test obex-speed`). The emulator ignores the
 host side's speed, so a wrong speed is tested on the host only
 ([emu-gaps/2026-12-18-host-serial-speed-not-modelled.md](emu-gaps/2026-12-18-host-serial-speed-not-modelled.md)).
+
+## D127. The cable's port offers speeds above 921600, the same list on both families
+
+*Owner, 2026-12-18: stock phones and service tools go faster than 921600 (1228800, 1600000);
+find what the stock offers and offer the rates the USART makes at FW89's clock through the stock's
+mechanism, with the same answers and fallback.* Amends D126's list.
+
+**Decision:**
+- **`AT+IPR=?` lists** the stock NewSGold list (1200 to 921600), then 1228800, 1500000, 1625000,
+  2000000, 3000000 and 3250000, **on both families**, less any speed the USART can't make within
+  1 % at the running clock (none at 52 MHz: at most 0.10 %). Everything else stays as D126 says:
+  the same answers, the switch after the answer, the same ways back to 115200, the BFB speed frame
+  for the same speeds.
+- **No stock path is copied for these speeds**, because there is none: AT, BFC and the CMUX all go
+  through one code table that ends at 921600, and the bootcore's service table too
+  ([hw/usart-speed.md](hw/usart-speed.md) facts 17-25). `AT+IPR` is the mechanism; only the list
+  is longer.
+
+**Why:** the faster speeds are the ones USB serial adapters make: an FT232R 1500000, 2000000 and
+3000000 exactly, a PL2303 1228800 and 1625000 (the owner's EL71 cable ran 1625000); 3250000 is
+the USART's ceiling at 52 MHz (BG 0, FDV 0). A client that knows only the stock's list never asks
+for them. On the S66 the stock stops at 460800 because of its 26 MHz clock and its list, not the
+USART; FW89's clock makes the same rates on both chips (D117), and a client stepping down after a
+failure needs the speeds in between. Whether FW89's receive path keeps up at 2 and 3 MBd on a
+real phone is open: the emulator doesn't pace the host side, and a client that loses bytes
+there falls back (FW89 after 3 s, sieobex to the next speed down).
+
+**Implementation:** obexd's `speed_list` and `pick_speeds()`; test/emu/obex_speed_test.py
+expects the list on both boards and negotiates 3250000; sieobex's `tests/hw` scripts check it on
+a cable.
