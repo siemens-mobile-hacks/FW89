@@ -9,12 +9,13 @@
 
 #include <fw89/bluetooth.h>
 #include <fw89/system/store.h>
+#include <fw89/t9.h>
 
 #include "settings.h"
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_RAM_WIDGET + 1)
+#define SYS_COUNT (FW89_SYS_T9_NEXT + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -385,12 +386,33 @@ enum {
 	L_TAGS,
 	L_LATIN1,
 	L_CP1251,
+	L_INPUT,
+	L_T9,
+	L_LEARN,
+	L_NEXT,
+	L_DICTIONARY,
 	L_COUNT
 };
 
 static void language_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	switch (i) {
+		case L_INPUT:
+			r->kind = FW89_ROW_SECTION;
+			r->label = fw89_tr("t9.input");
+			break;
+		case L_T9:
+			toggle(r, "t9.predict", st_get(FW89_SYS_T9));
+			break;
+		case L_LEARN:
+			toggle(r, "t9.learn", st_get(FW89_SYS_T9_LEARN));
+			break;
+		case L_NEXT:
+			toggle(r, "t9.next", st_get(FW89_SYS_T9_NEXT));
+			break;
+		case L_DICTIONARY:
+			r->label = fw89_tr("t9.dictionary");
+			break;
 		case L_INTERFACE:
 		case L_TAGS:
 			r->kind = FW89_ROW_SECTION;
@@ -415,11 +437,86 @@ static void language_build(fw89_screen *s) {
 	/* The SDK rebuilds this screen before st_set returns. */
 	load(FW89_SYS_LANGUAGE);
 	fw89_title(s, fw89_tr("settings.language"));
-	fw89_list(s, L_COUNT, -1, language_row, L_ENGLISH + (unsigned)st_get(FW89_SYS_LANGUAGE));
+	unsigned count = L_COUNT;
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	count = L_INPUT;
+#endif
+	fw89_list(s, count, -1, language_row, L_ENGLISH + (unsigned)st_get(FW89_SYS_LANGUAGE));
 	back_softkeys(s, true);
 }
 
+static void dictionary_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	static char word[FW89_T9_BYTES];
+	if (i < 2)
+		r->label = fw89_tr(i ? "t9.clear" : "t9.add");
+	else if (fw89_t9_word(i - 2, word, sizeof(word)))
+		r->label = word;
+}
+
+static void dictionary_build(fw89_screen *s) {
+	char word[FW89_T9_BYTES];
+	unsigned count = 0;
+	while (fw89_t9_word(count, word, sizeof(word)))
+		count++;
+	fw89_title(s, fw89_tr("t9.dictionary"));
+	fw89_list(s, count + 2, FW89_ROW_SINGLE, dictionary_row, 0);
+	back_softkeys(s, true);
+}
+
+static bool add_word(fw89_screen *s, const char *text, const char **why) {
+	(void)s;
+	int ret = fw89_t9_add(text);
+	if (ret)
+		*why = fw89_tr(ret == -EINVAL ? "t9.invalid" : "t9.failed");
+	return !ret;
+}
+
+static void delete_word(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	unsigned i = fw89_list_focus(s);
+	char word[FW89_T9_BYTES];
+	if (i > 1 && !fw89_t9_word(i - 2, word, sizeof(word)))
+		return;
+	if (fw89_t9_delete(i == 1 ? NULL : word))
+		fw89_toast(fw89_tr("t9.failed"), FW89_ICON_WARNING);
+	fw89_screen_rebuild(s);
+}
+
+static void dictionary_activate(fw89_screen *s, unsigned i) {
+	if (!i) {
+		struct fw89_editor_def def = {
+		        .title = fw89_tr("t9.add"), .max = FW89_T9_LENGTH, .done = add_word};
+		fw89_editor_push(fw89_screen_app(s), &def, NULL);
+		return;
+	}
+	char word[FW89_T9_BYTES];
+	if (i > 1 && !fw89_t9_word(i - 2, word, sizeof(word)))
+		return;
+	struct fw89_dialog d = {.title = fw89_tr(i == 1 ? "t9.clear_all" : "t9.delete"),
+	        .name = i == 1 ? NULL : word,
+	        .left = fw89_tr("ui.ok"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = delete_word};
+	fw89_dialog_show(s, &d);
+}
+
+static const struct fw89_screen_def dictionary = {
+        .id = "dictionary", .build = dictionary_build, .activate = dictionary_activate};
+
 static void language_activate(fw89_screen *s, unsigned row) {
+	if (row == L_DICTIONARY) {
+		fw89_screen_push(fw89_screen_app(s), &dictionary, NULL);
+		return;
+	}
+	if (row >= L_T9 && row <= L_NEXT) {
+		int id = FW89_SYS_T9 + row - L_T9;
+		if (st_set(id, !st_get(id))) {
+			load(id);
+			fw89_toast(fw89_tr("t9.failed"), FW89_ICON_WARNING);
+		}
+	}
 	if (row == L_ENGLISH || row == L_RUSSIAN) {
 		/* Every screen is built again in the new language. */
 		st_set(FW89_SYS_LANGUAGE, row - L_ENGLISH);

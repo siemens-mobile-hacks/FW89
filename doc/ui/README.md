@@ -315,6 +315,25 @@ state follow as mediad's and audiod's events arrive.
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar | – |
 
+<a id="predictive-text-t9"></a>
+
+**Predictive text (T9)** is optional for message bodies. In Settings → Language → Text
+input, turn on T9 prediction before opening the editor. Learning and next-word suggestions
+have separate switches, both on by default.
+
+- Press 2–9 once per letter. The strip shows the candidate number and alternatives. An
+  ellipsis marks a prefix and stays out of the text. Press `#` to cycle, or to change case
+  when there are no candidates. Clear backs up one digit and searches again.
+- Press `1` for space. At the end of the message, `>` marks a possible next word. Right
+  accepts it with a space. Typing a digit starts a fresh word. Try `4663` and `#` for
+  Good/Home, or `664237`, `1`, Right, Right in Russian for «Привет как дела».
+- Hold `1` to spell the current word from scratch by multi-tap. If a lookup fails, the
+  editor keeps the visible prefix for manual completion. Press `1` to return to T9.
+  The usual punctuation, symbol, numeric and alphabet keys still work.
+- Learning remembers confirmed words and adjacent pairs locally, even if the message
+  is never sent. Turning learning off keeps earlier entries. My dictionary lets you
+  add and delete words or clear all words and pairs. Reset settings keeps the dictionary.
+
 **Multi-tap editor** (rename, new folder, the browser's address): the keys are the stock
 EL71's, as facts from its firmware (the addresses are below, under *Letters*).
 - *Header:* the title and the input-mode pill: `Abc`, `abc`, `ABC`, `123` (Russian letters:

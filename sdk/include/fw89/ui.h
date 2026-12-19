@@ -292,6 +292,10 @@ struct fw89_editor_def {
 /* The multi-tap editor as a screen of its own (doc/ui/README.md, "Multi-tap editor"). */
 fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
 
+/* Like fw89_editor_push, with optional prediction and learning for ordinary prose.
+   Never use for secrets. Numeric fields, extensions and FAT names always use multi-tap. */
+fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+
 /* --- Terminal ----------------------------------------------------------------------------- */
 
 /*

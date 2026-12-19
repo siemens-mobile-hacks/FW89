@@ -46,6 +46,8 @@ void mt_toggle_digits(struct mt *m);
 void mt_next_lang(struct mt *m);
 /* Inserts a string (from the symbol table) at the cursor; false if refused (FAT, length). */
 bool mt_insert(struct mt *m, const char *s);
+/* Replace previous characters with a normalized English or Russian candidate. */
+bool mt_replace_word(struct mt *m, unsigned previous, const char *word);
 /* Right softkey: erases the character before the cursor. False if nothing was erased. */
 bool mt_erase(struct mt *m);
 void mt_left(struct mt *m);

@@ -5353,3 +5353,29 @@ The stock takes 160 × 120 from its 176 × 144 recording row in format 4, whose 
 
 **Debug.** `fw89 camera-dump [SIZE]` writes one raw frame with the CIF's and the sensor's registers (siecamera's SCAMRAW1) to /card/fw89var/camera, and `fw89 camera-bench` times every size's encode from a synthetic frame. siecamera's `tools/siecamera_raw.py` renders a dump, a raw file or an old FW89 BMP under every plausible format.
 
+
+## D139. Optional predictive input for prose
+
+FW89 uses the MIT editor and lookup logic from 7cmOS with independently licensed
+English and Russian lists (see `assets/t9/PROVENANCE`). No proprietary T9 engine or
+phone dictionary is used. The SMS body opts in through `fw89_prose_push`. Prediction
+starts off. The ordinary editor, including file names, URLs and numbers, keeps its
+existing behaviour. See [the controls](ui/README.md#predictive-text-t9).
+
+**Space and latency.** An offline generator indexes the first four keys of each word
+and stores one byte per letter in flash. Russian inflections use stems and shared
+endings. The editor expands only the matching candidates into UTF-8. The S66 shell
+and 8 MiB S66 RAM build have no Messages and retain multi-tap alone.
+
+**Personal data.** Learning and next-word suggestions have independent switches.
+Only whole words typed and confirmed in a predictive editor can be learned. The
+editor never scans existing messages. Confirming a word can teach the dictionary
+even if the message is later discarded. Clearing history removes words and pairs.
+Disabling learning leaves the dictionary intact.
+
+The UI thread keeps up to 128 personal words and 128 pairs in a lazily allocated
+cache. This bounds memory without adding SQLite to the firmware. Rank by frequency
+then recency, preferring exact words to prefixes. Evict the oldest automatic entry
+first and keep manual additions. Save occupied entries to `FW89_VAR_SETTINGS/t9-v1`
+through safefile (D28) on editor close and after manual changes. A power loss during
+editing can lose the latest learning. Built-in prediction works without storage.

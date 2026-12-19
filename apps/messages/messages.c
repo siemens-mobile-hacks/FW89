@@ -177,7 +177,10 @@ static void edit(fw89_screen *s, unsigned i) {
 	struct fw89_editor_def e = {.title = fw89_tr(i ? "messages.text" : "messages.to"),
 	        .text = i ? m->text : m->number, .max = i ? 480 : 20, .digits = !i,
 	        .done = i ? body_done : number_done, .count = i ? body_count : NULL};
-	fw89_editor_push(fw89_screen_app(s), &e, m);
+	if (i)
+		fw89_prose_push(fw89_screen_app(s), &e, m);
+	else
+		fw89_editor_push(fw89_screen_app(s), &e, m);
 }
 
 static void send_confirmed(fw89_screen *s, bool yes) {

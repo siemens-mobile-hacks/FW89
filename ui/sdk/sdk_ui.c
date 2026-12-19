@@ -821,6 +821,9 @@ enum {
 	SYS_CPU_MAX = 8,
 	SYS_RAM_WIDGET = 9,
 	SYS_CPU_TRIAL = 10,
+	SYS_T9,
+	SYS_T9_LEARN,
+	SYS_T9_NEXT,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -841,6 +844,9 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_RAM_WIDGET, "ram_widget", 0),
         /* Set while 208 MHz hasn't yet run TRIAL_MS since it was applied (cpu_apply()). */
         SETTINGS_KEY_BOOL(SYS_CPU_TRIAL, "cpu_208_trial", 0),
+        SETTINGS_KEY_BOOL(SYS_T9, "t9", 0),
+        SETTINGS_KEY_BOOL(SYS_T9_LEARN, "t9_learn", 1),
+        SETTINGS_KEY_BOOL(SYS_T9_NEXT, "t9_next", 1),
 };
 
 static const struct settings_ns sys_ns = {
@@ -967,6 +973,15 @@ static int32_t cpu_cap_mhz(enum cpu_level level) {
 
 int fw89_sys_get(int id, int32_t *value) {
 	switch (id) {
+		case FW89_SYS_T9:
+			*value = sys_int(SYS_T9);
+			return 0;
+		case FW89_SYS_T9_LEARN:
+			*value = sys_int(SYS_T9_LEARN);
+			return 0;
+		case FW89_SYS_T9_NEXT:
+			*value = sys_int(SYS_T9_NEXT);
+			return 0;
 		case FW89_SYS_LANGUAGE:
 			*value = ui_lang_get();
 			return 0;
@@ -1036,6 +1051,21 @@ static bool is_bool(int32_t value) {
 int fw89_sys_set(int id, int32_t value) {
 	int ret = 0;
 	switch (id) {
+		case FW89_SYS_T9:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_T9, value);
+			break;
+		case FW89_SYS_T9_LEARN:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_T9_LEARN, value);
+			break;
+		case FW89_SYS_T9_NEXT:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_T9_NEXT, value);
+			break;
 		case FW89_SYS_LANGUAGE:
 			if (value < 0 || value >= UI_LANG_COUNT)
 				return -ERANGE;
@@ -1150,6 +1180,9 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_SLIDER_LOCK, sys_keys[SYS_SLIDER_LOCK - 1].def},
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
+	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
+	        {FW89_SYS_T9_LEARN, sys_keys[SYS_T9_LEARN - 1].def},
+	        {FW89_SYS_T9_NEXT, sys_keys[SYS_T9_NEXT - 1].def},
 	        {FW89_SYS_CPU_MAX_MHZ, sys_keys[SYS_CPU_MAX - 1].def},
 	        {FW89_SYS_EQ, AUDIOD_EQ_FLAT},
 	        {FW89_SYS_PAUSE_ON_UNPLUG, AUDIOD_PAUSE_ON_UNPLUG_DEFAULT},
@@ -1260,6 +1293,9 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_CPU_WIDGET] = "cpu_widget",
 	        [FW89_SYS_CPU_MAX_MHZ] = "cpu_max_mhz",
 	        [FW89_SYS_RAM_WIDGET] = "ram_widget",
+	        [FW89_SYS_T9] = "t9",
+	        [FW89_SYS_T9_LEARN] = "t9_learn",
+	        [FW89_SYS_T9_NEXT] = "t9_next",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
