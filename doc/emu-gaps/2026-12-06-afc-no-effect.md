@@ -1,6 +1,6 @@
 # The AFC output has no effect on the radio
 
-- Phone(s): el71, s75
+- Phone(s): el71, s75, e71 (the Bright 6PLA model reads no AFC and no R7 either)
 - Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
   rechecked 2026-12-19: AFC still doesn't pull the reference (gsm-air and the RF models unchanged).
   Filed on /workspace/pmb887x-emu, commit ef7555cf19, binary
@@ -15,6 +15,11 @@ model reads them: the HD15515x and the GSM air model (`qemu/hw/gsm/`) have no re
 error. Their only AFC code is in the unrelated BCM2141. The cell's carrier is therefore always
 exact. In FW89's gsm-sync test the DSP reports an FCCH frequency offset of 7 (EL71) and −15 (S75)
 at AFC 0x4800. These come from the emulated noise, not from the AFC value.
+
+Since 2026-12-19 this also hides FW89's AFC move after a found FCCH that is too far off
+(doc/hw/gsm-l1-rf-bright6pla.md facts 29–31): the word is 0 or within ±15, never beyond 0x167, so
+the move never runs in the emulator. A user's E71 reads about −990 on every try, an EL71 about
+410 on one channel; only hardware checks the move (that doc's "Hardware test").
 
 ## What should happen
 

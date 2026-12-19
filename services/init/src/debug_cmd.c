@@ -491,7 +491,10 @@ static int radio_cmd(int argc, char *argv[]) {
    "telephony: l1ctl ..."), or every SECONDS from now on, or no more:
    "telephony: report every <seconds> <0|-errno>", "telephony: report off <0|-errno>".
    telephony subrange up|down (E71): the Bright's sub-range one step, as the camp's watch moves
-   it (saved into EEFULL 5436, the next radio start takes it): "telephony: subrange <0|-errno>". */
+   it (saved into EEFULL 5436, the next radio start takes it): "telephony: subrange <0|-errno>".
+   telephony afc OFFSET: OFFSET (the oscillator model's units, -30000..30000; 0 ends it) added to
+   the AFC's correction for the cell searches from now on, a hardware test of the receiver's
+   frequency (doc/hw/gsm-l1-rf-bright6pla.md, "Hardware test"): "telephony: afc trial <n> <0|-errno>". */
 static int telephony_cmd(int argc, char *argv[]) {
 	char *end = NULL;
 	unsigned long s = 0;
@@ -503,8 +506,20 @@ static int telephony_cmd(int argc, char *argv[]) {
 		printf("telephony: subrange %d\n", ret);
 		return ret;
 	}
+	if (argc == 3 && strcmp(argv[1], "afc") == 0) {
+		long v = strtol(argv[2], &end, 10);
+
+		if (*end != '\0' || v < -30000 || v > 30000) {
+			printf("telephony: usage telephony afc OFFSET (-30000..30000, 0 ends it)\n");
+			return -1;
+		}
+		ret = telephony_afc_trial(v);
+		printf("telephony: afc trial %ld %d\n", v, ret);
+		return ret;
+	}
 	if (argc < 2 || argc > 3 || strcmp(argv[1], "report") != 0) {
-		printf("telephony: usage telephony report [SECONDS|off] | telephony subrange up|down\n");
+		printf("telephony: usage telephony report [SECONDS|off] | telephony subrange up|down | "
+		       "telephony afc OFFSET\n");
 		return -1;
 	}
 	if (argc == 2) {
