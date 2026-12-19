@@ -131,7 +131,7 @@ def check_progress(phone, label, start):
     timing = need(phone, TIMING, held.end(), f'{label}: no "storage: erase timing" line', 5)
     # A block that reads erased and passes the chip's blank check is not erased again: only the
     # performance command set's dies have it (doc/hw/nor-flash.md, "Skipping erased blocks").
-    blank_check = re.search(rb'flash cs0 (0020:8819|0089:887e) ', phone.log.read_bytes())
+    blank_check = re.search(rb'flash cs0 (0020:8819|0089:887e) ', phone.log())
     erased = int(timing.group(2))
     if int(timing.group(1)) != total or timing.group(3) != b'0' or \
             not (0 < erased <= total if blank_check else erased == total):

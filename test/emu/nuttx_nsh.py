@@ -48,8 +48,9 @@ PROMPT = 'nsh> '
 UPTIME = re.compile(r'cat /proc/uptime\r?\n\s*([0-9]+\.[0-9]+)')
 OSTEST_FAILURE = re.compile(r'ERROR|FAIL\b|FAILED|nerrors=[1-9]')
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
+# powerd logs a session's first five battery readings (GAUGE_WINDOW); the last can follow the UI.
 STACK_LINE = re.compile(r'telephony: |<[0-9a-f]{4}> |D[A-Z0-9]+ (DEBUG|INFO|NOTICE|ERROR|FATAL) '
-                        r'|cpu: run=\S+ .* by=(l1|sim|radio) ')
+                        r'|cpu: run=\S+ .* by=(l1|sim|radio) |powerd: first reading [1-5] ')
 
 TRACE_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\]\s+WRITE\[4\]\s+' + PM_WADOG_REG +
                          r':\s+([0-9A-Fa-f]{8})')
