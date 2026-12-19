@@ -90,7 +90,10 @@ def wrappers(out, nuttx_include):
     tools = out / 'tools'
     (tools / 'bin').mkdir(parents=True)
     inc = gcc_include('arm-none-eabi-gcc')
-    cpu = '-mcpu=arm926ej-s -mfloat-abi=soft -marm'
+    # Function and data sections: the javavm package's link (fw89pkg.py, --gc-sections) then
+    # drops what nothing reaches, as it does for the rest of every package (D127: 59 KB of
+    # code, 136 KB of record).
+    cpu = '-mcpu=arm926ej-s -mfloat-abi=soft -marm -ffunction-sections -fdata-sections'
     common = f'-D__NuttX__ -include {tools}/nuttx_undefs.h -nostdinc -isystem {nuttx_include} -isystem {inc}'
     common += f' -L{tools}/lib'
     (tools / 'nuttx_undefs.h').write_text('/* nuttx/compiler.h defines helper macros that clash with names '

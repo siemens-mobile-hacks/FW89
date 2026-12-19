@@ -4973,6 +4973,21 @@ Free apps area with all 17 default modules: EL71/E71 10540 of 15872 KiB; S66 972
     checks that nothing outside the disk changed. The apps range was among its allowed ranges
     before and stays so, as the flasher writes it.
 
+**Unused code in packages (owner, 2026-12-18).** Every package's link (`fw89pkg.py elf`) has
+used `ld -r --gc-sections` since D111, rooted in the manifest's entry and the
+`.fw89.exports` names. Measured against a final link with the same roots (EL71, FFmpeg), it
+keeps exactly as much: 1 363 288 bytes of code from 1 645 488 in the objects. FFmpeg's code is
+what its 40 exports reach, nearly all of it through the codec, parser and demuxer lists, which
+stay whole (every decoder kept); only `avformat_find_stream_info` reaches 14.8 KB on its own.
+The "about 1118 KiB built in" figure compared KiB with bytes and other flags: FFmpeg was ARM
+code built in too. The one input that GC could not cut was phoneME, whose merged C++ sources
+were built without function sections. They now are (`tools/java/build_phoneme.py`). javavm:
+code 754 368 → 695 192 bytes, read-only data 243 771 → 232 883, relocations 36 935 → 33 560,
+record 1 765 376 → 1 626 112, j2me.pkg89 671 834 → 618 243. Every other package is unchanged.
+The java test passes on it. Constructors stay refused (fw89pkg.py), so nothing reached only
+through `.init_array` exists to keep. A relocation costs 20 bytes in a record: FFmpeg's 20 952
+are 409 KiB of its 2032 KiB, a possible later saving.
+
 **Not moved yet, and why:**
 - **Mbed TLS for the browser and the SDK's `fw89_tls_*` (257 KiB in the core).** The browser and
   the debug HTTPS server use it through the SDK's TLS API (19 functions in `sdk/src/tls.c`).
