@@ -137,6 +137,9 @@ endif()
 # Registry order for the SDK and Other. Keypad positions live in ui/appmgr/appmgr.c.
 set(FW89_APP_ORDER uidemo hello music files apps browser j2me terminal messages simmenu developer settings about pictures video viewer)
 set_property(GLOBAL PROPERTY FW89_APPS)
+if(FW89_BOARD MATCHES "^(sgold2-240x320|el71|e71)$")
+	set(FW89_DIRECT_CAMERA ON)
+endif()
 # Apps that are UI-app packages in the apps area instead of code in the image (D131): the image
 # keeps a stub of each (ui/appmgr/packaged.c), and the build leaves OUT/packages/<name>.elf, which
 # the flasher preinstalls.
@@ -172,7 +175,7 @@ endif()
 if(FW89_PACKAGED_APPS STREQUAL "default")
 	# Images with an apps area; RAM-boot payloads and the S66 shell have none.
 	if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
-		set(FW89_PACKAGED music browser j2me pictures video viewer documents)
+		set(FW89_PACKAGED music browser j2me pictures video viewer documents camera)
 	else()
 		set(FW89_PACKAGED)
 	endif()

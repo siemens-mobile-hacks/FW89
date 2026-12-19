@@ -5536,3 +5536,16 @@ it with "0 repaired" and no format (doc/hw/nor-flash.md fact 38, "Skipping erase
 of 130 s, and a test's boot reaches `fw89_main: ui` in about 5 s on the EL71 and S75 instead of
 134 s and 325 s. The S75's first start on an erased region still takes about 320 s; only the
 tests that check it wait that long.
+
+## D135. EL71 and E71 use one CIF buffer for preview and stills
+
+FW89 uses the stock single-frame preparation and trigger for both preview and photos.
+This bounds DMA ownership to one 320 × 240 planar frame. A worker converts it to BGR
+and saves a BMP on request. The app follows D131 and is built in for RAM boot.
+The hardware layer polls completion, keeps SDRAM available during capture and blocks
+reopening after a failed drain. The stock continuous ring, EEPROM tuning, flash and
+recording are outside this first implementation.
+
+Sensor defaults come from the owner's model-specific v45 image. The extractor verifies
+probe order and the startup scripts before including them. The S75 and S66 use separate
+display bridges and cannot use the direct CIF driver. See [camera hardware](hw/camera-stock.md).

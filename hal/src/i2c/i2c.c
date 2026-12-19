@@ -11,6 +11,7 @@
 #include <stdbool.h>
 
 #include <hal/i2c.h>
+#include "../camera/sensor.h"
 #include <hal/os.h>
 #include <pmb887x.h>
 
@@ -38,7 +39,7 @@ static void status_clear(void) {
 }
 
 static bool failed(void) {
-	return (I2C_PIRQSS & I2C_PIRQSS_NACK) != 0 || I2C_ERRIRQSS != 0;
+	return (I2C_PIRQSS & (I2C_PIRQSS_NACK | I2C_PIRQSS_AL)) != 0 || I2C_ERRIRQSS != 0;
 }
 
 /*
@@ -90,7 +91,7 @@ static int end_wait(void) {
 		/* One read for both: a NACK and the end set between two reads looked like success. */
 		uint32_t protocol = I2C_PIRQSS;
 
-		if ((protocol & I2C_PIRQSS_NACK) != 0 || I2C_ERRIRQSS != 0)
+		if ((protocol & (I2C_PIRQSS_NACK | I2C_PIRQSS_AL)) != 0 || I2C_ERRIRQSS != 0)
 			return -EIO;
 		if ((protocol & I2C_PIRQSS_TX_END) != 0)
 			return 0;
@@ -172,7 +173,7 @@ static int read_locked(uint8_t addr, uint8_t *data, size_t n) {
 		bool past = late(start);
 		uint32_t protocol = I2C_PIRQSS;
 
-		if ((protocol & I2C_PIRQSS_NACK) != 0 || I2C_ERRIRQSS != 0)
+		if ((protocol & (I2C_PIRQSS_NACK | I2C_PIRQSS_AL)) != 0 || I2C_ERRIRQSS != 0)
 			return finish(-EIO);
 		if ((protocol & I2C_PIRQSS_RX) != 0)
 			receiving = true;
@@ -280,4 +281,57 @@ int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value) {
 		abort_transfer();
 	return write_locked(addr, &reg, 1, &value, 1);
 #endif
+}
+
+static void select_pin(unsigned pin, uint32_t config) {
+	GPIO_PIN(pin) |= 0x8000;
+	GPIO_PIN(pin) = config;
+}
+
+/* A057AC1C and A04F9690. Keep the PMIC pair parked only for one register transfer.
+ * The two-byte Micron read holds the bus between packets, then needs an explicit STOP. */
+int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t n) {
+	if (!initialized || !((addr == 0x30 && n == 1) || (addr == 0x5d && n == 2)))
+		return -EINVAL;
+	hal_mutex_lock(&lock);
+	uint32_t scl = GPIO_PIN(GPIO_I2C_SCL), sda = GPIO_PIN(GPIO_I2C_SDA);
+	uint32_t cam_scl = GPIO_PIN(54), cam_sda = GPIO_PIN(52);
+	uint32_t clc = I2C_CLC, config = I2C_ADDRCFG, div = I2C_FDIVCFG, fifo = I2C_FIFOCFG;
+	bool hold = read && addr == 0x5d;
+	I2C_RUNCTRL = 0;
+	select_pin(52, 0x1222);
+	select_pin(54, 0x1244);
+	select_pin(GPIO_I2C_SCL, 0x8000);
+	select_pin(GPIO_I2C_SDA, 0x8000);
+	I2C_CLC = 0x400;
+	I2C_ADDRCFG = hold ? 0x80000 : 0x280000;
+	I2C_FIFOCFG = 0x30022;
+	I2C_FDIVCFG = 0x4003d;
+	I2C_RUNCTRL = I2C_RUNCTRL_RUN;
+	int ret = write_locked(addr, &reg, 1, data, read ? 0 : n);
+	if (!ret && read)
+		ret = read_locked(addr, data, n);
+	if (hold && !ret) {
+		I2C_ENDDCTRL = I2C_ENDDCTRL_SETEND;
+		uint64_t start = hal_time_us();
+		while ((I2C_BUSSTAT & I2C_BUSSTAT_BS) != I2C_BUSSTAT_BS_FREE) {
+			if (late(start)) {
+				ret = finish(-ETIMEDOUT);
+				break;
+			}
+		}
+	}
+	I2C_RUNCTRL = 0;
+	select_pin(GPIO_I2C_SCL, scl);
+	select_pin(GPIO_I2C_SDA, sda);
+	select_pin(52, cam_sda);
+	select_pin(54, cam_scl);
+	I2C_CLC = clc;
+	I2C_ADDRCFG = config;
+	I2C_FIFOCFG = fifo;
+	I2C_FDIVCFG = div;
+	I2C_RUNCTRL = I2C_RUNCTRL_RUN;
+	status_clear();
+	hal_mutex_unlock(&lock);
+	return ret;
 }

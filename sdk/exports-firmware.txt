@@ -86,3 +86,8 @@ statfs
 # The CJK fallback fonts (cjkfont, the cjkfont package): LVGL's readers of its font format.
 lv_font_get_bitmap_fmt_txt
 lv_font_get_glyph_dsc_fmt_txt
+
+# The direct-CIF camera (fw89/system/camera.h).
+fw89_camera_open
+fw89_camera_frame
+fw89_camera_close

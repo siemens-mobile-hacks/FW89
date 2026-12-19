@@ -365,3 +365,9 @@ add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n
 add_test(NAME ui.icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_icons.py" --check)
 add_test(NAME ui.pixel_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_pixel_icons.py" --check)
 add_test(NAME ui.glyphs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/fonts/check_glyphs.py")
+
+add_executable(test_camera_photo test_camera_photo.c "${FW89_ROOT}/apps/camera/photo.c")
+target_include_directories(test_camera_photo PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/apps/camera")
+target_compile_options(test_camera_photo PRIVATE ${UI_WARNINGS} -UNDEBUG ${UI_SANITIZE})
+target_link_options(test_camera_photo PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.camera_photo COMMAND test_camera_photo)

@@ -1616,6 +1616,14 @@ static void dispatch(const struct fw89_key *k) {
 		sw_key(k);
 		return;
 	}
+	if (k->role == FW89_ROLE_CAMERA) {
+		struct fw89_app *camera = app_by_id("camera");
+		if (camera && fg != camera) {
+			if (k->type == FW89_KEY_PRESS)
+				user_open(camera);
+			return;
+		}
+	}
 	ui_screen_key(ui_front(), k);
 	show_front();
 }
