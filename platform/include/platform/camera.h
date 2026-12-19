@@ -9,8 +9,8 @@
 #define CAMERA_BGR_BYTES (CAMERA_WIDTH * CAMERA_HEIGHT * 3)
 
 /* The still sizes, the stock's CamAE choices (doc/hw/camera-stock.md): 1280x1024, 640x480,
-   320x240, 160x120 and the 240x320 wallpaper. */
-#define CAMERA_SIZES 5
+   320x240 and the 240x320 wallpaper. */
+#define CAMERA_SIZES 4
 struct camera_size {
 	uint16_t width, height;
 	uint8_t mode; /* siecamera_modes row the CIF runs */

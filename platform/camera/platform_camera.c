@@ -9,12 +9,11 @@
 #include <hal/camera.h>
 #include <hal/os.h>
 
-/* Halved sizes come from the 1280x960 frame (row 1) or the 320x240 one (row 2). */
+/* Halved sizes come from the 1280x960 frame (row 1). */
 const struct camera_size camera_sizes[CAMERA_SIZES] = {
         {1280, 1024, 0, false, 0, 0},
         {640, 480, 1, true, 0, 0},
         {320, 240, 2, false, 0, 0},
-        {160, 120, 2, true, 0, 0},
         {240, 320, 1, true, 200, 80},
 };
 

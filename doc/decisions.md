@@ -5331,17 +5331,16 @@ The EL71/E71 CIF and sensor code moved from hal/src/camera to `third_party/sieca
 
 **Format.** The handset's frames show the CIF's format 2 is 4:2:0 multiplexed by row pairs: a luma row, then luma and chroma in alternating 16-byte bursts, the chroma bursts alternating between the planes ([camera hardware](hw/camera-stock.md), "What the CIF writes"). FW89 programs the same registers as the stock and decodes this layout. The stock's OmniVision tables set full-range output, so the conversion is full-range BT.601 (JFIF). The OV9655 is set to send Cr first; the MT9M111 keeps its default, Cb first. Both need a dump from hardware to confirm.
 
-**Sizes.** The stock's five CamAE sizes, largest first; the default is 1280 × 1024, chosen because the stock's own default was not found and accepted by the owner (2026-12-19):
+**Sizes.** Four of the stock's five CamAE sizes, largest first; the default is 1280 × 1024, chosen because the stock's own default was not found and accepted by the owner (2026-12-19):
 
 | Size | CIF | Frame buffer | JPEG work memory |
 |---|---|---|---|
 | 1280 × 1024 | 1280 × 1024, row 0 | 1966080 bytes | 43448 bytes |
 | 640 × 480 | 1280 × 960 (row 1), halved | 1843200 bytes | 28088 bytes |
 | 320 × 240 | 320 × 240 (row 2, the CIF scales) | 115200 bytes | 14648 bytes |
-| 160 × 120 | 320 × 240, halved | 115200 bytes | 10808 bytes |
 | 240 × 320 (wallpaper) | 1280 × 960, halved, then cropped at 200,80 | 1843200 bytes | 18488 bytes |
 
-The stock takes 160 × 120 from its 176 × 144 recording row in format 4, whose layout is unknown, so FW89 halves the 320 × 240 frame instead. The preview stays 320 × 240 in its own 115200-byte buffer for the session. A still's buffer is allocated with hal_dma_alloc for the capture and freed afterwards with the new hal_dma_free (the bare-metal pool keeps it). A CIF that would not stop keeps its buffer for good, as before. The largest still needs about 2 MB of heap while it is taken, the preview another 115 KB.
+The stock's 160 × 120 is not offered (the owner, 2026-12-19): a stored 160 × 120 choice ("size" 3 in the camera namespace) falls back to the default, and the wallpaper keeps its stored value 4. The preview stays 320 × 240 in its own 115200-byte buffer for the session. A still's buffer is allocated with hal_dma_alloc for the capture and freed afterwards with the new hal_dma_free (the bare-metal pool keeps it). A CIF that would not stop keeps its buffer for good, as before. The largest still needs about 2 MB of heap while it is taken, the preview another 115 KB.
 
 **JPEG.** The stock encodes in software on the ARM with IJG libjpeg 6b; the CIF has no encoder and no DSP role was found. FW89's tree has only libjpeg-turbo's decoder, so siecamera has its own baseline encoder: 4:2:0, the standard's Annex K tables scaled by the IJG quality formula, a fixed-point AAN DCT, written through a callback while it reads the frame 16 rows at a time, with no RGB copy. Settings offers quality Low 60, Normal 80 (default) and High 92. Host tests decode every size with Pillow at 45 to 53 dB against the 4:2:0 reference.
 

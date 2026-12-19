@@ -131,7 +131,7 @@ int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t 
 	return 0;
 }
 
-static uint8_t file[2 * 1024 * 1024];
+static uint8_t file[4 * 1024 * 1024];
 static size_t file_size;
 static int collect(void *ctx, const void *data, size_t n) {
 	(void)ctx;
@@ -201,9 +201,8 @@ int main(void) {
 	assert(!camera_frame(bgr) && bgr[0] < 40 && bgr[2] > 230);
 	assert(camera_frame(NULL) == -EINVAL);
 
-	/* Stills: every size's JPEG, a BMP, a write error. */
-	static const unsigned sizes[][2] = {
-	        {1280, 1024}, {640, 480}, {320, 240}, {160, 120}, {240, 320}};
+	/* Stills: every size's JPEG and BMP, a write error. */
+	static const unsigned sizes[][2] = {{1280, 1024}, {640, 480}, {320, 240}, {240, 320}};
 	for (unsigned i = 0; i < CAMERA_SIZES; i++) {
 		unsigned w = 0, h = 0;
 		file_size = 0;
@@ -213,12 +212,20 @@ int main(void) {
 	}
 	assert(strstr(logs, "camera: still 1280x1024 JPEG q80"));
 	assert(strstr(logs, "CIF crop 0,0 1280x1024 -> 1280x1024 format 2"));
-	file_size = 0;
-	assert(!camera_still(3, CAMERA_BMP, 80, collect, NULL));
-	assert(file_size == 54 + 160 * 120 * 3 && file[0] == 'B' && file[18] == 160 && file[22] == 120);
-	assert(file[54] < 40 && file[56] > 230);
+	for (unsigned i = 0; i < CAMERA_SIZES; i++) {
+		unsigned w = sizes[i][0], h = sizes[i][1];
+		file_size = 0;
+		assert(!camera_still(i, CAMERA_BMP, 80, collect, NULL) && live == 1);
+		assert(file_size == 54 + w * h * 3 && file[0] == 'B' && file[1] == 'M' && file[28] == 24);
+		assert((unsigned)(file[18] | file[19] << 8) == w &&
+		        (unsigned)(file[22] | file[23] << 8) == h);
+		/* Red; the frame's top row, brighter, comes last (the wallpaper's crop starts lower). */
+		assert(file[54] < 40 && file[56] > 230 && file[file_size - 1] > 230);
+		assert(i == 3 ? file[file_size - 2] == file[55] : file[file_size - 2] > file[55] + 30);
+	}
+	assert(strstr(logs, "camera: still 1280x1024 BMP"));
 	assert(camera_still(2, CAMERA_JPEG, 80, full, NULL) == -ENOSPC && live == 1);
-	assert(camera_still(5, CAMERA_JPEG, 80, collect, NULL) == -EINVAL);
+	assert(camera_still(4, CAMERA_JPEG, 80, collect, NULL) == -EINVAL);
 	assert(camera_still(2, CAMERA_JPEG, 0, collect, NULL) == -EINVAL);
 
 	/* A dump while open, then one with a session of its own. */
