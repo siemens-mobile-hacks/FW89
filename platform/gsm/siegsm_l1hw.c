@@ -7,6 +7,7 @@
  */
 #include <errno.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <board.h>
@@ -203,7 +204,17 @@ int l1hw_rf_board_init(void) {
 	rf_detect(lite ? (const uint8_t *)(uintptr_t)lite->start : NULL, lite ? lite->size : 0,
 	        full ? (const uint8_t *)(uintptr_t)full->start : NULL, full ? full->size : 0, &d);
 	hal_rf_select(d.chip, d.start);
+	/* Once per radio start: the transceiver, why, and the Bright's sub-ranges. */
+	if (d.chip == HAL_RF_BRIGHT6PLA)
+		printf("telephony: rf bright6pla (%s) subrange start=%u calibrated=%u range=%u-%u\n",
+		       rf_detect_why_name(d.why), d.start, d.calibrated, d.low, d.high);
+	else
+		printf("telephony: rf hd155153np (%s)\n", rf_detect_why_name(d.why));
 	return hal_rf_board_init();
+}
+
+void l1hw_rf_subrange_set(uint8_t subrange) {
+	hal_rf_select(hal_rf_chip(), subrange);
 }
 
 void l1hw_rf_board_stop(void) {

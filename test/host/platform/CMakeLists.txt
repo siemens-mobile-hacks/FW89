@@ -204,6 +204,9 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
+	if(board STREQUAL "el71")
+		target_compile_definitions(${name} PRIVATE FULLFLASH_BRIGHT_VAR="FW89_FULLFLASH_E71")
+	endif()
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})

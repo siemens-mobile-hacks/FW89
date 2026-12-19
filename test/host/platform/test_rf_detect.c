@@ -55,6 +55,8 @@ static void check_dump(const char *var, enum hal_rf_chip want) {
 
 	rf_detect(lite, lite_size, full, full_size, &d);
 	CHECK_INT(d.chip, want);
+	/* The HD155153NP phones have no EELITE 307 (the stocks' scan, fact 23). */
+	CHECK_INT(d.why, want == HAL_RF_BRIGHT6PLA ? RF_DETECT_BRIGHT : RF_DETECT_NO_STEP);
 	if (want == HAL_RF_BRIGHT6PLA) {
 		CHECK(d.low < d.high && d.high <= 63);
 		CHECK(d.start >= d.low && d.start <= d.high);
@@ -63,8 +65,10 @@ static void check_dump(const char *var, enum hal_rf_chip want) {
 	/* Without either region nothing is the Bright. */
 	rf_detect(NULL, 0, full, full_size, &d);
 	CHECK_INT(d.chip, HAL_RF_HD155153NP);
+	CHECK_INT(d.why, RF_DETECT_NO_STEP);
 	rf_detect(lite, lite_size, NULL, 0, &d);
 	CHECK_INT(d.chip, HAL_RF_HD155153NP);
+	CHECK_INT(d.why, want == HAL_RF_BRIGHT6PLA ? RF_DETECT_NO_RANGE : RF_DETECT_NO_STEP);
 	free(lite);
 	free(full);
 }
@@ -75,6 +79,7 @@ int main(void) {
 	rf_detect(NULL, 0, NULL, 0, &d);
 	CHECK_INT(d.chip, HAL_RF_HD155153NP);
 	CHECK_INT(d.start, 0);
+	CHECK(strcmp(rf_detect_why_name(RF_DETECT_NO_RANGE), "no eefull 5436") == 0);
 	check_dump(FULLFLASH_VAR, HAL_RF_HD155153NP);
 #ifdef FULLFLASH_BRIGHT_VAR
 	check_dump(FULLFLASH_BRIGHT_VAR, HAL_RF_BRIGHT6PLA);

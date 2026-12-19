@@ -4429,3 +4429,13 @@ answer can be read back from the chip either.
 **Implementation:** `platform/gsm/rf_detect.c` (pure, host-tested on the fullflashes);
 `hal/src/rf/rf_bright.c`; SieGSM's port gains `l1hw_rf_chip()`, `l1hw_rf_end()`,
 `l1hw_rf_transmit_end()` and the init telegram's `gap`, its init limit grows to 19.
+
+*Amended the same day (owner): "implement everything on the E71 … the AFC sub-range, as the stock
+does it."* The sub-range now follows the stock's output 2 (facts 25–28): the AFC correction takes
+the (sub-range − calibrated) × step offset, and the camp's watch moves the sub-range one step
+when the AFCVAL's mean settles outside EELITE 307's window. **Where it differs, and why:** the
+stock writes the move back to EEFULL 5436 and takes it at the phone's next start; FW89 never
+writes EEFULL (AGENTS.md's kept regions), so the move lives in RAM, is taken by the next radio
+start (R7 and the offset together, `l1hw_rf_subrange_set()`) and is lost at power-off. Every
+radio start logs the chip and why (`telephony: rf …`), and the sub-range has its own lines
+(`telephony: l1 subrange …`).
