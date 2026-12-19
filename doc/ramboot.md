@@ -268,7 +268,7 @@ How everything else is kept from being written, each layer alone enough:
    window's write protection for its one store, IRQ masked.
 3. **EBU.** Every flash chip select keeps BUSCON bit 31 (write protection) set; only
    `hal_cfi_put` clears it, on CS4 (CS0's alias) or CS2, around its store.
-4. **MMU.** BCORE, EELITE, the firmware, the stock region, the crash log and apps are mapped
+4. **MMU.** BCORE, EELITE, the firmware and the apps area are mapped
    read-only: a store there faults before it reaches the bus.
 5. **Link-time check.** `tools/ramboot/check_flash_writes.py` fails the build unless `hal_cfi_put`
    calls `hal_cfi_writable` and `cfi_amd_allowed` before its one halfword store and can panic,
@@ -292,7 +292,7 @@ reads of the flash while it runs (EELITE's battery calibration at start; not the
 audio script, temperature table or MIDI bank, which the payload carries, D12, D124) lies in other read-while-write partitions: the EL71's 8 MiB partitions
 0–2 against the volumes in 4–7; the S75's chip 1 (2 MiB partitions) up to 0xA1000000 against the
 volumes from 0xA1C00000 and on chip 2. The Spansion part's banks are 2 MiB too, sixteen per die
-(EELITE in die 0's bank 0, the firmware and stock regions in banks 0–7, the volumes in bank 14 up
+(EELITE in die 0's bank 0, the firmware and apps area in banks 0–7, the volumes in bank 14 up
 and on die 1), so the same holds on the owner's S75; `flashmap_shares_partition()` reads the banks
 from the chip's CFI. A volume that shares a partition with those regions is
 mounted read-only (`data: FFS_<n> shares a flash partition with <region>: read-only`); none does

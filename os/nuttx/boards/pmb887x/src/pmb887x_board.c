@@ -82,7 +82,7 @@ const struct pmb887x_map g_pmb887x_map[] = {
 #elif defined(CONFIG_PMB887X_SGOLD_DIAG)
         {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
 #else
-        /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; read-only, a store to them
+        /* Code banks: BCORE, EELITE, fw and apps; read-only, a store to them
          * faults before it reaches the bus (XIP in a flash image, the stock firmware in a RAM boot). */
         {FW89_FLASH_BASE, DATA_SECTIONS - FW89_FLASH_BASE, PMB887X_ROM_CACHED},
         /* Data banks: sieffs keeps its own copies in RAM, and CFI status reads must not be cached.

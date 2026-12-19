@@ -4,7 +4,6 @@ import { existsSync, linkSync, readFileSync, readdirSync, symlinkSync, writeFile
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readHeader } from '../src/header.ts';
-import { readStock } from '../src/stock.ts';
 import { boardToml, dummyElf, dummyImage, fileHash, runTool, testBase, testBoard, tmpDir } from './helpers.ts';
 
 // A boards dir with the test board, a base, an ELF and an image made by mkimage.
@@ -46,17 +45,41 @@ test('build-flash writes the flash, verify passes on it, the base is unchanged',
 	const out = join(dir, 'flash.bin');
 	const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]);
 	assert.equal(r.status, 0, r.stderr);
-	assert.match(r.stdout, /stock {4}dsp-stream \(26 bytes from A00A0000/);
 	assert.match(r.stdout, /wrote .*flash\.bin/);
 	assert.match(r.stderr, /warning: no ESN sidecar/);
 	assert.ok(!existsSync(`${out}.esn`));
 	assert.deepEqual(readdirSync(dir).filter((f) => f.includes('partial')), []);
-	assert.equal(readStock(readFileSync(out).subarray(0x100000, 0x110000))![0].name, 'dsp-stream');
+	assert.ok(readFileSync(out).subarray(0x100000, 0x160000).every((b) => b === 0xFF), 'the apps area is erased');
 
 	const v = runTool(['verify', '--board', 'test', '--boards', boards, '--base', base, '--flash', out]);
 	assert.equal(v.status, 0, v.stderr);
 	assert.match(v.stdout, /kept regions BCORE, EELITE, EEFULL are identical to the base/);
 	assert.equal(fileHash(base), baseHash);
+});
+
+test('build-flash --install-out writes fw and the erased apps area, one run from fw\'s start (map 5)', () => {
+	const { boards, dir, base, image } = setup();
+	const install = join(dir, 'install.bin');
+	const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--install-out', install]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /install {2}.*install\.bin: 917504 bytes to write at A0080000 \(flash offset 00080000\)/);
+	assert.match(r.stdout, /no full flash written/);
+	const data = readFileSync(install);
+	assert.deepEqual(data.subarray(0, readFileSync(image).length), readFileSync(image));
+	assert.ok(data.subarray(readFileSync(image).length).every((b) => b === 0xFF));
+
+	const gap = boardToml().replace('name = "apps"\nkind = "apps"', 'name = "hole"\nkind = "spare"')
+		.replace('name = "spare"\nkind = "spare"', 'name = "apps"\nkind = "apps"');
+	writeFileSync(join(boards, 'gap.toml'), gap);
+	const g = runTool(['mkimage', '--board', 'gap', '--boards', boards, '--elf', join(dir, 'fw.elf'), '--out', join(dir, 'gap.img')]);
+	assert.equal(g.status, 0, g.stderr);
+	const e = runTool(['build-flash', '--board', 'gap', '--boards', boards, '--base', base, '--image', join(dir, 'gap.img'), '--install-out', join(dir, 'gap.bin')]);
+	assert.equal(e.status, 1);
+	assert.match(e.stderr, /the image's regions aren't one run \(a gap at A0100000\)/);
+	assert.ok(!existsSync(join(dir, 'gap.bin')));
+
+	const old = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--stock-midi-bank']);
+	assert.equal(old.status, 2, 'flash map 5 has no stock region to copy a bank into');
 });
 
 test('build-flash copies the base\'s ESN sidecar next to the output', () => {
@@ -85,7 +108,7 @@ test('--out that is the base, a symlink or a hard link to it is refused', () => 
 	assert.equal(fileHash(base), baseHash);
 });
 
-test('negative: a wrong board, a wrong stream hash, an oversized image', () => {
+test('negative: a wrong board, an oversized image', () => {
 	const { boards, dir, base, image, baseHash } = setup();
 	const out = join(dir, 'flash.bin');
 	const run = (args: string[]) => runTool(['build-flash', '--boards', boards, '--base', base, '--out', out, ...args]);
@@ -94,11 +117,6 @@ test('negative: a wrong board, a wrong stream hash, an oversized image', () => {
 	let r = run(['--board', 'other', '--image', image]);
 	assert.equal(r.status, 1);
 	assert.match(r.stderr, /bootcore is BC85 v0300, board "other" expects BC75 v0300: wrong board/);
-
-	writeFileSync(join(boards, 'hash.toml'), boardToml({ hashes: ['1'.repeat(64)] }));
-	r = run(['--board', 'hash', '--image', image]);
-	assert.equal(r.status, 1);
-	assert.match(r.stderr, /no DSP startup stream that .* accepts \(at A00A0000: a 26-byte stream with SHA-256 [0-9a-f]{64}; none elsewhere\)/);
 
 	const big = join(dir, 'big.img');
 	writeFileSync(big, new Uint8Array(0x80001));
@@ -156,7 +174,7 @@ test('usage errors', () => {
 	assert.match(r.stderr, /can't read the fullflash \/nonexistent\.bin: ENOENT/);
 });
 
-test('inspect on a FW89 flash shows the FW89 header and the stock index', () => {
+test('inspect on a FW89 flash shows the FW89 header', () => {
 	const { boards, dir, base, image } = setup();
 	const out = join(dir, 'flash.bin');
 	assert.equal(runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]).status, 0);
@@ -164,8 +182,9 @@ test('inspect on a FW89 flash shows the FW89 header and the stock index', () => 
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stdout, /model {7}test /);
 	assert.match(r.stdout, /0x00 trampoline {2}ldr pc, \[pc, #-4\] -> A0080100/);
-	assert.match(r.stdout, /header v1, board "test", firmware 0\.1\.0, git ABCDEF12/);
-	assert.match(r.stdout, /dsp-stream {7}DSP startup stream, param 0x0801, 26 bytes at \+0x100, from A00A0000/);
+	assert.match(r.stdout, /header v2, board "test", firmware 0\.1\.0, git ABCDEF12/);
+	assert.match(r.stdout, /flash map v1: fw A0080000-A00FFFFF, apps A0100000-A015FFFF/);
+	assert.doesNotMatch(r.stdout, /stock region index/);
 	assert.match(r.stdout, /no stock partition table found/);
 });
 
@@ -176,7 +195,7 @@ function flashmapOf(board: ReturnType<typeof testBoard>['board']): string {
 		board: board.name,
 		flash: { base: board.flash.base, size: board.flash.size, block: board.flash.block, map_version: board.flash.mapVersion, region: board.regions },
 		bootcore: board.bootcore,
-		dsp: { mask: board.dsp!.mask, personality: 'test', stream: board.dsp!.stream, stream_sha256: board.dsp!.sha256 },
+		dsp: { mask: 0x0801, personality: 'test', stream_sha256: [] },
 	});
 }
 

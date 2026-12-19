@@ -225,8 +225,6 @@ HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
 #else
 		const uint32_t end = start + size, exit = fw89_board()->exit_start;
 		if (end < start || start < FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE || end > data_start ||
-		        (start < FW89_FLASH_STOCK_START + FW89_FLASH_STOCK_SIZE &&
-		                end > FW89_FLASH_STOCK_START) ||
 		        (start < exit + fw89_board()->exit_size && end > exit))
 			return HAL_CFI_ERR_REFUSED;
 #endif

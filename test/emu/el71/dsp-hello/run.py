@@ -14,6 +14,7 @@ import os
 import struct
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,10 +22,15 @@ ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / "tools/emu"))
 
 import haltest  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools"))
+import dsp_bundle  # noqa: E402
 SOURCES = ("hello", "overlay-xor", "overlay-negsum")
 SKIP = 77
 FLASH_BASE = 0xA0000000
 FW89_SLOT = 0xA0080000
+# The harness's copy of the stock stream, behind an "F89S" index, in the erased apps area: flash
+# map 5 has no stock region (harness.c reads it at the same address).
+STOCK_INDEX = 0xA0F80000
 
 
 def run(*args, **kwargs):
@@ -42,19 +48,22 @@ def assemble(gen):
 			gen / f"{name}.json", "--out", gen / f"fw89-dsp-{name}.h", gen / f"{name}.bin")
 
 
-def stock_stream(flash, out):
-	"""The DSP stream build-flash copied into the stock region (tools/fw89img/README.md)."""
-	data = flash.read_bytes()
-	region = struct.unpack_from("<I", data, FW89_SLOT - FLASH_BASE + 0x60)[0] - FLASH_BASE
-	if data[region:region + 4] != b"F89S":
-		raise SystemExit(f"no stock region index at {region + FLASH_BASE:08X}")
-	for i in range(struct.unpack_from("<H", data, region + 6)[0]):
-		entry = region + 0x10 + i * 0x40
-		kind, _, offset, length = struct.unpack_from("<HHII", data, entry + 0x10)
-		if kind == 1:
-			out.write_bytes(data[region + offset:region + offset + length])
-			return out
-	raise SystemExit("no DSP stream in the stock region")
+def stock_stream(flash, base, out):
+	"""Copies the fullflash's accepted DSP stream behind a one-entry index at STOCK_INDEX."""
+	with open(ROOT / "boards/el71.toml", "rb") as f:
+		dsp = tomllib.load(f)["dsp"]
+	at, stream = dsp_bundle.stream_for("el71", base, dsp)
+	data = bytearray(flash.read_bytes())
+	region = STOCK_INDEX - FLASH_BASE
+	if data[region:region + 0x100 + len(stream)].count(0xFF) != 0x100 + len(stream):
+		raise SystemExit(f"the apps area at {STOCK_INDEX:08X} isn't erased")
+	data[region:region + 0x10] = struct.pack("<4sHH8x", b"F89S", 1, 1)
+	data[region + 0x20:region + 0x30] = struct.pack("<HHIII", 1, dsp["mask"], 0x100, len(stream),
+		FLASH_BASE + at)
+	data[region + 0x100:region + 0x100 + len(stream)] = stream
+	flash.write_bytes(data)
+	out.write_bytes(stream)
+	return out
 
 
 def build(build_dir, gen, base):
@@ -70,7 +79,7 @@ def build(build_dir, gen, base):
 		"--out", image)
 	run("tools/fw89img/fw89img", "build-flash", "--board", "el71", "--base", base, "--image", image,
 		"--out", flash)
-	stock = stock_stream(flash, build_dir / "stock-dsp.bin")
+	stock = stock_stream(flash, base, build_dir / "stock-dsp.bin")
 	for name in SOURCES:
 		run(sys.executable, "dsp/tools/dspstream.py", "check", "--stock", stock, gen / f"{name}.bin")
 	return flash

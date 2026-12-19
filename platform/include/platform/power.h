@@ -59,8 +59,7 @@ void power_calibration_parse(
 /*
  * The board temperature (doc/hw/battery.md facts 28-35): the stock's AMC channel 3, the NTC beside
  * the VCXO, converted with the phone's own EELITE 67 entry of type 3 and the stock's NTC table, which
- * fw89img copies from the base firmware into the stock region (a RAM boot finds it in the stock
- * firmware). Nothing of either is committed.
+ * the image carries, bundled at build time (D124). Nothing of either is committed.
  */
 #define POWER_NTC_POINTS 110u
 #define POWER_NTC_BYTES  (2u * POWER_NTC_POINTS)

@@ -34,7 +34,7 @@ One image carries every board it lists; the firmware finds the phone at start
 (`hal/src/board/board_detect.c`) and `fw89_board()` gives its descriptor. What C code needs at
 compile time must be the same for every board of an image, or boardgen refuses it: the CPU, the
 RAM size, the panel's size, the backlight, the PMIC and its I2C address, the flash base and size,
-the fw, stock, crashlog and apps regions, and a GPIO name's pin where two boards both have it.
+the fw and apps regions, and a GPIO name's pin where two boards both have it.
 
 Options: `--boards DIR` (default `boards/`), `--bsp-data DIR` (default the submodule's
 `third_party/bsp/lib/data`). Errors print `boardgen: error: <file>: <message>` and exit 1. Files
@@ -125,7 +125,7 @@ Unknown keys are refused, so typos don't go unnoticed.
 ## Checks
 
 On top of fw89img's flash-map rules (no gaps or overlaps, regions aligned to `block`, the map
-covers the flash, an `[exit]` table (`layout = "a-half"` or `"contiguous"`) that needs a spare region named EXIT, BCORE/EELITE/EEFULL kept, exactly one fw/stock/crashlog/data and at least one
+covers the flash, an `[exit]` table (`layout = "a-half"` or `"contiguous"`) that needs a spare region named EXIT, BCORE/EELITE/EEFULL kept, exactly one fw and one data region and at least one
 apps region, fw at base + 0x80000, every apps region within 32 MiB of fw, at most 10 regions;
 `[flash] image_into_apps = true` lets the image run past fw into the apps region right after it,
 whose apps area then starts after the image's end, D111):
@@ -155,9 +155,9 @@ whose apps area then starts after the image's end, D111):
 
 | File | Contents |
 |---|---|
-| `board.h` | the image's compile-time facts: `FW89_IMAGE_ID`, `FW89_IMAGE_BOARDS`, `FW89_IMAGE_HAS_<PHONE>`; `FW89_BOARD_*` for the CPU, RAM size, panel size, backlight, PMIC type and I2C address; `FW89_FLASH_*` for the base, size and the fw/stock/crashlog regions, `FW89_FLASH_STOCK_FW_SIZE` (fw start to the stock region, the stock firmware's code a RAM boot searches), the apps regions as `FW89_FLASH_APPS_COUNT` and `FW89_FLASH_APPS_SPANS` (`{start, size}` pairs in address order) with `FW89_FLASH_APPS_AFTER_IMAGE` when `image_into_apps`, and `FW89_FLASH_DATA_MIN_START`; `FW89_GPIO_<name>` for every bsp GPIO name of any of its boards; `enum fw89_phone`, `enum fw89_panel`, `enum fw89_key` and `enum fw89_role`; `struct fw89_board`, the descriptor, with `fw89_boards[]`, `fw89_board()`, `fw89_board_set()`, `fw89_board_is(phone)` and `fw89_board_has_gpio(pin)` |
+| `board.h` | the image's compile-time facts: `FW89_IMAGE_ID`, `FW89_IMAGE_BOARDS`, `FW89_IMAGE_HAS_<PHONE>`; `FW89_BOARD_*` for the CPU, RAM size, panel size, backlight, PMIC type and I2C address; `FW89_FLASH_*` for the base, size and the fw region, the apps regions as `FW89_FLASH_APPS_COUNT` and `FW89_FLASH_APPS_SPANS` (`{start, size}` pairs in address order) with `FW89_FLASH_APPS_AFTER_IMAGE` when `image_into_apps`, and `FW89_FLASH_DATA_MIN_START`; `FW89_GPIO_<name>` for every bsp GPIO name of any of its boards; `enum fw89_phone`, `enum fw89_panel`, `enum fw89_key` and `enum fw89_role`; `struct fw89_board`, the descriptor, with `fw89_boards[]`, `fw89_board()`, `fw89_board_set()`, `fw89_board_is(phone)` and `fw89_board_has_gpio(pin)` |
 | `board.c` | per board its tables (keys and matrix lines, ADC, slider, battery curve, flash regions, stock FFS volumes, detection die sets, the stock's PMIC values per type) and its descriptor in `fw89_boards[]`: name, bsp, phone, chip, hardware ID, bootcore, panel and rotation, card and its detect, PMIC revision, DSP ROM and personality, key roles, END key, flash block and map version, data region; the pointer `fw89_board()` returns, in SRAM that survives the start (`.sram_noinit`) on the phone, set by the detection |
-| `defconfig.fragment` | `CONFIG_RAM_SIZE` and `CONFIG_FW89_*` image options (image name, panel size, crashlog region, whether any board has a card), to be declared by FW89's NuttX board Kconfig |
+| `defconfig.fragment` | `CONFIG_RAM_SIZE` and `CONFIG_FW89_*` image options (image name, panel size, whether any board has a card), to be declared by FW89's NuttX board Kconfig |
 | `flashmap.json` | fw89img's board data: the board file's keys with decimal integers, plus `"format": 1`, `"board"`, `"bsp"` and the source files, and `"image"` (the image's id) when the board shares its image. `fw89img --flashmap FILE` reads it. An image of several boards has one `flashmap-<board>.json` each |
 
 **Key codes** are the same on every board: `KEY_NAMES` in `overlay.py`, numbered from 1, with

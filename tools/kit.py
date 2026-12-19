@@ -16,7 +16,10 @@ Card updates require --sdcard. The outputs are:
     the install files for every phone of a shared image, the core (FW89-<rev>_<PHONES>_From_<addr>.bin,
     the image, written at the fw region) and the apps area, one file per contiguous run
     (FW89-<rev>_<PHONES>_Apps<n>_From_<addr>.bin, D111, written where it says, covering nothing
-    else; tools/apps_image.py), and for the S66 the install and undo files of its backup (s66/).
+    else; tools/apps_image.py; one run since flash map 5), the two in one file to share
+    (FW89-<rev>_<PHONES>_Full_From_0008.bin: the core at 0x80000, erased bytes up to the apps
+    area, the apps area to its end; full_install()), and for the S66 the install and undo files
+    of its backup (s66/).
 Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
 S75 and S68, card boot on the EL71 and S75, the S66 full image; a failure is retried once alone)
@@ -181,8 +184,8 @@ def build_flash(image, phones, out, logs, env, debug):
     phone_names = '_'.join(p.upper() for p in phones)
     name = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_From_{start >> 16:04X}.bin'
     shutil.copyfile(img, stage / name)
-    # The apps area (D111): one erased file per contiguous run, never the stock region or the
-    # crash log between them, as fw89.py flash makes them.
+    # The apps area (D111): one file per contiguous run, as fw89.py flash makes them; one run
+    # since flash map 5.
     spans = apps_image.apps_spans(fwmap, img.stat().st_size)
     apps_pattern = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_Apps{{n}}_From_{{from}}.bin'
     apps_names = [apps_image.file_name(apps_pattern, n, s, fwmap['flash']['base'])
@@ -199,7 +202,27 @@ def build_flash(image, phones, out, logs, env, debug):
         f.unlink(missing_ok=True)
     if failed:
         raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
-    return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names)}
+    full = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_Full_From_{start >> 16:04X}.bin'
+    runs = apps_image.apps_runs(spans)
+    full_install(stage / full, img, start + fwmap['flash']['base'],
+                 [(s, stage / n) for (s, _), n in zip(runs, apps_names)])
+    return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names, full)}
+
+
+def full_install(out, img, at, apps):
+    """One file to write at AT (the fw region's start): the core image IMG, erased bytes up to the
+    apps area, and the apps area's one file APPS ([(start, path)]) to its end. The phone's whole
+    install in one file (flash map 5: the core and the apps area touch)."""
+    if len(apps) != 1:
+        raise KitError(f'{out.name}: the apps area is {len(apps)} runs; a single file needs one')
+    start, path = apps[0]
+    core = img.read_bytes()
+    if start < at + len(core):
+        raise KitError(f'{out.name}: the apps area at {start:#010x} overlaps the core image')
+    with open(out, 'wb') as f:
+        f.write(core)
+        f.write(b'\xff' * (start - at - len(core)))
+        f.write(path.read_bytes())
 
 
 def tests(board, kit, out, env, sdcard=True):

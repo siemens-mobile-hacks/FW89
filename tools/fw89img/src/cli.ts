@@ -2,7 +2,7 @@
 import { copyFileSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { type Board, DEFAULT_BOARDS, loadBoard, loadFlashmap, offsetOf, regionOf } from './board.ts';
+import { type Board, DEFAULT_BOARDS, IMAGE_KINDS, loadBoard, loadFlashmap, offsetOf, regionOf } from './board.ts';
 import { findSidecar } from './esn.ts';
 import { buildFlash, mismatchText, verifyKept } from './flash.ts';
 import { readHeader, versionText } from './header.ts';
@@ -13,16 +13,16 @@ import { Fw89ImgError, fail, hex, sha256 } from './util.ts';
 export const USAGE = `usage:
   fw89img inspect FULLFLASH [--board B] [--json]
   fw89img build-flash --board B --base FULLFLASH --image IMG [--out OUT] [--data-image LFS.bin]
-                     [--stock-midi-bank] [--also BOARD=FULLFLASH ...] [--install-out FILE]
+                     [--also BOARD=FULLFLASH ...] [--install-out FILE]
   fw89img mkimage --board B --elf ELF --out IMG [--version X.Y.Z] [--git-id HEX] [--dirty] [--debug]
   fw89img verify --board B --base FULLFLASH --flash FLASH
 
 Every command takes --boards DIR (default: the repository's boards/), or
 --flashmap FILE (boardgen's build/B/gen/flashmap.json) in place of --board and --boards.
 build-flash without --out or --install-out runs every check and writes nothing.
---also adds the audio script of another phone that shares the image, from that phone's own
-backup. --install-out writes the image's regions (fw to the end of crashlog) as one file to
-write at the fw region's start: with --also, the same file installs on every phone named.
+--also checks another phone that shares the image and its own backup. --install-out writes the
+image's regions (fw and the erased apps area, one contiguous run) as one file to write at the
+fw region's start: with --also, the same file installs on every phone named.
 See tools/fw89img/README.md.
 `;
 
@@ -41,7 +41,6 @@ const OPTIONS = {
 	image: { type: 'string' },
 	out: { type: 'string' },
 	'data-image': { type: 'string' },
-	'stock-midi-bank': { type: 'boolean' },
 	also: { type: 'string', multiple: true },
 	'install-out': { type: 'string' },
 	elf: { type: 'string' },
@@ -58,7 +57,7 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositi
 
 const ALLOWED: Record<string, (keyof Values)[]> = {
 	'inspect': ['board', 'boards', 'flashmap', 'json'],
-	'build-flash': ['board', 'boards', 'flashmap', 'base', 'image', 'out', 'data-image', 'stock-midi-bank', 'also', 'install-out'],
+	'build-flash': ['board', 'boards', 'flashmap', 'base', 'image', 'out', 'data-image', 'also', 'install-out'],
 	'mkimage': ['board', 'boards', 'flashmap', 'elf', 'out', 'version', 'git-id', 'dirty', 'debug'],
 	'verify': ['board', 'boards', 'flashmap', 'base', 'flash'],
 };
@@ -142,6 +141,17 @@ async function cmdInspect(files: string[], values: Values, io: Io): Promise<void
 	io.out(values.json ? reportJson(report) : formatReport(report));
 }
 
+// The end of the install file: the image's regions (IMAGE_KINDS) from fw on, which must touch.
+function installEnd(board: Board): number {
+	let end = regionOf(board, 'fw').start;
+	for (const r of board.regions.filter((x) => IMAGE_KINDS.includes(x.kind)).sort((a, b) => a.start - b.start)) {
+		if (r.start !== end)
+			fail(`${board.file}: the image's regions aren't one run (a gap at ${hex(end)}): no install file`);
+		end = r.start + r.size;
+	}
+	return end;
+}
+
 function cmdBuildFlash(values: Values, io: Io, board: Board): void {
 	const basePath = need(values, 'base');
 	const imagePath = need(values, 'image');
@@ -166,11 +176,10 @@ function cmdBuildFlash(values: Values, io: Io, board: Board): void {
 	const base = read(basePath, 'base');
 	const image = read(imagePath, 'image');
 	const dataImage = dataPath === undefined ? undefined : read(dataPath, 'data image');
-	const { flash, blobs } = buildFlash({ base, board, image, dataImage, midiBank: values['stock-midi-bank'] === true, also, warn: (text) => io.err(`fw89img: warning: ${text}\n`) });
+	const flash = buildFlash({ base, board, image, dataImage, also });
 	if (installOut !== undefined) {
 		const from = offsetOf(board, regionOf(board, 'fw').start);
-		const crash = regionOf(board, 'crashlog');
-		const install = flash.subarray(from, offsetOf(board, crash.start + crash.size));
+		const install = flash.subarray(from, offsetOf(board, installEnd(board)));
 		writeOut(installOut, install, () => {});
 		io.out(`install  ${installOut}: ${install.length} bytes to write at ${hex(regionOf(board, 'fw').start)}` +
 		       ` (flash offset ${hex(from)}), sha256 ${sha256(install)}` +
@@ -180,7 +189,6 @@ function cmdBuildFlash(values: Values, io: Io, board: Board): void {
 	const header = readHeader(image)!;
 	const lines = [
 		`fw       ${image.length} bytes at ${hex(regionOf(board, 'fw').start)}, board "${header.board}", firmware ${versionText(header.fwVersion)}, git ${hex(header.gitId)}`,
-		`stock    ${blobs.length ? blobs.map((b) => `${b.name} (${b.data.length} bytes from ${hex(b.source)}, sha256 ${sha256(b.data).slice(0, 16)})`).join(', ') : 'erased'}`,
 		`data     ${dataImage ? `${dataImage.length} bytes from ${dataPath}` : 'erased'}`,
 		'kept     BCORE, EELITE, EEFULL identical to the base',
 	];

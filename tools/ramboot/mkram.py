@@ -39,7 +39,7 @@ ENTRY_OFFSET = 0x100
 FLAG_DIRTY = 1 << 0
 FLAG_DEBUG = 1 << 1
 FLAG_RAM = 1 << 2
-HEADER_VERSION = 1
+HEADER_VERSION = 2
 BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's68': 'siemens-s68', 's66': 'siemens-s66'}
 
 
@@ -114,7 +114,7 @@ def make_payload(elf, board, debug=False, git_id=None):
     image[0x24:0x40] = b'\xff' * 0x1C
     struct.pack_into('<4sBBHIIHH8sII', image, 0x40, b'FW89', HEADER_VERSION, 0, 0, 0, git_id,
                      FLAG_RAM | (FLAG_DIRTY if dirty else 0) | (FLAG_DEBUG if debug else 0), 0,
-                     board.encode(), len(image), 0)
+                     board.encode(), len(image), 0xFFFFFFFF)
     image[0x84:0x100] = b'\xff' * 0x7C
     image = bytearray(imgcrc.add_table(image))
     if len(image) > limit:

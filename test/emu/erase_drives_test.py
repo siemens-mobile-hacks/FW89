@@ -190,7 +190,7 @@ def install(board, base, out):
     stock.check_base(board, flash, m)
     data = stock.install_bytes(img, m)
     if not stock.embedded(img, board, m):
-        flash[stock.STOCK:stock.STOCK + stock.SLOT] = stock.stock_area(flash, m)
+        raise Failed(f'{board}: the image carries no stock data (D124): build it with FW89_FULLFLASH_{board.upper()}')
     flash[stock.ENTRY:stock.ENTRY + len(data)] = data
     # The apps area with the default packages, as the flasher writes it.
     import fw89

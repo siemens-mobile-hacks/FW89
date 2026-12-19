@@ -104,15 +104,15 @@ def check_image(image: bytes, board: str, base: bytes) -> None:
         if board == 'm65' and not base.startswith(b'CJKT', START + 0x3C):
             raise ValueError('M65 requires the stock control with CJKT')
         check_descriptors(board, base)
-        if image[0x60:0x64] != bytes(4):
-            raise ValueError('unexpected diagnostic stock pointer')
+        if image[0x60:0x64] != b'\xff' * 4:
+            raise ValueError('unexpected diagnostic header word 0x60 (header version 2: reserved)')
         limit = (0x200000 if shared else 0x220000) - START
         identity = (bytes(2) + b'r65diag\0' if shared else
                     struct.pack('<H', 333) + b's66diag\0')
     if not 0x114 <= len(image) <= limit:
         raise ValueError('diagnostic outside the permitted firmware slot')
     if (not entry_ok(image)
-            or image[0x38:0x45] != struct.pack('<I', 0xA0080000) + b'CJKTFW89\x01'
+            or image[0x38:0x45] != struct.pack('<I', 0xA0080000) + b'CJKTFW89\x02'
             or image[0x52:0x5C] != identity
             or struct.unpack_from('<I', image, 0x5C)[0] != len(image)):
         raise ValueError('unexpected flash diagnostic header')

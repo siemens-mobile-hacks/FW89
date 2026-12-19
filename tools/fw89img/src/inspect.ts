@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-import { type Board, DEFAULT_BOARDS, keptRegions, listBoards, loadBoard, offsetOf, regionOf } from './board.ts';
+import { type Board, DEFAULT_BOARDS, keptRegions, listBoards, loadBoard, offsetOf } from './board.ts';
 import { type Bootcore, bootcoreText, bootcoreModel, modelRecord, MODEL_RECORD, readBootcore } from './flash.ts';
 import { type EntryForms, type Fw89Header, FLAG_DEBUG, FLAG_DIRTY, REGION_KEPT, entryForms, readHeader, regionIdName, versionText } from './header.ts';
-import { type StockEntry, STOCK_TYPES, readStock } from './stock.ts';
 import { ascii, dataShare, hex, sha256, size } from './util.ts';
 
 const SLOT = 0x80000;
@@ -25,7 +24,6 @@ export interface InspectReport {
 	fw89?: Fw89Header;
 	kept: { name: string; start: number; size: number; share: number; sha256: string }[];
 	map: { name: string; kind: string; start: number; size: number }[];
-	stock?: StockEntry[];
 	partitions?: Partition[];
 	partitionsNote?: string;
 }
@@ -90,8 +88,6 @@ export async function inspect(file: string, data: Uint8Array, options: { board?:
 			report.kept.push({ name: r.name, start: r.start, size: r.size, share: dataShare(region), sha256: sha256(region) });
 		}
 		report.map = board.regions.map(({ name, kind, start, size }) => ({ name, kind, start, size }));
-		const stock = regionOf(board, 'stock');
-		report.stock = readStock(data.subarray(offsetOf(board, stock.start), offsetOf(board, stock.start + stock.size)));
 	}
 	const partitions = await stockPartitions(data);
 	if (typeof partitions === 'string')
@@ -125,7 +121,7 @@ export function formatReport(r: InspectReport): string {
 		const flags = [h.flags & FLAG_DIRTY ? 'dirty' : '', h.flags & FLAG_DEBUG ? 'debug' : ''].filter(Boolean).join(', ');
 		line('  FW89 header');
 		line(`    header v${h.headerVersion}, board "${h.board}", firmware ${versionText(h.fwVersion)}, git ${hex(h.gitId)}${flags ? ` (${flags})` : ''}`);
-		line(`    hardware ID ${h.hardwareId || '(not set)'}, image ${h.imageSize} bytes, stock index at ${hex(h.stock)}`);
+		line(`    hardware ID ${h.hardwareId || '(not set)'}, image ${h.imageSize} bytes`);
 		line(`    sha256 ${h.sha256}`);
 		line(`    flash map v${h.mapVersion}: ${h.regions.map((x) => `${regionIdName(x.id)}${x.flags & REGION_KEPT ? '(kept)' : ''} ${range(x.start, x.size)}`).join(', ')}`);
 	} else {
@@ -141,12 +137,6 @@ export function formatReport(r: InspectReport): string {
 		line(`FW89 flash map (${r.boardFile})`);
 		for (const m of r.map)
 			line(`  ${m.name.padEnd(8)} ${range(m.start, m.size)}  ${size(m.size).padStart(8)}  ${m.kind}`);
-		if (r.stock) {
-			line();
-			line('stock region index');
-			for (const e of r.stock)
-				line(`  ${e.name.padEnd(16)} ${STOCK_TYPES[e.type] ?? `type ${e.type}`}, param 0x${hex(e.param, 4)}, ${e.length} bytes at +0x${hex(e.offset, 0)}, from ${hex(e.source)}, sha256 ${e.sha256.slice(0, 16)}`);
-		}
 	}
 
 	line();

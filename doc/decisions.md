@@ -5121,3 +5121,44 @@ recording are outside this first implementation.
 Sensor defaults come from the owner's model-specific v45 image. The extractor verifies
 probe order and the startup scripts before including them. The S75 and S66 use separate
 display bridges and cannot use the direct CIF driver. See [camera hardware](hw/camera-stock.md).
+
+## D136. Flash map 5: no stock or crashlog region, one apps run per phone (amends D101, D111, D114, D124)
+
+*2026-12-19, owner: "Do it. Forget migration, we'll just reflash everything." Not yet on hardware.*
+
+- **The map (`map_version = 5`, NewSGold boards):** the stock region (A0F80000, 256 KiB) and the
+  crashlog region (A0FC0000, 256 KiB) are gone; `apps_low` takes them and ends at A1000000.
+  - **EL71, E71:** apps_low A0800000–A0FFFFFF (partition 1) and apps A1000000–A17FFFFF
+    (partition 2): one apps run A0800000–A17FFFFF. D114's map 4 switch still applies: once the
+    release image fits the fw region, A1000000–A17FFFFF goes to /data and the apps area is
+    A0800000–A0FFFFFF, as on the S75 and S68.
+  - **S75, S68:** apps_low A0800000–A0FFFFFF; /data from A1000000 as in map 4.
+  - **Pieces (D114's map 4 rule, unchanged):** a partition is flasher only when it holds code
+    (fw, or the image's tail) or EELITE. EL71/E71: partitions 1 and 2 writable while the image
+    fits fw; with the image's tail in partition 1 (`image_into_apps`, today's release image),
+    only A1000000–A17FFFFF. S75: partitions 4–7 writable with a release image; a debug image
+    whose tail reaches into partition 4 makes it flasher only. S68: partition 1 writable while
+    the image fits fw.
+- **Removed with them:** the `stock` and `crashlog` region kinds (boardgen, fw89img; region ids
+  0x11 and 0x12 are not reused), `CONFIG_FW89_CRASHLOG_*`, the CFI guard's stock-region refusal,
+  `fw89_apps_flash.c`'s stock and crash-log exceptions, fw89img's stock-region blobs
+  (`build-flash` writes nothing outside the image, the apps area and /data) and
+  `--stock-midi-bank`, the apps files' "unread" regions. The image carries everything of the
+  stock it uses (D12, D124); D101's crash writer is in EXIT.
+- **Image header version 2:** the word at 0x60 (the stock region's address in version 1) is
+  reserved, 0xFFFFFFFF; the header lists the fw and apps regions only (3 entries on the
+  EL71/E71, 2 on the S75/S68). Every reader (fw89img, `tools/stock_resources.py`, the SGOLD
+  `package.py` and `full.py`, `tools/ramboot/mkram.py`) writes or expects version 2 and refuses
+  version 1.
+- **No migration.** A phone on map 4 or earlier is reflashed with the core and the apps file
+  together. FW89 never reads what an old map left in A0F80000–A0FFFFFF: the store treats any
+  page there that isn't its own as foreign data and erases it before use (`lib/appstore`
+  `space_init`), and nothing else reads it. /data is not moved.
+- **Kit:** one apps file per phone (`..._Apps1_From_<addr>.bin`, to the end of the apps area),
+  and a new single file, `FW89-<rev>_<PHONES>_Full_From_0008.bin`: the core at 0x80000, erased
+  padding, then the apps file, ending where the apps area ends. Not for the S66. D114's reason to
+  keep the apps files off the crash log (the stock firmware's copy) is gone: FW89's phones are
+  reflashed whole.
+- **Amends:** D101's map note (the crashlog region is removed, not kept for the map hashes);
+  D111 and D114 (the apps area is one run; the kit's files); D124 (the install tools no longer
+  write a stock region; `--stock-midi-bank` is gone).

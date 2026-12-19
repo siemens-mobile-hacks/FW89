@@ -8,20 +8,19 @@ import struct
 BASE = 0xa0000000
 SIZE = 0x4000000
 ENTRY = 0x80000
-STOCK = 0xf80000
 SLOT = 0x40000
+HEADER_VERSION = 2
 # Pin all safety-relevant boardgen fields, independent of paths and JSON
 # whitespace. Updating the maps requires checking the resource tests again. flash.image_into_apps
 # is left out: debug builds set it on every board (D114), and check_image checks the placement.
 FIELDS = ('board', 'image', 'hardware_id', 'flash', 'bootcore', 'dsp', 'audio', 'stock_ffs')
 MAPS = {
-    'e71': 'ab6336d1074329ae981bd4606061641c26f724449ad711faece1e38fb57b25b5',
-    'el71': '4dade069b0082a49678356277302ea949dd504a98112dee01b664b8e7efd5a48',
-    's75': 'f02fd2d5df36c99da29a37fe6f850bcef933dc2b591d6027e5fa4b280a04fbcf',
-    's68': '5fd5060b6b3710e9664e643bc7a3edd9d93ad095cf92cd49074796df7ee3d1db',
+    'e71': 'db5d3e1350aa80a17cec743217b589fa54c16d74785314e6a3cd4327b83e5940',
+    'el71': 'c197fe7276461d6f5da9dd7b385d0506bce952f1f8d5e9f2172fb63e196582d2',
+    's75': '0dff1158d1283cbdfff8689a5eb7962c320915ba1d21c419b0573d31836715cb',
+    's68': 'afe1f10d887bffa8db11f53620899e026fb20eb83dab63d684aa5d1b0db2e715',
 }
-REGION_ID = {'BCORE': 1, 'EELITE': 2, 'EEFULL': 3, 'fw': 16, 'stock': 17,
-             'crashlog': 18, 'data': 19, 'spare': 20, 'apps': 21}
+REGION_ID = {'BCORE': 1, 'EELITE': 2, 'EEFULL': 3, 'fw': 16, 'data': 19, 'spare': 20, 'apps': 21}
 MIDI = '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532'
 NTC = '35f5e64a3c8952a882040a7abca08eddd4715461f82bfae17d07b7954aaaa154'
 SRT = '93800d6c9855a41e5e8bdf3c49275319e3ec59a9b5ffa71e6abdcc27201dd670'  # doc/hw/srt.md fact S2
@@ -82,19 +81,28 @@ def check_base(board, base, m):
                     'blank protected region ' + region['name'])
 
 
+def image_room(m):
+    """The most bytes an image may have: the fw region, and with image_into_apps the apps region
+    after it (fw89img's imageRoom)."""
+    regions = m['flash']['region']
+    fw = next(r for r in regions if r['kind'] == 'fw')
+    after = [r['size'] for r in regions if r['kind'] == 'apps' and r['start'] == fw['start'] + fw['size']]
+    return fw['size'] + (after[0] if after and m['flash'].get('image_into_apps') else 0)
+
+
 def check_image(img, m):
-    require(SLOT < len(img) <= STOCK - ENTRY, 'invalid firmware image size')
+    require(SLOT < len(img) <= image_room(m), 'invalid firmware image size')
     require(img[:8] == struct.pack('<II', 0xe51ff004, BASE + ENTRY + 0x110) and
-            img[56:69] == struct.pack('<I', BASE + ENTRY) + b'CJKT' + b'FW89\x01',
-            'expected an installed FW89 image with the flash entry point')
+            img[56:69] == struct.pack('<I', BASE + ENTRY) + b'CJKT' + b'FW89' + bytes([HEADER_VERSION]),
+            'expected an installed FW89 image (header version 2, flash map 5) with the flash entry point')
     shared = m.get('image')
     hwid = 0 if shared else m['hardware_id']
     name = (shared or m['board']).encode()
-    require(img[0x52:0x64] == struct.pack('<H8sII', hwid, name, len(img), BASE + STOCK),
-            'image hardware ID, board, length or stock address mismatch')
+    require(img[0x52:0x64] == struct.pack('<H8sII', hwid, name, len(img), 0xFFFFFFFF),
+            'image hardware ID, board or length mismatch')
     regions = bytearray()
     for r in sorted(m['flash']['region'], key=lambda r: r['start']):
-        if r['kind'] not in ('fw', 'stock', 'crashlog', 'apps'):
+        if r['kind'] not in ('fw', 'apps'):
             continue
         kept = r['kind'] == 'kept'
         key = r['name'] if kept else r['kind']

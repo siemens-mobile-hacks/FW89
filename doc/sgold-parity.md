@@ -33,7 +33,7 @@ S2 = SGOLD2, S1 = SGOLD. Inventory of 2026-12-18 at main 37cb58c5 plus fw89-var 
 | A13 | Install outputs per phone | kit per phone | S66 Flasher zip; **private buffers for every verified layout-A phone** (this branch: S65, SL65, CX65, CX70, M65) | plan P5 for layouts B |
 | A14 | `CONFIG_FW89_BOARD` / image id | the image name | `"s66"` for the 16-board image | plan P6 (cosmetic) |
 | A15 | Board descriptor fields (gpio, pmic, dsp, audio, adc, battery curve, charge, regions, stock_ffs, exit, pmic_stock, card detect) | full | R65 subset | pending (fw89-s66-charge for battery/charge); the rest by feature as below |
-| A16 | Kconfig `FW89_PANEL_*`, `FW89_CRASHLOG_*` emitted | yes | no | **equal in effect**: nothing reads them |
+| A16 | Kconfig `FW89_PANEL_*` emitted (`FW89_CRASHLOG_*` removed with flash map 5, D136) | yes | no | **equal in effect**: nothing reads them |
 
 ## B. Services started
 

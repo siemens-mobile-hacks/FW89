@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """tools/apps_image.py: the apps area's spans from a board's map and the image's size (D111), and
-the apps-area files: one per contiguous run, erased, never covering the stock region, the crash log
-or any other region that is not the apps area."""
+the apps-area files: one per contiguous run (one since flash map 5), erased, never covering a region
+that is not the apps area."""
 import json
 import subprocess
 import sys
@@ -32,13 +32,16 @@ class AppsImage(unittest.TestCase):
         cls.s75 = flashmap('s75', 'sgold2-132x176')
 
     def test_spans(self):
-        # Flash map 4 on the S75 (D114): one apps range; the EL71 keeps two until its image fits.
-        self.assertEqual(apps_image.apps_spans(self.s75, 7 * MiB), [(0xA0800000, 7.5 * MiB)])
+        # Flash map 5: the S75 has one apps region up to /data; the EL71 two that touch (one run)
+        # until its image fits the fw region (D114).
+        self.assertEqual(apps_image.apps_spans(self.s75, 7 * MiB), [(0xA0800000, 8 * MiB)])
         self.assertEqual(apps_image.apps_spans(self.el71, 7 * MiB),
-                         [(0xA0800000, 7.5 * MiB), (0xA1000000, 8 * MiB)])
+                         [(0xA0800000, 8 * MiB), (0xA1000000, 8 * MiB)])
+        self.assertEqual(apps_image.apps_runs(apps_image.apps_spans(self.el71, 7 * MiB)),
+                         [(0xA0800000, 16 * MiB)])
         # The EL71 image may run past fw (image_into_apps): its apps area starts at the next block.
         self.assertEqual(apps_image.apps_spans(self.el71, 8 * MiB + 4),
-                         [(0xA08C0000, 0xA0F80000 - 0xA08C0000), (0xA1000000, 8 * MiB)])
+                         [(0xA08C0000, 0xA1000000 - 0xA08C0000), (0xA1000000, 8 * MiB)])
         with self.assertRaisesRegex(ValueError, 'runs into the apps region'):
             apps_image.apps_spans(self.s75, 8 * MiB)
 
@@ -55,8 +58,7 @@ class AppsImage(unittest.TestCase):
         flash = bytearray(b'\x5a' * (64 * MiB))
         files = self.files(self.el71, 8 * MiB + 4, flash)
         self.assertEqual([(s, len(d), n) for s, d, n in files], [
-            (0xA08C0000, 0xA0F80000 - 0xA08C0000, 'Apps1_From_008C.bin'),
-            (0xA1000000, 8 * MiB, 'Apps2_From_0100.bin')])
+            (0xA08C0000, 0xA1800000 - 0xA08C0000, 'Apps1_From_008C.bin')])
         self.assertEqual({b for _, d, _ in files for b in set(d)}, {0xff})
         self.assertEqual(apps_image.apps_runs([(0x100, 0x100), (0, 0x100), (0x300, 0x10)]),
                          [(0, 0x200), (0x300, 0x10)])
@@ -71,12 +73,17 @@ class AppsImage(unittest.TestCase):
                 regions = fmap['flash']['region']
                 others = [(r['start'], r['start'] + r['size'], r['name']) for r in regions if r['kind'] != 'apps']
                 apps = [(r['start'], r['start'] + r['size']) for r in regions if r['kind'] == 'apps']
-                self.assertIn('crashlog', {r['kind'] for r in regions})
+                self.assertFalse({'stock', 'crashlog'} & {r['kind'] for r in regions})
                 for size in (6 * MiB, 7.5 * MiB) + ((9 * MiB,) if into else ()):
                     with self.subTest(board=board, into=into, size=size):
-                        for s, d, _ in self.files(fmap, int(size)):
+                        files = self.files(fmap, int(size))
+                        self.assertEqual(len(files), 1, 'flash map 5: one apps run')
+                        last = max(b for _, b in apps)
+                        self.assertEqual(files[0][0] + len(files[0][1]), last, 'to the end of the apps area')
+                        for s, d, _ in files:
                             e = s + len(d)
-                            self.assertTrue(any(a <= s and e <= b for a, b in apps), f'{s:#x}-{e:#x}')
+                            covered = sum(max(0, min(e, b) - max(s, a)) for a, b in apps)
+                            self.assertEqual(covered, e - s, f'{s:#x}-{e:#x} is all apps area')
                             for a, b, name in others:
                                 if name == 'fw' and into:
                                     continue
@@ -97,18 +104,22 @@ class AppsImage(unittest.TestCase):
 
 
 class Pieces(unittest.TestCase):
-    def test_unread_regions_leave_a_partition_writable(self):
-        """The stock region and the crash log aren't read at run time (D124): a partition holding
-        only them and apps is writable; one with the image's tail is flasher only."""
-        spans = [(0xA0800000, 0x780000)]
-        unread = [(0xA0F80000, 0x40000), (0xA0FC0000, 0x40000)]
-        self.assertEqual(apps_image.apps_pieces(spans, 0x200000),
-                         [(0xA0800000, 0x600000, True), (0xA0E00000, 0x180000, False)])
-        self.assertEqual(apps_image.apps_pieces(spans, 0x200000, unread),
-                         [(0xA0800000, 0x780000, True)])
-        tail = [(0xA08C0000, 0xA0F80000 - 0xA08C0000)]
-        self.assertEqual(apps_image.apps_pieces(tail, 0x800000, unread),
-                         [(0xA08C0000, 0xA0F80000 - 0xA08C0000, False)])
+    def test_map5_pieces(self):
+        """Flash map 5 (fw89_apps_flash.c): a partition that is all apps area is writable; one
+        that also holds code (fw, the image's tail) is flasher only."""
+        # S75: partitions 4-7 of 2 MiB, all apps area.
+        self.assertEqual(apps_image.apps_pieces([(0xA0800000, 0x800000)], 0x200000),
+                         [(0xA0800000, 0x800000, True)])
+        # A debug S75 image whose tail reaches A083FFFF: partition 4 is flasher only.
+        self.assertEqual(apps_image.apps_pieces([(0xA0840000, 0x7C0000)], 0x200000),
+                         [(0xA0840000, 0x1C0000, False), (0xA0A00000, 0x600000, True)])
+        # EL71/E71/S68: 8 MiB partitions; with the image in fw, partitions 1 and 2 are writable.
+        runs = [(0xA0800000, 0x1000000)]
+        self.assertEqual(apps_image.apps_pieces(runs, 0x800000), [(0xA0800000, 0x1000000, True)])
+        # With the image's tail in partition 1, only partition 2 is writable.
+        tail = [(0xA08C0000, 0xA1800000 - 0xA08C0000)]
+        self.assertEqual(apps_image.apps_pieces(tail, 0x800000),
+                         [(0xA08C0000, 0xA1000000 - 0xA08C0000, False), (0xA1000000, 0x800000, True)])
 
 
 if __name__ == '__main__':

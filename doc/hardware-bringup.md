@@ -711,7 +711,8 @@ backup before the first write. The bootcore is never written (D3).
      boot ROM runs at every restart, so the flasher can still connect: recover with step 6. A
      restart loop the flasher can't interrupt is a stop condition.
 6. **Back to stock:** write the backup's bytes back over exactly the ranges the manifest says were
-   written (fw, stock, crashlog, data; the apps region too if it was erased), read back and
+   written (fw, data, and the apps area A0800000 on, which covers the old stock and crashlog
+   regions since flash map 5), read back and
    compare, then the kept regions as in step 1. The stock firmware starts as before, with its
    old file system and settings. A whole-region restore is long: the e2e tests' whole-fullflash
    write takes about an hour in the emulator.
@@ -747,8 +748,6 @@ tools/fw89img/fw89img regions --board el71|s75 --image build/<board>/fw89-<board
    | Region | File | Contents |
    |---|---|---|
    | fw | `_From_0008` | the image, padded with 0xFF to a whole block |
-   | stock | `_From_00F8` | the stock region as `build-flash` builds it (index and blobs from the base), padded to a block |
-   | crashlog | `_From_00FC` | all 0xFF (the region holds stock code after a stock phone) |
    | data | `_From_0180` | the sieffs image (`--data-image`, as `tools/fw89.py flash` stages it, D68); whether a shorter file is enough because sieffs formats an empty region at mount is for that task to confirm in the emulator |
    | apps | no file | "leave": nothing in v1 reads or writes it (D43); an all-0xFF file is an optional extra |
    | spare, spare_lo | no file | not used by v1 |
