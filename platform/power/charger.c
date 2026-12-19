@@ -53,8 +53,12 @@ static void evaluate(uint8_t s1, uint8_t s2) {
 	if (ev == 0)
 		return;
 	if (ev & POWER_CHARGER_EVT_REMOVED) {
+		/* The stock's state 3 refuses every current until the charger is reported again, and its
+		   battery machine stops: the current goes off at once, the pulses with it (fact 77). */
 		written = 0;
 		shadow = 0;
+		hal_charge_pulse(0, 0);
+		hal_pmic_charge_uc_low();
 	}
 	hal_log(ev & ~(POWER_CHARGER_EVT_CHARGER | POWER_CHARGER_EVT_USB | POWER_CHARGER_EVT_REMOVED)
 	                ? HAL_LOG_WARN

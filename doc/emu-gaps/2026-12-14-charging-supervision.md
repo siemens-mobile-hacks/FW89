@@ -1,6 +1,6 @@
 # Charging can't be exercised: no charger, no fault interrupts, no charge current, fixed analog inputs
 
-- Phone(s): el71, s75, s68
+- Phone(s): el71, s75, s68, e71
 - Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
   rechecked 2026-12-19: the charger event and its interrupt (PM_INT) are modelled (qemu 25b692773d,
   823f18d299) and the battery voltage and board temperature can be set while the phone runs; still
@@ -40,6 +40,12 @@ PM_CHARGE_UC high in the emulator. Its board temperature there is the stale 2430
 force the stepped path (charging.md fact 44) instead of the pulsed one a real phone takes at room
 temperature. Stock RAM 75 s after start (EL71v45 copy, data cable): Q 100, layer-1 state 0x09,
 battery row A01DDB30, charger state 8.
+
+
+Since 2026-12-19 it also hides the case of [../hw/charging.md](../hw/charging.md) fact 77: with
+no charge current there is no supply to sag, so IRQ_STATUS_1 bit 0 never drops while the current
+flows; FW89's reaction (pulses stopped, the charge started again after 397 ms) is checked only by
+hardware.
 
 ## What should happen
 

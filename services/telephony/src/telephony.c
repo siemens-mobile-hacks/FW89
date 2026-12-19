@@ -368,6 +368,13 @@ int telephony_subrange_step(int dir) {
 	return gsm_l1_subrange_step(dir);
 }
 
+int telephony_afc_trial(long offset) {
+	if (!l1_radio_on())
+		return -ENOTCONN;
+	gsm_l1_afc_trial((int32_t)offset);
+	return 0;
+}
+
 int telephony_report_every(unsigned seconds) {
 	int ret = 0;
 

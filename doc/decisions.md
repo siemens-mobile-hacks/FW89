@@ -918,7 +918,8 @@ D30 (a shielded or licensed setup first, the IMEI never changed).
   ([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) facts 27–34). EEFULL is read only here (`eefull_read`); the
   stock's learning writes 5439's accumulators and resets a bad 5437, FW89 writes neither. Missing
   or refused blocks, a falling curve or no temperature keep 0x4800, and `fw89 telephony report`
-  says why (`telephony: l1 afc …`). No AFC tracking after the FCCH and no learning yet. No SDK
+  says why (`telephony: l1 afc …`). No AFC tracking after the FCCH and no learning yet (amended
+  2026-12-19, D130: a refused FCCH's frequency moves the AFC for the rest of its search). No SDK
   change.
 - **Tests follow what the start says** (`test/emu/uidemo.py` `transmits()`: `telephony: transmit
   on`, or `off` / `refused (...)`; owner, 2026-12-11: "yes"). A boot that transmits gets the full
@@ -3024,6 +3025,13 @@ seconds. GPRS transfers are not layer-1 state 0x10 in the stock either.
 What the PMIC does with code 5 (bit 7 clear) is not documented, and FW89 does what the stock
 does there.
 
+**Amended 2026-12-19 (an E71's charger bit dropping while the current flowed,
+[hw/charging.md](hw/charging.md) fact 77).** A "none" from the PMIC stops the current at once, as
+the stock's state 3 does: platform/power stops the pulses and drives PM_CHARGE_UC low, and powerd
+(and the SGOLD powerd) report "none" for any such event since they last looked, even if the
+charger is back by then, so the charge stops and starts again after the charger's 397 ms. Before,
+the pulses ran on and powerd missed a "none" followed by a "charger" within its loop.
+
 ## D99. The pulsed path's L: one reading at the end of each off period
 
 Superseded by [D107](#d107-charging-measurements-and-the-gauge-follow-the-stocks-amc-per-mode)
@@ -4611,6 +4619,19 @@ block: the HAL refuses every other byte of BCORE, EELITE and EEFULL whatever the
   `fw89img`'s kept-region check reports; build images from the phone's own current fullflash.
 - Checked: host `test_eefull_write`, emulator `eefull` (E71: a move saved, nothing else of the
   kept regions changed, the next start takes it).
+
+**Amended 2026-12-19 (the E71 that never camps, task e71-rx).** The owner's user's E71 found the
+FCCH on every try with a steady frequency word near −990, which FW89 refused (|f| > 0x167) without
+moving the AFC, so it never reached the SCH; an EL71 showed the same on ARFCN 1018 (f ≈ 410). In
+the emulator every telegram, gain, timing and DSP command of FW89's search equals the stock E71's
+(doc/hw/gsm-l1-rf-bright6pla.md fact 29). The difference is the stock's: it gives the FCCH's
+frequency to its AFC and searches again (fact 30). FW89 now adds a found FCCH's frequency word to
+the AFC's correction when it refuses the result, writes the AFCVAL and tries again, for the rest
+of that search (at most ±4000 in all; the next search starts from the model again), on every
+chip (fact 31). The stock's gain and its tracking after the camp are not FW89's (fact 30): only
+hardware gives the word's unit and sign, so `fw89 telephony afc OFFSET` (debug) and the search
+lines' `afc=` are the hardware test (doc/hw/gsm-l1-rf-bright6pla.md, "Hardware test"). This also
+amends D38's "no AFC tracking after the FCCH": within a search, yes; camped, still no.
 
 ## D131. Everything outside the core is a package in the apps area
 
