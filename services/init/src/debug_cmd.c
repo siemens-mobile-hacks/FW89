@@ -828,6 +828,7 @@ static const struct {
         {"power-info", power_info_cmd, false},
         {"power", power_cmd, false},
         {"cpu-info", cpu_info_cmd, false},
+        {"wakeups", wakeups_cmd, false},
         {"governor", governor_cmd, false},
         {"cpu", cpu_cmd, false},
         {"crash-beep", crash_beep_cmd, false},
