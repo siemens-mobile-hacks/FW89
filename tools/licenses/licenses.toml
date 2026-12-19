@@ -93,6 +93,12 @@ license = "MIT"
 files = ["third_party/sieeeprom/LICENSE"]
 
 [[component]]
+row = "siecamera"
+name = "siecamera"
+license = "MIT"
+files = ["third_party/siecamera/LICENSE"]
+
+[[component]]
 row = "libjpeg-turbo"
 name = "libjpeg-turbo"
 license = "IJG"

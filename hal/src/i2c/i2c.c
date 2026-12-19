@@ -11,7 +11,7 @@
 #include <stdbool.h>
 
 #include <hal/i2c.h>
-#include "../camera/sensor.h"
+#include "../camera/camera_bus.h"
 #include <hal/os.h>
 #include <pmb887x.h>
 
@@ -288,7 +288,7 @@ static void select_pin(unsigned pin, uint32_t config) {
 	GPIO_PIN(pin) = config;
 }
 
-/* A057AC1C and A04F9690. Keep the PMIC pair parked only for one register transfer.
+/* A057AC1C and i2c_init A04F956C. Keep the PMIC pair parked only for one register transfer.
  * The two-byte Micron read holds the bus between packets, then needs an explicit STOP. */
 int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t n) {
 	if (!initialized || !((addr == 0x30 && n == 1) || (addr == 0x5d && n == 2)))

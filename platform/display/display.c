@@ -74,7 +74,7 @@ static int clear(void) {
 
 		ret = hal_dif_write_pixels(buf, (size_t)PANEL->width * lines);
 	}
-	/* hal_dma_alloc has no free: the buffer is kept for the next display_init. */
+	/* The buffer is kept for the next display_init. */
 	return ret;
 }
 

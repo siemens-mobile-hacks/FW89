@@ -323,6 +323,8 @@ def nuttx_sources(gen):
         'siesexit/include': ROOT / 'third_party/siesexit/include',
         'sieeeprom/src': ROOT / 'third_party/sieeeprom/src',
         'sieeeprom/include': ROOT / 'third_party/sieeeprom/include',
+        'siecamera/src': ROOT / 'third_party/siecamera/src',
+        'siecamera/include': ROOT / 'third_party/siecamera/include',
         'os/nuttx': ROOT / 'os/nuttx', 'gen': gen,
         'bsp/lib/gen': ROOT / 'third_party/bsp/lib/gen',
     }

@@ -1,34 +1,32 @@
 /* SPDX-License-Identifier: MIT */
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <fw89/system/camera.h>
 #include "photo.h"
-
-static uint8_t pixels[FW89_CAMERA_BYTES];
 
 int main(void) {
 	char folder[] = "camera-XXXXXX";
 	assert(mkdtemp(folder));
-	char first[PHOTO_PATH_SIZE], second[PHOTO_PATH_SIZE];
-	pixels[0] = 0xff;
-	pixels[sizeof(pixels) - 1] = 0x77;
-	assert(save_photo(pixels, folder, first) == 0);
-	memset(pixels, 0, sizeof(pixels));
-	assert(save_photo(pixels, folder, second) == 0);
-	assert(strstr(first, "/IMG_0001.bmp") && strstr(second, "/IMG_0002.bmp"));
+	char first[PHOTO_PATH_SIZE], second[PHOTO_PATH_SIZE], third[PHOTO_PATH_SIZE];
+	int fd = photo_create(folder, "jpg", first);
+	assert(fd >= 0 && write(fd, "\xff\xd8\xff\xd9", 4) == 4);
+	assert(!photo_finish(fd, first, 0));
+	/* Numbers are shared by both formats. */
+	fd = photo_create(folder, "bmp", second);
+	assert(fd >= 0 && !photo_finish(fd, second, 0));
+	assert(strstr(first, "/IMG_0001.jpg") && strstr(second, "/IMG_0002.bmp"));
+	/* A failed save leaves no file, and its number is free again. */
+	fd = photo_create(folder, "jpg", third);
+	assert(fd >= 0 && strstr(third, "/IMG_0003.jpg"));
+	assert(photo_finish(fd, third, -ENOSPC) == -ENOSPC && access(third, F_OK) < 0);
 	FILE *f = fopen(first, "rb");
-	assert(f);
-	unsigned char header[54];
-	assert(fread(header, 1, sizeof(header), f) == sizeof(header));
-	assert(header[0] == 'B' && header[1] == 'M' && header[10] == 54 && header[14] == 40);
-	assert(header[18] == 64 && header[19] == 1 && header[22] == 240 && header[26] == 1 &&
-	        header[28] == 24);
-	assert(fread(pixels, 1, sizeof(pixels), f) == sizeof(pixels) && fgetc(f) == EOF);
-	assert(pixels[0] == 0xff && pixels[sizeof(pixels) - 1] == 0x77);
+	unsigned char data[8];
+	assert(f && fread(data, 1, sizeof(data), f) == 4 && data[0] == 0xff && data[3] == 0xd9);
 	assert(fclose(f) == 0);
 	assert(!unlink(first) && !unlink(second) && !rmdir(folder));
+	assert(photo_create("missing-parent/x", "jpg", first) == -ENOENT);
 	return 0;
 }

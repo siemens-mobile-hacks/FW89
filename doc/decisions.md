@@ -5223,3 +5223,34 @@ display bridges and cannot use the direct CIF driver. See [camera hardware](hw/c
   (doc/emu-gaps/2026-12-06-afc-no-effect.md: open loop there, FW89's AFCVAL runs down on its block
   words' bias of a few Hz, the stock's doesn't; gsm-l1-rf.md fact 45). Hardware: doc/hw/gsm-l1-rf-bright6pla.md and
   gsm-l1-rf.md, "Hardware test".
+
+Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock's format 2, 4:2:0 multiplexed by row pairs, and FW89 decodes it in software, full range, Cr first only for the OV9655. Stills no longer share the preview's buffer: each size has a buffer of its own while it is taken, and photos are JPEG at the size chosen in Settings. The driver moved to `third_party/siecamera`.
+
+## D138. The camera driver is siecamera; stills are JPEG at the stock's sizes (amends D135)
+
+The EL71/E71 CIF and sensor code moved from hal/src/camera to `third_party/siecamera`, an MIT library of FW89's own with its own history, tests and the raw-frame renderer, like sieeeprom (D130). It drives the hardware through a port the HAL supplies (hal/src/camera/camera_port.c: registers, pins, supply, CLKOUT2, the camera I²C pair, cache, time, log) and holds no stock data: the sensors' startup tables are still extracted at build time from the owner's fullflash (tools/re/stock_camera.py), now with their table numbers for the log. platform/camera keeps the session (shared by the Camera app and the debug commands, serialised by a mutex), and the SDK adds `fw89_camera_size`, `fw89_camera_still`, `fw89_camera_abort` and `fw89_camera_dump`.
+
+**Format.** The handset's frames show the CIF's format 2 is 4:2:0 multiplexed by row pairs: a luma row, then luma and chroma in alternating 16-byte bursts, the chroma bursts alternating between the planes ([camera hardware](hw/camera-stock.md), "What the CIF writes"). FW89 programs the same registers as the stock and decodes this layout. The stock's OmniVision tables set full-range output, so the conversion is full-range BT.601 (JFIF). The OV9655 is set to send Cr first; the MT9M111 keeps its default, Cb first. Both need a dump from hardware to confirm.
+
+**Sizes.** The stock's five CamAE sizes, largest first; the default is 1280 × 1024 because the stock's own default was not found:
+
+| Size | CIF | Frame buffer | JPEG work memory |
+|---|---|---|---|
+| 1280 × 1024 | 1280 × 1024, row 0 | 1966080 bytes | 43448 bytes |
+| 640 × 480 | 1280 × 960 (row 1), halved | 1843200 bytes | 28088 bytes |
+| 320 × 240 | 320 × 240 (row 2, the CIF scales) | 115200 bytes | 14648 bytes |
+| 160 × 120 | 320 × 240, halved | 115200 bytes | 10808 bytes |
+| 240 × 320 (wallpaper) | 1280 × 960, halved, then cropped at 200,80 | 1843200 bytes | 18488 bytes |
+
+The stock takes 160 × 120 from its 176 × 144 recording row in format 4, whose layout is unknown, so FW89 halves the 320 × 240 frame instead. The preview stays 320 × 240 in its own 115200-byte buffer for the session. A still's buffer is allocated with hal_dma_alloc for the capture and freed afterwards with the new hal_dma_free (the bare-metal pool keeps it). A CIF that would not stop keeps its buffer for good, as before. The largest still needs about 2 MB of heap while it is taken, the preview another 115 KB.
+
+**JPEG.** The stock encodes in software on the ARM with IJG libjpeg 6b; the CIF has no encoder and no DSP role was found. FW89's tree has only libjpeg-turbo's decoder, so siecamera has its own baseline encoder: 4:2:0, the standard's Annex K tables scaled by the IJG quality formula, a fixed-point AAN DCT, written through a callback while it reads the frame 16 rows at a time, with no RGB copy. Settings offers quality Low 60, Normal 80 (default) and High 92. Host tests decode every size with Pillow at 45 to 53 dB against the 4:2:0 reference.
+
+**BMP** stays for debugging, in debug builds only (the Settings row is not built otherwise), bottom-up 24-bit, written in strips from the same frame.
+
+**Settings.** The Camera's left soft key opens Settings: Resolution, Quality and, in debug builds, File format, each a list of choices, kept in the "camera" namespace (`/data/fw89var/settings/app-camera`).
+
+**Close.** Leaving the Camera aborts the frame in progress (`fw89_camera_abort`) instead of waiting for it: the handset's 245 ms close was the worker waiting for a dark frame.
+
+**Debug.** `fw89 camera-dump [SIZE]` writes one raw frame with the CIF's and the sensor's registers (siecamera's SCAMRAW1) to /card/fw89var/camera, and `fw89 camera-bench` times every size's encode from a synthetic frame. siecamera's `tools/siecamera_raw.py` renders a dump, a raw file or an old FW89 BMP under every plausible format.
+

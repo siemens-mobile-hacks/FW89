@@ -269,6 +269,10 @@ void *hal_dma_alloc(size_t size) {
 	return p;
 }
 
+void hal_dma_free(void *p) {
+	(void)p;
+}
+
 bool hal_dma_reachable(const void *addr, size_t len) {
 	(void)addr;
 	(void)len;

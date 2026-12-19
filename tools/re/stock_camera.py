@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Extract verified direct-CIF cold starts. See doc/hw/camera-stock.md.
+"""Extract verified direct-CIF cold starts for third_party/siecamera. See doc/hw/camera-stock.md.
 
 FW89_FULLFLASH_EL71=... FW89_FULLFLASH_E71=... python3 tools/re/stock_camera.py --check
 """
@@ -23,6 +23,11 @@ PROFILES = {
 }
 
 
+# The cold start's table numbers in the stock's order (doc/hw/camera-stock.md): OmniVision
+# A06E94CC/A06E93FC/A06E9368, Micron A06EA8AC..A06EA8C0 then the defaults' 2, 10, 16.
+TABLES = ((0, 12, 1, 9, 19), (0, 23, 28, 1, 17, 13, 2, 10, 16))
+
+
 def extract(phone, data):
     def read(address, length):
         off = address - 0xa0000000
@@ -36,8 +41,7 @@ def extract(phone, data):
     result = {}
     for sensor, (base, digest) in sensors.items():
         script = bytearray()
-        indices = (0, 23, 28, 1, 17, 13, 2, 10, 16) if sensor == 10 else (0, 12, 1, 9, 19)
-        for index in indices:
+        for index in TABLES[sensor == 10]:
             pointer, count = struct.unpack('<IB', read(base + index * 8, 5))
             script.append(count)
             script.extend(read(pointer, count * (4 if sensor == 10 else 2)))
@@ -65,13 +69,15 @@ def generate(phones, gen, log=print):
         entries = []
         for sensor, script in scripts.items():
             name = f'{phone}_sensor_{sensor}'
+            tables = TABLES[sensor == 10]
             lines.append(f'static const uint8_t {name}[] = {{')
             for i in range(0, len(script), 20):
                 lines.append('    ' + ','.join(map(str, script[i:i+20])) + ',')
             lines.append('};')
-            entries.append(f'    {{{sensor}, {name}, sizeof({name})}},')
-        lines += [f'static const struct camera_script {phone}_scripts[] = {{',
-                  *entries, '    {0}', '};', f'#define CAMERA_{key} {phone}_scripts']
+            lines.append(f'static const uint8_t {name}_tables[] = {{{", ".join(map(str, tables))}}};')
+            entries.append(f'    {{{sensor}, {name}, sizeof({name}), {name}_tables, {len(tables)}}},')
+        lines += [f'static const struct siecamera_script {phone}_scripts[] = {{',
+                  *entries, '    {0, NULL, 0, NULL, 0}', '};', f'#define CAMERA_{key} {phone}_scripts']
     target = gen / 'fw89_camera.h'
     text = '\n'.join(lines) + '\n'
     if not target.exists() or target.read_text() != text:
