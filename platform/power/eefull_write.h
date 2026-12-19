@@ -1,63 +1,42 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * A new copy of an EEFULL block, the stock's way (doc/hw/eefull-write.md): the plan only, from
- * the region as it is; the port programs it (platform/gsm/siegsm_l1hw.c l1hw_cal_eefull_write()).
- * NSG partitions only (256 KiB, 32-byte entries; the EL71, E71 and S68), inline blocks only (at
- * most 0x200 bytes with the version byte). Nothing here writes.
- *
- * The record: a 32-byte entry (state, id − 5000, stored bytes, the external data's watermark)
- * directly below the partition's last record, the data in the 16-byte A halves of the segments
- * below it, ending at the entry. Every byte it takes is erased now, and every program the writer
- * makes only clears bits in A halves, so the 1 KiB program regions stay in control mode
- * (doc/hw/nor-flash.md fact 16).
+ * FW89's one kind of EEFULL write (D130, amended 2026-12-18; doc/hw/eefull-write.md): a new copy
+ * of a block with a few bytes changed, the stock's way, planned and programmed by the sieeeprom
+ * library (third_party/sieeeprom). FW89's policy on top:
+ * - The ELKA layout only (EL71, E71, S68), and only blocks stored inline (at most 0x200 bytes).
+ *   The record goes in the 16-byte A halves below its entry, so the 1 KiB program regions stay in
+ *   control mode (doc/hw/nor-flash.md fact 16).
+ * - Never a reclaim or a repair. When the stock would repair something first, or the record
+ *   needs a reclaim, nothing is written; the stock does both at its next boot.
+ * - The caller's window opens on the new record and the old copy's state word only.
+ * The caller holds the flash (platform/gsm/siegsm_l1hw.c l1hw_cal_eefull_write()).
  */
 #pragma once
 
-#include <stdbool.h>
 #include <stdint.h>
 
-#define EEFULL_SEG        32u
-#define EEFULL_INLINE_MAX 0x200u
-#define EEFULL_MAX_SEGS   (EEFULL_INLINE_MAX / 16u)
-/* Entry states as the stock programs them, low half-word of the entry's first word. */
-#define EEFULL_STATE_ALLOC    0xFFFCu
-#define EEFULL_STATE_WRITING  0xFFF0u
-#define EEFULL_STATE_VALID    0xFFC0u
-#define EEFULL_STATE_OBSOLETE 0xFF00u
-
-struct eefull_plan {
-	uint32_t entry;      /* the new entry, offset in the region */
-	uint32_t old_entry;  /* the block's copy now, offset in the region */
-	uint32_t data;       /* the new data's first segment, offset in the region */
-	uint32_t segs;       /* data segments */
-	uint32_t free_after; /* bytes left in the partition after it */
-	uint8_t fields[12];  /* the entry's words at +4: id − 5000, stored bytes, watermark */
-	uint8_t a_half[EEFULL_MAX_SEGS][16]; /* each data segment's A half, lowest segment first */
-};
-
-/*
- * The plan to write len bytes from src at offset of block id's data (after its version byte),
- * in region (the board's EEFULL, size bytes, readable). 0 with *plan filled, 1 when the block
- * already holds those bytes (nothing to write), -ENOENT (no valid copy), -EINVAL (a layout or
- * block this doesn't take: SG, external, two valid copies, an index it can't walk, the range
- * outside the block), -ENOSPC (no partition with room for it without the stock's clean-up).
- */
-int eefull_plan(const uint8_t *region, uint32_t size, uint32_t id, uint32_t offset,
-        const uint8_t *src, uint32_t len, struct eefull_plan *plan);
-
-/* The writer's two operations, offsets in the region: a half-word with the single-word program
- * command, and an A half (or the entry's fields) with a buffered program. 0 or an error. */
+/* The caller's flash operations, offsets in the region; 0 or the caller's own error code. */
 struct eefull_ops {
+	/* Opens the write window on [rec, rec + rec_len) and the 2-byte state word at state. */
+	int (*open)(void *ctx, uint32_t rec, uint32_t rec_len, uint32_t state);
+	/* A half-word with the single-word program command. */
 	int (*word)(void *ctx, uint32_t off, uint16_t value);
+	/* Up to 16 bytes inside one A half, with a buffered program. */
 	int (*program)(void *ctx, uint32_t off, const uint8_t *src, uint32_t len);
+	int (*close)(void *ctx);
 	void *ctx;
 };
 
 /*
- * Programs a plan in the stock's order (doc/hw/eefull-write.md fact 4): the new entry
- * allocated (0xFFFC), its fields, writing (0xFFF0), the data's A halves, valid (0xFFC0), then
- * the old copy obsolete (0xFF00). A cut anywhere leaves the old copy valid, or between the last
- * two both (eelite.c then takes the newer in one partition, the first partition's across two;
- * eefull_plan() refuses to write again until one is obsolete). Stops at the first error.
+ * Writes len bytes from src at offset of block id's data (after its version byte) in region (the
+ * board's EEFULL, size bytes, mapped). 0 when written and read back, 1 when the block already
+ * holds them (nothing written).
+ * Errors:
+ * - -ENOENT: no valid copy.
+ * - -EINVAL: the SG layout, a block with data units, the range outside the block, bytes the
+ *   record needs that aren't erased, or a region the stock's mount would change first.
+ * - -ENOSPC: no room without the stock's reclaim.
+ * - -EIO: an operation failed (its code in *op_err), or the read back differs.
  */
-int eefull_apply(const struct eefull_plan *plan, const struct eefull_ops *ops);
+int eefull_write(const uint8_t *region, uint32_t size, uint32_t id, uint32_t offset,
+        const uint8_t *src, uint32_t len, const struct eefull_ops *ops, int *op_err);

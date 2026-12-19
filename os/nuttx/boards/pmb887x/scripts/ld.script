@@ -102,7 +102,8 @@ MEMORY
 /*
  * Flash images: the SGOLD and S75 bootcores read the service hook's header at 0xA0080100
  * (doc/hw/uart-boot.md facts 29-31), so __start follows it at 0xA0080110. The hook and the EELITE
- * parser it calls stay in the image's first erase block with it (platform/power/bootsvc.c).
+ * parser it calls (eelite.c, sieeeprom's reader) stay in the image's first erase block with it
+ * (platform/power/bootsvc.c).
  */
 #define SGOLD_BOOTSVC \
 		. = 0x100; \
@@ -110,7 +111,8 @@ MEMORY
 		. = 0x110; \
 		KEEP(*(.head)) \
 		*libarch.a:bootsvc.o(.text .text.* .rodata .rodata.*) \
-		*libarch.a:eelite.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:eelite.o(.text .text.* .rodata .rodata.*) \
+		*libarch.a:sieeeprom.o(.text .text.* .rodata .rodata.*)
 
 OUTPUT_ARCH(arm)
 ENTRY(__start)

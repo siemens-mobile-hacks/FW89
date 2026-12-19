@@ -78,21 +78,19 @@ def sg_eelite(blocks):
 
 
 def nsg_eefull(blocks):
-    """An NSG EEFULL partition (256 KiB, header at the end, 32-byte entries, inline data
-    strided below each entry)."""
+    """An NSG EEFULL partition (256 KiB, header at the end, 32-byte entries downward from 64 bytes
+    below the end, each inline record in the 16-byte halves of the slots under its entry: the last
+    16 bytes right under it, the first ones right-aligned in the lowest slot)."""
     p = bytearray(b'\xff' * 0x40000)
     p[-32:-16] = b'EEFULL\0\0' + b'\xff\xff' + b'\0\0' + struct.pack('<I', 0xFFFFFFF0)
-    for n, (bid, version, data) in enumerate(blocks, 1):
-        at = len(p) - 32 * n * 4 - 32
+    at = len(p) - 64
+    for bid, version, data in blocks:
         stored = bytes([version]) + data
-        entry = struct.pack('<IIII', eeprom.VALID, bid - 5000, len(stored), 0)
-        p[at:at + 16] = entry
-        reserved = 16 + len(stored) + (len(stored) & ~15)
-        off = at - reserved
-        if off & 16:
-            off += 32 - (off & 31)
-        for i, b in enumerate(stored):
-            p[eeprom.strided(off, i)] = b
+        p[at:at + 16] = struct.pack('<IIII', eeprom.VALID, bid - 5000, len(stored), 0)
+        for j, b in enumerate(stored):
+            r = len(stored) - 1 - j
+            p[at - 32 * (r // 16 + 1) + 15 - r % 16] = b
+        at -= 32 * (1 + (len(stored) + 15) // 16)
     return bytes(p)
 
 

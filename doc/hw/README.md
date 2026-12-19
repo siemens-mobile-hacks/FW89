@@ -63,5 +63,5 @@ Step-by-step, where order matters.
 | `sim.md` (the card's supply, activation, retries; all three phones) | SIM on hardware |
 | `exit-crashlog.md` (the stock's EXIT region: crash and turn-off record format, writers, readers) | EXIT research |
 | `imei.md` (the IMEI in the flash's OTP: where, how the stock reads it, FW89's read) | IMEI, About |
-| `eefull-write.md` (a new EEFULL block copy the stock's way: the NSG layout, the write order, FW89's one write, EEFULL 5436's sub-range) | D130 |
+| `eefull-write.md` (a new EEFULL block copy the stock's way: the NSG layout, the write order, the stock's reclaim and duplicate rule, FW89's one write, EEFULL 5436's sub-range; the whole format is in sieeeprom's `doc/format.md`) | D130, D-next |
 | `uart-boot.md`, `s75-hardware-run-1.md`, `el71-hardware-run-1.md` (the owner's hardware runs) | T7.5, H1 |

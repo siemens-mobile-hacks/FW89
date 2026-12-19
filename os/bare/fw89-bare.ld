@@ -33,6 +33,7 @@ SECTIONS {
 		KEEP(*(.head))
 		*platform_power_bootsvc.c.o(.text .text.* .rodata .rodata.*)
 		*platform_power_eelite.c.o(.text .text.* .rodata .rodata.*)
+		*third_party_sieeeprom_src_sieeeprom.c.o(.text .text.* .rodata .rodata.*)
 		. = 0xFE00;
 		KEEP(*(.fw89.bootsvc_fe00))
 		*(.text .text.*)

@@ -17,6 +17,7 @@ INCLUDES += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/hal/regs
 INCLUDES += -I$(FW89_DIR)/bsp/lib/gen -I$(FW89_DIR)/platform/include
 INCLUDES += -I$(FW89_DIR)/siegsm/include
 INCLUDES += -I$(FW89_DIR)/platform/power -I$(FW89_DIR)/siesexit/include
+INCLUDES += -I$(FW89_DIR)/sieeeprom/include
 # nshlib's internal headers, in the apps tree, for os/nuttx/adapters/shell.c (D100).
 ifeq ($(CONFIG_NSH_LIBRARY),y)
 INCLUDES += -I$(TOPDIR)/../apps/nshlib -I$(TOPDIR)/../apps/include
@@ -41,6 +42,8 @@ VPATH += $(FW89_SRC)/platform/power $(FW89_SRC)/platform/rtc $(FW89_SRC)/platfor
 VPATH += $(FW89_SRC)/platform/cpu $(FW89_SRC)/platform/imei $(FW89_SRC)/platform/board
 VPATH += $(FW89_SRC)/platform/logs $(FW89_SRC)/platform/gsm
 VPATH += $(FW89_SRC)/gen
+# The stock EEPROM's format (third_party/sieeeprom): eelite.c reads with it, eefull_write.c writes.
+VPATH += $(FW89_SRC)/sieeeprom/src
 VPATH += $(FW89_SRC)/os/nuttx/adapters
 
 HEAD_ASRC = head.S
@@ -63,7 +66,7 @@ CHIP_ASRCS += flash_id.S flash_otp.S
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += bootsvc.c
 ifneq ($(CONFIG_PMB887X_SGOLD_FULL),y)
-CHIP_CSRCS += eelite.c
+CHIP_CSRCS += eelite.c sieeeprom.c
 endif
 endif
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
@@ -84,7 +87,7 @@ CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c sgold_midi.c stream.c sha256.c sgold
 # The card behind the S1D13716 (hal/src/mmci/s1d13716_mmc.c, doc/hw/sgold-s66-card.md).
 CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
-CHIP_CSRCS += sgold_adc.c sgold_battery.c eelite.c
+CHIP_CSRCS += sgold_adc.c sgold_battery.c eelite.c sieeeprom.c
 # Charging on the boards with charge_enabled (doc/hw/sgold-s66-charging.md, D120).
 CHIP_CSRCS += sgold_pmic.c pmic_charger.c pmic_charge_tick.c charger.c charger_eval.c temperature.c
 endif
@@ -128,6 +131,7 @@ CHIP_CSRCS += $(HAL_CSRCS)
 # layer 1 (platform/gsm, doc/siegsm-port.md).
 CHIP_CSRCS += card.c pps.c
 CHIP_CSRCS += siegsm_os.c siegsm_cpu.c siegsm_simhw.c siegsm_l1hw.c rf_detect.c eefull_write.c
+CHIP_CSRCS += sieeeprom_check.c sieeeprom_write.c
 CHIP_CSRCS += display.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
 CHIP_CSRCS += s75_panels.c
 CHIP_CSRCS += sd.c sd_regs.c
@@ -176,7 +180,7 @@ CHIP_CSRCS += net.c
 CHIP_CSRCS += input.c input_core.c names.c board.c platform_board.c device_ecc.c
 CHIP_CSRCS += manager.c dsp_profile.c pcm.c midi.c flac.c synth.c fir.c stream.c sha256.c personality.c route.c accessory.c
 CHIP_CSRCS += routing.c route_script.c srt.c
-CHIP_CSRCS += power.c battery.c temperature.c eelite.c rtc_time.c watchdog.c pmic_info.c charger.c audit.c
+CHIP_CSRCS += power.c battery.c temperature.c eelite.c sieeeprom.c rtc_time.c watchdog.c pmic_info.c charger.c audit.c
 # The bootcore's service hook at 0xA008FE00 (platform/power/bootsvc.c, the link script).
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += bootsvc.c
@@ -201,5 +205,7 @@ endif
 
 endif
 
+# The EELITE reader runs in the bootcore's service hook, before libc is reachable (bootsvc.c).
+eelite$(OBJEXT) sieeeprom$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns
 # .ramfunc code must not turn loops into calls to memcpy/memset in flash.
 $(HAL_CSRCS:.c=$(OBJEXT)): CFLAGS += -fno-tree-loop-distribute-patterns

@@ -129,7 +129,7 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 # headers instead of the registers.
 platform_src=("$gsm"/platform/sim/{card,pps}.c platform/cpu/cpu.c platform/cpu/cpu_policy.c
 	platform/gsm/siegsm_{os,cpu,simhw}.c)
-platform_inc=(-Ihal/include -Iplatform/include -I"$gsm/include")
+platform_inc=(-Ihal/include -Iplatform/include -I"$gsm/include" -Ithird_party/sieeeprom/include)
 # The S75 panel payload draws with FW89's SSD1286 driver; it supplies the driver's helpers itself.
 if [[ " $* " == *" test/hal/suites/w2182_panel.c "* ]]; then
 	platform_src+=(platform/display/ssd1286.c)
@@ -150,7 +150,8 @@ fi
 os_src=(os/bare/os.c os/bare/vectors.S)
 # Flash images answer the bootcore's service hook (fw89-bare.ld).
 if [ $ram = 0 ]; then
-	platform_src+=(platform/power/bootsvc.c platform/power/eelite.c)
+	platform_src+=(platform/power/bootsvc.c platform/power/eelite.c
+		third_party/sieeeprom/src/sieeeprom.c)
 fi
 
 objs=()

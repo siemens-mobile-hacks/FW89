@@ -46,8 +46,8 @@ def flash(header=0xA0080100, eelite=0xFE0000, key=KEY, stock_header=True):
         struct.pack_into('<3I', data, header - 0xA0000000, 0x534C0200, 0xA0838030, 0xA11CF508)
     # One SG EELITE partition: header, block 52 at data offset 0x100, its index entry at the end.
     data[eelite:eelite + 16] = b'EELITE\0\0' + struct.pack('<HHI', 0xFFFF, 0, 0xFFFFFFF0)
-    data[eelite + 0x100:eelite + 0x112] = key + b'\0\x01'
-    struct.pack_into('<4I', data, eelite + 0x20000 - 16, 0xAAAAAA80, 52, 0x13, 0x100)
+    data[eelite + 0x100:eelite + 0x113] = key + b'\0\x01\x00'  # the version last
+    struct.pack_into('<4I', data, eelite + 0x20000 - 16, 0xFFFFFFC0, 52, 0x13, 0x100)
     return bytes(data)
 
 
@@ -112,19 +112,23 @@ class StockBootsvcTest(unittest.TestCase):
             self.assertIn('FW89 puts it at',
                           stock_bootsvc.check(self.scan(flash()))[0].problems[0])
 
-    def test_inline_offset_before_the_partition(self):
-        """T15: an NSG inline block whose data would start before the partition is no block."""
-        p = bytearray(b'\xff' * 0x40000)
-        struct.pack_into('<IHxxH', p, 0x20, 0xAAAAAA80, 52, 16)
-        self.assertIsNone(stock_bootsvc.find_block(bytes(p), True, 52))
-        struct.pack_into('<IHxxH', p, 0x200, 0xAAAAAA80, 52, 16)
-        self.assertEqual(stock_bootsvc.find_block(bytes(p), True, 52)[:2], (0x1D0, 16))
+    def test_nsg_inline_key(self):
+        """An NSG block of 16 bytes lies in the slot under its entry, in one run."""
+        data = bytearray(b'\xff' * 0x1000000)
+        data[0x200:0x204] = struct.pack('<HH', 0x0200, 0x534C)
+        data[0x40000 + 0x3FFE0:0x40000 + 0x3FFF0] = b'EELITE\0\0' + struct.pack('<HHI', 0xFFFF, 0, 0xFFFFFFF0)
+        struct.pack_into('<4I', data, 0x40000 + 0x3FFC0, 0xFFFFFFC0, 52, 16, 0)
+        data[0x40000 + 0x3FFA0:0x40000 + 0x3FFB0] = KEY
+        key = stock_bootsvc.boot_key(bytes(data), hashlib.md5(KEY).digest())
+        self.assertEqual((key['eelite'], key['key'], key['md5_matches']),
+                         ('A0040000', 'A007FFA0', True))
 
-    def test_eelite_dump_inline_offset_before_the_partition(self):
-        """T15 in eelite_dump.py: the same entry reads as absent, not from the partition's end."""
+    def test_entry_the_walk_never_reaches(self):
+        """T15: an entry below free slots is no block, for the stock's walk and for FW89's."""
         data = bytearray(b'\xff' * 0x40000)
         data[0x3FFE0:0x3FFF0] = b'EELITE\0\0' + struct.pack('<HHI', 0xFFFF, 0, 0xFFFFFFF0)
-        struct.pack_into('<IHxBH', data, 0x20, 0xAAAAAA80, 52, 6, 16)
+        struct.pack_into('<IIH', data, 0x20, 0xFFFFFFC0, 52 | 6 << 24, 16)
+        self.assertIsNone(stock_bootsvc.eeprom.find(bytes(data), 52, False))
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'flash.bin'
             path.write_bytes(data)
