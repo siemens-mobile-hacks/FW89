@@ -64,10 +64,19 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
   never written.
 - One image per screen size and build type, with every feature: no build variants (D66, D84). A test runs
   on the debug image unless it is about the release one.
-- Iterate quickly: build the board you changed and run the tests that cover the change; the
-  full `scripts/check.sh` and the regeneration of screenshot goldens wait for the end of a
-  major change ([doc/development.md](doc/development.md#checks)). No run longer than a few
-  minutes in the middle of the work.
+- **One emulator for everything:** `/workspace/pmb887x-emu-bt/build`, the default of
+  `tools/emu/emu.py`. Don't set `PMB887X_EMU` to another build to make a test pass. A difference
+  between emulator builds is an emulator gap, not a reason to rerun elsewhere.
+- Iterate quickly: build the board you changed and run the tests that cover the change. No run
+  longer than a few minutes in the middle of the work.
+- **Task agents never run the full `scripts/check.sh`,** and don't rerun main's failures to show
+  they aren't theirs. They run lint, the host tests their change touches, and the emulator tests
+  that cover the change (`CHECK_TESTS=…`), then hand off.
+- **The coordinator runs the full check once per handed-off branch,** after the agent has
+  finished, on the branch merged with current main. Failures go to a new task agent, which
+  reruns only the failed tests (`CHECK_TESTS`, `CHECK_BOARDS`), never the full check. Screenshot
+  goldens are regenerated in that step too
+  ([doc/development.md](doc/development.md#checks)).
 - Every emulator acceptance test is one `emu_test` line in `scripts/check.sh`. The tests run in
   parallel: each takes `--board`, `--name` and `--no-build`, builds nothing shared (shared
   inputs go into `emu_prepare`), writes only its own files and judges time by the phone's clock,

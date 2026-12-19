@@ -38,7 +38,7 @@ with the evidence.
 |---|---|
 | EL71 fullflash (stock v45) | `FW89_FULLFLASH_EL71=/workspace/es89/EL71v45.bin` |
 | S75 fullflash (stock v40) | `FW89_FULLFLASH_S75=/workspace/fullflashes/S75v40lg1.bin` |
-| Emulator | `PMB887X_EMU=/workspace/pmb887x-emu/build-fresh/pmb887x-emu` (docs: `/workspace/pmb887x-emu/docs/usage.md`) |
+| Emulator | `/workspace/pmb887x-emu-bt/build`, the default of `tools/emu/emu.py`: leave `PMB887X_EMU` unset (AGENTS.md, Emulator; docs: `/workspace/pmb887x-emu/docs/usage.md`) |
 | bsp (board data, registers, validated tests) | `third_party/bsp` after T0.1; before that `/workspace/pmb887x-emu/bsp` |
 | Schematics (reference only, never copied into the repo) | `/workspace/reference/schematic/<MODEL>_schem/` (about 50 models; index and readability in `doc/research/schematics.md`). Facts already extracted: `doc/hw/board-el71.md`, `doc/hw/board-s75.md`. `pdftotext -layout` reads the text-based PDFs; confirm pins on rendered crops. Cite page, sheet and net names. |
 | Stock firmware in Ghidra | MCP program `/es89/EL71`: the SE89 dump `EL71_2022-01-29_22-45-49.bin` (MD5 45b9ff28…), EL71v45 code with 32 patched 4 KiB code pages, so v45 addresses resolve. Name definitely identified functions and save, as AGENTS.md says; no other changes. The other projects (`EL71`, `S75v47`, `S66`, …) are listed in AGENTS.md; names there go through a headless run that saves. |
@@ -82,10 +82,11 @@ original.
   - Boot both phones when your task touches anything board-specific.
 - **Checks:** while working, only the build of the board you changed and the tests that cover
   the change (`CHECK_TESTS="name ..." CHECK_BOARDS=el71 scripts/check.sh build emu`, or the test
-  script itself with `--no-build`); nothing that takes more than a few minutes. Run the full
-  `scripts/check.sh` once before you finish a major change (a merge, a change across layers or
-  boards, the task's end): it must pass, or its failures must be explained in your report.
-  Regenerate screenshot goldens once, at the end, not while iterating. It runs up to
+  script itself with `--no-build`); nothing that takes more than a few minutes. **Never run
+  the full `scripts/check.sh`,** and don't rerun main's failures to prove they aren't yours: the
+  coordinator runs the full check after you hand off (AGENTS.md, Emulator). Before handing off,
+  run lint, the host tests your change touches and the emulator tests that cover it, and list
+  them in your report. Regenerate only the goldens your change alters. check.sh runs up to
   `CHECK_JOBS` jobs at once (default half the cores; `CHECK_JOBS=1` runs one at a time, for
   debugging). doc/development.md, "Checks".
 - **Adding an emulator test** is one line in `emu_tests` of `scripts/check.sh`:

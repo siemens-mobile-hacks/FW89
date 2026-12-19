@@ -81,11 +81,14 @@ python3 test/emu/settings_test.py --board el71 --no-build             # one test
 CHECK_TESTS="settings idle" CHECK_BOARDS=el71 scripts/check.sh build emu   # or through check.sh
 ```
 
-The full `scripts/check.sh` (about ten minutes with `CHECK_JOBS=16`) runs only after major
-changes: a merge, a change across layers or boards, the end of a task before its handoff or
-a release. Never for a small fix or while diagnosing one. Screenshot goldens follow the same
-rule: an intended change of the screen is noted and its goldens are regenerated once, at the
-end of the work (`--update-goldens` of the tests involved), not after every step. Repeated
+The full `scripts/check.sh` (about ten minutes with `CHECK_JOBS=16`) is the coordinator's: it
+runs once per handed-off branch, after the task agent has finished, on the branch merged with
+current main, and before a release. Task agents never run it, and never rerun main's failures
+to show they aren't theirs. Failures of the full check go to a new task agent that reruns only
+the failed tests (`CHECK_TESTS="…" CHECK_BOARDS="…" scripts/check.sh build emu`) until they
+pass. Screenshot goldens: an intended change of the screen is noted and its goldens are
+regenerated once, at the end of the work (`--update-goldens` of the tests involved), not after
+every step. Repeated
 runs to measure a rate (a boot loop, ten passes of a flaky test) belong at the end too, or to
 a diagnosis that needs them, kept as short as the question allows.
 
