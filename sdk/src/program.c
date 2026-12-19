@@ -346,7 +346,7 @@ static struct module *open_installed(const char *file, int kind, char *why, size
 	char name[sizeof(((struct module *)0)->name)];
 	snprintf(name, sizeof(name), "%s", file);
 	char *dot = strrchr(name, '.');
-	if (dot && (!strcmp(dot, ".elf") || !strcmp(dot, ".pkg89")))
+	if (dot && !strcmp(dot, ".elf"))
 		*dot = 0; /* /app's file name: the module's */
 	struct module *mod = calloc(1, sizeof(*mod));
 	struct store_run run;

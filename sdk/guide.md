@@ -94,16 +94,20 @@ tools/sdk/fw89pkg.py pkg -o shout.pkg89 --name shout --version 1.0 \
 
 A `.pkg89` is a zip: a `manifest` (`fw89-package=1`, the name, version, and an `elf=` line per
 module and a `res=` line per resource), the modules, and the resources under `share/`. Installed,
-the resources are in `/app/share/<package>/`, programs in `/app/bin` (on the terminal's PATH),
-libraries in `/app/lib`. Installing a package with a library its program needs installs both;
-uninstalling the program removes the library too, unless another package uses it.
+the resources are in `/app/share/<package>/`, programs in `/app/bin` as `<name>.elf` (on the
+terminal's PATH by bare name), libraries in `/app/lib` as `<name>.elf`, and the package itself in
+`/app/packages/<package>.pkg89`. Installing a package with a library its program needs installs
+both; uninstalling the program removes the library too, unless another package uses it.
 
 ## Installing
 
 On the phone, Files offers **Install** on an `.elf` or `.pkg89` (and opening a `.pkg89` asks to
-install it); the terminal has `install FILE`, `uninstall NAME` and `packages`. Installed modules
-show in Files under `/app`, UI apps in the Apps menu (key 1), and everything in Settings → Apps,
-where each can be uninstalled. The store refuses to write while an installed module runs
+install it, except one in `/app/packages`, which shows its details); the terminal has `install FILE`, `uninstall NAME` and `packages`. Installed modules
+show in Files under `/app` (programs in `bin`, libraries in `lib`, Uninstall in their options),
+UI apps in the Apps menu (key 1), and everything in Settings → Apps, where each can be
+uninstalled. Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`:
+copied to the phone, the card or over the cable (the OBEX folder Apps), it installs again on this
+phone or another. The store refuses to write while an installed module runs
 ("Close X first"), a library others use, and a package that doesn't fit. A module whose
 provider is missing installs and waits for it; one whose import the firmware no longer has
 "needs a rebuild". After a firmware update every installed module is relinked at the first

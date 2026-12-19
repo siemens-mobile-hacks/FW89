@@ -3553,13 +3553,27 @@ and D114–D116.*
 
 **What the user sees**
 - `/app` read-only: `/app/bin` (programs, flat, names from the manifest; a clash loses to a
-  built-in command), `/app/lib` (libraries), `/app/share/<package>/` (resources), shown in Files
-  and, over the data cable, as the OBEX root folder Apps (doc/obex.md). `/app/bin` is on the
-  terminal's PATH, by bare name.
+  built-in command), `/app/lib` (libraries), `/app/packages` (the packages, see below),
+  `/app/share/<package>/` (resources), shown in Files and, over the data cable, as the OBEX root
+  folder Apps (doc/obex.md). `/app/bin` is on the terminal's PATH, by bare name.
+- **bin is for what runs, packages for what installs** (owner, 2026-12-19; before, a bundle's
+  head was `/app/bin/<name>.pkg89`, so bin looked like a folder of installer archives): "/app/bin
+  shows only the program (<name>.elf, or the bare name), and the installable bundles appear
+  separately, for example as /app/packages/<name>.pkg89. That keeps bin purely for things you
+  run." And "show the packages for everything". `/app/bin/<name>.elf` is every program module
+  (console or UI), a bundle's head and its other programs alike; `/app/lib/<name>.elf` every
+  library. `/app/packages/<package>.pkg89` is every installed package without exception: a
+  bundle, a lone program or library (a .pkg89 of its one module), one whose head is a library
+  (codecs), a resources-only one, the image's default packages; listed in the order of their
+  first record's install. The .elf extension stays (Files runs an `.elf`, and the terminal's
+  PATH and `fw89_program_start` take the bare name as before). Opening a `.pkg89` in
+  `/app/packages` shows its details (it is installed already); Uninstall stays in bin, lib and
+  share (an uninstall is by module, and a package's name need not be a module's).
 - **Reading /app gives the package back** (owner, 2026-12-18; before, a file read as its raw
   record, which installed nowhere). A module is `/app/bin/<name>.elf` (`/app/lib/` for a
-  library); a bundle's head (the module named like the bundle, else its first) is
-  `<name>.pkg89` with the bundle's modules, its `share/` files and LICENSES.txt. The file is made
+  library); a package is `/app/packages/<name>.pkg89` with its modules, its `share/` files and
+  LICENSES.txt (amended 2026-12-19 above: before, a bundle's head was `<name>.pkg89` in bin or
+  lib in place of its .elf). The file is made
   from the records as it is read (`lib/appstore/src/emit.c`): its size is known at once (stat,
   seek), any range is made on its own, the store is held for one piece of at most 16 KiB at a
   time, and nothing is built in RAM (the .pkg89's CRCs are summed first, a part at a time,
@@ -3963,7 +3977,7 @@ and ASan, `test/host/tools/test_appstore.py`).
   `.pkg89`'s bundle is its manifest's name;
   every `.elf` in it is installed, then its `share/` files as one resources record.
 - `/app` is a read-only NuttX file system over the store (`fw89_appfs.c`, NuttX patch 0012):
-  `/app/bin` (programs and UI apps, flat), `/app/lib`, `/app/share/<bundle>/`. The terminal finds
+  `/app/bin` (programs and UI apps, flat), `/app/lib`, `/app/packages`, `/app/share/<bundle>/`. The terminal finds
   `/app/bin` programs after its built-in commands. Files shows `/app` as a drive with the free
   space, offers Install on `.elf` and `.pkg89` files and Uninstall in `/app`.
 - Apps (menu key 1) lists the installed UI apps; Settings → Apps opens the same app with

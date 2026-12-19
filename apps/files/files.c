@@ -217,6 +217,8 @@ uint16_t files_icon(const char *name, bool dir) {
 		return FW89_ICON_CARDS;
 	if (files_is_program(name))
 		return FW89_ICON_CARET_RIGHT;
+	if (!strcasecmp(fw89_path_ext(name), "pkg89"))
+		return FW89_ICON_SQUARES_FOUR;
 	if (files_is_document(name))
 		return !strcasecmp(fw89_path_ext(name), "pdf") ? FW89_ICON_FILE_PDF : FW89_ICON_FILE_ZIP;
 	if (fw89_picture_name(name))

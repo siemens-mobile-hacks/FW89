@@ -239,7 +239,8 @@ const char *appstore_state_name(int state);
  * from: its code, hot code and data, one section per region, a relocation for every word the
  * record keeps (against the region's section, a local symbol for a branch between regions, or
  * the import) with the addend back in the word, its imports, exports, entry and manifest. A
- * bundle (more than one record: modules, share/ files) comes out as a .pkg89 of all of them.
+ * package (a bundle: its modules and share/ files, one record or more) comes out as a .pkg89 of
+ * all of them.
  * Nothing is built in memory: any range of the file is made from the records when it is read,
  * under the store's lock, so the records must not change in between (*_check says whether they
  * did). */
@@ -275,12 +276,12 @@ int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
 uint32_t appstore_elf_read(struct appstore *s, const struct appstore_elf *e, uint32_t off,
         void *buf, uint32_t len);
 
-/* Whether M is a bundle's head (it is shown as BUNDLE.pkg89) and the bundle has other records. */
-bool appstore_pkg_head(const struct appstore *s, const struct appstore_module *m);
-/* The .pkg89 of M's bundle, M its head: its layout and size. Its members' CRCs are summed by
- * appstore_pkg_sum, a part at a time, before its bytes are read. */
-int appstore_pkg_open(const struct appstore *s, const struct appstore_module *m,
-        struct appstore_pkg *p);
+/* The bundle name of installed package INDEX (in the order its first record was installed), NULL
+ * past the last. */
+const char *appstore_package_at(const struct appstore *s, unsigned index);
+/* The .pkg89 of package BUNDLE: its layout and size (-ENOENT: no such package). Its members'
+ * CRCs are summed by appstore_pkg_sum, a part at a time, before its bytes are read. */
+int appstore_pkg_open(const struct appstore *s, const char *bundle, struct appstore_pkg *p);
 /* Sums up to LEN more bytes of the first member whose CRC isn't done: 1 when more is left, 0
  * when all are done, -EIO. */
 int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t len);

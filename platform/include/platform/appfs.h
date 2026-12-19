@@ -2,13 +2,13 @@
 /*
  * /app (D111): the installed packages as a read-only file system. The board mounts it (type
  * "fw89app") and asks the store, which registers these calls once it has mounted the apps area:
- *   /app/bin/<name>.elf        console programs and UI apps, rebuilt from their records
- *   /app/bin/<name>.pkg89      the same, for a bundle's head: the whole bundle
- *   /app/lib/<name>.elf        libraries (<name>.pkg89 likewise)
- *   /app/share/<bundle>/<file> a bundle's files, read in place from the flash
- * A .elf or .pkg89 is the package that installs the same thing again (appstore_elf_open): its
+ *   /app/bin/<name>.elf            console programs and UI apps, rebuilt from their records
+ *   /app/lib/<name>.elf            libraries
+ *   /app/packages/<bundle>.pkg89   every installed package: its modules and files
+ *   /app/share/<bundle>/<file>     a bundle's files, read in place from the flash
+ * A .elf or .pkg89 installs the same thing again (appstore_elf_open, appstore_pkg_open): its
  * bytes are made as they are read, by READ.
- * Before that, and without an apps area (a RAM boot), /app has its three directories, empty.
+ * Before that, and without an apps area (a RAM boot), /app has its four directories, empty.
  */
 #pragma once
 
@@ -25,10 +25,10 @@ struct appfs_entry {
 };
 
 struct appfs_ops {
-	/* Entry INDEX of directory DIR ("share/<bundle>" or "bin", "lib", "share"): 0, or -ENOENT
-	 * past its end or for no such directory. */
+	/* Entry INDEX of directory DIR ("share/<bundle>" or "bin", "lib", "packages", "share"): 0,
+	 * or -ENOENT past its end or for no such directory. */
 	int (*list)(const char *dir, unsigned index, struct appfs_entry *out);
-	/* The file at PATH ("bin/x", "share/b/f"): 0 or -ENOENT. */
+	/* The file at PATH ("bin/x.elf", "packages/b.pkg89", "share/b/f"): 0 or -ENOENT. */
 	int (*lookup)(const char *path, struct appfs_entry *out);
 	/* Holds the store: nothing moves meanwhile. ON: false, at once, while an install or
 	 * uninstall keeps it (the caller fails with EBUSY and doesn't release it). */

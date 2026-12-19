@@ -474,7 +474,7 @@ static bool listed_in(const struct appstore_module *m, const char *dir) {
 	return false;
 }
 
-/* A package as /app gives it to read (appstore_elf_open): a module's .elf, a bundle's .pkg89. */
+/* A file /app makes when it is read: a module's .elf (appstore_elf_open) or a package's .pkg89. */
 struct made {
 	bool pkg;
 	uint32_t size;
@@ -486,14 +486,14 @@ struct made {
 
 static struct made g_made; /* for the sizes /app lists, the store held */
 
-static int made_open(const struct appstore_module *m, bool pkg, struct made *d) {
-	d->pkg = pkg;
-	int ret = pkg ? appstore_pkg_open(&g_s, m, &d->u.p) : appstore_elf_open(&g_s, m, &d->u.e);
-	d->size = ret ? 0 : pkg ? d->u.p.size : d->u.e.size;
+static int made_open(const struct appstore_module *m, const char *bundle, struct made *d) {
+	d->pkg = !m;
+	int ret = m ? appstore_elf_open(&g_s, m, &d->u.e) : appstore_pkg_open(&g_s, bundle, &d->u.p);
+	d->size = ret ? 0 : d->pkg ? d->u.p.size : d->u.e.size;
 	return ret;
 }
 
-/* Up to the extension of NAME ("music.elf"): NAME itself when it has neither. */
+/* Up to the extension of NAME ("music.elf", "video.pkg89"): NAME itself when it has neither. */
 static const char *bare_name(const char *name, char *buf, size_t len) {
 	const char *dot = strrchr(name, '.');
 	if (!dot || (strcmp(dot, ".elf") && strcmp(dot, ".pkg89")) || (size_t)(dot - name) >= len)
@@ -503,17 +503,29 @@ static const char *bare_name(const char *name, char *buf, size_t len) {
 	return buf;
 }
 
-/* The module FILE ("music.elf", "video.pkg89") is made from, *PKG whether it is a .pkg89. */
-static const struct appstore_module *made_module(const char *file, bool *pkg) {
-	char buf[APPSTORE_NAME_MAX + 1];
-	const char *name = bare_name(file, buf, sizeof(buf));
-	if (name == file)
-		return NULL;
-	const struct appstore_module *m = appstore_find(&g_s, name);
-	*pkg = !strcmp(strrchr(file, '.'), ".pkg89");
-	if (!m || m->kind == FW89_STORE_FILES || appstore_pkg_head(&g_s, m) != *pkg)
-		return NULL;
-	return m;
+/* What the file at PATH ("bin/music.elf", "packages/video.pkg89") is made from: a module
+ * (*M) or a package (*M NULL, its name in BUNDLE). */
+static bool made_from(const char *path, const struct appstore_module **m, char *bundle) {
+	const char *slash = strchr(path, '/'), *dot = strrchr(path, '.');
+	if (!slash || !dot || dot < slash || strchr(slash + 1, '/') ||
+	        (size_t)(dot - slash - 1) > APPSTORE_NAME_MAX)
+		return false;
+	memcpy(bundle, slash + 1, (size_t)(dot - slash - 1));
+	bundle[dot - slash - 1] = 0;
+	*m = NULL;
+	if (!strncmp(path, "packages/", 9) && !strcmp(dot, ".pkg89")) {
+		for (unsigned i = 0; i < g_s.n; i++)
+			if (g_s.live[i] && !strcmp(g_s.rec[i].bundle, bundle))
+				return true;
+		return false;
+	}
+	char dir[4];
+	if (slash - path != 3 || strcmp(dot, ".elf"))
+		return false;
+	memcpy(dir, path, 3);
+	dir[3] = 0;
+	*m = appstore_find(&g_s, bundle);
+	return *m && listed_in(*m, dir);
 }
 
 static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
@@ -537,6 +549,14 @@ static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
 		out->data = bytes;
 		return 0;
 	}
+	if (!strcmp(dir, "packages")) {
+		const char *bundle = appstore_package_at(&g_s, index);
+		if (!bundle)
+			return -ENOENT;
+		snprintf(out->name, sizeof(out->name), "%s.pkg89", bundle);
+		out->size = made_open(NULL, bundle, &g_made) ? 0 : g_made.size;
+		return 0;
+	}
 	unsigned k = 0;
 	for (unsigned i = 0; i < appstore_count(&g_s); i++) {
 		const struct appstore_module *m = appstore_at(&g_s, i);
@@ -546,9 +566,8 @@ static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
 		if (out->dir) {
 			snprintf(out->name, sizeof(out->name), "%s", m->name);
 		} else {
-			bool pkg = appstore_pkg_head(&g_s, m);
-			snprintf(out->name, sizeof(out->name), "%s%s", m->name, pkg ? ".pkg89" : ".elf");
-			out->size = made_open(m, pkg, &g_made) ? 0 : g_made.size;
+			snprintf(out->name, sizeof(out->name), "%s.elf", m->name);
+			out->size = made_open(m, NULL, &g_made) ? 0 : g_made.size;
 		}
 		return 0;
 	}
@@ -575,20 +594,12 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
 		out->data = bytes;
 		return 0;
 	}
-	const char *slash = strchr(path, '/');
-	if (!slash)
+	const struct appstore_module *m;
+	char bundle[APPSTORE_NAME_MAX + 1];
+	if (!made_from(path, &m, bundle))
 		return -ENOENT;
-	char dir[8];
-	if ((size_t)(slash - path) >= sizeof(dir))
-		return -ENOENT;
-	memcpy(dir, path, (size_t)(slash - path));
-	dir[slash - path] = 0;
-	bool pkg;
-	const struct appstore_module *m = made_module(slash + 1, &pkg);
-	if (!m || !listed_in(m, dir))
-		return -ENOENT;
-	snprintf(out->name, sizeof(out->name), "%s", slash + 1);
-	out->size = made_open(m, pkg, &g_made) ? 0 : g_made.size;
+	snprintf(out->name, sizeof(out->name), "%s", strrchr(path, '/') + 1);
+	out->size = made_open(m, bundle, &g_made) ? 0 : g_made.size;
 	return 0;
 }
 
@@ -596,23 +607,23 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
  * file is made again (it must come out the same size) when its records have moved meanwhile. A
  * .pkg89's CRCs are summed first, a part at a time. */
 static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint32_t len) {
-	const char *file = strrchr(path, '/');
 	struct made *d = *state;
 	if (!d && !(d = *state = calloc(1, sizeof(*d))))
 		return -ENOMEM;
 	for (;;) {
 		if (!enter())
 			return -EBUSY;
-		bool pkg;
-		const struct appstore_module *m = g_ok ? made_module(file ? file + 1 : path, &pkg) : NULL;
-		if (!m || (d->size && d->pkg != pkg)) {
+		const struct appstore_module *m;
+		char bundle[APPSTORE_NAME_MAX + 1];
+		if (!g_ok || !made_from(path, &m, bundle) || (d->size && d->pkg != !m)) {
 			unlock();
 			return -EIO;
 		}
+		bool pkg = !m;
 		if (!d->size || !(pkg ? appstore_pkg_check(&g_s, &d->u.p)
 		                      : appstore_elf_check(&g_s, &d->u.e, m->name))) {
 			uint32_t was = d->size;
-			int ret = made_open(m, pkg, d);
+			int ret = made_open(m, bundle, d);
 			if (ret || (was && d->size != was)) {
 				d->size = 0;
 				unlock();

@@ -10,6 +10,8 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
     runs shout from the PATH, which reads /app/share/shout/motd.txt; installs hot.elf and runs
     its hot function from the hot window; installs the documents app, built from apps/documents
     with the SDK as an outside developer would, opens it, closes it and uninstalls it;
+  - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.elf, /app/packages a
+    .pkg89 per package (shout.pkg89 with textutil in it, hot.pkg89);
   - Files installs counter.elf (Install, then the dialog's left key), Files shows it in /app/bin
     and opens it as an app; a second install while it runs is refused ("Close counter first");
   - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
@@ -103,6 +105,13 @@ def main():
         start = mark()
         send(f'fw89 terminal type {line}', r'terminal: (OK|FAIL)')
         return wait(expect, start, timeout)
+
+    def ls(path):
+        """The names the terminal's "ls PATH" prints."""
+        start = mark()
+        term(f'ls {path}', r'terminal\| ', 5)
+        time.sleep(1)
+        return {x.split('terminal| ', 1)[1].strip() for x in since(start) if 'terminal| ' in x}
 
     def key(role, settle=0.5):
         emu('key', name, keys[role])
@@ -212,8 +221,15 @@ def main():
             key('soft_right', 1)
             check(term('uninstall documents', r'terminal\| documents uninstalled'),
                   'and it uninstalls')
-            check(term('ls /app/bin', r'terminal\| .*shout'), 'ls /app/bin lists shout')
-            check(term('ls /app/lib', r'terminal\| .*textutil'), 'ls /app/lib lists textutil')
+            names = ls('/app/bin')
+            check({'shout.elf', 'hot.elf'} <= names and not any(n.endswith('.pkg89') for n in names),
+                  f'/app/bin has the programs shout.elf and hot.elf, and no .pkg89 ({names})')
+            names = ls('/app/lib')
+            check('textutil.elf' in names, f'/app/lib has textutil.elf ({names})')
+            names = ls('/app/packages')
+            check({'shout.pkg89', 'hot.pkg89'} <= names and 'textutil.pkg89' not in names,
+                  f'/app/packages has a .pkg89 per package, a bundle\'s and a lone module\'s '
+                  f'({names})')
 
             # The UI answers and shows the install's progress while the flash is busy.
             start = mark()
@@ -238,7 +254,7 @@ def main():
                   'the terminal uninstalls hot')
             check(term('hot', r'terminal\| .*unknown command'), 'hot is gone')
             start = mark()
-            send('fw89 files option /app/bin/shout.pkg89 files.uninstall', r'files: (OK|FAIL)')
+            send('fw89 files option /app/bin/shout.elf files.uninstall', r'files: (OK|FAIL)')
             key('soft_left', 2)
             check(wait(r'store: shout uninstalled', start, 15), 'Files uninstalls shout')
             start = mark()
