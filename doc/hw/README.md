@@ -58,6 +58,7 @@ Step-by-step, where order matters.
 | `keypad.md` | T3.3 |
 | `mmci.md` | T3.4 |
 | `pmic.md`, `battery.md`, `rtc.md` | T3.5 |
+| [irda.md](irda.md) | Stock infrared hardware, SIR transport and Ghidra index for 31 SGOLD-family images |
 | [vibra.md](vibra.md) | Stock vibration driver, calibration and PMIC coverage on EL71, S75, E71 and S66 |
 | `radio-capabilities.md` (what the stock firmware announces to the network) | S8.1 |
 | `gsm-l1.md` (TPU, interrupts, sequence), `gsm-l1-rf.md`, `gsm-l1-rf-bright6pla.md` (the E71's transceiver), `gsm-l1-dsp.md`, `gsm-l1-calibration.md` (also IMEI and SIM) | S8.2 |

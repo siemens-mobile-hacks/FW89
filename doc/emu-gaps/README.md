@@ -38,6 +38,7 @@ added three.
 
 | File | Phones | Gap |
 |---|---|---|
+| [2026-12-19-irda-optical-link.md](2026-12-19-irda-optical-link.md) | s75, populated IrDA boards | USART1 SIR has no optical transceiver or peer endpoint |
 | [2026-12-18-bright-6pla-lna-code-1.md](2026-12-18-bright-6pla-lna-code-1.md) | e71 | The Bright 6PLA model gives gain code 1 the lowest gain, where the stock orders it between codes 2 and 0; FW89 never sends it |
 | [2026-12-17-nor-wait-states-not-modelled.md](2026-12-17-nor-wait-states-not-modelled.md) | s66, all | Memory timing charges a flash line fill the same on the slowest asynchronous alias as in burst mode: a NOR timing problem can't be seen or its fix measured |
 | [2026-12-14-el71-panel-strap.md](2026-12-14-el71-panel-strap.md) | el71 | The panel strap isn't modelled: DIF_CS1 reads low in all six steps, which the stock table takes as the JBT6K71 (sub-variant 1); the other panel types can't be presented |
