@@ -183,12 +183,15 @@ foreach(image sgold2-240x320 sgold2-132x176)
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
 
-add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_sensor.c"
-	"${FW89_ROOT}/hal/src/camera/cif.c" "${FW89_ROOT}/platform/camera/platform_camera.c")
+set(siecamera "${FW89_ROOT}/third_party/siecamera")
+add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_port.c"
+	"${FW89_ROOT}/platform/camera/platform_camera.c" "${siecamera}/src/siecamera_cif.c"
+	"${siecamera}/src/siecamera_sensor.c" "${siecamera}/src/siecamera_frame.c"
+	"${siecamera}/src/siecamera_jpeg.c")
 set_target_properties(test_camera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_camera PRIVATE camera fake "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-240x320"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/hal/src/camera" "${FW89_ROOT}/platform/include"
-	"${FW89_ROOT}/third_party/bsp/lib/gen")
+	"${FW89_ROOT}/third_party/bsp/lib/gen" "${siecamera}/include")
 target_compile_options(test_camera PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
 	${FW89_HAL_SANITIZE})
 target_link_options(test_camera PRIVATE ${FW89_HAL_SANITIZE})
@@ -202,3 +205,21 @@ target_compile_options(test_camera_i2c PRIVATE -g -O1 -Wall -Wextra -Wpedantic -
 	${FW89_HAL_SANITIZE})
 target_link_options(test_camera_i2c PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_camera_i2c COMMAND test_camera_i2c)
+
+# third_party/siecamera's own tests: the stock sequences on a fake port, the JPEG of every still
+# size decoded by Pillow, the raw renderer (D136).
+add_executable(test_siecamera "${siecamera}/tests/test_siecamera.c" "${siecamera}/src/siecamera_cif.c"
+	"${siecamera}/src/siecamera_sensor.c" "${siecamera}/src/siecamera_frame.c"
+	"${siecamera}/src/siecamera_jpeg.c")
+set_target_properties(test_siecamera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_siecamera PRIVATE "${siecamera}/include" "${siecamera}/src")
+target_compile_options(test_siecamera PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+	${FW89_HAL_SANITIZE})
+target_link_options(test_siecamera PRIVATE ${FW89_HAL_SANITIZE})
+set(siecamera_jpegs "${CMAKE_CURRENT_BINARY_DIR}/siecamera-jpeg")
+file(MAKE_DIRECTORY "${siecamera_jpegs}")
+add_test(NAME hal.siecamera COMMAND test_siecamera "${siecamera_jpegs}")
+add_test(NAME hal.siecamera_jpeg_decode
+	COMMAND "${FW89_PYTHON}" -I "${siecamera}/tests/check_jpeg.py" "${siecamera_jpegs}")
+set_tests_properties(hal.siecamera_jpeg_decode PROPERTIES DEPENDS hal.siecamera)
+add_test(NAME hal.siecamera_raw_tool COMMAND "${FW89_PYTHON}" -I "${siecamera}/tests/test_raw_tool.py")

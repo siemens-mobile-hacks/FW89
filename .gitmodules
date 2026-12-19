@@ -31,3 +31,6 @@
 [submodule "third_party/sieeeprom"]
 	path = third_party/sieeeprom
 	url = ../sieeeprom
+[submodule "third_party/siecamera"]
+	path = third_party/siecamera
+	url = ../siecamera

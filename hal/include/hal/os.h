@@ -76,8 +76,10 @@ void hal_dcache_invalidate(void *addr, size_t len);
 /* Code written as data (a dynamic compiler's): cleans the D-cache and invalidates the I-cache
    over the range, so the CPU runs what was written. Any thread. */
 void hal_code_sync(const void *addr, size_t len);
-/* HAL_DCACHE_LINE aligned, size rounded up to a whole line. For use at init; never freed. */
+/* HAL_DCACHE_LINE aligned, size rounded up to a whole line. */
 void *hal_dma_alloc(size_t size);
+/* Gives back a hal_dma_alloc block that no DMA owns any more. The bare-metal pool keeps it. */
+void hal_dma_free(void *p);
 /*
  * False if any of [addr, addr + len) is paged memory (a RAM-boot image's paged libraries, D89):
  * its virtual address is no physical one, so it must never reach a DMA channel, and touching it

@@ -794,6 +794,10 @@ static const struct {
 #ifdef FW89_DEBUG
         {"dsp-bench", dsp_bench_cmd, false},
 #endif
+#if defined(FW89_DEBUG) && defined(FW89_DIRECT_CAMERA)
+        {"camera-dump", camera_cmd, false},
+        {"camera-bench", camera_cmd, false},
+#endif
         {"ffbench", ff_bench_cmd, false},
         {"dsp-info", dsp_info_cmd, false},
         {"dsp-power", dsp_power, false},

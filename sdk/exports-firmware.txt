@@ -91,3 +91,7 @@ lv_font_get_glyph_dsc_fmt_txt
 fw89_camera_open
 fw89_camera_frame
 fw89_camera_close
+fw89_camera_size
+fw89_camera_still
+fw89_camera_abort
+fw89_camera_dump

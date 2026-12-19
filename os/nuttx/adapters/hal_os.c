@@ -169,6 +169,10 @@ void *hal_dma_alloc(size_t size) {
 	return kmm_memalign(HAL_DCACHE_LINE, rounded);
 }
 
+void hal_dma_free(void *p) {
+	kmm_free(p);
+}
+
 bool hal_dma_reachable(const void *addr, size_t len) {
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	return !pmb887x_paging_overlaps((uintptr_t)addr, len);

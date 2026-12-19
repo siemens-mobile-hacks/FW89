@@ -5,7 +5,7 @@
 #include <hal/i2c.h>
 #include <hal/os.h>
 #include <pmb887x.h>
-#include "sensor.h"
+#include "camera_bus.h"
 
 static uint32_t i2c[0xc004 / 4], gpio[128], packets[2];
 static unsigned sent;

@@ -17,7 +17,7 @@ INCLUDES += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/hal/regs
 INCLUDES += -I$(FW89_DIR)/bsp/lib/gen -I$(FW89_DIR)/platform/include
 INCLUDES += -I$(FW89_DIR)/siegsm/include
 INCLUDES += -I$(FW89_DIR)/platform/power -I$(FW89_DIR)/siesexit/include
-INCLUDES += -I$(FW89_DIR)/sieeeprom/include
+INCLUDES += -I$(FW89_DIR)/sieeeprom/include -I$(FW89_DIR)/siecamera/include
 # nshlib's internal headers, in the apps tree, for os/nuttx/adapters/shell.c (D100).
 ifeq ($(CONFIG_NSH_LIBRARY),y)
 INCLUDES += -I$(TOPDIR)/../apps/nshlib -I$(TOPDIR)/../apps/include
@@ -115,8 +115,9 @@ CHIP_CSRCS += pmb887x_paging.c
 CHIP_ASRCS += pmb887x_pgfault.S
 
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c
-VPATH += $(FW89_SRC)/hal/src/camera $(FW89_SRC)/platform/camera
-HAL_CSRCS += camera_sensor.c cif.c
+# The EL71/E71 camera (third_party/siecamera, D136): the library, the HAL's port, the session.
+VPATH += $(FW89_SRC)/hal/src/camera $(FW89_SRC)/platform/camera $(FW89_SRC)/siecamera/src
+HAL_CSRCS += camera_port.c siecamera_cif.c siecamera_sensor.c siecamera_frame.c siecamera_jpeg.c
 CHIP_CSRCS += platform_camera.c
 HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c bt_uart.c
 CHIP_CSRCS += platform_bt.c
