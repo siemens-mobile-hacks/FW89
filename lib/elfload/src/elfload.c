@@ -507,6 +507,10 @@ static int relocate(struct state *st, unsigned target, uint32_t off, unsigned ty
 	        .import = imp,
 	        .offset = m->offset[target] + off,
 	        .addend = addend_of(type, where)};
+	if (type == R_ARM_THM_CALL)
+		rel.was_blx = (rd16(where + 2) & 0xF800) == 0xE800;
+	else if (is_branch(type))
+		rel.was_blx = (rd32(where) >> 25) == 0x7D;
 	uint32_t S, veneer = 0;
 	if (imp >= 0) {
 		S = st->address[imp];

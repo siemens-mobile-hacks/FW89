@@ -474,6 +474,48 @@ static bool listed_in(const struct appstore_module *m, const char *dir) {
 	return false;
 }
 
+/* A package as /app gives it to read (appstore_elf_open): a module's .elf, a bundle's .pkg89. */
+struct made {
+	bool pkg;
+	uint32_t size;
+	union {
+		struct appstore_elf e;
+		struct appstore_pkg p;
+	} u;
+};
+
+static struct made g_made; /* for the sizes /app lists, the store held */
+
+static int made_open(const struct appstore_module *m, bool pkg, struct made *d) {
+	d->pkg = pkg;
+	int ret = pkg ? appstore_pkg_open(&g_s, m, &d->u.p) : appstore_elf_open(&g_s, m, &d->u.e);
+	d->size = ret ? 0 : pkg ? d->u.p.size : d->u.e.size;
+	return ret;
+}
+
+/* Up to the extension of NAME ("music.elf"): NAME itself when it has neither. */
+static const char *bare_name(const char *name, char *buf, size_t len) {
+	const char *dot = strrchr(name, '.');
+	if (!dot || (strcmp(dot, ".elf") && strcmp(dot, ".pkg89")) || (size_t)(dot - name) >= len)
+		return name;
+	memcpy(buf, name, (size_t)(dot - name));
+	buf[dot - name] = 0;
+	return buf;
+}
+
+/* The module FILE ("music.elf", "video.pkg89") is made from, *PKG whether it is a .pkg89. */
+static const struct appstore_module *made_module(const char *file, bool *pkg) {
+	char buf[APPSTORE_NAME_MAX + 1];
+	const char *name = bare_name(file, buf, sizeof(buf));
+	if (name == file)
+		return NULL;
+	const struct appstore_module *m = appstore_find(&g_s, name);
+	*pkg = !strcmp(strrchr(file, '.'), ".pkg89");
+	if (!m || m->kind == FW89_STORE_FILES || appstore_pkg_head(&g_s, m) != *pkg)
+		return NULL;
+	return m;
+}
+
 static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
 	if (!g_ok)
 		return -ENOENT;
@@ -500,10 +542,14 @@ static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
 		const struct appstore_module *m = appstore_at(&g_s, i);
 		if (!listed_in(m, dir) || k++ != index)
 			continue;
-		snprintf(out->name, sizeof(out->name), "%s", m->name);
 		out->dir = m->kind == FW89_STORE_FILES;
-		out->size = out->dir ? 0 : m->size;
-		out->data = out->dir ? NULL : (const uint8_t *)(uintptr_t)m->addr;
+		if (out->dir) {
+			snprintf(out->name, sizeof(out->name), "%s", m->name);
+		} else {
+			bool pkg = appstore_pkg_head(&g_s, m);
+			snprintf(out->name, sizeof(out->name), "%s%s", m->name, pkg ? ".pkg89" : ".elf");
+			out->size = made_open(m, pkg, &g_made) ? 0 : g_made.size;
+		}
 		return 0;
 	}
 	return -ENOENT;
@@ -537,13 +583,66 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
 		return -ENOENT;
 	memcpy(dir, path, (size_t)(slash - path));
 	dir[slash - path] = 0;
-	const struct appstore_module *m = appstore_find(&g_s, slash + 1);
+	bool pkg;
+	const struct appstore_module *m = made_module(slash + 1, &pkg);
 	if (!m || !listed_in(m, dir))
 		return -ENOENT;
-	snprintf(out->name, sizeof(out->name), "%s", m->name);
-	out->size = m->size;
-	out->data = (const uint8_t *)(uintptr_t)m->addr;
+	snprintf(out->name, sizeof(out->name), "%s", slash + 1);
+	out->size = made_open(m, pkg, &g_made) ? 0 : g_made.size;
 	return 0;
+}
+
+/* A made file's bytes (platform/appfs.h): the store is held for one piece at a time, and the
+ * file is made again (it must come out the same size) when its records have moved meanwhile. A
+ * .pkg89's CRCs are summed first, a part at a time. */
+static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint32_t len) {
+	const char *file = strrchr(path, '/');
+	struct made *d = *state;
+	if (!d && !(d = *state = calloc(1, sizeof(*d))))
+		return -ENOMEM;
+	for (;;) {
+		if (!enter())
+			return -EBUSY;
+		bool pkg;
+		const struct appstore_module *m = g_ok ? made_module(file ? file + 1 : path, &pkg) : NULL;
+		if (!m || (d->size && d->pkg != pkg)) {
+			unlock();
+			return -EIO;
+		}
+		if (!d->size || !(pkg ? appstore_pkg_check(&g_s, &d->u.p)
+		                      : appstore_elf_check(&g_s, &d->u.e, m->name))) {
+			uint32_t was = d->size;
+			int ret = made_open(m, pkg, d);
+			if (ret || (was && d->size != was)) {
+				d->size = 0;
+				unlock();
+				return -EIO;
+			}
+		}
+		int more = pkg ? appstore_pkg_sum(&g_s, &d->u.p, 32 * 1024) : 0;
+		if (more > 0) {
+			unlock();
+			continue;
+		}
+		uint32_t n = more < 0 ? 0
+		           : pkg      ? appstore_pkg_read(&g_s, &d->u.p, off, buf, len < 16384 ? len : 16384)
+		                      : appstore_elf_read(&g_s, &d->u.e, off, buf, len < 16384 ? len : 16384);
+		unlock();
+		return more < 0 ? -EIO : (int)n;
+	}
+}
+
+static void fs_release(void *state) {
+	free(state);
+}
+
+static void fs_space(uint32_t *total, uint32_t *avail) {
+	*total = *avail = 0;
+	if (enter()) {
+		if (g_ok)
+			appstore_space(&g_s, avail, total);
+		unlock();
+	}
 }
 
 static bool fs_hold(bool on) {
@@ -553,7 +652,7 @@ static bool fs_hold(bool on) {
 	return true;
 }
 
-static const struct appfs_ops g_fs = {fs_list, fs_lookup, fs_hold};
+static const struct appfs_ops g_fs = {fs_list, fs_lookup, fs_hold, fs_read, fs_release, fs_space};
 
 /* --- Mount ------------------------------------------------------------------------------------- */
 
@@ -820,6 +919,8 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 }
 
 int fw89_store_find(const char *name) {
+	char buf[APPSTORE_NAME_MAX + 1];
+	name = bare_name(name, buf, sizeof(buf));
 	if (!enter())
 		return -ENOENT;
 	int found = -ENOENT;
@@ -1134,6 +1235,9 @@ int fw89_store_job_start(int kind, const char *arg) {
 	g_job.kind = kind;
 	g_job.ret = 0;
 	g_job.why[0] = 0;
+	char buf[APPSTORE_NAME_MAX + 1];
+	if (kind == FW89_STORE_JOB_UNINSTALL)
+		arg = bare_name(arg, buf, sizeof(buf));
 	snprintf(g_job.arg, sizeof(g_job.arg), "%s", arg);
 	if (kind == FW89_STORE_JOB_INSTALL)
 		stem(arg, g_job.name, sizeof(g_job.name));
@@ -1197,6 +1301,8 @@ int fw89_store_job_end(int *ret, char *why, size_t len) {
 /* --- Running (program.c) ----------------------------------------------------------------------- */
 
 int store_open(const char *name, int kind, struct store_run *run, char *why, size_t len) {
+	char buf[APPSTORE_NAME_MAX + 1];
+	name = bare_name(name, buf, sizeof(buf));
 	if (!enter()) {
 		module_say(why, len, "store.busy", name, 0, NULL);
 		return -EBUSY;

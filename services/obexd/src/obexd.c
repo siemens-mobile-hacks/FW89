@@ -37,6 +37,7 @@ static const struct obex_root roots[] = {
         {"Cache", "/cache", "W", ""},
         {"Config", "/config", "W", ""},
         {"MMCard", "/card", "RW", "R"},
+        {"Apps", "/app", "R", "R"}, /* the installed packages (D111), to read */
 };
 
 /* The last request that failed on the file system; pending until it is printed, which waits for

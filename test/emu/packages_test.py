@@ -181,7 +181,7 @@ def main():
                   'hot runs its hot function from the hot window')
             check(term('install /data/pkg/docs.elf', r'terminal\| docs installed'),
                   'the terminal installs the documents app built with the SDK')
-            check(send('fw89 files open /app/bin/docs', r'files: OK', 5) and
+            check(send('fw89 files open /app/bin/docs.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: docs/', 5),
                   'the installed documents app opens')
             start = mark()
@@ -216,7 +216,7 @@ def main():
             check(wait(r'store: counter installed', start, 60), 'Files installs counter.elf')
             send(r'fw89 flash-times 0 0', r'flash-times: program', 5)
             time.sleep(1)
-            check(send('fw89 files open /app/bin/counter', r'files: OK', 5) and
+            check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: counter/main', 5),
                   'Files opens the installed counter as an app')
             check(term('install /data/pkg/hot.elf', r'terminal\| Close counter first'),
@@ -231,7 +231,7 @@ def main():
                   'the terminal uninstalls hot')
             check(term('hot', r'terminal\| .*unknown command'), 'hot is gone')
             start = mark()
-            send('fw89 files option /app/bin/shout files.uninstall', r'files: (OK|FAIL)')
+            send('fw89 files option /app/bin/shout.pkg89 files.uninstall', r'files: (OK|FAIL)')
             key('soft_left', 2)
             check(wait(r'store: shout uninstalled', start, 15), 'Files uninstalls shout')
             start = mark()
@@ -292,7 +292,7 @@ def main():
                   'the modules were relinked on the first start (none stale)')
             check(term('shout ok', r'terminal\| KO'), 'the relinked shout runs')
             check(term('hot 100', r'terminal\| hot: sum 5050'), 'the relinked hot runs')
-            check(send('fw89 files open /app/bin/counter', r'files: OK', 5) and
+            check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: counter/main', 5),
                   'the relinked counter opens')
             start = mark()

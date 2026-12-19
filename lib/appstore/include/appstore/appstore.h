@@ -91,6 +91,7 @@ struct appstore_module {
 	int opened;  /* appstore_open count */
 	bool broken; /* a relink found an import gone or a structure changed: REBUILD */
 	uint8_t buried; /* inside the store: a tombstone's kind of module */
+	bool sorted;    /* its relocations in emit order (older records are relinked first) */
 };
 
 /* What the store needs from the firmware it links against. */
@@ -214,3 +215,60 @@ int appstore_open(struct appstore *s, const struct appstore_module *m);
 void appstore_close(struct appstore *s, const struct appstore_module *m);
 
 const char *appstore_state_name(int state);
+
+/* --- The packages again (D111): what /app gives to read ----------------------------------------
+ *
+ * A module's record rebuilt into the relocatable .elf it was installed from: its code, hot code
+ * and data with every relocated word as the .elf had it, its relocations, imports, exports,
+ * entry and manifest. Installing it anywhere links it as the original. A bundle (more than one
+ * record: modules, share/ files) comes out as a .pkg89 of all of them. Nothing is built in
+ * memory: any range of the file is made from the records when it is read, under the store's
+ * lock, so the records must not change in between (*_check says whether they did). */
+struct appstore_elf {
+	uint32_t addr, seq, size;
+	uint32_t nrel, run[ELFLOAD_REGIONS], runs[ELFLOAD_REGIONS]; /* each region's relocations */
+	uint32_t entry_name, entry_len;  /* the entry's name in the manifest, when not an export */
+	uint32_t imports_len, nsyms, strtab_len;
+	uint32_t off[16], len[16]; /* each section's place in the file (emit.c's SEC_*) */
+	uint32_t shoff;
+};
+
+#define APPSTORE_PKG_MODULES 8
+#define APPSTORE_PKG_FILES   32
+
+struct appstore_pkg {
+	char bundle[APPSTORE_NAME_MAX + 1], version[16];
+	unsigned nmod, nfile;
+	char mod[APPSTORE_PKG_MODULES][APPSTORE_NAME_MAX + 1];
+	struct appstore_elf elf[APPSTORE_PKG_MODULES];
+	uint32_t res_addr, res_seq;
+	/* Per member (the manifest, the modules, the files): its CRC, the bytes it sums, its header. */
+	uint32_t crc[APPSTORE_PKG_MODULES + APPSTORE_PKG_FILES + 1];
+	uint32_t crc_done[APPSTORE_PKG_MODULES + APPSTORE_PKG_FILES + 1];
+	uint32_t local[APPSTORE_PKG_MODULES + APPSTORE_PKG_FILES + 1];
+	uint32_t manifest_len, cd, cd_len, size;
+};
+
+/* M's .elf: 0, -EAGAIN when its relocations are in an older record's order (a relink first). */
+int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
+        struct appstore_elf *e);
+/* LEN bytes of the .elf from OFF (fewer at its end): the count. */
+uint32_t appstore_elf_read(const struct appstore *s, const struct appstore_elf *e, uint32_t off,
+        void *buf, uint32_t len);
+
+/* Whether M is a bundle's head (it is shown as BUNDLE.pkg89) and the bundle has other records. */
+bool appstore_pkg_head(const struct appstore *s, const struct appstore_module *m);
+/* The .pkg89 of M's bundle, M its head: its layout and size. Its members' CRCs are summed by
+ * appstore_pkg_sum, a part at a time, before its bytes are read. */
+int appstore_pkg_open(const struct appstore *s, const struct appstore_module *m,
+        struct appstore_pkg *p);
+/* Sums up to LEN more bytes of the first member whose CRC isn't done: 1 when more is left, 0
+ * when all are done, -EIO. */
+int appstore_pkg_sum(const struct appstore *s, struct appstore_pkg *p, uint32_t len);
+/* LEN bytes from OFF (fewer at its end), the CRCs of the members they cover summed: the count. */
+uint32_t appstore_pkg_read(const struct appstore *s, const struct appstore_pkg *p, uint32_t off,
+        void *buf, uint32_t len);
+/* Whether the records P (or E) was made from are still the same: if not, open it again (a move
+ * or a relink gives the same bytes, an update other ones). */
+bool appstore_elf_check(const struct appstore *s, const struct appstore_elf *e, const char *name);
+bool appstore_pkg_check(const struct appstore *s, const struct appstore_pkg *p);

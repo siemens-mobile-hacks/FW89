@@ -67,6 +67,7 @@ struct elfload_reloc {
 	uint32_t offset;       /* of the word in its region */
 	uint32_t target;       /* when import < 0: the symbol's offset in target_region */
 	int32_t addend;
+	uint8_t was_blx; /* a branch the file has as BLX (re-emitting gives it back as it was) */
 };
 typedef void (*elfload_reloc_fn)(void *ctx, const struct elfload_reloc *r);
 

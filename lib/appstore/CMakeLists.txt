@@ -4,6 +4,7 @@
 # test/host/tools/test_appstore.py drives it (test/arm/appstore under qemu-arm and the host).
 add_library(fw89_appstore STATIC
 	src/appstore.c
+	src/emit.c
 )
 target_include_directories(fw89_appstore PUBLIC include)
 target_link_libraries(fw89_appstore PUBLIC fw89_elfload)

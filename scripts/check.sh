@@ -88,6 +88,10 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-full "* ]]; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
 		fi
+		# D111: every default package pulled from the Apps folder over OBEX is the build's.
+		if [[ " $TESTS " == *" sgold-reemit "* ]]; then
+			emu_test --alone sgold-reemit s66 '^(ok|FAIL|PASS)' test/emu/reemit_test.py --no-build
+		fi
 		if [[ " $TESTS " == *" sgold-light "* ]]; then
 			emu_test sgold-light s66 '^(PASS|FAIL)' test/emu/sgold_light.py --no-build
 		fi
@@ -251,6 +255,9 @@ emu_tests() {
 	emu_test packages 'el71 s75' '^(ok|FAIL|PASS)' test/emu/packages_test.py --no-build
 	# D127: the CJK font as the cjkfont package: boxes while the store writes or without it.
 	emu_test cjk-font 'el71 s75' '^(ok|FAIL|PASS)' test/emu/cjk_font_test.py --no-build
+	# D111: /app's files are the packages again: Files and OBEX copy each default package out,
+	# Files uninstalls it and installs the copy, and it runs. Alone: OBEX's timeouts are the host's.
+	emu_test --alone reemit 'el71' '^(ok|FAIL|PASS)' test/emu/reemit_test.py --no-build
 	# D111: FFmpeg as a library package: installed, the video service resolves it, and ffbench's
 	# three variants (built in, apps flash, SDRAM hot code) decode the same frames.
 	emu_test ffmpeg-package 'el71' '^(ok|FAIL|PASS)' test/emu/ffmpeg_package_test.py --no-build

@@ -342,7 +342,12 @@ static uint32_t up(uint32_t v, uint32_t a) {
 	return (v + a - 1) & ~(a - 1);
 }
 
-static struct module *open_installed(const char *name, int kind, char *why, size_t len, int *err) {
+static struct module *open_installed(const char *file, int kind, char *why, size_t len, int *err) {
+	char name[sizeof(((struct module *)0)->name)];
+	snprintf(name, sizeof(name), "%s", file);
+	char *dot = strrchr(name, '.');
+	if (dot && (!strcmp(dot, ".elf") || !strcmp(dot, ".pkg89")))
+		*dot = 0; /* /app's file name: the module's */
 	struct module *mod = calloc(1, sizeof(*mod));
 	struct store_run run;
 	if (!mod) {

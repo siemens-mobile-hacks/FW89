@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -24,6 +25,8 @@ HARNESS = ROOT / 'test/arm/appstore'
 MODULES = HARNESS / 'modules'
 ELF_MODULES = ROOT / 'test/arm/elfload/modules'
 FW89PKG = ROOT / 'tools/sdk/fw89pkg.py'
+sys.path.insert(0, str(ROOT / 'tools/sdk'))
+import elf32  # noqa: E402
 LIBS = [ROOT / 'lib/appstore', ROOT / 'lib/elfload']
 CORE = ['core_add', 'core_mul', 'core_take_app', 'core_value', 'memcpy', 'printf', 'puts',
         'snprintf', 'strlen', 'gone_in_v2']
@@ -62,7 +65,8 @@ class AppStore(unittest.TestCase):
             '"-fno-common", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", '
             '"-Wall", "-Werror"]}' % (ROOT / 'sdk/include'))
         (cls.sdk / 'exports.txt').write_text('core 0.44\n' + '\n'.join(sorted(CORE)) + '\n')
-        srcs = [HARNESS / 'storerun.c'] + [lib / 'src' / f'{lib.name}.c' for lib in LIBS]
+        srcs = [HARNESS / 'storerun.c', ROOT / 'lib/appstore/src/emit.c'] + [
+            lib / 'src' / f'{lib.name}.c' for lib in LIBS]
         incs = [f'-I{lib / "include"}' for lib in LIBS]
         cls.arm = cls.tmp / 'storerun.elf'
         run('arm-none-eabi-gcc', '-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-Wall',
@@ -264,6 +268,92 @@ class AppStore(unittest.TestCase):
                                         ('textlib', '1.0', 'ready')])
         out = self.ok(img, 'uninstall', 'app2', ',', 'uninstall', 'textlib', ',', 'list')
         self.assertEqual(modules(out), [])
+
+    def test_reemit(self):
+        """/app's files (D111): a record gives back its .elf, a bundle its .pkg89. Their regions'
+        bytes, manifest, imports and exports are the original's byte for byte; they install
+        anywhere and run as the original; and what they install gives back the same files."""
+        img = self.image('emit')
+        textlib = self.build('textlib', 'textlib.c')
+        app1 = self.build('app1', 'bundled.c', defines=['-DNAME="app1"'], opts=['--lib', textlib])
+        motd = self.tmp / 'emit-motd.txt'
+        motd.write_text('hello from the bundle\n')
+        hot = self.build('hot', 'hot.c')
+        out = self.ok(img, 'install', self.relocs(), ',', 'install', hot, ',', 'install', textlib,
+                      'app1', ',', 'install', app1, 'app1', ',', 'res', 'app1', f'motd.txt={motd}',
+                      ',', 'emit', 'relocs', self.tmp / 'e-relocs.elf', ',', 'emit', 'hotprog',
+                      self.tmp / 'e-hot.elf', ',', 'emit', 'app1', self.tmp / 'e-app1.pkg89',
+                      ',', 'emit', 'textlib', self.tmp / 'e-textlib.elf', host=True)
+        self.assertIn('emit 0: relocs elf', out)
+        self.assertIn('emit 0: app1 pkg89', out)
+        self.assertIn('emit 0: textlib elf', out)
+        for orig, again in ((self.relocs(), 'e-relocs.elf'), (hot, 'e-hot.elf'),
+                            (textlib, 'e-textlib.elf')):
+            self.same_module(orig.read_bytes(), (self.tmp / again).read_bytes())
+        with zipfile.ZipFile(self.tmp / 'e-app1.pkg89') as z:
+            self.assertEqual(z.testzip(), None)
+            self.assertEqual(z.namelist(), ['manifest', 'textlib.elf', 'app1.elf',
+                                            'share/motd.txt'])
+            self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=app1\nversion=1.0'
+                             '\nelf=textlib.elf\nelf=app1.elf\nres=motd.txt\n')
+            self.assertEqual(z.read('share/motd.txt'), motd.read_bytes())
+            self.same_module(app1.read_bytes(), z.read('app1.elf'))
+            self.same_module(textlib.read_bytes(), z.read('textlib.elf'))
+            (self.tmp / 'e-app1.elf').write_bytes(z.read('app1.elf'))
+            (self.tmp / 'e-textlib-pkg.elf').write_bytes(z.read('textlib.elf'))
+        # Into another area, at other places (a pad first): they run as the originals did.
+        img2 = self.image('emit2')
+        pad = self.build('pad1', 'pad.c', defines=['-DNAME="pad1"', '-DPAD=56000'])
+        out = self.ok(img2, 'install', pad, ',', 'install', self.tmp / 'e-relocs.elf', ',',
+                      'install', self.tmp / 'e-hot.elf', ',', 'install',
+                      self.tmp / 'e-textlib-pkg.elf', 'app1', ',', 'install',
+                      self.tmp / 'e-app1.elf', 'app1', ',', 'res', 'app1', f'motd.txt={motd}',
+                      ',', 'run', 'relocs', 'first', ',', 'run', 'hotprog', 'a', 'b', ',', 'run',
+                      'app1', ',', 'emit', 'relocs', self.tmp / 'f-relocs.elf', ',', 'emit',
+                      'app1', self.tmp / 'f-app1.pkg89')
+        self.assertIn('value 42\nbss 1 data 5\nthumb 1101 1102\nt2a 105\nrel32 1041 pc24 42 '
+                      'tail 58\nargs 2 first\nexit 3', out)
+        self.assertIn('hot 62 calls 2\nexit 0', out)
+        self.assertIn('app1 42', out)
+        self.assertEqual((self.tmp / 'f-relocs.elf').read_bytes(),
+                         (self.tmp / 'e-relocs.elf').read_bytes())
+        self.assertEqual((self.tmp / 'f-app1.pkg89').read_bytes(),
+                         (self.tmp / 'e-app1.pkg89').read_bytes())
+
+    @staticmethod
+    def regions(elf):
+        """The bytes of the three regions as lib/elfload lays them out, before relocation, and
+        each section's (region, offset)."""
+        out, at = [bytearray(), bytearray(), bytearray()], {}
+        for s in elf.sections:
+            if not s.alloc or s.name.startswith('.fw89.') and not s.name.startswith('.fw89.hot'):
+                continue
+            r = 1 if s.name == '.fw89.hot' or s.name.startswith('.fw89.hot.') else (
+                2 if s.flags & 1 or s.type == 8 else 0)
+            a = max(s.align, 1)
+            out[r] += bytes(-len(out[r]) % a)
+            at[s.index] = (r, len(out[r]))
+            out[r] += bytes(s.size) if s.type == 8 else s.data
+        return [bytes(b) for b in out], at
+
+    def same_module(self, orig, again):
+        a, b = elf32.Elf(orig), elf32.Elf(again)
+        (ra, at_a), (rb, at_b) = self.regions(a), self.regions(b)
+        ra[0] += bytes(-len(ra[0]) % 4)
+        for r in range(3):
+            # The data region's zeros at its end are .bss in either.
+            self.assertEqual(ra[r], rb[r], f'region {r}')
+        for name in ('.fw89.manifest', '.fw89.imports', '.fw89.exports'):
+            sa, sb = a.section(name), b.section(name)
+            self.assertEqual(sa.data if sa else b'', sb.data if sb else b'', name)
+
+        def placed(elf, at):
+            return sorted((n, at[s.shndx][0], at[s.shndx][1] + s.value)
+                          for n, s in elf.globals().items() if s.shndx in at)
+        self.assertEqual([g for g in placed(a, at_a) if g[0] in b.globals()], placed(b, at_b))
+        self.assertEqual(a.undefined(), b.undefined())
+        count = sum(len(v) for v in a.relocations().values())
+        self.assertEqual(count, sum(len(v) for v in b.relocations().values()))
 
     def test_power_cut_at_every_write(self):
         """Each operation cut at each of its writes: mounts, old or new, and then succeeds."""

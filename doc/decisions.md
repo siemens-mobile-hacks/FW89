@@ -3908,8 +3908,31 @@ and [S9.2](spikes/S9.2-xip-apps.md). Replaces D43's "not in v1". Not yet impleme
 
 **What the user sees**
 - `/app` read-only: `/app/bin` (programs, flat, names from the manifest; a clash loses to a
-  built-in command), `/app/lib` (libraries), `/app/share/<package>/` (resources), shown in Files.
-  `/app/bin` is on the terminal's PATH.
+  built-in command), `/app/lib` (libraries), `/app/share/<package>/` (resources), shown in Files
+  and, over the data cable, as the OBEX root folder Apps (doc/obex.md). `/app/bin` is on the
+  terminal's PATH, by bare name.
+- **Reading /app gives the package back** (owner, 2026-12-18; before, a file read as its raw
+  record, which installed nowhere). A module is `/app/bin/<name>.elf` (`/app/lib/` for a
+  library); a bundle's head (the module named like the bundle, else its first) is
+  `<name>.pkg89` with the bundle's modules, its `share/` files and LICENSES.txt. The file is made
+  from the records as it is read (`lib/appstore/src/emit.c`): its size is known at once (stat,
+  seek), any range is made on its own, the store is held for one piece of at most 16 KiB at a
+  time, and nothing is built in RAM (the .pkg89's CRCs are summed first, a part at a time,
+  with the store let go in between). Records the store moves or relinks meanwhile give the same
+  bytes; an update gives -EIO. Installing it on any phone of the family, or after a firmware
+  update, links as the original: it is a relocatable ELF with the original's regions, every
+  relocated word back to the addend the compiler wrote (a BLX stays a BLX: the record keeps
+  which branches were), its relocations, imports, exports, entry and manifest. The flasher's
+  records are written by the same code and read back alike. What is not the original's: one
+  section per region (the compiler's sections merged as the phone lays them out), one local
+  symbol per relocation instead of the compiler's symbols, the relocations sorted by place, no
+  debug or attribute sections, the .pkg89's members stored (not deflated, so larger: ffmpeg
+  2.1 MB against 0.94 MB) with the head's version as the package's. Reading it again after
+  installing it gives the same bytes (test_appstore.py `test_reemit`, which also compares
+  every default package with the build output). To make this possible, records keep their
+  relocations sorted (`reserved[1]`); an older record shows as stale and is relinked, which
+  sorts it. Not chosen: copying the original file into the apps area (twice the flash); a
+  format of FW89's own (it would not be the file the SDK and the kit install).
 - An Apps menu item, under 1 for now, lists installed UI apps. Settings → Apps shows everything
   known per package (name, version, sizes, hot code and RAM in use, state, dependencies) with
   Uninstall.

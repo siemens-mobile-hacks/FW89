@@ -306,14 +306,19 @@ static int package_missing(struct fw89_app *a) {
 	return -ENOENT;
 }
 
-/* Puts the package /app/bin/<id> in the place of A's stub until it closes (unload_closed). */
+/* Puts the package /app/bin/<id>.elf (or .pkg89, a bundle's head) in the place of A's stub until
+   it closes (unload_closed). */
 static int load_package(struct fw89_app *a) {
 	char path[48], why[128];
 	struct stat st;
 	int err;
-	snprintf(path, sizeof(path), "/app/bin/%s", a->def->id);
-	if (stat(path, &st) < 0) {
-		if (errno == EBUSY) {
+	int found = -ENOENT;
+	for (unsigned i = 0; i < 2 && found == -ENOENT; i++) {
+		snprintf(path, sizeof(path), "/app/bin/%s%s", a->def->id, i ? ".pkg89" : ".elf");
+		found = stat(path, &st) < 0 ? -errno : 0;
+	}
+	if (found) {
+		if (found == -EBUSY) {
 			ui_toast_show(ui_tr("store.busy"), FW89_ICON_INFO);
 			return -EBUSY;
 		}
@@ -346,7 +351,12 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 	unload_closed();
 	/* A packaged app's own file: its stub's slot. */
 	if (!strncmp(path, "/app/bin/", 9)) {
-		struct fw89_app *a = app_by_id(path + 9);
+		char id[48];
+		snprintf(id, sizeof(id), "%s", path + 9);
+		char *dot = strrchr(id, '.');
+		if (dot && (!strcmp(dot, ".elf") || !strcmp(dot, ".pkg89")))
+			*dot = 0;
+		struct fw89_app *a = app_by_id(id);
 		if (a && (a->stub || a->def->create == ui_package_create)) {
 			err = fw89_app_start(a->def->id, arg);
 			if (err < 0 && err != -EINPROGRESS)

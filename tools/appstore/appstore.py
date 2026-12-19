@@ -24,8 +24,9 @@ sys.path.insert(0, str(ROOT / 'tools/sdk'))
 import elf32  # noqa: E402
 
 SOURCES = [ROOT / 'tools/appstore/storetool.c', ROOT / 'lib/appstore/src/appstore.c',
+           ROOT / 'lib/appstore/src/emit.c',
            ROOT / 'lib/elfload/src/elfload.c']
-HEADERS = [ROOT / 'lib/appstore/include/appstore/appstore.h',
+HEADERS = [ROOT / 'lib/appstore/include/appstore/appstore.h', ROOT / 'lib/appstore/src/record.h',
            ROOT / 'lib/elfload/include/elfload/elfload.h']
 # program.c's stand-ins for a console program (sdk/src/program.c "tracked").
 TRACKED = {'calloc': 'program_calloc', 'free': 'program_free', 'malloc': 'program_malloc',

@@ -112,6 +112,34 @@ static void *read_file(const char *path, size_t *len) {
 	return buf;
 }
 
+/* "emit NAME OUT": the module's file as /app gives it (NAME.elf, or its bundle's .pkg89), read in
+ * odd-sized pieces as a copy would. */
+static int emit(struct appstore *s, const char *name, const char *out) {
+	const struct appstore_module *m = appstore_find(s, name);
+	static struct appstore_pkg p;
+	struct appstore_elf e;
+	bool pkg = m && appstore_pkg_head(s, m);
+	int ret = !m ? -ENOENT : pkg ? appstore_pkg_open(s, m, &p) : appstore_elf_open(s, m, &e);
+	while (!ret && pkg && (ret = appstore_pkg_sum(s, &p, 1000)) > 0)
+		ret = 0;
+	FILE *f = ret ? NULL : fopen(out, "wb");
+	uint32_t size = pkg ? p.size : e.size, off = 0;
+	while (f && off < size) {
+		uint8_t buf[777];
+		uint32_t n = pkg ? appstore_pkg_read(s, &p, off, buf, sizeof(buf))
+		                 : appstore_elf_read(s, &e, off, buf, sizeof(buf));
+		if (!n || fwrite(buf, 1, n, f) != n)
+			break;
+		off += n;
+	}
+	if (f)
+		fclose(f);
+	if (!ret && off != size)
+		ret = -EIO;
+	printf("emit %d: %s %s %lu bytes\n", ret, name, pkg ? "pkg89" : "elf", (unsigned long)off);
+	return ret;
+}
+
 int main(int argc, char **argv) {
 	const char *core = NULL, *image = NULL;
 	struct appstore_flash fl = {.map = map, .program = program, .erase = erase};
@@ -228,6 +256,8 @@ int main(int argc, char **argv) {
 				lens[k] = (uint32_t)len;
 			}
 			ret = appstore_install_resources(&s, a[1], m, names, data, lens, why, sizeof(why));
+		} else if (!strcmp(a[0], "emit") && n == 3) {
+			ret = emit(&s, a[1], a[2]);
 		} else if (!strcmp(a[0], "uninstall") && n == 2) {
 			ret = appstore_uninstall(&s, a[1], why, sizeof(why));
 		} else if (!strcmp(a[0], "list")) {

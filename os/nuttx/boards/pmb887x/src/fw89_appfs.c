@@ -32,6 +32,7 @@ void appfs_register(const struct appfs_ops *ops) {
 
 struct appfs_file {
 	char path[2 * APPFS_NAME_MAX + 8];
+	void *state; /* a made file's (appfs_ops.read) */
 };
 
 struct appfs_dir {
@@ -92,7 +93,10 @@ static int appfs_open(struct file *filep, const char *relpath, int oflags, mode_
 }
 
 static int appfs_close(struct file *filep) {
-	kmm_free(filep->f_priv);
+	struct appfs_file *f = filep->f_priv;
+	if (f->state && g_ops)
+		g_ops->release(f->state);
+	kmm_free(f);
 	return 0;
 }
 
@@ -105,6 +109,16 @@ static ssize_t appfs_read(struct file *filep, char *buf, size_t len) {
 	if (!g_ops->hold(true))
 		return -EBUSY;
 	ssize_t n = g_ops->lookup(f->path, &e) ? -EIO : 0;
+	if (!n && !e.data) {
+		g_ops->hold(false);
+		if (filep->f_pos >= (off_t)e.size)
+			return 0;
+		n = g_ops->read(f->path, &f->state, (uint32_t)filep->f_pos, buf,
+		        len > UINT32_MAX ? UINT32_MAX : (uint32_t)len);
+		if (n > 0)
+			filep->f_pos += n;
+		return n;
+	}
 	if (!n && filep->f_pos < (off_t)e.size) {
 		n = (ssize_t)(e.size - filep->f_pos) < (ssize_t)len ? (ssize_t)(e.size - filep->f_pos)
 		                                                     : (ssize_t)len;
@@ -145,6 +159,7 @@ static int appfs_dup(const struct file *oldp, struct file *newp) {
 	if (!f)
 		return -ENOMEM;
 	memcpy(f, oldp->f_priv, sizeof(*f));
+	f->state = NULL;
 	newp->f_priv = f;
 	return 0;
 }
@@ -227,6 +242,12 @@ static int appfs_statfs(struct inode *mountpt, struct statfs *buf) {
 	buf->f_type = APPFS_MAGIC;
 	buf->f_bsize = 4096;
 	buf->f_namelen = APPFS_NAME_MAX;
+	if (g_ops) {
+		uint32_t total, avail;
+		g_ops->space(&total, &avail);
+		buf->f_blocks = total / 4096;
+		buf->f_bfree = buf->f_bavail = avail / 4096;
+	}
 	return 0;
 }
 
