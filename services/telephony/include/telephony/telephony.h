@@ -58,7 +58,10 @@ struct telephony_transmit {
 /* The request's work (status.c answers it on the bus). 0 or -errno, *out filled either way. */
 int telephony_transmit_request(uint8_t op, struct telephony_transmit *out);
 /* fw89 telephony report: the service's counters on the console now (the heap, layer 1's
- * requests and indications, the in-process transport), ending with "telephony: l1ctl ...". */
+ * requests and indications, the in-process transport), ending with "telephony: l1ctl ...".
+ * The service also logs it by itself after the events that matter (a failed location update or
+ * GPRS attach, a lost camp, a search with no cell, a refused request or transmitter), with its
+ * state line before it: "telephony: event ..." and "telephony: state ..." (telephony.c). */
 void telephony_report(void);
 /* fw89 telephony report SECONDS|off: the same report every SECONDS, or (0) none. 0, or -ENOTCONN
  * when the service's stack never started. */
@@ -98,12 +101,22 @@ struct telephony_radio_req {
 	uint8_t on;
 };
 
+/* While TELEPHONY_UNREGISTERED: why there is no registration on the cell camped on, for the UI
+ * (doc/ui/README.md, "Status bar") and the dialler's answer. */
+enum telephony_limit {
+	TELEPHONY_LIMIT_NONE = 0,    /* not camped without a registration */
+	TELEPHONY_LIMIT_REGISTERING, /* the location update goes on; none has failed yet */
+	TELEPHONY_LIMIT_FAILED,      /* an update failed or was rejected: limited service */
+	TELEPHONY_LIMIT_NO_TRANSMIT, /* this session doesn't transmit (D38): it can't register */
+};
+
 struct telephony_status {
 	uint8_t registration; /* enum telephony_registration */
 	uint8_t signal;       /* 0 (nothing) to 4 (excellent): the bars, from the serving cell's level */
 	char operator[17];    /* the network's name as it sent it, else its MCC-MNC, else "" */
 	char msisdn[31];      /* the SIM's own number (EF-MSISDN): "+" or "0" and the digits; "" when the SIM has none
 	                       * or it is not read yet */
+	uint8_t limit;        /* enum telephony_limit */
 };
 
 /* TELEPHONY_REQ_PIN (services/telephony): the PIN the user typed, 4 to 8 digits. The reply is

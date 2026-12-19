@@ -529,11 +529,17 @@ focused) are also shown on their own in the page's *Common elements* section.
 
 **Status bar**, left to right:
 - the clock (not on the idle screen, which has a big one; there the network's name instead
-  while the phone is registered, searching or camped on a cell, telephony builds);
+  while the phone is registered or roaming, telephony builds). Camped on a cell without a
+  registration, the idle screen names the state instead, in the secondary colour: *Registering…*
+  while the location update goes on, *Limited service* once one failed or was rejected (emergency
+  calls only), *Transmit off* when the session may not transmit (D38). The stock firmware does
+  the same: its operator line reads *Network search* on a camp it may not register on, never the
+  cell's name (stock EL71 v45 in the emulator, a forbidden network);
 - the signal: four bars of 2 px, as many lit as the level (0 to 4), the rest in the secondary
   text colour (no service, or searching with nothing found: all dim; a cell camped on without a
-  registration, limited service or a phone that may not transmit, D38: all dim, the cell's name
-  still shown; no SIM or no telephony: no bars); with GSM turned off in the END menu, the
+  registration, limited service or a phone that may not transmit, D38: all dim, at the camp's
+  level, which holds through a location update's attempts rather than dropping to none; no SIM or
+  no telephony: no bars); with GSM turned off in the END menu, the
   airplane (`airplane`, fill) in their place — telephony builds;
 - the CPU and free RAM readings enabled under Settings › Display (below);
 - play or pause while something is queued;
@@ -626,9 +632,12 @@ system screens without a header, so the number gets the whole width:
   **Call** (left softkey, centre or Send) dials the number; the softkeys
   are *Clear* while there is a number and *Back* when there is none, and END held clears a
   digit or goes back; END closes the dialler and drops the number, as it goes to the idle
-  screen. Without a network (not registered, as in RAM boot, which receives only; the stack
-  is off; or `fw89 radio off`) the dial is refused at once and a toast says *No network.* over the dialler, the
-  number kept. With GSM turned off in the END menu the dialler refuses it itself, with *GSM is
+  screen. Without a network the dial is refused at once with a toast over the dialler, the
+  number kept: camped without a registration, *Not registered with the network. Emergency calls
+  only.*, or *GSM transmit is off, so the phone can't register.* when the session may not transmit
+  (as in RAM boot, D38); searching, the stack off or `fw89 radio off`, *No network.* (the stock
+  says *Netw. blocked* on a forbidden network). Emergency numbers still go out on a camp without a
+  registration. With GSM turned off in the END menu the dialler refuses it itself, with *GSM is
   off.* and the airplane; emergency numbers too (a phone in flight mode makes no calls). A call the stack took but hasn't reported within 10 s goes back to the dialler
   with *The call could not be made.*; until then END ends it at once.
 - **USSD:** Send, Centre or the left softkey submits a code such as `*100#` to the network.

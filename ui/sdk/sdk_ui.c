@@ -718,10 +718,14 @@ static bool telephony_in(const struct bus_msg *m) {
 	struct telephony_status st;
 	memcpy(&st, m->data, sizeof(st));
 	if (ui_test.trace)
-		printf("ui: telephony %u %s signal %u%s%s\n", st.registration, st.operator, st.signal,
-		       st.msisdn[0] ? " number " : "", st.msisdn);
+		printf("ui: telephony %u %s signal %u limit %u%s%s\n", st.registration, st.operator,
+		       st.signal, st.limit, st.msisdn[0] ? " number " : "", st.msisdn);
+	_Static_assert((int)UI_LIMIT_NO_TRANSMIT == (int)TELEPHONY_LIMIT_NO_TRANSMIT &&
+	                       (int)UI_LIMIT_FAILED == (int)TELEPHONY_LIMIT_FAILED,
+	               "enum ui_limit mirrors enum telephony_limit");
 	ui_status.registration = st.registration;
 	ui_status.signal = st.signal;
+	ui_status.limit = st.limit;
 	memcpy(ui_status.operator, st.operator, sizeof(ui_status.operator));
 	memcpy(ui_status.msisdn, st.msisdn, sizeof(ui_status.msisdn));
 	return true;

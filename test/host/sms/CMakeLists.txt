@@ -34,3 +34,12 @@ target_compile_options(test_sms_dat PRIVATE -g -Wall -Wextra -Wpedantic -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_sms_dat PRIVATE -fsanitize=address,undefined)
 add_test(NAME telephony.sms_dat COMMAND test_sms_dat)
+
+add_executable(test_telephony_diag test_telephony_diag.c
+	"${FW89_ROOT}/services/telephony/src/diag.c")
+target_include_directories(test_telephony_diag PRIVATE "${FW89_ROOT}/services/telephony/src"
+	"${SIEGSM}/include")
+target_compile_options(test_telephony_diag PRIVATE -g -Wall -Wextra -Wpedantic -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_telephony_diag PRIVATE -fsanitize=address,undefined)
+add_test(NAME telephony.diag COMMAND test_telephony_diag)

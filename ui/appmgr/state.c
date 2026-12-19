@@ -163,6 +163,16 @@ static bool set_status(const char *k, const char *v) {
 		}
 		return false;
 	}
+	if (!strcmp(k, "limit")) {
+		static const char *const names[] = {"none", "registering", "failed", "no-transmit"};
+		for (uint8_t i = 0; i < 4; i++) {
+			if (!strcmp(v, names[i])) {
+				ui_status.limit = i;
+				return true;
+			}
+		}
+		return false;
+	}
 	if (!strcmp(k, "operator")) {
 		if (strlen(v) >= sizeof(ui_status.operator))
 			return false;

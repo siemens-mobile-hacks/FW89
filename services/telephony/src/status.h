@@ -15,3 +15,12 @@ void telephony_status_user_off(bool off);
 int telephony_radio_user(bool on);
 /* The status thread's turn for a DSP restart (telephony.c): layer 1 restarts. */
 void telephony_dsp_poll(void);
+/* An event after which the service logs its state line and report by itself (telephony.c; kinds
+ * in diag.h), rate-limited per kind. detail: printf's, the event's own words. Cheap for the
+ * caller: the report thread prints it. */
+void telephony_diag_event(int kind, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+/* The status thread's poll: the stack's state compared with the last one, for the events that
+ * come from it (a failed update or attach, a lost camp, no cell). */
+void telephony_diag_poll(void);
+/* The words of enum telephony_limit for the console: "" for none. */
+const char *telephony_limit_name(uint8_t limit);

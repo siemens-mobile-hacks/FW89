@@ -338,6 +338,15 @@ static void dial_close(void) {
 	ui_show_front();
 }
 
+const char *ui_call_refusal(int err) {
+	if (err == -ENETUNREACH && ui_status.registration == FW89_REG_UNREGISTERED)
+		return ui_status.limit == UI_LIMIT_NO_TRANSMIT ? "ui.call_no_transmit" :
+		                                                 "ui.call_not_registered";
+	if (err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN)
+		return "ui.call_no_network";
+	return "ui.call_failed";
+}
+
 static void dial_now(void) {
 	if (dial_overflow) {
 		ui_toast_show(ui_tr("ui.dial_long"), FW89_ICON_WARNING);
@@ -356,9 +365,7 @@ static void dial_now(void) {
 	}
 	int err = fw89_telephony_dial(dial_number);
 	if (err != 0) {
-		bool no_network = err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN;
-		ui_toast_show(ui_tr(no_network ? "ui.call_no_network" : "ui.call_failed"),
-		        FW89_ICON_WARNING);
+		ui_toast_show(ui_tr(ui_call_refusal(err)), FW89_ICON_WARNING);
 		return;
 	}
 	/* The stack's word follows within half a second; the screen shows the call from here. */
