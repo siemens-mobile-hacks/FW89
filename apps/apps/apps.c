@@ -57,6 +57,8 @@ static const char *state_text(const struct fw89_store_item *it, char *buf, size_
 
 struct detail {
 	char name[48];
+	char bundle[48]; /* its package's name */
+	char target[56]; /* what Uninstall removes: "NAME.elf" or "BUNDLE.pkg89" */
 	unsigned n;
 	const char *label[DETAIL_ROWS];
 	char value[DETAIL_ROWS][96];
@@ -82,6 +84,7 @@ static void fill(struct detail *d) {
 		if (fw89_store_item(i, &it))
 			return;
 	}
+	snprintf(d->bundle, sizeof(d->bundle), "%s", it.bundle);
 	if (it.kind != FW89_STORE_FILES)
 		add(d, "apps.version", it.version);
 	add(d, "apps.kind", fw89_tr(kind_key(it.kind)));
@@ -134,7 +137,7 @@ static void uninstalled(fw89_screen *s, int ret, const char *why) {
 
 static void uninstall_done(fw89_screen *s, bool left) {
 	if (left)
-		fw89_store_run(s, FW89_STORE_JOB_UNINSTALL, ((struct detail *)fw89_screen_ctx(s))->name,
+		fw89_store_run(s, FW89_STORE_JOB_UNINSTALL, ((struct detail *)fw89_screen_ctx(s))->target,
 		        uninstalled);
 }
 
@@ -143,7 +146,7 @@ static void ask_uninstall(fw89_screen *s) {
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
 	        .title = fw89_tr("files.uninstall_title"),
-	        .name = d->name,
+	        .name = d->target,
 	        .text = fw89_tr("files.uninstall_text"),
 	        .left = fw89_tr("apps.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
@@ -151,9 +154,28 @@ static void ask_uninstall(fw89_screen *s) {
 	fw89_dialog_show(s, &dlg);
 }
 
+static void scope_chosen(fw89_screen *s, int index) {
+	struct detail *d = fw89_screen_ctx(s);
+	if (index < 0)
+		return;
+	if (index == 0)
+		snprintf(d->target, sizeof(d->target), "%s.elf", d->name);
+	else
+		snprintf(d->target, sizeof(d->target), "%s.pkg89", d->bundle);
+	ask_uninstall(s);
+}
+
+/* Uninstall removes the whole package; a module of a package with another name may go alone. */
 static bool detail_key(fw89_screen *s, const struct fw89_key *k) {
+	struct detail *d = fw89_screen_ctx(s);
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
 		return false;
+	if (d->bundle[0] && strcmp(d->bundle, d->name)) {
+		const char *items[] = {fw89_tr("apps.uninstall_module"), fw89_tr("apps.uninstall_package")};
+		fw89_sheet(s, fw89_tr("apps.uninstall"), items, 2, 0, scope_chosen);
+		return true;
+	}
+	snprintf(d->target, sizeof(d->target), "%s.pkg89", d->bundle[0] ? d->bundle : d->name);
 	ask_uninstall(s);
 	return true;
 }

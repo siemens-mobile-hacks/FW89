@@ -786,7 +786,8 @@ enum {
 
 /* A folder of /app whose entries can be uninstalled. */
 static bool app_folder(const char *path) {
-	return !strcmp(path, "/app/bin") || !strcmp(path, "/app/lib") || !strcmp(path, "/app/share");
+	return !strcmp(path, "/app/bin") || !strcmp(path, "/app/lib") ||
+	       !strcmp(path, "/app/packages") || !strcmp(path, "/app/share");
 }
 
 /* The sheet's options for e: Open as text and as hex only for files; Install for packages

@@ -339,15 +339,16 @@ static uint32_t emit_read(struct appstore *s, bool pkg, const struct appstore_pk
 	return pkg ? appstore_pkg_read(s, p, off, buf, len) : appstore_elf_read(s, e, off, buf, len);
 }
 
-/* "emit NAME OUT": the module's file as /app gives it (NAME.elf, or its bundle's .pkg89), read in
- * odd-sized pieces as a copy would; then again from its end backwards and in pieces of random
- * sizes at random places, which must read the same. */
+/* "emit NAME OUT": the file as /app gives it (module NAME's .elf, or package NAME's .pkg89 when
+ * OUT ends in .pkg89), read in odd-sized pieces as a copy would; then again from its end
+ * backwards and in pieces of random sizes at random places, which must read the same. */
 static int emit(struct appstore *s, const char *name, const char *out) {
 	const struct appstore_module *m = appstore_find(s, name);
 	static struct appstore_pkg p;
 	struct appstore_elf e;
-	bool pkg = m && appstore_pkg_head(s, m);
-	int ret = !m ? -ENOENT : pkg ? appstore_pkg_open(s, m, &p) : appstore_elf_open(s, m, &e);
+	size_t olen = strlen(out);
+	bool pkg = olen > 6 && !strcmp(out + olen - 6, ".pkg89");
+	int ret = pkg ? appstore_pkg_open(s, name, &p) : !m ? -ENOENT : appstore_elf_open(s, m, &e);
 	while (!ret && pkg && (ret = appstore_pkg_sum(s, &p, 1000)) > 0)
 		ret = 0;
 	FILE *f = ret ? NULL : fopen(out, "wb");
@@ -427,6 +428,9 @@ static int command(struct appstore *s, int argc, char **argv) {
 	} else if (!strcmp(cmd, "uninstall") && argc == 2) {
 		ret = appstore_uninstall(s, argv[1], why, sizeof(why));
 		printf("uninstall %d: %s\n", ret, why);
+	} else if (!strcmp(cmd, "uninstall-package") && argc == 2) {
+		ret = appstore_uninstall_package(s, argv[1], why, sizeof(why));
+		printf("uninstall-package %d: %s\n", ret, why);
 	} else if (!strcmp(cmd, "list")) {
 		list(s);
 	} else if (!strcmp(cmd, "emit") && argc == 3) {

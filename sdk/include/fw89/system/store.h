@@ -71,7 +71,10 @@ void fw89_store_space(uint32_t *free_bytes, uint32_t *total);
 /* Installs an .elf (one module) or a .pkg89 (a zip of modules and share/ files, one bundle named
  * after the file). 0 or a negative errno, with a line for the user in WHY either way. */
 int fw89_store_install(const char *path, char *why, size_t len);
-/* Uninstalls NAME (and its bundle's libraries nothing else uses), or a bundle's files. */
+/* Uninstalls package NAME ("NAME.pkg89", or a bare NAME a package has: its modules, its libraries
+ * no other package uses, its files), else module NAME ("NAME.elf": with an app or a program go
+ * its bundle's libraries nothing else uses). As a job (below), the running apps and programs it
+ * removes are closed first. */
 int fw89_store_uninstall(const char *name, char *why, size_t len);
 
 /*

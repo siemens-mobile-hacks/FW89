@@ -24,7 +24,8 @@
 #define APPFS_MAGIC 0x46383941u
 
 static const struct appfs_ops *g_ops;
-static const char *const g_top[] = {"bin", "lib", "share"};
+static const char *const g_top[] = {"bin", "lib", "packages", "share"};
+#define NTOP (sizeof(g_top) / sizeof(g_top[0]))
 
 void appfs_register(const struct appfs_ops *ops) {
 	g_ops = ops;
@@ -42,7 +43,7 @@ struct appfs_dir {
 };
 
 static bool is_top(const char *p) {
-	for (unsigned i = 0; i < 3; i++)
+	for (unsigned i = 0; i < NTOP; i++)
 		if (!strcmp(p, g_top[i]))
 			return true;
 	return false;
@@ -195,7 +196,7 @@ static int appfs_readdir(struct inode *mountpt, struct fs_dirent_s *dir, struct 
 	(void)mountpt;
 	struct appfs_dir *d = (struct appfs_dir *)dir;
 	if (!d->path[0]) {
-		if (d->index >= 3)
+		if (d->index >= NTOP)
 			return -ENOENT;
 		entry->d_type = DTYPE_DIRECTORY;
 		strlcpy(entry->d_name, g_top[d->index++], sizeof(entry->d_name));
