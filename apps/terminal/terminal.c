@@ -516,14 +516,24 @@ static void reap_orphans(void *ctx) {
 
 static bool installed(const char *name);
 
+/* ARGV[0] a path to an .elf (absolute, or from the working directory: "x.elf", "./x.elf"), or
+   an installed program's name with or without ".elf", which a file of that name in the working
+   directory hides. A UI app opens on its own. */
 static int run_program(fw89_screen *s, int n, char **argv) {
 	struct session *t = fw89_screen_ctx(s);
 	char why[160];
-	int rc = installed(argv[0]) ? fw89_path_join(t->path, sizeof(t->path), APP_BIN, argv[0])
-	                            : resolve(t, argv[0]);
+	struct stat st;
+	int rc = resolve(t, argv[0]);
+	if (!strchr(argv[0], '/') && (rc < 0 || stat(t->path, &st) < 0) && installed(argv[0]))
+		rc = fw89_path_join(t->path, sizeof(t->path), APP_BIN, argv[0]);
 	if (rc < 0)
 		return rc;
 	why[0] = 0;
+	if (fw89_module_kind(t->path) == FW89_MODULE_UI) {
+		if (fw89_app_start_file(t->path, n > 1 ? argv[1] : NULL, why, sizeof(why)) < 0)
+			print(s, "%s\n", why[0] ? why : error_text(EIO));
+		return 0;
+	}
 	int pid = fw89_program_start(t->path, n, argv, &t->in, &t->out, why, sizeof(why));
 	if (pid < 0) {
 		print(s, "%s\n", why[0] ? why : error_text(-pid));
@@ -535,12 +545,14 @@ static int run_program(fw89_screen *s, int n, char **argv) {
 	return 0;
 }
 
-/* A program in /app/bin, the PATH (D111): a built-in command of the same name wins. */
+/* A program or UI app in /app/bin, the PATH (D111), NAME with or without ".elf": a built-in
+   command of the same name wins. */
 static bool installed(const char *name) {
 	char path[64];
 	if (strchr(name, '/') || snprintf(path, sizeof(path), "%s/%s", APP_BIN, name) >= (int)sizeof(path))
 		return false;
-	return fw89_module_kind(path) == FW89_MODULE_CONSOLE;
+	int kind = fw89_module_kind(path);
+	return kind == FW89_MODULE_CONSOLE || kind == FW89_MODULE_UI;
 }
 
 static bool is_program(const char *name) {

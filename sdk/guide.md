@@ -101,9 +101,13 @@ both; uninstalling the program removes the library too, unless another package u
 
 ## Installing
 
-On the phone, Files offers **Install** on an `.elf` or `.pkg89` (and opening a `.pkg89` asks to
-install it, except one in `/app/packages`, which shows its details); the terminal has `install FILE`, `uninstall NAME` and `packages`. Installed modules
-show in Files under `/app` (programs in `bin`, libraries in `lib`, Uninstall in their options),
+On the phone, opening an `.elf` runs it, wherever it is: in Files a UI app opens and a console
+program runs in the terminal; in the terminal a path (`/data/x.elf`, `x.elf`, `./x.elf`) runs it,
+and an installed program or app runs by its bare name, with or without `.elf`. Installing is
+asked for: Files offers **Install** in the options of an `.elf` or `.pkg89` outside `/app` (and
+opening a `.pkg89` asks to install it, except one in `/app/packages`, which shows its details);
+the terminal has `install FILE`, `uninstall NAME` and `packages`. Installed modules show in Files
+under `/app` (programs in `bin`, libraries in `lib`, Uninstall in their options),
 UI apps in the Apps menu (key 1), and everything in Settings → Apps, where each can be
 uninstalled. Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`:
 copied to the phone, the card or over the cable (the OBEX folder Apps), it installs again on this

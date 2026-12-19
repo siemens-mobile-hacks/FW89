@@ -7,13 +7,14 @@ Builds build/<board>-debug/ and boots it twice.
 First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stays):
   - the store mounts an empty apps area, cut into writable and flasher-only pieces;
   - the terminal installs shout.pkg89 (the textutil library, shout, and its share/ file) and
-    runs shout from the PATH, which reads /app/share/shout/motd.txt; installs hot.elf and runs
+    runs shout from the PATH (also as shout.elf), which reads /app/share/shout/motd.txt; installs hot.elf and runs
     its hot function from the hot window; installs the documents app, built from apps/documents
     with the SDK as an outside developer would, opens it, closes it and uninstalls it;
   - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.elf, /app/packages a
     .pkg89 per package (shout.pkg89 with textutil in it, hot.pkg89);
   - Files installs counter.elf (Install, then the dialog's left key), Files shows it in /app/bin
     and opens it as an app; a second install while it runs is refused ("Close counter first");
+    Files offers no Install on /app/bin/counter.elf, and the terminal opens it by its bare name;
   - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
     uninstalls shout, and textutil, of its bundle, goes along;
   - Files's install and the power cut run with the emulator's NOR times (the chip's):
@@ -194,6 +195,8 @@ def main():
             ok = term('shout hi there', r'terminal\| EREHT')
             check(ok and wait(r'terminal\| Shout is a sample package', 0, 5),
                   'shout runs from the PATH with textutil and reads /app/share/shout')
+            check(term('shout.elf ok', r'terminal\| KO'),
+                  'shout.elf, the bare name with .elf, runs from the PATH')
             check(term('install /data/pkg/hot.elf', r'terminal\| hot installed'),
                   'the terminal installs hot.elf')
             check(term('hot 100', r'terminal\| hot: sum 5050 calls 1 at 0x9f[89a-f]'),
@@ -247,6 +250,14 @@ def main():
             start = mark()
             key('soft_right', 1)
             check(wait(r'program: counter unloaded', start, 10), 'counter is unloaded when closed')
+            check(send('fw89 files option /app/bin/counter.elf files.install_package',
+                       r'files: FAIL no option', 5), 'Files offers no Install in /app/bin')
+            start = mark()
+            send('fw89 terminal type counter', r'terminal: (OK|FAIL)')
+            check(send('fw89 ui-state', r'ui-state: counter/main', 5),
+                  'the terminal opens the installed counter by its bare name')
+            key('soft_right', 1)
+            wait(r'program: counter unloaded', start, 10)
 
             check(term('uninstall textutil', r'terminal\| textutil is a library other packages'),
                   'the terminal refuses to uninstall a library in use')

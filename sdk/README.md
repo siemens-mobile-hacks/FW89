@@ -270,7 +270,9 @@ something, the major; `sdk/README.md` lists what each version added.
   `fw89_program_start`/`fw89_app_start_file`. The new `/app/packages` holds one
   `<package>.pkg89` per installed package (single modules, libraries and the image's default
   packages too), the file to copy and install elsewhere. `/app/lib` and `/app/share/<package>/`
-  are unchanged.
+  are unchanged. The terminal runs a UI app's `.elf` too (it opens as an app), `x.elf` and
+  `./x.elf` from its working directory, and an installed program by its bare name with or
+  without `.elf`.
 - **0.49** (the IMEI from the EEPROM, doc/hw/imei.md): `imei_from` at the end of
   `struct fw89_device` (`device.h`): "otp", or "eeprom 76" / "eeprom 5009" when the flash's OTP
   gave none and the stock's encrypted copy in the EEPROM did; "" when `imei` is unknown. About

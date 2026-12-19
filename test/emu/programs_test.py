@@ -10,8 +10,10 @@ it and, through the terminal (its debug command mirrors its output to the consol
     with the reason on the terminal and status 128+signal, and the terminal goes on;
   - huge (24 MiB of data) fails with "not enough memory";
   - leak's blocks are freed when it ends: the heap is back where it was;
+  - the terminal runs an .elf by an absolute path, from its working directory ("hello.elf",
+    "./hello.elf") and opens counter.elf, a UI app, as an app;
   - Files opens hello.elf in the terminal and counter.elf as an app, which counts with Centre,
-    is unloaded when closed and opens again.
+    is unloaded when closed and opens again; Install is in an .elf's options.
 No assertion, no unclaimed fault and no "program: ... did not reach its own code" in the run.
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
@@ -143,6 +145,17 @@ def main():
             send('fw89 terminal ctrl-c', r'terminal: OK')
             check(wait(r'program: hello ended', start, 5), 'Ctrl-C ends hello')
 
+            for line, who in (('cd /data/bin', None), ('hello.elf rel', 'rel'),
+                              ('./hello.elf dot', 'dot')):
+                if not who:
+                    term(line, r'terminal\| ', 3)
+                    continue
+                ok, start = term(line, rf'terminal\| hello, {who}')
+                send('fw89 terminal ctrl-c', r'terminal: OK')
+                wait(r'program: hello ended', start, 5)
+                check(ok, f'the terminal runs "{line}" from its working directory')
+            term('cd /data', r'terminal\| ', 3)
+
             ok, start = term('/data/bin/spin.elf', r'terminal\| spin: spinning')
             t0 = time.monotonic()
             send('fw89 terminal ctrl-c', r'terminal: OK')
@@ -197,6 +210,19 @@ def main():
                   send('fw89 ui-state', r'ui-state: counter/main', 5), 'counter opens again')
             emu('key', name, keys['soft_right'])
             wait(r'program: counter unloaded', start, 10)
+
+            start = mark()
+            send('fw89 terminal type /data/bin/counter.elf', r'terminal: (OK|FAIL)')
+            check(send('fw89 ui-state', r'ui-state: counter/main', 5),
+                  'the terminal opens counter.elf, a UI app, as an app')
+            emu('key', name, keys['soft_right'])
+            wait(r'program: counter unloaded', start, 10)
+
+            # Install is an option on an .elf (its dialog is cancelled again).
+            check(send('fw89 files option /data/bin/hello.elf files.install_package',
+                       r'files: OK', 5), 'Files offers Install on hello.elf')
+            emu('key', name, keys['soft_right'])
+            time.sleep(0.5)
 
             lines = since(begin)
             bad = [line for line in lines if re.search(

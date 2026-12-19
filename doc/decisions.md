@@ -3569,6 +3569,16 @@ and D114–D116.*
   PATH and `fw89_program_start` take the bare name as before). Opening a `.pkg89` in
   `/app/packages` shows its details (it is installed already); Uninstall stays in bin, lib and
   share (an uninstall is by module, and a package's name need not be a module's).
+- **An .elf runs, installing is asked for** (owner, 2026-12-19: ".elf files when used from Files
+  app and terminal run by default, and in Files install is an option"). Files opens any .elf
+  (/app/bin, the card, /data, anywhere) by running it: a UI app opens, a console program runs in
+  the terminal, a library says so. Install is in an .elf's and a .pkg89's options outside
+  `/app` (opening a .pkg89 there still asks to install it); in `/app` nothing offers Install, and
+  `/app/bin/<name>.elf` runs the installed module. The terminal runs a path to an .elf
+  (absolute, `x.elf` or `./x.elf` from its working directory, where a file hides an installed
+  program of the same name) and an installed program or UI app by its bare name, with or
+  without `.elf` (a built-in command wins); a UI app opens on its own. Installing stays the
+  explicit `install FILE`.
 - **Reading /app gives the package back** (owner, 2026-12-18; before, a file read as its raw
   record, which installed nowhere). A module is `/app/bin/<name>.elf` (`/app/lib/` for a
   library); a package is `/app/packages/<name>.pkg89` with its modules, its `share/` files and
