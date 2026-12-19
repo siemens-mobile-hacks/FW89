@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run
+from uidemo import EMU, ROOT, Phone, emu_ok, run
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 from bt_nap import BODY  # noqa: E402
@@ -162,12 +162,12 @@ def main():
             base = os.environ.get('FW89_FULLFLASH_EL71')
             if not base:
                 parser.error('set FW89_FULLFLASH_EL71 or pass --flash')
-            out = ROOT / 'build/el71-debug'
             if not args.no_build:
                 run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'el71', '--debug'])
             flash = Path(tmp) / 'flash.bin'
-            run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json',
-                 '--base', base, '--image', out / 'fw89-el71.img', '--out', flash])
+            # fw89.py flash: the browser is a default package (D127).
+            run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', 'el71', '--debug',
+                 '--base', base, '--out', flash])
         with peer(Path(tmp) / 'network', nap_pin='1234') as (path, addr):
             run(EMU + ['start', args.name, '--device', 'siemens-el71', '--flash', flash.resolve(),
                        '--serial', '--gsm', 'off', '--bt-socket', path])

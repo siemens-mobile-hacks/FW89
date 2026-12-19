@@ -15,7 +15,7 @@ import time
 
 from PIL import Image
 
-from sgold_shell import Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
+from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
 import stock_light  # noqa: E402  (on the path through sgold_shell)
 
 sys.path.insert(0, str(ROOT))
@@ -425,6 +425,7 @@ def check_restored_data(base, image, used, tmp):
     actual = used.read_bytes()
     expected = bytearray(base)
     expected[0x260000:0x800000] = actual[0x260000:0x800000]
+    expected[0x1000000:0x17E0000] = actual[0x1000000:0x17E0000]  # the apps area (D114)
     expected[0x1800000:] = actual[0x1800000:]
     require(expected != base, 'no persistent edits')
     require(restored.read_bytes() == expected, 'restoring the OS lost filesystem edits')
@@ -527,6 +528,8 @@ def main():
         package('s66', base, image, flash, restore=original)
         require(original.read_bytes() == base, 'restoration mismatch')
         reject_bad_stream(args.name + '-bad', base, image, Path(tmp))
+        # The kit's apps file: the image's default packages (D127), as the Flasher writes it.
+        default_apps(flash)
         try:
             exercise(args.name, flash)
         finally:

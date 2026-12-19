@@ -62,6 +62,8 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" j2me)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
+# Stubs for an image whose documents package carries the archive readers (D127).
+list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
 
 foreach(board el71 s75)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")

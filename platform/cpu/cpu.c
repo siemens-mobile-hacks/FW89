@@ -242,3 +242,7 @@ void cpu_idle(void) {
 	hal_clock_wait((enum hal_clock_level)cpu_policy_level(&g_policy), &w);
 	cpu_policy_account(&g_policy, (enum cpu_level)w.level, w.down_us, w.wait_us, w.up_us);
 }
+
+uint64_t cpu_time_us(void) {
+	return hal_time_us();
+}

@@ -4739,3 +4739,86 @@ automatically"; nothing about it changes.
   (golden `cut-format-done`), and after a reset /cache mounted formatted with no question. FW89's
   own /data with its format cut was checked the same way on the EL71 (asked at boot, Format, 28
   records after a reset).
+
+## D127. Everything outside the core is a package in the apps area
+
+*2026-12-18, fw89-packages (owner decision on D111's plan), not yet on hardware.*
+
+**Decision (owner):** the image keeps the core, and everything else is a package that the
+flasher writes into the apps area. The core is:
+
+- boot, kernel, drivers and HAL;
+- powerd, the store and installer, and /app;
+- telephony, calls, SMS, contacts, alarms and the clock;
+- the UI shell (idle, menu, switcher, dialogs);
+- Settings, Files, and the crash and log tools (Developer);
+- the console with its recovery commands, `install` included.
+
+The phone must stay usable with an empty or erased apps area: it boots, makes calls and installs
+from the card. The kit's default packages go into the apps area with the image, and copies on
+the card bring them back after Erase drives. The EL71/E71 keep option (a), apps at
+0xA1000000–0xA1800000.
+
+**Borderline items (owner, "all as recommended"):**
+- JPEG and PNG decoding stay in the core (wallpapers, contact pictures, Java). The Pictures app
+  moves.
+- Mbed TLS moves with the browser. Nothing in the core needs it: GPRS and OBEX don't, and the
+  debug-only test HTTPS server (services/init/src/httpd_tls.c) has stubs in release images. Java
+  also uses it (MessageDigest), so it stays in the image until Java moves (below).
+- The SSH server (dropbear with libcrypto) stays in the core, in release and debug images.
+- The core keeps MIDI, MP3 and AMR-NB for ringtones and alerts. Vorbis, AAC, Opus, AMR-WB and
+  Helix move.
+- The video engine moves into the player's package together with the FFmpeg calls.
+- License texts: the core's About keeps the core's notices, and packages carry their own.
+
+**Done in this step:**
+- **Apps as packages.** `FW89_PACKAGED_APPS` (CMake: `default`, `none` or a list) builds Music,
+  Browser, Java (the j2me app), Pictures, Video, Viewer and Documents as UI-app packages
+  (`OUT/packages/<name>.elf`, built with the SDK by `fw89_app_package`). The default applies to
+  every image with an apps area; RAM-boot payloads and the S66 shell keep them built in.
+  - The image keeps a stub of each (`ui/appmgr/packaged.c`): id, name, icon and status line, so
+    the menu, the switcher and `fw89_app_start` see the app as before.
+  - Opening a stub loads `/app/bin/<id>` into its slot (`load_package`). When the app closes,
+    the package is unloaded and the stub comes back.
+  - Console commands (`fw89 pictures ...`) load the package first.
+  - A package that is not installed: if the card has `fw89/packages/<id>.elf`, it is installed
+    with the progress dialog and then opened. Otherwise a toast says where to put it.
+- **Libraries a package carries.** `fw89_app(... PACKAGE_LIBS targets)` links libraries into the
+  app's package, and the image goes without them.
+  - Documents carries the archive readers (libarchive with zlib, bzip2 and zstd: 223 KiB). In
+    that image, `fw89_archive_*` answer `-ENOSYS` (`sdk/src/archive_none.c`).
+  - `fw89pkg.py elf` now takes archive members only when something needs them, as a linker does.
+  - Imports are the names that relocations use, so references in sections `--gc-sections`
+    dropped no longer need exports.
+- **FFmpeg is the "ffmpeg" library package on every image with an apps area**, built by CMake as
+  a default package. The EL71 benchmark found it as fast from apps flash as built in (D111,
+  owner's ffbench result).
+- **The flasher** (`tools/fw89.py flash`) preinstalls the image's default packages
+  (`OUT/packages/*.elf`) unless `--no-default-packages` is given. `fw89.py run` and the emulator
+  tests get them the same way.
+
+**Alternatives considered:**
+- Leaving the menu to list installed packages only, without stubs. Rejected: the grid's
+  keypad positions, the idle softkeys (Music) and the `fw89_app_start` callers (Files opening
+  pictures, videos and documents) all name apps by id. Stubs keep every caller unchanged and
+  cost about 60 bytes each.
+- Building each package from the app's sources with firmware flags (`TARGET_OBJECTS`) instead of
+  fw89pkg. Rejected for the apps: building them with the SDK proves they use only the SDK. For
+  the libraries the app carries, the image's own archives are used, compiled as ARM code.
+- Installing a missing package automatically at boot from the card. Rejected: an install takes
+  seconds per MiB on the phone. It happens when the user opens the app, with the progress bar.
+
+**Not moved yet, and why:**
+- **Java's VM (phoneME: libjvm 528 KiB, ROM image 782 KiB).** The VM's host (services/java)
+  calls platform code (Jazelle, CPU governor, cache, IMEI), powerd and audiod. None of these are
+  SDK functions. A Java package needs a first-party export list beyond the SDK, and the
+  interpreter's SDRAM placement must be carried as hot code. That is the next step.
+- **Mbed TLS (198 KiB)** goes with Java and the browser, so it follows Java.
+- **The codecs (Helix 177, AMR-WB 59, Tremor 43, PV AAC 32, Opus 21 KiB)** need audiod to call
+  them through a library table, as the video engine does for FFmpeg (`services/video/src/ff.c`).
+  The video engine itself depends on audiod and the CPU governor in the same way.
+- **The CJK font (336 KiB) and the extra languages.** They need a font slot that the UI fills
+  from a library package at start-up.
+- **Demos.** uidemo and hello are debug-only test fixtures that most emulator suites drive.
+  Release images have neither.
+- **cellmon** is the telephony diagnostic and stays with telephony.

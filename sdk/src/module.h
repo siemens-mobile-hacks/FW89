@@ -56,4 +56,15 @@ struct store_run {
 /* Opens installed module NAME of KIND (FW89_MODULE_*): its variables and hot code mapped. 0, or a
  * negative errno with a line for the user in WHY. */
 int store_open(const char *name, int kind, struct store_run *run, char *why, size_t len);
+/* The last store_open's times in microseconds (the start-time benchmark, D127): finding the
+ * record, then mapping the data window (copying .data, zeroing .bss) and the hot window (copying
+ * hot code), its libraries' included. */
+struct store_open_times {
+	uint32_t find_us, data_us, hot_us, total_us, data_bytes, hot_bytes;
+};
+void store_last_open(struct store_open_times *t);
+/* What a firmware update does at the next start: relinks every module, after making them stale
+ * (here for the image's own core id too, so the next start relinks them once more). MS: how long
+ * it took. 0, -EBUSY while a module is open or a job runs, or the mount's error. */
+int store_relink_test(uint32_t *ms, unsigned *modules);
 void store_close(const void *handle);

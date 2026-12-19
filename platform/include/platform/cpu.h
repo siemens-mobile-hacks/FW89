@@ -105,3 +105,5 @@ void cpu_clocks(struct cpu_clocks *out);
 
 /* The idle thread's body, from os/, with IRQ masked. */
 void cpu_idle(void);
+/* Microseconds since boot (the hardware timer), for timing below the system tick. */
+uint64_t cpu_time_us(void);

@@ -26,7 +26,7 @@ import time
 
 import numpy as np
 
-from sgold_shell import Console, EMU, ROOT, monitor, require, run, wait
+from sgold_shell import default_apps, Console, EMU, ROOT, monitor, require, run, wait
 from sgold_audio import amplifier, with_files
 from midi_test import JAVA_SOUND_S
 sys.path.insert(0, str(ROOT))
@@ -70,6 +70,7 @@ def main():
             shutil.copyfile(ROOT / 'test/java' / f, games / f)
         flash = tmp / 'guest.bin'
         package(a.board, with_files(tmp, base, tmp / 'files'), image, flash)
+        default_apps(flash)
         run(*EMU, 'start', a.name, '--device', f'siemens-{a.board}', '--flash', flash, '--rw',
             '--serial', '--sim', 'none', '--trace-io', 'PMIC', '--wav', '--trace-time')
         con = Console(a.name)

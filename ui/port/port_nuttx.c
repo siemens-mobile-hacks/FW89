@@ -84,9 +84,7 @@ void ui_assert_failed(void) {
 }
 
 uint32_t ui_port_us(void) {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint32_t)ts.tv_sec * 1000000u + (uint32_t)(ts.tv_nsec / 1000);
+	return (uint32_t)cpu_time_us();
 }
 
 static volatile bool frozen;

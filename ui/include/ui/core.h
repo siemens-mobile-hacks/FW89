@@ -304,6 +304,7 @@ struct module;
 struct fw89_app {
 	const struct fw89_app_def *def; /* NULL: a free slot (apps from files come and go) */
 	struct module *module;          /* an app from a file (fw89_app_start_file), or NULL */
+	const struct fw89_app_def *stub; /* a packaged app's stub while its package runs (D127) */
 	bool unload;                    /* closed: its module goes at the next tick */
 	void *data;
 	bool running, keep;
@@ -317,6 +318,12 @@ struct fw89_app {
 
 /* The static app table (generated from apps/ at build time). */
 extern const struct fw89_app_def *const fw89_app_table[];
+/* A packaged app's stub (ui/appmgr/packaged.c) has these as create and, if the app has a console
+   command, command. */
+int ui_package_create(fw89_app *app);
+int ui_package_command(fw89_app *app, int argc, char *argv[]);
+/* The start-time benchmark (ui/appmgr/appmgr.c): ROUNDS (0: 3) of every app's start. */
+int ui_start_bench(unsigned rounds);
 
 void ui_appmgr_init(void);
 /* One key event from platform/input. */

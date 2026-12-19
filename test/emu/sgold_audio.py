@@ -18,7 +18,7 @@ import wave
 
 import numpy as np
 
-from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
+from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio  # noqa: E402
@@ -131,6 +131,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
         flash.write_bytes(base)
     else:
         package(board, base, image, flash)
+        default_apps(flash)
     con = Console(name)
     path = con.log.parent
     trace = path / 'trace.log'

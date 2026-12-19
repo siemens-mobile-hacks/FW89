@@ -976,6 +976,13 @@ def make_data_image(board, debug, src, dest):
     return dest
 
 
+def default_packages(board, debug):
+    """The image's default packages (D127): its apps built as packages, OUT/packages/*.elf of the
+    image that carries BOARD, preinstalled by the flasher."""
+    out = out_dir(image_for(board) if board in BOARDS else board, debug)
+    return sorted((out / 'packages').glob('*.elf'))
+
+
 def make_flash(board, debug, config, base, data_dir=None, flash=None,
                midi_bank=False, also=(), install_out=None, apps_out=None, packages=(),
                package_shift=0):
@@ -1091,12 +1098,17 @@ def cmd_flash(a):
             run([sys.executable, ROOT / 'tools/sgold/full.py', '--board', board,
                  '--base', base_for(board, a.base), '--image', image, '--out', target])
             log(f'{target}')
-            if a.apps_out or a.package:
-                write_sgold_apps(image, target, a.apps_out, a.package or ())
+            packages = [*(a.package or ()),
+                        *([] if a.no_default_packages else default_packages('sgold-132x176', False))]
+            if a.apps_out or packages:
+                write_sgold_apps(image, target, a.apps_out, packages)
             continue
+        packages = [*(a.package or ()),
+                    *([] if a.no_default_packages or a.config != 'fw89'
+                      else default_packages(board, a.debug))]
         make_flash(board, a.debug, a.config, base_for(board, a.base),
                    a.data_dir, a.out, a.stock_midi_bank,
-                   a.also or (), a.install_out, a.apps_out, a.package or (), a.package_shift)
+                   a.also or (), a.install_out, a.apps_out, packages, a.package_shift)
 
 
 def cmd_mkdata(a):
@@ -1112,7 +1124,8 @@ def cmd_run(a):
         else:
             build_image(board, a.debug, False, a.jobs)
     flash = make_flash(board, a.debug, a.config, base, a.data_dir,
-                       midi_bank=a.stock_midi_bank)
+                       midi_bank=a.stock_midi_bank,
+                       packages=[] if a.config != 'fw89' else default_packages(board, a.debug))
     name = a.name or f'{ROOT.name}-run-{board}'
     emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
     extra = a.qemu[1:] if a.qemu[:1] == ['--'] else a.qemu
@@ -1213,6 +1226,8 @@ def main():
                     'else: {n} is the file\'s number from 1, {from} its flash offset in 64 KiB (hex)')
     sp.add_argument('--package', action='append', metavar='FILE',
                     help='install this .elf or .pkg89 into the apps area (D111), as the kit can')
+    sp.add_argument('--no-default-packages', action='store_true',
+                    help="leave out the image's default packages (OUT/packages, D127)")
     sp.add_argument('--package-shift', type=lambda v: int(v, 0), default=0, help=argparse.SUPPRESS)
     sp.add_argument('--out', type=Path, metavar='FILE',
                     help='the flash (default OUT/flash.bin); its data image and staging '

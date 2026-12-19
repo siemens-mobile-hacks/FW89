@@ -78,7 +78,7 @@ void ui_core_trace(void) {
 }
 
 static const char *const commands[] = {"ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench",
-        "ui-pause", "ui-resume", "wallpaper"};
+        "ui-pause", "ui-resume", "wallpaper", "app-start-bench"};
 
 bool ui_core_paused(void) {
 	return paused;
@@ -238,6 +238,12 @@ static int command(int argc, char *argv[]) {
 		ui_bench();
 		return 0;
 	}
+	if (!strcmp(cmd, "app-start-bench")) {
+		if (ui_start_bench(argc > 1 ? (unsigned)atoi(argv[1]) : 0) < 0)
+			return fail(cmd, "already running", NULL);
+		printf("app-start-bench: OK\n");
+		return 0;
+	}
 	const struct fw89_app_def *app = app_command(cmd);
 
 	if (app) {
@@ -248,7 +254,10 @@ static int command(int argc, char *argv[]) {
 				return fail(cmd, "can't start", NULL);
 			a = ui_app_running(cmd);
 		}
-		return app->command(a, argc - 1, argv + 1);
+		/* A packaged app's command is its package's, loaded now. */
+		if (!a->def->command || a->def->command == ui_package_command)
+			return fail(cmd, "can't start", NULL);
+		return a->def->command(a, argc - 1, argv + 1);
 	}
 	return fail(cmd, "unknown command", NULL);
 }

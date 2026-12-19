@@ -52,6 +52,7 @@
 
 #include <platform/appfs.h>
 #include <platform/apps_area.h>
+#include <platform/cpu.h>
 #include <platform/memprot.h>
 
 #include "appstore/appstore.h"
@@ -135,8 +136,10 @@ static int resolve_core(void *ctx, const char *name, int kind, struct elfload_sy
 }
 
 /* Changes whenever an export, or a console program's stand-in for one, moves. */
+static uint32_t g_core_salt; /* store_relink_test's stand-in for a new image */
+
 static uint32_t core_id(void) {
-	uint32_t h = 2166136261u;
+	uint32_t h = 2166136261u ^ g_core_salt;
 	for (unsigned i = 0; i < fw89_exports_count; i++) {
 		struct elfload_symbol sym;
 		uint32_t v[2] = {0, 0};
@@ -361,8 +364,20 @@ static int remember(uint32_t va, uint32_t size, void *mem) {
 	return -ENOMEM;
 }
 
+static struct store_open_times g_times;
+
+static int map_data_timed(uint32_t va, uint32_t size, const void *init, uint32_t init_len);
+
 static int map_data(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len) {
 	(void)ctx;
+	uint64_t t0 = cpu_time_us();
+	int ret = map_data_timed(va, size, init, init_len);
+	g_times.data_us += (uint32_t)(cpu_time_us() - t0);
+	g_times.data_bytes += size;
+	return ret;
+}
+
+static int map_data_timed(uint32_t va, uint32_t size, const void *init, uint32_t init_len) {
 	size = up(size, MEMPROT_PAGE);
 	uint8_t *mem = memalign(MEMPROT_PAGE, size);
 	if (!mem)
@@ -382,8 +397,18 @@ static int map_data(void *ctx, uint32_t va, uint32_t size, const void *init, uin
 }
 
 /* Hot code is copied to RAM while the module is open; without the memory it runs from flash. */
+static int map_hot_timed(uint32_t va, uint32_t flash, uint32_t size);
+
 static int map_hot(void *ctx, uint32_t va, uint32_t flash, uint32_t size) {
 	(void)ctx;
+	uint64_t t0 = cpu_time_us();
+	int ret = map_hot_timed(va, flash, size);
+	g_times.hot_us += (uint32_t)(cpu_time_us() - t0);
+	g_times.hot_bytes += size;
+	return ret;
+}
+
+static int map_hot_timed(uint32_t va, uint32_t flash, uint32_t size) {
 	size = up(size, MEMPROT_PAGE);
 	uint8_t *mem = memalign(MEMPROT_PAGE, size);
 	if (mem)
@@ -538,6 +563,7 @@ static bool mounted(void) {
 	        .unmap = unmap,
 	        .progress = progress,
 	        .step = lib_step};
+	uint32_t t0 = now_ms();
 	int ret = appstore_mount(&g_s, &fl, &env, true);
 	if (ret) {
 		syslog(LOG_ERR, "store: mount failed: %s\n", g_s.error);
@@ -546,9 +572,14 @@ static bool mounted(void) {
 	g_ok = true;
 	uint32_t free_bytes, total;
 	appstore_space(&g_s, &free_bytes, &total);
-	syslog(LOG_INFO, "store: %u modules, %lu of %lu KiB free\n", appstore_count(&g_s),
-	        (unsigned long)(free_bytes / 1024), (unsigned long)(total / 1024));
-	appfs_register(&g_fs);
+	/* After a new image, the time is mostly the relink of every module. */
+	syslog(LOG_INFO, "store: %u modules, %lu of %lu KiB free, mounted in %lu ms\n",
+	        appstore_count(&g_s), (unsigned long)(free_bytes / 1024),
+	        (unsigned long)(total / 1024), (unsigned long)(now_ms() - t0));
+	static bool registered;
+	if (!registered)
+		appfs_register(&g_fs);
+	registered = true;
 	return true;
 }
 
@@ -1010,7 +1041,10 @@ int store_open(const char *name, int kind, struct store_run *run, char *why, siz
 		return -EBUSY;
 	}
 	int ret = 0;
+	uint64_t t0 = cpu_time_us();
+	memset(&g_times, 0, sizeof(g_times));
 	const struct appstore_module *m = mounted() ? appstore_find(&g_s, name) : NULL;
+	g_times.find_us = (uint32_t)(cpu_time_us() - t0);
 	if (!m) {
 		module_say(why, len, "program.cant_read", name, 0, NULL);
 		ret = -ENOENT;
@@ -1042,6 +1076,30 @@ int store_open(const char *name, int kind, struct store_run *run, char *why, siz
 		run->code_end = m->code + m->code_size;
 		syslog(LOG_INFO, "program: %s opened at %08lx, code %lu bytes\n", name,
 		        (unsigned long)m->code, (unsigned long)m->code_size);
+	}
+	g_times.total_us = (uint32_t)(cpu_time_us() - t0);
+	unlock();
+	return ret;
+}
+
+void store_last_open(struct store_open_times *t) {
+	*t = g_times;
+}
+
+int store_relink_test(uint32_t *ms, unsigned *modules) {
+	if (!enter())
+		return -EBUSY;
+	int ret = mounted() ? 0 : -ENODEV;
+	for (unsigned i = 0; !ret && i < appstore_count(&g_s); i++)
+		if (appstore_at(&g_s, i)->opened)
+			ret = -EBUSY;
+	if (!ret) {
+		g_core_salt++;
+		g_tried = false;
+		uint32_t t0 = now_ms();
+		ret = mounted() ? 0 : -EIO;
+		*ms = now_ms() - t0;
+		*modules = appstore_count(&g_s);
 	}
 	unlock();
 	return ret;
@@ -1122,6 +1180,16 @@ int store_open(const char *name, int kind, struct store_run *run, char *why, siz
 
 void store_close(const void *handle) {
 	(void)handle;
+}
+
+void store_last_open(struct store_open_times *t) {
+	memset(t, 0, sizeof(*t));
+}
+
+int store_relink_test(uint32_t *ms, unsigned *modules) {
+	*ms = 0;
+	*modules = 0;
+	return -ENOSYS;
 }
 #endif
 

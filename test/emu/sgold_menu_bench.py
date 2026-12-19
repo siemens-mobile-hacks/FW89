@@ -30,7 +30,7 @@ import sys
 import tempfile
 import time
 
-from sgold_shell import Console, EMU, ROOT, require, run, wait
+from sgold_shell import default_apps, Console, EMU, ROOT, require, run, wait
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
 
@@ -179,6 +179,7 @@ def main():
             flash = Path(directory) / 'guest.bin'
             package(a.board, Path(base).read_bytes(),
                     (out / 'fw89-sgold-132x176.img').read_bytes(), flash)
+            default_apps(flash)
             subprocess.run([*EMU, 'stop', a.name], cwd=ROOT, check=False)
             run(*EMU, 'start', a.name, '--device', f'siemens-{a.board}', '--flash', flash, '--rw',
                 '--serial', '--sim', 'none')

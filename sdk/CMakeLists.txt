@@ -103,11 +103,67 @@ add_custom_command(OUTPUT "${examples}/shout.pkg89"
 	COMMENT "SDK example shout.pkg89" VERBATIM)
 add_custom_target(fw89_sdk_examples ALL DEPENDS ${example_outputs} "${examples}/shout.pkg89")
 
+# An app of apps/ as a UI-app package (FW89_PACKAGED_APPS, D127): OUT/packages/<name>.elf, built
+# with the SDK as a developer's app is.
+add_custom_target(fw89_packages ALL)
+function(fw89_app_package name)
+	cmake_parse_arguments(P "" "" "LIBS" ${ARGN})
+	set(dir "${FW89_OUT}/packages")
+	set(objs)
+	set(lib_objs)
+	foreach(lib IN LISTS P_LIBS)
+		# Modules are ARM code; the image's own code may be Thumb.
+		target_compile_options(${lib} PRIVATE -marm)
+		list(APPEND lib_objs "$<TARGET_FILE:${lib}>")
+	endforeach()
+	foreach(src IN LISTS P_UNPARSED_ARGUMENTS)
+		get_filename_component(stem "${src}" NAME_WE)
+		set(obj "${dir}/obj/${name}/${stem}.o")
+		add_custom_command(OUTPUT "${obj}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
+			COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" cc --sdk "${FW89_OUT}/sdk"
+				-Wall -Wextra -Werror -MD -MF "${obj}.d" -c "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
+				-o "${obj}"
+			DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${src}" "${FW89_OUT}/sdk/include.stamp"
+				"${FW89_ROOT}/tools/sdk/fw89pkg.py"
+			DEPFILE "${obj}.d"
+			COMMENT "Package ${name}: ${src}" VERBATIM)
+		list(APPEND objs "${obj}")
+	endforeach()
+	add_custom_command(OUTPUT "${dir}/${name}.elf"
+		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk"
+			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} -o "${dir}/${name}.elf"
+			${objs} ${lib_objs}
+		COMMAND_EXPAND_LISTS
+		DEPENDS ${objs} ${P_LIBS} "${FW89_OUT}/sdk/exports.txt" "${FW89_ROOT}/sdk/elf/module.ld"
+		COMMENT "Package ${name}.elf" VERBATIM)
+	add_custom_target(fw89_package_${name} DEPENDS "${dir}/${name}.elf")
+	add_dependencies(fw89_package_${name} fw89_sdk_dir)
+	add_dependencies(fw89_packages fw89_package_${name})
+endfunction()
+
+# FFmpeg as the "ffmpeg" library package (FW89_VIDEO_FFMPEG_PACKAGE, D111): a default package.
+if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
+	set(dir "${FW89_OUT}/packages")
+	add_custom_command(OUTPUT "${dir}/ffmpeg.elf"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ffmpeg"
+		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
+			-c "${FW89_ROOT}/third_party/ffmpeg/package/package.c" -o "${dir}/obj/ffmpeg/package.o"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" -o "${dir}/ffmpeg.elf"
+			"${dir}/obj/ffmpeg/package.o" "$<TARGET_OBJECTS:fw89_ffmpeg>"
+		COMMAND_EXPAND_LISTS
+		DEPENDS fw89_ffmpeg "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
+			"${sdk_out}/include.stamp" "${sdk_out}/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
+		COMMENT "Package ffmpeg.elf" VERBATIM)
+	add_custom_target(fw89_package_ffmpeg DEPENDS "${dir}/ffmpeg.elf")
+	add_dependencies(fw89_package_ffmpeg fw89_sdk_dir)
+	add_dependencies(fw89_packages fw89_package_ffmpeg)
+endif()
+
 fw89_tls_roots(FW89_TLS_ROOTS_C)
 add_library(fw89_sdk_impl STATIC
 	"${exports_c}"
 	src/api_table.c
-	src/archive.c
 	src/audio.c
 	src/cell.c
 	src/bluetooth.c
@@ -131,7 +187,16 @@ add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
-	fw89_archive fw89_lodepng fw89_picture fw89_video fw89_elfload fw89_appstore)
+	fw89_lodepng fw89_picture fw89_video fw89_elfload fw89_appstore)
+# fw89/archive.h: the documents package carries it when it is one (D127), the image then has
+# only src/archive_none.c.
+add_library(fw89_sdk_archive STATIC src/archive.c)
+target_link_libraries(fw89_sdk_archive PRIVATE fw89_sdk fw89_archive)
+if("documents" IN_LIST FW89_PACKAGED)
+	target_sources(fw89_sdk_impl PRIVATE src/archive_none.c)
+else()
+	target_link_libraries(fw89_sdk_impl PRIVATE fw89_sdk_archive)
+endif()
 if(FW89_TELEPHONY)
 	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SDK_MESSAGING)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_telephony_if)

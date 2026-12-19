@@ -5,6 +5,8 @@
  * long, the keypad lock, volume keys and the system dialogs.
  */
 #include <errno.h>
+#include <stdarg.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +25,7 @@
 #include "fw89_build.h"
 #include "module.h"
 #include <platform/board.h>
+#include <platform/paths.h>
 
 /* The built-in apps and the apps from files running at the same time. */
 #define APP_MAX 28
@@ -211,10 +214,17 @@ static void leave_fg(void) {
 		a->def->pause(a);
 }
 
+static int load_package(struct fw89_app *a);
+
 static int open_app(struct fw89_app *a, struct fw89_app *ret) {
 	if (UI_SHELL_ONLY && !a->def->create) {
 		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
 		return -ENOSYS;
+	}
+	if (a->def->create == ui_package_create) {
+		int err = load_package(a);
+		if (err < 0)
+			return err;
 	}
 	if (fg == a)
 		return 0;
@@ -259,7 +269,7 @@ static struct fw89_app *app_by_id(const char *id) {
 /* --- Apps from files (fw89/program.h) ------------------------------------------------------- */
 
 static void unload_closed(void) {
-	for (unsigned i = nbuiltin; i < napps; i++) {
+	for (unsigned i = 0; i < napps; i++) {
 		struct fw89_app *a = &apps[i];
 		if (!a->unload || a->running)
 			continue;
@@ -267,15 +277,108 @@ static void unload_closed(void) {
 		module_code(a->module, &start, &end);
 		ui_sdk_forget_code(start, end);
 		module_unload(a->module);
-		memset(a, 0, sizeof(*a));
+		if (a->stub) {
+			a->def = a->stub;
+			a->stub = NULL;
+			a->module = NULL;
+			a->unload = false;
+		} else {
+			memset(a, 0, sizeof(*a));
+		}
 	}
 	while (napps > nbuiltin && !apps[napps - 1].def)
 		napps--;
 }
 
+/* --- Packaged apps (D127) ------------------------------------------------------------------- */
+
+/* The default packages' copies on the card (the kits' card/fw89/packages), for an apps area that
+   doesn't have them: after Erase drives, or flashed without them. */
+#define CARD_PACKAGES "/card/fw89/packages/"
+
+static char install_then[16]; /* the stub to open once its install from the card ends */
+static uint32_t g_load_ms;    /* the last load_package's time, for the start-time benchmark */
+static bool g_benching;       /* the benchmark runs: a missing package is not installed now */
+
+static void card_installed(fw89_screen *s, int ret, const char *why) {
+	(void)s;
+	char id[sizeof(install_then)];
+	strlcpy(id, install_then, sizeof(id));
+	install_then[0] = 0;
+	if (ret < 0) {
+		ui_toast_show(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		return;
+	}
+	struct fw89_app *a = app_by_id(id);
+	if (a)
+		user_open(a);
+}
+
+/* Not installed: installs the card's copy (with the progress dialog), or says it is missing. */
+static int package_missing(struct fw89_app *a) {
+	char path[64];
+	struct stat st;
+	snprintf(path, sizeof(path), CARD_PACKAGES "%s.elf", a->def->id);
+	if (stat(path, &st) < 0 || install_then[0] || g_benching) {
+		ui_toast_show(ui_tr(install_then[0] ? "store.busy" : "ui.not_installed"), FW89_ICON_INFO);
+		return -ENOENT;
+	}
+	fw89_screen *s = fg && fg->top ? fg->top : built ? built : home_s;
+	strlcpy(install_then, a->def->id, sizeof(install_then));
+	int err = fw89_store_run(s, FW89_STORE_JOB_INSTALL, path, card_installed);
+	if (err < 0)
+		install_then[0] = 0;
+	return -EINPROGRESS;
+}
+
+/* Puts the package /app/bin/<id> in the place of A's stub until it closes (unload_closed). */
+static int load_package(struct fw89_app *a) {
+	char path[48], why[128];
+	struct stat st;
+	int err;
+	snprintf(path, sizeof(path), "/app/bin/%s", a->def->id);
+	if (stat(path, &st) < 0) {
+		if (errno == EBUSY) {
+			ui_toast_show(ui_tr("store.busy"), FW89_ICON_INFO);
+			return -EBUSY;
+		}
+		return package_missing(a);
+	}
+	unload_closed();
+	uint32_t t0 = ui_ms();
+	struct module *m = module_load(path, FW89_MODULE_UI, why, sizeof(why), &err);
+	if (!m) {
+		ui_toast_show(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		return err;
+	}
+	const struct fw89_app_def *def = (const struct fw89_app_def *)module_entry(m);
+	if (!def->id || strcmp(def->id, a->def->id) || !def->create) {
+		snprintf(why, sizeof(why), "%s: %s", a->def->id, ui_tr("program.not_app"));
+		ui_toast_show(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		module_unload(m);
+		return -ENOEXEC;
+	}
+	a->stub = a->def;
+	a->def = def;
+	a->module = m;
+	g_load_ms = ui_ms() - t0;
+	printf("ui: %s loaded in %lu ms\n", def->id, (unsigned long)g_load_ms);
+	return 0;
+}
+
 int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len) {
 	int err;
 	unload_closed();
+	/* A packaged app's own file: its stub's slot. */
+	if (!strncmp(path, "/app/bin/", 9)) {
+		struct fw89_app *a = app_by_id(path + 9);
+		if (a && (a->stub || a->def->create == ui_package_create)) {
+			err = fw89_app_start(a->def->id, arg);
+			if (err < 0 && err != -EINPROGRESS)
+				snprintf(why, len, "%s: %s", a->def->id, ui_tr("program.cant_start"));
+			return err == -EINPROGRESS ? 0 : err;
+		}
+	}
 	struct module *m = module_load(path, FW89_MODULE_UI, why, len, &err);
 	if (!m)
 		return err;
@@ -754,6 +857,8 @@ static void home_build(fw89_screen *s) {
 static void music_background(void) {
 	struct fw89_app *a = app_by_id("music");
 	if (!a || a->running)
+		return;
+	if (a->def->create == ui_package_create && load_package(a) < 0)
 		return;
 	a->running = true;
 	a->used = ++use_seq;
@@ -1570,9 +1675,183 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 
 /* --- Ticks, alerts, setup ------------------------------------------------------------------- */
 
+/* --- Start-time benchmark (D127) ------------------------------------------------------------ */
+
+/* "fw89 app-start-bench [ROUNDS]", or /card/fw89/app-start-bench.txt at start-up (ROUNDS in it;
+   renamed to .done): every packaged app and three built-in ones started ROUNDS times, the first
+   round cold (their first start since boot), each from the request to its first drawn frame and
+   to the UI taking keys again, then the relink a firmware update brings. Results on the console
+   and in FW89_CARD_LOGS/app-start.txt. */
+#define BENCH_TRIGGER "/card/fw89/app-start-bench.txt"
+#define BENCH_LOG     FW89_CARD_LOGS "/app-start.txt"
+static const char *const bench_builtin[] = {"files", "settings", "apps"};
+
+static struct {
+	bool on;
+	unsigned rounds, round, index, phase;
+	struct fw89_app *a;
+	uint32_t t0, created, framed;
+	int err;
+	FILE *log;
+	uint32_t sum[APP_MAX][4]; /* hot rounds: load, create, frame, keys (us) */
+} bench;
+
+static void bench_say(const char *fmt, ...) {
+	char line[200];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof(line), fmt, ap);
+	va_end(ap);
+	printf("app-start: %s\n", line);
+	if (bench.log) {
+		fprintf(bench.log, "%s\n", line);
+		fflush(bench.log);
+	}
+}
+
+/* The apps in order: the packaged ones (stubs in the table), then the built-in references. */
+static struct fw89_app *bench_app(unsigned i) {
+	unsigned k = 0;
+	for (unsigned j = 0; j < nbuiltin; j++)
+		if (apps[j].def && (apps[j].stub || apps[j].def->create == ui_package_create) && k++ == i)
+			return &apps[j];
+	for (unsigned j = 0; j < sizeof(bench_builtin) / sizeof(bench_builtin[0]); j++) {
+		struct fw89_app *a = app_by_id(bench_builtin[j]);
+		if (a && k++ == i)
+			return a;
+	}
+	return NULL;
+}
+
+int ui_start_bench(unsigned rounds) {
+	if (bench.on)
+		return -EBUSY;
+	memset(&bench, 0, sizeof(bench));
+	bench.rounds = rounds ? rounds : 3;
+	mkdir(FW89_CARD_VAR, 0755);
+	mkdir(FW89_CARD_LOGS, 0755);
+	bench.log = fopen(BENCH_LOG, "a");
+	bench.on = g_benching = true;
+	bench_say("start, %u rounds (round 1 cold: the first start since boot), uptime %lu s",
+	        bench.rounds, (unsigned long)(ui_ms() / 1000));
+	return 0;
+}
+
+static void bench_end(void) {
+	for (unsigned i = 0; bench_app(i); i++) {
+		struct fw89_app *a = bench_app(i);
+		unsigned n = bench.rounds > 1 ? bench.rounds - 1 : 1;
+		bench_say("hot average %s: open %lu us, load+create %lu frame %lu keys %lu ms", a->def->id,
+		        (unsigned long)(bench.sum[i][0] / n),
+		        (unsigned long)(bench.sum[i][1] / n / 1000),
+		        (unsigned long)(bench.sum[i][2] / n / 1000),
+		        (unsigned long)(bench.sum[i][3] / n / 1000));
+	}
+	uint32_t ms = 0;
+	unsigned n = 0;
+	int err = store_relink_test(&ms, &n);
+	if (err)
+		bench_say("relink: not measured (%d)", err);
+	else
+		bench_say("relink: %u modules in %lu ms (the next start relinks them once more)", n,
+		        (unsigned long)ms);
+	bench_say("done");
+	if (bench.log)
+		fclose(bench.log);
+	bench.log = NULL;
+	bench.on = g_benching = false;
+}
+
+static void bench_tick(void) {
+	struct fw89_app *a = bench.a;
+	if (bench.phase == 0) {
+		a = bench_app(bench.index);
+		if (!a) {
+			bench.index = 0;
+			if (++bench.round >= bench.rounds) {
+				bench_end();
+				return;
+			}
+			a = bench_app(0);
+		}
+		if (!a || a->running) {
+			bench.index++;
+			return;
+		}
+		bench.a = a;
+		bool package = a->def->create == ui_package_create;
+		g_load_ms = 0;
+		bench.t0 = ui_port_us();
+		bench.err = user_open(a);
+		bench.created = ui_port_us();
+		lv_refr_now(NULL);
+		bench.framed = ui_port_us();
+		struct store_open_times t;
+		store_last_open(&t);
+		if (!package)
+			memset(&t, 0, sizeof(t));
+		unsigned i = bench.index;
+		uint32_t load = package ? t.total_us : 0;
+		bench.phase = 1;
+		if (bench.err < 0) {
+			bench_say("%s: FAIL %d", a->def->id, bench.err);
+			return;
+		}
+		bench_say("%s %s round %u %s: open %lu us (find %lu, data %lu for %lu KiB, hot %lu for "
+		          "%lu KiB), load+create %lu frame %lu ms",
+		        a->def->id, package ? "package" : "built-in", bench.round + 1,
+		        bench.round ? "hot" : "cold", (unsigned long)load, (unsigned long)t.find_us,
+		        (unsigned long)t.data_us, (unsigned long)(t.data_bytes / 1024),
+		        (unsigned long)t.hot_us, (unsigned long)(t.hot_bytes / 1024),
+		        (unsigned long)((bench.created - bench.t0) / 1000),
+		        (unsigned long)((bench.framed - bench.t0) / 1000));
+		if (bench.round) {
+			bench.sum[i][0] += load;
+			bench.sum[i][1] += bench.created - bench.t0;
+			bench.sum[i][2] += bench.framed - bench.t0;
+		}
+	} else if (bench.phase == 1) {
+		uint32_t keys = ui_port_us() - bench.t0;
+		if (!bench.err) {
+			bench_say("%s keys %lu ms", a->def->id, (unsigned long)(keys / 1000));
+			if (bench.round)
+				bench.sum[bench.index][3] += keys;
+		}
+		close_app(a);
+		show_front();
+		bench.phase = 2;
+	} else {
+		/* unload_closed ran this tick: the next start loads the package again. */
+		bench.phase = 0;
+		bench.a = NULL;
+		bench.index++;
+	}
+}
+
+static void bench_trigger(void) {
+	FILE *f = fopen(BENCH_TRIGGER, "r");
+	if (!f)
+		return;
+	unsigned rounds = 0;
+	if (fscanf(f, "%u", &rounds) != 1)
+		rounds = 0;
+	fclose(f);
+	rename(BENCH_TRIGGER, BENCH_TRIGGER ".done");
+	ui_start_bench(rounds);
+}
+
 void ui_appmgr_tick(void) {
 	int h, m, wd, md, mo, y;
 	unload_closed();
+	static uint32_t trigger_at;
+	if (!trigger_at)
+		trigger_at = ui_ms() + 10000;
+	else if (trigger_at != 1 && (int32_t)(ui_ms() - trigger_at) >= 0) {
+		trigger_at = 1;
+		bench_trigger();
+	}
+	if (bench.on)
+		bench_tick();
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	if (h * 60 + m != last_min) {
 		if (last_min >= 0)

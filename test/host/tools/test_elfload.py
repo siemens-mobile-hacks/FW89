@@ -158,7 +158,7 @@ class ElfLoad(unittest.TestCase):
         finally:
             (self.sdk / 'exports.txt').write_text('core 0.44\n' + '\n'.join(sorted(CORE)) + '\n')
         self.assertNotEqual(b.returncode, 0)
-        self.assertIn('core_missing is exported neither by the firmware', b.stderr)
+        self.assertIn('core_missing: exported neither by the firmware', b.stderr)
 
     def test_structure_versions(self):
         elf = self.built('abi', 'abi.c')

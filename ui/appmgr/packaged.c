@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The image's stubs of the apps that are packages (FW89_PACKAGED_APPS, D127): what the menu, the
+ * switcher and other apps need before the package is loaded. appmgr.c loads /app/bin/<id> when
+ * a stub is opened and puts the package's definition in its place while it runs.
+ */
+#include <errno.h>
+
+#include "ui/core.h"
+
+int ui_package_create(fw89_app *app) {
+	(void)app;
+	return -ENOEXEC;
+}
+
+int ui_package_command(fw89_app *app, int argc, char *argv[]) {
+	(void)app, (void)argc, (void)argv;
+	return -1;
+}
+
+#define STUB(app_id, icon_, status_, hidden, cmd)                                                 \
+	const struct fw89_app_def fw89_pkg_##app_id = {.id = #app_id,                                \
+	        .name = #app_id ".name",                                                           \
+	        .status = status_,                                                                 \
+	        .icon = icon_,                                                                     \
+	        .create = ui_package_create,                                                       \
+	        .menu_hidden = hidden,                                                             \
+	        .command = cmd}
+
+STUB(music, FW89_ICON_MUSIC_NOTES, "music.status", false, NULL);
+STUB(browser, FW89_ICON_GLOBE, "browser.status", false, ui_package_command);
+STUB(j2me, FW89_ICON_CARDS, "j2me.status", false, ui_package_command);
+STUB(pictures, FW89_ICON_FILE_IMAGE, "pictures.status", true, ui_package_command);
+STUB(video, FW89_ICON_PLAY, "video.status", true, ui_package_command);
+STUB(viewer, FW89_ICON_FILE_TEXT, "viewer.status", true, ui_package_command);
+STUB(documents, FW89_ICON_FILE_TEXT, NULL, true, ui_package_command);

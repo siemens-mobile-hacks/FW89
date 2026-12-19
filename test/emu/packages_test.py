@@ -153,7 +153,7 @@ def main():
             shutil.copyfile(f, data / 'pkg' / n)
         flash = out / 'flash.bin'
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
-                '--no-samples', '--out', flash]).returncode != 0:
+                '--no-samples', '--no-default-packages', '--out', flash]).returncode != 0:
             sys.exit(f'FAIL {board}: packages: the flash failed (is FW89_FULLFLASH_'
                      f'{board.upper()} set?)')
 
@@ -164,9 +164,9 @@ def main():
             lines = since(begin)
             check(any(re.search(r'store: 0 modules, \d+ of \d+ KiB free', x) for x in lines),
                   'the store mounts an empty apps area')
-            check(any('apps: piece' in x and 'writable' in x for x in lines) and
-                  any('apps: piece' in x and 'flasher only' in x for x in lines),
-                  'the apps area has writable and flasher-only pieces')
+            # Flasher-only pieces exist where the image shares a partition with the area.
+            check(any('apps: piece' in x and 'writable' in x for x in lines),
+                  'the apps area has writable pieces')
 
             check(term('install /data/pkg/shout.pkg89', r'terminal\| shout installed'),
                   'the terminal installs shout.pkg89')
@@ -259,7 +259,8 @@ def main():
 
         # --- A new core: the kit's packages linked against another core --------------------
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
-                '--no-samples', '--out', flash, '--package', pkgs['counter.elf'],
+                '--no-samples', '--no-default-packages', '--out', flash,
+                '--package', pkgs['counter.elf'],
                 '--package', pkgs['shout.pkg89'], '--package', pkgs['hot.elf'],
                 '--package-shift', hex(SHIFT)]).returncode != 0:
             sys.exit(f'FAIL {board}: packages: the flash with packages failed')
@@ -296,7 +297,8 @@ def main():
 
         # --- The kit's packages for this core: uninstalled from flash the phone doesn't write ---
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
-                '--no-samples', '--out', flash, '--package', pkgs['counter.elf'],
+                '--no-samples', '--no-default-packages', '--out', flash,
+                '--package', pkgs['counter.elf'],
                 '--package', pkgs['shout.pkg89']]).returncode != 0:
             sys.exit(f'FAIL {board}: packages: the flash with packages failed')
         begin = 0

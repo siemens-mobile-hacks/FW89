@@ -195,8 +195,9 @@ def hot_rename(inputs, names, tmp):
 
 
 def objects_of(inputs, tmp):
-    """Every object of the inputs, archives unpacked (each into its own directory)."""
-    out = []
+    """The objects of the inputs and, as a linker takes them, the archive members that define a
+    name they need (each archive unpacked into its own directory)."""
+    out, members = [], []
     for i, path in enumerate(inputs):
         path = Path(path)
         if path.suffix == '.a':
@@ -204,10 +205,27 @@ def objects_of(inputs, tmp):
             where.mkdir()
             names = run(tool('ar'), 't', path.resolve()).split()
             run(tool('ar'), 'x', path.resolve(), cwd=where)
-            out += [where / n for n in dict.fromkeys(names)]
+            members += [where / n for n in dict.fromkeys(names)]
         else:
             out.append(path)
-    return out
+    if not members:
+        return out
+    parsed = {m: elf32.Elf(m.read_bytes()) for m in members}
+    defined, needed = set(), set()
+
+    def take(elf):
+        defined.update(elf.globals())
+        needed.update(elf.undefined())
+    for path in out:
+        take(elf32.Elf(path.read_bytes()))
+    while True:
+        more = [m for m, elf in parsed.items()
+                if m not in out and (needed - defined) & set(elf.globals())]
+        if not more:
+            return out
+        for m in more:
+            out.append(m)
+            take(parsed[m])
 
 
 def build_elf(args):
@@ -273,13 +291,19 @@ def build_elf(args):
         # Providers: a library given with --lib, else the firmware.
         libs = [library_exports(p) for p in args.lib]
         imports = []
-        for name in module.undefined():
+        # Names only sections --gc-sections dropped referred to are not imports.
+        referenced = {sym.name for rs in module.relocations().values() for (_, _, sym) in rs
+                      if not sym.defined and sym.name}
+        unreferenced = [n for n in module.undefined() if n not in referenced]
+        for name in sorted(referenced):
             provider = next((ln for ln, _, ex in libs if name in ex), None)
             if provider is None and name in sdk['core_exports']:
                 provider = 'core'
-            if provider is None:
-                raise Error(f'{name} is exported neither by the firmware nor by a --lib library')
             imports.append((name, provider))
+        missing = [n for n, p in imports if p is None]
+        if missing:
+            raise Error(f'{", ".join(missing)}: exported neither by the firmware nor by a --lib '
+                        'library')
         used = {p for _, p in imports if p != 'core'}
         requires = {p: v for p, v in man['requires']}
         for p in sorted(used - set(requires)):
@@ -300,6 +324,7 @@ def build_elf(args):
         keep = roots
         run(tool('objcopy'), '--strip-debug', '--discard-locals',
             *[f'--keep-global-symbol={k}' for k in keep],
+            *[f'--strip-symbol={n}' for n in unreferenced],
             '--update-section', f'.fw89.manifest={tmp / "manifest.bin"}',
             '--add-section', f'.fw89.imports={tmp / "imports.bin"}',
             '--set-section-flags', '.fw89.imports=readonly,contents',
