@@ -390,7 +390,7 @@ def check(a, base, name):
         if not phone.wait_after(start, r'FW89 [0-9a-f]{8}', 120) or \
                 not phone.wait_after(start, READY, 180):
             return failures + ['the phone did not start again after "fw89 restart"']
-        top = phone.output('ls /data') or ''
+        top = phone.output_with('ls /data', r'(?m)^\s*fw89var/')
         stray = re.findall(OLD_PLACES, top, re.M)
         if stray or not re.search(r'^\s*fw89var/', top, re.M):
             failures.append(f'/data: FW89 files outside /data/fw89var {stray} or no fw89var/: {top}')

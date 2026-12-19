@@ -159,11 +159,11 @@ STOCK_MIDLET = {'s75': '/data/Games/Logic/MinesS55.jar',
 MIDLET_SECONDS = 8
 FULL_FILES = 400  # of 64 KiB: more than a nearly full FFS_0 holds
 VAR_DIR = '/data/fw89var'  # D113: FW89's own files, the system log among them
-# Seconds of phone time for a write that fills /data (expect_phone). The emulator's Intel/ST chips
-# finish an operation at once (doc/hw/nor-flash.md fact 13); its AMD part takes the datasheet's
-# typical times (512 us a 64-byte buffer, 1 s an erase, facts 27, 36), so filling a nearly full
-# volume, which makes sieffs copy and erase blocks, takes minutes there. main() raises it for an
-# AMD device.
+# Seconds of phone time for a write that fills /data (expect_phone). The emulator takes the chips'
+# program and erase times (about 1 s an erase; the AMD part the datasheet's typical times, facts 27,
+# 36), so filling a volume, which makes sieffs copy and erase blocks, takes minutes. main() raises
+# it for the phone's own FFS (--stock-data: megabytes free, as ramboot_stock_test.FILL_TIMEOUT) and
+# for an AMD device.
 FILL_TIMEOUT = 240
 # Host seconds after which a phone-time wait gives up anyway: only a stopped instance gets there.
 HOST_CAP = 3600
@@ -1526,8 +1526,10 @@ def main():
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
     a.device = a.device or f'siemens-{a.board}'
+    global FILL_TIMEOUT
+    if a.stock_data:
+        FILL_TIMEOUT = 600
     if '+spansion' in a.device:
-        global FILL_TIMEOUT
         FILL_TIMEOUT = 1800
     a.base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not a.base:

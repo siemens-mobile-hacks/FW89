@@ -334,12 +334,14 @@ class Board:
         print('verify: fw89img verify passed on the last flash', flush=True)
         fmap = json.loads((self.out / 'gen/flashmap.json').read_text())
         size = (self.out / f'fw89-{self.a.board}.img').stat().st_size
-        with open(flash, 'rb') as f:
+        # The flasher preinstalls the default packages (D131): the runs must leave them as flashed.
+        with open(flash, 'rb') as f, open(self.work / 'flash-built.bin', 'rb') as g:
             for start, n in apps_image.apps_spans(fmap, size):
                 f.seek(start - fmap['flash']['base'])
-                if f.read(n).strip(b'\xff'):
+                g.seek(start - fmap['flash']['base'])
+                if f.read(n) != g.read(n):
                     raise Failure(f'the apps area at {start:#010x} was written')
-        print('verify: the apps area is still erased', flush=True)
+        print('verify: the apps area is as flashed', flush=True)
         return flash
 
 

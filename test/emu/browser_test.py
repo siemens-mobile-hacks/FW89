@@ -184,7 +184,10 @@ def connecting(phone, failures):
     err = None
     try:
         for op, arg, *want in steps:
-            mark = phone.size()
+            # An await looks from before the command it follows: the screen can be drawn and
+            # logged with the command's own reply.
+            if op != 'await':
+                mark = phone.size()
             if op == 'ui':
                 err = phone.command(arg)
             elif op == 'await':

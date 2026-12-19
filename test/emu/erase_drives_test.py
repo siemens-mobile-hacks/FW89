@@ -26,12 +26,14 @@ import re
 import sys
 import tempfile
 import time
-import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
 from uidemo import boot_screen_gone  # noqa: E402
+
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
 
 HOLD = 120
 PROMPT = rb'ui: storage settings\.drive_'
@@ -78,8 +80,9 @@ def booted(phone, start, label):
 
 
 def full_path(board):
-    """Phone memory, Memory card (a phone with a slot), Rescan music, Erase drives."""
-    card = tomllib.loads((ROOT / f'boards/{board}.toml').read_text()).get('card', {}).get('slot', True)
+    """Phone memory, Memory card (a phone with a slot: not the S68, whose bsp board has none, D69),
+    Rescan music, Erase drives."""
+    card = emu.sd_slot(f'siemens-{board}')
     return ['center', 'hash', '6'] + ['down'] * (3 if card else 2) + ['center']
 
 

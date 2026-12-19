@@ -396,6 +396,8 @@ static int setup(void) {
 #endif
 	lv_refr_now(disp);
 	ui_port_lit();
+	/* The boot screen is up before ui_start() returns and the DSP starts: say so then. */
+	ui_core_trace();
 	return 0;
 }
 

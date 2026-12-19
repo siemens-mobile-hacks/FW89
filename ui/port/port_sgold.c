@@ -9,7 +9,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/input.h>
 
@@ -30,7 +29,9 @@ size_t ui_heap_free(void) {
 }
 
 uint32_t ui_port_us(void) {
-	return (uint32_t)cpu_time_us();
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint32_t)now.tv_sec * 1000000u + (uint32_t)(now.tv_nsec / 1000);
 }
 
 static uint32_t tick_ms(void) {

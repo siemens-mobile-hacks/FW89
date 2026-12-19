@@ -283,6 +283,7 @@ def check(a, base):
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
          '--image', out / f'fw89-{a.board}.img', '--out', flash] +
         data_image.args(a.board, out / 'gen/flashmap.json'))
+    data_image.install_default_packages(a.board, flash, out / 'gen/flashmap.json')
     rundir = ROOT / 'build/run' / name
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
     try:

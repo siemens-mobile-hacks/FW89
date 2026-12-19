@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
-from uidemo import close_low_battery  # noqa: E402
+from uidemo import boot_screen_gone  # noqa: E402
 from erase_drives_test import full_path, install  # noqa: E402
 
 HOLD = 120
@@ -149,8 +149,8 @@ def first_start(name, board, log, press, a, out):
     press('soft_right')
     need(log, LATER, at, 'Not now was not logged', 20)
     print('found: asked about /cache once the UI was up; Not now leaves it read-only', flush=True)
-    if board != 's66' and not close_low_battery(name, board):
-        raise Failed('"Battery low" stayed up')
+    if board != 's66' and not boot_screen_gone(name):
+        raise Failed('the boot screen or "Battery low" stayed up')
     time.sleep(3)
     at = len(log())
     keys = settings_path(board)
