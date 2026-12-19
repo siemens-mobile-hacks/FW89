@@ -13,14 +13,17 @@
 #include <board.h>
 #include <hal/afc.h>
 #include <hal/boot.h>
+#include <hal/cfi.h>
 #include <hal/dsp.h>
 #include <hal/gpio.h>
 #include <hal/rf.h>
 #include <hal/tpu.h>
 #include <platform/dsp.h>
+#include <platform/flashmap.h>
 #include <platform/power.h>
 #include <siegsm/port/l1hw.h>
 
+#include "eefull_write.h"
 #include "eelite.h"
 #include "rf_detect.h"
 
@@ -339,6 +342,68 @@ int l1hw_cal_eefull(uint32_t id, uint8_t *buf, uint32_t max, uint32_t *len, uint
 	if (!r)
 		return -ENOENT;
 	return eefull_read((const uint8_t *)(uintptr_t)r->start, r->size, id, buf, max, len, version);
+}
+
+/* The plan is large for a thread's stack, and there is one writer (gsm_l1_work()'s thread). */
+static struct eefull_plan g_plan;
+
+static int ee_word(void *ctx, uint32_t off, uint16_t value) {
+	return flashmap_eeprom_word(*(const uint32_t *)ctx + off, value);
+}
+
+static int ee_program(void *ctx, uint32_t off, const uint8_t *src, uint32_t len) {
+	return flashmap_eeprom_program(*(const uint32_t *)ctx + off, src, len);
+}
+
+static int ee_errno(int err) {
+	return err == HAL_CFI_ERR_PARAM ? -EINVAL : err == HAL_CFI_ERR_REFUSED ? -EACCES : -EIO;
+}
+
+/*
+ * A new copy of an EEFULL block the stock's way (D130, amended 2026-12-18; eefull_write.h): only
+ * 5436's sub-range is allowed. Planned and written with the data region held (EEFULL shares its
+ * read-while-write partition), then read back: the block must hold the new bytes with the rest as
+ * it was, and the old copy be obsolete. The HAL's window refuses any byte outside the two.
+ */
+int l1hw_cal_eefull_write(uint32_t id, uint32_t offset, const uint8_t *data, uint32_t len) {
+	const struct fw89_board_region *r = region("EEFULL");
+	uint8_t want[EEFULL_INLINE_MAX], got[EEFULL_INLINE_MAX], v0 = 0, v1 = 0;
+	uint32_t n0 = 0, n1 = 0;
+
+	if (id != 5436u || offset != 0x12u || len != 2)
+		return -EINVAL;
+	if (!r)
+		return -ENOENT;
+	const uint8_t *base = (const uint8_t *)(uintptr_t)r->start;
+	uint32_t start = r->start;
+	int err = flashmap_eeprom_hold(true);
+	if (err)
+		return ee_errno(err);
+	int ret = eefull_read(base, r->size, id, want, sizeof(want), &n0, &v0);
+	if (ret == 0)
+		ret = eefull_plan(base, r->size, id, offset, data, len, &g_plan);
+	if (ret == 0) {
+		memcpy(want + offset, data, len);
+		err = flashmap_eeprom_open(start + g_plan.data, g_plan.entry + EEFULL_SEG - g_plan.data,
+		        start + g_plan.old_entry);
+		if (!err) {
+			struct eefull_ops ops = {ee_word, ee_program, &start};
+			err = eefull_apply(&g_plan, &ops);
+			int cerr = flashmap_eeprom_close();
+			if (!err)
+				err = cerr;
+		}
+		ret = err ? ee_errno(err) : 0;
+		if (!ret && (eefull_read(base, r->size, id, got, sizeof(got), &n1, &v1) || n1 != n0 ||
+		                    v1 != v0 || memcmp(got, want, n0) ||
+		                    (base[g_plan.old_entry] | base[g_plan.old_entry + 1] << 8) !=
+		                            EEFULL_STATE_OBSOLETE))
+			ret = -EIO;
+	} else if (ret == 1) {
+		ret = 0;
+	}
+	flashmap_eeprom_hold(false);
+	return ret;
 }
 
 /* ---- Board ---- */

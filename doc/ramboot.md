@@ -190,7 +190,7 @@ through boot.sh; `--card PATCHED` does the good and zeroed cases from the card.
 | Audio script, MIDI bank, NTC table, SRT tones | the image's own copies | the same: bundled into the payload at build time from `FW89_FULLFLASH_<B>` and checked against the accepted hashes (`tools/embedded_audio.py`, D124); the phone's firmware is never searched or read for them, so a patched or unlisted firmware version plays and charges like the base's. Until 2026-12-18 the RAM boot searched the stock firmware for them, with the base's script in a payload placeholder as the fallback (D85) |
 | Memory card | read/write | read/write, the same (D38 amended 2026-12-10; read-only before) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
-| Radio (GSM) | layer 1 and the Osmocom stack, receive and transmit | **on, receive only** (D38 amended 2026-12-10): the stack finds the network, reads its system information and the SIM, and camps without registering; nothing is transmitted (no RACH, no channel, no location update, no GPRS), the SIM is read-only, and calls are refused. `fw89 radio off` stops layer 1 ("SIM and radio", below) |
+| Radio (GSM) | layer 1 and the Osmocom stack, receive and transmit | **on, transmitting** (D38 amended 2026-12-18): as in a flash image, the stack registers, takes calls and SMS and attaches GPRS, unless the owner set transmitting off or the start refused it (no IMEI, no transmit calibration): then it camps without registering. `fw89 radio off` stops layer 1 ("SIM and radio", below) |
 | SIM | read and written by the stack | **read-only**: only commands that read reach the card |
 | Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), volume level 10 of 20 (owner, 2026-12-13) |
 | `fw89 rww` | yes | no (it proves that code in flash runs while a partition is busy; a RAM boot's code is in SDRAM) |
@@ -746,7 +746,7 @@ The EL71's battery is hard to take out, so every payload can end on its own:
 | Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima. On the S75 the backlight stays off (below) |
 | Camera flash LED and slider LED (EL71) | their switches are SGOLD2 pins (GPIO 63, 112, 17), put in the stock's rest state, output low, by `hal_light_init()` before the boost can start; the gates have 100K pull-downs too; the emulator test checks the three pins are at rest before LIGHT_CONTROL first enables the boost ([hw/board-el71.md](hw/board-el71.md) facts 63, 64) |
 | Camera flash LED (S75) | its supply is the backlight's boost and its enable the W2182's GPIO3: the boost may start only after GPIO3 was read back as an output driven low (`hal_w2182_hold_flash_off()`, D46), in `hal_light_display()` and in the allow-list; otherwise the W2182 is powered down. The emulator test follows the W2182 bus in the MMICIF trace and fails any LIGHT_CONTROL boost write without that read-back (and, with no W2182 in the emulator, any boost write at all), and checks that MM_EN ends low |
-| SIM and radio | **receive only** (below): nothing is transmitted and the SIM isn't written, so neither the network nor the SIM learns of the session |
+| SIM and radio | **transmitting** as in a flash image (below), unless set off: the network and the SIM learn of the session as they would of the stock's |
 | GPIOs, DSP, display, SDRAM | volatile, reset with the battery |
 | Serial-switch enable (SERIAL_EN) | never driven by FW89, so the console stays as the boot ROM left it |
 | A hang | the PMIC watchdog switches the phone off as it would on stock (the bare payload ends this way on purpose after 20 heartbeats); take the battery out if it doesn't |
@@ -756,25 +756,21 @@ The EL71's battery is hard to take out, so every payload can end on its own:
 The owner asked for GSM on in the RAM-boot images (D38, amended 2026-12-10), so layer 1 and the
 Osmocom stack start as in a flash image, with the radio's rails at the stock's values (RF_VOLTAGE
 0x12, RF_ENABLE 0x01, RF_VOLTAGE 0x1A, RF_ENABLE 0x03, the same four on all three phones,
-[hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF). **Receive only** by default: the transmit
-power follows the network's level with the phone's own calibration the stock's way since G6
-([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–38), but transmitting stays the
-owner's switch (D38), so a RAM-boot image without it never
-transmits (`GSM_L1_RECEIVE_ONLY` with `SIEGSM_RECEIVE_ONLY`, `third_party/siegsm/include/siegsm/gsm_l1.h`):
+[hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF). **Transmitting** by default, as in a
+flash image (D38 amended 2026-12-18, the owner: "default to TX on"): the transmit power follows
+the network's level with the phone's own calibration the stock's way
+([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–38). The start still refuses it
+without the phone's own IMEI or without its transmit calibration (`telephony: transmit refused
+(...)`), and the owner's switch, Developer → GSM transmit or `fw89 radio tx off`, turns it off
+from the next start. A session that doesn't transmit is configured without location updating
+and without a PDP context: it finds the cell, reads its system information and the SIM, and
+camps in limited service (`telephony: unregistered <network> signal <0-4>`); a call is refused
+at once (-ENETUNREACH, the dialler's toast).
 
-- **Layer 1** refuses RACH, dedicated channel, uplink data and packet channel requests with
-  -EPERM, and its scheduler programs no transmit window (two layers, each enough alone). The
-  console says `telephony: l1 receive only: request <n> refused` once per kind (4 is the RACH:
-  the GPRS attach asks for one as soon as the SIM is read).
-- **The stack** is configured without location updating and without a PDP context: it finds the
-  cell, reads its system information and the SIM, and camps in limited service. The status is
-  `telephony: unregistered <network> signal <0-4>`; it never says `registered`. A call is refused
-  at once (-ENETUNREACH, the dialler's toast), emergency calls included.
-- **The SIM** is read-only: layer 1 sends the card only SELECT, STATUS, READ BINARY, READ RECORD,
-  SEEK, GET RESPONSE and VERIFY CHV; any other command (an update of the location or the
-  forbidden networks, a PIN change) is answered 98 04 without reaching it and logged once,
-  `sim: refused INS 0x<ins> (read-only, receive only)`. A PIN asked by the card is entered in the
-  UI as on the stock; a wrong PIN costs a try there as it does on the stock.
+Until 2026-12-18 RAM-boot images were built with `SIEGSM_RECEIVE_ONLY`: layer 1 refused RACH,
+dedicated channel and uplink data requests and sent the SIM only the commands that read. The
+switch is still in siegsm (`GSM_L1_RECEIVE_ONLY`, `third_party/siegsm/include/siegsm/gsm_l1.h`);
+no FW89 image sets it.
 
 **`fw89 radio off|on`** (the debug console, flash and RAM-boot images) stops layer 1 under the running stack (the
 TPU and the DSP's GSM work stop: nothing is received or sent, the rails stay at the stock's

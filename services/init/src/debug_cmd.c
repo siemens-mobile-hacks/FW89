@@ -489,14 +489,22 @@ static int radio_cmd(int argc, char *argv[]) {
 
 /* telephony report [SECONDS|off]: services/telephony's report now ("telephony: heap ..." to
    "telephony: l1ctl ..."), or every SECONDS from now on, or no more:
-   "telephony: report every <seconds> <0|-errno>", "telephony: report off <0|-errno>". */
+   "telephony: report every <seconds> <0|-errno>", "telephony: report off <0|-errno>".
+   telephony subrange up|down (E71): the Bright's sub-range one step, as the camp's watch moves
+   it (saved into EEFULL 5436, the next radio start takes it): "telephony: subrange <0|-errno>". */
 static int telephony_cmd(int argc, char *argv[]) {
 	char *end = NULL;
 	unsigned long s = 0;
 	int ret;
 
+	if (argc == 3 && strcmp(argv[1], "subrange") == 0 &&
+	        (strcmp(argv[2], "up") == 0 || strcmp(argv[2], "down") == 0)) {
+		ret = telephony_subrange_step(strcmp(argv[2], "up") == 0 ? 1 : -1);
+		printf("telephony: subrange %d\n", ret);
+		return ret;
+	}
 	if (argc < 2 || argc > 3 || strcmp(argv[1], "report") != 0) {
-		printf("telephony: usage telephony report [SECONDS|off]\n");
+		printf("telephony: usage telephony report [SECONDS|off] | telephony subrange up|down\n");
 		return -1;
 	}
 	if (argc == 2) {

@@ -20,7 +20,7 @@ void telephony_radio_timing(void);
 /*
  * fw89 radio tx on|off (the debug console, the owner's switch; decisions D38, proposal of
  * 2026-12-11): the setting "transmit" of the namespace "telephony", read at the next start.
- * RAM-boot images receive only unless it is on; flash images transmit unless it is off. On is
+ * Every image transmits unless it is off (the owner, 2026-12-18; D38 amended). On is
  * kept only when the phone's transmit calibration passes its check and its own IMEI was read,
  * else -EPERM and nothing changes. Transmitting starts only after a new start.
  */
@@ -63,6 +63,10 @@ void telephony_report(void);
 /* fw89 telephony report SECONDS|off: the same report every SECONDS, or (0) none. 0, or -ENOTCONN
  * when the service's stack never started. */
 int telephony_report_every(unsigned seconds);
+/* fw89 telephony subrange up|down (E71): moves the Bright 6PLA's sub-range one step as the camp's
+ * watch does, saved into EEFULL 5436 and taken at the next radio start (D130, amended
+ * 2026-12-18). 0, -ERANGE at the range's end, -ENODEV without the sub-range. */
+int telephony_subrange_step(int dir);
 /* fw89 sim atr: the SIM started now unless it is up (platform/sim's three attempts); a card that
  * answers is handed to the stack if it has none. 0 or the start's negative errno. The telephony
  * service also does this by itself every 60 s while the stack has no card. */

@@ -136,7 +136,7 @@ if [[ " $* " == *" test/hal/suites/w2182_panel.c "* ]]; then
 fi
 # The NOR driver is left out of RAM-boot payloads: they contain no flash write or erase code.
 if [ $ram = 1 ]; then
-	cflags+=(-DFW89_RAMBOOT=1 -DSIEGSM_RECEIVE_ONLY=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")
+	cflags+=(-DFW89_RAMBOOT=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")
 	hal_src+=(hal/src/pmic/pmic_allow.c hal/src/boot/imgcheck.c
 		hal/src/boot/imgcheck_core.c)
 elif [ "$board" != 132x176-bare ]; then

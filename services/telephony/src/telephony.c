@@ -23,6 +23,7 @@
  *   telephony: start <app> <0|-errno>
  *   telephony: the app exited <status>
  *   telephony: wrote /data/fw89var/telephony/<app>.cfg
+ *   telephony: imei <digits> (eeprom <76|5009>)   (the OTP gave none, the EEPROM did)
  *   telephony: imei unknown (<why>), using the test IMEI 358900000000890
  *   telephony: imei of <path> <updated|not updated> <0|-errno>   (a config with the test IMEI)
  *   telephony: transmit <on|off> | transmit refused (<why>, block <id>, <-errno>)   (at start)
@@ -105,17 +106,18 @@ static const char *config_path = CONFIG;
 /* The Osmocom app's configuration (its vty_interface.c has every command): the SIM through
  * layer 1 (the emulator's virtual card, or the phone's own), any network, every band but GSM 850
  * (the app's defaults, common/support.c), and a location update wherever a cell lets it. The
- * IMEI is the phone's own, from its flash's OTP (platform/imei.h, doc/hw/imei.md), or the test
- * one when that is unknown. "no location-updating" keeps the stack to receiving: the line follows
- * whether this session may transmit (transmit_decide()) at every start.
+ * IMEI is the phone's own, from its flash's OTP or else the EEPROM (platform/imei.h,
+ * doc/hw/imei.md), or the test one when that is unknown. "no location-updating" keeps the stack
+ * to receiving: the line follows whether this session may transmit (transmit_decide()) at every
+ * start.
  *
  * The GPRS side: a PDP context for the internet APN on the stack's TUN device, attached once the
  * SIM is read.
  *
- * Layer 1 receives only in RAM-boot images (GSM_L1_RECEIVE_ONLY) unless the owner allowed
- * transmitting (telephony_transmit_user()): no location update and no PDP context, so the stack
- * finds the cell, reads its system information and the SIM, and asks for no channel. With
- * transmitting allowed there it registers, takes calls and SMS; still no PDP context. */
+ * Every image may transmit unless the owner set it off (telephony_transmit_user(), D38 as
+ * amended 2026-12-18) or the start refused it (no IMEI, no transmit calibration). Without it
+ * the location-updating line keeps the stack to receiving: it finds the cell, reads its system
+ * information and the SIM, and asks for no channel. */
 static const char DEFAULT_CONFIG[] =
 	"ms 1\n"
 	" mncc-handler internal\n"
@@ -126,19 +128,20 @@ static const char DEFAULT_CONFIG[] =
 	" %slocation-updating\n"
 	" support\n"
 	"  no gsm-850\n"
-#if !GSM_L1_RECEIVE_ONLY
 	" apn internet\n"
 	"  tun-device fw89tun0\n"
 	"  type-support v4\n"
 	"  no shutdown\n"
-#endif
 	" no shutdown\n";
 
 /* The phone's IMEI, or the test one (logged) when the boot could not read it. */
 static const char *config_imei(void) {
 	static char imei[PLATFORM_IMEI_DIGITS + 1];
-	enum platform_imei_status st = platform_imei(imei);
+	enum platform_imei_source from;
+	enum platform_imei_status st = platform_imei_from(imei, &from);
 
+	if (st == PLATFORM_IMEI_OK && from != PLATFORM_IMEI_FROM_OTP)
+		printf("telephony: imei %s (%s)\n", imei, platform_imei_source_name(from));
 	if (st != PLATFORM_IMEI_OK) {
 		printf("telephony: imei unknown (%s), using the test IMEI " PLATFORM_IMEI_FALLBACK "\n",
 		       platform_imei_why(st));
@@ -361,6 +364,10 @@ void telephony_report(void) {
 	pthread_mutex_unlock(&report_lock);
 }
 
+int telephony_subrange_step(int dir) {
+	return gsm_l1_subrange_step(dir);
+}
+
 int telephony_report_every(unsigned seconds) {
 	int ret = 0;
 
@@ -460,7 +467,7 @@ enum { KEY_RADIO = 1, KEY_TRANSMIT };
 
 static const struct settings_key keys[] = {
 	SETTINGS_KEY_BOOL(KEY_RADIO, "radio", true),
-	SETTINGS_KEY_BOOL(KEY_TRANSMIT, "transmit", !GSM_L1_RECEIVE_ONLY),
+	SETTINGS_KEY_BOOL(KEY_TRANSMIT, "transmit", true),
 };
 
 static const struct settings_ns telephony_ns = {
@@ -528,13 +535,13 @@ static const char *transmit_refusal(unsigned int *block, int *err,
 
 static bool transmit_setting(void) {
 	pthread_mutex_lock(&set_lock);
-	bool want = settings(false) ? settings_get_bool(set, KEY_TRANSMIT) : !GSM_L1_RECEIVE_ONLY;
+	bool want = settings(false) ? settings_get_bool(set, KEY_TRANSMIT) : true;
 	pthread_mutex_unlock(&set_lock);
 	return want;
 }
 
-/* At the start: the owner's setting (flash images on unless set off, RAM boot off unless set
- * on), then the checks. One line either way, the console's record of what this session may do. */
+/* At the start: the owner's setting (on unless set off, every image), then the checks. One line
+ * either way, the console's record of what this session may do. */
 static void transmit_decide(void) {
 	bool want = transmit_setting();
 	unsigned int block;

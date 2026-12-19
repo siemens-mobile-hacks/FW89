@@ -12,6 +12,13 @@ single 64 MiB ST die (0020:8819) and BC85 version 0300. No additional NOR
 variants have been confirmed. E71 v45 has BC85 at file offset 0xC70 and
 the version followed by LS at 0x1200.
 
+FW89 takes either 64 MiB die on CS0 for the E71's and EL71's image: the ST
+0020:8819 and the Intel 0089:887E the owner's EL71 carries
+(`hal/src/board/board_match.c`), which the stock's flash driver treats with
+one descriptor (chip type 0x0E, [imei.md](imei.md) fact 6). The kit's
+`e71.sh` accepts both too. The E71 is flashed, never RAM booted (the owner,
+2026-12-18).
+
 The [EL71 flash map](../architecture.md#el71-flash-map) also applies to
 E71 v45. Checking the volume labels 32 bytes before the end of each 256 KiB
 block in the clean image gives the following runs. Offsets are relative

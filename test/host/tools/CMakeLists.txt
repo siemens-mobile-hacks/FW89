@@ -6,7 +6,7 @@ foreach(test test_screen test_audio test_audio_scripts test_video_audio test_pla
 		test_emu_variants test_stock_light test_stock_poweroff test_stock_bootsvc test_stock_volumes
 		test_stock_card test_stock_keypad test_stock_battery test_stock_charging test_stock_display
 		test_hardware_kit test_incremental test_sgold_mmc_trace test_elfload test_appstore
-		test_apps_image test_worktree_prune)
+		test_apps_image test_worktree_prune test_imei_cipher)
 	add_test(NAME tools.${test}
 		COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}
 		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

@@ -1226,7 +1226,11 @@ void fw89_device_info(struct fw89_device *out) {
 	        ui_test.build_fixed ? "0000000" : FW89_BUILD_COMMIT);
 	snprintf(out->built, sizeof(out->built), "%s",
 	        ui_test.build_fixed ? "2026-12-06" : FW89_BUILD_DATE);
-	(void)platform_imei(out->imei);
+	enum platform_imei_source from;
+	if (platform_imei_from(out->imei, &from) == PLATFORM_IMEI_OK)
+		snprintf(out->imei_from, sizeof(out->imei_from), "%s", platform_imei_source_name(from));
+	else
+		out->imei_from[0] = '\0';
 }
 
 /* fw89 sys [reset]: every phone setting as fw89_sys_get gives it ("-" for none), or the reset. */

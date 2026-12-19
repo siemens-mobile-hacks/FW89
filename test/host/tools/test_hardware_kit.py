@@ -83,7 +83,7 @@ class HardwareKit(unittest.TestCase):
         self.plan()
         self.assertEqual(self.debug_flash, {'sgold2-240x320': True, 'sgold2-132x176': True,
                                             'sgold-132x176': False})
-        self.assertEqual(len(self.commands), 11)  # two shared builds, five RAM, four emulator
+        self.assertEqual(len(self.commands), 10)  # two shared builds, four RAM (no E71), four emulator
         self.assertIn(['build', '--board', 'sgold-132x176', '--ram'], self.commands)
         self.assertFalse(any(p.startswith('sdcard/') for p in self.files))
 

@@ -202,7 +202,7 @@ if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_DEC_LIBRARY ON)
 endif()
 if(FW89_RAMBOOT)
-	add_compile_definitions(FW89_RAMBOOT=1 SIEGSM_RECEIVE_ONLY=1)
+	add_compile_definitions(FW89_RAMBOOT=1)
 	if(FW89_SGOLD_FULL)
 		# The 8 MiB S66 shares the in-RAM image with the Java heap and native reserve.
 		set(FW89_DEC_VORBIS OFF)

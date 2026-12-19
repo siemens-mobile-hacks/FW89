@@ -27,6 +27,25 @@ static unsigned nlocks;
 static struct hal_cfi_chip chips[2];
 static unsigned nchips;
 
+/* hal_cfi_eeprom_window()'s ranges, as hal/src/cfi/cfi.c keeps them. */
+static struct {
+	uint32_t start, size;
+} eeprom[HAL_CFI_EEPROM_RANGES];
+
+void hal_cfi_eeprom_window(unsigned i, uint32_t start, uint32_t size) {
+	if (i < HAL_CFI_EEPROM_RANGES) {
+		eeprom[i].start = start;
+		eeprom[i].size = size;
+	}
+}
+
+static bool eeprom_in_block(uint32_t start, uint32_t size) {
+	for (unsigned i = 0; i < HAL_CFI_EEPROM_RANGES; i++)
+		if (eeprom[i].size && eeprom[i].start >= start && eeprom[i].start - start < size)
+			return true;
+	return false;
+}
+
 /* Read-while-write partitions of the chip being added (nor-flash.md, Summary); 0: none. */
 static uint32_t next_part_size;
 unsigned fake_cs0_parts = 1;
@@ -120,6 +139,8 @@ int hal_cfi_unlock(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(start, size) && !eeprom_in_block(start, size))
+		return HAL_CFI_ERR_REFUSED;
 	if (!unlocked(start) && nlocks < BLOCKS_MAX)
 		lock_addr[nlocks++] = start;
 	fake_unlocked_now = nlocks;
@@ -130,6 +151,8 @@ int hal_cfi_lock(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(start, size) && !eeprom_in_block(start, size))
+		return HAL_CFI_ERR_REFUSED;
 	for (unsigned i = 0; i < nlocks; i++) {
 		if (lock_addr[i] == start) {
 			lock_addr[i] = lock_addr[--nlocks];
@@ -141,6 +164,10 @@ int hal_cfi_lock(const struct hal_cfi_chip *chip, uint32_t addr) {
 }
 
 bool hal_cfi_writable(uint32_t addr, uint32_t len) {
+	for (unsigned i = 0; i < HAL_CFI_EEPROM_RANGES; i++)
+		if (eeprom[i].size && addr >= eeprom[i].start && len <= eeprom[i].size &&
+		        addr - eeprom[i].start <= eeprom[i].size - len)
+			return true;
 	return addr >= fw89_board()->data_start && len <= fw89_board()->data_size &&
 	       addr - fw89_board()->data_start <= fw89_board()->data_size - len;
 }
@@ -173,10 +200,17 @@ int hal_cfi_program(const struct hal_cfi_chip *chip, uint32_t addr, const void *
 	return memcmp(at(addr), src, len) ? HAL_CFI_ERR_VERIFY : 0;
 }
 
+int hal_cfi_program_word(const struct hal_cfi_chip *chip, uint32_t addr, uint16_t value) {
+	uint8_t b[2] = {(uint8_t)value, (uint8_t)(value >> 8)};
+	return hal_cfi_program(chip, addr, b, 2);
+}
+
 int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 	if (hal_cfi_block(chip, addr, &start, &size) || start != addr)
 		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(start, size))
+		return HAL_CFI_ERR_REFUSED;
 	if (!unlocked(start))
 		return HAL_CFI_ERR_LOCKED;
 	memset(at(addr), 0xFF, size);
