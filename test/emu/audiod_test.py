@@ -7,7 +7,8 @@ loaded into /data (tools/fw89.py flash --data-dir), played with `fw89 audio` and
 The reference is test/host's audiod_render: the same player, decoders, resampler and EQ on the
 host. Captures and references are compared after alignment (tools/emu/audio.py).
 
-EL71, one instance:
+EL71, one instance without the emulator's cell (--gsm off: a packet channel would move MP3 and AAC
+off direct output with a gap, D108):
   - headset: a stereo headset is plugged in at run time; audiod must move to it. Its stock graph
     at 32 kHz stereo is flat (doc/hw/dsp-audio-el71.md fact 48), so the pipeline checks run there;
   - pipeline: one fixture per format (WAV, MP3, AAC, Vorbis, FLAC, AMR-NB, AMR-WB) at 8, 16 or
@@ -248,9 +249,9 @@ class Phone:
         return emu('key', self.name, f'{self.keys[role]}:120')
 
 
-def start(name, board, flash):
+def start(name, board, flash, gsm=True):
     run(EMU + ['start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial',
-               '--wav'])
+               '--wav', *([] if gsm else ['--gsm', 'off'])])
     if not emu('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
         return False
     return 'fw89_main: audiod 0' in (ROOT / 'build/run' / name / 'serial.log').read_text(
@@ -331,7 +332,9 @@ def el71_main(a, flash, ref_dir, fx, failures):
     ph = Phone(name, 'el71')
     marks = {}
     try:
-        if not start(name, 'el71', flash):
+        # No cell: a packet channel moves direct output to the ARM path with a gap (D108), which
+        # breaks the alignment of the track it lands in; the underruns run keeps the cell.
+        if not start(name, 'el71', flash, gsm=False):
             failures.append('main: no "fw89_main: audiod 0" at boot')
             return
         # Headset: audiod polls the accessory lines and moves to the headset.

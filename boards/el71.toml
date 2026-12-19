@@ -166,13 +166,12 @@ left = "NAV_LEFT"
 right = "NAV_RIGHT"
 end = "END_CALL"
 send = "SEND"
-# The bsp's names for three keys don't match their labels (doc/hw/keypad.md facts 17-19):
-# its MUSIC is the DIRECT LINE key [1,6] (stock code 0x11, the S75's OPERATOR/BROWSER key), its
-# PLAY_PAUSE the key labelled MUSIC [2,6], its PTT the side key with the S75's play/pause code.
-# Roles follow the stock codes, so both phones use the same key for each (D20).
-app_switcher = "MUSIC"
-music = "PLAY_PAUSE"
-play_pause = "PTT"
+# Roles follow the stock codes, so both phones use the same key for each (D20; doc/hw/keypad.md
+# facts 17-19): the DIRECT LINE key [1,6] (the bsp's BROWSER, stock code 0x11, the S75's
+# OPERATOR/BROWSER key), MUSIC [2,6], and the side key [2,10] with the S75's play/pause code.
+app_switcher = "BROWSER"
+music = "MUSIC"
+play_pause = "PLAY_PAUSE"
 volume_up = "VOLUME_UP"
 volume_down = "VOLUME_DOWN"
 camera = "CAMERA"

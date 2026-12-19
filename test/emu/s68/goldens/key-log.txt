@@ -15,10 +15,6 @@ key-log: * press SOFT_RIGHT soft_right
 key-log: * release SOFT_RIGHT soft_right
 key-log: * press SEND send
 key-log: * release SEND send
-key-log: * press MUSIC -
-key-log: * release MUSIC -
-key-log: * press PLAY_PAUSE -
-key-log: * release PLAY_PAUSE -
 key-log: * press PTT play_pause
 key-log: * release PTT play_pause
 key-log: * press CAMERA app_switcher

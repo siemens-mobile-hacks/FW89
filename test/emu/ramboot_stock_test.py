@@ -60,8 +60,8 @@ CUT = ('/cut.bin', 2000000, 6)
 CUT_AFTER_S = 0.3  # after the echo: the emulated flash takes the 2 MB in about 1.5 s
 AFTER = ('/after.bin', 4000, 7)
 FULL_DIR = '/data/fw89-stock-full'
-# Seconds for filling /data; main() raises it for the emulator's AMD part, which takes the
-# datasheet's program and erase times (ramboot_test.FILL_TIMEOUT).
+# Seconds of phone time for filling /data; main() raises it for the emulator's AMD part, which
+# takes the datasheet's program and erase times (ramboot_test.FILL_TIMEOUT).
 FILL_TIMEOUT = 600
 
 
@@ -182,7 +182,8 @@ def phase_write(a, name, payload, failures):
         fs(name, f'rm {d}{GONE[0]}', failures)
         before = rt.df_data(name, serial, failures)
         mark = len(serial.read_text(errors='replace'))
-        fs(name, f'fill {FULL_DIR} 400 65536', failures, timeout=FILL_TIMEOUT)
+        rt.expect_phone(name, serial, f'fw89 fs fill {FULL_DIR} 400 65536',
+                        r'fs: (fill [^\r\n]*|FAIL[^\r\n]*)\r?\n', failures, FILL_TIMEOUT)
         err = last(serial, r'fs: FAIL fill (-?\d+)', mark)
         print(f'full: /data refused with errno {err}', flush=True)
         if err is None or abs(int(err)) != 28:
@@ -190,8 +191,8 @@ def phase_write(a, name, payload, failures):
         fs(name, f'rm {FULL_DIR}', failures)
         after = rt.df_data(name, serial, failures)
         print(f'full: used {before and before[0]} -> {after and after[0]} once removed', flush=True)
-        if before and after and before[0] != after[0]:
-            failures.append(f'full: {after[0] - before[0]} KiB stay used after the files were removed')
+        if rt.stray(before, after):
+            failures.append(f'full: {rt.stray(before, after)} KiB stay used after the files were removed')
         mark = len(serial.read_text(errors='replace'))
         rt.emu_ok('serial', name, '--send', f'fw89 fs write {d}{CUT[0]} {CUT[1]} {CUT[2]}\\r',
                   '--expect', re.escape(CUT[0]), '--timeout', 10)

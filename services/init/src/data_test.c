@@ -22,6 +22,9 @@
  *   fw89 rww SECONDS HOLD_US       the read-while-write proof (not in RAM-boot images: their
  *                                  /data is in RAM and they have no flash writer)
  *
+ * The fs commands run at FS_PRIORITY, the background writers' level (D127); "fw89 fs -p PRIO ..."
+ * runs one at PRIO (test/emu/disk_fill_test.py fills /data at the UI's 100).
+ *
  * Serial lines, one per result, all starting "fs: " or "rww: ":
  *   fs: write PATH SIZE ok | fs: check PATH ok | bad | missing
  *   fs: fill N ok bytes <total> | fs: rm PATH ok | fs: touch PATH ok | fs: mv FROM ok
@@ -50,6 +53,8 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -423,7 +428,7 @@ static const char *rest_path(int argc, char *argv[], int from, char *buf, size_t
 	return buf;
 }
 
-int fs_cmd(int argc, char *argv[]) {
+static int fs_run(int argc, char *argv[]) {
 	char joined[320];
 	if (argc >= 5 && !strcmp(argv[1], "write")) {
 		size_t size = strtoul(argv[3], NULL, 0);
@@ -504,6 +509,27 @@ int fs_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	return 0;
+}
+
+/* The Files app's jobs and D111's installs (D127): below the UI and powerd. */
+#define FS_PRIORITY 80
+
+int fs_cmd(int argc, char *argv[]) {
+	struct sched_param caller, run = {.sched_priority = FS_PRIORITY};
+	int policy;
+
+	if (argc >= 4 && !strcmp(argv[1], "-p")) {
+		run.sched_priority = (int)strtol(argv[2], NULL, 0);
+		argv[2] = argv[0];
+		argv += 2;
+		argc -= 2;
+	}
+	int got = pthread_getschedparam(pthread_self(), &policy, &caller);
+	int set = got == 0 ? pthread_setschedparam(pthread_self(), policy, &run) : got;
+	int ret = fs_run(argc, argv);
+	if (set == 0)
+		pthread_setschedparam(pthread_self(), policy, &caller);
+	return ret;
 }
 
 #ifndef FW89_RAMBOOT

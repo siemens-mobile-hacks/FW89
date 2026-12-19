@@ -4399,3 +4399,48 @@ automatically"; nothing about it changes.
   (golden `cut-format-done`), and after a reset /cache mounted formatted with no question. FW89's
   own /data with its format cut was checked the same way on the EL71 (asked at boot, Format, 28
   records after a reset).
+
+## D127. powerd above every thread but the watchdog's; its file writes in a thread at 80
+
+*Owner, 2026-12-18, approved as a task item ("give powerd a higher priority than every other FW89
+thread, so no busy thread can starve its watchdog heartbeat"). Branch fw89-main-failures. D126 is
+the gauge branch's.* Amends D34's watchdog policy (its clients and their priorities).
+
+**Why:** every FW89 thread runs under SCHED_FIFO without time slices (`CONFIG_RR_INTERVAL=0`), and
+powerd shared the UI's and the console's priority, 100. A thread at 100 that keeps the CPU held
+powerd off until its 10 s heartbeat ran out and the watchdog switched the phone off: filling /data
+runs sieffs's free-space search for 10.4 s on the EL71 and 10.2 s on the S75 without a wait
+(measured on main), which is why ramboot-stock failed on the S75 and S68.
+
+**Decision:**
+- powerd's threads (`powerd`, and `battery`, its charging sampler; the S65/S66's monitor and
+  sampler alike) run at **215**: above every FW89 thread but the watchdog's (220, which only checks
+  heartbeats and must stay on top), and above the pager (210), input and the charger (200), audiod
+  (150–180), the telephony stack and layer 1 (120) and everything at 100 or below. The start-up
+  threads at 240 and 241 (board init, the display's start) end before powerd starts.
+- At that priority powerd does no long work. Its loop's work is short: ADC readings, PMIC and
+  backlight writes, bus messages. Its file I/O moves to **`powerd-io` at 80**, the level of the
+  background writers (the Files app's jobs, D111's installs): the charging log's lines (queued, 16
+  deep; a full queue drops lines and the next line says how many) and the settings' saves. The
+  three power settings live in memory, read once at start; a change holds at once and its save
+  follows. powerd no longer waits on the file system, which another thread may hold for seconds.
+- The switch-off and the restart wait up to 2 s for `powerd-io`, then write the system log and
+  sync at powerd's priority: the phone is going off, and nothing should hold up the sync.
+- `fw89 wdt` lists each watchdog client's longest gap between heartbeats (`fw89 wdt reset`
+  clears them), so tests bound powerd's gaps, not only its 10 s timeout.
+- The console's `fw89 fs` commands run at **80**, the background writers' level, so a fill never
+  holds off the UI (100, same priority, no time slices: the S68's RAM-boot fills cost the UI its
+  20 s heartbeat). `fw89 fs -p PRIO ...` runs one at another priority: disk-fill fills /data at the
+  UI's 100 on purpose, to hold powerd's heartbeat to a busy thread at that level.
+
+**Left as it is:** NuttX here has no priority inheritance (`CONFIG_PRIORITY_INHERITANCE` off).
+powerd still takes locks that lower threads hold briefly (the bus, the PMIC's I2C, the console's
+stdout, the backlight): a thread below 100 preempted while holding one by a busy thread at 100
+could still hold powerd up. None is held across file I/O; turning inheritance on is a separate
+change.
+
+**Tests:** `test/emu/disk_fill_test.py` (emu_test disk-fill): on the EL71, the debug image on the
+phone's stock FFS, `fw89 fs -p 100 fill` until /data refuses a file, then a file larger than /data,
+with powerd's longest gap under 2.5 s; on the S66, an OBEX push larger than /data into obexd (100),
+then a key still answers. Both fail on any `wdt:` missed, late or lapsed line. ramboot-stock passes
+on the EL71, S75 and S68.

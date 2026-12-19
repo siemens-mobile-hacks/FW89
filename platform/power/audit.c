@@ -61,7 +61,9 @@ static const struct {
 #ifdef FW89_GPIO_MM_EN
         PIN(MM_EN),
 #endif
+#ifdef FW89_GPIO_LIGHT_PWM3
         PIN(LIGHT_PWM3),
+#endif
         PIN(PM_CHARGE_UC),
         PIN(PM_RF2_EN),
         PIN(MMC_VCC_EN),

@@ -93,20 +93,30 @@ def merge(base, over):
 
 
 def load_board(data_dir, name):
-    """The bsp board NAME with its extends chain resolved, later files overriding earlier ones.
-    Returns (merged table, list of the files read, base first)."""
+    """The bsp board NAME with its extends chain resolved, later files overriding earlier ones;
+    each file's [board] mixins come after its base and before the file itself. Returns (merged
+    table, list of the files read, base first)."""
     path = Path(data_dir) / 'board' / f'{name}.toml'
     if not re.fullmatch(r'[a-z0-9-]+', name) or not path.is_file():
         raise BoardError(f'no bsp board "{name}" ({path})')
     chain = []
-    while True:
-        if len(chain) > MAX_EXTENDS:
-            raise BoardError(f'{chain[0]}: too many nested extends')
+    for depth in range(MAX_EXTENDS + 2):
+        if depth > MAX_EXTENDS:
+            raise BoardError(f'{chain[-1][0]}: too many nested extends')
         config = parse_toml(path)
-        chain.insert(0, (path, config))
+        mixins = []
+        for mixin in config.get('board', {}).get('mixins', []):
+            mixin_path = path.resolve().parent / mixin
+            mixin_config = parse_toml(mixin_path)
+            if 'board' in mixin_config:
+                raise BoardError(f'{path}: mixin {mixin} must not have a [board] table')
+            mixins.append((mixin_path, mixin_config))
+        chain[:0] = mixins + [(path, config)]
         extends = config.get('board', {}).get('extends')
         if extends is None:
             break
+        if not isinstance(extends, str):
+            raise BoardError(f'{path}: board.extends must be a path')
         path = path.resolve().parent / extends
     merged = {}
     for _, config in chain:

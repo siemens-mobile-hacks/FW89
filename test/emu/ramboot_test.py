@@ -152,14 +152,22 @@ STOCK_MIDLET = {'s75': '/data/Games/Logic/MinesS55.jar',
                 'el71': '/data/Games/Brick Challenge/Brick Challenge.jar'}
 MIDLET_SECONDS = 8
 FULL_FILES = 400  # of 64 KiB: more than a nearly full FFS_0 holds
-# Seconds for a write that fills /data. The emulator's Intel/ST chips finish an operation at once
-# (doc/hw/nor-flash.md fact 13); its AMD part takes the datasheet's typical times (512 us a 64-byte
-# buffer, 1 s an erase, facts 27, 36), so filling a nearly full volume, which makes sieffs copy and
-# erase blocks, takes minutes there. main() raises it for an AMD device.
+VAR_DIR = '/data/fw89var'  # D113: FW89's own files, the system log among them
+# Seconds of phone time for a write that fills /data (expect_phone). The emulator's Intel/ST chips
+# finish an operation at once (doc/hw/nor-flash.md fact 13); its AMD part takes the datasheet's
+# typical times (512 us a 64-byte buffer, 1 s an erase, facts 27, 36), so filling a nearly full
+# volume, which makes sieffs copy and erase blocks, takes minutes there. main() raises it for an
+# AMD device.
 FILL_TIMEOUT = 240
-# Seconds the OBEX client waits for each reply; an AMD device's push into a full /data waits on
-# sieffs's block copies and 1 s erases.
-OBEX_REPLY = 10
+# Host seconds after which a phone-time wait gives up anyway: only a stopped instance gets there.
+HOST_CAP = 3600
+# The STM's free-running 1 MHz counter (hal/src/stm/stm.c).
+STM_TIM0 = 0xF4B00010
+# Host seconds the OBEX client waits for each reply: a stopped instance's cap, not a phone
+# requirement. A reply waits on sieffs's writes, which the emulator runs at a few percent of host
+# speed (doc/emu-gaps/2026-12-18-flash-programs-slow.md), and an AMD device's also on its block
+# copies and 1 s erases.
+OBEX_REPLY = 120
 BIG_FILE = 8000000  # bytes, at least: more than a nearly full FFS_0 holds
 PUSH_NAME = 'fw89-push.bin'
 
@@ -537,10 +545,38 @@ def boot(name, payload, speed, until, timeout, failures):
 
 
 def expect(name, cmd, pattern, failures, timeout=60):
-    if not emu_ok('serial', name, '--send', cmd + r'\r', '--expect', pattern, '--timeout',
-                  timeout):
-        failures.append(f'"{cmd}": no {pattern!r}')
+    """cmd's answer within timeout seconds of the phone's time (expect_phone)."""
+    return expect_phone(name, ROOT / 'build/run' / name / 'serial.log', cmd, pattern, failures,
+                        timeout)
+
+
+def phone_us(name):
+    """The phone's time in microseconds, its STM counter read through the monitor (no trace
+    needed), or None."""
+    r = subprocess.run(EMU + ['mon', name, f'xp /1wx {STM_TIM0:#x}'], cwd=ROOT,
+                       capture_output=True, text=True)
+    m = re.search(r':\s*0x([0-9a-f]+)', r.stdout)
+    return int(m[1], 16) if m else None
+
+
+def expect_phone(name, serial, cmd, pattern, failures, phone_s):
+    """expect() with a wait of phone_s seconds of the phone's time (doc/development.md): how fast
+    the emulator programs flash depends on the host and on the emulator
+    (doc/emu-gaps/2026-12-18-flash-programs-slow.md)."""
+    mark = len(serial.read_text(errors='replace'))
+    start = phone_us(name)
+    if start is None or not emu_ok('serial', name, '--send', cmd + r'\r'):
+        failures.append(f'"{cmd}": not sent')
         return False
+    deadline = time.monotonic() + HOST_CAP
+    while not re.search(pattern, serial.read_text(errors='replace')[mark:]):
+        now = phone_us(name)
+        spent = ((now - start) & 0xFFFFFFFF) / 1e6 if now is not None else None
+        if spent is None or spent > phone_s or time.monotonic() > deadline:
+            failures.append(f'"{cmd}": no {pattern!r} within '
+                            f'{"?" if spent is None else f"{spent:.0f}"} s of phone time')
+            return False
+        time.sleep(1)
     return True
 
 
@@ -702,13 +738,27 @@ def check_midlet(name, board, serial, failures):
 
 
 def df_data(name, serial, failures):
-    """fw89 fs df /data: (used, avail) in 1 KiB blocks, or None."""
+    """fw89 fs df /data: (used, avail) in 1 KiB blocks and the bytes under /data/fw89var, or None.
+    The system log goes on appending to /data/fw89var/logs (D113) through the run; it is flushed
+    first, so that stray() can tell its growth from what a check left."""
+    expect(name, 'fw89 logs flush', r'logs: flush -?\d+', failures)
     mark = len(serial.read_text(errors='replace'))
+    expect(name, f'fw89 fs tree {VAR_DIR}', r'fs: (tree done[^\r\n]*|FAIL[^\r\n]*)\r?\n', failures)
     if not expect(name, 'fw89 fs df /data', r'fs: (df avail \d+|FAIL[^\r\n]*)\r?\n', failures):
         return None
-    m = re.search(r'fs: df blocks \d+ used (\d+) bsize \d+\r?\nfs: df avail (\d+)',
-                  serial.read_text(errors='replace')[mark:])
-    return (int(m[1]), int(m[2])) if m else None
+    text = serial.read_text(errors='replace')[mark:]
+    m = re.search(r'fs: df blocks \d+ used (\d+) bsize \d+\r?\nfs: df avail (\d+)', text)
+    var = re.search(r'fs: tree done files \d+ bytes (\d+)', text)
+    return (int(m[1]), int(m[2]), int(var[1]) if var else 0) if m else None
+
+
+def stray(start, end):
+    """KiB of /data used between two df_data() that /data/fw89var's growth does not account for:
+    its bytes rounded up, and 1 KiB for the records of its appends."""
+    if not start or not end:
+        return 0
+    grown = max(0, end[2] - start[2])
+    return max(0, end[0] - start[0] - (-(-grown // 1024) + (1 if grown else 0)))
 
 
 def check_full(name, serial, failures):
@@ -721,8 +771,8 @@ def check_full(name, serial, failures):
     removed, /data's used space is where it was before them."""
     start = df_data(name, serial, failures)
     mark = len(serial.read_text(errors='replace'))
-    if not expect(name, f'fw89 fs fill /data/fw89-full {FULL_FILES} 65536',
-                  r'fs: (fill [^\r\n]*|FAIL fill -?\d+)\r?\n', failures, timeout=FILL_TIMEOUT):
+    if not expect_phone(name, serial, f'fw89 fs fill /data/fw89-full {FULL_FILES} 65536',
+                        r'fs: (fill [^\r\n]*|FAIL fill -?\d+)\r?\n', failures, FILL_TIMEOUT):
         return
     expect(name, 'fw89 fs tree /data/fw89-full', r'fs: (tree done[^\r\n]*|FAIL[^\r\n]*)\r?\n',
            failures)
@@ -741,8 +791,8 @@ def check_full(name, serial, failures):
         end = df_data(name, serial, failures)
         print(f'full: the files removed: used {start and start[0]} -> {end and end[0]}, avail '
               f'{start and start[1]} -> {end and end[1]}', flush=True)
-        if start and end and end[0] != start[0]:
-            failures.append(f'full: {end[0] - start[0]} KiB stay used after the files were removed')
+        if stray(start, end):
+            failures.append(f'full: {stray(start, end)} KiB stay used after the files were removed')
     # Past what /data takes, also on a volume left as the phone has it (the S68's). df is the
     # stock firmware's free space (sieffs F13), less its reserve, into which sieffs still writes:
     # about 1.2 MiB on the S75's FFS_0. So the size is also past what the files above filled.
@@ -818,8 +868,8 @@ def check_push(name, serial, size, failures):
         failures.append(f'push: {size} bytes were not refused')
     if listed:
         failures.append(f'push: /data/{PUSH_NAME} is listed after the refused push')
-    if start and end and end[0] != start[0]:
-        failures.append(f'push: the refused push left {end[0] - start[0]} KiB used')
+    if stray(start, end):
+        failures.append(f'push: the refused push left {stray(start, end)} KiB used')
 
 
 def check_big(name, serial, size, failures):
@@ -827,8 +877,8 @@ def check_big(name, serial, size, failures):
     where it was."""
     start = df_data(name, serial, failures)
     mark = len(serial.read_text(errors='replace'))
-    expect(name, f'fw89 fs write /data/fw89-big.bin {size} 9',
-           r'fs: (write [^\r\n]*|FAIL write -?\d+)\r?\n', failures, timeout=FILL_TIMEOUT)
+    expect_phone(name, serial, f'fw89 fs write /data/fw89-big.bin {size} 9',
+                 r'fs: (write [^\r\n]*|FAIL write -?\d+)\r?\n', failures, FILL_TIMEOUT)
     big = re.search(r'fs: (write [^\r\n]*|FAIL write -?\d+)', serial.read_text(errors='replace')[mark:])
     kept = df_data(name, serial, failures)
     mark = len(serial.read_text(errors='replace'))
@@ -840,8 +890,8 @@ def check_big(name, serial, size, failures):
           f'removed', flush=True)
     if big and big[1].startswith('write'):
         failures.append(f'full: /data took a {size}-byte file')
-    elif start and end and end[0] != start[0]:
-        failures.append(f'full: the refused file left {end[0] - start[0]} KiB used')
+    elif stray(start, end):
+        failures.append(f'full: the refused file left {stray(start, end)} KiB used')
 
 
 def fill_ffs(a, name):
@@ -1445,9 +1495,8 @@ def main():
     a = p.parse_args()
     a.device = a.device or f'siemens-{a.board}'
     if '+spansion' in a.device:
-        global FILL_TIMEOUT, OBEX_REPLY
+        global FILL_TIMEOUT
         FILL_TIMEOUT = 1800
-        OBEX_REPLY = 120
     a.base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not a.base:
         sys.exit(f'set FW89_FULLFLASH_{a.board.upper()} or pass --base')

@@ -52,13 +52,15 @@ class Image:
         for kind in (() if diagnostic else SHARED_KINDS):
             same(f'the {kind} region', lambda b: next((r.start, r.size) for r in b.regions
                                                       if r.kind == kind))
-        self.gpios = {}
+        # A name that is a different pin on another board (schematic net names can be) gets no
+        # FW89_GPIO_ define: shared code can't use it, the board's own tables take the pin.
+        self.gpios, split = {}, set()
         for b in boards:
             for name, pin in b.gpios.items():
                 if self.gpios.setdefault(name, pin) != pin:
-                    raise BoardError(f'image {self.name}: GPIO {name} is pin {pin} on {b.name} '
-                                     f'but {self.gpios[name]} on another board')
-        self.gpios = dict(sorted(self.gpios.items(), key=lambda kv: (kv[1], kv[0])))
+                    split.add(name)
+        self.gpios = dict(sorted(((n, pin) for n, pin in self.gpios.items() if n not in split),
+                                 key=lambda kv: (kv[1], kv[0])))
         for name, pin in self.gpios.items():
             if pin >= 32 * GPIO_WORDS:
                 raise BoardError(f'GPIO {name} is pin {pin}; the descriptor has {32 * GPIO_WORDS}')
@@ -514,13 +516,13 @@ def keypad_tables(board, p):
     return lines
 
 
-def _board_tables(board, p):
+def _board_tables(image, board, p):
     lines = keypad_tables(board, p)
     if board.slider:
-        names = [f'FW89_GPIO_{n}' if n in board.gpios else str(pin) for n, pin in board.slider]
+        names = [f'FW89_GPIO_{n}' if n in image.gpios else str(pin) for n, pin in board.slider]
         lines += [_array(f'static const uint8_t {p}_slider[]', names), '']
     if board.light['rest_low']:
-        names = [f'FW89_GPIO_{n}' if n in board.gpios else str(pin)
+        names = [f'FW89_GPIO_{n}' if n in image.gpios else str(pin)
                  for n, pin in board.light['rest_low']]
         lines += [_array(f'static const uint8_t {p}_light_rest_low[]', names), '']
     lines.append(f'static const struct fw89_board_adc {p}_adc[] = {{')
@@ -666,7 +668,7 @@ def board_c(image, root):
         '',
     ]
     for board in image.boards:
-        lines += [f'/* {board.name} */', ''] + _board_tables(board, board.name)
+        lines += [f'/* {board.name} */', ''] + _board_tables(image, board, board.name)
     lines.append('const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {')
     for board in image.boards:
         lines += _descriptor(image, board, board.name)

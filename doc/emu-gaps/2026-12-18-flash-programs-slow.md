@@ -4,7 +4,8 @@
 - Emulator: /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-2f6ddc8e/pmb887x-emu
   (build-fresh); compared with /workspace/pmb887x-emu-bt, commit b843c39334
 - Found by: the test-health pass (scripts/check.sh, emu tier: ramboot, ramboot-mmc, ramboot-stock)
-- Status: open; the cause is not established
+- Status: open; the cause is not established. FW89's tests no longer depend on it: the fills and
+  the large write wait by phone time (2026-12-18, below)
 
 ## What happens
 `test/emu/ramboot_test.py --board el71 --no-build` alone on an otherwise idle host. Up to the
@@ -43,3 +44,25 @@ can't read its bsp's list-form `extends`, so the run stops at the dial step befo
 ramboot, ramboot-mmc and ramboot-stock fail at the fill on el71, s75 and s68. Their later steps
 are not checked: ENOSPC on a full /data, the tree and rm after it, and poweroff. The firmware
 side was not changed.
+
+*2026-12-18 (fw89-main-failures):* measured without any trace, on the EL71 RAM payload
+(`fw89 fs write /data/bench.bin 4194304 3`, the phone's time read from its STM through the
+monitor): idle, the phone runs at 1.00 times host time; during the write at 0.032 (4.5 s of phone
+time in 139 s of host time). So the cost is the emulator's per flash write, not the trace. The
+comparison with pmb887x-emu-bt could not be repeated: its loader and the current one both time out
+writing the current payload (`writeMemory(): response timeout`). In the phone's own time the write
+is as fast as before (the Intel/ST parts finish an operation at once), so `ramboot_test.py` and
+`ramboot_stock_test.py` now give the fill and the large write their budget in phone time
+(`expect_phone`, the STM read through `emu.py mon`, as doc/development.md asks), with an hour of
+host time only for an instance that stops; the OBEX push's reply cap is 120 host seconds. A
+host-speed fix in the emulator would only make the runs shorter.
+
+With the fill waited for, the runs showed a firmware fault the host timeout had hidden: `fw89 fs
+fill` ran on the console thread at priority 100, powerd's, and under FIFO without time slices
+(`CONFIG_RR_INTERVAL=0`) the CPU-bound fill starved powerd until the watchdog switched the phone
+off (`wdt: powerd missed its heartbeat for 10069 ms`; s68 ramboot, s75 ramboot-mmc and
+ramboot-stock on all three; sieffs's free-space search on a nearly full volume never waits).
+The fix is D127: powerd runs above every FW89 thread but the watchdog's, and its file writes go
+to a thread at 80 (`services/powerd/src/io.c`); `test/emu/disk_fill_test.py` guards it. The
+same fill starved the UI (100 too) past its 20 s heartbeat on the S68, so the `fw89 fs` commands
+run at 80 as well.

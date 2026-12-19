@@ -181,6 +181,9 @@ emu_tests() {
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
+	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
+	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
 	# D113's amendment: with /data's layout unknown the log goes to the card; fw89 dmesg
 	emu_test logs-card 'el71 s75' '^(card|no card|FAIL|PASS)' test/emu/logs_card_test.py --no-build
 	emu_test cpu-star 'el71 s75' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
@@ -557,7 +560,7 @@ emu_prepare() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
+	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
 	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
@@ -797,30 +800,23 @@ tier_build() {
 		echo "skipped: node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
 		return "$SKIP"
 	fi
-	local status=0 board what label
+	local status=0 board what i label log
 	for board in $BOARDS; do
 		queue_images "$board" build
 	done
+	# Every image queued is judged, the SGOLD ones too (run_jobs empties the queue).
+	local -a labels=("${Q_LABEL[@]}") logs=("${Q_LOG[@]}")
 	run_jobs || status=$?
 	[ "$status" -ne 130 ] || return 1
-	for board in $BOARDS; do
-		# The S65 has only the full RAM image, which its emulator test checks.
-		[ "$board" = s65 ] && continue
-		for what in "${IMAGES[@]}"; do
-			if [ "$board" = s66 ]; then
-				[[ "$what" == bare || "$what" == nsh ]] || continue
-				needed "sgold-$what" || continue
-			else
-				needed "$what" || continue
-			fi
-			label="build $board $what"
-			echo "$what image, $board: $(job_result "$label") (${JOB_TIME[$label]:-?} s)"
-			if [ "${JOB_STATUS[$label]:-1}" -ne 0 ]; then
-				tail -n 40 "build/check-build-$board-$what.log"
-				status=1
-			fi
-			grep -E '^(fw89: .*(\.img:|error)|wrote )' "build/check-build-$board-$what.log"
-		done
+	for i in "${!labels[@]}"; do
+		label=${labels[$i]} log=${logs[$i]}
+		read -r _ board what <<<"$label"
+		echo "$what image, $board: $(job_result "$label") (${JOB_TIME[$label]:-?} s)"
+		if [ "${JOB_STATUS[$label]:-1}" -ne 0 ]; then
+			tail -n 40 "$log"
+			status=1
+		fi
+		grep -E '^(fw89: .*(\.img:|error)|wrote )' "$log"
 	done
 	return "$status"
 }

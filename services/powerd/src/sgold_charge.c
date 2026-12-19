@@ -17,6 +17,7 @@
 #include <powerd/powerd.h>
 
 #include "core.h"
+#include "io.h"
 #include "sgold_charge.h"
 
 #define SAMPLER_STACK  4096
@@ -30,7 +31,6 @@ static struct {
 	int charge_ret;
 	unsigned charge_code;
 	uint8_t hist_state, hist_reason;
-	bool log_failed;
 } S = {.hist_state = 0xFF};
 
 /* The battery sampler, as powerd.c's (D107). */
@@ -53,36 +53,16 @@ static uint32_t now_ms(void) {
 	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
 }
 
-/* The system log's folder (platform/logs.h, D113): made on a mounted /data only. */
-static bool log_dir(void) {
-	return platform_log_dir() == 0;
-}
-
 __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ...) {
-	struct stat st;
-	if (!log_dir())
-		return;
-	if (stat(POWERD_CHARGE_LOG, &st) == 0 && st.st_size >= CHARGE_LOG_MAX) {
-		unlink(POWERD_CHARGE_LOG_OLD);
-		rename(POWERD_CHARGE_LOG, POWERD_CHARGE_LOG_OLD);
-	}
-	FILE *f = fopen(POWERD_CHARGE_LOG, "a");
-	if (!f) {
-		if (!S.log_failed)
-			printf("powerd: charge log failed %d\n", -errno);
-		S.log_failed = true;
-		return;
-	}
-	S.log_failed = false;
 	struct timespec ts;
+	char line[200];
 	clock_gettime(CLOCK_MONOTONIC, &ts);
-	fprintf(f, "up=%lu ", (unsigned long)ts.tv_sec);
+	int n = snprintf(line, sizeof(line), "up=%lu ", (unsigned long)ts.tv_sec);
 	va_list ap;
 	va_start(ap, fmt);
-	vfprintf(f, fmt, ap);
+	vsnprintf(line + n, sizeof(line) - (size_t)n, fmt, ap);
 	va_end(ap);
-	fputc('\n', f);
-	fclose(f);
+	powerd_charge_log_line(line, CHARGE_LOG_MAX);
 }
 
 /* Every decision: the state, why, the battery (the cycle's L), the request and the temperature;
@@ -204,15 +184,9 @@ int sgold_charge_init(void) {
 	printf("powerd: charging %s, charger %s, temperature %d (%s, code %d)\n",
 	        S.supported ? "on" : "off", power_charger_name(S.charger), tr == 0 ? t.dk : tr,
 	        power_temperature_status_name(power_temperature_status()), t.code);
-	pthread_attr_t attr;
-	pthread_t th;
-	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, SAMPLER_STACK);
-	int ret = pthread_create(&th, &attr, sampler, NULL);
-	pthread_attr_destroy(&attr);
+	int ret = powerd_thread("battery", POWERD_PRIORITY, SAMPLER_STACK, sampler);
 	if (ret != 0)
 		return -ret;
-	pthread_detach(th);
 	sampler_want(S.charger != POWER_CHARGER_NONE);
 	if (charge_present(&S.chg, S.charger, S.supported)) {
 		S.next_charge = now_ms() + CHARGE_TICK_MS;

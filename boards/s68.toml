@@ -166,10 +166,6 @@ play_pause = "PTT"
 volume_up = "VOLUME_UP"
 volume_down = "VOLUME_DOWN"
 
-# The S68 has no memory card slot; the bsp's ELKA include still gives it one
-# (doc/emu-gaps/2026-12-06-s68-sd-slot.md), which FW89 ignores.
-[card]
-slot = false
 # Charging (doc/hw/charging.md, D98): enabled once this phone's stock charging is decoded;
 # how its stock writes CHARGE_CONTROL for a current code: "clear_set", a read-modify-write that
 # clears bits, then one that sets them (facts 16, 48), or "value", the whole value once (fact 66).

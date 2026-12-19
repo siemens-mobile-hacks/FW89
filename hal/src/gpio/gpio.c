@@ -17,7 +17,14 @@ _Static_assert(HAL_GPIO_OUTPUT == GPIO_DIR_OUT && HAL_GPIO_OPENDRAIN == GPIO_PPE
 _Static_assert(
         HAL_GPIO_PULLUP == GPIO_PDPU_PULLUP && HAL_GPIO_PULLDOWN == GPIO_PDPU_PULLDOWN, "PDPU");
 _Static_assert(HAL_GPIO_ENAQ == GPIO_ENAQ_ON, "ENAQ");
+/* The PMB8875's SCU has EXTI0..4 only (the bsp's SCUv1); the PMB8876's has EXTI0..7. */
+#ifdef FW89_BOARD_CPU_PMB8875
+#define EXTI_LINES 5
+_Static_assert(VIC_SCU_EXTI4_IRQ == VIC_SCU_EXTI0_IRQ + 4, "EXTI lines are consecutive at the VIC");
+#else
+#define EXTI_LINES HAL_EXTI_LINES
 _Static_assert(VIC_SCU_EXTI7_IRQ == VIC_SCU_EXTI0_IRQ + 7, "EXTI lines are consecutive at the VIC");
+#endif
 
 struct exti_pin {
 	uint8_t pin;
@@ -25,7 +32,7 @@ struct exti_pin {
 	uint8_t line;
 };
 
-/* The bsp's pmb8876.cfg, plus DIF_HD's EXTI7, which only the stock firmware shows (fact 13). */
+/* The bsp's pmb8876.cfg (DIF_HD's EXTI7 since bsp 7500e76f; fact 13). */
 static const struct exti_pin exti_pins[] = {
         {GPIO_KP_IN0, 2, 0},
         {GPIO_KP_OUT0, 2, 1},
@@ -40,7 +47,7 @@ struct exti_slot {
 	void *arg;
 };
 
-static struct exti_slot exti_slots[HAL_EXTI_LINES];
+static struct exti_slot exti_slots[EXTI_LINES];
 
 static volatile uint32_t *exti_src(unsigned int line) {
 	switch (line) {
@@ -52,6 +59,10 @@ static volatile uint32_t *exti_src(unsigned int line) {
 			return &SCU_EXTI2_SRC;
 		case 3:
 			return &SCU_EXTI3_SRC;
+#ifdef FW89_BOARD_CPU_PMB8875
+		default:
+			return &SCU_EXTI4_SRC;
+#else
 		case 4:
 			return &SCU_EXTI4_SRC;
 		case 5:
@@ -60,6 +71,7 @@ static volatile uint32_t *exti_src(unsigned int line) {
 			return &SCU_EXTI6_SRC;
 		default:
 			return &SCU_EXTI7_SRC;
+#endif
 	}
 }
 
@@ -116,7 +128,7 @@ static void exti_irq(int irq, void *arg) {
 
 int hal_exti_attach(unsigned int line, enum hal_exti_edge edge, int prio,
         hal_exti_handler_t handler, void *arg) {
-	if (line >= HAL_EXTI_LINES || handler == NULL)
+	if (line >= EXTI_LINES || handler == NULL)
 		return -1;
 
 	int irq = VIC_SCU_EXTI0_IRQ + (int)line;
@@ -132,7 +144,7 @@ int hal_exti_attach(unsigned int line, enum hal_exti_edge edge, int prio,
 }
 
 void hal_exti_detach(unsigned int line) {
-	if (line >= HAL_EXTI_LINES)
+	if (line >= EXTI_LINES)
 		return;
 
 	*exti_src(line) = MOD_SRC_CLRR;
@@ -142,11 +154,11 @@ void hal_exti_detach(unsigned int line) {
 }
 
 void hal_exti_enable(unsigned int line) {
-	if (line < HAL_EXTI_LINES)
+	if (line < EXTI_LINES)
 		*exti_src(line) = MOD_SRC_SRE | MOD_SRC_CLRR;
 }
 
 void hal_exti_disable(unsigned int line) {
-	if (line < HAL_EXTI_LINES)
+	if (line < EXTI_LINES)
 		*exti_src(line) = MOD_SRC_CLRR;
 }

@@ -232,12 +232,8 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     require((ram - 2) << 20 < free < ram << 20, 'heap inconsistent with SDRAM')
     trace = (path / 'trace.log').read_text(errors='replace')
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
-    expected = ['0C: 06', '12: 40', '14: 20']
-    if profile == 's66':
-        expected = ['0C: 06', '12: 00', '13: 00', '14: 00', '14: 20', '12: 40', '13: 40']
-    if sirius:
-        expected = ['0C: 06', '12: 00', '13: 00', '14: 00', '14: 38',
-                    '12: 40' if profile == 'cx75' else '12: 20']
+    # doc/hw/backlight.md fact 3, the stocks' light-on: the master, VBOOST_EN, both sinks.
+    expected = ['0C: 06', f'14: {master:02X}', '07: 0D', f'12: {level:02X}', f'13: {level:02X}']
     if profile == 's66' and payload:
         from sgold_nsh import check_s66_ram_light
         check_s66_ram_light(trace, wake=True)

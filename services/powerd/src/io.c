@@ -1,0 +1,208 @@
+/* SPDX-License-Identifier: MIT */
+/* powerd's threads and its file writer (io.h, D127). */
+#include <errno.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <platform/logs.h>
+#include <platform/paths.h>
+#include <powerd/powerd.h>
+#include <settings/settings.h>
+
+#include "io.h"
+#include "power_settings.h"
+
+#define WRITER_STACK 12288 /* sieffs writes: 7.7 KB seen on a phone (powerd.c) */
+#define LINES        16
+#define LOG_LINE_MAX 200
+#define KEYS         4 /* enum powerd_setting's ids are 1 .. 3 */
+
+static struct {
+	pthread_mutex_t lock;
+	pthread_cond_t work, idle;
+	char line[LINES][LOG_LINE_MAX];
+	long max[LINES];
+	unsigned head, count, dropped;
+	int32_t value[KEYS];
+	unsigned dirty; /* a bit per setting id */
+	bool busy, started, log_failed;
+	struct settings *set;
+	struct bus *bus;
+} W = {.lock = PTHREAD_MUTEX_INITIALIZER,
+        .work = PTHREAD_COND_INITIALIZER,
+        .idle = PTHREAD_COND_INITIALIZER};
+
+int powerd_thread(const char *name, int prio, size_t stack, void *(*fn)(void *)) {
+	pthread_attr_t attr;
+	pthread_t th;
+	struct sched_param sp = {.sched_priority = prio};
+
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, stack);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+	pthread_attr_setschedparam(&attr, &sp);
+	int ret = pthread_create(&th, &attr, fn, NULL);
+	pthread_attr_destroy(&attr);
+	if (ret == 0)
+		pthread_setname_np(th, name);
+	return ret;
+}
+
+static void append(const char *line, long max) {
+	struct stat st;
+
+	if (platform_log_dir() < 0)
+		return;
+	if (stat(POWERD_CHARGE_LOG, &st) == 0 && st.st_size >= max) {
+		unlink(POWERD_CHARGE_LOG_OLD);
+		rename(POWERD_CHARGE_LOG, POWERD_CHARGE_LOG_OLD);
+	}
+	FILE *f = fopen(POWERD_CHARGE_LOG, "a");
+	if (!f) {
+		if (!W.log_failed)
+			printf("powerd: charge log failed %d\n", -errno);
+		W.log_failed = true;
+		return;
+	}
+	W.log_failed = false;
+	fputs(line, f);
+	fputc('\n', f);
+	fclose(f);
+}
+
+static void save(int id, int32_t value) {
+	if (!W.set)
+		W.set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, W.bus);
+	int ret = W.set ? settings_set_int(W.set, (uint16_t)id, value) : -errno;
+	if (ret < 0)
+		printf("powerd: setting %d=%ld not saved %d\n", id, (long)value, ret);
+}
+
+static void *writer(void *arg) {
+	(void)arg;
+	char line[LOG_LINE_MAX + 48];
+	pthread_mutex_lock(&W.lock);
+	for (;;) {
+		while (!W.count && !W.dirty) {
+			W.busy = false;
+			pthread_cond_broadcast(&W.idle);
+			pthread_cond_wait(&W.work, &W.lock);
+		}
+		W.busy = true;
+		if (W.dirty) {
+			int id = __builtin_ctz(W.dirty);
+			int32_t value = W.value[id];
+			W.dirty &= ~(1u << id);
+			pthread_mutex_unlock(&W.lock);
+			save(id, value);
+			pthread_mutex_lock(&W.lock);
+			continue;
+		}
+		unsigned dropped = W.dropped;
+		long max = W.max[W.head];
+		W.dropped = 0;
+		snprintf(line, sizeof(line), "%s", W.line[W.head]);
+		W.head = (W.head + 1) % LINES;
+		W.count--;
+		pthread_mutex_unlock(&W.lock);
+		if (dropped) {
+			char note[48];
+			snprintf(note, sizeof(note), "(%u lines dropped)", dropped);
+			append(note, max);
+		}
+		append(line, max);
+		pthread_mutex_lock(&W.lock);
+	}
+	return NULL;
+}
+
+void powerd_io_start(struct bus *bus) {
+	W.bus = bus;
+	for (int id = 1; id < KEYS; id++) {
+		const struct settings_key *k = powerd_setting_key(id);
+		W.value[id] = k ? k->def : 0;
+	}
+	if (access(FW89_VAR_SETTINGS "/power", F_OK) == 0) {
+		W.set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, bus);
+		for (int id = 1; W.set && id < KEYS; id++)
+			if (powerd_setting_key(id))
+				W.value[id] = settings_get_int(W.set, (uint16_t)id);
+	}
+	int ret = powerd_thread("powerd-io", POWERD_IO_PRIORITY, WRITER_STACK, writer);
+	if (ret != 0)
+		printf("powerd: writer thread failed %d\n", -ret);
+	W.started = ret == 0;
+}
+
+int32_t powerd_setting_get(int id) {
+	if (id <= 0 || id >= KEYS || !powerd_setting_key(id))
+		return 0;
+	pthread_mutex_lock(&W.lock);
+	int32_t v = W.value[id];
+	pthread_mutex_unlock(&W.lock);
+	return v;
+}
+
+int powerd_setting_set(int id, int32_t value) {
+	const struct settings_key *k = id > 0 && id < KEYS ? powerd_setting_key(id) : NULL;
+	if (!k)
+		return -ENOENT;
+	if (value == POWERD_VALUE_DEFAULT)
+		value = k->def;
+	if (value < k->min || value > k->max)
+		return -ERANGE;
+	pthread_mutex_lock(&W.lock);
+	W.value[id] = value;
+	if (W.started) {
+		W.dirty |= 1u << id;
+		pthread_cond_signal(&W.work);
+	}
+	pthread_mutex_unlock(&W.lock);
+	if (!W.started)
+		save(id, value);
+	return 0;
+}
+
+void powerd_charge_log_line(const char *line, long max) {
+	if (!W.started) {
+		append(line, max);
+		return;
+	}
+	pthread_mutex_lock(&W.lock);
+	if (W.count == LINES) {
+		W.dropped++;
+	} else {
+		unsigned i = (W.head + W.count) % LINES;
+		snprintf(W.line[i], LOG_LINE_MAX, "%s", line);
+		W.max[i] = max;
+		W.count++;
+		pthread_cond_signal(&W.work);
+	}
+	pthread_mutex_unlock(&W.lock);
+}
+
+int powerd_io_flush(unsigned int timeout_ms) {
+	struct timespec until;
+	int ret = 0;
+
+	clock_gettime(CLOCK_REALTIME, &until);
+	until.tv_sec += timeout_ms / 1000u;
+	until.tv_nsec += (long)(timeout_ms % 1000u) * 1000000L;
+	if (until.tv_nsec >= 1000000000L) {
+		until.tv_sec++;
+		until.tv_nsec -= 1000000000L;
+	}
+	pthread_mutex_lock(&W.lock);
+	while (W.started && ret == 0 && (W.busy || W.count || W.dirty))
+		ret = pthread_cond_timedwait(&W.idle, &W.lock, &until);
+	pthread_mutex_unlock(&W.lock);
+	return ret == 0 ? 0 : -ETIMEDOUT;
+}

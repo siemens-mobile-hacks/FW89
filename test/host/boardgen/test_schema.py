@@ -218,12 +218,12 @@ class Overlay(Base):
     def test_roles(self):
         self.refused('key role "keys.app_switcher" is missing', 'el71',
                      (r'^app_switcher = .*\n', ''))
-        self.refused('keys.app_switcher = "BROWSER": the board has no such key', 'el71',
-                     (r'^app_switcher = "MUSIC"', 'app_switcher = "BROWSER"'))
+        self.refused('keys.app_switcher = "OPERATOR": the board has no such key', 'el71',
+                     (r'^app_switcher = "BROWSER"', 'app_switcher = "OPERATOR"'))
         self.refused('keys.app_switcher = "PTT": the board has no such key', 's75',
                      (r'^app_switcher = "BROWSER"', 'app_switcher = "PTT"'))
-        self.refused('keys.music and keys.app_switcher are both "MUSIC"', 'el71',
-                     (r'^music = "PLAY_PAUSE"', 'music = "MUSIC"'))
+        self.refused('keys.music and keys.app_switcher are both "BROWSER"', 'el71',
+                     (r'^music = "MUSIC"', 'music = "BROWSER"'))
         self.refused('unknown key "keys.power"', 'el71', (r'^\[keys\]', '[keys]\npower = "END_CALL"'))
         self.refused('"keys.camera" must be a string', 'el71', (r'^camera = .*', 'camera = 1'))
         # Optional roles may be left out.
@@ -243,8 +243,8 @@ class Overlay(Base):
                      (r'^backlight = "pmic"', 'backlight = "pwm"'))
         self.refused('dsp.mask 0x0800 isn\'t the bsp board\'s DSP rom_version 0x0801', 'el71',
                      (r'^mask = 0x0801', 'mask = 0x0800'))
-        self.refused('adc.battery: M_0 is a resistor, not a resistor_divider', 'el71',
-                     (r'^battery = "M_1"', 'battery = "M_0"'))
+        self.refused('adc.battery: M_2 is a resistor, not a resistor_divider', 'el71',
+                     (r'^battery = "M_1"', 'battery = "M_2"'))
         self.refused('adc.battery: the bsp board has no analog channel M_5', 'el71',
                      (r'^battery = "M_1"', 'battery = "M_5"'))
         self.refused('"SLIDE" is neither a pmb8876 pin nor one of the bsp board\'s GPIO names',
@@ -271,8 +271,8 @@ class Overlay(Base):
         self.refused('"card.detect_needs_power" must be true or false', 'el71',
                      (r'^detect_needs_power = true', 'detect_needs_power = 1'))
         self.refused('unknown key "card.polarity"', 's75', (r'^detect = "low"', 'polarity = 1'))
-        self.refused('"card.slot" can only be false', 's68', (r'^slot = false', 'slot = true'))
-        self.refused('unknown key "card.detect"', 's68', (r'^slot = false', 'slot = false\ndetect = "low"'))
+        self.refused('[card] is set but bsp board siemens-s68 has no SD_SLOT', 's68',
+                     (r'^\[detect\]', '[card]\ndetect = "low"\ndetect_needs_power = false\n\n[detect]'))
         self.overlay('s68')
         self.assertFalse(overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA).has_card)
         # [[pmic.stock]] (D84): each type once, one entry for an unknown identification.
@@ -361,6 +361,22 @@ class BspReader(Base):
         cfg, files = bsp.load_board(data, 'top')
         self.assertEqual(cfg['x'], {'a': 1, 'b': 2, 'c': 3})
         self.assertEqual([f.name for f in files], ['base.toml', 'mid.toml', 'top.toml'])
+
+    def test_mixins(self):
+        # Each file's mixins merge after its base and before the file itself (BoardMetadata.pm).
+        data = self.write_bsp({
+            'include/base.toml': '[board]\ncpu.type = "pmb8876"\n[x]\na = 1\nb = 1\n',
+            'include/mixins/m.toml': '[x]\nb = 2\nc = 2\n',
+            'top.toml': '[board]\nextends = "include/base.toml"\nmixins = ["include/mixins/m.toml"]\n'
+                        '[x]\nc = 3\n',
+            'bad.toml': '[board]\nmixins = ["include/mixins/b.toml"]\n',
+            'include/mixins/b.toml': '[board]\nmodel = "M"\n',
+        })
+        cfg, files = bsp.load_board(data, 'top')
+        self.assertEqual(cfg['x'], {'a': 1, 'b': 2, 'c': 3})
+        self.assertEqual([f.name for f in files], ['base.toml', 'm.toml', 'top.toml'])
+        with self.assertRaisesRegex(BoardError, r'b\.toml'):
+            bsp.load_board(data, 'bad')
 
     def test_extends_loop(self):
         data = self.write_bsp({'a.toml': '[board]\nextends = "b.toml"\n',

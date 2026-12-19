@@ -13,6 +13,7 @@ struct client {
 	const char *name;
 	uint32_t timeout_ms;
 	volatile uint64_t last_us;
+	uint32_t longest_ms;
 	bool used;
 };
 
@@ -26,7 +27,7 @@ int watchdog_register(const char *name, uint32_t timeout_ms) {
 
 	for (int i = 0; i < WATCHDOG_MAX_CLIENTS; i++) {
 		if (!clients[i].used) {
-			clients[i] = (struct client){name, timeout_ms, hal_time_us(), true};
+			clients[i] = (struct client){name, timeout_ms, hal_time_us(), 0, true};
 			id = i;
 			break;
 		}
@@ -45,10 +46,38 @@ void watchdog_unregister(int id) {
 void watchdog_beat(int id) {
 	if (id >= 0 && id < WATCHDOG_MAX_CLIENTS) {
 		hal_irqstate_t irq = hal_irq_save();
+		uint64_t now = hal_time_us();
+		uint64_t gap_ms = (now - clients[id].last_us) / 1000u;
 
-		clients[id].last_us = hal_time_us();
+		if (gap_ms > clients[id].longest_ms)
+			clients[id].longest_ms = gap_ms > UINT32_MAX ? UINT32_MAX : (uint32_t)gap_ms;
+		clients[id].last_us = now;
 		hal_irq_restore(irq);
 	}
+}
+
+bool watchdog_client(int i, const char **name, uint32_t *timeout_ms, uint32_t *longest_ms) {
+	if (i < 0 || i >= WATCHDOG_MAX_CLIENTS)
+		return false;
+	hal_irqstate_t irq = hal_irq_save();
+	struct client c = clients[i];
+	uint64_t now = hal_time_us();
+	hal_irq_restore(irq);
+	if (!c.used)
+		return false;
+	uint64_t gap_ms = now > c.last_us ? (now - c.last_us) / 1000u : 0;
+	*name = c.name;
+	*timeout_ms = c.timeout_ms;
+	*longest_ms = gap_ms > c.longest_ms ? (gap_ms > UINT32_MAX ? UINT32_MAX : (uint32_t)gap_ms)
+	                                    : c.longest_ms;
+	return true;
+}
+
+void watchdog_reset_longest(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	for (int i = 0; i < WATCHDOG_MAX_CLIENTS; i++)
+		clients[i].longest_ms = 0;
+	hal_irq_restore(irq);
 }
 
 void watchdog_shutdown(void) {

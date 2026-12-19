@@ -32,7 +32,7 @@ BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's
 EXPECTED = {
     'e71': {'app_switcher': 'MUSIC', 'slider': [], 'block': 0x40000,
             'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 413, 'card': ('1', '1')},
-    'el71': {'app_switcher': 'MUSIC', 'slider': ['OPEN_CLOSE_SW1', 'OPEN_CLOSE_SW2'],
+    'el71': {'app_switcher': 'BROWSER', 'slider': ['OPEN_CLOSE_SW1', 'OPEN_CLOSE_SW2'],
              'block': 0x40000, 'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 408,
              'card': ('1', '1')},
     's75': {'app_switcher': 'BROWSER', 'slider': [], 'block': 0x20000,
@@ -55,15 +55,18 @@ def bsp_gpios(bsp_name):
 
 
 def bsp_lines(bsp_name):
-    """The bsp board's keys, matrix lines, PMIC END output, END key and analog channels, read
-    line by line from its TOML files (base first; later files override)."""
-    files = []
-    path = BSP / 'data' / 'board' / f'{bsp_name}.toml'
-    while path:
-        files.insert(0, path)
-        m = re.search(r'^extends\s*=\s*"([^"]+)"', path.read_text(), re.M)
-        path = (path.parent / m.group(1)) if m else None
-    keys, lines, analog, end = {}, {}, {}, {}
+    """The bsp board's keys, matrix lines, PMIC END output, END key and ADC channels, read line by
+    line from its TOML files (base first, each file's mixins before it; later files override)."""
+    def chain(path):
+        text = path.read_text()
+        m = re.search(r'^extends\s*=\s*"([^"]+)"', text, re.M)
+        files = chain(path.parent / m.group(1)) if m else []
+        m = re.search(r'^mixins\s*=\s*\[([^\]]*)\]', text, re.M)
+        for mixin in re.findall(r'"([^"]+)"', m.group(1)) if m else []:
+            files.append(path.parent / mixin)
+        return files + [path]
+    files = chain(BSP / 'data' / 'board' / f'{bsp_name}.toml')
+    keys, lines, parts, end = {}, {}, {}, {}
     for f in files:
         section = ''
         for line in f.read_text().splitlines():
@@ -82,9 +85,22 @@ def bsp_lines(bsp_name):
             elif section == 'peripheral.END_KEY':
                 if m := re.fullmatch(r'(key|level)\s*=\s*"?(\w+)"?', line):
                     end[m.group(1)] = m.group(2)
-            elif section == 'analog':
-                if m := re.fullmatch(r'M_(\d+)\s*=\s*\{(.*)\}', line):
-                    analog[int(m.group(1))] = dict(re.findall(r'(\w+)\s*=\s*"?(\w+)"?', m.group(2)))
+            elif section.startswith('peripheral.'):
+                part = parts.setdefault(section[11:], {})
+                if m := re.fullmatch(r'port\s*=\s*\{(.*)\}', line):
+                    part['port'] = dict(re.findall(r'([\w-]+)\s*=\s*"([^"]+)"', m.group(1)))
+                elif m := re.fullmatch(r'(\w+)\s*=\s*"?([\w-]+)"?', line):
+                    part[m.group(1)] = m.group(2)
+    # The ADC channels: a voltage-divider from the battery or a resistor to ground on an input.
+    analog = {}
+    for part in parts.values():
+        port = part.get('port', {})
+        if part.get('type') == 'voltage-divider' and port.get('out', '').startswith('ADC:M'):
+            source = parts[port['in'].split(':')[0]]
+            analog[int(port['out'][5:])] = {'type': 'resistor_divider', 'r1': part['top'],
+                                            'r2': part['bottom'], 'value': source['voltage']}
+        elif part.get('type') == 'resistor' and list(port) == ['a'] and port['a'].startswith('ADC:M'):
+            analog[int(port['a'][5:])] = {'type': 'resistor', 'value': part['value']}
     return keys, lines, analog, end
 
 
@@ -292,11 +308,17 @@ class Golden(unittest.TestCase):
             boardgen.generate(None, gen, image_name=name)
             files = {p.name for p in gen.iterdir()}
             self.assertTrue(files >= {'board.c', 'board.h', 'defconfig.fragment'}, name)
+            pins = {board: bsp_gpios(BOARDS[board])[0] for board in image['boards']}
+            shared = defines(gen / 'board.h')
             for i, board in enumerate(image['boards']):
                 self.assertIn(f'flashmap-{board}.json', files, name)
                 doc = json.loads((gen / f'flashmap-{board}.json').read_text())
                 self.assertEqual((doc['board'], doc['image']), (board, image['id']))
-                gpios = bsp_gpios(BOARDS[board])[0]
+                # A name left out of the shared defines is another pin on one of the other boards.
+                gpios = {k: v for k, v in pins[board].items() if f'FW89_GPIO_{k}' in shared}
+                for k in pins[board].keys() - gpios.keys():
+                    self.assertTrue(any(k in p and p[k] != pins[board][k] for p in pins.values()),
+                                    f'{name}: {k}')
                 d = dump(gen, gpios, i)
                 self.assertEqual(d['name'], board)
                 self.assertEqual({k: d['gpio'][k] for k in gpios}, gpios, board)
