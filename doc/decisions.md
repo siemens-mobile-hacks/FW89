@@ -1803,8 +1803,8 @@ not a build option (D66): `boards/s68.toml`, `tools/fw89.py --board s68`; it sha
 change; proof on hardware by powerd's battery lines with the governor on and off; all three
 boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
 
-- **The running clock stays 208 MHz (D65)**, or the user's cap (D65's last point, "The cap"
-  below). Only the idle thread lowers it: NuttX's `up_idle()`
+- **The running clock stays 208 MHz (D65)**, or the user's cap ("The cap" below). Only the idle
+  thread lowers it: NuttX's `up_idle()`
   masks IRQ and calls `cpu_idle()` (platform/cpu), which waits for an interrupt through
   `hal_clock_wait()` at the lowest level allowed. The levels are the stock's: **6.5 MHz** (SDRAM
   in self-refresh, CGU_CON2 CPU / 4 with the EBU on the AHB, CGU_CON1 AHB on the oscillator; from
@@ -1839,39 +1839,27 @@ boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
   104, a plain wait), with the governor off the waits are at the cap, and a wait at the cap is
   not a switch. The policy keeps the next wait's level, updated by every request, switch and
   cap change, so the idle path reads one byte instead of comparing the requests.
-- **What the cap costs** (emulator, EL71 debug, 2026-12-11; clocks.md "The running clock's
-  cap"): at **104 MHz** `telephony.py --both` (registration, number, GPRS, a call, GPRS again)
-  and audiod pass as at 208 MHz, the Osmocom call (`gsmnet_call.py`) passed 1 of 2 boots, and
-  Java runs at half the speed (a minimized tick MIDlet's 100 ms ticks take 210 ms: the debug VM
-  needs about 80 % of 208 MHz). The failed boot is the SIM: its T=0 bytes are polled with
-  interrupts on (one every 118 µs), and a longer preemption loses one; layer23 then resets the
-  card, and a mandatory file (the IMSI there) fails ("SIM failed, replace SIM"). 8 boots at
-  once on the built-in cell lost no byte at 208 or 104 MHz; at **52 MHz** all 8 reset the card,
-  one fatally. **52 MHz is therefore not in Settings**, only `fw89 cpu max 52` for experiments;
-  the ARM decoders also need up to 54 % of real time there (Vorbis) before layer 1's share.
-  Lifting the cap while a call, audio or the SIM runs was not chosen: the SIM is read at any
-  time and audio and layer 1 are most of what the phone does, so a 52 MHz cap would hardly
-  apply. The SIM's receive (an interrupt or the cap lifted for an APDU) is the open point that
-  decides whether 104 MHz is as safe as 208 (proposed in the work's report).
-- **Amended 2026-12-11 (owner's plan): the SIM at any cap.** Both are done, and the lift stays
-  as a safety net with the interrupt. **The lift:** `CPU_CLIENT_SIM` is the one request that
-  raises the running clock, not only the waits. platform/sim asks for 104 MHz from the start of
-  each ATR and APDU to its end, and the running level is the cap or that request, whichever is
-  higher (`cpu-info: clock cap=52 run=104` during an exchange). **The interrupt:** hal/src/sim
-  unmasks the module's ERR and OK interrupts as the stock does (IMSC = ERR | OK,
+- **The SIM at any cap** (owner's plan, 2026-12-11). **The lift:** `CPU_CLIENT_SIM` is the one
+  request that raises the running clock, not only the waits. platform/sim asks for 104 MHz from
+  the start of each ATR and APDU to its end, and the running level is the cap or that request,
+  whichever is higher (`cpu-info: clock cap=52 run=104` during an exchange). **The interrupt:**
+  hal/src/sim unmasks the module's ERR and OK interrupts as the stock does (IMSC = ERR | OK,
   gsm-l1-calibration.md facts 12 and 15). The handler moves each received byte from RXB to a
   512-byte ring, and the reader sleeps on a semaphore, so a held-off reader loses nothing and a
   byte that arrived is never failed by a timeout seen after a preemption. The module has a DMA
   request for OK (DMAE), but the stock doesn't use it for the SIM, and one interrupt per byte at
-  about 7 kHz is cheap. With the cap at 104 MHz the stock's own running state (D65 amended), 8
-  boots at once at 104 and at 52 MHz on each board had no SIM reset (48 of 48). The emulator's
-  card waits for RXB to be read, so it can't show an overrun
+  about 7 kHz is cheap. 8 boots at once at 104 and at 52 MHz on each board had no SIM reset (48
+  of 48). The emulator's card waits for RXB to be read, so it can't show an overrun
   ([emu-gaps/2026-12-11-sim-card-waits-for-rxb.md](emu-gaps/2026-12-11-sim-card-waits-for-rxb.md)).
-  The old 52 MHz resets came with the CPU divider / 4 on the 208 MHz AHB; at the new 52 MHz
-  state the polled receive with no lift was clean too in 8 boots. **52 MHz is now in Settings**
-  (D65 amended). Its known cost in the emulator: GPRS after a call fails on all three boards
-  (`telephony.py --both`, 3 of 3; it passes at 104 and 208), and the ARM decoders need up to
-  57 % of real time (AAC) before layer 1's share (clocks.md "The running clock's cap").
+  *History:* the SIM's T=0 bytes were first polled with interrupts on (one every 118 µs); a
+  longer preemption lost one, layer23 reset the card and a mandatory file failed ("SIM failed,
+  replace SIM"), which kept 52 MHz out of Settings until both fixes.
+- **What the cap costs** (emulator, EL71 debug; clocks.md "The running clock's cap"): at
+  **104 MHz** `telephony.py --both` (registration, number, GPRS, a call, GPRS again) and audiod
+  pass as at 208 MHz, and Java runs at half the speed (a minimized tick MIDlet's 100 ms ticks
+  take 210 ms: the debug VM needs about 80 % of 208 MHz). At **52 MHz** GPRS after a call fails
+  on all three boards (`telephony.py --both`, 3 of 3; D65), and the ARM decoders need up to 57 %
+  of real time (AAC) before layer 1's share.
 
 - **Proof:** the clock HAL suite (all levels, restore before the handler, SDRAM contents), the
   host test of the policy, `test/emu/cpu_test.py` (idle residency, off/on, audiod's request
@@ -1891,9 +1879,8 @@ boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
 and write FW89's files; sieobex is the test client against FW89 and the stock.* Details and the
 measured stock behaviour: [obex.md](obex.md).
 
-- **Transport: the data cable's serial port only.** Bluetooth and IrDA are not covered (no
-  drivers). *Amended by D126:* at 115200 from the start, and faster for a session through
-  `AT+IPR`.
+- **Transport: the data cable's serial port only,** at 115200 from the start, and faster for a
+  session through `AT+IPR` (D128, D129). OBEX over Bluetooth and IrDA is not covered.
 - **The protocol is the stock's,** measured on EL71v45 and S75v40 in the emulator: AT, then
   `AT^SQWE=3` into raw OBEX with the FlexMem target, the guarded `+++` back; the folder listing,
   capacity query, move/copy and response codes as the stock answers them. `AT^SBFB=1` gives BFB
@@ -1980,14 +1967,10 @@ facts: [java-siemens-keys.md](java-siemens-keys.md).
 
 ## D74. Java screen size: a game centred at its own size, the rest black
 
-*Owner, 2026-12-11: a screen-size policy (centred, scaled or full screen), documented.*
-*Amended 2026-12-17 (owner): "For games that require smaller screens, can we stretch them to
-full screen (or close) on 240x320", per game, fit with the aspect kept by default.* The window
-of a canvas smaller than the screen is now scaled up (the "Scaling" item below); "Rejected:
-scaling" is withdrawn.
-*Amended 2026-12-11 (owner): "Yes, center the games."* This replaces the first answer
-(the whole screen, every game drawn from the top left, nothing moved or scaled; centring left
-open because a game's size was not known). Details: [java.md](java.md), "Screen size".
+*Owner, 2026-12-11: a screen-size policy (centred, scaled or full screen), documented; then "Yes,
+center the games."; 2026-12-17: "For games that require smaller screens, can we stretch them to
+full screen (or close) on 240x320", per game, fit with the aspect kept by default (the
+"Scaling" item below).* Details: [java.md](java.md), "Screen size".
 
 - **Facts.** The stock EL71 gives a canvas 240x264 in normal mode and 240x320 in full-screen
   mode; the S75 gives 132x154 and 132x176 ([java-siemens-keys.md](java-siemens-keys.md)).
@@ -1998,7 +1981,7 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   `getHeight()` of a canvas (the jar scan below).
 - **Decision: a canvas is shown in a window of the screen, centred, the rest black.** Each
   suite has a "Centre on screen" option (Java, Options on the list; kept per suite in
-  `/data/apps/java/options`, `fw89_java_options_set`, SDK 0.15):
+  `/data/fw89var/java/options`, D113; `fw89_java_options_set`, SDK 0.15):
   - **Automatic** (the default). A suite that never asks a canvas for its size is centred at
     the size its drawing shows. javad's jar scan (`keyscan.c`, beside D73's key codes) looks
     for method references to `getWidth()I` or `getHeight()I` on `Displayable`, `Canvas`,
@@ -2047,7 +2030,7 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   larger (a 128x128 game on 132x176); **Smooth**, Fit's size through an area filter (a screen
   pixel that straddles two of the game's is their blend in quarters, the others are copies);
   **Whole steps only** (sharp, black borders); **Fill the screen** (aspect not kept); **Off**
-  (D74 as before). *Owner, 2026-12-17:* Fit stays the default but takes the cheap resize,
+  (centred at the game's size, unscaled). *Owner, 2026-12-17:* Fit stays the default but takes the cheap resize,
   the nearest pixel repeated with no blending, so that games are not slowed; the blended
   filter is the separate, non-default Smooth. Fill and Whole steps use nearest pixels too. The canvas keeps its size: `getWidth()`, `getHeight()`, the clip and a
   `GameCanvas`' buffer are the game's, only what the screen shows grows, so no game sees a
@@ -2062,10 +2045,7 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
 ## D75. MIDI: the DSP's own synth with the stock bank, the bank never committed
 
 *Owner, 2026-12-11: "Have another agent implement midi playback for the player and java apps.
-The midi bank already exists in the DSP, so play it the same way stock does." Earlier, on the
-bank: "For midi, can we use the bank that's already in the firmware then. It should be on the
-flash somewhere when booting from RAM. And for the full image have an option to copy it also
-(default to a free bank)".*
+The midi bank already exists in the DSP, so play it the same way stock does."*
 
 - **Facts** ([hw/dsp-midi.md](hw/dsp-midi.md)). The stock phones don't render MIDI on the ARM:
   the DSP's mask ROM has a wavetable synth (command 50 turns it on, 28 loads the waves, 45 its
@@ -2077,20 +2057,18 @@ flash somewhere when booting from RAM. And for the full image have an option to 
   audiod plays MIDI files and Java's MIDI data as tracks (doc/audiod.md "MIDI", java.md
   "Sound"). The encoder is FW89's own, written from the traced records and checked against
   them (drum pans are FW89's own table).
-- **The bank is the owner's, never committed** (as D19's other stock blobs):
-  - **RAM boot:** the stock firmware is still in the flash, so `midi.c` finds the bank there by
-    content: the table's first index words, then the SHA-256 of the whole bank.
-  - **When:** *Owner, 2026-12-11: the search "must not run at start. Postpone it until the
-    first MIDI is played, then cache the result for the session"; it must not block the UI or
-    audiod's other work, and without a bank every play must fail quickly.* The first MIDI
-    track starts the search on a low-priority audiod thread and waits for it; the result, or
-    its absence, is kept until the next start (doc/audiod.md "MIDI").
-  - **Full image:** `tools/fw89.py flash --stock-midi-bank` (fw89img `build-flash
-    --stock-midi-bank`) copies it from the fullflash into the stock region, entry type 2
-    (`midi-bank`). **Off by default**, as the owner asked.
-  - **The default, a free bank**, is not made yet: a generator in the repository that writes a
-    bank of FW89's own (MIT) in the DSP's format. Until it exists a full image built without the
-    option has no MIDI: a MIDI track fails to open, and Java's MIDI players fall back to silence.
+- **The bank is the owner's, never committed** (as D19's other stock blobs). Every image and RAM
+  payload carries it, bundled at build time from `FW89_FULLFLASH_<PHONE>` (D124; owner,
+  2026-12-14: "midi should be included by default (from Siemens bank)"); `midi.c` reads only
+  that copy (no stock region, no search of the stock firmware, no run-time SHA-256).
+  `fw89.py flash` and `run` still write the bank into the stock region unless
+  `--no-stock-midi-bank` (fw89img's own `--stock-midi-bank` stays explicit), but nothing reads
+  it at run time.
+- **When** (*owner, 2026-12-11: the look-up "must not run at start. Postpone it until the first
+  MIDI is played, then cache the result for the session"; it must not block the UI or audiod's
+  other work, and without a bank every play must fail quickly*): the first MIDI track starts the
+  look-up on a low-priority audiod thread and waits for it; the result, or its absence, is kept
+  until the next start (doc/audiod.md "MIDI").
 - **One sound at a time.** The synth and the PCM path share the DSP's audio path; a MIDI track
   is audiod's current track, so a game's sound replaces the music, and a sound a game starts
   takes the synth from the one playing (that player hears `STOPPED`).
@@ -2099,42 +2077,35 @@ flash somewhere when booting from RAM. And for the full image have an option to 
   was never traced, so MIDI stands aside while a claim is held. A ringtone before the traffic
   channel is not affected.
 
-- **Update, owner, 2026-12-14:** "midi should be included by default (from Siemens bank)".
-  `fw89.py flash` and `run` now copy the stock bank unless `--no-stock-midi-bank`; fw89img's
-  own `--stock-midi-bank` stays explicit.
-
-- **Amended by D124 (2026-12-18):** the bank is bundled into every image and RAM payload from
-  `FW89_FULLFLASH_<PHONE>` at build time; `midi.c` reads only that copy (no stock region, no
-  RAM-boot search, no run-time SHA-256). The look-up still runs at the first MIDI play.
-
 ## D76. Pictures: small decoders behind one streaming scaler, nine formats
 
 *Owner, 2026-12-11: "an image viewer for file explorer. Support as many formats as reasonably
-possible without using up too much flash space. At minimum png, gif, jpg, webp".* Details:
-[mediad.md](mediad.md), "Pictures"; the viewer's screens: [ui/README.md](ui/README.md),
-"Pictures".
+possible without using up too much flash space. At minimum png, gif, jpg, webp", with the owner's
+rounds of 2026-12-11 to 2026-12-13 below.* Details: [mediad.md](mediad.md), "Pictures"; the
+viewer's screens: [ui/README.md](ui/README.md), "Pictures".
 
 - **Decision: one decoder per format, the smallest that is maintained, fuzzed by others and
   streams where it matters**, behind `mediad/picture.h` (SDK `fw89/picture.h`, 0.18):
-  - JPEG: TJpgDec (already in the image for covers) for baseline, scaled 1/2-1/8 while it
-    decodes; stb_image for progressive JPEGs and the kinds TJpgDec refuses, whole.
+  - JPEG: libjpeg-turbo (below).
   - PNG: FW89's own row decoder on miniz's tinfl (4.2 KB), since lodepng (in the image for
     covers, 20.9 KB) and stb_image both inflate the whole file into memory first.
-  - GIF, BMP, TGA, PNM: stb_image v2.34 (one copy, 18.9 KB with its JPEG).
+  - GIF: FW89's own (`gif.c`, MIT), below.
+  - BMP, TGA, PNM: stb_image v2.34.
   - WebP: SimpleWebP (25.8 KB, lossy and lossless; animated WebP refused).
   - WBMP, ICO/CUR: FW89's own (0.4 KB; an ICO's entry goes to the PNG or BMP decoder).
-  - The flash cost, with the viewer: 72 KB (EL71 +72,040 bytes, S75 and S68 +72,264).
 - **Memory first:** sides past 16384, more than 64 MP streamed or 4 MP decoded whole are
-  refused before anything is allocated ("Picture too large"); a decoder's estimate must be
-  free with 1.5 MiB to spare ("Not enough memory"). Every decoder feeds one row-streaming box
-  filter, so only the copy that fits the box stays.
+  refused before anything is allocated ("Picture too large"). A decode's estimate must fit in
+  one free block with 1.5 MiB more free anywhere (NuttX's `mallinfo`; `pic_room` and
+  libjpeg-turbo's hooks): a single block of estimate plus 1.5 MiB, which a heap cut into pieces
+  lacks, was the likeliest cause of the owner's RAM boot showing "Not enough memory" for every
+  GIF. Every decoder feeds one row-streaming box filter, so only the copy that fits the box
+  stays.
 - **Rejected:**
   - libwebp 1.6.0 (decoder only, 53.0 KB: 28 KB more than SimpleWebP). It is the better
     fuzzed one and the way back if SimpleWebP shows more bugs (one was found here, below).
   - jebp (5.9 KB: no lossy VP8, no extended VP8X files, no colour-indexed lossless), gifdec
-    (9.0 KB for GIF alone; stb's GIF is 3.2 KB on top of its JPEG), uzlib (2.4 KB, less
-    fuzzed than tinfl), stb_image's PNG (8.8 KB, and whole), PSD and PIC (26 KB; no one
-    copies them to a phone).
+    (9.0 KB for GIF alone), uzlib (2.4 KB, less fuzzed than tinfl), stb_image's PNG (8.8 KB,
+    and whole), PSD and PIC (26 KB; no one copies them to a phone).
   - LVGL's decoders: `services/` may not use LVGL (architecture §2), and they decode whole.
 - **Upstream bugs found by the fuzz, patched in `third_party/` (PROVENANCE):** SimpleWebP's
   `proxy_read` read past its buffer at the end of input; stb_image 2.34's progressive JPEG
@@ -2143,8 +2114,8 @@ possible without using up too much flash space. At minimum png, gif, jpg, webp".
   a folder (seconds for a large photo on the phone) and a cache like mediad's `thumbs.pack`,
   about 2.6 KB a picture at 36x36 on the EL71.
 
-*Amended 2026-12-11 (owner, coordinator): JPEG through libjpeg-turbo.* Photos from a Siemens
-phone's own camera (1280x1024 baseline) showed "The file is damaged or incomplete": they have
+**JPEG through libjpeg-turbo** (owner, coordinator, 2026-12-11). Photos from a Siemens phone's
+own camera (1280x1024 baseline) showed "The file is damaged or incomplete" with TJpgDec: they have
 one Huffman DC/AC table pair (id 0) for all three components and component ids 0, 1, 2, and
 TJpgDec takes chroma's tables from id 1 whatever the frame says (`JDR_FMT1`). Rather than patch
 TJpgDec, the owner chose the decoder every other JPEG reader is measured against:
@@ -2154,14 +2125,16 @@ TJpgDec, the owner chose the decoder every other JPEG reader is measured against
   arithmetic, every sampling, CMYK and Adobe's inverted CMYK. No SIMD (none for the ARMv5TE), no
   encoder, transcoder, TurboJPEG API, 12/16-bit or lossless. It is the one JPEG decoder for the
   picture viewer and wallpaper, covers and folder thumbnails (`mediad`) and Java's
-  `createImage`; TJpgDec and stb_image's JPEG are gone (stb stays for GIF, BMP, TGA, PNM).
-- **Flash:** ARM code at -O2 (smaller than Thumb-1 at -Os here), the release image +87 KB
-  net: EL71 6,798,148 to 6,885,220 bytes, S75 5,304,536 to 5,391,592. Static RAM unchanged.
+  `createImage`; TJpgDec and stb_image's JPEG are gone.
+- **Flash:** ARM code at -O2 (smaller than Thumb-1 at -Os here), the release image +87 KB net.
 - **Memory:** FW89's hooks for its memory manager count a decode's heap and hold it to a cap:
   `PIC_JPEG_HEAP` 16 MiB for pictures, 1.5 MiB for covers and thumbnails (mediad's counted
   allocator), 4 MiB for Java. A progressive file's coefficients (about 3 bytes a pixel) must
   also leave 1.5 MiB of the heap free. It decodes at the smallest M/8 scale that covers the
-  box, so a baseline photo of any size costs its MCU rows: 125 KB peak for 12 MP on the EL71.
+  box, with the fast integer IDCT and plain upsampling, so a baseline photo of any size costs
+  its MCU rows: 125 KB peak for 12 MP on the EL71. The viewer takes that scale's RGB565
+  straight from libjpeg-turbo (`PIC_OPEN_NATIVE`, SDK 0.32) and shows a camera photo's Exif
+  thumbnail at once (`PIC_OPEN_PREVIEW`).
 - **Too large:** a progressive photo past the cap or the free heap shows its Exif thumbnail,
   marked as a preview (a toast, and *Shown: Its preview* in Info); without one, "Picture too
   large".
@@ -2169,56 +2142,36 @@ TJpgDec, the owner chose the decoder every other JPEG reader is measured against
   NuttX has none here and GCC's builtins don't interwork with the Thumb callers), never
   `abort()`; warnings don't fail a decode, and rows decoded before an error stay shown, the
   rest grey. Exif orientation as before.
-- **Measured** in the emulator (`fw89 pictures state`, the phone's clock; peak heap of the
-  decode): the owner's 1280x1024 photo from a Siemens phone's camera 2.2 s / 131 KB on the EL71,
-  1.2 s / 56 KB on the S75 (the generated file with its layout, smoother: 680 and 360 ms); 12 MP baseline 15.9 s / 125 KB and 6.8 s / 59 KB; 1600x1200 progressive
-  2.2 s / 5.9 MB and 1.5 s / 5.8 MB; 12 MP progressive (its preview) 110 ms and 100 ms.
 
-*Amended 2026-12-11 (owner, round 2): GIFs, speed and zoom.* "GIF files on EL71 RAM boot all
-show not enough memory", "it takes 4 seconds to load images from phone camera", "the center key
-in image viewer [should] zoom in, or zoom out if already zoomed in" and "zooming in reopens
-again".
+**GIF, speed and zoom** (owner, 2026-12-11, round 2: "GIF files on EL71 RAM boot all show not
+enough memory", "it takes 4 seconds to load images from phone camera", "the center key in image
+viewer [should] zoom in, or zoom out if already zoomed in" and "zooming in reopens again";
+confirmed 2026-12-12; keys changed 2026-12-13):
 
-- **GIF is FW89's own decoder** (`gif.c`, MIT) in place of stb_image's, which took 12 bytes a
-  pixel and the whole file (16 MB for a 2000x2000 still). A still streams its rows into the
-  scaler (an interlaced one in bands of 1 MB, the file read once a band), an animation keeps one
-  RGB565 canvas of its size (animations past 4 MP: "Picture too large"); memory follows the
-  picture, never the file or its frames. stb stays for BMP, TGA and PNM.
-- **The reserve is not one block:** `pic_room` (and libjpeg-turbo's hooks) want the decode's
-  estimate in one free block and 1.5 MiB more free anywhere (NuttX's `mallinfo`). Before, the
-  estimate plus 1.5 MiB had to be one block, which a heap cut into pieces lacks: the likeliest
-  cause of the RAM boot's "Not enough memory", which the emulator's RAM boot did not reproduce.
-- **Nothing slow on the UI thread:** the probe and the folder's listing moved to threads;
-  decodes run at priority 95, below the UI and powerd (100); the progress dialog shows only when
-  nothing is on screen and redraws at most every 250 ms. Before, a decode in memory-timing mode
-  starved powerd until the watchdog switched the EL71 and the S75 off (the owner's photo).
-- **Faster decoding:** JPEG at the smallest M/8 scale with the fast integer IDCT and plain
-  upsampling; the viewer takes that scale's RGB565 straight from libjpeg-turbo
-  (`PIC_OPEN_NATIVE`, SDK 0.32) and shows a camera photo's Exif thumbnail at once
-  (`PIC_OPEN_PREVIEW`). The pictures before and after are decoded while idle and up to 640 KB of
-  fitted copies kept: stepping and coming back show them at once.
-- **Zoom never reopens:** Centre goes from Fit to 1:1 (2:1 for a picture that fits) and back;
-  `#`/`*` step through Fit, its doublings, 1:1 and 2:1; full screen moved to `9` (and Options).
-  A zoom draws the fitted copy enlarged at once, then a sharper copy decoded behind it (no
-  dialog) replaces it: the whole picture when it is at most four screens, else a window of 1.5
-  screens around the view (`crop`, SDK 0.32: JPEG skips the columns and rows outside it), decoded
-  again when a pan leaves it. For a 12 MP photo, 1:1 shows its own pixels.
+- **GIF is FW89's own decoder** in place of stb_image's, which took 12 bytes a pixel and the
+  whole file (16 MB for a 2000x2000 still). A still streams its rows into the scaler (an
+  interlaced one in bands of 1 MB, the file read once a band), an animation keeps one RGB565
+  canvas of its size (animations past 4 MP: "Picture too large"); memory follows the picture,
+  never the file or its frames.
+- **Nothing slow on the UI thread:** the probe and the folder's listing run on threads; decodes
+  run at priority 95, below the UI and powerd (100); the progress dialog shows only when nothing
+  is on screen and redraws at most every 250 ms (a decode in memory-timing mode had starved
+  powerd until the watchdog switched the EL71 and the S75 off). The pictures before and after are
+  decoded while idle and up to 640 KB of fitted copies kept: stepping and coming back show them
+  at once.
+- **Keys:** Centre toggles between Fit and 1:1 (2:1 for a picture that fits); `7` zooms in step
+  by step and `*` out, through Fit, its doublings, 1:1 and 2:1; `#` toggles full screen (owner,
+  2026-12-13), with `9` as an alias (and Options).
+- **Zoom never reopens:** a zoom draws the fitted copy enlarged at once, then a sharper copy
+  decoded behind it (no dialog) replaces it: the whole picture when it is at most four screens,
+  else a window of 1.5 screens around the view (`crop`, SDK 0.32: JPEG skips the columns and
+  rows outside it), decoded again when a pan leaves it. For a 12 MP photo, 1:1 shows its own
+  pixels.
 - **Measured** in the emulator in memory-timing mode (`PMB887X_MEMORY_TIMING=1`, `fw89 pictures
   state`): the owner's 1280x1024 photo (no Exif thumbnail) 1.21 s on the EL71 and 0.83 s on the
-  S75, where the old viewer switched both phones off; Centre 1:1 at once (drawn in 100 ms and
-  30 ms), sharp after 0.47 s and 0.32 s, back to Fit at once; a step to a kept neighbour at once.
-  12 MP baseline: its thumbnail at 0.16 s and 0.23 s, the whole picture at 4.05 s and 4.14 s,
-  1:1 sharp after 1.57 s and 1.34 s.
-- **Flash:** release images EL71 7,673,092 to 7,690,516 bytes (+17.0 KB, the magnifier icons'
-  five sizes among it), S75 6,179,472 to 6,190,640 (+10.9 KB), S68 6,164,056 to 6,175,224
-  (+10.9 KB). Static RAM unchanged.
-
-*Owner, 2026-12-12:* round 2's choices confirmed: full screen on `9` (Centre zooms), up to
-640 KB of fitted neighbours kept, animations limited to 4 MP.
-
-On 2026-12-13 the owner requested that `#` toggle full screen. Keep `9` as an alias
-and move stepwise zoom-in to the unused `7`, above zoom-out on `*`. Centre still
-toggles between fit and zoom.
+  S75; Centre 1:1 at once (drawn in 100 ms and 30 ms), sharp after 0.47 s and 0.32 s, back to Fit
+  at once; a step to a kept neighbour at once. 12 MP baseline: its thumbnail at 0.16 s and
+  0.23 s, the whole picture at 4.05 s and 4.14 s, 1:1 sharp after 1.57 s and 1.34 s.
 
 ## D77. Video: FFmpeg whole, the sound through audiod
 
@@ -2227,238 +2180,162 @@ toggles between fit and zoom.
 the licence comes after performance, compatibility and quality, and LGPL FFmpeg is fine; when
 decoding is too slow, drop frames and keep the sound in sync and continuous; the formats are
 3GP, MP4/M4V, AVI, FLV and MKV/WebM with H.264, H.263, MPEG-4 Part 2 (Xvid, DivX), MJPEG and
-VP8, and AMR-NB, AAC, MP3 and PCM/ADPCM sound. Details: [video.md](video.md).
+VP8, and AMR-NB, AAC, MP3 and PCM/ADPCM sound. Round 2 (owner, 2026-12-11, from the owner's own
+files): "full FFmpeg", sound decoded in the player for what audiod can't, "never get stuck", the
+CPU at 208 MHz while playing, and a full screen with nothing over the picture. Round 3 (owner,
+2026-12-11, from the real EL71): "a couple say too large and everything else is really laggy
+except for Prostokvashino. Also pressing # rotates the screen wrong way. the flv file crashed
+the phone". Details: [video.md](video.md).
 
 - **Decision: FFmpeg 9.1's libavformat and libavcodec, one copy for every container and video
   codec**, vendored as the subset that is compiled (`third_party/ffmpeg`, PROVENANCE), with
-  four patches: 8-bit H.264 only, no log text, a macro clash with NuttX's headers, and no
-  network-sized I/O buffer for the player's local files (it grew to 6.8 MB for an
-  interleaved MP4 and failed the open).
+  FW89's patches (8-bit H.264 only, no log text, a macro clash with NuttX's headers, no
+  network-sized I/O buffer for local files, 8-bit HEVC, transforms limited to 8192 points,
+  FLV's resync window of 64 KiB, …; the list is in PROVENANCE).
   - Not the survey's recommendation (B: libavcodec with FW89's own MP4/3GP, AVI, FLV and
     MKV/WebM demuxers, about 300 KB less). libavformat brings FFmpeg's container coverage
     (fragmented MP4, edit lists, odd AVIs, MKV lacing and compressed tracks) and its
-    fuzzing. Linked (EL71): **1,181 KB of flash** for FFmpeg, 17 KB for the engine, 7 KB for
-    the app; **702 KB of static RAM** for FFmpeg's VLC tables (filled when a decoder first
-    opens), the image at 44.9 % of the EL71's firmware region and 35.4 % of the S75's.
+    fuzzing.
+  - **Integer decoders only:** besides the formats above, HEVC (8-bit, `-O2`), MPEG-1/2,
+    Theora; the TS, MPEG-PS and Ogg demuxers; `ac3_fixed`, FLAC and more PCM. Opus through
+    libopus's fixed-point decoder (`third_party/codecs/opus`, BSD-3-Clause) and Vorbis through
+    audiod's Tremor, because FFmpeg's Opus, Vorbis and AAC decoders are floating point (218,
+    105 and 113 M instructions per second of stereo sound under qemu-arm, with about 140 M a
+    second left on the phone). Not MP2 (230 KB of tables for MPEG-1 and DVB files).
+    `--enable-hardcoded-tables` puts tables in flash. Microsoft Video 1 (16-bit) plays native
+    240 × 320 at 25 frames/s on the EL71 (2026-12-13), through direct RGB565 with the same
+    frame lifetime, display eligibility checks and UI fallback as direct VUY. MJPEG is
+    FFmpeg's.
+  - **No AAC in FFmpeg** (owner, 2026-12-14: "Solve the AAC duplication"; of the two decoders,
+    drop FFmpeg's): `aac_fixed` is left out (`tools/video/vendor_ffmpeg.py`, about 188 KB). All
+    AAC is audiod's decoder (D106); a video track of more than two channels plays silent (a
+    stereo track beside it still plays), and Info names no AAC profile for ADTS without a
+    config (TS).
   - Licence: LGPL-2.1-or-later, linked statically. The image is already GPL-2.0 as a whole
-    (phoneME, D61) and AGPL-3.0 with telephony (D30), both compatible with it, and its source
-    is public. Nothing is configured GPL. Every part's licence is in PROVENANCE,
-    THIRD_PARTY.md and About.
-  - 2026-12-13. Use FFmpeg's 16-bit Microsoft Video 1 decoder for native 240 × 320 at
-    25 frames/s on EL71. Direct RGB565 for this codec uses the same frame lifetime,
-    display eligibility checks and UI fallback as direct VUY. Landscape files turn on
-    entering full screen and portrait files stay upright. See [video.md](video.md).
-  - MJPEG: FFmpeg's (TJpgDec in the image would save nothing worth a second path).
+    (phoneME, D61) and AGPL-3.0 (telephony, D30), both compatible with it, and its source is
+    public. Nothing is configured GPL. Every part's licence is in PROVENANCE, THIRD_PARTY.md
+    and About.
 - **Sound: one demuxer, audiod decodes.** The player reads the file once; its AAC, MP3 and AMR
   packets go to audiod as a *feed* track (`AUDIOD_REQ_FEED`, [audiod.md](audiod.md), "Feeds"),
   which decodes them with the decoders music uses and plays them with its mixer, volume, EQ
-  and output; PCM and ADPCM are decoded by FFmpeg in the player and fed as PCM. Opening the
-  file in audiod as well would read the card twice and hold libavformat's index twice (24
-  bytes a sample). Vorbis and Opus (some WebM) play without sound.
-- **Clock and drops:** the sound is the clock (audiod's position, smoothed with the system
-  clock), the system clock when there is none. A late decoder first skips the H.264 loop
-  filter, then non-reference frames, then everything to the next key frame; a frame that is
-  late when decoded is not shown. The sound is never held back for the picture.
+  and output. Opening the file in audiod as well would read the card twice and hold
+  libavformat's index twice (24 bytes a sample). What audiod's decoders don't take is decoded by
+  the engine (`services/video/src/pcm.c`) and fed as PCM, more than two channels mixed to stereo
+  (centre and surround at -3 dB, no LFE). A sound with no decoder plays silent on the system
+  clock, with a toast *No sound: <codec>*. Native FLAC in a video is decoded in the engine; the
+  forced DSP decoder setting is for comparisons only (2026-12-16: in three memory-timed EL71
+  tests it raised ARM busy time by 4 to 22 percentage points).
+- **Clock:** the sound is the clock (audiod's position, smoothed with the system clock), the
+  system clock when there is none. The sound is never held back for the picture. Feeds keep
+  600 ms of PCM ahead of video decoding before the audio decoder's priority is lowered, and
+  background feed fills don't count as overload busy time (a video frame can preempt one for a
+  whole measurement window); file playback keeps 300 ms, and both start at 200 ms (2026-12-16,
+  [audiod.md](audiod.md)).
+- **Never stuck:** the player takes playable stereo over 5.1 and ignores cover pictures and
+  further video streams; video it can't decode (10-bit HEVC included) is refused at once. The
+  file is read through four 32 KB windows (an MP4 without interleaving made libavformat read
+  2.4 MB a second).
+- **Pacing and drops** ([video.md](video.md#h264-pacing), [video.md](video.md#speed); owner,
+  2026-12-13, after QVGA playback on the RAM-booted EL71 showed slow motion for several seconds
+  before a jump):
+  - **H.264:** start dropping non-reference pictures at 20 ms late. Use measured decode time and
+    reorder depth to start the next key frame early. Stop presenting pictures more than 250 ms
+    behind the playback clock. If lag keeps growing past 300 ms, abandon the remaining
+    prediction chain, keep the sound and playhead advancing and restart at a key frame. On very
+    slow material the last timely picture can stay visible until then. While skipping the loop
+    filter, try to keep 16 video packets queued so the deadline check can see approaching key
+    frames even on silent clips; the packet and byte limits and the two-packet minimum hold at
+    other times.
+  - **MPEG-4 Part 2** without frame reordering uses the same clock-based restarts if
+    consecutive pictures miss the 120 ms limit and decoding alone takes longer than one frame
+    period; normal playback survives short stalls, and the normal policy is retried after a
+    seek. For streams with reordered pictures in MPEG-4 and MPEG-2 the original discard
+    threshold eases after one timely picture instead of twelve. The sustained overload rule
+    applies to DivX 3, MS MPEG-4 v2, H.263, Sorenson and Theora too; MPEG-1 with B-frames uses
+    the faster MPEG-2 recovery after a timely reference picture.
+  - **VP8 and MJPEG** use clock-based key selection. MJPEG can start at any picture, so one
+    decode is budgeted and the decoder stays open across jumps. The every-frame mode still
+    decodes all pictures.
+  - **HEVC** uses clock recovery. For HEVC and H.264, a newly selected key is drained if the
+    measured cost of filling the reorder buffer would consume a whole short GOP or the 500 ms
+    lead budget; the two-second key-interval limit for draining stays. For H.264 with at least
+    two reordered pictures, more packets are allowed while the estimated work fits the key
+    deadline, rechecked after every packet. After abandoning a prediction chain with at least
+    one second between keys, up to 850 ms of lead is allowed to restart if reordering alone
+    needs 500 ms. Playback resumes only at the next key after draining.
 - **Speed** (survey estimates at 208 MHz, [video.md](video.md) "Speed limits"): phone videos
   (176 x 144) and QVGA MPEG-4 play smoothly on both phones; QVGA H.264 drops frames on busy
-  scenes; larger H.264 and VP8 play with many frames dropped and the sound whole. Emulator
-  (test/emu/video_test.py): a 240 x 180 H.264 clip at 15 frames/s shows every frame, the
-  picture 13-19 ms after the sound on the EL71 and 3-9 ms on the S75; a 480 x 360 H.264 one at
-  30 frames/s shows 4-5 of its 240 frames, its sound without a gap.
-- **The SDK (0.22)** gets `fw89/video.h` and `fw89_app_keep_screen_on` (no backlight or
-  keypad-lock timeouts while a video plays). An incoming or outgoing call pauses the video.
-- **Not done: a CPU governor request (D70).** A minimum-level client for the player needs
-  `platform/cpu`, which this work didn't touch; while a video plays the CPU is rarely idle, and
-  audiod already holds 52 MHz while the DSP plays the sound.
+  scenes; larger H.264 and VP8 play with many frames dropped and the sound whole. The emulator
+  with `PMB887X_MEMORY_TIMING=1` is taken as the phone's speed (the stock firmware's Java
+  benchmark: 2223 there, 2500 on the phone with Jazelle, [hw/stock-java.md](hw/stock-java.md)
+  fact 11; at most about 10 % slow for C code). Flash images run the hot code from SDRAM
+  (D83).
+- **CPU:** `CPU_CLIENT_VIDEO` holds the idle waits at 208 MHz while a video plays, within the
+  user's cap (D70).
+- **The open runs on the engine's thread;** the caller only waits for the result. (An FLV's
+  probe, run on the UI thread, opened its AAC decoder and ran 5 KB past the UI thread's 16 KB
+  stack into powerd's.) FW89's own stack arrays are 256 bytes or less; the emulator checks the
+  stacks with FLVs nested 40 deep and 60,000 key frames, and a 40-deep MP4.
+- **Full screen** (`#`): the picture alone; the time and progress bar only while scrubbing and
+  for 2 s after a seek, scrub, play or pause. It turns counter-clockwise, as the stock player
+  ([hw/stock-video-rotation.md](hw/stock-video-rotation.md)); landscape files turn on entering
+  full screen and portrait files stay upright.
+- **The SDK:** `fw89/video.h` and `fw89_app_keep_screen_on` (0.22: no backlight or keypad-lock
+  timeouts while a video plays); `decoded` in `fw89_video_stats` and TS, MPEG-PS and Ogg Theora
+  in the names and probe (0.26). An incoming or outgoing call pauses the video.
+- **The EL71 uses the DIF colour matrix by default** (owner, 2026-12-13, in debug and release
+  builds, after confirming correct colours on the phone). In the
+  [EL71 hardware run](spikes/S-display-path.md#el71-hardware-2026-12-13), CPU conversion and
+  scaling to RGB565 took 144.753 ms per full-screen picture on average at 208 MHz; the YUV
+  sample mixed modes, so the speedup remains unmeasured.
+  - Uncovered video goes straight to the display as four-byte VUY pixels. Overlays and
+    full-range pictures use RGB565. The S75 and S68 keep their RGB565 default. The playback
+    clock counts as covering the picture only if its band reaches the picture (2026-12-16); a
+    clock entirely in the black border allows direct output during playback. Scrubbing and the
+    technical overlay still use the UI.
+  - If the VUY memory estimate fails, the player retries the estimate for RGB565 with the same
+    safety margin. If a VUY frame allocation fails during playback, it retries with two-byte
+    RGB565 pixels. Either fallback keeps VUY disabled for that open.
 
-*Amended 2026-12-11 (owner): a tighter memory estimate, so that more videos open instead of
-"Video too large"; the safety margin stays.* Details: [video.md](video.md), "Memory".
-- **The estimate follows the stream and FFmpeg's allocations** (`services/video/src/memest.c`)
-  instead of a flat count of pictures (H.264 10, MJPEG 2, others 4, each
-  (w + 64) x (h + 32) x 1.5) and a 1.5 MB read-ahead for every video. H.264's pictures come
-  from its SPS (extradata, or the first packets for Annex B in AVI): the DPB
-  (`max_dec_frame_buffering`, else the level's limit at this size, capped by the references
+**Memory** (owner, 2026-12-11: a tighter estimate, so that more videos open instead of "Video too
+large"; the safety margin stays; owner, 2026-12-12: "the 1.5 MB reserve stays"). Details:
+[video.md](video.md), "Memory".
+- **The estimate follows the stream and FFmpeg's allocations** (`services/video/src/memest.c`).
+  H.264's pictures come from its SPS (extradata, or the first packets for Annex B in AVI): the
+  DPB (`max_dec_frame_buffering`, else the level's limit at this size, capped by the references
   and the reorder depth FFmpeg delays), plus 3 that FFmpeg's decoder and the engine hold beyond
-  it. A missing or malformed SPS counts the old 10. Each picture is FFmpeg's padded planes plus
-  the per-macroblock tables (which the old estimate left out: a third more for H.264), and the
-  decoders' own tables are counted (H.264's context and PPSs, 820 KB).
+  it; a missing or malformed SPS counts 10. HEVC's pictures come from the SPS's DPB. Each
+  picture is FFmpeg's padded planes plus the per-macroblock tables, and the decoders' own tables
+  are counted (H.264's context and PPSs, 820 KB). With VUY direct output on, the views are
+  counted at 4 bytes a pixel.
 - **The read-ahead scales with the bit rate:** 3 s of video (384 KB to 1.5 MB) and 4 s of
-  sound (64 KB to 256 KB), queued packets counted with their overhead. A/V sync, pause and seek
-  are unchanged (the host and emulator tests).
-- **Kept:** the 1.5 MB margin for the rest of the phone (`RESERVE`), the test allocation in the
-  pieces FFmpeg allocates in, and the 2048 x 2048 limit.
+  sound (64 KB to 256 KB), queued packets counted with their overhead. The probe reads 0.5 s
+  and counts no frame rate; the player allocates no second picture after the open.
+- **The margin:** 1.5 MB for the rest of the phone (`RESERVE`), checked as pictures check theirs
+  (D76): free in blocks of any size while the estimate is held, not test-allocated in 64 KB
+  pieces; the test allocation leaves out what the open already holds of the estimate's rest
+  (the engine's stack, file windows and queues, libavformat's read buffer: 237,568 bytes).
+  (Accepted by the owner, 2026-12-12: "That's ok, accept", after the RAM-booted EL71 refused
+  every video once the image grew by 281 KB, [video.md](video.md) "Refused again in the RAM
+  boot".) The 2048 x 2048 limit stays.
 - **Measured, never under:** the decoder's real peak heap on the host for 72 clips (H.264
   Baseline and Main with 1-4 references and B-frames, MPEG-4 ASP, H.263, MJPEG, VP8;
   320 x 240 to 1280 x 720) is below the estimate in every case, by 2-99 %
-  (`ctest video.memory`).
-- **What it opens** (the table in video.md): H.264 Baseline with one reference needs 6.1 MB
-  with the margin at 640 x 480 (9.1 MB before), so it opens on the S75 with the 7.6 MB of the
-  owner's logs; in the emulator, with 12.4-12.6 MB free at idle, H.264 up to 1024 x 576 and
-  Baseline up to 1280 x 720 (12.2 MB) open, where the old estimate stopped at 848 x 480. A
-  1920 x 1080 High clip is still refused (about 40 MB). MPEG-4, H.263 and MJPEG decoded at a
-  reduced size can count a little more than before, which had left out their full-size
-  tables; all of them open on both phones.
-- FFmpeg is unchanged: the estimate reads its state, no patch.
-
-*Amended 2026-12-11 (owner, round 2 from the owner's own files): "full FFmpeg", sound decoded in
-the player for what audiod can't, "never get stuck", the CPU at 208 MHz while playing, and a
-full screen with nothing over the picture.* Details: [video.md](video.md).
-- **More of FFmpeg, integer decoders only:** HEVC (8-bit, patch 0005, `-O2`), MPEG-1/2,
-  Theora; the TS, MPEG-PS and Ogg demuxers; `aac_fixed` (AAC with more than two channels),
-  `ac3_fixed`, FLAC and more PCM. Opus through libopus's fixed-point decoder
-  (`third_party/codecs/opus`, BSD-3-Clause) and Vorbis through audiod's Tremor, because
-  FFmpeg's Opus, Vorbis and AAC decoders are floating point: 218, 105 and 113 M instructions
-  per second of stereo sound under qemu-arm against 25 (libopus), 15 (`aac_fixed`) and FLAC's
-  13, with about 140 M a second left on the phone. All LGPL-2.1-or-later or more permissive;
-  nothing GPL. Not MP2 (230 KB of tables for MPEG-1 and DVB files). Patch 0006 limits FFmpeg's
-  transforms to 8192 points, int32 (1.2 MB of static RAM otherwise); `--enable-hardcoded-tables`
-  puts AAC's tables in flash. Cost: **780 KB of flash, 114 KB of static RAM**; the EL71's image
-  at 50.4 % of its firmware region (45.4 % before), the S75's at 40.9 % (35.9 %).
-- **2026-12-16.** Native FLAC in a video is available through the existing
-  forced DSP decoder setting for comparisons. The default keeps decoding FLAC
-  in the engine. In three memory-timed EL71 tests, forcing DSP decoding raised
-  ARM busy time by 4 to 22 percentage points. See [video.md](video.md).
-- **Sound in the player** (`services/video/src/pcm.c`): what audiod's decoders don't take is
-  decoded by the engine and fed to audiod as PCM, more than two channels mixed to stereo
-  (centre and surround at -3 dB, no LFE). AAC in mono and stereo, MP3 and AMR still go to
-  audiod as before. A sound with no decoder plays silent on the system clock, with a toast
-  *No sound: <codec>*.
-- **Never stuck:** the player takes playable stereo over 5.1 and ignores cover pictures and
-  further video streams; video it can't decode (10-bit HEVC included) is refused at once. Under
-  load it skips non-reference frames first, then the loop filter, key frames only when they
-  come at least every 2 s, jumps to a due key frame 300 ms behind, shows frames up to 120 ms
-  late, and shows something at least every second with long GOPs. The file is read through
-  four 32 KB windows: an MP4 without interleaving made libavformat read 2.4 MB a second.
-- **CPU:** `CPU_CLIENT_VIDEO` holds the idle waits at 208 MHz while a video plays, within the
-  user's cap (D70). The earlier "not done" is done.
-- **Full screen** (`#`): the picture alone; the time and progress bar only while scrubbing and
-  for 2 s after a seek, scrub, play or pause.
-- **SDK 0.26:** `decoded` in `fw89_video_stats`; the names and probe take TS, MPEG-PS and Ogg
-  Theora.
-- **Measured** (emulator, `--icount shift=3`, 8 ns an instruction, near the phone's 208 MHz at
-  1.5 cycles each; relative gains, not the phone's speed), 20 s of each of the owner's files: the 3GP stuck at
-  0:00 plays every frame; the Opus MKV, which never opened, shows 11-14 frames a second; the
-  5.1 + stereo MKV 13-18 with its stereo sound (silent before); the FLAC MKV and the FLV,
-  H.264 High at 30 frames/s with 10 s between key frames, 3-4 (0.7-1.2 before), with sound;
-  the HEVC MP4 (refused before) and the 640 x 480 MPEG-4 MOV (3 frames in 16 s before) 1.5-2,
-  in real time with sound; the 1080p MKV is refused at once. The table is in video.md,
-  "Speed".
-
-*Amended 2026-12-11 (owner, round 3 from the real EL71, cable RAM boot): "a couple say too
-large and everything else is really laggy except for Prostokvashino. Also pressing # rotates
-the screen wrong way. the flv file crashed the phone".* Details: [video.md](video.md).
-- **The open runs on the engine's thread.** `fw89_video_open` ran libavformat's probe on the
-  UI thread (16 KB of stack); an FLV's probe opens its AAC decoder, whose VLC and transform
-  tables take about 12 KB of stack, and ran 5 KB past the UI thread's stack into powerd's,
-  which sits below it. The caller now only waits for the result. FW89's own stack arrays are
-  256 bytes or less; the emulator checks the stacks with FLVs nested 40 deep and 60,000 key
-  frames, and a 40-deep MP4.
-- **Full screen turns counter-clockwise**, as the stock player
-  ([hw/stock-video-rotation.md](hw/stock-video-rotation.md)).
-- **Memory, for a 6 MB RAM boot; the 1.5 MB margin stays:** FFmpeg patch 0007 makes FLV's
-  resync window 64 KiB (2 MB of context per FLV before); the probe reads 0.5 s and counts no
-  frame rate; HEVC's pictures come from the SPS's DPB (the owner's MP4: 3.6 → 1.9 MB);
-  the player no longer allocates a second picture after the open.
-- **Long GOPs behind the sound show a frame every 100 ms instead of 250:** the reference
-  frames are decoded anyway, and showing them costs no measurable decoding.
-- **Calibration:** the emulator with `PMB887X_MEMORY_TIMING=1` (the stock firmware's Java
-  benchmark: 2223 there, 2500 on the phone with Jazelle, [hw/stock-java.md](hw/stock-java.md)
-  fact 11) is taken as the phone's speed, at most about 10 % slow for C code; it decodes the
-  owner's files 0.85-1.4 times as fast as round 2's `--icount shift=3`. A flash boot is 4-5
-  times slower there than the RAM boot (the decoders' code fetched from NOR); copying
-  FFmpeg's hot code to SDRAM is left to the platform.
-- **Cost:** about 2.5 KB of flash (the HEVC SPS reader, the scaler's loop), no static RAM;
-  2 MB less heap for every open FLV.
-
-*Owner, 2026-12-12:* the 1.5 MB reserve stays. HEVC after another video is to be fixed at its
-cause: the GPRS allocations left between the large free blocks while a video plays.
-
-*GPRS heap task, 2026-12-12:* the two blocks were libosmo-gprs's RLC/MAC entity (123,848 bytes,
-made at the GPRS attach about 30 s after the start and kept while attached) and an uplink TBF's
-RLC block store (114,688 bytes; on a receive-only boot that TBF never ends). Nearly all of both
-was storage FW89 never uses, so they are made small rather than moved: an unread copy of the
-assignment message in the entity, and a block store and window arrays sized for EGPRS's sequence
-space, where FW89 does GPRS only (`third_party/osmocom/patches/rlcmac-dl-ass-no-copy.patch`,
-`rlcmac-gprs-sns.patch`): 144 and 14,336 bytes. A pool, a fixed region or early allocation
-would have kept the 240 KB of the 6 MB RAM boot reserved; the build fails if they grow back
-(`third_party/osmocom/port/rlcmac_size.c`). Measurements in [video.md](video.md) "Memory".
-*The owner, 2026-12-12:* EDGE is planned (telephony-plan G5). `rlcmac-gprs-sns.patch` then goes:
-an EGPRS TBF needs the full 1024-entry sequence space. Size the block store per TBF instead
-(GPRS's 128 entries for a GPRS TBF, EGPRS's only for an EGPRS one, about 115 KB while it lasts),
-and change `rlcmac_size.c`'s limit with it, so a GPRS-only phone keeps the 14 KB store.
-
-*Video memory task, 2026-12-12; accepted by the owner the same day ("That's ok, accept")* (the RAM-booted EL71 refused every video after the archive SDK
-made the image 281 KB larger; [video.md](video.md) "Refused again in the RAM boot"): the margin
-stays 1.5 MB, but it is checked as pictures check theirs (D76): free in blocks of any size while
-the estimate is held, not test-allocated in 64 KB pieces. The test allocation leaves out what the
-open already holds of the estimate's rest (the engine's stack, file windows and queues,
-libavformat's read buffer: 237,568 bytes), which it had counted twice. With the display-path
-prototype "yuv" on, the views are counted at 4 bytes a pixel.
-
-*H.264 pacing, 2026-12-13.* The owner reported QVGA playback on the RAM-booted EL71
-showing slow motion for several seconds before a jump. This supersedes the round 3 rule
-that showed an arbitrarily late frame every 100 ms for long GOPs. Start dropping H.264
-non-reference pictures at 20 ms late. Use measured decode time and reorder depth to
-start the next key frame early. Stop presenting pictures more than 250 ms behind the
-playback clock. If lag keeps growing past 300 ms, abandon the remaining prediction chain,
-keep the sound and playhead advancing and restart at a key frame. On very slow material the
-last timely picture can stay visible until then. See [video.md](video.md#h264-pacing).
-
-*Video feed scheduling, 2026-12-16.* Keep 600 ms of PCM ahead of video decoding
-before lowering the audio decoder priority. Exclude background feed fills from overload
-busy time because a video frame can preempt one for an entire measurement window.
-File playback retains 300 ms and both still start at 200 ms. See [audiod.md](audiod.md).
-
-*H.264 read-ahead, 2026-12-16.* While skipping the loop filter, try to keep 16 video
-packets queued so the existing deadline check can see approaching key frames even on silent
-clips. Keep the packet and byte limits and the original two-packet minimum at other times.
-No change to the presentation deadlines or to which pictures may be discarded.
-
-*MPEG-4 recovery, 2026-12-16.* Use the same clock-based restarts for MPEG-4 Part 2
-without frame reordering if consecutive pictures miss the 120 ms limit and decoding
-alone takes longer than one frame period. Preserve normal MPEG-4 playback through
-short stalls and retry the normal policy after a seek. For streams with reordered
-pictures in MPEG-4 and MPEG-2 keep the original discard threshold but ease it after one timely picture
-instead of twelve, so that skipping B-frames does not prolong a short stall.
-See [video.md](video.md#speed).
-
-*VP8 and MJPEG recovery, 2026-12-16.* Use clock-based key selection for both.
-MJPEG can start at any picture, so budget one decode and keep the decoder open
-across jumps. The every-frame mode still decodes all pictures.
-
-*HEVC and delayed random access pictures, 2026-12-16.* Use clock recovery
-for HEVC. For HEVC and H.264, drain a newly selected key if the measured
-cost of filling the reorder buffer would consume a whole short GOP or the
-500 ms lead budget. Keep the two-second key-interval limit for draining.
-For H.264 with at least two reordered pictures, allow additional packets
-while the estimated work fits the key deadline. Recheck after every packet.
-After abandoning a prediction chain with at least one second between keys,
-allow up to 850 ms of lead to restart if reordering alone needs 500 ms.
-Resume only at the next key after draining. See [video.md](video.md#speed).
-
-*Other codecs, 2026-12-16.* Apply the sustained overload rule for MPEG-4
-to DivX 3, MS MPEG-4 v2, H.263, Sorenson and Theora. MPEG-1 with B-frames
-uses the faster MPEG-2 recovery after a timely reference picture.
-
-*Amended 2026-12-13 (owner).* **EL71 video uses the DIF colour matrix by default**
-in debug and release builds. The owner confirmed correct colours on the phone and
-approved the default. In the [EL71 hardware run](spikes/S-display-path.md#el71-hardware-2026-12-13),
-CPU conversion and scaling to RGB565 took 144.753 ms per full-screen picture on
-average at 208 MHz. The YUV sample mixed modes, so the speedup remains unmeasured.
-
-- Uncovered video can go straight to the display as four-byte VUY pixels. Overlays
-  and full-range pictures use RGB565. The S75 and S68 retain their RGB565 default.
-  As of 2026-12-16 the playback clock counts as covering the picture only if its band
-  reaches the picture. A clock entirely in the black border allows direct output
-  during playback. Scrubbing and the technical overlay still use the UI.
-- If the VUY memory estimate fails, the player retries the estimate for RGB565 with
-  the same safety margin. If a VUY frame allocation fails during playback, it retries
-  with two-byte RGB565 pixels. Either fallback keeps VUY disabled for that open.
-
-- **Amended 2026-12-14 (owner: "Solve the AAC duplication"; of the two decoders, drop FFmpeg's):**
-  `aac_fixed` is left out of FFmpeg (`tools/video/vendor_ffmpeg.py`), about 188 KB. All AAC is
-  audiod's decoder (D106); a video track of more than two channels plays silent (a stereo
-  track beside it still plays), and Info names no AAC profile for ADTS without a config (TS).
+  (`ctest video.memory`). What opens where is the table in video.md. FFmpeg is unchanged: the
+  estimate reads its state.
+- **HEVC after another video** is fixed at its cause (owner, 2026-12-12): the GPRS allocations
+  left between the large free blocks while a video plays. They were libosmo-gprs's RLC/MAC
+  entity (123,848 bytes, made at the GPRS attach and kept while attached) and an uplink TBF's
+  RLC block store (114,688 bytes). Nearly all of both was storage FW89 never uses, so they are
+  made small rather than moved: an unread copy of the assignment message in the entity, and a
+  block store and window arrays sized for EGPRS's sequence space, where FW89 does GPRS only
+  (SieGSM's `third_party/osmocom/patches/rlcmac-dl-ass-no-copy.patch`, `rlcmac-gprs-sns.patch`):
+  144 and 14,336 bytes. A pool, a fixed region or early allocation would have kept the 240 KB of
+  the 6 MB RAM boot reserved; the build fails if they grow back (`rlcmac_size.c`). *The owner,
+  2026-12-12:* EDGE is planned (telephony-plan G5). `rlcmac-gprs-sns.patch` then goes: an EGPRS
+  TBF needs the full 1024-entry sequence space. Size the block store per TBF instead (GPRS's 128
+  entries for a GPRS TBF, EGPRS's only for an EGPRS one, about 115 KB while it lasts), and
+  change `rlcmac_size.c`'s limit with it, so a GPRS-only phone keeps the 14 KB store.
 
 ## D78. Java drawing and PNG decoding are native, the Java loops their reference
 
@@ -2475,9 +2352,8 @@ with the stock firmware; the stock's drawing is native and most of the gap
   JDK (test/emu/java_bench.py, `check.sh`). A change to a native changes the twin with it.
 - **PNG:** lodepng's zlib inflates, C unfilters; the Java inflater stays the fallback for what
   the native refuses.
-- **Not taken now:** Jazelle (needs an upward Java stack and the phone to test, the emulator
-  has none: emu-gaps/2026-12-11-no-jazelle.md) and the dynamic compiler.
-- **Amended (D80, Java speed round 2):** the dynamic compiler is on.
+- **Faster still:** the dynamic compiler is on (D80); Jazelle is a back end off by default
+  until the phone has run it (D82; the emulator has none: emu-gaps/2026-12-11-no-jazelle.md).
 
 ## D79. The text and hex viewer: files of no known type, laid out a screen at a time
 
@@ -2537,15 +2413,15 @@ anywhere in free memory, and Jazelle kept as a probe until the phone's results a
   a frame whose monitor block the interpreter walked to the end of memory (a phone crash);
   the cause in the compiler was not found. An arraycopy at a constant position is compiled
   with `add_imm()` (patch 0012).
-- **A way back per phone:** `/data/apps/java/nojit` turns the compiler off for the next runs.
+- **A way back per phone:** `/data/fw89var/java/nojit` (D113) turns the compiler off for the
+  next runs.
 - **A MIDlet's heap needs one block; its reserve needs only free memory**
   (`java_midp_heap_bytes()`): a long-lived block allocated during a run must not shrink the
   next MIDlet's heap.
-- **Jazelle stays a probe** (`fw89 java jazelle probe|run`, debug console; hal/jazelle.h,
-  platform/jazelle.h, internal): it reads the Jazelle registers and runs bytecodes through
-  `BXJ` with every exit back to the console. A back end (java.md "Jazelle": phoneME's
-  `ENABLE_JAZELLE` path, whose ARM code is not open) waits for the owner's results on the phone.
-  **Amended by D82:** the probe ran bytecode on the S75; the back end exists, off by default.
+- **The Jazelle probe** (`fw89 java jazelle probe|run`, debug console; hal/jazelle.h,
+  platform/jazelle.h, internal) reads the Jazelle registers and runs bytecodes through `BXJ`
+  with every exit back to the console. It ran bytecode on the owner's S75; the back end is D82's,
+  off by default.
 - **Not taken:** the VM's product build (no speed; it loses the trace file and the VM's
   messages), interpreter placement in SRAM/TCM and EBU timing (the compiler makes the
   interpreter matter less, and the emulator's memory model can't judge them:
@@ -2580,8 +2456,7 @@ ahead; confirmed by the owner on 2026-12-12.
   filters fall back to the base level), antialiasing and dithering (hints ignored, as the
   specification allows), a second rasteriser for 16-bit targets.
 
-*Owner, 2026-12-12:* confirmed. The licences of the alternatives are in
-[java.md](java.md) "M3G", "Licences".
+The licences of the alternatives are in [java.md](java.md) "M3G", "Licences".
 
 ## D82. Java: a Jazelle DBX back end for the interpreter, off until the phone has run it
 
@@ -2605,17 +2480,16 @@ ahead; confirmed by the owner on 2026-12-12.
   The VM's tick clears JE so that its thread leaves Jazelle and sees the tick at the next
   branch; the slice loop sets it again. One Jazelle user, CP14 untouched by NuttX: the
   configuration stays valid across thread switches, + 0x410 answers if not.
-- **Off by default:** `/data/apps/java/jazelle` turns it on for the next runs, `/data/apps/java/nojazelle`
-  off whatever else; `fw89 java jazelle on|off|status` on the debug console. The default
-  changes only after the owner's phone results (tmp/NEXT-java-jazelle2.txt in the task's
-  worktree): the experiments (`fw89 java jazelle tests|scan|preempt|selftest`) and bench.jar
-  and JBenchmark with it on and off.
+- **Off by default:** `/data/fw89var/java/jazelle` (D113) turns it on for the next runs,
+  `/data/fw89var/java/nojazelle` off whatever else; `fw89 java jazelle on|off|status` on the
+  debug console. The default changes only after the owner's phone results: the experiments
+  (`fw89 java jazelle tests|scan|preempt|selftest`) and bench.jar and JBenchmark with it on and
+  off.
 - **Costs:** the interpreter without TOS caching (measured in java.md "Jazelle", Costs), the
   image 14.6 KiB smaller.
-- **Amended 2026-12-12:** the empty Java stack (`ENABLE_FULL_STACK` 0) broke the interpreter
-  alone: `newarray`'s slow case wrote over the frame's stack bottom pointer and collections
-  crashed (java.md "Jazelle", patch 0017). Fixed in phoneME, the decision stands; the
-  interpreter-only run is a check.sh test (`java-nojit`).
+- **The interpreter alone** is a check.sh test (`java-nojit`): the empty Java stack
+  (`ENABLE_FULL_STACK` 0) once broke it (`newarray`'s slow case wrote over the frame's stack
+  bottom pointer; fixed in phoneME, patch 0017, java.md "Jazelle").
 - **Not taken:** compiled code under Jazelle (the compiler's code is ARM; nothing to gain),
   Jazelle for the cross ROM generator (its C interpreter cannot run an upward stack, and the
   ROM holds no compiled code), the c4 words of the stock's configuration (unknown meaning;
@@ -2638,14 +2512,14 @@ ahead; confirmed by the owner on 2026-12-12.
   (`pmb887x_code_sync()`); nothing in it runs before (checked over the early boot's call graph).
   It is a list of archive members, not code annotations: the Java VM's and FFmpeg's sources are
   untouched.
-- **Cost:** 962-969 KiB of SDRAM (release 985,600 bytes on the EL71, 985,664 on the S75; debug
-  992,000; 1,023,648 since D81's M3G renderer joined `libfw89_javad`), 6 KiB more flash for veneers. The idle heap on a debug flash boot: EL71 13,183,904
-  to 12,064,488 bytes free, S75 12,928,456 to 11,884,520.
+- **Cost:** about 1 MB of SDRAM (1,023,648 bytes on the EL71 debug image with D81's M3G
+  renderer in `libfw89_javad`), 6 KiB more flash for veneers; the idle heap on a debug flash
+  boot is about 1.1 MB smaller.
 - **Gain in the emulator's memory timing:** 5-15 % in video (MVI 5.8 to 6.1-6.3 shown/s, Aloe
   Vera 2.6-2.8 to 3.0-3.1, the 3GP's load 79 to 76 %), MP3 decode 4-5 %, `java_bench.py` 11 %
-  on the S75, JBenchmark unchanged. The RAM boot is no faster than this: round 3's
-  "4-5 times slower" for flash boots was measured in host time and doesn't reproduce on the
-  phone's clock. The model charges a NOR line only about 1.3 times an SDRAM line, so the
+  on the S75, JBenchmark unchanged. The RAM boot is no faster than this (a first "4-5 times
+  slower" for flash boots was measured in host time and doesn't reproduce on the phone's
+  clock). The model charges a NOR line only about 1.3 times an SDRAM line, so the
   phone's gain could be larger. Only a flash boot on the phone, before and after, can tell.
 - **One section, not per-subsystem overlays:** overlays would save SDRAM only while no video
   or MIDlet runs, need a loader and a reload on every switch, and the heap a video needs is the
@@ -2673,117 +2547,80 @@ overlays under "Not taken" above), so a flash boot need not give up the whole 1 
 for Siemens phones: 132x176 and 320x240 … I want to support SGOLD phones too in the future"*, then
 "Yes go ahead" to the plan below. Amends D66 ("one image per board").
 
-- **Two images for the Siemens SGOLD2 phones, by screen:** 132x176 (S75, S68, and later phones of
-  that size) and 240x320 (EL71 and later ones). Each has every feature (D66 otherwise stands) and
-  the drivers of every phone in its group. Release and debug, flash and RAM-boot forms as now.
+- **The images** (`boards/images.toml`): `sgold2-132x176` (header id `132x176`) for the S75 and
+  the S68, `sgold2-240x320` (header id `240x320`) for the EL71 and the E71, and `sgold-132x176`
+  for the S66 (SGOLD, PMB8875: a separate installed executable for its 8 MiB RAM and
+  chip-specific startup, D92, D93). Each has every feature (D66 otherwise stands) and the
+  drivers of every phone in its group. Release and debug, flash and RAM-boot forms.
+  `tools/fw89.py build --board sgold2-132x176`, or `--board s75`/`s68`, builds the shared image
+  once and gives each phone its view of it in `build/<phone>[-debug]/`
+  ([development.md](development.md#building-fw89)). Its header names the image, has hardware
+  ID 0 and lists only the regions every phone of it shares, so `fw89img build-flash` takes it
+  with either phone's map. The boards have the same installed layout; boot selects the display,
+  keypad and audio settings using the detected board. A complete emulator flash still needs its
+  own model's bootcore, EEPROM and flash map. Hardware validation for the E71 remains open.
 - **The board is a table, chosen at start:** `boards/<b>.toml` is compiled into const board
-  descriptors inside the image instead of a per-board `board.h`; compile-time `FW89_BOARD_*`
-  switches become run-time checks on the descriptor.
+  descriptors (`struct fw89_board`, one per board of the image); `fw89_board()` returns the one
+  the start picked, from `hal/` upward (`hal/` stays OS-agnostic). What is fixed at compile time
+  must be the same on every board of an image, or boardgen refuses it: the CPU, RAM size, panel
+  size (the UI's density), backlight, PMIC and its address, flash base and size, the fw, stock,
+  crashlog and apps regions, a GPIO name's pin. `FW89_IMAGE_HAS_<PHONE>` leaves out the code of
+  phones an image doesn't carry; the HAL test images and host tests are one-board images and use
+  it for their compile-time choices. The stock's PMIC values per PMIC type, and which types a
+  board's stock accepts, are descriptor data too (`[[pmic.stock]]`, `hal/src/pmic/pmic_type.c`).
 - **Detection, read-only, before any board-specific write** ([hw/boot-handover.md](hw/boot-handover.md)
-  facts 22–25, 43–45): 1. `SCU_CHIPID` (SGOLD or SGOLD2); 2. the flash chips by CFI on chip selects
-  0, 2 and 3 (maker, device, block sizes), as the bsp's flasher89 does; 3. the HW_DET straps, read
-  the stock's way with the chip family's numbering; 4. the bootcore's name and version in flash,
-  and if needed the stock firmware's model string. All of them must match exactly one descriptor;
-  otherwise FW89 prints what it found and stops, as the stock stops on "Invalid HW". The PMIC
-  watchdog is served from the first instructions as now (PM_WADOG on DSPOUT1 in every Siemens base).
-- **Stock data moves to install time:** the image carries no phone's stock data. What the build
-  copies from the owner's fullflash today (the DSP stream, the flash layout's kept regions) is
-  added per phone by the install step (`tools/fw89.py flash`, the kit, the card-boot packages),
-  or found by the firmware in the phone's own flash at run time. Install packages stay per phone.
-- **SGOLD (x65, PMB8875):** S66 uses the same detection approach and a separate installed
-  executable for its 8 MiB RAM and chip-specific startup (D92, D93).
-- **First step:** the S75 and the S68 share one 132x176 image; the EL71 image follows.
-
-*Amended 2026-12-12 (coordinator), the first step as built:*
-- **Images:** `boards/images.toml` lists them: `sgold2-132x176` (header id `132x176`) with the S75
-  and the S68, and `el71` with the EL71 alone. `tools/fw89.py build --board sgold2-132x176`, or
-  `--board s75`/`s68`, builds the shared image once and gives each phone its view of it in
-  `build/<phone>[-debug]/` ([development.md](development.md#building-fw89)). Its header names the
-  image, has hardware ID 0 and lists only the regions every phone of it shares (fw, stock,
-  crashlog, apps), so `fw89img build-flash` takes it with either phone's map.
-- **Descriptors:** boardgen writes one `struct fw89_board` per board of the image; `fw89_board()`
-  returns the one the start picked, from `hal/` upward (`hal/` stays OS-agnostic). What is fixed
-  at compile time must be the same on every board of an image, or boardgen refuses it: the CPU,
-  RAM size, panel size (the UI's density), backlight, PMIC and its address, flash base and size,
-  the fw, stock, crashlog and apps regions, a GPIO name's pin. `FW89_IMAGE_HAS_<PHONE>` leaves out
-  the code of phones an image doesn't carry; the HAL test images and host tests are one-board
-  images and use it for their compile-time choices. The stock's PMIC values per PMIC type, and
-  which types a board's stock accepts, are descriptor data too (`[[pmic.stock]]`,
-  `hal/src/pmic/pmic_type.c`).
-- **Detection** (`hal/src/board/board_detect.c`, before the clocks and EBU set-up, with the PMIC
-  watchdog served): `SCU_CHIPID`; the dies' IDs and CFI sizes on CS0, CS2 and CS3, from SRAM,
-  each window saved and restored, CS3 only when CS2 answers, as the stock probes; the straps
-  (400 + straps on the SGOLD2); the bootcore's name and version at the SGOLD2 and ELKA places.
-  Each board lists the die sets it accepts (`[detect] flash`). The matcher
+  facts 22–25, 43–45; `hal/src/board/board_detect.c`, before the clocks and EBU set-up, with the
+  PMIC watchdog served from the first instructions, PM_WADOG on DSPOUT1 in every Siemens base):
+  `SCU_CHIPID` (SGOLD or SGOLD2); the dies' IDs and CFI sizes on CS0, CS2 and CS3, from SRAM,
+  each window saved and restored, CS3 only when CS2 answers, as the stock probes; the HW_DET
+  straps, read the stock's way with the chip family's numbering (400 + straps on the SGOLD2);
+  the bootcore's name and version at the SGOLD2 and ELKA places. The matcher
   (`hal/src/board/board_match.c`) is pure and host-tested; no match or several print
-  `FW89 <image>: Invalid HW: …; switching the phone off` and switch off. The S75's Intel and
-  Spansion pairs, the S68's ST die and the EL71's ST and Intel dies are listed; the stock model
-  string is not needed so far (the straps tell the S68 from the EL71).
+  `FW89 <image>: Invalid HW: …; switching the phone off` and switch off, as the stock stops on
+  "Invalid HW".
+- **Stock data:** each phone's is bundled into the image at build time, and every phone of an
+  image needs its fullflash; the image never reads it from the phone (D124). The bootcore and
+  EEPROM always come from the destination phone.
 - **Kept per phone:** NuttX's NSH image, the bare-metal image and the RAM-boot payloads (install
-  packages), and every install step. The image holds no stock data: `fw89.py flash` and the kit
-  put each phone's own in at install, as before. The per-phone builds keep their board data out
-  of the phone's view (`build/<phone>/gen-bare/` for the bare-metal and HAL test images; NSH and
-  RAM builds have out directories of their own), so building them never changes the view's
-  `gen/` (found by check.sh: a HAL test build had replaced the view's flashmap).
+  packages), and every install step. The per-phone builds keep their board data out of the
+  phone's view (`build/<phone>/gen-bare/` for the bare-metal and HAL test images; NSH and RAM
+  builds have out directories of their own), so building them never changes the view's `gen/`.
 
-*Amended 2026-12-13 for the E71 emulator and embedded audio.*
-
-The three installed images are `sgold-132x176` for S66, `sgold2-132x176` for S75 and S68,
-and `sgold2-240x320` for EL71 and E71. The latter carries the header ID `240x320`.
-The boards have the same installed layout. Boot selects the display, keypad and audio
-settings using the detected board. A complete emulator flash still needs its own
-model's bootcore, EEPROM and flash map. Hardware validation for E71 remains open.
-
-With a configured donor the build embeds verified audio resources for that phone in
-the installed image. These may travel in the generated kits and stay outside version
-control. *D124:* every phone of an image needs its donor; the build fails without one, and the
-image never reads the resources from the phone.
-The bootcore and EEPROM always come from the destination phone.
-
-### D84 amendment, 2026-12-16, S75 flash boot
-
-Select the S75 flash timings using both probed dies before switching clocks.
-Require CFI 0002 and extended ID 2230 on both 0001:227E parts. The installed
-image sets volatile burst mode on each S29WS256N from SRAM and uses CS6 for
-commands to the second die. RAM boot keeps asynchronous access. The write
-policy for FFS remains unchanged. See [stock evidence](hw/s75-flash-boot.md).
-
-On S68, select the same Intel pair timings as S75 for the probed
-0089:880D and 0089:881C pair on installed boot. The single ST die and
-the RAM boot retain their existing profiles ([S68 evidence](hw/board-s68.md)).
-
-### D84 amendment, 2026-12-16, accept every board the stock accepts
-
-*Owner, 2026-12-16: "I want to support every board supported by stock on every supported
-phone."* What a board accepts comes from the phone's stock, read by a tool over the owner's
-dumps ([stock-analysis.md](stock-analysis.md)), not from one emulator profile or one handset.
+**Every board the stock accepts** (owner, 2026-12-16: "I want to support every board supported by
+stock on every supported phone."). What a board accepts comes from the phone's stock, read by a
+tool over the owner's dumps ([stock-analysis.md](stock-analysis.md)), not from one emulator
+profile or one handset.
 
 - **SGOLD:** the straps are read after the stock's pin setup on every build, flash and RAM boot.
   A board matches on chip, flash, bootcore, the model at A0000210 and the mobile type
   (`straps & 0x1F`) its stock requires; bits 5-7 (RF, band, step-up) vary between revisions and
   are not compared. CX70's stock has no check, so any type is accepted with its model
-  ([hw/sgold-hwid.md](hw/sgold-hwid.md)). Replaces the exact strap byte per phone.
+  ([hw/sgold-hwid.md](hw/sgold-hwid.md)).
 - **Checked against the stocks:** `tools/re/stock_hwid.py --check` fails when boardgen's table
   and a stock disagree; it runs as a host test when `FW89_STOCK_DUMPS` is set.
 - **Flash chips** (owner, 2026-12-16: "FW89 should work with all supported chips from all the
   phones, it should be friendly to hardware modifications as long as it can support hardware"):
-  a board names die layouts, not chips: `* 64M` or `* 32M` + `* 32M` on the SGOLD2, `* 32M`
-  (`* 32M` + `* 32M` on the SK65) on the SGOLD. Any die whose CFI command set FW89's driver
-  programs (0001, 0200, 0002) fits, so every chip of every supported stock's table in a layout
-  the phone maps, and mods from another phone's list. The EBU timings follow the dies, from the
-  stocks' facts ([hw/flash-chips.md](hw/flash-chips.md) facts 5-8, `hal_board_flash_timing()`),
-  not the phone; the S68's own burst values stay with the S68. Replaces the exact pairs
-  (S75 0001:227E with 2230, the S68 Intel pair case, the EL71/E71 IDs, the SGOLD 880D).
+  a board names die layouts, not chips (`[detect] flash`): `* 64M` or `* 32M` + `* 32M` on the
+  SGOLD2, `* 32M` (`* 32M` + `* 32M` on the SK65) on the SGOLD. Any die whose CFI command set
+  FW89's driver programs (0001, 0200, 0002) fits, so every chip of every supported stock's table
+  in a layout the phone maps, and mods from another phone's list. The EBU timings follow the
+  dies, from the stocks' facts ([hw/flash-chips.md](hw/flash-chips.md) facts 5-8,
+  `hal_board_flash_timing()`), not the phone; the S68's own burst values stay with the S68.
   `tools/re/stock_flash.py --check` fails when a board refuses a chip of its stock's table.
   - *Owner, 2026-12-17: "yes" (both points below).* A die outside the stocks' timing facts (another ID, or a known
     one in another position) is accepted when its command set and size fit and runs on the
     slowest asynchronous timing, CS0/CS2 BUSCON 80520637, BUSAP FFFFFFFF, no burst: slower
     code fetch, but no read configuration a chip might not have. A die larger than the phone's
     map, a die on CS3 and command set 0003 (the W18 parts of the SGOLD layout A table) are
-    refused, as before.
+    refused.
   - `/data` is kept only on dies FW89 can write while running from the flash: a data block
     may not share a read-while-write partition with the fw and apps regions. A die without
     partitions under the code starts without `/data` (doc/hw/flash-chips.md fact 11).
+  - **The S75's S29WS256N** (2026-12-16): the timings are selected from both probed dies
+    before switching clocks; the installed image sets volatile burst mode on each S29WS256N
+    from SRAM and uses CS6 for commands to the second die. RAM boot keeps asynchronous access.
+    The write policy for FFS is unchanged. See [stock evidence](hw/s75-flash-boot.md) and
+    [S68 evidence](hw/board-s68.md).
 - **Backlight:** the switch that starts VBOOST (the PMIC's LED2 to an external step-up, or the
   PMIC's own VBOOST_EN), the interlock and the pins on VBOOST are board data (`[light]`, R65
   boards); hal/light and the SGOLD light driver have both paths and pick by the detected board,
@@ -2798,9 +2635,8 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
 
 - **Now:** FW89's own interpreter (MIT, written from [hw/audio-scripts.md](hw/audio-scripts.md))
   runs the phone's stock audio script. The script is taken from the owner's fullflash, checked
-  against known hashes, never committed, and placed per phone at install time (D84). Playback,
-  MIDI and volume make routing requests; the personality graphs and route.c tables go once the
-  emulator acceptance passes. The call scenarios come with voice calls.
+  against known hashes, never committed, and bundled per phone into the image at build time
+  (D124). Playback, MIDI, volume and calls (D91) make routing requests.
 - **Later, the replacement:** FW89's own routing description (its own format and code, MIT) for
   the scenarios FW89 uses, written from the facts. The hardware values in it are facts (D38).
   The stock script then stays only as a test oracle: `tools/audio_scripts.py` simulates each
@@ -2808,25 +2644,17 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   PMIC writes and DSP commands. When that passes for every scenario FW89 uses, the script leaves
   the install packages. Tracked as task T4.6c in the roadmap.
 
-*How "Now" was done (T4.6b, 2026-12-12):*
-- **Delivery:** stock-region entry type 4, copied by fw89img like the DSP stream: at the board's
-  `[audio] script` address or found by the header's format words, accepted only by SHA-256 over
-  its listed length (EL71v45, S75v40, S75v47, S68v52 and the owner's S68v31). The blob guard
-  lists the five hashes. *Extended 2026-12-12 (owner: "explore the fullflashes … for other
-  versions"):* the stock versions of the owner's collection with the same interpreter, EL71 v12,
-  v22, v31, v41; S75 v31, v32, v35, v42, v52; S68 v38, v47 (11 distinct scripts in all;
-  [hw/firmware-versions.md](hw/firmware-versions.md)). A RAM boot finds it in the stock firmware the same way. *Amended
-  2026-12-12, accepted by the owner the same day ("D85: accept")* (the owner's EL71 logged `no accepted routing script (-2)`: a vkp patch can change
-  bytes inside the script, firmware-versions.md fact 9): the RAM-boot payload, an install package,
-  also carries the accepted script of the build's base fullflash, used only when the phone's
-  firmware has none (doc/ramboot.md). The script is
-  per phone: fw89img writes the flashed phone's own script into that phone's stock region, and
-  the firmware takes the accepted hashes from the detected board's descriptor
-  (`fw89_board()->audio_script_*`, D84), so the shared S75+S68 image carries no script and no
-  per-phone choice at compile time. *Amended by D124 (2026-12-18): each phone's script is bundled
-  into the image and RAM payload at build time (hashes checked there), one per phone of a shared
-  image; the stock region, the RAM boot's firmware search, the payload placeholder and the
-  run-time hash check are gone.*
+*How "Now" is done (T4.6b, 2026-12-12):*
+- **Delivery:** each phone's script is bundled into the image and RAM payload at build time
+  (D124; one per phone of a shared image, hashes checked there), found at the board's `[audio]
+  script` address or by the header's format words, accepted only by SHA-256 over its listed
+  length. The accepted versions are those of the owner's collection with the same interpreter
+  (owner, 2026-12-12: "explore the fullflashes … for other versions"): EL71 v12, v22, v31, v41,
+  v45; S75 v31, v32, v35, v40, v42, v47, v52; S68 v31, v38, v47, v52
+  ([hw/firmware-versions.md](hw/firmware-versions.md)). The firmware takes the accepted hashes
+  from the detected board's descriptor (`fw89_board()->audio_script_*`, D84). A vkp patch can
+  change bytes inside the script (firmware-versions.md fact 9): the image carries the accepted
+  script of the build's fullflash, not the phone's.
 - **Interpreter:** `platform/audio/route_script.c`, cross-tested against the oracle on synthetic
   scripts and about 600 scenario sequences per phone. The ASP rule and the bit 2 vote were read
   from the stock code (audio-scripts.md facts 16 and 51); the external amplifier client is
@@ -2836,9 +2664,9 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   `hal_pmic_script_write()`. A volume step's wait suspends the request instead of blocking the
   player (architecture.md, "Audio routing").
 - **Acceptance:** test/emu/audio_route_test.py on el71, s75 and s68: every traced PMIC write and
-  DSP command matched. Then route.c's gain tables, the personality graphs and the fixed
-  hal_pmic_audio sequences were removed. The only value that changed is the S75 headset curve,
-  now the S75 script's (audio-scripts.md, "FW89").
+  DSP command matched. route.c's gain tables, the personality graphs and the fixed
+  hal_pmic_audio sequences are gone; the S75 headset curve is the S75 script's
+  (audio-scripts.md, "FW89").
 
 ## D86. The SCCU sleep as the stock does it: a new idle level, entered only with a frame count from every client (proposed)
 
