@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 254
+#define FW89_API_COUNT 258
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -269,6 +269,10 @@ struct fw89_api {
 	void (*fw89_restart)(void);
 	int (*fw89_telephony_transmit_get)(struct fw89_transmit *out);
 	int (*fw89_telephony_transmit_set)(bool on, struct fw89_transmit *out);
+	bool (*fw89_t9_word)(unsigned index, char *word, size_t capacity);
+	int (*fw89_t9_add)(const char *word);
+	int (*fw89_t9_delete)(const char *word);
+	fw89_screen *(*fw89_prose_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -530,4 +534,8 @@ struct fw89_api {
 		fw89_restart, \
 		fw89_telephony_transmit_get, \
 		fw89_telephony_transmit_set, \
+		fw89_t9_word, \
+		fw89_t9_add, \
+		fw89_t9_delete, \
+		fw89_prose_push, \
 	}

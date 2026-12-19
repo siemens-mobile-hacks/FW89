@@ -305,3 +305,9 @@ row = "Dropbear"
 name = "Dropbear"
 license = "MIT, BSD, public domain"
 files = ["tools/licenses/Dropbear.LICENSE"]
+
+[[component]]
+row = "7cmOS predictive input and dictionaries"
+name = "T9 dictionaries"
+license = "MIT, CC BY 2.5/3.0, CC BY-SA 3.0"
+files = ["assets/t9/PROVENANCE", "assets/t9/LICENSE.en", "assets/t9/LICENSE.ru"]

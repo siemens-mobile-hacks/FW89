@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.50
+# FW89 SDK v0.51
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -264,6 +264,8 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.38** adds `FW89_SYS_RAM_WIDGET` (`settings.h`). Set it to 1 to show free RAM in the
   status bar or 0 to hide it (the default).
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
+- **0.51** adds `fw89_prose_push` for non-sensitive text, T9 settings and the personal
+  dictionary calls in `fw89/t9.h`. Existing editors keep multi-tap.
 - **0.50** (the /app layout, D111 as amended 2026-12-19): `/app/bin` holds only programs, every
   console program and UI app as `<name>.elf` (also a package's head, before shown as
   `<name>.pkg89`), still run by bare name from the terminal's PATH and by

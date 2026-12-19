@@ -62,6 +62,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/chrome/layer.c
 	${FW89_UI_DIR}/i18n/i18n.c
 	${FW89_UI_DIR}/textinput/multitap.c
+	${FW89_UI_DIR}/textinput/t9.c
 	${FW89_UI_DIR}/theme/theme.c
 	${FW89_UI_DIR}/widgets/editor.c
 	${FW89_UI_DIR}/widgets/list.c
@@ -174,7 +175,13 @@ function(fw89_ui_generate dir board)
 		list(APPEND font_files ${cjk_extra})
 		set(FW89_UI_CJK_FONTS ${cjk_full} PARENT_SCOPE)
 	endif()
-	set(FW89_UI_ASSETS ${font_files} "${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)
+	set(t9 "${root}/assets/t9")
+	add_custom_command(OUTPUT "${dir}/t9_index.inc"
+		COMMAND "${py}" "${t9}/build.py" "${dir}/t9_index.inc"
+		DEPENDS "${t9}/build.py" "${t9}/en.txt" "${t9}/ru.txt" "${t9}/chat.txt"
+			"${t9}/ru.forms" "${t9}/next.txt"
+		COMMENT "T9 dictionaries (${board})" VERBATIM)
+	set(FW89_UI_ASSETS "${dir}/t9_index.inc" ${font_files} "${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)
 endfunction()
 
 # Inside fw89_ui_generate: the base fonts and the proxy file CJK_PACKAGE adds (none without it),
