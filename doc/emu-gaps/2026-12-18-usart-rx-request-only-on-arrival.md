@@ -29,6 +29,17 @@ The trace (assets/trace-excerpt.log) shows why:
 The first request is late only when the guest runs slowly against virtual time: under the trace,
 or with other jobs on the host. That's why the reproducer below uses `--trace-io`.
 
+With other emulators on the host (load 7-10), the same delay reaches AT mode and the escape. Three
+fresh-boot runs of sieobex's `tests/hw/stock-s66.sh` on the CX70 at 460800 showed it; the script
+had passed twice earlier the same day at lower load. The symptoms:
+- the long answer that confirms `AT+IPR=460800` came only with the next line, so the negotiation
+  took the link for "short lines only" and stepped down;
+- `AT^SQWE=3` at 460800 went unanswered for 10 s;
+- after a complete session at 460800, the phone took no AT at any speed. Its last output was OBEX
+  responses, so most likely the last two `+` of the `+++` escape stayed in the FIFO and the phone
+  stayed in OBEX mode.
+One run in three got through the transfer at 460800.
+
 ## What should happen
 On hardware a stock that reads one byte per request works only if the request comes again while
 the FIFO still holds RXFITL bytes or more (level-triggered, or re-raised after each RXB read).
