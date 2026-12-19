@@ -977,10 +977,11 @@ def make_data_image(board, debug, src, dest):
 
 
 def default_packages(board, debug):
-    """The image's default packages (D127): its apps built as packages, OUT/packages/*.elf of the
-    image that carries BOARD, preinstalled by the flasher."""
+    """The image's default packages (D127): its apps built as packages, OUT/packages/*.elf and
+    *.pkg89 (those with licence texts) of the image that carries BOARD, preinstalled by the
+    flasher."""
     out = out_dir(image_for(board) if board in BOARDS else board, debug)
-    return sorted((out / 'packages').glob('*.elf'))
+    return sorted([*(out / 'packages').glob('*.elf'), *(out / 'packages').glob('*.pkg89')])
 
 
 def make_flash(board, debug, config, base, data_dir=None, flash=None,

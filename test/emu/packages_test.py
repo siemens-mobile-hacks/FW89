@@ -148,6 +148,8 @@ def main():
         if run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--sdk', sdk, '-o', pkgs['docs.elf'],
                 *objs]).returncode:
             sys.exit(f'FAIL {board}: packages: the documents module does not link')
+        # The image's own documents package carries its components' licence texts (D127).
+        pkgs['documents.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/documents.pkg89'
         (data / 'pkg').mkdir()
         for n, f in pkgs.items():
             shutil.copyfile(f, data / 'pkg' / n)
@@ -186,6 +188,20 @@ def main():
             key('soft_right', 1)
             check(wait(r'program: docs unloaded', start, 10), 'and is unloaded when closed')
             check(term('uninstall docs', r'terminal\| docs uninstalled'), 'and uninstalls')
+            check(send('fw89 about licenses', r'about: OK licenses \d+, packages 0', 5),
+                  'About lists no package licences while none is installed')
+            key('soft_right', 1)
+            key('soft_right', 1)
+            check(term('install /data/pkg/documents.pkg89', r'terminal\| documents installed', 60),
+                  'the terminal installs the image\'s documents.pkg89')
+            check(term('ls /app/share/documents', r'terminal\| .*LICENSES\.txt'),
+                  'its licence texts are in /app/share/documents')
+            check(send('fw89 about licenses', r'about: OK licenses \d+, packages 1', 5),
+                  'About lists them after the image\'s own')
+            key('soft_right', 1)
+            key('soft_right', 1)
+            check(term('uninstall documents', r'terminal\| documents uninstalled'),
+                  'and it uninstalls')
             check(term('ls /app/bin', r'terminal\| .*shout'), 'ls /app/bin lists shout')
             check(term('ls /app/lib', r'terminal\| .*textutil'), 'ls /app/lib lists textutil')
 

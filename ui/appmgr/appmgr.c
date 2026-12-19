@@ -318,7 +318,10 @@ static void card_installed(fw89_screen *s, int ret, const char *why) {
 static int package_missing(struct fw89_app *a) {
 	char path[64];
 	struct stat st;
+	/* A package with licence texts is a .pkg89 (D127). */
 	snprintf(path, sizeof(path), CARD_PACKAGES "%s.elf", a->def->id);
+	if (stat(path, &st) < 0)
+		snprintf(path, sizeof(path), CARD_PACKAGES "%s.pkg89", a->def->id);
 	if (stat(path, &st) < 0 || install_then[0] || g_benching) {
 		ui_toast_show(ui_tr(install_then[0] ? "store.busy" : "ui.not_installed"), FW89_ICON_INFO);
 		return -ENOENT;

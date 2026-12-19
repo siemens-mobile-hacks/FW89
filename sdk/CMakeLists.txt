@@ -106,6 +106,40 @@ add_custom_target(fw89_sdk_examples ALL DEPENDS ${example_outputs} "${examples}/
 # An app of apps/ as a UI-app package (FW89_PACKAGED_APPS, D127): OUT/packages/<name>.elf, built
 # with the SDK as a developer's app is.
 add_custom_target(fw89_packages ALL)
+
+# The packages that carry licence texts (tools/licenses/licenses.toml, "package"): there
+# OUT/packages/<name>.pkg89, the module with share/LICENSES.txt, which About lists once installed.
+file(STRINGS "${FW89_ROOT}/tools/licenses/licenses.toml" _notice_lines REGEX "^package = ")
+set(FW89_PACKAGE_NOTICES)
+foreach(_l IN LISTS _notice_lines)
+	string(REGEX REPLACE "^package = \"([^\"]+)\".*" "\\1" _p "${_l}")
+	list(APPEND FW89_PACKAGE_NOTICES ${_p})
+endforeach()
+list(REMOVE_DUPLICATES FW89_PACKAGE_NOTICES)
+# The apps' packages are made in their own directories.
+set(FW89_PACKAGE_NOTICES "${FW89_PACKAGE_NOTICES}" CACHE INTERNAL "")
+
+# Finishes package NAME from its module ELF (VERSION): the .elf itself, or the .pkg89 with its
+# licence texts. Sets OUT to what the image's default packages take.
+function(fw89_package_finish name elf version out)
+	set(dir "${FW89_OUT}/packages")
+	if(NOT name IN_LIST FW89_PACKAGE_NOTICES)
+		set(${out} "${elf}" PARENT_SCOPE)
+		return()
+	endif()
+	set(lic "${dir}/obj/${name}/LICENSES.txt")
+	add_custom_command(OUTPUT "${dir}/${name}.pkg89"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
+		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/licenses/gen_licenses.py" --package ${name}
+			--out "${lic}"
+		COMMAND "${CMAKE_COMMAND}" -E rm -f "${dir}/${name}.elf"
+		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" pkg -o "${dir}/${name}.pkg89"
+			--name ${name} --version ${version} --res "LICENSES.txt=${lic}" "${elf}"
+		DEPENDS "${elf}" "${FW89_ROOT}/tools/licenses/licenses.toml"
+			"${FW89_ROOT}/tools/licenses/gen_licenses.py" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
+		COMMENT "Package ${name}.pkg89" VERBATIM)
+	set(${out} "${dir}/${name}.pkg89" PARENT_SCOPE)
+endfunction()
 function(fw89_app_package name)
 	cmake_parse_arguments(P "" "" "LIBS" ${ARGN})
 	set(dir "${FW89_OUT}/packages")
@@ -139,14 +173,19 @@ function(fw89_app_package name)
 			COMMENT "Package ${name}: ${src}" VERBATIM)
 		list(APPEND objs "${obj}")
 	endforeach()
-	add_custom_command(OUTPUT "${dir}/${name}.elf"
+	set(elf "${dir}/${name}.elf")
+	if(name IN_LIST FW89_PACKAGE_NOTICES)
+		set(elf "${dir}/obj/${name}/${name}.elf")
+	endif()
+	add_custom_command(OUTPUT "${elf}"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk"
-			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} -o "${dir}/${name}.elf"
+			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} -o "${elf}"
 			${objs} ${lib_objs}
 		COMMAND_EXPAND_LISTS
 		DEPENDS ${objs} ${P_LIBS} "${FW89_OUT}/sdk/exports.txt" "${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package ${name}.elf" VERBATIM)
-	add_custom_target(fw89_package_${name} DEPENDS "${dir}/${name}.elf")
+	fw89_package_finish(${name} "${elf}" 1.0 final)
+	add_custom_target(fw89_package_${name} DEPENDS "${final}")
 	add_dependencies(fw89_package_${name} fw89_sdk_dir)
 	add_dependencies(fw89_packages fw89_package_${name})
 endfunction()
@@ -154,17 +193,19 @@ endfunction()
 # FFmpeg as the "ffmpeg" library package (FW89_VIDEO_FFMPEG_PACKAGE, D111): a default package.
 if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	set(dir "${FW89_OUT}/packages")
-	add_custom_command(OUTPUT "${dir}/ffmpeg.elf"
+	set(elf "${dir}/obj/ffmpeg/ffmpeg.elf")
+	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ffmpeg"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 			-c "${FW89_ROOT}/third_party/ffmpeg/package/package.c" -o "${dir}/obj/ffmpeg/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" -o "${dir}/ffmpeg.elf"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" -o "${elf}"
 			"${dir}/obj/ffmpeg/package.o" "$<TARGET_OBJECTS:fw89_ffmpeg>"
 		COMMAND_EXPAND_LISTS
 		DEPENDS fw89_ffmpeg "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
 			"${sdk_out}/include.stamp" "${sdk_out}/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 		COMMENT "Package ffmpeg.elf" VERBATIM)
-	add_custom_target(fw89_package_ffmpeg DEPENDS "${dir}/ffmpeg.elf")
+	fw89_package_finish(ffmpeg "${elf}" 9.1 final)
+	add_custom_target(fw89_package_ffmpeg DEPENDS "${final}")
 	add_dependencies(fw89_package_ffmpeg fw89_sdk_dir)
 	add_dependencies(fw89_packages fw89_package_ffmpeg)
 endif()

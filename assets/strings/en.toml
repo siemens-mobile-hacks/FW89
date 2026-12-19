@@ -535,6 +535,7 @@ built = "Built"
 phone_number = "Phone number"
 battery = "Battery"
 licenses = "Licenses"
+package_licenses = "In an installed package"
 dsp = "DSP startup code"
 dsp_sub = "From this phone's flash"
 

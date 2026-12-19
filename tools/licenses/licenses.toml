@@ -13,6 +13,8 @@
 #   apache_only  the file is a dual licence (Apache-2.0, then another one after a line of "="):
 #            only the Apache-2.0 part is shown, with FW89's choice of it
 #   lib      in the image only when this NuttX export library has members beyond dummy.c
+#   package  in that package instead of the image when the image packages it (--packaged): the
+#            package carries the text (gen_licenses.py --package), About lists it once installed
 #   notice   false: not listed, its licence asks for no notice in a binary; why says which terms
 #
 # [exempt] names the vendored directories that need no licence file here, with the reason;
@@ -113,6 +115,7 @@ files = ["third_party/simplewebp/LICENSE"]
 
 [[component]]
 row = "FFmpeg (libavformat, libavcodec, libavutil)"
+package = "ffmpeg"
 name = "FFmpeg"
 license = "LGPL-2.1-or-later"
 files = ["third_party/ffmpeg/NOTICE", "third_party/ffmpeg/COPYING.LGPLv2.1"]
@@ -127,6 +130,7 @@ why = "bzip2-1.0.6: only redistributions of source code must retain the notice; 
 
 [[component]]
 row = "libarchive"
+package = "documents"
 name = "libarchive"
 license = "BSD-2-Clause and others"
 files = ["third_party/libarchive/LICENSE"]
@@ -141,6 +145,7 @@ why = "the Zlib licence: the notice must stay in source distributions only; an a
 
 [[component]]
 row = "zstd"
+package = "documents"
 name = "zstd"
 license = "BSD-3-Clause"
 files = ["third_party/zstd/LICENSE"]

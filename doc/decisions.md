@@ -4800,6 +4800,11 @@ the card bring them back after Erase drives. The EL71/E71 keep option (a), apps 
 - Packages are built for one image. They see that image's build conditions as their built-in
   copies did: `FW89_DEBUG` in a debug image (test hooks such as Music's held read) and
   `FW89_SGOLD_FULL` (the SGOLD phones' Java/jam folders).
+- **Licence texts:** the image's About lists only what the image contains. A component in a
+  package (licenses.toml `package`: FFmpeg in ffmpeg; libarchive and zstd in documents) goes
+  with it. Such a package is a .pkg89 with `share/LICENSES.txt` (gen_licenses.py --package),
+  and About lists it after the image's own once it is installed. Packages of FW89's own code
+  only stay plain .elf files: the FW89 entry covers them. The card copies may be either.
 - **The start-time benchmark** is `fw89 app-start-bench [ROUNDS]`. On a phone without a console
   (the S66), it starts from `/card/fw89/app-start-bench.txt`.
   - Round 1 is the cold start. Each app is timed from the request to its first frame and to the

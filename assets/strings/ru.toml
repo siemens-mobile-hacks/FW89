@@ -533,6 +533,7 @@ built = "Сборка"
 phone_number = "Номер телефона"
 battery = "Батарея"
 licenses = "Лицензии"
+package_licenses = "В установленном пакете"
 dsp = "Стартовый код DSP"
 dsp_sub = "Из памяти телефона"
 
