@@ -15,8 +15,10 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
   - Files installs counter.elf (Install, then the dialog's left key), Files shows it in /app/bin
     and opens it as an app; a second install while it runs is refused ("Close counter first");
     Files offers no Install on /app/bin/counter.elf, and the terminal opens it by its bare name;
+  - an install of counter over the running counter closes it and replaces it; Files uninstalls
+    spin while it runs in the terminal, which stops it first;
   - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
-    uninstalls shout, and textutil, of its bundle, goes along;
+    uninstalls the package shout from /app/packages, textutil with it;
   - Files's install and the power cut run with the emulator's NOR times (the chip's):
     the UI answers during the install (its progress dialog: files-installing.png), no heartbeat
     lapses (D111: an install in the UI thread starved powerd on the phone);
@@ -26,7 +28,7 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
 Second, a new core: the flash is made again with counter.elf, shout.pkg89 and hot.elf put in by
 the kit's tool linked against another core (every export moved, another core id), as a core
 update leaves them. The phone relinks them on its first start (each runs) and Settings → Apps
-uninstalls counter. Last the kit's packages for this core, in flash the phone writes only with
+uninstalls counter while it runs (closing it first). Last the kit's packages for this core, in flash the phone writes only with
 the flasher on the EL71: the terminal uninstalls them (tombstones). No assertion and no unclaimed fault in any boot; each boot's serial log is
 kept as build/check/packages-<board>/serial-{first,cut,new-core}.log.
 
@@ -140,7 +142,7 @@ def main():
     examples = ROOT / f'build/{GEN[board]}-debug/sdk/examples'
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_left', 'soft_right')}
-    pkgs = {n: examples / n for n in ('shout.pkg89', 'hot.elf', 'counter.elf')}
+    pkgs = {n: examples / n for n in ('shout.pkg89', 'hot.elf', 'counter.elf', 'spin.elf')}
     for f in pkgs.values():
         if not f.exists():
             sys.exit(f'FAIL {board}: packages: no {f}')
@@ -252,6 +254,26 @@ def main():
             check(wait(r'program: counter unloaded', start, 10), 'counter is unloaded when closed')
             check(send('fw89 files option /app/bin/counter.elf files.install_package',
                        r'files: FAIL no option', 5), 'Files offers no Install in /app/bin')
+            # An install over a running app closes it first, then replaces it.
+            check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
+                  send('fw89 ui-state', r'ui-state: counter/main', 5), 'counter runs again')
+            start = mark()
+            check(term('install /data/pkg/counter.elf', r'terminal\| counter installed', 60) and
+                  wait(r'ui: closing counter for the store', start, 1) and
+                  wait(r'program: counter unloaded', start, 1),
+                  'installing counter over the running counter closes it, then replaces it')
+            # An uninstall of a running console program stops it first.
+            check(term('install /data/pkg/spin.elf', r'terminal\| spin installed', 60),
+                  'the terminal installs spin.elf')
+            start = mark()
+            send('fw89 terminal type spin', r'terminal: (OK|FAIL)')
+            check(wait(r'terminal\| spin: spinning', start, 10), 'spin runs from the PATH')
+            start = mark()
+            send('fw89 files option /app/bin/spin.elf files.uninstall', r'files: (OK|FAIL)')
+            key('soft_left', 2)
+            check(wait(r'store: spin uninstalled', start, 30) and
+                  wait(r'program: spin ended', start, 1),
+                  'Files uninstalls the running spin: it is stopped first')
             start = mark()
             send('fw89 terminal type counter', r'terminal: (OK|FAIL)')
             check(send('fw89 ui-state', r'ui-state: counter/main', 5),
@@ -265,9 +287,10 @@ def main():
                   'the terminal uninstalls hot')
             check(term('hot', r'terminal\| .*unknown command'), 'hot is gone')
             start = mark()
-            send('fw89 files option /app/bin/shout.elf files.uninstall', r'files: (OK|FAIL)')
+            send('fw89 files option /app/packages/shout.pkg89 files.uninstall', r'files: (OK|FAIL)')
             key('soft_left', 2)
-            check(wait(r'store: shout uninstalled', start, 15), 'Files uninstalls shout')
+            check(wait(r'store: shout uninstalled', start, 15),
+                  'Files uninstalls the package shout from /app/packages')
             start = mark()
             check(term('ls /app/lib', r'terminal\| ', 5) and
                   not any('textutil' in x for x in since(start) if 'terminal|' in x),
@@ -328,10 +351,8 @@ def main():
             check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: counter/main', 5),
                   'the relinked counter opens')
-            start = mark()
-            key('soft_right', 1)
-            wait(r'program: counter unloaded', start, 10)
 
+            # counter still runs: Settings → Apps closes it, then uninstalls its package.
             start = mark()
             check(send('fw89 apps manage', r'apps: OK', 5) and
                   send('fw89 ui-state', r'ui-state: .*apps/packages', 5),
@@ -339,8 +360,9 @@ def main():
             send('fw89 apps show counter', r'apps: OK', 5)
             key('soft_left', 1)
             key('soft_left', 2)
-            check(wait(r'store: counter uninstalled', start, 15),
-                  'Settings → Apps uninstalls counter')
+            check(wait(r'store: counter uninstalled', start, 15) and
+                  wait(r'ui: closing counter for the store', start, 1),
+                  'Settings → Apps closes the running counter and uninstalls it')
             check(not term('packages', r'terminal\| counter ', 5), 'counter is gone')
             clean(begin, 'new core')
         finally:

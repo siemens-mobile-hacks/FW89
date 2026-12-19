@@ -357,6 +357,32 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'uninstall', 'app2', ',', 'uninstall', 'textlib', ',', 'list')
         self.assertEqual(modules(out), [])
 
+    def test_uninstall_package(self):
+        """A whole package goes at once: its programs, its libraries no other package uses and
+        its files; a library another package uses stays, with the files, until that one goes."""
+        img = self.image('unpkg')
+        textlib = self.build('textlib', 'textlib.c')
+        app1 = self.build('app1', 'bundled.c', defines=['-DNAME="app1"'], opts=['--lib', textlib])
+        app3 = self.build('app3', 'bundled.c', defines=['-DNAME="app3"'], opts=['--lib', textlib])
+        app2 = self.build('app2', 'bundled.c', defines=['-DNAME="app2"'], opts=['--lib', textlib])
+        motd = self.tmp / 'unpkg-motd.txt'
+        motd.write_text('hello from the bundle\n')
+        out = self.ok(img, 'install', textlib, 'one', ',', 'install', app1, 'one', ',', 'install',
+                      app3, 'one', ',', 'res', 'one', f'motd.txt={motd}', ',', 'install', app2,
+                      'two', ',', 'uninstall-package', 'one', ',', 'list')
+        self.assertIn('uninstall-package 0: one uninstalled, but textlib stays: another package '
+                      'uses it', out)
+        self.assertEqual(modules(out), [('app2', '1.0', 'ready'), ('one', '1', 'ready'),
+                                        ('textlib', '1.0', 'ready')])
+        out = self.ok(img, 'uninstall-package', 'two', ',', 'list')
+        self.assertIn('uninstall-package 0: two uninstalled', out)
+        self.assertEqual(modules(out), [('one', '1', 'ready'), ('textlib', '1.0', 'ready')])
+        out = self.ok(img, 'uninstall-package', 'one', ',', 'list', ',', 'uninstall-package',
+                      'one')
+        self.assertIn('uninstall-package 0: one uninstalled\n', out)
+        self.assertIn('uninstall-package -2: one is not installed', out)
+        self.assertEqual(modules(out), [])
+
     def test_reemit(self):
         """/app's files (D111): a module gives back its .elf (a bundle's head too), every package
         its .pkg89 (a lone module's too). Their regions' bytes, manifest, imports and exports are

@@ -3567,8 +3567,27 @@ and D114–D116.*
   (codecs), a resources-only one, the image's default packages; listed in the order of their
   first record's install. The .elf extension stays (Files runs an `.elf`, and the terminal's
   PATH and `fw89_program_start` take the bare name as before). Opening a `.pkg89` in
-  `/app/packages` shows its details (it is installed already); Uninstall stays in bin, lib and
-  share (an uninstall is by module, and a package's name need not be a module's).
+  `/app/packages` shows its details (it is installed already; owner: accepted).
+- **A whole package uninstalls at once** (owner, 2026-12-19, "Yes"):
+  `appstore_uninstall_package` removes the package's programs and apps, then its libraries no
+  other package uses, then its files once nothing of it is left; a library another package
+  uses stays (and the package's files with it), and the message names it. Uninstall is offered on
+  `/app/packages/<package>.pkg89` in Files (on `bin`, `lib` and `share` as before), in Settings →
+  Apps (a module whose package has another name asks "Only this module" or "The whole
+  package"; otherwise the whole package goes) and in the terminal: `uninstall NAME.pkg89` is the
+  package, `uninstall NAME.elf` the module alone, and a bare `uninstall NAME` the package when
+  one has that name (a clash with a module's name goes to the package, which holds that module
+  in every package FW89 builds), else the module.
+- **Running modules are closed, not refused** (owner, 2026-12-19: "Do not refuse, just close
+  it"). Before an uninstall, or an install that replaces modules (an update), the store job
+  finds which of the modules it removes or replaces are running, has the UI thread close them
+  (a UI app as the switcher closes it, a console program stopped as Ctrl-C stops it) and waits
+  up to 10 s for them to be unloaded; one that isn't is reported ("Couldn't close X: not
+  uninstalled or replaced") and nothing is written. Any other running installed module still
+  blocks every write ("Close X first"): a write may move any record. The app that asked (an
+  installed app calling `fw89_store_run` on itself) is not closed under its own feet: it is
+  refused as before. Files, Settings → Apps and the terminal are built in, and a console
+  program can't type into the terminal that runs it, so none of them is ever the one closed.
 - **An .elf runs, installing is asked for** (owner, 2026-12-19: ".elf files when used from Files
   app and terminal run by default, and in Files install is an option"). Files opens any .elf
   (/app/bin, the card, /data, anywhere) by running it: a UI app opens, a console program runs in

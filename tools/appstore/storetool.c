@@ -261,6 +261,8 @@ int main(int argc, char **argv) {
 			ret = emit(&s, a[1], a[2]);
 		} else if (!strcmp(a[0], "uninstall") && n == 2) {
 			ret = appstore_uninstall(&s, a[1], why, sizeof(why));
+		} else if (!strcmp(a[0], "uninstall-package") && n == 2) {
+			ret = appstore_uninstall_package(&s, a[1], why, sizeof(why));
 		} else if (!strcmp(a[0], "list")) {
 			for (unsigned k = 0; k < appstore_count(&s); k++) {
 				const struct appstore_module *m = appstore_at(&s, k);

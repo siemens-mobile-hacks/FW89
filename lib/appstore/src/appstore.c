@@ -1639,6 +1639,57 @@ int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t w
 	return say(why, why_len, 0, "%s uninstalled", name);
 }
 
+static bool of_package(const struct appstore_module *m, const char *bundle) {
+	return !strcmp(m->kind == APPSTORE_RESOURCES ? m->name : m->bundle, bundle);
+}
+
+int appstore_uninstall_package(struct appstore *s, const char *bundle, char *why, size_t why_len) {
+	s->error[0] = 0;
+	bool found = false;
+	for (unsigned i = 0; i < s->n; i++) {
+		if (!s->live[i] || !of_package(&s->rec[i], bundle))
+			continue;
+		found = true;
+		if (s->e.in_use && s->rec[i].kind != APPSTORE_RESOURCES &&
+		        s->e.in_use(s->e.ctx, &s->rec[i]))
+			return say(why, why_len, -EBUSY, "%s is running: close it first", s->rec[i].name);
+	}
+	if (!found)
+		return say(why, why_len, -ENOENT, "%s is not installed", bundle);
+	/* Its programs and apps, then its libraries no other package uses, then its files once
+	 * nothing of it is left. */
+	for (unsigned i = 0; i < s->n; i++) {
+		struct appstore_module *m = &s->rec[i];
+		if (s->live[i] && of_package(m, bundle) && m->kind != APPSTORE_RESOURCES &&
+		        m->kind != APPSTORE_LIBRARY && remove_record(s, i))
+			return say(why, why_len, -EIO, "%s", s->error);
+	}
+	for (bool again = true; again;) {
+		again = false;
+		for (unsigned i = 0; i < s->n; i++) {
+			struct appstore_module *m = &s->rec[i];
+			if (!s->live[i] || !of_package(m, bundle) || m->kind != APPSTORE_LIBRARY ||
+			        used_by_others(s, m, NULL))
+				continue;
+			if (remove_record(s, i))
+				return say(why, why_len, -EIO, "%s", s->error);
+			again = true;
+		}
+	}
+	const char *kept = NULL;
+	for (unsigned i = 0; i < s->n && !kept; i++)
+		if (s->live[i] && of_package(&s->rec[i], bundle) && s->rec[i].kind != APPSTORE_RESOURCES)
+			kept = s->rec[i].name;
+	for (unsigned i = 0; !kept && i < s->n; i++)
+		if (s->live[i] && of_package(&s->rec[i], bundle) && remove_record(s, i))
+			return say(why, why_len, -EIO, "%s", s->error);
+	compute_states(s);
+	if (kept)
+		return say(why, why_len, 0, "%s uninstalled, but %s stays: another package uses it", bundle,
+		        kept);
+	return say(why, why_len, 0, "%s uninstalled", bundle);
+}
+
 /* --- Compaction ------------------------------------------------------------------------------- */
 
 int appstore_compact(struct appstore *s) {

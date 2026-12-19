@@ -46,6 +46,10 @@
 #include <fw89/version.h>
 
 #include "module.h"
+#include "sdk_port.h"
+
+/* The app that started the store job (fw89_store_run): never closed for it. */
+static char g_keep[32];
 
 #ifdef __NuttX__
 #include <malloc.h>
@@ -1181,19 +1185,44 @@ int fw89_store_install(const char *path, char *why, size_t len) {
 	return ret;
 }
 
-int fw89_store_uninstall(const char *name, char *why, size_t len) {
+/* Whether some record is of package NAME. */
+static bool is_package(const char *name) {
+	for (unsigned i = 0; i < g_s.n; i++)
+		if (g_s.live[i] && !strcmp(g_s.rec[i].bundle, name))
+			return true;
+	return false;
+}
+
+/* ARG names a package ("NAME.pkg89", or a bare NAME that a package has) or else a module. */
+static bool names_package(const char *arg, const char *name) {
+	size_t n = strlen(arg);
+	if (n > 6 && !strcmp(arg + n - 6, ".pkg89"))
+		return true;
+	return !(n > 4 && !strcmp(arg + n - 4, ".elf")) && is_package(name);
+}
+
+int fw89_store_uninstall(const char *arg, char *why, size_t len) {
+	char buf[APPSTORE_NAME_MAX + 1];
+	const char *name = bare_name(arg, buf, sizeof(buf));
 	lock();
 	progress_start(0);
 	step_to(ST_REMOVE);
 	int ret = -EBUSY;
 	if (!refuse_writes(why, len)) {
 		char msg[160] = "";
-		ret = appstore_uninstall(&g_s, name, msg, sizeof(msg));
-		const char *key = !ret              ? "store.uninstalled"
-		                : ret == -ENOENT    ? "store.not_installed"
-		                : ret == -EBUSY     ? "store.lib_in_use"
-		                                    : "store.failed";
-		module_say(why, len, key, name, 0, msg);
+		bool pkg = names_package(arg, name);
+		ret = pkg ? appstore_uninstall_package(&g_s, name, msg, sizeof(msg))
+		          : appstore_uninstall(&g_s, name, msg, sizeof(msg));
+		const char *kept = pkg && !ret ? strstr(msg, ", but ") : NULL;
+		char lib[APPSTORE_NAME_MAX + 1] = "";
+		if (kept)
+			sscanf(kept + 6, "%31s", lib);
+		const char *key = kept && *lib     ? "store.uninstalled_kept"
+		                  : !ret           ? "store.uninstalled"
+		                  : ret == -ENOENT ? "store.not_installed"
+		                  : ret == -EBUSY  ? "store.lib_in_use"
+		                                   : "store.failed";
+		module_say(why, len, key, name, 0, kept && *lib ? lib : msg);
 		syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
 	}
 	step_to(-1);
@@ -1226,12 +1255,145 @@ static int relink_job(char *why, size_t len) {
 	return waiting ? -ENOEXEC : 0;
 }
 
+/* --- Closing what a job replaces or removes (D111, owner 2026-12-19: "Do not refuse, just close
+ * it") ---------------------------------------------------------------------------------------- */
+
+#define CLOSE_MAX     8
+#define CLOSE_WAIT_MS 10000
+
+static struct {
+	char name[CLOSE_MAX][APPSTORE_NAME_MAX + 1];
+	unsigned n;
+	atomic_int phase; /* 1: the UI thread is to close them (fw89_store_job_get), 2: it did */
+} g_close;
+
+static void close_add(const char *name, size_t n) {
+	if (g_close.n == CLOSE_MAX || n > APPSTORE_NAME_MAX)
+		return;
+	snprintf(g_close.name[g_close.n++], APPSTORE_NAME_MAX + 1, "%.*s", (int)n, name);
+}
+
+/* The modules an install of PATH replaces: an .elf's manifest name, a .pkg89's .elf members. */
+static void close_install_names(const char *path) {
+	size_t len, n = strlen(path);
+	int err = 0;
+	uint8_t *f = read_file(path, PKG_MAX, &len, &err);
+	if (!f)
+		return;
+	if (n > 6 && !strcmp(path + n - 6, ".pkg89")) {
+		uint32_t eocd = 0;
+		for (size_t i = len >= 22 ? len - 22 : 0; i && i + 65558 >= len; i--)
+			if (rd32(f + i) == 0x06054b50) {
+				eocd = (uint32_t)i;
+				break;
+			}
+		uint32_t at = eocd ? rd32(f + eocd + 16) : 0, count = eocd ? rd16(f + eocd + 10) : 0;
+		for (uint32_t k = 0; k < count && at + 46 <= len; k++) {
+			uint32_t nl = rd16(f + at + 28), skip = 46 + nl + rd16(f + at + 30) + rd16(f + at + 32);
+			const char *nm = (const char *)f + at + 46;
+			if (at + 46 + nl <= len && nl > 4 && !memcmp(nm + nl - 4, ".elf", 4) &&
+			        !memchr(nm, '/', nl))
+				close_add(nm, nl - 4);
+			at += skip;
+		}
+	} else {
+		struct elfload *m = malloc(sizeof(*m));
+		const char *name =
+		        m && elfload_parse(m, f, len) >= 0 ? elfload_manifest(m, "name", 0) : NULL;
+		if (name)
+			close_add(name, strlen(name));
+		free(m);
+	}
+	free(f);
+}
+
+/* The open ones among them: the name of one, or NULL. */
+static const char *close_open(void) {
+	const char *open = NULL;
+	lock();
+	for (unsigned i = 0; i < g_close.n && !open; i++) {
+		const struct appstore_module *m = appstore_find(&g_s, g_close.name[i]);
+		if (m && (unsigned)m->opened > pin_holds(m))
+			open = g_close.name[i];
+	}
+	unlock();
+	return open;
+}
+
+/* Has the UI thread close the running apps and programs that the job replaces or removes, and
+ * waits until they are unloaded: 0, or -EBUSY with why when one doesn't close in time or is the
+ * app that asked. */
+static int close_targets(char *why, size_t len) {
+	g_close.n = 0;
+	lock();
+	bool any = open_one() != NULL;
+	if (any && g_job.kind == FW89_STORE_JOB_UNINSTALL) {
+		char buf[APPSTORE_NAME_MAX + 1];
+		const char *name = bare_name(g_job.arg, buf, sizeof(buf));
+		if (names_package(g_job.arg, name)) {
+			for (unsigned i = 0; i < g_s.n; i++)
+				if (g_s.live[i] && g_s.rec[i].kind != FW89_STORE_FILES &&
+				        !strcmp(g_s.rec[i].bundle, name))
+					close_add(g_s.rec[i].name, strlen(g_s.rec[i].name));
+		} else {
+			close_add(name, strlen(name));
+		}
+	}
+	unlock();
+	if (any && g_job.kind == FW89_STORE_JOB_INSTALL)
+		close_install_names(g_job.arg);
+	const char *open = close_open();
+	if (!open)
+		return 0;
+	/* The app that asked can't be closed under its own feet: it is refused as before. */
+	for (unsigned i = 0; i < g_close.n; i++)
+		if (g_keep[0] && !strcmp(g_close.name[i], g_keep)) {
+			lock();
+			const struct appstore_module *m = appstore_find(&g_s, g_keep);
+			bool running = m && (unsigned)m->opened > pin_holds(m);
+			unlock();
+			if (running) {
+				module_say(why, len, "store.close_first", g_keep, 0, NULL);
+				return -EBUSY;
+			}
+		}
+	syslog(LOG_INFO, "store: closing %s for the job\n", open);
+	atomic_store(&g_close.phase, 1);
+	uint32_t t0 = now_ms();
+	while (open && now_ms() - t0 < CLOSE_WAIT_MS) {
+		usleep(50 * 1000);
+		open = atomic_load(&g_close.phase) == 2 ? close_open() : open;
+	}
+	atomic_store(&g_close.phase, 0);
+	if (open) {
+		module_say(why, len, "store.cant_close", open, 0, NULL);
+		syslog(LOG_WARNING, "store: %s\n", why);
+		return -EBUSY;
+	}
+	return 0;
+}
+
+/* On the UI thread, from fw89_store_job_get: the closes close_targets asked for. */
+static void close_now(void) {
+	if (atomic_load(&g_close.phase) != 1)
+		return;
+	for (unsigned i = 0; i < g_close.n; i++) {
+		sdk_ui_close_module(g_close.name[i]);
+		module_stop_named(g_close.name[i]);
+	}
+	atomic_store(&g_close.phase, 2);
+}
+
 static void *job_main(void *arg) {
 	(void)arg;
-	g_job.ret = g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(g_job.why, sizeof(g_job.why))
-	            : g_job.kind == FW89_STORE_JOB_INSTALL
-	                    ? fw89_store_install(g_job.arg, g_job.why, sizeof(g_job.why))
-	                    : fw89_store_uninstall(g_job.arg, g_job.why, sizeof(g_job.why));
+	g_job.ret =
+	        g_job.kind == FW89_STORE_JOB_RELINK ? 0 : close_targets(g_job.why, sizeof(g_job.why));
+	if (!g_job.ret)
+		g_job.ret = g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(g_job.why, sizeof(g_job.why))
+		            : g_job.kind == FW89_STORE_JOB_INSTALL
+		                    ? fw89_store_install(g_job.arg, g_job.why, sizeof(g_job.why))
+		                    : fw89_store_uninstall(g_job.arg, g_job.why, sizeof(g_job.why));
+	g_keep[0] = 0;
 	atomic_store(&g_job.ended, true);
 	atomic_store(&g_job_running, false);
 	return NULL;
@@ -1247,13 +1409,11 @@ int fw89_store_job_start(int kind, const char *arg) {
 	g_job.ret = 0;
 	g_job.why[0] = 0;
 	char buf[APPSTORE_NAME_MAX + 1];
-	if (kind == FW89_STORE_JOB_UNINSTALL)
-		arg = bare_name(arg, buf, sizeof(buf));
 	snprintf(g_job.arg, sizeof(g_job.arg), "%s", arg);
 	if (kind == FW89_STORE_JOB_INSTALL)
 		stem(arg, g_job.name, sizeof(g_job.name));
 	else
-		snprintf(g_job.name, sizeof(g_job.name), "%s", arg);
+		snprintf(g_job.name, sizeof(g_job.name), "%s", bare_name(arg, buf, sizeof(buf)));
 	atomic_store(&g_pr.step, -1);
 	atomic_store(&g_job.ended, false);
 	atomic_store(&g_job_running, true);
@@ -1278,6 +1438,7 @@ int fw89_store_job_start(int kind, const char *arg) {
 int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
 	if (!g_job.started)
 		return -ENOENT;
+	close_now();
 	if (g_job.kind == FW89_STORE_JOB_RELINK) {
 		unsigned done = atomic_load(&g_relink_done), total = atomic_load(&g_relink_total);
 		uint32_t bytes = atomic_load(&g_relink_bytes), programmed = atomic_load(&g_pr.programmed);
@@ -1538,6 +1699,8 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
         void (*done)(fw89_screen *s, int ret, const char *why)) {
 	char why[160], name[48];
 	unsigned pct;
+	const struct fw89_app_def *def = s ? fw89_app_def(fw89_screen_app(s)) : NULL;
+	snprintf(g_keep, sizeof(g_keep), "%s", def && def->id ? def->id : "");
 	/* Not the app's timer: the job is collected even if the app ends meanwhile. */
 	fw89_timer *poll = g_run.poll ? NULL : fw89_timer_start(NULL, 100, true, run_poll, NULL);
 	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : fw89_store_job_start(kind, arg);

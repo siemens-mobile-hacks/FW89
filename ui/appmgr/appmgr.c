@@ -27,6 +27,7 @@
 #include "ui/core.h"
 #include "fw89_build.h"
 #include "module.h"
+#include "sdk_port.h"
 #include <platform/board.h>
 #include <platform/paths.h>
 
@@ -535,6 +536,17 @@ void fw89_app_keep_running(fw89_app *app, bool keep) {
 void fw89_app_close(fw89_app *app) {
 	close_app(app);
 	show_front();
+}
+
+void sdk_ui_close_module(const char *name) {
+	for (unsigned i = 0; i < napps; i++) {
+		struct fw89_app *a = &apps[i];
+		if (a->running && a->module && !strcmp(module_name(a->module), name)) {
+			printf("ui: closing %s for the store\n", a->def->id);
+			close_app(a);
+			show_front();
+		}
+	}
 }
 
 fw89_screen *ui_screen_push_with(

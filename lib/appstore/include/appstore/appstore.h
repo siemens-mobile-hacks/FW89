@@ -198,6 +198,10 @@ int appstore_install_resources(struct appstore *s, const char *bundle, unsigned 
  * app or a program go its bundle's libraries nothing else uses, and the bundle's resources once
  * nothing of it is left. */
 int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t why_len);
+/* Uninstalls package BUNDLE: its programs and apps, its libraries no other package uses, and its
+ * resources once nothing of it is left (a library another package uses stays, and the package
+ * with it: WHY names it). -EBUSY while one of its modules runs, -ENOENT for no such package. */
+int appstore_uninstall_package(struct appstore *s, const char *bundle, char *why, size_t why_len);
 
 /* Relinks every stale module now (a fresh copy each). 0 or the first error. */
 int appstore_relink(struct appstore *s);

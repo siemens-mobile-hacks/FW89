@@ -428,6 +428,9 @@ static int command(struct appstore *s, int argc, char **argv) {
 	} else if (!strcmp(cmd, "uninstall") && argc == 2) {
 		ret = appstore_uninstall(s, argv[1], why, sizeof(why));
 		printf("uninstall %d: %s\n", ret, why);
+	} else if (!strcmp(cmd, "uninstall-package") && argc == 2) {
+		ret = appstore_uninstall_package(s, argv[1], why, sizeof(why));
+		printf("uninstall-package %d: %s\n", ret, why);
 	} else if (!strcmp(cmd, "list")) {
 		list(s);
 	} else if (!strcmp(cmd, "emit") && argc == 3) {

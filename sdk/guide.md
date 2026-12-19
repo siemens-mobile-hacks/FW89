@@ -107,12 +107,17 @@ and an installed program or app runs by its bare name, with or without `.elf`. I
 asked for: Files offers **Install** in the options of an `.elf` or `.pkg89` outside `/app` (and
 opening a `.pkg89` asks to install it, except one in `/app/packages`, which shows its details);
 the terminal has `install FILE`, `uninstall NAME` and `packages`. Installed modules show in Files
-under `/app` (programs in `bin`, libraries in `lib`, Uninstall in their options),
+under `/app` (programs in `bin`, libraries in `lib`, packages in `packages`, Uninstall in their
+options: on a `.pkg89` the whole package, on an `.elf` that module),
 UI apps in the Apps menu (key 1), and everything in Settings → Apps, where each can be
 uninstalled. Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`:
 copied to the phone, the card or over the cable (the OBEX folder Apps), it installs again on this
-phone or another. The store refuses to write while an installed module runs
-("Close X first"), a library others use, and a package that doesn't fit. A module whose
+phone or another. `uninstall NAME` in the terminal removes package NAME if there is one, else
+module NAME (`NAME.pkg89` and `NAME.elf` say which). Uninstalling a package removes its modules
+and files, but keeps a library another package still uses. A running app or program that an
+uninstall or an update removes or replaces is closed first (if it doesn't close, nothing
+changes). The store refuses a library others use, a package that doesn't fit, and any write
+while another installed module runs ("Close X first"). A module whose
 provider is missing installs and waits for it; one whose import the firmware no longer has
 "needs a rebuild". After a firmware update every installed module is relinked at the first
 start: nothing needs reinstalling. For the emulator, `tools/fw89.py flash --package FILE` puts

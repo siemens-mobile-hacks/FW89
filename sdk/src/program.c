@@ -594,6 +594,13 @@ int fw89_program_stop(int pid) {
 	return program_stop(pid);
 }
 
+unsigned module_stop_named(const char *name) {
+	unsigned n = 0;
+	for (struct module *m = programs; m; m = m->next)
+		n += m->pid > 0 && !strcmp(m->name, name) && program_stop(m->pid) == 0;
+	return n;
+}
+
 #else /* host builds: nothing runs */
 
 int fw89_module_kind(const char *path) {
