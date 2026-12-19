@@ -12,14 +12,11 @@ taken from the two traces at run time (no committed values: they are the phone's
     Bright's R6), and their times from the R1 (the strobes, within 2 us);
   - the power ramp in the TPU's ramp RAM (TPU RAM 0x380-0x40C) when the R1 goes out
     (doc/hw/gsm-l1-calibration.md fact 36).
-Both run on a board file whose board temperature input (analog M_0, 20 kOhm) makes FW89 read what
-the stock reads in the emulator, 243.0 K, the stale code of its unmodelled triggered conversions
-(doc/emu-gaps/2026-12-11-stock-temperature-stale.md): the temperature state is then 0 on both.
-FW89 alone is then booted at two other inputs and its `fw89 telephony report` must show the
-temperature read and the ramp's state: 9300 Ohm (the emulator's default, about 22 C, state 1)
-and 3 kOhm (about 63 C, state 2) (doc/hw/battery.md facts 28-36). M_0 is the emulator's
-thermistor with its shunt: a board file sets the temperature that presents each resistance, and
-20 kOhm, above the shunt, becomes its coldest.
+Both run at the emulator's board temperature input (analog M_0, 9300 Ohm, about 22 C, state 1).
+FW89 alone is then booted at two inputs and its `fw89 telephony report` must show the
+temperature read and the ramp's state: 9300 Ohm (state 1) and 3 kOhm (about 63 C, state 2)
+(doc/hw/battery.md facts 28-36). M_0 is the emulator's thermistor with its shunt: a board file
+sets the temperature that presents each resistance.
 
   test/emu/tx_power_test.py [--board el71|e71|s75 ...] [--arfcn N ...] [--name PREFIX] [--no-build]
 
@@ -43,7 +40,6 @@ sys.path.insert(0, str(ROOT / "tools/emu"))
 import emu as emu_driver  # noqa: E402
 
 SKIP = 77
-STALE_OHM = 20000  # the code clips at full scale: above the NTC table's first point, 243.0 K
 # M_0 inputs for FW89 alone, the state block 15 gives on the EL71 and S75 flashes, and the
 # temperature range in 0.1 K.
 FW89_TEMPERATURES = [(9300, 1, (2880, 3030)), (3000, 2, (3280, 3430))]
@@ -247,11 +243,11 @@ def main():
 			print(f"FAIL {board}: flash failed")
 			ok = False
 			continue
-		stale = str(board_file(board, STALE_OHM, args.name))
+		device = f"siemens-{board}"
 		for arfcn in args.arfcn or [512]:
 			name = f"{args.name}-{board}-{arfcn}"
-			stock, err = trace(f"{name}-stock", base, stale, arfcn, args.timeout)
-			fw, err2 = (None, None) if err else trace(f"{name}-fw89", flash, stale, arfcn, args.timeout)
+			stock, err = trace(f"{name}-stock", base, device, arfcn, args.timeout)
+			fw, err2 = (None, None) if err else trace(f"{name}-fw89", flash, device, arfcn, args.timeout)
 			failures = [e for e in (err, err2) if e] or compare(stock, fw)
 			for f in failures:
 				print(f"FAIL {board} ARFCN {arfcn}: {f}")
@@ -261,7 +257,7 @@ def main():
 			r1, r3, r4 = fw.burst
 			print(f"PASS {board} ARFCN {arfcn}: init telegrams ({len(fw.init)}), R1 {r1[2]:06X}, "
 			      f"R3 {r3[2]:06X} at +{(r3[0] - r1[0]) * 1e6:.1f} us, then R{r4[1]} at +{(r4[0] - r1[0]) * 1e6:.1f} us, "
-			      f"ramp RAM ({(RAMP_LAST - RAMP_FIRST) // 4 + 1} words) as the stock's (243.0 K, state 0)")
+			      f"ramp RAM ({(RAMP_LAST - RAMP_FIRST) // 4 + 1} words) as the stock's")
 		for ohm, state, dk_range in FW89_TEMPERATURES:
 			inst = f"{args.name}-{board}-temp-{ohm}"
 			failures, line = fw89_temperature(inst, flash, str(board_file(board, ohm, args.name)), state,

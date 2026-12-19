@@ -25,12 +25,12 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
      (doc/hw/display.md fact 71, LCD0 trace), the PMIC's POWER register written with POWEROFF, then PM_WADOG toggled every 112.5 ms (the
      stock watchdog switch-off).
   3. After another reset: the hang test. "fw89 wdt-hang 1000" registers a client that never
-     beats; the console names it and PM_WADOG stops toggling within the lease.
+     beats; the console names it, PM_WADOG stops toggling within the lease and the PMIC's
+     watchdog switches the phone off.
 All PM_WADOG intervals while FW89 serves it stay inside the PMIC's window. Trace times are the
-guest's virtual time, which runs slower than the host's clock; the checks use them, not waits. The emulator models
-neither the PMIC's switch-off nor its watchdog (doc/emu-gaps/2026-12-06-pmic-d1094xx.md), so
-the switch-offs are accepted on the traces (D13). The instance is stopped. Screenshots of the
-boot screen and the shutdown screen go to tmp/power-shots/<board>-*.png.
+guest's virtual time, which runs slower than the host's clock; the checks use them, not waits.
+The instance is stopped. Screenshots of the boot screen and the shutdown screen go to
+tmp/power-shots/<board>-*.png.
 
   test/emu/power_test.py --board el71|s75 [--name N] [--no-build] [--shots DIR]
 """
@@ -409,6 +409,8 @@ def check_hang(phone, failures):
     deadline = time.monotonic() + 120
     now = t0
     while now < last + WINDOW_S[1] + 1 and time.monotonic() < deadline:
+        if not emu_running(phone.name):
+            break
         phone.command('time', rb'time: now=[^\r\n]*\r?\n')
         now = max(t for t, *_ in phone.trace()[-1])
         time.sleep(1)
@@ -422,6 +424,10 @@ def check_hang(phone, failures):
         failures.append(f'hang: PM_WADOG kept toggling ({len(after)} toggles after the hang)')
     else:
         print(f'hang: {len(after)} PM_WADOG toggles after the hang began, then none', flush=True)
+        if emu_running(phone.name, 10):
+            failures.append('hang: the PMIC did not switch the phone off')
+        else:
+            print('hang: the PMIC switched the phone off', flush=True)
 
 
 def main():
