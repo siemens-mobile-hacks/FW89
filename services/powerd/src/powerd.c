@@ -27,14 +27,15 @@
 #include <platform/power.h>
 #include <platform/watchdog.h>
 #include <safefile/safefile.h>
-#include <settings/settings.h>
 #include <telephony/telephony.h>
 
 #include "core.h"
+#include "io.h"
 #include "power_settings.h"
 
-#define STACK_SIZE     16384 /* settings writes and sync reach sieffs, 7.7 KB seen on a phone */
+#define STACK_SIZE     16384 /* the switch-off's sync reaches sieffs, 7.7 KB seen on a phone */
 #define SAMPLER_STACK  4096
+#define IO_FLUSH_MS    2000u  /* the writer's queue before the switch-off's sync */
 #define SAMPLE_MS      2000u  /* battery readings */
 #define PUBLISH_MS     60000u /* the battery state at least this often */
 #define LOOP_MS        500u   /* the charger queue and the watchdog */
@@ -52,7 +53,6 @@ static struct {
 	pthread_mutex_t lock; /* the state below, for powerd_wait_normal() and the status */
 	pthread_cond_t mode_cv;
 	struct bus *bus;
-	struct settings *set;
 	struct gauge gauge;
 	struct charge_display disp;
 	struct policy pol;
@@ -80,7 +80,7 @@ static struct {
 	int wdt;
 	uint32_t next_log;
 	struct cpu_snapshot log_cpu;
-	bool log_cpu_valid, log_failed;
+	bool log_cpu_valid;
 } P = {.lock = PTHREAD_MUTEX_INITIALIZER, .mode_cv = PTHREAD_COND_INITIALIZER, .wdt = -1};
 
 static pthread_mutex_t shutdown_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -132,17 +132,8 @@ static void publish(uint16_t type, const void *data, size_t len) {
 
 /* --- Settings ------------------------------------------------------------------------------- */
 
-static struct settings *settings(bool create) {
-	if (!P.set && (create || access(FW89_VAR_SETTINGS "/power", F_OK) == 0))
-		P.set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, P.bus);
-	return P.set;
-}
-
 static int32_t setting(int id) {
-	if (settings(false))
-		return settings_get_int(P.set, (uint16_t)id);
-	const struct settings_key *k = powerd_setting_key(id);
-	return k ? k->def : 0;
+	return powerd_setting_get(id);
 }
 
 static void read_cfg(struct policy_cfg *cfg) {
@@ -515,34 +506,19 @@ static void sampler_want(bool want) {
 /* --- The charging log (doc/powerd.md, "Charging log") ---------------------------------------- */
 
 __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ...) {
-	struct stat st;
-
-	if (stat(POWERD_CHARGE_LOG, &st) == 0 && st.st_size >= CHARGE_LOG_MAX) {
-		unlink(POWERD_CHARGE_LOG_OLD);
-		rename(POWERD_CHARGE_LOG, POWERD_CHARGE_LOG_OLD);
-	}
-	FILE *f = fopen(POWERD_CHARGE_LOG, "a");
-	if (!f) {
-		if (!P.log_failed)
-			say("charge log failed %d", -errno);
-		P.log_failed = true;
-		return;
-	}
-	P.log_failed = false;
 	struct timespec ts;
 	struct tm tm;
 	time_t t = time(NULL);
-	char stamp[24] = "-";
+	char stamp[24] = "-", line[200];
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	if (gmtime_r(&t, &tm))
 		strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &tm);
-	fprintf(f, "%s up=%lu ", stamp, (unsigned long)ts.tv_sec);
+	int n = snprintf(line, sizeof(line), "%s up=%lu ", stamp, (unsigned long)ts.tv_sec);
 	va_list ap;
 	va_start(ap, fmt);
-	vfprintf(f, fmt, ap);
+	vsnprintf(line + n, sizeof(line) - (size_t)n, fmt, ap);
 	va_end(ap);
-	fputc('\n', f);
-	fclose(f);
+	powerd_charge_log_line(line, CHARGE_LOG_MAX);
 }
 
 static const char *mode_name(int mode) {
@@ -684,16 +660,7 @@ static void status(struct powerd_status *s) {
 }
 
 static int set_setting(int id, int32_t value, uint32_t now) {
-	const struct settings_key *k = powerd_setting_key(id);
-	if (!k)
-		return -ENOENT;
-	if (value == POWERD_VALUE_DEFAULT)
-		value = k->def;
-	if (value < k->min || value > k->max)
-		return -ERANGE;
-	if (!settings(true))
-		return -errno;
-	int ret = settings_set_int(P.set, (uint16_t)id, value);
+	int ret = powerd_setting_set(id, value);
 	if (ret < 0)
 		return ret;
 	struct policy_cfg cfg;
@@ -963,6 +930,7 @@ int powerd_start(void) {
 		bus_subscribe(P.bus, BUS_TOPIC_PLAYBACK);
 		bus_subscribe(P.bus, BUS_TOPIC_TELEPHONY);
 	}
+	powerd_io_start(P.bus);
 #ifdef FW89_DEBUG
 	charger_start = test_cfg();
 	if (P.fake_charger)
@@ -1015,26 +983,14 @@ int powerd_start(void) {
 	P.mode = (uint8_t)mode;
 	P.pol.charge_mode = mode == POWERD_MODE_CHARGE;
 
-	pthread_attr_t attr;
-	pthread_t th;
-	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, SAMPLER_STACK);
-	ret = pthread_create(&th, &attr, sampler, NULL);
-	if (ret == 0) {
-		pthread_setname_np(th, "battery");
-		pthread_detach(th);
-	} else {
+	ret = powerd_thread("battery", POWERD_PRIORITY, SAMPLER_STACK, sampler);
+	if (ret != 0)
 		say("sampler thread failed %d", -ret);
-	}
-	pthread_attr_setstacksize(&attr, STACK_SIZE);
-	ret = pthread_create(&th, &attr, thread, NULL);
-	pthread_attr_destroy(&attr);
+	ret = powerd_thread("powerd", POWERD_PRIORITY, STACK_SIZE, thread);
 	if (ret != 0) {
 		say("thread failed %d", -ret);
 		return -ret;
 	}
-	pthread_setname_np(th, "powerd");
-	pthread_detach(th);
 	return mode;
 }
 
@@ -1085,6 +1041,9 @@ static void wind_down(const char *reason, bool restart) {
 		bus_call(P.bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	}
 	say("sync");
+	/* At powerd's priority on purpose: the phone is going off, nothing must hold up the sync. */
+	if (powerd_io_flush(IO_FLUSH_MS) < 0)
+		say("charge log and settings not all written");
 	platform_log_flush();
 	sync();
 #ifdef FW89_DEBUG

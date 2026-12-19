@@ -18,9 +18,9 @@
 #include <platform/power.h>
 #include <platform/watchdog.h>
 #include <powerd/powerd.h>
-#include <settings/settings.h>
 
 #include "core.h"
+#include "io.h"
 #include "power_settings.h"
 #include "sgold_charge.h"
 #include "sgold_gauge.h"
@@ -29,11 +29,11 @@
 #define WDT_TIMEOUT_MS 10000u /* as powerd.c: the loop wakes at least every SAMPLE_MS */
 #define PUBLISH_MS 60000u
 #define LOOP_MS    500u /* the charger's events */
+#define IO_FLUSH_MS 2000u /* the writer's queue before the switch-off's sync */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
 static struct bus *bus;
-static struct settings *set;
 static struct policy pol;
 static bool battery;
 
@@ -72,17 +72,8 @@ static int sample(struct powerd_battery *out, uint32_t now) {
 	return 0;
 }
 
-static struct settings *settings(bool create) {
-	if (!set && (create || access(FW89_VAR_SETTINGS "/power", F_OK) == 0))
-		set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, bus);
-	return set;
-}
-
 static int32_t setting(int id) {
-	if (settings(false))
-		return settings_get_int(set, (uint16_t)id);
-	const struct settings_key *k = powerd_setting_key(id);
-	return k ? k->def : 0;
+	return powerd_setting_get(id);
 }
 
 static void read_cfg(struct policy_cfg *cfg) {
@@ -119,16 +110,7 @@ static void apply(uint32_t act, uint32_t now) {
 }
 
 static int set_setting(int id, int32_t value, uint32_t now) {
-	const struct settings_key *k = powerd_setting_key(id);
-	if (!k)
-		return -ENOENT;
-	if (value == POWERD_VALUE_DEFAULT)
-		value = k->def;
-	if (value < k->min || value > k->max)
-		return -ERANGE;
-	if (!settings(true))
-		return -errno;
-	int ret = settings_set_int(set, (uint16_t)id, value);
+	int ret = powerd_setting_set(id, value);
 	if (ret < 0)
 		return ret;
 	struct policy_cfg cfg;
@@ -152,6 +134,9 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				bus_reply(bus, msg, 0, NULL, 0);
 			printf("powerd: sync\n");
 			fflush(stdout);
+			/* At powerd's priority on purpose: the phone is going off. */
+			if (powerd_io_flush(IO_FLUSH_MS) < 0)
+				printf("powerd: charge log and settings not all written\n");
 			platform_log_flush();
 			sync();
 			power_off();
@@ -245,6 +230,7 @@ int powerd_start(void) {
 	bus = bus_open(BUS_EP_POWERD, 0);
 	if (!bus)
 		return -errno;
+	powerd_io_start(bus);
 	struct policy_cfg cfg;
 	read_cfg(&cfg);
 	policy_init(&pol, &cfg, now_ms());
@@ -253,16 +239,10 @@ int powerd_start(void) {
 	else
 		printf("powerd: no battery reading on this board, screen policy only\n");
 	wdt = watchdog_register("powerd", WDT_TIMEOUT_MS);
-	pthread_attr_t attr;
-	pthread_t th;
-	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, 8192);
-	ret = pthread_create(&th, &attr, monitor, NULL);
-	pthread_attr_destroy(&attr);
+	ret = powerd_thread("powerd", POWERD_PRIORITY, 8192, monitor);
 	if (ret != 0) {
 		bus_close(bus);
 		return -ret;
 	}
-	pthread_detach(th);
 	return POWERD_MODE_NORMAL;
 }

@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * powerd's threads and its file writer (D127). powerd's threads run at POWERD_PRIORITY, above
+ * every FW89 thread but the watchdog's, so a busy thread cannot starve its heartbeat. They touch
+ * no file: the charging log's lines and the settings' saves go to a writer thread at
+ * POWERD_IO_PRIORITY, the background writers' level (the Files app's jobs, D111's installs), so
+ * neither powerd's flash writes starve the UI nor a file system held by another thread stalls
+ * powerd. The settings' values live in memory; a change holds at once and is saved after.
+ */
+#ifndef FW89_POWERD_IO_H
+#define FW89_POWERD_IO_H
+
+#include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <bus/bus.h>
+
+/* The watchdog's thread is at 220 (os/nuttx/boards/pmb887x/src/pmb887x_power.c), the pager at
+   210, input and the charger at 200, audiod at 180 and below. */
+#define POWERD_PRIORITY    215
+#define POWERD_IO_PRIORITY 80
+
+/* A detached SCHED_FIFO thread at prio, named. 0 or a positive errno. */
+int powerd_thread(const char *name, int prio, size_t stack, void *(*fn)(void *));
+
+/* Reads the settings (before any powerd thread) and starts the writer. bus publishes the
+   settings' changes; NULL publishes none. */
+void powerd_io_start(struct bus *bus);
+
+/* The value in memory: the saved one, a change not saved yet, or the key's default. */
+int32_t powerd_setting_get(int id);
+/* Range-checks value (POWERD_VALUE_DEFAULT: the key's default), holds it and queues its save:
+   0, -ENOENT for an unknown id or -ERANGE. */
+int powerd_setting_set(int id, int32_t value);
+
+/* Queues one line, without its newline, for POWERD_CHARGE_LOG (rotated at max bytes). A full
+   queue drops the line; the next one written says how many went. */
+void powerd_charge_log_line(const char *line, long max);
+
+/* Waits up to timeout_ms for the writer to empty its queue (before a sync and a switch-off): 0,
+   or -ETIMEDOUT. */
+int powerd_io_flush(unsigned int timeout_ms);
+
+#endif

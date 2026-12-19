@@ -806,6 +806,7 @@ static const struct {
         {"restart", restart_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},
+        {"wdt", wdt_cmd, false},
         {"logs", logs_cmd, false},
         {"dmesg", dmesg_cmd, false},
         {"powerd", powerd_cmd, false},

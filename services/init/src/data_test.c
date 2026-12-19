@@ -22,6 +22,9 @@
  *   fw89 rww SECONDS HOLD_US       the read-while-write proof (not in RAM-boot images: their
  *                                  /data is in RAM and they have no flash writer)
  *
+ * The fs commands run at FS_PRIORITY, the background writers' level (D127); "fw89 fs -p PRIO ..."
+ * runs one at PRIO (test/emu/disk_fill_test.py fills /data at the UI's 100).
+ *
  * Serial lines, one per result, all starting "fs: " or "rww: ":
  *   fs: write PATH SIZE ok | fs: check PATH ok | bad | missing
  *   fs: fill N ok bytes <total> | fs: rm PATH ok | fs: touch PATH ok | fs: mv FROM ok
@@ -52,7 +55,6 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -509,23 +511,23 @@ static int fs_run(int argc, char *argv[]) {
 	return 0;
 }
 
-/*
- * At the Files app's copy priority (apps/files/ops.c), below powerd and the UI (100). At the
- * console's 100 a long write that keeps the CPU (word programs are a few microseconds and
- * wait_ready() spins through them; the emulator's are instant) starved powerd, under FIFO
- * without time slices, until the watchdog switched the phone off.
- */
+/* The Files app's jobs and D111's installs (D127): below the UI and powerd. */
 #define FS_PRIORITY 80
 
 int fs_cmd(int argc, char *argv[]) {
-	struct sched_param caller, low = {.sched_priority = FS_PRIORITY};
+	struct sched_param caller, run = {.sched_priority = FS_PRIORITY};
 	int policy;
-	bool lowered = pthread_getschedparam(pthread_self(), &policy, &caller) == 0 &&
-	               caller.sched_priority > FS_PRIORITY &&
-	               pthread_setschedparam(pthread_self(), policy, &low) == 0;
-	int ret = fs_run(argc, argv);
 
-	if (lowered)
+	if (argc >= 4 && !strcmp(argv[1], "-p")) {
+		run.sched_priority = (int)strtol(argv[2], NULL, 0);
+		argv[2] = argv[0];
+		argv += 2;
+		argc -= 2;
+	}
+	int got = pthread_getschedparam(pthread_self(), &policy, &caller);
+	int set = got == 0 ? pthread_setschedparam(pthread_self(), policy, &run) : got;
+	int ret = fs_run(argc, argv);
+	if (set == 0)
 		pthread_setschedparam(pthread_self(), policy, &caller);
 	return ret;
 }

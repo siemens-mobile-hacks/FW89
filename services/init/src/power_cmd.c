@@ -9,6 +9,8 @@
  * fw89 dmesg: the system log's RAM ring as text, oldest line first.
  * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through clock_settime().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
+ * fw89 wdt [reset]: each watchdog client's longest gap between heartbeats (D127); reset clears
+ *   them.
  * fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off
  *            | fake-temp DK|fail|off | fake-events BITS
  *            | set brightness|backlight|autolock N | load | charge-log: powerd's state, faked
@@ -28,6 +30,7 @@
  *   time: now=<unix> rtc=<unix> state=<...>
  *   time: set <unix> <0|-errno>
  *   wdt-hang: registered <id> timeout=<ms>
+ *   wdt: <name> longest <ms> of <timeout ms> ... wdt: done | wdt: reset
  *   power-audit: pmic id=0x<id>
  *   power-audit: reg 0x<reg> <NAME>=0x<value> | reg 0x<reg> <NAME> FAIL <err>
  *   power-audit: pin <n> <NAME> config=0x<register> level=<0|1>
@@ -261,6 +264,22 @@ int wdt_hang_cmd(int argc, char *argv[]) {
 	int id = watchdog_register("wdt-hang", ms);
 	printf("wdt-hang: registered %d timeout=%lu\n", id, (unsigned long)ms);
 	return id < 0 ? id : 0;
+}
+
+int wdt_cmd(int argc, char *argv[]) {
+	if (argc >= 2 && !strcmp(argv[1], "reset")) {
+		watchdog_reset_longest();
+		printf("wdt: reset\n");
+		return 0;
+	}
+	const char *name;
+	uint32_t timeout, longest;
+	for (int i = 0; i < WATCHDOG_MAX_CLIENTS; i++)
+		if (watchdog_client(i, &name, &timeout, &longest))
+			printf("wdt: %s longest %lu of %lu\n", name, (unsigned long)longest,
+			        (unsigned long)timeout);
+	printf("wdt: done\n");
+	return 0;
 }
 
 static int powerd_call(uint16_t type, int32_t id, int32_t value, struct bus_msg *reply) {

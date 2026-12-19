@@ -25,6 +25,12 @@ void watchdog_unregister(int id);
 /* Safe from any thread; cheap. */
 void watchdog_beat(int id);
 
+/* Client i (0 .. WATCHDOG_MAX_CLIENTS - 1): false for a free slot. longest_ms is the longest gap
+   between its heartbeats, the current one included, since it registered or since
+   watchdog_reset_longest() (fw89 wdt). */
+bool watchdog_client(int i, const char **name, uint32_t *timeout_ms, uint32_t *longest_ms);
+void watchdog_reset_longest(void);
+
 /* One check; returns false once serving has stopped. Called by the watchdog thread only. */
 bool watchdog_check(void);
 /* Permanently stop servicing the watchdog after a power-off request. */

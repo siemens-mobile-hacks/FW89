@@ -22,12 +22,20 @@ through `power_off()` (platform/power, the stock's sequence, [hw/pmic.md](hw/pmi
 | `src/policy.c` | Timers (backlight, dimming, keypad lock), alerts, the start mode. Pure, testable with simulated time. |
 | `src/charge.c` | The charging supervision: the stock's checks, FW89's fail-safe choices. Pure. |
 | `src/powerd.c` | The thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes. |
+| `src/io.c` | powerd's threads' priority and its file writer: the settings in memory, their saves and the charging log's lines (D127). |
 
 `fw89_main` calls `powerd_start()` after the bus check and before the DSP and the UI. It opens
 `BUS_EP_POWERD`, reads its settings, takes the first battery reading, decides the start mode and
-starts one thread (8 KiB stack, watchdog client "powerd", 10 s). The thread wakes every 500 ms at
+starts one thread (watchdog client "powerd", 10 s). The thread wakes every 500 ms at
 most: bus requests, charger events, a battery reading every 2 s, a charging check every 5 s
 while a charger is in, the policy's timers.
+
+powerd's threads (`powerd`, `battery`) run at priority 215, above every FW89 thread but the
+watchdog's (220), so a busy thread cannot starve the heartbeat (D127). They touch no file: the
+settings are read once at start and kept in memory, and a change holds at once; its save and the
+charging log's lines go to the `powerd-io` thread at 80, the background writers' level. At
+switch-off and restart powerd waits up to 2 s for that thread before the sync. `fw89 wdt` gives
+each watchdog client's longest gap between heartbeats (`fw89 wdt reset` clears them).
 
 ## Battery gauge
 

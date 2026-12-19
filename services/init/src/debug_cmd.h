@@ -50,6 +50,7 @@ int poweroff_cmd(int argc, char *argv[]) __attribute__((noreturn));
 int restart_cmd(int argc, char *argv[]) __attribute__((noreturn));
 int time_cmd(int argc, char *argv[]);
 int wdt_hang_cmd(int argc, char *argv[]);
+int wdt_cmd(int argc, char *argv[]);
 int logs_cmd(int argc, char *argv[]);
 int dmesg_cmd(int argc, char *argv[]);
 int powerd_cmd(int argc, char *argv[]);

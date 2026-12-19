@@ -61,5 +61,8 @@ With the fill waited for, the runs showed a firmware fault the host timeout had 
 fill` ran on the console thread at priority 100, powerd's, and under FIFO without time slices
 (`CONFIG_RR_INTERVAL=0`) the CPU-bound fill starved powerd until the watchdog switched the phone
 off (`wdt: powerd missed its heartbeat for 10069 ms`; s68 ramboot, s75 ramboot-mmc and
-ramboot-stock on all three). The `fw89 fs` commands now run at the Files app's copy priority, 80
-(`services/init/src/data_test.c`).
+ramboot-stock on all three; sieffs's free-space search on a nearly full volume never waits).
+The fix is D127: powerd runs above every FW89 thread but the watchdog's, and its file writes go
+to a thread at 80 (`services/powerd/src/io.c`); `test/emu/disk_fill_test.py` guards it. The
+same fill starved the UI (100 too) past its 20 s heartbeat on the S68, so the `fw89 fs` commands
+run at 80 as well.
