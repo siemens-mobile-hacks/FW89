@@ -405,6 +405,42 @@ static void test_fullflash(void) {
 	check_untouched();
 }
 
+
+/* The AFC learning's write (D137, gsm-l1-rf.md fact 49): EEFULL 5439's 16 bytes at +0x34 on each
+ * NSG phone's own region, the rest of the block as stored. */
+static void test_fullflash_learning(const char *var) {
+	const char *path = getenv(var);
+	uint8_t old[0x5C], now[0x5C], sums[16], version;
+	uint32_t len;
+	int op_err = 0;
+
+	if (!path || !*path) {
+		printf("test_eefull_write: %s not set, its 5439 check skipped\n", var);
+		return;
+	}
+	FILE *f = fopen(path, "rb");
+	CHECK(f != NULL);
+	if (!f)
+		return;
+	CHECK_INT(fseek(f, 0x3F40000, SEEK_SET), 0);
+	CHECK_INT(fread(flash, 1, REGION, f), REGION);
+	fclose(f);
+	memcpy(before, flash, sizeof(flash));
+	CHECK_INT(eefull_read(flash, REGION, 5439, old, sizeof(old), &len, &version), 0);
+	CHECK_INT(len, sizeof(old));
+	CHECK_INT(version, 1);
+	for (unsigned i = 0; i < sizeof(sums); i++)
+		sums[i] = (uint8_t)(old[0x34 + i] + 1 + i);
+	reset_ops();
+	CHECK_INT(eefull_write(flash, REGION, 5439, 0x34, sums, sizeof(sums), &ops, &op_err), 0);
+	CHECK_INT(violations, 0);
+	CHECK_INT(eefull_read(flash, REGION, 5439, now, sizeof(now), &len, &version), 0);
+	CHECK(memcmp(now, old, 0x34) == 0);
+	CHECK(memcmp(now + 0x34, sums, sizeof(sums)) == 0);
+	CHECK(memcmp(now + 0x44, old + 0x44, sizeof(old) - 0x44) == 0);
+	check_untouched();
+}
+
 int main(void) {
 	test_fullest_partition();
 	test_same_partition();
@@ -413,5 +449,8 @@ int main(void) {
 	test_refusals();
 	test_external_read();
 	test_fullflash();
+	test_fullflash_learning("FW89_FULLFLASH_EL71");
+	test_fullflash_learning("FW89_FULLFLASH_E71");
+	test_fullflash_learning("FW89_FULLFLASH_S68");
 	return check_result("test_eefull_write");
 }

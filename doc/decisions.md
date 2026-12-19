@@ -4970,7 +4970,8 @@ It also implements the stock's mount check, its repairs after a power cut, and i
 
 **What stays:**
 - D124: EEPROM reads at run time.
-- The only write is EEFULL 5436 +0x12 (D130 amended).
+- The only write is EEFULL 5436 +0x12 (D130 amended); since 2026-12-19 also 5439 +0x34, 16 bytes
+  (D137, third amendment).
 - The HAL's EEPROM window opens on the new record and the old copy's state word only.
 - The /data lock is held around the write.
 
@@ -5301,6 +5302,28 @@ Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock
     0x0F (its L1 primitive), the packet state 0x11 and the timing variant's modes. The EEFULL
     write would be a further exception to D130/D132, recorded with it when it is implemented;
     until then 5436 +0x12 stays the only write.
+- **Amended a third time 2026-12-19, task afc-dedicated** (owner: "1. Yes", the learning with its
+  write): *the learning's sums are the stock's and are written back*, gsm-l1-rf.md facts 48–50.
+  This is **a second exception to D130 and D132's "only 5436 +0x12"**: **EEFULL 5439 +0x34, 16
+  bytes** (the sample count and the four sums), written as the stock's FUN_a0b218ce writes them
+  (the 16 bytes into the stored block, the rest as stored) after each sample, through sieeeprom
+  with D132's write (a new copy, the stock's order, never a reclaim or repair), from layer 1's
+  thread. Around it: the stored block must be version 1 and 0x5C bytes, every other byte as
+  layer 1 loaded it and the 16 as it last wrote them, and it is read back after; on any
+  mismatch nothing (more) is written and the failure is logged. BCORE and EELITE are never
+  written. The S75's SG layout is refused by FW89's writer, so there the sums stay in RAM. The
+  receive-gain inputs (A8F1E764, A8F1E760) are mapped onto FW89's camp in fact 50; the stock
+  discards its fit, so the write never changes the start value, on either firmware.
+  - *The drift predictor* is the stock's too (fact 51): its index is the uplink's lowest power
+    control level (A8F1D6C6), its sign the state's class (S+0x50, negative in the channels' class).
+    It runs in 0x0D, 0x0F and 0x11 and stands in for the integral without a measurement; in the
+    states FW89 runs it changes nothing yet.
+  - *Still not followed:* 0x0F with its fast step and the dedicated/packet timing variant. The
+    stock starts them from per-channel frame schedules, not from one L1 primitive (fact 52): 0x0F
+    with timing mode (1, 1) in seven schedules, 0x10 with (9, 2) in the SDCCH's. Which channels
+    the seven start was not established, so FW89 keeps 0x10 for every dedicated channel. The
+    packet state 0x11 (callback A0BB3E52, the packet categories) was not reached in this round
+    and stays held.
 
 ## D138. The camera driver is siecamera; stills are JPEG at the stock's sizes (amends D135)
 

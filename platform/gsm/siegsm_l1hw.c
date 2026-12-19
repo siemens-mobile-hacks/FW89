@@ -372,14 +372,18 @@ static int ee_errno(int err) {
 
 /*
  * A new copy of an EEFULL block the stock's way (D130, amended 2026-12-18; eefull_write.h): only
- * 5436's sub-range is allowed. Planned and written with the data region held (EEFULL shares its
+ * 5436's sub-range and 5439's learning sums (D137, the owner's "1. Yes" of 2026-12-19) are
+ * allowed. Planned and written with the data region held (EEFULL shares its
  * read-while-write partition), then read back. The HAL's window refuses any byte outside the new
  * record and the old copy's state word.
  */
 int l1hw_cal_eefull_write(uint32_t id, uint32_t offset, const uint8_t *data, uint32_t len) {
 	const struct fw89_board_region *r = region("EEFULL");
 
-	if (id != 5436u || offset != 0x12u || len != 2)
+	bool subrange = id == 5436u && offset == 0x12u && len == 2;
+	bool learning = id == 5439u && offset == 0x34u && len == 16;
+
+	if (!subrange && !learning)
 		return -EINVAL;
 	if (!r)
 		return -ENOENT;
