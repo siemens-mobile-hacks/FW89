@@ -77,6 +77,34 @@ HAL_RAMFUNC void cfi_exit_open(uint32_t start, uint32_t size) {
 }
 #endif
 
+static struct {
+	uint32_t start, size;
+} g_eeprom[HAL_CFI_EEPROM_RANGES];
+
+HAL_RAMFUNC void hal_cfi_eeprom_window(unsigned i, uint32_t start, uint32_t size) {
+	if (i < HAL_CFI_EEPROM_RANGES) {
+		g_eeprom[i].start = start;
+		g_eeprom[i].size = size;
+	}
+}
+
+static HAL_ALWAYS_INLINE bool in_eeprom(uint32_t addr, uint32_t len) {
+	for (unsigned i = 0; i < HAL_CFI_EEPROM_RANGES; i++)
+		if (g_eeprom[i].size && addr >= g_eeprom[i].start && len <= g_eeprom[i].size &&
+		        addr - g_eeprom[i].start <= g_eeprom[i].size - len)
+			return true;
+	return false;
+}
+
+/* An open EEPROM range inside the block [start, start + size): its first address, where a lock
+ * or unlock command may go (the chip takes the block from any of its addresses), or 0. */
+static HAL_ALWAYS_INLINE uint32_t eeprom_in_block(uint32_t start, uint32_t size) {
+	for (unsigned i = 0; i < HAL_CFI_EEPROM_RANGES; i++)
+		if (g_eeprom[i].size && g_eeprom[i].start >= start && g_eeprom[i].start - start < size)
+			return g_eeprom[i].start;
+	return 0;
+}
+
 #ifdef CFI_S66
 /* S66-only bounds, doc/hw/sgold-ffs.md. The extra banks are eligible only
  * for an explicitly formatted FW89 volume. Keep this in SRAM during writes. */
@@ -159,6 +187,8 @@ HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32
 #endif
 
 HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
+	if (in_eeprom(addr, len))
+		return true;
 #if defined(CFI_S66) && !defined(FW89_RAMBOOT)
 	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
 	        addr - g_exit_start <= g_exit_size - len)
@@ -566,8 +596,12 @@ HAL_RAMFUNC static int lock_command(
 
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
-	if (!hal_cfi_writable(start, size))
-		return HAL_CFI_ERR_REFUSED;
+	if (!hal_cfi_writable(start, size)) {
+		uint32_t at = eeprom_in_block(start, size);
+		if (!at || amd(chip))
+			return HAL_CFI_ERR_REFUSED;
+		start = at & ~1u;
+	}
 	if (amd(chip))
 		return confirm == CMD_CONFIRM && cfi_amd_protected(start) ? HAL_CFI_ERR_LOCKED : 0;
 	busy_begin();

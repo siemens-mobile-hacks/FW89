@@ -878,7 +878,7 @@ default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit
   stays receive-only. `off` takes it back. Flash images keep transmitting by default (the emulator's
   tests), with the same key to turn it off.
 - **Refused, at the command and again at every start**, when the phone's own IMEI was not read
-  from the flash OTP (the test IMEI is never sent from a phone), or when its transmit calibration
+  from the flash OTP or, since 2026-12-18, the EEPROM (the test IMEI is never sent from a phone), or when its transmit calibration
   fails `l1_tx_cal_check()`: EELITE 1-3 (APC DAC tables, 0x334 bytes), 5 (PCL map, 0x100/0x200/
   0x400), 6 (ramp profiles, 32 bytes each), 7 (channel corrections, 0x3CC/0x798/0xF30), 15
   (0x0C), all version 'K', and 27 (AM loop, version 1, 0x1C), with every profile block 5 names for
@@ -957,6 +957,19 @@ default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit
   restarts; the S68's real refusal, no fault injected) cover it. The defaults and the refusal
   rules are unchanged.
 
+*Amended 2026-12-18 (owner): "And default to TX on."* Every image transmits by default, RAM boot
+included: the key `transmit` defaults to on everywhere, and FW89 no longer builds any image with
+`SIEGSM_RECEIVE_ONLY` (the RAM-boot images' layer-1 request refusal and read-only SIM are gone;
+the switch stays in siegsm, unused). A RAM boot now registers, takes calls and SMS and attaches
+GPRS as a flash image does, so the earlier risk-rule argument "battery out, and the network's
+records are as before" no longer holds for it; the owner's switch is the way back. Unchanged: the
+refusals at the command and at every start (no IMEI of the phone's own, transmit calibration
+failing `gsm_l1_transmit_check()`), Developer → GSM transmit and `fw89 radio tx off`, all read at
+the next start. A session that doesn't transmit still camps without registering, without
+location updating or a PDP context. `ramboot_test.py` follows the start's `telephony: transmit`
+line as the other tests do (`uidemo.transmits()`): registration and uplink on the air when on
+(EL71, S75), the receive-only checks when off or refused (the S68, no block 27).
+
 *Amended 2026-12-11, the AMD command set, after the owner's S75 printed `flash id: cs0 0000:0000
 cfi 0002 32 MiB, cs2 0000:0000 cfi 0002 32 MiB` and `data: FAIL probe no CFI flash`.* That phone
 has the Spansion S29WS256N (CFI command set 0x0002, [hw/nor-flash.md](hw/nor-flash.md) facts
@@ -1011,6 +1024,20 @@ included, reads the IMEI from the OTP of CS0's die once at boot ([hw/imei.md](hw
 - **Not valid, not used:** an OTP that is blank, not BCD, or whose byte 7 holds a wrong Luhn digit
   gives "IMEI unknown" (About says "Unknown", the console says why) and the network stack keeps
   its old test IMEI 358900000000890.
+
+*Amended 2026-12-18 (owner): "Also add a fallback IMEI detection from EEPROM if current detection
+comes out empty."* When the OTP gives no IMEI (blank, not read, not BCD, a wrong check digit),
+every image takes the stock's own encrypted copy: EELITE 76, else EEFULL 5009
+([hw/imei.md](hw/imei.md) facts 15–20), read only.
+- **The cipher is stock data:** its two nibble tables and 8 keys are found in the board's fullflash
+  at build time by the code pattern around them (`tools/imei_cipher.py`, generated into
+  `fw89_imei_cipher.h` as D124 bundles stock data), checked against one hash and by decrypting
+  that fullflash's own 76 and 5009 into valid IMEIs; nothing of them is committed. A build
+  without the fullflash has no cipher, and the EEPROM says "no cipher".
+- **Accepted only when valid:** both checksum bytes, 14 decimal digits, byte 7 the Luhn digit.
+- **Used as the OTP's would be:** it unlocks transmit (the refusal above becomes "no IMEI from
+  the OTP or the EEPROM"), it goes to the stack, About shows it with its source ("… (eeprom
+  76)"), and the boot banner and `telephony: imei <digits> (eeprom 76)` say where it came from.
 
 *Amended 2026-12-12 (owner): "The PMIC (Dialog) can be absolutely any revision; the stock firmware
 works with every revision of the power chip, all quirks are visible in the firmware; better to
@@ -4618,3 +4645,27 @@ writes EEFULL (AGENTS.md's kept regions), so the move lives in RAM, is taken by 
 start (R7 and the offset together, `l1hw_rf_subrange_set()`) and is lost at power-off. Every
 radio start logs the chip and why (`telephony: rf …`), and the sub-range has its own lines
 (`telephony: l1 subrange …`).
+
+*Amended 2026-12-18 (owner, "Yes implement writing into EEFULL"): an exception to "EEFULL is
+never written".* A move is saved into **EEFULL block 5436 at +0x12** as the stock saves it, so the
+phone's next start takes it too (and the next radio start, as before). Only that field of that
+block: the HAL refuses every other byte of BCORE, EELITE and EEFULL whatever the caller asks.
+- The stock's way (doc/hw/eefull-write.md): a new copy of the whole block below the partition's
+  last record, programmed in the stock's order (allocated, fields, being written, data, valid,
+  then the old copy obsolete), so a cut of power leaves a valid copy at every step; read back and
+  checked. The plan comes from the layout found on the fullflashes and the stock's own trace, and
+  the stock, booted on a copy carrying FW89's record, appends its next record after it and keeps
+  it valid (fact 7).
+- FW89 doesn't do the stock's clean-up: with no partition that has room, or two valid copies
+  after a cut, it writes nothing and says so (`telephony: l1 subrange save of <n> failed
+  <-errno>`); the move still applies at the next radio start.
+- How: SieGSM's `l1hw_cal_eefull_write()` from `gsm_l1_work()` (its thread, never the frame
+  interrupt), after the watch or `fw89 telephony subrange up|down` (a test hook) moves the
+  sub-range; on FW89 `platform/power/eefull_write.c` (the plan, pure, host-tested) and
+  `hal_cfi_eeprom_window()` (the HAL's guard opened on the new record and the old copy's state
+  word only, under the /data lock, since EEFULL shares a read-while-write partition with /data).
+- A reflash keeps the saved value: the kits never write EEFULL (flash89's kept ranges). A
+  fullflash read back from such a phone differs from the base fullflash in EEFULL, which
+  `fw89img`'s kept-region check reports; build images from the phone's own current fullflash.
+- Checked: host `test_eefull_write`, emulator `eefull` (E71: a move saved, nothing else of the
+  kept regions changed, the next start takes it).

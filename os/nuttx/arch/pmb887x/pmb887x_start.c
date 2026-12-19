@@ -219,7 +219,7 @@ static void banner(uint32_t boot_flags) {
 	pmb887x_lowputs("\n");
 #endif
 #if !defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL)
-	char imei[96];
+	char imei[128];
 	platform_imei_line(imei, sizeof(imei));
 	pmb887x_lowputs(imei);
 	pmb887x_lowputs("\n");

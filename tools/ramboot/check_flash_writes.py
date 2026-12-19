@@ -11,7 +11,9 @@ requires that hal_cfi_s66_pool stores nothing: the pool's sectors hold the
 running stock firmware.
 
 A RAM-boot image programs and erases the phone's own FFS volumes and nothing else (doc/ramboot.md,
-D38 amended 2026-12-11). tools/fw89.py build --ram and os/bare/build.sh run this after the link.
+D38 amended 2026-12-11), but for the E71's one EEFULL field (D130 amended 2026-12-18): programs
+only, inside the window hal_cfi_eeprom_window() opens on one record, which hal_cfi_writable
+checks first. tools/fw89.py build --ram and os/bare/build.sh run this after the link.
 
 An image with the NOR driver (hal/src/cfi) must route every flash write through hal_cfi_put,
 which checks the address against hal_cfi_writable (the board file's [[stock_ffs]]) before it

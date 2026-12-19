@@ -36,8 +36,9 @@ configuration file layer23 reads (its path goes in `argv`; D113 moves it under
 images. SieGSM's layer 1 and SIM sources are still compiled by FW89 (NuttX chip library and
 `os/bare`), now with `third_party/siegsm/include` on the path instead of FW89's own headers.
 
-Build flags FW89 passes to SieGSM: `SIEGSM_DEBUG` with `FW89_DEBUG`, `SIEGSM_RECEIVE_ONLY` with
-`FW89_RAMBOOT`.
+Build flags FW89 passes to SieGSM: `SIEGSM_DEBUG` with `FW89_DEBUG`. `SIEGSM_RECEIVE_ONLY` came
+with `FW89_RAMBOOT` until 2026-12-18; no image sets it since every image transmits by default
+(D38 amended 2026-12-18).
 
 Checking that SieGSM stays independent: `third_party/siegsm/tools/check_independent.sh`
 (standalone build with FW89 and NuttX headers poisoned).

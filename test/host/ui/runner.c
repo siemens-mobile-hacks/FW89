@@ -138,6 +138,16 @@ enum platform_imei_status platform_imei(char out[16]) {
 	return fake_imei[0] ? PLATFORM_IMEI_OK : PLATFORM_IMEI_BLANK;
 }
 
+enum platform_imei_status platform_imei_from(char out[16], enum platform_imei_source *from) {
+	if (from)
+		*from = fake_imei[0] ? PLATFORM_IMEI_FROM_OTP : PLATFORM_IMEI_FROM_NONE;
+	return platform_imei(out);
+}
+
+const char *platform_imei_source_name(enum platform_imei_source from) {
+	return from == PLATFORM_IMEI_FROM_OTP ? "otp" : "none";
+}
+
 /* The system log's ring (platform/logs.h): fixed lines, so the System log page's golden holds. */
 int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void *ctx) {
 	static const char text[] =

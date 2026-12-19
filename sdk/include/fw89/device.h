@@ -17,6 +17,7 @@ struct fw89_device {
 	char commit[16];      /* the git commit it was built from: "aea5a04", "aea5a04+" with changes */
 	char built[12];       /* the build date: "2026-12-07" */
 	char imei[16];        /* 0.28: the phone's IMEI, 15 digits, from its flash's OTP; "" unknown */
+	char imei_from[12];   /* 0.49: where imei came from: "otp", "eeprom 76", "eeprom 5009", "" */
 };
 
 void fw89_device_info(struct fw89_device *out);

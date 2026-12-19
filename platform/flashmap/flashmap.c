@@ -441,3 +441,98 @@ int flashmap_erase(uint32_t off) {
 		return HAL_CFI_ERR_PARAM;
 	return each_block(g_data.start + off, g_data.block, NULL, true);
 }
+
+static void (*g_hold)(bool on);
+static uint32_t g_ee_addr[HAL_CFI_EEPROM_RANGES];
+
+void flashmap_set_hold(void (*hold)(bool on)) {
+	g_hold = hold;
+}
+
+int flashmap_eeprom_hold(bool on) {
+	if (on) {
+		if (!g_hold || !g_op_lock_ready)
+			return HAL_CFI_ERR_REFUSED;
+		g_hold(true);
+		hal_mutex_lock(&g_op_lock);
+		if (g_frozen) {
+			hal_mutex_unlock(&g_op_lock);
+			g_hold(false);
+			return HAL_CFI_ERR_REFUSED;
+		}
+		return 0;
+	}
+	hal_mutex_unlock(&g_op_lock);
+	g_hold(false);
+	return 0;
+}
+
+/* The block of a range's first byte: both ranges are each inside one block (an EEFULL record
+ * never crosses its partition's 64 KiB blocks: eefull_write.h). */
+static int ee_block(unsigned i, bool unlock) {
+	const struct hal_cfi_chip *c = chip_at(g_ee_addr[i]);
+
+	if (!c)
+		return HAL_CFI_ERR_PARAM;
+	return unlock ? hal_cfi_unlock(c, g_ee_addr[i]) : hal_cfi_lock(c, g_ee_addr[i]);
+}
+
+static bool in_block(const struct hal_cfi_chip *c, uint32_t addr, uint32_t len) {
+	uint32_t start, size;
+
+	return c && !hal_cfi_block(c, addr, &start, &size) && len <= size - (addr - start);
+}
+
+int flashmap_eeprom_open(uint32_t rec, uint32_t rec_len, uint32_t state) {
+	const struct fw89_board_region *r = region_at(rec);
+
+	if (!r || strcmp(r->name, "EEFULL") || region_at(state) != r || rec_len == 0 ||
+	        rec_len > r->size - (rec - r->start) || !in_block(chip_at(rec), rec, rec_len) ||
+	        !in_block(chip_at(state), state, 2) || (rec & 1) || (state & 1))
+		return HAL_CFI_ERR_PARAM;
+	g_ee_addr[0] = rec;
+	g_ee_addr[1] = state;
+	hal_cfi_eeprom_window(0, rec, rec_len);
+	hal_cfi_eeprom_window(1, state, 2);
+	int err = ee_block(0, true);
+	if (!err)
+		err = ee_block(1, true);
+	if (err)
+		flashmap_eeprom_close();
+	return err;
+}
+
+int flashmap_eeprom_word(uint32_t addr, uint16_t value) {
+	const struct hal_cfi_chip *c = chip_at(addr);
+
+	if (!c)
+		return HAL_CFI_ERR_PARAM;
+	g_ops++;
+	return hal_cfi_program_word(c, addr, value);
+}
+
+int flashmap_eeprom_program(uint32_t addr, const void *src, uint32_t len) {
+	const struct hal_cfi_chip *c = chip_at(addr);
+
+	if (!c)
+		return HAL_CFI_ERR_PARAM;
+	g_ops++;
+	return hal_cfi_program(c, addr, src, len);
+}
+
+int flashmap_eeprom_close(void) {
+	int err = 0;
+
+	for (unsigned i = 0; i < HAL_CFI_EEPROM_RANGES; i++) {
+		if (!g_ee_addr[i])
+			continue;
+		int lerr = ee_block(i, false);
+		if (!err)
+			err = lerr;
+	}
+	for (unsigned i = 0; i < HAL_CFI_EEPROM_RANGES; i++) {
+		hal_cfi_eeprom_window(i, 0, 0);
+		g_ee_addr[i] = 0;
+	}
+	return err;
+}

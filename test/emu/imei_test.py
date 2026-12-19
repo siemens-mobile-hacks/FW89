@@ -10,6 +10,10 @@ emulator builds the OTP from given explicitly (never the phone's own: the sideca
      and the dialler starts empty again.
   2. S75 only: the same on siemens-s75+spansion (the AMD die), through the Secured Silicon read
      ("otp secsi, cfi 0002"), and the boot goes on (the die back in read-array mode).
+  3. A blank OTP (all 0xFF): the IMEI from the EEPROM (doc/hw/imei.md facts 15-20), "imei: <the
+     fullflash's own EELITE 76, decrypted here by tools/imei_cipher.py> (eeprom 76; otp blank;
+     ...)", services/telephony's "telephony: imei <digits> (eeprom 76)", and transmit not refused
+     for want of an IMEI.
 The instance is always stopped. Screenshots: build/run/<name>/imei-*.png.
 
   test/emu/imei_test.py --board el71|s75|s68 [--name N] [--no-build] [--update-goldens]
@@ -23,6 +27,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_ok, run,  # noqa: E402
                     wait_registered)
+
+sys.path.insert(0, str(ROOT / 'tools'))
+import eeprom  # noqa: E402
+import imei_cipher  # noqa: E402
 
 TEST_IMEI = '001010123456780'
 TEST_ESN = '12345678'  # the emulator's default ESN
@@ -114,6 +122,49 @@ def one_run(a, flash, name, device, label, failures):
         emu_ok('stop', name)
 
 
+def eeprom_imei(board, base):
+    """The fullflash's own IMEI from its EELITE 76, as FW89 must find it (never printed)."""
+    data = Path(base).read_bytes()
+    gen = ROOT / 'build' / f'{board}-debug' / 'gen'
+    hi, lo, keys = imei_cipher.check(board, data, gen)
+    regions = imei_cipher._regions(board, gen)
+    at, size = regions['EELITE']
+    block = eeprom.read(data[at:at + size], 76)
+    return imei_cipher.imei_of(imei_cipher.decrypt(block[0], 1, hi, lo, keys), 76)
+
+
+def eeprom_run(a, flash, base, name, failures):
+    want = eeprom_imei(a.board, base)
+    if not want:
+        failures.append('eeprom: the fullflash has no valid EELITE 76')
+        return
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
+               '--otp1', 'FFFFFFFFFFFFFFFF'])
+    try:
+        phone = Phone(name, a.board)
+        m = phone.wait(IMEI_LINE, 0, 30)
+        line = m.group(1).decode(errors='replace') if m else ''
+        if not re.fullmatch(rf'{want} \(eeprom 76; otp blank; otp pr1, cfi 0[0-2]0[0-3], f{{16}}\)',
+                            line):
+            failures.append('eeprom: the boot line is not the EELITE 76 IMEI with "(eeprom 76; otp '
+                            'blank; ...)"')
+        else:
+            print('eeprom: imei: <the fullflash\'s EELITE 76> (eeprom 76; otp blank; ...)',
+                  flush=True)
+        if not phone.wait(re.compile(rb'telephony: transmit [^\r\n]*\r?\n'), 0, 120):
+            failures.append('eeprom: no "telephony: transmit" line')
+            return
+        if not phone.wait(re.compile(rf'telephony: imei {want} \(eeprom 76\)'.encode()), 0, 120):
+            failures.append('eeprom: no "telephony: imei <digits> (eeprom 76)" line')
+        log = phone.log.read_bytes()
+        if re.search(rb'transmit refused \((otp |check digit)', log):
+            failures.append('eeprom: transmit refused for want of an IMEI')
+        else:
+            print('eeprom: telephony takes it, transmit not refused for the IMEI', flush=True)
+    finally:
+        emu_ok('stop', name)
+
+
 def check(a, base):
     failures = []
     out = ROOT / 'build' / f'{a.board}-debug'
@@ -127,6 +178,7 @@ def check(a, base):
     if a.board == 's75':
         # The Spansion S29WS256N the stock also supports (doc/hw/imei.md fact 5): the AMD read.
         one_run(a, flash, f'{name}-amd', 'siemens-s75+spansion', 'spansion', failures)
+    eeprom_run(a, flash, base, f'{name}-eeprom', failures)
     return failures
 
 

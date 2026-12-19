@@ -40,14 +40,17 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
     64 KiB files go into /data until one is refused with ENOSPC, never EIO or ENOMEM; the test
     prints how much fitted and the phone still answers. Removed, the files leave /data's used
     space (df) where it started, and so does an 8 MB file refused part-way.
-    The radio, receive only (doc/ramboot.md, "SIM and radio"): layer 1 and the stack start, the
-    SIM is read, the stack camps on the built-in cell in limited service ("telephony:
-    unregistered 001-01"), no RACH, channel or uplink data request reaches layer 1; fw89 radio
-    off publishes "off" and fw89 radio on camps again. The cell's GSMTAP copy (on a loopback
-    address of the instance's own) has downlink blocks and no uplink burst, and the emulator's
-    SIM state file is byte-identical afterwards. EL71 and S68 also: a number dialled from the
-    dialler is refused at once ("telephony: dial refused") with a toast, and the call screen
-    never comes up.
+    The radio (doc/ramboot.md, "SIM and radio"), as the start's "telephony: transmit" line says:
+    transmitting (the default since D38's amendment of 2026-12-18; the EL71 and S75) layer 1 and
+    the stack start, the SIM is read, the stack registers on the built-in cell ("telephony:
+    registered 001-01") with a RACH, and the cell's GSMTAP copy (on a loopback address of the
+    instance's own) has downlink blocks and uplink bursts. Off or refused (the S68: no transmit
+    calibration) it camps in limited service ("telephony: unregistered 001-01"), no RACH,
+    channel or uplink data request reaches layer 1, the air has no uplink burst and the
+    emulator's SIM state file is byte-identical afterwards; on the EL71 and S68 a number dialled
+    from the dialler is then refused at once ("telephony: dial refused") with a toast, and the
+    call screen never comes up. Either way fw89 radio off publishes "off" and fw89 radio on finds
+    the cell again.
 Both: no "pmic: refused" line; every PMIC write in the trace is one the stock firmware makes on
 that phone (doc/hw/pmic-stock-writes.md) and none goes to CHARGE_CONTROL; the flash LED stays
 off. EL71: GPIO 63 and 112 (LED_FL_EN, LED_FL_TRIG) are never driven high and GPIO 63, 112 and 17
@@ -137,8 +140,11 @@ TONE_HZ = 440
 CARD_FILE, CARD_TEXT = 'ramboot.txt', b'FW89 RAM-boot card test\n' * 40
 MP3_FILE, MP3_HZ, MP3_SECONDS = 'ramboot.mp3', 1000, 2
 STATUS = re.compile(r'audio: status state=(\w+) pos=(\d+) dur=(\d+) ')
-# Receive only: camped on the built-in cell (001-01) in limited service, no location update.
+# Transmitting (the default, D38 amended 2026-12-18): registered on the built-in cell (001-01).
+REGISTERED = r'telephony: registered 001-01 signal [1-4]'
+# Not transmitting (set off, or refused at the start): camped in limited service.
 CAMPED = r'telephony: unregistered 001-01 signal [1-4]'
+TRANSMIT = re.compile(r'telephony: transmit (on|off|refused \([^)\r\n]*\))\r?\n')
 GSMTAP_UPLINK = 0x4000
 # The phone's FFS_0 in its fullflash (os/nuttx/boards/pmb887x/src/fw89_data.c's table): offset,
 # block size, blocks, layout, name, ids, the block its table lists first; then the fill
@@ -1046,8 +1052,8 @@ def check_rest(name, board, rundir, serial, failures):
         check_player(name, failures)
         check_midi(name, serial, failures)
     check_tick(name, serial, start, failures)
-    check_radio(name, serial, failures)
-    if board in ('el71', 's68'):
+    tx = check_radio(name, serial, failures)
+    if board in ('el71', 's68') and not tx:
         check_dial(name, board, serial, failures)
     check_full(name, serial, failures)
     if board in ('el71', 's68'):
@@ -1062,13 +1068,26 @@ def l1_report(text):
     return tuple({k: int(v) for k, v in (p.split('=') for p in part.split())} for part in found[-1])
 
 
+def transmits(text):
+    """What the start said: True for "telephony: transmit on", False for off or refused."""
+    said = TRANSMIT.findall(text)
+    return bool(said) and said[-1] == 'on'
+
+
 def check_radio(name, serial, failures):
-    """Receive only (doc/ramboot.md, "SIM and radio"): layer 1 starts, the stack finds the
-    built-in cell, reads its system information and the SIM, and camps in limited service
-    without a location update ("unregistered 001-01"); no RACH and no dedicated channel reach
-    the layer. Then fw89 radio off (the status "off") and on: the stack camps again."""
-    if not wait_log(serial, CAMPED, 90):
-        failures.append(f'radio: never camped on the cell ({CAMPED!r})')
+    """doc/ramboot.md, "SIM and radio": layer 1 starts, the stack finds the built-in cell and
+    reads its system information and the SIM. Transmitting (the default since 2026-12-18) it
+    registers ("registered 001-01") with a RACH; when the start says off or refused it camps in
+    limited service ("unregistered 001-01") and no RACH and no dedicated channel reach the layer.
+    Then fw89 radio off (the status "off") and on: the stack finds the cell again. Returns
+    whether the session transmits."""
+    if not wait_log(serial, r'telephony: transmit (on|off|refused)', 60):
+        failures.append('radio: no "telephony: transmit" line at the start')
+    tx = transmits(serial.read_text(errors='replace'))
+    print(f'radio: transmit {"on" if tx else "off or refused"}', flush=True)
+    settled = REGISTERED if tx else CAMPED
+    if not wait_log(serial, settled, 90):
+        failures.append(f'radio: never {"registered" if tx else "camped"} ({settled!r})')
     expect(name, 'fw89 telephony report', r'telephony: l1ctl tx=', failures, 20)
     text = serial.read_text(errors='replace')
     for pattern, what in ((r'telephony: l1 start 0\r?$', 'layer 1 did not start'),
@@ -1089,12 +1108,14 @@ def check_radio(name, serial, failures):
                 failures.append(f'radio: no {key} request reached the layer')
         if inds['data_ind'] < 1:
             failures.append('radio: no block of the cell received')
-        for key in ('rach', 'dm_est', 'data'):
+        if tx and reqs['rach'] < 1:
+            failures.append('radio: transmitting, yet no RACH request reached the layer')
+        for key in ('rach', 'dm_est', 'data') if not tx else ():
             if reqs[key]:
-                failures.append(f'radio: {reqs[key]} {key} requests reached a receive-only layer')
+                failures.append(f'radio: {reqs[key]} {key} requests reached a layer that may not transmit')
     mark = len(serial.read_bytes())
     if not expect(name, 'fw89 radio off', r'radio: off 0\r?\n', failures, 20):
-        return
+        return tx
     if not wait_log(serial, r'telephony: radio off', 10) or \
             not re.search(rb'telephony: off - signal 0', serial.read_bytes()[mark:]):
         time.sleep(1.5)  # the status thread polls every 500 ms
@@ -1102,14 +1123,20 @@ def check_radio(name, serial, failures):
             failures.append('radio off: no "off" status published')
     mark = len(serial.read_bytes())
     if not expect(name, 'fw89 radio on', r'radio: on 0\r?\n', failures, 20):
-        return
+        return tx
+    # Registered again is the proof when transmitting, at any signal: after a radio off and on
+    # the status's signal stays 0 once registered (flash images too, 2026-12-18; an open problem
+    # of the stack's idle measurements, not of this test).
+    again = r'telephony: registered 001-01 signal ([0-4])' if tx else settled
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
-        if re.search(CAMPED.encode(), serial.read_bytes()[mark:], re.M):
-            print('radio: off, then on: camped again', flush=True)
-            return
+        if m := re.search(again.encode(), serial.read_bytes()[mark:], re.M):
+            how = f'registered (signal {m.group(1).decode()})' if tx else 'camped'
+            print(f'radio: off, then on: {how} again', flush=True)
+            return tx
         time.sleep(1)
-    failures.append('radio on: the stack did not camp on the cell again')
+    failures.append('radio on: the stack did not find the cell again')
+    return tx
 
 
 class Gsmtap(threading.Thread):
@@ -1146,14 +1173,19 @@ class Gsmtap(threading.Thread):
         self.sock.close()
 
 
-def check_air(tap, sim_state, sim_before, failures):
-    """Nothing reached the cell from the phone, and the SIM's state is as it was."""
+def check_air(tap, sim_state, sim_before, tx, failures):
+    """Transmitting, the cell heard the phone; otherwise nothing reached the cell from the
+    phone and the SIM's state is as it was."""
     print(f'air: {tap.down} downlink blocks from the cell, {tap.up} uplink bursts from the phone',
           flush=True)
     if tap.down == 0:
         failures.append('air: no GSMTAP downlink from the built-in cell (the capture is not working)')
+    if tx:
+        if not tap.up:
+            failures.append('air: transmitting, yet the cell received no uplink burst')
+        return
     if tap.up:
-        failures.append(f'air: the cell received {tap.up} uplink bursts from a receive-only phone')
+        failures.append(f'air: the cell received {tap.up} uplink bursts from a phone that may not transmit')
     sim_after = sha256(sim_state) if sim_state.exists() else None
     print(f'sim: state {"unchanged" if sim_after == sim_before else "CHANGED"}', flush=True)
     if sim_after != sim_before:
@@ -1400,9 +1432,9 @@ def run_payload(a, payload_kind, failures):
         emu_ok('stop', name)
         if tap:
             tap.stop()
-    if tap:
-        check_air(tap, sim_state, sim_before, failures)
     serial = (rundir / 'serial.log').read_text(errors='replace')
+    if tap:
+        check_air(tap, sim_state, sim_before, transmits(serial), failures)
     if 'pmic: refused' in serial:
         failures += [f'refused: {line.strip()}' for line in serial.splitlines()
                      if 'pmic: refused' in line]

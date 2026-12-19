@@ -439,6 +439,15 @@ def boardgen(board, out, image=None):
     return out / 'gen'
 
 
+def imei_cipher():
+    """tools/imei_cipher.py: the stock's IMEI cipher from the fullflash, bundled (D124)."""
+    if __package__:
+        from . import imei_cipher as module
+    else:
+        import imei_cipher as module
+    return module
+
+
 def phones_of(name):
     """The phones a flash image built for NAME (a board or an image) serves."""
     return SHARED_IMAGES.get(name, [name])
@@ -587,6 +596,7 @@ def build_fw89(board, debug, fresh, jobs):
                     from sgold.audio import generate
                 source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
                 generate(Path(source) if source else None, gen)
+                imei_cipher().generate(['s66'], gen)
                 if not RAM:
                     # The board temperature's table: without it FW89 doesn't charge (D119).
                     if __package__:
@@ -600,6 +610,8 @@ def build_fw89(board, debug, fresh, jobs):
                 else:
                     import embedded_audio
                 embedded_audio.generate(phones_of(board), gen)
+                # The stock's IMEI cipher for the EEPROM fallback (doc/hw/imei.md).
+                imei_cipher().generate(phones_of(board), gen)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} embedded resources: {exc}') from exc
     if not shell and not full:

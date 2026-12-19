@@ -8,7 +8,8 @@ The serial loader is installed in ram89/. --loader-only updates it and the launc
 rebuilding images or running acceptance tests. RAM89=0 selects the original loader at boot.
 Card updates require --sdcard. The outputs are:
   - RAM boot: <b>/fw89-<b>-debug.bin, a debug payload (S68: also fw89-s68-cs2.bin; S66: the
-    release application payload <b>/fw89-s66-app.bin, beside its own diagnostic files);
+    release application payload <b>/fw89-s66-app.bin, beside its own diagnostic files); none for
+    the E71, which is only flashed;
   - card boot: sdcard/<b>/fw89.img, the same payload; the image it replaces is kept as
     fw89-previous.img. Only the EL71 and S75 have the stock patch that boots it (vkp/);
   - flash, debug by default (release for S66 or with --release), unzipped, in flasher/<image>/: one install file for every
@@ -41,6 +42,8 @@ ROOT = Path(__file__).resolve().parent.parent
 BOARDS = ('el71', 'e71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
 RAM_TEST_BOARDS = ('el71', 's75', 's68')
+# The E71 is flashed, never RAM booted (the owner, 2026-12-18): no RAM payload for it.
+RAM_BOARDS = ('el71', 's75', 's68', 's66')
 # The flash installs: each image, its phones (the first one's base is --base, the rest --also).
 FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68'),
                 'sgold-132x176': ('s66',)}
@@ -421,8 +424,8 @@ def main():
     built = {}
     targets = 0 if a.ram_only else len(images)
     if not (a.emu_only or a.flasher_only):
-        targets += len(boards)
-    workers = min(a.jobs, targets)
+        targets += len([b for b in boards if b in RAM_BOARDS])
+    workers = max(1, min(a.jobs, targets))
     env['FW89_BUILD_JOBS'] = str(max(1, CPUS // workers))
     if quick and loader:
         install_loader(kit, loader, boards)
@@ -443,7 +446,8 @@ def main():
                 flashes[pool.submit(build_flash, image, phones, out, logs, env, None)] = image
         if not (a.emu_only or a.flasher_only):
             for b in boards:
-                payloads[pool.submit(build_ram, b, logs, env, sdcard)] = b
+                if b in RAM_BOARDS:
+                    payloads[pool.submit(build_ram, b, logs, env, sdcard)] = b
         for image, phones in images.items():
             for b in phones:
                 if b in emu_boards:

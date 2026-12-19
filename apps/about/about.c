@@ -241,7 +241,12 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			snprintf(b, n, "%s · %s", d.model, d.chip);
 			break;
 		case A_IMEI:
-			snprintf(b, n, "%s", d.imei[0] ? d.imei : fw89_tr("settings.unknown"));
+			if (!d.imei[0])
+				snprintf(b, n, "%s", fw89_tr("settings.unknown"));
+			else if (strncmp(d.imei_from, "eeprom", 6) == 0)
+				snprintf(b, n, "%s (%s)", d.imei, d.imei_from);
+			else
+				snprintf(b, n, "%s", d.imei);
 			break;
 		case A_HWID:
 			snprintf(b, n, "%u", d.hardware_id);

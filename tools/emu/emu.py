@@ -3,7 +3,7 @@
 # Based on SE89's tools/emu.py by its owner, relicensed under MIT for FW89 (doc/decisions.md D15).
 """Headless pmb887x-emu driver for FW89.
 
-  emu.py start NAME --device D --flash FILE [--rw] [--serial [--wait-serial]] [--wav]
+  emu.py start NAME --device D --flash FILE [--rw] [--otp1 HEX] [--serial [--wait-serial]] [--wav]
                 [--sdcard DIR|IMG] [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
                 [--trace-log CH] [--trace-time] [--bt-socket PATH|HOST:PORT] [--battery MV]
                 [--gsm cell|off|trxmux[:HOST:PORT]|osmotrx:HOST:PORT] [--gsm-arfcn N]
@@ -451,7 +451,7 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
         rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None,
-        bt_socket=None, battery=BATTERY_MV):
+        bt_socket=None, battery=BATTERY_MV, otp1=None):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -471,8 +471,14 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     # 0x8FC70, which lie in the firmware slot (doc/research/emulator-audit.md), so ESN and IMEI are
     # passed explicitly. imei and esn (a test's own identity, doc/hw/imei.md) win over a sidecar:
     # the emulator then builds the OTP from them alone.
-    sidecar = None if imei or esn else find_sidecar(flash)
-    if imei or esn:
+    # otp1 (hex) is the IMEI area's raw bytes instead (FFFFFFFFFFFFFFFF: blank, doc/hw/imei.md):
+    # then no --siemens-* option, as either makes the emulator rebuild OTP1 from an IMEI, and the
+    # ESN's OTP0 stays blank.
+    sidecar = None if imei or esn or otp1 else find_sidecar(flash)
+    if otp1:
+        args += ['--flash-otp1', otp1]
+        esn_note = f'none (OTP0 blank), OTP1 {otp1} given'
+    elif imei or esn:
         if imei:
             args += ['--siemens-imei', imei]
         if esn:
@@ -553,7 +559,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     (d / 'started').write_text(f'{time.time():.3f}\n')
 
     written = Path(str(copy) + '.esn')
-    if imei or esn:
+    if imei or esn or otp1:
         pass
     elif not sidecar and written.exists():
         cached = esn_cache_path(flash)
@@ -721,6 +727,8 @@ def add_start_options(p):
                    help='keep what the phone writes to flash in build/run/NAME/flash.bin')
     p.add_argument('--siemens-imei', metavar='IMEI',
                    help="the IMEI in the flash's OTP (15 digits), instead of a sidecar's")
+    p.add_argument('--otp1', metavar='HEX',
+                   help="flash 0's OTP1 (the IMEI area) raw, e.g. FFFFFFFFFFFFFFFF; wins over IMEI")
     p.add_argument('--siemens-esn', metavar='HEX',
                    help="the ESN in the flash's OTP, instead of a sidecar's")
     p.add_argument('--serial', action='store_true', help='USART0 to build/run/NAME/serial.log')
@@ -762,7 +770,7 @@ def start_kwargs(a, qemu):
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
         qemu=qemu, wait_serial=a.wait_serial, icount=a.icount, imei=a.siemens_imei,
-        esn=a.siemens_esn, bt_socket=a.bt_socket, battery=a.battery)
+        esn=a.siemens_esn, bt_socket=a.bt_socket, battery=a.battery, otp1=a.otp1)
 
 
 def decode_text(text):

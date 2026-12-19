@@ -48,7 +48,7 @@ phone on the cable at a time.
 | [D10. Watchdog hang](#d10-watchdog-hang) | **pending** | **pending** |
 | [D11. RTC across sessions](#d11-rtc-across-sessions) | **pending** | **pending** |
 | [D12. Headset](#d12-headset-el71) | not in v1 on the S75 (no traced route, D11) | **pending** |
-| [D13. GSM receive](#d13-gsm-receive-el71-first) | after the EL71 | **pending** (receive only, D38 amended 2026-12-10) |
+| [D13. GSM receive](#d13-gsm-receive-el71-first) | after the EL71 | **pending** (receive only: since 2026-12-18 needs `fw89 radio tx off` first, D38) |
 | [W1. W2182 probe](#w1-the-probe) | **pending** (T3.2c, D46) | – |
 | [W2. Gated display](#w2-full-fw89-with-the-boost-gate) | **pending**, only after W1 says "held off" | – |
 | [Optional steps](#optional-steps-risk-class-some) | not planned | not planned |
@@ -447,7 +447,10 @@ four values. The radio is on in every RAM-boot session from now on, D1–D12 inc
 where it is watched. No calls, not even emergency calls, in RAM boot.
 
 1. The phone's own SIM in, as it is with the stock firmware; the owner's normal network in range
-   (best near a window). Load the EL71 debug payload as in [D1](#d1-start).
+   (best near a window). Load the EL71 debug payload as in [D1](#d1-start). Every image
+   transmits by default since 2026-12-18 (D38): for this receive-only step type `fw89 radio tx
+   off` and `fw89 restart` first (the setting is kept on `/data`; `fw89 radio tx on` takes it
+   back), and check the start says `telephony: transmit off`.
 2. If the SIM has a PIN, the Enter PIN dialog comes up: type it as on the stock (a wrong PIN costs
    a try there too; stop after one wrong try).
 3. **Expected,** in about this order, within a minute or two of `fw89_main: ui 0`:

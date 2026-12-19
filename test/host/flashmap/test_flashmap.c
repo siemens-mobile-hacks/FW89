@@ -271,6 +271,48 @@ static void test_readonly(void) {
 	CHECK(fake_erases == erases && fake_programs == programs, "read-only: no command sent");
 }
 
+static int holds;
+
+static void hold(bool on) {
+	holds += on ? 1 : -1;
+}
+
+/* The one write into a kept region (D130 amended 2026-12-18): EEFULL through the EEPROM window,
+ * exactly the two ranges opened, under the hold; nothing after the window closes. */
+static void test_eeprom(void) {
+	const struct fw89_board_region *ee = NULL;
+	for (unsigned i = 0; i < fw89_board()->region_count; i++)
+		if (!strcmp(fw89_board()->regions[i].name, "EEFULL"))
+			ee = &fw89_board()->regions[i];
+	if (!ee)
+		return;
+	uint32_t rec = ee->start + 0x100, state = ee->start + ee->size - 0x1000;
+	const uint8_t zero[16] = {0};
+	const struct hal_cfi_chip *c = flashmap_chip(ee->start);
+
+	CHECK(flashmap_eeprom_hold(true) == FLASHMAP_ERR_REFUSED, "a hold without the hook");
+	flashmap_set_hold(hold);
+	CHECK(flashmap_eeprom_hold(true) == 0 && holds == 1, "hold");
+	CHECK(flashmap_eeprom_open(fw89_board()->data_start, 0x60, state) == HAL_CFI_ERR_PARAM,
+	        "a record outside EEFULL");
+	CHECK(flashmap_eeprom_open(rec, 0x60, state) == 0, "open");
+	CHECK(fake_unlocked_now == 2, "both blocks unlocked");
+	CHECK(flashmap_eeprom_program(rec + 0x50, zero, 16) == 0, "a program in the record");
+	CHECK(fake_flash[rec + 0x50 - FW89_FLASH_BASE] == 0, "programmed");
+	CHECK(flashmap_eeprom_program(rec + 0x58, zero, 16) == HAL_CFI_ERR_REFUSED, "past the record");
+	CHECK(flashmap_eeprom_program(rec - 2, zero, 2) == HAL_CFI_ERR_REFUSED, "before the record");
+	CHECK(flashmap_eeprom_word(state, 0xFF00) == 0, "the state word");
+	CHECK(flashmap_eeprom_word(state + 2, 0xFF00) == HAL_CFI_ERR_REFUSED, "after the state word");
+	CHECK(c && hal_cfi_erase(c, ee->start) == HAL_CFI_ERR_REFUSED, "an erase in the window");
+	CHECK(flashmap_eeprom_close() == 0 && fake_unlocked_now == 0, "close locks both blocks");
+	CHECK(flashmap_eeprom_program(rec, zero, 2) == HAL_CFI_ERR_REFUSED, "closed");
+	CHECK(c && hal_cfi_unlock(c, rec) == HAL_CFI_ERR_REFUSED, "no unlock once closed");
+	flashmap_eeprom_hold(false);
+	CHECK(holds == 0, "the hold given back");
+	memset(fake_flash + (rec - FW89_FLASH_BASE), 0xFF, 0x60);
+	memset(fake_flash + (state - FW89_FLASH_BASE), 0xFF, 2);
+}
+
 /* Power-off: once frozen, no erase or program reaches the chip. */
 static void test_freeze(void) {
 	unsigned erases = fake_erases, programs = fake_programs;
@@ -298,6 +340,7 @@ int main(void) {
 	test_refusals();
 	test_layout();
 	test_erase_program();
+	test_eeprom();
 	test_readonly();
 	test_freeze();
 	printf("%s: %s\n", FW89_BOARD_NAME_STR, failures ? "FAIL" : "PASS");

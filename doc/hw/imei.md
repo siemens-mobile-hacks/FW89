@@ -25,6 +25,13 @@ FW89 reads the 8 bytes of the IMEI area once at boot, before anything else reads
 before the MMU and caches are on, from SRAM with IRQ and FIQ masked (fact 13). Nothing is ever
 written to the OTP or a protection register.
 
+When the OTP gives no IMEI (blank, not read, not BCD, a wrong check digit), FW89 takes the
+stock's own copy from the EEPROM (the owner, 2026-12-18): **EELITE 76, else EEFULL 5009**, both
+10 bytes, encrypted with an 8-round cipher whose two 16-entry nibble tables and 8 one-byte keys
+are in every stock (facts 15–21). The tables and keys are stock data: the build finds them in the
+board's fullflash by pattern (`tools/imei_cipher.py`, as D124 bundles stock data) and checks them
+by decrypting that fullflash's own 76 and 5009 into valid IMEIs; nothing of them is committed.
+
 ## Facts
 
 | # | Fact | Phones | Source | Confidence |
@@ -46,6 +53,13 @@ written to the OTP or a protection register.
 | 11 | **The Intel/ST PRI** of both Intel/ST parts declares two protection fields: PR0 lock at 0x80 with 2^3 factory and 2^3 user bytes, PR1 lock at 0x89 with 16 groups of 2^4 bytes; the PRI itself starts at word 0x10A, so words 0x80–0x109 are the protection registers in CFI Query mode. | el71, s68, s75 (Intel) | pmb887x-emu `parts.c` (`flash_0020_8819_pri`, `flash_0089_880d_pri`, from the parts' CFI dumps) | emulator model |
 | 12 | **The Secured Silicon sector overlays the die's first sector** while it is entered: reads of bank 0 return the OTP, not the bootcore. Reset (0xF0) does not leave it; only the exit sequence (fact 8) does. | s75 (owner's) | Spansion S29WS256N datasheet (Secured Silicon Sector, command definitions); pmb887x-emu `amd.c` lines 1096–1100 | datasheet; emulator model |
 | 13 | **FW89's read** (`hal_boot_flash_otp`, `hal/src/boot/flash_otp.S`; D38 amended 2026-12-11, the IMEI): once at boot, from `hal_boot_ebu()` (flash image, through the slow alias CS4 while CS0 is off) or `hal_boot_ebu_ram()` (RAM boot, right after CS0's ID probe), from SRAM with IRQ and FIQ masked, the MMU and caches off and the alias's write protection lifted only around it: after `hal_boot_flash_id` gave the command set, Intel/ST 0x98 at word 0x555, words 0x8A–0x8D, 0xFF (the stock's mode and words, read through partition 0 as on the EL71); AMD 0xAA, 0x55, 0x88, words 0x80–0x83 (byte 0x100), 0xAA, 0x55, 0x90, 0x00 (the stock's sequence, the four words in one entry). It doesn't read the lock state. | el71, s75, s68 | this repository | verified (emulator) |
+| 15 | **The EEPROM copies**: EELITE block **76** and EEFULL block **5009**, each 10 bytes, version 0, on EL71v45, E71v45, S75v40lg1, S68v52 and S66v34 (the S66's layout A: EELITE 0xFE0000, 128 KiB; EEFULL 0x220000, 256 KiB). Both decrypt (fact 16) to the same valid IMEI on every one of the five; on S75v40lg1 and S68v52 it is the emulator's default 490154203237518 (the dumps carry a test identity). | el71, e71, s75, s68, s66 | `tools/eeprom.py`, `tools/imei_cipher.py` on the fullflashes | verified (fullflash) |
+| 16 | **The decrypt** (EL71 `FUN_a0d5d300`, A0D5D300, read only): its arguments are the EEFULL copy (A), the EELITE copy (B) and the output. It runs **8 rounds alternating A and B**: A takes keys 0, 2, 4, 6 and B keys 1, 3, 5, 7, each round `FUN_a0d5d244` with the key as an immediate (`mov r1,#imm` before each of the 8 calls, A0D5D340 onwards). Then it compares A's first 8 bytes with B's (if they differ it tries B inverted, and fails with 1 when they still differ; the inverted case returns 4 and sets a flag at A8EFB0F0), checks the checksums (fact 18; 2 or 3 on failure) and copies A out. FW89 decrypts each copy alone (fact 19). | el71 | Ghidra /EL71 | verified (Ghidra, fullflash) |
+| 17 | **A round** (`FUN_a0d5d244`, A0D5D244) on 10 bytes x with key k: for i = 0..4, t = (HI[x[5+i] >> 4] << 4 & 0xF0) \| LO[x[5+i] & 15]; f = t, complemented for odd i, XOR k (`FUN_a0db5bfc`, A0DB5BFC); the new x is (x[5..9], x[0..4] XOR f). HI comes from the literal at A0D5D494 (= A0FF4B0C, loaded into lr), LO from A0D5D490 (= A0FF4B1C, into r3): two adjacent 16-byte tables. | el71 | Ghidra /EL71 | verified (Ghidra, fullflash) |
+| 18 | **The plain text**: bytes 0–6 the IMEI's 14 digits in BCD, low nibble first (as the OTP, fact 4); byte 7 the Luhn digit << 4; byte 8 a checksum, the XOR of the odd bytes 1, 3, 5, 7 in the EEFULL copy and of the even bytes 0, 2, 4, 6 in the EELITE copy; byte 9 the complement of the XOR of bytes 0–7. | el71, e71, s75, s68, s66 | Ghidra /EL71 (A0D5D300's checks), the five fullflashes | verified (fullflash) |
+| 19 | **The check digit** (`FUN_a0d5d514`, A0D5D514, with a table at [A0D5D614]) is the standard Luhn digit: it is computed and stored as << 4 in byte 7 before the stock encrypts. FW89 accepts a copy only when its checksums hold, all 14 nibbles are digits and byte 7 is the Luhn digit << 4. | el71 | Ghidra /EL71; the fullflashes | verified (fullflash) |
+| 20 | **Where the tables and keys are**: the round function's two literal loads (fact 17) give the tables; the keys are 8 runs of `mov r0,#k` (E3A010kk), `add r0,sp,#0xC` (E28D000C, A's buffer) or `mov r0,sp` (E1A0000D, B's), and a `bl` to the round function. Found that way in EL71v45 (keys at 0xD5D340, round 0xD5D244, tables 0xFF4B0C), E71v45 (0xD50B9C, 0xD50AA0, 0xFE3B28), S75v40lg1 (0xD68CC4, 0xD68BC8, 0xFFC71C), S68v52 (0xBAD6F8, 0xBAD5FC, 0xD7C6EC) and S66v34 (0x3AA64, 0x3A968, 0x5292C) (file offsets). The tables and keys are the same in all five (one SHA-256 over HI, LO and the keys, kept in `tools/imei_cipher.py` to refuse anything else). | el71, e71, s75, s68, s66 | `tools/imei_cipher.py` on the fullflashes | verified (fullflash) |
+| 21 | **The emulator** (pmb887x-emu `src/siemens/crypto.cpp`, `fullflash.cpp`, GPL-2, read to cross-check only) reads the same two blocks for its identity, the bootcore's first, then 76, then 5009. | — | pmb887x-emu sources | cross-check |
 | 14 | **On the owner's EL71** (Intel flash, `otp pr1, cfi 0200`) `*#06#` shows the IMEI on the phone's label: owner, 2026-12-11, "*#06# is showing the right IMEI". | el71 | owner's hardware run | verified (hardware) |
 
 ## Validation in FW89
@@ -58,13 +72,22 @@ written to the OTP or a protection register.
   ignored;
 - **not read:** the boot found no CFI die on CS0, or a command set without an OTP read.
 
+Then, when the OTP gave none, the EEPROM (facts 15–19, `platform_imei_eeprom_decode()`): EELITE
+76, else EEFULL 5009, each with its reason when it fails (`no block`, `bad block` (not 10 bytes
+of version 0), `checksum`, `not bcd`, `check digit wrong`, `no cipher` when the build had no
+fullflash to take the cipher from). The result and its source are kept for the whole run
+(`platform_imei_from()`): the IMEI unlocks transmit as the OTP's does (D38), About shows it with
+its source (`… (eeprom 76)`), and services/telephony prints `telephony: imei <digits> (eeprom
+76)` when it doesn't come from the OTP.
+
 The 15th digit is the Luhn check digit of the 14 (3GPP TS 23.003, section 6.2.1).
 
 Every image prints the result in its boot banner, before NuttX starts (`platform_imei_line()`):
 
 ```
 imei: 490154203237518 (otp pr1, cfi 0200)
-imei: unknown (otp blank; otp pr1, cfi 0001, ffffffffffffffff)
+imei: 490154203237518 (eeprom 76; otp blank; otp pr1, cfi 0200, ffffffffffffffff)
+imei: unknown (otp blank; eeprom no block; otp pr1, cfi 0001, ffffffffffffffff)
 ```
 
 `pr1` is the Intel/ST protection register, `secsi` the AMD Secured Silicon sector, `none` no read;

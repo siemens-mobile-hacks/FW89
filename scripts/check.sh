@@ -59,6 +59,8 @@ declare -A DESCRIPTION=(
 # the host's clock is marked "emu_test --alone ...": it runs after the others, one at a time.
 emu_tests() {
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
+	# A sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended 2026-12-18).
+	emu_test eefull e71 '^(e71:|FAIL|PASS)' test/emu/eefull_test.py --no-build
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	# The full image on the S65 (CHECK_BOARDS=s65 CHECK_TESTS=sgold-s65-card-ram).
 	if [[ " $BOARDS " == *" s65 "* && " $TESTS " == *" sgold-s65-card-ram "* ]]; then
@@ -406,8 +408,8 @@ emu_tests() {
 	# move from the image's ui-stats lines (the S66's is sgold-files-bench)
 	emu_test files-bench 'el71 s75' '^(bench|skipped|PASS|FAIL)' test/emu/files_bench.py --no-build
 	# The IMEI from the OTP (doc/hw/imei.md) against the test IMEI the emulator was given, and
-	# *#06# opening About; the S75 also with its Spansion die
-	emu_test imei 'el71 s75 s68' '^(otp|spansion|FAIL|PASS)' test/emu/imei_test.py --no-build
+	# *#06# opening About; the S75 also with its Spansion die; then from the EEPROM, OTP blank
+	emu_test imei 'el71 s75 s68' '^(otp|spansion|eeprom|FAIL|PASS)' test/emu/imei_test.py --no-build
 	# D84: the S75 and S68 image finds its phone at start (the S75 with both its flash models),
 	# and stops on the EL71, which isn't in it
 	emu_test s75-dyb 's75' '^(FAIL|PASS)' test/emu/s75_dyb_test.py --no-build

@@ -252,6 +252,8 @@ static struct mtd_dev_s *data_mtd(void) {
 	struct data_mtd *d = &g_data_mtd;
 
 	nxmutex_init(&d->lock);
+	if (!g_readonly)
+		flashmap_set_hold(fw89_data_hold);
 	d->mtd.erase = data_erase;
 	d->mtd.bread = data_bread;
 	d->mtd.bwrite = data_bwrite;

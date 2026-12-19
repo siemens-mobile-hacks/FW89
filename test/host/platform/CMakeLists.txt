@@ -396,3 +396,15 @@ target_compile_options(test_sgold_temperature PRIVATE -g -O1 -Wall -Wextra -Wped
 	-Werror ${FW89_PLATFORM_SANITIZE})
 target_link_options(test_sgold_temperature PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_sgold_temperature COMMAND test_sgold_temperature)
+
+# A new EEFULL block copy the stock's way (platform/power/eefull_write.c, D130 amended
+# 2026-12-18): synthetic partitions, and the E71's own when FW89_FULLFLASH_E71 is set.
+add_executable(test_eefull_write test_eefull_write.c "${FW89_ROOT}/platform/power/eefull_write.c"
+	"${FW89_ROOT}/platform/power/eelite.c")
+set_target_properties(test_eefull_write PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_eefull_write PRIVATE "${FW89_ROOT}/platform/power"
+	"${FW89_ROOT}/test/host/lib")
+target_compile_options(test_eefull_write PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_eefull_write PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_eefull_write COMMAND test_eefull_write)
