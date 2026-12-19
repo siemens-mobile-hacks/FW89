@@ -221,6 +221,7 @@ def main():
     print(f'{"PASS" if not test.failures else "FAIL"} {a.board}: transmit')
     shutil.rmtree(data, ignore_errors=True)
     flash.unlink(missing_ok=True)
+    flash.with_name(f'{flash.stem}-data.img').unlink(missing_ok=True)
     if not test.failures:
         shutil.rmtree(rundir, ignore_errors=True)
     sys.exit(1 if test.failures else 0)
