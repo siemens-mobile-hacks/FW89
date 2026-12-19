@@ -143,11 +143,15 @@ static void uninstall_done(fw89_screen *s, bool left) {
 
 static void ask_uninstall(fw89_screen *s) {
 	struct detail *d = fw89_screen_ctx(s);
+	char text[400];
+	fw89_store_close_note(text, sizeof(text));
+	size_t n = strlen(text);
+	snprintf(text + n, sizeof(text) - n, "\n%s", fw89_tr("files.uninstall_text"));
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
 	        .title = fw89_tr("files.uninstall_title"),
 	        .name = d->target,
-	        .text = fw89_tr("files.uninstall_text"),
+	        .text = text,
 	        .left = fw89_tr("apps.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = uninstall_done};

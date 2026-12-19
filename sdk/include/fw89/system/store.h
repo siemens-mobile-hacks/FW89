@@ -73,16 +73,26 @@ void fw89_store_space(uint32_t *free_bytes, uint32_t *total);
 int fw89_store_install(const char *path, char *why, size_t len);
 /* Uninstalls package NAME ("NAME.pkg89", or a bare NAME a package has: its modules, its libraries
  * no other package uses, its files), else module NAME ("NAME.elf": with an app or a program go
- * its bundle's libraries nothing else uses). As a job (below), the running apps and programs it
- * removes are closed first. */
+ * its bundle's libraries nothing else uses). */
 int fw89_store_uninstall(const char *name, char *why, size_t len);
 
 /*
  * The two calls above keep the store, in the caller's thread, for as long as the flash takes:
- * about a second per erase block on the phone. The UI runs them as a job instead, on a thread of
- * its own below the UI's and the services' priority, and shows its progress. While a job runs,
- * the other calls answer at once as if nothing were installed (count 0, -ENOENT, -EBUSY for a
- * program or /app), so that no thread waits for the flash.
+ * about a second per erase block on the phone, and refuse while any installed module is open
+ * ("Close X first"): a write may move any module's code. The UI runs them as a job instead, on a
+ * thread of its own below the UI's and the services' priority, and shows its progress. While a
+ * job runs, the other calls answer at once as if nothing were installed (count 0, -ENOENT, -EBUSY
+ * for a program or /app), so that no thread waits for the flash.
+ *
+ * A job first closes every installed app and program that runs (D111, owner 2026-12-19): an app
+ * as the switcher closes it, a console program as Ctrl-C stops it, then it waits up to 10 s for
+ * them to be unloaded ("Couldn't close X" and nothing written if one isn't). FW89's own apps are
+ * not installed and are never closed. Not closed either: an app that started the job with
+ * fw89_store_run and that the job removes or replaces ("Close X first"), and an installed library
+ * the image itself still holds (services/video's engine, audiod's codecs while in use), which
+ * refuses the write as above. A confirmation of a
+ * write says so with fw89_store_close_note; the terminal names what it closed
+ * (fw89_store_job_closed).
  */
 enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL, FW89_STORE_JOB_RELINK };
 /* Starts a job on PATH (an install) or NAME (an uninstall): 0, -EBUSY while another runs, or
@@ -93,6 +103,12 @@ int fw89_store_job_start(int kind, const char *arg);
 int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step);
 /* Collects an ended job: its result, and the line for the user in WHY. -EBUSY while it runs. */
 int fw89_store_job_end(int *ret, char *why, size_t len);
+/* After fw89_store_job_end: the line naming the apps and programs the job closed ("Closed X, Y"),
+ * "" for none; how many. */
+unsigned fw89_store_job_closed(char *line, size_t len);
+/* The line for a confirmation of an install or uninstall: the installed apps and programs that run
+ * now, by name, which it will close, or a general line while none runs; how many. */
+unsigned fw89_store_close_note(char *text, size_t len);
 /* Runs a job with a progress dialog on S: the package's name and a bar. Then DONE(S, ret, why),
  * or only a toast if the user closed the dialog meanwhile. Call from the UI thread. 0, or why it
  * didn't start (a toast says it). */

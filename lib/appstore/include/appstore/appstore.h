@@ -216,6 +216,10 @@ int appstore_compact(struct appstore *s);
 unsigned appstore_count(const struct appstore *s);
 const struct appstore_module *appstore_at(const struct appstore *s, unsigned index);
 const struct appstore_module *appstore_find(const struct appstore *s, const char *name);
+/* The programs and apps open now (appstore_open; a library open for one of them is not), up to MAX
+ * in OUT: how many there are. Every store write closes them first (D111). */
+unsigned appstore_running(
+        const struct appstore *s, const struct appstore_module **out, unsigned max);
 const char *appstore_manifest(const struct appstore_module *m, const char *key, unsigned index);
 /* A library's export, as its users are linked to it: 0 or -ENOENT. */
 int appstore_export(const struct appstore *s, const struct appstore_module *m, const char *name,

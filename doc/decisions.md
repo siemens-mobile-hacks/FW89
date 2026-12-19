@@ -3589,6 +3589,29 @@ and D114–D116.*
   installed app calling `fw89_store_run` on itself) is not closed under its own feet: it is
   refused as before. Files, Settings → Apps and the terminal are built in, and a console
   program can't type into the terminal that runs it, so none of them is ever the one closed.
+  *Amended by the owner the same day, next entry.*
+- **Every write closes every running installed app** (owner, 2026-12-19: "Yes" to closing the
+  others too, and "let's add a warning to install screen that it will close all
+  applications"). Every store job (an install, an update, an uninstall; from Files, Settings →
+  Apps or the terminal; OBEX's Apps folder is read-only and writes nothing) first closes every
+  installed UI app and console program that runs (`appstore_running`), the same way and with the
+  same 10 s wait as above ("Couldn't close X: nothing was changed" if one doesn't go), then
+  writes. FW89's own apps are not installed modules and are never closed (the image's packaged
+  apps, such as Music, are installed and are). Still refused with "Close X first": an app that
+  started the job with `fw89_store_run` and that the job removes or replaces (no installed module
+  can call the store today: store.h isn't exported), and an installed library the image itself
+  still holds once the apps are closed (services/video's engine, audiod's codecs, the Java VM,
+  while in use), which no app close releases. An app that asks for an
+  install of something else (none can today; the path is the same for a built-in app opening
+  Files over a running installed one) is closed with the rest: the job's poll timer belongs to
+  no app, so the write completes, and its result comes as a toast when the dialog's screen went
+  with the app. Files' install and uninstall confirmations and Settings → Apps' uninstall one
+  say it first: "Closes running apps first: Counter, Music." (the installed apps and programs
+  running now, by title), or "Closes all running apps first." while none runs
+  (`fw89_store_close_note`); the terminal's `install` and `uninstall` print "Closed Counter"
+  before the result (`fw89_store_job_closed`). To fit the S75's dialog, the install
+  confirmation's text lost its first sentence ("It goes into the phone's apps area…"; the
+  free space line says as much).
 - **An .elf runs, installing is asked for** (owner, 2026-12-19: ".elf files when used from Files
   app and terminal run by default, and in Files install is an option"). Files opens any .elf
   (/app/bin, the card, /data, anywhere) by running it: a UI app opens, a console program runs in
@@ -3981,7 +4004,7 @@ and ASan, `test/host/tools/test_appstore.py`).
   records out of the window of whole blocks with the least live data and erases it, when an
   install doesn't fit otherwise.
 - The store writes only while no installed module is open (read-while-write: the code runs from
-  the partition being written); otherwise "Close X first". Hot code is copied to SDRAM when the
+  the partition being written); a store job closes the running ones first (2026-12-19, above). Hot code is copied to SDRAM when the
   module opens, or mapped from flash when memory is short (no eviction in v1). A second instance
   of an open module is refused.
 - Nothing of the store is on a disk: its state is the records in NOR. Per-package files, when
