@@ -17,7 +17,7 @@ Labels: **stock-verified** (read from the stock's code, bytes or trace, with add
 | Charging: state machine, tables | enabled; stock-verified, emulator-tested; the per-phone form is `boards/el71.toml` `[charging]` | enabled; the stock is the EL71's code and tables (charging.md fact 61); `boards/e71.toml` | enabled; tables byte-identical, machine and paths the EL71's (facts 62, 63, 68); emulator-tested; `boards/s75.toml` | as the S75; `boards/s68.toml` |
 | Charging: request → code → CHARGE_CONTROL | clear, then set (facts 16, 48) | as the EL71 (fact 61) | one write of the value (facts 64–66); emulator-tested | as the S75 (S68v52 A01B57C8) |
 | Charging: PMIC event → charger class, stepped path | stock-verified (facts 7, 8, 45) | as the EL71 | **stock-verified (fact 68)**: the same events, states and class chain; only the message ids differ (S75 +6993 = EL71); the stepped path is instruction for instruction the EL71's. FW89's EL71 implementation stands. Not seen on a bus | as the S75 (A0189DE8, A0189F08, A0313FE0, A022C4F8: the same tables) |
-| Bluetooth: chip, pins, transport | BRF6150 on USART1, H4 115200; hardware-verified (bluetooth.md) | the EL71's sequence; start traced in the stock (board-e71.md fact 8); no emulator model | the EL71's sequence: **the stock's code for it is the EL71's** (driver, pin set-up, USART1 init, vendor-init sender: bluetooth.md), but **the stock's trigger is not known** (board-s75.md fact 116); so: sequence stock-verified, timing/trigger inferred; untested | as the S75 (board-s68.md fact 133) |
+| Bluetooth transport | BRF6150 on USART1, FW89 plain H4 at 115200 verified on hardware | BRF6150, stock boot traced through HCI setup and live SDP | BRF6150, stock menu activation, HCILL and live SDP traced | BRF6150, stock menu activation, HCILL and live SDP traced |
 | Bluetooth: service, name | `FW89 EL71` | `FW89 E71` | `FW89 S75`; host-tested only | `FW89 S68`; host-tested only |
 | PMIC start-up image by type | stock-verified (pmic.md facts 25–35) | unknown identification: traced (board-e71.md fact 11, fixed); **types 0–5: the E71v45's own, stock-verified** (board-e71.md fact 12): the EL71's image except RF_ENABLE 0x20 for types 0 and 1, which FW89 doesn't reproduce | stock-verified (pmic.md fact 36) | stock-verified (fact 36) |
 | Display controller, panel | stock-verified (display.md; strap's type 3, D102) | the EL71's panel and driver; first hardware run lit the screen (board-e71.md fact 3) | W2182, stock-verified (w2182.md) | L2F50333T; stock-verified (board-s68.md) — **not re-investigated in this pass** |
@@ -30,9 +30,9 @@ Labels: **stock-verified** (read from the stock's code, bytes or trace, with add
 | Phone | Stock charging (addresses) | Stock Bluetooth start | FW89 now |
 |---|---|---|---|
 | EL71 | facts 15–51: `PASIC_SetChargeCurrent` A04FB884, the machine A01A694C, rows A01DD108, records A01D938C, profile A01D9580 | traced (bluetooth.md): GPIO 61 ALT1, `CLK32K_EN`, PMIC 0x58 = 02/06, USART1 115200 | charges; Bluetooth works on hardware |
-| E71 | the EL71's code: `PASIC_SetChargeCurrent` A04F60DC, the machine A01A6B08, rows A01E7FE0, records A01E2D54, profile A01E2F48 | traced at 2.41 s (board-e71.md fact 8) | charges (emulator-tested); Bluetooth starts, no controller in the emulator, untried on hardware |
-| S75 | S75v47: `PASIC_SetChargeCurrent` A01F2E14, transfer A0262060, code mapping A01C9A50, rows A041A60C, records A03F7304, profile A03F74F8; the machine's functions by fact 63 | **not seen** (40 s, `--gsm off`): only `pasic_init`'s 0x58 = 02 | charges with the one-write form (emulator-tested); Bluetooth with the EL71's sequence, untested |
-| S68 | S68v52: `PASIC_SetChargeCurrent` A01B57C8, rows A03E2A0C, records A03BD3AC, profile A03BD5A0; the machine's functions by fact 63 | **not seen** (12 s off, 25 s on the cell) | as the S75 |
+| E71 | the EL71's code: `PASIC_SetChargeCurrent` A04F60DC, the machine A01A6B08, rows A01E7FE0, records A01E2D54, profile A01E2F48 | boot trace and SDP reproduced with the current emulator ([stock Bluetooth](bluetooth-stock.md)) | charges (emulator-tested), FW89 Bluetooth awaits hardware verification |
+| S75 | S75v47: `PASIC_SetChargeCurrent` A01F2E14, transfer A0262060, code mapping A01C9A50, rows A041A60C, records A03F7304, profile A03F74F8; the machine's functions by fact 63 | menu activation traced, A2DP Source and AVRCP Target advertised ([stock Bluetooth](bluetooth-stock.md)) | charges with the one-write form (emulator-tested), FW89 Bluetooth awaits hardware verification |
+| S68 | S68v52: `PASIC_SetChargeCurrent` A01B57C8, rows A03E2A0C, records A03BD3AC, profile A03BD5A0; the machine's functions by fact 63 | menu activation and classic SDP traced ([stock Bluetooth](bluetooth-stock.md)) | as the S75 |
 
 ## What was run (2026-12-15 evening, worktree `drivers2`, branch `drivers-2`)
 
@@ -81,11 +81,10 @@ below failed on unchanged files.
    `services/powerd/src/charge.c` or `platform/power/charger.c` changes for those phones.
 2. **A stock trace with a charger** for the S75 and S68, to see the one write of fact 66 on the
    bus (needs the emulator's charger model, emu-gaps/2026-12-14-charging-supervision.md).
-3. **The S75's and S68's Bluetooth start in the stock:** what calls `bt_uart_start` (S75v47 A021ED84) there. The driver and the init are the EL71's (bluetooth.md); on the EL71 the init is reached only through pointers loaded inside its own module (EL71 A05349E0, A0534AB0; S75v47 A021EF54, A021F024), never by a `bl` or a literal to its entry, so the caller chain runs through the BT stack's dispatch. An 80 s S75v52 run on a cell with the desktop charger and keys did not start it (emu gap). Next: the analysed projects' xrefs from A021EF54/A021F024 upwards, or the emulator with a BRF6150 on these boards and the stock's Bluetooth menu reached by keys (emu-gaps/2026-12-15-s75-s68-no-brf6150.md).
-   controller (a setting in its FFS, a menu, an accessory), trace it (`--trace-io
-   USART1,PMIC,GPIO,CGU`), and compare with the EL71's sequence FW89 uses; in particular the
-   IrDA transceiver's `IR_SEL` (GPIO 55) on the S75. Needs the emulator's BRF6150 for these
-   boards too ([emu gap](../emu-gaps/2026-12-15-s75-s68-no-brf6150.md)).
+3. **Stock Bluetooth activation on S75 and S68** is documented in
+   [stock Bluetooth](bluetooth-stock.md), with live startup, HCILL and SDP evidence.
+   FW89's current transport uses the simpler H4 path. BlueMoon bring-up, voice
+   routing and application profile parity remain separate implementation work.
 4. ~~The E71's PMIC image for types 0–5~~: done, board-e71.md fact 12 (the EL71's image; RF_ENABLE 0x20 for types 0 and 1 not reproduced by FW89, no per-type RF_ENABLE in the overlay). Open: which identification a physical E71 answers; `sli_init` (A051A868) not read.
    against the E71v45 stock (its `pasic_init` A04F4D5C, `pasic_init_registers` A057B9F0, the
    identification decode in the completion A057C26C). The emulator's E71 answers an unknown

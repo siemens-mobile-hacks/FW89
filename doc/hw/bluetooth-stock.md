@@ -1,0 +1,328 @@
+# Stock Bluetooth on SGOLD and SGOLD2
+
+## Scope
+
+This is the stock-firmware reference for implementing Bluetooth in FW89. It covers
+board capability, controller transport, factory data, power, audio, and the host
+services. One stock image per model or distinct development build was surveyed,
+using the same 31-image corpus and Ghidra projects as [IrDA](irda.md#ghidra-reference-index).
+The live results below used stock firmware on copies of the dumps and an isolated
+virtual Bluetooth Classic peer. The current FW89 driver is described separately
+in [Bluetooth UART](bluetooth.md) and the [Bluetooth service notes](../bluetooth.md).
+
+The main controller families are **Texas Instruments BRF6150** on SGOLD2 and
+**Infineon PMB8761 BlueMoon Single Cellular** on Bluetooth-equipped SGOLD.
+Both have Bluetooth Classic HCI and a synchronous audio interface. Their
+firmware initialization and low-power controls differ. Controller population,
+UART routing and audio wiring belong to the board capability. A firmware table
+of service records establishes what the image carries. Live advertising,
+successful profile connections and audio routing are separate evidence.
+
+## Hardware coverage
+
+| Boards or images | Controller and evidence |
+|---|---|
+| EL71, E71, S68, S75 | BRF6150 D5100 with the shared SGOLD2 wiring. The EL71 and E71 have Bluetooth with separate board capability for optical IrDA. Bluetooth and IrDA share USART1 on S75. [EL71 board](board-el71.md), [E71 board](board-e71.md#bluetooth), [S68 board](board-s68.md#bluetooth-rf-other-interfaces-schematic), [S75 board](board-s75.md#serial-port-irda-test-points-jtag) |
+| C81, M81, SL75 | BRF6150 wiring in C81 and SL75 drawings and the BSP board descriptions. M81 service documentation identifies BRF6150 D5100 explicitly and describes its HCI and clocks. [M81 theory of operation, §11](https://firmware.center/firmware/Siemens/M81%20%28Hawk%29/Service%20Docs/TD_Repair_L3%20_Theory%20of%20Operation_M81_R1.0.pdf#page=23) |
+| C68, C81F, CL61, E71A, M72, S120, S85/C1F0 | The images carry the BRF6150-style startup, BTSB and matching basic SDP templates. A CL61 prototype is documented with Bluetooth. Exact controller population and all nets on the individual development boards remain unverified. [CL61 prototype record](https://www.siesam.de/index.php?func=2&grp_id=600&han_id=1164&point=content_handy.php) |
+| S65, SP65, CX75, M75, SK65 | PMB8761 BlueMoon family. S65/SP65 and CX75/M75 drawings show D4201, shared `IR_BT_TX/RX`, 32 kHz and 26 MHz clocking, host wake, reset and PCM. SK65 uses the BlueMoon Single Cellular, with both IrDA and Bluetooth on the same UART nets. [S65/SP65 service diagram, p35](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65_SP65_L25e_R1.1.pdf#page=35), [CX75 diagram, p23](https://firmware.center/firmware/Siemens/CX75%20%28Phoenix%29/Service%20Docs/TD_Repair_CX75%20Diagram%20Set_R1%5B1%5D.0.PDF#page=23), [M75 diagram](https://www.eserviceinfo.com/preview_html.php?fileid=24046&previewid=11704), [SK65 service repair, §8](https://firmware.center/firmware/Siemens/SK65%20%28Neo%29/Service%20Docs/SK65%20-%20SRD%20L2.5e.pdf#page=29) |
+| S66 | The Cingular manual documents the port. The stock task descriptor at `A110CA3C` names PMB8761, and the packet transport, factory block and board wiring agree with the BlueMoon branch. Exact fitted part marking remains unverified on the S66 itself. [S66 user guide, p104](https://www.manualslib.com/manual/318772/Siemens-S66.html?page=104) |
+| C65, C6V, C72, C75, CF75, CX65, CX70, M65, ME75, SL65 | The sampled stocks have IrDA. The controller startup anchors, Bluetooth factory block and SDP template family identified here were absent in these samples. Keep Bluetooth disabled unless actual hardware evidence establishes a populated controller and its routing. |
+| X75 v00 | Early S75 development image. Its stack has a PMB8761 task name and service data. It differs from both released transport signatures, so the exact chip and usable startup path for this development revision remain open. |
+
+`third_party/bsp/lib/data/hw/chip/{brf6150,pmb8761-bluemoon}.toml` and the
+individual board diagrams give chip pin directions. `BT_TX` names the phone's
+output into the controller's HCI RX. The controller's HCI RTS goes to the
+phone's CTS. Both controller families are classic Bluetooth 1.2 parts according
+to their respective service or product documentation. [Infineon PMB8761 product brief](https://www.spelektroniikka.fi/kuvat/pmb8761.pdf).
+
+| Signal | SGOLD2 BRF6150 | SGOLD BlueMoon |
+|---|---|---|
+| RXD, TXD | GPIO 16 ALT0 RX and GPIO 110 ALT2 TX (`IRDA_TX` SoC pad) | GPIO 16 ALT0 RX and GPIO 17 ALT0 TX, shared with SIR |
+| RTS, CTS | GPIO 18 ALT0 out and 19 ALT0 in | GPIO 18 and 19, same UART pad names |
+| Reset | PMIC OUTPORT, D1094-family reg `0x58`. Traced output-low `0x02`, release-high `0x06`. | PMIC drives `BT_RESET` low to hold the controller inactive. SK65 service documentation specifically requires low to remove the Bluetooth UART from the shared nets before IrDA. Confirm PMIC variant and outputs per board before applying values. |
+| Clock and power | Board routes DSPIN0 / GPIO 61 ALT1 to `SLOW_CLK_IN`. Hold the CGU 32 kHz domain before reset release. The external 26 MHz reference and `BT_VCXOEN` are routed through the RF/PMIC clock path. VDD_BT and VDD_BT_RF2 are board supplies. | `CLK32` to BlueMoon and a 26 MHz reference from radio section. BlueMoon `SLEEPX` requests the TCXO through the PMIC. `WAKEUP_BT` and `WAKEUP_HOST` are separate controller signals. Follow the populated board's wiring. |
+| Voice PCM | BRF6150 `AUD_IN/OUT/CLK/FSYNC` on `I2S1_TX/RX/CLK0/WA0`. | BlueMoon `PCM_IN/OUT/CLK/SYNC` likewise on I2S1 on the documented boards. Important on handover or shutdown because the controller can still own PCM even after the UART stops. |
+
+GPIO 110 and GPIO 17 are different TX routes on the S75. Assert optical shutdown
+on GPIO 55 before turning on Bluetooth. Leave Bluetooth inactive and release its
+UART resources before enabling stock-style SIR. SGOLD shared boards use GPIO 57
+for optical shutdown. A driver should acquire and release the common resources
+through one ownership path, including on startup failure. See [IrDA GPIO and startup](irda.md#gpio-resources-and-startup).
+S75 shares the 32 kHz clock domain with [W2182](w2182.md). The S68 drawing leaves
+the BRF6150's general wake pins unconnected even though its BSP exposes a legacy
+name for KP_IN6. Use the actual wake wiring. [S68 schematic fact 57](board-s68.md#bluetooth-rf-other-interfaces-schematic).
+
+## BRF6150 boot, run and sleep
+
+### Stock bring-up
+
+| Step | Evidence and requirements |
+|---|---|
+| Request controller resources | EL71 acquires PASIC resource 5 and clock client `0x10006` at level 6. In the traces GPIO 61 is ALT1 and `CGU_CON2.CLK32K_EN` is set before release. The legacy clock client label contains PMB8761 even in a BRF6150 build. Ghidra `bluetooth_acquire_reset_and_clk32` `A05273D8`, `Bluetooth_SetReset` `A0527370`. |
+| Open the host UART | Stock `USART_Open(1,2,8)` selects USART1, stock Bluetooth port type, 115200 selector. The hardware uses asynchronous 8N1, H4, 8-byte FIFOs and RTS/CTS. `CLC=0x200`, `BG=9`, `FDV=0x16B` at 52 MHz FPI and a 26 MHz module clock. FCCON changes while initialized and ends with both flow enables set in the active phase. Ghidra `bluetooth_packet_transport_open_usart` `A052C150`, divider programming `A04C351C`. |
+| Release reset | In the four captured starts the first HCI command is about 72.55–72.59 ms after OUTPORT goes high. The controller signals host clear-to-send, handled by the stock packet layer. Gate writes on CTS with a deadline. Repeat reset and teardown on missing flow or failed initialization. Treat guest timings as emulator observations. |
+| Change baud | TI opcode `0xFF36` carries a little-endian 32-bit requested baud, 921600 in the examined stock scripts. Wait for successful Command Complete at the old rate before reprogramming the host. At a 26 MHz module clock stock uses `BG=0`, `FDV=0x122`. Verify the first new-rate command and response. |
+| Run factory controller setup | The stock worker selects a BTSB script, starts the vendor lock with `0xFE37`, sets ACL slot limits with `0xFE42`, performs the controller-specific service-pack commands, ends the lock with `0xFE38`, and configures the controller. Opcodes relevant to normal bring-up include `0xFF05` (controller service-pack memory blocks), `0xFE08` (codec interface), and `0xFE2F` (voice-link count). Keep service-pack selection tied to the controller identity and revision. [TI service-pack format](https://git.ti.com/cgit/ti-bt/service-packs/about/), BSP `lib/data/peripheral/bt/BRF6150.cfg`. |
+| Hand off to host HCI | The stock writes its factory Bluetooth address with `0xFC06` when the address block is available, then performs standard HCI version, features, buffer and BD_ADDR queries and configures its local name and scan policy. Set link security, class, scan and services in the host stack after the transport is ready. |
+| Close | EL71's worker message `0x1B81` asserts controller reset, returns power/transport state, closes the UART packet layer and releases the clock/PMIC resources. The S75/S68 menu starts the controller on demand. Boot-only traces from an off setting are expected. Ghidra `bluetooth_brf6150_worker_dispatch` `A0529FC0` handles start `0x1B80`, stop and sleep control. |
+
+The first RX H4 types in the trace are Event `0x04` and Command Complete
+event `0x0E`. The stock TX FIFO routine at EL71 `A0534810` is historically named
+`bt_uart_start` in Ghidra. The routine writes TXB and finishes queued TX
+jobs inside the UART interrupt path. The startup entry is
+`bluetooth_start_brf6150` at `A0529AF0`. The early stock scripts use 46 or
+68 Send/Wait pairs. Many service-pack writes travel through a path that does
+not appear as individual CPU TXB writes in the MMIO trace. The parsed script
+and 46 `0xFF05` completions independently identify the selected 68-command case.
+
+### BTSB and Bluetooth address
+
+- EL71 reads EELITE block **313** (`0x139`) version 0 for an optional TI script,
+  using `bluetooth_read_factory_btsb` at `A061C340`. The stock inner BTSB file
+  has a 32-byte header, magic `BTSB`, and little-endian header version 1.
+  The stream consists of little-endian 16-bit action and payload length,
+  then the payload. End is the declared block boundary or a leading `0xFF`
+  at the next action. Verify all lengths against the enclosing block.
+- Implement the relevant actions independently from the published format and
+  stock facts. Action 1 sends H4; action 2 waits for the expected HCI event,
+  with timeout and event length; action 3 changes host baud and flow control;
+  action 4 delays; action 6 is a remark. EL71 action 5 logs unsupported
+  subscript. `bluetooth_btsb_open` `A052917C`,
+  `bluetooth_btsb_validate_record` `A0528820`,
+  `bluetooth_btsb_execute_record` `A0528D28`,
+  `bluetooth_btsb_wait_event` `A05289E8` and cursor advance `A052A40C`.
+  [BlueZ reader for the same TI file format](https://kernel.googlesource.com/pub/scm/bluetooth/bluez/%2B/master/tools/hciattach_ti.c).
+- Stock compares the text version in the first remark record of the EELITE
+  script against the in-ROM default. EL71 chooses the block only when it
+  compares newer. The sampled SGOLD2 EELITE copies were version text 001,
+  4479 bytes with SHA-256 prefix `91d60264a80a`. EL71 uses default 007 at
+  `A081BA88`, S75v47 default 006 at `A04017DC`, and S68v52 default 007 at
+  `A03C70E8`. All three defaults have 68 HCI command records and 68 event
+  waits. Default selection is consistent with the 46 service-pack write
+  completions seen in the traces. Read from the appropriate stock fullflash
+  at build time or use an independently licensed controller service pack.
+- EELITE **218** (`0xDA`) is a separate factory address block. SGOLD2 size
+  6, version 6. `bluetooth_read_factory_bdaddr` `A061C52C` reads it and reverses
+  the six bytes before building the controller's `0xFC06` payload. Use the
+  phone's own factory address and preserve the block. The guide records the block layout and byte order.
+
+### H4, flow control and HCILL
+
+Use H4 at the byte stream boundary. Standard packet types are Command `0x01`,
+ACL `0x02`, synchronous data `0x03` and Event `0x04`. Parse their own header
+lengths before admitting a full packet to HCI. The local buffer information,
+HCI command credits, and completed-packet counts govern host queues and
+fragmentation independently of the USART FIFO and its RTS/CTS. The stock
+classic controller has a separate synchronous audio path as described
+below. [Bluetooth Core, HCI UART transport](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/index-en.html).
+
+When vendor sleep is enabled, HCILL control tokens are `30` Sleep Indication,
+`31` Sleep Ack, `32` Wake Indication and `33` Wake Ack (hex). The token is
+interpreted only between H4 packets. Preserve the USART clock until the final
+response has left the shift register. Wake and restore the saved UART clock,
+baud and receive state before sending H4 data, and handle both controller-
+initiated and host-initiated wake. Stock EL71 `bluetooth_hcill_send_token`
+`A0528080` sends tokens outside an outstanding HCI packet. This protocol is
+specific to the TI path. [Texas Instruments Enhanced HCILL application note](https://www.ti.com/lit/an/swra288b/swra288b.pdf).
+
+| Stock run | OUTPORT release → first `FF36` | Runtime evidence |
+|---|---|---|
+| EL71v45, boot | 1.726159699 → 1.798710991 s | Script completed, address/name configured and scan enabled. RX/TX HCILL `30 → 31`. |
+| E71v45, boot | 2.913492594 → 2.986052610 s | Script completed on emulator `902ba35e62` with the BRF6150 board model. Verified live SDP. |
+| S75v52, Connectivity → Bluetooth On | 133.229601376 → 133.302187165 s | After RX `30` and TX `31`, USART1 CLC gated at 133.460546914 s. Restored at 133.517318182 s, then TX `32`, RX `33`, Write Scan Enable. |
+| S68v52, Connectivity → Bluetooth On | 130.130452183 → 130.203038597 s | Same baud change, service-pack completion, idle sleep and host wake. |
+
+## BlueMoon transport
+
+S66 `bluetooth_bluemoon_activate_driver` at `A09F3BC4` requests CLK32,
+acquires PASIC resource 5, and binds the legacy factory record before opening
+the packet transport. `bluetooth_bluemoon_init_board_resources` at
+`A14289D8` registers its GPIO resource and initializes its register 0x58
+control descriptor with value 2. S66 Ghidra `bluetooth_bluemoon_open_transport` `A14291B0` calls
+`USART_Open(1,2,8)` at `A142922C` on its hardware path. That is the
+115200 entry selector. The separate callback transport `A116A51C` returns
+a compatible interface table and creates software handlers without programming
+the physical UART. The hardware path installs UART callbacks and sets
+flow/receive options. `bluetooth_bluemoon_allocate_packet_buffers`
+`A1429040` allocates groups of three and seven buffers. The close entry
+`A14295B4` closes USART1 and detaches the workers and optional pin resources.
+The service repair manuals describe **460800 bit/s** between SGOLD and the
+BlueMoon in service. Measure the stock negotiation and timing before choosing
+the runtime baud transition. Use the BlueMoon-specific sequence and factory data for this transport. [S65/SP65 service repair, p34](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65_SP65_L25e_R1.1.pdf#page=34),
+[CX75/M75 service repair](https://www.manualzz.com/doc/24434776/siemens-cx75--m75-mobile-phone-service-repair-documentation).
+
+All six BlueMoon stocks examined have EELITE **218 version 4, size 60**.
+The S66 reader `bluetooth_read_legacy_factory_record` at `A09F3A84`
+requires 60 bytes and a version below 6 during normal boot. Its caller
+stores the pointer in the Bluetooth driver context. Field interpretation
+and any controller startup parameters that depend on it remain open.
+The legacy factory record is separate from the BRF6150 EELITE 313 script
+and belongs to the same phone across installs. The
+emulator has no PMB8761 controller model for verifying the BlueMoon handshake
+or its service baud. S65 and S66 stock boot traces confirmed OUTPORT low and
+no USART1 HCI traffic during those runs.
+
+## Host profiles and service discovery
+
+The stock provides public SDP over L2CAP PSM `0x0001`. Stock EL71, E71, S68
+and S75 each returned the services below through an SDP
+ServiceSearchAttribute request for Public Browse Root `0x1002`.
+The UUID and descriptor values are the actual response. Short UUIDs map through
+the Bluetooth base UUID. Discover the peer's RFCOMM channel at runtime. The
+channel column describes these four stock listeners. [Bluetooth SIG Assigned Numbers](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Assigned_Numbers/out/en/index-en.html).
+
+| Service class in the response | Stock channel | FW89 implementation boundary |
+|---|---:|---|
+| Serial Port `1101` | 1 | SDP/RFCOMM and the serial application endpoint. |
+| Dial-up Networking `1103`, modem class `1201` | 2 | RFCOMM modem session and the AT/data path for GPRS. Keep network registration and bearer lifecycle in the modem service. |
+| Fax `1111`, telephony class `1204` | 2 | Stock service record shares the modem channel. Carrier bearer and actual fax operation were not exercised. |
+| Headset Audio Gateway `1112`, generic audio `1203` | 3 | RFCOMM headset control plus SCO, profile `1108` v1.0 in SDP. |
+| Hands-Free Audio Gateway `111F`, generic audio `1203` | 4 | HFP AG commands, telephony indications and synchronous voice. Profile `111E` v1.1 in SDP. |
+| Object Push `1105` | 5 | OBEX above RFCOMM. Use the existing FW89 OBEX packet library. Stock-style Send via Bluetooth includes outbound push and inbound acceptance. |
+| File Transfer `1106` | 6 | OBEX FTP with its own authorized filesystem root and navigation operations. Implement the distinct service boundaries for OPP, FTP and cable FlexMem. |
+| IrMC Sync `1104` | 6 | OBEX synchronization endpoint. Distinct from the OMA SyncML service below even though the stock advertises it alongside FTP. |
+| SIM Access `112D`, telephony class `1204` | 7 | SAP server, profile v1.1. Coordinate SIM ownership with the modem. Use explicit authorization for granting SIM access and restore the local modem route after the session. |
+| OMA SyncML Client `00000002-0000-1000-8000-0002EE000002` | 10 | OBEX binding for a SyncML client that can listen for an OBEX connection. [OMA SyncML OBEX Binding, p13](https://www.openmobilealliance.org/release/Common/V1_2-20070221-A/OMA-TS-SyncML_OBEXBinding-V1_2-20070221-A.pdf#page=13). |
+
+The same initialization trace exposes inquiry and page scan separately. In the
+sample runs the last Write Scan Enable was 3 for EL71 and S68 and 2 for S75
+before changing visibility. This is a setting, so retain both
+connectability and discoverability controls. Documented stock options also
+include discovery, trusted and known devices, last connection, and visibility
+timeouts. The EL71 CSM handlers include `CSM_BT_DevSearchCSM_onCreate`
+`A0BC2F74`, `CSM_BT_VisibilityCSM_onCreate` `A0BC5A30`,
+`CSM_BT_DeviceTrustCSM_onCreate` `A0BF413C` and
+`CSM_BT_PasskeyCSM_onCreate` `A0B50920`. The stack entry points include
+`BTA_DeviceDiscovery_StartSearchReq` `A07DDDD4`,
+`BTA_Conn_New_RFCOMM` `A07DEBCE`,
+`BTLP_InitL2CAP_IO` `A08D1F00` and `BTLP_InitRFCOMM_IO` `A0927A22`.
+Bluetooth 1.2 peers use legacy pairing. Keep user approval and bond storage
+at the host service boundary and use established stack implementations for
+authentication and link encryption.
+
+The fixed-profile ROM structures are typed SDP attributes in the stock's
+internal representation. Examples are EL71 OPP `A0C4FE5C`, FTP `A0C4FDD0`,
+and SAP `A0C4FFC0`. The same nine standard record families are in the six
+BlueMoon stocks, with a more compact representation in S66. A record in ROM
+does not establish that the product advertises it or that an external client
+can use it. The EL71, E71 and S68 live queries for A2DP Source and AVRCP returned empty
+results. Live S75 adds A2DP Source `110A` with AVDTP v1.0 on PSM `0x0019`
+and AVRCP Target `110C` with AVCTP v1.0 on PSM `0x0017`. The four stock
+images returned empty targeted PANU and NAP results. FW89's PAN client is
+a separate feature.
+The data exchange menus and Java JSR-82 APIs also require standards-based
+SDP, RFCOMM and L2CAP entry points. Stock JSR-82 `btl2cap_Protocol_nativeOpen`
+is at EL71 `A0B53CD8`.
+
+### Voice and stereo audio
+
+- **Call audio** uses the HSP/HFP control link and a synchronous SCO/eSCO
+  connection. The documented SGOLD and SGOLD2 PCM pins provide the separate
+  voice sample route. The BRF6150 script sends standard Write Voice Setting
+  `0x0C26` with value `0x0060` and TI Codec Configuration `0xFE08`
+  with a 14-byte record. These are actions in EL71 default BTSB at `A081BA88`. Route narrowband voice at
+  8 kHz through I2S1 with the controller's PCM slot/clock format. Validate
+  the actual slot width, role, polarity and prefill against a phone trace
+  before using it for calls. The current emulator BRF6150 model accepts mono
+  8 kHz on its PCM endpoint. Physical PCM routing still needs measurement. See `qemu/hw/bluetooth/brf6150/brf6150.c`
+  at emulator revision `902ba35e62` and the related board diagrams.
+- **Stereo media** uses A2DP Source over AVDTP and L2CAP PSM `0x0019`, with
+  encoded audio on ACL. Implement mandatory SBC interoperability through
+  the playback and media transport layers. AVRCP/AVCTP is the distinct
+  remote-control path (PSM `0x0017`). On the S75 stock Bluetooth settings
+  include **BT audiostream**. The selected S75/SL75/C81/C81F/M81 stocks have
+  AVDTP implementation markers in addition to A2DP/AVRCP ROM templates.
+  S120 and S85 development images also carry those markers. For comparison,
+  the S75v47 A2DP Source and AVRCP Target templates are at `A0C0748C`
+  and `A0C075A0`. EL71's corresponding templates at `A0C502BC` and
+  `A0C503D0` remained dormant in live SDP. The S75's W2182 and its audio paths are described
+  in [W2182](w2182.md). The stock A2DP encoder-to-host data handoff and the
+  exact hardware mix path need a streaming trace. S75 discovery and SDP test used
+  **Bluetooth sett. → Visib. to others → Always visible**. [Bluetooth SIG A2DP](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/a2dp_v1-4-1_1752513648/A2DP_v1.4.1/out/en/index-en.html).
+- **Audio ownership** tracks the HFP/SCO connection independently of A2DP.
+  Save and restore the local call routing on headset connection, loss and
+  teardown. Set media routing only after negotiating AVDTP. Test voice in
+  both directions, music, remote pause/resume, and switching between media
+  and a call. Retain the normal local audio fallback.
+
+## Ghidra references by model
+
+The path and stock image for each model are in [the common image index](irda.md#ghidra-reference-index).
+In this table, BRF references are `Bluetooth_SetReset`, the
+`bluetooth_packet_transport_open_usart` entry, and the OPP template.
+BlueMoon references list the packet-buffer allocator and the alternate
+UART callback transport. The S66 variant also has the named hardware
+open/close entries above. Matches were confirmed against the same stock
+code and literal references before saving names in the Ghidra projects.
+The SDP template entries are data addresses.
+
+| Model | Transport evidence | Reset / buffer allocation | UART open / alternate transport | OPP template evidence |
+|---|---|---|---|---|
+| C65 | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| C68 | BRF6150-family stock path | A041CD08 | A00D68C8 | Name at `A0E6778C` |
+| C6V | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| C72 | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| C75 | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| C81 | BRF6150-family stock path | A0211038 | A0215E18 | Name at `A0C2A8A4` |
+| C81F | BRF6150-family stock path | A020F070 | A0213E50 | Name at `A0C5B910` |
+| CF75 | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| CL61 | BRF6150-family stock path | A0AB0F54 | A0AB170C | Name at `A0E61150` |
+| CX65 | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| CX70 | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| CX75 | BlueMoon-family stock path | A0ABB400 | A0B10498 | Name at `A064C874` |
+| E71 | BRF6150-family stock path | A0521128 | A0525F08 | Name at `A0C43968` |
+| E71A | BRF6150-family stock path | A051C7B8 | A0521598 | Name at `A0C39028` |
+| EL71 | BRF6150 | A0527370 | A052C150 | Name at `A0C4FECC` |
+| M65 | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| M72 | BRF6150-family stock path | A0421E24 | A00D3ED0 | Name at `A0E8F918` |
+| M75 | BlueMoon-family stock path | A0AB70B8 | A0B0C1D0 | Name at `A0649A3C` |
+| M81 | BRF6150-family stock path | A0210E9C | A0215C7C | Name at `A0C29FAC` |
+| ME75 | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| S120 | BRF6150-family stock path | A023BA9C | A0240B0C | Name at `A08783CC` |
+| S65 | BlueMoon-family stock path | A129C4D0 | A12C60AC | Name at `A0C1FB3C` |
+| S66 | BlueMoon-family stock path | A1429040 | A14291B0 | Name at `A09B9DDF` |
+| S68 | BRF6150-family stock path | A01D9E5C | A01DEC3C | Name at `A0A1E294` |
+| S75 | BRF6150-family stock path | A02118E4 | A02166C4 | Name at `A0C0709C` |
+| S85 | BRF6150-family stock path | A0221180 | A02261F0 | Name at `A068BB4C` |
+| SK65 | BlueMoon-family stock path | A09D8BEC | A0A20340 | Name at `A092F104` |
+| SL65 | IrDA stock path, Bluetooth anchors absent | — | — | — |
+| SL75 | BRF6150-family stock path | A0211A50 | A0216830 | Name at `A0C0F6FC` |
+| SP65 | BlueMoon-family stock path | A1296A1C | A12C4F2C | Name at `A0C1A604` |
+| X75 | PMB8761 task name `A0611FC0`, variant startup open | — | — | Name at `A0912D64` |
+
+For the BRF6150 startup and worker dispatch, use EL71 `A0529AF0 / A0529FC0`,
+E71 `A05238A8 / A0523D78`, S75v47 `A0214064 / A0214534`, and S68v52
+`A01DC5DC / A01DCAAC`. Ghidra `bluetooth_hcill_send_token` is EL71
+`A0528080`, S75v47 `A02125F4`, and S68v52 `A01DAB6C`. The commands
+captured in S75v52 use TXB PC `A021F01C`. S68v52 uses `A01E73E8`.
+Use addresses from the matching firmware version.
+
+The S66 entry `A14291B0` is the hardware transport open. Its alternate
+callback transport is at `A116A51C`, and the hardware close at `A14295B4`.
+The six legacy EELITE 218 positions are S65 `A0FE2D24`, S66 `A0FE3064`,
+SP65 `A0FE2D3C`, CX75 `A0022D34`, M75 `A00231E8` and SK65 `A0023700`
+in the selected images. Positions are provenance, not stable lookup offsets.
+
+## Verification and remaining work
+
+- The four stock starts used pmb887x-emu `902ba35e62` with stock dumps copied
+  by `tools/emu/emu.py`. Trace with `--trace-io USART1,GPIO,PMIC,CGU --trace-time`.
+  Boot EL71/E71, or open **Settings → Connectivity → Bluetooth** and select
+  **On** on S75/S68. Decode host bytes from TXB and controller bytes from RXB,
+  preserving the order and distinguishing HCILL tokens. Use EELITE block
+  metadata and the parsed BTSB record types to account for controller commands
+  that do not appear as CPU FIFO writes.
+- The live service query used a private BR/EDR socket from `tools/emu/bt_peer.py`
+  and `emu.py --bt-socket`. The second virtual controller opened an ordinary
+  L2CAP connection to PSM 1 and issued SDP ServiceSearchAttribute requests.
+  This verifies the public records and transport advertisement. Profile
+  sessions and paired data transfers need separate interoperability tests.
+- Hardware verification still needs BlueMoon reset and baud switching,
+  controller population on the development boards, and PCM slot format
+  and audio switching. The profile tests need discovery at both scan modes,
+  pairing and bond reconnection, OPP in both directions, FTP/sync and
+  telephony sessions, headset PCM and stereo streaming. Exercise shutdown
+  and retry with an IRQ or transfer pending, plus Bluetooth/IrDA handover
+  on the shared boards. SDP verifies advertisement, and profile sessions
+  verify the corresponding data and control paths.

@@ -58,6 +58,7 @@ Step-by-step, where order matters.
 | `keypad.md` | T3.3 |
 | `mmci.md` | T3.4 |
 | `pmic.md`, `battery.md`, `rtc.md` | T3.5 |
+| [bluetooth-stock.md](bluetooth-stock.md) | Stock Bluetooth board, controller and profile survey across 31 SGOLD-family images |
 | [irda.md](irda.md) | Stock infrared hardware, SIR transport and Ghidra index for 31 SGOLD-family images |
 | [vibra.md](vibra.md) | Stock vibration driver, calibration and PMIC coverage on EL71, S75, E71 and S66 |
 | `radio-capabilities.md` (what the stock firmware announces to the network) | S8.1 |
