@@ -1,0 +1,6 @@
+# The video engine's code the image kept in SDRAM (its linker script's sdram_text): in RAM while
+# the videoengine library is open (fw89pkg.py elf --hot, D127).
+obj:libfw89_video.a:*
+obj:libfw89_video_names.a:*
+obj:libfw89_codec_tremor.a:*
+obj:libfw89_codec_opus.a:*

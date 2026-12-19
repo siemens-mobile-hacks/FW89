@@ -6,9 +6,18 @@
  */
 #include <string.h>
 
-#include "dec_if.h"
-#include "interf_dec.h"
 #include "internal.h"
+
+/* DEC_AMR_NB_ONLY: the image's AMR-NB when AMR-WB is in the codecs package (DEC_AMR_WB_ONLY,
+ * D127). */
+#ifndef DEC_AMR_WB_ONLY
+#define AMR_NB 1
+#include "interf_dec.h"
+#endif
+#ifndef DEC_AMR_NB_ONLY
+#define AMR_WB 1
+#include "dec_if.h"
+#endif
 
 #define AMR_IN_BUF    2048
 #define AMR_MAX_FRAME 61
@@ -39,13 +48,29 @@ struct amr {
 	uint8_t in_buf[AMR_IN_BUF];
 };
 
+static void *amr_init(bool wb) {
+#ifdef AMR_WB
+	if (wb)
+		return D_IF_init();
+#endif
+#ifdef AMR_NB
+	if (!wb)
+		return Decoder_Interface_init();
+#endif
+	return NULL;
+}
+
 static void amr_free(struct amr *s) {
 	if (!s->dec)
 		return;
+#ifdef AMR_WB
 	if (s->wb)
 		D_IF_exit(s->dec);
-	else
+#endif
+#ifdef AMR_NB
+	if (!s->wb)
 		Decoder_Interface_exit(s->dec);
+#endif
 	s->dec = NULL;
 }
 
@@ -65,7 +90,7 @@ static int amr_open_common(
 	s->data_start = p->audio_start + mlen;
 	s->duration_ms = p->duration_ms;
 	s->bitrate = p->bitrate;
-	s->dec = wb ? D_IF_init() : Decoder_Interface_init();
+	s->dec = amr_init(wb);
 	if (!s->dec)
 		return DEC_ERR_NOMEM;
 	din_init(&s->in, rd, s->in_buf, sizeof(s->in_buf), s->data_start, p->audio_end);
@@ -75,13 +100,17 @@ static int amr_open_common(
 	return DEC_OK;
 }
 
+#ifdef AMR_NB
 static int amr_nb_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
 	return amr_open_common(state, rd, p, false);
 }
+#endif
 
+#ifdef AMR_WB
 static int amr_wb_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
 	return amr_open_common(state, rd, p, true);
 }
+#endif
 
 static void amr_info(void *state, struct dec_info *out) {
 	struct amr *s = state;
@@ -120,10 +149,14 @@ static long next_frame(struct amr *s) {
 	memcpy(frame, din_ptr(&s->in), size);
 	din_skip(&s->in, size);
 	int bfi = !(frame[0] & 0x04);
+#ifdef AMR_WB
 	if (s->wb)
 		D_IF_decode(s->dec, frame, s->pcm_buf, bfi);
-	else
+#endif
+#ifdef AMR_NB
+	if (!s->wb)
 		Decoder_Interface_Decode(s->dec, frame, s->pcm_buf, bfi);
+#endif
 	s->frame++;
 	s->pcm.len = s->frame_len;
 	s->pcm.pos = 0;
@@ -178,7 +211,7 @@ static long amr_seek(void *state, uint32_t ms) {
 	s->pcm.skip = (uint32_t)(sample - frame * s->frame_len);
 	/* A fresh decoder, so that the output does not depend on what was played before. Without
 	 * memory for it the old one stays. */
-	void *dec = s->wb ? D_IF_init() : Decoder_Interface_init();
+	void *dec = amr_init(s->wb);
 
 	if (!dec)
 		return DEC_ERR_NOMEM;
@@ -191,6 +224,7 @@ static void amr_close(void *state) {
 	amr_free(state);
 }
 
+#ifdef AMR_NB
 const struct dec_backend dec_backend_amr_nb = {
         .name = "opencore-amrnb",
         .format = TAGS_FMT_AMR,
@@ -202,7 +236,9 @@ const struct dec_backend dec_backend_amr_nb = {
         .seek = amr_seek,
         .close = amr_close,
 };
+#endif
 
+#ifdef AMR_WB
 const struct dec_backend dec_backend_amr_wb = {
         .name = "opencore-amrwb",
         .format = TAGS_FMT_AMR_WB,
@@ -214,3 +250,4 @@ const struct dec_backend dec_backend_amr_wb = {
         .seek = amr_seek,
         .close = amr_close,
 };
+#endif

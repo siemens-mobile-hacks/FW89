@@ -220,7 +220,28 @@ static const struct {
 
 /* --- Loading ---------------------------------------------------------------------------------- */
 
-int module_resolve_core(const char *name, bool console, struct elfload_symbol *out) {
+static int find_export(const struct fw89_export *t, unsigned n, const char *name) {
+	unsigned lo = 0, hi = n;
+	while (lo < hi) {
+		unsigned mid = (lo + hi) / 2;
+		int c = strcmp(name, t[mid].name);
+		if (c == 0)
+			return (int)mid;
+		if (c < 0)
+			hi = mid;
+		else
+			lo = mid + 1;
+	}
+	return -1;
+}
+
+int module_resolve_core(const char *name, bool console, bool firmware, struct elfload_symbol *out) {
+	int k = firmware ? find_export(fw89_fw_exports, fw89_fw_exports_count, name) : -1;
+	if (k >= 0) {
+		out->addr = (uint32_t)(uintptr_t)fw89_fw_exports[k].addr;
+		out->structs = 0;
+		return 0;
+	}
 	unsigned lo = 0, hi = fw89_exports_count;
 	while (lo < hi) {
 		unsigned mid = (lo + hi) / 2;
@@ -245,7 +266,7 @@ static int resolve(void *ctx, const char *name, const char *provider, struct elf
 	const struct module *mod = ctx;
 	if (strcmp(provider, "core") != 0)
 		return -ENOENT;
-	return module_resolve_core(name, mod->console, out);
+	return module_resolve_core(name, mod->console, false, out);
 }
 
 unsigned module_abi(struct elfload_abi *out, unsigned max) {

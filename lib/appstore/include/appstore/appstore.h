@@ -109,12 +109,15 @@ struct appstore_work {
 	uint32_t programmed, bytes;
 };
 
+#define APPSTORE_FIRMWARE 0x100 /* or-ed into resolve_core's kind */
+
 struct appstore_env {
 	void *ctx;
 	const char *core_version; /* "0.44" */
 	uint32_t core_id;         /* changes with every core build: its exports' addresses */
 	/* Resolves a core export for a module of KIND (a console program's malloc is not a UI
-	 * app's): 0 or -ENOENT. */
+	 * app's), with APPSTORE_FIRMWARE set for FW89's own packages (manifest "firmware"), which
+	 * may also import the firmware-only names: 0 or -ENOENT. */
 	int (*resolve_core)(void *ctx, const char *name, int kind, struct elfload_symbol *out);
 	const struct elfload_abi *abi;
 	unsigned abi_count;

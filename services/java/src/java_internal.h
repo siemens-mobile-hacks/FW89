@@ -72,4 +72,5 @@ void midp_wait(long ms);
 /* Publishes on BUS_TOPIC_JAVA from the VM's thread (the daemon's bus handle). */
 struct bus *javad_bus(void);
 
+
 #endif

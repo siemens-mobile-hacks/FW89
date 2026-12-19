@@ -225,10 +225,12 @@ def components(manifest, density, telephony, osmocom, members, java=False, helix
     for c in manifest['component']:
         if c.get('notice', True) is False:
             continue
+        homes = c.get('package', [])
+        homes = [homes] if isinstance(homes, str) else homes
         if package is not None:
-            if c.get('package') != package:
+            if package not in homes:
                 continue
-        elif c.get('package') in packaged:
+        elif homes and all(h in packaged for h in homes):
             continue
         when = c.get('when', 'always')
         if when in ('regular', 'compact') and when != density:

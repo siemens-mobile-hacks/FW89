@@ -181,6 +181,26 @@ elseif(FW89_PACKAGED_APPS STREQUAL "none")
 else()
 	set(FW89_PACKAGED ${FW89_PACKAGED_APPS})
 endif()
+# The video engine in the video package as its "videoengine" library (D127): the image keeps
+# services/video's shim, which opens it while a video plays.
+if("video" IN_LIST FW89_PACKAGED AND FW89_VIDEO_FFMPEG_PACKAGE)
+	set(FW89_VIDEO_ENGINE_PACKAGE ON)
+	set(FW89_VIDEO_CORE fw89_video_shim)
+else()
+	set(FW89_VIDEO_CORE fw89_video)
+endif()
+# The Java VM in the j2me package as its "javavm" library (D127; services/java): javad stays.
+if("j2me" IN_LIST FW89_PACKAGED)
+	set(FW89_JAVA_PACKAGE ON)
+endif()
+# The CJK fallback fonts' glyphs in the cjkfont package (D127; ui/CMakeLists.txt).
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_CJK_PACKAGE ON)
+endif()
+# Ogg Vorbis and AMR-WB in the "codecs" library package (D127; services/audiod/decoder).
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_DEC_LIBRARY ON)
+endif()
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1 SIEGSM_RECEIVE_ONLY=1)
 	if(FW89_SGOLD_FULL)

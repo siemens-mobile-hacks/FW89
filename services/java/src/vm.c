@@ -83,6 +83,7 @@ static struct {
 
 #define BODY_STACK_BYTES (JAVA_VM_STACK_BYTES + 64u * 1024u) /* the VM's frames and its own */
 
+/* The free memory and the largest hole while a block of BYTES is held. */
 static struct java_heap_room heap_probe(size_t bytes) {
 	void *block = malloc(bytes);
 	if (!block)
@@ -90,10 +91,6 @@ static struct java_heap_room heap_probe(size_t bytes) {
 	struct mallinfo mi = mallinfo();
 	free(block);
 	return (struct java_heap_room){.free_bytes = mi.fordblks, .largest = mi.mxordblk};
-}
-
-size_t java_midp_heap_bytes(void) {
-	return java_heap_capacity(0, heap_probe);
 }
 
 #define NATIVE_SAMPLE_MS 250

@@ -5,7 +5,8 @@
   fw89pkg.py flags --sdk DIR                 the compiler flags of a module (for a Makefile)
   fw89pkg.py cc --sdk DIR [GCC ARGS...]      arm-none-eabi-gcc with those flags
   fw89pkg.py elf --sdk DIR -o OUT.elf [--name N --version V --kind console|ui|library
-                 --entry SYM --stack BYTES --requires P[>=V] --lib LIB.elf --hot LIST --thumb] INPUTS...
+                 --entry SYM --stack BYTES --requires P[>=V] --lib LIB.elf --hot LIST --thumb
+                 --firmware] INPUTS...
                                              a relocatable module (ld -r) from objects and
                                              archives, with its manifest and imports
   fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] ELF...
@@ -25,6 +26,7 @@ stay global. The manifest comes from the sources (FW89_CONSOLE, FW89_UI_APP, FW8
 for sources without one, from the options.
 """
 import argparse
+import fnmatch
 import io
 import json
 import os
@@ -79,6 +81,8 @@ def load_sdk(path):
         raise Error(f'{path / sdk["exports"]}: bad first line "{lines[0]}"')
     sdk['core_version'] = version
     sdk['core_exports'] = set(lines[1:])
+    fw = path / 'exports-firmware.txt'
+    sdk['firmware_exports'] = set(fw.read_text().split()) if fw.exists() else set()
     sdk['include'] = [str(path / p) for p in sdk['include']]
     return sdk
 
@@ -179,12 +183,22 @@ def thumb_code(obj):
 
 
 def hot_rename(inputs, names, tmp):
-    """Copies of the objects with the listed functions' sections renamed into .fw89.hot."""
+    """Copies of the objects with the listed functions' sections renamed into .fw89.hot. An entry
+    "obj:PATTERN" takes every code section of the objects that match (fnmatch): an object by its
+    file name, an archive's member as ARCHIVE:MEMBER (libjvm.a:Interpreter_arm.o), as the
+    image's linker script names the code it keeps in SDRAM."""
+    objs = [n[4:] for n in names if n.startswith('obj:')]
     out = []
     for i, path in enumerate(inputs):
         obj = elf32.Elf(path.read_bytes())
-        renames = [f'--rename-section=.text.{n}=.fw89.hot.{n}' for n in names
-                   if obj.section(f'.text.{n}')]
+        key = (f'{path.parent.name}:{path.name}' if path.parent.parent.name.startswith('ar') and
+               path.parent.parent.parent == tmp else path.name)
+        if any(fnmatch.fnmatch(key, o) for o in objs):
+            renames = [f'--rename-section={x.name}=.fw89.hot{x.name[5:]}' for x in obj.sections
+                       if x.name == '.text' or x.name.startswith('.text.')]
+        else:
+            renames = [f'--rename-section=.text.{n}=.fw89.hot.{n}' for n in names
+                       if obj.section(f'.text.{n}')]
         if renames:
             copy = tmp / f'hot{i}-{path.name}'
             run(tool('objcopy'), *renames, path, copy)
@@ -201,8 +215,8 @@ def objects_of(inputs, tmp):
     for i, path in enumerate(inputs):
         path = Path(path)
         if path.suffix == '.a':
-            where = tmp / f'ar{i}'
-            where.mkdir()
+            where = tmp / f'ar{i}' / path.name
+            where.mkdir(parents=True)
             names = run(tool('ar'), 't', path.resolve()).split()
             run(tool('ar'), 'x', path.resolve(), cwd=where)
             members += [where / n for n in dict.fromkeys(names)]
@@ -216,6 +230,10 @@ def objects_of(inputs, tmp):
     def take(elf):
         defined.update(elf.globals())
         needed.update(elf.undefined())
+        # A library's exports are its roots: an archive may define them.
+        sec = elf.section('.fw89.exports')
+        if sec:
+            needed.update(elf32.strings(sec.data))
     for path in out:
         take(elf32.Elf(path.read_bytes()))
     while True:
@@ -276,7 +294,9 @@ def build_elf(args):
         if exports and man['kind'] != 'library':
             raise Error('FW89_EXPORT in a module that is not a library')
         roots += sorted(exports)
-        run(tool('ld'), '-r', '-d', '-T', MODULE_LD, '--gc-sections',
+        # --force-group-allocation: C++ COMDAT groups (inline functions) become plain input
+        # sections, merged like the rest, as in a final link.
+        run(tool('ld'), '-r', '-d', '--force-group-allocation', '-T', MODULE_LD, '--gc-sections',
             *[f'--undefined={r}' for r in roots], '-o', merged, *objs)
         module = elf32.Elf(merged.read_bytes())
         defined = module.globals()
@@ -297,7 +317,8 @@ def build_elf(args):
         unreferenced = [n for n in module.undefined() if n not in referenced]
         for name in sorted(referenced):
             provider = next((ln for ln, _, ex in libs if name in ex), None)
-            if provider is None and name in sdk['core_exports']:
+            if provider is None and (name in sdk['core_exports'] or
+                                     args.firmware and name in sdk['firmware_exports']):
                 provider = 'core'
             imports.append((name, provider))
         missing = [n for n, p in imports if p is None]
@@ -318,6 +339,8 @@ def build_elf(args):
         (tmp / 'imports.bin').write_bytes(imports_bin)
         extra = [('requires', p + (f'>={v}' if v else '')) for p, v in sorted(requires.items())
                  if (p, v) not in man['requires']]
+        if args.firmware:
+            extra.append(('firmware', '1'))
         extra_bin = b''.join(f'{k}={v}\0'.encode() for k, v in extra)
         sec = module.section('.fw89.manifest')
         (tmp / 'manifest.bin').write_bytes(sec.data + extra_bin)
@@ -531,6 +554,8 @@ def main(argv=None):
     sp.add_argument('--requires', action='append', default=[])
     sp.add_argument('--hot')
     sp.add_argument('--thumb', action='store_true', help='allow Thumb code (smaller, slower)')
+    sp.add_argument('--firmware', action='store_true',
+                    help="FW89's own package: may import the firmware-only names (D127)")
     sp.add_argument('--no-reloc-check', action='store_true', help=argparse.SUPPRESS)
     sp.add_argument('inputs', nargs='+', type=Path)
     sp = sub.add_parser('pkg')

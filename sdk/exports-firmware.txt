@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: MIT
+#
+# Firmware-internal names exported only to FW89's own packages (D127): the modules built with the
+# image (fw89pkg.py elf --firmware, manifest "firmware=1"), which the store links against these as
+# well as the SDK's exports. They are no API: they change with any image, and every module that
+# uses them is relinked then. A module of anyone else is not linked against them.
+
+# The video engine (videoengine, the video package): its sound through audiod, audiod's decoders,
+# the CPU governor and the display path's statistics.
+aligned_alloc
+audiod_client_call
+audiod_feed_abort
+audiod_feed_create
+audiod_feed_end
+audiod_feed_put
+audiod_feed_queued
+audiod_feed_unref
+cpu_request
+dec_backend_for
+dec_backend_named
+dec_force_dsp_codecs
+gfx_now
+gfx_proto_on
+gfx_stat_add
+mallinfo
+platform_log_quiet
+pthread_setname_np
+
+# Ogg Vorbis and AMR-WB (codecs, the codecs package): audiod's decoder helpers
+# (services/audiod/decoder/src/common.c).
+dec_pcm_take
+dec_pread
+dec_pread_some
+dec_seekidx_add
+dec_seekidx_find
+dec_seekidx_init
+din_init
+din_need
+din_seek
+din_skip
+
+# The Java VM (javavm, the j2me package): javad's bus and frame, the Jazelle support of the HAL
+# and platform, MIDI, the board's identity, and the C library calls the SDK leaves out.
+bus_call
+bus_publish
+bus_send
+cache_code_sync
+display_get_info
+hal_jazelle_vm_bounds
+hal_jazelle_vm_config
+hal_jazelle_vm_disabled
+hal_jazelle_vm_impdep1
+hal_jazelle_vm_impdep2
+hal_jazelle_vm_null
+hal_jazelle_vm_prefetch
+hal_jazelle_vm_unused
+java_frame_game
+java_frame_size
+java_frame_window
+java_frame_write
+java_output_notify
+java_output_write
+javad_bus
+jazelle_present
+jazelle_vm_fatal_name
+jazelle_vm_init
+jazelle_vm_preempt
+jazelle_vm_resume
+jazelle_vm_start
+jazelle_vm_stats
+jazelle_vm_stop
+lodepng_free
+lodepng_malloc
+lodepng_realloc
+lround
+midi_from_tones
+midi_info
+midi_is_smf
+platform_board_device
+platform_imei
+pthread_exit
+sem_timedwait
+sem_trywait
+statfs
+
+# The CJK fallback fonts (cjkfont, the cjkfont package): LVGL's readers of its font format.
+lv_font_get_bitmap_fmt_txt
+lv_font_get_glyph_dsc_fmt_txt

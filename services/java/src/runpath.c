@@ -32,3 +32,9 @@ bool java_run_path_take(char *out, size_t len) {
 	pthread_mutex_unlock(&lock);
 	return ok;
 }
+
+const struct java_library_ops *java_library;
+
+void java_set_library_ops(const struct java_library_ops *ops) {
+	java_library = ops;
+}

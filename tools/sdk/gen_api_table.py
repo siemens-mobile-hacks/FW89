@@ -40,6 +40,7 @@ INCLUDE = ROOT / 'sdk/include/fw89'
 TABLE = ROOT / 'sdk/fw89_api_table.h'
 ABI = INCLUDE / 'abi.h'
 LIBC = ROOT / 'sdk/exports-libc.txt'
+FIRMWARE = ROOT / 'sdk/exports-firmware.txt'
 MEMBER = re.compile(r'^\t.*\(\*(fw89_\w+)\)\(.*\);$', re.M)
 
 
@@ -252,7 +253,7 @@ def libc_names(path):
             if line.split('#')[0].strip()]
 
 
-def render_exports(include, libc):
+def render_exports(include, libc, firmware=None):
     protos, errors = prototypes(include)
     structs, serrors = struct_versions(include)
     if errors or serrors:
@@ -278,7 +279,19 @@ def render_exports(include, libc):
     for name, _, version, minimum in structs:
         lines.append(f'\t{{"{name}", {version}, {minimum}}},')
     lines += ['};', f'const unsigned fw89_abi_structs_count = {len(structs)};', '']
-    return '\n'.join(lines), names
+    # FW89's own packages only (sdk/exports-firmware.txt): no structure versions, no API.
+    fw = sorted(set(libc_names(firmware)) if firmware and firmware.exists() else set(),
+                key=lambda n: n.encode())
+    both = set(fw) & set(names)
+    if both:
+        raise ValueError(f'{", ".join(sorted(both))}: in both the SDK and exports-firmware.txt')
+    lines += [f'extern char fw89_x_{n} __asm__("{n}");' for n in fw]
+    lines += ['', 'const struct fw89_export fw89_fw_exports[] = {']
+    lines += [f'\t{{"{n}", &fw89_x_{n}, 0}},' for n in fw]
+    if not fw:
+        lines.append('\t{"", 0, 0},')
+    lines += ['};', f'const unsigned fw89_fw_exports_count = {len(fw)};', '']
+    return '\n'.join(lines), names, fw
 
 
 def rel(path):
@@ -355,17 +368,20 @@ def main():
     p.add_argument('--self-test', action='store_true')
     p.add_argument('--exports-c', type=Path)
     p.add_argument('--exports-txt', type=Path)
+    p.add_argument('--firmware-txt', type=Path,
+                   help="the firmware-only exports' names, for fw89pkg.py elf --firmware")
     a = p.parse_args()
     if a.self_test:
         return self_test()
     if a.exports_c or a.exports_txt:
         try:
-            text, names = render_exports(INCLUDE, LIBC)
+            text, names, fw = render_exports(INCLUDE, LIBC, FIRMWARE)
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 1
         for path, data in ((a.exports_c, text),
-                           (a.exports_txt, f'core {VERSION()}\n' + '\n'.join(names) + '\n')):
+                           (a.exports_txt, f'core {VERSION()}\n' + '\n'.join(names) + '\n'),
+                           (a.firmware_txt, ''.join(f'{n}\n' for n in fw))):
             if path and (not path.exists() or path.read_text() != data):
                 path.write_text(data)
         return 0

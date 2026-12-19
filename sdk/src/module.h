@@ -41,7 +41,9 @@ struct elfload_symbol;
 struct elfload_abi;
 
 /* A core export as a module of that kind links to it (a console program's malloc is tracked). */
-int module_resolve_core(const char *name, bool console, struct elfload_symbol *out);
+/* A core export for a module: a console program's stand-ins (CONSOLE), and with FIRMWARE the
+ * firmware-only names too (FW89's own packages, D127). 0 or -ENOENT. */
+int module_resolve_core(const char *name, bool console, bool firmware, struct elfload_symbol *out);
 /* The firmware's structure versions, for the linker. */
 unsigned module_abi(struct elfload_abi *out, unsigned max);
 #endif

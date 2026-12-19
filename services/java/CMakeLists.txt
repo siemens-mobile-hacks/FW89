@@ -13,13 +13,27 @@ set_source_files_properties(src/frame.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")
 
 if(FW89_JAVA)
 	include("${FW89_ROOT}/third_party/libjpeg-turbo/fw89_jpeg.cmake")
-	add_library(fw89_javad STATIC src/javad.c src/javacall.c src/vm.c src/midp.c src/socket_stubs.c src/digest.c
-	src/cxx_runtime.c src/keyscan.c src/jpeg.c src/gfx.c src/gfx_kni.c src/inflate.c src/m3g.c src/m3g_kni.c)
-	target_link_libraries(fw89_javad PUBLIC fw89_java_core PRIVATE fw89_phoneme fw89_platform fw89_lodepng
-		fw89_miniz fw89_jpeg fw89_midi fw89_tags fw89_mbedtls fw89_safefile)
-	target_include_directories(fw89_javad PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc"
-	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include")
+	set(vm_sources src/javacall.c src/vm.c src/midp.c src/socket_stubs.c src/digest.c
+		src/cxx_runtime.c src/keyscan.c src/jpeg.c src/gfx.c src/gfx_kni.c src/inflate.c src/m3g.c
+		src/m3g_kni.c)
+	if(FW89_JAVA_PACKAGE)
+		# The VM in the j2me package as its "javavm" library (D127, sdk/CMakeLists.txt): javad
+		# opens it for each run (src/vm_library.c).
+		add_library(fw89_javad STATIC src/javad.c src/vm_library.c)
+		add_library(fw89_javavm STATIC ${vm_sources})
+		target_compile_options(fw89_javavm PRIVATE -marm)
+		set(vm fw89_javavm)
+	else()
+		add_library(fw89_javad STATIC src/javad.c ${vm_sources})
+		set(vm fw89_javad)
+	endif()
+	target_link_libraries(fw89_javad PUBLIC fw89_java_core PRIVATE fw89_platform fw89_safefile)
 	target_compile_definitions(fw89_javad PRIVATE _POSIX_C_SOURCE=200809L)
+	target_link_libraries(${vm} PUBLIC fw89_java_core PRIVATE fw89_phoneme fw89_platform fw89_lodepng
+		fw89_miniz fw89_jpeg fw89_midi fw89_tags fw89_mbedtls fw89_safefile)
+	target_include_directories(${vm} PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc"
+	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include")
+	target_compile_definitions(${vm} PRIVATE _POSIX_C_SOURCE=200809L)
 	# currentTimeMillis and the VM scheduler both use this time conversion.
 	# ARM has a long multiply for constant division that Thumb-1 lacks.
 	set_source_files_properties(src/javacall.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")

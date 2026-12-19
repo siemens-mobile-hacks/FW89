@@ -82,10 +82,20 @@ def core_description(elf_path, version):
         name_p, version_, minimum = struct.unpack(
             '<IHH', read(syms['fw89_abi_structs'].value + 8 * i, 8))
         abi.append((cstr(name_p), version_, minimum))
+    fw = []
+    if 'fw89_fw_exports_count' in syms:
+        fcount = struct.unpack('<I', read(syms['fw89_fw_exports_count'].value, 4))[0]
+        for i in range(fcount):
+            name_p, addr, _ = struct.unpack('<IIQ', read(syms['fw89_fw_exports'].value + 16 * i, 16))
+            fw.append((cstr(name_p), addr))
     h = 2166136261
     for name, addr, _ in exports:
         console = tracked.get(name, addr)
         for b in name.encode() + struct.pack('<II', console, addr):
+            h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    # sdk/src/store.c core_id: the firmware-only names after the SDK's.
+    for name, addr in fw:
+        for b in name.encode() + struct.pack('<II', addr, addr):
             h = ((h ^ b) * 16777619) & 0xFFFFFFFF
     core_id = h or 1
     half = (WINDOW_END - WINDOW_START) // 2
@@ -96,6 +106,7 @@ def core_description(elf_path, version):
     for name, addr, structs in exports:
         extra = f' {tracked[name]:#x}' if name in tracked else ''
         lines.append(f'export {name} {addr:#x} {structs}{extra}')
+    lines += [f'fwexport {name} {addr:#x}' for name, addr in fw]
     return '\n'.join(lines) + '\n', core_id
 
 

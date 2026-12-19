@@ -39,6 +39,23 @@ struct fw89_store_item {
  * then relinks them with fw89_store_run(FW89_STORE_JOB_RELINK), its progress shown, before any of
  * them runs. Every other call mounts the store too if need be, and relinks at once. */
 int fw89_store_start(void);
+
+/*
+ * A library the image keeps open whenever the store isn't writing (D127: the CJK font,
+ * ui/theme/cjk_font.c). The store opens it once it is installed and linked, resolves the count
+ * names into addrs and calls changed(true); before it writes anything, changed(false), then it
+ * closes it; after the write it opens it again. changed runs with the store held, on the thread
+ * that writes: it must not call the store. pin stays valid. 0, or -ENOSPC past FW89_STORE_PINS.
+ */
+#define FW89_STORE_PINS 2
+struct fw89_store_pin {
+	const char *library;
+	const char *const *names;
+	unsigned count;
+	void **addrs;
+	void (*changed)(bool open);
+};
+int fw89_store_pin(const struct fw89_store_pin *pin);
 /* Whether the phone has an apps area (none in a RAM boot). */
 bool fw89_store_available(void);
 /* Installed packages, libraries and bundles' files, by name. */

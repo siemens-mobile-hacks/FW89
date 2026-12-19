@@ -22,5 +22,8 @@ struct fw89_abi_struct {
 
 extern const struct fw89_export fw89_exports[];
 extern const unsigned fw89_exports_count;
+/* Firmware-internal names for FW89's own packages only (sdk/exports-firmware.txt, D127). */
+extern const struct fw89_export fw89_fw_exports[];
+extern const unsigned fw89_fw_exports_count;
 extern const struct fw89_abi_struct fw89_abi_structs[];
 extern const unsigned fw89_abi_structs_count;

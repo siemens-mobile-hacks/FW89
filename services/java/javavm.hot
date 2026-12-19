@@ -1,0 +1,5 @@
+# The VM's code the image kept in SDRAM (javad's natives, the interpreter and its hot routines):
+# in RAM while the javavm library is open (D127).
+obj:libfw89_javavm.a:*
+obj:libjvm.a:Interpreter_arm.o
+obj:libjvm.a:HotRoutines1.o

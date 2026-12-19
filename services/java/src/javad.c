@@ -3,10 +3,12 @@
  * javad (java/java.h): one VM at a time on a thread of its own, driven by the bus.
  */
 #include <errno.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -16,6 +18,7 @@
 #include "java/java.h"
 #include "safefile/safefile.h"
 #include "java_internal.h"
+#include "vm_heap.h"
 
 #define VM_STACK_BYTES   LOOP_STACK_BYTES /* the VM has a thread of its own (vm.c): this one waits */
 #define LOOP_STACK_BYTES (16u * 1024u)
@@ -50,6 +53,22 @@ static struct {
 	struct bus_msg waiters[STOP_WAITERS];
 	unsigned count;
 } stopping;
+
+#ifdef __NuttX__
+/* The free memory and the largest hole while a block of BYTES is held. */
+static struct java_heap_room heap_probe(size_t bytes) {
+	void *block = malloc(bytes);
+	if (!block)
+		return (struct java_heap_room){0};
+	struct mallinfo mi = mallinfo();
+	free(block);
+	return (struct java_heap_room){.free_bytes = mi.fordblks, .largest = mi.mxordblk};
+}
+
+size_t java_midp_heap_bytes(void) {
+	return java_heap_capacity(0, heap_probe);
+}
+#endif
 
 struct bus *javad_bus(void) {
 	return bus;

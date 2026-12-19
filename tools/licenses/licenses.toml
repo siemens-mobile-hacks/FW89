@@ -13,8 +13,9 @@
 #   apache_only  the file is a dual licence (Apache-2.0, then another one after a line of "="):
 #            only the Apache-2.0 part is shown, with FW89's choice of it
 #   lib      in the image only when this NuttX export library has members beyond dummy.c
-#   package  in that package instead of the image when the image packages it (--packaged): the
-#            package carries the text (gen_licenses.py --package), About lists it once installed
+#   package  in that package (or each of a list of packages) instead of the image when the image
+#            packages them all (--packaged): each carries the text (gen_licenses.py --package),
+#            About lists it once installed
 #   notice   false: not listed, its licence asks for no notice in a binary; why says which terms
 #
 # [exempt] names the vendored directories that need no licence file here, with the reason;
@@ -183,12 +184,14 @@ files = ["third_party/codecs/opencore-amr/LICENSE"]
 
 [[component]]
 row = "Tremor (low-memory branch)"
+package = ["video", "codecs"]
 name = "Tremor"
 license = "BSD-3-Clause"
 files = ["third_party/codecs/tremor/LICENSE"]
 
 [[component]]
 row = "libopus (decoder)"
+package = "video"
 name = "libopus"
 license = "BSD-3-Clause"
 files = ["third_party/codecs/opus/LICENSE"]
@@ -270,6 +273,7 @@ when = "telephony"
 
 [[component]]
 row = "phoneME Feature (Sun's open-source CLDC 1.1 HotSpot VM, MIDP 2.0 and the javacall porting layer)"
+package = "j2me"
 name = "phoneME Feature"
 license = "GPL-2.0"
 files = ["third_party/phoneme/legal/license.txt", "third_party/phoneme/www/license_mr4.txt"]

@@ -56,6 +56,8 @@
 #include <platform/memprot.h>
 
 #include "appstore/appstore.h"
+#include "audiod/decoder.h"
+#include "java/java.h"
 #include "exports.h"
 #include "video/video.h"
 
@@ -86,7 +88,15 @@ static void lock(void) {
 	g_depth = 1;
 }
 
+static void pins_open(void);
+static bool mounted(void);
+static bool g_pins_down; /* closed for a write: opened again as the store is left */
+
 static void unlock(void) {
+	if (g_depth == 1 && g_pins_down) {
+		g_pins_down = false;
+		pins_open();
+	}
 	if (--g_depth == 0)
 		pthread_mutex_unlock(&g_lock);
 }
@@ -140,7 +150,8 @@ static int flash_erase(void *ctx, uint32_t addr) {
 
 static int resolve_core(void *ctx, const char *name, int kind, struct elfload_symbol *out) {
 	(void)ctx;
-	return module_resolve_core(name, kind == FW89_MODULE_CONSOLE, out);
+	return module_resolve_core(name, (kind & ~APPSTORE_FIRMWARE) == FW89_MODULE_CONSOLE,
+	        kind & APPSTORE_FIRMWARE, out);
 }
 
 /* Changes whenever an export, or a console program's stand-in for one, moves. */
@@ -151,10 +162,17 @@ static uint32_t core_id(void) {
 	for (unsigned i = 0; i < fw89_exports_count; i++) {
 		struct elfload_symbol sym;
 		uint32_t v[2] = {0, 0};
-		if (!module_resolve_core(fw89_exports[i].name, true, &sym))
+		if (!module_resolve_core(fw89_exports[i].name, true, false, &sym))
 			v[0] = sym.addr;
 		v[1] = (uint32_t)(uintptr_t)fw89_exports[i].addr;
 		for (const char *p = fw89_exports[i].name; *p; p++)
+			h = (h ^ (uint8_t)*p) * 16777619u;
+		for (unsigned k = 0; k < sizeof(v); k++)
+			h = (h ^ ((const uint8_t *)v)[k]) * 16777619u;
+	}
+		for (unsigned i = 0; i < fw89_fw_exports_count; i++) {
+		uint32_t a = (uint32_t)(uintptr_t)fw89_fw_exports[i].addr, v[2] = {a, a};
+		for (const char *p = fw89_fw_exports[i].name; *p; p++)
 			h = (h ^ (uint8_t)*p) * 16777619u;
 		for (unsigned k = 0; k < sizeof(v); k++)
 			h = (h ^ ((const uint8_t *)v)[k]) * 16777619u;
@@ -568,7 +586,69 @@ static void mount_said(uint32_t t0) {
 }
 
 /* The relink after a new image: g_s.work and g_flash_us count it. */
+/* --- Pins (fw89_store_pin) -------------------------------------------------------------------- */
+
+static struct {
+	const struct fw89_store_pin *p;
+	const struct appstore_module *m; /* open */
+} g_pins[FW89_STORE_PINS];
+static unsigned g_npins;
+
+static unsigned pin_holds(const struct appstore_module *m) {
+	unsigned n = 0;
+	for (unsigned i = 0; i < g_npins; i++)
+		n += g_pins[i].m == m;
+	return n;
+}
+
+static void pins_open(void) {
+	for (unsigned i = 0; i < g_npins; i++) {
+		const struct fw89_store_pin *p = g_pins[i].p;
+		const struct appstore_module *m = appstore_find(&g_s, p->library);
+		if (g_pins[i].m || !m || m->kind != FW89_MODULE_LIBRARY || m->state != APPSTORE_READY ||
+		        appstore_open(&g_s, m))
+			continue;
+		int ret = 0;
+		for (unsigned k = 0; !ret && k < p->count; k++) {
+			uint32_t addr;
+			ret = appstore_export(&g_s, m, p->names[k], &addr);
+			p->addrs[k] = (void *)(uintptr_t)addr;
+		}
+		if (ret) {
+			syslog(LOG_WARNING, "store: %s exports not all of the pinned names\n", p->library);
+			appstore_close(&g_s, m);
+			continue;
+		}
+		g_pins[i].m = m;
+		p->changed(true);
+	}
+}
+
+/* Before a write: every pinned library closed until the store is left. */
+static void pins_close(void) {
+	for (unsigned i = 0; i < g_npins; i++)
+		if (g_pins[i].m) {
+			g_pins[i].p->changed(false);
+			appstore_close(&g_s, g_pins[i].m);
+			g_pins[i].m = NULL;
+		}
+	g_pins_down = true;
+}
+
+int fw89_store_pin(const struct fw89_store_pin *pin) {
+	lock();
+	int ret = g_npins < FW89_STORE_PINS ? 0 : -ENOSPC;
+	if (!ret) {
+		g_pins[g_npins++].p = pin;
+		if (mounted())
+			pins_open();
+	}
+	unlock();
+	return ret;
+}
+
 static void relink_now(void) {
+	pins_close();
 	uint32_t t0 = now_ms(), bytes;
 	memset(&g_s.work, 0, sizeof(g_s.work));
 	g_flash_us = 0;
@@ -665,6 +745,8 @@ static void core_library_close(const void *handle) {
 }
 
 static const struct video_library_ops g_video_libs = {core_library_open, core_library_close};
+static const struct dec_library_ops g_dec_libs = {core_library_open, core_library_close};
+static const struct java_library_ops g_java_libs = {core_library_open, core_library_close};
 
 int fw89_store_start(void) {
 	uint32_t bytes;
@@ -674,6 +756,8 @@ int fw89_store_start(void) {
 	g_defer_relink = false;
 	unlock();
 	video_set_library_ops(&g_video_libs);
+	dec_set_library_ops(&g_dec_libs);
+	java_set_library_ops(&g_java_libs);
 	return stale;
 }
 
@@ -681,7 +765,7 @@ int fw89_store_start(void) {
 static const struct appstore_module *open_one(void) {
 	for (unsigned i = 0; i < appstore_count(&g_s); i++) {
 		const struct appstore_module *m = appstore_at(&g_s, i);
-		if (m->opened)
+		if ((unsigned)m->opened > pin_holds(m))
 			return m;
 	}
 	return NULL;
@@ -811,6 +895,7 @@ static bool refuse_writes(char *why, size_t len) {
 		module_say(why, len, "store.close_first", busy->name, 0, NULL);
 		return true;
 	}
+	pins_close();
 	return false;
 }
 

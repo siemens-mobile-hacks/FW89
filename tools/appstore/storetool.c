@@ -10,7 +10,8 @@
  *
  * The core file has lines "core-version V", "core-id N", "data-window VA SIZE", "hot-window VA
  * SIZE", "abi NAME VERSION MIN" and "export NAME ADDR STRUCTS [CONSOLE_ADDR]" (CONSOLE_ADDR: what
- * a console program links instead, the tracked malloc and the like). The image holds the flash
+ * a console program links instead, the tracked malloc and the like), and "fwexport NAME ADDR" for
+ * the firmware-only names (FW89's own packages alone link to them). The image holds the flash
  * from ADDR; spans must lie in it. --shift N adds N to every export address and makes the core id
  * another: modules linked so must be relinked by the phone (a core update, for the tests).
  */
@@ -32,6 +33,7 @@ static uint32_t flash_base, flash_len;
 static struct {
 	char *name;
 	uint32_t addr, console, structs_lo, structs_hi;
+	bool firmware;
 } exports[EXPORTS_MAX];
 static unsigned nexports;
 static struct elfload_abi abi[ABI_MAX];
@@ -66,8 +68,10 @@ static int erase(void *ctx, uint32_t addr) {
 
 static int resolve_core(void *ctx, const char *name, int kind, struct elfload_symbol *out) {
 	(void)ctx;
+	bool firmware = kind & APPSTORE_FIRMWARE;
+	kind &= ~APPSTORE_FIRMWARE;
 	for (unsigned i = 0; i < nexports; i++)
-		if (!strcmp(exports[i].name, name)) {
+		if (!strcmp(exports[i].name, name) && (firmware || !exports[i].firmware)) {
 			out->addr = kind == APPSTORE_CONSOLE && exports[i].console ? exports[i].console
 			                                                           : exports[i].addr;
 			out->structs = (uint64_t)exports[i].structs_hi << 32 | exports[i].structs_lo;
@@ -158,7 +162,12 @@ int main(int argc, char **argv) {
 			env.hot_window = (uint32_t)a, env.hot_window_size = (uint32_t)b;
 		else if (sscanf(line, "abi %255s %lu %lu", name, &a, &b) == 3 && nabi < ABI_MAX)
 			abi[nabi++] = (struct elfload_abi){strdup(name), (unsigned)a, (unsigned)b};
-		else if (sscanf(line, "export %255s %li %lli %li", name, (long *)&a, &st, (long *)&d) >= 3 &&
+		else if (sscanf(line, "fwexport %255s %li", name, (long *)&a) == 2 && nexports < EXPORTS_MAX) {
+			exports[nexports].name = strdup(name);
+			exports[nexports].addr = (uint32_t)a + shift;
+			exports[nexports].firmware = true;
+			nexports++;
+		} else if (sscanf(line, "export %255s %li %lli %li", name, (long *)&a, &st, (long *)&d) >= 3 &&
 		         nexports < EXPORTS_MAX) {
 			(void)c;
 			exports[nexports].name = strdup(name);

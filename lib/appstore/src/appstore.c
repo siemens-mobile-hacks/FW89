@@ -689,6 +689,7 @@ struct build {
 	struct hdr h;
 	uint32_t base[ELFLOAD_REGIONS];
 	int kind;
+	bool firmware; /* manifest "firmware": FW89's own, linked to the firmware-only names too */
 	struct srel *rel;
 	uint32_t nrel, cap;
 	struct sprovider prov[PROVIDERS];
@@ -719,7 +720,8 @@ static int resolve(struct build *b, const char *name, const char *provider,
 	struct appstore *s = b->s;
 	memset(out, 0, sizeof(*out));
 	if (!strcmp(provider, "core")) {
-		int ret = s->e.resolve_core(s->e.ctx, name, b->kind, out);
+		int ret = s->e.resolve_core(s->e.ctx, name, b->kind | (b->firmware ? APPSTORE_FIRMWARE : 0),
+		        out);
 		return ret;
 	}
 	struct appstore_module *p = live_named(s, provider, true);
@@ -957,7 +959,7 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 	memcpy(buf, at(s, m->addr), oh->used);
 	memset(buf + oh->used, 0xFF, oh->size - oh->used);
 	struct hdr h = *oh;
-	struct build b = {.s = s, .kind = (int)h.kind};
+	struct build b = {.s = s, .kind = (int)h.kind, .firmware = appstore_manifest(m, "firmware", 0) != NULL};
 	b.base[ELFLOAD_CODE] = addr + h.code_off;
 	b.base[ELFLOAD_HOT] = h.hot_va;
 	b.base[ELFLOAD_DATA] = h.data_va;
@@ -1166,6 +1168,7 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	const char *name = elfload_manifest(m, "name", 0);
 	const char *version = elfload_manifest(m, "version", 0);
 	const char *kind = elfload_manifest(m, "kind", 0);
+	b.firmware = elfload_manifest(m, "firmware", 0) != NULL;
 	b.kind = !kind                      ? 0
 	       : !strcmp(kind, "console")   ? APPSTORE_CONSOLE
 	       : !strcmp(kind, "ui")        ? APPSTORE_UI
