@@ -299,6 +299,8 @@ static void dial_refresh(void) {
 	ui_changed();
 }
 
+static lv_obj_t *dial_hint_label, *dial_number_label; /* while dial_s is built */
+
 static void dial_body(fw89_screen *s, lv_obj_t *body) {
 	(void)s;
 	lv_obj_t *c = ui_col(body, 0);
@@ -307,9 +309,22 @@ static void dial_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_pad_top(c, UI_SPACE_M, 0);
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
-	ui_label(c, UI_T_CAPTION, UI_C_TEXT2, dial_number[0] ? "" : ui_tr("ui.dial_hint"));
-	lv_obj_t *n = ui_label(c, UI_T_HEADLINE, UI_C_TEXT, dial_number);
-	ui_label_data(n, false);
+	dial_hint_label =
+	        ui_label(c, UI_T_CAPTION, UI_C_TEXT2, dial_number[0] ? "" : ui_tr("ui.dial_hint"));
+	dial_number_label = ui_label(c, UI_T_HEADLINE, UI_C_TEXT, dial_number);
+	ui_label_data(dial_number_label, false);
+}
+
+/* A digit typed or cleared: only the number, the hint and the softkeys change, so only they are
+   drawn again (a rebuild redrew the whole screen for every digit). */
+static void dial_typed(void) {
+	if (!dial_s->obj) {
+		ui_rebuild_all();
+		return;
+	}
+	lv_label_set_text(dial_hint_label, dial_number[0] ? "" : ui_tr("ui.dial_hint"));
+	lv_label_set_text(dial_number_label, dial_number);
+	dial_refresh();
 }
 
 static void dial_build(fw89_screen *s) {
@@ -367,8 +382,7 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 		/* PRESS already entered 0, including when it opened the dialler. */
 		if (n == 1 && dial_number[0] == '0') {
 			dial_number[0] = '+';
-			ui_rebuild_all();
-			dial_refresh();
+			dial_typed();
 		}
 		return true;
 	}
@@ -395,8 +409,7 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 			ui_charge_diag_open();
 			return true;
 		}
-		ui_rebuild_all();
-		dial_refresh();
+		dial_typed();
 		return true;
 	}
 	switch (k->role) {
@@ -410,8 +423,7 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 		if (n > 0) {
 			dial_overflow = false;
 			dial_number[n - 1] = '\0';
-			ui_rebuild_all();
-			dial_refresh();
+			dial_typed();
 		} else {
 			dial_close();
 		}

@@ -34,6 +34,11 @@ uint32_t ui_port_us(void) {
 	return (uint32_t)now.tv_sec * 1000000u + (uint32_t)(now.tv_nsec / 1000);
 }
 
+const uint16_t *ui_port_frame(uint32_t *frames) {
+	*frames = 0;
+	return NULL;
+}
+
 static uint32_t tick_ms(void) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);

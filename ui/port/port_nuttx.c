@@ -146,6 +146,47 @@ static uint32_t tick_ms(void) {
 	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
 }
 
+/* The panel's picture as the port last sent it, RGB565 (ui_port_frame()): what the switcher's
+ * thumbnails are shrunk from, instead of rendering the screen left once more inside a key's
+ * handling. SGOLD's full image keeps its RAM. A frame the DIF converted (YUV, ARGB) isn't copied:
+ * the copy is stale until full-width areas have covered every row again. */
+#ifdef FW89_SGOLD_FULL
+#define FRAME_COPY 0
+#else
+#define FRAME_COPY 1
+#endif
+static struct {
+	uint16_t *px;
+	uint32_t frames;
+	unsigned stale_rows;
+	uint8_t stale[(UI_SCREEN_H + 7) / 8];
+} fc;
+
+static void frame_copy(int x1, int y1, int x2, int y2, const uint16_t *px) {
+	if (!fc.px || x1 < 0 || y1 < 0 || x2 >= UI_SCREEN_W || y2 >= UI_SCREEN_H)
+		return;
+	size_t w = (size_t)(x2 - x1 + 1);
+	for (int y = y1; y <= y2; y++, px += w) {
+		memcpy(fc.px + (size_t)y * UI_SCREEN_W + x1, px, w * 2);
+		if (fc.stale_rows && w == UI_SCREEN_W && (fc.stale[y / 8] & (1u << (y % 8)))) {
+			fc.stale[y / 8] &= (uint8_t)~(1u << (y % 8));
+			fc.stale_rows--;
+		}
+	}
+}
+
+static void frame_stale(void) {
+	memset(fc.stale, 0, sizeof(fc.stale));
+	for (int y = 0; y < UI_SCREEN_H; y++)
+		fc.stale[y / 8] |= (uint8_t)(1u << (y % 8));
+	fc.stale_rows = UI_SCREEN_H;
+}
+
+const uint16_t *ui_port_frame(uint32_t *frames) {
+	*frames = fc.frames;
+	return fc.px && !fc.stale_rows ? fc.px : NULL;
+}
+
 static void flush_done(int status, void *arg) {
 	(void)status;
 	flushing = false;
@@ -245,6 +286,9 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
 	uint32_t t0 = gfx_now();
 	if (display_flush_async(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px, flush_done, disp) < 0)
 		flush_done(-1, disp);
+	frame_copy(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px);
+	if (flush_last)
+		fc.frames++;
 	if (ks.drawing) {
 		ks.flush += gfx_now() - t0;
 		ks.px += (uint32_t)lv_area_get_size(a);
@@ -287,16 +331,19 @@ static void flush_wait_cb(lv_display_t *disp) {
 
 int ui_port_direct(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	flush_wait_cb(NULL);
+	frame_copy(x1, y1, x2, y2, px);
 	return display_flush(x1, y1, x2, y2, px);
 }
 
 int ui_port_direct_vuy(int x1, int y1, int x2, int y2, const uint32_t *px) {
 	flush_wait_cb(NULL);
+	frame_stale();
 	return display_flush_vuy(x1, y1, x2, y2, px);
 }
 
 int ui_port_direct_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
 	flush_wait_cb(NULL);
+	frame_stale();
 	return display_flush_argb(x1, y1, x2, y2, px);
 }
 
@@ -364,6 +411,10 @@ static int setup(void) {
 	lv_display_set_flush_wait_cb(disp, flush_wait_cb);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_START, NULL);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_READY, NULL);
+	if (FRAME_COPY) {
+		fc.px = malloc((size_t)UI_SCREEN_W * UI_SCREEN_H * 2);
+		frame_stale();
+	}
 
 	keys_fd = open("/dev/keys", O_RDONLY | O_NONBLOCK);
 	bus = bus_open(BUS_EP_UI, 0);

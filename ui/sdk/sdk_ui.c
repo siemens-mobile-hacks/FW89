@@ -765,8 +765,12 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			ui_status_changed();
 			return;
 		}
+		bool pin = ui_status.registration == FW89_REG_PIN_REQUIRED;
 		if (telephony_in(m)) {
-			ui_status_changed();
+			if (pin != (ui_status.registration == FW89_REG_PIN_REQUIRED))
+				ui_status_changed();
+			else
+				ui_status_bar_changed();
 			ui_sdk_status_events();
 		}
 		return;

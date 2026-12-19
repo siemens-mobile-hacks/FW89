@@ -290,6 +290,7 @@ struct fw89_screen {
 	void (*custom)(fw89_screen *s, lv_obj_t *body);
 	bool wall, noclock, full, nopad;
 	bool building; /* inside def->build: SDK calls record, nothing is drawn */
+	uint32_t built_frames; /* ui_port_frame()'s count when show_front() built it */
 	/* Overlay */
 	enum ui_overlay ov;
 	struct ui_sheet sheet;
@@ -347,6 +348,9 @@ void ui_front_path(char *buf, size_t len);
 /* Rebuild everything (language, theme, status). */
 void ui_rebuild_all(void);
 void ui_status_changed(void);
+/* Only the bars changed (the signal, the network, a registration other than PIN_REQUIRED): the
+   status bar is drawn again, not the idle screen or menu under it. */
+void ui_status_bar_changed(void);
 /* The card's answer to the PIN screen's fw89_telephony_pin() (ui/appmgr). */
 void ui_pin_result(uint8_t result, uint8_t tries);
 /* Builds the screen in front (after a system screen opened or closed). */

@@ -25,6 +25,7 @@
 #include "ui/cjk_font.h"
 #endif
 #include "ui/core.h"
+#include "ui/port.h"
 #include "fw89_build.h"
 #include "module.h"
 #include <platform/board.h>
@@ -92,70 +93,90 @@ static int32_t thumb_h(void) {
 	return (UI_SCREEN_H * (UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
 }
 
-#if defined(FW89_SGOLD_SHELL) || defined(FW89_SGOLD_FULL)
 /* Move green to the high half so the RGB565 channels have room for
  * four samples plus a rounding bias without carrying into each other. */
 static inline uint32_t spread565(uint16_t px) {
 	return (px | ((uint32_t)px << 16)) & 0x07e0f81fu;
 }
 
-static void half_row(uint16_t *dst, const uint16_t *top, const uint16_t *bottom, int32_t width) {
-	for (int32_t x = 0; x < width; x++, top += 2, bottom += 2) {
-		uint32_t sum = spread565(top[0]) + spread565(top[1]) + spread565(bottom[0]) +
-		               spread565(bottom[1]) + spread565(0x1042);
-		uint32_t avg = (sum >> 2) & 0x07e0f81fu;
-		dst[x] = (uint16_t)(avg | (avg >> 16));
-	}
-}
-#endif
-
-/* The app's screen as it was, shrunk for the switcher (box filter, RGB565). */
+/* The app's screen as it was, shrunk for the switcher (box filter, RGB565). From the port's copy
+   of the panel once the screen has been drawn (a key that leaves it pays no rendering), else
+   rendered again without its overlay. */
 static void snapshot(struct fw89_app *a, fw89_screen *s) {
 	if (!s->obj)
 		return;
-	if (s->ovobj)
-		lv_obj_set_hidden(s->ovobj, true);
-	/* Rendered into memory of the system heap: a whole screen would crowd LVGL's own. */
-	lv_draw_buf_t snap, *db = &snap;
-	size_t size = (size_t)UI_SCREEN_W * UI_SCREEN_H * 2;
-	void *px = malloc(size);
-	bool ok = px &&
-	          lv_draw_buf_init(db, UI_SCREEN_W, UI_SCREEN_H, LV_COLOR_FORMAT_RGB565,
-	                  UI_SCREEN_W * 2, px, (uint32_t)size) == LV_RESULT_OK &&
-	          lv_snapshot_take_to_draw_buf(s->obj, LV_COLOR_FORMAT_RGB565, db) == LV_RESULT_OK;
-	if (s->ovobj)
-		lv_obj_set_hidden(s->ovobj, false);
-	if (!ok) {
-		free(px);
-		return;
+	uint32_t frames;
+	const uint16_t *frame = ui_port_frame(&frames);
+	const uint8_t *src = (const uint8_t *)frame;
+	uint32_t stride = UI_SCREEN_W * 2;
+	int32_t sw = UI_SCREEN_W, sh = UI_SCREEN_H;
+	void *px = NULL;
+	if (!frame || frames == s->built_frames || s->ovobj) {
+		if (s->ovobj)
+			lv_obj_set_hidden(s->ovobj, true);
+		/* Rendered into memory of the system heap: a whole screen would crowd LVGL's own. */
+		lv_draw_buf_t snap, *db = &snap;
+		size_t size = (size_t)UI_SCREEN_W * UI_SCREEN_H * 2;
+		px = malloc(size);
+		bool ok = px &&
+		          lv_draw_buf_init(db, UI_SCREEN_W, UI_SCREEN_H, LV_COLOR_FORMAT_RGB565,
+		                  UI_SCREEN_W * 2, px, (uint32_t)size) == LV_RESULT_OK &&
+		          lv_snapshot_take_to_draw_buf(s->obj, LV_COLOR_FORMAT_RGB565, db) == LV_RESULT_OK;
+		if (s->ovobj)
+			lv_obj_set_hidden(s->ovobj, false);
+		if (!ok) {
+			free(px);
+			return;
+		}
+		src = db->data;
+		stride = db->header.stride;
+		sw = (int32_t)db->header.w;
+		sh = (int32_t)db->header.h;
 	}
-	int32_t tw = thumb_w(), th = thumb_h(), sw = db->header.w, sh = db->header.h;
+	int32_t tw = thumb_w(), th = thumb_h();
 	if (!a->thumb)
 		a->thumb = lv_malloc((size_t)(tw * th) * 2);
 	if (a->thumb) {
+		/* Cells of at most 2 x 2 pixels (every phone's thumbnail is half the screen or more) are
+		   averaged in all three channels at once, without the ARM926's software division. */
+		static int16_t xs[UI_SCREEN_W + 1];
+		bool small = sw <= 2 * tw && sh <= 2 * th;
+		for (int32_t x = 0; x <= tw; x++)
+			xs[x] = (int16_t)(x * sw / tw);
 		for (int32_t y = 0; y < th; y++) {
-#if defined(FW89_SGOLD_SHELL) || defined(FW89_SGOLD_FULL)
-			if (sw == tw * 2 && sh == th * 2) {
-				const uint8_t *p = db->data + 2 * y * db->header.stride;
-				half_row(a->thumb + y * tw, (const uint16_t *)p,
-				        (const uint16_t *)(p + db->header.stride), tw);
+			int32_t y0 = y * sh / th, y1 = (y + 1) * sh / th;
+			uint16_t *out = a->thumb + y * tw;
+			if (small) {
+				const uint16_t *top = (const uint16_t *)(src + y0 * stride);
+				const uint16_t *bot =
+				        y1 - y0 > 1 ? (const uint16_t *)(src + (y0 + 1) * stride) : NULL;
+				for (int32_t x = 0; x < tw; x++) {
+					int32_t x0 = xs[x];
+					bool wide = xs[x + 1] - x0 > 1;
+					unsigned shift = (unsigned)wide + (bot != NULL);
+					uint32_t sum = spread565(top[x0]) + (wide ? spread565(top[x0 + 1]) : 0);
+					if (bot)
+						sum += spread565(bot[x0]) + (wide ? spread565(bot[x0 + 1]) : 0);
+					/* half the count in each channel, for rounding */
+					sum += shift == 2 ? spread565(0x1042) : shift == 1 ? spread565(0x0821) : 0;
+					uint32_t avg = (sum >> shift) & 0x07e0f81fu;
+					out[x] = (uint16_t)(avg | (avg >> 16));
+				}
 				continue;
 			}
-#endif
-			int32_t y0 = y * sh / th, y1 = (y + 1) * sh / th;
 			for (int32_t x = 0; x < tw; x++) {
-				int32_t x0 = x * sw / tw, x1 = (x + 1) * sw / tw;
+				int32_t x0 = xs[x], x1 = xs[x + 1];
 				uint32_t r = 0, g = 0, b = 0, n = 0;
 				for (int32_t yy = y0; yy < y1; yy++) {
-					const uint16_t *row = (const uint16_t *)(db->data + yy * db->header.stride);
+					const uint16_t *row = (const uint16_t *)(src + yy * stride);
 					for (int32_t xx = x0; xx < x1; xx++, n++) {
 						r += row[xx] >> 11;
 						g += (row[xx] >> 5) & 0x3F;
 						b += row[xx] & 0x1F;
 					}
 				}
-				a->thumb[y * tw + x] = (uint16_t)(((r + n / 2) / n) << 11 | ((g + n / 2) / n) << 5 |
-				                                  (b + n / 2) / n);
+				out[x] = (uint16_t)(((r + n / 2) / n) << 11 | ((g + n / 2) / n) << 5 |
+				                    (b + n / 2) / n);
 			}
 		}
 		memset(&a->thumb_dsc, 0, sizeof(a->thumb_dsc));
@@ -461,6 +482,7 @@ static void show_front(void) {
 	built = f;
 	new_front = true;
 	ui_screen_build(f);
+	ui_port_frame(&f->built_frames);
 	ui_changed();
 }
 
@@ -490,6 +512,13 @@ void ui_status_changed(void) {
 	} else if (built) {
 		ui_screen_refresh_chrome(built);
 	}
+	ui_layer_status();
+	ui_changed();
+}
+
+void ui_status_bar_changed(void) {
+	if (built)
+		ui_screen_refresh_chrome(built);
 	ui_layer_status();
 	ui_changed();
 }
