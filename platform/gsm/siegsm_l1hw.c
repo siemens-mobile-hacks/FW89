@@ -176,6 +176,10 @@ uint16_t l1hw_rf_gain_initial(void) {
 	return hal_rf_gain_initial();
 }
 
+enum l1hw_rf_tx_layout l1hw_rf_tx_layout(void) {
+	return (enum l1hw_rf_tx_layout)hal_rf_tx_layout();
+}
+
 int16_t l1hw_rf_level_ref(void) {
 	return hal_rf_level_ref();
 }

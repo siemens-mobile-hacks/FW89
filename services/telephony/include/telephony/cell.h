@@ -70,7 +70,7 @@ struct telephony_cell {
 	/* Layer 1. */
 	uint8_t rxlev;        /* 0..63: the last level reported for the serving cell */
 	uint8_t freq_err_valid; /* freq_err is the cell search's */
-	int16_t freq_err;     /* of the last FCCH search, in Hz / 10 */
+	int16_t freq_err;     /* of the last FCCH search, in Hz */
 	uint16_t afc;         /* the AFC value as written */
 	uint8_t tx_power;     /* the power control level the bursts take */
 	uint8_t ta;           /* the timing advance the bursts take */

@@ -18,6 +18,7 @@
 #include "check.h"
 #include "eelite.h"
 #include "l1_afc.h"
+#include "l1_timing.h"
 
 static uint8_t model[L1_AFC_MODEL_SIZE], state[L1_AFC_STATE_SIZE], curve[L1_AFC_CURVE_SIZE];
 
@@ -436,6 +437,72 @@ static int32_t update_with(struct l1_afc_track *t, int16_t word, int16_t k) {
 	return l1_afc_track_update(t, k, k);
 }
 
+/*
+ * The channel states (gsm-l1-rf.md facts 40, 41, 46): into class 1 F moves by -0x33 and the gain
+ * set is 2; a dedicated channel's update without a block of quality >= 0x140 has no measurement;
+ * back to the idle camp +0x33. Worked by hand from the stock's arithmetic.
+ */
+static void test_track_channel(void) {
+	struct l1_afc_track t = {0};
+
+	l1_afc_track_reset(&t, 1000);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, 0, 0, false);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, false);
+	CHECK_INT(t.f, 1000);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_ACCESS, 0, 0, false);
+	CHECK_INT(t.f, 1000 - 0x33);
+	CHECK_INT(t.set, 2);
+	CHECK_INT(t.index, 0);
+	/* 100 * 64 * 36 / 2176 = 105 (index 1 after the first update), no integral at age 1. */
+	l1_afc_track_block(&t, 100, 0);
+	CHECK_INT(l1_afc_track_update(&t, 51, t.k), 949 + 105);
+	CHECK_INT(t.index, 1);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_DEDICATED, 0, 0, false);
+	CHECK_INT(t.f, 1054);
+	CHECK_INT(t.index, 1);
+	/* Quality 0x13F: no measurement, F stays. */
+	l1_afc_track_block(&t, 100, 0x13F);
+	CHECK_INT(l1_afc_track_update(&t, 51, t.k), 1054);
+	CHECK_INT(t.x, 0);
+	/* Quality 0x140, age 3: I = 100 * 64 * 51 / 51, r = I * 10 / 16 = 4000,
+	 * (230400 + 4000) / 2176 = 107, 4000 mod 2176 left. */
+	l1_afc_track_block(&t, 100, 0x140);
+	CHECK_INT(l1_afc_track_update(&t, 51, t.k), 1161);
+	CHECK_INT(t.integral, 6400);
+	CHECK_INT(t.rest, 1824);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, false);
+	CHECK_INT(t.f, 1161 + 0x33);
+	CHECK_INT(t.set, 1);
+	CHECK_INT(t.integral, 0);
+	CHECK_INT(t.age, 0);
+	/* Callback 1 also takes a gain index above 2 back to 2. */
+	l1_afc_track_enter(&t, L1_AFC_TRACK_DEDICATED, 0, 0, false);
+	for (int i = 0; i < 40; i++) { /* index 1 after 1, 2 after 4, 3 after 20, 4 after 40 */
+		l1_afc_track_block(&t, 0, 0x200);
+		l1_afc_track_update(&t, 51, 51);
+	}
+	CHECK_INT(t.index, 4);
+	l1_afc_track_update(&t, 51, 51);
+	CHECK_INT(t.index, 2);
+}
+
+/* The idle downlink timing tracking (l1_timing.c, gsm-l1.md fact 26). */
+static void test_timing(void) {
+	struct l1_timing_track t;
+
+	l1_timing_reset(&t);
+	CHECK_INT(l1_timing_quality(0x4000), 0x1DDD);
+	CHECK_INT(l1_timing_sample(&t, 0x140, 5), false);
+	CHECK_INT(l1_timing_sample(&t, 0x141, -3), true);
+	CHECK_INT(l1_timing_sample(&t, 0x141, -4), true);
+	CHECK_INT(l1_timing_update(&t), -3);
+	CHECK_INT(t.samples, 2);
+	CHECK_INT(l1_timing_update(&t), 0);
+	CHECK_INT(t.moves, 1);
+	CHECK_INT(t.moved, -3);
+	CHECK_INT(t.updates, 2);
+}
+
 static void test_track_arith(void) {
 	static const uint16_t DIV[4] = {2176, 4416, 4672, 2048};
 	struct l1_afc_track t = {0};
@@ -466,10 +533,10 @@ static void test_track_arith(void) {
 	/* The samples: a block's word clamped to 2000, a sync word not; the mean truncated; none, 0. */
 	l1_afc_track_reset(&t, 0);
 	l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, 0, 0, false);
-	l1_afc_track_block(&t, 3000);
+	l1_afc_track_block(&t, 3000, 0);
 	l1_afc_track_update(&t, 52, 52);
 	CHECK_INT(t.x, 2000);
-	l1_afc_track_block(&t, -2500);
+	l1_afc_track_block(&t, -2500, 0);
 	l1_afc_track_update(&t, 52, 52);
 	CHECK_INT(t.x, -2000);
 	l1_afc_track_sync(&t, 2500);
@@ -665,6 +732,8 @@ int main(void) {
 	test_synthetic();
 	test_fullflash();
 	test_track_arith();
+	test_track_channel();
+	test_timing();
 	test_track_converge();
 #ifdef PHONE_VAR
 	test_track_phone();

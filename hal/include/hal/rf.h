@@ -92,6 +92,14 @@ uint16_t hal_rf_gain_initial(void);
  * Bright 6PLA (gsm-l1-rf-bright6pla.md fact 22). Provisional until the calibration blocks are
  * read. */
 int16_t hal_rf_level_ref(void);
+/* Whose uplink window the phone's stock uses (doc/hw/gsm-l1.md fact 28): the EL71's (also the
+ * S68's), the S75's, or the E71's (the Bright 6PLA). */
+enum hal_rf_tx_layout {
+	HAL_RF_TX_EL71,
+	HAL_RF_TX_S75,
+	HAL_RF_TX_E71,
+};
+enum hal_rf_tx_layout hal_rf_tx_layout(void);
 #define HAL_RF_GAIN_RANGE(g) (((g) >> 6) & 3u)
 #define HAL_RF_GAIN_STEP(g)  ((g) & 0x3Fu)
 /* R2: FRONT_END from the range (0 -> 3, 1 -> 2, 2 -> 0) and the PGA step; on the Bright

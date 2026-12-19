@@ -142,6 +142,12 @@ uint16_t hal_rf_gain_initial(void) {
 	return S68 ? HAL_RF_GAIN(2, 22) : HAL_RF_GAIN(1, 15);
 }
 
+enum hal_rf_tx_layout hal_rf_tx_layout(void) {
+	if (BRIGHT)
+		return HAL_RF_TX_E71;
+	return fw89_board_is(FW89_PHONE_S75) ? HAL_RF_TX_S75 : HAL_RF_TX_EL71;
+}
+
 int16_t hal_rf_level_ref(void) {
 	if (BRIGHT)
 		return 103;

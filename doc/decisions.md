@@ -5223,3 +5223,23 @@ display bridges and cannot use the direct CIF driver. See [camera hardware](hw/c
   (doc/emu-gaps/2026-12-06-afc-no-effect.md: open loop there, FW89's AFCVAL runs down on its block
   words' bias of a few Hz, the stock's doesn't; gsm-l1-rf.md fact 45). Hardware: doc/hw/gsm-l1-rf-bright6pla.md and
   gsm-l1-rf.md, "Hardware test".
+- **Amended 2026-12-19, task afc-dedicated** (owner-approved scope: the dedicated and packet
+  states, and FW89's radio timing to match the stock's):
+  - *The access and the dedicated channel* follow the stock (gsm-l1-rf.md fact 46): state 0x0E
+    from the first access burst until DM_EST, DM_REL or a reset, 0x10 on a dedicated channel, gain
+    set 2 (A0CB1548), F − 0x33 into them and + 0x33 back, an update every 51 frames, callback 1's
+    "no high-quality block, no measurement". Logged as `telephony: l1 afc track access …` and
+    `… dedicated …`. Still not followed: the packet channel (0x11, held as before), 0x0F's fast
+    step, the drift predictor, R+4's timer ratio, and the start value's learning, which writes
+    EEFULL 5439 and waits for the owner's decision.
+  - *Downlink timing tracking* (gsm-l1.md fact 26): the idle camp moves the frame by the mean
+    timing word every update, through CORRECTION, as the stock's FUN_a0a78b9c → FUN_a0984810 →
+    A098489C does (the deep-sleep work's correction path). The dedicated channels' variant (fact
+    27) is not followed.
+  - *The uplink window* is the stock's template per phone (gsm-l1.md fact 28) and the timing
+    advance an ADVANCE event of −8 ticks a step (fact 29: FW89's had the wrong sign).
+  - *The access burst's random bits* come from NuttX's getrandom() (`os/nuttx/siegsm/config.h`
+    HAVE_GLIBC_GETRANDOM): without it libosmocore's osmo_get_rand_id() returned success over
+    uninitialised bytes, and a real EL71 sent `ra 01` on all 24 attempts.
+  - *L1CTL's frequency error* is Hz (OsmocomBB's ANGLE_TO_FREQ); the ×10 in `src/l1.c` and the
+    SDK's /10 are gone (gsm-l1-rf.md fact 24).
