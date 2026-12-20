@@ -1,5 +1,54 @@
 # FW89 Bluetooth VM handoff
 
+## Native FTP update
+
+Tested upstream master `f279b37cfa` with QEMU `0831352cbc` after the camera
+input update. The shared checkout was older, so tests used a private mount
+of the new build at FW89's default emulator path. Recheck the shared build
+before the next run.
+
+The EL71 now holds an early profile request pending until encryption,
+reports read-only permissions in listings and replaces existing uploads
+on the phone's no-replace filesystem. Settings shows the PIN in an outlined
+field. See [Linux file browsing](doc/bluetooth.md#linux-file-browsing)
+for the client commands.
+
+The workspace guest (Linux 6.12.118) has no Bluetooth socket family, no
+`/dev/vhci` and no matching hci_vhci module. Native tests used an isolated
+Linux 7.0.0-14-generic guest with hci_vhci, rfcomm, system and user D-Bus,
+BlueZ 5.85 and a virtual controller. The guest ran the same btvirt command
+described below. A virtio serial port relayed its BR/EDR socket to the
+phone emulator. No physical adapter was used.
+
+* For a fresh pair, start a KeyboardDisplay agent and make it the default
+  **after** loading KDE's BlueDevil module in a headless session. Initiate
+  FTP from obexctl. Explicit `bluetoothctl pair` can hit a separate
+  [btvirt collision](doc/emu-gaps/2026-12-19-btvirt-pairing.md).
+* BlueZ browsed Data, downloaded known.txt, refused private access and
+  writes in read-only mode, and round-tripped 64 KiB in read/write mode.
+  Replacing the 64 KiB file with 22 bytes and reading it back passed.
+  A Unicode upload, listing, download and deletion passed. Cancelling
+  a replacement in obexctl preserved the original bytes.
+  `mkdir` entered the created directory. Use `cd ..` before removing it.
+* Disconnect obexctl and authorize the PC again on FW89 before using
+  KDE. BlueDevil 6.6.7 with kioclient 6.6.4 browsed the folder and copied
+  64 KiB byte for byte with exit status 0. A 22-byte copy matched on disk
+  but the client was still waiting after 12 seconds. Investigate KIO
+  transfer completion on a full desktop. The GUI remains untested.
+* The virtual controller reported a nonpersistent Linux key. Verify
+  explicit pairing, reboot persistence and forgetting on a second setup.
+  The PAN, SSH, audio and HID desktop follow-ups below remain open.
+
+One 64 KiB PUT and GET per rate on `f279b37cfa`, measured in the guest
+from submitting each obexctl command to seeing transfer completion, took
+3.58 s and 0.89 s at 921600 and 2.98 s and 0.41 s at 3250000. Both
+downloads matched the upload. These single observations include guest
+processing and polling time. Keep 921600 as the default. One concurrent
+private-radio run timed out before the first ACL connection. Isolated
+read-only and reconnect runs passed on this revision.
+
+The original setup and baseline follow for reference.
+
 ## Start here
 
 Continue on the local FW89 branch `fw89-bt-next` in

@@ -82,7 +82,12 @@ an outgoing PAN or turning Bluetooth off clears that preference and keeps the bo
   Transfer client to browse the phone. SDP advertises FTP (0x1106) on RFCOMM
   channel 1. Object Push alone cannot browse. Data and mounted MMCard are
   available. Config and the private fw89var tree are excluded. Write mode
-  permits creation, replacement and deletion. Uploads use a temporary file.
+  permits creation, replacement and deletion. An interrupted upload leaves
+  the original file in place. FW89 stages the upload in `FW89BT.TMP`.
+  On a filesystem that refuses rename over an existing file, FW89 moves
+  the original to `FW89BT.BAK` before installing the complete upload and
+  restores it if installation fails. This two-step rename is not atomic
+  across power loss. Both names are private to the transfer.
 * **Local PC network** and **Internet via PC** make the phone a NAP.
   Join from the PC as PANU and use DHCP. See [SSH and routing](pan-ssh.md).
   **Join network** keeps the outgoing PANU path for Android tethering.
@@ -98,6 +103,39 @@ an outgoing PAN or turning Bluetooth off clears that preference and keeps the bo
   before switching routes. Remote media controls, calls and MIDI are outside
   this playback path.
 
+## Linux file browsing
+
+Select the PC on the phone and use Left or Right to choose file sharing.
+The outlined PIN field accepts 1–16 digits, including leading zeroes.
+Clear erases one digit. Confirm with Center. For a saved bond, leave the
+field empty and press Center.
+
+Start `obexctl` in the user session with a Bluetooth pairing agent running.
+In BlueZ 5.85, substitute the phone address shown in Settings and a writable
+local destination. The colon marks the **local** file.
+
+```text
+connect 00:AA:01:01:00:42 ftp
+ls
+cd Data
+ls
+cp known.txt :/home/test/known.txt
+disconnect
+```
+
+Wait for each operation to complete. On the first connection, enter the
+same digits in the PC's pairing prompt. SDP can finish while that prompt
+is open. FW89 replies to an early RFCOMM channel request with L2CAP
+Authentication Pending and completes it after encryption starts.
+In read/write mode, `cp :/home/test/known.txt copy.txt` uploads a file.
+
+Close the first client and authorize a new session on the phone before
+switching clients. KDE's BlueDevil FTP worker accepts addresses with
+hyphens. With the BlueDevil module loaded in kded6, use
+`kioclient ls obexftp://00-aa-01-01-00-42/Data/` and
+`kioclient copy obexftp://00-aa-01-01-00-42/Data/known.txt file:///home/test/copied.txt`.
+Check the command's exit status and compare the downloaded bytes.
+
 ## Emulator checks
 
 With the debug build and environment above, run
@@ -107,8 +145,8 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | Option | Check |
 | --- | --- |
 | no option, or `--baud 3250000` | FTP browse, deny private data, Unicode filename, 32 KiB round trip, delete |
-| `--reconnect` | Standard FTP, separate SDP connection, bonded reconnect, header-first upload and download |
-| `--readonly` | Allow download and refuse overwrite, deletion and directory creation |
+| `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
+| `--readonly` | Request RFCOMM during PIN entry, check read-only listings, allow download and refuse changes |
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
 | `--gamepad` | HID direction and button presses and releases |
 | `--audio sbc`, `--audio aac` | RTP sequence and timestamps, FFmpeg decode and tone check |
