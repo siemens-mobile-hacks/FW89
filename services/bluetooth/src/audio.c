@@ -395,3 +395,12 @@ int avdtp_response(struct avdtp_client *c, const uint8_t *p, size_t n, uint8_t *
 		return -EPROTO;
 	}
 }
+
+void avdtp_format(unsigned *rate, bool *aac) {
+	pthread_mutex_lock(&mu);
+	if (stream && stream->playing) {
+		*rate = stream->rate;
+		*aac = stream->aac != NULL;
+	}
+	pthread_mutex_unlock(&mu);
+}

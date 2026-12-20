@@ -92,3 +92,20 @@ int fw89_bluetooth_find_profiles(const char *address);
  * transfer ID. Poll for acknowledged progress (0..100) or negative errno. */
 int fw89_bluetooth_send(const char *address, const char *path);
 int fw89_bluetooth_transfer(unsigned id, bool cancel);
+
+#define FW89_BT_JOIN 0
+#define FW89_BT_PAIR_ONLY 8
+#define FW89_BT_PROFILES 9
+#define FW89_BT_PUSH 10
+
+#define FW89_STRUCT_V_BLUETOOTH_DETAILS 1
+struct fw89_bluetooth_details {
+	unsigned session, mode, seconds, rate;
+	bool aac;
+	char name[64], peer_ip[16], gateway[16];
+};
+
+/* session identifies the service to replace, zero only starts when idle.
+ * PUSH requires a path and returns a transfer ID. Other modes return zero. */
+void fw89_bluetooth_details(struct fw89_bluetooth_details *out);
+int fw89_bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session);

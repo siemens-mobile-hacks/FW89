@@ -1,8 +1,9 @@
 # Bluetooth on the EL71, E71, S75 and S68
 
 FW89 uses the BRF6150 and USART1 on these four boards. The original 115200 transport was
-verified on the owner's EL71 (2026-12-15). Physical FW89 testing on E71, S75
-and S68 is pending. The native pmb887x-emu at `902ba35e62` models the
+verified on the owner's EL71 (2026-12-15). On the S75, hardware tests with a PC exercised file transfer, Gamepad,
+PAN in both directions and PC audio. Headphone playback on the physical
+phone needs a retest after the audio fixes. E71 and S68 hardware tests are pending. The native pmb887x-emu at `902ba35e62` models the
 BRF6150 on all four and completes each stock startup. Stock EL71 and E71
 start during boot. S75 and S68 start when enabled from Connectivity.
 Each FW89 start logs `bluetooth: controller ready …` or `bluetooth: start
@@ -37,8 +38,9 @@ python3 tools/emu/emu.py start el71-pan --device siemens-el71 \
     --bt-socket /tmp/fw89-private-pan/bt-server-bredr
 ```
 
-Open Settings → Bluetooth. Switch it on, start a search, choose `FW89-peer`,
-enter the test PIN and confirm with the center key. Wait for an IPv4 address.
+Open Settings → Bluetooth. Switch it on, start a search and choose
+`FW89-peer` → Use tethering → Connect. Enter the test PIN when asked,
+confirm with the center key and wait for an IPv4 address.
 Open `http://fw89.test/` in Browser. The peer supplies a simulated Internet
 destination. No real Internet traffic or physical Bluetooth adapter is required.
 Return to Bluetooth to disconnect or switch the radio off. Stop the test with
@@ -94,8 +96,8 @@ does not change the desktop sudo timeout. Restoring power may require sudo again
 
 On an Android device that supports Bluetooth tethering, turn it on under
 Hotspot & tethering. Keep the phone visible while searching from FW89. Choose
-the Android device in Settings → Bluetooth. Enter the same temporary numeric
-PIN on both devices and approve network access if prompted. Verify the
+the Android device in Settings → Bluetooth → Use tethering and press Connect.
+If prompted, enter the same PIN on both devices and approve network access. Verify the
 assigned address, DNS, an external web page, disconnect and reconnection.
 Use a phone with legacy PIN support.
 
@@ -114,24 +116,41 @@ older entry may be out of range. A device without a name can be selected by addr
 
 With Bluetooth on and idle, connect from the other device. Check its address in
 the Bluetooth request on the phone. Reject with the right softkey or End.
-For a new pairing, enter the same numeric PIN on both devices. Leave **Pair
-only** selected to save the key and disconnect, or use Left and Right to
-select an incoming service before pressing Accept. Saved devices use their stored key. File and network sharing still require approval. The request expires after 45 seconds or when the peer
-disconnects. The phone handles one connection at a time. Disconnect any active service before starting a different one.
+Use Left and Right to choose what to allow, then press Accept. **Pair only**
+saves the key and closes the connection. Approving file or network access
+applies to this session. If asked for a PIN, follow the instructions below.
+The request expires after 45 seconds or when the peer disconnects.
 An incoming page that reaches FW89 during Search interrupts the search.
 For the best chance of discovery, search from only one side at a time.
 
 ### Start from the phone
 
-Open Settings → Bluetooth, turn the radio on, search and select a visible PC.
-Use Left and Right on the PIN screen to choose one service. Confirm with Center.
-For an incoming service, start the connection **from the PC** within five minutes.
-Only the selected Bluetooth address can connect. Data requires successful link
-authentication and encryption. End access with Disconnect or switch Bluetooth off.
+Open Settings → Bluetooth, turn the radio on, choose **Find devices** and
+select the other device. **Pair only** lets you save a new device before
+choosing a service. You can also select a service immediately.
+
+| Select on FW89 | Where to start the connection |
+| --- | --- |
+| Share files → Read only or Read and write | Browse the phone from the computer's Bluetooth file browser. |
+| Local network → Local network | Join the phone's network from the PC. This leaves Internet routing unchanged. |
+| Local network → PC as gateway | Join from the PC. Configure the PC to route traffic and serve DNS. |
+| Use tethering | Enable Bluetooth tethering on Android or sharing on a computer, then press Connect on FW89. |
+| Gamepad | Select FW89 in the host's Bluetooth settings. |
+| Play audio on PC | Open FW89 as an audio source on the computer. |
+| Headphones | Make the headset available and select it on FW89. |
+
+The waiting screen gives the other device five minutes to connect and
+shows the remaining time. Only the selected Bluetooth address can connect.
+Profile data requires authentication and encryption. **Services** opens
+the connected device's menu. Switching to a new service asks before
+ending the current one. Cancel keeps the current connection.
 
 The BRF6150 uses legacy pairing. It cannot do Secure Simple Pairing or numeric
-comparison. The first connection requires matching 1–16 digit PINs, including
-any leading zeroes. The phone displays the digits in clear text. Use a fresh,
+comparison. Wait for a PIN request. If the other device displays a PIN,
+type it into the outlined field on FW89, including leading zeroes. If both
+devices ask you to choose, press Generate on FW89 or enter the same 1–16
+digits on both. Clear removes one digit. Confirm with Center. Saved keys
+are reused without asking for a PIN. The field shows the digits. Use a fresh,
 unpredictable PIN somewhere private. A PC that only supports modern pairing
 cannot establish the first bond this way.
 
@@ -140,25 +159,20 @@ The [proposed Bluetooth roadmap](bluetooth-plan.md) lists the planned next steps
 The phone stores up to 64 link keys in `/data/fw89var/settings/pan.keys`,
 indexed by local and remote controller address. It saves no PIN. Previously
 paired addresses appear below the search results even when no longer visible.
-Select a paired device to see its settings. **Connect** repeats the last
-service without a PIN. To change the connection type, disconnect, select
-the device and choose a different profile. **Pair again** explicitly starts
-new pairing. **Forget** removes the key and preferences. At capacity forget
-a device before adding another.
+Open a saved device and select **Device settings** for Auto-connect,
+Find profiles, Pair again and Forget. Forget removes its key and preferences.
+At capacity forget a device before adding another.
 
-**Find profiles** asks a disconnected peer for its public service classes.
-**Advertised by device** indicates a compatible service class. For example,
-a PAN client may have no route to the Internet. **Previously used**
-means a service worked with this device before. Some clients (including
-file browsers and HID hosts) do not advertise a service. **Other modes**
-reveals these unconfirmed options. Device settings are also accessible
-from the Remote device row while connected, or below the Gamepad controls.
+**Find profiles** queries the peer's public service classes. The device
+menu prioritizes advertised and previously used services. **Other modes**
+reveals unconfirmed ones. Clients such as file browsers and HID hosts may
+not advertise a service. Advertising a network does not guarantee Internet access.
 
 **Auto-connect** is on by default for each device. The phone remembers the
-last working service. For Join network and Headphones it tries known addresses
+last working service. For Use tethering and Headphones it tries known addresses
 on startup, after a dropped link or when rediscovered. A failed page can
 be retried after 20 seconds. Devices need not stay discoverable. Gamepad
-and PC audio wait for the host to connect and reuse the saved authorization.
+and Play audio on PC wait for the host to connect and reuse the saved authorization.
 File sharing and hosting networks always need a fresh choice. A manual
 Disconnect pauses automatic reconnection to that peer until the radio is
 restarted or the user reconnects. Turning off Auto-connect persists across
@@ -167,9 +181,11 @@ outgoing PAN settings migrate the first time the phone restores them.
 
 ### Send a file
 
-With Bluetooth on and the link idle, select a file in Files, choose
+With Bluetooth on, select a file in Files, choose
 **Options → Send via Bluetooth** and select a paired recipient. Pair new
-recipients in Settings first. The phone looks up the Object Push service
+recipients in Settings first. If another service is active, choose **Send**
+to end it and transfer the file. **Cancel** leaves it running. When idle,
+selecting the recipient starts the transfer immediately. The phone looks up the Object Push service
 and sends only the selected file. Accept the transfer on the receiver if
 it asks. Cancel stops the transfer. A receiver can decline the file or
 lack Object Push support. A confirmed unsupported recipient stays hidden
@@ -178,7 +194,7 @@ response. The file browser on the phone is never opened to the receiver.
 
 ### Android as the gamepad host
 
-Select the Android device on FW89, choose Gamepad and confirm the PIN.
+Select the Android device on FW89, choose Gamepad and wait for the host.
 While waiting, FW89 advertises the Bluetooth Peripheral / Gamepad class.
 On Android, open Pair new device and tap FW89. Enter the same PIN when
 prompted. Android starts the connection. For an existing pairing, select
@@ -207,16 +223,17 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
   the original to `FW89BT.BAK` before installing the complete upload and
   restores it if installation fails. This two-step rename is not atomic
   across power loss. Both names are private to the transfer.
-* **Local PC network** and **Internet via PC** make the phone a NAP.
+* **Local network** and **PC as gateway** make the phone a NAP.
   Join from the PC as PANU and use DHCP. See [SSH and routing](pan-ssh.md).
-  **Join network** keeps the outgoing PANU path for Android tethering.
+  **Use tethering** keeps the outgoing PANU path for Android tethering.
 * **Gamepad** exposes a Classic HID gamepad. Once connected open Gamepad
   on the phone. Use the D-pad for two axes and 1–8 for buttons. Back releases
   held controls.
 * **Headphones** makes FW89 initiate A2DP to the chosen sink. Put the
   headset in pairing mode first. FW89 tries SBC first to reduce encoder work during
   music playback. It can use AAC-LC if SBC is unavailable or rejected.
-  For **PC audio**, have the computer configure and open
+  The connected screen shows the negotiated codec and sample rate.
+  For **Play audio on PC**, have the computer configure and open
   the stream. FW89 requests Start once the media channel is ready. It also
   accepts Start from the computer. Once connected start playback in Music. Supported settings
   are 44.1 or 48 kHz stereo, SBC (16 blocks, 8 subbands, loudness, stereo or
@@ -237,10 +254,9 @@ busy for 50 ms, it sleeps briefly to give the background decoder time too.
 
 ## Linux file browsing
 
-Select the PC on the phone and use Left or Right to choose file sharing.
-The outlined PIN field accepts 1–16 digits, including leading zeroes.
-Clear erases one digit. Confirm with Center. For a saved bond, leave the
-field empty and press Center.
+Select the PC on the phone and choose **Share files**, then **Read only**
+or **Read and write**. Start browsing from the PC while the countdown is visible.
+Enter a PIN only when requested.
 
 Start `obexctl` in the user session with a Bluetooth pairing agent running.
 In BlueZ 5.85, substitute the phone address shown in Settings and a writable
@@ -281,17 +297,17 @@ All three sizes completed there with matching SHA-256 sums.
 
 ## Linux network, gamepad and audio
 
-Select the intended mode on the phone before connecting. With a saved
-bond on both sides, leave the PIN field blank and press Center. Check
+Select the intended service on the phone before connecting. With a saved
+bond on both sides the PIN field stays hidden. Check
 `bluetoothctl info 00:AA:01:01:00:42` for **Bonded: yes**. For Linux
 BlueZ 5.85 use the full service UUID in the interactive bluetoothctl
 prompt. Replace the example address with the phone's address.
 
 | Phone mode | bluetoothctl command |
 | --- | --- |
-| Local PC network or Internet via PC | `connect 00:AA:01:01:00:42 00001116-0000-1000-8000-00805f9b34fb` |
+| Local network or PC as gateway | `connect 00:AA:01:01:00:42 00001116-0000-1000-8000-00805f9b34fb` |
 | Gamepad | `connect 00:AA:01:01:00:42 00001124-0000-1000-8000-00805f9b34fb` |
-| PC audio | `connect 00:AA:01:01:00:42 0000110a-0000-1000-8000-00805f9b34fb` |
+| Play audio on PC | `connect 00:AA:01:01:00:42 0000110a-0000-1000-8000-00805f9b34fb` |
 
 The PC can cache services from an earlier mode. A generic connect may
 then try the wrong one. Use `sdptool browse 00:AA:01:01:00:42` to see
@@ -309,7 +325,7 @@ gdbus call --system --dest org.bluez \
 Request DHCP on the new interface without replacing the PC's default
 route. See [PAN and SSH](pan-ssh.md). For Gamepad, open the Gamepad row
 on the phone, then use `evtest` on the FW89 input device. Check that
-opening Running apps releases a held button. For PC audio, select an
+opening Running apps releases a held button. For Play audio on PC, select an
 output on the PC before connecting. Check `wpctl status` for the phone
 stream and its output. The sink can suspend if no output is available.
 
@@ -330,6 +346,13 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | `--gamepad` | HID direction and button presses, releases on task switch, prompt-free host reconnect |
 | `--audio sbc`, `--audio aac` | PC initiates at 48 kHz SBC or 44.1 kHz AAC. Check RTP sequence, timestamps and decoded tone from a 44.1 kHz file and host reconnect |
 | `--audio headphones-aac`, `--audio headphones-sbc` | Phone-initiated playback with SBC acceptance or rejection and AAC fallback |
+
+The incoming test checks that canceling a file send leaves the current
+folder accessible and confirming it sends the selected bytes without a
+new PIN. The Gamepad, PC audio and local PAN tests also send over an
+existing session. The restart test uses the saved pairing for Object Push
+on the second boot. The read-only test grants write access only after
+confirming a service switch.
 
 Run `python3 test/emu/bluetooth_test.py --no-build` for outgoing PAN and
 `python3 test/emu/bluetooth_speed_test.py --no-build` for the UART benchmark.

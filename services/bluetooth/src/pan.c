@@ -164,13 +164,27 @@ static int serve_dhcp(const uint8_t *ip, size_t size) {
 	return 1;
 }
 
+static void format_ip(char out[16], uint32_t ip) {
+	if (!ip) {
+		out[0] = 0;
+		return;
+	}
+	snprintf(out, 16, "%u.%u.%u.%u", (unsigned)(ip >> 24), (unsigned)(ip >> 16 & 255),
+	         (unsigned)(ip >> 8 & 255), (unsigned)(ip & 255));
+}
+
 int bt_pan_ipv4(char out[16]) {
 	if (p.state < BOUND)
 		return 0;
-	uint32_t ip = p.lease.address;
-	snprintf(out, 16, "%u.%u.%u.%u", (unsigned)(ip >> 24), (unsigned)(ip >> 16 & 255),
-	         (unsigned)(ip >> 8 & 255), (unsigned)(ip & 255));
+	format_ip(out, p.lease.address);
 	return 1;
+}
+
+void bt_pan_addresses(char peer[16], char gateway[16]) {
+	/* On a joined network the DHCP server or router can be a different
+	 * machine. Display the gateway separately, never guess the peer IP. */
+	format_ip(peer, p.host ? PC_IP : 0);
+	format_ip(gateway, p.lease.router);
 }
 
 /* A broadcast BOOTP request, padded to the RFC 2131 minimum. During

@@ -5969,7 +5969,9 @@ preferences separately from the key records. The controller uses legacy PIN pair
 When idle, FW89 accepts an incoming ACL to meet the controller deadline. The
 system UI asks the owner to authorize that address and choose one service.
 The worker holds authentication and channel requests for up to 45 seconds.
-Reject, timeout and remote disconnect discard the offer. Pair only saves the
+Reject, timeout and remote disconnect discard the offer. Ask for digits
+only on an HCI PIN Code Request. Separate service selection from the PIN
+so a computer can supply the PIN first and saved keys need no PIN dialog. Pair only saves the
 bond after encryption and closes the link. A new connection can use the same
 key for a different service. A radio restart restores the owner's last on/off choice.
 Store the last successful role, profile history, advertised services, name
@@ -5985,6 +5987,11 @@ Allow changes only in write mode. Going up from Logs returns to the virtual
 root. Keep the rest of `fw89var` inaccessible.
 
 Files sends one selected file to a bonded peer over encrypted Object Push.
+With an active service, ask once before switching. Match confirmation
+against the session number, queue the new service and let the worker
+close the old link before starting it. Cancel keeps the existing connection.
+Give the queued request priority over automatic reconnect. A file send
+does not replace the remembered service.
 Discover the RFCOMM channel with SDP. Report completion only after the final
 PUT acknowledgement. The outgoing client shares the RFCOMM frame codec
 with the file server and does not grant access to a folder.

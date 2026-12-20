@@ -201,3 +201,28 @@ int fw89_bluetooth_transfer(unsigned id, bool cancel) {
 	return -ENOTSUP;
 #endif
 }
+
+void fw89_bluetooth_details(struct fw89_bluetooth_details *out) {
+	if (!out)
+		return;
+#ifdef FW89_SDK_BLUETOOTH
+	struct bluetooth_details current;
+	_Static_assert(sizeof(current) == sizeof(*out), "Bluetooth details layout");
+	bluetooth_details(&current);
+	memcpy(out, &current, sizeof(current));
+#else
+	*out = (struct fw89_bluetooth_details){0};
+#endif
+}
+
+int fw89_bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_start(address, mode, path, session);
+#else
+	(void)address;
+	(void)mode;
+	(void)path;
+	(void)session;
+	return -ENOTSUP;
+#endif
+}

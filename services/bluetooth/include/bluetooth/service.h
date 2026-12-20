@@ -96,3 +96,17 @@ int bluetooth_find_profiles(const char *address);
  * transfer ID. Poll for acknowledged progress (0..100) or negative errno. */
 int bluetooth_send(const char *address, const char *path);
 int bluetooth_transfer(unsigned id, bool cancel);
+
+struct bluetooth_details {
+	unsigned session, mode, seconds, rate;
+	bool aac;
+	char name[64], peer_ip[16], gateway[16];
+};
+
+/* session identifies the service to replace, zero only starts when idle.
+ * PUSH requires a path and returns a transfer ID. Other modes return zero. */
+void bluetooth_details(struct bluetooth_details *out);
+int bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session);
+
+bool bluetooth_needs_pin(unsigned id);
+int bluetooth_generate_pin(char pin[17]);

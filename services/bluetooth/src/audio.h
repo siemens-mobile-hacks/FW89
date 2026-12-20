@@ -17,3 +17,5 @@ int avdtp_discover(struct avdtp_client *client, uint8_t *out);
 int avdtp_start(struct avdtp_client *client, uint8_t *out);
 /* A zero-length response means open media if requested, otherwise streaming. */
 int avdtp_response(struct avdtp_client *client, const uint8_t *p, size_t n, uint8_t *out);
+
+void avdtp_format(unsigned *rate, bool *aac);

@@ -22,3 +22,6 @@ void bt_link_update(enum bt_link link, const char *ip);
 bool bt_pad_next(uint8_t report[3]);
 void bt_pad_current(uint8_t report[3]);
 void bt_push_progress(int progress);
+
+void bt_pin_start(void);
+void bt_network_info(const char *peer, const char *gateway);

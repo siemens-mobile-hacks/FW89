@@ -706,7 +706,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (l->phase != SECURE && !(l->phase == AUTHENTICATE && l->deferred_auth &&
 		                           req->incoming && req->bonded))
 			break;
-		if (req->incoming) {
+		if (req->incoming || req->mode == BT_PAIR_ONLY) {
 			l->phase = ONLINE;
 			req->encrypted = true;
 			bt_link_update(req->mode <= BT_WRITE ? BT_CONNECTED : BT_CONFIGURING, NULL);
@@ -800,6 +800,15 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			erase_pin(r, sizeof(r));
 			return result;
 		}
+		if (!req->bonded && !req->pin[0]) {
+			/* Ask only when the controller needs a PIN. Keep the pending
+			 * channel and the selected service while the user types. */
+			l->deferred_auth = code;
+			l->phase = AUTHORIZE;
+			l->deadline = tick() + 45000;
+			bt_pin_start();
+			return 0;
+		}
 		memcpy(r, p, 6);
 		r[6] = strlen(req->pin);
 		if (!r[6]) {
@@ -820,6 +829,7 @@ static int authorize(struct link *l) {
 	l->deadline = tick() + 60000;
 	if (l->deferred_id) {
 		int rc = incoming(l, 2, l->deferred_id, l->deferred_channel, 4);
+		l->deferred_id = 0;
 		if (rc)
 			return rc;
 	}
@@ -933,6 +943,9 @@ int bt_link_run(struct bt_request *req) {
 			if (rc < 0)
 				break;
 			if (rc > 0) {
+				char peer[16], gateway[16];
+				bt_pan_addresses(peer, gateway);
+				bt_network_info(peer, gateway);
 				bt_link_update(BT_CONNECTED, ip);
 				l->phase = ONLINE;
 			}

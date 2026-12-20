@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Keep incoming authorization in the system UI, outside the application API. */
+/* Authorization and PIN entry belong to the system, not the requesting app. */
 #include <errno.h>
 #include <string.h>
 
@@ -8,56 +8,69 @@
 
 static struct {
 	unsigned id, mode, used;
-	bool paired;
-	char peer[18], pin[17];
+	bool generated, pin_entry;
+	char peer[64], pin[17];
 } prompt;
 
 static const char *const modes[] = {
-	"ui.bt_pair_only", "settings.bt_browse", "settings.bt_write", "settings.bt_local",
-	"settings.bt_reverse", "settings.bt_pad_mode", "settings.bt_audio"
+	"ui.bt_pair_only", "settings.bt_allow_read", "settings.bt_allow_write", "settings.bt_local_name",
+	"settings.bt_reverse_name", "settings.bt_pad", "settings.bt_audio_name"
 };
 
 static void build(fw89_screen *s) {
-	fw89_title(s, ui_tr("ui.bt_request"));
+	fw89_title(s, ui_tr(prompt.pin_entry ? "settings.bt_pin" : "ui.bt_request"));
 	fw89_el root = fw89_panel(s, FW89_GAP_S);
-	fw89_el_text(s, root, FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2, prompt.peer);
-	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT, ui_tr(modes[prompt.mode]));
-	if (!prompt.paired) {
+	fw89_el_text(s, root, FW89_EL_DATA, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, prompt.peer);
+	if (prompt.pin_entry) {
+		fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_CAPTION, FW89_C_TEXT2,
+		             ui_tr(prompt.generated ? "settings.bt_generated" : "settings.bt_code"));
 		fw89_el field = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL | FW89_EL_FIELD, FW89_GAP_0);
 		if (prompt.used)
 			fw89_el_text(s, field, 0, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, prompt.pin);
 		fw89_el_text(s, field, 0, FW89_TEXT_BODY, FW89_C_ACCENT, "|");
 		if (!prompt.used)
-			fw89_el_text(s, field, 0, FW89_TEXT_BODY, FW89_C_TEXT2, ui_tr("settings.bt_pin"));
+			fw89_el_text(s, field, 0, FW89_TEXT_BODY, FW89_C_TEXT2, ui_tr("settings.bt_digits"));
+		fw89_softkeys(s, ui_tr(prompt.used ? "ui.clear" : "ui.bt_generate"),
+		                 prompt.used ? FW89_ICON_CHECK : FW89_ICON_NONE, ui_tr("ui.cancel"));
+	} else {
+		fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_CAPTION, FW89_C_TEXT2, ui_tr("ui.bt_choose"));
+		fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_ACCENT, ui_tr(modes[prompt.mode]));
+		fw89_softkeys(s, ui_tr("ui.bt_accept"), FW89_ICON_CHECK, ui_tr("ui.call_reject"));
 	}
-	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_CAPTION, FW89_C_TEXT2,
-	        ui_tr(prompt.paired ? "settings.bt_saved" : "settings.bt_code"));
-	fw89_softkeys(s, ui_tr("ui.bt_accept"), FW89_ICON_CHECK,
-	        ui_tr(prompt.used ? "ui.clear" : "ui.call_reject"));
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return true;
 	int digit = fw89_key_digit(k);
-	if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
+	if (!prompt.pin_entry && (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT ||
+	                          k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
 		unsigned count = sizeof(modes) / sizeof(*modes);
-		prompt.mode = (prompt.mode + (k->role == FW89_ROLE_RIGHT ? 1 : count - 1)) % count;
-	} else if (digit >= 0 && !prompt.paired) {
+		bool forward = k->role == FW89_ROLE_RIGHT || k->role == FW89_ROLE_DOWN;
+		prompt.mode = (prompt.mode + (forward ? 1 : count - 1)) % count;
+	} else if (digit >= 0 && prompt.pin_entry) {
+		prompt.generated = false;
 		if (prompt.used < sizeof(prompt.pin) - 1)
 			prompt.pin[prompt.used++] = '0' + digit;
-	} else if (k->role == FW89_ROLE_SOFT_RIGHT && prompt.used) {
-		prompt.pin[--prompt.used] = 0;
+	} else if (k->role == FW89_ROLE_SOFT_LEFT && prompt.pin_entry) {
+		prompt.generated = false;
+		if (prompt.used)
+			prompt.pin[--prompt.used] = 0;
+		else if (!bluetooth_generate_pin(prompt.pin)) {
+			prompt.used = 6;
+			prompt.generated = true;
+		} else
+			ui_toast_show(ui_tr("settings.bt_failed"), FW89_ICON_WARNING);
 	} else {
 		bool accept = k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT;
 		if (!accept && k->role != FW89_ROLE_SOFT_RIGHT && k->role != FW89_ROLE_END)
 			return true;
+		if (accept && prompt.pin_entry && !prompt.used)
+			return true;
 		unsigned mode = prompt.mode ? prompt.mode : BT_PAIR_ONLY;
 		int rc = bluetooth_answer(prompt.id, mode, accept ? prompt.pin : NULL);
-		if (rc && rc != -ENOENT) {
-			const char *msg = rc == -ENOSPC ? "settings.bt_full" : "settings.bt_code";
-			ui_toast_show(ui_tr(msg), FW89_ICON_WARNING);
-		}
+		if (rc && rc != -ENOENT)
+			ui_toast_show(ui_tr(rc == -ENOSPC ? "settings.bt_full" : "settings.bt_failed"), FW89_ICON_WARNING);
 		ui_bt_tick();
 		return true;
 	}
@@ -79,9 +92,14 @@ uint32_t ui_bt_tick(void) {
 	if (prompt.id != id) {
 		memset(&prompt, 0, sizeof(prompt));
 		if (id) {
+			struct bluetooth_details details;
+			bluetooth_details(&details);
 			prompt.id = id;
-			prompt.paired = paired;
-			memcpy(prompt.peer, peer, sizeof(peer));
+			prompt.pin_entry = bluetooth_needs_pin(id);
+			if (details.name[0])
+				memcpy(prompt.peer, details.name, sizeof(prompt.peer));
+			else
+				memcpy(prompt.peer, peer, sizeof(peer));
 			ui_power_lit();
 		}
 		if (id && ui_front() == &screen && screen.obj)

@@ -781,7 +781,7 @@ struct send_file {
 	char path[FOP_PATH_MAX];
 	char peers[64][18], names[64][64];
 	bool push[64];
-	unsigned count, id;
+	unsigned count, id, target, session;
 	int progress;
 	fw89_timer *poll;
 };
@@ -820,6 +820,8 @@ static void send_build(fw89_screen *s) {
 		fw89_el root = fw89_panel(s, FW89_GAP_M);
 		fw89_el_text(s, root, FW89_EL_WRAP | FW89_EL_DATA, FW89_TEXT_BODY, FW89_C_TEXT,
 		             strrchr(f->path, '/') + 1);
+		fw89_el_text(s, root, FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2,
+		             f->names[f->target][0] ? f->names[f->target] : f->peers[f->target]);
 		fw89_el_text(s, root, 0, FW89_TEXT_BODY, FW89_C_ACCENT,
 		             f->progress ? percent : fw89_tr("files.sending"));
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.cancel"));
@@ -829,14 +831,13 @@ static void send_build(fw89_screen *s) {
 	}
 }
 
-static void send_activate(fw89_screen *s, unsigned row) {
+static void send_confirm(fw89_screen *s, bool accept) {
 	struct send_file *f = fw89_screen_ctx(s);
-	if (f->id || row >= f->count)
+	if (!accept)
 		return;
-	int rc = fw89_bluetooth_send(f->peers[row], f->path);
+	int rc = fw89_bluetooth_start(f->peers[f->target], FW89_BT_PUSH, f->path, f->session);
 	if (rc < 0) {
-		fw89_toast(fw89_tr(rc == -EBUSY ? "settings.bt_idle_hint" : "files.send_failed"),
-		           FW89_ICON_WARNING);
+		fw89_toast(fw89_tr(rc == -EBUSY ? "files.bt_changed" : "files.send_failed"), FW89_ICON_WARNING);
 		return;
 	}
 	f->id = rc;
@@ -847,6 +848,34 @@ static void send_activate(fw89_screen *s, unsigned row) {
 		return;
 	}
 	fw89_screen_rebuild(s);
+}
+
+static void send_activate(fw89_screen *s, unsigned row) {
+	struct send_file *f = fw89_screen_ctx(s);
+	if (f->id || row >= f->count)
+		return;
+	struct fw89_bluetooth_details d;
+	fw89_bluetooth_details(&d);
+	f->target = row;
+	f->session = d.session;
+	if (!d.session) {
+		send_confirm(s, true);
+		return;
+	}
+	if (d.mode == FW89_BT_PUSH) {
+		fw89_toast(fw89_tr("files.sending"), FW89_ICON_WARNING);
+		return;
+	}
+	struct fw89_dialog warning = {
+		.icon = FW89_ICON_WARNING,
+		.title = fw89_tr("files.bt_switch"),
+		.name = d.name[0] ? d.name : NULL,
+		.text = fw89_tr("files.bt_interrupt"),
+		.left = fw89_tr("files.bt_send_now"),
+		.right = fw89_tr("ui.cancel"),
+		.done = send_confirm,
+	};
+	fw89_dialog_show(s, &warning);
 }
 
 static void send_destroy(fw89_screen *s) {
@@ -863,8 +892,8 @@ static const struct fw89_screen_def send_def = {
 static void send_file(fw89_screen *s, const char *path) {
 	struct fw89_bluetooth_status st;
 	fw89_bluetooth_status(&st);
-	if (st.state != FW89_BT_READY || (st.link != FW89_BT_DISCONNECTED && st.link != FW89_BT_LINK_ERROR)) {
-		fw89_toast(fw89_tr(st.state == FW89_BT_OFF ? "files.enable_bt" : "settings.bt_idle_hint"),
+	if (st.state != FW89_BT_READY) {
+		fw89_toast(fw89_tr(st.state == FW89_BT_OFF ? "files.enable_bt" : "files.bt_changed"),
 		           FW89_ICON_WARNING);
 		return;
 	}

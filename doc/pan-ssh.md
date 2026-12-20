@@ -2,18 +2,23 @@
 
 ## Direct PC connection
 
-In [Bluetooth Settings](bluetooth.md) choose **Local PC network** or
-**Internet via PC**. Initiate the network connection on the computer as
+In [Bluetooth Settings](bluetooth.md) open **Local network** and choose
+**Local network** or **PC as gateway**. Initiate the network connection on the computer as
 PANU. FW89 is the NAP at 192.168.89.1/24 and offers one DHCP lease at
 192.168.89.2. A static .2 address on the PC also works. Leave the PC's
 default route on its existing uplink.
 
-Local mode leaves the phone's default route and DNS alone. Internet via PC
+Local mode leaves the phone's default route and DNS alone. PC as gateway
 sets both to 192.168.89.2 for this session. The computer must provide IPv4
 forwarding, NAT or an upstream return route, and a DNS resolver on .2.
 Permit forwarding from this PAN to the intended uplink only. The NAP role
 determines who accepts the Bluetooth network connection. Either side can
 provide Internet routing.
+
+For a network shared by Android, enable Bluetooth tethering on Android
+and choose **Use tethering** on FW89. FW89 initiates the connection as a
+PANU and gets an address from DHCP. **Phone IP** is the address to use
+for SSH. The gateway can be a different machine from the Bluetooth peer.
 
 ## Server controls
 

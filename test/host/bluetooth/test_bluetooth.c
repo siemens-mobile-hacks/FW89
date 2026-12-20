@@ -72,6 +72,10 @@ int bt_pan_next(uint8_t *out, size_t n) {
 	(void)n;
 	return 0;
 }
+void bt_pan_addresses(char peer[16], char gateway[16]) {
+	peer[0] = 0;
+	strcpy(gateway, "192.168.44.1");
+}
 int bt_pan_ipv4(char ip[16]) {
 	assert(online);
 	strcpy(ip, "192.168.44.2");
@@ -696,7 +700,7 @@ int main(void) {
 	key_replies = 0;
 	unsigned first_id = offer(false);
 	assert(bluetooth_answer(first_id, BT_JOIN, "0123") == -EINVAL);
-	assert(bluetooth_answer(first_id, BT_BROWSE, "") == -EINVAL);
+	assert(!bluetooth_needs_pin(first_id));
 	assert(!bluetooth_answer(first_id, 0, NULL));
 	wait_link(FW89_BT_DISCONNECTED);
 	unsigned id = offer(false);
@@ -710,8 +714,22 @@ int main(void) {
 	assert(!bluetooth_answer(id, BT_BROWSE, ""));
 	wait_link(FW89_BT_CONNECTED);
 	assert(fw89_bluetooth_profile() == BT_BROWSE && key_replies == 2);
-	assert(!fw89_bluetooth_disconnect());
+	struct fw89_bluetooth_details d;
+	fw89_bluetooth_details(&d);
+	assert(d.session && d.mode == BT_BROWSE);
+	assert(fw89_bluetooth_start(peer, FW89_BT_PUSH, "/abc", 0) == -EBUSY);
+	assert(fw89_bluetooth_start(peer, FW89_BT_PUSH, "/abc", d.session + 1) == -EBUSY);
+	assert(fw89_bluetooth_start(peer, FW89_BT_PUSH, "relative", d.session) == -EINVAL);
+	assert(fw89_bluetooth_profile() == BT_BROWSE);
+	assert(!fw89_bluetooth_start(peer, FW89_BT_GAMEPAD, NULL, d.session));
+	wait_link(FW89_BT_LISTENING);
+	fw89_bluetooth_details(&d);
+	assert(d.seconds > 0 && d.seconds <= 300 && d.mode == BT_GAMEPAD);
+	int transfer = fw89_bluetooth_start(peer, FW89_BT_PUSH, "/abc", d.session);
+	assert(transfer > 0);
+	assert(fw89_bluetooth_transfer(transfer, true) >= 0);
 	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_transfer(transfer, false) == -ECANCELED);
 	/* Legacy bonding can ask for a key before assigning a handle. */
 	mode = EARLY_KEY;
 	assert(!fw89_bluetooth_bond(peer, true));
