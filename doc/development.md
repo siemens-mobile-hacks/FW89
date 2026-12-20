@@ -1512,7 +1512,13 @@ an app and on the idle screen, the power screens and the keypad lock.
   --board el71|e71` records from the camera seeing the clip and prints the frame rate and the
   per-picture split (`record: per picture`); `test/emu/camera_bench_test.py --sections cif`
   times the camera path alone and prints the sensor's frame period (measured, and as its
-  registers give it; doc/hw/camera-sensors.md).
+  registers give it; doc/hw/camera-sensors.md). Key latency: every `ui-stats: key` line ends with
+  `queued X ms`, the key's wait from its scan to the UI reading it; the walk step
+  `max-latency KEY MS` fails when the last key's queued + total exceeds MS on the phone's clock
+  (and prints `latency KEY …`). `uidemo.py --icount shift=4,sleep=off` clocks the CPU by
+  instructions, slower than the handset for the camera's work (the 176 × 144 MP4 encode 8x the
+  plain emulator's, the handset's about 1.7x), so a thread that starves the UI on the handset
+  starves it there too: `test/emu/camera-latency.walk` (check.sh `camera-latency`).
 - **Settings and About** (T6.3): `test/ui/settings.walk` runs on the host as `ui.settings.<board>`
   (a runner with only the settings and about apps; goldens `settings-*.png`) and in
   `test/emu/settings_test.py --board B [--no-build] [--update-goldens]`, which also changes every

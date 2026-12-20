@@ -285,6 +285,20 @@ def walk(phone, a, rundir, failures, path):
                 err = f'no ui-stats frame for {key}'
             elif int(frame[2]) > int(limit):
                 err = f'{key} sent {int(frame[2])} pixels, expected at most {limit}'
+        elif op == 'max-latency':
+            # The key's time from its scan to its frame on screen (queued + total), on the
+            # phone's clock.
+            key, limit = args
+            frame = phone.wait(re.compile(rb'ui-stats: key (\S+) [^\r\n]* total ([\d.]+) ms '
+                                          rb'[^\r\n]* queued ([\d.]+) ms'), mark, 10)
+            if not frame or frame[1].decode() != key:
+                err = f'no ui-stats frame for {key}'
+            elif float(frame[2]) + float(frame[3]) > float(limit):
+                err = (f'{key} took {float(frame[2]) + float(frame[3]):.1f} ms '
+                       f'(queued {frame[3].decode()}), expected at most {limit}')
+            else:
+                print(f'latency {key} {float(frame[2]) + float(frame[3]):.1f} ms '
+                      f'(queued {frame[3].decode()})', flush=True)
         elif op == 'type':
             for d in args[0]:
                 err = err or phone.key(d)
@@ -350,7 +364,7 @@ def check(a, base):
     rundir = ROOT / 'build/run' / name
     camera = a.camera and camera_input.resolve(a.camera, out / f'camera-{Path(name).name}')
     run(EMU + ['start', name, '--device', a.device or f'siemens-{a.board}', '--flash', flash, '--serial']
-        + (['--camera', camera] if camera else []))
+        + (['--camera', camera] if camera else []) + (['--icount', a.icount] if a.icount else []))
     try:
         if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
             return ['no "fw89_main: bus OK"']
@@ -392,6 +406,8 @@ def main():
     p.add_argument('--camera', help='what the camera sees: image:PNG, video:FILE or webcam; '
                    'image:bars, image:shapes and video:clip are made by test/emu/camera_input.py')
     p.add_argument('--device', help="emulator board (default siemens-BOARD), e.g. siemens-el71+ov9650")
+    p.add_argument('--icount', help='the CPU clocked by instructions (emu.py --icount), e.g. '
+                   'shift=4,sleep=off: about the handset\'s speed on the phone\'s clock')
     shots = p.add_mutually_exclusive_group()
     shots.add_argument('--keys-only', action='store_true',
                        help='check keys and screen transitions without taking screenshots')

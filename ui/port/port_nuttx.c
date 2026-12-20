@@ -224,7 +224,7 @@ static struct {
  * SGOLD2's DMA, waiting for a transfer before the next area; render is the rest. On SGOLD a
  * flush is synchronous: the bridge transfer, window included. */
 static struct {
-	uint32_t in, handled, start, flush, px;
+	uint32_t in, queued, handled, start, flush, px;
 	unsigned areas;
 	const char *key;
 	bool pending, drawing;
@@ -235,6 +235,7 @@ static void ks_key(const struct input_event *ev, uint32_t in) {
 		return;
 	if (!ks.pending) {
 		ks.in = in;
+		ks.queued = in - (uint32_t)ev->time_us;
 		ks.key = ev->role ? input_role_name(ev->role) : input_key_name(ev->key);
 	}
 	ks.handled = gfx_now();
@@ -267,9 +268,9 @@ static void ks_refresh(bool start) {
 #endif
 #define MS(us) (unsigned long)((us) / 1000), (unsigned long)((us) / 100 % 10)
 	printf("ui-stats: key %s handle %lu.%lu wait %lu.%lu render %lu.%lu flush %lu.%lu "
-	       "total %lu.%lu ms px %lu areas %u cpu %lu MHz\n",
+	       "total %lu.%lu ms px %lu areas %u cpu %lu MHz queued %lu.%lu ms\n",
 	        ks.key, MS(handle), MS(wait), MS(render), MS(ks.flush), MS(end - ks.in),
-	        (unsigned long)ks.px, ks.areas, mhz);
+	        (unsigned long)ks.px, ks.areas, mhz, MS(ks.queued));
 #undef MS
 }
 

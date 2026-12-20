@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/statvfs.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <fw89/fw89.h>
@@ -17,6 +18,12 @@
 /* A recording stops, complete, below this much free space (D140). */
 #define MIN_FREE (1024u * 1024u)
 #define PREVIEW_EVERY 8u
+/* The viewfinder's frames at most 8 a second: at the sensor's 15 the handset's conversion alone
+   (about 95 ms a frame) took the whole CPU. */
+#define VIEWFINDER_US 125000
+/* Below the UI's 100 (SCHED_FIFO without time slices, D127): a worker that never waits for a
+   frame would otherwise hold off keys and drawing. */
+#define WORKER_PRIORITY 90
 /* powerd's "Battery low" (POWERD_ALERT_LOW). */
 #define LOW_BATTERY 10
 
@@ -66,8 +73,10 @@ struct viewfinder {
 	fw89_el image;
 	uint16_t display[W * H];
 	pthread_mutex_t lock;
+	pthread_cond_t wake; /* a key, a stop or Settings closing, for the waiting worker */
 	pthread_t worker;
 	bool started, stop, shutter, card, fresh, record, finish, mute;
+	bool parked; /* Settings is open: no viewfinder frames */
 	bool rec_card; /* the recording in progress is on the card */
 	enum notice halt, notice, shown_notice;
 	bool video, shown_video, shown_mute;
@@ -184,13 +193,37 @@ static enum notice record(
 	return notice;
 }
 
+static uint64_t now_us(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
+}
+
+/* Under the lock: waits while Settings is open or until the viewfinder's next frame is due,
+   unless a key or a stop wants the worker sooner. */
+static void pace(struct viewfinder *v, uint64_t due_us) {
+	while (!v->stop && !v->shutter && !v->record) {
+		uint64_t now = now_us();
+		if (!v->parked && now >= due_us)
+			return;
+		struct timespec until;
+		clock_gettime(CLOCK_REALTIME, &until);
+		uint64_t ns = (uint64_t)until.tv_nsec + (v->parked ? 1000000000u : (due_us - now) * 1000u);
+		until.tv_sec += (time_t)(ns / 1000000000u);
+		until.tv_nsec = (long)(ns % 1000000000u);
+		pthread_cond_timedwait(&v->wake, &v->lock, &until);
+	}
+}
+
 static void *capture(void *arg) {
 	struct viewfinder *v = arg;
 	uint8_t *pixels = malloc(FW89_CAMERA_BYTES);
 	int ret = pixels ? fw89_camera_open() : -ENOMEM;
 	if (!ret) {
+		uint64_t due = 0;
 		for (;;) {
 			pthread_mutex_lock(&v->lock);
+			pace(v, due);
 			bool stop = v->stop, shoot = v->shutter, card = v->card, rec = v->record;
 			struct camera_prefs shot = v->shot;
 			v->shutter = v->record = false;
@@ -203,6 +236,7 @@ static void *capture(void *arg) {
 				v->notice = n;
 				v->state = n == NOTICE_FAILED ? SAVE_FAILED : SAVED;
 				pthread_mutex_unlock(&v->lock);
+				due = 0;
 				continue;
 			}
 			char path[PHOTO_PATH_SIZE], dir[CAMERA_LOCATION_SIZE];
@@ -219,6 +253,7 @@ static void *capture(void *arg) {
 				if (err)
 					printf("camera: saving failed %d\n", err);
 			}
+			due = now_us() + VIEWFINDER_US;
 			ret = fw89_camera_frame(pixels);
 			if (ret)
 				break;
@@ -340,6 +375,14 @@ static void build(fw89_screen *s) {
 	        fw89_tr(recording ? "camera.stop" : "ui.back"));
 }
 
+static void settings_closed(void *ctx) {
+	struct viewfinder *v = ctx;
+	pthread_mutex_lock(&v->lock);
+	v->parked = false;
+	pthread_cond_signal(&v->wake);
+	pthread_mutex_unlock(&v->lock);
+}
+
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	struct viewfinder *v = fw89_screen_ctx(s);
 	if (k->type != FW89_KEY_PRESS)
@@ -353,8 +396,9 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		case FW89_ROLE_SOFT_LEFT:
 			if (v->shown != SAVING && v->shown != RECORDING && v->state != RECORDING &&
 			        !v->record) {
+				v->parked = true;
 				pthread_mutex_unlock(&v->lock);
-				camera_prefs_push(fw89_screen_app(s), v->settings);
+				camera_prefs_push(fw89_screen_app(s), v->settings, settings_closed, v);
 				return true;
 			}
 			break;
@@ -379,20 +423,32 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 			break;
 		case FW89_ROLE_CAMERA:
 		case FW89_ROLE_CENTER:
-			if (v->state == RECORDING) {
+			if (v->state == RECORDING && v->record) {
+				/* Stopped before the worker began it. */
+				v->record = false;
+				v->state = READY;
+				rebuild = true;
+			} else if (v->state == RECORDING) {
 				v->finish = true;
 			} else if (can) {
 				struct fw89_status status;
 				fw89_status_get(&status);
 				camera_prefs_get(v->settings, &v->shot);
 				v->card = status.card == FW89_CARD_MOUNTED;
+				/* Shown at once: the worker opens the file and starts meanwhile. */
 				if (v->video) {
 					v->record = true;
 					v->halt = NOTICE_NONE;
+					v->notice = NOTICE_NONE;
+					v->rec_s = 0;
+					v->mute = false;
+					v->state = RECORDING;
 				} else {
 					v->state = SAVING;
 					v->shutter = true;
 				}
+				pthread_cond_signal(&v->wake);
+				rebuild = true;
 			}
 			break;
 		default:
@@ -409,12 +465,16 @@ static void start(fw89_app *app) {
 	if (v->started)
 		return;
 	v->shown = v->state = OPENING;
-	v->stop = v->shutter = v->fresh = v->record = v->finish = false;
+	v->stop = v->shutter = v->fresh = v->record = v->finish = v->parked = false;
 	v->halt = NOTICE_NONE;
 	v->timer = fw89_timer_start(app, 80, true, update, v);
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 16384);
+	struct sched_param sp = {.sched_priority = WORKER_PRIORITY};
+	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+	pthread_attr_setschedparam(&attr, &sp);
 	v->started = v->timer && !pthread_create(&v->worker, &attr, capture, v);
 	pthread_attr_destroy(&attr);
 	if (!v->started) {
@@ -433,6 +493,7 @@ static void pause_camera(fw89_app *app) {
 	if (v->started) {
 		pthread_mutex_lock(&v->lock);
 		v->stop = true;
+		pthread_cond_signal(&v->wake);
 		pthread_mutex_unlock(&v->lock);
 		/* Without it the join waits for the frame in progress, long in the dark (245 ms). A
 		   recording ends with the pictures it has, complete. */
@@ -448,6 +509,7 @@ static int create(fw89_app *app) {
 	if (!v)
 		return -ENOMEM;
 	pthread_mutex_init(&v->lock, NULL);
+	pthread_cond_init(&v->wake, NULL);
 	v->settings = camera_prefs_open();
 	struct camera_prefs p;
 	camera_prefs_get(v->settings, &p);
@@ -457,6 +519,7 @@ static int create(fw89_app *app) {
 	if (!v->screen) {
 		if (v->settings)
 			fw89_settings_close(v->settings);
+		pthread_cond_destroy(&v->wake);
 		pthread_mutex_destroy(&v->lock);
 		free(v);
 		fw89_app_set_data(app, NULL);
@@ -473,6 +536,7 @@ static void destroy(fw89_app *app) {
 		pause_camera(app);
 		if (v->settings)
 			fw89_settings_close(v->settings);
+		pthread_cond_destroy(&v->wake);
 		pthread_mutex_destroy(&v->lock);
 		free(v);
 	}
