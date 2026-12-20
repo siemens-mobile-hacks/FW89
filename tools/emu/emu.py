@@ -628,7 +628,7 @@ def stop(name, quiet=False):
             os.waitpid(pid, os.WNOHANG)
         except ChildProcessError:
             pass
-        (d / 'pid').unlink()
+        (d / 'pid').unlink(missing_ok=True)
         if not quiet:
             print(f'stopped {name}')
     bpid = read_pid(d / 'bridge.pid')
@@ -640,7 +640,7 @@ def stop(name, quiet=False):
                 break
             time.sleep(0.1)
         kill_group(bpid, f'_bridge\0{name}')
-        (d / 'bridge.pid').unlink()
+        (d / 'bridge.pid').unlink(missing_ok=True)
 
 
 # --- keys and screenshots ------------------------------------------------------------------------

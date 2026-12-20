@@ -44,6 +44,46 @@ destination. No real Internet traffic or physical Bluetooth adapter is required.
 Return to Bluetooth to disconnect or switch the radio off. Stop the test with
 `python3 tools/emu/emu.py stop el71-pan` and stop the peer with Ctrl-C.
 
+## Use a physical Bluetooth adapter from Pipod
+
+Use a trusted worktree shared with the Linux desktop, Python 3.13 or newer
+with OpenSSL PSK support on both sides, and a pmb887x-emu build with
+`brf6150.external-radio` support (tested at `dd0ab6e4fe`). The desktop
+needs BlueZ `btmgmt` and `btproxy` in `/usr/bin` and exactly one Realtek
+`0bda:8771` USB adapter. FW89 takes exclusive use of that adapter for up
+to 20 minutes. Its desktop connections will drop. Use a wired keyboard.
+
+In Pipod, build the debug flash as above, then start the guest with a fresh
+run name. It prints the relay PID and logs to `tmp/bt-radio-guest.log`.
+
+```sh
+python3 -I tools/emu/bt_radio.py guest --background \
+    --flash build/el71-debug/flash.bin --name el71-radio
+```
+
+On the desktop, run this from the same worktree as your regular user.
+Keep the terminal open. The helper uses sudo for the BlueZ commands.
+
+```sh
+python3 -I tools/emu/bt_radio.py host
+```
+
+The host listens on loopback for three minutes. Pipod connects through
+`host.docker.internal` using TLS 1.3 and a one-time key in
+`tmp/bt-radio.session`. The helper removes the file after the handshake.
+The emulator starts when the controller is ready. Enable Bluetooth in FW89.
+Peers see the adapter's real address and may remember its desktop icon.
+Pairing can replace an existing desktop bond. The emulator uses a disposable
+flash copy, so a new run may require pairing again.
+
+For Android testing, if the desktop already has an authorized USB debugging
+connection, check it from Pipod with `adb -H host.docker.internal -P 5037 -d get-state`.
+The desktop ADB server can stay on loopback.
+
+Stop with `python3 tools/emu/emu.py stop el71-radio` in Pipod or Ctrl-C
+on the desktop. The host attempts to restore the previous power state.
+To cancel a guest still waiting for the host, send SIGTERM to its printed PID.
+
 ## Android test plan
 
 On an Android device that supports Bluetooth tethering, turn it on under
